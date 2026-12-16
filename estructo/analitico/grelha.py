@@ -95,10 +95,11 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
               "grelha_cruzamento_junto_face_todo_pilar", "grelha_cruzamento_na_ponta_do_pilar",
+              "grelha_cruzamento_face_planta_nervurada",
               "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_apoio_alem_do_desenho",
               "grelha_laje_cruza_viga_no_pilar", "grelha_malha_dentro_do_pilar",
               "grelha_excentricidade_trechos",
-              "grelha_precisao_nos", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
+              "grelha_precisao_nos", "grelha_distancia_estacoes_viga", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
               "grelha_comprimento_plastificado_trelicada", "grelha_trelicada_travamentos",
               "grelha_trelicada_macico_do_buraco",
               "grelha_base_elastica_prof_nspt", "grelha_base_elastica_correlacao_kv",
@@ -132,12 +133,9 @@ def fator_com_engaste_parcial(fi: float, trecho: float, vao: float, delta: float
     return trecho / (trecho / fi + vao * (1.0 - delta) / (3.0 * delta))
 
 
-# VI.10b (D-1224, hipótese): linha de laje que chega a uma viga a menos disto de uma estação já existente (outra linha,
-# pilar, encontro) usa o nó dela. Malhas diferentes dos dois lados da viga (maciça × treliçada) caíram a 3 mm numa obra
-# real, acima da precisão de 2 mm (D-97), e a barra de 3 mm da viga deixou o sistema mal condicionado (resíduo alto).
-# TR.3 (D-1434, hipótese): 1 cm. No Superior da OBRA-9 a malha da laje chega à V252 a 6 mm do encontro com a V255 e a
-# 8–9 mm de outras estações da V255; com 5 mm a grelha ficava quase singular (resíduo alto); com 1 cm resolve.
-DISTANCIA_MINIMA_ESTACOES = 0.010
+# Linha de laje que chega a uma viga perto de uma estação já existente usa o nó dela: D-1224 (3 mm, sistema mal
+# condicionado), D-1434 (1 cm, OBRA-9 Superior) e VI.11z17 (D-2350): critério `grelha_distancia_estacoes_viga`, 4 mm
+# como o TQS V26, que guarda nós da viga a 5 mm (obra-padrão, Piso 2, V8 em y = 2,800 e 2,805).
 # AT.2c (D-2295): distância entre a ponta da barra de viga e a estação do pilar para a ponta contar como apoio no pilar
 TOL_PONTA_PILAR = 0.005
 # AT.2c: trecho além do primeiro ou do último apoio mais longo que isto é balanço (a ponta da viga dentro do pilar não é)
@@ -1366,11 +1364,25 @@ class _Gerador:
         saida: set[tuple[str, float, float]] = set()
         if dmin <= 0.0:
             return saida
+        # D-2339 (FOR0004M.GRE do TQS V26 da obra-padrão, Piso 2): na planta com nervurada ou treliçada a grelha sai
+        # dos critérios do NERVURA.DAT (D-2300), sem a «Dist min para intersec prox a ponta de barra» do CRITGRE: junto
+        # da face de pilar com viga, só o cruzamento entre faixas da treliçada (borda, transversal de borda, travamento)
+        # fica sem nó (P2: a faixa de borda y = 0,155 passa direto pela x = 4,90, 3 cm além da face; P11: 0,5 cm, D-2309;
+        # P1: a travamento x = 0,0875 pela y = 0,155, 1,2 cm); a vigota (P6: y = 3,97, 3 cm, D-2334) e a maciça (P16:
+        # x = 7,35 pela y = 4,90, 2,5 cm; P8: x = 9,80, 5 cm) guardam o nó
+        nervurada = (atravessa and self.pavimento_nervurado()
+                     and self.p("grelha_cruzamento_face_planta_nervurada") >= 0.5)
         for direcao, outra in (("y", "x"), ("x", "y")):
             for c in linhas[direcao]:
                 p0, d = _reta(direcao, c)
                 for poli in centrais:
                     for t0, t1 in _dentro(p0, d, poli, borda=True):
+                        if nervurada:
+                            for c2 in linhas[outra]:
+                                if self.faixa_da_trelicada(outra, c2) and (
+                                        t0 - dmin - pg.TOL <= c2 < t0 - pg.TOL or t1 + pg.TOL < c2 <= t1 + dmin + pg.TOL):
+                                    saida |= {(direcao, c, c2), (outra, c2, c)}
+                            continue
                         if atravessa:
                             # D-2308: no pilar com viga, só a linha que ATRAVESSA o pilar (laje dos dois lados, como a
                             # y = 4,90 no P8 do Tipo da obra-padrão); a que só chega à face (x = 4,90 no P2 de borda do
@@ -2419,6 +2431,14 @@ class _Gerador:
                 return b
         return None
 
+    def faixa_da_trelicada(self, direcao, c) -> bool:
+        """D-2339: a linha `c` da treliçada é faixa (de borda, transversal de borda ou de travamento), não vigota. Só na
+        treliçada: na nervurada a faixa de borda guarda o nó com a linha da face do pilar (EST-CT-D4-P2, Piso 2, x = 4,90
+        da face do P2 à faixa y = 0,1675, 1,75 cm, D-1085)."""
+        return self._nerv is not None and self._nerv.get("trelicada") is not None and (self.faixa_de_borda(direcao, c) is not None or
+                                           self.transversal_de_borda(direcao, c) is not None or
+                                           self.travamento(direcao, c) is not None)
+
     def transversal_de_borda(self, direcao, c) -> float | None:
         """Largura da barra transversal de borda da treliçada (S.5d5) cuja linha está em `c`, ou None."""
         nv = self._nerv
@@ -2757,9 +2777,11 @@ class _Gerador:
         # viga; linha de laje a 2–5 mm de um vértice dava barra de viga de 2 mm e a grelha carregada ficava quase
         # singular. Os vértices entram como estações candidatas, como as do D-1224.
         candidatas = [e for e, _t, _r in self.estacoes[v.id]] + list(_acumulados(eixo))[1:-1]
-        perto = min((e for e in candidatas if abs(e - s) < DISTANCIA_MINIMA_ESTACOES),
+        # VI.11z17 (D-2350): a distância vem do critério (padrão 4 mm: o TQS V26 guarda nós a 5 mm, D-1434 dava 1 cm)
+        dmin = self.p("grelha_distancia_estacoes_viga")
+        perto = min((e for e in candidatas if abs(e - s) < dmin - 1e-9),
                     key=lambda e: abs(e - s), default=None)
-        if perto is not None and perto != s:          # D-1224: usa o nó da estação a menos de 5 mm
+        if perto is not None and perto != s:          # D-1224: usa o nó da estação próxima
             s = perto
             x, y = _ponto_em(eixo, s)
         self.estacoes[v.id].append((s, "laje", False))
@@ -3972,7 +3994,7 @@ class _Gerador:
         s0, s1, t = min(mesas, key=lambda m: 0.0 if m[0] <= s <= m[1] else min(abs(s - m[0]), abs(s - m[1])))
         if t.forma != "T":
             return self.secao(b, h)
-        ident = ct.id_curto("S", "T_grelha", *(x for _n, x in t.dimensoes))
+        ident = ct.id_curto("S", "T_grelha", *(x for _n, x in t.dimensoes), t.iy)   # D-2326b: a T só da alma à parte
         if ident not in self.secoes:
             alma = sec.propriedades("retangular", {"b": b, "h": h})
             self.secoes[ident] = replace(t, id=ident, j=alma.j, j_aproximado=alma.j_aproximado)
@@ -4387,6 +4409,90 @@ def gerar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, nivel: int 
     K.9a2 (D-112): `nivel` > 0 dá a grelha só dos elementos do nível auxiliar, na cota dele; a do nível 0 deixa esses
     elementos de fora (sem mudar o resto)."""
     return _Gerador(projeto, edificio, pavimento_id, ocorrencia, nivel).gerar()
+
+
+# GR.8: tolerâncias do contorno livre (nível 240 do desenho da grelha)
+TOL_BORDA_VIGA = 0.01          # m além da meia largura da viga: o lado na face (ou no eixo) da viga está sobre ela
+SENO_PARALELO = math.sin(math.radians(2.0))   # lado e viga paralelos até 2°: só então a viga tira o lado
+TRECHO_MINIMO = 1e-3           # m: sobra menor que isto não sai
+
+
+def _trechos_cobertos(a, b, faixas) -> list[tuple[float, float]]:
+    """Os intervalos [t0, t1] (0..1) do segmento a→b dentro das faixas (quadriláteros convexos), pelo corte de
+    Cyrus–Beck."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    saida = []
+    for poli in faixas:
+        area = sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(poli, poli[1:] + poli[:1]))
+        t0, t1 = 0.0, 1.0
+        for p, q in zip(poli, poli[1:] + poli[:1]):
+            ex, ey = q[0] - p[0], q[1] - p[1]
+            nx, ny = (ey, -ex) if area > 0 else (-ey, ex)          # normal para fora
+            num = nx * (a[0] - p[0]) + ny * (a[1] - p[1])
+            den = nx * dx + ny * dy
+            if abs(den) < 1e-15:
+                if num > 0:
+                    t0, t1 = 1.0, 0.0
+                    break
+                continue
+            t = -num / den
+            if den < 0:
+                t0 = max(t0, t)
+            else:
+                t1 = min(t1, t)
+        if t1 > t0:
+            saida.append((t0, t1))
+    return saida
+
+
+def bordas_livres(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, nivel: int = 0) -> list[tuple]:
+    """GR.8: os lados do contorno das lajes do nível que não correm sobre uma viga dele, como o nível 240 do
+    GRE####.DWG do TQS (medido em três pavimentos contra o .LDF, 16/12/2026: sai todo lado livre, LIV fora de viga, e
+    todo lado no pilar; não saem os lados sobre viga nem os apoiados). Um lado comum a duas lajes sai nas duas. A viga
+    só tira do lado o trecho paralelo (até 2°) dentro da faixa dela (meia largura + 1 cm, o lado na face ou no eixo);
+    o lado que a atravessa sai inteiro. O topo de um muro em que a laje apoia conta como viga (o APO do TQS).
+    Devolve [((x0, y0), (x1, y1))] na ordem do contorno de cada laje."""
+    from estructo.piscinas.cargas_edificio import lajes_das_piscinas_elevadas
+    g = _Gerador(projeto, edificio, pavimento_id, ocorrencia, nivel)
+    g.ler_vigas()
+    g.ler_muros()
+    faixas_viga = []
+    for _v, r, eixo, _fx in g.faixas:
+        larg = float(r.b) + 2.0 * TOL_BORDA_VIGA
+        for a, b in zip(eixo, eixo[1:]):
+            L = math.dist(a, b)
+            if L <= pg.TOL:
+                continue
+            faixas_viga.append((((b[0] - a[0]) / L, (b[1] - a[1]) / L), _faixa(a, b, larg)))   # até a ponta do eixo
+    elevadas = lajes_das_piscinas_elevadas(g.pav)
+    saida = []
+    for laje in sorted(g.pav.lajes, key=ordem_estavel):
+        if laje.id in elevadas or laje.id in g._patamares_soltos:
+            continue
+        r = pt.ler(laje, g.pav.id, g.k)
+        if getattr(r, "nivel_auxiliar", 0) != nivel or len(r.contorno) < 3:
+            continue
+        faixas = list(faixas_viga)
+        for _m, linha, fx in g.muros_da_laje(r):
+            for (a, b), poli in zip(zip(linha, linha[1:]), fx):
+                L = math.dist(a, b)
+                if L > pg.TOL:
+                    faixas.append((((b[0] - a[0]) / L, (b[1] - a[1]) / L), [tuple(q) for q in poli]))
+        contorno = [tuple(map(float, q)) for q in r.contorno]
+        for a, b in zip(contorno, contorno[1:] + contorno[:1]):
+            L = math.dist(a, b)
+            if L <= TRECHO_MINIMO:
+                continue
+            w = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+            paralelas = [poli for u, poli in faixas if abs(u[0] * w[1] - u[1] * w[0]) <= SENO_PARALELO]
+            cobertos = sorted(_trechos_cobertos(a, b, paralelas))
+            t = 0.0
+            for t0, t1 in cobertos + [(1.0, 1.0)]:
+                if (t0 - t) * L > TRECHO_MINIMO:
+                    saida.append(((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])),
+                                  (a[0] + t0 * (b[0] - a[0]), a[1] + t0 * (b[1] - a[1]))))
+                t = max(t, t1)
+    return saida
 
 
 def niveis_da_planta(edificio, pavimento_id: str, ocorrencia: int = 1) -> list[int]:

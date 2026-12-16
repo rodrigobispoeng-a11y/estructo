@@ -2438,6 +2438,14 @@ class Vista3D(QWidget):
         for diferenca in difs:
             self._aplicar_agora(diferenca)
 
+    def em_dia_um_passo(self) -> bool:
+        """IU.F127: aplica só a mais antiga das diferenças guardadas; True se ainda sobra alguma. A miniatura do
+        edifício põe a vista escondida em dia uma diferença por volta do laço (cada uma custa o que custou o comando no
+        3D: ~40 ms ao apagar uma viga que ajusta a laje nervurada do LAZER da OBRA-7), sem parar a tela de uma vez."""
+        if self._difs_escondida:
+            self._aplicar_agora(self._difs_escondida.pop(0))
+        return bool(self._difs_escondida)
+
     def _aplicar_agora(self, diferenca) -> set[str]:
         afetados = self.cena.aplicar(diferenca)
         if afetados:

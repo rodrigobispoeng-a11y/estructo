@@ -105,6 +105,14 @@ def entrada_do_usuario() -> None:
     _ultima_entrada = time.perf_counter()
 
 
+def segundos_sem_entrada(agora: float | None = None) -> float | None:
+    """IU.F127: segundos desde a última entrada do engenheiro (mouse, teclado, roda); None sem os avisos de entrada."""
+    entrada = _ultima_entrada
+    if entrada is None:
+        return None
+    return (time.perf_counter() if agora is None else agora) - entrada
+
+
 def tela_ocupada(agora: float | None = None) -> bool:
     if not _instalada:
         return False

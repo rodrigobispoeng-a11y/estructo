@@ -71,3 +71,14 @@ def test_prioridade_normal_nos_testes(monkeypatch):
 def test_numero_fixo_das_configuracoes(fixo, processadores, memoria, esperado):
     # Eng. Rodrigo, 24/11/2026 (cartão «Critério com número fixo»): número fixo nas Configurações, sem olhar a memória
     assert pt.processos_escolhidos(fixo, processadores, memoria) == esperado
+
+
+def test_maiores_primeiro_ordena_pela_grelha_e_mantem_o_empate():
+    """RR.28: a tarefa da grelha com mais barras começa antes (LPT); sem grelha conta 0; empate na ordem dada.
+    Oráculo à mão: barras A=3, B=10, C=None (0), D=10, E=1 → B, D (empate, ordem dada), A, E, C."""
+    from types import SimpleNamespace as S
+    from estructo import processos_trabalho as pt
+    grelhas = {"A": S(barras=(1, 2, 3)), "B": S(barras=tuple(range(10))), "C": None,
+               "D": S(barras=tuple(range(10))), "E": S(barras=(1,))}
+    assert pt.maiores_primeiro(list("ABCDE"), grelhas.get) == list("BDAEC")
+    assert pt.maiores_primeiro([], grelhas.get) == []

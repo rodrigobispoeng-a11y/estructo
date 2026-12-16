@@ -143,7 +143,7 @@ def pq(v, q):
 CPU = {"maior cpu": 0.0}
 # QUEM=1: uma linha amostra a pilha da linha da tela a cada 1 ms; no fim de cada série, as funções mais vistas dentro
 # do maior bloqueio «depois» (quem trava a tela depois do comando, IU.F120)
-AMOSTRAS = []; QUEM = os.environ.get("QUEM") == "1"; BLOQ = []
+AMOSTRAS = []; QUEM = os.environ.get("QUEM") == "1"; BLOQ = []; BLOQ_EV = []   # BLOQ_EV: do 1º quadro ao fim do «ev»
 if QUEM:
     import threading, collections, sys as _sys
     _princ = threading.main_thread().ident
@@ -262,6 +262,7 @@ def serie(tag, nome, acao, desfazer=None, n=N, pos=600, aquecer=2):
             S["depois"].append(d); S.setdefault("depois cpu", []).append(CPU["maior cpu"])
             if QUEM:
                 a, b = CPU["janela"]; BLOQ.extend(p for tt, p in AMOSTRAS if a <= tt <= b)
+                a = PINT.get("primeiro", t3); BLOQ_EV.extend(p for tt, p in AMOSTRAS if a <= tt <= t3)
         PERFIL_LIGADO[0] = False
         if desfazer:
             desfazer(); bombear(pos)
@@ -270,22 +271,25 @@ def serie(tag, nome, acao, desfazer=None, n=N, pos=600, aquecer=2):
     r = {k + " P50": pq(v, 50) for k, v in S.items()}; r.update({k + " P95": pq(v, 95) for k, v in S.items() if k in ("total", "depois")})
     r.update({k + " P50": pq(v, 50) for k, v in S.items() if k.startswith(("3D", "1a ", "tudo "))})
     R[f"{tag} | {nome}"] = r
-    if QUEM and BLOQ:
+    for rot, lista in (("ev depois do 1º quadro", BLOQ_EV), ("depois", BLOQ)) if QUEM else ():
+        if not lista:
+            continue
+        print(f"  QUEM [{rot}]", flush=True)
         cont = collections.Counter(); folhas = collections.Counter()
-        for p in BLOQ:
+        for p in lista:
             for fn in set(p):
                 cont[fn] += 1
             folhas[p[0]] += 1
-        print(f"  QUEM {nome}: {len(BLOQ)} amostras; inclusivo:", flush=True)
+        print(f"  QUEM {nome}: {len(lista)} amostras; inclusivo:", flush=True)
         for fn, k in cont.most_common(45):
-            print(f"    {100 * k / len(BLOQ):5.1f}% {fn}", flush=True)
-        com_pintura = collections.Counter(p for p in BLOQ if any("paintEvent" in fn for fn in p))
+            print(f"    {100 * k / len(lista):5.1f}% {fn}", flush=True)
+        com_pintura = collections.Counter(p for p in lista if any("paintEvent" in fn for fn in p))
         for pilha, k in com_pintura.most_common(1):
             print("  pilha mais vista com pintura (de dentro para fora):", " < ".join(pilha[:25]), flush=True)
         if REGIOES:
             print("  regiões pintadas (larg, alt, nº de retângulos), últimas:", REGIOES[-12:], flush=True)
-        print("  próprio:", ", ".join(f"{fn} {100 * k / len(BLOQ):.0f}%" for fn, k in folhas.most_common(8)), flush=True)
-        BLOQ.clear()
+        print("  próprio:", ", ".join(f"{fn} {100 * k / len(lista):.0f}%" for fn, k in folhas.most_common(8)), flush=True)
+        lista.clear()
     print(f"{tag[:14]:14s} {nome:34s} 1o quadro {r['1o quadro P50']:6.1f} total P50 {r['total P50']:7.1f} P95 {r['total P95']:7.1f} | cmd {r['comando P50']:6.1f} ev {r['eventos P50']:6.1f} (pintura {r['quadro P50']:6.1f} x{r['pinturas P50']:.0f}) | depois P50 {r['depois P50']:6.1f} P95 {r['depois P95']:6.1f} (cpu {r['depois cpu P50']:5.1f})" + "".join(f" | {k[:40]} {v:.0f}" for k, v in r.items() if k.startswith(("3D", "1a ", "tudo "))), flush=True)
     gravar()
 

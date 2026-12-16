@@ -557,12 +557,17 @@ def test_cache_do_estadio2_da_o_mesmo_fator_bit_a_bit(pav):
     pr = eg._preparar(proc.snapshot, qp, proj, ed, arm)
     bid = next(b for b in arm if b in pr.alvo)
     sec_cm, escala = pr.alvo[bid]
-    cache = {}
+    cache, memoria_mr = {}, {}
     for my in (-3.0, -5.0, -9.0, 4.0, 8.0):
         sem = eg.fator_branson(sec_cm, escala, my, True, 30.0, ed.norma, E_C30, arm[bid], 0.0015, 0.03)
         com = eg.fator_branson(sec_cm, escala, my, True, 30.0, ed.norma, E_C30, arm[bid], 0.0015, 0.03, cache)
         assert com == sem
+        # RR.35: o Mr guardado por seção e sentido dá o mesmo fator, bit a bit
+        com_mr = eg.fator_branson(sec_cm, escala, my, True, 30.0, ed.norma, E_C30, arm[bid], 0.0015, 0.03, cache,
+                                  memoria_mr)
+        assert repr(com_mr) == repr(sem)
     assert 1 <= len(cache) <= 2
+    assert len(memoria_mr) == 2
 
 
 def test_memoria_da_geometria_no_solver_da_o_mesmo_resultado(pav):

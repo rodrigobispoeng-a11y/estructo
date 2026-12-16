@@ -58,7 +58,8 @@ def test_lote_igual_ao_laco_bit_a_bit():
         dados = nu.dados_dos_elementos(p)
         assert any(len(d.c) for d in dados) and any(not len(d.c) for d in dados)
         u = np.array([sorteio.uniform(-1e-2, 1e-2) for _k in range(6 * len(p.nos))])
-        lote = nu._esforcos_dos_elementos(dados, u)
+        es, locais = nu._esforcos_dos_elementos(dados, u)
+        lote = (es, nu._locais_prontos(locais))         # RR.36: os locais do lote viram tuplas ao serem lidos
         laco = _laco(dados, u)
         assert [tuple(map(repr, x)) for x in lote[0]] == [tuple(map(repr, x)) for x in laco[0]]
         assert [tuple(map(repr, x)) for x in lote[1]] == [tuple(map(repr, x)) for x in laco[1]]
@@ -103,4 +104,5 @@ def test_pilhas_guardadas_com_dados_trocados():
         for k in sorteio.sample(simples[1:], 5):
             el = p.elementos[k]
             lista[k] = nu._Dados(nu.Elemento(**{**vars(el), "iy": el.iy * sorteio.uniform(0.2, 1.0)}), p.nos)
-        assert repr(nu._esforcos_dos_elementos(lista, u)) == repr(_laco(lista, u))
+        es, locais = nu._esforcos_dos_elementos(lista, u)
+        assert repr((es, nu._locais_prontos(locais))) == repr(_laco(lista, u))

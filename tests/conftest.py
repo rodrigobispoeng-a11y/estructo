@@ -555,7 +555,8 @@ _ANTES_DA_D2240 = {"grelha_largura_faixa_malha": 0.0, "grelha_mola_secao_varia_t
                    "lajes_prot_cortante_com_protensao": "Sim",
                    "flecha_diferida_metodo": "αf (17.3.2.1.2)",           # AT.2 (D-2241)
                    "desaprumo_no_portico": 1.0,                           # AT.3 (D-2242)
-                   "lajes_prot_hiper_por_inercia": 0.0}                   # AT.4 (D-1231)
+                   "lajes_prot_hiper_por_inercia": 0.0,                   # AT.4 (D-1231)
+                   "vento_base_no_primeiro_piso": False}                  # VI.11z19 (D-2351)
 
 
 def _padroes_antes_da_d2240(mp) -> None:

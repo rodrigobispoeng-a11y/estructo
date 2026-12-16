@@ -272,13 +272,22 @@ def transferir(portico: ct.AnalysisSnapshot, grelhas, *, agregado: str = m6118.A
                                novas_n, nos_muros, so_vigas)
             continue
         # VI.10d3a: a grelha entra inteira ou não entra; as listas próprias dela só se somam se tudo deu certo
-        d_g, bal_g, nv, nq, nn, nm = [], {}, [], [], [], []
-        try:
-            _transferir_grelha(g, pav, k, nivel, pt, casos_portico, nv, d_g, bal_g, agregado, metodo, nq, nn, nm,
-                               so_vigas)
-        except Exception as erro:                          # noqa: BLE001 (Bloqueado, Mecanismo, resíduo do solver)
-            deixar_de_fora(pav, k, nivel, _motivo(erro))
-            continue
+        guardados = getattr(grelha._MESAS, "guardados", None)
+        # RR.27 (16/12/2026): a mesma grelha no mesmo pórtico dá as mesmas cargas (a 2ª volta do D-2335 refaz só as
+        # grelhas que a normal do pórtico muda)
+        chave = ("transferencia", "grelha", portico.hash, g.hash, pav, k, nivel, agregado, metodo, so_vigas)
+        if guardados is not None and chave in guardados:
+            d_g, bal_g, nv, nq, nn, nm = guardados[chave]
+        else:
+            d_g, bal_g, nv, nq, nn, nm = [], {}, [], [], [], []
+            try:
+                _transferir_grelha(g, pav, k, nivel, pt, casos_portico, nv, d_g, bal_g, agregado, metodo, nq, nn,
+                                   nm, so_vigas)
+            except Exception as erro:                      # noqa: BLE001 (Bloqueado, Mecanismo, resíduo do solver)
+                deixar_de_fora(pav, k, nivel, _motivo(erro))
+                continue
+            if guardados is not None:
+                guardados[chave] = (d_g, bal_g, nv, nq, nn, nm)
         erros = [d for d in d_g if d.gravidade == "erro" and d.codigo in ERROS_DA_GRELHA]
         if erros:
             deixar_de_fora(pav, k, nivel, f"{erros[0].codigo}: {erros[0].mensagem}"
@@ -538,10 +547,30 @@ def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
         return _transferir_modelo_iv(projeto, edificio, portico, grelhas, agregado, metodo, isolar, normais)
 
 
+def _guardado(nome, chave, conta):
+    """RR.27 (16/12/2026): `conta()` guardada no contexto do global (`grelha.mesas_guardadas`) por `chave` (hashes do
+    pórtico e das grelhas, o edifício e os critérios): a 2ª volta do pórtico (D-2335) repete o hiperestático e os
+    giros das grelhas, que não dependem da normal do pórtico, com as mesmas entradas. Fora do global, a conta."""
+    guardados = getattr(grelha._MESAS, "guardados", None)
+    if guardados is None:
+        return conta()
+    k = ("transferencia", nome, chave)
+    if k not in guardados:
+        guardados[k] = conta()
+    return guardados[k]
+
+
+def _chave_grelhas(projeto, edificio, portico, grelhas) -> tuple:
+    return (id(edificio), grelha._chave_criterios(projeto), portico.hash,
+            tuple(g.hash if not isinstance(g, tuple) else (g[0], g[1], g[2], repr(g[3])) for g in grelhas))
+
+
 def _transferir_modelo_iv(projeto, edificio, portico, grelhas, agregado, metodo, isolar,
                           normais: dict | None = None) -> Transferencia:
-    grelhas = _com_hiperestatico(projeto, edificio, portico, grelhas)
-    giros = _giros_da_laje(projeto, edificio, portico, grelhas)
+    grelhas = _guardado("hiperestatico", _chave_grelhas(projeto, edificio, portico, grelhas),
+                        lambda: _com_hiperestatico(projeto, edificio, portico, grelhas))
+    giros = _guardado("giros", _chave_grelhas(projeto, edificio, portico, grelhas),
+                      lambda: _giros_da_laje(projeto, edificio, portico, grelhas))
     grelhas = _com_pilares_em_laje(projeto, edificio, grelhas, isolar, normais)
     t = transferir(portico, grelhas, agregado=agregado, metodo=metodo, isolar=isolar)
     if giros:

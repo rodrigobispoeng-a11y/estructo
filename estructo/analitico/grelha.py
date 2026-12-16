@@ -5025,7 +5025,8 @@ def esquecer_grelhas() -> None:
     guardados = getattr(_MESAS, "guardados", None)
     if guardados:
         for chave in [k for k in guardados if type(k) is tuple and k and k[0] in ("grelha", "resolvido",
-                                                                                   "resolvido_calculo", "sem_avisos")]:
+                                                                                   "resolvido_calculo", "sem_avisos",
+                                                                                   "transferencia")]:
             del guardados[chave]
 
 

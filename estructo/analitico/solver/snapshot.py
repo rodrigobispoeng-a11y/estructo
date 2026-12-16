@@ -1128,7 +1128,8 @@ def _resolver_montado(snap, hash_: str, caso: str, m: _Montado, metodo: str, nor
                     dados2[k] = nu._Dados(el, problema2.nos, nu._rigidez_do_elemento(el, problema2.nos))
                 r = nu.resolver_parcial(problema2, metodo, dados2, guardadas[1] if guardadas else None)
             # a ponta rotulada devolve 0 no GL liberado; o momento da seção da ponta é o imposto
-            esforcos = list(r.esforcos)
+            # RR.37: com `dados`, os esforços da 2.ª passada (`nucleo.Esforcos`) trocam no lugar, sem virar tuplas
+            esforcos = list(r.esforcos) if dados is None else r.esforcos
             for (k, gl), valor in impostos.items():
                 e = list(esforcos[k])
                 e[gl] += valor
@@ -1176,7 +1177,38 @@ class ResultadoParcial:
     def __init__(self, snap, hash_, caso, m, r, normais) -> None:
         self._args = (snap, hash_, caso, m, r, normais)
         self.caso, self.modulos, self.eixos = caso, m.mods, m.eixos
-        self.esforcos = _esforcos_das_barras(m, r.esforcos)
+        self._esforcos = None
+
+    @property
+    def esforcos(self) -> dict:
+        """Os esforços das barras (os de `ResultadoSnapshot.esforcos`), feitos na 1.ª leitura (RR.37)."""
+        if self._esforcos is None:
+            _snap, _h, _c, m, r, _n = self._args
+            self._esforcos = _esforcos_das_barras(m, r.esforcos)
+        return self._esforcos
+
+    def ponta_i(self, ids) -> tuple[np.ndarray, np.ndarray]:
+        """RR.37 (16/12/2026, flechas do processamento global): (Fz, My) na ponta i das barras `ids`, os mesmos
+        números de `esforcos[b][2]` e `esforcos[b][4]` (eixos locais, com o giro de `_aos_locais` nas mesmas contas),
+        lidos direto da pilha dos esforços do núcleo, sem as tuplas de todos os elementos."""
+        _snap, _h, _c, m, r, _n = self._args
+        es = r.esforcos
+        if self._esforcos is not None or not isinstance(es, nu.Esforcos):
+            f = self.esforcos
+            return (np.array([f[b][2] for b in ids], dtype=float), np.array([f[b][4] for b in ids], dtype=float))
+        partes, girados = m.partes, m.girados
+        ks = np.array([partes[b][0] for b in ids], dtype=np.intp)
+        fz, my = es.componente(ks, 2), es.componente(ks, 4)
+        com_giro = [(i, girados[b]) for i, b in enumerate(ids) if girados.get(b) is not None]
+        if com_giro:
+            pos = np.array([i for i, _g in com_giro], dtype=np.intp)
+            c = np.array([g[0] for _i, g in com_giro], dtype=float)
+            s = np.array([g[1] for _i, g in com_giro], dtype=float)
+            e1, e2 = es.componente(ks[pos], 1), fz[pos]
+            e4, e5 = my[pos], es.componente(ks[pos], 5)
+            fz[pos] = s * e1 + c * e2                          # `_aos_locais`: z = s·y1 + c·z1 (k = 0)
+            my[pos] = c * e4 - s * e5                          # y = c·y1 − s·z1 (k = 3)
+        return fz, my
 
     def completo(self) -> "ResultadoSnapshot":
         snap, hash_, caso, m, r, normais = self._args

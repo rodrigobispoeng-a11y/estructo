@@ -1112,6 +1112,58 @@ class VistaEsforcos(VistaAnalitica3D):
 
     clique_livre = None                        # «Reta» das flechas: recebe o ponto (x, y, z) clicado
 
+    # VE.7 (16/12/2026, pedido do Eng. Rodrigo: manipulação da vista «quase instantânea»): o posicionador de rótulos do
+    # VTK recoloca e redesenha todos os valores a cada quadro (~25 ms de CPU por quadro na grelha de um pavimento, mais
+    # que o resto da cena). Enquanto a câmera anda (arrasto, roda, voo), os rótulos de valores saem da tela; voltam
+    # ESPERA_ROTULOS_MS depois de ela parar, como as nervuras do 3D (JA.9).
+    ESPERA_ROTULOS_MS = 200
+    _rotulos_escondidos: tuple = ()
+    _relogio_rotulos = None
+
+    def _atores_de_rotulos(self) -> list:
+        from vtkmodules.vtkRenderingLabel import vtkLabelPlacementMapper
+        atores = self.renderer.ren.GetActors2D()
+        atores.InitTraversal()
+        saida = []
+        for _ in range(atores.GetNumberOfItems()):
+            a = atores.GetNextActor2D()
+            if a is not None and isinstance(a.GetMapper(), vtkLabelPlacementMapper):
+                saida.append(a)
+        return saida
+
+    def _camera_andando(self) -> None:
+        super()._camera_andando()
+        if not self._rotulos_escondidos:
+            atores = [a for a in self._atores_de_rotulos() if a.GetVisibility()]
+            for a in atores:
+                a.SetVisibility(False)
+            self._rotulos_escondidos = tuple(atores)
+        if self._rotulos_escondidos:
+            self._pedir_rotulos()
+
+    def _camera_mudou(self) -> None:
+        super()._camera_mudou()
+        if self._rotulos_escondidos:
+            self._pedir_rotulos()
+
+    def _pedir_rotulos(self) -> None:
+        from PySide6.QtCore import QTimer
+        if self._relogio_rotulos is None:
+            self._relogio_rotulos = QTimer(self)
+            self._relogio_rotulos.setSingleShot(True)
+            self._relogio_rotulos.timeout.connect(self._rotulos_voltam)
+        self._relogio_rotulos.start(self.ESPERA_ROTULOS_MS)
+
+    def _rotulos_voltam(self) -> None:
+        estilo = self.interator.GetInteractorStyle() if self.interator is not None else None
+        if estilo is not None and estilo.GetState() != 0:          # ainda arrastando: espera soltar
+            self._pedir_rotulos()
+            return
+        for a in self._rotulos_escondidos:
+            a.SetVisibility(True)
+        self._rotulos_escondidos = ()
+        self.desenhar()
+
     def clicar(self, x: int, y: int, aditivo: bool = False) -> str:
         if self.clique_livre is not None:
             ponto = self.ponto_clicado(x, y)

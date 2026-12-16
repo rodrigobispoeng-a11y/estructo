@@ -318,6 +318,9 @@ def _forma_no_gre(s: ct.SecaoAnalitica) -> tuple:
     aba (a V7 do edifício-exemplo, aba à esquerda, e a V4, aba à direita, ambas bf .5138, têm a seção 9 no FOR0004.GRE);
     nas outras, a forma e as medidas."""
     dims = dict(s.dimensoes)
+    if s.forma == "T" and "bw" in dims and abs(s.area - dims["bw"] * dims.get("h", 0.0)) < 1e-9:
+        # D-2326b: a T só da alma (mesa só na flexão) é retangular no .GRE
+        return ("Retangular", (("b", round(dims["bw"], 4)), ("h", round(dims.get("h", 0.0), 4))))
     if s.forma == "T" and "bw" in dims:
         bf = dims["bw"] + dims.get("b_esq", 0.0) + dims.get("b_dir", 0.0) + dims.get("bf", 0.0)
         hf = max(dims.get("hf_esq", 0.0), dims.get("hf_dir", 0.0), dims.get("hf", 0.0))

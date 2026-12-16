@@ -688,6 +688,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "só chega à face do pilar (1, como o TQS; 0 cria o nó)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2309)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2339 (16/12/2026, FOR0004M.GRE do TQS V26 da obra-padrão, Piso 2): na planta nervurada (grelha do NERVURA.DAT,
+    # D-2300) junto da face do pilar com viga só o cruzamento entre faixas da treliçada fica sem nó (P2: y = 0,155 pela
+    # x = 4,90, 3 cm); a maciça (P16: x = 7,35 pela y = 4,90, 2,5 cm) e a vigota guardam o nó
+    DefinicaoCriterio("grelha_cruzamento_face_planta_nervurada",
+                      "Grelha: na planta com laje nervurada ou treliçada, junto da face do pilar com viga (até 5 cm) só "
+                      "o cruzamento com faixa da treliçada (borda, transversal de borda, travamento) fica sem nó (1, como "
+                      "o TQS; 0 = a regra da planta maciça, D-2308/D-2309)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2339)", ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_g11_divisor_rotacao", "Grelha: divisor da mola de rotação do G11 (apoio da laje no pilar)",
                       "Modelo de grelha", 4.0, 0.1, 100.0, "adimensional",
                       "critério de modelo (apoio elástico independente da laje, G11, D-186; a conferir no CT-C4)",
@@ -876,12 +885,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (S.3c3, D-1056, D-1557)", ("escritório", "edifício"), _GLOBAL),
     # VI.11z5 (15/12/2026, D-2326): na grelha do TQS V26 a viga ao lado de laje treliçada fica retangular (obra-padrão,
     # Piso 2, FOR0004M.GRE: V1, V2, V3, V5, V6 com a treliçada de capa 0,04, seção sem mesa); a nervurada segue com a
-    # mesa da capa (D-1056). Padrão 0 por ora: ligada, a mesa da flexão (que sai da grelha, VT.1) perde a capa que o
-    # RELGER usa (BCs) e as reações do Piso 2 pioram (placar 34: 247 → 243); a ligar quando a rigidez da treliçada na
-    # grelha e a mesa do dimensionamento forem separadas
+    # mesa da capa (D-1056). D-2326b (16/12/2026): só na rigidez (a mesa da capa segue na flexão,
+    # como o BCs do RELGER); padrão 1 com a D-2339 (o nó a mais no P2 era a compensação que faltava; placar 48)
     DefinicaoCriterio("grelha_mesa_trelicada_retangular", "Grelha: viga ao lado de laje treliçada sem mesa colaborante "
                       "dos dois lados na rigidez (1 sim, como o .GRE do TQS; 0 com a mesa da capa)",
-                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (FOR0004M.GRE do TQS V26 na obra-padrão, D-2326)", ("escritório", "edifício"),
                       _GLOBAL),
     DefinicaoCriterio("grelha_secao_t", "Grelha: mesa colaborante das lajes na inércia das vigas (1 sim, 0 não)",
@@ -1420,6 +1428,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_distancia_contorno": ("Análise", "Lajes"),
     "grelha_cruzamento_junto_face_todo_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_cruzamento_na_ponta_do_pilar": ("Análise", "Lajes", "Pilares"),
+    "grelha_cruzamento_face_planta_nervurada": ("Análise", "Lajes", "Pilares"),
     "grelha_distancia_face_viga": ("Análise", "Lajes"),
     "grelha_toco_junto_ao_pilar": ("Análise", "Lajes"),
     "grelha_toco_folga_face_oposta": ("Análise", "Lajes"),

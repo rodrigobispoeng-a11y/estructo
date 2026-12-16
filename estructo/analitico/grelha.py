@@ -109,7 +109,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_nervurada_faixa_borda_vazio_medio",
               "grelha_trelicada_transversal_borda", "grelha_trelicada_reducao_transversal_borda",
               "grelha_capitel_malha_tqs", "grelha_nervurada_celulas_tqs", "grelha_laje_no_g7_da_viga",
-              "grelha_largura_faixa_malha", "grelha_largura_secao_malha",
+              "grelha_largura_faixa_malha", "grelha_largura_secao_malha", "grelha_g11_faixa_nervurada_secao",
               "grelha_mola_secao_varia_tqs", "grelha_nervura_ate_a_face", "grelha_desnivel_engaste",
               "grelha_desnivel_limite_articulado", "grelha_desnivel_fator_engaste",
               "lajes_trelicada_largura_vigota", "grelha_engaste_parcial_vigas")
@@ -3443,6 +3443,12 @@ class _Gerador:
                 return True
         return False
 
+    def _barra_de_nervurada(self, barra) -> bool:
+        """A barra de laje é de uma laje nervurada desta planta (pela origem)."""
+        lid = barra.origem[0].elemento_id if barra.origem else None
+        laje = next((x for x in self.pav.lajes if x.id == lid), None)
+        return laje is not None and pt.ler(laje, self.pav.id, self.k).tipo == "Nervurada"
+
     def _laje_do_no(self, no):
         """(laje, leitura) da nervurada desta planta dona da barra de laje que chega ao nó; None se não há."""
         for b in self.barras:
@@ -3510,6 +3516,12 @@ class _Gerador:
             # nos nós 551/731/438 do .GRE da OBRA-8 = E·0,47·0,30/3,06/4); o espaçamento da maciça não vale aqui
             return dims["b"]
         sem_nervura = min(dims["b"], espac) if "b" in dims and "bw" not in dims else barra.largura_tributaria or 0.0
+        if "b" in dims and "bw" not in dims and self.p("grelha_g11_faixa_nervurada_secao") >= 0.5 \
+                and self._barra_de_nervurada(barra):
+            # VI.11z14 (D-2338, FOR0004M.GRE do TQS V26 da obra-padrão, Piso 2, L9): a faixa maciça da nervurada
+            # (D-2333, b = 0,372) dá ao G11 o b da própria seção, acima do espaçamento da maciça: P5 kz = 33 280 tf/m
+            # = E·0,372·0,40/3,0/4 e P9 0,372 × 0,30; o teto do espaçamento (D-1974) foi medido na maciça
+            sem_nervura = dims["b"]
         if barra.id in self._largura_malha:
             # D-1085: o b da seção da barra da malha (o espaçamento; kz = E·0,35·0,18/3/4 = 14091 tf/m no P2 do Piso 3
             # do EST-CT-D4-P2, TQS V26), não a largura tributária

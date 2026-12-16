@@ -1136,6 +1136,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (FOR*M.GRE do TQS V26 da obra-padrão e do EST-CT-D4-P2, D-2337; o Eng. "
                       "Rodrigo confirmou em 15/12/2026 que vem do critério de malha do TQS)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # VI.11z14 (D-2338, 16/12/2026): o G11 da faixa maciça da nervurada (D-2333) com o b da própria seção, como o TQS V26
+    DefinicaoCriterio("grelha_g11_faixa_nervurada_secao",
+                      "Grelha: mola G11 da faixa maciça da nervurada com o b da própria seção, como o TQS (1, padrão); "
+                      "0 = b limitado ao espaçamento da maciça (D-1974)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (FOR0004M.GRE do TQS V26 da obra-padrão, Piso 2, P5 e P9; D-2338)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-1086 (06/12/2026, A2 do CT-D4): pilar que muda de seção acima da planta; o .GRE do TQS V26 (Piso 3 do
     # EST-CT-D4-P2) usa Σ = 2/L com a seção de baixo, como no pilar de seção constante (D-183); 0 = D-473 (só o de baixo)
     DefinicaoCriterio("grelha_mola_secao_varia_tqs",
@@ -1400,6 +1407,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_nervurada_celulas_tqs": ("Análise", "Lajes"),
     "grelha_largura_faixa_malha": ("Análise", "Lajes"),
     "grelha_largura_secao_malha": ("Análise", "Lajes"),
+    "grelha_g11_faixa_nervurada_secao": ("Análise", "Lajes"),
     "grelha_mola_secao_varia_tqs": ("Análise", "Lajes", "Vigas", "Pilares"),
     "grelha_nervura_ate_a_face": ("Análise", "Lajes"),
     "grelha_trecho_rigido_vigas": ("Análise", "Vigas"),

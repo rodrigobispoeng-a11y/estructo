@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Iterable, Protocol
 
 from estructo.estilo3d import OPACIDADE_MINIMA, EstiloVisualizacao
-from estructo.geometria.encontros import recortar_encontros, vizinhos
+from estructo.geometria.encontros import IndiceVizinhos, recortar_encontros
 from estructo.geometria.solidos import Prisma, solidos_do_edificio, solidos_do_elemento
 from estructo.geometria.volumetria import solidos_volumetria_do_edificio, solidos_volumetria_do_elemento
 
@@ -303,6 +303,19 @@ class RendererNulo:
 
 
 class Cena3D:
+    # IU.F130: as caixas dos prismas em vetor para os vizinhos de cada comando (`encontros.IndiceVizinhos`), feitas na
+    # 1ª diferença e postas em dia elemento a elemento em `aplicar`; trocar `por_elemento` inteiro as descarta
+    _indice_vizinhos: IndiceVizinhos | None = None
+
+    @property
+    def por_elemento(self) -> dict[str, list[Prisma]]:
+        return self._por_elemento
+
+    @por_elemento.setter
+    def por_elemento(self, valor: dict[str, list[Prisma]]) -> None:
+        self._por_elemento = valor
+        self._indice_vizinhos = None
+
     def __init__(self, renderer: Renderer | None = None) -> None:
         self.renderer: Renderer = renderer if renderer is not None else RendererNulo()
         self.edificio = None
@@ -537,6 +550,9 @@ class Cena3D:
                     if obj is not None and getattr(obj, "laje_id", ""):
                         afetados.add(obj.laje_id)
         antigos = [p for ident in afetados for p in self.por_elemento.get(ident, [])]
+        indice = self._indice_vizinhos
+        if indice is None:
+            indice = IndiceVizinhos(self.por_elemento)
         for ident in afetados:
             # refeito pelo estado atual do edifício: serve igual para executar, desfazer e refazer (no desfazer de
             # uma criação o elemento já não existe e sai; no de uma remoção, volta)
@@ -549,9 +565,11 @@ class Cena3D:
                 self.por_elemento[ident] = novos
             else:
                 self.por_elemento.pop(ident, None)
+            indice.trocar(ident, novos or ())
+        self._indice_vizinhos = indice
         novos_prismas = [p for ident in afetados for p in self.por_elemento.get(ident, [])]
         # os vizinhos recortados pelo elemento mudado (antes ou depois) também são refeitos; o resto fica
-        refazer = vizinhos(self.prismas(), antigos + novos_prismas)
+        refazer = indice.vizinhos(antigos + novos_prismas)
         if self.recorte_em_segundo_plano:
             self._recortar_noutra_linha(refazer)
         else:

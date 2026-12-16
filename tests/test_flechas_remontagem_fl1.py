@@ -105,7 +105,7 @@ def test_my_das_parcelas_igual_ao_no_ponto():
 class _SemTrocas:
     """O caminho de antes: cada iteração monta o snapshot inteiro com os fatores."""
 
-    def __init__(self, snap, caso_):
+    def __init__(self, snap, caso_, guardadas=None):
         self.snap, self.caso = snap, caso_
 
     def resolver(self, trocadas, parcial=False):

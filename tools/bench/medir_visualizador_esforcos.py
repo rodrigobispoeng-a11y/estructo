@@ -75,10 +75,9 @@ def main():
         prioridade_tela.instalar()
     except Exception:  # noqa: BLE001 (versões antigas)
         pass
-    from estructo_ui import coleta_lixo
-    coleta_lixo.instalar(app)
-    from estructo.modelo import arquivo
     from estructo.analitico import vista as va
+    from estructo.modelo import arquivo
+    from estructo_ui import coleta_lixo
     from estructo_ui.janelas import visualizador_esforcos as vz
     from estructo_ui.vista3d import widget as w3
 
@@ -99,6 +98,20 @@ def main():
     projeto = arquivo.abrir(ARQ)
     ed = projeto.edificios[0]
     R["abrir obra s"] = round(time.perf_counter() - t, 1)
+    if os.environ.get("COLETA", "app") == "app":
+        # VE.13: como o app.py e a janela principal: o projeto aberto sai das coletas de ciclos (M11)
+        coleta_lixo.congelar_projetos()
+        coleta_lixo.congelar_projeto(projeto)
+    # VE.13: cada coleta de lixo (geração, ms), para ver as completas que param a tela
+    coletas: list = []
+    inicio_coleta: list = [0.0]
+
+    def _na_coleta(fase, info):
+        if fase == "start":
+            inicio_coleta[0] = time.perf_counter()
+        else:
+            coletas.append((info["generation"], (time.perf_counter() - inicio_coleta[0]) * 1000))
+    gc.callbacks.append(_na_coleta)
     modelos = va.modelos_do_edificio(ed)
     chaves = [("Pórtico", "")] if os.environ.get("PORTICO", "1") != "0" else []
     for rotulo, chave in modelos:
@@ -139,6 +152,7 @@ def main():
 
     def medir_janela(rotulo, chave):
         r = R.setdefault(rotulo, {})
+        coletas.clear()
         t0 = time.perf_counter()
         j = vz.VisualizadorEsforcos(projeto, ed, chave, "My", resolver=resolver, em_segundo_plano=False)
         t1 = time.perf_counter()
@@ -161,15 +175,23 @@ def main():
             return (time.perf_counter() - t) * 1000
 
         def gesto(f, n=1):
-            """f() e o quadro: o tempo do gesto até a imagem na tela."""
+            """f() e o quadro: o tempo do gesto até a imagem na tela. A parte da CPU (o gesto sem o quadro, que na
+            nuvem é OpenGL por software) fica em `cpu`, para a chave «… CPU ms» (VE.11)."""
             ts = []
             for _ in range(n):
                 t = time.perf_counter()
                 f()
+                cpu.append((time.perf_counter() - t) * 1000)
                 app.processEvents()
                 vista.desenhar_agora(completo=False)
                 ts.append((time.perf_counter() - t) * 1000)
             return ts
+
+        cpu: list = []
+
+        def so_cpu(chave_r):
+            r[chave_r] = pq(cpu, 50)
+            cpu.clear()
 
         r["quadro parado ms"] = pq([quadro() for _ in range(5)], 50)
         if quer("comb"):
@@ -180,6 +202,7 @@ def main():
                 ts += gesto(lambda i=i: j.combinacao.setCurrentIndex(i))
             r["trocar combinação ms (por troca)"] = [round(x) for x in ts]
             r["trocar combinação P50 ms"] = pq(ts, 50)
+            so_cpu("trocar combinação CPU P50 ms")
             r["combinações"] = n
         if quer("grandeza"):
             ts = {}
@@ -189,6 +212,7 @@ def main():
                     continue
                 ts.setdefault(g, []).append(round(gesto(lambda i=i: j.resultado.setCurrentIndex(i))[0]))
             r["trocar grandeza ms"] = ts
+            so_cpu("trocar grandeza CPU P50 ms")
             bombear(200)
         cam = ren.GetActiveCamera()
         cam0 = (cam.GetPosition(), cam.GetFocalPoint(), cam.GetViewUp(), cam.GetViewAngle())
@@ -226,6 +250,7 @@ def main():
         if quer("solido"):
             ts = gesto(lambda: j.acao_solido.setChecked(True))
             r["ligar modelo 3D ms"] = round(ts[0])
+            cpu.clear()
             r["ligar modelo 3D: ocupado depois ms"] = round(bombear(1500))
             r["quadro parado com modelo 3D ms"] = pq([quadro() for _ in range(5)], 50)
             girar("com modelo 3D")
@@ -235,6 +260,7 @@ def main():
             for v in (v0 - 10, v0 - 20, v0 - 5, v0):
                 ts += gesto(lambda v=v: j.transparencia.setValue(v))
             r["deslizante transparência do modelo P50 ms"] = pq(ts, 50)
+            so_cpu("deslizante transparência do modelo CPU P50 ms")
             r["deslizante transparência do modelo máx ms"] = round(max(ts))
             if quer("comb"):
                 n = j.combinacao.count()
@@ -242,6 +268,7 @@ def main():
                 for i in [i for i in (1, 2, n - 1, 0) if 0 <= i < n]:
                     ts += gesto(lambda i=i: j.combinacao.setCurrentIndex(i))
                 r["trocar combinação com modelo 3D P50 ms"] = pq(ts, 50)
+                so_cpu("trocar combinação com modelo 3D CPU P50 ms")
             j.acao_solido.setChecked(False)
             bombear(300)
         if quer("diagrama"):
@@ -249,6 +276,7 @@ def main():
             for v in (30, 60, 10, 0):
                 ts += gesto(lambda v=v: j.transparencia_diagrama.setValue(v))
             r["deslizante transparência dos diagramas P50 ms"] = pq(ts, 50)
+            so_cpu("deslizante transparência dos diagramas CPU P50 ms")
         if quer("clicar"):
             tracos = [t_ for t_ in (vista.cena_analitica.tracos if vista.cena_analitica else ())
                       if t_.tipo in ("viga", "pilar")]
@@ -258,13 +286,19 @@ def main():
                 x, y = vista.pixel_do_ponto(meio)
                 t = time.perf_counter()
                 el = vista.clicar(int(round(x)), int(round(y)))
+                cpu.append((time.perf_counter() - t) * 1000)
                 app.processEvents()
                 vista.desenhar_agora(completo=False)
                 ts.append((time.perf_counter() - t) * 1000)
                 quem.append(bool(el))
             r["clicar barra ms"] = [round(x) for x in ts]
             r["clicar barra P50 ms"] = pq(ts, 50)
+            so_cpu("clicar barra CPU P50 ms")
             r["clicar achou"] = sum(quem)
+        completas = [ms for g, ms in coletas if g == 2]
+        r["coletas completas (nº, maior ms, soma ms)"] = [len(completas), round(max(completas, default=0)),
+                                                          round(sum(completas))]
+        r["coletas parciais maior ms"] = round(max((ms for g, ms in coletas if g < 2), default=0))
         print(rotulo, r, flush=True)
         gravar()
         return j

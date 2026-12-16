@@ -67,6 +67,14 @@ class Diagrama3D:
                 else tuple(p.base[k] + p.valor * escala * p.direcao[k] for k in range(3)) for p in self.pontos]
 
 
+def _diagrama(barra_id: str, tipo: str, elemento_id: str, pontos) -> Diagrama3D:
+    """VE.12: `Diagrama3D(...)` sem o `__init__` da dataclass congelada (um `object.__setattr__` por campo: dezenas de
+    milhares por troca de combinação na grelha de um pavimento). O mesmo objeto: mesmos campos, igualdade e hash."""
+    d = object.__new__(Diagrama3D)
+    d.__dict__.update(barra_id=barra_id, tipo=tipo, elemento_id=elemento_id, pontos=pontos)
+    return d
+
+
 class _PontosEmVetor:
     """VE.9 (16/12/2026): os pontos de um diagrama feitos só quando alguém os lê (a tabela, o clique, a seleção); a
     tela desenha pelos vetores da cena (`Cena3D.vetores`). Por dentro, a mesma tupla de `PontoDiagrama` de antes, feita
@@ -176,39 +184,47 @@ class _Avaliador(vg._Avaliador):
 
     def _encher_translacoes(self, caso: str, trechos) -> dict:
         """VE.6: as translações globais do caso em todas as estações dos `trechos` de uma vez, as mesmas de `_global`:
-        os deslocamentos locais por `cm.deslocamentos_em_bloco` (as mesmas contas) e a rotação aos eixos globais com
+        os deslocamentos locais por `cm.deslocamentos_em_vetores` (as mesmas contas) e a rotação aos eixos globais com
         as três parcelas de cada eixo somadas pelo `sum()` do Python em vetor (0 + 1º termo, Neumaier nos seguintes, a
         correção no fim só se não nula e finita); barra que o cálculo na estação recusa, pela interpolação dos nós
-        (`_interpolados`). Devolve {barra: [translação, ...]} na ordem das estações; barra com eixos fora de float do
-        Python (lá o `sum()` não compensa) fica de fora, para `_global` estação a estação. Nada vai para a memória de
-        `_global`, que é chaveada por estação (o hash de cada estação custava mais que a conta): quem chama guarda os
-        vetores."""
-        grupos = [(b.id, ests) for b, _t, _e, _x, ests, _p in trechos if ests]
+        (`_interpolados`). Devolve {barra: (matriz k × 3, numpy)} na ordem das estações, `numpy` verdadeiro onde a
+        translação de antes sairia com números do numpy (VE.11: em vetores, sem uma tupla por estação); barra com eixos
+        fora de float do Python (lá o `sum()` não compensa) fica de fora, para `_global` estação a estação. Nada vai
+        para a memória de `_global`, que é chaveada por estação (o hash de cada estação custava mais que a conta): quem
+        chama guarda os vetores."""
+        guardados = self.__dict__.setdefault("_grupos_desl", {})
+        g = guardados.get(id(trechos))
+        if g is None or g[0] is not trechos:     # VE.11: a mesma tupla para todos os casos (preparo guardado por ela)
+            g = guardados[id(trechos)] = (trechos, tuple((b.id, ests) for b, _t, _e, _x, ests, _p in trechos if ests))
+        grupos = g[1]
         if not grupos:
             return {}
         r = self.resultados[caso]
         try:
-            locais = cm.deslocamentos_em_bloco(self.snap, r, grupos)
+            ids, contagens, ul_todos = cm.deslocamentos_em_vetores(self.snap, r, grupos)
         except ValueError:
             return {}
-        linhas, eixos, quem, contagem = [], [], [], []
-        saida = {}
-        for bid, ests in grupos:
-            vs = locais.get(bid)
-            if vs is None:
-                saida[bid] = self._interpolados(caso, bid, ests)
-                continue
+        aceitos = dict(zip(ids, range(len(ids))))
+        inicio = np.zeros(len(ids) + 1, dtype=np.int64)
+        np.cumsum(contagens, out=inicio[1:])
+        recusados = [(bid, ests) for bid, ests in grupos if bid not in aceitos]
+        saida = self._interpolados_em_bloco(caso, recusados)
+        eixos, linhas, contagem = [], [], []
+        for bid in ids:
             eix = r.eixos[bid]
             if any(type(x) is not float for linha in eix for x in linha):
                 continue
+            g = aceitos[bid]
             eixos.append(eix)
-            linhas += vs
-            quem += [len(eixos) - 1] * len(vs)
-            contagem.append((bid, len(vs)))
+            linhas.append(g)
+            contagem.append((bid, contagens[g]))
         if not linhas:
             return saida
-        ul = np.array(linhas, dtype=np.float64)
-        E = np.array(eixos, dtype=np.float64)[np.array(quem, dtype=np.intp)]
+        g_np = np.array(linhas, dtype=np.intp)
+        n_g = np.array(contagens, dtype=np.int64)[g_np]
+        sel = np.repeat(inicio[g_np] - np.concatenate(([0], np.cumsum(n_g)[:-1])), n_g) + np.arange(int(n_g.sum()))
+        ul = ul_todos[sel]
+        E = np.repeat(np.array(eixos, dtype=np.float64).reshape(-1, 3, 3), n_g, axis=0)
         colunas = []
         for k in range(3):
             f_res = c_res = None
@@ -220,12 +236,50 @@ class _Avaliador(vg._Avaliador):
                 t = f_res + x
                 c_res = c_res + np.where(np.abs(f_res) >= np.abs(x), (f_res - t) + x, (x - t) + f_res)
                 f_res = t
-            colunas.append(np.where((c_res != 0.0) & np.isfinite(c_res), f_res + c_res, f_res).tolist())
-        gs = list(zip(*colunas))
+            colunas.append(np.where((c_res != 0.0) & np.isfinite(c_res), f_res + c_res, f_res))
+        gs = np.stack(colunas, axis=1)
         i = 0
         for bid, n_ in contagem:
-            saida[bid] = gs[i:i + n_]
+            saida[bid] = (gs[i:i + n_], False)
             i += n_
+        return saida
+
+    def _interpolados_em_bloco(self, caso: str, grupos) -> dict:
+        """`_interpolados` de muitas barras de uma vez (VE.11: os núcleos e os trechos P1 da grelha da 06-LAZER eram
+        milhares de contas pequenas): {barra: (matriz k × 3, numpy)}, as mesmas contas por estação; barra com
+        deslocamentos dos nós de tipos misturados, pelo `_interpolados` dela."""
+        saida = {}
+        if not grupos:
+            return saida
+        r = self.resultados[caso]
+        zero = (0.0,) * 6
+        blocos = {True: [], False: []}            # numpy? → [(bid, ests, ui, uj, L)]
+        for bid, ests in grupos:
+            b = cm._barra(self.snap, bid)
+            ui = r.deslocamentos.get(b.no_i, zero)
+            uj = r.deslocamentos.get(b.no_j, zero)
+            tres = (*ui[:3], *uj[:3])
+            if all(type(x) is float for x in tres):
+                blocos[False].append((bid, ests, ui, uj, cm._comprimento(self.snap, b) or 1.0))
+            elif all(type(x) is np.float64 for x in tres):
+                blocos[True].append((bid, ests, ui, uj, cm._comprimento(self.snap, b) or 1.0))
+            # mistura de tipos (raro): fica de fora, para `_global` estação a estação (a mesma interpolação)
+        for numpy_, lista in blocos.items():
+            if not lista:
+                continue
+            n_b = np.array([len(e) for _b, e, _i, _j, _L in lista], dtype=np.int64)
+            v = (np.fromiter((est.x for _b, ests, _i, _j, _L in lista for est in ests), dtype=np.float64,
+                             count=int(n_b.sum()))
+                 / np.repeat(np.array([L for *_r, L in lista], dtype=np.float64), n_b))
+            s_ = np.where(v > 0.0, v, 0.0)
+            s_ = np.where(s_ < 1.0, s_, 1.0)
+            a = np.repeat(np.array([ui[:3] for _b, _e, ui, _j, _L in lista], dtype=np.float64), n_b, axis=0)
+            c = np.repeat(np.array([uj[:3] for _b, _e, _i, uj, _L in lista], dtype=np.float64), n_b, axis=0)
+            G = a + s_[:, None] * (c - a)
+            i = 0
+            for (bid, _e, _i, _j, _L), n_ in zip(lista, n_b.tolist()):
+                saida[bid] = (G[i:i + n_], numpy_)
+                i += n_
         return saida
 
     def _interpolados(self, caso: str, barra_id: str, ests) -> list:
@@ -390,13 +444,15 @@ class _Avaliador(vg._Avaliador):
             u = vetores.get((chave, caso, "g"))
             if u is None:
                 casos_est = self._translacoes
-                lista = []
+                pedacos, tipos_ = [], []
                 novos = self._encher_translacoes(caso, trechos)
                 for b, _t, _e, _x, ests, _p in trechos:
                     gs = novos.get(b.id)
-                    if gs is not None and len(gs) == len(ests):
-                        lista += gs
+                    if gs is not None and len(gs[0]) == len(ests):
+                        pedacos.append(gs[0])
+                        tipos_.append(np.full(len(ests), gs[1], dtype=bool))
                         continue
+                    lista = []
                     for est in ests:
                         casos = casos_est.get(est)
                         if casos is None:
@@ -405,9 +461,10 @@ class _Avaliador(vg._Avaliador):
                         if g is None:
                             g = casos[caso] = self._global(caso, est)
                         lista.append(g)
-                u = vetores[(chave, caso, "g")] = np.asarray(lista, dtype=np.float64).reshape(-1, 3)
-                vetores[(chave, caso, "g-numpy")] = np.fromiter((type(g[0]) is not float for g in lista), dtype=bool,
-                                                                 count=len(lista))
+                    pedacos.append(np.asarray(lista, dtype=np.float64).reshape(-1, 3))
+                    tipos_.append(np.fromiter((type(g[0]) is not float for g in lista), dtype=bool, count=len(lista)))
+                u = vetores[(chave, caso, "g")] = (np.concatenate(pedacos) if pedacos else np.zeros((0, 3)))
+                vetores[(chave, caso, "g-numpy")] = (np.concatenate(tipos_) if tipos_ else np.zeros(0, dtype=bool))
             tot = tot + f * u
             tipo = tipo | vetores[(chave, caso, "g-numpy")] | (type(f) not in (float, int))
         return tot, tipo
@@ -513,15 +570,23 @@ def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int 
     if grandeza not in GRANDEZAS:
         raise ValueError(f"grandeza desconhecida: {grandeza} (use {', '.join(GRANDEZAS)})")
     _rot, k, eixo, _fis = GRANDEZAS[grandeza]
-    nos = {n.id: n for n in snap.nos}
     sc = Cena3D(c.nome, grandeza)
     # IU.F7: a tela passa o mesmo `avaliador` (de `avaliador(snap, resultados)`) a cada troca de combinação ou de
     # grandeza: os esforços dos casos nas estações já calculados não se refazem
     av = avaliador if avaliador is not None else _Avaliador(snap, resultados)
+    # VE.12: os nós por id, os trechos e as bases de cada barra guardados com a estrutura (antes, refeitos a cada troca)
+    g_nos = av.__dict__.get("_nos_por_id")
+    if g_nos is None or g_nos[0] is not snap:
+        g_nos = av.__dict__["_nos_por_id"] = (snap, {n.id: n for n in snap.nos})
+    nos = g_nos[1]
     # VE.3: barras, estações e pontos guardados no avaliador (só geometria)
     chave, estrutura = av.estrutura(snap, divisoes, tipos, barras, direcoes, nos)
-    trechos = [(b, tipo, el, eixos, ests) for b, tipo, el, eixos, ests, _p in estrutura]
-    bases_de = {b.id: pontos for b, _t, _e, _x, _s, pontos in estrutura}
+    guardados = av.__dict__.setdefault("_trechos", {})
+    g_tr = guardados.get(chave)
+    if g_tr is None or g_tr[0] is not estrutura:
+        g_tr = guardados[chave] = (estrutura, [(b, tipo, el, eixos, ests) for b, tipo, el, eixos, ests, _p in estrutura],
+                                   {b.id: pontos for b, _t, _e, _x, _s, pontos in estrutura})
+    trechos, bases_de = list(g_tr[1]), g_tr[2]
     forma = None
     if k < 0 and isinstance(c, vg.Envoltoria) and c.combinacoes:
         # Correção de 05/12/2026 (barras tortas na deformada, captura do Eng. Rodrigo): a envoltória toma, estação a
@@ -560,7 +625,7 @@ def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int 
         i = 0
         for b, tipo, el, eixos, ests in trechos:
             n = len(ests)
-            sc.diagramas[b.id] = Diagrama3D(b.id, tipo, el, _PontosEmVetor(n, _pontos_de_deslocamentos(
+            sc.diagramas[b.id] = _diagrama(b.id, tipo, el, _PontosEmVetor(n, _pontos_de_deslocamentos(
                 ests, bases_de[b.id], modulo, direcao_, desl_todos, i, n)))
             i += n
         sc.vetores = {"diagramas": tuple(sc.diagramas.values()), "m": geo["m"], "base": geo["base"],
@@ -572,9 +637,10 @@ def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int 
         # pontos ficam por fazer (`_PontosEmVetor`, com os mesmos números) e a tela desenha pelos vetores
         geo = av.geometria(chave, estrutura, eixo)
         i = 0
+        diagramas = sc.diagramas
         for (b, tipo, el, eixos, ests), d in zip(trechos, geo["direcoes"]):
             n = len(ests)
-            sc.diagramas[b.id] = Diagrama3D(b.id, tipo, el, _PontosEmVetor(n, _pontos_de_valores(
+            diagramas[b.id] = _diagrama(b.id, tipo, el, _PontosEmVetor(n, _pontos_de_valores(
                 ests, bases_de[b.id], valores, i, n, d)))
             i += n
         sc.vetores = {"diagramas": tuple(sc.diagramas.values()), "m": geo["m"], "base": geo["base"],
@@ -724,42 +790,69 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
     """VE.1 (16/12/2026): `cor_tqs` de muitos valores de uma vez (matriz n × 3, numpy), com as mesmas contas na mesma
     ordem, valor a valor: o resultado é IDÊNTICO ao de `cor_tqs` (teste `test_cores_tqs_igual_a_cor_tqs`). `laje`:
     um bool para todos ou um vetor de bools, um por valor. No visualizador, a grelha de um pavimento tem dezenas de
-    milhares de pontos; ponto a ponto, a cor levava 70 % da troca de combinação (acender as 14 âncoras a cada ponto)."""
+    milhares de pontos; ponto a ponto, a cor levava 70 % da troca de combinação (acender as 14 âncoras a cada ponto).
+
+    VE.12 (16/12/2026, 280 mil hachuras na 06-LAZER da OBRA-7): uma passada só para barras e lajes. O segmento é o do
+    laço de `cor_tqs` (o 1º (a, b) com x <= xb: b = nº de âncoras < x, que na escala da laje é o das barras mais 1 se
+    a âncora do zero < x); as grandezas de cada segmento (xa, xb − xa, ca, cb − ca) numa tabela pequena lida pelo
+    índice (`take`); abaixo da 1ª âncora e acima da última (ou NaN), linhas com a cor da ponta e f = 0 (ca + 0·0 = ca).
+    As mesmas contas de antes em cada valor (dx > 0 ⇔ xb > xa em float, sem estouro)."""
     import numpy as np
     v = np.asarray(valores, dtype=np.float64).reshape(-1)
     lajes = np.broadcast_to(np.asarray(laje, dtype=bool), v.shape)
     leg = legenda or legenda_tqs(minimo, maximo)
-    saida = np.empty((v.size, 3), dtype=np.float64)
     if leg.maximo <= leg.minimo:
+        saida = np.empty((v.size, 3), dtype=np.float64)
         saida[:] = acender(leg.cores[0])
         saida[lajes] = COR_ZERO_LAJE
         return saida
     passo = (leg.maximo - leg.minimo) / N_FAIXAS
     x = (leg.maximo - v) / passo - 0.5
     base = [(float(k), acender(c)) for k, c in enumerate(leg.cores)]
-    if leg.minimo < 0.0 < leg.maximo:
-        com_zero = sorted([*base, (leg.maximo / passo - 0.5, COR_ZERO_LAJE)], key=lambda a: a[0])
-        grupos = [(~lajes, base), (lajes, com_zero)]
-    else:
-        grupos = [(np.ones(v.shape, dtype=bool), base)]
-    for mascara, ancoras in grupos:
-        if not mascara.any():
-            continue
+    escalas = [base]
+    com_zero = leg.minimo < 0.0 < leg.maximo and bool(lajes.any())
+    if com_zero:
+        z = leg.maximo / passo - 0.5
+        escalas.append(sorted([*base, (z, COR_ZERO_LAJE)], key=lambda a: a[0]))
+    xa_t, dx_t, ca_t, dc_t, pontas = [], [], [], [], []
+    for ancoras in escalas:
         xs = np.array([a[0] for a in ancoras], dtype=np.float64)
         cs = np.array([a[1] for a in ancoras], dtype=np.float64)
-        xm = x[mascara]
-        # o 1º segmento (a, b) com x <= xb, como o laço de `cor_tqs`: b = 1º índice com xs[b] >= x
-        b = np.clip(np.searchsorted(xs, xm, side="left"), 1, len(xs) - 1)
-        a = b - 1
-        xa, xb = xs[a], xs[b]
-        dx = xb - xa
-        f = np.where(xb > xa, (xm - xa) / np.where(dx != 0.0, dx, 1.0), 1.0)
-        ca, cb = cs[a], cs[b]
-        cor = ca + f[:, None] * (cb - ca)
-        cor[xm <= xs[0]] = cs[0]
-        cor[(xm > xs[-1]) | np.isnan(xm)] = cs[-1]
-        saida[mascara] = cor
-    return saida
+        desl = sum(len(t) for t in xa_t)
+        pontas.append((desl, desl + len(xs), xs[0], xs[-1]))
+        xa_t.append(np.concatenate([[0.0], xs[:-1], [0.0]]))
+        dx_t.append(np.concatenate([[0.0], xs[1:] - xs[:-1], [0.0]]))
+        ca_t.append(np.concatenate([cs[:1], cs[:-1], cs[-1:]]))
+        dc_t.append(np.concatenate([np.zeros((1, 3)), cs[1:] - cs[:-1], np.zeros((1, 3))]))
+    xa_t, dx_t, ca_t, dc_t = (np.concatenate(t) for t in (xa_t, dx_t, ca_t, dc_t))
+    xs_b = np.array([a[0] for a in base], dtype=np.float64)
+    seg = np.searchsorted(xs_b, x, side="left")            # nº de âncoras das barras < x
+    d0, d1, p0, p1 = pontas[0]
+    if com_zero:
+        laje_ = np.asarray(lajes)
+        seg += laje_ & (z < x)                               # a âncora do zero, na escala da laje
+        e0, e1, q0, q1 = pontas[1]
+        n_seg = np.where(laje_, e1 - e0 - 1, d1 - d0 - 1)
+        np.clip(seg, 1, n_seg, out=seg)
+        baixo = x <= np.where(laje_, q0, p0)
+        alto = (x > np.where(laje_, q1, p1)) | np.isnan(x)
+        seg[baixo] = 0
+        seg[alto] = n_seg[alto] + 1
+        seg += np.where(laje_, e0, d0)
+    else:
+        n_seg = d1 - d0 - 1
+        np.clip(seg, 1, n_seg, out=seg)
+        baixo = x <= p0
+        alto = (x > p1) | np.isnan(x)
+        seg[baixo] = 0
+        seg[alto] = n_seg + 1
+    pos_t = dx_t > 0.0
+    div_t = np.where(dx_t != 0.0, dx_t, 1.0)
+    # f nas pontas = 0 (a cor da ponta); nos segmentos de largura nula (âncora repetida) = 1, como antes
+    f = np.where(pos_t.take(seg), (x - xa_t.take(seg)) / div_t.take(seg), 1.0)
+    f[baixo | alto] = 0.0
+    # `take` pelas linhas: a mesma leitura da tabela que o índice com vetor, ~2× mais rápida em n × 3
+    return np.take(ca_t, seg, axis=0) + f[:, None] * np.take(dc_t, seg, axis=0)
 
 
 def cores_escala(nome: str, valores, minimo: float, maximo: float, legenda: LegendaTQS | None = None, laje=False):

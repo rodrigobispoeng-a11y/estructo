@@ -11,6 +11,7 @@ Otimizações SEM mudança de resultado: os oráculos são as funções de antes
 """
 from __future__ import annotations
 
+import math
 import random
 
 import numpy as np
@@ -34,6 +35,32 @@ def test_cores_tqs_igual_a_cor_tqs(lo, hi):
     um = [ve.cor_tqs(v, lo, hi, leg, laje=lj) for v, lj in zip(vs, lajes)]
     assert bloco.tolist() == [list(c) for c in um]
     assert ve.cores_tqs(vs, lo, hi, leg).tolist() == [list(ve.cor_tqs(v, lo, hi, leg)) for v in vs]
+
+
+@pytest.mark.parametrize("laje", [False, True])
+def test_cores_tqs_fora_da_legenda_igual_a_cor_tqs(laje):
+    """VE.12: as pontas da tabela (abaixo da 1ª âncora, acima da última, ±inf e NaN) e as próprias âncoras, valor a
+    valor contra `cor_tqs` (o oráculo de antes)."""
+    leg = ve.legenda_tqs(-120.0, 80.0)
+    passo = 200.0 / ve.N_FAIXAS
+    vs = [-500.0, 300.0, math.inf, -math.inf, math.nan, -120.0, 80.0, *(80.0 - passo * (k + 0.5) for k in range(14))]
+    assert ve.cores_tqs(vs, -120.0, 80.0, leg, laje=laje).tolist() == \
+        [list(ve.cor_tqs(v, -120.0, 80.0, leg, laje=laje)) for v in vs]
+
+
+@pytest.mark.parametrize("lo, hi", [(-75.0, 65.0), (-1e-3, 100.0), (-100.0, 1e-3), (-125.0, 75.0), (-0.5, 0.5)])
+def test_cores_tqs_laje_perto_da_ancora_do_zero(lo, hi):
+    """VE.12: barras e lajes numa passada (o segmento da laje pela contagem das âncoras); a âncora do zero exatamente numa
+    âncora da escala (-75, 65), abaixo da 1ª (-0,001, 100) e acima da última (-100, 0,001), e valores densos em volta
+    dela e nas âncoras, valor a valor contra `cor_tqs`."""
+    leg = ve.legenda_tqs(lo, hi)
+    passo = (hi - lo) / ve.N_FAIXAS
+    vs = [hi - passo * (k / 8.0 + 0.5) for k in range(-24, 14 * 8 + 24)] + [0.0, -0.0, lo, hi, math.nan]
+    vs += [v + d for v in (0.0, lo, hi) for d in (1e-12, -1e-12, passo / 3, -passo / 3)]
+    lajes = np.array([i % 2 == 0 for i in range(len(vs))])
+    um = [list(ve.cor_tqs(v, lo, hi, leg, laje=bool(lj))) for v, lj in zip(vs, lajes)]
+    assert ve.cores_tqs(vs, lo, hi, leg, laje=lajes).tolist() == um
+    assert ve.cores_tqs(vs, lo, hi, leg, laje=True).tolist() == [list(ve.cor_tqs(v, lo, hi, leg, laje=True)) for v in vs]
 
 
 @pytest.mark.parametrize("escala", ["viridis", "divergente", "cinza"])

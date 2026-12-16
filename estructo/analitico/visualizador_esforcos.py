@@ -67,6 +67,14 @@ class Diagrama3D:
                 else tuple(p.base[k] + p.valor * escala * p.direcao[k] for k in range(3)) for p in self.pontos]
 
 
+def _diagrama(barra_id: str, tipo: str, elemento_id: str, pontos) -> Diagrama3D:
+    """VE.12: `Diagrama3D(...)` sem o `__init__` da dataclass congelada (um `object.__setattr__` por campo: dezenas de
+    milhares por troca de combinação na grelha de um pavimento). O mesmo objeto: mesmos campos, igualdade e hash."""
+    d = object.__new__(Diagrama3D)
+    d.__dict__.update(barra_id=barra_id, tipo=tipo, elemento_id=elemento_id, pontos=pontos)
+    return d
+
+
 class _PontosEmVetor:
     """VE.9 (16/12/2026): os pontos de um diagrama feitos só quando alguém os lê (a tabela, o clique, a seleção); a
     tela desenha pelos vetores da cena (`Cena3D.vetores`). Por dentro, a mesma tupla de `PontoDiagrama` de antes, feita
@@ -562,15 +570,23 @@ def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int 
     if grandeza not in GRANDEZAS:
         raise ValueError(f"grandeza desconhecida: {grandeza} (use {', '.join(GRANDEZAS)})")
     _rot, k, eixo, _fis = GRANDEZAS[grandeza]
-    nos = {n.id: n for n in snap.nos}
     sc = Cena3D(c.nome, grandeza)
     # IU.F7: a tela passa o mesmo `avaliador` (de `avaliador(snap, resultados)`) a cada troca de combinação ou de
     # grandeza: os esforços dos casos nas estações já calculados não se refazem
     av = avaliador if avaliador is not None else _Avaliador(snap, resultados)
+    # VE.12: os nós por id, os trechos e as bases de cada barra guardados com a estrutura (antes, refeitos a cada troca)
+    g_nos = av.__dict__.get("_nos_por_id")
+    if g_nos is None or g_nos[0] is not snap:
+        g_nos = av.__dict__["_nos_por_id"] = (snap, {n.id: n for n in snap.nos})
+    nos = g_nos[1]
     # VE.3: barras, estações e pontos guardados no avaliador (só geometria)
     chave, estrutura = av.estrutura(snap, divisoes, tipos, barras, direcoes, nos)
-    trechos = [(b, tipo, el, eixos, ests) for b, tipo, el, eixos, ests, _p in estrutura]
-    bases_de = {b.id: pontos for b, _t, _e, _x, _s, pontos in estrutura}
+    guardados = av.__dict__.setdefault("_trechos", {})
+    g_tr = guardados.get(chave)
+    if g_tr is None or g_tr[0] is not estrutura:
+        g_tr = guardados[chave] = (estrutura, [(b, tipo, el, eixos, ests) for b, tipo, el, eixos, ests, _p in estrutura],
+                                   {b.id: pontos for b, _t, _e, _x, _s, pontos in estrutura})
+    trechos, bases_de = list(g_tr[1]), g_tr[2]
     forma = None
     if k < 0 and isinstance(c, vg.Envoltoria) and c.combinacoes:
         # Correção de 05/12/2026 (barras tortas na deformada, captura do Eng. Rodrigo): a envoltória toma, estação a
@@ -609,7 +625,7 @@ def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int 
         i = 0
         for b, tipo, el, eixos, ests in trechos:
             n = len(ests)
-            sc.diagramas[b.id] = Diagrama3D(b.id, tipo, el, _PontosEmVetor(n, _pontos_de_deslocamentos(
+            sc.diagramas[b.id] = _diagrama(b.id, tipo, el, _PontosEmVetor(n, _pontos_de_deslocamentos(
                 ests, bases_de[b.id], modulo, direcao_, desl_todos, i, n)))
             i += n
         sc.vetores = {"diagramas": tuple(sc.diagramas.values()), "m": geo["m"], "base": geo["base"],
@@ -621,9 +637,10 @@ def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int 
         # pontos ficam por fazer (`_PontosEmVetor`, com os mesmos números) e a tela desenha pelos vetores
         geo = av.geometria(chave, estrutura, eixo)
         i = 0
+        diagramas = sc.diagramas
         for (b, tipo, el, eixos, ests), d in zip(trechos, geo["direcoes"]):
             n = len(ests)
-            sc.diagramas[b.id] = Diagrama3D(b.id, tipo, el, _PontosEmVetor(n, _pontos_de_valores(
+            diagramas[b.id] = _diagrama(b.id, tipo, el, _PontosEmVetor(n, _pontos_de_valores(
                 ests, bases_de[b.id], valores, i, n, d)))
             i += n
         sc.vetores = {"diagramas": tuple(sc.diagramas.values()), "m": geo["m"], "base": geo["base"],
@@ -773,42 +790,69 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
     """VE.1 (16/12/2026): `cor_tqs` de muitos valores de uma vez (matriz n × 3, numpy), com as mesmas contas na mesma
     ordem, valor a valor: o resultado é IDÊNTICO ao de `cor_tqs` (teste `test_cores_tqs_igual_a_cor_tqs`). `laje`:
     um bool para todos ou um vetor de bools, um por valor. No visualizador, a grelha de um pavimento tem dezenas de
-    milhares de pontos; ponto a ponto, a cor levava 70 % da troca de combinação (acender as 14 âncoras a cada ponto)."""
+    milhares de pontos; ponto a ponto, a cor levava 70 % da troca de combinação (acender as 14 âncoras a cada ponto).
+
+    VE.12 (16/12/2026, 280 mil hachuras na 06-LAZER da OBRA-7): uma passada só para barras e lajes. O segmento é o do
+    laço de `cor_tqs` (o 1º (a, b) com x <= xb: b = nº de âncoras < x, que na escala da laje é o das barras mais 1 se
+    a âncora do zero < x); as grandezas de cada segmento (xa, xb − xa, ca, cb − ca) numa tabela pequena lida pelo
+    índice (`take`); abaixo da 1ª âncora e acima da última (ou NaN), linhas com a cor da ponta e f = 0 (ca + 0·0 = ca).
+    As mesmas contas de antes em cada valor (dx > 0 ⇔ xb > xa em float, sem estouro)."""
     import numpy as np
     v = np.asarray(valores, dtype=np.float64).reshape(-1)
     lajes = np.broadcast_to(np.asarray(laje, dtype=bool), v.shape)
     leg = legenda or legenda_tqs(minimo, maximo)
-    saida = np.empty((v.size, 3), dtype=np.float64)
     if leg.maximo <= leg.minimo:
+        saida = np.empty((v.size, 3), dtype=np.float64)
         saida[:] = acender(leg.cores[0])
         saida[lajes] = COR_ZERO_LAJE
         return saida
     passo = (leg.maximo - leg.minimo) / N_FAIXAS
     x = (leg.maximo - v) / passo - 0.5
     base = [(float(k), acender(c)) for k, c in enumerate(leg.cores)]
-    if leg.minimo < 0.0 < leg.maximo:
-        com_zero = sorted([*base, (leg.maximo / passo - 0.5, COR_ZERO_LAJE)], key=lambda a: a[0])
-        grupos = [(~lajes, base), (lajes, com_zero)]
-    else:
-        grupos = [(np.ones(v.shape, dtype=bool), base)]
-    for mascara, ancoras in grupos:
-        if not mascara.any():
-            continue
+    escalas = [base]
+    com_zero = leg.minimo < 0.0 < leg.maximo and bool(lajes.any())
+    if com_zero:
+        z = leg.maximo / passo - 0.5
+        escalas.append(sorted([*base, (z, COR_ZERO_LAJE)], key=lambda a: a[0]))
+    xa_t, dx_t, ca_t, dc_t, pontas = [], [], [], [], []
+    for ancoras in escalas:
         xs = np.array([a[0] for a in ancoras], dtype=np.float64)
         cs = np.array([a[1] for a in ancoras], dtype=np.float64)
-        xm = x[mascara]
-        # o 1º segmento (a, b) com x <= xb, como o laço de `cor_tqs`: b = 1º índice com xs[b] >= x
-        b = np.clip(np.searchsorted(xs, xm, side="left"), 1, len(xs) - 1)
-        a = b - 1
-        xa, xb = xs[a], xs[b]
-        dx = xb - xa
-        f = np.where(xb > xa, (xm - xa) / np.where(dx != 0.0, dx, 1.0), 1.0)
-        ca, cb = cs[a], cs[b]
-        cor = ca + f[:, None] * (cb - ca)
-        cor[xm <= xs[0]] = cs[0]
-        cor[(xm > xs[-1]) | np.isnan(xm)] = cs[-1]
-        saida[mascara] = cor
-    return saida
+        desl = sum(len(t) for t in xa_t)
+        pontas.append((desl, desl + len(xs), xs[0], xs[-1]))
+        xa_t.append(np.concatenate([[0.0], xs[:-1], [0.0]]))
+        dx_t.append(np.concatenate([[0.0], xs[1:] - xs[:-1], [0.0]]))
+        ca_t.append(np.concatenate([cs[:1], cs[:-1], cs[-1:]]))
+        dc_t.append(np.concatenate([np.zeros((1, 3)), cs[1:] - cs[:-1], np.zeros((1, 3))]))
+    xa_t, dx_t, ca_t, dc_t = (np.concatenate(t) for t in (xa_t, dx_t, ca_t, dc_t))
+    xs_b = np.array([a[0] for a in base], dtype=np.float64)
+    seg = np.searchsorted(xs_b, x, side="left")            # nº de âncoras das barras < x
+    d0, d1, p0, p1 = pontas[0]
+    if com_zero:
+        laje_ = np.asarray(lajes)
+        seg += laje_ & (z < x)                               # a âncora do zero, na escala da laje
+        e0, e1, q0, q1 = pontas[1]
+        n_seg = np.where(laje_, e1 - e0 - 1, d1 - d0 - 1)
+        np.clip(seg, 1, n_seg, out=seg)
+        baixo = x <= np.where(laje_, q0, p0)
+        alto = (x > np.where(laje_, q1, p1)) | np.isnan(x)
+        seg[baixo] = 0
+        seg[alto] = n_seg[alto] + 1
+        seg += np.where(laje_, e0, d0)
+    else:
+        n_seg = d1 - d0 - 1
+        np.clip(seg, 1, n_seg, out=seg)
+        baixo = x <= p0
+        alto = (x > p1) | np.isnan(x)
+        seg[baixo] = 0
+        seg[alto] = n_seg + 1
+    pos_t = dx_t > 0.0
+    div_t = np.where(dx_t != 0.0, dx_t, 1.0)
+    # f nas pontas = 0 (a cor da ponta); nos segmentos de largura nula (âncora repetida) = 1, como antes
+    f = np.where(pos_t.take(seg), (x - xa_t.take(seg)) / div_t.take(seg), 1.0)
+    f[baixo | alto] = 0.0
+    # `take` pelas linhas: a mesma leitura da tabela que o índice com vetor, ~2× mais rápida em n × 3
+    return np.take(ca_t, seg, axis=0) + f[:, None] * np.take(dc_t, seg, axis=0)
 
 
 def cores_escala(nome: str, valores, minimo: float, maximo: float, legenda: LegendaTQS | None = None, laje=False):

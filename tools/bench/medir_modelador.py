@@ -12,7 +12,7 @@ sys.path.insert(0, RAIZ); os.chdir(RAIZ)
 os.environ.setdefault("ESTRUCTO_SEM_VIGIA", "1")
 from PySide6.QtGui import QSurfaceFormat
 from PySide6.QtWidgets import QApplication
-from PySide6.QtCore import QPointF, Qt, QPoint, QEventLoop
+from PySide6.QtCore import QPointF, Qt, QPoint, QEventLoop, QRectF
 from PySide6.QtTest import QTest
 fmt = QSurfaceFormat.defaultFormat(); fmt.setSwapInterval(0); QSurfaceFormat.setDefaultFormat(fmt)
 app = QApplication.instance() or QApplication([])
@@ -37,6 +37,186 @@ def _pe(self, ev):
     finally:
         PINT["fim"] = time.perf_counter(); PINT.setdefault("primeiro", PINT["fim"]) if PINT["n"] == 0 else None; PINT["n"] += 1; PINT["ms"] += (PINT["fim"] - t) * 1000
 _ig.ImagemGuardada.paintEvent = _pe
+# TEXTOS=1: em cada pintura, quantos textos Romans o Qt pintou (de caneta larga e de 1 px), o tempo deles, a região e o
+# tempo da pintura; no fim de cada série, as pinturas do «depois» (IU.F128)
+TEXTOS = os.environ.get("TEXTOS") == "1"; PINTURAS = []
+if TEXTOS:
+    from estructo_ui.desenho2d import texto_romans as _tr
+    _orig_tp = _tr.TextoCad.paint; _TX = {"larga": [0, 0.0], "fina": [0, 0.0]}
+    def _tp(self, painter, option, widget=None):
+        t = time.perf_counter()
+        try:
+            return _orig_tp(self, painter, option, widget)
+        finally:
+            v = _TX["larga" if self.espessura_papel is not None else "fina"]; v[0] += 1; v[1] += (time.perf_counter() - t) * 1000
+    _tr.TextoCad.paint = _tp
+    _pe2 = _ig.ImagemGuardada.paintEvent
+    def _pe3(self, ev):
+        for v in _TX.values():
+            v[0] = 0; v[1] = 0.0
+        b = ev.region().boundingRect(); t = time.perf_counter()
+        try:
+            return _pe2(self, ev)
+        finally:
+            PINTURAS.append((round((time.perf_counter() - t) * 1000, 1), b.width(), b.height(), ev.region().rectCount(),
+                             _TX["larga"][0], round(_TX["larga"][1], 1), _TX["fina"][0], round(_TX["fina"][1], 1)))
+    _ig.ImagemGuardada.paintEvent = _pe3
+# PORTIPO=1 (com TEXTOS=1): na 1ª pintura grande do «depois» de cada série, os itens da caixa da região por classe e
+# marca (data 1), cada grupo pintado sozinho de novo numa imagem com o mesmo recorte (ms de 5 vezes), para ver quem custa
+PORTIPO = os.environ.get("PORTIPO") == "1"; PORTIPO_FEITO = set()
+if PORTIPO:
+    from PySide6.QtGui import QImage, QPainter
+    from PySide6.QtWidgets import QStyleOptionGraphicsItem
+    import collections as _col
+    def _por_tipo(view, regiao):
+        cena = view.scene(); caixa = view.mapToScene(regiao.boundingRect()).boundingRect()
+        grupos = _col.defaultdict(list)
+        for it in cena.items(caixa):
+            if not it.isVisible():
+                continue
+            k = f"{type(it).__name__}/{it.data(1)}"
+            grupos[k].append(it)
+        vp = view.viewport(); saida = []
+        opc = QStyleOptionGraphicsItem()
+        for k, itens in grupos.items():
+            img = QImage(vp.size(), QImage.Format.Format_ARGB32_Premultiplied)
+            t = time.perf_counter()
+            for _ in range(5):
+                img.fill(0xffffffff); pt = QPainter(img); pt.setRenderHints(view.renderHints()); pt.setClipRegion(regiao)
+                for it in itens:
+                    pt.setTransform(it.sceneTransform() * view.viewportTransform()); it.paint(pt, opc, None)
+                pt.end()
+            ms = (time.perf_counter() - t) * 200
+            area = sum(view.mapFromScene(it.sceneBoundingRect()).boundingRect().intersected(regiao.boundingRect()).width()
+                       * view.mapFromScene(it.sceneBoundingRect()).boundingRect().intersected(regiao.boundingRect()).height() for it in itens)
+            saida.append((round(ms, 2), k, len(itens), area // 1000))
+        saida.sort(reverse=True)
+        print("  PORTIPO (ms, grupo, nº, área mil px):", saida[:14], flush=True)
+        # o mesmo pela pintura de verdade da vista: a região repintada com cada grupo escondido (ganho = quanto custa)
+        def _rep():
+            ts = []
+            for _ in range(5):
+                view._cena_mudou = True; t = time.perf_counter(); vp.repaint(regiao); ts.append((time.perf_counter() - t) * 1000)
+            return sorted(ts)[2]
+        base = _rep(); real = []
+        for _ms, k, _n, _a in saida[:8]:
+            for it in grupos[k]:
+                it.setVisible(False)
+            app.processEvents(); sem = _rep()
+            for it in grupos[k]:
+                it.setVisible(True)
+            app.processEvents()
+            real.append((k, round(base - sem, 1)))
+        print(f"  PORTIPO na vista: região inteira {base:.1f} ms; ganho escondendo cada grupo:", real, flush=True)
+    _CONT = {}
+    def _contar(classe, nome, rot):
+        orig = getattr(classe, nome); _CONT[rot] = [0, 0.0]
+        def f(*a, **k):
+            t = time.perf_counter()
+            try:
+                return orig(*a, **k)
+            finally:
+                v = _CONT[rot]; v[0] += 1; v[1] += (time.perf_counter() - t) * 1000
+        setattr(classe, nome, f)
+    from estructo_ui.planta import comum as _comum
+    from estructo_ui.desenho2d import vista as _vista2d
+    _contar(_comum._ItemFigura, "boundingRect", "caixa figura")
+    _contar(_tr.TextoCad, "boundingRect", "caixa texto")
+    _contar(_tr.TextoCad, "paint", "pintar texto")
+    _contar(_vista2d.CanvasDesenho2D, "drawBackground", "fundo")
+    _pe4 = _ig.ImagemGuardada.paintEvent
+    def _pe5(self, ev):
+        b = ev.region().boundingRect()
+        if PERFIL_LIGADO[0] and b.width() > 500 and PINT["n"] >= 1:     # o índice da cena antes da pintura grande
+            _c = self.mapToScene(b).boundingRect().center(); t = time.perf_counter(); self.scene().items(QRectF(_c.x(), _c.y(), 1e-6, 1e-6))
+            ti = (time.perf_counter() - t) * 1000; t = time.perf_counter(); r = _pe4(self, ev)
+            d1 = (time.perf_counter() - t) * 1000; c1 = {k: list(v) for k, v in _CONT.items()}
+            for v in _CONT.values():
+                v[0] = 0; v[1] = 0.0
+            reg = QRegion(ev.region())
+            def _de_novo():
+                self._cena_mudou = True; t = time.perf_counter(); self.viewport().repaint(reg); d2 = (time.perf_counter() - t) * 1000
+                c2 = {k: (v[0], round(v[1], 1)) for k, v in _CONT.items()}
+                print(f"  PORTIPO pintura grande: índice {ti:.1f}, 1ª {d1:.1f} {[(k, v[0], round(v[1], 1)) for k, v in c1.items()]}"
+                      f" | de novo {d2:.1f} {c2}", flush=True)
+                for v in _CONT.values():
+                    v[0] = 0; v[1] = 0.0
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, _de_novo)
+            return r
+        r = _pe4(self, ev)
+        if PERFIL_LIGADO[0] and b.width() > 500 and SERIE_ATUAL[0] not in PORTIPO_FEITO and PINT["n"] > 1:
+            PORTIPO_FEITO.add(SERIE_ATUAL[0]); _por_tipo(self, QRegion(ev.region()))
+        return r
+    from PySide6.QtGui import QRegion
+    _ig.ImagemGuardada.paintEvent = _pe5
+SERIE_ATUAL = [""]
+# REFEITOS=1: no redesenho da 2ª etapa, os itens que saíram e os que entraram na cena, e quantos dos que entraram são
+# iguais a um que saiu (classe, caixa, caneta, pincel, texto, z): a área deles é pintura que poderia não acontecer
+if os.environ.get("REFEITOS") == "1":
+    from estructo_ui.planta.vista import VistaPlanta as _VP
+    from shiboken6 import getCppPointer as _ptr
+    _orig_e2 = _VP._etapa2_desenhar
+    def _assin(it):
+        b = it.sceneBoundingRect()
+        pen = it.pen() if hasattr(it, "pen") else None; br = it.brush() if hasattr(it, "brush") else None
+        cam = it.path() if hasattr(it, "path") else None
+        return (type(it).__name__, round(b.x(), 4), round(b.y(), 4), round(b.width(), 4), round(b.height(), 4),
+                it.text() if hasattr(it, "text") else None, pen.color().rgba() if pen else None,
+                pen.widthF() if pen else None, br.color().rgba() if br else None, br.style() if br else None, it.zValue(),
+                cam.elementCount() if cam is not None else None, it.isVisible(), it.data(1))
+    def _e2(self):
+        if not PERFIL_LIGADO[0]:
+            return _orig_e2(self)
+        antes = {_ptr(i)[0]: i for i in self.cena.items()}
+        r = _orig_e2(self)
+        depois = {_ptr(i)[0]: i for i in self.cena.items()}
+        sairam = [antes[k] for k in antes.keys() - depois.keys()]
+        entraram = [depois[k] for k in depois.keys() - antes.keys()]
+        pool = collections.Counter(_assin(i) for i in sairam)
+        iguais = 0; tipos = collections.Counter(); tipos_dif = collections.Counter()
+        for i in entraram:
+            a = _assin(i)
+            if pool[a] > 0:
+                pool[a] -= 1; iguais += 1; tipos[a[0] + "/" + str(a[-1])] += 1
+            else:
+                tipos_dif[a[0] + "/" + str(a[-1])] += 1
+        # a região só dos que mudaram (os que saíram sem par e os que entraram sem par), na tela, e quanto custa pintá-la
+        if os.environ.get("REFEITOS_PINTAR") == "1":
+            from PySide6.QtGui import QRegion as _QR
+            pool2 = collections.defaultdict(list)
+            for i in sairam:
+                pool2[_assin(i)].append(i)
+            mud = _QR(); cv2 = self.canvas
+            def _rt(i):
+                return cv2.mapFromScene(i.sceneBoundingRect()).boundingRect().adjusted(-2, -2, 2, 2)
+            usados = set()
+            for i in entraram:
+                l = pool2.get(_assin(i))
+                if l:
+                    usados.add(id(l.pop()))
+                else:
+                    mud += _rt(i)
+            for i in sairam:
+                if id(i) not in usados:
+                    mud += _rt(i)
+            mud &= _QR(cv2.viewport().rect())
+            def _medir():
+                tot = _QR(cv2.viewport().rect())
+                ts = {}
+                for nome, rg in (("só os que mudaram", mud), ("tela inteira", tot)):
+                    v = []
+                    for _ in range(3):
+                        cv2._cena_mudou = True; t = time.perf_counter(); cv2.viewport().repaint(rg); v.append((time.perf_counter() - t) * 1000)
+                    ts[nome] = (round(sorted(v)[1], 1), rg.boundingRect().width(), rg.boundingRect().height(), rg.rectCount())
+                print("  REFEITOS_PINTAR:", ts, flush=True)
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(30, _medir)
+        print(f"  REFEITOS: saíram {len(sairam)}, entraram {len(entraram)}, iguais a um que saiu {iguais}; iguais por tipo "
+              f"{tipos.most_common(8)}; diferentes {tipos_dif.most_common(8)}", flush=True)
+        return r
+    _VP._etapa2_desenhar = _e2
+    import collections
 T3 = {}
 # CPU=1: o CRON conta o tempo de CPU da linha (time.thread_time) em vez do relógio; a nuvem oscila ±10 ms no relógio e
 # esconde ganhos de poucos ms (IU.F121)
@@ -230,6 +410,7 @@ def serie(tag, nome, acao, desfazer=None, n=N, pos=600, aquecer=2):
     if os.environ.get("SO") and not any(x in nome for x in os.environ["SO"].split(",")):
         return
     S = {"comando": [], "eventos": [], "quadro": [], "total": [], "depois": []}
+    SERIE_ATUAL[0] = nome
     erro = None
     if MINIATURA:     # IU.F120: a miniatura do pavimento pedida de novo (como depois de salvar) antes da série
         # só a planta: o 3D do edifício na frente da fila espera o recorte da vista 3D do Início, que escondida não anda
@@ -290,6 +471,9 @@ def serie(tag, nome, acao, desfazer=None, n=N, pos=600, aquecer=2):
             print("  regiões pintadas (larg, alt, nº de retângulos), últimas:", REGIOES[-12:], flush=True)
         print("  próprio:", ", ".join(f"{fn} {100 * k / len(lista):.0f}%" for fn, k in folhas.most_common(8)), flush=True)
         lista.clear()
+    if TEXTOS:
+        print("  pinturas (ms, larg, alt, retângulos, textos largos, ms, textos finos, ms), últimas:", PINTURAS[-8:], flush=True)
+        PINTURAS.clear()
     print(f"{tag[:14]:14s} {nome:34s} 1o quadro {r['1o quadro P50']:6.1f} total P50 {r['total P50']:7.1f} P95 {r['total P95']:7.1f} | cmd {r['comando P50']:6.1f} ev {r['eventos P50']:6.1f} (pintura {r['quadro P50']:6.1f} x{r['pinturas P50']:.0f}) | depois P50 {r['depois P50']:6.1f} P95 {r['depois P95']:6.1f} (cpu {r['depois cpu P50']:5.1f})" + "".join(f" | {k[:40]} {v:.0f}" for k, v in r.items() if k.startswith(("3D", "1a ", "tudo "))), flush=True)
     gravar()
 

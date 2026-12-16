@@ -2,7 +2,7 @@
 uma obra real, depois de comandos aleatórios (mover pilar e viga, apagar, seção, vértice, grip na ponta com a viga suja,
 desfazer, refazer, zoom). Em cada redesenho os dois planos rodam no mesmo estado e têm de dar as mesmas figuras, chaves,
 valores, segmentos mantidos e itens tirados da cena. RETRATO=k: a cada k comandos, a cena também é comparada com a planta
-desenhada inteira numa vista nova (o retrato do teste do MS.2). Uso:
+desenhada inteira numa vista nova (o retrato do teste do MS.2). ETAPAS=1: a 2ª etapa pelas voltas da tela. Uso:
 igual_plano_blocos.py <raiz> <obra.estr> <pavimento> <semente> <n>"""
 import os, sys, random, traceback
 RAIZ = sys.argv[1]
@@ -65,6 +65,11 @@ def _conferido(self, visiveis, partes, apoios_iguais, partes_iguais):
 
 
 DesenhoPlantaMixin._plano_em_blocos = _conferido
+# ETAPAS=1 (IU.F126): o comando em duas etapas, a 2ª nas voltas da tela, antes do redesenho conferido; o retrato confere o
+# desenho que as voltas deixaram (sem ETAPAS, o redesenho de sempre logo depois do comando)
+ETAPAS = os.environ.get("ETAPAS") == "1"
+if ETAPAS:
+    VistaPlanta.redesenho_em_duas_etapas = True
 vista = VistaPlanta(None)
 vista.resize(1400, 900)
 vista.show()
@@ -108,7 +113,16 @@ for n in range(int(sys.argv[5])):
         pass
     except Exception:
         print("ERRO DO COMANDO", tipo, traceback.format_exc()[-400:], flush=True)
-    vista.redesenhar()           # a 2ª etapa (o comando adiado desenha a planta inteira só depois)
+    voltas = ETAPAS and vista._etapa2_pendente
+    if voltas:      # IU.F126: a 2ª etapa nas voltas da tela (figuras, contas, desenho); o retrato confere o que elas deixam
+        CONTA["voltas"] = CONTA.get("voltas", 0) + 1
+        vista._etapa2_depois_do_quadro()
+        for _ in range(200):
+            app.processEvents()
+            if not vista._etapa2_pendente:
+                break
+    if not voltas or vista._planta_desatualizada:
+        vista.redesenhar()           # a 2ª etapa (o comando adiado desenha a planta inteira só depois)
     if RETRATO and n % RETRATO == 0:
         from test_planta_por_partes_ms2 import _desenhada_inteira, _retrato
         inteira = _desenhada_inteira(vista)

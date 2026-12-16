@@ -369,6 +369,19 @@ class RedesenhoAdiadoMixin:
             self._completar_etapa2()
             return
         self._figuras_etapa2 = (self._geracao_cenas, self._figuras_do_pavimento())
+        QTimer.singleShot(0, self._etapa2_preparar if self.etapa2_contas_a_parte else self._etapa2_desenhar)
+
+    # IU.F126 (16/12/2026): entre as figuras e o desenho, mais uma volta da tela com as contas que só leem as figuras
+    # (linhas dos vizinhos, arestas livres das lajes, caixa, índices; `_preparar_contas`). Mover a V423 no LAZER da OBRA-7:
+    # o redesenho da 2ª etapa ~40 → ~30 ms
+    etapa2_contas_a_parte = os.environ.get("ESTRUCTO_PLANTA_ETAPA2_CONTAS", "1") != "0"
+
+    def _etapa2_preparar(self) -> None:
+        pendente = self._figuras_etapa2
+        if not self._etapa2_pendente or pendente is None:
+            return
+        if pendente[0] == self._geracao_cenas:
+            self._preparar_contas(pendente[1])
         QTimer.singleShot(0, self._etapa2_desenhar)
 
     def _etapa2_desenhar(self) -> None:

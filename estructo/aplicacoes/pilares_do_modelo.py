@@ -583,8 +583,10 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
     Só na 1ª volta (D-2335): na 2ª as grelhas já chegaram."""
     duas_voltas = _normal_na_transferencia(projeto, edificio)
     # a 1ª volta sem o VTN (só a normal do enrijecido interessa a ela)
+    # RR.27 (16/12/2026): a 2ª volta parte do pórtico carregado e com o hiperestático da 1ª (`carregado`): o mesmo
+    carregado = {} if duas_voltas else None
     saida = _portico_resolvido(projeto, edificio, quem, extras and not duas_voltas,
-                               soltar_grelhas and not duas_voltas, None, antes_das_grelhas)
+                               soltar_grelhas and not duas_voltas, None, antes_das_grelhas, carregado)
     if duas_voltas and saida.transferido[1] is None:
         # VI.11z11 (D-2335): a grelha que vai ao pórtico leva o pilar que nasce em viga pela normal do pórtico
         # enrijecido, como o FOR*M.GRE do TQS (a «carga estimada nas vigas de transição», obra-padrão: P16 na V5 da
@@ -595,7 +597,8 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
         em_viga = {p.id for p in edificio.pilares if getattr(p, "nasce_em", "") == "Viga"}
         normais = {p: n for p, n in pn.normais_do_portico(edificio, primeiro).items() if p in em_viga}
         if normais:
-            return _portico_resolvido(projeto, edificio, quem, extras, soltar_grelhas, normais)
+            return _portico_resolvido(projeto, edificio, quem, extras, soltar_grelhas, normais,
+                                      carregado=carregado)
         if extras:
             saida.enrijecido, saida.vtn, saida.com_extras = primeiro.enrijecido, _vtn(saida[0], saida[1]), True
     elif duas_voltas and extras:          # a transferência falhou: sem a 2ª volta, os extras desta
@@ -621,21 +624,29 @@ def _normal_na_transferencia(projeto, edificio) -> bool:
             and ligado("grelha_transicao_normal_portico"))
 
 
-def _portico_resolvido(projeto, edificio, quem, extras, soltar_grelhas, normais, antes_das_grelhas=None):
-    """`portico_resolvido` numa volta; `normais` (D-2335) vai à transferência (`transferencia.transferir_edificio`)."""
+def _portico_resolvido(projeto, edificio, quem, extras, soltar_grelhas, normais, antes_das_grelhas=None,
+                       carregado: dict | None = None):
+    """`portico_resolvido` numa volta; `normais` (D-2335) vai à transferência (`transferencia.transferir_edificio`).
+    `carregado` (RR.27): vazio, recebe o pórtico carregado e com o hiperestático (e os avisos até ali); cheio, a volta
+    parte dele em vez de gerar, carregar e calcular o hiperestático de novo (dão o mesmo pórtico)."""
     from estructo.analitico import cargas, portico, transferencia
     from estructo.analitico import combinacoes as cm
-    avisos = []
-    snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
-    if snap.erros:
-        raise ValueError(f"o pórtico não monta ({snap.erros[0]})")
-    if antes_das_grelhas is not None:
-        antes_das_grelhas()
     from estructo.lajes import hiperestatico as hp
-    try:                                   # VI.10b3d (D-1663): o hiperestático de protensão das RPUs no pórtico
-        snap = hp.portico_com_hiperestatico(projeto, edificio, snap)
-    except Exception as erro:              # noqa: BLE001 (RPU que não calcula: o pórtico segue sem o caso, avisado)
-        avisos.append(f"{quem} sem o hiperestático de protensão ({str(erro)[:120]})")
+    if carregado:
+        snap, avisos = carregado["snap"], list(carregado["avisos"])
+    else:
+        avisos = []
+        snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
+        if snap.erros:
+            raise ValueError(f"o pórtico não monta ({snap.erros[0]})")
+        if antes_das_grelhas is not None:
+            antes_das_grelhas()
+        try:                               # VI.10b3d (D-1663): o hiperestático de protensão das RPUs no pórtico
+            snap = hp.portico_com_hiperestatico(projeto, edificio, snap)
+        except Exception as erro:          # noqa: BLE001 (RPU que não calcula: o pórtico segue sem o caso, avisado)
+            avisos.append(f"{quem} sem o hiperestático de protensão ({str(erro)[:120]})")
+        if carregado is not None:
+            carregado.update(snap=snap, avisos=list(avisos))
     falha = None
     try:
         snap = transferencia.transferir_edificio(projeto, edificio, snap, normais=normais).portico

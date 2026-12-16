@@ -45,6 +45,10 @@ SONDAS = {
     "EST-SONDA-FX-ATEXH20-W37": (ATEX_C5_H20, 37.2, 7),    # só a altura muda
     "EST-SONDA-FX-PAVC12-W36": (PAV_C12_H10, 36.0, 7),     # a S5d-borda W36 com a capa 12
     "EST-SONDA-FX-PAVH20-W36": (PAV_C10_H20, 36.0, 7),     # a S5d-borda W36 com a altura 20
+    # D-2355: o tamanho da laje muda com a faixa fixa («faixa = resto do total da laje»?)
+    "EST-SONDA-FX-ATEX-W37-N4": (ATEX_C5_H25, 37.2, 4),
+    "EST-SONDA-FX-ATEX-W37-N10": (ATEX_C5_H25, 37.2, 10),
+    "EST-SONDA-FX-ATEX-W37-N13": (ATEX_C5_H25, 37.2, 13),
 }
 
 

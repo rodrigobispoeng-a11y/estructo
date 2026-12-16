@@ -451,7 +451,10 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         vals_np = np.asarray(vals, dtype=np.float64)
     # a linha do diagrama (`Diagrama3D.desenho`): base + valor·escala·direção, ou base + escala·deslocado
     desenho_np = np.empty((n_est, 3), dtype=np.float64)
-    if (~com_desl).any():
+    if not com_desl.any() and dire_todas is not None:
+        # VE.12: nenhum ponto com deslocado (esforços): a mesma conta em todos, sem as cópias pela máscara
+        desenho_np = base + (vet["valor"] * escala)[:, None] * dire_todas
+    elif (~com_desl).any():
         sem = ~com_desl
         if dire_todas is not None:
             dire, valor_bruto = dire_todas[sem], vet["valor"][sem]
@@ -467,14 +470,17 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         desenho_np[com_desl] = base[com_desl] + escala * desl
     laje_b = np.fromiter((d.tipo == "laje" for d in diags), dtype=bool, count=len(diags))
 
+    # VE.12 (16/12/2026): os vetores feitos aqui (novos a cada chamada) vão ao VTK sem cópia (`deep=False`: o arranjo
+    # do VTK guarda a referência ao do numpy); os que podem ser de outro dono (guardados) continuam copiados
     def vtk_pontos(xyz):
         pts_ = vtkPoints()                        # float, como os InsertNextPoint de antes
         if len(xyz):
-            pts_.SetData(numpy_to_vtk(np.asarray(xyz, dtype=np.float64).reshape(-1, 3).astype(np.float32), deep=True))
+            pts_.SetData(numpy_to_vtk(np.asarray(xyz, dtype=np.float64).reshape(-1, 3).astype(np.float32), deep=False))
         return pts_
 
-    def vtk_trios(m, nome):
-        arr = numpy_to_vtk(np.ascontiguousarray(m, dtype=np.float64).reshape(-1, 3), deep=True)
+    def vtk_trios(m, nome, novo=False):
+        m = np.ascontiguousarray(m, dtype=np.float64).reshape(-1, 3)
+        arr = numpy_to_vtk(m, deep=not novo)
         arr.SetName(nome)
         return arr
 
@@ -497,11 +503,13 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         p_laje = geo["p_laje"]
 
     pts = vtk_pontos(p_xyz)
-    esc = numpy_to_vtk(p_val, deep=True)
+    esc = numpy_to_vtk(p_val if p_val is not vals_np else p_val.copy(), deep=False)
     esc.SetName("valor")
-    cores_faixa = vtk_trios(cores_de(p_val, p_laje) if p_val.size else np.zeros((0, 3)), "faixa")
-    cores_sinal = vtk_trios(np.where((p_val >= 0)[:, None], np.array([COR_POSITIVO], dtype=np.float64),
-                                     np.array([COR_NEGATIVO], dtype=np.float64)), "sinal")
+    if colorido or deformada:
+        cores_faixa = vtk_trios(cores_de(p_val, p_laje) if p_val.size else np.zeros((0, 3)), "faixa", novo=True)
+    else:                                       # VE.12: a cor pelo sinal só no modo sem cores (antes, sempre as duas)
+        cores_faixa = vtk_trios(np.where((p_val >= 0)[:, None], np.array([COR_POSITIVO], dtype=np.float64),
+                                         np.array([COR_NEGATIVO], dtype=np.float64)), "sinal", novo=True)
     linhas = geo["linhas"]
     if deformada:
         polis, eixos, eixos_laje = vtkCellArray(), vtkCellArray(), vtkCellArray()
@@ -512,8 +520,10 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         # HACHURAS_POR_BARRA por barra além das estações, na cor da faixa escurecida
         k0, k1, f, fb = geo["k0"], geo["k1"], geo["f"], geo["fb"]
         h_base = geo["h_base"]
-        h_topo = desenho_np[k0] + fb * (desenho_np[k1] - desenho_np[k0])
-        h_val = vals_np[k0] + f * (vals_np[k1] - vals_np[k0])
+        d0 = np.take(desenho_np, k0, axis=0)            # VE.12: `take` pelas linhas (a mesma leitura, mais rápida)
+        h_topo = d0 + fb * (np.take(desenho_np, k1, axis=0) - d0)
+        v0 = vals_np.take(k0)
+        h_val = v0 + f * (vals_np.take(k1) - v0)
         h_xyz = np.empty((2 * len(h_val), 3), dtype=np.float64)
         h_xyz[0::2], h_xyz[1::2] = h_base, h_topo
         hach_pts = vtk_pontos(h_xyz)
@@ -522,7 +532,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
             hc = (cores_de(h_val, geo["h_laje"]) if colorido else
                   np.where((h_val >= 0)[:, None], np.array([COR_POSITIVO], dtype=np.float64),
                            np.array([COR_NEGATIVO], dtype=np.float64)))
-            hach_cor = vtk_trios(np.repeat(hc * ESCURECER_HACHURA, 2, axis=0), "hachura")
+            hach_cor = vtk_trios(np.repeat(hc * ESCURECER_HACHURA, 2, axis=0), "hachura", novo=True)
         else:
             hach_cor = vtk_trios(np.zeros((0, 3)), "hachura")
     # rótulos: máximo e mínimo de cada barra (o primeiro no empate, como `max`/`min` do Python), se não forem ~0 (os do
@@ -579,7 +589,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         mapper = vtkPolyDataMapper()
         mapper.SetInputData(poly)
         poly.GetPointData().AddArray(esc)
-        poly.GetPointData().SetScalars(cores_faixa if (colorido or deformada) else cores_sinal)
+        poly.GetPointData().SetScalars(cores_faixa)
         mapper.SetColorModeToDirectScalars()
         mapper.ScalarVisibilityOn()
         a = vtkActor()
@@ -2027,7 +2037,8 @@ class VisualizadorEsforcos(QWidget):
         snap, res, _c, _a = self.dados
         grandeza = self.resultado.currentData()
         barras = self._barras_visiveis()
-        ocultas = {b.id for b in snap.barras for o in b.origem if o.elemento_id in self.vista.opcoes.ocultos}
+        ocultos = self.vista.opcoes.ocultos
+        ocultas = ({b.id for b in snap.barras for o in b.origem if o.elemento_id in ocultos} if ocultos else set())
         if ocultas:
             barras = (barras if barras is not None else {b.id for b in snap.barras}) - ocultas
         c, divisoes, tipos, direcoes = self._combinacao(), self.discretizacao.value(), tuple(self.tipos), self.direcoes
@@ -2052,8 +2063,12 @@ class VisualizadorEsforcos(QWidget):
         if self.cena is None:
             return 1.0
         snap = self.dados[0]
-        xs = [(n.x, n.y, n.z) for n in snap.nos] or [(0.0, 0.0, 0.0)]
-        diag = math.dist(tuple(min(p[k] for p in xs) for k in range(3)), tuple(max(p[k] for p in xs) for k in range(3)))
+        g = self.__dict__.get("_diagonal")
+        if g is None or g[0] is not snap:         # VE.12: a diagonal dos nós, uma vez por modelo (era a cada troca)
+            xs = [(n.x, n.y, n.z) for n in snap.nos] or [(0.0, 0.0, 0.0)]
+            g = self._diagonal = (snap, math.dist(tuple(min(p[k] for p in xs) for k in range(3)),
+                                                  tuple(max(p[k] for p in xs) for k in range(3))))
+        diag = g[1]
         grelha = not self.piso_inicial.isEnabled()
         fracao = 0.10 if self.cena.grandeza == "D" else (0.08 if grelha else 0.04)
         return self.cena.escala_automatica(max(diag, 1.0), fracao) * self.zoom.value() / 100.0

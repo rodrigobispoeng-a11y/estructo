@@ -841,11 +841,16 @@ def _vigas_com_portico_em_paralelo(executor, projeto, edificio, portico, refazer
     _CONTADOR_PORTICO[0] += 1
     chave = (os.getpid(), _CONTADOR_PORTICO[0])
     futuros = {}
+    prontas = {}
     for pid in refazer:
         g = grelhas_prontas.get((pid, 1, 0))
-        pronta = g.result() if (g is not None and g.done() and not g.cancelled() and g.exception() is None) else None
-        futuros[pid] = executor.submit(_refazer_no_processo, edificio.id, pid, pronta, chave, dados)
-    for pid in trocar:
+        prontas[pid] = g.result() if (g is not None and g.done() and not g.cancelled() and g.exception() is None) \
+            else None
+    # RR.28 (16/12/2026): a planta maior primeiro (`processos_trabalho.maiores_primeiro`); na ordem do edifício, a 06-LAZER da OBRA-7
+    # (58 s) entrava por último e terminava sozinha, com os outros processos parados (~10 s no fim do passo)
+    for pid in _pt.maiores_primeiro(refazer, lambda pid: prontas[pid][0] if prontas[pid] else None):
+        futuros[pid] = executor.submit(_refazer_no_processo, edificio.id, pid, prontas[pid], chave, dados)
+    for pid in _pt.maiores_primeiro(trocar, lambda pid: procs[pid].snapshot):
         futuros[pid] = executor.submit(_trocar_no_processo, edificio.id, procs[pid], chave, dados)
     pendentes = set(futuros.values())
     try:

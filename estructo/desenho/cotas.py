@@ -391,18 +391,18 @@ def mapa_de_ancoras(edificio, pavimento, figuras=None) -> dict[str, Ponto]:
     if figuras is None:
         from estructo.planta import figuras_da_planta
         figuras = figuras_da_planta(edificio, pavimento.id)
-    from estructo.geometria.poligonos import centroide
-    for f in figuras:
-        if f.tipo == "Pilar" and f.camada == "ativo" and f.contornos:
-            n = len(f.contornos[0])
-            for k, q in enumerate(f.contornos[0]):
-                mapa[f"{f.elemento_id}|n{n}v{k}"] = (float(q[0]), float(q[1]))
-            # G.17a (05/12/2026): o centro da seção, para a cadeia entre os eixos dos pilares
-            try:
-                c = centroide(f.contornos[0])
-            except ValueError:                        # seção sem área (a validação acusa)
-                continue
-            mapa[f"{f.elemento_id}|n{n}c"] = (float(c[0]), float(c[1]))
+    from estructo.planta import figuras_ativas
+    # IU.F124 (16/12/2026): só os pilares do ativo (pelo índice por tipo, sem passar pelas ~3.500 figuras do LAZER da
+    # OBRA-7) e os pontos de cada figura de pilar (imutável) guardados pelo objeto
+    guardados = _ANCORAS_DOS_PILARES
+    for f in figuras_ativas(figuras, ("Pilar",)):
+        if f.contornos:
+            g = guardados.get(id(f))
+            if g is None or g[0] is not f:
+                if len(guardados) >= 20_000:
+                    guardados.clear()
+                g = guardados[id(f)] = (f, _ancoras_do_pilar(f))
+            mapa.update(g[1])
     for ab in getattr(pavimento, "aberturas", None) or ():   # G.17b: vértices das aberturas (shafts e furos)
         n = len(ab.contorno)
         for k, q in enumerate(ab.contorno):
@@ -428,6 +428,24 @@ def mapa_de_ancoras(edificio, pavimento, figuras=None) -> dict[str, Ponto]:
             for k, q in enumerate(eixo.pontos):
                 mapa[f"{eixo.id}|n2x{k}"] = (float(q[0]), float(q[1]))
     return mapa
+
+
+_ANCORAS_DOS_PILARES: dict = {}       # IU.F124: {id da figura: (figura, pontos)}
+
+
+def _ancoras_do_pilar(f) -> dict:
+    from estructo.geometria.poligonos import centroide
+    saida: dict = {}
+    n = len(f.contornos[0])
+    for k, q in enumerate(f.contornos[0]):
+        saida[f"{f.elemento_id}|n{n}v{k}"] = (float(q[0]), float(q[1]))
+    # G.17a (05/12/2026): o centro da seção, para a cadeia entre os eixos dos pilares
+    try:
+        c = centroide(f.contornos[0])
+    except ValueError:                        # seção sem área (a validação acusa)
+        return saida
+    saida[f"{f.elemento_id}|n{n}c"] = (float(c[0]), float(c[1]))
+    return saida
 
 
 @functools.lru_cache(maxsize=4096)

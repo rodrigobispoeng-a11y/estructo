@@ -21,6 +21,7 @@ from estructo import planta as pl
 from estructo.modelo.elementos import FONTE_PADRAO
 from estructo_ui.desenho2d.texto_romans import TextoCad
 from estructo_ui.planta.comum import (CORES_CARGAS, Z, Z_ROTULO)
+import shiboken6
 
 
 def _valor(obj):
@@ -167,7 +168,6 @@ class CargasPlantaMixin:
     def _repor_carga(self, chave) -> bool:
         """O grupo da vez anterior com a mesma chave fica na cena (True); senão False, o grupo velho sai e quem chama
         desenha."""
-        import shiboken6
         novas = getattr(self, "_cargas_novas", None)
         if novas is None:
             return False
@@ -290,8 +290,7 @@ class CargasPlantaMixin:
                 texto = self._texto_carga(cp.rotulo_linear([c]), meio, cp.angulo_legivel(a, b), cores["texto"], item)
                 escolhivel(item, sid, [texto])
                 self._gravar_carga(chave, marca, sid)
-        eixos = {f.elemento_id: (f.eixo_centroide or f.eixo) for f in self.figuras
-                 if f.camada == "ativo" and f.tipo == "Viga"}
+        eixos = {f.elemento_id: (f.eixo_centroide or f.eixo) for f in pl.figuras_ativas(self.figuras, ("Viga",))}
         for viga in pav.vigas:
             # D-467: a carga do trecho tem o retângulo e o «CL» só no trecho (pelo eixo do lançamento); D-1017: a carga
             # por área na viga inteira tem o seu grupo («CD … tf/m2»)
@@ -361,8 +360,7 @@ class CargasPlantaMixin:
             self.cena.addItem(raiz)
             self.itens_desenho[c.id] = itens
             self._gravar_carga(chave, marca, c.id)
-        centros = {f.elemento_id: f.contornos[0] for f in self.figuras
-                   if f.camada == "ativo" and f.tipo == "Pilar" and f.contornos}
+        centros = {f.elemento_id: f.contornos[0] for f in pl.figuras_ativas(self.figuras, ("Pilar",)) if f.contornos}
         for c in getattr(pav, "impactos_pilar", ()):       # D-465: seta na direção do tráfego e «IMP Fx/Fy tf»
             contorno = centros.get(c.pilar_id)
             if not contorno:

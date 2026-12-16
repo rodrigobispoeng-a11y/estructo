@@ -1052,6 +1052,23 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", True, 0.0, 0.0, "adimensional",
                       "critério de modelo (D-2331; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
                       tipo="sim/não"),
+    # VI.11z26 (D-2355, 16/12/2026): na grelha do TQS V26 o PP da nervurada bidirecional é fixo por seção: a nervura
+    # leva γ·(eₓ·e_y·h − V)/(eₓ·e_y)·b/2 com V o volume do vazio da tabela (FABNER.DAT) e a faixa maciça de borda o
+    # resto de um total 1,01 × γ·(A·h − n·V) (10 sondas e a L9 do Piso 2 da obra-padrão: 0,126 e 0,206 tf/m). O
+    # Estructo reparte pelo volume real de cada barra (D-1072). Desligado: só para comparar com o TQS
+    DefinicaoCriterio("grelha_pp_nervurada_tqs",
+                      "Peso próprio da laje nervurada bidirecional na grelha fixo por seção, como o TQS (nervura pelo "
+                      "volume do vazio da tabela do fabricante, faixa maciça de borda com o resto do total; sim só para "
+                      "comparar com o TQS; não, o volume real de cada barra)",
+                      "Modelo de grelha", False, 0.0, 0.0, "adimensional",
+                      "critério de comparação (D-2355; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
+                      tipo="sim/não"),
+    DefinicaoCriterio("grelha_pp_nervurada_fator_total_tqs",
+                      "Fator sobre o peso próprio total da laje nervurada com o critério «PP da nervurada como o TQS» "
+                      "(o TQS V26 lança 1,01 × γ·volume; origem não achada)",
+                      "Modelo de grelha", 1.01, 1.0, 1.1, "adimensional",
+                      "critério de comparação (D-2355: GREFOR.LST × listagem do pavimento em 4 sondas, 1,0099 a 1,0109)",
+                      ("escritório", "edifício"), _GRELHA),
     # VI.11z7 (D-2330, 15/12/2026): o FOR*.POR do TQS V26 carrega o peso próprio no pórtico pela seção: γ·bw·h nas
     # barras de viga (trecho deformável) e γ·A nas barras de pilar, de nó a nó (obra-padrão: P2 0,936 tf = 2,5·0,125·3,0
     # no 1.º lance; vigas 191,2 tf no total × 178,0 pelo volume sem os encontros)
@@ -1280,6 +1297,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_cargas_tres_casas_tqs": ("Análise", "Lajes"),
     "cargas_viga_pp_pela_secao": ("Análise", "Vigas"),
     "grelha_pp_trelicada_pela_secao": ("Análise", "Lajes"),
+    "grelha_pp_nervurada_tqs": ("Análise", "Lajes"),
+    "grelha_pp_nervurada_fator_total_tqs": ("Análise", "Lajes"),
     "combinacoes_variaveis_sempre": ("Gerais", "Análise"),
     "analise_acoes_horizontais": ("Análise",),
     "vento_cota_s2": ("Análise",),

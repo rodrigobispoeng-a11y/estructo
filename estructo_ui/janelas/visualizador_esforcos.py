@@ -1267,6 +1267,22 @@ class VistaEsforcos(VistaAnalitica3D):
         self.renderer.fundos_do_tema = (self.renderer.fundos_do_tema[0], COR_FUNDO_TQS)
         self.renderer.definir_fundo_escuro(escuro)
 
+    def pedir_solidos(self) -> None:
+        """Começa a montar a cena física (noutra linha, na tela); os sólidos aparecem quando chegam."""
+        if self.cena.carga_sob_demanda:
+            self.cena.carga_sob_demanda = False
+            self.desenhar()
+
+    def _concluir_recorte(self) -> None:
+        if self.cena.carga_sob_demanda and self.cena.carga_pendente():
+            return                                  # o quadro não espera a cena física que ninguém pediu
+        super()._concluir_recorte()
+
+    def _depois_da_carga(self) -> None:
+        # a câmera é a do visualizador (`_enquadrar_barras`): a cena física que chega depois não reenquadra
+        self._vista_apos_carga, self._enquadrar_apos_carga = None, False
+        super()._depois_da_carga()
+
     def desenhar(self) -> None:
         """Com o modelo 3D desligado, nenhum lote do sólido aparece (nem o das repetições do pavimento tipo, que a
         visibilidade por elemento não alcança)."""
@@ -1448,6 +1464,10 @@ class VisualizadorEsforcos(QWidget):
         col.addWidget(barra)
         col.addWidget(divisao, 1)
 
+        # VE.8b (16/12/2026): a cena física (sólidos e recorte dos encontros, ~5 s no pórtico da OBRA-7) só é montada
+        # quando o «Modelo 3D» ou a medição pedem (`VistaEsforcos.pedir_solidos`), noutra linha; antes, o 1º quadro
+        # esperava por ela
+        self.vista.cena.carga_sob_demanda = True
         self.vista.carregar(edificio, None, modo="edificio")
         self.vista.definir_fundo_escuro(self.acao_fundo.isChecked())   # o botão manda, qualquer que seja o padrão da vista
         self.vista.cena.definir_solido("desligado")
@@ -2250,6 +2270,8 @@ class VisualizadorEsforcos(QWidget):
 
     def _solido_mudou(self) -> None:
         self.vista.mostrar_solido = self.acao_solido.isChecked()
+        if self.vista.mostrar_solido:
+            self.vista.pedir_solidos()
         modo = "transparente" if self.vista.mostrar_solido else "desligado"
         self.vista.cena.definir_solido(modo, 1.0 - self.transparencia.value() / 100.0)
         self.vista.desenhar()

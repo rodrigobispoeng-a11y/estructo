@@ -352,3 +352,28 @@ def test_envoltoria_de_deslocamentos_desenha_a_forma_de_uma_combinacao_so():
     assert ve.cena(s, r, minimos, "D", divisoes=6).deformada_de == "CX"
     # sem envoltória nada muda: a forma é a da própria combinação
     assert ve.cena(s, r, combs[0], "D", divisoes=6).deformada_de == ""
+
+
+def test_cena_fisica_so_quando_o_modelo_3d_pede(qtbot, monkeypatch):
+    """VE.8b (16/12/2026): na tela (montagem da cena noutra linha), o visualizador abre sem montar a cena física: o
+    1º quadro não a espera e a câmera é a de `_enquadrar_barras` (a mesma de voltar ao pórtico pela troca de modelo).
+    Ligar o «Modelo 3D» começa a montagem; quando ela chega, a câmera não muda."""
+    from estructo.cena3d import Cena3D
+    # como na tela (MS.4): fora da tela a vista põe False na cena; aqui fica True
+    monkeypatch.setattr(Cena3D, "recorte_em_segundo_plano", property(lambda _s: True, lambda _s, _v: None))
+    j, _p, _b = _janela(qtbot)
+    cena = j.vista.cena
+    j.vista.desenhar_agora()                         # o quadro «completo» não força a montagem
+    assert cena.carga_pendente() and cena._carga[0] is None and not cena.recorte_pendente()
+
+    def camera():
+        c = j.vista.renderer.ren.GetActiveCamera()
+        return c.GetPosition(), c.GetFocalPoint(), c.GetViewUp()
+    aberta = camera()
+    j.carregar()                                     # o que a troca de modelo faz
+    assert camera() == aberta
+    j.acao_solido.setChecked(True)
+    assert not cena.carga_sob_demanda and cena.recorte_pendente()     # o relógio da vista começa a montagem
+    j.vista._concluir_recorte()                      # a cena chegou
+    assert not cena.carga_pendente() and cena.por_elemento
+    assert camera() == aberta

@@ -115,6 +115,6 @@ def test_cores_na_tela_das_cargas_como_no_editor_do_tqs():
     (notebook, 15/12/2026; nível conferido na janela de propriedades da entidade clicada): as linhas de chamada do
     nível 12 («Flechas de carga parcial») saem RGB (50, 50, 255), o mesmo azul das vigas do nível 4 (ACI 5); o $CE e o
     texto «CE…» do nível 234 saem RGB (255, 255, 0), ACI 2. O DXF continua com a cor do nível (12 e 2)."""
-    assert dg.cor_na_tela(dg.N_CHAMADA) == dg.cor_na_tela(4) == 5
-    assert dg.cor_na_tela(dg.N_CONCENTRADA) == 2
+    assert dg.rgb_na_tela(dg.N_CHAMADA) == (50, 50, 255)      # GR.6: o RGB medido, na paleta do TQS
+    assert dg.rgb_na_tela(dg.N_CONCENTRADA) == (255, 255, 0)
     assert dg.cor_do_nivel(dg.N_CHAMADA) == 12

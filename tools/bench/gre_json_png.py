@@ -1,4 +1,4 @@
-"""GR.3: desenha em PNG (fundo preto, cores da tela pela regra do `desenho_grelha.cor_na_tela`) um recorte de entidades
+"""GR.3: desenha em PNG (fundo preto, cores da tela pela paleta do TQS, `desenho_grelha.rgb_na_tela`) um recorte de entidades
 do GRE####.DWG do TQS lidas no notebook (lista JSON: ["L", nível, x1, y1, x2, y2], ["T", nível, x, y, h, ângulo°,
 texto], ["I", nível, bloco, x, y, escx, escy, rot°]); para o lado do TQS das capturas lado a lado.
 
@@ -27,11 +27,13 @@ TABELA: dict[int, int] = {}          # nível → cor da tabela do DWG («niveis
 
 
 def _cor(nivel: int):
-    """A cor na tela: a medida no editor (`COR_NA_TELA`) ou, fora dela, a da tabela do DWG, com a cor 11 em verde
-    como o editor mostra as cargas (D-2340)."""
-    from estructo.analitico.desenho_grelha import COR_NA_TELA
-    aci = COR_NA_TELA.get(nivel) or TABELA.get(nivel, 7)
-    return tuple(aci2rgb(3 if aci == 11 else aci))
+    """A cor na tela (GR.6): a paleta do editor do TQS pela cor do nível (`desenho_grelha.rgb_na_tela`); nível fora
+    da tabela do Estructo, pela cor da tabela do DWG na mesma paleta."""
+    from estructo.analitico import desenho_grelha as dg
+    if nivel in dg.NIVEIS:
+        return dg.rgb_na_tela(nivel)
+    cor = TABELA.get(nivel, 7)
+    return dg.PALETA_TQS.get(cor) or tuple(aci2rgb(cor))
 
 
 def desenhar(ents, caixa, saida, largura=1400):

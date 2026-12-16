@@ -374,8 +374,13 @@ class VistaDocumento(VistaDesenho2D):
             caneta = self.caneta_do_nivel(o.nivel)
         else:                                    # pedido de 16/11/2026: as cores de tela das referências
             from estructo.desenho.esquema_plotagem import cor_aci
-            aci = self._aci_na_tela(o)
-            caneta = self.caneta_do_nivel(o.nivel, QColor(cor_aci(aci, True)) if aci else QColor(0, 0, 0, 0))
+            if (self.doc.aplicacao or {}).get("tipo", "") == "grelha_tqs":
+                # GR.6: o desenho da grelha na paleta do editor do TQS (RGB medido), não na ACI
+                from estructo.analitico.desenho_grelha import rgb_na_tela
+                caneta = self.caneta_do_nivel(o.nivel, QColor(*rgb_na_tela(o.nivel)))
+            else:
+                aci = self._aci_na_tela(o)
+                caneta = self.caneta_do_nivel(o.nivel, QColor(cor_aci(aci, True)) if aci else QColor(0, 0, 0, 0))
             from estructo.desenho.cores_tela import pontilhado_na_tela
             if o.primitiva is not None and pontilhado_na_tela((self.doc.aplicacao or {}).get("tipo", ""),
                                                               self._nome_do_nivel(o.nivel), "linha"):

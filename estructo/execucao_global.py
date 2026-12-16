@@ -34,6 +34,7 @@ interface (comandos de domínio), nunca daqui.
 from __future__ import annotations
 
 import os
+import threading
 import time
 from estructo import processos_trabalho as _pt
 from concurrent.futures import TimeoutError
@@ -706,7 +707,10 @@ def _grelhas_em_paralelo(executor, edificio, pavs, checar, avisar, grelhas: dict
     a planta espera a dela (ocorrência 1, nível 0, a mesma chave do serial) e a recebe pronta, sem gerar, carregar e
     resolver de novo (OBRA-4: ~370 s de processador)."""
     from concurrent.futures import FIRST_COMPLETED, wait
-    futuros = {pav.id: _planta_depois_da_grelha(executor, edificio.id, pav.id, (grelhas or {}).get((pav.id, 1, 0)))
+    grelhas = grelhas or {}
+    futuros = {pav.id: _planta_depois_da_grelha(executor, edificio.id, pav.id, grelhas.get((pav.id, 1, 0)),
+                                                {k: grelhas[k] for k in _grelhas_de_cima(edificio, pav.id)
+                                                 if k in grelhas})
                for pav in pavs}
     pendentes = set(futuros.values())
     while pendentes:
@@ -728,12 +732,34 @@ def _receber_grelha(projeto, edificio, pavimento_id, futuro) -> None:
     grelha.guardar_grelha(projeto, edificio, pavimento_id, 1, 0, *futuro.result())
 
 
-def _planta_depois_da_grelha(executor, edificio_id, pavimento_id, grelha_futura):
+def _grelhas_de_cima(edificio, pavimento_id: str, ocorrencia: int = 1) -> list[tuple[str, int, int]]:
+    """RR.39: (planta, ocorrência, 0) das grelhas que a descida dos pilares que nascem em viga nesta planta carrega
+    (`pilares_nascendo.carga_de_cima`, pela `vigas.processamento.grelha_carregada`), de cima para baixo, sem repetir."""
+    from estructo.analitico import pilares_nascendo as pn
+    saida: list = []
+    pendentes = [(pavimento_id, ocorrencia)]
+    vistas = set(pendentes)
+    while pendentes:
+        pid, k = pendentes.pop(0)
+        for pilar in pn.nascendo_na_planta(edificio, pid, k):
+            for t in pn.trechos_do_pilar(edificio, pilar):
+                topo = (t.topo.pavimento_id, t.topo.indice)
+                if topo not in vistas:
+                    vistas.add(topo)
+                    saida.append(topo + (0,))
+                    pendentes.append(topo)
+    return saida
+
+
+def _planta_depois_da_grelha(executor, edificio_id, pavimento_id, grelha_futura, de_cima: dict | None = None):
     """PG.23: o futuro de `_pavimento_no_processo` da planta, mandado ao processo quando a grelha da transferência dela
     (`grelha_futura`, ou None) termina, já com ela. Grelha que falhou: a planta segue sem ela (refaz e o erro sobe lá,
-    como antes)."""
+    como antes). RR.39: `de_cima` ({(planta, ocorrência, 0): futuro}, `_grelhas_de_cima`): as grelhas da transferência
+    que a descida dos pilares nascendo nela carrega; a planta espera também essas e as recebe prontas (OBRA-7 sem
+    pórtico: cada planta com pilar nascendo gerava, carregava e resolvia de novo as grelhas de cima, ~130 s cada)."""
     from concurrent.futures import Future
-    if grelha_futura is None:
+    de_cima = de_cima or {}
+    if grelha_futura is None and not de_cima:
         return executor.submit(_pavimento_no_processo, edificio_id, pavimento_id)
     externo: Future = Future()
 
@@ -748,13 +774,29 @@ def _planta_depois_da_grelha(executor, edificio_id, pavimento_id, grelha_futura)
             except Exception:                    # noqa: BLE001 (cancelado no meio)
                 pass
 
-    def mandar(g):
+    def resultado(g):
         try:
-            pronta = g.result()
+            return g.result()
         except BaseException:                    # noqa: BLE001 (sem a grelha pronta, a planta gera a dela)
-            pronta = None
+            return None
+
+    esperando = [g for g in [grelha_futura, *de_cima.values()] if g is not None]
+    faltam = [len(esperando)]
+    trava = threading.Lock()
+
+    def mandar(_g):
+        with trava:
+            faltam[0] -= 1
+            if faltam[0]:
+                return
+        pronta = resultado(grelha_futura) if grelha_futura is not None else None
+        prontas_de_cima = []
+        for (pid, k, nivel), g in de_cima.items():
+            r = resultado(g)
+            if r is not None:
+                prontas_de_cima.append((pid, k, nivel) + tuple(r))
         try:
-            f = executor.submit(_pavimento_no_processo, edificio_id, pavimento_id, pronta)
+            f = executor.submit(_pavimento_no_processo, edificio_id, pavimento_id, pronta, tuple(prontas_de_cima))
         except BaseException as erro:            # noqa: BLE001 (executor encerrado: cancelamento)
             try:
                 externo.set_exception(erro)
@@ -762,14 +804,17 @@ def _planta_depois_da_grelha(executor, edificio_id, pavimento_id, grelha_futura)
                 pass
             return
         f.add_done_callback(passar)
-    grelha_futura.add_done_callback(mandar)
+    for g in esperando:
+        g.add_done_callback(mandar)
     return externo
 
 
 @_pt.soltando_memorias
-def _pavimento_no_processo(edificio_id, pavimento_id, pronta=None):
+def _pavimento_no_processo(edificio_id, pavimento_id, pronta=None, de_cima=()):
     """A grelha e as vigas de uma planta num processo de trabalho (PG.8), como no serial com processos: sem a flecha.
-    `pronta` (PG.23): (grelha carregada, {caso: resultado}) da ocorrência 1, nível 0, vinda da transferência."""
+    `pronta` (PG.23): (grelha carregada, {caso: resultado}) da ocorrência 1, nível 0, vinda da transferência.
+    `de_cima` (RR.39): [(planta, ocorrência, nível, grelha carregada, {caso: resultado})] das grelhas de cima que a
+    descida dos pilares nascendo na planta carrega, vindas da transferência."""
     from estructo.analitico import grelha
     from estructo.vigas import processamento as pv
     projeto = pv._PROJETO_DO_PROCESSO
@@ -777,6 +822,8 @@ def _pavimento_no_processo(edificio_id, pavimento_id, pronta=None):
     with grelha.mesas_guardadas():
         if pronta is not None:
             grelha.guardar_grelha(projeto, edificio, pavimento_id, 1, 0, *pronta)
+        for pid, k, nivel, snap, resultados in de_cima:
+            grelha.guardar_grelha(projeto, edificio, pid, k, nivel, snap, resultados)
         return pv.processar_pavimento(projeto, edificio, pavimento_id, servico=False)
 
 

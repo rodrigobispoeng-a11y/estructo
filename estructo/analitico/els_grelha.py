@@ -22,6 +22,8 @@ decisão do Eng. Rodrigo de 13/11/2026: o ELS das vigas é verificado na grelha 
 """
 from __future__ import annotations
 
+import copy
+import dataclasses
 from dataclasses import dataclass, field, replace
 from collections.abc import Mapping
 
@@ -88,7 +90,7 @@ def _secao_fx(s: ct.SecaoAnalitica) -> tuple[fx.Secao, float] | None:
 
 def fator_branson(sec_cm: fx.Secao, escala: float, my: float, z_para_cima: bool, fck: float, norma: str,
                   ecs_kn_m2: float, armadura: ArmaduraBarra | None, taxa: float, dist: float,
-                  cache: dict | None = None) -> tuple[float, str]:
+                  cache: dict | None = None, cache_mr: dict | None = None) -> tuple[float, str]:
     """EIeq/EIc da barra (17.3.2.1.1) para o momento My (kN·m, eixos locais) e o aviso, se houver. A seção é a do
     intereixo na nervura: o momento e a armadura da barra (largura tributária) são divididos por `escala`.
 
@@ -97,7 +99,16 @@ def fator_branson(sec_cm: fx.Secao, escala: float, my: float, z_para_cima: bool,
     de cada (seção, sentido, αe, armaduras) sai uma vez só; o valor é o mesmo, bit a bit."""
     ma = abs(my) / escala * 100.0                                   # kN·cm
     positivo = (my < 0.0) == z_para_cima                             # traciona embaixo
-    mr = els.momento_fissuracao(sec_cm, positivo, m6118.resistencia_tracao_media(fck, norma))
+    if cache_mr is None:
+        mr = els.momento_fissuracao(sec_cm, positivo, m6118.resistencia_tracao_media(fck, norma))
+    else:
+        # RR.35: Mr também só depende da seção, do sentido e do concreto: uma vez por (seção, sentido, fck, norma),
+        # com `cache_mr` vivendo enquanto as seções vivem (como o `cache`)
+        chave_mr = (id(sec_cm), positivo, fck, norma)
+        mr = cache_mr.get(chave_mr)
+        if mr is None:
+            mr = cache_mr[chave_mr] = els.momento_fissuracao(sec_cm, positivo,
+                                                             m6118.resistencia_tracao_media(fck, norma))
     if ma <= mr:
         return 1.0, ""
     ecs = ecs_kn_m2 / 1.0e4                                          # kN/m² → kN/cm²
@@ -152,9 +163,21 @@ def _caso_da_combinacao(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, hash
     return ct.com_hash(s) if hash_ else replace(s, hash="")
 
 
+_N_CAMPOS: dict = {}
+
+
 def _barra_com_fator(b, base: dict, conjunto: str, fator: float):
     mods = tuple((k, (v[0], base[b.id] * fator, v[2], v[3]) if k == conjunto else v) for k, v in b.modificadores)
-    return replace(b, modificadores=mods)
+    # RR.35: a cópia rasa com os modificadores trocados é o `replace` (a barra não tem __post_init__), sem o custo de
+    # montar o dataclass campo a campo a cada iteração
+    n = _N_CAMPOS.get(type(b))
+    if n is None:
+        n = _N_CAMPOS[type(b)] = len(dataclasses.fields(b))
+    if len(b.__dict__) != n:                                # algo guardado na barra além dos campos: o `replace`
+        return replace(b, modificadores=mods)
+    nova = copy.copy(b)
+    object.__setattr__(nova, "modificadores", mods)
+    return nova
 
 
 def _com_fatores(snap, base: dict, conjunto: str, fatores: dict[str, float], hash_: bool = True) -> ct.AnalysisSnapshot:
@@ -201,6 +224,7 @@ class _Calculo:
         self.sem_tracao: set[str] = set()
         self.ma: dict[str, float] = {}           # barra → My (kN·m) que deu o fator, da última chamada
         self.estadio2: dict = {}                 # L.6m: inércia III por seção e armadura (`fator_branson`)
+        self.fissuracao: dict = {}               # RR.35: Mr por seção e sentido (`fator_branson`)
 
     def novos(self, sk, res) -> dict[str, float]:
         novos = {}
@@ -222,7 +246,8 @@ class _Calculo:
             self.ma[b.id] = float(ma)
             novos[b.id], aviso = fator_branson(sec_cm, escala, ma, res.eixos[b.id][2][2] > 0.0, mat.fck, self.norma,
                                                res.modulos[b.material_id][0], self.armaduras.get(b.id),
-                                               self.taxa_laje if laje else self.taxa, self.dist, self.estadio2)
+                                               self.taxa_laje if laje else self.taxa, self.dist, self.estadio2,
+                                               self.fissuracao)
             if aviso:
                 self.sem_tracao.add(b.id)
         return novos
@@ -414,9 +439,9 @@ def _resolver_caminho(snap, c, projeto, edificio, armaduras, caminho: list, rela
         # L.6m: o caso de cada etapa não precisa do hash (só o snapshot final, que volta no resultado, o leva), e a
         # inércia III das barras é a mesma em todas as etapas
         s0 = pr.s0 if k == etapas else _caso_da_combinacao(snap, ck, hash_=False)
-        e2 = calc.estadio2 if calc is not None else {}
+        e2, mr = (calc.estadio2, calc.fissuracao) if calc is not None else ({}, {})
         calc = _Calculo(s0, *pr.calc_args)
-        calc.estadio2 = e2
+        calc.estadio2, calc.fissuracao = e2, mr
         omega, r_ant = relaxacao, None
         # FL.1: o problema da etapa montado uma vez; a cada iteração só as barras com o fator mudado se refazem (o
         # resultado é o do `resolver_snapshot` do snapshot com os fatores, bit a bit). `novos` só lê das barras o id,

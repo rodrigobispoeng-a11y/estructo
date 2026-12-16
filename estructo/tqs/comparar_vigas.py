@@ -64,6 +64,12 @@ class Linha:
     texto_estructo: str = ""
     situacao: str = INFO
     criterio: str = ""               # tolerância aplicada ou motivo de ser só informativo
+    # D-2353 (Eng. Rodrigo, 16/12/2026): folga absoluta medida no próprio TQS (momentos de pilar: |caso 1 − soma dos
+    # casos 2 a 4| do FOR*.RSX); a diferença que cabe nela não conta, no julgamento nem no placar
+    folga: float = 0.0
+    # TOLERANCIAS v1, seção 1: meia unidade da última casa que a listagem do TQS imprime (o «arredondamento da fonte»
+    # do atol); o julgamento já o usava, o placar passa a descontá-lo também (D-2354)
+    arredondamento: float = 0.0
 
     @property
     def diferenca(self) -> float | None:
@@ -347,7 +353,8 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
             if outra and grupo in ("Flexão", "Cisalhamento"):
                 # D-2120: o aço e o Vsd do RELGER são de outra rodada que a VGESFS; à vista, sem contar
                 sit, crit = INFO, f"{outra} · {crit}"
-        c.linhas.append(Linha(tqs.nome, vao, grupo, grandeza, un, t, e, txt_t, txt_e, sit, crit))
+        c.linhas.append(Linha(tqs.nome, vao, grupo, grandeza, un, t, e, txt_t, txt_e, sit, crit,
+                              arredondamento=arred if tol is not None else 0.0))
 
     for k, (vt, ve) in enumerate(zip(vaos_tqs, vaos_est), start=1):
         a, b = _trecho_eixo(ve, list(env.x) if env is not None else ())

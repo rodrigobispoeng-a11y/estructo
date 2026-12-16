@@ -376,6 +376,32 @@ def esforcos_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapsh
 
 
 
+def _soma_python(termos):
+    """O `sum(termos)` do Python (CPython 3.12+) elemento a elemento, para floats do Python: começa no inteiro 0 (o 1º
+    termo entra como 0.0 + x, que tira o sinal do zero), soma compensada de Neumaier nos seguintes e a correção no fim
+    só se não nula e finita."""
+    import numpy as np
+    f_res = 0.0 + termos[0]
+    c_res = np.zeros_like(f_res)
+    for x in termos[1:]:
+        t = f_res + x
+        c_res = c_res + np.where(np.abs(f_res) >= np.abs(x), (f_res - t) + x, (x - t) + f_res)
+        f_res = t
+    return np.where((c_res != 0.0) & np.isfinite(c_res), f_res + c_res, f_res)
+
+
+def _locais_em_bloco(V, E):
+    """`_local(v, eixos)` de muitas cargas: V (n × 3) no global, E (n × 3 × 3) os eixos da barra de cada uma; cada
+    componente local pela soma do `sum()` do Python (`_soma_python`) dos três produtos, na mesma ordem."""
+    import numpy as np
+    return np.column_stack([_soma_python([V[:, i] * E[:, k, i] for i in range(3)]) for k in range(3)])
+
+
+def _so_floats(valores) -> bool:
+    """Os valores são float ou int do Python (o `sum()` só compensa float exato; int vira float como no numpy)."""
+    return set(map(type, valores)) <= {float, int}
+
+
 def esforcos_em_bloco(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot, grupos):
     """`esforcos_na_estacao` de muitas estações de muitas barras de um caso de uma vez: matriz numpy n × 6
     (N, Vy, Vz, T, My, Mz), as linhas na ordem dos `grupos` = [(barra_id, estações)]. VE.6 (16/12/2026): abrir o pórtico
@@ -385,86 +411,129 @@ def esforcos_em_bloco(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot
     cada carga uniforme (até x, pela resultante no meio do trecho) e cada concentrada (antes de x, ou em x do lado
     «dir») por «+=» na ordem dela, só onde entra, inclusive o «+ 0» do momento das uniformes; o P-Δ da barra com
     normal (S.11e2) pela diferença na ponta j feita como antes. Bit a bit igual, com o sinal do zero (teste
-    `test_esforcos_em_bloco_iguais_a_um_a_um`)."""
+    `test_esforcos_em_bloco_iguais_a_um_a_um`).
+
+    VE.8 (16/12/2026): as cargas locais de todas as barras numa conta só (`_locais_em_bloco`, a mesma soma do `_local`)
+    e só as estações que cada carga alcança tocadas (antes, todas as da barra com `np.where`); abrir o pórtico da
+    OBRA-7 fazia 240 mil `_local` em Python e ~100 rodadas de máscaras sobre as vigas de muitas cargas."""
     import numpy as np
     _confere(snap, resultado)
     n_total = sum(len(e) for _b, e in grupos)
     if not n_total:
         return np.zeros((0, 6), dtype=np.float64)
-    xs, direito, quem, por_barra = [], [], [], []
-    for g, (barra_id, ests) in enumerate(grupos):
+    idx_snap = _indice(snap)
+    caso = resultado.caso
+    ng = len(grupos)
+    Ls, F0s, difs, eixos_g = [], [], {}, []
+    # cargas, por barra e na ordem dela: uniformes (a, b, vx, vy, vz) no global e concentradas (p, Fx, Fy, Fz, Mx, My,
+    # Mz), em listas planas (o tipo de cada valor é conferido de uma vez); `gj*` = (barra, ordem na barra)
+    U, C, gjU, gjC = [], [], [], []
+    for g, (barra_id, _ests) in enumerate(grupos):
         b = _barra(snap, barra_id)
         eixos = resultado.eixos[b.id]
         L = _comprimento(snap, b)
-        unif, pont = _cargas_locais(snap, b.id, resultado.caso, eixos, L)
         f = resultado.esforcos[b.id]
-        normal = b.id in resultado.normais
-        s_l = _no_ponto(f[0:3], f[3:6], L, unif, pont, "esq") if normal else None
-        dif = tuple(fj - vl for fj, vl in zip(f[6:12], s_l)) if normal else None
-        por_barra.append((L, unif, pont, [float(v) for v in f[0:6]], dif))
-        for est in ests:
-            xs.append(est.x)
-            direito.append(est.lado == "dir")
-            quem.append(g)
-    quem = np.array(quem, dtype=np.intp)
-    x = np.array(xs, dtype=np.float64)
-    direito = np.array(direito, dtype=bool)
-    F0 = np.array([pb[3] for pb in por_barra], dtype=np.float64)[quem]
+        Ls.append(L)
+        F0s.append([float(v) for v in f[0:6]])
+        eixos_g.append(eixos)
+        if b.id in resultado.normais:
+            unif, pont = _cargas_locais(snap, b.id, caso, eixos, L)
+            s_l = _no_ponto(f[0:3], f[3:6], L, unif, pont, "esq")
+            difs[g] = tuple(fj - vl for fj, vl in zip(f[6:12], s_l))
+        for j, c in enumerate(idx_snap["cargas"].get((b.id, caso), ())):
+            a, bb = c.trecho if c.trecho is not None else (0.0, L)
+            U += (a, bb, *c.q)
+            gjU.append((g, j))
+        for j, c in enumerate(idx_snap["concentradas"].get((b.id, caso), ())):
+            C += (c.posicao, *c.forca, *c.momento)
+            gjC.append((g, j))
+    if not (_so_floats(v for e in eixos_g for linha in e for v in linha) and _so_floats(U) and _so_floats(C)):
+        return _esforcos_em_bloco_por_barra(snap, resultado, grupos)
+    E_g = np.array(eixos_g, dtype=np.float64).reshape(ng, 3, 3)
+    L_g = np.array(Ls, dtype=np.float64)
+    contagem = np.array([len(e) for _b, e in grupos], dtype=np.intp)
+    inicio = np.zeros(ng + 1, dtype=np.intp)
+    np.cumsum(contagem, out=inicio[1:])
+    quem = np.repeat(np.arange(ng, dtype=np.intp), contagem)
+    x = np.fromiter((est.x for _b, ests in grupos for est in ests), dtype=np.float64, count=n_total)
+    direito = np.fromiter((est.lado == "dir" for _b, ests in grupos for est in ests), dtype=bool, count=n_total)
+    F0 = np.array(F0s, dtype=np.float64)[quem]
     fx, fy, fz, mx, my, mz = (F0[:, k].copy() for k in range(6))
     my, mz = my + x * fz, mz - x * fy
 
-    def coluna(valores):
-        return np.array(valores, dtype=np.float64)[quem]
-
-    inicio = np.zeros(len(grupos) + 1, dtype=np.intp)
-    np.cumsum([len(e) for _b, e in grupos], out=inicio[1:])
-    contagem = np.diff(inicio)
-
-    def fatia(cargas_de, campos):
-        """Para a j-ésima carga de cada barra (j = 0, 1, ...): as estações das barras que a têm e os campos dela
-        repetidos por estação. Só as estações que a carga alcança são tocadas, na ordem das cargas da barra."""
-        n_max = max(len(cargas_de(pb)) for pb in por_barra)
-        lista = [[] for _ in range(n_max)]
-        for g, pb in enumerate(por_barra):
-            if contagem[g]:
-                for j, c in enumerate(cargas_de(pb)):
-                    lista[j].append((g, campos(c)))
-        for itens in lista:
-            if not itens:
+    def rodadas(gj):
+        """Para a j-ésima carga de cada barra (j = 0, 1, ...): a linha da carga e as estações da barra dela. Na ordem
+        das cargas da barra (cada estação recebe as cargas na ordem delas, como no `_no_ponto`)."""
+        gs_todos, js = gj[:, 0], gj[:, 1]
+        com = contagem[gs_todos] > 0
+        ordem = np.argsort(js, kind="stable")
+        ordem = ordem[com[ordem]]
+        js_o = js[ordem]
+        cortes = np.flatnonzero(np.diff(js_o)) + 1
+        for bloco in np.split(ordem, cortes):
+            if not len(bloco):
                 continue
-            gs = np.array([g for g, _c in itens], dtype=np.intp)
+            gs = gs_todos[bloco]
             reps = contagem[gs]
             idx = np.repeat(inicio[gs] - np.concatenate(([0], np.cumsum(reps)[:-1])), reps) + np.arange(reps.sum())
-            vals = np.repeat(np.array([c for _g, c in itens], dtype=np.float64), reps, axis=0)
-            yield idx, vals
+            yield idx, np.repeat(bloco, reps)
 
-    def junta(idx, tem, p, f, m):
+    def junta(idx, p, f, m):
         d = p - x[idx]
-        for v, fk in ((fx, f[0]), (fy, f[1]), (fz, f[2])):
-            v[idx] = np.where(tem, v[idx] + fk, v[idx])
-        mx[idx] = np.where(tem, mx[idx] + m[0], mx[idx])
-        my[idx] = np.where(tem, my[idx] - d * f[2] + m[1], my[idx])
-        mz[idx] = np.where(tem, mz[idx] + d * f[1] + m[2], mz[idx])
+        fx[idx] = fx[idx] + f[0]
+        fy[idx] = fy[idx] + f[1]
+        fz[idx] = fz[idx] + f[2]
+        mx[idx] = mx[idx] + m[0]
+        my[idx] = my[idx] - d * f[2] + m[1]
+        mz[idx] = mz[idx] + d * f[1] + m[2]
 
-    for idx, v in fatia(lambda pb: pb[1], lambda c: (c[0], c[1], *c[2])):
-        a, b, xi = v[:, 0], v[:, 1], x[idx]
-        fim = np.where(xi < b, xi, b)
-        tem = fim > a
-        comp = fim - a
-        zero = np.zeros_like(xi)
-        junta(idx, tem, a + comp / 2, [v[:, 2] * comp, v[:, 3] * comp, v[:, 4] * comp], (zero, zero, zero))
-    for idx, v in fatia(lambda pb: pb[2], lambda c: (c[0], *c[1], *c[2])):
-        p, xi = v[:, 0], x[idx]
-        tem = (p < xi - TOL_X) | (direito[idx] & (p <= xi + TOL_X))
-        junta(idx, tem, p, [v[:, 1], v[:, 2], v[:, 3]], [v[:, 4], v[:, 5], v[:, 6]])
+    if U:
+        Ua = np.array(U, dtype=np.float64).reshape(-1, 5)
+        gj = np.array(gjU, dtype=np.intp)
+        gU = gj[:, 0]
+        LU = L_g[gU]
+        bU = np.where(LU < Ua[:, 1], LU, Ua[:, 1])                     # min(b, L)
+        qU = _locais_em_bloco(Ua[:, 2:5], E_g[gU])
+        for idx, linha in rodadas(gj):
+            a, b, xi = Ua[linha, 0], bU[linha], x[idx]
+            fim = np.where(xi < b, xi, b)                              # min(b, x)
+            tem = fim > a
+            idx, linha, a, fim = idx[tem], linha[tem], a[tem], fim[tem]
+            comp = fim - a
+            zero = np.zeros_like(comp)
+            q = qU[linha]
+            junta(idx, a + comp / 2, (q[:, 0] * comp, q[:, 1] * comp, q[:, 2] * comp), (zero, zero, zero))
+    if C:
+        Ca = np.array(C, dtype=np.float64).reshape(-1, 7)
+        gj = np.array(gjC, dtype=np.intp)
+        gC = gj[:, 0]
+        LC = L_g[gC]
+        pC = np.where(LC < Ca[:, 0], LC, Ca[:, 0])                     # min(posição, L)
+        FC = _locais_em_bloco(Ca[:, 1:4], E_g[gC])
+        MC = _locais_em_bloco(Ca[:, 4:7], E_g[gC])
+        for idx, linha in rodadas(gj):
+            p, xi = pC[linha], x[idx]
+            tem = (p < xi - TOL_X) | (direito[idx] & (p <= xi + TOL_X))
+            idx, linha = idx[tem], linha[tem]
+            junta(idx, pC[linha], FC[linha].T, MC[linha].T)
     S = np.column_stack([-fx, -fy, -fz, -mx, -my, -mz])
-    com_normal = [g for g, pb in enumerate(por_barra) if pb[4] is not None]
-    if com_normal:
-        Lq = coluna([pb[0] for pb in por_barra])
-        sel = np.isin(quem, com_normal)
-        D = np.array([pb[4] if pb[4] is not None else (0.0,) * 6 for pb in por_barra], dtype=np.float64)[quem]
+    if difs:
+        Lq = L_g[quem]
+        sel = np.isin(quem, list(difs))
+        D = np.array([difs.get(g, (0.0,) * 6) for g in range(ng)], dtype=np.float64)[quem]
         S = np.where(sel[:, None], S + (x / Lq)[:, None] * D, S)
     return S
+
+
+def _esforcos_em_bloco_por_barra(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot, grupos):
+    """O caminho barra a barra de `esforcos_em_bloco` (cargas ou eixos fora de float do Python: lá o `sum()` não
+    compensa e a conta em vetor não seria a mesma)."""
+    import numpy as np
+    linhas = []
+    for barra_id, ests in grupos:
+        linhas += esforcos_nas_estacoes(snap, resultado, barra_id, ests)
+    return np.array(linhas, dtype=np.float64).reshape(-1, 6)
+
 
 def _cargas_por_barra(snap: ct.AnalysisSnapshot) -> tuple[dict, dict]:
     """Cargas distribuídas e concentradas por barra (todos os casos), na ordem do snapshot, guardadas no índice."""

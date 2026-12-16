@@ -380,6 +380,57 @@ def test_esforcos_em_bloco_iguais_a_um_a_um(grelha):
     assert n > 1000
 
 
+def test_soma_python_em_vetor_igual_ao_sum():
+    """VE.8: `cm._soma_python` (o `sum()` do Python em vetor) × o próprio `sum()` (oráculo), termo a termo, com zeros
+    com sinal, parcelas que se cancelam e ordens de grandeza muito diferentes (onde a compensação de Neumaier muda o
+    último bit)."""
+    import math
+    import random
+
+    import numpy as np
+
+    from estructo.analitico import combinacoes as cm
+    rnd = random.Random(8)
+    especiais = [0.0, -0.0, 1e16, -1e16, 1.0, -1.0, 1e-16, 0.1, 0.2, 0.3, 3.0e-300, -2.5]
+    trios = [tuple(rnd.choice(especiais) for _ in range(3)) for _ in range(3000)]
+    trios += [tuple(rnd.uniform(-1, 1) * 10 ** rnd.randint(-12, 12) for _ in range(3)) for _ in range(3000)]
+    A = np.array(trios, dtype=np.float64)
+    S = cm._soma_python([A[:, 0], A[:, 1], A[:, 2]]).tolist()
+    for t, v in zip(trios, S):
+        o = sum(t)
+        assert o == v and math.copysign(1.0, o) == math.copysign(1.0, v), (t, o, v)
+
+
+def test_esforcos_em_bloco_cargas_fora_de_float(grelha):
+    """VE.8: carga com valor numpy (o `sum()` do Python não compensa) vai pelo caminho barra a barra; os números são
+    os de `esforcos_na_estacao` (oráculo) do mesmo jeito. Uma barra com mais cargas que as outras (várias rodadas) e
+    uniforme sem trecho."""
+    import math
+    from dataclasses import replace
+
+    import numpy as np
+
+    from estructo.analitico import combinacoes as cm
+    from estructo.analitico import contrato as ct
+    from test_solver_snapshot import _pilar_isolado
+    p = _pilar_isolado()
+    b = p.barras[0]
+    conc = tuple(ct.CargaConcentrada(f"P{k}", "Lateral", b.id, 0.25 * k, (0.1 * k, 3.0 - k, 0.5), (0.0, 0.2 * k, 0.0), ())
+                 for k in range(1, 11))
+    for forca in ((0.0, 2.0, -1.0), (np.float64(0.0), np.float64(2.0), np.float64(-1.0))):
+        s = ct.com_hash(replace(p, casos=(ct.CasoAnalise("Lateral", "ELS", "teste"),),
+                                cargas=(ct.CargaBarra("Q1", "Lateral", b.id, forca, (), None),),
+                                cargas_concentradas=conc))
+        rs = cm.resolver_casos(s)
+        grupos = [(x.id, cm.estacoes(s, x.id, 7)) for x in s.barras if x.tipo != "elo_rigido"]
+        for _caso, r in rs.items():
+            S = cm.esforcos_em_bloco(s, r, grupos).tolist()
+            um = [[float(v) for v in cm.esforcos_na_estacao(s, r, est)] for _b, ests in grupos for est in ests]
+            assert len(um) == len(S) > 10
+            for u, v in zip(um, S):
+                assert u == v and all(math.copysign(1.0, a) == math.copysign(1.0, c) for a, c in zip(u, v))
+
+
 def test_pontos_das_estacoes_iguais_a_um_a_um(grelha):
     from estructo.analitico import combinacoes as cm
     snap = grelha[0]

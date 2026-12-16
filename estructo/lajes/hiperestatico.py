@@ -641,10 +641,42 @@ def pavimento_efetivo(projeto, edificio, pavimento, base=None, ligado=None):
     res = calcular(g, edificio, so, central(projeto, edificio, pavimento))
     novos = {rid: {**campos, "hiperestatico": {**campos["hiperestatico"], "automatico": True}}
              for rid, campos in res.alteracoes}
-    efetivo = replace(pavimento, rpus=[replace(r, **novos[r.id]) if r.id in novos else r for r in pavimento.rpus])
+    efetivo = _com_novos(pavimento, novos)
     if guardados is not None:
         guardados[chave] = (edificio, efetivo)
     return efetivo
+
+
+def _com_novos(pavimento, novos: dict):
+    return replace(pavimento, rpus=[replace(r, **novos[r.id]) if r.id in novos else r for r in pavimento.rpus])
+
+
+# RR.26 (15/12/2026): no global com processos, o hiperestático do pórtico (`portico_com_hiperestatico`, OBRA-7 ~32 s
+# no processo do pórtico, que é o caminho crítico) sai dos processos de trabalho, parados enquanto o pórtico se monta:
+# cada processo faz o `pavimento_efetivo` de uma planta (a mesma chamada, com as mesmas grelhas da transferência) e
+# devolve as alterações das RPUs (`novos_do_processamento`); o processo do pórtico as põe no contexto
+# (`guardar_novos`) e o `pavimento_efetivo` dele as acha guardadas. Mesmo resultado.
+def novos_do_processamento(projeto, edificio, pavimento) -> dict | None:
+    """As alterações das RPUs ({rpu: campos}) que o `pavimento_efetivo` do pórtico (critério do pórtico) faz no
+    pavimento, ou None quando ele devolve o próprio pavimento (nada a calcular ou critério desligado)."""
+    ef = pavimento_efetivo(projeto, edificio, pavimento)
+    if ef is pavimento:
+        return None
+    antes = {r.id: r for r in pavimento.rpus}
+    # os campos que `calcular` altera (`ResultadoHiperestatico.alteracoes`), só das RPUs que mudaram
+    return {r.id: {"hiperestatico": r.hiperestatico, "hiperestatico_calculado": r.hiperestatico_calculado}
+            for r in ef.rpus if r is not antes.get(r.id)}
+
+
+def guardar_novos(projeto, edificio, pavimento, novos: dict) -> None:
+    """Põe no contexto do global (`grelha._MESAS`) o `pavimento_efetivo` do pórtico com as alterações `novos` vindas
+    de outro processo (`novos_do_processamento`): a mesma chave e o mesmo pavimento que ele guardaria."""
+    from estructo.analitico import grelha as gr
+    guardados = getattr(gr._MESAS, "guardados", None)
+    if guardados is None or not novos:
+        return
+    chave = ("hiperestatico", id(edificio), gr._chave_criterios(projeto), pavimento.id)
+    guardados[chave] = (edificio, _com_novos(pavimento, novos))
 
 
 def portico_com_hiperestatico(projeto, edificio, snap):

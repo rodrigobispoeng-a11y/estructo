@@ -570,18 +570,21 @@ def assinatura(lances, arranjos, nivel_base, arm) -> tuple:
 
 
 def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = True,
-                      soltar_grelhas: bool = False) -> tuple:
+                      soltar_grelhas: bool = False, antes_das_grelhas=None) -> tuple:
     """(snapshot, resultados dos casos, combinações, avisos): o pórtico do edifício com as cargas (`analitico.portico`
     e `cargas`, com a transferência das grelhas quando ela monta), os casos resolvidos e as combinações dos critérios.
     É a parte comum do processamento de pilares e de sapatas (fatia de sapatas, 19/11/2026).
     `extras=False` (IU.F10, 05/12/2026): sem o pórtico enrijecido (D-996) e sem o VTN (D-1054), que só o
     dimensionamento usa; os quatro valores da tupla são os mesmos.
     `soltar_grelhas` (PG.55): as grelhas guardadas no contexto (`analitico.grelha.mesas_guardadas`) saem depois da
-    transferência; só o processo de trabalho do pórtico pede (no processo principal as plantas as reaproveitam)."""
+    transferência; só o processo de trabalho do pórtico pede (no processo principal as plantas as reaproveitam).
+    `antes_das_grelhas` (RR.25): chamada sem argumentos depois de montar e carregar o pórtico e antes do que lê as
+    grelhas (hiperestático das RPUs e transferência): o processo do pórtico monta o dele enquanto as grelhas rodam.
+    Só na 1ª volta (D-2335): na 2ª as grelhas já chegaram."""
     duas_voltas = _normal_na_transferencia(projeto, edificio)
     # a 1ª volta sem o VTN (só a normal do enrijecido interessa a ela)
     saida = _portico_resolvido(projeto, edificio, quem, extras and not duas_voltas,
-                               soltar_grelhas and not duas_voltas, None)
+                               soltar_grelhas and not duas_voltas, None, antes_das_grelhas)
     if duas_voltas and saida.transferido[1] is None:
         # VI.11z11 (D-2335): a grelha que vai ao pórtico leva o pilar que nasce em viga pela normal do pórtico
         # enrijecido, como o FOR*M.GRE do TQS (a «carga estimada nas vigas de transição», obra-padrão: P16 na V5 da
@@ -618,7 +621,7 @@ def _normal_na_transferencia(projeto, edificio) -> bool:
             and ligado("grelha_transicao_normal_portico"))
 
 
-def _portico_resolvido(projeto, edificio, quem, extras, soltar_grelhas, normais):
+def _portico_resolvido(projeto, edificio, quem, extras, soltar_grelhas, normais, antes_das_grelhas=None):
     """`portico_resolvido` numa volta; `normais` (D-2335) vai à transferência (`transferencia.transferir_edificio`)."""
     from estructo.analitico import cargas, portico, transferencia
     from estructo.analitico import combinacoes as cm
@@ -626,6 +629,8 @@ def _portico_resolvido(projeto, edificio, quem, extras, soltar_grelhas, normais)
     snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
     if snap.erros:
         raise ValueError(f"o pórtico não monta ({snap.erros[0]})")
+    if antes_das_grelhas is not None:
+        antes_das_grelhas()
     from estructo.lajes import hiperestatico as hp
     try:                                   # VI.10b3d (D-1663): o hiperestático de protensão das RPUs no pórtico
         snap = hp.portico_com_hiperestatico(projeto, edificio, snap)

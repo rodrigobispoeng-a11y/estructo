@@ -4990,6 +4990,24 @@ def _com_os_avisos_de(r, de, para):
     return replace(r, hash_snapshot=para.hash, avisos=depois + tuple(r.avisos[len(antes):]))
 
 
+def resolvidas_aqui() -> list:
+    """RR.26 (15/12/2026): [(prévia, grelha, resultado)] dos casos que este contexto resolveu (`resolvido`, as que
+    entram na busca do RR.24), para outro processo reaproveitá-las (`guardar_resolvidas`)."""
+    guardados = getattr(_MESAS, "guardados", None) or {}
+    return [(k, s_, r) for k, v in guardados.items() if type(k) is tuple and k and k[0] == "resolvido_calculo"
+            for s_, r in v]
+
+
+def guardar_resolvidas(itens) -> None:
+    """RR.26: põe no contexto as grelhas resolvidas em outro processo (`resolvidas_aqui`): o `resolvido` daqui as acha
+    pela mesma busca do RR.24 (mesmo hash, ou o mesmo sem os avisos do gerador) em vez de resolver de novo."""
+    guardados = getattr(_MESAS, "guardados", None)
+    if guardados is None:
+        return
+    for previa, s_, r in itens:
+        guardados.setdefault(previa, []).append((s_, r))
+
+
 def guardar_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int, nivel: int, snap, resultados: dict) -> None:
     """Põe no contexto a grelha carregada e os casos resolvidos (com os argumentos padrão) vindos de outro processo."""
     guardados = getattr(_MESAS, "guardados", None)

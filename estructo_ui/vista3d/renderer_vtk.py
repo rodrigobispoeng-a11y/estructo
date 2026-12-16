@@ -604,9 +604,11 @@ class RendererVTK:
         mudaram = (escondidos ^ self.escondidos) | (transparentes ^ self.transparentes)
         opacidade_mudou = opacidades != self.opacidades
         self.escondidos, self.transparentes, self.opacidades = escondidos, transparentes, opacidades
-        if opacidade_mudou:
-            self._transparente_sujo = True
         if not mudaram:
+            if opacidade_mudou:
+                # VE.5 (16/12/2026): só a opacidade mudou (o deslizante «Transparência» do Modelo 3D): os mesmos
+                # elementos, só o canal alfa dos lotes transparentes muda; antes refazia a malha de todos eles
+                self._alfa_sujo = True
             return
         self._corte_sujo = True
         for lote in self.lotes.values():
@@ -854,10 +856,15 @@ class RendererVTK:
             self._depois_dos_lotes(feitos)
         return feitos
 
+    _alfa_sujo = False
+
     def _depois_dos_lotes(self, refeitos: int) -> int:
         if self._transparente_sujo:
             self._montar_transparente()
             self._transparente_sujo = False
+        elif self._alfa_sujo:
+            self._realfar_transparentes()
+        self._alfa_sujo = False
         refez_selecao = self._selecao_suja
         if self._selecao_suja:
             self._montar_selecao()
@@ -1354,6 +1361,28 @@ class RendererVTK:
                     lote.solido.PickableOff()
                     if fantasmas:               # fantasma do Trimble: só um vulto, com a aresta também apagada
                         lote.linhas.GetProperty().SetOpacity(OPACIDADE_ARESTA_FANTASMA)
+
+    def _realfar_transparentes(self) -> None:
+        """VE.5: refaz só o canal alfa da cor por triângulo dos lotes transparentes, com a opacidade de agora de cada
+        elemento (`_alfa`): os mesmos bytes que `_montar` daria (round(alfa·255)), sem refazer as malhas. Lote sem a
+        cor por triângulo (não deveria haver): refaz tudo, como antes."""
+        from vtkmodules.util.numpy_support import vtk_to_numpy
+        for lote in (self.lote_transparente, self.lote_contexto):
+            if lote.solido is None or lote.celulas is None:
+                continue
+            poly = lote.solido.GetMapper().GetInput()
+            rgb = poly.GetCellData().GetScalars() if poly is not None else None
+            if rgb is None or rgb.GetNumberOfComponents() != 4:
+                self._montar_transparente()
+                return
+            prismas = list(lote.prismas.values())
+            if len(prismas) != len(lote.elementos):      # ids repetidos: a ordem da malha não é a do dicionário
+                self._montar_transparente()
+                return
+            alfa = np.array([self._alfa(p) for p in prismas], dtype=np.float64)
+            vtk_to_numpy(rgb)[:, 3] = np.round(alfa[lote.celulas] * 255).astype(np.uint8)
+            rgb.Modified()
+            poly.Modified()
 
     def _aplicar_estado(self, lote: Lote) -> None:
         if lote.solido is None:

@@ -159,3 +159,34 @@ def test_flechas_sem_memoria_em_disco_ficam_na_sessao(monkeypatch):
     fgd.calcular(proj, ed, ed.pavimentos[1].id, calcular_=conta)
     assert conta.n == 1
     fgd.esquecer()
+
+
+def test_deslizante_do_modelo_3d_so_troca_o_alfa(grelha):
+    """VE.5: com o Modelo 3D ligado, mexer na transparência troca só o canal alfa do lote transparente (o mesmo ator,
+    sem refazer a malha); os bytes são os de refazer o lote inteiro (oráculo: `_montar_transparente` no fim)."""
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+
+    from estructo.analitico import vista as va
+    from estructo_ui.janelas import visualizador_esforcos as vz
+    from test_global_rapido_pg23 import _caso_duas_plantas
+    proj, ed = _caso_duas_plantas()
+    j = vz.VisualizadorEsforcos(proj, ed, "", "My", resolver=lambda *_a: grelha, em_segundo_plano=False)
+    try:
+        j.acao_solido.setChecked(True)
+        r = j.vista.renderer
+        r.atualizar()
+        lote = r.lote_transparente
+        ator = lote.solido
+        assert ator is not None
+        for v in (50, 80, 20):
+            j.transparencia.setValue(v)
+            r.atualizar()
+            assert lote.solido is ator
+            depois = vtk_to_numpy(lote.solido.GetMapper().GetInput().GetCellData().GetScalars()).copy()
+            r._montar_transparente()
+            refeito = vtk_to_numpy(lote.solido.GetMapper().GetInput().GetCellData().GetScalars())
+            assert depois.tolist() == refeito.tolist()
+            assert set(depois[:, 3].tolist()) == {round((1 - v / 100) * 255)}
+            ator = lote.solido
+    finally:
+        j.close()

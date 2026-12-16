@@ -478,17 +478,12 @@ class DesenhoPlantaMixin:
         # 10/11/2026: as arestas dos vizinhos escondidas pelo pavimento ativo saem da geometria (não só da ordem de
         # desenho), para não reaparecerem com o zoom longe
         # IU.F121 (15/12/2026): com a guarda da vista, só os vizinhos perto do que mudou passam pelo Clipper de novo
-        guarda = getattr(self, "_guarda_vizinhos", None)
-        if guarda is None:
-            guarda = self._guarda_vizinhos = {}
-        self.linhas_vizinhos = pl.linhas_visiveis_dos_vizinhos(
-            self.figuras, {t for t in ("Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada", "Muro", "Parede")
-                           if self.visivel_no_modelo(t)}, guarda=guarda)
+        # IU.F126 (16/12/2026): as contas que só leem as figuras já feitas na volta anterior da 2ª etapa
+        previas = self._contas_previas_de(self.figuras)
+        self.linhas_vizinhos = self._linhas_dos_vizinhos(self.figuras, previas)
         yield
         # pedido de 11/11/2026 10h01: a laje desenha só as arestas que não estão sobre viga ou pilar (a face é deles)
-        apoios = [f for f in pl.figuras_ativas(self.figuras, ("Viga", "Pilar")) if self.visivel_no_modelo(f.tipo)]
-        self._arestas_laje = pl.arestas_livres_das_lajes(
-            list(pl.figuras_ativas(self.figuras, ("Laje",))), apoios) if apoios else {}
+        self._arestas_laje = self._arestas_das_lajes(self.figuras, previas)
         yield
         # 21/11/2026: no modo de plotagem o pilar que nasce sobre a sapata ou o bloco fica sem os traços a 45°
         self._pilares_na_fundacao = pl.pilares_sobre_fundacao(self.figuras) if self.modo_plotagem else set()
@@ -528,6 +523,67 @@ class DesenhoPlantaMixin:
             self._estilo_das_partes(refeitos, selecao_antes)
         self._mostrar_grip()
         self._atualizar_marcador()
+
+    # --- IU.F126 (16/12/2026): contas puras do redesenho numa volta própria da 2ª etapa ----------------------------------
+    # O mover da V423 no LAZER da OBRA-7 parava a tela ~40 ms no redesenho da 2ª etapa e logo depois ~30–40 ms na
+    # pintura. As contas que só leem as figuras (linhas dos vizinhos, arestas livres das lajes, caixa da planta, índices
+    # das figuras do ativo) passam para a volta entre as figuras e o desenho (`_etapa2_preparar`); o redesenho usa o que
+    # foi feito se as figuras são as mesmas (o objeto) e a visibilidade que entra em cada conta é a mesma. Mesmas contas,
+    # mesmos argumentos: a planta é a mesma.
+    _contas_previas = None
+
+    def _tipos_dos_vizinhos(self) -> set:
+        return {t for t in ("Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada", "Muro", "Parede")
+                if self.visivel_no_modelo(t)}
+
+    def _apoios_visiveis(self) -> tuple:
+        return tuple(t for t in ("Viga", "Pilar") if self.visivel_no_modelo(t))
+
+    def _linhas_dos_vizinhos(self, figuras: list, previas: dict | None = None) -> dict:
+        # 10/11/2026: as arestas dos vizinhos escondidas pelo pavimento ativo saem da geometria (não só da ordem de
+        # desenho), para não reaparecerem com o zoom longe. IU.F121 (15/12/2026): com a guarda da vista, só os vizinhos
+        # perto do que mudou passam pelo Clipper de novo
+        tipos = self._tipos_dos_vizinhos()
+        achado = previas.get("vizinhos") if previas else None
+        if achado is not None and achado[0] == tipos:
+            return achado[1]
+        guarda = getattr(self, "_guarda_vizinhos", None)
+        if guarda is None:
+            guarda = self._guarda_vizinhos = {}
+        return pl.linhas_visiveis_dos_vizinhos(figuras, tipos, guarda=guarda)
+
+    def _arestas_das_lajes(self, figuras: list, previas: dict | None = None) -> dict:
+        visiveis = self._apoios_visiveis()
+        achado = previas.get("arestas") if previas else None
+        if achado is not None and achado[0] == visiveis:
+            return achado[1]
+        apoios = [f for f in pl.figuras_ativas(figuras, ("Viga", "Pilar")) if f.tipo in visiveis]
+        return pl.arestas_livres_das_lajes(list(pl.figuras_ativas(figuras, ("Laje",))), apoios) if apoios else {}
+
+    def _preparar_contas(self, figuras: list) -> None:
+        """As contas que só leem as figuras, para o redesenho com elas (`_contas_previas_de`)."""
+        pl.figuras_ativas(figuras, ("Laje",))           # o índice das figuras do ativo por tipo (`figuras_ativas`)
+        contas = {"vizinhos": (self._tipos_dos_vizinhos(), self._linhas_dos_vizinhos(figuras)),
+                  "arestas": (self._apoios_visiveis(), self._arestas_das_lajes(figuras)),
+                  "caixa": pl.caixa(figuras)}
+        self._indice_das_figuras_do_estilo(figuras)
+        self._contas_previas = (figuras, len(figuras), contas)
+
+    def _contas_previas_de(self, figuras: list) -> dict | None:
+        """As contas de `_preparar_contas` se foram feitas com estas figuras (o mesmo objeto, sem mudança); valem uma vez."""
+        previas, self._contas_previas = self._contas_previas, None
+        if previas is None or previas[0] is not figuras or previas[1] != len(figuras):
+            return None
+        self._caixa_previa = (figuras, previas[2]["caixa"])
+        return previas[2]
+
+    def _caixa_das_figuras(self):
+        """`pl.caixa(self.figuras)`, a da volta das contas se as figuras são as mesmas."""
+        previa = getattr(self, "_caixa_previa", None)
+        self._caixa_previa = None
+        if previa is not None and previa[0] is self.figuras:
+            return previa[1]
+        return pl.caixa(self.figuras)
 
     def _desenhar_depois_das_figuras(self, fonte: QFont, desenhos_antigos: list | None = None) -> list | None:
         """O que vem depois das figuras: vazios, capitéis, cortes, desenhos, furos de viga, cargas, volumetria, eixos,
@@ -2414,6 +2470,12 @@ class DesenhoPlantaMixin:
             return figuras
         if not somente:
             return ()
+        indice = self._indice_das_figuras_do_estilo(figuras)
+        return [figuras[i] for i in sorted(i for k in somente for i in indice.get(k, ()))]
+
+    def _indice_das_figuras_do_estilo(self, figuras: list) -> dict:
+        """IU.F121: id do elemento → posições das figuras do ativo dele, guardado para a lista de figuras da vez
+        (IU.F126: feito antes, na volta das contas da 2ª etapa, `_preparar_contas`)."""
         guardado = getattr(self, "_indice_do_estilo", None)
         if guardado is None or guardado[0] is not figuras or guardado[1] != len(figuras):
             indice: dict = {}
@@ -2421,8 +2483,7 @@ class DesenhoPlantaMixin:
                 if f.camada == "ativo":
                     indice.setdefault(f.elemento_id, []).append(i)
             guardado = self._indice_do_estilo = (figuras, len(figuras), indice)
-        indice = guardado[2]
-        return [figuras[i] for i in sorted(i for k in somente for i in indice.get(k, ()))]
+        return guardado[2]
 
     def _estilo_selecao_em_passos(self, somente: frozenset | None = None):
         if somente is not None and (self.modo_plotagem

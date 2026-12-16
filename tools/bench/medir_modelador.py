@@ -118,6 +118,20 @@ if os.environ.get("PASSOS") == "1":
         except StopIteration as fim:
             return fim.value
     _passos_mod.esgotar = _desenho_mod.esgotar = _esgotar_medido
+# FIGURAS=1: as figuras refeitas no redesenho (tipo e nome) com o tempo de CPU de cada uma, somados por figura (IU.F126)
+FIGS = {}
+if os.environ.get("FIGURAS") == "1":
+    from estructo_ui.planta.desenho import DesenhoPlantaMixin as _DPM
+    _orig_df = _DPM._desenhar_figura
+    def _df(self, f, fonte):
+        t = time.thread_time()
+        try:
+            return _orig_df(self, f, fonte)
+        finally:
+            if PERFIL_LIGADO[0]:
+                k = f"{f.tipo} {getattr(f, 'nome', '') or ''} {f.elemento_id}"
+                v = FIGS.setdefault(k, [0.0, 0]); v[0] += (time.thread_time() - t) * 1000; v[1] += 1
+    _DPM._desenhar_figura = _df
 def instalar_pintura(canvas):
     pass
 
@@ -344,8 +358,9 @@ for k, pav in enumerate(alvos):
     serie(tag, "prévia da viga (1 movimento)", prev, n=3 * N, pos=30)
     tecla(Qt.Key.Key_Escape); tecla(Qt.Key.Key_Escape); bombear(300)
 
-# troca de pavimento, revisita (ida e volta entre os alvos) e todos os pavimentos
-if len(alvos) > 1:
+# troca de pavimento, revisita (ida e volta entre os alvos) e todos os pavimentos; SEM_TROCAS=1 pula (perfil só das séries)
+SEM_TROCAS = os.environ.get("SEM_TROCAS") == "1"
+if len(alvos) > 1 and not SEM_TROCAS:
     seq = (alvos * 6)[: 2 * N + 2]
     S = {"total": [], "depois": []}
     for p in seq:
@@ -353,7 +368,7 @@ if len(alvos) > 1:
         S["total"].append((t1 - t0) * 1000); S["depois"].append(bombear(700))
     R["trocar pavimento, revisita"] = {"total P50": pq(S["total"], 50), "total P95": pq(S["total"], 95), "depois P50": pq(S["depois"], 50), "depois P95": pq(S["depois"], 95)}
     print("revisita", R["trocar pavimento, revisita"], flush=True)
-outros = [p for p in todos if p not in alvos]
+outros = [] if SEM_TROCAS else [p for p in todos if p not in alvos]
 S = {"total": [], "depois": [], "nomes": []}
 for p in outros:
     t0 = time.perf_counter(); janela._ir_para_pavimento(p.id); app.processEvents(); app.processEvents(); t1 = time.perf_counter()
@@ -368,6 +383,10 @@ if PASSOS:
     with open(SAIDA + ".passos.txt", "w") as _f:
         for _k, _v in sorted(PASSOS.items(), key=lambda kv: -kv[1])[:40]:
             _f.write(f"{_v:9.1f} ms {100 * _v / _soma:5.1f} % {PASSOS_N[_k]:6d}x  {_k}\n")
+if FIGS:
+    with open(SAIDA + ".figuras.txt", "w") as _f:
+        for _k, (_v, _n) in sorted(FIGS.items(), key=lambda kv: -kv[1][0])[:60]:
+            _f.write(f"{_v:9.1f} ms {_n:5d}x  {_k}\n")
 if PERFIL is not None:
     import pstats, io
     _b = io.StringIO()

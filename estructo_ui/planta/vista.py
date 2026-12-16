@@ -489,7 +489,7 @@ class VistaPlanta(RedesenhoAdiadoMixin, EnchimentosMixin, LinhasTemporariasMixin
     # --- Enquadrar: o que entra na caixa (zoom, arrasto, escala 1:N e grade estão no núcleo, estructo_ui.desenho2d) --
     def _caixa_total(self) -> tuple[float, float, float, float]:
         """Caixa das figuras da planta mais a dos cortes desenhados fora dela (pavimento inteiro, abaixo)."""
-        caixa = pl.caixa(self.figuras) or (0.0, 0.0, 10.0, 10.0)
+        caixa = self._caixa_das_figuras() or (0.0, 0.0, 10.0, 10.0)
         fora = self.caixa_cortes
         if fora is None or fora.isNull():
             return caixa

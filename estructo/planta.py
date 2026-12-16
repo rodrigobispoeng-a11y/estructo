@@ -3933,30 +3933,90 @@ def _caixa_dos_aneis(aneis, margem: float = 0.0) -> tuple[float, float, float, f
     return (min(xs) - margem, min(ys) - margem, max(xs) + margem, max(ys) + margem)
 
 
-def _regiao_mexida_da_cobertura(antes: tuple, agora: tuple, margem: float) -> list | None:
+# IU.F126 (16/12/2026): caixa (sem margem) de cada contorno, guardada pelo objeto ({id: (contorno, caixa)}); o contorno
+# guardado impede que o endereço seja reaproveitado. Os contornos da cobertura são os mesmos objetos de um desenho para o
+# outro (as figuras que não mudam ficam), e a região mexida pedia os pontos dos ~800 contornos do LAZER (OBRA-7)
+_CAIXAS_DOS_CONTORNOS: dict = {}
+_MAXIMO_CAIXAS_CONTORNOS = 50_000
+
+
+def _caixa_do_contorno(c) -> tuple[float, float, float, float] | None:
+    """`_caixa_dos_aneis((c,))` guardada pelo objeto."""
+    achada = _CAIXAS_DOS_CONTORNOS.get(id(c))
+    if achada is not None and achada[0] is c:
+        return achada[1]
+    caixa = _caixa_dos_aneis((c,))
+    if len(_CAIXAS_DOS_CONTORNOS) >= _MAXIMO_CAIXAS_CONTORNOS:
+        _CAIXAS_DOS_CONTORNOS.clear()
+    _CAIXAS_DOS_CONTORNOS[id(c)] = (c, caixa)
+    return caixa
+
+
+def _sobras_por_identidade(velhos, novos) -> tuple[list, list]:
+    """IU.F126: os contornos de `velhos` e de `novos` que sobram depois de casar os mesmos objetos (com repetição). A
+    diferença por igualdade das sobras é a mesma das listas inteiras (o que casou pela identidade é igual nos dois
+    lados), sem pedir o hash dos ~800 contornos que ficam a cada desenho."""
+    from collections import Counter
+    saldo = Counter(map(id, novos))
+    saldo.subtract(map(id, velhos))
+    if not any(saldo.values()):
+        return [], []
+    falta_v = {k: -v for k, v in saldo.items() if v < 0}
+    falta_n = {k: v for k, v in saldo.items() if v > 0}
+    sobra_v, sobra_n = [], []
+    for c, falta, sobra in [(c, falta_v, sobra_v) for c in velhos] + [(c, falta_n, sobra_n) for c in novos]:
+        k = falta.get(id(c))
+        if k:
+            falta[id(c)] = k - 1
+            sobra.append(c)
+    return sobra_v, sobra_n
+
+
+def _caixas_que_cruzam(caixas, outras) -> np.ndarray:
+    """IU.F126: para cada caixa de `caixas` (n × 4), se cruza alguma de `outras` (m × 4): `_caixas_cruzam(a, b, 0.0)` em
+    lote (as mesmas comparações, em float64 como as do Python)."""
+    a = np.asarray(caixas, dtype=float).reshape(-1, 4)[:, None, :]
+    b = np.asarray(outras, dtype=float).reshape(-1, 4)[None, :, :]
+    longe = (a[..., 0] > b[..., 2]) | (b[..., 0] > a[..., 2]) | (a[..., 1] > b[..., 3]) | (b[..., 1] > a[..., 3])
+    return ~longe.all(axis=1)
+
+
+def _regiao_mexida_da_cobertura(antes: tuple, agora: tuple, margem: float) -> np.ndarray | None:
     """IU.F121: caixas da cobertura em que a união pode ter mudado de um desenho para o outro. `antes` e `agora` são as
     tuplas (cheios, vazados) de contornos. Entram as caixas dos contornos que entraram ou saíram (alargadas pela
     `margem`, que cobre o deslocamento da folga com a esquadria) e as de todos os contornos, antigos e novos, que tocam
     nelas: uma aresta de um contorno que ficou, cortada por um que mudou, termina num ponto arredondado novo no Clipper,
-    e o traço dela muda dentro da própria caixa. None: nada mudou."""
+    e o traço dela muda dentro da própria caixa. None: nada mudou.
+
+    IU.F126 (16/12/2026): o que entrou ou saiu sai das sobras do casamento pela identidade (`_sobras_por_identidade`),
+    as caixas pelo objeto (`_caixa_do_contorno`) e o cruzamento em lote; devolve as caixas (r × 4, numpy). As mesmas
+    caixas da conta de antes (a ordem e as repetidas não contam: a região só serve para «cruza alguma?»)."""
     from collections import Counter
     caixas_mexidas = []
-    todos = []
+    todos = {}
     for velhos, novos in zip(antes, agora):
-        cv, cn = Counter(velhos), Counter(novos)
-        for c in (cv - cn) + (cn - cv):
-            caixa = _caixa_dos_aneis((c,), margem)
-            if caixa is not None:
-                caixas_mexidas.append(caixa)
-        todos.extend(cv | cn)
+        sv, sn = _sobras_por_identidade(velhos, novos)
+        if sv or sn:
+            cv, cn = Counter(sv), Counter(sn)
+            for c in (cv - cn) + (cn - cv):
+                caixa = _caixa_do_contorno(c)
+                if caixa is not None:
+                    caixas_mexidas.append(caixa)
+        for c in (*velhos, *novos):
+            todos[id(c)] = c
     if not caixas_mexidas:
         return None
-    regiao = list(caixas_mexidas)
-    for c in todos:
-        caixa = _caixa_dos_aneis((c,), margem)
-        if caixa is not None and any(_caixas_cruzam(caixa, m, 0.0) for m in caixas_mexidas):
-            regiao.append(caixa)
-    return regiao
+    mexidas = np.asarray(caixas_mexidas, dtype=float) + np.array([-margem, -margem, margem, margem])
+    caixas = [caixa for caixa in map(_caixa_do_contorno, todos.values()) if caixa is not None]
+    if not caixas:
+        return mexidas
+    caixas = np.asarray(caixas, dtype=float) + np.array([-margem, -margem, margem, margem])
+    return np.concatenate([mexidas, caixas[_caixas_que_cruzam(caixas, mexidas)]])
+
+
+def _aneis_do_vizinho(f) -> list:
+    """Os anéis fechados (o 1º ponto repetido no fim) dos contornos e furos do vizinho."""
+    return [tuple(a) + (a[0],) for a in f.contornos + f.furos if len(a) >= 2]
 
 
 def linhas_visiveis_dos_vizinhos(figuras: Sequence[Figura], tipos_visiveis=None,
@@ -3982,11 +4042,12 @@ def linhas_visiveis_dos_vizinhos(figuras: Sequence[Figura], tipos_visiveis=None,
     def visivel(tipo):
         return tipos_visiveis is None or tipo in tipos_visiveis
 
-    cheios = [c for f in figuras if f.camada == "ativo" and f.tipo in ("Laje", "Viga", "Pilar") and visivel(f.tipo)
+    # IU.F126: pelo índice das figuras do ativo por tipo (`figuras_ativas`, na ordem de `figuras`); só a abertura dá
+    # contornos vazados e só a laje dá furos
+    cheios = [c for f in figuras_ativas(figuras, ("Laje", "Viga", "Pilar")) if visivel(f.tipo)
               for c in f.contornos if len(c) >= 3]
-    vazados = [c for f in figuras if f.camada == "ativo" and visivel(f.tipo)
-               for c in ((f.contornos if f.tipo == "Abertura" else ()) + (f.furos if f.tipo == "Laje" else ()))
-               if len(c) >= 3]
+    vazados = [c for f in figuras_ativas(figuras, ("Abertura", "Laje")) if visivel(f.tipo)
+               for c in (f.contornos if f.tipo == "Abertura" else f.furos) if len(c) >= 3]
     vizinhos = [f for f in figuras if f.camada != "ativo" and visivel(f.tipo)]
     saida: dict[tuple[str, str], list[tuple[Ponto, ...]]] = {}
     if not vizinhos:
@@ -4011,7 +4072,7 @@ def linhas_visiveis_dos_vizinhos(figuras: Sequence[Figura], tipos_visiveis=None,
                 pc.AddPaths(cobertura, pyclipper.PT_SUBJECT, True)
                 pc.AddPaths(buracos, pyclipper.PT_CLIP, True)
                 cobertura = pc.Execute(pyclipper.CT_DIFFERENCE, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
-    anteriores = None             # IU.F121: (elemento, camada) → (anéis, linhas, caixa) do desenho anterior
+    anteriores = None             # IU.F121: (elemento, camada) → (anéis, linhas, caixa, figura) do desenho anterior
     regiao = ()
     if guarda is not None:
         if antiga is not None and antiga[0][0] == folga:
@@ -4021,19 +4082,20 @@ def linhas_visiveis_dos_vizinhos(figuras: Sequence[Figura], tipos_visiveis=None,
         guarda["cobertura"] = (chave_cobertura, cobertura)
         guarda["vizinhos"] = novos_guardados = {}
     for f in vizinhos:
-        aneis = [tuple(a) + (a[0],) for a in f.contornos + f.furos if len(a) >= 2]
         if guarda is not None:
             chave = (f.elemento_id, f.camada)
             velho = anteriores.get(chave) if anteriores is not None else None
-            if velho is not None and velho[0] == aneis and (
-                    not regiao or not any(_caixas_cruzam(velho[2], r, 0.0) for r in regiao)):
+            # IU.F126: a mesma figura (objeto) tem os mesmos anéis; a região em lote (`_caixas_que_cruzam`)
+            if velho is not None and (velho[3] is f or velho[0] == _aneis_do_vizinho(f)) and (
+                    regiao is None or len(regiao) == 0 or not _caixas_que_cruzam((velho[2],), regiao)[0]):
                 saida[chave] = velho[1]
-                novos_guardados[chave] = velho
+                novos_guardados[chave] = velho if velho[3] is f else (*velho[:3], f)
                 continue
+        aneis = _aneis_do_vizinho(f)
         if not cobertura:
             saida[(f.elemento_id, f.camada)] = [tuple(map(tuple, a)) for a in aneis]
             if guarda is not None:
-                novos_guardados[chave] = (aneis, saida[chave], _caixa_dos_aneis(aneis, 1e-3) or (0, 0, 0, 0))
+                novos_guardados[chave] = (aneis, saida[chave], _caixa_dos_aneis(aneis, 1e-3) or (0, 0, 0, 0), f)
             continue
         pc = pyclipper.Pyclipper()
         for a in aneis:
@@ -4045,7 +4107,7 @@ def linhas_visiveis_dos_vizinhos(figuras: Sequence[Figura], tipos_visiveis=None,
         saida[(f.elemento_id, f.camada)] = sorted(tuple((x / ESCALA, y / ESCALA) for x, y in linha)
                                                   for linha in pyclipper.OpenPathsFromPolyTree(arvore) if len(linha) >= 2)
         if guarda is not None:
-            novos_guardados[chave] = (aneis, saida[chave], _caixa_dos_aneis(aneis, 1e-3) or (0, 0, 0, 0))
+            novos_guardados[chave] = (aneis, saida[chave], _caixa_dos_aneis(aneis, 1e-3) or (0, 0, 0, 0), f)
     import os
     if guarda is not None and os.environ.get("ESTRUCTO_CONFERIR_PLANTA") == "1":
         inteira = linhas_visiveis_dos_vizinhos(figuras, tipos_visiveis, folga)

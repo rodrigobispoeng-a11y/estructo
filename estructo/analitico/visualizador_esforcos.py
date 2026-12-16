@@ -176,39 +176,47 @@ class _Avaliador(vg._Avaliador):
 
     def _encher_translacoes(self, caso: str, trechos) -> dict:
         """VE.6: as translações globais do caso em todas as estações dos `trechos` de uma vez, as mesmas de `_global`:
-        os deslocamentos locais por `cm.deslocamentos_em_bloco` (as mesmas contas) e a rotação aos eixos globais com
+        os deslocamentos locais por `cm.deslocamentos_em_vetores` (as mesmas contas) e a rotação aos eixos globais com
         as três parcelas de cada eixo somadas pelo `sum()` do Python em vetor (0 + 1º termo, Neumaier nos seguintes, a
         correção no fim só se não nula e finita); barra que o cálculo na estação recusa, pela interpolação dos nós
-        (`_interpolados`). Devolve {barra: [translação, ...]} na ordem das estações; barra com eixos fora de float do
-        Python (lá o `sum()` não compensa) fica de fora, para `_global` estação a estação. Nada vai para a memória de
-        `_global`, que é chaveada por estação (o hash de cada estação custava mais que a conta): quem chama guarda os
-        vetores."""
-        grupos = [(b.id, ests) for b, _t, _e, _x, ests, _p in trechos if ests]
+        (`_interpolados`). Devolve {barra: (matriz k × 3, numpy)} na ordem das estações, `numpy` verdadeiro onde a
+        translação de antes sairia com números do numpy (VE.11: em vetores, sem uma tupla por estação); barra com eixos
+        fora de float do Python (lá o `sum()` não compensa) fica de fora, para `_global` estação a estação. Nada vai
+        para a memória de `_global`, que é chaveada por estação (o hash de cada estação custava mais que a conta): quem
+        chama guarda os vetores."""
+        guardados = self.__dict__.setdefault("_grupos_desl", {})
+        g = guardados.get(id(trechos))
+        if g is None or g[0] is not trechos:     # VE.11: a mesma tupla para todos os casos (preparo guardado por ela)
+            g = guardados[id(trechos)] = (trechos, tuple((b.id, ests) for b, _t, _e, _x, ests, _p in trechos if ests))
+        grupos = g[1]
         if not grupos:
             return {}
         r = self.resultados[caso]
         try:
-            locais = cm.deslocamentos_em_bloco(self.snap, r, grupos)
+            ids, contagens, ul_todos = cm.deslocamentos_em_vetores(self.snap, r, grupos)
         except ValueError:
             return {}
-        linhas, eixos, quem, contagem = [], [], [], []
-        saida = {}
-        for bid, ests in grupos:
-            vs = locais.get(bid)
-            if vs is None:
-                saida[bid] = self._interpolados(caso, bid, ests)
-                continue
+        aceitos = dict(zip(ids, range(len(ids))))
+        inicio = np.zeros(len(ids) + 1, dtype=np.int64)
+        np.cumsum(contagens, out=inicio[1:])
+        recusados = [(bid, ests) for bid, ests in grupos if bid not in aceitos]
+        saida = self._interpolados_em_bloco(caso, recusados)
+        eixos, linhas, contagem = [], [], []
+        for bid in ids:
             eix = r.eixos[bid]
             if any(type(x) is not float for linha in eix for x in linha):
                 continue
+            g = aceitos[bid]
             eixos.append(eix)
-            linhas += vs
-            quem += [len(eixos) - 1] * len(vs)
-            contagem.append((bid, len(vs)))
+            linhas.append(g)
+            contagem.append((bid, contagens[g]))
         if not linhas:
             return saida
-        ul = np.array(linhas, dtype=np.float64)
-        E = np.array(eixos, dtype=np.float64)[np.array(quem, dtype=np.intp)]
+        g_np = np.array(linhas, dtype=np.intp)
+        n_g = np.array(contagens, dtype=np.int64)[g_np]
+        sel = np.repeat(inicio[g_np] - np.concatenate(([0], np.cumsum(n_g)[:-1])), n_g) + np.arange(int(n_g.sum()))
+        ul = ul_todos[sel]
+        E = np.repeat(np.array(eixos, dtype=np.float64).reshape(-1, 3, 3), n_g, axis=0)
         colunas = []
         for k in range(3):
             f_res = c_res = None
@@ -220,12 +228,50 @@ class _Avaliador(vg._Avaliador):
                 t = f_res + x
                 c_res = c_res + np.where(np.abs(f_res) >= np.abs(x), (f_res - t) + x, (x - t) + f_res)
                 f_res = t
-            colunas.append(np.where((c_res != 0.0) & np.isfinite(c_res), f_res + c_res, f_res).tolist())
-        gs = list(zip(*colunas))
+            colunas.append(np.where((c_res != 0.0) & np.isfinite(c_res), f_res + c_res, f_res))
+        gs = np.stack(colunas, axis=1)
         i = 0
         for bid, n_ in contagem:
-            saida[bid] = gs[i:i + n_]
+            saida[bid] = (gs[i:i + n_], False)
             i += n_
+        return saida
+
+    def _interpolados_em_bloco(self, caso: str, grupos) -> dict:
+        """`_interpolados` de muitas barras de uma vez (VE.11: os núcleos e os trechos P1 da grelha da 06-LAZER eram
+        milhares de contas pequenas): {barra: (matriz k × 3, numpy)}, as mesmas contas por estação; barra com
+        deslocamentos dos nós de tipos misturados, pelo `_interpolados` dela."""
+        saida = {}
+        if not grupos:
+            return saida
+        r = self.resultados[caso]
+        zero = (0.0,) * 6
+        blocos = {True: [], False: []}            # numpy? → [(bid, ests, ui, uj, L)]
+        for bid, ests in grupos:
+            b = cm._barra(self.snap, bid)
+            ui = r.deslocamentos.get(b.no_i, zero)
+            uj = r.deslocamentos.get(b.no_j, zero)
+            tres = (*ui[:3], *uj[:3])
+            if all(type(x) is float for x in tres):
+                blocos[False].append((bid, ests, ui, uj, cm._comprimento(self.snap, b) or 1.0))
+            elif all(type(x) is np.float64 for x in tres):
+                blocos[True].append((bid, ests, ui, uj, cm._comprimento(self.snap, b) or 1.0))
+            # mistura de tipos (raro): fica de fora, para `_global` estação a estação (a mesma interpolação)
+        for numpy_, lista in blocos.items():
+            if not lista:
+                continue
+            n_b = np.array([len(e) for _b, e, _i, _j, _L in lista], dtype=np.int64)
+            v = (np.fromiter((est.x for _b, ests, _i, _j, _L in lista for est in ests), dtype=np.float64,
+                             count=int(n_b.sum()))
+                 / np.repeat(np.array([L for *_r, L in lista], dtype=np.float64), n_b))
+            s_ = np.where(v > 0.0, v, 0.0)
+            s_ = np.where(s_ < 1.0, s_, 1.0)
+            a = np.repeat(np.array([ui[:3] for _b, _e, ui, _j, _L in lista], dtype=np.float64), n_b, axis=0)
+            c = np.repeat(np.array([uj[:3] for _b, _e, _i, uj, _L in lista], dtype=np.float64), n_b, axis=0)
+            G = a + s_[:, None] * (c - a)
+            i = 0
+            for (bid, _e, _i, _j, _L), n_ in zip(lista, n_b.tolist()):
+                saida[bid] = (G[i:i + n_], numpy_)
+                i += n_
         return saida
 
     def _interpolados(self, caso: str, barra_id: str, ests) -> list:
@@ -390,13 +436,15 @@ class _Avaliador(vg._Avaliador):
             u = vetores.get((chave, caso, "g"))
             if u is None:
                 casos_est = self._translacoes
-                lista = []
+                pedacos, tipos_ = [], []
                 novos = self._encher_translacoes(caso, trechos)
                 for b, _t, _e, _x, ests, _p in trechos:
                     gs = novos.get(b.id)
-                    if gs is not None and len(gs) == len(ests):
-                        lista += gs
+                    if gs is not None and len(gs[0]) == len(ests):
+                        pedacos.append(gs[0])
+                        tipos_.append(np.full(len(ests), gs[1], dtype=bool))
                         continue
+                    lista = []
                     for est in ests:
                         casos = casos_est.get(est)
                         if casos is None:
@@ -405,9 +453,10 @@ class _Avaliador(vg._Avaliador):
                         if g is None:
                             g = casos[caso] = self._global(caso, est)
                         lista.append(g)
-                u = vetores[(chave, caso, "g")] = np.asarray(lista, dtype=np.float64).reshape(-1, 3)
-                vetores[(chave, caso, "g-numpy")] = np.fromiter((type(g[0]) is not float for g in lista), dtype=bool,
-                                                                 count=len(lista))
+                    pedacos.append(np.asarray(lista, dtype=np.float64).reshape(-1, 3))
+                    tipos_.append(np.fromiter((type(g[0]) is not float for g in lista), dtype=bool, count=len(lista)))
+                u = vetores[(chave, caso, "g")] = (np.concatenate(pedacos) if pedacos else np.zeros((0, 3)))
+                vetores[(chave, caso, "g-numpy")] = (np.concatenate(tipos_) if tipos_ else np.zeros(0, dtype=bool))
             tot = tot + f * u
             tipo = tipo | vetores[(chave, caso, "g-numpy")] | (type(f) not in (float, int))
         return tot, tipo

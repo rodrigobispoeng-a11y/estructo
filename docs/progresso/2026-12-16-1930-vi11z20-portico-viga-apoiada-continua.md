@@ -6,3 +6,6 @@
   rótula (D-1930); também no conjunto `padroes_antes_da_d2240`.
 - **Teste:** `tests/test_portico_viga_apoiada_continua_d2352.py`; testes do pórtico, vigas e resultados TQS passam.
 - **Pendências:** placar no PR.
+- **VI.11z20b:** o placar 51 (só com a ponta ligada) dava esforços 1535 → 1561/1596, mas a flexão perdia 6 seções (V9 e
+  V10 nas pontas sobre viga, mínima 1,38 × 0 do TQS). Critério `vigas_negativo_desprezivel_apoio_viga` (0,69 kN·m de
+  Md, só no apoio extremo em viga) reproduz o RELGER (V9 sem negativo nas pontas; V10 sobre a V5 com a mínima).

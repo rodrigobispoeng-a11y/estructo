@@ -5,9 +5,10 @@ Caso à mão (o mesmo do `test_sapata_p6i3a`): pilar P1 40 × 40 em (5; 2); S1 i
 u, v ∈ [−1; 1]), h1 = 0,60, h0 = 0,25, folga 0,05.
 - S1 movida (0,5; 0): origem (5,5; 2); o pilar fica em u ∈ [−0,7; −0,3], v ∈ [−0,2; 0,2], ainda dentro da base.
   Plataforma = pilar ± folga limitada à base = (−0,75; −0,25; −0,25; 0,25).
-- S1 movida (0,9; 0): pilar em u ∈ [−1,1; −0,7], sai 0,10 da base → o Mover recusa.
-- S1 movida (−3; −2) (a captura): pilar todo fora da base → recusa; a plataforma, se a origem já estiver lá (obra
-  antiga), não sai invertida: None (prisma reto, sem as quinas).
+- S1 movida (0,9; 0): pilar em u ∈ [−1,1; −0,7], sai 0,10 da base → a S1 se solta do P1 (cartão do Eng. Rodrigo,
+  16/12, «Mover e soltar do pilar») e guarda a plataforma que tinha, (−0,25; 0,25; −0,25; 0,25) local: a forma não muda.
+- S1 movida (−3; −2) (a captura): idem; movida de volta (3; 2), volta a ser do P1.
+- Obra antiga com a origem já longe do pilar: a plataforma não sai invertida: None (prisma reto, sem as quinas).
 - Pilar em u ∈ [0,9; 1,3] (meio dentro): plataforma (0,85; 1,00; −0,25; 0,25), ordenada.
 """
 import pytest
@@ -38,18 +39,45 @@ def test_mover_sapata_dentro_da_base_fica_excentrica_e_integra():
 
 
 @pytest.mark.parametrize("dx, dy", [(0.9, 0.0), (-3.0, -2.0), (0.0, 1.5)])
-def test_mover_sapata_que_deixa_o_pilar_fora_e_recusado(dx, dy):
+def test_mover_sapata_para_longe_solta_do_pilar_e_mantem_a_forma(dx, dy):
+    from estructo.modelo import AVISO
     ed, fund, s = _caso()
-    with pytest.raises(cm.ComandoRecusado, match="S1 deixaria de cobrir P1"):
-        cm.mover(ed, [s.id], dx, dy)
+    _mover(ed, [s.id], dx, dy)
+    s = _sapata(ed, fund)
+    assert s.pilares == [] and s.origem == pytest.approx((5.0 + dx, 2.0 + dy))
+    assert sp.plataforma(ed, fund.id, s) == pytest.approx((-0.25, 0.25, -0.25, 0.25))
+    vert, tris, ares = sp.malha_da_sapata(ed, fund.id, s, 0.0)
+    assert len(vert) == 12                                        # continua chanfrada
+    avisos = [p for p in sp.validar_sapata(s, "s", ed, fund) if p.severidade == AVISO]
+    assert any("sem pilar" in p.mensagem for p in avisos)
 
 
-def test_mover_o_pilar_sozinho_para_fora_da_base_e_recusado():
+def test_sapata_solta_volta_ao_pilar_quando_movida_de_volta():
     ed, fund, s = _caso()
-    with pytest.raises(cm.ComandoRecusado, match="S1 deixaria de cobrir P1"):
-        cm.mover(ed, ["P1"], 2.0, 0.0)
+    dif = _mover(ed, [s.id], -3.0, -2.0)
+    assert _sapata(ed, fund).pilares == []
+    _mover(ed, [s.id], 3.0, 2.0)
+    s = _sapata(ed, fund)
+    assert s.pilares == ["P1"] and s.plataforma_solta is None
+    assert sp.plataforma(ed, fund.id, s) == pytest.approx((-0.25, 0.25, -0.25, 0.25))
+    assert dif is not None
+
+
+def test_desfazer_o_mover_devolve_o_pilar():
+    ed, fund, s = _caso()
+    dif = _mover(ed, [s.id], -3.0, -2.0)
+    cm.reverter(ed, dif)
+    s = _sapata(ed, fund)
+    assert s.pilares == ["P1"] and s.plataforma_solta is None and s.origem == pytest.approx((5.0, 2.0))
+
+
+def test_mover_o_pilar_sozinho_para_fora_da_base_solta_a_sapata():
+    ed, fund, s = _caso()
     _mover(ed, ["P1"], 0.3, 0.0)                                  # dentro: a sapata fica excêntrica
     assert sp.plataforma(ed, fund.id, _sapata(ed, fund)) == pytest.approx((0.05, 0.55, -0.25, 0.25))
+    _mover(ed, ["P1"], 2.0, 0.0)
+    s = _sapata(ed, fund)
+    assert s.pilares == [] and sp.plataforma(ed, fund.id, s) == pytest.approx((0.05, 0.55, -0.25, 0.25))
 
 
 def test_mover_sapata_e_pilar_juntos_mantem_a_plataforma_centrada():
@@ -72,8 +100,9 @@ def test_plataforma_nunca_invertida_com_o_pilar_fora_da_base():
     assert sp.plataforma(ed, fund.id, s) is None
     (f,) = [x for x in figuras_da_planta(ed, fund.id) if x.elemento_id == s.id]
     assert len(f.arestas) == 0
-    # e a sapata assim pode voltar para debaixo do pilar (só conta o pilar que DEIXA de ser coberto)
+    # ainda ligada ao pilar (só conta o pilar que DEIXA de ser coberto): pode voltar para debaixo dele
     _mover(ed, [s.id], 3.0, 2.0)
+    assert _sapata(ed, fund).pilares == ["P1"]
     assert sp.plataforma(ed, fund.id, _sapata(ed, fund)) == pytest.approx((-0.25, 0.25, -0.25, 0.25))
 
 

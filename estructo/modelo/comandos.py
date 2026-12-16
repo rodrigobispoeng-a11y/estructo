@@ -907,29 +907,63 @@ def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
         alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
     alterados += en.entradas_mover(edificio, cubetas, dx, dy, fora=[e.id for e in alterados])
     alterados += ci.entradas_mover(edificio, internas, dx, dy, fora=[e.id for e in alterados])
-    _sapatas_cobrem_os_pilares(edificio, alterados)
+    alterados = _soltar_sapatas_dos_pilares(edificio, alterados)
     return Diferenca(f"Mover {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
 
 
-def _sapatas_cobrem_os_pilares(edificio, alterados) -> None:
-    """16/12/2026 (Eng. Rodrigo: «mover uma sapata ainda causa um bug na geometria da sapata»): a sapata movida sem o
-    pilar que nasce nela (ou o pilar movido sem a sapata) pode ficar excêntrica, mas a base continua cobrindo a seção do
-    pilar, como no lançamento (`sapatas.sapata_sob_pilares`). Recusa o que a deixaria sem cobrir (a sapata que já não
-    cobria, de obra antiga, pode andar: só conta o pilar que deixa de ser coberto)."""
+def _soltar_sapatas_dos_pilares(edificio, alterados: list) -> list:
+    """16/12/2026 (Eng. Rodrigo: «mover uma sapata ainda causa um bug na geometria da sapata»; no cartão do mesmo dia,
+    «Mover e soltar do pilar»): a sapata movida sem o pilar que nasce nela (ou o pilar movido sem a sapata) pode ficar
+    excêntrica enquanto a base cobre a seção dele; se o pilar sai da base, a sapata se solta dele (sai de `pilares`) e
+    guarda a plataforma que tinha (`plataforma_solta`), para continuar chanfrada com a mesma forma. A Central avisa a
+    sapata sem pilar (`sapatas.validar_sapata`). A sapata de obra antiga que já não cobria fica como estava."""
     from estructo.modelo import sapatas as sp
     pilares = {e.id: e.depois for e in alterados if isinstance(e.depois, el.Pilar)}
-    sapatas = {e.id: (e.pavimento_id, e.antes, e.depois) for e in alterados if isinstance(e.depois, el.Sapata)}
+    sapatas = {e.id: k for k, e in enumerate(alterados) if isinstance(e.depois, el.Sapata)}
+    extras = []
     if pilares:
         for pav in edificio.pavimentos:
             for s in getattr(pav, "sapatas", []):
                 if s.id not in sapatas and any(i in pilares for i in s.pilares):
-                    sapatas[s.id] = (pav.id, s, s)
-    for pav_id, antes, s in sapatas.values():
-        ja_fora = set(sp.nao_cobre_os_pilares(edificio, pav_id, antes))
-        fora = [n for n in sp.nao_cobre_os_pilares(edificio, pav_id, s, pilares) if n not in ja_fora]
-        if fora:
-            raise ComandoRecusado(f"a base da {s.nome} deixaria de cobrir {', '.join(fora)}; "
-                                  f"selecione {'o pilar' if len(fora) == 1 else 'os pilares'} e a sapata juntos")
+                    extras.append(Entrada(s.id, "Sapata", pav.id, antes=copy.deepcopy(s), depois=copy.deepcopy(s)))
+    saida = list(alterados)
+    for entrada in [saida[k] for k in sapatas.values()] + extras:
+        antes, depois = entrada.antes, entrada.depois
+        if not depois.pilares and getattr(depois, "plataforma_solta", None) is not None:
+            _reatar_sapata(edificio, entrada.pavimento_id, depois, pilares)
+            continue
+        ja_fora = set(sp.nao_cobre_os_pilares(edificio, entrada.pavimento_id, antes))
+        fora = {i for i in sp.nao_cobre_os_pilares(edificio, entrada.pavimento_id, depois, pilares) if i not in ja_fora}
+        if not fora:
+            continue
+        plat = sp.plataforma(edificio, entrada.pavimento_id, antes)
+        depois.pilares = [i for i in depois.pilares if i not in fora]
+        if not depois.pilares and plat is not None:
+            depois.plataforma_solta = tuple(float(c) for c in plat)
+        if entrada in extras:
+            saida.append(entrada)
+    return saida
+
+
+def _reatar_sapata(edificio, pav_id: str, sapata, pilares_movidos: dict) -> None:
+    """16/12/2026: a sapata solta (sem pilar, com `plataforma_solta`) levada de volta para debaixo de um pilar que nasce
+    na planta e não tem outra fundação volta a ser dele (isolada ou de divisa: um pilar só)."""
+    from estructo.modelo import sapatas as sp
+    if sapata.tipo not in ("Isolada", "Divisa"):
+        return
+    pav = next((p for p in edificio.pavimentos if p.id == pav_id), None)
+    if pav is None:
+        return
+    for pilar in edificio.pilares:
+        pilar = pilares_movidos.get(pilar.id, pilar)
+        if pilar.nasce_pavimento_id != pav_id or sp.fundacao_do_pilar(pav, pilar.id) is not None:
+            continue
+        teste = copy.copy(sapata)
+        teste.pilares = [pilar.id]
+        if not sp.nao_cobre_os_pilares(edificio, pav_id, teste, pilares_movidos):
+            sapata.pilares = [pilar.id]
+            sapata.plataforma_solta = None
+            return
 
 
 def lancar_pilar_inclinado(edificio, pilar, inicial_id: str, final_id: str, base, topo) -> Diferenca:

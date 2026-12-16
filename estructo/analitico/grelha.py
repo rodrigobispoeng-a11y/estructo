@@ -95,6 +95,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
               "grelha_cruzamento_junto_face_todo_pilar", "grelha_cruzamento_na_ponta_do_pilar",
+              "grelha_cruzamento_face_planta_nervurada",
               "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_apoio_alem_do_desenho",
               "grelha_laje_cruza_viga_no_pilar", "grelha_malha_dentro_do_pilar",
               "grelha_excentricidade_trechos",
@@ -1366,11 +1367,25 @@ class _Gerador:
         saida: set[tuple[str, float, float]] = set()
         if dmin <= 0.0:
             return saida
+        # D-2339 (FOR0004M.GRE do TQS V26 da obra-padrão, Piso 2): na planta com nervurada ou treliçada a grelha sai
+        # dos critérios do NERVURA.DAT (D-2300), sem a «Dist min para intersec prox a ponta de barra» do CRITGRE: junto
+        # da face de pilar com viga, só o cruzamento entre faixas da treliçada (borda, transversal de borda, travamento)
+        # fica sem nó (P2: a faixa de borda y = 0,155 passa direto pela x = 4,90, 3 cm além da face; P11: 0,5 cm, D-2309;
+        # P1: a travamento x = 0,0875 pela y = 0,155, 1,2 cm); a vigota (P6: y = 3,97, 3 cm, D-2334) e a maciça (P16:
+        # x = 7,35 pela y = 4,90, 2,5 cm; P8: x = 9,80, 5 cm) guardam o nó
+        nervurada = (atravessa and self.pavimento_nervurado()
+                     and self.p("grelha_cruzamento_face_planta_nervurada") >= 0.5)
         for direcao, outra in (("y", "x"), ("x", "y")):
             for c in linhas[direcao]:
                 p0, d = _reta(direcao, c)
                 for poli in centrais:
                     for t0, t1 in _dentro(p0, d, poli, borda=True):
+                        if nervurada:
+                            for c2 in linhas[outra]:
+                                if self.faixa_da_trelicada(outra, c2) and (
+                                        t0 - dmin - pg.TOL <= c2 < t0 - pg.TOL or t1 + pg.TOL < c2 <= t1 + dmin + pg.TOL):
+                                    saida |= {(direcao, c, c2), (outra, c2, c)}
+                            continue
                         if atravessa:
                             # D-2308: no pilar com viga, só a linha que ATRAVESSA o pilar (laje dos dois lados, como a
                             # y = 4,90 no P8 do Tipo da obra-padrão); a que só chega à face (x = 4,90 no P2 de borda do
@@ -2418,6 +2433,14 @@ class _Gerador:
             if abs(c0 - c) < 1e-6:
                 return b
         return None
+
+    def faixa_da_trelicada(self, direcao, c) -> bool:
+        """D-2339: a linha `c` da treliçada é faixa (de borda, transversal de borda ou de travamento), não vigota. Só na
+        treliçada: na nervurada a faixa de borda guarda o nó com a linha da face do pilar (EST-CT-D4-P2, Piso 2, x = 4,90
+        da face do P2 à faixa y = 0,1675, 1,75 cm, D-1085)."""
+        return self._nerv is not None and self._nerv.get("trelicada") is not None and (self.faixa_de_borda(direcao, c) is not None or
+                                           self.transversal_de_borda(direcao, c) is not None or
+                                           self.travamento(direcao, c) is not None)
 
     def transversal_de_borda(self, direcao, c) -> float | None:
         """Largura da barra transversal de borda da treliçada (S.5d5) cuja linha está em `c`, ou None."""

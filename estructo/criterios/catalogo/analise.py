@@ -688,6 +688,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "só chega à face do pilar (1, como o TQS; 0 cria o nó)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2309)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2339 (16/12/2026, FOR0004M.GRE do TQS V26 da obra-padrão, Piso 2): na planta nervurada (grelha do NERVURA.DAT,
+    # D-2300) junto da face do pilar com viga só o cruzamento entre faixas da treliçada fica sem nó (P2: y = 0,155 pela
+    # x = 4,90, 3 cm); a maciça (P16: x = 7,35 pela y = 4,90, 2,5 cm) e a vigota guardam o nó
+    DefinicaoCriterio("grelha_cruzamento_face_planta_nervurada",
+                      "Grelha: na planta com laje nervurada ou treliçada, junto da face do pilar com viga (até 5 cm) só "
+                      "o cruzamento com faixa da treliçada (borda, transversal de borda, travamento) fica sem nó (1, como "
+                      "o TQS; 0 = a regra da planta maciça, D-2308/D-2309)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2339)", ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_g11_divisor_rotacao", "Grelha: divisor da mola de rotação do G11 (apoio da laje no pilar)",
                       "Modelo de grelha", 4.0, 0.1, 100.0, "adimensional",
                       "critério de modelo (apoio elástico independente da laje, G11, D-186; a conferir no CT-C4)",
@@ -1419,6 +1428,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_distancia_contorno": ("Análise", "Lajes"),
     "grelha_cruzamento_junto_face_todo_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_cruzamento_na_ponta_do_pilar": ("Análise", "Lajes", "Pilares"),
+    "grelha_cruzamento_face_planta_nervurada": ("Análise", "Lajes", "Pilares"),
     "grelha_distancia_face_viga": ("Análise", "Lajes"),
     "grelha_toco_junto_ao_pilar": ("Análise", "Lajes"),
     "grelha_toco_folga_face_oposta": ("Análise", "Lajes"),

@@ -1,0 +1,56 @@
+"""VE.1–VE.3 (16/12/2026): igualdade dos diagramas do visualizador de esforços entre dois ramos. Grava, para o pórtico
+e as grelhas guardados por `medir_visualizador_esforcos.py` (GUARDAR=<arq.pk>), o hash de todos os arrays de cada ator
+(`atores_diagramas`: pontos, células, valores, cores, opacidade) e da cena (`ve.cena`, com e sem filtros) em várias
+grandezas, combinações e escalas de cor. Comparar as saídas dos dois ramos com `diff`.
+
+Uso: python igual_diagramas.py <raiz> <obra.estr> <modelos.pk> <saida.json>"""
+import sys, os, pickle, hashlib, json
+RAIZ=sys.argv[1]; sys.path.insert(0,RAIZ); os.chdir(RAIZ)
+os.environ.setdefault("ESTRUCTO_SEM_VIGIA","1")
+import numpy as np
+from vtkmodules.util.numpy_support import vtk_to_numpy
+from estructo.modelo import arquivo
+from estructo.analitico import visualizador_esforcos as ve, visualizador_grelha as vg
+from estructo_ui.janelas import visualizador_esforcos as vz
+proj=arquivo.abrir(sys.argv[2]); ed=proj.edificios[0]
+g=pickle.load(open(sys.argv[3],"rb"))
+out={}
+def assin(atores):
+    r={}
+    for k,lista in sorted(atores.items()):
+        for a in lista:
+            m=a.GetMapper()
+            if not hasattr(m,"GetInput") or m.GetInput() is None: 
+                r[k]="2d"; continue
+            pd=m.GetInput(); h=hashlib.sha256()
+            if pd.GetPoints() is not None: h.update(vtk_to_numpy(pd.GetPoints().GetData()).tobytes())
+            for cel in ("GetPolys","GetLines"):
+                c=getattr(pd,cel)()
+                if c.GetNumberOfCells():
+                    h.update(vtk_to_numpy(c.GetOffsetsArray()).astype(np.int64).tobytes()); h.update(vtk_to_numpy(c.GetConnectivityArray()).astype(np.int64).tobytes())
+            pdd=pd.GetPointData()
+            for i in range(pdd.GetNumberOfArrays()):
+                arr=pdd.GetArray(i)
+                if arr is not None: h.update(vtk_to_numpy(arr).astype(np.float64).tobytes())
+            sc=pdd.GetScalars()
+            if sc is not None: h.update(b"S"+vtk_to_numpy(sc).astype(np.float64).tobytes())
+            r[k]=h.hexdigest()[:16]+f" op={a.GetProperty().GetOpacity() if hasattr(a,'GetProperty') else ''}"
+    return r
+for chave,(snap,res,combs,av) in g.items():
+    aval=ve.avaliador(snap,res)
+    envs=vg.envoltorias(combs)
+    for gr in ("My","Vz","N","D"):
+        for nome,c in [("env0",envs[0]),("comb1",combs[1]),("caso",vg.combinacao_do_caso(snap.casos[0].id))]:
+            for escala in ("tqs","viridis"):
+                cena=ve.cena(snap,res,c,gr,divisoes=6,avaliador=aval)
+                out[f"{chave}|{gr}|{nome}|{escala}|cena"]=hashlib.sha256(repr((cena.combinacao,cena.grandeza,cena.maximo,cena.minimo,cena.deformada_de,list(cena.diagramas.items()))).encode()).hexdigest()[:16]
+                sub=set(list(b.id for b in snap.barras)[::7])
+                c2=ve.cena(snap,res,c,gr,divisoes=4,barras=sub,direcoes={"X","Z"},tipos=("viga","pilar"),avaliador=aval)
+                out[f"{chave}|{gr}|{nome}|{escala}|cena2"]=hashlib.sha256(repr(list(c2.diagramas.items())).encode()).hexdigest()[:16]
+                c3=ve.cena(snap,res,c,gr,divisoes=6)
+                out[f"{chave}|{gr}|{nome}|{escala}|cena3"]=hashlib.sha256(repr(list(c3.diagramas.items())).encode()).hexdigest()[:16]
+                sel=frozenset(list(cena.diagramas)[:3])
+                out[f"{chave}|{gr}|{nome}|{escala}"]=assin(vz.atores_diagramas(cena,0.5,True,"extremos",11,sel,escala_cor=escala))
+                out[f"{chave}|{gr}|{nome}|{escala}|mono"]=assin(vz.atores_diagramas(cena,0.5,False,"todos",11,sel,escala_cor=escala))
+json.dump(out,open(sys.argv[4],"w"),indent=0,sort_keys=True)
+print(len(out))

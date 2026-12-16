@@ -580,13 +580,261 @@ def _dados_do_elemento(el: Elemento, nos) -> _Dados:
     return d
 
 
-def _montar(p: Problema, dados: list | None = None):
-    """Montagem comum ao `resolver` e aos `modos`: rigidez global, cargas, apoios, ligações e os GL livres."""
+def _montar(p: Problema, dados: list | None = None, guardada: "MontagemGuardada | None" = None):
+    """Montagem comum ao `resolver` e aos `modos`: rigidez global, cargas, apoios, ligações e os GL livres.
+    `guardada` (RR.34): a estrutura da montagem e da redução de quem resolve o mesmo problema várias vezes com só os
+    valores de alguns elementos mudados; o resultado é o mesmo, bit a bit."""
+    if guardada is not None:
+        return guardada.montar(p, dados)
     n, dados, cascas, F, mola, acop, K = _rigidez(p, dados)
     _somar_cargas_nodais(p, F)
     preso, inativo, T, ind, Kr, livre = _reducao(p, n, K, F, mola, acop)
     Fr = T.T @ F
     return n, dados, cascas, F, mola, acop, preso, inativo, T, ind, Kr, Fr, livre
+
+
+class MontagemGuardada:
+    """RR.34 (16/12/2026, desempenho das flechas do processamento global): a grelha não linear das flechas
+    (`snapshot.ResolucaoComTrocas`) monta e reduz a mesma rigidez dezenas de vezes por etapa, com só os valores dos
+    elementos das barras fissuradas trocados; montar (laço por elemento, COO → CSR) e reduzir (transformação das
+    ligações, Tᵀ·K·T e os GL livres) levavam ~25 % da flecha da maior planta da OBRA-7. Aqui o que só depende da
+    estrutura (os índices) se faz uma vez:
+
+    - os valores e as cargas dos elementos ficam em vetores contínuos, e a cada chamada só os dos `_Dados` trocados
+      (por identidade) se regravam; a soma das cargas continua um `add.at` na mesma ordem (o mesmo F, bit a bit);
+    - a conversão COO → CSR da scipy (`coo_tocsr`, ordenação dos índices por linha e soma dos repetidos, da esquerda
+      para a direita) vira uma permutação guardada e a mesma soma, sequencial, com `add.at`;
+    - com as mesmas ligações, apoios e GL ativos (os mesmos objetos), T, os GL presos e os livres se guardam; sem
+      ligação rígida (T identidade) e com os mesmos zeros em K, Tᵀ·K·T e a matriz dos GL livres viram um índice
+      guardado nos valores de K (o produto por 1,0 e a soma com zero não mudam os bits de um valor não nulo).
+
+    Cada atalho é conferido, na primeira vez, contra a conta da scipy feita do jeito de sempre (os bits dos valores e
+    os índices); se não sair igual, fica desligado e a conta é a de sempre. Mudou a estrutura (outros índices, outros
+    zeros em K, outro objeto de ligações/apoios), refaz a parte que mudou."""
+
+    def __init__(self) -> None:
+        self._dados: list | None = None
+        self._kv = self._fv = None                  # valores (144 por elemento) e cargas (12 por elemento)
+        self._gls = self._lin = self._col = None    # índices dos elementos, contínuos
+        self._csr = None                            # (índices dos elementos, nº de GL, resto dos índices, permutação)
+        self._red = None                            # (chave, preso, inativo, T, ind, livre)
+        self._mapa = None                           # (zeros de K, Kr: (mapa, indices, indptr), kl: (...), índices de K) ou False
+        self.kl = None                              # a matriz dos GL livres da última `montar`
+
+    # -- montagem --------------------------------------------------------------------------------------------------
+    def _elementos(self, dados: list) -> bool:
+        """Atualiza os vetores dos elementos; False se não dá para guardar (elemento com outro tamanho)."""
+        antigos = self._dados
+        if antigos is None or len(antigos) != len(dados):
+            kgs, fgs = [], []
+            for d in dados:
+                kg, fg = d.globais()
+                if kg.shape != (12, 12) or len(fg) != 12 or len(d.gl) != 12:
+                    return False
+                kgs.append(kg.ravel())
+                fgs.append(fg)
+            if not dados:
+                return False
+            self._kv = np.concatenate(kgs)
+            self._fv = np.concatenate(fgs)
+            self._gls = np.concatenate([d.gl for d in dados])
+            self._lin = np.concatenate([d.linhas for d in dados])
+            self._col = np.concatenate([d.colunas for d in dados])
+            self._dados = list(dados)
+            return True
+        for k, (d, a) in enumerate(zip(dados, antigos)):
+            if d is a:
+                continue
+            kg, fg = d.globais()
+            if kg.shape != (12, 12) or len(fg) != 12 or list(d.gl) != list(a.gl):
+                self._dados = None
+                return self._elementos(dados)
+            self._kv[144 * k:144 * k + 144] = kg.ravel()
+            self._fv[12 * k:12 * k + 12] = fg
+            antigos[k] = d
+        return True
+
+    def _rigidez(self, p: Problema, dados: list | None):
+        n = len(p.nos)
+        if dados is None:
+            dados = dados_dos_elementos(p)
+        elif len(dados) != len(p.elementos):
+            raise ValueError("um _Dados por elemento do problema")
+        if not self._elementos(dados):
+            return None
+        global _MAIOR_PROBLEMA
+        _MAIOR_PROBLEMA = max(_MAIOR_PROBLEMA, len(p.elementos))
+        F = np.zeros(6 * n)
+        np.add.at(F, self._gls, self._fv)
+        # o resto como em `_rigidez`, na mesma ordem
+        linhas, colunas, valores = [self._lin], [self._col], [self._kv]
+        cascas = [_casca.local(c, p.nos) for c in p.cascas]
+        for c in cascas:
+            kg = c.t.T @ c.k @ c.t
+            linhas.append(np.repeat(c.gl, 24))
+            colunas.append(np.tile(c.gl, 24))
+            valores.append(kg.ravel())
+            np.add.at(F, c.gl, c.t.T @ c.f)
+        for se in p.superelementos:
+            gl = np.array([6 * no + k for no in se.nos for k in range(6)], dtype=int)
+            linhas.append(np.repeat(gl, len(gl)))
+            colunas.append(np.tile(gl, len(gl)))
+            valores.append(np.asarray(se.k, float).ravel())
+            np.add.at(F, gl, np.asarray(se.f, float))
+        mola = np.zeros(6 * n)
+        for no, ks in p.molas.items():
+            mola[6 * no:6 * no + 6] += ks
+        idx = np.arange(6 * n)
+        linhas.append(idx)
+        colunas.append(idx)
+        valores.append(mola)
+        acop = [(6 * no + a, 6 * no + b, k) for no, termos in p.molas_acopladas.items() for a, b, k in termos if a != b]
+        if acop:
+            ga, gb, ka = (np.array(x) for x in zip(*acop))
+            linhas += [ga, gb]
+            colunas += [gb, ga]
+            valores += [ka, ka]
+        vals = np.concatenate(valores)
+        K = self._csr_guardada(linhas, colunas, vals, 6 * n)
+        return n, list(dados), cascas, F, mola, acop, K
+
+    def _csr_guardada(self, linhas, colunas, vals, ngl: int):
+        """A `coo_matrix(...).tocsr()` de `_rigidez`; com os mesmos índices, pela permutação guardada."""
+        resto_l, resto_c = np.concatenate(linhas[1:]), np.concatenate(colunas[1:])
+        c = self._csr
+        mesmos = (c is not None and c[0] is self._lin and c[1] == ngl and np.array_equal(c[2], resto_l)
+                  and np.array_equal(c[3], resto_c))
+        if mesmos and c[4] is not None:
+            perm, inicio, resto, seg, indices, indptr = c[4]
+            dado = vals[perm]
+            soma = dado[inicio]
+            np.add.at(soma, seg, dado[resto])
+            K = sp.csr_matrix((soma, indices.copy(), indptr.copy()), shape=(ngl, ngl))
+            K.has_canonical_format = True
+            return K
+        lin, col = np.concatenate(linhas), np.concatenate(colunas)
+        K = sp.coo_matrix((vals, (lin, col)), shape=(ngl, ngl)).tocsr()
+        if mesmos:                              # conferido antes e diferente: a conta de sempre
+            return K
+        try:
+            guardada = _permutacao_coo_csr(lin, col, ngl)
+            perm, inicio, resto, seg, indices, indptr = guardada
+            dado = vals[perm]
+            soma = dado[inicio]
+            np.add.at(soma, seg, dado[resto])
+            ok = (np.array_equal(indices, K.indices) and np.array_equal(indptr, K.indptr)
+                  and soma.view(np.int64).tobytes() == K.data.view(np.int64).tobytes())
+        except Exception:                       # noqa: BLE001 (sem a função interna da scipy: a conta de sempre)
+            ok = False
+        self._csr = (self._lin, ngl, resto_l, resto_c, guardada if ok else None)
+        return K
+
+    # -- redução ---------------------------------------------------------------------------------------------------
+    def montar(self, p: Problema, dados: list | None):
+        r = self._rigidez(p, dados)
+        if r is None:
+            self.__init__()
+            n, dados, cascas, F, mola, acop, K = _rigidez(p, dados)
+            _somar_cargas_nodais(p, F)
+            preso, inativo, T, ind, Kr, livre = _reducao(p, n, K, F, mola, acop)
+            self.kl = Kr[livre][:, livre].tocsr() if livre.any() else None
+            return n, dados, cascas, F, mola, acop, preso, inativo, T, ind, Kr, T.T @ F, livre
+        n, dados, cascas, F, mola, acop, K = r
+        _somar_cargas_nodais(p, F)
+        chave = (n, p.nos, p.ligacoes, p.restricoes, p.gl_ativos, p.molas, p.molas_acopladas)
+        red = self._red
+        if red is None or not all(_mesmo(a, b) for a, b in zip(red[0], chave)):
+            preso, inativo = _inativos(p, n)
+            _conferir_cargas(inativo, F)
+            com_acop = np.zeros(6 * n, dtype=bool)
+            for a, b, _k in acop:
+                com_acop[[a, b]] = True
+            if np.any((preso | inativo) & ((mola != 0.0) | com_acop)):
+                raise ValueError("mola em grau de liberdade preso ou inativo")
+            T, ind = _transformacao(p, n, inativo)
+            if np.any(preso[~np.isin(np.arange(6 * n), ind)]):
+                raise ValueError("apoio em grau de liberdade escravo de uma ligação rígida")
+            livre = ~(preso[ind] | inativo[ind])
+            self._red = red = (chave, preso, inativo, T, ind, livre)
+            self._mapa = None
+        else:
+            _chave, preso, inativo, T, ind, livre = red
+            _conferir_cargas(inativo, F)
+        Kr, self.kl = self._reduzida(K, T, ind, livre, n)
+        return n, dados, cascas, F, mola, acop, preso, inativo, T, ind, Kr, T.T @ F, livre
+
+    def _reduzida(self, K, T, ind, livre, n: int):
+        """(Kr, kl): Tᵀ·K·T e a dos GL livres, as mesmas de `_reducao` e de `Kr[livre][:, livre].tocsr()`."""
+        mapa = self._mapa
+        nulos = K.data == 0.0
+        if mapa and len(mapa[0]) == len(nulos) and np.array_equal(mapa[0], nulos) \
+                and np.array_equal(mapa[3], K.indices) and np.array_equal(mapa[4], K.indptr):
+            (m_r, i_r, p_r), (m_l, i_l, p_l) = mapa[1], mapa[2]
+            Kr = sp.csr_matrix((K.data[m_r], i_r, p_r), shape=(len(ind), len(ind)))
+            kl = sp.csr_matrix((K.data[m_l], i_l, p_l), shape=(int(livre.sum()),) * 2) if livre.any() else None
+            return Kr, kl
+        Kr = (T.T @ K @ T).tocsr()
+        kl = Kr[livre][:, livre].tocsr() if livre.any() else None
+        if mapa is False or len(ind) != 6 * n or T.nnz != len(ind) or not livre.any():
+            self._mapa = False
+            return Kr, kl
+        # T identidade (sem ligação rígida): os mesmos passos com marcas no lugar dos valores não nulos de K
+        try:
+            Km = K.copy()
+            Km.data = np.where(nulos, 0.0, np.arange(1, len(nulos) + 1, dtype=float))
+            Km.eliminate_zeros()
+            Krm = (T.T @ Km @ T).tocsr()
+            klm = Krm[livre][:, livre].tocsr()
+            m_r = Krm.data.astype(np.int64) - 1
+            m_l = klm.data.astype(np.int64) - 1
+            ok = all(np.array_equal(a, b) for a, b in ((Krm.indices, Kr.indices), (Krm.indptr, Kr.indptr),
+                                                       (klm.indices, kl.indices), (klm.indptr, kl.indptr)))
+            ok = ok and K.data[m_r].view(np.int64).tobytes() == Kr.data.view(np.int64).tobytes() \
+                and K.data[m_l].view(np.int64).tobytes() == kl.data.view(np.int64).tobytes()
+        except Exception:                       # noqa: BLE001 (o atalho fica desligado; a conta é a de sempre)
+            ok = False
+        self._mapa = (nulos, (m_r, Kr.indices.copy(), Kr.indptr.copy()), (m_l, kl.indices.copy(), kl.indptr.copy()),
+                      K.indices.copy(), K.indptr.copy()) if ok else False
+        return Kr, kl
+
+
+def _mesmo(a, b) -> bool:
+    """O mesmo objeto ou igual (as etapas da grelha não linear trazem cópias iguais); comparação que não dá um bool
+    (vetores da numpy dentro) conta como diferente."""
+    if a is b:
+        return True
+    try:
+        return type(a) is type(b) and bool(a == b)
+    except (ValueError, TypeError):
+        return False
+
+
+def _permutacao_coo_csr(lin, col, ngl: int):
+    """A ordem em que a `tocsr` da scipy põe os valores de uma COO (`coo_tocsr`, depois `csr_sort_indices`, que só
+    compara os índices de coluna) e o que `csr_sum_duplicates` soma: (perm, início de cada grupo, os outros, o grupo
+    de cada um, indices, indptr). Feita com marcas no lugar dos valores; quem usa confere contra a conta da scipy."""
+    from scipy.sparse import _sparsetools
+    nnz = len(lin)
+    idx = np.int32 if max(nnz, ngl) < np.iinfo(np.int32).max else np.int64
+    indptr = np.empty(ngl + 1, dtype=idx)
+    indices = np.empty(nnz, dtype=idx)
+    marcas = np.empty(nnz, dtype=float)
+    _sparsetools.coo_tocsr(ngl, ngl, nnz, lin.astype(idx), col.astype(idx), np.arange(nnz, dtype=float), indptr,
+                           indices, marcas)
+    _sparsetools.csr_sort_indices(ngl, indptr, indices, marcas)
+    perm = marcas.astype(np.int64)
+    linha = np.repeat(np.arange(ngl), np.diff(indptr))
+    novo = np.ones(nnz, dtype=bool)
+    novo[1:] = (indices[1:] != indices[:-1]) | (linha[1:] != linha[:-1])
+    inicio = np.flatnonzero(novo)
+    grupo = np.cumsum(novo) - 1
+    resto = np.flatnonzero(~novo)
+    seg = grupo[resto]
+    indices_f = indices[inicio]
+    contagem = np.bincount(linha[inicio], minlength=ngl)
+    indptr_f = np.zeros(ngl + 1, dtype=idx)
+    np.cumsum(contagem, out=indptr_f[1:])
+    return perm, inicio, resto, seg, indices_f.astype(idx), indptr_f
 
 
 def _rigidez(p: Problema, dados: list | None = None):
@@ -744,15 +992,17 @@ class Resolvido:
                          [c.esforcos(c.t @ u[c.gl]) for c in self._cascas])
 
 
-def resolver_parcial(p: Problema, metodo: str = "auto", dados: list | None = None) -> Resolvido:
-    """O `resolver` sem ler os nós (`Resolvido`; `resultado()` dá o `Resultado` do `resolver`, o mesmo)."""
+def resolver_parcial(p: Problema, metodo: str = "auto", dados: list | None = None,
+                     guardada: MontagemGuardada | None = None) -> Resolvido:
+    """O `resolver` sem ler os nós (`Resolvido`; `resultado()` dá o `Resultado` do `resolver`, o mesmo).
+    `guardada` (RR.34): a `MontagemGuardada` de quem resolve o mesmo problema várias vezes; o resultado é o mesmo."""
     if metodo not in METODOS:
         raise ValueError(f"método de solução desconhecido: {metodo!r} (use {', '.join(METODOS)})")
-    n, dados, cascas, F, mola, acop, preso, inativo, T, ind, Kr, Fr, livre = _montar(p, dados)
+    n, dados, cascas, F, mola, acop, preso, inativo, T, ind, Kr, Fr, livre = _montar(p, dados, guardada)
     ur = np.zeros(len(ind))
     usado = metodo
     if livre.any():
-        kl = Kr[livre][:, livre].tocsr()
+        kl = guardada.kl if guardada is not None else Kr[livre][:, livre].tocsr()
         try:
             ur[livre], usado = _resolver_sistema(kl, Fr[livre], metodo, any(el.n_geo < 0.0 for el in p.elementos))
         except Mecanismo as erro:             # K.2e4: onde está o mecanismo, nos GL do problema

@@ -1100,10 +1100,11 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
 
 
 def _resolver_montado(snap, hash_: str, caso: str, m: _Montado, metodo: str, normais=None,
-                      dados: list | None = None, parcial: bool = False):
+                      dados: list | None = None, parcial: bool = False, guardadas: tuple | None = None):
     """O resto do `resolver_snapshot` com o problema montado: resolve e lê os resultados por barra, nó e casca.
     `dados` (FL.1): os `_Dados` dos elementos de `m.problema`, já feitos (`nucleo.dados_dos_elementos`).
-    `parcial` (RR.33, só com `dados`): um `ResultadoParcial`, só com os esforços das barras lidos."""
+    `parcial` (RR.33, só com `dados`): um `ResultadoParcial`, só com os esforços das barras lidos.
+    `guardadas` (RR.34, só com `dados`): as duas `nucleo.MontagemGuardada` (1.ª e 2.ª passada do momento imposto)."""
     conjunto, mods, partes, eixos, girados, barras, avisos = (m.conjunto, m.mods, m.partes, m.eixos, m.girados,
                                                               m.barras, m.avisos)
     try:
@@ -1112,7 +1113,7 @@ def _resolver_montado(snap, hash_: str, caso: str, m: _Montado, metodo: str, nor
             r = nu.resolver(m.problema, metodo)
         else:
             # RR.33: a 1.ª passada do momento imposto só dá os esforços das pontas; os nós se leem no fim
-            r = nu.resolver_parcial(m.problema, metodo, dados)
+            r = nu.resolver_parcial(m.problema, metodo, dados, guardadas[0] if guardadas else None)
         if any(b.momento_imposto_i or b.momento_imposto_j for b in barras):
             problema2, impostos = _com_momento_imposto(m.problema, r, barras, partes)
             if dados is None:
@@ -1125,7 +1126,7 @@ def _resolver_montado(snap, hash_: str, caso: str, m: _Montado, metodo: str, nor
                 for k in {k for k, _gl in impostos}:
                     el = problema2.elementos[k]
                     dados2[k] = nu._Dados(el, problema2.nos, nu._rigidez_do_elemento(el, problema2.nos))
-                r = nu.resolver_parcial(problema2, metodo, dados2)
+                r = nu.resolver_parcial(problema2, metodo, dados2, guardadas[1] if guardadas else None)
             # a ponta rotulada devolve 0 no GL liberado; o momento da seção da ponta é o imposto
             esforcos = list(r.esforcos)
             for (k, gl), valor in impostos.items():
@@ -1192,15 +1193,20 @@ class ResolucaoComTrocas:
     O resultado é o mesmo, bit a bit, de `resolver_snapshot(replace(snap, barras=…, hash=""), caso)`; nos casos em que
     a troca pode mudar as recusas da tabela de capacidades (seção com Iyz que gira para os eixos principais), a chamada
     volta ao `resolver_snapshot` inteiro. RR.31: com momento imposto (AT.2c), a 2.ª passada também reaproveita os
-    elementos e refaz só os das pontas com o momento (`_resolver_montado`)."""
+    elementos e refaz só os das pontas com o momento (`_resolver_montado`). RR.34: a montagem e a redução guardam a
+    estrutura entre as chamadas (`nucleo.MontagemGuardada`), com o mesmo resultado."""
 
     def __init__(self, snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m6118.AGREGADO_PADRAO,
-                 metodo: str = "auto") -> None:
+                 metodo: str = "auto", guardadas: tuple | None = None) -> None:
+        """`guardadas` (RR.34): as `nucleo.MontagemGuardada` de outra resolução com a mesma estrutura (as etapas da
+        grelha não linear), para não refazer a estrutura; sem elas, novas."""
         self.snap, self.caso, self.agregado, self.metodo = snap, caso, agregado, metodo
         self._m: _Montado | None = None
         self._dados: list | None = None
         self._registro: dict = {}
         self._usadas: dict = {}                 # id → a barra com que os elementos dela estão montados
+        # RR.34: a estrutura da montagem e da redução, uma por passada (a 2.ª é a do momento imposto)
+        self._guardadas = guardadas or (nu.MontagemGuardada(), nu.MontagemGuardada())
 
     def _inteiro(self, barras: tuple) -> ResultadoSnapshot:
         return resolver_snapshot(replace(self.snap, barras=barras, hash=""), self.caso, agregado=self.agregado,
@@ -1220,7 +1226,8 @@ class ResolucaoComTrocas:
             self._secoes = {s.id: s for s in sk.secoes}
             self._nos_por_id = {n.id: n for n in sk.nos}
             self._q = _cargas_uniformes(sk, self.caso)
-            return _resolver_montado(sk, "", self.caso, m, self.metodo, dados=self._dados, parcial=parcial)
+            return _resolver_montado(sk, "", self.caso, m, self.metodo, dados=self._dados, parcial=parcial,
+                                     guardadas=self._guardadas)
         m = self._m
         mudadas = [b for b in barras if b.tipo != "elo_rigido" and b is not self._usadas[b.id]
                    and b.modificadores != self._usadas[b.id].modificadores]
@@ -1260,7 +1267,7 @@ class ResolucaoComTrocas:
                     barras=[self._usadas[b.id] for b in m.barras])
         self._m, self._dados = m, dados
         return _resolver_montado(replace(self.snap, barras=barras, hash=""), "", self.caso, m, self.metodo,
-                                 dados=dados, parcial=parcial)
+                                 dados=dados, parcial=parcial, guardadas=self._guardadas)
 
 
 def deslocamentos_varios(snap: ct.AnalysisSnapshot, casos, nos, *, agregado: str = m6118.AGREGADO_PADRAO,

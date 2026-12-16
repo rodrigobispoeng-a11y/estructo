@@ -108,7 +108,7 @@ class _SemTrocas:
     def __init__(self, snap, caso_):
         self.snap, self.caso = snap, caso_
 
-    def resolver(self, trocadas):
+    def resolver(self, trocadas, parcial=False):
         return _inteiro(self.snap, trocadas, self.caso)
 
 
@@ -157,3 +157,23 @@ def test_trocas_com_momento_imposto_igual_ao_resolver_inteiro(monkeypatch):
         monkeypatch.setattr(ss, "_montar", lambda *a, **k: montagens.append(1) or original(*a, **k))
         assert com_trocas == inteiro
     assert len(montagens) == 1
+
+
+def test_resultado_parcial_igual_ao_completo(grelha):
+    """RR.33: o `ResultadoParcial` das iterações tem os mesmos esforços, eixos e módulos do resultado inteiro, e o
+    `completo()` dele é o `ResultadoSnapshot` inteiro, bit a bit (inclusive na 1.ª chamada, que monta o problema)."""
+    _proj, _ed, proc = grelha
+    s = proc.snapshot
+    caso_ = "Permanente"
+    conjunto = next(c.conjunto_id for c in s.casos if c.id == caso_)
+    rc = ss.ResolucaoComTrocas(s, caso_)
+    sorteio = random.Random(33)
+    trocadas = {}
+    for _rodada in range(3):
+        parcial = rc.resolver(dict(trocadas), parcial=True)
+        inteiro = _inteiro(s, trocadas, caso_)
+        assert repr(parcial.esforcos) == repr(inteiro.esforcos)
+        assert parcial.eixos == inteiro.eixos and parcial.modulos == inteiro.modulos and parcial.caso == inteiro.caso
+        assert repr(parcial.completo()) == repr(inteiro)
+        for b in sorteio.sample(list(s.barras), len(s.barras) // 2):
+            trocadas[b.id] = _com_fiy(b, conjunto, sorteio.uniform(0.2, 1.0))

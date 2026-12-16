@@ -119,6 +119,10 @@ class ResultadoSnapshot:
     # `combinacoes.esforcos_na_estacao` usa para pôr o binário N·Δ ao longo da barra
     normais: dict[str, float] = field(default_factory=dict)
 
+    def completo(self) -> "ResultadoSnapshot":
+        """RR.33: o próprio resultado (o mesmo nome do `ResultadoParcial.completo`)."""
+        return self
+
     def __reduce__(self):
         # PG.55 (13/12/2026, item 13 do 3º ranking de desempenho): o pórtico da OBRA-7 (principal, enrijecido e VTN)
         # tem milhões destas tuplas; o pickle padrão guarda cada uma na memória de referências dele, e voltar o pórtico
@@ -1096,14 +1100,19 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
 
 
 def _resolver_montado(snap, hash_: str, caso: str, m: _Montado, metodo: str, normais=None,
-                      dados: list | None = None) -> ResultadoSnapshot:
+                      dados: list | None = None, parcial: bool = False):
     """O resto do `resolver_snapshot` com o problema montado: resolve e lê os resultados por barra, nó e casca.
-    `dados` (FL.1): os `_Dados` dos elementos de `m.problema`, já feitos (`nucleo.dados_dos_elementos`)."""
+    `dados` (FL.1): os `_Dados` dos elementos de `m.problema`, já feitos (`nucleo.dados_dos_elementos`).
+    `parcial` (RR.33, só com `dados`): um `ResultadoParcial`, só com os esforços das barras lidos."""
     conjunto, mods, partes, eixos, girados, barras, avisos = (m.conjunto, m.mods, m.partes, m.eixos, m.girados,
                                                               m.barras, m.avisos)
     try:
         # sem `dados`, a chamada de antes (testes trocam o `nu.resolver` por um de dois argumentos)
-        r = nu.resolver(m.problema, metodo) if dados is None else nu.resolver(m.problema, metodo, dados)
+        if dados is None:
+            r = nu.resolver(m.problema, metodo)
+        else:
+            # RR.33: a 1.ª passada do momento imposto só dá os esforços das pontas; os nós se leem no fim
+            r = nu.resolver_parcial(m.problema, metodo, dados)
         if any(b.momento_imposto_i or b.momento_imposto_j for b in barras):
             problema2, impostos = _com_momento_imposto(m.problema, r, barras, partes)
             if dados is None:
@@ -1116,30 +1125,61 @@ def _resolver_montado(snap, hash_: str, caso: str, m: _Montado, metodo: str, nor
                 for k in {k for k, _gl in impostos}:
                     el = problema2.elementos[k]
                     dados2[k] = nu._Dados(el, problema2.nos, nu._rigidez_do_elemento(el, problema2.nos))
-                r = nu.resolver(problema2, metodo, dados2)
+                r = nu.resolver_parcial(problema2, metodo, dados2)
             # a ponta rotulada devolve 0 no GL liberado; o momento da seção da ponta é o imposto
             esforcos = list(r.esforcos)
             for (k, gl), valor in impostos.items():
                 e = list(esforcos[k])
                 e[gl] += valor
                 esforcos[k] = tuple(e)
-            r = replace(r, esforcos=esforcos)
+            if dados is None:
+                r = replace(r, esforcos=esforcos)
+            else:
+                r.esforcos = esforcos
     except nu.Mecanismo as erro:
         raise MecanismoLocalizado(snap, erro) from erro
+    if parcial:
+        return ResultadoParcial(snap, hash_, caso, m, r, normais)
+    return _ler_resultado(snap, hash_, caso, m, r if dados is None else r.resultado(), normais)
+
+
+def _esforcos_das_barras(m: _Montado, esforcos) -> dict:
+    partes, girados = m.partes, m.girados
+    return {b.id: _aos_locais(esforcos[partes[b.id][0]][:6] + esforcos[partes[b.id][1]][6:], girados.get(b.id))
+            for b in m.barras}
+
+
+def _ler_resultado(snap, hash_: str, caso: str, m: _Montado, r, normais) -> ResultadoSnapshot:
+    partes, girados, barras = m.partes, m.girados, m.barras
     vinculados = {v.no for v in snap.vinculos}
     return ResultadoSnapshot(
-        hash_, caso, conjunto, r.metodo, mods,
+        hash_, caso, m.conjunto, r.metodo, m.mods,
         {n.id: r.deslocamentos[k] for k, n in enumerate(m.nos)},
         {n.id: r.reacoes[k] for k, n in enumerate(m.nos) if n.id in vinculados},
-        {b.id: _aos_locais(r.esforcos[partes[b.id][0]][:6] + r.esforcos[partes[b.id][1]][6:], girados.get(b.id))
-         for b in barras},
-        eixos, tuple(avisos),
+        _esforcos_das_barras(m, r.esforcos),
+        m.eixos, tuple(m.avisos),
         {b.id: _aos_locais(r.deslocamentos_locais[partes[b.id][0]][:6] + r.deslocamentos_locais[partes[b.id][1]][6:],
                            girados.get(b.id)) for b in barras},
         {c.id: tuple(float(e[k]) for k in cs.ESFORCOS) for c, e in zip(_cascas_em_ordem(snap), r.cascas)},
         {c.id: tuple(tuple(e["eixos"][3 * k:3 * k + 3]) for k in range(3))
          for c, e in zip(_cascas_em_ordem(snap), r.cascas)},
         {b: float(n) for b, n in (normais or {}).items() if n and b in m.partes})
+
+
+class ResultadoParcial:
+    """RR.33 (16/12/2026, desempenho das flechas do processamento global): o resultado de uma iteração da grelha não
+    linear com só o que a iteração lê (caso, módulos, eixos e os esforços das barras, os mesmos do `ResultadoSnapshot`);
+    `completo()` dá o `ResultadoSnapshot` inteiro, o mesmo do `_resolver_montado` sem `parcial`. Nas iterações que não
+    são a última, os deslocamentos dos nós e os locais das barras não se leem."""
+
+    def __init__(self, snap, hash_, caso, m, r, normais) -> None:
+        self._args = (snap, hash_, caso, m, r, normais)
+        self.caso, self.modulos, self.eixos = caso, m.mods, m.eixos
+        self.esforcos = _esforcos_das_barras(m, r.esforcos)
+
+    def completo(self) -> "ResultadoSnapshot":
+        snap, hash_, caso, m, r, normais = self._args
+        return _ler_resultado(snap, hash_, caso, m, r.resultado(), normais)
 
 
 class ResolucaoComTrocas:
@@ -1166,7 +1206,9 @@ class ResolucaoComTrocas:
         return resolver_snapshot(replace(self.snap, barras=barras, hash=""), self.caso, agregado=self.agregado,
                                  metodo=self.metodo)
 
-    def resolver(self, trocadas: Mapping[str, ct.BarraAnalitica]) -> ResultadoSnapshot:
+    def resolver(self, trocadas: Mapping[str, ct.BarraAnalitica], parcial: bool = False):
+        """`parcial` (RR.33): pode devolver um `ResultadoParcial` (só os esforços das barras; `completo()` dá o
+        `ResultadoSnapshot`, o mesmo); o caminho inteiro devolve o `ResultadoSnapshot`, que também tem `completo()`."""
         barras = tuple(trocadas.get(b.id, b) for b in self.snap.barras)
         if self._m is None:
             sk = replace(self.snap, barras=barras, hash="")
@@ -1178,7 +1220,7 @@ class ResolucaoComTrocas:
             self._secoes = {s.id: s for s in sk.secoes}
             self._nos_por_id = {n.id: n for n in sk.nos}
             self._q = _cargas_uniformes(sk, self.caso)
-            return _resolver_montado(sk, "", self.caso, m, self.metodo, dados=self._dados)
+            return _resolver_montado(sk, "", self.caso, m, self.metodo, dados=self._dados, parcial=parcial)
         m = self._m
         mudadas = [b for b in barras if b.tipo != "elo_rigido" and b is not self._usadas[b.id]
                    and b.modificadores != self._usadas[b.id].modificadores]
@@ -1218,7 +1260,7 @@ class ResolucaoComTrocas:
                     barras=[self._usadas[b.id] for b in m.barras])
         self._m, self._dados = m, dados
         return _resolver_montado(replace(self.snap, barras=barras, hash=""), "", self.caso, m, self.metodo,
-                                 dados=dados)
+                                 dados=dados, parcial=parcial)
 
 
 def deslocamentos_varios(snap: ct.AnalysisSnapshot, casos, nos, *, agregado: str = m6118.AGREGADO_PADRAO,

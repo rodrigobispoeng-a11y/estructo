@@ -322,7 +322,7 @@ def soltar_memorias_grandes() -> None:
             memo.clear()
     with _TRAVA_FATORES:
         _MEMORIA_FATORES.clear()
-    _PILHAS.__dict__.clear()                   # RR.32: as pilhas da última recuperação em lote (desta linha)
+    _PILHAS.__dict__.clear()                   # RR.32: as pilhas das últimas recuperações em lote (desta linha)
 
 
 def _geometria(el: Elemento, nos):
@@ -725,6 +725,27 @@ def dados_dos_elementos(p: Problema) -> list:
 
 def resolver(p: Problema, metodo: str = "auto", dados: list | None = None) -> Resultado:
     """`dados`: os de `dados_dos_elementos(p)`, quando quem chama já os tem (FL.1); o resultado é o mesmo."""
+    return resolver_parcial(p, metodo, dados).resultado()
+
+
+class Resolvido:
+    """RR.33 (16/12/2026): o `resolver` antes de ler os nós: os esforços e deslocamentos locais por elemento já
+    feitos (a grelha não linear só lê os esforços nas iterações que não são a última) e o resto (`resultado()`) feito
+    só quando pedido, com as mesmas contas."""
+
+    def __init__(self, n, u, reacoes, esforcos, locais, metodo, cascas) -> None:
+        self.n, self.u, self.reacoes, self.esforcos, self.locais = n, u, reacoes, esforcos, locais
+        self.metodo, self._cascas = metodo, cascas
+
+    def resultado(self) -> Resultado:
+        n, u, reacoes = self.n, self.u, self.reacoes
+        return Resultado([tuple(u[6 * k:6 * k + 6]) for k in range(n)],
+                         [tuple(reacoes[6 * k:6 * k + 6]) for k in range(n)], self.esforcos, self.locais, self.metodo,
+                         [c.esforcos(c.t @ u[c.gl]) for c in self._cascas])
+
+
+def resolver_parcial(p: Problema, metodo: str = "auto", dados: list | None = None) -> Resolvido:
+    """O `resolver` sem ler os nós (`Resolvido`; `resultado()` dá o `Resultado` do `resolver`, o mesmo)."""
     if metodo not in METODOS:
         raise ValueError(f"método de solução desconhecido: {metodo!r} (use {', '.join(METODOS)})")
     n, dados, cascas, F, mola, acop, preso, inativo, T, ind, Kr, Fr, livre = _montar(p, dados)
@@ -748,8 +769,7 @@ def resolver(p: Problema, metodo: str = "auto", dados: list | None = None) -> Re
         reacoes[a] -= k * u[b]
         reacoes[b] -= k * u[a]
     esforcos, locais = _esforcos_dos_elementos(dados, u)
-    return Resultado([tuple(u[6 * k:6 * k + 6]) for k in range(n)], [tuple(reacoes[6 * k:6 * k + 6]) for k in range(n)],
-                     esforcos, locais, usado, [c.esforcos(c.t @ u[c.gl]) for c in cascas])
+    return Resolvido(n, u, reacoes, esforcos, locais, usado, cascas)
 
 
 def _esforcos_dos_elementos(dados: list, u: np.ndarray) -> tuple[list, list]:
@@ -786,26 +806,28 @@ _PILHAS = threading.local()
 
 def _pilhas(dados: list, lote: list) -> tuple:
     """As pilhas (t, k, f, GL) dos elementos `lote` de `dados`. RR.32: a grelha não linear chama o `resolver` com quase
-    os mesmos `_Dados` a cada iteração (só os das barras com o fator mudado são outros): a última pilha de cada linha
-    fica guardada e só as linhas dos `_Dados` trocados se copiam de novo (os mesmos valores do `np.stack`)."""
-    ant = getattr(_PILHAS, "ultima", None)
-    if ant is not None and ant[0] == lote:
-        _lote, objs, t, kl, f, gl = ant
+    os mesmos `_Dados` a cada iteração (só os das barras com o fator mudado são outros; com momento imposto, AT.2c,
+    alternam a 1.ª e a 2.ª passada, que diferem nas pontas rotuladas): as duas últimas pilhas de cada linha ficam
+    guardadas e só as linhas dos `_Dados` trocados se copiam de novo (os mesmos valores do `np.stack`)."""
+    guardadas = _PILHAS.__dict__.setdefault("ultimas", [])
+    for pos, (lote_g, objs, t, kl, f, gl) in enumerate(guardadas):
+        if lote_g != lote:
+            continue
         trocar = [i for i, k in enumerate(lote) if dados[k] is not objs[i]]
-        if len(trocar) <= len(lote) // 2:
-            # as pilhas só vivem dentro de `_esforcos_dos_elementos` (nada as guarda): trocam no lugar
-            for i in trocar:
-                d = dados[lote[i]]
-                t[i], kl[i], f[i], gl[i] = d.t, d.k, d.f, d.gl
-                objs[i] = d
-            return t, kl, f, gl
+        if len(trocar) > len(lote) // 2:
+            break
+        # as pilhas só vivem dentro de `_esforcos_dos_elementos` (nada as guarda): trocam no lugar
+        for i in trocar:
+            d = dados[lote[i]]
+            t[i], kl[i], f[i], gl[i] = d.t, d.k, d.f, d.gl
+            objs[i] = d
+        guardadas.append(guardadas.pop(pos))
+        return t, kl, f, gl
     objs = [dados[k] for k in lote]
-    t = np.stack([d.t for d in objs])
-    kl = np.stack([d.k for d in objs])
-    f = np.stack([d.f for d in objs])
-    gl = np.array([d.gl for d in objs])
-    _PILHAS.ultima = (lote, objs, t, kl, f, gl)
-    return t, kl, f, gl
+    pilhas = (np.stack([d.t for d in objs]), np.stack([d.k for d in objs]), np.stack([d.f for d in objs]),
+              np.array([d.gl for d in objs]))
+    guardadas[:] = [g for g in guardadas if g[0] != lote][-1:] + [(lote, objs) + pilhas]
+    return pilhas
 
 
 def modos(p: Problema, n_modos: int, denso_ate: int = LIMITE_MODOS) -> Modos:

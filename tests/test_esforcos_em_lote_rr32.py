@@ -85,3 +85,22 @@ def test_resolver_igual_ao_laco_bit_a_bit(monkeypatch):
     monkeypatch.setattr(nu, "_esforcos_dos_elementos", _laco)
     antes = nu.resolver(p)
     assert repr(novo) == repr(antes)
+
+
+def test_pilhas_guardadas_com_dados_trocados():
+    """As pilhas guardadas entre chamadas: trocando alguns `_Dados` (como a grelha não linear) e alternando duas listas
+    com elementos diferentes (as duas passadas do momento imposto), o lote continua igual ao laço."""
+    sorteio = random.Random(321)
+    p = _problema(sorteio)
+    dados = nu.dados_dos_elementos(p)
+    u = np.array([sorteio.uniform(-1e-2, 1e-2) for _k in range(6 * len(p.nos))])
+    outra = list(dados)
+    simples = [k for k, d in enumerate(dados) if not len(d.c)]
+    outra[simples[0]] = nu._Dados(nu.Elemento(**{**vars(p.elementos[simples[0]]), "lib_i": (False,) * 4 + (True, False)}),
+                                  p.nos)
+    for rodada in range(6):
+        lista = dados if rodada % 2 else outra
+        for k in sorteio.sample(simples[1:], 5):
+            el = p.elementos[k]
+            lista[k] = nu._Dados(nu.Elemento(**{**vars(el), "iy": el.iy * sorteio.uniform(0.2, 1.0)}), p.nos)
+        assert repr(nu._esforcos_dos_elementos(lista, u)) == repr(_laco(lista, u))

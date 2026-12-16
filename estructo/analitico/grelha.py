@@ -3972,7 +3972,7 @@ class _Gerador:
         s0, s1, t = min(mesas, key=lambda m: 0.0 if m[0] <= s <= m[1] else min(abs(s - m[0]), abs(s - m[1])))
         if t.forma != "T":
             return self.secao(b, h)
-        ident = ct.id_curto("S", "T_grelha", *(x for _n, x in t.dimensoes))
+        ident = ct.id_curto("S", "T_grelha", *(x for _n, x in t.dimensoes), t.iy)   # D-2326b: a T só da alma à parte
         if ident not in self.secoes:
             alma = sec.propriedades("retangular", {"b": b, "h": h})
             self.secoes[ident] = replace(t, id=ident, j=alma.j, j_aproximado=alma.j_aproximado)

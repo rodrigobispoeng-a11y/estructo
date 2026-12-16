@@ -1678,7 +1678,9 @@ class _Gerador:
     def secao_da_barra(self, pav, v, r, eixo, sa, sb, fundidas, k):
         """Seção da barra de viga entre as abscissas sa e sb: retangular, ou com a mesa colaborante das lajes de cada
         lado (P11). Devolve (id da seção, profundidade do centroide abaixo do topo, há laje ao lado)."""
+        self._mesa_so_dimensionamento = False
         abas = self.abas(pav, v, r, eixo, sa, sb, fundidas, k) if self._nivel_lajes else [(0.0, 0.0), (0.0, 0.0)]
+        so_alma = self._mesa_so_dimensionamento
         com_laje = self.laje_ao_lado(r, eixo, sa, sb)
         # D-1414/D-1415: no Modelo VI a mesa vem só das lajes MACIÇAS ao lado (a nervurada e a treliçada não dão mesa,
         # ver `abas`): o TQS V26 põe a viga em T no superelemento e no .POR ao lado de laje maciça (EST-VI5-MACICA-V:
@@ -1689,6 +1691,14 @@ class _Gerador:
         (be, he), (bd, hd) = abas
         pr = sec.viga_com_mesas(r.b, r.h, be, he, bd, hd)
         dims = (("bw", r.b), ("h", r.h), ("b_esq", be), ("hf_esq", he), ("b_dir", bd), ("hf_dir", hd))
+        if so_alma:
+            # D-2326b: a mesa fica nas dimensões (flexão da viga, `mesas_da_viga`) e a rigidez é a da alma b × h
+            ident = ct.id_curto("S", "T_alma", *(ct.arred(x) for _n, x in dims))
+            if ident not in self.secoes:
+                alma = sec.propriedades("retangular", {"b": r.b, "h": r.h})
+                self.secoes[ident] = ct.SecaoAnalitica(ident, "T", alma.area, alma.iy, alma.iz, alma.iyz, 0.0, alma.j,
+                                                       alma.j_aproximado, tuple((n, ct.arred(x)) for n, x in dims))
+            return ident, r.h / 2, com_laje
         ident = ct.id_curto("S", "T", *(ct.arred(x) for _n, x in dims))
         if ident not in self.secoes:
             self.secoes[ident] = ct.SecaoAnalitica(ident, "T", pr.area, pr.iy, pr.iz, pr.iyz, 0.0, pr.j, True,
@@ -1776,9 +1786,11 @@ class _Gerador:
                 # VI.11z5 (D-2326): com a mesa da capa ligada (a da grelha, `mesas_do_portico`), a treliçada deixa a viga
                 # retangular dos dois lados, como o FOR0004M.GRE do TQS V26 na obra-padrão (V1, V2, V3, V5 e V6 do
                 # Piso 2 ao lado da treliçada de capa 0,04, sem mesa); a nervurada segue com a capa (D-1056)
-                self.aviso("K2-MESA-TIPO", f"{v.nome}: laje treliçada ao lado; sem mesa colaborante dos dois lados na "
+                # D-2326b: só na rigidez; a mesa da capa segue para a flexão da viga (o TQS dimensiona com o BCs do
+                # RELGER, 0,90 na V5 do Piso 2, com a capa): a seção da barra fica T com a inércia da alma
+                self.aviso("K2-MESA-TIPO", f"{v.nome}: laje treliçada ao lado; sem mesa colaborante na rigidez da "
                            "grelha, como o TQS (D-2326)", v.id)
-                return [(0.0, 0.0), (0.0, 0.0)]
+                self._mesa_so_dimensionamento = True
             if rl.tipo != "Maciça":
                 # S.3c (D-1056, 30/11/2026): laje nervurada ou treliçada ao lado: a mesa é a capa, como a grelha do TQS
                 # V26 (Cobertura nervurada do Mod-Padrão; conferência na pasta privada)

@@ -20,6 +20,13 @@ from estructo_ui.planta import cubetas_juntas as cj
 EXEMPLO = Path(__file__).resolve().parents[1] / "exemplos" / "Edificio-exemplo-completo.estr"
 
 
+@pytest.fixture(autouse=True)
+def _pixels_identicos(monkeypatch):
+    """Os testes de pixels iguais rodam no modo exato (folga de 2,2 px); o padrão desde o IU.F131b é juntar em qualquer
+    zoom (0), conferido em `test_padrao_junta_de_longe_com_ate_2_tons`."""
+    monkeypatch.setattr(cj, "PIXELS_SEM_TOQUE", 2.2)
+
+
 def test_menor_folga_a_mao():
     # A (0..1 × 0..1), B (1,3..2 × 0..1): 0,3 em x; C (0..1 × 1,5..2,5): 0,5 em y; D (2,4..3 × 1,4..2): de B, 0,4 em
     # x e 0,4 em y → √0,32 = 0,5657; de C, 1,4 em x → a menor é a de A e B, 0,3
@@ -332,3 +339,45 @@ def test_caneta_larga_nao_junta(qtbot, obra):
     est.sujas.add(laje)
     vista._cubetas_em_dia()
     assert laje not in est.grupos
+
+
+def _imagem(vista):
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QImage, QPainter
+    cv = vista.canvas
+    r = cv.viewport().rect()
+    img = QImage(r.size(), QImage.Format.Format_ARGB32_Premultiplied)
+    img.fill(Qt.GlobalColor.white)
+    p = QPainter(img)
+    p.setRenderHints(cv.renderHints())
+    cv.render(p, QRectF(img.rect()), r)
+    p.end()
+    largura = img.bytesPerLine() // 4
+    return np.frombuffer(bytes(img.constBits()), dtype=np.uint8).reshape(img.height(), largura, 4)[:, :r.width()].copy()
+
+
+def test_padrao_junta_de_longe_com_ate_2_tons(qtbot, obra, monkeypatch):
+    """IU.F131b (Eng. Rodrigo, 16/12/2026, cartão): por padrão as cubetas ficam juntas em qualquer zoom; onde as
+    nervuras dividem pixel, a mistura pode mudar até 2 tons (de 255) e só numa fração pequena dos pixels. Oráculo: a
+    mesma vista com cada cubeta sozinha (`em_dia(juntar=False)`)."""
+    from PySide6.QtCore import QPointF
+    assert cj.PIXELS_PADRAO == 0.0
+    monkeypatch.setattr(cj, "PIXELS_SEM_TOQUE", 0.0)
+    ed = obra.edificios[0]
+    pav = _pavimento_nervurado(ed)
+    vista = _vista(qtbot, ed, pav.id)
+    est = vista.cena.cubetas
+    lajes = set(est.grupos)
+    assert lajes
+    centro = QPointF(vista.canvas.viewport().rect().center())
+    for fator in (1.0, 0.02):
+        vista.zoom_em(centro, fator)
+        assert set(est.grupos) == lajes and not est.longe            # juntas também de longe
+        juntas = _imagem(vista).astype(int)
+        cj.em_dia(vista.cena, juntar=False)
+        sozinhas = _imagem(vista).astype(int)
+        est.sujas.update(est.membros)
+        vista._cubetas_em_dia()
+        diferenca = np.abs(juntas - sozinhas).max(axis=2)
+        assert diferenca.max() <= 2, f"zoom {fator}"
+        assert (diferenca > 0).mean() < 0.01, f"zoom {fator}"

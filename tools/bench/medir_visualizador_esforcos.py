@@ -207,6 +207,7 @@ def main():
             zs = []
             for _ in range(8):
                 t = time.perf_counter()
+                vista._camera_andando()                   # como a roda do mouse (`_zoom_no_cursor`)
                 w3.zoom_no_ponto(cam, cam.GetFocalPoint(), 1.3)
                 ren.ResetCameraClippingRange()
                 vista._camera_mudou()

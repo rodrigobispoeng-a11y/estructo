@@ -306,6 +306,81 @@ def barra_de_legenda(lut, unidade: str, texto: int = 11, titulo: str | None = No
     return barra
 
 
+def _vtk_celulas(tamanhos, conectividade):
+    """vtkCellArray com as células em fila: `tamanhos` (pontos de cada uma) e os índices de todas, em ordem."""
+    import numpy as np
+    from vtkmodules.util.numpy_support import numpy_to_vtkIdTypeArray
+    from vtkmodules.vtkCommonDataModel import vtkCellArray
+    cel = vtkCellArray()
+    if len(tamanhos):
+        desl_ = np.zeros(len(tamanhos) + 1, dtype=np.int64)
+        np.cumsum(tamanhos, out=desl_[1:])
+        cel.SetData(numpy_to_vtkIdTypeArray(desl_, deep=True),
+                    numpy_to_vtkIdTypeArray(np.ascontiguousarray(conectividade, dtype=np.int64), deep=True))
+    return cel
+
+
+_ESTRUTURAS_DIAGRAMAS: dict = {}           # VE.9: id(m) → (ref fraca a m, deformada, lajes, estrutura)
+
+
+def _estrutura_dos_diagramas(m_b, o_b, laje_b, base, deformada: bool, guardar: bool) -> dict:
+    """O que os atores dos diagramas tiram só das barras: índices dos pontos (linha do diagrama e eixo), células
+    (linha, eixos, faixas cheias e hachuras), a posição das hachuras na barra e a base delas. Com `guardar` (os vetores
+    da cena, `m_b` é o mesmo objeto enquanto as barras forem as mesmas), fica guardado pelo `m_b`: a troca de
+    combinação só refaz valores e cores. Mesmas contas de antes (VE.1/VE.3)."""
+    import weakref
+
+    import numpy as np
+    chave = (id(m_b), bool(deformada))
+    if guardar:
+        g = _ESTRUTURAS_DIAGRAMAS.get(chave)
+        if g is not None and g[0]() is m_b and np.array_equal(g[1], laje_b):
+            return g[2]
+    n_est = int(m_b.sum())
+    n_d = len(m_b)
+    geo: dict = {}
+    if deformada:
+        topo_idx = np.arange(n_est)
+        geo.update(topo_idx=topo_idx, p_laje=np.zeros(n_est, dtype=bool))
+    else:
+        topo_idx = np.arange(n_est) + np.repeat(o_b, m_b)      # 2·o + j
+        base_idx = topo_idx + np.repeat(m_b, m_b)               # 2·o + m + j
+        p_laje = np.zeros(2 * n_est, dtype=bool)
+        p_laje[base_idx] = np.repeat(laje_b, m_b)
+        laje_est = np.repeat(laje_b, m_b)
+        j_est = np.arange(n_est) - np.repeat(o_b, m_b)          # posição da estação na barra
+        q = j_est < np.repeat(m_b, m_b) - 1                     # estações com a seguinte na mesma barra
+        quads = np.stack([base_idx[q], base_idx[q] + 1, topo_idx[q] + 1, topo_idx[q]], axis=1).reshape(-1)
+        n_b = np.maximum(HACHURAS_POR_BARRA, m_b - 1)
+        cont = n_b + 1
+        h_barra = np.repeat(np.arange(n_d), cont)
+        inicio = np.zeros(n_d, dtype=np.int64)
+        if n_d:
+            np.cumsum(cont[:-1], out=inicio[1:])
+        j = np.arange(int(cont.sum())) - np.repeat(inicio, cont)
+        m_h, n_h = m_b[h_barra], n_b[h_barra]
+        x = (j * (m_h - 1)) / n_h                                # j·(m − 1)/n, como no laço de antes
+        k = np.minimum(np.trunc(x).astype(np.int64), m_h - 2)
+        f = x - k
+        o_h = o_b[h_barra]
+        k0 = o_h + np.mod(k, m_h)                               # (índices negativos do Python: barra de 1 ponto)
+        k1 = o_h + np.mod(k + 1, m_h)
+        fb = f[:, None]
+        geo.update(topo_idx=topo_idx, base_idx=base_idx, p_laje=p_laje,
+                   eixos=_vtk_celulas(m_b[~laje_b], base_idx[~laje_est]),
+                   eixos_laje=_vtk_celulas(m_b[laje_b], base_idx[laje_est]),
+                   polis=_vtk_celulas(np.full(int(q.sum()), 4, dtype=np.int64), quads),
+                   k0=k0, k1=k1, f=f, fb=fb, h_base=base[k0] + fb * (base[k1] - base[k0]),
+                   hach_lin=_vtk_celulas(np.full(len(k0), 2, dtype=np.int64), np.arange(2 * len(k0))),
+                   h_laje=laje_b[h_barra])
+    geo["linhas"] = _vtk_celulas(m_b, topo_idx)
+    if guardar:
+        for c in [c for c, g in _ESTRUTURAS_DIAGRAMAS.items() if g[0]() is None]:
+            del _ESTRUTURAS_DIAGRAMAS[c]
+        _ESTRUTURAS_DIAGRAMAS[chave] = (weakref.ref(m_b), laje_b.copy(), geo)
+    return geo
+
+
 def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valores: str = "extremos",
                      texto: int = 11, selecionadas: frozenset[str] = frozenset(), titulo: str | None = None,
                      conversor=None, opacidade: float = OPACIDADE_DIAGRAMA,
@@ -335,7 +410,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         return ve.cores_escala(escala_cor, vs, lo, hi, legenda)
 
     import numpy as np
-    from vtkmodules.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
+    from vtkmodules.util.numpy_support import numpy_to_vtk
 
     # VE.1/VE.3 (16/12/2026): pontos, valores, células e hachuras montados em bloco (numpy) e entregues ao VTK de uma
     # vez; a cor de todos os pontos sai de uma conta só. Mesmos pontos, na mesma ordem, com as mesmas contas (o
@@ -347,14 +422,27 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     vmax = max(abs(cena.maximo), abs(cena.minimo)) or 1.0
 
     diags = list(cena.diagramas.values())
-    m_b = np.fromiter((len(d.pontos) for d in diags), dtype=np.int64, count=len(diags))
-    todos = [p for d in diags for p in d.pontos]
-    n_est = len(todos)
+    vet = getattr(cena, "vetores", None)
+    if vet is not None and len(vet["diagramas"]) == len(diags) and all(a is b for a, b in zip(vet["diagramas"], diags)):
+        # VE.9 (16/12/2026): a cena já traz os pontos em vetores (os mesmos números dos `PontoDiagrama`): nenhum objeto
+        # por ponto entre o domínio e o VTK
+        m_b = vet["m"]
+        n_est = int(m_b.sum())
+        base = vet["base"]
+        bruto = vet["valor"].tolist()
+        com_desl = np.full(n_est, vet["deslocado"] is not None)
+        dire_todas, desl_todas = vet["direcao"], vet["deslocado"]
+    else:
+        m_b = np.fromiter((len(d.pontos) for d in diags), dtype=np.int64, count=len(diags))
+        todos = [p for d in diags for p in d.pontos]
+        n_est = len(todos)
+        base = np.array([p.base for p in todos], dtype=np.float64).reshape(-1, 3)
+        bruto = [p.valor for p in todos]
+        com_desl = np.fromiter((p.deslocado is not None for p in todos), dtype=bool, count=n_est)
+        dire_todas = desl_todas = None
     o_b = np.zeros(len(diags), dtype=np.int64)              # 1ª estação de cada barra na fila
     if len(diags):
         np.cumsum(m_b[:-1], out=o_b[1:])
-    base = np.array([p.base for p in todos], dtype=np.float64).reshape(-1, 3)
-    bruto = [p.valor for p in todos]
     if conversor is None and cena.grandeza in ve.GRANDEZAS:
         vals_np = _apresentar_vetor(bruto, cena.grandeza)
         vals = vals_np.tolist()
@@ -362,34 +450,22 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         vals = [apresentar_(v, cena.grandeza)[0] for v in bruto]
         vals_np = np.asarray(vals, dtype=np.float64)
     # a linha do diagrama (`Diagrama3D.desenho`): base + valor·escala·direção, ou base + escala·deslocado
-    com_desl = np.fromiter((p.deslocado is not None for p in todos), dtype=bool, count=n_est)
     desenho_np = np.empty((n_est, 3), dtype=np.float64)
     if (~com_desl).any():
         sem = ~com_desl
-        dire = np.array([p.direcao for p, s_ in zip(todos, sem) if s_], dtype=np.float64).reshape(-1, 3)
-        valor_bruto = np.array([v for v, s_ in zip(bruto, sem) if s_], dtype=np.float64)
+        if dire_todas is not None:
+            dire, valor_bruto = dire_todas[sem], vet["valor"][sem]
+        else:
+            dire = np.array([p.direcao for p, s_ in zip(todos, sem) if s_], dtype=np.float64).reshape(-1, 3)
+            valor_bruto = np.array([v for v, s_ in zip(bruto, sem) if s_], dtype=np.float64)
         desenho_np[sem] = base[sem] + (valor_bruto * escala)[:, None] * dire
     if com_desl.any():
-        desl = np.array([p.deslocado for p, s_ in zip(todos, com_desl) if s_], dtype=np.float64).reshape(-1, 3)
+        if desl_todas is not None:
+            desl = desl_todas[com_desl]
+        else:
+            desl = np.array([p.deslocado for p, s_ in zip(todos, com_desl) if s_], dtype=np.float64).reshape(-1, 3)
         desenho_np[com_desl] = base[com_desl] + escala * desl
-    j_est = np.arange(n_est) - np.repeat(o_b, m_b)              # posição da estação na barra
     laje_b = np.fromiter((d.tipo == "laje" for d in diags), dtype=bool, count=len(diags))
-    if deformada:
-        topo_idx = np.arange(n_est)
-        p_xyz = desenho_np
-        p_val = vals_np
-        p_laje = np.zeros(n_est, dtype=bool)
-    else:
-        topo_idx = np.arange(n_est) + np.repeat(o_b, m_b)      # 2·o + j
-        base_idx = topo_idx + np.repeat(m_b, m_b)               # 2·o + m + j
-        p_xyz = np.empty((2 * n_est, 3), dtype=np.float64)
-        p_xyz[topo_idx] = desenho_np
-        p_xyz[base_idx] = base
-        p_val = np.empty(2 * n_est, dtype=np.float64)
-        p_val[topo_idx] = vals_np
-        p_val[base_idx] = vals_np
-        p_laje = np.zeros(2 * n_est, dtype=bool)
-        p_laje[base_idx] = np.repeat(laje_b, m_b)
 
     def vtk_pontos(xyz):
         pts_ = vtkPoints()                        # float, como os InsertNextPoint de antes
@@ -402,15 +478,23 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         arr.SetName(nome)
         return arr
 
-    def vtk_celulas(tamanhos, conectividade):
-        """vtkCellArray com as células em fila: `tamanhos` (pontos de cada uma) e os índices de todas, em ordem."""
-        cel = vtkCellArray()
-        if len(tamanhos):
-            desl_ = np.zeros(len(tamanhos) + 1, dtype=np.int64)
-            np.cumsum(tamanhos, out=desl_[1:])
-            cel.SetData(numpy_to_vtkIdTypeArray(desl_, deep=True),
-                        numpy_to_vtkIdTypeArray(np.ascontiguousarray(conectividade, dtype=np.int64), deep=True))
-        return cel
+    # VE.9: o que só depende das barras (índices, células, posição das hachuras e a base delas) é guardado com os
+    # vetores da cena (`_estrutura_dos_diagramas`); a cada combinação só os valores e as cores
+    geo = _estrutura_dos_diagramas(m_b, o_b, laje_b, base, deformada, vet is not None)
+    topo_idx = geo["topo_idx"]
+    if deformada:
+        p_xyz = desenho_np
+        p_val = vals_np
+        p_laje = geo["p_laje"]
+    else:
+        base_idx = geo["base_idx"]
+        p_xyz = np.empty((2 * n_est, 3), dtype=np.float64)
+        p_xyz[topo_idx] = desenho_np
+        p_xyz[base_idx] = base
+        p_val = np.empty(2 * n_est, dtype=np.float64)
+        p_val[topo_idx] = vals_np
+        p_val[base_idx] = vals_np
+        p_laje = geo["p_laje"]
 
     pts = vtk_pontos(p_xyz)
     esc = numpy_to_vtk(p_val, deep=True)
@@ -418,54 +502,33 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     cores_faixa = vtk_trios(cores_de(p_val, p_laje) if p_val.size else np.zeros((0, 3)), "faixa")
     cores_sinal = vtk_trios(np.where((p_val >= 0)[:, None], np.array([COR_POSITIVO], dtype=np.float64),
                                      np.array([COR_NEGATIVO], dtype=np.float64)), "sinal")
-    linhas = vtk_celulas(m_b, topo_idx)
+    linhas = geo["linhas"]
     if deformada:
         polis, eixos, eixos_laje = vtkCellArray(), vtkCellArray(), vtkCellArray()
         hach_pts, hach_lin, hach_cor = vtkPoints(), vtkCellArray(), vtk_trios(np.zeros((0, 3)), "hachura")
     else:
-        laje_est = np.repeat(laje_b, m_b)
-        eixos = vtk_celulas(m_b[~laje_b], base_idx[~laje_est])
-        eixos_laje = vtk_celulas(m_b[laje_b], base_idx[laje_est])
-        q = j_est < np.repeat(m_b, m_b) - 1                     # estações com a seguinte na mesma barra
-        quads = np.stack([base_idx[q], base_idx[q] + 1, topo_idx[q] + 1, topo_idx[q]], axis=1).reshape(-1)
-        polis = vtk_celulas(np.full(int(q.sum()), 4, dtype=np.int64), quads)
+        eixos, eixos_laje, polis = geo["eixos"], geo["eixos_laje"], geo["polis"]
         # linhas de discretização como no TQS V26 (pedido de 28/11/2026 10h17): ordenadas densas e regulares,
         # HACHURAS_POR_BARRA por barra além das estações, na cor da faixa escurecida
-        n_b = np.maximum(HACHURAS_POR_BARRA, m_b - 1)
-        cont = n_b + 1
-        h_barra = np.repeat(np.arange(len(diags)), cont)
-        inicio = np.zeros(len(diags), dtype=np.int64)
-        if len(diags):
-            np.cumsum(cont[:-1], out=inicio[1:])
-        j = np.arange(int(cont.sum())) - np.repeat(inicio, cont)
-        m_h, n_h = m_b[h_barra], n_b[h_barra]
-        x = (j * (m_h - 1)) / n_h                                # j·(m − 1)/n, como no laço de antes
-        k = np.minimum(np.trunc(x).astype(np.int64), m_h - 2)
-        f = x - k
-        o_h = o_b[h_barra]
-        k0 = o_h + np.mod(k, m_h)                               # (índices negativos do Python: barra de 1 ponto)
-        k1 = o_h + np.mod(k + 1, m_h)
-        fb = f[:, None]
-        h_base = base[k0] + fb * (base[k1] - base[k0])
+        k0, k1, f, fb = geo["k0"], geo["k1"], geo["f"], geo["fb"]
+        h_base = geo["h_base"]
         h_topo = desenho_np[k0] + fb * (desenho_np[k1] - desenho_np[k0])
         h_val = vals_np[k0] + f * (vals_np[k1] - vals_np[k0])
         h_xyz = np.empty((2 * len(h_val), 3), dtype=np.float64)
         h_xyz[0::2], h_xyz[1::2] = h_base, h_topo
         hach_pts = vtk_pontos(h_xyz)
-        hach_lin = vtk_celulas(np.full(len(h_val), 2, dtype=np.int64), np.arange(2 * len(h_val)))
+        hach_lin = geo["hach_lin"]
         if len(h_val):
-            hc = (cores_de(h_val, laje_b[h_barra]) if colorido else
+            hc = (cores_de(h_val, geo["h_laje"]) if colorido else
                   np.where((h_val >= 0)[:, None], np.array([COR_POSITIVO], dtype=np.float64),
                            np.array([COR_NEGATIVO], dtype=np.float64)))
             hach_cor = vtk_trios(np.repeat(hc * ESCURECER_HACHURA, 2, axis=0), "hachura")
         else:
             hach_cor = vtk_trios(np.zeros((0, 3)), "hachura")
-
     # rótulos: máximo e mínimo de cada barra (o primeiro no empate, como `max`/`min` do Python), se não forem ~0 (os do
     # TQS); nas barras de laje da grelha (muitas), só os picos que passam de 30 % do maior valor, para não cobrir a
     # planta. VE.3: as marcas de todas as barras em bloco (sem NaN; com NaN, barra a barra como antes).
-    desenho = desenho_np.tolist()
-    marcas_de: list = []
+    marcas_de: list | dict = []
     if valores == "todos":
         marcas_de = [range(int(m)) for m in m_b]
     elif valores != "nenhum" and len(diags) and not np.isnan(vals_np).any():
@@ -479,8 +542,12 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         minimo_b = np.where(laje_b, 0.30, 0.02) * vmax
         ok_max = np.abs(bruto_np[o_b + i_max]) >= minimo_b
         ok_min = np.abs(bruto_np[o_b + i_min]) >= minimo_b
-        marcas_de = [{i for i, ok in ((a, oa), (b, ob)) if ok}
-                     for a, b, oa, ob in zip(i_max.tolist(), i_min.tolist(), ok_max.tolist(), ok_min.tolist())]
+        # VE.9: só as barras com alguma marca passam pelo Python (o conjunto, com a ordem dele, só onde há duas)
+        marcas_de = {}
+        alguma = np.flatnonzero(ok_max | ok_min)
+        for ib, a, b, oa, ob in zip(alguma.tolist(), i_max[alguma].tolist(), i_min[alguma].tolist(),
+                                    ok_max[alguma].tolist(), ok_min[alguma].tolist()):
+            marcas_de[ib] = {i for i, ok in ((a, oa), (b, ob)) if ok}
     elif valores != "nenhum":
         for ib, d in enumerate(diags):
             o, m = int(o_b[ib]), int(m_b[ib])
@@ -489,12 +556,12 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
             i_min = min(range(m), key=lambda i: vs[i])
             minimo = (0.30 if d.tipo == "laje" else 0.02) * vmax
             marcas_de.append({i for i in (i_max, i_min) if abs(d.pontos[i].valor) >= minimo})
-    for ib, marcas in enumerate(marcas_de):
+    for ib, marcas in (marcas_de.items() if isinstance(marcas_de, dict) else enumerate(marcas_de)):
         if not marcas:
             continue
         o = int(o_b[ib])
         for i in marcas:
-            rot_pts.InsertNextPoint(*desenho[o + i])
+            rot_pts.InsertNextPoint(*desenho_np[o + i].tolist())
             rot_txt.InsertNextValue(_fmt(vals[o + i]))
             rot_pri.InsertNextValue(int(1000 * abs(bruto[o + i]) / vmax))
 
@@ -1112,6 +1179,58 @@ class VistaEsforcos(VistaAnalitica3D):
 
     clique_livre = None                        # «Reta» das flechas: recebe o ponto (x, y, z) clicado
 
+    # VE.7 (16/12/2026, pedido do Eng. Rodrigo: manipulação da vista «quase instantânea»): o posicionador de rótulos do
+    # VTK recoloca e redesenha todos os valores a cada quadro (~25 ms de CPU por quadro na grelha de um pavimento, mais
+    # que o resto da cena). Enquanto a câmera anda (arrasto, roda, voo), os rótulos de valores saem da tela; voltam
+    # ESPERA_ROTULOS_MS depois de ela parar, como as nervuras do 3D (JA.9).
+    ESPERA_ROTULOS_MS = 200
+    _rotulos_escondidos: tuple = ()
+    _relogio_rotulos = None
+
+    def _atores_de_rotulos(self) -> list:
+        from vtkmodules.vtkRenderingLabel import vtkLabelPlacementMapper
+        atores = self.renderer.ren.GetActors2D()
+        atores.InitTraversal()
+        saida = []
+        for _ in range(atores.GetNumberOfItems()):
+            a = atores.GetNextActor2D()
+            if a is not None and isinstance(a.GetMapper(), vtkLabelPlacementMapper):
+                saida.append(a)
+        return saida
+
+    def _camera_andando(self) -> None:
+        super()._camera_andando()
+        if not self._rotulos_escondidos:
+            atores = [a for a in self._atores_de_rotulos() if a.GetVisibility()]
+            for a in atores:
+                a.SetVisibility(False)
+            self._rotulos_escondidos = tuple(atores)
+        if self._rotulos_escondidos:
+            self._pedir_rotulos()
+
+    def _camera_mudou(self) -> None:
+        super()._camera_mudou()
+        if self._rotulos_escondidos:
+            self._pedir_rotulos()
+
+    def _pedir_rotulos(self) -> None:
+        from PySide6.QtCore import QTimer
+        if self._relogio_rotulos is None:
+            self._relogio_rotulos = QTimer(self)
+            self._relogio_rotulos.setSingleShot(True)
+            self._relogio_rotulos.timeout.connect(self._rotulos_voltam)
+        self._relogio_rotulos.start(self.ESPERA_ROTULOS_MS)
+
+    def _rotulos_voltam(self) -> None:
+        estilo = self.interator.GetInteractorStyle() if self.interator is not None else None
+        if estilo is not None and estilo.GetState() != 0:          # ainda arrastando: espera soltar
+            self._pedir_rotulos()
+            return
+        for a in self._rotulos_escondidos:
+            a.SetVisibility(True)
+        self._rotulos_escondidos = ()
+        self.desenhar()
+
     def clicar(self, x: int, y: int, aditivo: bool = False) -> str:
         if self.clique_livre is not None:
             ponto = self.ponto_clicado(x, y)
@@ -1147,6 +1266,22 @@ class VistaEsforcos(VistaAnalitica3D):
         super().definir_fundo_escuro(escuro)
         self.renderer.fundos_do_tema = (self.renderer.fundos_do_tema[0], COR_FUNDO_TQS)
         self.renderer.definir_fundo_escuro(escuro)
+
+    def pedir_solidos(self) -> None:
+        """Começa a montar a cena física (noutra linha, na tela); os sólidos aparecem quando chegam."""
+        if self.cena.carga_sob_demanda:
+            self.cena.carga_sob_demanda = False
+            self.desenhar()
+
+    def _concluir_recorte(self) -> None:
+        if self.cena.carga_sob_demanda and self.cena.carga_pendente():
+            return                                  # o quadro não espera a cena física que ninguém pediu
+        super()._concluir_recorte()
+
+    def _depois_da_carga(self) -> None:
+        # a câmera é a do visualizador (`_enquadrar_barras`): a cena física que chega depois não reenquadra
+        self._vista_apos_carga, self._enquadrar_apos_carga = None, False
+        super()._depois_da_carga()
 
     def desenhar(self) -> None:
         """Com o modelo 3D desligado, nenhum lote do sólido aparece (nem o das repetições do pavimento tipo, que a
@@ -1329,6 +1464,10 @@ class VisualizadorEsforcos(QWidget):
         col.addWidget(barra)
         col.addWidget(divisao, 1)
 
+        # VE.8b (16/12/2026): a cena física (sólidos e recorte dos encontros, ~5 s no pórtico da OBRA-7) só é montada
+        # quando o «Modelo 3D» ou a medição pedem (`VistaEsforcos.pedir_solidos`), noutra linha; antes, o 1º quadro
+        # esperava por ela
+        self.vista.cena.carga_sob_demanda = True
         self.vista.carregar(edificio, None, modo="edificio")
         self.vista.definir_fundo_escuro(self.acao_fundo.isChecked())   # o botão manda, qualquer que seja o padrão da vista
         self.vista.cena.definir_solido("desligado")
@@ -2131,6 +2270,8 @@ class VisualizadorEsforcos(QWidget):
 
     def _solido_mudou(self) -> None:
         self.vista.mostrar_solido = self.acao_solido.isChecked()
+        if self.vista.mostrar_solido:
+            self.vista.pedir_solidos()
         modo = "transparente" if self.vista.mostrar_solido else "desligado"
         self.vista.cena.definir_solido(modo, 1.0 - self.transparencia.value() / 100.0)
         self.vista.desenhar()

@@ -180,3 +180,26 @@ def test_montar_a_cena_noutra_linha_e_aplicar_as_edicoes_que_chegaram():
     de_novo.carregar(e)
     assert lidos == de_novo.exibidos
     assert list(cena.por_elemento) == list(de_novo.por_elemento)
+
+
+def test_montagem_sob_demanda_so_comeca_quando_pedida():
+    """VE.8b: com `carga_sob_demanda` a montagem noutra linha não começa sozinha (o visualizador de esforços abre com o
+    modelo 3D desligado); nada fica pendente para o relógio da vista; pedida, a cena é a mesma da montagem na hora."""
+    _esquecer()
+    e = _edificio()
+    cena = Cena3D()
+    cena.recorte_em_segundo_plano = True
+    cena.carga_sob_demanda = True
+    cena.carregar(e)
+    cena.iniciar_recorte()
+    assert cena.carga_pendente() and cena._carga[0] is None
+    assert not cena.recorte_pendente()             # o relógio de malhas da vista não fica girando à toa
+    assert not cena.concluir_recorte()
+    cena.carga_sob_demanda = False                 # «Modelo 3D» ligado
+    assert cena.recorte_pendente()
+    cena.iniciar_recorte()
+    assert cena._carga[0] is not None
+    assert cena.concluir_recorte(esperar=True)
+    de_novo = Cena3D()
+    de_novo.carregar(e)
+    assert cena.exibidos == de_novo.exibidos

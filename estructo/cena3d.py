@@ -349,6 +349,10 @@ class Cena3D:
     # ao mover um pilar da OBRA-7) sai noutra linha e os prismas exibidos antes ficam até ele chegar
     # (`concluir_recorte`, chamado pela vista). Quem lê `exibidos` espera o recorte pendente: lê sempre o estado atual
     recorte_em_segundo_plano = False
+    # VE.8b (16/12/2026): com a montagem noutra linha, ela só começa quando este volta a False (ou alguém lê os
+    # prismas, que a fazem na hora); o visualizador de esforços abre com o modelo 3D desligado e não paga a cena
+    # física antes do 1º quadro
+    carga_sob_demanda = False
     _executor_recorte = None
 
     @property
@@ -363,7 +367,7 @@ class Cena3D:
         self._exibidos = valor
 
     def recorte_pendente(self) -> bool:
-        return self._recorte is not None or self._carga is not None
+        return self._recorte is not None or (self._carga is not None and not self.carga_sob_demanda)
 
     def carga_pendente(self) -> bool:
         """A cena está sendo montada noutra linha (`carregar` com `recorte_em_segundo_plano`): sem prismas até chegar."""
@@ -401,7 +405,7 @@ class Cena3D:
         """Começa noutra linha a montagem ou o recorte pendente; o recorte é função só dos prismas, que são
         imutáveis."""
         if self._carga is not None:
-            if self._carga[0] is None:
+            if self._carga[0] is None and not self.carga_sob_demanda:
                 self._carga[0] = Cena3D._executor().submit(_montar_cena, self.edificio)
             return
         if self._recorte is None or self._recorte[0] is not None:

@@ -22,8 +22,8 @@ class DialogoLimparEdificio(QDialog):
         self.levantamento = levantamento
         caixa = QVBoxLayout(self)
         caixa.setSizeConstraint(QVBoxLayout.SizeConstraint.SetMinimumSize)
-        caixa.addWidget(QLabel(f"O que apagar do edifício «{nome_edificio}»? O modelo, as cargas, os critérios e as "
-                               "folhas não emitidas ficam."))
+        caixa.addWidget(QLabel(f"O que apagar do edifício «{nome_edificio}»? O modelo, as cargas, os critérios, as cotas "
+                               "e as folhas não emitidas que ainda têm desenho ficam."))
         self.opcoes: dict[str, QCheckBox] = {}
         for chave in lp.CATEGORIAS:
             n = levantamento.quantidade(chave)
@@ -40,6 +40,12 @@ class DialogoLimparEdificio(QDialog):
             texto.setMinimumWidth(480)
             caixa.addWidget(caixa_opcao)
             caixa.addWidget(texto)
+        if levantamento.folhas_vazias:          # LE.1: as pranchas sem desenho não ficam na lista de emissão
+            vazias = QLabel(f"{len(levantamento.folhas_vazias)} folha(s) não emitida(s) ficam sem desenho com os "
+                            "desenhos gerados e saem da lista de emissão.")
+            vazias.setObjectName("limparFolhasVazias")
+            vazias.setWordWrap(True)
+            caixa.addWidget(vazias)
         if levantamento.protegidos:
             nomes = ", ".join(levantamento.protegidos[:8]) + ("…" if len(levantamento.protegidos) > 8 else "")
             protegido = QLabel(f"{len(levantamento.protegidos)} desenho(s) em folha já emitida só saem com as folhas "

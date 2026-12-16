@@ -125,3 +125,29 @@ def do_ultimo_global(edificio) -> tuple[dict, dict | None]:
     if not assin:
         return {}, None
     return _do_global(edificio, assin), dict(assin)
+
+
+def esquecer(edificio, criterios=()) -> int:
+    """LE.1 (Limpar edifício, 16/12/2026): esquece o último global do edifício: tira as marcas «último global» e as
+    listas de grelhas dele e do modelo de agora, para o «Gerar detalhamento» não reaproveitar um global que o
+    engenheiro apagou (pede o Processar de novo). As grelhas em si ficam como cache, sem índice que as ache, e saem na
+    aparação. Devolve quantos arquivos saíram."""
+    from estructo.pilares import memoria_lances as ml
+    if _pasta() is None:
+        return 0
+    _ULTIMAS.update(chave=None, grelhas=None)
+    chaves = [_chave("ultimo_global", edificio.id), _chave("grelhas_do_global", edificio.id,
+                                                            _assinaturas(edificio, criterios))]
+    ultimo = _ler(chaves[0])
+    if ultimo:
+        chaves.append(_chave("grelhas_do_global", edificio.id, tuple(ultimo)))
+    feitos = 0
+    for k in chaves:
+        if k is None:
+            continue
+        try:
+            ml._arquivo(k, _pasta()).unlink()
+            feitos += 1
+        except OSError:
+            continue
+    return feitos

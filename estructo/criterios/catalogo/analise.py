@@ -1226,6 +1226,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 0.002, 0.0, 0.02, "comprimento",
                       "critério de modelo (precisão 2 mm, D-97)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_distancia_estacoes_viga", "Grelha: linha de laje que chega a uma viga a menos desta "
+                      "distância de um nó já existente nela usa esse nó", "Modelo de grelha", 0.004, 0.0, 0.02,
+                      "comprimento",
+                      "critério de modelo (VI.11z17, D-2350: o TQS V26 guarda nós da viga a 5 mm, cada laje no seu; "
+                      "D-1224/D-1434 usavam 1 cm)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
@@ -1433,6 +1439,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_toco_junto_ao_pilar": ("Análise", "Lajes"),
     "grelha_toco_folga_face_oposta": ("Análise", "Lajes"),
     "grelha_precisao_nos": ("Análise", "Vigas", "Lajes"),
+    "grelha_distancia_estacoes_viga": ("Análise", "Vigas", "Lajes"),
     "grelha_barras_rigidas_pilar": ("Análise", "Lajes"),
     "grelha_folga_laje_viga": ("Análise", "Lajes"),
 }

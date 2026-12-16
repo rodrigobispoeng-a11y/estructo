@@ -460,25 +460,42 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         else:
             hach_cor = vtk_trios(np.zeros((0, 3)), "hachura")
 
-    # rótulos: máximo e mínimo de cada barra (o primeiro no empate, como `max`/`min` do Python)
+    # rótulos: máximo e mínimo de cada barra (o primeiro no empate, como `max`/`min` do Python), se não forem ~0 (os do
+    # TQS); nas barras de laje da grelha (muitas), só os picos que passam de 30 % do maior valor, para não cobrir a
+    # planta. VE.3: as marcas de todas as barras em bloco (sem NaN; com NaN, barra a barra como antes).
     desenho = desenho_np.tolist()
-    for ib, d in enumerate(diags):
-        if valores == "nenhum":
-            break
-        o, m = int(o_b[ib]), int(m_b[ib])
-        vs = vals[o:o + m]
-        if valores == "todos":
-            marcas = range(m)
-        else:                                       # máximo e mínimo da barra, se não forem ~0 (os do TQS)
+    marcas_de: list = []
+    if valores == "todos":
+        marcas_de = [range(int(m)) for m in m_b]
+    elif valores != "nenhum" and len(diags) and not np.isnan(vals_np).any():
+        idx = np.arange(n_est)
+        grande = np.int64(n_est + 1)
+        i_max = np.minimum.reduceat(np.where(vals_np == np.repeat(np.maximum.reduceat(vals_np, o_b), m_b), idx, grande),
+                                    o_b) - o_b
+        i_min = np.minimum.reduceat(np.where(vals_np == np.repeat(np.minimum.reduceat(vals_np, o_b), m_b), idx, grande),
+                                    o_b) - o_b
+        bruto_np = np.asarray(bruto, dtype=np.float64)
+        minimo_b = np.where(laje_b, 0.30, 0.02) * vmax
+        ok_max = np.abs(bruto_np[o_b + i_max]) >= minimo_b
+        ok_min = np.abs(bruto_np[o_b + i_min]) >= minimo_b
+        marcas_de = [{i for i, ok in ((a, oa), (b, ob)) if ok}
+                     for a, b, oa, ob in zip(i_max.tolist(), i_min.tolist(), ok_max.tolist(), ok_min.tolist())]
+    elif valores != "nenhum":
+        for ib, d in enumerate(diags):
+            o, m = int(o_b[ib]), int(m_b[ib])
+            vs = vals[o:o + m]
             i_max = max(range(m), key=lambda i: vs[i])
             i_min = min(range(m), key=lambda i: vs[i])
-            # barras de laje da grelha (muitas): só os picos que passam de 30 % do maior valor, para não cobrir a planta
             minimo = (0.30 if d.tipo == "laje" else 0.02) * vmax
-            marcas = {i for i in (i_max, i_min) if abs(d.pontos[i].valor) >= minimo}
+            marcas_de.append({i for i in (i_max, i_min) if abs(d.pontos[i].valor) >= minimo})
+    for ib, marcas in enumerate(marcas_de):
+        if not marcas:
+            continue
+        o = int(o_b[ib])
         for i in marcas:
             rot_pts.InsertNextPoint(*desenho[o + i])
-            rot_txt.InsertNextValue(_fmt(vs[i]))
-            rot_pri.InsertNextValue(int(1000 * abs(d.pontos[i].valor) / vmax))
+            rot_txt.InsertNextValue(_fmt(vals[o + i]))
+            rot_pri.InsertNextValue(int(1000 * abs(bruto[o + i]) / vmax))
 
     saida: dict[str, list] = {}
     camadas = [("cheio", polis, "poli"), ("linha", linhas, "linha")]

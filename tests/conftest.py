@@ -556,7 +556,7 @@ _ANTES_DA_D2240 = {"grelha_largura_faixa_malha": 0.0, "grelha_mola_secao_varia_t
                    "flecha_diferida_metodo": "αf (17.3.2.1.2)",           # AT.2 (D-2241)
                    "desaprumo_no_portico": 1.0,                           # AT.3 (D-2242)
                    "lajes_prot_hiper_por_inercia": 0.0,                   # AT.4 (D-1231)
-                   "vento_base_no_primeiro_piso": False}                  # VI.11z19 (D-2351)
+                   "vento_base_no_primeiro_piso": False, "portico_viga_apoiada_continua": 0.0}                  # VI.11z19 (D-2351)
 
 
 def _padroes_antes_da_d2240(mp) -> None:
@@ -778,6 +778,16 @@ def faixa_nervurada_na_base_modulo_antes_d2333():
     """Como `faixa_nervurada_na_base_antes_d2333`, no módulo inteiro (`pytestmark`), para as grelhas montadas em
     fixture de módulo."""
     mp = _padrao_antigo("grelha_nervurada_faixa_borda_vazio_medio", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def portico_viga_apoiada_rotula_antes_d2352():
+    """VI.11z20 (D-2352, 16/12/2026): os oráculos do pórtico escritos com a rótula na ponta da viga apoiada em viga
+    (D-51/D-1930) usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de `portico_viga_apoiada_continua`
+    volta a 0. A regra nova tem o próprio teste (test_portico_viga_apoiada_continua_d2352)."""
+    mp = _padrao_antigo("portico_viga_apoiada_continua", 0.0)
     yield
     mp.undo()
 

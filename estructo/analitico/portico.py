@@ -60,7 +60,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
                   "portico_inercia_do_trecho", "portico_apoio_ponta_no_centro", "portico_excentricidade_trechos",
-                  "portico_eixo_fora_no_cruzamento", "portico_trecho_rigido_ponta_dentro_retangular", "portico_p1_corda_circular",
+                  "portico_eixo_fora_no_cruzamento", "portico_viga_apoiada_continua", "portico_trecho_rigido_ponta_dentro_retangular", "portico_p1_corda_circular",
                   "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "articulacao_trecho_viga", "portico_rampa_cota_real", "portico_laje_rampa_so_inclinadas", "portico_faixa_espera_uma_rodada", "portico_faixa_ilha_fora_da_laje", "portico_faixa_caminho_pelos_pilares", "portico_rampa_area_da_alma",
                   "portico_inercia_lateral_sem_laje_alma", "portico_faixa_segunda_adiada", "portico_largura_fora_de_pilar_cruzado", "portico_ponta_dentro_nao_encosta", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_trelicada_sem_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max", "portico_faixa_ordem_tqs", "portico_faixa_angulo_oposto",
@@ -1217,6 +1217,10 @@ class _Gerador:
             # o projetista quis a torção dela: a ponta fica contínua. Com a rótula, a V124 deixava de ser engastada na
             # VPROT101 (M− 128 kN·m no TQS) e descarregava na V138, que saía com o dobro do Mk+ do TQS (93 × 48 kN·m)
             if rot and outra.divisor_torcao and outra.divisor_torcao < div_padrao:
+                rot = False
+            # D-2352 (VI.11z20, obra-padrão Tipo V10 sobre a V5: Mk na ponta −0,61 kN·m no VGESFS do TQS V26, 0 com a
+            # rótula): no pórtico o TQS também liga a ponta (torção da que recebe com J/divisor), como na grelha (D-2302)
+            if rot and self.p("portico_viga_apoiada_continua") >= 0.5:
                 rot = False
             if rot and apoios_da.get(v.id, 0) == 1:
                 rot = False

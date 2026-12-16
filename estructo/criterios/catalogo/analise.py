@@ -428,6 +428,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_eixo_fora_no_cruzamento", "Pórtico: viga de eixo fora do pilar ligada no cruzamento com a outra viga do pilar",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (.POR do TQS V22, OBRA-9, D-2042)", ("escritório", "edifício"), _GLOBAL),
+    # D-2352 (VI.11z20, 16/12/2026): no pórtico o TQS V26 liga a ponta da viga apoiada noutra viga (a torção da que
+    # recebe, com J/divisor, segura o giro), como na grelha (D-2302). 0 = rótula do giro na ponta (D-51/D-1930).
+    DefinicaoCriterio("portico_viga_apoiada_continua", "Pórtico: ponta da viga apoiada em outra viga ligada, sem rótula (1 = sim, como o TQS)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VGESFS do TQS V26, obra-padrão, D-2352)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_trecho_rigido_ponta_dentro_retangular", "Pórtico: viga que termina dentro do pilar retangular, antes da face menos a fração da altura, com trecho deformável até ela",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (.POR do TQS V22, OBRA-9, D-2043)", ("escritório", "edifício"), _GLOBAL),
@@ -1335,6 +1340,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_excentricidade_trechos": ("Análise", "Vigas"),
     "portico_apoio_ponta_no_centro": ("Análise", "Vigas", "Pilares"),
     "portico_eixo_fora_no_cruzamento": ("Análise", "Vigas", "Pilares"),
+    "portico_viga_apoiada_continua": ("Análise", "Vigas", "Pilares"),
     "portico_trecho_rigido_ponta_dentro_retangular": ("Análise", "Vigas", "Pilares"),
     "portico_p1_corda_circular": ("Análise", "Vigas", "Pilares"),
     "portico_p1_braco_excentrico_no_pilar": ("Análise", "Vigas", "Pilares"),

@@ -341,8 +341,8 @@ def comparar_pilar(nome: str, selec: list[rp.LanceSelec], lispil: list[rp.LanceL
                         f"só no Estructo piso {', '.join(map(str, so_e))}" if so_e else "") if x))
     arred = ARRED_N_TF * fator_tf_kn
 
-    def lin(k, grupo, grandeza, un, t, e, situacao=INFO, criterio="", txt_t="", txt_e="", folga=0.0):
-        comp.linhas.append(Linha(nome, k, grupo, grandeza, un, t, e, txt_t, txt_e, situacao, criterio, folga))
+    def lin(k, grupo, grandeza, un, t, e, situacao=INFO, criterio="", txt_t="", txt_e="", folga=0.0, arred_=0.0):
+        comp.linhas.append(Linha(nome, k, grupo, grandeza, un, t, e, txt_t, txt_e, situacao, criterio, folga, arred_))
 
     for k in chaves:
         s, li, c = sel.get(k), lis.get(k), car.get(k)
@@ -381,7 +381,7 @@ def comparar_pilar(nome: str, selec: list[rp.LanceSelec], lispil: list[rp.LanceL
                         "" if e is None else "sem o pórtico guardado no processamento")
                     continue
                 lin(k, "Esforços verticais", rot, "kN", t, e_kn, avaliar(e_kn, t, TOL_ESFORCO, n_max_grupo, arred),
-                    f"item 8 (±{limite(t, TOL_ESFORCO, n_max_grupo, arred):.2f} kN)".replace(".", ","))
+                    f"item 8 (±{limite(t, TOL_ESFORCO, n_max_grupo, arred):.2f} kN)".replace(".", ","), arred_=arred)
             if c.n_apoio is not None:
                 lin(k, "Esforços verticais", "N no apoio, com o baldrame (TQS)", "kN", c.n_apoio * fator_tf_kn, None,
                     INFO, "barra sem peso do TQS entre o pé do pilar e a fundação")
@@ -400,7 +400,7 @@ def comparar_pilar(nome: str, selec: list[rp.LanceSelec], lispil: list[rp.LanceL
                     avaliar(e_kn, t, TOL_ESFORCO, m_max_grupo, arred_m + folga),
                     f"item 8 (±{limite(t, TOL_ESFORCO, m_max_grupo, arred_m + folga):.2f} kN·m), pareado pelo valor"
                     .replace(".", ",", 1) + (f"; folga do TQS caso 1 × soma {folga:.2f} (D-2353)".replace(".", ",")
-                                             if folga else ""), folga=folga)
+                                             if folga else ""), folga=folga, arred_=arred_m)
         # dimensionamento
         arm_t, arm_e = _armadura_tqs(s), (e.armadura if e is not None else "")
         if arm_t or arm_e:

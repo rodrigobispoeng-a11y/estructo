@@ -67,7 +67,7 @@ def faixa(diferenca_relativa: float) -> int:
 
 def diferenca_relativa(estructo: float, tqs: float, maior: float, folga: float = 0.0) -> float:
     """D-1881: |E − T| / max(|T|, PISO·maior); 0 quando os dois são nulos. D-2353: a `folga` absoluta medida no próprio
-    TQS sai da diferença antes (max(|E − T| − folga, 0))."""
+    TQS sai da diferença antes (max(|E − T| − folga, 0)); D-2354: o arredondamento da listagem entra na folga."""
     base = max(abs(tqs), PISO * abs(maior))
     d = max(abs(estructo - tqs) - abs(folga), 0.0)
     if base <= 1e-12:
@@ -126,7 +126,8 @@ def calcular(areas: dict) -> tuple[list[PlacarGrandeza], list[ForaDaMeta]]:
     placar = {g: PlacarGrandeza(g, METAS[g]) for g in GRANDEZAS}
     fora = []
     for g, area, nome, ln, k in linhas:
-        dr = diferenca_relativa(ln.estructo, ln.tqs, maiores[k], getattr(ln, "folga", 0.0))
+        dr = diferenca_relativa(ln.estructo, ln.tqs, maiores[k],
+                                abs(getattr(ln, "folga", 0.0)) + abs(getattr(ln, "arredondamento", 0.0)))
         f = faixa(dr)
         placar[g].faixas[f] += 1
         if dr > METAS[g] + 1e-12:

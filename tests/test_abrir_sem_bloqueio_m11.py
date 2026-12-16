@@ -177,6 +177,11 @@ def coletor(monkeypatch):
     monkeypatch.setattr(coleta_lixo.gc, "freeze", lambda: chamadas.append("freeze"))
     monkeypatch.setattr(coleta_lixo.gc, "unfreeze", lambda: chamadas.append("unfreeze"))
     monkeypatch.setattr(coleta_lixo.gc, "collect", lambda g=2: chamadas.append(f"collect{g}") or 0)
+    # A coleta é de mentira: nenhum objeto vai para a geração mais velha, então a regra dos 25 % (VE.13) não segura
+    # a completa seguinte.
+    monkeypatch.setattr(coleta_lixo, "_longas", 0)
+    monkeypatch.setattr(coleta_lixo, "_pendentes", 0)
+    monkeypatch.setattr(coleta_lixo.gc, "get_objects", lambda g=None: [])
     return coleta_lixo, chamadas
 
 

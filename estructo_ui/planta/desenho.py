@@ -30,6 +30,7 @@ from PySide6.QtWidgets import QGraphicsSimpleTextItem
 from PySide6.QtWidgets import QGraphicsTextItem
 from estructo import planta as pl
 from estructo_ui.planta.passos import esgotar
+from estructo_ui.planta import cubetas_juntas
 from estructo.geometria.poligonos import FORA as pg_FORA
 from estructo.geometria.poligonos import centroide as pg_centroide
 from estructo.geometria.poligonos import ponto_no_poligono as pg_ponto_no_poligono
@@ -1115,7 +1116,8 @@ class DesenhoPlantaMixin:
         cosmética (que o Qt soma em unidades do item) e o retângulo dos textos."""
         caixa = QRectF()
         for item in self.cena.items():
-            if not item.isVisible() or item.data(1) == "grip":
+            # IU.F131: o item que pinta as cubetas juntas fica fora (as cubetas, na cena, já entram pelo caminho)
+            if not item.isVisible() or item.data(1) in ("grip", cubetas_juntas.PAPEL_JUNTAS):
                 continue
             if isinstance(item, QGraphicsPathItem):
                 r = item.mapToScene(item.path().boundingRect()).boundingRect()
@@ -1663,6 +1665,9 @@ class DesenhoPlantaMixin:
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_cubeta")
             itens.append(linhas)
+        if (f.tipo == "Cubeta" and cubetas_juntas.JUNTAR and not self.modo_plotagem and isinstance(self.cena, CenaPlanta)
+                and self.cena.placa is None):          # com a placa de vídeo (protótipo), cada cubeta sozinha
+            cubetas_juntas.cubeta_desenhada(self.cena, f.elemento_id, item)    # IU.F131: pintada junto com as da laje
         if (f.tipo == "Bloco" and f.faces and self.modo_plotagem
                 and self.parte("Bloco", "contorno").estilo_linha != "Tracejada"):
             # D-1741 (Eng. Rodrigo, 10/12/2026 23h21 UTC): na planta de locação das estacas o bloco sai tracejado e
@@ -2448,6 +2453,21 @@ class DesenhoPlantaMixin:
         senão pinta tudo, como antes. O estilo de cada item depende só de ele estar ou não na seleção."""
         esgotar(self._estilo_selecao_em_passos(somente))
 
+    def _cubetas_em_dia(self) -> None:
+        """IU.F131: as lajes com cubetas marcadas se juntam de novo (na plotagem, nada se junta)."""
+        cena = self.cena
+        est = getattr(cena, "cubetas", None)
+        if est is None or not (est.sujas or self.modo_plotagem):
+            return
+        cubetas_juntas.em_dia(cena, not self.modo_plotagem, self._indice_das_figuras_do_estilo(self.figuras),
+                              abs(getattr(self, "_escala", 0.0)) or None)
+
+    def _aplicar_escala(self, escala: float) -> None:
+        super()._aplicar_escala(escala)
+        # IU.F131: com o zoom longe, as lajes em que cubetas vizinhas dividiriam pixel se soltam (e se juntam de volta)
+        if cubetas_juntas.na_escala(getattr(self, "cena", None), abs(self._escala)):
+            self._cubetas_em_dia()
+
     def _ordem_das_chaves(self, dicionario: dict) -> dict:
         """IU.F121: posição de cada chave no dicionário, guardada enquanto ele for o mesmo objeto com o mesmo tamanho
         (os dicionários da vista são trocados a cada redesenho; dentro de um, só crescem)."""
@@ -2562,6 +2582,8 @@ class DesenhoPlantaMixin:
             yield
             item = self.itens[f.elemento_id][0]
             selecionado = f.elemento_id in self.selecao
+            if f.tipo == "Cubeta":
+                cubetas_juntas.marcar_laje(self.cena, f.elemento_id)     # IU.F131: a laje junta confere as canetas
             contorno, preenchimento = cores[f.tipo]
             cor = QColor(CORES.selecao_vista) if selecionado else QColor(contorno)
             if selecionado:
@@ -2681,6 +2703,7 @@ class DesenhoPlantaMixin:
                 padrao = self.parte(f.tipo, parte_cheia).hachura_padrao if parte_cheia and not selecionado else ""
                 item.setBrush(QBrush(fundo, ESTILOS_HACHURA.get(padrao, Qt.BrushStyle.SolidPattern)))
         self._penas_nos_itens()
+        self._cubetas_em_dia()                          # IU.F131: as lajes marcadas se juntam de novo
         if somente is None:
             self._estilo_pintado = self._assinatura_do_estilo()
 

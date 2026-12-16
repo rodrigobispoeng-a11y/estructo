@@ -27,6 +27,7 @@ from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainterPath, QPen
 from PySide6.QtWidgets import (QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem,
                                QGraphicsPolygonItem, QGraphicsRectItem, QStyleOptionGraphicsItem)
+from estructo_ui.planta import cubetas_juntas as cj
 
 # IU.F94: campos da viga cuja mudança espera o zoom (o traçado e as cargas, não: o redesenho de sempre)
 CAMPOS_DA_VIGA_ADIADOS = frozenset({"b", "h", "nome", "excentricidade", "alinhamento", "mesa_largura",
@@ -50,7 +51,8 @@ class CopiaDosItens(QGraphicsItem):
 
     def __init__(self, itens) -> None:
         super().__init__()
-        self._itens = [(i, i.sceneTransform()) for i in _com_filhos(itens) if i.isVisible()]
+        # IU.F131: a face tracejada da cubeta escondida porque a laje se pinta junta também vai na cópia
+        self._itens = [(i, i.sceneTransform()) for i in _com_filhos(itens) if i.isVisible() or cj.oculta_pela_junta(i)]
         caixa = QRectF()
         for item, _t in self._itens:
             caixa = caixa.united(item.sceneBoundingRect())
@@ -144,6 +146,11 @@ class RedesenhoAdiadoMixin:
             return None
         return [i for v in por_id.values() for i in v if i.parentItem() is None and i.scene() is self.cena]
 
+    def _cubetas_mexidas(self, itens) -> None:
+        """IU.F131: cubetas escondidas ou deslocadas fora do redesenho: a laje delas volta a pintar cada uma."""
+        if cj.marcar_itens(self.cena, itens):
+            self._cubetas_em_dia()
+
     # --- cópia que acompanha o cursor -------------------------------------------------------------------------------
     def _criar_copia_mover(self, ids) -> None:
         self._largar_copia_mover()
@@ -193,6 +200,7 @@ class RedesenhoAdiadoMixin:
         self._deixar_fantasmas(itens)
         for item in itens:
             item.moveBy(dx, dy)
+        self._cubetas_mexidas(itens)
         estilo_em_dia = getattr(self, "_estilo_pintado", None) == self._assinatura_do_estilo()
         self.figuras = [figura_deslocada(f, dx, dy) if f.camada == "ativo" and f.elemento_id in ids else f
                         for f in self.figuras]
@@ -242,6 +250,7 @@ class RedesenhoAdiadoMixin:
         self._deixar_fantasmas(itens)
         for item in itens:
             item.setVisible(False)                   # o próximo redesenho refaz os itens (sujos)
+        self._cubetas_mexidas(itens)
         cena = self.cena
         gravados_antes, cena.gravados = cena.gravados, []
         try:
@@ -315,6 +324,7 @@ class RedesenhoAdiadoMixin:
         figuras = [pl.figura_na_escala(f, self.escala_vista) for f in figuras]
         for item in itens:
             item.setVisible(False)                   # o redesenho da 2ª etapa refaz os itens (sujos)
+        self._cubetas_mexidas(itens)
         cena = self.cena
         gravados_antes, cena.gravados = cena.gravados, []
         try:

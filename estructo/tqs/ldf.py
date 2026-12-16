@@ -138,6 +138,9 @@ class NervuraLDF:
     # devolvidos ao TQS como estavam (hipótese do montar: nervura transversal a cada n, largura dela, capa inferior,
     # vigota b × h, minipainel)
     trelicada_numeros: tuple[float, ...] = ()
+    # VI.11z26 (D-2355): «INER a b V» da NERV, o 3º número = volume de um vazio (cm³) da tabela FABNER.DAT (Atex 610
+    # N125 H25 C5: 50000, o último campo da tabela); aqui em m³, 0 sem o INER
+    volume_vazio: float = 0.0
 
     def intereixo(self, direcao: str) -> float:
         inf, vazio, sup = self.x if direcao == "x" else self.y
@@ -639,6 +642,9 @@ class _Leitor:
                                       tuple(v[k] * CM for k in ("LNX", "DNX", "LSX")),
                                       tuple(v[k] * CM for k in ("LNY", "DNY", "LSY")))
             laje.espessura = laje.nervura.capa + laje.nervura.altura
+            iner = re.search(rf"(?<!\S)INER\s*{NUMERO}\s+{NUMERO}\s+({NUMERO})", texto)
+            if iner:
+                laje.nervura = replace(laje.nervura, volume_vazio=float(iner.group(1)) * CM ** 3)
             m = re.search(r"TRELICADA\s+'([^']*)'\s+'([^']*)'((?:\s+-?\d+(?:\.\d*)?)*)", texto)
             if m:
                 laje.nervura = replace(laje.nervura, trelicada=(m.group(1), m.group(2)),

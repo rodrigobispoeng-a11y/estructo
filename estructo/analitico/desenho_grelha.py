@@ -72,6 +72,28 @@ NIVEIS: dict[int, tuple[str, int]] = {
     237: ("Barras rígidas das lajes", 2),
     238: ("Trechos plastificados das lajes (I40)", 1),
 }
+# GR.7: lajes dos pisos auxiliares. Configuração do editor de grelhas do TQS (C:\TQSW\SUPORTE\FORMAS\PARGRE.DAT, lida
+# só para leitura em 16/12/2026): as barras de laje do piso auxiliar k (1 a 11) vão ao nível 50 + k, as rígidas
+# geradas ao 61 + k e as de plastificação ao 72 + k; cores de PARGRE.COR. Conferido nos GRE####.DWG do modelo-padrão
+# (pisos 1 e 2: 51/52, 62/63, 73/74) e de duas obras reais (52 e 53). Os textos seguem nos níveis do piso 0.
+PISOS_AUXILIARES = 11
+_CORES_PISO = ((60, 70, 80, 90, 100, 110, 120, 121, 122, 123, 124),
+               (50, 51, 52, 53, 54, 55, 40, 41, 42, 43, 44),
+               (180, 190, 200, 210, 220, 221, 222, 223, 224, 225, 226))
+for _k in range(1, PISOS_AUXILIARES + 1):
+    NIVEIS[50 + _k] = (f"Barras de lajes do piso auxiliar {_k}", _CORES_PISO[0][_k - 1])
+    NIVEIS[61 + _k] = (f"Barras rígidas das lajes do piso auxiliar {_k}", _CORES_PISO[1][_k - 1])
+    NIVEIS[72 + _k] = (f"Trechos plastificados das lajes do piso auxiliar {_k}", _CORES_PISO[2][_k - 1])
+
+
+def niveis_do_piso(piso_auxiliar: int) -> tuple[int, int, int]:
+    """(barras, rígidas, plastificadas) das lajes do piso auxiliar (0: o piso do pavimento, 233/237/238)."""
+    k = int(piso_auxiliar)
+    if k <= 0:
+        return 233, 237, 238
+    k = min(k, PISOS_AUXILIARES)             # além do 11º o TQS não tem nível próprio: o último
+    return 50 + k, 61 + k, 72 + k
+
 N_APOIO, N_RIGIDA, N_CARGA_VIGA, N_PILAR, N_LAJE, N_ELA, N_RIGIDA_LAJE = 1, 2, 11, 207, 233, 236, 237
 H_LAJE, H_CARGA_VIGA, H_RIGIDA_LAJE, H_ELA, H_ENG = 0.025, 0.05, 0.05 / 6, 0.013, 0.0075  # m do desenho
 N_CHAMADA = 12                     # GR.3: linhas de chamada e setas das cargas de trecho (GRE0003.DWG)
@@ -552,11 +574,13 @@ def _cargas_concentradas(snap: ct.AnalysisSnapshot, nos: dict) -> list:
 
 
 def montar(snap: ct.AnalysisSnapshot, pilares: list | None = None, apoios_laje: dict | None = None,
-           nomes_vigas: dict | None = None) -> DesenhoGrelha:
+           nomes_vigas: dict | None = None, piso_auxiliar: int = 0) -> DesenhoGrelha:
     """O desenho da grelha de um pavimento a partir do snapshot carregado (`grelha.carregada`). `pilares`: contornos
     [(x, y), …] dos pilares da planta (nível 207). `apoios_laje`: nó → (largura, extensão, altura) do apoio elástico
-    G11, para o texto «ELA» (sem ele, só os divisores)."""
+    G11, para o texto «ELA» (sem ele, só os divisores). `piso_auxiliar` (GR.7): as linhas das lajes do piso auxiliar k
+    vão aos níveis dele (`niveis_do_piso`)."""
     d = DesenhoGrelha()
+    n_laje, n_rigida_laje, n_laje_curta = niveis_do_piso(piso_auxiliar)
     nos = {n.id: (n.x, n.y) for n in snap.nos}
     secoes = {s.id: s for s in snap.secoes}
     cargas = _cargas_por_barra(snap)
@@ -595,10 +619,10 @@ def montar(snap: ct.AnalysisSnapshot, pilares: list | None = None, apoios_laje: 
         # quase invisível; só quando o modelo tem esse trecho (critério de plastificação), nunca desenhado à toa
         curta = len(cadeia) == 1 and math.dist(a, b) <= COMPRIMENTO_CURTA + 1e-9 and \
             _divisor(_modificador(primeira)[1], 1.0) > 1.0 + 1e-6
-        d.linhas.append(Linha(N_LAJE_CURTA if curta else N_LAJE, a, b))
+        d.linhas.append(Linha(n_laje_curta if curta else n_laje, a, b))
         d.textos.append(_texto_na_ponta(N_LAJE, a, b, textos_laje[primeira.id], H_LAJE_CURTA if curta else H_LAJE))
 
-    nivel_barra: dict[str, int] = {b.id: N_LAJE for b in lajes}
+    nivel_barra: dict[str, int] = {b.id: n_laje for b in lajes}
     # vigas: uma linha por cadeia de mesma seção e mesma carga, no nível da seção
     cadeias_viga = []
     for cadeia in _cadeias(vigas, nos, lambda b: (num_secao[b.id], q(b))):
@@ -672,7 +696,7 @@ def montar(snap: ct.AnalysisSnapshot, pilares: list | None = None, apoios_laje: 
         if de_laje:
             if b.no_i in apoiados and b.no_j not in apoiados:      # da ponta da laje para o apoio, como o TQS grava
                 p0, p1 = p1, p0
-            d.linhas.append(Linha(N_RIGIDA_LAJE, p0, p1))
+            d.linhas.append(Linha(n_rigida_laje, p0, p1))
             d.textos.append(_texto_na_ponta(N_RIGIDA_LAJE, p0, p1, "S1M2", H_RIGIDA_LAJE))
         else:
             d.linhas.append(Linha(N_RIGIDA, p0, p1))
@@ -798,7 +822,26 @@ def desenho_do_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int =
     snap = grelha.carregada(projeto, edificio, pavimento_id, ocorrencia)
     pav = next((p for p in getattr(edificio, "pavimentos", []) if p.id == pavimento_id), None)
     nomes = {v.id: v.nome for v in getattr(pav, "vigas", []) or []}
-    return montar(snap, pilares_da_planta(edificio, pavimento_id, snap, ocorrencia), nomes_vigas=nomes)
+    d = montar(snap, pilares_da_planta(edificio, pavimento_id, snap, ocorrencia), nomes_vigas=nomes)
+    # GR.7: como o GRE####.DWG do TQS, um desenho só com as grelhas dos pisos auxiliares da planta, cada laje nos
+    # níveis do seu piso (`niveis_do_piso`); os pilares só uma vez
+    try:
+        niveis = grelha.niveis_da_planta(edificio, pavimento_id, ocorrencia)
+    except (StopIteration, AttributeError, TypeError):
+        niveis = [0]
+    for k in (n for n in niveis if n > 0):
+        juntar(d, montar(grelha.carregada(projeto, edificio, pavimento_id, ocorrencia, k), nomes_vigas=nomes,
+                         piso_auxiliar=k))
+    return d
+
+
+def juntar(d: DesenhoGrelha, outro: DesenhoGrelha) -> DesenhoGrelha:
+    """Acrescenta a `d` as entidades de `outro` (GR.7: a grelha de um piso auxiliar no desenho do pavimento)."""
+    d.linhas += outro.linhas
+    d.circulos += outro.circulos
+    d.textos += outro.textos
+    d.elipses += outro.elipses
+    return d
 
 
 # --- saídas ---------------------------------------------------------------------------------------------------------

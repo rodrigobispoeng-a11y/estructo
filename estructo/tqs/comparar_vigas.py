@@ -656,3 +656,50 @@ def linhas_csv(comparacoes: list[ComparacaoViga], planta: str = "") -> list[list
                           n(x.tqs), n(x.estructo), n(x.diferenca), n(x.diferenca_pct), x.situacao, x.criterio,
                           x.texto_tqs, x.texto_estructo])
     return saida
+
+
+GRUPOS_FOLGA_VARIANTE = ("Esforços", "Reações")
+
+
+def com_folga_da_variante(base: list[ComparacaoViga], variante: list[ComparacaoViga], motivo: str,
+                          grupos: tuple[str, ...] = GRUPOS_FOLGA_VARIANTE) -> int:
+    """D-2354 (Eng. Rodrigo, 16/12/2026): a folga de cada linha de `base` é |E(variante) − E(base)|, a mesma linha
+    (viga, vão, grupo, grandeza) numa rodada do Estructo com a gravação do TQS reproduzida (as cargas do .GRE com 3
+    casas em tf/m, `grelha_cargas_tres_casas_tqs`). Como a D-2353, a diferença que cabe na folga não conta, no
+    julgamento (somada ao limite) nem no placar. Troca as linhas em `base` (mesmas comparações); devolve quantas
+    linhas ganharam folga."""
+    import dataclasses
+    import re
+    outra = {(c.nome, ln.vao, ln.grupo, ln.grandeza): ln.estructo
+             for c in variante for ln in c.linhas if ln.grupo in grupos and ln.estructo is not None}
+    # «Mk máx/mín: maior diferença nos 13 pontos»: o ponto pior pode mudar entre as rodadas; a variante é lida no
+    # MESMO ponto da linha da base (a série do vão)
+    series = {(c.nome, s.vao): s for c in variante for s in c.series}
+    n = 0
+    for c in base:
+        for i, ln in enumerate(c.linhas):
+            if ln.grupo not in grupos or ln.estructo is None or ln.tqs is None:
+                continue
+            ev = outra.get((c.nome, ln.vao, ln.grupo, ln.grandeza))
+            pto = re.search(r"\(ponto (\d+)/12\)", ln.criterio)
+            if "maior diferença nos 13 pontos" in ln.grandeza and pto is not None:
+                sv = series.get((c.nome, ln.vao))
+                lista = (sv.m_max_est if "máx" in ln.grandeza else sv.m_min_est) if sv is not None else ()
+                k = int(pto.group(1))
+                if k < len(lista):
+                    ev = lista[k]
+            if ev is None:
+                continue
+            folga = abs(ev - ln.estructo)
+            if folga <= 1e-9:
+                continue
+            sit, crit = ln.situacao, ln.criterio
+            m = re.search(r"limite ±([\d,]+)", crit)
+            if sit == FORA and m is not None:
+                lim = float(m.group(1).replace(",", "."))
+                if abs(ln.estructo - ln.tqs) <= lim + folga + 1e-9:
+                    sit = OK
+            crit = f"{crit}; folga {motivo} " + f"{folga:.2f}".replace(".", ",") + " (D-2354)"
+            c.linhas[i] = dataclasses.replace(ln, situacao=sit, criterio=crit, folga=ln.folga + folga)
+            n += 1
+    return n

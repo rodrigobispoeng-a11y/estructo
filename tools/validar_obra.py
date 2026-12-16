@@ -29,6 +29,8 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 GRUPOS = ("formas", "grelhas", "portico", "vigas", "pilares", "fundacoes")
+GRUPOS_VIGAS = ("formas", "grelhas", "portico", "vigas")
+CRITERIO_TRES_CASAS = "grelha_cargas_tres_casas_tqs"      # D-2353/D-2354
 
 
 def _log(texto: str) -> None:
@@ -181,8 +183,43 @@ def comparar_lajes(projeto, edificio, r, csv_lajes: str) -> tuple[list, list[str
     return comps, avisos
 
 
+def folga_vigas_tres_casas(pasta_tqs, lido, fck_v, fck_p, projeto, comps_vigas, versao: str,
+                           processos: int) -> list[str]:
+    """D-2354 (Eng. Rodrigo, 16/12/2026): as vigas de novo com as cargas da grelha em 3 casas em tf/m, como o TQS grava
+    o .GRE (`grelha_cargas_tres_casas_tqs`); |E(3 casas) − E| de cada linha de esforço e reação vira folga
+    (`comparar_vigas.com_folga_da_variante`). Edifício importado de novo (mesmos ids), critérios da rodada + o das 3
+    casas; só os passos das vigas."""
+    from estructo import execucao_global as eg
+    from estructo.modelo import Criterio, Obra, Projeto
+    from estructo.tqs import comparar_vigas as cv
+    from estructo.tqs import edificio_pasta as ep
+    edificio, _av = ep.importar(lido, fck_v or 25.0, semente_ids=f"VI.10:{Path(pasta_tqs).name}",
+                                fck_vigas_por_planta=True)
+    if fck_p:
+        edificio.fck_pilares = fck_p
+    crits = [c for c in projeto.criterios if c.chave != CRITERIO_TRES_CASAS]   # mesmos ids: mesma semente
+    proj = Projeto(obra=Obra("folga 3 casas", autores=["Eng. Rodrigo"]), edificios=[edificio],
+                   criterios=[*crits, Criterio(CRITERIO_TRES_CASAS, True, "edifício", edificio.id)])
+    r = eg.executar(proj, edificio, GRUPOS_VIGAS, processos=processos)
+    variante = []
+    for planta in cv.plantas_com_resultados(pasta_tqs):
+        pav = _pavimento(edificio, planta)
+        proc = r.vigas.get(pav.id) if pav is not None else None
+        if proc is None:
+            continue
+        esforcos, relger, _a = cv.ler_planta(pasta_tqs, planta)
+        tev, _b = cv.ler_tev_planta(pasta_tqs, planta)
+        comps, _c = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=versao, tev=tev)
+        for c in comps:
+            c.nome = f"{planta} · {c.nome}"
+        variante += comps
+    n = cv.com_folga_da_variante(comps_vigas, variante, "do .GRE com 3 casas")
+    return [f"Vigas: folga do .GRE com 3 casas em {n} linhas (D-2354)"]
+
+
 def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, processos: int = 0,
-            lajes_tqs: str = "", criterios_extra: dict[str, float] | None = None) -> dict:
+            lajes_tqs: str = "", criterios_extra: dict[str, float] | None = None,
+            folga_tres_casas: bool = True) -> dict:
     from PySide6.QtWidgets import QApplication
     QApplication.instance() or QApplication([])
 
@@ -239,11 +276,18 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
     _log("comparando")
     t = time.perf_counter()
     areas, avisos, estab = comparar(pasta_tqs, edificio, r, versao)
+    tempos["comparar"] = time.perf_counter() - t
+    if folga_tres_casas and not any(c.chave == CRITERIO_TRES_CASAS and c.valor for c in projeto.criterios):
+        _log("vigas com o .GRE em 3 casas, para a folga (D-2354)")
+        t = time.perf_counter()
+        avisos += folga_vigas_tres_casas(pasta_tqs, lido, fck_v, fck_p, projeto, areas["Vigas"], versao, n)
+        tempos["folga 3 casas"] = time.perf_counter() - t
+    t = time.perf_counter()
     if lajes_tqs:
         _log("lajes (As/m calculado no pico, D-1884)")
         areas["Lajes"], av = comparar_lajes(projeto, edificio, r, lajes_tqs)
         avisos += av
-    tempos["comparar"] = time.perf_counter() - t
+    tempos["comparar"] += time.perf_counter() - t
     if aco:
         _log("aço por elemento (detalhe do TQS × armação do Estructo)")
         t = time.perf_counter()
@@ -281,9 +325,12 @@ def main(argv=None) -> int:
     ap.add_argument("--lajes-tqs", default="")
     ap.add_argument("--criterio", action="append", default=[], metavar="NOME=VALOR",
                     help="critério do edifício nesta rodada (repetível; sim/não como 1/0)")
+    ap.add_argument("--sem-folga-tres-casas", action="store_true",
+                    help="sem a 2ª rodada das vigas com o .GRE em 3 casas (folga da D-2354)")
     a = ap.parse_args(argv)
     extra = {k.strip(): float(v) for k, v in (c.split("=", 1) for c in a.criterio)}
-    n = validar(a.pasta_tqs, a.saida, a.rotulo, not a.sem_aco, a.processos, a.lajes_tqs, extra)
+    n = validar(a.pasta_tqs, a.saida, a.rotulo, not a.sem_aco, a.processos, a.lajes_tqs, extra,
+                not a.sem_folga_tres_casas)
     print(json.dumps(n, ensure_ascii=False, indent=1))
     return 0
 

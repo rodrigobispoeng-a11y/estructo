@@ -28,6 +28,7 @@ from collections.abc import Mapping
 from estructo import criterios as cr
 from estructo.analitico import combinacoes as cm
 from estructo.analitico import contrato as ct
+from estructo.analitico.solver import nucleo as nu
 from estructo.analitico.solver import snapshot as ss
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.normas import materiais_6118 as m6118
@@ -408,6 +409,7 @@ def _resolver_caminho(snap, c, projeto, edificio, armaduras, caminho: list, rela
     teto = dict(fatores)
     historia, total, calc, marcados = [], 0, None, {}
     etapas = len(caminho)
+    guardadas = (nu.MontagemGuardada(), nu.MontagemGuardada())     # RR.34: a mesma estrutura em todas as etapas
     for k, (lam, ck) in enumerate(caminho, start=1):
         # L.6m: o caso de cada etapa não precisa do hash (só o snapshot final, que volta no resultado, o leva), e a
         # inércia III das barras é a mesma em todas as etapas
@@ -419,7 +421,7 @@ def _resolver_caminho(snap, c, projeto, edificio, armaduras, caminho: list, rela
         # FL.1: o problema da etapa montado uma vez; a cada iteração só as barras com o fator mudado se refazem (o
         # resultado é o do `resolver_snapshot` do snapshot com os fatores, bit a bit). `novos` só lê das barras o id,
         # o material, o tipo e as cargas, iguais em `s0`
-        rc = ss.ResolucaoComTrocas(s0, c.nome)
+        rc = ss.ResolucaoComTrocas(s0, c.nome, guardadas=guardadas)
         trocadas, usados = {}, {}
         for it in range(1, MAX_ITERACOES + 1):
             por_id = None

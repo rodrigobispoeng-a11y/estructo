@@ -22,7 +22,6 @@ decisão do Eng. Rodrigo de 13/11/2026: o ELS das vigas é verificado na grelha 
 """
 from __future__ import annotations
 
-import copy
 import dataclasses
 from dataclasses import dataclass, field, replace
 from collections.abc import Mapping
@@ -168,16 +167,24 @@ def _caso_da_combinacao(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, hash
 _N_CAMPOS: dict = {}
 
 
+def _copia_simples(cls) -> bool:
+    """A classe sem cópia, estado ou slots próprios: `copy.copy` é o objeto novo com o mesmo __dict__."""
+    return not any(hasattr(cls, a) for a in ("__copy__", "__setstate__", "__slots__")) \
+        and cls.__reduce_ex__ is object.__reduce_ex__ and cls.__reduce__ is object.__reduce__
+
+
 def _barra_com_fator(b, base: dict, conjunto: str, fator: float):
     mods = tuple((k, (v[0], base[b.id] * fator, v[2], v[3]) if k == conjunto else v) for k, v in b.modificadores)
     # RR.35: a cópia rasa com os modificadores trocados é o `replace` (a barra não tem __post_init__), sem o custo de
     # montar o dataclass campo a campo a cada iteração
     n = _N_CAMPOS.get(type(b))
     if n is None:
-        n = _N_CAMPOS[type(b)] = len(dataclasses.fields(b))
+        n = _N_CAMPOS[type(b)] = len(dataclasses.fields(b)) if _copia_simples(type(b)) else -1
     if len(b.__dict__) != n:                                # algo guardado na barra além dos campos: o `replace`
         return replace(b, modificadores=mods)
-    nova = copy.copy(b)
+    # RR.38: a cópia rasa como a de `copy.copy` (objeto novo da classe com o mesmo __dict__), sem o __reduce_ex__
+    nova = object.__new__(type(b))
+    nova.__dict__.update(b.__dict__)
     object.__setattr__(nova, "modificadores", mods)
     return nova
 
@@ -338,7 +345,8 @@ class _Preparo:
     avisos: list
 
 
-def _preparar(snap, c, projeto, edificio, armaduras) -> _Preparo:
+def _preparar(snap, c, projeto, edificio, armaduras, hash_: bool = True) -> _Preparo:
+    """`hash_` (RR.38): False quando ninguém lê o hash de `s0` (o caminho incremental faz o do snapshot final)."""
     armaduras = armaduras or {}
 
     def crit(chave):
@@ -347,7 +355,7 @@ def _preparar(snap, c, projeto, edificio, armaduras) -> _Preparo:
         raise ValueError(f"{c.nome}: a rigidez de Branson é de serviço; use uma combinação de ELS")
     taxa, dist = crit("grelha_nl_taxa_minima"), crit("grelha_nl_distancia_armadura")
     taxa_laje = crit("grelha_nl_taxa_minima_lajes")
-    s0 = _caso_da_combinacao(snap, c)
+    s0 = _caso_da_combinacao(snap, c, hash_=hash_)
     conjunto = s0.casos[0].conjunto_id
     secoes = {s.id: s for s in s0.secoes}
     materiais = {m.id: m for m in s0.materiais}
@@ -497,7 +505,8 @@ def _resolver_caminho(snap, c, projeto, edificio, armaduras, caminho: list, rela
     if not 0.0 < relaxacao <= 1.0:
         raise ValueError("a relaxação deve ficar entre 0 e 1")
     snap = com_fluencia(snap, fluencia)
-    pr = _preparar(snap, c, projeto, edificio, armaduras or {})
+    # RR.38: o hash do caso não entra em conta nenhuma (o texto canônico não leva o hash; o snapshot final faz o dele)
+    pr = _preparar(snap, c, projeto, edificio, armaduras or {}, hash_=False)
     conjunto, alvo, base, avisos = pr.conjunto, pr.alvo, pr.base, pr.avisos
     fatores = {bid: 1.0 for bid in alvo}
     teto = dict(fatores)

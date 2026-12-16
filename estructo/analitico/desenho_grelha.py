@@ -71,6 +71,7 @@ NIVEIS: dict[int, tuple[str, int]] = {
     236: ("Apoios elásticos das lajes", 9),
     237: ("Barras rígidas das lajes", 2),
     238: ("Trechos plastificados das lajes (I40)", 1),
+    240: ("Contorno livre das lajes (balanço)", 11),   # GR.8: «Nível de laje em balanço» do PARGRE, cor 11
 }
 # GR.7: lajes dos pisos auxiliares. Configuração do editor de grelhas do TQS (C:\TQSW\SUPORTE\FORMAS\PARGRE.DAT, lida
 # só para leitura em 16/12/2026): as barras de laje do piso auxiliar k (1 a 11) vão ao nível 50 + k, as rígidas
@@ -101,6 +102,7 @@ N_CONCENTRADA = 234                # GR.3: o bloco $CE e o texto «CE…» das c
 H_CONCENTRADA = 0.025
 ESCALA_CE = (0.05, 0.10)           # o $CE entra com escala (.05; .10): os círculos viram elipses
 CE_TEXTO_ACIMA = 0.0125            # o texto «CE…» começa .0125 acima do ponto da carga
+N_BALANCO = 240                    # GR.8: lados livres do contorno das lajes (`grelha.bordas_livres`)
 N_LAJE_CURTA = 238                 # GR.2: o trecho de 1 cm «I40» da laje junto da viga (linha no 238, texto no 233)
 H_LAJE_CURTA = 0.01 / 39           # 0,00025641: o texto do trecho de 1 cm, medido no GRE0004.DWG
 COMPRIMENTO_CURTA = 0.02           # barra de laje plastificada até este comprimento vai no nível 238
@@ -316,6 +318,9 @@ def _forma_no_gre(s: ct.SecaoAnalitica) -> tuple:
     aba (a V7 do edifício-exemplo, aba à esquerda, e a V4, aba à direita, ambas bf .5138, têm a seção 9 no FOR0004.GRE);
     nas outras, a forma e as medidas."""
     dims = dict(s.dimensoes)
+    if s.forma == "T" and "bw" in dims and abs(s.area - dims["bw"] * dims.get("h", 0.0)) < 1e-9:
+        # D-2326b: a T só da alma (mesa só na flexão) é retangular no .GRE
+        return ("Retangular", (("b", round(dims["bw"], 4)), ("h", round(dims.get("h", 0.0), 4))))
     if s.forma == "T" and "bw" in dims:
         bf = dims["bw"] + dims.get("b_esq", 0.0) + dims.get("b_dir", 0.0) + dims.get("bf", 0.0)
         hf = max(dims.get("hf_esq", 0.0), dims.get("hf_dir", 0.0), dims.get("hf", 0.0))
@@ -832,6 +837,10 @@ def desenho_do_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int =
     for k in (n for n in niveis if n > 0):
         juntar(d, montar(grelha.carregada(projeto, edificio, pavimento_id, ocorrencia, k), nomes_vigas=nomes,
                          piso_auxiliar=k))
+    # GR.8: o contorno livre das lajes de cada piso (o que não corre sobre viga) no nível 240, como o TQS
+    for k in niveis:
+        for a, b in grelha.bordas_livres(projeto, edificio, pavimento_id, ocorrencia, k):
+            d.linhas.append(Linha(N_BALANCO, a, b))
     return d
 
 

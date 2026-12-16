@@ -275,7 +275,8 @@ class TelaInicialMixin:
         return inicio is not None and shiboken6.isValid(inicio) and inicio.isVisible()
 
     def _plantas_podem_ser_desenhadas(self) -> bool:
-        """M2a: o Início está à vista, ou o mouse está parado e sem botão apertado há `PARADA_PARA_PLANTA_S`. O relógio
+        """M2a: o Início está à vista, ou o mouse está parado e sem botão apertado há `PARADA_PARA_PLANTA_S` (e, com os
+        avisos de entrada da `prioridade_tela`, sem tecla nem roda há esse tempo, IU.F127). O relógio
         da parada volta a zero a cada pedido de miniatura (a troca de pavimento) e a cada movimento do mouse visto
         aqui. Sem filtro de eventos na aplicação: ele passaria cada evento do Qt pelo Python."""
         if self._inicio_a_vista():
@@ -285,6 +286,11 @@ class TelaInicialMixin:
         posicao = QCursor.pos()
         if posicao != getattr(self, "_cursor_da_parada", None) or QApplication.mouseButtons() != Qt.MouseButton.NoButton:
             self._cursor_da_parada, self._parada_desde = posicao, agora
+            return False
+        # IU.F127: o teclado também conta como uso (Delete com o mouse parado: o 3D do Início não entra logo depois)
+        from estructo import prioridade
+        sem_entrada = prioridade.segundos_sem_entrada()
+        if sem_entrada is not None and sem_entrada < self.PARADA_PARA_PLANTA_S:
             return False
         return agora - getattr(self, "_parada_desde", agora) >= self.PARADA_PARA_PLANTA_S
 
@@ -303,6 +309,14 @@ class TelaInicialMixin:
                 continue
         return saida
 
+    def _edificios_com_3d_atrasado(self) -> set:
+        """IU.F127: ids dos edifícios cuja vista 3D escondida guarda diferenças ainda não aplicadas."""
+        try:
+            return {v.cena.edificio.id for v in self._vistas_3d()
+                    if getattr(v, "_difs_escondida", None) and v.cena.edificio is not None}
+        except AttributeError:          # janela sem vistas 3D (testes da tela inicial)
+            return set()
+
     def _desenhar_miniatura_pedida(self) -> None:
         from estructo_ui.principal import miniaturas_modelo as mm
         desenhando = getattr(self, "_desenho_3d", None) is not None    # IU.F42: um 3D sendo desenhado noutra linha
@@ -316,7 +330,12 @@ class TelaInicialMixin:
         # com um 3D em curso, as plantas (linha da interface) seguem na ordem; os outros 3D esperam a vez
         plantas_agora = self._plantas_podem_ser_desenhadas()
         em_edicao = self._plantas_em_edicao() if plantas_agora and not self._inicio_a_vista() else ()
+        # IU.F127 (16/12/2026): o 3D do edifício com diferenças guardadas na vista escondida do Início espera como as
+        # plantas (Início à vista ou máquina parada): pô-la em dia logo depois do comando refazia no 3D, na linha da
+        # tela, o que o comando mudou (apagar a V423 do LAZER da OBRA-7: +150 ms antes de a tela voltar)
+        atrasados = set() if plantas_agora else self._edificios_com_3d_atrasado()
         proxima = next((o for o in pedidas if not (desenhando and o[0] == "edificio")
+                        and (o[0] != "edificio" or o[1] not in atrasados)
                         and (o[0] != "pavimento" or (plantas_agora and o[1:] not in em_edicao))), None)
         if proxima is None:
             if desenhando:
@@ -340,8 +359,8 @@ class TelaInicialMixin:
                     # para outra linha; a OBRA-7 parava a tela ~0,7 s a cada salvar com mudança
                     pronta = next((v for v in self._vistas_3d() if v.cena.edificio is e), None)
                     if pronta is not None:
-                        pronta.em_dia()              # a do Início pode ter diferenças guardadas (escondida)
-                        if pronta.cena.recorte_pendente() or pronta.renderer.malhas_pendentes():
+                        # a do Início pode ter diferenças guardadas (escondida): uma por volta (IU.F127)
+                        if pronta.em_dia_um_passo() or pronta.cena.recorte_pendente() or pronta.renderer.malhas_pendentes():
                             # MS.4 (11/12/2026): a vista ainda monta a cena ou as malhas noutra linha; a miniatura
                             # espera a vez (pegar agora seguraria a tela até a conta acabar)
                             pedidas.insert(0, origem)

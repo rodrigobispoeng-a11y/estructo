@@ -167,6 +167,28 @@ def _interp(xs, ys, x: float) -> float:
     return ys[i] + (ys[i + 1] - ys[i]) * (x - x0) / (x1 - x0)
 
 
+def _no_ponto(esforco, x: float, nome: str, maior: bool) -> float | None:
+    """VI.11z18: o máximo (ou o mínimo) de «m» ou «v» entre as combinações ELU no ponto x, cada uma interpolada no
+    próprio diagrama; None sem diagramas."""
+    from estructo.vigas.esforcos import ELU
+    diags = esforco.do_tipo(ELU) if esforco is not None else []
+    if not diags:
+        return None
+    vals = [d.valor(nome, x, "dir") for d in diags]
+    return max(vals) if maior else min(vals)
+
+
+def _envoltoria_do_esforco(esforco, env) -> bool:
+    """A envoltória do dimensionamento é a das combinações ELU do esforço (mesmas estações e valores)?"""
+    from estructo.vigas.esforcos import ELU
+    try:
+        e = esforco.envoltoria(ELU)
+    except (AttributeError, ValueError):
+        return False
+    return (len(e.x) == len(env.x) and all(abs(a - b) <= 1e-9 for a, b in zip(e.x, env.x))
+            and all(abs(a - b) <= 1e-6 * max(1.0, abs(b)) for a, b in zip(e.m_max + e.m_min, env.m_max + env.m_min)))
+
+
 def _inverter_vao(v: VaoEsforcosTQS, numero: int) -> VaoEsforcosTQS:
     """O vão visto do outro sentido: pontos ao contrário, momentos iguais, cortantes com o sinal trocado."""
     return VaoEsforcosTQS(numero, v.comprimento, v.b, v.h, tuple(-q for q in reversed(v.q_max)),
@@ -196,7 +218,23 @@ def _trecho_eixo(vao, xs=()) -> tuple[float, float]:
     a = 0.5 * (vao.apoio_esq.s0 + vao.apoio_esq.s1) if vao.apoio_esq is not None else vao.s0
     b = 0.5 * (vao.apoio_dir.s0 + vao.apoio_dir.s1) if vao.apoio_dir is not None else vao.s1
     pa, pb = _pontas_rigidas(xs, vao.apoio_esq), _pontas_rigidas(xs, vao.apoio_dir)
-    return (pa[1] if pa else a), (pb[0] if pb else b)
+    a = pa[1] if pa else _ponta_extrema(xs, vao.apoio_esq, a)
+    b = pb[0] if pb else _ponta_extrema(xs, vao.apoio_dir, b)
+    return a, b
+
+
+def _ponta_extrema(xs, apoio, eixo: float) -> float:
+    """VI.11z16: no apoio extremo o diagrama termina na ponta do trecho rígido (face − 0,3·h), do lado do vão, sem
+    estação do outro lado; é o eixo efetivo do TQS (NBR 6118:2023, 14.6.2.4: a = menor de t/2 e 0,3·h). Sem essa
+    ponta (estação no eixo, ou a 1ª estação do lado de fora do eixo), o eixo do pilar, como antes."""
+    if apoio is None or not xs:
+        return eixo
+    tol = 1e-6
+    if apoio.s0 - tol <= xs[0] and eixo + tol < xs[0] <= apoio.s1 + tol:      # começa no pilar, depois do eixo
+        return xs[0]
+    if eixo - tol > xs[-1] >= apoio.s0 - tol and xs[-1] <= apoio.s1 + tol:    # termina no pilar, antes do eixo
+        return xs[-1]
+    return eixo
 
 
 def _reacoes_estructo(vp, gama_f: float) -> dict[str, tuple[float, float]]:
@@ -336,10 +374,16 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
                 serie.m_min_est, serie.m_max_est = _j(env.m_min, True), _j(env.m_max, False)
                 serie.v_min_est, serie.v_max_est = _j(env.v_min, True), _j(env.v_max, False)
             else:
-                serie.m_min_est = tuple(_interp(xs, env.m_min, s) / gama_f for s in pos)
-                serie.m_max_est = tuple(_interp(xs, env.m_max, s) / gama_f for s in pos)
-                serie.v_min_est = tuple(_interp(xs, env.v_min, s) / gama_f for s in pos)
-                serie.v_max_est = tuple(_interp(xs, env.v_max, s) / gama_f for s in pos)
+                # VI.11z18: como a VGESFS/TEV, o máximo e o mínimo das combinações no próprio ponto; a envoltória
+                # interpolada entre estações fica acima do máximo onde as combinações se cruzam (é convexa)
+                # (só quando a envoltória do dimensionamento é a das combinações do esforço guardado)
+                esf = vp.esforco if _envoltoria_do_esforco(vp.esforco, env) else None
+
+                def _p(ys, nome, maior):
+                    return tuple((v if (v := _no_ponto(esf, s, nome, maior)) is not None
+                                  else _interp(xs, ys, s)) / gama_f for s in pos)
+                serie.m_min_est, serie.m_max_est = _p(env.m_min, "m", False), _p(env.m_max, "m", True)
+                serie.v_min_est, serie.v_max_est = _p(env.v_min, "v", False), _p(env.v_max, "v", True)
         c.series.append(serie)
         vtev = vao_tev_correspondente(tv, vt) if tv is not None else None
         if vtev is not None and vtev.series.get("NMX") and vtev.series.get("NMN"):

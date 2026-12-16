@@ -1006,7 +1006,8 @@ class Resolvido:
     def resultado(self) -> Resultado:
         n, u, reacoes = self.n, self.u, self.reacoes
         return Resultado([tuple(u[6 * k:6 * k + 6]) for k in range(n)],
-                         [tuple(reacoes[6 * k:6 * k + 6]) for k in range(n)], self.esforcos, self.locais, self.metodo,
+                         [tuple(reacoes[6 * k:6 * k + 6]) for k in range(n)], self.esforcos,
+                         _locais_prontos(self.locais), self.metodo,
                          [c.esforcos(c.t @ u[c.gl]) for c in self._cascas])
 
 
@@ -1063,10 +1064,23 @@ def _esforcos_dos_elementos(dados: list, u: np.ndarray) -> tuple[list, list]:
         u_nos = u[gl]
         ul = np.matmul(t, u_nos[:, :, None])[:, :, 0]
         es = np.matmul(kl, ul[:, :, None])[:, :, 0] - f
-        for k, a, b in zip(lote, ul, es):
-            locais[k] = tuple(a)
+        for k, b in zip(lote, es):
             esforcos[k] = tuple(b)
+        # RR.36 (16/12/2026): os deslocamentos locais do lote viram tuplas só quando lidos (`_locais_prontos`); a
+        # grelha não linear só os lê na iteração que fecha a etapa
+        return esforcos, (locais, lote, ul)
     return esforcos, locais
+
+
+def _locais_prontos(locais) -> list:
+    """A lista dos deslocamentos locais de `_esforcos_dos_elementos`, com as tuplas do lote feitas (as mesmas de
+    `tuple(ul[i])`)."""
+    if isinstance(locais, tuple):
+        lista, lote, ul = locais
+        for k, a in zip(lote, ul):
+            lista[k] = tuple(a)
+        return lista
+    return locais
 
 
 _PILHAS = threading.local()

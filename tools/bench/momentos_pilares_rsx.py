@@ -43,7 +43,9 @@ def portico(pasta: str):
                       criterios=ep.criterios_do_tqs(lido, edificio))
     p = pm.portico_resolvido(projeto, edificio, "diagnóstico")
     snap, res = getattr(p, "vtn", None) or (p[0], p[1])
-    return {"snap": snap, "res": res, "nomes": {x.id: x.nome for x in edificio.pilares}}
+    # o principal ao lado (os casos de vento do TQS, 5 a 8, são do pórtico principal)
+    return {"snap": snap, "res": res, "snap_principal": p[0], "res_principal": p[1],
+            "nomes": {x.id: x.nome for x in edificio.pilares}}
 
 
 def main() -> None:

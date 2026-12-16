@@ -429,10 +429,12 @@ def _resolver_caminho(snap, c, projeto, edificio, armaduras, caminho: list, rela
                         por_id = {b.id: b for b in s0.barras}
                     trocadas[bid] = _barra_com_fator(por_id[bid], base, conjunto, f)
                     usados[bid] = f
-            res = rc.resolver(trocadas)
+            # RR.33: a iteração só lê os esforços das barras; o resultado inteiro sai só na que fecha a etapa
+            res = rc.resolver(trocadas, parcial=True)
             novos = {b: min(v, teto[b]) for b, v in calc.novos(s0, res).items()}
             r = {b: novos[b] - fatores[b] for b in novos}
             if max((abs(v) for v in r.values()), default=0.0) < TOL_FATOR:
+                res = res.completo()
                 break
             if r_ant is not None:                                    # Aitken (Irons e Tuck), ver a docstring
                 dr = {b: r[b] - r_ant[b] for b in r}

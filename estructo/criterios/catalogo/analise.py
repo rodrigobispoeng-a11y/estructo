@@ -69,6 +69,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "com ψ0 (sim, como o TQS; não, também sem as variáveis favoráveis, NBR 8681 5.1.3.1)",
                       "Análise global", True, 0.0, 0.0, "adimensional", "NBR 8681:2003 5.1.3.1; D-2236 (padrão como o TQS)",
                       ("escritório", "edifício"), ("combinações de ações", "estabilidade global (γz)"), tipo="sim/não"),
+    # VI.11z19 (D-2351): no FOR0001.POR do TQS V26 (obra-padrão, casos 5 a 8) a meia faixa de vento abaixo do 1º piso
+    # entra no nó do 1º piso (z = 3: 38,49 = 25,67 + 12,84 kN no 90°) e nada no pé dos pilares; o S.11e3c (D-366) a punha
+    # no pé dos lances, onde passa direto à reação
+    DefinicaoCriterio("vento_base_no_primeiro_piso", "Vento: a meia faixa abaixo do 1º piso entra no 1º piso (sim, como "
+                      "o TQS; não, no pé dos pilares, direto à reação)",
+                      "Análise global", True, 0.0, 0.0, "adimensional", "NBR 6123:2023; D-2351 (padrão como o TQS)",
+                      ("escritório", "edifício"), ("análise global (esforços)", "estabilidade global (γz)"), tipo="sim/não"),
     DefinicaoCriterio("desaprumo_regra_30", "Desaprumo: regra de 30 % entre o vento e o desaprumo por direção (1 sim, 0 não)",
                       "Análise global", 1.0, 0.0, 1.0, "adimensional", "11.3.3.4.1 (D-376)", ("escritório", "edifício"),
                       ("estabilidade global (γz)", "efeitos de 2ª ordem")),
@@ -1250,6 +1257,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "gama_z_nos_fixos": ("Análise",),
     "analise_desaprumo_reducao_prumadas": ("Análise",),
     "desaprumo_no_portico": ("Análise",),
+    "vento_base_no_primeiro_piso": ("Análise",),
     "desaprumo_regra_30": ("Análise",),
     "cargas_viga_sem_carga_no_rigido": ("Análise", "Vigas"),
     "cargas_laje_pela_malha": ("Análise", "Lajes"),

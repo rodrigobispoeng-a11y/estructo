@@ -62,8 +62,21 @@ class TextoCad(QGraphicsSimpleTextItem):
         return QRectF(0.0, base - cap, largura, self.linha_de_base() - base + cap)
 
     _caixa_guardada: tuple | None = None
+    # IU.F128 (16/12/2026, cortar os tempos do modelador): a caixa pronta, sem conferir o texto e a fonte a cada pedido;
+    # `setText`/`setFont` (só chamados pelo Python) a esquecem. O Qt pede a caixa de cada texto várias vezes por pintura
+    # (~1.200 pedidos na pintura da 2ª etapa do LAZER da OBRA-7, ~4.400 na tela inteira) e cada conferência lia o texto e
+    # a fonte do item (~3 µs). A mesma caixa.
+    _caixa_pronta: QRectF | None = None
 
     def boundingRect(self) -> QRectF:
+        pronta = self._caixa_pronta
+        if pronta is not None:
+            return QRectF(pronta)
+        caixa = self._caixa_conferida()
+        self._caixa_pronta = QRectF(caixa)
+        return caixa
+
+    def _caixa_conferida(self) -> QRectF:
         # MS.4 (11/12/2026, modelador sem travar): o Qt pede a caixa várias vezes por item (índice da cena, pintura,
         # tirar da cena); a conta da largura pelos traços (~60 µs) fica guardada no item pelo texto e pela fonte
         texto, fonte = self.text(), self.font()
@@ -95,11 +108,17 @@ class TextoCad(QGraphicsSimpleTextItem):
 
     def setText(self, texto) -> None:  # noqa: N802 (nome do Qt)
         self._pintura = None
+        self._caixa_pronta = None
         super().setText(texto)
 
     def setFont(self, fonte) -> None:  # noqa: N802 (nome do Qt)
         self._pintura = None
+        self._caixa_pronta = None
         super().setFont(fonte)
+
+    def setBrush(self, pincel) -> None:  # noqa: N802 (nome do Qt)
+        self._caneta_pronta = None              # IU.F128: a cor da caneta dos traços é a do pincel
+        super().setBrush(pincel)
 
     def _da_pintura(self) -> tuple:
         centrar = getattr(self, "centrar_linhas", False)
@@ -113,12 +132,24 @@ class TextoCad(QGraphicsSimpleTextItem):
             self._pintura = p
         return p
 
+    # IU.F128: a caneta pronta para estes traços (o tuple da pintura) e esta espessura; o pincel novo (`setBrush`) a
+    # esquece. A pintura não lê mais a cor do pincel a cada vez. A mesma caneta.
+    _caneta_pronta: tuple | None = None
+
     def paint(self, painter, option, widget=None) -> None:
         p = self._da_pintura()
         if not p[1]:
             super().paint(painter, option, widget)
             return
-        cap = p[2]
+        pronta = self._caneta_pronta
+        if pronta is None or pronta[0] is not p or pronta[1] is not self.espessura_papel:
+            pronta = self._caneta_pronta = (p, self.espessura_papel, self._caneta_dos_tracos(p[2]))
+        painter.setPen(pronta[2])
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        for poligono in p[3]:
+            painter.drawPolyline(poligono)
+
+    def _caneta_dos_tracos(self, cap: float) -> QPen:
         chave = (self.brush().color().rgba(), self.espessura_papel, cap)
         guardada = self._caneta_guardada
         if guardada is not None and guardada[0] == chave:
@@ -133,10 +164,7 @@ class TextoCad(QGraphicsSimpleTextItem):
             caneta.setCapStyle(Qt.PenCapStyle.RoundCap)
             caneta.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             self._caneta_guardada = (chave, caneta)
-        painter.setPen(caneta)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        for poligono in p[3]:
-            painter.drawPolyline(poligono)
+        return caneta
 
     _tracos_guardados: tuple | None = None
 

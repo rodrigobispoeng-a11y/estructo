@@ -79,6 +79,46 @@ def test_cena_em_bloco_igual_a_componente(grelha):
             assert (cena.maximo, cena.minimo) == (max(vals), min(vals))
 
 
+def test_atores_pelos_vetores_iguais_aos_pelos_pontos(grelha):
+    """VE.9: os atores feitos pelos vetores da cena (e pela estrutura guardada das barras, na 2ª vez) × os feitos pelos
+    `PontoDiagrama` (oráculo: o caminho de antes, a mesma cena com `vetores = None`): os mesmos arrays em todos os
+    atores, em esforço e em deslocamento, com hachuras, cores e valores."""
+    from dataclasses import replace
+
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+
+    from estructo.analitico import visualizador_grelha as vg
+    from estructo_ui.janelas import visualizador_esforcos as vz
+    snap, res, combs, _av = grelha
+    av = ve.avaliador(snap, res)
+
+    def arrays(atores):
+        saida = {}
+        for nome, lista in atores.items():
+            for i, a in enumerate(lista):
+                m = a.GetMapper()
+                poly = m.GetInput() if hasattr(m, "GetInput") and m.GetInput() is not None else None
+                if poly is None:
+                    continue
+                pd = poly.GetPointData()
+                partes = [vtk_to_numpy(poly.GetPoints().GetData()).tobytes()] if poly.GetPoints() else []
+                for celulas in (poly.GetLines(), poly.GetPolys()):
+                    partes.append(vtk_to_numpy(celulas.GetConnectivityArray()).tobytes())
+                for k in range(pd.GetNumberOfArrays()):
+                    partes.append(vtk_to_numpy(pd.GetArray(k)).tobytes())
+                saida[(nome, i)] = partes
+        return saida
+    for c in (combs[0], vg.envoltorias(combs)[0]):
+        for g in ("My", "D"):
+            cena = ve.cena(snap, res, c, g, divisoes=5, avaliador=av)
+            assert cena.vetores is not None
+            pelos_pontos = replace(cena, vetores=None)
+            esperado = arrays(vz.atores_diagramas(pelos_pontos, 0.7))
+            assert esperado
+            for _vez in range(2):                      # a 2ª pela estrutura guardada
+                assert arrays(vz.atores_diagramas(cena, 0.7)) == esperado
+
+
 def test_selecao_e_transparencia_nao_refazem_os_diagramas(grelha, monkeypatch):
     """VE.2: o clique troca só o ator da seleção; o deslizante só a opacidade do cheio."""
     from estructo_ui.janelas import visualizador_esforcos as vz
@@ -440,3 +480,25 @@ def test_pontos_das_estacoes_iguais_a_um_a_um(grelha):
         ests = cm.estacoes(snap, b.id, 7)
         assert cm.pontos_das_estacoes(snap, b.id, ests) == \
             [tuple(float(v) for v in cm.ponto_da_estacao(snap, e)) for e in ests]
+
+
+def test_rotulos_saem_enquanto_a_camera_anda(grelha):
+    """VE.7: com a câmera andando (roda do mouse), os rótulos de valores saem da tela; voltam quando ela para."""
+    from estructo.analitico import vista as va
+    from estructo_ui.janelas import visualizador_esforcos as vz
+    from test_global_rapido_pg23 import _caso_duas_plantas
+    proj, ed = _caso_duas_plantas()
+    pav_id = next(c for _r, c in va.modelos_do_edificio(ed) if c and not va.chave_da_grelha(c)[1])
+    j = vz.VisualizadorEsforcos(proj, ed, pav_id, "My", resolver=lambda *_a: grelha, em_segundo_plano=False)
+    try:
+        v = j.vista
+        rotulos = v._atores_de_rotulos()
+        assert rotulos and all(a.GetVisibility() for a in rotulos)
+        v._zoom_no_cursor(100, 100, 1.1)
+        assert not any(a.GetVisibility() for a in rotulos)
+        assert v._relogio_rotulos.isActive()
+        v._relogio_rotulos.stop()
+        v._rotulos_voltam()
+        assert all(a.GetVisibility() for a in rotulos) and v._rotulos_escondidos == ()
+    finally:
+        j.close()

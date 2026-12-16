@@ -414,6 +414,7 @@ class CenaPlanta(QGraphicsScene):
     por partes sabe quais itens são de cada figura e tira os que não ficam (o `clear` do Qt tirava tudo)."""
 
     placa = None        # M1c (ADR-0018): a `CenaNaPlaca` que acompanha esta cena, com a placa de vídeo ligada
+    cubetas = None      # IU.F131: as cubetas pintadas juntas por laje (`cubetas_juntas.EstadoCubetas`)
 
     def __init__(self, pai=None) -> None:
         super().__init__(pai)
@@ -428,6 +429,8 @@ class CenaPlanta(QGraphicsScene):
             gravados.append(item)
 
     def removeItem(self, item) -> None:  # noqa: N802 (nome do Qt)
+        if self.cubetas is not None:
+            self.cubetas.tirado(item)
         placa = self.placa
         if placa is None:
             super().removeItem(item)
@@ -451,6 +454,7 @@ class CenaPlanta(QGraphicsScene):
     def clear(self) -> None:  # noqa: D102
         if self.placa is not None:
             self.placa.refazer_tudo()
+        self.cubetas = None                     # IU.F131: as cubetas saem com a cena
         super().clear()
 
 

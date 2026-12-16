@@ -24,6 +24,7 @@ apresentação do projeto (tf, tf·m; deslocamentos em cm). Faixa de aviso: resu
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor
@@ -120,6 +121,16 @@ def apresentar(valor: float, grandeza: str) -> tuple[float, str]:
         return valor * 100.0, "cm"
     u = un.unidade_de_apresentacao(fisica)
     return un.de_interna(valor, fisica, u), u
+
+
+def _apresentar_vetor(valores, grandeza: str):
+    """VE.3: `apresentar` de muitos valores (numpy), com a mesma conta de cada um (× 100 ou ÷ fator)."""
+    import numpy as np
+    v = np.asarray(valores, dtype=np.float64)
+    fisica = ve.GRANDEZAS[grandeza][3]
+    if fisica == "comprimento":
+        return v * 100.0
+    return v / un.grandeza(fisica).fator(un.unidade_de_apresentacao(fisica))
 
 
 def apresentar_fisica(valor: float, fisica: str) -> tuple[float, str]:
@@ -305,7 +316,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     (valor interno → (valor, unidade) da tela) servem a outras cenas no mesmo formato (a análise da cortina, P.6h9);
     sem eles, os do pórtico (`ve.GRANDEZAS`, `apresentar`)."""
     apresentar_ = conversor or apresentar
-    from vtkmodules.vtkCommonCore import vtkDoubleArray, vtkPoints, vtkStringArray, vtkIntArray
+    from vtkmodules.vtkCommonCore import vtkIntArray, vtkPoints, vtkStringArray
     from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
     from vtkmodules.vtkRenderingCore import vtkActor, vtkActor2D, vtkPolyDataMapper
     from vtkmodules.vtkRenderingLabel import vtkLabelPlacementMapper, vtkPointSetToLabelHierarchy
@@ -317,95 +328,175 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     legenda = ve.legenda_escala(escala_cor, lo, hi)
     lut = tabela_de_cores(legenda, lo, hi)
 
-    def cor_de(v, laje=False):
+    def cores_de(vs, lajes):
+        """VE.1: as cores de muitos valores de uma vez (idênticas às de `ve.cor_tqs`/`ve.cor_escala` valor a valor)."""
         if escala_cor == "tqs":
-            return ve.cor_tqs(v, lo, hi, legenda, laje=laje)
-        return ve.cor_escala(escala_cor, v, lo, hi, legenda)
-    cores_faixa = vtkDoubleArray()                  # a cor da faixa de cada ponto, acesa, em degraus como no TQS
-    cores_faixa.SetNumberOfComponents(3)
-    cores_faixa.SetName("faixa")
+            return ve.cores_tqs(vs, lo, hi, legenda, laje=lajes)
+        return ve.cores_escala(escala_cor, vs, lo, hi, legenda)
 
-    pts, polis, linhas = vtkPoints(), vtkCellArray(), vtkCellArray()
-    esc = vtkDoubleArray()
-    esc.SetName("valor")
-    cores_sinal = vtkDoubleArray()
-    cores_sinal.SetNumberOfComponents(3)
-    cores_sinal.SetName("sinal")
+    import numpy as np
+    from vtkmodules.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
+
+    # VE.1/VE.3 (16/12/2026): pontos, valores, células e hachuras montados em bloco (numpy) e entregues ao VTK de uma
+    # vez; a cor de todos os pontos sai de uma conta só. Mesmos pontos, na mesma ordem, com as mesmas contas (o
+    # desenho é o mesmo de antes, conferido atores a atores: `tools/bench/igual_diagramas.py`). Ordem dos pontos, por
+    # barra: a linha do diagrama (topo) e, fora da deformada, o eixo (base).
     rot_pts, rot_txt, rot_pri = vtkPoints(), vtkStringArray(), vtkIntArray()
     rot_txt.SetName("rotulos")
     rot_pri.SetName("prioridade")
-    sel_pts, sel_lin = vtkPoints(), vtkCellArray()
-    eixos = vtkCellArray()                          # o eixo da barra, pintado pelo valor (como no TQS com gradiente)
-    eixos_laje = vtkCellArray()                     # o eixo das barras de laje (malha da grelha, mais fino)
-    hach_pts, hach_lin = vtkPoints(), vtkCellArray()  # linhas de discretização (hachuras) do diagrama
-    hach_cor = vtkDoubleArray()
-    hach_cor.SetNumberOfComponents(3)
     vmax = max(abs(cena.maximo), abs(cena.minimo)) or 1.0
 
-    def ponto(p, v, laje=False):
-        i = pts.InsertNextPoint(*p)
-        esc.InsertNextValue(v)
-        cores_faixa.InsertNextTuple3(*cor_de(v, laje))
-        cores_sinal.InsertNextTuple3(*(COR_POSITIVO if v >= 0 else COR_NEGATIVO))
-        return i
+    diags = list(cena.diagramas.values())
+    m_b = np.fromiter((len(d.pontos) for d in diags), dtype=np.int64, count=len(diags))
+    todos = [p for d in diags for p in d.pontos]
+    n_est = len(todos)
+    o_b = np.zeros(len(diags), dtype=np.int64)              # 1ª estação de cada barra na fila
+    if len(diags):
+        np.cumsum(m_b[:-1], out=o_b[1:])
+    base = np.array([p.base for p in todos], dtype=np.float64).reshape(-1, 3)
+    bruto = [p.valor for p in todos]
+    if conversor is None and cena.grandeza in ve.GRANDEZAS:
+        vals_np = _apresentar_vetor(bruto, cena.grandeza)
+        vals = vals_np.tolist()
+    else:
+        vals = [apresentar_(v, cena.grandeza)[0] for v in bruto]
+        vals_np = np.asarray(vals, dtype=np.float64)
+    # a linha do diagrama (`Diagrama3D.desenho`): base + valor·escala·direção, ou base + escala·deslocado
+    com_desl = np.fromiter((p.deslocado is not None for p in todos), dtype=bool, count=n_est)
+    desenho_np = np.empty((n_est, 3), dtype=np.float64)
+    if (~com_desl).any():
+        sem = ~com_desl
+        dire = np.array([p.direcao for p, s_ in zip(todos, sem) if s_], dtype=np.float64).reshape(-1, 3)
+        valor_bruto = np.array([v for v, s_ in zip(bruto, sem) if s_], dtype=np.float64)
+        desenho_np[sem] = base[sem] + (valor_bruto * escala)[:, None] * dire
+    if com_desl.any():
+        desl = np.array([p.deslocado for p, s_ in zip(todos, com_desl) if s_], dtype=np.float64).reshape(-1, 3)
+        desenho_np[com_desl] = base[com_desl] + escala * desl
+    j_est = np.arange(n_est) - np.repeat(o_b, m_b)              # posição da estação na barra
+    laje_b = np.fromiter((d.tipo == "laje" for d in diags), dtype=bool, count=len(diags))
+    if deformada:
+        topo_idx = np.arange(n_est)
+        p_xyz = desenho_np
+        p_val = vals_np
+        p_laje = np.zeros(n_est, dtype=bool)
+    else:
+        topo_idx = np.arange(n_est) + np.repeat(o_b, m_b)      # 2·o + j
+        base_idx = topo_idx + np.repeat(m_b, m_b)               # 2·o + m + j
+        p_xyz = np.empty((2 * n_est, 3), dtype=np.float64)
+        p_xyz[topo_idx] = desenho_np
+        p_xyz[base_idx] = base
+        p_val = np.empty(2 * n_est, dtype=np.float64)
+        p_val[topo_idx] = vals_np
+        p_val[base_idx] = vals_np
+        p_laje = np.zeros(2 * n_est, dtype=bool)
+        p_laje[base_idx] = np.repeat(laje_b, m_b)
 
-    for bid, d in cena.diagramas.items():
-        desenho = d.desenho(escala)
-        vals = [apresentar_(p.valor, cena.grandeza)[0] for p in d.pontos]
-        topo = [ponto(q, v) for q, v in zip(desenho, vals)]
-        linhas.InsertNextCell(len(topo))
-        for i in topo:
-            linhas.InsertCellPoint(i)
-        if not deformada:
-            # o eixo da barra de laje sem esforço fica azul-ardósia escuro como no TQS (vigas e pilares: verde-água)
-            base = [ponto(p.base, v, d.tipo == "laje") for p, v in zip(d.pontos, vals)]
-            cel = eixos_laje if d.tipo == "laje" else eixos
-            cel.InsertNextCell(len(base))
-            for i in base:
-                cel.InsertCellPoint(i)
-            for k in range(len(topo) - 1):
-                polis.InsertNextCell(4)
-                for i in (base[k], base[k + 1], topo[k + 1], topo[k]):
-                    polis.InsertCellPoint(i)
-            # linhas de discretização como no TQS V26 (pedido de 28/11/2026 10h17): ordenadas densas e regulares,
-            # HACHURAS_POR_BARRA por barra além das estações, na cor da faixa escurecida
-            n = max(HACHURAS_POR_BARRA, len(topo) - 1)
-            ref = [p.base for p in d.pontos]
-            for j in range(n + 1):
-                x = j * (len(topo) - 1) / n
-                k = min(int(x), len(topo) - 2)
-                f = x - k
-                b = tuple(a0 + f * (a1 - a0) for a0, a1 in zip(ref[k], ref[k + 1]))
-                t = tuple(a0 + f * (a1 - a0) for a0, a1 in zip(desenho[k], desenho[k + 1]))
-                v = vals[k] + f * (vals[k + 1] - vals[k])
-                cor = cor_de(v, d.tipo == "laje") if colorido else (COR_POSITIVO if v >= 0 else COR_NEGATIVO)
-                hb = hach_pts.InsertNextPoint(*b)
-                ht = hach_pts.InsertNextPoint(*t)
-                for _ in (hb, ht):
-                    hach_cor.InsertNextTuple3(*(c * ESCURECER_HACHURA for c in cor))
-                hach_lin.InsertNextCell(2)
-                hach_lin.InsertCellPoint(hb)
-                hach_lin.InsertCellPoint(ht)
-        if bid in selecionadas:
-            a = sel_pts.InsertNextPoint(*d.pontos[0].base)
-            b = sel_pts.InsertNextPoint(*d.pontos[-1].base)
-            sel_lin.InsertNextCell(2)
-            sel_lin.InsertCellPoint(a)
-            sel_lin.InsertCellPoint(b)
-        if valores == "nenhum":
-            continue
-        if valores == "todos":
-            marcas = range(len(d.pontos))
-        else:                                       # máximo e mínimo da barra, se não forem ~0 (os do TQS)
-            i_max = max(range(len(vals)), key=lambda i: vals[i])
-            i_min = min(range(len(vals)), key=lambda i: vals[i])
-            # barras de laje da grelha (muitas): só os picos que passam de 30 % do maior valor, para não cobrir a planta
+    def vtk_pontos(xyz):
+        pts_ = vtkPoints()                        # float, como os InsertNextPoint de antes
+        if len(xyz):
+            pts_.SetData(numpy_to_vtk(np.asarray(xyz, dtype=np.float64).reshape(-1, 3).astype(np.float32), deep=True))
+        return pts_
+
+    def vtk_trios(m, nome):
+        arr = numpy_to_vtk(np.ascontiguousarray(m, dtype=np.float64).reshape(-1, 3), deep=True)
+        arr.SetName(nome)
+        return arr
+
+    def vtk_celulas(tamanhos, conectividade):
+        """vtkCellArray com as células em fila: `tamanhos` (pontos de cada uma) e os índices de todas, em ordem."""
+        cel = vtkCellArray()
+        if len(tamanhos):
+            desl_ = np.zeros(len(tamanhos) + 1, dtype=np.int64)
+            np.cumsum(tamanhos, out=desl_[1:])
+            cel.SetData(numpy_to_vtkIdTypeArray(desl_, deep=True),
+                        numpy_to_vtkIdTypeArray(np.ascontiguousarray(conectividade, dtype=np.int64), deep=True))
+        return cel
+
+    pts = vtk_pontos(p_xyz)
+    esc = numpy_to_vtk(p_val, deep=True)
+    esc.SetName("valor")
+    cores_faixa = vtk_trios(cores_de(p_val, p_laje) if p_val.size else np.zeros((0, 3)), "faixa")
+    cores_sinal = vtk_trios(np.where((p_val >= 0)[:, None], np.array([COR_POSITIVO], dtype=np.float64),
+                                     np.array([COR_NEGATIVO], dtype=np.float64)), "sinal")
+    linhas = vtk_celulas(m_b, topo_idx)
+    if deformada:
+        polis, eixos, eixos_laje = vtkCellArray(), vtkCellArray(), vtkCellArray()
+        hach_pts, hach_lin, hach_cor = vtkPoints(), vtkCellArray(), vtk_trios(np.zeros((0, 3)), "hachura")
+    else:
+        laje_est = np.repeat(laje_b, m_b)
+        eixos = vtk_celulas(m_b[~laje_b], base_idx[~laje_est])
+        eixos_laje = vtk_celulas(m_b[laje_b], base_idx[laje_est])
+        q = j_est < np.repeat(m_b, m_b) - 1                     # estações com a seguinte na mesma barra
+        quads = np.stack([base_idx[q], base_idx[q] + 1, topo_idx[q] + 1, topo_idx[q]], axis=1).reshape(-1)
+        polis = vtk_celulas(np.full(int(q.sum()), 4, dtype=np.int64), quads)
+        # linhas de discretização como no TQS V26 (pedido de 28/11/2026 10h17): ordenadas densas e regulares,
+        # HACHURAS_POR_BARRA por barra além das estações, na cor da faixa escurecida
+        n_b = np.maximum(HACHURAS_POR_BARRA, m_b - 1)
+        cont = n_b + 1
+        h_barra = np.repeat(np.arange(len(diags)), cont)
+        inicio = np.zeros(len(diags), dtype=np.int64)
+        if len(diags):
+            np.cumsum(cont[:-1], out=inicio[1:])
+        j = np.arange(int(cont.sum())) - np.repeat(inicio, cont)
+        m_h, n_h = m_b[h_barra], n_b[h_barra]
+        x = (j * (m_h - 1)) / n_h                                # j·(m − 1)/n, como no laço de antes
+        k = np.minimum(np.trunc(x).astype(np.int64), m_h - 2)
+        f = x - k
+        o_h = o_b[h_barra]
+        k0 = o_h + np.mod(k, m_h)                               # (índices negativos do Python: barra de 1 ponto)
+        k1 = o_h + np.mod(k + 1, m_h)
+        fb = f[:, None]
+        h_base = base[k0] + fb * (base[k1] - base[k0])
+        h_topo = desenho_np[k0] + fb * (desenho_np[k1] - desenho_np[k0])
+        h_val = vals_np[k0] + f * (vals_np[k1] - vals_np[k0])
+        h_xyz = np.empty((2 * len(h_val), 3), dtype=np.float64)
+        h_xyz[0::2], h_xyz[1::2] = h_base, h_topo
+        hach_pts = vtk_pontos(h_xyz)
+        hach_lin = vtk_celulas(np.full(len(h_val), 2, dtype=np.int64), np.arange(2 * len(h_val)))
+        if len(h_val):
+            hc = (cores_de(h_val, laje_b[h_barra]) if colorido else
+                  np.where((h_val >= 0)[:, None], np.array([COR_POSITIVO], dtype=np.float64),
+                           np.array([COR_NEGATIVO], dtype=np.float64)))
+            hach_cor = vtk_trios(np.repeat(hc * ESCURECER_HACHURA, 2, axis=0), "hachura")
+        else:
+            hach_cor = vtk_trios(np.zeros((0, 3)), "hachura")
+
+    # rótulos: máximo e mínimo de cada barra (o primeiro no empate, como `max`/`min` do Python), se não forem ~0 (os do
+    # TQS); nas barras de laje da grelha (muitas), só os picos que passam de 30 % do maior valor, para não cobrir a
+    # planta. VE.3: as marcas de todas as barras em bloco (sem NaN; com NaN, barra a barra como antes).
+    desenho = desenho_np.tolist()
+    marcas_de: list = []
+    if valores == "todos":
+        marcas_de = [range(int(m)) for m in m_b]
+    elif valores != "nenhum" and len(diags) and not np.isnan(vals_np).any():
+        idx = np.arange(n_est)
+        grande = np.int64(n_est + 1)
+        i_max = np.minimum.reduceat(np.where(vals_np == np.repeat(np.maximum.reduceat(vals_np, o_b), m_b), idx, grande),
+                                    o_b) - o_b
+        i_min = np.minimum.reduceat(np.where(vals_np == np.repeat(np.minimum.reduceat(vals_np, o_b), m_b), idx, grande),
+                                    o_b) - o_b
+        bruto_np = np.asarray(bruto, dtype=np.float64)
+        minimo_b = np.where(laje_b, 0.30, 0.02) * vmax
+        ok_max = np.abs(bruto_np[o_b + i_max]) >= minimo_b
+        ok_min = np.abs(bruto_np[o_b + i_min]) >= minimo_b
+        marcas_de = [{i for i, ok in ((a, oa), (b, ob)) if ok}
+                     for a, b, oa, ob in zip(i_max.tolist(), i_min.tolist(), ok_max.tolist(), ok_min.tolist())]
+    elif valores != "nenhum":
+        for ib, d in enumerate(diags):
+            o, m = int(o_b[ib]), int(m_b[ib])
+            vs = vals[o:o + m]
+            i_max = max(range(m), key=lambda i: vs[i])
+            i_min = min(range(m), key=lambda i: vs[i])
             minimo = (0.30 if d.tipo == "laje" else 0.02) * vmax
-            marcas = {i for i in (i_max, i_min) if abs(d.pontos[i].valor) >= minimo}
+            marcas_de.append({i for i in (i_max, i_min) if abs(d.pontos[i].valor) >= minimo})
+    for ib, marcas in enumerate(marcas_de):
+        if not marcas:
+            continue
+        o = int(o_b[ib])
         for i in marcas:
-            rot_pts.InsertNextPoint(*desenho[i])
-            rot_txt.InsertNextValue(_fmt(vals[i]))
-            rot_pri.InsertNextValue(int(1000 * abs(d.pontos[i].valor) / vmax))
+            rot_pts.InsertNextPoint(*desenho[o + i])
+            rot_txt.InsertNextValue(_fmt(vals[o + i]))
+            rot_pri.InsertNextValue(int(1000 * abs(bruto[o + i]) / vmax))
 
     saida: dict[str, list] = {}
     camadas = [("cheio", polis, "poli"), ("linha", linhas, "linha")]
@@ -451,18 +542,9 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         a.GetProperty().LightingOff()
         a.GetProperty().SetLineWidth(1.0)
         saida["hachura"] = [a]
-    if sel_lin.GetNumberOfCells():
-        poly = vtkPolyData()
-        poly.SetPoints(sel_pts)
-        poly.SetLines(sel_lin)
-        m = vtkPolyDataMapper()
-        m.SetInputData(poly)
-        a = vtkActor()
-        a.SetMapper(m)
-        a.GetProperty().SetColor(*COR_SELECAO)
-        a.GetProperty().SetLineWidth(5.0)
-        a.GetProperty().LightingOff()
-        saida["selecao"] = [a]
+    selecao = ator_selecao(cena, selecionadas)
+    if selecao is not None:
+        saida["selecao"] = [selecao]
     if rot_pts.GetNumberOfPoints():
         poly = vtkPolyData()
         poly.SetPoints(rot_pts)
@@ -489,6 +571,41 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         forma = f"Forma: {cena.deformada_de}" if deformada and cena.deformada_de else ""
         saida["legenda"] = [barra_de_legenda(lut, unidade, texto, titulo, forma)]
     return saida
+
+
+def ator_selecao(cena: ve.Cena3D, selecionadas: frozenset[str]):
+    """O traço das barras escolhidas (do primeiro ao último ponto de cada uma), por cima do eixo; None sem nenhuma.
+    VE.2 (16/12/2026): à parte dos diagramas, para o clique trocar só este ator."""
+    from vtkmodules.vtkCommonCore import vtkPoints
+    from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
+    from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+    sel_pts, sel_lin = vtkPoints(), vtkCellArray()
+    for bid, d in cena.diagramas.items():
+        if bid in selecionadas:
+            a = sel_pts.InsertNextPoint(*d.pontos[0].base)
+            b = sel_pts.InsertNextPoint(*d.pontos[-1].base)
+            sel_lin.InsertNextCell(2)
+            sel_lin.InsertCellPoint(a)
+            sel_lin.InsertCellPoint(b)
+    if not sel_lin.GetNumberOfCells():
+        return None
+    poly = vtkPolyData()
+    poly.SetPoints(sel_pts)
+    poly.SetLines(sel_lin)
+    m = vtkPolyDataMapper()
+    m.SetInputData(poly)
+    a = vtkActor()
+    a.SetMapper(m)
+    a.GetProperty().SetColor(*COR_SELECAO)
+    a.GetProperty().SetLineWidth(5.0)
+    a.GetProperty().LightingOff()
+    return a
+
+
+# ordem dos atores dos diagramas na cena (a de `atores_diagramas` e os de `_desenhar_diagramas` depois): VE.2 troca a
+# seleção sem refazer os outros e os põe de volta nesta ordem (a ordem de desenho, igual à de antes)
+ORDEM_ATORES = ("cheio", "linha", "eixo", "eixo_laje", "hachura", "selecao", "valores", "legenda", "isocurvas",
+                "indeformada", "somatorio")
 
 
 COR_ALVENARIA_OK = (0.25, 0.60, 1.00)          # azul: fora da paleta da flecha (verde → vermelho)
@@ -1403,7 +1520,7 @@ class VisualizadorEsforcos(QWidget):
         self.texto.setToolTip("Tamanho do texto dos valores, em pontos.")
         # a «Transparência» do grupo Diagrama do TQS V26 (pedido de 28/11/2026 10h18): o cheio dos diagramas
         self.transparencia_diagrama = self._deslizante("Transparência", 0, 90, round(100 * (1 - OPACIDADE_DIAGRAMA)),
-                                                       self._desenhar_diagramas, " %")
+                                                       self._transparencia_diagrama_mudou, " %")
         self.transparencia_diagrama.setObjectName("transparenciaDiagramas")
         self.transparencia_diagrama.setToolTip("Transparência do cheio dos diagramas: 0 % opaco, 90 % quase invisível.")
         # Vínculos (por tipo) e modelo
@@ -1807,6 +1924,7 @@ class VisualizadorEsforcos(QWidget):
             for a in lista:
                 ren.RemoveViewProp(a)
         self._atores = {}
+        self._atores_sao_diagramas = False
         if self.recalques is not None and self.acao_recalques.isChecked():
             self._atores = atores_recalques(self.recalques, self.escala_cores, self.acao_isolinhas.isChecked(),
                                             self.texto.value(), self.selecionado, self.acao_relevo_solo.isChecked())
@@ -1863,6 +1981,42 @@ class VisualizadorEsforcos(QWidget):
             for lista in self._atores.values():
                 for a in lista:
                     ren.AddViewProp(a)
+            self._atores_sao_diagramas = True
+        self.vista.desenhar()
+
+    _atores_sao_diagramas = False
+
+    def _trocar_selecao(self) -> bool:
+        """VE.2 (16/12/2026): o clique numa barra troca só o traço da seleção; os diagramas ficam (antes, refazia
+        todos: 1,5 a 1,9 s na grelha do edifício-exemplo). Os atores voltam à cena na ordem de sempre
+        (`ORDEM_ATORES`), e o desenho fica o mesmo do de refazer tudo. False quando a cena não é a dos diagramas
+        (flechas, tensões no solo, recalques): aí quem chama refaz tudo."""
+        if not self._atores_sao_diagramas or self.cena is None:
+            return False
+        ren = self.vista.renderer.ren
+        sel = frozenset(b for b, d in self.cena.diagramas.items() if d.elemento_id == self.selecionado)
+        novo = ator_selecao(self.cena, sel)
+        for lista in self._atores.values():
+            for a in lista:
+                ren.RemoveViewProp(a)
+        atores = {k: v for k, v in self._atores.items() if k != "selecao"}
+        if novo is not None:
+            atores["selecao"] = [novo]
+        posicao = {k: i for i, k in enumerate(ORDEM_ATORES)}
+        self._atores = dict(sorted(atores.items(), key=lambda kv: posicao.get(kv[0], len(posicao))))
+        for lista in self._atores.values():
+            for a in lista:
+                ren.AddViewProp(a)
+        self.vista.desenhar()
+        return True
+
+    def _transparencia_diagrama_mudou(self) -> None:
+        """VE.2: o deslizante muda só a opacidade do cheio dos diagramas (antes refazia todos os atores)."""
+        if not self._atores_sao_diagramas or "cheio" not in self._atores:
+            self._desenhar_diagramas()
+            return
+        for a in self._atores["cheio"]:
+            a.GetProperty().SetOpacity(1.0 - self.transparencia_diagrama.value() / 100.0)
         self.vista.desenhar()
 
     # --- somatório de reações (TQS V26, captura 12) -----------------------------------------------------------------
@@ -1912,12 +2066,13 @@ class VisualizadorEsforcos(QWidget):
                           + [_fmt(apresentar_fisica(r[i], f)[0]) for i, (_n, _v, f) in enumerate(SOMATORIO_COMPONENTES)])
         linhas.append(["Σ", "", "", ""] + [_fmt(apresentar_fisica(v, f)[0]) for _n, v, f in s.componentes()])
         self.titulo_dados.setText(f"Somatório de reações • {c.nome} • {s.apoios} apoio(s)")
-        self.tabela.setRowCount(len(linhas))
-        for i, linha in enumerate(linhas):
-            for col, txt in enumerate(linha):
-                it = QTableWidgetItem(txt)
-                it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                self.tabela.setItem(i, col, it)
+        with self._tabela_em_lote():
+            self.tabela.setRowCount(len(linhas))
+            for i, linha in enumerate(linhas):
+                for col, txt in enumerate(linha):
+                    it = QTableWidgetItem(txt)
+                    it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                    self.tabela.setItem(i, col, it)
 
     # --- controles --------------------------------------------------------------------------------------------------
     def _resultado_mudou(self) -> None:
@@ -1992,11 +2147,25 @@ class VisualizadorEsforcos(QWidget):
         self.vista.redesenhar_analitico()
         self.redesenhar()
 
+    @contextmanager
+    def _tabela_em_lote(self):
+        """VE.6c (16/12/2026): preencher a tabela com a largura das colunas presa e sem pintar; no fim volta o «pelo
+        conteúdo», que mede cada coluna uma vez (as mesmas larguras). Antes, cada célula refazia a largura da coluna e
+        o leiaute da janela: 12–15 s no clique de uma viga longa (1760 células)."""
+        cab = self.tabela.horizontalHeader()
+        cab.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
+        self.tabela.setUpdatesEnabled(False)
+        try:
+            yield
+        finally:
+            cab.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+            self.tabela.setUpdatesEnabled(True)
+
     # --- região 4: dados do elemento --------------------------------------------------------------------------------
     def escolher(self, elemento_id: str) -> None:
         mudou = elemento_id != self.selecionado
         self.selecionado = elemento_id
-        if mudou:
+        if mudou and not self._trocar_selecao():
             self._desenhar_diagramas()
         if self.flechas is not None and self.acao_flechas.isChecked():
             self._tabela_flechas()
@@ -2035,18 +2204,20 @@ class VisualizadorEsforcos(QWidget):
                 linhas.append([str(n), _fmt(s0 + p.t)] + [_fmt(apresentar(cenas[k].diagramas[bid].pontos[i].valor,
                                                                            k)[0]) for k in chaves])
             s0 += max(p.t for p in d0.pontos)
-        self.tabela.setRowCount(len(linhas))
-        for r, linha in enumerate(linhas):
-            for col, txt in enumerate(linha):
-                it = QTableWidgetItem(txt)
-                it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                self.tabela.setItem(r, col, it)
+        with self._tabela_em_lote():
+            self.tabela.setRowCount(len(linhas))
+            for r, linha in enumerate(linhas):
+                for col, txt in enumerate(linha):
+                    it = QTableWidgetItem(txt)
+                    it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                    self.tabela.setItem(r, col, it)
 
     # --- flechas ----------------------------------------------------------------------------------------------------
     def _calcular_flechas(self, pav_id: str):
-        from estructo.analitico import flechas_grelha as fg
+        from estructo.analitico import flechas_guardadas as fgd
         def funcao():
-            return fg.calcular(self.projeto, self.edificio, pav_id)
+            # VE.4 (16/12/2026): calculadas uma vez e guardadas enquanto o modelo não mudar (sessão e disco)
+            return fgd.calcular(self.projeto, self.edificio, pav_id)
         if not self._segundo_plano:
             return funcao()
         from estructo_ui.janelas.em_segundo_plano import executar
@@ -2071,6 +2242,11 @@ class VisualizadorEsforcos(QWidget):
         pav = va.chave_da_grelha(chave)[0] if chave else None
         if not pav:
             return
+        if chave not in self._flechas_cache:
+            from estructo.analitico import flechas_guardadas as fgd
+            guardadas = fgd.guardadas(self.projeto, self.edificio, pav)    # VE.4: sem a janela de andamento
+            if guardadas is not None:
+                self._flechas_cache[chave] = guardadas
         if chave not in self._flechas_cache:
             try:
                 self._flechas_cache[chave] = self._calcular_flechas(pav)
@@ -2237,15 +2413,16 @@ class VisualizadorEsforcos(QWidget):
         self.titulo_dados.setToolTip("\n".join(b.avisos))
         self.tabela.setColumnCount(len(cab))
         self.tabela.setHorizontalHeaderLabels(cab)
-        self.tabela.setRowCount(len(linhas))
-        for r, (_eid, linha, ok) in enumerate(linhas):
-            for col, txt in enumerate(linha):
-                it = QTableWidgetItem(txt)
-                it.setTextAlignment((Qt.AlignmentFlag.AlignLeft if col < 2 else Qt.AlignmentFlag.AlignRight)
-                                    | Qt.AlignmentFlag.AlignVCenter)
-                if not ok:
-                    it.setForeground(QColor("#d32f2f"))
-                self.tabela.setItem(r, col, it)
+        with self._tabela_em_lote():
+            self.tabela.setRowCount(len(linhas))
+            for r, (_eid, linha, ok) in enumerate(linhas):
+                for col, txt in enumerate(linha):
+                    it = QTableWidgetItem(txt)
+                    it.setTextAlignment((Qt.AlignmentFlag.AlignLeft if col < 2 else Qt.AlignmentFlag.AlignRight)
+                                        | Qt.AlignmentFlag.AlignVCenter)
+                    if not ok:
+                        it.setForeground(QColor("#d32f2f"))
+                    self.tabela.setItem(r, col, it)
 
     def enquadrar_sapatas(self) -> None:
         """Enquadra pelas sapatas (o pórtico inteiro deixava as bases pequenas no meio da tela)."""
@@ -2297,15 +2474,16 @@ class VisualizadorEsforcos(QWidget):
         self.titulo_dados.setToolTip("\n".join(avisos))
         self.tabela.setColumnCount(len(cab))
         self.tabela.setHorizontalHeaderLabels(cab)
-        self.tabela.setRowCount(len(linhas))
-        for r, (eid, linha, ok) in enumerate(linhas):
-            for col, txt in enumerate(linha):
-                it = QTableWidgetItem(txt)
-                it.setTextAlignment((Qt.AlignmentFlag.AlignLeft if col == 0 else Qt.AlignmentFlag.AlignRight)
-                                    | Qt.AlignmentFlag.AlignVCenter)
-                if not ok:
-                    it.setForeground(QColor("#d32f2f"))
-                self.tabela.setItem(r, col, it)
+        with self._tabela_em_lote():
+            self.tabela.setRowCount(len(linhas))
+            for r, (eid, linha, ok) in enumerate(linhas):
+                for col, txt in enumerate(linha):
+                    it = QTableWidgetItem(txt)
+                    it.setTextAlignment((Qt.AlignmentFlag.AlignLeft if col == 0 else Qt.AlignmentFlag.AlignRight)
+                                        | Qt.AlignmentFlag.AlignVCenter)
+                    if not ok:
+                        it.setForeground(QColor("#d32f2f"))
+                    self.tabela.setItem(r, col, it)
 
     # --- alinhamentos de alvenaria -----------------------------------------------------------------------------------
     def _acoes_alvenaria(self) -> tuple:
@@ -2476,19 +2654,20 @@ class VisualizadorEsforcos(QWidget):
                                t.ok))
         self.tabela.setColumnCount(len(cab))
         self.tabela.setHorizontalHeaderLabels(cab)
-        self.tabela.setRowCount(len(linhas))
-        for r, (eid, linha, ok) in enumerate(linhas):
-            for col, txt in enumerate(linha):
-                it = QTableWidgetItem(txt)
-                it.setTextAlignment((Qt.AlignmentFlag.AlignLeft if col == 0 else Qt.AlignmentFlag.AlignRight)
-                                    | Qt.AlignmentFlag.AlignVCenter)
-                if not ok:
-                    it.setForeground(QColor("#d32f2f"))
-                if eid == self.selecionado:
-                    f = it.font()
-                    f.setBold(True)
-                    it.setFont(f)
-                self.tabela.setItem(r, col, it)
+        with self._tabela_em_lote():
+            self.tabela.setRowCount(len(linhas))
+            for r, (eid, linha, ok) in enumerate(linhas):
+                for col, txt in enumerate(linha):
+                    it = QTableWidgetItem(txt)
+                    it.setTextAlignment((Qt.AlignmentFlag.AlignLeft if col == 0 else Qt.AlignmentFlag.AlignRight)
+                                        | Qt.AlignmentFlag.AlignVCenter)
+                    if not ok:
+                        it.setForeground(QColor("#d32f2f"))
+                    if eid == self.selecionado:
+                        f = it.font()
+                        f.setBold(True)
+                        it.setFont(f)
+                    self.tabela.setItem(r, col, it)
 
     def closeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
         self.vista.fechar()

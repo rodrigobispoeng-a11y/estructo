@@ -375,6 +375,97 @@ def esforcos_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapsh
     return s
 
 
+
+def esforcos_em_bloco(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot, grupos):
+    """`esforcos_na_estacao` de muitas estações de muitas barras de um caso de uma vez: matriz numpy n × 6
+    (N, Vy, Vz, T, My, Mz), as linhas na ordem dos `grupos` = [(barra_id, estações)]. VE.6 (16/12/2026): abrir o pórtico
+    da OBRA-7 no visualizador fazia 3,2 milhões de `junta` em Python (dez cargas por estação).
+
+    As mesmas contas de `_no_ponto` na mesma ordem, em vetores (IEEE, sem fusão): o transporte das forças da ponta i,
+    cada carga uniforme (até x, pela resultante no meio do trecho) e cada concentrada (antes de x, ou em x do lado
+    «dir») por «+=» na ordem dela, só onde entra, inclusive o «+ 0» do momento das uniformes; o P-Δ da barra com
+    normal (S.11e2) pela diferença na ponta j feita como antes. Bit a bit igual, com o sinal do zero (teste
+    `test_esforcos_em_bloco_iguais_a_um_a_um`)."""
+    import numpy as np
+    _confere(snap, resultado)
+    n_total = sum(len(e) for _b, e in grupos)
+    if not n_total:
+        return np.zeros((0, 6), dtype=np.float64)
+    xs, direito, quem, por_barra = [], [], [], []
+    for g, (barra_id, ests) in enumerate(grupos):
+        b = _barra(snap, barra_id)
+        eixos = resultado.eixos[b.id]
+        L = _comprimento(snap, b)
+        unif, pont = _cargas_locais(snap, b.id, resultado.caso, eixos, L)
+        f = resultado.esforcos[b.id]
+        normal = b.id in resultado.normais
+        s_l = _no_ponto(f[0:3], f[3:6], L, unif, pont, "esq") if normal else None
+        dif = tuple(fj - vl for fj, vl in zip(f[6:12], s_l)) if normal else None
+        por_barra.append((L, unif, pont, [float(v) for v in f[0:6]], dif))
+        for est in ests:
+            xs.append(est.x)
+            direito.append(est.lado == "dir")
+            quem.append(g)
+    quem = np.array(quem, dtype=np.intp)
+    x = np.array(xs, dtype=np.float64)
+    direito = np.array(direito, dtype=bool)
+    F0 = np.array([pb[3] for pb in por_barra], dtype=np.float64)[quem]
+    fx, fy, fz, mx, my, mz = (F0[:, k].copy() for k in range(6))
+    my, mz = my + x * fz, mz - x * fy
+
+    def coluna(valores):
+        return np.array(valores, dtype=np.float64)[quem]
+
+    inicio = np.zeros(len(grupos) + 1, dtype=np.intp)
+    np.cumsum([len(e) for _b, e in grupos], out=inicio[1:])
+    contagem = np.diff(inicio)
+
+    def fatia(cargas_de, campos):
+        """Para a j-ésima carga de cada barra (j = 0, 1, ...): as estações das barras que a têm e os campos dela
+        repetidos por estação. Só as estações que a carga alcança são tocadas, na ordem das cargas da barra."""
+        n_max = max(len(cargas_de(pb)) for pb in por_barra)
+        lista = [[] for _ in range(n_max)]
+        for g, pb in enumerate(por_barra):
+            if contagem[g]:
+                for j, c in enumerate(cargas_de(pb)):
+                    lista[j].append((g, campos(c)))
+        for itens in lista:
+            if not itens:
+                continue
+            gs = np.array([g for g, _c in itens], dtype=np.intp)
+            reps = contagem[gs]
+            idx = np.repeat(inicio[gs] - np.concatenate(([0], np.cumsum(reps)[:-1])), reps) + np.arange(reps.sum())
+            vals = np.repeat(np.array([c for _g, c in itens], dtype=np.float64), reps, axis=0)
+            yield idx, vals
+
+    def junta(idx, tem, p, f, m):
+        d = p - x[idx]
+        for v, fk in ((fx, f[0]), (fy, f[1]), (fz, f[2])):
+            v[idx] = np.where(tem, v[idx] + fk, v[idx])
+        mx[idx] = np.where(tem, mx[idx] + m[0], mx[idx])
+        my[idx] = np.where(tem, my[idx] - d * f[2] + m[1], my[idx])
+        mz[idx] = np.where(tem, mz[idx] + d * f[1] + m[2], mz[idx])
+
+    for idx, v in fatia(lambda pb: pb[1], lambda c: (c[0], c[1], *c[2])):
+        a, b, xi = v[:, 0], v[:, 1], x[idx]
+        fim = np.where(xi < b, xi, b)
+        tem = fim > a
+        comp = fim - a
+        zero = np.zeros_like(xi)
+        junta(idx, tem, a + comp / 2, [v[:, 2] * comp, v[:, 3] * comp, v[:, 4] * comp], (zero, zero, zero))
+    for idx, v in fatia(lambda pb: pb[2], lambda c: (c[0], *c[1], *c[2])):
+        p, xi = v[:, 0], x[idx]
+        tem = (p < xi - TOL_X) | (direito[idx] & (p <= xi + TOL_X))
+        junta(idx, tem, p, [v[:, 1], v[:, 2], v[:, 3]], [v[:, 4], v[:, 5], v[:, 6]])
+    S = np.column_stack([-fx, -fy, -fz, -mx, -my, -mz])
+    com_normal = [g for g, pb in enumerate(por_barra) if pb[4] is not None]
+    if com_normal:
+        Lq = coluna([pb[0] for pb in por_barra])
+        sel = np.isin(quem, com_normal)
+        D = np.array([pb[4] if pb[4] is not None else (0.0,) * 6 for pb in por_barra], dtype=np.float64)[quem]
+        S = np.where(sel[:, None], S + (x / Lq)[:, None] * D, S)
+    return S
+
 def _cargas_por_barra(snap: ct.AnalysisSnapshot) -> tuple[dict, dict]:
     """Cargas distribuídas e concentradas por barra (todos os casos), na ordem do snapshot, guardadas no índice."""
     idx = _indice(snap)
@@ -488,6 +579,31 @@ def ponto_da_estacao(snap: ct.AnalysisSnapshot, est: Estacao) -> tuple[float, fl
     return tuple(a[k] + (c[k] - a[k]) * est.x / L for k in range(3))
 
 
+
+def pontos_das_estacoes(snap: ct.AnalysisSnapshot, barra_id: str, ests) -> list[tuple[float, float, float]]:
+    """`ponto_da_estacao` (em float) de várias estações da mesma barra de uma vez (VE.6): as pontas e o comprimento
+    uma vez, a mesma conta a + (c − a)·x/L em vetor. Qualquer recusa (barra que falta, elo rígido, sem comprimento,
+    estação fora do trecho) vai pelo caminho de antes, que dá o mesmo erro."""
+    import numpy as np
+    idx = _indice(snap)
+    b = idx["barras"].get(barra_id)
+    if b is None or b.tipo == "elo_rigido" or not ests:
+        return [tuple(float(v) for v in ponto_da_estacao(snap, est)) for est in ests]
+    offsets = idx["offsets"]
+    pontas = []
+    for no, off in ((b.no_i, b.offset_i), (b.no_j, b.offset_j)):
+        n = snap.no(no)
+        o = offsets[off].vetor if off else (0.0, 0.0, 0.0)
+        pontas.append((n.x + o[0], n.y + o[1], n.z + o[2]))
+    a, c = pontas
+    L = math.dist(a, c)
+    xs = [est.x for est in ests]
+    if not L > 0.0 or not all(-1e-9 <= x <= L + 1e-9 for x in xs):
+        return [tuple(float(v) for v in ponto_da_estacao(snap, est)) for est in ests]
+    x = np.array(xs, dtype=np.float64)
+    colunas = [(a[k] + (c[k] - a[k]) * x / L).tolist() for k in range(3)]
+    return list(zip(*colunas))
+
 def deslocamento_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot,
                             est: Estacao) -> tuple[float, float, float]:
     """(u, v, w) nos eixos locais, m, na estação de um caso resolvido. Pontas do trecho deformável pelos 12 GL locais
@@ -526,6 +642,139 @@ def deslocamento_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSn
     v = n1 * ti[1] + n2 * gi[2] + n3 * tj[1] + n4 * gj[2] + _particular(est.x, L, unif, pont, 1) / (e * secao.iz * fiz)
     w = n1 * ti[2] - n2 * gi[1] + n3 * tj[2] - n4 * gj[1] + _particular(est.x, L, unif, pont, 2) / (e * secao.iy * fiy)
     return (u, v, w)
+
+
+
+def _green_vetor(x, a, L, den):
+    """`_green_biengastada` em vetores (numpy) de x, a e L, com `den` = 6·L³ feito antes pelo `**` do Python: as
+    mesmas operações na mesma ordem, a troca pela simetria onde x > a."""
+    import numpy as np
+    troca = x > a
+    x, a = np.where(troca, L - x, x), np.where(troca, L - a, a)
+    b = L - a
+    return b * b * x * x * (3 * a * L - 3 * a * x - b * x) / den
+
+
+def _preparo_deslocamento(snap, resultado, b):
+    """O que `deslocamento_na_estacao` monta por barra e caso (as mesmas recusas, inclusive a do momento concentrado,
+    que lá sai em qualquer estação): (L, 6·L³, d locais, E·Iz·fiz, E·Iy·fiy, cargas uniformes, concentradas)."""
+    if b.tipo == "elo_rigido" or (b.mola_i is not None and b.mola_i.comprimento) or \
+            (b.mola_j is not None and b.mola_j.comprimento):
+        raise ValueError(f"S4-FLECHA-BARRA: barra {b.id} com trecho P1 ou elo rígido")
+    idx = _indice(snap)
+    secao = idx["secoes"].get(b.secao_id)
+    if secao is None:
+        secao = next(x for x in snap.secoes if x.id == b.secao_id)
+    if ss._com_iyz(secao):
+        if idx["nos"] is None:
+            idx["nos"] = {n.id: n for n in snap.nos}
+    if ss._com_iyz(secao) and not ss._flexao_restrita(b, idx["nos"]):
+        raise ValueError(f"S4-FLECHA-BARRA: barra {b.id} com Iyz (eixos principais)")
+    eixos = resultado.eixos[b.id]
+    L = _comprimento(snap, b)
+    _fa, fiy, fiz, _fj = dict(b.modificadores)[resultado.conjunto]
+    e = resultado.modulos[b.material_id][0]
+    unif, pont = _cargas_locais(snap, b.id, resultado.caso, eixos, L)
+    for _p, _f, m in pont:
+        if any(abs(v) > 0.0 for v in m):
+            raise ValueError("S4-FLECHA-MOMENTO: flecha no vão com momento concentrado ainda não feita")
+    eiz, eiy = e * secao.iz * fiz, e * secao.iy * fiy
+    if eiz == 0 or eiy == 0:                    # lá, a divisão por E·I nulo (barra sem inércia numa direção)
+        raise ZeroDivisionError("float division by zero")
+    return L, 6 * L ** 3, resultado.locais[b.id], eiz, eiy, unif, pont
+
+
+def deslocamentos_em_bloco(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot, grupos) -> dict:
+    """`deslocamento_na_estacao` de muitas estações de muitas barras de um caso de uma vez (VE.6, 16/12/2026: o
+    visualizador pedia estação a estação e cada uma refazia a barra, a seção, os eixos, o comprimento e as cargas).
+    `grupos` = [(barra_id, estações)]; devolve {barra_id: [(u, v, w), ...]} das barras aceitas; as recusadas
+    (`deslocamento_na_estacao` daria ValueError, ou a divisão por E·I nulo, em toda estação delas) ficam de fora.
+
+    As mesmas contas na mesma ordem, em vetores numpy (IEEE, sem fusão): resultado bit a bit igual, inclusive o sinal
+    do zero (teste `test_deslocamentos_em_bloco_iguais_a_um_a_um`). As potências (xi², xi³, L³) pelo `**` do Python,
+    como antes; a soma dos 2 pontos de Gauss pelo `sum()` do Python (0 + 1º termo, Neumaier no 2º, a correção no fim
+    só se não nula e finita); cada carga entra por «+=» na ordem dela, só onde existe."""
+    import numpy as np
+    _confere(snap, resultado)
+    aceitos = []
+    for barra_id, ests in grupos:
+        if not ests:
+            continue
+        try:
+            aceitos.append((barra_id, ests, _preparo_deslocamento(snap, resultado, _barra(snap, barra_id))))
+        except (ValueError, ZeroDivisionError):
+            continue
+    if not aceitos:
+        return {}
+    xs_, xi_, p2_, p3_, Ls, dens, ds, eiz, eiy, quem = [], [], [], [], [], [], [], [], [], []
+    for g, (_bid, ests, (L, den, d, ez, ey, _u, _p)) in enumerate(aceitos):
+        for est in ests:
+            xi = est.x / L
+            xs_.append(est.x)
+            xi_.append(xi)
+            p2_.append(xi ** 2)
+            p3_.append(xi ** 3)
+            quem.append(g)
+        Ls.append(L)
+        dens.append(den)
+        ds.append(d)
+        eiz.append(ez)
+        eiy.append(ey)
+    quem = np.array(quem, dtype=np.intp)
+    x, xi, p2, p3 = (np.array(v, dtype=np.float64) for v in (xs_, xi_, p2_, p3_))
+    L = np.array(Ls, dtype=np.float64)[quem]
+    den = np.array(dens, dtype=np.float64)[quem]
+    D = np.array([[float(v) for v in d[:12]] for d in ds], dtype=np.float64)[quem]
+    ti, gi, tj, gj = D[:, 0:3], D[:, 3:6], D[:, 6:9], D[:, 9:12]
+    EIz = np.array(eiz, dtype=np.float64)[quem]
+    EIy = np.array(eiy, dtype=np.float64)[quem]
+
+    def particular(k):
+        total = np.zeros_like(x)
+        nu = max(len(a[2][5]) for a in aceitos)
+        for j in range(nu):
+            tem_j = np.array([len(a[2][5]) > j for a in aceitos])[quem]
+            aj = np.array([a[2][5][j][0] if len(a[2][5]) > j else 0.0 for a in aceitos], dtype=np.float64)[quem]
+            bj = np.array([a[2][5][j][1] if len(a[2][5]) > j else 0.0 for a in aceitos], dtype=np.float64)[quem]
+            qj = np.array([a[2][5][j][2][k] if len(a[2][5]) > j else 0.0 for a in aceitos], dtype=np.float64)[quem]
+            for lo, hi in ((aj, np.where(x < bj, x, bj)), (np.where(x > aj, x, aj), bj)):
+                tem = tem_j & (hi > lo)
+                if not tem.any():
+                    continue
+                meio, meia = (lo + hi) / 2, (hi - lo) / 2
+                t1, t2 = (w * meia * qj * _green_vetor(x, meio + t * meia, L, den) for t, w in GAUSS2)
+                f_res = 0.0 + t1
+                soma = f_res + t2
+                c = np.where(np.abs(f_res) >= np.abs(t2), (f_res - soma) + t2, (t2 - soma) + f_res)
+                soma = np.where((c != 0.0) & np.isfinite(c), soma + c, soma)
+                total = np.where(tem, total + soma, total)
+        npt = max(len(a[2][6]) for a in aceitos)
+        for j in range(npt):
+            tem_j = np.array([len(a[2][6]) > j for a in aceitos])[quem]
+            pj = np.array([a[2][6][j][0] if len(a[2][6]) > j else 0.0 for a in aceitos], dtype=np.float64)[quem]
+            fj = np.array([a[2][6][j][1][k] if len(a[2][6]) > j else 0.0 for a in aceitos], dtype=np.float64)[quem]
+            total = np.where(tem_j, total + fj * _green_vetor(x, pj, L, den), total)
+        return total
+
+    n1, n2, n3, n4 = 1 - 3 * p2 + 2 * p3, L * (xi - 2 * p2 + p3), 3 * p2 - 2 * p3, L * (-p2 + p3)
+    u = ti[:, 0] + (tj[:, 0] - ti[:, 0]) * xi
+    v = n1 * ti[:, 1] + n2 * gi[:, 2] + n3 * tj[:, 1] + n4 * gj[:, 2] + particular(1) / EIz
+    w = n1 * ti[:, 2] - n2 * gi[:, 1] + n3 * tj[:, 2] - n4 * gj[:, 1] + particular(2) / EIy
+    trios = list(zip(u.tolist(), v.tolist(), w.tolist()))
+    saida, i = {}, 0
+    for bid, ests, _p in aceitos:
+        saida[bid] = trios[i:i + len(ests)]
+        i += len(ests)
+    return saida
+
+
+def deslocamentos_nas_estacoes(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot, barra_id: str,
+                               ests) -> list[tuple[float, float, float]]:
+    """`deslocamento_na_estacao` de várias estações da mesma barra (`deslocamentos_em_bloco` de uma barra), com as
+    mesmas recusas."""
+    _confere(snap, resultado)
+    _preparo_deslocamento(snap, resultado, _barra(snap, barra_id))
+    return deslocamentos_em_bloco(snap, resultado, [(barra_id, ests)]).get(barra_id, [])
 
 
 # PG.31 (11/12/2026): dentro de `deslocamentos_guardados()` (a 2ª ordem global, γz e FAVt de cada combinação de ELU),

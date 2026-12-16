@@ -22,6 +22,8 @@ registrada na D-695. Nenhum valor aqui foi comparado com o TQS: a tela mostra o 
 from __future__ import annotations
 
 import math
+
+import numpy as np
 from dataclasses import dataclass, field
 
 from estructo.analitico import combinacoes as cm
@@ -122,6 +124,247 @@ class _Avaliador(vg._Avaliador):
             termos.append(f * float(e[k]))
         return sum(termos)             # sum() e não «+=»: desde o Python 3.12 o sum() de floats é compensado
 
+    def _esforcos_da_barra(self, caso: str, barra_id: str, ests) -> list:
+        """VE.6: `_caso(caso, est, False)` nas estações de uma barra de uma vez (`cm.esforcos_nas_estacoes`, as mesmas
+        contas na mesma ordem); barra que o cálculo recusa vai pelo caminho de antes, estação a estação (o mesmo erro)."""
+        try:
+            return cm.esforcos_nas_estacoes(self.snap, self.resultados[caso], barra_id, ests)
+        except ValueError:
+            return [self._caso(caso, est, False) for est in ests]
+
+    def _encher_translacoes(self, caso: str, trechos) -> dict:
+        """VE.6: as translações globais do caso em todas as estações dos `trechos` de uma vez, as mesmas de `_global`:
+        os deslocamentos locais por `cm.deslocamentos_em_bloco` (as mesmas contas) e a rotação aos eixos globais com
+        as três parcelas de cada eixo somadas pelo `sum()` do Python em vetor (0 + 1º termo, Neumaier nos seguintes, a
+        correção no fim só se não nula e finita); barra que o cálculo na estação recusa, pela interpolação dos nós
+        (`_interpolados`). Devolve {barra: [translação, ...]} na ordem das estações; barra com eixos fora de float do
+        Python (lá o `sum()` não compensa) fica de fora, para `_global` estação a estação. Nada vai para a memória de
+        `_global`, que é chaveada por estação (o hash de cada estação custava mais que a conta): quem chama guarda os
+        vetores."""
+        grupos = [(b.id, ests) for b, _t, _e, _x, ests, _p in trechos if ests]
+        if not grupos:
+            return {}
+        r = self.resultados[caso]
+        try:
+            locais = cm.deslocamentos_em_bloco(self.snap, r, grupos)
+        except ValueError:
+            return {}
+        linhas, eixos, quem, contagem = [], [], [], []
+        saida = {}
+        for bid, ests in grupos:
+            vs = locais.get(bid)
+            if vs is None:
+                saida[bid] = self._interpolados(caso, bid, ests)
+                continue
+            eix = r.eixos[bid]
+            if any(type(x) is not float for linha in eix for x in linha):
+                continue
+            eixos.append(eix)
+            linhas += vs
+            quem += [len(eixos) - 1] * len(vs)
+            contagem.append((bid, len(vs)))
+        if not linhas:
+            return saida
+        ul = np.array(linhas, dtype=np.float64)
+        E = np.array(eixos, dtype=np.float64)[np.array(quem, dtype=np.intp)]
+        colunas = []
+        for k in range(3):
+            f_res = c_res = None
+            for i in range(3):
+                x = ul[:, i] * E[:, i, k]
+                if f_res is None:
+                    f_res, c_res = 0.0 + x, np.zeros_like(x)
+                    continue
+                t = f_res + x
+                c_res = c_res + np.where(np.abs(f_res) >= np.abs(x), (f_res - t) + x, (x - t) + f_res)
+                f_res = t
+            colunas.append(np.where((c_res != 0.0) & np.isfinite(c_res), f_res + c_res, f_res).tolist())
+        gs = list(zip(*colunas))
+        i = 0
+        for bid, n_ in contagem:
+            saida[bid] = gs[i:i + n_]
+            i += n_
+        return saida
+
+    def _interpolados(self, caso: str, barra_id: str, ests) -> list:
+        """O que `_global` faz na barra que o cálculo na estação recusa (a interpolação linear dos nós), nas estações
+        dela de uma vez: a mesma conta (s = min(1, max(0, x/L)) e ui + s·(uj − ui)) em vetor, sem refazer em cada
+        estação a tentativa recusada, a barra e o comprimento (VE.6: os núcleos do pórtico da OBRA-7 levavam 9 s na 1ª
+        troca para D). Os números saem do mesmo tipo de antes (numpy quando os deslocamentos dos nós são do numpy):
+        a soma dos quadrados depois depende disso."""
+        r = self.resultados[caso]
+        b = cm._barra(self.snap, barra_id)
+        ui = r.deslocamentos.get(b.no_i, (0.0,) * 6)
+        uj = r.deslocamentos.get(b.no_j, (0.0,) * 6)
+        L = cm._comprimento(self.snap, b) or 1.0
+        v = np.array([est.x for est in ests], dtype=np.float64) / L
+        s_ = np.where(v > 0.0, v, 0.0)
+        s_ = np.where(s_ < 1.0, s_, 1.0)
+        a, c = np.array(ui[:3], dtype=np.float64), np.array(uj[:3], dtype=np.float64)
+        G = a + s_[:, None] * (c - a)
+        if all(type(x) is float for x in (*ui[:3], *uj[:3])):
+            saida = [tuple(g) for g in G.tolist()]
+        elif all(type(x) is np.float64 for x in (*ui[:3], *uj[:3])):
+            saida = [tuple(g) for g in G]
+        else:                                   # mistura (raro): a conta de antes, estação a estação
+            saida = [tuple(ui[k] + s * (uj[k] - ui[k]) for k in range(3)) for s in s_.tolist()]
+        return saida
+
+    # --- VE.3 (16/12/2026): a combinação em todas as estações de uma vez -------------------------------------------
+    def estrutura(self, snap, divisoes, tipos, barras, direcoes, nos):
+        """As barras mostradas (id, tipo, elemento, eixos, estações), as estações em fila e os pontos de cada uma:
+        só geometria, guardados para as próximas cenas com o mesmo filtro (antes refeitos a cada troca de combinação:
+        ~40 % da `cena` na grelha de um pavimento)."""
+        chave = (divisoes, tuple(tipos), None if barras is None else frozenset(barras),
+                 None if direcoes is None else frozenset(direcoes))
+        guardadas = self.__dict__.setdefault("_estruturas", {})
+        if chave in guardadas:
+            return chave, guardadas[chave]
+        algum = next(iter(self.resultados.values()), None)
+        trechos = []
+        for b in snap.barras:
+            if b.tipo == "elo_rigido" or (barras is not None and b.id not in barras):
+                continue
+            tipo = tipo_da_barra(b, nos)
+            if tipo not in tipos:
+                continue
+            if direcoes is not None:
+                ni, nj = nos[b.no_i], nos[b.no_j]
+                if direcao((ni.x, ni.y, ni.z), (nj.x, nj.y, nj.z)) not in direcoes:
+                    continue
+            eixos = algum.eixos.get(b.id) if algum is not None else None
+            if eixos is None:
+                continue
+            el = next((o.elemento_id for o in b.origem if o.papel == "barra"),
+                      b.origem[0].elemento_id if b.origem else "")
+            ests = cm.estacoes(snap, b.id, divisoes)
+            bases = tuple(cm.pontos_das_estacoes(snap, b.id, ests))          # VE.6: os mesmos pontos, em bloco
+            trechos.append((b, tipo, el, eixos, ests, bases))
+        if len(guardadas) > 16:
+            guardadas.pop(next(iter(guardadas)))
+        guardadas[chave] = trechos
+        return chave, trechos
+
+    def componentes(self, c, chave, trechos, k: int):
+        """`componente(c, est, k)` em todas as estações dos `trechos`, na ordem deles (vetor numpy). Mesmas contas,
+        valor a valor: a soma dos casos pela mesma soma compensada do `sum()` do Python (Neumaier, CPython 3.12+) e a
+        envoltória pelo mesmo `max`/`min` (fica o primeiro no empate). None quando a combinação não tem parcelas (o
+        `sum([])` devolve o inteiro 0: quem chama vai pelo caminho de antes)."""
+        import numpy as np
+        if isinstance(c, vg.Envoltoria):
+            if not c.combinacoes:
+                return None
+            melhor = None
+            for x in c.combinacoes:
+                v = self.componentes(x, chave, trechos, k)
+                if v is None:
+                    return None
+                if melhor is None:
+                    melhor = v.copy()
+                elif c.modo == vg.MAXIMOS:
+                    melhor = np.where(v > melhor, v, melhor)
+                else:
+                    melhor = np.where(v < melhor, v, melhor)
+            return melhor
+        self._valida(c)
+        if not c.parcelas:
+            return None
+        vetores = self.__dict__.setdefault("_vetores", {})
+        f_res = c_res = None
+        for caso, f in c.parcelas:
+            vc = vetores.get((chave, caso, k))
+            if vc is None:
+                # VE.6: as seis componentes do caso em todas as estações numa matriz, feita uma vez por caso (as outras
+                # grandezas só tiram a coluna); os esforços por barra (`_esforcos_da_barra`), sem passar estação a
+                # estação pela memória chaveada por estação (o hash de cada estação custava mais que a conta)
+                m = vetores.get((chave, caso, "e"))
+                if m is None:
+                    try:                       # todas as barras do caso em vetores (`cm.esforcos_em_bloco`)
+                        m = cm.esforcos_em_bloco(self.snap, self.resultados[caso],
+                                                 [(b.id, ests) for b, _t, _e, _x, ests, _p in trechos])
+                    except ValueError:         # o caminho de antes, barra a barra (o mesmo erro, se houver)
+                        lista = []
+                        for b, _t, _e, _x, ests, _p in trechos:
+                            lista += self._esforcos_da_barra(caso, b.id, ests)
+                        m = np.array([[float(x) for x in e[:6]] for e in lista], dtype=np.float64).reshape(-1, 6)
+                    vetores[(chave, caso, "e")] = m
+                vc = vetores[(chave, caso, k)] = np.ascontiguousarray(m[:, k])
+            x = f * vc
+            if f_res is None:                  # o 1º termo entra como 0 + x (o `sum()` começa no inteiro 0)
+                f_res, c_res = 0.0 + x, np.zeros_like(x)
+                continue
+            t = f_res + x
+            c_res = c_res + np.where(np.abs(f_res) >= np.abs(x), (f_res - t) + x, (x - t) + f_res)
+            f_res = t
+        return np.where((c_res != 0.0) & np.isfinite(c_res), f_res + c_res, f_res)
+
+    def translacoes(self, c, chave, trechos):
+        """VE.6: `translacao(c, est)` em todas as estações dos `trechos`: (matriz n × 3, numpy) com a soma das parcelas
+        na mesma ordem (sem compensação, como o «+=» de `translacao`) e, na envoltória, a de maior (menor) `math.hypot`
+        em cada estação, a primeira no empate, como o `max`/`min` com `key`; e um vetor de bools, verdadeiro onde a
+        translação de antes sairia com números do numpy (não float do Python): lá o `sum()` dos quadrados não compensa
+        (`modulos_e_direcoes`). None sem combinações na envoltória."""
+        import numpy as np
+        if isinstance(c, vg.Envoltoria):
+            if not c.combinacoes:
+                return None
+            melhor = tipo = chaves = None
+            for x in c.combinacoes:
+                r = self.translacoes(x, chave, trechos)
+                if r is None:
+                    return None
+                v, t = r
+                k = self.modulos(x, chave, trechos)
+                if melhor is None:
+                    melhor, tipo, chaves = v.copy(), t.copy(), k.copy()
+                    continue
+                troca = k > chaves if c.modo == vg.MAXIMOS else k < chaves
+                melhor[troca], tipo[troca], chaves[troca] = v[troca], t[troca], k[troca]
+            return melhor, tipo
+        self._valida(c)
+        vetores = self.__dict__.setdefault("_vetores", {})
+        n = sum(len(t[4]) for t in trechos)
+        tot = np.zeros((n, 3), dtype=np.float64)
+        tipo = np.zeros(n, dtype=bool)
+        for caso, f in c.parcelas:
+            u = vetores.get((chave, caso, "g"))
+            if u is None:
+                casos_est = self._translacoes
+                lista = []
+                novos = self._encher_translacoes(caso, trechos)
+                for b, _t, _e, _x, ests, _p in trechos:
+                    gs = novos.get(b.id)
+                    if gs is not None and len(gs) == len(ests):
+                        lista += gs
+                        continue
+                    for est in ests:
+                        casos = casos_est.get(est)
+                        if casos is None:
+                            casos = casos_est[est] = {}
+                        g = casos.get(caso)
+                        if g is None:
+                            g = casos[caso] = self._global(caso, est)
+                        lista.append(g)
+                u = vetores[(chave, caso, "g")] = np.asarray(lista, dtype=np.float64).reshape(-1, 3)
+                vetores[(chave, caso, "g-numpy")] = np.fromiter((type(g[0]) is not float for g in lista), dtype=bool,
+                                                                 count=len(lista))
+            tot = tot + f * u
+            tipo = tipo | vetores[(chave, caso, "g-numpy")] | (type(f) not in (float, int))
+        return tot, tipo
+
+    def modulos(self, c, chave, trechos):
+        """`math.hypot` da translação da combinação `c` em cada estação (vetor), guardado: a chave do `max` da
+        envoltória e do pico da forma da deformada."""
+        import numpy as np
+        guardados = self.__dict__.setdefault("_modulos", {})
+        k = (chave, id(c), getattr(c, "nome", ""))
+        if k not in guardados:
+            t, _tipo = self.translacoes(c, chave, trechos)
+            # o mesmo math.hypot por estação, pelas colunas (sem desempacotar cada linha)
+            guardados[k] = (c, np.fromiter(map(math.hypot, t[:, 0].tolist(), t[:, 1].tolist(), t[:, 2].tolist()),
+                                           dtype=np.float64, count=len(t)))
+        return guardados[k][1]
+
     def translacao(self, c, est) -> tuple[float, float, float]:
         """Translação global (m). Na envoltória, a da combinação de maior módulo na estação."""
         if isinstance(c, vg.Envoltoria):
@@ -142,7 +385,8 @@ class _Avaliador(vg._Avaliador):
 
     def _global(self, caso: str, est) -> tuple[float, float, float]:
         """A translação do caso na estação, dos eixos locais (`deslocamento_na_estacao`) para os globais. Barra que o
-        cálculo na estação recusa (trecho P1, girada aos eixos principais): interpolação linear dos nós."""
+        cálculo na estação recusa (trecho P1, girada aos eixos principais) ou sem inércia numa direção (E·I nulo: a
+        grandeza D do pórtico da OBRA-7 parava com ZeroDivisionError, VE.6): interpolação linear dos nós."""
         chave = ("g", caso, est)
         if chave not in self._desl:
             r = self.resultados[caso]
@@ -150,8 +394,8 @@ class _Avaliador(vg._Avaliador):
                 ul = self._caso(caso, est, True)
                 e = r.eixos[est.barra]
                 self._desl[chave] = tuple(sum(float(ul[i]) * e[i][k] for i in range(3)) for k in range(3))
-            except ValueError:
-                b = next(x for x in self.snap.barras if x.id == est.barra)
+            except (ValueError, ZeroDivisionError):     # VE.6: barra sem inércia numa direção (núcleo do pórtico)
+                b = cm._barra(self.snap, est.barra)          # VE.6: pelo índice (o 1º com o id, como a busca)
                 ui = r.deslocamentos.get(b.no_i, (0.0,) * 6)
                 uj = r.deslocamentos.get(b.no_j, (0.0,) * 6)
                 L = cm._comprimento(self.snap, b) or 1.0
@@ -214,23 +458,10 @@ def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int 
     # IU.F7: a tela passa o mesmo `avaliador` (de `avaliador(snap, resultados)`) a cada troca de combinação ou de
     # grandeza: os esforços dos casos nas estações já calculados não se refazem
     av = avaliador if avaliador is not None else _Avaliador(snap, resultados)
-    algum = next(iter(resultados.values()), None)
-    trechos = []
-    for b in snap.barras:
-        if b.tipo == "elo_rigido" or (barras is not None and b.id not in barras):
-            continue
-        tipo = tipo_da_barra(b, nos)
-        if tipo not in tipos:
-            continue
-        if direcoes is not None:
-            ni, nj = nos[b.no_i], nos[b.no_j]
-            if direcao((ni.x, ni.y, ni.z), (nj.x, nj.y, nj.z)) not in direcoes:
-                continue
-        eixos = algum.eixos.get(b.id) if algum is not None else None
-        if eixos is None:
-            continue
-        el = next((o.elemento_id for o in b.origem if o.papel == "barra"), b.origem[0].elemento_id if b.origem else "")
-        trechos.append((b, tipo, el, eixos, cm.estacoes(snap, b.id, divisoes)))
+    # VE.3: barras, estações e pontos guardados no avaliador (só geometria)
+    chave, estrutura = av.estrutura(snap, divisoes, tipos, barras, direcoes, nos)
+    trechos = [(b, tipo, el, eixos, ests) for b, tipo, el, eixos, ests, _p in estrutura]
+    bases_de = {b.id: pontos for b, _t, _e, _x, _s, pontos in estrutura}
     forma = None
     if k < 0 and isinstance(c, vg.Envoltoria) and c.combinacoes:
         # Correção de 05/12/2026 (barras tortas na deformada, captura do Eng. Rodrigo): a envoltória toma, estação a
@@ -240,14 +471,55 @@ def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int 
         # (a de maior |u| em algum ponto nos máximos; a de menor |u| máximo nos mínimos). Hipótese de apresentação do
         # Estructo (D-695: o docs.tqs não diz como o TQS desenha a envoltória de deslocamentos).
         def pico(x):
+            if estrutura and isinstance(x, cm.CombinacaoAnalise):      # VE.6: os módulos guardados por combinação
+                m = av.modulos(x, chave, estrutura)
+                return float(m.max()) if m.size and not np.isnan(m).any() else max(m.tolist(), default=0.0)
             return max((math.hypot(*av.translacao(x, est)) for _b, _t, _e, _x, ests in trechos for est in ests),
                        default=0.0)
         forma = (max if c.modo == vg.MAXIMOS else min)(c.combinacoes, key=pico)
         sc.deformada_de = forma.nome
+    r_todos = av.translacoes(c, chave, estrutura) if k < 0 and estrutura else None
+    if r_todos is not None:
+        # VE.6: os deslocamentos de todas as estações de uma vez, com as contas de antes: |u| = raiz da soma dos três
+        # quadrados pelo `sum()` do Python (compensada, Neumaier, quando os números são float do Python; soma simples
+        # quando são do numpy, que o `sum()` não compensa) e a direção u/|u| (0, 0, 1 no nulo)
+        u_todos, numpy_ = r_todos
+        q = u_todos * u_todos
+        f_res, c_res = 0.0 + q[:, 0], np.zeros(len(q))
+        for j in (1, 2):
+            x = q[:, j]
+            t = f_res + x
+            c_res = c_res + np.where(np.abs(f_res) >= np.abs(x), (f_res - t) + x, (x - t) + f_res)
+            f_res = t
+        soma = np.where((c_res != 0.0) & np.isfinite(c_res) & ~numpy_, f_res + c_res, f_res)
+        modulo = np.sqrt(soma)
+        nulo = modulo == 0.0
+        direcao_ = np.where(nulo[:, None], np.array([[0.0, 0.0, 1.0]]), u_todos / np.where(nulo, 1.0, modulo)[:, None])
+        desl_todos = av.translacoes(forma, chave, estrutura)[0] if forma is not None else None
+        modulo_l, dir_l = modulo.tolist(), [tuple(d) for d in direcao_.tolist()]
+        desl_l = [tuple(d) for d in desl_todos.tolist()] if desl_todos is not None else None
+        i = 0
+        for b, tipo, el, eixos, ests in trechos:
+            n = len(ests)
+            sc.diagramas[b.id] = Diagrama3D(b.id, tipo, el, tuple(
+                PontoDiagrama(est.x, base, modulo_l[i + j], dir_l[i + j], desl_l[i + j] if desl_l else None)
+                for j, (est, base) in enumerate(zip(ests, bases_de[b.id]))))
+            i += n
+        trechos = []
+    valores = av.componentes(c, chave, estrutura, k).tolist() if k >= 0 and estrutura else None
+    if valores is not None:
+        # VE.3: os valores de todas as estações de uma vez (idênticos aos de `componente`, estação a estação)
+        i = 0
+        for b, tipo, el, eixos, ests in trechos:
+            d = _direcao_do_desenho(tipo, eixos[eixo])
+            n = len(ests)
+            sc.diagramas[b.id] = Diagrama3D(b.id, tipo, el, tuple(
+                PontoDiagrama(est.x, base, v, d) for est, base, v in zip(ests, bases_de[b.id], valores[i:i + n])))
+            i += n
+        trechos = []
     for b, tipo, el, eixos, ests in trechos:
         pts = []
-        for est in ests:
-            base = tuple(float(x) for x in cm.ponto_da_estacao(snap, est))
+        for est, base in zip(ests, bases_de[b.id]):
             if k < 0:
                 u = av.translacao(c, est)
                 desl = tuple(av.translacao(forma, est)) if forma is not None else None
@@ -361,6 +633,59 @@ def cor_tqs(valor: float, minimo: float, maximo: float, legenda: LegendaTQS | No
             f = (x - xa) / (xb - xa) if xb > xa else 1.0
             return tuple(ca + f * (cb - ca) for ca, cb in zip(a, b))
     return ancoras[-1][1]
+
+
+def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None = None, laje=False):
+    """VE.1 (16/12/2026): `cor_tqs` de muitos valores de uma vez (matriz n × 3, numpy), com as mesmas contas na mesma
+    ordem, valor a valor: o resultado é IDÊNTICO ao de `cor_tqs` (teste `test_cores_tqs_igual_a_cor_tqs`). `laje`:
+    um bool para todos ou um vetor de bools, um por valor. No visualizador, a grelha de um pavimento tem dezenas de
+    milhares de pontos; ponto a ponto, a cor levava 70 % da troca de combinação (acender as 14 âncoras a cada ponto)."""
+    import numpy as np
+    v = np.asarray(valores, dtype=np.float64).reshape(-1)
+    lajes = np.broadcast_to(np.asarray(laje, dtype=bool), v.shape)
+    leg = legenda or legenda_tqs(minimo, maximo)
+    saida = np.empty((v.size, 3), dtype=np.float64)
+    if leg.maximo <= leg.minimo:
+        saida[:] = acender(leg.cores[0])
+        saida[lajes] = COR_ZERO_LAJE
+        return saida
+    passo = (leg.maximo - leg.minimo) / N_FAIXAS
+    x = (leg.maximo - v) / passo - 0.5
+    base = [(float(k), acender(c)) for k, c in enumerate(leg.cores)]
+    if leg.minimo < 0.0 < leg.maximo:
+        com_zero = sorted([*base, (leg.maximo / passo - 0.5, COR_ZERO_LAJE)], key=lambda a: a[0])
+        grupos = [(~lajes, base), (lajes, com_zero)]
+    else:
+        grupos = [(np.ones(v.shape, dtype=bool), base)]
+    for mascara, ancoras in grupos:
+        if not mascara.any():
+            continue
+        xs = np.array([a[0] for a in ancoras], dtype=np.float64)
+        cs = np.array([a[1] for a in ancoras], dtype=np.float64)
+        xm = x[mascara]
+        # o 1º segmento (a, b) com x <= xb, como o laço de `cor_tqs`: b = 1º índice com xs[b] >= x
+        b = np.clip(np.searchsorted(xs, xm, side="left"), 1, len(xs) - 1)
+        a = b - 1
+        xa, xb = xs[a], xs[b]
+        dx = xb - xa
+        f = np.where(xb > xa, (xm - xa) / np.where(dx != 0.0, dx, 1.0), 1.0)
+        ca, cb = cs[a], cs[b]
+        cor = ca + f[:, None] * (cb - ca)
+        cor[xm <= xs[0]] = cs[0]
+        cor[(xm > xs[-1]) | np.isnan(xm)] = cs[-1]
+        saida[mascara] = cor
+    return saida
+
+
+def cores_escala(nome: str, valores, minimo: float, maximo: float, legenda: LegendaTQS | None = None, laje=False):
+    """`cor_escala` de muitos valores (n × 3): a «TQS» pela `cores_tqs` (com `laje`), as outras valor a valor (são
+    poucas contas). Idêntico a `cor_escala`/`cor_tqs` valor a valor."""
+    import numpy as np
+    if nome == "tqs" or nome not in ESCALAS:
+        return cores_tqs(valores, minimo, maximo, legenda, laje)
+    v = np.asarray(valores, dtype=np.float64).reshape(-1)
+    return np.array([cor_na_escala(nome, posicao_na_escala(nome, float(x), minimo, maximo)) for x in v],
+                    dtype=np.float64).reshape(-1, 3)
 
 
 # --- outras escalas de cores (pedido do Eng. Rodrigo, 28/11/2026: «Adicione outros estilos de visualização das curvas

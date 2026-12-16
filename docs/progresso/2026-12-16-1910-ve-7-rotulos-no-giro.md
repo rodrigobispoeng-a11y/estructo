@@ -10,4 +10,4 @@ Medida (exemplo, nuvem, `tools/bench/medir_visualizador_esforcos.py`, o zoom do 
 `_camera_andando` como a roda): girar, por quadro, Térreo 115 → 82 ms, Tipo 105 → 73 ms; zoom, por passo, Tipo
 228 → 131 ms. Teste: `test_rotulos_saem_enquanto_a_camera_anda`.
 
-AGUARDA VALIDAÇÃO: o Eng. Rodrigo aprovar os valores sumirem durante o giro (cartão de 16/12).
+Aprovado pelo Eng. Rodrigo em 16/12, 17h39 UTC (cartão: «Esconder só durante o giro»).

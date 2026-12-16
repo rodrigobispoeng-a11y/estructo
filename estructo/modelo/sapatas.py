@@ -653,8 +653,36 @@ def plataforma(edificio, pavimento_id: str, sapata):
         return None
     b0, b1, c0, c1 = _caixa(sapata.contorno)
     a0, a1, d0, d1 = _caixa(pts)
+    if a0 >= b1 - 1e-9 or a1 <= b0 + 1e-9 or d0 >= c1 - 1e-9 or d1 <= c0 + 1e-9:
+        # 16/12/2026 (bug da sapata movida sem o pilar): pilar fora da base, a caixa limitada à base sairia invertida
+        # (um canto do lado do pilar, o outro do lado oposto) e a planta ligava a base a ela por uma diagonal. Sem
+        # plataforma possível: prisma reto, e o Mover recusa deixar a base sem cobrir o pilar (`nao_cobre_os_pilares`)
+        return None
     g = float(sapata.folga)
     return max(a0 - g, b0), min(a1 + g, b1), max(d0 - g, c0), min(d1 + g, c1)
+
+
+def nao_cobre_os_pilares(edificio, pavimento_id: str, sapata, pilares=None) -> list[str]:
+    """16/12/2026: nomes dos pilares da sapata cuja seção sai da base (caixa local, tolerância de 1 mm). `pilares`:
+    {id: pilar} que substituem os do edifício (o pilar movido junto, antes de aplicar). Corrida, sem pilar ou sem
+    contorno: []."""
+    if not isinstance(sapata.contorno, list) or len(sapata.contorno) < 3:
+        return []
+    por_id = {p.id: p for p in edificio.pilares}
+    por_id.update(pilares or {})
+    b0, b1, c0, c1 = _caixa(sapata.contorno)
+    fora = []
+    for ident in sapata.pilares:
+        pilar = por_id.get(ident)
+        if pilar is None:
+            continue
+        try:
+            a0, a1, d0, d1 = _caixa([para_local(sapata, q) for q in secao_do_pilar(edificio, pilar, pavimento_id)])
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        if a0 < b0 - 1e-3 or a1 > b1 + 1e-3 or d0 < c0 - 1e-3 or d1 > c1 + 1e-3:
+            fora.append(pilar.nome)
+    return fora
 
 
 def malha_da_sapata(edificio, pavimento_id: str, sapata, topo: float):

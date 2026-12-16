@@ -2169,7 +2169,9 @@ def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
             from estructo.fundacoes.sapatas.processamento import largura_da_corrida
             lx = largura_da_corrida(s)
             ly = sum(math.dist(a, b) for a, b in zip(s.eixo_parede, s.eixo_parede[1:]))
-        alturas = f"HF={_cm(s.altura)}" + (f"/H0={_cm(s.altura_borda)}" if plat is not None else "")
+        # 16/12/2026: o H0 sai da sapata chanfrada (h0 ≠ h1), não da plataforma (sem ela, pilar fora da base)
+        chanfrada = abs(float(s.altura) - float(s.altura_borda)) > 1e-9
+        alturas = f"HF={_cm(s.altura)}" + (f"/H0={_cm(s.altura_borda)}" if chanfrada else "")
         saida.append(Figura(s.id, "Bloco", s.nome, (contorno,), camada=camada, eixo=(tuple(s.origem),), titulo=s.nome,
                             dimensao=f"{_cm(lx)}/{_cm(ly)}", dimensao_superior=alturas,
                             desnivel=-desnivel if abs(desnivel) > pg.TOL else None,

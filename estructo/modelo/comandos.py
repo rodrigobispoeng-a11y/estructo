@@ -907,7 +907,29 @@ def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
         alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
     alterados += en.entradas_mover(edificio, cubetas, dx, dy, fora=[e.id for e in alterados])
     alterados += ci.entradas_mover(edificio, internas, dx, dy, fora=[e.id for e in alterados])
+    _sapatas_cobrem_os_pilares(edificio, alterados)
     return Diferenca(f"Mover {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
+
+
+def _sapatas_cobrem_os_pilares(edificio, alterados) -> None:
+    """16/12/2026 (Eng. Rodrigo: «mover uma sapata ainda causa um bug na geometria da sapata»): a sapata movida sem o
+    pilar que nasce nela (ou o pilar movido sem a sapata) pode ficar excêntrica, mas a base continua cobrindo a seção do
+    pilar, como no lançamento (`sapatas.sapata_sob_pilares`). Recusa o que a deixaria sem cobrir (a sapata que já não
+    cobria, de obra antiga, pode andar: só conta o pilar que deixa de ser coberto)."""
+    from estructo.modelo import sapatas as sp
+    pilares = {e.id: e.depois for e in alterados if isinstance(e.depois, el.Pilar)}
+    sapatas = {e.id: (e.pavimento_id, e.antes, e.depois) for e in alterados if isinstance(e.depois, el.Sapata)}
+    if pilares:
+        for pav in edificio.pavimentos:
+            for s in getattr(pav, "sapatas", []):
+                if s.id not in sapatas and any(i in pilares for i in s.pilares):
+                    sapatas[s.id] = (pav.id, s, s)
+    for pav_id, antes, s in sapatas.values():
+        ja_fora = set(sp.nao_cobre_os_pilares(edificio, pav_id, antes))
+        fora = [n for n in sp.nao_cobre_os_pilares(edificio, pav_id, s, pilares) if n not in ja_fora]
+        if fora:
+            raise ComandoRecusado(f"a base da {s.nome} deixaria de cobrir {', '.join(fora)}; "
+                                  f"selecione {'o pilar' if len(fora) == 1 else 'os pilares'} e a sapata juntos")
 
 
 def lancar_pilar_inclinado(edificio, pilar, inicial_id: str, final_id: str, base, topo) -> Diferenca:

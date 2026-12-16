@@ -369,7 +369,8 @@ class _Avaliador(vg._Avaliador):
 
     def _global(self, caso: str, est) -> tuple[float, float, float]:
         """A translação do caso na estação, dos eixos locais (`deslocamento_na_estacao`) para os globais. Barra que o
-        cálculo na estação recusa (trecho P1, girada aos eixos principais): interpolação linear dos nós."""
+        cálculo na estação recusa (trecho P1, girada aos eixos principais) ou sem inércia numa direção (E·I nulo: a
+        grandeza D do pórtico da OBRA-7 parava com ZeroDivisionError, VE.6): interpolação linear dos nós."""
         chave = ("g", caso, est)
         if chave not in self._desl:
             r = self.resultados[caso]
@@ -377,7 +378,7 @@ class _Avaliador(vg._Avaliador):
                 ul = self._caso(caso, est, True)
                 e = r.eixos[est.barra]
                 self._desl[chave] = tuple(sum(float(ul[i]) * e[i][k] for i in range(3)) for k in range(3))
-            except ValueError:
+            except (ValueError, ZeroDivisionError):     # VE.6: barra sem inércia numa direção (núcleo do pórtico)
                 b = next(x for x in self.snap.barras if x.id == est.barra)
                 ui = r.deslocamentos.get(b.no_i, (0.0,) * 6)
                 uj = r.deslocamentos.get(b.no_j, (0.0,) * 6)

@@ -282,7 +282,7 @@ def test_deslocamentos_em_bloco_iguais_a_um_a_um(grelha):
             for bid, ests in grupos:
                 try:
                     um = [cm.deslocamento_na_estacao(s, r, e) for e in ests]
-                except ValueError:
+                except (ValueError, ZeroDivisionError):
                     assert bid not in bloco
                     recusas += 1
                     continue
@@ -312,3 +312,33 @@ def test_deslocamentos_da_cena_iguais_a_translacao(grelha):
                 assert p.valor == math.sqrt(sum(x * x for x in u)) and p.direcao == ve._unitario(u)
                 n += 1
         assert n > 0
+
+
+def test_barra_sem_inercia_vai_pela_interpolacao_dos_nos():
+    """VE.6: barra com E·I nulo numa direção (núcleo do pórtico da OBRA-7): `deslocamento_na_estacao` divide por zero;
+    o bloco a deixa de fora e a grandeza D usa a interpolação linear dos nós, como nas barras recusadas (antes, a troca
+    para D parava com ZeroDivisionError)."""
+    from dataclasses import replace
+
+    from estructo.analitico import combinacoes as cm
+    from estructo.analitico import contrato as ct
+    from estructo.analitico import visualizador_grelha as vg
+    from test_solver_snapshot import _pilar_isolado
+    s = _pilar_isolado()
+    b = s.barras[0]
+    s = ct.com_hash(replace(s, casos=(ct.CasoAnalise("Lateral", "ELS", "teste"),), cargas=(), cargas_concentradas=(
+        ct.CargaConcentrada("P1", "Lateral", b.id, 1.0, (0.0, 10.0, 0.0), (0.0, 0.0, 0.0), ()),)))
+    r = cm.resolver_casos(s)["Lateral"]
+    s0 = ct.com_hash(replace(s, secoes=tuple(replace(x, iy=0.0) for x in s.secoes)))
+    r0 = replace(r, hash_snapshot=s0.hash)
+    ests = cm.estacoes(s0, b.id, 4)
+    with pytest.raises(ZeroDivisionError):
+        cm.deslocamento_na_estacao(s0, r0, ests[1])
+    assert cm.deslocamentos_em_bloco(s0, r0, [(b.id, ests)]) == {}
+    cena = ve.cena(s0, {"Lateral": r0}, vg.combinacao_do_caso("Lateral"), "D", divisoes=4)
+    ui, uj = r0.deslocamentos[b.no_i], r0.deslocamentos[b.no_j]
+    L = cm._comprimento(s0, b)
+    for p, est in zip(cena.diagramas[b.id].pontos, ests):
+        t = min(1.0, max(0.0, est.x / L))
+        u = tuple(ui[k] + t * (uj[k] - ui[k]) for k in range(3))
+        assert p.valor == pytest.approx(sum(x * x for x in u) ** 0.5, rel=1e-12, abs=1e-18)

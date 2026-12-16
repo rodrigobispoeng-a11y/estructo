@@ -562,14 +562,17 @@ def _preparo_deslocamento(snap, resultado, b):
     for _p, _f, m in pont:
         if any(abs(v) > 0.0 for v in m):
             raise ValueError("S4-FLECHA-MOMENTO: flecha no vão com momento concentrado ainda não feita")
-    return L, 6 * L ** 3, resultado.locais[b.id], e * secao.iz * fiz, e * secao.iy * fiy, unif, pont
+    eiz, eiy = e * secao.iz * fiz, e * secao.iy * fiy
+    if eiz == 0 or eiy == 0:                    # lá, a divisão por E·I nulo (barra sem inércia numa direção)
+        raise ZeroDivisionError("float division by zero")
+    return L, 6 * L ** 3, resultado.locais[b.id], eiz, eiy, unif, pont
 
 
 def deslocamentos_em_bloco(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot, grupos) -> dict:
     """`deslocamento_na_estacao` de muitas estações de muitas barras de um caso de uma vez (VE.6, 16/12/2026: o
     visualizador pedia estação a estação e cada uma refazia a barra, a seção, os eixos, o comprimento e as cargas).
     `grupos` = [(barra_id, estações)]; devolve {barra_id: [(u, v, w), ...]} das barras aceitas; as recusadas
-    (`deslocamento_na_estacao` daria ValueError em toda estação delas) ficam de fora.
+    (`deslocamento_na_estacao` daria ValueError, ou a divisão por E·I nulo, em toda estação delas) ficam de fora.
 
     As mesmas contas na mesma ordem, em vetores numpy (IEEE, sem fusão): resultado bit a bit igual, inclusive o sinal
     do zero (teste `test_deslocamentos_em_bloco_iguais_a_um_a_um`). As potências (xi², xi³, L³) pelo `**` do Python,
@@ -583,7 +586,7 @@ def deslocamentos_em_bloco(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSna
             continue
         try:
             aceitos.append((barra_id, ests, _preparo_deslocamento(snap, resultado, _barra(snap, barra_id))))
-        except ValueError:
+        except (ValueError, ZeroDivisionError):
             continue
     if not aceitos:
         return {}

@@ -1106,7 +1106,17 @@ def _resolver_montado(snap, hash_: str, caso: str, m: _Montado, metodo: str, nor
         r = nu.resolver(m.problema, metodo) if dados is None else nu.resolver(m.problema, metodo, dados)
         if any(b.momento_imposto_i or b.momento_imposto_j for b in barras):
             problema2, impostos = _com_momento_imposto(m.problema, r, barras, partes)
-            r = nu.resolver(problema2, metodo)
+            if dados is None:
+                r = nu.resolver(problema2, metodo)
+            else:
+                # RR.31 (16/12/2026): na 2.ª passada só os elementos das pontas com momento imposto mudam (rótula no
+                # GL 4/10 e o momento na ponta); os outros reaproveitam os `_Dados` da 1.ª, que são os mesmos (as
+                # mesmas contas de `nucleo._dados_do_elemento`)
+                dados2 = list(dados)
+                for k in {k for k, _gl in impostos}:
+                    el = problema2.elementos[k]
+                    dados2[k] = nu._Dados(el, problema2.nos, nu._rigidez_do_elemento(el, problema2.nos))
+                r = nu.resolver(problema2, metodo, dados2)
             # a ponta rotulada devolve 0 no GL liberado; o momento da seção da ponta é o imposto
             esforcos = list(r.esforcos)
             for (k, gl), valor in impostos.items():
@@ -1140,8 +1150,9 @@ class ResolucaoComTrocas:
     que elas criam) se refazem, com as mesmas contas de `_montar` (`_propriedades_da_barra`, `_com_fixidez`,
     `_elemento_da_ligacao_p1`), e o núcleo reaproveita a rigidez dos outros elementos (`nucleo.resolver` com `dados`).
     O resultado é o mesmo, bit a bit, de `resolver_snapshot(replace(snap, barras=…, hash=""), caso)`; nos casos em que
-    a troca pode mudar as recusas da tabela de capacidades (seção com Iyz que gira para os eixos principais) ou no momento imposto (AT.2c, 2.ª passada),
-    a chamada volta ao `resolver_snapshot` inteiro."""
+    a troca pode mudar as recusas da tabela de capacidades (seção com Iyz que gira para os eixos principais), a chamada
+    volta ao `resolver_snapshot` inteiro. RR.31: com momento imposto (AT.2c), a 2.ª passada também reaproveita os
+    elementos e refaz só os das pontas com o momento (`_resolver_montado`)."""
 
     def __init__(self, snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m6118.AGREGADO_PADRAO,
                  metodo: str = "auto") -> None:
@@ -1161,8 +1172,6 @@ class ResolucaoComTrocas:
             sk = replace(self.snap, barras=barras, hash="")
             registro: dict = {}
             m = _montar(sk, self.caso, self.agregado, registro)
-            if any(b.momento_imposto_i or b.momento_imposto_j for b in m.barras):
-                return resolver_snapshot(sk, self.caso, agregado=self.agregado, metodo=self.metodo)
             self._m, self._registro = m, registro
             self._dados = nu.dados_dos_elementos(m.problema)
             self._usadas = {b.id: b for b in barras}

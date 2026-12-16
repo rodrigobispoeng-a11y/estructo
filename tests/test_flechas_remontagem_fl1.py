@@ -126,3 +126,34 @@ def test_flecha_por_parcelas_igual_ao_caminho_inteiro(grelha, monkeypatch):
         if a is not None:
             assert a.fatores == b.fatores and a.resultado == b.resultado and a.snapshot == b.snapshot
             assert a.etapas == b.etapas and a.iteracoes == b.iteracoes
+
+
+def test_trocas_com_momento_imposto_igual_ao_resolver_inteiro(monkeypatch):
+    """RR.31: grelha com momento imposto nas pontas das vigas nos pilares (AT.2c, critério 0,9): a resolução com trocas
+    não volta mais ao `resolver_snapshot` inteiro (montagem única) e cada rodada, inclusive trocando a barra da ponta
+    com o momento imposto, é a mesma bit a bit da montagem inteira."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from test_grelha_momento_imposto_at2c import _momentos_nos_pilares
+    _saida, s = _momentos_nos_pilares(0.9)
+    impostas = [b for b in s.barras if b.momento_imposto_i or b.momento_imposto_j]
+    assert impostas
+    caso_ = s.casos[0].id
+    conjunto = next(c.conjunto_id for c in s.casos if c.id == caso_)
+    montagens = []
+    original = ss._montar
+    monkeypatch.setattr(ss, "_montar", lambda *a, **k: montagens.append(1) or original(*a, **k))
+    rc = ss.ResolucaoComTrocas(s, caso_)
+    sorteio = random.Random(31)
+    trocadas = {}
+    for rodada in range(4):
+        escolha = sorteio.sample(list(s.barras), len(s.barras) // 2) + (impostas if rodada % 2 else [])
+        for b in escolha:
+            trocadas[b.id] = _com_fiy(b, conjunto, sorteio.uniform(0.2, 1.0))
+        com_trocas = rc.resolver(dict(trocadas))
+        monkeypatch.setattr(ss, "_montar", original)
+        inteiro = _inteiro(s, trocadas, caso_)
+        monkeypatch.setattr(ss, "_montar", lambda *a, **k: montagens.append(1) or original(*a, **k))
+        assert com_trocas == inteiro
+    assert len(montagens) == 1

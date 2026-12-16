@@ -322,6 +322,7 @@ def soltar_memorias_grandes() -> None:
             memo.clear()
     with _TRAVA_FATORES:
         _MEMORIA_FATORES.clear()
+    _PILHAS.__dict__.clear()                   # RR.32: as pilhas da última recuperação em lote (desta linha)
 
 
 def _geometria(el: Elemento, nos):
@@ -601,12 +602,18 @@ def _rigidez(p: Problema, dados: list | None = None):
         raise ValueError("um _Dados por elemento do problema")
     linhas, colunas, valores = [], [], []
     F = np.zeros(6 * n)
+    gls, fgs = [], []
     for d in dados:
         kg, fg = d.globais()
         linhas.append(d.linhas)
         colunas.append(d.colunas)
         valores.append(kg.ravel())
-        np.add.at(F, d.gl, fg)
+        gls.append(d.gl)
+        fgs.append(fg)
+    if dados:
+        # RR.32 (16/12/2026): um `add.at` só, com os GL e as cargas de todos os elementos em ordem: as mesmas somas, na
+        # mesma ordem, que um `add.at` por elemento (o `add.at` soma índice por índice, sem buffer)
+        np.add.at(F, np.concatenate(gls), np.concatenate(fgs))
     cascas = [_casca.local(c, p.nos) for c in p.cascas]
     for c in cascas:
         kg = c.t.T @ c.k @ c.t
@@ -740,13 +747,65 @@ def resolver(p: Problema, metodo: str = "auto", dados: list | None = None) -> Re
     for a, b, k in acop:                          # termos acoplados: −k·u do outro GL
         reacoes[a] -= k * u[b]
         reacoes[b] -= k * u[a]
-    esforcos, locais = [], []
-    for d in dados:
-        ul = d.locais(u[d.gl])
-        locais.append(tuple(ul))
-        esforcos.append(tuple(d.k @ ul - d.f))
+    esforcos, locais = _esforcos_dos_elementos(dados, u)
     return Resultado([tuple(u[6 * k:6 * k + 6]) for k in range(n)], [tuple(reacoes[6 * k:6 * k + 6]) for k in range(n)],
                      esforcos, locais, usado, [c.esforcos(c.t @ u[c.gl]) for c in cascas])
+
+
+def _esforcos_dos_elementos(dados: list, u: np.ndarray) -> tuple[list, list]:
+    """(esforços, deslocamentos locais) de cada elemento, tuplas de 12, na ordem de `dados`: `d.k @ ul − d.f` com
+    `ul = d.locais(u[d.gl])`.
+
+    RR.32 (16/12/2026, flechas do processamento global: a grelha não linear recupera os 16 mil elementos da 06-LAZER da
+    OBRA-7 em cada iteração): os elementos sem GL liberado (`ul = t @ u_nós`, a grande maioria) vão em lote, com o
+    `np.matmul` das pilhas de matrizes, que faz para cada elemento o mesmo produto matriz × vetor do `@` de um elemento
+    (a mesma rotina do BLAS, os mesmos bits; conferido no teste da RR.32); os com liberação seguem um a um."""
+    esforcos: list = [None] * len(dados)
+    locais: list = [None] * len(dados)
+    lote = []
+    for k, d in enumerate(dados):
+        if len(d.c):
+            ul = d.locais(u[d.gl])
+            locais[k] = tuple(ul)
+            esforcos[k] = tuple(d.k @ ul - d.f)
+        else:
+            lote.append(k)
+    if lote:
+        t, kl, f, gl = _pilhas(dados, lote)
+        u_nos = u[gl]
+        ul = np.matmul(t, u_nos[:, :, None])[:, :, 0]
+        es = np.matmul(kl, ul[:, :, None])[:, :, 0] - f
+        for k, a, b in zip(lote, ul, es):
+            locais[k] = tuple(a)
+            esforcos[k] = tuple(b)
+    return esforcos, locais
+
+
+_PILHAS = threading.local()
+
+
+def _pilhas(dados: list, lote: list) -> tuple:
+    """As pilhas (t, k, f, GL) dos elementos `lote` de `dados`. RR.32: a grelha não linear chama o `resolver` com quase
+    os mesmos `_Dados` a cada iteração (só os das barras com o fator mudado são outros): a última pilha de cada linha
+    fica guardada e só as linhas dos `_Dados` trocados se copiam de novo (os mesmos valores do `np.stack`)."""
+    ant = getattr(_PILHAS, "ultima", None)
+    if ant is not None and ant[0] == lote:
+        _lote, objs, t, kl, f, gl = ant
+        trocar = [i for i, k in enumerate(lote) if dados[k] is not objs[i]]
+        if len(trocar) <= len(lote) // 2:
+            # as pilhas só vivem dentro de `_esforcos_dos_elementos` (nada as guarda): trocam no lugar
+            for i in trocar:
+                d = dados[lote[i]]
+                t[i], kl[i], f[i], gl[i] = d.t, d.k, d.f, d.gl
+                objs[i] = d
+            return t, kl, f, gl
+    objs = [dados[k] for k in lote]
+    t = np.stack([d.t for d in objs])
+    kl = np.stack([d.k for d in objs])
+    f = np.stack([d.f for d in objs])
+    gl = np.array([d.gl for d in objs])
+    _PILHAS.ultima = (lote, objs, t, kl, f, gl)
+    return t, kl, f, gl
 
 
 def modos(p: Problema, n_modos: int, denso_ate: int = LIMITE_MODOS) -> Modos:

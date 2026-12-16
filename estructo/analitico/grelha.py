@@ -109,7 +109,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_nervurada_faixa_borda_vazio_medio",
               "grelha_trelicada_transversal_borda", "grelha_trelicada_reducao_transversal_borda",
               "grelha_capitel_malha_tqs", "grelha_nervurada_celulas_tqs", "grelha_laje_no_g7_da_viga",
-              "grelha_largura_faixa_malha",
+              "grelha_largura_faixa_malha", "grelha_largura_secao_malha",
               "grelha_mola_secao_varia_tqs", "grelha_nervura_ate_a_face", "grelha_desnivel_engaste",
               "grelha_desnivel_limite_articulado", "grelha_desnivel_fator_engaste",
               "lajes_trelicada_largura_vigota", "grelha_engaste_parcial_vigas")
@@ -1557,8 +1557,16 @@ class _Gerador:
                 paralelas_aqui = [x for x in paralelas_aqui
                                   if x not in mac or lims[x][0] - pg.TOL <= ao_longo <= lims[x][1] + pg.TOL]
             largura = self.largura(m, d, regiao, direcao, paralelas_aqui, c)
-            b_rigidez = self.largura(m, d, regiao, direcao, paralelas_aqui, c, rigidez=True) \
-                if self._nerv is None and self.p("grelha_largura_faixa_malha") >= 0.5 else largura
+            if self._nerv is None and self.p("grelha_largura_faixa_malha") >= 0.5 \
+                    and self.p("grelha_largura_secao_malha") >= 0.5:
+                # VI.11z13 (D-2337): na maciça o TQS V26 dá a TODA barra da malha a seção b = espaçamento da malha
+                # (LAJEPLAN.DAT, 35 cm), também junto de pilar e com a paralela longe (FOR0005M.GRE do Tipo da
+                # obra-padrão: 3858 barras de laje, todas b = 0,35; o Estructo dava 0,25–0,50 em 95)
+                b_rigidez = self.largura(m, d, regiao, direcao, paralelas_aqui, c, rigidez=True, malha=True)
+            elif self._nerv is None and self.p("grelha_largura_faixa_malha") >= 0.5:
+                b_rigidez = self.largura(m, d, regiao, direcao, paralelas_aqui, c, rigidez=True)
+            else:
+                b_rigidez = largura
             if mac and c in mac:
                 largura = b_rigidez = mac[c]
             elif mac:            # a vigota ao lado do maciço guarda a T inteira (seção 19 do .GRE do TQS)
@@ -3563,12 +3571,15 @@ class _Gerador:
                 return no
         return None
 
-    def largura(self, m, d, regiao, direcao, paralelas, c, *, rigidez: bool = False) -> float:
+    def largura(self, m, d, regiao, direcao, paralelas, c, *, rigidez: bool = False, malha: bool = False) -> float:
         """Largura tributária: na perpendicular pelo meio da barra, até a metade da distância à linha paralela vizinha
         de cada lado, ou até o bordo quando ele vem antes dessa linha (seção 7, "ou à faixa até o bordo").
         `rigidez` (D-1085, .GRE do TQS V26 no EST-CT-D4-P2): o lado que termina na face de uma VIGA dá meio espaçamento
         da malha (ou meio vão até a paralela, se menor), perto ou longe da face: o TQS dá b = 0,35 à linha a 0,025 da
-        face da V6 e à linha a 0,275 da face da V1; bordo livre, furo e pilar cortam como antes."""
+        face da V6 e à linha a 0,275 da face da V1; bordo livre, furo e pilar cortam como antes.
+        `malha` (VI.11z13, D-2337, com `rigidez`): também o lado que termina num pilar e o lado com a paralela além de
+        um espaçamento dão meio espaçamento (o TQS V26 dá b = 0,35 a toda barra da maciça na obra-padrão); só bordo
+        livre e furo cortam (hipótese: nenhum .GRE do TQS V26 conferido tem laje maciça com bordo livre)."""
         perp = (-d[1], d[0])                    # linha x = c: perp = (−1, 0); linha y = c: perp = (0, 1)
         antes = [x for x in paralelas if x < c - 1e-9]
         depois = [x for x in paralelas if x > c + 1e-9]
@@ -3576,20 +3587,28 @@ class _Gerador:
         for t0, t1 in _intervalos(m, perp, regiao):
             if t0 - pg.TOL <= 0.0 <= t1 + pg.TOL:
                 menos, mais = max(0.0, -t0), max(0.0, t1)           # ao longo de perp
-                viga_menos = rigidez and self._viga_alem(m, perp, t0 - 1e-4)
-                viga_mais = rigidez and self._viga_alem(m, perp, t1 + 1e-4)
+                viga_menos = rigidez and self._viga_alem(m, perp, t0 - 1e-4, pilar=malha)
+                viga_mais = rigidez and self._viga_alem(m, perp, t1 + 1e-4, pilar=malha)
                 abaixo, acima = (mais, menos) if direcao == "y" else (menos, mais)   # em coordenada crescente
                 v_ab, v_ac = (viga_mais, viga_menos) if direcao == "y" else (viga_menos, viga_mais)
                 total = 0.0
                 for dist, vao, na_viga in ((abaixo, vaos[0], v_ab), (acima, vaos[1], v_ac)):
-                    total += min(vao, self.e) / 2 if na_viga else (dist if dist < vao - 1e-9 else vao / 2)
+                    if na_viga:
+                        total += min(vao, self.e) / 2
+                    elif dist < vao - 1e-9:
+                        total += dist
+                    else:
+                        total += min(vao, self.e) / 2 if malha else vao / 2
                 return total
         return self.e
 
-    def _viga_alem(self, m, perp, t) -> bool:
-        """O ponto da perpendicular logo além da ponta do trecho de laje cai na faixa de uma viga (D-1085)."""
+    def _viga_alem(self, m, perp, t, pilar: bool = False) -> bool:
+        """O ponto da perpendicular logo além da ponta do trecho de laje cai na faixa de uma viga (D-1085) ou, com
+        `pilar` (D-2337), na seção de um pilar."""
         q = (m[0] + t * perp[0], m[1] + t * perp[1])
-        return any(pg.ponto_no_poligono(q, poli) != pg.FORA for _v, _r, _e, fx in self.faixas for poli in fx)
+        if any(pg.ponto_no_poligono(q, poli) != pg.FORA for _v, _r, _e, fx in self.faixas for poli in fx):
+            return True
+        return pilar and any(pg.ponto_no_poligono(q, poli) != pg.FORA for _p, poli, _c in self.pilares)
 
     # --- barras das vigas -------------------------------------------------------------------------------------------
     def barras_das_vigas(self) -> None:

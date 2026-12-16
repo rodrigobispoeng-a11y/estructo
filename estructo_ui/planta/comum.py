@@ -459,21 +459,54 @@ class _ItemFigura(QGraphicsPathItem):
     unidades da cena (1 m com a caneta cosmética) e as diagonais do X."""
 
     def __init__(self, figura: pl.Figura) -> None:
-        super().__init__(_caminho(figura))
         self._forma = _aneis(figura, com_abaixo=True)
-        self._caixa = self.path().boundingRect().united(self._forma.boundingRect())
+        super().__init__(_caminho(figura))
 
     def shape(self) -> QPainterPath:  # noqa: D102 (nome do Qt)
         return self._forma
 
-    # IU.F91 (14/12/2026): a caixa fica guardada (o Qt a pede a cada item em cada pintura e no índice da cena; a
-    # pintura depois de um comando na OBRA-7 passava ~10 ms aqui); `setPath` a refaz
+    def setPath(self, caminho) -> None:  # noqa: N802 (nome do Qt)
+        """Caminho que sai da caixa dos anéis (nas plantas, só as linhas dos vizinhos, que voltam do Clipper
+        arredondadas e passam dos anéis em até ~5e-7 m; vizinhos não são escolhidos): a diagonal da caixa unida entra na forma, ida e volta, sem área (o clique dentro não muda) e
+        a caixa do Qt é a união, como antes."""
+        caixa = caminho.boundingRect()
+        if not self._forma.controlPointRect().contains(caixa):
+            uniao = caixa.united(self._forma.boundingRect())
+            forma = QPainterPath(self._forma)
+            forma.moveTo(uniao.topLeft())
+            forma.lineTo(uniao.bottomRight())
+            forma.lineTo(uniao.topLeft())
+            self._forma = forma
+        super().setPath(caminho)
+
+    # IU.F129 (16/12/2026): sem `boundingRect` em Python. O Qt pede a caixa a cada item em cada pintura; a resposta em
+    # Python (mesmo guardada, IU.F91) custava a ida ao Python por item: ~10 ms na repintura inteira do LAZER da OBRA-7
+    # (3.284 cubetas). A do QGraphicsPathItem fica guardada no C++ e, com caneta, é a caixa de `shape()` (os anéis, que
+    # contêm o caminho: a mesma caixa de antes, conferida item a item); refeita quando muda o caminho ou a caneta.
+    # Sem caneta, o Qt usa a caixa do caminho: o pilar com variação de seção (a de baixo só na forma) é
+    # `_ItemFiguraAbaixo`, que segue com a caixa em Python (poucos itens).
+
+
+class _ItemFiguraAbaixo(_ItemFigura):
+    """Pilar que passa com variação de seção: a seção de baixo está na forma do clique e não no caminho; sem caneta
+    (estado «formas» com o contorno do pilar oculto), a caixa do Qt seria só a do caminho. A caixa fica em Python, a
+    união do caminho com a forma (a regra do IU.F91)."""
+
+    def __init__(self, figura: pl.Figura) -> None:
+        super().__init__(figura)
+        self._caixa = self.path().boundingRect().united(self._forma.boundingRect())
+
     def setPath(self, caminho) -> None:  # noqa: N802 (nome do Qt)
         super().setPath(caminho)
         self._caixa = caminho.boundingRect().united(self._forma.boundingRect())
 
     def boundingRect(self) -> QRectF:  # noqa: N802
         return self._caixa
+
+
+def item_da_figura(figura: pl.Figura) -> _ItemFigura:
+    """IU.F129: o item da figura (com a caixa em Python só no pilar com variação de seção)."""
+    return _ItemFiguraAbaixo(figura) if figura.contorno_abaixo else _ItemFigura(figura)
 
 
 

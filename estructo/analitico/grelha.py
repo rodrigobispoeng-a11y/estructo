@@ -99,7 +99,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_apoio_alem_do_desenho",
               "grelha_laje_cruza_viga_no_pilar", "grelha_malha_dentro_do_pilar",
               "grelha_excentricidade_trechos",
-              "grelha_precisao_nos", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
+              "grelha_precisao_nos", "grelha_distancia_estacoes_viga", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
               "grelha_comprimento_plastificado_trelicada", "grelha_trelicada_travamentos",
               "grelha_trelicada_macico_do_buraco",
               "grelha_base_elastica_prof_nspt", "grelha_base_elastica_correlacao_kv",
@@ -133,12 +133,9 @@ def fator_com_engaste_parcial(fi: float, trecho: float, vao: float, delta: float
     return trecho / (trecho / fi + vao * (1.0 - delta) / (3.0 * delta))
 
 
-# VI.10b (D-1224, hipótese): linha de laje que chega a uma viga a menos disto de uma estação já existente (outra linha,
-# pilar, encontro) usa o nó dela. Malhas diferentes dos dois lados da viga (maciça × treliçada) caíram a 3 mm numa obra
-# real, acima da precisão de 2 mm (D-97), e a barra de 3 mm da viga deixou o sistema mal condicionado (resíduo alto).
-# TR.3 (D-1434, hipótese): 1 cm. No Superior da OBRA-9 a malha da laje chega à V252 a 6 mm do encontro com a V255 e a
-# 8–9 mm de outras estações da V255; com 5 mm a grelha ficava quase singular (resíduo alto); com 1 cm resolve.
-DISTANCIA_MINIMA_ESTACOES = 0.010
+# Linha de laje que chega a uma viga perto de uma estação já existente usa o nó dela: D-1224 (3 mm, sistema mal
+# condicionado), D-1434 (1 cm, OBRA-9 Superior) e VI.11z17 (D-2350): critério `grelha_distancia_estacoes_viga`, 4 mm
+# como o TQS V26, que guarda nós da viga a 5 mm (obra-padrão, Piso 2, V8 em y = 2,800 e 2,805).
 # AT.2c (D-2295): distância entre a ponta da barra de viga e a estação do pilar para a ponta contar como apoio no pilar
 TOL_PONTA_PILAR = 0.005
 # AT.2c: trecho além do primeiro ou do último apoio mais longo que isto é balanço (a ponta da viga dentro do pilar não é)
@@ -2780,9 +2777,11 @@ class _Gerador:
         # viga; linha de laje a 2–5 mm de um vértice dava barra de viga de 2 mm e a grelha carregada ficava quase
         # singular. Os vértices entram como estações candidatas, como as do D-1224.
         candidatas = [e for e, _t, _r in self.estacoes[v.id]] + list(_acumulados(eixo))[1:-1]
-        perto = min((e for e in candidatas if abs(e - s) < DISTANCIA_MINIMA_ESTACOES),
+        # VI.11z17 (D-2350): a distância vem do critério (padrão 4 mm: o TQS V26 guarda nós a 5 mm, D-1434 dava 1 cm)
+        dmin = self.p("grelha_distancia_estacoes_viga")
+        perto = min((e for e in candidatas if abs(e - s) < dmin - 1e-9),
                     key=lambda e: abs(e - s), default=None)
-        if perto is not None and perto != s:          # D-1224: usa o nó da estação a menos de 5 mm
+        if perto is not None and perto != s:          # D-1224: usa o nó da estação próxima
             s = perto
             x, y = _ponto_em(eixo, s)
         self.estacoes[v.id].append((s, "laje", False))

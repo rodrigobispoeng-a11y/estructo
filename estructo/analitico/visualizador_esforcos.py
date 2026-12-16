@@ -67,6 +67,44 @@ class Diagrama3D:
                 else tuple(p.base[k] + p.valor * escala * p.direcao[k] for k in range(3)) for p in self.pontos]
 
 
+class _PontosEmVetor:
+    """VE.9 (16/12/2026): os pontos de um diagrama feitos só quando alguém os lê (a tabela, o clique, a seleção); a
+    tela desenha pelos vetores da cena (`Cena3D.vetores`). Por dentro, a mesma tupla de `PontoDiagrama` de antes, feita
+    com os mesmos números (`fazer`); por fora, uma sequência que se compara e se espalha como ela."""
+    __slots__ = ("_n", "_fazer", "_tupla")
+
+    def __init__(self, n: int, fazer) -> None:
+        self._n, self._fazer, self._tupla = n, fazer, None
+
+    def _t(self) -> tuple:
+        if self._tupla is None:
+            self._tupla, self._fazer = tuple(self._fazer()), None
+        return self._tupla
+
+    def __len__(self) -> int:
+        return self._n
+
+    def __bool__(self) -> bool:
+        return self._n > 0
+
+    def __getitem__(self, i):
+        return self._t()[i]
+
+    def __iter__(self):
+        return iter(self._t())
+
+    def __eq__(self, outro) -> bool:
+        if isinstance(outro, _PontosEmVetor):
+            outro = outro._t()
+        return self._t() == outro if isinstance(outro, tuple) else NotImplemented
+
+    def __hash__(self) -> int:
+        return hash(self._t())
+
+    def __repr__(self) -> str:
+        return repr(self._t())
+
+
 @dataclass
 class Cena3D:
     combinacao: str
@@ -75,6 +113,10 @@ class Cena3D:
     maximo: float = 0.0
     minimo: float = 0.0
     deformada_de: str = ""                    # envoltória de deslocamentos: a combinação que dá a forma desenhada
+    # VE.9: os pontos de todos os diagramas em vetores, na ordem de `diagramas` (feitos pela `cena`): "diagramas" (os
+    # objetos, para conferir que ninguém trocou), "m" (pontos por diagrama), "base" e "direcao" (n × 3), "valor" (n) e
+    # "deslocado" (n × 3 ou None). None: só os pontos (cena montada à mão)
+    vetores: dict | None = field(default=None, compare=False, repr=False)
 
     def extremos(self) -> tuple[tuple[str, PontoDiagrama] | None, tuple[str, PontoDiagrama] | None]:
         todos = [(b, p) for b, d in self.diagramas.items() for p in d.pontos]
@@ -209,6 +251,24 @@ class _Avaliador(vg._Avaliador):
         else:                                   # mistura (raro): a conta de antes, estação a estação
             saida = [tuple(ui[k] + s * (uj[k] - ui[k]) for k in range(3)) for s in s_.tolist()]
         return saida
+
+    def geometria(self, chave, estrutura, eixo: int | None) -> dict:
+        """VE.9: o que a cena desenha e não depende da combinação, guardado com a `estrutura`: pontos por barra ("m"),
+        bases das estações (n × 3), a direção do desenho de cada barra (`_direcao_do_desenho` do eixo local `eixo`,
+        "direcoes") e a de cada estação (n × 3)."""
+        guardadas = self.__dict__.setdefault("_geometrias", {})
+        g = guardadas.get(chave)
+        if g is None or g["estrutura"] is not estrutura:
+            m = np.fromiter((len(ests) for _b, _t, _e, _x, ests, _p in estrutura), dtype=np.int64, count=len(estrutura))
+            base = np.array([p for *_r, pontos in estrutura for p in pontos], dtype=np.float64).reshape(-1, 3)
+            g = guardadas[chave] = {"estrutura": estrutura, "m": m, "base": base}
+        if eixo is None:                       # deslocamentos: a direção é a de cada translação
+            return {"m": g["m"], "base": g["base"]}
+        if ("direcoes", eixo) not in g:
+            direcoes = [_direcao_do_desenho(tipo, eixos[eixo]) for _b, tipo, _e, eixos, _s, _p in estrutura]
+            g[("direcoes", eixo)] = direcoes
+            g[("direcao", eixo)] = np.repeat(np.array(direcoes, dtype=np.float64).reshape(-1, 3), g["m"], axis=0)
+        return {"m": g["m"], "base": g["base"], "direcoes": g[("direcoes", eixo)], "direcao": g[("direcao", eixo)]}
 
     # --- VE.3 (16/12/2026): a combinação em todas as estações de uma vez -------------------------------------------
     def estrutura(self, snap, divisoes, tipos, barras, direcoes, nos):
@@ -496,26 +556,29 @@ def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int 
         nulo = modulo == 0.0
         direcao_ = np.where(nulo[:, None], np.array([[0.0, 0.0, 1.0]]), u_todos / np.where(nulo, 1.0, modulo)[:, None])
         desl_todos = av.translacoes(forma, chave, estrutura)[0] if forma is not None else None
-        modulo_l, dir_l = modulo.tolist(), [tuple(d) for d in direcao_.tolist()]
-        desl_l = [tuple(d) for d in desl_todos.tolist()] if desl_todos is not None else None
+        geo = av.geometria(chave, estrutura, None)
         i = 0
         for b, tipo, el, eixos, ests in trechos:
             n = len(ests)
-            sc.diagramas[b.id] = Diagrama3D(b.id, tipo, el, tuple(
-                PontoDiagrama(est.x, base, modulo_l[i + j], dir_l[i + j], desl_l[i + j] if desl_l else None)
-                for j, (est, base) in enumerate(zip(ests, bases_de[b.id]))))
+            sc.diagramas[b.id] = Diagrama3D(b.id, tipo, el, _PontosEmVetor(n, _pontos_de_deslocamentos(
+                ests, bases_de[b.id], modulo, direcao_, desl_todos, i, n)))
             i += n
+        sc.vetores = {"diagramas": tuple(sc.diagramas.values()), "m": geo["m"], "base": geo["base"],
+                      "direcao": direcao_, "valor": modulo, "deslocado": desl_todos}
         trechos = []
-    valores = av.componentes(c, chave, estrutura, k).tolist() if k >= 0 and estrutura else None
+    valores = av.componentes(c, chave, estrutura, k) if k >= 0 and estrutura else None
     if valores is not None:
-        # VE.3: os valores de todas as estações de uma vez (idênticos aos de `componente`, estação a estação)
+        # VE.3: os valores de todas as estações de uma vez (idênticos aos de `componente`, estação a estação). VE.9: os
+        # pontos ficam por fazer (`_PontosEmVetor`, com os mesmos números) e a tela desenha pelos vetores
+        geo = av.geometria(chave, estrutura, eixo)
         i = 0
-        for b, tipo, el, eixos, ests in trechos:
-            d = _direcao_do_desenho(tipo, eixos[eixo])
+        for (b, tipo, el, eixos, ests), d in zip(trechos, geo["direcoes"]):
             n = len(ests)
-            sc.diagramas[b.id] = Diagrama3D(b.id, tipo, el, tuple(
-                PontoDiagrama(est.x, base, v, d) for est, base, v in zip(ests, bases_de[b.id], valores[i:i + n])))
+            sc.diagramas[b.id] = Diagrama3D(b.id, tipo, el, _PontosEmVetor(n, _pontos_de_valores(
+                ests, bases_de[b.id], valores, i, n, d)))
             i += n
+        sc.vetores = {"diagramas": tuple(sc.diagramas.values()), "m": geo["m"], "base": geo["base"],
+                      "direcao": geo["direcao"], "valor": valores, "deslocado": None}
         trechos = []
     for b, tipo, el, eixos, ests in trechos:
         pts = []
@@ -527,9 +590,31 @@ def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int 
             else:
                 pts.append(PontoDiagrama(est.x, base, av.componente(c, est, k), _direcao_do_desenho(tipo, eixos[eixo])))
         sc.diagramas[b.id] = Diagrama3D(b.id, tipo, el, tuple(pts))
+    v = sc.vetores["valor"] if sc.vetores is not None else None
+    if v is not None and not np.isnan(v).any():
+        # VE.9: o `max`/`min` do Python é o primeiro maior (menor) valor, como o argmax/argmin sem NaN
+        sc.maximo, sc.minimo = (float(v[int(np.argmax(v))]), float(v[int(np.argmin(v))])) if v.size else (0.0, 0.0)
+        return sc
     vals = [p.valor for d in sc.diagramas.values() for p in d.pontos]
     sc.maximo, sc.minimo = (max(vals), min(vals)) if vals else (0.0, 0.0)
     return sc
+
+
+def _pontos_de_valores(ests, bases, valores, i: int, n: int, d):
+    """Os pontos de um diagrama de esforço, quando pedidos: os mesmos de antes (VE.3), valores do vetor da cena."""
+    def fazer():
+        return (PontoDiagrama(est.x, base, v, d) for est, base, v in zip(ests, bases, valores[i:i + n].tolist()))
+    return fazer
+
+
+def _pontos_de_deslocamentos(ests, bases, modulo, direcao_, desl, i: int, n: int):
+    """Os pontos de um diagrama de deslocamento, quando pedidos: os mesmos de antes (VE.6)."""
+    def fazer():
+        dl = [tuple(x) for x in desl[i:i + n].tolist()] if desl is not None else None
+        return (PontoDiagrama(est.x, base, m, tuple(dd), dl[j] if dl else None)
+                for j, (est, base, m, dd) in enumerate(zip(ests, bases, modulo[i:i + n].tolist(),
+                                                           direcao_[i:i + n].tolist())))
+    return fazer
 
 
 def barras_entre_pavimentos(snap: ct.AnalysisSnapshot, z_inicial: float, z_final: float,

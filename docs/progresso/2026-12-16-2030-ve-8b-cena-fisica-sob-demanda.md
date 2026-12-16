@@ -1,4 +1,4 @@
-## 16/12/2026 — VE.8b: cena física do visualizador de esforços só quando o Modelo 3D pede (aguarda ok visual)
+## 16/12/2026 — VE.8b: cena física do visualizador de esforços só quando o Modelo 3D pede (aprovado 16/12)
 
 Pedido do Eng. Rodrigo (16/12, 12h53 Cuiabá): «continue cortando tempos do visualizador até atingirmos metas que tornem
 a manipulação e controles da vista quase instantâneos».
@@ -25,5 +25,7 @@ Medida (nuvem, OpenGL por software; OBRA-7 com os resultados guardados; base = V
 Imagem: a 1ª abertura passa a ser idêntica, pixel a pixel, à de voltar ao pórtico na base (0 pixels diferentes).
 Testes: `test_cena_fisica_so_quando_o_modelo_3d_pede`, `test_montagem_sob_demanda_so_comeca_quando_pedida`.
 
-Pendente: ok visual do enquadramento; o quadro de 2,3 s quando a cena física chega (aplicar o recorte e os lotes na
+Enquadramento aprovado pelo Eng. Rodrigo (16/12, «Enquadrar pelas barras»).
+
+Pendente: o quadro de 2,3 s quando a cena física chega (aplicar o recorte e os lotes na
 linha da tela); a coleta de lixo depois de abrir; VE.9.

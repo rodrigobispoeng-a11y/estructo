@@ -33,7 +33,7 @@ from estructo.vigas import flexao as fx
 from estructo.vigas import parametros as pm
 from estructo.vigas import furos as fur
 from estructo.vigas import torcao as tc
-from estructo.vigas.entrada import ApoioViga, VaoViga, VigaEntrada, chave_do_apoio
+from estructo.vigas.entrada import VIGA, ApoioViga, VaoViga, VigaEntrada, chave_do_apoio
 from estructo.vigas.esforcos import ELU, SOLVER, TOL, DiagramaViga, Envoltoria, EsforcoViga
 
 CM = 100.0
@@ -93,6 +93,10 @@ class ParametrosViga:
     # esquerda e à direita de cada vão = pontos 0 e 12 da VGESFS); o apoio fica com o maior dos lados (a barra sobre o
     # apoio é uma só). Critério `vigas_negativo_por_lado`; aqui desligado (o maior negativo entre as faces)
     negativo_por_lado: bool = False
+    # VI.11z20 (D-2352): no apoio EXTREMO em viga (ponta ligada pela torção desprezível da que recebe, 17.5.1.2), o
+    # negativo com |Md| abaixo deste limite (kN·m) não é dimensionado, como o RELGER do TQS V26 (M[-] «-0.0» tf·m sem
+    # armadura; «-0.1» com a mínima). Critério `vigas_negativo_desprezivel_apoio_viga`; aqui 0 (todo negativo)
+    negativo_desprezivel_apoio_viga: float = 0.0
     # VI.11z12 (D-2336): na viga de transição (recebe pilar que nasce), a envoltória dos 13 pontos de leitura do vão é o
     # mínimo/máximo da envoltória na janela de ±Δ/2 em torno de cada ponto (Δ = L/12), cortada no vão, como o TEV e a
     # VGESFS do TQS (Transição V5 da obra-padrão, vão 2 ponto 1: −15,62 tf·m no TQS, −15,53 na janela, −11,19 no ponto;
@@ -1228,6 +1232,11 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
     xd_lim = xd_redistribuicao(par.delta, par.fck) if par.delta < 1.0 - 1e-12 else None
     flexao, lados = [], []
     secoes = secoes_flexao(entrada, env)
+    if par.negativo_desprezivel_apoio_viga > 0.0 and entrada.apoios:
+        ordem = sorted(dict.fromkeys(entrada.apoios), key=chave_do_apoio)
+        extremos = {id(ordem[0]), id(ordem[-1])}
+        secoes = [x for x in secoes if not (x[3] is not None and id(x[3]) in extremos and x[3].tipo == VIGA
+                                            and abs(x[2]) < par.negativo_desprezivel_apoio_viga)]
     if par.negativo_por_lado:
         por_lado = negativos_por_lado(entrada, env)
         novas = []

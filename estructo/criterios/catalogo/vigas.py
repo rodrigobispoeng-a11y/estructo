@@ -108,6 +108,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "(sim, como o CAD/Vigas do TQS; não, o maior entre as faces do apoio)", "Vigas: dimensionamento",
                       True, 0.0, 0.0, "adimensional", "NBR 6118 14.6.2.4; RELGER do TQS V26 na obra-padrão (D-2313)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
+    # VI.11z20 (16/12/2026, D-2352): o RELGER do TQS V26 não arma o negativo de «-0.0» tf·m (|Mk| < 0,05 tf·m) no apoio
+    # extremo em viga (obra-padrão V9: Mk −0,08 kN·m, As 0; V10: −0,61 kN·m, As mínima); a ponta vem da torção de
+    # compatibilidade, que se pode desprezar (17.5.1.2). 0,69 kN·m = 1,4 × 0,05 tf·m (Md); 0 = dimensiona todo negativo
+    DefinicaoCriterio("vigas_negativo_desprezivel_apoio_viga", "Vigas do edifício: no apoio extremo em viga, negativo "
+                      "abaixo deste |Md| sem armadura (como o TQS; 0 = dimensiona todo negativo)", "Vigas: dimensionamento",
+                      0.69, 0.0, 10.0, "momento", "NBR 6118 17.5.1.2; RELGER do TQS V26 na obra-padrão (D-2352)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",)),
     # pedido do Eng. Rodrigo (18/11/2026): as linhas dos estribos também dentro da viga (gabarito), em cinza claro; cor
     # e estilo de linha nos critérios de pranchas (saída da folha)
     DefinicaoCriterio("vigas_estribos_no_gabarito",
@@ -588,6 +595,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_d_estribo_s_minimo": ("Vigas",),
     "vigas_cortante_vao_efetivo": ("Vigas",),
     "vigas_negativo_por_lado": ("Vigas",),
+    "vigas_negativo_desprezivel_apoio_viga": ("Vigas",),
     "vigas_envoltoria_janela": ("Vigas",),
     "protensao_ponta_protensao": ("Vigas", "Armações"),
     **{f"protensao_{k}": ("Vigas",) for k in ("beta", "a_inf", "a_sup", "inflexao", "fckj", "t0", "umidade",

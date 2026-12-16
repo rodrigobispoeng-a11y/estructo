@@ -92,21 +92,41 @@ def cor_do_nivel(numero: int) -> int:
     return NIVEIS.get(int(numero), ("", 7))[1]
 
 
-# Cores na TELA: o editor gráfico de grelhas do TQS pinta pela cor do nível (C:\TQSW\SUPORTE\FORMAS\PARGRE.COR, igual
-# à tabela do DWG) na paleta dele: as baixas como a ACI (vigas 5 azul, 3 verde, 41 amarelo-alaranjado; pilares 1
-# vermelho, lajes 4 ciano), a 11 das cargas em verde, os nós de apoio em amarelo. Medidas na tela do editor com o
-# GRE0004 do edifício-exemplo (notebook, 15/12/2026) e na figura do manual (D-2340). GR.5 (D-2341), medido na tela do
-# editor com o GRE0003 do modelo-padrão (pixel da captura, 15/12/2026): as linhas de chamada e as setas das cargas de
-# trecho (nível 12, «Flechas de carga parcial») saem azuis, RGB (50, 50, 255), o mesmo azul das vigas do nível 4 (ACI 5),
-# e não na cor 12 do DWG; o $CE e o texto «CE…» (nível 234) saem amarelos, RGB (255, 255, 0) = ACI 2. O 237 fica com a
-# cor do nível até a medida.
-COR_NA_TELA = {N_APOIO: 2, N_RIGIDA: 7, 4: 5, 5: 3, 6: 41, N_CARGA_VIGA: 3, N_PILAR: 1, N_LAJE: 4, N_ELA: 3,
-               N_RIGIDA_LAJE: 2, N_LAJE_CURTA: 4, N_CHAMADA: 5, N_CONCENTRADA: 2}
+# Cores na TELA (GR.6, D-2340): o editor gráfico de grelhas do TQS pinta cada nível pela cor dele (a da tabela do DWG,
+# igual a C:\TQSW\SUPORTE\FORMAS\PARGRE.COR) numa paleta PRÓPRIA do TQS, que não é a ACI: a cor 5 sai (0, 128, 255),
+# a 9 laranja, a 11 verde-escuro, a 12 azul (50, 50, 255), a 41 amarelo-claro. Medida nos pixels da tela do editor com
+# o GRE0003.DWG do modelo-padrão (V26, notebook, 16/12/2026, só leitura): em cada nível, os pixels que só ele ocupa
+# (sem outra entidade a 1 px) saem numa única cor, e níveis diferentes com a mesma cor de tabela saem iguais (1 nos
+# nós e nos pilares; 2 nas cargas concentradas e nas barras rígidas das lajes; 3 nos níveis 5 e 84). As cores das
+# tabelas que a medida não cobriu seguem a ACI (`esquema_plotagem.cor_aci`).
+PALETA_TQS: dict[int, tuple[int, int, int]] = {
+    1: (255, 0, 0),         # níveis 1 (nós) e 207 (pilares)
+    2: (255, 255, 0),       # 234 (cargas concentradas, GR.5) e 237 (barras rígidas das lajes, GR.6)
+    3: (0, 255, 0),         # 5 (vigas) e 84 (barras de laje)
+    4: (0, 255, 255),       # 233 (barras de laje)
+    5: (0, 128, 255),       # 4 (vigas)
+    9: (255, 128, 64),      # 236 (apoios elásticos das lajes, $ELA)
+    11: (0, 200, 0),        # 240 (contorno); 11 (cargas nas vigas), texto fino
+    12: (50, 50, 255),      # 12 (linhas de chamada das cargas, GR.5)
+    41: (255, 224, 128),    # 6 (vigas)
+    60: (192, 255, 0),      # 51 (barras de laje)
+    70: (128, 255, 0),      # 52 (barras de laje)
+}
 
 
 def cor_na_tela(numero: int) -> int:
-    """A cor ACI com que o nível aparece na tela (fundo preto), como no editor de grelhas do TQS."""
-    return COR_NA_TELA.get(int(numero), 7)
+    """A cor (índice da tabela do TQS) com que o nível aparece na tela: a do nível, a mesma do DWG e do DXF."""
+    return cor_do_nivel(numero)
+
+
+def rgb_na_tela(numero: int) -> tuple[int, int, int]:
+    """O RGB do nível na tela (fundo preto), como no editor de grelhas do TQS: a paleta do TQS pela cor do nível."""
+    cor = cor_do_nivel(numero)
+    if cor in PALETA_TQS:
+        return PALETA_TQS[cor]
+    from estructo.desenho.esquema_plotagem import cor_aci
+    h = cor_aci(cor, True)
+    return int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16)
 
 
 def nivel_da_secao(numero_secao: int) -> int:

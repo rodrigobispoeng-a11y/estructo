@@ -22,6 +22,8 @@ registrada na D-695. Nenhum valor aqui foi comparado com o TQS: a tela mostra o 
 from __future__ import annotations
 
 import math
+
+import numpy as np
 from dataclasses import dataclass, field
 
 from estructo.analitico import combinacoes as cm
@@ -207,6 +209,66 @@ class _Avaliador(vg._Avaliador):
             f_res = t
         return np.where((c_res != 0.0) & np.isfinite(c_res), f_res + c_res, f_res)
 
+    def translacoes(self, c, chave, trechos):
+        """VE.6: `translacao(c, est)` em todas as estações dos `trechos`: (matriz n × 3, numpy) com a soma das parcelas
+        na mesma ordem (sem compensação, como o «+=» de `translacao`) e, na envoltória, a de maior (menor) `math.hypot`
+        em cada estação, a primeira no empate, como o `max`/`min` com `key`; e um vetor de bools, verdadeiro onde a
+        translação de antes sairia com números do numpy (não float do Python): lá o `sum()` dos quadrados não compensa
+        (`modulos_e_direcoes`). None sem combinações na envoltória."""
+        import numpy as np
+        if isinstance(c, vg.Envoltoria):
+            if not c.combinacoes:
+                return None
+            melhor = tipo = chaves = None
+            for x in c.combinacoes:
+                r = self.translacoes(x, chave, trechos)
+                if r is None:
+                    return None
+                v, t = r
+                k = self.modulos(x, chave, trechos)
+                if melhor is None:
+                    melhor, tipo, chaves = v.copy(), t.copy(), k.copy()
+                    continue
+                troca = k > chaves if c.modo == vg.MAXIMOS else k < chaves
+                melhor[troca], tipo[troca], chaves[troca] = v[troca], t[troca], k[troca]
+            return melhor, tipo
+        self._valida(c)
+        vetores = self.__dict__.setdefault("_vetores", {})
+        n = sum(len(t[4]) for t in trechos)
+        tot = np.zeros((n, 3), dtype=np.float64)
+        tipo = np.zeros(n, dtype=bool)
+        for caso, f in c.parcelas:
+            u = vetores.get((chave, caso, "g"))
+            if u is None:
+                casos_est = self._translacoes
+                lista = []
+                for _b, _t, _e, _x, ests, _p in trechos:
+                    for est in ests:
+                        casos = casos_est.get(est)
+                        if casos is None:
+                            casos = casos_est[est] = {}
+                        g = casos.get(caso)
+                        if g is None:
+                            g = casos[caso] = self._global(caso, est)
+                        lista.append(g)
+                u = vetores[(chave, caso, "g")] = np.asarray(lista, dtype=np.float64).reshape(-1, 3)
+                vetores[(chave, caso, "g-numpy")] = np.fromiter((type(g[0]) is not float for g in lista), dtype=bool,
+                                                                 count=len(lista))
+            tot = tot + f * u
+            tipo = tipo | vetores[(chave, caso, "g-numpy")] | (type(f) not in (float, int))
+        return tot, tipo
+
+    def modulos(self, c, chave, trechos):
+        """`math.hypot` da translação da combinação `c` em cada estação (vetor), guardado: a chave do `max` da
+        envoltória e do pico da forma da deformada."""
+        import numpy as np
+        guardados = self.__dict__.setdefault("_modulos", {})
+        k = (chave, id(c), getattr(c, "nome", ""))
+        if k not in guardados:
+            t, _tipo = self.translacoes(c, chave, trechos)
+            guardados[k] = (c, np.array([math.hypot(*u) for u in t.tolist()], dtype=np.float64))
+        return guardados[k][1]
+
     def translacao(self, c, est) -> tuple[float, float, float]:
         """Translação global (m). Na envoltória, a da combinação de maior módulo na estação."""
         if isinstance(c, vg.Envoltoria):
@@ -312,10 +374,41 @@ def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int 
         # (a de maior |u| em algum ponto nos máximos; a de menor |u| máximo nos mínimos). Hipótese de apresentação do
         # Estructo (D-695: o docs.tqs não diz como o TQS desenha a envoltória de deslocamentos).
         def pico(x):
+            if estrutura and isinstance(x, cm.CombinacaoAnalise):      # VE.6: os módulos guardados por combinação
+                m = av.modulos(x, chave, estrutura)
+                return float(m.max()) if m.size and not np.isnan(m).any() else max(m.tolist(), default=0.0)
             return max((math.hypot(*av.translacao(x, est)) for _b, _t, _e, _x, ests in trechos for est in ests),
                        default=0.0)
         forma = (max if c.modo == vg.MAXIMOS else min)(c.combinacoes, key=pico)
         sc.deformada_de = forma.nome
+    r_todos = av.translacoes(c, chave, estrutura) if k < 0 and estrutura else None
+    if r_todos is not None:
+        # VE.6: os deslocamentos de todas as estações de uma vez, com as contas de antes: |u| = raiz da soma dos três
+        # quadrados pelo `sum()` do Python (compensada, Neumaier, quando os números são float do Python; soma simples
+        # quando são do numpy, que o `sum()` não compensa) e a direção u/|u| (0, 0, 1 no nulo)
+        u_todos, numpy_ = r_todos
+        q = u_todos * u_todos
+        f_res, c_res = 0.0 + q[:, 0], np.zeros(len(q))
+        for j in (1, 2):
+            x = q[:, j]
+            t = f_res + x
+            c_res = c_res + np.where(np.abs(f_res) >= np.abs(x), (f_res - t) + x, (x - t) + f_res)
+            f_res = t
+        soma = np.where((c_res != 0.0) & np.isfinite(c_res) & ~numpy_, f_res + c_res, f_res)
+        modulo = np.sqrt(soma)
+        nulo = modulo == 0.0
+        direcao_ = np.where(nulo[:, None], np.array([[0.0, 0.0, 1.0]]), u_todos / np.where(nulo, 1.0, modulo)[:, None])
+        desl_todos = av.translacoes(forma, chave, estrutura)[0] if forma is not None else None
+        modulo_l, dir_l = modulo.tolist(), [tuple(d) for d in direcao_.tolist()]
+        desl_l = [tuple(d) for d in desl_todos.tolist()] if desl_todos is not None else None
+        i = 0
+        for b, tipo, el, eixos, ests in trechos:
+            n = len(ests)
+            sc.diagramas[b.id] = Diagrama3D(b.id, tipo, el, tuple(
+                PontoDiagrama(est.x, base, modulo_l[i + j], dir_l[i + j], desl_l[i + j] if desl_l else None)
+                for j, (est, base) in enumerate(zip(ests, bases_de[b.id]))))
+            i += n
+        trechos = []
     valores = av.componentes(c, chave, estrutura, k).tolist() if k >= 0 and estrutura else None
     if valores is not None:
         # VE.3: os valores de todas as estações de uma vez (idênticos aos de `componente`, estação a estação)

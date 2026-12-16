@@ -15,6 +15,12 @@ from estructo_ui.janelas import visualizador_esforcos as vz
 proj=arquivo.abrir(sys.argv[2]); ed=proj.edificios[0]
 g=pickle.load(open(sys.argv[3],"rb"))
 out={}
+def valores_da_cena(c):
+    """O conteúdo da cena pelos valores (float), não pelo tipo dos números (numpy ou Python)."""
+    def f(x):
+        return None if x is None else tuple(float(v) for v in x)
+    return [(b, d.tipo, d.elemento_id, [(float(p.t), f(p.base), float(p.valor), f(p.direcao), f(p.deslocado))
+                                         for p in d.pontos]) for b, d in c.diagramas.items()]
 def assin(atores):
     r={}
     for k,lista in sorted(atores.items()):
@@ -43,12 +49,12 @@ for chave,(snap,res,combs,av) in g.items():
         for nome,c in [("env0",envs[0]),("comb1",combs[1]),("caso",vg.combinacao_do_caso(snap.casos[0].id))]:
             for escala in ("tqs","viridis"):
                 cena=ve.cena(snap,res,c,gr,divisoes=6,avaliador=aval)
-                out[f"{chave}|{gr}|{nome}|{escala}|cena"]=hashlib.sha256(repr((cena.combinacao,cena.grandeza,cena.maximo,cena.minimo,cena.deformada_de,list(cena.diagramas.items()))).encode()).hexdigest()[:16]
+                out[f"{chave}|{gr}|{nome}|{escala}|cena"]=hashlib.sha256(repr((cena.combinacao,cena.grandeza,float(cena.maximo),float(cena.minimo),cena.deformada_de,valores_da_cena(cena))).encode()).hexdigest()[:16]
                 sub=set(list(b.id for b in snap.barras)[::7])
                 c2=ve.cena(snap,res,c,gr,divisoes=4,barras=sub,direcoes={"X","Z"},tipos=("viga","pilar"),avaliador=aval)
-                out[f"{chave}|{gr}|{nome}|{escala}|cena2"]=hashlib.sha256(repr(list(c2.diagramas.items())).encode()).hexdigest()[:16]
+                out[f"{chave}|{gr}|{nome}|{escala}|cena2"]=hashlib.sha256(repr(valores_da_cena(c2)).encode()).hexdigest()[:16]
                 c3=ve.cena(snap,res,c,gr,divisoes=6)
-                out[f"{chave}|{gr}|{nome}|{escala}|cena3"]=hashlib.sha256(repr(list(c3.diagramas.items())).encode()).hexdigest()[:16]
+                out[f"{chave}|{gr}|{nome}|{escala}|cena3"]=hashlib.sha256(repr(valores_da_cena(c3)).encode()).hexdigest()[:16]
                 sel=frozenset(list(cena.diagramas)[:3])
                 out[f"{chave}|{gr}|{nome}|{escala}"]=assin(vz.atores_diagramas(cena,0.5,True,"extremos",11,sel,escala_cor=escala))
                 out[f"{chave}|{gr}|{nome}|{escala}|mono"]=assin(vz.atores_diagramas(cena,0.5,False,"todos",11,sel,escala_cor=escala))

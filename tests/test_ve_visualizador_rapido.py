@@ -220,3 +220,30 @@ def test_barra_no_pixel_em_bloco_igual_a_uma_a_uma(grelha):
         assert achados > 20
     finally:
         j.close()
+
+
+def test_tabela_da_barra_preenchida_em_lote(grelha):
+    """VE.6c: a tabela do elemento é preenchida com a largura presa e volta ao «pelo conteúdo» no fim; as larguras são
+    as de medir cada coluna pelo conteúdo (o que o modo fazia célula a célula)."""
+    from PySide6.QtWidgets import QHeaderView
+
+    from estructo.analitico import vista as va
+    from estructo_ui.janelas import visualizador_esforcos as vz
+    from test_global_rapido_pg23 import _caso_duas_plantas
+    proj, ed = _caso_duas_plantas()
+    pav_id = next(c for _r, c in va.modelos_do_edificio(ed) if c and not va.chave_da_grelha(c)[1])
+    j = vz.VisualizadorEsforcos(proj, ed, pav_id, "My", resolver=lambda *_a: grelha, em_segundo_plano=False)
+    try:
+        j.show()
+        el = max(j.cena.diagramas.values(), key=lambda d: len(d.pontos)).elemento_id
+        j.escolher(el)
+        t = j.tabela
+        assert t.rowCount() > 0 and t.item(0, t.columnCount() - 1) is not None
+        cab = t.horizontalHeader()
+        assert cab.sectionResizeMode(0) == QHeaderView.ResizeMode.ResizeToContents and t.updatesEnabled()
+        larguras = [t.columnWidth(c) for c in range(t.columnCount())]
+        cab.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        t.resizeColumnsToContents()
+        assert [t.columnWidth(c) for c in range(t.columnCount())] == larguras
+    finally:
+        j.close()

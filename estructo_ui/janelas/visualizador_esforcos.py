@@ -24,6 +24,7 @@ apresentação do projeto (tf, tf·m; deslocamentos em cm). Faixa de aviso: resu
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor
@@ -2065,12 +2066,13 @@ class VisualizadorEsforcos(QWidget):
                           + [_fmt(apresentar_fisica(r[i], f)[0]) for i, (_n, _v, f) in enumerate(SOMATORIO_COMPONENTES)])
         linhas.append(["Σ", "", "", ""] + [_fmt(apresentar_fisica(v, f)[0]) for _n, v, f in s.componentes()])
         self.titulo_dados.setText(f"Somatório de reações • {c.nome} • {s.apoios} apoio(s)")
-        self.tabela.setRowCount(len(linhas))
-        for i, linha in enumerate(linhas):
-            for col, txt in enumerate(linha):
-                it = QTableWidgetItem(txt)
-                it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                self.tabela.setItem(i, col, it)
+        with self._tabela_em_lote():
+            self.tabela.setRowCount(len(linhas))
+            for i, linha in enumerate(linhas):
+                for col, txt in enumerate(linha):
+                    it = QTableWidgetItem(txt)
+                    it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                    self.tabela.setItem(i, col, it)
 
     # --- controles --------------------------------------------------------------------------------------------------
     def _resultado_mudou(self) -> None:
@@ -2145,6 +2147,20 @@ class VisualizadorEsforcos(QWidget):
         self.vista.redesenhar_analitico()
         self.redesenhar()
 
+    @contextmanager
+    def _tabela_em_lote(self):
+        """VE.6c (16/12/2026): preencher a tabela com a largura das colunas presa e sem pintar; no fim volta o «pelo
+        conteúdo», que mede cada coluna uma vez (as mesmas larguras). Antes, cada célula refazia a largura da coluna e
+        o leiaute da janela: 12–15 s no clique de uma viga longa (1760 células)."""
+        cab = self.tabela.horizontalHeader()
+        cab.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
+        self.tabela.setUpdatesEnabled(False)
+        try:
+            yield
+        finally:
+            cab.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+            self.tabela.setUpdatesEnabled(True)
+
     # --- região 4: dados do elemento --------------------------------------------------------------------------------
     def escolher(self, elemento_id: str) -> None:
         mudou = elemento_id != self.selecionado
@@ -2188,12 +2204,13 @@ class VisualizadorEsforcos(QWidget):
                 linhas.append([str(n), _fmt(s0 + p.t)] + [_fmt(apresentar(cenas[k].diagramas[bid].pontos[i].valor,
                                                                            k)[0]) for k in chaves])
             s0 += max(p.t for p in d0.pontos)
-        self.tabela.setRowCount(len(linhas))
-        for r, linha in enumerate(linhas):
-            for col, txt in enumerate(linha):
-                it = QTableWidgetItem(txt)
-                it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                self.tabela.setItem(r, col, it)
+        with self._tabela_em_lote():
+            self.tabela.setRowCount(len(linhas))
+            for r, linha in enumerate(linhas):
+                for col, txt in enumerate(linha):
+                    it = QTableWidgetItem(txt)
+                    it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                    self.tabela.setItem(r, col, it)
 
     # --- flechas ----------------------------------------------------------------------------------------------------
     def _calcular_flechas(self, pav_id: str):
@@ -2396,15 +2413,16 @@ class VisualizadorEsforcos(QWidget):
         self.titulo_dados.setToolTip("\n".join(b.avisos))
         self.tabela.setColumnCount(len(cab))
         self.tabela.setHorizontalHeaderLabels(cab)
-        self.tabela.setRowCount(len(linhas))
-        for r, (_eid, linha, ok) in enumerate(linhas):
-            for col, txt in enumerate(linha):
-                it = QTableWidgetItem(txt)
-                it.setTextAlignment((Qt.AlignmentFlag.AlignLeft if col < 2 else Qt.AlignmentFlag.AlignRight)
-                                    | Qt.AlignmentFlag.AlignVCenter)
-                if not ok:
-                    it.setForeground(QColor("#d32f2f"))
-                self.tabela.setItem(r, col, it)
+        with self._tabela_em_lote():
+            self.tabela.setRowCount(len(linhas))
+            for r, (_eid, linha, ok) in enumerate(linhas):
+                for col, txt in enumerate(linha):
+                    it = QTableWidgetItem(txt)
+                    it.setTextAlignment((Qt.AlignmentFlag.AlignLeft if col < 2 else Qt.AlignmentFlag.AlignRight)
+                                        | Qt.AlignmentFlag.AlignVCenter)
+                    if not ok:
+                        it.setForeground(QColor("#d32f2f"))
+                    self.tabela.setItem(r, col, it)
 
     def enquadrar_sapatas(self) -> None:
         """Enquadra pelas sapatas (o pórtico inteiro deixava as bases pequenas no meio da tela)."""
@@ -2456,15 +2474,16 @@ class VisualizadorEsforcos(QWidget):
         self.titulo_dados.setToolTip("\n".join(avisos))
         self.tabela.setColumnCount(len(cab))
         self.tabela.setHorizontalHeaderLabels(cab)
-        self.tabela.setRowCount(len(linhas))
-        for r, (eid, linha, ok) in enumerate(linhas):
-            for col, txt in enumerate(linha):
-                it = QTableWidgetItem(txt)
-                it.setTextAlignment((Qt.AlignmentFlag.AlignLeft if col == 0 else Qt.AlignmentFlag.AlignRight)
-                                    | Qt.AlignmentFlag.AlignVCenter)
-                if not ok:
-                    it.setForeground(QColor("#d32f2f"))
-                self.tabela.setItem(r, col, it)
+        with self._tabela_em_lote():
+            self.tabela.setRowCount(len(linhas))
+            for r, (eid, linha, ok) in enumerate(linhas):
+                for col, txt in enumerate(linha):
+                    it = QTableWidgetItem(txt)
+                    it.setTextAlignment((Qt.AlignmentFlag.AlignLeft if col == 0 else Qt.AlignmentFlag.AlignRight)
+                                        | Qt.AlignmentFlag.AlignVCenter)
+                    if not ok:
+                        it.setForeground(QColor("#d32f2f"))
+                    self.tabela.setItem(r, col, it)
 
     # --- alinhamentos de alvenaria -----------------------------------------------------------------------------------
     def _acoes_alvenaria(self) -> tuple:
@@ -2635,19 +2654,20 @@ class VisualizadorEsforcos(QWidget):
                                t.ok))
         self.tabela.setColumnCount(len(cab))
         self.tabela.setHorizontalHeaderLabels(cab)
-        self.tabela.setRowCount(len(linhas))
-        for r, (eid, linha, ok) in enumerate(linhas):
-            for col, txt in enumerate(linha):
-                it = QTableWidgetItem(txt)
-                it.setTextAlignment((Qt.AlignmentFlag.AlignLeft if col == 0 else Qt.AlignmentFlag.AlignRight)
-                                    | Qt.AlignmentFlag.AlignVCenter)
-                if not ok:
-                    it.setForeground(QColor("#d32f2f"))
-                if eid == self.selecionado:
-                    f = it.font()
-                    f.setBold(True)
-                    it.setFont(f)
-                self.tabela.setItem(r, col, it)
+        with self._tabela_em_lote():
+            self.tabela.setRowCount(len(linhas))
+            for r, (eid, linha, ok) in enumerate(linhas):
+                for col, txt in enumerate(linha):
+                    it = QTableWidgetItem(txt)
+                    it.setTextAlignment((Qt.AlignmentFlag.AlignLeft if col == 0 else Qt.AlignmentFlag.AlignRight)
+                                        | Qt.AlignmentFlag.AlignVCenter)
+                    if not ok:
+                        it.setForeground(QColor("#d32f2f"))
+                    if eid == self.selecionado:
+                        f = it.font()
+                        f.setBold(True)
+                        it.setFont(f)
+                    self.tabela.setItem(r, col, it)
 
     def closeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
         self.vista.fechar()

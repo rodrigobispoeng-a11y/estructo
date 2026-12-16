@@ -10,6 +10,10 @@ from estructo.analitico import portico
 from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
 
+import pytest
+
+pytestmark = pytest.mark.usefixtures("portico_viga_apoiada_rotula_antes_d2352")
+
 LIVRE = (False,) * 6
 
 

@@ -1349,6 +1349,7 @@ class VisualizadorEsforcos(QWidget):
         # quando o «Modelo 3D» ou a medição pedem (`VistaEsforcos.pedir_solidos`), noutra linha; antes, o 1º quadro
         # esperava por ela
         self.vista.cena.carga_sob_demanda = True
+        self.vista.cena.malhas_na_montagem = True      # VE.10: o lote transparente só junta as peças na chegada
         self.vista.carregar(edificio, None, modo="edificio")
         self.vista.definir_fundo_escuro(self.acao_fundo.isChecked())   # o botão manda, qualquer que seja o padrão da vista
         self.vista.cena.definir_solido("desligado")

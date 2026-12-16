@@ -203,3 +203,23 @@ def test_montagem_sob_demanda_so_comeca_quando_pedida():
     de_novo = Cena3D()
     de_novo.carregar(e)
     assert cena.exibidos == de_novo.exibidos
+
+
+def test_montagem_com_as_malhas_das_pecas():
+    """VE.10: com `malhas_na_montagem`, a montagem noutra linha deixa a malha de cada peça guardada (`malha3d._peca`)
+    e a cena é a mesma da montagem sem elas."""
+    from estructo.geometria import malha3d
+    _esquecer()
+    malha3d._peca.cache_clear()
+    e = _edificio()
+    cena = Cena3D()
+    cena.recorte_em_segundo_plano = True
+    cena.malhas_na_montagem = True
+    cena.carregar(e)
+    cena.iniciar_recorte()
+    assert cena.concluir_recorte(esperar=True)
+    feitas = malha3d._peca.cache_info().currsize
+    assert feitas >= len(cena.prismas()) > 0
+    de_novo = Cena3D()
+    de_novo.carregar(e)
+    assert cena.exibidos == de_novo.exibidos

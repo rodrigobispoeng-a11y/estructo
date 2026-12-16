@@ -342,3 +342,50 @@ def test_barra_sem_inercia_vai_pela_interpolacao_dos_nos():
         t = min(1.0, max(0.0, est.x / L))
         u = tuple(ui[k] + t * (uj[k] - ui[k]) for k in range(3))
         assert p.valor == pytest.approx(sum(x * x for x in u) ** 0.5, rel=1e-12, abs=1e-18)
+
+
+def test_esforcos_em_bloco_iguais_a_um_a_um(grelha):
+    """VE.6f: `cm.esforcos_em_bloco` (todas as barras de um caso em vetores) × `cm.esforcos_na_estacao` (oráculo: o
+    caminho de antes, estação a estação): os mesmos números bit a bit, com o sinal do zero. Casos: a grelha de duas
+    plantas (todas as barras e casos) e o balanço com duas uniformes parciais, duas forças e um momento no vão (a
+    estação na carga tem os lados «esq» e «dir»)."""
+    import math
+    from dataclasses import replace
+
+    from estructo.analitico import combinacoes as cm
+    from estructo.analitico import contrato as ct
+    from test_solver_snapshot import _pilar_isolado
+    snap, res, _c, _a = grelha
+    p = _pilar_isolado()
+    b = p.barras[0]
+    p = ct.com_hash(replace(p, casos=(ct.CasoAnalise("Lateral", "ELS", "teste"),),
+                            cargas=(ct.CargaBarra("Q1", "Lateral", b.id, (0.0, 2.0, -1.0), (), (0.0, 1.2)),
+                                    ct.CargaBarra("Q2", "Lateral", b.id, (0.5, -3.0, 0.7), (), (0.8, 2.6))),
+                            cargas_concentradas=(
+                                ct.CargaConcentrada("P1", "Lateral", b.id, 1.7, (0.0, 10.0, 4.0), (0.0, 0.0, 0.0), ()),
+                                ct.CargaConcentrada("P2", "Lateral", b.id, 1.0, (1.0, 0.0, -2.0), (0.3, 1.0, 0.0), ()))))
+    n = 0
+    for s, rs in ((snap, res), (p, cm.resolver_casos(p))):
+        grupos = [(x.id, cm.estacoes(s, x.id, 7)) for x in s.barras if x.tipo != "elo_rigido"]
+        for _caso, r in rs.items():
+            S = cm.esforcos_em_bloco(s, r, grupos).tolist()
+            i = 0
+            for bid, ests in grupos:
+                for est in ests:
+                    um, bl = [float(v) for v in cm.esforcos_na_estacao(s, r, est)], S[i]
+                    assert um == bl and all(math.copysign(1.0, u) == math.copysign(1.0, v) for u, v in zip(um, bl))
+                    i += 1
+                    n += 1
+            assert i == len(S)
+    assert n > 1000
+
+
+def test_pontos_das_estacoes_iguais_a_um_a_um(grelha):
+    from estructo.analitico import combinacoes as cm
+    snap = grelha[0]
+    for b in snap.barras:
+        if b.tipo == "elo_rigido":
+            continue
+        ests = cm.estacoes(snap, b.id, 7)
+        assert cm.pontos_das_estacoes(snap, b.id, ests) == \
+            [tuple(float(v) for v in cm.ponto_da_estacao(snap, e)) for e in ests]

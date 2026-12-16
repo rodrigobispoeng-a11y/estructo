@@ -124,32 +124,24 @@ class _Avaliador(vg._Avaliador):
             termos.append(f * float(e[k]))
         return sum(termos)             # sum() e não «+=»: desde o Python 3.12 o sum() de floats é compensado
 
-    def _encher(self, caso: str, barra_id: str, ests) -> None:
-        """VE.6: os esforços do caso em todas as estações de uma barra de uma vez (`cm.esforcos_nas_estacoes`, as
-        mesmas contas), na memória de `_caso`. Barra que o cálculo recusa fica para o caminho de antes."""
-        faltam = [est for est in ests if (caso, est) not in self._esf]
-        if not faltam:
-            return
+    def _esforcos_da_barra(self, caso: str, barra_id: str, ests) -> list:
+        """VE.6: `_caso(caso, est, False)` nas estações de uma barra de uma vez (`cm.esforcos_nas_estacoes`, as mesmas
+        contas na mesma ordem); barra que o cálculo recusa vai pelo caminho de antes, estação a estação (o mesmo erro)."""
         try:
-            valores = cm.esforcos_nas_estacoes(self.snap, self.resultados[caso], barra_id, faltam)
+            return cm.esforcos_nas_estacoes(self.snap, self.resultados[caso], barra_id, ests)
         except ValueError:
-            return
-        for est, v in zip(faltam, valores):
-            self._esf[(caso, est)] = v
+            return [self._caso(caso, est, False) for est in ests]
 
     def _encher_translacoes(self, caso: str, trechos) -> dict:
-        """VE.6: as translações globais do caso em todas as estações dos `trechos` de uma vez, na memória de `_global`:
+        """VE.6: as translações globais do caso em todas as estações dos `trechos` de uma vez, as mesmas de `_global`:
         os deslocamentos locais por `cm.deslocamentos_em_bloco` (as mesmas contas) e a rotação aos eixos globais com
         as três parcelas de cada eixo somadas pelo `sum()` do Python em vetor (0 + 1º termo, Neumaier nos seguintes, a
-        correção no fim só se não nula e finita). Barra recusada, ou com eixos fora de float do Python (lá o `sum()` não
-        compensa), fica para `_global`, estação a estação. Devolve {barra: [translação, ...]} das estações feitas aqui,
-        na ordem das pedidas."""
-        desl = self._desl
-        grupos = []
-        for b, _t, _e, _x, ests, _p in trechos:
-            faltam = [est for est in ests if ("g", caso, est) not in desl]
-            if faltam:
-                grupos.append((b.id, faltam))
+        correção no fim só se não nula e finita); barra que o cálculo na estação recusa, pela interpolação dos nós
+        (`_interpolados`). Devolve {barra: [translação, ...]} na ordem das estações; barra com eixos fora de float do
+        Python (lá o `sum()` não compensa) fica de fora, para `_global` estação a estação. Nada vai para a memória de
+        `_global`, que é chaveada por estação (o hash de cada estação custava mais que a conta): quem chama guarda os
+        vetores."""
+        grupos = [(b.id, ests) for b, _t, _e, _x, ests, _p in trechos if ests]
         if not grupos:
             return {}
         r = self.resultados[caso]
@@ -157,24 +149,22 @@ class _Avaliador(vg._Avaliador):
             locais = cm.deslocamentos_em_bloco(self.snap, r, grupos)
         except ValueError:
             return {}
-        linhas, eixos, quem, fila, contagem = [], [], [], [], []
+        linhas, eixos, quem, contagem = [], [], [], []
+        saida = {}
         for bid, ests in grupos:
             vs = locais.get(bid)
             if vs is None:
+                saida[bid] = self._interpolados(caso, bid, ests)
                 continue
-            for est, v in zip(ests, vs):
-                desl[(caso, est)] = v
             eix = r.eixos[bid]
             if any(type(x) is not float for linha in eix for x in linha):
                 continue
             eixos.append(eix)
-            n = len(eixos) - 1
             linhas += vs
-            quem += [n] * len(vs)
-            fila += ests
+            quem += [len(eixos) - 1] * len(vs)
             contagem.append((bid, len(vs)))
         if not linhas:
-            return {}
+            return saida
         ul = np.array(linhas, dtype=np.float64)
         E = np.array(eixos, dtype=np.float64)[np.array(quem, dtype=np.intp)]
         colunas = []
@@ -190,12 +180,34 @@ class _Avaliador(vg._Avaliador):
                 f_res = t
             colunas.append(np.where((c_res != 0.0) & np.isfinite(c_res), f_res + c_res, f_res).tolist())
         gs = list(zip(*colunas))
-        for est, g in zip(fila, gs):
-            desl[("g", caso, est)] = g
-        saida, i = {}, 0
+        i = 0
         for bid, n_ in contagem:
             saida[bid] = gs[i:i + n_]
             i += n_
+        return saida
+
+    def _interpolados(self, caso: str, barra_id: str, ests) -> list:
+        """O que `_global` faz na barra que o cálculo na estação recusa (a interpolação linear dos nós), nas estações
+        dela de uma vez: a mesma conta (s = min(1, max(0, x/L)) e ui + s·(uj − ui)) em vetor, sem refazer em cada
+        estação a tentativa recusada, a barra e o comprimento (VE.6: os núcleos do pórtico da OBRA-7 levavam 9 s na 1ª
+        troca para D). Os números saem do mesmo tipo de antes (numpy quando os deslocamentos dos nós são do numpy):
+        a soma dos quadrados depois depende disso."""
+        r = self.resultados[caso]
+        b = cm._barra(self.snap, barra_id)
+        ui = r.deslocamentos.get(b.no_i, (0.0,) * 6)
+        uj = r.deslocamentos.get(b.no_j, (0.0,) * 6)
+        L = cm._comprimento(self.snap, b) or 1.0
+        v = np.array([est.x for est in ests], dtype=np.float64) / L
+        s_ = np.where(v > 0.0, v, 0.0)
+        s_ = np.where(s_ < 1.0, s_, 1.0)
+        a, c = np.array(ui[:3], dtype=np.float64), np.array(uj[:3], dtype=np.float64)
+        G = a + s_[:, None] * (c - a)
+        if all(type(x) is float for x in (*ui[:3], *uj[:3])):
+            saida = [tuple(g) for g in G.tolist()]
+        elif all(type(x) is np.float64 for x in (*ui[:3], *uj[:3])):
+            saida = [tuple(g) for g in G]
+        else:                                   # mistura (raro): a conta de antes, estação a estação
+            saida = [tuple(ui[k] + s * (uj[k] - ui[k]) for k in range(3)) for s in s_.tolist()]
         return saida
 
     # --- VE.3 (16/12/2026): a combinação em todas as estações de uma vez -------------------------------------------
@@ -226,7 +238,7 @@ class _Avaliador(vg._Avaliador):
             el = next((o.elemento_id for o in b.origem if o.papel == "barra"),
                       b.origem[0].elemento_id if b.origem else "")
             ests = cm.estacoes(snap, b.id, divisoes)
-            bases = tuple(tuple(float(x) for x in cm.ponto_da_estacao(snap, est)) for est in ests)
+            bases = tuple(cm.pontos_das_estacoes(snap, b.id, ests))          # VE.6: os mesmos pontos, em bloco
             trechos.append((b, tipo, el, eixos, ests, bases))
         if len(guardadas) > 16:
             guardadas.pop(next(iter(guardadas)))
@@ -262,19 +274,21 @@ class _Avaliador(vg._Avaliador):
         for caso, f in c.parcelas:
             vc = vetores.get((chave, caso, k))
             if vc is None:
-                casos_est = self._na_estacao
-                lista = []
-                for b, _t, _e, _x, ests, _p in trechos:
-                    self._encher(caso, b.id, ests)
-                    for est in ests:
-                        casos = casos_est.get(est)
-                        if casos is None:
-                            casos = casos_est[est] = {}
-                        e = casos.get(caso)
-                        if e is None:
-                            e = casos[caso] = self._caso(caso, est, False)
-                        lista.append(float(e[k]))
-                vc = vetores[(chave, caso, k)] = np.asarray(lista, dtype=np.float64)
+                # VE.6: as seis componentes do caso em todas as estações numa matriz, feita uma vez por caso (as outras
+                # grandezas só tiram a coluna); os esforços por barra (`_esforcos_da_barra`), sem passar estação a
+                # estação pela memória chaveada por estação (o hash de cada estação custava mais que a conta)
+                m = vetores.get((chave, caso, "e"))
+                if m is None:
+                    try:                       # todas as barras do caso em vetores (`cm.esforcos_em_bloco`)
+                        m = cm.esforcos_em_bloco(self.snap, self.resultados[caso],
+                                                 [(b.id, ests) for b, _t, _e, _x, ests, _p in trechos])
+                    except ValueError:         # o caminho de antes, barra a barra (o mesmo erro, se houver)
+                        lista = []
+                        for b, _t, _e, _x, ests, _p in trechos:
+                            lista += self._esforcos_da_barra(caso, b.id, ests)
+                        m = np.array([[float(x) for x in e[:6]] for e in lista], dtype=np.float64).reshape(-1, 6)
+                    vetores[(chave, caso, "e")] = m
+                vc = vetores[(chave, caso, k)] = np.ascontiguousarray(m[:, k])
             x = f * vc
             if f_res is None:                  # o 1º termo entra como 0 + x (o `sum()` começa no inteiro 0)
                 f_res, c_res = 0.0 + x, np.zeros_like(x)
@@ -346,7 +360,9 @@ class _Avaliador(vg._Avaliador):
         k = (chave, id(c), getattr(c, "nome", ""))
         if k not in guardados:
             t, _tipo = self.translacoes(c, chave, trechos)
-            guardados[k] = (c, np.array([math.hypot(*u) for u in t.tolist()], dtype=np.float64))
+            # o mesmo math.hypot por estação, pelas colunas (sem desempacotar cada linha)
+            guardados[k] = (c, np.fromiter(map(math.hypot, t[:, 0].tolist(), t[:, 1].tolist(), t[:, 2].tolist()),
+                                           dtype=np.float64, count=len(t)))
         return guardados[k][1]
 
     def translacao(self, c, est) -> tuple[float, float, float]:
@@ -379,7 +395,7 @@ class _Avaliador(vg._Avaliador):
                 e = r.eixos[est.barra]
                 self._desl[chave] = tuple(sum(float(ul[i]) * e[i][k] for i in range(3)) for k in range(3))
             except (ValueError, ZeroDivisionError):     # VE.6: barra sem inércia numa direção (núcleo do pórtico)
-                b = next(x for x in self.snap.barras if x.id == est.barra)
+                b = cm._barra(self.snap, est.barra)          # VE.6: pelo índice (o 1º com o id, como a busca)
                 ui = r.deslocamentos.get(b.no_i, (0.0,) * 6)
                 uj = r.deslocamentos.get(b.no_j, (0.0,) * 6)
                 L = cm._comprimento(self.snap, b) or 1.0

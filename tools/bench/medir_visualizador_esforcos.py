@@ -15,7 +15,8 @@ guardado.
 
 Uso: xvfb-run -a -s "-screen 0 1920x1080x24" python medir_visualizador_esforcos.py <raiz> <obra.estr> <saida.json>
      [pavimentos=nome1,nome2|-] [n_giros=30]
-Variáveis: SO=abrir,comb,grandeza,girar,solido,zoom,clicar,modelo (filtra); PORTICO=0 pula o pórtico.
+Variáveis: SO=abrir,comb,grandeza,girar,solido,zoom,clicar,modelo (filtra); PORTICO=0 pula o pórtico; COLETA=auto deixa a
+  coleta de lixo automática do Python (o padrão é a do app.py, pelo temporizador).
 Na nuvem o OpenGL é por software (llvmpipe): os absolutos são maiores que no notebook; vale a comparação A/B."""
 import gc
 import json
@@ -65,6 +66,10 @@ def main():
     app = QApplication.instance() or QApplication([])
     from estructo_ui.tema.qt import aplicar_tema
     aplicar_tema(app, "claro")
+    if os.environ.get("COLETA", "app") == "app":
+        # como o app.py: coleta de lixo só pelo temporizador da linha da interface (adiada com a mão no mouse)
+        from estructo_ui import coleta_lixo
+        coleta_lixo.instalar(app)
     try:
         from estructo_ui import prioridade_tela
         prioridade_tela.instalar()

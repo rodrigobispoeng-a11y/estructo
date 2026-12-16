@@ -474,8 +474,13 @@ class _Dados:
         if len(self.c):
             rg = self.rigidez
             ux = rg.estender(u) if len(rg.kx) == 12 else np.concatenate([u, np.zeros(len(rg.kx) - 12)])
-            kcm = rg.kx[np.ix_(self.c, self.m)]
-            ux[self.c] = self.kcc_inv @ (rg.estender(self.f)[self.c] - kcm @ ux[self.m])
+            # RR.30 (16/12/2026): kcm e a carga dos GL liberados, fixas no elemento, lidas uma vez (a grelha não linear
+            # das flechas recupera todos os elementos em cada iteração: 06-LAZER da OBRA-7, 51 × 16 mil)
+            fixos = self.__dict__.get("_fixos_locais")
+            if fixos is None:
+                fixos = self._fixos_locais = (rg.kx[np.ix_(self.c, self.m)], rg.estender(self.f)[self.c])
+            kcm, fcl = fixos
+            ux[self.c] = self.kcc_inv @ (fcl - kcm @ ux[self.m])
             u = ux[rg.e] if len(rg.kx) > 12 else ux
         return u
 

@@ -196,7 +196,23 @@ def _trecho_eixo(vao, xs=()) -> tuple[float, float]:
     a = 0.5 * (vao.apoio_esq.s0 + vao.apoio_esq.s1) if vao.apoio_esq is not None else vao.s0
     b = 0.5 * (vao.apoio_dir.s0 + vao.apoio_dir.s1) if vao.apoio_dir is not None else vao.s1
     pa, pb = _pontas_rigidas(xs, vao.apoio_esq), _pontas_rigidas(xs, vao.apoio_dir)
-    return (pa[1] if pa else a), (pb[0] if pb else b)
+    a = pa[1] if pa else _ponta_extrema(xs, vao.apoio_esq, a)
+    b = pb[0] if pb else _ponta_extrema(xs, vao.apoio_dir, b)
+    return a, b
+
+
+def _ponta_extrema(xs, apoio, eixo: float) -> float:
+    """VI.11z16: no apoio extremo o diagrama termina na ponta do trecho rígido (face − 0,3·h), do lado do vão, sem
+    estação do outro lado; é o eixo efetivo do TQS (NBR 6118:2023, 14.6.2.4: a = menor de t/2 e 0,3·h). Sem essa
+    ponta (estação no eixo, ou a 1ª estação do lado de fora do eixo), o eixo do pilar, como antes."""
+    if apoio is None or not xs:
+        return eixo
+    tol = 1e-6
+    if apoio.s0 - tol <= xs[0] and eixo + tol < xs[0] <= apoio.s1 + tol:      # começa no pilar, depois do eixo
+        return xs[0]
+    if eixo - tol > xs[-1] >= apoio.s0 - tol and xs[-1] <= apoio.s1 + tol:    # termina no pilar, antes do eixo
+        return xs[-1]
+    return eixo
 
 
 def _reacoes_estructo(vp, gama_f: float) -> dict[str, tuple[float, float]]:

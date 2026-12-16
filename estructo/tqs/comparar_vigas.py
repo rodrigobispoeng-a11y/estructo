@@ -64,6 +64,9 @@ class Linha:
     texto_estructo: str = ""
     situacao: str = INFO
     criterio: str = ""               # tolerância aplicada ou motivo de ser só informativo
+    # D-2353 (Eng. Rodrigo, 16/12/2026): folga absoluta medida no próprio TQS (momentos de pilar: |caso 1 − soma dos
+    # casos 2 a 4| do FOR*.RSX); a diferença que cabe nela não conta, no julgamento nem no placar
+    folga: float = 0.0
 
     @property
     def diferenca(self) -> float | None:

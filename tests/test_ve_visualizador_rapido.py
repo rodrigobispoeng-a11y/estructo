@@ -1,0 +1,161 @@
+"""VE.1–VE.4 (16/12/2026, pedido do Eng. Rodrigo: «notei grandes gargalos no visualizador de grelha e pórtico espacial»;
+«a grelha não linear fica sendo refeita toda vez que tento verificar a flecha»).
+
+Otimizações SEM mudança de resultado: os oráculos são as funções de antes, valor a valor, no próprio teste.
+- `ve.cores_tqs` (em bloco) × `ve.cor_tqs` (um valor por vez): iguais bit a bit, com e sem laje, legenda nula;
+  `ve.cores_escala` × `ve.cor_escala` nas outras escalas.
+- `ve.cena` (combinação em bloco, VE.3) × `_Avaliador.componente` estação a estação num avaliador novo: mesmos valores
+  exatos (a soma compensada do `sum()` do Python e o `max`/`min` da envoltória), na combinação, no caso e na envoltória.
+- `flechas_guardadas.calcular`: o mesmo modelo calcula uma vez (sessão); a obra aberta de novo lê do disco; modelo
+  mudado calcula de novo (regra do G3).
+"""
+from __future__ import annotations
+
+import random
+
+import numpy as np
+import pytest
+
+from estructo.analitico import visualizador_esforcos as ve
+
+
+def _valores(n=4000, semente=7):
+    r = random.Random(semente)
+    vs = [r.uniform(-120.0, 80.0) for _ in range(n)]
+    return vs + [0.0, -0.0, 80.0, -120.0, 1e-12, -1e-12]
+
+
+@pytest.mark.parametrize("lo, hi", [(-120.0, 80.0), (0.0, 50.0), (-30.0, 0.0), (5.0, 5.0)])
+def test_cores_tqs_igual_a_cor_tqs(lo, hi):
+    vs = _valores()
+    leg = ve.legenda_tqs(lo, hi)
+    lajes = [i % 3 == 0 for i in range(len(vs))]
+    bloco = ve.cores_tqs(vs, lo, hi, leg, laje=np.array(lajes))
+    um = [ve.cor_tqs(v, lo, hi, leg, laje=lj) for v, lj in zip(vs, lajes)]
+    assert bloco.tolist() == [list(c) for c in um]
+    assert ve.cores_tqs(vs, lo, hi, leg).tolist() == [list(ve.cor_tqs(v, lo, hi, leg)) for v in vs]
+
+
+@pytest.mark.parametrize("escala", ["viridis", "divergente", "cinza"])
+def test_cores_escala_igual_a_cor_escala(escala):
+    vs = _valores(500)
+    leg = ve.legenda_escala(escala, -120.0, 80.0)
+    assert ve.cores_escala(escala, vs, -120.0, 80.0, leg).tolist() == \
+        [list(ve.cor_escala(escala, v, -120.0, 80.0, leg)) for v in vs]
+
+
+@pytest.fixture(scope="module")
+def grelha():
+    from estructo.analitico import vista as va
+    from estructo_ui.janelas import visualizador_esforcos as vz
+    from test_global_rapido_pg23 import _caso_duas_plantas
+    proj, ed = _caso_duas_plantas()
+    chave = next(c for _r, c in va.modelos_do_edificio(ed) if c and not va.chave_da_grelha(c)[1])
+    return vz.resolver_modelo(proj, ed, chave)
+
+
+def test_cena_em_bloco_igual_a_componente(grelha):
+    from estructo.analitico import visualizador_grelha as vg
+    snap, res, combs, _av = grelha
+    av = ve.avaliador(snap, res)
+    escolhas = [combs[0], combs[-1], vg.combinacao_do_caso(snap.casos[0].id), *vg.envoltorias(combs)[:2]]
+    for c in escolhas:
+        for g in ("My", "Vz", "N", "T"):
+            cena = ve.cena(snap, res, c, g, divisoes=5, avaliador=av)
+            oraculo = ve.avaliador(snap, res)          # novo: o caminho de antes, estação a estação
+            k = ve.GRANDEZAS[g][1]
+            n = 0
+            for bid, d in cena.diagramas.items():
+                from estructo.analitico import combinacoes as cm
+                ests = cm.estacoes(snap, bid, 5)
+                assert [p.t for p in d.pontos] == [e.x for e in ests]
+                for p, est in zip(d.pontos, ests):
+                    esperado = oraculo.componente(c, est, k)
+                    assert p.valor == esperado and type(p.valor) is type(esperado)
+                    assert p.base == tuple(float(x) for x in cm.ponto_da_estacao(snap, est))
+                    n += 1
+            assert n > 0
+            vals = [p.valor for d in cena.diagramas.values() for p in d.pontos]
+            assert (cena.maximo, cena.minimo) == (max(vals), min(vals))
+
+
+def test_selecao_e_transparencia_nao_refazem_os_diagramas(grelha, monkeypatch):
+    """VE.2: o clique troca só o ator da seleção; o deslizante só a opacidade do cheio."""
+    from estructo_ui.janelas import visualizador_esforcos as vz
+    from test_global_rapido_pg23 import _caso_duas_plantas
+    proj, ed = _caso_duas_plantas()
+    from estructo.analitico import vista as va
+    pav_id = next(c for _r, c in va.modelos_do_edificio(ed) if c and not va.chave_da_grelha(c)[1])
+    j = vz.VisualizadorEsforcos(proj, ed, pav_id, "My", resolver=lambda *_a: grelha, em_segundo_plano=False)
+    try:
+        chamadas = []
+        original = vz.atores_diagramas
+        monkeypatch.setattr(vz, "atores_diagramas", lambda *a, **k: chamadas.append(1) or original(*a, **k))
+        cheio = j._atores["cheio"][0]
+        el = next(iter(j.cena.diagramas.values())).elemento_id
+        j.escolher(el)
+        assert "selecao" in j._atores and j._atores["cheio"][0] is cheio
+        assert list(j._atores) == [k for k in vz.ORDEM_ATORES if k in j._atores]
+        j.transparencia_diagrama.setValue(40)
+        assert cheio.GetProperty().GetOpacity() == pytest.approx(0.6)
+        assert chamadas == []
+        j.escolher("")
+        assert "selecao" not in j._atores and chamadas == []
+    finally:
+        j.close()
+
+
+class _Contador:
+    def __init__(self):
+        self.n = 0
+
+    def __call__(self, projeto, edificio, pav_id, ocorrencia):
+        self.n += 1
+        return {"pavimento": pav_id, "w": {"n1": 0.001 * self.n}}
+
+
+def test_flechas_guardadas_uma_vez_por_modelo(tmp_path, monkeypatch):
+    from estructo.analitico import flechas_guardadas as fgd
+    from estructo.modelo import arquivo as arq
+    from test_global_rapido_pg23 import _caso_duas_plantas
+    monkeypatch.setenv("ESTRUCTO_MEMORIA_GLOBAL", str(tmp_path / "memoria"))
+    fgd.esquecer()
+    proj0, _ed = _caso_duas_plantas()       # como vem do arquivo (a ordem de alguns dicionários é a do arquivo)
+    arq.salvar(proj0, str(tmp_path / "caso.estr"))
+    proj = arq.abrir(str(tmp_path / "caso.estr"))
+    ed = proj.edificios[0]
+    pav = ed.pavimentos[1].id
+    conta = _Contador()
+    a = fgd.calcular(proj, ed, pav, calcular_=conta)
+    b = fgd.calcular(proj, ed, pav, calcular_=conta)
+    assert conta.n == 1 and b is a
+    # a obra aberta de novo (nada na sessão): do disco, igual
+    caminho = tmp_path / "obra.estr"
+    arq.salvar(proj, str(caminho))
+    fgd.esquecer()
+    proj2 = arq.abrir(str(caminho))
+    ed2 = proj2.edificios[0]
+    c = fgd.calcular(proj2, ed2, pav, calcular_=conta)
+    assert conta.n == 1 and c == a
+    assert fgd.guardadas(proj2, ed2, pav) == a
+    # outro pavimento e modelo mudado: calcula de novo
+    fgd.calcular(proj2, ed2, ed2.pavimentos[2].id, calcular_=conta)
+    assert conta.n == 2
+    ed2.pavimentos[1].vigas.pop()
+    assert fgd.guardadas(proj2, ed2, pav) is None
+    fgd.calcular(proj2, ed2, pav, calcular_=conta)
+    assert conta.n == 3
+    fgd.esquecer()
+
+
+def test_flechas_sem_memoria_em_disco_ficam_na_sessao(monkeypatch):
+    from estructo.analitico import flechas_guardadas as fgd
+    from test_global_rapido_pg23 import _caso_duas_plantas
+    monkeypatch.setenv("ESTRUCTO_MEMORIA_GLOBAL", "")
+    fgd.esquecer()
+    proj, ed = _caso_duas_plantas()
+    conta = _Contador()
+    fgd.calcular(proj, ed, ed.pavimentos[1].id, calcular_=conta)
+    fgd.calcular(proj, ed, ed.pavimentos[1].id, calcular_=conta)
+    assert conta.n == 1
+    fgd.esquecer()

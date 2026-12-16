@@ -2180,9 +2180,10 @@ class VisualizadorEsforcos(QWidget):
 
     # --- flechas ----------------------------------------------------------------------------------------------------
     def _calcular_flechas(self, pav_id: str):
-        from estructo.analitico import flechas_grelha as fg
+        from estructo.analitico import flechas_guardadas as fgd
         def funcao():
-            return fg.calcular(self.projeto, self.edificio, pav_id)
+            # VE.4 (16/12/2026): calculadas uma vez e guardadas enquanto o modelo não mudar (sessão e disco)
+            return fgd.calcular(self.projeto, self.edificio, pav_id)
         if not self._segundo_plano:
             return funcao()
         from estructo_ui.janelas.em_segundo_plano import executar
@@ -2207,6 +2208,11 @@ class VisualizadorEsforcos(QWidget):
         pav = va.chave_da_grelha(chave)[0] if chave else None
         if not pav:
             return
+        if chave not in self._flechas_cache:
+            from estructo.analitico import flechas_guardadas as fgd
+            guardadas = fgd.guardadas(self.projeto, self.edificio, pav)    # VE.4: sem a janela de andamento
+            if guardadas is not None:
+                self._flechas_cache[chave] = guardadas
         if chave not in self._flechas_cache:
             try:
                 self._flechas_cache[chave] = self._calcular_flechas(pav)

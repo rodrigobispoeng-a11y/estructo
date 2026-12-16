@@ -53,7 +53,7 @@ class DialogoLimparEdificio(QDialog):
             protegido.setObjectName("limparProtegidos")
             protegido.setWordWrap(True)
             caixa.addWidget(protegido)
-        self.aviso = QLabel("O processamento, as folhas emitidas e os arquivos apagados não voltam com Ctrl+Z (o "
+        self.aviso = QLabel("O processamento, as folhas e os arquivos apagados não voltam com Ctrl+Z (o "
                             "processamento se refaz pelo Processar); os desenhos apagados voltam.")
         self.aviso.setObjectName("limparAviso")
         self.aviso.setWordWrap(True)

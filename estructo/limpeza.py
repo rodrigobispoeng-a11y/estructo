@@ -71,7 +71,7 @@ ROTULOS = {
 DESCRICOES = {
     PROCESSAMENTO: "Pórtico, grelhas e dimensionamento do último Processar, com os avisos do cálculo na Central, os "
                    "relatórios e as memórias guardadas com o projeto. Refaz-se pelo Processar.",
-    DESENHOS_GERADOS: "Detalhes, plantas, cortes e perspectivas gerados e nunca editados, com as vistas, as folhas "
+    DESENHOS_GERADOS: "Detalhes, plantas, cortes e perspectivas gerados e nunca editados, com as vistas e as folhas "
                       "não emitidas que ficam vazias.",
     DESENHOS_EDITADOS: "Detalhes gerados que o engenheiro editou ou verificou. A edição se perde.",
     DESENHOS_MANUAIS: "Documentos desenhados no editor, sem cálculo por trás. Não se refazem sozinhos.",

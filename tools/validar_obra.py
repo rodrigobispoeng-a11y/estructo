@@ -126,7 +126,15 @@ def comparar(pasta, edificio, r, versao: str) -> tuple[dict, list[str], str]:
         try:
             selec, lispil, carpil, av = cp.ler_pilares(pasta)
             est = cp.lances_do_estructo(r.pilares, cotas_pisos=cp.cotas_dos_pisos(edificio))   # D-1882
-            comps, mais = cp.comparar_edificio(selec, lispil, carpil, est, versao_estructo=versao)
+            folgas = {}
+            if r.pilares.portico is not None:            # D-2353: caso 1 × soma dos casos do próprio TQS
+                try:
+                    nomes = {p.id: p.nome for p in edificio.pilares}
+                    dims = {p.id: max((max(la.b, la.h) for la in p.lances), default=0.0) for p in edificio.pilares}
+                    folgas = pr.folgas_da_pasta(pasta, pr.lances_xy(r.pilares.portico, nomes, dims))
+                except (ValueError, OSError) as ex:
+                    avisos.append(f"Pilares: sem a folga do caso 1 × soma ({ex})")
+            comps, mais = cp.comparar_edificio(selec, lispil, carpil, est, versao_estructo=versao, folgas=folgas)
             areas["Pilares"] = comps
             avisos += [f"Pilares: {a}" for a in av + mais]
         except ValueError as ex:

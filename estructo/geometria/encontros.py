@@ -66,7 +66,8 @@ _ULTIMOS_VIZINHOS: list = []      # J.7: as vistas 3D abertas pedem os mesmos vi
 
 def vizinhos(prismas: Iterable[Prisma], alterados: Iterable[Prisma]) -> set[str]:
     """Elementos cujo recorte pode mudar quando os prismas `alterados` (antes e depois da edição) mudam: os que
-    tocam algum deles em planta (com folga de 1 mm) e na faixa de cotas, mais os próprios alterados."""
+    tocam algum deles em planta (com folga de 1 mm) e na faixa de cotas, mais os próprios alterados. Desde o IU.F130
+    a `Cena3D` usa o `IndiceVizinhos`; esta fica como a conta sobre uma lista solta (e a referência dos testes)."""
     chave = (tuple(prismas), tuple(alterados))
     if _ULTIMOS_VIZINHOS and _ULTIMOS_VIZINHOS[0][0] == chave:
         return set(_ULTIMOS_VIZINHOS[0][1])
@@ -105,6 +106,78 @@ def _vizinhos(prismas, alterados) -> set[str]:
         for i in np.flatnonzero(toca):
             saida.add(perto[k + i][0].elemento_id)
     return saida
+
+
+class IndiceVizinhos:
+    """IU.F130 (16/12/2026, comando com o 3D à vista na OBRA-7: `_vizinhos` percorria os ~25 mil prismas em Python,
+    ~10 ms no mover de viga e ~33 ms no apagar): as caixas (x0, y0, x1, y1, z0, z1) de todos os prismas da cena em
+    vetor, guardadas por elemento. `trocar` põe as de um elemento refeito (as antigas ficam mortas até a compactação);
+    `vizinhos` dá o mesmo conjunto que `_vizinhos(prismas, alterados)` com os prismas da cena, sem laço por prisma."""
+
+    COMPACTAR_ACIMA = 4096          # linhas: abaixo disso as mortas ficam (custo desprezível)
+
+    def __init__(self, por_elemento) -> None:
+        self._linhas: dict[str, np.ndarray] = {}           # elemento → índices das linhas vivas
+        caixas, donos = [], []
+        for ident, lista in por_elemento.items():
+            k = len(donos)
+            for p in lista:
+                caixas.append((*_caixa_guardada(p), p.z0, p.z1))
+                donos.append(p.elemento_id)
+            if len(donos) > k:
+                self._linhas[ident] = np.arange(k, len(donos))
+        self._cx = np.array(caixas, dtype=float).reshape(-1, 6)
+        self._donos = np.array(donos, dtype=object)
+        self._vivas = np.ones(len(donos), dtype=bool)
+
+    def trocar(self, ident: str, prismas) -> None:
+        velhas = self._linhas.pop(ident, None)
+        if velhas is not None:
+            self._vivas[velhas] = False
+        prismas = list(prismas)
+        if prismas:
+            k = len(self._donos)
+            novas = np.array([(*_caixa_guardada(p), p.z0, p.z1) for p in prismas], dtype=float).reshape(-1, 6)
+            self._cx = np.concatenate([self._cx, novas])
+            self._donos = np.concatenate([self._donos, np.array([p.elemento_id for p in prismas], dtype=object)])
+            self._vivas = np.concatenate([self._vivas, np.ones(len(prismas), dtype=bool)])
+            self._linhas[ident] = np.arange(k, k + len(prismas))
+        if len(self._vivas) > self.COMPACTAR_ACIMA and self._vivas.sum() < 0.7 * len(self._vivas):
+            self._compactar()
+
+    def _compactar(self) -> None:
+        novo = np.cumsum(self._vivas) - 1
+        self._cx, self._donos = self._cx[self._vivas], self._donos[self._vivas]
+        self._linhas = {k: novo[v] for k, v in self._linhas.items()}
+        self._vivas = np.ones(len(self._donos), dtype=bool)
+
+    def vizinhos(self, alterados) -> set[str]:
+        caixas = []
+        for q in alterados:
+            x0, y0, x1, y1 = _caixa(q)
+            caixas.append(((x0 - 1e-3, y0 - 1e-3, x1 + 1e-3, y1 + 1e-3), q.z0, q.z1, q.elemento_id))
+        saida = {c[3] for c in caixas}
+        if not caixas or not len(self._cx):
+            return saida
+        uniao = (min(c[0][0] for c in caixas), min(c[0][1] for c in caixas),
+                 max(c[0][2] for c in caixas), max(c[0][3] for c in caixas))
+        a = self._cx                                        # `_caixas_tocam(uniao, caixa do prisma)`, em vetor
+        perto = np.flatnonzero(self._vivas & (uniao[0] < a[:, 2]) & (a[:, 0] < uniao[2]) & (uniao[1] < a[:, 3])
+                               & (a[:, 1] < uniao[3]))
+        if len(perto):
+            fora = np.array([d not in saida for d in self._donos[perto]], dtype=bool)
+            perto = perto[fora]
+        if not len(perto):
+            return saida
+        cx = _caixas_que_bastam(np.array([(*c, z0, z1) for c, z0, z1, _ in caixas], dtype=float))
+        px = a[perto]
+        for k in range(0, len(px), 4096):
+            b = px[k:k + 4096, None, :]
+            toca = ((cx[None, :, 0] < b[..., 2]) & (b[..., 0] < cx[None, :, 2]) & (cx[None, :, 1] < b[..., 3])
+                    & (b[..., 1] < cx[None, :, 3]) & (cx[None, :, 4] <= b[..., 5] + TOL_Z)
+                    & (b[..., 4] <= cx[None, :, 5] + TOL_Z)).any(axis=1)
+            saida.update(self._donos[perto[k:k + 4096][toca]])
+        return saida
 
 
 CONTINENTES = 64      # IU.F127: quantas das maiores caixas dos alterados são olhadas como continentes das outras

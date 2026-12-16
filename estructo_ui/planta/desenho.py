@@ -42,7 +42,7 @@ from estructo_ui.planta.comum import (BRANCO_PILAR_NASCE, CenaPlanta, CHAVES_DO_
     ESPESSURA_DIMENSAO_MM, ESPESSURA_TITULO_MM, FOLGA_ROTULO_PILAR_MM, FOLGA_TITULO_VIGA, MARGEM_CENA,
     NIVEL_HACHURA_CLARA, PARTES_DA_FIGURA, PASSO_CONCRETO_MM, PONTO_CONCRETO_MM, RAIO_APOIO,
     RAIO_CANTO_CUBETA, SIMBOLO_CORTE_MM, TEXTO_NIVEL_X, TRIANGULO_CONCRETO_MM, Z,
-    Z_ROTULO, Z_VIZINHO, _CORES, _ItemFigura, _ItemTraco,
+    Z_ROTULO, Z_VIZINHO, _CORES, _ItemTraco, item_da_figura,
     _aneis, _caneta_1px, _detalhes, _misturar, _poligono_arredondado,
     _simbolo_de_nivel, _triangulo_do_canto)
 
@@ -1585,7 +1585,7 @@ class DesenhoPlantaMixin:
 
     def _desenhar_figura(self, f: pl.Figura, fonte: QFont) -> None:
         cores = self.cores
-        item = _ItemFigura(f)
+        item = item_da_figura(f)
         item.setData(0, f.elemento_id)
         item.setData(1, f.camada)
         item.setData(2, f.tipo)

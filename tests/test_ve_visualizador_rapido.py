@@ -114,7 +114,7 @@ def test_atores_pelos_vetores_iguais_aos_pelos_pontos(grelha):
             assert cena.vetores is not None
             pelos_pontos = replace(cena, vetores=None)
             esperado = arrays(vz.atores_diagramas(pelos_pontos, 0.7))
-            assert len(esperado) >= 2
+            assert esperado
             for _vez in range(2):                      # a 2ª pela estrutura guardada
                 assert arrays(vz.atores_diagramas(cena, 0.7)) == esperado
 

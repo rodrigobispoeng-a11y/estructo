@@ -43,7 +43,12 @@ destruída. Os testes de `em_segundo_plano`, `andamento_passos`, vigia, placa e 
 
 ### Pendências
 
-- Processamento global: fechar sozinho depois do Cancelar (decisão do Eng. Rodrigo).
 - `_liberar_janelas_fechadas` (`gc.get_referrers`) apareceu 3× no registro com até 2,1 s depois de fechar uma janela;
   na nuvem a varredura do heap é de dezenas de ms: medir no notebook antes de mexer.
 - VTK `Render()` parado no editor com a vista 3D (14/12): a vigia nova grava a pilha se repetir.
+
+### CN.2 (mesmo PR)
+
+Decisão do Eng. Rodrigo em 16/12/2026 (cartão, 19h36 Cuiabá): «Fechar sozinha ao cancelar». A janela do processamento
+global fecha 0,3 s depois que o cálculo para, mesmo sem «Fechar ao terminar sem erros»; o que já estava pronto segue
+para a janela principal e para os relatórios, como antes. `test_cancelar_na_janela` passa a conferir o fechamento.

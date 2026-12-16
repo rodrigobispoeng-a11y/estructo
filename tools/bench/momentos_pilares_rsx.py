@@ -24,7 +24,7 @@ CASOS = (("PP", "Peso Próprio - VTN"), ("Permanente", "Cargas permanentes - VTN
          ("Variável", "Cargas acidentais - VTN"))
 
 
-def portico(pasta: str):
+def portico(pasta: str, extra: dict | None = None):
     from pathlib import Path
 
     from PySide6.QtWidgets import QApplication
@@ -41,6 +41,12 @@ def portico(pasta: str):
         edificio.fck_pilares = fck_p
     projeto = Projeto(obra=Obra("diagnóstico", autores=["Eng. Rodrigo"]), edificios=[edificio],
                       criterios=ep.criterios_do_tqs(lido, edificio))
+    if extra:                      # os mesmos `--criterio` da rodada do validar_obra
+        from estructo import criterios as cr
+        from estructo.modelo import Criterio
+        projeto.criterios = [c for c in projeto.criterios if c.chave not in extra]
+        projeto.criterios += [Criterio(k, bool(v) if cr.POR_CHAVE[k].tipo == "sim/não" else v, "edifício",
+                                       edificio.id) for k, v in extra.items()]
     p = pm.portico_resolvido(projeto, edificio, "diagnóstico")
     snap, res = getattr(p, "vtn", None) or (p[0], p[1])
     # o principal ao lado (os casos de vento do TQS, 5 a 8, são do pórtico principal)
@@ -56,6 +62,8 @@ def main() -> None:
     ap.add_argument("pilares", nargs="+")
     ap.add_argument("--guardar")
     ap.add_argument("--de")
+    ap.add_argument("--criterio", action="append", default=[], metavar="NOME=VALOR",
+                    help="critério do edifício (repetível), como no validar_obra")
     ap.add_argument("--portico", choices=("vtn", "enrijecido", "principal"), default="vtn",
                     help="vtn: casos «- VTN» do TQS (padrão); enrijecido/principal: casos 1 a 4 do TQS (a CARPIL é o "
                          "caso 1, par do enrijecido quando há transição, D-2237)")
@@ -64,7 +72,7 @@ def main() -> None:
         with open(a.de, "rb") as fh:
             d = pickle.load(fh)
     else:
-        d = portico(a.pasta)
+        d = portico(a.pasta, {k.strip(): float(v) for k, v in (c.split("=", 1) for c in a.criterio)})
         if a.guardar:
             with open(a.guardar, "wb") as fh:
                 pickle.dump(d, fh)

@@ -227,8 +227,9 @@ def _prumadas(trechos: list[TrechoTQS], lance: LanceXY) -> dict[tuple[float, flo
 
 
 def comparar(trechos: list[TrechoTQS], lances: list[LanceXY], titulo_caso: str, vtn: bool,
-             fator: float = KN_POR_TF) -> list[ComparacaoViga]:
-    """Uma comparação por pilar do Estructo, uma linha por grandeza e lance."""
+             fator: float = KN_POR_TF, folgas: dict | None = None) -> list[ComparacaoViga]:
+    """Uma comparação por pilar do Estructo, uma linha por grandeza e lance. `folgas` (D-2353): {(pilar, lance):
+    (folga do |M| maior, do |M| menor)} em kN·m, a diferença do próprio TQS entre o caso «Todas» e a soma dos casos."""
     k = validar_fator(fator)
     max_n = max((max(t.n_base, t.n_topo) for t in trechos), default=0.0) * k
     max_m = max((max(*t.my, *t.mz) for t in trechos), default=0.0) * k
@@ -243,12 +244,14 @@ def comparar(trechos: list[TrechoTQS], lances: list[LanceXY], titulo_caso: str, 
                          igual=True)]
         grupos = _prumadas(trechos, la)
 
-        def lin(grandeza, t, e, max_grupo, sit=None, crit=""):
+        def lin(grandeza, t, e, max_grupo, sit=None, crit="", folga=0.0):
             if sit is None:
-                sit = avaliar(e, t, TOL_ESFORCO, max_grupo)
-                crit = f"item 8 (±{limite(t, TOL_ESFORCO, max_grupo):.1f})".replace(".", ",")
+                sit = avaliar(e, t, TOL_ESFORCO, max_grupo, folga)
+                crit = f"item 8 (±{limite(t, TOL_ESFORCO, max_grupo, folga):.1f})".replace(".", ",")
+                if folga:
+                    crit += f", com a folga do TQS {folga:.2f} (D-2353)".replace(".", ",")
             comp.linhas.append(Linha(la.pilar, la.numero, GRUPO, grandeza, "kN" if grandeza.startswith("N")
-                                     else "kN·m", t, e, "", "", sit, crit))
+                                     else "kN·m", t, e, "", "", sit, crit, folga))
 
         if not grupos:
             lin("N no pé", None, la.n_base, max_n, SEM_PAR, "sem barra de pilar do TQS na prumada e nas cotas do lance")
@@ -264,9 +267,56 @@ def comparar(trechos: list[TrechoTQS], lances: list[LanceXY], titulo_caso: str, 
         g = next(iter(grupos.values()))
         my = max(max(t.my) for t in g) * k
         mz = max(max(t.mz) for t in g) * k
-        lin("|M| maior das pontas", max(my, mz), la.m_maior, max_m)
-        lin("|M| menor das pontas", min(my, mz), la.m_menor, max_m)
+        f_maior, f_menor = (folgas or {}).get((la.pilar, la.numero), (0.0, 0.0))
+        lin("|M| maior das pontas", max(my, mz), la.m_maior, max_m, folga=f_maior)
+        lin("|M| menor das pontas", min(my, mz), la.m_menor, max_m, folga=f_menor)
     return list(por_pilar.values())
+
+
+def casos_das_partes(titulos, vtn: bool) -> tuple[int, int, int] | None:
+    """Índices (0-based) de PP, permanentes e acidentais (com «- VTN» ou sem), as partes do caso «Todas»."""
+    nomes = ("peso próprio", "cargas permanentes", "cargas acidentais")
+    saida = []
+    for nome in nomes:
+        i = next((k for k, t in enumerate(titulos) if t.lower().startswith(nome)
+                  and bool(re.search(r"-\s*VTN\s*$", t, re.I)) == vtn), None)
+        if i is None:
+            return None
+        saida.append(i)
+    return tuple(saida)
+
+
+def _soma_dos_casos(casos, indices):
+    """O esforço das barras somado (com sinal) nos casos dados, barra a barra."""
+    return [tuple(sum(c[b][j] for c in (casos[i] for i in indices)) for j in range(len(casos[indices[0]][b])))
+            for b in range(len(casos[indices[0]]))]
+
+
+def folgas_caso_todas(por: PorticoTQS, casos, i_todas: int, vtn: bool, lances: list[LanceXY],
+                      fator: float = KN_POR_TF) -> dict[tuple[str, int], tuple[float, float]]:
+    """D-2353 (decidida pelo Eng. Rodrigo em 16/12/2026): o caso «Todas permanentes e acidentais» do FOR*.RSX (o da
+    CARPIL; com «- VTN», o do VTN) não é a soma dos casos de PP, permanentes e acidentais, porque o TQS grava as cargas
+    de cada caso com 3 casas em tf/m (FOR*M.GRE). Por lance, a folga de cada |M| (maior e menor, pareados pelo valor,
+    como a comparação) é |M(caso «Todas») − M(soma dos casos)| do próprio TQS, em kN·m. Lance com mais de uma prumada
+    no TQS (lâminas): sem folga."""
+    partes = casos_das_partes(por.titulos, vtn)
+    if partes is None or max(partes) >= len(casos) or i_todas >= len(casos):
+        return {}
+    k = validar_fator(fator)
+    t_todas = trechos_de_pilar(por, casos[i_todas])
+    t_soma = trechos_de_pilar(por, _soma_dos_casos(casos, partes))
+    saida = {}
+    for la in lances:
+        g1, gs = _prumadas(t_todas, la), _prumadas(t_soma, la)
+        if len(g1) != 1 or len(gs) != 1:
+            continue
+        m1, ms = [], []
+        for g, m in ((next(iter(g1.values())), m1), (next(iter(gs.values())), ms)):
+            my = max(max(t.my) for t in g) * k
+            mz = max(max(t.mz) for t in g) * k
+            m += [max(my, mz), min(my, mz)]
+        saida[(la.pilar, la.numero)] = (abs(m1[0] - ms[0]), abs(m1[1] - ms[1]))
+    return saida
 
 
 def arquivos(pasta) -> tuple[Path, Path, Path | None] | None:
@@ -298,4 +348,21 @@ def comparar_pasta(pasta, lances: list[LanceXY]) -> tuple[list[ComparacaoViga], 
         return [], [f"Pórtico (VTN): sem o caso «Todas permanentes e acidentais» em {f_por.name}"]
     i, titulo, vtn = escolhido
     avisos = [] if vtn else [f"Pórtico (VTN): {f_por.name} sem casos VTN; comparado com o caso {i + 1} ({titulo})"]
-    return comparar(trechos_de_pilar(por, casos[i]), lances, f"caso {i + 1}: {titulo}", vtn), avisos
+    folgas = folgas_caso_todas(por, casos, i, vtn, lances)                       # D-2353
+    return comparar(trechos_de_pilar(por, casos[i]), lances, f"caso {i + 1}: {titulo}", vtn, folgas=folgas), avisos
+
+
+def folgas_da_pasta(pasta, lances: list[LanceXY]) -> dict[tuple[str, int], tuple[float, float]]:
+    """D-2353: as folgas do caso «Todas» SEM VTN (o caso 1, o da CARPIL) × a soma de PP, permanentes e acidentais, por
+    (pilar, lance contado de baixo), para a comparação dos pilares com a CARPIL. {} sem pórtico ou sem os casos."""
+    arqs = arquivos(pasta)
+    if arqs is None:
+        return {}
+    f_por, f_rsx, f_bar = arqs
+    por = ler_por(f_por.read_bytes())
+    if f_bar is not None:
+        por = PorticoTQS(por.nos, por.barras, por.titulos, ler_tipos(f_bar.read_bytes()))
+    casos = ler_rsx(f_rsx, len(por.barras))
+    todos = [i for i, t in enumerate(por.titulos) if t.lower().startswith("todas permanentes e acidentais")
+             and not re.search(r"-\s*VTN\s*$", t, re.I)]
+    return folgas_caso_todas(por, casos, todos[0], False, lances) if todos else {}

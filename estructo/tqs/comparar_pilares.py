@@ -308,9 +308,12 @@ def _esforcos_de_calculo(lin, k, li, e, fator_tf_kn: float) -> None:
 
 def comparar_pilar(nome: str, selec: list[rp.LanceSelec], lispil: list[rp.LanceLispil], carpil: list[rp.PisoCarpil],
                    est: list[LanceEstructo] | None, n_max_grupo: float, fator_tf_kn: float = KN_POR_TF,
-                   versao_estructo: str = "", m_max_grupo: float = 0.0) -> ComparacaoViga:
+                   versao_estructo: str = "", m_max_grupo: float = 0.0,
+                   folgas: dict | None = None) -> ComparacaoViga:
     """Comparação de um pilar, lance a lance. `n_max_grupo` e `m_max_grupo`: o maior N e o maior |M| das verticais do
-    TQS no edifício (kN, kN·m), pisos físicos do item 8."""
+    TQS no edifício (kN, kN·m), pisos físicos do item 8. `folgas` (D-2353): {(pilar, lance do Estructo): (folga do |M|
+    maior, do |M| menor)} em kN·m, a diferença do próprio TQS entre o caso 1 e a soma dos casos 2 a 4
+    (`portico_rsx.folgas_da_pasta`)."""
     comp = ComparacaoViga(nome)
     sel = {s.numero: s for s in selec}
     lis = {x.numero: x for x in lispil}
@@ -338,8 +341,8 @@ def comparar_pilar(nome: str, selec: list[rp.LanceSelec], lispil: list[rp.LanceL
                         f"só no Estructo piso {', '.join(map(str, so_e))}" if so_e else "") if x))
     arred = ARRED_N_TF * fator_tf_kn
 
-    def lin(k, grupo, grandeza, un, t, e, situacao=INFO, criterio="", txt_t="", txt_e=""):
-        comp.linhas.append(Linha(nome, k, grupo, grandeza, un, t, e, txt_t, txt_e, situacao, criterio))
+    def lin(k, grupo, grandeza, un, t, e, situacao=INFO, criterio="", txt_t="", txt_e="", folga=0.0, arred_=0.0):
+        comp.linhas.append(Linha(nome, k, grupo, grandeza, un, t, e, txt_t, txt_e, situacao, criterio, folga, arred_))
 
     for k in chaves:
         s, li, c = sel.get(k), lis.get(k), car.get(k)
@@ -378,7 +381,7 @@ def comparar_pilar(nome: str, selec: list[rp.LanceSelec], lispil: list[rp.LanceL
                         "" if e is None else "sem o pórtico guardado no processamento")
                     continue
                 lin(k, "Esforços verticais", rot, "kN", t, e_kn, avaliar(e_kn, t, TOL_ESFORCO, n_max_grupo, arred),
-                    f"item 8 (±{limite(t, TOL_ESFORCO, n_max_grupo, arred):.2f} kN)".replace(".", ","))
+                    f"item 8 (±{limite(t, TOL_ESFORCO, n_max_grupo, arred):.2f} kN)".replace(".", ","), arred_=arred)
             if c.n_apoio is not None:
                 lin(k, "Esforços verticais", "N no apoio, com o baldrame (TQS)", "kN", c.n_apoio * fator_tf_kn, None,
                     INFO, "barra sem peso do TQS entre o pé do pilar e a fundação")
@@ -386,16 +389,18 @@ def comparar_pilar(nome: str, selec: list[rp.LanceSelec], lispil: list[rp.LanceL
             mt = sorted((c.my_max * fator_tf_kn, c.mz_max * fator_tf_kn), reverse=True)
             me = (e.m_maior, e.m_menor) if e is not None else (None, None)
             arred_m = ARRED_M_TF * fator_tf_kn
-            for rot, t, e_kn in (("|M| máx, eixo de maior momento (G + Q)", mt[0], me[0]),
-                                 ("|M| máx, eixo de menor momento (G + Q)", mt[1], me[1])):
+            fl = (folgas or {}).get((nome, e.numero), (0.0, 0.0)) if e is not None else (0.0, 0.0)
+            for rot, t, e_kn, folga in (("|M| máx, eixo de maior momento (G + Q)", mt[0], me[0], fl[0]),
+                                        ("|M| máx, eixo de menor momento (G + Q)", mt[1], me[1], fl[1])):
                 if e_kn is None:
                     lin(k, "Esforços verticais", rot, "kN·m", t, None, SEM_PAR if e is None else INFO,
                         "" if e is None else "sem o pórtico guardado no processamento")
                     continue
                 lin(k, "Esforços verticais", rot, "kN·m", t, e_kn,
-                    avaliar(e_kn, t, TOL_ESFORCO, m_max_grupo, arred_m),
-                    f"item 8 (±{limite(t, TOL_ESFORCO, m_max_grupo, arred_m):.2f} kN·m), pareado pelo valor"
-                    .replace(".", ",", 1))
+                    avaliar(e_kn, t, TOL_ESFORCO, m_max_grupo, arred_m + folga),
+                    f"item 8 (±{limite(t, TOL_ESFORCO, m_max_grupo, arred_m + folga):.2f} kN·m), pareado pelo valor"
+                    .replace(".", ",", 1) + (f"; folga do TQS caso 1 × soma {folga:.2f} (D-2353)".replace(".", ",")
+                                             if folga else ""), folga=folga, arred_=arred_m)
         # dimensionamento
         arm_t, arm_e = _armadura_tqs(s), (e.armadura if e is not None else "")
         if arm_t or arm_e:
@@ -537,8 +542,8 @@ def ler_pilares(pasta) -> tuple[dict, dict, dict, list[str]]:
 
 
 def comparar_edificio(selec: dict, lispil: dict, carpil: dict, estructo: dict[str, list[LanceEstructo]],
-                      fator_tf_kn: float = KN_POR_TF, versao_estructo: str = "") -> tuple[list[ComparacaoViga],
-                                                                                         list[str]]:
+                      fator_tf_kn: float = KN_POR_TF, versao_estructo: str = "",
+                      folgas: dict | None = None) -> tuple[list[ComparacaoViga], list[str]]:
     """Comparação de todos os pilares do TQS (pela SELEC, LISPIL ou CARPIL) com os do Estructo, pelo nome."""
     from estructo.desenho.montagem import chave_natural
     est = {normalizar_nome(k): v for k, v in estructo.items()}
@@ -546,7 +551,9 @@ def comparar_edificio(selec: dict, lispil: dict, carpil: dict, estructo: dict[st
     n_max = max((c.n_base * fator_tf_kn for ps in carpil.values() for c in ps), default=0.0)
     m_max = max((max(c.my_max, c.mz_max) * fator_tf_kn for ps in carpil.values() for c in ps), default=0.0)
     comps = [comparar_pilar(n, selec.get(n, []), lispil.get(n, []), carpil.get(n, []), est.get(normalizar_nome(n)),
-                            n_max, fator_tf_kn, versao_estructo, m_max) for n in nomes]
+                            n_max, fator_tf_kn, versao_estructo, m_max,
+                            {(n, k): v for (p, k), v in (folgas or {}).items() if normalizar_nome(p) == normalizar_nome(n)})
+             for n in nomes]
     tqs = {normalizar_nome(n) for n in nomes}
     so_estructo = sorted((k for k in estructo if normalizar_nome(k) not in tqs), key=chave_natural)
     avisos = [f"Pilares só no Estructo: {', '.join(so_estructo)}"] if so_estructo else []

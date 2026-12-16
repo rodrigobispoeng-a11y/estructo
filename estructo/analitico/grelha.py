@@ -4389,6 +4389,90 @@ def gerar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, nivel: int 
     return _Gerador(projeto, edificio, pavimento_id, ocorrencia, nivel).gerar()
 
 
+# GR.8: tolerâncias do contorno livre (nível 240 do desenho da grelha)
+TOL_BORDA_VIGA = 0.01          # m além da meia largura da viga: o lado na face (ou no eixo) da viga está sobre ela
+SENO_PARALELO = math.sin(math.radians(2.0))   # lado e viga paralelos até 2°: só então a viga tira o lado
+TRECHO_MINIMO = 1e-3           # m: sobra menor que isto não sai
+
+
+def _trechos_cobertos(a, b, faixas) -> list[tuple[float, float]]:
+    """Os intervalos [t0, t1] (0..1) do segmento a→b dentro das faixas (quadriláteros convexos), pelo corte de
+    Cyrus–Beck."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    saida = []
+    for poli in faixas:
+        area = sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(poli, poli[1:] + poli[:1]))
+        t0, t1 = 0.0, 1.0
+        for p, q in zip(poli, poli[1:] + poli[:1]):
+            ex, ey = q[0] - p[0], q[1] - p[1]
+            nx, ny = (ey, -ex) if area > 0 else (-ey, ex)          # normal para fora
+            num = nx * (a[0] - p[0]) + ny * (a[1] - p[1])
+            den = nx * dx + ny * dy
+            if abs(den) < 1e-15:
+                if num > 0:
+                    t0, t1 = 1.0, 0.0
+                    break
+                continue
+            t = -num / den
+            if den < 0:
+                t0 = max(t0, t)
+            else:
+                t1 = min(t1, t)
+        if t1 > t0:
+            saida.append((t0, t1))
+    return saida
+
+
+def bordas_livres(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, nivel: int = 0) -> list[tuple]:
+    """GR.8: os lados do contorno das lajes do nível que não correm sobre uma viga dele, como o nível 240 do
+    GRE####.DWG do TQS (medido em três pavimentos contra o .LDF, 16/12/2026: sai todo lado livre, LIV fora de viga, e
+    todo lado no pilar; não saem os lados sobre viga nem os apoiados). Um lado comum a duas lajes sai nas duas. A viga
+    só tira do lado o trecho paralelo (até 2°) dentro da faixa dela (meia largura + 1 cm, o lado na face ou no eixo);
+    o lado que a atravessa sai inteiro. O topo de um muro em que a laje apoia conta como viga (o APO do TQS).
+    Devolve [((x0, y0), (x1, y1))] na ordem do contorno de cada laje."""
+    from estructo.piscinas.cargas_edificio import lajes_das_piscinas_elevadas
+    g = _Gerador(projeto, edificio, pavimento_id, ocorrencia, nivel)
+    g.ler_vigas()
+    g.ler_muros()
+    faixas_viga = []
+    for _v, r, eixo, _fx in g.faixas:
+        larg = float(r.b) + 2.0 * TOL_BORDA_VIGA
+        for a, b in zip(eixo, eixo[1:]):
+            L = math.dist(a, b)
+            if L <= pg.TOL:
+                continue
+            faixas_viga.append((((b[0] - a[0]) / L, (b[1] - a[1]) / L), _faixa(a, b, larg)))   # até a ponta do eixo
+    elevadas = lajes_das_piscinas_elevadas(g.pav)
+    saida = []
+    for laje in sorted(g.pav.lajes, key=ordem_estavel):
+        if laje.id in elevadas or laje.id in g._patamares_soltos:
+            continue
+        r = pt.ler(laje, g.pav.id, g.k)
+        if getattr(r, "nivel_auxiliar", 0) != nivel or len(r.contorno) < 3:
+            continue
+        faixas = list(faixas_viga)
+        for _m, linha, fx in g.muros_da_laje(r):
+            for (a, b), poli in zip(zip(linha, linha[1:]), fx):
+                L = math.dist(a, b)
+                if L > pg.TOL:
+                    faixas.append((((b[0] - a[0]) / L, (b[1] - a[1]) / L), [tuple(q) for q in poli]))
+        contorno = [tuple(map(float, q)) for q in r.contorno]
+        for a, b in zip(contorno, contorno[1:] + contorno[:1]):
+            L = math.dist(a, b)
+            if L <= TRECHO_MINIMO:
+                continue
+            w = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+            paralelas = [poli for u, poli in faixas if abs(u[0] * w[1] - u[1] * w[0]) <= SENO_PARALELO]
+            cobertos = sorted(_trechos_cobertos(a, b, paralelas))
+            t = 0.0
+            for t0, t1 in cobertos + [(1.0, 1.0)]:
+                if (t0 - t) * L > TRECHO_MINIMO:
+                    saida.append(((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])),
+                                  (a[0] + t0 * (b[0] - a[0]), a[1] + t0 * (b[1] - a[1]))))
+                t = max(t, t1)
+    return saida
+
+
 def niveis_da_planta(edificio, pavimento_id: str, ocorrencia: int = 1) -> list[int]:
     """K.9a2: níveis com grelha nesta ocorrência: 0 e os auxiliares que têm viga ou laje (pela leitura da ocorrência)."""
     from estructo.analitico import escadas as _esc

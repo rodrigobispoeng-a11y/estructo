@@ -122,6 +122,91 @@ class _Avaliador(vg._Avaliador):
             termos.append(f * float(e[k]))
         return sum(termos)             # sum() e não «+=»: desde o Python 3.12 o sum() de floats é compensado
 
+    # --- VE.3 (16/12/2026): a combinação em todas as estações de uma vez -------------------------------------------
+    def estrutura(self, snap, divisoes, tipos, barras, direcoes, nos):
+        """As barras mostradas (id, tipo, elemento, eixos, estações), as estações em fila e os pontos de cada uma:
+        só geometria, guardados para as próximas cenas com o mesmo filtro (antes refeitos a cada troca de combinação:
+        ~40 % da `cena` na grelha de um pavimento)."""
+        chave = (divisoes, tuple(tipos), None if barras is None else frozenset(barras),
+                 None if direcoes is None else frozenset(direcoes))
+        guardadas = self.__dict__.setdefault("_estruturas", {})
+        if chave in guardadas:
+            return chave, guardadas[chave]
+        algum = next(iter(self.resultados.values()), None)
+        trechos = []
+        for b in snap.barras:
+            if b.tipo == "elo_rigido" or (barras is not None and b.id not in barras):
+                continue
+            tipo = tipo_da_barra(b, nos)
+            if tipo not in tipos:
+                continue
+            if direcoes is not None:
+                ni, nj = nos[b.no_i], nos[b.no_j]
+                if direcao((ni.x, ni.y, ni.z), (nj.x, nj.y, nj.z)) not in direcoes:
+                    continue
+            eixos = algum.eixos.get(b.id) if algum is not None else None
+            if eixos is None:
+                continue
+            el = next((o.elemento_id for o in b.origem if o.papel == "barra"),
+                      b.origem[0].elemento_id if b.origem else "")
+            ests = cm.estacoes(snap, b.id, divisoes)
+            bases = tuple(tuple(float(x) for x in cm.ponto_da_estacao(snap, est)) for est in ests)
+            trechos.append((b, tipo, el, eixos, ests, bases))
+        if len(guardadas) > 16:
+            guardadas.pop(next(iter(guardadas)))
+        guardadas[chave] = trechos
+        return chave, trechos
+
+    def componentes(self, c, chave, trechos, k: int):
+        """`componente(c, est, k)` em todas as estações dos `trechos`, na ordem deles (vetor numpy). Mesmas contas,
+        valor a valor: a soma dos casos pela mesma soma compensada do `sum()` do Python (Neumaier, CPython 3.12+) e a
+        envoltória pelo mesmo `max`/`min` (fica o primeiro no empate). None quando a combinação não tem parcelas (o
+        `sum([])` devolve o inteiro 0: quem chama vai pelo caminho de antes)."""
+        import numpy as np
+        if isinstance(c, vg.Envoltoria):
+            if not c.combinacoes:
+                return None
+            melhor = None
+            for x in c.combinacoes:
+                v = self.componentes(x, chave, trechos, k)
+                if v is None:
+                    return None
+                if melhor is None:
+                    melhor = v.copy()
+                elif c.modo == vg.MAXIMOS:
+                    melhor = np.where(v > melhor, v, melhor)
+                else:
+                    melhor = np.where(v < melhor, v, melhor)
+            return melhor
+        self._valida(c)
+        if not c.parcelas:
+            return None
+        vetores = self.__dict__.setdefault("_vetores", {})
+        f_res = c_res = None
+        for caso, f in c.parcelas:
+            vc = vetores.get((chave, caso, k))
+            if vc is None:
+                casos_est = self._na_estacao
+                lista = []
+                for _b, _t, _e, _x, ests, _p in trechos:
+                    for est in ests:
+                        casos = casos_est.get(est)
+                        if casos is None:
+                            casos = casos_est[est] = {}
+                        e = casos.get(caso)
+                        if e is None:
+                            e = casos[caso] = self._caso(caso, est, False)
+                        lista.append(float(e[k]))
+                vc = vetores[(chave, caso, k)] = np.asarray(lista, dtype=np.float64)
+            x = f * vc
+            if f_res is None:                  # o 1º termo entra como 0 + x (o `sum()` começa no inteiro 0)
+                f_res, c_res = 0.0 + x, np.zeros_like(x)
+                continue
+            t = f_res + x
+            c_res = c_res + np.where(np.abs(f_res) >= np.abs(x), (f_res - t) + x, (x - t) + f_res)
+            f_res = t
+        return np.where((c_res != 0.0) & np.isfinite(c_res), f_res + c_res, f_res)
+
     def translacao(self, c, est) -> tuple[float, float, float]:
         """Translação global (m). Na envoltória, a da combinação de maior módulo na estação."""
         if isinstance(c, vg.Envoltoria):
@@ -214,23 +299,10 @@ def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int 
     # IU.F7: a tela passa o mesmo `avaliador` (de `avaliador(snap, resultados)`) a cada troca de combinação ou de
     # grandeza: os esforços dos casos nas estações já calculados não se refazem
     av = avaliador if avaliador is not None else _Avaliador(snap, resultados)
-    algum = next(iter(resultados.values()), None)
-    trechos = []
-    for b in snap.barras:
-        if b.tipo == "elo_rigido" or (barras is not None and b.id not in barras):
-            continue
-        tipo = tipo_da_barra(b, nos)
-        if tipo not in tipos:
-            continue
-        if direcoes is not None:
-            ni, nj = nos[b.no_i], nos[b.no_j]
-            if direcao((ni.x, ni.y, ni.z), (nj.x, nj.y, nj.z)) not in direcoes:
-                continue
-        eixos = algum.eixos.get(b.id) if algum is not None else None
-        if eixos is None:
-            continue
-        el = next((o.elemento_id for o in b.origem if o.papel == "barra"), b.origem[0].elemento_id if b.origem else "")
-        trechos.append((b, tipo, el, eixos, cm.estacoes(snap, b.id, divisoes)))
+    # VE.3: barras, estações e pontos guardados no avaliador (só geometria)
+    chave, estrutura = av.estrutura(snap, divisoes, tipos, barras, direcoes, nos)
+    trechos = [(b, tipo, el, eixos, ests) for b, tipo, el, eixos, ests, _p in estrutura]
+    bases_de = {b.id: pontos for b, _t, _e, _x, _s, pontos in estrutura}
     forma = None
     if k < 0 and isinstance(c, vg.Envoltoria) and c.combinacoes:
         # Correção de 05/12/2026 (barras tortas na deformada, captura do Eng. Rodrigo): a envoltória toma, estação a
@@ -244,10 +316,20 @@ def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int 
                        default=0.0)
         forma = (max if c.modo == vg.MAXIMOS else min)(c.combinacoes, key=pico)
         sc.deformada_de = forma.nome
+    valores = av.componentes(c, chave, estrutura, k).tolist() if k >= 0 and estrutura else None
+    if valores is not None:
+        # VE.3: os valores de todas as estações de uma vez (idênticos aos de `componente`, estação a estação)
+        i = 0
+        for b, tipo, el, eixos, ests in trechos:
+            d = _direcao_do_desenho(tipo, eixos[eixo])
+            n = len(ests)
+            sc.diagramas[b.id] = Diagrama3D(b.id, tipo, el, tuple(
+                PontoDiagrama(est.x, base, v, d) for est, base, v in zip(ests, bases_de[b.id], valores[i:i + n])))
+            i += n
+        trechos = []
     for b, tipo, el, eixos, ests in trechos:
         pts = []
-        for est in ests:
-            base = tuple(float(x) for x in cm.ponto_da_estacao(snap, est))
+        for est, base in zip(ests, bases_de[b.id]):
             if k < 0:
                 u = av.translacao(c, est)
                 desl = tuple(av.translacao(forma, est)) if forma is not None else None

@@ -122,6 +122,16 @@ def apresentar(valor: float, grandeza: str) -> tuple[float, str]:
     return un.de_interna(valor, fisica, u), u
 
 
+def _apresentar_vetor(valores, grandeza: str):
+    """VE.3: `apresentar` de muitos valores (numpy), com a mesma conta de cada um (× 100 ou ÷ fator)."""
+    import numpy as np
+    v = np.asarray(valores, dtype=np.float64)
+    fisica = ve.GRANDEZAS[grandeza][3]
+    if fisica == "comprimento":
+        return v * 100.0
+    return v / un.grandeza(fisica).fator(un.unidade_de_apresentacao(fisica))
+
+
 def apresentar_fisica(valor: float, fisica: str) -> tuple[float, str]:
     """Como `apresentar`, pela grandeza física («forca», «momento»): tf e tf·m no perfil TQS."""
     u = un.unidade_de_apresentacao(fisica)
@@ -326,73 +336,63 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     import numpy as np
     from vtkmodules.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
 
-    # VE.1 (16/12/2026): os pontos, os valores e as células vão para listas e entram no VTK em bloco (numpy); a cor
-    # de todos os pontos sai de uma conta só. Mesma ordem de pontos e células de antes: o desenho é o mesmo.
-    p_xyz: list = []                              # coordenadas dos pontos (topo e base), na ordem de inserção
-    p_val: list = []
-    p_laje: list = []
-    c_linhas: list = []                           # listas de índices de cada célula, por camada
-    c_eixos: list = []
-    c_eixos_laje: list = []
-    c_quads: list = []
-    h_xyz: list = []                              # hachuras: (base, topo) de cada linha
-    h_val: list = []
-    h_laje: list = []
+    # VE.1/VE.3 (16/12/2026): pontos, valores, células e hachuras montados em bloco (numpy) e entregues ao VTK de uma
+    # vez; a cor de todos os pontos sai de uma conta só. Mesmos pontos, na mesma ordem, com as mesmas contas (o
+    # desenho é o mesmo de antes, conferido atores a atores: `tools/bench/igual_diagramas.py`). Ordem dos pontos, por
+    # barra: a linha do diagrama (topo) e, fora da deformada, o eixo (base).
     rot_pts, rot_txt, rot_pri = vtkPoints(), vtkStringArray(), vtkIntArray()
     rot_txt.SetName("rotulos")
     rot_pri.SetName("prioridade")
     vmax = max(abs(cena.maximo), abs(cena.minimo)) or 1.0
 
-    for d in cena.diagramas.values():
-        desenho = d.desenho(escala)
-        vals = [apresentar_(p.valor, cena.grandeza)[0] for p in d.pontos]
-        n_pts = len(p_xyz)
-        topo = list(range(n_pts, n_pts + len(desenho)))
-        p_xyz.extend(desenho)
-        p_val.extend(vals)
-        p_laje.extend([False] * len(vals))
-        c_linhas.append(topo)
-        if not deformada:
-            # o eixo da barra de laje sem esforço fica azul-ardósia escuro como no TQS (vigas e pilares: verde-água)
-            laje = d.tipo == "laje"
-            n_pts = len(p_xyz)
-            base = list(range(n_pts, n_pts + len(d.pontos)))
-            p_xyz.extend(p.base for p in d.pontos)
-            p_val.extend(vals)
-            p_laje.extend([laje] * len(vals))
-            (c_eixos_laje if laje else c_eixos).append(base)
-            c_quads.extend((base[k], base[k + 1], topo[k + 1], topo[k]) for k in range(len(topo) - 1))
-            # linhas de discretização como no TQS V26 (pedido de 28/11/2026 10h17): ordenadas densas e regulares,
-            # HACHURAS_POR_BARRA por barra além das estações, na cor da faixa escurecida
-            n = max(HACHURAS_POR_BARRA, len(topo) - 1)
-            ref = [p.base for p in d.pontos]
-            for j in range(n + 1):
-                x = j * (len(topo) - 1) / n
-                k = min(int(x), len(topo) - 2)
-                f = x - k
-                r0, r1, d0, d1 = ref[k], ref[k + 1], desenho[k], desenho[k + 1]
-                h_xyz.append(tuple(a0 + f * (a1 - a0) for a0, a1 in zip(r0, r1)))
-                h_xyz.append(tuple(a0 + f * (a1 - a0) for a0, a1 in zip(d0, d1)))
-                h_val.append(vals[k] + f * (vals[k + 1] - vals[k]))
-            h_laje.extend([laje] * (n + 1))
-        if valores == "nenhum":
-            continue
-        if valores == "todos":
-            marcas = range(len(d.pontos))
-        else:                                       # máximo e mínimo da barra, se não forem ~0 (os do TQS)
-            i_max = max(range(len(vals)), key=lambda i: vals[i])
-            i_min = min(range(len(vals)), key=lambda i: vals[i])
-            # barras de laje da grelha (muitas): só os picos que passam de 30 % do maior valor, para não cobrir a planta
-            minimo = (0.30 if d.tipo == "laje" else 0.02) * vmax
-            marcas = {i for i in (i_max, i_min) if abs(d.pontos[i].valor) >= minimo}
-        for i in marcas:
-            rot_pts.InsertNextPoint(*desenho[i])
-            rot_txt.InsertNextValue(_fmt(vals[i]))
-            rot_pri.InsertNextValue(int(1000 * abs(d.pontos[i].valor) / vmax))
+    diags = list(cena.diagramas.values())
+    m_b = np.fromiter((len(d.pontos) for d in diags), dtype=np.int64, count=len(diags))
+    todos = [p for d in diags for p in d.pontos]
+    n_est = len(todos)
+    o_b = np.zeros(len(diags), dtype=np.int64)              # 1ª estação de cada barra na fila
+    if len(diags):
+        np.cumsum(m_b[:-1], out=o_b[1:])
+    base = np.array([p.base for p in todos], dtype=np.float64).reshape(-1, 3)
+    bruto = [p.valor for p in todos]
+    if conversor is None and cena.grandeza in ve.GRANDEZAS:
+        vals_np = _apresentar_vetor(bruto, cena.grandeza)
+        vals = vals_np.tolist()
+    else:
+        vals = [apresentar_(v, cena.grandeza)[0] for v in bruto]
+        vals_np = np.asarray(vals, dtype=np.float64)
+    # a linha do diagrama (`Diagrama3D.desenho`): base + valor·escala·direção, ou base + escala·deslocado
+    com_desl = np.fromiter((p.deslocado is not None for p in todos), dtype=bool, count=n_est)
+    desenho_np = np.empty((n_est, 3), dtype=np.float64)
+    if (~com_desl).any():
+        sem = ~com_desl
+        dire = np.array([p.direcao for p, s_ in zip(todos, sem) if s_], dtype=np.float64).reshape(-1, 3)
+        valor_bruto = np.array([v for v, s_ in zip(bruto, sem) if s_], dtype=np.float64)
+        desenho_np[sem] = base[sem] + (valor_bruto * escala)[:, None] * dire
+    if com_desl.any():
+        desl = np.array([p.deslocado for p, s_ in zip(todos, com_desl) if s_], dtype=np.float64).reshape(-1, 3)
+        desenho_np[com_desl] = base[com_desl] + escala * desl
+    j_est = np.arange(n_est) - np.repeat(o_b, m_b)              # posição da estação na barra
+    laje_b = np.fromiter((d.tipo == "laje" for d in diags), dtype=bool, count=len(diags))
+    if deformada:
+        topo_idx = np.arange(n_est)
+        p_xyz = desenho_np
+        p_val = vals_np
+        p_laje = np.zeros(n_est, dtype=bool)
+    else:
+        topo_idx = np.arange(n_est) + np.repeat(o_b, m_b)      # 2·o + j
+        base_idx = topo_idx + np.repeat(m_b, m_b)               # 2·o + m + j
+        p_xyz = np.empty((2 * n_est, 3), dtype=np.float64)
+        p_xyz[topo_idx] = desenho_np
+        p_xyz[base_idx] = base
+        p_val = np.empty(2 * n_est, dtype=np.float64)
+        p_val[topo_idx] = vals_np
+        p_val[base_idx] = vals_np
+        p_laje = np.zeros(2 * n_est, dtype=bool)
+        p_laje[base_idx] = np.repeat(laje_b, m_b)
 
     def vtk_pontos(xyz):
         pts_ = vtkPoints()                        # float, como os InsertNextPoint de antes
-        if xyz:
+        if len(xyz):
             pts_.SetData(numpy_to_vtk(np.asarray(xyz, dtype=np.float64).reshape(-1, 3).astype(np.float32), deep=True))
         return pts_
 
@@ -401,36 +401,84 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         arr.SetName(nome)
         return arr
 
-    def vtk_celulas(listas):
-        """vtkCellArray com as células na ordem dada (cada uma, a lista dos índices dos pontos)."""
+    def vtk_celulas(tamanhos, conectividade):
+        """vtkCellArray com as células em fila: `tamanhos` (pontos de cada uma) e os índices de todas, em ordem."""
         cel = vtkCellArray()
-        if listas:
-            tam = np.fromiter((len(c) for c in listas), dtype=np.int64, count=len(listas))
-            desl = np.zeros(len(listas) + 1, dtype=np.int64)
-            np.cumsum(tam, out=desl[1:])
-            con = np.fromiter((i for c in listas for i in c), dtype=np.int64, count=int(desl[-1]))
-            cel.SetData(numpy_to_vtkIdTypeArray(desl, deep=True), numpy_to_vtkIdTypeArray(con, deep=True))
+        if len(tamanhos):
+            desl_ = np.zeros(len(tamanhos) + 1, dtype=np.int64)
+            np.cumsum(tamanhos, out=desl_[1:])
+            cel.SetData(numpy_to_vtkIdTypeArray(desl_, deep=True),
+                        numpy_to_vtkIdTypeArray(np.ascontiguousarray(conectividade, dtype=np.int64), deep=True))
         return cel
 
     pts = vtk_pontos(p_xyz)
-    val = np.asarray(p_val, dtype=np.float64)
-    esc = numpy_to_vtk(val, deep=True)
+    esc = numpy_to_vtk(p_val, deep=True)
     esc.SetName("valor")
-    cores_faixa = vtk_trios(cores_de(val, np.asarray(p_laje, dtype=bool)) if val.size else np.zeros((0, 3)), "faixa")
-    cores_sinal = vtk_trios(np.where((val >= 0)[:, None], np.array([COR_POSITIVO], dtype=np.float64),
+    cores_faixa = vtk_trios(cores_de(p_val, p_laje) if p_val.size else np.zeros((0, 3)), "faixa")
+    cores_sinal = vtk_trios(np.where((p_val >= 0)[:, None], np.array([COR_POSITIVO], dtype=np.float64),
                                      np.array([COR_NEGATIVO], dtype=np.float64)), "sinal")
-    polis, linhas = vtk_celulas(c_quads), vtk_celulas(c_linhas)
-    eixos, eixos_laje = vtk_celulas(c_eixos), vtk_celulas(c_eixos_laje)
-    hach_pts = vtk_pontos(h_xyz)
-    hach_lin = vtk_celulas([(2 * i, 2 * i + 1) for i in range(len(h_val))])
-    if h_val:
-        hv = np.asarray(h_val, dtype=np.float64)
-        hc = (cores_de(hv, np.asarray(h_laje, dtype=bool)) if colorido else
-              np.where((hv >= 0)[:, None], np.array([COR_POSITIVO], dtype=np.float64),
-                       np.array([COR_NEGATIVO], dtype=np.float64)))
-        hach_cor = vtk_trios(np.repeat(hc * ESCURECER_HACHURA, 2, axis=0), "hachura")
+    linhas = vtk_celulas(m_b, topo_idx)
+    if deformada:
+        polis, eixos, eixos_laje = vtkCellArray(), vtkCellArray(), vtkCellArray()
+        hach_pts, hach_lin, hach_cor = vtkPoints(), vtkCellArray(), vtk_trios(np.zeros((0, 3)), "hachura")
     else:
-        hach_cor = vtk_trios(np.zeros((0, 3)), "hachura")
+        laje_est = np.repeat(laje_b, m_b)
+        eixos = vtk_celulas(m_b[~laje_b], base_idx[~laje_est])
+        eixos_laje = vtk_celulas(m_b[laje_b], base_idx[laje_est])
+        q = j_est < np.repeat(m_b, m_b) - 1                     # estações com a seguinte na mesma barra
+        quads = np.stack([base_idx[q], base_idx[q] + 1, topo_idx[q] + 1, topo_idx[q]], axis=1).reshape(-1)
+        polis = vtk_celulas(np.full(int(q.sum()), 4, dtype=np.int64), quads)
+        # linhas de discretização como no TQS V26 (pedido de 28/11/2026 10h17): ordenadas densas e regulares,
+        # HACHURAS_POR_BARRA por barra além das estações, na cor da faixa escurecida
+        n_b = np.maximum(HACHURAS_POR_BARRA, m_b - 1)
+        cont = n_b + 1
+        h_barra = np.repeat(np.arange(len(diags)), cont)
+        inicio = np.zeros(len(diags), dtype=np.int64)
+        if len(diags):
+            np.cumsum(cont[:-1], out=inicio[1:])
+        j = np.arange(int(cont.sum())) - np.repeat(inicio, cont)
+        m_h, n_h = m_b[h_barra], n_b[h_barra]
+        x = (j * (m_h - 1)) / n_h                                # j·(m − 1)/n, como no laço de antes
+        k = np.minimum(np.trunc(x).astype(np.int64), m_h - 2)
+        f = x - k
+        o_h = o_b[h_barra]
+        k0 = o_h + np.mod(k, m_h)                               # (índices negativos do Python: barra de 1 ponto)
+        k1 = o_h + np.mod(k + 1, m_h)
+        fb = f[:, None]
+        h_base = base[k0] + fb * (base[k1] - base[k0])
+        h_topo = desenho_np[k0] + fb * (desenho_np[k1] - desenho_np[k0])
+        h_val = vals_np[k0] + f * (vals_np[k1] - vals_np[k0])
+        h_xyz = np.empty((2 * len(h_val), 3), dtype=np.float64)
+        h_xyz[0::2], h_xyz[1::2] = h_base, h_topo
+        hach_pts = vtk_pontos(h_xyz)
+        hach_lin = vtk_celulas(np.full(len(h_val), 2, dtype=np.int64), np.arange(2 * len(h_val)))
+        if len(h_val):
+            hc = (cores_de(h_val, laje_b[h_barra]) if colorido else
+                  np.where((h_val >= 0)[:, None], np.array([COR_POSITIVO], dtype=np.float64),
+                           np.array([COR_NEGATIVO], dtype=np.float64)))
+            hach_cor = vtk_trios(np.repeat(hc * ESCURECER_HACHURA, 2, axis=0), "hachura")
+        else:
+            hach_cor = vtk_trios(np.zeros((0, 3)), "hachura")
+
+    # rótulos: máximo e mínimo de cada barra (o primeiro no empate, como `max`/`min` do Python)
+    desenho = desenho_np.tolist()
+    for ib, d in enumerate(diags):
+        if valores == "nenhum":
+            break
+        o, m = int(o_b[ib]), int(m_b[ib])
+        vs = vals[o:o + m]
+        if valores == "todos":
+            marcas = range(m)
+        else:                                       # máximo e mínimo da barra, se não forem ~0 (os do TQS)
+            i_max = max(range(m), key=lambda i: vs[i])
+            i_min = min(range(m), key=lambda i: vs[i])
+            # barras de laje da grelha (muitas): só os picos que passam de 30 % do maior valor, para não cobrir a planta
+            minimo = (0.30 if d.tipo == "laje" else 0.02) * vmax
+            marcas = {i for i in (i_max, i_min) if abs(d.pontos[i].valor) >= minimo}
+        for i in marcas:
+            rot_pts.InsertNextPoint(*desenho[o + i])
+            rot_txt.InsertNextValue(_fmt(vs[i]))
+            rot_pri.InsertNextValue(int(1000 * abs(d.pontos[i].valor) / vmax))
 
     saida: dict[str, list] = {}
     camadas = [("cheio", polis, "poli"), ("linha", linhas, "linha")]

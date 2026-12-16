@@ -4,6 +4,8 @@ Sem tela. Para cada viga do pavimento (ou as N mais compridas): grip na 1ª pont
 conta por partes (`planta._vigas_da_planta_guardadas`), com o tamanho das voltas (refeitas, roda) e o tempo; desfaz.
 ESTICAR=1 (IU.F118): o grip estica a viga 5 cm na mesma reta (o +5 cm em x encurta as vigas que começam à esquerda e,
 no OBRA-7 LAZER, abre a laje do lado: a laje inteira muda e a conta por partes desiste com razão).
+MOVER=1 (IU.F125): em vez do grip, move a viga inteira 5 cm em y (o «mover viga» do medir_modelador); RODAS=1 mostra o
+tamanho de cada conta de vigas (vigas na roda / alvos) e o tempo dela.
 Uso: vigas_da_roda.py <raiz> <obra.estr> <pavimento> [n_vigas] [repeticoes]"""
 import gc
 import os
@@ -35,6 +37,19 @@ def _contar(pavimento, pilares, velho, sig_vigas, caixas, lajes, sig_pilares):
 
 
 pl._vigas_perto_do_que_mudou = _contar
+RODAS: list = []
+_orig_vp = pl._vigas_da_planta
+
+
+def _roda(parte, pilares, alvos=None, **k):
+    t = time.perf_counter()
+    r = _orig_vp(parte, pilares, alvos=alvos, **k)
+    RODAS.append((len(parte.vigas), None if alvos is None else len(alvos), (time.perf_counter() - t) * 1000))
+    return r
+
+
+if os.environ.get("RODAS"):
+    pl._vigas_da_planta = _roda
 pl.figuras_da_planta(ed, pav.id)
 pilares = pl._figuras_pilares(ed, pav)
 
@@ -55,20 +70,26 @@ for v in vigas:
     ts = []
     for _ in range(REP):
         try:
-            dif = ajustar_lajes(ed, cm.mover_vertice(ed, v.id, 0, (gx, gy), pav.id))
+            if os.environ.get("MOVER"):
+                dif = ajustar_lajes(ed, cm.mover(ed, [v.id], 0.0, 0.05))
+            else:
+                dif = ajustar_lajes(ed, cm.mover_vertice(ed, v.id, 0, (gx, gy), pav.id))
             h.executar(dif)
         except cm.ComandoRecusado:
             break
         pil = pl._figuras_pilares(ed, pav)
+        RODAS.clear()
         t = time.perf_counter()
         pl._vigas_da_planta_guardadas(pav, pil)
         ts.append((time.perf_counter() - t) * 1000)
+        rodas = [(n, a, round(ms, 1)) for n, a, ms in RODAS]
         h.desfazer()
         pl._vigas_da_planta_guardadas(pav, pl._figuras_pilares(ed, pav))
     if not ts:
         continue
     linhas.append((v.nome, round(comprimento(v), 1), round(statistics.median(ts), 1)))
-    print(f"{v.nome:8s} L={comprimento(v):6.1f} m  vigas da planta P50 {statistics.median(ts):6.1f} ms", flush=True)
+    print(f"{v.nome:8s} L={comprimento(v):6.1f} m  vigas da planta P50 {statistics.median(ts):6.1f} ms"
+          + (f"  rodas {rodas}" if os.environ.get("RODAS") else ""), flush=True)
 if os.environ.get("PERFIL"):
     import cProfile
     import pstats

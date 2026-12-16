@@ -345,12 +345,15 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
         pts = tuple((float(x), float(y)) for x, y in v.pontos)
         segs = [(a, b) for a, b in zip(pts, pts[1:]) if math.hypot(b[0] - a[0], b[1] - a[1]) > pg.TOL]
         if segs:
-            fx = faixas_da_polilinha(pts, v.b, v.alinhamento, v.excentricidade)
+            fx = _faixas_guardadas(pts, v.b, v.alinhamento, v.excentricidade)
             faixas_pl[viga.id] = fx                       # MS.5c: as mesmas do segundo laço (mesma leitura)
             faixas_de[viga.id] = [(f, ((b[0] - a[0]) / math.hypot(b[0] - a[0], b[1] - a[1]),
                                        (b[1] - a[1]) / math.hypot(b[0] - a[0], b[1] - a[1])))
                                   for f, (a, b) in zip(fx, segs)]
     caixas_de = {vid: [_caixa_com_folga(f) for f, _d in fx] for vid, fx in faixas_de.items()}   # MS.5c
+    # IU.F125: a caixa de todas as faixas de cada viga; a ponta fora dela fica fora da de cada faixa (sem o laço)
+    caixa_toda = {vid: (min(c[0] for c in cs), min(c[1] for c in cs), max(c[2] for c in cs), max(c[3] for c in cs))
+                  for vid, cs in caixas_de.items() if cs}
     caixas_pilares = [(c, _caixa_com_folga(c)) for c in pilares]
     ids_repetidos = len(faixas_pl) != sum(1 for vg in pavimento.vigas if vg.id in faixas_pl)
     for viga in pavimento.vigas:
@@ -405,7 +408,8 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
         n0 = math.hypot(s1[0] - s0[0], s1[1] - s0[1]) or 1.0
         w0 = ((s1[0] - s0[0]) / n0, (s1[1] - s0[1]) / n0)
         # MS.5c: só os apoios cuja caixa pega a ponta do título entram (`recuo_ate_a_face` pula os outros, FORA)
-        transversais = [f for vid, fx in faixas_de.items() if vid != viga.id for (f, d), cx in zip(fx, caixas_de[vid])
+        transversais = [f for vid, fx in faixas_de.items() if vid != viga.id and vid in caixa_toda
+                        and _na_caixa(s0, caixa_toda[vid]) for (f, d), cx in zip(fx, caixas_de[vid])
                         if _na_caixa(s0, cx) and abs(d[0] * w0[1] - d[1] * w0[0]) > math.sin(math.radians(20.0))]
         posicao, angulo, ancora = rotulo_da_viga(pontos, faixas[0] if k_tit == 0 else faixas[-1], inv,
                                                  [*(c for c, cx in caixas_pilares if _na_caixa(s0, cx)),
@@ -442,12 +446,23 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
         return saida
     fundos = {ident: (_fundo_no_ponto(alt, trechos_de[ident]) if ident in trechos_de else _faixa_de_altura(alt)[0])
               for ident, alt in alturas.items()}
-    arestas = arestas_visiveis({f.elemento_id: f.contornos for f in saida}, fundos,
-                               protegidas=_pontas_nos_pilares(saida, pilares))
-    degraus = _degraus_internos(trechos_de, alturas, {f.elemento_id: f.contornos for f in saida}, fundos)
+    contornos_de = {f.elemento_id: f.contornos for f in saida}
+    if alvos is None:
+        arestas = arestas_visiveis(contornos_de, fundos, protegidas=_pontas_nos_pilares(saida, pilares))
+        degraus = _degraus_internos(trechos_de, alturas, contornos_de, fundos)
+    else:
+        # IU.F125 (16/12/2026, mover viga): as faces vistas e os degraus de cada viga são contas dela (lidas das
+        # outras), separadas: com `alvos` só saem os dos alvos e, sob demanda, os das vizinhas cuja oculta é preciso
+        # conferir (abaixo). Antes, os de toda a roda (a volta de vizinhas, ~3× os alvos)
+        figura_de = {f.elemento_id: f for f in saida}
+        arestas = {}
+
+        preparo: dict = {}        # os lados, as caixas e as seções dos pilares, uma vez para todas as chamadas daqui
+        arestas.update(arestas_visiveis(contornos_de, fundos, so=alvos, preparo=preparo, protegidas=_pontas_nos_pilares(
+            [f for f in saida if f.elemento_id in alvos], pilares, preparo=preparo)))
+        degraus = _degraus_internos({i: t for i, t in trechos_de.items() if i in alvos}, alturas, contornos_de, fundos)
     lajes = _fundos_das_lajes(pavimento)
     caixas_lajes = [_caixa_com_folga(item[0]) for item in lajes]
-    contornos_de = {f.elemento_id: f.contornos for f in saida}
     partes: dict = {}
 
     def partes_de(ident):
@@ -459,8 +474,21 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
     # IU.F100 (15/12/2026): com `alvos` (M3, só essas figuras saem), as faces vistas e ocultas das vizinhas só são
     # calculadas quando uma oculta de um alvo pode cair sobre elas (caixas que se tocam): a figura de uma vizinha sai
     # daqui sem as arestas, e quem a lê (apoios e marcas das refeitas) não lê as arestas
-    caixas_arestas = ({ident: _caixa_dos_pontos([[q for seg in segs for q in seg]]) for ident, segs in arestas.items()}
-                      if alvos is not None else None)
+    caixas_contornos = ({ident: _caixa_dos_pontos(cs) for ident, cs in contornos_de.items()}
+                        if alvos is not None else None)
+
+    def vistas_perto(o, cx):
+        """IU.F125: as faces vistas de `o` que chegam à caixa `cx` (folga 1e-2). Cada lado do contorno é conferido
+        sozinho (faces vistas e faces rentes à laje): só os lados que chegam a `cx` são calculados (os pedaços vistos
+        ficam sobre o lado)."""
+        if o in arestas:
+            segs = [seg for seg in arestas[o] if _caixas_cruzam(cx, _caixa_do_lado(seg), 1e-2)]
+        else:
+            segs = [seg for seg in arestas_visiveis(contornos_de, fundos, so={o}, perto=cx, preparo=preparo,
+                                                    protegidas=_pontas_nos_pilares([figura_de[o]], pilares,
+                                                                                   preparo=preparo)).get(o, ())
+                    if _caixas_cruzam(cx, _caixa_do_lado(seg), 1e-2)]
+        return _faces_rentes_a_laje(segs, contornos_de[o], fundos[o], lajes, caixas=caixas_lajes)[0] if segs else ()
     if alvos is None:
         for f in saida:
             partes_de(f.elemento_id)
@@ -477,11 +505,34 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
                 outras = [seg for o, (v, _o) in partes.items() if o != f.elemento_id for seg in v]
             else:           # a vista de outra que cobre a oculta tem a caixa a menos de 5e-4 da dela (`_fora_das_linhas`)
                 cx = _caixa_dos_pontos([[q for seg in ocultas for q in seg]])
-                outras = [seg for o in arestas if o != f.elemento_id and caixas_arestas[o] is not None
-                          and _caixas_cruzam(cx, caixas_arestas[o], 1e-2) for seg in partes_de(o)[0]]
+                # IU.F125: a vista que cobre a oculta fica a menos de 5e-4 dela: a caixa dela (e a do lado do contorno em
+                # que ela está) chega a `cx`. Só as vizinhas cujo contorno chega a `cx`, e delas só esses lados, são
+                # conferidas (antes, as faces de todas as vizinhas inteiras); a ordem das linhas não muda o recorte
+                outras = [seg for o in contornos_de if o != f.elemento_id and caixas_contornos[o] is not None
+                          and _caixas_cruzam(cx, caixas_contornos[o], 1e-2) for seg in vistas_perto(o, cx)]
             ocultas = tuple(q for seg in ocultas for q in _fora_das_linhas(seg, outras))
         saida_final.append(replace(f, arestas=vistas + degraus.get(f.elemento_id, ()), arestas_ocultas=ocultas))
     return saida_final
+
+
+_FAIXAS_GUARDADAS: dict = {}
+
+
+def _faixas_guardadas(pontos, largura, alinhamento, excentricidade):
+    """IU.F125 (16/12/2026, mover viga): `faixas_da_polilinha` guardada pelo valor (só depende dos argumentos; tuplas,
+    ninguém muda no lugar). A conta das vigas refaz as faixas de toda a roda a cada comando; só as da viga mexida mudam."""
+    chave = (pontos, largura, alinhamento, excentricidade, type(largura), type(excentricidade))
+    achado = _FAIXAS_GUARDADAS.get(chave)
+    if achado is None:
+        if len(_FAIXAS_GUARDADAS) > 20000:
+            _FAIXAS_GUARDADAS.clear()
+        achado = _FAIXAS_GUARDADAS[chave] = faixas_da_polilinha(pontos, largura, alinhamento, excentricidade)
+    return achado
+
+
+def _caixa_do_lado(seg) -> tuple[float, float, float, float]:
+    (ax, ay), (bx, by) = seg[0], seg[1]
+    return (min(ax, bx), min(ay, by), max(ax, bx), max(ay, by))
 
 
 def _fora_das_linhas(seg, linhas, tol_colinear: float = 5e-4, tol: float = 1e-6) -> list:
@@ -518,16 +569,22 @@ def _na_borda(q: Ponto, c, tol: float) -> bool:
     return min(pg.distancia_ponto_segmento(q, c[j], c[(j + 1) % len(c)]) for j in range(len(c))) <= tol
 
 
-def _pontas_nos_pilares(figs, pilares, raio: float = 0.6, tol: float = 2e-3) -> dict[str, set]:
+def _pontas_nos_pilares(figs, pilares, raio: float = 0.6, tol: float = 2e-3, preparo: dict | None = None) -> dict[str, set]:
     """T.10f (OBRA-2 V40 no P3, OBRA-1 V110 no P25): a linha da ponta da viga apoiada num pilar (o nó da ponta dentro
     dele ou a até DISTANCIA_APOIO_PILAR da seção) fica desenhada mesmo encostada na face de outra viga de mesmo fundo;
     o TQS conserva a ponta com apoio «P» no eixo. Devolve id → arestas do contorno que são essa ponta (transversais ao
     eixo, a até `raio` do nó e não antes dele)."""
     saida: dict[str, set] = {}
-    secoes = [tuple(tuple(q) for q in c) for c in pilares if len(c) >= 3]
-    # MS.2 (11/12/2026): a caixa de cada seção, para deixar de fora, sem a conta, as que não podem estar a menos de
-    # DISTANCIA_PONTA_PILAR (ou de `tol`) do ponto: o resultado é o mesmo (folga de 1e-9 para o arredondamento)
-    caixas = [(min(q[0] for q in c), min(q[1] for q in c), max(q[0] for q in c), max(q[1] for q in c)) for c in secoes]
+    if preparo is not None and "secoes" in preparo:     # IU.F125: as seções e as caixas, uma vez por conta das vigas
+        secoes, caixas = preparo["secoes"]
+    else:
+        secoes = [tuple(tuple(q) for q in c) for c in pilares if len(c) >= 3]
+        # MS.2 (11/12/2026): a caixa de cada seção, para deixar de fora, sem a conta, as que não podem estar a menos de
+        # DISTANCIA_PONTA_PILAR (ou de `tol`) do ponto: o resultado é o mesmo (folga de 1e-9 para o arredondamento)
+        caixas = [(min(q[0] for q in c), min(q[1] for q in c), max(q[0] for q in c), max(q[1] for q in c))
+                  for c in secoes]
+        if preparo is not None:
+            preparo["secoes"] = (secoes, caixas)
 
     def perto(q, folga):
         return [c for c, (x0, y0, x1, y1) in zip(secoes, caixas)
@@ -595,6 +652,9 @@ def _faces_rentes_a_laje(arestas, contornos, fundo, lajes, tol: float = 1e-3, fo
 
     def f_viga(q):
         return fundo(q) if callable(fundo) else fundo
+    # IU.F125: os contornos da viga preparados uma vez (as mesmas contas de `ponto_no_poligono`, sem refazer a caixa a
+    # cada ponto); o contorno vazio fica FORA, como lá
+    preparados = [pg.preparar_poligono(c) for c in contornos if c]
     saida, ocultas = [], []
     for a, b in arestas:
         comp = math.dist(a, b)
@@ -609,7 +669,7 @@ def _faces_rentes_a_laje(arestas, contornos, fundo, lajes, tol: float = 1e-3, fo
             fora = None
             for s_ in (1.0, -1.0):
                 q = (m[0] + n[0] * folga * s_, m[1] + n[1] * folga * s_)
-                if all(pg.ponto_no_poligono(q, c) == pg.FORA for c in contornos):
+                if all(pg.ponto_no_poligono_preparado(q, c) == pg.FORA for c in preparados):
                     fora = q
                     break
             laje = next((item for item, cx in zip(lajes, caixas)
@@ -662,6 +722,14 @@ def _degraus_internos(trechos_de, alturas, contornos, fundos, tol: float = 1e-3)
     degrau na face da V137, x = 14,059; a V126 na face da V148, x = 35,724); com o fundo do raso, para a face do lado
     do fundo; mais funda que os dois, as faces dela já mostram os degraus."""
     saida: dict[str, tuple] = {}
+    caixas: dict = {}        # IU.F125: a caixa de cada outra (com a folga de `ponto_no_poligono`): fora dela, FORA
+
+    def caixa(o):
+        if o not in caixas:
+            cs = [_caixa_com_folga(c) for c in contornos[o] if c]
+            caixas[o] = (min(c[0] for c in cs), min(c[1] for c in cs), max(c[2] for c in cs),
+                         max(c[3] for c in cs)) if cs else None
+        return caixas[o]
     for ident, trechos in trechos_de.items():
         alt = alturas[ident]
         linhas = []
@@ -684,6 +752,9 @@ def _degraus_internos(trechos_de, alturas, contornos, fundos, tol: float = 1e-3)
                 if o == ident:
                     continue
                 # a outra viga no nó: contém um ponto da linha do degrau (a que chega pode parar na face de fora)
+                cx = caixa(o)
+                if cx is None or not any(_na_caixa(q, cx) for q in amostras):
+                    continue
                 if not any(pg.ponto_no_poligono(q, c) != "fora" for q in amostras for c in cs):
                     continue
                 fo = fundos[o](no) if callable(fundos[o]) else fundos[o]
@@ -764,23 +835,34 @@ TOL_COLINEAR = 5e-4     # m: T.4g, a ponta encostada na face de uma viga fora de
 
 def arestas_visiveis(contornos: dict, fundos: dict, tol_fundo: float = TOL_FUNDO,
                      tol: float = 1e-6, tol_colinear: float = TOL_COLINEAR,
-                     protegidas: dict | None = None) -> dict[str, tuple[tuple[Ponto, Ponto], ...]]:
+                     protegidas: dict | None = None, so=None, perto=None,
+                     preparo: dict | None = None) -> dict[str, tuple[tuple[Ponto, Ponto], ...]]:
     """Linhas do contorno de cada viga que a planta desenha (pedido do Eng. Rodrigo de 09/11/2026, PLA-49): no encontro
     em L ou T, a linha entre duas vigas some quando as faces inferiores estão alinhadas (mesmo fundo, a menos de
     `tol_fundo`); com fundo diferente (altura ou desnível) a linha fica, mostrando o degrau. Uma aresta perde o
     trecho que coincide com uma aresta de outra viga de mesmo fundo (colinear a até `tol_colinear` e sobreposto). T.4g:
     a ponta de uma viga que encosta na face de outra fora de esquadro (V211/V212, 1,9 cm em 4,68 m) fica a até 0,5 mm
-    da face nos 12 cm da ponta; o TQS não desenha essa linha."""
+    da face nos 12 cm da ponta; o TQS não desenha essa linha. IU.F125: `so` = os ids cujas linhas saem (as das outras
+    não são calculadas; elas entram como vizinhas, do mesmo jeito); `perto` = uma caixa: só os lados que chegam a ela
+    (folga 1e-2) são conferidos (cada lado é uma conta à parte; os pedaços vistos ficam sobre ele). `preparo`: um
+    dicionário para guardar os lados e as caixas entre chamadas com os mesmos `contornos`."""
     def lados(aneis):
         return [(r[k], r[(k + 1) % len(r)]) for r in aneis for k in range(len(r))]
-    todos = {ident: lados(cs) for ident, cs in contornos.items()}
-    caixas = {ident: _caixa_de(cs) for ident, cs in contornos.items()}
+    if preparo is not None and "lados" in preparo:
+        todos, caixas = preparo["lados"]
+    else:
+        todos = {ident: lados(cs) for ident, cs in contornos.items()}
+        caixas = {ident: _caixa_de(cs) for ident, cs in contornos.items()}
+        if preparo is not None:
+            preparo["lados"] = (todos, caixas)
 
     def fundo(ident, q):                 # T.10f: o fundo pode variar ao longo da viga (o do trecho mais perto de q)
         f = fundos.get(ident, 0.0)
         return f(q) if callable(f) else f
     saida = {}
     for ident, segs in todos.items():
+        if so is not None and ident not in so:
+            continue
         variavel = callable(fundos.get(ident))
         vizinhos = [o for o in todos if o != ident and _tocam(caixas[o], caixas[ident])
                     and (callable(fundos.get(o)) or variavel
@@ -789,6 +871,8 @@ def arestas_visiveis(contornos: dict, fundos: dict, tol_fundo: float = TOL_FUNDO
         visiveis = []
         fixas = (protegidas or {}).get(ident, ())
         for a, b in segs:
+            if perto is not None and not _caixas_cruzam(perto, _caixa_do_lado((a, b)), 1e-2):
+                continue
             comp = math.dist(a, b)
             if comp <= tol:
                 continue
@@ -972,6 +1056,16 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
             continue
         novas = []
         encostar: dict[tuple[int, bool], list] = {}     # J.15e: (trecho, é o início) → faixas das vigas que recebem
+        # IU.F125 (16/12/2026, mover viga): as outras que tocam esta e os pilares que pegam uma das pontas, filtrados
+        # uma vez por viga (na mesma ordem) e não a cada trecho; o trecho do meio não olha as outras nem os pilares
+        cx_viga = originais[ident]
+        vizinhas = [w for w in vigas if w[0] != ident and _tocam(originais[w[0]], cx_viga)]
+        if trechos:
+            (x0, y0), (x1, y1) = trechos[0][0], trechos[-1][1]
+            pilares_viga = [(pil, c) for pil, c in caixas_pilares if (c[0] <= x0 <= c[2] and c[1] <= y0 <= c[3])
+                            or (c[0] <= x1 <= c[2] and c[1] <= y1 <= c[3])]
+        else:
+            pilares_viga = []
         for k, ((a, b), faixa) in enumerate(zip(trechos, faixas)):
             u_ini, u_fim = _unitario(b, a), _unitario(a, b)        # para fora, no início e no fim do trecho
             # vértice da própria polilinha: em esquadria (10/11/2026; lado comum com o vizinho) não estica;
@@ -980,9 +1074,7 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
                    if k > 0 and not _lado_comum(faixas[k - 1], faixa) else 0.0)
             fim = (_alcance(faixas[k + 1], b, u_fim, _unitario(*trechos[k + 1]))
                    if k + 1 < len(faixas) and not _lado_comum(faixa, faixas[k + 1]) else 0.0)
-            for outro, eixo2, faixas2, _a2 in vigas:
-                if outro == ident or not _tocam(originais[outro], originais[ident]):
-                    continue
+            for outro, eixo2, faixas2, _a2 in (vizinhas if k == 0 or k + 1 == len(faixas) else ()):
                 for ponta, u, primeiro in ((a, u_ini, True), (b, u_fim, False)):
                     if (primeiro and k > 0) or (not primeiro and k + 1 < len(faixas)):
                         continue
@@ -1028,7 +1120,7 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
             for ponta, u, primeiro in ((a, u_ini, True), (b, u_fim, False)):
                 if (primeiro and k > 0) or (not primeiro and k + 1 < len(faixas)):
                     continue
-                for pil, (x0, y0, x1, y1) in caixas_pilares:
+                for pil, (x0, y0, x1, y1) in pilares_viga:
                     if not (x0 <= ponta[0] <= x1 and y0 <= ponta[1] <= y1):
                         continue
                     if (pg.ponto_no_poligono(ponta, pil) != pg.FORA or min(
@@ -1226,7 +1318,17 @@ def _sem_fendas(anel: Sequence) -> list[list]:
 
 def _lado_comum(f1, f2) -> bool:
     """Duas faixas com dois vértices em comum (vértice da polilinha em esquadria)."""
+    try:
+        return _lado_comum_guardado(f1, f2)
+    except TypeError:               # faixa em lista (sem hash): a conta direta
+        return _lado_comum_conta(f1, f2)
+
+
+def _lado_comum_conta(f1, f2) -> bool:
     return len({(round(x, 9), round(y, 9)) for x, y in f1} & {(round(x, 9), round(y, 9)) for x, y in f2}) >= 2
+
+
+_lado_comum_guardado = functools.lru_cache(maxsize=8192)(_lado_comum_conta)   # IU.F125: só depende das faixas
 
 
 def _caixa_de(contornos) -> tuple[float, float, float, float]:
@@ -2999,11 +3101,21 @@ _ELEMENTO_ID = operator.attrgetter("elemento_id")
 # impede que o endereço seja reaproveitado. A planta a cada comando pedia os pontos das ~3.500 figuras do LAZER (OBRA-7)
 _CAIXAS_DAS_FIGURAS: dict = {}
 _MAXIMO_CAIXAS = 100_000
+_PRIMEIRO, _SEGUNDO, _TERCEIRO, _QUARTO = (operator.itemgetter(k) for k in range(4))
 
 
 def caixa(figuras: Sequence[Figura]) -> tuple[float, float, float, float] | None:
     """(xmin, ymin, xmax, ymax) de todas as figuras (dos pontos dos contornos)."""
     guardadas = _CAIXAS_DAS_FIGURAS
+    # IU.F125 (16/12/2026): todas já guardadas (o comando refaz poucas): as procuras, a conferência do objeto e o mínimo
+    # e o máximo sem laço em Python (~3.500 figuras no LAZER da OBRA-7, ~2 ms a cada redesenho). Senão, o laço de sempre
+    achados = list(map(guardadas.get, map(id, figuras)))
+    if None not in achados and all(map(operator.is_, map(_PRIMEIRO, achados), figuras)):
+        caixas = list(filter(None, map(_SEGUNDO, achados)))
+        if not caixas:
+            return None
+        return (min(map(_PRIMEIRO, caixas)), min(map(_SEGUNDO, caixas)), max(map(_TERCEIRO, caixas)),
+                max(map(_QUARTO, caixas)))
     caixas = []
     for f in figuras:
         g = guardadas.get(id(f))

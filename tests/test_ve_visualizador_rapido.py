@@ -190,3 +190,33 @@ def test_deslizante_do_modelo_3d_so_troca_o_alfa(grelha):
             ator = lote.solido
     finally:
         j.close()
+
+
+def test_barra_no_pixel_em_bloco_igual_a_uma_a_uma(grelha):
+    """VE.6: o clique projeta os traços todos de uma vez; a barra achada é a do caminho de antes (um pixel por ponta),
+    em pixels espalhados pela tela, de duas câmeras."""
+    from estructo_ui.janelas import visualizador_esforcos as vz
+    from test_global_rapido_pg23 import _caso_duas_plantas
+    proj, ed = _caso_duas_plantas()
+    j = vz.VisualizadorEsforcos(proj, ed, "", "My", resolver=lambda *_a: grelha, em_segundo_plano=False)
+    try:
+        v = j.vista
+        v.resize(640, 480)
+        v.renderer.atualizar()
+        r = random.Random(3)
+        achados = 0
+        for azimute in (0.0, 37.0):
+            v.renderer.ren.GetActiveCamera().Azimuth(azimute)
+            v.renderer.ren.ResetCameraClippingRange()
+            w, h = v.renderer.ren.GetSize()
+            # pixels perto das pontas projetadas (para achar barras) e soltos (para achar nada)
+            pts = [v.pixel_do_ponto(t.a) for t in v.cena_analitica.tracos[:60]]
+            alvos = [(x + r.uniform(-6, 6), y + r.uniform(-6, 6)) for x, y in pts]
+            alvos += [(r.uniform(0, w), r.uniform(0, h)) for _ in range(60)]
+            for x, y in alvos:
+                novo, velho = v.barra_no_pixel(x, y), v.barra_no_pixel_um_a_um(x, y)
+                assert novo == velho
+                achados += novo is not None
+        assert achados > 20
+    finally:
+        j.close()

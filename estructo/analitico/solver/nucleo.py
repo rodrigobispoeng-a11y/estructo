@@ -37,6 +37,7 @@ Unidades do ADR-0001: kN, m, rad, t (= kN·s²/m), s.
 """
 from __future__ import annotations
 
+import array
 import contextlib
 import hashlib
 import math
@@ -566,8 +567,38 @@ def dados_trocando_rigidez(el: Elemento, antigo: Elemento, d: "_Dados", nos) -> 
             (antigo.i, antigo.j, antigo.v_ref, antigo.offset_i, antigo.offset_j, antigo.q, antigo.pontuais,
              antigo.engaste, antigo.engaste_j):
         rg = d.rigidez
-        return _Dados(el, nos, _Rigidez(el, nos, (rg.L, rg.rot, rg.t, rg.gl, rg.linhas, rg.colunas)), d.f)
+        novo = _rigidez_so_iy(el, antigo, rg)
+        if novo is None:
+            novo = _Rigidez(el, nos, (rg.L, rg.rot, rg.t, rg.gl, rg.linhas, rg.colunas))
+        return _Dados(el, nos, novo, d.f)
     return _Dados(el, nos, _Rigidez(el, nos))
+
+
+def _bits(*v) -> bytes:
+    return array.array("d", v).tobytes()
+
+
+def _rigidez_so_iy(el: Elemento, antigo: Elemento, rg: _Rigidez) -> _Rigidez | None:
+    """RR.40 (17/12/2026, flechas do processamento global): o `_Rigidez(el, nos, geometria)` do elemento que troca
+    `antigo` (de rigidez `rg`) só na inércia Iy (a grelha não linear de Branson), sem GL liberado, mola ou P-Δ: k é a de
+    `rg` com o bloco da flexão em XZ refeito (as outras entradas saem das mesmas contas com os mesmos números) e
+    Tᵀ·k·T como em `_Rigidez`; os mesmos números, bit a bit. None fora desse caso (a conta inteira)."""
+    if (len(rg.c) or rg.kx is not rg.k or el.n_geo or antigo.n_geo
+            or (el.lib_i, el.lib_j, el.mola_giro, el.molas_ponta) != (antigo.lib_i, antigo.lib_j, antigo.mola_giro,
+                                                                    antigo.molas_ponta)
+            or _bits(el.e, el.a, el.g, el.jt, el.iz) != _bits(antigo.e, antigo.a, antigo.g, antigo.jt, antigo.iz)):
+        return None
+    novo = _Rigidez.__new__(_Rigidez)
+    novo.L, novo.rot, novo.t, novo.gl, novo.linhas, novo.colunas = rg.L, rg.rot, rg.t, rg.gl, rg.linhas, rg.colunas
+    novo.e, novo.c, novo.m = rg.e, rg.c, rg.m
+    L = rg.L
+    k = rg.k.copy()
+    ei, sinal = el.e * el.iy, -1.0                       # o bloco XZ de `rigidez_local`, nas mesmas contas
+    a, b = 12 * ei / L ** 3, 6 * ei / L ** 2 * sinal
+    k[_IX_XZ] = np.array([[a, b, -a, b], [b, 4 * ei / L, -b, 2 * ei / L], [-a, -b, a, -b], [b, 2 * ei / L, -b, 4 * ei / L]])
+    novo.k = novo.kx = novo.kc = k
+    novo.kg = novo.t.T @ novo.kc @ novo.t
+    return novo
 
 
 def _rigidez_do_elemento(el: Elemento, nos) -> _Rigidez:
@@ -1142,8 +1173,16 @@ def _pilhas(dados: list, lote: list) -> tuple:
             break
         # as pilhas só vivem dentro de `_esforcos_dos_elementos` (nada as guarda): trocam no lugar
         for i in trocar:
-            d = dados[lote[i]]
-            t[i], kl[i], f[i], gl[i] = d.t, d.k, d.f, d.gl
+            d, antigo = dados[lote[i]], objs[i]
+            kl[i] = d.k
+            # RR.40: o elemento trocado só na rigidez (`dados_trocando_rigidez`) tem os mesmos t, f e GL (os mesmos
+            # objetos): só a linha da rigidez se copia
+            if d.t is not antigo.t:
+                t[i] = d.t
+            if d.f is not antigo.f:
+                f[i] = d.f
+            if d.gl is not antigo.gl:
+                gl[i] = d.gl
             objs[i] = d
         guardadas.append(guardadas.pop(pos))
         return t, kl, f, gl

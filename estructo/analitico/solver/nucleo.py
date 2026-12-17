@@ -1005,8 +1005,10 @@ class Resolvido:
 
     def resultado(self) -> Resultado:
         n, u, reacoes = self.n, self.u, self.reacoes
+        esforcos = self.esforcos
         return Resultado([tuple(u[6 * k:6 * k + 6]) for k in range(n)],
-                         [tuple(reacoes[6 * k:6 * k + 6]) for k in range(n)], self.esforcos,
+                         [tuple(reacoes[6 * k:6 * k + 6]) for k in range(n)],
+                         list(esforcos) if isinstance(esforcos, Esforcos) else esforcos,
                          _locais_prontos(self.locais), self.metodo,
                          [c.esforcos(c.t @ u[c.gl]) for c in self._cascas])
 
@@ -1064,12 +1066,52 @@ def _esforcos_dos_elementos(dados: list, u: np.ndarray) -> tuple[list, list]:
         u_nos = u[gl]
         ul = np.matmul(t, u_nos[:, :, None])[:, :, 0]
         es = np.matmul(kl, ul[:, :, None])[:, :, 0] - f
-        for k, b in zip(lote, es):
-            esforcos[k] = tuple(b)
         # RR.36 (16/12/2026): os deslocamentos locais do lote viram tuplas só quando lidos (`_locais_prontos`); a
-        # grelha não linear só os lê na iteração que fecha a etapa
-        return esforcos, (locais, lote, ul)
+        # grelha não linear só os lê na iteração que fecha a etapa. RR.37: os esforços também (`Esforcos`): as
+        # iterações leem só a ponta i das barras fissuráveis, direto da pilha
+        return Esforcos(esforcos, lote, es), (locais, lote, ul)
     return esforcos, locais
+
+
+class Esforcos:
+    """RR.37 (16/12/2026, flechas do processamento global): os esforços por elemento de `_esforcos_dos_elementos`
+    com os do lote ainda na pilha `es` (uma linha por elemento de `lote`): o elemento k é a tupla `tuple(es[linha])`
+    (a mesma do laço), feita só quando lida; `componente` lê uma componente de vários elementos direto da pilha, com os
+    mesmos números. `list(...)` dá a lista de tuplas de antes."""
+
+    __slots__ = ("_lista", "_linha", "_es", "_fixos")
+
+    def __init__(self, lista: list, lote: list, es: np.ndarray) -> None:
+        self._lista, self._es = lista, es
+        self._linha = np.full(len(lista), -1, dtype=np.intp)
+        self._linha[lote] = np.arange(len(lote))
+        self._fixos = self._linha < 0                     # fora do lote (já tuplas) ou trocados (`__setitem__`)
+
+    def __len__(self) -> int:
+        return len(self._lista)
+
+    def __getitem__(self, k: int) -> tuple:
+        v = self._lista[k]
+        if v is None:
+            v = self._lista[k] = tuple(self._es[self._linha[k]])
+        return v
+
+    def __iter__(self):
+        return (self[k] for k in range(len(self._lista)))
+
+    def __setitem__(self, k: int, valor: tuple) -> None:
+        self._lista[k] = valor
+        self._fixos[k] = True
+
+    def __repr__(self) -> str:
+        return repr(list(self))
+
+    def componente(self, ks: np.ndarray, j: int) -> np.ndarray:
+        """A componente j dos esforços dos elementos `ks` (os mesmos float64 de `self[k][j]`)."""
+        saida = self._es[np.maximum(self._linha[ks], 0), j]
+        for i in np.flatnonzero(self._fixos[ks]).tolist():
+            saida[i] = self._lista[ks[i]][j]
+        return saida
 
 
 def _locais_prontos(locais) -> list:

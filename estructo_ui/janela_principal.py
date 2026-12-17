@@ -261,6 +261,20 @@ class BarraTopo(QWidget):
 ABA_DO_TIPO = {"pilar": "Pilares", "viga": "Vigas", "laje": "Lajes"}
 
 
+def _ids_guardados(dono) -> set[int]:
+    """Os `id` dos objetos guardados nos atributos de `dono` e, um nível abaixo, dentro das listas, tuplas, conjuntos e
+    dicionários (valores) desses atributos. Complementa o `gc.get_referrers` da limpeza das janelas fechadas (IU.F22),
+    que não enxerga os objetos congelados por `gc.freeze` (16/12/2026)."""
+    ids: set[int] = set()
+    for valor in vars(dono).values():
+        ids.add(id(valor))
+        if isinstance(valor, dict):
+            ids.update(map(id, valor.values()))
+        elif isinstance(valor, (list, tuple, set, frozenset)):
+            ids.update(map(id, valor))
+    return ids
+
+
 def _carga_da_barra(valor: float) -> list:
     """K.4c (D-60): a carga digitada na barra de opções ao lançar a viga ou a laje entra como permanente (hipótese
     conservadora: a permanente não é reduzida por ψ nas combinações); a variável se lança na janela de cargas."""
@@ -846,7 +860,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def alternar_janela_consistencia(self) -> None:
         """O «!» da barra de estado (13/12/2026): abre a janela flutuante da consistência ou a fecha se aberta."""
-        if self.janela_consistencia is not None and self.janela_consistencia.isVisible():
+        janela = self.janela_consistencia
+        if janela is not None and shiboken6.isValid(janela) and janela.isVisible():
             self.janela_consistencia.close()
             return
         self.mostrar_janela_consistencia()
@@ -854,7 +869,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
     def mostrar_janela_consistencia(self) -> None:
         """Janela pequena por cima da planta, como a do TQS V26: a lista, «<<», «>>» e «Sair»."""
         from estructo_ui.janelas.janela_consistencia import JanelaConsistencia
-        if self.janela_consistencia is None:
+        if self.janela_consistencia is None or not shiboken6.isValid(self.janela_consistencia):
             self.janela_consistencia = JanelaConsistencia(self)
             self.janela_consistencia.irPara.connect(self.ir_para_ocorrencia)
         self.janela_consistencia.mostrar(self.lista_ocorrencias.item(i) for i in range(self.lista_ocorrencias.count()))
@@ -3052,6 +3067,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         import gc
         import types
         filhas = self.findChildren(QDialog, options=Qt.FindChildOption.FindDirectChildrenOnly)
+        guardadas_na_janela = None
         # a marca fica no próprio objeto (o id() do Python se repete depois que uma janela é liberada)
         novas = [w for w in filhas if not w.property("iuf22_vista")]
         for w in filhas:
@@ -3068,7 +3084,15 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 guardada = True
                 break
             if not guardada:
-                w.deleteLater()
+                # 16/12/2026 (Eng. Rodrigo: «Consistência da planta» dava «Internal C++ object (QListWidget) already
+                # deleted»): o `gc.get_referrers` não enxerga a geração permanente, e o `coleta_lixo` congela
+                # (`gc.freeze`) a janela principal com o dicionário dos atributos. A janela da consistência, guardada em
+                # `self.janela_consistencia` para ser reaberta, parecia solta e era apagada. Os atributos da janela
+                # (e as listas, tuplas, conjuntos e dicionários guardados neles) são conferidos à parte.
+                if guardadas_na_janela is None:
+                    guardadas_na_janela = _ids_guardados(self)
+                if id(w) not in guardadas_na_janela:
+                    w.deleteLater()
 
     def cancelar_com_esc(self, origem) -> bool:
         """Esc com o foco fora da planta (ribbon, painéis, barra de opções): cancela o comando em curso nas plantas e

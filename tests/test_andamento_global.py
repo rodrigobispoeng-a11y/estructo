@@ -147,8 +147,10 @@ def test_cancelar_na_janela(qtbot, monkeypatch, tmp_path):
     QTimer.singleShot(150, janela.botao_cancelar.click)
     qtbot.waitUntil(lambda: janela.resultado is not None, timeout=5000)
     assert janela.resultado.cancelado
-    assert janela.botao_fechar.isEnabled()                      # cancelado não fecha sozinho: fica o resumo
     assert "cancelado" in janela.texto.text()
+    # CN.1 (decisão do Eng. Rodrigo, 16/12/2026): cancelado fecha sozinho, mesmo sem «Fechar ao terminar»
+    janela.fechar_ao_terminar.setChecked(False)
+    qtbot.waitUntil(lambda: janela.result() == ja.QDialog.DialogCode.Accepted, timeout=3000)
 
 
 def test_dimensionar_da_janela_principal_passa_pelo_global(qtbot, monkeypatch):

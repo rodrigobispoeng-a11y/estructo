@@ -5,7 +5,7 @@ pelo processamento global; quero uma janela de progresso e andamento». O cálcu
 roda numa linha de execução própria (`QThread`), fora da linha da interface: a tela continua respondendo, a janela
 mostra os passos (○ a rodar, ✱ rodando, ✓ pronto, ✗ com erro), a barra de progresso do passo e do total, o tempo
 decorrido e o registro do que já foi feito. «Cancelar» pede a parada no próximo ponto de checagem (entre plantas e a
-cada lance de pilar); o que já ficou pronto volta para a janela principal.
+cada lance de pilar); o que já ficou pronto volta para a janela principal e a janela fecha sozinha (CN.1, 16/12/2026).
 
 A janela é modal: durante o processamento o modelo não se edita (o cálculo lê o modelo na outra linha). Ao terminar,
 fecha sozinha quando «Fechar ao terminar» está marcado (padrão, lembrado entre sessões) e tudo fechou sem erro;
@@ -267,7 +267,11 @@ class JanelaAndamento(QDialog):
         self.botao_cancelar.setText("Cancelar")
         self.botao_fechar.setEnabled(True)
         self.botao_fechar.setFocus()
-        if r.ok and self.fechar_ao_terminar.isChecked():
+        if r.cancelado:
+            # CN.1 (decisão do Eng. Rodrigo, 16/12/2026, «Fechar sozinha ao cancelar»): quem cancela quer sair; a
+            # janela fecha assim que o cálculo para, e o que já estava pronto segue para a janela principal
+            QTimer.singleShot(300, self, self.accept)
+        elif r.ok and self.fechar_ao_terminar.isChecked():
             QTimer.singleShot(600, self.accept)
 
     def _ao_falhar(self, mensagem: str) -> None:

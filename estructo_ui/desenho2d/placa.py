@@ -359,6 +359,10 @@ class CenaNaPlaca:
     def _desligar_vistas(self) -> None:
         from PySide6.QtCore import QObject, SIGNAL, SLOT
         cena = self.cena
+        if not shiboken6.isValid(cena):
+            # CN.1 (16/12/2026, registro do notebook: 14× «Internal C++ object (CenaPlanta) already deleted» ao fechar
+            # a planta): a cena já foi destruída pelo Qt; não há vista ligada a ela para desligar
+            return
         if cena.receivers(SIGNAL("changed(QList<QRectF>)")) > 1:
             for v in cena.views():
                 QObject.disconnect(cena, SIGNAL("changed(QList<QRectF>)"), v, SLOT("updateScene(QList<QRectF>)"))
@@ -384,7 +388,7 @@ class CenaNaPlaca:
         """A vista largou esta cena (ou o programa vai fechar): solta o aviso e as referências aos itens. Guardar
         itens da cena depois que ela some derruba o PySide ao fechar (medido: falha de segmentação na saída)."""
         self.desligar_aviso()
-        if getattr(self.cena, "placa", None) is self:
+        if shiboken6.isValid(self.cena) and getattr(self.cena, "placa", None) is self:
             self.cena.placa = None
         self.itens.clear()
         self.escondidos = set()

@@ -183,7 +183,7 @@ def test_comandos_criar_alterar_apagar_e_desfazer():
     assert s1.altura == 0.80
     cmd.reverter(ed, dif)
     assert s1.altura == 0.60
-    dif = cmd.mover(ed, ["S1"], 0.0, 1.0)
+    dif = cmd.mover(ed, ["S1", "P1"], 0.0, 1.0)        # 16/12/2026: 1 m tiraria o P1 da base (a S1 se soltaria)
     cmd.aplicar(ed, dif)
     assert s1.origem == pytest.approx((5.0, 3.0))
     cmd.reverter(ed, dif)

@@ -7,3 +7,8 @@
   conteúdo, na ordem da lista, numeradas em sequência).
 - Teste: `test_carimbo_p7b.py::test_numeracao_a_partir_da_primeira_folha` (037/038 à mão).
 - Pendente: o campo ainda não aparece na tela da lista de emissão.
+
+### D-1762: vigas protendidas igualadas no TQS
+
+- O título «Va=Vb» do desenho do TQS iguala as protendidas no Estructo; a igualada leva o cabo da primeira.
+- Testes: `test_vigas_protendidas_igualadas_tqs_d1762.py` (3 novos); subconjunto TQS/vigas/protensão passando.

@@ -238,6 +238,27 @@ def importar_cabos_das_vigas(edificio, pastas: dict[str, Path]) -> list[str]:
                                          abs(_comprimento_do_cabo(x) - alvo)))
             livres.remove(c)
             _gravar(v, c, tabela, e, avisos, pav, ptqs)
+        avisos += _cabo_do_grupo(pav, protendidas, rpus)
+    return avisos
+
+
+def _cabo_do_grupo(pav, protendidas, rpus) -> list[str]:
+    """D-1762: a viga igualada a outra (`igualado`, vigas iguais no TQS) sai no detalhe da primeira do grupo, com o cabo
+    dela; a diferença entre esse cabo e a RPU da própria viga vai para o aviso quando passa de `TOL_RPU_PERFIL`."""
+    avisos: list[str] = []
+    por_id = {v.id: v for v in protendidas}
+    for v in protendidas:
+        cab = por_id.get(getattr(v, "igualado", "") or "")
+        if cab is None or cab is v or not cab.protensao_tqs:
+            continue
+        v.protensao_tqs = dict(cab.protensao_tqs)
+        msg = f"{pav.nome} {v.nome}: igualada à {cab.nome}, com o cabo {cab.protensao_tqs['cabo']['nome']} dela"
+        r = rpu_da_viga(v, rpus) if rpus else None
+        if r is not None:
+            d = diferenca_de_perfil(cabo_do_tqs(cab.protensao_tqs), r)
+            if d > TOL_RPU_PERFIL:
+                msg += f" (o perfil difere {d:.1f} cm da {r.nome} desta viga; conferir a igualação no TQS)"
+        avisos.append(msg)
     return avisos
 
 

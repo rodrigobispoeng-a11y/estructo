@@ -9,7 +9,7 @@ Oráculos à mão (eixo y = 0, de x = 0 a 28):
   P27. Depois: só o P27 na ponta; o último vão termina em 27,553."""
 import pytest
 
-from estructo.vigas.entrada import ApoioViga, montar_entrada, sem_apoios_contidos
+from estructo.vigas.entrada import PILAR, VIGA, ApoioViga, montar_entrada, sem_apoios_contidos
 
 
 def _ret(x0, x1, y0=-0.25, y1=0.25):
@@ -37,5 +37,14 @@ def test_viga_transversal_dentro_do_pilar_da_ponta():
 
 
 def test_apoios_que_so_se_cruzam_ficam():
-    a, b = ApoioViga("V133", "VIGA", 3.576, 3.766), ApoioViga("P25", "PILAR", 3.626, 4.126)
+    a, b = ApoioViga("V133", VIGA, 3.576, 3.766), ApoioViga("P25", PILAR, 3.626, 4.126)
     assert sem_apoios_contidos([a, b]) == [a, b]
+
+
+def test_pilar_dentro_da_viga_com_a_mesma_face():
+    # Cobertura V906: P40 de −0,095 a 0,045 dentro da V304 de −0,095 a 0,095 (mesma face externa): fica o P40 com a
+    # largura da V304; antes a troca derrubava a função (ValueError)
+    p40, v304 = ApoioViga("P40", PILAR, -0.095, 0.045), ApoioViga("V304", VIGA, -0.095, 0.095)
+    fim = ApoioViga("P41", PILAR, 16.9, 17.1)
+    saida = sem_apoios_contidos([p40, v304, fim])
+    assert [(x.nome, x.tipo, x.s0, x.s1) for x in saida] == [("P40", PILAR, -0.095, 0.095), ("P41", PILAR, 16.9, 17.1)]

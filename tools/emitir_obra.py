@@ -182,7 +182,9 @@ def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, forma
     # 17/12/2026 (Eng. Rodrigo, OBRA-14: «emissão das pranchas com numeração sequencial a partir da folha 037»): só as
     # folhas de um conteúdo (ex.: «Armação de vigas protendidas»), na ordem da lista, numeradas a partir de N
     if conteudo:
-        edificio.folhas = [f for f in edificio.folhas if f.conteudo == conteudo]
+        from estructo.desenho.folha import vistas_impressas
+        # a folha sem nenhuma vista não é emitida e não pode tomar um número da sequência (OBRA-14, 17/12/2026)
+        edificio.folhas = [f for f in edificio.folhas if f.conteudo == conteudo and vistas_impressas(edificio, f)]
         resumo["conteudo"] = conteudo
     if primeira_folha:
         edificio.primeira_folha = int(primeira_folha)

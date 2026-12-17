@@ -381,17 +381,15 @@ def sem_apoios_contidos(apoios: Sequence[ApoioViga]) -> list[ApoioViga]:
     do pilar) não é um apoio a mais: ficava sem vão de nenhum lado (`max()` vazio na armação) ou, ordenado pela face,
     dava um tramo de centro a centro nulo ou negativo ao VigaCalc. Fica o apoio maior; pilar dentro de viga vira o
     apoio, com a largura da viga (o pilar é o apoio rígido; hipótese)."""
-    saida = list(apoios)
-    for a in list(apoios):
-        cont = [b for b in saida if b is not a and b.s0 - TOL_FACE <= a.s0 and a.s1 <= b.s1 + TOL_FACE
-                and (b.largura > a.largura + TOL or (abs(b.largura - a.largura) <= TOL and saida.index(b) < saida.index(a)))]
-        if not cont or a not in saida:
-            continue
-        b = max(cont, key=lambda x: x.largura)
-        saida.remove(a)
-        if a.tipo == PILAR and b.tipo == VIGA:
+    ficam: list[ApoioViga] = []
+    for a in sorted(apoios, key=lambda x: (-x.largura, x.s0)):        # o maior primeiro
+        k = next((i for i, b in enumerate(ficam) if b.s0 - TOL_FACE <= a.s0 and a.s1 <= b.s1 + TOL_FACE), None)
+        if k is None:
+            ficam.append(a)
+        elif a.tipo == PILAR and ficam[k].tipo == VIGA:
             import dataclasses
-            saida[saida.index(b)] = dataclasses.replace(a, s0=b.s0, s1=b.s1)
+            ficam[k] = dataclasses.replace(a, s0=ficam[k].s0, s1=ficam[k].s1)
+    saida = ficam
     return sorted(saida, key=lambda x: x.s0)
 
 

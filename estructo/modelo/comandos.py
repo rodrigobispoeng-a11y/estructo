@@ -726,7 +726,8 @@ def painel_vazio(edificio, pav_id: str, ponto, ignorar: Iterable[str] = ()):
     if pav is None:
         return None
     ignorar = set(ignorar)
-    eixos = [list(v.pontos) for v in pav.vigas] + [list(b.pontos) for b in pav.bordos]
+    from estructo.modelo.contorno_lajes import eixos_dos_paineis, secoes_dos_pilares
+    eixos = eixos_dos_paineis(pav.vigas, pav.bordos, secoes_dos_pilares(edificio, pav_id))   # FA.1: apoio na face
     painel = next((q for q in paineis(eixos) if pg.ponto_no_poligono(tuple(ponto), list(q)) == pg.DENTRO), None)
     if painel is None:
         return None

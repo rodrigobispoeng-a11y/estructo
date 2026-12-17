@@ -3397,6 +3397,113 @@ def _cruzamento(a: Ponto, b: Ponto, c: Ponto, d: Ponto) -> Ponto | None:
     return None
 
 
+FOLGA_FACE = 0.01   # m: ponta de viga a até isto da face de um pilar ou de outra viga ainda está apoiada nela
+
+
+def ligacoes_pela_face(eixos: Sequence[Sequence[Ponto]], pilares: Sequence[Sequence[Ponto]] = (),
+                       faixas: Sequence[tuple[int, Sequence[Ponto]]] = (), folga: float = FOLGA_FACE
+                       ) -> list[tuple[Ponto, Ponto]]:
+    """FA.1 (Eng. Rodrigo, 17/12/2026 8h19 Cuiabá: «a viga apenas apoiada na face também fecha uma região para receber
+    laje; hoje o Estructo só entende a região fechada se as extremidades das vigas estiverem unidas»). Trechos que
+    ligam ao arranjo a ponta solta de um eixo que termina na face de um pilar ou de outra viga, como no TQS:
+
+    - ponta dentro da seção de um pilar (ou a até `folga` dela): liga ao centroide da seção (os eixos que chegam ao
+      mesmo pilar por faces diferentes passam a ter um nó em comum, e o painel fecha pelo pilar);
+    - senão, ponta dentro da faixa de outra viga (`faixas`: (índice do eixo em `eixos`, polígono da faixa em planta)):
+      liga ao pé da perpendicular no eixo dela (viga que apoia na face da outra).
+
+    Ponta solta: a que não fica a até TOL_NO de outro eixo (a que já toca outro eixo não muda). Sem pilar nem faixa
+    perto, nada muda (o arranjo de antes, bit a bit)."""
+    if not pilares and not faixas:
+        return []
+    segs = [(k, (float(a[0]), float(a[1])), (float(b[0]), float(b[1])))
+            for k, eixo in enumerate(eixos) for a, b in zip(eixo, eixo[1:])]
+
+    def perto(p: Ponto, poli) -> bool:
+        if len(poli) < 3:
+            return False
+        if pg.ponto_no_poligono(p, list(poli)) != pg.FORA:
+            return True
+        n = len(poli)
+        return any(pg.distancia_ponto_segmento(p, poli[i], poli[(i + 1) % n]) <= folga for i in range(n))
+
+    pontas = [(k, (float(e[0][0]), float(e[0][1]))) for k, e in enumerate(eixos) if len(e) >= 2] + \
+        [(k, (float(e[-1][0]), float(e[-1][1]))) for k, e in enumerate(eixos) if len(e) >= 2]
+    if not pontas or not segs:
+        return []
+    # pontas que caem no mesmo vértice de outro eixo (o caso comum) saem sem conta: célula de 5e-5 m (diagonal
+    # 7e-5 < TOL_NO); as que sobram (vigas em T, na face ou soltas) vão à distância aos trechos
+    celula = 5e-5
+    donos: dict = {}
+    for k, eixo in enumerate(eixos):
+        for q in eixo:
+            donos.setdefault((round(q[0] / celula), round(q[1] / celula)), set()).add(k)
+    resto = [(k, p) for k, p in pontas if not (donos.get((round(p[0] / celula), round(p[1] / celula)), set()) - {k})]
+    if not resto:
+        return []
+    import numpy as np                       # as pontas que sobram contra todos os trechos de uma vez (≤ 50 ms)
+    dono = np.array([j for j, _a, _b in segs])
+    a_ = np.array([a for _j, a, _b in segs])
+    d_ = np.array([b for _j, _a, b in segs]) - a_
+    l2 = np.maximum((d_ * d_).sum(axis=1), 1e-18)
+    soltas = []
+    for i0 in range(0, len(resto), 256):     # em blocos: a matriz pontas × trechos não cresce demais
+        bloco = resto[i0:i0 + 256]
+        pp = np.array([p for _k, p in bloco])
+        rel = pp[:, None, :] - a_[None, :, :]
+        t = np.clip((rel * d_[None, :, :]).sum(axis=2) / l2[None, :], 0.0, 1.0)
+        dist = np.hypot(*(rel - t[:, :, None] * d_[None, :, :]).transpose(2, 0, 1))
+        dist[dono[None, :] == np.array([k for k, _p in bloco])[:, None]] = np.inf
+        soltas += [bloco[i] for i in np.flatnonzero(dist.min(axis=1) > TOL_NO).tolist()]
+    if not soltas:
+        return []
+
+    def caixas(polis):
+        if not polis:
+            return np.zeros((0, 4))
+        return np.array([(min(q[0] for q in c) - folga, min(q[1] for q in c) - folga,
+                          max(q[0] for q in c) + folga, max(q[1] for q in c) + folga) for c in polis])
+
+    cx_pilares = caixas(pilares)
+    cx_faixas = caixas([poli for _j, poli in faixas])
+
+    def candidatos(cx, p):
+        if not len(cx):
+            return []
+        return np.flatnonzero((cx[:, 0] <= p[0]) & (cx[:, 2] >= p[0]) & (cx[:, 1] <= p[1]) & (cx[:, 3] >= p[1])).tolist()
+
+    saida = []
+    for k, p in soltas:
+        alvo = next((pg.centroide(list(pilares[i])) for i in candidatos(cx_pilares, p) if perto(p, pilares[i])), None)
+        if alvo is None:
+            for i in candidatos(cx_faixas, p):
+                j, poli = faixas[i]
+                if j == k or not perto(p, poli):
+                    continue
+                pes = [_pe_no_segmento(p, a, b) for dono_j, a, b in segs if dono_j == j]
+                if pes:
+                    alvo = min(pes, key=lambda q: math.dist(p, q))
+                    break
+        if alvo is not None and math.dist(p, alvo) > TOL_NO:
+            saida.append((p, (float(alvo[0]), float(alvo[1]))))
+    return saida
+
+
+def _pe_no_segmento(p: Ponto, a: Ponto, b: Ponto) -> Ponto:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    l2 = dx * dx + dy * dy
+    if l2 <= 1e-18:
+        return a
+    t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2))
+    return a[0] + t * dx, a[1] + t * dy
+
+
+def eixos_com_ligacoes(eixos, pilares=(), faixas=()) -> list[list[Ponto]]:
+    """Os eixos mais as `ligacoes_pela_face`, cada ligação como um eixo de dois pontos (FA.1)."""
+    lista = [list(e) for e in eixos]
+    return lista + [list(s) for s in ligacoes_pela_face(lista, pilares, faixas)]
+
+
 _MEMO_PAINEIS: dict = {}           # MS.2 (11/12/2026): eixos → painéis, dos últimos arranjos (a conta é pura)
 _MEMO_PAINEIS_MAX = 8
 
@@ -3578,14 +3685,18 @@ def _sobrepoe(a, b, c, d, tol: float) -> bool:
 def vazios(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:
     """Painéis do pavimento ativo fechados por vigas (e fechamentos de bordo, J.2f) e sem laje lançada (o TQS desenha
     um X de canto a canto)."""
-    eixos = [f.eixo for f in figuras_ativas(figuras, ("Viga", "Bordo")) if len(f.eixo) > 1]       # IU.F124
+    lineares = [f for f in figuras_ativas(figuras, ("Viga", "Bordo")) if len(f.eixo) > 1]           # IU.F124
+    eixos = [f.eixo for f in lineares]
+    # FA.1 (17/12/2026): a viga que só apoia na face de um pilar ou de outra viga também fecha o painel
+    pilares = tuple(tuple(c) for f in figuras_ativas(figuras, ("Pilar",)) for c in f.contornos[:1] if len(c) >= 3)
+    faixas = tuple((k, tuple(c)) for k, f in enumerate(lineares) if f.tipo == "Viga" for c in f.contornos if len(c) >= 3)
     lajes = [f.contornos[0] for f in figuras_ativas(figuras, ("Laje",)) if f.contornos]
     # M3 (12/12/2026): a conta só depende dos eixos e dos contornos das lajes; a tela pede duas vezes por redesenho
     # (`vazios_com_x` e o clique) e o comando que não mexe neles achava de novo os mesmos (5 ms no OBRA-7)
-    chave = (tuple(tuple(map(tuple, e)) for e in eixos), tuple(tuple(map(tuple, c)) for c in lajes))
+    chave = (tuple(tuple(map(tuple, e)) for e in eixos), tuple(tuple(map(tuple, c)) for c in lajes), pilares, faixas)
     achado = _MEMO_VAZIOS.get(chave)
     if achado is None:
-        achado = tuple(p for p in paineis(eixos) if not any(_area_em_comum(p, laje) for laje in lajes))
+        achado = tuple(p for p in paineis(eixos_com_ligacoes(eixos, pilares, faixas)) if not any(_area_em_comum(p, laje) for laje in lajes))
         if len(_MEMO_VAZIOS) >= 4:
             _MEMO_VAZIOS.pop(next(iter(_MEMO_VAZIOS)))
         _MEMO_VAZIOS[chave] = achado

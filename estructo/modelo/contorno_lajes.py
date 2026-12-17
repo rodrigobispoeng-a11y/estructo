@@ -276,6 +276,39 @@ def _perto_do_que_mudou(pav, vigas, bordos, dif):
     return perto
 
 
+def secoes_dos_pilares(edificio, pav_id: str) -> tuple[tuple[tuple[float, float], ...], ...]:
+    """FA.1: a seção em planta de cada pilar que passa pela planta ou chega a ela (`lance_no_nivel`)."""
+    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.modelo.elementos import lance_no_nivel
+    saida = []
+    for pilar in getattr(edificio, "pilares", ()) if edificio is not None else ():
+        try:
+            lance = lance_no_nivel(edificio, pilar, pav_id)
+            if lance is not None:
+                saida.append(tuple((float(q[0]), float(q[1])) for q in contorno_do_pilar(pilar, lance)))
+        except (TypeError, ValueError, IndexError, AttributeError):
+            continue
+    return tuple(saida)
+
+
+def eixos_dos_paineis(vigas, bordos, pilares=()) -> list[list[tuple[float, float]]]:
+    """FA.1 (Eng. Rodrigo, 17/12/2026): os eixos das vigas e dos bordos que formam os painéis, mais as ligações da ponta
+    da viga que só apoia na face de um pilar (`pilares`: seções em planta) ou de outra viga (`planta.ligacoes_pela_face`)."""
+    from estructo.geometria.solidos import faixa_viga
+    from estructo.planta import eixos_com_ligacoes
+    eixos = [list(v.pontos) for v in vigas] + [list(b.pontos) for b in bordos]
+    faixas = []
+    for k, v in enumerate(vigas):
+        b = float(getattr(v, "b", 0.0) or 0.0)
+        for a, c in zip(v.pontos, v.pontos[1:]):
+            try:
+                faixas.append((k, faixa_viga(tuple(a), tuple(c), b, getattr(v, "alinhamento", "Eixo"),
+                                             float(getattr(v, "excentricidade", 0.0) or 0.0))))
+            except ValueError:
+                continue
+    return eixos_com_ligacoes(eixos, pilares, faixas)
+
+
 def ajustar_lajes(edificio, dif):
     """A diferença com as lajes abertas ou fechadas pelo comando (J.3c), na mesma ação (um Ctrl+Z desfaz tudo)."""
     from estructo.modelo.comandos import Diferenca, Entrada
@@ -294,10 +327,11 @@ def ajustar_lajes(edificio, dif):
     for pav in edificio.pavimentos:
         if pav.id not in tocados:
             continue
-        eixos_antes = [list(v.pontos) for v in pav.vigas] + [list(b.pontos) for b in pav.bordos]
+        secoes = secoes_dos_pilares(edificio, pav.id)                          # FA.1: apoio na face
+        eixos_antes = eixos_dos_paineis(pav.vigas, pav.bordos, secoes)
         faixas_antes = _faixas_laterais(pav.vigas, pav.bordos)
         vigas, bordos, lajes = _estado_depois(edificio, dif, pav)
-        eixos = [list(v.pontos) for v in vigas] + [list(b.pontos) for b in bordos]
+        eixos = eixos_dos_paineis(vigas, bordos, secoes)
         faixas = _faixas_laterais(vigas, bordos)
         originais = {lj.id: lj for lj in pav.lajes}
         novas: dict[str, object] = {}
@@ -380,8 +414,9 @@ def dividir_pelas_vigas(edificio, pav, vigas_novas) -> int:
     """Divide, no próprio pavimento (sem desfazer; para gerar modelos), as lajes cruzadas pelas `vigas_novas` (ids) como
     se elas tivessem acabado de ser lançadas (D-510). Devolve quantas lajes novas surgiram."""
     novas = set(vigas_novas)
-    eixos = [list(v.pontos) for v in pav.vigas] + [list(b.pontos) for b in pav.bordos]
-    eixos_antes = [list(v.pontos) for v in pav.vigas if v.id not in novas] + [list(b.pontos) for b in pav.bordos]
+    secoes = secoes_dos_pilares(edificio, pav.id)                              # FA.1: apoio na face
+    eixos = eixos_dos_paineis(pav.vigas, pav.bordos, secoes)
+    eixos_antes = eixos_dos_paineis([v for v in pav.vigas if v.id not in novas], pav.bordos, secoes)
     ids_vigas = [(v.id, v.pontos) for v in pav.vigas] + [(b.id, b.pontos) for b in pav.bordos]
     total = 0
     for lj, depois, criadas, aberturas in _dividir_lajes_cruzadas(pav, list(pav.lajes), eixos_antes, eixos, ids_vigas,

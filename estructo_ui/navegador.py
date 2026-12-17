@@ -22,7 +22,7 @@ import shiboken6
 from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
-    QComboBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QSplitter, QToolBar, QToolButton, QTreeWidget,
+    QApplication, QComboBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QSplitter, QToolBar, QToolButton, QTreeWidget,
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -72,6 +72,7 @@ PASTAS_DO_PAVIMENTO = (
 PASTAS_DOCUMENTO = ("plantas", "listagens", "desenhos", "dados", "criterios_pavimento")
 ROTULO_PASTA = {chave: rotulo for chave, rotulo, _ in PASTAS_DO_EDIFICIO + PASTAS_DE_REVISAO + PASTAS_DO_PAVIMENTO}
 TAMANHO_MINIATURA = 72
+ATRASO_PREVIA_SETA = 80     # ms: FA.4, a prévia do item corrente mudado pela seta (o último, com a seta presa)
 
 # Estado de cada produto (marca à direita do item, como o ✓ / lápis do TQS)
 ESTADOS = {
@@ -711,6 +712,14 @@ class PainelItens(QWidget):
         self.lista.header().setSectionResizeMode(1, self.lista.header().ResizeMode.ResizeToContents)
         self.lista.itemClicked.connect(self._ao_clicar)
         self.lista.itemDoubleClicked.connect(self._ao_clicar_duas_vezes)
+        # FA.4 (Eng. Rodrigo, 17/12/2026 8h41 Cuiabá): «navegar com a seta entre os desenhos na árvore deve também
+        # alternar a prévia na tela principal». O item corrente mudado pelo teclado mostra a prévia, como o clique
+        # (o clique continua no `itemClicked`); com a seta presa, só o último item parado por `ATRASO_PREVIA_SETA` ms.
+        self._pela_seta = QTimer(self)
+        self._pela_seta.setSingleShot(True)
+        self._pela_seta.setInterval(ATRASO_PREVIA_SETA)
+        self._pela_seta.timeout.connect(self._mostrar_o_corrente)
+        self.lista.currentItemChanged.connect(self._ao_mudar_o_corrente)
         self.lista.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.lista.customContextMenuRequested.connect(self._menu_do_item)
         coluna.addWidget(self.lista, 1)
@@ -953,6 +962,16 @@ class PainelItens(QWidget):
         produto = item.data(0, Qt.ItemDataRole.UserRole)
         if isinstance(produto, Produto):
             self.itemEscolhido.emit(produto.alvo)
+
+    def _ao_mudar_o_corrente(self, atual, _anterior=None) -> None:
+        if atual is None or not self.lista.hasFocus() or QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            return                                  # mudado pelo mouse (o `itemClicked` mostra) ou pelo programa
+        self._pela_seta.start()
+
+    def _mostrar_o_corrente(self) -> None:
+        item = self.lista.currentItem()
+        if item is not None and not item.isHidden():
+            self._ao_clicar(item)
 
     def _ao_clicar_duas_vezes(self, item: QTreeWidgetItem, _coluna: int = 0) -> None:
         produto = item.data(0, Qt.ItemDataRole.UserRole)

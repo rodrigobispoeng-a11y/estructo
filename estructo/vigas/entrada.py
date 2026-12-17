@@ -375,6 +375,26 @@ def apoios_no_eixo(eixo: Sequence[Ponto], pilares: Sequence[tuple[str, Sequence[
     return sorted(saida, key=lambda a: a.s0)
 
 
+def sem_apoios_contidos(apoios: Sequence[ApoioViga]) -> list[ApoioViga]:
+    """D-1763 (OBRA-14, 17/12/2026: 8 vigas protendidas sem detalhe): o apoio cuja largura está toda dentro da de outro
+    apoio (o pilar da ponta dentro da viga transversal que cruza a mesma ponta, ou a viga transversal dentro da face
+    do pilar) não é um apoio a mais: ficava sem vão de nenhum lado (`max()` vazio na armação) ou, ordenado pela face,
+    dava um tramo de centro a centro nulo ou negativo ao VigaCalc. Fica o apoio maior; pilar dentro de viga vira o
+    apoio, com a largura da viga (o pilar é o apoio rígido; hipótese)."""
+    saida = list(apoios)
+    for a in list(apoios):
+        cont = [b for b in saida if b is not a and b.s0 - TOL_FACE <= a.s0 and a.s1 <= b.s1 + TOL_FACE
+                and (b.largura > a.largura + TOL or (abs(b.largura - a.largura) <= TOL and saida.index(b) < saida.index(a)))]
+        if not cont or a not in saida:
+            continue
+        b = max(cont, key=lambda x: x.largura)
+        saida.remove(a)
+        if a.tipo == PILAR and b.tipo == VIGA:
+            import dataclasses
+            saida[saida.index(b)] = dataclasses.replace(a, s0=b.s0, s1=b.s1)
+    return sorted(saida, key=lambda x: x.s0)
+
+
 def vaos_da_viga(comprimento: float, apoios: Sequence[ApoioViga]) -> list[VaoViga]:
     """Vãos entre as faces dos apoios; trecho além do primeiro ou do último apoio vira balanço."""
     if not apoios:
@@ -439,7 +459,7 @@ def montar_entrada(viga_id: str, nome: str, b: float, h: float, eixo: Sequence[P
     if b <= 0 or h <= 0:
         raise ErroEntradaViga(f"{nome}: seção com dimensão nula.")
     comprimento = sum(_comprimentos(eixo))
-    apoios = apoios_no_eixo(eixo, pilares, vigas)
+    apoios = sem_apoios_contidos(apoios_no_eixo(eixo, pilares, vigas))
     if continuam:
         import dataclasses
         apoios = [dataclasses.replace(a, continua=True) if a.tipo == PILAR and a.nome in continuam else a

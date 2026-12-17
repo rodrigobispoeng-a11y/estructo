@@ -12,3 +12,9 @@
 
 - O título «Va=Vb» do desenho do TQS iguala as protendidas no Estructo; a igualada leva o cabo da primeira.
 - Testes: `test_vigas_protendidas_igualadas_tqs_d1762.py` (3 novos); subconjunto TQS/vigas/protensão passando.
+
+### D-1763 e protendida que não dimensiona
+
+- `vigas_do_modelo`: a protendida que não dimensiona sai com a tarja «IMPOSSÍVEL DIMENSIONAR» e o aviso (antes sumia).
+- `vigas/entrada.sem_apoios_contidos` (D-1763): apoio contido em outro na ponta sai da lista.
+- Testes: `test_entrada_apoio_contido_d1763.py` (3 novos); subconjunto viga/entrada/protensão/armação passando.

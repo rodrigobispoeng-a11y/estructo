@@ -983,6 +983,10 @@ class Sapata:
     # SapataCalc, que não tem padrão; 5 cm
     folga: float = 0.05
     pilares: list[str] = field(default_factory=list)   # ids dos pilares que nascem na sapata
+    # 16/12/2026 (Eng. Rodrigo, cartão «Mover e soltar do pilar»): a plataforma (u0, u1, v0, v1, local) que a sapata
+    # tinha quando foi movida para longe do pilar e se soltou dele; a chanfrada sem pilar continua com essa forma.
+    # None = a plataforma vem dos pilares (padrão)
+    plataforma_solta: tuple[float, float, float, float] | None = None
     fck: float | None = None                           # MPa; None = fck das fundações do edifício
     fyk: float | None = None                           # MPa; None = 500 (CA-50)
     cobrimento: float | None = None                    # m; None = o do edifício (em contato com o solo)

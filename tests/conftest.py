@@ -194,6 +194,7 @@ def janela_de_insercao_sem_bloquear(monkeypatch):
 # teste deixa de rodar, só passa a rodar depois do merge. Teste novo que leve mais de ~20 s: pôr aqui
 # ou usar @pytest.mark.lento no próprio teste. Medir: pytest --durations=30.
 TESTES_LENTOS = {
+    "tests/test_limpar_edificio.py::test_processar_gerar_e_limpar_nao_deixa_nada",   # LE.1: ~3,5 min
     "tests/test_pilar_dimensoes.py::test_nm1r_sem_typeerror_quando_a_curva_comeca_fora",
     "tests/test_rotulos_inteiros.py::test_nenhum_rotulo_do_ribbon_cortado[500]",
     "tests/test_pilar_dimensoes.py::test_gama_n_envoltoria_das_duas_leituras",

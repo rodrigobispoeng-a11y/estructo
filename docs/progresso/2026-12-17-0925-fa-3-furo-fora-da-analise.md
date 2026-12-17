@@ -11,7 +11,7 @@ bloqueado por «global obrigatório». Nem a grelha nem o pórtico leem o furo: 
 O que mudou: `furos_viga` entra em `processamento.FORA_DA_ANALISE`, como os cabos em planta (RR.12). As assinaturas
 completas continuam vendo o furo (folhas, revisões).
 
-Efeito único: o registro de global gravado antes desta mudança, numa planta que já tinha furo em viga, acusa a planta
-alterada uma vez (pede o global uma vez; depois fica estável).
+Registro de global gravado antes desta mudança (assinatura completa, com o furo): `plantas_alteradas` aceita também a
+assinatura completa de agora, e a obra antiga não pede o global de novo.
 
 Testes: `tests/test_furo_viga_fora_da_analise_fa3.py` (oráculo: a grelha resolvida com e sem o furo tem o mesmo texto).

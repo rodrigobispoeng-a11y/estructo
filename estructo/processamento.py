@@ -157,7 +157,13 @@ def plantas_alteradas(edificio, registro: RegistroProcessamento, criterios=()) -
     mudam com eles; a punção do pavimento, que os lê, se refaz no processamento dele). O registro gravado antes do
     RR.12 tem as assinaturas completas, iguais às da análise nas plantas que ainda não tinham cabos."""
     atuais = assinaturas_da_analise(edificio, criterios)
-    return sorted(k for k in set(atuais) | set(registro.formas) if atuais.get(k) != registro.formas.get(k))
+    diferentes = [k for k in set(atuais) | set(registro.formas) if atuais.get(k) != registro.formas.get(k)]
+    if diferentes:
+        # FA.3: o registro gravado antes de um campo entrar em FORA_DA_ANALISE (o furo em viga) tem a assinatura
+        # completa da planta; igual à completa de agora, a planta não mudou
+        completas = {p.id: assinatura_formas(edificio, p) for p in edificio.pavimentos if p.id in diferentes}
+        diferentes = [k for k in diferentes if k not in completas or completas[k] != registro.formas.get(k)]
+    return sorted(diferentes)
 
 
 def registrar_global(edificio, registro: RegistroProcessamento, revisao: int, data: str = "", criterios=()) -> None:

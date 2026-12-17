@@ -493,6 +493,55 @@ def _raio_do_pilar(pilar) -> float:
     return 0.5 * math.hypot(float(getattr(lc, "b", 0.2) or 0.2), float(getattr(lc, "h", 0.2) or 0.2))
 
 
+def _giros_sem_rigidez(nos: dict, barras, vinculos, candidatos: set) -> dict:
+    """RR.42 (17/12/2026): a regra da grelha (`grelha._Gerador.giros_sem_rigidez`, OBRA-7, 07-TIPO-01, L505) nos nós de
+    laje que o Modelo VI cria no pórtico (`candidatos`): nó em que todas as barras são colineares, alinhadas com X ou Y
+    e sem rigidez à torção (fJ = 0 em todos os conjuntos, ou a torção liberada na ponta), sem vínculo, fica com o giro
+    em torno desse eixo preso (GL inativo). O giro não tem rigidez nem recebe momento das barras (a carga da laje dá
+    flexão, no outro giro), então nada muda no resto; sem isso o solver acusa mecanismo (OBRA-7: 13 nós das nervuradas
+    L505 e L902 na face da viga, só com a barra da malha em Y, e o pórtico não montava). A grelha já deixa esses GL
+    inativos; no pórtico ficam ativos UX, UY, UZ e RZ (o plano do piso e a flexão da barra). Devolve {nó: gl_ativos}."""
+    por_no: dict[str, list] = {}
+    for b in barras:
+        if b.no_i in candidatos:
+            por_no.setdefault(b.no_i, []).append((b, b.liberacoes_i))
+        if b.no_j in candidatos:
+            por_no.setdefault(b.no_j, []).append((b, b.liberacoes_j))
+    com_vinculo = {v.no for v in vinculos}
+    saida = {}
+    for no, lista in sorted(por_no.items()):
+        if no in com_vinculo:
+            continue
+        eixo = None
+        for b, lib in lista:
+            pa, pb = nos[b.no_i], nos[b.no_j]
+            L = math.hypot(pb.x - pa.x, pb.y - pa.y)
+            if L < 1e-9 or abs(pb.z - pa.z) > 1e-9:
+                eixo = None
+                break
+            t = ((pb.x - pa.x) / L, (pb.y - pa.y) / L)
+            if eixo is None:
+                eixo = t
+            elif abs(eixo[0] * t[1] - eixo[1] * t[0]) > 1e-6:
+                eixo = None
+                break
+            fjs = [mod[3] for _c, mod in b.modificadores] or [1.0]
+            if max(fjs) > 0.0 and not lib[3]:
+                eixo = None
+                break
+        if eixo is None:
+            continue
+        ativos = list(nos[no].gl_ativos)
+        if abs(abs(eixo[0]) - 1.0) < 1e-9:
+            ativos[3] = False                                   # barras em X: RX sem rigidez
+        elif abs(abs(eixo[1]) - 1.0) < 1e-9:
+            ativos[4] = False                                   # barras em Y: RY sem rigidez
+        else:
+            continue
+        saida[no] = tuple(ativos)
+    return saida
+
+
 def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None, mapas=None) -> ct.AnalysisSnapshot:
     """O pórtico `snap` com as barras de laje de todas as grelhas da transferência (ou das `grelhas` dadas, lista de
     (planta, ocorrência, nível, snapshot da grelha)) dentro dele (Modelo VI). As cargas do pórtico nas vigas divididas
@@ -519,6 +568,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
                 m.vinculos.remove(v)
                 break
     m.barras = [b for b in m.barras if not any(o.motivo == "faixa_laje_pilar_solto" for o in b.origem)]
+    nos_do_portico = set(m.nos)
 
     for pav, oc, nv, g in grelhas:
         chave = (pav, oc, nv)
@@ -638,6 +688,8 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
     if mapas is not None:
         mapas["_pedacos_laje"] = dict(m.pedacos_laje)
     barras = tuple(m.barras) + tuple(m.novas)
+    for ident, ativos in _giros_sem_rigidez(m.nos, barras, m.vinculos, set(m.nos) - nos_do_portico).items():
+        m.nos[ident] = replace(m.nos[ident], gl_ativos=ativos)
     usados_off = {o for b in barras for o in (b.offset_i, b.offset_j) if o}
     novo = replace(snap, nos=tuple(sorted(m.nos.values(), key=lambda n: n.id)), barras=barras,
                    secoes=tuple(sorted(m.secoes.values(), key=lambda s: s.id)),

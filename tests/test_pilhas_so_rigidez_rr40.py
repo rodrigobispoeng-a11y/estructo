@@ -28,3 +28,29 @@ def test_trocados_so_na_rigidez_iguais_ao_laco():
             dados[k], elementos[k] = novo, el
         es, locais = nu._esforcos_dos_elementos(dados, u)
         assert repr((list(es), nu._locais_prontos(locais))) == repr(_laco(dados, u))
+
+
+def _bytes(d: nu._Dados) -> tuple:
+    rg = d.rigidez
+    return tuple(np.ascontiguousarray(x).tobytes() for x in (d.k, d.kc, d.f, d.fc, rg.kx, rg.kg, rg.e, rg.c, rg.m))
+
+
+def test_rigidez_so_iy_igual_a_conta_inteira():
+    """O atalho `_rigidez_so_iy` dá os mesmos `_Dados(el, nos, _Rigidez(el, nos))`, bit a bit; com outra mudança que
+    não a Iy (ou com GL liberado ou mola) cai na conta inteira."""
+    sorteio = random.Random(41)
+    p = _problema(sorteio)
+    dados = nu.dados_dos_elementos(p)
+    usados = 0
+    for k, el0 in enumerate(p.elementos):
+        for mudanca in ({"iy": el0.iy * sorteio.uniform(0.2, 1.0)}, {"iz": el0.iz * 0.5}, {"a": el0.a * 0.7}):
+            el = replace(el0, **mudanca)
+            novo = nu.dados_trocando_rigidez(el, el0, dados[k], p.nos)
+            assert _bytes(novo) == _bytes(nu._Dados(el, p.nos, nu._Rigidez(el, p.nos)))
+            atalho = nu._rigidez_so_iy(el, el0, dados[k].rigidez)
+            if "iy" in mudanca and not len(dados[k].c) and dados[k].rigidez.kx is dados[k].rigidez.k:
+                assert atalho is not None
+                usados += 1
+            elif "iy" not in mudanca:
+                assert atalho is None
+    assert usados > 5

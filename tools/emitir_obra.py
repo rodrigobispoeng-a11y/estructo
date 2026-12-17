@@ -9,7 +9,8 @@ Faz o caminho que o engenheiro faria no programa, na janela principal fora da te
 
 Uso (na pasta do repositório; a pasta do TQS só é lida):
     python tools/emitir_obra.py <pasta do edifício no TQS> <pasta de saída> [--rotulo OBRA-3] [--processos N]
-                                [--obra obra.json] [--arquitetura planta.dxf]
+                                [--obra obra.json] [--arquitetura planta.dxf] [--primeira-folha 37]
+                                [--conteudo "Armação de vigas protendidas"]
                                 [--arquitetura-pav 01-TERREO=planta-terreo.dxf ...]
 Com um .estr de uma rodada anterior no lugar da pasta do TQS, só gera e emite as folhas (sem importar nem processar).
 Os arquivos têm dados da obra: só no material privado, nunca no repositório (CLAUDE.md).
@@ -127,7 +128,8 @@ def ligar_arquitetura_do_pavimento(edificio, nome: str, caminho: str) -> None:
 
 def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, formatos=("dxf", "pdf"),
                 obra: str | None = None, arquitetura: str | None = None,
-                arquitetura_pav: dict[str, str] | None = None) -> dict:
+                arquitetura_pav: dict[str, str] | None = None, primeira_folha: int | None = None,
+                conteudo: str | None = None) -> dict:
     from estructo import processamento as pr
     from estructo.modelo import arquivo as arq
     destino = Path(saida)
@@ -177,6 +179,14 @@ def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, forma
         resumo["erro_gerar"] = traceback.format_exc()
     resumo["tempos"]["gerar"] = round(time.perf_counter() - t)
 
+    # 17/12/2026 (Eng. Rodrigo, OBRA-14: «emissão das pranchas com numeração sequencial a partir da folha 037»): só as
+    # folhas de um conteúdo (ex.: «Armação de vigas protendidas»), na ordem da lista, numeradas a partir de N
+    if conteudo:
+        edificio.folhas = [f for f in edificio.folhas if f.conteudo == conteudo]
+        resumo["conteudo"] = conteudo
+    if primeira_folha:
+        edificio.primeira_folha = int(primeira_folha)
+        resumo["primeira_folha"] = int(primeira_folha)
     t = time.perf_counter()
     _log(f"emitindo {len(edificio.folhas)} folha(s)")
     pasta_folhas = destino / "folhas"
@@ -223,6 +233,8 @@ def main(argv=None) -> int:
     ap.add_argument("pasta_tqs")
     ap.add_argument("saida")
     ap.add_argument("--rotulo", default="")
+    ap.add_argument("--primeira-folha", type=int, default=None, help="número da primeira folha (padrão 1)")
+    ap.add_argument("--conteudo", default=None, help="só as folhas deste conteúdo, ex.: «Armação de vigas protendidas»")
     ap.add_argument("--obra", default=None, help="JSON com os dados da obra (privado): nome, clientes, endereco, "
                                                  "cidade, uf, autores")
     ap.add_argument("--arquitetura", default=None, help="DXF da planta da arquitetura (em m) para o limite do terreno "
@@ -231,7 +243,8 @@ def main(argv=None) -> int:
                     help="planta da arquitetura (DXF em m) de um pavimento, ao fundo da planta de fôrmas dele")
     a = ap.parse_args(argv)
     arq_pav = dict(x.split("=", 1) for x in a.arquitetura_pav)
-    emitir_obra(a.pasta_tqs, a.saida, a.rotulo, obra=a.obra, arquitetura=a.arquitetura, arquitetura_pav=arq_pav)
+    emitir_obra(a.pasta_tqs, a.saida, a.rotulo, obra=a.obra, arquitetura=a.arquitetura, arquitetura_pav=arq_pav,
+                primeira_folha=a.primeira_folha, conteudo=a.conteudo)
     return 0
 
 

@@ -135,7 +135,10 @@ def assinaturas(edificio, criterios=()) -> dict[str, str]:
 # processamento do pavimento ficava bloqueado («global obrigatório», PRC-03) e o 2º global refazia tudo. A punção
 # fica a favor da segurança até o pavimento ser processado de novo: sem os cabos, σcp = 0 (já o padrão, D-2240) e o
 # colapso progressivo sem a ajuda deles (19.5.4).
-FORA_DA_ANALISE = ("cabos_laje",)
+# FA.3 (Eng. Rodrigo, 17/12/2026 8h40 Cuiabá: «por que recalcular a grelha para inserir um simples furo em viga?»): o
+# furo em viga (J.3b) só entra na verificação da viga (13.2.5.1, `vigas.entrada`, no processamento do pavimento); nem a
+# grelha nem o pórtico o leem (oráculo em tests/test_furo_viga_fora_da_analise_fa3.py).
+FORA_DA_ANALISE = ("cabos_laje", "furos_viga")
 
 
 def assinaturas_da_analise(edificio, criterios=()) -> dict[str, str]:
@@ -154,7 +157,13 @@ def plantas_alteradas(edificio, registro: RegistroProcessamento, criterios=()) -
     mudam com eles; a punção do pavimento, que os lê, se refaz no processamento dele). O registro gravado antes do
     RR.12 tem as assinaturas completas, iguais às da análise nas plantas que ainda não tinham cabos."""
     atuais = assinaturas_da_analise(edificio, criterios)
-    return sorted(k for k in set(atuais) | set(registro.formas) if atuais.get(k) != registro.formas.get(k))
+    diferentes = [k for k in set(atuais) | set(registro.formas) if atuais.get(k) != registro.formas.get(k)]
+    if diferentes:
+        # FA.3: o registro gravado antes de um campo entrar em FORA_DA_ANALISE (o furo em viga) tem a assinatura
+        # completa da planta; igual à completa de agora, a planta não mudou
+        completas = {p.id: assinatura_formas(edificio, p) for p in edificio.pavimentos if p.id in diferentes}
+        diferentes = [k for k in diferentes if k not in completas or completas[k] != registro.formas.get(k)]
+    return sorted(diferentes)
 
 
 def registrar_global(edificio, registro: RegistroProcessamento, revisao: int, data: str = "", criterios=()) -> None:

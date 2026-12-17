@@ -19,7 +19,9 @@ def modelo(tmp_path, monkeypatch):
     e = projeto.edificios[0]
     pav = next(p for p in e.pavimentos if p.lajes)
     grelhas = {pav.id: vp.resolver_grelha(projeto, e, pav.id)}
-    return projeto, e, pav, grelhas, prc.assinaturas(e, projeto.criterios)
+    # as assinaturas que o fim do global entrega (`principal.processamento`: as da análise, RR.12 e FA.3); o exemplo
+    # tem furo em viga, que fica fora delas
+    return projeto, e, pav, grelhas, prc.assinaturas_da_analise(e, projeto.criterios)
 
 
 def test_guarda_e_devolve_as_grelhas_do_modelo_igual(modelo):

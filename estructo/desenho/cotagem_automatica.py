@@ -695,9 +695,13 @@ def completar_diferenca(edificio, dif):
         mudou = True
     recriadas = {getattr(e.objeto, "cota_auto", "") for e in dif.criados if e.tipo == "DesenhoPlanta"}
     trocadas = {getattr(e.objeto, "cota_auto", "") for e in dif.apagados if e.tipo == "DesenhoPlanta"}
+    # A cotagem que entra noutra diferença (o «Gerar detalhamento», EO.3: `gerar_folhas._cotar_planta`) traz o registro
+    # da planta nascendo junto; as cotas dela são automáticas, não cópias (achado do LE.1, 16/12/2026: perdiam a marca
+    # e o «Cotar automaticamente» as tratava como lançadas à mão)
+    cotadas = {e.objeto.pavimento_id for e in dif.criados if e.tipo == "CotagemPlanta"}
     for e in dif.criados:          # cópia (copiar, matriz, colar) de cota automática é cota comum do usuário
         chave = getattr(e.objeto, "cota_auto", "") if e.tipo == "DesenhoPlanta" else ""
-        if chave and chave not in trocadas:
+        if chave and chave not in trocadas and e.pavimento_id not in cotadas:
             e.objeto.cota_auto, e.objeto.cota_travada = "", False
             mudou = True
     novas: dict[str, list[str]] = {}

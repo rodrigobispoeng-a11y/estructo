@@ -41,16 +41,43 @@ def coletar_se_preciso() -> int:
         return -1
     limiares = gc.get_threshold()
     contagem = gc.get_count()
+    ultima = min(len(limiares), len(contagem)) - 1
     geracao = -1
-    for g in range(min(len(limiares), len(contagem))):
-        if limiares[g] and contagem[g] > limiares[g]:
-            geracao = g
+    for g in range(ultima, -1, -1):
+        if not (limiares[g] and contagem[g] > limiares[g]):
+            continue
+        if g == ultima and g > 0 and _pendentes < _longas // 4:
+            continue                  # VE.13: a completa só quando os novos passam de 25 % dos antigos (como o Python)
+        geracao = g
+        break
     if geracao >= 0:
-        gc.collect(geracao)
-        if _recongelar and geracao == len(limiares) - 1:
+        jovens = sum(len(gc.get_objects(k)) for k in range(geracao + 1)) if 0 < geracao < ultima else 0
+        achados = gc.collect(geracao)
+        _contar_longas(geracao, ultima, jovens, achados)
+        if _recongelar and geracao == ultima:
             gc.freeze()               # M11: coleta completa feita depois da troca de projeto; o atual sai das próximas
             _recongelar = False
     return geracao
+
+
+# VE.13 (16/12/2026, visualizador de esforços): o coletor automático do Python só faz a coleta completa quando os
+# objetos que chegaram à geração mais velha desde a última completa passam de 25 % dos que lá estavam (o
+# «long_lived_pending > long_lived_total / 4» do CPython): a completa percorre tudo o que vive (os resultados do global
+# de todos os pavimentos, milhões de objetos, ~1 s parado). O temporizador só olhava o contador da geração 2 (uma
+# completa a cada 10 coletas da geração 1). Mesma regra aqui: `_longas` = objetos na geração mais velha depois da
+# última completa; `_pendentes` = os que sobreviveram às coletas da geração 1 desde então (os jovens antes menos os
+# achados como lixo).
+_longas = 0
+_pendentes = 0
+
+
+def _contar_longas(geracao: int, ultima: int, jovens: int, achados: int) -> None:
+    global _longas, _pendentes
+    if geracao == ultima:
+        _longas = len(gc.get_objects(ultima))
+        _pendentes = 0
+    elif geracao > 0 and geracao == ultima - 1:
+        _pendentes += max(0, jovens - achados)
 
 
 # M11 (13/12/2026, bloqueio ao abrir a obra): o modelo lido do arquivo (OBRA-7: ~600 mil objetos) entra na geração mais

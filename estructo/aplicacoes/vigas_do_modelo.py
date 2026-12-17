@@ -84,6 +84,10 @@ def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=Tru
             if not vp.ok:
                 v_tqs = next((v for v in pav.vigas if v.id == getattr(vp, "viga_id", None)
                               and getattr(v, "armadura_tqs", None)), None)
+                # 17/12/2026 (OBRA-14): a protendida não sai pelo desenho do TQS (só a passiva, sem os cabos); vai para a
+                # tarja «IMPOSSÍVEL DIMENSIONAR» com o aviso, como as outras, em vez de sumir das folhas sem aviso
+                if v_tqs is not None and el_protendida(v_tqs):
+                    v_tqs = None
                 if v_tqs is not None:            # T.10b: a viga do TQS que o Estructo não dimensiona sai com o desenho
                     feitas += _do_tqs_sem_esforcos(projeto, edificio, pav, [v_tqs], vp.erro, gabarito, avisos)
                     continue
@@ -108,6 +112,11 @@ def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=Tru
     return plantas, avisos
 
 
+def el_protendida(viga) -> bool:
+    from estructo.modelo import elementos as el
+    return el.viga_protendida(viga)
+
+
 def _recusar(recusadas, pav, vp, motivo) -> None:
     if recusadas is None or motivo is None:
         return
@@ -123,7 +132,10 @@ def _do_tqs_sem_esforcos(projeto, edificio, pav, vigas, motivo, gabarito, avisos
     from estructo.vigas import processamento as pr
     feitas = []
     for v in sorted(vigas, key=lambda x: chave_natural(x.nome)):
-        if not getattr(v, "armadura_tqs", None) or el.viga_protendida(v):
+        if not getattr(v, "armadura_tqs", None):
+            continue
+        if el.viga_protendida(v):                 # 17/12/2026: a protendida sem esforços não sai, mas fica avisada
+            avisos.append(f"{pav.nome} {v.nome}: viga protendida sem detalhe ({motivo})")
             continue
         try:
             vp = pr.viga_do_tqs_sem_esforcos(projeto, edificio, pav, v, motivo)

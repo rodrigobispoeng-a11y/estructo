@@ -1142,8 +1142,16 @@ def _pilhas(dados: list, lote: list) -> tuple:
             break
         # as pilhas só vivem dentro de `_esforcos_dos_elementos` (nada as guarda): trocam no lugar
         for i in trocar:
-            d = dados[lote[i]]
-            t[i], kl[i], f[i], gl[i] = d.t, d.k, d.f, d.gl
+            d, antigo = dados[lote[i]], objs[i]
+            kl[i] = d.k
+            # RR.40: o elemento trocado só na rigidez (`dados_trocando_rigidez`) tem os mesmos t, f e GL (os mesmos
+            # objetos): só a linha da rigidez se copia
+            if d.t is not antigo.t:
+                t[i] = d.t
+            if d.f is not antigo.f:
+                f[i] = d.f
+            if d.gl is not antigo.gl:
+                gl[i] = d.gl
             objs[i] = d
         guardadas.append(guardadas.pop(pos))
         return t, kl, f, gl

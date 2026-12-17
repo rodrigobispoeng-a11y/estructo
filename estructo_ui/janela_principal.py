@@ -6907,7 +6907,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return None
         pasta = lp.pasta_resultados(self.caminho_projeto)
-        lev = lp.levantar(e, pasta)
+        lev = lp.levantar(e, pasta, self.caminho_projeto)
+        lev.resultados_sessao = self._resultados_na_sessao(e)      # LE.1: os relatórios vêm do global da sessão
         if categorias is None:
             if lev.vazio:
                 QMessageBox.information(self, "Limpar edifício",
@@ -6921,6 +6922,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         categorias = set(categorias)
         resumo = {"desenhos": 0, "folhas": 0, "processamento": False, "arquivos": 0, "falhas": []}
         folhas_fora = lp.folhas_a_apagar(e, categorias)          # antes da diferença (a lista não muda nela)
+        emitidas_fora = sum(1 for f in folhas_fora if lp.folha_emitida(f))
+        restantes = lp.folhas_restantes(e, categorias)           # LE.1: antes da diferença (as vazias pelas vistas)
         dif = lp.diferenca_desenhos(e, categorias)
         if not dif.vazia:
             if not self._executar_dominio(dif):
@@ -6928,23 +6931,15 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             resumo["desenhos"] = sum(1 for x in dif.apagados if x.tipo == "DocumentoDesenho")
         if folhas_fora:                                          # pedido de 22/11/2026 19h37: folhas já emitidas
             from estructo_ui.janelas.emissao import SubstituirFolhas
-            self._configurar(SubstituirFolhas(self.projeto, e, lp.folhas_restantes(e, categorias),
-                                              f"Limpar {len(folhas_fora)} folha(s) emitida(s)"))
+            # LE.1: as folhas não emitidas que ficam sem desenho saem junto (as emitidas, só marcadas)
+            self._configurar(SubstituirFolhas(self.projeto, e, restantes, f"Limpar {len(folhas_fora)} folha(s)"))
             resumo["folhas"] = len(folhas_fora)
         if lp.PROCESSAMENTO in categorias and lev.processamento:
             lp.limpar_registro(e)
             resumo["processamento"] = True
             self._alteracoes_fora_das_pilhas = True          # o registro mudou fora do desfazer: pede salvar
         if lp.PROCESSAMENTO in categorias:                   # os resultados guardados na sessão também saem
-            ids = {e.id} | {p.id for p in e.pavimentos}
-            for guardados in (self.processamentos_vigas, self.processamentos_pilares, self.processamentos_sapatas,
-                              self.processamentos_blocos):
-                for chave in [k for k in guardados if k in ids]:
-                    del guardados[chave]
-            self.lista_processamento.clear()
-            if self.central_edificio_id == e.id:             # a Central se refaz só com as listas do modelo
-                self.central_edificio_id = None
-            self.atualizar_central(mostrar=False)
+            resumo["processamento"] = self._limpar_resultados_da_sessao(e) or resumo["processamento"]
         arquivos = [a for c in (lp.PROCESSAMENTO, lp.RELATORIOS) if c in categorias for a in lev.arquivos.get(c, [])]
         feitos, resumo["falhas"] = lp.apagar_arquivos(arquivos)
         resumo["arquivos"] = len(feitos)
@@ -6954,14 +6949,76 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if resumo["desenhos"]:
             partes.append(f"{resumo['desenhos']} desenho(s)")
         if resumo["folhas"]:
-            partes.append(f"{resumo['folhas']} folha(s) emitida(s)")
+            emitidas = f", {emitidas_fora} emitida(s)" if emitidas_fora else ""
+            partes.append(f"{resumo['folhas']} folha(s){emitidas}")
         if resumo["arquivos"]:
             partes.append(f"{resumo['arquivos']} arquivo(s)")
         texto = f"Edifício {e.nome} limpo: " + (", ".join(partes) if partes else "nada a apagar")
         if resumo["falhas"]:
             texto += f"; {len(resumo['falhas'])} arquivo(s) em uso não foram apagados"
         self.statusBar().showMessage(texto, 8000)
+        if hasattr(self, "atualizar_pasta"):                 # LE.1: a pasta mostrada perde os produtos na hora
+            self.atualizar_pasta()
         return resumo
+
+    def _resultados_na_sessao(self, e) -> bool:
+        """LE.1: há resultado do processamento do edifício guardado nesta sessão (o global dos relatórios, os
+        processamentos de cada grupo, a estabilidade global)."""
+        ids = {e.id} | {p.id for p in e.pavimentos}
+        guardado = getattr(self, "resultado_global", None)
+        if guardado and guardado[0] == e.id:
+            return True
+        return any(k in ids for nome in ("processamentos_vigas", "processamentos_pilares", "processamentos_sapatas",
+                                         "processamentos_blocos", "relatorios_estabilidade", "assinaturas_global")
+                   for k in (getattr(self, nome, None) or {}))
+
+    def _limpar_resultados_da_sessao(self, e) -> bool:
+        """LE.1 (Eng. Rodrigo, 16/12/2026: «ainda ficam resquícios de relatórios»): tudo o que o processamento do
+        edifício deixou fora do modelo: o global da sessão (relatórios, pasta Grelha e Pilares «em dia»), os
+        processamentos de cada grupo, a estabilidade, os cálculos de muros, cortinas e sapatas, as memórias guardadas
+        ao lado do projeto («.resultados») e as grelhas do último global guardadas em disco (o «Gerar detalhamento»
+        pede o Processar de novo). Devolve se havia algo."""
+        from estructo import limpeza as lp
+        from estructo.analitico import memoria_grelhas as mg
+        havia = self._resultados_na_sessao(e)
+        ids = {e.id} | {p.id for p in e.pavimentos}
+        for nome in ("processamentos_vigas", "processamentos_pilares", "processamentos_sapatas",
+                     "processamentos_blocos", "relatorios_estabilidade", "assinaturas_global"):
+            guardados = getattr(self, nome, None)
+            if isinstance(guardados, dict):
+                for chave in [k for k in guardados if k in ids]:
+                    del guardados[chave]
+        guardado = getattr(self, "resultado_global", None)
+        if guardado and guardado[0] == e.id:
+            self.resultado_global = None
+        elementos = {x.id for p in e.pavimentos for campo in ("muros", "cortinas", "sapatas")
+                     for x in getattr(p, campo, None) or ()}
+        for nome in ("_calculos_muro", "_calculos_cortina", "_calculos_sapata"):
+            guardados = getattr(self, nome, None)
+            if isinstance(guardados, dict):
+                for chave in [k for k in guardados if k in elementos]:
+                    havia = True
+                    del guardados[chave]
+        janela = getattr(self, "janela_relatorio_global", None)
+        if janela is not None:
+            if shiboken6.isValid(janela):
+                janela.close()
+            self.janela_relatorio_global = None
+        if self.caminho_projeto and lp.limpar_resultados_salvos(self.caminho_projeto, e.id):
+            havia = True
+        salvos = getattr(self, "_resultados_salvos", None)
+        if isinstance(salvos, dict) and e.id in (salvos.get("edificios") or {}):
+            del salvos["edificios"][e.id]
+        try:
+            mg.esquecer(e, self.projeto.criterios)
+        except OSError:                                   # cache em disco: sem ele, nada a esquecer
+            pass
+        self.__dict__.pop("_miniaturas_resultado", None)    # miniaturas da grelha e das folhas eram do global
+        self.lista_processamento.clear()
+        if self.central_edificio_id == e.id:             # a Central se refaz só com as listas do modelo
+            self.central_edificio_id = None
+        self.atualizar_central(mostrar=False)
+        return havia
 
     def _comando_em_construcao(self, id_comando: str) -> None:
         rotulo = self.registro.obter(id_comando).rotulo

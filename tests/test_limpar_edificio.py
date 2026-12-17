@@ -257,6 +257,15 @@ def test_processar_gerar_e_limpar_nao_deixa_nada(tmp_path, monkeypatch):
     shutil.copyfile(Path(__file__).resolve().parents[1] / "exemplos" / "Edificio-exemplo-3D.estr", caminho)
     projeto = arq.abrir(caminho)
     e = projeto.edificios[0]
+    # a janela sem diálogos troca métodos das classes (andamento, Gerar detalhamento, carga da vista 3D): o
+    # monkeypatch guarda os originais e os devolve no fim, senão os testes seguintes do mesmo processo ficam sem a
+    # vista 3D (os marcadores da consistência no 3D voltavam vazios na main, depois do #1764)
+    from estructo_ui.janelas import andamento as ja
+    from estructo_ui.janelas import gerar_detalhamento as gd
+    from estructo_ui.vista3d import widget as w3d
+    for classe, nome in ((ja.JanelaAndamento, "exec"), (gd.JanelaGerarDetalhamento, "exec"),
+                         (w3d.Vista3D, "carregar")):
+        monkeypatch.setattr(classe, nome, getattr(classe, nome))
     j = eo.janela_sem_dialogos(projeto, e)
     j.definir_projeto(projeto, str(caminho))
     j._edificio_de_trabalho = lambda: e

@@ -94,8 +94,25 @@ def test_criador_chama_o_smartrebar_para_cada_ferro(pacote):
     marcas = [v for k, op, *v in [(x[0], x[1], *x[2:]) for x in log if len(x) == 3] if k == "rebar.mark"]
     assert sorted(x[0] for x in marcas) == sorted(f["marca"] for f in pacote["ferros"])
     linhas = [x for x in log if x[0] == "rebar.RebarLine"]
-    assert len(linhas) == len(pacote["ferros"])
+    assert len(linhas) == len(pacote["ferros"])                             # uma linha por lugar do ferro
+    assert ("rebar.multiplier", "=", 1) in log
     assert any(x[0] == "rebar.RebarDistrAdd" for x in log)                  # a faixa dos estribos
     assert ("rebar.straightBarMainLength", "=", 1024.0) in log
     assert any(x[0] == "dwg.draw.Text" and x[1][-1] == "Corte A" for x in log)
     assert m.nivel_da_camada("N223-Barras") == 223 and m.nivel_da_camada("0") == m.NIVEL_PADRAO
+
+
+def test_mesma_posicao_vira_um_ferro_e_o_grupo_leva_o_multiplicador():
+    """Na VPROT101=VPROT102 (2X) do primeiro teste, todo ferro saiu com multiplicador 1; e a mesma posição em dois
+    lugares saía como dois ferros inteligentes. Agora: um ferro por posição, com uma linha por lugar, a quantidade
+    somada e o multiplicador do grupo."""
+    m = _criador()
+    reto = {"reto": 500.0, "dobra_esq": 0.0, "dobra_dir": 0.0, "lado_esq": 0, "lado_dir": 0, "inicio": [0.0, 0.0]}
+    f1 = {"marca": 1, "tipo": "reto", "bitola": 10.0, "quantidade": 2, "pontos": [[0, 0], [500, 0]], "reto": reto}
+    f2 = {**f1, "quantidade": 3, "pontos": [[600, 0], [1100, 0]], "reto": {**reto, "inicio": [600.0, 0.0]}}
+    log: list = []
+    T = NS(SmartRebar=lambda dwg: _Gravador("rebar", log))
+    m.Criador(T, _Gravador("dwg", log), {"multiplicador": 2, "ferros": [f1, f2]}).tudo()
+    assert [x for x in log if x[0] == "rebar.mark"] == [("rebar.mark", "=", 1)]           # um ferro só
+    assert ("rebar.quantity", "=", 5) in log and ("rebar.multiplier", "=", 2) in log
+    assert [x[1][:2] for x in log if x[0] == "rebar.RebarLine"] == [(0.0, 0.0), (600.0, 0.0)]

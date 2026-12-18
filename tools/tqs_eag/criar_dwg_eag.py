@@ -110,80 +110,105 @@ class Criador:
                 self.falhas.append(f"{e.get('t')} em {e.get('camada')}: {erro}")
 
     # ------------------------------------------------------------------ ferros inteligentes
-    def _comum(self, r, f: dict) -> None:
+    def _comum(self, r, fs: list) -> None:
+        """Posição, bitola e cobrimento; a quantidade da posição é a soma das vezes em que ela aparece no detalhe
+        (o mesmo N em dois trechos, ou em duas faixas), e o multiplicador é o do grupo igualado («V1=V2», 2X)."""
+        f = fs[0]
         r.mark = int(f["marca"])
-        r.quantity = int(f["quantidade"]) * max(1, int(f.get("grupos", 1)))
+        r.quantity = sum(int((x.get("faixa") or {}).get("quantidade") or x["quantidade"])
+                         * max(1, int(x.get("grupos", 1))) for x in fs)
+        r.multiplier = int(self.p.get("multiplicador", 1) or 1)
         r.diameter = float(f["bitola"])
         r.cover = self.cob
 
-    def reto(self, f: dict) -> None:
-        T, g = self.T, f["reto"]
+    def reto(self, fs: list) -> None:
+        T, g = self.T, fs[0]["reto"]
         r = T.SmartRebar(self.dwg)
         r.type = _c(T, "ICPFRT", 0)
-        self._comum(r, f)
+        self._comum(r, fs)
         r.straightBarMainLength = g["reto"]
         r.straightBarLeftLength = g["dobra_esq"]
         r.straightBarRightLength = g["dobra_dir"]
         # dobras para cima: barra de baixo (positiva); para baixo: de cima (negativa)
         lado = g["lado_esq"] or g["lado_dir"]
         r.straightBarZone = _c(T, "ICPNEG", 1) if lado < 0 else _c(T, "ICPPOS", 0)
-        x, y = g["inicio"]
-        r.RebarLine(x, y, 0.0, 1.0, 1, 1, 1, 0, NIVEL_FERROS, -1, -1)
+        for k, f in enumerate(fs):                    # uma linha por lugar em que a posição aparece
+            x, y = f["reto"]["inicio"]
+            r.RebarLine(x, y, 0.0, 1.0, 1 if k == 0 else 0, 1 if k == 0 else 0, 1, 0, NIVEL_FERROS, -1, -1)
 
-    def estribo(self, f: dict) -> None:
-        T = self.T
-        xs = [p[0] for p in f["pontos"]]
-        ys = [p[1] for p in f["pontos"]]
+    def estribo(self, fs: list) -> None:
+        T, f = self.T, fs[0]
         bit = float(f["bitola"]) / 10.0
         r = T.SmartRebar(self.dwg)
         r.type = _c(T, "ICPSTR", 2)
-        self._comum(r, f)
+        self._comum(r, fs)
         r.stirrupType = _c(T, "ICPENR", 0)
         r.stirrupLegs = _c(T, "ICPNR2", 0)
+        xs = [p[0] for p in f["pontos"]]
+        ys = [p[1] for p in f["pontos"]]
         # o eixo do estribo no corte → a seção da viga (medida externa do estribo + 2 cobrimentos)
         r.stirrupSectionWidth = round(max(xs) - min(xs) + bit + 2 * self.cob, 1)
         r.stirrupSectionHeight = round(max(ys) - min(ys) + bit + 2 * self.cob, 1)
-        fx = f.get("faixa")
-        if fx:
-            r.spacing = fx["espacamento"]
-        r.RebarLine(min(xs) - bit / 2 - self.cob, min(ys) - bit / 2 - self.cob, 0.0, 1.0, 1, 1, 1, 0,
-                    NIVEL_FERROS, -1, -1)
-        if fx:
+        faixas = [x["faixa"] for x in fs if x.get("faixa")]
+        if faixas:
+            r.spacing = faixas[0]["espacamento"]
+        for k, x in enumerate(fs):                    # o estribo em cada corte em que aparece
+            xs = [p[0] for p in x["pontos"]]
+            ys = [p[1] for p in x["pontos"]]
+            r.RebarLine(min(xs) - bit / 2 - self.cob, min(ys) - bit / 2 - self.cob, 0.0, 1.0, 1 if k == 0 else 0,
+                        1 if k == 0 else 0, 1, 0, NIVEL_FERROS, -1, -1)
+        for fx in faixas:                             # uma faixa por trecho; a quantidade é a soma das faixas
             (x1, y1), (x2, y2) = fx["p0"], fx["p1"]
             r.RebarDistrAdd(_c(T, "ICPE1P", 1), 0.0, x1, y1, x2, y2, x1, y1 - 30.0, 1, 1, 1, 1, 1,
                             _c(T, "ICPCENTR_CENTRAD", 0), _c(T, "ICPQUEBR_SEMQUEBRA", 0), "", 0, 0, 1, 1, 0,
                             fx["espacamento"], 1.0)
 
-    def generico(self, f: dict) -> None:
+    def generico(self, fs: list) -> None:
         T = self.T
-        x0, y0 = f["pontos"][0]
         r = T.SmartRebar(self.dwg)
         r.type = _c(T, "ICPFGN", 1)
-        self._comum(r, f)
-        for x, y in f["pontos"]:
+        self._comum(r, fs)
+        x0, y0 = fs[0]["pontos"][0]
+        for x, y in fs[0]["pontos"]:
             r.GenRebarPoint(x - x0, y - y0, 0.0, 0, 1, 0)
-        r.RebarLine(x0, y0, 0.0, 1.0, 1, 1, 1, 0, NIVEL_FERROS, -1, -1)
+        for k, f in enumerate(fs):
+            x, y = f["pontos"][0]
+            r.RebarLine(x, y, 0.0, 1.0, 1 if k == 0 else 0, 1 if k == 0 else 0, 1, 0, NIVEL_FERROS, -1, -1)
 
-    def ferro(self, f: dict) -> None:
+    def ferro(self, fs: list) -> None:
+        """Um ferro inteligente para a posição: `fs` são os ferros do detalhe com o mesmo N e a mesma forma."""
+        f = fs[0]
         try:
             if f.get("reto"):
-                self.reto(f)
+                self.reto(fs)
             elif f.get("tipo") == "estribo" and not f.get("fechada") and len(f["pontos"]) >= 4:
-                self.estribo(f)
+                self.estribo(fs)
             else:
-                self.generico(f)
+                self.generico(fs)
         except Exception as erro:                      # noqa: BLE001 (o ferro sai como polilinha, avisado)
             self.falhas.append(f"N{f.get('marca')}: ferro inteligente não criado ({erro}); saiu como polilinha")
-            self.entidade({"t": "poli", "camada": f"N{NIVEL_FERROS}", "p": f["pontos"], "fechada": f.get("fechada")})
+            for x in fs:
+                self.entidade({"t": "poli", "camada": f"N{NIVEL_FERROS}", "p": x["pontos"],
+                               "fechada": x.get("fechada")})
+
+    def posicoes(self) -> list[list]:
+        """Os ferros do pacote juntos por posição: mesmo N, tipo, bitola e (no reto) a mesma forma."""
+        grupos: dict = {}
+        for f in self.p.get("ferros", []):
+            r = f.get("reto") or {}
+            forma = (r.get("reto"), r.get("dobra_esq"), r.get("dobra_dir")) if r else None
+            grupos.setdefault((f["marca"], f["tipo"], f["bitola"], forma), []).append(f)
+        return list(grupos.values())
 
     def tudo(self, so_desenho: bool = False) -> list[str]:
         self.desenho()
-        for f in self.p.get("ferros", []):
-            if so_desenho:
+        if so_desenho:
+            for f in self.p.get("ferros", []):
                 self.entidade({"t": "poli", "camada": f"N{NIVEL_FERROS}", "p": f["pontos"],
                                "fechada": f.get("fechada")})
-            else:
-                self.ferro(f)
+        else:
+            for fs in self.posicoes():
+                self.ferro(fs)
         return self.falhas
 
 

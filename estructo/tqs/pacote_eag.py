@@ -172,7 +172,8 @@ def pacote(doc, criterios=None, tabelas=None) -> dict:
     camadas = {c.dxf.name: abs(int(c.color)) for c in dxf.layers}
     ferros = sorted((_ferro(o, k) for o in no_papel.objetos if o.ferro is not None),
                     key=lambda f: (f["marca"], f["id"]))
-    return {"versao": VERSAO, "nome": doc.nome, "escala": int(doc.escala), "unidade": "cm", "camadas": camadas,
+    return {"versao": VERSAO, "nome": doc.nome, "escala": int(doc.escala), "unidade": "cm",
+            "multiplicador": int(getattr(doc, "multiplicador", 1) or 1), "camadas": camadas,
             "entidades": entidades, "ferros": ferros}
 
 

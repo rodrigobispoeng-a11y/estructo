@@ -80,3 +80,29 @@ def test_opcao_desligada_volta_a_passiva_calculada():
     vp = proc.vigas[v.id]
     assert vp.erro is None and not any("D-1764" in a for a in vp.avisos)
     assert 25.0 not in {b.phi for b in vp.armacao.barras if b.qtd == 4}
+
+
+def test_igualadas_no_tqs_saem_no_detalhe_da_primeira():
+    """Duas protendidas iguais em geometria, com cargas diferentes (o VigaCalc dá cabos diferentes a cada uma), igualadas
+    no TQS: saem num detalhe só «V1=V2», com a tarja na segunda e o aviso de que o detalhe próprio difere."""
+    from estructo.aplicacoes import vigas_do_modelo as vm
+    from estructo.modelo import elementos as el
+    from test_grelha_pavimento import _pilar
+    proj, ed, ter, v = _caso()
+    fund = ed.pavimentos[0]
+    _pilar(ed, "P3", 0.0, 5.0, fund, fund, b=0.30, h=0.30)
+    _pilar(ed, "P4", 10.0, 5.0, fund, fund, b=0.30, h=0.30)
+    w = el.Viga("V2", b=0.25, h=0.70, pontos=[(0.0, 5.0), (10.0, 5.0)], protensao="Viga protendida",
+                sem_peso_proprio=True)
+    w.cargas.append(el.CargaAplicada(valor=22.0, descricao="laje"))
+    w.cargas.append(el.CargaAplicada(natureza="Variável", valor=10.0, descricao="uso"))
+    ter.vigas.append(w)
+    v.titulo_tqs, w.titulo_tqs = "VPROT1", "VPROT2"
+    v.armadura_tqs = _desenho(["VPROT1", "VPROT2"])
+    w.armadura_tqs = {"arquivo": "velho.DWG", "ferros": [_reto(1, 2, 12.5, 1030.0, False)]}
+    v.igualado = w.igualado = v.id
+    docs, avisos = vm.documentos(proj, ed)
+    nomes = sorted(d.nome for d in docs)
+    assert any("=" in n for n in nomes), nomes
+    assert any("V2: igualada no TQS; sai no detalhe da primeira" in a for a in avisos)
+    assert not any("não tem mais o mesmo detalhe" in a for a in avisos)

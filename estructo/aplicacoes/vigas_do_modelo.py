@@ -229,8 +229,16 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -
             cabeca = (viga.igualado if viga is not None else "") or proprio_id
             if cabeca != proprio_id:
                 vc, dc = por_id.get(cabeca, (None, None))
-                if vc is None or (dtl.assinatura_documento(dc, vc.nome, apoios)
-                                  != dtl.assinatura_documento(proprios[id(vp)], vp.nome, apoios)):
+                if vc is not None and getattr(vp, "igualada_no_tqs", False):
+                    # D-1764 (Eng. Rodrigo, 18/12/2026): a protendida igualada no TQS («detalhamento fora do projeto»)
+                    # sai no detalhe da primeira, com a passiva do desenho do grupo e o cabo da primeira, mesmo que
+                    # os números do cálculo de cada uma (perdas, alongamentos) mudem o desenho próprio
+                    if (dtl.assinatura_documento(dc, vc.nome, apoios)
+                            != dtl.assinatura_documento(proprios[id(vp)], vp.nome, apoios)):
+                        avisos.append(f"{pav.nome} {vp.nome}: igualada no TQS; sai no detalhe da primeira do grupo, "
+                                      "embora o detalhe próprio difira (confira cabos e protensão, D-1764)")
+                elif vc is None or (dtl.assinatura_documento(dc, vc.nome, apoios)
+                                    != dtl.assinatura_documento(proprios[id(vp)], vp.nome, apoios)):
                     avisos.append(f"{pav.nome} {vp.nome}: igualada, mas não tem mais o mesmo detalhe da primeira do "
                                   "grupo; sai no detalhe próprio")
                     cabeca = proprio_id

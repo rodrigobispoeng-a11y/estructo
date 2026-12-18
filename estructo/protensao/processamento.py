@@ -426,7 +426,9 @@ def _passiva_do_tqs(pav, viga, vp) -> None:
         vp.avisos.append(f"passiva do TQS não importada ({str(erro)[:120]}); fica a passiva calculada (D-1764)")
         return
     vp.armacao = arm
-    origem = "da primeira do grupo igualado" if dados is not getattr(viga, "armadura_tqs", None) else "da viga"
+    do_grupo = dados is not getattr(viga, "armadura_tqs", None)
+    vp.igualada_no_tqs = do_grupo           # D-1764: sai no detalhe da primeira (`vigas_do_modelo.documentos`)
+    origem = "da primeira do grupo igualado" if do_grupo else "da viga"
     vp.avisos.append(f"passiva pelo desenho do TQS {origem} ({dados.get('arquivo') or 'DWG'}), D-1764")
 
 

@@ -1,0 +1,101 @@
+"""D-1765 (OBRA-14, Eng. Rodrigo, 18/12/2026): detalhe do Estructo → pacote neutro → DWG do TQS com ferros
+inteligentes (EAG). Aqui: o pacote (desenho em cm sem os ferros e os textos deles, ferros com a forma do ferro reto do
+TQS) e o criador do DWG contra um `TQSDwg` falso que grava as chamadas (o pacote do TQS só existe na máquina do TQS)."""
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+import pytest
+
+from estructo.protensao import desenho as pdes
+from estructo.protensao import processamento as pp
+from estructo.tqs import pacote_eag as pe
+from estructo.vigas import processamento as pr
+
+from test_protensao_w1_processamento import _caso
+
+RAIZ = Path(__file__).resolve().parents[1]
+
+
+def _criador():
+    spec = importlib.util.spec_from_file_location("criar_dwg_eag", RAIZ / "tools" / "tqs_eag" / "criar_dwg_eag.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+@pytest.fixture(scope="module")
+def pacote():
+    proj, ed, ter, v = _caso()
+    proc = pr.resolver_grelha(proj, ed, ter.id)
+    pp.processar_protendidas(proj, ed, proc)
+    return pe.pacote(pdes.documento(proc.vigas[v.id], v, "V1"))
+
+
+def test_reto_de_dobras():
+    # 12 cm para baixo, 1024 cm reto, 12 cm para baixo (negativo); e na ordem inversa dá o mesmo
+    pts = [[-12, 255.5], [-12, 267.5], [1012, 267.5], [1012, 255.5]]
+    r = pe.reto_de_dobras(pts)
+    assert r == {"reto": 1024.0, "dobra_esq": 12.0, "dobra_dir": 12.0, "lado_esq": -1, "lado_dir": -1,
+                 "inicio": [-12.0, 267.5]}
+    assert pe.reto_de_dobras(list(reversed(pts))) == r
+    assert pe.reto_de_dobras([[0, 0], [10, 0]])["reto"] == 10.0
+    assert pe.reto_de_dobras([[0, 0], [10, 0], [20, 5]]) is None            # dobra inclinada: genérico
+
+
+def test_pacote_sem_os_ferros_e_os_textos_deles(pacote):
+    json.dumps(pacote)
+    assert pacote["unidade"] == "cm" and pacote["escala"] == 50
+    marcas = [f["marca"] for f in pacote["ferros"]]
+    assert marcas == sorted(marcas) and len(marcas) == len(set(marcas)) >= 3
+    textos = [e["texto"] for e in pacote["entidades"] if e["t"] == "texto"]
+    # a chamada do ferro na elevação («N1», «C=1048», as medidas do trecho reto) sai: o ferro do TQS escreve a dele
+    assert not any(t.startswith("C=") or t in {f"N{m}" for m in marcas} for t in textos), textos
+    # o que não é do ferro fica: apoios, corte e título
+    assert {"P1", "P2", "V1", "Corte A"} <= set(textos)
+    retos = [f for f in pacote["ferros"] if f.get("reto")]
+    assert retos and all(f["reto"]["reto"] > 1000 for f in retos)          # cm (viga de 10 m)
+    (est,) = [f for f in pacote["ferros"] if f["tipo"] == "estribo"]
+    assert est["faixa"]["espacamento"] > 1 and est["faixa"]["p1"][0] - est["faixa"]["p0"][0] > 900
+
+
+def test_nome_de_arquivo():
+    assert pe.nome_de_arquivo("VPROT101=VPROT102") == "VPROT101-VPROT102"
+    assert pe.nome_de_arquivo("V1/2") == "V1-2"
+
+
+class _Gravador:
+    def __init__(self, nome, log):
+        self._nome, self._log = nome, log
+
+    def __getattr__(self, nome):
+        return _Gravador(f"{self._nome}.{nome}", self._log)
+
+    def __setattr__(self, nome, valor):
+        if nome.startswith("_"):
+            return object.__setattr__(self, nome, valor)
+        self._log.append((f"{self._nome}.{nome}", "=", valor))
+
+    def __call__(self, *a):
+        self._log.append((self._nome, a))
+        return False
+
+
+def test_criador_chama_o_smartrebar_para_cada_ferro(pacote):
+    m = _criador()
+    log: list = []
+    T = NS(SmartRebar=lambda dwg: _Gravador("rebar", log), ICPFRT=0, ICPSTR=2, ICPFGN=1, ICPPOS=0, ICPNEG=1)
+    dwg = _Gravador("dwg", log)
+    falhas = m.Criador(T, dwg, pacote, 2.5, log=lambda *_: None).tudo()
+    assert falhas == []
+    marcas = [v for k, op, *v in [(x[0], x[1], *x[2:]) for x in log if len(x) == 3] if k == "rebar.mark"]
+    assert sorted(x[0] for x in marcas) == sorted(f["marca"] for f in pacote["ferros"])
+    linhas = [x for x in log if x[0] == "rebar.RebarLine"]
+    assert len(linhas) == len(pacote["ferros"])
+    assert any(x[0] == "rebar.RebarDistrAdd" for x in log)                  # a faixa dos estribos
+    assert ("rebar.straightBarMainLength", "=", 1024.0) in log
+    assert any(x[0] == "dwg.draw.Text" and x[1][-1] == "Corte A" for x in log)
+    assert m.nivel_da_camada("N223-Barras") == 223 and m.nivel_da_camada("0") == m.NIVEL_PADRAO

@@ -115,9 +115,10 @@ class Criador:
         (o mesmo N em dois trechos, ou em duas faixas), e o multiplicador é o do grupo igualado («V1=V2», 2X)."""
         f = fs[0]
         r.mark = int(f["marca"])
-        estribo = f.get("tipo") == "estribo"            # no estribo, os grupos são os ramos (4 ramos no TQS)
-        r.quantity = sum(int((x.get("faixa") or {}).get("quantidade") or x["quantidade"])
-                         * (1 if estribo else max(1, int(x.get("grupos", 1)))) for x in fs)
+        if f.get("tipo") == "estribo":                # seções (o estribo duplo é um de 4 ramos no TQS)
+            r.quantity = sum(self.secoes(x["faixa"])[1] if x.get("faixa") else int(x["quantidade"]) for x in fs)
+        else:
+            r.quantity = sum(int(x["quantidade"]) * max(1, int(x.get("grupos", 1))) for x in fs)
         r.multiplier = int(self.p.get("multiplicador", 1) or 1)
         r.diameter = float(f["bitola"])
         r.cover = self.cob
@@ -145,7 +146,8 @@ class Criador:
         self._comum(r, fs)
         r.stirrupType = _c(T, "ICPENR", 0)
         # estribo duplo do detalhe («2x100 N10», dois estribos entrelaçados por seção, D-406/D-1011) = 4 ramos no TQS
-        ramos = {2: "ICPNR4", 3: "ICPNR6"}.get(max(1, int(f.get("grupos", 1))), "ICPNR2")
+        duplo = max([max(1, int(f.get("grupos", 1)))] + [self.secoes(x["faixa"])[2] for x in fs if x.get("faixa")])
+        ramos = {2: "ICPNR4", 3: "ICPNR6"}.get(duplo, "ICPNR2")
         r.stirrupLegs = _c(T, ramos, {"ICPNR2": 0, "ICPNR4": 1, "ICPNR6": 2}[ramos])
         xs = [p[0] for p in f["pontos"]]
         ys = [p[1] for p in f["pontos"]]
@@ -166,14 +168,23 @@ class Criador:
                             _c(T, "ICPCENTR_CENTRAD", 0), _c(T, "ICPQUEBR_SEMQUEBRA", 0), "", 0, 0, 1, 1, 0,
                             fx["espacamento"], 1.0)
 
-    def contagem(self, fx: dict) -> int:
-        """Como o TQS conta os estribos da faixa, para dar a quantidade do detalhe do Estructo: n = ⌈L/s⌉ espaçamentos;
-        a faixa do detalhe com n + 1 → «espaçamentos + 1», com n − 1 → «espaçamentos − 1», senão «espaçamentos»."""
+    @staticmethod
+    def secoes(fx: dict) -> tuple[int, int, int]:
+        """(n, seções, estribos por seção) da faixa: n = ⌈L/s⌉ espaçamentos; a quantidade do detalhe conta as peças, e
+        o estribo duplo («2x100», dois estribos entrelaçados por seção, D-406) tem o dobro de n ± 1 peças."""
         import math
-        T = self.T
         (x1, y1), (x2, y2) = fx["p0"], fx["p1"]
         n = math.ceil(math.hypot(x2 - x1, y2 - y1) / fx["espacamento"] - 1e-6)
-        q = fx.get("quantidade")
+        q = int(fx.get("quantidade") or 0)
+        if q and q % 2 == 0 and q // 2 in (n - 1, n, n + 1) and q not in (n - 1, n, n + 1):
+            return n, q // 2, 2
+        return n, q, 1
+
+    def contagem(self, fx: dict) -> int:
+        """Como o TQS conta os estribos da faixa, para dar as seções do detalhe do Estructo: n + 1 seções →
+        «espaçamentos + 1», n − 1 → «espaçamentos − 1», senão «espaçamentos»."""
+        T = self.T
+        n, q, _k = self.secoes(fx)
         if q == n + 1:
             return _c(T, "ICPE1P", 1)
         if q == n - 1:

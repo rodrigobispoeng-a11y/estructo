@@ -134,3 +134,17 @@ def test_estribo_duplo_vira_4_ramos_e_a_contagem_da_faixa_e_a_do_detalhe():
     (faixa,) = [x for x in log if x[0] == "rebar.RebarDistrAdd"]
     assert faixa[1][0] == 0                                          # «espaçamentos»: 17
     assert c.contagem({**est["faixa"], "quantidade": 18}) == 1 and c.contagem({**est["faixa"], "quantidade": 16}) == 2
+
+
+def test_estribo_duplo_reconhecido_pela_quantidade_da_faixa():
+    """Rodada 3 (VPROT103 N5): o pacote não marca o estribo duplo; a faixa de 100 cm c/15 tem 14 peças = 2 × 7 seções
+    (⌈100/15⌉ = 7). Sai um estribo de 4 ramos com 7 seções, contagem «espaçamentos»."""
+    m = _criador()
+    est = {"marca": 5, "tipo": "estribo", "bitola": 8.0, "quantidade": 1, "grupos": 1,
+           "pontos": [[0, 0], [40, 0], [40, 70], [0, 70], [0, 5]],
+           "faixa": {"p0": [0, 100], "p1": [100, 100], "espacamento": 15.0, "quantidade": 14}}
+    log: list = []
+    T = NS(SmartRebar=lambda dwg: _Gravador("rebar", log), ICPNR2=0, ICPNR4=1, ICPESP=0, ICPE1P=1, ICPE1M=2)
+    m.Criador(T, _Gravador("dwg", log), {"ferros": [est]}).tudo()
+    assert ("rebar.stirrupLegs", "=", 1) in log and ("rebar.quantity", "=", 7) in log
+    assert m.Criador.secoes({**est["faixa"], "quantidade": 8}) == (7, 8, 1)          # simples: 7 + 1

@@ -377,11 +377,57 @@ def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=No
             # concreto armado (bitola de flexão por seção, barras por face, folga para menos barras); antes saía com os
             # padrões da armação (Ø16 em 4 camadas de 2 barras no apoio da VP201, onde Ø20 dá menos camadas)
             vp.armacao = am.armar_viga(vp.dimensionamento, pv.parametros_armacao(projeto, edificio, v))
+            if passiva_do_tqs(projeto, edificio, pav, v):
+                _passiva_do_tqs(pav, v, vp)
         except (ErroProtendida, en.ErroEntradaViga, lt.ErroLeitura, dm.ErroDimensionamento, ValueError) as erro:
             vp.erro = str(erro)
             continue
         vp.avisos += list(vp.protensao.avisos) + list(vp.dimensionamento.avisos)
         vp.avisos += list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
+
+
+def passiva_do_tqs(projeto, edificio, pavimento=None, viga=None) -> bool:
+    """Critério «Protensão: passiva das vigas protendidas pelo desenho do TQS» (D-1764), por viga."""
+    from estructo import criterios as cr
+    crit = getattr(projeto, "criterios", ()) or ()
+    return bool(cr.valor_efetivo("protensao_passiva_do_tqs", crit, getattr(edificio, "norma", ""),
+                                 edificio=getattr(edificio, "id", None), pavimento=getattr(pavimento, "id", None),
+                                 elemento=getattr(viga, "id", None)).valor)
+
+
+def armadura_tqs_da_protendida(pav, viga) -> dict | None:
+    """D-1764 (OBRA-14, Eng. Rodrigo, 18/12/2026: «manter as armaduras passivas detalhadas do TQS»): a armadura do
+    desenho do TQS que vale para a passiva da protendida. A igualada no TQS (D-1762, `igualado` = a primeira do grupo)
+    usa o desenho da primeira, que traz o título do grupo «Va=Vb» com ela; o desenho próprio da igualada é anterior à
+    igualação. Sem desenho do TQS: None (a passiva sai do cálculo, decisão de 10/12/2026)."""
+    cabeca_id = getattr(viga, "igualado", "") or ""
+    if cabeca_id and cabeca_id != viga.id:
+        cabeca = next((x for x in pav.vigas if x.id == cabeca_id), None)
+        dados = getattr(cabeca, "armadura_tqs", None) or {}
+        nomes = {n.upper() for n in (dados.get("iguais") or [])}
+        if nomes & ({viga.nome.upper(), (getattr(viga, "titulo_tqs", "") or "").upper()} - {""}):
+            return dados
+    return getattr(viga, "armadura_tqs", None) or None
+
+
+def _passiva_do_tqs(pav, viga, vp) -> None:
+    """D-1764: a passiva da protendida com as posições do desenho do TQS (`tqs.armadura_vigas.armacao_importada`, a
+    mesma do T.5N2 das vigas de concreto armado) no lugar da armada pelo cálculo. O dimensionamento da passiva do
+    VigaCalc continua: a cobertura (`armacao.cobertura`) confere o desenho do TQS contra ele e avisa o que faltar."""
+    from estructo.tqs.armadura_vigas import armacao_importada
+    from estructo.vigas import armacao as am
+    dados = armadura_tqs_da_protendida(pav, viga)
+    if not dados:
+        return
+    pv = vp.dimensionamento.parametros
+    try:
+        arm = armacao_importada(vp.entrada, dados, am.ACO_TABELA.get(pv.fyk, "50A"), pv.cobrimento * am.CM)
+    except (ValueError, KeyError) as erro:        # desenho que não monta: fica a passiva calculada, avisada
+        vp.avisos.append(f"passiva do TQS não importada ({str(erro)[:120]}); fica a passiva calculada (D-1764)")
+        return
+    vp.armacao = arm
+    origem = "da primeira do grupo igualado" if dados is not getattr(viga, "armadura_tqs", None) else "da viga"
+    vp.avisos.append(f"passiva pelo desenho do TQS {origem} ({dados.get('arquivo') or 'DWG'}), D-1764")
 
 
 def n_cordoalhas(prot: ProtensaoDaViga) -> int:

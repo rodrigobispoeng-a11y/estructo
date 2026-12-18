@@ -122,3 +122,20 @@ def test_tipo_de_linha_no_dxf_da_vista():
     sf._tipos_de_linha(origem, doc)
     tipos = sorted((e.dxf.get("linetype", "BYLAYER")) for e in origem.modelspace().query("LINE LWPOLYLINE"))
     assert tipos == ["BYLAYER", sf.LINHA_TRACEJADA]
+
+
+def test_multiplicador_depois_do_nome_longo_medido_na_romans():
+    """18/12/2026 (OBRA-14): «VPROT209=VPROT210» saía com o «2X» por cima do fim do nome; o multiplicador começa depois
+    da largura do nome na Romans, mais a folga."""
+    from estructo.aplicacoes.indicacoes import marcar_multiplicador
+    from estructo.desenho import documento as dd
+    from estructo.desenho.fonte_romans import largura_do_texto
+    from estructo.modelo.elementos import DesenhoPlanta
+    nome = "VPROT209=VPROT210"
+    doc = dd.DocumentoDesenho(nome=nome, escala=50, niveis=[dd.NivelDesenho(5, "Título")])
+    doc.objetos.append(dd.ObjetoDesenho(nivel=5, anotacao=DesenhoPlanta(tipo="Texto", pontos=[(0.0, 0.0)], texto=nome,
+                                                                       altura_texto=3.5)))
+    assert marcar_multiplicador(doc, 2)
+    mult = doc.objetos[-1].anotacao
+    fim_do_nome = largura_do_texto(nome, 3.5) * 50 / 1000.0
+    assert mult.texto == "2X" and mult.pontos[0][0] > fim_do_nome + 3.5 * 50 / 1000.0

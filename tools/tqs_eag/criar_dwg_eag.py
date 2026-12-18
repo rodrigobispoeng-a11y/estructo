@@ -115,8 +115,9 @@ class Criador:
         (o mesmo N em dois trechos, ou em duas faixas), e o multiplicador é o do grupo igualado («V1=V2», 2X)."""
         f = fs[0]
         r.mark = int(f["marca"])
+        estribo = f.get("tipo") == "estribo"            # no estribo, os grupos são os ramos (4 ramos no TQS)
         r.quantity = sum(int((x.get("faixa") or {}).get("quantidade") or x["quantidade"])
-                         * max(1, int(x.get("grupos", 1))) for x in fs)
+                         * (1 if estribo else max(1, int(x.get("grupos", 1)))) for x in fs)
         r.multiplier = int(self.p.get("multiplicador", 1) or 1)
         r.diameter = float(f["bitola"])
         r.cover = self.cob
@@ -143,7 +144,9 @@ class Criador:
         r.type = _c(T, "ICPSTR", 2)
         self._comum(r, fs)
         r.stirrupType = _c(T, "ICPENR", 0)
-        r.stirrupLegs = _c(T, "ICPNR2", 0)
+        # estribo duplo do detalhe («2x100 N10», dois estribos entrelaçados por seção, D-406/D-1011) = 4 ramos no TQS
+        ramos = {2: "ICPNR4", 3: "ICPNR6"}.get(max(1, int(f.get("grupos", 1))), "ICPNR2")
+        r.stirrupLegs = _c(T, ramos, {"ICPNR2": 0, "ICPNR4": 1, "ICPNR6": 2}[ramos])
         xs = [p[0] for p in f["pontos"]]
         ys = [p[1] for p in f["pontos"]]
         # o eixo do estribo no corte → a seção da viga (medida externa do estribo + 2 cobrimentos)
@@ -159,9 +162,23 @@ class Criador:
                         1 if k == 0 else 0, 1, 0, NIVEL_FERROS, -1, -1)
         for fx in faixas:                             # uma faixa por trecho; a quantidade é a soma das faixas
             (x1, y1), (x2, y2) = fx["p0"], fx["p1"]
-            r.RebarDistrAdd(_c(T, "ICPE1P", 1), 0.0, x1, y1, x2, y2, x1, y1 - 30.0, 1, 1, 1, 1, 1,
+            r.RebarDistrAdd(self.contagem(fx), 0.0, x1, y1, x2, y2, x1, y1 - 30.0, 1, 1, 1, 1, 1,
                             _c(T, "ICPCENTR_CENTRAD", 0), _c(T, "ICPQUEBR_SEMQUEBRA", 0), "", 0, 0, 1, 1, 0,
                             fx["espacamento"], 1.0)
+
+    def contagem(self, fx: dict) -> int:
+        """Como o TQS conta os estribos da faixa, para dar a quantidade do detalhe do Estructo: n = ⌈L/s⌉ espaçamentos;
+        a faixa do detalhe com n + 1 → «espaçamentos + 1», com n − 1 → «espaçamentos − 1», senão «espaçamentos»."""
+        import math
+        T = self.T
+        (x1, y1), (x2, y2) = fx["p0"], fx["p1"]
+        n = math.ceil(math.hypot(x2 - x1, y2 - y1) / fx["espacamento"] - 1e-6)
+        q = fx.get("quantidade")
+        if q == n + 1:
+            return _c(T, "ICPE1P", 1)
+        if q == n - 1:
+            return _c(T, "ICPE1M", 2)
+        return _c(T, "ICPESP", 0)
 
     def generico(self, fs: list) -> None:
         T = self.T
@@ -196,7 +213,7 @@ class Criador:
         grupos: dict = {}
         for f in self.p.get("ferros", []):
             r = f.get("reto") or {}
-            forma = (r.get("reto"), r.get("dobra_esq"), r.get("dobra_dir")) if r else None
+            forma = (r.get("reto"), *sorted((r.get("dobra_esq"), r.get("dobra_dir")))) if r else None
             grupos.setdefault((f["marca"], f["tipo"], f["bitola"], forma), []).append(f)
         return list(grupos.values())
 

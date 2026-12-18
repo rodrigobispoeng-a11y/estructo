@@ -116,3 +116,21 @@ def test_mesma_posicao_vira_um_ferro_e_o_grupo_leva_o_multiplicador():
     assert [x for x in log if x[0] == "rebar.mark"] == [("rebar.mark", "=", 1)]           # um ferro só
     assert ("rebar.quantity", "=", 5) in log and ("rebar.multiplier", "=", 2) in log
     assert [x[1][:2] for x in log if x[0] == "rebar.RebarLine"] == [(0.0, 0.0), (600.0, 0.0)]
+
+
+def test_estribo_duplo_vira_4_ramos_e_a_contagem_da_faixa_e_a_do_detalhe():
+    """VPROT101=VPROT102 N10: «2x100» no detalhe (dois estribos por seção) saía como estribo simples com 103 (cada uma
+    das 3 faixas contava «espaçamentos + 1»). Agora: 4 ramos e o tipo de contagem que dá a quantidade de cada faixa
+    (faixa de 253 cm c/15: ⌈253/15⌉ = 17 espaçamentos; 17 estribos no detalhe → «espaçamentos»; 18 → «+1»)."""
+    m = _criador()
+    est = {"marca": 10, "tipo": "estribo", "bitola": 6.3, "quantidade": 1, "grupos": 2,
+           "pontos": [[0, 0], [40, 0], [40, 70], [0, 70], [0, 5]],
+           "faixa": {"p0": [0, 100], "p1": [253, 100], "espacamento": 15.0, "quantidade": 17}}
+    log: list = []
+    T = NS(SmartRebar=lambda dwg: _Gravador("rebar", log), ICPNR2=0, ICPNR4=1, ICPESP=0, ICPE1P=1, ICPE1M=2)
+    c = m.Criador(T, _Gravador("dwg", log), {"ferros": [est]})
+    c.tudo()
+    assert ("rebar.stirrupLegs", "=", 1) in log and ("rebar.quantity", "=", 17) in log
+    (faixa,) = [x for x in log if x[0] == "rebar.RebarDistrAdd"]
+    assert faixa[1][0] == 0                                          # «espaçamentos»: 17
+    assert c.contagem({**est["faixa"], "quantidade": 18}) == 1 and c.contagem({**est["faixa"], "quantidade": 16}) == 2

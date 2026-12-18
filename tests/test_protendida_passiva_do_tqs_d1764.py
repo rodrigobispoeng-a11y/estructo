@@ -42,6 +42,9 @@ def test_passiva_sai_do_desenho_do_tqs():
     assert _posicoes(vp.armacao) == [("inferior", 4, 25.0), ("superior", 2, 10.0)]
     assert vp.armacao.marcas and sorted(set(vp.armacao.marcas.values())) == [1, 2, 3]   # números do TQS
     assert any("passiva pelo desenho do TQS da viga (00040801.DWG)" in a for a in vp.avisos)
+    # as barras do TQS entram na cobertura (antes «as barras resistem 0,00 kN·m» em toda a viga)
+    assert all(b.mrd_barra > 0 for b in vp.armacao.barras if b.face in ("inferior", "superior"))
+    assert not any("resistem 0,00" in a for a in vp.avisos)
 
 
 def test_sem_desenho_do_tqs_fica_a_passiva_calculada():
@@ -104,5 +107,6 @@ def test_igualadas_no_tqs_saem_no_detalhe_da_primeira():
     docs, avisos = vm.documentos(proj, ed)
     nomes = sorted(d.nome for d in docs)
     assert any("=" in n for n in nomes), nomes
+    assert len(docs) == 1, nomes          # a V2 está «fora do projeto» no TQS: sem a folha própria com a tarja
     assert any("V2: igualada no TQS; sai no detalhe da primeira" in a for a in avisos)
     assert not any("não tem mais o mesmo detalhe" in a for a in avisos)

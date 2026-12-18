@@ -425,11 +425,32 @@ def _passiva_do_tqs(pav, viga, vp) -> None:
     except (ValueError, KeyError) as erro:        # desenho que não monta: fica a passiva calculada, avisada
         vp.avisos.append(f"passiva do TQS não importada ({str(erro)[:120]}); fica a passiva calculada (D-1764)")
         return
+    _mrd_das_importadas(arm, vp.dimensionamento)
     vp.armacao = arm
     do_grupo = dados is not getattr(viga, "armadura_tqs", None)
     vp.igualada_no_tqs = do_grupo           # D-1764: sai no detalhe da primeira (`vigas_do_modelo.documentos`)
     origem = "da primeira do grupo igualado" if do_grupo else "da viga"
     vp.avisos.append(f"passiva pelo desenho do TQS {origem} ({dados.get('arquivo') or 'DWG'}), D-1764")
+
+
+def _mrd_das_importadas(arm, res) -> None:
+    """D-1764: as barras principais do desenho do TQS chegam com `mrd_barra` = 0, e a cobertura (`armacao.descobertos`)
+    e o ELS só contam as barras com `mrd_barra` > 0: sem isto, toda a passiva do TQS «resistia 0,00 kN·m». Cada barra
+    recebe o MRd por barra das n barras dela na face, pela área equivalente em φ_long (`armacao.capacidade`, 17.2.2, e
+    `_cap_equivalente`, D-726); a cobertura recalcula o MRd do ponto pelo arranjo, este valor só marca a barra."""
+    from estructo.vigas import armacao as am
+    from estructo.vigas import parametros as pm
+    cap_fn = am.capacidade(res)
+    phi_l = res.parametros.phi_long
+    for k, b in enumerate(arm.barras):
+        if b.papel != am.PRINCIPAL or b.face not in (am.INFERIOR, am.SUPERIOR) or b.mrd_barra > 0:
+            continue
+        n = b.qtd * pm.area_barra(b.phi) / pm.area_barra(phi_l)
+        cap = am._cap_equivalente(cap_fn, b.face, n, (0, 0.0))
+        nova = replace(b, mrd_barra=(cap / b.qtd) if cap else 1e-3)   # sem arranjo que caiba: só a marca de principal
+        arm.barras[k] = nova
+        if arm.marcas and id(b) in arm.marcas:                   # o número de posição do TQS vai com a barra
+            arm.marcas[id(nova)] = arm.marcas.pop(id(b))
 
 
 def n_cordoalhas(prot: ProtensaoDaViga) -> int:

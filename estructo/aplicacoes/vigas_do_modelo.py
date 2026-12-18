@@ -254,6 +254,8 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -
             marcar_multiplicador(doc)
             feitos.append(doc)
             for vp, _d in membros[1:]:
+                if getattr(vp, "igualada_no_tqs", False):
+                    continue      # D-1764: «detalhamento fora do projeto» no TQS; sai só no título do grupo
                 tarjar(proprios[id(vp)], nome)
                 feitos.append(proprios[id(vp)])
         docs += sorted(feitos + impossiveis.get(pav.id, []), key=lambda d: chave_natural(d.nome)) + tipicos

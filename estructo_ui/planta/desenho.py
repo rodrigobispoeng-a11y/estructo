@@ -125,6 +125,12 @@ class DesenhoPlantaMixin:
         fixas = self._cores_fixas
         return fixas if fixas is not None else _CORES[self.fundo_e_escuro()]
 
+    def cor_do_marcador(self) -> str:
+        """IU.F136 (19/12/2026, o 1º movimento depois de um comando): a cor do marcador (snap, prévia, leitura do
+        cursor) é de apoio da tela, a mesma de `cores["marcador"]`, que fora do redesenho refazia o esquema inteiro a
+        cada leitura (1–4 ms, até 6 leituras por movimento do mouse num comando)."""
+        return self.cores_da_grade()["marcador"]
+
     # M.2d3: dentro de um `redesenhar` o esquema não muda; as cores saem uma vez por desenho (antes, uma vez por figura
     # e por rótulo: ~2 ms cada, a maior parte dos 100 ms de redesenho do edifício-modelo depois de cada comando)
     _cores_fixas: dict | None = None

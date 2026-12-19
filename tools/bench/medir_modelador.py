@@ -553,6 +553,14 @@ for k, pav in enumerate(alvos):
     def prev():
         j[0] += 1; mover_mouse(x0 + 0.07 * (j[0] % 23), y0 + 0.05 * (j[0] % 7))
     serie(tag, "prévia do pilar (1 movimento)", prev, n=3 * N, pos=30)
+    # o 1º movimento depois de um comando (as referências do snap e o índice da cena refeitos): o desfazer da série
+    # move o pilar 5 cm e desfaz (dois comandos, a tela parada) e volta ao lançamento do pilar
+    def depois_de_comando():
+        tecla(Qt.Key.Key_Escape); bombear(100)
+        janela._mover(planta, (pil.x, pil.y), (pil.x + 0.05, pil.y)); bombear(300)
+        janela.pilha_desfazer.undo(); bombear(600)
+        janela.iniciar_comando("modelagem.pilar"); bombear(300)
+    serie(tag, "1º movimento depois de um comando", prev, depois_de_comando, pos=30)
     def desf_pilar():
         tecla(Qt.Key.Key_Escape); bombear(150); janela.pilha_desfazer.undo(); bombear(300); janela.iniciar_comando("modelagem.pilar"); bombear(200)
     serie(tag, "lançar pilar (clique)", lambda: clicar(x0, y0), desf_pilar)

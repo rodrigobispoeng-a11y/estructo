@@ -1912,6 +1912,8 @@ class VisualizadorEsforcos(QWidget):
         chave = self.modelo.currentData() or ""
         if chave not in self._cache:
             self._cache[chave] = self._calcular(chave)
+            from estructo_ui import coleta_lixo
+            coleta_lixo.congelar_resultados()     # VE.14: árvore sem ciclos; sai das coletas depois da completa
         self.dados = self._cache[chave]
         # IU.F7 (05/12/2026): um avaliador por modelo resolvido; os esforços dos casos nas estações ficam nele e a
         # troca de combinação ou de grandeza não refaz a conta (4 s → 0,3 s no edifício do Eng. Rodrigo)

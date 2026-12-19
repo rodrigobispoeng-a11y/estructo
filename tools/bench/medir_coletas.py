@@ -2,7 +2,9 @@
 guardados do visualizador (ou do global) vivem na geração mais velha e o uso cria e solta objetos (com alguns ciclos).
 Conta as coletas completas e o tempo parado em cada uma, como o temporizador da linha da interface as faria.
 
-Uso: python medir_coletas.py <raiz> <modelos.pk> [voltas=300] [copias=1] [cresce=1500]
+Uso: python medir_coletas.py <raiz> <modelos.pk> [voltas=300] [copias=1] [cresce=1500] [congelar=0]
+(congelar=1: VE.14, os resultados lidos pedem o congelamento como o visualizador e o global fazem; só no ramo que tem
+`coleta_lixo.congelar_resultados`)
 (copias: o .pk lido n vezes, como os resultados de muitos pavimentos guardados pelo global; cresce: objetos que
 ficam a cada gesto)
 (<modelos.pk> = o GUARDAR= de `medir_visualizador_esforcos.py`; o projeto fica de fora: no app ele está congelado.)"""
@@ -16,6 +18,7 @@ RAIZ, PK = sys.argv[1:3]
 VOLTAS = int(sys.argv[3]) if len(sys.argv) > 3 else 300
 COPIAS = int(sys.argv[4]) if len(sys.argv) > 4 else 1
 CRESCE = int(sys.argv[5]) if len(sys.argv) > 5 else 1500
+CONGELAR = len(sys.argv) > 6 and sys.argv[6] == "1"
 sys.path.insert(0, RAIZ)
 from estructo_ui import coleta_lixo
 
@@ -26,6 +29,10 @@ vivos = []
 for _ in range(COPIAS):
     with open(PK, "rb") as f:
         vivos.append(pickle.load(f))
+if CONGELAR:          # como no app.py (`instalar` + `congelar_projetos`) e no `carregar` do visualizador
+    coleta_lixo._instalado = object()
+    coleta_lixo.congelar_projetos()
+    coleta_lixo.congelar_resultados()
 coletas = []
 inicio = [0.0]
 
@@ -56,6 +63,8 @@ for volta in range(VOLTAS):
     del ciclos
     coleta_lixo.coletar_se_preciso()      # o temporizador (1 s) roda entre os gestos
 completas = [ms for g, ms in coletas if g == 2]
-print(json.dumps({"raiz": RAIZ, "voltas": VOLTAS, "copias": COPIAS, "coletas completas": len(completas),
+print(json.dumps({"raiz": RAIZ, "voltas": VOLTAS, "copias": COPIAS, "congelar": CONGELAR, "coletas completas": len(completas),
                   "maior completa ms": round(max(completas, default=0)), "soma completas ms": round(sum(completas)),
-                  "maior parcial ms": round(max((ms for g, ms in coletas if g < 2), default=0))}, ensure_ascii=False))
+                  "maior parcial ms": round(max((ms for g, ms in coletas if g < 2), default=0)),
+                  "soma de todas ms": round(sum(ms for _g, ms in coletas)),
+                  "paradas > 100 ms": [(g, round(ms)) for g, ms in coletas if ms > 100]}, ensure_ascii=False))

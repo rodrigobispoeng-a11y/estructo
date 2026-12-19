@@ -34,6 +34,8 @@ brilho (por baixo das linhas, pela ordem Z) continuam na cena da planta: são pe
 """
 from __future__ import annotations
 
+import os
+
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QImage, QPainter, QPaintEvent, QRegion
 from PySide6.QtWidgets import (QGraphicsPathItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem,
@@ -44,6 +46,11 @@ MARGEM_PX = 2
 # pan: a imagem anda junto e só as faixas descobertas são pintadas; parado o arrasto por tanto tempo (ms), a tela é
 # repintada inteira uma vez (o tracejado de uma linha que passa da borda recomeça na borda: anda meio traço no pan)
 REFRESCO_PAN_MS = 250
+# IU.F132: pintar a região a refazer retângulo por retângulo quando eles cobrem até esta fração da caixa que os envolve
+# (as faixas do pan) e são no máximo MAX_PEDACOS; ESTRUCTO_PINTAR_EM_PEDACOS=0 volta à região inteira de uma vez
+PINTAR_EM_PEDACOS = os.environ.get("ESTRUCTO_PINTAR_EM_PEDACOS", "1") != "0"
+FRACAO_PEDACOS = 0.5
+MAX_PEDACOS = 4
 # folga (pixels) em volta da tela na busca dos itens da camada a pintar (leitura do cursor perto da borda)
 FOLGA_CAMADA_PX = 400
 
@@ -66,6 +73,22 @@ def _copiar(pintor: QPainter, regiao: QRegion, imagem: QImage, dx: float, dy: fl
     """Copia de `imagem` (pixels do aparelho, a partir de dx, dy) os retângulos de `regiao` (pixels da tela)."""
     for r in regiao:
         pintor.drawImage(QRectF(r), imagem, QRectF(dx + r.x() * dpr, dy + r.y() * dpr, r.width() * dpr, r.height() * dpr))
+
+
+def _pedacos_da_pintura(regiao: QRegion) -> list[QRegion]:
+    """IU.F132: a região a refazer em pedaços pintados um por vez. O `QGraphicsView` junta os itens da CAIXA que envolve
+    a região pedida: as duas faixas do pan (em L) pediam os itens da tela inteira (LAZER da OBRA-7: ~16 ms por passo).
+    Cada retângulo que fica bem menor que a caixa vai sozinho; o resto (retângulos que quase enchem a caixa, ou muitos
+    pedaços pequenos de uma mudança só) vai junto, como antes. Os pixels são os mesmos: cada pixel é pintado pelos
+    mesmos itens, na mesma ordem, com o recorte do pedaço dele."""
+    if not PINTAR_EM_PEDACOS or regiao.rectCount() < 2 or regiao.rectCount() > MAX_PEDACOS:
+        return [regiao]
+    caixa = regiao.boundingRect()
+    area_caixa = caixa.width() * caixa.height()
+    area = sum(r.width() * r.height() for r in regiao)
+    if area > FRACAO_PEDACOS * area_caixa:
+        return [regiao]
+    return [QRegion(r) for r in regiao]
 
 
 # --- itens da camada que ignoram a escala: avisam a mudança (a cena sem vista não avisa) -------------------------------
@@ -261,6 +284,29 @@ class ImagemGuardada:
             x, y = 0, 0
         vp.update(QRect(x, y, 1, 1))
 
+    def _pintar_em_pedacos(self, pedacos: list[QRegion], dpr: float) -> None:
+        """IU.F132: a cena pintada pedaço por pedaço pelo `paintEvent` do Qt. O `QGraphicsView` não recorta a pintura
+        à região do evento (conta com o recorte do sistema, que é a região inteira): cada pedaço leva o recorte do
+        sistema só dele (pixels do aparelho, na janela), e o de antes volta no fim."""
+        vp = self.viewport()
+        loja = vp.backingStore()
+        tela = loja.paintDevice() if loja is not None else None
+        motor = tela.paintEngine() if isinstance(tela, QImage) else None
+        if motor is None:
+            super().paintEvent(QPaintEvent(sum(pedacos, QRegion())))
+            return
+        original = motor.systemClip()
+        canto = vp.mapTo(vp.window(), QPoint(0, 0))
+        try:
+            for pedaco in pedacos:
+                r = pedaco.boundingRect()
+                no_aparelho = QRegion(QRect(round((r.x() + canto.x()) * dpr), round((r.y() + canto.y()) * dpr),
+                                            round(r.width() * dpr), round(r.height() * dpr)))
+                motor.setSystemClip(no_aparelho.intersected(original) if not original.isEmpty() else no_aparelho)
+                super().paintEvent(QPaintEvent(pedaco))
+        finally:
+            motor.setSystemClip(original)
+
     def paintEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
         try:
             self._pintar_quadro(evento)
@@ -308,7 +354,11 @@ class ImagemGuardada:
         else:
             self.quadros["inteira" if refazer.boundingRect().contains(vp.rect()) else "parcial"] += 1
             # o caminho de sempre do Qt pinta a cena na tela e mantém as contas dele (onde cada item foi pintado)
-            super().paintEvent(QPaintEvent(refazer))
+            pedacos = _pedacos_da_pintura(refazer)
+            if len(pedacos) == 1:
+                super().paintEvent(QPaintEvent(refazer))
+            else:
+                self._pintar_em_pedacos(pedacos, dpr)
             tela = self._tela_da_janela(vp)
             if tela is None or abs(tela[3] - dpr) > 1e-6:
                 self.imagem_ligada = False        # plataforma sem a tela em imagem: volta ao quadro de sempre

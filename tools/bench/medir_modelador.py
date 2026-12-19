@@ -485,6 +485,12 @@ for k, pav in enumerate(alvos):
         print(tag, "1ª visita", R[f"{tag} | trocar pavimento, 1ª visita"], flush=True)
     planta = janela._planta_de_trabalho(); cv = planta.canvas; vp = cv.viewport(); instalar_pintura(cv)
     planta.enquadrar(); bombear(800)
+    if os.environ.get("ESPERAR_PRE") == "1":    # o pré-aquecimento dos outros pavimentos acaba antes das séries
+        t_pre = time.perf_counter()
+        while (planta.proximo_a_pre_aquecer() is not None or getattr(planta, "_pre_aquecimento", None) is not None) \
+                and time.perf_counter() - t_pre < 600:
+            bombear(500)
+        print(f"{tag} pré-aquecimento pronto em {time.perf_counter() - t_pre:.1f} s", flush=True)
     R[f"{tag} | itens na cena"] = len(cv.scene().items())
     pils = [p for p in ed.pilares if any(getattr(l, "pavimento", None) == pav.id or getattr(l, "pavimento_id", None) == pav.id for l in getattr(p, "lances", []))] or list(ed.pilares)
     vis = set(i for i in planta.ids_visiveis()) if hasattr(planta, "ids_visiveis") else None
@@ -507,9 +513,9 @@ for k, pav in enumerate(alvos):
     def hover():
         i[0] += 1; mover_mouse(cx + 0.31 * (i[0] % 17), cy + 0.23 * (i[0] % 13))
     serie(tag, "passar o mouse (1 movimento)", hover, n=3 * N, pos=30)
-    serie(tag, "zoom (1 passo da roda)", lambda: planta.zoom_em(QPointF(vp.rect().center()), 1.1), n=N, pos=100)
+    serie(tag, "zoom (1 passo da roda)", lambda: (planta.marcar_atividade(), planta.zoom_em(QPointF(vp.rect().center()), 1.1)), n=N, pos=100)
     planta.enquadrar(); bombear(300)
-    serie(tag, "pan (1 passo)", lambda: planta.arrastar(17, 11), n=N, pos=100)
+    serie(tag, "pan (1 passo)", lambda: (planta.marcar_atividade(), planta.arrastar(17, 11)), n=N, pos=100)
     planta.enquadrar(); bombear(300)
     serie(tag, "selecionar pilar (clique)", lambda: clicar(pil.x, pil.y), lambda: tecla(Qt.Key.Key_Escape), pos=400)
     serie(tag, "selecionar viga (clique)", lambda: clicar((mx + nx) / 2, (my + ny) / 2), lambda: tecla(Qt.Key.Key_Escape), pos=400)

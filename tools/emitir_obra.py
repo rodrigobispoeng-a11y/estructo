@@ -126,10 +126,33 @@ def ligar_arquitetura_do_pavimento(edificio, nome: str, caminho: str) -> None:
     cm.aplicar(edificio, rx.inserir_referencia(edificio, pav.id, caminho, "m"))
 
 
+def aplicar_ajustes_protensao(edificio, ajustes: dict) -> list[str]:
+    """Ajustes do detalhe dos cabos (os do editor da elevação, `protensao_editor.ajustes_padrao`) por viga, sobre a obra
+    importada: {pavimento: {viga: {chave: valor}}}. O pavimento pelo nome (sem caixa, contido); a viga pelo nome ou
+    pelo título do TQS. Ex. (Eng. Rodrigo, 19/12/2026, OBRA-14): encontro dos cabos a 5 m das ancoragens na
+    VPROT304=VPROT305: {"COBERTURA": {"VPROT304": {"desvio_ini": 500, "desvio_fim": 500}}}. Pelo comando de domínio
+    `comandos.alterar`. Devolve o que foi aplicado (e o que não achou)."""
+    from estructo.modelo import comandos as cm
+    feitos = []
+    for nome_pav, vigas in ajustes.items():
+        pavs = [p for p in edificio.pavimentos if nome_pav.upper() in p.nome.upper()]
+        for nome_viga, valores in vigas.items():
+            alvo = [(p, v) for p in pavs for v in p.vigas
+                    if nome_viga.upper() in {v.nome.upper(), (getattr(v, "titulo_tqs", "") or "").upper()}]
+            if not alvo:
+                feitos.append(f"{nome_pav} {nome_viga}: viga não encontrada")
+                continue
+            for p, v in alvo:
+                novo = {**(getattr(v, "protensao_ajustes", None) or {}), **valores}
+                cm.aplicar(edificio, cm.alterar(edificio, v.id, protensao_ajustes=novo))
+                feitos.append(f"{p.nome} {v.nome}: {valores}")
+    return feitos
+
+
 def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, formatos=("dxf", "pdf"),
                 obra: str | None = None, arquitetura: str | None = None,
                 arquitetura_pav: dict[str, str] | None = None, primeira_folha: int | None = None,
-                conteudo: str | None = None) -> dict:
+                conteudo: str | None = None, ajustes_protensao: dict | None = None) -> dict:
     from estructo import processamento as pr
     from estructo.modelo import arquivo as arq
     destino = Path(saida)
@@ -146,6 +169,8 @@ def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, forma
         projeto, edificio, avisos = importar(pasta_tqs, rotulo, obra)
         resumo["avisos"] += [f"Importação: {a}" for a in avisos]
     resumo["tempos"]["importar"] = round(time.perf_counter() - t)
+    if ajustes_protensao:
+        resumo["ajustes_protensao"] = aplicar_ajustes_protensao(edificio, ajustes_protensao)
     j = janela_sem_dialogos(projeto, edificio)
 
     t = time.perf_counter()
@@ -236,6 +261,8 @@ def main(argv=None) -> int:
     ap.add_argument("saida")
     ap.add_argument("--rotulo", default="")
     ap.add_argument("--primeira-folha", type=int, default=None, help="número da primeira folha (padrão 1)")
+    ap.add_argument("--ajustes-protensao", default=None,
+                    help='JSON {pavimento: {viga: {"desvio_ini": 500, "desvio_fim": 500}}} (detalhe dos cabos)')
     ap.add_argument("--conteudo", default=None, help="só as folhas deste conteúdo, ex.: «Armação de vigas protendidas»")
     ap.add_argument("--obra", default=None, help="JSON com os dados da obra (privado): nome, clientes, endereco, "
                                                  "cidade, uf, autores")
@@ -246,7 +273,10 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     arq_pav = dict(x.split("=", 1) for x in a.arquitetura_pav)
     emitir_obra(a.pasta_tqs, a.saida, a.rotulo, obra=a.obra, arquitetura=a.arquitetura, arquitetura_pav=arq_pav,
-                primeira_folha=a.primeira_folha, conteudo=a.conteudo)
+                primeira_folha=a.primeira_folha, conteudo=a.conteudo,
+                ajustes_protensao=json.loads(Path(a.ajustes_protensao).read_text(encoding="utf-8")
+                                             if Path(a.ajustes_protensao).is_file() else a.ajustes_protensao)
+                if a.ajustes_protensao else None)
     return 0
 
 

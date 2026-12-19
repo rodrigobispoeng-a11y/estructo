@@ -192,14 +192,14 @@ def test_primeiro_projeto_congela_e_a_troca_so_recongela_depois_da_coleta_comple
     assert coleta_lixo.congelar_projeto(object()) is False and chamadas == ["freeze", "unfreeze"]
     limiares = (700, 10, 10)
     monkeypatch.setattr(coleta_lixo.gc, "get_threshold", lambda: limiares)
+    monkeypatch.setattr(coleta_lixo.gc, "get_count", lambda: (0, 0, 0))
+    assert coleta_lixo.coletar_se_preciso() == -1 and chamadas[-1] == "unfreeze"   # abaixo dos limiares: nada
     monkeypatch.setattr(coleta_lixo.gc, "get_count", lambda: (701, 0, 0))
-    assert coleta_lixo.coletar_se_preciso() == 0
-    assert chamadas[-1] == "collect0"                          # coleta parcial: ainda não recongela
-    monkeypatch.setattr(coleta_lixo.gc, "get_count", lambda: (701, 11, 11))
+    # VE.14: com o recongelamento pendente, a coleta que ia sair (a da geração 0) já é a completa
     assert coleta_lixo.coletar_se_preciso() == 2
     assert chamadas[-2:] == ["collect2", "freeze"]             # depois da completa, o que sobrou está vivo
-    assert coleta_lixo.coletar_se_preciso() == 2
-    assert chamadas[-1] == "collect2"                          # recongela uma vez só
+    assert coleta_lixo.coletar_se_preciso() == 0
+    assert chamadas[-1] == "collect0"                          # recongela uma vez só; depois, a parcial de sempre
 
 
 def test_sem_a_opcao_do_programa_nada_muda(coletor, monkeypatch):
@@ -222,3 +222,28 @@ def test_app_liga_a_prioridade_e_o_congelamento():
     texto = (Path(__file__).resolve().parents[1] / "app.py").read_text(encoding="utf-8")
     assert texto.index("coleta_lixo.congelar_projetos()") > texto.index("coleta_lixo.instalar(app)")
     assert "prioridade_tela.instalar()" in texto
+
+
+# --- VE.14: resultados guardados do global e do visualizador ------------------------------------------------------
+def test_resultados_guardados_congelam_uma_vez_depois_da_completa(coletor, monkeypatch):
+    """VE.14: `congelar_resultados` só marca; o freeze sai logo depois da próxima coleta completa (o que sobrou está
+    vivo), uma vez, e antes da contagem dos 25 % (VE.13), para o congelado não contar entre os antigos."""
+    coleta_lixo, chamadas = coletor
+    ordem: list[str] = []
+    monkeypatch.setattr(coleta_lixo, "_contar_longas", lambda *a: ordem.append("contar"))
+    monkeypatch.setattr(coleta_lixo.gc, "freeze", lambda: (chamadas.append("freeze"), ordem.append("freeze")))
+    assert coleta_lixo.congelar_resultados() is True and chamadas == []
+    monkeypatch.setattr(coleta_lixo.gc, "get_threshold", lambda: (700, 10, 10))
+    monkeypatch.setattr(coleta_lixo.gc, "get_count", lambda: (0, 0, 0))
+    assert coleta_lixo.coletar_se_preciso() == -1 and chamadas == []                # nenhum limiar: nada
+    monkeypatch.setattr(coleta_lixo.gc, "get_count", lambda: (701, 0, 0))
+    assert coleta_lixo.coletar_se_preciso() == 2                    # a parcial que ia sair vira a completa
+    assert chamadas == ["collect2", "freeze"] and ordem == ["freeze", "contar"]
+    assert coleta_lixo.coletar_se_preciso() == 0 and chamadas[-1] == "collect0"     # uma vez só
+
+
+def test_resultados_sem_a_opcao_do_programa_nada_muda(coletor, monkeypatch):
+    coleta_lixo, _chamadas = coletor
+    monkeypatch.setattr(coleta_lixo, "_congelar_projetos", False)
+    assert coleta_lixo.congelar_resultados() is False and coleta_lixo._recongelar is False
+

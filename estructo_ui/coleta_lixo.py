@@ -50,13 +50,21 @@ def coletar_se_preciso() -> int:
             continue                  # VE.13: a completa só quando os novos passam de 25 % dos antigos (como o Python)
         geracao = g
         break
+    if geracao >= 0 and _recongelar:
+        # VE.14: com congelamento pendente, a coleta que ia sair já é a completa. Os resultados recém-chegados estão
+        # nas gerações novas: a parcial os percorreria inteiros (~1,5 s com os 2,5 milhões de objetos da OBRA-7) e a
+        # completa logo depois de novo; assim é uma parada só, e o que sobra vai direto para o congelado
+        geracao = ultima
     if geracao >= 0:
         jovens = sum(len(gc.get_objects(k)) for k in range(geracao + 1)) if 0 < geracao < ultima else 0
         achados = gc.collect(geracao)
-        _contar_longas(geracao, ultima, jovens, achados)
         if _recongelar and geracao == ultima:
-            gc.freeze()               # M11: coleta completa feita depois da troca de projeto; o atual sai das próximas
+            # M11: coleta completa feita depois da troca de projeto; o atual sai das próximas. VE.14: idem para os
+            # resultados guardados (`congelar_resultados`). Antes da contagem dos 25 % (VE.13): o congelado não conta
+            # entre os antigos, como no Python (a geração permanente fica fora do `long_lived_total`)
+            gc.freeze()
             _recongelar = False
+        _contar_longas(geracao, ultima, jovens, achados)
     return geracao
 
 
@@ -125,6 +133,24 @@ def congelar_projeto(projeto) -> bool:
         return False
     _houve_projeto = True
     gc.freeze()
+    return True
+
+
+# VE.14 (17/12/2026, visualizador de esforços): os resultados guardados (o pórtico e as grelhas do global e do
+# visualizador: OBRA-7, ~630 mil objetos por pórtico + 2 grelhas) ficavam na geração mais velha e cada coleta completa
+# os percorria de novo (~0,8 s parado com 2,5 milhões de objetos). São árvores de dados sem ciclos (medido e testado:
+# soltos, saem pela contagem de referências, sem coleta) e vivem até serem trocados: como o projeto (M11), vão para a
+# geração permanente logo depois da próxima coleta completa (quando o que sobra está vivo). Objeto congelado continua
+# sendo liberado pela contagem de referências quando o resultado é trocado ou a janela fecha; só sai das coletas de
+# ciclos. Hipótese conservadora (a do M11): um ciclo que estiver vivo nessa hora e virar lixo depois fica preso até a
+# troca de projeto (`gc.unfreeze`); fechar o visualizador deixa ~5 objetos assim.
+def congelar_resultados() -> bool:
+    """Resultados grandes acabaram de ser guardados: o que estiver vivo depois da próxima coleta completa sai das
+    coletas de ciclos. Só no programa (`congelar_projetos()`, no app.py). Devolve True se marcou."""
+    global _recongelar
+    if _instalado is None or not _congelar_projetos:
+        return False
+    _recongelar = True
     return True
 
 

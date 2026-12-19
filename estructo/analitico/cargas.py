@@ -1668,7 +1668,7 @@ def _pp_da_trelicada_pela_secao(projeto, edificio, snap, laje, r, barras, ocorre
 
 
 def _pp_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrencia, totais, vazios):
-    """VI.11z26 (D-2355): com o critério `grelha_pp_nervurada_tqs` (desligado; só para comparar com o TQS), o peso
+    """VI.11z26 (D-2355): com o critério `grelha_pp_nervurada_tqs` (ligado no padrão desde 19/12/2026), o peso
     próprio da nervurada bidirecional vai às barras com carga fixa por seção, como o FOR*M.GRE do TQS V26 (obra-padrão,
     Piso 2, L9, e 10 sondas da ponte):
     - nervura (seção `T_nervura`): q = [γ·eₓ·e_y·h − (γ − γe)·V] / (eₓ·e_y) · b/2, a laje média da célula na metade da

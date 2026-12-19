@@ -201,18 +201,25 @@ def importar_cabos_das_vigas(edificio, pastas: dict[str, Path]) -> list[str]:
         rpus = list(getattr(pav, "rpus", None) or [])
         escolhas: dict[str, object] = {}
         sem_cabo: set[str] = set()
-        for v in sorted(protendidas, key=lambda x: x.nome):
-            r = rpu_da_viga(v, rpus) if rpus else None
-            if r is None:
+        # os pares viga-cabo de menor diferença de perfil primeiro, para o par certo não perder o cabo para a viga
+        # vizinha de nome anterior (OBRA-14 19/12/2026: V902/V903 e V908/V909 trocavam os cabos)
+        com_rpu = [(v, r) for v in sorted(protendidas, key=lambda x: x.nome)
+                   if (r := (rpu_da_viga(v, rpus) if rpus else None)) is not None]
+        pares = sorted(((diferenca_de_perfil(c, r), i, j) for i, (v, r) in enumerate(com_rpu)
+                        for j, c in enumerate(cabos) if cabo_da_rpu(r, [c]) is c), key=lambda t: t[:3])
+        usados: set[int] = set()
+        for _, i, j in pares:
+            v = com_rpu[i][0]
+            if v.id in escolhas or j in usados:
                 continue
-            c = cabo_da_rpu(r, livres)
-            if c is None:
+            usados.add(j)
+            escolhas[v.id] = cabos[j]
+            livres.remove(cabos[j])
+        for v, r in com_rpu:
+            if v.id not in escolhas:
                 sem_cabo.add(v.id)
                 avisos.append(f"{pav.nome} {v.nome}: {r.nome} com {r.numero_cabos} cabo(s) sem cabo igual no {e.name} "
                               "(fica o cabo calculado; regerar a elevação dos cabos no TQS)")
-                continue
-            livres.remove(c)
-            escolhas[v.id] = c
         for v in sorted(protendidas, key=lambda x: x.nome):
             if v.id in sem_cabo:
                 continue

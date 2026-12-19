@@ -151,3 +151,4 @@ def test_cabo_de_outro_perfil_continua_diferente():
     rpu = NS(perfil=[(i * L / 37, _curva(i * L / 37)) for i in range(38)])
     cabo = NS(perfil=[(x, _curva(x) - 3.5) for x in [float(x) for x in range(0, 1734, 100)] + [L]])
     assert cv.diferenca_de_perfil(cabo, rpu) > cv.TOL_RPU_PERFIL
+

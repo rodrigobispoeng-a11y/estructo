@@ -377,3 +377,17 @@ def test_cena_fisica_so_quando_o_modelo_3d_pede(qtbot, monkeypatch):
     j.vista._concluir_recorte()                      # a cena chegou
     assert not cena.carga_pendente() and cena.por_elemento
     assert camera() == aberta
+
+
+def test_transparencia_do_modelo_3d_vale_em_todo_o_deslizante(qtbot):
+    """Relato do Eng. Rodrigo (19/12/2026): «a transparência parou de funcionar». O deslizante do Modelo 3D ia até 98 %
+    e a cena recusa opacidade abaixo de 0,05 (`OPACIDADE_MINIMA`): de 96 a 98 % o valor dava erro e nada mudava. Em
+    todo o curso do deslizante a opacidade do sólido acompanha o valor (oráculo: opacidade = 1 − valor/100)."""
+    from estructo.estilo3d import OPACIDADE_MINIMA
+    j, _p, _b = _janela(qtbot)
+    j.acao_solido.setChecked(True)
+    s = j.transparencia
+    assert 1.0 - s.maximum() / 100.0 >= OPACIDADE_MINIMA - 1e-12
+    for v in (s.minimum(), 50, s.maximum() - 1, s.maximum()):
+        s.setValue(v)
+        assert j.vista.cena.opacidade_solido == pytest.approx(1.0 - v / 100.0)

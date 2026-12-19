@@ -119,6 +119,12 @@ class DesenhoPlantaMixin:
         fixas = self._cores_fixas
         return fixas if fixas is not None else self._cores_do_esquema()
 
+    def cores_da_grade(self) -> dict:
+        """IU.F133: a grade e os eixos da origem leem só as cores de apoio da tela, que seguem o tema (as mesmas de
+        `cores`; no papel a grade não é pintada). Antes cada pintura do fundo refazia o esquema inteiro (~1 ms)."""
+        fixas = self._cores_fixas
+        return fixas if fixas is not None else _CORES[self.fundo_e_escuro()]
+
     # M.2d3: dentro de um `redesenhar` o esquema não muda; as cores saem uma vez por desenho (antes, uma vez por figura
     # e por rótulo: ~2 ms cada, a maior parte dos 100 ms de redesenho do edifício-modelo depois de cada comando)
     _cores_fixas: dict | None = None

@@ -1,4 +1,4 @@
-# 19/12/2026 15h30 — VI.11z29: PP da nervurada como o TQS ligado no padrão (D-2355)
+## 19/12/2026 — VI.11z29: PP da nervurada como o TQS ligado no padrão (D-2355)
 
 - Item: VI.11 (obra-padrão × TQS), fila da frente A, item 1.
 - Decisão do Eng. Rodrigo (cartão, 19/12 15h10 UTC): ligar `grelha_pp_nervurada_tqs` no padrão.

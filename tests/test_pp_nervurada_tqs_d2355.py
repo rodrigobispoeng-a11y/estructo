@@ -10,7 +10,8 @@ direções, vazio 0,60 embaixo e 0,56 em cima, altura 0,21; 2 vazios inteiros), 
 da tabela V = 0,065 m³:
 - vazio calculado (prismatoide): 0,21/6 · (0,60² + 4 · 0,58² + 0,56²) = 0,035 · 2,0192 = 0,070672 m³;
 - laje média da célula: q = (25 · 0,65² · 0,25 − 25 · 0,065)/0,65² = (2,640625 − 1,625)/0,4225 = 2,403846 kN/m²;
-  nervura de largura b: q · b/2 (b = 0,65: 0,78125 kN/m);
+  nervura: q · e/2 com e o intereixo (0,65: 0,78125 kN/m), também na nervura de mesa mais larga junto da faixa de
+  borda (VI.11z30, D-2358: no FOR0004M.GRE da obra-padrão as 36 nervuras de mesa 0,662 levam o 0,126 das demais);
 - total: 1,01 · [somatório + 25 · 2 · (0,070672 − 0,065)] = 1,01 · (somatório + 0,2836) kN.
 """
 import math
@@ -61,7 +62,7 @@ def test_nervura_pela_tabela_e_faixa_com_o_resto_do_total():
     faixas = {round(q, 9) for forma, _d, q, _l in cargas if forma != "T_nervura"}
     assert nervuras and faixas
     for d, q in nervuras:
-        assert q == pytest.approx(Q_AREA * d["largura"] / 2, rel=1e-9)
+        assert q == pytest.approx(Q_AREA * 0.65 / 2, rel=1e-9) == pytest.approx(0.78125, rel=1e-9)    # D-2358
     assert len(faixas) == 1                                       # a faixa: uma carga só, uniforme
     assert sum(q * c for _f, _d, q, c in cargas) == pytest.approx(1.01 * (total + 25.0 * 2 * (0.070672 - V_TABELA)),
                                                                   rel=1e-6)
@@ -73,7 +74,7 @@ def test_fator_do_total_e_sem_tabela_o_volume_calculado():
     q_calc = (25.0 * 0.65 ** 2 * 0.25 - 25.0 * 0.070672) / 0.65 ** 2
     for forma, d, q, _l in cargas:
         if forma == "T_nervura":
-            assert q == pytest.approx(q_calc * d["largura"] / 2, rel=1e-6)
+            assert q == pytest.approx(q_calc * d["intereixo"] / 2, rel=1e-6)                 # D-2358
 
 
 def test_desligado_fica_o_volume_de_cada_barra():

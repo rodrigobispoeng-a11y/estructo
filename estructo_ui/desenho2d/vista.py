@@ -19,6 +19,7 @@ import math
 
 from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen, QTransform
+from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsView, QWidget
 
 from estructo import planta as pl
@@ -29,6 +30,7 @@ from estructo_ui.desenho2d.estilos import EstilosNucleo
 from estructo_ui.desenho2d.grips import GripsNucleo
 from estructo_ui.desenho2d.selecao import SelecaoNucleo
 from estructo_ui.desenho2d.temporarias import TemporariasNucleo
+from estructo_ui.desenho2d.texto_romans import armar_pintura_da_tela
 
 ESCALA_MIN, ESCALA_MAX = 0.5, 20000.0      # px por metro
 ESCALA_INICIAL = 40.0                       # px por metro até o primeiro Enquadrar
@@ -105,7 +107,13 @@ class CanvasDesenho2D(QGraphicsView):
         # camada transitória por cima (estructo_ui/desenho2d/placa.py)
         pintor = getattr(self, "_pintor_placa", None)
         if pintor is None:
-            super().paintEvent(evento)
+            # IU.F134: os textos já pintados vão direto à caneta e ao caminho deles (suavizado, motor raster)
+            armar_pintura_da_tela(bool(self.renderHints() & QPainter.RenderHint.Antialiasing)
+                                  and not isinstance(self.viewport(), QOpenGLWidget))
+            try:
+                super().paintEvent(evento)
+            finally:
+                armar_pintura_da_tela(False)
         else:
             pintor.pintar(evento)
 

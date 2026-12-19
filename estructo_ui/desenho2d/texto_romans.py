@@ -24,6 +24,22 @@ _LIMITE_GUARDA = 20000
 TRACOS_NUM_CAMINHO = os.environ.get("ESTRUCTO_TRACOS_NUM_CAMINHO", "1") != "0"
 
 
+# IU.F134 (19/12/2026, zoom com a planta toda à vista): na pintura da tela de uma vista 2D (`CanvasDesenho2D.paintEvent`
+# arma quando a vista suaviza e pinta pelo motor raster), o texto já pintado uma vez por esse caminho vai direto à
+# caneta e ao caminho guardados no item (`_rapida`). Na planta toda do LAZER da OBRA-7 são ~790 textos e as
+# conferências por texto (o tuple da pintura, a dica de suavização, o tipo do motor) custavam ~4 ms de ~28. A mesma
+# caneta, o mesmo caminho, a mesma chamada: os mesmos pixels. O PySide entrega um objeto novo do pintor a cada item:
+# a conferência fica na vista, uma vez por pintura.
+# ESTRUCTO_TEXTO_RAPIDO=0 desliga (cada texto passa pelas conferências, como antes; A/B e testes)
+TEXTO_RAPIDO = os.environ.get("ESTRUCTO_TEXTO_RAPIDO", "1") != "0"
+_TELA: list = [False]
+
+
+def armar_pintura_da_tela(armar: bool) -> None:
+    """A vista começa (True: suaviza e pinta pelo motor raster) ou termina (False) uma pintura da tela."""
+    _TELA[0] = armar and TEXTO_RAPIDO
+
+
 def _guardar(guarda: dict, chave, valor):
     if len(guarda) >= _LIMITE_GUARDA:
         guarda.clear()
@@ -32,8 +48,6 @@ def _guardar(guarda: dict, chave, valor):
 
 
 class TextoCad(QGraphicsSimpleTextItem):
-    # traço impresso (pedido de 21/11/2026 23h, plotagem): (espessura, altura das letras) em mm de papel; None = 1 px
-    espessura_papel: tuple[float, float] | None = None
 
     def _romans(self) -> bool:
         return self.font().family() == NOME_NA_TELA
@@ -112,20 +126,23 @@ class TextoCad(QGraphicsSimpleTextItem):
 
     def setText(self, texto) -> None:  # noqa: N802 (nome do Qt)
         self._pintura = None
+        self._rapida = None
         self._caixa_pronta = None
         super().setText(texto)
 
     def setFont(self, fonte) -> None:  # noqa: N802 (nome do Qt)
         self._pintura = None
+        self._rapida = None
         self._caixa_pronta = None
         super().setFont(fonte)
 
     def setBrush(self, pincel) -> None:  # noqa: N802 (nome do Qt)
+        self._rapida = None
         self._caneta_pronta = None              # IU.F128: a cor da caneta dos traços é a do pincel
         super().setBrush(pincel)
 
     def _da_pintura(self) -> tuple:
-        centrar = getattr(self, "centrar_linhas", False)
+        centrar = self._centrar_linhas
         p = self._pintura
         if p is None or p[0] != centrar:
             if not self._romans():
@@ -142,7 +159,40 @@ class TextoCad(QGraphicsSimpleTextItem):
     # IU.F133: o caminho com todos os traços (para a caneta de 1 px), pelo tuple da pintura
     _caminho_pronto: tuple | None = None
 
+    # IU.F134: (caneta, caminho) da pintura rápida; esquecida quando muda o que a pintura lê (texto, fonte, pincel,
+    # espessura do papel, centrar as linhas)
+    _rapida: tuple | None = None
+    _espessura_papel: tuple[float, float] | None = None
+    _centrar_linhas: bool = False
+
+    @property
+    def espessura_papel(self) -> tuple[float, float] | None:
+        """Traço impresso (pedido de 21/11/2026 23h, plotagem): (espessura, altura das letras) em mm de papel; None =
+        1 px."""
+        return self._espessura_papel
+
+    @espessura_papel.setter
+    def espessura_papel(self, valor) -> None:
+        self._rapida = None
+        self._espessura_papel = valor
+
+    @property
+    def centrar_linhas(self) -> bool:
+        return self._centrar_linhas
+
+    @centrar_linhas.setter
+    def centrar_linhas(self, valor) -> None:
+        self._rapida = None
+        self._pintura = None
+        self._centrar_linhas = valor
+
     def paint(self, painter, option, widget=None) -> None:
+        rapida = self._rapida
+        if rapida is not None and _TELA[0]:
+            painter.setPen(rapida[0])
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(rapida[1])
+            return
         p = self._da_pintura()
         if not p[1]:
             super().paint(painter, option, widget)
@@ -167,6 +217,8 @@ class TextoCad(QGraphicsSimpleTextItem):
                     c.addPolygon(poligono)
                 caminho = self._caminho_pronto = (p, c)
             painter.drawPath(caminho[1])
+            if _TELA[0]:                        # IU.F134: na próxima pintura da tela, direto
+                self._rapida = (pronta[2], caminho[1])
             return
         for poligono in p[3]:
             painter.drawPolyline(poligono)

@@ -260,15 +260,15 @@ class JanelaCriterios(QDialog):
         comparar.addWidget(self.resumo_comparacao, 1)
         coluna.addLayout(comparar)
 
-        self.lista = QTableWidget(len(cr.CATALOGO), len(COLUNAS_LISTA))
-        self.lista.setObjectName("listaCriterios")
-        self.lista.setHorizontalHeaderLabels(COLUNAS_LISTA)
-        self.lista.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.lista.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.lista.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
-        self.lista.verticalHeader().hide()
-        self.lista.horizontalHeader().setSectionResizeMode(len(COLUNAS_LISTA) - 1, QHeaderView.ResizeMode.Stretch)
-        coluna.addWidget(self.lista, 1)
+        self._lista = QTableWidget(len(cr.CATALOGO), len(COLUNAS_LISTA))
+        self._lista.setObjectName("listaCriterios")
+        self._lista.setHorizontalHeaderLabels(COLUNAS_LISTA)
+        self._lista.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._lista.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self._lista.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self._lista.verticalHeader().hide()
+        self._lista.horizontalHeader().setSectionResizeMode(len(COLUNAS_LISTA) - 1, QHeaderView.ResizeMode.Stretch)
+        coluna.addWidget(self._lista, 1)
 
         self.grupo_sobrescritas = QGroupBox()
         caixa = QVBoxLayout(self.grupo_sobrescritas)
@@ -328,7 +328,7 @@ class JanelaCriterios(QDialog):
         self.barra.botao_aplicar.setText("OK")
         externo.addWidget(self.barra)
 
-        self.lista.currentCellChanged.connect(lambda r, *_: self._mostrar_sobrescritas(r))
+        self._lista.currentCellChanged.connect(lambda r, *_: self._mostrar_sobrescritas(r))
         self.arvore.currentItemChanged.connect(lambda *_: self._aplicar_filtro())
         self.norma.activated.connect(lambda *_: self._atualizar())
         self.filtro.currentIndexChanged.connect(lambda *_: self._aplicar_filtro())
@@ -338,13 +338,15 @@ class JanelaCriterios(QDialog):
         self.barra.aplicar.connect(self.accept)
         self.barra.cancelar.connect(self.reject)
         self._editando_cartao = False
-        self.lista.selectRow(0)
+        self._lista.selectRow(0)
         self._mostrar_sobrescritas(0)
         self._atualizar()
         self._aplicar_filtro()
 
     # --- AB.2: vista em cartões ----------------------------------------------------------
     def mostrar_vista(self, nome: str) -> None:
+        if nome == TABELA:
+            self._preencher_lista_se_preciso()
         self.vistas.setCurrentIndex(1 if nome == TABELA else 0)
         self.seletor_vista.botoes[nome].setChecked(True)
         if nome == CARTOES:
@@ -408,8 +410,8 @@ class JanelaCriterios(QDialog):
     def abrir_na_tabela(self, chave: str) -> None:
         self.mostrar_vista(TABELA)
         r = [d.chave for d in cr.CATALOGO].index(chave)
-        if not self.lista.isRowHidden(r):
-            self.lista.selectRow(r)
+        if not self._lista.isRowHidden(r):
+            self._lista.selectRow(r)
 
     def _montar_cartoes(self) -> None:
         if self._editando_cartao or not hasattr(self, "cartoes"):
@@ -495,7 +497,7 @@ class JanelaCriterios(QDialog):
 
     # --- ações -------------------------------------------------------------------------
     def visiveis(self) -> list[str]:
-        return [d.chave for r, d in enumerate(cr.CATALOGO) if not self.lista.isRowHidden(r)]
+        return [d.chave for r, d in enumerate(cr.CATALOGO) if not self._lista.isRowHidden(r)]
 
     def _aplicar_filtro(self) -> None:
         modo = self.filtro.currentData()
@@ -519,14 +521,14 @@ class JanelaCriterios(QDialog):
                 mostrar = mostrar and d.chave in da_categoria
             if termo:
                 mostrar = mostrar and termo in f"{d.rotulo} {d.grupo} {d.chave}".lower()
-            self.lista.setRowHidden(r, not mostrar)
-        visiveis = [r for r in range(len(cr.CATALOGO)) if not self.lista.isRowHidden(r)]
+            self._lista.setRowHidden(r, not mostrar)
+        visiveis = [r for r in range(len(cr.CATALOGO)) if not self._lista.isRowHidden(r)]
         self.grupo_sobrescritas.setEnabled(bool(visiveis))
         if visiveis:
-            atual = self.lista.currentRow()
-            if self.lista.isRowHidden(atual) or atual not in visiveis:
+            atual = self._lista.currentRow()
+            if self._lista.isRowHidden(atual) or atual not in visiveis:
                 atual = visiveis[0]
-                self.lista.selectRow(atual)
+                self._lista.selectRow(atual)
             self._mostrar_sobrescritas(atual)
         elif da_categoria is not None and not da_categoria:
             self.grupo_sobrescritas.setTitle(f"{categoria.removeprefix(PREFIXO_GRUPO)}: ainda sem critérios no catálogo")
@@ -578,7 +580,7 @@ class JanelaCriterios(QDialog):
         return [*COLUNAS_LISTA[:3], *nomes, *COLUNAS_LISTA[3:]]
 
     def chave_atual(self) -> str:
-        r = self.lista.currentRow()
+        r = self._lista.currentRow()
         return cr.CATALOGO[r if 0 <= r < len(cr.CATALOGO) else 0].chave
 
     def adicionar(self) -> None:
@@ -607,9 +609,9 @@ class JanelaCriterios(QDialog):
 
     def _preencher_lista(self, criterios: list[Criterio], norma: str) -> None:
         titulos = self.colunas()
-        if self.lista.columnCount() != len(titulos):
-            self.lista.setColumnCount(len(titulos))
-        self.lista.setHorizontalHeaderLabels(titulos)
+        if self._lista.columnCount() != len(titulos):
+            self._lista.setColumnCount(len(titulos))
+        self._lista.setHorizontalHeaderLabels(titulos)
         n_comp = len(self.comparados)
         destaque = QBrush(QColor(CORES.ambar_fundo))
         diferencas = {i: cr.comparar_com_padrao(criterios, norma, i) for i in self.comparados}
@@ -626,7 +628,7 @@ class JanelaCriterios(QDialog):
                     item.setToolTip(f"Difere do padrão ({_texto_valor(d, d.padrao)})")
                 else:
                     item.setToolTip("Igual ao padrão")
-                self.lista.setItem(r, 3 + k, item)
+                self._lista.setItem(r, 3 + k, item)
             efetivo = cr.valor_efetivo(d.chave, criterios, norma, nomes=self.nomes)
             n = sum(1 for c in criterios if c.chave == d.chave)
             textos = (rotulo_na_unidade(d.rotulo, d.grandeza), _texto_valor(d, efetivo.valor), _texto_valor(d, d.padrao), cr.faixa_texto(d),
@@ -646,19 +648,19 @@ class JanelaCriterios(QDialog):
                     fonte = item.font()
                     fonte.setBold(True)
                     item.setFont(fonte)
-                self.lista.setItem(r, coluna_tela, item)
-        self.lista.resizeColumnsToContents()
-        cabecalho = self.lista.horizontalHeader()
+                self._lista.setItem(r, coluna_tela, item)
+        self._lista.resizeColumnsToContents()
+        cabecalho = self._lista.horizontalHeader()
         for k in range(len(titulos)):
             cabecalho.setSectionResizeMode(k, QHeaderView.ResizeMode.Interactive)
         cabecalho.setSectionResizeMode(len(titulos) - 1, QHeaderView.ResizeMode.Stretch)
         # IU.4: o nome do critério não empurra o valor para fora da tela; o nome inteiro fica na dica.
-        self.lista.setTextElideMode(Qt.TextElideMode.ElideRight)
-        if self.lista.columnWidth(0) > LARGURA_MAX_CRITERIO:
-            self.lista.setColumnWidth(0, LARGURA_MAX_CRITERIO)
+        self._lista.setTextElideMode(Qt.TextElideMode.ElideRight)
+        if self._lista.columnWidth(0) > LARGURA_MAX_CRITERIO:
+            self._lista.setColumnWidth(0, LARGURA_MAX_CRITERIO)
         for k in range(1, len(titulos) - 1):
-            if self.lista.columnWidth(k) > LARGURA_MAX_COLUNA:
-                self.lista.setColumnWidth(k, LARGURA_MAX_COLUNA)
+            if self._lista.columnWidth(k) > LARGURA_MAX_COLUNA:
+                self._lista.setColumnWidth(k, LARGURA_MAX_COLUNA)
         if self.comparados:
             partes = [f"{self.alvos['edifício'][i]}: "
                       + (f"{len(diferencas[i])} critério(s) diferente(s) do padrão" if diferencas[i] else "igual ao padrão")
@@ -668,10 +670,25 @@ class JanelaCriterios(QDialog):
             self.resumo_comparacao.setText("nenhum edifício na comparação")
         self.botao_menos_edificio.setEnabled(bool(self.comparados))
 
+    @property
+    def lista(self) -> QTableWidget:
+        """A tabela de todos os critérios (vista Tabela), preenchida quando aparece ou quando alguém a lê (JA.8e)."""
+        self._preencher_lista_se_preciso()
+        return self._lista
+
+    def _preencher_lista_se_preciso(self) -> None:
+        if getattr(self, "_lista_suja", False):
+            self._lista_suja = False
+            self._preencher_lista(self.criterios(), self.norma.currentText())
+
     def _atualizar(self) -> None:
         criterios, norma = self.criterios(), self.norma.currentText()
         self.aviso_norma.setVisible(norma.startswith("NBR 6118:2014"))
-        self._preencher_lista(criterios, norma)
+        # JA.8e (19/12/2026): a tabela (~300 linhas com dicas, ~0,2 s na OBRA-7) só é refeita com a vista Tabela à
+        # mostra; na de cartões (a de abrir) ela fica para quando aparecer ou for lida (`lista`)
+        self._lista_suja = True
+        if self.vistas.currentIndex() == 1 and self.isVisible():
+            self._preencher_lista_se_preciso()
         teste = Projeto(edificios=self.projeto.edificios, criterios=criterios)
         # IU.F19: só os erros dos critérios contam aqui. JA.3 (15/12/2026): só eles são conferidos (os de caminho
         # «criterios…» do `validar`, na mesma ordem: critérios de pranchas e sobrescritas), sem validar o edifício

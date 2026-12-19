@@ -4,14 +4,15 @@ com PERFIL=1, um cProfile da última vez (próprio e cumulativo). Complementa `p
 não vê o custo de montar a janela sobre a principal (folha de estilos, pai, sinais do projeto).
 
 Uso: xvfb-run -a python perfil_comando_janela.py <raiz> <obra.estr> <id do comando> [n=5]
-Variáveis: ESPERA_MS (12000) depois de abrir a obra; PAV=<parte do nome> escolhe o pavimento."""
+Variáveis: ESPERA_MS (12000) depois de abrir a obra; PAV=<parte do nome> escolhe o pavimento; WIDGETS=1 conta os
+widgets vivos e os objetos do gc depois de cada abertura."""
 import cProfile, os, pstats, sys, time
 RAIZ, ARQ, IDENT = sys.argv[1:4]
 N = int(sys.argv[4]) if len(sys.argv) > 4 else 5
 sys.path.insert(0, RAIZ); os.chdir(RAIZ)
 os.environ.setdefault("ESTRUCTO_SEM_VIGIA", "1")
 os.environ.setdefault("ESTRUCTO_PREPARO_FOLHAS", "0")
-from PySide6.QtCore import QEventLoop
+from PySide6.QtCore import QEvent, QEventLoop
 from PySide6.QtWidgets import QApplication, QDialog
 app = QApplication.instance() or QApplication([])
 from estructo_ui.tema.qt import aplicar_tema
@@ -27,6 +28,7 @@ def bombear(ms):
     fim = time.perf_counter() + ms / 1000
     while time.perf_counter() < fim:
         app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 5)
+        app.sendPostedEvents(None, QEvent.Type.DeferredDelete)     # o processEvents não apaga os do deleteLater
         time.sleep(0.002)
 
 
@@ -61,6 +63,9 @@ if __name__ == "__main__":
             perfil.disable()
         tempos.append((time.perf_counter() - t) * 1000)
         bombear(400)
+        if os.environ.get("WIDGETS"):              # quantos widgets vivos depois de cada abertura (vazamento)
+            import gc
+            print(f"  {k + 1}ª: {len(app.allWidgets())} widgets, {len(gc.get_objects())} objetos no gc")
     tempos_ord = sorted(tempos)
     print(f"{IDENT}: P50 {tempos_ord[len(tempos) // 2]:.0f} ms (1ª {tempos[0]:.0f}; todas {[round(x) for x in tempos]})")
     if os.environ.get("PERFIL"):

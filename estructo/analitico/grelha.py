@@ -105,6 +105,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_base_elastica_prof_nspt", "grelha_base_elastica_correlacao_kv",
               "grelha_base_elastica_faixa_nspt", "grelha_base_elastica_tensao_nspt",
               "grelha_trelicada_travamento_folga_min", "grelha_trelicada_travamento_degraus",
+              "grelha_trelicada_travamento_degrau_ponta", "grelha_trelicada_travamento_ate_a_viga",
               "grelha_trelicada_transversais", "grelha_trelicada_faixa_borda", "grelha_trelicada_largura_faixa_borda",
               "grelha_divisor_plastificacao_borda_trelicada", "grelha_nervurada_faixa_borda",
               "grelha_nervurada_faixa_borda_vazio_medio",
@@ -2015,7 +2016,9 @@ class _Gerador:
                 # VI.10b9 (D-1280): nervuras de travamento nas faixas sem bloco, como o .GRE do TQS das obras reais
                 dados["travamentos"] = tl.travamentos_dos_enchimentos(
                     cubetas, dv, posicoes, self.p("grelha_trelicada_travamento_folga_min"), r.contorno,
-                    degraus=self.p("grelha_trelicada_travamento_degraus") >= 0.5)              # D-2334
+                    degraus=self.p("grelha_trelicada_travamento_degraus") >= 0.5,              # D-2334
+                    pontas=self.p("grelha_trelicada_travamento_degrau_ponta") >= 0.5,          # D-2359
+                    ate_a_viga=self.p("grelha_trelicada_travamento_ate_a_viga") >= 0.5)        # D-2359
             if self.p("grelha_trelicada_macico_do_buraco") >= 0.5 and cubetas:
                 # VI.3d (D-1413): bloco que falta no meio da coluna de blocos = região maciça, como o .GRE do TQS
                 _v, pils, _a = en.obstaculos_da_planta(self.ed, self.pav.id)

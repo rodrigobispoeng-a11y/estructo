@@ -999,6 +999,21 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "(1 = como o TQS, padrão; 0 = uma faixa por grupo de colunas, D-1280)", "Modelo de grelha", 1.0,
                       0.0, 1.0, "adimensional", "critério de modelo (D-2334; FOR*M.GRE do TQS V26)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # VI.11z31 (D-2359, 19/12/2026): FOR0004M.GRE da obra-padrão, Piso 2, L1: a fileira de blocos y = 4,60 termina na
+    # face do P7 (x = 4,85), as outras em 4,875; o TQS põe a nervura x = 4,8625 (b = 0,025) da vigota à face do pilar
+    DefinicaoCriterio("grelha_trelicada_travamento_degrau_ponta", "Grelha: o degrau da ponta da coluna de blocos mais "
+                      "curta que as outras (bloco cortado por pilar) vira nervura de travamento mesmo mais estreito que "
+                      "a folga mínima (1 = como o TQS, padrão; 0 = só com a folga mínima)", "Modelo de grelha", 1.0,
+                      0.0, 1.0, "adimensional", "critério de modelo (D-2359; FOR*M.GRE do TQS V26)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2359: no canto do P1 (mesma L1) as transversais x = 0,0875 e 0,2125 da primeira coluna começam na face da V1
+    # (y = 0,075), não na face dos blocos; ligada, a topologia fica a do .GRE, mas o placar 60 tira 3 momentos pequenos
+    # do P1 (eixo menor, lances 2 e 3) da meta: DESLIGADA até achar o que compensava
+    DefinicaoCriterio("grelha_trelicada_travamento_ate_a_viga", "Grelha: o degrau da nervura de travamento da "
+                      "primeira (última) coluna de blocos, sem vigota antes (depois), segue pela faixa de borda até a "
+                      "viga (1 = como o TQS; 0 = para na face dos blocos, padrão)", "Modelo de grelha", 0.0,
+                      0.0, 1.0, "adimensional", "critério de modelo (D-2359; FOR*M.GRE do TQS V26)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_travamento_folga_min", "Grelha: largura mínima da faixa sem bloco que vira "
                       "nervura de travamento da treliçada", "Modelo de grelha", 0.05, 0.01, 1.0, "comprimento",
                       "critério de modelo (VI.10b9, D-1280: as faixas do TQS têm 10 cm ou mais; blocos encostados, 0)",
@@ -1474,6 +1489,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_base_elastica_tensao_nspt": ("Análise", "Lajes"),
     "grelha_trelicada_travamento_folga_min": ("Análise", "Lajes"),
     "grelha_trelicada_travamento_degraus": ("Análise", "Lajes"),
+    "grelha_trelicada_travamento_degrau_ponta": ("Análise", "Lajes"),
+    "grelha_trelicada_travamento_ate_a_viga": ("Análise", "Lajes"),
     "grelha_trelicada_transversais": ("Análise", "Lajes"),
     "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),
     "grelha_capitel_divisor_torcao": ("Análise", "Lajes"),

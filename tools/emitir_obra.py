@@ -134,6 +134,9 @@ def aplicar_ajustes_protensao(edificio, ajustes: dict) -> list[str]:
     `comandos.alterar`. Devolve o que foi aplicado (e o que não achou)."""
     from estructo.modelo import comandos as cm
     feitos = []
+    ajustes = dict(ajustes)
+    if "igualar" in ajustes:
+        feitos += igualar_protendidas(edificio, ajustes.pop("igualar"))
     for nome_pav, vigas in ajustes.items():
         pavs = [p for p in edificio.pavimentos if nome_pav.upper() in p.nome.upper()]
         for nome_viga, valores in vigas.items():
@@ -143,9 +146,50 @@ def aplicar_ajustes_protensao(edificio, ajustes: dict) -> list[str]:
                 feitos.append(f"{nome_pav} {nome_viga}: viga não encontrada")
                 continue
             for p, v in alvo:
-                novo = {**(getattr(v, "protensao_ajustes", None) or {}), **valores}
-                cm.aplicar(edificio, cm.alterar(edificio, v.id, protensao_ajustes=novo))
+                # a viga e as igualadas a ela (o grupo sai no detalhe da primeira)
+                for x in [v] + [x for x in p.vigas if x is not v and getattr(x, "igualado", "") == v.id]:
+                    novo = {**(getattr(x, "protensao_ajustes", None) or {}), **valores}
+                    cm.aplicar(edificio, cm.alterar(edificio, x.id, protensao_ajustes=novo))
                 feitos.append(f"{p.nome} {v.nome}: {valores}")
+    return feitos
+
+
+def _viga_por_nome(pav, nome: str):
+    return next((v for v in pav.vigas
+                 if nome.upper() in {v.nome.upper(), (getattr(v, "titulo_tqs", "") or "").upper()}), None)
+
+
+def igualar_protendidas(edificio, grupos: dict) -> list[str]:
+    """Grupos de vigas protendidas igualados à primeira, como a igualação do TQS (D-1762, D-1764): {pavimento: [[Va, Vb,
+    ...]]}. Todas ficam com o desenho da passiva do TQS da primeira (o título do grupo vai no `armadura_tqs["iguais"]`
+    dela), o cabo do TQS da primeira (`protensao_tqs`) e os ajustes do detalhe dos cabos dela; saem num detalhe só
+    («Va=Vb=Vc»). Pedido do Eng. Rodrigo (19/12/2026, OBRA-14): «faça a VPROT208=VPROT209=VPROT210 todas com o mesmo
+    traçado, mesma passiva e mesma quantidade de cabos». Os ajustes por viga (`desvio_ini`, `ativas`) que vierem
+    depois, para a primeira, valem para o grupo: dê-os na primeira."""
+    from estructo.modelo import comandos as cm
+    feitos = []
+    for nome_pav, lista in grupos.items():
+        pavs = [p for p in edificio.pavimentos if nome_pav.upper() in p.nome.upper()]
+        for nomes in lista:
+            for p in pavs:
+                membros = [_viga_por_nome(p, n) for n in nomes]
+                if any(m is None for m in membros):
+                    feitos.append(f"{p.nome} {'='.join(nomes)}: viga não encontrada")
+                    continue
+                cabeca = membros[0]
+                titulos = [(getattr(m, "titulo_tqs", "") or m.nome) for m in membros]
+                arm = dict(getattr(cabeca, "armadura_tqs", None) or {})
+                if arm:
+                    arm["iguais"] = titulos
+                    cm.aplicar(edificio, cm.alterar(edificio, cabeca.id, armadura_tqs=arm))
+                for m in membros:
+                    campos = {"igualado": cabeca.id}
+                    if m is not cabeca:
+                        campos["protensao_tqs"] = getattr(cabeca, "protensao_tqs", None) or {}
+                        campos["protensao_ajustes"] = getattr(cabeca, "protensao_ajustes", None) or {}
+                    cm.aplicar(edificio, cm.alterar(edificio, m.id, **campos))
+                feitos.append(f"{p.nome}: {'='.join(titulos)} igualadas à {cabeca.nome}"
+                              + ("" if arm else " (a primeira sem desenho do TQS: passiva calculada)"))
     return feitos
 
 

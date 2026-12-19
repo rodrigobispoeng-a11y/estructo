@@ -26,6 +26,8 @@ from PySide6.QtGui import QPainterPath, QPolygonF
 from PySide6.QtWidgets import (QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem,
                                QGraphicsPolygonItem, QGraphicsRectItem)
 
+from estructo_ui.desenho2d.texto_romans import eh_tracos_do_texto
+
 PASSOS_CURVA = 12            # segmentos por trecho de Bézier (um quarto de círculo): 7,5° por segmento
 
 # registro de um traço (segmento) e de um vértice de preenchimento, como vão para a placa
@@ -87,10 +89,10 @@ _PINCEIS = frozenset([Qt.BrushStyle.NoBrush, *PADROES, *DENSOS])
 def tipo_do_item(item) -> str:
     """PLACA (a placa desenha), QT (o Qt pinta por cima, como hoje) ou NADA (escondido ou sem desenho).
     Os sinais do item são lidos como inteiros: as operações dos enums do PySide custavam ~25 µs por item."""
-    if not item.isVisible():
-        return NADA
+    if not item.isVisible() or eh_tracos_do_texto(item):
+        return NADA                          # IU.F138: o filho que pinta o texto na tela do Qt; a placa pinta o texto
     f = item.flags().value
-    if f & _SEM_CONTEUDO:
+    if f & _SEM_CONTEUDO and getattr(item, "_item_dos_tracos", None) is None:
         return NADA
     if (f & _FICA_COM_QT or item.zValue() >= Z_TRANSITORIO or item.data(1) in DADOS_TRANSITORIOS
             or item.graphicsEffect() is not None):

@@ -8,7 +8,7 @@ import os
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QFont, QFontMetricsF, QPainter, QPaintEngine, QPainterPath, QPen, QPolygonF
-from PySide6.QtWidgets import QGraphicsSimpleTextItem
+from PySide6.QtWidgets import QGraphicsItem, QGraphicsPathItem, QGraphicsSimpleTextItem
 
 from estructo.desenho.fonte_romans import NOME_NA_TELA, largura_do_texto, tracos_do_texto
 
@@ -32,12 +32,82 @@ TRACOS_NUM_CAMINHO = os.environ.get("ESTRUCTO_TRACOS_NUM_CAMINHO", "1") != "0"
 # a conferência fica na vista, uma vez por pintura.
 # ESTRUCTO_TEXTO_RAPIDO=0 desliga (cada texto passa pelas conferências, como antes; A/B e testes)
 TEXTO_RAPIDO = os.environ.get("ESTRUCTO_TEXTO_RAPIDO", "1") != "0"
-_TELA: list = [False]
+# [pintura rápida armada, textos passam ao C++ (IU.F138)]
+_TELA: list = [False, False]
+
+# IU.F138 (19/12/2026, zoom com a planta toda à vista, meta 16,7 ms): mesmo com a pintura rápida do IU.F134, cada texto
+# da planta custava duas idas ao Python por pintura (a caixa e o `paint`, com os invólucros do pintor e da opção): ~5 ms
+# dos ~28 da planta toda do LAZER da OBRA-7 (790 textos). Depois da 1ª pintura da tela da planta, o texto passa a ser
+# pintado por um item filho do C++ (`TracosDoTexto`, um QGraphicsPathItem com a mesma caneta e o mesmo caminho da
+# pintura rápida) e o texto fica com `ItemHasNoContents` (o Qt não o pinta nem pede a caixa dele na pintura; o clique,
+# a caixa de seleção e o índice da cena seguem no texto). O filho fica atrás do pai (`ItemStacksBehindParent`) e depois
+# dos outros filhos de trás: é pintado no lugar exato em que o texto se pintava, antes dos filhos da frente (seção,
+# nível). A mesma caneta, o mesmo caminho, a mesma chamada: os mesmos pixels (`tools/bench/igual_pintura.py`). Quem
+# muda o que a pintura lê (texto, fonte, pincel, espessura, centrar) refaz o filho na hora ou devolve a pintura ao texto.
+# Quem percorre os filhos de um texto pula o filho (`eh_tracos_do_texto`, `filhos_desenhados`): ele não é parte do desenho.
+# ESTRUCTO_TEXTO_CPP=0 desliga (o texto se pinta pelo Python, como no IU.F134).
+TEXTO_CPP = os.environ.get("ESTRUCTO_TEXTO_CPP", "1") != "0"
+PAPEL_TRACOS = "tracos_do_texto"
+_SEM_CONTEUDO = QGraphicsItem.GraphicsItemFlag.ItemHasNoContents
+_ATRAS_DO_PAI = QGraphicsItem.GraphicsItemFlag.ItemStacksBehindParent
+_Z_TRACOS = 1e300                         # depois dos outros filhos de trás do texto, se houver
+_PRONTOS: dict = {}                       # id → texto pintado pela pintura rápida na tela da planta, ainda pelo Python
+LIMITE_POR_QUADRO = 400                   # textos passados ao C++ por zoom (o 1º zoom não paga a planta toda)
 
 
 def armar_pintura_da_tela(armar: bool) -> None:
     """A vista começa (True: suaviza e pinta pelo motor raster) ou termina (False) uma pintura da tela."""
     _TELA[0] = armar and TEXTO_RAPIDO
+
+
+def armar_textos_ao_cpp(armar: bool) -> None:
+    """IU.F138: na pintura da tela da planta (True), os textos pintados pela pintura rápida ficam em `_PRONTOS` para
+    `passar_prontos_ao_cpp`; False no fim da pintura."""
+    _TELA[1] = armar and TEXTO_CPP
+
+
+def ha_prontos() -> bool:
+    return bool(_PRONTOS)
+
+
+def passar_prontos_ao_cpp(cena=None, limite: int | None = None) -> None:
+    """IU.F138: os textos que as pinturas da tela da planta pintaram pela pintura rápida passam a ser pintados pelo
+    filho do C++ (os de `cena`, quando dada; os de outra cena ficam para o zoom dela), até `limite` (padrão
+    `LIMITE_POR_QUADRO`). Fora da pintura (mudar a cena durante ela mexeria nas listas que o Qt percorre)."""
+    import shiboken6
+    limite = LIMITE_POR_QUADRO if limite is None else limite
+    feitos, resto = 0, {}
+    for chave, texto in _PRONTOS.items():
+        if not shiboken6.isValid(texto):
+            continue
+        dono = texto.scene()
+        if dono is None or texto._rapida is None or texto._item_dos_tracos is not None and texto._em_cpp():
+            continue
+        if (cena is not None and dono is not cena) or feitos >= limite:
+            resto[chave] = texto
+            continue
+        texto._por_tracos(texto._rapida)
+        feitos += 1
+    _PRONTOS.clear()
+    _PRONTOS.update(resto)
+
+
+def eh_tracos_do_texto(item) -> bool:
+    """O filho que pinta o texto (IU.F138): não é parte do desenho (DXF, cópia do Mover, caixa, seleção)."""
+    return isinstance(item, TracosDoTexto)
+
+
+def filhos_desenhados(item) -> list:
+    """Os filhos do item sem o que pinta o texto (IU.F138)."""
+    return [f for f in item.childItems() if not isinstance(f, TracosDoTexto)]
+
+
+class TracosDoTexto(QGraphicsPathItem):
+    """IU.F138: pinta o texto pai (caneta e caminho da pintura rápida). Sem forma: o clique e a caixa de seleção pegam o
+    texto, como antes. `shape` só é pedida nas consultas, nunca na pintura."""
+
+    def shape(self) -> QPainterPath:  # noqa: D102 (nome do Qt)
+        return QPainterPath()
 
 
 def _guardar(guarda: dict, chave, valor):
@@ -129,17 +199,82 @@ class TextoCad(QGraphicsSimpleTextItem):
         self._rapida = None
         self._caixa_pronta = None
         super().setText(texto)
+        if self._item_dos_tracos is not None:
+            self._refazer_tracos()
 
     def setFont(self, fonte) -> None:  # noqa: N802 (nome do Qt)
         self._pintura = None
         self._rapida = None
         self._caixa_pronta = None
         super().setFont(fonte)
+        if self._item_dos_tracos is not None:
+            self._refazer_tracos()
 
     def setBrush(self, pincel) -> None:  # noqa: N802 (nome do Qt)
         self._rapida = None
         self._caneta_pronta = None              # IU.F128: a cor da caneta dos traços é a do pincel
         super().setBrush(pincel)
+        if self._item_dos_tracos is not None:
+            self._refazer_tracos()
+
+    # IU.F138: o filho do C++ que pinta o texto (None: o texto se pinta pelo Python)
+    _item_dos_tracos: TracosDoTexto | None = None
+
+    def _rapida_agora(self) -> tuple | None:
+        """(caneta, caminho) da pintura rápida da tela (a do ramo do IU.F133 em `paint`), sem o pintor; None se o
+        texto não se pinta assim (outra fonte, caneta larga, traço a traço)."""
+        if self.espessura_papel is not None or not TRACOS_NUM_CAMINHO:
+            return None
+        p = self._da_pintura()
+        if not p[1]:
+            return None
+        pronta = self._caneta_pronta
+        if pronta is None or pronta[0] is not p or pronta[1] is not self.espessura_papel:
+            pronta = self._caneta_pronta = (p, self.espessura_papel, self._caneta_dos_tracos(p[2]))
+        caminho = self._caminho_pronto
+        if caminho is None or caminho[0] is not p:
+            c = QPainterPath()
+            for poligono in p[3]:
+                c.addPolygon(poligono)
+            caminho = self._caminho_pronto = (p, c)
+        return pronta[2], caminho[1]
+
+    def _por_tracos(self, rapida: tuple) -> None:
+        """IU.F138: o filho do C++ pinta o texto com (caneta, caminho)."""
+        item = self._item_dos_tracos
+        if item is None:
+            # o filho nasce pronto, antes de entrar na cena (cada mudança depois avisaria a cena)
+            item = TracosDoTexto(rapida[1])
+            item.setPen(rapida[0])
+            item.setFlag(_ATRAS_DO_PAI, True)
+            item.setZValue(_Z_TRACOS)
+            item.setData(1, PAPEL_TRACOS)
+            item.setParentItem(self)
+            self._item_dos_tracos = item
+        else:
+            if item.pen() != rapida[0]:
+                item.setPen(rapida[0])
+            if item.path() != rapida[1]:
+                item.setPath(rapida[1])
+            if not item.isVisible():
+                item.setVisible(True)
+        self._rapida = rapida
+        if not self.flags() & _SEM_CONTEUDO:
+            self.setFlag(_SEM_CONTEUDO, True)
+
+    def _em_cpp(self) -> bool:
+        return bool(self.flags() & _SEM_CONTEUDO) and self._item_dos_tracos.isVisible()
+
+    def _refazer_tracos(self) -> None:
+        """Mudou o que a pintura lê: o filho é refeito na hora; se o texto não se pinta mais pela pintura rápida, a
+        pintura volta a ele (o filho fica escondido)."""
+        rapida = self._rapida_agora()
+        if rapida is not None:
+            self._por_tracos(rapida)
+            return
+        self._rapida = None
+        self._item_dos_tracos.setVisible(False)
+        self.setFlag(_SEM_CONTEUDO, False)
 
     def _da_pintura(self) -> tuple:
         centrar = self._centrar_linhas
@@ -175,6 +310,8 @@ class TextoCad(QGraphicsSimpleTextItem):
     def espessura_papel(self, valor) -> None:
         self._rapida = None
         self._espessura_papel = valor
+        if self._item_dos_tracos is not None:
+            self._refazer_tracos()
 
     @property
     def centrar_linhas(self) -> bool:
@@ -185,6 +322,8 @@ class TextoCad(QGraphicsSimpleTextItem):
         self._rapida = None
         self._pintura = None
         self._centrar_linhas = valor
+        if self._item_dos_tracos is not None:
+            self._refazer_tracos()
 
     def paint(self, painter, option, widget=None) -> None:
         rapida = self._rapida
@@ -192,6 +331,8 @@ class TextoCad(QGraphicsSimpleTextItem):
             painter.setPen(rapida[0])
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawPath(rapida[1])
+            if _TELA[1]:                        # IU.F138: pintado por outra vista; na planta, passa ao C++
+                _PRONTOS[id(self)] = self
             return
         p = self._da_pintura()
         if not p[1]:
@@ -219,6 +360,8 @@ class TextoCad(QGraphicsSimpleTextItem):
             painter.drawPath(caminho[1])
             if _TELA[0]:                        # IU.F134: na próxima pintura da tela, direto
                 self._rapida = (pronta[2], caminho[1])
+                if _TELA[1]:                    # IU.F138: e, na planta, pelo filho do C++
+                    _PRONTOS[id(self)] = self
             return
         for poligono in p[3]:
             painter.drawPolyline(poligono)

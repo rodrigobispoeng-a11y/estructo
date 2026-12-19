@@ -28,6 +28,7 @@ from PySide6.QtGui import QColor, QPainterPath, QPen
 from PySide6.QtWidgets import (QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem,
                                QGraphicsPolygonItem, QGraphicsRectItem, QStyleOptionGraphicsItem)
 from estructo_ui.planta import cubetas_juntas as cj
+from estructo_ui.desenho2d.texto_romans import filhos_desenhados
 
 # IU.F94: campos da viga cuja mudança espera o zoom (o traçado e as cargas, não: o redesenho de sempre)
 CAMPOS_DA_VIGA_ADIADOS = frozenset({"b", "h", "nome", "excentricidade", "alinhamento", "mesa_largura",
@@ -42,7 +43,7 @@ def _com_filhos(itens) -> list:
     while pilha:
         item = pilha.pop(0)
         saida.append(item)
-        pilha[0:0] = item.childItems()
+        pilha[0:0] = filhos_desenhados(item)        # IU.F138: sem o filho que pinta o texto (o texto vai)
     return saida
 
 

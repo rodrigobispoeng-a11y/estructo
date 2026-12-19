@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QGraphicsPathItem
 from PySide6.QtWidgets import QGraphicsPolygonItem
 from estructo import planta as pl
 from estructo.modelo.elementos import FONTE_PADRAO
-from estructo_ui.desenho2d.texto_romans import TextoCad
+from estructo_ui.desenho2d.texto_romans import TextoCad, filhos_desenhados
 from estructo_ui.planta.comum import (CORES_CARGAS, Z, Z_ROTULO)
 import shiboken6
 
@@ -79,7 +79,7 @@ class CargasPlantaMixin:
         if titulo is None or not titulo.isVisible():
             return None, None
         caixa = titulo.sceneBoundingRect()
-        for filho in titulo.childItems():                 # dimensão, desnível: o que estiver visível embaixo
+        for filho in filhos_desenhados(titulo):           # dimensão, desnível: o que estiver visível embaixo
             if filho.isVisible():
                 caixa = caixa.united(filho.sceneBoundingRect())
         centro = titulo.sceneBoundingRect().center().x()
@@ -88,7 +88,7 @@ class CargasPlantaMixin:
             if not ident.startswith(laje_id + pl.SEPARADOR_MARCA_NIVEL) or not marca.isVisible():
                 continue
             m = marca.sceneBoundingRect()
-            for filho in marca.childItems():
+            for filho in filhos_desenhados(marca):
                 m = m.united(filho.sceneBoundingRect())
             # embaixo do título (até a distância da automática e um pouco) e cruzando a vertical do centro
             if caixa.top() - perto <= m.bottom() <= caixa.top() + 1e-9 and m.left() <= centro <= m.right():

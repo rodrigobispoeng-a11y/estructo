@@ -78,6 +78,7 @@ class ElementoCarimbo:
     altura: float = 0.0
     campo: str = ""
     rotulo: bool = False     # texto do rótulo da célula (não o valor)
+    manual: bool = False     # CB.1: valor preenchido ou mudado à mão (vermelho na tela, preto na impressão)
 
 
 def celulas(papel) -> dict[str, tuple[float, float, float, float]]:
@@ -237,9 +238,16 @@ TERCEIRA_LINHA_FORMAS = "Quantitativos/det. típico"
 TERCEIRA_LINHA_VIGAS_PROTENDIDAS = "Vigas protendidas"
 
 
-def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
+def dados_do_carimbo(projeto, edificio, folha, criterios=None, manuais: bool = True) -> dict:
     """Valor de cada campo do carimbo (texto; o título é uma lista de duas linhas, as revisões uma lista de
-    (revisão, data, descrição)). «n/N» é a posição da folha na lista de emissão do edifício."""
+    (revisão, data, descrição)). «n/N» é a posição da folha na lista de emissão do edifício. Com `manuais`, os campos
+    editados à mão na folha (CB.1, `Folha.carimbo_manual`) tomam o lugar dos automáticos e ficam em «manuais»."""
+    dados = _dados_automaticos(projeto, edificio, folha, criterios)
+    editados = getattr(folha, "carimbo_manual", None) if manuais else None
+    return aplicar_manuais(dados, editados) if editados else {**dados, "manuais": ()}
+
+
+def _dados_automaticos(projeto, edificio, folha, criterios=None) -> dict:
     c = criterios or projeto.criterios_pranchas
     obra = projeto.obra
     pavimento = next((p for p in edificio.pavimentos if p.id == folha.pavimento_id), None)
@@ -309,6 +317,123 @@ def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
         "folha": f"{numero}/{total}", "codigo": codigo_da_folha(edificio, folha, c, projeto=projeto),
         "revisao": folha.rotulo_revisao, "revisoes": revisoes,
     }
+
+
+# --- CB.1 (19/12/2026, pedido do Eng. Rodrigo): carimbo editável na emissão ----------------------------------------
+# «Deixe um campo de texto editável para todos os dados do carimbo; ao clicar duas vezes em cima do carimbo abre a
+# edição (ou botão direito › Editar dados do carimbo). Os dados preenchidos ou modificados manualmente ficam vermelhos
+# na tela, mas pretos na impressão.» Cada campo: (chave em `dados_do_carimbo`, rótulo da janela, várias linhas). Os de
+# várias linhas guardam uma linha por item; as revisões, «revisão | data | descrição» por linha.
+CAMPOS_EDITAVEIS: tuple[tuple[str, str, bool], ...] = (
+    ("titulo", "Assunto (uma linha por linha do carimbo)", True),
+    ("numero", "Número da folha", False),
+    ("folha", "Folha n/N", False),
+    ("codigo", "Arquivo (código da folha)", False),
+    ("data", "Data", False),
+    ("escala", "Escala", False),
+    ("formato", "Formato", False),
+    ("fck", "Concreto", False),
+    ("revisao", "Revisão", False),
+    ("obra", "Obra", False),
+    ("cliente", "Proprietário", False),
+    ("documento_cliente", "CPF/CNPJ", False),
+    ("endereco", "Local (endereço)", False),
+    ("local", "Cidade/UF", False),
+    ("autores_lista", "Autores do projeto (um por linha: nome | registro)", True),
+    ("escritorio", "Escritório (nome, endereço e contato, um por linha)", True),
+    ("desenhista", "Desenhista", False),
+    ("revisoes", "Revisões (uma por linha: revisão | data | descrição)", True),
+    ("observacoes", "Observações", True),
+)
+CHAVES_EDITAVEIS = frozenset(c for c, _r, _m in CAMPOS_EDITAVEIS)
+# os campos que cada modelo de carimbo desenha (a janela mostra só esses: editar um que não aparece não mudaria nada)
+CAMPOS_DO_MODELO = {
+    "Escritório": frozenset({"titulo", "numero", "codigo", "data", "escala", "formato", "cliente", "documento_cliente",
+                             "endereco", "autores_lista", "escritorio", "desenhista", "revisoes", "observacoes"}),
+    "Provisório": frozenset({"titulo", "folha", "codigo", "data", "escala", "formato", "fck", "revisao", "obra",
+                             "cliente", "local", "autores_lista", "revisoes"}),
+}
+
+
+def campos_do_modelo(criterios=None) -> list[tuple[str, str, bool]]:
+    """Os `CAMPOS_EDITAVEIS` que o carimbo dos critérios desenha, na ordem da janela."""
+    modelo = getattr(criterios, "modelo_carimbo", "Escritório") if criterios is not None else "Escritório"
+    desenhados = CAMPOS_DO_MODELO.get(modelo, CHAVES_EDITAVEIS)
+    return [c for c in CAMPOS_EDITAVEIS if c[0] in desenhados]
+_LISTAS = ("titulo", "autores_lista", "escritorio")
+
+
+def texto_do_campo(dados: dict, chave: str) -> str:
+    """O valor do campo como texto da janela: listas uma por linha; revisões «revisão | data | descrição»."""
+    valor = dados.get(chave, "")
+    if chave == "revisoes":
+        return "\n".join(" | ".join(str(x) for x in r) for r in valor or [])
+    if chave in _LISTAS:
+        return "\n".join(str(x) for x in valor or [])
+    return str(valor if valor is not None else "")
+
+
+def _valor_do_texto(chave: str, texto: str):
+    """O inverso de `texto_do_campo`: o texto da janela no formato de `dados_do_carimbo`."""
+    if chave == "revisoes":
+        linhas = []
+        for linha in texto.split("\n"):
+            if not linha.strip():
+                continue
+            partes = [x.strip() for x in linha.split("|", 2)]
+            linhas.append(tuple((partes + ["", "", ""])[:3]) if len(partes) > 1 else ("", "", partes[0]))
+        return linhas
+    if chave in _LISTAS:
+        linhas = texto.split("\n")
+        while linhas and not linhas[-1].strip():
+            linhas.pop()
+        return linhas
+    return texto
+
+
+def aplicar_manuais(dados: dict, editados: dict) -> dict:
+    """Os dados automáticos com os campos editados à mão no lugar; «manuais» = as chaves editadas (tupla ordenada).
+    Os autores editados refazem a linha única «autores» do carimbo provisório. Chave desconhecida fica de fora."""
+    saida = dict(dados)
+    manuais = sorted(k for k in (editados or {}) if k in CHAVES_EDITAVEIS)
+    for chave in manuais:
+        saida[chave] = _valor_do_texto(chave, str(editados[chave]))
+    if "autores_lista" in manuais:
+        saida["autores"] = ", ".join(_autor(a)[0] for a in saida["autores_lista"] if a.strip())
+        manuais = sorted(set(manuais) | {"autores"})
+    saida["manuais"] = tuple(manuais)
+    return saida
+
+
+def manuais_editados(automaticos: dict, textos: dict) -> dict:
+    """Os campos manuais a guardar na folha a partir dos textos da janela: só os que diferem do automático (o campo
+    que volta ao valor automático deixa de ser manual e volta a acompanhar o projeto)."""
+    saida = {}
+    for chave, texto in textos.items():
+        if chave not in CHAVES_EDITAVEIS:
+            continue
+        texto = str(texto).replace("\r\n", "\n")
+        if _valor_do_texto(chave, texto) != _valor_do_texto(chave, texto_do_campo(automaticos, chave)):
+            saida[chave] = texto
+    return saida
+
+
+def editar_carimbo(folhas, folha_id: str, manuais: dict) -> list:
+    """Comando de domínio «editar_carimbo» (CB.1): a lista de folhas com os campos manuais do carimbo da folha
+    trocados por `manuais` ({chave: texto}; vazio = carimbo todo automático). Não mexe na lista recebida."""
+    import copy
+    estranhos = sorted(set(manuais or {}) - CHAVES_EDITAVEIS)
+    if estranhos:
+        raise ValueError(f"campos do carimbo desconhecidos: {', '.join(estranhos)}")
+    if not any(f.id == folha_id for f in folhas):
+        raise ValueError(f"folha {folha_id} não existe")
+    saida = []
+    for f in folhas:
+        if f.id == folha_id:
+            f = copy.copy(f)
+            f.carimbo_manual = {k: str(v) for k, v in (manuais or {}).items()}
+        saida.append(f)
+    return saida
 
 
 def _linhas_das_celulas(rets) -> list[tuple]:
@@ -407,7 +532,9 @@ def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCari
         for p, q in (((a, b), (cx, b)), ((cx, b), (cx, d)), ((cx, d), (a, d)), ((a, d), (a, b))):
             linha(p, q, campo)
 
-    def texto(campo, valor, x, y, largura, altura, rotulo=False, centro=False):
+    manuais = set(dados.get("manuais", ()))
+
+    def texto(campo, valor, x, y, largura, altura, rotulo=False, centro=False, chave=""):
         # os autores do template são os do escritório (nomes e CREA fixos no template, 07/12/2026)
         if modelo and ((rotulo and campo != "observacoes") or campo in ("faixa", "logo", "autores")):
             return
@@ -418,7 +545,8 @@ def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCari
             return
         if centro:
             x = x + (largura - len(t) * FATOR_ESCRITORIO * h) / 2
-        saida.append(ElementoCarimbo("texto", [(x0 + esc * x, y0 + esc * y)], t, h * esc, campo, rotulo))
+        saida.append(ElementoCarimbo("texto", [(x0 + esc * x, y0 + esc * y)], t, h * esc, campo, rotulo,
+                                     manual=bool(chave) and chave in manuais))
 
     q = QUADROS_ESCRITORIO
     a, b, cx, d = q["faixa"]                     # a faixa cheia primeiro: as linhas ficam por cima
@@ -433,7 +561,7 @@ def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCari
     texto("data", "DATA", 4.0, 27.5, 38.0, H_ROTULO, rotulo=True)
     texto("data", te.data_do_carimbo(dados.get("data", ""), getattr(criterios, "formato_data", "dd/mm/aaaa"))
           if modelo else dados.get("data", ""),
-          9.5, 22.0, 32.5, H_VALOR)
+          9.5, 22.0, 32.5, H_VALOR, chave="data")
     texto("arquivo", "ARQ. ESTRUTURAL", 4.0, 11.7, 38.0, H_ROTULO, rotulo=True)
     codigo = str(dados.get("codigo", ""))
     if ajustar(codigo, 38.0, H_ROTULO, FATOR_ESCRITORIO)[0] != codigo and "-" in codigo:
@@ -441,46 +569,48 @@ def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCari
         # quebrado no hífen mais perto do meio, para não sair cortado com «…»
         hifens = [i for i, ch in enumerate(codigo) if ch == "-"]
         corte = min(hifens, key=lambda i: abs(i - len(codigo) / 2)) + 1
-        texto("arquivo", codigo[:corte], 4.0, 7.6, 38.0, 2.0)
-        texto("arquivo", codigo[corte:], 4.0, 4.6, 38.0, 2.0)
+        texto("arquivo", codigo[:corte], 4.0, 7.6, 38.0, 2.0, chave="codigo")
+        texto("arquivo", codigo[corte:], 4.0, 4.6, 38.0, 2.0, chave="codigo")
     else:
-        texto("arquivo", codigo, 4.0, 5.0, 38.0, H_ROTULO)
+        texto("arquivo", codigo, 4.0, 5.0, 38.0, H_ROTULO, chave="codigo")
     texto("assunto", "ASSUNTO", 46.0, 27.5, 100.0, H_ROTULO, rotulo=True)
     titulo = (list(dados.get("titulo", [])) + ["", "", ""])[:3]
-    texto("assunto", titulo[0].upper(), 59.7, 21.8, 86.3, H_VALOR)
-    texto("assunto", titulo[1].upper(), 66.8, 16.5, 79.2, H_VALOR)
+    texto("assunto", titulo[0].upper(), 59.7, 21.8, 86.3, H_VALOR, chave="titulo")
+    texto("assunto", titulo[1].upper(), 66.8, 16.5, 79.2, H_VALOR, chave="titulo")
     if titulo[2]:          # EO.4: «ARM. POSITIVA»; fôrmas: «QUANTITATIVOS/DET. TÍPICO» (na linha da escala)
-        texto("assunto", titulo[2].upper(), 66.8, 9.0, 79.2, H_VALOR)
+        texto("assunto", titulo[2].upper(), 66.8, 9.0, 79.2, H_VALOR, chave="titulo")
     escala = str(dados.get("escala", ""))
     # folha de uma escala só (fôrmas): a escala na terceira linha; a de armação não a escreve (referências 005, 028)
     if escala.startswith("1:") and not dados.get("armadura") and not titulo[2]:
-        texto("assunto", f"ESCALA {escala}", 66.8, 9.0, 79.2, H_VALOR)
+        texto("assunto", f"ESCALA {escala}", 66.8, 9.0, 79.2, H_VALOR, chave="escala")
+    elif escala and "escala" in manuais and not titulo[2]:     # CB.1: a escala escrita à mão sai como foi escrita
+        texto("assunto", escala.upper(), 66.8, 9.0, 79.2, H_VALOR, chave="escala")
     # folha: número grande, traço e formato
     texto("folha", "FOLHA", 150.0, 38.3, 23.0, H_ROTULO, rotulo=True)
-    texto("folha", dados.get("numero", ""), 149.5, 21.4, 30.0, H_FOLHA)     # o número em 8 mm, como na referência
+    texto("folha", dados.get("numero", ""), 149.5, 21.4, 30.0, H_FOLHA, chave="numero")     # o número em 8 mm, como na referência
     linha((160.4, 17.7), (169.4, 17.7), "folha")
-    texto("folha", f"FORMATO {dados.get('formato', '')}", 151.0, 4.2, 22.0, 2.0)
+    texto("folha", f"FORMATO {dados.get('formato', '')}", 151.0, 4.2, 22.0, 2.0, chave="formato")
     # autores: nome grande, registro embaixo e a linha da assinatura
     texto("autores", "AUTOR DO PROJETO", 4.0, 69.3, 169.0, H_ROTULO, rotulo=True)
     for k, autor in enumerate(dados.get("autores_lista", [])[:2]):
         nome, reg = _autor(autor)
-        texto("autores", nome.upper(), 9.2, 63.0 - 12.5 * k, 98.0, H_NOME)
-        texto("autores", reg.upper(), 19.7, 58.5 - 12.5 * k, 88.0, H_ROTULO)
+        texto("autores", nome.upper(), 9.2, 63.0 - 12.5 * k, 98.0, H_NOME, chave="autores_lista")
+        texto("autores", reg.upper(), 19.7, 58.5 - 12.5 * k, 88.0, H_ROTULO, chave="autores_lista")
         linha((109.2, 60.2 - 12.6 * k), (169.4, 60.2 - 12.6 * k), "autores")
     # local, proprietário e CPF/CNPJ
     texto("local", "LOCAL:", 5.8, 114.3, 16.0, H_ROTULO, rotulo=True)
     for k, l in enumerate(_quebrar(dados.get("endereco", ""), 151.0, H_VALOR)[:3]):
-        texto("local", l, 21.8, 112.4 - 5.1 * k, 151.0, H_VALOR)
+        texto("local", l, 21.8, 112.4 - 5.1 * k, 151.0, H_VALOR, chave="endereco")
     linha((5.2, 98.9), (169.4, 98.9), "local")
     texto("local", "PROPRIETÁRIO:", 5.8, 92.8, 34.0, H_ROTULO, rotulo=True)
-    texto("local", str(dados.get("cliente", "")).upper(), 39.8, 92.6, 133.0, H_NOME)
+    texto("local", str(dados.get("cliente", "")).upper(), 39.8, 92.6, 133.0, H_NOME, chave="cliente")
     texto("local", "CPF/CNPJ:", 9.6, 78.4, 24.0, H_ROTULO, rotulo=True)
-    texto("local", dados.get("documento_cliente", ""), 33.9, 78.4, 60.0, H_ROTULO)
+    texto("local", dados.get("documento_cliente", ""), 33.9, 78.4, 60.0, H_ROTULO, chave="documento_cliente")
     # quadro do logotipo: o escritório em três linhas centradas (o logotipo em imagem fica para depois, D-349)
     nome, endereco, contato = (list(dados.get("escritorio", [])) + ["", "", ""])[:3]
-    texto("logo", nome.upper(), 2.0, 143.0, 171.0, 6.0, centro=True)
-    texto("logo", endereco, 2.0, 132.5, 171.0, H_VALOR, centro=True)
-    texto("logo", contato, 2.0, 127.0, 171.0, H_VALOR, centro=True)
+    texto("logo", nome.upper(), 2.0, 143.0, 171.0, 6.0, centro=True, chave="escritorio")
+    texto("logo", endereco, 2.0, 132.5, 171.0, H_VALOR, centro=True, chave="escritorio")
+    texto("logo", contato, 2.0, 127.0, 171.0, H_VALOR, centro=True, chave="escritorio")
     # revisões: cabeçalho embaixo, linhas 00 a 04 subindo
     base, topo_cab, passo, n = te.REVISOES if modelo else REVISOES_ESCRITORIO
     ys = [base, topo_cab] + [topo_cab + passo * (k + 1) for k in range(n)]
@@ -499,14 +629,15 @@ def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCari
         y = topo_cab + passo * k + 1.5
         if modelo:
             if k < len(revisoes):
-                texto("revisoes", str(revisoes[k][0]).lstrip("R") or f"{k:02d}", 6.3, y, 8.7, H_REVISAO)
+                texto("revisoes", str(revisoes[k][0]).lstrip("R") or f"{k:02d}", 6.3, y, 8.7, H_REVISAO,
+                      chave="revisoes")
         else:
             texto("revisoes", f"{k:02d}", 6.3, y, 8.7, H_REVISAO)
         if k < len(revisoes):
             _rot, data, descricao = revisoes[k]
-            texto("revisoes", dados.get("desenhista", ""), 19.4, y, 10.6, H_REVISAO)
-            texto("revisoes", str(descricao).upper(), 33.0, y, 118.0, H_REVISAO)
-            texto("revisoes", data, 153.5, y, 21.5, H_REVISAO)
+            texto("revisoes", dados.get("desenhista", ""), 19.4, y, 10.6, H_REVISAO, chave="desenhista")
+            texto("revisoes", str(descricao).upper(), 33.0, y, 118.0, H_REVISAO, chave="revisoes")
+            texto("revisoes", data, 153.5, y, 21.5, H_REVISAO, chave="revisoes")
     # observações (só na armação)
     obs = dados.get("observacoes", "")
     if obs:
@@ -521,7 +652,7 @@ def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCari
             for l in _quebrar(paragrafo, LARGURA_ESCRITORIO - 2.8, H_OBSERVACAO):
                 if y < oy0 + 1.0:
                     break
-                texto("observacoes", l, 2.8, y, LARGURA_ESCRITORIO - 2.8, H_OBSERVACAO)
+                texto("observacoes", l, 2.8, y, LARGURA_ESCRITORIO - 2.8, H_OBSERVACAO, chave="observacoes")
                 y -= 4.6
     return saida
 
@@ -546,10 +677,13 @@ def desenhar(papel, dados: dict, criterios=None) -> list[ElementoCarimbo]:
             rets.append((x0 + a * sx, topo_tabela - (k + 1) * passo, x0 + b * sx, topo_tabela - k * passo))
     saida = [ElementoCarimbo("linha", [a, b]) for a, b in _linhas_das_celulas(rets)]
 
+    manuais = set(dados.get("manuais", ()))
+
     def texto(campo, valor, x, y, largura, altura, rotulo=False):
         t, h = ajustar(valor, largura, altura)
         if t:
-            saida.append(ElementoCarimbo("texto", [(x, y)], t, h, campo, rotulo))
+            saida.append(ElementoCarimbo("texto", [(x, y)], t, h, campo, rotulo,
+                                         manual=not rotulo and campo in manuais))
 
     for campo, (rotulo, *_r) in LAYOUT.items():
         a, b, cx, d = cel[campo]

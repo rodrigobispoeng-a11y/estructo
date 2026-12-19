@@ -120,6 +120,9 @@ class Folha:
     # ou atualizados, [natureza, tipo, nome], em qualquer status da emissão. Vazio = em dia. Não é a revisão da emissão
     # (`alteracoes`, só na folha emitida): sai ao atualizar a folha (`marcar_em_dia`), não ao emitir uma revisão
     desatualizada: list = field(default_factory=list)
+    # CB.1 (19/12/2026, pedido do Eng. Rodrigo): os campos do carimbo preenchidos ou mudados à mão nesta folha
+    # (chave de `carimbo.CAMPOS_EDITAVEIS` → texto); o que não está aqui sai automático dos dados do projeto
+    carimbo_manual: dict = field(default_factory=dict)
 
     @property
     def liberada(self) -> bool:

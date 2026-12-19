@@ -80,3 +80,16 @@ def test_cabo_de_outra_viga_para_o_grupo():
     for t in ("VPROT209", "VPROT210"):
         assert vs[t].protensao_tqs == {"cabo": {"nome": "C8"}} and vs[t].protensao_ajustes["ativas"] == 9
     assert vs["VPROT209"].armadura_tqs["iguais"] == ["VPROT209", "VPROT210"]
+
+
+def test_colunas_de_placas_2x2():
+    """VPROT204=VPROT205 (19/12/2026): 4 placas em «2x2» (2 colunas de 2 na vertical) em vez de 4x1: ajuste
+    «colunas» = 2. Numa face 50 × 60, com 15 cm entre eixos, cabem 3 por camada; com 2 colunas, 2 camadas de 2."""
+    from estructo.protensao.vigacalc import protensao_detalhe as pdet
+    livre = pdet.arranjo_placas(50.0, 60.0, 4, 30.0, deitada=False)
+    duas = pdet.arranjo_placas(50.0, 60.0, 4, 30.0, deitada=False, esp=pdet.Espacamentos(colunas=2))
+    def forma(arr):
+        zs = sorted({round(p[0], 3) for p in arr.placas}) if hasattr(arr, "placas") else None
+        return zs
+    assert len(forma(duas)) == 2 and len(forma(livre)) > 2
+    assert cabos.espacamentos({"colunas": 2}).colunas == 2

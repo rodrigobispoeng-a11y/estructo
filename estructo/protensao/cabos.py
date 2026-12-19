@@ -42,7 +42,8 @@ def espacamentos(a: dict) -> pdet.Espacamentos:
     try:
         return pdet.Espacamentos(float(e.get("horizontal", pdet.PADRAO.horizontal)),
                                  float(e.get("vertical", pdet.PADRAO.vertical)),
-                                 float(e.get("folga", pdet.PADRAO.folga)))
+                                 float(e.get("folga", pdet.PADRAO.folga)),
+                                 int(a.get("colunas") or e.get("colunas") or 0))
     except (TypeError, ValueError):
         return pdet.PADRAO
 

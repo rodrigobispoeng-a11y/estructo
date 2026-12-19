@@ -366,9 +366,25 @@ class TabelaProtensao:
             if nomes_cabos(ln.cabo) == alvo:
                 return ln
         for ln in self.linhas:          # um cabo de um grupo da tabela ("C2" em "C1 A C2")
-            if set(alvo) <= set(nomes_cabos(ln.cabo)):
-                return ln
+            grupo = nomes_cabos(ln.cabo)
+            if set(alvo) <= set(grupo):
+                return _parte_do_grupo(ln, nome, len(alvo) / len(grupo))
         raise KeyError(nome)
+
+
+def _parte_do_grupo(ln: LinhaProtensao, nome: str, fracao: float) -> LinhaProtensao:
+    """A parte de uma linha de grupo da tabela que cabe a `nome` (OBRA-14, 19/12/2026: «C8 A C10», 3 Ø 12.7, Q 9, 27
+    ativas, são os cabos de três vigas, 3 cabos de 3 cordoalhas por viga; a V908 lia Q 9 e 27 placas, que não cabiam na
+    face 50 × 30). Q, o comprimento total e as ancoragens são repartidos igualmente pelos cabos da linha; uma
+    repartição que não dá inteiro devolve a linha do grupo (hipótese conservadora: o que o TQS escreveu)."""
+    from dataclasses import replace
+    if fracao >= 1.0:
+        return ln
+    q, at, pa, it = (ln.quantidade * fracao, ln.ativas * fracao, ln.passivas * fracao, ln.intermediarias * fracao)
+    if any(abs(v - round(v)) > 1e-6 for v in (q, at, pa, it)):
+        return ln
+    return replace(ln, cabo=nome.strip().upper(), quantidade=round(q), comp_total=round(ln.comp_total * fracao, 2),
+                   ativas=round(at), passivas=round(pa), intermediarias=round(it))
 
 
 def ler_tabela(caminho: str | Path) -> TabelaProtensao:

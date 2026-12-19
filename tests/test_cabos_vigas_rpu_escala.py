@@ -100,3 +100,17 @@ def test_tabela_com_o_nome_prot_for(tmp_path, monkeypatch):
     v = Viga("V1", b=0.5, h=0.30, pontos=[(0.0, 0.0), (18.81, 0.0)], protensao="Viga faixa protendida")
     cv.importar_cabos_das_vigas(NS(pavimentos=[NS(id="t", nome="Térreo", vigas=[v])]), {"t": tmp_path})
     assert lidas == ["PROT-FOR0004T.DXF"] and v.protensao_tqs["aco"] == "CP190"
+
+
+def test_linha_de_grupo_da_tabela_repartida_pelo_cabo():
+    """OBRA-14 (19/12/2026): a linha «C8 A C10» do PRO0005T (3 Ø 12.7, Q 9, 17,9 m, 27 ativas e 27 passivas) é dos
+    cabos de três vigas; a V908 (cabo C8) fica com 1/3: Q 3, 9 ativas, 9 passivas, comprimento total 9 × 17,9 / 3."""
+    from estructo.protensao.vigacalc.protensao_tqs import LinhaProtensao, TabelaProtensao
+    ln = LinhaProtensao("C8 A C10", 3, 12.7, 9, 17.9, 161.1, 27, 27, 0, 120.0, 0.0)
+    t = TabelaProtensao("CP190RB", "", [ln])
+    c8 = t.cabo("C8")
+    assert (c8.cabo, c8.quantidade, c8.ativas, c8.passivas, c8.comp_total) == ("C8", 3, 9, 9, 53.7)
+    assert c8.cordoalhas == 3 and c8.total_cordoalhas == 9
+    assert t.cabo("C8 A C10") is ln
+    impar = TabelaProtensao("", "", [LinhaProtensao("C1 A C2", 1, 12.7, 3, 10.0, 30.0, 3, 3, 0, 0, 0)])
+    assert impar.cabo("C1").quantidade == 3                     # não reparte em inteiros: a linha do TQS

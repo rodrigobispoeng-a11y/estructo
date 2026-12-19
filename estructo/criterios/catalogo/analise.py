@@ -1064,6 +1064,16 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", True, 0.0, 0.0, "adimensional",
                       "critério de modelo (D-2355; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
                       tipo="sim/não"),
+    # VI.11z30 (D-2358, 19/12/2026): no FOR0004M.GRE do TQS V26 (obra-padrão, Piso 2, L9) as cargas por área da
+    # nervurada bidirecional também são fixas por seção: nervura p·e/2 (0,030 e 0,046 tf/m com p = 0,10 e 0,15 tf/m²) e
+    # faixa maciça de borda o resto de 1,01·p·A (0,028 e 0,042); o Estructo espalhava pela área tributária (D-59)
+    DefinicaoCriterio("grelha_cargas_nervurada_tqs",
+                      "Cargas por área da laje nervurada bidirecional na grelha fixas por seção, como o TQS (nervura com "
+                      "a carga de meio intereixo, faixa maciça de borda com o resto do total × o fator da nervurada; "
+                      "sim, como o TQS; não, pela área tributária de cada barra)",
+                      "Modelo de grelha", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2358; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
+                      tipo="sim/não"),
     DefinicaoCriterio("grelha_pp_nervurada_fator_total_tqs",
                       "Fator sobre o peso próprio total da laje nervurada com o critério «PP da nervurada como o TQS» "
                       "(o TQS V26 lança 1,01 × γ·volume; origem não achada)",
@@ -1306,6 +1316,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "cargas_viga_pp_pela_secao": ("Análise", "Vigas"),
     "grelha_pp_trelicada_pela_secao": ("Análise", "Lajes"),
     "grelha_pp_nervurada_tqs": ("Análise", "Lajes"),
+    "grelha_cargas_nervurada_tqs": ("Análise", "Lajes"),
     "grelha_pp_nervurada_fator_total_tqs": ("Análise", "Lajes"),
     "combinacoes_variaveis_sempre": ("Gerais", "Análise"),
     "analise_acoes_horizontais": ("Análise",),

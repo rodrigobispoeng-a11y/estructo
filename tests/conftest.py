@@ -558,7 +558,8 @@ _ANTES_DA_D2240 = {"grelha_largura_faixa_malha": 0.0, "grelha_mola_secao_varia_t
                    "desaprumo_no_portico": 1.0,                           # AT.3 (D-2242)
                    "lajes_prot_hiper_por_inercia": 0.0,                   # AT.4 (D-1231)
                    "vento_base_no_primeiro_piso": False, "portico_viga_apoiada_continua": 0.0,                  # VI.11z19 (D-2351)
-                   "grelha_pp_nervurada_tqs": False}                       # VI.11z29 (D-2355, ligado em 19/12/2026)
+                   "grelha_pp_nervurada_tqs": False,                       # VI.11z29 (D-2355, ligado em 19/12/2026)
+                   "grelha_cargas_nervurada_tqs": False}                   # VI.11z30 (D-2358)
 
 
 def _padroes_antes_da_d2240(mp) -> None:

@@ -107,10 +107,15 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
             cargas += pp_trelicada
             tot_laje = {k: v for k, v in tot_laje.items() if k != (laje.id, "PP")}
         pp_nervurada = _pp_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrencia, totais,
-                                            s.vazios.get(laje.id) or [])
+                                            s.vazios.get(laje.id) or [], s)
         if pp_nervurada is not None:                   # D-2355: o PP da nervurada fixo por seção, como o TQS
             cargas += pp_nervurada
             tot_laje = {k: v for k, v in tot_laje.items() if k != (laje.id, "PP")}
+        por_area_nervurada = _cargas_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrencia,
+                                                      tot_laje, s)
+        if por_area_nervurada is not None:             # D-2358: as cargas por área da nervurada fixas por seção
+            cargas += por_area_nervurada
+            tot_laje = {k: v for k, v in tot_laje.items() if k[0] != laje.id or k[1] == "PP"}
         if pp is partes or pp_trelicada is not None or pp_nervurada is not None:
             cargas += _distribuir(geo, laje, ocorrencia, partes, tot_laje, r.nome, diag)
         else:                                     # D-1072: o PP pelo volume de cada barra, os demais casos uniformes
@@ -1667,16 +1672,98 @@ def _pp_da_trelicada_pela_secao(projeto, edificio, snap, laje, r, barras, ocorre
     return saida
 
 
-def _pp_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrencia, totais, vazios):
+def _nervuras_e_outras(snap, geo, barras) -> tuple[dict, dict]:
+    """As barras da nervurada partidas em nervuras {id: (largura de carga, comprimento)} e as outras (faixas maciças de
+    borda) {id: comprimento}. VI.11z30 (D-2358): a largura de carga da nervura é o INTEREIXO da seção, também na
+    nervura junto da faixa de borda, cuja seção leva a mesa mais larga (obra-padrão, Piso 2, L9: 36 nervuras de
+    largura 0,662 com 0,126 tf/m no FOR0004M.GRE, como as de 0,6095); sem o intereixo, a largura da seção."""
+    secoes = {x.id: x for x in snap.secoes}
+    nervuras, outras = {}, {}
+    for b in barras:
+        sec = secoes.get(b.secao_id)
+        comp = geo.trecho(b.id)[2]
+        if sec is not None and sec.forma == "T_nervura":
+            d = dict(sec.dimensoes)
+            nervuras[b.id] = (d.get("intereixo") or d["largura"], comp)
+        else:
+            outras[b.id] = comp
+    return nervuras, outras
+
+
+def _nervurada_tqs_aplica(projeto, edificio, laje, r, barras, chave: str) -> bool:
+    """A nervurada bidirecional sem capitéis com o critério `chave` ligado (D-2355, D-2358)."""
+    from estructo import criterios as cr
+    n = getattr(r, "nervura", None)
+    if getattr(r, "tipo", "") != "Nervurada" or n is None or n.forma.tipo != "bidirecional" or n.capiteis \
+            or not barras:
+        return False
+    return bool(cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id,
+                                 elemento=laje.id).valor)
+
+
+def _fator_total_nervurada(projeto, edificio, laje) -> float:
+    from estructo import criterios as cr
+    return float(cr.valor_efetivo("grelha_pp_nervurada_fator_total_tqs", projeto.criterios, edificio.norma,
+                                  edificio=edificio.id, elemento=laje.id).valor)
+
+
+def _area_sem_pilares_ligada(projeto, edificio) -> bool:
+    from estructo import criterios as cr
+    return bool(cr.valor_efetivo("grelha_carga_laje_area_sem_pilares", projeto.criterios, edificio.norma,
+                                 edificio=edificio.id).valor)
+
+
+def _cargas_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrencia, tot_laje, s):
+    """VI.11z30 (D-2358): com o critério `grelha_cargas_nervurada_tqs` (padrão sim, como o TQS), as cargas por área da
+    nervurada bidirecional (os casos que não são o peso próprio) vão à grelha fixas por seção, como o PP (D-2355):
+    - nervura: q = p · e/2, com p a carga por m² do caso (o total da laje na área de carga) e e o intereixo;
+    - as demais barras (faixas maciças de borda): o resto, uniforme, de T = f · p · A, com A a área da grelha (entre
+      as faces das vigas, sem descontar os pilares, D-2357) e f = `grelha_pp_nervurada_fator_total_tqs` (1,01).
+    Medido no FOR0004M.GRE do TQS V26 (obra-padrão, Piso 2, L9, Atex 610, p = 0,10 e 0,15 tf/m²): nervuras 0,030 e
+    0,046 tf/m (= p · 0,6095/2), faixas 0,028 e 0,042 (= o resto de 1,01 · p · 23,52); o GREFOR.LST lança 2,38 e
+    3,56 tf (1,01 · p · 23,52), contra 2,35 e 3,53 da maciça vizinha de mesma área. None sem o critério, fora da
+    nervurada bidirecional, com capitéis ou sem as áreas do somatório."""
+    if not _nervurada_tqs_aplica(projeto, edificio, laje, r, barras, "grelha_cargas_nervurada_tqs"):
+        return None
+    casos = sorted(k[1] for k in tot_laje if k[0] == laje.id and k[1] != "PP")
+    areas = getattr(s, "areas_grelha", {}).get(laje.id)
+    if not casos or areas is None or not areas[0] > 0.0 or not areas[1] > 0.0:
+        return None
+    # tot_laje já vem na área da grelha quando a D-2357 está ligada; p é a carga por m² da laje (a área de carga)
+    area = areas[1] if _area_sem_pilares_ligada(projeto, edificio) else areas[0]
+    nervuras, outras = _nervuras_e_outras(snap, geo, barras)
+    if not outras or sum(outras.values()) <= 0.0:
+        return None
+    fator = _fator_total_nervurada(projeto, edificio, laje)
+    saida = []
+    for caso in casos:
+        origem = (ct.OrigemAnalitica(laje.id, laje.revisao, "carga", None, ocorrencia, 1,
+                                     MOTIVO.get(caso, "cargas_lancadas")),)
+        total = tot_laje[(laje.id, caso)]
+        p = total / area
+        resto = fator * total - sum(p * e / 2 * c for e, c in nervuras.values())
+        q_resto = resto / sum(outras.values())
+        if p * q_resto < 0.0:              # a faixa levaria carga ao contrário: fica a regra geral (D-59)
+            return None
+        for b in barras:
+            q = p * nervuras[b.id][0] / 2 if b.id in nervuras else q_resto
+            saida.append(ct.CargaBarra(ct.id_curto("C", caso, b.id, laje.id, ocorrencia), caso, b.id,
+                                       (0.0, 0.0, -q), origem))
+    return saida
+
+
+def _pp_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrencia, totais, vazios, s=None):
     """VI.11z26 (D-2355): com o critério `grelha_pp_nervurada_tqs` (ligado no padrão desde 19/12/2026), o peso
     próprio da nervurada bidirecional vai às barras com carga fixa por seção, como o FOR*M.GRE do TQS V26 (obra-padrão,
     Piso 2, L9, e 10 sondas da ponte):
-    - nervura (seção `T_nervura`): q = [γ·eₓ·e_y·h − (γ − γe)·V] / (eₓ·e_y) · b/2, a laje média da célula na metade da
-      largura da barra (cada direção leva a metade), com V o volume de um vazio da tabela do fabricante
+    - nervura (seção `T_nervura`): q = [γ·eₓ·e_y·h − (γ − γe)·V] / (eₓ·e_y) · e/2, a laje média da célula na metade do
+      intereixo da seção (cada direção leva a metade; D-2358: o intereixo também na nervura de mesa mais larga junto
+      da faixa de borda), com V o volume de um vazio da tabela do fabricante
       (`FormaNervura.volume_vazio`; sem ele, o calculado, `volume_do_vazio`);
     - as demais barras (faixas maciças de borda): o resto, uniforme, de T = f · (somatório da laje com os vazios pelo
       volume da tabela), f = `grelha_pp_nervurada_fator_total_tqs` (1,01: a «carga lançada» do GREFOR.LST do TQS é
-      1,010 × γ · o volume da listagem em 4 sondas de 4 a 13 módulos; origem não achada).
+      1,010 × γ · o volume da listagem em 4 sondas de 4 a 13 módulos; origem não achada); com a D-2357 ligada, o
+      volume sem descontar os cantos dos pilares (D-2358).
     γ = peso específico do concreto armado (NBR 6120:2019, tabela 1) e γe o do enchimento. None sem o critério, fora da
     nervurada bidirecional, com capitéis (o resto iria também ao capitel; hipótese não medida) ou com o resto ≤ 0."""
     from estructo import criterios as cr
@@ -1700,16 +1787,15 @@ def _pp_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrenc
     celula = forma.intereixo_x * forma.intereixo_y
     q_area = (gama * celula * float(r.espessura) - gama_vazio * v_tab) / celula
     # o somatório tira (γ − γe)·Vᵢ de cada vazio (o cortado com o volume dele); com a tabela, Vᵢ · V_tab / V_calc
-    total = fator * (totais[(laje.id, "PP")] - gama_vazio * sum(v for _b, v in vazios) * (v_tab / v_calc - 1.0))
-    secoes = {x.id: x for x in snap.secoes}
-    nervuras, outras = {}, {}
-    for b in barras:
-        sec = secoes.get(b.secao_id)
-        comp = geo.trecho(b.id)[2]
-        if sec is not None and sec.forma == "T_nervura":
-            nervuras[b.id] = (q_area * dict(sec.dimensoes)["largura"] / 2, comp)
-        else:
-            outras[b.id] = comp
+    base = totais[(laje.id, "PP")] - gama_vazio * sum(v for _b, v in vazios) * (v_tab / v_calc - 1.0)
+    areas = getattr(s, "areas_grelha", {}).get(laje.id) if s is not None else None
+    if areas is not None and areas[1] > areas[0] > 0.0 and _area_sem_pilares_ligada(projeto, edificio):
+        # D-2358: o total sem descontar os cantos dos pilares, como as outras cargas (D-2357): GREFOR.LST da
+        # obra-padrão, Piso 2, L9: 11,63 tf = 1,01 · 2,5 · (23,52 · 0,30 − 49 · 0,05); com o AREA do LDF, 11,61
+        base += gama * float(r.espessura) * (areas[1] - areas[0])
+    total = fator * base
+    larguras, outras = _nervuras_e_outras(snap, geo, barras)
+    nervuras = {i: (q_area * e / 2, c) for i, (e, c) in larguras.items()}
     resto = total - sum(q * c for q, c in nervuras.values())
     if not outras or resto <= 0.0 or sum(outras.values()) <= 0.0:
         return None

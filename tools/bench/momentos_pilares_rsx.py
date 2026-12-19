@@ -53,7 +53,9 @@ def portico(pasta: str, extra: dict | None = None):
     enr = getattr(p, "enrijecido", None)
     return {"snap": snap, "res": res, "snap_principal": p[0], "res_principal": p[1],
             "snap_enrijecido": enr[0] if enr else None, "res_enrijecido": enr[1] if enr else None,
-            "nomes": {x.id: x.nome for x in edificio.pilares}}
+            "nomes": {x.id: x.nome for x in edificio.pilares},
+            "vigas": {(pav.nome.strip().upper(), v.nome): (pav.id, v.id) for pav in edificio.pavimentos
+                      for v in pav.vigas}}
 
 
 def main() -> None:

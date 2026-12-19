@@ -50,6 +50,34 @@ class ResultadoGerar:
     cortes: list = field(default_factory=list)
 
 
+# SF.1 (Eng. Rodrigo, 19/12/2026): a etapa do «Gerar detalhamento» que atualiza cada conteúdo de folha
+ETAPA_DO_CONTEUDO = {
+    "Formas": FORMAS, "Locação": FORMAS, "Cargas": FORMAS,
+    "Armação de fundações": "fundacoes", "Armação de pilares": "pilares", "Armação de vigas": "vigas",
+    "Armação de lajes": "lajes", "Armação de lajes protendidas": PROTENSAO, "Armação de vigas protendidas": PROTENSAO,
+    "Escadas e reservatórios": "escadas", "Perspectivas": PERSPECTIVAS, "Cortes": CORTES,
+}
+
+
+def desatualizadas_das_etapas(edificio, categorias, pavimentos=None) -> list[str]:
+    """SF.1: as folhas desatualizadas que as etapas escolhidas atualizam: a do conteúdo da etapa (as de outros
+    conteúdos, como detalhes e memorial, com qualquer etapa), do pavimento escolhido ou do edifício (pavimento vazio).
+    `pavimentos`: ids; None = todos. Contenções saem na folha de fundações."""
+    escolhidas = set(categorias)
+    if "contencoes" in escolhidas:
+        escolhidas.add("fundacoes")
+    saida = []
+    for f in edificio.folhas:
+        if not f.desatualizada:
+            continue
+        if f.pavimento_id and pavimentos is not None and f.pavimento_id not in pavimentos:
+            continue
+        etapa = ETAPA_DO_CONTEUDO.get(f.conteudo)
+        if etapa is None or etapa in escolhidas:
+            saida.append(f.id)
+    return saida
+
+
 APLICACOES_PROTENDIDAS = frozenset({"cabos_laje", "elevacao_cabos_laje"})     # LP.6 e LP.6b
 
 

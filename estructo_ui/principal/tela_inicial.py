@@ -716,6 +716,8 @@ class TelaInicialMixin:
                        alterar_criterios=self.alterar_criterios_pranchas,
                        caminho_espacamentos=self.caminho_espacamentos_folha())
         aba.registro = registro
+        # SF.1: «Atualizar folha» na faixa âmbar da folha desatualizada
+        aba.atualizar_folha = lambda fid, e=edificio: bool(self.atualizar_folhas(e, [fid]))
         from estructo.desenho import locacao_estacas as le
         aba.refazer_planta = lambda doc, n, e=edificio: self.planta_para_folha(
             e, doc.pavimento_id, n, le.locacao_do_documento(e, doc.id))[0]

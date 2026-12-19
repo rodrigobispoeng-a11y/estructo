@@ -525,6 +525,19 @@ for k, pav in enumerate(alvos):
     volta_ao_todo(); bombear(300)
     serie(tag, "zoom com a planta toda (1 passo)", lambda: (planta.marcar_atividade(), planta.zoom_em(QPointF(vp.rect().center()), 1.1)), volta_ao_todo, n=N, pos=100)
     planta.enquadrar(); bombear(300)
+    # IU.F135: o passo da roda de verdade (evento de roda no viewport, 1 dente = 1,2×), com a planta toda à vista; a
+    # série gira a roda sem parar (40 ms entre dentes, menos que a espera da repintura nítida), ida e volta
+    from PySide6.QtGui import QWheelEvent
+    def dente(sentido=1):
+        c = QPointF(vp.rect().center()); g = QPointF(vp.mapToGlobal(vp.rect().center()))
+        ev = QWheelEvent(c, g, QPoint(0, 0), QPoint(0, 120 * sentido), Qt.MouseButton.NoButton,
+                         Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False)
+        app.sendEvent(vp, ev)
+    kr = [0]
+    def dente_alternado():
+        kr[0] += 1; dente(1 if kr[0] % 2 else -1)
+    serie(tag, "roda girando (1 dente, planta toda)", lambda: (planta.marcar_atividade(), dente_alternado()), n=N, pos=40)
+    bombear(400); planta.enquadrar(); bombear(300)
     serie(tag, "pan (1 passo)", lambda: (planta.marcar_atividade(), planta.arrastar(17, 11)), n=N, pos=100)
     planta.enquadrar(); bombear(300)
     serie(tag, "selecionar pilar (clique)", lambda: clicar(pil.x, pil.y), lambda: tecla(Qt.Key.Key_Escape), pos=400)

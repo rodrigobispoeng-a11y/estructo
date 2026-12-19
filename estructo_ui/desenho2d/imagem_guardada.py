@@ -51,6 +51,15 @@ REFRESCO_PAN_MS = 250
 PINTAR_EM_PEDACOS = os.environ.get("ESTRUCTO_PINTAR_EM_PEDACOS", "1") != "0"
 FRACAO_PEDACOS = 0.5
 MAX_PEDACOS = 4
+# IU.F135 (protótipo, desligado: muda a tela durante a roda; espera o ok do Eng. Rodrigo): com a roda girando, cada
+# quadro é a última imagem guardada ampliada ou reduzida para o zoom novo (~2–4 ms em vez de repintar a cena, 25–30
+# ms com a planta toda à vista); parada a roda por ZOOM_PELA_IMAGEM_MS, a cena é repintada inteira, nítida. É o que
+# fazem os programas de CAD (a borda descoberta ao afastar fica com o fundo até a repintura).
+# ESTRUCTO_ZOOM_PELA_IMAGEM=1 liga.
+ZOOM_PELA_IMAGEM = os.environ.get("ESTRUCTO_ZOOM_PELA_IMAGEM", "0") == "1"
+ZOOM_PELA_IMAGEM_MS = 140
+# a imagem ampliada com interpolação (bilinear) em vez de pixels repetidos
+SUAVE_PELA_IMAGEM = os.environ.get("ESTRUCTO_ZOOM_IMAGEM_SUAVE", "1") != "0"
 # folga (pixels) em volta da tela na busca dos itens da camada a pintar (leitura do cursor perto da borda)
 FOLGA_CAMADA_PX = 400
 
@@ -167,8 +176,14 @@ class ImagemGuardada:
         self._refresco.setSingleShot(True)
         self._refresco.setInterval(REFRESCO_PAN_MS)
         self._refresco.timeout.connect(self.descartar_imagem)
+        # IU.F135: a roda girando (zoom pela imagem guardada) e a repintura nítida quando ela para
+        self._roda_girando = False
+        self._roda_parou = QTimer(self)
+        self._roda_parou.setSingleShot(True)
+        self._roda_parou.setInterval(ZOOM_PELA_IMAGEM_MS)
+        self._roda_parou.timeout.connect(self._fim_da_roda)
         # medidas (testes e medição): quadros com a cena repintada inteira, em parte, ou só a camada sobre a imagem
-        self.quadros = {"total": 0, "inteira": 0, "parcial": 0, "so_camada": 0}
+        self.quadros = {"total": 0, "inteira": 0, "parcial": 0, "so_camada": 0, "pela_imagem": 0}
 
     # --- cena da planta --------------------------------------------------------------------------------------------
     def setScene(self, cena) -> None:  # noqa: N802 (nome do Qt)
@@ -224,6 +239,41 @@ class ImagemGuardada:
         pintor = QPainter(self.viewport())
         self._pintar_camada(pintor, regiao)
         pintor.end()
+
+    # --- zoom pela imagem (IU.F135) ----------------------------------------------------------------------------------
+    def wheelEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        if ZOOM_PELA_IMAGEM and self.imagem_ligada and self._imagem is not None and self._chave is not None:
+            self._roda_girando = True
+            self._roda_parou.start()
+        super().wheelEvent(evento)
+
+    def _fim_da_roda(self) -> None:
+        if self._roda_girando:
+            self._roda_girando = False
+            self.descartar_imagem()
+
+    def _so_escala(self, chave) -> bool:
+        """A vista só mudou de zoom (sem giro nem espelho novo; mesma tela, cena e fundo)."""
+        antes = self._chave
+        return (antes is not None and chave[:3] == antes[:3] and chave[9:] == antes[9:] and chave[4] == antes[4] == 0
+                and chave[5] == antes[5] == 0 and antes[3] != 0 and antes[6] != 0
+                and chave[3] / antes[3] > 0 and chave[6] / antes[6] > 0)
+
+    def _pintar_pela_imagem(self, chave, vp, dpr: float) -> None:
+        """A imagem guardada (da chave dela) levada ao zoom de agora: x' = dx' + (x − dx)·s, s = escala nova/antiga;
+        a borda que ela não cobre fica com o fundo. A camada vai por cima."""
+        antes = self._chave
+        s = chave[3] / antes[3]
+        destino = QRectF(chave[7] - antes[7] * s, chave[8] - antes[8] * s, vp.width() * s, vp.height() * s)
+        pintor = QPainter(vp)
+        dona = getattr(self, "dona", None)
+        fundo = dona.fundo_pintado() if dona is not None and hasattr(dona, "fundo_pintado") else self.backgroundBrush()
+        pintor.fillRect(vp.rect(), fundo)
+        pintor.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, SUAVE_PELA_IMAGEM)
+        pintor.drawImage(destino, self._imagem)
+        self._pintar_camada(pintor, QRegion(vp.rect()))
+        pintor.end()
+        self.quadros["pela_imagem"] += 1
 
     # --- pintura ---------------------------------------------------------------------------------------------------
     def _chave_atual(self, vp) -> tuple:
@@ -332,6 +382,10 @@ class ImagemGuardada:
         chave = self._chave_atual(vp)
         dpr = vp.devicePixelRatioF()
         self.quadros["total"] += 1
+        if (self._roda_girando and self._imagem is not None and chave != self._chave and self._so_escala(chave)
+                and self._valida.boundingRect().contains(vp.rect())):
+            self._pintar_pela_imagem(chave, vp, dpr)   # IU.F135: a roda girando; nítida quando ela parar
+            return
         if self._imagem is not None and chave != self._chave and self._so_deslocou(chave):
             self._deslocar_imagem(round(chave[7] - self._chave[7]), round(chave[8] - self._chave[8]), dpr)
             self._chave = chave

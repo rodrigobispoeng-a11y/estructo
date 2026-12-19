@@ -44,19 +44,18 @@ if os.environ.get("GRUPOS") == "1":
     for it in v.canvas.scene().items(caixa):
         if it.isVisible():
             grupos[chave(it)].append(it)
-    def med():
+    def med():         # CPU da linha (thread_time), 10º menor de 30: o relógio da nuvem oscila mais que um grupo
         ts = []
-        for _ in range(15):
-            v.canvas.viewport().repaint(); 
-        for _ in range(15):
-            t = time.perf_counter(); vp.repaint(); ts.append((time.perf_counter() - t) * 1000)
-        return sorted(ts)[7]
+        for _ in range(30):
+            c = time.thread_time(); vp.repaint(); ts.append((time.thread_time() - c) * 1000)
+        return sorted(ts)[9]
     base = med(); res = []
     for k, its in grupos.items():
         for it in its: it.setVisible(False)
-        app.processEvents(); res.append((round(base - med(), 1), k, len(its)))
+        app.processEvents(); sem = med()
         for it in its: it.setVisible(True)
-        app.processEvents()
+        app.processEvents(); com = med()      # a base de novo, junto (A/B alternado)
+        res.append((round(com - sem, 1), k, len(its)))
     res.sort(reverse=True)
     print(f"base {base:.1f} ms")
     for r in res[:25]: print("  ", r)

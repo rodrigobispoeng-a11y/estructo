@@ -114,3 +114,40 @@ def test_linha_de_grupo_da_tabela_repartida_pelo_cabo():
     assert t.cabo("C8 A C10") is ln
     impar = TabelaProtensao("", "", [LinhaProtensao("C1 A C2", 1, 12.7, 3, 10.0, 30.0, 3, 3, 0, 0, 0)])
     assert impar.cabo("C1").quantidade == 3                     # não reparte em inteiros: a linha do TQS
+
+
+def _curva(x):
+    """Perfil (cm) simétrico de 1734 cm: 15 na ponta, parábola até 4 a 392 cm, patamar de 4 até 550 cm, subida
+    parabólica curta (reversa, 120 cm) até 24 a 670 cm e patamar de 24 ao meio. Curvatura forte na subida."""
+    L = 1734.0
+    x = min(x, L - x)
+    if x <= 392:
+        return 15 - 11 * (1 - (1 - x / 392) ** 2)
+    if x <= 550:
+        return 4.0
+    if x <= 670:
+        t = (x - 550) / 120
+        return 4 + 40 * t * t if t <= 0.5 else 24 - 40 * (1 - t) ** 2
+    return 24.0
+
+
+def test_cabo_do_pro_so_nos_eixos_confere_com_a_rpu_densa():
+    # D-1760: o PRO####E dá ordenadas só nos eixos (a cada 100 cm); a reta entre eles corta a curva da RPU (pontos a
+    # cada ~47 cm). A comparação vale nas ordenadas que o TQS escreveu, onde o cabo e a RPU são o mesmo perfil.
+    L = 1734.0
+    xr = [i * L / 37 for i in range(38)]
+    rpu = NS(perfil=[(x, _curva(x)) for x in xr])
+    xc = [float(x) for x in range(0, 1734, 100)] + [L]
+    cabo = NS(perfil=[(x, _curva(x)) for x in xc])
+    # oráculo à mão: nos pontos do cabo a diferença é a da interpolação linear da RPU (corda de ~47 cm de uma
+    # parábola de curvatura κ = 2·40/120² = 0,0056 cm⁻¹ dá flecha κ·h²/8 = 1,5 cm; entre vértices do PRO
+    # a 100 cm a flecha da subida chega a ~5 cm). Nos vértices do PRO a diferença fica abaixo de 2 cm.
+    # O método antigo (41 frações) comparava no meio das cordas de 100 cm do PRO e passava de 2 cm.
+    assert cv.diferenca_de_perfil(cabo, rpu) < cv.TOL_RPU_PERFIL
+
+
+def test_cabo_de_outro_perfil_continua_diferente():
+    L = 1734.0
+    rpu = NS(perfil=[(i * L / 37, _curva(i * L / 37)) for i in range(38)])
+    cabo = NS(perfil=[(x, _curva(x) - 3.5) for x in [float(x) for x in range(0, 1734, 100)] + [L]])
+    assert cv.diferenca_de_perfil(cabo, rpu) > cv.TOL_RPU_PERFIL

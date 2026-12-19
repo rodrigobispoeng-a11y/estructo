@@ -86,16 +86,20 @@ def _z(perfil, x: float) -> float:
 
 
 def diferenca_de_perfil(cabo, rpu) -> float:
-    """Maior diferença de ordenada (cm) entre o cabo médio do PRO####E e o perfil da RPU, em 41 pontos à mesma fração
-    do comprimento de cada um, no sentido que dá a menor diferença (o TQS pode desenhar o cabo invertido)."""
+    """Maior diferença de ordenada (cm) entre o cabo médio do PRO####E e o perfil da RPU, nas ordenadas que o TQS
+    escreveu no cabo (os vértices do perfil do PRO####E, levados à mesma fração do comprimento da RPU), no sentido que
+    dá a menor diferença (o TQS pode desenhar o cabo invertido). Entre os vértices o PRO####E é uma reta que corta a
+    curva da RPU (OBRA-14 V803: 2,2 cm a meio caminho entre eixos), então só os vértices são comparados (D-1760)."""
     pc = [(float(x), float(z)) for x, z in cabo.perfil]
     pr = [(float(p[0]), float(p[1])) for p in rpu.perfil]
     if len(pc) < 2 or len(pr) < 2:
         return math.inf
     lc, lr = pc[-1][0] - pc[0][0], pr[-1][0] - pr[0][0]
-    fr = [i / 40 for i in range(41)]
-    direto = max(abs(_z(pc, pc[0][0] + f * lc) - _z(pr, pr[0][0] + f * lr)) for f in fr)
-    inverso = max(abs(_z(pc, pc[0][0] + f * lc) - _z(pr, pr[-1][0] - f * lr)) for f in fr)
+    if lc <= 0:
+        return math.inf
+    fr = [(x - pc[0][0]) / lc for x, _ in pc]
+    direto = max(abs(z - _z(pr, pr[0][0] + f * lr)) for f, (_, z) in zip(fr, pc))
+    inverso = max(abs(z - _z(pr, pr[-1][0] - f * lr)) for f, (_, z) in zip(fr, pc))
     return min(direto, inverso)
 
 

@@ -651,7 +651,11 @@ class ComandosModelador:
             return False
         if j.projeto is not None and not j.pode_descartar_alteracoes():
             return False
-        projeto = Projeto(obra=Obra(nome=nome), perfil_unidades=j.preferencias.perfil_unidades)
+        # dados do cliente (pedido do Eng. Rodrigo em 19/12/2026): o «Cliente» do TQS e o CPF/CNPJ do título do edifício
+        from estructo.tqs.edificio_pasta import clientes_do_tqs
+        clientes, avisos_cliente = clientes_do_tqs(lido)
+        avisos = [*avisos_cliente, *avisos]
+        projeto = Projeto(obra=Obra(nome=nome, clientes=clientes), perfil_unidades=j.preferencias.perfil_unidades)
         # C3 (D-1660): a ligação viga–pilar com os critérios do pórtico e da grelha do TQS (CRITPOR/CRITGRE); o
         # `adicionar_edificio` só copia do escritório o que o edifício ainda não tem
         from estructo.tqs.edificio_pasta import criterios_do_tqs

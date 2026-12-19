@@ -4795,6 +4795,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                             self._rotulos[folha.id] = folha.titulo or "(sem título)"
                             self._rotulos[f"estado:{folha.id}"] = f"{folha.formato} • {folha.status} • {folha.rotulo_revisao}"
                             self._rotulos[f"status:{folha.id}"] = folha.status
+                            if folha.desatualizada:             # SF.1: ⚠ na árvore
+                                self._rotulos[f"desatualizada:{folha.id}"] = "1"
+                            else:
+                                self._rotulos.pop(f"desatualizada:{folha.id}", None)
                             filho = QStandardItem(icone("pranchas"), folha.titulo or "(sem título)")
                             filho.setData(("folha", e.id, pav.id, folha.id))
                             item_g.appendRow(filho)
@@ -4867,7 +4871,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                  tuple((x.id, x.nome) for x in getattr(pav, "piscinas", [])),   # PS.3b
                                  tuple((d.id, d.nome, _rotulo_ref(d)) for d in pav.desenhos        # P.17g
                                        if _e_ref(d)),
-                                 tuple((f.id, f.titulo, f.formato, f.status, f.rotulo_revisao)
+                                 tuple((f.id, f.titulo, f.formato, f.status, f.rotulo_revisao,
+                                        bool(f.desatualizada))                                  # SF.1
                                        for f in da_planta(e.folhas, pav.id))) for pav in e.pavimentos),
                           tuple((a.aberta, bool(a.disciplina)) for a in e.anotacoes),
                           tuple(f.status for f in e.folhas)))

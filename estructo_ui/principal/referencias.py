@@ -466,6 +466,11 @@ class ReferenciasExternasMixin:
             self._emitindo = False
             if preparo is not None and hasattr(self, "pedir_preparo_das_folhas"):
                 self.pedir_preparo_das_folhas()
+        # SF.1: a emissão refez as plantas, os cortes e as notas e otimizou os textos das lajes das folhas escolhidas:
+        # elas ficam em dia (a lista da emissão é uma cópia: marcar nela e na do edifício)
+        from estructo.modelo.invalidacao import marcar_refeitas
+        marcar_refeitas(self.projeto, e, set(folha_ids or ()), r.folhas)
+        marcar_refeitas(self.projeto, e, set(folha_ids or ()))
         if r.emitidas:
             self._configurar(SubstituirFolhas(self.projeto, e, r.folhas, f"Emitir {len(r.emitidas)} folha(s)"))
         from estructo import resultados_grupos as rgp
@@ -606,6 +611,7 @@ class ReferenciasExternasMixin:
             self.janela_gerar = None
             return None
         self.janela_gerar = None
+        a_atualizar = janela.folhas_a_atualizar()        # SF.1: as já geradas que ficaram para trás (antes de gerar)
         from estructo.desenho import folha as fl
         from estructo_ui.janelas.andamento_passos import andamento
         cabos = []
@@ -689,10 +695,65 @@ class ReferenciasExternasMixin:
                                                aviso=lambda t, i, k: a.avisar(i - 1, k, t))
             if n:
                 partes.append(f"{n} perspectiva(s) renderizada(s)")
+        if janela.atualizar_desatualizadas.isChecked():
+            # SF.1: as folhas desatualizadas das etapas e as que esta geração marcou (cotas automáticas, textos e
+            # cabos refeitos agora) ficam em dia com o modelo de agora
+            ids = set(a_atualizar) | set(gf.desatualizadas_das_etapas(e, janela.categorias(), janela.pavimentos()))
+            atualizadas = self.atualizar_folhas(e, ids, mensagem=False)
+            if atualizadas:
+                partes.append(f"{len(atualizadas)} folha(s) atualizada(s)")
         if r.nao_couberam:
             partes.append("maiores que uma folha vazia: " + ", ".join(r.nao_couberam))
         self.statusBar().showMessage("Gerar detalhamento: " + "; ".join(partes), 15000)
         return r
+
+    def atualizar_folhas(self, edificio, folha_ids=None, mensagem: bool = True) -> list[str]:
+        """SF.1 (Eng. Rodrigo, 19/12/2026: «ao atualizar o detalhamento, as modificações feitas no modelador ou
+        armaduras são refletidas nas pranchas geradas»): as folhas desatualizadas (`folha_ids`; None = todas) ficam em
+        dia com o modelo sem perder o acabamento delas: a planta, o corte e as notas são refeitos pelo modelo de agora
+        (as cotas e anotações são do modelo e vêm junto; a posição, a escala e o recorte de cada vista ficam), os
+        textos rápidos das plantas de lajes (do processamento) são otimizados e as perspectivas renderizadas de novo
+        quando mudaram. Os detalhes de armadura já são vivos na folha (P.7a): o que o processamento ou o editor mudou
+        já está nela. A folha de armação com fôrma de elemento mudada depois do último processamento continua
+        desatualizada até o processamento global refazer os detalhes (os esforços são os da fôrma antiga). Devolve os
+        títulos das folhas que ficaram em dia."""
+        from estructo.desenho import folha as fl
+        from estructo.modelo.invalidacao import marcar_refeitas
+        ids = [f.id for f in edificio.folhas if f.desatualizada and (folha_ids is None or f.id in set(folha_ids))]
+        if not ids:
+            return []
+        from estructo_ui.janelas.andamento_passos import andamento
+        with self._preparo_parado(), andamento(self, "Atualizar folhas", "Refazendo as plantas e os cortes…",
+                                               total=3) as a:
+            a.avisar(0, 3, "Refazendo as plantas e os cortes…")
+            self.refazer_plantas_das_folhas(edificio, ids, entrada=self._entrada_do_modelo(edificio))
+            a.avisar(1, 3, "Otimizando os textos das lajes…")
+            self._otimizar_lajes_antes_de_emitir(edificio, set(ids))
+            if any(f.conteudo == "Perspectivas" for f in edificio.folhas if f.id in ids):
+                a.avisar(2, 3, "Renderizando as perspectivas…")
+                from estructo.desenho import etapas_detalhamento as ed
+                ed.renderizar_perspectivas(edificio, self.projeto.criterios_pranchas)
+        em_dia, falta_global = marcar_refeitas(self.projeto, edificio, set(ids))
+        conflitos = []
+        with fl.memoria():
+            for f in edificio.folhas:
+                if f.titulo in em_dia and f.id in ids and fl.conflitos_da_folha(edificio, f,
+                                                                                 self.projeto.criterios_pranchas):
+                    conflitos.append(f.titulo)
+        if self.projeto is not None:
+            self.projeto.registrar_alteracao()
+        if hasattr(self, "redesenhar_folhas"):
+            self.redesenhar_folhas()
+        if hasattr(self, "_atualizar_no_edificios"):
+            self._atualizar_no_edificios()
+        if mensagem:
+            partes = [f"{len(em_dia)} folha(s) atualizada(s)"]
+            if falta_global:
+                partes.append("processe o edifício para refazer os detalhes de: " + ", ".join(falta_global))
+            if conflitos:
+                partes.append("confira a disposição (desenho sobreposto ou fora da área): " + ", ".join(conflitos))
+            self.statusBar().showMessage("Atualizar folhas: " + "; ".join(partes), 12000)
+        return em_dia
 
     def refazer_plantas_das_folhas(self, edificio, folha_ids, excluir=frozenset(), entrada=None) -> int:
         """27/11/2026: antes de emitir, a planta de fôrmas e o corte esquemático das folhas escolhidas são refeitos

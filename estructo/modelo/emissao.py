@@ -115,6 +115,9 @@ class Folha:
     # 10/12/2026 (Eng. Rodrigo, OBRA-7 002/003): obra em blocos sobre estacas sai com duas plantas de locação; a folha
     # da planta de locação das estacas tem "estacas" (`desenho.locacao_estacas`); "" = a planta de fôrmas do pavimento
     locacao: str = ""
+    # CB.1 (19/12/2026, pedido do Eng. Rodrigo): os campos do carimbo preenchidos ou mudados à mão nesta folha
+    # (chave de `carimbo.CAMPOS_EDITAVEIS` → texto); o que não está aqui sai automático dos dados do projeto
+    carimbo_manual: dict = field(default_factory=dict)
 
     @property
     def liberada(self) -> bool:

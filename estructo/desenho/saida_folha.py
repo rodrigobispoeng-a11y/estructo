@@ -596,7 +596,7 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None, escala:
     # na referência 004 a moldura é a linha vermelha (INDICACAO) e a borda do papel fica em TEXTARM
     retangulo(p.moldura, c.camada_indicacao if c.camadas_do_escritorio else moldura)
     dados = cb.dados_do_carimbo(projeto, edificio, folha, criterios)
-    if escala:
+    if escala and "escala" not in dados.get("manuais", ()):     # CB.1: a escala escrita à mão fica
         dados["escala"] = escala
     for e in cb.desenhar(p, dados, criterios):
         if e.tipo == "linha":

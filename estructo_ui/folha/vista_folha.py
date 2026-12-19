@@ -34,6 +34,7 @@ COR_GUIA = "#E0457B"
 # 07/12/2026 (pedido do Eng. Rodrigo): a nomenclatura da folha como marca d'água na tela, clara, por baixo dos
 # desenhos; não se seleciona e não sai no DXF nem no PDF (a emissão não passa pela cena)
 COR_MARCA_DAGUA = "#DCE5E1"
+COR_MANUAL = "#D11A1A"          # CB.1 (19/12/2026): dado do carimbo escrito à mão (só na tela; a impressão sai preta)
 COR_CONFLITO = "#D11A1A"        # quadro da vista em conflito (fora, sobreposta ou no carimbo): trava salvar e emitir            # linhas auxiliares de alinhamento (pedido de 25/11/2026)
 TOLERANCIA_ALINHAR_PX = 8.0     # distância na tela em que o desenho movido encosta no alinhamento dos vizinhos
 ARRASTO_MINIMO_PX = 3.0
@@ -208,6 +209,9 @@ class VistaFolha(VistaDesenho2D):
         self.trocar_escala_da_vista = None      # 04/12/2026: «Escala…» do menu (a aba põe o trocar_escala dela)
         self.trocar_largura_da_vista = None     # 07/12/2026: «Largura do corte…» (a aba põe o trocar_largura_corte)
         self._chamada = None               # 04/12/2026, chamada de detalhe em curso: [vista_id, 1º canto, retângulo]
+        # CB.1: `gravar_carimbo(folha_id, manuais) -> bool` grava os dados do carimbo editados à mão (a janela
+        # principal, no desfazer da lista de emissão); sem ele, vão direto na folha (testes)
+        self.gravar_carimbo = None
         self._deslocamento = (0.0, 0.0)
         self.marca_dagua: list = []        # 07/12/2026: os dois textos da marca d'água (só na tela)
         self.redesenhar()
@@ -418,7 +422,7 @@ class VistaFolha(VistaDesenho2D):
                 self.cena.addPolygon(QPolygonF([QPointF(x, y) for x, y in e.pontos]), QPen(cor, 0), QBrush(cor))
             else:
                 self._texto(e.texto, e.pontos[0][0], e.pontos[0][1], e.altura,
-                            COR_RESERVA if e.rotulo else COR_CARIMBO)
+                            COR_RESERVA if e.rotulo else COR_MANUAL if e.manual else COR_CARIMBO)
         self._desenhar_template(p)
         self._desenhar_marca_dagua(folha, p)
         self._desenhar_tarja(folha, p)
@@ -881,12 +885,67 @@ class VistaFolha(VistaDesenho2D):
         v = next((x for x in self.vistas() if x.id == vista), None)
         if v is not None:
             self.abrirDocumento.emit(v.documento_id)
+        elif self.no_carimbo(ponto):             # CB.1: dois cliques no carimbo editam os dados dele
+            self.editar_dados_do_carimbo()
+
+    # --- CB.1 (19/12/2026, pedido do Eng. Rodrigo): dados do carimbo editáveis ---------------------------------------
+    def caixa_do_carimbo(self):
+        """(xmin, ymin, xmax, ymax) mm do carimbo na folha (o quadro, as revisões e as observações); None sem folha."""
+        folha = self.folha
+        if folha is None:
+            return None
+        p = self.papel()
+        x0, y0, x1, y1 = p.carimbo
+        try:
+            pontos = [q for e in cb.desenhar(p, self._dados_do_carimbo(folha), self.criterios) for q in e.pontos]
+        finally:
+            self._dados_carimbo = None
+        if pontos:
+            x0, y0 = min(x0, *(q[0] for q in pontos)), min(y0, *(q[1] for q in pontos))
+            x1, y1 = max(x1, *(q[0] for q in pontos)), max(y1, *(q[1] for q in pontos))
+        return x0, y0, x1, y1
+
+    def no_carimbo(self, ponto: QPointF) -> bool:
+        caixa = self.caixa_do_carimbo()
+        return caixa is not None and caixa[0] <= ponto.x() <= caixa[2] and caixa[1] <= ponto.y() <= caixa[3]
+
+    def pedir_dados_do_carimbo(self, automaticos: dict, editados: dict, titulo: str) -> dict | None:
+        """Gancho dos testes: a janela dos dados do carimbo; devolve os campos manuais ou None (cancelado)."""
+        from estructo.desenho import template_escritorio as te
+        from estructo_ui.janelas.carimbo import JanelaCarimbo
+        janela = JanelaCarimbo(automaticos, editados, titulo, te.disponivel(self.criterios), self.canvas,
+                               campos=cb.campos_do_modelo(self.criterios))
+        return janela.manuais() if janela.exec() else None
+
+    def editar_dados_do_carimbo(self) -> bool:
+        """Abre os dados do carimbo da folha; o que ficar diferente do automático é gravado como manual."""
+        folha = self.folha
+        if folha is None:
+            return False
+        automaticos = cb.dados_do_carimbo(self.projeto, self.edificio, folha, self.criterios, manuais=False)
+        editados = dict(getattr(folha, "carimbo_manual", {}) or {})
+        manuais = self.pedir_dados_do_carimbo(automaticos, editados, folha.titulo)
+        if manuais is None or manuais == editados:
+            return False
+        if self.gravar_carimbo is not None:
+            ok = bool(self.gravar_carimbo(folha.id, manuais))
+        else:
+            self.edificio.folhas = cb.editar_carimbo(self.edificio.folhas, folha.id, manuais)
+            ok = True
+        if ok:
+            self.redesenhar()
+        return ok
 
     # --- menu do botão direito (pedido de 25/11/2026): Excluir, Abrir no editor, Mover; sem Copiar (04/12) ---
     def menu_da_vista(self, ponto: QPointF):
         """O menu da vista sob o ponto (mm de papel), já escolhida; None fora das vistas."""
         from PySide6.QtWidgets import QMenu
         vista = self.vista_em(ponto)
+        if not vista and self.no_carimbo(ponto):     # CB.1: botão direito no carimbo
+            menu = QMenu(self.canvas)
+            menu.setObjectName("menuCarimbo")
+            menu.addAction("Editar dados do carimbo…", self.editar_dados_do_carimbo)
+            return menu
         if not vista:
             return None
         self.selecionar_vista(vista)
@@ -1199,7 +1258,7 @@ class AbaFolha(QWidget):
 
     def __init__(self, projeto, edificio, folha_id: str, executar, parent=None, atualizar=None,
                  salvar=None, criar_folhas=None, sair_e_salvar=None, escolher_detalhe=None,
-                 alterar_criterios=None, caminho_espacamentos=None) -> None:
+                 alterar_criterios=None, caminho_espacamentos=None, editar_carimbo=None) -> None:
         super().__init__(parent)
         self.setObjectName("abaFolha")
         self.folha_id = folha_id
@@ -1324,6 +1383,8 @@ class AbaFolha(QWidget):
         coluna.addWidget(barra)
         self.vista = VistaFolha(projeto, edificio, folha_id, executar, self)
         self.vista.trocar_escala_da_vista = self.trocar_escala
+        # CB.1: `editar_carimbo(folha_id, manuais) -> bool` grava os dados do carimbo editados (lista de emissão)
+        self.vista.gravar_carimbo = editar_carimbo
         self.vista.trocar_largura_da_vista = self.trocar_largura_corte
         coluna.addWidget(self.vista, 1)
         self.dica = QLabel()                   # a dica do comando em curso (chamada de detalhe)

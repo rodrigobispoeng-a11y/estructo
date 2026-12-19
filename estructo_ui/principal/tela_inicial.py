@@ -714,7 +714,8 @@ class TelaInicialMixin:
                        sair_e_salvar=self.sair_e_salvar_folha,
                        escolher_detalhe=lambda e=edificio: self.escolher_detalhe_tipico(e),
                        alterar_criterios=self.alterar_criterios_pranchas,
-                       caminho_espacamentos=self.caminho_espacamentos_folha())
+                       caminho_espacamentos=self.caminho_espacamentos_folha(),
+                       editar_carimbo=lambda fid, manuais, e=edificio: self.editar_carimbo_da_folha(e, fid, manuais))
         aba.registro = registro
         from estructo.desenho import locacao_estacas as le
         aba.refazer_planta = lambda doc, n, e=edificio: self.planta_para_folha(
@@ -845,6 +846,23 @@ class TelaInicialMixin:
             return False
         self._configurar(SubstituirFolhas(self.projeto, edificio, folhas, f"Salvar folha {folha.titulo}"))
         self.statusBar().showMessage(f"{folha.titulo}: aguardando emissão", 5000)
+        return True
+
+    def editar_carimbo_da_folha(self, edificio, folha_id: str, manuais: dict) -> bool:
+        """CB.1 (19/12/2026): os dados do carimbo editados à mão na folha, numa alteração da lista de emissão
+        (desfazer); `manuais` = {campo: texto}, vazio = carimbo todo automático."""
+        from estructo.desenho import carimbo as cb
+        from estructo_ui.janelas.emissao import SubstituirFolhas
+        try:
+            folhas = cb.editar_carimbo(edificio.folhas, folha_id, manuais)
+        except ValueError as erro:
+            self.statusBar().showMessage(str(erro), 5000)
+            return False
+        folha = next(f for f in folhas if f.id == folha_id)
+        self._configurar(SubstituirFolhas(self.projeto, edificio, folhas, f"Editar carimbo {folha.titulo}"))
+        n = len(manuais)
+        self.statusBar().showMessage(f"{folha.titulo}: carimbo com {n} campo(s) escrito(s) à mão" if n
+                                     else f"{folha.titulo}: carimbo todo automático", 5000)
         return True
 
     def atualizar_detalhamento_da_folha(self, edificio, folha_id: str, data: str) -> bool:

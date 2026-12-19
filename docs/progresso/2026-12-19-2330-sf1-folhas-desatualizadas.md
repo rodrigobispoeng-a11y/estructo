@@ -31,4 +31,4 @@ cortes e as perspectivas; «Atualizar folha» na planta de fôrmas: 3,1 s, a fol
 
 **Testes:** `tests/test_folhas_desatualizadas_sf1.py` (16).
 
-**Pendências:** ok visual das capturas.
+**Pendências:** nenhuma; ok visual do Eng. Rodrigo em 19/12/2026 («aprovado»).

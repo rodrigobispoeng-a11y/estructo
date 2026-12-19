@@ -340,6 +340,7 @@ _NERVURA_PLASTIFICA = "(0) nao plastifica (1) plastifica extremos das barras"
 
 def _ler_nervura(raiz: Path, r: CriteriosModeloPasta) -> None:
     linhas = [_valor_e_descricao(x) for x in _linhas(_filho(raiz, "NERVURA.DAT"))]
+    _ler_divisor_trelicada(linhas, r)
     achados = [v for v, d in linhas if d == _NERVURA_PLASTIFICA and v is not None]
     if len(achados) != 1:
         return
@@ -347,3 +348,31 @@ def _ler_nervura(raiz: Path, r: CriteriosModeloPasta) -> None:
         r.avisos.append(f"NERVURA.DAT: «{_NERVURA_PLASTIFICA}» = {_txt(achados[0])} fora de 0/1; fica o padrão")
         return
     r.valores["grelha_nervurada_plastifica_extremos"] = (achados[0], "NERVURA.DAT")
+
+
+# VI.11z33 (D-2361, 19/12/2026): as duas últimas linhas do NERVURA.DAT do TQS dão o divisor da inércia à flexão da ponta
+# plastificada da treliçada («(0) Padrão (1) Divisor especial plast laje treliçada» e «Divisor especial plast laje
+# treliçada»; 1 e 200 de fábrica, o «Divisor de inércia à flexão da plast. p/lajes treliçadas» do GREFOR.LST e o I/200
+# do .GRE, D-2360), o mesmo nas pontas das vigotas e da faixa de borda (seções 15 e 13 do FOR0004M.GRE da obra-padrão:
+# I/200 das 14 e 12). Com a chave em 0 o TQS usa o divisor «padrão», que não foi medido: fica o do Estructo, com aviso.
+_NERVURA_TRELICADA_CHAVE = "(0) padrao (1) divisor especial plast laje trelicada"
+_NERVURA_TRELICADA_DIVISOR = "divisor especial plast laje trelicada"
+_DIVISORES_TRELICADA = ("grelha_divisor_plastificacao_trelicada", "grelha_divisor_plastificacao_borda_trelicada")
+
+
+def _ler_divisor_trelicada(linhas: list[tuple[float | None, str]], r: CriteriosModeloPasta) -> None:
+    from estructo.criterios import POR_CHAVE
+    chave = [v for v, d in linhas if d == _NERVURA_TRELICADA_CHAVE and v is not None]
+    divisor = [v for v, d in linhas if d == _NERVURA_TRELICADA_DIVISOR and v is not None]
+    if len(chave) != 1 or len(divisor) != 1:
+        return
+    if chave[0] != 1.0:
+        r.avisos.append(f"NERVURA.DAT: «{_NERVURA_TRELICADA_CHAVE}» = {_txt(chave[0])}; o divisor padrão do TQS para a "
+                        "ponta da treliçada não foi medido, fica o do Estructo (D-2361)")
+        return
+    if not all(POR_CHAVE[nome].valido(divisor[0]) for nome in _DIVISORES_TRELICADA):
+        r.avisos.append(f"NERVURA.DAT: «{_NERVURA_TRELICADA_DIVISOR}» = {_txt(divisor[0])} fora do intervalo do "
+                        "Estructo; fica o padrão")
+        return
+    for nome in _DIVISORES_TRELICADA:
+        r.valores[nome] = (divisor[0], "NERVURA.DAT")

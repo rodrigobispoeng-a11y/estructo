@@ -70,6 +70,7 @@ def main() -> None:
     ap.add_argument("pasta")
     ap.add_argument("planta")
     ap.add_argument("--lista", action="store_true", help="listar as barras que diferem")
+    ap.add_argument("--tol", type=float, default=0.0011, help="diferença aceita em tf/m (padrão: 1 unidade da 3.ª casa)")
     a = ap.parse_args()
     g = gs.Grelha(min(glob.glob(os.path.join(a.pasta, a.planta, "FOR*M.GRE"))))
     est = segmentos(a.pasta, a.planta)
@@ -81,7 +82,7 @@ def main() -> None:
                 continue
             pi, pf = g.nos[ni], g.nos[nf]
             qt, qe = g.casos[nc - 1].get(bid, 0.0), _no_estructo(est.get(caso, []), pi, pf, True)
-            if abs(round(qe, 3) - qt) > 0.0011:
+            if abs(round(qe, 3) - qt) > a.tol:
                 contagem[(caso, TIPO.get(tipo, "?"), s)] += 1
                 if a.lista:
                     print(f"{caso:10s} barra {bid:5d} {TIPO.get(tipo, '?')} sec {s:2d} ({pi[0]:.3f}; {pi[1]:.3f}) → "

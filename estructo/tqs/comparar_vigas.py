@@ -175,13 +175,25 @@ def _interp(xs, ys, x: float) -> float:
 
 def _no_ponto(esforco, x: float, nome: str, maior: bool) -> float | None:
     """VI.11z18: o máximo (ou o mínimo) de «m» ou «v» entre as combinações ELU no ponto x, cada uma interpolada no
-    próprio diagrama; None sem diagramas."""
+    próprio diagrama (o momento pela parábola entre as estações, D-2356); None sem diagramas."""
     from estructo.vigas.esforcos import ELU
     diags = esforco.do_tipo(ELU) if esforco is not None else []
     if not diags:
         return None
-    vals = [d.valor(nome, x, "dir") for d in diags]
+    vals = [d.momento(x, "dir") if nome == "m" else d.valor(nome, x, "dir") for d in diags]
     return max(vals) if maior else min(vals)
+
+
+def _pontas_da_janela(x: float, a: float, b: float, delta: float) -> tuple[float, float]:
+    """As pontas da janela [x − δ/2, x + δ/2] cortada no trecho [a, b], como `dimensionamento.valor_na_janela`."""
+    lo, hi = max(a, x - 0.5 * delta), min(b, x + 0.5 * delta)
+    if lo <= a + 1e-9:
+        lo = a + 1e-6
+    if hi >= b - 1e-9:
+        hi = b - 1e-6
+    if hi < lo:
+        lo = hi = x
+    return lo, hi
 
 
 def _envoltoria_do_esforco(esforco, env) -> bool:
@@ -378,7 +390,21 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
 
                 def _j(ys, menor):
                     return tuple(valor_na_janela(xs, ys, s, a, b, d, menor) / gama_f for s in pos)
-                serie.m_min_est, serie.m_max_est = _j(env.m_min, True), _j(env.m_max, False)
+                esf_j = vp.esforco if _envoltoria_do_esforco(vp.esforco, env) else None
+
+                def _jm(ys, menor):
+                    # D-2356: as pontas da janela pelo momento das combinações no ponto (parábola), não pela corda
+                    if esf_j is None:
+                        return _j(ys, menor)
+                    saida = []
+                    for s in pos:
+                        lo, hi = _pontas_da_janela(s, a, b, d)
+                        vals = [v for v in (_no_ponto(esf_j, lo, "m", not menor), _no_ponto(esf_j, hi, "m", not menor))
+                                if v is not None]
+                        vals += [y for xi, y in zip(xs, ys) if lo < xi < hi]
+                        saida.append((min(vals) if menor else max(vals)) / gama_f)
+                    return tuple(saida)
+                serie.m_min_est, serie.m_max_est = _jm(env.m_min, True), _jm(env.m_max, False)
                 serie.v_min_est, serie.v_max_est = _j(env.v_min, True), _j(env.v_max, False)
             else:
                 # VI.11z18: como a VGESFS/TEV, o máximo e o mínimo das combinações no próprio ponto; a envoltória

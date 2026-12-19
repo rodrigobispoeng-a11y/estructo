@@ -3,7 +3,7 @@ Fases: comando (chamada), eventos (processEvents logo depois), quadro (repaint d
 bloqueio da linha da interface nos `pos` ms seguintes; «1o quadro» = fim da 1ª pintura. Sem perfilador. SO="apagar viga,grip" filtra as séries.
 VIGA=<nome> escolhe a viga das séries de viga; ESTICAR=1 faz o grip esticar 5 cm na mesma reta (IU.F118);
 CRON="modulo:funcao,modulo:Classe.metodo" soma o tempo de cada uma até o 1º quadro («1a») e com o depois («tudo»).
-SEM_MINIATURA=1: a miniatura da planta nunca anda; MINIATURA=1: pedida antes de cada série; QUEM=1: quem trava o «depois»; ENTRADA=0: comando sem aviso de entrada.
+CRU=1: cada amostra da série. SEM_MINIATURA=1: a miniatura da planta nunca anda; MINIATURA=1: pedida antes de cada série; QUEM=1: quem trava o «depois»; ENTRADA=0: comando sem aviso de entrada.
 Uso: medir_modelador.py <raiz> <obra.estr> <saida.json> <planta|3d> <pav1,pav2,...|-> [n]"""
 import sys, time, os, json
 RAIZ, ARQ, SAIDA, ARR, PAVS = sys.argv[1:6]
@@ -452,6 +452,8 @@ def serie(tag, nome, acao, desfazer=None, n=N, pos=600, aquecer=2):
     r = {k + " P50": pq(v, 50) for k, v in S.items()}; r.update({k + " P95": pq(v, 95) for k, v in S.items() if k in ("total", "depois")})
     r.update({k + " P50": pq(v, 50) for k, v in S.items() if k.startswith(("3D", "1a ", "tudo "))})
     R[f"{tag} | {nome}"] = r
+    if os.environ.get("CRU") == "1":    # CRU=1: cada amostra (total e pintura), na ordem, para ver a cauda
+        print("  CRU total:", [round(x, 1) for x in S["total"]], "\n  CRU pintura:", [round(x, 1) for x in S["quadro"]], flush=True)
     for rot, lista in (("ev depois do 1º quadro", BLOQ_EV), ("depois", BLOQ)) if QUEM else ():
         if not lista:
             continue
@@ -485,6 +487,12 @@ for k, pav in enumerate(alvos):
         print(tag, "1ª visita", R[f"{tag} | trocar pavimento, 1ª visita"], flush=True)
     planta = janela._planta_de_trabalho(); cv = planta.canvas; vp = cv.viewport(); instalar_pintura(cv)
     planta.enquadrar(); bombear(800)
+    if os.environ.get("ESPERAR_PRE") == "1":    # o pré-aquecimento dos outros pavimentos acaba antes das séries
+        t_pre = time.perf_counter()
+        while (planta.proximo_a_pre_aquecer() is not None or getattr(planta, "_pre_aquecimento", None) is not None) \
+                and time.perf_counter() - t_pre < 600:
+            bombear(500)
+        print(f"{tag} pré-aquecimento pronto em {time.perf_counter() - t_pre:.1f} s", flush=True)
     R[f"{tag} | itens na cena"] = len(cv.scene().items())
     pils = [p for p in ed.pilares if any(getattr(l, "pavimento", None) == pav.id or getattr(l, "pavimento_id", None) == pav.id for l in getattr(p, "lances", []))] or list(ed.pilares)
     vis = set(i for i in planta.ids_visiveis()) if hasattr(planta, "ids_visiveis") else None
@@ -507,9 +515,17 @@ for k, pav in enumerate(alvos):
     def hover():
         i[0] += 1; mover_mouse(cx + 0.31 * (i[0] % 17), cy + 0.23 * (i[0] % 13))
     serie(tag, "passar o mouse (1 movimento)", hover, n=3 * N, pos=30)
-    serie(tag, "zoom (1 passo da roda)", lambda: planta.zoom_em(QPointF(vp.rect().center()), 1.1), n=N, pos=100)
+    serie(tag, "zoom (1 passo da roda)", lambda: (planta.marcar_atividade(), planta.zoom_em(QPointF(vp.rect().center()), 1.1)), n=N, pos=100)
     planta.enquadrar(); bombear(300)
-    serie(tag, "pan (1 passo)", lambda: planta.arrastar(17, 11), n=N, pos=100)
+    # o passo da roda com a planta toda à vista (o pior quadro do zoom): cada amostra numa escala nova (o desfazer volta
+    # ao enquadrado com um zoom pequeno diferente), como a roda de verdade, que nunca repete a escala
+    kz = [0]
+    def volta_ao_todo():
+        kz[0] += 1; planta.enquadrar(); planta.zoom_em(QPointF(vp.rect().center()), 1.0 + 0.004 * kz[0])
+    volta_ao_todo(); bombear(300)
+    serie(tag, "zoom com a planta toda (1 passo)", lambda: (planta.marcar_atividade(), planta.zoom_em(QPointF(vp.rect().center()), 1.1)), volta_ao_todo, n=N, pos=100)
+    planta.enquadrar(); bombear(300)
+    serie(tag, "pan (1 passo)", lambda: (planta.marcar_atividade(), planta.arrastar(17, 11)), n=N, pos=100)
     planta.enquadrar(); bombear(300)
     serie(tag, "selecionar pilar (clique)", lambda: clicar(pil.x, pil.y), lambda: tecla(Qt.Key.Key_Escape), pos=400)
     serie(tag, "selecionar viga (clique)", lambda: clicar((mx + nx) / 2, (my + ny) / 2), lambda: tecla(Qt.Key.Key_Escape), pos=400)

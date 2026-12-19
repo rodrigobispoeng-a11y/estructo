@@ -1,5 +1,5 @@
 """VI.11z26 (D-2355, 16/12/2026): o peso próprio da nervurada bidirecional na grelha fixo por seção, como o FOR*M.GRE
-do TQS V26 (critério `grelha_pp_nervurada_tqs`, desligado; só para comparar com o TQS).
+do TQS V26 (critério `grelha_pp_nervurada_tqs`, ligado no padrão pelo Eng. Rodrigo em 19/12/2026).
 
 Achado (obra-padrão, Piso 2, L9, e 10 sondas da ponte; dados só no material privado): a nervura leva
 (e²·h − V)·γ/e²·e/2 com V o volume do vazio da tabela do fabricante (Atex 610 N125 H25 C5: 0,050 m³ → 0,126 tf/m) e
@@ -32,8 +32,7 @@ def _pp(ligado=True, fator=None, tabela=V_TABELA):
     proj, ed, cob, laje = _caso()
     from dataclasses import replace
     laje.nervura.forma = replace(laje.nervura.forma, volume_vazio=tabela)
-    if ligado:
-        proj.criterios.append(Criterio("grelha_pp_nervurada_tqs", True, "edifício", ed.id))
+    proj.criterios.append(Criterio("grelha_pp_nervurada_tqs", bool(ligado), "edifício", ed.id))
     if fator is not None:
         proj.criterios.append(Criterio("grelha_pp_nervurada_fator_total_tqs", fator, "edifício", ed.id))
     s = cg.carregar_grelha(proj, ed, _gerar(proj, ed, cob), cob.id)
@@ -86,7 +85,7 @@ def test_desligado_fica_o_volume_de_cada_barra():
 
 def test_criterios_no_catalogo():
     from estructo import criterios as cr
-    assert cr.valor_efetivo("grelha_pp_nervurada_tqs", [], "NBR 6118:2023").valor is False
+    assert cr.valor_efetivo("grelha_pp_nervurada_tqs", [], "NBR 6118:2023").valor is True    # ligado em 19/12/2026
     assert cr.valor_efetivo("grelha_pp_nervurada_fator_total_tqs", [], "NBR 6118:2023").valor == pytest.approx(1.01)
 
 

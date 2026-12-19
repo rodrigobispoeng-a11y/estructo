@@ -398,6 +398,8 @@ def test_transparencia_do_modelo_3d_vale_em_todo_o_deslizante(qtbot):
     for v in (s.minimum(), 50, s.maximum() - 1, s.maximum()):
         s.setValue(v)
         assert j.vista.cena.opacidade_solido == pytest.approx(1.0 - v / 100.0)
+
+
 # --- VE.14: resultados guardados fora das coletas de ciclos --------------------------------------------------------
 def test_modelo_resolvido_e_arvore_sem_ciclos():
     """Oráculo: o próprio coletor do Python. Soltos, o modelo resolvido (snapshot, resultados dos casos, combinações) e

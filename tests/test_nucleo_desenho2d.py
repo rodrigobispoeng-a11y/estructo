@@ -125,6 +125,9 @@ class _Pintor:
     def drawLine(self, _a, _b):  # noqa: N802
         self.linhas += 1
 
+    def drawLines(self, linhas):  # noqa: N802 (IU.F133: a grade pede as linhas numa chamada)
+        self.linhas += len(linhas)
+
 
 class _EditorNoPapel(_Editor):
     @property

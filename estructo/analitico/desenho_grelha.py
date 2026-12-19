@@ -16,11 +16,12 @@ nível conteúdo                                              cor
 2     barras rígidas das vigas; textos ENG; blocos ART       2
 4–6   barras de vigas: 4 + (nº da seção − 2) mod 3           5, 3, 41
 11    cargas distribuídas nas vigas («.19», «.19(2)»)        11
-74    contorno dos pilares                                   190
-81    barras de lajes e o texto delas                        224
-84    apoios elásticos das lajes ($ELA e «ELA…»)             3
-85    barras rígidas das lajes («S1M2»)                      82
-86    trechos de 1 cm «I40» das lajes junto das vigas        224
+207   contorno dos pilares                                   1
+233   barras de lajes e o texto delas                        4
+236   apoios elásticos das lajes ($ELA e «ELA…»)             9
+237   barras rígidas das lajes («S1M2»)                      2
+238   trechos de 1 cm «I40» das lajes junto das vigas        1
+84–86 laje inclinada (rampa): barras, rígidas, I40 (GR.9)   3, 82, 125
 ==== ===================================================== ====
 
 Seções como no .GRE: 1 = rígida (material 2), 2 = flexível; as das vigas numeradas a partir de 3 na ordem do GREFOR
@@ -72,6 +73,11 @@ NIVEIS: dict[int, tuple[str, int]] = {
     237: ("Barras rígidas das lajes", 2),
     238: ("Trechos plastificados das lajes (I40)", 1),
     240: ("Contorno livre das lajes (balanço)", 11),   # GR.8: «Nível de laje em balanço» do PARGRE, cor 11
+    # GR.9/GR.10 (D-2343): laje inclinada (PARGRE.DAT: barras, rígidas e plastificadas da laje inclinada); cores do
+    # PARGRE.COR (84 → 3, 85 → 82, 86 → 125), lidas só para leitura em 19/12/2026; a 3 do 84 também medida na tela (GR.6)
+    84: ("Barras de lajes inclinadas", 3),
+    85: ("Barras rígidas das lajes inclinadas", 82),
+    86: ("Trechos plastificados das lajes inclinadas", 125),
 }
 # GR.7: lajes dos pisos auxiliares. Configuração do editor de grelhas do TQS (C:\TQSW\SUPORTE\FORMAS\PARGRE.DAT, lida
 # só para leitura em 16/12/2026): as barras de laje do piso auxiliar k (1 a 11) vão ao nível 50 + k, as rígidas
@@ -102,6 +108,7 @@ N_CONCENTRADA = 234                # GR.3: o bloco $CE e o texto «CE…» das c
 H_CONCENTRADA = 0.025
 ESCALA_CE = (0.05, 0.10)           # o $CE entra com escala (.05; .10): os círculos viram elipses
 CE_TEXTO_ACIMA = 0.0125            # o texto «CE…» começa .0125 acima do ponto da carga
+NIVEIS_INCLINADA = (84, 85, 86)    # GR.9: (barras, rígidas, plastificadas) da laje inclinada (rampa), D-2343
 N_BALANCO = 240                    # GR.8: lados livres do contorno das lajes (`grelha.bordas_livres`)
 N_LAJE_CURTA = 238                 # GR.2: o trecho de 1 cm «I40» da laje junto da viga (linha no 238, texto no 233)
 H_LAJE_CURTA = 0.01 / 39           # 0,00025641: o texto do trecho de 1 cm, medido no GRE0004.DWG
@@ -579,11 +586,13 @@ def _cargas_concentradas(snap: ct.AnalysisSnapshot, nos: dict) -> list:
 
 
 def montar(snap: ct.AnalysisSnapshot, pilares: list | None = None, apoios_laje: dict | None = None,
-           nomes_vigas: dict | None = None, piso_auxiliar: int = 0) -> DesenhoGrelha:
+           nomes_vigas: dict | None = None, piso_auxiliar: int = 0,
+           lajes_inclinadas: frozenset | set = frozenset()) -> DesenhoGrelha:
     """O desenho da grelha de um pavimento a partir do snapshot carregado (`grelha.carregada`). `pilares`: contornos
     [(x, y), …] dos pilares da planta (nível 207). `apoios_laje`: nó → (largura, extensão, altura) do apoio elástico
     G11, para o texto «ELA» (sem ele, só os divisores). `piso_auxiliar` (GR.7): as linhas das lajes do piso auxiliar k
-    vão aos níveis dele (`niveis_do_piso`)."""
+    vão aos níveis dele (`niveis_do_piso`). `lajes_inclinadas` (GR.9, D-2343): ids das lajes de rampa, cujas barras,
+    rígidas e trechos plastificados vão aos níveis da laje inclinada do TQS (84/85/86; `NIVEIS_INCLINADA`)."""
     d = DesenhoGrelha()
     n_laje, n_rigida_laje, n_laje_curta = niveis_do_piso(piso_auxiliar)
     nos = {n.id: (n.x, n.y) for n in snap.nos}
@@ -624,10 +633,15 @@ def montar(snap: ct.AnalysisSnapshot, pilares: list | None = None, apoios_laje: 
         # quase invisível; só quando o modelo tem esse trecho (critério de plastificação), nunca desenhado à toa
         curta = len(cadeia) == 1 and math.dist(a, b) <= COMPRIMENTO_CURTA + 1e-9 and \
             _divisor(_modificador(primeira)[1], 1.0) > 1.0 + 1e-6
-        d.linhas.append(Linha(n_laje_curta if curta else n_laje, a, b))
+        if _da_inclinada(primeira, lajes_inclinadas):
+            d.linhas.append(Linha(NIVEIS_INCLINADA[2] if curta else NIVEIS_INCLINADA[0], a, b))
+        else:
+            d.linhas.append(Linha(n_laje_curta if curta else n_laje, a, b))
         d.textos.append(_texto_na_ponta(N_LAJE, a, b, textos_laje[primeira.id], H_LAJE_CURTA if curta else H_LAJE))
 
-    nivel_barra: dict[str, int] = {b.id: n_laje for b in lajes}
+    nivel_barra: dict[str, int] = {b.id: NIVEIS_INCLINADA[0] if _da_inclinada(b, lajes_inclinadas) else n_laje
+                                   for b in lajes}
+    nos_inclinada = {no for b in lajes if _da_inclinada(b, lajes_inclinadas) for no in (b.no_i, b.no_j)}
     # vigas: uma linha por cadeia de mesma seção e mesma carga, no nível da seção
     cadeias_viga = []
     for cadeia in _cadeias(vigas, nos, lambda b: (num_secao[b.id], q(b))):
@@ -701,7 +715,8 @@ def montar(snap: ct.AnalysisSnapshot, pilares: list | None = None, apoios_laje: 
         if de_laje:
             if b.no_i in apoiados and b.no_j not in apoiados:      # da ponta da laje para o apoio, como o TQS grava
                 p0, p1 = p1, p0
-            d.linhas.append(Linha(n_rigida_laje, p0, p1))
+            inclinada = b.no_i in nos_inclinada or b.no_j in nos_inclinada
+            d.linhas.append(Linha(NIVEIS_INCLINADA[1] if inclinada else n_rigida_laje, p0, p1))
             d.textos.append(_texto_na_ponta(N_RIGIDA_LAJE, p0, p1, "S1M2", H_RIGIDA_LAJE))
         else:
             d.linhas.append(Linha(N_RIGIDA, p0, p1))
@@ -734,6 +749,35 @@ def montar(snap: ct.AnalysisSnapshot, pilares: list | None = None, apoios_laje: 
                 d.inserir("X", nos[no])
                 vinc_no[no] = None
     return d
+
+
+def _da_inclinada(b: ct.BarraAnalitica, lajes_inclinadas) -> bool:
+    """GR.9: a barra de laje nasceu de uma laje inclinada (a origem dela é a laje)."""
+    return bool(lajes_inclinadas) and any(o.elemento_id in lajes_inclinadas for o in b.origem)
+
+
+def lajes_inclinadas(edificio, pavimento_id: str, ocorrencia: int = 1) -> frozenset:
+    """GR.9 (D-2343): as lajes de rampa da planta (contorno ao longo de duas ou mais vigas inclinadas com desnível, o
+    critério da planta, `planta.laje_em_rampa`; as L «INC» do TQS entre as VR). O TQS desenha as barras delas nos
+    níveis da laje inclinada (84/85/86); no Estructo a grelha leva a rampa plana (D-1673), só o nível muda."""
+    from estructo import planta
+    from estructo.modelo import pavimento_tipo as pt
+    pav = next((p for p in getattr(edificio, "pavimentos", []) if p.id == pavimento_id), None)
+    if pav is None:
+        return frozenset()
+    inclinadas = []
+    for v in pav.vigas:
+        if getattr(v, "dfs_fim", None) is not None:
+            rv = pt.ler(v, pavimento_id, ocorrencia)
+            inclinadas.append((tuple(map(tuple, rv.pontos)), rv.dfs, rv.dfs_fim))
+    if not inclinadas:
+        return frozenset()
+    saida = set()
+    for laje in pav.lajes:
+        r = pt.ler(laje, pavimento_id, ocorrencia)
+        if len(r.contorno) >= 3 and planta.laje_em_rampa([tuple(map(float, q)) for q in r.contorno], inclinadas):
+            saida.add(laje.id)
+    return frozenset(saida)
 
 
 def _largura_no(no: str, lajes) -> float:
@@ -827,7 +871,9 @@ def desenho_do_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int =
     snap = grelha.carregada(projeto, edificio, pavimento_id, ocorrencia)
     pav = next((p for p in getattr(edificio, "pavimentos", []) if p.id == pavimento_id), None)
     nomes = {v.id: v.nome for v in getattr(pav, "vigas", []) or []}
-    d = montar(snap, pilares_da_planta(edificio, pavimento_id, snap, ocorrencia), nomes_vigas=nomes)
+    rampas = lajes_inclinadas(edificio, pavimento_id, ocorrencia)          # GR.9: barras nos níveis 84/85/86
+    d = montar(snap, pilares_da_planta(edificio, pavimento_id, snap, ocorrencia), nomes_vigas=nomes,
+               lajes_inclinadas=rampas)
     # GR.7: como o GRE####.DWG do TQS, um desenho só com as grelhas dos pisos auxiliares da planta, cada laje nos
     # níveis do seu piso (`niveis_do_piso`); os pilares só uma vez
     try:
@@ -836,7 +882,7 @@ def desenho_do_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int =
         niveis = [0]
     for k in (n for n in niveis if n > 0):
         juntar(d, montar(grelha.carregada(projeto, edificio, pavimento_id, ocorrencia, k), nomes_vigas=nomes,
-                         piso_auxiliar=k))
+                         piso_auxiliar=k, lajes_inclinadas=rampas))
     # GR.8: o contorno livre das lajes de cada piso (o que não corre sobre viga) no nível 240, como o TQS
     for k in niveis:
         for a, b in grelha.bordas_livres(projeto, edificio, pavimento_id, ocorrencia, k):

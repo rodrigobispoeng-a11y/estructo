@@ -5,7 +5,7 @@ categoria; o pacote soma os arquivos na ordem de `catalogo.ARQUIVOS`. Sem Qt.
 """
 from __future__ import annotations
 
-from estructo.criterios.base import DefinicaoCriterio, _B_ESC, _GLOBAL, _GRELHA
+from estructo.criterios.base import _B_ESC, _GLOBAL, _GRELHA, DefinicaoCriterio
 
 CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("analise_divisoes_barra", "Estações por barra nos esforços e envoltórias", "Análise global",
@@ -945,9 +945,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "borda da treliçada, em fração do intereixo", "Modelo de grelha", 0.4, 0.05, 5.0, "adimensional",
                       "critério de modelo (S.5d4/S.5d5, D-1057: hipótese que reproduz as três rodadas do TQS V26)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # VI.11z32 (D-2360, 19/12/2026): o .GRE do TQS V26 dá à ponta da faixa I/200, o divisor especial da treliçada do
+    # NERVURA.DAT (obra-padrão, Piso 2: seção 13, 2,731e-7 = 0,16 · 0,16³/12/200, nas 8 pontas; as duas rodadas da
+    # D-1057 também: seção 12 do EST-CT-D4-P3-TREL e seção 5 da sonda); os 20 da D-1057 eram leitura errada. Com I/20
+    # a faixa no canto do P1 levava 0,117 tf ao pilar com My 0,060 tf·m (TQS 0,139 e 0,041)
     DefinicaoCriterio("grelha_divisor_plastificacao_borda_trelicada", "Grelha: divisor da inércia à flexão da ponta da "
-                      "faixa maciça de borda da treliçada (sobre a viga e na face do pilar)", "Modelo de grelha", 20.0,
-                      1.0, 1000.0, "adimensional", "critério de modelo (S.5d4, D-1057: I/20 no .GRE do TQS V26)",
+                      "faixa maciça de borda da treliçada (sobre a viga e na face do pilar)", "Modelo de grelha", 200.0,
+                      1.0, 1000.0, "adimensional", "critério de modelo (D-2360, antes D-1057: I/200 no .GRE do TQS V26)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # S.5d5 (D-1058): faixa de borda da nervurada e transversal de borda da treliçada, como as sondas do TQS V26
     DefinicaoCriterio("grelha_nervurada_faixa_borda", "Grelha: faixa maciça de borda na nervurada, da face ao primeiro "
@@ -1007,12 +1011,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       0.0, 1.0, "adimensional", "critério de modelo (D-2359; FOR*M.GRE do TQS V26)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-2359: no canto do P1 (mesma L1) as transversais x = 0,0875 e 0,2125 da primeira coluna começam na face da V1
-    # (y = 0,075), não na face dos blocos; ligada, a topologia fica a do .GRE, mas o placar 60 tira 3 momentos pequenos
-    # do P1 (eixo menor, lances 2 e 3) da meta: DESLIGADA até achar o que compensava
+    # (y = 0,075), não na face dos blocos; ligada, a topologia fica a do .GRE. O placar 60 tirava 3 momentos pequenos
+    # do P1 da meta: a ponta da faixa com I/20 compensava (D-2360); com I/200, LIGADA (VI.11z32)
     DefinicaoCriterio("grelha_trelicada_travamento_ate_a_viga", "Grelha: o degrau da nervura de travamento da "
                       "primeira (última) coluna de blocos, sem vigota antes (depois), segue pela faixa de borda até a "
-                      "viga (1 = como o TQS; 0 = para na face dos blocos, padrão)", "Modelo de grelha", 0.0,
-                      0.0, 1.0, "adimensional", "critério de modelo (D-2359; FOR*M.GRE do TQS V26)",
+                      "viga (1 = como o TQS, padrão; 0 = para na face dos blocos)", "Modelo de grelha", 1.0,
+                      0.0, 1.0, "adimensional", "critério de modelo (D-2359, D-2360; FOR*M.GRE do TQS V26)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_travamento_folga_min", "Grelha: largura mínima da faixa sem bloco que vira "
                       "nervura de travamento da treliçada", "Modelo de grelha", 0.05, 0.01, 1.0, "comprimento",

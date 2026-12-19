@@ -6,6 +6,9 @@ Só arquivos textuais (CLAUDE.md, nada de decifrar o EDIFICIO.DAT binário):
   o título da planta e a tabela «Definição de Pisos» (piso, título, cota em m, pé-direito em m, seção), que é o que
   falta ao LDF: as cotas e as repetições (D-520); e a tabela «Tipos de cargas» (nome, permanente, acidental) das
   cargas dadas por nome no LDF (D-521).
+- Dados do cliente (pedido do Eng. Rodrigo em 19/12/2026): o campo «Cliente» do cabeçalho da listagem (ou, sem ela,
+  a 2ª linha do título no comentário do LDF) é o nome; o CPF/CNPJ, que o TQS não tem campo próprio e o escritório
+  escreve no «Título do edifício», é procurado no título e no cliente (`clientes_do_tqs`).
 - `TABCAR.DAT` (binário, leitura liberada em 22/11/2026): tabela de cargas do edifício, só para completar a da
   listagem (planta sem listagem) e conferir contra ela.
 
@@ -38,7 +41,9 @@ _NUM = r"-?(?:\d+\.?\d*|\.\d+)"
 # o «3» de «3.42» passava por Seção (OBRA-4, 06/12/2026; ver test_listagem_titulo_do_piso_com_espaco_e_numero).
 _LINHA_PISO = re.compile(rf"^\s*(\d+)\s+(?:(.*?)\s+)?({_NUM})\s+({_NUM})\s+\d+(?=\s|$)")
 _LINHA_TIPO = re.compile(rf"^(\S+)\s+({_NUM})\s+({_NUM})\s+tf/m[23]?\b")
-_CAMPO = re.compile(r"^(Edifício|Planta|Título geral|Título planta)\s*\.+\s*(.*?)\s*$")
+_CAMPO = re.compile(r"^(Edifício|Planta|Título geral|Cliente|Título planta)\s*\.+\s*(.*?)\s*$")
+# comentário do LDF: «$     Edifício  <nome>  Projeto 1» e, nas duas linhas seguintes, o título geral e o cliente
+_LDF_EDIFICIO = re.compile(r"^\$\s*Edif\S*\s+\S.*\bProjeto\s+\d+\s*$")
 
 # nome normalizado (sem acento, minúsculo) → tipo do pavimento; a primeira palavra-chave que aparece vence
 _PALAVRAS_TIPO = (
@@ -60,7 +65,7 @@ class PisoTQS:
 
 @dataclass(frozen=True)
 class ListagemPlanta:
-    """O que a listagem `<planta>.LST` diz da planta (cabeçalho do cliente não é guardado)."""
+    """O que a listagem `<planta>.LST` diz da planta (o cabeçalho do licenciado, no alto da página, não é guardado)."""
     edificio: str = ""
     planta: str = ""
     titulo_geral: str = ""
@@ -68,6 +73,7 @@ class ListagemPlanta:
     pisos: tuple[PisoTQS, ...] = ()
     # D-521: tabela «Tipos de cargas» do caso 1 (nome → permanente, acidental, na unidade do TQS) das cargas usadas
     tipos_cargas: tuple[tuple[str, float, float], ...] = ()
+    cliente: str = ""       # campo «Cliente» dos Dados do edifício do TQS
 
 
 @dataclass
@@ -102,6 +108,7 @@ class EdificioPasta:
     fck: FckPasta | None = None
     # C3 (D-1660): critérios do modelo da ligação viga–pilar (CRITPOR/CRITGRE), que `criterios_do_tqs` leva ao projeto
     criterios_modelo: CriteriosModeloPasta | None = None
+    cliente: str = ""       # campo «Cliente» dos Dados do edifício do TQS (o CPF/CNPJ costuma estar no `titulo`)
 
 
 def _normal(texto: str) -> str:
@@ -143,7 +150,68 @@ def ler_listagem_planta(conteudo: bytes | str) -> ListagemPlanta:
                 campos[m.group(1)] = m.group(2)
     return ListagemPlanta(campos.get("Edifício", ""), campos.get("Planta", ""), campos.get("Título geral", ""),
                           campos.get("Título planta", ""), tuple(pisos),
-                          tuple((n, a, b) for n, (a, b) in tipos.items()))
+                          tuple((n, a, b) for n, (a, b) in tipos.items()), campos.get("Cliente", ""))
+
+
+def ler_cabecalho_ldf(conteudo: bytes | str) -> tuple[str, str]:
+    """(título geral, cliente) do comentário que o Modelador grava no alto do LDF: as duas linhas depois de
+    «$ Edifício <nome> Projeto 1». Para a planta sem listagem; vazio se o cabeçalho não está lá."""
+    linhas = texto_de_bytes(conteudo).split("\n")[:30]
+    for i, linha in enumerate(linhas):
+        if _LDF_EDIFICIO.match(linha.strip()):
+            seguintes = [x.strip() for x in linhas[i + 1:i + 3]]
+            if len(seguintes) == 2 and all(x.startswith("$") for x in seguintes):
+                return seguintes[0][1:].strip(), seguintes[1][1:].strip()
+            break
+    return "", ""
+
+
+# CPF 000.000.000-00 e CNPJ 00.000.000/0000-00, com ou sem a pontuação; o número cru só vale com o dígito verificador
+# certo (um número qualquer de 11 ou 14 dígitos no título não vira documento)
+_DOC_PONTUADO = re.compile(r"(?<![\d./-])(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2})(?![\d./-])")
+_DOC_CRU = re.compile(r"(?<![\d./-])(\d{11}|\d{14})(?![\d./-])")
+_ROTULO_DOC = re.compile(r"\b(CPF|CNPJ|CPF/CNPJ)\b\s*(n[º°o.]*)?\s*[:\-–]?\s*$", re.IGNORECASE)
+
+
+def documento_no_texto(texto: str) -> tuple[str, str]:
+    """(CPF/CNPJ achado, o texto sem ele e sem o rótulo «CPF:»/«CNPJ»); ("", texto) se não há."""
+    from estructo.modelo.obra import cnpj_valido, cpf_valido
+    m = _DOC_PONTUADO.search(texto)
+    if m is None:
+        m = next((c for c in _DOC_CRU.finditer(texto)
+                  if (cpf_valido if len(c.group(1)) == 11 else cnpj_valido)(c.group(1))), None)
+    if m is None:
+        return "", texto.strip()
+    antes = _ROTULO_DOC.sub("", texto[:m.start()])
+    resto = f"{antes} {texto[m.end():]}"
+    resto = re.sub(r"\s+", " ", resto).strip(" -–|,;:/()")
+    return m.group(1), resto.strip()
+
+
+def clientes_do_tqs(ed: EdificioPasta) -> tuple[list[str], list[str]]:
+    """(clientes «Nome | CPF/CNPJ» para a obra, avisos) pelo que o TQS guarda nos Dados do edifício (pedido do Eng.
+    Rodrigo em 19/12/2026). O TQS não tem campo de CPF/CNPJ: o escritório o escreve no «Título do edifício»; ele é
+    procurado no título e, se não estiver lá, no próprio «Cliente». O nome é o «Cliente» (sem o documento); sem ele, o
+    que sobra do título."""
+    from estructo.modelo.obra import formatar_documento, juntar, problema_documento
+    doc, nome = documento_no_texto(ed.cliente)
+    doc_titulo, resto_titulo = documento_no_texto(ed.titulo)
+    doc = doc_titulo or doc
+    if not nome and doc_titulo:
+        nome = resto_titulo
+    if not nome and not doc:
+        return [], []
+    avisos = []
+    if doc:
+        doc = formatar_documento(doc)
+        if problema := problema_documento(doc):
+            avisos.append(f"cliente do TQS: {problema} ({doc}); confira nos Dados do projeto")
+    if not ed.cliente.strip():
+        avisos.append("cliente do TQS sem nome no campo «Cliente»: o nome veio do título do edifício; confira nos "
+                      "Dados do projeto")
+    cliente = juntar(nome, doc)
+    avisos.insert(0, f"cliente lido do TQS: {cliente}")
+    return [cliente], avisos
 
 
 def tipo_da_planta(nome: str, titulo: str = "", repeticoes: int = 1) -> str:
@@ -228,7 +296,15 @@ def ler_pasta(pasta: str | Path) -> EdificioPasta:
         raise ValueError(f"{raiz}: nenhuma planta do TQS (subpasta com <planta>.LDF)")
     nome = next((p.listagem.edificio for p in plantas if p.listagem and p.listagem.edificio), "") or raiz.name
     titulo = next((p.listagem.titulo_geral for p in plantas if p.listagem and p.listagem.titulo_geral), "")
-    ed = EdificioPasta(raiz, nome, titulo, plantas)
+    cliente = next((p.listagem.cliente for p in plantas if p.listagem and p.listagem.cliente), "")
+    if not titulo or not cliente:          # planta sem listagem: o comentário do LDF traz os dois
+        for p in plantas:
+            with open(p.ldf, "rb") as f:
+                t, c = ler_cabecalho_ldf(f.read(4096))
+            titulo, cliente = titulo or t, cliente or c
+            if titulo and cliente:
+                break
+    ed = EdificioPasta(raiz, nome, titulo, plantas, cliente=cliente)
     ed.avisos = deduzir_niveis(ed.plantas)
     ed.fck = ler_fck(raiz)
     if ed.fck.vigas_lajes is not None:

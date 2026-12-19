@@ -82,6 +82,9 @@ ESTADOS = {
     "detalhe_desatualizado": ("⚠", "Desatualizado: o cálculo refeito daria outro desenho; o detalhe editado ou "
                                    "verificado não foi sobrescrito"),
     "editado": ("✎", "Editado à mão depois do processamento"),
+    # SF.1 (Eng. Rodrigo, 19/12/2026): a folha montada cujo desenho ficou para trás do modelo ou de um detalhe
+    "folha_desatualizada": ("⚠", "Desatualizada: o modelo ou um detalhe mudou depois que a folha foi montada; "
+                                 "atualize pelo «Gerar detalhamento» ou por «Atualizar folha»"),
     "fora_do_projeto": ("⛔", "Desenho fora do projeto: tirado da folha de propósito, não sai na emissão"),
     "sem_calculo": ("○", "Sem processamento"),
     # P.7j (DOC-17, DOC-22): o detalhe verificado (símbolo verde, cadeado na miniatura) e o que mudou depois disso
@@ -348,8 +351,10 @@ def produtos_das_folhas(folhas, rotulos: dict[str, str]) -> list[Produto]:
             continue
         alvo = alvo_do_item(f, rotulos)
         alvo = Alvo(alvo.titulo, alvo.local, alvo.editor, alvo.etapa, alvo.miniatura, origem=("folha", f[1], f[3]))
-        saida.append(Produto(rotulos.get(f[3], "(sem título)"), rotulos.get(f"estado:{f[3]}", "Folha"), alvo,
-                             ESTADO_DA_FOLHA.get(rotulos.get(f"status:{f[3]}"), "editado")))
+        estado = ESTADO_DA_FOLHA.get(rotulos.get(f"status:{f[3]}"), "editado")
+        if rotulos.get(f"desatualizada:{f[3]}") and estado != "desatualizado":     # SF.1 (o «Atualizar» fica)
+            estado = "folha_desatualizada"
+        saida.append(Produto(rotulos.get(f[3], "(sem título)"), rotulos.get(f"estado:{f[3]}", "Folha"), alvo, estado))
     return saida
 
 

@@ -17,7 +17,7 @@ from PySide6.QtGui import QBrush, QColor, QFont, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QGraphicsPathItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsView,
     QHBoxLayout,
-    QBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+    QBoxLayout, QFrame, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from estructo.desenho import carimbo as cb
@@ -1381,6 +1381,27 @@ class AbaFolha(QWidget):
         linha.addWidget(self.botao_sair)
         barra.travar_larguras()
         coluna.addWidget(barra)
+        # SF.1 (Eng. Rodrigo, 19/12/2026): a faixa âmbar da folha desatualizada (o modelo ou um detalhe mudou depois
+        # que ela foi montada), com o que mudou e «Atualizar folha»; `atualizar_folha(folha_id) -> bool` é da janela
+        # principal (refaz plantas, cortes e notas, otimiza os textos das lajes e tira a marca)
+        self.atualizar_folha = None
+        self.faixa_desatualizada = QFrame()
+        self.faixa_desatualizada.setObjectName("faixaFolhaDesatualizada")
+        self.faixa_desatualizada.setProperty("aviso", "ambar")
+        faixa = QHBoxLayout(self.faixa_desatualizada)
+        faixa.setContentsMargins(10, 4, 6, 4)
+        self.texto_desatualizada = QLabel()
+        self.texto_desatualizada.setObjectName("textoFolhaDesatualizada")
+        self.texto_desatualizada.setWordWrap(True)
+        faixa.addWidget(self.texto_desatualizada, 1)
+        self.botao_atualizar_folha = QPushButton("Atualizar folha")
+        self.botao_atualizar_folha.setObjectName("atualizarFolha")
+        self.botao_atualizar_folha.setToolTip("Refaz a planta, o corte e as notas pelo modelo de agora e o acabamento "
+                                              "dos detalhes (textos das lajes), mantendo a disposição da folha")
+        self.botao_atualizar_folha.clicked.connect(self._atualizar_folha)
+        faixa.addWidget(self.botao_atualizar_folha)
+        self.faixa_desatualizada.setVisible(False)
+        coluna.addWidget(self.faixa_desatualizada)
         self.vista = VistaFolha(projeto, edificio, folha_id, executar, self)
         self.vista.trocar_escala_da_vista = self.trocar_escala
         # CB.1: `editar_carimbo(folha_id, manuais) -> bool` grava os dados do carimbo editados (lista de emissão)
@@ -1591,8 +1612,26 @@ class AbaFolha(QWidget):
         self._atualizar()
         return ok
 
+    def _faixa_desatualizada(self) -> None:
+        """SF.1: a faixa âmbar aparece só com a folha desatualizada."""
+        from estructo.modelo.emissao import descricao_desatualizada
+        folha = self.vista.folha
+        marca = bool(folha is not None and folha.desatualizada)
+        if marca:
+            self.texto_desatualizada.setText("⚠ Folha desatualizada: " + descricao_desatualizada(folha) + ".")
+        self.botao_atualizar_folha.setVisible(self.atualizar_folha is not None)
+        self.faixa_desatualizada.setVisible(marca)
+
+    def _atualizar_folha(self) -> bool:
+        if self.atualizar_folha is None:
+            return False
+        ok = bool(self.atualizar_folha(self.folha_id))
+        self._faixa_desatualizada()
+        return ok
+
     @fl.com_memoria      # E1 (11/12/2026): caixas dos documentos e relação do aço contadas uma vez
     def _atualizar(self) -> None:
+        self._faixa_desatualizada()
         self.propriedades.atualizar()
         vista = self.vista
         atual = self.documentos.currentData()

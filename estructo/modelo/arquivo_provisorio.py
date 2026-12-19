@@ -188,10 +188,11 @@ def _folha(dados: Any, caminho: str):
             raise ArquivoInvalido(f"{caminho}.revisoes: esperada lista")
         dados = {**dados, "revisoes": [_construir(RevisaoFolha, r, f"{caminho}.revisoes[{k}]")
                                        for k, r in enumerate(revisoes)]}
-        alteracoes = dados.get("alteracoes", [])
-        if not (isinstance(alteracoes, list) and all(isinstance(a, list) and len(a) == 3
-                                                      and all(isinstance(x, str) for x in a) for a in alteracoes)):
-            raise ArquivoInvalido(f"{caminho}.alteracoes: esperada lista de [natureza, tipo, nome]")
+        for chave in ("alteracoes", "desatualizada"):          # SF.1: a marca de desatualizada, como as alterações
+            alteracoes = dados.get(chave, [])
+            if not (isinstance(alteracoes, list) and all(isinstance(a, list) and len(a) == 3
+                                                          and all(isinstance(x, str) for x in a) for a in alteracoes)):
+                raise ArquivoInvalido(f"{caminho}.{chave}: esperada lista de [natureza, tipo, nome]")
     return _construir(Folha, dados, caminho)
 
 

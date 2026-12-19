@@ -2857,11 +2857,29 @@ def referencias_de_snap(figuras: Iterable[Figura]) -> snaps.Referencias:
     IU.F111 (15/12/2026): a parte guarda também as matrizes da triagem do cursor (pontos, segmentos, médios e centros
     geométricos), e as referências saem com elas montadas por junção (`Referencias.matriz`, `medios`, `centroides` e as
     caixas de `_perto`). Antes o 1º movimento ou clique depois de cada comando as refazia das ~14 mil tuplas das
-    cubetas (LAZER da OBRA-7: ~45 ms no snap do clique). Os valores são os mesmos da conta preguiçosa."""
+    cubetas (LAZER da OBRA-7: ~45 ms no snap do clique). Os valores são os mesmos da conta preguiçosa.
+
+    IU.F139 (19/12/2026, o 1º movimento depois de um comando): o bloco guardado da laje é reconhecido pelas figuras
+    (comparadas em C), sem ler o id de cada cubeta, e entra na soma com uma passada só pelos pontos (`_SomaSnap.bloco`).
+    LAZER da OBRA-7 (3.284 cubetas): ~5,6 → ~2,5 ms."""
+    figuras = list(figuras)
+    try:
+        return _referencias_de_snap(figuras, True)
+    except _BlocoRepetido:          # um bloco tinha ponto já visto (fica marcado): a soma de novo, sem o atalho
+        return _referencias_de_snap(figuras, False)
+
+
+class _BlocoRepetido(Exception):
+    """`_SomaSnap.bloco`: o bloco tinha ponto já visto e a soma rápida já mexeu nos vistos (a conta recomeça)."""
+
+
+def _referencias_de_snap(figuras, atalho: bool) -> snaps.Referencias:
     s = _SomaSnap()
+    s.atalho = atalho
     ativos = [f for f in figuras if f.camada == "ativo"]
     n = len(ativos)
     i = 0
+    blocos = _MEMO_BLOCOS_SNAP
     while i < n:
         f = ativos[i]
         if f.tipo != "Cubeta":
@@ -2870,6 +2888,15 @@ def referencias_de_snap(figuras: Iterable[Figura]) -> snaps.Referencias:
             continue
         # IU.F116: as cubetas seguidas de uma laje são somadas num bloco, guardado enquanto as figuras são as mesmas
         laje = f.elemento_id.partition("#")[0]
+        achado = blocos.get(laje)
+        if achado is not None:      # IU.F139: as mesmas figuras do bloco guardado, e a sequência da laje acaba nelas
+            fim = i + len(achado[0])
+            if (fim <= n and all(map(operator.is_, achado[0], ativos[i:fim]))
+                    and not (fim < n and ativos[fim].tipo == "Cubeta"
+                             and ativos[fim].elemento_id.partition("#")[0] == laje)):
+                s.bloco(achado[1])
+                i = fim
+                continue
         j = i + 1
         while j < n and ativos[j].tipo == "Cubeta" and ativos[j].elemento_id.partition("#")[0] == laje:
             j += 1
@@ -2926,6 +2953,8 @@ class _SomaSnap:
         self.centroides: list = []
         self.m_centr: list = []
         self.pontos_todos: list | None = None       # no bloco: todos os pontos na ordem (para o caminho ponto a ponto)
+        self.repete = False                         # IU.F139: o bloco já teve ponto visto antes dele na soma
+        self.atalho = False                         # IU.F139: a soma entra com os blocos numa passada
         self.insercoes_todas: list | None = None
 
     def parte(self, parte: tuple) -> None:
@@ -2957,7 +2986,17 @@ class _SomaSnap:
             self.m_centr.append(mc)
 
     def bloco(self, b: "_SomaSnap") -> None:
-        if self.vistos.keys().isdisjoint(b.vistos):
+        if self.atalho and not b.repete:
+            # IU.F139: sem ponto já visto (o comum), uma passada: o tamanho diz se algum ponto já estava; se estava,
+            # o valor dele foi trocado pelo do bloco e a soma recomeça, com o bloco marcado (ponto a ponto nele)
+            vistos = self.vistos
+            n0 = len(vistos)
+            vistos.update(b.vistos)                 # a ordem do bloco: a 1ª ocorrência de cada ponto
+            if len(vistos) != n0 + len(b.vistos):
+                b.repete = True
+                raise _BlocoRepetido
+            self.novos += b.novos
+        elif self.vistos.keys().isdisjoint(b.vistos):
             self.vistos.update(b.vistos)            # a ordem do bloco: a 1ª ocorrência de cada ponto
             self.novos += b.novos
         else:

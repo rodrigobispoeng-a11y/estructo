@@ -480,13 +480,13 @@ class EnchimentosMixin:
             h = op.get("h")
             self.previa_texto.setText(f"h={h * 100:.4g}" if h else "h=?")
             sobre_vazio = self.titulo_sobre_vazio(self.ponto_cursor)     # J.15p: ali a laje não fecha (vermelho)
-            self.previa_texto.setBrush(QColor(CORES.vermelho if sobre_vazio else self.cores["marcador"]))
+            self.previa_texto.setBrush(QColor(CORES.vermelho if sobre_vazio else self.cor_do_marcador()))
             self.previa_texto.setPos(*self.ponto_cursor)
         self.previa_texto.setVisible(texto_laje)
-        caneta = QPen(QColor(self.cores["marcador"]), 1.4, Qt.PenStyle.DashLine)
+        caneta = QPen(QColor(self.cor_do_marcador()), 1.4, Qt.PenStyle.DashLine)
         caneta.setCosmetic(True)
         self.previa.setPen(caneta)
-        cor = QColor(self.cores["marcador"])
+        cor = QColor(self.cor_do_marcador())
         cor.setAlpha(60)
         self.previa.setBrush(QBrush(cor) if self.comando in ("pilar", "pilar_inclinado") else Qt.BrushStyle.NoBrush)
         self.previa.setVisible(not caminho.isEmpty())
@@ -498,7 +498,7 @@ class EnchimentosMixin:
             faixa.addPolygon(QPolygonF([QPointF(*c) for c in f]))
             faixa.closeSubpath()
         self.previa_faixa.setPath(faixa)
-        caneta = QPen(QColor(self.cores["marcador"]), 1.0)
+        caneta = QPen(QColor(self.cor_do_marcador()), 1.0)
         caneta.setCosmetic(True)
         self.previa_faixa.setPen(caneta)
         self.previa_faixa.setBrush(QBrush(cor))
@@ -576,7 +576,7 @@ class EnchimentosMixin:
             vazio = caminho is None or caminho.isEmpty()
             if not vazio:
                 item.setPath(caminho)
-                caneta = QPen(QColor(self.cores["marcador"]), 1.0,
+                caneta = QPen(QColor(self.cor_do_marcador()), 1.0,
                               Qt.PenStyle.DashLine if item is self.previa_caixa else Qt.PenStyle.SolidLine)
                 caneta.setCosmetic(True)
                 item.setPen(caneta)
@@ -585,7 +585,7 @@ class EnchimentosMixin:
         vazio = cheio is None or cheio.isEmpty()
         if not vazio:
             self.previa_cheia.setPath(cheio)
-            self.previa_cheia.setBrush(QColor(self.cores["marcador"]))
+            self.previa_cheia.setBrush(QColor(self.cor_do_marcador()))
         if self.previa_cheia.isVisible() == vazio:
             self.previa_cheia.setVisible(not vazio)
 

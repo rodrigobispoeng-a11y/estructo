@@ -677,7 +677,7 @@ class CursorSnapsMixin:
         elif self.medida is not None:
             texto += f"   medida: {self._formatar_coordenada(self.medida)} {unidade}"
         self._texto(texto.strip())
-        caneta = QPen(QColor(self.cores["marcador"]), 1.6)
+        caneta = QPen(QColor(self.cor_do_marcador()), 1.6)
         caneta.setCosmetic(True)
         self.marcador.setPen(caneta)
         if self.ultimo_snap is not None:
@@ -696,7 +696,7 @@ class CursorSnapsMixin:
             linha.moveTo(*ref)
             linha.lineTo(*self.ponto_cursor)
             self.elastico.setPath(linha)
-            elastico = QPen(QColor(self.cores["marcador"]), 1.0, Qt.PenStyle.DashLine)
+            elastico = QPen(QColor(self.cor_do_marcador()), 1.0, Qt.PenStyle.DashLine)
             elastico.setCosmetic(True)
             self.elastico.setPen(elastico)
             self.elastico.setVisible(True)
@@ -735,7 +735,7 @@ class CursorSnapsMixin:
         # pedido de 11/11/2026: do tamanho da letra do painel de propriedades (TIPOGRAFIA.tamanho_base_pt, 9 pt) e sem o quadro
         fonte.setPointSizeF(float(TIPOGRAFIA.tamanho_base_pt))
         self.leitura_texto.setFont(fonte)
-        self.leitura_texto.setBrush(QColor(self.cores["marcador"]))
+        self.leitura_texto.setBrush(QColor(self.cor_do_marcador()))
         caixa = self.leitura_texto.boundingRect()
         self.leitura_texto.setPos(14 + 3, 14 + 1)          # abaixo e à direita do ponteiro, em pixels
         self.leitura.setRect(QRectF(14, 14, caixa.width() + 6, caixa.height() + 2))

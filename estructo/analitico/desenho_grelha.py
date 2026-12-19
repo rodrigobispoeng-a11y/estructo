@@ -102,7 +102,8 @@ def niveis_do_piso(piso_auxiliar: int) -> tuple[int, int, int]:
     return 50 + k, 61 + k, 72 + k
 
 N_APOIO, N_RIGIDA, N_CARGA_VIGA, N_PILAR, N_LAJE, N_ELA, N_RIGIDA_LAJE = 1, 2, 11, 207, 233, 236, 237
-H_LAJE, H_CARGA_VIGA, H_RIGIDA_LAJE, H_ELA, H_ENG = 0.025, 0.05, 0.05 / 6, 0.013, 0.0075  # m do desenho
+H_LAJE, H_CARGA_VIGA, H_RIGIDA_LAJE, H_ELA, H_ENG = 0.025, 0.05, 0.05 / 6, 0.0125, 0.0075  # m do desenho
+AFASTA_ELA = 0.0125                # GR.11: o texto «ELA…» a .0125 à direita e abaixo do nó (GRE0003–GRE0006)
 N_CHAMADA = 12                     # GR.3: linhas de chamada e setas das cargas de trecho (GRE0003.DWG)
 N_CONCENTRADA = 234                # GR.3: o bloco $CE e o texto «CE…» das cargas concentradas (GRE0003.DWG)
 H_CONCENTRADA = 0.025
@@ -197,8 +198,16 @@ def texto_da_barra(b: float, h: float, cargas: list[float], divisor_flexao: floa
 def texto_ela(largura: float, extensao: float, altura: float, divisor_rotacao: float, divisor_z: float) -> str:
     """«ELA d/b/H/rot/z» do apoio elástico da laje no pilar (manual do Grelha-TQS: largura do apoio, extensão, altura do
     pilar para a mola, divisor das molas de rotação e divisor da mola em Z). No GRE0004 do TQS, «ELA.18/.35/2.88/2/4»
-    com o pilar fictício d = 0,18 (ao longo da barra) e b = 0,35 (a largura tributária): `largura` é o d."""
-    return "ELA" + "/".join(numero(v, 2) for v in (largura, extensao, altura, divisor_rotacao, divisor_z))
+    com o pilar fictício d = 0,18 (ao longo da barra) e b = 0,35 (a largura tributária): `largura` é o d. GR.11: até
+    três casas, como o TQS («ELA.225/.35/3/2/4», «ELA.195/.025/3/2/4» na obra-padrão)."""
+    return "ELA" + "/".join(numero(v, 3) for v in (largura, extensao, altura, divisor_rotacao, divisor_z))
+
+
+def _ela(d: "DesenhoGrelha", p, ang: float, texto: str) -> None:
+    """O bloco $ELA no nó e o texto «ELA…» (h .0125) .0125 à direita e abaixo, medidos nos GRE0003–GRE0006 da
+    obra-padrão (TQS V26): nó (.01; 4,2) → texto em (.0225; 4,1875)."""
+    d.inserir("$ELA", p, ang)
+    d.textos.append(Texto(N_ELA, (p[0] + AFASTA_ELA, p[1] - AFASTA_ELA), texto, H_ELA))
 
 
 # --- blocos do GRE (geometria do bloco na escala 1, medida no GRE0004.DWG) -----------------------------------------
@@ -707,6 +716,7 @@ def montar(snap: ct.AnalysisSnapshot, pilares: list | None = None, apoios_laje: 
                 d.textos.append(_texto_eng(pi, pj, ponta, "ENG" + f"{fat:.2f}".lstrip("0")))   # «ENG.90»
 
     apoiados = {v.no for v in snap.vinculos}
+    nos_de_rigida_laje = {no for b in rigidas for no in (b.no_i, b.no_j)}
     # barras rígidas: das vigas no nível 2; das lajes no 85, com «S1M2» (seção 1, material 2 do .GRE)
     for b in rigidas:
         p0, p1 = nos[b.no_i], nos[b.no_j]
@@ -717,7 +727,7 @@ def montar(snap: ct.AnalysisSnapshot, pilares: list | None = None, apoios_laje: 
                 p0, p1 = p1, p0
             inclinada = b.no_i in nos_inclinada or b.no_j in nos_inclinada
             d.linhas.append(Linha(NIVEIS_INCLINADA[1] if inclinada else n_rigida_laje, p0, p1))
-            d.textos.append(_texto_na_ponta(N_RIGIDA_LAJE, p0, p1, "S1M2", H_RIGIDA_LAJE))
+            d.textos.append(_texto_na_ponta(N_LAJE, p0, p1, "S1M2", H_RIGIDA_LAJE))      # GR.11: texto no 233
         else:
             d.linhas.append(Linha(N_RIGIDA, p0, p1))
 
@@ -731,11 +741,26 @@ def montar(snap: ct.AnalysisSnapshot, pilares: list | None = None, apoios_laje: 
         motivo = v.origem[0].motivo if v.origem else ""
         if motivo == "apoio_laje_grelha":
             ang = _angulo_saindo(v.no, snap.barras, nos)
-            d.inserir("$ELA", p, ang)
             regra = v.mola_regra
-            rot, z = (regra.redmol, regra.redmol_z or 0.0) if regra is not None else (0.0, 0.0)
-            larg, ext, alt = (apoios_laje or {}).get(v.no) or medidas_g11(regra, _largura_no(v.no, lajes))
-            d.textos.append(Texto(N_ELA, (p[0] + 0.012, p[1] - 0.012), texto_ela(ext, larg, alt, rot, z), H_ELA))
+            medidas = getattr(regra, "medidas_g11", ()) if regra is not None else ()
+            if medidas and v.no not in nos_de_rigida_laje:
+                # GR.11 (GRE0003–GRE0006 da obra-padrão, TQS V26): o TQS põe o nó do G11 no meio do pilar fictício,
+                # d/2 para dentro da face, ligado ao nó da face por uma rígida «S1M2» (nível 237, texto no 233); aqui
+                # a mola fica no nó da face com o braço d/2 nos coeficientes (o mesmo apoio), e o desenho mostra como o
+                # TQS. Uma rígida e um ELA por mola (o canto reentrante tem duas, VI.11a2)
+                inclinada = v.no in nos_inclinada
+                for tx, ty, larg, ext, alt, rot, z in medidas:
+                    dentro = (p[0] + ext / 2 * tx, p[1] + ext / 2 * ty)
+                    d.linhas.append(Linha(NIVEIS_INCLINADA[1] if inclinada else n_rigida_laje, p, dentro))
+                    d.textos.append(_texto_na_ponta(N_LAJE, p, dentro, "S1M2", H_RIGIDA_LAJE))
+                    _ela(d, dentro, math.atan2(ty, tx), texto_ela(ext, larg, alt, rot, z))
+                continue
+            if medidas:
+                _tx, _ty, larg, ext, alt, rot, z = medidas[0]
+            else:
+                rot, z = (regra.redmol, regra.redmol_z or 0.0) if regra is not None else (0.0, 0.0)
+                larg, ext, alt = (apoios_laje or {}).get(v.no) or medidas_g11(regra, _largura_no(v.no, lajes))
+            _ela(d, p, ang, texto_ela(ext, larg, alt, rot, z))
         elif v.mola_regra is not None or v.molas:
             d.inserir("$APOELA", p)
         elif all(v.restricoes[:3]):

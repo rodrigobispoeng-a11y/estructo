@@ -1521,6 +1521,42 @@ SOBRA_INTERRUPCAO = 0.15         # m: a linha de interrupção passa do contorno
 ZIGUE_INTERRUPCAO = (0.36, 0.30)  # m: meia largura e altura do zigue-zague (3× a 1ª versão, Rodrigo 13/12)
 
 
+def _vigas_da_rampa(pol, vigas_inclinadas) -> list:
+    """As vigas inclinadas que correm na borda do polígono da laje (metade ou mais delas dentro da faixa de
+    `FOLGA_VIGA_RAMPA`), como (LineString, dfs, dfs_fim); vazia se não forem duas ou mais com desnível de
+    `DESNIVEL_MINIMO_RAMPA` ou mais (a laje não é rampa)."""
+    from shapely.geometry import LineString
+    faixa_borda = pol.boundary.buffer(FOLGA_VIGA_RAMPA)
+    junto = []
+    for pontos, d0, d1 in vigas_inclinadas:
+        if len(pontos) < 2 or d1 is None:
+            continue
+        linha = LineString(pontos)
+        if linha.length > pg.TOL and linha.intersection(faixa_borda).length >= 0.5 * linha.length:
+            junto.append((linha, float(d0), float(d1)))
+    if len(junto) < 2:
+        return []
+    dmin = min(min(d0, d1) for _l, d0, d1 in junto)
+    dmax = max(max(d0, d1) for _l, d0, d1 in junto)
+    return junto if dmax - dmin >= DESNIVEL_MINIMO_RAMPA else []
+
+
+def laje_em_rampa(contorno: Sequence[Ponto], vigas_inclinadas) -> bool:
+    """A laje é rampa pelo critério de `rampa_da_laje` (duas ou mais vigas inclinadas na borda, com desnível), sem
+    depender da geometria da hachura (GR.9: os níveis da laje inclinada no desenho da grelha)."""
+    try:
+        from shapely.geometry import Polygon
+    except ImportError:          # pragma: no cover
+        return False
+    try:
+        pol = Polygon(contorno)
+        if not pol.is_valid:
+            pol = pol.buffer(0)
+        return bool(_vigas_da_rampa(pol, vigas_inclinadas))
+    except Exception:            # noqa: BLE001 (geometria que não fecha: não é rampa)
+        return False
+
+
 def rampa_da_laje(contorno: Sequence[Ponto], vigas_inclinadas) -> tuple[tuple[Ponto, ...], tuple[Ponto, ...]] | None:
     """13/12/2026 (Eng. Rodrigo, estilo de plotagem das rampas): a laje cujas bordas seguem pelo menos duas vigas
     inclinadas (`Viga.dfs_fim`, as VR do TQS; o mesmo critério da D-2019 no pórtico) é rampa. Devolve (região hachurada,
@@ -1538,20 +1574,11 @@ def rampa_da_laje(contorno: Sequence[Ponto], vigas_inclinadas) -> tuple[tuple[Po
         pol = Polygon(contorno)
         if not pol.is_valid:
             pol = pol.buffer(0)
-        faixa_borda = pol.boundary.buffer(FOLGA_VIGA_RAMPA)
-        junto = []
-        for pontos, d0, d1 in vigas_inclinadas:
-            if len(pontos) < 2 or d1 is None:
-                continue
-            linha = LineString(pontos)
-            if linha.length > pg.TOL and linha.intersection(faixa_borda).length >= 0.5 * linha.length:
-                junto.append((linha, float(d0), float(d1)))
-        if len(junto) < 2:
+        junto = _vigas_da_rampa(pol, vigas_inclinadas)
+        if not junto:
             return None
         dmin = min(min(d0, d1) for _l, d0, d1 in junto)
         dmax = max(max(d0, d1) for _l, d0, d1 in junto)
-        if dmax - dmin < DESNIVEL_MINIMO_RAMPA:
-            return None
         meio = (dmin + dmax) / 2.0
         marcas = [linha.interpolate((meio - d0) / (d1 - d0), normalized=True) for linha, d0, d1 in junto
                   if abs(d1 - d0) > pg.TOL and min(d0, d1) - pg.TOL <= meio <= max(d0, d1) + pg.TOL]

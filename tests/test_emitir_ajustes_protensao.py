@@ -93,3 +93,15 @@ def test_colunas_de_placas_2x2():
         return zs
     assert len(forma(duas)) == 2 and len(forma(livre)) > 2
     assert cabos.espacamentos({"colunas": 2}).colunas == 2
+
+
+def test_colunas_valem_tambem_na_regra_da_grade():
+    # 19/12/2026 (OBRA-14 VPROT204=VPROT205 «2x2»): as folhas desenham com a regra da grade ligada (`com_grade`);
+    # 4 placas numa face larga saíam 4x1 mesmo com «colunas: 2».
+    from estructo.protensao import grade
+    from estructo.protensao.vigacalc import protensao_detalhe as pdet
+    with grade.grade():
+        livre = pdet.arranjo_placas(60, 30, 4, 15, None, pdet.PADRAO)
+        duas = pdet.arranjo_placas(60, 30, 4, 15, None, pdet.Espacamentos(colunas=2))
+    assert len(livre.colunas) == 4
+    assert len(duas.colunas) == 2 and len(duas.placas) == 4

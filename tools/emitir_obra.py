@@ -133,6 +133,7 @@ def aplicar_ajustes_protensao(edificio, ajustes: dict) -> list[str]:
     VPROT304=VPROT305: {"COBERTURA": {"VPROT304": {"desvio_ini": 500, "desvio_fim": 500}}}. Pelo comando de domínio
     `comandos.alterar`. Devolve o que foi aplicado (e o que não achou)."""
     from estructo.modelo import comandos as cm
+    from estructo.modelo.elementos import PROTENSAO_VIGA
     feitos = []
     ajustes = dict(ajustes)
     if "igualar" in ajustes:
@@ -147,6 +148,13 @@ def aplicar_ajustes_protensao(edificio, ajustes: dict) -> list[str]:
                 continue
             for p, v in alvo:
                 valores_ = dict(valores)
+                # «protendida»: false tira a marca de protendida que veio do TQS (Eng. Rodrigo, 19/12/2026, OBRA-14:
+                # «V212 não é mais protendida, foi armada em concreto armado»; o DIMENSOES ainda diz PROTENDIDA)
+                if valores_.pop("protendida", True) is False:
+                    cm.aplicar(edificio, cm.alterar(edificio, v.id, protensao=PROTENSAO_VIGA[0], protendida=False))
+                    feitos.append(f"{p.nome} {v.nome}: deixa de ser protendida")
+                    if not valores_:
+                        continue
                 # «cabo_de»: a elevação dos cabos (o cabo do TQS e os ajustes) de outra viga do pavimento (Eng. Rodrigo,
                 # 19/12/2026: «iguale a elevação dos cabos da VPROT209=VPROT210» à da VPROT208); a passiva não muda
                 origem = _viga_por_nome(p, valores_.pop("cabo_de")) if "cabo_de" in valores_ else None

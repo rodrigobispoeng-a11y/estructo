@@ -105,3 +105,16 @@ def test_colunas_valem_tambem_na_regra_da_grade():
         duas = pdet.arranjo_placas(60, 30, 4, 15, None, pdet.Espacamentos(colunas=2))
     assert len(livre.colunas) == 4
     assert len(duas.colunas) == 2 and len(duas.placas) == 4
+
+
+def test_viga_deixa_de_ser_protendida():
+    # Eng. Rodrigo, 19/12/2026 (OBRA-14): «V212 não é mais protendida, foi armada em concreto armado».
+    from estructo.modelo.elementos import viga_protendida
+    proj, ed, ter, v = _caso(L=12.0, g=5.0, q=2.0)
+    assert viga_protendida(v)
+    feitos = aplicar_ajustes_protensao(ed, {"térreo": {v.nome: {"protendida": False}}})
+    v = next(x for x in ter.vigas if x.id == v.id)
+    assert not viga_protendida(v) and "deixa de ser protendida" in feitos[0]
+    proc = pr.resolver_grelha(proj, ed, ter.id)
+    pp.processar_protendidas(proj, ed, proc)
+    assert getattr(proc.vigas.get(v.id), "protensao", None) is None

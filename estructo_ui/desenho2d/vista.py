@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen, QTransform
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsView, QWidget
 
@@ -161,8 +161,12 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
     def passo_da_grade(self) -> float:
         return pl.passo_grade(1.0 / self._escala)
 
+    def cores_da_grade(self) -> dict:
+        """As cores que a grade e os eixos da origem leem (chaves grade, grade_forte, x, y)."""
+        return self.cores
+
     def desenhar_grade(self, painter: QPainter, retangulo: QRectF) -> None:
-        cores = self.cores
+        cores = self.cores_da_grade()
         if self.modo_plotagem:                  # papel: sem grade e sem os eixos da origem
             return
         if self.grade_ligada:
@@ -179,10 +183,9 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
                 j0, j1 = math.floor(y0 / p) - 1, math.ceil(y1 / p) + 1
                 if (i1 - i0) + (j1 - j0) > 2000:
                     continue
-                for i in range(i0, i1 + 1):
-                    painter.drawLine(QPointF(i * p, y0), QPointF(i * p, y1))
-                for j in range(j0, j1 + 1):
-                    painter.drawLine(QPointF(x0, j * p), QPointF(x1, j * p))
+                # IU.F133: todas numa chamada (antes, uma por linha); as mesmas linhas, na mesma ordem
+                painter.drawLines([QLineF(i * p, y0, i * p, y1) for i in range(i0, i1 + 1)]
+                                  + [QLineF(x0, j * p, x1, j * p) for j in range(j0, j1 + 1)])
         # eixos da origem: x em vermelho, y em verde (como no CAD); o editor de armaduras os desliga (23/11/2026)
         if not getattr(self, "eixos_ligados", True):
             return

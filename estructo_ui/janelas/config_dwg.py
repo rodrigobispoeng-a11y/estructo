@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpin
 
 from estructo.desenho import config_dwg as cd
 from estructo.desenho import esquema_plotagem as ep
+from estructo_ui.janelas.tabela_caixas import TabelaCaixas
 
 COLUNAS = ("Objeto", "Parte", "Layer", "Cor (ACI)", "Tipo de linha", "Espessura (mm)", "Nível TQS")
 
@@ -50,7 +51,8 @@ class JanelaConfigDwg(QDialog):
                        "o que muda. Várias partes podem ir para a mesma layer. Cor 256 = BYLAYER.")
         aviso.setWordWrap(True)
         coluna.addWidget(aviso)
-        self.tabela = QTableWidget(0, len(COLUNAS))
+        # JA.8c (19/12/2026): as caixas de cada linha nascem quando a linha aparece (`TabelaCaixas`)
+        self.tabela = TabelaCaixas(0, len(COLUNAS), self._caixas_da_linha, self._pintar_linha)
         self.tabela.setObjectName("configDwgTabela")
         self.tabela.setHorizontalHeaderLabels(COLUNAS)
         self.tabela.verticalHeader().setVisible(False)
@@ -75,6 +77,28 @@ class JanelaConfigDwg(QDialog):
     def linha_da_parte(self, objeto: str, parte: str) -> int:
         return self._linhas().index((objeto, parte))
 
+    def _caixas_da_linha(self, _i: int) -> dict:
+        """As caixas de uma linha (`TabelaCaixas`, JA.8c): cor, tipo de linha, espessura e nível do TQS."""
+        cor = QSpinBox()
+        cor.setRange(1, cd.COR_BYLAYER)
+        cor.setSpecialValueText("")
+        cor.valueChanged.connect(lambda v, w=cor: self._pintar(w, v))
+        tipo = QComboBox()
+        tipo.addItems(sorted(set(cd.TIPOS_LINHA_DWG.values())))
+        esp = QDoubleSpinBox()
+        esp.setRange(0.0, cd.LINEWEIGHTS_MM[-1])
+        esp.setDecimals(2)
+        esp.setSingleStep(0.01)
+        nivel = QSpinBox()
+        nivel.setRange(0, cd.NIVEL_TQS_MAXIMO)
+        nivel.setSpecialValueText("—")            # 0 = sem nível do TQS (D-340)
+        nivel.setToolTip("Nível do TQS-Formas: com o LAYERST.DAT importado, dá o nome e a cor da layer")
+        return {3: cor, 4: tipo, 5: esp, 6: nivel}
+
+    def _pintar_linha(self, i: int) -> None:
+        w = QTableWidget.cellWidget(self.tabela, i, 3)
+        self._pintar(w, w.value())
+
     def _montar(self) -> None:
         t = self.tabela
         t.setRowCount(len(self._linhas()))
@@ -84,24 +108,6 @@ class JanelaConfigDwg(QDialog):
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 t.setItem(i, j, item)
             t.setItem(i, 2, QTableWidgetItem())
-            cor = QSpinBox()
-            cor.setRange(1, cd.COR_BYLAYER)
-            cor.setSpecialValueText("")
-            cor.valueChanged.connect(lambda v, w=cor: self._pintar(w, v))
-            t.setCellWidget(i, 3, cor)
-            tipo = QComboBox()
-            tipo.addItems(sorted(set(cd.TIPOS_LINHA_DWG.values())))
-            t.setCellWidget(i, 4, tipo)
-            esp = QDoubleSpinBox()
-            esp.setRange(0.0, cd.LINEWEIGHTS_MM[-1])
-            esp.setDecimals(2)
-            esp.setSingleStep(0.01)
-            t.setCellWidget(i, 5, esp)
-            nivel = QSpinBox()
-            nivel.setRange(0, cd.NIVEL_TQS_MAXIMO)
-            nivel.setSpecialValueText("—")            # 0 = sem nível do TQS (D-340)
-            nivel.setToolTip("Nível do TQS-Formas: com o LAYERST.DAT importado, dá o nome e a cor da layer")
-            t.setCellWidget(i, 6, nivel)
         self._carregar()
         t.resizeColumnsToContents()
         t.horizontalHeader().setStretchLastSection(True)
@@ -120,11 +126,10 @@ class JanelaConfigDwg(QDialog):
         for i, (objeto, parte) in enumerate(self._linhas()):
             c = self._cfg.layer(objeto, parte)
             t.item(i, 2).setText(c.layer)
-            t.cellWidget(i, 3).setValue(c.cor)
-            self._pintar(t.cellWidget(i, 3), c.cor)
-            t.cellWidget(i, 4).setCurrentText(c.tipo_linha)
-            t.cellWidget(i, 5).setValue(c.espessura_mm)
-            t.cellWidget(i, 6).setValue(c.nivel_tqs)
+            for j, v in ((3, c.cor), (4, c.tipo_linha), (5, c.espessura_mm), (6, c.nivel_tqs)):
+                t.definir(i, j, v)
+            if t.criada(i):
+                self._pintar_linha(i)
 
     def configuracao(self) -> cd.ConfigDwg:
         """A configuração como está na tabela; ConfigDwgInvalida com os nomes de layer inválidos."""
@@ -132,9 +137,9 @@ class JanelaConfigDwg(QDialog):
         dados = {"partes": {}}
         for i, (objeto, parte) in enumerate(self._linhas()):
             dados["partes"].setdefault(objeto, {})[parte] = {
-                "layer": t.item(i, 2).text().strip(), "cor": t.cellWidget(i, 3).value(),
-                "tipo_linha": t.cellWidget(i, 4).currentText(), "espessura_mm": round(t.cellWidget(i, 5).value(), 3),
-                "nivel_tqs": t.cellWidget(i, 6).value()}
+                "layer": t.item(i, 2).text().strip(), "cor": t.valor(i, 3),
+                "tipo_linha": t.valor(i, 4), "espessura_mm": round(t.valor(i, 5), 3),
+                "nivel_tqs": t.valor(i, 6)}
         return cd.aplicar_sobre(cd.padrao(self._esquema), dados)
 
     def sobreposicao(self) -> dict:

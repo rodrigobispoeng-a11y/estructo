@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpin
 from PySide6.QtCore import Qt
 
 from estructo.desenho import esquema_plotagem as ep
+from estructo_ui.janelas.tabela_caixas import TabelaCaixas
 
 COLUNAS_PARTES = ("Objeto", "Parte", "Visível", "Nível", "Hachura", "Transparência (%)", "Estilo de linha",
                   "Espessura (px)", "Padrão da hachura")
@@ -72,7 +73,8 @@ class JanelaEsquemaPlotagem(QDialog):
         topo.addStretch(1)
         coluna.addLayout(topo)
         self.abas = QTabWidget()
-        self.tabela_partes = QTableWidget(0, len(COLUNAS_PARTES))
+        # JA.8c (19/12/2026): as caixas de cada parte nascem quando a linha aparece (`TabelaCaixas`)
+        self.tabela_partes = TabelaCaixas(0, len(COLUNAS_PARTES), self._caixas_da_linha)
         self.tabela_partes.setObjectName("esquemaPartes")
         self.tabela_partes.setHorizontalHeaderLabels(COLUNAS_PARTES)
         self.tabela_partes.verticalHeader().setVisible(False)
@@ -116,6 +118,31 @@ class JanelaEsquemaPlotagem(QDialog):
     def _linhas(self):
         return [(o, p, tipo) for o, partes in ep.PARTES.items() for p, tipo in partes.items()]
 
+    def _caixas_da_linha(self, i: int) -> dict:
+        """As caixas da linha i (`TabelaCaixas`): nível, hachura, transparência, estilo, espessura e padrão."""
+        _objeto, parte, tipo = self._linhas()[i]
+        nivel = QSpinBox()
+        nivel.setRange(*ep.NIVEIS)
+        nivel.valueChanged.connect(lambda v, w=nivel: self._pintar(w, v))
+        hachura = QSpinBox()
+        hachura.setRange(0, ep.NIVEIS[1])
+        hachura.setSpecialValueText("sem")
+        hachura.valueChanged.connect(lambda v, w=hachura: self._pintar(w, v))
+        transp = QSpinBox()
+        transp.setRange(0, 100)
+        estilo = QComboBox()
+        estilo.addItems(ep.TIPOS_LINHA)
+        espessura = QSpinBox()
+        espessura.setRange(*ep.ESPESSURA_TELA_PX)
+        padrao = QComboBox()                    # 11/11/2026 09h12: padrão da hachura (o desnível, por exemplo)
+        padrao.addItems(ep.PADROES_HACHURA)
+        if tipo == "texto":                     # texto: só visível e nível
+            for w in (hachura, transp, estilo, espessura, padrao):
+                w.setEnabled(False)
+        elif tipo == "linha" or not parte.startswith("desnivel_"):
+            padrao.setEnabled(False)            # o padrão só vale, por ora, na hachura de desnível (D-70)
+        return {3: nivel, 4: hachura, 5: transp, 6: estilo, 7: espessura, 8: padrao}
+
     def _montar_partes(self) -> None:
         linhas = self._linhas()
         t = self.tabela_partes
@@ -128,32 +155,6 @@ class JanelaEsquemaPlotagem(QDialog):
             visivel = QTableWidgetItem()
             visivel.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
             t.setItem(i, 2, visivel)
-            nivel = QSpinBox()
-            nivel.setRange(*ep.NIVEIS)
-            nivel.valueChanged.connect(lambda v, w=nivel: self._pintar(w, v))
-            t.setCellWidget(i, 3, nivel)
-            hachura = QSpinBox()
-            hachura.setRange(0, ep.NIVEIS[1])
-            hachura.setSpecialValueText("sem")
-            hachura.valueChanged.connect(lambda v, w=hachura: self._pintar(w, v))
-            t.setCellWidget(i, 4, hachura)
-            transp = QSpinBox()
-            transp.setRange(0, 100)
-            t.setCellWidget(i, 5, transp)
-            estilo = QComboBox()
-            estilo.addItems(ep.TIPOS_LINHA)
-            t.setCellWidget(i, 6, estilo)
-            espessura = QSpinBox()
-            espessura.setRange(*ep.ESPESSURA_TELA_PX)
-            t.setCellWidget(i, 7, espessura)
-            padrao = QComboBox()                    # 11/11/2026 09h12: padrão da hachura (o desnível, por exemplo)
-            padrao.addItems(ep.PADROES_HACHURA)
-            t.setCellWidget(i, 8, padrao)
-            if tipo == "texto":                     # texto: só visível e nível
-                for w in (hachura, transp, estilo, espessura, padrao):
-                    w.setEnabled(False)
-            elif tipo == "linha" or not parte.startswith("desnivel_"):
-                padrao.setEnabled(False)            # o padrão só vale, por ora, na hachura de desnível (D-70)
         self._carregar_partes()
         t.resizeColumnsToContents()
 
@@ -171,24 +172,21 @@ class JanelaEsquemaPlotagem(QDialog):
         for i, (objeto, parte, _tipo) in enumerate(self._linhas()):
             p = self._esquema.propriedades(objeto, parte, self._estado)
             t.item(i, 2).setCheckState(Qt.CheckState.Checked if p.visivel else Qt.CheckState.Unchecked)
-            t.cellWidget(i, 3).setValue(p.nivel)
-            t.cellWidget(i, 4).setValue(p.hachura_nivel)
-            t.cellWidget(i, 5).setValue(p.hachura_transparencia)
-            t.cellWidget(i, 6).setCurrentText(p.estilo_linha)
-            t.cellWidget(i, 7).setValue(p.espessura_px)
-            t.cellWidget(i, 8).setCurrentText(p.hachura_padrao)
+            for j, v in ((3, p.nivel), (4, p.hachura_nivel), (5, p.hachura_transparencia), (6, p.estilo_linha),
+                         (7, p.espessura_px), (8, p.hachura_padrao)):
+                t.definir(i, j, v)
 
     def _ler_partes(self) -> None:
         t = self.tabela_partes
         for i, (objeto, parte, _tipo) in enumerate(self._linhas()):
             p = self._esquema.partes[objeto][parte][self._estado]
             p.visivel = t.item(i, 2).checkState() == Qt.CheckState.Checked
-            p.nivel = t.cellWidget(i, 3).value()
-            p.hachura_nivel = t.cellWidget(i, 4).value()
-            p.hachura_transparencia = t.cellWidget(i, 5).value()
-            p.estilo_linha = t.cellWidget(i, 6).currentText()
-            p.espessura_px = t.cellWidget(i, 7).value()
-            p.hachura_padrao = t.cellWidget(i, 8).currentText()
+            p.nivel = t.valor(i, 3)
+            p.hachura_nivel = t.valor(i, 4)
+            p.hachura_transparencia = t.valor(i, 5)
+            p.estilo_linha = t.valor(i, 6)
+            p.espessura_px = t.valor(i, 7)
+            p.hachura_padrao = t.valor(i, 8)
 
     def _trocar_estado(self, _indice: int) -> None:
         self._ler_partes()

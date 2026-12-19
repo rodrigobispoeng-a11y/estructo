@@ -20,6 +20,8 @@ aplicar_tema(app, "claro")
 from estructo_ui import prioridade_tela; prioridade_tela.instalar()
 from estructo_ui import coleta_lixo
 coleta_lixo.instalar(app)
+from estructo_ui import pre_carga                 # como o app.py
+pre_carga.iniciar()
 from estructo.modelo import arquivo
 from estructo_ui.janela_principal import JanelaPrincipal
 

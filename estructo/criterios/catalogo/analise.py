@@ -1055,13 +1055,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # VI.11z26 (D-2355, 16/12/2026): na grelha do TQS V26 o PP da nervurada bidirecional é fixo por seção: a nervura
     # leva γ·(eₓ·e_y·h − V)/(eₓ·e_y)·b/2 com V o volume do vazio da tabela (FABNER.DAT) e a faixa maciça de borda o
     # resto de um total 1,01 × γ·(A·h − n·V) (10 sondas e a L9 do Piso 2 da obra-padrão: 0,126 e 0,206 tf/m). O
-    # Estructo reparte pelo volume real de cada barra (D-1072). Desligado: só para comparar com o TQS
+    # Estructo reparte pelo volume real de cada barra (D-1072). Ligado no padrão pelo Eng. Rodrigo em 19/12/2026
+    # (cartão; placar 58 da obra-padrão com ele: esforços 1596/1596, reações 268/268)
     DefinicaoCriterio("grelha_pp_nervurada_tqs",
                       "Peso próprio da laje nervurada bidirecional na grelha fixo por seção, como o TQS (nervura pelo "
-                      "volume do vazio da tabela do fabricante, faixa maciça de borda com o resto do total; sim só para "
-                      "comparar com o TQS; não, o volume real de cada barra)",
-                      "Modelo de grelha", False, 0.0, 0.0, "adimensional",
-                      "critério de comparação (D-2355; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
+                      "volume do vazio da tabela do fabricante, faixa maciça de borda com o resto do total; sim, como o "
+                      "TQS; não, o volume real de cada barra)",
+                      "Modelo de grelha", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2355; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
                       tipo="sim/não"),
     DefinicaoCriterio("grelha_pp_nervurada_fator_total_tqs",
                       "Fator sobre o peso próprio total da laje nervurada com o critério «PP da nervurada como o TQS» "
@@ -1084,6 +1085,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", True, 0.0, 0.0, "adimensional",
                       "critério de modelo (D-2324; FOR*.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
                       tipo="sim/não"),
+    DefinicaoCriterio("grelha_carga_laje_area_sem_pilares",
+                      "Carga distribuída da laje na grelha espalhada na área entre as faces das vigas, sem descontar os "
+                      "pilares (sim, como o TQS; não, na área de carga da laje, sem vigas e pilares)",
+                      "Modelo de grelha", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2357; FOR*M.GRE e «Área onde foi distribuída carga» do <planta>.LST do "
+                      "TQS V26)", ("escritório", "edifício"), _GRELHA, tipo="sim/não"),
     DefinicaoCriterio("cargas_trelicada_pela_malha",
                       "Carga da laje treliçada na grelha pela largura da seção de cada barra (vigota: a mesa; faixa e "
                       "nervura de borda: o b delas), com um fator único por laje (sim, como o TQS; não, pela largura "
@@ -1294,6 +1301,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "cargas_viga_sem_carga_no_rigido": ("Análise", "Vigas"),
     "cargas_laje_pela_malha": ("Análise", "Lajes"),
     "cargas_trelicada_pela_malha": ("Análise", "Lajes"),
+    "grelha_carga_laje_area_sem_pilares": ("Análise", "Lajes"),
     "grelha_cargas_tres_casas_tqs": ("Análise", "Lajes"),
     "cargas_viga_pp_pela_secao": ("Análise", "Vigas"),
     "grelha_pp_trelicada_pela_secao": ("Análise", "Lajes"),

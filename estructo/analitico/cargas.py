@@ -101,20 +101,20 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
             if pp is partes:                       # sem vazios: o PP fica como estava, separado dos outros casos
                 pp = list(partes)
             partes = [(i, f * fatores.get(i, 1.0)) for i, f in partes]
-        tot_laje = totais
+        tot_laje = _com_area_sem_pilares(projeto, edificio, s, laje.id, totais)          # D-2357
         pp_trelicada = _pp_da_trelicada_pela_secao(projeto, edificio, snap, laje, r, barras, ocorrencia, totais)
         if pp_trelicada is not None:                   # D-2331: o PP da treliçada pela seção de cada barra
             cargas += pp_trelicada
-            tot_laje = {k: v for k, v in totais.items() if k != (laje.id, "PP")}
+            tot_laje = {k: v for k, v in tot_laje.items() if k != (laje.id, "PP")}
         pp_nervurada = _pp_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrencia, totais,
                                             s.vazios.get(laje.id) or [])
         if pp_nervurada is not None:                   # D-2355: o PP da nervurada fixo por seção, como o TQS
             cargas += pp_nervurada
-            tot_laje = {k: v for k, v in totais.items() if k != (laje.id, "PP")}
+            tot_laje = {k: v for k, v in tot_laje.items() if k != (laje.id, "PP")}
         if pp is partes or pp_trelicada is not None or pp_nervurada is not None:
             cargas += _distribuir(geo, laje, ocorrencia, partes, tot_laje, r.nome, diag)
         else:                                     # D-1072: o PP pelo volume de cada barra, os demais casos uniformes
-            cargas += _distribuir(geo, laje, ocorrencia, partes, {k: v for k, v in totais.items() if k[1] != "PP"},
+            cargas += _distribuir(geo, laje, ocorrencia, partes, {k: v for k, v in tot_laje.items() if k[1] != "PP"},
                                   r.nome, diag)
             cargas += _distribuir(geo, laje, ocorrencia, pp, {(laje.id, "PP"): totais[(laje.id, "PP")]}, r.nome, diag)
         cargas += _distribuir_lineares(geo, laje, ocorrencia, barras, vigas_da_grelha, r, s, diag,
@@ -144,6 +144,25 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
     if _tres_casas_tqs(projeto, edificio):              # VI.11z21 (D-2353): as cargas do FOR*M.GRE do TQS
         cargas = cargas_em_tres_casas_tf(cargas)
     return _com_cargas(snap, cargas, diag, "grelha", concentradas, usuario=_casos_do_usuario(projeto, edificio))
+
+
+def _com_area_sem_pilares(projeto, edificio, s, laje_id: str, totais: dict) -> dict:
+    """VI.11z28 (D-2357): com o critério `grelha_carga_laje_area_sem_pilares` (padrão sim, como o TQS), as cargas
+    distribuídas por área da laje (os casos que não são o peso próprio) vão à grelha com a área entre as faces das vigas,
+    sem descontar os pilares: o TQS V26 espalha a carga na «Área onde foi distribuída carga» do <planta>.LST (obra-padrão,
+    Transição, L1: 23,04 m² = 4,80², contra o AREA 23,026 do LDF, que desconta os cantos dos pilares, D-378) e grava no
+    FOR*M.GRE 0,2 tf/m² (permanente) · 0,35/2 · 23,04/22,715 = 0,03550 tf/m → «−.036» (com 23,026, 0,03548 → «−.035»). O somatório da
+    planta segue com a área do LDF (a carga lançada); só a grelha leva a mais. Peso próprio, regiões, cargas lineares e
+    pontuais ficam como estão."""
+    areas = getattr(s, "areas_grelha", {}).get(laje_id)
+    if areas is None or areas[0] <= 0.0 or abs(areas[1] - areas[0]) <= 1e-12:
+        return totais
+    from estructo import criterios as cr
+    if not cr.valor_efetivo("grelha_carga_laje_area_sem_pilares", projeto.criterios, edificio.norma,
+                            edificio=edificio.id).valor:
+        return totais
+    f = areas[1] / areas[0]
+    return {k: (v * f if k[0] == laje_id and k[1] != "PP" else v) for k, v in totais.items()}
 
 
 def _tres_casas_tqs(projeto, edificio) -> bool:
@@ -1649,7 +1668,7 @@ def _pp_da_trelicada_pela_secao(projeto, edificio, snap, laje, r, barras, ocorre
 
 
 def _pp_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrencia, totais, vazios):
-    """VI.11z26 (D-2355): com o critério `grelha_pp_nervurada_tqs` (desligado; só para comparar com o TQS), o peso
+    """VI.11z26 (D-2355): com o critério `grelha_pp_nervurada_tqs` (ligado no padrão desde 19/12/2026), o peso
     próprio da nervurada bidirecional vai às barras com carga fixa por seção, como o FOR*M.GRE do TQS V26 (obra-padrão,
     Piso 2, L9, e 10 sondas da ponte):
     - nervura (seção `T_nervura`): q = [γ·eₓ·e_y·h − (γ − γe)·V] / (eₓ·e_y) · b/2, a laje média da célula na metade da

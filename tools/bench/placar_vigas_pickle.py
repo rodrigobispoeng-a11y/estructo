@@ -6,7 +6,9 @@ as linhas de vigas têm grandeza própria).
 
 Uso (na pasta do repositório):
     python tools/bench/diag_vigas_obra.py <pasta TQS> --guardar /tmp/vigas.pkl V1
-    python tools/bench/placar_vigas_pickle.py /tmp/vigas.pkl <pasta TQS> [--fora]
+    python tools/bench/placar_vigas_pickle.py /tmp/vigas.pkl <pasta TQS> [--fora] [--tres-casas /tmp/vigas3.pkl]
+`--tres-casas`: o pickle da mesma rodada com `--criterio grelha_cargas_tres_casas_tqs=1`; a folga de cada linha é
+|E(3 casas) − E|, como o `validar_obra` (D-2354).
 """
 from __future__ import annotations
 
@@ -19,28 +21,38 @@ from types import SimpleNamespace
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("pickle")
-    ap.add_argument("pasta")
-    ap.add_argument("--fora", action="store_true", help="lista as linhas fora da meta")
-    a = ap.parse_args()
+def _comparacoes(arquivo: str, pasta: str) -> list:
     from estructo.tqs import comparar_vigas as cv
-    from estructo.tqs import placar as pl
-    with open(a.pickle, "rb") as fh:
+    with open(arquivo, "rb") as fh:
         dados = pickle.load(fh)
     comps = []
-    for planta in cv.plantas_com_resultados(a.pasta):
+    for planta in cv.plantas_com_resultados(pasta):
         vigas = dados.get(planta.strip().upper())
         if vigas is None:
             continue
-        vg, rg, _ = cv.ler_planta(a.pasta, planta)
-        tev, _ = cv.ler_tev_planta(a.pasta, planta)
+        vg, rg, _ = cv.ler_planta(pasta, planta)
+        tev, _ = cv.ler_tev_planta(pasta, planta)
         proc = SimpleNamespace(vigas=vigas)
         cs, _av = cv.comparar_pavimento(vg, proc, rg, tev=tev)
         for c in cs:
             c.nome = f"{planta} · {c.nome}"
         comps += cs
+    return comps
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("pickle")
+    ap.add_argument("pasta")
+    ap.add_argument("--fora", action="store_true", help="lista as linhas fora da meta")
+    ap.add_argument("--tres-casas", default="", help="pickle da rodada com as cargas do .GRE em 3 casas (folga)")
+    a = ap.parse_args()
+    from estructo.tqs import comparar_vigas as cv
+    from estructo.tqs import placar as pl
+    comps = _comparacoes(a.pickle, a.pasta)
+    if a.tres_casas:
+        n = cv.com_folga_da_variante(comps, _comparacoes(a.tres_casas, a.pasta), "do .GRE com 3 casas")
+        print(f"folga das 3 casas em {n} linhas")
     placar, fora = pl.calcular({"Vigas": comps})
     for g in placar:
         if g.n:

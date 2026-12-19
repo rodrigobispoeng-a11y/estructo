@@ -902,6 +902,10 @@ class JanelaEdificio(QDialog):
         coluna.addWidget(self.barra)
 
         self._originais = self._resumo(edificio)
+        # pendências que o edifício já tinha ao abrir a janela (pedido do Eng. Rodrigo em 19/12/2026: no edifício
+        # importado do TQS, uma pendência do modelo travava o OK até para mudar só o cliente ou o endereço da obra); só
+        # uma pendência NOVA, criada pelo que se mudou aqui, trava o OK. Guardadas na 1ª atualização (tela intacta).
+        self._erros_originais: set[str] | None = None
         self.nome.textEdited.connect(lambda *_: self._atualizar())
         self.justificativa.textEdited.connect(lambda *_: self._atualizar())
         for caixa_ in (self.uso, self.norma, self.fundacao, self.caa, *self.fcks.values()):
@@ -1703,11 +1707,18 @@ class JanelaEdificio(QDialog):
         erros = [sem_codigos(p.mensagem) for p in problemas if p.severidade == ERRO]
         avisos = [sem_codigos(p.mensagem) for p in problemas if p.severidade == AVISO]
         erros[0:0] = [sem_codigos(m) for m in problemas_fundacao(e)]
+        if self._erros_originais is None:
+            self._erros_originais = set(erros)
         if not self.nome.text().strip():
             erros.insert(0, "Edifício sem nome.")
-        if erros:
+        novos = [m for m in erros if m not in self._erros_originais]
+        if novos:
             self.barra.botao_aplicar.setEnabled(False)
-        texto = ("Pendências: " + " • ".join(erros)) if erros else "Sem pendências neste edifício."
+        antigos = [m for m in erros if m in self._erros_originais]
+        texto = (("Pendências: " + " • ".join(novos)) if novos else "") + (
+            ("  " if novos else "") + "Pendências que o edifício já tinha (não impedem o OK; corrija no modelo): "
+            + " • ".join(antigos) if antigos else "")
+        texto = texto or "Sem pendências neste edifício."
         if avisos:
             texto += "  Avisos: " + " • ".join(avisos)
         self.pendencias.setText(texto)

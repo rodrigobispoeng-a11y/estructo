@@ -118,3 +118,20 @@ def test_viga_deixa_de_ser_protendida():
     proc = pr.resolver_grelha(proj, ed, ter.id)
     pp.processar_protendidas(proj, ed, proc)
     assert getattr(proc.vigas.get(v.id), "protensao", None) is None
+
+
+def test_tabela_em_cabos_iguais():
+    # Eng. Rodrigo, 19/12/2026 (OBRA-14 VPROT303, cabo calculado de 4 cordoalhas): «2 de 2», 2 cabos de 2 Ø na tabela.
+    proj, ed, ter, v = _caso(L=12.0, g=5.0, q=2.0)
+    aplicar_ajustes_protensao(ed, {"térreo": {v.nome: {"ativas": 4, "cabos": 2}}})
+    v = next(x for x in ter.vigas if x.id == v.id)
+    proc = pr.resolver_grelha(proj, ed, ter.id)
+    pp.processar_protendidas(proj, ed, proc)
+    vp = proc.vigas[v.id]
+    ln = pdes.documento(vp, v, "V1").aplicacao[pdes.CHAVE_APLICACAO]["tabela"][0]
+    um = pdes.documento(vp, v.__class__(**{**v.__dict__, "protensao_ajustes": {**v.protensao_ajustes, "cabos": 1}}),
+                        "V1").aplicacao[pdes.CHAVE_APLICACAO]["tabela"][0]
+    assert (um["cordoalhas"], um["quantidade"]) == (4, 1)
+    assert (ln["cordoalhas"], ln["quantidade"]) == (2, 2)
+    # a mesma cordoalha: comprimento unitário, total e ancoragens iguais
+    assert (ln["unitario"], ln["total"], ln["ativas"]) == (um["unitario"], um["total"], um["ativas"])

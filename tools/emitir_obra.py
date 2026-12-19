@@ -146,10 +146,21 @@ def aplicar_ajustes_protensao(edificio, ajustes: dict) -> list[str]:
                 feitos.append(f"{nome_pav} {nome_viga}: viga não encontrada")
                 continue
             for p, v in alvo:
+                valores_ = dict(valores)
+                # «cabo_de»: a elevação dos cabos (o cabo do TQS e os ajustes) de outra viga do pavimento (Eng. Rodrigo,
+                # 19/12/2026: «iguale a elevação dos cabos da VPROT209=VPROT210» à da VPROT208); a passiva não muda
+                origem = _viga_por_nome(p, valores_.pop("cabo_de")) if "cabo_de" in valores_ else None
+                if "cabo_de" in valores and origem is None:
+                    feitos.append(f"{p.nome} {nome_viga}: viga do cabo «{valores['cabo_de']}» não encontrada")
+                    continue
                 # a viga e as igualadas a ela (o grupo sai no detalhe da primeira)
                 for x in [v] + [x for x in p.vigas if x is not v and getattr(x, "igualado", "") == v.id]:
-                    novo = {**(getattr(x, "protensao_ajustes", None) or {}), **valores}
-                    cm.aplicar(edificio, cm.alterar(edificio, x.id, protensao_ajustes=novo))
+                    base = (getattr(origem, "protensao_ajustes", None) if origem is not None
+                            else getattr(x, "protensao_ajustes", None)) or {}
+                    campos = {"protensao_ajustes": {**base, **valores_}}
+                    if origem is not None:
+                        campos["protensao_tqs"] = getattr(origem, "protensao_tqs", None) or {}
+                    cm.aplicar(edificio, cm.alterar(edificio, x.id, **campos))
                 feitos.append(f"{p.nome} {v.nome}: {valores}")
     return feitos
 

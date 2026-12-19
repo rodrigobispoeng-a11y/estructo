@@ -57,3 +57,26 @@ def test_igualar_tres_protendidas_a_primeira():
     assert all(x.protensao_ajustes.get("ativas") == 9 for x in vs.values())
     assert pp.armadura_tqs_da_protendida(ter, vs["VPROT210"]) is vs["VPROT208"].armadura_tqs
     assert isinstance(vs["VPROT209"], el.Viga)
+
+
+def test_cabo_de_outra_viga_para_o_grupo():
+    """«mantenha a VPROT208 separada, mas iguale a elevação dos cabos da VPROT209=VPROT210» (19/12/2026): o grupo fica
+    com o cabo do TQS e os ajustes da VPROT208 (9 cabos); a passiva e a igualação dele não mudam."""
+    import copy
+    from tools.emitir_obra import aplicar_ajustes_protensao as aplicar
+    proj, ed, ter, v = _caso()
+    v.titulo_tqs, v.protensao_tqs = "VPROT208", {"cabo": {"nome": "C8"}}
+    a = copy.deepcopy(v)
+    a.id, a.nome, a.titulo_tqs, a.protensao_tqs, a.armadura_tqs = "a", "V909", "VPROT209", {"cabo": {"nome": "C9"}}, {
+        "iguais": ["VPROT209", "VPROT210"]}
+    b = copy.deepcopy(a)
+    b.id, b.nome, b.titulo_tqs = "b", "V910", "VPROT210"
+    a.igualado = b.igualado = "a"
+    ter.vigas += [a, b]
+    feitos = aplicar(ed, {"térreo": {"VPROT208": {"ativas": 9}, "VPROT209": {"cabo_de": "VPROT208"}}})
+    assert not any("não encontrada" in f for f in feitos)
+    vs = {x.titulo_tqs: x for x in ter.vigas}
+    assert vs["VPROT208"].igualado == "" and vs["VPROT210"].igualado == "a"
+    for t in ("VPROT209", "VPROT210"):
+        assert vs[t].protensao_tqs == {"cabo": {"nome": "C8"}} and vs[t].protensao_ajustes["ativas"] == 9
+    assert vs["VPROT209"].armadura_tqs["iguais"] == ["VPROT209", "VPROT210"]

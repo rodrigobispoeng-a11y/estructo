@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
+from estructo.estilo3d import OPACIDADE_MINIMA
 from estructo.analitico import visualizador_esforcos as ve
 from estructo.analitico import visualizador_grelha as vg
 from estructo.analitico import vista as va
@@ -106,6 +107,7 @@ OPACIDADE_DIAGRAMA = 0.85
 COR_VOLUMETRIA_ESFORCOS = (0.13, 0.14, 0.15)          # faces do «Modelo 3D»: grafite, pouco acima do fundo
 COR_ARESTA_VOLUMETRIA_ESFORCOS = (0.32, 0.33, 0.36)   # arestas discretas (antes cinza claro, competiam com o diagrama)
 OPACIDADE_ARESTA_VOLUMETRIA_ESFORCOS = 0.45
+TRANSPARENCIA_MODELO_MAXIMA = round(100 * (1 - OPACIDADE_MINIMA))   # 95 %: a menor opacidade que a cena aceita
 TRANSPARENCIA_MODELO_PADRAO = 92                      # % do deslizante «Transparência» do Modelo 3D
 TOLERANCIA_COTA_GRELHA = 0.30  # m: topo do sólido até a cota da grelha (laje rebaixada, viga invertida rasa)
 HACHURAS_POR_BARRA = 16       # linhas de discretização por barra (TQS V26, capturas 01 e 45: ~15 a 20 por vão)
@@ -1709,8 +1711,10 @@ class VisualizadorEsforcos(QWidget):
         self.acao_solido = self._acao("Modelo 3D", "vista3d", "Sobrepõe o modelo 3D da estrutura, transparente.",
                                       nome="modelo3DEsforcos")
         self.acao_solido.toggled.connect(lambda _v: self._solido_mudou())
-        self.transparencia = self._deslizante("Transparência", 5, 98, TRANSPARENCIA_MODELO_PADRAO, self._solido_mudou,
-                                              " %")
+        # até 95 %: a cena não aceita opacidade abaixo de `OPACIDADE_MINIMA` (0,05); o deslizante ia a 98 % e, de 96 a
+        # 98 %, `definir_solido` recusava o valor e o Modelo 3D não mudava (relato do Eng. Rodrigo, 19/12/2026)
+        self.transparencia = self._deslizante("Transparência", 5, TRANSPARENCIA_MODELO_MAXIMA,
+                                              TRANSPARENCIA_MODELO_PADRAO, self._solido_mudou, " %")
         self.acao_fundo = self._acao("Fundo escuro", "tema", "Fundo preto, como no TQS; desmarcado: fundo claro.",
                                      marcada=True)
         self.acao_fundo.toggled.connect(lambda v: self.vista.definir_fundo_escuro(v))

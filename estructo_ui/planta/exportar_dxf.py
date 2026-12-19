@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QGraphicsEllipseItem, QGraphicsLineItem, QGraphic
                                QGraphicsPolygonItem, QGraphicsRectItem, QGraphicsSimpleTextItem, QGraphicsTextItem)
 
 from estructo.desenho import planta_dxf as pd
+from estructo_ui.desenho2d.texto_romans import eh_tracos_do_texto
 
 # só da edição: não vão para o desenho
 FORA = {"grip", "brilho", "caixa_selecao", "previa", "previa_faixa", "previa_ia", "previa_ia_apagados", "leitura",
@@ -242,8 +243,8 @@ class _Leitor:
                       for i in itens}
         fundo = self.vista.fundo_pintado() if hasattr(self.vista, "fundo_pintado") else None
         for item in sorted(self.vista.cena.items(), key=lambda i: i.zValue()):
-            if not item.isVisible() or item.effectiveOpacity() <= 0.0:
-                continue
+            if not item.isVisible() or item.effectiveOpacity() <= 0.0 or eh_tracos_do_texto(item):
+                continue                                         # IU.F138: o filho que pinta o texto não é desenho
             classe = self.objeto_e_partes(item)
             if classe is None:
                 continue

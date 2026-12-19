@@ -30,6 +30,7 @@ from estructo_ui.desenho2d.estilos import EstilosNucleo
 from estructo_ui.desenho2d.grips import GripsNucleo
 from estructo_ui.desenho2d.selecao import SelecaoNucleo
 from estructo_ui.desenho2d.temporarias import TemporariasNucleo
+from estructo_ui.desenho2d import texto_romans
 from estructo_ui.desenho2d.texto_romans import armar_pintura_da_tela
 
 ESCALA_MIN, ESCALA_MAX = 0.5, 20000.0      # px por metro
@@ -44,6 +45,9 @@ FUNDO = {False: "#FFFFFF", True: "#15191E"}
 
 class CanvasDesenho2D(QGraphicsView):
     """O `QGraphicsView` da vista: zoom na roda, arrasto no botão do meio, fundo e grade pela dona."""
+
+    # IU.F138: os textos pintados na tela passam a ser pintados pelo C++ (`texto_romans.TracosDoTexto`); só a planta
+    textos_no_cpp = False
 
     def __init__(self, dona: "VistaDesenho2D") -> None:
         super().__init__(dona)
@@ -110,10 +114,12 @@ class CanvasDesenho2D(QGraphicsView):
             # IU.F134: os textos já pintados vão direto à caneta e ao caminho deles (suavizado, motor raster)
             armar_pintura_da_tela(bool(self.renderHints() & QPainter.RenderHint.Antialiasing)
                                   and not isinstance(self.viewport(), QOpenGLWidget))
+            texto_romans.armar_textos_ao_cpp(self.textos_no_cpp)
             try:
                 super().paintEvent(evento)
             finally:
                 armar_pintura_da_tela(False)
+                texto_romans.armar_textos_ao_cpp(False)
         else:
             pintor.pintar(evento)
 
@@ -237,7 +243,15 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
         # o centro novo mantém `antes` no mesmo pixel: c' = p + (c − p)·(escala antiga / nova)
         self._aplicar_escala(nova)
         self._mover_centro(antes[0] + (cx - antes[0]) * f, antes[1] + (cy - antes[1]) * f)
+        self._textos_ao_cpp()
         self.canvas.viewport().update()
+
+    def _textos_ao_cpp(self) -> None:
+        """IU.F138: a tela vai ser pintada inteira (zoom, Enquadrar): os textos que as pinturas anteriores da planta
+        deixaram prontos passam ao C++ agora (até `texto_romans.LIMITE_POR_QUADRO` por vez). A mudança da cena entra
+        na mesma pintura inteira; feita sozinha, pediria outra pintura de cada texto (mesmos pixels, tempo à toa)."""
+        if self.canvas.textos_no_cpp and texto_romans.ha_prontos():
+            texto_romans.passar_prontos_ao_cpp(self.canvas.scene())
 
     def _modelo_no_pixel(self, px: float, py: float) -> tuple[float, float]:
         """Ponto do modelo num pixel do viewport, sem arredondar o pixel (o mapToScene do Qt pede inteiros)."""
@@ -266,6 +280,7 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
         self._aplicar_escala(escala)
         self._mover_centro(cx, cy)
         self._enquadrar_pendente = False
+        self._textos_ao_cpp()
         self.canvas.viewport().update()
 
     def enquadrar(self, margem: float = 0.08, caixa=None) -> None:
@@ -280,6 +295,7 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
         vp = self.canvas.viewport().rect()
         self._aplicar_escala(min(vp.width() / largura, vp.height() / altura) * (1 - 2 * margem))
         self._mover_centro((caixa[0] + caixa[2]) / 2, (caixa[1] + caixa[3]) / 2)
+        self._textos_ao_cpp()
         self.canvas.viewport().update()
         if self.isVisible() or caixa is not None:
             self._enquadrar_pendente = False

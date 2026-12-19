@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QGraphicsPathItem, QGraphicsSimpleTextItem
 
 from estructo.geometria import poligonos as pg
 from estructo.geometria.snaps import _distancia_segmento
+from estructo_ui.desenho2d.texto_romans import filhos_desenhados
 
 RAIO_CLIQUE_PX = 5
 ARRASTO_MINIMO_PX = 3          # menos que isso (distância de Manhattan) é clique, não caixa
@@ -31,7 +32,7 @@ def pai_do_item(item):
 def descendentes(item) -> list:
     """Todos os itens abaixo de `item` (filhos, netos...)."""
     saida = []
-    for filho in item.childItems():
+    for filho in filhos_desenhados(item):           # IU.F138: sem o filho que pinta o texto
         saida += [filho, *descendentes(filho)]
     return saida
 

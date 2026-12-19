@@ -37,7 +37,7 @@ from estructo.geometria.poligonos import ponto_no_poligono as pg_ponto_no_poligo
 from estructo_ui.desenho2d.anotacoes import ESTILOS_HACHURA
 from estructo_ui.desenho2d.anotacoes import SIMBOLO_NIVEL_MM
 from estructo_ui.desenho2d.anotacoes import TEXTO_NOTA
-from estructo_ui.desenho2d.texto_romans import TextoCad
+from estructo_ui.desenho2d.texto_romans import TextoCad, eh_tracos_do_texto, filhos_desenhados
 from estructo_ui.tema import CORES
 from estructo_ui.planta.comum import (BRANCO_PILAR_NASCE, CenaPlanta, CHAVES_DO_ESQUEMA, CINZA_FACE_SAPATA, CORES_CARGAS, COR_CONCRETO,
     ESPESSURA_DIMENSAO_MM, ESPESSURA_TITULO_MM, FOLGA_ROTULO_PILAR_MM, FOLGA_TITULO_VIGA, MARGEM_CENA,
@@ -178,8 +178,8 @@ class DesenhoPlantaMixin:
             return
         tinta = QColor(self.cor_parte("Texto", "texto"))
         for item in self.cena.items():
-            if item.data(5) == "hachura":               # 19h27: a hachura sai na cor e transparência escolhidas
-                continue
+            if item.data(5) == "hachura" or eh_tracos_do_texto(item):   # 19h27: a hachura sai na cor e transparência
+                continue                                # escolhidas; IU.F138: o filho que pinta o texto segue o texto
             if isinstance(item, (QGraphicsSimpleTextItem, QGraphicsPathItem, QGraphicsRectItem, QGraphicsEllipseItem,
                                  QGraphicsLineItem, QGraphicsPolygonItem)):
                 caneta = item.pen()
@@ -1129,7 +1129,8 @@ class DesenhoPlantaMixin:
         caixa = QRectF()
         for item in self.cena.items():
             # IU.F131: o item que pinta as cubetas juntas fica fora (as cubetas, na cena, já entram pelo caminho)
-            if not item.isVisible() or item.data(1) in ("grip", cubetas_juntas.PAPEL_JUNTAS):
+            if (not item.isVisible() or item.data(1) in ("grip", cubetas_juntas.PAPEL_JUNTAS)
+                    or eh_tracos_do_texto(item)):           # IU.F138: o filho que pinta o texto (dentro da caixa dele)
                 continue
             if isinstance(item, QGraphicsPathItem):
                 r = item.mapToScene(item.path().boundingRect()).boundingRect()
@@ -2256,7 +2257,7 @@ class DesenhoPlantaMixin:
                 saida.append(pl._caixa_titulo_viga(x, k))      # V308 × V319 da Cobertura (023)
                 rotulo = self.rotulos.get(x.elemento_id)
                 if rotulo is not None:        # seção e círculo já postos de outra viga (V408 × círculo da V404)
-                    for parte in rotulo.childItems():
+                    for parte in filhos_desenhados(rotulo):     # IU.F138: sem o filho que pinta o texto
                         r = parte.sceneBoundingRect()
                         saida.append((r.left(), r.top(), r.right(), r.bottom()))
         return saida

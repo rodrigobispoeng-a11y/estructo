@@ -2,7 +2,8 @@
 (sem imagem guardada) e gravado em PNG na pasta de saída; `--comparar A B` conta os pixels diferentes entre duas
 pastas. Rodar uma vez com a main (worktree) e outra com o ramo, na janela real:
   QT_QPA_PLATFORM=xcb xvfb-run -a python tools/bench/igual_pintura.py <raiz> <obra.estr> <saida/> [pav,pav]
-  python tools/bench/igual_pintura.py --comparar <saidaA/> <saidaB/>"""
+  python tools/bench/igual_pintura.py --comparar <saidaA/> <saidaB/>
+DUAS=1: cada passo pintado duas vezes (a 2ª depois do que a 1ª deixou na cena, como os textos no C++ do IU.F138)."""
 import sys, os
 if sys.argv[1] == "--comparar":
     import numpy as np
@@ -43,4 +44,10 @@ for k, pav in enumerate(ed.pavimentos):
         img = vp.grab().toImage()
         v.canvas.imagem_ligada = True
         img.save(os.path.join(SAIDA, f"{k:02d}-{passo}.png"))
+        if os.environ.get("DUAS") == "1":       # IU.F138: de novo, depois do que a 1ª pintura deixou (textos no C++)
+            esperar(5)
+            v.canvas.imagem_ligada = False
+            img = vp.grab().toImage()
+            v.canvas.imagem_ligada = True
+            img.save(os.path.join(SAIDA, f"{k:02d}-{passo}-b.png"))
     print(pav.nome, flush=True)

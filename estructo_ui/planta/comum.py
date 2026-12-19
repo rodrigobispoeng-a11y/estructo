@@ -534,6 +534,8 @@ class _Canvas(ImagemGuardada, CanvasDesenho2D):
     (12/12/2026): a planta fica numa imagem guardada e o que segue o mouse vai na camada transitória (`self.camada`,
     `desenho2d/imagem_guardada.py`)."""
 
+    textos_no_cpp = True                        # IU.F138: os textos da planta pintados pelo C++ depois da 1ª pintura
+
     def __init__(self, dona: "VistaPlanta") -> None:
         super().__init__(dona)
         self._iniciar_imagem_guardada()

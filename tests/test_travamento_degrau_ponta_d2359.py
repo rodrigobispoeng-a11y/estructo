@@ -1,7 +1,8 @@
 """VI.11z31 (D-2359, 19/12/2026): o degrau da ponta da coluna de blocos mais curta vira nervura de travamento, e na coluna
 da ponta sem vigota o degrau segue até a viga, como o FOR0004M.GRE do TQS V26 (obra-padrão, Piso 2, L1; dados só no
 material privado; critérios `grelha_trelicada_travamento_degrau_ponta`, padrão 1, e
-`grelha_trelicada_travamento_ate_a_viga`, padrão 0: ligado, o placar 60 tira 3 momentos pequenos do P1 da meta).
+`grelha_trelicada_travamento_ate_a_viga`, padrão 1 desde a D-2360; antes 0: ligado, o placar 60 tirava 3 momentos
+pequenos do P1 da meta, compensados pela ponta da faixa de borda com I/20).
 
 No .GRE, L1 (vigotas em x, faces das vigas em x = 0,075 e 4,925; y = 0,075 a face da V1): a coluna de blocos
 y = 4,60 termina em x = 4,85 (face do P7), as outras em 4,875. O TQS põe a barra x = 4,8625 (b = 0,025, h = 0,13) da
@@ -60,4 +61,4 @@ def test_sem_o_criterio_como_a_d2334():
 def test_criterio_no_catalogo():
     from estructo import criterios as cr
     assert cr.valor_efetivo("grelha_trelicada_travamento_degrau_ponta", [], "NBR 6118:2023").valor == 1.0
-    assert cr.valor_efetivo("grelha_trelicada_travamento_ate_a_viga", [], "NBR 6118:2023").valor == 0.0
+    assert cr.valor_efetivo("grelha_trelicada_travamento_ate_a_viga", [], "NBR 6118:2023").valor == 1.0   # D-2360

@@ -21,7 +21,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QLineEdit, QPushButton, QRadioButton, QScrollArea, QTableWidget, QTableWidgetItem, QTabWidget,
     QVBoxLayout, QWidget,
 )
-from PySide6.QtCore import QLocale, Qt, Signal
+import shiboken6
+from PySide6.QtCore import QLocale, Qt, QTimer, Signal
 
 from estructo import criterios as cr
 from estructo.modelo.invalidacao import invalidar_edificio
@@ -866,13 +867,13 @@ class JanelaEdificio(QDialog):
         # --- Critérios ---
         aba_cri = QWidget()
         caixa_cri = QVBoxLayout(aba_cri)
-        self.tabela_criterios = QTableWidget(0, 3)
-        self.tabela_criterios.setObjectName("criteriosEdificio")
-        self.tabela_criterios.setHorizontalHeaderLabels(["Critério", "Valor", "Origem"])
-        self.tabela_criterios.verticalHeader().setVisible(False)
-        self.tabela_criterios.horizontalHeader().setStretchLastSection(True)
-        self.tabela_criterios.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        caixa_cri.addWidget(self.tabela_criterios, 1)
+        self._tabela_criterios = QTableWidget(0, 3)
+        self._tabela_criterios.setObjectName("criteriosEdificio")
+        self._tabela_criterios.setHorizontalHeaderLabels(["Critério", "Valor", "Origem"])
+        self._tabela_criterios.verticalHeader().setVisible(False)
+        self._tabela_criterios.horizontalHeader().setStretchLastSection(True)
+        self._tabela_criterios.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        caixa_cri.addWidget(self._tabela_criterios, 1)
         nota = QLabel("Cada edifício tem o seu conjunto de critérios, copiado do padrão quando o edifício é "
                       "criado. Mudar o padrão depois não muda este edifício. Para alterar, use Critérios "
                       "(escopo edifício).")
@@ -880,7 +881,10 @@ class JanelaEdificio(QDialog):
         pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         caixa_cri.addWidget(nota)
         self.abas.addTab(aba_cri, "Critérios")
-        self._preencher_criterios()
+        # JA.8d (19/12/2026): a tabela dos critérios do edifício (~160 linhas, ~45 ms na OBRA-7) é preenchida quando a
+        # aba aparece ou quando alguém a lê (`tabela_criterios`)
+        self._criterios_preenchidos = False
+        self.abas.currentChanged.connect(lambda _i: self.abas.currentWidget() is aba_cri and self.tabela_criterios)
 
         self.pendencias = QLabel()
         self.pendencias.setWordWrap(True)
@@ -938,7 +942,11 @@ class JanelaEdificio(QDialog):
         self.barra.cancelar.connect(self.reject)
         if linhas:
             self.tabela.selectRow(0)
-        self._atualizar()
+        # JA.8d (19/12/2026): ao abrir, a conferência das pendências (a validação do edifício, ~60–90 ms na OBRA-7)
+        # roda logo depois de a janela aparecer; qualquer atualização, o OK ou quem lê as pendências antes disso a faz
+        # na hora, com o edifício como estava ao abrir (as pendências originais)
+        self._pendencias_ao_abrir: Edificio | None = None
+        self._atualizar(ao_abrir=True)
 
     # --- templates (07/11/2026) ------------------------------------------------------------
     def _pasta_templates(self) -> str:
@@ -1345,12 +1353,20 @@ class JanelaEdificio(QDialog):
                      round(self.excentricidade_vento.value(), 1), self.casos_nas_plantas.isChecked(),
                      self.turbulencia.currentData())
 
+    @property
+    def tabela_criterios(self) -> QTableWidget:
+        """A tabela dos critérios do edifício, preenchida no primeiro uso (JA.8d)."""
+        if not self._criterios_preenchidos:
+            self._criterios_preenchidos = True
+            self._preencher_criterios()
+        return self._tabela_criterios
+
     def _preencher_criterios(self) -> None:
         if self.projeto is None:
             return
         proprios = [c for c in self.projeto.criterios if c.escopo == "edifício" and c.alvo == self.original.id]
         definicoes = [d for d in cr.CATALOGO if "edifício" in d.escopos]
-        self.tabela_criterios.setRowCount(len(definicoes))
+        self._tabela_criterios.setRowCount(len(definicoes))
         nomes = {self.original.id: self.original.nome}
         for r, d in enumerate(definicoes):
             v = cr.valor_efetivo(d.chave, proprios + [c for c in self.projeto.criterios if c.escopo == "escritório"],
@@ -1358,8 +1374,8 @@ class JanelaEdificio(QDialog):
             valor = (formatar_numero(v.valor, 3).rstrip("0").rstrip(",") if d.tipo == "número"
                      else cr.formatar_valor(d, v.valor))   # P.8a: critério com tipo
             for k, texto in enumerate((d.rotulo, valor, v.origem)):
-                self.tabela_criterios.setItem(r, k, QTableWidgetItem(texto))
-        self.tabela_criterios.resizeColumnsToContents()
+                self._tabela_criterios.setItem(r, k, QTableWidgetItem(texto))
+        self._tabela_criterios.resizeColumnsToContents()
 
     # --- conversão tabela ↔ domínio ----------------------------------------------------
     @staticmethod
@@ -1676,7 +1692,14 @@ class JanelaEdificio(QDialog):
                 or self.tabela.alterado() or self.tabela_corpos.alterado() or self.tabela_juntas.alterado()
                 or self.tabela_vento.alterado())
 
-    def _atualizar(self) -> None:
+    def conferir_pendencias(self) -> None:
+        """Faz agora a conferência das pendências que ficou para depois de abrir (JA.8d), se ainda não rodou."""
+        e0, self._pendencias_ao_abrir = self._pendencias_ao_abrir, None
+        if e0 is not None and shiboken6.isValid(self):
+            self._mostrar_pendencias(e0)
+
+    def _atualizar(self, ao_abrir: bool = False) -> None:
+        self.conferir_pendencias()
         self.barra.atualizar()
         # 7.4.7.4 da NBR 6118:2023: Δc = 5 mm só para estruturas da NBR 9062 (DUVIDAS D-02)
         aplicavel = dur.reducao_controle_aplicavel(self.norma.currentText())
@@ -1698,6 +1721,23 @@ class JanelaEdificio(QDialog):
         if validas:   # a barra só vê as tabelas e os cobrimentos; combos, vento e critérios contam aqui
             self.barra.motivo.setText("Edifício sem nome." if not self.nome.text().strip()
                                       else "" if alterado else "Nada alterado")
+        if ao_abrir:
+            self._pendencias_ao_abrir = e
+            QTimer.singleShot(0, self.conferir_pendencias)
+        else:
+            self._mostrar_pendencias(e)
+        self._atualizar_cobrimentos(e)
+        minimo = dur.classe_minima(e.caa_projeto) if e.caa in dur.CLASSES_AGRESSIVIDADE else None
+        self.nota_fck.setText(
+            (f"Classe mínima para a CAA {e.caa_projeto}: C{minimo:g} (NBR 6118 tabela 7.1). " if minimo else "")
+            + "Para usar outro fck numa planta, preencha as colunas de fck na aba Pavimentos. O fck de elementos "
+            "protendidos vale na planta marcada «Protendido» (aba Pavimentos): vigas e lajes da planta inteira recebem "
+            "esse fck. As vigas marcadas como protendidas no modelador usam o fck das vigas protendidas.")
+        self._mostrar_instancias(e)
+        self._atualizar_remover()
+
+    def _mostrar_pendencias(self, e: Edificio) -> None:
+        """As pendências do edifício da tela; uma pendência nova (que o edifício não tinha ao abrir) trava o OK."""
         # P.6c7c: os critérios do projeto entram para o γsat vazio valer o critério do edifício (D-271)
         criterios = list(self.projeto.criterios) if self.projeto is not None else []
         problemas = [p for p in validar(Projeto(edificios=[e], regioes=[], criterios=criterios))
@@ -1722,15 +1762,6 @@ class JanelaEdificio(QDialog):
         if avisos:
             texto += "  Avisos: " + " • ".join(avisos)
         self.pendencias.setText(texto)
-        self._atualizar_cobrimentos(e)
-        minimo = dur.classe_minima(e.caa_projeto) if e.caa in dur.CLASSES_AGRESSIVIDADE else None
-        self.nota_fck.setText(
-            (f"Classe mínima para a CAA {e.caa_projeto}: C{minimo:g} (NBR 6118 tabela 7.1). " if minimo else "")
-            + "Para usar outro fck numa planta, preencha as colunas de fck na aba Pavimentos. O fck de elementos "
-            "protendidos vale na planta marcada «Protendido» (aba Pavimentos): vigas e lajes da planta inteira recebem "
-            "esse fck. As vigas marcadas como protendidas no modelador usam o fck das vigas protendidas.")
-        self._mostrar_instancias(e)
-        self._atualizar_remover()
 
     def _atualizar_remover(self) -> None:
         """A Fundação é obrigatória: a linha da única Fundação não se remove."""

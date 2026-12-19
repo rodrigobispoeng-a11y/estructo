@@ -5,6 +5,8 @@ Oráculo: a configuração do editor de grelhas do TQS V26 (C:\\TQSW\\SUPORTE\\F
 86 (plastificação); a cor 3 do 84 foi medida na tela do editor com o GRE0003.DWG do modelo-padrão (GR.6, escada dentro
 da grelha). No FOR0005M.GRE da OBRA-4 (03-TIPO_01, TQS V26) a laje de rampa L8005 («INC» no .LDF, entre as vigas
 inclinadas V8003/V8004) tem 1.230 barras com as duas pontas em cotas diferentes: é a laje inclinada da grelha.
+GR.10 (19/12/2026, GRE0005.DWG da mesma planta, só leitura, `tools/bench/niveis_lajes_gre.py`): as barras da L8005
+(seção 88, b .355, h .20, cotas de −0,86 a −1,10) estão no nível 84 e as rígidas inclinadas junto dela no 85.
 O Estructo leva a rampa plana na grelha (D-1673); o desenho só põe as barras dela nos níveis da inclinada.
 
 Caso à mão: P1..P4 nos cantos de 4 × 3 m; V1 (y = 0) e V2 (y = 3) inclinadas, dfs 0 em x = 0 a 0,60 m em x = 4;
@@ -42,7 +44,8 @@ def _caso():
 def test_niveis_e_cores_da_laje_inclinada():
     assert dg.NIVEIS_INCLINADA == (84, 85, 86)
     assert dg.cor_do_nivel(84) == 3 and dg.rgb_na_tela(84) == (0, 255, 0)      # medida na tela (GR.6)
-    assert {dg.cor_do_nivel(85), dg.cor_do_nivel(86)} == {dg.cor_do_nivel(237), dg.cor_do_nivel(238)}
+    # GR.10: cores do PARGRE.COR do TQS V26 (lido em 19/12/2026): 85 → 82, 86 → 125
+    assert (dg.cor_do_nivel(85), dg.cor_do_nivel(86)) == (82, 125)
 
 
 def test_so_a_laje_entre_duas_vigas_inclinadas_e_rampa():

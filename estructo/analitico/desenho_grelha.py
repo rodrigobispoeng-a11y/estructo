@@ -21,7 +21,7 @@ nível conteúdo                                              cor
 236   apoios elásticos das lajes ($ELA e «ELA…»)             9
 237   barras rígidas das lajes («S1M2»)                      2
 238   trechos de 1 cm «I40» das lajes junto das vigas        1
-84–86 laje inclinada (rampa): barras, rígidas, I40 (GR.9)   3, 2, 1
+84–86 laje inclinada (rampa): barras, rígidas, I40 (GR.9)   3, 82, 125
 ==== ===================================================== ====
 
 Seções como no .GRE: 1 = rígida (material 2), 2 = flexível; as das vigas numeradas a partir de 3 na ordem do GREFOR
@@ -73,12 +73,11 @@ NIVEIS: dict[int, tuple[str, int]] = {
     237: ("Barras rígidas das lajes", 2),
     238: ("Trechos plastificados das lajes (I40)", 1),
     240: ("Contorno livre das lajes (balanço)", 11),   # GR.8: «Nível de laje em balanço» do PARGRE, cor 11
-    # GR.9 (D-2343): laje inclinada (PARGRE: barras, rígidas e plastificadas da laje inclinada). Cor do 84 medida na tela
-    # do editor com o GRE0003.DWG do modelo-padrão (3, GR.6, a escada dentro da grelha); 85 e 86 com as cores das
-    # rígidas (237) e das plastificadas (238) do piso, hipótese até ler o PARGRE.COR
+    # GR.9/GR.10 (D-2343): laje inclinada (PARGRE.DAT: barras, rígidas e plastificadas da laje inclinada); cores do
+    # PARGRE.COR (84 → 3, 85 → 82, 86 → 125), lidas só para leitura em 19/12/2026; a 3 do 84 também medida na tela (GR.6)
     84: ("Barras de lajes inclinadas", 3),
-    85: ("Barras rígidas das lajes inclinadas", 2),
-    86: ("Trechos plastificados das lajes inclinadas", 1),
+    85: ("Barras rígidas das lajes inclinadas", 82),
+    86: ("Trechos plastificados das lajes inclinadas", 125),
 }
 # GR.7: lajes dos pisos auxiliares. Configuração do editor de grelhas do TQS (C:\TQSW\SUPORTE\FORMAS\PARGRE.DAT, lida
 # só para leitura em 16/12/2026): as barras de laje do piso auxiliar k (1 a 11) vão ao nível 50 + k, as rígidas

@@ -4,8 +4,10 @@ Romans, como nos exemplos do escritório). É um QGraphicsSimpleTextItem: quem m
 `estructo.desenho.fonte_romans`, e com outra família, como o Qt desenharia."""
 from __future__ import annotations
 
+import os
+
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QFont, QFontMetricsF, QPainterPath, QPen, QPolygonF
+from PySide6.QtGui import QFont, QFontMetricsF, QPainter, QPaintEngine, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import QGraphicsSimpleTextItem
 
 from estructo.desenho.fonte_romans import NOME_NA_TELA, largura_do_texto, tracos_do_texto
@@ -18,6 +20,8 @@ from estructo.desenho.fonte_romans import NOME_NA_TELA, largura_do_texto, tracos
 _TRACOS: dict = {}
 _MEDIDAS: dict = {}
 _LIMITE_GUARDA = 20000
+# IU.F133: com a caneta de 1 px, os traços de um texto pintados num caminho só (ESTRUCTO_TRACOS_NUM_CAMINHO=0: um a um)
+TRACOS_NUM_CAMINHO = os.environ.get("ESTRUCTO_TRACOS_NUM_CAMINHO", "1") != "0"
 
 
 def _guardar(guarda: dict, chave, valor):
@@ -135,6 +139,8 @@ class TextoCad(QGraphicsSimpleTextItem):
     # IU.F128: a caneta pronta para estes traços (o tuple da pintura) e esta espessura; o pincel novo (`setBrush`) a
     # esquece. A pintura não lê mais a cor do pincel a cada vez. A mesma caneta.
     _caneta_pronta: tuple | None = None
+    # IU.F133: o caminho com todos os traços (para a caneta de 1 px), pelo tuple da pintura
+    _caminho_pronto: tuple | None = None
 
     def paint(self, painter, option, widget=None) -> None:
         p = self._da_pintura()
@@ -146,6 +152,22 @@ class TextoCad(QGraphicsSimpleTextItem):
             pronta = self._caneta_pronta = (p, self.espessura_papel, self._caneta_dos_tracos(p[2]))
         painter.setPen(pronta[2])
         painter.setBrush(Qt.BrushStyle.NoBrush)
+        if (self.espessura_papel is None and TRACOS_NUM_CAMINHO
+                and painter.testRenderHint(QPainter.RenderHint.Antialiasing)
+                and painter.paintEngine().type() == QPaintEngine.Type.Raster):
+            # IU.F133: caneta de 1 px (cosmética, a de quase todos os textos da planta): os traços num caminho só,
+            # uma chamada por texto em vez de uma por traço (o PySide escolhia a variante do `drawPolyline` a cada
+            # traço). O traço cosmético suavizado pinta cada segmento à parte na tela (motor raster): os pixels são
+            # os mesmos. Com caneta larga (o contorno do caminho junta os traços que se cruzam), sem suavização ou
+            # na impressão e no PDF (vetor), fica traço a traço como antes
+            caminho = self._caminho_pronto
+            if caminho is None or caminho[0] is not p:
+                c = QPainterPath()
+                for poligono in p[3]:
+                    c.addPolygon(poligono)
+                caminho = self._caminho_pronto = (p, c)
+            painter.drawPath(caminho[1])
+            return
         for poligono in p[3]:
             painter.drawPolyline(poligono)
 

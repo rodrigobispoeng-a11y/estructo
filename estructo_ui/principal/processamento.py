@@ -75,6 +75,8 @@ class ProcessamentoMixin:
         # GD.9: e em disco, fora do projeto, para o «Gerar detalhamento» do projeto aberto de novo
         from estructo.analitico import memoria_grelhas as mg
         mg.guardar(e, self.assinaturas_global[e.id], dict(getattr(r, "vigas", None) or {}))
+        from estructo_ui import coleta_lixo
+        coleta_lixo.congelar_resultados()   # VE.14: o resultado guardado sai das coletas de ciclos depois da completa
         self.mostrar_relatorio_global(e, r, titulo, duracao)
         return r
 

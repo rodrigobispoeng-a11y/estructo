@@ -125,12 +125,12 @@ def test_escala_de_cores_da_legenda():
 
 
 # --- a janela (regiões do TQS), com o balanço resolvido injetado -------------------------------------------------------
-def _janela(qtbot):
+def _portico_resolvido():
+    """(projeto, edifício, pilar, barra, snapshot, resultados, combinações) do pilar engastado com a carga lateral."""
     from estructo.fundacoes.blocos import cargas as cb
     from estructo.modelo import Edificio, Pavimento, Projeto
     from estructo.modelo import elementos as el
     from estructo.analitico import portico
-    from estructo_ui.janelas.visualizador_esforcos import VisualizadorEsforcos
     from test_solver_snapshot import _engastado
     ed = Edificio("P", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                   Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
@@ -148,7 +148,14 @@ def _janela(qtbot):
                             cargas=(ct.CargaBarra("Q1", "Lateral", b.id, (0.0, Q, 0.0), ()),)))
     combs = [cm.CombinacaoAnalise("ELU1", cb.ELU, (("Lateral", 1.4),), "teste")]
     r = cm.resolver_casos(s)
-    j = VisualizadorEsforcos(proj, ed, "", "My", resolver=lambda *_a: (s, r, combs, []), em_segundo_plano=False)
+    return proj, ed, p, b, s, r, combs
+
+
+def _janela(qtbot, resolver=None):
+    from estructo_ui.janelas.visualizador_esforcos import VisualizadorEsforcos
+    proj, ed, p, b, s, r, combs = _portico_resolvido()
+    j = VisualizadorEsforcos(proj, ed, "", "My", resolver=resolver or (lambda *_a: (s, r, combs, [])),
+                             em_segundo_plano=False)
     qtbot.addWidget(j)
     return j, p, b
 
@@ -391,3 +398,35 @@ def test_transparencia_do_modelo_3d_vale_em_todo_o_deslizante(qtbot):
     for v in (s.minimum(), 50, s.maximum() - 1, s.maximum()):
         s.setValue(v)
         assert j.vista.cena.opacidade_solido == pytest.approx(1.0 - v / 100.0)
+# --- VE.14: resultados guardados fora das coletas de ciclos --------------------------------------------------------
+def test_modelo_resolvido_e_arvore_sem_ciclos():
+    """Oráculo: o próprio coletor do Python. Soltos, o modelo resolvido (snapshot, resultados dos casos, combinações) e
+    o avaliador que a janela guarda com ele saem inteiros pela contagem de referências: a coleta completa seguinte
+    não acha nenhum objeto em ciclo. É o que permite congelá-los sem prender lixo (VE.14)."""
+    import gc
+    automatica = gc.isenabled()
+    gc.collect()
+    gc.disable()
+    try:
+        _proj, _ed, _p, _b, s, r, combs = _portico_resolvido()
+        dados = (s, r, combs, [], ve.avaliador(s, r))
+        del s, r, combs, _proj, _ed, _p, _b
+        gc.collect()                       # o lixo da montagem (não do resultado) sai aqui
+        del dados
+        assert gc.collect() == 0
+    finally:
+        if automatica:
+            gc.enable()
+
+
+def test_carregar_marca_o_congelamento_so_quando_resolve(qtbot, monkeypatch):
+    """VE.14: cada modelo resolvido pela janela pede o congelamento (depois da próxima coleta completa); voltar a um
+    modelo já guardado não pede de novo."""
+    from estructo_ui import coleta_lixo
+    pedidos: list[int] = []
+    monkeypatch.setattr(coleta_lixo, "congelar_resultados", lambda: pedidos.append(1) or True)
+    j, _p, _b = _janela(qtbot)
+    n = len(pedidos)
+    assert n >= 1
+    j.carregar()                           # mesmo modelo, guardado: nada novo
+    assert len(pedidos) == n

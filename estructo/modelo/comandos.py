@@ -210,8 +210,9 @@ def localizar(edificio, ident: str) -> tuple[str, str, int, Any]:
 
 
 def _copiar_campos(destino: Any, origem: Any) -> None:
+    copia = el.copia_do_campo            # IU.F149: os dados do TQS pelo pickle
     for f in fields(origem):
-        setattr(destino, f.name, copy.deepcopy(getattr(origem, f.name)))
+        setattr(destino, f.name, copia(f.name, getattr(origem, f.name)))
 
 
 def aplicar(edificio, dif: Diferenca) -> None:
@@ -2482,7 +2483,20 @@ def _estado(edificio, ident: str):
         obj = localizar(edificio, ident)[3]
     except ComandoRecusado:
         return None
-    return {f.name: copy.deepcopy(getattr(obj, f.name)) for f in fields(obj) if f.name != "revisao"}
+    copia = el.copia_do_campo            # IU.F149: os dados do TQS pelo pickle
+    return {f.name: copia(f.name, getattr(obj, f.name)) for f in fields(obj) if f.name != "revisao"}
+
+
+def _estado_sem_copia(edificio, ident: str):
+    """IU.F149: o `_estado` de antes do comando, com os próprios valores dos campos, sem cópia. Vale pela mesma regra do
+    `_instantaneo` (o rollback): `aplicar` troca os valores com setattr e nunca muda um valor por dentro; o elemento
+    alterado recebe cópias novas em todos os campos e o apagado sai das listas, então os valores lidos aqui ficam como
+    estavam. Era metade das cópias do J.22 (a nervurada inteira e os dados do TQS de cada viga, a cada Delete)."""
+    try:
+        obj = localizar(edificio, ident)[3]
+    except ComandoRecusado:
+        return None
+    return {f.name: getattr(obj, f.name) for f in fields(obj) if f.name != "revisao"}
 
 
 def _ids_da(dif: Diferenca) -> list[str]:
@@ -2601,7 +2615,7 @@ class Historico:
         for e in (*dif.alterados, *dif.apagados):      # diferença obsoleta: recusa antes de mexer
             localizar(edificio, e.id)
         instantaneo = _instantaneo(edificio, dif)
-        estado_antes = {i: _estado(edificio, i) for i in _ids_da(dif)}
+        estado_antes = {i: _estado_sem_copia(edificio, i) for i in _ids_da(dif)}
         docs = mexe_em_documento(dif)
         if docs:
             self.geracao_documentos += 1
@@ -2618,7 +2632,8 @@ class Historico:
             completa = completar_cotas(edificio, completa)  # G.17c: cota automática editada trava; apagada fica lembrada
             for e in completa.alterados:                    # J.22: o estado de antes do que a propagação mexeu
                 if e.id not in estado_antes:
-                    estado_antes[e.id] = {f.name: copy.deepcopy(getattr(e.antes, f.name)) for f in fields(e.antes)
+                    # IU.F149: o «antes» da diferença é só lido (`aplicar` copia dele): os próprios valores
+                    estado_antes[e.id] = {f.name: getattr(e.antes, f.name) for f in fields(e.antes)
                                           if f.name != "revisao"}
             dif = completa
             t0 = time.perf_counter()

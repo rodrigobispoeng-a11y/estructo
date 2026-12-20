@@ -1218,18 +1218,11 @@ class DesenhoPlantaMixin:
             """Pedido de 23/11/2026 10h23: a seção rebatida é uma peça só. Cada parte (viga, laje) é preenchida sem
             borda, e a borda é o contorno da união, em 1 px: some a linha no encontro da laje com a viga. `abertas`:
             os segmentos (p, q) das pontas cortadas da laje, que ficam sem a linha (10/12/2026)."""
-            uniao = QPainterPath()
             for pontos in contornos:
                 poligono(pontos, sem_borda, True, "corte", corte_id, cinza_secao)
-                parte = QPainterPath()
-                parte.addPolygon(QPolygonF([QPointF(*q) for q in pontos]))
-                parte.closeSubpath()
-                uniao = uniao.united(parte)
-            if uniao.isEmpty():
+            borda = self._borda_da_secao_rebatida(contornos, abertas)
+            if borda is None:
                 return
-            borda = uniao.simplified()
-            if abertas:
-                borda = sem_os_trechos(borda, abertas)
             item = _ItemTraco(borda) if abertas else QGraphicsPathItem(borda)
             item.setPen(fina)
             item.setZValue(Z["Pilar"] + 0.21)
@@ -1257,11 +1250,14 @@ class DesenhoPlantaMixin:
             self.cena.addItem(t)
             self.itens_corte.append((t, None, t.brush()))
 
+        prismas = None
         for corte in list(pav.cortes) + list(self.edificio.cortes):
             a, b = tuple(corte.a), tuple(corte.b)
             angulo = self.angulo_de_leitura(a, b)       # textos giram com o corte (Eng. Rodrigo, 09/11/2026 20h53)
+            if corte.tipo != "edificio" and prismas is None:
+                prismas = cr.prismas_do_pavimento(self.edificio, pav.id)    # IU.F156: uma vez para todos os cortes
             secoes = ([] if corte.tipo == "edificio"          # corte do edifício: só a linha e a letra na planta
-                      else cr.secoes_do_pavimento(self.edificio, pav.id, a, b, corte.tipo))
+                      else cr.secoes_do_pavimento(self.edificio, pav.id, a, b, corte.tipo, prismas=prismas))
             if corte.tipo == "completo" and secoes:
                 # alinhado com a planta e paralelo à linha de corte, do lado oposto ao da vista (Eng. Rodrigo)
                 cantos = [(caixa.left(), caixa.top()), (caixa.right(), caixa.top()),
@@ -1410,6 +1406,38 @@ class DesenhoPlantaMixin:
                 self.itens_corte.append((tri, QPen(fina_tri), tri.brush()))
                 texto(corte.titulo, em(fora(sc["letra"]), sc["folga_letra"] + sc["texto"] / 2), sc["texto"], corte.id,
                       "titulo_corte", angulo=angulo)
+
+    # IU.F156 (20/12/2026, cortar os tempos do modelador): a borda de cada seção rebatida (a união das partes, sem as
+    # pontas abertas) guardada pelos pontos que a fazem. A união do Qt custa ~0,4 ms por corte, e a planta refaz todos os
+    # cortes a cada comando (13 no TÉRREO da OBRA-7 importada do TQS). O mesmo caminho: a conta é a mesma, dos mesmos
+    # pontos; o item copia o caminho.
+    _bordas_guardadas: dict | None = None
+    LIMITE_BORDAS_GUARDADAS = 512
+
+    def _borda_da_secao_rebatida(self, contornos, abertas) -> QPainterPath | None:
+        chave = (tuple(tuple((float(q[0]), float(q[1])) for q in pontos) for pontos in contornos),
+                 tuple((tuple(map(float, p)), tuple(map(float, q))) for p, q in abertas))
+        guardadas = self._bordas_guardadas
+        if guardadas is None:
+            guardadas = self._bordas_guardadas = {}
+        if chave in guardadas:
+            return guardadas[chave]
+        uniao = QPainterPath()
+        for pontos in contornos:
+            parte = QPainterPath()
+            parte.addPolygon(QPolygonF([QPointF(*q) for q in pontos]))
+            parte.closeSubpath()
+            uniao = uniao.united(parte)
+        if uniao.isEmpty():
+            borda = None
+        else:
+            borda = uniao.simplified()
+            if abertas:
+                borda = sem_os_trechos(borda, abertas)
+        if len(guardadas) >= self.LIMITE_BORDAS_GUARDADAS:
+            guardadas.clear()
+        guardadas[chave] = borda
+        return borda
 
     @staticmethod
     def angulo_de_leitura(a, b) -> float:

@@ -21,8 +21,11 @@ def _refeito(ed, pav_id, a, b, tipo):
 
 
 def _confere(ed, pav):
+    prismas = cr.prismas_do_pavimento(ed, pav.id)       # IU.F156: uma vez para todos os cortes, como a planta faz
     for a, b, tipo in CORTES:
-        assert cr.secoes_do_pavimento(ed, pav.id, a, b, tipo) == _refeito(ed, pav.id, a, b, tipo)
+        refeito = _refeito(ed, pav.id, a, b, tipo)
+        assert cr.secoes_do_pavimento(ed, pav.id, a, b, tipo) == refeito
+        assert cr.secoes_do_pavimento(ed, pav.id, a, b, tipo, prismas=prismas) == refeito
 
 
 def test_cortes_guardados_iguais_aos_refeitos_depois_de_cada_mudanca():

@@ -1160,6 +1160,11 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                 # do contorno do TQS (1 cm) e o SX deixa
                 lados = [nums[_F_SY] * CM_LDF, sx]
             disf = nums[_F_DISF] * CM_LDF
+            # D-2365 (obra-padrão, B4: 6 estacas no formato 0, SX 90, SY 170, DisF 30 no 240 × 230): no formato 0 o SY é o
+            # espaçamento na outra direção das filas; o arranjo em filas com o y × SY/SX entra como candidato (vale o
+            # que fecha com a DisF; no empate, ele), antes ficava com SX nas duas
+            ky = (nums[_F_SY] / nums[_F_SX] if int(nums[_F_FORMA]) == 0 and len(nums) > _F_SY and nums[_F_SY] > 0
+                  and nums[_F_SX] > 0 and abs(nums[_F_SY] - nums[_F_SX]) > 1e-6 else 1.0)
             emb = nums[_F_EMB] * CM_LDF if len(nums) > _F_EMB else 0.05
             comp = nums[_F_COMP] * CM_LDF if len(nums) > _F_COMP and nums[_F_COMP] > 0 else None
             if n < 1 or d <= 0 or n not in ar.CATALOGO:
@@ -1198,8 +1203,10 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                         # as estacas de canto (SX 212, SY 106 = metade, DisF 49 no 310 × 310: cantos a ±106); o
                         # catálogo usa o do centro ao canto (cantos a ±lado/√2). Vale o que fecha com a DisF
                         fatores.append(lado / (math.sqrt(2.0) * d))
-                    for fator in fatores:
-                        pts = arr.coordenadas(d, fator)
+                    variantes = [(fator, arr.coordenadas(d, fator)) for fator in fatores]
+                    if arr.tipo == ar.FILAS and ky != 1.0:     # 1º: no empate de folga vence o que usa o SY
+                        variantes.insert(0, (fatores[0], [(x, y * ky) for x, y in arr.coordenadas(d, fatores[0])]))
+                    for fator, pts in variantes:
                         for a in candidatos:
                             c, s = math.cos(a), math.sin(a)
                             rod = [(c * x - s * y, s * x + c * y) for x, y in pts]

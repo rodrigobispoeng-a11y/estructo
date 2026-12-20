@@ -147,7 +147,9 @@ def calcular_com_apertada(areas: dict) -> tuple[list[PlacarGrandeza], list[ForaD
             item = ForaDaMeta(g, area, nome, ln.vao, f"{ln.grupo}: {ln.grandeza} ({ln.unidade})".replace(" ()", ""),
                               float(ln.tqs), float(ln.estructo), dr)
             (fora if dr > METAS[g] + 1e-12 else fora_ap).append(item)
-    ordem = lambda x: (GRANDEZAS.index(x.grandeza), -x.diferenca)  # noqa: E731
+    def ordem(x: ForaDaMeta) -> tuple[int, float]:
+        return GRANDEZAS.index(x.grandeza), -x.diferenca
+
     fora.sort(key=ordem)
     fora_ap.sort(key=ordem)
     return list(placar.values()), fora, fora_ap

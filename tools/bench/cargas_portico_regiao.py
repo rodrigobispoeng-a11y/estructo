@@ -22,7 +22,8 @@ TF = 9.80665
 
 
 def ler_por(caminho: str, caso: int):
-    linhas = open(caminho, encoding="latin-1").read().splitlines()
+    with open(caminho, encoding="latin-1") as fh:
+        linhas = fh.read().splitlines()
     nos, barras = {}, {}
     i = 0
     while i < len(linhas):
@@ -92,7 +93,8 @@ def ler_por(caminho: str, caso: int):
 
 
 def ler_estructo(caminho: str, caso: str):
-    d = pickle.load(open(caminho, "rb"))
+    with open(caminho, "rb") as fh:
+        d = pickle.load(fh)
     s = d["snap"]
     nos = {n.id: (n.x, n.y, n.z) for n in s.nos}
     barras = {b.id: (nos[b.no_i], nos[b.no_j]) for b in s.barras}

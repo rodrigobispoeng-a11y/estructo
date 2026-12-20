@@ -86,3 +86,40 @@ def test_importacao_le_a_linha_do_nervura_dat(tmp_path):
     r = ler_criterios_modelo(tmp_path)
     assert r.valores["grelha_nervurada_plastifica_extremos"] == (1.0, "NERVURA.DAT")
     assert "grelha_ponta_plastificada_pilar_g11" not in r.valores    # a linha do LAJEPLAN.DAT é outra
+
+
+def _nervura_dat(tmp_path, chave: str, divisor: str):
+    linhas = [("1", "(0) Nao plastifica (1) plast s/ pilares no meio da laje"),
+              ("100.00", "Comprimento maximo de barra (cm)"),
+              (chave, "(0) Padrão (1) Divisor especial plast laje treliçada"),
+              (divisor, "Divisor especial plast laje treliçada")]
+    (tmp_path / "NERVURA.DAT").write_bytes("".join(f"{v:>10}\t\t{d}\r\n" for v, d in linhas).encode("cp1252"))
+
+
+def test_importacao_le_o_divisor_especial_da_trelicada(tmp_path):
+    """VI.11z33 (D-2361): as duas últimas linhas do NERVURA.DAT dão o divisor da ponta da treliçada (vigota e faixa
+    de borda); 1 e 150 → os dois critérios com 150."""
+    from estructo.tqs.criterios_pasta import ler_criterios_modelo
+    _nervura_dat(tmp_path, "1", "150.00")
+    r = ler_criterios_modelo(tmp_path)
+    assert r.valores["grelha_divisor_plastificacao_trelicada"] == (150.0, "NERVURA.DAT")
+    assert r.valores["grelha_divisor_plastificacao_borda_trelicada"] == (150.0, "NERVURA.DAT")
+    assert r.avisos == []
+
+
+def test_divisor_padrao_da_trelicada_fica_o_do_estructo_com_aviso(tmp_path):
+    """Chave 0 («Padrão»): o divisor que o TQS usa não foi medido; nada importado, um aviso."""
+    from estructo.tqs.criterios_pasta import ler_criterios_modelo
+    _nervura_dat(tmp_path, "0", "150.00")
+    r = ler_criterios_modelo(tmp_path)
+    assert "grelha_divisor_plastificacao_trelicada" not in r.valores
+    assert "grelha_divisor_plastificacao_borda_trelicada" not in r.valores
+    assert any("D-2361" in a for a in r.avisos)
+
+
+def test_divisor_da_trelicada_fora_do_intervalo(tmp_path):
+    from estructo.tqs.criterios_pasta import ler_criterios_modelo
+    _nervura_dat(tmp_path, "1", "5000.00")
+    r = ler_criterios_modelo(tmp_path)
+    assert "grelha_divisor_plastificacao_trelicada" not in r.valores
+    assert any("fora do intervalo" in a for a in r.avisos)

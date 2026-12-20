@@ -1,6 +1,6 @@
 """Perfil de UM comando que abre uma janela, dentro da janela principal com a obra aberta no modelador (frente JA,
 19/12/2026): o `exec`/`show` da janela vira «mostrar, uma volta de eventos, fechar», medido sem perfilador (P50) e,
-com PERFIL=1, um cProfile da última vez (próprio e cumulativo). Complementa `perfil_janela.py` (janela solta), que
+com PERFIL=1, um cProfile da última vez (próprio e cumulativo; PERFIL=1a: da 1ª). Complementa `perfil_janela.py` (janela solta), que
 não vê o custo de montar a janela sobre a principal (folha de estilos, pai, sinais do projeto).
 
 Uso: xvfb-run -a python perfil_comando_janela.py <raiz> <obra.estr> <id do comando> [n=5]
@@ -68,13 +68,15 @@ if __name__ == "__main__":
         C.__init__ = init_medido
     tempos = []
     for k in range(N):
-        perfil = cProfile.Profile() if os.environ.get("PERFIL") and k == N - 1 else None
+        k_perfil = 0 if os.environ.get("PERFIL") == "1a" else N - 1    # JA.19: PERFIL=1a perfila a 1ª abertura
+        perfil = cProfile.Profile() if os.environ.get("PERFIL") and k == k_perfil else None
         t = time.perf_counter()
         if perfil:
             perfil.enable()
         janela.registro.executar(IDENT)
         if perfil:
             perfil.disable()
+            perfil_feito = perfil
         tempos.append((time.perf_counter() - t) * 1000)
         bombear(400)
         if os.environ.get("WIDGETS"):              # quantos widgets vivos depois de cada abertura (vazamento)
@@ -86,6 +88,6 @@ if __name__ == "__main__":
         print(f"  construtor {os.environ['CLASSE']}: P50 {sorted(construtor)[len(construtor) // 2]:.0f} ms "
               f"(todas {[round(x) for x in construtor]})")
     if os.environ.get("PERFIL"):
-        st = pstats.Stats(perfil)
+        st = pstats.Stats(perfil_feito)
         st.sort_stats("tottime").print_stats(25)
         st.sort_stats("cumulative").print_stats(45)

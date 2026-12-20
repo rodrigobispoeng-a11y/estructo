@@ -13,7 +13,7 @@ if __name__ == "__main__":
     os.chdir(raiz)
     os.makedirs(saida, exist_ok=True)
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtCore import Qt
     from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QTransform
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])

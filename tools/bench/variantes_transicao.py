@@ -25,11 +25,15 @@ Variantes (EST-OP-TRV-<n>):
   todos os da obra-padrão;
 - 17 base com sapatas isoladas no lugar dos blocos (a obra-padrão, que processa, tem sapatas sob os pilares de borda);
 - 22 como a 4 e a 16 juntas: P3 e P8 retangulares e seção única por pilar;
-- 23 como a 22, sem o Ático, em modelo IV e com sapatas (o mais perto da obra-padrão que o modelo chega).
+- 23 como a 22, sem o Ático, em modelo IV e com sapatas (o mais perto da obra-padrão que o modelo chega);
+- 24 base com a V1 da Transição de 20 cm de largura (o P2 e o P4, de 25 cm em y, passam a sair da viga, como o P2 da
+  TRC-1, que processa; na base o pilar fica todo dentro da largura de 30 cm da V1);
+- 25 base com P2 e P4 de 40 cm em y (mais largos que a V1 de 30 cm).
 
 Controles a partir da obra-padrão (EST-OP-TRC-<n>), para chegar à parada pelo outro lado:
 - 1 o P2 (borda, x = 5, sobre a V1 e no cruzamento com a V6) nasce na V1 da Transição, sem a sapata;
-- 2 o P8 (interno, x = 10, no cruzamento da V5 com a V7) nasce na V5 da Transição, sem o bloco.
+- 2 o P8 (interno, x = 10, no cruzamento da V5 com a V7) nasce na V5 da Transição, sem o bloco;
+- 3 como a 1, com a V1 da Transição de 30 cm de largura (o P2, de 25 cm em y, fica dentro da viga).
 
 Uso: python -m tools.bench.variantes_transicao <pasta> [variantes...]   (n ou Cn; padrão: todas, mais as altas)
 """
@@ -123,6 +127,12 @@ def _variante(n: int):
         e.pilares = [p for p in e.pilares if p.nasce_em != "Laje"]
         e.pavimentos.remove(pav["Ático"])
         e.modelo_estrutural = "IV"
+    if n == 24:
+        next(v for v in pav["Transição"].vigas if v.nome == "V1").b = 0.20
+    if n == 25:
+        for nome in ("P2", "P4"):
+            for lc in pil[nome].lances:
+                lc.h = 0.40
     if n in (7, 8):
         for nome in ("P2", "P4"):
             for lc in pil[nome].lances:
@@ -146,7 +156,9 @@ def _controle(n: int):
     e = proj.edificios[0]
     e.nome = f"OP TRC {n}"
     pav = {p.nome: p for p in e.pavimentos}
-    p = next(p for p in e.pilares if p.nome == {1: "P2", 2: "P8"}[n])
+    p = next(p for p in e.pilares if p.nome == {1: "P2", 2: "P8", 3: "P2"}[n])
+    if n == 3:
+        next(v for v in pav["Transição"].vigas if v.nome == "V1").b = 0.30
     p.nasce_pavimento_id, p.nasce_em = pav["Transição"].id, "Viga"
     sincronizar_lances(e, p)
     fund = pav["Fundação"]
@@ -160,7 +172,7 @@ def main(argv: list[str]) -> int:
     from tools.obra_padrao_trans_tqs import projeto_transicao
     from tools.tqs_ponte.rodada_pb8 import _gravar_ida
     pasta = Path(argv[1])
-    pedidas = argv[2:] or [str(n) for n in (*range(18), 22, 23)] + ["C1", "C2"]
+    pedidas = argv[2:] or [str(n) for n in (*range(18), 22, 23, 24, 25)] + ["C1", "C2", "C3"]
     for a in pedidas:
         if a.upper().startswith("C"):
             _gravar_ida(_controle(int(a[1:])), pasta / f"EST-OP-TRC-{a[1:]}")

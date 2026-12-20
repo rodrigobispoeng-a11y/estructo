@@ -298,13 +298,34 @@ class JanelaSecaoObliqua(QDialog):
         self._caixa_direita = QVBoxLayout(self.direita)
         self._caixa_direita.setContentsMargins(0, 0, 0, 0)
         self.abas.addTab(self.direita, "∧  ELU — Curva resistente e 3D")
-        self.abas.addTab(self._painel_nm1r(perfil), "⌒  ELU — Diagrama N, M, 1/r")
-        self.abas.addTab(self._painel_servico(perfil), "▤  ELS — Tensões nas armaduras")
+        # JA.29 (20/12/2026): as abas N, M, 1/r (pyqtgraph) e ELS nascem vazias e são montadas na 1ª vez que aparecem
+        # (no notebook, ~0,25 s da 1ª abertura iam nelas); `diagrama` e `servico` ficam None até lá, como antes
+        self.diagrama = None
+        self.servico = None
+        self._paineis_adiados: dict[int, object] = {}
+        for indice, (montar, titulo) in enumerate(((self._painel_nm1r, "⌒  ELU — Diagrama N, M, 1/r"),
+                                                   (self._painel_servico, "▤  ELS — Tensões nas armaduras")), start=1):
+            pagina = QWidget()
+            caixa_pagina = QVBoxLayout(pagina)
+            caixa_pagina.setContentsMargins(0, 0, 0, 0)
+            self.abas.addTab(pagina, titulo)
+            self._paineis_adiados[indice] = (montar, caixa_pagina)
+        self.abas.currentChanged.connect(self._montar_aba)      # antes das contas das abas, que leem os widgets
         self.abas.currentChanged.connect(lambda _i: self.atualizar_servico())
         self.abas.currentChanged.connect(lambda _i: self.atualizar_nm1r())
         self.resize(1500, 900)
         ajustar_tabelas(self)
         self.recalcular()                        # o visualizador vem pelo temporizador (a superfície leva um tempo)
+
+    def _montar_aba(self, indice: int) -> None:
+        """JA.29: monta o painel da aba na 1ª vez que ela aparece."""
+        adiado = self._paineis_adiados.pop(indice, None)
+        if adiado is None:
+            return
+        montar, caixa = adiado
+        painel = montar(self._perfil)
+        caixa.addWidget(painel)
+        ajustar_tabelas(painel)
 
     # --- U.12f2: diagrama N, M, 1/r --------------------------------------------------------------------------------
     def _painel_nm1r(self, perfil) -> QWidget:
@@ -344,13 +365,13 @@ class JanelaSecaoObliqua(QDialog):
         nota.setWordWrap(True)
         pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         col.addWidget(nota)
-        self.diagrama = None
         return w
 
     def atualizar_nm1r(self) -> None:
         """Refaz o diagrama N, M, 1/r (só com a aba à vista; a conta leva um instante)."""
         if not hasattr(self, "abas") or self.abas.currentIndex() != 1:
             return
+        self._montar_aba(1)
         import pyqtgraph as pg
         g = self.grafico_nm1r
         g.clear()
@@ -474,13 +495,13 @@ class JanelaSecaoObliqua(QDialog):
         nota.setWordWrap(True)
         pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         col.addWidget(nota)
-        self.servico = None
         return w
 
     def atualizar_servico(self) -> None:
         """Refaz as tensões em serviço (só com a aba à vista)."""
-        if not hasattr(self, "tabela_servico") or self.abas.currentIndex() != 2:
+        if not hasattr(self, "abas") or self.abas.currentIndex() != 2:
             return
+        self._montar_aba(2)
         from dataclasses import replace
 
         from estructo.pilares import vista as vp

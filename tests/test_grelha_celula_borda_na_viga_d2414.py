@@ -13,6 +13,11 @@ Caso montado à mão (oráculo pela geometria): a laje do teste da D-1941 (vigas
 de borda de baixo em (1,625; 0,325)), com a V1 de 0,70 (face y = 0,35): o centro 0,325 da célula de borda cai dentro
 da V1. Sem a linha x = 1,625 abaixo da fôrma (y < 0,65); a de cima (1,30 a 2,60, célula de dentro) fica. Com a V1 de
 0,20 (face 0,10, teste da D-1941) a linha de baixo fica; com o critério desligado também.
+
+A linha da faixa maciça de borda ao lado dessas células também segue o retângulo da faixa: na L9 a y = 0,261 e a
+x = 19,739 são a seção 23 do .GRE (retângulo 0,372 × 0,30), e com as células o Estructo dava a T da nervura. No caso
+montado, a linha da faixa de baixo (entre a face da V1, 0,35, e a primeira fileira de fôrmas) fica em y = 0,5175:
+retangular com o critério, T da nervura sem ele.
 """
 import pytest
 
@@ -52,3 +57,10 @@ def test_celula_de_borda_fora_da_viga_guarda_a_linha():
 def test_com_o_criterio_desligado_a_linha_fica():
     s = _com_v1_larga(("grelha_nervurada_celula_borda_sem_linha", 0.0))
     assert [b for b in _barras(s, "y", 1.625) if b[0] < 0.6]
+
+
+def test_faixa_de_borda_ao_lado_da_celula_retangular():
+    ligado = _barras(_com_v1_larga(), "x", 0.5175)
+    assert ligado and all(b[3] == "Retangular" for b in ligado)
+    desligado = _barras(_com_v1_larga(("grelha_nervurada_celula_borda_sem_linha", 0.0)), "x", 0.5175)
+    assert desligado and all(b[3] == "T_nervura" for b in desligado)

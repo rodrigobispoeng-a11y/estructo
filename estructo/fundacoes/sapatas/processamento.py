@@ -140,6 +140,17 @@ def modelo_contato(projeto, edificio, sapata=None) -> str:
                              elemento=getattr(sapata, "id", None)).valor)
 
 
+def flexao_tqs(projeto, edificio, sapata=None) -> tuple[bool, bool]:
+    """D-2366: (critério `sapatas_s1_recua_colar`, critério `sapatas_flexao_pressao_bruta`) da sapata."""
+    from estructo.criterios import valor_efetivo
+    crit = getattr(projeto, "criterios", ()) or ()
+
+    def v(chave):
+        return bool(valor_efetivo(chave, crit, edificio.norma, edificio=edificio.id,
+                                  elemento=getattr(sapata, "id", None)).valor)
+    return v("sapatas_s1_recua_colar"), v("sapatas_flexao_pressao_bruta")
+
+
 def combinacoes_das_sapatas(edificio, snap, resultados, combs, segunda_ordem: dict | None = None, vtn=None,
                             avisos: list | None = None, enrijecido=None, projeto=None) -> dict[str, list]:
     """{id da sapata: [CombinacaoSapata]} com as reações das bases dos pilares que nascem em cada sapata, nas
@@ -297,14 +308,14 @@ def _iniciar_processo(projeto) -> None:
 
 
 def _sapata_no_processo(edificio_id, pavimento_id, sapata_id, combinacoes, gc, gr, bitolas, modelo_contato=None,
-                        phi_pilar_mm=None):
+                        phi_pilar_mm=None, flexao_tqs=(False, False)):
     """PG.4: uma sapata isolada num processo de trabalho, a mesma chamada do serial."""
     from estructo.fundacoes.sapatas import calculo as sk
     edificio = next(e for e in _PROJETO_DO_PROCESSO.edificios if e.id == edificio_id)
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     s = next(x for x in pav.sapatas if x.id == sapata_id)
     return sk.calcular_sapata(edificio, pavimento_id, s, combinacoes, gc, gr, pelo_motor=True, bitolas=bitolas,
-                              modelo_contato=modelo_contato, phi_pilar_mm=phi_pilar_mm)
+                              modelo_contato=modelo_contato, phi_pilar_mm=phi_pilar_mm, flexao_tqs=flexao_tqs)
 
 
 def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1) -> ProcessamentoSapatas:
@@ -345,14 +356,15 @@ def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1)
             if item.combinacoes:
                 gc, gr = gamas(projeto, edificio, s)
                 mc = modelo_contato(projeto, edificio, s)
+                ft = flexao_tqs(projeto, edificio, s)
                 phi_p = bitola_do_arranque(pilares, s.pilares if isinstance(s.pilares, list) else [])
                 if processos > 1:
                     tarefas.append((item, (edificio.id, pav.id, s.id, item.combinacoes, gc, gr, disponiveis, mc,
-                                            phi_p)))
+                                            phi_p, ft)))
                 else:
                     item.resultado = sk.calcular_sapata(edificio, pav.id, s, item.combinacoes, gc, gr,
                                                         pelo_motor=True, bitolas=disponiveis, modelo_contato=mc,
-                                                        phi_pilar_mm=phi_p)
+                                                        phi_pilar_mm=phi_p, flexao_tqs=ft)
             else:
                 avisos.append(f"{s.nome}: nenhum pilar com base nesta sapata no pórtico")
             sapatas[s.id] = item
@@ -390,11 +402,11 @@ def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1)
 
 def _sapata_serial(edificio, args):
     from estructo.fundacoes.sapatas import calculo as sk
-    _eid, pav_id, sid, combs, gc, gr, bitolas, mc, phi_p = args
+    _eid, pav_id, sid, combs, gc, gr, bitolas, mc, phi_p, ft = args
     pav = next(p for p in edificio.pavimentos if p.id == pav_id)
     s = next(x for x in pav.sapatas if x.id == sid)
     return sk.calcular_sapata(edificio, pav_id, s, combs, gc, gr, pelo_motor=True, bitolas=bitolas, modelo_contato=mc,
-                              phi_pilar_mm=phi_p)
+                              phi_pilar_mm=phi_p, flexao_tqs=ft)
 
 
 def _em_paralelo(projeto, tarefas, processos: int) -> None:

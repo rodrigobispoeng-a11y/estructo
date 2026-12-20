@@ -395,6 +395,19 @@ def esforcos_corte(campo, cargas, eixo, s, lado, B, L):
     return V, M
 
 
+def momento_do_peso(campo, eixo, s, lado, B, L):
+    """Momento no corte s do peso próprio (e reaterro) que `esforcos_corte` desconta da reação do solo, pela mesma parte
+    do lado `lado`. Somado ao momento de `esforcos_corte`, dá a flexão com a pressão bruta no solo (critério de projeto
+    do TQS, DIMSAP.LST: o peso da sapata não é descontado; D-2366)."""
+    if eixo == 0:
+        reg = (s, B/2, -L/2, L/2) if lado > 0 else (-B/2, s, -L/2, L/2)
+        W, Wx, _ = campo.peso.retangulo(*reg)
+        return Wx-s*W if lado > 0 else s*W-Wx
+    reg = (-B/2, B/2, s, L/2) if lado > 0 else (-B/2, B/2, -L/2, s)
+    W, _, Wy = campo.peso.retangulo(*reg)
+    return Wy-s*W if lado > 0 else s*W-Wy
+
+
 # ---------------------------------------------------------------- flexão
 
 

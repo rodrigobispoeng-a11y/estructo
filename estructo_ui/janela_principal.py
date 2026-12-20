@@ -4839,7 +4839,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if chave is not None and chave == getattr(self, "_ultima_chave_arvore", None) \
                 and no.rowCount() == sum(1 for e in self.projeto.edificios if not self._e_variante(e)):
             return        # J.7: nada do que a árvore mostra mudou (editar a seção de um pilar): não remonta
+        anterior = getattr(self, "_ultima_chave_arvore", None)
         self._ultima_chave_arvore = chave
+        if chave is not None and anterior is not None and self._so_vigas_mudaram(anterior, chave, no):
+            return        # IU.F154: só as listas de vigas mudaram (apagar, criar, renomear viga): troca só essas pastas
         selecionados = [self.modelo_arvore.itemFromIndex(i).data()
                         for i in self.arvore.selectionModel().selectedIndexes()
                         if self._dentro_de(self.modelo_arvore.itemFromIndex(i), no)]
@@ -4941,6 +4944,61 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.arvore.expand(self._pasta_pavimentos(edificio).index())
         if selecionados:                   # a seleção sobrevive à remontagem (inspector aberto)
             self._selecionar_por_dados(no, selecionados)
+
+    # posição da lista de vigas na chave de cada pavimento (`_chave_arvore`)
+    _VIGAS_NA_CHAVE = 4
+
+    def _so_vigas_mudaram(self, anterior, chave, no) -> bool:
+        """IU.F154 (20/12/2026): se de uma chave da árvore para a outra só mudaram listas de vigas de pavimentos, refaz
+        só a pasta «Vigas» desses pavimentos (com a seleção que estava nela) e devolve True; senão False, e a árvore é
+        remontada inteira. Apagar uma viga remontava a árvore toda (~8 ms no LAZER da OBRA-7, nuvem), e a remontagem
+        ainda fechava os pavimentos abertos."""
+        k = self._VIGAS_NA_CHAVE
+        if len(anterior) != len(chave) or anterior[0] != chave[0] \
+                or no.rowCount() != sum(1 for e in self.projeto.edificios if not self._e_variante(e)):
+            return False
+        mudaram = []
+        for e_ant, e_nov in zip(anterior[1:], chave[1:]):
+            if e_ant[:5] != e_nov[:5] or e_ant[6:] != e_nov[6:] or len(e_ant[5]) != len(e_nov[5]):
+                return False
+            for p_ant, p_nov in zip(e_ant[5], e_nov[5]):
+                if p_ant[:k] != p_nov[:k] or p_ant[k + 1:] != p_nov[k + 1:]:
+                    return False
+                if p_ant[k] != p_nov[k]:
+                    mudaram.append((e_nov[0], p_nov[0]))
+        grupos = self._grupos_de_vigas(no, set(mudaram))
+        if len(grupos) != len(mudaram):
+            return False
+        edificios = {e.id: e for e in self.projeto.edificios}
+        modelo_sel = self.arvore.selectionModel()
+        for (e_id, pav_id), item_g in grupos.items():
+            pav = next(p for p in edificios[e_id].pavimentos if p.id == pav_id)
+            selecionados = [item_g.child(i).data() for i in range(item_g.rowCount())
+                            if modelo_sel.isSelected(item_g.child(i).index())]
+            item_g.removeRows(0, item_g.rowCount())
+            for viga in pav.vigas:
+                filho = QStandardItem(icone("viga"), viga.nome or "(sem nome)")
+                filho.setData(("viga", e_id, pav_id, viga.id))
+                item_g.appendRow(filho)
+            if selecionados:
+                self._selecionar_por_dados(item_g, selecionados)
+        return True
+
+    @staticmethod
+    def _grupos_de_vigas(no, pedidos: set) -> dict:
+        """{(edifício, pavimento): pasta «Vigas»} dos pedidos; desce só por edifícios, variantes e pavimentos."""
+        achados, pilha = {}, [no.child(i) for i in range(no.rowCount())]
+        while pilha and len(achados) < len(pedidos):
+            item = pilha.pop()
+            dado = item.data()
+            if not isinstance(dado, tuple):
+                continue
+            if dado[0] == "grupo":
+                if dado[3] == "vigas" and (dado[1], dado[2]) in pedidos:
+                    achados[(dado[1], dado[2])] = item
+            elif dado[0] in ("edificio", "variantes", "pavimentos", "pavimento"):
+                pilha.extend(item.child(i) for i in range(item.rowCount()))
+        return achados
 
     def _chave_arvore(self):
         """Tudo o que `_atualizar_no_edificios` mostra (nomes, ids, ordem, rótulos de folhas e pendências); None sem

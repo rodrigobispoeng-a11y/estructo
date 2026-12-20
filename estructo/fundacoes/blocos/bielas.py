@@ -370,7 +370,7 @@ def _forca_equivalente(bloco: Bloco, carga: Carregamento, pid: str, e) -> float:
     return max(e.N, len(bloco.estacas) * rmax)
 
 
-def braco_tqs(bloco: Bloco, carga: Carregamento, d: float) -> tuple[float, float]:
+def braco_tqs(bloco: Bloco, carga: Carregamento, d: float, coef_d: float = 0.0) -> tuple[float, float]:
     """(x, z) do MBT do TQS (D-706, rodada da ponte de 30/11/2026 no TQS V26, critérios L112/L115/L116/L121/L123 do
     INB): o nó superior fica x/2 abaixo do topo, z = d − x/2, com x o menor valor (passo de 0,001 cm, até 0,5·h) em que
     a força do pilar, espraiada a 45° a partir da seção a × b e projetada na direção da biela, cabe na tensão limite do
@@ -380,7 +380,13 @@ def braco_tqs(bloco: Bloco, carga: Carregamento, d: float) -> tuple[float, float
 
     Com momento (Q.5k8, rodadas F0 a F2 da ponte de 30/11/2026): no lugar de Nd entra a força equivalente do TQS sem o
     peso próprio, FEq − PP = n·Rmáx, com Rmáx a maior reação de estaca do bloco rígido (`reacoes.rigido_6gl`) só com
-    os esforços desse pilar (N, cortantes e momentos). Sem momento, n·Rmáx = Nd."""
+    os esforços desse pilar (N, cortantes e momentos). Sem momento, n·Rmáx = Nd.
+
+    `coef_d` > 0 (D-2365, INB padrão do TQS, «Coef. redução de altura útil (COEFRED)» 0,90 do BLOCO.LST da obra-padrão):
+    z = coef_d·(h − altura da estaca no bloco − x/2) no lugar de d − x/2 (B1: 0,9·(60 − 5 − 10,1/2) = 44,96 cm, TQS
+    44,97)."""
+    def braco(x):
+        return coef_d * (bloco.altura - bloco.embutimento - x / 2) if coef_d > 0 else d - x / 2
     fcd = bloco.fck / 1.4 * 1000.0                                       # kPa
     lim = 0.85 * (1.0 - bloco.fck / 250.0) * fcd
     x_max = 0.5 * bloco.altura
@@ -397,13 +403,13 @@ def braco_tqs(bloco: Bloco, carga: Carregamento, d: float) -> tuple[float, float
                  for est in bloco.estacas), default=0.0)
         x = 0.0
         while x < x_max:
-            z = d - x / 2
+            z = braco(x)
             sen2 = math.sin(math.atan2(z, c)) ** 2 if c > 1e-9 else 1.0
             if n_eq / ((a + 2 * x) * (b + 2 * x) * sen2) <= lim:
                 break
             x += PASSO_X_TQS
         pior = max(pior, min(x, x_max))
-    return pior, d - pior / 2
+    return pior, braco(pior)
 
 
 def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: float = 0.85,

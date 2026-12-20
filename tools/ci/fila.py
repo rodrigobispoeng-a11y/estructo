@@ -101,6 +101,10 @@ class ErroApi(Exception):
 class Api:
     """Chamadas REST do GitHub usadas pela fila (urllib, sem dependências)."""
 
+    TENTATIVAS_LEITURA = 4
+    PAUSA_LEITURA = 5.0                         # segundos; 5, 10, 15 entre as tentativas
+    _abrir = staticmethod(urllib.request.urlopen)
+
     def __init__(self, token: str, repo: str, base_url: str = "https://api.github.com"):
         self.token, self.repo, self.base_url = token, repo, base_url
 
@@ -110,12 +114,23 @@ class Api:
         req = urllib.request.Request(url, data=dados, method=metodo, headers={
             "Authorization": f"Bearer {self.token}", "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "estructo-fila-ci"})
-        try:
-            with urllib.request.urlopen(req, timeout=60) as r:
-                texto = r.read().decode()
-                return json.loads(texto) if texto else {}
-        except urllib.error.HTTPError as e:
-            raise ErroApi(e.code, e.read().decode(errors="replace")) from None
+        # 20/12/2026: um 503 do GitHub ao ler os PRs abertos derrubou a fila depois de um lote verde (#1851/#1852, que
+        # foi refeito do zero). Leitura (GET) com falha passageira do servidor (5xx ou conexão) tenta de novo; escrita
+        # não, para nunca repetir um merge ou um rótulo.
+        tentativas = self.TENTATIVAS_LEITURA if metodo == "GET" else 1
+        for tentativa in range(tentativas):
+            ultima = tentativa + 1 >= tentativas
+            try:
+                with self._abrir(req, timeout=60) as r:
+                    texto = r.read().decode()
+                    return json.loads(texto) if texto else {}
+            except urllib.error.HTTPError as e:
+                if ultima or e.code < 500:
+                    raise ErroApi(e.code, e.read().decode(errors="replace")) from None
+            except urllib.error.URLError:
+                if ultima:
+                    raise
+            time.sleep(self.PAUSA_LEITURA * (tentativa + 1))
 
     # leitura
     def sha_main(self) -> str:

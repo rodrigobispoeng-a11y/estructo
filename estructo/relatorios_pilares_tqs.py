@@ -566,6 +566,29 @@ def angulo_local(pilar) -> int:
     return round(180.0 + math.degrees(getattr(pilar, "angulo", 0.0) or 0.0)) % 360
 
 
+def angulo_local_secao(pilar, secao) -> int:
+    """Ângulo (graus) do eixo y local da CARPIL pela seção da barra do pórtico. Retangular e circular: `angulo_local`
+    (180° + rotação). Poligonal (L, U, T e contorno livre; D-2380, hipótese pelas duas seções de referência): o TQS
+    usa o eixo principal (critério «Eixo local do pilar: Paralelo/principal») e o y local fica no eixo principal de
+    MAIOR inércia, 180° + a direção dele em planta, de 0 a 180° (obra-padrão no TQS V25: P1 em L de abas iguais
+    225ø, o eixo de simetria a 45°; P5 em U aberto para baixo 270ø, o eixo de simetria vertical; nos dois, a inércia
+    em torno do eixo de simetria é a maior). Inércia em torno do eixo a φ do y local, para o z local:
+    I(φ) = Iy·cos²φ + Iz·sen²φ − 2·Iyz·senφ·cosφ (Iy = ∫z²dA, Iz = ∫y²dA, Iyz = ∫yz dA; Gere e Goodno, *Mechanics of
+    Materials*, 8ª ed., 12.8, eixos rotacionados)."""
+    if secao is None or getattr(secao, "forma", "") != "Poligonal":
+        return angulo_local(pilar)
+
+    def inercia(f):
+        c, s = math.cos(f), math.sin(f)
+        return secao.iy * c * c + secao.iz * s * s - 2.0 * secao.iyz * s * c
+    th = secao.angulo_principal
+    f = th if inercia(th) >= inercia(th + math.pi / 2) - 1e-12 * (secao.iy + secao.iz) else th + math.pi / 2
+    phi = math.degrees((getattr(pilar, "angulo", 0.0) or 0.0) + f) % 180.0
+    if phi >= 179.5:
+        phi -= 180.0                     # a direção a 180° é a mesma a 0°: 180ø, não 0ø
+    return round(180.0 + phi) % 360
+
+
 def momentos_locais(mx: float, my: float, angulo_graus: float) -> tuple[float, float]:
     """(Mom Y, Mom Z) da CARPIL a partir de Mx e My globais (convenção do `EsforcoPilar`: ação do trecho de cima no de
     baixo). Eixos locais da barra: x ao longo do pilar, do topo (Ini) para a base (Fim), x = −Z; y em planta no ângulo
@@ -622,6 +645,7 @@ def dados_carpil(ctx, pavimento_id: str = "") -> tuple[list[LinhaCarpil], list[R
     piso_da_cota = {z: k for k, z in enumerate(topos, 1)}
     modelo = {p.id: p for p in getattr(ctx.edificio, "pilares", ())}
     nomes = {p.id: p.nome for p in modelo.values()}
+    secoes = {sc.id: sc for sc in snap.secoes}
 
     def xy(no):
         try:
@@ -637,9 +661,9 @@ def dados_carpil(ctx, pavimento_id: str = "") -> tuple[list[LinhaCarpil], list[R
     base_do_pilar = {}
     for pid in sorted(por_pilar, key=lambda p: chave_natural(nomes.get(p, p))):
         ls = sorted(por_pilar[pid], key=lambda t: snap.no(t[1][0].no_i).z, reverse=True)
-        ang = angulo_local(modelo.get(pid))
         base_do_pilar[pid] = ls[-1][1][0].no_i
         for lance, bs in ls:
+            ang = angulo_local_secao(modelo.get(pid), secoes.get(bs[-1].secao_id))
             topo, base = est.get((pid, lance, "topo")), est.get((pid, lance, "base"))
             if topo is None or base is None:
                 continue

@@ -30,7 +30,7 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QMenu, QScrollArea, QSizePolicy, QSlider, QSplitter,
-    QTableWidget, QTableWidgetItem, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+    QTableWidget, QTableWidgetItem, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QWidgetAction)
 
 from estructo import unidades as un
 from estructo.estilo3d import OPACIDADE_MINIMA
@@ -82,6 +82,18 @@ MODOS_MEDIR = {
     "Ângulo": ("Ângulo", "cota_angular", "Três cliques: o vértice e um ponto em cada lado."),
     "Inclinação": ("Inclinação", "inclinacao", "Dois cliques: Δz sobre a distância horizontal, em % e graus."),
 }
+
+
+class MenuFixo(QMenu):
+    """Menu de chaves que NÃO fecha ao marcar ou desmarcar um item (pedido do Eng. Rodrigo, 20/12/2026: desmarcar
+    vários itens de uma vez); item que não é chave (Marcar todos, Limpar…) fecha como num menu comum."""
+
+    def mouseReleaseEvent(self, evento) -> None:      # noqa: N802 (nome do Qt)
+        a = self.activeAction()
+        if a is not None and a.isEnabled() and a.isCheckable():
+            a.trigger()
+            return
+        super().mouseReleaseEvent(evento)
 
 
 def estilo_barra() -> str:
@@ -1396,10 +1408,13 @@ class VisualizadorEsforcos(QWidget):
         self.resultado.setVisible(False)
         for rotulo, chave in RESULTADOS:
             self.resultado.addItem(rotulo, chave)
+        self._rotulos_piso: list[QLabel] = []
         for rotulo, w in (("Modelo", self.modelo), ("Caso ou combinação", self.combinacao),
                           ("Piso inicial", self.piso_inicial), ("Piso final", self.piso_final)):
             r = QLabel(rotulo)
             r.setObjectName("rotuloRapido")
+            if rotulo.startswith("Piso"):
+                self._rotulos_piso.append(r)
             rapido.addWidget(r)
             rapido.addWidget(w)
         rapido.addStretch(1)
@@ -1415,14 +1430,18 @@ class VisualizadorEsforcos(QWidget):
         grupos.setSpacing(0)
         grupos.setContentsMargins(0, 0, 0, 0)
         self.titulos_grupos: list[str] = []
+        self._widgets_grupos: dict[str, tuple[QWidget, QFrame | None]] = {}
         for i, (titulo, conteudo) in enumerate(self._grupos()):
             self.titulos_grupos.append(titulo)
+            sep = None
             if i:
                 sep = QFrame()
                 sep.setObjectName("separadorGrupo")
                 sep.setFrameShape(QFrame.Shape.VLine)
                 grupos.addWidget(sep)
-            grupos.addWidget(self._grupo(titulo, conteudo))
+            w = self._grupo(titulo, conteudo)
+            grupos.addWidget(w)
+            self._widgets_grupos[titulo] = (w, sep)
         grupos.addStretch(1)
         faixa = QWidget()
         faixa.setLayout(grupos)
@@ -1491,6 +1510,9 @@ class VisualizadorEsforcos(QWidget):
         self.modelo.currentIndexChanged.connect(lambda _i: self.carregar())
         self.combinacao.currentIndexChanged.connect(lambda _i: self.redesenhar())
         self.resultado.currentIndexChanged.connect(lambda _i: self._resultado_mudou())
+        self.resultado.currentIndexChanged.connect(lambda _i: self._atualizar_contexto())
+        for a in (self.acao_flechas, self.acao_tensoes_solo, self.acao_recalques):
+            a.toggled.connect(lambda _v: self._atualizar_contexto())
         for c in (self.piso_inicial, self.piso_final):
             c.currentIndexChanged.connect(lambda _i: self.redesenhar())
         self.arvore.itemClicked.connect(lambda it, _c: self.escolher(it.data(0, Qt.ItemDataRole.UserRole) or ""))
@@ -1861,36 +1883,120 @@ class VisualizadorEsforcos(QWidget):
                                        marcavel=False)
         self.acao_mostrar.triggered.connect(self.mostrar_todos)
 
+    def _menu(self, texto: str, icone_nome: str | None, dica: str, secoes: list, nome: str = "",
+              todos: list | None = None) -> QToolButton:
+        """Botão com menu de chaves que fica aberto (`MenuFixo`); `secoes` = [(título ou "", [ações ou widgets])];
+        `todos` (ações) ganha «Marcar todos» e «Desmarcar todos» no fim."""
+        acao = self._acao(texto, icone_nome, dica, marcavel=False, nome=nome)
+        m = MenuFixo(self)
+        for i, (titulo, itens) in enumerate(secoes):
+            if i:
+                m.addSeparator()
+            if titulo:                            # título da seção (o addSection do Qt não mostra o texto no tema)
+                t = m.addAction(titulo)
+                t.setEnabled(False)
+                f = t.font()
+                f.setBold(True)
+                t.setFont(f)
+            for x in itens:
+                if isinstance(x, QAction):
+                    if x.isCheckable():           # a marca de ligado aparece no lugar do ícone
+                        x.setIconVisibleInMenu(False)
+                    m.addAction(x)
+                else:
+                    wa = QWidgetAction(m)
+                    wa.setDefaultWidget(x)
+                    m.addAction(wa)
+        if todos:
+            m.addSeparator()
+            for rot, valor in (("Marcar todos", True), ("Desmarcar todos", False)):
+                a = m.addAction(rot)
+                a.triggered.connect(lambda _c=False, v=valor, t=tuple(todos): [x.setChecked(v) for x in t])
+        acao.setMenu(m)
+        return self._botao_menu(acao)
+
     def _grupos(self) -> list[tuple[str, list]]:
+        """Faixa enxuta (pedido do Eng. Rodrigo, 20/12/2026: «muitos botões»): de 61 botões em 13 grupos para os
+        essenciais sempre à vista; filtros e camadas em menus que ficam abertos; Flechas e Fundação só no modelo em
+        que valem; as opções de cada uma só aparecem com ela ligada."""
+        elementos = [*self.acoes_tipos.values(), *self.acoes_direcoes.values()]
+        camadas = [a for k, a in self.acoes_camadas.items() if k != "apoios"]
+        vinculos = [self.acoes_camadas["apoios"], *self.acoes_apoios.values()]
+        self.menu_elementos = self._menu("Elementos", "filtro_pilares", "Filtra os diagramas e as barras por tipo de "
+                                         "elemento e pela direção da barra. O menu fica aberto para marcar vários.",
+                                         [("Tipo", list(self.acoes_tipos.values())),
+                                          ("Direção das barras", list(self.acoes_direcoes.values()))],
+                                         nome="menuElementosEsforcos", todos=elementos)
+        self.menu_modelo = self._menu("Modelo", "snap_no", "Camadas do modelo analítico: nós, trechos rígidos, eixos "
+                                      "locais, cargas, diafragma, vínculos por tipo e nomes dos elementos.",
+                                      [("Modelo", camadas), ("Vínculos", vinculos),
+                                       ("Nomes", list(self.acoes_nomes.values()))],
+                                      nome="menuModeloEsforcos", todos=[*camadas, *vinculos,
+                                                                       *self.acoes_nomes.values()])
+        self.menu_valores = self._menu("Valores", "texto", "Valores escritos nos diagramas e o tamanho do texto.",
+                                       [("", list(self.acoes_valores.actions())),
+                                        ("Texto", [self._coluna_deslizantes(self.texto)])],
+                                       nome="menuValoresEsforcos")
+        self.menu_cores = self._menu("Cores", "escala_cores", "Gradiente na escala de cores da legenda (desligado: "
+                                     "positivo vermelho e negativo azul) e a escala de cores.",
+                                     [("", [self.acao_gradiente]),
+                                      ("Escala", list(self.acoes_escala.actions()))],
+                                     nome="menuCoresEsforcos")
+        self.menu_medir = self._menu("Medir", "distancia", "Medir no modelo 3D: ponto, distância, ângulo, inclinação.",
+                                     [("", [*self.acoes_medir.actions(), self.acao_limpar_medidas])],
+                                     nome="menuMedirEsforcos")
+        self.menu_alvenarias = self._menu("Alvenarias", "alvenarias_flechas", "Alinhamentos de alvenaria verificados "
+                                          "nas flechas: mostrar, indicar e limpar paredes.",
+                                          [("", list(self._acoes_alvenaria()))], nome="menuAlvenariasFlechas")
+        self.menu_verificacao = self._menu("Verificação", "flechas_grelha", "Limite da Tabela 13.3 das flechas.",
+                                           [("", list(self.acoes_verificacao.actions()))],
+                                           nome="menuVerificacaoFlechas")
+        self.menu_mais = self._menu("Ajustes", "parametros_visualizacao", "Divisões das barras no diagrama.",
+                                    [("Diagrama", [self._coluna_deslizantes(self.discretizacao)])],
+                                    nome="menuAjustesEsforcos")
         return [
             ("Resultado", [self._botao(a, True) for a in self.acoes_resultado.actions()]),
-            ("Elementos", [self._botao(a) for a in self.acoes_tipos.values()]),
-            ("Direção das barras", [self._botao(a) for a in self.acoes_direcoes.values()]),
-            ("Diagrama", [self._botao(self.acao_gradiente), self._botao_menu(self.acao_escala_diagrama)]
-             + [self._botao(a, True) for a in self.acoes_valores.actions()]
-             + [self._coluna_deslizantes(self.zoom, self.discretizacao, self.transparencia_diagrama)]),
+            ("Exibir", [self.menu_elementos, self.menu_modelo, self._botao(self.acao_somatorio)]),
+            ("Diagrama", [self.menu_valores, self.menu_cores, self.menu_mais,
+                          self._coluna_deslizantes(self.zoom, self.transparencia_diagrama)]),
             ("Deslocamentos", [self._botao(self.acao_indeformada), self._botao(self.acao_isocurvas)]),
-            ("Vínculos", [self._botao(self.acoes_camadas["apoios"])]
-             + [self._botao(a) for a in self.acoes_apoios.values()] + [self._botao(self.acao_somatorio)]),
-            ("Modelo", [self._botao(a) for k, a in self.acoes_camadas.items() if k != "apoios"]),
-            ("Nomes", [self._botao(a, True) for a in self.acoes_nomes.values()]),
             ("Vista", [self._botao(self.acao_solido), self._botao(self.acao_fundo),
-                       self._coluna_deslizantes(self.transparencia, self.texto)]),
-            ("Medir", [self._botao(a) for a in self.acoes_medir.actions()]
-             + [self._botao(self.acao_limpar_medidas)]),
-            ("Isolar", [self._botao(self.acao_ocultar), self._botao(self.acao_mostrar)]),
-            ("Flechas", [self._botao(self.acao_flechas)]
-             + [self._botao(a, True) for a in self.acoes_verificacao.actions()]
-             + [self._botao(a) for a in self.acoes_vista_flechas.actions()] + [self._botao(self.acao_isolinhas),
-                                                                                self._botao(self.acao_reta),
-                                                                                self._botao(self.acao_carga_flecha)]
-             + [self._botao_menu(self.acao_escala)]
-             + [self._botao(a) for a in self._acoes_alvenaria()]
+                       self._coluna_deslizantes(self.transparencia)]),
+            ("Ferramentas", [self.menu_medir, self._botao(self.acao_ocultar), self._botao(self.acao_mostrar)]),
+            ("Flechas", [self._botao(self.acao_flechas)]),
+            ("Opções das flechas", [self.menu_verificacao]
+             + [self._botao(a) for a in self.acoes_vista_flechas.actions()]
+             + [self._botao(self.acao_isolinhas), self._botao(self.acao_reta), self._botao(self.acao_carga_flecha),
+                self.menu_alvenarias, self._botao_menu(self.acao_escala)]
              + [self._coluna_deslizantes(self.ampliacao_flechas, self.transparencia_lajes)]),
-            ("Fundação", [self._botao(self.acao_tensoes_solo), self._botao(self.acao_recalques),
-                          self._botao(self.acao_relevo_solo), self.combinacao_solo,
-                          self._coluna_deslizantes(self.folga_recalques)]),
+            ("Fundação", [self._botao(self.acao_tensoes_solo), self._botao(self.acao_recalques)]),
+            ("Opções da fundação", [self._botao(self.acao_relevo_solo), self.combinacao_solo,
+                                    self._coluna_deslizantes(self.folga_recalques)]),
         ]
+
+    def _atualizar_contexto(self) -> None:
+        """Mostra só os grupos que valem agora: Deslocamentos no resultado D (isocurvas só na grelha); Flechas na
+        grelha; Fundação no pórtico com fundação; as opções de cada uma só com ela ligada."""
+        if not hasattr(self, "_widgets_grupos"):
+            return
+        grelha = bool(self.modelo.currentData())
+        d = self.resultado.currentData() == "D"
+        fund = self.acao_tensoes_solo.isEnabled() or self.acao_recalques.isEnabled()
+        mostrar = {"Deslocamentos": d or grelha,
+                   "Flechas": self.acao_flechas.isEnabled(),
+                   "Opções das flechas": self.acao_flechas.isChecked(),
+                   "Fundação": fund,
+                   "Opções da fundação": fund and (self.acao_tensoes_solo.isChecked()
+                                                   or self.acao_recalques.isChecked())}
+        for titulo, (w, sep) in self._widgets_grupos.items():
+            v = mostrar.get(titulo, True)
+            w.setVisible(v)
+            if sep is not None:
+                sep.setVisible(v)
+        self.botoes["Indeformada"].setVisible(d)
+        self.botoes["Isocurvas"].setVisible(grelha)
+        for w in (self.piso_inicial, self.piso_final, *self._rotulos_piso):
+            w.setVisible(not grelha)
 
     # --- dados ------------------------------------------------------------------------------------------------------
     def _nomes(self) -> dict[str, str]:
@@ -1957,6 +2063,7 @@ class VisualizadorEsforcos(QWidget):
         self.vista.opcoes.ocultos = set()
         self.vista.mostrar(va.montar([snap], caso=self._caso_das_cargas(), eixos=False))
         self._arvore()
+        self._atualizar_contexto()
         self.redesenhar()
         self.vista.vista_padrao("iso")            # grelha também em perspectiva: os diagramas ficam em pé, como no TQS
         # PV.1 (15/12/2026): com o sólido desligado e só o pavimento da grelha, a cena física pode não ter nada mostrado;

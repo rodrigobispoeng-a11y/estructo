@@ -25,9 +25,10 @@ def main() -> None:
     caminho = sys.argv[2] if len(sys.argv) > 2 else _template(os.path.join(tempfile.mkdtemp(), te.NOME_ARQUIVO))
     os.environ[te.VARIAVEL] = str(caminho)
     projeto, ed, _ = _projeto()
+    projeto.obra.autores = ["Rodrigo de Almeida Bispo | Eng. Civil"]   # DES. = sigla do autor (20/12/2026)
     f = next(x for x in ed.folhas if x.conteudo == "Armação de fundações")
     c = CriteriosPranchas()
-    c.modelo_carimbo, c.desenhista = "Escritório", "RB"
+    c.modelo_carimbo = "Escritório"
     p = fl.papel_da_folha(f, c)
     dados = cb.dados_do_carimbo(projeto, ed, f, c)
     dados["revisoes"] = [("R00", "19/12/2026", "Emissão inicial da prancha"), ("R01", "20/12/2026", "Revisão")]

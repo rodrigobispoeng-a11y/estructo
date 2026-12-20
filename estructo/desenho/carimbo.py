@@ -309,7 +309,7 @@ def _dados_automaticos(projeto, edificio, folha, criterios=None) -> dict:
         "numero": f"{numero:03d}", "endereco": ", ".join(x for x in (obra.endereco, local) if x),
         "autores_lista": list(obra.autores), "observacoes": c.observacoes_armacao if com_observacoes(folha.conteudo, c) else "",
         "escritorio": [x for x in (c.escritorio_nome, c.escritorio_endereco, c.escritorio_contato)],
-        "desenhista": c.desenhista, "armadura": e_armadura(folha.conteudo),
+        "desenhista": c.desenhista or sigla_do_autor(obra.autores), "armadura": e_armadura(folha.conteudo),
         "obra": obra.nome, "cliente": " / ".join(n for n, _ in clientes if n), "local": local,
         "documento_cliente": " / ".join(formatar_documento(d) for _, d in clientes if d),
         "autores": ", ".join(separar(a)[0] for a in obra.autores),
@@ -487,6 +487,23 @@ def _quebrar(texto: str, largura: float, altura: float, fator: float = FATOR_ESC
                 atual = (atual + " " + palavra) if atual else " " * recuo + palavra
         linhas.append(atual)
     return linhas
+
+
+_TITULOS = {"ENG", "ENGO", "ENGA", "ARQ", "DR", "DRA", "PROF", "PROFA", "SR", "SRA", "TEC"}
+
+
+def sigla_do_autor(autores) -> str:
+    """Sigla da coluna «DES.» das revisões quando o critério «Desenhista» está vazio: as 3 primeiras letras do nome do
+    primeiro autor do projeto, em maiúsculas e sem acento («Rodrigo de Almeida Bispo» → «ROD», pedido de 20/12/2026).
+    Títulos como «Eng.» no começo do nome ficam de fora."""
+    import unicodedata
+    for autor in autores or ():
+        nome = _autor(autor)[0]
+        for palavra in nome.split():
+            limpa = "".join(ch for ch in unicodedata.normalize("NFKD", palavra) if ch.isalpha()).upper()
+            if limpa and limpa not in _TITULOS:
+                return limpa[:3]
+    return ""
 
 
 def _autor(texto: str) -> tuple[str, str]:

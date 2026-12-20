@@ -10,3 +10,9 @@ linha em 151) e a linha da coluna DATA do template fica em ~154,5 mm: a data pas
 - Testes: tests/test_carimbo_revisoes_alinhadas_20_12.py; carimbo e template verdes.
 - Captura: docs/capturas/cb-2-revisoes-alinhadas.png (template sintético; tools/bench/captura_revisoes_carimbo.py).
 - Pendente: ok visual com o template real (fica fora do repositório).
+
+## Adendo (20/12 12h50 UTC): sigla do autor na coluna DES.
+Pedido do Eng. Rodrigo: «Para o autor, adicione as 3 letras iniciais do autor do projeto. No meu caso: ROD».
+`carimbo.sigla_do_autor`: com o critério «Desenhista» vazio, a coluna DES. das revisões leva as 3 primeiras letras do
+nome do primeiro autor da obra (sem título «Eng.», sem acento). Critério preenchido continua mandando.
+Teste: tests/test_carimbo_sigla_autor_20_12.py.

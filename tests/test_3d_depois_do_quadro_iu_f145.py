@@ -104,3 +104,25 @@ def test_novo_comando_antes_do_quadro_aplica_na_ordem(qtbot, monkeypatch):
     janela.pilha_desfazer.undo()
     _quieto(qtbot, janela, planta, vista)
     assert _cena(vista) == antes
+
+
+def test_3d_espera_a_2a_etapa_da_planta_iu_f148(qtbot, monkeypatch):
+    """IU.F148: o 3D se põe em dia só depois da 2ª etapa da planta (noutra volta da tela), e chega à mesma cena."""
+    janela, planta, vista, ed, tipo = _janela_com_3d(qtbot)
+    monkeypatch.setattr(type(planta), "redesenho_em_duas_etapas", True)
+    monkeypatch.setattr(type(planta), "etapa2_fatiada", True)
+    v1 = _viga(tipo, "V1")
+    vistas = []
+    original = type(vista).em_dia
+
+    def em_dia(self):
+        if self._difs_escondida:
+            vistas.append(planta._etapa2_pendente)
+        return original(self)
+    monkeypatch.setattr(type(vista), "em_dia", em_dia)
+    janela._selecionar_do_3d(frozenset({v1.id}))
+    assert janela.apagar_selecao()
+    assert planta._etapa2_pendente and vista._difs_escondida
+    _quieto(qtbot, janela, planta, vista)
+    assert vistas and vistas[0] is False                    # a planta terminou antes do 3D
+    assert v1.id not in vista.cena.por_elemento

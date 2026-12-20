@@ -4,12 +4,13 @@ JA.26. Este roteiro põe sobrescritas sintéticas em N critérios do projeto (va
 e, a cada 4ª, também no 1º edifício) e mede a janela solta, construtor e 1ª pintura, em processo novo.
 
 Uso: xvfb-run -a python tools/bench/medir_criterios_alterados.py <raiz> <obra.estr> [n_criterios=300] [vezes=7]
-Variáveis: PAVS=1 põe também, a cada 3º critério, um valor em cada pavimento (como na obra importada); PERFIL=1 grava um cProfile da última abertura (cumulativo, 35 linhas); FILTRO=todos abre sem o filtro."""
+Variáveis: SO_EDIFICIO=1 põe só valores no 1º edifício (como a OBRA-7 do notebook); PAVS=1 põe também, a cada 3º critério, um valor em cada pavimento (como na obra importada); PERFIL=1 grava um cProfile da última abertura (cumulativo, 35 linhas); FILTRO=todos abre sem o filtro."""
 import cProfile, os, pstats, statistics, sys, time
 RAIZ, ARQ = sys.argv[1:3]
 N = int(sys.argv[3]) if len(sys.argv) > 3 else 300
 VEZES = int(sys.argv[4]) if len(sys.argv) > 4 else 7
 PAVS = os.environ.get("PAVS") == "1"
+SO_EDIFICIO = os.environ.get("SO_EDIFICIO") == "1"
 sys.path.insert(0, RAIZ); os.chdir(RAIZ)
 os.environ.setdefault("ESTRUCTO_SEM_VIGIA", "1")
 from PySide6.QtCore import QEvent
@@ -44,6 +45,10 @@ def sobrescritas(projeto, n):
     for i, d in enumerate(d for d in cr.CATALOGO if valor_diferente(d) is not None):
         if i >= n:
             break
+        if SO_EDIFICIO:                                           # JA.30: como a obra importada (15, só edifício)
+            if ed and "edifício" in d.escopos:
+                saida.append(Criterio(d.chave, valor_diferente(d), "edifício", ed))
+            continue
         saida.append(Criterio(d.chave, valor_diferente(d), "escritório", ""))
         if ed and i % 4 == 0 and "edifício" in d.escopos:
             saida.append(Criterio(d.chave, valor_diferente(d), "edifício", ed))

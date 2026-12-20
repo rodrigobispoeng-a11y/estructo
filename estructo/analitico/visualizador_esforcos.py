@@ -22,6 +22,7 @@ registrada na D-695. Nenhum valor aqui foi comparado com o TQS: a tela mostra o 
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 
 import numpy as np
 from dataclasses import dataclass, field
@@ -113,6 +114,41 @@ class _PontosEmVetor:
         return repr(self._t())
 
 
+class _DiagramasEmVetor(Mapping):
+    """VE.16 (20/12/2026): os `Diagrama3D` de uma cena feitos só quando alguém os lê (a tabela, o clique, a seleção,
+    as isocurvas); a tela desenha pelos vetores da cena. Antes, cada troca de combinação na 06-LAZER da OBRA-7 criava
+    16,5 mil objetos que a tela não lia. Por fora, um dicionário só de leitura com as mesmas chaves, na mesma ordem, e
+    os mesmos objetos (`fazer(i)` = o `_diagrama` de antes da barra i; o feito fica guardado: duas leituras dão o mesmo
+    objeto)."""
+    __slots__ = ("_ids", "_indice", "_fazer", "_feitos", "_elementos")
+
+    def __init__(self, ids: tuple, indice: dict, fazer, elementos: list) -> None:
+        self._ids, self._indice, self._fazer, self._feitos = ids, indice, fazer, {}
+        self._elementos = elementos         # o `elemento_id` de cada diagrama, na ordem
+
+    def barras_do_elemento(self, elemento_id: str) -> frozenset:
+        return frozenset(b for b, e in zip(self._ids, self._elementos) if e == elemento_id)
+
+    def __getitem__(self, chave):
+        i = self._indice[chave]
+        d = self._feitos.get(i)
+        if d is None:
+            d = self._feitos[i] = self._fazer(i)
+        return d
+
+    def __iter__(self):
+        return iter(self._ids)
+
+    def __len__(self) -> int:
+        return len(self._ids)
+
+    def __contains__(self, chave) -> bool:
+        return chave in self._indice
+
+    def __repr__(self) -> str:
+        return repr(dict(self.items()))
+
+
 @dataclass
 class Cena3D:
     combinacao: str
@@ -125,6 +161,12 @@ class Cena3D:
     # objetos, para conferir que ninguém trocou), "m" (pontos por diagrama), "base" e "direcao" (n × 3), "valor" (n) e
     # "deslocado" (n × 3 ou None). None: só os pontos (cena montada à mão)
     vetores: dict | None = field(default=None, compare=False, repr=False)
+
+    def barras_do_elemento(self, elemento_id: str) -> frozenset:
+        """As barras dos diagramas do elemento (VE.16: sem fazer os diagramas que a cena guarda em vetores)."""
+        if isinstance(self.diagramas, _DiagramasEmVetor):
+            return self.diagramas.barras_do_elemento(elemento_id)
+        return frozenset(b for b, d in self.diagramas.items() if d.elemento_id == elemento_id)
 
     def extremos(self) -> tuple[tuple[str, PontoDiagrama] | None, tuple[str, PontoDiagrama] | None]:
         todos = [(b, p) for b, d in self.diagramas.items() for p in d.pontos]
@@ -315,14 +357,38 @@ class _Avaliador(vg._Avaliador):
         if g is None or g["estrutura"] is not estrutura:
             m = np.fromiter((len(ests) for _b, _t, _e, _x, ests, _p in estrutura), dtype=np.int64, count=len(estrutura))
             base = np.array([p for *_r, pontos in estrutura for p in pontos], dtype=np.float64).reshape(-1, 3)
-            g = guardadas[chave] = {"estrutura": estrutura, "m": m, "base": base}
+            laje = np.fromiter((t == "laje" for _b, t, _e, _x, _s, _p in estrutura), dtype=bool, count=len(estrutura))
+            g = guardadas[chave] = {"estrutura": estrutura, "m": m, "base": base, "laje": laje}
         if eixo is None:                       # deslocamentos: a direção é a de cada translação
-            return {"m": g["m"], "base": g["base"]}
+            return {"m": g["m"], "base": g["base"], "laje": g["laje"]}
         if ("direcoes", eixo) not in g:
             direcoes = [_direcao_do_desenho(tipo, eixos[eixo]) for _b, tipo, _e, eixos, _s, _p in estrutura]
             g[("direcoes", eixo)] = direcoes
             g[("direcao", eixo)] = np.repeat(np.array(direcoes, dtype=np.float64).reshape(-1, 3), g["m"], axis=0)
-        return {"m": g["m"], "base": g["base"], "direcoes": g[("direcoes", eixo)], "direcao": g[("direcao", eixo)]}
+        return {"m": g["m"], "base": g["base"], "laje": g["laje"], "direcoes": g[("direcoes", eixo)],
+                "direcao": g[("direcao", eixo)]}
+
+    def fila(self, chave, estrutura):
+        """VE.16: as barras da `estrutura` em listas paralelas, guardadas com ela: (ids, {id: i}, tipos, elementos,
+        estações, bases, 1ª estação na fila, nº de estações). None com id repetido (o dicionário de antes ficava com a
+        última: quem chama vai pelo caminho de antes)."""
+        guardadas = self.__dict__.setdefault("_filas", {})
+        f = guardadas.get(chave)
+        if f is not None and f[0] is estrutura:
+            return f[1]
+        ids = tuple(b.id for b, *_r in estrutura)
+        indice = {b: i for i, b in enumerate(ids)}
+        fila = None
+        if len(indice) == len(ids):
+            m = [len(ests) for *_r, ests, _p in estrutura]
+            inicio, i = [], 0
+            for n in m:
+                inicio.append(i)
+                i += n
+            fila = (ids, indice, [t for _b, t, *_r in estrutura], [e for _b, _t, e, *_r in estrutura],
+                    [ests for *_r, ests, _p in estrutura], [p for *_r, p in estrutura], inicio, m)
+        guardadas[chave] = (estrutura, fila)
+        return fila
 
     # --- VE.3 (16/12/2026): a combinação em todas as estações de uma vez -------------------------------------------
     def estrutura(self, snap, divisoes, tipos, barras, direcoes, nos):
@@ -622,13 +688,22 @@ def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int 
         direcao_ = np.where(nulo[:, None], np.array([[0.0, 0.0, 1.0]]), u_todos / np.where(nulo, 1.0, modulo)[:, None])
         desl_todos = av.translacoes(forma, chave, estrutura)[0] if forma is not None else None
         geo = av.geometria(chave, estrutura, None)
-        i = 0
-        for b, tipo, el, eixos, ests in trechos:
-            n = len(ests)
-            sc.diagramas[b.id] = _diagrama(b.id, tipo, el, _PontosEmVetor(n, _pontos_de_deslocamentos(
-                ests, bases_de[b.id], modulo, direcao_, desl_todos, i, n)))
-            i += n
-        sc.vetores = {"diagramas": tuple(sc.diagramas.values()), "m": geo["m"], "base": geo["base"],
+        fila = av.fila(chave, estrutura)
+        if fila is not None:
+            ids, indice, tipos_, els, ests_, bases_, inicio, m = fila
+
+            def fazer(j):
+                return _diagrama(ids[j], tipos_[j], els[j], _PontosEmVetor(m[j], _pontos_de_deslocamentos(
+                    ests_[j], bases_[j], modulo, direcao_, desl_todos, inicio[j], m[j])))
+            sc.diagramas = _DiagramasEmVetor(ids, indice, fazer, els)
+        else:
+            i = 0
+            for b, tipo, el, eixos, ests in trechos:
+                n = len(ests)
+                sc.diagramas[b.id] = _diagrama(b.id, tipo, el, _PontosEmVetor(n, _pontos_de_deslocamentos(
+                    ests, bases_de[b.id], modulo, direcao_, desl_todos, i, n)))
+                i += n
+        sc.vetores = {"diagramas": sc.diagramas, "m": geo["m"], "base": geo["base"], "laje": geo["laje"],
                       "direcao": direcao_, "valor": modulo, "deslocado": desl_todos}
         trechos = []
     valores = av.componentes(c, chave, estrutura, k) if k >= 0 and estrutura else None
@@ -636,14 +711,25 @@ def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int 
         # VE.3: os valores de todas as estações de uma vez (idênticos aos de `componente`, estação a estação). VE.9: os
         # pontos ficam por fazer (`_PontosEmVetor`, com os mesmos números) e a tela desenha pelos vetores
         geo = av.geometria(chave, estrutura, eixo)
-        i = 0
-        diagramas = sc.diagramas
-        for (b, tipo, el, eixos, ests), d in zip(trechos, geo["direcoes"]):
-            n = len(ests)
-            diagramas[b.id] = _diagrama(b.id, tipo, el, _PontosEmVetor(n, _pontos_de_valores(
-                ests, bases_de[b.id], valores, i, n, d)))
-            i += n
-        sc.vetores = {"diagramas": tuple(sc.diagramas.values()), "m": geo["m"], "base": geo["base"],
+        fila = av.fila(chave, estrutura)
+        if fila is not None:
+            # VE.16: os diagramas só quando lidos (`_DiagramasEmVetor`), com os mesmos números
+            ids, indice, tipos_, els, ests_, bases_, inicio, m = fila
+            direcoes_ = geo["direcoes"]
+
+            def fazer(j):
+                return _diagrama(ids[j], tipos_[j], els[j], _PontosEmVetor(m[j], _pontos_de_valores(
+                    ests_[j], bases_[j], valores, inicio[j], m[j], direcoes_[j])))
+            sc.diagramas = _DiagramasEmVetor(ids, indice, fazer, els)
+        else:
+            i = 0
+            diagramas = sc.diagramas
+            for (b, tipo, el, eixos, ests), d in zip(trechos, geo["direcoes"]):
+                n = len(ests)
+                diagramas[b.id] = _diagrama(b.id, tipo, el, _PontosEmVetor(n, _pontos_de_valores(
+                    ests, bases_de[b.id], valores, i, n, d)))
+                i += n
+        sc.vetores = {"diagramas": sc.diagramas, "m": geo["m"], "base": geo["base"], "laje": geo["laje"],
                       "direcao": geo["direcao"], "valor": valores, "deslocado": None}
         trechos = []
     for b, tipo, el, eixos, ests in trechos:

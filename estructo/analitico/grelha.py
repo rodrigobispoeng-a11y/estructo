@@ -80,6 +80,7 @@ UZ = (False, False, True, False, False, False)
 SENO_MINIMO = math.sin(math.radians(10))
 MESA_JUSTAPOSTA = 0.25   # m, mesa da T da vigota justaposta no .GRE do TQS V26 (D-1395)   # abaixo de 10° entre a linha da malha e a viga, não prolonga
 CONJUNTO = "grelha"
+MOTIVO_CANTO_NO_DA_VIGA = "laje_canto_pilar_no_da_viga"   # D-2369: elo do nó da viga ao centro do pilar
 LASCA_SOLTA = 0.05     # m: grupo de barras de laje solto e menor que isso é cunha da geometria (D-1425)
 TRECHO_ISOLADO = 1.0   # m: trecho reto de laje sem cruzamento, preso entre furos, sai da grelha (D-2056)
 TRECHO_MINIMO = 0.001  # m: trecho da linha da malha dentro da laje abaixo disso é lasca da geometria (BOT.2)
@@ -97,7 +98,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_cruzamento_junto_face_todo_pilar", "grelha_cruzamento_na_ponta_do_pilar",
               "grelha_cruzamento_face_planta_nervurada",
               "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_apoio_alem_do_desenho",
-              "grelha_laje_cruza_viga_no_pilar", "grelha_malha_dentro_do_pilar",
+              "grelha_laje_cruza_viga_no_pilar", "grelha_malha_dentro_do_pilar", "grelha_laje_corta_canto_pilar",
               "grelha_excentricidade_trechos",
               "grelha_precisao_nos", "grelha_distancia_estacoes_viga", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
               "grelha_comprimento_plastificado_trelicada", "grelha_trelicada_travamentos",
@@ -1522,7 +1523,18 @@ class _Gerador:
             delta_b = 0.0
         toco_a = apoio_a == "viga" and t0 - ta > pg.TOL and (self.plastifica_na_viga(viga_a) or delta_a is not None)
         toco_b = apoio_b == "viga" and tb - t1 > pg.TOL and (self.plastifica_na_viga(viga_b) or delta_b is not None)
+        # D-2369: o trecho da face ao eixo da viga que corta o canto de um pilar (girado) apoia nele, sem o toco do G12
+        canto = {lado: k for lado, face, ext, apoio, delta in (("a", t0, ta, apoio_a, delta_a),
+                                                               ("b", t1, tb, apoio_b, delta_b))
+                 if apoio == "viga" and delta is None
+                 for k in (self.canto_do_pilar_no_toco(p0, d, face, ext),) if k is not None}
+        if "a" in canto:
+            toco_a = False
+        if "b" in canto:
+            toco_b = False
         meio = [t for t in cruzam if t0 + pg.TOL < t < t1 - pg.TOL]
+        for k in canto.values():
+            meio += [t for t in k["params"] if min(ta, tb) + pg.TOL < t < max(ta, tb) - pg.TOL]
         # D-2121: a linha do centro da célula que corre dentro da viga (`viga_ao_longo_da_celula`) dá nó no trecho da
         # face ao eixo (o toco, ou a própria barra que chega ao eixo sem toco)
         outra = "x" if direcao == "y" else "y"
@@ -1532,8 +1544,8 @@ class _Gerador:
         meio += [t for lado, toco in (("a", toco_a), ("b", toco_b)) if not toco for t in no_toco.get(lado, ())]
         # S.7d: a linha que apoia no muro ganha nó na borda da laje (onde as linhas cruzadas da borda chegam) e segue
         # até a linha do meio do topo, sem plastificação
-        meio = sorted(meio + [t for t, ext, apoio in ((t0, ta, apoio_a), (t1, tb, apoio_b))
-                              if apoio == "muro" and abs(t - ext) > pg.TOL])
+        meio = sorted(set(meio + [t for t, ext, apoio in ((t0, ta, apoio_a), (t1, tb, apoio_b))
+                                  if apoio == "muro" and abs(t - ext) > pg.TOL]))
         params = _divididos([t0 if toco_a else ta, *meio, t1 if toco_b else tb], self.p("grelha_barra_maxima"))
         # K.3d5b (D-1071): a ponta plastificada junto da face do pilar sem viga é uma barra própria de
         # `grelha_comprimento_plastificado_pilar` (0,01 m), como no .GRE do TQS V26 (seção 7, I/40); a inércia
@@ -1608,6 +1620,9 @@ class _Gerador:
                 secao, fj_barra, fi_barra = self.secao_da_laje(r, m, direcao, rigidez, fj)
             larguras.append(largura)
             secoes.append((secao, fj_barra, fi_barra))
+            if any(abs(min(sa, sb) - min(k["ponta"])) < 1e-9 and abs(max(sa, sb) - max(k["ponta"])) < 1e-9
+                   for k in canto.values()):
+                fi_barra = fi_barra / self.p("grelha_divisor_plastificacao")      # D-2369: ponta G13 na face
             if i_barra in na_face:
                 # D-1976: a vigota que atravessa o pilar tem nas faces o divisor G13 (seção 54 do .GRE, I/40)
                 atravessa = (a if i_barra == 0 else b) in self._alem_pilar
@@ -1672,12 +1687,54 @@ class _Gerador:
                             fi_toco = fator_com_engaste_parcial(fi_toco, trecho, vao, delta)
                     self.barra("grelha_laje", n0, n1, secao, self.material, [origem], fj_barra,
                                largura=largura, fi=fi_toco, lib_i=lib)
+        for k in canto.values():                          # D-2369: as faces do canto por elo rígido ao apoio
+            u = (d[0], d[1])
+            for t_f in k["faces"]:
+                no_f = nos[min(range(len(params)), key=lambda i: abs(params[i] - t_f))]
+                # o nó da viga leva à viga, na transferência ao pórtico, o salto do cortante dela (como o TQS)
+                motivo = MOTIVO_CANTO_NO_DA_VIGA if t_f in (ta, tb) else None
+                self._ligar_face_da_malha(no_f, self.nos[no_f]["xyz"][:2], u, k["pilar"], k["poli"], k["c"], (),
+                                          laje, direcao, motivo)
         for apoio, no_face, largura, (secao, fj_barra, fi_barra) in (
                 (apoio_a, nos[0], larguras[0], secoes[0]), (apoio_b, nos[-1], larguras[-1], secoes[-1])):
             if apoio == "pilar" and no_face in self._face_pilar:
                 self.dentro_do_pilar(laje, r, no_face, direcao, largura, fj, atravessa=no_face in self._alem_pilar,
                                      secao=secao, fj_barra=fj_barra)
                 self.prolongar_vigota(laje, r, no_face, direcao, c, largura, secao, fj_barra, fi_barra, fj)
+
+    def canto_do_pilar_no_toco(self, p0, d, face, ext) -> dict | None:
+        """D-2369 (VI.11c2b, medida no FOR0003M.GRE do Piso 1 do modelo-padrão de geometria especial, TQS V25): a linha
+        da laje que chega à face da viga em `face` e, no trecho até o eixo dela (`ext`), corta o canto de um pilar fora
+        da linha (o P2 25 × 50 girado a 30°: a nervura x = 6,257 entra no pilar 4 mm antes do eixo da V1 e sai pela face
+        menor em y = 0,054) apoia no pilar como a malha que o atravessa (D-2125): nó na face de saída, por barra RÍGIDA
+        ao centroide (barra 1016), ponta de `grelha_comprimento_plastificado_pilar` com o divisor G13 (barra 1029, seção
+        15 = seção 7 com I/40) e a barra da própria nervura dali até o eixo, sem o toco do G12 (barra 1017, seção 7).
+        A face de entrada também vai ao centroide; a menos de 1 cm do eixo (CRITGRE, «barras de comprimento pequeno»)
+        ela é o próprio nó da viga (barra 1015, RIGID do nó (6,257; 0) da V1 ao centro do P2). Devolve os parâmetros
+        dos nós novos na linha, as faces e a ponta plastificada, ou None. Critério `grelha_laje_corta_canto_pilar`;
+        só com as barras rígidas no pilar (G14)."""
+        if self.p("grelha_laje_corta_canto_pilar") < 0.5 or self.p("grelha_barras_rigidas_pilar") < 0.5:
+            return None
+        n = math.hypot(d[0], d[1])
+        if n <= pg.TOL or abs(ext - face) * n <= pg.TOL:
+            return None
+        q = (p0[0] + face * d[0], p0[1] + face * d[1])
+        lo, hi = sorted((face, ext))
+        for pilar, poli, c in self.pilares:
+            if _distancia_poligono(q, poli) <= 1e-6:
+                continue                                  # a linha para na face do pilar: as regras de antes
+            for s0, s1 in _dentro(p0, d, poli, borda=False, lim=(lo, hi)):
+                if (s1 - s0) * n <= pg.TOL or s0 <= lo + 1e-9 or s1 >= hi - 1e-9:
+                    continue                              # o eixo dentro do pilar ou a face na borda: outras regras
+                sai, entra = (s1, s0) if face > ext else (s0, s1)
+                if abs(ext - entra) * n <= 0.01 + 1e-9:
+                    entra = ext                           # barra de menos de 1 cm: o nó da viga
+                cp = self.c_ponta_no_pilar()
+                ponta = sai + math.copysign(cp / n, face - ext)
+                params = [sai, entra] + ([ponta] if cp > 0.0 and abs(face - sai) * n > cp + pg.TOL else [])
+                return {"pilar": pilar, "poli": poli, "c": c, "params": params, "faces": (sai, entra),
+                        "ponta": (sai, ponta) if len(params) == 3 else (sai, sai)}
+        return None
 
     # --- K.3d5n: malha do capitel da nervurada como o TQS ----------------------------------------------------------
     def malha_do_capitel(self, contorno, furos, todas: bool = False) -> dict:
@@ -2374,7 +2431,7 @@ class _Gerador:
             f"{g_z:g} em Z; rigidez com o material, G04, que troca a restrição em Z pela mola)", 1.0, g_rot,
             redmol_z=g_z))
 
-    def _ligar_face_da_malha(self, no_face, q, u, pilar, poli, c, vigas, laje, direcao) -> None:
+    def _ligar_face_da_malha(self, no_face, q, u, pilar, poli, c, vigas, laje, direcao, motivo=None) -> None:
         """D-2125/D-2124: a face da linha vai por barra rígida ao apoio mais perto da LINHA (distância perpendicular):
         o apoio da viga que entra pela face ou o centroide (empate: o centroide)."""
         alvo, d_alvo = None, abs((c[0] - q[0]) * u[1] - (c[1] - q[1]) * u[0])
@@ -2399,7 +2456,8 @@ class _Gerador:
         if no_face == alvo or (no_face, alvo) in self._trechos_no_pilar:
             return
         self._trechos_no_pilar.add((no_face, alvo))
-        o = (ct.OrigemAnalitica(laje.id, laje.revisao, "trecho_rigido", None, self.k, 1, f"malha_{direcao}_pilar"),)
+        o = (ct.OrigemAnalitica(laje.id, laje.revisao, "trecho_rigido", None, self.k, 1,
+                                motivo or f"malha_{direcao}_pilar"),)
         self.barras.append(ct.BarraAnalitica(ct.id_curto("B", "elo_rigido", no_face, alvo), "elo_rigido", no_face,
                                              alvo, (0.0, 0.0, 1.0), "", "", self.p("P17_formulacao"), LIVRE, LIVRE,
                                              None, None, None, None, (), "", o))

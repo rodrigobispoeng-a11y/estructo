@@ -209,10 +209,10 @@ class _Portico:
 class _Corpos:
     """Nós ligados por elo rígido na grelha (união e busca)."""
 
-    def __init__(self, snap: ct.AnalysisSnapshot) -> None:
+    def __init__(self, snap: ct.AnalysisSnapshot, ignorar: str | None = None) -> None:
         self.pai = {n.id: n.id for n in snap.nos}
         for b in snap.barras:
-            if b.tipo == "elo_rigido":
+            if b.tipo == "elo_rigido" and not (ignorar and b.origem and b.origem[0].motivo == ignorar):
                 self.pai[self.raiz(b.no_i)] = self.raiz(b.no_j)
         self.membros = defaultdict(list)
         for n in snap.nos:
@@ -588,7 +588,10 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
                        novas_q, novas_n, nos_muros, so_vigas=False):
     nos = {n.id: n for n in g.nos}
     barras = {b.id: b for b in g.barras}
-    corpos = _Corpos(g)
+    corpos = _Corpos(g, ignorar=grelha.MOTIVO_CANTO_NO_DA_VIGA)
+    # D-2369: elo do nó da viga ao centro do pilar (a linha da laje que corta o canto do pilar): (nó da viga, outro)
+    elos_da_viga = [b for b in g.barras if b.tipo == "elo_rigido" and b.origem
+                    and b.origem[0].motivo == grelha.MOTIVO_CANTO_NO_DA_VIGA]
     apoio = {v.no: v for v in g.vinculos}
     da_viga = defaultdict(list)                      # nó → barras de viga da grelha que chegam nele
     vigas_da_grelha = set()
@@ -771,6 +774,31 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
             m = cc.momento if not off else _soma(cc.momento, _vetorial(offsets[off], cc.forca))
             acc = forca[no_id]
             forca[no_id] = (_soma(acc[0], _vezes(cc.forca, -1.0)), _soma(acc[1], _vezes(m, -1.0)))
+        for el_ in (elos_da_viga if r is not None else ()):
+            # D-2369 (FOR0003M.GRE/.POR do TQS V25, Piso 1 do modelo de geometria especial): o TQS leva à viga, no nó
+            # dela preso ao centro do pilar (RIGID 1015), a força de todas as barras que não são da viga (nervura 1017 e
+            # o RIGID): o salto do cortante da viga, 2,02 tf no PP (FCZLL de +19,8 kN na V1 do pórtico VTN). Aqui o
+            # elo não tem esforço: a força dele sai do equilíbrio do nó, F_elo = Σ esforços das barras da viga na
+            # ponta − Σ forças das lajes no nó, e o centro (o outro nó do elo, apoio) recebe o contrário, com o momento
+            # de transporte (X_viga − X_centro) × F_elo
+            nv, no_ = (el_.no_i, el_.no_j) if da_viga.get(el_.no_i) else (el_.no_j, el_.no_i)
+            fv, mv = (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)
+            for b in da_viga.get(nv, ()):
+                e, eixos = r.esforcos[b.id], r.eixos[b.id]
+                fl, ml, off = (e[0:3], e[3:6], b.offset_i) if b.no_i == nv else (e[6:9], e[9:12], b.offset_j)
+                f, m = _global(fl, eixos), _global(ml, eixos)
+                if off:
+                    m = _soma(m, _vetorial(offsets[off], f))
+                fv, mv = _soma(fv, f), _soma(mv, m)
+            f_lajes, m_lajes = forca[nv]
+            f_elo, m_elo = _sub(fv, f_lajes), _sub(mv, m_lajes)
+            forca[nv] = (fv, mv)
+            acc = forca[no_]
+            m_no = _soma(m_elo, _vetorial(_sub(ponto(nv), ponto(no_)), f_elo))
+            forca[no_] = (_sub(acc[0], f_elo), _sub(acc[1], m_no))
+            o = el_.origem[0]
+            origem_no[nv].add((o.elemento_id, o.elemento_revisao))
+            origem_no[no_].add((o.elemento_id, o.elemento_revisao))
         cargas_viga = []
         for cb in g.cargas:
             if cb.caso != caso:

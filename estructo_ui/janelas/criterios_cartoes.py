@@ -137,6 +137,33 @@ class Pastilhas(QWidget):
         self.mudou.emit(self.valor())
 
 
+class RotuloQuebrado(QLabel):
+    """QLabel com quebra de linha que guarda a altura de cada largura (JA.11, 20/12/2026). O QLabel refaz o
+    `QTextLayout` do texto a cada `heightForWidth`, e o layout do painel pergunta a altura de todas as linhas a cada
+    cartão que entra: com os ~680 critérios montados, inserir um cartão levava ~75 ms só nisso (2 ms sem a quebra).
+    A altura é a mesma do QLabel; a memória se apaga quando o texto, a fonte ou o estilo mudam."""
+
+    def __init__(self, texto: str = "", pai: QWidget | None = None) -> None:
+        super().__init__(texto, pai)
+        self.setWordWrap(True)
+        self._alturas: dict[int, int] = {}
+
+    def heightForWidth(self, largura: int) -> int:      # noqa: N802 (Qt)
+        altura = self._alturas.get(largura)
+        if altura is None:
+            altura = self._alturas[largura] = super().heightForWidth(largura)
+        return altura
+
+    def setText(self, texto: str) -> None:              # noqa: N802 (Qt)
+        self._alturas.clear()
+        super().setText(texto)
+
+    def changeEvent(self, evento) -> None:              # noqa: N802 (Qt)
+        if evento.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange, QEvent.Type.ContentsRectChange):
+            self._alturas.clear()
+        super().changeEvent(evento)
+
+
 def _cabe_no_seletor(widget: QWidget, opcoes) -> bool:
     """O seletor segmentado só serve quando os textos cabem inteiros na coluna dos controles."""
     fm = widget.fontMetrics()
@@ -165,8 +192,7 @@ class LinhaCriterio(QWidget):
         linha.setSpacing(12)
         textos = QVBoxLayout()
         textos.setSpacing(1)
-        self.nome = QLabel(rotulo_na_unidade(d.rotulo, d.grandeza).replace(" (1 sim, 0 não)", ""))
-        self.nome.setWordWrap(True)
+        self.nome = RotuloQuebrado(rotulo_na_unidade(d.rotulo, d.grandeza).replace(" (1 sim, 0 não)", ""))
         self.nome.setToolTip(dica)
         textos.addWidget(self.nome)
         self.situacao = QLabel()
@@ -270,7 +296,7 @@ class LinhaCriterio(QWidget):
 
 
 LINHAS_IMEDIATAS = 40         # linhas montadas na hora; o resto entra aos poucos, sem travar a abertura
-LINHAS_POR_VOLTA = 40         # JA.11: linhas montadas por volta da tela quando a rolagem chega perto do fim
+LINHAS_POR_VOLTA = 10         # JA.11/JA.13: linhas por volta da tela (o cartão grande entra em partes)
 
 
 class PainelCartoes(QScrollArea):
@@ -288,7 +314,9 @@ class PainelCartoes(QScrollArea):
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self._linhas: dict[str, LinhaCriterio] = {}
-        self._pendentes: list[tuple[str, list[cr.DefinicaoCriterio]]] = []
+        # (assunto, critérios do cartão, 1ª linha ainda por montar): JA.13 monta o cartão grande em partes
+        self._pendentes: list[tuple[str, list[cr.DefinicaoCriterio], int]] = []
+        self._cartao_aberto: QVBoxLayout | None = None
         self._geracao = 0
         self._coluna: QVBoxLayout | None = None
         # RR.11 (15/12/2026, OBRA-3): os cartões que faltam só começam depois da 1ª pintura. Antes, eles entravam
@@ -344,7 +372,7 @@ class PainelCartoes(QScrollArea):
 
     def completar(self) -> None:
         while self._pendentes:
-            self._montar_cartao(*self._pendentes.pop(0))
+            self._montar_parte(len(self._pendentes[0][1]))
 
     def montar(self, definicoes: list[cr.DefinicaoCriterio], valor: Callable[[str], object],
                padrao: Callable[[str], object], outros: Callable[[str], int],
@@ -361,7 +389,8 @@ class PainelCartoes(QScrollArea):
         por_assunto: dict[str, list[cr.DefinicaoCriterio]] = {}
         for d in definicoes:
             por_assunto.setdefault(d.grupo, []).append(d)
-        self._pendentes = list(por_assunto.items())
+        self._pendentes = [(assunto, lista, 0) for assunto, lista in por_assunto.items()]
+        self._cartao_aberto = None
         if not definicoes:
             aviso = QLabel(vazio or "Nenhum critério neste filtro")
             aviso.setObjectName("vazioCriterios")
@@ -374,9 +403,7 @@ class PainelCartoes(QScrollArea):
             antigo.deleteLater()
         feitas = 0
         while self._pendentes and feitas < LINHAS_IMEDIATAS:
-            assunto, lista = self._pendentes.pop(0)
-            self._montar_cartao(assunto, lista)
-            feitas += len(lista)
+            feitas += self._montar_parte(len(self._pendentes[0][1]))
         self.setWidget(conteudo)
         self._agendado = False
         self._agendar()
@@ -389,22 +416,29 @@ class PainelCartoes(QScrollArea):
             return
         feitas = 0                    # vários cartões por volta: o layout do conteúdo é refeito uma vez só
         while self._pendentes and feitas < LINHAS_POR_VOLTA:
-            assunto, lista = self._pendentes.pop(0)
-            self._montar_cartao(assunto, lista)
-            feitas += len(lista)
+            feitas += self._montar_parte(LINHAS_POR_VOLTA - feitas)
         self._agendar()
 
-    def _montar_cartao(self, assunto: str, lista: list[cr.DefinicaoCriterio]) -> None:
+    def _montar_parte(self, maximo: int) -> int:
+        """Monta até `maximo` linhas do 1º cartão pendente (o cartão nasce na 1ª parte, com o título e a contagem
+        inteira); o que sobrar dele fica à frente na fila. Devolve quantas linhas montou."""
+        assunto, lista, inicio = self._pendentes.pop(0)
         valor, padrao, outros, ao_mudar, ao_abrir_tabela, dica = self._funcoes
-        cartao = QFrame()
-        cartao.setObjectName("cartaoCriterios")
-        dentro = QVBoxLayout(cartao)
-        dentro.setContentsMargins(0, 0, 0, 4)
-        dentro.setSpacing(0)
-        titulo = QLabel(f"{assunto}  <span style='font-weight:400'>· {len(lista)}</span>")
-        titulo.setObjectName("tituloCartaoCriterios")
-        dentro.addWidget(titulo)
-        for k, d in enumerate(lista):
+        if inicio == 0:
+            cartao = QFrame()
+            cartao.setObjectName("cartaoCriterios")
+            dentro = QVBoxLayout(cartao)
+            dentro.setContentsMargins(0, 0, 0, 4)
+            dentro.setSpacing(0)
+            titulo = QLabel(f"{assunto}  <span style='font-weight:400'>· {len(lista)}</span>")
+            titulo.setObjectName("tituloCartaoCriterios")
+            dentro.addWidget(titulo)
+            self._coluna.insertWidget(self._coluna.count() - 1, cartao)
+            self._cartao_aberto = dentro
+        dentro = self._cartao_aberto
+        fim = min(len(lista), inicio + max(1, maximo))
+        for k in range(inicio, fim):
+            d = lista[k]
             if k:
                 traco = QFrame()
                 traco.setObjectName("divisaoCriterios")
@@ -414,4 +448,6 @@ class PainelCartoes(QScrollArea):
                                   dica(d))
             dentro.addWidget(linha)
             self._linhas[d.chave] = linha
-        self._coluna.insertWidget(self._coluna.count() - 1, cartao)
+        if fim < len(lista):
+            self._pendentes.insert(0, (assunto, lista, fim))
+        return fim - inicio

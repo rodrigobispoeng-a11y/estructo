@@ -270,6 +270,17 @@ class VistaPlanta(RedesenhoAdiadoMixin, EnchimentosMixin, LinhasTemporariasMixin
         if placa.ligada():                    # M1c (ADR-0018): planta pela placa de vídeo, só com a chave ligada
             placa.ligar(self.canvas)
         coluna.addWidget(self.canvas, 1)
+        # 20/12/2026 (Eng. Rodrigo, inserção por coordenadas): a entrada fica na barra da janela e some no «»
+        # quando a barra de opções do lançamento ocupa a largura; o que se digita aparece junto ao ponteiro (como a
+        # entrada dinâmica dos CADs), num quadro sobre a planta, enquanto houver texto
+        self.eco_entrada = QLabel(self.canvas.viewport())
+        self.eco_entrada.setObjectName("plantaEcoEntrada")
+        self.eco_entrada.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.eco_entrada.setStyleSheet(f"QLabel#plantaEcoEntrada {{ background: {CORES.fundo_campo};"
+                                       f" color: {CORES.texto}; border: 1px solid {CORES.petroleo};"
+                                       " padding: 2px 6px; }")
+        self.eco_entrada.setVisible(False)
+        self.entrada.textChanged.connect(self._mostrar_eco_entrada)
         # barra de controle da vista no rodapé (como a do Revit): escala, vizinhos, grade, enquadrar
         self.rodape = QToolBar()
         self.rodape.setObjectName("rodapePlanta")

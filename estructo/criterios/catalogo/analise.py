@@ -1162,16 +1162,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("grelha_laje_cruza_viga_no_pilar",
                       "Grelha: a linha da laje que atravessa o pilar cruza lá dentro a viga que entra nele, e a face vai "
                       "ao apoio mais perto da linha (viga ou centroide), como o TQS (1 sim, 0 não)",
-                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2124: FOR0006M.GRE do TQS V26 da OBRA-8, linha y = 47,654 no P13 até o nó "
                       "2073 da V333 e RIGID das faces ao apoio dela)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
-    # D-2125 (VI.10b3h8, 12/12/2026): a malha da laje continua dentro do pilar, como o .GRE do TQS V26 da OBRA-8
+    # D-2125 (VI.10b3h8, 12/12/2026): a malha da laje continua dentro do pilar, como o .GRE do TQS V26 da OBRA-8;
+    # ligado por padrão com a D-2124 desde a D-2367 (Eng. Rodrigo, 20/12/2026: também no TQS V25, modelo de geometria)
     DefinicaoCriterio("grelha_malha_dentro_do_pilar",
                       "Grelha: a linha da laje que atravessa o pilar (também na nervurada) segue dentro dele, com nós nos "
                       "cruzamentos, e as faces vão por trechos rígidos ao centroide ou ao apoio da viga mais perto "
                       "(1 sim, 0 não)",
-                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2125: FOR0006M.GRE do TQS V26 da OBRA-8, 04-TIPO_02: nos 20 pilares a "
                       "linha que atravessa vai ao centroide ou ao apoio da viga, a que chega por um lado só fica no G11)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),

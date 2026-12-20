@@ -816,6 +816,30 @@ def ponta_equivalente_antes_d2303():
     mp.undo()
 
 
+@pytest.fixture
+def malha_no_pilar_antes_d2367():
+    """VI.11c (D-2367, 20/12/2026): os oráculos escritos com a linha da laje que atravessa o pilar ligada ao G11 nas faces
+    ou ao centroide (antes da D-2124/D-2125 por padrão) usam esta fixture, sem mudar o oráculo: os padrões de
+    `grelha_malha_dentro_do_pilar` e `grelha_laje_cruza_viga_no_pilar` voltam a 0. As regras novas têm os próprios
+    testes (test_grelha_malha_dentro_do_pilar_d2125, test_grelha_viga_pela_face_d2123,
+    test_grelha_apoio_viga_no_centroide_d2367)."""
+    m1 = _padrao_antigo("grelha_malha_dentro_do_pilar", 0.0)
+    m2 = _padrao_antigo("grelha_laje_cruza_viga_no_pilar", 0.0)
+    yield
+    m2.undo()
+    m1.undo()
+
+
+@pytest.fixture(scope="module")
+def malha_no_pilar_antes_d2367_modulo():
+    """O mesmo de `malha_no_pilar_antes_d2367` para o módulo inteiro (fixtures de módulo que geram a grelha)."""
+    m1 = _padrao_antigo("grelha_malha_dentro_do_pilar", 0.0)
+    m2 = _padrao_antigo("grelha_laje_cruza_viga_no_pilar", 0.0)
+    yield
+    m2.undo()
+    m1.undo()
+
+
 @pytest.fixture(scope="module")
 def linha_na_face_antes_d2304():
     """VI.11j (D-2304, 14/12/2026): os oráculos escritos com a linha da malha exatamente sobre a face de uma viga usam

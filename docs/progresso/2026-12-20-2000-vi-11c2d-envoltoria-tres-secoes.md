@@ -1,4 +1,4 @@
-# 20/12/2026 20h00 — VI.11c2d: envoltória da viga de transição pelas três seções da janela (D-2410)
+## 20/12/2026 — VI.11c2d: envoltória da viga de transição pelas três seções da janela (D-2410)
 
 - Item: fila da frente A (obra-padrão × TQS), as 12 linhas fora da meta apertada (D-2368).
 - O que mudou: `valor_na_janela` e o comparador de vigas leem o ponto e as duas pontas da janela de ±L/24, como o TEV

@@ -10,7 +10,7 @@ Sem perfilador. Metas do plano diretor (12/12): comando ≤ 50 ms; janela abrind
 
 Uso: xvfb-run -a python medir_aberturas.py <raiz> <obra.estr> <saida.json> [n=5] [grupos=menus,janelas,propriedades,calculadoras]
 Variáveis: SO=<id1,id2> mede só esses comandos; PAV=<parte do nome> escolhe o pavimento do modelador; ESPERA_MS
-(20000) é a espera depois de abrir a obra. A Estabilidade global fica de fora: ela processa o pórtico (não é abertura)."""
+(20000) é a espera depois de abrir a obra; AQUECER=1 aquece as fontes como o app.py (JA.24). A Estabilidade global fica de fora: ela processa o pórtico (não é abertura)."""
 import sys, time, os, json
 RAIZ, ARQ, SAIDA = sys.argv[1:4]
 N = int(sys.argv[4]) if len(sys.argv) > 4 else 5
@@ -179,6 +179,9 @@ if __name__ == "__main__":
     t = time.perf_counter(); projeto = arquivo.abrir(ARQ); R["arquivo.abrir s"] = round(time.perf_counter() - t, 2)
     janela = JanelaPrincipal()
     janela.resize(1600, 900); janela.show(); app.processEvents()
+    if os.environ.get("AQUECER") == "1":        # JA.24: como o app.py (fonte de reserva numa linha à parte)
+        from estructo_ui import aquecer_fontes
+        aquecer_fontes.iniciar()
     t = time.perf_counter(); janela.definir_projeto(projeto, ARQ); R["definir_projeto s"] = round(time.perf_counter() - t, 2)
     ed = projeto.edificios[0]
     alvo = os.environ.get("PAV", "")

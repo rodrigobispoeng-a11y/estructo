@@ -297,13 +297,69 @@ def gravar(biblioteca: BibliotecaDetalhes, caminho: str | Path) -> None:
 # primitivas) com a leitura estrita inteira a cada vez: ~2,5 s por abertura. A janela edita a biblioteca (renomear
 # categoria muda os detalhes no lugar), então cada `abrir` devolve uma cópia nova; a 1ª leitura do mesmo conteúdo na
 # sessão (ou a memória em disco do GD.10b) fica guardada como pickle e as seguintes só o desfazem
-_COPIAS: dict = {"chave": None, "blob": None}
+_COPIAS: dict = {"par": None, "proxima": None, "linha": None}
+# "par": (chave do conteúdo, pacote da leitura), trocado de uma vez. JA.23: "proxima" é a cópia seguinte já desfeita
+# numa linha de fundo, (pacote de origem, biblioteca); "linha" é a linha que a prepara.
 
 
-def abrir(caminho: str | Path) -> BibliotecaDetalhes:
-    """A biblioteca do arquivo; arquivo que ainda não existe é a biblioteca vazia com as categorias padrão. Cada chamada
-    devolve objetos novos (quem abre pode editar), iguais aos da leitura estrita do arquivo."""
+# JA.23 (20/12/2026, notebook: Blocos de detalhes da 2ª abertura em diante 0,86–0,98 s, 0,375 s no `pickle.loads` da
+# biblioteca de 22 MB): o pacote guarda cada detalhe num pickle à parte, e depois de cada `abrir` uma linha de fundo de
+# prioridade baixa desfaz a cópia seguinte detalhe a detalhe, cedendo a vez à tela entre um e outro
+# (`estructo.prioridade.ceder`). A próxima abertura leva a cópia pronta.
+def _empacotar(lida: BibliotecaDetalhes) -> tuple:
     import pickle
+    esqueleto = BibliotecaDetalhes(lida.categorias, [], lida.camadas)
+    return (pickle.dumps(esqueleto, pickle.HIGHEST_PROTOCOL),
+            tuple(pickle.dumps(d, pickle.HIGHEST_PROTOCOL) for d in lida.detalhes))
+
+
+def _desempacotar(pacote: tuple, ceder=None) -> BibliotecaDetalhes:
+    """Objetos novos, iguais aos empacotados; `ceder()` roda entre um detalhe e outro (linha de fundo)."""
+    import pickle
+    biblioteca = pickle.loads(pacote[0])
+    for blob in pacote[1]:
+        biblioteca.detalhes.append(pickle.loads(blob))
+        if ceder is not None:
+            ceder()
+    return biblioteca
+
+
+def _preparar_proxima() -> None:
+    """Desfaz numa linha de fundo a cópia seguinte do pacote guardado (uma linha por vez)."""
+    import threading
+    linha = _COPIAS["linha"]
+    if linha is not None and linha.is_alive():
+        return
+    par = _COPIAS["par"]
+    if par is None:
+        return
+    pacote = par[1]
+
+    def preparar():
+        from estructo import prioridade
+        prioridade.baixa_prioridade()
+        pronta = _desempacotar(pacote, prioridade.ceder)
+        if _COPIAS["par"] is not None and _COPIAS["par"][1] is pacote:     # o arquivo não mudou nesse meio tempo
+            _COPIAS["proxima"] = (pacote, pronta)
+    linha = threading.Thread(target=preparar, name="biblioteca-detalhes", daemon=True)
+    _COPIAS["linha"] = linha
+    linha.start()
+
+
+def preparar_seguinte() -> None:
+    """JA.25: desfaz a cópia seguinte numa linha de fundo agora (quem abriu com `preparar_seguinte=False` chama ao
+    terminar de usar a biblioteca, por exemplo ao fechar a janela)."""
+    _preparar_proxima()
+
+
+def abrir(caminho: str | Path, preparar_seguinte: bool = True) -> BibliotecaDetalhes:
+    """A biblioteca do arquivo; arquivo que ainda não existe é a biblioteca vazia com as categorias padrão. Cada chamada
+    devolve objetos novos (quem abre pode editar), iguais aos da leitura estrita do arquivo.
+
+    JA.25 (20/12/2026): `preparar_seguinte=False` não começa a cópia seguinte (JA.23) agora; quem abriu chama
+    `preparar_seguinte()` depois. A janela Blocos de detalhes abre assim: a linha de fundo desfazendo a cópia disputava
+    a linha da tela durante a montagem da janela (a vez do Python) e deixava ~1 milhão de objetos novos para a coleta
+    de lixo cair na 1ª pintura (biblioteca padrão de 24,6 MB, nuvem: construtor 270–350 → 90–125 ms)."""
     caminho = Path(caminho)
     if not caminho.exists():
         return BibliotecaDetalhes()
@@ -312,12 +368,40 @@ def abrir(caminho: str | Path) -> BibliotecaDetalhes:
     except OSError as erro:
         raise ArquivoInvalido(f"{caminho.name}: {erro}") from erro
     chave = _chave_do_conteudo(dados)
-    if _COPIAS["chave"] == chave:
-        return pickle.loads(_COPIAS["blob"])
-    _COPIAS.update(chave=None, blob=None)
-    lida = _lida_do_conteudo(dados, chave, caminho, guardar=False)
-    _COPIAS.update(chave=chave, blob=pickle.dumps(lida, pickle.HIGHEST_PROTOCOL))
+    par = _COPIAS["par"]
+    if par is not None and par[0] == chave:
+        proxima, _COPIAS["proxima"] = _COPIAS["proxima"], None
+        lida = proxima[1] if proxima is not None and proxima[0] is par[1] else _desempacotar(par[1])
+    else:
+        lida = _lida_do_conteudo(dados, chave, caminho, guardar=False)
+        _COPIAS.update(par=(chave, _empacotar(lida)), proxima=None)
+    if preparar_seguinte:
+        _preparar_proxima()
     return lida
+
+
+# JA.22 (20/12/2026, notebook: a 1ª abertura de Blocos de detalhes na sessão levava 3,2 a 7,9 s com a biblioteca de
+# 22 MB): o programa lê a biblioteca do usuário num processo de trabalho logo depois da partida (`copia_preparada`) e
+# guarda o par pronto (`guardar_copia`); a 1ª abertura passa a só desfazer o pacote, como as seguintes. O processo
+# devolve os bytes do pacote: a linha da tela não faz a leitura nem a validação.
+def copia_preparada(caminho: str | Path) -> tuple | None:
+    """(chave do conteúdo, pacote da leitura estrita) do arquivo, para `guardar_copia`; None se ele não existe. Roda no
+    processo de trabalho; erro de leitura sobe (a janela mostra o mesmo erro ao abrir)."""
+    caminho = Path(caminho)
+    if not caminho.exists():
+        return None
+    dados = caminho.read_bytes()
+    chave = _chave_do_conteudo(dados)
+    lida = _lida_do_conteudo(dados, chave, caminho, guardar=False)
+    return chave, _empacotar(lida)
+
+
+def guardar_copia(par: tuple | None) -> None:
+    """Guarda o par de `copia_preparada` para o próximo `abrir` (que confere a chave com os bytes do arquivo na hora) e
+    já desfaz a 1ª cópia numa linha de fundo (JA.23)."""
+    if par is not None:
+        _COPIAS.update(par=(tuple(par[0]), par[1]), proxima=None)
+        _preparar_proxima()
 
 
 def _de_texto(texto: str, caminho: Path) -> BibliotecaDetalhes:

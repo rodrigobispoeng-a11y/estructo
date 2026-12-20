@@ -48,7 +48,7 @@ if __name__ == "__main__":
         vistas.append(b)
         print(f"abrir {i + 1}ª: {dt_ms:.0f} ms")
     dt._abrir_para_leitura(caminho)                   # o Gerar detalhamento grava a memória em disco (GD.10b)
-    dt._COPIAS.update(chave=None, blob=None)          # nova sessão: vem da memória em disco do GD.10b
+    dt._COPIAS.update(par=None, proxima=None)          # nova sessão: vem da memória em disco do GD.10b
     t = time.perf_counter(); b = dt.abrir(caminho)
     print(f"abrir na sessão seguinte (memória em disco): {(time.perf_counter() - t) * 1000:.0f} ms")
     assert chave(b) == esperado

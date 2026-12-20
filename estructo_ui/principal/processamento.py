@@ -1717,8 +1717,32 @@ def _ler_e_preparar(caminho):
 def _mostrar_e_calcular(janela):
     """JA.6 (15/12/2026): a calculadora aparece já com os dados padrão e o primeiro Calcular roda logo depois, com a
     janela de andamento sobre ela (antes a janela só aparecia depois do cálculo: laje ~1,9 s, estaca ~0,9 s na nuvem).
-    O resultado é o mesmo Calcular de antes."""
-    from PySide6.QtCore import QTimer
+    O resultado é o mesmo Calcular de antes.
+
+    JA.12 (20/12/2026, notebook): o temporizador de 0 ms podia vencer a 1ª pintura (no Windows a pintura da janela
+    nova chega depois), e o Calcular entrava antes de a janela aparecer (estaca e punção ~100 ms a mais na nuvem). Agora
+    o Calcular espera a 1ª pintura da janela (sem pintura, como no `offscreen`, 300 ms depois de mostrada)."""
+    from PySide6.QtCore import QEvent, QObject, QTimer
+
+    class _DepoisDaPintura(QObject):
+        def __init__(self) -> None:
+            super().__init__(janela)
+            self.feito = False
+
+        def eventFilter(self, obj, evento) -> bool:          # noqa: N802 (Qt)
+            if obj is janela and evento.type() == QEvent.Type.Paint:
+                self.disparar()
+            return False
+
+        def disparar(self) -> None:
+            if self.feito:
+                return
+            self.feito = True
+            janela.removeEventFilter(self)
+            QTimer.singleShot(0, janela, janela.calcular)
+
+    vigia = _DepoisDaPintura()
+    janela.installEventFilter(vigia)
     janela.show()
-    QTimer.singleShot(0, janela, janela.calcular)
+    QTimer.singleShot(300, vigia, vigia.disparar)
     return janela

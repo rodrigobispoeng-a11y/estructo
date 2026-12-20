@@ -162,12 +162,26 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
         forma = {"R": "Retangular", "C": "Circular"}.get(p1.forma, "Poligonal")
         # T.10 (OBRA-1 P18, achado da VI.10): forma diferente entre os lances → pilar poligonal, todos os lances em
         # polígono (cada um com o seu contorno da planta); antes o lance retangular saía sem polígono (K2-SECAO)
-        formas = {fonte(i)[1].forma for i in range(i0 if plantas[i0].repeticoes > 1 else i0 + 1, iu + 1)}
+        faixa = range(i0 if plantas[i0].repeticoes > 1 else i0 + 1, iu + 1)
+        formas = {fonte(i)[1].forma for i in faixa}
         misto = len(formas) > 1
+        # VI.11d2b (D-2401, EST-OP-TRANS-5: P3 «R» a 0° até o Piso 2 e a 30° do Tipo para cima; P8 a 45° na Cobertura):
+        # retângulo girado em relação ao primeiro lance de um ângulo que não é 0° nem 90° (a troca de b e h, D-1265) não
+        # cabe no ângulo único do pilar do Estructo. Antes ficava o ângulo do primeiro lance, com aviso: o P3 dos Tipos
+        # ia a 0° e o momento do eixo de menor inércia do TQS (~15 kN·m) saía ~0 no Estructo. Agora vai como o pilar de
+        # formas diferentes: «Poligonal», cada lance com o contorno da planta dele (no pórtico, a seção poligonal com
+        # os eixos principais; no dimensionamento, o retângulo reconhecido com o ângulo do lance, D-2061)
+        girados = sorted({fonte(i)[0].nome for i in faixa
+                          if retangular and fonte(i)[1].forma == "R"
+                          and min((g := (fonte(i)[1].angulo - p1.angulo) % 90.0), 90.0 - g) > 1e-6})
         if misto:
             retangular, forma = False, "Poligonal"
             avisos.append(f"{nome}: formas diferentes entre os lances ({', '.join(sorted(formas))}); importado como "
                           "pilar poligonal, cada lance com o contorno do TQS")
+        elif girados:
+            misto, retangular, forma = True, False, "Poligonal"
+            avisos.append(f"{nome}: seção girada em {', '.join(girados)} em relação ao primeiro lance; importado como "
+                          "pilar poligonal, cada lance com o contorno do TQS (D-2401)")
         pil = Pilar(nome, x=cx, y=cy, angulo=math.radians(p1.angulo) if retangular else 0.0,
                     forma=forma, insercao="Centro",
                     # D-276: o bloco do TQS não vem na importação; o pilar fica "Vinculado no solo" (sem C-05) e a

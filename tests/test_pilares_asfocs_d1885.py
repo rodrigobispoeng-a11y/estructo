@@ -3,8 +3,11 @@ lance e bitola), não o AS da LISPIL, que é o aço EFETIVO do arranjo. A LISPIL
 processamento: os pilares que faltam vêm das subpastas numeradas de cada pilar.
 
 Oráculos à mão:
-- ASFOCS sintética no formato da V22 (cabeçalho genérico, sem o licenciado): P1 L.1 com ø10 em duas linhas (As nec.
-  6,9 e 7,1 → fica 6,9, o menor) e ø12,5 com As nec. 6,8 e uma observação à direita; L.2 só ø10 (2,1);
+- ASFOCS sintética no formato da V22 (cabeçalho genérico, sem o licenciado): P1 L.1 com ø10 em dois arranjos (As efet.
+  7,9 e 8,6; As nec. 6,9 e 7,1 → fica 6,9, o menor dos arranjos) e ø12,5 com As nec. 6,8 e uma observação à direita;
+  L.2 só ø10 (2,1). D-2402: o ø10 de 7,9 cm² vinha em duas linhas iguais (mesmo arranjo, 7,9 e 7,9) até 20/12; o
+  TQS V25 repete a linha do MESMO arranjo com o As,mín na 1ª e o necessário na 2ª (teste abaixo), e o arranjo
+  diferente da mesma bitola, que a D-1885 previa, fica com As efetivo diferente;
 - a LISPIL do Mod-Padrão (tests/test_tqs_resultados_pilares.py) escolhe ø12,5 no P1 L.1 → As nec. 6,8 cm²;
   limite do item 13 = 0,03·6,8 + 0,05 = 0,254 cm²: Estructo 7,00 (|Δ| 0,20) → dentro; 7,36 (|Δ| 0,56) → fora;
 - Nd da LISPIL em tf vira kN pelo fator (1 tf = 9,80665 kN); Md em tf·cm ÷ 100.
@@ -30,7 +33,7 @@ Pilar: P1
 -------.-----.-----.----------------.-------.--------.--------.--------------------------------------------------------------------
            1     1    20.0 x  50.0
                                        10.0       7.9      6.9
-                                       10.0       7.9      7.1
+                                       10.0       8.6      7.1
                                        12.5       7.4      6.8
                                                                 * Bit 25.0 > 1/8 *  20.0 ( =   2.5) cm  (NBR 6118/2014 18.4.2.1)
                                        25.0      19.6      6.8    * Bit 25.0 > 1/8 *  20.0 ( =   2.5) cm
@@ -42,6 +45,24 @@ Pilar: P1
 def test_ler_asfocs():
     a = rp.ler_asfocs(ASFOCS)
     assert a == {"P1": {1: {10.0: 6.9, 12.5: 6.8, 25.0: 6.8}, 2: {10.0: 2.1}}}
+
+
+ASFOCS_V25_PILAR_NA_LAJE = """\
+Pilar: P16
+        Num   Lance  Dim (cm)        Bit(mm)  As Efet As nec.   Observação
+          16     9    20.0 x  20.0
+                                       12.5       4.9      1.6
+                                       12.5       4.9      4.7
+                                       16.0       8.0      1.6
+                                       16.0       8.0      4.9
+"""
+
+
+def test_ler_asfocs_mesmo_arranjo_em_duas_linhas_fica_o_maior():
+    """D-2402 (EST-OP-TRANS-5, TQS V25, P16 20 × 20 que nasce na laje; linhas no formato copiado da ASFOCS): a 1ª linha
+    de cada bitola tem o As,mín (0,4 % · 20 · 20 = 1,6 cm²) e a 2ª, do mesmo arranjo (mesmo As efetivo), o necessário.
+    Oráculo: a LISPIL do mesmo pilar dá ASnec 4,74 cm² com ø12,5 (→ 4,7 na ASFOCS, 1 casa) e 4,88 com ø16 (→ 4,9)."""
+    assert rp.ler_asfocs(ASFOCS_V25_PILAR_NA_LAJE) == {"P16": {9: {12.5: 4.7, 16.0: 4.9}}}
 
 
 def _pasta(tmp_path, lispil_na_raiz: bool):

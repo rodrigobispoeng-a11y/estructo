@@ -760,6 +760,7 @@ class _FundoReportLab(BackendInterface):
         self.cor_enchimentos_planta = "#C0C0C0"
         self.cor_arquitetura_planta = COR_FUNDO_PLANTA_PDF
         self.cor_pilar_morre_planta = "#727272"
+        self.camadas_pilar_morre = {"PILAR-PREENCHIMENTO"}
         self.cor_corte_rebatido_planta = "#CCCCCC"
         self.espessura_corte_secao = 0.381
         self.cor_protendida_planta, self.cor_listras_protendida_planta = "#FFF6CC", "#FFA040"
@@ -813,9 +814,10 @@ class _FundoReportLab(BackendInterface):
             if camada.endswith("_SOBRE_HACHURA"):
                 # D-1747 (Eng. Rodrigo, 11/12/2026): o EPS sobre a hachura de desnível um pouco mais escuro
                 self._cor_propria = COR_EPS_SOBRE_HACHURA_PDF
-        if self.cinzas and camada == "PILAR-PREENCHIMENTO" and entity.dxftype() == "HATCH" \
+        if self.cinzas and camada in self.camadas_pilar_morre and entity.dxftype() == "HATCH" \
                 and entity.dxf.get("solid_fill", 0):
-            # o pilar que morre em cinza escuro, não preto (Eng. Rodrigo, 10/12/2026, folha 023 da OBRA-3 R02)
+            # o pilar que morre em cinza escuro, não preto (Eng. Rodrigo, 10/12/2026, folha 023 da OBRA-3 R02); também com
+            # a layer renomeada pelo LAYERST ou pelas configurações (20/12/2026: na obra real saía preto)
             self._cor_propria = self.cor_pilar_morre_planta
         if entity.dxftype() == "HATCH" and entity.dxf.get("solid_fill", 0) and entity.dxf.hasattr("true_color") \
                 and properties.color[:7].upper() == "#FFFFFF":
@@ -1059,6 +1061,9 @@ def _configurar(fundo, cr, dxf):
     fundo.camada_enchimentos, fundo.cor_enchimentos = cr.camada_enchimentos, cr.cor_enchimentos_pdf
     fundo.cor_enchimentos_planta = cr.cor_enchimentos_planta_pdf
     fundo.cor_pilar_morre_planta = cr.cor_pilar_morre_planta_pdf
+    from estructo.desenho.planta_dxf import camada_pilar_morre
+    if dxf is not None and camada_pilar_morre(dxf):
+        fundo.camadas_pilar_morre = {"PILAR-PREENCHIMENTO", camada_pilar_morre(dxf).upper()}
     fundo.cor_corte_rebatido_planta = cr.cor_corte_rebatido_planta_pdf
     fundo.espessura_corte_secao = cr.espessura_corte_secao
     fundo.cor_arquitetura_planta = cr.cor_arquitetura_planta_pdf
@@ -1237,6 +1242,11 @@ def dxf_da_folha_planta(projeto, edificio, folha, planta, escala: float, criteri
     imp = Importer(planta, dxf)
     imp.import_entities(planta.modelspace(), target_layout=bloco)
     imp.finalize()
+    from estructo.desenho.planta_dxf import VAR_PILAR_MORRE, camada_pilar_morre
+    if camada_pilar_morre(planta):          # a layer do pilar que morre segue para o PDF (20/12/2026)
+        dxf.header.custom_vars.replace(VAR_PILAR_MORRE, camada_pilar_morre(planta)) \
+            if dxf.header.custom_vars.has_tag(VAR_PILAR_MORRE) else \
+            dxf.header.custom_vars.append(VAR_PILAR_MORRE, camada_pilar_morre(planta))
     s = mm / n                                              # unidades da planta → mm de papel
     cx, cy = (faixa[0] + faixa[2]) / 2.0, (faixa[1] + faixa[3]) / 2.0
     dxf.modelspace().add_blockref(BLOCO_PLANTA, (cx - caixa.center.x * s, cy - caixa.center.y * s),

@@ -601,8 +601,13 @@ class JanelaEdificio(QDialog):
         self.abas.setObjectName("abasEdificio")
         coluna.addWidget(self.abas, 1)
 
+        # JA.15 (20/12/2026): a janela é montada de fora para dentro (cada aba entra no QTabWidget e cada grupo no seu
+        # layout antes de encher, como as calculadoras no JA.14). Pendurar uma aba já cheia fazia o Qt refazer fonte,
+        # paleta e estilo de todos os filhos dela de uma vez, sob a folha de estilos da janela principal
+
         # --- Gerais ---
         gerais = QWidget()
+        self.abas.addTab(gerais, "Gerais")
         formulario = QFormLayout(gerais)
         self.nome = QLineEdit(edificio.nome)
         self.uso = QComboBox()       # uso: só da lista (alimenta a auditoria do projeto)
@@ -638,6 +643,7 @@ class JanelaEdificio(QDialog):
         if projeto is not None:
             grupo_obra = QGroupBox("Dados da obra (iguais em todos os edifícios do projeto)")
             grupo_obra.setObjectName("grupoObra")
+            formulario.addRow(grupo_obra)
             form_obra = QFormLayout(grupo_obra)
             obra = projeto.obra
             for chave, rotulo, valor in (("nome", "Obra", obra.nome), ("cidade", "Cidade", obra.cidade),
@@ -664,13 +670,13 @@ class JanelaEdificio(QDialog):
             self.autores_obra = ListaPessoas("autor", "CREA", obra.autores)
             form_obra.addRow("Clientes", self.clientes_obra)
             form_obra.addRow("Autores", self.autores_obra)
-            formulario.addRow(grupo_obra)
-        self.abas.addTab(gerais, "Gerais")
 
         # --- Modelo ---
         aba_modelo = QWidget()
+        self.abas.addTab(aba_modelo, "Modelo")
         caixa = QVBoxLayout(aba_modelo)
         grupo_modelo = QGroupBox("Modelo estrutural de análise")
+        caixa.addWidget(grupo_modelo)
         caixa_modelo = QVBoxLayout(grupo_modelo)
         self.modelo = QButtonGroup(self)
         self.botoes_modelo: dict[str, QRadioButton] = {}
@@ -690,8 +696,8 @@ class JanelaEdificio(QDialog):
         nota.setWordWrap(True)
         pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         caixa_modelo.addWidget(nota)
-        caixa.addWidget(grupo_modelo)
         grupo_cj = QGroupBox("Corpos e juntas (modelos independentes)")
+        caixa.addWidget(grupo_cj)
         linha_cj = QHBoxLayout(grupo_cj)
         self.tabela_corpos = TabelaEditavel(COLUNAS_CORPOS, [{"nome": c.nome, "id": c.id} for c in edificio.corpos])
         nomes = {c.id: c.nome for c in edificio.corpos}
@@ -701,20 +707,19 @@ class JanelaEdificio(QDialog):
               "abertura": j.abertura, "id": j.id} for j in edificio.juntas])
         for tabela, rotulo in ((self.tabela_corpos, "corpo"), (self.tabela_juntas, "junta")):
             c = QVBoxLayout()
+            linha_cj.addLayout(c)
             c.addWidget(tabela)
             mais = QPushButton(f"Adicionar {rotulo}")
             menos = QPushButton(f"Remover {rotulo}")
             mais.clicked.connect(lambda _=False, t=tabela, r=rotulo: self._adicionar_simples(t, r))
             menos.clicked.connect(lambda _=False, t=tabela: self._remover_selecionada(t))
             linha_b = QHBoxLayout()
+            c.addLayout(linha_b)
             linha_b.addWidget(mais)
             linha_b.addWidget(menos)
             linha_b.addStretch(1)
-            c.addLayout(linha_b)
-            linha_cj.addLayout(c)
         for tabela in (self.tabela_corpos, self.tabela_juntas):
             tabela.setMaximumHeight(130)             # caixas menores (pedido de 09/11/2026)
-        caixa.addWidget(grupo_cj)
         # D-82 (Eng. Rodrigo, 11/11/2026 22h12): cada corpo separado por junta é um edifício do projeto; a tabela de
         # corpos e juntas só aparece nos arquivos que já a usavam
         grupo_cj.setVisible(bool(edificio.corpos or edificio.juntas))
@@ -726,10 +731,10 @@ class JanelaEdificio(QDialog):
         pintar(nota_cj, lambda: f"color:{CORES.texto_secundario};")
         caixa.addWidget(nota_cj)
         caixa.addStretch(1)
-        self.abas.addTab(aba_modelo, "Modelo")
 
         # --- Pavimentos ---
         aba_pav = QWidget()
+        self.abas.addTab(aba_pav, "Pavimentos")
         caixa_pav = QVBoxLayout(aba_pav)
         # todo edifício tem o pavimento Fundação (08/11/2026): o que vier sem ele ganha um, na janela
         # IU.F3 (04/12/2026): só os pavimentos (cópia rasa de cada um; `garantir_fundacao` só mexe na lista e no
@@ -745,22 +750,22 @@ class JanelaEdificio(QDialog):
         self.tabela.setToolTip("fck vigas/lajes e fck pilares: escolha a classe; \"Do edifício\" usa o da aba Materiais")
         caixa_pav.addWidget(self.tabela, 1)
         botoes = QHBoxLayout()
+        caixa_pav.addLayout(botoes)
         self.botao_adicionar = QPushButton("Adicionar acima")
         self.botao_adicionar_abaixo = QPushButton("Adicionar abaixo")      # pedido de 21/11/2026
         self.botao_remover = QPushButton("Remover")
         for b in (self.botao_adicionar, self.botao_adicionar_abaixo, self.botao_remover):
             botoes.addWidget(b)
         botoes.addStretch(1)
-        caixa_pav.addLayout(botoes)
         self.instancias = QLabel()
         self.instancias.setObjectName("quadroInstancias")
         self.instancias.setWordWrap(True)
         pintar(self.instancias, lambda: f"color:{CORES.texto_secundario};")
         caixa_pav.addWidget(self.instancias)
-        self.abas.addTab(aba_pav, "Pavimentos")
 
         # --- Materiais ---
         aba_mat = QWidget()
+        self.abas.addTab(aba_mat, "Materiais")
         form_mat = QFormLayout(aba_mat)
         self.fcks: dict[str, QComboBox] = {}
         for campo, rotulo in (("fck", "Concreto de vigas e lajes"), ("fck_pilares", "Concreto de pilares"),
@@ -783,12 +788,13 @@ class JanelaEdificio(QDialog):
         self.nota_fck.setWordWrap(True)
         pintar(self.nota_fck, lambda: f"color:{CORES.texto_secundario};")
         form_mat.addRow(self.nota_fck)
-        self.abas.addTab(aba_mat, "Materiais")
 
         # --- Cobrimentos ---
         aba_cob = QWidget()
+        self.abas.addTab(aba_cob, "Cobrimentos")
         caixa_cob = QVBoxLayout(aba_cob)
         form_caa = QFormLayout()
+        caixa_cob.addLayout(form_caa)
         self.caa = QComboBox()
         self.caa.setObjectName("caaEdificio")
         for classe in dur.CLASSES_AGRESSIVIDADE:
@@ -819,12 +825,12 @@ class JanelaEdificio(QDialog):
         form_caa.addRow("", self.nota_a)
         form_caa.addRow("", self.nota_b)
         form_caa.addRow("CAA de projeto", self.caa_projeto)
-        caixa_cob.addLayout(form_caa)
         # pedido de 21/11/2026: tabela Elemento × Mínimo × Adotado, sem a coluna Origem (a origem fica na dica do
         # mínimo); «Adotado» em branco = adota o mínimo
         elementos = dur.ELEMENTOS_EDIFICIO
         self.tabela_cobrimentos = QTableWidget(len(elementos), 3)
         self.tabela_cobrimentos.setObjectName("tabelaCobrimentos")
+        caixa_cob.addWidget(self.tabela_cobrimentos)
         self.tabela_cobrimentos.setHorizontalHeaderLabels(["Elemento", "Mínimo (mm)", "Adotado (mm)"])
         self.tabela_cobrimentos.verticalHeader().setVisible(False)
         self.tabela_cobrimentos.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -853,19 +859,18 @@ class JanelaEdificio(QDialog):
                   + sum(self.tabela_cobrimentos.rowHeight(r) for r in range(len(elementos))))
         self.tabela_cobrimentos.setFixedHeight(altura)
         self.tabela_cobrimentos.setFixedWidth(260 + 110 + 130 + 4)
-        caixa_cob.addWidget(self.tabela_cobrimentos)
         form_just = QFormLayout()
+        caixa_cob.addLayout(form_just)
         self.justificativa = QLineEdit(edificio.justificativa_cobrimento)
         self.justificativa.setPlaceholderText("obrigatória se algum adotado for diferente do mínimo")
         form_just.addRow("Justificativa", self.justificativa)
-        caixa_cob.addLayout(form_just)
         caixa_cob.addStretch(1)
-        self.abas.addTab(aba_cob, "Cobrimentos")
         self._montar_aba_vento(edificio.vento)
         self._montar_aba_empuxo(getattr(edificio, "empuxo", None) or Empuxo())
 
         # --- Critérios ---
         aba_cri = QWidget()
+        self.abas.addTab(aba_cri, "Critérios")
         caixa_cri = QVBoxLayout(aba_cri)
         self._tabela_criterios = QTableWidget(0, 3)
         self._tabela_criterios.setObjectName("criteriosEdificio")
@@ -880,7 +885,6 @@ class JanelaEdificio(QDialog):
         nota.setWordWrap(True)
         pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         caixa_cri.addWidget(nota)
-        self.abas.addTab(aba_cri, "Critérios")
         # JA.8d (19/12/2026): a tabela dos critérios do edifício (~160 linhas, ~45 ms na OBRA-7) é preenchida quando a
         # aba aparece ou quando alguém a lê (`tabela_criterios`)
         self._criterios_preenchidos = False
@@ -891,6 +895,7 @@ class JanelaEdificio(QDialog):
         pintar(self.pendencias, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(self.pendencias)
         linha_tpl = QHBoxLayout()
+        coluna.addLayout(linha_tpl)
         self.botao_carregar_template = QPushButton("Criar com base em template…")
         self.botao_salvar_template = QPushButton("Salvar como template…")
         self.botao_carregar_template.clicked.connect(lambda: self.carregar_template())
@@ -898,7 +903,6 @@ class JanelaEdificio(QDialog):
         linha_tpl.addWidget(self.botao_carregar_template)
         linha_tpl.addWidget(self.botao_salvar_template)
         linha_tpl.addStretch(1)
-        coluna.addLayout(linha_tpl)
         self.criterios_template: dict[str, float] = {}
         self.barra = BarraAplicarCancelar([self.tabela, self.tabela_corpos, self.tabela_juntas,
                                            *self.campos_cobrimento.values()])
@@ -1039,6 +1043,7 @@ class JanelaEdificio(QDialog):
     # --- Vento (D.2Q) --------------------------------------------------------------------
     def _montar_aba_vento(self, vento: Vento) -> None:
         aba = QWidget()
+        self.abas.addTab(aba, "Vento")             # JA.15: de fora para dentro
         linha = QHBoxLayout(aba)
         try:
             self.mapa_isopletas = ler_mapa()
@@ -1051,8 +1056,18 @@ class JanelaEdificio(QDialog):
             self.mapa_vento = MapaIsopletasWidget(self.mapa_isopletas)
             self.mapa_vento.pontoEscolhido.connect(self._ao_clicar_mapa)
             linha.addWidget(self.mapa_vento, 3)
-        lado = QVBoxLayout()
+        # coluna em rolagem: com a nota do «Calcular Ca» (D-472) a aba não cabe em janelas baixas
+        rolagem = QScrollArea()
+        rolagem.setObjectName("rolagemVento")
+        rolagem.setWidgetResizable(True)
+        rolagem.setFrameShape(QFrame.Shape.NoFrame)
+        rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        linha.addWidget(rolagem, 2)
+        coluna_lado = QWidget()
+        rolagem.setWidget(coluna_lado)
+        lado = QVBoxLayout(coluna_lado)
         form = QFormLayout()
+        lado.addLayout(form)
         self.v0 = QDoubleSpinBox()
         self.v0.setObjectName("v0Edificio")
         self.v0.setRange(0.0, FAIXA_V0[1])
@@ -1099,26 +1114,15 @@ class JanelaEdificio(QDialog):
         form.addRow("S2: classe da edificação", self.classe)
         form.addRow("S3 (fator estatístico)", self.s3)
         form.addRow("Observação", self.observacao_vento)
-        lado.addLayout(form)
         nota = QLabel("Fatores da NBR 6123:2023, informados. "
                       "A sugestão do mapa é a maior das duas isopletas vizinhas (hipótese conservadora) e só vale "
                       "depois de “Usar a sugestão”.")
         nota.setWordWrap(True)
         pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         lado.addWidget(nota)
-        lado.addWidget(self._montar_casos_vento(vento))
+        self._montar_casos_vento(vento, lado)
         lado.addStretch(1)
-        # coluna em rolagem: com a nota do «Calcular Ca» (D-472) a aba não cabe em janelas baixas
-        coluna_lado = QWidget()
-        coluna_lado.setLayout(lado)
-        rolagem = QScrollArea()
-        rolagem.setObjectName("rolagemVento")
-        rolagem.setWidgetResizable(True)
-        rolagem.setFrameShape(QFrame.Shape.NoFrame)
-        rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        rolagem.setWidget(coluna_lado)
         rolagem.setMinimumWidth(coluna_lado.sizeHint().width() + rolagem.verticalScrollBar().sizeHint().width())
-        linha.addWidget(rolagem, 2)
         self.botao_usar_v0.clicked.connect(self.usar_sugestao_v0)
         self.v0.valueChanged.connect(self._v0_digitado)
         for campo in (self.s1, self.s3):
@@ -1128,7 +1132,6 @@ class JanelaEdificio(QDialog):
         self.observacao_vento.textEdited.connect(lambda *_: self._atualizar())
         self._origem_v0_texto = vento.origem_v0
         self._definindo_v0 = False
-        self.abas.addTab(aba, "Vento")
 
     # --- Empuxo (P.6c7; D-270 e D-193) ----------------------------------------------------
     def _montar_aba_empuxo(self, empuxo: Empuxo) -> None:
@@ -1137,6 +1140,7 @@ class JanelaEdificio(QDialog):
         valores no painel Propriedades (grupo Solo e empuxo)."""
         aba = QWidget()
         aba.setObjectName("abaEmpuxo")
+        self.abas.addTab(aba, "Empuxo")             # JA.15: de fora para dentro
         caixa = QVBoxLayout(aba)
         self.metodo_empuxo = QComboBox()
         self.metodo_empuxo.setObjectName("metodoEmpuxo")
@@ -1156,9 +1160,11 @@ class JanelaEdificio(QDialog):
         )
         self.campos_empuxo: dict[str, CampoNumerico] = {}
         aterro = QGroupBox("Aterro (solo arrimado)")
+        caixa.addWidget(aterro)
         form_aterro = QFormLayout(aterro)
         form_aterro.addRow("Método do empuxo", self.metodo_empuxo)
         cargas = QGroupBox("Sobrecarga e água")
+        caixa.addWidget(cargas)
         form_cargas = QFormLayout(cargas)
         for chave, rotulo, grandeza, minimo, inclusivo, maximo, casas, obrigatorio in definicoes:
             campo = CampoNumerico(grandeza, getattr(empuxo, chave), minimo=minimo, minimo_inclusivo=inclusivo,
@@ -1175,8 +1181,6 @@ class JanelaEdificio(QDialog):
         campo_sat.editor.setPlaceholderText(f"do critério ({texto_sat})")
         campo_sat.editor.setToolTip(f"Vazio = o critério \"Muros: γsat padrão do aterro\" ({texto_sat} neste "
                                     "edifício), configurável na Central de critérios.")
-        caixa.addWidget(aterro)
-        caixa.addWidget(cargas)
         nota = QLabel("Dados do solo para os muros de arrimo do edifício. O empuxo de terra é um caso de carga permanente "
                       "próprio e a sobrecarga q no aterro um caso variável próprio; a Análise monta os casos. "
                       "Cada muro pode sobrepor estes valores no painel Propriedades (vazio = o do edifício). "
@@ -1188,7 +1192,6 @@ class JanelaEdificio(QDialog):
         pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         caixa.addWidget(nota)
         caixa.addStretch(1)
-        self.abas.addTab(aba, "Empuxo")
 
     def gama_sat_do_criterio(self) -> float:
         """γsat (kN/m³) do critério `muros_gama_sat` neste edifício (o padrão do catálogo sem projeto)."""
@@ -1200,9 +1203,10 @@ class JanelaEdificio(QDialog):
         valores = {c: campo.valor() for c, campo in self.campos_empuxo.items()}
         return Empuxo(self.metodo_empuxo.currentData(), **valores)
 
-    def _montar_casos_vento(self, vento: Vento) -> QGroupBox:
-        """VEN-02: casos de vento e coeficiente de arrasto, como a tabela do TQS."""
+    def _montar_casos_vento(self, vento: Vento, onde: QVBoxLayout) -> QGroupBox:
+        """VEN-02: casos de vento e coeficiente de arrasto, como a tabela do TQS (entra em `onde` antes de encher)."""
         grupo = QGroupBox("Casos de vento e coeficiente de arrasto")
+        onde.addWidget(grupo)
         caixa = QVBoxLayout(grupo)
         self.tabela_vento = TabelaEditavel(COLUNAS_CASOS_VENTO, [
             {"angulo": c.angulo, "ca": c.ca, "cota_inicial": c.cota_inicial} for c in vento.casos])
@@ -1211,6 +1215,7 @@ class JanelaEdificio(QDialog):
         self.tabela_vento.setMaximumHeight(150)
         caixa.addWidget(self.tabela_vento)
         botoes = QHBoxLayout()
+        caixa.addLayout(botoes)
         inserir = QPushButton("Inserir")
         inserir.setObjectName("inserirCasoVento")
         apagar = QPushButton("Apagar")
@@ -1221,8 +1226,8 @@ class JanelaEdificio(QDialog):
         for b in (inserir, apagar, self.botao_calcular_ca):
             botoes.addWidget(b)
         botoes.addStretch(1)
-        caixa.addLayout(botoes)
         form = QFormLayout()
+        caixa.addLayout(form)
         self.excentricidade_vento = QDoubleSpinBox()
         self.excentricidade_vento.setObjectName("excentricidadeVento")
         self.excentricidade_vento.setRange(*FAIXA_EXCENTRICIDADE)
@@ -1239,7 +1244,6 @@ class JanelaEdificio(QDialog):
         self.turbulencia.setToolTip("Alta turbulência só para edificação de até 80 m em cidade grande, com "
                                     "profundidade/largura > 1/3 e vizinhança alta a barlavento (NBR 6123, 6.1.3.1).")
         form.addRow("Turbulência do vento (Ca)", self.turbulencia)
-        caixa.addLayout(form)
         self.casos_nas_plantas = QCheckBox("Casos de vento nas plantas de formas")
         self.casos_nas_plantas.setObjectName("casosNasPlantas")
         self.casos_nas_plantas.setChecked(vento.casos_nas_plantas)

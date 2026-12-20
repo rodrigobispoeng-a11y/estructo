@@ -4,7 +4,7 @@ com PERFIL=1, um cProfile da última vez (próprio e cumulativo). Complementa `p
 não vê o custo de montar a janela sobre a principal (folha de estilos, pai, sinais do projeto).
 
 Uso: xvfb-run -a python perfil_comando_janela.py <raiz> <obra.estr> <id do comando> [n=5]
-Variáveis: ESPERA_MS (12000) depois de abrir a obra; PAV=<parte do nome> escolhe o pavimento; WIDGETS=1 conta os
+Variáveis: CLASSE=<modulo:Classe> separa o construtor dessa janela (P50 do `__init__`) do resto; ESPERA_MS (12000) depois de abrir a obra; PAV=<parte do nome> escolhe o pavimento; WIDGETS=1 conta os
 widgets vivos e os objetos do gc depois de cada abertura."""
 import cProfile, os, pstats, sys, time
 RAIZ, ARQ, IDENT = sys.argv[1:4]
@@ -54,6 +54,18 @@ if __name__ == "__main__":
     janela.abrir_modelador(("pavimento", ed.id, pav.id))
     bombear(int(os.environ.get("ESPERA_MS", "12000")))
     QDialog.exec = _exec
+    construtor = []
+    if os.environ.get("CLASSE"):                   # JA.15: quanto do tempo é o construtor da janela
+        import importlib
+        mod, cls = os.environ["CLASSE"].split(":")
+        C = getattr(importlib.import_module(mod), cls)
+        init0 = C.__init__
+
+        def init_medido(self, *a, **k):
+            t0 = time.perf_counter()
+            init0(self, *a, **k)
+            construtor.append((time.perf_counter() - t0) * 1000)
+        C.__init__ = init_medido
     tempos = []
     for k in range(N):
         perfil = cProfile.Profile() if os.environ.get("PERFIL") and k == N - 1 else None
@@ -70,6 +82,9 @@ if __name__ == "__main__":
             print(f"  {k + 1}ª: {len(app.allWidgets())} widgets, {len(gc.get_objects())} objetos no gc")
     tempos_ord = sorted(tempos)
     print(f"{IDENT}: P50 {tempos_ord[len(tempos) // 2]:.0f} ms (1ª {tempos[0]:.0f}; todas {[round(x) for x in tempos]})")
+    if construtor:
+        print(f"  construtor {os.environ['CLASSE']}: P50 {sorted(construtor)[len(construtor) // 2]:.0f} ms "
+              f"(todas {[round(x) for x in construtor]})")
     if os.environ.get("PERFIL"):
         st = pstats.Stats(perfil)
         st.sort_stats("tottime").print_stats(25)

@@ -54,7 +54,7 @@ def bombear(ms=300):
 
 
 def gravar():
-    json.dump(R, open(SAIDA, "w"), indent=1, ensure_ascii=False)
+    json.dump(R, open(SAIDA, "w", encoding="utf-8"), indent=1, ensure_ascii=False)   # Windows: cp1252 quebrava no «⚙»
 
 
 def visiveis():

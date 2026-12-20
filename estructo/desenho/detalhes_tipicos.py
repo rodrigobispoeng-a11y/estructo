@@ -293,16 +293,31 @@ def gravar(biblioteca: BibliotecaDetalhes, caminho: str | Path) -> None:
         raise
 
 
+# JA.17 (20/12/2026, notebook): a janela Blocos de detalhes abria a biblioteca do usuário (22 MB, 73 detalhes, ~136 mil
+# primitivas) com a leitura estrita inteira a cada vez: ~2,5 s por abertura. A janela edita a biblioteca (renomear
+# categoria muda os detalhes no lugar), então cada `abrir` devolve uma cópia nova; a 1ª leitura do mesmo conteúdo na
+# sessão (ou a memória em disco do GD.10b) fica guardada como pickle e as seguintes só o desfazem
+_COPIAS: dict = {"chave": None, "blob": None}
+
+
 def abrir(caminho: str | Path) -> BibliotecaDetalhes:
-    """A biblioteca do arquivo; arquivo que ainda não existe é a biblioteca vazia com as categorias padrão."""
+    """A biblioteca do arquivo; arquivo que ainda não existe é a biblioteca vazia com as categorias padrão. Cada chamada
+    devolve objetos novos (quem abre pode editar), iguais aos da leitura estrita do arquivo."""
+    import pickle
     caminho = Path(caminho)
     if not caminho.exists():
         return BibliotecaDetalhes()
     try:
-        texto = caminho.read_text(encoding="utf-8")
-    except (OSError, ValueError) as erro:
+        dados = caminho.read_bytes()
+    except OSError as erro:
         raise ArquivoInvalido(f"{caminho.name}: {erro}") from erro
-    return _de_texto(texto, caminho)
+    chave = _chave_do_conteudo(dados)
+    if _COPIAS["chave"] == chave:
+        return pickle.loads(_COPIAS["blob"])
+    _COPIAS.update(chave=None, blob=None)
+    lida = _lida_do_conteudo(dados, chave, caminho, guardar=False)
+    _COPIAS.update(chave=chave, blob=pickle.dumps(lida, pickle.HIGHEST_PROTOCOL))
+    return lida
 
 
 def _de_texto(texto: str, caminho: Path) -> BibliotecaDetalhes:
@@ -543,33 +558,44 @@ _ESCRITORIO: dict = {"caminho": None, "lida": None, "mtime": None}
 _POR_CONTEUDO: dict = {"chave": None, "lida": None}
 
 
-def _abrir_para_leitura(caminho: Path) -> BibliotecaDetalhes:
+def _chave_do_conteudo(dados: bytes) -> tuple:
     import hashlib
+    return len(dados), hashlib.sha256(dados).digest()
+
+
+def _abrir_para_leitura(caminho: Path) -> BibliotecaDetalhes:
     try:
         dados = caminho.read_bytes()
     except OSError as erro:
         raise ArquivoInvalido(f"{caminho.name}: {erro}") from erro
-    chave = (len(dados), hashlib.sha256(dados).digest())
+    chave = _chave_do_conteudo(dados)
     if _POR_CONTEUDO["chave"] != chave:
-        # GD.10b (14/12/2026): a biblioteca já lida guardada em disco pelo conteúdo e pela impressão do código
-        # (`pilares.memoria_lances`), na pasta irmã `memoria-tipicos`: o pickle volta em ~1/3 do tempo da leitura do
-        # JSON com a validação (OBRA-3: 24 MB, ~2,3 s na 1ª leitura da sessão)
-        from estructo.pilares import memoria_lances as ml
-        raiz = ml.pasta()
-        raiz = None if raiz is None else raiz.parent / "memoria-tipicos"
-        k = ml.chave("biblioteca_tipicos", chave[0], chave[1].hex()) if raiz is not None else None
-        achou, lida = ml.ler_em(raiz, k) if k is not None else (False, None)
-        if not achou or not isinstance(lida, BibliotecaDetalhes):
-            try:
-                texto = dados.decode("utf-8")
-            except ValueError as erro:
-                raise ArquivoInvalido(f"{caminho.name}: {erro}") from erro
-            lida = _de_texto(texto, caminho)
-            if k is not None:
-                ml.gravar_em(raiz, k, lida, conferir=False, limite=LIMITE_MEMORIA_TIPICOS)
+        lida = _lida_do_conteudo(dados, chave, caminho)
         _POR_CONTEUDO.update(chave=None, lida=lida)
         _POR_CONTEUDO["chave"] = chave
     return _POR_CONTEUDO["lida"]
+
+
+def _lida_do_conteudo(dados: bytes, chave: tuple, caminho: Path, guardar: bool = True) -> BibliotecaDetalhes:
+    """A leitura estrita dos bytes (`_de_texto`), ou a mesma guardada em disco pelo conteúdo (GD.10b); objetos novos.
+    `guardar=False` só lê a memória em disco (gravá-la comprimida custa ~2× a leitura: fora da abertura da janela)."""
+    # GD.10b (14/12/2026): a biblioteca já lida guardada em disco pelo conteúdo e pela impressão do código
+    # (`pilares.memoria_lances`), na pasta irmã `memoria-tipicos`: o pickle volta em ~1/3 do tempo da leitura do
+    # JSON com a validação (OBRA-3: 24 MB, ~2,3 s na 1ª leitura da sessão)
+    from estructo.pilares import memoria_lances as ml
+    raiz = ml.pasta()
+    raiz = None if raiz is None else raiz.parent / "memoria-tipicos"
+    k = ml.chave("biblioteca_tipicos", chave[0], chave[1].hex()) if raiz is not None else None
+    achou, lida = ml.ler_em(raiz, k) if k is not None else (False, None)
+    if not achou or not isinstance(lida, BibliotecaDetalhes):
+        try:
+            texto = dados.decode("utf-8")
+        except ValueError as erro:
+            raise ArquivoInvalido(f"{caminho.name}: {erro}") from erro
+        lida = _de_texto(texto, caminho)
+        if k is not None and guardar:
+            ml.gravar_em(raiz, k, lida, conferir=False, limite=LIMITE_MEMORIA_TIPICOS)
+    return lida
 
 
 LIMITE_MEMORIA_TIPICOS = 300_000_000      # bytes da pasta `memoria-tipicos` (as mais antigas saem)

@@ -26,3 +26,10 @@ def test_app_inicia_depois_da_coleta_na_linha_da_interface():
     texto = (Path(__file__).resolve().parents[1] / "app.py").read_text(encoding="utf-8")
     assert texto.index("pre_carga.iniciar()") > texto.index("coleta_lixo.instalar(app)")
     assert texto.index("pre_carga.iniciar()") < texto.index("from estructo_ui.janela_principal import")
+
+
+def test_scipy_optimize_na_pre_carga_ja8f():
+    """JA.8f (19/12/2026): o ELU da seção (calculadora de pilar) e as bielas do bloco importam o scipy.optimize; ele
+    entra na pré-carga (a 1ª abertura da calculadora de pilar esperava ~0,5 s pelo import)."""
+    assert "scipy.optimize" in pre_carga.MODULOS
+    assert pre_carga.MODULOS.index("scipy.optimize") > pre_carga.MODULOS.index("scipy.linalg")

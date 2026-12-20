@@ -4,7 +4,7 @@ Frente do modelador, medição no notebook pedida ao reabrir as frentes (19/12).
 TQS pela mesma importação da emissão, os comandos que mudam o modelo levavam 115–290 ms até o 1º quadro, contra 11–75 ms
 na nuvem. A causa não era o Windows: a obra importada traz os cortes rebatidos do TQS (tipo «local», `cortes_rebatidos_dxf`),
 e `DesenhoPlantaMixin.aplicar` mandava toda diferença para o redesenho inteiro na hora quando havia qualquer corte. A
-mesma obra importada na nuvem deu os mesmos ~150–200 ms; a BOTANIQUE.estr da emissão, sem cortes, nunca passou por aqui.
+mesma obra importada na nuvem deu os mesmos ~150–200 ms; a .estr da OBRA-7 do pacote da emissão, sem cortes, nunca passou por aqui.
 
 **O que mudou:** o caminho das duas etapas (IU.F105) vale com cortes: a 2ª etapa é o redesenho de sempre e refaz os
 cortes. Os caminhos curtos que deixam o resto da planta como está (só desenhos, figuras iguais) continuam sem cortes.

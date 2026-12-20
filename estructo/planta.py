@@ -2421,9 +2421,12 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
                               sig_pilares) -> list[Figura] | None:
     """As figuras das vigas com só as perto do que mudou refeitas; None quando não vale (refazer tudo)."""
     mudou: list = []
+    direto: set = set()         # IU.F153: as vigas cuja figura encosta numa laje mudada (a conta delas lê a laje)
     locais: dict = {}           # IU.F118: id da viga que só teve pontos mexidos → caixas dos trechos que mudaram
     for vid in sig_vigas.keys() | velho.vigas.keys():
         if sig_vigas.get(vid) != velho.vigas.get(vid):
+            if _so_apoios_de_vigas_que_nao_existem(velho.vigas.get(vid), sig_vigas.get(vid), sig_vigas):
+                continue
             trechos = _trechos_mexidos(velho.vigas.get(vid), sig_vigas.get(vid))
             if trechos is not None:
                 locais[vid] = trechos
@@ -2445,7 +2448,15 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
                     mudou += [_caixa_crescida(p, 0.0) for p in pedacos]
                     continue
             # a laje sem contorno (menos de 3 vértices) não entra nos fundos das lajes: não mexe nas vigas
-            mudou += [c[1] for c in (novo, antigo) if c is not None and c[1] is not None]
+            # IU.F153 (20/12/2026): a figura de uma viga só lê a laje em `_faces_rentes_a_laje`, por pontos a `folga`
+            # (1 cm) do contorno da própria figura, e esse contorno não depende das lajes. Então só a viga cuja figura
+            # chega a 1 cm da caixa da laje (antes ou depois) pode mudar por ela; as outras mudam só pelo resto do que
+            # mudou (as regras de cima e a 2ª passada). Antes a caixa inteira da laje entrava como mudada, com a margem
+            # de 1 m: a nervurada L407 do LAZER da OBRA-7 (34 × 24 m) aberta pelo apagar da V423 punha 31 das 45 vigas
+            # na conta, que desistia e refazia a planta inteira (~22 ms) para 4 figuras mudadas
+            for c in (novo, antigo):
+                if c is not None and c[1] is not None:
+                    direto |= _vigas_que_tocam(velho.figuras, caixas, c[1])
     pilar_mudou = False
     for pid in sig_pilares.keys() | velho.pilares.keys():
         novo, antigo = sig_pilares.get(pid), velho.pilares.get(pid)
@@ -2455,10 +2466,10 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
                 c = None if f is None else _caixa_da_figura_pilar(f)
                 if c is not None:                 # sem contorno nem eixo o pilar não toca viga nenhuma
                     mudou.append(c)
-    if not mudou:
+    if not mudou and not direto:
         return [velho.figuras[v.id] for v in pavimento.vigas if v.id in velho.figuras]
     folga = MARGEM_VIZINHANCA
-    refazer = {vid for vid, c in caixas.items() if any(_caixas_cruzam(c, m, folga) for m in mudou)}
+    refazer = {vid for vid, c in caixas.items() if any(_caixas_cruzam(c, m, folga) for m in mudou)} | direto
     # as faces vistas (`arestas_visiveis`) de uma viga leem os contornos das que tocam a caixa dela: a viga que
     # encosta numa refeita (cujo contorno pode ter mudado) também é refeita, mesmo longe do que mudou
     refazer |= locais.keys() & caixas.keys()     # a própria viga mexida (encurtada, o pedaço perdido pode ficar longe)
@@ -2471,7 +2482,10 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
     refazer |= encostam
     # mudou meia planta: a conta inteira sai igual e mais simples. IU.F118: sem pilar mexido, as que só encostam vão
     # para a 2ª passada (só as que encostam numa figura mudada são refeitas): contam só as de perto
-    if len(refazer if pilar_mudou else perto) * 2 > len(caixas):
+    # IU.F153 (20/12/2026): o limite passou de metade para três quartos. Desde o IU.F125 a conta por partes só faz as
+    # faces vistas dos alvos, e com a volta de vizinhas quase do tamanho da planta ainda sai mais barata que a inteira
+    # (OBRA-7 LAZER, apagar a V423: 28 de 45 vigas, 19 → 16 + 3 ms contra 22,7 da inteira)
+    if len(refazer if pilar_mudou else perto) * 4 > len(caixas) * 3:
         return None
     import copy as _copy
     caixas_pilares = {f.elemento_id: _caixa_da_figura_pilar(f) for f in pilares}
@@ -2530,6 +2544,47 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
         refeitas.update((vid, segunda[vid]) for vid in precisam if vid in segunda)
         refazer = perto | precisam
     return _montar_vigas(pavimento, velho, refazer, refeitas)
+
+
+_FOLGA_FACES_RENTES = 0.01      # m: a `folga` de `_faces_rentes_a_laje` (o ponto de prova fora da face da viga)
+
+
+def _vigas_que_tocam(figuras: dict, caixas: dict, caixa_laje) -> set:
+    """IU.F153: as vigas (das `caixas`, as de agora) cuja figura guardada tem o contorno a até a folga dos pontos de
+    prova de `_faces_rentes_a_laje` (mais 1 mm) da caixa do contorno da laje: só nelas um ponto de prova pode cair dentro
+    da laje. Viga sem figura guardada (nova) entra."""
+    margem = _FOLGA_FACES_RENTES + 1e-3
+    saida = set()
+    for vid in caixas:
+        f = figuras.get(vid)
+        if f is None:
+            saida.add(vid)
+            continue
+        cx = _caixa_dos_pontos(f.contornos)
+        if cx is not None and _caixas_cruzam(cx, caixa_laje, margem):
+            saida.add(vid)
+    return saida
+
+
+def _so_apoios_de_vigas_que_nao_existem(antiga, nova, existentes) -> bool:
+    """IU.F153 (20/12/2026): a viga mudou só na lista `apoios` e só em ids de vigas que não existem agora (apagar uma
+    viga com `propagar` tira o id dela dos apoios das outras). A conta das figuras lê `Viga.apoios` só pelos ids das
+    vigas da planta (`escolhidos` em `_receber_no_x`, `apoios_da_viga` e `marcas_de_apoio`, sempre `outra.id in …`):
+    um id sem viga não pesa, e o que a viga que sumiu mudava nas outras fica na caixa dela, que já entra como mudada.
+    Então essa mudança não põe a viga na conta (a V413 de 34 m, apoiada na V423 apagada, punha 10 vigas)."""
+    if antiga is None or nova is None or antiga[0] is not nova[0] or antiga[0].__name__ != "Viga":
+        return False
+    ia = _indice("apoios")
+    va, vn = antiga[1], nova[1]
+    if len(va) != len(vn) or type(va[ia]) is not list or type(vn[ia]) is not list:
+        return False
+    if any(a != b for i, (a, b) in enumerate(zip(va, vn)) if i != ia):
+        return False
+    k = sum(1 for v in va[:ia] if type(v) is list or type(v) is dict)
+    ca, cn = antiga[2], nova[2]
+    if len(ca) != len(cn) or any(a != b for i, (a, b) in enumerate(zip(ca, cn)) if i != k) or antiga[3:] != nova[3:]:
+        return False
+    return not any(i in existentes for i in set(ca[k]) ^ set(cn[k]))
 
 
 def _trechos_mexidos(antiga, nova) -> list | None:

@@ -1,7 +1,8 @@
 """M3 (12/12/2026) e IU.F118 (15/12/2026, grip nas pontas das vigas): figuras da planta por partes × conta inteira
 depois de comandos aleatórios (mover, apagar, seção, vértice, grip na ponta, desfazer, refazer). Na diferença, mostra a
 viga e os campos que diferem; ATE=n para depois do comando n. Roda com ESTRUCTO_CONFERIR_PLANTA=1: cada chamada por partes também faz a inteira e levanta AssertionError
-se der diferente. Uso: igual_planta.py <raiz> <obra.estr> <semente> <n>"""
+se der diferente. AJUSTAR=1 (IU.F153): apagar e mover viga como a tela (`propagar` e `ajustar_lajes`: lajes abrem).
+Uso: igual_planta.py <raiz> <obra.estr> <semente> <n>"""
 import os, sys, random, traceback
 os.environ["ESTRUCTO_CONFERIR_PLANTA"] = "1"
 sys.path.insert(0, sys.argv[1])
@@ -13,6 +14,7 @@ h = cm.Historico(p); h.conferir_depois = True
 random.seed(int(sys.argv[3]))
 pavs = [pv for pv in ed.pavimentos if pv.vigas]
 ok = falhas = recusas = 0
+AJUSTAR = os.environ.get("AJUSTAR") == "1"
 ULTIMO = []
 # IU.F121: as linhas dos vizinhos com a guarda de cada pavimento (só os perto do que mudou refeitos) × conta inteira;
 # a própria função confere com ESTRUCTO_CONFERIR_PLANTA=1 e levanta AssertionError se der diferente
@@ -52,11 +54,13 @@ for n in range(int(sys.argv[4])):
             lances = [x for x in ed.pilares if any(l.pavimento_id == pv.id for l in x.lances)] or ed.pilares
             x = random.choice(lances); h.executar(cm.mover(ed, [x.id], random.choice([0.05, -0.1, 0.3, 1.5]), random.choice([0.0, 0.02, -0.4])))
         elif tipo == "viga":
-            v = random.choice(pv.vigas); h.executar(cm.mover(ed, [v.id], random.choice([0.0, 0.1]), random.choice([0.05, -0.2, 0.5, 2.0])))
+            v = random.choice(pv.vigas); dif = cm.mover(ed, [v.id], random.choice([0.0, 0.1]), random.choice([0.05, -0.2, 0.5, 2.0]))
+            h.executar(ajustar_lajes(ed, dif) if AJUSTAR else dif)
         elif tipo == "laje" and pv.lajes:
             lj = random.choice(pv.lajes); h.executar(cm.apagar(ed, [lj.id]))
         elif tipo == "apagar_viga":
-            v = random.choice(pv.vigas); h.executar(cm.apagar(ed, [v.id]))
+            v = random.choice(pv.vigas)
+            h.executar(ajustar_lajes(ed, cm.apagar(ed, [v.id], propagar=True)) if AJUSTAR else cm.apagar(ed, [v.id]))
         elif tipo == "apagar_pilar":
             x = random.choice(ed.pilares); h.executar(cm.apagar(ed, [x.id]))
         elif tipo == "secao":

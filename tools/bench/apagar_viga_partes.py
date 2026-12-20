@@ -2,7 +2,7 @@
 (planejar, `ajustar_lajes`, `Historico.executar` e, dentro dele, as cópias do J.22 e o `aplicar`) e quantas vezes cada
 nervurada é copiada. Python puro, gc desligado, n repetições com desfazer.
 Uso: apagar_viga_partes.py <obra.estr> <pavimento> [n] [viga] [apagar|mover]"""
-import sys, time, gc, os, copy, statistics
+import sys, time, gc, os, statistics
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from estructo.modelo import arquivo, comandos as cm, elementos as el
 from estructo.modelo.contorno_lajes import ajustar_lajes

@@ -116,6 +116,13 @@ class ForaDaMeta:
 
 def calcular(areas: dict) -> tuple[list[PlacarGrandeza], list[ForaDaMeta]]:
     """O placar de uma obra a partir das comparações por área (as mesmas de `obra_real.consolidar`)."""
+    placar, fora, _ap = calcular_com_apertada(areas)
+    return placar, fora
+
+
+def calcular_com_apertada(areas: dict) -> tuple[list[PlacarGrandeza], list[ForaDaMeta], list[ForaDaMeta]]:
+    """`calcular` e mais as linhas dentro da meta (D-1880) mas fora da meta apertada (D-2368), para a fila de fechar
+    as apertadas sem rodar diagnóstico à parte."""
     linhas = []
     maiores: dict[tuple[str, str, str], float] = {}
     for area, comps in areas.items():
@@ -128,7 +135,7 @@ def calcular(areas: dict) -> tuple[list[PlacarGrandeza], list[ForaDaMeta]]:
                 maiores[k] = max(maiores.get(k, 0.0), abs(ln.tqs))
                 linhas.append((g, area, comp.nome, ln, k))
     placar = {g: PlacarGrandeza(g, METAS[g], dentro_apertada=0) for g in GRANDEZAS}
-    fora = []
+    fora, fora_ap = [], []
     for g, area, nome, ln, k in linhas:
         dr = diferenca_relativa(ln.estructo, ln.tqs, maiores[k],
                                 abs(getattr(ln, "folga", 0.0)) + abs(getattr(ln, "arredondamento", 0.0)))
@@ -136,11 +143,16 @@ def calcular(areas: dict) -> tuple[list[PlacarGrandeza], list[ForaDaMeta]]:
         placar[g].faixas[f] += 1
         if dr <= METAS_APERTADAS[g] + 1e-12:
             placar[g].dentro_apertada = (placar[g].dentro_apertada or 0) + 1
-        if dr > METAS[g] + 1e-12:
-            fora.append(ForaDaMeta(g, area, nome, ln.vao, f"{ln.grupo}: {ln.grandeza} ({ln.unidade})".replace(" ()", ""),
-                                   float(ln.tqs), float(ln.estructo), dr))
-    fora.sort(key=lambda x: (GRANDEZAS.index(x.grandeza), -x.diferenca))
-    return list(placar.values()), fora
+        if dr > METAS_APERTADAS[g] + 1e-12:
+            item = ForaDaMeta(g, area, nome, ln.vao, f"{ln.grupo}: {ln.grandeza} ({ln.unidade})".replace(" ()", ""),
+                              float(ln.tqs), float(ln.estructo), dr)
+            (fora if dr > METAS[g] + 1e-12 else fora_ap).append(item)
+    def ordem(x: ForaDaMeta) -> tuple[int, float]:
+        return GRANDEZAS.index(x.grandeza), -x.diferenca
+
+    fora.sort(key=ordem)
+    fora_ap.sort(key=ordem)
+    return list(placar.values()), fora, fora_ap
 
 
 def _pct(x: float | None, casas: int = 0) -> str:

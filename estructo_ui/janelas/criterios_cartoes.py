@@ -209,11 +209,14 @@ class LinhaCriterio(QWidget):
         linha.addWidget(caixa, 0)
         self.outros = QToolButton()
         self.outros.setObjectName("outrosEscopos")
-        self.outros.setVisible(outros > 0)
         self.outros.setText(f"+{outros}")
         self.outros.setToolTip(f"{outros} valor(es) por edifício ou pavimento: abrir na tabela")
         self.outros.clicked.connect(lambda: ao_abrir_tabela(d.chave))
         linha.addWidget(self.outros, 0)
+        # JA.30 (20/12/2026, notebook): mostrar o botão ainda sem pai o abria como janela própria do sistema (no
+        # Windows ~9 ms cada, mais o reparentar no addWidget); com pai, só marca visível. Critérios com valores por
+        # edifício (os «Alterados» da obra importada) pagavam isso em toda linha
+        self.outros.setVisible(outros > 0)
         self.marca = QToolButton()
         self.marca.setObjectName("marcaAlterado")
         self.marca.setFixedSize(22, 22)

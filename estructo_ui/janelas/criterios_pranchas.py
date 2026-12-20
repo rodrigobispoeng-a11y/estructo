@@ -66,7 +66,7 @@ ROTULOS = {
     "cor_titulos": "Cor dos títulos",
     "modelo_carimbo": "Modelo do carimbo", "escritorio_nome": "Escritório (nome)",
     "escritorio_endereco": "Escritório (endereço)", "escritorio_contato": "Escritório (telefone e e-mail)",
-    "desenhista": "Desenhista (sigla nas revisões)", "observacoes_armacao": "Observações da armação",
+    "desenhista": "Desenhista (sigla nas revisões; vazio = 3 letras do autor)", "observacoes_armacao": "Observações da armação",
     "observacoes_pilares": "Observações também na armação de pilares",
     "observacoes_vigas": "Observações também na armação de vigas",
     "camada_faixa": "Camada da faixa «PROJETO ESTRUTURAL»", "cor_faixa": "Cor da faixa (DXF)",

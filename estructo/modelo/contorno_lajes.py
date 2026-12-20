@@ -108,6 +108,31 @@ def _faixas_laterais(vigas, bordos) -> list[tuple[tuple, tuple, float, float]]:
     return saida
 
 
+class _EixosComCaixas:
+    """IU.F152 (20/12/2026): os trechos dos eixos com as caixas num vetor, para o `_eixos_perto` de muitos contornos
+    contra a mesma lista (uma comparação vetorial por contorno em vez do laço por trecho). Dá a mesma lista, na
+    mesma ordem: as mesmas comparações de números, feitas pelo numpy."""
+    __slots__ = ("trechos", "x0", "x1", "y0", "y1")
+
+    def __init__(self, eixos):
+        import numpy as np
+        self.trechos = [(c, d) for eixo in eixos for c, d in zip(eixo, eixo[1:])]
+        m = np.asarray([(c[0], c[1], d[0], d[1]) for c, d in self.trechos], dtype=float).reshape(-1, 4)
+        self.x0, self.x1 = np.minimum(m[:, 0], m[:, 2]), np.maximum(m[:, 0], m[:, 2])
+        self.y0, self.y1 = np.minimum(m[:, 1], m[:, 3]), np.maximum(m[:, 1], m[:, 3])
+
+    def perto(self, contorno, tol: float = TOL):
+        """= `_eixos_perto(contorno, eixos, tol)`."""
+        import numpy as np
+        xs = [p[0] for p in contorno]
+        ys = [p[1] for p in contorno]
+        m = 10 * tol
+        x0, x1, y0, y1 = min(xs) - m, max(xs) + m, min(ys) - m, max(ys) + m
+        dentro = np.flatnonzero((self.x0 <= x1) & (self.x1 >= x0) & (self.y0 <= y1) & (self.y1 >= y0))
+        trechos = self.trechos
+        return [trechos[i] for i in dentro.tolist()]
+
+
 def comprimento_apoiado(contorno: Sequence[tuple[float, float]], faixas, folga: float = FOLGA_APOIO) -> float:
     """Soma, nos lados do contorno, do comprimento que fica dentro da faixa de um trecho de viga ou bordo paralelo
     (união dos trechos de cada lado; projeção no parâmetro t ∈ [0, L] do lado)."""
@@ -133,6 +158,28 @@ def _triagem_das_faixas(faixas, folga: float):
         dentro = np.flatnonzero((x0 <= max(a[0], b[0]) + r) & (x1 >= min(a[0], b[0]) - r)
                                 & (y0 <= max(a[1], b[1]) + r) & (y1 >= min(a[1], b[1]) - r))
         return [faixas[i] for i in dentro.tolist()]
+
+    def para_contorno(contorno):
+        """IU.F152 (20/12/2026): a mesma triagem para os lados de um contorno, com uma comparação vetorial só: as faixas
+        perto da caixa do contorno com a margem do maior lado (contém as de cada lado, que fica dentro dessa caixa e
+        tem margem menor) e, lado a lado, as mesmas comparações de `perto` em Python, nos mesmos números."""
+        xs = [p[0] for p in contorno]
+        ys = [p[1] for p in contorno]
+        cx0, cx1, cy0, cy1 = min(xs), max(xs), min(ys), max(ys)
+        lmax = max(math.dist(a, b) for a, b in zip(contorno, list(contorno[1:]) + [contorno[0]]))
+        r = base + 2 * TOL_ANGULO * lmax
+        dentro = np.flatnonzero((x0 <= cx1 + r) & (x1 >= cx0 - r) & (y0 <= cy1 + r) & (y1 >= cy0 - r)).tolist()
+        sub = list(zip(dentro, x0[dentro].tolist(), x1[dentro].tolist(), y0[dentro].tolist(), y1[dentro].tolist(),
+                       base[dentro].tolist()))
+
+        def perto_lado(a, b, comp):
+            extra = 2 * TOL_ANGULO * comp
+            ax, bx, ay, by = max(a[0], b[0]), min(a[0], b[0]), max(a[1], b[1]), min(a[1], b[1])
+            return [faixas[i] for i, fx0, fx1, fy0, fy1, bs in sub
+                    if fx0 <= ax + (bs + extra) and fx1 >= bx - (bs + extra)
+                    and fy0 <= ay + (bs + extra) and fy1 >= by - (bs + extra)]
+        return perto_lado
+    perto.para_contorno = para_contorno
     return perto
 
 
@@ -155,40 +202,43 @@ def apoio_por_lado(contorno: Sequence[tuple[float, float]], faixas, folga: float
     """Comprimento apoiado de cada lado do contorno (lado k = vértice k → k + 1), na regra de `comprimento_apoiado`."""
     if len(contorno) < 3:
         return []
-    saida: list[float] = []
     triagem = _triagem_guardada(faixas, folga)
-    for a, b in zip(contorno, list(contorno[1:]) + [contorno[0]]):
-        comp = math.dist(a, b)
-        if comp <= TOL:
-            saida.append(0.0)
+    if triagem is not None:
+        triagem = triagem.para_contorno(contorno)                       # IU.F152
+    return [_apoio_do_lado(a, b, faixas, triagem, folga) for a, b in zip(contorno, list(contorno[1:]) + [contorno[0]])]
+
+
+def _apoio_do_lado(a, b, faixas, triagem, folga: float) -> float:
+    """O comprimento apoiado do lado a→b (uma parcela de `apoio_por_lado`; `triagem` de `_triagem_guardada`)."""
+    comp = math.dist(a, b)
+    if comp <= TOL:
+        return 0.0
+    ux, uy = (b[0] - a[0]) / comp, (b[1] - a[1]) / comp
+    trechos = []
+    for c, d, direita, esquerda in (triagem(a, b, comp) if triagem is not None else faixas):
+        ce = math.dist(c, d)
+        if ce <= TOL:
             continue
-        ux, uy = (b[0] - a[0]) / comp, (b[1] - a[1]) / comp
-        trechos = []
-        for c, d, direita, esquerda in (triagem(a, b, comp) if triagem is not None else faixas):
-            ce = math.dist(c, d)
-            if ce <= TOL:
-                continue
-            vx, vy = (d[0] - c[0]) / ce, (d[1] - c[1]) / ce
-            if abs(ux * vy - uy * vx) > TOL_ANGULO:
-                continue                                    # não paralelos
-            # deslocamento lateral do lado da laje em relação ao eixo c→d (positivo à esquerda de c→d)
-            s_a = (a[0] - c[0]) * -vy + (a[1] - c[1]) * vx
-            s_b = (b[0] - c[0]) * -vy + (b[1] - c[1]) * vx
-            if min(s_a, s_b) < direita - folga or max(s_a, s_b) > esquerda + folga:
-                continue
-            tc = (c[0] - a[0]) * ux + (c[1] - a[1]) * uy
-            td = (d[0] - a[0]) * ux + (d[1] - a[1]) * uy
-            lo, hi = max(0.0, min(tc, td)), min(comp, max(tc, td))
-            if hi > lo:
-                trechos.append((lo, hi))
-        alcance = coberto = 0.0
-        for lo, hi in sorted(trechos):
-            lo = max(lo, alcance)
-            if hi > lo:
-                coberto += hi - lo
-                alcance = hi
-        saida.append(coberto)
-    return saida
+        vx, vy = (d[0] - c[0]) / ce, (d[1] - c[1]) / ce
+        if abs(ux * vy - uy * vx) > TOL_ANGULO:
+            continue                                    # não paralelos
+        # deslocamento lateral do lado da laje em relação ao eixo c→d (positivo à esquerda de c→d)
+        s_a = (a[0] - c[0]) * -vy + (a[1] - c[1]) * vx
+        s_b = (b[0] - c[0]) * -vy + (b[1] - c[1]) * vx
+        if min(s_a, s_b) < direita - folga or max(s_a, s_b) > esquerda + folga:
+            continue
+        tc = (c[0] - a[0]) * ux + (c[1] - a[1]) * uy
+        td = (d[0] - a[0]) * ux + (d[1] - a[1]) * uy
+        lo, hi = max(0.0, min(tc, td)), min(comp, max(tc, td))
+        if hi > lo:
+            trechos.append((lo, hi))
+    alcance = coberto = 0.0
+    for lo, hi in sorted(trechos):
+        lo = max(lo, alcance)
+        if hi > lo:
+            coberto += hi - lo
+            alcance = hi
+    return coberto
 
 
 def lados_soltos(antes: Sequence[tuple[float, float]], depois: Sequence[tuple[float, float]], faixas_antes,
@@ -256,21 +306,30 @@ def _perto_do_que_mudou(pav, vigas, bordos, dif):
     ids = {e.id for e in (*dif.criados, *dif.alterados, *dif.apagados) if e.tipo in ("Viga", "FechamentoBordo")}
     mexidos = [o for o in (*pav.vigas, *pav.bordos, *vigas, *bordos) if o.id in ids]
     if not mexidos:
-        return lambda contorno: False
+        return lambda contorno, paralelo=False: False
     meia = max(float(getattr(o, "b", 0.0) or 0.0) + abs(float(getattr(o, "excentricidade", 0.0) or 0.0))
                for o in mexidos)
-    trechos = [(min(a[0], c[0]), min(a[1], c[1]), max(a[0], c[0]), max(a[1], c[1]), math.dist(a, c))
+    trechos = [(min(a[0], c[0]), min(a[1], c[1]), max(a[0], c[0]), max(a[1], c[1]), math.dist(a, c),
+                (c[0] - a[0], c[1] - a[1]))
                for o in mexidos for a, c in zip(o.pontos, o.pontos[1:])]
 
-    def perto(contorno) -> bool:
+    def perto(contorno, paralelo: bool = False) -> bool:
+        """`paralelo` (IU.F152, para um lado a→b): só os trechos mexidos paralelos ao lado, os únicos que entram no
+        apoio dele (`_apoio_do_lado` descarta os de ângulo acima de TOL_ANGULO; aqui a margem é o dobro)."""
         if not contorno:
             return False
         xs, ys = [p[0] for p in contorno], [p[1] for p in contorno]
         x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
         diag = math.hypot(x1 - x0, y1 - y0)
-        for a0, b0, a1, b1, comp in trechos:
+        if paralelo:
+            (ax, ay), (bx, by) = contorno[0], contorno[-1]
+            comp_lado = math.hypot(bx - ax, by - ay)
+        for a0, b0, a1, b1, comp, (dx, dy) in trechos:
             m = meia + FOLGA_APOIO + 0.05 + 2 * TOL_ANGULO * (diag + comp)
             if a0 <= x1 + m and a1 >= x0 - m and b0 <= y1 + m and b1 >= y0 - m:
+                if (paralelo and comp > TOL and comp_lado > TOL
+                        and abs((bx - ax) * dy - (by - ay) * dx) > 2 * TOL_ANGULO * comp_lado * comp):
+                    continue
                 return True
         return False
     return perto
@@ -319,6 +378,62 @@ def _perdeu_apoio(contorno_antes, contorno, faixas_antes, faixas) -> bool:
     return apoio_antes > TOL_PERDA and apoio_antes - comprimento_apoiado(contorno, faixas) > TOL_PERDA
 
 
+def _abre_pelos_lados(contorno, perto_do_que_mudou, eixos_antes, eixos, faixas_antes, faixas) -> bool:
+    """IU.F152 (20/12/2026, comandos ≤ 50 ms): as duas últimas condições de abrir do `ajustar_lajes` para um contorno
+    que o comando não mexeu, iguais a
+        (not contorno_coberto(c, eixos) and contorno_coberto(c, eixos_antes)) or _perdeu_apoio(c, c, faixas_antes, faixas)
+    mas lado a lado. O argumento do M8 (`_perto_do_que_mudou`) vale para cada lado: um lado cuja caixa fica longe de
+    todos os trechos mexidos tem a mesma cobertura e a mesma parcela de apoio antes e depois (os mesmos trechos que
+    pesam, na mesma ordem). Então a cobertura de antes só se refaz nos lados perto e o apoio de depois só nos lados
+    perto e paralelos a um trecho mexido (o perpendicular não apoia o lado, antes ou depois); a soma das parcelas é feita na mesma ordem, com os mesmos números. Apagar a V423 no LAZER da OBRA-7 contava cobertura e apoio
+    de ~8 lajes vizinhas inteiras duas vezes, ~2,8 ms na nuvem (~8 no notebook)."""
+    if len(contorno) < 3:
+        return False
+    lados = list(zip(contorno, list(contorno[1:]) + [contorno[0]]))
+    perto = [perto_do_que_mudou((a, b)) for a, b in lados]
+    # pelos eixos: não coberto depois e coberto antes; um lado longe não coberto não estava coberto antes
+    ed = eixos.perto(contorno) if isinstance(eixos, _EixosComCaixas) else _eixos_perto(contorno, eixos)
+    ea = None
+    coberto_depois = coberto_antes = True
+    for (a, b), p in zip(lados, perto):
+        if p:
+            continue
+        if not _lado_coberto(a, b, ed):
+            coberto_antes = False
+            break
+    if coberto_antes:
+        for (a, b), p in zip(lados, perto):
+            if not p:
+                continue
+            if ea is None:
+                ea = (eixos_antes.perto(contorno) if isinstance(eixos_antes, _EixosComCaixas)
+                      else _eixos_perto(contorno, eixos_antes))
+            if not _lado_coberto(a, b, ea):
+                coberto_antes = False
+                break
+            if coberto_depois and not _lado_coberto(a, b, ed):
+                coberto_depois = False
+        if coberto_antes and not coberto_depois:
+            return True
+    # pelo apoio: as parcelas de antes em todos os lados; as de depois só nos lados perto
+    triagem = _triagem_guardada(faixas_antes, FOLGA_APOIO)
+    if triagem is not None:
+        triagem = triagem.para_contorno(contorno)
+    ap_antes = [_apoio_do_lado(a, b, faixas_antes, triagem, FOLGA_APOIO) for a, b in lados]
+    apoio_antes = sum(ap_antes)
+    if not apoio_antes > TOL_PERDA:
+        return False
+    paralelos = [p and perto_do_que_mudou((a, b), paralelo=True) for (a, b), p in zip(lados, perto)]
+    if not any(paralelos):
+        return False
+    triagem = _triagem_guardada(faixas, FOLGA_APOIO)
+    if triagem is not None:
+        triagem = triagem.para_contorno(contorno)
+    ap_depois = [_apoio_do_lado(a, b, faixas, triagem, FOLGA_APOIO) if p else x
+                 for (a, b), p, x in zip(lados, paralelos, ap_antes)]
+    return apoio_antes - sum(ap_depois) > TOL_PERDA
+
+
 def ajustar_lajes(edificio, dif):
     """A diferença com as lajes abertas ou fechadas pelo comando (J.3c), na mesma ação (um Ctrl+Z desfaz tudo)."""
     from estructo.modelo.comandos import Diferenca, Entrada
@@ -346,6 +461,7 @@ def ajustar_lajes(edificio, dif):
         originais = {lj.id: lj for lj in pav.lajes}
         novas: dict[str, object] = {}
         perto_do_que_mudou = _perto_do_que_mudou(pav, vigas, bordos, dif)
+        caixas_antes, caixas = _EixosComCaixas(eixos_antes), _EixosComCaixas(eixos)       # IU.F152
         for lj in lajes:
             if lj.id in criados_ids or lj.id in apagados_ids or lj.sem_contorno:
                 continue
@@ -358,10 +474,9 @@ def ajustar_lajes(edificio, dif):
                 continue                               # M8: nenhuma viga ou bordo mexido encosta nela: nada muda
             # IU.F146 (20/12/2026): as mesmas três condições, da mais barata para a mais cara e só até a primeira
             # verdadeira (contas puras); a laje que continua coberta depois não precisa da cobertura de antes
+            # IU.F152 (20/12/2026): lado a lado, os lados longe do que mudou contados uma vez só (`_abre_pelos_lados`)
             if not (bool(set(antes.vigas_contorno) & apagados_ids)                        # perdeu a viga
-                    or (not contorno_coberto(lj.contorno, eixos)
-                        and contorno_coberto(antes.contorno, eixos_antes))               # pelos eixos
-                    or _perdeu_apoio(antes.contorno, lj.contorno, faixas_antes, faixas)):
+                    or _abre_pelos_lados(lj.contorno, perto_do_que_mudou, caixas_antes, caixas, faixas_antes, faixas)):
                 continue                               # laje desenhada à mão sem vigas em volta: fora da regra
             # IU.F146: cópia rasa; o que muda é trocado abaixo e o resto fica com os mesmos valores. A laje de depois
             # só entra no modelo pelo `aplicar`, que copia fundo cada campo (`_copiar_campos`), e a de agora sai do
@@ -416,7 +531,11 @@ def ajustar_lajes(edificio, dif):
                 e = alterados[indice[ident]]
                 alterados[indice[ident]] = dataclasses.replace(e, depois=depois)
             else:
-                alterados.append(Entrada(ident, "Laje", pav.id, antes=copy.deepcopy(originais[ident]), depois=depois))
+                # IU.F152 (20/12/2026): o «antes» por cópia rasa, pela regra do `_estado_sem_copia` (IU.F149) e da
+                # `aberta` acima: `aplicar` troca os valores dos campos da laje do modelo por cópias novas (setattr) e
+                # nunca muda um valor por dentro, então os de agora ficam só com o «antes», como estão. A nervurada e as
+                # cargas lineares da laje que abre ao lado da viga apagada eram ~0,5 ms de deepcopy (L407 do LAZER)
+                alterados.append(Entrada(ident, "Laje", pav.id, antes=copy.copy(originais[ident]), depois=depois))
     if not mudou:
         return dif
     return Diferenca(dif.descricao, dif.edificio_id, criados=tuple(dif.criados) + tuple(criados_novos),

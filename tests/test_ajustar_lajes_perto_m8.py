@@ -42,7 +42,7 @@ def test_ajuste_das_lajes_igual_a_refazer_todas(monkeypatch, semente):
             continue
         with ids_reproduziveis("m8"):                  # lajes novas da divisão (D-510) com os mesmos ids
             com_triagem = cl.ajustar_lajes(ed, dif)
-        monkeypatch.setattr(cl, "_perto_do_que_mudou", lambda *a: (lambda contorno: True))
+        monkeypatch.setattr(cl, "_perto_do_que_mudou", lambda *a: (lambda contorno, paralelo=False: True))
         monkeypatch.setattr(cl, "_triagem_das_faixas", lambda *a: None)
         with ids_reproduziveis("m8"):
             todas = cl.ajustar_lajes(ed, dif)

@@ -20,7 +20,9 @@ Variantes (EST-OP-TRV-<n>):
 - 13 base com os nomes de sempre, mas P2 e P4 lançados por último (só a ordem de criação muda);
 - 14 base com P2 e P4 renumerados P20 e P21, na ordem de criação de sempre (só o número muda);
 - 15 como a 2 (sem V6 e V8 na Transição), com as lajes da Transição unidas onde a viga saiu (painéis de 12 m em x):
-  o pilar nasce num nó só da V1, sem viga cruzando.
+  o pilar nasce num nó só da V1, sem viga cruzando;
+- 16 base com a seção de cada pilar igual em todos os lances (a do 1º lance): um trecho só por pilar, como quase
+  todos os da obra-padrão.
 
 Uso: python -m tools.bench.variantes_transicao <pasta> [variantes...]   (padrão: todas, mais as altas)
 """
@@ -55,6 +57,13 @@ def _variante(n: int):
         na_viga("P7", "P9") if n == 9 else na_viga("P7")
     elif n == 10:
         na_fundacao("P4")
+    if n == 16:
+        for p in e.pilares:
+            b, h, pol = p.lances[0].b, p.lances[0].h, p.lances[0].poligono
+            for lc in p.lances:
+                lc.b, lc.h = b, h
+                if pol is not None:
+                    lc.poligono = list(pol)
     if n == 14:
         pil["P2"].nome, pil["P4"].nome = "P20", "P21"
     if n in (12, 13):
@@ -106,7 +115,7 @@ def main(argv: list[str]) -> int:
     from tools.obra_padrao_trans_tqs import projeto_transicao
     from tools.tqs_ponte.rodada_pb8 import _gravar_ida
     pasta = Path(argv[1])
-    pedidas = [int(a) for a in argv[2:]] or list(range(16))
+    pedidas = [int(a) for a in argv[2:]] or list(range(17))
     for n in pedidas:
         _gravar_ida(_variante(n), pasta / f"EST-OP-TRV-{n}")
     if len(argv) <= 2:                       # versões altas no limite de 20 pavimentos acima da fundação

@@ -1607,18 +1607,39 @@ def lances_no_nivel(edificio, pilar: Pilar, pavimento_id: str, indice: int = 1) 
 def lances_no_nivel_de_todos(edificio, pavimento_id: str, preferir: str = "sobe") -> list:
     """IU.F143 (20/12/2026, apagar viga ≤ 50 ms): `lance_no_nivel` de cada pilar do edifício (na ordem deles), com as
     ocorrências dos pavimentos montadas uma vez (o ajuste das lajes pedia `Edificio.instancias` uma vez por pilar:
-    ~5 ms no LAZER da OBRA-7). Mesmo resultado, pilar a pilar."""
+    ~5 ms no LAZER da OBRA-7). Mesmo resultado, pilar a pilar.
+
+    IU.F152 (20/12/2026): sem montar os lances de cada pilar. Pelos índices das ocorrências (`_trechos_do_pilar`), os
+    lances do pilar são os pares (k − 1, k) com k de k0 + 1 a k1 (k0 = 1ª ocorrência da planta em que nasce, k1 = última
+    da em que morre); o que chega ao nível é o de k = kn (kn = a ocorrência 1 da planta) e o que sobe, o de k = kn + 1.
+    As plantas do pilar (`plantas_do_pilar`) com a ordem dos pavimentos feita uma vez. ~1 ms → ~0,2 no LAZER."""
     inst = edificio.instancias()
+    ordenadas = sorted(edificio.pavimentos, key=lambda p: p.cota)
+    pos = {}
+    for k, p in enumerate(ordenadas):
+        pos.setdefault(p.id, k)                         # `ids.index`: a primeira
+    primeira, ultima = {}, {}
+    for k, i in enumerate(inst):
+        primeira.setdefault(i.pavimento_id, k)
+        ultima[i.pavimento_id] = k
+    kn = None
+    for k, i in enumerate(inst):
+        if (i.pavimento_id, i.indice) == (pavimento_id, 1):
+            kn = k                                      # o laço de antes ficava com o último que bate
     saida = []
     for pilar in edificio.pilares:
-        chega = sobe = None
-        for t in _trechos_do_pilar(edificio, pilar, inst):
-            if (t.topo.pavimento_id, t.topo.indice) == (pavimento_id, 1):
-                chega = t
-            if (t.base.pavimento_id, t.base.indice) == (pavimento_id, 1):
-                sobe = t
+        if kn is None or getattr(pilar, "apoio_na_planta", False):
+            saida.append(None)
+            continue
+        i, j = pos.get(pilar.nasce_pavimento_id), pos.get(pilar.morre_pavimento_id)
+        if i is None or j is None or i > j or (i == j and _repeticoes(ordenadas[i]) < 2):
+            saida.append(None)                          # `plantas_do_pilar` vazia
+            continue
+        k0, k1 = primeira[pilar.nasce_pavimento_id], ultima[pilar.morre_pavimento_id]
+        chega = inst[kn] if k0 + 1 <= kn <= k1 else None                    # topo do lance (kn − 1, kn)
+        sobe = inst[kn + 1] if k0 + 1 <= kn + 1 <= k1 else None             # topo do lance (kn, kn + 1)
         t = (sobe or chega) if preferir == "sobe" else (chega or sobe)
-        saida.append(None if t is None else pilar.lance(t.topo.pavimento_id))
+        saida.append(None if t is None else pilar.lance(t.pavimento_id))
     return saida
 
 

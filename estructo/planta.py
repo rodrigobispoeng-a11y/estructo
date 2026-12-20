@@ -3466,9 +3466,34 @@ def _cruzamento(a: Ponto, b: Ponto, c: Ponto, d: Ponto) -> Ponto | None:
 FOLGA_FACE = 0.01   # m: ponta de viga a até isto da face de um pilar ou de outra viga ainda está apoiada nela
 
 
+_MEMO_LIGACOES: dict = {}          # IU.F146 (20/12/2026): (eixos, pilares, faixas, folga) → ligações, dos últimos arranjos
+_MEMO_LIGACOES_MAX = 8
+
+
 def ligacoes_pela_face(eixos: Sequence[Sequence[Ponto]], pilares: Sequence[Sequence[Ponto]] = (),
                        faixas: Sequence[tuple[int, Sequence[Ponto]]] = (), folga: float = FOLGA_FACE
                        ) -> list[tuple[Ponto, Ponto]]:
+    """As `_ligacoes_pela_face` guardadas pelo valor das entradas, como os `paineis` (IU.F146, 20/12/2026, comandos ≤
+    50 ms: o ajuste das lajes pede o arranjo de antes do comando, que é o de depois do comando anterior, ~0,9 ms no LAZER
+    da OBRA-7). A conta é pura; devolve uma lista nova a cada chamada."""
+    if not pilares and not faixas:
+        return []
+    def pts(poli):
+        return tuple((float(q[0]), float(q[1])) for q in poli)
+    chave = (tuple(pts(e) for e in eixos), tuple(pts(c) for c in pilares),
+             tuple((int(j), pts(poli)) for j, poli in faixas), float(folga))
+    achado = _MEMO_LIGACOES.get(chave)
+    if achado is None:
+        achado = tuple(_ligacoes_pela_face(eixos, pilares, faixas, folga))
+        if len(_MEMO_LIGACOES) >= _MEMO_LIGACOES_MAX:
+            _MEMO_LIGACOES.pop(next(iter(_MEMO_LIGACOES)))
+        _MEMO_LIGACOES[chave] = achado
+    return list(achado)
+
+
+def _ligacoes_pela_face(eixos: Sequence[Sequence[Ponto]], pilares: Sequence[Sequence[Ponto]] = (),
+                        faixas: Sequence[tuple[int, Sequence[Ponto]]] = (), folga: float = FOLGA_FACE
+                        ) -> list[tuple[Ponto, Ponto]]:
     """FA.1 (Eng. Rodrigo, 17/12/2026 8h19 Cuiabá: «a viga apenas apoiada na face também fecha uma região para receber
     laje; hoje o Estructo só entende a região fechada se as extremidades das vigas estiverem unidas»). Trechos que
     ligam ao arranjo a ponta solta de um eixo que termina na face de um pilar ou de outra viga, como no TQS:

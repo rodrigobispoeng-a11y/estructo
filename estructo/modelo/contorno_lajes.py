@@ -314,6 +314,11 @@ def eixos_dos_paineis(vigas, bordos, pilares=()) -> list[list[tuple[float, float
     return eixos_com_ligacoes(eixos, pilares, faixas)
 
 
+def _perdeu_apoio(contorno_antes, contorno, faixas_antes, faixas) -> bool:
+    apoio_antes = comprimento_apoiado(contorno_antes, faixas_antes)
+    return apoio_antes > TOL_PERDA and apoio_antes - comprimento_apoiado(contorno, faixas) > TOL_PERDA
+
+
 def ajustar_lajes(edificio, dif):
     """A diferença com as lajes abertas ou fechadas pelo comando (J.3c), na mesma ação (um Ctrl+Z desfaz tudo)."""
     from estructo.modelo.comandos import Diferenca, Entrada
@@ -351,14 +356,17 @@ def ajustar_lajes(edificio, dif):
                 continue                               # o próprio comando mudou a laje (mover a laje): fica como ficou
             if not set(antes.vigas_contorno) & apagados_ids and not perto_do_que_mudou(lj.contorno):
                 continue                               # M8: nenhuma viga ou bordo mexido encosta nela: nada muda
-            pelos_eixos = contorno_coberto(antes.contorno, eixos_antes) and not contorno_coberto(lj.contorno, eixos)
-            perdeu_viga = bool(set(antes.vigas_contorno) & apagados_ids)
-            apoio_antes = comprimento_apoiado(antes.contorno, faixas_antes)
-            perdeu_apoio = apoio_antes > TOL_PERDA and \
-                apoio_antes - comprimento_apoiado(lj.contorno, faixas) > TOL_PERDA
-            if not (pelos_eixos or perdeu_viga or perdeu_apoio):
+            # IU.F146 (20/12/2026): as mesmas três condições, da mais barata para a mais cara e só até a primeira
+            # verdadeira (contas puras); a laje que continua coberta depois não precisa da cobertura de antes
+            if not (bool(set(antes.vigas_contorno) & apagados_ids)                        # perdeu a viga
+                    or (not contorno_coberto(lj.contorno, eixos)
+                        and contorno_coberto(antes.contorno, eixos_antes))               # pelos eixos
+                    or _perdeu_apoio(antes.contorno, lj.contorno, faixas_antes, faixas)):
                 continue                               # laje desenhada à mão sem vigas em volta: fora da regra
-            aberta = copy.deepcopy(lj)
+            # IU.F146: cópia rasa; o que muda é trocado abaixo e o resto fica com os mesmos valores. A laje de depois
+            # só entra no modelo pelo `aplicar`, que copia fundo cada campo (`_copiar_campos`), e a de agora sai do
+            # modelo com valores novos nos campos: nenhum objeto do modelo fica dividido com a diferença
+            aberta = copy.copy(lj)
             aberta.ponto_titulo = posicao_do_titulo(lj)
             aberta.contorno, aberta.vigas_contorno, aberta.deslocamento_titulo = [], [], None
             novas[lj.id] = aberta
@@ -382,7 +390,7 @@ def ajustar_lajes(edificio, dif):
                 d0 = originais[lj.id].deslocamento_titulo
                 lj = dataclasses.replace(lj, deslocamento_titulo=None if d0 is None else (
                     lj.ponto_titulo[0] - pg.centroide(painel)[0], lj.ponto_titulo[1] - pg.centroide(painel)[1]))
-            fechada = copy.deepcopy(lj)
+            fechada = copy.copy(lj)                     # IU.F146: rasa, como a `aberta`
             fechada.contorno = [tuple(p) for p in painel]
             fechada.ponto_titulo = None
             if lj.id not in novas:
@@ -448,6 +456,9 @@ def _dividir_lajes_cruzadas(pav, lajes, eixos_antes, eixos, ids_vigas, ignorar, 
     candidatas = [lj for lj in lajes if lj.id not in ignorar and not lj.sem_contorno and len(lj.contorno) >= 3]
     if not candidatas:
         return []
+    candidatas = _perto_dos_eixos_mudados(candidatas, eixos_antes, eixos)
+    if not candidatas:
+        return []
     def com_caixa(lista):
         return [(p, (min(q[0] for q in p), min(q[1] for q in p), max(q[0] for q in p), max(q[1] for q in p)))
                 for p in lista if len(p)]
@@ -507,6 +518,38 @@ def _dividir_lajes_cruzadas(pav, lajes, eixos_antes, eixos, ids_vigas, ignorar, 
             if alvo is not None:
                 aberturas.append((ab, dataclasses.replace(ab, laje_id=alvo.id)))
         saida.append((lj, principal, novas, aberturas))
+    return saida
+
+
+MARGEM_EIXOS_MUDADOS = 0.05    # m: IU.F146, folga da caixa da laje (500 × o TOL_NO do arranjo dos painéis)
+
+
+def _perto_dos_eixos_mudados(lajes, eixos_antes, eixos) -> list:
+    """IU.F146 (20/12/2026, comandos ≤ 50 ms): só as lajes cuja caixa (com `MARGEM_EIXOS_MUDADOS`) toca um trecho de eixo
+    que o comando pôs ou tirou (diferença simétrica dos trechos de antes e de depois). Um painel conta para a laje só se
+    fica dentro dela (`dentro`), e o arranjo dos eixos dentro da caixa de uma laje que nenhum trecho mudado toca é o
+    mesmo antes e depois (os nós e cruzamentos ali vêm só dos trechos que passam ali, na mesma ordem; balanços e faces
+    são locais, de Berg et al., cap. 2): os painéis dentro dela são os mesmos e ela não se divide. Mover uma viga no
+    LAZER da OBRA-7 comparava as ~40 lajes com os painéis de antes e de depois a cada comando."""
+    def trechos(lista):
+        saida = set()
+        for eixo in lista:
+            pts = [(float(q[0]), float(q[1])) for q in eixo]
+            for a, b in zip(pts, pts[1:]):
+                saida.add((a, b) if a <= b else (b, a))
+        return saida
+    mudados = trechos(eixos_antes) ^ trechos(eixos)
+    if not mudados:
+        return list(lajes)
+    caixas = [(min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1])) for a, b in mudados]
+    m = MARGEM_EIXOS_MUDADOS
+    saida = []
+    for lj in lajes:
+        xs = [q[0] for q in lj.contorno]
+        ys = [q[1] for q in lj.contorno]
+        x0, y0, x1, y1 = min(xs) - m, min(ys) - m, max(xs) + m, max(ys) + m
+        if any(c[0] <= x1 and c[2] >= x0 and c[1] <= y1 and c[3] >= y0 for c in caixas):
+            saida.append(lj)
     return saida
 
 

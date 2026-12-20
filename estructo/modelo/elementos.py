@@ -190,6 +190,13 @@ def _copia_dos_vazios(vazios, memo):
     lado de duas nervuradas copiava cada nervura ~10 vezes (ajuste das lajes, histórico, aplicar) a ~2,4 ms cada."""
     if type(vazios) is not list:
         return copy.deepcopy(vazios, memo)
+    global _copiar_vazios_rs
+    if _copiar_vazios_rs is ...:
+        _copiar_vazios_rs = _copiar_vazios_do_nucleo()
+    if _copiar_vazios_rs is not None:    # IU.F150: o mesmo laço no núcleo compilado (nucleo/src/copias.rs)
+        nova = _copiar_vazios_rs(vazios, VazioLaje, memo, copy.deepcopy)
+        copy._keep_alive(vazios, memo)
+        return nova
     nova: list = []
     memo[id(vazios)] = nova
     por = nova.append
@@ -218,6 +225,19 @@ def _copia_dos_vazios(vazios, memo):
         por(copy.deepcopy(v, memo))
     copy._keep_alive(vazios, memo)
     return nova
+
+
+def _copiar_vazios_do_nucleo():
+    """IU.F150 (20/12/2026): a `_copia_dos_vazios` no núcleo compilado (3,5× mais rápida; a nervura é copiada 3 vezes a
+    cada Delete perto dela), ou None (sem a biblioteca, núcleo antigo ou `ESTRUCTO_NUCLEO=python`): o laço abaixo, que
+    é a referência (`tests/test_copia_vazios_nucleo_iu_f150.py` compara os dois)."""
+    from estructo.geometria import nucleo
+    if VazioLaje.__new__ is not object.__new__:   # o núcleo cria o objeto pelo `tp_new` do `object`
+        return None
+    return getattr(nucleo.modulo(), "copiar_vazios", None)
+
+
+_copiar_vazios_rs = ...           # na 1ª cópia (a classe `VazioLaje` vem depois)
 
 
 def _copia_da_nervura(self, memo):

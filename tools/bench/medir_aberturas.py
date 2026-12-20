@@ -10,7 +10,8 @@ Sem perfilador. Metas do plano diretor (12/12): comando ≤ 50 ms; janela abrind
 
 Uso: xvfb-run -a python medir_aberturas.py <raiz> <obra.estr> <saida.json> [n=5] [grupos=menus,janelas,propriedades,calculadoras]
 Variáveis: SO=<id1,id2> mede só esses comandos; PAV=<parte do nome> escolhe o pavimento do modelador; ESPERA_MS
-(20000) é a espera depois de abrir a obra; AQUECER=1 aquece as fontes como o app.py (JA.24). A Estabilidade global fica de fora: ela processa o pórtico (não é abertura)."""
+(20000) é a espera depois de abrir a obra; AQUECER=1 aquece as fontes como o app.py (JA.24); SOLTAS=1 anota os widgets mostrados como janela do sistema sem
+serem janelas (mostrados antes de ter pai, JA.30), por classe e nome, em «janelas soltas». A Estabilidade global fica de fora: ela processa o pórtico (não é abertura)."""
 import sys, time, os, json
 RAIZ, ARQ, SAIDA = sys.argv[1:4]
 N = int(sys.argv[4]) if len(sys.argv) > 4 else 5
@@ -31,6 +32,25 @@ from estructo_ui import pre_carga                 # JA.8f: como o app.py (scipy 
 pre_carga.iniciar()
 from estructo.modelo import arquivo
 from estructo_ui.janela_principal import JanelaPrincipal
+
+SOLTAS = {}
+if os.environ.get("SOLTAS"):                      # JA.30: widget mostrado antes de ter pai vira janela do sistema
+    from PySide6.QtCore import QObject, Qt
+    from PySide6.QtWidgets import QMainWindow, QWidget
+
+    class _Soltas(QObject):
+        TIPOS_JANELA = (Qt.WindowType.Popup, Qt.WindowType.ToolTip, Qt.WindowType.Dialog, Qt.WindowType.Tool,
+                        Qt.WindowType.SplashScreen, Qt.WindowType.Drawer, Qt.WindowType.Sheet)
+
+        def eventFilter(self, obj, ev):             # noqa: N802 (Qt)
+            if ev.type() == QEvent.Type.Show and isinstance(obj, QWidget) and obj.isWindow() \
+                    and not isinstance(obj, (QDialog, QMainWindow, QMenu)) \
+                    and obj.windowType() not in self.TIPOS_JANELA:
+                k = f"{type(obj).__module__}.{type(obj).__name__} «{obj.objectName()}»"
+                SOLTAS[k] = SOLTAS.get(k, 0) + 1
+            return False
+    _soltas = _Soltas()
+    app.installEventFilter(_soltas)
 
 R = {"main": os.popen(f"git -C {RAIZ} rev-parse --short HEAD").read().strip(), "obra": os.path.basename(ARQ), "n": N}
 
@@ -273,6 +293,9 @@ if __name__ == "__main__":
             if v is not None and (v > meta or r.get("1ª ms", 0) > meta):
                 acima.append((g, nome, r.get("1ª ms"), v, meta))
     R["acima da meta"] = sorted(acima, key=lambda x: -(x[3] or 0))
+    if os.environ.get("SOLTAS"):
+        R["janelas soltas"] = SOLTAS
+        print("JANELAS SOLTAS:"); [print(f"  {n:4d}  {k}") for k, n in sorted(SOLTAS.items(), key=lambda x: -x[1])]
     gravar()
     print("ACIMA DA META:"); [print(" ", a) for a in R["acima da meta"]]
     print("FIM", flush=True); os._exit(0)

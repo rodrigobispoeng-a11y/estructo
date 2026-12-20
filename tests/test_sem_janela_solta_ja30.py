@@ -1,4 +1,4 @@
-"""JA.30 (20/12/2026): nenhuma linha da Central de critérios mostra widget ainda sem pai. O botão «+n» (valores por
+"""JA.30 (20/12/2026): nenhum widget das janelas é mostrado ainda sem pai. O botão «+n» (valores por
 edifício ou pavimento) era mostrado antes de entrar no layout e virava, por um instante, uma janela própria do sistema
 (no notebook, 15 linhas «Alterados do padrão» da obra importada: ~0,15 s em `setVisible` e ~0,12 s em `addWidget`)."""
 from PySide6.QtCore import QEvent, QObject
@@ -17,7 +17,7 @@ class _Janelas(QObject):
 
     def eventFilter(self, obj, evento) -> bool:    # noqa: N802 (Qt)
         if evento.type() == QEvent.Type.Show and isinstance(obj, QWidget) and obj.isWindow() \
-                and (obj.objectName() in ("outrosEscopos", "marcaAlterado")
+                and (obj.objectName() in ("outrosEscopos", "marcaAlterado", "chipUnidades", "subtituloFerramenta")
                      or obj.objectName().startswith("linhaCriterio_")):
             self.soltos.append(obj.objectName())
         return False
@@ -41,3 +41,24 @@ def test_alterados_por_edificio_sem_janela_solta(qtbot):
     linhas = j.cartoes.linhas
     assert set(linhas) == {"gama_c", "gama_s", "flecha_denominador"}
     assert all(not linha.outros.isHidden() and linha.outros.text() == "+1" for linha in linhas.values())
+
+
+def test_faixa_e_cabecalho_das_ferramentas_sem_janela_solta(qtbot):
+    """O selo de unidades da faixa (FaixaInfo) e o subtítulo do cabeçalho das calculadoras tinham o mesmo defeito
+    (achado com `medir_aberturas.py` SOLTAS=1: 18 selos em 9 calculadoras)."""
+    from estructo_ui.ferramenta_isolada import CabecalhoFerramenta, FaixaInfo
+    filtro = _Janelas()
+    QApplication.instance().installEventFilter(filtro)
+    try:
+        faixa = FaixaInfo("Cálculo isolado", "cm · tf · tf·m")
+        cabecalho = CabecalhoFerramenta("Muro", "Muro em L")
+        for w in (faixa, cabecalho):
+            qtbot.addWidget(w)
+            w.show()
+    finally:
+        QApplication.instance().removeEventFilter(filtro)
+    assert filtro.soltos == []
+    assert not faixa.selo.isHidden() and not cabecalho.subtitulo.isHidden()
+    vazia = FaixaInfo("Sem selo")
+    qtbot.addWidget(vazia)
+    assert vazia.selo.isHidden()

@@ -346,9 +346,20 @@ def _preparar_proxima() -> None:
     linha.start()
 
 
-def abrir(caminho: str | Path) -> BibliotecaDetalhes:
+def preparar_seguinte() -> None:
+    """JA.25: desfaz a cópia seguinte numa linha de fundo agora (quem abriu com `preparar_seguinte=False` chama ao
+    terminar de usar a biblioteca, por exemplo ao fechar a janela)."""
+    _preparar_proxima()
+
+
+def abrir(caminho: str | Path, preparar_seguinte: bool = True) -> BibliotecaDetalhes:
     """A biblioteca do arquivo; arquivo que ainda não existe é a biblioteca vazia com as categorias padrão. Cada chamada
-    devolve objetos novos (quem abre pode editar), iguais aos da leitura estrita do arquivo."""
+    devolve objetos novos (quem abre pode editar), iguais aos da leitura estrita do arquivo.
+
+    JA.25 (20/12/2026): `preparar_seguinte=False` não começa a cópia seguinte (JA.23) agora; quem abriu chama
+    `preparar_seguinte()` depois. A janela Blocos de detalhes abre assim: a linha de fundo desfazendo a cópia disputava
+    a linha da tela durante a montagem da janela (a vez do Python) e deixava ~1 milhão de objetos novos para a coleta
+    de lixo cair na 1ª pintura (biblioteca padrão de 24,6 MB, nuvem: construtor 270–350 → 90–125 ms)."""
     caminho = Path(caminho)
     if not caminho.exists():
         return BibliotecaDetalhes()
@@ -364,7 +375,8 @@ def abrir(caminho: str | Path) -> BibliotecaDetalhes:
     else:
         lida = _lida_do_conteudo(dados, chave, caminho, guardar=False)
         _COPIAS.update(par=(chave, _empacotar(lida)), proxima=None)
-    _preparar_proxima()
+    if preparar_seguinte:
+        _preparar_proxima()
     return lida
 
 

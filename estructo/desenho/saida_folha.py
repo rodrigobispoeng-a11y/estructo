@@ -495,7 +495,8 @@ class Nuvem:
     triangulo: tuple = ()   # (x, y) do canto de baixo à esquerda do triângulo da revisão
 
 
-FOLGA_NUVEM_MM, ARCO_NUVEM_MM, LADO_TRIANGULO_MM, TEXTO_TRIANGULO_MM = 4.0, 8.0, 8.0, 3.0
+# folga 6 mm (era 4): os arcos agora entram 2 mm no retângulo (formato do BricsCAD, 20/12/2026)
+FOLGA_NUVEM_MM, ARCO_NUVEM_MM, LADO_TRIANGULO_MM, TEXTO_TRIANGULO_MM = 6.0, 8.0, 8.0, 3.0
 
 
 def nuvens_da_revisao(edificio, folha, criterios=None) -> list[Nuvem]:
@@ -530,19 +531,14 @@ def nuvens_da_revisao(edificio, folha, criterios=None) -> list[Nuvem]:
         ty = min(caixa[3] - alto / 3, m[3] - 0.5 - alto)
         saida.append(Nuvem(caixa, r.numero, (tx, ty)))
     return saida
-    return saida
 
 
-def pontos_da_nuvem(caixa) -> list[tuple[float, float, float]]:
-    """(x, y, bulge) da polilinha fechada: arcos de ~8 mm em cada lado, no sentido anti-horário, para fora."""
+def pontos_da_nuvem(caixa) -> list[tuple[float, float, float, float, float]]:
+    """(x, y, largura inicial, largura final, bulge) da polilinha fechada: arcos de ~8 mm para dentro, no sentido
+    horário, grossos no começo e finos no fim, como a REVCLOUD caligrafia do BricsCAD (Eng. Rodrigo, 20/12/2026)."""
+    from estructo.desenho.nuvem_revisao import pontos_dxf
     x0, y0, x1, y1 = caixa
-    cantos = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-    saida = []
-    for (ax, ay), (bx, by) in zip(cantos, cantos[1:] + cantos[:1]):
-        n = max(1, round(math.hypot(bx - ax, by - ay) / ARCO_NUVEM_MM))
-        for k in range(n):
-            saida.append((ax + (bx - ax) * k / n, ay + (by - ay) * k / n, 0.5))
-    return saida
+    return pontos_dxf((x0, y0), (x1, y1), ARCO_NUVEM_MM)
 
 
 def _desenhar_nuvens(msp, dxf, nuvens, c) -> None:
@@ -552,7 +548,7 @@ def _desenhar_nuvens(msp, dxf, nuvens, c) -> None:
     if c.camada_nuvem not in dxf.layers:
         dxf.layers.add(c.camada_nuvem, color=c.cor_nuvem)
     for n in nuvens:
-        msp.add_lwpolyline(pontos_da_nuvem(n.caixa), format="xyb", close=True, dxfattribs={"layer": c.camada_nuvem})
+        msp.add_lwpolyline(pontos_da_nuvem(n.caixa), format="xyseb", close=True, dxfattribs={"layer": c.camada_nuvem})
         lado = LADO_TRIANGULO_MM
         x0, base = n.triangulo
         msp.add_lwpolyline([(x0, base), (x0 + lado, base), (x0 + lado / 2, base + lado * math.sqrt(3) / 2)],

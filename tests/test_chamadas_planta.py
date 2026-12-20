@@ -7,7 +7,7 @@ import math
 
 import pytest
 from PySide6.QtGui import QColor
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtWidgets import QGraphicsSimpleTextItem, QGraphicsTextItem
 
 from estructo.modelo import DesenhoPlanta
@@ -88,7 +88,7 @@ def test_margem_letra_e_borda_da_nota(qtbot):
     _fechar(janela)
 
 
-def test_nuvem_de_revisao_com_arcos_para_fora_e_numero_vermelho(qtbot):
+def test_nuvem_de_revisao_com_arcos_para_dentro_e_numero_vermelho(qtbot):
     janela, planta, ed, tipo = _janela(qtbot)
     planta.definir_escala(50)
     janela.perguntar_revisao = lambda: "3"
@@ -98,13 +98,16 @@ def test_nuvem_de_revisao_com_arcos_para_fora_e_numero_vermelho(qtbot):
     nuvem = tipo.desenhos[-1]
     assert (nuvem.tipo, nuvem.nome, nuvem.texto) == ("Nuvem", "R1", "3")
     raiz = planta.itens_desenho[nuvem.id][0]
-    # arco de 6 mm a 1:50 = 0,30 m: lado de 4 m → round(13,33) = 13 arcos de 0,3077 m; lado de 2 m → 7 de 0,2857 m.
-    # Flecha = 0,45 × corda (quadrática com o controle a 2 × flecha): 0,1385 m e 0,1286 m para fora do retângulo
+    # formato do BricsCAD (Eng. Rodrigo, 20/12/2026): arco de 6 mm a 1:50 = 0,30 m; lado de 2 m → round(6,67) = 7
+    # arcos de c = 2/7 m. Bulge 0,5: flecha c/4 PARA DENTRO; caligrafia 0,06·c no começo e 0,01·c no fim, então nada
+    # passa do retângulo mais que meia largura inicial (0,03·c) nas pontas
+    c = 2 / 7
     caixa = raiz.path().boundingRect()
-    assert caixa.left() == pytest.approx(-0.45 * 2 / 7, abs=1e-6)
-    assert caixa.right() == pytest.approx(4 + 0.45 * 2 / 7, abs=1e-6)
-    assert caixa.top() == pytest.approx(-0.45 * 4 / 13, abs=1e-6)
-    assert caixa.bottom() == pytest.approx(2 + 0.45 * 4 / 13, abs=1e-6)
+    assert -0.03 * c - 1e-6 <= caixa.left() <= 1e-6 and 4 - 1e-6 <= caixa.right() <= 4 + 0.03 * c + 1e-6
+    caminho = raiz.path()
+    assert caminho.contains(QPointF(c / 4, c / 2))            # o fundo do 1º arco do lado esquerdo
+    assert not caminho.contains(QPointF(-c / 4, c / 2))       # nada para fora (o formato antigo)
+    assert raiz.brush().color() == raiz.pen().color()         # a caligrafia é o contorno preenchido
     numero, = _textos(planta, nuvem)
     assert numero.text() == "3" and numero.brush().color() == QColor(CORES.vermelho)
     centro = numero.sceneBoundingRect().center()

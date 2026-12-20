@@ -63,6 +63,11 @@ def main() -> int:
     janela.show()
     splash.finish(janela)
     janela.iniciar_licenca()      # G15.2 (D-920): na cópia instalada sem ativação abre a janela de licença
+    janela.preparar_biblioteca_em_segundo_plano()   # JA.22: Blocos de detalhes sem esperar a leitura na 1ª abertura
+    # JA.24: a 1ª procura de fonte de reserva (símbolos dos cartões) numa linha à parte, não na 1ª calculadora
+    from PySide6.QtCore import QTimer
+    from estructo_ui import aquecer_fontes
+    QTimer.singleShot(1500, aquecer_fontes.iniciar)
     return app.exec()
 
 

@@ -2470,7 +2470,11 @@ class Vista3D(QWidget):
         self._esperar_planta = None
         self.em_dia()
 
-    ESPERA_MAXIMA_S = 0.5           # IU.F148: o 3D espera a 2ª etapa da planta até isto
+    # IU.F148: o 3D espera a 2ª etapa da planta até isto (só uma rede de segurança: a 2ª etapa sempre termina, pelo
+    # quadro ou pelo relógio de 200 ms dela). Era 0,5 s: com a máquina carregada (CI do Linux, notebook ocupado) a
+    # planta passava disso, o 3D se punha em dia no meio das voltas dela e as duas contas voltavam a cair juntas (o
+    # teste do IU.F148 caía nos lotes). Corrigido em 20/12/2026 (IU.F148b)
+    ESPERA_MAXIMA_S = 5.0
 
     def em_dia(self) -> None:
         """Aplica as diferenças guardadas enquanto escondida (quem vai ler a cena chama antes)."""

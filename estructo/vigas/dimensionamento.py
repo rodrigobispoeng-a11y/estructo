@@ -111,7 +111,7 @@ class ParametrosViga:
     torcao_faixa_media: float = 2.0
     # CAL.1 (D-1731, calibração do detalhamento, 10/12/2026): espaçamento mínimo (m) dos estribos de cortante e torção;
     # abaixo dele, a bitola sobe (até bw/10, 18.3.3.2) como na ação local (D-1163). 18.3.3.2 pede espaçamento que deixe
-    # passar o vibrador; a OBRA-2 tinha ø5 c/3 na torção (TQS: ø8 c/8). Critério `vigas_estribo_s_minimo` (8 cm no edifício, D-2364); aqui 0,
+    # passar o vibrador; a OBRA-2 tinha ø5 c/3 na torção (TQS: ø8 c/8). Critério `vigas_estribo_s_minimo` (12 cm no edifício, D-2364); aqui 0,
     # desligado, para os cálculos avulsos e os oráculos à mão
     s_minimo_estribo: float = 0.0
     # CAL.4 (D-1821, calibração do detalhamento contra o TQS, 11/12/2026): o vão se divide em até `estribo_trechos`

@@ -42,7 +42,7 @@ def test_com_minimo_de_7_cm_sobe_para_phi8():
     assert not avisos
 
 
-def test_criterio_no_catalogo_com_8_cm():
-    # D-2364 (20/12/2026): o padrão passou de 7 para 8 cm, o eepmin do CAD/Vigas das obras do escritório
+def test_criterio_no_catalogo_com_12_cm():
+    # D-2364 (20/12/2026): o padrão passou de 7 para 12 cm (decisão do Eng. Rodrigo)
     from estructo import criterios as cr
-    assert cr.valor_efetivo("vigas_estribo_s_minimo", (), "NBR 6118:2023").valor == pytest.approx(0.08)
+    assert cr.valor_efetivo("vigas_estribo_s_minimo", (), "NBR 6118:2023").valor == pytest.approx(0.12)

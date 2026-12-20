@@ -115,6 +115,11 @@ class MolaLigacao:
     # D-188 (29/11/2026): J/I da ligação do TQS; > 0: a flexão vertical da ligação usa I·fator·G/E (a torção da
     # ligação perpendicular do TQS); 0: I (hipótese 2 antiga). Fora do hash quando zero.
     fator_torcao: float = 0.0
+    # GR.11 (19/12/2026): as medidas do pilar fictício de cada mola G11 do apoio elástico da laje, só para o desenho da
+    # grelha (o «ELA» e o trecho rígido «S1M2» do GRE####.DWG do TQS): (tx, ty, b, d, H, divisor da rotação no texto,
+    # divisor em Z), t = direção da face para dentro do pilar. Derivadas dos mesmos dados dos coeficientes: fora do
+    # texto canônico e do hash (`_FORA_DO_HASH`).
+    medidas_g11: tuple[tuple[float, ...], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -399,13 +404,17 @@ def _canonico(valor: Any) -> Any:
     if isinstance(valor, float):
         return arred(valor)
     if isinstance(valor, dict):
-        return {k: _canonico(v) for k, v in valor.items() if k != "elemento_revisao"}
+        return {k: _canonico(v) for k, v in valor.items() if k not in _FORA_DO_HASH}
     if isinstance(valor, (list, tuple)):
         return [_canonico(v) for v in valor]
     return valor
 
 
 _CAMPOS: dict = {}
+
+
+# chaves que não entram no texto canônico: a revisão do elemento e, GR.11, as medidas do G11 só para o desenho
+_FORA_DO_HASH = frozenset({"elemento_revisao", "medidas_g11"})
 
 
 def _canonico_direto(valor: Any) -> Any:
@@ -420,9 +429,9 @@ def _canonico_direto(valor: Any) -> Any:
         from dataclasses import fields
         nomes = _CAMPOS[tipo] = tuple(f.name for f in fields(valor))
     if nomes is not None:
-        return {k: _canonico_direto(getattr(valor, k)) for k in nomes if k != "elemento_revisao"}
+        return {k: _canonico_direto(getattr(valor, k)) for k in nomes if k not in _FORA_DO_HASH}
     if isinstance(valor, dict):
-        return {_canonico_chave(k): _canonico_direto(v) for k, v in valor.items() if k != "elemento_revisao"}
+        return {_canonico_chave(k): _canonico_direto(v) for k, v in valor.items() if k not in _FORA_DO_HASH}
     if isinstance(valor, (list, tuple)):
         return [_canonico_direto(v) for v in valor]
     return valor

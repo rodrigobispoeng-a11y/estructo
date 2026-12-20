@@ -191,6 +191,41 @@ def _camadas_com_prefixo(dxf) -> None:
 
 
 # --- carimbo ----------------------------------------------------------------------------------------------------------
+def colunas_das_revisoes() -> tuple[float, ...]:
+    """As linhas verticais da tabela de revisões do template (x em mm, da esquerda para a direita, com as bordas):
+    o valor de cada coluna (REV, DES., DESCRIÇÃO, DATA) vai na célula do template, não na da referência 004 (pedido
+    do Eng. Rodrigo, 20/12/2026: «a data da revisão está desalinhada», a coluna DATA do template começa em ~154,5 mm
+    e não em 151). () sem o template ou sem linhas verticais na faixa."""
+    origem = desenho()
+    if origem is None:
+        return ()
+    base, topo_cab, passo, n = REVISOES
+    y0, y1 = topo_cab, topo_cab + passo * n            # as linhas das revisões (sem o cabeçalho)
+    cobertura: dict[float, float] = {}
+
+    def segmento(a, b):
+        # a linha vertical pode vir inteira ou em pedaços (um por linha da tabela): soma o que cobre da faixa
+        if abs(a[0] - b[0]) <= 0.05:
+            trecho = min(max(a[1], b[1]), y1) - max(min(a[1], b[1]), y0)
+            if trecho > 0:
+                x = round((a[0] + b[0]) / 2.0, 1)
+                cobertura[x] = cobertura.get(x, 0.0) + trecho
+    for e in origem.modelspace():
+        if e.dxftype() == "LINE":
+            segmento(e.dxf.start, e.dxf.end)
+        elif e.dxftype() == "LWPOLYLINE":
+            pts = [(x, y) for x, y, *_ in e.get_points()]
+            if e.closed and pts:
+                pts.append(pts[0])
+            for a, b in zip(pts, pts[1:]):
+                segmento(a, b)
+    saida = []
+    for x in sorted(x for x, c in cobertura.items() if c >= 0.8 * (y1 - y0)):
+        if not saida or x - saida[-1] > 0.3:
+            saida.append(x)
+    return tuple(saida)
+
+
 def carimbo(escala: float = 1.0):
     """O carimbo do template (quadros, logotipo, dados do escritório, rótulos e tabela de revisões), sem o nome do
     arquivo do template que fica embaixo dele. None sem o template."""

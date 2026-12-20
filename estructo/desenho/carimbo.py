@@ -40,6 +40,7 @@ ALTURA_ROTULO = 1.8          # mm
 ALTURA_MINIMA = 1.5          # mm, abaixo disso o texto é cortado
 FATOR_LARGURA = 0.7          # largura média de um caractere / altura (OpenGost Type A; estimativa)
 FOLGA_X, FOLGA_Y = 1.5, 2.0  # mm, do canto inferior esquerdo da célula ao início do valor
+FOLGA_CENTRADO = 1.2          # mm: o valor centrado na célula fica a pelo menos isto das linhas (revisões)
 SIGLA_DO_EDIFICIO = "GER"    # folha sem pavimento (hipótese, D-342)
 
 # --- P.7m5: carimbo do escritório (referências 004 e 006 em privado/REF-PRANCHAS, pedido de 15/11/2026) -------------
@@ -625,19 +626,46 @@ def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCari
     revisoes = list(dados.get("revisoes", []))
     if modelo:
         revisoes = revisoes[-n:]                 # o template tem três linhas: as três últimas revisões
+    # 20/12/2026 (Eng. Rodrigo: «verifique os alinhamentos de texto no carimbo; a data da revisão está desalinhada»):
+    # com o template, as colunas são as linhas verticais dele (a DATA começa depois da 151 da referência 004 e a data
+    # passava por cima da linha); REV, DES. e DATA centrados na célula pela largura real da Romans
+    colunas = te.colunas_das_revisoes() if modelo else ()
+    if len(colunas) == len(COLUNAS_ESCRITORIO) + 1:
+        celulas = list(zip(colunas, colunas[1:]))
+    else:
+        celulas = [(xa, xb) for _r, xa, xb in COLUNAS_ESCRITORIO]
+
+    def centrado(valor, celula, y, chave):
+        from estructo.desenho import fonte_romans as fr
+        t = str(valor or "")
+        if not t:
+            return
+        xa, xb = celula
+        h = H_REVISAO
+        largura = fr.largura_do_texto(t, h)
+        util = (xb - xa) - 2 * FOLGA_CENTRADO
+        if largura > util:                      # não cabe: encolhe até caber entre as linhas
+            h, largura = h * util / largura, util
+        saida.append(ElementoCarimbo("texto", [(x0 + esc * (xa + (xb - xa - largura) / 2), y0 + esc * y)], t,
+                                     h * esc, "revisoes", False, manual=chave in manuais))
     for k in range(n):
         y = topo_cab + passo * k + 1.5
         if modelo:
             if k < len(revisoes):
-                texto("revisoes", str(revisoes[k][0]).lstrip("R") or f"{k:02d}", 6.3, y, 8.7, H_REVISAO,
-                      chave="revisoes")
+                centrado(str(revisoes[k][0]).lstrip("R") or f"{k:02d}", celulas[0], y, "revisoes")
         else:
             texto("revisoes", f"{k:02d}", 6.3, y, 8.7, H_REVISAO)
         if k < len(revisoes):
             _rot, data, descricao = revisoes[k]
-            texto("revisoes", dados.get("desenhista", ""), 19.4, y, 10.6, H_REVISAO, chave="desenhista")
-            texto("revisoes", str(descricao).upper(), 33.0, y, 118.0, H_REVISAO, chave="revisoes")
-            texto("revisoes", data, 153.5, y, 21.5, H_REVISAO, chave="revisoes")
+            if modelo:
+                centrado(dados.get("desenhista", ""), celulas[1], y, "desenhista")
+                texto("revisoes", str(descricao).upper(), celulas[2][0] + 3.0, y, celulas[2][1] - celulas[2][0] - 3.0,
+                      H_REVISAO, chave="revisoes")
+                centrado(data, celulas[3], y, "revisoes")
+            else:
+                texto("revisoes", dados.get("desenhista", ""), 19.4, y, 10.6, H_REVISAO, chave="desenhista")
+                texto("revisoes", str(descricao).upper(), 33.0, y, 118.0, H_REVISAO, chave="revisoes")
+                texto("revisoes", data, 153.5, y, 21.5, H_REVISAO, chave="revisoes")
     # observações (só na armação)
     obs = dados.get("observacoes", "")
     if obs:

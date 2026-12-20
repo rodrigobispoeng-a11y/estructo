@@ -715,6 +715,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "o TQS; 0 = a regra da planta maciça, D-2308/D-2309)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2339)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2413 (20/12/2026, FOR0003M.GRE do TQS V25 do modelo de geometria, Piso 1): na laje nervurada a linha que
+    # atravessa o pilar com a ponta de 1 cm não cria nó no cruzamento a até 5 cm do início da ponta (P3: a nervura
+    # x = 11,743 passa direto pela faixa maciça y = 0,182, 4,7 cm antes da ponta 11,79 → 11,80)
+    DefinicaoCriterio("grelha_cruzamento_ponta_nervurada",
+                      "Grelha: na laje nervurada, sem nó no cruzamento a até 5 cm do início da ponta plastificada (1 cm) "
+                      "da linha que atravessa o pilar (1, como o TQS; 0 cria o nó)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2413)", ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_g11_divisor_rotacao", "Grelha: divisor da mola de rotação do G11 (apoio da laje no pilar)",
                       "Modelo de grelha", 4.0, 0.1, 100.0, "adimensional",
                       "critério de modelo (apoio elástico independente da laje, G11, D-186; a conferir no CT-C4)",
@@ -1536,6 +1544,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_cruzamento_junto_face_todo_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_cruzamento_na_ponta_do_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_cruzamento_face_planta_nervurada": ("Análise", "Lajes", "Pilares"),
+    "grelha_cruzamento_ponta_nervurada": ("Análise", "Lajes", "Pilares"),
     "grelha_distancia_face_viga": ("Análise", "Lajes"),
     "grelha_toco_junto_ao_pilar": ("Análise", "Lajes"),
     "grelha_toco_folga_face_oposta": ("Análise", "Lajes"),

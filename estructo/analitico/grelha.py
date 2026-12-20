@@ -81,6 +81,7 @@ SENO_MINIMO = math.sin(math.radians(10))
 MESA_JUSTAPOSTA = 0.25   # m, mesa da T da vigota justaposta no .GRE do TQS V26 (D-1395)   # abaixo de 10° entre a linha da malha e a viga, não prolonga
 CONJUNTO = "grelha"
 MOTIVO_CANTO_NO_DA_VIGA = "laje_canto_pilar_no_da_viga"   # D-2369: elo do nó da viga ao centro do pilar
+MOTIVO_ATE_PILAR = "laje_alem_do_eixo_ate_pilar"          # D-2405: elo da face do pilar girado ao apoio da viga
 LASCA_SOLTA = 0.05     # m: grupo de barras de laje solto e menor que isso é cunha da geometria (D-1425)
 TRECHO_ISOLADO = 1.0   # m: trecho reto de laje sem cruzamento, preso entre furos, sai da grelha (D-2056)
 TRECHO_MINIMO = 0.001  # m: trecho da linha da malha dentro da laje abaixo disso é lasca da geometria (BOT.2)
@@ -1766,7 +1767,8 @@ class _Gerador:
                 fi = fi_barra / self.p("grelha_divisor_plastificacao")
             self.barra("grelha_laje", a, b, secao, self.material, [origem], fj_barra, largura=largura, fi=fi)
         q_f = (p0[0] + face * d[0], p0[1] + face * d[1])
-        self._ligar_face_da_malha(nos[-1], q_f, (d[0] / n, d[1] / n), pilar, poli, cc, (), laje, direcao)
+        self._ligar_face_da_malha(nos[-1], q_f, (d[0] / n, d[1] / n), pilar, poli, cc, (), laje, direcao,
+                                  motivo=MOTIVO_ATE_PILAR)
 
     def canto_do_pilar_no_toco(self, p0, d, face, ext) -> dict | None:
         """D-2369 (VI.11c2b, medida no FOR0003M.GRE do Piso 1 do modelo-padrão de geometria especial, TQS V25): a linha

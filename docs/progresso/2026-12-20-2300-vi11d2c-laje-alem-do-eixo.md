@@ -7,3 +7,9 @@
   direita do P8: +6,08 → −1,50 tf (TQS −1,65). Teste: `tests/test_grelha_laje_alem_do_eixo_ate_pilar_d2405.py`.
 - Pendente: cordas do canto da laje com RIGID ao pilar (V7 Cobertura 8,8 × 6,0 tf); V7 do Piso 2 no P8; momentos dos
   pilares do Ático; placar TRANS-5 e TRANS-16 no notebook com este código.
+- Placar TRANS-5 com a D-2405 (notebook): 266 fora (268), mas a V5 da Cobertura no P8 piorou (R 128 → 132 kN, TQS 58):
+  no Modelo VI os esforços das vigas vêm do pórtico, e a face ligada ao nó do pilar girava com o topo do P8. O
+  superelemento do TQS (FOR0006MSE.GRE) liga a face ao nó da V5 no centro, além da ligação ao pilar: no Modelo VI a
+  face vai agora à V5 além da P1 (como a D-1976). Caso nativo: V5 no P8 146 → 130 kN (TQS 58; ver D-2405, aberto).
+- TRANS-16 com a D-2401: 586 fora (696); esforços 91 → 96 %. Abertos: V7 do Piso 2 (Vk 37 × 90 kN), R mín da Transição.
+- Roteiros: `tools/bench/portico_tqs_regiao.py` (pórtico do TQS por região) e `tools/bench/reacao_viga_no_pilar.py`.

@@ -82,3 +82,29 @@ def test_sem_o_criterio_a_linha_para_no_eixo():
     s = _gerar(proj, ed, cob)
     assert _laje_abaixo_do_eixo(s) == []
     assert not [n for n in s.nos if abs(n.x - X) < 1e-6 and abs(n.y - Y_FACE) < 1e-6]
+
+
+def test_modelo_vi_liga_a_face_a_viga_alem_da_p1_do_lado_da_linha():
+    """Modelo VI (FOR0006MSE.GRE + FOR0006MSEE2p01.RSX do superelemento da Cobertura, TQS V26): o RIGID 2991 vai da
+    face (12,25; 5,962) ao nó 1503, o nó da V5 no centro do P8 (barras RIGID 33/34 até as faces da V5), e esse nó vai ao
+    pilar (3280) pela ligação de seção 14 (5728). A face anda com a viga, além da ligação: como a D-1976, elo ao nó da
+    V5 1 cm além do trecho P1 da barra do lado da linha (x > 2,90), nunca ao nó do pilar. Ligada ao nó do pilar, a
+    rotação do topo do pilar empurrava a carga de volta à V5 (reação da V5 no P8 do EST-OP-TRANS-5 130 → 146 kN)."""
+    from estructo.analitico import grelha, modelo_vi, portico
+
+    proj, ed, cob = _caso(True)
+    ed.modelo_estrutural = "VI"
+    pav, oc, nv = next(k for k in grelha.grelhas_da_transferencia(ed) if k[0] == cob.id)
+    g = grelha.gerar(proj, ed, pav, oc, nv)
+    s = portico.gerar(proj, ed)
+    mapas = {}
+    vi = modelo_vi.incorporar_lajes(proj, ed, s, grelhas=[(pav, oc, nv, g)], mapas=mapas)
+    nos = {n.id: n for n in vi.nos}
+    face = next(k for k, n in nos.items() if abs(n.x - X) < 1e-6 and abs(n.y - Y_FACE) < 1e-6)
+    elos = [b for b in vi.barras if b.tipo == "elo_rigido" and face in (b.no_i, b.no_j)]
+    assert len(elos) == 1
+    outro = nos[elos[0].no_j if elos[0].no_i == face else elos[0].no_i]
+    assert not any(o.motivo == "pilar" for o in outro.origem)
+    # na V5 (y = 3), do lado da linha, além da face do pilar no eixo (2,90 + 0,15·√2 = 3,1121) + P1 de 0,10 m + 1 cm
+    assert outro.y == pytest.approx(3.0, abs=1e-6)
+    assert CENTRO[0] < outro.x < X

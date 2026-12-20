@@ -11,7 +11,10 @@ Variantes (EST-OP-TRV-<n>):
 - 5 sem os pilares do Ático nascendo em laje;
 - 6 como a 5, mas em modelo IV (o modelo VI é a causa?);
 - 7 P2 e P4 com 25 × 25 (como o P16 da obra-padrão, que nasce na V5 e processa);
-- 8 como a 7, em modelo IV e sem o Ático (a mesma situação do P16 da obra-padrão).
+- 8 como a 7, em modelo IV e sem o Ático (a mesma situação do P16 da obra-padrão);
+- 9 P2 e P4 na fundação e P7 e P9 nascendo na V5 (viga interna) da Transição;
+- 10 só o P2 nascendo na V1 (P4 na fundação): um pilar só na viga, como o P16;
+- 11 só o P7 nascendo na V5 (P2 e P4 na fundação).
 
 Uso: python -m tools.bench.variantes_transicao <pasta> [variantes...]   (padrão: todas, mais as altas)
 """
@@ -29,6 +32,23 @@ def _variante(n: int):
     e.nome = f"OP TRV {n}"
     pav = {p.nome: p for p in e.pavimentos}
     pil = {p.nome: p for p in e.pilares}
+    def na_fundacao(*nomes):
+        for nome in nomes:
+            p = pil[nome]
+            p.nasce_pavimento_id, p.nasce_em = pav["Fundação"].id, "Pilar, sapata, bloco, tubulão ou cortina"
+            sincronizar_lances(e, p)
+
+    def na_viga(*nomes):
+        for nome in nomes:
+            p = pil[nome]
+            p.nasce_pavimento_id, p.nasce_em = pav["Transição"].id, "Viga"
+            sincronizar_lances(e, p)
+            pav["Fundação"].blocos = [b for b in pav["Fundação"].blocos if p.id not in b.pilares]
+    if n in (9, 11):
+        na_fundacao("P2", "P4")
+        na_viga("P7", "P9") if n == 9 else na_viga("P7")
+    elif n == 10:
+        na_fundacao("P4")
     if n == 1:
         for nome in ("P2", "P4"):
             p = pil[nome]
@@ -63,7 +83,7 @@ def main(argv: list[str]) -> int:
     from tools.obra_padrao_trans_tqs import projeto_transicao
     from tools.tqs_ponte.rodada_pb8 import _gravar_ida
     pasta = Path(argv[1])
-    pedidas = [int(a) for a in argv[2:]] or list(range(9))
+    pedidas = [int(a) for a in argv[2:]] or list(range(12))
     for n in pedidas:
         _gravar_ida(_variante(n), pasta / f"EST-OP-TRV-{n}")
     if len(argv) <= 2:                       # versões altas no limite de 20 pavimentos acima da fundação

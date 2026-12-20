@@ -29,14 +29,17 @@ Variantes (EST-OP-TRV-<n>):
 - 24 base com a V1 da Transição de 20 cm de largura (o P2 e o P4, de 25 cm em y, passam a sair da viga, como o P2 da
   TRC-1, que processa; na base o pilar fica todo dentro da largura de 30 cm da V1);
 - 25 base com P2 e P4 de 40 cm em y (mais largos que a V1 de 30 cm);
-- 26 base com a V1 da Transição de 20 × 60, a da obra-padrão.
+- 26 base com a V1 da Transição de 20 × 60, a da obra-padrão;
+- 27 como a 26, sem o Ático e na malha da obra-padrão (vãos de 5 m em x e em y, planta 20 × 10 m).
 
 Controles a partir da obra-padrão (EST-OP-TRC-<n>), para chegar à parada pelo outro lado:
 - 1 o P2 (borda, x = 5, sobre a V1 e no cruzamento com a V6) nasce na V1 da Transição, sem a sapata;
 - 2 o P8 (interno, x = 10, no cruzamento da V5 com a V7) nasce na V5 da Transição, sem o bloco;
 - 3 como a 1, com a V1 da Transição de 30 cm de largura (o P2, de 25 cm em y, fica dentro da viga);
 - 4 como a 1, com a V1 da Transição de 30 × 130 (a da TRV-0);
-- 5 como a 1, com o P4 também nascendo na V1 (dois pilares na mesma viga, como nas TRV).
+- 5 como a 1, com o P4 também nascendo na V1 (dois pilares na mesma viga, como nas TRV);
+- 6 como a 5, sem a escada do Piso 2 (a TRV não tem escada);
+- 7 como a 5, com um Tipo só (sem repetição, como a TRV de 1 tipo).
 
 Uso: python -m tools.bench.variantes_transicao <pasta> [variantes...]   (n ou Cn; padrão: todas, mais as altas)
 """
@@ -48,8 +51,15 @@ from pathlib import Path
 
 def _variante(n: int):
     from estructo.modelo.elementos import sincronizar_lances
-    from tools.obra_padrao_trans_tqs import projeto_transicao
-    proj = projeto_transicao(1)
+    from tools import obra_padrao_trans_tqs as ot
+    if n == 27:
+        xs, ys, ot.XS, ot.YS = ot.XS, ot.YS, (0.0, 5.0, 10.0, 15.0, 20.0), (0.0, 5.0, 10.0)
+        try:
+            proj = ot.projeto_transicao(1)
+        finally:
+            ot.XS, ot.YS = xs, ys
+    else:
+        proj = ot.projeto_transicao(1)
     e = proj.edificios[0]
     e.nome = f"OP TRV {n}"
     pav = {p.nome: p for p in e.pavimentos}
@@ -112,7 +122,7 @@ def _variante(n: int):
             p.forma = "Retangular"
             for lc in p.lances:
                 lc.poligono = None
-    if n in (5, 6, 8):
+    if n in (5, 6, 8, 27):
         e.pilares = [p for p in e.pilares if p.nasce_em != "Laje"]
         e.pavimentos.remove(pav["Ático"])
     if n in (6, 8):
@@ -130,7 +140,7 @@ def _variante(n: int):
         e.pilares = [p for p in e.pilares if p.nasce_em != "Laje"]
         e.pavimentos.remove(pav["Ático"])
         e.modelo_estrutural = "IV"
-    if n == 26:
+    if n in (26, 27):
         v1 = next(v for v in pav["Transição"].vigas if v.nome == "V1")
         v1.b, v1.h = 0.20, 0.60
     if n == 24:
@@ -161,7 +171,12 @@ def _controle(n: int):
     e = proj.edificios[0]
     e.nome = f"OP TRC {n}"
     pav = {p.nome: p for p in e.pavimentos}
-    nomes = {2: ["P8"], 5: ["P2", "P4"]}.get(n, ["P2"])
+    nomes = {2: ["P8"], 5: ["P2", "P4"], 6: ["P2", "P4"], 7: ["P2", "P4"]}.get(n, ["P2"])
+    if n == 6:
+        pav["Piso 2"].escadas = []
+    elif n == 7:
+        pav["Tipo"].repeticoes = 1
+        pav["Cobertura"].cota = pav["Tipo"].cota + 3.0
     v1 = next(v for v in pav["Transição"].vigas if v.nome == "V1")
     if n == 3:
         v1.b = 0.30
@@ -186,7 +201,7 @@ def main(argv: list[str]) -> int:
     from tools.obra_padrao_trans_tqs import projeto_transicao
     from tools.tqs_ponte.rodada_pb8 import _gravar_ida
     pasta = Path(argv[1])
-    pedidas = argv[2:] or [str(n) for n in (*range(18), 22, 23, 24, 25, 26)] + [f"C{k}" for k in range(1, 6)]
+    pedidas = argv[2:] or [str(n) for n in (*range(18), 22, 23, 24, 25, 26, 27)] + [f"C{k}" for k in range(1, 8)]
     for a in pedidas:
         if a.upper().startswith("C"):
             _gravar_ida(_controle(int(a[1:])), pasta / f"EST-OP-TRC-{a[1:]}")

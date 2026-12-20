@@ -1,4 +1,4 @@
-# 20/12/2026 — VI.11c2f: carga da treliçada com as bordas a 1,01·p·b e as vigotas com o resto (D-2412)
+## 20/12/2026 — VI.11c2f: carga da treliçada com as bordas a 1,01·p·b e as vigotas com o resto (D-2412)
 
 - O que mudou: critério `cargas_trelicada_bordas_tqs` (padrão sim); `cargas._bordas_da_trelicada_tqs` reparte as frações
   da carga pela malha (D-2332): barras retangulares 1,01·p·b·L, vigotas o resto de 1,01·p·A.

@@ -341,7 +341,10 @@ class JanelaCriterios(QDialog):
         self._lista.selectRow(0)
         self._mostrar_sobrescritas(0)
         self._atualizar()
-        self._aplicar_filtro()
+        # JA.18 (20/12/2026, notebook): no filtro «Alterados do padrão» o `_atualizar` já aplicou o filtro e montou os
+        # cartões; aplicar de novo montava tudo duas vezes (Critérios com alterações 1,3 s no notebook)
+        if self.filtro.currentData() != ALTERADOS:
+            self._aplicar_filtro()
 
     # --- AB.2: vista em cartões ----------------------------------------------------------
     def mostrar_vista(self, nome: str) -> None:

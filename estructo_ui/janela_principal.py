@@ -20,7 +20,7 @@ import time
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import QModelIndex, QSettings, QSize, Qt, QTimer
+from PySide6.QtCore import QModelIndex, QObject, QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QAction, QActionGroup, QKeySequence, QPainter, QShortcut, QStandardItem, QStandardItemModel, QUndoStack,
 )
@@ -259,6 +259,12 @@ class BarraTopo(QWidget):
 
 # PLA-43 (09/11/2026): selecionar um elemento (planta, 3D ou árvore) deixa ativa a aba do tipo no ribbon
 ABA_DO_TIPO = {"pilar": "Pilares", "viga": "Vigas", "laje": "Lajes"}
+
+
+# JA.10: por classe de janela, a assinatura (contagem de referências, nº de objetos filhos) da última janela que a
+# varredura do `gc.get_referrers` achou livre (`JanelaPrincipal._liberar_janelas_fechadas`)
+_ASSINATURA_LIVRE: dict[type, tuple[int, int]] = {}
+_REFS_DA_FUNCAO = 2
 
 
 def _ids_guardados(dono) -> set[int]:
@@ -3063,8 +3069,18 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         abertura; 48 comandos somavam 26 mil), o que deixa a troca de tema, a busca e o Qt inteiro mais lentos. Só sai a
         janela que nasceu desde o último comando, está escondida e que nenhum objeto Python guarda (atributo, lista,
         dicionário): a referência do pai e os métodos e closures dela mesma não contam. Janela solta aberta por
-        `show()` e escondida depois (seleção na planta) nasceu num comando anterior e fica."""
+        `show()` e escondida depois (seleção na planta) nasceu num comando anterior e fica.
+
+        JA.10 (20/12/2026, frente JA): o `gc.get_referrers` percorre o heap inteiro (OBRA-7: ~1 milhão de objetos fora
+        do congelado, 60–75 ms; sem o congelamento, 1,8 milhão e ~190 ms) a cada janela fechada. As referências que uma
+        janela livre tem (o pai, as closures e métodos dela mesma) se repetem de uma abertura a outra da mesma classe:
+        a 1ª janela livre de cada classe passa pela varredura e deixa a assinatura (classe, contagem de referências,
+        nº de objetos filhos); a seguinte com a mesma assinatura sai sem varredura. Qualquer referência a mais (um
+        atributo, uma lista) muda a contagem e manda para a varredura. A janela guardada num atributo da principal é
+        conferida antes, sem varredura; a guardada num objeto congelado (que a varredura não vê) fica, porque a
+        contagem passa das referências achadas."""
         import gc
+        import sys
         import types
         filhas = self.findChildren(QDialog, options=Qt.FindChildOption.FindDirectChildrenOnly)
         guardadas_na_janela = None
@@ -3075,8 +3091,21 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         for w in novas:
             if w.isVisible() or w.testAttribute(Qt.WidgetAttribute.WA_DeleteOnClose):
                 continue
-            guardada = False
-            for ref in gc.get_referrers(w):
+            if guardadas_na_janela is None:
+                guardadas_na_janela = _ids_guardados(self)
+            if id(w) in guardadas_na_janela:
+                continue
+            assinatura = (sys.getrefcount(w), len(w.findChildren(QObject)))
+            if _ASSINATURA_LIVRE.get(type(w)) == assinatura:
+                w.deleteLater()
+                continue
+            referencias = gc.get_referrers(w)
+            # referência que a varredura não vê (objeto congelado pelo `coleta_lixo`): a contagem passa da soma das
+            # que ela achou (fora a principal, que pode estar congelada) mais a do pai (a principal) e as 2 desta
+            # função (a variável do laço e o argumento do `getrefcount`)
+            vistas = sum(1 for ref in referencias if ref is not self)
+            guardada = assinatura[0] > vistas + 1 + _REFS_DA_FUNCAO
+            for ref in ([] if guardada else referencias):
                 if ref is self or ref is filhas or ref is novas or isinstance(ref, (types.CellType, types.FrameType)):
                     continue
                 if isinstance(ref, types.MethodType) and ref.__self__ is w:
@@ -3088,11 +3117,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 # deleted»): o `gc.get_referrers` não enxerga a geração permanente, e o `coleta_lixo` congela
                 # (`gc.freeze`) a janela principal com o dicionário dos atributos. A janela da consistência, guardada em
                 # `self.janela_consistencia` para ser reaberta, parecia solta e era apagada. Os atributos da janela
-                # (e as listas, tuplas, conjuntos e dicionários guardados neles) são conferidos à parte.
-                if guardadas_na_janela is None:
-                    guardadas_na_janela = _ids_guardados(self)
-                if id(w) not in guardadas_na_janela:
-                    w.deleteLater()
+                # (e as listas, tuplas, conjuntos e dicionários guardados neles) são conferidos acima, à parte.
+                _ASSINATURA_LIVRE[type(w)] = assinatura
+                w.deleteLater()
 
     def cancelar_com_esc(self, origem) -> bool:
         """Esc com o foco fora da planta (ribbon, painéis, barra de opções): cancela o comando em curso nas plantas e

@@ -92,3 +92,76 @@ def test_janela_guardada_fica_com_a_principal_congelada_pelo_coletor(qtbot):
         assert _vivas(j) == []
     finally:
         gc.unfreeze()
+
+
+class _JanelaComClosure(QDialog):
+    """Janela de comando típica: sinais dos botões ligados a closures que guardam a própria janela."""
+
+    def __init__(self, pai):
+        super().__init__(pai)
+        from PySide6.QtWidgets import QPushButton
+        b = QPushButton("ok", self)
+        b.clicked.connect(lambda: self.accept())
+
+
+def test_ja10_segunda_janela_livre_da_classe_sai_sem_varrer_o_heap(qtbot, monkeypatch):
+    """JA.10 (20/12/2026): a varredura do `gc.get_referrers` (60–190 ms na OBRA-7) roda só na 1ª janela livre de cada
+    classe; a seguinte, com a mesma assinatura (referências e filhos), sai sem varredura. Uma referência a mais (lista
+    de outro objeto, inclusive congelada pelo coletor, que a varredura não vê) muda a assinatura: a janela fica."""
+    import gc
+
+    import shiboken6
+
+    from estructo_ui import janela_principal as jp
+
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    jp._ASSINATURA_LIVRE.pop(_JanelaComClosure, None)
+    varreduras = []
+    original = gc.get_referrers
+
+    def contar(obj):                      # um argumento só: `*objs` faria uma tupla que guarda a janela
+        varreduras.append(1)
+        return original(obj)
+
+    monkeypatch.setattr(gc, "get_referrers", contar)
+    guardadas = []
+    criadas = []
+
+    def abrir_e_fechar():
+        d = _JanelaComClosure(j)
+        criadas.append(d)
+        d.show()
+        d.reject()
+        criadas.remove(d)
+
+    def abrir_e_guardar():
+        d = _JanelaComClosure(j)
+        guardadas.append(d)               # guardada fora da janela principal
+        d.show()
+        d.reject()
+
+    for cid, f in (("teste.ja10_temp", abrir_e_fechar), ("teste.ja10_guarda", abrir_e_guardar)):
+        j.registro.registrar(Comando(cid, cid, ""))
+        j.registro.definir_acao(cid, f)
+
+    j.registro.executar("teste.ja10_temp")
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    assert len(varreduras) == 1 and j.findChildren(_JanelaComClosure) == []
+    for _ in range(3):
+        j.registro.executar("teste.ja10_temp")
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    assert len(varreduras) == 1 and j.findChildren(_JanelaComClosure) == []      # sem varredura nova
+    j.registro.executar("teste.ja10_guarda")
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    assert len(varreduras) == 2 and shiboken6.isValid(guardadas[0])
+    # guardada numa lista congelada (a varredura não a vê): a assinatura difere e a janela fica
+    gc.collect()
+    gc.freeze()
+    try:
+        guardadas.clear()
+        j.registro.executar("teste.ja10_guarda")
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        assert shiboken6.isValid(guardadas[0])
+    finally:
+        gc.unfreeze()

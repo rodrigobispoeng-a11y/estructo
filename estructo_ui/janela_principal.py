@@ -769,7 +769,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.janela_consistencia = None
         modelo = self.lista_ocorrencias.model()
         for sinal in (modelo.rowsInserted, modelo.rowsRemoved, modelo.modelReset):
-            sinal.connect(lambda *_: self._atualizar_botao_ocorrencias())
+            sinal.connect(lambda *_: None if self._ocorrencias_em_lote else self._atualizar_botao_ocorrencias())
         self._atualizar_botao_ocorrencias()
         # pedido de 11/11/2026: botões pequenos com ícone (ícones próprios) no lugar das caixas de marcar; a lista
         # suspensa ao lado tem os mesmos modos com ícone e nome; a grade das plantas também ganhou botão
@@ -4809,24 +4809,71 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                     problemas = self.historico.problemas(self.memo_documentos())
                 if problemas is None:
                     problemas = validar(self.projeto, memo_documentos=self.memo_documentos())
-        self.lista_ocorrencias.clear()           # MS.5d: só quando a lista nova está pronta (sem piscar)
+        entradas = []
         for p in problemas:
-            item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), sem_codigos(p.mensagem))
-            item.setToolTip(f"{p.caminho}\nImpede o processamento" if p.severidade == ERRO else p.caminho)
             partes = p.chave.split(":") if p.chave.startswith("C-0") else []
-            if len(partes) >= 3:                     # J.6: dois cliques vão ao pavimento e selecionam os elementos
-                item.setData(Qt.ItemDataRole.UserRole, (partes[1], tuple(partes[2:])))
-            self.lista_ocorrencias.addItem(item)
+            entradas.append(("erro" if p.severidade == ERRO else "aviso", sem_codigos(p.mensagem),
+                             f"{p.caminho}\nImpede o processamento" if p.severidade == ERRO else p.caminho,
+                             # J.6: dois cliques vão ao pavimento e selecionam os elementos
+                             (partes[1], tuple(partes[2:])) if len(partes) >= 3 else None))
         from estructo.auditoria import auditar
         for p in auditar(self.projeto):     # auditoria do projeto: avisos para verificação
-            item = QListWidgetItem(icone("aviso"), sem_codigos(p.mensagem))
-            item.setToolTip(p.caminho)
-            self.lista_ocorrencias.addItem(item)
+            entradas.append(("aviso", sem_codigos(p.mensagem), p.caminho, None))
+        self._trocar_ocorrencias(entradas)       # MS.5d: só quando a lista nova está pronta (sem piscar)
         erros = sum(p.severidade == ERRO for p in problemas)
         if erros:
             self._estado("aviso", f"Projeto incompleto • {erros} pendência(s) em Ocorrências")
         else:
             self._estado("ok", "Dados do projeto completos")
+
+    # IU.F157 (20/12/2026, cortar os tempos do modelador): a lista de ocorrências trocada só onde mudou. Antes, a cada
+    # comando, a lista inteira saía e voltava item a item, e cada item posto recontava a lista toda para o «!» da barra
+    # de estado (quadrático: na obra do Eng. Rodrigo no notebook, o maior pedaço do «depois» de cada comando)
+    _ocorrencias_em_lote = False
+    _entradas_ocorrencias: list | None = None
+
+    def _trocar_ocorrencias(self, entradas: list) -> None:
+        """A lista com estas entradas (ícone, texto, dica, dado dos dois cliques), na ordem: as do começo e do fim
+        iguais às de antes ficam; o meio é trocado; o «!» é refeito uma vez no fim. Se alguém mexeu na lista por fora
+        (a contagem não bate com a anotada), ela é refeita inteira."""
+        lista = self.lista_ocorrencias
+        antes = self._entradas_ocorrencias
+        limpou = False
+        if antes is None or lista.count() != len(antes):
+            antes = []
+            if lista.count():
+                self._ocorrencias_em_lote = True
+                try:
+                    lista.clear()
+                finally:
+                    self._ocorrencias_em_lote = False
+                limpou = True
+        if antes == entradas:
+            self._entradas_ocorrencias = entradas
+            if limpou:
+                self._atualizar_botao_ocorrencias()
+            return
+        n_antes, n = len(antes), len(entradas)
+        ini = 0
+        while ini < min(n_antes, n) and antes[ini] == entradas[ini]:
+            ini += 1
+        fim = 0
+        while fim < min(n_antes, n) - ini and antes[n_antes - 1 - fim] == entradas[n - 1 - fim]:
+            fim += 1
+        self._ocorrencias_em_lote = True
+        try:
+            if n_antes - fim > ini:
+                lista.model().removeRows(ini, n_antes - fim - ini)
+            for k, (nome_icone, texto, dica, dado) in enumerate(entradas[ini:n - fim]):
+                item = QListWidgetItem(icone(nome_icone), texto)
+                item.setToolTip(dica)
+                if dado is not None:
+                    item.setData(Qt.ItemDataRole.UserRole, dado)
+                lista.insertItem(ini + k, item)
+        finally:
+            self._ocorrencias_em_lote = False
+        self._entradas_ocorrencias = entradas
+        self._atualizar_botao_ocorrencias()
 
     def _atualizar_no_edificios(self) -> None:
         """Árvore como no Gerenciador do TQS (ADR-0003 rev. 2): Edifício › Espacial, Pilares,

@@ -39,7 +39,8 @@ from estructo.pilares import secao_avulsa as sa
 from estructo_ui.entrada import CampoNumerico
 from estructo_ui.ferramenta_isolada import (
     botao_calcular, marcar_desatualizado,
-    ATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel, aplicar_estilo, cartao)
+    ATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel, ajustar_tabelas,
+    aplicar_estilo, cartao)
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
 from estructo_ui.exportar_calculadora import Exportador
@@ -130,6 +131,7 @@ class JanelaSecaoObliqua(QDialog):
         super().__init__(pai)
         self.setObjectName("janelaSecaoObliqua")
         self.setWindowTitle("Seção submetida à flexão composta oblíqua")
+        aplicar_estilo(self, so_folha=True)     # JA.27: a folha antes dos filhos (no fim, repolia a árvore inteira)
         self.secao = None
         self.erro: str | None = None
         self.visualizador = None
@@ -298,7 +300,7 @@ class JanelaSecaoObliqua(QDialog):
         caixa.addWidget(corpo, 1)
         caixa.addWidget(rodape)
         self.resize(1500, 900)
-        aplicar_estilo(self)
+        ajustar_tabelas(self)
         self.recalcular()                        # o visualizador vem pelo temporizador (a superfície leva um tempo)
 
     # --- U.12f2: diagrama N, M, 1/r --------------------------------------------------------------------------------

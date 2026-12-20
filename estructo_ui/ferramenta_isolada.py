@@ -416,9 +416,17 @@ QLabel#textoBarra {{ font-size: {t.tamanho_titulo_pt + 1}pt; background: transpa
 """
 
 
-def aplicar_estilo(raiz: QWidget) -> None:
+def aplicar_estilo(raiz: QWidget, so_folha: bool = False) -> None:
+    """A folha de estilo da ferramenta e as linhas das tabelas. JA.27: `so_folha=True` no começo do construtor (a folha
+    na raiz ainda sem filhos: cada filho é polido uma vez, ao entrar; posta no fim, o Qt repole a árvore inteira) e
+    `ajustar_tabelas` no fim."""
     raiz.setObjectName(raiz.objectName() or "ferramentaIsolada")
     pintar(raiz, estilo_ferramenta)
+    if not so_folha:
+        ajustar_tabelas(raiz)
+
+
+def ajustar_tabelas(raiz: QWidget) -> None:
     for t in raiz.findChildren(QWidget):          # linhas mais altas nas tabelas, como na proposta
         from PySide6.QtWidgets import QTableWidget
         if isinstance(t, QTableWidget):

@@ -39,7 +39,8 @@ from estructo.pilares import secao_avulsa as sa
 from estructo_ui.entrada import CampoNumerico
 from estructo_ui.ferramenta_isolada import (
     botao_calcular, marcar_desatualizado,
-    ATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel, aplicar_estilo, cartao)
+    ATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel, ajustar_tabelas,
+    aplicar_estilo, cartao)
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
 from estructo_ui.exportar_calculadora import Exportador
@@ -130,6 +131,7 @@ class JanelaSecaoObliqua(QDialog):
         super().__init__(pai)
         self.setObjectName("janelaSecaoObliqua")
         self.setWindowTitle("Seção submetida à flexão composta oblíqua")
+        aplicar_estilo(self, so_folha=True)     # JA.27: a folha antes dos filhos (no fim, repolia a árvore inteira)
         self.secao = None
         self.erro: str | None = None
         self.visualizador = None
@@ -195,7 +197,50 @@ class JanelaSecaoObliqua(QDialog):
         self.tabela.itemChanged.connect(lambda *_: self._entrada_mudou())
 
         # P.12d4: padrão visual das ferramentas isoladas (cabeçalho, seções recolhíveis, abas grandes, estado)
+        # JA.27 (20/12/2026, notebook: 1ª abertura ~0,8–1,0 s, 0,37 s só no `setWidget` da rolagem): a janela é montada
+        # de fora para dentro (janela → corpo → divisor → rolagem → formulário) antes de encher, como no JA.14. De
+        # dentro para fora, cada nível pendurava a árvore já cheia no de cima e o Qt refazia fonte, paleta e estilo
+        # de todos os filhos a cada vez
+        cabecalho = CabecalhoFerramenta("Seção à flexão composta oblíqua")
+        self.calcular_bt = botao_calcular(self.recalcular)
+        cabecalho.adicionar_acao(self.calcular_bt)
+        # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
+        self.exportador = Exportador(self, "Seção à flexão composta oblíqua",
+                                     documentos=self.documentos_do_detalhe).no_cabecalho(cabecalho)
+        unidades = " · ".join(u.unidade_de_apresentacao(g, perfil) for g in ("dimensao_secao", "forca", "momento"))
+        self.faixa_estado = FaixaEstado()
+        rodape = Rodape()
+        rodape.adicionar(self.faixa_estado, 1)
+        caixa = QVBoxLayout(self)
+        caixa.setContentsMargins(0, 0, 0, 0)
+        caixa.setSpacing(0)
+        caixa.addWidget(cabecalho)
+        corpo = QWidget()
+        caixa.addWidget(corpo, 1)
+        caixa.addWidget(rodape)
+        cc = QVBoxLayout(corpo)
+        cc.setContentsMargins(12, 10, 12, 10)
+        cc.setSpacing(10)
+        cc.addWidget(FaixaInfo("Seção avulsa · não lê o modelo nem o pórtico", unidades))
+        divisor = QSplitter()
+        cc.addWidget(divisor, 1)
+        rolagem = QScrollArea()
+        rolagem.setWidgetResizable(True)
+        rolagem.setMinimumWidth(420)
+        rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
+        rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # 06/12/2026 (Eng. Rodrigo): abrir ou recolher uma seção não muda a largura dos quadros (a barra de rolagem
+        # que aparecia e sumia comia 10 px da coluna)
+        rolagem.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        self.abas = QTabWidget()
+        self.abas.setObjectName("abasSecaoObliqua")
+        divisor.addWidget(rolagem)
+        divisor.addWidget(self.abas)
+        divisor.setStretchFactor(1, 1)
+        divisor.setSizes([460, 1040])
+        divisor.setHandleWidth(10)
         form = QWidget()
+        rolagem.setWidget(form)
         coluna = QVBoxLayout(form)
         coluna.setContentsMargins(0, 0, 6, 0)
         coluna.setSpacing(10)
@@ -249,56 +294,16 @@ class JanelaSecaoObliqua(QDialog):
         for w in (g_mat, g_sec, g_sol, cartao(caixa_secao, "Seção e resultado")):
             coluna.addWidget(w)
         coluna.addStretch(1)
-        rolagem = QScrollArea()
-        rolagem.setWidgetResizable(True)
-        rolagem.setWidget(form)
-        rolagem.setMinimumWidth(420)
-        rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
-        rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        # 06/12/2026 (Eng. Rodrigo): abrir ou recolher uma seção não muda a largura dos quadros (a barra de rolagem
-        # que aparecia e sumia comia 10 px da coluna)
-        rolagem.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
-
         self.direita = QWidget()
         self._caixa_direita = QVBoxLayout(self.direita)
         self._caixa_direita.setContentsMargins(0, 0, 0, 0)
-        self.abas = QTabWidget()
-        self.abas.setObjectName("abasSecaoObliqua")
         self.abas.addTab(self.direita, "∧  ELU — Curva resistente e 3D")
         self.abas.addTab(self._painel_nm1r(perfil), "⌒  ELU — Diagrama N, M, 1/r")
         self.abas.addTab(self._painel_servico(perfil), "▤  ELS — Tensões nas armaduras")
         self.abas.currentChanged.connect(lambda _i: self.atualizar_servico())
         self.abas.currentChanged.connect(lambda _i: self.atualizar_nm1r())
-        divisor = QSplitter()
-        divisor.addWidget(rolagem)
-        divisor.addWidget(self.abas)
-        divisor.setStretchFactor(1, 1)
-        divisor.setSizes([460, 1040])
-        divisor.setHandleWidth(10)
-        cabecalho = CabecalhoFerramenta("Seção à flexão composta oblíqua")
-        self.calcular_bt = botao_calcular(self.recalcular)
-        cabecalho.adicionar_acao(self.calcular_bt)
-        # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
-        self.exportador = Exportador(self, "Seção à flexão composta oblíqua",
-                                     documentos=self.documentos_do_detalhe).no_cabecalho(cabecalho)
-        unidades = " · ".join(u.unidade_de_apresentacao(g, perfil) for g in ("dimensao_secao", "forca", "momento"))
-        self.faixa_estado = FaixaEstado()
-        rodape = Rodape()
-        rodape.adicionar(self.faixa_estado, 1)
-        corpo = QWidget()
-        cc = QVBoxLayout(corpo)
-        cc.setContentsMargins(12, 10, 12, 10)
-        cc.setSpacing(10)
-        cc.addWidget(FaixaInfo("Seção avulsa · não lê o modelo nem o pórtico", unidades))
-        cc.addWidget(divisor, 1)
-        caixa = QVBoxLayout(self)
-        caixa.setContentsMargins(0, 0, 0, 0)
-        caixa.setSpacing(0)
-        caixa.addWidget(cabecalho)
-        caixa.addWidget(corpo, 1)
-        caixa.addWidget(rodape)
         self.resize(1500, 900)
-        aplicar_estilo(self)
+        ajustar_tabelas(self)
         self.recalcular()                        # o visualizador vem pelo temporizador (a superfície leva um tempo)
 
     # --- U.12f2: diagrama N, M, 1/r --------------------------------------------------------------------------------

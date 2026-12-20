@@ -184,3 +184,15 @@ def test_formas_l_u_e_vazada(qtbot, monkeypatch):
     assert len(js.secao.contornos[0]) == 8 and not js.secao.furos
     js.forma.setCurrentIndex(js.forma.findData("retangular"))
     assert js.form_secao.isRowVisible(js.nx) and not js.form_secao.isRowVisible(js.esp_x)
+
+
+def test_botoes_mais_menos_so_com_a_tabela_ja8g(qtbot):
+    """JA.8g: os botões «+ barra»/«− barra» ficam numa linha de layout; somem e voltam com a tabela de coordenadas."""
+    j = JanelaSecaoObliqua()
+    qtbot.addWidget(j)
+    j.show()
+    assert not j.mais.isVisible() and not j.menos.isVisible()
+    j.usar_tabela.setChecked(True)
+    assert j.mais.isVisibleTo(j) and j.menos.isVisibleTo(j)
+    j.usar_tabela.setChecked(False)
+    assert not j.mais.isVisibleTo(j) and not j.menos.isVisibleTo(j)

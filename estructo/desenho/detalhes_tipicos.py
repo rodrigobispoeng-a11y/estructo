@@ -297,7 +297,7 @@ def gravar(biblioteca: BibliotecaDetalhes, caminho: str | Path) -> None:
 # primitivas) com a leitura estrita inteira a cada vez: ~2,5 s por abertura. A janela edita a biblioteca (renomear
 # categoria muda os detalhes no lugar), então cada `abrir` devolve uma cópia nova; a 1ª leitura do mesmo conteúdo na
 # sessão (ou a memória em disco do GD.10b) fica guardada como pickle e as seguintes só o desfazem
-_COPIAS: dict = {"chave": None, "blob": None}
+_COPIAS: dict = {"par": None}             # (chave do conteúdo, pickle da leitura): um par só, trocado de uma vez
 
 
 def abrir(caminho: str | Path) -> BibliotecaDetalhes:
@@ -312,12 +312,35 @@ def abrir(caminho: str | Path) -> BibliotecaDetalhes:
     except OSError as erro:
         raise ArquivoInvalido(f"{caminho.name}: {erro}") from erro
     chave = _chave_do_conteudo(dados)
-    if _COPIAS["chave"] == chave:
-        return pickle.loads(_COPIAS["blob"])
-    _COPIAS.update(chave=None, blob=None)
+    par = _COPIAS["par"]
+    if par is not None and par[0] == chave:
+        return pickle.loads(par[1])
     lida = _lida_do_conteudo(dados, chave, caminho, guardar=False)
-    _COPIAS.update(chave=chave, blob=pickle.dumps(lida, pickle.HIGHEST_PROTOCOL))
+    _COPIAS["par"] = (chave, pickle.dumps(lida, pickle.HIGHEST_PROTOCOL))
     return lida
+
+
+# JA.22 (20/12/2026, notebook: a 1ª abertura de Blocos de detalhes na sessão levava 3,2 a 7,9 s com a biblioteca de
+# 22 MB): o programa lê a biblioteca do usuário num processo de trabalho logo depois da partida (`copia_preparada`) e
+# guarda o par pronto (`guardar_copia`); a 1ª abertura passa a só desfazer o pickle, como as seguintes. O processo
+# devolve os bytes do pickle: a linha da tela não faz a leitura nem a validação.
+def copia_preparada(caminho: str | Path) -> tuple | None:
+    """(chave do conteúdo, pickle da leitura estrita) do arquivo, para `guardar_copia`; None se ele não existe. Roda no
+    processo de trabalho; erro de leitura sobe (a janela mostra o mesmo erro ao abrir)."""
+    import pickle
+    caminho = Path(caminho)
+    if not caminho.exists():
+        return None
+    dados = caminho.read_bytes()
+    chave = _chave_do_conteudo(dados)
+    lida = _lida_do_conteudo(dados, chave, caminho, guardar=False)
+    return chave, pickle.dumps(lida, pickle.HIGHEST_PROTOCOL)
+
+
+def guardar_copia(par: tuple | None) -> None:
+    """Guarda o par de `copia_preparada` para o próximo `abrir` (que confere a chave com os bytes do arquivo na hora)."""
+    if par is not None:
+        _COPIAS["par"] = (tuple(par[0]), par[1])
 
 
 def _de_texto(texto: str, caminho: Path) -> BibliotecaDetalhes:

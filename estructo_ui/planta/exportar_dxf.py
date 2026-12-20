@@ -349,12 +349,14 @@ def tracos_da_planta(vista) -> list[pd.Traco]:
 
 
 def exportar_planta_formas(vista, caminho=None, config=None, tabela=None, unidade: str = "cm", blocos: bool = True,
-                           titulo: bool = False, ambientes: bool = True, arquitetura: bool = True):
+                           titulo: bool = False, ambientes: bool = True, arquitetura: bool = True,
+                           layers_escritorio: bool = False):
     """Grava a planta do pavimento da vista no estado fôrmas (troca e volta, se estava em outro). `config`: a
     configuração do DWG (a do edifício, se não vier); `tabela`: o LAYERST.DAT de fôrmas (opcional); `titulo` (EO.3,
     07/12/2026): o título de três linhas no canto superior esquerdo, se a planta não tem título próprio; só na folha
-    (`planta_para_folha`, pelo critério): exportada à parte, a planta segue o título da tela (G.18c). Devolve
-    (documento do ezdxf, relatório)."""
+    (`planta_para_folha`, pelo critério): exportada à parte, a planta segue o título da tela (G.18c);
+    `layers_escritorio` (20/12/2026): o arquivo nas layers do modelo do escritório (só o que vai para o usuário).
+    Devolve (documento do ezdxf, relatório)."""
     from estructo.desenho import config_dwg as cd
     from estructo.desenho import esquema_plotagem as ep
     estado = vista.estado_plotagem
@@ -380,7 +382,7 @@ def exportar_planta_formas(vista, caminho=None, config=None, tabela=None, unidad
         tracos = le.so_o_da_locacao(tracos) + tracos_das_estacas(vista)
         config = le.config_da_locacao(config)          # D-1603: o contorno do bloco tracejado no arquivo
     tracos = tracos + tracos_dos_quantitativos(vista, tracos) + (tracos_do_titulo(vista, tracos) if titulo else [])
-    return pd.gravar(tracos, config, caminho, unidade, vista.escala_vista, estilo_cota, blocos)
+    return pd.gravar(tracos, config, caminho, unidade, vista.escala_vista, estilo_cota, blocos, layers_escritorio)
 
 
 def arquitetura_ao_fundo(vista, tracos, ambientes: bool = True, arquitetura: bool = True) -> list:

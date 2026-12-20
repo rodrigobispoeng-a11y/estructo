@@ -534,7 +534,7 @@ class DetalhesTipicosMixin:
     def dicas_extras(self) -> dict[str, str]:
         """Dicas das formas e anotações da aba Desenho: as frases que a barra de estado já usava."""
         extras = {f"desenho.{k}": d for k, (_n, d) in FORMAS_DESENHO.items()}
-        ids = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
+        ids = {"nivel_laje": "lajes.nivel", "tipo_vazio": "lajes.tipo_vazio", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
                "carga_pontual": "modelagem.carga_pontual", "cobertura": "cargas.plano_cobertura",
                "impacto_pilar": "cargas.impacto", "empuxo": "cargas.empuxo", "parede_laje": "cargas.parede_laje",
                "carga_viga": "cargas.linear_viga", "carga_regiao": "cargas.area_regiao",

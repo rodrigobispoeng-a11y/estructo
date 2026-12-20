@@ -128,7 +128,7 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
                 continue
             g = max(partes, key=lambda g: g.area).simplify(1e-4)
             cantos = [tuple(map(float, q)) for q in list(g.exterior.coords)[:-1]]
-            for a, b in pl.diagonais_do_vazio(cantos):
+            for a, b in pl.x_recortado(cantos):          # D-2391: o X não passa por cima dos elementos
                 objetos.append(dd.ObjetoDesenho(nivel=N_FORMA, primitiva=Primitiva("Linha", [a, b])))
     # L.10n5 (D-504): a borda livre da laje (lado sem viga nenhuma) é linha de forma, como no TQS
     from estructo.lajes.painel import _sobre

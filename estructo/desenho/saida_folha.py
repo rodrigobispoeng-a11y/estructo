@@ -686,6 +686,12 @@ def exportar_dxf(projeto, edificio, folha, caminho, criterios=None, tabelas=None
         pf.copiar_imagens(dxf, caminho.parent, caminho.stem)     # G.10: os PNGs ao lado do DXF, pelo nome
         from estructo.desenho import dxf_documento as dx
         dx.gravar_sem_lineweight(dxf, caminho)               # 05/12/2026: espessura pela layer e pelo CTB
+        from estructo.modelo.pranchas import CriteriosPranchas
+        if (criterios or CriteriosPranchas()).camadas_do_escritorio:
+            # LY.2 (20/12/2026, Eng. Rodrigo: «faça o mesmo para as layers de fundações, vigas, pilares, lajes»): a
+            # tabela de layers das pranchas de armação do escritório, só no arquivo (o documento do PDF não muda)
+            from estructo.desenho import layers_escritorio as le
+            le.aplicar_tabela_no_arquivo(caminho, "armaduras")
     finally:
         for d, nome in origens:
             d.dxf.filename = nome
@@ -754,6 +760,7 @@ class _FundoReportLab(BackendInterface):
         self.cor_enchimentos_planta = "#C0C0C0"
         self.cor_arquitetura_planta = COR_FUNDO_PLANTA_PDF
         self.cor_pilar_morre_planta = "#727272"
+        self.camadas_pilar_morre = {"PILAR-PREENCHIMENTO"}
         self.cor_corte_rebatido_planta = "#CCCCCC"
         self.espessura_corte_secao = 0.381
         self.cor_protendida_planta, self.cor_listras_protendida_planta = "#FFF6CC", "#FFA040"
@@ -807,9 +814,10 @@ class _FundoReportLab(BackendInterface):
             if camada.endswith("_SOBRE_HACHURA"):
                 # D-1747 (Eng. Rodrigo, 11/12/2026): o EPS sobre a hachura de desnível um pouco mais escuro
                 self._cor_propria = COR_EPS_SOBRE_HACHURA_PDF
-        if self.cinzas and camada == "PILAR-PREENCHIMENTO" and entity.dxftype() == "HATCH" \
+        if self.cinzas and camada in self.camadas_pilar_morre and entity.dxftype() == "HATCH" \
                 and entity.dxf.get("solid_fill", 0):
-            # o pilar que morre em cinza escuro, não preto (Eng. Rodrigo, 10/12/2026, folha 023 da OBRA-3 R02)
+            # o pilar que morre em cinza escuro, não preto (Eng. Rodrigo, 10/12/2026, folha 023 da OBRA-3 R02); também com
+            # a layer renomeada pelo LAYERST ou pelas configurações (20/12/2026: na obra real saía preto)
             self._cor_propria = self.cor_pilar_morre_planta
         if entity.dxftype() == "HATCH" and entity.dxf.get("solid_fill", 0) and entity.dxf.hasattr("true_color") \
                 and properties.color[:7].upper() == "#FFFFFF":
@@ -1053,6 +1061,9 @@ def _configurar(fundo, cr, dxf):
     fundo.camada_enchimentos, fundo.cor_enchimentos = cr.camada_enchimentos, cr.cor_enchimentos_pdf
     fundo.cor_enchimentos_planta = cr.cor_enchimentos_planta_pdf
     fundo.cor_pilar_morre_planta = cr.cor_pilar_morre_planta_pdf
+    from estructo.desenho.planta_dxf import camada_pilar_morre
+    if dxf is not None and camada_pilar_morre(dxf):
+        fundo.camadas_pilar_morre = {"PILAR-PREENCHIMENTO", camada_pilar_morre(dxf).upper()}
     fundo.cor_corte_rebatido_planta = cr.cor_corte_rebatido_planta_pdf
     fundo.espessura_corte_secao = cr.espessura_corte_secao
     fundo.cor_arquitetura_planta = cr.cor_arquitetura_planta_pdf
@@ -1092,14 +1103,26 @@ def desenhar_no_canvas(c, dxf, criterios=None, cinzas: bool = False) -> None:
     # o padrão das linhas do escritório (ESTILO_TQS_*) é de papel e no DXF vai com ltscale = escala da vista, para o CAD
     # (que aplica o ltscale nas coordenadas do bloco); o desenho do ezdxf aplica o padrão já no papel: durante o PDF o
     # ltscale volta a 1 (o traço de 1 mm saía como linha cheia, 18/11/2026)
+    # LY.3 (20/12/2026, Eng. Rodrigo: «os eixos não estão saindo pontilhados no PDF como deveriam»): na folha da planta
+    # o $LTSCALE é o da planta (500), e o ezdxf o aplica no papel: o eixo (EIXO_PRINCIPAL, 20,32 mm de papel por ciclo)
+    # e a face oculta (ESTILO_TQS_0001 da planta) vinham pela layer com 500 × o padrão (um ciclo de 10 m: linha cheia).
+    # O padrão de papel vale também pela layer, e o ltscale da entidade desfaz o $LTSCALE: o ciclo fica o do papel
+    from estructo.desenho import planta_dxf as pd
+    global_lt = float(dxf.header.get("$LTSCALE", 1.0)) or 1.0
+    de_papel = {n.dxf.name.upper() for n in dxf.linetypes
+                if n.dxf.name.upper().startswith(("ESTILO_TQS", "CHAMADA_"))
+                or n.dxf.name in (LINHA_TRACEJADA, pd.LINHA_EIXO_PRINCIPAL)}
     trocados = []
     for bloco in dxf.blocks:
         for e in bloco:
-            if (e.dxf.get("linetype", "").upper().startswith(("ESTILO_TQS", "CHAMADA_"))
-                    or e.dxf.get("linetype", "") == LINHA_TRACEJADA) \
-                    and e.dxf.get("ltscale", 1.0) != 1.0:
-                trocados.append((e, e.dxf.ltscale))
-                e.dxf.ltscale = 1.0
+            tipo = e.dxf.get("linetype", "BYLAYER")
+            if tipo.upper() == "BYLAYER":
+                camada = dxf.layers.get(e.dxf.get("layer", "0")) if e.dxf.get("layer", "0") in dxf.layers else None
+                tipo = camada.dxf.get("linetype", "CONTINUOUS") if camada is not None else "CONTINUOUS"
+            alvo = 1.0 / global_lt
+            if tipo.upper() in de_papel and abs(e.dxf.get("ltscale", 1.0) - alvo) > 1e-12:
+                trocados.append((e, e.dxf.get("ltscale", 1.0)))
+                e.dxf.ltscale = alvo
     # EM.8 (11/12/2026): o ezdxf desloca a origem das linhas da hachura com padrão de um valor sorteado
     # (`hatching._jiggle_factor`, para a linha não passar exatamente num canto do contorno); com o sorteio global, o
     # mesmo desenho saía com as linhas da hachura em outro lugar (milésimos de ponto) a cada emissão. O sorteio passa a
@@ -1219,6 +1242,11 @@ def dxf_da_folha_planta(projeto, edificio, folha, planta, escala: float, criteri
     imp = Importer(planta, dxf)
     imp.import_entities(planta.modelspace(), target_layout=bloco)
     imp.finalize()
+    from estructo.desenho.planta_dxf import VAR_PILAR_MORRE, camada_pilar_morre
+    if camada_pilar_morre(planta):          # a layer do pilar que morre segue para o PDF (20/12/2026)
+        dxf.header.custom_vars.replace(VAR_PILAR_MORRE, camada_pilar_morre(planta)) \
+            if dxf.header.custom_vars.has_tag(VAR_PILAR_MORRE) else \
+            dxf.header.custom_vars.append(VAR_PILAR_MORRE, camada_pilar_morre(planta))
     s = mm / n                                              # unidades da planta → mm de papel
     cx, cy = (faixa[0] + faixa[2]) / 2.0, (faixa[1] + faixa[3]) / 2.0
     dxf.modelspace().add_blockref(BLOCO_PLANTA, (cx - caixa.center.x * s, cy - caixa.center.y * s),

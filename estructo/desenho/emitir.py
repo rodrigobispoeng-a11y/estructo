@@ -587,7 +587,27 @@ def _emitir_planta(projeto, edificio, folha, pasta, formatos, criterios, gravar_
                 if n != escala:
                     resultado.avisos.append(f"{folha.titulo}: a planta não cabe na folha em 1:{escala:g}; o PDF saiu "
                                             f"em 1:{n}.")
+        if "dxf" in formatos:
+            # 20/12/2026 (Eng. Rodrigo): o DXF entregue nas layers do modelo do escritório; depois do PDF, que lê as
+            # layers internas para as cores e penas
+            try:
+                _dxf_nas_layers_do_escritorio(edificio, dxf)
+            except (OSError, ValueError, ezdxf.DXFError) as erro:
+                resultado.avisos.append(f"{folha.titulo} (DXF): layers do escritório não aplicadas ({erro})")
     return gravou
+
+
+def _dxf_nas_layers_do_escritorio(edificio, caminho) -> None:
+    """O arquivo `caminho` nas layers do modelo do escritório (o PDF da folha move a tabela no documento que lê, por
+    isso o arquivo é lido de novo)."""
+    from estructo.desenho import config_dwg as cd
+    from estructo.desenho import esquema_plotagem as ep
+    from estructo.desenho import layers_escritorio as le
+    try:
+        config = cd.do_edificio(edificio.config_dwg, ep.do_edificio(edificio.esquema_plotagem))
+    except (ep.EsquemaInvalido, cd.ConfigDwgInvalida, AttributeError):
+        config = cd.padrao()
+    le.aplicar_no_arquivo(caminho, config)
 
 
 def opcoes_do_memorial(projeto, edificio) -> dict:

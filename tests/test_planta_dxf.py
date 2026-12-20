@@ -149,13 +149,14 @@ def test_sem_layerst_usa_a_configuracao_do_edificio(janela_planta, tmp_path):
 
 
 def test_botao_do_ribbon_exporta_a_planta(janela_planta, tmp_path):
-    """Emitir › Planta de fôrmas em DXF: o comando tem ação (não fica «em construção») e grava o pavimento da planta."""
+    """Emitir › Planta de fôrmas em DXF: o comando tem ação (não fica «em construção») e grava o pavimento da planta,
+    nas layers do modelo do escritório (20/12/2026: título da laje em NOMELAJE, `test_layers_escritorio_dxf`)."""
     janela, planta, ed, tipo = janela_planta
     assert "documentacao.planta_dxf" in janela.registro._acoes_executar
     caminho = tmp_path / "tipo.dxf"
     assert janela.exportar_planta_dxf(str(caminho))
     msp = ezdxf.readfile(str(caminho)).modelspace()
-    assert {e.dxf.text for e in msp.query("TEXT[layer=='LAJE-TITULO']")} == {lj.nome for lj in tipo.lajes}
+    assert {e.dxf.text for e in msp.query("TEXT[layer=='NOMELAJE']")} == {lj.nome for lj in tipo.lajes}
     assert "Planta exportada" in janela.statusBar().currentMessage()
 
 

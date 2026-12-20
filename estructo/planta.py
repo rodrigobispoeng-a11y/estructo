@@ -2538,12 +2538,34 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
     refeitas = refeitas_de(perto)
     mudaram = [c for v in perto if refeitas.get(v) != velho.figuras.get(v) for c in locais.get(v, (caixas[v],))]
     precisam = {vid for vid in encostam if any(_caixas_cruzam(caixas[vid], b, folga) for b in mudaram)}
+    # IU.F155 (20/12/2026): a viga com só pontos mexidos pode mudar o contorno também longe dos trechos mexidos: o grip
+    # que estica a V25 inclinada da OBRA-1 (TÉRREO) na mesma reta refaz a direção do trecho, e o canto da outra ponta,
+    # arredondado a 6 casas, passou de −6,105711 para −6,10571; a V13, que encosta nesse canto e não chegava aos
+    # trechos mexidos, ficava com as faces vistas da vez anterior (a conta inteira dava a nova). Os vértices do contorno
+    # que mudaram (os de antes e os de agora) também entram como mudados, e as vigas que chegam a eles, de perto ou não,
+    # vão para a 2ª passada
+    cantos = [c for v in perto if v in locais and refeitas.get(v) != velho.figuras.get(v)
+              for c in _vertices_mudados(velho.figuras.get(v), refeitas.get(v))]
+    if cantos:
+        mudaram += cantos
+        precisam |= {vid for vid, c in caixas.items() if vid not in perto
+                     and any(_caixas_cruzam(c, b, folga) for b in cantos)}
     refazer = perto
     if precisam:                # cada uma com a volta de vizinhas dela, como as de perto: a conta é a mesma
         segunda = refeitas_de(precisam, perto)
         refeitas.update((vid, segunda[vid]) for vid in precisam if vid in segunda)
         refazer = perto | precisam
     return _montar_vigas(pavimento, velho, refazer, refeitas)
+
+
+def _vertices_mudados(antiga, nova) -> list:
+    """IU.F155: as caixas (um ponto só) dos vértices do contorno que estão numa das figuras e não na outra; sem uma
+    delas, nada (a viga nova ou apagada já entra inteira pela caixa dela)."""
+    if antiga is None or nova is None or antiga.contornos == nova.contornos:
+        return []
+    va = {q for anel in antiga.contornos for q in anel}
+    vn = {q for anel in nova.contornos for q in anel}
+    return [(x, y, x, y) for x, y in va ^ vn]
 
 
 _FOLGA_FACES_RENTES = 0.01      # m: a `folga` de `_faces_rentes_a_laje` (o ponto de prova fora da face da viga)
@@ -2672,6 +2694,12 @@ def _pedacos_do_lado(a0, a1, n0, n1) -> list:
     la, ln = math.hypot(dx, dy), math.hypot(ex, ey)
     inteiro = [[a0, a1, n0, n1]]
     if la < 1e-9 or ln < 1e-9:
+        return inteiro
+    # IU.F155 (20/12/2026): só o lado na horizontal ou na vertical, antes e depois, fica com a direção exata ao
+    # esticar ou encurtar. No inclinado, a direção refeita com o comprimento novo muda no último algarismo, e o que se lê
+    # dela longe da ponta mexida muda junto (OBRA-2 COBERTURA: o grip na V111 inclinada mudou o ângulo do apoio dela na
+    # V143, 1,123302714075443 × …4153, a 6 m da ponta; OBRA-1 TÉRREO: o canto da outra ponta da V25): o lado inteiro
+    if not ((dx == 0.0 and ex == 0.0) or (dy == 0.0 and ey == 0.0)):
         return inteiro
     ux, uy = dx / la, dy / la
     tol = 1e-9 * max(1.0, la, ln)
@@ -3841,6 +3869,36 @@ def diagonais_do_vazio(contorno: Sequence[Ponto]) -> list[tuple[Ponto, Ponto]]:
     return [(perto((xmin, ymin)), perto((xmax, ymax))), (perto((xmax, ymin)), perto((xmin, ymax)))]
 
 
+TRECHO_MIN_X = 0.05     # m: pedaço do X recortado mais curto que isto não sai (bico entre duas faces)
+
+
+def x_recortado(contorno: Sequence[Ponto]) -> list[tuple[Ponto, Ponto]]:
+    """O X do vazio (`diagonais_do_vazio`) recortado pelo próprio vão livre: a linha secciona na face e nunca passa por
+    cima de viga, pilar ou outro elemento (pedido do Eng. Rodrigo, 20/12/2026 03h46 UTC: no vão em L a diagonal de canto
+    a canto saía do vazio e cruzava a V34 e a V11). No vão convexo o X é o mesmo de antes; no côncavo, cada diagonal
+    vira os trechos dela que ficam dentro (D-2391)."""
+    diagonais = diagonais_do_vazio(contorno)
+    if len(contorno) < 4:
+        return diagonais
+    try:
+        from shapely.geometry import LineString, Polygon
+        vao = Polygon(contorno)
+        if not vao.is_valid:
+            vao = vao.buffer(0)
+        if vao.is_empty or vao.convex_hull.area - vao.area <= 1e-6 * max(vao.area, 1e-9):
+            return diagonais                                  # convexo: a diagonal fica toda dentro
+        saida = []
+        for a, b in diagonais:
+            corte = LineString([a, b]).intersection(vao)
+            for g in getattr(corte, "geoms", [corte]):
+                if g.geom_type == "LineString" and g.length >= TRECHO_MIN_X:
+                    (x0, y0), (x1, y1) = g.coords[0], g.coords[-1]
+                    saida.append(((float(x0), float(y0)), (float(x1), float(y1))))
+        return saida
+    except Exception:            # noqa: BLE001 (geometria inválida: o X como antes)
+        return diagonais
+
+
 def vigas_do_painel(figuras: Sequence[Figura], painel: Sequence[Ponto], tol: float = TOL_NO) -> list[str]:
     """IDs das vigas do pavimento ativo cujo eixo tem um trecho sobre um lado do painel (colinear e com sobreposição
     de comprimento positivo), na ordem das figuras. Serve à laje lançada pelo vazio (J.2e)."""
@@ -3904,6 +3962,78 @@ def vazios_com_x(figuras: Sequence[Figura], pisos_sobre_solo: Sequence[Ponto] = 
     return [c for c in todos if not any(_dentro(q, c) for q in pisos_sobre_solo)]
 
 
+# D-2391 (20/12/2026, Eng. Rodrigo: «definir quais aberturas são de fato vazio (elevador, shaft, duto de
+# exaustão/ventilação); assim atribuímos nomes às aberturas e ao mesmo tempo definimos quais não devem receber o X»;
+# nomes do pedido das 03h50 UTC). O vazio sem tipo continua com o X (cartão de 20/12, opção «Sem tipo mantém o X»).
+NAO_E_VAZIO = "Não é vazio"
+NOMES_VAZIO = ("FOSSO DO ELEVADOR", "SHAFT", "D.E.", "D.V.", "SHAFT ELÉTRICA", "SHAFT HIDRÁULICA")
+
+
+def _xy(q) -> Ponto:
+    return float(q[0]), float(q[1])
+
+
+def tipo_do_vazio(contorno: Sequence[Ponto], pisos_sobre_solo=(), tipos_vazios=()) -> str:
+    """O tipo do vazio: o nome dado (`Pavimento.tipos_vazios`), `NAO_E_VAZIO` (piso sobre o solo, contrapiso) ou ""."""
+    if any(_dentro(_xy(q), contorno) for q in pisos_sobre_solo):
+        return NAO_E_VAZIO
+    return next((str(t[2]) for t in tipos_vazios if _dentro(_xy(t), contorno)), "")
+
+
+def classificar_vazio(contorno: Sequence[Ponto], ponto: Ponto, tipo: str, pisos_sobre_solo=(), tipos_vazios=()):
+    """(pisos_sobre_solo, tipos_vazios) novos com o vazio `contorno` marcado pelo `ponto` (dentro dele) como `tipo`:
+    um nome, `NAO_E_VAZIO` ou "" (sem tipo: X sem nome). O que havia dentro do vazio sai."""
+    pisos = [_xy(q) for q in pisos_sobre_solo if not _dentro(_xy(q), contorno)]
+    tipos = [(*_xy(t), str(t[2])) for t in tipos_vazios if not _dentro(_xy(t), contorno)]
+    tipo = tipo.strip()
+    if tipo == NAO_E_VAZIO:
+        pisos.append(_xy(ponto))
+    elif tipo:
+        tipos.append((*_xy(ponto), tipo))
+    return pisos, tipos
+
+
+def linhas_do_nome(nome: str) -> list[str]:
+    """O nome do vazio em maiúsculas; o de mais de 10 letras em duas linhas, no espaço mais perto do meio (FOSSO DO /
+    ELEVADOR, como no exemplo do escritório)."""
+    nome = nome.strip().upper()
+    if len(nome) <= 10 or " " not in nome:
+        return [nome]
+    meio = len(nome) / 2
+    k = min((i for i, ch in enumerate(nome) if ch == " "), key=lambda i: abs(i - meio))
+    return [nome[:k], nome[k + 1:]]
+
+
+def centro_do_vazio(contorno: Sequence[Ponto]) -> Ponto:
+    """Onde vai o nome: o ponto do vão mais longe das bordas (polo de inacessibilidade)."""
+    try:
+        from shapely.geometry import Polygon
+        from shapely.ops import polylabel
+        g = Polygon(contorno)
+        g = g if g.is_valid else g.buffer(0)
+        if g.geom_type != "Polygon":
+            g = max(g.geoms, key=lambda q: q.area)
+        c = polylabel(g, tolerance=0.01)
+        return float(c.x), float(c.y)
+    except Exception:            # noqa: BLE001
+        xs, ys = [p[0] for p in contorno], [p[1] for p in contorno]
+        return (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+
+
+def x_fora_do_quadro(segmentos, caixa) -> list[tuple[Ponto, Ponto]]:
+    """O X interrompido no quadro do nome (`caixa` = x0, y0, x1, y1, em m): ficam os trechos fora dele."""
+    from shapely.geometry import LineString, box
+    quadro = box(*caixa)
+    saida = []
+    for a, b in segmentos:
+        resto = LineString([a, b]).difference(quadro)
+        for g in getattr(resto, "geoms", [resto]):
+            if g.geom_type == "LineString" and g.length >= TRECHO_MIN_X:
+                (x0, y0), (x1, y1) = g.coords[0], g.coords[-1]
+                saida.append(((float(x0), float(y0)), (float(x1), float(y1))))
+    return saida
+
+
 def vazios_da_plotagem(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:
     """Os vazios na folha de fôrmas: os da tela (`vazios`), menos no pavimento sem nenhuma laje (só baldrames, piso sobre
     o solo), que não leva X (D-1473, 10/12/2026: a entrega do escritório não marca os painéis do Térreo como vazios)."""
@@ -3964,7 +4094,7 @@ def diagonais_dos_vazios(contornos: Sequence[Sequence[Ponto]], figuras: Sequence
     for c in contornos:
         c = tuple(tuple(q) for q in c)
         if not c:
-            saida.append(list(diagonais_do_vazio(c)))
+            saida.append(list(x_recortado(c)))
             continue
         x0, y0 = min(q[0] for q in c) - FOLGA_X_VAZIO, min(q[1] for q in c) - FOLGA_X_VAZIO
         x1, y1 = max(q[0] for q in c) + FOLGA_X_VAZIO, max(q[1] for q in c) + FOLGA_X_VAZIO
@@ -3972,7 +4102,7 @@ def diagonais_dos_vazios(contornos: Sequence[Sequence[Ponto]], figuras: Sequence
         chave = (c, tuple(f.contornos for f in perto))
         achado = _MEMO_X_DOS_VAZIOS.get(chave)
         if achado is None:
-            achado = tuple(diagonais_do_vazio(vazio_nas_faces(c, perto, uniao_das_faces(perto))))
+            achado = tuple(x_recortado(vazio_nas_faces(c, perto, uniao_das_faces(perto))))
             if len(_MEMO_X_DOS_VAZIOS) >= 2048:
                 _MEMO_X_DOS_VAZIOS.clear()
             _MEMO_X_DOS_VAZIOS[chave] = achado

@@ -207,11 +207,24 @@ LINHA_VIGA_OCULTA = "ESTILO_TQS_0001"
 PADRAO_VIGA_OCULTA = (10.0, 7.0, -3.0)
 
 
+VAR_PILAR_MORRE = "ESTRUCTO_PILAR_MORRE"       # variável do cabeçalho: a layer do preenchimento do pilar que morre
+
+
+def camada_pilar_morre(dxf) -> str | None:
+    """A layer do preenchimento do pilar que morre gravada no cabeçalho (`VAR_PILAR_MORRE`), se houver."""
+    try:
+        return dxf.header.custom_vars.get(VAR_PILAR_MORRE)
+    except Exception:  # noqa: BLE001 (documento sem cabeçalho de variáveis)
+        return None
+
+
 def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: str = "cm",
            escala: float = 50.0, estilo_cota: EstiloCota | None = None,
-           blocos: bool = True) -> tuple[object, RelatorioPlantaDxf]:
+           blocos: bool = True, layers_escritorio: bool = False) -> tuple[object, RelatorioPlantaDxf]:
     """Grava a planta em DXF (R2018). `escala`: denominador da escala da vista (1:N); `estilo_cota`: o das cotas
-    (DIMENSION); `blocos`: cubetas e EPS como BLOCK + INSERT (como o TQS), senão polilinhas soltas. Devolve
+    (DIMENSION); `blocos`: cubetas e EPS como BLOCK + INSERT (como o TQS), senão polilinhas soltas; `layers_escritorio`
+    (20/12/2026): o arquivo nas layers do modelo do escritório (`layers_escritorio.aplicar`), só no que o usuário
+    recebe: o PDF e a tela leem o DXF com as layers internas. Devolve
     (documento do ezdxf, relatório); com `caminho`, salva nele."""
     import ezdxf
     from ezdxf.enums import TextEntityAlignment
@@ -230,6 +243,11 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
     dxf.header["$INSUNITS"] = INSUNITS[unidade]
     dxf.header["$LTSCALE"] = escala * k / 100.0               # 50 na planta 1:50 em cm, como o TQS
     dxf.header["$LWDISPLAY"] = 1
+    # 20/12/2026: a layer do preenchimento do pilar que morre (renomeada pelo LAYERST ou pelas configurações) vai no
+    # arquivo, para o PDF da folha pintá-la de cinza escuro pelo nome que ela tem (saía preta com o LAYERST)
+    morre = config.partes.get("Pilar", {}).get("preenchimento")
+    if morre is not None:
+        dxf.header.custom_vars.append(VAR_PILAR_MORRE, morre.layer)
     if ESTILO_TEXTO not in dxf.styles:
         dxf.styles.add(ESTILO_TEXTO, font=FONTE_TEXTO)
     if ESTILO_COTA not in dxf.styles:
@@ -385,6 +403,9 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
             rel.entidades[e.dxftype()] += 1
             rel.por_layer[nome] += 1
     pecas()                                                       # só arquitetura (ou nada) antes delas
+    if layers_escritorio:
+        from estructo.desenho import layers_escritorio as le
+        le.aplicar(dxf, config)
     if caminho is not None:
         from estructo.desenho import dxf_documento as dx
         dx.gravar_sem_lineweight(dxf, caminho)          # 05/12/2026: espessura pela layer e pelo CTB

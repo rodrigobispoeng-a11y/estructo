@@ -48,6 +48,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 MODELO_PADRAO = "MODELO-PADRÃO-ESTRUCTO"
+MODELO_VI = 5          # TQSBuild: `model.structuralModel` 5 = modelo VI (tabela de `ler_do_tqs.MODELO`)
 NATUREZA_VARIAVEL = ("Variável", "Variavel", "Acidental")
 
 
@@ -522,7 +523,11 @@ def analise_do_pacote(dados: dict) -> dict | None:
     edifícios calculados com P-Delta»; a obra de origem tinha o P-Δ ligado)."""
     analise = dados.get("analise")
     if any(p.get("trabalho") in TRABALHO_SO_P_DELTA for p in dados.get("pilares", ())):
-        return {**(analise or {}), "tirante_ou_escora": True}
+        analise = {**(analise or {}), "tirante_ou_escora": True}
+    if (dados.get("edificio") or {}).get("modelo_estrutural") == "VI":
+        # VI.11d2: edifício do Estructo em modelo VI (lajes no pórtico; pilar nascendo em laje só nele, VI.4) vai em
+        # modelo VI também no TQS, com qualquer opção de critérios
+        analise = {**(analise or {}), "modelo_vi": True}
     return analise
 
 
@@ -1091,10 +1096,13 @@ class Montador:
                 fp.SetRepetition(i, int(rep))
             if fck:
                 ed.materials.SetFloorPlanConcreteStrength(i, f"C{fck:g}")
+        if (analise or {}).get("modelo_vi"):
+            ed.model.structuralModel = MODELO_VI
+            self.log("modelo estrutural VI, como o edifício do Estructo (lajes no pórtico)")
         if self.criterios_comparacao:
             # D-658 (decidida pelo Eng. Rodrigo em 27/11/2026): edifício de comparação com modelo IV e, quando o
             # Estructo não calcula ações horizontais, sem vento (zero casos de direção nos parâmetros NBR 6123).
-            if self.modelo_iv:
+            if self.modelo_iv and not (analise or {}).get("modelo_vi"):
                 ed.model.structuralModel = B.PORTICO_HORVER
             else:
                 self.log(f"critérios limpos: modelo estrutural padrão do TQS ({ed.model.structuralModel})")

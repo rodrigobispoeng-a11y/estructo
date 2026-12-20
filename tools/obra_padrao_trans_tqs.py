@@ -9,7 +9,9 @@ pavimentos (25 pavimentos tipo)»). Complementa a obra-padrão (`tools/obra_padr
   Ático (casa de máquinas e reservatório), pé-direito de 3,00 m. MODELO VI (lajes no pórtico), o único em que o TQS
   aceita pilar nascendo em laje.
 - VIGAS DE TRANSIÇÃO: na fachada y = 0 os pilares P2 (x = 6) e P4 (x = 18) nascem na V1 da Transição, no meio dos
-  vãos de 12 m entre P1, P3 e P5; a seção da V1 sai da carga (30 × 160 na curta, 60 × 260 na alta).
+  vãos de 12 m entre P1, P3 e P5; a seção da V1 sai da carga (30 × 160 na curta, 60 × 260 na alta). O P20 nasce
+  no meio do vão x 18–24 da V5 (viga interna, num nó só dela) e leva a V9 (x = 21) das plantas de cima: sem um pilar
+  assim, nascendo em meio de vão, a extração gráfica do TQS V25 para na Transição (D-2400, variantes TRV/TRC).
 - PILARES COM A SEÇÃO GIRADA SÓ EM ALGUMAS PLANTAS («Poligonal» por planta, que a ponte leva como «R b/h ANG»): P3
   a 0° até o Piso 2 e a 30° do Tipo para cima; P8 (interno) a 0° até o Piso 2, a 90° nos Tipos (a inércia maior troca
   de direção) e a 45° na Cobertura.
@@ -50,6 +52,7 @@ NASCEM_NA_TRANSICAO = ("P2", "P4")            # na V1 (y = 0) da Transição
 GIROS = {"P3": {"Tipo": 30.0, "Cobertura": 30.0}, "P8": {"Tipo": 90.0, "Cobertura": 45.0}}
 ATICO = ((7.0, 7.0), (11.0, 7.0), (11.0, 11.0), (7.0, 11.0))     # pilares nascendo na laje da Cobertura
 LAJE_SOB_ATICO = (6.0, 6.0, 12.0, 12.0)
+X_MEIO = 21.0                                 # P20 nascendo no meio do vão x 18–24 da V5 e a V9 de cima (D-2400)
 
 
 def nome(tipos: int) -> str:
@@ -124,6 +127,30 @@ def _atico(e: Edificio, cob, atico) -> None:
     atico.lajes.append(laje_painel("L1", *ATICO[0], *ATICO[2], ESPESSURA["Ático"], g, q))
 
 
+def _pilar_meio(e: Edificio, trans, cob, fck: float, alto: bool) -> None:
+    """D-2400: P20 nascendo no meio do vão x 18–24 da V5 da Transição, sob a V9 das plantas de cima (área de influência
+    6 × 3 m: metade do vão de 12 m da V9 e metade dos dois painéis de 3 m)."""
+    b = 0.40 if alto else 0.25
+    p = Pilar("P20", x=X_MEIO, y=YS[1], nasce_pavimento_id=trans.id, morre_pavimento_id=cob.id)
+    p.nasce_em = "Viga"
+    sincronizar_lances(e, p)
+    for lc in p.lances:
+        lc.b = b
+        lc.h = lado_pela_carga(carga_lance(e, p, lc.pavimento_id, 18.0), b, b, fck)
+    e.pilares.append(p)
+
+
+def _secao_v5(e: Edificio) -> tuple[float, float]:
+    """b × h (m) da V5 da Transição pela carga do P20 no meio do vão de 6 m, como a V1 (`_secao_transicao`), com o
+    mínimo de 20 × 60 das outras vigas da Transição."""
+    p20 = next(p for p in e.pilares if p.nome == "P20")
+    nk = carga_lance(e, p20, p20.lances[0].pavimento_id, 18.0)
+    md = 1.4 * 0.75 * nk * TF * 6.0 / 4 / 1000.0                   # MN·m
+    b = 0.20 if nk < 100.0 else (0.30 if nk < 300.0 else 0.60)
+    d = math.sqrt(md / (b * 0.25 * e.fck / 1.4))
+    return b, max(0.60, math.ceil((d + 0.10) / 0.10 - 1e-9) * 0.10)
+
+
 def _secao_transicao(e: Edificio, trans) -> tuple[float, float]:
     """b × h (m) da V1 da Transição pela carga dos pilares que nascem nela: P no meio do vão de 12 m, M ≈ 0,75·P·L/4
     (continuidade no P3) e K = Md/(b·d²·fcd) ≤ 0,25; pré-dimensionamento de entrada."""
@@ -135,7 +162,8 @@ def _secao_transicao(e: Edificio, trans) -> tuple[float, float]:
     return b, math.ceil((d + 0.10) / 0.10 - 1e-9) * 0.10
 
 
-def _vigas(pav, b: float, h: float, alvenaria: bool, v1: tuple[float, float] | None = None) -> None:
+def _vigas(pav, b: float, h: float, alvenaria: bool, v1: tuple[float, float] | None = None,
+           v5: tuple[float, float] | None = None, v9: bool = False) -> None:
     def viga(nome_v, a, z, bb=b, hh=h):
         v = Viga(nome_v, b=bb, h=hh, pontos=[a, z])
         pav.vigas.append(v)
@@ -143,18 +171,21 @@ def _vigas(pav, b: float, h: float, alvenaria: bool, v1: tuple[float, float] | N
     bb1, hh1 = v1 or (b, h)
     borda = [viga("V1", (XS[0], YS[0]), (XS[-1], YS[0]), bb1, hh1), viga("V2", (XS[0], YS[-1]), (XS[-1], YS[-1])),
              viga("V3", (XS[0], YS[0]), (XS[0], YS[-1])), viga("V4", (XS[-1], YS[0]), (XS[-1], YS[-1]))]
-    viga("V5", (XS[0], YS[1]), (XS[-1], YS[1]))
+    viga("V5", (XS[0], YS[1]), (XS[-1], YS[1]), *(v5 or (b, h)))
     for k, x in enumerate(XS[1:-1], start=6):
         viga(f"V{k}", (x, YS[0]), (x, YS[-1]))
+    if v9:                                            # apoiada no P20 (D-2400)
+        viga("V9", (X_MEIO, YS[0]), (X_MEIO, YS[-1]), 0.15, 0.40)
     if alvenaria:
         for v in borda:
             v.cargas.append(CargaAplicada("Permanente", ALVENARIA * TF))
 
 
-def _lajes(pav, chave: str) -> None:
+def _lajes(pav, chave: str, v9: bool = False) -> None:
     g, q = CARGAS[chave]
     k = 0
-    for x0, x1 in zip(XS, XS[1:]):
+    xs = sorted({*XS, X_MEIO}) if v9 else XS
+    for x0, x1 in zip(xs, xs[1:]):
         for y0, y1 in zip(YS, YS[1:]):
             k += 1
             h = ESPESSURA[chave]
@@ -170,17 +201,18 @@ def obra_transicao(tipos: int = 5) -> Edificio:
     e.modelo_estrutural = "VI"
     e.fck_pilares = 30.0 if tipos <= 10 else 40.0
     areas = _pilares(e, fund, trans, cob, e.fck_pilares, tipos > 10)
+    _pilar_meio(e, trans, cob, e.fck_pilares, tipos > 10)
     _atico(e, cob, atico)
 
-    _vigas(trans, 0.20, 0.60, alvenaria=False, v1=_secao_transicao(e, trans))
+    _vigas(trans, 0.20, 0.60, alvenaria=False, v1=_secao_transicao(e, trans), v5=_secao_v5(e))
     _lajes(trans, "Transição")
-    _vigas(piso2, 0.15, 0.50, alvenaria=True)
-    _lajes(piso2, "Piso 2")
+    _vigas(piso2, 0.15, 0.50, alvenaria=True, v9=True)
+    _lajes(piso2, "Piso 2", v9=True)
     for pav in tipos_pavs:
-        _vigas(pav, 0.15, 0.50, alvenaria=True)
-        _lajes(pav, "Tipo")
-    _vigas(cob, 0.15, 0.50, alvenaria=False)
-    _lajes(cob, "Cobertura")
+        _vigas(pav, 0.15, 0.50, alvenaria=True, v9=True)
+        _lajes(pav, "Tipo", v9=True)
+    _vigas(cob, 0.15, 0.50, alvenaria=False, v9=True)
+    _lajes(cob, "Cobertura", v9=True)
     blocos_pela_carga(e, fund, areas)
     vento_padrao(e)
     return e

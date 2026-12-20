@@ -73,8 +73,15 @@ def test_transicao_tem_os_casos_pedidos(tipos):
     pav = {p.id: p for p in e.pavimentos}
     pil = {p.nome: p for p in e.pilares}
     # vigas de transição: P2 e P4 nascem na V1 da Transição
-    for n in ("P2", "P4"):
+    for n in ("P2", "P4", "P20"):
         assert pil[n].nasce_em == "Viga" and pav[pil[n].nasce_pavimento_id].nome == "Transição"
+    # D-2400: o P20 nasce no meio do vão x 18–24 da V5 (nó de uma viga só) e leva a V9 das plantas de cima
+    assert (pil["P20"].x, pil["P20"].y) == (21.0, 6.0)
+    for pv in e.pavimentos:
+        if pv.nome not in ("Fundação", "Transição", "Ático"):
+            v9 = next(v for v in pv.vigas if v.nome == "V9")
+            assert [tuple(pt) for pt in v9.pontos] == [(21.0, 0.0), (21.0, 12.0)]
+            assert not any(min(c[0] for c in lj.contorno) < 21.0 < max(c[0] for c in lj.contorno) for lj in pv.lajes)
     # pilar nascendo em laje: os 4 do Ático, na Cobertura
     atico = [p for p in e.pilares if p.nasce_em == "Laje"]
     assert len(atico) == 4 and {pav[p.nasce_pavimento_id].nome for p in atico} == {"Cobertura"}
@@ -126,3 +133,26 @@ def test_protendidas_tem_os_casos_pedidos(tipos):
 def test_protendidas_ida_so_deixa_as_rpus(tipos):
     dados = _ida(projeto_protendidas(tipos))
     assert dados["avisos"] and all("rpus fora desta fatia da ida" in a for a in dados["avisos"]), dados["avisos"]
+
+
+# --- ponte: modelo VI no edifício do TQS (VI.11d2) -------------------------------------------------------------------
+
+def test_ponte_pede_o_modelo_vi_e_o_montador_grava(tmp_path):
+    import sys
+    from types import SimpleNamespace
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "tqs_ponte"))
+    import montar_no_tqs as mt
+    from tests.test_tqs_montar import _Gravador, _plano
+    assert mt.analise_do_pacote(_ida(projeto_transicao(5)))["modelo_vi"] is True
+    assert not (mt.analise_do_pacote(_ida(projeto_protendidas(5))) or {}).get("modelo_vi")
+    for modelo_iv in (True, False):                       # vale com os critérios de comparação e com --limpos
+        log: list = []
+        raiz = tmp_path / f"TQS{modelo_iv}"
+        raiz.mkdir()
+        ed = _Gravador(log, "ed")
+        B = SimpleNamespace(BuildingRoot=lambda r=raiz: str(r), Building=lambda nomodelo="": ed, PORTICO_HORVER=3)
+        ops, _ = _plano()
+        m = mt.Montador(B, SimpleNamespace(), log=lambda s: None, modelo_iv=modelo_iv)
+        m.edificio("EST-VI", "", [op for op in ops if op[0] == "planta"], {"modelo_vi": True})
+        assert ("ed.model.structuralModel", "=", mt.MODELO_VI) in log
+        assert ("ed.model.structuralModel", "=", 3) not in log

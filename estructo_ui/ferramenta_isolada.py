@@ -254,10 +254,10 @@ class CabecalhoFerramenta(QFrame):
         self.subtitulo = QLabel(subtitulo)
         self.subtitulo.setObjectName("subtituloFerramenta")
         self.subtitulo.setWordWrap(True)
-        self.subtitulo.setVisible(bool(subtitulo))
         col.addWidget(self.titulo)
         col.addWidget(self.subtitulo)
         linha.addLayout(col, 1)
+        self.subtitulo.setVisible(bool(subtitulo))   # JA.30: só com pai (sem pai, mostrar abre janela do sistema)
         self.acoes = QHBoxLayout()
         self.acoes.setSpacing(8)
         linha.addLayout(self.acoes)
@@ -451,8 +451,8 @@ class FaixaInfo(QFrame):
         linha.addWidget(self.texto, 1)
         self.selo = QLabel(selo)
         self.selo.setObjectName("chipUnidades")
-        self.selo.setVisible(bool(selo))
         linha.addWidget(self.selo)
+        self.selo.setVisible(bool(selo))             # JA.30: só com pai (sem pai, mostrar abre janela do sistema)
 
 
 class Rodape(QFrame):

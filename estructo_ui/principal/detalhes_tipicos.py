@@ -46,6 +46,43 @@ class DetalhesTipicosMixin:
         dt.definir_biblioteca_do_escritorio(caminho)      # P.6h3b: os detalhes típicos paramétricos do detalhamento
         return caminho
 
+    # JA.22 (20/12/2026): biblioteca a partir da qual a leitura em segundo plano na partida compensa (a pequena abre
+    # na hora) e espera depois da partida, para não disputar o disco e o processador com a abertura da janela
+    BIBLIOTECA_EM_SEGUNDO_PLANO_BYTES = 2_000_000
+    BIBLIOTECA_EM_SEGUNDO_PLANO_ATRASO_MS = 4000
+
+    def preparar_biblioteca_em_segundo_plano(self, atraso_ms: int | None = None) -> None:
+        """JA.22: a biblioteca de detalhes típicos do usuário lida num processo de trabalho depois da partida
+        (`dt.copia_preparada`), para a 1ª abertura de Blocos de detalhes não esperar a leitura (notebook: 3,2 a 7,9 s
+        com 22 MB). Chamada pelo `app.py`; a janela confere a chave com os bytes do arquivo ao abrir."""
+        atraso = self.BIBLIOTECA_EM_SEGUNDO_PLANO_ATRASO_MS if atraso_ms is None else atraso_ms
+        QTimer.singleShot(atraso, self, self._ler_biblioteca_em_segundo_plano)
+
+    def _ler_biblioteca_em_segundo_plano(self):
+        from concurrent.futures import ProcessPoolExecutor
+        from estructo import processos_trabalho as pt
+        from estructo.desenho import detalhes_tipicos as dt
+        try:
+            caminho = self.caminho_detalhes_tipicos()
+            if caminho.stat().st_size < self.BIBLIOTECA_EM_SEGUNDO_PLANO_BYTES:
+                return None
+            import multiprocessing
+            # «spawn» também fora do Windows: o fork de um processo com as linhas do Qt pode travar o filho
+            executor = ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn"),
+                                           initializer=pt.preparar_processo_de_trabalho)
+            futuro = executor.submit(dt.copia_preparada, str(caminho))
+        except (OSError, RuntimeError):     # sem arquivo, sem processo: a janela lê ao abrir, como antes
+            return None
+
+        def pronto(f):                      # na linha do executor: só guarda o par (troca de uma referência)
+            try:
+                dt.guardar_copia(f.result())
+            except Exception:               # noqa: BLE001 (biblioteca inválida: a janela mostra o erro ao abrir)
+                pass
+            executor.shutdown(wait=False)
+        futuro.add_done_callback(pronto)
+        return futuro
+
     def perguntar_detalhe_tipico(self, planta=None):
         """Abre a janela da biblioteca (gancho dos testes); devolve o detalhe escolhido para inserir, ou None."""
         from estructo_ui.janelas.detalhes_tipicos import JanelaDetalhesTipicos

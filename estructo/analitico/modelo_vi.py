@@ -167,13 +167,15 @@ class _Montagem:
                                             (False,) * 6, None, None, None, off, mods, "", (o,)))
         return True
 
-    def elo_alem_da_p1(self, face: str, viga_id: str, centro: ct.NoAnalitico, origem) -> bool:
+    def elo_alem_da_p1(self, face: str, viga_id: str, centro: ct.NoAnalitico, origem, perto=None) -> bool:
         """D-1976 (OBRA-9, Superior, P13; FOR0004MSE.GRE do TQS V22 em Modelo VI): as faces da vigota que atravessa o
         pilar vão por RIGID ao nó 575 da grelha, que é o nó da V213 no pilar, e ele ao nó do pilar 2434 pela ligação P1
         da viga (barra 3661, RIGID tipo 7 de 0,10 m com I = 5,918e-5, a mesma P1 da V213 no Estructo, 5,917e-5). Aqui a
         P1 fica dentro da barra da viga (mola na ponta): a face liga por elo ao nó da viga 1 cm além do trecho P1, com o
-        corte da barra nesse ponto. False quando a viga não tem P1 na ponta do pilar (fica o elo ao nó do pilar)."""
-        achado = self.barra_da_viga(viga_id, centro.x, centro.y, centro.z)
+        corte da barra nesse ponto. False quando a viga não tem P1 na ponta do pilar (fica o elo ao nó do pilar).
+        `perto` (D-2405): o ponto (x, y, z) que escolhe a barra da viga (o lado do pilar de onde vem a linha da laje);
+        a ponta é a do centro do pilar."""
+        achado = self.barra_da_viga(viga_id, *(perto or (centro.x, centro.y, centro.z)))
         if achado is None:
             return False
         b, t = achado
@@ -181,7 +183,11 @@ class _Montagem:
         comp = math.dist(pi_, pj)
         if comp <= 1e-9:
             return False
-        ponta_i = t <= 0.5
+        if perto is not None:
+            ponta_i = math.dist(self.xyz(b.no_i)[:2], (centro.x, centro.y)) <= math.dist(self.xyz(b.no_j)[:2],
+                                                                                         (centro.x, centro.y))
+        else:
+            ponta_i = t <= 0.5
         mola = b.mola_i if ponta_i else b.mola_j
         # o corte fica 1 cm além do trecho P1 (o pedaço da ponta precisa de trecho deformável maior que a P1)
         alem = mola.comprimento + 0.01 if mola is not None and mola.comprimento else 0.0
@@ -426,6 +432,27 @@ def _cargas_nos_pedacos(snap: ct.AnalysisSnapshot, pedacos: dict) -> dict:
     return {"cargas": tuple(cargas), "cargas_concentradas": tuple(concentradas), "engastamentos": tuple(engastes)}
 
 
+def _viga_da_linha(g: ct.AnalysisSnapshot, no: str, viga_do_no: dict) -> tuple | None:
+    """D-2405: (viga, ponto) do nó da viga em cujo eixo começa a linha da laje que termina em `no` (face do pilar): anda
+    pelas barras de laje a partir de `no` (a linha tem até 3 barras do eixo à face) até um nó de viga."""
+    vistos, fila = {no}, [no]
+    for _ in range(4):
+        prox = []
+        for n in fila:
+            for b in g.barras:
+                if b.tipo != "grelha_laje" or n not in (b.no_i, b.no_j):
+                    continue
+                o = b.no_j if b.no_i == n else b.no_i
+                if o in viga_do_no:
+                    p = g.no(o)
+                    return viga_do_no[o], (p.x, p.y, p.z)
+                if o not in vistos:
+                    vistos.add(o)
+                    prox.append(o)
+        fila = prox
+    return None
+
+
 def _secao_do_pilar(pilar) -> list[tuple[float, float]]:
     """Contorno da seção do primeiro lance (m, global), ou [] se o pilar não tem lance."""
     from estructo.geometria.solidos import contorno_do_pilar
@@ -630,8 +657,17 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
                         v_id = viga_no_ponto.get((round(no_g[outro].x, 3), round(no_g[outro].y, 3)))
                         if b.origem[0].motivo.endswith("_pilar_atravessa") and v_id is not None:
                             alem_da_p1[no] = (v_id, no_g[outro])
+                        elif b.origem[0].motivo == gr.MOTIVO_ATE_PILAR:
+                            # D-2405 (FOR0006MSE.GRE do EST-OP-TRANS-5, TQS V26, Modelo VI): o RIGID 2991 da face do
+                            # pilar girado vai ao nó 1503, o da V5 no centro (barras RIGID 33/34 até as faces), e esse
+                            # nó vai ao pilar (3280) pela ligação de seção 14 (5728): a face gira com a viga, além da
+                            # ligação P1, não com o pilar. A viga é a da ponta da linha no eixo (nó da viga na grelha)
+                            achado = _viga_da_linha(g, no, viga_do_no)
+                            if achado is not None:
+                                alem_da_p1[no] = (achado[0], no_g[outro], achado[1])
         for gid, org in sorted(presos.items()):
-            if gid in alem_da_p1 and m.elo_alem_da_p1(mapa[gid], *alem_da_p1[gid], org):
+            if gid in alem_da_p1 and m.elo_alem_da_p1(mapa[gid], *alem_da_p1[gid][:2], org,
+                                                       *alem_da_p1[gid][2:]):
                 continue
             n = m.nos[mapa[gid]]
             perto = min(nos_pilar, key=lambda q: math.hypot(m.nos[q[0]].x - n.x, m.nos[q[0]].y - n.y), default=None)

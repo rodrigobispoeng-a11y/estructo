@@ -53,3 +53,31 @@ def test_sem_iyz_eixos_globais(monkeypatch):
     monkeypatch.setattr(cm, "esforcos_de_pilares", _esforcos)
     (lance,) = cp.normais_verticais(_portico(0.0))["P1"]
     assert (lance.m_maior, lance.m_menor) == (5.0, 5.0)
+
+
+def _portico_girado(graus):
+    """Retângulo (Iyz = 0) com os eixos locais girados de `graus` em planta (pilar girado, VI.11c)."""
+    p = _portico(0.0)
+    snap, res = p[0], p[1]
+    a = math.radians(graus)
+    res["c"].eixos["b1"] = ((0.0, 0.0, 1.0), (math.cos(a), math.sin(a), 0.0), (-math.sin(a), math.cos(a), 0.0))
+    return p
+
+
+def test_retangulo_girado_nos_eixos_da_secao(monkeypatch):
+    """VI.11c (D-2367): o pilar retangular girado (P2 a 30° do modelo de geometria especial) é comparado nos eixos da
+    seção, como a CARPIL do TQS dá. Oráculo à mão: y = (cos 30°; sen 30°), z = (−sen 30°; cos 30°); (Mx, My) = (24; 0)
+    → M1 = 24·cos 30° = 20,785, M2 = −24·sen 30° = −12,0 (antes: 24 e 0)."""
+    def esf(_s, _r, _c):
+        return [SimpleNamespace(pilar="P1", lance="PISO1", estacao=est, cota=z, N=100.0, Mx=24.0, My=0.0)
+                for est, z in (("base", 0.0), ("topo", 3.0))]
+    monkeypatch.setattr(cm, "esforcos_de_pilares", esf)
+    (lance,) = cp.normais_verticais(_portico_girado(30.0))["P1"]
+    assert lance.m_maior == pytest.approx(24.0 * math.cos(math.radians(30.0)), abs=1e-9)
+    assert lance.m_menor == pytest.approx(12.0, abs=1e-9)
+
+
+def test_retangulo_alinhado_continua_global(monkeypatch):
+    monkeypatch.setattr(cm, "esforcos_de_pilares", _esforcos)
+    (lance,) = cp.normais_verticais(_portico_girado(90.0))["P1"]
+    assert (lance.m_maior, lance.m_menor) == (5.0, 5.0)

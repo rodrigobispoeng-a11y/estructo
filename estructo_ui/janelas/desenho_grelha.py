@@ -20,7 +20,11 @@ class JanelaDesenhoGrelha(QDialog):
         self.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
         self.resize(1280, 820)
         pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
-        self.desenho = dg.desenho_do_pavimento(projeto, edificio, pavimento_id)
+        # GR.13: a carga do pilar que nasce em viga pela grelha do último global (a das vigas), se houver
+        from estructo_ui import resultado_do_global as rg
+        proc = rg.grelha_do_global(projeto, edificio, pavimento_id, parent)
+        self.desenho = dg.desenho_do_pavimento(projeto, edificio, pavimento_id,
+                                               grelha_do_global=getattr(proc, "snapshot", None))
         self.documento = dg.para_documento(self.desenho, f"Grelha {getattr(pav, 'nome', '')}".strip())
         col = QVBoxLayout(self)
         col.setContentsMargins(6, 6, 6, 6)

@@ -7,7 +7,7 @@ caractere fora da fonte da tela (⬡ ⤓ ▦ ⟲ ⫽ ⊓ ✓ ≈ ⚙) procura ou
 Uso: python fontes_primeira_vez.py <raiz> [ordem=simbolos,viga]
   ordem «simbolos,viga»: mede cada símbolo (QFontMetrics.horizontalAdvance na fonte da tela e um QLabel mostrado) e
   depois o construtor e o show da calculadora de viga; «viga,simbolos» faz o contrário. Cada ordem num processo novo.
-Variáveis: PERFIL=1 perfila (cProfile, sem outras linhas no processo) a 1ª montagem; CLASSE=<modulo:Classe> troca a calculadora (padrão estructo_ui.janelas.calculadora_viga:JanelaCalculadoraViga).
+Variáveis: AQUECER=1 roda antes o `estructo_ui.aquecer_fontes` (JA.24) e espera a linha dele; PERFIL=1 perfila (cProfile, sem outras linhas no processo) a 1ª montagem; CLASSE=<modulo:Classe> troca a calculadora (padrão estructo_ui.janelas.calculadora_viga:JanelaCalculadoraViga).
 """
 import importlib, os, sys, time
 RAIZ = sys.argv[1]
@@ -59,6 +59,11 @@ def viga():
         j.close(); j.deleteLater(); app.processEvents()
 
 
+if os.environ.get("AQUECER"):
+    from estructo_ui import aquecer_fontes
+    t = time.perf_counter()
+    aquecer_fontes.iniciar().join()
+    print(f"aquecer_fontes (linha de fundo): {ms(t)} ms", flush=True)
 for parte in ORDEM:
     print(parte, flush=True)
     {"simbolos": simbolos, "viga": viga}[parte]()

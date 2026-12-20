@@ -36,3 +36,17 @@ def test_tabela_mostra_a_meta_apertada_e_le_placar_antigo():
     antigo = pl.de_dict({"grandeza": "Esforços", "meta": 0.05, "faixas": [3, 1, 0, 0]})
     assert antigo.dentro_apertada is None
     assert pl.tabela_md([antigo])[2].endswith("| 2 % | — |")
+
+
+def test_lista_das_linhas_fora_da_meta_apertada():
+    """Fila da D-2368: as linhas dentro da meta da D-1880 e fora da apertada saem listadas, da maior para a menor."""
+    c = ComparacaoViga("V1")
+    c.linhas = [Linha("V1", 1, "Esforços", "Mk− esq.", "kN·m", 100.0, 101.5, situacao=OK),   # 1,5 %: dentro das duas
+                Linha("V1", 1, "Esforços", "Mk− dir.", "kN·m", 100.0, 103.0, situacao=OK),   # 3 %: fora só da apertada
+                Linha("V1", 2, "Esforços", "Mk+", "kN·m", 100.0, 95.5, situacao=OK),         # 4,5 %: idem, primeiro
+                Linha("V1", 1, "Flexão", "As vão (+)", "cm²", 10.0, 10.8, situacao=FORA)]    # 8 %: aço, fora da de 5 %
+    _placar, fora, ap = pl.calcular_com_apertada({"Vigas": [c]})
+    assert fora == []
+    assert [(f.grandeza, f.linha, f.vao, round(100 * f.diferenca, 6)) for f in ap] == [
+        ("Esforços", "Esforços: Mk+ (kN·m)", 2, 4.5), ("Esforços", "Esforços: Mk− dir. (kN·m)", 1, 3.0),
+        ("Aço necessário", "Flexão: As vão (+) (cm²)", 1, 8.0)]

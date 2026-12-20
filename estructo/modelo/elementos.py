@@ -1526,10 +1526,10 @@ def trechos_do_pilar(edificio, pilar: Pilar) -> list[TrechoPilar]:
     return saida
 
 
-def _trechos_do_pilar(edificio, pilar: Pilar) -> list[TrechoPilar]:
+def _trechos_do_pilar(edificio, pilar: Pilar, inst: list | None = None) -> list[TrechoPilar]:
     if not plantas_do_pilar(edificio, pilar):
         return []
-    inst = edificio.instancias()
+    inst = edificio.instancias() if inst is None else inst
     k0 = next(k for k, i in enumerate(inst) if i.pavimento_id == pilar.nasce_pavimento_id)
     k1 = max(k for k, i in enumerate(inst) if i.pavimento_id == pilar.morre_pavimento_id)
     return [TrechoPilar(inst[k - 1], inst[k]) for k in range(k0 + 1, k1 + 1)]
@@ -1546,6 +1546,24 @@ def lances_no_nivel(edificio, pilar: Pilar, pavimento_id: str, indice: int = 1) 
         if (t.base.pavimento_id, t.base.indice) == (pavimento_id, indice):
             sobe = t
     return chega, sobe
+
+
+def lances_no_nivel_de_todos(edificio, pavimento_id: str, preferir: str = "sobe") -> list:
+    """IU.F143 (20/12/2026, apagar viga ≤ 50 ms): `lance_no_nivel` de cada pilar do edifício (na ordem deles), com as
+    ocorrências dos pavimentos montadas uma vez (o ajuste das lajes pedia `Edificio.instancias` uma vez por pilar:
+    ~5 ms no LAZER da OBRA-7). Mesmo resultado, pilar a pilar."""
+    inst = edificio.instancias()
+    saida = []
+    for pilar in edificio.pilares:
+        chega = sobe = None
+        for t in _trechos_do_pilar(edificio, pilar, inst):
+            if (t.topo.pavimento_id, t.topo.indice) == (pavimento_id, 1):
+                chega = t
+            if (t.base.pavimento_id, t.base.indice) == (pavimento_id, 1):
+                sobe = t
+        t = (sobe or chega) if preferir == "sobe" else (chega or sobe)
+        saida.append(None if t is None else pilar.lance(t.topo.pavimento_id))
+    return saida
 
 
 def lance_no_nivel(edificio, pilar: Pilar, pavimento_id: str, preferir: str = "sobe"):

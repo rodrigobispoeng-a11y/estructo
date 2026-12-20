@@ -1,4 +1,4 @@
-# 20/12/2026 13h00 UTC — Pilar que morre cinza escuro também com o LAYERST
+## 20/12/2026 — Pilar que morre cinza escuro também com o LAYERST
 
 Pedido do Eng. Rodrigo (foto da obra real): «Altere a cor da hachura dos pilares que morrem para um cinza escuro»
 (P1/P7/P8 saíam pretos). A regra do PDF (cinza #727272 do critério, 10/12) só reconhecia a layer

@@ -295,7 +295,8 @@ class LinhaCriterio(QWidget):
             self.marca.style().polish(self.marca)
 
 
-LINHAS_IMEDIATAS = 40         # linhas montadas na hora; o resto entra aos poucos, sem travar a abertura
+LINHAS_IMEDIATAS = 20         # linhas montadas na hora; o resto entra aos poucos, sem travar a abertura
+# JA.26 (20/12/2026): 20 linhas (~45 px cada) enchem a área de uma tela de 1080 px; antes 40, em cartões inteiros (48)
 LINHAS_POR_VOLTA = 10         # JA.11/JA.13: linhas por volta da tela (o cartão grande entra em partes)
 
 
@@ -403,7 +404,7 @@ class PainelCartoes(QScrollArea):
             antigo.deleteLater()
         feitas = 0
         while self._pendentes and feitas < LINHAS_IMEDIATAS:
-            feitas += self._montar_parte(len(self._pendentes[0][1]))
+            feitas += self._montar_parte(LINHAS_IMEDIATAS - feitas)
         self.setWidget(conteudo)
         self._agendado = False
         self._agendar()

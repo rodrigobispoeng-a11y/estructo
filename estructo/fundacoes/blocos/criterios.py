@@ -47,6 +47,9 @@ class ParametrosBlocos:
     mult_malha: float = 1.25            # D-705: multiplicador da malha uniforme vinda da treliça (padrão do TQS)
     no_pilar: str = "área ampliada (Fusco, TQS)"   # D-2074: nó do pilar na área ampliada ou por quarto do pilar
     gama_n_no_estaca: float = 0.0       # D-2079: 1 = o nó da estaca com γn; 0 = sem, como o TQS (TensEst)
+    tirante_principal: str = "MBT do TQS"   # D-2365: «MBT do TQS» ou «treliça do Estructo»
+    coef_altura_util: float = 0.9       # D-2365: COEFRED do TQS, z = coef·(h − estaca no bloco − x/2); 0 = d − x/2
+    quadrado_tolerancia: float = 0.09   # m, D-2365: bloco «quadrado» (x e y igualados pela maior, com o MBT do TQS)
 
     def reacoes(self):
         """Função de reações do critério (assinatura `f(bloco, carga)`)."""
@@ -99,6 +102,20 @@ class ParametrosBlocos:
         from estructo.fundacoes.blocos.comparacao import rigido
         return not rigido(bloco)
 
+    def mbt_tqs(self, bloco, nec, combinacoes):
+        """D-2365: `Necessidades` com os tirantes principais pelo MBT do TQS e o bloco quadrado igualado, quando o
+        critério pede e o bloco cabe no MBT (`mbt_tqs.aplica`); senão, a da treliça."""
+        from estructo.fundacoes.blocos import mbt_tqs as mb
+        if not self.tirante_principal.startswith("MBT"):
+            return nec
+        fx = mb.faixas(bloco, combinacoes, self.gama_n, self.coef_altura_util, bloco.altura - self.d_linha(bloco))
+        if fx is None:
+            return nec
+        nec = replace(nec, faixas=fx, avisos=tuple(nec.avisos) + (
+            "tirantes principais pelo MBT do TQS: a mesma reação em todas as estacas (n·Rmáx com o peso próprio), "
+            "Rs = Rd·c/z com o nó a ap/4 do eixo do pilar (D-2365)",))
+        return mb.igualar_quadrado(bloco, nec, self.quadrado_tolerancia)
+
     def ancoragem(self) -> dict:
         """Argumentos de `nos.verificar` (bitola do tirante, mm)."""
         # D-2079: o γn sai da tensão do nó da estaca (o TQS confere o TensEst sem ele); fica no tirante e no pilar
@@ -120,7 +137,9 @@ _CAMPOS = {"espacamento_min_d": "blocos_espacamento_min_d", "folga_borda": "bloc
            "estacas_comprimento": "estacas_comprimento", "gama_solo": "blocos_gama_solo",
            "secao_pilar_b1": "blocos_secao_pilar_b1", "taxa_pilar_fusco": "blocos_taxa_pilar_fusco",
            "gama_n": "blocos_gama_n", "mult_malha": "blocos_mult_malha", "braco": "blocos_braco_bielas",
-           "no_pilar": "blocos_no_pilar", "gama_n_no_estaca": "blocos_gama_n_no_estaca"}
+           "no_pilar": "blocos_no_pilar", "gama_n_no_estaca": "blocos_gama_n_no_estaca",
+           "tirante_principal": "blocos_tirante_principal", "coef_altura_util": "blocos_coef_altura_util",
+           "quadrado_tolerancia": "blocos_quadrado_tolerancia"}
 
 
 def parametros(sobrescritas=(), norma: str = "NBR 6118:2023", edificio: str | None = None,

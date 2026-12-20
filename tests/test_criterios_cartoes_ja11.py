@@ -55,6 +55,11 @@ def test_editar_no_cartao_nao_monta_os_que_faltam(qtbot):
     painel = j.cartoes
     qtbot.waitUntil(lambda: painel._pintado, timeout=5000)
     _voltas(30)
+    for _ in range(40):          # JA.26: menos linhas na abertura; rola até montar uma linha com chave
+        if any(isinstance(lc.controle, Chave) for lc in painel._linhas.values()):
+            break
+        painel.verticalScrollBar().setValue(painel.verticalScrollBar().maximum())
+        _voltas(10)
     faltam = len(painel._pendentes)
     chave, linha = next((k, lc) for k, lc in painel._linhas.items() if isinstance(lc.controle, Chave))
     linha.controle.click()

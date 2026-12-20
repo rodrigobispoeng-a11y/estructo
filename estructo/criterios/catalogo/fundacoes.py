@@ -148,6 +148,21 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("blocos_braco_bielas", "Blocos: braço da treliça (nó superior)", "Blocos sobre estacas", "TQS",
                       0.0, 0.0, "adimensional", "MBT do TQS (z = d − x/2) ou β·d da D-202; D-706", _B_ESC, _BLOCOS,
                       tipo="escolha", opcoes=("TQS", "β·d")),
+    # D-2365 (20/12/2026, obra-padrão VI.11, BLOCO.LST do TQS V26): tirantes principais dos blocos de 2 a 6 estacas em
+    # grade, com um pilar centrado, pelo MBT do TQS (reação igual em todas as estacas, 1,4·FEq/n com o peso próprio;
+    # Rs = Rd·c/z com o nó a ap/4; bloco «quadrado» com x e y igualados pela maior); «treliça do Estructo» = B3
+    DefinicaoCriterio("blocos_tirante_principal", "Blocos: tirantes principais (2 a 6 estacas em grade, pilar centrado)",
+                      "Blocos sobre estacas", "MBT do TQS", 0.0, 0.0, "adimensional",
+                      "Ibracon-MBT do TQS (BLOCO.LST: FEq, Fmx = FEq/n, Rs = Rd·c/z) ou a treliça B3; D-2365", _B_ESC,
+                      _BLOCOS, tipo="escolha", opcoes=("MBT do TQS", "treliça do Estructo")),
+    # D-2365: «Coef. redução de altura útil (COEFRED)» do INB padrão do TQS; z = coef·(h − estaca no bloco − x/2)
+    DefinicaoCriterio("blocos_coef_altura_util", "Blocos: coeficiente da altura útil do MBT (0 = d pela bitola do "
+                      "tirante)", "Blocos sobre estacas", 0.9, 0.0, 1.0, "adimensional",
+                      "COEFRED 0,90 do TQS: z = 0,9·(h − estaca no bloco − x/2); D-2365", _B_ESC, _BLOCOS),
+    # D-2365: o TQS considera «quadrado» o bloco com lados que diferem até 9 cm e iguala as armaduras de x e y
+    DefinicaoCriterio("blocos_quadrado_tolerancia", "Blocos: diferença dos lados para igualar x e y (bloco quadrado, "
+                      "com o MBT do TQS)", "Blocos sobre estacas", 0.09, 0.0, 0.50, "comprimento",
+                      "critério de projeto do TQS (9 cm, BLOCO.LST); D-2365", _B_ESC, _BLOCOS),
     # Q.5j2 (D-703, hipótese): taxa da armadura do pilar no Fusco A (x pela tabela da Fig. 11.2-c); 3 % = maior x
     DefinicaoCriterio("blocos_taxa_pilar_fusco", "Blocos: taxa da armadura do pilar no método Fusco A",
                       "Blocos sobre estacas", 0.03, 0.01, 0.03, "adimensional",
@@ -159,6 +174,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # pressão bruta no solo, centrado, com o fator do peso próprio da combinação
     DefinicaoCriterio("sapatas_gama_reaterro", "Sapatas: peso específico do reaterro", "Sapatas", 18.0, 10.0, 25.0,
                       "peso_especifico", "SapataCalc (γ do reaterro); D-278", _B_ESC, ("dimensionamento de sapatas",)),
+    # D-2366 (obra-padrão VI.11 × DIMSAP.LST do TQS, as 11 sapatas): a S1 do CEB-70 do TQS fica 0,15·ap + o colar (folga
+    # da trapezoidal) para dentro da face do pilar, e o momento usa a pressão bruta (N + PP), sem descontar o peso
+    # próprio. Padrão = o TQS; «não» volta ao SapataCalc (S1 a 0,15·ap, pressão líquida q − g, mais econômico)
+    DefinicaoCriterio("sapatas_s1_recua_colar", "Sapatas: a seção S1 da flexão recua o colar (folga) para dentro do "
+                      "pilar", "Sapatas", True, 0.0, 0.0, "adimensional",
+                      "critério de projeto do TQS (DIMSAP.LST); CEB-70 (S1 a 0,15·ap); D-2366", _B_ESC,
+                      ("dimensionamento de sapatas",), tipo="sim/não"),
+    DefinicaoCriterio("sapatas_flexao_pressao_bruta", "Sapatas: flexão com a pressão bruta no solo (sem descontar o "
+                      "peso próprio)", "Sapatas", True, 0.0, 0.0, "adimensional",
+                      "critério de projeto do TQS (DIMSAP.LST); D-2366", _B_ESC, ("dimensionamento de sapatas",),
+                      tipo="sim/não"),
     # D-725 (28/11/2026): limite da distorção angular entre pilares na bacia de recalques, β ≤ 1/n; 1/500 de Skempton &
     # MacDonald (1956) e Bjerrum (1963), o padrão do SapataCalc (`distortion_limit`)
     DefinicaoCriterio("fundacoes_distorcao_limite", "Fundações: distorção angular admissível (1/n, informe n)",
@@ -193,12 +219,15 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                    "blocos_tirantes", "blocos_momento_nao_absorvido", "estacas_tipo",
                                    "blocos_flexivel", "blocos_gama_solo", "blocos_secao_pilar_b1",
                                    "blocos_taxa_pilar_fusco", "blocos_gama_n", "blocos_gama_n_no_estaca", "blocos_mult_malha", "blocos_braco_bielas",
-                                   "blocos_no_pilar",
+                                   "blocos_no_pilar", "blocos_tirante_principal", "blocos_coef_altura_util",
+                                   "blocos_quadrado_tolerancia",
                                    "estacas_comprimento", "estacas_armadura_comprimento_min")},
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
     "brocas_tipo": ("Fundações",),                                     # BR.1 (D-1400)
     "brocas_diametro_maximo": ("Fundações",),                          # BR.1 (D-1402)
     "fundacoes_distorcao_limite": ("Fundações",),                      # D-725
     "sapatas_modelo_contato": ("Fundações",),                          # placa sobre molas (28/11/2026)
+    "sapatas_s1_recua_colar": ("Fundações",),                          # D-2366
+    "sapatas_flexao_pressao_bruta": ("Fundações",),                    # D-2366
     "fundacoes_envoltoria_elastico_com_transicao": ("Fundações",),     # D-2022
 }

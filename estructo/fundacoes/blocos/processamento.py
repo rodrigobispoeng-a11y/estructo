@@ -205,7 +205,8 @@ def _armar(item: BlocoProcessado, contrato, crit) -> None:
         if item.flexivel is not None:
             nec = necessidades_flexivel(item.resultado, contrato, crit, item.flexivel)
         else:
-            nec = ar.necessidades(item.resultado, mult_malha=crit.mult_malha)
+            nec = crit.mbt_tqs(contrato, ar.necessidades(item.resultado, mult_malha=crit.mult_malha),
+                               item.combinacoes)
         item.avisos += list(nec.avisos)
         item.necessidades = nec
         # 2 estacas: arranjo da prancha 007 (D-429); folgas do detalhe pelo critério (D-384)

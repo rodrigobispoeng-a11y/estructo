@@ -44,7 +44,8 @@ A_10 = math.pi * 1.0 ** 2 / 4
 def _caso():
     from estructo.fundacoes.blocos import arranjos as ar
     from estructo.modelo import blocos as mb
-    proj, ed = caso((("blocos_gama_n", 1.0),))   # oráculos à mão sem o γn da D-704
+    # oráculos à mão sem o γn da D-704 e com o tirante da treliça (D-2365: o MBT do TQS é o padrão)
+    proj, ed = caso((("blocos_gama_n", 1.0), ("blocos_tirante_principal", "treliça do Estructo")))
     fund = ed.pavimentos[0]
     fund.sapatas.clear()
     for i, p in enumerate(ed.pilares, start=1):

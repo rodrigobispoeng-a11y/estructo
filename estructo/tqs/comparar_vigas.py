@@ -394,14 +394,14 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
 
                 def _jm(ys, menor):
                     # D-2356: as pontas da janela pelo momento das combinações no ponto (parábola), não pela corda
+                    # D-2410: só as três seções da janela (ponta, ponto, ponta), como o TEV; nada de dentro
                     if esf_j is None:
                         return _j(ys, menor)
                     saida = []
                     for s in pos:
                         lo, hi = _pontas_da_janela(s, a, b, d)
-                        vals = [v for v in (_no_ponto(esf_j, lo, "m", not menor), _no_ponto(esf_j, hi, "m", not menor))
+                        vals = [v for v in (_no_ponto(esf_j, x, "m", not menor) for x in (lo, min(max(s, lo), hi), hi))
                                 if v is not None]
-                        vals += [y for xi, y in zip(xs, ys) if lo < xi < hi]
                         saida.append((min(vals) if menor else max(vals)) / gama_f)
                     return tuple(saida)
                 serie.m_min_est, serie.m_max_est = _jm(env.m_min, True), _jm(env.m_max, False)

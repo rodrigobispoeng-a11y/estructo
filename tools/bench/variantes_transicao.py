@@ -30,7 +30,9 @@ Variantes (EST-OP-TRV-<n>):
   TRC-1, que processa; na base o pilar fica todo dentro da largura de 30 cm da V1);
 - 25 base com P2 e P4 de 40 cm em y (mais largos que a V1 de 30 cm);
 - 26 base com a V1 da Transição de 20 × 60, a da obra-padrão;
-- 27 como a 26, sem o Ático e na malha da obra-padrão (vãos de 5 m em x e em y, planta 20 × 10 m).
+- 27 como a 26, sem o Ático e na malha da obra-padrão (vãos de 5 m em x e em y, planta 20 × 10 m);
+- 28 como a 26, sem o Ático, mais um P20 25 × 25 nascendo no meio do vão da V5 da Transição (x = 9 m, um nó só da
+  V5, como o P16 da obra-padrão) e a V9 15 × 40 em x = 9 m nas plantas de cima, apoiada nele.
 
 Controles a partir da obra-padrão (EST-OP-TRC-<n>), para chegar à parada pelo outro lado:
 - 1 o P2 (borda, x = 5, sobre a V1 e no cruzamento com a V6) nasce na V1 da Transição, sem a sapata;
@@ -39,7 +41,8 @@ Controles a partir da obra-padrão (EST-OP-TRC-<n>), para chegar à parada pelo 
 - 4 como a 1, com a V1 da Transição de 30 × 130 (a da TRV-0);
 - 5 como a 1, com o P4 também nascendo na V1 (dois pilares na mesma viga, como nas TRV);
 - 6 como a 5, sem a escada do Piso 2 (a TRV não tem escada);
-- 7 como a 5, com um Tipo só (sem repetição, como a TRV de 1 tipo).
+- 7 como a 5, com um Tipo só (sem repetição, como a TRV de 1 tipo);
+- 8 como a 5, sem o P16 (nenhum pilar nascendo em meio de vão, só nos encontros em «T» da V1).
 
 Uso: python -m tools.bench.variantes_transicao <pasta> [variantes...]   (n ou Cn; padrão: todas, mais as altas)
 """
@@ -122,7 +125,7 @@ def _variante(n: int):
             p.forma = "Retangular"
             for lc in p.lances:
                 lc.poligono = None
-    if n in (5, 6, 8, 27):
+    if n in (5, 6, 8, 27, 28):
         e.pilares = [p for p in e.pilares if p.nasce_em != "Laje"]
         e.pavimentos.remove(pav["Ático"])
     if n in (6, 8):
@@ -140,7 +143,9 @@ def _variante(n: int):
         e.pilares = [p for p in e.pilares if p.nasce_em != "Laje"]
         e.pavimentos.remove(pav["Ático"])
         e.modelo_estrutural = "IV"
-    if n in (26, 27):
+    if n == 28:
+        _pilar_no_meio_da_v5(e, pav)
+    if n in (26, 27, 28):
         v1 = next(v for v in pav["Transição"].vigas if v.nome == "V1")
         v1.b, v1.h = 0.20, 0.60
     if n == 24:
@@ -154,6 +159,32 @@ def _variante(n: int):
             for lc in pil[nome].lances:
                 lc.b, lc.h = 0.25, 0.25
     return proj
+
+
+def _pilar_no_meio_da_v5(e, pav) -> None:
+    """P20 nascendo no meio do vão da V5 da Transição (x = 9 m) e a V9 em x = 9 m nas plantas de cima (TRV-28)."""
+    from estructo.modelo.elementos import Pilar, Viga, sincronizar_lances
+    from tools.obra_padrao_comum import laje_painel
+    from tools.obra_padrao_trans_tqs import CARGAS, ESPESSURA
+    x = 9.0
+    p = Pilar("P20", x=x, y=6.0, nasce_pavimento_id=pav["Transição"].id, morre_pavimento_id=pav["Cobertura"].id)
+    p.nasce_em = "Viga"
+    sincronizar_lances(e, p)
+    for lc in p.lances:
+        lc.b, lc.h = 0.25, 0.25
+    e.pilares.append(p)
+    for nome in ("Piso 2", "Tipo", "Cobertura"):
+        pl = pav[nome]
+        pl.vigas.append(Viga("V9", b=0.15, h=0.40, pontos=[(x, 0.0), (x, 12.0)]))
+        fora = [lj for lj in pl.lajes if min(c[0] for c in lj.contorno) == 6.0 and max(c[0] for c in lj.contorno) == 12.0]
+        g, q = CARGAS[nome]
+        for lj in fora:
+            y0, y1 = min(c[1] for c in lj.contorno), max(c[1] for c in lj.contorno)
+            pl.lajes.remove(lj)
+            for a, b in ((6.0, x), (x, 12.0)):
+                pl.lajes.append(laje_painel("", a, y0, b, y1, ESPESSURA[nome], g, q))
+        for k, lj in enumerate(pl.lajes, start=1):
+            lj.nome = f"L{k}"
 
 
 def _sapatas_no_lugar_dos_blocos(e, fund) -> None:
@@ -171,7 +202,9 @@ def _controle(n: int):
     e = proj.edificios[0]
     e.nome = f"OP TRC {n}"
     pav = {p.nome: p for p in e.pavimentos}
-    nomes = {2: ["P8"], 5: ["P2", "P4"], 6: ["P2", "P4"], 7: ["P2", "P4"]}.get(n, ["P2"])
+    nomes = {2: ["P8"], 5: ["P2", "P4"], 6: ["P2", "P4"], 7: ["P2", "P4"], 8: ["P2", "P4"]}.get(n, ["P2"])
+    if n == 8:
+        e.pilares = [p for p in e.pilares if p.nome != "P16"]
     if n == 6:
         pav["Piso 2"].escadas = []
     elif n == 7:
@@ -201,7 +234,7 @@ def main(argv: list[str]) -> int:
     from tools.obra_padrao_trans_tqs import projeto_transicao
     from tools.tqs_ponte.rodada_pb8 import _gravar_ida
     pasta = Path(argv[1])
-    pedidas = argv[2:] or [str(n) for n in (*range(18), 22, 23, 24, 25, 26, 27)] + [f"C{k}" for k in range(1, 8)]
+    pedidas = argv[2:] or [str(n) for n in (*range(18), 22, 23, 24, 25, 26, 27, 28)] + [f"C{k}" for k in range(1, 9)]
     for a in pedidas:
         if a.upper().startswith("C"):
             _gravar_ida(_controle(int(a[1:])), pasta / f"EST-OP-TRC-{a[1:]}")

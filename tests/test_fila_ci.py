@@ -1123,3 +1123,62 @@ def test_lote_empilhado_que_acabou_de_cair_com_o_de_baixo_vermelho_nao_roda_falh
              falhas_do_lote=["tests/test_x.py"])
     assert not any(a[1] == "fila/falhas-2" for a in _tipos(api, "disparar"))
     assert ("atualizar", 2, "b") not in api.acoes
+
+
+# --- 20/12/2026: leitura da API com falha passageira do GitHub ---------------------------------------------------------
+class _Resposta:
+    def __init__(self, texto: str):
+        self._texto = texto
+
+    def read(self):
+        return self._texto.encode()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+
+def _api_com_respostas(monkeypatch, respostas):
+    import io
+    import urllib.error
+    chamadas = []
+
+    def abrir(req, timeout=60):
+        chamadas.append(req.get_method())
+        r = respostas.pop(0)
+        if isinstance(r, int):
+            raise urllib.error.HTTPError(req.full_url, r, "erro", {}, io.BytesIO(b"{}"))
+        return _Resposta(r)
+    api = fila.Api("t", "dono/repo")
+    monkeypatch.setattr(fila.Api, "_abrir", staticmethod(abrir))
+    monkeypatch.setattr(fila.Api, "PAUSA_LEITURA", 0.0)
+    return api, chamadas
+
+
+def test_leitura_tenta_de_novo_no_503(monkeypatch):
+    """Oráculo: o caso de 20/12/2026 (lote #1851/#1852 verde perdido por um 503 em GET /pulls). Dois 503 e depois a
+    resposta: a leitura devolve a resposta na 3ª tentativa."""
+    api, chamadas = _api_com_respostas(monkeypatch, [503, 502, '[{"number": 1}]'])
+    assert api.prs_abertos() == [{"number": 1}]
+    assert chamadas == ["GET", "GET", "GET"]
+
+
+def test_leitura_desiste_depois_das_tentativas_e_nao_repete_4xx(monkeypatch):
+    api, chamadas = _api_com_respostas(monkeypatch, [503] * fila.Api.TENTATIVAS_LEITURA)
+    with pytest.raises(fila.ErroApi) as e:
+        api.prs_abertos()
+    assert e.value.status == 503 and len(chamadas) == fila.Api.TENTATIVAS_LEITURA
+    api, chamadas = _api_com_respostas(monkeypatch, [404])
+    with pytest.raises(fila.ErroApi):
+        api.prs_abertos()
+    assert chamadas == ["GET"]
+
+
+def test_escrita_nunca_tenta_de_novo(monkeypatch):
+    """Um merge ou rótulo nunca é repetido: escrita com 503 sobe na 1ª tentativa."""
+    api, chamadas = _api_com_respostas(monkeypatch, [503, "{}"])
+    with pytest.raises(fila.ErroApi):
+        api._req("PUT", "/pulls/1/merge", {})
+    assert chamadas == ["PUT"]

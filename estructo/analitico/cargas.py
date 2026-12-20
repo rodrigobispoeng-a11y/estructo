@@ -106,6 +106,7 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         if pp_trelicada is not None:                   # D-2331: o PP da treliçada pela seção de cada barra
             cargas += pp_trelicada
             tot_laje = {k: v for k, v in tot_laje.items() if k != (laje.id, "PP")}
+            partes = _bordas_da_trelicada_tqs(projeto, edificio, snap, geo, laje, r, partes, s)    # D-2412
         pp_nervurada = _pp_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrencia, totais,
                                             s.vazios.get(laje.id) or [], s)
         if pp_nervurada is not None:                   # D-2355: o PP da nervurada fixo por seção, como o TQS
@@ -1956,6 +1957,47 @@ def _larguras_da_malha_trelicada(projeto, edificio, snap, barras) -> dict[str, f
         else:
             return None                       # seção sem a largura: fica a regra da D-59
     return larguras
+
+
+def _bordas_da_trelicada_tqs(projeto, edificio, snap, geo, laje, r, partes, s):
+    """VI.11c2f (D-2412): com o critério `cargas_trelicada_bordas_tqs` (padrão sim) e a carga pela malha da D-2332, as
+    barras retangulares da treliçada (faixa maciça e nervura de borda, travamentos) levam 1,01·p·b e as vigotas
+    (`T_nervura`) o resto de 1,01·p·A, na proporção da largura × comprimento de cada uma. Sonda do TQS V25 (D-2361,
+    obra-padrão, Piso 2, G = 10 e Q = 100 tf/m² só na L1 e L2): total 1,01·p·A (A entre as faces das vigas, sem
+    descontar pilares), vigotas 1,0411·p·b (L1) e 1,0422 (L2), bordas 1,0078 a 1,0371; com o fator único da D-2332 o
+    Estructo dava 1,0289 e 1,0312 a todas (vigotas 1,2 % abaixo), com esta regra vigotas 1,0419 e 1,0443 e bordas 1,01.
+    Hipótese (não há regra que feche todos os grupos da sonda): a das vigotas, que levam ~92 % da laje.
+    `partes` é a lista (barra, fração do total do caso) da D-2332; devolve a nova (soma 1,01), ou a mesma sem o critério,
+    fora da treliçada ou sem a área."""
+    from estructo import criterios as cr
+    if getattr(r, "tipo", "") != "Treliçada" or not partes:
+        return partes
+    if not cr.valor_efetivo("cargas_trelicada_bordas_tqs", projeto.criterios, edificio.norma,
+                            edificio=edificio.id, elemento=laje.id).valor:
+        return partes
+    if _larguras_da_malha_trelicada(projeto, edificio, snap, [b for b in snap.barras if b.id in dict(partes)]) is None:
+        return partes                          # sem a carga pela malha (D-2332), a regra da D-59 fica
+    areas = getattr(s, "areas_grelha", {}).get(laje.id)
+    if areas is None or areas[0] <= 0.0:
+        return partes
+    # a área a que o total do caso corresponde (p = total / área): sem os pilares com a D-2357, a de carga sem ela
+    area = areas[1] if _area_sem_pilares_ligada(projeto, edificio) else areas[0]
+    fator = _fator_total_nervurada(projeto, edificio, laje)
+    secoes = {x.id: (x.forma, dict(x.dimensoes)) for x in snap.secoes}
+    barras = {b.id: b for b in snap.barras}
+    bordas, vigotas = {}, {}
+    for i, f in partes:
+        forma, d = secoes.get(barras[i].secao_id, ("", {}))
+        if forma == "T_nervura":
+            vigotas[i] = f
+        else:
+            bordas[i] = fator * d["b"] * geo.trecho(i)[2] / area      # 1,01·p·b·L ÷ (p·A)
+    resto = fator - sum(bordas.values())
+    soma_v = sum(vigotas.values())
+    if soma_v <= 0.0 or resto <= 0.0:
+        return partes
+    novas = {**bordas, **{i: f * resto / soma_v for i, f in vigotas.items()}}
+    return [(i, novas[i]) for i, _f in partes]
 
 
 def _partes_da_laje(geo, barras, contorno, vazios, nome, laje_id, larguras: dict[str, float] | None = None):

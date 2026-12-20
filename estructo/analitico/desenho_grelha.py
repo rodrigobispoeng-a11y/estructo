@@ -47,7 +47,7 @@ from __future__ import annotations
 import math
 import re
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.analitico import contrato as ct
 
@@ -109,6 +109,7 @@ N_CONCENTRADA = 234                # GR.3: o bloco $CE e o texto «CE…» das c
 H_CONCENTRADA = 0.025
 ESCALA_CE = (0.05, 0.10)           # o $CE entra com escala (.05; .10): os círculos viram elipses
 CE_TEXTO_ACIMA = 0.0125            # o texto «CE…» começa .0125 acima do ponto da carga
+C_PILAR_A_DIREITA, C_PILAR_ACIMA, C_PILAR_PASSO = 0.1, 0.075, 0.0625    # GR.13: rótulo «C…» do pilar que nasce na viga
 NIVEIS_INCLINADA = (84, 85, 86)    # GR.9: (barras, rígidas, plastificadas) da laje inclinada (rampa), D-2343
 N_BALANCO = 240                    # GR.8: lados livres do contorno das lajes (`grelha.bordas_livres`)
 N_LAJE_CURTA = 238                 # GR.2: o trecho de 1 cm «I40» da laje junto da viga (linha no 238, texto no 233)
@@ -586,18 +587,30 @@ def _rotulo_de_carga(d: DesenhoGrelha, a, b, texto: str, k: int, chamada: bool =
                                                    lim[1] + h / 3 * v[1] + sinal * h / 6 * w[1])))
 
 
-def _cargas_concentradas(snap: ct.AnalysisSnapshot, nos: dict) -> list:
+MOTIVO_PILAR_NASCENDO = "pilar_nascendo"      # `pilares_nascendo.MOTIVO` (sem importar o módulo do cálculo)
+
+
+def _do_pilar_nascendo(c: ct.CargaConcentrada, barras: dict) -> bool:
+    """A carga do pilar que nasce em VIGA (`pilares_nascendo.carregar`): o TQS a desenha como rótulo «C…» de viga."""
+    b = barras.get(c.barra_id)
+    return b is not None and b.tipo == "grelha_viga" and any(o.motivo == MOTIVO_PILAR_NASCENDO for o in c.origem)
+
+
+def _cargas_concentradas(snap: ct.AnalysisSnapshot, nos: dict, pilares_nascendo: bool = False) -> list:
     """[((x, y), [P do caso 1 = soma, P de cada caso])] em tf (para baixo positivo), uma entrada por ponto. O ponto é o
     da carga lançada: a posição na barra mais o braço do transporte que o gerador pôs como momento (r × F com F
     vertical: r = (−My/Fz; Mx/Fz)), como o TQS, que desenha o $CE no ponto original e não sobre a barra (GRE0003:
     barra 641 em y 4,55, símbolo em (−2,025; 4,498)). A carga repartida pelos nós do triângulo da laje fica em cada nó,
-    com a parcela de cada um: é a carga do modelo."""
+    com a parcela de cada um: é a carga do modelo. `pilares_nascendo` (GR.13): só as dos pilares que nascem em viga;
+    sem ele, as outras."""
     ordem = [c.id for c in snap.casos]
     barras = {b.id: b for b in snap.barras}
     por_ponto: dict[tuple, list[float]] = {}
     for c in getattr(snap, "cargas_concentradas", ()) or ():
         fz = c.forca[2]
         if abs(fz) < 1e-9 or c.caso not in ordem or c.barra_id not in barras:
+            continue
+        if _do_pilar_nascendo(c, barras) != pilares_nascendo:
             continue
         b = barras[c.barra_id]
         a, e = nos[b.no_i], nos[b.no_j]
@@ -672,6 +685,9 @@ def montar(snap: ct.AnalysisSnapshot, pilares: list | None = None, apoios_laje: 
     cadeias_viga = []
     # GR.12: também para nos nós de apoio e de barra rígida (a V5 da obra-padrão parte no P16 em x = 7,5, como o TQS)
     nos_de_apoio = {v.no for v in snap.vinculos} | {no for b in rigidas for no in (b.no_i, b.no_j)}
+    # GR.13: e no nó do pilar que nasce na viga (a V5 da Transição da obra-padrão: «.30» de 7,5 a 10, como o TQS)
+    pontos_nascendo = [xy for xy, _v in _cargas_concentradas(snap, nos, pilares_nascendo=True)]
+    nos_de_apoio |= {n for n, p in nos.items() if any(math.dist(p, xy) <= 1e-3 for xy in pontos_nascendo)}
     for cadeia in _cadeias(vigas, nos, lambda b: (num_secao[b.id], q(b)), partir_nos_de_encontro=True,
                            partir_em=nos_de_apoio):
         a, b = _legivel(nos[cadeia[0][0]], nos[cadeia[-1][1]])
@@ -719,6 +735,24 @@ def montar(snap: ct.AnalysisSnapshot, pilares: list | None = None, apoios_laje: 
             d.inserir("$CE", (x, y))
             d.textos.append(Texto(N_CONCENTRADA, (x, y + CE_TEXTO_ACIMA), ("" if k == 0 else f"a{k + 1}") +
                                   "CE" + numero(v), H_CONCENTRADA, math.pi / 2))
+
+    # GR.13: a carga do pilar que nasce em viga, como o «C34.50» do P16 na V5 da Transição da obra-padrão (GRE0003.DWG,
+    # TQS V25): um rótulo por caso no nível 11, h .05, horizontal, «C» + duas casas («(n)» nos casos 2 em diante), em
+    # (x + .1; y + .075) no caso 1 e (x + .1; y + .075 + .0625·n) no caso n (C22.82(2) em 5,2; C4.62(3) em 5,2625;
+    # C6.92(4) em 5,325), com uma seta vertical no nível 12 em x, da altura do texto + .0625 até a altura do texto,
+    # pontas de h para cima e h/6 para os lados. O caso 1 é a soma dos casos (o do TQS é a carga estimada antes do
+    # pórtico, 34,50 contra 34,37 da soma: o cálculo do Estructo usa a soma, D-2335)
+    for (x, y), valores in _cargas_concentradas(snap, nos, pilares_nascendo=True):
+        d.inserir("X", (x, y))                    # o nó do pilar, como o «X» do TQS em (7,5; 5,0)
+        for k, v in enumerate(valores):
+            if abs(v) <= 5e-4:
+                continue
+            yk = y + C_PILAR_ACIMA + (C_PILAR_PASSO * (k + 1) if k > 0 else 0.0)
+            d.textos.append(Texto(N_CARGA_VIGA, (x + C_PILAR_A_DIREITA, yk), "C" + numero_carga(v) +
+                                  ("" if k == 0 else f"({k + 1})"), H_CARGA_VIGA, 0.0))
+            d.linhas.append(Linha(N_CHAMADA, (x, yk + C_PILAR_PASSO), (x, yk)))
+            for lado in (-1, 1):
+                d.linhas.append(Linha(N_CHAMADA, (x, yk), (x + lado * H_CARGA_VIGA / 6, yk + H_CARGA_VIGA)))
 
     # pontas das vigas com engastamento parcial ou articulação: bloco ART 3 cm para dentro, no nível da barra, e o texto
     # ENG (fator de engastamento) no nível 2, no sentido da barra (GRE0004: ART da viga da seção 3 no nível 5)
@@ -895,8 +929,21 @@ def pilares_da_planta(edificio, pavimento_id: str, snap: ct.AnalysisSnapshot, oc
     from estructo.modelo import pavimento_tipo as pt
     ids = {o.elemento_id for v in snap.vinculos for o in v.origem if o.papel == "apoio"}
     ids |= {o.elemento_id for b in snap.barras if b.tipo == "elo_rigido" for o in b.origem}
+    barras = {b.id: b for b in snap.barras}
+    # GR.13: o pilar que nasce numa viga da planta, pela seção do 1º lance (o P16 da Transição no GRE0003 do TQS)
+    nascendo = {o.elemento_id for c in getattr(snap, "cargas_concentradas", ()) or () if _do_pilar_nascendo(c, barras)
+                for o in c.origem}
     saida = []
     for pilar in getattr(edificio, "pilares", []):
+        if pilar.id in nascendo:
+            try:
+                from estructo.analitico.pilares_nascendo import trechos_do_pilar
+                t = trechos_do_pilar(edificio, pilar)[0]
+                p = pt.ler(pilar, t.topo.pavimento_id, t.topo.indice)
+                saida.append([tuple(map(float, q)) for q in contorno_do_pilar(p, p.lance(t.topo.pavimento_id))])
+            except (AttributeError, ValueError, TypeError, IndexError):
+                pass                          # sem lance legível: o desenho segue sem o contorno
+            continue
         if pilar.id not in ids:
             continue
         try:
@@ -910,10 +957,34 @@ def pilares_da_planta(edificio, pavimento_id: str, snap: ct.AnalysisSnapshot, oc
     return saida
 
 
-def desenho_do_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> DesenhoGrelha:
-    """O desenho da grelha do pavimento (a grelha carregada do Modelo IV, `grelha.carregada`)."""
+def com_pilares_nascendo(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, ocorrencia: int = 1,
+                         grelha_do_global: ct.AnalysisSnapshot | None = None) -> ct.AnalysisSnapshot:
+    """GR.13: a grelha do desenho com a carga dos pilares que nascem em viga na planta, a mesma das vigas: a da grelha
+    do último processamento global (`grelha_do_global`, pela normal do pórtico, D-2335) ou, sem ela, a da descida das
+    grelhas de cima (`vigas.processamento.grelha_carregada`, D-995). Só essas cargas entram (as outras são as da
+    grelha carregada, como antes)."""
+    from estructo.analitico import pilares_nascendo as pn
+    if not pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia, ("Viga",)):
+        return snap
+    fonte = grelha_do_global
+    if fonte is None:
+        from estructo.vigas import processamento as vp
+        try:
+            fonte = vp.grelha_carregada(projeto, edificio, pavimento_id, ocorrencia)
+        except ValueError:
+            return snap                               # grelha de cima que não monta: o desenho segue sem o rótulo
+    barras = {b.id: b for b in snap.barras}
+    novas = [c for c in fonte.cargas_concentradas if _do_pilar_nascendo(c, barras)]
+    return replace(snap, cargas_concentradas=(*snap.cargas_concentradas, *novas)) if novas else snap
+
+
+def desenho_do_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 1,
+                         grelha_do_global: ct.AnalysisSnapshot | None = None) -> DesenhoGrelha:
+    """O desenho da grelha do pavimento (a grelha carregada do Modelo IV, `grelha.carregada`, com a carga dos pilares
+    que nascem em viga, GR.13)."""
     from estructo.analitico import grelha
     snap = grelha.carregada(projeto, edificio, pavimento_id, ocorrencia)
+    snap = com_pilares_nascendo(projeto, edificio, snap, pavimento_id, ocorrencia, grelha_do_global)
     pav = next((p for p in getattr(edificio, "pavimentos", []) if p.id == pavimento_id), None)
     nomes = {v.id: v.nome for v in getattr(pav, "vigas", []) or []}
     rampas = lajes_inclinadas(edificio, pavimento_id, ocorrencia)          # GR.9: barras nos níveis 84/85/86

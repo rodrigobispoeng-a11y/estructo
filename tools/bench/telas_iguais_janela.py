@@ -6,6 +6,8 @@ de depois com pastas diferentes e comparar com `comparar <pasta_a> <pasta_b>`.
 Uso: xvfb-run -a -s "-screen 0 1920x1080x24" python telas_iguais_janela.py <raiz> <obra.estr> <modulo:Classe>
          "<expressão com C, p, ed, pai>" <pasta>
      python telas_iguais_janela.py comparar <pasta_a> <pasta_b>
+Variável ROLAR=<n>: depois das abas, rola a maior área de rolagem visível página a página n vezes, uma captura por
+página (cartões montados com a rolagem, JA.11/JA.16).
 Ex.: ... estructo_ui.janelas.edificio:JanelaEdificio "C(ed, pai, p)" /tmp/antes"""
 import os, sys
 
@@ -22,7 +24,14 @@ def comparar(a, b):
             print(f"{n}: tamanho {ia.width()}x{ia.height()} × {ib.width()}x{ib.height()}"); diferentes += 1; continue
         ia = ia.convertToFormat(QImage.Format.Format_RGB32); ib = ib.convertToFormat(QImage.Format.Format_RGB32)
         iguais = ia == ib
-        print(f"{n}: {'igual' if iguais else 'DIFERENTE'}")
+        onde = ""
+        if not iguais:                           # quantos pixels e o retângulo que os contém
+            import numpy as np
+            pa = np.frombuffer(ia.constBits(), np.uint32, ia.width() * ia.height()).reshape(ia.height(), ia.width())
+            pb = np.frombuffer(ib.constBits(), np.uint32, ib.width() * ib.height()).reshape(ib.height(), ib.width())
+            ys, xs = np.nonzero(pa != pb)
+            onde = f" ({len(xs)} px em x {xs.min()}–{xs.max()}, y {ys.min()}–{ys.max()})"
+        print(f"{n}: {'igual' if iguais else 'DIFERENTE'}{onde}")
         diferentes += not iguais
     print(f"{len(nomes)} capturas, {diferentes} diferentes")
     return diferentes
@@ -38,7 +47,7 @@ if __name__ == "__main__":
     os.environ.setdefault("ESTRUCTO_PREPARO_FOLHAS", "0")
     import importlib, time
     from PySide6.QtCore import QEvent, QEventLoop
-    from PySide6.QtWidgets import QApplication, QTabWidget
+    from PySide6.QtWidgets import QApplication, QScrollArea, QTabWidget
     app = QApplication.instance() or QApplication([])
     from estructo_ui.tema.qt import aplicar_tema
     aplicar_tema(app, "claro")
@@ -67,5 +76,15 @@ if __name__ == "__main__":
             abas.setCurrentIndex(i); bombear(400)
             nome = "".join(c if c.isalnum() else "_" for c in abas.tabText(i))
             j.grab().save(os.path.join(PASTA, f"{k:02d}-{i:02d}-{nome}.png"))
+    rolar = int(os.environ.get("ROLAR", "0"))
+    areas = [a for a in j.findChildren(QScrollArea) if a.isVisible()]
+    if rolar and areas:
+        area = max(areas, key=lambda a: a.viewport().width() * a.viewport().height())
+        barra = area.verticalScrollBar()
+        for i in range(rolar):
+            alvo = (i + 1) * barra.pageStep()       # posição absoluta: a montagem aos poucos não muda onde se para
+            for _ in range(4):
+                barra.setValue(alvo); bombear(500)
+            j.grab().save(os.path.join(PASTA, f"rolar-{i:02d}.png"))
     print(f"capturas em {PASTA}: {len(os.listdir(PASTA))}")
     os._exit(0)

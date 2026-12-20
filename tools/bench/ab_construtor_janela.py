@@ -2,11 +2,12 @@
 (ex.: a da main copiada para um módulo à parte com `git show origin/main:<arquivo> > <pacote>/<nome>_antes.py`),
 montadas sobre a janela principal com a obra aberta (mesma folha de estilos e pai do uso real), uma de cada vez,
 N vezes cada. Mede o construtor e «construtor + show + 1ª volta de eventos» (P50), sem perfilador, com a coleta de
-lixo como o app.py.
+lixo como o app.py. Com PERFIL=1, um cProfile (próprio e cumulativo) de mais uma montagem da versão B. A e B podem
+ser a mesma classe (só medir).
 
 Uso: xvfb-run -a -s "-screen 0 1920x1080x24" python ab_construtor_janela.py <raiz> <obra.estr> <modA:Classe>
          <modB:Classe> "<expressão com C, p, ed, pai>" [n=9]"""
-import importlib, os, sys, time
+import importlib, os, sys, time  # noqa: E401
 RAIZ, ARQ, ALVO_A, ALVO_B, EXPR = sys.argv[1:6]
 N = int(sys.argv[6]) if len(sys.argv) > 6 else 9
 sys.path.insert(0, RAIZ); os.chdir(RAIZ)
@@ -52,6 +53,10 @@ if __name__ == "__main__":
             if i:
                 tempos[k][0].append((t1 - t) * 1000); tempos[k][1].append((t2 - t) * 1000)
             j.hide(); j.deleteLater(); bombear(300)
+    if os.environ.get("PERFIL"):
+        import cProfile, pstats
+        C = versoes["B"]; perfil = cProfile.Profile(); perfil.enable(); j = eval(EXPR); perfil.disable()
+        st = pstats.Stats(perfil); st.sort_stats("tottime").print_stats(20); st.sort_stats("cumulative").print_stats(40)
     med = lambda v: sorted(v)[len(v) // 2]
     for k, alvo in (("A", ALVO_A), ("B", ALVO_B)):
         c, m = tempos[k]

@@ -389,6 +389,11 @@ class Vista3DBloco(QWidget):
             if not any(v is self for v in _ADIADAS):
                 _ADIADAS.append(self)
             return
+        # JA.16 (20/12/2026, notebook): escondida (o visualizador recém-criado no Calcular, antes de aparecer), a vista
+        # não desenha: o 1º `paintEvent` do QVTKRenderWindowInteractor desenha a mesma cena. O Render() síncrono aqui
+        # criava a janela do OpenGL e desenhava um quadro que ninguém via (~17 % da montagem do bloco no notebook)
+        if self.interator is not None and not self.interator.isVisible():
+            return
         self.janela.Render()
 
     def imagem(self, largura: int, altura: int) -> QImage:

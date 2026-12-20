@@ -126,3 +126,26 @@ def test_protendidas_tem_os_casos_pedidos(tipos):
 def test_protendidas_ida_so_deixa_as_rpus(tipos):
     dados = _ida(projeto_protendidas(tipos))
     assert dados["avisos"] and all("rpus fora desta fatia da ida" in a for a in dados["avisos"]), dados["avisos"]
+
+
+# --- ponte: modelo VI no edifício do TQS (VI.11d2) -------------------------------------------------------------------
+
+def test_ponte_pede_o_modelo_vi_e_o_montador_grava(tmp_path):
+    import sys
+    from types import SimpleNamespace
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "tqs_ponte"))
+    import montar_no_tqs as mt
+    from tests.test_tqs_montar import _Gravador, _plano
+    assert mt.analise_do_pacote(_ida(projeto_transicao(5)))["modelo_vi"] is True
+    assert not (mt.analise_do_pacote(_ida(projeto_protendidas(5))) or {}).get("modelo_vi")
+    for modelo_iv in (True, False):                       # vale com os critérios de comparação e com --limpos
+        log: list = []
+        raiz = tmp_path / f"TQS{modelo_iv}"
+        raiz.mkdir()
+        ed = _Gravador(log, "ed")
+        B = SimpleNamespace(BuildingRoot=lambda r=raiz: str(r), Building=lambda nomodelo="": ed, PORTICO_HORVER=3)
+        ops, _ = _plano()
+        m = mt.Montador(B, SimpleNamespace(), log=lambda s: None, modelo_iv=modelo_iv)
+        m.edificio("EST-VI", "", [op for op in ops if op[0] == "planta"], {"modelo_vi": True})
+        assert ("ed.model.structuralModel", "=", mt.MODELO_VI) in log
+        assert ("ed.model.structuralModel", "=", 3) not in log

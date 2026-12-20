@@ -120,7 +120,8 @@ def parametros_da_viga(projeto, edificio, pavimento, viga, entrada=None) -> dm.P
                   crit=replace(par.crit, as_min_t_pela_alma=bool(valor("vigas_as_min_t_pela_alma")),   # D-2251
                                wk_maior=bool(valor("vigas_wk_maior")),                                  # D-2250
                                mesa_apoio_extremo_tqs=bool(valor("vigas_mesa_apoio_extremo")),         # D-2305
-                               mesa_extremo_eixo_efetivo=bool(valor("vigas_mesa_extremo_eixo_efetivo"))))  # D-2323
+                               mesa_extremo_eixo_efetivo=bool(valor("vigas_mesa_extremo_eixo_efetivo")),  # D-2323
+                               mesa_extremo_a_eixo_efetivo=bool(valor("vigas_mesa_extremo_a_eixo_efetivo"))))
     if bool(valor("vigas_d_pelo_arranjo")):                                             # VI.11q (D-2311)
         menor = str(valor("vigas_bitola_flexao_modo")).startswith("Menor")
         par = replace(par, bitolas_d=tuple(float(b) for b in valor("vigas_bitolas_flexao")) if menor else (par.phi_long,),
@@ -542,8 +543,10 @@ def mesas_da_viga(snapshot, viga_id: str, inclinacao: float = 0.0) -> tuple:
             continue
         sec = secoes.get(b.secao_id)
         dims = dict(sec.dimensoes) if sec is not None and sec.forma == "T" else {}
-        saida.append((o.intervalo[0] * k, o.intervalo[1] * k, float(dims.get("b_esq", 0.0)),
-                      float(dims.get("hf_esq", 0.0)), float(dims.get("b_dir", 0.0)), float(dims.get("hf_dir", 0.0))))
+        # D-2363: a mesa da flexão, quando maior que a da rigidez (meio vazio da nervurada só na grelha/pórtico)
+        saida.append((o.intervalo[0] * k, o.intervalo[1] * k, float(dims.get("b_esq_flexao", dims.get("b_esq", 0.0))),
+                      float(dims.get("hf_esq", 0.0)), float(dims.get("b_dir_flexao", dims.get("b_dir", 0.0))),
+                      float(dims.get("hf_dir", 0.0))))
     saida.sort()
     if not any(m[2] > 0 or m[4] > 0 for m in saida):
         return ()

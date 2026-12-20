@@ -4,7 +4,8 @@ Uso: python tools/bench/mesa_extremo_relger.py <pickle do diag_vigas_obra.py> <p
 
 Para cada viga do pickle com apoio extremo nas pontas (1º apoio do vão 1 e último do último vão), a largura bw + abas
 com a zona de negativos lida entre os eixos dos apoios (D-2305) e entre os eixos efetivos (D-2323), contra o «BCs» da
-ponta (coluna esquerda do vão 1, direita do último vão). Imprime as diferenças e o total de iguais (±0,5 cm).
+ponta (coluna esquerda do vão 1, direita do último vão), e com o «a» a partir do eixo efetivo do apoio extremo
+(VI.11z36). Imprime as diferenças e o total de iguais (±0,5 cm).
 """
 import pickle
 import re
@@ -27,7 +28,7 @@ def main() -> None:
     from estructo.tqs import normalizar_nome
     from estructo.vigas import dimensionamento as dm
     dados = pickle.load(open(sys.argv[1], "rb"))
-    tot = {"eixos": 0, "efetivos": 0}
+    tot = {"eixos": 0, "efetivos": 0, "a efetivo": 0}
     n = 0
     for rel in sorted(Path(sys.argv[2]).glob("*/VIGAS/RELGER.LST")):
         planta = rel.parent.parent.name
@@ -45,16 +46,17 @@ def main() -> None:
                     continue
                 bw, h = ent.secao_vao(v)
                 bfs = {}
-                for modo, he in (("eixos", None), ("efetivos", h)):
-                    a = dm.zona_negativa_extremo(ent, env, ap, h_efetivo=he)
+                for modo, he, ha in (("eixos", None, None), ("efetivos", h, None), ("a efetivo", h, h)):
+                    a = dm.zona_negativa_extremo(ent, env, ap, h_efetivo=he, h_a_efetivo=ha)
                     m = (ent.mesa_apoio_extremo(ap, a) if a is not None else None) or ent.mesa_vao(v)
                     bfs[modo] = bw + m[0]
                     tot[modo] += abs(bfs[modo] - bcs) <= 0.0055
                 n += 1
                 if any(abs(b - bcs) > 0.0055 for b in bfs.values()):
                     print(f"  {planta:10s} {nome:5s} {ap.nome:5s} TQS {bcs:.2f}  eixos {bfs['eixos']:.3f}  "
-                          f"efetivos {bfs['efetivos']:.3f}")
-    print(f"pontas extremas: {n}; iguais entre eixos {tot['eixos']}, entre eixos efetivos {tot['efetivos']}")
+                          f"efetivos {bfs['efetivos']:.3f}  a efetivo {bfs['a efetivo']:.3f}")
+    print(f"pontas extremas: {n}; iguais entre eixos {tot['eixos']}, entre eixos efetivos {tot['efetivos']}, "
+          f"com o «a» do eixo efetivo do apoio extremo (D-2323) {tot['a efetivo']}")
 
 
 if __name__ == "__main__":

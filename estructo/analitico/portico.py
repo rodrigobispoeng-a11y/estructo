@@ -62,7 +62,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_inercia_do_trecho", "portico_apoio_ponta_no_centro", "portico_excentricidade_trechos",
                   "portico_eixo_fora_no_cruzamento", "portico_viga_apoiada_continua", "portico_trecho_rigido_ponta_dentro_retangular", "portico_p1_corda_circular",
                   "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "articulacao_trecho_viga", "portico_rampa_cota_real", "portico_laje_rampa_so_inclinadas", "portico_faixa_espera_uma_rodada", "portico_faixa_ilha_fora_da_laje", "portico_faixa_caminho_pelos_pilares", "portico_rampa_area_da_alma",
-                  "portico_inercia_lateral_sem_laje_alma", "portico_faixa_segunda_adiada", "portico_largura_fora_de_pilar_cruzado", "portico_ponta_dentro_nao_encosta", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_trelicada_sem_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
+                  "portico_inercia_lateral_sem_laje_alma", "portico_faixa_segunda_adiada", "portico_largura_fora_de_pilar_cruzado", "portico_ponta_dentro_nao_encosta", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_flexao_sem_meio_vazio", "portico_mesa_trelicada_sem_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max", "portico_faixa_ordem_tqs", "portico_faixa_angulo_oposto",
                   "portico_parede_inercia_faixas", "portico_vtn", "portico_hiperestatico_sem_mulaxi", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
                   "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
@@ -1683,8 +1683,10 @@ class _Gerador:
         """Seção da barra de viga entre as abscissas sa e sb: retangular, ou com a mesa colaborante das lajes de cada
         lado (P11). Devolve (id da seção, profundidade do centroide abaixo do topo, há laje ao lado)."""
         self._mesa_so_dimensionamento = False
+        self._abas_flexao = None
         abas = self.abas(pav, v, r, eixo, sa, sb, fundidas, k) if self._nivel_lajes else [(0.0, 0.0), (0.0, 0.0)]
         so_alma = self._mesa_so_dimensionamento
+        flexao = self._abas_flexao
         com_laje = self.laje_ao_lado(r, eixo, sa, sb)
         # D-1414/D-1415: no Modelo VI a mesa vem só das lajes MACIÇAS ao lado (a nervurada e a treliçada não dão mesa,
         # ver `abas`): o TQS V26 põe a viga em T no superelemento e no .POR ao lado de laje maciça (EST-VI5-MACICA-V:
@@ -1695,6 +1697,9 @@ class _Gerador:
         (be, he), (bd, hd) = abas
         pr = sec.viga_com_mesas(r.b, r.h, be, he, bd, hd)
         dims = (("bw", r.b), ("h", r.h), ("b_esq", be), ("hf_esq", he), ("b_dir", bd), ("hf_dir", hd))
+        if flexao is not None and any(abs(f[0] - x[0]) > pg.TOL for f, x in zip(flexao, abas)):
+            # D-2363: a mesa da flexão da viga (`mesas_da_viga`) maior que a da rigidez, só nas dimensões
+            dims += (("b_esq_flexao", flexao[0][0]), ("b_dir_flexao", flexao[1][0]))
         if so_alma:
             # D-2326b: a mesa fica nas dimensões (flexão da viga, `mesas_da_viga`) e a rigidez é a da alma b × h
             ident = ct.id_curto("S", "T_alma", *(ct.arred(x) for _n, x in dims))
@@ -1859,10 +1864,11 @@ class _Gerador:
         # D-1557: uma espessura de mesa por vão, a menor dos lados com laje (Esp.LS do RELGER.LST do TQS)
         hf_vao = min((x[2] for x in com), default=0.0)
         lados = [None if x is None else (x[0], x[1], hf_vao, x[3]) for x in lados]
-        saida = []
+        saida, flexao = [], []
         for x in lados:
             if x is None:
                 saida.append((0.0, 0.0))
+                flexao.append((0.0, 0.0))
                 continue
             distancia, vizinha, hf, vao_nervuras = x
             if r.mesa == "Fixa" and r.mesa_largura:
@@ -1877,19 +1883,34 @@ class _Gerador:
                 else:
                     limite = 0.5 * distancia if vizinha else distancia
                 b = limite if r.mesa == "Máxima" else min(0.1 * a, limite)
+                b_flexao = b
                 # D-1965: ao lado de nervurada, b1 ≤ 0,5·b2 com b2 = vão livre entre as nervuras paralelas à viga
                 b = min(b, 0.5 * vao_nervuras)
+                if self.p("portico_mesa_flexao_sem_meio_vazio") < 0.5:
+                    b_flexao = b
             if b > pg.TOL and not 0 < hf < r.h:
                 self.aviso("K2-MESA-ESPESSURA", f"{v.nome}: laje ao lado com espessura ≥ altura da viga; sem mesa "
                            "colaborante", v.id)
-                b = 0.0
+                b = b_flexao = 0.0
+            if r.mesa == "Fixa" and r.mesa_largura:
+                b_flexao = b
             saida.append((b, hf) if b > pg.TOL else (0.0, 0.0))
-        abas = [x[0] for x in saida if x[0] > pg.TOL]
-        if len(abas) == 2 and r.mesa != "Fixa" and self.p("portico_mesa_menor_aba") >= 0.5:
+            flexao.append((b_flexao, hf) if b_flexao > pg.TOL else (0.0, 0.0))
+        if r.mesa != "Fixa" and self.p("portico_mesa_menor_aba") >= 0.5:
             # VI.11z5 (D-2327): uma aba só por vão, a menor dos lados com laje, como a espessura (Esp.LS, D-1557): o TQS
             # V26 dá à V8 do Piso 2 da obra-padrão (maciça 0,1·a = 0,364 de um lado, nervurada com o meio vazio 0,2245
             # do outro) bf = 0,599 = 0,15 + 2·0,2245 no FOR0004M.GRE e no FOR0001.POR
-            saida = [(min(abas), x[1]) for x in saida]
+            abas = [x[0] for x in saida if x[0] > pg.TOL]
+            if len(abas) == 2:
+                saida = [(min(abas), x[1]) for x in saida]
+            abas = [x[0] for x in flexao if x[0] > pg.TOL]
+            if len(abas) == 2:
+                flexao = [(min(abas), x[1]) for x in flexao]
+        # VI.11z36 (D-2363): o meio vazio da nervurada (D-1965) limita a mesa só na rigidez (.GRE e .POR); a flexão da
+        # viga usa a mesa até 0,1·a, como o «BCs» do RELGER do TQS V26 (obra-padrão, Piso 2: V8 vão 1 0,88 = 0,15 +
+        # 2·0,364 com bf 0,599 no .GRE; V5 vão 5 0,90; V1 vão 4 0,51; V4 vão 1 0,52. OBRA-4: vigas da torre ao lado
+        # da PavPlus com BCs de 0,50 a 0,81 pelo vão, bf 0,425 fixo no .POR). Vai para `secao_da_barra` à parte
+        self._abas_flexao = flexao
         return saida
 
     def vao_entre_nervuras(self, rl, d) -> float:

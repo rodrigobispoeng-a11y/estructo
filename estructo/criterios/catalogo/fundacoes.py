@@ -174,6 +174,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # pressão bruta no solo, centrado, com o fator do peso próprio da combinação
     DefinicaoCriterio("sapatas_gama_reaterro", "Sapatas: peso específico do reaterro", "Sapatas", 18.0, 10.0, 25.0,
                       "peso_especifico", "SapataCalc (γ do reaterro); D-278", _B_ESC, ("dimensionamento de sapatas",)),
+    # D-2366 (obra-padrão VI.11 × DIMSAP.LST do TQS, as 11 sapatas): a S1 do CEB-70 do TQS fica 0,15·ap + o colar (folga
+    # da trapezoidal) para dentro da face do pilar, e o momento usa a pressão bruta (N + PP), sem descontar o peso
+    # próprio. Padrão = o TQS; «não» volta ao SapataCalc (S1 a 0,15·ap, pressão líquida q − g, mais econômico)
+    DefinicaoCriterio("sapatas_s1_recua_colar", "Sapatas: a seção S1 da flexão recua o colar (folga) para dentro do "
+                      "pilar", "Sapatas", True, 0.0, 0.0, "adimensional",
+                      "critério de projeto do TQS (DIMSAP.LST); CEB-70 (S1 a 0,15·ap); D-2366", _B_ESC,
+                      ("dimensionamento de sapatas",), tipo="sim/não"),
+    DefinicaoCriterio("sapatas_flexao_pressao_bruta", "Sapatas: flexão com a pressão bruta no solo (sem descontar o "
+                      "peso próprio)", "Sapatas", True, 0.0, 0.0, "adimensional",
+                      "critério de projeto do TQS (DIMSAP.LST); D-2366", _B_ESC, ("dimensionamento de sapatas",),
+                      tipo="sim/não"),
     # D-725 (28/11/2026): limite da distorção angular entre pilares na bacia de recalques, β ≤ 1/n; 1/500 de Skempton &
     # MacDonald (1956) e Bjerrum (1963), o padrão do SapataCalc (`distortion_limit`)
     DefinicaoCriterio("fundacoes_distorcao_limite", "Fundações: distorção angular admissível (1/n, informe n)",
@@ -216,5 +227,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "brocas_diametro_maximo": ("Fundações",),                          # BR.1 (D-1402)
     "fundacoes_distorcao_limite": ("Fundações",),                      # D-725
     "sapatas_modelo_contato": ("Fundações",),                          # placa sobre molas (28/11/2026)
+    "sapatas_s1_recua_colar": ("Fundações",),                          # D-2366
+    "sapatas_flexao_pressao_bruta": ("Fundações",),                    # D-2366
     "fundacoes_envoltoria_elastico_com_transicao": ("Fundações",),     # D-2022
 }

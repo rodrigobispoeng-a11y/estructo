@@ -401,9 +401,14 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
                 # a seção S1 do CEB-70 só existe do lado em que há balanço (c > 0)
                 if cbal <= 1e-6 and max(balancos[eixo]) > 1e-6:
                     continue
-                s = centro+lado*(dim/2-.15*dim)
+                # D-2366 (critério de projeto do TQS, DIMSAP.LST): `s1_recuo` recua a S1 para dentro do pilar (o
+                # colar da sapata); 0 = a S1 do CEB-70 a 0,15·ap da face
+                s = centro+lado*(dim/2-.15*dim-float(f.get('s1_recuo') or 0.))
                 # CEB-70: só a reação do solo entre S1 e a borda (a carga do pilar não entra)
-                Ms.append((dz.esforcos_corte(campo, [], eixo, s, lado, B, L)[1], cbal, s))
+                M_s1 = dz.esforcos_corte(campo, [], eixo, s, lado, B, L)[1]
+                if f.get('flexao_pressao_bruta'):    # D-2366: TQS não desconta o peso próprio da pressão
+                    M_s1 += dz.momento_do_peso(campo, eixo, s, lado, B, L)
+                Ms.append((M_s1, cbal, s))
             M, cbal, s = max(Ms, key=lambda t: t[0])
             if not h/2 <= cbal <= 2*h:
                 flex_nv.append(f"balanço c = {cbal:.3f} m fora de h/2 ≤ c ≤ 2h (CEB-70) na direção {'xy'[eixo]}"

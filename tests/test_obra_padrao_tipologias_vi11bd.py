@@ -73,8 +73,15 @@ def test_transicao_tem_os_casos_pedidos(tipos):
     pav = {p.id: p for p in e.pavimentos}
     pil = {p.nome: p for p in e.pilares}
     # vigas de transição: P2 e P4 nascem na V1 da Transição
-    for n in ("P2", "P4"):
+    for n in ("P2", "P4", "P20"):
         assert pil[n].nasce_em == "Viga" and pav[pil[n].nasce_pavimento_id].nome == "Transição"
+    # D-2400: o P20 nasce no meio do vão x 18–24 da V5 (nó de uma viga só) e leva a V9 das plantas de cima
+    assert (pil["P20"].x, pil["P20"].y) == (21.0, 6.0)
+    for pv in e.pavimentos:
+        if pv.nome not in ("Fundação", "Transição", "Ático"):
+            v9 = next(v for v in pv.vigas if v.nome == "V9")
+            assert [tuple(pt) for pt in v9.pontos] == [(21.0, 0.0), (21.0, 12.0)]
+            assert not any(min(c[0] for c in lj.contorno) < 21.0 < max(c[0] for c in lj.contorno) for lj in pv.lajes)
     # pilar nascendo em laje: os 4 do Ático, na Cobertura
     atico = [p for p in e.pilares if p.nasce_em == "Laje"]
     assert len(atico) == 4 and {pav[p.nasce_pavimento_id].nome for p in atico} == {"Cobertura"}

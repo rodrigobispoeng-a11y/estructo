@@ -44,7 +44,7 @@ Controles a partir da obra-padrão (EST-OP-TRC-<n>), para chegar à parada pelo 
 - 7 como a 5, com um Tipo só (sem repetição, como a TRV de 1 tipo);
 - 8 como a 5, sem o P16 (nenhum pilar nascendo em meio de vão, só nos encontros em «T» da V1).
 
-Uso: python -m tools.bench.variantes_transicao <pasta> [variantes...]   (n ou Cn; padrão: todas, mais as altas)
+Uso: python -m tools.bench.variantes_transicao <pasta> [variantes...]   (n, Cn ou Tn = modelo-padrão com n tipos; padrão: todas, mais as altas)
 """
 from __future__ import annotations
 
@@ -236,7 +236,9 @@ def main(argv: list[str]) -> int:
     pasta = Path(argv[1])
     pedidas = argv[2:] or [str(n) for n in (*range(18), 22, 23, 24, 25, 26, 27, 28)] + [f"C{k}" for k in range(1, 9)]
     for a in pedidas:
-        if a.upper().startswith("C"):
+        if a.upper().startswith("T"):          # o modelo-padrão com N tipos (D-2400: já com o P20)
+            _gravar_ida(projeto_transicao(int(a[1:])), pasta / f"EST-OP-TRANS-{a[1:]}")
+        elif a.upper().startswith("C"):
             _gravar_ida(_controle(int(a[1:])), pasta / f"EST-OP-TRC-{a[1:]}")
         else:
             _gravar_ida(_variante(int(a)), pasta / f"EST-OP-TRV-{a}")

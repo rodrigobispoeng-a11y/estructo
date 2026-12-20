@@ -18,7 +18,9 @@ Variantes (EST-OP-TRV-<n>):
 - 12 base com P2 e P4 renumerados P20 e P21 (os pilares que nascem em viga com número acima dos outros, como o P16
   da obra-padrão, que processa) e lançados por último;
 - 13 base com os nomes de sempre, mas P2 e P4 lançados por último (só a ordem de criação muda);
-- 14 base com P2 e P4 renumerados P20 e P21, na ordem de criação de sempre (só o número muda).
+- 14 base com P2 e P4 renumerados P20 e P21, na ordem de criação de sempre (só o número muda);
+- 15 como a 2 (sem V6 e V8 na Transição), com as lajes da Transição unidas onde a viga saiu (painéis de 12 m em x):
+  o pilar nasce num nó só da V1, sem viga cruzando.
 
 Uso: python -m tools.bench.variantes_transicao <pasta> [variantes...]   (padrão: todas, mais as altas)
 """
@@ -70,6 +72,14 @@ def _variante(n: int):
     elif n == 2:
         trans = pav["Transição"]
         trans.vigas = [v for v in trans.vigas if v.nome not in ("V6", "V8")]
+    elif n == 15:
+        from tools.obra_padrao_comum import laje_painel
+        from tools.obra_padrao_trans_tqs import CARGAS, ESPESSURA
+        trans = pav["Transição"]
+        trans.vigas = [v for v in trans.vigas if v.nome not in ("V6", "V8")]
+        g, q = CARGAS["Transição"]
+        trans.lajes = [laje_painel(f"L{k}", x0, y0, x0 + 12.0, y0 + 6.0, ESPESSURA["Transição"], g, q)
+                       for k, (x0, y0) in enumerate(((0.0, 0.0), (0.0, 6.0), (12.0, 0.0), (12.0, 6.0)), start=1)]
     elif n == 3:
         v1 = next(v for v in pav["Transição"].vigas if v.nome == "V1")
         v1.b, v1.h = 0.30, 0.90
@@ -96,7 +106,7 @@ def main(argv: list[str]) -> int:
     from tools.obra_padrao_trans_tqs import projeto_transicao
     from tools.tqs_ponte.rodada_pb8 import _gravar_ida
     pasta = Path(argv[1])
-    pedidas = [int(a) for a in argv[2:]] or list(range(15))
+    pedidas = [int(a) for a in argv[2:]] or list(range(16))
     for n in pedidas:
         _gravar_ida(_variante(n), pasta / f"EST-OP-TRV-{n}")
     if len(argv) <= 2:                       # versões altas no limite de 20 pavimentos acima da fundação

@@ -84,8 +84,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # VI.11y (15/12/2026, D-2321): o espaçamento mínimo dos estribos na escolha da bitola que entra na altura útil
     DefinicaoCriterio("vigas_d_estribo_s_minimo", "Vigas do edifício: espaçamento mínimo dos estribos na escolha da "
                       "bitola do estribo que entra no arranjo da altura útil (0 = o do detalhamento)",
-                      "Vigas: dimensionamento", 0.08, 0.0, 0.3, "comprimento",
-                      "ESTRIB.LST do TQS V26 na obra-padrão: ø6,3 c/7,8 recusado, ø8 c/10,9 aceito (D-2321)",
+                      "Vigas: dimensionamento", 0.10, 0.0, 0.3, "comprimento",
+                      "TQS (eepmin, «Espaçamento mínimo de estribos» do CAD/Vigas): 10 cm nos critérios limpos da "
+                      "obra-padrão (PRJ-0001.INS, linha 14, lido na importação); ESTRIB.LST: ø6,3 c/9,9 recusado, "
+                      "c/10,1 aceito (D-2321)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",)),
     # VI.11r (15/12/2026, D-2312): os 13 pontos da VGESFS do TQS vão de eixo EFETIVO a eixo efetivo dos apoios (depev:
     # a = mín(t/2; 0,3·h) da face, 14.6.2.4); no P6 de 2,0 m da V3 da obra-padrão o eixo efetivo fica 0,15 dentro da face

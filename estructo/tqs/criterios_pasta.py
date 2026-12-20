@@ -224,7 +224,42 @@ def ler_criterios_modelo(pasta: str | Path) -> CriteriosModeloPasta:
     _ler_nervura(raiz, r)
     _ler_grefor(raiz, r)
     _ler_gama_concreto(raiz, r)
+    _ler_ins_vigas(raiz, r)
     return r
+
+
+# VI.11z35 (D-2321, 19/12/2026): o espaçamento mínimo dos estribos do CAD/Vigas (eepmin, VIGAS.XML ID 139, «Espaçamento
+# mínimo de estribos») fica no PRJ-0001.INS da raiz, linha 14, 2.º campo, logo depois do máximo (eepmax, ID 140): «30
+# 10.0 10 0 15 15.1 ...». Conferido no notebook em 23 pastas: 10,0 com a tabela de espaçamentos padronizados de 9 valores
+# (10 a 30, linha 17) e 8 com a de 10 valores; na obra-padrão o ESTRIB.LST recusa ø6,3 c/7,8 e aceita ø8 c/10,8, e na
+# sonda EST-OP-TRE100C (mesmo INS) recusa ø6,3 c/9,9 e aceita ø6,3 c/10,7 e ø8 c/10,1. A linha 16 é a contagem da tabela
+# (inteiro): sem ela a posição não é a esperada e fica o padrão.
+_INS_LINHA_ESPACAMENTOS = 13
+
+
+def _ler_ins_vigas(raiz: Path, r: CriteriosModeloPasta) -> None:
+    from estructo.criterios import POR_CHAVE
+    chave = "vigas_d_estribo_s_minimo"
+    linhas = _linhas(_filho(raiz, "PRJ-0001.INS"))
+    if len(linhas) <= _INS_LINHA_ESPACAMENTOS + 2 or not linhas[0].strip().lower().startswith("identifica"):
+        return
+    campos = linhas[_INS_LINHA_ESPACAMENTOS].split()
+    contagem = linhas[_INS_LINHA_ESPACAMENTOS + 2].split()
+    try:
+        s_max, s_min = float(campos[0]), float(campos[1])
+        int(contagem[0])
+    except (IndexError, ValueError):
+        r.avisos.append("PRJ-0001.INS: a linha dos espaçamentos dos estribos não está na posição esperada; fica o padrão")
+        return
+    if len(contagem) != 1 or not 0 < s_min <= s_max:
+        r.avisos.append("PRJ-0001.INS: a linha dos espaçamentos dos estribos não está na posição esperada; fica o padrão")
+        return
+    v = s_min / 100.0
+    if not POR_CHAVE[chave].valido(v):
+        r.avisos.append(f"PRJ-0001.INS: espaçamento mínimo dos estribos = {_txt(s_min)} cm fora do intervalo; fica o "
+                        "padrão")
+        return
+    r.valores[chave] = (v, "PRJ-0001.INS")
 
 
 # VI.11z6 (D-2328, 15/12/2026): o peso específico do concreto armado que o TQS usou no peso próprio está no CRESCRIT.DAT

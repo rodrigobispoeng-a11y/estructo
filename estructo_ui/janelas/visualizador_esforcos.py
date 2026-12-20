@@ -395,6 +395,23 @@ def _estrutura_dos_diagramas(m_b, o_b, laje_b, base, deformada: bool, guardar: b
     return geo
 
 
+class _DiagsSobDemanda:
+    """VE.16: os diagramas de uma cena com vetores, na ordem dela, para `atores_diagramas`: o tamanho sem fazer
+    nenhum; a lista dos objetos só quando o caminho barra a barra (valores com NaN) a percorre."""
+    __slots__ = ("_mapa", "_lista")
+
+    def __init__(self, mapa) -> None:
+        self._mapa, self._lista = mapa, None
+
+    def __len__(self) -> int:
+        return len(self._mapa)
+
+    def __iter__(self):
+        if self._lista is None:
+            self._lista = list(self._mapa.values())
+        return iter(self._lista)
+
+
 def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valores: str = "extremos",
                      texto: int = 11, selecionadas: frozenset[str] = frozenset(), titulo: str | None = None,
                      conversor=None, opacidade: float = OPACIDADE_DIAGRAMA,
@@ -435,11 +452,11 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     rot_pri.SetName("prioridade")
     vmax = max(abs(cena.maximo), abs(cena.minimo)) or 1.0
 
-    diags = list(cena.diagramas.values())
     vet = getattr(cena, "vetores", None)
-    if vet is not None and len(vet["diagramas"]) == len(diags) and all(a is b for a, b in zip(vet["diagramas"], diags)):
+    if vet is not None and vet["diagramas"] is cena.diagramas and "laje" in vet:
         # VE.9 (16/12/2026): a cena já traz os pontos em vetores (os mesmos números dos `PontoDiagrama`): nenhum objeto
-        # por ponto entre o domínio e o VTK
+        # por ponto entre o domínio e o VTK. VE.16: nem por diagrama (`diags` só no caminho barra a barra, com NaN)
+        diags = _DiagsSobDemanda(cena.diagramas)
         m_b = vet["m"]
         n_est = int(m_b.sum())
         base = vet["base"]
@@ -447,6 +464,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         com_desl = np.full(n_est, vet["deslocado"] is not None)
         dire_todas, desl_todas = vet["direcao"], vet["deslocado"]
     else:
+        diags = list(cena.diagramas.values())
         m_b = np.fromiter((len(d.pontos) for d in diags), dtype=np.int64, count=len(diags))
         todos = [p for d in diags for p in d.pontos]
         n_est = len(todos)
@@ -454,6 +472,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         bruto = [p.valor for p in todos]
         com_desl = np.fromiter((p.deslocado is not None for p in todos), dtype=bool, count=n_est)
         dire_todas = desl_todas = None
+    vet_ok = isinstance(diags, _DiagsSobDemanda)
     o_b = np.zeros(len(diags), dtype=np.int64)              # 1ª estação de cada barra na fila
     if len(diags):
         np.cumsum(m_b[:-1], out=o_b[1:])
@@ -482,7 +501,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         else:
             desl = np.array([p.deslocado for p, s_ in zip(todos, com_desl) if s_], dtype=np.float64).reshape(-1, 3)
         desenho_np[com_desl] = base[com_desl] + escala * desl
-    laje_b = np.fromiter((d.tipo == "laje" for d in diags), dtype=bool, count=len(diags))
+    laje_b = vet["laje"] if vet_ok else np.fromiter((d.tipo == "laje" for d in diags), dtype=bool, count=len(diags))
 
     # VE.12 (16/12/2026): os vetores feitos aqui (novos a cada chamada) vão ao VTK sem cópia (`deep=False`: o arranjo
     # do VTK guarda a referência ao do numpy); os que podem ser de outro dono (guardados) continuam copiados
@@ -671,8 +690,10 @@ def ator_selecao(cena: ve.Cena3D, selecionadas: frozenset[str]):
     from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
     from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
     sel_pts, sel_lin = vtkPoints(), vtkCellArray()
-    for bid, d in cena.diagramas.items():
+    diagramas = cena.diagramas
+    for bid in diagramas:                       # VE.16: só os escolhidos são lidos (os outros nem são feitos)
         if bid in selecionadas:
+            d = diagramas[bid]
             a = sel_pts.InsertNextPoint(*d.pontos[0].base)
             b = sel_pts.InsertNextPoint(*d.pontos[-1].base)
             sel_lin.InsertNextCell(2)
@@ -2233,7 +2254,7 @@ class VisualizadorEsforcos(QWidget):
             for k in ("laje", "viga", "pilar"):
                 for a in self.vista._atores_analiticos.get(k, []):
                     a.SetVisibility(not deformada)
-            sel = frozenset(b for b, d in self.cena.diagramas.items() if d.elemento_id == self.selecionado)
+            sel = self.cena.barras_do_elemento(self.selecionado)
             self._atores = atores_diagramas(self.cena, self.escala(), self.colorido, self.modo_valores,
                                             self.texto.value(), sel,
                                             opacidade=1.0 - self.transparencia_diagrama.value() / 100.0,
@@ -2262,7 +2283,7 @@ class VisualizadorEsforcos(QWidget):
         if not self._atores_sao_diagramas or self.cena is None:
             return False
         ren = self.vista.renderer.ren
-        sel = frozenset(b for b, d in self.cena.diagramas.items() if d.elemento_id == self.selecionado)
+        sel = self.cena.barras_do_elemento(self.selecionado)
         novo = ator_selecao(self.cena, sel)
         for lista in self._atores.values():
             for a in lista:

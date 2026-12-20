@@ -1,4 +1,4 @@
-# 20/12/2026 23h00 UTC — VI.11d2c: grelha de 6 graus do TQS e laje até a face do pilar girado
+## 20/12/2026 — VI.11d2c: grelha de 6 graus do TQS e laje até a face do pilar girado
 
 - D-2404: `tqs.rsx_grelha` lê o .RSX/.GRE de 6 graus por nó do TQS V26 (modelo VI); os roteiros de
   `tools/bench/` voltam a comparar barra a barra a grelha da EST-OP-TRANS-5.

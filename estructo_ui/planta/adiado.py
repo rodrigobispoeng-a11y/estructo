@@ -288,7 +288,7 @@ class RedesenhoAdiadoMixin:
                 or self.ids_isolados is not None or getattr(self, "_partes", None) is None:
             return False
         entradas = (*diferenca.criados, *diferenca.alterados, *diferenca.apagados)
-        if not entradas or self.ids_dos_cortes() \
+        if not entradas or self.pavimento_ativo is None \
                 or any(e.tipo not in self.TIPOS_EM_DUAS_ETAPAS | self.TIPOS_NA_2A_ETAPA for e in entradas):
             return False
         pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)

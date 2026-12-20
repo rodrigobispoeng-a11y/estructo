@@ -230,6 +230,11 @@ class DesenhoPlantaMixin:
             return
         if self._aplicar_adiado_viga(diferenca):    # IU.F94: propriedades da viga, como o TQS
             return
+        # IU.F141 (19/12/2026, notebook): a planta com cortes (as obras importadas do TQS trazem os rebatidos) também
+        # vai em duas etapas: a 2ª é o redesenho inteiro, que refaz os cortes. Os caminhos curtos que deixam o resto da
+        # planta como está (só desenhos, figuras iguais) continuam sem cortes: o corte lê o modelo e a caixa da planta
+        if self._aplicar_em_duas_etapas(diferenca):         # IU.F105: o elemento já, o resto no quadro seguinte
+            return
         if diferenca is not None and self.edificio is not None and self.pavimento_ativo and not self.ids_dos_cortes():
             entradas = (*diferenca.criados, *diferenca.alterados, *diferenca.apagados)
             # 23/11/2026: carga da laje ou da viga mudou (lançar, mover, editar, apagar): as figuras saem iguais, mas
@@ -238,8 +243,6 @@ class DesenhoPlantaMixin:
                          for e in diferenca.alterados for nome in ("cargas", "cargas_lineares"))
             if entradas and all(e.tipo in self.TIPOS_SO_ANOTACAO for e in entradas) and self._so_desenhos_cabem():
                 self._redesenhar_so_desenhos()
-                return
-            if self._aplicar_em_duas_etapas(diferenca):         # IU.F105: o elemento já, o resto no quadro seguinte
                 return
             if entradas and not cargas and all(e.tipo in self.TIPOS_SO_FIGURAS for e in entradas):
                 figuras = self._figuras_do_pavimento()
@@ -612,7 +615,12 @@ class DesenhoPlantaMixin:
         yield
         self._desenhar_capiteis(fonte)
         yield
-        self._desenhar_cortes(fonte)
+        # IU.F141: os desenhos e os eixos que o redesenho por partes (MS.2) mantém ainda estão na cena aqui; no desenho
+        # inteiro eles só entram depois dos cortes: a caixa dos cortes completos fica sem eles nos dois casos
+        mantidos = [i for seg in desenhos_antigos or () if len(seg) > 3 for i in seg[3] or ()]
+        if eixos_antigos is not None:
+            mantidos += list(eixos_antigos[2])
+        self._desenhar_cortes(fonte, fora_da_caixa=mantidos)
         yield
         antes = list(self.cena.gravados) if getattr(self.cena, "gravados", None) is not None else ()
         partes = yield from self._desenhar_desenhos_em_passos(desenhos_antigos, antes)
@@ -1123,11 +1131,15 @@ class DesenhoPlantaMixin:
     def _texto_no_modelo(self, chave: str) -> bool:
         return self.modelo_vista is None or bool(getattr(self.modelo_vista, chave, True))
 
-    def caixa_do_desenho(self) -> QRectF:
+    def caixa_do_desenho(self, fora=()) -> QRectF:
         """Retângulo (m) do que está desenhado, pela geometria: o contorno dos caminhos sem a largura da caneta
-        cosmética (que o Qt soma em unidades do item) e o retângulo dos textos."""
+        cosmética (que o Qt soma em unidades do item) e o retângulo dos textos. `fora`: itens (e os filhos) que não
+        contam."""
         caixa = QRectF()
+        fora = set(fora)
         for item in self.cena.items():
+            if fora and (item in fora or (item.topLevelItem() in fora)):
+                continue
             # IU.F131: o item que pinta as cubetas juntas fica fora (as cubetas, na cena, já entram pelo caminho)
             if (not item.isVisible() or item.data(1) in ("grip", cubetas_juntas.PAPEL_JUNTAS)
                     or eh_tracos_do_texto(item)):           # IU.F138: o filho que pinta o texto (dentro da caixa dele)
@@ -1141,7 +1153,7 @@ class DesenhoPlantaMixin:
             caixa = caixa.united(r)
         return caixa
 
-    def _desenhar_cortes(self, fonte: QFont) -> None:
+    def _desenhar_cortes(self, fonte: QFont, fora_da_caixa=()) -> None:
         """Cortes da planta (J.1c). Tipo "local": só a seção cheia em cinza sobre a planta, a laje só junto das vigas,
         com o símbolo de interrupção, sem linha nem título. Os outros: linha de corte traço-ponto com o título (letra)
         nas duas pontas e um traço perpendicular para o lado da vista; tipo "completo": a seção inteira do pavimento abaixo da planta, com o
@@ -1167,10 +1179,13 @@ class DesenhoPlantaMixin:
         linha.setCosmetic(True)
         escopo = QPen(QColor(cores["marcador"]), 0.8, Qt.PenStyle.DashLine)
         escopo.setCosmetic(True)
-        caixa = self.caixa_do_desenho()                # a planta, antes dos cortes: os completos vão abaixo dela
         margem = pl.altura_no_modelo(10.0, self.escala_vista)      # 10 mm no papel entre a planta e o corte
         traco = pl.altura_no_modelo(pl.ALTURAS_TEXTO_MM["eixo"], self.escala_vista) * 1.5
-        for corte in list(pav.cortes) + list(self.edificio.cortes):     # linhas, letras e escopos também ficam acima
+        # IU.F141 (19/12/2026): a caixa só posiciona os cortes completos; sem eles (os rebatidos do TQS são locais) a
+        # varredura da cena inteira (~60 ms no LAZER da OBRA-7, a cada redesenho) fica de fora
+        completos = any(c.tipo == "completo" for c in (*pav.cortes, *self.edificio.cortes))
+        caixa = self.caixa_do_desenho(fora_da_caixa) if completos else QRectF()   # a planta, antes dos cortes: os completos abaixo
+        for corte in list(pav.cortes) + list(self.edificio.cortes) if completos else ():   # linhas, letras e escopos
             if corte.tipo == "local":
                 continue
             pontos = [tuple(corte.a), tuple(corte.b)]

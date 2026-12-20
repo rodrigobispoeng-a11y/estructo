@@ -1,4 +1,4 @@
-# 20/12/2026 15h00 UTC — IC.1 inserção por coordenadas no lançamento
+## 20/12/2026 — IC.1 inserção por coordenadas no lançamento
 
 Pedido do Eng. Rodrigo (20/12): conferir que, no lançamento de pilar e viga, dá para digitar as coordenadas antes do
 1º ponto (o pilar preso ao cursor vai para «0,0») e, na viga, clicar o início e digitar o fim.

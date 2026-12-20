@@ -276,9 +276,10 @@ class VistaPlanta(RedesenhoAdiadoMixin, EnchimentosMixin, LinhasTemporariasMixin
         self.eco_entrada = QLabel(self.canvas.viewport())
         self.eco_entrada.setObjectName("plantaEcoEntrada")
         self.eco_entrada.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.eco_entrada.setStyleSheet(f"QLabel#plantaEcoEntrada {{ background: {CORES.fundo_campo};"
-                                       f" color: {CORES.texto}; border: 1px solid {CORES.petroleo};"
-                                       " padding: 2px 6px; }")
+        from estructo_ui.tema.qt import pintar
+        pintar(self.eco_entrada, lambda: f"QLabel#plantaEcoEntrada {{ background: {CORES.fundo_campo};"
+                                         f" color: {CORES.texto}; border: 1px solid {CORES.petroleo};"
+                                         " padding: 2px 6px; }")
         self.eco_entrada.setVisible(False)
         self.entrada.textChanged.connect(self._mostrar_eco_entrada)
         # barra de controle da vista no rodapé (como a do Revit): escala, vizinhos, grade, enquadrar

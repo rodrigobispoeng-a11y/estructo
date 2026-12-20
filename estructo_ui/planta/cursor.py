@@ -690,7 +690,9 @@ class CursorSnapsMixin:
         # IU.F88 (Rodrigo, 14/12/2026 03h46 UTC): no Mover flutuante, como no TQS, sem a linha elástica presa à origem
         # (a cópia idêntica no cursor já mostra o deslocamento)
         # 13/12/2026: a chamada já traz a própria linha
-        if ref is not None and not self.previa_chamada.isVisible() \
+        # 20/12/2026: a nuvem de revisão mostra os próprios arcos até o cursor, sem a diagonal
+        if ref is not None and not self.previa_chamada.isVisible() and not (
+                self.comando == "nuvem" and self.previa_cheia.isVisible()) \
                 and not (self.comando == "mover" and self.mover_flutuante):   # no Mover por dois pontos (F), fica
             linha = QPainterPath()
             linha.moveTo(*ref)

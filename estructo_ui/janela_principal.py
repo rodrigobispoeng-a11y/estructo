@@ -4368,9 +4368,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         return bool(janela.exec())
 
     def exportar_planta_dxf(self, caminho: str | None = None) -> bool:
-        """P.7l1: a planta do pavimento de trabalho em DXF, como sai nas fôrmas (Ctrl+P), com as layers da
-        configuração do DWG do edifício e, se o LAYERST.DAT de fôrmas estiver importado nas Preferências, os nomes e
-        as cores das layers do TQS."""
+        """P.7l1: a planta do pavimento de trabalho em DXF, como sai nas fôrmas (Ctrl+P), nas layers do modelo do
+        escritório (20/12/2026, `layers_escritorio`: nomes, cores, tipos de linha e espessura «Padrão»)."""
         from estructo.desenho import config_dwg as cd
         from estructo.desenho import esquema_plotagem as ep
         from estructo.desenho import planta_dxf as pd
@@ -4393,11 +4392,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             config = cd.padrao()
         tabela = pref.ler_tabelas_camadas(self.configuracoes).get("formas")
         try:
-            _, rel = ex.exportar_planta_formas(planta, caminho, config, tabela)
+            _, rel = ex.exportar_planta_formas(planta, caminho, config, tabela, layers_escritorio=True)
         except (OSError, pd.PlantaDxfInvalida) as erro:
             QMessageBox.critical(self, "Não foi possível exportar", f"{caminho}\n\n{erro}")
             return False
-        origem = "layers do LAYERST.DAT" if tabela is not None else "layers da configuração do DWG"
+        origem = "layers do padrão do escritório"
         self.statusBar().showMessage(f"Planta exportada: {caminho} ({rel.resumo()}, {origem})", 8000)
         return True
 

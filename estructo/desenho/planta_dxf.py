@@ -209,9 +209,11 @@ PADRAO_VIGA_OCULTA = (10.0, 7.0, -3.0)
 
 def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: str = "cm",
            escala: float = 50.0, estilo_cota: EstiloCota | None = None,
-           blocos: bool = True) -> tuple[object, RelatorioPlantaDxf]:
+           blocos: bool = True, layers_escritorio: bool = False) -> tuple[object, RelatorioPlantaDxf]:
     """Grava a planta em DXF (R2018). `escala`: denominador da escala da vista (1:N); `estilo_cota`: o das cotas
-    (DIMENSION); `blocos`: cubetas e EPS como BLOCK + INSERT (como o TQS), senão polilinhas soltas. Devolve
+    (DIMENSION); `blocos`: cubetas e EPS como BLOCK + INSERT (como o TQS), senão polilinhas soltas; `layers_escritorio`
+    (20/12/2026): o arquivo nas layers do modelo do escritório (`layers_escritorio.aplicar`), só no que o usuário
+    recebe: o PDF e a tela leem o DXF com as layers internas. Devolve
     (documento do ezdxf, relatório); com `caminho`, salva nele."""
     import ezdxf
     from ezdxf.enums import TextEntityAlignment
@@ -385,6 +387,9 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
             rel.entidades[e.dxftype()] += 1
             rel.por_layer[nome] += 1
     pecas()                                                       # só arquitetura (ou nada) antes delas
+    if layers_escritorio:
+        from estructo.desenho import layers_escritorio as le
+        le.aplicar(dxf, config)
     if caminho is not None:
         from estructo.desenho import dxf_documento as dx
         dx.gravar_sem_lineweight(dxf, caminho)          # 05/12/2026: espessura pela layer e pelo CTB

@@ -16,9 +16,11 @@ a cena, os modos e a câmera continuam funcionando.
 from __future__ import annotations
 
 import math
+import os
 import time
 
 import numpy as np
+import shiboken6
 
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QGuiApplication
@@ -2417,20 +2419,44 @@ class Vista3D(QWidget):
         self.modeloRecarregado.emit()
         self.desenhar()
 
-    def aplicar(self, diferenca) -> set[str]:
+    def aplicar(self, diferenca, depois_do_quadro=None) -> set[str]:
         """Diferença do domínio (comando, desfazer, refazer): refaz só os elementos afetados.
 
         Escondida (atrás de outra aba, como a do Início com o modelador aberto), a diferença fica guardada e é aplicada,
         na mesma ordem, quando a vista aparece ou alguém pede a cena (`em_dia`): o recorte do 3D que ninguém vê não
         segura a tela a cada comando (11/12/2026, modelador sem travar; antes, mover um pilar da OBRA-7 recortava o
-        edifício duas vezes)."""
+        edifício duas vezes).
+
+        IU.F145 (20/12/2026, comandos ≤ 50 ms com o 3D à vista): `depois_do_quadro` (o `depois_de_pintar` da planta do
+        comando, em duas etapas, IU.F105) guarda a diferença como a da vista escondida e a aplica logo depois do quadro
+        da planta (ou em 200 ms, sem quadro), na mesma ordem. O 3D chega ao mesmo desenho uma volta da tela depois; o
+        quadro do clique não espera o recorte e o desenho do 3D (apagar viga no LAZER da OBRA-7 importada: ~13 + ~25 ms
+        na nuvem)."""
         if self.cena.edificio is None or (diferenca.edificio_id and diferenca.edificio_id != self.cena.edificio.id):
             return set()
         if self.escondida():
             self._difs_escondida.append(diferenca)
             self._suja_escondida = True
             return set()
+        if depois_do_quadro is not None and self.adiar_para_depois_do_quadro:
+            self._difs_escondida.append(diferenca)
+            depois_do_quadro(self._em_dia_depois_do_quadro)
+            QTimer.singleShot(200, self._em_dia_depois_do_quadro)
+            return set()
         return self._aplicar_agora(diferenca)
+
+    # IU.F145: ESTRUCTO_3D_DEPOIS_DO_QUADRO=0 desliga (o 3D se refaz antes do quadro da planta, como antes)
+    adiar_para_depois_do_quadro = os.environ.get("ESTRUCTO_3D_DEPOIS_DO_QUADRO", "1") != "0"
+
+    def _em_dia_depois_do_quadro(self) -> None:
+        """IU.F145: as diferenças guardadas para depois do quadro da planta (a vista que sumiu no meio fica com elas
+        até aparecer, como a escondida)."""
+        if not shiboken6.isValid(self) or not self._difs_escondida:
+            return
+        if self.escondida():
+            self._suja_escondida = True
+            return
+        self.em_dia()
 
     def em_dia(self) -> None:
         """Aplica as diferenças guardadas enquanto escondida (quem vai ler a cena chama antes)."""

@@ -3096,16 +3096,55 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         nº de objetos filhos); a seguinte com a mesma assinatura sai sem varredura. Qualquer referência a mais (um
         atributo, uma lista) muda a contagem e manda para a varredura. A janela guardada num atributo da principal é
         conferida antes, sem varredura; a guardada num objeto congelado (que a varredura não vê) fica, porque a
-        contagem passa das referências achadas."""
-        import gc
-        import sys
-        import types
+        contagem passa das referências achadas.
+        JA.20 (20/12/2026, frente JA): a varredura da 1ª janela livre de cada classe (OBRA-7: ~140 ms na nuvem, o
+        dobro no notebook) travava a tela na hora de fechar a janela. Agora a janela sem assinatura conhecida fica
+        marcada e a varredura roda depois, com o engenheiro parado (`_varrer_janelas_adiadas`); a de assinatura
+        conhecida continua saindo na hora."""
         filhas = self.findChildren(QDialog, options=Qt.FindChildOption.FindDirectChildrenOnly)
-        guardadas_na_janela = None
         # a marca fica no próprio objeto (o id() do Python se repete depois que uma janela é liberada)
         novas = [w for w in filhas if not w.property("iuf22_vista")]
         for w in filhas:
             w.setProperty("iuf22_vista", True)
+        w = None        # noqa: F841 (a variável do laço não pode segurar uma janela: mudaria a contagem de referências)
+        self._liberar_janelas(filhas, novas, varrer=False)
+
+    # JA.20: espera do engenheiro parado antes da varredura adiada (s) e intervalo entre as conferências (ms)
+    CALMA_VARREDURA_S = 0.8
+    INTERVALO_VARREDURA_MS = 400
+
+    def _varrer_janelas_adiadas(self, forcar: bool = False) -> None:
+        """JA.20: varre as janelas fechadas que esperavam a varredura do `gc.get_referrers`, quando o engenheiro está
+        parado há `CALMA_VARREDURA_S` (senão confere de novo depois); `forcar` varre já (testes)."""
+        from estructo import prioridade
+        parado = prioridade.segundos_sem_entrada()
+        if not forcar and parado is not None and parado < self.CALMA_VARREDURA_S:
+            self._agendar_varredura()
+            return
+        filhas = self.findChildren(QDialog, options=Qt.FindChildOption.FindDirectChildrenOnly)
+        novas = [w for w in filhas if w.property("iuf22_adiada")]
+        for w in novas:
+            w.setProperty("iuf22_adiada", False)
+        w = None        # noqa: F841 (idem)
+        self._liberar_janelas(filhas, novas, varrer=True)
+
+    def _agendar_varredura(self) -> None:
+        relogio = getattr(self, "_relogio_varredura", None)
+        if relogio is None:
+            relogio = self._relogio_varredura = QTimer(self)
+            relogio.setSingleShot(True)
+            relogio.timeout.connect(self._varrer_janelas_adiadas)
+        if not relogio.isActive():
+            relogio.start(self.INTERVALO_VARREDURA_MS)
+
+    def _liberar_janelas(self, filhas: list, novas: list, varrer: bool) -> None:
+        """Libera as janelas de `novas` (escondidas e que ninguém guarda); sem `varrer`, a que pediria a varredura do
+        heap fica marcada para `_varrer_janelas_adiadas`. `filhas` e `novas` guardam as janelas: a varredura as
+        desconta (mesmo arranjo de referências nos dois caminhos, para a assinatura valer nos dois)."""
+        import gc
+        import sys
+        import types
+        guardadas_na_janela = None
         for w in novas:
             if w.isVisible() or w.testAttribute(Qt.WidgetAttribute.WA_DeleteOnClose):
                 continue
@@ -3116,6 +3155,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             assinatura = (sys.getrefcount(w), len(w.findChildren(QObject)))
             if _ASSINATURA_LIVRE.get(type(w)) == assinatura:
                 w.deleteLater()
+                continue
+            if not varrer:
+                w.setProperty("iuf22_adiada", True)
+                self._agendar_varredura()
                 continue
             referencias = gc.get_referrers(w)
             # referência que a varredura não vê (objeto congelado pelo `coleta_lixo`): a contagem passa da soma das

@@ -39,7 +39,7 @@ from tests.test_grelha_pavimento import _gerar, _pilar
 
 VAZIOS = ((0.975, 0.975), (1.625, 0.975), (2.925, 0.975), (0.975, 1.625))
 # D-2333: oráculos da faixa de borda medida até a base do vazio (y = 2,2125)
-pytestmark = pytest.mark.usefixtures("faixa_nervurada_na_base_modulo_antes_d2333")
+pytestmark = pytest.mark.usefixtures("celulas_antes_d2414_modulo", "faixa_nervurada_na_base_modulo_antes_d2333")  # D-2414: sem as células
 
 CONTORNO = [(0.0, 0.0), (3.9, 0.0), (3.9, 1.3), (1.7, 1.3), (1.7, 2.6), (0.0, 2.6)]
 

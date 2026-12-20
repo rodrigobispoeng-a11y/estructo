@@ -848,3 +848,21 @@ def linha_na_face_antes_d2304():
     mp = _padrao_antigo("grelha_linha_na_face_viga_sai", 0.0)
     yield
     mp.undo()
+
+
+@pytest.fixture
+def celulas_antes_d2414():
+    """VI.11c2b3 (D-2414, 20/12/2026): os oráculos escritos com a nervurada sem as células sem fôrma na malha (padrão 0
+    da D-1941 até a D-2414) usam esta fixture, sem mudar o oráculo: o padrão de `grelha_nervurada_celulas_tqs` volta a
+    0. A regra tem os próprios testes (test_grelha_nervurada_celulas_tqs_d1941, test_grelha_celula_borda_na_viga_d2414)."""
+    mp = _padrao_antigo("grelha_nervurada_celulas_tqs", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def celulas_antes_d2414_modulo():
+    """O mesmo de `celulas_antes_d2414` para o módulo inteiro (fixtures de módulo que geram a grelha)."""
+    mp = _padrao_antigo("grelha_nervurada_celulas_tqs", 0.0)
+    yield
+    mp.undo()

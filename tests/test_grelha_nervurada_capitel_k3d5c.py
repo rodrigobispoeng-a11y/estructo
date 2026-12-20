@@ -29,7 +29,7 @@ from estructo.cargas import somatorios as som
 from tests.test_grelha_nervurada import _caso
 from tests.test_grelha_pavimento import _no_em, _pontos
 
-pytestmark = pytest.mark.usefixtures("padroes_antes_da_d2240", "nervurada_linhas_no_intereixo")      # D-1079: oráculos com linhas no intereixo
+pytestmark = pytest.mark.usefixtures("celulas_antes_d2414_modulo", "padroes_antes_da_d2240", "nervurada_linhas_no_intereixo")      # D-1079: oráculos com linhas no intereixo
 
 PESO_VAZIO = 25.0 * 0.21 / 6 * (0.60 ** 2 + 4 * 0.58 ** 2 + 0.56 ** 2)          # 1,7668 kN
 

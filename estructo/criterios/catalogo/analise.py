@@ -1283,10 +1283,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("grelha_nervurada_celulas_tqs",
                       "Grelha: na nervurada bidirecional, linha no centro de toda célula sem fôrma (retângulo "
                       "intereixo − nervura, sem torção) e as nervuras com a T, e a linha que cai dentro da largura de "
-                      "uma viga paralela corre por dentro dela, como o TQS (1 = sim; 0 = retângulo maciço nas "
-                      "nervuras, padrão)",
-                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (D-1941, D-2121: .GRE do TQS V26 de obra real, seções TG23/TG25)",
+                      "uma viga paralela corre por dentro dela, como o TQS (1 = sim, padrão; 0 = retângulo maciço nas "
+                      "nervuras)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-1941, D-2121: .GRE do TQS V26 de obra real, seções TG23/TG25; padrão 1 "
+                      "desde a D-2414, com a célula e a faixa de borda como o TQS da obra-padrão)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_laje_no_g7_da_viga",
                       "Grelha: a linha de laje que chega ao pilar a até a distância mínima ao contorno do eixo paralelo "

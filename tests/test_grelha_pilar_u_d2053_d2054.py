@@ -1,9 +1,13 @@
 """VI.10f (OBRA-7, P12 × P13): D-2053 viga que fecha um pilar em U apoia nas duas abas; D-2054 G11 da laje
 nervurada na faixa maciça junto do pilar-parede usa a largura do intereixo."""
+import pytest
+
 from estructo.modelo import Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
 from estructo.modelo.formas_nervura import FormaNervura
 from test_grelha_pavimento import _gerar, _pilar
+
+pytestmark = pytest.mark.usefixtures("celulas_antes_d2414_modulo")   # D-2414: oráculos sem as células sem fôrma
 
 TOL = 1e-9
 

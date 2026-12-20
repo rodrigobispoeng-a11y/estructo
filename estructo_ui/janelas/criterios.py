@@ -475,10 +475,11 @@ class JanelaCriterios(QDialog):
                         valor = cr.ler_valor(d, str(valor or ""))
                     except ValueError:
                         valor = str(valor or "")   # inválido: a validação do projeto acusa e o OK fica desligado
-                c = Criterio(d.chave, valor, escopo,
-                             self._id_do_alvo(escopo, str(linha.get("alvo") or "—"), original))
+                alvo = self._id_do_alvo(escopo, str(linha.get("alvo") or "—"), original)
+                # JA.28: com original, o id vem dele (sem sortear um uuid novo para jogar fora a cada chamada)
+                c = Criterio(d.chave, valor, escopo, alvo) if original is None else \
+                    Criterio(d.chave, valor, escopo, alvo, id=original.id)
                 if original is not None:
-                    c.id = original.id
                     mudou = (original.valor, original.escopo, original.alvo) != (c.valor, c.escopo, c.alvo)
                     c.autor, c.data = (self.autor, self.hoje) if mudou else (original.autor, original.data)
                 else:
@@ -486,14 +487,17 @@ class JanelaCriterios(QDialog):
                 resultado.append(c)
         return resultado + copy.deepcopy(self._ocultos)
 
-    def chaves_alteradas(self) -> set[str]:
-        def assinatura(lista):
-            return sorted((c.chave, c.escopo, c.alvo, repr(c.valor)) for c in lista)
-        novos = self.criterios()
-        chaves = {c.chave for c in novos} | {c.chave for c in self.projeto.criterios}
-        alteradas = {k for k in chaves
-                     if assinatura([c for c in novos if c.chave == k])
-                     != assinatura([c for c in self.projeto.criterios if c.chave == k])}
+    def chaves_alteradas(self, novos: list[Criterio] | None = None) -> set[str]:
+        # JA.28 (20/12/2026): assinaturas agrupadas por chave numa passada (antes, cada chave varria as duas listas
+        # inteiras: quadrático no nº de sobrescritas da obra importada); `novos` evita refazer `criterios()`
+        def assinaturas(lista) -> dict[str, list]:
+            grupos: dict[str, list] = {}
+            for c in lista:
+                grupos.setdefault(c.chave, []).append((c.chave, c.escopo, c.alvo, repr(c.valor)))
+            return {k: sorted(v) for k, v in grupos.items()}
+        novas = assinaturas(self.criterios() if novos is None else novos)
+        antigas = assinaturas(self.projeto.criterios)
+        alteradas = {k for k in novas.keys() | antigas.keys() if novas.get(k) != antigas.get(k)}
         if self.norma.currentText() != self.projeto.norma:
             alteradas |= {d.chave for d in cr.CATALOGO}   # a origem dos padrões muda com a norma
         return alteradas
@@ -505,7 +509,10 @@ class JanelaCriterios(QDialog):
     def _aplicar_filtro(self) -> None:
         modo = self.filtro.currentData()
         termo = self.busca.text().strip().lower() if hasattr(self, "busca") else ""
-        criterios = self.criterios()
+        # JA.28: as chaves com sobrescrita (as linhas das tabelas e as que esta tela não mostra), sem montar a lista
+        # de critérios nem procurar cada chave nela (685 × nº de sobrescritas)
+        com_sobrescrita = ({k for k in cr.POR_CHAVE if self._linhas_de(k)} | {c.chave for c in self._ocultos}
+                           if modo == ALTERADOS else set())
         categoria = self.categoria_atual()
         if categoria == TODAS_CATEGORIAS:
             da_categoria = None
@@ -517,7 +524,7 @@ class JanelaCriterios(QDialog):
             if modo == ASSUNTO:
                 mostrar = d.chave in self._chaves_assunto
             elif modo == ALTERADOS:
-                mostrar = any(c.chave == d.chave for c in criterios)
+                mostrar = d.chave in com_sobrescrita
             else:
                 mostrar = True
             if da_categoria is not None:
@@ -698,7 +705,7 @@ class JanelaCriterios(QDialog):
         # inteiro a cada edição (~0,1–0,2 s na OBRA-7)
         erros = [p.mensagem for p in (*problemas_dos_criterios_pranchas(teste), *problemas_dos_criterios(teste))
                  if p.severidade == ERRO]
-        alteradas = self.chaves_alteradas()
+        alteradas = self.chaves_alteradas(criterios)
         tabelas_validas = all(t.valido() for t in self.tabelas.values())
         self.barra.botao_aplicar.setEnabled(bool(alteradas) and tabelas_validas and not erros)
         if not tabelas_validas:

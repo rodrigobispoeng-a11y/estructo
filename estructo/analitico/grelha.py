@@ -96,7 +96,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
               "grelha_cruzamento_junto_face_todo_pilar", "grelha_cruzamento_na_ponta_do_pilar",
-              "grelha_cruzamento_face_planta_nervurada",
+              "grelha_cruzamento_face_planta_nervurada", "grelha_cruzamento_ponta_nervurada",
               "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_apoio_alem_do_desenho",
               "grelha_laje_cruza_viga_no_pilar", "grelha_malha_dentro_do_pilar", "grelha_laje_corta_canto_pilar",
               "grelha_excentricidade_trechos",
@@ -1374,15 +1374,30 @@ class _Gerador:
         # x = 7,35 pela y = 4,90, 2,5 cm; P8: x = 9,80, 5 cm) guardam o nó
         nervurada = (atravessa and self.pavimento_nervurado()
                      and self.p("grelha_cruzamento_face_planta_nervurada") >= 0.5)
+        # D-2413 (FOR0003M.GRE do TQS V25 do modelo de geometria, Piso 1, L1 nervurada): a faixa maciça y = 0,182 que
+        # atravessa o P3 tem a ponta de 1 cm (11,79 → 11,80) e a nervura x = 11,743, 4,7 cm antes do início da ponta,
+        # passa sem nó por ela; a x = 12,352 (14 cm além da ponta) guarda o nó. Na nervurada (não treliçada) a «Dist
+        # min para intersec prox a ponta de barra» conta do início da ponta plastificada
+        cp_nerv = self.c_ponta_no_pilar() if (
+            nervurada and self._nerv is not None and not self._nerv.get("trelicada")
+            and self.p("grelha_cruzamento_ponta_nervurada") >= 0.5) else 0.0
         for direcao, outra in (("y", "x"), ("x", "y")):
             for c in linhas[direcao]:
                 p0, d = _reta(direcao, c)
                 for poli in centrais:
                     for t0, t1 in _dentro(p0, d, poli, borda=True):
                         if nervurada:
+                            # D-2413: só a linha que ATRAVESSA o pilar (laje dos dois lados); a que só chega à face
+                            # (x = 4,90 no P2 de borda do Piso 2 do EST-CT-D4-P2, D-1087) guarda o nó
+                            cp_aqui = cp_nerv if cp_nerv > 0.0 and all(self._laje_no_ponto(
+                                (p0[0] + t * d[0], p0[1] + t * d[1])) for t in (t0 - 2.0 * dmin, t1 + 2.0 * dmin)) \
+                                else 0.0
                             for c2 in linhas[outra]:
                                 if self.faixa_da_trelicada(outra, c2) and (
                                         t0 - dmin - pg.TOL <= c2 < t0 - pg.TOL or t1 + pg.TOL < c2 <= t1 + dmin + pg.TOL):
+                                    saida |= {(direcao, c, c2), (outra, c2, c)}
+                                elif cp_aqui > 0.0 and (t0 - cp_aqui - dmin - pg.TOL <= c2 < t0 - pg.TOL
+                                                        or t1 + pg.TOL < c2 <= t1 + cp_aqui + dmin + pg.TOL):
                                     saida |= {(direcao, c, c2), (outra, c2, c)}
                             continue
                         if atravessa:

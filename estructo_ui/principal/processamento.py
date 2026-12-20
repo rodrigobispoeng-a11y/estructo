@@ -690,7 +690,7 @@ class ProcessamentoMixin:
         if e is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return
-        JanelaSomatorioCargas(self.projeto, e, self.projeto.perfil_unidades, self).exec()
+        JanelaSomatorioCargas(self.projeto, e, self.projeto.perfil_unidades, self, aos_poucos=True).exec()
 
     def editar_durabilidade(self) -> None:
         if self.projeto is None:

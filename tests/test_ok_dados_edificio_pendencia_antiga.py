@@ -20,6 +20,7 @@ def _janela(qtbot):
 def test_pendencia_antiga_nao_trava_o_ok_da_obra(qtbot):
     j = _janela(qtbot)
     assert not j.barra.botao_aplicar.isEnabled() and j.barra.motivo.text() == "Nada alterado"
+    qtbot.waitUntil(lambda: bool(j.pendencias.text()))       # JA.8d: conferidas logo depois de a janela abrir
     assert "já tinha" in j.pendencias.text() and "P1" in j.pendencias.text()
     qtbot.keyClicks(j.campos_obra["endereco"], "Rua A, 1")
     assert j.barra.botao_aplicar.isEnabled()
@@ -36,3 +37,16 @@ def test_pendencia_nova_continua_travando(qtbot):
     qtbot.keyClicks(j.nome, " ")             # nome em branco: pendência nova
     assert not j.barra.botao_aplicar.isEnabled()
     assert j.pendencias.text().startswith("Pendências: Edifício sem nome.")
+
+
+def test_pendencias_ao_abrir_depois_da_janela_e_antes_de_editar(qtbot):
+    """JA.8d (19/12/2026): a conferência das pendências de quando a janela abre roda logo depois de ela aparecer; uma
+    edição antes disso faz a conferência na hora, com o edifício de antes da edição (a pendência antiga não trava)."""
+    j = _janela(qtbot)
+    assert j.pendencias.text() == "" and j._erros_originais is None
+    qtbot.keyClicks(j.campos_obra["endereco"], "Rua A")      # edita antes da conferência adiada
+    assert j._erros_originais and any("P1" in m for m in j._erros_originais)
+    assert j.barra.botao_aplicar.isEnabled() and "já tinha" in j.pendencias.text()
+    k = _janela(qtbot)
+    qtbot.waitUntil(lambda: k._erros_originais is not None)
+    assert k._erros_originais == j._erros_originais

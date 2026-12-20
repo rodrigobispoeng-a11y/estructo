@@ -20,13 +20,15 @@ sys.path.insert(0, RAIZ); os.chdir(RAIZ)
 os.environ.setdefault("ESTRUCTO_SEM_VIGIA", "1")
 os.environ.setdefault("ESTRUCTO_PREPARO_FOLHAS", "0")
 from PySide6.QtWidgets import QApplication, QDialog, QMenu, QToolButton
-from PySide6.QtCore import QEventLoop, QTimer
+from PySide6.QtCore import QEvent, QEventLoop, QTimer
 app = QApplication.instance() or QApplication([])
 from estructo_ui.tema.qt import aplicar_tema
 aplicar_tema(app, "claro")
 from estructo_ui import prioridade_tela; prioridade_tela.instalar()
 from estructo_ui import coleta_lixo
 coleta_lixo.instalar(app)
+from estructo_ui import pre_carga                 # JA.8f: como o app.py (scipy e VTK numa linha à parte na partida)
+pre_carga.iniciar()
 from estructo.modelo import arquivo
 from estructo_ui.janela_principal import JanelaPrincipal
 
@@ -43,6 +45,9 @@ def bombear(ms=300):
     while time.perf_counter() < fim:
         t = time.perf_counter()
         app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 5)
+        # JA.8e (19/12/2026): o processEvents não apaga os objetos do deleteLater (o laço do app.exec apaga): sem isto
+        # cada janela medida ficava viva e as aberturas seguintes ficavam mais lentas (Critérios: +4 mil widgets cada)
+        app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         maior = max(maior, (time.perf_counter() - t) * 1000)
         time.sleep(0.002)
     return maior

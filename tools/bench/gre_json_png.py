@@ -80,6 +80,9 @@ def desenhar(ents, caixa, saida, largura=1400):
             if ang == 90:
                 rot = camada.rotate(90, expand=True)
                 img.paste(rot, (round(bx - topo), round(by - rot.height)), rot)
+            elif ang == 180:                      # GR.11: o «S1M2» da rígida que volta para o apoio
+                rot = camada.rotate(180, expand=True)
+                img.paste(rot, (round(bx - rot.width), round(by - rot.height + topo)), rot)
             elif ang == 270:
                 rot = camada.rotate(270, expand=True)
                 img.paste(rot, (round(bx + topo - rot.width), round(by)), rot)

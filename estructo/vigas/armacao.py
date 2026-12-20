@@ -1072,6 +1072,12 @@ def _trecho(xs, ys, s_ref: float, limite: float, positivo: bool) -> tuple[float,
     return xa, xb
 
 
+def _al_lados(a_ls: list[float]) -> str:
+    """aℓ (cm) dos dois lados do apoio para a memória: um número se iguais, «esq. / dir.» se não (D-2362)."""
+    e, d = (_n(x * CM, 1) for x in a_ls)
+    return e if e == d else f"{e} (esq.) / {d} (dir.)"
+
+
 def _trecho_negativo_no_apoio(xs, m_min, s_apoio: float) -> tuple[float, float]:
     """Trecho do negativo (cap = 0) em torno do apoio. Sem momento negativo nenhum no apoio (envoltória ≥ 0 ali, só a
     armadura mínima do apoio), o trecho é o próprio apoio e a barra sai com aℓ + ℓb de cada lado, como o negativo
@@ -2114,7 +2120,10 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
         n1 = nb if nb <= 2 else max(2, math.ceil(nb / 2))
         n1 = max(n1, min(nb, ramos_a))                # D-412: os vértices do estribo com as longas
         lados = (vao_do_lado(apoio, False), vao_do_lado(apoio, True))
-        a_ln = max(a_l[v.indice] for v in lados if v is not None)      # o maior aℓ dos vãos vizinhos
+        # VI.11z34 (D-2362): cada lado decalado com o aℓ do próprio vão (18.3.2.3.1: o ponto do diagrama anda o aℓ do
+        # trecho dele), não o maior dos dois vãos (VigaCalc): o lado de cortante menor fica mais curto
+        a_ls = [a_l[v.indice] if v is not None else None for v in lados]
+        a_ls = [x if x is not None else max(y for y in a_ls if y is not None) for x in a_ls]
         trechos = [(n1, 0.0, _trecho_negativo_no_apoio(env.x, env.m_min, sf.s))]
         if nb > n1:
             cap = m_rd * n1 / nb
@@ -2124,7 +2133,7 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
             else:
                 trechos.append((nb - n1, cap, t))
         for qtd, cap, t in trechos:
-            pa, pb = t[0] - a_ln - l_b, t[1] + a_ln + l_b
+            pa, pb = t[0] - a_ls[0] - l_b, t[1] + a_ls[1] + l_b
             ganchos = [0.0, 0.0]
             for lado in (0, 1):
                 if lados[lado] is None:               # lado de fora do apoio extremo: gancho calculado
@@ -2175,7 +2184,7 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
             crit_txt = "Md < 0" if cap == 0.0 else f"|Md| > {_n(cap)} kN·m (capacidade das longas)"
             comprimentos.append((f"{qtd} Ø{_b(phi_v)} superior, {apoio.nome} ({rot})",
                                  f"s = {_n(b.s0, 3)} a {_n(b.s1, 3)} m",
-                                 f"{crit_txt} de {_n(t[0], 3)} a {_n(t[1], 3)} m; + aℓ = {_n(a_ln * CM, 1)} + ℓb = "
+                                 f"{crit_txt} de {_n(t[0], 3)} a {_n(t[1], 3)} m; + aℓ = {_al_lados(a_ls)} + ℓb = "
                                  f"{_n(l_b * CM, 1)} cm"))
         if r.armadura_dupla:
             avisos.append(f"{apoio.nome}: o negativo pede armadura dupla (As′ = {_n(r.as_comp)} cm²); confira se as "

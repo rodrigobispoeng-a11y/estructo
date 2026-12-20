@@ -3346,6 +3346,7 @@ class _Gerador:
                 # 1151 / 304,4 / 14 090 dos nós do meio das faces). Trecho rígido com mola na ponta = a mola levada
                 # ao canto (K_face = Tᵀ·K_meio·T, como no caso de uma barra), então as duas somam no mesmo nó.
                 partes = []
+                medidas = []
                 for t, largura, h in rente:
                     largura = self._largura_g11_faixa_macica(no, a, t, poli, largura)
                     corda = next((t1 for t0, t1 in _dentro(a, t, poli, borda=True) if abs(t0) <= 1e-6), 0.0)
@@ -3356,6 +3357,7 @@ class _Gerador:
                     if not coef:
                         break
                     partes.append(coef)
+                    medidas.append(self._medida_g11)
                 else:
                     soma: dict[tuple[str, str], float] = {}
                     for coef in partes:
@@ -3363,7 +3365,7 @@ class _Gerador:
                             soma[(g1, g2)] = soma.get((g1, g2), 0.0) + k
                     self.vinculos[v.id] = replace(v, restricoes=(False,) * 6, mola_regra=replace(
                         v.mola_regra, coeficientes=tuple((g1, g2, k) for (g1, g2), k in soma.items()),
-                        material_id=self.material))
+                        material_id=self.material, medidas_g11=tuple(medidas)))
                     continue
             if len(achadas) != 1:
                 self.aviso("K3-G11-SEM-REGRA", f"{pilar.nome}: apoio G11 sem uma barra de laje entrando no pilar; "
@@ -3403,7 +3405,8 @@ class _Gerador:
             if coef:
                 self.vinculos[v.id] = replace(v, restricoes=(False,) * 6,
                                               mola_regra=replace(v.mola_regra, coeficientes=coef,
-                                                                 material_id=self.material))
+                                                                 material_id=self.material,
+                                                                 medidas_g11=(self._medida_g11,)))
 
     @staticmethod
     def _canto_reentrante(a, rente) -> bool:
@@ -3595,6 +3598,10 @@ class _Gerador:
         k_t = 4.0 * (d * largura ** 3 / 12.0) * soma / g_rot
         k_n = 4.0 * (largura * d ** 3 / 12.0) * soma / g_rot
         k_z = largura * d / abaixo / g_z
+        # GR.11: as medidas para o «ELA b/d/H/rot/z» do desenho; o TQS escreve o divisor da rotação já dividido pelos
+        # lances somados (GRE0003–GRE0006 da obra-padrão: «/2/4» com lance de cima, «/4/4» na Cobertura)
+        self._medida_g11 = (float(t[0]), float(t[1]), float(largura), float(d), float(abaixo),
+                            g_rot / (2.0 if acima else 1.0), float(g_z))
         c, s_ = t
         rx, ry = d / 2 * c, d / 2 * s_                        # braço da face ao nó do meio
         coef = (("UZ", "UZ", k_z), ("RX", "RX", k_t * c * c + k_n * s_ * s_ + k_z * ry * ry),

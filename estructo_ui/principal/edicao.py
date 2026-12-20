@@ -1307,7 +1307,7 @@ class EdicaoPlantaMixin:
             # 13/12/2026 (Eng. Rodrigo): a contínua segue a última cota feita, pedindo só os próximos pontos
             pav_id, cota_id = getattr(self, "_ultima_cota", ("", ""))
             planta.continuar_cota(cota_id if pav_id == planta.pavimento_ativo else "")
-        self._ultimo_comando = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
+        self._ultimo_comando = {"nivel_laje": "lajes.nivel", "tipo_vazio": "lajes.tipo_vazio", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
                                 "carga_pontual": "modelagem.carga_pontual", "cobertura": "cargas.plano_cobertura",
                                 "impacto_pilar": "cargas.impacto", "empuxo": "cargas.empuxo", "parede_laje": "cargas.parede_laje",
                                 "carga_viga": "cargas.linear_viga", "carga_regiao": "cargas.area_regiao",
@@ -1470,6 +1470,66 @@ class EdicaoPlantaMixin:
         criados = tuple(cm.Entrada(x.id, "Eixo", "", len(e.eixos) + k, x) for k, x in enumerate(eixos))
         return self._executar_dominio(cm.Diferenca(f"Malha de {len(eixos)} eixos", e.id, criados=criados))
 
+    def classificar_vazio(self, planta, ponto) -> bool:
+        """D-2391 (20/12/2026, Eng. Rodrigo): clique num vazio (painel fechado por vigas e sem laje) e escolha o nome
+        (FOSSO DO ELEVADOR, SHAFT, D.E., D.V., SHAFT ELÉTRICA, SHAFT HIDRÁULICA, ou outro digitado), «Não é vazio» (sai
+        sem o X na emissão: contrapiso, piso sobre o solo) ou «Sem tipo» (X sem nome). Ctrl+Z desfaz."""
+        from estructo import planta as pl
+        from estructo_ui.desfazer import AlterarValor
+        pav = next((p for p in planta.edificio.pavimentos if p.id == planta.pavimento_ativo), None)
+        contorno = next((c for c in pl.vazios(planta.figuras) if pl._dentro(tuple(ponto), c)), None)
+        if pav is None or contorno is None:
+            self.statusBar().showMessage("Tipo do vazio: clique dentro de um vazio (painel entre vigas, sem laje)", 5000)
+            return False
+        atual = pl.tipo_do_vazio(contorno, pav.pisos_sobre_solo, pav.tipos_vazios)
+        tipo = self._escolher_tipo_vazio(atual)
+        if tipo is None or tipo == atual:
+            return False
+        novo = pl.classificar_vazio(contorno, pl.centro_do_vazio(contorno), tipo, pav.pisos_sobre_solo,
+                                    pav.tipos_vazios)
+
+        def escrever(valor, pav=pav):
+            pav.pisos_sobre_solo, pav.tipos_vazios = list(valor[0]), list(valor[1])
+            if self.projeto is not None:
+                self.projeto.registrar_alteracao()
+            for p in self._plantas():
+                p.redesenhar()
+        texto = tipo or "sem tipo"
+        self.pilha_desfazer.push(AlterarValor(f"Vazio: {texto}", f"vazios:{pav.id}",
+                                              lambda pav=pav: (list(pav.pisos_sobre_solo), list(pav.tipos_vazios)),
+                                              escrever, novo))
+        self.statusBar().showMessage(f"Vazio marcado: {texto}", 4000)
+        return True
+
+    def _escolher_tipo_vazio(self, atual: str) -> str | None:
+        """O menu do Tipo do vazio no cursor: os nomes do escritório, «Outro nome…», «Não é vazio» e «Sem tipo»."""
+        from PySide6.QtGui import QCursor
+        from PySide6.QtWidgets import QMenu
+        from estructo import planta as pl
+        menu = QMenu(self)
+        acoes = {}
+        for nome in pl.NOMES_VAZIO:
+            a = menu.addAction(nome)
+            a.setCheckable(True)
+            a.setChecked(nome == atual)
+            acoes[a] = nome
+        outro = menu.addAction("Outro nome…")
+        menu.addSeparator()
+        nao = menu.addAction(f"{pl.NAO_E_VAZIO} (sem o X na emissão)")
+        nao.setCheckable(True)
+        nao.setChecked(atual == pl.NAO_E_VAZIO)
+        acoes[nao] = pl.NAO_E_VAZIO
+        sem = menu.addAction("Sem tipo (X sem nome)")
+        acoes[sem] = ""
+        escolha = menu.exec(QCursor.pos())
+        if escolha is None:
+            return None
+        if escolha is outro:
+            texto, ok = QInputDialog.getText(self, "Tipo do vazio", "Nome do vazio:", QLineEdit.EchoMode.Normal,
+                                             atual if atual not in ("", pl.NAO_E_VAZIO) else "")
+            return texto.strip().upper() if ok and texto.strip() else None
+        return acoes.get(escolha)
+
     def _criar_desenho(self, planta, tipo: str, estilo: str, pontos) -> bool:
         from estructo.modelo import DesenhoPlanta
         from estructo.modelo import comandos as cm
@@ -1479,6 +1539,8 @@ class EdicaoPlantaMixin:
             return self.comandos_modelador.pedido(planta, tipo, estilo, pontos)
         if tipo == "Detalhe":                                    # J.20: o detalhe típico escolhido na janela
             return self._inserir_detalhe(planta, tuple(pontos[0]))
+        if tipo == "TipoVazio" and e is not None:                # D-2391: nome do vazio ou «Não é vazio»
+            return self.classificar_vazio(planta, tuple(pontos[0]))
         if tipo == "NivelLaje" and e is not None:                # marca de nível da laje (10/11/2026)
             return self.adicionar_marca_nivel(planta, tuple(pontos[0]))
         if tipo == "FuroViga" and e is not None:                 # J.3b

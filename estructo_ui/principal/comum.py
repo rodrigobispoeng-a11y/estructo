@@ -27,6 +27,7 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                      "eixo_vertical": ("Eixo vertical", "clique o início e o fim do eixo: o fim fica no mesmo "
                                        "alinhamento (o nome segue o último)"),
                      "nivel_laje": ("Nível da laje", "clique dentro da laje onde vai a marca de nível"),
+                     "tipo_vazio": ("Tipo do vazio", "clique dentro do vazio e escolha o nome (fosso do elevador, shaft, D.E....) ou «Não é vazio» (sai sem o X na emissão)"),
                      "furo_viga": ("Furo em viga", "clique na viga, no centro do furo"),
                      # fatia 1 da frente de cargas (22/11/2026, D-461)
                      "carga_pontual": ("Carga pontual", "clique no ponto da carga (pilar, viga ou laje); a janela pede "

@@ -20,6 +20,9 @@ from functools import lru_cache
 from pathlib import Path
 
 ARQUIVO = Path(__file__).parent / "dados" / "layers-escritorio.json"
+# 20/12/2026 (Eng. Rodrigo, «faça o mesmo para as layers de fundações, vigas, pilares, lajes», com as pranchas 004, 007,
+# 015, 025, 026 e a de sapatas): as 83 layers das pranchas de armação do escritório, iguais nas seis
+ARQUIVOS = {"formas": ARQUIVO, "armaduras": Path(__file__).parent / "dados" / "layers-escritorio-armaduras.json"}
 FORMATO = "estructo-layers-escritorio"
 ESPESSURA_PADRAO = -3            # lineweight «Padrão» (DEFAULT) do DWG: a pena vem da CTB
 SEM_LAYER = ("0", "DEFPOINTS")
@@ -57,11 +60,13 @@ class Modelo:
         return self.partes.get(objeto, {}).get(parte)
 
 
-@lru_cache(maxsize=1)
-def modelo() -> Modelo:
-    dados = json.loads(ARQUIVO.read_text(encoding="utf-8"))
+@lru_cache(maxsize=2)
+def modelo(tipo: str = "formas") -> Modelo:
+    """O modelo de layers do escritório: «formas» (plantas) ou «armaduras» (pranchas de armação)."""
+    arquivo = ARQUIVOS[tipo]
+    dados = json.loads(arquivo.read_text(encoding="utf-8"))
     if dados.get("formato") != FORMATO:
-        raise ValueError(f"{ARQUIVO.name}: formato {dados.get('formato')!r} (esperado {FORMATO!r})")
+        raise ValueError(f"{arquivo.name}: formato {dados.get('formato')!r} (esperado {FORMATO!r})")
     layers = [LayerModelo(l["nome"], int(l["cor"]), l.get("tipo_linha", "CONTINUOUS"),
                           int(l.get("espessura", ESPESSURA_PADRAO)), l.get("cor_verdadeira"),
                           bool(l.get("plotavel", True)), bool(l.get("congelada", False)),
@@ -121,6 +126,21 @@ def _garantir_tipo_linha(dxf, nome: str, m: Modelo) -> str:
     return nome
 
 
+# LY.3 (20/12/2026): no modelo do escritório (desenho em cm, 1:50) o $LTSCALE é 5 (escala/10) e os tipos de linha são os
+# do TQS (ESTILO_TQS_0004 2,0 = 0,5 −0,4 0,1 −0,4 0,1 −0,5); a planta do Estructo grava escala/1 (50 em cm) com os
+# padrões em mm de papel (eixo 20,32). No arquivo entregue ficam os do modelo: os padrões dele e o $LTSCALE na mesma
+# razão (÷ 10), para o CAD mostrar o traço como o arquivo do escritório
+RAZAO_LTSCALE_MODELO = 0.1
+
+
+def _tipos_de_linha_do_modelo(dxf, m: Modelo) -> None:
+    for nome, (descricao, padrao) in m.tipos_linha.items():
+        if nome in dxf.linetypes:
+            dxf.linetypes.remove(nome)
+        dxf.linetypes.add(nome, pattern=list(padrao), description=descricao)
+    dxf.header["$LTSCALE"] = float(dxf.header.get("$LTSCALE", 1.0)) * RAZAO_LTSCALE_MODELO
+
+
 def _entidades(dxf):
     for bloco in dxf.blocks:            # o espaço do modelo, o do papel e os blocos (EPS, cubetas)
         yield from bloco
@@ -132,6 +152,7 @@ def aplicar(dxf, config=None, m: Modelo | None = None) -> dict[str, int]:
     do modelo, na ordem dele (as 78, usadas ou não); layer interna sem correspondência fica como estava. Devolve
     layer do modelo → entidades que foram para ela."""
     m = m or modelo()
+    _tipos_de_linha_do_modelo(dxf, m)
     mapa = mapa_de_layers(config, m)
     contagem: dict[str, int] = {}
     restantes: set[str] = set()
@@ -193,6 +214,26 @@ def _tabela_do_modelo(dxf, m: Modelo, restantes: set[str]) -> None:
             camada = dxf.layers.add(nome, color=abs(cor) or 7,
                                     linetype=tipo if tipo in dxf.linetypes else "CONTINUOUS")
             camada.dxf.lineweight = peso
+
+
+def aplicar_tabela(dxf, tipo: str = "armaduras") -> None:
+    """Só a tabela de layers do modelo (as entidades ficam nas layers em que estão): a das pranchas de armação, cujas
+    entidades já saem nas layers do escritório (TEXTARM, FERRO, FERROLONG, LINHACOTA, INDICACAO, TITULOS, HACHURA,
+    22). As layers do modelo vêm na ordem dele, com cor, tipo de linha e espessura «Padrão»; as que o desenho usa e o
+    modelo não tem (carimbo do template, ESTRIBOGAB...) ficam depois, como estavam."""
+    m = modelo(tipo)
+    nomes = {l.nome.upper() for l in m.layers}
+    usadas = {e.dxf.layer for e in _entidades(dxf) if e.dxf.hasattr("layer")}
+    _tabela_do_modelo(dxf, m, {n for n in usadas if n.upper() not in nomes})
+
+
+def aplicar_tabela_no_arquivo(caminho, tipo: str = "armaduras") -> None:
+    """Lê o DXF gravado, põe a tabela de layers do modelo e grava por cima (o documento em memória, que o PDF lê, não
+    muda)."""
+    import ezdxf
+    dxf = ezdxf.readfile(str(caminho))
+    aplicar_tabela(dxf, tipo)
+    dxf.saveas(str(caminho))
 
 
 def aplicar_no_arquivo(caminho, config=None) -> dict[str, int]:

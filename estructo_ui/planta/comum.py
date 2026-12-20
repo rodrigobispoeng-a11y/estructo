@@ -45,6 +45,7 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
                      # pedido de 11/11/2026 09h04: três tipos de eixo; o estilo é a orientação
                      "eixo_horizontal": ("Eixo", "Horizontal", 2), "eixo_vertical": ("Eixo", "Vertical", 2),
                      "nivel_laje": ("NivelLaje", "", 1),       # 10/11/2026: marca de nível da laje no clique
+                     "tipo_vazio": ("TipoVazio", "", 1),       # D-2391: clique no vazio e escolha o nome
                      # pedidos de 10/11/2026 04h59 a 05h01
                      "titulo_planta": ("Título", "planta", 1), "nuvem": ("Nuvem", "planta", 2),
                      "chamada": ("Chamada", "planta", 2), "tag": ("Tag", "planta", 2),

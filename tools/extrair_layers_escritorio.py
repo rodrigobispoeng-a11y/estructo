@@ -4,7 +4,8 @@ layers como padrão»). Lê só a tabela de layers e os tipos de linha (nome, co
 plotável, congelada, desligada); o desenho do modelo não vai para o repositório. A correspondência parte → layer
 (`partes`) e os apelidos são mantidos do arquivo atual.
 
-Uso: python tools/extrair_layers_escritorio.py MODELO.dxf
+Uso: python tools/extrair_layers_escritorio.py MODELO.dxf [formas|armaduras]
+(armaduras: o modelo das pranchas de armação, 004/007/015/025/026 do escritório → layers-escritorio-armaduras.json)
 """
 from __future__ import annotations
 
@@ -14,7 +15,8 @@ from pathlib import Path
 
 import ezdxf
 
-DESTINO = Path(__file__).resolve().parents[1] / "estructo" / "desenho" / "dados" / "layers-escritorio.json"
+DADOS = Path(__file__).resolve().parents[1] / "estructo" / "desenho" / "dados"
+DESTINOS = {"formas": DADOS / "layers-escritorio.json", "armaduras": DADOS / "layers-escritorio-armaduras.json"}
 
 
 def extrair(caminho: str) -> dict:
@@ -22,7 +24,7 @@ def extrair(caminho: str) -> dict:
     layers = []
     for l in doc.layers:
         d = {"nome": l.dxf.name, "cor": abs(int(l.dxf.color)), "tipo_linha": l.dxf.get("linetype", "CONTINUOUS"),
-             "espessura": int(l.dxf.get("lineweight", -3))}
+             "espessura": int(l.dxf.get("lineweight", -3))}       # R12 não tem lineweight: «Padrão»
         if l.dxf.hasattr("true_color"):
             d["cor_verdadeira"] = int(l.dxf.true_color)
         if not l.dxf.get("plot", 1):
@@ -46,6 +48,7 @@ def extrair(caminho: str) -> dict:
 
 def main() -> None:
     novo = extrair(sys.argv[1])
+    DESTINO = DESTINOS[sys.argv[2] if len(sys.argv) > 2 else "formas"]
     atual = json.loads(DESTINO.read_text(encoding="utf-8")) if DESTINO.exists() else {}
     for chave in ("formato", "versao", "descricao", "partes", "apelidos"):
         if chave in atual:

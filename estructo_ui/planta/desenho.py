@@ -1450,9 +1450,19 @@ class DesenhoPlantaMixin:
         vai antes da primeira cota mantida)."""
         self.vazios = pl.vazios_da_plotagem(self.figuras) if self.modo_plotagem else pl.vazios(self.figuras)
         pav = next((p for p in getattr(self.edificio, "pavimentos", ()) if p.id == self.pavimento_ativo), None)
-        com_x = [c for c in pl.vazios_com_x(self.figuras, getattr(pav, "pisos_sobre_solo", ())) if c in self.vazios]
+        pisos, tipos = getattr(pav, "pisos_sobre_solo", ()), getattr(pav, "tipos_vazios", ())
+        # D-2391 (20/12/2026, Eng. Rodrigo: «só na emissão isso deverá ser representado dessa forma»): o vazio marcado
+        # «Não é vazio» (piso sobre o solo, contrapiso) perde o X só na emissão e no Ctrl+P; no modelador continua com
+        # o X e o aviso «NÃO É VAZIO», para se ver o que foi marcado
+        emissao = self.modo_plotagem or getattr(self, "na_emissao", False)
+        com_x = [c for c in (pl.vazios_com_x(self.figuras, pisos) if emissao else self.vazios) if c in self.vazios]
+        nomes = []
+        for c in com_x:
+            tipo = pl.tipo_do_vazio(c, pisos, tipos)
+            nomes.append("" if tipo == pl.NAO_E_VAZIO and emissao else tipo)
         # a união das faces uma vez para todos (fluidez, 11/12/2026); MS.2: o X guardado pelo valor
-        todas = [tuple(tuple(d) for d in diagonais) for diagonais in pl.diagonais_dos_vazios(com_x, self.figuras)]
+        todas = [(tuple(tuple(d) for d in diagonais), nome)
+                 for diagonais, nome in zip(pl.diagonais_dos_vazios(com_x, self.figuras), nomes)]
         cena = self.cena
         gravados = getattr(cena, "gravados", None)
         # IU.F98 (14/12/2026): X por X. Mover ou apagar uma viga refazia os 28 X do OBRA-7 TÉRREO (todos ou nenhum):
@@ -1494,12 +1504,18 @@ class DesenhoPlantaMixin:
         itens = []
         for i, (diagonais, item) in enumerate(plano):
             if item is None:
+                segmentos, nome = diagonais
                 caminho = QPainterPath()
-                for a, b in diagonais:
+                quadro = self._nome_do_vazio(segmentos, nome) if nome else None
+                if quadro is not None:
+                    segmentos = pl.x_fora_do_quadro(segmentos, quadro[1])      # o X interrompe no quadro do nome
+                for a, b in segmentos:
                     caminho.moveTo(*a)
                     caminho.lineTo(*b)
                 item = QGraphicsPathItem(caminho)
                 item.setPen(caneta)
+                if quadro is not None:
+                    quadro[0].setParentItem(item)
                 item.setZValue(Z["Laje"] + 0.5)
                 item.setData(1, "vazio")
                 cena.addItem(item)
@@ -1511,6 +1527,48 @@ class DesenhoPlantaMixin:
             self._vazios_da_cena = (todas, itens)
         else:
             self._vazios_da_cena = None
+
+    def _nome_do_vazio(self, segmentos, nome: str):
+        """D-2391: o nome do vazio (FOSSO DO / ELEVADOR, SHAFT, D.E....) no centro do vão livre, em maiúsculas, dentro de
+        um quadro (exemplo do escritório, 20/12/2026); devolve (item, caixa do quadro em m) ou None. O «Não é vazio» só
+        aparece no modelador, em cinza."""
+        pontos = [q for s in segmentos for q in s]
+        if len(pontos) < 2:
+            return None
+        xs, ys = [q[0] for q in pontos], [q[1] for q in pontos]
+        # o centro do vão: o encontro das diagonais (o vão livre é a caixa dos cantos)
+        cantos = [(min(xs), min(ys)), (max(xs), min(ys)), (max(xs), max(ys)), (min(xs), max(ys))]
+        cx, cy = pl.centro_do_vazio(cantos)
+        fonte = QFont(self._fonte_base())
+        linhas = pl.linhas_do_nome(nome)
+        grupo = QGraphicsPathItem()
+        grupo.setData(1, "vazio_nome")
+        cor = QColor("#808080" if nome == pl.NAO_E_VAZIO else self.cores["texto"])
+        textos, largura, altura = [], 0.0, 0.0
+        for linha in linhas:
+            t = TextoCad(linha, grupo)
+            t.setFont(fonte)
+            t.setBrush(cor)
+            t.setData(1, "vazio_nome")
+            r = t.boundingRect()
+            textos.append((t, r.width(), r.height()))
+            largura, altura = max(largura, r.width()), altura + r.height()
+        folga = QFontMetricsF(fonte).capHeight() * 0.6
+        y = -altura / 2
+        for t, lt, at in textos:
+            t.setPos(-lt / 2, y)
+            y += at
+        moldura = QPainterPath()
+        moldura.addRect(QRectF(-largura / 2 - folga, -altura / 2 - folga / 2, largura + 2 * folga, altura + folga))
+        grupo.setPath(moldura)
+        caneta = QPen(cor, 0.8)
+        caneta.setCosmetic(True)
+        grupo.setPen(caneta)
+        k = self._anotacao(grupo, pl.ALTURA_TEXTO_MM, fonte)
+        grupo.setPos(cx, cy)
+        grupo.setZValue(Z_ROTULO - 0.6)
+        mx, my = (largura / 2 + folga) * k, (altura / 2 + folga / 2) * k
+        return grupo, (cx - mx, cy - my, cx + mx, cy + my)
 
     def _desenhar_capiteis(self, fonte: QFont) -> None:
         """P.17g (pedido de 21/11/2026, D-392 item 11): o capitel da nervurada com o contorno e a altura ("CAPITEL

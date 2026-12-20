@@ -2538,12 +2538,34 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
     refeitas = refeitas_de(perto)
     mudaram = [c for v in perto if refeitas.get(v) != velho.figuras.get(v) for c in locais.get(v, (caixas[v],))]
     precisam = {vid for vid in encostam if any(_caixas_cruzam(caixas[vid], b, folga) for b in mudaram)}
+    # IU.F155 (20/12/2026): a viga com só pontos mexidos pode mudar o contorno também longe dos trechos mexidos: o grip
+    # que estica a V25 inclinada da OBRA-1 (TÉRREO) na mesma reta refaz a direção do trecho, e o canto da outra ponta,
+    # arredondado a 6 casas, passou de −6,105711 para −6,10571; a V13, que encosta nesse canto e não chegava aos
+    # trechos mexidos, ficava com as faces vistas da vez anterior (a conta inteira dava a nova). Os vértices do contorno
+    # que mudaram (os de antes e os de agora) também entram como mudados, e as vigas que chegam a eles, de perto ou não,
+    # vão para a 2ª passada
+    cantos = [c for v in perto if v in locais and refeitas.get(v) != velho.figuras.get(v)
+              for c in _vertices_mudados(velho.figuras.get(v), refeitas.get(v))]
+    if cantos:
+        mudaram += cantos
+        precisam |= {vid for vid, c in caixas.items() if vid not in perto
+                     and any(_caixas_cruzam(c, b, folga) for b in cantos)}
     refazer = perto
     if precisam:                # cada uma com a volta de vizinhas dela, como as de perto: a conta é a mesma
         segunda = refeitas_de(precisam, perto)
         refeitas.update((vid, segunda[vid]) for vid in precisam if vid in segunda)
         refazer = perto | precisam
     return _montar_vigas(pavimento, velho, refazer, refeitas)
+
+
+def _vertices_mudados(antiga, nova) -> list:
+    """IU.F155: as caixas (um ponto só) dos vértices do contorno que estão numa das figuras e não na outra; sem uma
+    delas, nada (a viga nova ou apagada já entra inteira pela caixa dela)."""
+    if antiga is None or nova is None or antiga.contornos == nova.contornos:
+        return []
+    va = {q for anel in antiga.contornos for q in anel}
+    vn = {q for anel in nova.contornos for q in anel}
+    return [(x, y, x, y) for x, y in va ^ vn]
 
 
 _FOLGA_FACES_RENTES = 0.01      # m: a `folga` de `_faces_rentes_a_laje` (o ponto de prova fora da face da viga)
@@ -2672,6 +2694,12 @@ def _pedacos_do_lado(a0, a1, n0, n1) -> list:
     la, ln = math.hypot(dx, dy), math.hypot(ex, ey)
     inteiro = [[a0, a1, n0, n1]]
     if la < 1e-9 or ln < 1e-9:
+        return inteiro
+    # IU.F155 (20/12/2026): só o lado na horizontal ou na vertical, antes e depois, fica com a direção exata ao
+    # esticar ou encurtar. No inclinado, a direção refeita com o comprimento novo muda no último algarismo, e o que se lê
+    # dela longe da ponta mexida muda junto (OBRA-2 COBERTURA: o grip na V111 inclinada mudou o ângulo do apoio dela na
+    # V143, 1,123302714075443 × …4153, a 6 m da ponta; OBRA-1 TÉRREO: o canto da outra ponta da V25): o lado inteiro
+    if not ((dx == 0.0 and ex == 0.0) or (dy == 0.0 and ey == 0.0)):
         return inteiro
     ux, uy = dx / la, dy / la
     tol = 1e-9 * max(1.0, la, ln)

@@ -1133,6 +1133,16 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", True, 0.0, 0.0, "adimensional",
                       "critério de modelo (D-2332; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
                       tipo="sim/não"),
+    # VI.11c2f (D-2412, 20/12/2026): com o fator único da D-2332 as vigotas da L1/L2 do Piso 2 da obra-padrão levam 1,2 %
+    # menos que a sonda do TQS V25 (D-2361: vigota 1,0411 e 1,0422 · p·b); bordas a 1,01·p·b e vigotas com o resto de
+    # 1,01·p·A dão 1,0419 e 1,0443
+    DefinicaoCriterio("cargas_trelicada_bordas_tqs",
+                      "Carga da laje treliçada na grelha: faixas, nervuras de borda e travamentos com 1,01 × p × b e as "
+                      "vigotas com o resto de 1,01 × p × área da laje (sim, como a sonda do TQS; não, o fator único "
+                      "da laje em todas as barras)",
+                      "Modelo de grelha", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2412; sonda da D-2361 no TQS V25)", ("escritório", "edifício"), _GRELHA,
+                      tipo="sim/não"),
     # VI.11z21 (D-2353, 16/12/2026): o TQS V26 grava as cargas distribuídas da grelha no FOR*M.GRE com 3 casas em tf/m,
     # por barra e por caso, e resolve com esses números (obra-padrão, Tipo: Σ do caso 1 153,185 tf × soma dos casos 2 a 4
     # 152,756 tf). Desligado: na obra-padrão (placar 53) fecha reações e esforços das vigas, mas os momentos de pilar
@@ -1345,6 +1355,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "cargas_viga_sem_carga_no_rigido": ("Análise", "Vigas"),
     "cargas_laje_pela_malha": ("Análise", "Lajes"),
     "cargas_trelicada_pela_malha": ("Análise", "Lajes"),
+    "cargas_trelicada_bordas_tqs": ("Análise", "Lajes"),
     "grelha_carga_laje_area_sem_pilares": ("Análise", "Lajes"),
     "grelha_cargas_tres_casas_tqs": ("Análise", "Lajes"),
     "cargas_viga_pp_pela_secao": ("Análise", "Vigas"),

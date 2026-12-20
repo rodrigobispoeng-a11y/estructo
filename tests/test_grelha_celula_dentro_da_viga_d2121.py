@@ -96,7 +96,7 @@ def test_carga_total_nao_muda():
 
 
 @pytest.fixture(scope="module")
-def com_p7():
+def com_p7(malha_no_pilar_antes_d2367_modulo):
     return {ligado: _gerar(*_caso(ligado, p7=True)) for ligado in (False, True)}
 
 

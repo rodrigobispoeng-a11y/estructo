@@ -4,7 +4,8 @@ estilos de plotagem 1,6–1,9 → 0,6–0,9 s até a 1ª pintura).
 
 Oráculos (comportamento, sem número de tempo):
 - Central de critérios: os cartões além dos imediatos só entram depois da 1ª pintura do painel; ler `linhas` continua
-  montando todos na hora (os mesmos de antes).
+  montando todos na hora (os mesmos de antes). Desde o JA.11 (20/12/2026) os seguintes só entram com a rolagem
+  chegando perto do fim (`test_criterios_cartoes_ja11.py`): aqui o painel fica do tamanho do conteúdo inteiro.
 - A janela de critérios fechada não fica viva como filha da principal.
 - Estilos de plotagem: a tabela se monta uma vez na abertura; trocar de estilo reaproveita as caixas e mostra os
   valores do estilo novo, iguais aos de uma janela aberta direto nele."""
@@ -27,6 +28,7 @@ def test_cartoes_restantes_so_depois_da_primeira_pintura(qtbot):
     for _ in range(30):
         QApplication.processEvents()
     assert painel._pendentes                                # janela não mostrada: nada entrou
+    j.resize(900, 30000)                                    # JA.11: a área visível cabe todos os cartões
     j.show()
     qtbot.waitUntil(lambda: painel._pintado and not painel._pendentes, timeout=10000)
     j2 = JanelaCriterios(_projeto())                        # oráculo: ler `linhas` monta tudo na hora

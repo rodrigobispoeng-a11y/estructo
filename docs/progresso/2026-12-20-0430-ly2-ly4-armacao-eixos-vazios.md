@@ -1,4 +1,4 @@
-# 20/12/2026 04h30 UTC — LY.2 a LY.4: layers das pranchas de armação, eixos no PDF e X dos vazios
+## 20/12/2026 — LY.2 a LY.4: layers das pranchas de armação, eixos no PDF e X dos vazios
 
 Pedidos do Eng. Rodrigo na thread «Ajustar o formato de exportação das plantas» (20/12, 03h15–03h51 UTC).
 

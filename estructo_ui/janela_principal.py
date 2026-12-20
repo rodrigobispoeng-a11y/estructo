@@ -5126,8 +5126,6 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """(viga do modelo para a calculadora, contexto da passiva) da viga protendida escolhida na planta, já
         processada no global (processa as vigas se preciso); None sem viga protendida escolhida."""
         from estructo.modelo import elementos as el
-        from estructo.protensao import vpro
-        from estructo.vigas import processamento as pv
         e = self._edificio_de_trabalho()
         pav = next((p for p in e.pavimentos if p.id == self.pavimento_atual), None) if e is not None else None
         if pav is None:
@@ -5137,6 +5135,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         viga = next((v for v in pav.vigas if v.id in ids and el.viga_protendida(v)), None)
         if viga is None:
             return None
+        # JA.19 (20/12/2026): o processamento das vigas e o V-PRO só com uma viga protendida escolhida (a 1ª abertura
+        # da viga avulsa importava o processamento inteiro das vigas, ~0,16 s na nuvem, sem usar)
+        from estructo.protensao import vpro
+        from estructo.vigas import processamento as pv
         proc = self.processamentos_vigas.get(pav.id) or self.dimensionar_vigas(mostrar=False)
         vp = proc.vigas.get(viga.id) if proc is not None else None
         if vp is None or getattr(vp, "protensao", None) is None:

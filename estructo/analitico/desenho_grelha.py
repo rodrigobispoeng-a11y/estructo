@@ -177,6 +177,15 @@ def numero(v: float, casas: int = 3) -> str:
     return ("-" if v < 0 else "") + s
 
 
+def numero_carga(v: float) -> str:
+    """O valor da carga da viga como o TQS escreve o rótulo: sempre duas casas, sem o zero antes da vírgula («.50(3)»,
+    «.30», «1.95(3)» nos GRE0003–GRE0005 da obra-padrão; GR.12)."""
+    s = f"{abs(v):.2f}"
+    if s.startswith("0."):
+        s = s[1:]
+    return ("-" if v < 0 and s != ".00" else "") + s
+
+
 def texto_da_barra(b: float, h: float, cargas: list[float], divisor_flexao: float = 1.0,
                    divisor_torcao: float = 100.0) -> str:
     """O identificador da barra de laje: «b/h[I d]c q1[a2c q2]…[T t]» (manual do Grelha-TQS, «Convenções»). `cargas`
@@ -435,12 +444,18 @@ def _numerar_secoes_de_viga(snap: ct.AnalysisSnapshot, nomes_vigas: dict | None 
     return saida
 
 
-def _cadeias(barras: list, nos: dict, chave) -> list[list[tuple[str, str]]]:
-    """Barras seguidas, alinhadas e com a mesma `chave(barra)` numa cadeia só: lista de (nó, nó) na ordem."""
+def _cadeias(barras: list, nos: dict, chave, partir_nos_de_encontro: bool = False,
+             partir_em: set | frozenset = frozenset()) -> list[list[tuple[str, str]]]:
+    """Barras seguidas, alinhadas e com a mesma `chave(barra)` numa cadeia só: lista de (nó, nó) na ordem.
+    `partir_nos_de_encontro` (GR.12, vigas): a cadeia também para no nó em que chega outra barra do conjunto (o
+    encontro com outra viga), como o TQS, que desenha e rotula cada trecho da viga entre os encontros (GRE0005 da
+    obra-padrão: a V1 em y = 0 em dois trechos, 5–7,5 e 7,5–10, onde a V9 chega)."""
     por_no: dict[str, list] = defaultdict(list)
     for b in barras:
         por_no[b.no_i].append(b)
         por_no[b.no_j].append(b)
+    encontros = {no for no, lista in por_no.items() if len(lista) > 2} if partir_nos_de_encontro else set()
+    encontros |= set(partir_em)
 
     def direcao(b, de):
         a, c = (b.no_i, b.no_j) if de == b.no_i else (b.no_j, b.no_i)
@@ -450,6 +465,8 @@ def _cadeias(barras: list, nos: dict, chave) -> list[list[tuple[str, str]]]:
 
     def seguinte(b, no):
         """A barra que continua `b` além de `no`: mesma chave, alinhada e única."""
+        if no in encontros:
+            return None
         d = direcao(b, no)                         # de `no` para dentro de b
         k = chave(b)
         candidatas = [o for o in por_no[no] if o is not b and chave(o) == k
@@ -653,7 +670,10 @@ def montar(snap: ct.AnalysisSnapshot, pilares: list | None = None, apoios_laje: 
     nos_inclinada = {no for b in lajes if _da_inclinada(b, lajes_inclinadas) for no in (b.no_i, b.no_j)}
     # vigas: uma linha por cadeia de mesma seção e mesma carga, no nível da seção
     cadeias_viga = []
-    for cadeia in _cadeias(vigas, nos, lambda b: (num_secao[b.id], q(b))):
+    # GR.12: também para nos nós de apoio e de barra rígida (a V5 da obra-padrão parte no P16 em x = 7,5, como o TQS)
+    nos_de_apoio = {v.no for v in snap.vinculos} | {no for b in rigidas for no in (b.no_i, b.no_j)}
+    for cadeia in _cadeias(vigas, nos, lambda b: (num_secao[b.id], q(b)), partir_nos_de_encontro=True,
+                           partir_em=nos_de_apoio):
         a, b = _legivel(nos[cadeia[0][0]], nos[cadeia[-1][1]])
         primeira = _barra_entre(por_id, vigas, cadeia[0])
         d.linhas.append(Linha(nivel_da_secao(num_secao[primeira.id]), a, b))
@@ -679,14 +699,14 @@ def montar(snap: ct.AnalysisSnapshot, pilares: list | None = None, apoios_laje: 
             if abs(valores[k]) <= 5e-4:
                 continue
             slot = max([proximo[i] for i in sobre[t]] + [proximo_trecho[t]])
-            _rotulo_de_carga(d, a, b, numero(valores[k], 2) + sufixo, slot, chamada=True)
+            _rotulo_de_carga(d, a, b, numero_carga(valores[k]) + sufixo, slot, chamada=True)
             proximo_trecho[t] = slot + 1
             for i in sobre[t]:
                 proximo[i] = slot + 1
         for i, (a, b, valores) in enumerate(cadeias_viga):
             if abs(valores[k]) <= 5e-4:
                 continue
-            _rotulo_de_carga(d, a, b, numero(valores[k], 2) + sufixo, proximo[i])
+            _rotulo_de_carga(d, a, b, numero_carga(valores[k]) + sufixo, proximo[i])
             proximo[i] += 1
 
     # GR.3: cargas concentradas (o «CE» do GRE0003.DWG): bloco $CE (3 círculos de raio .1/.25/.5 com escala (.05;

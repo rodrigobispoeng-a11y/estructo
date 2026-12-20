@@ -168,7 +168,7 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
         obstaculos = list(volumes["Obstaculos"].values())
         # JA.2 (15/12/2026): os vazios livres da nervurada uma vez por laje (antes, duas: o volume e a lista)
         livres: list = []
-        vazios = _vazios(r, s, obstaculos, livres) if r.tipo == "Nervurada" else \
+        vazios = _vazios(r, s, obstaculos, livres, memo) if r.tipo == "Nervurada" else \
             _vazios_trelicada(r, s, obstaculos) if r.tipo == "Treliçada" else None
         if vazios is not None:
             v_vazio, n = vazios
@@ -364,7 +364,8 @@ def _escadas(pav, pavimento_id: str, ocorrencia: int, gama: float, s: Somatorio,
                                       c.valor * area))
 
 
-def _vazios(r, s: Somatorio, obstaculos: list, guardar: list | None = None) -> tuple[float, int] | None:
+def _vazios(r, s: Somatorio, obstaculos: list, guardar: list | None = None,
+            memo: dict | None = None) -> tuple[float, int] | None:
     """K.3d8a: volume dos vazios da nervurada com centro dentro do contorno (fora dos furos) e quantos são; None sem a
     geometria (cai na hipótese de maciça). O vazio cuja base (a maior, embaixo, girada pelo ângulo da fôrma) invade a
     planta de uma viga ou de um pilar não é descontado (o recorte dos encontros já tirou esse volume da laje; descontar
@@ -375,39 +376,72 @@ def _vazios(r, s: Somatorio, obstaculos: list, guardar: list | None = None) -> t
         return None
     if volume_do_vazio(n.forma) is None:
         return None
-    contorno = [tuple(q) for q in r.contorno]
-    dentro = [c for c in n.vazios if pg.ponto_no_poligono(tuple(c.centro), contorno) == pg.DENTRO
-              and all(pg.ponto_no_poligono(tuple(c.centro), [tuple(q) for q in f]) == pg.FORA
-                      for f in r.furos if len(f) >= 3)]
+    dentro, bases = _dentro_e_bases(r, memo)
     if len(dentro) < len(n.vazios):
         s.avisos.append(f"{r.nome}: {len(n.vazios) - len(dentro)} vazio(s) com o centro fora do contorno da laje; não "
                         "descontados")
-    livres = _livres(r, obstaculos, dentro)
+    livres = _livres_com_bases(r, obstaculos, dentro, bases)
     if guardar is not None:                 # JA.2: quem chama reaproveita a lista (`_lista_dos_vazios`)
         guardar[:] = livres
     if len(livres) < len(dentro):
         s.avisos.append(f"{r.nome}: {len(dentro) - len(livres)} vazio(s) sobre viga ou pilar; não descontados")
-    return sum(volume_do_vazio(n.forma, c.medida_x, c.medida_y) for c in livres), len(livres)
+    volumes = _volumes_dos_vazios(n.forma)
+    return sum(volumes(c.medida_x, c.medida_y) for c, _ in livres), len(livres)
+
+
+def _volumes_dos_vazios(forma):
+    """`volume_do_vazio(forma, mx, my)` guardado por medida (JA.8b: quase todos os vazios têm a medida cheia)."""
+    from estructo.modelo.formas_nervura import volume_do_vazio
+    guardados: dict = {}
+
+    def volume(mx, my):
+        v = guardados.get((mx, my), guardados)
+        if v is guardados:
+            v = guardados[(mx, my)] = volume_do_vazio(forma, mx, my)
+        return v
+    return volume
+
+
+def _dentro_e_bases(r, memo: dict | None = None) -> tuple[list, list]:
+    """Os vazios com o centro dentro do contorno e fora dos furos e as bases deles (`_bases_dos_vazios`). Não
+    dependem da ocorrência: com `memo` (JA.8b), uma vez por laje lida (a mesma nervura, contorno e furos)."""
+    n = r.nervura
+    chave = ("vazios", id(n), id(r.contorno), id(r.furos))
+    guardado = memo.get(chave) if memo is not None else None
+    if guardado is not None and guardado[0] is n and guardado[1] is r.contorno and guardado[2] is r.furos:
+        return guardado[3], guardado[4]
+    contorno = [tuple(q) for q in r.contorno]
+    furos = [[tuple(q) for q in f] for f in r.furos if len(f) >= 3]
+    dentro = [c for c in n.vazios if pg.ponto_no_poligono(tuple(c.centro), contorno) == pg.DENTRO
+              and all(pg.ponto_no_poligono(tuple(c.centro), f) == pg.FORA for f in furos)]
+    bases = _bases_dos_vazios(n, dentro)
+    if memo is not None:                    # guarda as referências: o id não é reaproveitado enquanto o memo vive
+        memo[chave] = (n, r.contorno, r.furos, dentro, bases)
+    return dentro, bases
 
 
 def _livres(r, obstaculos: list, dentro: list | None = None) -> list:
     """Os vazios da nervurada descontados do peso próprio (`_vazios`): centro dentro do contorno, fora dos furos, e
     base sem invadir viga ou pilar. `dentro` (JA.8): os vazios com o centro dentro, se quem chama já os tem."""
+    return [c for c, _ in _livres_com_bases(r, obstaculos, dentro)]
+
+
+def _livres_com_bases(r, obstaculos: list, dentro: list | None = None, bases: list | None = None) -> list:
+    """[(vazio, base)] dos vazios da nervurada descontados do peso próprio (`_vazios`): centro dentro do contorno,
+    fora dos furos, e base sem invadir viga ou pilar. `dentro` e `bases` (JA.8): os de `_dentro_e_bases`."""
     n = r.nervura
     if dentro is None:
-        contorno = [tuple(q) for q in r.contorno]
-        furos = [[tuple(q) for q in f] for f in r.furos if len(f) >= 3]
-        dentro = [c for c in n.vazios if pg.ponto_no_poligono(tuple(c.centro), contorno) == pg.DENTRO
-                  and all(pg.ponto_no_poligono(tuple(c.centro), f) == pg.FORA for f in furos)]
+        dentro, bases = _dentro_e_bases(r)
+    elif bases is None:
+        bases = _bases_dos_vazios(n, dentro)
     if not obstaculos:
-        return list(dentro)
+        return list(zip(dentro, bases))
     # PG.28 (11/12/2026): a base de cada vazio uma vez só (antes, refeita para cada obstáculo); a mesma pergunta.
     # JA.2 (15/12/2026): cada base só contra os obstáculos cuja caixa não está separada da dela por mais de pg.TOL, o
     # MESMO teste com que `se_sobrepoem` responde «não» de saída (os outros dariam False): mesmo resultado, sem os
     # ~7 milhões de chamadas da OBRA-7. JA.8: as caixas de todas as bases de uma vez (as mesmas comparações).
-    bases = [_base_do_vazio(n, c) for c in dentro]
     perto = _perto_de_todas(bases, _caixas(obstaculos))
-    return [c for c, base, ks in zip(dentro, bases, perto)
+    return [(c, base) for c, base, ks in zip(dentro, bases, perto)
             if not any(pg.se_sobrepoem(base, obstaculos[k]) for k in ks)]
 
 
@@ -447,10 +481,10 @@ def _perto_de_todas(poligonos: list, caixas) -> list[list[int]]:
 def _lista_dos_vazios(r, obstaculos: list, livres: list | None = None) -> list[tuple[list[tuple[float, float]], float]]:
     """K.3d5c (D-1072): [(base inferior em planta, volume m³)] dos vazios descontados (`_livres`); `livres`: os
     que `_vazios` já achou (JA.2)."""
-    from estructo.modelo.formas_nervura import volume_do_vazio
     n = r.nervura
-    livres = _livres(r, obstaculos) if livres is None else livres
-    return [(_base_do_vazio(n, c), volume_do_vazio(n.forma, c.medida_x, c.medida_y)) for c in livres]
+    livres = _livres_com_bases(r, obstaculos) if livres is None else livres
+    volumes = _volumes_dos_vazios(n.forma)
+    return [(base, volumes(c.medida_x, c.medida_y)) for c, base in livres]
 
 
 def _vazios_trelicada(r, s: Somatorio, obstaculos: list) -> tuple[float, int] | None:
@@ -515,6 +549,30 @@ def _base_do_vazio(n, vazio) -> list[tuple[float, float]]:
     return [(centro[0] + u * ca - v * sa, centro[1] + u * sa + v * ca) for u, v in ((-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy))]
 
 
+def _bases_dos_vazios(n, vazios: list) -> list[list[tuple[float, float]]]:
+    """`_base_do_vazio` de cada vazio, em vetores (JA.8b, 19/12/2026): as mesmas contas, na mesma ordem, em
+    ponto flutuante de 64 bits (resultado igual bit a bit); as larguras guardadas por medida do vazio."""
+    import numpy as np
+    if not vazios:
+        return []
+    from estructo.modelo.formas_nervura import extensoes_do_vazio
+    ca, sa = math.cos(math.radians(n.angulo)), math.sin(math.radians(n.angulo))
+    meias: dict = {}
+    hx, hy, cx, cy = [], [], [], []
+    for c in vazios:
+        m = meias.get((c.medida_x, c.medida_y))
+        if m is None:
+            larguras = [e[0] for e in extensoes_do_vazio(n.forma, c.medida_x, c.medida_y)]
+            m = meias[(c.medida_x, c.medida_y)] = (larguras[0] / 2 - 1e-3, larguras[1] / 2 - 1e-3)
+        hx.append(m[0]); hy.append(m[1]); cx.append(c.centro[0]); cy.append(c.centro[1])
+    hx, hy = np.array(hx, dtype=float), np.array(hy, dtype=float)
+    cx, cy = np.array(cx, dtype=float), np.array(cy, dtype=float)
+    cantos = [(cx + u * ca - v * sa, cy + u * sa + v * ca) for u, v in ((-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy))]
+    xs = np.stack([x for x, _ in cantos], axis=1).tolist()
+    ys = np.stack([y for _, y in cantos], axis=1).tolist()
+    return [list(zip(x, y)) for x, y in zip(xs, ys)]
+
+
 def _volumes_recortados(edificio, pav, ocorrencia: int, memo: dict | None = None) -> dict[str, dict[str, float]]:
     """m³ por tipo e elemento na ocorrência, depois do recorte dos encontros (pilar > viga > laje). Entram os lances de
     pilar que chegam à cota da ocorrência (pesam nela) ou partem dela (só recortam)."""
@@ -523,10 +581,21 @@ def _volumes_recortados(edificio, pav, ocorrencia: int, memo: dict | None = None
     inst = next(i for i in edificio.instancias_de(pav.id) if i.indice == ocorrencia)
     # viga sem peso próprio (fictícia) fica fora do recorte: não tira volume da laje nem dos cantos das vizinhas (D-58,
     # a favor da segurança)
-    prismas = [p for viga in pav.vigas if not pt.ler(viga, pav.id, ocorrencia).sem_peso_proprio
-               for p in sol.solidos_da_viga(edificio, viga, pav.id) if p.ocorrencia == ocorrencia]
-    prismas += [p for laje in pav.lajes for p in sol.solidos_da_laje(edificio, laje, pav.id, pav.aberturas)
-                if p.ocorrencia == ocorrencia]
+    # JA.8b (19/12/2026): os sólidos de vigas e lajes saem para TODAS as ocorrências da planta de uma vez; com `memo`,
+    # montados uma vez por planta (eram refeitos em cada ocorrência: 12 × 12 na TIPO-03 da OBRA-7). Mesma chamada.
+    if memo is not None:
+        guardados = memo.get(("solidos", pav.id))
+        if guardados is None:
+            guardados = memo[("solidos", pav.id)] = (
+                [(viga, sol.solidos_da_viga(edificio, viga, pav.id)) for viga in pav.vigas],
+                [p for laje in pav.lajes for p in sol.solidos_da_laje(edificio, laje, pav.id, pav.aberturas)])
+        das_vigas, das_lajes = guardados
+    else:
+        das_vigas = [(viga, sol.solidos_da_viga(edificio, viga, pav.id)) for viga in pav.vigas]
+        das_lajes = [p for laje in pav.lajes for p in sol.solidos_da_laje(edificio, laje, pav.id, pav.aberturas)]
+    prismas = [p for viga, solidos in das_vigas if not pt.ler(viga, pav.id, ocorrencia).sem_peso_proprio
+               for p in solidos if p.ocorrencia == ocorrencia]
+    prismas += [p for p in das_lajes if p.ocorrencia == ocorrencia]
     z_baixo = min((p.z0 for p in prismas), default=inst.cota)
     guardado = memo.get("pilares") if memo is not None else None
     if guardado is None:
@@ -535,12 +604,19 @@ def _volumes_recortados(edificio, pav, ocorrencia: int, memo: dict | None = None
         if memo is not None:
             memo["pilares"] = guardado
     cotas, lances = guardado
+    donos = memo.get("donos") if memo is not None else None
+    if donos is None:
+        donos = []
+        for p in lances:
+            acima = [c for c in cotas if c > p.z0 + enc.TOL_Z]
+            # o lance pesa na planta de cota mais próxima do topo, entre as acima da base; sem planta acima (lance
+            # sobre a planta mais alta), na própria planta da base (D-58)
+            donos.append(min(acima, key=lambda c: abs(c - p.z1)) if acima
+                         else max(c for c in cotas if c <= p.z0 + enc.TOL_Z))
+        if memo is not None:                # JA.8b: não depende da ocorrência
+            memo["donos"] = donos
     chegam = []
-    for p in lances:
-        acima = [c for c in cotas if c > p.z0 + enc.TOL_Z]
-        # o lance pesa na planta de cota mais próxima do topo, entre as acima da base; sem planta acima (lance
-        # sobre a planta mais alta), na própria planta da base (D-58)
-        dono = min(acima, key=lambda c: abs(c - p.z1)) if acima else max(c for c in cotas if c <= p.z0 + enc.TOL_Z)
+    for p, dono in zip(lances, donos):
         if abs(dono - inst.cota) <= enc.TOL_Z:
             chegam.append(p)
             prismas.append(p)

@@ -64,3 +64,12 @@ def texto_da_cota(g, altura_mm: float, mm: float) -> QPainterPath:
     caminho = QPainterPath()
     _polilinhas(caminho, pc.texto_da_cota(g, altura_mm, mm, alt, base))
     return caminho
+
+
+def nuvem(p0, p1, mm: float) -> QPainterPath:
+    """20/12/2026 (Eng. Rodrigo): a nuvem de revisão como vai ficar, do 1º canto até o cursor (os mesmos arcos em
+    caligrafia que o desenho grava, `AnotacoesNucleo._caminho_nuvem`), para preencher na cor do marcador."""
+    from estructo_ui.desenho2d.anotacoes import NUVEM_MM, AnotacoesNucleo
+    caminho = QPainterPath()
+    AnotacoesNucleo._caminho_nuvem(caminho, tuple(p0), tuple(p1), NUVEM_MM["arco"] * mm)
+    return caminho

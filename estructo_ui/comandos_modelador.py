@@ -68,6 +68,14 @@ COMANDO_DO_PONTO = {"inercia": "ver.inercia", "chamada_detalhe": "ver.chamada", 
                     "radier": "lajes.radier"}
 
 
+def campos_chamada_detalhe(desenhos) -> dict:
+    """A tag circular «DET. n» da chamada de detalhe (n segue o último da planta): o que o clique grava e o que a prévia
+    mostra presa ao cursor (20/12/2026)."""
+    numeros = [int(d.texto.split()[-1]) for d in desenhos
+               if d.tipo == "Tag" and d.texto.startswith("DET. ") and d.texto.split()[-1].isdigit()]
+    return {"estilo": "planta", "texto": f"DET. {max(numeros, default=0) + 1}", "forma_tag": "Círculo"}
+
+
 class ComandosModelador:
     def __init__(self, janela) -> None:
         self.j = janela
@@ -1156,14 +1164,12 @@ class ComandosModelador:
         pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
         if pav is None:
             return False
-        numeros = [int(d.texto.split()[-1]) for d in pav.desenhos
-                   if d.tipo == "Tag" and d.texto.startswith("DET. ") and d.texto.split()[-1].isdigit()]
         usados = {d.nome for d in pav.desenhos}
         n = 1
         while f"TG{n}" in usados:
             n += 1
-        desenho = DesenhoPlanta("Tag", f"TG{n}", pontos=[tuple(q) for q in pontos[:2]], estilo="planta",
-                                texto=f"DET. {max(numeros, default=0) + 1}", forma_tag="Círculo")
+        desenho = DesenhoPlanta("Tag", f"TG{n}", pontos=[tuple(q) for q in pontos[:2]],
+                                **campos_chamada_detalhe(pav.desenhos))
         return self.j._executar_dominio(cm.criar(e, desenho, pav_id))
 
     def _vistas(self):

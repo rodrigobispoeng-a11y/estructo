@@ -365,8 +365,15 @@ class EdicaoPlantaMixin:
                                      "próximo comando)", 6000)
         return True
 
+    _texto_no_ponto = None
+
     def perguntar_texto(self, titulo: str, atual: str = "") -> str | None:
-        """Texto de várias linhas do Texto e da Nota (gancho para os testes); vazio ou cancelado: None."""
+        """Texto de várias linhas do Texto e da Nota (gancho para os testes); vazio ou cancelado: None. Com o ponto já
+        clicado (20/12/2026), digitado na própria planta, na caixa transparente presa ao ponto."""
+        if self._texto_no_ponto is not None:
+            from estructo_ui.desenho2d import texto_na_tela
+            vista, ponto, altura, cor = self._texto_no_ponto
+            return texto_na_tela.digitar(vista, ponto, altura, atual, cor)
         texto, ok = QInputDialog.getMultiLineText(self, titulo, "Texto:", atual)
         return texto if ok and texto.strip() else None
 
@@ -1598,7 +1605,18 @@ class EdicaoPlantaMixin:
             return self.criar_tag_inteligente(e, pav, [tuple(q) for q in pontos])
         campos, em_todos = {}, False
         if tipo in ("Texto", "Nota"):
-            texto = self.perguntar_texto(tipo)
+            # 20/12/2026 (Eng. Rodrigo): como no AutoCAD, o clique primeiro e o texto digitado ali mesmo, numa caixa
+            # transparente na tela (`desenho2d.texto_na_tela`); a altura é a do estilo em uso
+            from estructo import planta as pl
+            from estructo.desenho import estilos_anotacao as ea
+            altura = ea.campos_para_desenho(self.estilos_anotacao(e), tipo).get("altura_texto") or \
+                DesenhoPlanta.__dataclass_fields__["altura_texto"].default
+            self._texto_no_ponto = (planta.canvas, tuple(pontos[0]),
+                                    pl.altura_no_modelo(float(altura), planta.escala_vista), planta.cor_do_marcador())
+            try:
+                texto = self.perguntar_texto(tipo)
+            finally:
+                self._texto_no_ponto = None
             if texto is None:
                 return False
             campos["texto"] = texto

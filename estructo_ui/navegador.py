@@ -1511,8 +1511,19 @@ class EditorEmConstrucao(QWidget):
         return visiveis[0] if len(visiveis) == 1 and len(self.janelas) > 1 else None
 
     def aplicar_diferenca(self, diferenca) -> None:
-        for vista in list(self.vistas3d.values()) + list(self.plantas.values()):
-            if shiboken6.isValid(vista):
+        """IU.F145 (20/12/2026): as plantas primeiro; se uma delas ficou em duas etapas (IU.F105, o quadro do clique e a
+        planta inteira logo depois), as vistas 3D esperam esse quadro (`Vista3D.aplicar`, `depois_do_quadro`)."""
+        plantas = [v for v in self.plantas.values() if shiboken6.isValid(v)]
+        for planta in plantas:
+            planta.aplicar(diferenca)
+        canvas = next((p.canvas for p in plantas if getattr(p, "_etapa2_pendente", False)
+                       and hasattr(getattr(p, "canvas", None), "depois_de_pintar") and p.canvas.isVisible()), None)
+        for vista in list(self.vistas3d.values()):
+            if not shiboken6.isValid(vista):
+                continue
+            if canvas is not None and hasattr(vista, "adiar_para_depois_do_quadro"):
+                vista.aplicar(diferenca, depois_do_quadro=canvas.depois_de_pintar)
+            else:
                 vista.aplicar(diferenca)
 
     def _fechar_vista3d(self, nome: str) -> None:

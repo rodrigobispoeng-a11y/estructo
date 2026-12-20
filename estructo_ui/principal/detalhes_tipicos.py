@@ -770,7 +770,7 @@ class DetalhesTipicosMixin:
             return False
         if not self._executar_dominio(diferenca):
             return False
-        self._selecionar_do_3d(frozenset())
+        self._selecionar_depois_do_comando_em_duas_etapas(frozenset())   # IU.F145
         ajustados = f", {len(diferenca.alterados)} dependente(s) ajustado(s)" if diferenca.alterados else ""
         self.statusBar().showMessage(f"{len(diferenca.apagados)} elemento(s) apagado(s){ajustados}; Ctrl+Z desfaz",
                                      5000)

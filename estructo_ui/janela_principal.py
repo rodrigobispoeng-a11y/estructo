@@ -2594,17 +2594,34 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     SELECAO_DEPOIS_DO_QUADRO = os.environ.get("ESTRUCTO_SELECAO_DEPOIS_DO_QUADRO", "1") != "0"
 
-    def _adiar_selecao_para_depois_do_quadro(self, ids) -> bool:
+    def _selecionar_depois_do_comando_em_duas_etapas(self, ids) -> None:
+        """IU.F145 (20/12/2026, comandos ≤ 50 ms com o 3D à vista): a seleção que o comando troca (o Delete limpa) entra
+        nas plantas na hora e, com a planta do comando em duas etapas (IU.F105), a árvore, o painel e as vistas 3D vêm
+        logo depois do quadro, como no clique (IU.F115) e como o 3D do comando. Apagar uma viga no LAZER da OBRA-7: o
+        3D redesenhava (sem a seleção, com a viga ainda lá) antes do quadro da planta. Fora disso: na hora."""
+        planta = self._planta_de_trabalho() if hasattr(self, "_planta_de_trabalho") else None
+        if planta is not None and getattr(planta, "_etapa2_pendente", False):
+            from estructo.modelo import trechos_viga
+            self._selecao_pendente = None
+            with trechos_viga.memoria():
+                if self._adiar_selecao_para_depois_do_quadro(ids, planta=planta):
+                    return
+        self._selecionar_do_3d(ids)
+
+    def _adiar_selecao_para_depois_do_quadro(self, ids, planta=None) -> bool:
         """IU.F115 (15/12/2026, selecionar com um clique ≤ 50 ms): o clique na planta mostra a seleção (realce, grips,
         trecho) no quadro do clique; a árvore, a aba do ribbon, o painel de propriedades, as tabelas e as vistas 3D
         vêm logo depois do quadro (como os comandos, IU.F108), com a seleção daquele momento. Os comandos (Delete,
         Mover, propriedades) leem `_selecao_3d`, que já é a nova. Na OBRA-7 eles somavam ~15–20 ms antes do quadro.
         Só o clique da planta visível (`_clique_de_selecao`); 3D, árvore e o próprio programa: na hora, como antes.
-        ESTRUCTO_SELECAO_DEPOIS_DO_QUADRO=0 desliga. True se ficou para depois."""
+        ESTRUCTO_SELECAO_DEPOIS_DO_QUADRO=0 desliga. True se ficou para depois.
+        IU.F145 (20/12/2026): `planta` dada é a do comando em duas etapas (a seleção que o Delete limpa), no lugar da
+        do clique."""
         if not self.SELECAO_DEPOIS_DO_QUADRO:
             return False
         plantas = self._plantas()
-        planta = next((p for p in plantas if getattr(p, "_clique_de_selecao", False)), None)
+        if planta is None:
+            planta = next((p for p in plantas if getattr(p, "_clique_de_selecao", False)), None)
         canvas = getattr(planta, "canvas", None)
         if canvas is None or not hasattr(canvas, "depois_de_pintar") or not canvas.isVisible():
             return False

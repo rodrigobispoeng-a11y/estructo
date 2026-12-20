@@ -940,7 +940,8 @@ def valor_na_janela(xs, ys, x: float, a: float, b: float, delta: float, menor: b
 
 
 def zona_negativa_extremo(entrada: VigaEntrada, env, apoio, pontos: int = 13,
-                          h_efetivo: float | None = None, janela: bool = False) -> float | None:
+                          h_efetivo: float | None = None, janela: bool = False,
+                          h_a_efetivo: float | None = None) -> float | None:
     """VI.11k (D-2305): «a» (m, 14.6.2.2) da mesa do negativo no apoio extremo, como o CAD/Vigas do TQS V26: o vão de
     eixo a eixo dos apoios em `pontos` − 1 partes, a contar do apoio extremo; k = o 1º ponto em que o momento mínimo da
     envoltória já não é negativo; a = 2·k·L/(pontos − 1), o dobro da zona de negativos lida nesses pontos (o balanço
@@ -949,7 +950,11 @@ def zona_negativa_extremo(entrada: VigaEntrada, env, apoio, pontos: int = 13,
     `h_efetivo` (VI.11z2, D-2323): os pontos lidos ficam entre os eixos efetivos dos apoios, a mín(t/2; 0,3·h) da face
     (14.6.2.4), como os 13 pontos da VGESFS (Transição V3 da obra-padrão no P1: o ponto 2 é −0,034 tf·m no TQS e
     −0,042 no Estructo entre eixos efetivos, +0,198 entre os eixos); o «a» segue com o vão de eixo a eixo (BCs 44).
-    `janela` (VI.11z12, D-2336): o momento mínimo de cada ponto é o menor na janela de ±Δ/2 (`valor_na_janela`)."""
+    `janela` (VI.11z12, D-2336): o momento mínimo de cada ponto é o menor na janela de ±Δ/2 (`valor_na_janela`).
+    `h_a_efetivo` (VI.11z36, D-2323): o L do «a» vai do eixo EFETIVO do apoio extremo (a mín(t/2; 0,3·h) da face de
+    dentro) ao eixo do outro apoio, como o RELGER do TQS na obra-padrão: V1 no P5 (0,60 ao longo da viga, eixo efetivo
+    0,15 antes do eixo) com L 4,85 e não 5,00 (Cobertura k = 3: a 2,425, BCs 39; Piso 2 e Tipo k = 4: a 3,233, BCs 47);
+    com o P6 de 2,00 m do outro lado (Transição V3) o L segue até o eixo do P6 (BCs 44). 72 de 72 pontas."""
     v = entrada.vao_extremo(apoio)
     if v is None or v.apoio_esq is None or v.apoio_dir is None or not env.x:
         return None
@@ -960,11 +965,14 @@ def zona_negativa_extremo(entrada: VigaEntrada, env, apoio, pontos: int = 13,
         return None
     sentido = 1.0 if e1 > e0 else -1.0
     p0, p1 = e0, e1
+
+    def _ef(ap, para_dir, h):
+        a = min(0.5 * (ap.s1 - ap.s0), 0.3 * h)
+        return ap.s1 - a if para_dir else ap.s0 + a
     if h_efetivo is not None:
-        def _ef(ap, para_dir):
-            a = min(0.5 * (ap.s1 - ap.s0), 0.3 * h_efetivo)
-            return ap.s1 - a if para_dir else ap.s0 + a
-        p0, p1 = _ef(apoio, sentido > 0), _ef(outro, sentido < 0)
+        p0, p1 = _ef(apoio, sentido > 0, h_efetivo), _ef(outro, sentido < 0, h_efetivo)
+    if h_a_efetivo is not None:
+        L = abs(e1 - _ef(apoio, sentido > 0, h_a_efetivo))
     for k in range(1, n + 1):
         s = p0 + k * (p1 - p0) / n
         if k == n:
@@ -1266,7 +1274,8 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         if mesa is not None and apoio is not None and crit.mesa_apoio_extremo_tqs:
             a_neg = zona_negativa_extremo(entrada, env, apoio,           # VI.11k (D-2305): como o CAD/Vigas do TQS
                                           h_efetivo=h if crit.mesa_extremo_eixo_efetivo else None,  # D-2323
-                                          janela=par.envoltoria_janela)                    # D-2336
+                                          janela=par.envoltoria_janela,                    # D-2336
+                                          h_a_efetivo=h if crit.mesa_extremo_a_eixo_efetivo else None)
             if a_neg is not None:
                 mesa = entrada.mesa_apoio_extremo(apoio, a_neg) or mesa
         if mesa is not None and not 0.0 < mesa[1] < h:

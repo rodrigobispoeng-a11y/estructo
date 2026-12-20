@@ -97,6 +97,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
               "grelha_cruzamento_junto_face_todo_pilar", "grelha_cruzamento_na_ponta_do_pilar",
               "grelha_cruzamento_face_planta_nervurada", "grelha_cruzamento_ponta_nervurada",
+              "grelha_nervurada_celula_borda_sem_linha",
               "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_apoio_alem_do_desenho",
               "grelha_laje_cruza_viga_no_pilar", "grelha_malha_dentro_do_pilar", "grelha_laje_corta_canto_pilar",
               "grelha_excentricidade_trechos",
@@ -1827,6 +1828,16 @@ class _Gerador:
             lo_f, hi_f = nv.get("fileiras_com_forma", {}).get(d, (-math.inf, math.inf)) if todas else \
                 (-math.inf, math.inf)
             uteis = [cel for cel in celulas if lo_f < cel[k] < hi_f]
+            if todas and self.p("grelha_nervurada_celula_borda_sem_linha") >= 0.5:
+                # D-2414 (FOR0004M.GRE do TQS da obra-padrão, Piso 2, L9 Atex): a célula da fileira de ponta sem fôrma
+                # (faixa maciça de borda) com o centro DENTRO da faixa da viga de borda (1,3 cm além da face) não
+                # começa linha que a atravesse: sem as x = 15,671, 16,281… de y = 0 a 0,367 nem as y = 0,671, 1,281…
+                # de x = 15,0 a 15,367. Com o centro fora da viga ela dá a linha (x = 28,186 da OBRA-8, D-1941); a
+                # coluna de células de DENTRO que corre na viga segue a D-2121
+                lo_o, hi_o = nv.get("fileiras_com_forma", {}).get(outra, (-math.inf, math.inf))
+                faixas_v = [poli for _v, _r, _e, fx in self.faixas for poli in fx]
+                uteis = [cel for cel in uteis if lo_o < cel[kk] < hi_o or
+                         not any(pg.ponto_no_poligono(cel, f) != pg.FORA for f in faixas_v)]
             for c in sorted({cel[k] for cel in uteis}):
                 ao_longo = sorted(cel[kk] for cel in uteis if abs(cel[k] - c) < 1e-6)
                 corridas = []

@@ -36,6 +36,9 @@ PISO = 0.05                                                   # D-1881
 # D-1880 (proposta): meta de cada grandeza, uma das faixas do Q.3f
 METAS = {"Equilíbrio": 0.01, "Reações": 0.05, "Esforços": 0.05, "Aço necessário": 0.10, "γz": 0.01}
 GRANDEZAS = tuple(METAS)
+# D-2368 (Eng. Rodrigo, 20/12/2026: «se atingir as metas, tente metas mais avançadas»): metas apertadas, só informativas
+# ao lado das da D-1880 (que não mudam): esforços e reações a 2 %, aço a 5 %
+METAS_APERTADAS = {"Equilíbrio": 0.01, "Reações": 0.02, "Esforços": 0.02, "Aço necessário": 0.05, "γz": 0.01}
 
 _MAPA = {("Equilíbrio", "Equilíbrio"): "Equilíbrio",
          ("Vigas", "Reações"): "Reações",
@@ -80,6 +83,7 @@ class PlacarGrandeza:
     grandeza: str
     meta: float
     faixas: list[int] = field(default_factory=lambda: [0, 0, 0, 0])
+    dentro_apertada: int | None = None     # D-2368: linhas dentro da meta apertada (None: placar antigo, sem a conta)
 
     @property
     def n(self) -> int:
@@ -123,13 +127,15 @@ def calcular(areas: dict) -> tuple[list[PlacarGrandeza], list[ForaDaMeta]]:
                 k = (area, ln.grupo, ln.grandeza)
                 maiores[k] = max(maiores.get(k, 0.0), abs(ln.tqs))
                 linhas.append((g, area, comp.nome, ln, k))
-    placar = {g: PlacarGrandeza(g, METAS[g]) for g in GRANDEZAS}
+    placar = {g: PlacarGrandeza(g, METAS[g], dentro_apertada=0) for g in GRANDEZAS}
     fora = []
     for g, area, nome, ln, k in linhas:
         dr = diferenca_relativa(ln.estructo, ln.tqs, maiores[k],
                                 abs(getattr(ln, "folga", 0.0)) + abs(getattr(ln, "arredondamento", 0.0)))
         f = faixa(dr)
         placar[g].faixas[f] += 1
+        if dr <= METAS_APERTADAS[g] + 1e-12:
+            placar[g].dentro_apertada = (placar[g].dentro_apertada or 0) + 1
         if dr > METAS[g] + 1e-12:
             fora.append(ForaDaMeta(g, area, nome, ln.vao, f"{ln.grupo}: {ln.grandeza} ({ln.unidade})".replace(" ()", ""),
                                    float(ln.tqs), float(ln.estructo), dr))
@@ -143,14 +149,20 @@ def _pct(x: float | None, casas: int = 0) -> str:
 
 def tabela_md(placar: list[PlacarGrandeza]) -> list[str]:
     """Linhas Markdown da tabela do placar de uma obra."""
-    out = ["| Grandeza | Meta | " + " | ".join(ROTULOS) + " | Comparadas | Dentro da meta |",
-           "|---|---:|" + "---:|" * len(ROTULOS) + "---:|---:|"]
+    out = ["| Grandeza | Meta | " + " | ".join(ROTULOS) + " | Comparadas | Dentro da meta | Meta apertada | Dentro dela |",
+           "|---|---:|" + "---:|" * len(ROTULOS) + "---:|---:|---:|---:|"]
     for p in placar:
+        ap = METAS_APERTADAS.get(p.grandeza)
+        if not p.n:
+            out.append(f"| {p.grandeza} | {_pct(p.meta)} | " + " | ".join("—" for _ in ROTULOS) +
+                       f" | 0 | não se aplica | {_pct(ap)} | — |")
+            continue
+        dentro_ap = "—" if p.dentro_apertada is None else \
+            f"{p.dentro_apertada} ({_pct(p.dentro_apertada / p.n)})"
         out.append(f"| {p.grandeza} | {_pct(p.meta)} | " + " | ".join(str(q) for q in p.faixas) +
-                   f" | {p.n} | {p.dentro_meta} ({_pct(p.fracao)}) |" if p.n else
-                   f"| {p.grandeza} | {_pct(p.meta)} | " + " | ".join("—" for _ in ROTULOS) + " | 0 | não se aplica |")
+                   f" | {p.n} | {p.dentro_meta} ({_pct(p.fracao)}) | {_pct(ap)} | {dentro_ap} |")
     return out
 
 
 def de_dict(d: dict) -> PlacarGrandeza:
-    return PlacarGrandeza(d["grandeza"], d["meta"], list(d["faixas"]))
+    return PlacarGrandeza(d["grandeza"], d["meta"], list(d["faixas"]), d.get("dentro_apertada"))

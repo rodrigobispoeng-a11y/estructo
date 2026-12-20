@@ -46,3 +46,15 @@ def test_minimo_maior_que_o_maximo_fica_o_padrao(tmp_path):
 
 def test_sem_ins_nao_le_nada(tmp_path):
     assert CHAVE not in ler_criterios_modelo(tmp_path).valores
+
+
+def test_o_mesmo_minimo_no_detalhamento_d2364(tmp_path):
+    """VI.11z38 (D-2364): o eepmin também vai ao espaçamento mínimo do detalhamento (`vigas_estribo_s_minimo`)."""
+    _grava(tmp_path, _ins("  30.   8.   10         0   15 15.1   30 30.1   50 50.1  999 2 2 4 6", "   10"))
+    v, origem = ler_criterios_modelo(tmp_path).valores["vigas_estribo_s_minimo"]
+    assert abs(v - 0.08) < 1e-12 and origem == "PRJ-0001.INS"
+
+
+def test_posicao_inesperada_nao_mexe_no_detalhamento(tmp_path):
+    _grava(tmp_path, _ins("   30 10.0   10", "  12.0 18.0"))
+    assert "vigas_estribo_s_minimo" not in ler_criterios_modelo(tmp_path).valores

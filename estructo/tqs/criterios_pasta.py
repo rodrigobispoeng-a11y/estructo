@@ -260,6 +260,10 @@ def _ler_ins_vigas(raiz: Path, r: CriteriosModeloPasta) -> None:
                         "padrão")
         return
     r.valores[chave] = (v, "PRJ-0001.INS")
+    # VI.11z38 (D-2364): o mesmo mínimo no detalhamento (`vigas_estribo_s_minimo`, D-1731): a bitola do estribo sobe
+    # abaixo dele, como o CAD/Vigas do TQS da obra importada
+    if POR_CHAVE["vigas_estribo_s_minimo"].valido(v):
+        r.valores["vigas_estribo_s_minimo"] = (v, "PRJ-0001.INS")
 
 
 # VI.11z6 (D-2328, 15/12/2026): o peso específico do concreto armado que o TQS usou no peso próprio está no CRESCRIT.DAT

@@ -1516,13 +1516,15 @@ class EditorEmConstrucao(QWidget):
         plantas = [v for v in self.plantas.values() if shiboken6.isValid(v)]
         for planta in plantas:
             planta.aplicar(diferenca)
-        canvas = next((p.canvas for p in plantas if getattr(p, "_etapa2_pendente", False)
+        planta = next((p for p in plantas if getattr(p, "_etapa2_pendente", False)
                        and hasattr(getattr(p, "canvas", None), "depois_de_pintar") and p.canvas.isVisible()), None)
+        canvas = planta.canvas if planta is not None else None
         for vista in list(self.vistas3d.values()):
             if not shiboken6.isValid(vista):
                 continue
             if canvas is not None and hasattr(vista, "adiar_para_depois_do_quadro"):
-                vista.aplicar(diferenca, depois_do_quadro=canvas.depois_de_pintar)
+                vista.aplicar(diferenca, depois_do_quadro=canvas.depois_de_pintar,   # IU.F148: e a planta terminar
+                              esperar=lambda p=planta: shiboken6.isValid(p) and getattr(p, "_etapa2_pendente", False))
             else:
                 vista.aplicar(diferenca)
 

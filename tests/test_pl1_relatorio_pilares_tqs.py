@@ -178,6 +178,50 @@ def test_carpil_eixos_locais():
     assert rpt.momentos_locais(2.0, 3.0, 270) == pytest.approx((-3.0, -2.0))
 
 
+def _secao_do_portico(poligono, angulo_graus=0.0):
+    """A seção poligonal como o gerador do pórtico a monta (eixos locais no ângulo do pilar, Iyz e eixo principal)."""
+    from types import SimpleNamespace as NS
+    from estructo.analitico import portico
+    g = NS(secoes={}, p=lambda _k: 1e-5)
+    ident = portico._Gerador.secao_poligonal(g, poligono, math.radians(angulo_graus))
+    return g.secoes[ident]
+
+
+# P1 (L de abas iguais 40 × 15, quina em (0, 0)) e P5 (U 60 × 40 aberto para baixo, paredes de 15) da obra-padrão, m
+L_OBRA_PADRAO = [(-0.075, -0.075), (0.325, -0.075), (0.325, 0.075), (0.075, 0.075), (0.075, 0.325), (-0.075, 0.325)]
+U_OBRA_PADRAO = [(0.30, 0.075), (-0.30, 0.075), (-0.30, -0.325), (-0.15, -0.325), (-0.15, -0.075), (0.15, -0.075),
+                 (0.15, -0.325), (0.30, -0.325)]
+
+
+def _girar(poligono, graus):
+    c, s = math.cos(math.radians(graus)), math.sin(math.radians(graus))
+    return [(x * c - y * s, x * s + y * c) for x, y in poligono]
+
+
+def test_carpil_l_e_u_pelo_eixo_principal_de_maior_inercia():
+    """PL.5 (D-2380): no pilar poligonal o y local da CARPIL é o eixo principal de maior inércia, 180° + a direção dele
+    em planta. Referência: «Ang.L» do PORFOR.LST e a CARPIL.LST da obra-padrão no TQS V25 (P1 225ø, P5 270ø; os
+    retangulares 180ø). Oráculo à mão (cm, fórmulas de Green no contorno; I(φ) = Ixx·cos²φ + Iyy·sen²φ − 2·Ixy·senφ·cosφ):
+    - L: A = 975, Ixx = Iyy = 123 089, Ixy = −57 692 → I(0°) = I(90°) = 123 089, I(45°) = 123 089 + 57 692 = 180 781 (a
+      maior), I(135°) = 65 397 → 180 + 45 = 225ø;
+    - U: A = 1650, Ixx = 219 574, Iyy = 663 750, Ixy = 0 → a maior em torno do eixo vertical (90°) → 270ø.
+    Girar a seção soma o giro à direção (L a +90° → 315ø; U a +90° → 180ø) e o ângulo do pilar (eixos locais) não muda
+    o resultado: a direção é a da seção em planta."""
+    from types import SimpleNamespace as NS
+    sem = NS(angulo=0.0)
+    assert rpt.angulo_local_secao(sem, _secao_do_portico(L_OBRA_PADRAO)) == 225
+    assert rpt.angulo_local_secao(sem, _secao_do_portico(U_OBRA_PADRAO)) == 270
+    assert rpt.angulo_local_secao(sem, _secao_do_portico(_girar(L_OBRA_PADRAO, 90))) == 315
+    assert rpt.angulo_local_secao(sem, _secao_do_portico(_girar(U_OBRA_PADRAO, 90))) == 180
+    for graus in (30.0, 90.0, 137.0):
+        com = NS(angulo=math.radians(graus))
+        assert rpt.angulo_local_secao(com, _secao_do_portico(L_OBRA_PADRAO, graus)) == 225
+        assert rpt.angulo_local_secao(com, _secao_do_portico(U_OBRA_PADRAO, graus)) == 270
+    # retangular e sem seção: a regra de antes (180° + rotação do pilar)
+    assert rpt.angulo_local_secao(NS(angulo=math.radians(45)), NS(forma="Retangular")) == 225
+    assert rpt.angulo_local_secao(NS(angulo=0.0), None) == 180
+
+
 def test_carpil_do_caso(ctx):
     """Caso 1 = PP + Permanente + Variável característicos. Oráculos à mão (pórtico plano simétrico): N no topo =
     qL/2 = 30·5/2 = 75 kN = 7,65 tf; N na base = 75 + 25·0,50·0,20·3,00 = 82,5 kN = 8,41 tf; ΣN por piso: piso 1 =

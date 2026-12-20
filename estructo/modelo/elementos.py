@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import math
+import pickle
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -140,10 +141,45 @@ def _copia_funda(self, memo):
         tipo = type(valor)
         if tipo in _ATOMOS or (tipo is tuple and all(type(x) in _ATOMOS for x in valor)):
             estado[chave] = valor
+        elif chave in _CAMPOS_DE_DADOS:
+            estado[chave] = copia_dos_dados(valor, memo)
         else:
             estado[chave] = copy.deepcopy(valor, memo)
     novo.__dict__.update(estado)
     return novo
+
+
+# IU.F149 (20/12/2026, apagar viga ≤ 50 ms): os campos que guardam só dados lidos do TQS (dicionários e listas de
+# números e textos, o desenho de cada viga e pilar); `copy.deepcopy` andava neles nó a nó em Python (0,15 a 0,35 ms por
+# viga do LAZER da OBRA-7, copiada 4 a 6 vezes a cada Delete)
+_CAMPOS_DE_DADOS = frozenset({"armadura_tqs", "desenho_tqs"})
+
+
+def copia_dos_dados(valor, memo=None):
+    """IU.F149: a cópia funda de um dicionário de dados pela ida e volta do `pickle` (em C), o mesmo que o `deepcopy`
+    devolve para dados puros (mesmos tipos, valores e ordem; objetos repetidos lá dentro continuam um só), com o `memo`
+    respeitado. O que o `pickle` não leva (e qualquer valor que não seja `dict`) cai no `deepcopy` de sempre."""
+    if memo is None:
+        memo = {}
+    ja = memo.get(id(valor))
+    if ja is not None:
+        return ja
+    if type(valor) is dict:
+        try:
+            novo = pickle.loads(pickle.dumps(valor, pickle.HIGHEST_PROTOCOL))
+        except Exception:  # noqa: BLE001 (o que não vai pelo pickle vai pelo deepcopy, como antes)
+            return copy.deepcopy(valor, memo)
+        memo[id(valor)] = novo
+        copy._keep_alive(valor, memo)
+        return novo
+    return copy.deepcopy(valor, memo)
+
+
+def copia_do_campo(nome: str, valor):
+    """IU.F149: `copy.deepcopy(valor)` de um campo de elemento, com os campos de dados do TQS pela `copia_dos_dados`."""
+    if nome in _CAMPOS_DE_DADOS:
+        return copia_dos_dados(valor)
+    return copy.deepcopy(valor)
 
 
 def _copia_dos_vazios(vazios, memo):
@@ -3253,3 +3289,11 @@ def nomes_exibidos(edificio, pavimento=None) -> dict[str, str]:
     for pav in pavs:
         saida.update({v.nome: nome_exibido(v) for v in getattr(pav, "vigas", ()) or ()})
     return {k: v for k, v in saida.items() if k != v}
+
+
+# IU.F149: os elementos com os dados do TQS (`_CAMPOS_DE_DADOS`) copiados como os outros objetos do M3 (`_copia_funda`),
+# com esses campos pela `copia_dos_dados`
+for _classe in (Pilar, Viga, BlocoEstacas, Sapata):
+    assert "__deepcopy__" not in vars(_classe)
+    _classe.__deepcopy__ = _copia_funda
+del _classe

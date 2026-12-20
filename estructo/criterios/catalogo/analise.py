@@ -608,6 +608,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (hipótese D-1965, NBR 6118 14.6.2.2 como o TQS)", ("escritório", "edifício"),
                       _GLOBAL),
+    # VI.11z36 (20/12/2026, D-2363): o meio vazio da D-1965 limita a mesa só na rigidez (.GRE/.POR); a flexão da viga
+    # usa a mesa até 0,1·a, como o «BCs» do RELGER do TQS V26 (obra-padrão e OBRA-4); 0 = o limite também na flexão
+    DefinicaoCriterio("portico_mesa_flexao_sem_meio_vazio",
+                      "Pórtico: flexão da viga ao lado de nervurada com a mesa até 0,1·a, sem o limite de meio vazio da "
+                      "rigidez (1 sim, 0 não)", "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "RELGER do TQS V26 na obra-padrão e na OBRA-4 (D-2363)", ("escritório", "edifício"), _GLOBAL),
     # VI.11x (15/12/2026, D-2318): o meio vazio da D-1965 não vale ao lado da treliçada (RELGER/VGESFS do TQS V26 na
     # obra-padrão: mesas do Piso 2 até 0,1·a do lado das vigotas); 0 = o limite também na treliçada
     DefinicaoCriterio("portico_mesa_trelicada_sem_vazio",
@@ -1426,6 +1432,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_faixa_ilha_max_pilares": ("Análise", "Pilares", "Lajes"),
     "portico_bloco_no_unico": ("Análise", "Pilares", "Fundações"),
     "portico_mesa_nervura_meio_vazio": ("Análise", "Vigas", "Lajes"),
+    "portico_mesa_flexao_sem_meio_vazio": ("Análise", "Vigas"),
     "portico_mesa_trelicada_sem_vazio": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_menor_aba": ("Análise", "Vigas"),
     "portico_pp_pela_secao": ("Análise", "Vigas"),

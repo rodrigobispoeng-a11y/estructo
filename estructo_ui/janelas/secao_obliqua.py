@@ -224,6 +224,7 @@ class JanelaSecaoObliqua(QDialog):
         self.form_secao.addRow(self.usar_tabela)
         self.form_secao.addRow(self.tabela)
         self.form_secao.addRow(botoes)
+        self._linha_botoes = botoes
         self.form_secao.addRow(self.copiar)
         g_sec.layout_conteudo.addLayout(self.form_secao)
         g_sol = SecaoRecolhivel("Solicitação de cálculo (ELU)", simbolo="⤓")
@@ -595,7 +596,7 @@ class JanelaSecaoObliqua(QDialog):
         for w, ver in ((self.b, not circ), (self.h, not circ), (self.diametro, circ), (self.nx, ret and not tab),
                        (self.ny, ret and not tab), (self.nb, circ and not tab), (self.esp_x, poli),
                        (self.esp_y, poli), (self.espacamento, poli and not tab), (self.tabela, tab),
-                       (self.mais, tab), (self.menos, tab)):
+                       (self._linha_botoes, tab)):     # JA.8g: os botões + e − são uma linha (layout), não widgets
             self.form_secao.setRowVisible(w, ver)
 
     def preencher_secao(self, b: float, h: float, fck: float | None = None) -> None:

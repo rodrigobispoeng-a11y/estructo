@@ -1,4 +1,4 @@
-## 20/12/2026 — JA.8f: calculadoras sem esperar o scipy.optimize na 1ª abertura
+## 19/12/2026 — JA.8f: calculadoras sem esperar o scipy.optimize na 1ª abertura
 
 Perfil da 1ª abertura da calculadora de pilar com a obra aberta (OBRA-7, nuvem): 0,57 s dos 0,83 s eram o import do
 `scipy.optimize` pedido pelo ELU da seção (`concreto/secao/elu.py`); o bloco pede o mesmo nas bielas.

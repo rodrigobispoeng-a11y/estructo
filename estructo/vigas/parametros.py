@@ -53,6 +53,9 @@ class Criterios:
     # VI.11z2 (D-2323): nessa leitura, os 13 pontos entre os eixos efetivos dos apoios (a mín(t/2; 0,3·h) da face, como
     # a VGESFS do TQS); False = entre os eixos. Critério `vigas_mesa_extremo_eixo_efetivo`
     mesa_extremo_eixo_efetivo: bool = False
+    # VI.11z36 (D-2323): o «a» pelo vão do eixo efetivo do apoio extremo ao eixo do outro apoio (RELGER do TQS);
+    # False = de eixo a eixo. Critério `vigas_mesa_extremo_a_eixo_efetivo`
+    mesa_extremo_a_eixo_efetivo: bool = False
 
 
 PADRAO = Criterios()

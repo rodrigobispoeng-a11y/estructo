@@ -10,5 +10,9 @@
   `tests/test_pilares_asfocs_d1885.py` (linhas da ASFOCS do P16, oráculo na LISPIL).
 - Medido na nuvem (modelo nativo de 5 tipos com P3 e P8 como a importação agora monta): momento do eixo menor do P3
   nos lances do Tipo 11,7 a 16,8 kN·m (TQS 14,0 a 22,2; antes 0,1 a 1,1).
-- Pendências: rodada do placar do EST-OP-TRANS-5 com esta versão (notebook); V7 do Piso 2 (Vk no P8); reação
-  negativa da V4 no P8 do TQS nas protendidas (laje lisa); P6 e P7 com «CON» no último Tipo do TQS.
+- Placar do EST-OP-TRANS-5 no notebook (a537f41): 2853 → 2953 dentro, 368 → 268 fora; reações 95 → 96 %, esforços
+  85 → 91 %, aço 94 → 95 %. O P3 saiu da lista; reações e Vk da V7 da Cobertura no P8 dentro da meta; P16 a P19 contra
+  4,0–4,7 cm² do TQS (Estructo 4,7–7,6; momentos do Estructo 1,2–1,3 × os do TQS).
+- Pendências (VI.11d2c): V5 da Cobertura no P8 a 45° (R 107/128 × 46/58 kN; 1º ponto do Q do vão 3 com sinal trocado
+  no TQS); V7 do Piso 2 no P8 (Vk 12 × 75 kN, Mk− −85 × −117); momentos do P16 a P19; reação negativa da V4 no P8 das
+  protendidas (D-2403); P6 e P7 com «CON» no Tipo 3 repetido do TQS (sem efeito: a importação termina o pilar).

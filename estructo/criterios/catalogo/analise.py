@@ -1192,6 +1192,16 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (D-2369: FOR0003M.GRE do TQS V25, Piso 1 do modelo-padrão de geometria "
                       "especial, nervura x = 6,257 no canto do P2 girado: RIGID 1015 e 1016 ao centro, ponta 1029)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2405 (VI.11d2c, 20/12/2026): a linha da laje passa do eixo da viga até a face do pilar girado em que a face
+    # oposta da viga está
+    DefinicaoCriterio("grelha_laje_alem_do_eixo_ate_pilar",
+                      "Grelha: a linha da laje que chega ao eixo da viga segue, do outro lado do eixo, até a face do "
+                      "pilar em que a face oposta da viga está (pilar girado), e dali por barra rígida ao apoio do "
+                      "pilar, como o TQS (1 sim, 0 não)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2405: FOR0006M.GRE do TQS V26.8.42, Cobertura do EST-OP-TRANS-5, linha "
+                      "x = 12,25 da V5 à face do P8 a 45°, barras 2995, 2993, 2994 e RIGID 2991)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-2125 (VI.10b3h8, 12/12/2026): a malha da laje continua dentro do pilar, como o .GRE do TQS V26 da OBRA-8;
     # ligado por padrão com a D-2124 desde a D-2367 (Eng. Rodrigo, 20/12/2026: também no TQS V25, modelo de geometria)
     DefinicaoCriterio("grelha_malha_dentro_do_pilar",
@@ -1544,6 +1554,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_mola_secao_varia_tqs": ("Análise", "Lajes", "Vigas", "Pilares"),
     "grelha_nervura_ate_a_face": ("Análise", "Lajes"),
     "grelha_laje_corta_canto_pilar": ("Análise", "Lajes"),
+    "grelha_laje_alem_do_eixo_ate_pilar": ("Análise", "Lajes"),
     "grelha_trecho_rigido_vigas": ("Análise", "Vigas"),
     "grelha_excentricidade_trechos": ("Análise", "Vigas"),
     "grelha_trecho_rigido_fracao_h": ("Análise", "Vigas"),

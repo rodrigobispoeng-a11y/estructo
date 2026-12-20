@@ -207,6 +207,17 @@ LINHA_VIGA_OCULTA = "ESTILO_TQS_0001"
 PADRAO_VIGA_OCULTA = (10.0, 7.0, -3.0)
 
 
+VAR_PILAR_MORRE = "ESTRUCTO_PILAR_MORRE"       # variável do cabeçalho: a layer do preenchimento do pilar que morre
+
+
+def camada_pilar_morre(dxf) -> str | None:
+    """A layer do preenchimento do pilar que morre gravada no cabeçalho (`VAR_PILAR_MORRE`), se houver."""
+    try:
+        return dxf.header.custom_vars.get(VAR_PILAR_MORRE)
+    except Exception:  # noqa: BLE001 (documento sem cabeçalho de variáveis)
+        return None
+
+
 def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: str = "cm",
            escala: float = 50.0, estilo_cota: EstiloCota | None = None,
            blocos: bool = True) -> tuple[object, RelatorioPlantaDxf]:
@@ -230,6 +241,11 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
     dxf.header["$INSUNITS"] = INSUNITS[unidade]
     dxf.header["$LTSCALE"] = escala * k / 100.0               # 50 na planta 1:50 em cm, como o TQS
     dxf.header["$LWDISPLAY"] = 1
+    # 20/12/2026: a layer do preenchimento do pilar que morre (renomeada pelo LAYERST ou pelas configurações) vai no
+    # arquivo, para o PDF da folha pintá-la de cinza escuro pelo nome que ela tem (saía preta com o LAYERST)
+    morre = config.partes.get("Pilar", {}).get("preenchimento")
+    if morre is not None:
+        dxf.header.custom_vars.append(VAR_PILAR_MORRE, morre.layer)
     if ESTILO_TEXTO not in dxf.styles:
         dxf.styles.add(ESTILO_TEXTO, font=FONTE_TEXTO)
     if ESTILO_COTA not in dxf.styles:

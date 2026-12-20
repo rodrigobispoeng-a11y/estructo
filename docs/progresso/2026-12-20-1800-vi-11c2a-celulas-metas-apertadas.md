@@ -1,4 +1,4 @@
-# VI.11c2a — células sem fôrma junto do pilar girado e metas apertadas no placar (20/12/2026)
+## 20/12/2026 — VI.11c2a células sem fôrma junto do pilar girado e metas apertadas no placar
 
 - Medido o critério `grelha_nervurada_celulas_tqs` (D-1941) no modelo de geometria especial: esforços 648 → 681 de
   744. Na obra-padrão principal ele derruba a faixa de borda da L9 do Piso 2 (1596 → 1554): o padrão segue 0 e a

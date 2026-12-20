@@ -279,11 +279,16 @@ def _perto_do_que_mudou(pav, vigas, bordos, dif):
 def secoes_dos_pilares(edificio, pav_id: str) -> tuple[tuple[tuple[float, float], ...], ...]:
     """FA.1: a seção em planta de cada pilar que passa pela planta ou chega a ela (`lance_no_nivel`)."""
     from estructo.geometria.solidos import contorno_do_pilar
-    from estructo.modelo.elementos import lance_no_nivel
+    from estructo.modelo.elementos import lance_no_nivel, lances_no_nivel_de_todos
     saida = []
-    for pilar in getattr(edificio, "pilares", ()) if edificio is not None else ():
+    pilares = list(getattr(edificio, "pilares", ())) if edificio is not None else []
+    try:                                     # IU.F143: as ocorrências dos pavimentos montadas uma vez
+        lances = lances_no_nivel_de_todos(edificio, pav_id)
+    except (TypeError, ValueError, IndexError, AttributeError, StopIteration):
+        lances = None                        # um pilar com dado quebrado: um a um, como antes
+    for k, pilar in enumerate(pilares):
         try:
-            lance = lance_no_nivel(edificio, pilar, pav_id)
+            lance = lances[k] if lances is not None else lance_no_nivel(edificio, pilar, pav_id)
             if lance is not None:
                 saida.append(tuple((float(q[0]), float(q[1])) for q in contorno_do_pilar(pilar, lance)))
         except (TypeError, ValueError, IndexError, AttributeError):

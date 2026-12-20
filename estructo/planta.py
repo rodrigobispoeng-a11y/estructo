@@ -1541,6 +1541,45 @@ def _vigas_da_rampa(pol, vigas_inclinadas) -> list:
     return junto if dmax - dmin >= DESNIVEL_MINIMO_RAMPA else []
 
 
+def _duas_vigas_perto(contorno: Sequence[Ponto], vigas_inclinadas) -> bool:
+    """IU.F151 (20/12/2026, apagar viga ≤ 50 ms): pelo menos duas vigas inclinadas podem correr na borda da laje? A viga
+    de `_vigas_da_rampa` tem parte do eixo na faixa de `FOLGA_VIGA_RAMPA` em volta da borda (o `buffer` do shapely fica
+    por dentro da faixa exata), então a caixa do eixo cruza a caixa do contorno alargada pela folga; com menos de duas
+    assim, `_vigas_da_rampa` devolve vazio (não é rampa). Só a conta das caixas: a planta refazia o polígono, a faixa da
+    borda e as interseções de todas as lajes do pavimento a cada comando (OBRA-7 LAZER: ~14 % do redesenho)."""
+    xs = [p[0] for p in contorno]
+    ys = [p[1] for p in contorno]
+    if not xs:
+        return False
+    folga = FOLGA_VIGA_RAMPA + 1e-6
+    x0, x1, y0, y1 = min(xs) - folga, max(xs) + folga, min(ys) - folga, max(ys) + folga
+    achadas = 0
+    for pontos, _d0, d1 in vigas_inclinadas:
+        if len(pontos) < 2 or d1 is None:
+            continue
+        vx = [p[0] for p in pontos]
+        vy = [p[1] for p in pontos]
+        if max(vx) >= x0 and min(vx) <= x1 and max(vy) >= y0 and min(vy) <= y1:
+            achadas += 1
+            if achadas >= 2:
+                return True
+    return False
+
+
+@functools.lru_cache(maxsize=4096)
+def _rampa_guardada_conta(contorno: tuple, inclinadas: tuple):
+    return rampa_da_laje(contorno, inclinadas)
+
+
+def _rampa_guardada(contorno, inclinadas):
+    """IU.F151: `rampa_da_laje` guardada pelo contorno e pelas vigas inclinadas do pavimento (só depende deles; a
+    resposta é de tuplas, não muda). A planta pedia a rampa de todas as lajes do ativo e dos vizinhos a cada comando."""
+    try:
+        return _rampa_guardada_conta(contorno, inclinadas)
+    except TypeError:            # algo que não se guarda (lista no contorno): a conta direta
+        return rampa_da_laje(contorno, inclinadas)
+
+
 def laje_em_rampa(contorno: Sequence[Ponto], vigas_inclinadas) -> bool:
     """A laje é rampa pelo critério de `rampa_da_laje` (duas ou mais vigas inclinadas na borda, com desnível), sem
     depender da geometria da hachura (GR.9: os níveis da laje inclinada no desenho da grelha)."""
@@ -1569,6 +1608,8 @@ def rampa_da_laje(contorno: Sequence[Ponto], vigas_inclinadas) -> tuple[tuple[Po
         from shapely.geometry import LineString, Point, Polygon
         from shapely.ops import split
     except ImportError:          # pragma: no cover
+        return None
+    if not _duas_vigas_perto(contorno, vigas_inclinadas):     # IU.F151: sem a geometria do shapely
         return None
     try:
         pol = Polygon(contorno)
@@ -1728,7 +1769,8 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
                 if getattr(v, "dfs_fim", None) is not None:
                     rv = pt.ler(v, pavimento.id, 1)
                     inclinadas.append((tuple(map(tuple, rv.pontos)), rv.dfs, rv.dfs_fim))
-        rampa = rampa_da_laje(contorno, inclinadas) if inclinadas else None
+            inclinadas = tuple(inclinadas)
+        rampa = _rampa_guardada(contorno, inclinadas) if inclinadas else None
         saida.append(Figura(laje.id, "Laje", laje.nome, (contorno,), furos, camada=camada, titulo=laje.nome,
                             dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - _rebaixo_total(pavimento, lj),
                             desnivel=-_rebaixo_total(pavimento, lj) if abs(_rebaixo_total(pavimento, lj)) > pg.TOL

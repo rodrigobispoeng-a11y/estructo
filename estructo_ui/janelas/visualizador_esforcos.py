@@ -287,9 +287,15 @@ def tabela_de_cores(legenda: ve.LegendaTQS, lo: float, hi: float):
     return lut
 
 
+TEXTO_LEGENDA = 15   # pt da legenda de cores: fixo (VE.17)
+
+
 def barra_de_legenda(lut, unidade: str, texto: int = 11, titulo: str | None = None, subtitulo: str = ""):
     """A legenda do TQS: no canto superior esquerdo, «Unidade: …» em cima, 14 faixas e 15 rótulos nas divisas. Com
-    `titulo` (outras cenas, a análise da cortina, P.6h9): «título (unidade)». `subtitulo`: segunda linha do título."""
+    `titulo` (outras cenas, a análise da cortina, P.6h9): «título (unidade)». `subtitulo`: segunda linha do título.
+    VE.17 (Eng. Rodrigo, 20/12/2026): o deslizante «Texto» muda só os valores dos diagramas; a legenda (faixas e
+    rótulos) fica no tamanho fixo `TEXTO_LEGENDA`, o que ela tinha com o texto padrão (11 + 4). `texto` fica na
+    assinatura para as chamadas antigas e não é usado."""
     from vtkmodules.vtkRenderingAnnotation import vtkScalarBarActor
     barra = vtkScalarBarActor()
     barra.SetLookupTable(lut)
@@ -312,7 +318,7 @@ def barra_de_legenda(lut, unidade: str, texto: int = 11, titulo: str | None = No
     for tp in (barra.GetTitleTextProperty(), barra.GetLabelTextProperty()):
         tp.SetColor(*COR_TEXTO_LEGENDA)
         tp.SetFontFamilyToCourier()
-        tp.SetFontSize(int(texto) + 4)          # o TQS escreve a legenda maior que os valores
+        tp.SetFontSize(TEXTO_LEGENDA)           # o TQS escreve a legenda maior que os valores; não segue o «Texto»
         tp.SetItalic(False)
         tp.SetBold(False)
         tp.SetShadow(False)

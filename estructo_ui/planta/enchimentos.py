@@ -537,7 +537,10 @@ class EnchimentosMixin:
         from estructo.modelo import DesenhoPlanta
         ponta, cursor = tuple(self.cliques_forma[0]), tuple(self.ponto_cursor)
         campos = dict(self.campos_chamada or {})
-        tipo = "Tag" if self.comando == "tag" else "Chamada"
+        tipo = "Tag" if self.comando in ("tag", "chamada_detalhe") else "Chamada"
+        if self.comando == "chamada_detalhe":           # 20/12/2026: a tag circular «DET. n» que o clique grava
+            from estructo_ui.comandos_modelador import campos_chamada_detalhe
+            campos = campos_chamada_detalhe(self._desenhos_do_pavimento())
         if self.comando == "tag_inteligente":
             if self._tag_reconhecida is None or self._tag_reconhecida[0] != ponta:
                 from estructo.desenho import tag_inteligente as ti
@@ -568,6 +571,8 @@ class EnchimentosMixin:
         if d is not None:
             previa = pcq.previa_do_desenho(d, d.pontos[1], mm)
             (solido, caixa), cheio = pcq.caminhos(previa), pcq.cheios(previa)
+        elif self.comando == "nuvem" and len(self.cliques_forma) == 1 and self.ponto_cursor is not None:
+            cheio = pcq.nuvem(self.cliques_forma[0], self.ponto_cursor, mm)    # 20/12/2026: os arcos até o cursor
         elif self.comando in COMANDOS_COTA and self.ponto_cursor is not None:
             g = self._geometria_da_previa_cota()
             if g is not None:

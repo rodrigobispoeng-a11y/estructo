@@ -669,9 +669,29 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.vista.selecionar(ids)
 
     # --- ganchos dos testes --------------------------------------------------------------------------------------
+    _texto_no_ponto = None
+
     def perguntar_texto(self, titulo: str, atual: str = "") -> str | None:
+        """Texto de uma linha (gancho dos testes); com o ponto já clicado (Texto e Nota, 20/12/2026), digitado na
+        própria tela, na caixa transparente presa ao ponto, com quebra de linha."""
+        if self._texto_no_ponto is not None:
+            from estructo_ui.desenho2d import texto_na_tela
+            vista, ponto, altura, cor = self._texto_no_ponto
+            return texto_na_tela.digitar(vista, ponto, altura, atual, cor)
         texto, ok = QInputDialog.getText(self, titulo, "Texto:", text=atual)
         return texto if ok and texto.strip() else None
+
+    def digitar_no_ponto(self, titulo: str, ponto, altura_mm: float) -> str | None:
+        """O texto do Texto ou da Nota no ponto clicado (`ponto`, coordenadas do documento): a caixa da tela com a letra
+        da altura impressa (`altura_mm`, mm de papel) na escala da vista."""
+        from estructo import planta as pl
+        v = self.vista
+        self._texto_no_ponto = (v.canvas, tuple(ponto), pl.altura_no_modelo(altura_mm, v.escala_vista),
+                                getattr(v, "cores", {}).get("marcador", ""))
+        try:
+            return self.perguntar_texto(titulo)
+        finally:
+            self._texto_no_ponto = None
 
     def perguntar_ferro(self, valores: dict, edicao: bool = False, ganchos_no_eixo: bool = False) -> dict | None:
         from estructo_ui.janelas.ferro import JanelaFerro
@@ -783,7 +803,10 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         perspectiva = tipo == "Chamada" and doc is not None and pf.e_perspectiva(doc)
         if perspectiva:                     # 28/11/2026: a chamada nova igual às da folha (linha fina com ponto)
             campos.update(pf.campos_da_chamada(doc))
-        if nome in PEDEM_TEXTO or tipo in ("Chamada", "Tag"):
+        if nome == "Nota":                  # 20/12/2026: o texto da nota é digitado na tela, depois do clique
+            altura = float(campos.get("altura_texto") or 2.5)
+            campos["pedir_texto"] = lambda ponto: self.digitar_no_ponto("Nota", ponto, altura)
+        elif nome in PEDEM_TEXTO or tipo in ("Chamada", "Tag"):
             texto = self.perguntar_texto(nome)
             if texto is None:
                 return None
@@ -828,11 +851,8 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             return False
         opcoes = {}
         if nome == "Texto":
-            texto = self.perguntar_texto("Texto")
-            if texto is None:
-                self.botao_selecionar.setChecked(True)
-                return False
-            opcoes["texto"] = texto
+            # 20/12/2026 (Eng. Rodrigo): como no AutoCAD, o clique primeiro e o texto digitado ali, na tela
+            opcoes["pedir_texto"] = lambda ponto: self.digitar_no_ponto("Texto", ponto, 2.5)
         extra = self._opcoes_da_anotacao(nome)
         if extra is None:
             self.botao_selecionar.setChecked(True)

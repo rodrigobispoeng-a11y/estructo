@@ -657,6 +657,9 @@ class CursorSnapsMixin:
 
     def _atualizar_marcador(self) -> None:
         unidade = un.unidade_de_apresentacao("coordenada")
+        eco = getattr(self, "eco_entrada", None)
+        if eco is not None and eco.isVisible():          # 20/12/2026: o quadro do texto digitado segue a prévia
+            self._posicionar_eco_entrada()
         self._desenhar_previa()
         if self.ponto_cursor is None:
             self._texto("")
@@ -690,7 +693,9 @@ class CursorSnapsMixin:
         # IU.F88 (Rodrigo, 14/12/2026 03h46 UTC): no Mover flutuante, como no TQS, sem a linha elástica presa à origem
         # (a cópia idêntica no cursor já mostra o deslocamento)
         # 13/12/2026: a chamada já traz a própria linha
-        if ref is not None and not self.previa_chamada.isVisible() \
+        # 20/12/2026: a nuvem de revisão mostra os próprios arcos até o cursor, sem a diagonal
+        if ref is not None and not self.previa_chamada.isVisible() and not (
+                self.comando == "nuvem" and self.previa_cheia.isVisible()) \
                 and not (self.comando == "mover" and self.mover_flutuante):   # no Mover por dois pontos (F), fica
             linha = QPainterPath()
             linha.moveTo(*ref)
@@ -1170,6 +1175,30 @@ class CursorSnapsMixin:
         if ponto is not None:
             self.ponto_cursor, self.ultimo_snap = ponto, None
             self._atualizar_marcador()
+
+    def _mostrar_eco_entrada(self, texto: str | None = None) -> None:
+        """20/12/2026 (Eng. Rodrigo): o texto digitado aparece num quadro junto ao ponto da prévia (ou ao ponteiro),
+        mesmo com a entrada da barra escondida no «»; sem texto, o quadro some."""
+        texto = self.entrada.text() if texto is None else texto
+        if not texto:
+            self.eco_entrada.setVisible(False)
+            return
+        self.eco_entrada.setText(texto)
+        self.eco_entrada.adjustSize()
+        self._posicionar_eco_entrada()
+        self.eco_entrada.setVisible(True)
+        self.eco_entrada.raise_()
+
+    def _posicionar_eco_entrada(self) -> None:
+        area = self.canvas.viewport().rect()
+        if self.ponto_cursor is not None:
+            p = self.canvas.mapFromScene(QPointF(*self.ponto_cursor))
+            x, y = p.x() + 18, p.y() + 18
+        else:
+            x, y = 12, area.height() - self.eco_entrada.height() - 12
+        x = max(0, min(x, area.width() - self.eco_entrada.width()))
+        y = max(0, min(y, area.height() - self.eco_entrada.height()))
+        self.eco_entrada.move(x, y)
 
     def _digitar_no_grip(self, entrada) -> bool:
         """J.15m/J.15n: com um grip escolhido no clique-clique, o número no grip de escala do texto é o multiplicador;

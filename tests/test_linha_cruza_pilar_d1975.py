@@ -21,6 +21,8 @@ from estructo.analitico import grelha
 from tests.test_vi_ligacao_p1_d1972 import _caso
 from estructo.modelo import elementos as el
 
+pytestmark = pytest.mark.usefixtures("malha_no_pilar_antes_d2367")   # D-2367: oráculo da regra anterior
+
 
 def _grelha(regra):
     proj, ed, piso = _caso(regra)

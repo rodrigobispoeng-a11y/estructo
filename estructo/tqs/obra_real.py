@@ -102,6 +102,7 @@ class RelatorioObra:
     medidas: dict = field(default_factory=dict)  # tempos, máquina, fck adotados...
     placar: list[pl.PlacarGrandeza] = field(default_factory=list)   # faixas do Q.3f por grandeza (`tqs.placar`)
     fora_meta: list[pl.ForaDaMeta] = field(default_factory=list)
+    fora_apertada: list[pl.ForaDaMeta] = field(default_factory=list)   # D-2368: dentro da meta, fora da apertada
 
     @property
     def fora(self) -> int:
@@ -182,7 +183,7 @@ def consolidar(obra: str, areas: dict[str, list[ComparacaoViga]], estabilidade_t
                     k = (area, ln.grupo)
                     maiores[k] = max(maiores.get(k, 0.0), abs(ln.tqs))
     rel.divergencias.sort(key=lambda d: _peso_divergencia(d, maiores.get((d.area, d.grupo), 0.0)), reverse=True)
-    rel.placar, rel.fora_meta = pl.calcular({a: areas.get(a, ()) for a in AREAS})
+    rel.placar, rel.fora_meta, rel.fora_apertada = pl.calcular_com_apertada({a: areas.get(a, ()) for a in AREAS})
     return rel
 
 
@@ -285,6 +286,15 @@ def relatorio_md(rel: RelatorioObra, evol: Evolucao | None = None, maximo: int =
                 "| Grandeza | Área | Elemento | Vão/lance | Linha | TQS | Estructo | Dif. |", "|---|---|---|---:|---|---:|---:|---:|"]
         maiores_fora = sorted(rel.fora_meta, key=lambda x: -x.diferenca)[:maximo]
         for f in sorted(maiores_fora, key=lambda x: (pl.GRANDEZAS.index(x.grandeza), -x.diferenca)):
+            out.append(f"| {f.grandeza} | {f.area} | {f.elemento} | {'' if f.vao is None else f.vao} | {f.linha} | "
+                       f"{_n(f.tqs)} | {_n(f.estructo)} | {_n(100 * f.diferenca, 1)} % |")
+        out.append("")
+    if rel.fora_apertada:
+        out += [f"### Dentro da meta, fora da meta apertada (D-2368; as {min(maximo, len(rel.fora_apertada))} maiores "
+                f"de {len(rel.fora_apertada)})", "",
+                "| Grandeza | Área | Elemento | Vão/lance | Linha | TQS | Estructo | Dif. |", "|---|---|---|---:|---|---:|---:|---:|"]
+        maiores_ap = sorted(rel.fora_apertada, key=lambda x: -x.diferenca)[:maximo]
+        for f in sorted(maiores_ap, key=lambda x: (pl.GRANDEZAS.index(x.grandeza), -x.diferenca)):
             out.append(f"| {f.grandeza} | {f.area} | {f.elemento} | {'' if f.vao is None else f.vao} | {f.linha} | "
                        f"{_n(f.tqs)} | {_n(f.estructo)} | {_n(100 * f.diferenca, 1)} % |")
         out.append("")

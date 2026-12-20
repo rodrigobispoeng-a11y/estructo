@@ -71,9 +71,9 @@ def _elos_ao(s, face, alvo):
             {x.no_i, x.no_j} & ids_alvo]
 
 
-def test_criterio_no_catalogo_desligado_por_padrao():
-    d = cr.POR_CHAVE["grelha_malha_dentro_do_pilar"]
-    assert d.padrao == 0.0 and (d.minimo, d.maximo) == (0.0, 1.0)
+def test_criterio_no_catalogo_ligado_por_padrao():
+    d = cr.POR_CHAVE["grelha_malha_dentro_do_pilar"]     # D-2367: ligado por padrão (Eng. Rodrigo, 20/12/2026)
+    assert d.padrao == 1.0 and (d.minimo, d.maximo) == (0.0, 1.0)
 
 
 def test_nervuras_atravessam_o_pilar_e_as_faces_vao_ao_centroide():
@@ -90,7 +90,7 @@ def test_nervuras_atravessam_o_pilar_e_as_faces_vao_ao_centroide():
     assert "desligado" in next(v for v in s.vinculos if v.origem[0].elemento_id == p5.id).mola_regra.regra
 
 
-@pytest.mark.parametrize("ligado", (False, None))
+@pytest.mark.parametrize("ligado", (False,))
 def test_desligado_g11_nas_faces_como_antes(ligado):
     proj, ed, cob, p5 = _caso(ligado)
     s = _gerar(proj, ed, cob)

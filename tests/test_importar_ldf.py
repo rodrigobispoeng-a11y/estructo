@@ -634,7 +634,7 @@ def test_parede_girada_90_entre_lances_troca_b_e_h():
     e «R 100/19» sem ângulo em cima. Nos dois casos os 100 cm estão ao longo de x (TQS: b em x, h em y, ANG gira).
     O Estructo guarda um ângulo por pilar (o do 1º lance, 90°): com b × h = 0,25 × 1,00 girado 90°, 1,00 fica em x.
     O lance de cima tem de ser 0,19 × 1,00 (b e h trocados) para os 100 cm continuarem em x; antes ficava 1,00 × 0,19 e
-    a parede girava. Outro ângulo (45°) continua com o aviso de ângulo diferente."""
+    a parede girava. Outro ângulo (45°): desde a D-2401 o pilar vai como poligonal, cada lance com o seu contorno."""
     n0 = _ldf("  PW 3 NAS\n", "  PW R 25.0/100.0 ANG 90.0 BASE 12.5,50.0\n")
     n1 = _ldf("  PW 3 CON\n", "  PW R 25.0/100.0 ANG 90.0 BASE 12.5,50.0\n")
     n2 = _ldf("  PW 3 MOR\n", "  PW R 100.0/19.0 BASE 50.0,9.5\n")
@@ -644,8 +644,33 @@ def test_parede_girada_90_entre_lances_troca_b_e_h():
     assert [(lc.b, lc.h) for lc in pw.lances] == [pytest.approx((0.25, 1.00)), pytest.approx((0.19, 1.00))]
     assert not any("ângulo" in a for a in avisos)
     n2b = _ldf("  PW 3 MOR\n", "  PW R 100.0/19.0 ANG 45.0 BASE 50.0,9.5\n")
-    _e, avisos = edificio_de_ldf("T", _plantas(n0, n1, n2b), 25.0)
-    assert any("ângulo em N2" in a for a in avisos)
+    e2, avisos = edificio_de_ldf("T", _plantas(n0, n1, n2b), 25.0)
+    assert e2.pilares[0].forma == "Poligonal" and any("girada em N2" in a for a in avisos)
+
+
+def test_secao_girada_so_nas_plantas_de_cima_vira_poligonal():
+    """VI.11d2b (D-2401, texto inventado no formato do EST-OP-TRANS-5, P3): «R 30/50» a 0° em N0 e N1 e a 30° em N2.
+    O Estructo tem um ângulo por pilar; antes ficava o do 1º lance (0°) com aviso e o lance de N2 saía sem giro.
+    Agora o pilar é «Poligonal» e cada lance leva o contorno da planta dele. Oráculo à mão (cm, nó 3 em (200; 0),
+    BASE no centro): o lance de N2 é o retângulo 30 × 50 girado 30° anti-horário, cantos (±15; ±25) girados:
+    (−15; −25) → (−15·cos30 + 25·sen30; −15·sen30 − 25·cos30) = (−0,490; −29,151), e o reconhecimento da seção
+    (D-2061) devolve retângulo 30 × 50 a 30°; o de N1 é 30 × 50 a 0°."""
+    n0 = _ldf("  PR 3 NAS\n", "  PR R 30.0/50.0 BASE 15.0,25.0\n")
+    n1 = _ldf("  PR 3 CON\n", "  PR R 30.0/50.0 BASE 15.0,25.0\n")
+    n2 = _ldf("  PR 3 MOR\n", "  PR R 30.0/50.0 ANG 30.0 BASE 15.0,25.0\n")
+    e, avisos = edificio_de_ldf("T", _plantas(n0, n1, n2), 25.0)
+    (pr,) = e.pilares
+    assert pr.forma == "Poligonal" and pr.angulo == 0.0 and (pr.x, pr.y) == pytest.approx((2.0, 0.0))
+    assert any("girada em N2" in a and "D-2401" in a for a in avisos)
+    assert not any("o Estructo tem um ângulo por pilar" in a for a in avisos)
+    baixo, cima = pr.lances
+    assert all(lc.poligono for lc in (baixo, cima))
+    assert min(cima.poligono, key=lambda q: (q[1], q[0])) == pytest.approx((-0.0049038, -0.2915064), abs=1e-6)
+    from estructo.pilares.poligono_equivalente import reconhecer
+    r1, r2 = reconhecer(baixo.poligono), reconhecer(cima.poligono)
+    assert r1.forma == r2.forma == "retangular"
+    assert sorted((r2.b, r2.h)) == pytest.approx([0.30, 0.50])
+    assert r1.angulo % 90.0 == pytest.approx(0.0, abs=1e-6) and r2.angulo % 90.0 == pytest.approx(30.0, abs=1e-6)
 
 
 def test_secao_que_diminui_com_canto_fixo_vira_insercao_no_canto():

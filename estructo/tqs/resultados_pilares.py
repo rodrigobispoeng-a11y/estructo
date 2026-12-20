@@ -245,10 +245,15 @@ _ASF_BITOLA = re.compile(r"^\s{20,}(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.
 
 
 def ler_asfocs(texto: str) -> dict[str, dict[int, dict[float, float]]]:
-    """{pilar: {lance: {bitola (mm): As nec. (cm²)}}}; a bitola em mais de uma linha fica com o menor As nec."""
+    """{pilar: {lance: {bitola (mm): As nec. (cm²)}}}.
+    VI.11d2b (D-2402, EST-OP-TRANS-5, P16 a P19 20 × 20 nascendo na laje): a mesma bitola com o MESMO As efetivo vem em
+    duas linhas, a 1ª com o As,mín (0,4 %·400 = 1,6) e a 2ª com o necessário (4,7; a LISPIL dá ASnec 4,74 na mesma
+    bitola); nos pilares comuns as duas são iguais. Mesmo arranjo: fica o MAIOR. Arranjos diferentes da mesma bitola
+    (As efetivo diferente): o menor dos necessários de cada arranjo (D-1885)."""
     saida: dict[str, dict[int, dict[float, float]]] = {}
     lances = None
     atual: dict[float, float] | None = None
+    arranjos: dict[float, dict[float, float]] = {}
     for linha in texto.splitlines():
         m = _ASF_PILAR.match(linha)
         if m:
@@ -260,11 +265,14 @@ def ler_asfocs(texto: str) -> dict[str, dict[int, dict[float, float]]]:
         m = _ASF_LANCE.match(linha)
         if m:
             atual = lances.setdefault(int(m.group(1)), {})
+            arranjos = {}
             continue
         m = _ASF_BITOLA.match(linha)
         if m and atual is not None:
-            bit, nec = float(m.group(1)), float(m.group(3))
-            atual[bit] = min(nec, atual.get(bit, nec))
+            bit, efet, nec = float(m.group(1)), float(m.group(2)), float(m.group(3))
+            por_efet = arranjos.setdefault(bit, {})
+            por_efet[efet] = max(nec, por_efet.get(efet, nec))
+            atual[bit] = min(por_efet.values())
     return saida
 
 

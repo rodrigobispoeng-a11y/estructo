@@ -455,3 +455,17 @@ def test_faixa_enxuta_menus_que_ficam_abertos_e_grupos_do_contexto(qtbot):
     assert j.botoes["Indeformada"].isHidden()
     j.resultado.setCurrentIndex(j.resultado.findData("D"))
     assert not j.botoes["Indeformada"].isHidden()
+
+
+def test_texto_dos_valores_nao_muda_a_legenda(qtbot):
+    """VE.17 (Eng. Rodrigo, 20/12/2026): aumentar o «Texto» muda os valores dos diagramas, não a legenda de cores."""
+    from estructo_ui.janelas.visualizador_esforcos import TEXTO_LEGENDA
+    j, p, b = _janela(qtbot)
+
+    def tamanhos():
+        barra = j._atores["legenda"][0]
+        return barra.GetLabelTextProperty().GetFontSize(), barra.GetTitleTextProperty().GetFontSize()
+
+    assert tamanhos() == (TEXTO_LEGENDA, TEXTO_LEGENDA)
+    j.texto.setValue(20)
+    assert j.texto.value() == 20 and tamanhos() == (TEXTO_LEGENDA, TEXTO_LEGENDA)

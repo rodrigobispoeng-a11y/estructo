@@ -1955,6 +1955,11 @@ class _Gerador:
                     b /= 2
                 return (self.secao(b, r.espessura), 1.0 / self.p("grelha_capitel_divisor_torcao"),
                         1.0 / self.p("grelha_capitel_divisor_flexao"), b)
+        if mac.get("todas") and self.p("grelha_nervurada_celula_borda_sem_linha") >= 0.5 and \
+                self.faixa_de_borda(direcao, c) is not None and (direcao, c) not in mac["fixas"]:
+            # D-2414 (FOR0004M.GRE do TQS da obra-padrão, Piso 2, L9): a linha da faixa maciça de borda ao lado das
+            # células da fileira de ponta segue o retângulo da faixa (seção 23, 0,372 × 0,30), não a T da nervura
+            return None
         e = nv["intereixo"][direcao]
         s = nv["secoes"][direcao]
         lados = ((m[0] - e / 2, m[1]), (m[0] + e / 2, m[1])) if direcao == "y" else \

@@ -270,11 +270,17 @@ class LinhaCriterio(QWidget):
 
 
 LINHAS_IMEDIATAS = 40         # linhas montadas na hora; o resto entra aos poucos, sem travar a abertura
+LINHAS_POR_VOLTA = 40         # JA.11: linhas montadas por volta da tela quando a rolagem chega perto do fim
 
 
 class PainelCartoes(QScrollArea):
     """Os critérios visíveis, em cartões por assunto. Os primeiros cartões nascem na hora e os demais aos poucos
-    (vigia de fluidez: montar os 402 de uma vez levava 1,4 s); ler `linhas` termina a montagem."""
+    (vigia de fluidez: montar os 402 de uma vez levava 1,4 s); ler `linhas` termina a montagem.
+
+    JA.11 (20/12/2026, OBRA-7): os que faltavam entravam um por volta da tela até o fim, e cada cartão novo refazia o
+    layout do conteúdo inteiro: 30 cartões em ~4,3 s, com 32 blocos de 50–260 ms em que a tela não respondia. Agora
+    só entra cartão enquanto o fim do que já existe está a menos de uma altura da área visível abaixo dela; rolar
+    (ou aumentar a janela) monta os seguintes. Os que ninguém rola para ver não custam nada."""
 
     def __init__(self, pai: QWidget | None = None) -> None:
         super().__init__(pai)
@@ -289,7 +295,9 @@ class PainelCartoes(QScrollArea):
         # enquanto a janela esperava o sistema mostrá-la, e cada cartão a mais entrava também no 1º desenho
         # (critérios: 1,2–1,4 s até aparecer)
         self._pintado = False
+        self._agendado = False
         self.viewport().installEventFilter(self)
+        self.verticalScrollBar().valueChanged.connect(self._agendar)
 
     def eventFilter(self, obj, evento) -> bool:          # noqa: N802 (Qt)
         if not self._pintado and obj is self.viewport():
@@ -303,13 +311,36 @@ class PainelCartoes(QScrollArea):
         if self._pintado:
             return
         self._pintado = True
-        if self._pendentes:
+        self.viewport().removeEventFilter(self)          # JA.11: o filtro só serve até a 1ª pintura
+        self._agendar()
+
+    def resizeEvent(self, evento) -> None:              # noqa: N802 (Qt)
+        super().resizeEvent(evento)
+        self._agendar()
+
+    def _agendar(self, *_a) -> None:
+        """Pede o próximo cartão numa volta da tela, se faltar algum e a janela já tiver sido pintada."""
+        if self._pendentes and self._pintado and not self._agendado:
+            self._agendado = True
             QTimer.singleShot(0, self, lambda g=self._geracao: self._continuar(g))
+
+    def _falta_abaixo(self) -> bool:
+        """O fim dos cartões montados está a menos de uma altura da área visível abaixo da parte à mostra."""
+        conteudo = self.widget()
+        if conteudo is None:
+            return True
+        altura = self.viewport().height()
+        fim_visivel = self.verticalScrollBar().value() + altura
+        return conteudo.height() - fim_visivel < altura
 
     @property
     def linhas(self) -> dict[str, LinhaCriterio]:
         self.completar()
         return self._linhas
+
+    def linha_montada(self, chave: str) -> LinhaCriterio | None:
+        """A linha do critério, se o cartão dele já foi montado (sem montar os que faltam)."""
+        return self._linhas.get(chave)
 
     def completar(self) -> None:
         while self._pendentes:
@@ -347,15 +378,21 @@ class PainelCartoes(QScrollArea):
             self._montar_cartao(assunto, lista)
             feitas += len(lista)
         self.setWidget(conteudo)
-        if self._pendentes and self._pintado:
-            QTimer.singleShot(0, self, lambda g=self._geracao: self._continuar(g))
+        self._agendado = False
+        self._agendar()
 
     def _continuar(self, geracao: int) -> None:
-        if geracao != self._geracao or not self._pendentes:
+        if geracao != self._geracao:
             return
-        self._montar_cartao(*self._pendentes.pop(0))
-        if self._pendentes:
-            QTimer.singleShot(0, self, lambda: self._continuar(geracao))
+        self._agendado = False
+        if not self._pendentes or not self._falta_abaixo():
+            return
+        feitas = 0                    # vários cartões por volta: o layout do conteúdo é refeito uma vez só
+        while self._pendentes and feitas < LINHAS_POR_VOLTA:
+            assunto, lista = self._pendentes.pop(0)
+            self._montar_cartao(assunto, lista)
+            feitas += len(lista)
+        self._agendar()
 
     def _montar_cartao(self, assunto: str, lista: list[cr.DefinicaoCriterio]) -> None:
         valor, padrao, outros, ao_mudar, ao_abrir_tabela, dica = self._funcoes

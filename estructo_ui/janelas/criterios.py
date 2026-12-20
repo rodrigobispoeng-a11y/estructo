@@ -403,7 +403,7 @@ class JanelaCriterios(QDialog):
                     tabela.modelo.dadosAlterados.emit()
         finally:
             self._editando_cartao = False
-        linha = self.cartoes.linhas.get(chave)
+        linha = self.cartoes.linha_montada(chave)    # JA.11: sem montar os cartões que faltam
         if linha is not None and valor is None:      # «voltar ao padrão» pela marca: o controle volta junto
             self._montar_cartoes()
 

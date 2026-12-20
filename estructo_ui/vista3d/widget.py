@@ -2419,7 +2419,7 @@ class Vista3D(QWidget):
         self.modeloRecarregado.emit()
         self.desenhar()
 
-    def aplicar(self, diferenca, depois_do_quadro=None) -> set[str]:
+    def aplicar(self, diferenca, depois_do_quadro=None, esperar=None) -> set[str]:
         """Diferença do domínio (comando, desfazer, refazer): refaz só os elementos afetados.
 
         Escondida (atrás de outra aba, como a do Início com o modelador aberto), a diferença fica guardada e é aplicada,
@@ -2431,7 +2431,11 @@ class Vista3D(QWidget):
         comando, em duas etapas, IU.F105) guarda a diferença como a da vista escondida e a aplica logo depois do quadro
         da planta (ou em 200 ms, sem quadro), na mesma ordem. O 3D chega ao mesmo desenho uma volta da tela depois; o
         quadro do clique não espera o recorte e o desenho do 3D (apagar viga no LAZER da OBRA-7 importada: ~13 + ~25 ms
-        na nuvem)."""
+        na nuvem).
+
+        IU.F148 (20/12/2026): `esperar` (a 2ª etapa da planta ainda pendente) faz o 3D esperar a planta terminar, uma volta
+        da tela de cada vez, até `ESPERA_MAXIMA_S`: as duas juntas na mesma volta seguravam a tela de uma vez (apagar
+        viga no LAZER da OBRA-7 no notebook: figuras da planta + recorte do 3D, ~100 ms depois do comando)."""
         if self.cena.edificio is None or (diferenca.edificio_id and diferenca.edificio_id != self.cena.edificio.id):
             return set()
         if self.escondida():
@@ -2440,6 +2444,8 @@ class Vista3D(QWidget):
             return set()
         if depois_do_quadro is not None and self.adiar_para_depois_do_quadro:
             self._difs_escondida.append(diferenca)
+            self._esperar_planta = esperar
+            self._adiado_desde = time.perf_counter()
             depois_do_quadro(self._em_dia_depois_do_quadro)
             QTimer.singleShot(200, self._em_dia_depois_do_quadro)
             return set()
@@ -2456,7 +2462,15 @@ class Vista3D(QWidget):
         if self.escondida():
             self._suja_escondida = True
             return
+        esperar = getattr(self, "_esperar_planta", None)
+        if esperar is not None and esperar() and \
+                time.perf_counter() - getattr(self, "_adiado_desde", 0.0) < self.ESPERA_MAXIMA_S:
+            QTimer.singleShot(0, self._em_dia_depois_do_quadro)      # IU.F148: a planta termina antes, noutra volta
+            return
+        self._esperar_planta = None
         self.em_dia()
+
+    ESPERA_MAXIMA_S = 0.5           # IU.F148: o 3D espera a 2ª etapa da planta até isto
 
     def em_dia(self) -> None:
         """Aplica as diferenças guardadas enquanto escondida (quem vai ler a cena chama antes)."""

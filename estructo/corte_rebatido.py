@@ -182,17 +182,42 @@ def secoes_rebatidas(prismas, a: Ponto, b: Ponto, cota: float, trecho_laje: floa
     return saida
 
 
-def secoes_do_pavimento(edificio, pavimento_id: str, a: Ponto, b: Ponto, tipo: str = "local"
+def secoes_do_pavimento(edificio, pavimento_id: str, a: Ponto, b: Ponto, tipo: str = "local", prismas=None
                         ) -> list[SecaoRebatida]:
     """Seções rebatidas das vigas e lajes do pavimento (ocorrência 1), em torno de ab na cota do pavimento. Tipo
-    "local": laje só junto das vigas; "completo": a seção inteira do pavimento (para pôr abaixo da planta)."""
+    "local": laje só junto das vigas; "completo": a seção inteira do pavimento (para pôr abaixo da planta).
+
+    `prismas`: o que `prismas_do_pavimento` deu para este pavimento com o modelo como está (IU.F156: a planta com
+    vários cortes o pede uma vez, não uma por corte); None, a conta aqui mesmo. O mesmo resultado."""
+    if math.dist(a, b) <= pg.TOL:
+        return []
+    if prismas is None:
+        prismas = prismas_do_pavimento(edificio, pavimento_id)
+    if prismas is None:
+        return []
+    partes, cota = prismas
+    lugar, chave = (pavimento_id, tuple(a), tuple(b), tipo), (partes, cota)
+    achou, secoes = _MEMO_SECOES.achar(lugar, chave)
+    if not achou:
+        lista = [s for parte in partes for s in parte]
+        secoes = tuple(secoes_rebatidas(lista, a, b, cota, TRECHO_LAJE if tipo == "local" else math.inf,
+                                        sinal_de_leitura(a, b), girar=tipo != "local"))
+        _MEMO_SECOES.guardar(lugar, chave, secoes)
+    return list(secoes)
+
+
+def prismas_do_pavimento(edificio, pavimento_id: str):
+    """(prismas de cada viga e laje do pavimento na ocorrência 1, cota da planta), guardados pelo valor; None sem o
+    pavimento ou sem instância. IU.F156 (20/12/2026, cortar os tempos do modelador): as assinaturas de todas as vigas
+    e lajes custavam ~0,5 ms por corte, e o TÉRREO da OBRA-7 importada tem 13 cortes rebatidos refeitos a cada
+    comando (~6 ms); a planta pede isto uma vez por redesenho."""
     from estructo.geometria.solidos import solidos_da_laje_na_vista, solidos_da_viga
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
-    if pav is None or math.dist(a, b) <= pg.TOL:
-        return []
+    if pav is None:
+        return None
     instancias = edificio.instancias_de(pavimento_id)
     if not instancias:
-        return []
+        return None
     cota = instancias[0].cota
     global _MEMO_PRISMAS, _MEMO_SECOES
     from estructo.modelo.assinaturas import MemoPeloValor, assinatura, assinaturas, escalares_das_plantas
@@ -224,15 +249,7 @@ def secoes_do_pavimento(edificio, pavimento_id: str, a: Ponto, b: Ponto, tipo: s
         guardado((pavimento_id, lj.id), (assinatura(lj), plantas, niveis, dela),
                  lambda lj=lj: [s for s in solidos_da_laje_na_vista(edificio, lj, pavimento_id, pav.aberturas)
                                 if s.ocorrencia == 1 and s.tipo == "Laje"])
-    partes = tuple(partes)
-    lugar, chave = (pavimento_id, tuple(a), tuple(b), tipo), (partes, cota)
-    achou, secoes = _MEMO_SECOES.achar(lugar, chave)
-    if not achou:
-        prismas = [s for parte in partes for s in parte]
-        secoes = tuple(secoes_rebatidas(prismas, a, b, cota, TRECHO_LAJE if tipo == "local" else math.inf,
-                                        sinal_de_leitura(a, b), girar=tipo != "local"))
-        _MEMO_SECOES.guardar(lugar, chave, secoes)
-    return list(secoes)
+    return tuple(partes), cota
 
 
 _MEMO_PRISMAS = None

@@ -53,6 +53,8 @@ if __name__ == "__main__":
     aplicar_tema(app, "claro")
     from estructo.modelo import arquivo
     from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui import pre_carga             # JA.29: como o app.py, e esperada até o fim (o pyqtgraph importado
+    pre_carga.iniciar().join()                    # na hora da 1ª curva mudava a largura do eixo: corrida, não a tela)
 
     def bombear(ms):
         fim = time.perf_counter() + ms / 1000

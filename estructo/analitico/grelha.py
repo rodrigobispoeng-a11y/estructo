@@ -2384,6 +2384,11 @@ class _Gerador:
             if d_ap < d_alvo - 1e-6:
                 alvo, d_alvo = no_ap, d_ap
         if alvo is None:
+            # VI.11c (D-2367): o apoio da viga NO centroide (viga de borda pelo eixo do pilar) é o próprio nó do
+            # centroide, um apoio só, como o nó 376 do P3 no .GRE do Piso 1 do modelo de geometria especial (TQS V25);
+            # antes, um nó novo no mesmo ponto com mola própria dividia a reação em dois apoios
+            alvo = self._apoio_de_viga_no_ponto(pilar, c)
+        if alvo is None:
             origem_apoio = ct.OrigemAnalitica(pilar.id, pilar.revisao, "apoio", None, self.k, 1, "apoio_laje_grelha")
             alvo = self.no(c[0], c[1], origem_apoio, apoio=f"pilar|{pilar.id}")
             if ct.id_curto("V", alvo) not in self.vinculos:
@@ -2398,6 +2403,15 @@ class _Gerador:
         self.barras.append(ct.BarraAnalitica(ct.id_curto("B", "elo_rigido", no_face, alvo), "elo_rigido", no_face,
                                              alvo, (0.0, 0.0, 1.0), "", "", self.p("P17_formulacao"), LIVRE, LIVRE,
                                              None, None, None, None, (), "", o))
+
+    def _apoio_de_viga_no_ponto(self, pilar, c) -> str | None:
+        """D-2367: o nó de apoio de viga (G7) do `pilar` que já está no ponto `c` (a menos de 1 mm), ou None."""
+        for v in self.vinculos.values():
+            q = self.nos.get(v.no, {}).get("xyz")
+            if q is not None and math.hypot(q[0] - c[0], q[1] - c[1]) <= 1e-3 and \
+                    any(o.elemento_id == pilar.id and o.motivo == "apoio_viga_grelha" for o in v.origem):
+                return v.no
+        return None
 
     def vigota(self, direcao) -> bool:
         """A linha da `direcao` é de vigota de laje treliçada (não a nervurada unidirecional, T.1b)."""

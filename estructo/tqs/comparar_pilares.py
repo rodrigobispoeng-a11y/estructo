@@ -41,6 +41,7 @@ TOL_ESFORCO = (0.02, 0.01, 0.0)       # item 8
 CASOS_VERTICAIS = ("PP", "Permanente", "Variável")   # o caso 1 do TQS: permanentes e acidentais dos pavimentos
 ARRED_N_TF = 0.005                    # CARPIL imprime N com 2 casas (tf)
 ARRED_M_TF = 0.005                    # e os momentos também com 2 casas (tf·m)
+GIRO_MINIMO = 1e-6                    # |cos θ · sen θ| do eixo y local: abaixo disso a seção está alinhada (D-2367)
 
 
 @dataclass(frozen=True)
@@ -109,7 +110,11 @@ def _eixos_principais(snap, resultados) -> dict[tuple[str, str], tuple[tuple[flo
     barra aos eixos principais, `solver.snapshot.principais`) e dava os momentos nos eixos globais x e y; para comparar
     com o TQS, o momento das pontas é projetado em u1 = y·cos θ + z·sen θ e u2 = −y·sen θ + z·cos θ (y e z locais da
     barra, θ dos eixos principais: Gere e Goodno, *Mecânica dos Materiais*, 7.ª ed., 12.8 e 12.9). Lance discretizado
-    em lâminas ou seção sem Iyz: fora (eixos globais, como antes)."""
+    em lâminas ou seção sem Iyz: fora (eixos globais, como antes).
+    VI.11c (D-2367): o retângulo GIRADO em planta (sem Iyz, eixos locais fora de x e y globais) também entra, com
+    θ = 0 (os eixos da seção já são os principais): a CARPIL do TQS dá o pilar girado nos eixos da seção (P2 a 30° e
+    P11 a 60° do modelo de geometria especial: os dois momentos do TQS são as projeções do único momento global do
+    Estructo)."""
     from estructo.analitico.combinacoes import _barras_de_pilar, _lamina_da_barra
     from estructo.analitico.solver.snapshot import _com_iyz, principais
     eixos = getattr(next(iter(resultados.values()), None), "eixos", None) if resultados else None
@@ -120,10 +125,15 @@ def _eixos_principais(snap, resultados) -> dict[tuple[str, str], tuple[tuple[flo
     for chave, bs in _barras_de_pilar(snap).items():
         b = bs[0]
         s = secoes.get(b.secao_id)
-        if s is None or b.id not in eixos or any(_lamina_da_barra(x) for x in bs) or not _com_iyz(s):
+        if s is None or b.id not in eixos or any(_lamina_da_barra(x) for x in bs):
             continue
         _x, y, z = eixos[b.id]
-        teta = principais(s.iy, s.iz, s.iyz)[0]
+        if _com_iyz(s):
+            teta = principais(s.iy, s.iz, s.iyz)[0]
+        elif abs(y[0] * y[1]) > GIRO_MINIMO:          # seção girada em planta: os eixos locais
+            teta = 0.0
+        else:
+            continue
         c, sn = math.cos(teta), math.sin(teta)
         saida[chave] = ((c * y[0] + sn * z[0], c * y[1] + sn * z[1]), (-sn * y[0] + c * z[0], -sn * y[1] + c * z[1]))
     return saida

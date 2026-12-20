@@ -279,7 +279,7 @@ def test_botoes_de_filtro_rapido_ligam_e_desligam(qtbot):
     janela, planta, ed, tipo = _janela(qtbot)
     for chave, nome in (("editar.filtro_pilares", "Pilares"), ("editar.filtro_vigas", "Vigas"),
                         ("editar.filtro_lajes", "Lajes"), ("editar.filtro_fundacoes", "Fundações"),
-                        ("editar.filtro_cargas", "Cargas")):
+                        ("editar.filtro_cargas", "Cargas"), ("editar.filtro_cotas", "Cotas e textos")):
         botao = janela.ribbon.botoes[chave]
         janela.registro.executar(chave)
         assert janela.filtro_selecao == {nome} and botao.isCheckable() and botao.isChecked()

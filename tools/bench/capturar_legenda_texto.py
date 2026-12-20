@@ -1,4 +1,4 @@
-"""VE.16: captura a grelha de um pavimento com o «Texto» em 11 e em 20 pt, para conferir que só os valores crescem e a
+"""VE.17: captura a grelha de um pavimento com o «Texto» em 11 e em 20 pt, para conferir que só os valores crescem e a
 legenda de cores fica igual.
 
 Uso: xvfb-run -a -s "-screen 0 1920x1080x24" python tools/bench/capturar_legenda_texto.py <obra.estr> <pasta> <rótulo>

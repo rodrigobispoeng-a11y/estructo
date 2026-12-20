@@ -145,7 +145,8 @@ NOS_PROJETO = (
 # tipos do modelo de cada grupo do filtro (pedido de 11/11/2026 19h16: o filtro vale também na caixa de seleção)
 # Pedido de 11/11/2026 19h49: botões de acesso rápido do grupo Elementos ("Só pilares" etc.)
 FILTROS_RAPIDOS = {"editar.filtro_pilares": "Pilares", "editar.filtro_vigas": "Vigas", "editar.filtro_lajes": "Lajes",
-                   "editar.filtro_fundacoes": "Fundações", "editar.filtro_cargas": "Cargas"}   # Só cargas: 20h52
+                   "editar.filtro_fundacoes": "Fundações", "editar.filtro_cargas": "Cargas",   # Só cargas: 20h52
+                   "editar.filtro_cotas": "Cotas e textos"}                                      # 20/12/2026
 TIPOS_DO_FILTRO = {"Pilares": ("Pilar",), "Vigas": ("Viga",), "Lajes": ("Laje",),
                    "Fundações": ("Sapata", "Bloco", "Estaca", "Fundação", "VigaAlavanca"), "Cargas": ("Carga",),
                    "Cotas e textos": ("DesenhoPlanta",)}
@@ -6554,10 +6555,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _montar_filtro_selecao(self) -> None:
         self.filtro_selecao: set[str] = set(TIPOS_SELECIONAVEIS)
-        self.menu_filtro = QMenu("Filtro de seleção", self)
+        # pedido de 20/12/2026: marcar e desmarcar vários tipos sem o menu fechar a cada clique; marcar/desmarcar todos
+        from estructo_ui.janela_principal_util import MenuQueFicaAberto
+        self.menu_filtro = MenuQueFicaAberto("Filtro de seleção", self)
         self.menu_filtro.setObjectName("menuFiltroSelecao")
-        todos = self.menu_filtro.addAction("Todos")
-        todos.triggered.connect(lambda: self.definir_filtro_selecao(TIPOS_SELECIONAVEIS))
+        for texto, tipos in (("Marcar todos", TIPOS_SELECIONAVEIS), ("Desmarcar todos", ())):
+            acao = self.menu_filtro.addAction(texto)
+            acao.setProperty("fica_aberto", True)
+            acao.triggered.connect(lambda _=False, t=tipos: self.definir_filtro_selecao(t))
         self.menu_filtro.addSeparator()
         self.acoes_filtro = {}
         for tipo in TIPOS_SELECIONAVEIS:

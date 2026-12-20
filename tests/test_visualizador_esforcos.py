@@ -166,7 +166,7 @@ def test_janela_nas_quatro_regioes_do_tqs(qtbot):
     assert {a.data() for a in j.acoes_resultado.actions()} == set(ve.GRANDEZAS)
     assert all(a.isCheckable() for a in [*j.acoes_tipos.values(), *j.acoes_direcoes.values(),
                                          *j.acoes_apoios.values(), j.acao_gradiente, j.acao_solido])
-    assert {"Resultado", "Elementos", "Direção das barras", "Vínculos"} <= set(j.titulos_grupos)
+    assert {"Resultado", "Exibir", "Diagrama", "Vista", "Ferramentas"} <= set(j.titulos_grupos)
     assert j.combinacao.itemText(0).startswith("Envoltória ELU")
     assert {j.resultado.itemData(i) for i in range(j.resultado.count())} == set(ve.GRANDEZAS)
     assert j.piso_inicial.isEnabled() and j.piso_final.currentText() == "Cobertura"
@@ -434,8 +434,31 @@ def test_carregar_marca_o_congelamento_so_quando_resolve(qtbot, monkeypatch):
     assert len(pedidos) == n
 
 
+def test_faixa_enxuta_menus_que_ficam_abertos_e_grupos_do_contexto(qtbot):
+    """Pedido do Eng. Rodrigo (20/12/2026: «muitos botões»): filtros e camadas em menus que não fecham ao desmarcar,
+    com Marcar/Desmarcar todos; Flechas só na grelha, Fundação só no pórtico com fundação; opções só com a função
+    ligada; Indeformada só nos deslocamentos."""
+    from PySide6.QtWidgets import QScrollArea, QToolButton
+    from estructo_ui.janelas.visualizador_esforcos import MenuFixo
+    j, p, b = _janela(qtbot)
+    faixa = j.findChild(QScrollArea, "faixaBotoesEsforcos")
+    assert len(faixa.findChildren(QToolButton)) <= 32                   # eram 61 (contando os das opções)
+    m = j.menu_elementos.defaultAction().menu()
+    assert isinstance(m, MenuFixo)
+    desmarcar = next(a for a in m.actions() if a.text() == "Desmarcar todos")
+    desmarcar.trigger()
+    assert not any(a.isChecked() for a in [*j.acoes_tipos.values(), *j.acoes_direcoes.values()])
+    next(a for a in m.actions() if a.text() == "Marcar todos").trigger()
+    assert all(a.isChecked() for a in [*j.acoes_tipos.values(), *j.acoes_direcoes.values()])
+    w = j._widgets_grupos
+    assert w["Flechas"][0].isHidden() and w["Opções das flechas"][0].isHidden()   # pórtico
+    assert j.botoes["Indeformada"].isHidden()
+    j.resultado.setCurrentIndex(j.resultado.findData("D"))
+    assert not j.botoes["Indeformada"].isHidden()
+
+
 def test_texto_dos_valores_nao_muda_a_legenda(qtbot):
-    """VE.16 (Eng. Rodrigo, 20/12/2026): aumentar o «Texto» muda os valores dos diagramas, não a legenda de cores."""
+    """VE.17 (Eng. Rodrigo, 20/12/2026): aumentar o «Texto» muda os valores dos diagramas, não a legenda de cores."""
     from estructo_ui.janelas.visualizador_esforcos import TEXTO_LEGENDA
     j, p, b = _janela(qtbot)
 

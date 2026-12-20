@@ -920,9 +920,11 @@ def mesa_flexao(entrada: VigaEntrada, s: float, apoio) -> tuple[float, float, fl
 
 def valor_na_janela(xs, ys, x: float, a: float, b: float, delta: float, menor: bool) -> float:
     """VI.11z12 (D-2336): o mínimo (`menor`) ou o máximo da envoltória (xs, ys) na janela [x − δ/2, x + δ/2] cortada
-    no trecho [a, b], como o TQS monta a envoltória de cada um dos 13 pontos do vão (TEV e VGESFS do CAD/Vigas): as
-    pontas da janela interpoladas e todas as amostras de dentro. Nas pontas do trecho vale o lado de dentro (no eixo do
-    apoio o cortante salta). δ ≤ 0: o valor no ponto."""
+    no trecho [a, b], como o TQS monta a envoltória de cada um dos 13 pontos do vão (TEV e VGESFS do CAD/Vigas). Nas
+    pontas do trecho vale o lado de dentro (no eixo do apoio o cortante salta). δ ≤ 0: o valor no ponto.
+    D-2410 (20/12/2026): o TQS só lê três seções da janela, o ponto e as duas pontas (o vão em 24 partes, cada ponto com
+    as meias-partes vizinhas); as amostras de dentro da janela não entram (Transição V5 da obra-padrão, PRJ-0003.TEV ×
+    FOR0001.RSX, 4 vãos: 52 valores a 0,0005 tf·m; com as amostras de dentro o máximo do vão 3 sobe 2 %)."""
     if not xs:
         return 0.0
     if delta <= 0.0:
@@ -934,8 +936,7 @@ def valor_na_janela(xs, ys, x: float, a: float, b: float, delta: float, menor: b
         hi = b - 1e-6
     if hi < lo:
         lo = hi = x
-    vals = [_interp(xs, ys, lo), _interp(xs, ys, hi)]
-    vals += [y for xi, y in zip(xs, ys) if lo < xi < hi]
+    vals = [_interp(xs, ys, lo), _interp(xs, ys, min(max(x, lo), hi)), _interp(xs, ys, hi)]
     return min(vals) if menor else max(vals)
 
 

@@ -109,6 +109,13 @@ def _asw_cisalhamento_torcao(cort) -> float:
                getattr(est, "total_min", 0.0))
 
 
+def _delta_asl_torcao(cort) -> float:
+    """D-2411: ΔAsl (cm²) de cima ou de baixo do vão pela torção considerada (17.5.1.6 b: (Asl/ue)·Δu, com a mínima),
+    que o RELGER do TQS soma ao As de flexão do vão e dos extremos; 0 sem torção."""
+    tor = getattr(cort, "torcao", None) if cort is not None else None
+    return tor.asl_face(True) if tor is not None else 0.0
+
+
 def _g(x: float) -> str:
     return f"{x:g}".replace(".", ",")
 
@@ -394,14 +401,14 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
 
                 def _jm(ys, menor):
                     # D-2356: as pontas da janela pelo momento das combinações no ponto (parábola), não pela corda
+                    # D-2410: só as três seções da janela (ponta, ponto, ponta), como o TEV; nada de dentro
                     if esf_j is None:
                         return _j(ys, menor)
                     saida = []
                     for s in pos:
                         lo, hi = _pontas_da_janela(s, a, b, d)
-                        vals = [v for v in (_no_ponto(esf_j, lo, "m", not menor), _no_ponto(esf_j, hi, "m", not menor))
+                        vals = [v for v in (_no_ponto(esf_j, x, "m", not menor) for x in (lo, min(max(s, lo), hi), hi))
                                 if v is not None]
-                        vals += [y for xi, y in zip(xs, ys) if lo < xi < hi]
                         saida.append((min(vals) if menor else max(vals)) / gama_f)
                     return tuple(saida)
                 serie.m_min_est, serie.m_max_est = _jm(env.m_min, True), _jm(env.m_max, False)
@@ -458,12 +465,15 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
                 ne = lados.get(f"Apoio {ve.apoio_esq.nome} (dir.)", ne)
             if ve.apoio_dir is not None:
                 nd = lados.get(f"Apoio {ve.apoio_dir.nome} (esq.)", nd)
+            # D-2411: o As do RELGER já traz o ΔAsl de torção da face de cima ou de baixo do vão (17.5.1.6 b; RELDTFPS
+            # «As,max no vão após comparação com Asl nos extremos»), como o detalhe do Estructo (D-408)
+            d_tor = _delta_asl_torcao(next((t for t in res.cortante if t.vao == ve.indice), None))
             for rot, st, se in (("As apoio esq. (−)", esq_t, ne), ("As vão (+)", vr.vao, pos),
                                 ("As apoio dir. (−)", dir_t, nd)):
                 if st is None and se is None:
                     continue
                 t = st.as_ if st is not None else None
-                e = se.resultado.as_adotada if se is not None else None
+                e = se.resultado.as_adotada + d_tor if se is not None else None
                 lin(k, "Flexão", rot, "cm²", t, e, TOL_AS, 0.005, "As",
                     txt_t=(f"{st.regime} {st.barras}".strip() if st else ""),
                     txt_e=(f"x/d = {se.resultado.x_d:.2f}" if se is not None else ""))

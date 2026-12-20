@@ -68,3 +68,4 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - Comparar saídas com `PYTHONHASHSEED=0` e pelo `comparar_saida.py` (DXF normalizado), nunca pelo hash do arquivo.
 - Roteiro que usa processos filhos precisa de `if __name__ == "__main__":` (spawn no Windows).
 - Resultados e obras ficam fora do repositório (pasta privada do projeto).
+- `envoltoria_tev_rsx.py`: envoltória dos 13 pontos de um vão do TEV refeita pelo FOR*.RSX + .POR do TQS (ponto, 3 seções, contínuo; D-2410).

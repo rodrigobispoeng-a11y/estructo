@@ -1403,7 +1403,10 @@ class VistaDocumento(VistaDesenho2D):
         cursor = (float(cursor[0]), float(cursor[1]))
         solido = caixa = cheios = None
         d = f.desenho_da_previa(self.doc, cursor) if hasattr(f, "desenho_da_previa") else None
-        if d is not None:
+        cantos = f.nuvem_da_previa(cursor) if hasattr(f, "nuvem_da_previa") else None
+        if cantos is not None:                        # 20/12/2026: a nuvem de revisão até o cursor
+            solido, cheios = QPainterPath(), pcq.nuvem(*cantos, mm)
+        elif d is not None:
             previa = pcq.previa_do_desenho(d, cursor, mm)
             (solido, caixa), cheios = pcq.caminhos(previa), pcq.cheios(previa)
         elif hasattr(f, "cota_da_previa"):

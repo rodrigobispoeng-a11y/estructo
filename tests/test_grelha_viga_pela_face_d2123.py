@@ -17,6 +17,7 @@ Caso montado (a laje e as vigas de borda de tests/test_grelha_pavimento.py, malh
   corda (2,05) → apoio em (2,05; 1,30), além da ponta desenhada.
 Com o critério da D-2031 desligado, os apoios ficam na ponta desenhada: (2,05; 1,00), (1,95; 1,80) e (2,10; 1,30).
 """
+import pytest
 from estructo import criterios as cr
 from estructo.modelo import Criterio
 from estructo.modelo import elementos as el
@@ -41,12 +42,13 @@ def _apoios_no_p5(s, p5):
                   if v.origem[0].motivo == "apoio_viga_grelha" and v.origem[0].elemento_id == p5.id)
 
 
-def test_criterio_no_catalogo_desligado_por_padrao():
+def test_criterio_no_catalogo_padroes():
     assert cr.POR_CHAVE["grelha_apoio_alem_do_desenho"].padrao == 1.0
-    d = cr.POR_CHAVE["grelha_laje_cruza_viga_no_pilar"]
-    assert d.padrao == 0.0 and (d.minimo, d.maximo) == (0.0, 1.0)
+    d = cr.POR_CHAVE["grelha_laje_cruza_viga_no_pilar"]     # D-2367: ligado por padrão (Eng. Rodrigo, 20/12/2026)
+    assert d.padrao == 1.0 and (d.minimo, d.maximo) == (0.0, 1.0)
 
 
+@pytest.mark.usefixtures("malha_no_pilar_antes_d2367")
 def test_apoio_dentro_do_pilar_na_face_menos_0_3h_ou_no_meio():
     for ligado in (True, None):                      # D-2031 ligada por padrão
         proj, ed, cob, p5 = _montar(ligado)
@@ -77,9 +79,9 @@ def _barras_entre(s, tipo, a, b):
     return [x for x in s.barras if x.tipo == tipo and {x.no_i, x.no_j} == {na.id, nb.id}]
 
 
-def test_d2124_criterio_no_catalogo_desligado_por_padrao():
+def test_d2124_criterio_no_catalogo_ligado_por_padrao():
     d = cr.POR_CHAVE["grelha_laje_cruza_viga_no_pilar"]
-    assert d.padrao == 0.0 and (d.minimo, d.maximo) == (0.0, 1.0)
+    assert d.padrao == 1.0 and (d.minimo, d.maximo) == (0.0, 1.0)
 
 
 def test_d2124_linha_que_atravessa_o_pilar_cruza_a_viga_la_dentro():

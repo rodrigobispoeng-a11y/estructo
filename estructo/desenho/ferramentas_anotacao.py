@@ -38,12 +38,21 @@ class _Anotacao(Ferramenta):
 
     def __init__(self, nivel: int = dd.NIVEL_PADRAO, **campos) -> None:
         super().__init__(nivel)
-        self.campos = {k: v for k, v in campos.items() if k not in ("ao_concluir", "ao_registrar")}
+        self.campos = {k: v for k, v in campos.items() if k not in ("ao_concluir", "ao_registrar", "pedir_texto")}
+        # 20/12/2026 (Eng. Rodrigo, como no AutoCAD): a nota sem texto pede o texto depois do clique, digitado na tela
+        self.pedir_texto = campos.get("pedir_texto")
 
     def previa(self, cursor):
-        if not self.pontos or self.desenho_da_previa(None, cursor) is not None:
+        if not self.pontos or self.desenho_da_previa(None, cursor) is not None or self.nuvem_da_previa(cursor):
             return []
         return [Primitiva("Polilinha", [*self.pontos, _ponto(cursor)])]
+
+    def nuvem_da_previa(self, cursor):
+        """20/12/2026 (Eng. Rodrigo): com o 1º canto da nuvem de revisão clicado, (canto, cursor) para a vista desenhar
+        os arcos como vão ficar (`desenho2d.previa_chamada.nuvem`); senão None."""
+        if self.tipo != "Nuvem" or len(self.pontos) != 1:
+            return None
+        return self.pontos[0], _ponto(cursor)
 
     def desenho_da_previa(self, doc, cursor):
         """13/12/2026 (Eng. Rodrigo): com a ponta da chamada clicada, o texto com chamada ou a tag como vai ficar, com
@@ -61,6 +70,13 @@ class _Anotacao(Ferramenta):
     def _depois_do_clique(self, doc, selecionados):
         if len(self.pontos) < self.cliques:
             return None
+        if self.pedir_texto is not None and not str(self.campos.get("texto", "")).strip():
+            texto = self.pedir_texto(self.pontos[-1])
+            if not texto or not texto.strip():
+                self.pontos.clear()
+                return None
+            return self._criar(doc, self._novo(anotacao=_desenho(self.tipo, list(self.pontos), self.estilo,
+                                                                 **{**self.campos, "texto": texto})))
         return self._criar(doc, self._novo(anotacao=self._anotacao(doc, list(self.pontos))))
 
 
@@ -68,7 +84,8 @@ def _com_texto(cls_nome, tipo, n, pedidos, estilo="planta"):
     class _C(_Anotacao):
         def __init__(self, nivel: int = dd.NIVEL_PADRAO, **campos) -> None:
             super().__init__(nivel, **campos)
-            if tipo in ("Nota", "Título", "Chamada", "Tag") and not str(self.campos.get("texto", "")).strip():
+            if tipo in ("Nota", "Título", "Chamada", "Tag") and not str(self.campos.get("texto", "")).strip() \
+                    and not (tipo == "Nota" and self.pedir_texto is not None):
                 raise cd.ComandoRecusado("Escreva o texto antes de escolher o ponto")
     _C.nome, _C.tipo, _C.cliques, _C.pedidos, _C.estilo = cls_nome, tipo, n, pedidos, estilo
     _C.__name__ = f"_{tipo.replace(' ', '')}"

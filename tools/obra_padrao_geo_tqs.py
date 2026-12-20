@@ -114,8 +114,9 @@ def _laje_lisa(e: Edificio, pav: Pavimento) -> None:
     pil = {p.nome: p for p in e.pilares}
     capiteis = [_capitel(pil[n]) for n in COM_CAPITEL]
     pilares = [contorno_do_pilar(p, lc) for p in e.pilares for lc in p.lances if lc.pavimento_id == pav.id]
-    # o capitel entra como obstáculo da distribuição (região maciça, sem vazio), como o pilar
-    vazios = distribuir(contorno, FORMA_ATEX, 0.0, CriteriosDistribuicao(afastamento_borda=0.05, afastamento_pilar=0.0),
+    # o capitel entra como obstáculo da distribuição (região maciça, sem vazio), como o pilar; fôrma a 5 cm da face do
+    # pilar (encostada no P2 girado, o FXEXTME do TQS parou na extração de fôrmas do Piso 1)
+    vazios = distribuir(contorno, FORMA_ATEX, 0.0, CriteriosDistribuicao(afastamento_borda=0.05, afastamento_pilar=0.05),
                         vigas=vigas, pilares=pilares + capiteis)
     laje = Laje("L1", contorno=contorno, espessura=CAPA_ATEX + FORMA_ATEX.altura)
     laje.tipo = "Nervurada"

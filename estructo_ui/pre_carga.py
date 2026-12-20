@@ -23,6 +23,9 @@ MODULOS = (
     "scipy.sparse.linalg",
     "scipy.spatial",
     "scipy.special",
+    # JA.8f (19/12/2026): o 1º Calcular das calculadoras de pilar (ELU da seção) e de bloco (bielas) importava o
+    # scipy.optimize na hora (~0,5 s na nuvem; calculadora de pilar 0,83 s na 1ª abertura com a obra aberta)
+    "scipy.optimize",
     "vtkmodules.vtkRenderingOpenGL2",
     "vtkmodules.vtkFiltersGeometry",
     "vtkmodules.vtkFiltersHybrid",

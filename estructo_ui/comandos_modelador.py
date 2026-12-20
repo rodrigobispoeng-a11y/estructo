@@ -849,7 +849,7 @@ class ComandosModelador:
                     nome_pav = re.sub(r"[^\w.-]+", "_", pav.nome)
                     arq = destino / f"{k:02d}-{nome_pav}-formas.dxf"
                     try:
-                        ex.exportar_planta_formas(planta, str(arq), config, tabela)
+                        ex.exportar_planta_formas(planta, str(arq), config, tabela, layers_escritorio=True)
                         dxfs += 1
                     except Exception as erro:          # uma planta que falha não derruba as outras
                         falhas.append(f"{pav.nome}: {erro}")

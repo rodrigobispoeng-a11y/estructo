@@ -686,6 +686,12 @@ def exportar_dxf(projeto, edificio, folha, caminho, criterios=None, tabelas=None
         pf.copiar_imagens(dxf, caminho.parent, caminho.stem)     # G.10: os PNGs ao lado do DXF, pelo nome
         from estructo.desenho import dxf_documento as dx
         dx.gravar_sem_lineweight(dxf, caminho)               # 05/12/2026: espessura pela layer e pelo CTB
+        from estructo.modelo.pranchas import CriteriosPranchas
+        if (criterios or CriteriosPranchas()).camadas_do_escritorio:
+            # LY.2 (20/12/2026, Eng. Rodrigo: «faça o mesmo para as layers de fundações, vigas, pilares, lajes»): a
+            # tabela de layers das pranchas de armação do escritório, só no arquivo (o documento do PDF não muda)
+            from estructo.desenho import layers_escritorio as le
+            le.aplicar_tabela_no_arquivo(caminho, "armaduras")
     finally:
         for d, nome in origens:
             d.dxf.filename = nome
@@ -1092,14 +1098,26 @@ def desenhar_no_canvas(c, dxf, criterios=None, cinzas: bool = False) -> None:
     # o padrão das linhas do escritório (ESTILO_TQS_*) é de papel e no DXF vai com ltscale = escala da vista, para o CAD
     # (que aplica o ltscale nas coordenadas do bloco); o desenho do ezdxf aplica o padrão já no papel: durante o PDF o
     # ltscale volta a 1 (o traço de 1 mm saía como linha cheia, 18/11/2026)
+    # LY.3 (20/12/2026, Eng. Rodrigo: «os eixos não estão saindo pontilhados no PDF como deveriam»): na folha da planta
+    # o $LTSCALE é o da planta (500), e o ezdxf o aplica no papel: o eixo (EIXO_PRINCIPAL, 20,32 mm de papel por ciclo)
+    # e a face oculta (ESTILO_TQS_0001 da planta) vinham pela layer com 500 × o padrão (um ciclo de 10 m: linha cheia).
+    # O padrão de papel vale também pela layer, e o ltscale da entidade desfaz o $LTSCALE: o ciclo fica o do papel
+    from estructo.desenho import planta_dxf as pd
+    global_lt = float(dxf.header.get("$LTSCALE", 1.0)) or 1.0
+    de_papel = {n.dxf.name.upper() for n in dxf.linetypes
+                if n.dxf.name.upper().startswith(("ESTILO_TQS", "CHAMADA_"))
+                or n.dxf.name in (LINHA_TRACEJADA, pd.LINHA_EIXO_PRINCIPAL)}
     trocados = []
     for bloco in dxf.blocks:
         for e in bloco:
-            if (e.dxf.get("linetype", "").upper().startswith(("ESTILO_TQS", "CHAMADA_"))
-                    or e.dxf.get("linetype", "") == LINHA_TRACEJADA) \
-                    and e.dxf.get("ltscale", 1.0) != 1.0:
-                trocados.append((e, e.dxf.ltscale))
-                e.dxf.ltscale = 1.0
+            tipo = e.dxf.get("linetype", "BYLAYER")
+            if tipo.upper() == "BYLAYER":
+                camada = dxf.layers.get(e.dxf.get("layer", "0")) if e.dxf.get("layer", "0") in dxf.layers else None
+                tipo = camada.dxf.get("linetype", "CONTINUOUS") if camada is not None else "CONTINUOUS"
+            alvo = 1.0 / global_lt
+            if tipo.upper() in de_papel and abs(e.dxf.get("ltscale", 1.0) - alvo) > 1e-12:
+                trocados.append((e, e.dxf.get("ltscale", 1.0)))
+                e.dxf.ltscale = alvo
     # EM.8 (11/12/2026): o ezdxf desloca a origem das linhas da hachura com padrão de um valor sorteado
     # (`hatching._jiggle_factor`, para a linha não passar exatamente num canto do contorno); com o sorteio global, o
     # mesmo desenho saía com as linhas da hachura em outro lugar (milésimos de ponto) a cada emissão. O sorteio passa a

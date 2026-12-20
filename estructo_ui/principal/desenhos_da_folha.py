@@ -44,6 +44,7 @@ def planta(projeto, edificio, pavimento_id: str, escala: int | None = None, loca
     vista.forma_sem_locacao = not locacao   # D-1691: a fôrma do pavimento com sapatas e vigas leva só as vigas
     if locacao == le.LOCACAO_ESTACAS:
         vista.estilo_plotagem_escolhido = le.ESTILO_FOLHA
+    vista.na_emissao = True             # D-2391: o vazio «Não é vazio» sai sem o X só na emissão
     vista.arranjar_fundacao = True      # D-1549: títulos dos pilares sob o rótulo do bloco ou da sapata (Ctrl+P)
     try:
         if escala:

@@ -194,6 +194,10 @@ class Pavimento:
     # D-1499 (10/12/2026, OBRA-7 Térreo): pontos dos painéis fechados por vigas e sem laje que são PISO SOBRE O SOLO;
     # o painel que contém um deles não leva o X de vazio na planta de fôrmas (o TQS desenha, o escritório apaga à mão)
     pisos_sobre_solo: list[tuple[float, float]] = field(default_factory=list)   # m
+    # D-2391 (20/12/2026, Eng. Rodrigo): tipo de cada vazio (painel fechado por vigas e sem laje) dado por um ponto dentro
+    # dele: (x, y, tipo), tipo em `planta.TIPOS_VAZIO` (Fosso do elevador, Shaft, Duto...). O nome sai no centro do
+    # vazio, num quadro, e o X interrompe no quadro; o «Não é vazio» fica em `pisos_sobre_solo` (sem X na emissão)
+    tipos_vazios: list[tuple[float, float, str]] = field(default_factory=list)   # m
     bordos: list[FechamentoBordo] = field(default_factory=list)   # fechamentos de bordo desta planta (J.2f)
     cortes: list[CortePlanta] = field(default_factory=list)   # cortes rebatidos desenhados nesta planta (J.1c)
     desenhos: list[DesenhoPlanta] = field(default_factory=list)   # textos, níveis, inclinações e notas (J.3h)

@@ -544,11 +544,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "detalhamento (D-1824)", ("escritório", "edifício"),
                       ("dimensionamento de vigas", "detalhamento de armaduras")),
     # CAL.1 (D-1731): espaçamento mínimo dos estribos de cortante e torção; abaixo dele, sobe a bitola
+    # VI.11z38 (D-2364, 20/12/2026): 7 → 8 cm, o «Espaçamento mínimo de estribos» do CAD/Vigas nas obras do escritório
+    # (22 pastas no TQS do notebook); a obra importada lê o do PRJ-0001.INS dela
     DefinicaoCriterio("vigas_estribo_s_minimo",
                       "Vigas: espaçamento mínimo dos estribos (abaixo dele, sobe a bitola; 0 desliga)",
-                      "Vigas: dimensionamento", 0.07, 0.0, 0.3, "comprimento",
-                      "NBR 6118 18.3.3.2 (passagem do vibrador); 7 cm é hipótese de exequibilidade da calibração "
-                      "(D-1731; o TQS detalhou até c/6 na OBRA-2)", ("escritório", "edifício"),
+                      "Vigas: dimensionamento", 0.08, 0.0, 0.3, "comprimento",
+                      "NBR 6118 18.3.3.2 (passagem do vibrador); 8 cm = o eepmin do CAD/Vigas das obras do escritório "
+                      "(D-2364; antes 7 cm, D-1731)", ("escritório", "edifício"),
                       ("dimensionamento de vigas", "detalhamento de armaduras")),
     # FR.6 (procedimento França 9452 sobre os dois banzos da V.6c4b, D-1067 e D-1241): regras do reforço de furos
     DefinicaoCriterio("vigas_furo_estribo_banzo_min",

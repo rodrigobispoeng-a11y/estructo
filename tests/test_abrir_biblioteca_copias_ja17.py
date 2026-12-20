@@ -10,7 +10,7 @@ from estructo.desenho import detalhes_tipicos as dt
 @pytest.fixture(autouse=True)
 def _sem_memoria(monkeypatch, tmp_path):
     monkeypatch.setenv("ESTRUCTO_MEMORIA_LANCES", str(tmp_path / "memoria-lances"))
-    dt._COPIAS.update(chave=None, blob=None)
+    dt._COPIAS["par"] = None
 
 
 def _biblioteca(nome="Detalhe A"):

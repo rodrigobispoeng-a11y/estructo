@@ -63,6 +63,7 @@ def main() -> int:
     janela.show()
     splash.finish(janela)
     janela.iniciar_licenca()      # G15.2 (D-920): na cópia instalada sem ativação abre a janela de licença
+    janela.preparar_biblioteca_em_segundo_plano()   # JA.22: Blocos de detalhes sem esperar a leitura na 1ª abertura
     return app.exec()
 
 

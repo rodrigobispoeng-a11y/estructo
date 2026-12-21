@@ -22,6 +22,8 @@ from estructo.modelo import Criterio
 from estructo.vigas import processamento as vp
 from tools.edificio_teste_tqs import projeto_teste
 
+pytestmark = pytest.mark.usefixtures("celulas_antes_d2414_modulo")   # D-2414: oráculos sem as células sem fôrma
+
 
 def _piso2(ligado):
     proj = projeto_teste(parte2=True, roteiro=True)

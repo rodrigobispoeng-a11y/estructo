@@ -17,7 +17,7 @@ from estructo.conferencia import lajes as cl
 from estructo.modelo import arquivo
 
 # D-2239: oráculos com a ponta plastificada de 0,01 cm (leitura da D-377)
-pytestmark = pytest.mark.usefixtures("plastificado_antes_d2239")
+pytestmark = pytest.mark.usefixtures("celulas_antes_d2414_modulo", "plastificado_antes_d2239")  # D-2414: sem as células
 
 
 @pytest.fixture(scope="module")

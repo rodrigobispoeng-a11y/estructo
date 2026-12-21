@@ -13,7 +13,7 @@ from estructo.colisao import ocorrencias as oc
 from test_fatia_laje_nervurada import caso as caso_nervurada
 from test_grelha_trelicada_s5a import _caso as caso_trelicada
 
-pytestmark = pytest.mark.usefixtures("pp_trelicada_pela_area_antes_d2331")   # D-2331: oráculo com o PP pela área
+pytestmark = pytest.mark.usefixtures("celulas_antes_d2414_modulo", "pp_trelicada_pela_area_antes_d2331")   # D-2331: oráculo com o PP pela área
 
 
 def _plano(pontos):

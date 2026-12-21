@@ -26,6 +26,8 @@ from test_grelha_pavimento import _caso, _gerar, _pilar
 from test_mola_g7_s2b2b4 import ECS, _molas, _vinculo
 from tools.edificio_teste_tqs import projeto_teste
 
+pytestmark = pytest.mark.usefixtures("celulas_antes_d2414_modulo")   # D-2414: oráculos sem as células sem fôrma
+
 E_SPACO = 0.35
 
 

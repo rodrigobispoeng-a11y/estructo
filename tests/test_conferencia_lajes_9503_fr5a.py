@@ -29,8 +29,9 @@ pytestmark = pytest.mark.usefixtures("plastificado_antes_d2239")
 
 
 @pytest.fixture(scope="module")
-def _com_plantas(padroes_antes_da_d2240_modulo):   # D-2240: com a faixa da malha do TQS, a L6 do Tipo (furo)
-    # fica sem detalhe (Md junto do furo 43 kN·m/m em h = 12 cm); os oráculos são da faixa antiga
+def _com_plantas(padroes_antes_da_d2240_modulo, celulas_antes_d2414_modulo):   # D-2240: com a faixa da malha do TQS,
+    # a L6 do Tipo (furo) fica sem detalhe (Md junto do furo 43 kN·m/m em h = 12 cm); os oráculos são da faixa antiga.
+    # D-2414: e de antes das células sem fôrma da nervurada (com elas a contagem de lajes com furo muda)
     from estructo.aplicacoes import laje_desenho as ld
     p = arquivo.abrir("exemplos/Edificio-exemplo-completo" + arquivo.EXTENSAO)
     docs, _ = ld.documentos(p, p.edificios[0])

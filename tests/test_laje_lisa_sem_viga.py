@@ -36,7 +36,7 @@ from estructo.puncao import do_modelo as pdm
 from tests.test_fatia_laje_nervurada import FORMA, _pilar, _retangulo
 from tests.test_laje_lisa_nervurada import PAR, PERFIL
 
-pytestmark = pytest.mark.usefixtures("padroes_antes_da_d2240_modulo")   # D-2240: oráculos com os padrões de antes
+pytestmark = pytest.mark.usefixtures("celulas_antes_d2414_modulo", "padroes_antes_da_d2240_modulo")   # D-2240: oráculos com os padrões de antes
 
 
 def sem_viga(faixa=0.8, cap=1.2, carga=3.0, lx=6.0, ly=5.0, h=0.30, borda=0.10):

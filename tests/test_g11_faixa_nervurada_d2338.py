@@ -23,6 +23,8 @@ from estructo.modelo import elementos as el
 from estructo.modelo.formas_nervura import FormaNervura
 from tests.test_grelha_pavimento import _gerar, _pilar
 
+pytestmark = pytest.mark.usefixtures("celulas_antes_d2414_modulo")   # D-2414: oráculos sem as células sem fôrma
+
 
 def _caso():
     ed = Edificio("Nervurada", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),

@@ -59,8 +59,7 @@ def _caso(ligado=True):
     laje = el.Laje("L1", tipo="Nervurada", contorno=[(0.0, 0.0), (3.9, 0.0), (3.9, 2.6), (0.0, 2.6)],
                    espessura=0.25, nervura=el.NervuraLaje(forma, 0.04, 0.0, 0.0, [el.VazioLaje(c) for c in VAZIOS]))
     cob.lajes.append(laje)
-    if ligado:
-        proj.criterios.append(Criterio("grelha_nervurada_celulas_tqs", 1.0, "edifício", ed.id))
+    proj.criterios.append(Criterio("grelha_nervurada_celulas_tqs", 1.0 if ligado else 0.0, "edifício", ed.id))
     return proj, ed, cob
 
 
@@ -96,9 +95,9 @@ def _extensao(barras):
     return round(min(b[0] for b in barras), 3), round(max(b[1] for b in barras), 3)
 
 
-def test_criterio_no_catalogo_desligado_por_padrao():
-    d = cr.POR_CHAVE["grelha_nervurada_celulas_tqs"]
-    assert d.padrao == 0.0 and (d.minimo, d.maximo) == (0.0, 1.0)
+def test_criterio_no_catalogo_ligado_por_padrao():
+    d = cr.POR_CHAVE["grelha_nervurada_celulas_tqs"]   # D-2414: ligado por padrão (antes 0)
+    assert d.padrao == 1.0 and (d.minimo, d.maximo) == (0.0, 1.0)
 
 
 def test_nervura_larga_na_fileira_sem_forma(grelhas):

@@ -20,6 +20,8 @@ from tests.test_grelha_nervurada import _caso
 from tests.test_grelha_pavimento import _gerar
 from tests.test_grelha_trelicada_s5a import _linhas
 
+pytestmark = pytest.mark.usefixtures("celulas_antes_d2414_modulo")   # D-2414: oráculos sem as células sem fôrma
+
 
 def test_faixa_ate_o_vazio_medio_como_o_tqs():
     proj, ed, cob, _laje = _caso()

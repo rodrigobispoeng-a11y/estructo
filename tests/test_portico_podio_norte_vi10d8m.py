@@ -151,7 +151,9 @@ def _espera(**criterios):
 
 
 def test_pilar_solto_espera_so_na_primeira_rodada():
-    assert _espera() == _esperado((C, E), (C, NC), (A, NA), (A, W), (B, NB), (B, A))
+    # D-2428: o empate do A (W e NB a 5,00 de eixo) era desfeito por y; preso aqui como na D-2210 (com o desempate do
+    # TQS pela face o NB, na diagonal, fica mais perto: 4,72 contra 4,80)
+    assert _espera(portico_faixa_desempate_tqs=0.0) == _esperado((C, E), (C, NC), (A, NA), (A, W), (B, NB), (B, A))
 
 
 def test_criterio_desligado_espera_enquanto_houver_vizinho():

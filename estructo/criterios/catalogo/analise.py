@@ -295,6 +295,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: ângulo (graus) a partir do qual a segunda faixa de laje fica do lado oposto da primeira",
                       "Pórtico espacial", 165.0, 90.0, 180.0, "adimensional",
                       "critério de modelo (D-2018, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-2428 (VI.11c, FOR0001.POR do TQS V25 da EST-OP-GEOMETRIA): empate na distância entre os nós das faixas de laje
+    # (malha regular): primeiro o pilar preso por viga, depois o solto já preso por faixa; entre eles, o de face mais
+    # perto (P7 girado do Piso 1 ao P11 e ao P8, não ao P3 e ao P6). 1 = como o TQS; 0 = por y e x (D-2018).
+    DefinicaoCriterio("portico_faixa_desempate_tqs",
+                      "Pórtico: empate na distância das faixas de laje: preso por viga e face mais perto (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2428, .POR do TQS V25)", ("escritório", "edifício"), _GLOBAL),
     # D-2210 (OBRA-4, FOR0001.POR do TQS V26): o pilar solto espera o vizinho ainda solto só na primeira rodada; na
     # seguinte prende-se nos dois mais perto já presos. 1 = como o TQS; 0 = espera enquanto houver vizinho (D-2018).
     DefinicaoCriterio("portico_faixa_espera_uma_rodada",
@@ -1523,6 +1530,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_faixa_ordem_tqs": ("Análise", "Lajes"),
     "portico_faixa_angulo_oposto": ("Análise", "Lajes"),
     "portico_faixa_espera_uma_rodada": ("Análise", "Lajes"),
+    "portico_faixa_desempate_tqs": ("Análise", "Lajes"),
     "portico_faixa_ilha_fora_da_laje": ("Análise", "Lajes"),
     "portico_faixa_caminho_pelos_pilares": ("Análise", "Lajes"),
     "portico_largura_fora_de_pilar_cruzado": ("Análise", "Vigas", "Pilares"),

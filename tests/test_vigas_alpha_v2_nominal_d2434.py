@@ -1,4 +1,4 @@
-"""D-2434 (VI.11c2y): com as resistências convertidas de kgf/cm² (D-2429, `vigas_materiais_kgf_tqs`), o TQS leva o fck
+"""D-2434 (VI.11c2x): com as resistências convertidas de kgf/cm² (D-2429, `vigas_materiais_kgf_tqs`), o TQS leva o fck
 NOMINAL da classe no αv2 = 1 − fck/250 e o fcd convertido no VRd2 (e no TRd2). Oráculo: contas à mão (NBR 6118:2023,
 17.4.2.2 e 17.7.1.2), conferidas com o RELGER do TQS V25 da EST-OP-GEOMETRIA.
 

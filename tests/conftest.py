@@ -334,16 +334,6 @@ def pilares_materiais_classe_antes_d2431():
 
 
 @pytest.fixture(scope="module")
-def pilares_le_laje_antes_d2432():
-    """VI.11c2x (D-2432, 21/12/2026): os testes dos pilares escritos com o ℓ por direção da D-1841 (o eixo mais alto
-    entre viga e laje) rodam com o padrão de antes de `pilares_le_viga_antes_da_laje` («não»), sem mudar o oráculo; a
-    regra nova tem o próprio teste (test_pilares_le_viga_n_base_d2432_d2433)."""
-    mp = _padrao_antigo("pilares_le_viga_antes_da_laje", False)
-    yield
-    mp.undo()
-
-
-@pytest.fixture(scope="module")
 def pilares_n_topo_antes_d2433():
     """VI.11c2x (D-2433, 21/12/2026): os testes dos pilares escritos com o N de cada seção (o do topo no topo) rodam
     com o padrão de antes de `pilares_n_da_base_no_lance` («não»), sem mudar o oráculo; a regra nova tem o próprio

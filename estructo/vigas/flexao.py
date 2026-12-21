@@ -51,7 +51,7 @@ class Concreto:
     xd_lim: float            # limite de ductilidade x/d (14.6.4.3)
     fctm: float              # MPa
     fctk_sup: float          # MPa
-    # D-2434 (VI.11c2y): fck (MPa) do αv2 = 1 − fck/250 quando o fcd vem do fck convertido de kgf/cm² (D-2429): o TQS
+    # D-2434 (VI.11c2x): fck (MPa) do αv2 = 1 − fck/250 quando o fcd vem do fck convertido de kgf/cm² (D-2429): o TQS
     # leva o fck nominal da classe no αv2 (VRd2 do RELGER); None = o próprio `fck`
     fck_alpha_v2: float | None = None
 

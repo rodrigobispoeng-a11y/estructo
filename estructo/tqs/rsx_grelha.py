@@ -193,7 +193,10 @@ def ler_gre(conteudo: bytes | str) -> TopologiaGRE:
                 if chave == "NOS":
                     topo.nos[_int_ou_erro(a[0], chave)] = (float(a[1]), float(a[2]))
                 elif chave == "BARRAS":
-                    b = BarraGRE(*(_int_ou_erro(a[k], chave) for k in (0, 1, 2, 5)))
+                    # D-2406: no .GRE de 6 graus (TQS V26, «id noi nof material seção ? 000000 …», FOR0006MSE.GRE da
+                    # Cobertura do EST-OP-TRANS-5: RIGID 5728 «5728 1503 3280 2 14 1 000000») a seção é a 5.ª coluna
+                    seis = len(a) > 6 and len(a[6]) == 6 and set(a[6]) <= set("01")
+                    b = BarraGRE(*(_int_ou_erro(a[k], chave) for k in (0, 1, 2, 4 if seis else 5)))
                     topo.barras[b.id] = b
                 else:            # «  965EEEEEE» no .GRE de 6 graus: o nó colado às restrições
                     topo.apoios.append(_int_ou_erro(re.match(r"\d*", a[0]).group(), chave))

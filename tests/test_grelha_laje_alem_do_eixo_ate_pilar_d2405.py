@@ -84,21 +84,26 @@ def test_sem_o_criterio_a_linha_para_no_eixo():
     assert not [n for n in s.nos if abs(n.x - X) < 1e-6 and abs(n.y - Y_FACE) < 1e-6]
 
 
+def _vi(no_central: bool):
+    from estructo.analitico import grelha, modelo_vi, portico
+
+    proj, ed, cob = _caso(True)
+    ed.modelo_estrutural = "VI"
+    proj.criterios.append(Criterio("portico_vi_no_central_da_viga", 1.0 if no_central else 0.0, "edifício", ed.id))
+    pav, oc, nv = next(k for k in grelha.grelhas_da_transferencia(ed) if k[0] == cob.id)
+    g = grelha.gerar(proj, ed, pav, oc, nv)
+    s = portico.gerar(proj, ed)
+    return s, modelo_vi.incorporar_lajes(proj, ed, s, grelhas=[(pav, oc, nv, g)], mapas={})
+
+
 def test_modelo_vi_liga_a_face_a_viga_alem_da_p1_do_lado_da_linha():
     """Modelo VI (FOR0006MSE.GRE + FOR0006MSEE2p01.RSX do superelemento da Cobertura, TQS V26): o RIGID 2991 vai da
     face (12,25; 5,962) ao nó 1503, o nó da V5 no centro do P8 (barras RIGID 33/34 até as faces da V5), e esse nó vai ao
     pilar (3280) pela ligação de seção 14 (5728). A face anda com a viga, além da ligação: como a D-1976, elo ao nó da
     V5 1 cm além do trecho P1 da barra do lado da linha (x > 2,90), nunca ao nó do pilar. Ligada ao nó do pilar, a
-    rotação do topo do pilar empurrava a carga de volta à V5 (reação da V5 no P8 do EST-OP-TRANS-5 130 → 146 kN)."""
-    from estructo.analitico import grelha, modelo_vi, portico
-
-    proj, ed, cob = _caso(True)
-    ed.modelo_estrutural = "VI"
-    pav, oc, nv = next(k for k in grelha.grelhas_da_transferencia(ed) if k[0] == cob.id)
-    g = grelha.gerar(proj, ed, pav, oc, nv)
-    s = portico.gerar(proj, ed)
-    mapas = {}
-    vi = modelo_vi.incorporar_lajes(proj, ed, s, grelhas=[(pav, oc, nv, g)], mapas=mapas)
+    rotação do topo do pilar empurrava a carga de volta à V5 (reação da V5 no P8 do EST-OP-TRANS-5 130 → 146 kN).
+    Desde a D-2406 é a regra com o critério `portico_vi_no_central_da_viga` desligado."""
+    _s, vi = _vi(no_central=False)                 # D-2406 desligada: a regra da D-2405
     nos = {n.id: n for n in vi.nos}
     face = next(k for k, n in nos.items() if abs(n.x - X) < 1e-6 and abs(n.y - Y_FACE) < 1e-6)
     elos = [b for b in vi.barras if b.tipo == "elo_rigido" and face in (b.no_i, b.no_j)]
@@ -108,3 +113,44 @@ def test_modelo_vi_liga_a_face_a_viga_alem_da_p1_do_lado_da_linha():
     # na V5 (y = 3), do lado da linha, além da face do pilar no eixo (2,90 + 0,15·√2 = 3,1121) + P1 de 0,10 m + 1 cm
     assert outro.y == pytest.approx(3.0, abs=1e-6)
     assert CENTRO[0] < outro.x < X
+
+
+def test_modelo_vi_no_central_da_viga_como_o_superelemento_do_tqs():
+    """D-2406 (VI.11d2d; FOR0006MSE.GRE + FOR0006MSEE2p01.RSX da Cobertura do EST-OP-TRANS-5, TQS V26): a V5 tem nó
+    próprio no centro do P8 (1503), com RIGID até as faces dela (33 e 34); a face da laje vai a ele por RIGID (2991) e
+    ele ao nó do pilar (3280, no mesmo ponto) por UMA ligação P1 (5728, tipo 7, 0,10 m fictícios), comum aos dois lados.
+    No NC9 a cadeia da laje leva 6,63 tf do eixo da V5 ao 1503 e a V5 à direita do P8 fica com −1,35 tf; a reação da V5
+    no P8 é 58 kN (VGESFS). Aqui: nó C da viga no centro, as duas barras da V5 saem de C sem a mola P1 (com o offset
+    até a face) e uma barra P1 de C ao pilar com a rigidez da ligação perpendicular do solver (G·J = fator·I·G)."""
+    s, vi = _vi(no_central=True)
+    nos = {n.id: n for n in vi.nos}
+    face = next(k for k, n in nos.items() if abs(n.x - X) < 1e-6 and abs(n.y - Y_FACE) < 1e-6)
+    elos = [b for b in vi.barras if b.tipo == "elo_rigido" and face in (b.no_i, b.no_j)]
+    assert len(elos) == 1
+    c = elos[0].no_j if elos[0].no_i == face else elos[0].no_i
+    assert (nos[c].x, nos[c].y) == (pytest.approx(CENTRO[0], abs=1e-9), pytest.approx(CENTRO[1], abs=1e-9))
+    v5 = [b for b in vi.barras if b.tipo == "portico" and c in (b.no_i, b.no_j)
+          and any(o.motivo == "trecho_viga" for o in b.origem)]
+    assert len(v5) == 2                                     # as barras 33 e 34 do TQS: os dois lados da V5
+    for b in v5:
+        assert (b.mola_i if b.no_i == c else b.mola_j) is None
+        assert (b.offset_i if b.no_i == c else b.offset_j) is not None
+    p1 = [b for b in vi.barras if any(o.motivo == "vi_viga_p1_central" for o in b.origem)]
+    assert len(p1) == 1 and p1[0].no_j == c                 # a ligação 5728, uma só
+    pilar = nos[p1[0].no_i]
+    assert (pilar.x, pilar.y, pilar.z) == pytest.approx((nos[c].x, nos[c].y, nos[c].z))
+    # a mola P1 que as barras da V5 tinham no pilar (portico.gerar): a mesma rigidez, pela torção da barra
+    mola = next(b.mola_i if b.mola_i is not None and b.no_i == p1[0].no_i else b.mola_j
+                for b in s.barras if b.tipo == "portico" and p1[0].no_i in (b.no_i, b.no_j)
+                and any(o.motivo == "trecho_viga" and o.elemento_id == v5[0].origem[0].elemento_id for o in b.origem))
+    sec = next(x for x in vi.secoes if x.id == p1[0].secao_id)
+    assert sec.j == pytest.approx(mola.fator_torcao * mola.inercia)
+    off = next(o for o in vi.offsets if o.id == p1[0].offset_j)
+    assert math.hypot(*off.vetor) == pytest.approx(mola.comprimento)
+    # perpendicular à V5 (eixo x): o trecho de 0,10 m sai em y
+    assert abs(off.vetor[0]) < 1e-9
+
+
+def test_criterio_no_central_no_catalogo_ligado_por_padrao():
+    d = cr.POR_CHAVE["portico_vi_no_central_da_viga"]
+    assert d.padrao == 1.0 and (d.minimo, d.maximo) == (0.0, 1.0)

@@ -21,6 +21,7 @@ def _projeto():
 
 def test_cartoes_restantes_so_depois_da_primeira_pintura(qtbot):
     from estructo_ui.janelas.criterios import JanelaCriterios
+    from estructo_ui.janelas.criterios_cartoes import LINHAS_POR_VOLTA
     j = JanelaCriterios(_projeto())
     qtbot.addWidget(j)
     painel = j.cartoes
@@ -28,9 +29,19 @@ def test_cartoes_restantes_so_depois_da_primeira_pintura(qtbot):
     for _ in range(30):
         QApplication.processEvents()
     assert painel._pendentes                                # janela não mostrada: nada entrou
+    faltam = sum(len(lista) - inicio for _assunto, lista, inicio in painel._pendentes)
     j.resize(900, 30000)                                    # JA.11: a área visível cabe todos os cartões
     j.show()
-    qtbot.waitUntil(lambda: painel._pintado and not painel._pendentes, timeout=10000)
+    qtbot.waitUntil(lambda: painel._pintado, timeout=10000)  # 1ª pintura (offscreen: Show + 300 ms)
+    # Sem relógio (21/12/2026): cada volta da tela monta LINHAS_POR_VOLTA linhas e pede a seguinte por QTimer 0, que
+    # no Qt 6 é um evento postado; logo o número de voltas é limitado pelo que falta. A espera de 10 s por ~70 voltas
+    # (~3 s parado, layout de ~33 000 px a cada volta) estourava no CI com 4 processos e derrubava lotes.
+    voltas = 2 * (faltam // LINHAS_POR_VOLTA + 1) + 10
+    for _ in range(voltas):
+        if not painel._pendentes:
+            break
+        QApplication.processEvents()
+    assert not painel._pendentes
     j2 = JanelaCriterios(_projeto())                        # oráculo: ler `linhas` monta tudo na hora
     qtbot.addWidget(j2)
     assert set(j2.cartoes.linhas) == set(painel.linhas)

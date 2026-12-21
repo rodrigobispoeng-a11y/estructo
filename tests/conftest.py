@@ -894,3 +894,13 @@ def celulas_antes_d2414_modulo():
     mp = _padrao_antigo("grelha_nervurada_celulas_tqs", 0.0)
     yield
     mp.undo()
+
+
+@pytest.fixture
+def resto_uniforme_antes_d2421():
+    """VI.11c2m (D-2421, 21/12/2026): os oráculos escritos com o resto da nervurada uniforme nas faixas (antes da D-2421)
+    usam esta fixture, sem mudar o oráculo: o padrão de `grelha_resto_nervurada_pela_largura_tqs` volta a «não». A regra
+    tem o próprio teste (test_grelha_resto_nervurada_d2421)."""
+    mp = _padrao_antigo("grelha_resto_nervurada_pela_largura_tqs", False)
+    yield
+    mp.undo()

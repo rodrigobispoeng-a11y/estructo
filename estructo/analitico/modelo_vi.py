@@ -61,6 +61,7 @@ class _Montagem:
         self._grade = None          # nós do pórtico original por célula de TOL (busca dos coincidentes)
         self._pilares = None        # D-1972: pilares do edifício por id e os nós deles (`no_do_pilar`)
         self._por_pilar = None
+        self.centrais: dict[tuple, str] = {}   # D-2406: (x, y, z) do centro do pilar → nó central da viga
 
     def xyz(self, no: str) -> tuple[float, float, float]:
         n = self.nos[no]
@@ -203,6 +204,85 @@ class _Montagem:
             self.nos[no] = replace(f, id=no, x=p[0], y=p[1], z=p[2])
             lista.append((tc, no))
         self.elo(no, face, origem, "vi_laje_pilar")
+        return True
+
+    def elo_no_central_da_viga(self, face: str, viga_id: str, centro: ct.NoAnalitico, origem, perto) -> bool:
+        """D-2406 (VI.11d2d; FOR0006MSE.GRE + FOR0006MSEE2p01.RSX da Cobertura do EST-OP-TRANS-5, TQS V26, Modelo VI):
+        no superelemento do TQS a V5 tem um nó próprio no centro do P8 girado (1503), com RIGID até as faces dela (33 e
+        34), e esse nó vai ao nó do pilar (3280, no mesmo ponto) pela ligação de seção 14 (5728, tipo 7, comprimento
+        fictício 0,10 m, I = 6,376·10⁻⁴: a P1 da viga, uma só para os dois lados). A face da laje que segue do eixo da
+        V5 até o pilar (D-2405) liga por RIGID a esse nó (2991): a cadeia da laje fica em paralelo com o trecho flexível
+        INTEIRO da viga, da face dela (12,062) até a linha (12,25), e leva 6,6 tf do nó da viga direto ao centro, fora
+        do salto do cortante da viga (V5 no P8: 58 kN no TQS). Aqui o mesmo arranjo fica explícito no snapshot: nó C da
+        viga no centro do pilar, as barras da viga que chegam ao pilar saem de C (offset até a face, sem a mola P1), e a
+        P1 vira uma barra de C ao pilar, perpendicular à viga e com a giro vertical da viga pela torção (como a ligação
+        perpendicular do solver, D-1935: G·J = E·I_ef, flexão e axial rígidas; offset de volta ao centro, como a G11).
+        False quando a viga não tem a P1 na ponta do pilar (fica a D-2405 de antes)."""
+        achado = self.barra_da_viga(viga_id, *perto)
+        if achado is None:
+            return False
+        b, _t = achado
+        pilar = min((b.no_i, b.no_j), key=lambda n: math.dist(self.xyz(n)[:2], (centro.x, centro.y)))
+        if math.dist(self.xyz(pilar)[:2], (centro.x, centro.y)) > 0.05:
+            return False
+        chave = ("vi_no_central", viga_id, pilar)
+        c_id = ct.id_curto("N", *chave)
+        if c_id not in self.nos:
+            lados = [x for x in self.barras if x.tipo == "portico" and any(o.elemento_id == viga_id for o in x.origem)
+                     and ((x.no_i == pilar and x.mola_i is not None and x.mola_i.comprimento > 0.0)
+                          or (x.no_j == pilar and x.mola_j is not None and x.mola_j.comprimento > 0.0))]
+            if not lados:
+                return False
+            p = self.nos[pilar]
+            self.nos[c_id] = replace(p, id=c_id)
+            mola, t = None, None
+            for k, x in enumerate(self.barras):
+                if x not in lados:
+                    continue
+                em_i = x.no_i == pilar
+                off_id = x.offset_i if em_i else x.offset_j
+                novo_off = None
+                if off_id is not None:
+                    o = self.offsets[off_id]
+                    novo_off = ct.id_curto("O", c_id, o.vetor, "vi_no_central")
+                    self.offsets[novo_off] = replace(o, id=novo_off, no_analitico=c_id)
+                if mola is None:
+                    mola = x.mola_i if em_i else x.mola_j
+                    a, c = self.ponta(x.no_i, x.offset_i), self.ponta(x.no_j, x.offset_j)
+                    s = 1.0 if em_i else -1.0
+                    L = math.dist(a, c)
+                    t = tuple(s * (c[q] - a[q]) / L for q in range(3))
+                if em_i:
+                    self.barras[k] = replace(x, no_i=c_id, mola_i=None, offset_i=novo_off)
+                else:
+                    self.barras[k] = replace(x, no_j=c_id, mola_j=None, offset_j=novo_off)
+            self._por_viga = None
+            # a ligação P1 do solver (D-997/D-1935): E·I_ef com I_ef = fator·I·G/E, pela torção da barra perpendicular
+            # (G·J = E·I_ef → J = fator·I; sem fator, J = I·E/G, E/G = 2,4 da NBR 6118:2023 8.2.9 com ν = 0,2)
+            j = mola.fator_torcao * mola.inercia if mola.fator_torcao > 0.0 else mola.inercia * 2.4
+            sec_viga = self.secoes[lados[0].secao_id]
+            rigida = 100.0 * max(sec_viga.iy, sec_viga.iz, j)        # RIGIDEZ_P1_PERPENDICULAR do solver
+            sec = ct.id_curto("S", "vi_no_central_p1", ct.arred(j), ct.arred(rigida))
+            if sec not in self.secoes:
+                self.secoes[sec] = ct.SecaoAnalitica(sec, "Ligação P1 da viga no nó central (Modelo VI)",
+                                                     100.0 * max(sec_viga.area, 1e-3), rigida, rigida, 0.0, 0.0, j,
+                                                     False, (("I_p1", ct.arred(mola.inercia)),), "tqs_vi_p1_central")
+            comp = mola.comprimento
+            n_h = math.hypot(t[0], t[1])
+            w = (t[1] / n_h, -t[0] / n_h, 0.0) if n_h > 1e-9 else (1.0, 0.0, 0.0)
+            vet = tuple(ct.arred(comp * w[q]) for q in range(3))
+            ponta = tuple(ct.arred(self.xyz(c_id)[q] + vet[q]) for q in range(3))
+            off = ct.id_curto("O", c_id, vet, "vi_no_central_p1")
+            # a barra vai do pilar à ponta a 0,10 m do centro; a ponta volta a C pelo offset rígido
+            self.offsets[off] = ct.Offset(off, c_id, vet, "eixo_pilar", ponta, "vi_no_central_p1")
+            o = replace(lados[0].origem[0], papel="barra", motivo="vi_viga_p1_central", intervalo=None)
+            mods = tuple((cj, (1.0, 1.0, 1.0, 1.0)) for cj in CONJUNTOS)
+            self.novas.append(ct.BarraAnalitica(ct.id_curto("B", *chave), "portico", pilar, c_id, (0.0, 0.0, 1.0), sec,
+                                                lados[0].material_id, lados[0].formulacao, (False,) * 6,
+                                                (False,) * 6, None, None, None, off, mods, "", (o,)))
+            q = self.nos[c_id]
+            self.centrais[(round(q.x, 3), round(q.y, 3), round(q.z, 3))] = c_id
+        self.elo(c_id, face, origem, "vi_laje_pilar")
         return True
 
     # --- nós ------------------------------------------------------------------------------------------------------
@@ -578,6 +658,8 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
     m = _Montagem(snap, f_laje)
     m.ponta_face = _criterio(projeto, edificio, "grelha_comprimento_plastificado_trelicada")
     ligacao_p1 = _criterio(projeto, edificio, "portico_vi_laje_pilar_p1") >= 0.5
+    no_central = _criterio(projeto, edificio, "portico_vi_no_central_da_viga") >= 0.5   # D-2406
+    mais_perto = _criterio(projeto, edificio, "portico_vi_nasce_laje_no_mais_perto") >= 0.5   # D-2407
     m.divisor_face = max(1.0, _criterio(projeto, edificio, "grelha_divisor_plastificacao"))
     pilares = {p.id: p for p in edificio.pilares}
     m._pilares = pilares
@@ -646,6 +728,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
         # ligação com o pilar ali (nós a −48 mm no P20). Como as barras RIGID do .GRE do TQS no pilar, vira elo rígido
         # ao nó do pilar
         presos = {}
+        parceiro = {}       # D-2406: nó da grelha na outra ponta do RIGID (o apoio no pilar)
         alem_da_p1 = {}
         # D-1976: o centroide do pilar na grelha é o nó de apoio (`pilar|…`), à parte do nó da viga no mesmo ponto
         viga_no_ponto = {(round(no_g[k].x, 3), round(no_g[k].y, 3)): v_id for k, v_id in sorted(viga_do_no.items())}
@@ -654,6 +737,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
                 for no, outro in ((b.no_i, b.no_j), (b.no_j, b.no_i)):
                     if no in mapa:
                         presos.setdefault(no, b.origem[0])
+                        parceiro.setdefault(no, outro)
                         v_id = viga_no_ponto.get((round(no_g[outro].x, 3), round(no_g[outro].y, 3)))
                         if b.origem[0].motivo.endswith("_pilar_atravessa") and v_id is not None:
                             alem_da_p1[no] = (v_id, no_g[outro])
@@ -665,7 +749,21 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
                             achado = _viga_da_linha(g, no, viga_do_no)
                             if achado is not None:
                                 alem_da_p1[no] = (achado[0], no_g[outro], achado[1])
-        for gid, org in sorted(presos.items()):
+        # D-2406: as faces da D-2405 primeiro (criam o nó central da viga); os outros RIGID ao mesmo apoio vão a ele
+        for gid, org in sorted(presos.items(), key=lambda kv: (not (kv[0] in alem_da_p1 and len(alem_da_p1[kv[0]]) > 2),
+                                                               kv[0])):
+            if no_central and gid not in alem_da_p1 and gid in parceiro:
+                q = no_g[parceiro[gid]]
+                c_id = m.centrais.get((round(q.x, 3), round(q.y, 3), round(q.z, 3)))
+                if c_id is not None and c_id != mapa[gid]:
+                    # FOR0006MSE.GRE: as cordas do canto da laje (1971 e 1972) e a linha que chega à face longa (2990)
+                    # vão por RIGID ao 1503, o nó da V5, não ao nó do pilar
+                    m.elo(c_id, mapa[gid], org, "vi_laje_pilar")
+                    continue
+            if gid in alem_da_p1 and len(alem_da_p1[gid]) > 2 and no_central and \
+                    m.elo_no_central_da_viga(mapa[gid], alem_da_p1[gid][0], alem_da_p1[gid][1], org,
+                                             alem_da_p1[gid][2]):
+                continue
             if gid in alem_da_p1 and m.elo_alem_da_p1(mapa[gid], *alem_da_p1[gid][:2], org,
                                                        *alem_da_p1[gid][2:]):
                 continue
@@ -712,10 +810,16 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
                 dentro = [k for k, d in dist.items() if d <= r]
             if not dentro and dist:
                 # sem barra de laje pela seção: os nós no anel do mais próximo (hipótese, D-1411)
+                # D-2407 (VI.11d2d, FOR0006MSE.GRE da Cobertura do EST-OP-TRANS-5, TQS V26): o P18 20 × 20 em (11; 11),
+                # sem linha da malha pela seção, vai ao nó de laje MAIS PERTO (746, a 0,212 m) por um RIGID só (5766);
+                # a D-1411 ligava os nós do anel até 5 cm além (3 nós, pé mais engastado: |M| 31 % acima do TQS).
+                # Critério `portico_vi_nasce_laje_no_mais_perto` (0 volta ao anel da D-1411)
                 dmin = min(dist.values())
-                dentro = [k for k, d in dist.items() if d <= dmin + 0.05]
+                folga = 1e-3 if mais_perto else 0.05
+                dentro = [k for k, d in dist.items() if d <= dmin + folga]
                 m.aviso("VI-NASCE-LAJE", f"pilar que nasce em laje sem nó de laje na seção: ligado aos {len(dentro)} "
-                                         f"nós a {dmin:.2f} m (hipótese, D-1411)", pilar.id)
+                                         f"nós a {dmin:.2f} m ({'D-2407, como o TQS' if mais_perto else 'hipótese, D-1411'})",
+                        pilar.id)
             orig = ct.OrigemAnalitica(pilar.id, 0, "trecho_rigido", None, oc, 1, "vi_base_nasce_laje")
             for k in sorted(set(dentro)):
                 m.elo(base, k, orig, "vi_base_nasce_laje")

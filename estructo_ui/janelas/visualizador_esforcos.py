@@ -274,6 +274,19 @@ def _fmt(v: float, casas: int = 2) -> str:
     return un.formatar_numero(v + 0.0 if v != 0 else 0.0, casas)
 
 
+_TROCA_SEPARADORES = str.maketrans({",": ".", ".": ","})
+
+
+def _fmt_lista(vs: list[float], casas: int = 2) -> list[str]:
+    """VE.18 (21/12/2026): `_fmt` de muitos valores, com as mesmas contas (round do Python, o zero sem sinal) e o
+    formato de `un.formatar_numero` (vírgula decimal, ponto de milhar) trocando os separadores numa passada só."""
+    saida = []
+    for v in vs:
+        v = round(v, casas)
+        saida.append(f"{(v + 0.0 if v != 0 else 0.0):,.{casas}f}".translate(_TROCA_SEPARADORES))
+    return saida
+
+
 def tabela_de_cores(legenda: ve.LegendaTQS, lo: float, hi: float):
     """Tabela do VTK com as 14 faixas da legenda do TQS (`ve.legenda_tqs`), do mínimo ao máximo, no intervalo da
     tela: a barra de cores desenha uma faixa por entrada, com as divisas nos rótulos."""
@@ -386,11 +399,26 @@ def _estrutura_dos_diagramas(m_b, o_b, laje_b, base, deformada: bool, guardar: b
         k0 = o_h + np.mod(k, m_h)                               # (índices negativos do Python: barra de 1 ponto)
         k1 = o_h + np.mod(k + 1, m_h)
         fb = f[:, None]
+        # VE.18 (21/12/2026): moldes em float32 (o tipo dos vtkPoints) com a parte que não muda entre combinações (a
+        # base dos pontos do eixo e das hachuras); a cada combinação, uma cópia do molde recebe só a linha do diagrama.
+        # `p_src`/`p_cor`: a estação de cada ponto (valor) e a linha da tabela de cores dele (as estações, depois as de
+        # laje com a escala da laje: a base de uma estação de laje), para tirar valores e cores por um `take`
+        p_molde = np.zeros((2 * n_est, 3), dtype=np.float32)
+        p_molde[base_idx] = base
+        p_src = np.empty(2 * n_est, dtype=np.int64)
+        p_src[topo_idx] = np.arange(n_est)
+        p_src[base_idx] = np.arange(n_est)
+        p_cor = p_src.copy()
+        p_cor[base_idx[laje_est]] = n_est + np.arange(int(laje_est.sum()))
+        h_base = base[k0] + fb * (base[k1] - base[k0])
+        h_molde = np.zeros((2 * len(k0), 3), dtype=np.float32)
+        h_molde[0::2] = h_base
+        geo.update(p_molde=p_molde, p_src=p_src, p_cor=p_cor, laje_est=laje_est, h_molde=h_molde)
         geo.update(topo_idx=topo_idx, base_idx=base_idx, p_laje=p_laje,
                    eixos=_vtk_celulas(m_b[~laje_b], base_idx[~laje_est]),
                    eixos_laje=_vtk_celulas(m_b[laje_b], base_idx[laje_est]),
                    polis=_vtk_celulas(np.full(int(q.sum()), 4, dtype=np.int64), quads),
-                   k0=k0, k1=k1, f=f, fb=fb, h_base=base[k0] + fb * (base[k1] - base[k0]),
+                   k0=k0, k1=k1, f=f, fb=fb, h_base=h_base,
                    hach_lin=_vtk_celulas(np.full(len(k0), 2, dtype=np.int64), np.arange(2 * len(k0))),
                    h_laje=laje_b[h_barra])
     geo["linhas"] = _vtk_celulas(m_b, topo_idx)
@@ -466,7 +494,9 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         m_b = vet["m"]
         n_est = int(m_b.sum())
         base = vet["base"]
-        bruto = vet["valor"].tolist()
+        # VE.18: os valores ficam no vetor (a lista do Python só nos caminhos que a leem: conversor e valores «todos»)
+        bruto_np = vet["valor"]
+        bruto = None
         com_desl = np.full(n_est, vet["deslocado"] is not None)
         dire_todas, desl_todas = vet["direcao"], vet["deslocado"]
     else:
@@ -476,6 +506,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         n_est = len(todos)
         base = np.array([p.base for p in todos], dtype=np.float64).reshape(-1, 3)
         bruto = [p.valor for p in todos]
+        bruto_np = np.asarray(bruto, dtype=np.float64)
         com_desl = np.fromiter((p.deslocado is not None for p in todos), dtype=bool, count=n_est)
         dire_todas = desl_todas = None
     vet_ok = isinstance(diags, _DiagsSobDemanda)
@@ -483,11 +514,9 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     if len(diags):
         np.cumsum(m_b[:-1], out=o_b[1:])
     if conversor is None and cena.grandeza in ve.GRANDEZAS:
-        vals_np = _apresentar_vetor(bruto, cena.grandeza)
-        vals = vals_np.tolist()
+        vals_np = _apresentar_vetor(bruto_np, cena.grandeza)
     else:
-        vals = [apresentar_(v, cena.grandeza)[0] for v in bruto]
-        vals_np = np.asarray(vals, dtype=np.float64)
+        vals_np = np.asarray([apresentar_(v, cena.grandeza)[0] for v in bruto_np.tolist()], dtype=np.float64)
     # a linha do diagrama (`Diagrama3D.desenho`): base + valor·escala·direção, ou base + escala·deslocado
     desenho_np = np.empty((n_est, 3), dtype=np.float64)
     if not com_desl.any() and dire_todas is not None:
@@ -499,7 +528,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
             dire, valor_bruto = dire_todas[sem], vet["valor"][sem]
         else:
             dire = np.array([p.direcao for p, s_ in zip(todos, sem) if s_], dtype=np.float64).reshape(-1, 3)
-            valor_bruto = np.array([v for v, s_ in zip(bruto, sem) if s_], dtype=np.float64)
+            valor_bruto = bruto_np[sem]
         desenho_np[sem] = base[sem] + (valor_bruto * escala)[:, None] * dire
     if com_desl.any():
         if desl_todas is not None:
@@ -514,7 +543,11 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     def vtk_pontos(xyz):
         pts_ = vtkPoints()                        # float, como os InsertNextPoint de antes
         if len(xyz):
-            pts_.SetData(numpy_to_vtk(np.asarray(xyz, dtype=np.float64).reshape(-1, 3).astype(np.float32), deep=False))
+            if getattr(xyz, "dtype", None) == np.float32:   # VE.18: os moldes já vêm em float32 (novos a cada vez)
+                pts_.SetData(numpy_to_vtk(np.ascontiguousarray(xyz).reshape(-1, 3), deep=False))
+            else:
+                pts_.SetData(numpy_to_vtk(np.asarray(xyz, dtype=np.float64).reshape(-1, 3).astype(np.float32),
+                                          deep=False))
         return pts_
 
     def vtk_trios(m, nome, novo=False):
@@ -532,19 +565,22 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         p_val = vals_np
         p_laje = geo["p_laje"]
     else:
-        base_idx = geo["base_idx"]
-        p_xyz = np.empty((2 * n_est, 3), dtype=np.float64)
+        # VE.18: o molde float32 com o eixo já posto recebe a linha do diagrama (a mesma conversão do `astype`)
+        p_xyz = geo["p_molde"].copy()
         p_xyz[topo_idx] = desenho_np
-        p_xyz[base_idx] = base
-        p_val = np.empty(2 * n_est, dtype=np.float64)
-        p_val[topo_idx] = vals_np
-        p_val[base_idx] = vals_np
+        p_val = vals_np.take(geo["p_src"])
         p_laje = geo["p_laje"]
 
     pts = vtk_pontos(p_xyz)
     esc = numpy_to_vtk(p_val if p_val is not vals_np else p_val.copy(), deep=False)
     esc.SetName("valor")
-    if colorido or deformada:
+    if (colorido or deformada) and p_val.size and not deformada:
+        # VE.18: a cor de cada estação uma vez (topo e eixo têm o mesmo valor; o eixo da laje, na escala da laje)
+        laje_est = geo["laje_est"]
+        c_est = cores_de(np.concatenate([vals_np, vals_np[laje_est]]),
+                         np.concatenate([np.zeros(n_est, dtype=bool), np.ones(int(laje_est.sum()), dtype=bool)]))
+        cores_faixa = vtk_trios(np.take(c_est, geo["p_cor"], axis=0), "faixa", novo=True)
+    elif colorido or deformada:
         cores_faixa = vtk_trios(cores_de(p_val, p_laje) if p_val.size else np.zeros((0, 3)), "faixa", novo=True)
     else:                                       # VE.12: a cor pelo sinal só no modo sem cores (antes, sempre as duas)
         cores_faixa = vtk_trios(np.where((p_val >= 0)[:, None], np.array([COR_POSITIVO], dtype=np.float64),
@@ -558,20 +594,28 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         # linhas de discretização como no TQS V26 (pedido de 28/11/2026 10h17): ordenadas densas e regulares,
         # HACHURAS_POR_BARRA por barra além das estações, na cor da faixa escurecida
         k0, k1, f, fb = geo["k0"], geo["k1"], geo["f"], geo["fb"]
-        h_base = geo["h_base"]
-        d0 = np.take(desenho_np, k0, axis=0)            # VE.12: `take` pelas linhas (a mesma leitura, mais rápida)
-        h_topo = d0 + fb * (np.take(desenho_np, k1, axis=0) - d0)
+        # VE.12: `take` pelas linhas (a mesma leitura, mais rápida). VE.18: d0 + fb·(d1 − d0) no lugar (as mesmas
+        # contas: a soma e o produto comutam bit a bit) e o topo no molde float32 com as bases já postas
+        d0 = np.take(desenho_np, k0, axis=0)
+        h_topo = np.take(desenho_np, k1, axis=0)
+        h_topo -= d0
+        h_topo *= fb
+        h_topo += d0
         v0 = vals_np.take(k0)
-        h_val = v0 + f * (vals_np.take(k1) - v0)
-        h_xyz = np.empty((2 * len(h_val), 3), dtype=np.float64)
-        h_xyz[0::2], h_xyz[1::2] = h_base, h_topo
+        h_val = vals_np.take(k1)
+        h_val -= v0
+        h_val *= f
+        h_val += v0
+        h_xyz = geo["h_molde"].copy()
+        h_xyz[1::2] = h_topo
         hach_pts = vtk_pontos(h_xyz)
         hach_lin = geo["hach_lin"]
         if len(h_val):
             hc = (cores_de(h_val, geo["h_laje"]) if colorido else
                   np.where((h_val >= 0)[:, None], np.array([COR_POSITIVO], dtype=np.float64),
                            np.array([COR_NEGATIVO], dtype=np.float64)))
-            hach_cor = vtk_trios(np.repeat(hc * ESCURECER_HACHURA, 2, axis=0), "hachura", novo=True)
+            hc *= ESCURECER_HACHURA                     # VE.18: no lugar (`hc` é novo)
+            hach_cor = vtk_trios(np.repeat(hc, 2, axis=0), "hachura", novo=True)
         else:
             hach_cor = vtk_trios(np.zeros((0, 3)), "hachura")
     # rótulos: máximo e mínimo de cada barra (o primeiro no empate, como `max`/`min` do Python), se não forem ~0 (os do
@@ -587,7 +631,6 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
                                     o_b) - o_b
         i_min = np.minimum.reduceat(np.where(vals_np == np.repeat(np.minimum.reduceat(vals_np, o_b), m_b), idx, grande),
                                     o_b) - o_b
-        bruto_np = np.asarray(bruto, dtype=np.float64)
         minimo_b = np.where(laje_b, 0.30, 0.02) * vmax
         ok_max = np.abs(bruto_np[o_b + i_max]) >= minimo_b
         ok_min = np.abs(bruto_np[o_b + i_min]) >= minimo_b
@@ -598,6 +641,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
                                     ok_max[alguma].tolist(), ok_min[alguma].tolist()):
             marcas_de[ib] = {i for i, ok in ((a, oa), (b, ob)) if ok}
     elif valores != "nenhum":
+        vals = vals_np.tolist()
         for ib, d in enumerate(diags):
             o, m = int(o_b[ib]), int(m_b[ib])
             vs = vals[o:o + m]
@@ -605,14 +649,21 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
             i_min = min(range(m), key=lambda i: vs[i])
             minimo = (0.30 if d.tipo == "laje" else 0.02) * vmax
             marcas_de.append({i for i in (i_max, i_min) if abs(d.pontos[i].valor) >= minimo})
-    for ib, marcas in (marcas_de.items() if isinstance(marcas_de, dict) else enumerate(marcas_de)):
-        if not marcas:
-            continue
-        o = int(o_b[ib])
-        for i in marcas:
-            rot_pts.InsertNextPoint(*desenho_np[o + i].tolist())
-            rot_txt.InsertNextValue(_fmt(vals[o + i]))
-            rot_pri.InsertNextValue(int(1000 * abs(bruto[o + i]) / vmax))
+    # VE.18 (21/12/2026): as estações marcadas numa lista (na ordem de antes) e os pontos e prioridades entregues ao
+    # VTK de uma vez (os mesmos float dos InsertNextPoint e o mesmo int(1000·|v|/vmax)); o texto, valor a valor
+    o_l = o_b.tolist()
+    rot_k = [o_l[ib] + i for ib, marcas in (marcas_de.items() if isinstance(marcas_de, dict) else enumerate(marcas_de))
+             for i in marcas]
+    if rot_k:
+        k_np = np.asarray(rot_k, dtype=np.int64)
+        rot_pts.SetData(numpy_to_vtk(np.take(desenho_np, k_np, axis=0).astype(np.float32), deep=True))
+        rot_txt.SetNumberOfValues(len(rot_k))
+        for n_r, t in enumerate(_fmt_lista(vals_np.take(k_np).tolist())):
+            rot_txt.SetValue(n_r, t)
+        pri = numpy_to_vtk(((1000 * np.abs(bruto_np.take(k_np))) / vmax).astype(np.int32), deep=True,
+                           array_type=rot_pri.GetDataType())
+        rot_pri.DeepCopy(pri)
+        rot_pri.SetName("prioridade")
 
     saida: dict[str, list] = {}
     camadas = [("cheio", polis, "poli"), ("linha", linhas, "linha")]
@@ -695,16 +746,19 @@ def ator_selecao(cena: ve.Cena3D, selecionadas: frozenset[str]):
     from vtkmodules.vtkCommonCore import vtkPoints
     from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
     from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+    if not selecionadas:
+        return None
     sel_pts, sel_lin = vtkPoints(), vtkCellArray()
     diagramas = cena.diagramas
-    for bid in diagramas:                       # VE.16: só os escolhidos são lidos (os outros nem são feitos)
-        if bid in selecionadas:
-            d = diagramas[bid]
-            a = sel_pts.InsertNextPoint(*d.pontos[0].base)
-            b = sel_pts.InsertNextPoint(*d.pontos[-1].base)
-            sel_lin.InsertNextCell(2)
-            sel_lin.InsertCellPoint(a)
-            sel_lin.InsertCellPoint(b)
+    # VE.16: só os escolhidos são lidos (os outros nem são feitos); VE.18: achados pelo índice da cena, na ordem dela
+    na_ordem = getattr(diagramas, "na_ordem", None)
+    for bid in (na_ordem(selecionadas) if na_ordem else [b for b in diagramas if b in selecionadas]):
+        d = diagramas[bid]
+        a = sel_pts.InsertNextPoint(*d.pontos[0].base)
+        b = sel_pts.InsertNextPoint(*d.pontos[-1].base)
+        sel_lin.InsertNextCell(2)
+        sel_lin.InsertCellPoint(a)
+        sel_lin.InsertCellPoint(b)
     if not sel_lin.GetNumberOfCells():
         return None
     poly = vtkPolyData()

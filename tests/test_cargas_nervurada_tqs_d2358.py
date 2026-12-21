@@ -53,7 +53,7 @@ def test_oraculo_a_mao():
     assert 1.01 * 2.0 * AREA == pytest.approx(8.484) and 1.01 * 3.0 * AREA == pytest.approx(12.726)
 
 
-def test_nervura_pelo_intereixo_e_faixa_com_o_resto():
+def test_nervura_pelo_intereixo_e_faixa_com_o_resto(resto_uniforme_antes_d2421):
     por_caso = _cargas()
     for caso, esperado_nervura, total in (("Permanente", 0.650, 8.484), ("Variável", 0.975, 12.726)):
         cargas = por_caso[caso]

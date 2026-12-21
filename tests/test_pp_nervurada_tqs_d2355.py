@@ -56,7 +56,7 @@ def test_oraculo_a_mao():
     assert Q_AREA * 0.65 / 2 == pytest.approx(0.78125, rel=1e-9)
 
 
-def test_nervura_pela_tabela_e_faixa_com_o_resto_do_total():
+def test_nervura_pela_tabela_e_faixa_com_o_resto_do_total(resto_uniforme_antes_d2421):
     cargas, total = _pp()
     nervuras = [(d, q) for forma, d, q, _l in cargas if forma == "T_nervura"]
     faixas = {round(q, 9) for forma, _d, q, _l in cargas if forma != "T_nervura"}

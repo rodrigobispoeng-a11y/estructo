@@ -93,6 +93,9 @@ class ParametrosViga:
     # esquerda e à direita de cada vão = pontos 0 e 12 da VGESFS); o apoio fica com o maior dos lados (a barra sobre o
     # apoio é uma só). Critério `vigas_negativo_por_lado`; aqui desligado (o maior negativo entre as faces)
     negativo_por_lado: bool = False
+    # VI.11c2o (D-2423): com o negativo por lado, o lado fica com o maior entre o eixo efetivo e o ponto a L/12 dele,
+    # como o RELGER do TQS no «Diagrama M[-] não usual». Critério `vigas_negativo_ponto_l12`; aqui desligado
+    negativo_ponto_l12: bool = False
     # VI.11z20 (D-2352): no apoio EXTREMO em viga (ponta ligada pela torção desprezível da que recebe, 17.5.1.2), o
     # negativo com |Md| abaixo deste limite (kN·m) não é dimensionado, como o RELGER do TQS V26 (M[-] «-0.0» tf·m sem
     # armadura; «-0.1» com a mínima). Critério `vigas_negativo_desprezivel_apoio_viga`; aqui 0 (todo negativo)
@@ -771,32 +774,47 @@ def _phi_estribo_da_secao(entrada: VigaEntrada, s: float, v_lado, phi_t_vao: dic
     return max(junto) if junto else None
 
 
-def negativos_por_lado(entrada: VigaEntrada, env: Envoltoria) -> dict[str, list[tuple[str, float, float]]]:
+def negativos_por_lado(entrada: VigaEntrada, env: Envoltoria,
+                       ponto_l12: bool = False) -> dict[str, list[tuple[str, float, float]]]:
     """VI.11s (D-2313): por apoio (nome), os negativos de cada lado: (rótulo, s, Md) no eixo efetivo do lado
     (14.6.2.4: a = mín(t/2; 0,3·h) da face, h do vão daquele lado), como o M[-] do RELGER do TQS. Apoio junto a balanço
-    fica de fora (segue o maior entre as faces). Só os lados com Md < 0."""
+    fica de fora (segue o maior entre as faces). Só os lados com Md < 0.
+
+    `ponto_l12` (VI.11c2o, D-2423): o lado fica com o maior negativo entre o eixo efetivo e o ponto a L/12 dele (o 2º
+    dos 13 pontos da VGESFS, L entre os eixos efetivos do vão), como o RELGER do TQS no «Diagrama M[-] não usual»
+    (geometria especial, Piso 1, V1 vão 2 no P2: ponto 0 −13,2 kN·m, ponto 1 −30,8; M[-] = 3,1 tf·m, As 2,34 cm²)."""
     lados: dict[str, list[tuple[str, float, float]]] = {}
     xs, ms = list(env.x), list(env.m_min)
     if len(xs) < 2:
         return lados
+
+    def eixo_efetivo(v, apoio, nome_lado):
+        pontas = _pontas_do_trecho_rigido(xs, apoio)
+        if pontas is not None:
+            # trecho rígido da viga no pilar (o modelo já tem os eixos efetivos): as pontas dele, como o DEPEV
+            return pontas[1] if nome_lado == "dir." else pontas[0]
+        t = apoio.s1 - apoio.s0
+        h = entrada.secao_vao(v)[1]
+        a = min(0.5 * t, 0.3 * h)
+        return apoio.s1 - a if nome_lado == "dir." else apoio.s0 + a
+
     for v in _vaos(entrada):
+        ini = eixo_efetivo(v, v.apoio_esq, "dir.") if v.apoio_esq is not None else v.s0
+        fim = eixo_efetivo(v, v.apoio_dir, "esq.") if v.apoio_dir is not None else v.s1
         for apoio, nome_lado in ((v.apoio_esq, "dir."), (v.apoio_dir, "esq.")):
             if apoio is None:
                 continue
             if _junto_a_balanco(entrada, apoio):
                 continue
-            pontas = _pontas_do_trecho_rigido(xs, apoio)
-            if pontas is not None:
-                # trecho rígido da viga no pilar (o modelo já tem os eixos efetivos): as pontas dele, como o DEPEV
-                sp = pontas[1] if nome_lado == "dir." else pontas[0]
-            else:
-                t = apoio.s1 - apoio.s0
-                h = entrada.secao_vao(v)[1]
-                a = min(0.5 * t, 0.3 * h)
-                sp = apoio.s1 - a if nome_lado == "dir." else apoio.s0 + a
+            sp = ini if nome_lado == "dir." else fim
             # VI.11v (D-2316): eixo efetivo no centro do apoio (t/2 ≤ 0,3·h), onde o pórtico tem o salto do momento do
             # pilar: cada lado lê o seu limite (TQS, obra-padrão Piso 2, V5 no P7: −3,655 × −5,384 tf·m)
             md = _interp_x(xs, ms, sp, "dir" if nome_lado == "dir." else "esq")
+            if ponto_l12 and fim - ini > TOL:
+                s12 = ini + (fim - ini) / 12.0 if nome_lado == "dir." else fim - (fim - ini) / 12.0
+                md12 = _interp_x(xs, ms, s12)
+                if md12 < md:
+                    sp, md = s12, md12
             lados.setdefault(apoio.nome, [])
             if md < -TOL:
                 lados[apoio.nome].append((f"Apoio {apoio.nome} ({nome_lado})", sp, md))
@@ -1247,7 +1265,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         secoes = [x for x in secoes if not (x[3] is not None and id(x[3]) in extremos and x[3].tipo == VIGA
                                             and abs(x[2]) < par.negativo_desprezivel_apoio_viga)]
     if par.negativo_por_lado:
-        por_lado = negativos_por_lado(entrada, env)
+        por_lado = negativos_por_lado(entrada, env, par.negativo_ponto_l12)
         novas = []
         for rotulo, s, md, apoio in secoes:
             ls = por_lado.get(apoio.nome) if apoio is not None else None

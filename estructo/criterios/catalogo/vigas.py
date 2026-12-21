@@ -117,6 +117,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "(sim, como o CAD/Vigas do TQS; não, o maior entre as faces do apoio)", "Vigas: dimensionamento",
                       True, 0.0, 0.0, "adimensional", "NBR 6118 14.6.2.4; RELGER do TQS V26 na obra-padrão (D-2313)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
+    # VI.11c2o (21/12/2026, D-2423): no «Diagrama M[-] não usual» o RELGER do TQS V26 dá o M[-] de cada lado com o maior
+    # negativo entre o eixo efetivo e o ponto a L/12 dele (2º dos 13 pontos da VGESFS); geometria especial, Piso 1, V1
+    # vão 2 no P2: ponto 0 −13,2 kN·m, ponto 1 −30,8, M[-] = 3,1 tf·m. Não = só o eixo efetivo
+    DefinicaoCriterio("vigas_negativo_ponto_l12", "Vigas do edifício: negativo de cada lado do apoio pelo maior entre o "
+                      "eixo efetivo e o ponto a L/12 dele (sim, como o CAD/Vigas do TQS; não, só no eixo efetivo)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "RELGER e VGESFS do TQS V26 na geometria especial da obra-padrão (D-2423)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # VI.11z20 (16/12/2026, D-2352): o RELGER do TQS V26 não arma o negativo de «-0.0» tf·m (|Mk| < 0,05 tf·m) no apoio
     # extremo em viga (obra-padrão V9: Mk −0,08 kN·m, As 0; V10: −0,61 kN·m, As mínima); a ponta vem da torção de
     # compatibilidade, que se pode desprezar (17.5.1.2). 0,69 kN·m = 1,4 × 0,05 tf·m (Md); 0 = dimensiona todo negativo
@@ -607,6 +615,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_d_estribo_s_minimo": ("Vigas",),
     "vigas_cortante_vao_efetivo": ("Vigas",),
     "vigas_negativo_por_lado": ("Vigas",),
+    "vigas_negativo_ponto_l12": ("Vigas",),
     "vigas_negativo_desprezivel_apoio_viga": ("Vigas",),
     "vigas_envoltoria_janela": ("Vigas",),
     "protensao_ponta_protensao": ("Vigas", "Armações"),

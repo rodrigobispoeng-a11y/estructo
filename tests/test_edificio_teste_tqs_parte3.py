@@ -52,6 +52,8 @@ def test_grelha_do_piso_3_resolve_com_as_vigotas():
     # oráculo é o da carga por área igual à da maciça, sem o fator
     from estructo.modelo import Criterio
     proj.criterios.append(Criterio("grelha_cargas_nervurada_tqs", False, "edifício", ed.id))
+    # D-2412: as bordas da treliçada a 1,01·p·b somam 1,01·p·A; este oráculo é o da carga igual à da maciça
+    proj.criterios.append(Criterio("cargas_trelicada_bordas_tqs", False, "edifício", ed.id))
     proc = vp.resolver_grelha(proj, ed, p3.id)
     assert not proc.snapshot.erros
     l1 = next(lj for lj in p3.lajes if lj.nome == "L1")

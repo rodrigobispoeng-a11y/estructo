@@ -1,4 +1,4 @@
-# 21/12/2026 23h00 — VI.11d2f: ligação viga–pilar na planta de transição (D-2440, aberta)
+## 21/12/2026 — VI.11d2f: ligação viga–pilar na planta de transição (D-2440, aberta)
 
 - Placar d2408 (notebook): EST-OP-TRANS-5 238 fora (reações 97 %, esforços 93 %, aço 95 %); EST-OP-TRANS-16 569 fora
   (96 / 96 / 91 %). Maiores: 1º lance dos pilares e pontas das vigas da Transição; R mín da V6/V8 no V1 no TRANS-16.

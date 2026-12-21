@@ -31,6 +31,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field, replace
 
+from estructo.normas import materiais_6118 as pm6118
+
 ESTACOES = ("base", "topo", "intermediaria")
 ESTADOS = ("ELU", "ELS-QP", "ELS-FREQ", "CARACTERISTICO")
 ORIGENS = ("digitado", "TQS", "Estructo")
@@ -344,7 +346,7 @@ def arranque_da_secao(pilar: str, cota_base: float, secao, x: float, y: float, r
     centroide em (x, y) e girada de `rotacao` graus nos eixos de chegada; as forças saem por combinação em
     `ArranquePilar.com_esforcos`."""
     c, s = math.cos(math.radians(rotacao)), math.sin(math.radians(rotacao))
-    barras = tuple(BarraArranque(x + c * b.x - s * b.y, y + s * b.x + c * b.y, b.bitola_mm, b.aco.fyk)
+    barras = tuple(BarraArranque(x + c * b.x - s * b.y, y + s * b.x + c * b.y, b.bitola_mm, pm6118.fyk_da_categoria(b.aco.fyk))
                    for b in secao.barras)
     return ArranquePilar(pilar, cota_base, barras, {}, {}, secao, (x, y), rotacao, gama_n)
 
@@ -354,7 +356,7 @@ def arranque(pilar: PilarEntrada) -> ArranquePilar:
     ELU na base, a força em cada barra (tração negativa)."""
     la = pilar.lances[0]
     c, s = math.cos(math.radians(pilar.rotacao)), math.sin(math.radians(pilar.rotacao))
-    barras = tuple(BarraArranque(pilar.x + c * b.x - s * b.y, pilar.y + s * b.x + c * b.y, b.bitola_mm, b.aco.fyk)
+    barras = tuple(BarraArranque(pilar.x + c * b.x - s * b.y, pilar.y + s * b.x + c * b.y, b.bitola_mm, pm6118.fyk_da_categoria(b.aco.fyk))
                    for b in la.secao.barras)
     forcas, zonas = {}, {}
     for e in pilar.esforcos_base("ELU"):

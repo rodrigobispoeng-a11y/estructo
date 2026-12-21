@@ -323,6 +323,16 @@ def fundacoes_materiais_classe_antes_d2430():
     mp.undo()
 
 
+@pytest.fixture(scope="module")
+def pilares_materiais_classe_antes_d2431():
+    """VI.11c2w (D-2431, 21/12/2026): os testes dos pilares escritos com as resistências da classe rodam com o padrão de
+    antes de `pilares_materiais_kgf_tqs` («não»), sem mudar o oráculo; a conversão tem o próprio teste
+    (test_pilares_materiais_kgf_tqs_d2431)."""
+    mp = _padrao_antigo("pilares_materiais_kgf_tqs", False)
+    yield
+    mp.undo()
+
+
 @pytest.fixture
 def padroes_antes_861(monkeypatch):
     """Item 8.61 do MuroCalc: cobrimento de 50 mm no contato com o solo e sem solo à frente."""

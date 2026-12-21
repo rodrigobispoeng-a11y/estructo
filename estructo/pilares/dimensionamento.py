@@ -148,7 +148,7 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     pav = next((p for p in edificio.pavimentos if p.id == planta), None)
     if pav is None:
         raise ValueError(f"{pilar.nome}: planta {planta} inexistente no edifício")
-    fck = pilar.fck or edificio.fck_do_pavimento(pav, pilares=True)
+    fck = opcoes.fck_calculo(pilar.fck or edificio.fck_do_pavimento(pav, pilares=True))   # D-2431
     esp_x2, h2 = aba_da_direita(geo_pilar, geo_lance)
     # D-1841: ℓ por direção da seção (travamento por direção, como o TQS); sem ele, o lance de piso a piso nas duas
     l_x = l_y = comprimento

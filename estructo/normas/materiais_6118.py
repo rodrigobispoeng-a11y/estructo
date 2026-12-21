@@ -61,6 +61,20 @@ def fyk_kgf_tqs(fyk: float) -> float:
     return _classe_em_kgf_tqs(fyk, 10.0)
 
 
+def fck_da_classe(fck: float) -> float:
+    """D-2431: o fck de classe (30 MPa) de um concreto convertido como o TQS (29,42 MPa); outro valor fica. Os relatórios
+    mostram a classe, como o SELEC do TQS («fck (MPa) 30.0»)."""
+    n = round(fck / FATOR_KGF_TQS)
+    return float(n) if abs(fck - n * FATOR_KGF_TQS) < 1e-9 else fck
+
+
+def fyk_da_categoria(fyk: float) -> float:
+    """D-2431: o fyk de categoria (500 MPa) de um aço convertido como o TQS (490,3 MPa); outro valor fica. O η1 e a
+    tabela de ancoragem (9.3.2.1) vão pela categoria, não pelo valor do cálculo."""
+    n = round(fyk / (10.0 * FATOR_KGF_TQS))
+    return n * 10.0 if abs(fyk - n * 10.0 * FATOR_KGF_TQS) < 1e-9 else fyk
+
+
 @dataclass(frozen=True)
 class ValorNormativo:
     nome: str

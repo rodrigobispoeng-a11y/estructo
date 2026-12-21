@@ -77,6 +77,22 @@ class OpcoesPilar:
     # D-2062: φt mínimo pela tabela do escritório (φ10→5; 12,5–20→6,3; 25→8). Padrão da classe False (calculadora
     # direta e testes da 18.4.3); o dos critérios é a tabela
     estribo_tabela: bool = False
+    # VI.11c2w (D-2431, critério `pilares_materiais_kgf_tqs`): fck do lance e fyk das barras e dos estribos de classe
+    # lidos em kgf/cm² como o TQS (C30 = 29,42 MPa, CA-50 = 490,3 MPa; `normas.materiais_6118`), só no cálculo
+    materiais_kgf_tqs: bool = False
+
+    def fck_calculo(self, fck: float) -> float:
+        """MPa: o fck do dimensionamento do lance (D-2431)."""
+        from estructo.normas import materiais_6118 as pm6118
+        return pm6118.fck_kgf_tqs(fck) if self.materiais_kgf_tqs else fck
+
+    def aco_calculo(self):
+        """O `Aco` das barras longitudinais do cálculo (D-2431); None = o padrão (CA-50 da classe)."""
+        if not self.materiais_kgf_tqs:
+            return None
+        from estructo.concreto.secao import Aco
+        from estructo.normas import materiais_6118 as pm6118
+        return Aco(fyk=pm6118.fyk_kgf_tqs(500.0))
 
     def criterio_lances(self):
         """`uniformizacao.CriterioLances` destas opções."""
@@ -98,7 +114,11 @@ class OpcoesPilar:
 
     def kw_cortante(self) -> dict:
         """Argumentos de `transversal.cortante_modelo_i`."""
-        return {"gama_f_max": self.gama_f_max_m0, "dispensa_pela_cortante": self.dispensa_pela_cortante}
+        kw = {"gama_f_max": self.gama_f_max_m0, "dispensa_pela_cortante": self.dispensa_pela_cortante}
+        if self.materiais_kgf_tqs:                       # D-2431: fywk do CA-50 em kgf/cm²
+            from estructo.normas import materiais_6118 as pm6118
+            kw["fywk"] = pm6118.fyk_kgf_tqs(500.0)
+        return kw
 
     def kw_estribo(self) -> dict:
         """Argumentos de `transversal.estribo_do_lance` (U.10c2)."""
@@ -107,8 +127,11 @@ class OpcoesPilar:
 
     def kw_arranjo(self) -> dict:
         """Argumentos de `arranjos.menor_arranjo` (inclui os do lance)."""
-        return {"bitolas": self.bitolas, "emenda_traspasse": self.emenda_traspasse, "taxa_maxima": self.taxa_maxima,
-                "fator_vertice": self.fator_vertice, "saltos_canto": self.saltos_canto, **self.kw_lance()}
+        kw = {"bitolas": self.bitolas, "emenda_traspasse": self.emenda_traspasse, "taxa_maxima": self.taxa_maxima,
+              "fator_vertice": self.fator_vertice, "saltos_canto": self.saltos_canto, **self.kw_lance()}
+        if self.materiais_kgf_tqs:                       # D-2431 (sem ele, os argumentos ficam como antes)
+            kw["aco"] = self.aco_calculo()
+        return kw
 
 
 def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -> OpcoesPilar:
@@ -159,4 +182,5 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         le_direcao_esbelta=bool(v("pilares_le_direcao_esbelta")),
         segunda_ordem_1_10_fcd=bool(v("pilares_segunda_ordem_1_10_fcd")),
         folga_bitola_maior=float(v("pilares_folga_bitola_maior")) / 100.0,
-        estribo_tabela=v("pilares_estribo_por_bitola") == ESTRIBO_TABELA)
+        estribo_tabela=v("pilares_estribo_por_bitola") == ESTRIBO_TABELA,
+        materiais_kgf_tqs=bool(v("pilares_materiais_kgf_tqs")))                       # D-2431

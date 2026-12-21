@@ -383,6 +383,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "18.4.3 e critério do escritório (TQS Pilar; D-2062)", _TODOS, ("dimensionamento de pilares",),
                       tipo="escolha", opcoes=("Tabela do escritório (φ10→5; 12,5 a 20→6,3; 25→8)",
                                               "Só a norma (φℓ/4, menor consumo)")),
+    # VI.11c2w (21/12/2026, D-2431): fck do lance e fyk das barras e dos estribos de classe lidos em kgf/cm² como o TQS
+    # (C30 = 300 kgf/cm² = 29,42 MPa, CA-50 = 490,3 MPa), como vigas (D-2429), lajes e fundações (D-2430)
+    DefinicaoCriterio("pilares_materiais_kgf_tqs", "Pilares: fck e fyk do cálculo lidos em kgf/cm² e convertidos com "
+                      "g = 9,80665 (sim, como o TQS: 300 kgf/cm² = 29,42 MPa; não, os valores da classe)",
+                      "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
+                      "ASFOCS/LISPIL do TQS (D-2431)", _TODOS, ("dimensionamento de pilares",), tipo="sim/não"),
     DefinicaoCriterio("pilares_passo_espacamento_estribos",
                       "Pilares: passo de arredondamento do espaçamento dos estribos (para baixo)",
                       "Pilares: armadura transversal", 0.01, 0.005, 0.05, "comprimento",
@@ -404,6 +410,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "pilares_bitolas_mistas_saltos": ("Pilares",),
     "pilares_folga_bitola_maior": ("Pilares",),
     "pilares_estribo_por_bitola": ("Pilares",),
+    "pilares_materiais_kgf_tqs": ("Pilares",),                                       # D-2431
     "pilares_lance_superior_nao_excede": ("Pilares",),
     "pilares_regra_atravessa_recusado": ("Pilares",),
     "pilares_aco_crescente_prumada": ("Pilares",),

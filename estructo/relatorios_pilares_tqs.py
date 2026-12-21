@@ -25,6 +25,7 @@ from html import escape
 
 from estructo import resultados_grupos as rgp
 from estructo.desenho.montagem import chave_natural
+from estructo.normas import materiais_6118 as pm6118
 
 G = 9.80665                       # kN por tf (1 tf = 9,80665 kN); 1 kgf/cm² = 98,0665 kPa
 KPA_POR_KGF_CM2 = 98.0665
@@ -166,6 +167,8 @@ def _fck_e_cobrimento(ctx, pilar_id: str, numero: int) -> tuple[float | None, fl
         fck = float(getattr(concreto, "fck", 0.0)) or None
         if fck is not None and fck > 1000:          # kPa → MPa
             fck /= 1000.0
+        if fck is not None:
+            fck = pm6118.fck_da_classe(fck)        # D-2431: a classe, não o valor do cálculo em kgf/cm²
     cob = None
     pilar = _pilar_do_modelo(ctx, pilar_id)
     if pilar is not None:

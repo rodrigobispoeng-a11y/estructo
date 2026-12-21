@@ -18,6 +18,9 @@ from estructo.pilares.esbeltez import (
 )
 from estructo.pilares.opcoes import OpcoesPilar, opcoes_dos_criterios
 
+# D-2431: escritos com as resistências da classe (o padrão do kgf/cm² tem o próprio teste)
+pytestmark = pytest.mark.usefixtures("pilares_materiais_classe_antes_d2431")
+
 
 def test_padroes_iguais_aos_dos_motores():
     o = opcoes_dos_criterios()

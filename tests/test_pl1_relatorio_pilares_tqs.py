@@ -22,7 +22,7 @@ from estructo import relatorios_resultados as rr
 
 from test_fatia_pilar import caso
 
-pytestmark = pytest.mark.usefixtures("carga_viga_no_rigido_antes_d2238")
+pytestmark = pytest.mark.usefixtures("carga_viga_no_rigido_antes_d2238", "pilares_materiais_classe_antes_d2431")
 
 ND = 1.4 * 30.0 * 5.0 / 2 + 1.4 * 25.0 * 0.50 * 0.20 * 3.0
 

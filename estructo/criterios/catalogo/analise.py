@@ -753,6 +753,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "seção T do intereixo inteira (1, como o TQS; 0 escala a T pela largura tributária)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2415)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2416 (21/12/2026, FOR0003M.GRE do TQS V25 do modelo de geometria, Piso 1, capitéis do P6 e do P7): a fileira de
+    # células antes da primeira nervura da caixa do capitel segue como célula sem fôrma nas linhas dos centros; nós nas
+    # faces da caixa; a linha do centro que acaba numa célula do capitel para na face da caixa
+    DefinicaoCriterio("grelha_capitel_celula_de_entrada",
+                      "Grelha: no capitel da nervurada, a fileira de células antes da primeira nervura da caixa segue "
+                      "como célula sem fôrma, com nós nas faces da caixa (1, como o TQS; 0 como antes)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2416)", ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_g11_divisor_rotacao", "Grelha: divisor da mola de rotação do G11 (apoio da laje no pilar)",
                       "Modelo de grelha", 4.0, 0.1, 100.0, "adimensional",
                       "critério de modelo (apoio elástico independente da laje, G11, D-186; a conferir no CT-C4)",
@@ -1602,6 +1610,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_cruzamento_ponta_nervurada": ("Análise", "Lajes", "Pilares"),
     "grelha_nervurada_celula_borda_sem_linha": ("Análise", "Lajes"),
     "grelha_nervura_mesa_minima_intereixo": ("Análise", "Lajes"),
+    "grelha_capitel_celula_de_entrada": ("Análise", "Lajes"),
     "grelha_distancia_face_viga": ("Análise", "Lajes"),
     "grelha_toco_junto_ao_pilar": ("Análise", "Lajes"),
     "grelha_toco_folga_face_oposta": ("Análise", "Lajes"),

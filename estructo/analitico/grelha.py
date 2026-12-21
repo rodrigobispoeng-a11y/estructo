@@ -98,7 +98,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
               "grelha_cruzamento_junto_face_todo_pilar", "grelha_cruzamento_na_ponta_do_pilar",
               "grelha_cruzamento_face_planta_nervurada", "grelha_cruzamento_ponta_nervurada",
-              "grelha_nervurada_celula_borda_sem_linha",
+              "grelha_nervurada_celula_borda_sem_linha", "grelha_nervura_mesa_minima_intereixo",
               "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_apoio_alem_do_desenho",
               "grelha_laje_cruza_viga_no_pilar", "grelha_malha_dentro_do_pilar", "grelha_laje_corta_canto_pilar",
               "grelha_laje_alem_do_eixo_ate_pilar",
@@ -2278,7 +2278,28 @@ class _Gerador:
                         break
         if not nervura:
             return self.secao(largura, r.espessura), fj, 1.0
+        if largura < s.largura_mesa and self.p("grelha_nervura_mesa_minima_intereixo") >= 0.5:
+            # D-2415 (21/12/2026, FOR0003M.GRE do TQS V25 do modelo de geometria, Piso 1): a barra NO EIXO de uma
+            # nervura com largura tributária menor que o intereixo (linha da face de pilar ou de outra peça ao lado)
+            # segue com a T do intereixo inteira, como as 1162 barras da seção 7 do .GRE; a mesa mais larga junto da
+            # faixa de borda (D-2358, L9) fica, e a linha fora do eixo das nervuras segue escalada
+            e, o = nv["intereixo"].get(direcao, 0.0), nv["origem"].get(direcao, 0.0)
+            c = m[1] if direcao == "x" else m[0]
+            if e > 0.0 and abs((c - o) / e - round((c - o) / e)) < 1e-6 and not self._ao_longo_de_viga(m, direcao):
+                largura = s.largura_mesa
         return self.secao_nervura(s, largura), 1.0 / self.p("grelha_divisor_torcao_nervuras"), 1.0
+
+    def _ao_longo_de_viga(self, m, direcao: str) -> bool:
+        """D-2415: o ponto `m` dentro da faixa de uma viga paralela à barra (a linha da laje que corre por dentro da
+        viga, junto da face, não é nervura)."""
+        k = 0 if direcao == "x" else 1
+        for _v, _r, eixo, fx in self.faixas:
+            trechos = [(a, b) for a, b in zip(eixo, eixo[1:]) if math.dist(a, b) > pg.TOL]
+            for (a, b), poli in zip(trechos, fx):
+                comp = math.dist(a, b)
+                if abs(b[k] - a[k]) / comp > 0.99 and pg.ponto_no_poligono(m, poli) != pg.FORA:
+                    return True
+        return False
 
     def justaposta(self, dv: str, c: float) -> float | None:
         """D-1395: largura da alma (m) da vigota justaposta na linha transversal `c`: a distância à vizinha mais perto

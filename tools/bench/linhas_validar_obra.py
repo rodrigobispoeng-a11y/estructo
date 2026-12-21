@@ -40,8 +40,8 @@ def main(argv=None) -> int:
                 for c in comps:
                     for li in getattr(c, "linhas", ()):
                         if li.tqs is not None and pl.grandeza(area, li.grupo, li.grandeza):
-                            k = (area, li.grupo, li.grandeza)
-                            maiores[k] = max(maiores.get(k, 0.0), abs(li.tqs))
+                            chave = (area, li.grupo, li.grandeza)
+                            maiores[chave] = max(maiores.get(chave, 0.0), abs(li.tqs))
             for area, comps in areas.items():
                 for c in comps:
                     for li in getattr(c, "linhas", ()):

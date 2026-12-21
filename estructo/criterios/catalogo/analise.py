@@ -746,6 +746,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "o TQS; 0 cria a linha)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2414)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2415 (21/12/2026, FOR0003M.GRE do TQS V25 do modelo de geometria, Piso 1): a nervura da nervurada com largura
+    # tributária menor que o intereixo (junto do pilar girado P11 e das bordas) tem a T do intereixo inteira no TQS
+    DefinicaoCriterio("grelha_nervura_mesa_minima_intereixo",
+                      "Grelha: na laje nervurada, a nervura com largura tributária menor que o intereixo segue com a "
+                      "seção T do intereixo inteira (1, como o TQS; 0 escala a T pela largura tributária)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2415)", ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_g11_divisor_rotacao", "Grelha: divisor da mola de rotação do G11 (apoio da laje no pilar)",
                       "Modelo de grelha", 4.0, 0.1, 100.0, "adimensional",
                       "critério de modelo (apoio elástico independente da laje, G11, D-186; a conferir no CT-C4)",
@@ -1594,6 +1601,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_cruzamento_face_planta_nervurada": ("Análise", "Lajes", "Pilares"),
     "grelha_cruzamento_ponta_nervurada": ("Análise", "Lajes", "Pilares"),
     "grelha_nervurada_celula_borda_sem_linha": ("Análise", "Lajes"),
+    "grelha_nervura_mesa_minima_intereixo": ("Análise", "Lajes"),
     "grelha_distancia_face_viga": ("Análise", "Lajes"),
     "grelha_toco_junto_ao_pilar": ("Análise", "Lajes"),
     "grelha_toco_folga_face_oposta": ("Análise", "Lajes"),

@@ -59,7 +59,18 @@ def estructo(pasta: str, planta: str, caixa, caso: str | None, extra: dict | Non
     casos = [c.id for c in snap.casos]
     caso = caso or casos[0]
     print(f"Estructo, casos {casos}; caso {caso}")
-    res = grelha.resolvido(snap, caso)
+    if caso == "todos":          # soma dos casos, para comparar com o NC1 do TQS (todas as cargas)
+        from types import SimpleNamespace
+        partes = [grelha.resolvido(snap, c) for c in casos]
+        def _soma(dicts):
+            out = {}
+            for d in dicts:
+                for k, v in d.items():
+                    out[k] = [a + b for a, b in zip(out[k], v)] if k in out else list(v)
+            return out
+        res = SimpleNamespace(reacoes=_soma([r.reacoes for r in partes]), esforcos=_soma([r.esforcos for r in partes]))
+    else:
+        res = grelha.resolvido(snap, caso)
     for n in sorted(dentro.values(), key=lambda n: (n.x, n.y)):
         r = res.reacoes.get(n.id)
         print(f"  nó {n.id[:10]:10s} ({n.x:7.3f}; {n.y:7.3f})" + (f"  reação Fz {r[2] / TF:7.3f}" if r else ""))
@@ -114,7 +125,7 @@ def main() -> None:
     ap.add_argument("pasta")
     ap.add_argument("planta")
     ap.add_argument("caixa", nargs=4, type=float, metavar=("X0", "X1", "Y0", "Y1"))
-    ap.add_argument("--caso", default=None, help="caso do Estructo (padrão: o primeiro)")
+    ap.add_argument("--caso", default=None, help="caso do Estructo (padrão: o primeiro; «todos» soma os casos, como o NC1)")
     ap.add_argument("--caso-tqs", default="NC1")
     ap.add_argument("--so-tqs", action="store_true")
     ap.add_argument("--criterio", action="append", default=[], metavar="NOME=VALOR")

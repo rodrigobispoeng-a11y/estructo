@@ -78,9 +78,17 @@ pub fn cores_tqs(
     let nb = n_base as f64;
     for i in 0..n {
         let x = (maximo - v[i]) / passo - 0.5;
-        // nº de âncoras das barras < x: ceil(x) limitado a [0, N] (np.clip), NaN → N
-        let c = x.ceil();
-        let mut seg: i64 = if c.is_nan() { n_base } else { (if c < 0.0 { 0.0 } else if c > nb { nb } else { c }) as i64 };
+        // nº de âncoras das barras < x: ceil(x) limitado a [0, N] (np.clip), NaN → N. O inteiro sem chamar o `ceil`
+        // da biblioteca C (sem SSE4.1 no alvo base ele não vira instrução): x ≤ 0 → 0; x ≥ N → N; senão o truncado,
+        // mais 1 se ficou abaixo de x (o mesmo inteiro que ceil(x) dá em (0, N))
+        let mut seg: i64 = if x.is_nan() || x >= nb {
+            n_base
+        } else if x > 0.0 {
+            let t = x as i64;
+            if (t as f64) < x { t + 1 } else { t }
+        } else {
+            0
+        };
         let na_laje = com_zero && (if lj.is_empty() { laje_todas } else { lj[i] != 0 });
         let (o, n_seg, a0, a1) = if na_laje {
             if z < x {

@@ -85,3 +85,20 @@ def test_hachura_como_antes_do_ve19():
     antes *= 0.72
     antes = np.repeat(antes, 2, axis=0)
     assert np.array_equal(_bits(ve.cores_tqs(vs, -90.0, 60.0, leg, laje=lajes, fator=0.72, repetir=2)), _bits(antes))
+
+
+@pytest.mark.parametrize("lo, hi", [(-75.0, 65.0), (-0.5, 0.5), (3.0, 9.0)])
+def test_contagem_sem_ceil_nas_ancoras(lo, hi):
+    """VE.20: o núcleo conta as âncoras sem o `ceil` da biblioteca C (truncado + 1 se ficou abaixo): valores cujo x cai
+    exatamente numa âncora inteira e nos vizinhos de 1 ulp para os dois lados, x ínfimo positivo e negativo, x = N."""
+    passo = (hi - lo) / ve.N_FAIXAS
+    vs = []
+    for k in range(-2, ve.N_FAIXAS + 3):
+        v = hi - passo * (k + 0.5)
+        for _ in range(4):
+            vs += [v, np.nextafter(v, math.inf), np.nextafter(v, -math.inf)]
+            v = np.nextafter(v, math.inf)
+    vs += [hi - passo * 0.5 + d for d in (5e-324, -5e-324, 1e-300, -1e-300)]
+    lajes = np.arange(len(vs)) % 2 == 0
+    _comparar(vs, lo, hi, lajes)
+    _comparar(vs, lo, hi, True, fator=0.72, repetir=2)

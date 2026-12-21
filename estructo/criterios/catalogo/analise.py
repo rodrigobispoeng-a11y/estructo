@@ -767,6 +767,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "elásticas com 10 vezes o E do concreto e seção 1 × 1 m (1, como o TQS; 0 corpo rígido)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2419)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2420 (21/12/2026, FOR0003M.GRE do TQS V25 do modelo de geometria, Piso 1): no capitel, junto do pilar sem viga,
+    # só o cruzamento na ponta de 1 cm fica sem nó (P6, 0,5 cm da face); além dela o nó fica (P7 girado, 4,5 cm da face)
+    DefinicaoCriterio("grelha_cruzamento_ponta_capitel",
+                      "Grelha: no capitel da laje nervurada, junto do pilar sem viga, só o cruzamento na ponta plastificada "
+                      "(1 cm) fica sem nó; além dela, até 5 cm da face, o nó fica (1, como o TQS; 0 sem nó até 5 cm)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2420)", ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-2416 (21/12/2026, FOR0003M.GRE do TQS V25 do modelo de geometria, Piso 1, capitéis do P6 e do P7): a fileira de
     # células antes da primeira nervura da caixa do capitel segue como célula sem fôrma nas linhas dos centros; nós nas
     # faces da caixa; a linha do centro que acaba numa célula do capitel para na face da caixa
@@ -1632,6 +1639,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_cruzamento_na_ponta_do_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_cruzamento_face_planta_nervurada": ("Análise", "Lajes", "Pilares"),
     "grelha_cruzamento_ponta_nervurada": ("Análise", "Lajes", "Pilares"),
+    "grelha_cruzamento_ponta_capitel": ("Análise", "Lajes", "Pilares"),
     "grelha_nervurada_celula_borda_sem_linha": ("Análise", "Lajes"),
     "grelha_nervura_mesa_minima_intereixo": ("Análise", "Lajes"),
     "grelha_nervura_mesa_maxima_intereixo": ("Análise", "Lajes"),

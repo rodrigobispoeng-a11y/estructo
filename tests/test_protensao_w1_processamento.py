@@ -22,6 +22,8 @@ from estructo.vigas import processamento as pr
 
 from test_grelha_pavimento import _pilar
 
+pytestmark = pytest.mark.usefixtures("vigas_materiais_classe_antes_d2429")   # D-2429
+
 
 def test_cargas_tiradas_da_cortante():
     """V de 30 kN caindo a 10 kN/m de 0 a 2 m, salto de 15 kN em x = 2 (carga concentrada de 15 kN), e depois a mesma

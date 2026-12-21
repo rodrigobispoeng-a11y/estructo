@@ -294,6 +294,16 @@ def vigas_norma_antes_d2250():
         yield
 
 
+@pytest.fixture(scope="module")
+def vigas_materiais_classe_antes_d2429():
+    """VI.11c2u (D-2429, 21/12/2026): os oráculos à mão escritos com as resistências da classe (C30 = 30 MPa, CA-50 =
+    500 MPa) rodam com o padrão de antes de `vigas_materiais_kgf_tqs` («não»), sem mudar o oráculo. A conversão do TQS
+    tem o próprio teste (test_vigas_materiais_kgf_tqs_d2429)."""
+    mp = _padrao_antigo("vigas_materiais_kgf_tqs", False)
+    yield
+    mp.undo()
+
+
 @pytest.fixture
 def padroes_antes_861(monkeypatch):
     """Item 8.61 do MuroCalc: cobrimento de 50 mm no contato com o solo e sem solo à frente."""

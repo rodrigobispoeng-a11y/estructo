@@ -118,6 +118,7 @@ def parametros_da_viga(projeto, edificio, pavimento, viga, entrada=None) -> dm.P
                   torcao_minima_unica=bool(valor("vigas_torcao_minima_unica")),                  # CAL.5 (D-1822)
                   torcao_por_trecho=bool(valor("vigas_torcao_por_trecho")),                      # CAL.5 (D-1823)
                   estribo_trecho_economia=int(round(float(valor("vigas_estribo_trecho_economia")))),  # CAL.5 (D-1824)
+                  materiais_kgf_tqs=bool(valor("vigas_materiais_kgf_tqs")),                     # VI.11c2u (D-2429)
                   crit=replace(par.crit, as_min_t_pela_alma=bool(valor("vigas_as_min_t_pela_alma")),   # D-2251
                                wk_maior=bool(valor("vigas_wk_maior")),                                  # D-2250
                                mesa_apoio_extremo_tqs=bool(valor("vigas_mesa_apoio_extremo")),         # D-2305

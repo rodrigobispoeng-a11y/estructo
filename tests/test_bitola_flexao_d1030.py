@@ -33,6 +33,8 @@ from estructo.vigas import processamento as pr
 
 from test_juntar_ferros import caso
 
+pytestmark = pytest.mark.usefixtures("vigas_materiais_classe_antes_d2429")   # D-2429
+
 
 def _inferiores(**par):
     proj, ed, ter, v = caso(q=20.0)

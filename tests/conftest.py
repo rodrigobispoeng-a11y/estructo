@@ -861,6 +861,16 @@ def celulas_antes_d2414():
 
 
 @pytest.fixture(scope="module")
+def mesa_larga_antes_d2418_modulo():
+    """VI.11c2j (D-2418, 21/12/2026): os oráculos escritos com a mesa da nervura alargada pela largura tributária (antes
+    da D-2418) usam esta fixture, sem mudar o oráculo: o padrão de `grelha_nervura_mesa_maxima_intereixo` volta a 0. A
+    regra tem o próprio teste (test_grelha_nervura_mesa_maxima_d2418)."""
+    mp = _padrao_antigo("grelha_nervura_mesa_maxima_intereixo", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
 def celulas_antes_d2414_modulo():
     """O mesmo de `celulas_antes_d2414` para o módulo inteiro (fixtures de módulo que geram a grelha)."""
     mp = _padrao_antigo("grelha_nervurada_celulas_tqs", 0.0)

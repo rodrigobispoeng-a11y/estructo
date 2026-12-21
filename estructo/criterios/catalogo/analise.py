@@ -1145,6 +1145,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", True, 0.0, 0.0, "adimensional",
                       "critério de modelo (D-2358; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
                       tipo="sim/não"),
+    # D-2417 (FOR0003M.GRE do TQS V26, geometria especial, Piso 1): na nervurada com capitéis as cargas também são fixas
+    # por seção; a barra do maciço do capitel leva a carga da metade da largura das barras internas da direção dela
+    DefinicaoCriterio("grelha_cargas_nervurada_capitel_tqs",
+                      "Cargas da laje nervurada com capitéis na grelha fixas por seção, como o TQS (nervura com meio "
+                      "intereixo, barra do capitel com a metade da largura das barras internas dele, o resto nas faixas "
+                      "e células; sim, como o TQS; não, pela área tributária de cada barra)",
+                      "Modelo de grelha", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2417; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
+                      tipo="sim/não"),
     DefinicaoCriterio("grelha_pp_nervurada_fator_total_tqs",
                       "Fator sobre o peso próprio total da laje nervurada com o critério «PP da nervurada como o TQS» "
                       "(o TQS V26 lança 1,01 × γ·volume; origem não achada)",
@@ -1419,6 +1428,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_pp_trelicada_pela_secao": ("Análise", "Lajes"),
     "grelha_pp_nervurada_tqs": ("Análise", "Lajes"),
     "grelha_cargas_nervurada_tqs": ("Análise", "Lajes"),
+    "grelha_cargas_nervurada_capitel_tqs": ("Análise", "Lajes"),
     "grelha_pp_nervurada_fator_total_tqs": ("Análise", "Lajes"),
     "combinacoes_variaveis_sempre": ("Gerais", "Análise"),
     "analise_acoes_horizontais": ("Análise",),

@@ -180,15 +180,27 @@ def _interp(xs, ys, x: float) -> float:
     return ys[i] + (ys[i + 1] - ys[i]) * (x - x0) / (x1 - x0)
 
 
-def _no_ponto(esforco, x: float, nome: str, maior: bool) -> float | None:
+def _no_ponto(esforco, x: float, nome: str, maior: bool, lado: str = "dir") -> float | None:
     """VI.11z18: o máximo (ou o mínimo) de «m» ou «v» entre as combinações ELU no ponto x, cada uma interpolada no
-    próprio diagrama (o momento pela parábola entre as estações, D-2356); None sem diagramas."""
+    próprio diagrama (o momento pela parábola entre as estações, D-2356); None sem diagramas. `lado`: o lado do salto
+    quando há carga concentrada no próprio ponto (`_lado_do_salto`)."""
     from estructo.vigas.esforcos import ELU
     diags = esforco.do_tipo(ELU) if esforco is not None else []
     if not diags:
         return None
-    vals = [d.momento(x, "dir") if nome == "m" else d.valor(nome, x, "dir") for d in diags]
+    vals = [d.momento(x, lado) if nome == "m" else d.valor(nome, x, lado) for d in diags]
     return max(vals) if maior else min(vals)
+
+
+def _lado_do_salto(nome: str, i: int) -> str:
+    """VI.11c2n (D-2422): o lado que a VGESFS do TQS lê no ponto i (0 a 12) do vão quando uma carga concentrada da
+    laje cai nele (o diagrama salta). Medido na geometria especial (VI.11c, FOR0001.RSX e VGESFS do TQS V25: 48 pontos
+    com salto, Piso 1, Tipo e Cobertura): o cortante é o do lado esquerdo (antes da carga) nos 30; o momento é o do
+    lado de dentro do vão (o direito na 1ª metade, o esquerdo na 2ª) nos 18 (Cobertura V2 vão 3 no ponto 11: −0,92
+    no TQS, −0,97 à esquerda e −1,69 à direita). O ponto do meio fica à direita, sem medida."""
+    if nome == "v":
+        return "esq"
+    return "esq" if i > (PONTOS - 1) // 2 else "dir"
 
 
 def _pontas_da_janela(x: float, a: float, b: float, delta: float) -> tuple[float, float]:
@@ -413,10 +425,10 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
                     if esf_j is None:
                         return _j(ys, menor)
                     saida = []
-                    for s in pos:
+                    for i, s in enumerate(pos):
                         lo, hi = _pontas_da_janela(s, a, b, d)
-                        vals = [v for v in (_no_ponto(esf_j, x, "m", not menor) for x in (lo, min(max(s, lo), hi), hi))
-                                if v is not None]
+                        vals = [v for v in (_no_ponto(esf_j, x, "m", not menor, _lado_do_salto("m", i))
+                                            for x in (lo, min(max(s, lo), hi), hi)) if v is not None]
                         saida.append((min(vals) if menor else max(vals)) / gama_f)
                     return tuple(saida)
                 serie.m_min_est, serie.m_max_est = _jm(env.m_min, True), _jm(env.m_max, False)
@@ -428,8 +440,8 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
                 esf = vp.esforco if _envoltoria_do_esforco(vp.esforco, env) else None
 
                 def _p(ys, nome, maior):
-                    return tuple((v if (v := _no_ponto(esf, s, nome, maior)) is not None
-                                  else _interp(xs, ys, s)) / gama_f for s in pos)
+                    return tuple((v if (v := _no_ponto(esf, s, nome, maior, _lado_do_salto(nome, i))) is not None
+                                  else _interp(xs, ys, s)) / gama_f for i, s in enumerate(pos))
                 serie.m_min_est, serie.m_max_est = _p(env.m_min, "m", False), _p(env.m_max, "m", True)
                 serie.v_min_est, serie.v_max_est = _p(env.v_min, "v", False), _p(env.v_max, "v", True)
         c.series.append(serie)

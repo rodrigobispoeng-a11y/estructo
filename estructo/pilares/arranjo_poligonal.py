@@ -346,7 +346,7 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
                             estribo_mm: float = 5.0, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = True,
                             fator_vertice: float = 1.25, gama_n: float = 1.0, torcao: dict | None = None,
                             catalogo=None, circular: bool = False, aceita=None, aceita_secao=None,
-                            pilar_padrao: dict | None = None, taxa_maxima: float = 0.08, **kw_lance):
+                            pilar_padrao: dict | None = None, taxa_maxima: float = 0.08, aco=None, **kw_lance):
     """Arranjo de menor peso do `catalogo_poligonal` que passa no detalhamento (U.10a, com a D-301) e em todas as
     seções do lance com a 2ª ordem pelo método geral (`lance_metodo_geral`, U.10b2d), refeitas por arranjo (a lei
     M-1/r depende da armadura). `lance.secao` dá o concreto e o contorno; as barras dela são ignoradas.
@@ -414,14 +414,15 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
     from estructo.pilares.arranjos import _avaliados
     guardadas = _avaliados("poligonal", lance, esforcos, rotacao, bitolas, cobrimento, estribo_mm, dmax_agregado_mm,
                            emenda_traspasse, fator_vertice, gama_n, cat, circular, pilar_padrao, kw_lance,
-                           *(() if taxa_maxima == 0.08 else (taxa_maxima,)))           # D-2065
+                           *(() if taxa_maxima == 0.08 else (taxa_maxima,)),           # D-2065
+                           *(() if aco is None else ("aco", aco)))                      # D-2431
     recusados = []
     previa = getattr(aceita_secao, "previa", None)       # VI.10d7 (FiltroFaixas dos pilares-parede)
     for arr in cat:
         if aceita is not None and (motivo := aceita(arr)) is not None:
             recusados.append((arr, motivo))
             continue
-        sec = replace(base, barras=arr.barras(base, cobrimento=cobrimento, estribo_mm=estribo_mm))
+        sec = replace(base, barras=arr.barras(base, cobrimento=cobrimento, estribo_mm=estribo_mm, aco=aco))
         la = replace(lance, secao=sec)
         det = verificar_arranjo(sec, [("Nd", nd, 0.0, 0.0)], dmax_agregado_mm=dmax_agregado_mm,
                                 emenda_traspasse=emenda_traspasse, cobrimento=cobrimento, estribo_mm=estribo_mm,

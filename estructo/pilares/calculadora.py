@@ -323,7 +323,8 @@ def _calcular_poligonal(d: DadosPilar, lance, esf) -> ResultadoPilar:
                                                taxa_maxima=o.taxa_maxima,
                                                fator_vertice=o.fator_vertice, gama_n=g, torcao=torcao,
                                                m1d_min_coef=o.m1d_min_coef, aceita=ac,
-                                               aceita_secao=d.restricao_secao, **_kw_travamentos(d)),
+                                               aceita_secao=d.restricao_secao, aco=o.aco_calculo(),
+                                               **_kw_travamentos(d)),
             o.folga_bitola_maior, o.bitolas, d.restricao)     # D-2060
         sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)
                for s in solicitacoes_transversais(escolha.resultado.verificadas, esf)]
@@ -402,6 +403,7 @@ def _calcular_circular(d: DadosPilar, lance, esf) -> ResultadoPilar:
                 emenda_traspasse=o.emenda_traspasse, fator_vertice=o.fator_vertice, gama_n=g, catalogo=cat,
                 taxa_maxima=o.taxa_maxima,
                 circular=True, m1d_min_coef=o.m1d_min_coef, aceita=ac, aceita_secao=d.restricao_secao,
+                aco=o.aco_calculo(),
                 pilar_padrao=({"metodo": METODO_CURVATURA, "caso_d": o.caso_d, "altera_mb_tqs": o.altera_mb_tqs}
                               if o.circular_curvatura else None), **_kw_travamentos(d)),
             o.folga_bitola_maior, o.bitolas, d.restricao)     # D-2060

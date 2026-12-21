@@ -534,6 +534,27 @@ for k, pav in enumerate(alvos):
             bombear(500)
         print(f"{tag} pré-aquecimento pronto em {time.perf_counter() - t_pre:.1f} s", flush=True)
     R[f"{tag} | itens na cena"] = len(cv.scene().items())
+    # RENDER_VARIANTES=1 (3d): o Render do 3D parado, repetido, em variantes de diagnóstico (mudam a imagem; só para
+    # saber onde vai o tempo na placa): como está, sem SSAO, sem MSAA, sem os dois; relógio até o fim do Render e até a
+    # placa terminar (WaitForCompletion) (21/12/2026)
+    if ARR == "3d" and os.environ.get("RENDER_VARIANTES") == "1":
+        v3 = janela._vistas_3d()[0]; r3 = v3.renderer; jw = r3.janela
+        bombear(500)
+        def _medir_render(rot, n=30):
+            a, b = [], []
+            for _ in range(n):
+                t = time.perf_counter(); jw.Render(); t1 = time.perf_counter(); jw.WaitForCompletion(); t2 = time.perf_counter()
+                a.append((t1 - t) * 1000); b.append((t2 - t) * 1000)
+            R[f"{tag} | Render 3D parado, {rot}"] = {"Render P50": pq(a, 50), "até a placa P50": pq(b, 50), "até a placa P95": pq(b, 95)}
+            print(tag, "Render 3D parado,", rot, R[f"{tag} | Render 3D parado, {rot}"], flush=True)
+        R[f"{tag} | tamanho da janela 3D"] = list(jw.GetSize()); R[f"{tag} | MSAA"] = jw.GetMultiSamples()
+        _medir_render("como está")
+        ms0 = jw.GetMultiSamples()
+        r3.ren.UseSSAOOff(); _medir_render("sem SSAO")
+        jw.SetMultiSamples(0); _medir_render("sem SSAO e sem MSAA")
+        r3.ren.UseSSAOOn(); _medir_render("sem MSAA")
+        jw.SetMultiSamples(ms0); _medir_render("como está (de novo)")
+        gravar()
     pils = [p for p in ed.pilares if any(getattr(l, "pavimento", None) == pav.id or getattr(l, "pavimento_id", None) == pav.id for l in getattr(p, "lances", []))] or list(ed.pilares)
     vis = set(i for i in planta.ids_visiveis()) if hasattr(planta, "ids_visiveis") else None
     pil = pils[len(pils) // 2]

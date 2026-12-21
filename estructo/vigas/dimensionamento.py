@@ -58,6 +58,9 @@ class ParametrosViga:
     ramos: int = 0                    # 0: automático, o menor número par que respeita st,max (18.3.3.2), como no TQS
     delta: float = 1.0                # 14.6.4.3: 1 = sem redistribuição (D-288)
     nos_moveis: bool = False          # 14.6.4.3: δ ≥ 0,90 com nós móveis, ≥ 0,75 com nós fixos
+    # VI.11c2u (D-2429): resistências como o TQS, que guarda fck e fyk em kgf/cm² (300 e 5000) e os converte com
+    # g = 9,80665 (29,42 e 490,3 MPa); só no cálculo (`dimensionar_viga`), o detalhe segue com os valores nominais
+    materiais_kgf_tqs: bool = False
     crit: pm.Criterios = pm.PADRAO
     # V.6c3c: barras dobradas da cortante junto aos apoios (D47 do VigaCalc; opção, desligada como no VigaCalc)
     dobradas: bool = False
@@ -847,7 +850,8 @@ def _dobradas(v, cort: ct.ResultadoCortante, env: Envoltoria, par: ParametrosVig
     (`cortante.capacidade` com o Asw calculado, a favor da segurança), no máximo até o meio do vão livre (o balanço
     inteiro). Devolve (dobradas, cortante dos estribos, planos, avisos)."""
     crit = par.crit
-    dob = ct.barras_dobradas(cort, par.phi_dob, par.n_dob, par.alpha_dob, ACO_DOBRADAS[par.fyk], par.s_dob or None,
+    aco_dob = ACO_DOBRADAS[min(ACO_DOBRADAS, key=lambda k: abs(k - par.fyk))]   # D-2429: fyk do cálculo em kgf/cm²
+    dob = ct.barras_dobradas(cort, par.phi_dob, par.n_dob, par.alpha_dob, aco_dob, par.s_dob or None,
                              crit)
     avisos = []
     if not dob.uteis:
@@ -1212,9 +1216,27 @@ def _flexao_pelo_arranjo(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
     return r
 
 
+FATOR_KGF_TQS = 0.980665                       # D-2429: 10 kgf/cm² = 0,980665 MPa (g = 9,80665 m/s²)
+
+
+def materiais_do_calculo(par: ParametrosViga) -> ParametrosViga:
+    """D-2429 (VI.11c2u, RELGER do TQS V25 da EST-OP-GEOMETRIA): o TQS lê «fck=300.kgF/cm2» e o CA-50 como 5000
+    kgf/cm²; em MPa, fck = 300 × 0,0980665 = 29,42 e fyk = fywk = 5000 × 0,0980665 = 490,3 (−1,93 %). O VRd2 do RELGER
+    sai 1,8 % abaixo do da NBR 6118:2023 (17.4.2.2) com fck = 30 e a mesma altura útil; com 29,42 bate. Valores redondos
+    em MPa (classe C30, CA-50) passam pela conversão; os outros ficam como estão."""
+    def conv(v: float, redondo: float) -> float:
+        n = round(v / redondo)
+        return n * redondo * FATOR_KGF_TQS if abs(v - n * redondo) < 1e-9 else v
+    return replace(par, fck=conv(par.fck, 1.0), fyk=conv(par.fyk, 10.0), fywk=conv(par.fywk, 10.0),
+                   materiais_kgf_tqs=False)
+
+
 def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: ParametrosViga) -> ResultadoViga:
     """Seções de cálculo, cortante, torção, estribos e envoltória decalada da viga (V.5)."""
     _validar(entrada, esforco, par)
+    par_nominal = par
+    if par.materiais_kgf_tqs:
+        par = materiais_do_calculo(par)
     esf = redistribuir_esforco(esforco, entrada, par.delta)
     env = esf.envoltoria(ELU)
     crit = par.crit
@@ -1368,7 +1390,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
     avisos += avisos_cortante
 
     dec = envoltoria_decalada(env, entrada, a_l)
-    res = ResultadoViga(entrada, par, env, dec, tuple(flexao), tuple(cortes), tuple(avisos), flexao_lados=tuple(lados))
+    res = ResultadoViga(entrada, par_nominal, env, dec, tuple(flexao), tuple(cortes), tuple(avisos), flexao_lados=tuple(lados))
     if not entrada.furos:
         return res
     verif = fur.armar(res, fur.verificar(res))

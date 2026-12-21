@@ -142,7 +142,8 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         concentradas += _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)
         concentradas += _coberturas_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)   # D-464
         concentradas += _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag,
-                                            som.area_entre_faces(projeto, edificio))                # D-467
+                                            som.area_entre_faces(projeto, edificio),
+                                            _trecho_no_pilar_na_viga(projeto, edificio))            # D-467, D-2426
         concentradas += _regioes_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)      # D-468
         concentradas += _reservatorios_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)  # D-470
         concentradas += _piscinas_na_grelha(projeto, edificio, pav, ocorrencia, snap, geo, vigas_da_grelha,
@@ -579,7 +580,8 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     momentos = list(momentos) + _pontuais_no_portico(edificio, snap, geo, vigas, lances, diag)    # D-461
     momentos += _coberturas_no_portico(edificio, snap, geo, vigas, lances, diag)                 # D-464
     momentos += _trechos_no_portico(edificio, snap, geo, vigas, lances, diag,
-                                    som.area_entre_faces(projeto, edificio))                     # D-467
+                                    som.area_entre_faces(projeto, edificio),
+                                    _trecho_no_pilar_na_viga(projeto, edificio))                 # D-467, D-2426
     momentos += _reservatorios_no_portico(edificio, snap, geo, vigas, lances, diag)              # D-470
     momentos += _regioes_no_portico(edificio, snap, geo, vigas, lances, diag)                   # D-468, D-1453
     momentos += _piscinas_no_portico(projeto, edificio, snap, geo, vigas, lances, diag)          # D-834
@@ -782,7 +784,7 @@ def _concentrada(c, natureza, barra_id, posicao, forca, momento, ocorrencia, suf
 
 
 def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag, lista=None,
-                        arredondar=True) -> list:
+                        arredondar=True, da_viga: bool = False) -> list:
     """D-461: FZ, MX e MY das cargas pontuais da planta nas barras da grelha (ver o cabeçalho). `lista` troca as cargas
     da planta por outras (as parcelas da cobertura, D-464); `arredondar=False` deixa o arredondamento para a soma."""
     from estructo.modelo.elementos import NATUREZAS_CARGA
@@ -807,7 +809,15 @@ def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, d
             continue
         alvos = None                     # [(barra, posição, ponto 3D, peso)]
         papel = "carga"
-        if tipo == "Pilar":
+        if tipo == "Pilar" and da_viga:                                                             # D-2426
+            na_viga = _na_propria_viga(geo, [b.id for b in barras if b.tipo == "grelha_viga"
+                                             and b.origem and b.origem[0].elemento_id == c.id], q)
+            if na_viga is not None:
+                tipo, dono = "Viga", c.id
+                alvos = [(*na_viga, 1.0)]
+        if alvos is not None:
+            pass
+        elif tipo == "Pilar":
             dentro = [v for k, v in pontas.items()
                       if any(pg.ponto_no_poligono(k, poli) != pg.FORA for poli in pilares[dono])]
             if dentro:
@@ -876,7 +886,7 @@ def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, d
     return saida
 
 
-def _pontuais_no_portico(edificio, snap, geo, vigas, lances, diag, lista_de=None) -> list:
+def _pontuais_no_portico(edificio, snap, geo, vigas, lances, diag, lista_de=None, da_viga: bool = False) -> list:
     """D-461: no pórtico, a carga pontual que cai em viga vai à barra da viga (posição projetada, com o momento da
     excentricidade) e a que cai em pilar vai à ponta de cima do lance que chega à planta (com o momento do transporte
     do ponto ao eixo); as cinco componentes. A que cai em laje chega pela transferência da grelha (só a vertical)."""
@@ -892,7 +902,11 @@ def _pontuais_no_portico(edificio, snap, geo, vigas, lances, diag, lista_de=None
             q = tuple(map(float, c.ponto))
             tipo, dono = _quem_recebe(edificio, pav, q, inst.indice, geometria)
             alvo = None
-            if tipo == "Viga":
+            if tipo == "Pilar" and da_viga:                                                         # D-2426
+                alvo = _na_propria_viga(geo, [b.id for b in vigas.get((c.id, inst.indice), [])], q)
+            if alvo is not None:
+                pass
+            elif tipo == "Viga":
                 barras = vigas.get((dono, inst.indice), [])
                 if barras:
                     t, p3, _d, bid = min((_projecao(geo, b.id, q) + (b.id,) for b in barras),
@@ -1051,6 +1065,36 @@ def _coberturas_no_portico(edificio, snap, geo, vigas, lances, diag) -> list:
     return _juntar_cobertura(cargas) if cargas else []
 
 
+def _trecho_no_pilar_na_viga(projeto, edificio) -> bool:
+    """D-2426: critério `cargas_trecho_viga_no_pilar_na_viga` (padrão sim, como o TQS)."""
+    from estructo import criterios as cr
+    return bool(cr.valor_efetivo("cargas_trecho_viga_no_pilar_na_viga", projeto.criterios, edificio.norma,
+                                 edificio=edificio.id).valor)
+
+
+def _na_propria_viga(geo, barras_da_viga, ponto):
+    """D-2426 (VI.11c2r, geometria especial, Tipo, parede DIP 0,50 tf/m da V1 do nó 1 ao 2): a parcela da carga em
+    trecho da viga que cai na seção de um pilar fica na própria viga quando se projeta DENTRO do trecho deformável de
+    uma barra dela (estritamente, sem o grampo das pontas), como o TQS, que põe a FUZLL da DIP na barra da viga desde a
+    ponta dela (FOR0001.POR: V1 de x = 0,03 a 6,00, 4,905 kN/m; no .GRE a barra 1 de 0,03); o resto (sobre o trecho
+    rígido, além da barra) segue ao pilar (D-461). Antes a parede de 0,03 a 0,15 ia toda ao P1 e a reação da V1 no
+    pórtico saía 1 kN abaixo (P2 2 kN, P4 0,9 kN). (barra, posição, ponto 3D) ou None."""
+    melhor = None
+    for bid in barras_da_viga:
+        a, c, comp = geo.trecho(bid)
+        if comp <= 1e-9:
+            continue
+        u = ((c[0] - a[0]) / comp, (c[1] - a[1]) / comp, (c[2] - a[2]) / comp)
+        t = (ponto[0] - a[0]) * u[0] + (ponto[1] - a[1]) * u[1]
+        if not 1e-6 < t < comp - 1e-6:
+            continue
+        p3 = (a[0] + t * u[0], a[1] + t * u[1], a[2] + t * u[2])
+        d = math.dist(p3[:2], ponto[:2])
+        if melhor is None or (d, geo.ordem(bid)) < (melhor[0], geo.ordem(melhor[1])):
+            melhor = (d, bid, t, p3)
+    return None if melhor is None else melhor[1:]
+
+
 # --- carga na viga em trecho parcial (D-467) ------------------------------------------------------------------------
 # O trecho [s0, s1] do eixo (m a partir do primeiro ponto) se divide em partes de até PASSO_TRECHO; cada parte vira uma
 # força q·Δs no meio dela, sobre o eixo, entregue pela regra da carga pontual (D-461: na viga, na posição projetada;
@@ -1097,20 +1141,23 @@ def _parcelas_dos_trechos(pav, ocorrencia, entre_faces: bool = True) -> list:
     return saida
 
 
-def _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag, entre_faces: bool = True) -> list:
+def _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag, entre_faces: bool = True,
+                       no_pilar_na_viga: bool = False) -> list:
     parcelas = _parcelas_dos_trechos(pav, ocorrencia, entre_faces)
     if not parcelas:
         return []
     avisos: list = []
-    cargas = _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, avisos, parcelas)
+    cargas = _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, avisos, parcelas,
+                                 da_viga=no_pilar_na_viga)
     diag += [d for d in avisos if d.codigo == "K4-SEM-BARRA"][:1]
     return _juntar_cobertura(cargas, "carga_trecho", "CT")
 
 
-def _trechos_no_portico(edificio, snap, geo, vigas, lances, diag, entre_faces: bool = True) -> list:
+def _trechos_no_portico(edificio, snap, geo, vigas, lances, diag, entre_faces: bool = True,
+                        no_pilar_na_viga: bool = False) -> list:
     avisos: list = []
     cargas = _pontuais_no_portico(edificio, snap, geo, vigas, lances, avisos,
-                                  lambda pav, k: _parcelas_dos_trechos(pav, k, entre_faces))
+                                  lambda pav, k: _parcelas_dos_trechos(pav, k, entre_faces), da_viga=no_pilar_na_viga)
     return _juntar_cobertura(cargas, "carga_trecho", "CT") if cargas else []
 
 

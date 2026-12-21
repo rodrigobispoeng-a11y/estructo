@@ -58,6 +58,11 @@ def _dados(vp, d) -> me.Secao:
              ("Concreto", f"C{_br(p.fck, 0)}"), ("Aço", f"fyk = {_br(p.fyk, 0)} MPa; estribos fywk = {_br(p.fywk, 0)} MPa"),
              ("Cobrimento nominal", f"{_br(p.cobrimento * 100, 1)} cm"),
              ("Cortante", f"{modelo}, estribos a {_br(p.alpha, 0)}° (17.4.2)")]
+    if getattr(p, "materiais_kgf_tqs", False):                       # D-2429: as resistências que entram nas contas
+        from estructo.vigas.dimensionamento import materiais_do_calculo
+        q = materiais_do_calculo(p)
+        pares.append(("Resistências do cálculo", f"fck = {_br(q.fck)} MPa; fyk = {_br(q.fyk, 1)} MPa; fywk = "
+                      f"{_br(q.fywk, 1)} MPa (classe em kgf/cm² × 0,0980665)"))
     if p.delta < 1.0:
         pares.append(("Redistribuição dos negativos", f"δ = {_br(p.delta)} (14.6.4.3)"))
     return me.Secao("Dados da viga", [me.ChaveValor(pares)])

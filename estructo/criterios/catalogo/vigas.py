@@ -81,6 +81,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "barra só (sim, como o CAD/Vigas do TQS; não, como o detalhamento)", "Vigas: dimensionamento", True,
                       0.0, 0.0, "adimensional", "RELGER do TQS V26 na obra-padrão: 4 ø16 em 20 cm, 3 + 1, CG = 5,2 (D-2317)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
+    # VI.11c2u (21/12/2026, D-2429): resistências do cálculo como o TQS, que lê fck e fyk em kgf/cm² (C30 = 300,
+    # CA-50 = 5000) e os converte com g = 9,80665 (29,42 e 490,3 MPa): As do RELGER sobre o do Estructo, mediana
+    # 1,017 → 1,000 (264 seções da geometria especial); VRd2 do RELGER 1,8 % abaixo com fck = 30. Só no cálculo.
+    DefinicaoCriterio("vigas_materiais_kgf_tqs", "Vigas do edifício: fck, fyk e fywk do cálculo lidos em kgf/cm² e "
+                      "convertidos com g = 9,80665 (sim, como o TQS: 300 kgf/cm² = 29,42 MPa; não, os valores da "
+                      "classe)", "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "RELGER do TQS V25 «fck=300.kgF/cm2» (VRd2 e As da geometria especial, D-2429)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # VI.11c2p (21/12/2026, D-2424): camadas do arranjo da altura útil pelos espaçamentos dos critérios do CAD/Vigas do
     # TQS (ah,mín 2 cm sem a brita; 2 cm a mais em cima; folga estrita): CG do RELGER 419 de 419 (obra-padrão e geometria
     # especial), antes 412; Tipo V6 da geometria, 3 ø20 em 15 cm, uma barra por camada, CG 8,5. Substitui a abertura
@@ -620,6 +628,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_d_vibrador_negativo": ("Vigas",),
     "vigas_d_camada_uma_barra": ("Vigas",),
     "vigas_d_espacamentos_tqs": ("Vigas",),
+    "vigas_materiais_kgf_tqs": ("Vigas",),
     "vigas_d_estribo_do_vao": ("Vigas",),
     "vigas_mesa_extremo_eixo_efetivo": ("Vigas",),
     "vigas_mesa_extremo_a_eixo_efetivo": ("Vigas",),

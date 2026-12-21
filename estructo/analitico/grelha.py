@@ -4624,8 +4624,8 @@ class _Gerador:
             self.aviso("K3-CORPOS", "corpos e juntas dentro do edifício não separam a grelha: lance cada corpo como "
                        "um edifício do projeto (D-82)")
         materiais = [ct.MaterialAnalitico(self.material, float(self.ed.fck_do_pavimento(self.pav)))]
-        if self.p("grelha_elo_elastico_tqs") >= 0.5:
-            materiais.append(self.elos_elasticos(materiais[0]))
+        if self.p("grelha_elo_elastico_tqs") >= 0.5 and (rigid := self.elos_elasticos(materiais[0])) is not None:
+            materiais.append(rigid)
         soltos = self.giros_sem_rigidez()
         nos = tuple(sorted((ct.NoAnalitico(i, *d["xyz"], soltos.get(i, GL_GRELHA), CORPO, self.pav.id, self.k,
                                            tuple(sorted(d["origem"], key=_chave_origem)))
@@ -4642,21 +4642,24 @@ class _Gerador:
         return checagem.anexar(ct.com_hash(snap), omitir=("K6-NO-SOLTO", "K6-SEM-APOIO"))
 
 
-    def elos_elasticos(self, concreto: ct.MaterialAnalitico) -> ct.MaterialAnalitico:
+    def elos_elasticos(self, concreto: ct.MaterialAnalitico) -> ct.MaterialAnalitico | None:
         """D-2419 (21/12/2026, .GRE do TQS V25: Piso 1 do modelo de geometria e Piso 2 da obra-padrão): o TQS liga a laje e
         a viga ao pilar por barras RIGID, elásticas: material 2 com 10 vezes o E (e o G) do concreto e a seção 1 do .GRE
         (1 × 1 m, I = b·h³/12, torção do retângulo sem divisor). Junto do P2 girado da geometria, a nervura entre duas
         delas leva 4,75 tf ao nó da V1 (com elo de corpo rígido, nada: Vk esq. da V1 7,46 × 5,01 kN). Aqui cada elo rígido
         com comprimento ganha essa seção e esse material e o solver o monta como barra (`snapshot.elo_elastico`); os
-        outros módulos seguem vendo o elo (tipo `elo_rigido`)."""
+        outros módulos seguem vendo o elo (tipo `elo_rigido`). None sem elo com comprimento."""
         material = replace(concreto, id=f"{concreto.id}_RIGID", fator_e=FATOR_E_RIGID,
                            nota="barra RIGID do .GRE do TQS: 10·E do concreto (D-2419)")
-        secao = self.secao(LADO_RIGID, LADO_RIGID)
         pos = {i: d["xyz"] for i, d in self.nos.items()}
-        for k, b in enumerate(self.barras):
-            if b.tipo == "elo_rigido" and not b.secao_id and math.dist(pos[b.no_i], pos[b.no_j]) > 1e-4:
-                self.barras[k] = replace(b, secao_id=secao, material_id=material.id,
-                                         modificadores=((CONJUNTO, (1.0, 1.0, 1.0, 1.0)),))
+        elos = [k for k, b in enumerate(self.barras)
+                if b.tipo == "elo_rigido" and not b.secao_id and math.dist(pos[b.no_i], pos[b.no_j]) > 1e-4]
+        if not elos:                                      # sem elo, sem o material nem a seção (o snapshot de antes)
+            return None
+        secao = self.secao(LADO_RIGID, LADO_RIGID)
+        for k in elos:
+            self.barras[k] = replace(self.barras[k], secao_id=secao, material_id=material.id,
+                                     modificadores=((CONJUNTO, (1.0, 1.0, 1.0, 1.0)),))
         return material
 
     def giros_sem_rigidez(self) -> dict:

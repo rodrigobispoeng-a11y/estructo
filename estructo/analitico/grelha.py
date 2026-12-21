@@ -104,7 +104,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_nervura_mesa_maxima_intereixo", "grelha_elo_elastico_tqs",
               "grelha_cruzamento_ponta_capitel",
               "grelha_capitel_celula_de_entrada",
-              "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_trecho_rigido_h_maior", "grelha_apoio_alem_do_desenho",
+              "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_trecho_rigido_h_maior", "grelha_apoio_alem_do_desenho", "grelha_apoio_fim_trecho_rigido",
               "grelha_laje_cruza_viga_no_pilar", "grelha_malha_dentro_do_pilar", "grelha_laje_corta_canto_pilar",
               "grelha_laje_alem_do_eixo_ate_pilar",
               "grelha_excentricidade_trechos",
@@ -857,6 +857,7 @@ class _Gerador:
                         else:
                             s = min(max(_meio_da_corda(eixo, acum, poli, (s0 + s1) / 2), s0), s1)
                         s = self._ponta_alem_do_desenho(pilar, poli, r, eixo, c, s0, s1, s)
+                        s = self._ponta_no_fim_do_trecho_rigido(pilar, r, eixo, s0, s1, s)
                         x, y = _ponto_em(eixo, s)
                         no = self.no(x, y, origem, apoio=f"{v.id}|{pilar.id}" + (f"|{k_p}" if k_p else ""))
                         regra = self.mola_g7(pilar, poli, r, eixo, s) if conforme else None
@@ -912,6 +913,31 @@ class _Gerador:
         h = float(r.h)                                # a altura da viga, como o pórtico (D-2030; V102 no P2: 0,50)
         alvo = face + sentido * self.p("grelha_trecho_rigido_fracao_h") * h
         return alvo if (meio - alvo) * sentido >= 0.0 else meio
+
+    def _ponta_no_fim_do_trecho_rigido(self, pilar, r, eixo, s0, s1, s) -> float:
+        """D-2426 (VI.11c2r, geometria especial, Tipo, V1 no P1 de 30 × 30: vão 1 com h = 0,40, a viga desenhada até o
+        centro do pilar): na PONTA da viga dentro do pilar, quando o trecho rígido da grelha (face menos 0,3·h do trecho
+        que chega ao pilar, `trechos_rigidos_da_viga`) termina entre o apoio e a face, o TQS põe a mola G7 da viga na
+        ponta do trecho rígido, sem barra rígida até o centro: no FOR0004M.GRE (TQS V25) a V1 começa no nó 25, em
+        x = 0,03 = 0,15 − 0,3 × 0,40, com restrição própria (molas iguais às do nó 1 do centro, que fica só para a V3).
+        O apoio no centro com elo rígido até 0,03 dava à ponta a rotação do centro (a mola em z a 3 cm vira rigidez à
+        rotação) e mandava 0,06 tf da faixa x = 0,35 para a V3: reação da V1 no P1 2 % abaixo. A altura é a do trecho
+        que chega ao pilar (no P4 a V1 chega com 0,50 e o apoio fica no centro, nó 1579); o `_ponta_alem_do_desenho`
+        (D-2031) segue com a altura da viga. Devolve a abscissa do apoio (s sem mudança fora desse caso)."""
+        if self.p("grelha_apoio_fim_trecho_rigido") < 0.5 or self.p("grelha_trecho_rigido_vigas") < 0.5 \
+                or self.p("grelha_apoio_alem_do_desenho") < 0.5:       # a D-2031 desligada volta tudo ao desenho
+            return s
+        total = pg.comprimento(eixo)
+        inicio, fim = s0 <= 1e-3, s1 >= total - 1e-3
+        if inicio == fim:                             # apoio intermediário ou a viga inteira dentro do pilar
+            return s
+        face, sentido = (s0, -1.0) if fim else (s1, 1.0)      # sentido: da face para fora do pilar, ao longo do eixo
+        _b, h = secao_em(secoes_ao_longo(r), min(max(face + sentido * 1e-3, 0.0), total))
+        alvo = face - sentido * self.p("grelha_trecho_rigido_fracao_h") * float(h)
+        # só quando o trecho rígido sobraria entre o apoio e a face (alvo entre os dois, com folga de 1 mm)
+        if (alvo - s) * sentido > 1e-3 and (face - alvo) * sentido > 1e-3:
+            return alvo
+        return s
 
     @staticmethod
     def _estacoes_pela_face(eixo, r, pela_face) -> dict:

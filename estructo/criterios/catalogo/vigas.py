@@ -81,6 +81,16 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "barra só (sim, como o CAD/Vigas do TQS; não, como o detalhamento)", "Vigas: dimensionamento", True,
                       0.0, 0.0, "adimensional", "RELGER do TQS V26 na obra-padrão: 4 ø16 em 20 cm, 3 + 1, CG = 5,2 (D-2317)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
+    # VI.11c2p (21/12/2026, D-2424): camadas do arranjo da altura útil pelos espaçamentos dos critérios do CAD/Vigas do
+    # TQS (ah,mín 2 cm sem a brita; 2 cm a mais em cima; folga estrita): CG do RELGER 419 de 419 (obra-padrão e geometria
+    # especial), antes 412; Tipo V6 da geometria, 3 ø20 em 15 cm, uma barra por camada, CG 8,5. Substitui a abertura
+    # `vigas_d_vibrador_negativo`, que fica para quando este estiver desligado
+    DefinicaoCriterio("vigas_d_espacamentos_tqs", "Vigas do edifício: camadas do arranjo da altura útil pelos "
+                      "espaçamentos do CAD/Vigas do TQS (ah,mín 2 cm, mais 2 cm em cima para o vibrador; sim, como o "
+                      "TQS; não, a abertura do vibrador e a brita)", "Vigas: dimensionamento", True, 0.0, 0.0,
+                      "adimensional", "critérios 82–85 do CAD/Vigas (PRJ-0001.INS «2.0 0.0 2.0 2.0»); RELGER do TQS V26 "
+                      "na obra-padrão e na geometria especial: 419 de 419 CGs (D-2424)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # VI.11y (15/12/2026, D-2320): no arranjo da altura útil, a bitola do estribo do próprio vão (RELGER da obra-padrão:
     # 287 de 287 CGs iguais com a «Bit» do vão, 284 com ø5 fixo)
     DefinicaoCriterio("vigas_d_estribo_do_vao", "Vigas do edifício: arranjo da altura útil com a bitola do estribo do "
@@ -609,6 +619,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_d_pelo_arranjo": ("Vigas",),
     "vigas_d_vibrador_negativo": ("Vigas",),
     "vigas_d_camada_uma_barra": ("Vigas",),
+    "vigas_d_espacamentos_tqs": ("Vigas",),
     "vigas_d_estribo_do_vao": ("Vigas",),
     "vigas_mesa_extremo_eixo_efetivo": ("Vigas",),
     "vigas_mesa_extremo_a_eixo_efetivo": ("Vigas",),

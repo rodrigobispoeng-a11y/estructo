@@ -3,7 +3,8 @@
 Para cada vão de cada RELGER.LST da obra: bw, as barras adotadas (n B φ) e o «CG» das três seções (negativo à esquerda,
 positivo no meio, negativo à direita). Arranja as mesmas barras com `vigas.detalhamento.arranjar` (cobrimento «Cob/S»
 da viga, estribo φ5, brita 19) e com `vigas.dimensionamento.cg_camadas` (abertura do vibrador em cm no negativo e camada
-de uma barra, D-2317) e conta quantos CGs batem (±0,15 cm).
+de uma barra, D-2317) e com `vigas.dimensionamento.cg_camadas_tqs` (espaçamentos dos critérios do TQS, D-2424) e conta
+quantos CGs batem (±0,15 cm).
 
 Uso: python tools/bench/cg_arranjo_relger.py <pasta da obra TQS> [--vibrador 4.5] [--estribo 5.0] [--estribo-do-vao]
 [--lista]
@@ -74,7 +75,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     from estructo.vigas import detalhamento as dt
     from estructo.vigas import dimensionamento as dm
-    tot = {"sem": 0, "com": 0}
+    tot = {"sem": 0, "com": 0, "tqs": 0}
     n = 0
     for arq in sorted(glob.glob(os.path.join(a.pasta, "*", "VIGAS", "RELGER.LST"))):
         planta = os.path.basename(os.path.dirname(os.path.dirname(arq)))
@@ -90,14 +91,17 @@ def main(argv=None) -> int:
             # D-2317: o arranjo da altura útil (abertura do vibrador só no negativo, camada de uma barra)
             est = phi_t if a.estribo_do_vao else a.estribo
             res["com"] = dm.cg_camadas(nb, phi, bw, cob, est, a.brita, a.vibrador if sec != "meio" else 0.0, True)
+            # D-2424: espaçamentos dos critérios do CAD/Vigas (2 cm a mais em cima)
+            res["tqs"] = dm.cg_camadas_tqs(nb, phi, bw, cob, est, a.brita,
+                                           dm.ADICIONAL_SUPERIOR_TQS if sec != "meio" else 0.0)
             n += 1
             for k in res:
                 tot[k] += abs(res[k] - cg) <= 0.15
-            if a.lista and (abs(res["sem"] - cg) > 0.15 or abs(res["com"] - cg) > 0.15):
+            if a.lista and any(abs(v - cg) > 0.15 for v in res.values()):
                 print(f"{planta:10s} {viga:5s} v{vao} {sec:4s} bw {bw:4.0f} {nb}φ{phi:g}  TQS CG {cg:4.1f}  "
-                      f"sem {res['sem']:4.2f}  com vibrador {res['com']:4.2f}")
+                      f"sem {res['sem']:4.2f}  com vibrador {res['com']:4.2f}  D-2424 {res['tqs']:4.2f}")
     print(f"{n} seções; CG igual (±0,15 cm): sem vibrador {tot['sem']}, D-2317 (vibrador {a.vibrador:g} cm no negativo, "
-          f"camada de uma barra) {tot['com']}")
+          f"camada de uma barra) {tot['com']}, D-2424 (espaçamentos do TQS) {tot['tqs']}")
     return 0
 
 

@@ -129,6 +129,7 @@ def parametros_da_viga(projeto, edificio, pavimento, viga, entrada=None) -> dm.P
                       max_barras_d=int(round(float(valor("vigas_flexao_max_barras")))),
                       vibrador_d=float(valor("vigas_d_vibrador_negativo")) / 10.0,   # VI.11w (D-2317), mm → cm
                       camada_uma_barra_d=bool(valor("vigas_d_camada_uma_barra")),
+                      espacamentos_tqs_d=bool(valor("vigas_d_espacamentos_tqs")),    # VI.11c2p (D-2424)
                       estribo_do_vao_d=bool(valor("vigas_d_estribo_do_vao")),           # VI.11y (D-2320)
                       s_minimo_estribo_d=float(valor("vigas_d_estribo_s_minimo")))        # D-2321
     if com_acao:

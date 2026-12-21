@@ -151,6 +151,11 @@ class ParametrosViga:
     # `vigas_d_vibrador_negativo` e `vigas_d_camada_uma_barra`; aqui 0 e não (o arranjo do detalhamento)
     vibrador_d: float = 0.0
     camada_uma_barra_d: bool = False
+    # VI.11c2p (D-2424): camadas do arranjo da altura útil pelos espaçamentos dos critérios do CAD/Vigas do TQS (ah,mín
+    # = máx(2 cm; φ), sem o termo da brita; 2 cm a mais numa camada de cima, para o vibrador; a camada leva k barras com
+    # folga: k·φ + (k − 1)·ah + adicional < largura interna; uma barra por camada quando duas não cabem). Substitui a
+    # abertura `vibrador_d`. Critério `vigas_d_espacamentos_tqs`; aqui não
+    espacamentos_tqs_d: bool = False
     # VI.11y (D-2320): no arranjo da altura útil, a bitola do estribo do próprio vão (a «Bit» do cisalhamento do RELGER;
     # Transição V5 da obra-padrão, vão 2 com ø8: 4 ø25 em 20 cm, 2 + 2, CG = 7,5 como o TQS; com ø5, 3 + 1, 6,0) em vez
     # de `phi_estribo`. Critério `vigas_d_estribo_do_vao`; aqui não
@@ -1118,6 +1123,9 @@ def d_linha_do_arranjo(as_cm2: float, bw: float, par: ParametrosViga, superior: 
     if esc is None:
         return None
     n, phi = esc
+    if par.espacamentos_tqs_d:
+        return cg_camadas_tqs(n, phi, bw * 100.0, par.cobrimento * 100.0, par.phi_estribo, par.brita_d,
+                              ADICIONAL_SUPERIOR_TQS if superior else 0.0) / 100.0
     vib = par.vibrador_d if superior else 0.0
     if vib <= 0.0 and not par.camada_uma_barra_d:
         arr = dt.arranjar(n, phi, bw * 100.0, par.cobrimento * 100.0, par.phi_estribo, par.brita_d)
@@ -1146,6 +1154,36 @@ def cg_camadas(n: int, phi: float, bw: float, c: float, phi_t: float, brita: flo
             k -= 1
         soma += k * (c + phi_t / 10.0 + d / 2.0 + i * (d + av))
         resto -= k
+        i += 1
+    return soma / n
+
+
+# D-2424: espaçamentos do arranjo da altura útil nos critérios do CAD/Vigas do TQS (PRJ-0001.INS da obra-padrão e de
+# todos os edifícios de C:\TQS, critérios 82 a 85 do VIGAS.XML: «2.0 0.0 2.0 2.0»): espaçamento horizontal mínimo de
+# 2 cm embaixo e em cima, adicional de 0 embaixo e de 2 cm em cima (somado uma vez por camada, para o vibrador)
+AH_MINIMO_TQS = 2.0               # cm
+ADICIONAL_SUPERIOR_TQS = 2.0      # cm
+
+
+def cg_camadas_tqs(n: int, phi: float, bw: float, c: float, phi_t: float, brita: float, adicional: float) -> float:
+    """D-2424: profundidade (cm) do CG de n barras φ (mm) em camadas, como o «CG» do RELGER do TQS V26: ah = máx(2 cm;
+    φ) (critério do TQS, sem o 1,2·dmáx da 18.3.2.2); cada camada leva o maior k com k·φ + (k − 1)·ah + `adicional`
+    estritamente menor que a largura interna bw − 2·(c + φt) (no limite exato a camada não aceita a barra: Tipo V6 da
+    geometria especial, 3 ø20 em 15 cm, 2·2 + 2 + 2 = 8 = largura interna, uma barra por camada, CG 8,5); camadas cheias
+    de cima para baixo, a última com o resto (pode ter uma barra); camada i a c + φt + φ/2 + i·(φ + av), av = máx(2 cm;
+    φ; 0,5·dmáx) (18.3.2.2)."""
+    d = phi / 10.0
+    ah = max(AH_MINIMO_TQS, d)
+    av = max(2.0, d, 0.05 * brita)
+    livre = bw - 2.0 * (c + phi_t / 10.0)
+    k = 1
+    while (k + 1) * d + k * ah + adicional < livre - 1e-9:
+        k += 1
+    soma, resto, i = 0.0, n, 0
+    while resto:
+        m = min(k, resto)
+        soma += m * (c + phi_t / 10.0 + d / 2.0 + i * (d + av))
+        resto -= m
         i += 1
     return soma / n
 

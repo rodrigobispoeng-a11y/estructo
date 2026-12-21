@@ -1,4 +1,4 @@
-# 21/12/2026 03h00 — VI.11d2e (parte 1): V7 do Piso 2 no P8 no comparador (D-2408)
+## 21/12/2026 — VI.11d2e (parte 1): V7 do Piso 2 no P8 no comparador (D-2408)
 
 - `comparar_vigas._pontas_rigidas`: no apoio interno, as pontas do trecho rígido do pórtico podem ficar até meia
   largura do apoio além das faces (pilar girado por lance: elo do lance de baixo, apoio do de cima). V7 Piso 2 no P8

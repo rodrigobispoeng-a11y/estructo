@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 mod barra;
 mod copias;
+mod cores;
 mod elu;
 mod secao;
 mod textos;
@@ -625,6 +626,7 @@ fn estructo_nucleo(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(barra::ddot_numpy_n, m)?)?;
     m.add_function(wrap_pyfunction!(textos::cortes_matriz, m)?)?;
     m.add_function(wrap_pyfunction!(copias::copiar_vazios, m)?)?;
+    m.add_function(wrap_pyfunction!(cores::cores_tqs, m)?)?;
     Ok(())
 }
 

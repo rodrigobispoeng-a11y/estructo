@@ -468,11 +468,15 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     legenda = ve.legenda_escala(escala_cor, lo, hi)
     lut = tabela_de_cores(legenda, lo, hi)
 
-    def cores_de(vs, lajes):
-        """VE.1: as cores de muitos valores de uma vez (idênticas às de `ve.cor_tqs`/`ve.cor_escala` valor a valor)."""
+    def cores_de(vs, lajes, fator=None, repetir=1):
+        """VE.1: as cores de muitos valores de uma vez (idênticas às de `ve.cor_tqs`/`ve.cor_escala` valor a valor).
+        VE.19: `fator` e `repetir` (a hachura: cor × ESCURECER_HACHURA, uma linha por ponta) numa passada na TQS."""
         if escala_cor == "tqs":
-            return ve.cores_tqs(vs, lo, hi, legenda, laje=lajes)
-        return ve.cores_escala(escala_cor, vs, lo, hi, legenda)
+            return ve.cores_tqs(vs, lo, hi, legenda, laje=lajes, fator=fator, repetir=repetir)
+        cores = ve.cores_escala(escala_cor, vs, lo, hi, legenda)
+        if fator is not None:
+            cores *= fator
+        return np.repeat(cores, repetir, axis=0) if repetir != 1 else cores
 
     import numpy as np
     from vtkmodules.util.numpy_support import numpy_to_vtk
@@ -611,11 +615,13 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         hach_pts = vtk_pontos(h_xyz)
         hach_lin = geo["hach_lin"]
         if len(h_val):
-            hc = (cores_de(h_val, geo["h_laje"]) if colorido else
-                  np.where((h_val >= 0)[:, None], np.array([COR_POSITIVO], dtype=np.float64),
-                           np.array([COR_NEGATIVO], dtype=np.float64)))
-            hc *= ESCURECER_HACHURA                     # VE.18: no lugar (`hc` é novo)
-            hach_cor = vtk_trios(np.repeat(hc, 2, axis=0), "hachura", novo=True)
+            if colorido:                                # VE.19: cor, × ESCURECER e as duas pontas numa passada
+                hach_cor = vtk_trios(cores_de(h_val, geo["h_laje"], ESCURECER_HACHURA, 2), "hachura", novo=True)
+            else:
+                hc = np.where((h_val >= 0)[:, None], np.array([COR_POSITIVO], dtype=np.float64),
+                              np.array([COR_NEGATIVO], dtype=np.float64))
+                hc *= ESCURECER_HACHURA                 # VE.18: no lugar (`hc` é novo)
+                hach_cor = vtk_trios(np.repeat(hc, 2, axis=0), "hachura", novo=True)
         else:
             hach_cor = vtk_trios(np.zeros((0, 3)), "hachura")
     # rótulos: máximo e mínimo de cada barra (o primeiro no empate, como `max`/`min` do Python), se não forem ~0 (os do

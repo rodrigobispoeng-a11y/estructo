@@ -87,6 +87,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: menor bitola do negativo sobre os pilares internos da laje lisa (mm; 0 = sem)",
                       "Lajes: dimensionamento", 8.0, 0.0, 16.0, "adimensional", "procedimento França 9503 (ø8, D-1169)",
                       _TODOS, ("dimensionamento de lajes",)),
+    # VI.11c2v (21/12/2026, D-2430): As de flexão das lajes com fck e fyk de classe lidos em kgf/cm² como o TQS (C30 =
+    # 300 kgf/cm² = 29,42 MPa, CA-50 = 490,3 MPa): o As gravado nas faixas FAP/FAN do TQS bate com 29,42/490,3 (0,00 %)
+    # e fica 2,0–2,3 % acima do calculado com 30/500 (4 faixas maciças conferidas)
+    DefinicaoCriterio("lajes_materiais_kgf_tqs", "Lajes: fck e fyk do As de flexão lidos em kgf/cm² e convertidos com "
+                      "g = 9,80665 (sim, como o TQS: 300 kgf/cm² = 29,42 MPa; não, os valores da classe)",
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "faixas FAP/FAN do TQS (As das maciças, D-2430)", _TODOS, ("dimensionamento de lajes",),
+                      tipo="sim/não"),
     DefinicaoCriterio("lajes_positivo_espacamento_franca",
                       "Lajes: positivo com espaçamento de 16 a 20 cm (procedimento França 9503)",
                       "Lajes: dimensionamento", False, 0.0, 0.0, "adimensional",
@@ -770,6 +778,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
 ELEMENTOS: dict[str, tuple[str, ...]] = {
+    "lajes_materiais_kgf_tqs": ("Lajes",),                                          # D-2430
     **{k: ("Lajes", "Modelagem") for k in ("lajes_enchimento_afastamento_borda_nervurada",
                                            "lajes_enchimento_afastamento_borda_trelicada",
                                            "lajes_enchimento_afastamento_pilar_nervurada",

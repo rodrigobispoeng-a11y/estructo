@@ -80,11 +80,21 @@ class ResultadoSapata:
         return self._junta(r.puncao.atende if r.puncao is not None else False for r in self.elu)
 
 
-def materiais(edificio, sapata) -> tuple[fx.Materiais, float]:
+def materiais(edificio, sapata, kgf_tqs: bool = False) -> tuple[fx.Materiais, float]:
+    """(materiais do cálculo, cobrimento). `kgf_tqs` (D-2430, critério `fundacoes_materiais_kgf_tqs`): fck e fyk de
+    classe lidos em kgf/cm² como o TQS (C30 = 29,42 MPa, CA-50 = 490,3 MPa; `normas.materiais_6118`)."""
     from estructo.modelo.blocos import cobrimento_do_bloco
+    from estructo.normas import materiais_6118 as pm6118
     fck = float(sapata.fck) if sapata.fck is not None else float(edificio.fck_fundacoes)
     fyk = float(sapata.fyk) if sapata.fyk is not None else 500.0
+    if kgf_tqs:
+        fck, fyk = pm6118.fck_kgf_tqs(fck), pm6118.fyk_kgf_tqs(fyk)
     return fx.Materiais(fck, fyk), cobrimento_do_bloco(edificio, sapata)
+
+
+def kgf_tqs(flexao_tqs) -> bool:
+    """D-2430: o 3º item das escolhas do TQS da sapata (`processamento.flexao_tqs` + `materiais_kgf_tqs`), se houver."""
+    return len(flexao_tqs) > 2 and bool(flexao_tqs[2])
 
 
 def calcular_sapata(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gama_reaterro: float,
@@ -110,7 +120,7 @@ def calcular_sapata(edificio, pavimento_id: str, sapata, combinacoes, gama_c: fl
         solo = sc.verificar_sapata(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro)
     except ValueError as erro:
         return ResultadoSapata(erro=str(erro))
-    mat, cob = materiais(edificio, sapata)
+    mat, cob = materiais(edificio, sapata, kgf_tqs(flexao_tqs))
     elus = []
     melhor = {"x": (None, ""), "y": (None, "")}
     for r in solo:

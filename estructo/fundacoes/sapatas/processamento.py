@@ -151,6 +151,15 @@ def flexao_tqs(projeto, edificio, sapata=None) -> tuple[bool, bool]:
     return v("sapatas_s1_recua_colar"), v("sapatas_flexao_pressao_bruta")
 
 
+def escolhas_tqs(projeto, edificio, sapata=None) -> tuple[bool, bool, bool]:
+    """`flexao_tqs` (D-2366) e o critério `fundacoes_materiais_kgf_tqs` (D-2430): o `flexao_tqs` do cálculo."""
+    from estructo.criterios import valor_efetivo
+    crit = getattr(projeto, "criterios", ()) or ()
+    kgf = bool(valor_efetivo("fundacoes_materiais_kgf_tqs", crit, edificio.norma, edificio=edificio.id,
+                             elemento=getattr(sapata, "id", None)).valor)
+    return (*flexao_tqs(projeto, edificio, sapata), kgf)
+
+
 def combinacoes_das_sapatas(edificio, snap, resultados, combs, segunda_ordem: dict | None = None, vtn=None,
                             avisos: list | None = None, enrijecido=None, projeto=None) -> dict[str, list]:
     """{id da sapata: [CombinacaoSapata]} com as reações das bases dos pilares que nascem em cada sapata, nas
@@ -356,7 +365,7 @@ def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1)
             if item.combinacoes:
                 gc, gr = gamas(projeto, edificio, s)
                 mc = modelo_contato(projeto, edificio, s)
-                ft = flexao_tqs(projeto, edificio, s)
+                ft = escolhas_tqs(projeto, edificio, s)
                 phi_p = bitola_do_arranque(pilares, s.pilares if isinstance(s.pilares, list) else [])
                 if processos > 1:
                     tarefas.append((item, (edificio.id, pav.id, s.id, item.combinacoes, gc, gr, disponiveis, mc,

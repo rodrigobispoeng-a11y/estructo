@@ -191,21 +191,39 @@ def _momento_maximo(bloco, combs, acoes: dict, pilares: frozenset) -> float:
     return m
 
 
-def _armar(item: BlocoProcessado, contrato, crit) -> None:
+def materiais_kgf_tqs(projeto, edificio, bloco=None) -> bool:
+    """D-2430: critério `fundacoes_materiais_kgf_tqs` do bloco (fck e fyk do cálculo em kgf/cm², como o TQS)."""
+    from estructo.criterios import valor_efetivo
+    crit = getattr(projeto, "criterios", ()) or ()
+    return bool(valor_efetivo("fundacoes_materiais_kgf_tqs", crit, getattr(edificio, "norma", "NBR 6118:2023"),
+                              edificio=edificio.id, elemento=getattr(bloco, "id", None)).valor)
+
+
+def contrato_do_calculo(contrato):
+    """D-2430 (VI.11c2v): o `contrato.Bloco` com fck e fyk de classe como o TQS os usa, lidos em kgf/cm² e convertidos
+    com g = 9,80665 (C30 = 29,42 MPa, CA-50 = 490,3 MPa; `normas.materiais_6118`). O Prin. do BLOCO.LST do TQS fica
+    2,1–2,7 % acima do Estructo com 30/500 nos blocos da obra-padrão (o As = Rs/fyd do MBT)."""
+    from estructo.normas import materiais_6118 as pm6118
+    return replace(contrato, fck=pm6118.fck_kgf_tqs(contrato.fck), fyk=pm6118.fyk_kgf_tqs(contrato.fyk))
+
+
+def _armar(item: BlocoProcessado, contrato, crit, calc=None) -> None:
+    """`calc`: o contrato do cálculo (D-2430: as necessidades, o MBT e a estaca única); `contrato`, o do detalhe."""
     from estructo.fundacoes.blocos import armacao as ar
     from estructo.fundacoes.blocos import uma_estaca as ue
     from estructo.fundacoes.blocos.cargas import ELU
     from estructo.fundacoes.blocos.reacoes import ForaDoDominio
+    calc = calc if calc is not None else contrato
     try:
         if len(contrato.estacas) == 1:
             nd = max((sum(e.N for e in c.carregamento.esforcos.values()) for c in item.combinacoes
                       if c.finalidade == ELU), default=0.0)
-            item.armacao, _f = ue.armar(contrato, float(nd))
+            item.armacao, _f = ue.armar(calc, float(nd))
             return
         if item.flexivel is not None:
-            nec = necessidades_flexivel(item.resultado, contrato, crit, item.flexivel)
+            nec = necessidades_flexivel(item.resultado, calc, crit, item.flexivel)
         else:
-            nec = crit.mbt_tqs(contrato, ar.necessidades(item.resultado, mult_malha=crit.mult_malha),
+            nec = crit.mbt_tqs(calc, ar.necessidades(item.resultado, mult_malha=crit.mult_malha),
                                item.combinacoes)
         item.avisos += list(nec.avisos)
         item.necessidades = nec
@@ -511,14 +529,18 @@ def processar(projeto, edificio, portico=None, pilares=None) -> ProcessamentoBlo
                                                                                   sem_momento, com_pilar | sem_momento)]
             arranques, av_arr = arq.do_processamento(edificio, pilares, pav.id, b, contrato, crit.gama_n)
             item.avisos += av_arr
-            item.resultado = ck.calcular_bloco(contrato, item.combinacoes, crit, arranques=arranques)
+            # D-2430 (critério `fundacoes_materiais_kgf_tqs`): o cálculo (treliça, sólido, MBT, uma estaca) com fck e
+            # fyk de classe em kgf/cm² como o TQS; o detalhe (arranjo, ancoragem, fissuração) com os da classe
+            calc = contrato_do_calculo(contrato) if materiais_kgf_tqs(projeto, edificio, b) else contrato
+            item.resultado = ck.calcular_bloco(calc, item.combinacoes, crit, arranques=arranques)
             if getattr(b, "altura_automatica", False):
-                contrato = _subir_altura(item, contrato, crit, ck, arranques)
-            if item.resultado.erro_reacoes is None and crit.usa_flexivel(contrato):
-                calcular_flexivel(item, contrato, crit)
+                calc = _subir_altura(item, calc, crit, ck, arranques)
+                contrato = replace(contrato, altura=calc.altura)
+            if item.resultado.erro_reacoes is None and crit.usa_flexivel(calc):
+                calcular_flexivel(item, calc, crit)
             if item.resultado.erro_reacoes is None and (
                     item.flexivel is not None or not any(c.erro for c in item.resultado.combinacoes)):
-                _armar(item, contrato, crit)
+                _armar(item, contrato, crit, calc)
             if item.armacao is not None and len(contrato.estacas) >= 2:
                 # Q.6e: abertura de fissuras dos tirantes com as barras adotadas (17.3.3.2), BLO-21 na Central; no
                 # flexível (Q.6e3), pela flexão do sólido nas combinações frequentes com a malha uniforme

@@ -100,7 +100,7 @@ def projeto(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gam
     uc, vc = (u0 + u1) / 2, (v0 + v1) / 2
     h1, h0 = float(sapata.altura), float(sapata.altura_borda)
     trapezoidal = h0 < h1 - 1e-9
-    mat, cob = sk.materiais(edificio, sapata)
+    mat, cob = sk.materiais(edificio, sapata, sk.kgf_tqs(flexao_tqs))           # D-2430
     df = getattr(sapata, "profundidade", None)
     footing = dict(B=round(u1 - u0, 9), L=round(v1 - v0, 9), h=h1, cover=float(cob), concrete_weight=float(gama_c),
                    depth=None if df is None else float(df), shape="Trapezoidal" if trapezoidal else "Retangular",

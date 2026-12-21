@@ -188,7 +188,7 @@ def homogeneizar(g: Agrupamento, cam, painel, par) -> Homogeneizacao:
         h.motivo = "todas as faixas na zona do máximo"
         return h
     h.md = g.md_demais
-    h.as_calc = dm.as_flexao(h.md, painel.h, cam.d, par.fck, par.fyk)
+    h.as_calc = dm.as_flexao(h.md, painel.h, cam.d, par.fck_flexao, par.fyk_flexao)
     h.as_ = max(cam.as_min, h.as_calc)
     h.bitola, h.espacamento, _av = dm.escolher(h.as_, cam.s_max, painel.h * 1000 / 8, par, cam.face)
     if (h.bitola, h.espacamento) == (cam.bitola, cam.espacamento):
@@ -264,7 +264,7 @@ def _editada(lp, e: dict, vizinhas, automaticas) -> FaixaDesenho | None:
     dentro = [f for f in fonte if t0 - 1e-6 <= f.coord <= t1 + 1e-6]
     pk = max(dentro, key=lambda f: f.m, default=None)
     md = pk.m if pk is not None else 0.0
-    as_c = dm.as_flexao(md, pa.h, cam.d, par.fck, par.fyk)
+    as_c = dm.as_flexao(md, pa.h, cam.d, par.fck_flexao, par.fyk_flexao)
     as_n = max(cam.as_min, as_c)
     fixa = e.get("bitola") is not None and e.get("s") is not None
     if fixa and (dm.area_barra(float(e["bitola"])) / float(e["s"]) < as_n - 1e-6 or float(e["s"]) > cam.s_max + 1e-6):

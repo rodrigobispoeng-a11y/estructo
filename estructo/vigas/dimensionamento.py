@@ -26,6 +26,7 @@ import bisect
 import math
 from dataclasses import dataclass, field, replace
 
+from estructo.normas import materiais_6118 as pm6118
 from estructo.vigas import acao_local as al
 from estructo.vigas import cortante as ct
 from estructo.vigas import detalhamento as dt
@@ -1216,19 +1217,16 @@ def _flexao_pelo_arranjo(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
     return r
 
 
-FATOR_KGF_TQS = 0.980665                       # D-2429: 10 kgf/cm² = 0,980665 MPa (g = 9,80665 m/s²)
+FATOR_KGF_TQS = pm6118.FATOR_KGF_TQS            # D-2429: 10 kgf/cm² = 0,980665 MPa (g = 9,80665 m/s²)
 
 
 def materiais_do_calculo(par: ParametrosViga) -> ParametrosViga:
     """D-2429 (VI.11c2u, RELGER do TQS V25 da EST-OP-GEOMETRIA): o TQS lê «fck=300.kgF/cm2» e o CA-50 como 5000
     kgf/cm²; em MPa, fck = 300 × 0,0980665 = 29,42 e fyk = fywk = 5000 × 0,0980665 = 490,3 (−1,93 %). O VRd2 do RELGER
     sai 1,8 % abaixo do da NBR 6118:2023 (17.4.2.2) com fck = 30 e a mesma altura útil; com 29,42 bate. Valores redondos
-    em MPa (classe C30, CA-50) passam pela conversão; os outros ficam como estão."""
-    def conv(v: float, redondo: float) -> float:
-        n = round(v / redondo)
-        return n * redondo * FATOR_KGF_TQS if abs(v - n * redondo) < 1e-9 else v
-    return replace(par, fck=conv(par.fck, 1.0), fyk=conv(par.fyk, 10.0), fywk=conv(par.fywk, 10.0),
-                   materiais_kgf_tqs=False)
+    em MPa (classe C30, CA-50) passam pela conversão; os outros ficam como estão (`normas.materiais_6118`, D-2430)."""
+    return replace(par, fck=pm6118.fck_kgf_tqs(par.fck), fyk=pm6118.fyk_kgf_tqs(par.fyk),
+                   fywk=pm6118.fyk_kgf_tqs(par.fywk), materiais_kgf_tqs=False)
 
 
 def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: ParametrosViga) -> ResultadoViga:

@@ -79,6 +79,8 @@ LIVRE = (False,) * 6
 UZ = (False, False, True, False, False, False)
 SENO_MINIMO = math.sin(math.radians(10))
 MESA_JUSTAPOSTA = 0.25   # m, mesa da T da vigota justaposta no .GRE do TQS V26 (D-1395)   # abaixo de 10° entre a linha da malha e a viga, não prolonga
+FATOR_E_RIGID = 10.0     # material RIGID do .GRE do TQS V25: E e G 10 vezes os do concreto (D-2419)
+LADO_RIGID = 1.0         # m, seção 1 do .GRE do TQS V25 (barras RIGID): 1 × 1 m (D-2419)
 CONJUNTO = "grelha"
 MOTIVO_CANTO_NO_DA_VIGA = "laje_canto_pilar_no_da_viga"   # D-2369: elo do nó da viga ao centro do pilar
 MOTIVO_ATE_PILAR = "laje_alem_do_eixo_ate_pilar"          # D-2405: elo da face do pilar girado ao apoio da viga
@@ -99,6 +101,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_cruzamento_junto_face_todo_pilar", "grelha_cruzamento_na_ponta_do_pilar",
               "grelha_cruzamento_face_planta_nervurada", "grelha_cruzamento_ponta_nervurada",
               "grelha_nervurada_celula_borda_sem_linha", "grelha_nervura_mesa_minima_intereixo",
+              "grelha_nervura_mesa_maxima_intereixo", "grelha_elo_elastico_tqs",
               "grelha_capitel_celula_de_entrada",
               "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_apoio_alem_do_desenho",
               "grelha_laje_cruza_viga_no_pilar", "grelha_malha_dentro_do_pilar", "grelha_laje_corta_canto_pilar",
@@ -2348,6 +2351,15 @@ class _Gerador:
             # nervura com largura tributária menor que o intereixo (linha da face de pilar ou de outra peça ao lado)
             # segue com a T do intereixo inteira, como as 1162 barras da seção 7 do .GRE; a mesa mais larga junto da
             # faixa de borda (D-2358, L9) fica, e a linha fora do eixo das nervuras segue escalada
+            e, o = nv["intereixo"].get(direcao, 0.0), nv["origem"].get(direcao, 0.0)
+            c = m[1] if direcao == "x" else m[0]
+            if e > 0.0 and abs((c - o) / e - round((c - o) / e)) < 1e-6 and not self._ao_longo_de_viga(m, direcao):
+                largura = s.largura_mesa
+        elif largura > s.largura_mesa + 1e-6 and self.p("grelha_nervura_mesa_maxima_intereixo") >= 0.5:
+            # D-2418 (21/12/2026, .GRE do TQS V25: Piso 1 do modelo de geometria, FOR0003M, e Piso 2 da obra-padrão,
+            # FOR0004M, L9): a barra NO EIXO de uma nervura com largura tributária MAIOR que o intereixo (junto da faixa
+            # maciça de borda ou de um pilar sem linha entre os dois) também é a T do intereixo, como todas as barras de
+            # nervura dos dois .GRE (seções 7 e 24, mesa 0,61); a sobra da largura não entra na rigidez
             e, o = nv["intereixo"].get(direcao, 0.0), nv["origem"].get(direcao, 0.0)
             c = m[1] if direcao == "x" else m[0]
             if e > 0.0 and abs((c - o) / e - round((c - o) / e)) < 1e-6 and not self._ao_longo_de_viga(m, direcao):
@@ -4611,6 +4623,9 @@ class _Gerador:
         if getattr(self.ed, "juntas", None) or len(getattr(self.ed, "corpos", ()) or ()) > 1:
             self.aviso("K3-CORPOS", "corpos e juntas dentro do edifício não separam a grelha: lance cada corpo como "
                        "um edifício do projeto (D-82)")
+        materiais = [ct.MaterialAnalitico(self.material, float(self.ed.fck_do_pavimento(self.pav)))]
+        if self.p("grelha_elo_elastico_tqs") >= 0.5 and (rigid := self.elos_elasticos(materiais[0])) is not None:
+            materiais.append(rigid)
         soltos = self.giros_sem_rigidez()
         nos = tuple(sorted((ct.NoAnalitico(i, *d["xyz"], soltos.get(i, GL_GRELHA), CORPO, self.pav.id, self.k,
                                            tuple(sorted(d["origem"], key=_chave_origem)))
@@ -4619,13 +4634,33 @@ class _Gerador:
             ct.VERSAO_ESQUEMA, self.projeto.revisao, hash_do_modelo(self.projeto, self.ed), "IV_grelha",
             GERADOR, tuple(sorted(self.par.values(), key=lambda x: x.chave)), nos,
             tuple(sorted(self.barras, key=self._ordem_barra)), tuple(sorted(self.secoes.values(), key=lambda x: x.id)),
-            (ct.MaterialAnalitico(self.material, float(self.ed.fck_do_pavimento(self.pav))),), (),
+            tuple(materiais), (),
             tuple(sorted(self.vinculos.values(), key=lambda x: x.id)),
             (ct.ConjuntoRigidez(CONJUNTO, "rigidez integral; torção dividida por G1 (lajes) e G2 (vigas)"),),
             tuple(sorted(set(self.diag), key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem))))
         # K.6: checagem sem solver; nó solto e grupo sem apoio o gerador já deu com os nomes dos elementos
         return checagem.anexar(ct.com_hash(snap), omitir=("K6-NO-SOLTO", "K6-SEM-APOIO"))
 
+
+    def elos_elasticos(self, concreto: ct.MaterialAnalitico) -> ct.MaterialAnalitico | None:
+        """D-2419 (21/12/2026, .GRE do TQS V25: Piso 1 do modelo de geometria e Piso 2 da obra-padrão): o TQS liga a laje e
+        a viga ao pilar por barras RIGID, elásticas: material 2 com 10 vezes o E (e o G) do concreto e a seção 1 do .GRE
+        (1 × 1 m, I = b·h³/12, torção do retângulo sem divisor). Junto do P2 girado da geometria, a nervura entre duas
+        delas leva 4,75 tf ao nó da V1 (com elo de corpo rígido, nada: Vk esq. da V1 7,46 × 5,01 kN). Aqui cada elo rígido
+        com comprimento ganha essa seção e esse material e o solver o monta como barra (`snapshot.elo_elastico`); os
+        outros módulos seguem vendo o elo (tipo `elo_rigido`). None sem elo com comprimento."""
+        material = replace(concreto, id=f"{concreto.id}_RIGID", fator_e=FATOR_E_RIGID,
+                           nota="barra RIGID do .GRE do TQS: 10·E do concreto (D-2419)")
+        pos = {i: d["xyz"] for i, d in self.nos.items()}
+        elos = [k for k, b in enumerate(self.barras)
+                if b.tipo == "elo_rigido" and not b.secao_id and math.dist(pos[b.no_i], pos[b.no_j]) > 1e-4]
+        if not elos:                                      # sem elo, sem o material nem a seção (o snapshot de antes)
+            return None
+        secao = self.secao(LADO_RIGID, LADO_RIGID)
+        for k in elos:
+            self.barras[k] = replace(self.barras[k], secao_id=secao, material_id=material.id,
+                                     modificadores=((CONJUNTO, (1.0, 1.0, 1.0, 1.0)),))
+        return material
 
     def giros_sem_rigidez(self) -> dict:
         """Nó em que todas as barras são colineares e nenhuma tem rigidez à torção (fJ = 0 em todos os conjuntos, ou a

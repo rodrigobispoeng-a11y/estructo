@@ -45,6 +45,7 @@ def test_g11_por_face_sem_a_regra_do_pilar_no_meio_da_laje():
     assert len([b for b in s.barras if b.tipo == "elo_rigido"]) == 0
 
 
+@pytest.mark.usefixtures("elo_rigido_antes_d2419")   # D-2419: oráculo com o elo de corpo rígido
 def test_g11_desligado_com_barras_rigidas_g14():
     """G11 = 0, G14 = 1 (padrão): as 4 barras da laje terminam num nó comum de cada face (sem vínculo); de cada face
     ao centroide (1,2; 1,2), um elo rígido de 0,10 m; um só apoio, no centroide, preso em Z e com os giros do pilar

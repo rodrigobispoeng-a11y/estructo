@@ -502,6 +502,7 @@ def test_laje_nervurada_ainda_nao_tem_regra():
     assert "K3-TIPO-LAJE" in {d.codigo for d in s.erros}
 
 
+@pytest.mark.usefixtures("elo_rigido_antes_d2419")   # D-2419: oráculo com o elo de corpo rígido (sem a seção RIGID)
 def test_ocorrencia_com_excecao_tem_grelha_propria():
     """Tipo × 2: na 2.ª ocorrência a laje tem 15 cm (exceção); a 1.ª fica com 12 cm. Os pilares vêm do lance de baixo
     (cota 4,5 na 2.ª ocorrência)."""

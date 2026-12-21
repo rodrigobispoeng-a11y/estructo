@@ -236,6 +236,10 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=Non
                       # rodadas de validação (29/11/2026, parte 2 do edifício de teste): furos e nervura
                       "furos": [[_xy(p) for p in f] for f in laje.furos if len(f) >= 3],
                       **({"nervura": nervura} if nervura is not None else {}),
+                      # VI.11e (D-2460): capitéis da maciça lisa com a espessura própria (CreateDropPanel)
+                      **({"capiteis_macica": [[_xy(p) for p in c] for c in laje.capiteis_macica if len(c) >= 3],
+                          "espessura_capitel": _cm(laje.espessura_capitel)}
+                         if nervura is None and laje.espessura_capitel > 0 and laje.capiteis_macica else {}),
                       # BE.1/BE.2 (D-2090, D-2093): laje sobre base elástica, BEL k, kx, ky (tf/m por nó da malha)
                       **({"base_elastica": bel} if (bel := _base_elastica(edificio, projeto, pav, laje, avisos))
                          else {})})

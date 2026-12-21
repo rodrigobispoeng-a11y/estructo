@@ -750,7 +750,8 @@ def com_folga_da_variante(base: list[ComparacaoViga], variante: list[ComparacaoV
             if folga <= 1e-9:
                 continue
             sit, crit = ln.situacao, ln.criterio
-            m = re.search(r"limite ±([\d,]+)", crit)
+            # vigas: «limite ±x»; pilares e pórtico (D-2427): «item 8 (±x kN·m)»
+            m = re.search(r"limite ±([\d,]+)", crit) or re.search(r"\(±([\d,]+)", crit)
             if sit == FORA and m is not None:
                 lim = float(m.group(1).replace(",", "."))
                 if abs(ln.estructo - ln.tqs) <= lim + folga + 1e-9:

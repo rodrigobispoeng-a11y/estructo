@@ -99,6 +99,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_cruzamento_junto_face_todo_pilar", "grelha_cruzamento_na_ponta_do_pilar",
               "grelha_cruzamento_face_planta_nervurada", "grelha_cruzamento_ponta_nervurada",
               "grelha_nervurada_celula_borda_sem_linha", "grelha_nervura_mesa_minima_intereixo",
+              "grelha_capitel_celula_de_entrada",
               "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_apoio_alem_do_desenho",
               "grelha_laje_cruza_viga_no_pilar", "grelha_malha_dentro_do_pilar", "grelha_laje_corta_canto_pilar",
               "grelha_laje_alem_do_eixo_ate_pilar",
@@ -1550,7 +1551,7 @@ class _Gerador:
             toco_a = False
         if "b" in canto:
             toco_b = False
-        meio = [t for t in cruzam if t0 + pg.TOL < t < t1 - pg.TOL]
+        meio = [t for t in cruzam if t0 + pg.TOL < t < t1 - pg.TOL] + self.cortes_do_capitel(direcao, c, t0, t1, cruzam)
         for k in canto.values():
             meio += [t for t in k["params"] if min(ta, tb) + pg.TOL < t < max(ta, tb) - pg.TOL]
         # D-2121: a linha do centro da célula que corre dentro da viga (`viga_ao_longo_da_celula`) dá nó no trecho da
@@ -1865,9 +1866,21 @@ class _Gerador:
                 linhas_c[d] = sorted(nerv + centros)
                 larguras[d] = caixa[d][1] - caixa[d][0]
             if len(caixa) == 2:
-                caixas.append({"caixa": caixa, "linhas": linhas_c, "W": larguras,
-                               "centros": {d: [t for t in linhas_c[d] if abs(((t - o[d]) / e[d]) % 1.0 - 0.5) < 1e-6]
-                                           for d in ("y", "x")}})
+                centros_c = {d: [t for t in linhas_c[d] if abs(((t - o[d]) / e[d]) % 1.0 - 0.5) < 1e-6]
+                             for d in ("y", "x")}
+                # D-2416 (FOR0003M.GRE do TQS V25 do modelo de geometria, capitéis do P6 e do P7): a fileira de
+                # células ANTES da primeira nervura da caixa («de entrada») não é capitel nas linhas dos centros que a
+                # atravessam quando a face do capitel corta a nervura de antes (P6: face 5,10 na nervura 4,958–5,118);
+                # quando a face corta a própria célula, ela é capitel (CT-D4, TQS V26: face 3,90 na célula 3,75–4,25)
+                entrada = {}
+                for d, (a, _b) in (("y", (min(xs), max(xs))), ("x", (min(ys), max(ys)))):
+                    nerv_d = [t for t in linhas_c[d] if t not in centros_c[d]]
+                    lead = [t for t in centros_c[d] if nerv_d and t < min(nerv_d)]
+                    antes = min(lead) - e[d] / 2 if lead else None          # a nervura antes da célula de entrada
+                    entrada[d] = (min(nerv_d) - bw[d] / 2) if antes is not None and antes + bw[d] / 2 > a + 1e-9 \
+                        else None
+                caixas.append({"caixa": caixa, "linhas": linhas_c, "W": larguras, "centros": centros_c,
+                               "entrada": entrada})
         cheias = [(x0, x1, y0, y1) for x0, x1, y0, y1 in nv["bases"]]
         celulas = set()
         if todas:            # D-1941: toda célula sem fôrma da laje, não só as em volta do capitel
@@ -1939,6 +1952,13 @@ class _Gerador:
                     for (a, b), (lo, hi) in zip(corridas, fx):
                         a2, b2 = adiante(a, -e[outra]), adiante(b, e[outra])
                         saida.append((lo if a2 is None else min(lo, a2), hi if b2 is None else max(hi, b2)))
+                    if self.p("grelha_capitel_celula_de_entrada") >= 0.5:
+                        # D-2416: a linha do centro que acaba numa célula do capitel (a fôrma vem logo depois) acaba na
+                        # face da caixa do capitel, não na nervura seguinte (x = 5,343 do Piso 1 da geometria vai até
+                        # y = 6,834, não 6,914); a que começa numa célula de entrada segue da nervura de antes
+                        saida = [(self._ponta_no_capitel(caixas, d, outra, c, a, lo, -1),
+                                  self._ponta_no_capitel(caixas, d, outra, c, b, hi, +1))
+                                 for (a, b), (lo, hi) in zip(corridas, saida)]
                     # duas corridas que se encontram no meio (furo, pilar) dividem o vão
                     for i in range(len(saida) - 1):
                         if saida[i][1] > saida[i + 1][0]:
@@ -2007,6 +2027,45 @@ class _Gerador:
         larg = (self._nerv or {}).get("largas", {}).get(direcao, {})
         return next((b for c0, b in larg.items() if abs(c0 - c) < 1e-6), None)
 
+    @staticmethod
+    def _ponta_no_capitel(caixas, d, outra, c, celula, ponta, sentido):
+        """D-2416: a ponta da corrida de células da linha (d, c) que acaba na célula `celula` dentro da caixa de um
+        capitel (fora da fileira de entrada) para na face da caixa."""
+        for cx_ in caixas:
+            (lo_p, hi_p), (lo_a, hi_a) = cx_["caixa"][d], cx_["caixa"][outra]
+            ent = cx_["entrada"][outra]
+            if not (lo_p < c < hi_p and lo_a < celula < hi_a) or (ent is not None and celula < ent):
+                continue
+            if sentido > 0 and ponta > hi_a:
+                return hi_a
+            if sentido < 0 and ponta < lo_a:
+                return lo_a
+        return ponta
+
+    def cortes_do_capitel(self, direcao, c, t0, t1, cruzam=()) -> list[float]:
+        """D-2416 (FOR0003M.GRE do TQS V25 do modelo de geometria, P6 e P7): a linha que passa pela caixa do capitel
+        tem nó nas faces da caixa (onde a seção muda: x = 5,6478 em y = 5,166 e 6,834) e, na linha do centro, na face
+        da primeira nervura depois da fileira de entrada (x = 5,343 em y = 5,615)."""
+        mac = getattr(self, "_macico", None)
+        if not mac or self.p("grelha_capitel_celula_de_entrada") < 0.5:
+            return []
+        outra = "x" if direcao == "y" else "y"
+        saida = []
+        for cx_ in mac["caixas"]:
+            lo_p, hi_p = cx_["caixa"][direcao]
+            if not lo_p - pg.TOL <= c <= hi_p + pg.TOL:
+                continue
+            lo, hi = cx_["caixa"][outra]
+            ent = cx_["entrada"][outra]
+            if ent is not None and any(abs(c - t) < 1e-6 for t in cx_["centros"][direcao]):
+                lo = ent
+            saida += [t for t in (lo, hi) if t0 + pg.TOL < t < t1 - pg.TOL]
+        # sem nó a menos da distância mínima de outro nó da linha (CRITGRE; CT-D4: a face 3,8475 a 4,75 cm da nervura
+        # 3,80 não dá nó no .GRE do TQS V26)
+        dmin = self.p("grelha_distancia_contorno")
+        outros = [t0, t1] + [t for t in cruzam if t0 < t < t1]
+        return [t for t in saida if all(abs(t - u) >= dmin - 1e-9 for u in outros)]
+
     def secao_no_macico(self, r, m, direcao, c):
         """K.3d5n (D-1082): seção, fator de torção, fator de flexão e largura (None = a tributária) da barra de laje no
         maciço do capitel ou nas células sem fôrma em volta dele (`malha_do_capitel`); None fora deles."""
@@ -2014,6 +2073,12 @@ class _Gerador:
         for cx_ in mac["caixas"]:
             (x0, x1), (y0, y1) = cx_["caixa"]["y"], cx_["caixa"]["x"]
             if x0 - pg.TOL <= m[0] <= x1 + pg.TOL and y0 - pg.TOL <= m[1] <= y1 + pg.TOL:
+                outra = "x" if direcao == "y" else "y"
+                ent = cx_.get("entrada", {}).get(outra)
+                if ent is not None and (m[1] if direcao == "y" else m[0]) < ent and \
+                        any(abs(c - t) < 1e-6 for t in cx_["centros"][direcao]) and \
+                        self.p("grelha_capitel_celula_de_entrada") >= 0.5:
+                    break                     # D-2416: célula de entrada, a seção da célula sem fôrma (abaixo)
                 linhas = cx_["linhas"][direcao]
                 i = next((j for j, t in enumerate(linhas) if abs(t - c) < 1e-6), None)
                 if i is None or len(linhas) < 2:

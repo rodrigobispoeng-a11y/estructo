@@ -789,6 +789,19 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "como célula sem fôrma, com nós nas faces da caixa (1, como o TQS; 0 como antes)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2416)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2460 (VI.11e2, FOR0005M.GRE do Tipo do EST-OP-LAJES, TQS V25, e LAJEPLAN.DAT de fábrica): no capitel da laje
+    # MACIÇA a malha ganha linhas a mais (divisões adicionais, 1: 35 → 17,5 cm) só dentro do capitel e as barras dele têm
+    # a altura do capitel, a largura da malha dividida e a inércia à flexão dividida por 2 (torção como a laje)
+    DefinicaoCriterio("grelha_capitel_macica_divisor_flexao",
+                      "Grelha: divisor da inércia à flexão das barras do capitel da laje maciça (1 não divide)",
+                      "Modelo de grelha", 2.0, 1.0, 100.0, "adimensional",
+                      "critério de modelo (D-2460; «Divisor de inercia a flexao dos capiteis» do TQS)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_capitel_macica_divisoes",
+                      "Grelha: divisões adicionais da malha dentro do capitel da laje maciça (0 = a malha da laje)",
+                      "Modelo de grelha", 1.0, 0.0, 4.0, "adimensional",
+                      "critério de modelo (D-2460; «Divisoes adicionais p/discret capiteis» do TQS)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_g11_divisor_rotacao", "Grelha: divisor da mola de rotação do G11 (apoio da laje no pilar)",
                       "Modelo de grelha", 4.0, 0.1, 100.0, "adimensional",
                       "critério de modelo (apoio elástico independente da laje, G11, D-186; a conferir no CT-C4)",
@@ -1689,6 +1702,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_nervura_mesa_maxima_intereixo": ("Análise", "Lajes"),
     "grelha_elo_elastico_tqs": ("Análise", "Lajes"),
     "grelha_capitel_celula_de_entrada": ("Análise", "Lajes"),
+    "grelha_capitel_macica_divisor_flexao": ("Análise", "Lajes"),
+    "grelha_capitel_macica_divisoes": ("Análise", "Lajes"),
     "grelha_distancia_face_viga": ("Análise", "Lajes"),
     "grelha_toco_junto_ao_pilar": ("Análise", "Lajes"),
     "grelha_toco_folga_face_oposta": ("Análise", "Lajes"),

@@ -339,6 +339,9 @@ LAJEPLAN = (
     ("espacamento vertical de malha", "grelha_espacamento_macica", 0.01),
     ("distancia minima de barra a contorno (cm)", "grelha_distancia_contorno", 0.01),
     ("(0) nao plastifica (1) plastifica extremos das barras", "grelha_ponta_plastificada_pilar_g11", 1.0),
+    # D-2460: capitel da laje maciça (divisor de flexão e divisões adicionais da malha dentro dele)
+    ("divisor de inercia a flexao dos capiteis", "grelha_capitel_macica_divisor_flexao", 1.0),
+    ("divisoes adicionais p/discret capiteis", "grelha_capitel_macica_divisoes", 1.0),
 )
 _HORIZONTAL = "espacamento horizontal de malha"
 

@@ -103,7 +103,8 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_nervurada_celula_borda_sem_linha", "grelha_nervura_mesa_minima_intereixo",
               "grelha_nervura_mesa_maxima_intereixo", "grelha_elo_elastico_tqs",
               "grelha_cruzamento_ponta_capitel",
-              "grelha_capitel_celula_de_entrada",
+              "grelha_capitel_celula_de_entrada", "grelha_capitel_macica_divisor_flexao",
+              "grelha_capitel_macica_divisoes",
               "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_trecho_rigido_h_maior", "grelha_apoio_alem_do_desenho", "grelha_apoio_fim_trecho_rigido",
               "grelha_laje_cruza_viga_no_pilar", "grelha_malha_dentro_do_pilar", "grelha_laje_corta_canto_pilar",
               "grelha_laje_alem_do_eixo_ate_pilar",
@@ -1172,6 +1173,8 @@ class _Gerador:
                         limites.setdefault((d_tr, c), []).append(lim)
                     elif lim is None:
                         limites[(d_tr, c)] = None          # a faixa inteira: sem limite na linha
+            # D-2460: capitel da maciça lisa: linhas a mais só dentro dele e barras com a altura dele
+            self._cap_mac = self.capitel_macica_na_malha(r, linhas, limites) if self._nerv is None else None
             self._macico = None
             celulas_tqs = self._nerv is not None and self._nerv.get("bases") and not self._nerv.get("trelicada") \
                 and self.p("grelha_nervurada_celulas_tqs") >= 0.5
@@ -1247,7 +1250,7 @@ class _Gerador:
             # K.3d5b (D-1071): o pilar sem viga no meio da laje não corta a largura tributária das linhas vizinhas (no
             # .GRE do TQS V26 todas as barras da laje lisa do Piso 1 têm a largura da malha, 35 cm, mesmo junto do P8)
             regiao_largura = (contorno, [o for o in obstaculos if not any(o is p for p in centrais)])
-            self._cobertura = trechos if self._macico else None
+            self._cobertura = trechos if (self._macico or self._cap_mac) else None
             for direcao, outra in (("y", "x"), ("x", "y")):
                 for c in linhas[direcao]:
                     # a linha cruzada que perdeu, pela distância mínima, o trecho que passa aqui não cria nó
@@ -1268,6 +1271,31 @@ class _Gerador:
             if len(self.barras) == antes:
                 self.erro("K3-LAJE-SEM-BARRA", f"{laje.nome}: nenhuma barra da malha cabe na laje (carga perdida)",
                           laje.id)
+
+    def capitel_macica_na_malha(self, r, linhas, limites) -> dict | None:
+        """D-2460 (VI.11e2): capitel da laje maciça lisa como o TQS V25 (FOR0005M.GRE do Tipo do EST-OP-LAJES, malha
+        de 35 cm, capitéis 1,60 × 1,60 de 26 cm na laje de 16): entre duas linhas da malha que cercam o capitel entram
+        `grelha_capitel_macica_divisoes` linhas a mais, igualmente espaçadas, só as que caem na caixa do capitel e só
+        no comprimento dele (y = 4,375 … 5,775 de x = 4,2 a 5,8); as linhas da malha seguem inteiras. Devolve os
+        polígonos, a altura total e a largura das barras do capitel (espaçamento da malha / (divisões + 1))."""
+        h = float(getattr(r, "espessura_capitel", 0.0) or 0.0)
+        polis = [[tuple(map(float, q)) for q in c] for c in (getattr(r, "capiteis_macica", None) or ()) if len(c) >= 3]
+        if not polis or not h > float(r.espessura) + 1e-9:
+            return None
+        n = int(round(self.p("grelha_capitel_macica_divisoes")))
+        originais = {d: sorted(linhas[d]) for d in ("y", "x")}       # dois capitéis na mesma faixa não dividem duas vezes
+        for poli in polis:
+            xs, ys = [q[0] for q in poli], [q[1] for q in poli]
+            for direcao, (lo, hi), (a, b) in (("y", (min(xs), max(xs)), (min(ys), max(ys))),
+                                              ("x", (min(ys), max(ys)), (min(xs), max(xs)))):
+                base = originais[direcao]
+                novas = [c0 + (c1 - c0) * j / (n + 1) for c0, c1 in zip(base, base[1:]) for j in range(1, n + 1)]
+                for c in novas:
+                    c = round(c, 9)
+                    if lo - pg.TOL <= c <= hi + pg.TOL and not any(abs(c - x) < 1e-6 for x in linhas[direcao]):
+                        linhas[direcao] = sorted(linhas[direcao] + [c])
+                        limites.setdefault((direcao, c), []).append((a, b))
+        return {"poligonos": polis, "h": h, "b": self.e / (n + 1)}
 
     def regiao_da_linha(self, regiao, direcao, c):
         """K.3d5e (D-1073): na nervurada bidirecional, a linha que não cai numa nervura, pedida por um pilar dentro de um
@@ -2314,6 +2342,12 @@ class _Gerador:
         G1."""
         nv = self._nerv
         if nv is None:
+            cap = getattr(self, "_cap_mac", None)
+            if cap and any(pg.ponto_no_poligono(m, c) != pg.FORA for c in cap["poligonos"]):
+                # D-2460: barra do capitel da maciça (meio dentro ou na borda dele): retângulo com a altura do capitel,
+                # a largura da malha dividida (FOR0005M.GRE do EST-OP-LAJES: b 0,175, h 0,26, I/2) e a torção da laje
+                b = cap["b"] if self.p("grelha_largura_secao_malha") >= 0.5 else largura
+                return self.secao(b, cap["h"]), fj, 1.0 / self.p("grelha_capitel_macica_divisor_flexao")
             return self.secao(largura, r.espessura), fj, 1.0
         if any(pg.ponto_no_poligono(m, c) != pg.FORA for c in nv["capiteis"]):
             return (self.secao(largura, r.espessura), 1.0 / self.p("grelha_capitel_divisor_torcao"),

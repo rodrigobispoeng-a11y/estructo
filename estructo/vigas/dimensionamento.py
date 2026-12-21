@@ -1239,6 +1239,8 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
     env = esf.envoltoria(ELU)
     crit = par.crit
     conc = fx.concreto(par.fck, crit)
+    if par_nominal.fck != par.fck:            # D-2434: o αv2 com o fck nominal da classe (TQS), o fcd convertido
+        conc = replace(conc, fck_alpha_v2=par_nominal.fck)
     dl = par.d_linha
     avisos: list[str] = list(entrada.avisos)
     dupla = aviso_dupla_reducao(esforco, par.delta)

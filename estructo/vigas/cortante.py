@@ -132,7 +132,7 @@ def dimensionar(bw: float, d: float, conc: Concreto, vsd: float, modelo: str = M
         math.cos(math.radians(alpha))
     cot_a = ca / sa
     fyw = fywd(fywk, crit)
-    av2 = alpha_v2(conc.fck)
+    av2 = alpha_v2(conc.fck_do_alpha_v2)
     vc0 = 0.6 * fctd(conc, crit) * bw * d
 
     if modelo == MODELO_I:
@@ -235,7 +235,7 @@ def ligacao_mesa_alma(vsd: float, mrd: float, fc: float, fc_aba: float, b_aba: f
     z = mrd / fc
     q = abs(vsd) * (fc_aba / fc) / z
     fyw = fywd(fywk, crit)
-    av2 = alpha_v2(conc.fck)
+    av2 = alpha_v2(conc.fck_do_alpha_v2)
     return LigacaoMesaAlma(
         vsd=abs(vsd), hf=hf, bf=bf, b_aba=b_aba, fc=fc, fc_aba=fc_aba, z=z, na_mesa=na_mesa,
         conc=conc, fywk=fywk, fywd=fyw, av2=av2, q=q, tau_sd=q / hf,

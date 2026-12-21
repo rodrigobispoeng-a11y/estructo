@@ -65,6 +65,11 @@ class OpcoesPilar:
     acrescimo_sapata: float = 0.0
     # D-1841: ℓe por direção da seção (o nível só trava a direção em que tem viga ou laje), como o TQS Pilar
     le_por_direcao: bool = True
+    # D-2432: no ℓ por direção, a laje do nível só trava onde não há viga na direção (como o TQS: uma viga por direção)
+    le_viga_antes_da_laje: bool = True
+    # D-2433: um Nd por combinação no lance inteiro, o da base (como o TQS Pilar); padrão da classe False (calculadora
+    # direta e testes antigos); o dos critérios, sim
+    n_da_base: bool = False
     # D-1842: coeficiente de fluência φ(t∞, t0) da 15.8.4, para os lances com λ > 90
     fluencia_phi: float = 2.5
     # D-2021: no método geral do lance esbelto, o ℓe da direção esbelta quando a outra tem λ ≤ 35 (15.8.2) e o pico do
@@ -106,6 +111,8 @@ class OpcoesPilar:
         kw = {"caso_d": self.caso_d, "altera_mb_tqs": self.altera_mb_tqs, "m1d_min_coef": self.m1d_min_coef,
               "minimo_so_envoltoria": self.minimo_so_envoltoria,
               "intermediaria_alfa_b": self.intermediaria_alfa_b, "fluencia_phi": self.fluencia_phi}
+        if self.n_da_base:                    # D-2433 (sem ele, os argumentos ficam como antes)
+            kw["n_da_base"] = True
         if self.le_direcao_esbelta or self.segunda_ordem_1_10_fcd:
             kw["metodo_geral_tqs"] = (self.le_direcao_esbelta, self.segunda_ordem_1_10_fcd)
         if self.envoltoria_octogono:          # PG.19 (D-982): 8 pontos do octógono circunscrito, em vez de 24
@@ -178,6 +185,8 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         intermediaria_alfa_b=bool(v("pilares_intermediaria_alfa_b")),
         acrescimo_sapata=float(v("pilares_acrescimo_sapata")),
         le_por_direcao=bool(v("pilares_le_por_direcao")),
+        le_viga_antes_da_laje=bool(v("pilares_le_viga_antes_da_laje")),                # D-2432
+        n_da_base=bool(v("pilares_n_da_base_no_lance")),                               # D-2433
         fluencia_phi=float(v("pilares_coeficiente_fluencia")),
         le_direcao_esbelta=bool(v("pilares_le_direcao_esbelta")),
         segunda_ordem_1_10_fcd=bool(v("pilares_segunda_ordem_1_10_fcd")),

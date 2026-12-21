@@ -142,6 +142,10 @@ class _DiagramasEmVetor(Mapping):
     def __len__(self) -> int:
         return len(self._ids)
 
+    def na_ordem(self, chaves) -> list:
+        """VE.18: as `chaves` que estão na cena, na ordem dela (a de percorrer o dicionário), sem percorrer as barras."""
+        return sorted((c for c in chaves if c in self._indice), key=self._indice.__getitem__)
+
     def __contains__(self, chave) -> bool:
         return chave in self._indice
 
@@ -911,8 +915,12 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
         ca_t.append(np.concatenate([cs[:1], cs[:-1], cs[-1:]]))
         dc_t.append(np.concatenate([np.zeros((1, 3)), cs[1:] - cs[:-1], np.zeros((1, 3))]))
     xa_t, dx_t, ca_t, dc_t = (np.concatenate(t) for t in (xa_t, dx_t, ca_t, dc_t))
-    xs_b = np.array([a[0] for a in base], dtype=np.float64)
-    seg = np.searchsorted(xs_b, x, side="left")            # nº de âncoras das barras < x
+    # nº de âncoras das barras < x. VE.18 (21/12/2026): as âncoras das barras são os inteiros 0..N−1, então a
+    # contagem é ceil(x) limitado a [0, N] (o searchsorted de antes, sem a busca); NaN vai para N, como lá
+    seg = np.ceil(x)
+    np.clip(seg, 0.0, float(len(base)), out=seg)
+    seg[np.isnan(seg)] = len(base)
+    seg = seg.astype(np.int64)
     d0, d1, p0, p1 = pontas[0]
     if com_zero:
         laje_ = np.asarray(lajes)
@@ -938,7 +946,11 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
     f = np.where(pos_t.take(seg), (x - xa_t.take(seg)) / div_t.take(seg), 1.0)
     f[baixo | alto] = 0.0
     # `take` pelas linhas: a mesma leitura da tabela que o índice com vetor, ~2× mais rápida em n × 3
-    return np.take(ca_t, seg, axis=0) + f[:, None] * np.take(dc_t, seg, axis=0)
+    # VE.18: ca + f·dc no lugar (a soma e o produto comutam bit a bit)
+    saida = np.take(dc_t, seg, axis=0)
+    saida *= f[:, None]
+    saida += np.take(ca_t, seg, axis=0)
+    return saida
 
 
 def cores_escala(nome: str, valores, minimo: float, maximo: float, legenda: LegendaTQS | None = None, laje=False):

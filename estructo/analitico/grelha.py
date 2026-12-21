@@ -102,6 +102,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_cruzamento_face_planta_nervurada", "grelha_cruzamento_ponta_nervurada",
               "grelha_nervurada_celula_borda_sem_linha", "grelha_nervura_mesa_minima_intereixo",
               "grelha_nervura_mesa_maxima_intereixo", "grelha_elo_elastico_tqs",
+              "grelha_cruzamento_ponta_capitel",
               "grelha_capitel_celula_de_entrada",
               "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_apoio_alem_do_desenho",
               "grelha_laje_cruza_viga_no_pilar", "grelha_malha_dentro_do_pilar", "grelha_laje_corta_canto_pilar",
@@ -1388,6 +1389,13 @@ class _Gerador:
         cp_nerv = self.c_ponta_no_pilar() if (
             nervurada and self._nerv is not None and not self._nerv.get("trelicada")
             and self.p("grelha_cruzamento_ponta_nervurada") >= 0.5) else 0.0
+        # D-2420 (FOR0003M.GRE do TQS V25 do modelo de geometria, Piso 1, capitéis do P6 e do P7): dentro do capitel só
+        # o cruzamento na própria ponta de 1 cm fica sem nó (P6: y = 5,695 × x = 5,9525, 0,5 cm da face); além dela o nó
+        # fica (P7 girado: y = 6,0 × x = 11,743 e y = 5,695 × x = 12,047, 4,5 cm da face). Sem os dois nós o bloco do
+        # P7 girava em torno de y em vez de x e o momento do pilar caía todo no eixo forte
+        capiteis = (self._nerv or {}).get("capiteis", ()) if (
+            not atravessa and self.p("grelha_cruzamento_ponta_capitel") >= 0.5) else ()
+        cp_capitel = self.c_ponta_no_pilar() if capiteis else 0.0
         for direcao, outra in (("y", "x"), ("x", "y")):
             for c in linhas[direcao]:
                 p0, d = _reta(direcao, c)
@@ -1429,6 +1437,10 @@ class _Gerador:
                                 continue
                         for c2 in linhas[outra]:
                             if t0 - dmin - pg.TOL <= c2 < t0 - pg.TOL or t1 + pg.TOL < c2 <= t1 + dmin + pg.TOL:
+                                if capiteis and not (t0 - cp_capitel - pg.TOL <= c2 <= t1 + cp_capitel + pg.TOL) and any(
+                                        pg.ponto_no_poligono((p0[0] + c2 * d[0], p0[1] + c2 * d[1]), cap) != pg.FORA
+                                        for cap in capiteis):
+                                    continue                    # D-2420: no capitel, além da ponta, o nó fica
                                 saida |= {(direcao, c, c2), (outra, c2, c)}
         return saida
 

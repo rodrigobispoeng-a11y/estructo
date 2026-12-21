@@ -1551,7 +1551,7 @@ class _Gerador:
             toco_a = False
         if "b" in canto:
             toco_b = False
-        meio = [t for t in cruzam if t0 + pg.TOL < t < t1 - pg.TOL] + self.cortes_do_capitel(direcao, c, t0, t1)
+        meio = [t for t in cruzam if t0 + pg.TOL < t < t1 - pg.TOL] + self.cortes_do_capitel(direcao, c, t0, t1, cruzam)
         for k in canto.values():
             meio += [t for t in k["params"] if min(ta, tb) + pg.TOL < t < max(ta, tb) - pg.TOL]
         # D-2121: a linha do centro da célula que corre dentro da viga (`viga_ao_longo_da_celula`) dá nó no trecho da
@@ -1870,12 +1870,15 @@ class _Gerador:
                              for d in ("y", "x")}
                 # D-2416 (FOR0003M.GRE do TQS V25 do modelo de geometria, capitéis do P6 e do P7): a fileira de
                 # células ANTES da primeira nervura da caixa («de entrada») não é capitel nas linhas dos centros que a
-                # atravessam; o capitel delas começa na face da primeira nervura
+                # atravessam quando a face do capitel corta a nervura de antes (P6: face 5,10 na nervura 4,958–5,118);
+                # quando a face corta a própria célula, ela é capitel (CT-D4, TQS V26: face 3,90 na célula 3,75–4,25)
                 entrada = {}
-                for d in ("y", "x"):
+                for d, (a, _b) in (("y", (min(xs), max(xs))), ("x", (min(ys), max(ys)))):
                     nerv_d = [t for t in linhas_c[d] if t not in centros_c[d]]
-                    entrada[d] = (min(nerv_d) - bw[d] / 2) if nerv_d and any(t < min(nerv_d)
-                                                                              for t in centros_c[d]) else None
+                    lead = [t for t in centros_c[d] if nerv_d and t < min(nerv_d)]
+                    antes = min(lead) - e[d] / 2 if lead else None          # a nervura antes da célula de entrada
+                    entrada[d] = (min(nerv_d) - bw[d] / 2) if antes is not None and antes + bw[d] / 2 > a + 1e-9 \
+                        else None
                 caixas.append({"caixa": caixa, "linhas": linhas_c, "W": larguras, "centros": centros_c,
                                "entrada": entrada})
         cheias = [(x0, x1, y0, y1) for x0, x1, y0, y1 in nv["bases"]]
@@ -2039,7 +2042,7 @@ class _Gerador:
                 return lo_a
         return ponta
 
-    def cortes_do_capitel(self, direcao, c, t0, t1) -> list[float]:
+    def cortes_do_capitel(self, direcao, c, t0, t1, cruzam=()) -> list[float]:
         """D-2416 (FOR0003M.GRE do TQS V25 do modelo de geometria, P6 e P7): a linha que passa pela caixa do capitel
         tem nó nas faces da caixa (onde a seção muda: x = 5,6478 em y = 5,166 e 6,834) e, na linha do centro, na face
         da primeira nervura depois da fileira de entrada (x = 5,343 em y = 5,615)."""
@@ -2057,7 +2060,11 @@ class _Gerador:
             if ent is not None and any(abs(c - t) < 1e-6 for t in cx_["centros"][direcao]):
                 lo = ent
             saida += [t for t in (lo, hi) if t0 + pg.TOL < t < t1 - pg.TOL]
-        return saida
+        # sem nó a menos da distância mínima de outro nó da linha (CRITGRE; CT-D4: a face 3,8475 a 4,75 cm da nervura
+        # 3,80 não dá nó no .GRE do TQS V26)
+        dmin = self.p("grelha_distancia_contorno")
+        outros = [t0, t1] + [t for t in cruzam if t0 < t < t1]
+        return [t for t in saida if all(abs(t - u) >= dmin - 1e-9 for u in outros)]
 
     def secao_no_macico(self, r, m, direcao, c):
         """K.3d5n (D-1082): seção, fator de torção, fator de flexão e largura (None = a tributária) da barra de laje no

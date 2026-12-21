@@ -256,3 +256,52 @@ def test_detalhe_ligado_pelo_id_da_aplicacao_e_pelo_nome(ctx):
     assert "Vigas — Tipo" in _marcadas(e) and "Pilares" not in _marcadas(e)
     h.executar(cmd.alterar(e, p1.id, x=p1.x + 0.05))
     assert pilares.desatualizada == [[em.FORMA, "Pilar", p1.nome]]
+
+
+# --- SF.2: «Atualizar folhas» na lista de emissão ---------------------------------------------------------------------
+def test_tela_lista_de_emissao_atualiza_as_desatualizadas_sem_perder_o_editado(tela):
+    """SF.2: sem escolha, o botão refaz todas as desatualizadas; a fase trocada na lista antes continua na cópia e o
+    OK da lista não devolve a marca de desatualizada. Oráculo: só a folha de vigas foi marcada (detalhe da V1)."""
+    from estructo_ui.janelas.emissao import COLUNAS, JanelaListaEmissao
+    j, ed, _ = tela
+    assert j._executar_dominio(cmd.alterar(ed, _doc_v1(ed).id, escala=25))
+    vigas = _folha_vigas(ed)
+    lista = JanelaListaEmissao(j.projeto, ed)
+    assert lista.botao_atualizar_desenhos.isHidden()           # sem a janela principal, oculto
+    lista.definir_atualizar_desenhos(lambda ids: j.atualizar_folhas(ed, ids))
+    assert not lista.botao_atualizar_desenhos.isHidden() and lista.botao_atualizar_desenhos.isEnabled()
+    assert [f.titulo for f in lista.a_atualizar_desenho()] == [vigas.titulo]
+    lista.tabela.selectRow(0)
+    lista.trocar_fase(em.FASES_FOLHA[0])                     # editado na lista antes de atualizar
+    lista.tabela.clearSelection()
+    fase_editada = {f.id: f.fase for f in lista.folhas}
+    lista.botao_atualizar_desenhos.click()
+    assert vigas.desatualizada == [] and inv.folhas_desatualizadas(ed) == []
+    assert all(not f.desatualizada for f in lista.folhas)
+    assert {f.id: f.fase for f in lista.folhas} == fase_editada
+    col = COLUNAS.index("Desenho")
+    assert {lista.tabela.item(r, col).text() for r in range(lista.tabela.rowCount())} == {"✓ Em dia"}
+    assert not lista.botao_atualizar_desenhos.isEnabled()
+    assert lista.resumo.text().startswith("1 folha(s) atualizada(s).")
+    # o OK grava as fases; a marca não volta
+    from estructo_ui.janelas.emissao import SubstituirFolhas
+    assert lista.alterado()
+    j._configurar(SubstituirFolhas(j.projeto, ed, lista.folhas, "Alterar lista de emissão"))
+    assert inv.folhas_desatualizadas(ed) == []
+
+
+def test_lista_de_emissao_atualiza_so_as_escolhidas(tela):
+    from estructo_ui.janelas.emissao import JanelaListaEmissao
+    j, ed, _ = tela
+    assert j._executar_dominio(cmd.alterar(ed, _doc_v1(ed).id, escala=25))
+    outra = next(f for f in ed.folhas if f.conteudo == "Armação de fundações")
+    em.marcar_desatualizada(outra, em.DADOS, "", "")
+    lista = JanelaListaEmissao(j.projeto, ed)
+    pedidos = []
+    lista.definir_atualizar_desenhos(lambda ids: pedidos.append(list(ids)) or j.atualizar_folhas(ed, ids))
+    linha = next(r for r, f in enumerate(lista._visiveis) if f.id == outra.id)
+    lista.tabela.selectRow(linha)
+    assert [f.id for f in lista.a_atualizar_desenho()] == [outra.id]
+    lista.atualizar_folhas_desatualizadas()
+    assert pedidos == [[outra.id]]
+    assert _folha_vigas(ed).desatualizada and not outra.desatualizada

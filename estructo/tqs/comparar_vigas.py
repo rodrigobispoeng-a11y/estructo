@@ -223,7 +223,13 @@ def _inverter_vao(v: VaoEsforcosTQS, numero: int) -> VaoEsforcosTQS:
 def _pontas_rigidas(xs, apoio) -> tuple[float, float] | None:
     """K.3d5k2 (D-1078): com o trecho rígido da viga dentro do pilar (`grelha_trecho_rigido_vigas`), o diagrama não
     tem estações entre as pontas dos elos (face − 0,3·h) e o eixo do apoio. As pontas (esquerda, direita) dentro do
-    apoio, ou None quando há estação no eixo (sem trecho rígido)."""
+    apoio, ou None quando há estação no eixo (sem trecho rígido).
+
+    VI.11d2e (D-2408): as pontas podem ficar um pouco FORA do apoio, até meia largura dele de cada lado. É o pilar de
+    seção girada por lance: o apoio da viga vem do lance de cima (60×30 girado, 0,30 na direção da viga) e o elo
+    rígido do pórtico do lance de baixo (30×70, face − 0,3·h a 0,20 do eixo), como a largura 0,70 do apoio no VGESFS
+    do TQS. Antes o vão terminava no eixo e o Vk/Mk eram interpolados no meio do buraco (V7 do Piso 2 no P8: Vk 12
+    contra 79 do TQS). Só no apoio interno, sem a 1ª nem a última estação do diagrama como ponta."""
     if apoio is None or not xs:
         return None
     c, tol = 0.5 * (apoio.s0 + apoio.s1), 1e-6
@@ -232,7 +238,9 @@ def _pontas_rigidas(xs, apoio) -> tuple[float, float] | None:
         return None
     esq = xs[i - 1] if i > 0 else None
     dir_ = xs[i] if i < len(xs) else None
-    if esq is None or dir_ is None or esq < apoio.s0 - tol or dir_ > apoio.s1 + tol:
+    # a folga só vale no apoio interno: a ponta da viga (1ª ou última estação) dentro do pilar extremo segue a VI.10b
+    folga = 0.5 * (apoio.s1 - apoio.s0) if 1 < i < len(xs) - 1 else 0.0
+    if esq is None or dir_ is None or esq < apoio.s0 - folga - tol or dir_ > apoio.s1 + folga + tol:
         return None
     return esq, dir_
 

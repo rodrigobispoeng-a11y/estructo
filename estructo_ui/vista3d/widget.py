@@ -2601,6 +2601,7 @@ class Vista3D(QWidget):
         if no_fundo and not self._relogio_malhas.isActive():
             # MS.4: a conta noutra linha começa depois que o comando termina na tela (`_iniciar_segundo_plano`)
             QTimer.singleShot(0, self._iniciar_segundo_plano)
+            self._relogio_malhas.setInterval(self._intervalo_do_fundo())
             self._relogio_malhas.start()
         if self.um_quadro_com_a_diferenca and not self._quadro_pendente and self._adiar_quadro(no_fundo):
             return
@@ -2677,11 +2678,23 @@ class Vista3D(QWidget):
             self.desenhar()
         if ((self.renderer.malhas_pendentes() or self.cena.recorte_pendente())
                 and not self._relogio_malhas.isActive()):
-            # muitas malhas a caminho (abrir o 3D): um quadro a cada 0,1 s, não um por lote
-            self._relogio_malhas.setInterval(100 if self.renderer.malhas_pendentes() > 4 else 15)
+            self._relogio_malhas.setInterval(self._intervalo_do_fundo())
             self._relogio_malhas.start()
         elif not (self.renderer.malhas_pendentes() or self.cena.recorte_pendente()):
             self._fundo_desde = None         # IU.F158: o fundo terminou; o próximo comando conta o prazo de novo
+
+    # IU.F159: acima de quantos lotes à espera da malha a vista colhe a cada 0,1 s (abrir o 3D, trocar o estilo)
+    MUITOS_LOTES_NO_FUNDO = 16
+
+    def _intervalo_do_fundo(self) -> int:
+        """Espera do relógio que colhe o recorte e as malhas da outra linha (ms). Muitas malhas a caminho (abrir o 3D, a
+        cena sendo montada): um quadro a cada 0,1 s, não um por lote. As de um comando (apagar viga no LAZER da OBRA-7:
+        5 lotes) a cada 15 ms. IU.F159 (21/12/2026): antes o limite era 4 lotes e o relógio ficava com o último
+        intervalo usado, também para o recorte do comando seguinte: o recorte e as malhas do apagar viga chegavam
+        ~0,1 s cada um depois de prontos (o fundo passava dos 0,3 s do IU.F158 e o 3D desenhava duas vezes)."""
+        if self.cena.carga_pendente() or self.renderer.malhas_pendentes() > self.MUITOS_LOTES_NO_FUNDO:
+            return 100
+        return 15
 
     def _iniciar_segundo_plano(self) -> None:
         import shiboken6

@@ -109,6 +109,7 @@ def parametros_da_viga(projeto, edificio, pavimento, viga, entrada=None) -> dm.P
                   cortante_pontos_leitura=int(round(float(valor("vigas_cortante_pontos_leitura")))),  # VI.11l (D-2306)
                   cortante_vao_efetivo=bool(valor("vigas_cortante_vao_efetivo")),           # VI.11r (D-2312)
                   negativo_por_lado=bool(valor("vigas_negativo_por_lado")),                 # VI.11s (D-2313)
+                  negativo_ponto_l12=bool(valor("vigas_negativo_ponto_l12")),               # VI.11c2o (D-2423)
                   negativo_desprezivel_apoio_viga=float(valor("vigas_negativo_desprezivel_apoio_viga")),  # D-2352
                   torcao_faixa_media=float(valor("vigas_torcao_faixa_media")),                 # VI.10b9c (D-1282)
                   s_minimo_estribo=float(valor("vigas_estribo_s_minimo")),                       # CAL.1 (D-1731)
@@ -128,6 +129,7 @@ def parametros_da_viga(projeto, edificio, pavimento, viga, entrada=None) -> dm.P
                       max_barras_d=int(round(float(valor("vigas_flexao_max_barras")))),
                       vibrador_d=float(valor("vigas_d_vibrador_negativo")) / 10.0,   # VI.11w (D-2317), mm → cm
                       camada_uma_barra_d=bool(valor("vigas_d_camada_uma_barra")),
+                      espacamentos_tqs_d=bool(valor("vigas_d_espacamentos_tqs")),    # VI.11c2p (D-2424)
                       estribo_do_vao_d=bool(valor("vigas_d_estribo_do_vao")),           # VI.11y (D-2320)
                       s_minimo_estribo_d=float(valor("vigas_d_estribo_s_minimo")))        # D-2321
     if com_acao:

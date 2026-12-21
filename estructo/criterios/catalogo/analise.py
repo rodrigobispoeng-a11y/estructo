@@ -1294,6 +1294,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 0.3, 0.0, 1.0, "adimensional",
                       "critério de modelo (NBR 6118, 14.6.2.1; 0,15 m = 0,3 × 0,50 no .GRE do Piso 2 do EST-CT-D4-P2)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # VI.11c2q (21/12/2026, D-2425): no pilar em que a viga contínua muda de altura, o trecho rígido da grelha dos dois
+    # lados sai da maior altura, como o .GRE do TQS V26 (geometria especial, Tipo, V1 no P2) e o pórtico (D-1973)
+    DefinicaoCriterio("grelha_trecho_rigido_h_maior",
+                      "Grelha: trecho rígido no pilar em que a viga muda de altura pela maior altura dos dois lados, como "
+                      "o TQS (1 sim; 0 a do próprio trecho)", "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (FOR0004M.GRE e DEPEV do RELGER do TQS V26 na geometria especial, D-2425)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-2031 (VI.10b3o4, FOR0004M.GRE da Cobertura da OBRA-2, TQS V26): a ponta da viga na face do pilar ou pouco dentro
     # dele apoia na face menos a fração da altura (sem passar do centro), além do ponto desenhado (V135 no P1)
     DefinicaoCriterio("grelha_apoio_alem_do_desenho",
@@ -1640,6 +1647,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_trecho_rigido_vigas": ("Análise", "Vigas"),
     "grelha_excentricidade_trechos": ("Análise", "Vigas"),
     "grelha_trecho_rigido_fracao_h": ("Análise", "Vigas"),
+    "grelha_trecho_rigido_h_maior": ("Análise", "Vigas"),
     "grelha_apoio_alem_do_desenho": ("Análise", "Vigas", "Pilares"),
     "grelha_barra_maxima": ("Análise", "Vigas", "Lajes"),
     "grelha_origem_x": ("Análise", "Lajes"),

@@ -81,6 +81,16 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "barra só (sim, como o CAD/Vigas do TQS; não, como o detalhamento)", "Vigas: dimensionamento", True,
                       0.0, 0.0, "adimensional", "RELGER do TQS V26 na obra-padrão: 4 ø16 em 20 cm, 3 + 1, CG = 5,2 (D-2317)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
+    # VI.11c2p (21/12/2026, D-2424): camadas do arranjo da altura útil pelos espaçamentos dos critérios do CAD/Vigas do
+    # TQS (ah,mín 2 cm sem a brita; 2 cm a mais em cima; folga estrita): CG do RELGER 419 de 419 (obra-padrão e geometria
+    # especial), antes 412; Tipo V6 da geometria, 3 ø20 em 15 cm, uma barra por camada, CG 8,5. Substitui a abertura
+    # `vigas_d_vibrador_negativo`, que fica para quando este estiver desligado
+    DefinicaoCriterio("vigas_d_espacamentos_tqs", "Vigas do edifício: camadas do arranjo da altura útil pelos "
+                      "espaçamentos do CAD/Vigas do TQS (ah,mín 2 cm, mais 2 cm em cima para o vibrador; sim, como o "
+                      "TQS; não, a abertura do vibrador e a brita)", "Vigas: dimensionamento", True, 0.0, 0.0,
+                      "adimensional", "critérios 82–85 do CAD/Vigas (PRJ-0001.INS «2.0 0.0 2.0 2.0»); RELGER do TQS V26 "
+                      "na obra-padrão e na geometria especial: 419 de 419 CGs (D-2424)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # VI.11y (15/12/2026, D-2320): no arranjo da altura útil, a bitola do estribo do próprio vão (RELGER da obra-padrão:
     # 287 de 287 CGs iguais com a «Bit» do vão, 284 com ø5 fixo)
     DefinicaoCriterio("vigas_d_estribo_do_vao", "Vigas do edifício: arranjo da altura útil com a bitola do estribo do "
@@ -116,6 +126,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("vigas_negativo_por_lado", "Vigas do edifício: negativo de cada lado do apoio no eixo efetivo "
                       "(sim, como o CAD/Vigas do TQS; não, o maior entre as faces do apoio)", "Vigas: dimensionamento",
                       True, 0.0, 0.0, "adimensional", "NBR 6118 14.6.2.4; RELGER do TQS V26 na obra-padrão (D-2313)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
+    # VI.11c2o (21/12/2026, D-2423): no «Diagrama M[-] não usual» o RELGER do TQS V26 dá o M[-] de cada lado com o maior
+    # negativo entre o eixo efetivo e o ponto a L/12 dele (2º dos 13 pontos da VGESFS); geometria especial, Piso 1, V1
+    # vão 2 no P2: ponto 0 −13,2 kN·m, ponto 1 −30,8, M[-] = 3,1 tf·m. Não = só o eixo efetivo
+    DefinicaoCriterio("vigas_negativo_ponto_l12", "Vigas do edifício: negativo de cada lado do apoio pelo maior entre o "
+                      "eixo efetivo e o ponto a L/12 dele (sim, como o CAD/Vigas do TQS; não, só no eixo efetivo)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "RELGER e VGESFS do TQS V26 na geometria especial da obra-padrão (D-2423)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # VI.11z20 (16/12/2026, D-2352): o RELGER do TQS V26 não arma o negativo de «-0.0» tf·m (|Mk| < 0,05 tf·m) no apoio
     # extremo em viga (obra-padrão V9: Mk −0,08 kN·m, As 0; V10: −0,61 kN·m, As mínima); a ponta vem da torção de
@@ -601,12 +619,14 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_d_pelo_arranjo": ("Vigas",),
     "vigas_d_vibrador_negativo": ("Vigas",),
     "vigas_d_camada_uma_barra": ("Vigas",),
+    "vigas_d_espacamentos_tqs": ("Vigas",),
     "vigas_d_estribo_do_vao": ("Vigas",),
     "vigas_mesa_extremo_eixo_efetivo": ("Vigas",),
     "vigas_mesa_extremo_a_eixo_efetivo": ("Vigas",),
     "vigas_d_estribo_s_minimo": ("Vigas",),
     "vigas_cortante_vao_efetivo": ("Vigas",),
     "vigas_negativo_por_lado": ("Vigas",),
+    "vigas_negativo_ponto_l12": ("Vigas",),
     "vigas_negativo_desprezivel_apoio_viga": ("Vigas",),
     "vigas_envoltoria_janela": ("Vigas",),
     "protensao_ponta_protensao": ("Vigas", "Armações"),

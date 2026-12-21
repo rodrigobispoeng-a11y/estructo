@@ -63,7 +63,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_eixo_fora_no_cruzamento", "portico_viga_apoiada_continua", "portico_trecho_rigido_ponta_dentro_retangular", "portico_p1_corda_circular",
                   "portico_faixa_laje_pilar_solto", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "articulacao_trecho_viga", "portico_rampa_cota_real", "portico_laje_rampa_so_inclinadas", "portico_faixa_espera_uma_rodada", "portico_faixa_ilha_fora_da_laje", "portico_faixa_caminho_pelos_pilares", "portico_rampa_area_da_alma",
                   "portico_inercia_lateral_sem_laje_alma", "portico_faixa_segunda_adiada", "portico_largura_fora_de_pilar_cruzado", "portico_ponta_dentro_nao_encosta", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_flexao_sem_meio_vazio", "portico_mesa_trelicada_sem_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
-                  "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max", "portico_faixa_ordem_tqs", "portico_faixa_angulo_oposto",
+                  "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max", "portico_faixa_ordem_tqs", "portico_faixa_angulo_oposto", "portico_faixa_desempate_tqs",
                   "portico_parede_inercia_faixas", "portico_vtn", "portico_hiperestatico_sem_mulaxi", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
                   "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
                   "portico_tirante_articulado", "portico_p1_vigas_alinhadas", "portico_p1_perpendicular",
@@ -2242,6 +2242,7 @@ class _Gerador:
             soltos.sort(key=lambda t: (self.xyz(t[1])[0], self.xyz(t[1])[1]))
             if not presos:
                 presos.append(soltos.pop(0)[1])           # planta só de laje lisa: o primeiro pilar é a semente
+            presos_por_viga = set(presos)                 # D-2428: os presos antes de qualquer faixa
             adiar = self.p("portico_faixa_segunda_adiada") >= 0.5
             ligados: dict[str, set[str]] = defaultdict(set)   # D-2014: faixas que chegam a cada nó (feitas ou recebidas)
             adiados = []
@@ -2274,7 +2275,16 @@ class _Gerador:
                     d = math.hypot(xm[0] - x0[0], xm[1] - x0[1])
                     if achou and d > pg.TOL:
                         cands.append((round(d, 6), xm[1], xm[0], m, achou))
-                cands.sort(key=lambda c: c[:3])
+                if self.p("portico_faixa_desempate_tqs") >= 0.5:
+                    # D-2428 (VI.11c, EST-OP-GEOMETRIA, FOR0001.POR do TQS V25): na malha regular os candidatos empatam na
+                    # distância entre os nós; o TQS prefere o pilar preso por viga ao solto já preso por faixa e, entre
+                    # eles, o de face mais perto (P7 girado do Piso 1 ao P11, vão livre 5,40 m, não ao P3, 5,48 m, e ao
+                    # P8 preso por viga, não ao P6 preso por faixa, todos a 6,00 m de eixo)
+                    pol0 = poligonos.get(no)
+                    cands.sort(key=lambda c: (c[0], c[3] not in presos_por_viga,
+                                              _distancia_faces(pol0, poligonos.get(c[3])), c[1], c[2]))
+                else:
+                    cands.sort(key=lambda c: c[:3])
                 return cands
 
             def segunda(x0, primeira, cands, fora=()):
@@ -3345,6 +3355,20 @@ def _encontros_de_vigas(ra, rb) -> list[tuple[tuple[float, float], str, str]]:
         if not any(math.dist(e[0], u[0]) <= 1e-3 for u in unicos):
             unicos.append(e)
     return unicos
+
+
+def _distancia_faces(a, b) -> float:
+    """D-2428: menor distância entre os contornos de dois pilares (0 sem contorno)."""
+    if not a or not b or len(a) < 2 or len(b) < 2:
+        return 0.0
+    a = [tuple(map(float, q)) for q in a]
+    b = [tuple(map(float, q)) for q in b]
+    d = math.inf
+    for pontos, pol in ((a, b), (b, a)):
+        for p in pontos:
+            for k in range(len(pol)):
+                d = min(d, pg.distancia_ponto_segmento(p, pol[k], pol[(k + 1) % len(pol)]))
+    return round(d, 6)
 
 
 def _chave_nome(nome: str):

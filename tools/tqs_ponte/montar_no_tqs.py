@@ -243,6 +243,21 @@ def variacoes_fck_pilares(dados: dict) -> tuple[float | None, tuple[tuple[float,
     return grupos[-1][0], tuple((f, ate) for f, ate in grupos[:-1])
 
 
+def redutores_por_piso(dados: dict) -> tuple[tuple[int, float], ...]:
+    """VI.11d3 (D-2450): o redutor de sobrecarga de cada piso do TQS (`Loads.SetLiveLoadReduction`: piso do edifício
+    a partir de zero, a fração reduzida, 0 não reduz e 1 reduz 100 %; manual Programação TQS Python) pelo do pavimento
+    do Estructo, que vale em todas as repetições. Pisos numerados como em `variacoes_fck_pilares` (a planta de baixo é
+    o piso 0, cada repetição um piso). Só os pisos com redução; vazio = o edifício não reduz."""
+    saida, piso = [], -1
+    for p in dados["plantas"]:
+        r = float(p.get("redutor_sobrecarga") or 0.0)
+        for _ in range(max(int(p.get("repeticoes", 1)), 1)):
+            piso += 1
+            if r > 0.0:
+                saida.append((piso, round(r, 4)))
+    return tuple(saida)
+
+
 def trechos_do_pilar(pilar: dict, ordem: list[str]) -> list[dict]:
     """Lances consecutivos com a mesma seção viram um lançamento: {secao, b, h, angulo, centro, plantas}."""
     pos = {n: i for i, n in enumerate(ordem)}
@@ -564,6 +579,8 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                     ed.get("caa_projeto"), tuple(sorted((ed.get("cobrimentos") or {}).items()))))
     if EMPUXO in grelha:
         ops.append(("caso_empuxo", grelha[EMPUXO]))
+    if redutores := redutores_por_piso(dados):
+        ops.append(("redutores", redutores))
     for c in dados.get("casos", ()):
         if c["nome"] not in ("G", "Q"):
             ops.append(("caso", grelha[c["nome"]], c["nome"], _variavel(casos, c["nome"]),
@@ -1019,6 +1036,9 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
                           + (" em contato com o solo" if op[4] else ""))
         elif tipo == "caso_empuxo":
             linhas.append(f"CASO {op[1]} do TQS: EMPU (empuxo), ligado com um caso")
+        elif tipo == "redutores":
+            linhas.append("REDUTORES de sobrecarga por piso (pilares e fundações): "
+                          + ", ".join(f"piso {k} {r:g}" for k, r in op[1]))
         elif tipo == "empuxo":
             linhas.append(f"  {op[1]}: empuxo {'do muro ' if len(op) == 7 else ''}{op[3]} de {op[2]} a {op[1]}, ({op[4][0]:g}; {op[4][1]:g}) → "
                           f"({op[5][0]:g}; {op[5][1]:g}), {op[6][0]:g} → {op[6][1]:g} tf/m² (base → topo)"
@@ -1117,6 +1137,8 @@ class Montador:
                 self._caso(ed, op)
             elif op[0] == "caso_empuxo":
                 self._caso_empuxo(ed, op)
+            elif op[0] == "redutores":
+                self._redutores(ed, op)
             elif op[0] == "pisos_auxiliares":
                 if self.pax_na_api:
                     self._pisos_auxiliares(fp, op)
@@ -1258,6 +1280,17 @@ class Montador:
             raise RuntimeError("o TQS não ligou o caso de empuxo (EMPU)")
         self.log(f"caso EMPU ligado, caso de grelha esperado {op[1]} (D-1175); lido de volta: "
                  f"{cargas.GetLoad(B.PREFIXOEMPU)}")
+
+    def _redutores(self, ed, op: tuple) -> None:
+        """VI.11d3 (D-2450): liga a redução de sobrecargas do edifício (variável inteira «iredacid» = 1 dos dados do
+        edifício, TQSBuild.EDL_V_IREDACID) e grava o redutor de cada piso (`Loads.SetLiveLoadReduction`); lê de volta
+        para o log. O TQS leva a carga reduzida ao caso ACID_R das combinações de pilares e fundações (FLCARRPO.LST)."""
+        ed._SetVarInt(getattr(self.B, "EDL_V_IREDACID", "iredacid"), 1)
+        for piso, r in op[1]:
+            ed.loads.SetLiveLoadReduction(int(piso), float(r))
+        lidos = [(piso, ed.loads.GetLiveLoadReduction(int(piso))) for piso, _ in op[1]]
+        self.log(f"redução de sobrecargas ligada (iredacid {ed._GetVarInt(getattr(self.B, 'EDL_V_IREDACID', 'iredacid'))}); "
+                 f"redutores lidos de volta: {lidos}")
 
     def _analise(self, ed, analise: dict) -> None:
         """Tipos de análise iguais aos do Estructo (rodadas de validação, 29/11/2026): vento NBR 6123 com o Ca de cada
@@ -2269,8 +2302,8 @@ def main(argv=None) -> int:
     m.pax_na_api = args.pax_na_api
     with _vigia(ida.parent) as vigia:        # PB.2b: nenhuma caixa de erro do TQS fica esperando um clique
         m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"], analise_do_pacote(dados),
-                   [op for op in ops if op[0] in ("materiais", "caso", "caso_empuxo", "pisos_auxiliares")])
-        m.modelo([op for op in ops if op[0] not in ("planta", "materiais", "pisos_auxiliares")])
+                   [op for op in ops if op[0] in ("materiais", "caso", "caso_empuxo", "redutores", "pisos_auxiliares")])
+        m.modelo([op for op in ops if op[0] not in ("planta", "materiais", "redutores", "pisos_auxiliares")])
     if vigia.fechadas:
         print(f"{len(vigia.fechadas)} caixa(s) de erro do TQS fechada(s) na montagem; textos em "
               f"{ida.parent / JANELAS}")

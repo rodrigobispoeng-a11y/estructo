@@ -303,7 +303,19 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=Non
             **({"aberturas": aberturas} if aberturas else {}), **({"furos_viga": furos_viga} if furos_viga else {}),
             **({"muros": muros} if muros else {}), **({"cortinas": cortinas} if cortinas else {}),
             **({"empuxos": empuxos} if empuxos else {}),
+            **({"redutor_sobrecarga": r} if (r := _redutor_sobrecarga(edificio, projeto, pav)) else {}),
             **({"niveis_auxiliares": niveis} if (niveis := _niveis_auxiliares(pav)) else {})}
+
+
+def _redutor_sobrecarga(edificio, projeto, pav) -> float:
+    """VI.11d3 (D-2450): a fração reduzida da carga variável do pavimento nos pilares e fundações
+    (`Pavimento.redutor_sobrecarga`, caso «Variável reduzida», D-2079), só quando o Estructo a usa (critério
+    `cargas_reducao_sobrecarga` ligado); 0 = sem redução. No TQS vai a cada piso do pavimento (SetLiveLoadReduction)."""
+    r = getattr(pav, "redutor_sobrecarga", None)
+    if not r or projeto is None:
+        return 0.0
+    from estructo.analitico import sobrecarga_reduzida
+    return round(float(r), 4) if sobrecarga_reduzida.ligado(projeto, edificio) else 0.0
 
 
 def _base_elastica(edificio, projeto, pav, laje, avisos: list[str]) -> list[float] | None:

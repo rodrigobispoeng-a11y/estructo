@@ -1740,6 +1740,83 @@ def _barras_do_capitel(snap, geo, r, outras: dict) -> dict:
     return saida
 
 
+def _larguras_do_resto(projeto, edificio, laje, snap, geo, r, outras: dict) -> dict | None:
+    """D-2421: {barra: largura de carga} das faixas e células da nervurada que levam o resto do total (D-2355, D-2358),
+    com o critério `grelha_resto_nervurada_pela_largura_tqs` (padrão sim, como o TQS). O resto vai a elas proporcional
+    à largura de carga, não uniforme. Medido no FOR0003M.GRE do TQS V26 (modelo de geometria, Piso 1, nervurada Atex
+    610 com capitéis), as cargas em tf/m com 3 casas, cada caso com o seu fator c = resto / Σ (largura · comprimento):
+    - faixa maciça de borda: o b da seção (0,215 e 0,1675: 0,106 e 0,083 tf/m de PP, razão 1,28 = a das larguras);
+    - célula sem fôrma (b = intereixo − bw médio = 0,449) cortada por uma só barra de célula (a outra direção é barra
+      do capitel): o b (0,225 tf/m de PP);
+    - célula cortada pelas duas barras de célula: cada uma tira a metade do quadrado b × b do cruzamento,
+      b − b²/(2·L), com L o comprimento dela na célula, de nervura a nervura ou à face do capitel (0,6095: 0,142; 0,529:
+      0,130 tf/m de PP; razões 0,631 e 0,578 da célula de uma barra, as da fórmula 0,632 e 0,576).
+    Sem o critério ou com uma barra sem o b da seção, None (o resto uniforme, como antes)."""
+    from estructo import criterios as cr
+    from estructo.modelo import formas_nervura as fn
+    if not cr.valor_efetivo("grelha_resto_nervurada_pela_largura_tqs", projeto.criterios, edificio.norma,
+                            edificio=edificio.id, elemento=laje.id).valor:
+        return None
+    n = r.nervura
+    secoes = {x.id: x for x in snap.secoes}
+    celula = {}
+    for d in ("x", "y"):
+        sec = fn.secao_da_nervura(n.forma, d, n.capa)
+        e = n.forma.intereixo_x if d == "x" else n.forma.intereixo_y
+        celula[d] = e - sec.bw_medio if sec is not None else None
+    nos = {x.id: (x.x, x.y) for x in snap.nos}
+    por_id = {b.id: b for b in snap.barras}
+    largura, direcao = {}, {}
+    for bid in outras:
+        b = por_id.get(bid)
+        sec = secoes.get(b.secao_id) if b is not None else None
+        w = float(dict(sec.dimensoes).get("b", 0.0)) if sec is not None else 0.0
+        if not w > 0.0:
+            return None
+        (xa, ya), (xb, yb) = nos[b.no_i], nos[b.no_j]
+        largura[bid] = w
+        direcao[bid] = "x" if abs(xb - xa) >= abs(yb - ya) else "y"
+    celulas = {i for i in outras if celula.get(direcao[i]) and abs(largura[i] - celula[direcao[i]]) < 1e-4}
+    if not celulas:
+        return largura
+    # as barras de célula de uma direção, emendadas nos nós onde não chega nervura, formam o trecho de uma célula
+    nervura_no = set()
+    for b in snap.barras:
+        sec = secoes.get(b.secao_id)
+        if sec is not None and sec.forma == "T_nervura":
+            nervura_no.update((b.no_i, b.no_j))
+    no_celulas: dict = defaultdict(list)
+    for i in sorted(celulas):
+        no_celulas[por_id[i].no_i].append(i)
+        no_celulas[por_id[i].no_j].append(i)
+    grupo = {i: i for i in celulas}
+
+    def raiz(i):
+        while grupo[i] != i:
+            grupo[i] = grupo[grupo[i]]
+            i = grupo[i]
+        return i
+    for no, ids in no_celulas.items():
+        if no in nervura_no:
+            continue
+        for d in ("x", "y"):
+            mesmas = [i for i in ids if direcao[i] == d]
+            for i in mesmas[1:]:
+                grupo[raiz(i)] = raiz(mesmas[0])
+    trechos: dict = defaultdict(list)
+    for i in celulas:
+        trechos[raiz(i)].append(i)
+    for ids in trechos.values():
+        d = direcao[ids[0]]
+        cruzada = any(direcao[k] != d for i in ids for no in (por_id[i].no_i, por_id[i].no_j)
+                      for k in no_celulas[no])
+        comp = sum(outras[i] for i in ids)
+        if cruzada and comp > 0.0:
+            for i in ids:
+                largura[i] = max(largura[i] - largura[i] ** 2 / (2.0 * comp), 0.0)
+    return largura
+
+
 def _nervurada_tqs_aplica(projeto, edificio, laje, r, barras, chave: str) -> bool:
     """A nervurada bidirecional com o critério `chave` ligado (D-2355, D-2358); com capitéis, só com o critério
     `grelha_cargas_nervurada_capitel_tqs` (D-2417)."""
@@ -1790,6 +1867,10 @@ def _cargas_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocor
     if not outras or sum(outras.values()) <= 0.0:
         return None
     fator = _fator_total_nervurada(projeto, edificio, laje)
+    larguras_resto = _larguras_do_resto(projeto, edificio, laje, snap, geo, r, outras)       # D-2421
+    soma_resto = sum(larguras_resto[i] * c for i, c in outras.items()) if larguras_resto else 0.0
+    if not soma_resto > 0.0:
+        larguras_resto = None
     saida = []
     for caso in casos:
         origem = (ct.OrigemAnalitica(laje.id, laje.revisao, "carga", None, ocorrencia, 1,
@@ -1801,8 +1882,12 @@ def _cargas_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocor
         q_resto = resto / sum(outras.values())
         if p * q_resto < 0.0:              # a faixa levaria carga ao contrário: fica a regra geral (D-59)
             return None
+        fator_resto = {i: q_resto for i in outras}
+        if larguras_resto:                 # D-2421: o resto pela largura de carga de cada faixa e célula
+            fator_resto = {i: resto * larguras_resto[i] / soma_resto for i in outras}
         for b in barras:
-            q = p * nervuras[b.id][0] / 2 if b.id in nervuras else p * capitel[b.id] if b.id in capitel else q_resto
+            q = p * nervuras[b.id][0] / 2 if b.id in nervuras else p * capitel[b.id] if b.id in capitel else \
+                fator_resto[b.id]
             saida.append(ct.CargaBarra(ct.id_curto("C", caso, b.id, laje.id, ocorrencia), caso, b.id,
                                        (0.0, 0.0, -q), origem))
     return saida
@@ -1863,10 +1948,15 @@ def _pp_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrenc
     resto = total - sum(q * c for q, c in nervuras.values())
     if not outras or resto <= 0.0 or sum(outras.values()) <= 0.0:
         return None
-    q_resto = resto / sum(outras.values())
+    q_resto = {i: resto / sum(outras.values()) for i in outras}
+    larguras_resto = _larguras_do_resto(projeto, edificio, laje, snap, geo, r, outras)       # D-2421
+    soma_resto = sum(larguras_resto[i] * c for i, c in outras.items()) if larguras_resto else 0.0
+    if soma_resto > 0.0:
+        q_resto = {i: resto * larguras_resto[i] / soma_resto for i in outras}
     origem = (ct.OrigemAnalitica(laje.id, laje.revisao, "carga", None, ocorrencia, 1, MOTIVO["PP"]),)
     return [ct.CargaBarra(ct.id_curto("C", "PP", b.id, laje.id, ocorrencia), "PP", b.id,
-                          (0.0, 0.0, -(nervuras[b.id][0] if b.id in nervuras else q_resto)), origem) for b in barras]
+                          (0.0, 0.0, -(nervuras[b.id][0] if b.id in nervuras else q_resto[b.id])), origem)
+            for b in barras]
 
 
 def _pp_da_viga_pela_secao(projeto, edificio, snap):

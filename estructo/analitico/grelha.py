@@ -104,7 +104,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_nervura_mesa_maxima_intereixo", "grelha_elo_elastico_tqs",
               "grelha_cruzamento_ponta_capitel",
               "grelha_capitel_celula_de_entrada",
-              "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_apoio_alem_do_desenho",
+              "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_trecho_rigido_h_maior", "grelha_apoio_alem_do_desenho",
               "grelha_laje_cruza_viga_no_pilar", "grelha_malha_dentro_do_pilar", "grelha_laje_corta_canto_pilar",
               "grelha_laje_alem_do_eixo_ate_pilar",
               "grelha_excentricidade_trechos",
@@ -4231,6 +4231,14 @@ class _Gerador:
             s0, s1 = zona[0], zona[1]
             face = s1 if s_out > s_no else s0
             _b, h = secao_em(secoes_ao_longo(r), (face + s_out) / 2)
+            if self.p("grelha_trecho_rigido_h_maior") >= 0.5:
+                # VI.11c2q (D-2425, geometria especial, Tipo, V1 no P2 de 0,50: vão 1 com h = 0,40, vão 2 com 0,50): no
+                # pilar em que a viga contínua muda de altura, o trecho rígido dos dois lados sai da MAIOR altura, como
+                # o .GRE do TQS (nó 5,900 = face 5,75 + 0,3 × 0,50; DEPEV 0,10 do RELGER) e o pórtico (D-1973)
+                oposta = s0 if face == s1 else s1
+                fora = oposta - 1e-3 if face == s1 else oposta + 1e-3
+                if 0.0 < fora < pg.comprimento(eixo):
+                    h = max(h, secao_em(secoes_ao_longo(r), fora)[1])
             ext = abs(face - s_no) - fr * h
             if ext <= 1e-3 or ext >= abs(s_out - s_no) - pg.TOL:
                 continue

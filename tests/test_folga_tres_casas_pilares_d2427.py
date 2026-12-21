@@ -9,6 +9,8 @@ Oráculo (cálculo manual, geometria especial, P6 lance 4, Variável do eixo men
 """
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from estructo.tqs import comparar_vigas as cv
@@ -48,3 +50,27 @@ def test_folga_que_nao_basta_fica_fora():
     base = [_comp(0.83, 30.0)]
     cv.com_folga_da_variante(base, [_comp(0.81, 30.0)], "do .GRE com 3 casas", (GRUPO,))
     assert base[0].linhas[0].situacao == cv.FORA
+
+
+def _validar_obra():
+    import importlib.util
+    from pathlib import Path
+    caminho = Path(__file__).resolve().parents[1] / "tools" / "validar_obra.py"
+    spec = importlib.util.spec_from_file_location("validar_obra_d2427", caminho)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_rodada_dos_pilares_so_com_lance_fora():
+    """A 2ª rodada dos pilares só roda com lance fora do julgamento ou da meta apertada (2 %): T 0,74 e E 0,75
+    (1,35 %) não pede; E 0,83 fora (±0,05) pede; E 0,76 dentro de ±0,05 mas 2,7 % > 2 % pede."""
+    vo = _validar_obra()
+    dentro = _comp(0.75, 30.0)
+    dentro.linhas[0] = dataclasses.replace(dentro.linhas[0], situacao=cv.OK)
+    assert not vo._pilares_fora({"Pórtico (VTN)": [dentro]})
+    assert vo._pilares_fora({"Pórtico (VTN)": [_comp(0.83, 30.0)]})
+    ap = _comp(0.76, 30.0)
+    ap.linhas[0] = dataclasses.replace(ap.linhas[0], situacao=cv.OK)
+    assert vo._pilares_fora({"Pórtico (VTN)": [ap]})
+    assert not vo._pilares_fora(None)

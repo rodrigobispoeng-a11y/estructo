@@ -183,6 +183,23 @@ def comparar_lajes(projeto, edificio, r, csv_lajes: str) -> tuple[list, list[str
     return comps, avisos
 
 
+_AREAS_FOLGA_PILARES = (("Pórtico (VTN)", "Esforços verticais (VTN)"), ("Pilares", "Esforços verticais"))
+
+
+def _pilares_fora(areas: dict | None) -> bool:
+    """D-2427: há lance fora nos esforços verticais (pórtico VTN ou listagens de pilares), no julgamento ou na meta
+    apertada do placar (D-2368)? Sem isso a folga não muda nada e a 2ª rodada dos pilares (~10× a das vigas) sobra."""
+    from estructo.tqs import placar as pl
+    from estructo.tqs.comparar_vigas import FORA
+    if not areas:
+        return False
+    sub = {a: areas.get(a) or [] for a, _g in _AREAS_FOLGA_PILARES}
+    if any(ln.situacao == FORA and ln.grupo == g for a, g in _AREAS_FOLGA_PILARES for c in sub[a] for ln in c.linhas):
+        return True
+    _p, fora, fora_ap = pl.calcular_com_apertada(sub)
+    return any(f.linha.startswith(f"{g}:") for f in (*fora, *fora_ap) for _a, g in _AREAS_FOLGA_PILARES)
+
+
 def folga_vigas_tres_casas(pasta_tqs, lido, fck_v, fck_p, projeto, comps_vigas, versao: str,
                            processos: int, areas: dict | None = None) -> list[str]:
     """D-2354 (Eng. Rodrigo, 16/12/2026): as vigas de novo com as cargas da grelha em 3 casas em tf/m, como o TQS grava
@@ -201,7 +218,9 @@ def folga_vigas_tres_casas(pasta_tqs, lido, fck_v, fck_p, projeto, comps_vigas, 
     crits = [c for c in projeto.criterios if c.chave != CRITERIO_TRES_CASAS]   # mesmos ids: mesma semente
     proj = Projeto(obra=Obra("folga 3 casas", autores=["Eng. Rodrigo"]), edificios=[edificio],
                    criterios=[*crits, Criterio(CRITERIO_TRES_CASAS, True, "edifício", edificio.id)])
-    # D-2427: também os pilares, para a folga dos esforços dos lances (pórtico VTN e listagens de pilares)
+    # D-2427: também os pilares, para a folga dos esforços dos lances (pórtico VTN e listagens de pilares), só se
+    # algum lance estiver fora: a folga só muda a situação de linha fora, e os pilares custam ~10× o tempo das vigas
+    areas = areas if _pilares_fora(areas) else None
     r = eg.executar(proj, edificio, (*GRUPOS_VIGAS, "pilares") if areas else GRUPOS_VIGAS, processos=processos)
     variante = []
     for planta in cv.plantas_com_resultados(pasta_tqs):
@@ -222,7 +241,7 @@ def folga_vigas_tres_casas(pasta_tqs, lido, fck_v, fck_p, projeto, comps_vigas, 
         # internos é a sobra de dois vãos quase iguais; o .GRE em 3 casas (L1 0,0267 → 0,027 tf/m, L3 0,0259 → 0,026)
         # desequilibra os vãos e mexe 0,1 kN·m nele. A mesma folga das vigas (D-2354), linha a linha
         outra, _av, _e = comparar(pasta_tqs, edificio, r, versao)
-        for area, grupo in (("Pórtico (VTN)", "Esforços verticais (VTN)"), ("Pilares", "Esforços verticais")):
+        for area, grupo in _AREAS_FOLGA_PILARES:
             if areas.get(area) and outra.get(area):
                 k = cv.com_folga_da_variante(areas[area], outra[area], "do .GRE com 3 casas", (grupo,))
                 saida.append(f"{area}: folga do .GRE com 3 casas em {k} linhas (D-2427)")

@@ -418,6 +418,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2407: FOR0006MSE.GRE do TQS V26, Cobertura do EST-OP-TRANS-5, P18 do "
                       "Ático, RIGID 5766 ao nó 746)", ("escritório", "edifício"), _GLOBAL),
+    # D-2440 (VI.11d2f, 21/12/2026): vigas de transição no Modelo VI ligadas ao nó do superelemento, como o TQS
+    DefinicaoCriterio("portico_vi_transicao_no_do_superelemento",
+                      "Pórtico (Modelo VI): a viga de transição (pilar nascendo no vão ou na ponta) chega ao pilar pelo "
+                      "nó central de outra viga e pela P1 dela; sem outra viga ou no canto em L, a P1 própria em dobro "
+                      "(1 sim; 0 a P1 própria só)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2440: FOR0001.POR e FOR0003MSEE5p01.RSX do TQS V25, Transição do "
+                      "EST-OP-TRANS-5; ligações 5211/5203/5220 em flexão, 5200/5217/5219/5223 sem esforço)",
+                      ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_p1_fator_inercia", "Pórtico: fator da inércia do trecho flexível P1",
                       "Pórtico espacial", 0.75, 0.01, 10.0, "adimensional",
                       "critério de modelo (medido no CT-D1, D-188)", ("escritório", "edifício"), _GLOBAL),
@@ -1559,6 +1568,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_trecho_rigido_h_maior": ("Análise", "Vigas", "Pilares"),
     "portico_vi_laje_pilar_p1": ("Análise", "Lajes", "Pilares"),
     "portico_vi_no_central_da_viga": ("Análise", "Lajes", "Pilares"),
+    "portico_vi_transicao_no_do_superelemento": ("Análise", "Lajes", "Pilares"),
     "portico_vi_nasce_laje_no_mais_perto": ("Análise", "Lajes", "Pilares"),
     "portico_p1_fator_inercia": ("Análise", "Vigas", "Pilares"),
     "portico_p1_fator_torcao": ("Análise", "Vigas", "Pilares"),

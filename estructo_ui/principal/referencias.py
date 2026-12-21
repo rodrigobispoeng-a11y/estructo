@@ -394,6 +394,8 @@ class ReferenciasExternasMixin:
             return
         from estructo_ui.janelas.emissao import JanelaListaEmissao, SubstituirFolhas
         janela = JanelaListaEmissao(self.projeto, e, self)
+        # SF.2: «Atualizar folhas» na lista refaz as desatualizadas sem fechar a lista
+        janela.definir_atualizar_desenhos(lambda ids, e=e: self.atualizar_folhas(e, ids))
         if janela.exec() and janela.alterado():
             self._configurar(SubstituirFolhas(self.projeto, e, janela.folhas, "Alterar lista de emissão"))
         if janela.folha_para_abrir:                    # pedido de 23/11/2026: «Abrir folha» na lista

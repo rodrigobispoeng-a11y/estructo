@@ -1,7 +1,7 @@
 """Barras do pórtico espacial do TQS numa região de um piso, com os esforços de um caso (VI.11d2c, D-2405).
 
 Para comparar barra a barra o pórtico em Modelo VI (vigas, lajes e RIGID) do TQS com o do Estructo junto de um pilar:
-lista as barras com as duas pontas na caixa (x, y) e na cota (± 0,6 m), com os nós, o tipo do _BAR.LST e
+lista as barras com as duas pontas na caixa (x, y) e na cota (± 0,6 m; DZ=… muda a faixa, para pegar os lances de pilar), com os nós, o tipo do _BAR.LST e
 (N, Vy, Vz, T, My, Mz) das duas pontas em tf e tf·m, nos eixos locais do TQS (`estructo.tqs.portico_rsx`).
 Sem argumento de caso, só lista os títulos dos casos.
 
@@ -37,7 +37,7 @@ def main(argv: list[str]) -> None:
 
     def dentro(n):
         x, y, z = por.nos[n]
-        return x0 <= x <= x1 and y0 <= y <= y1 and abs(z - cota) <= 0.6
+        return x0 <= x <= x1 and y0 <= y <= y1 and abs(z - cota) <= float(os.environ.get("DZ", "0.6"))
 
     for b, (ni, nj) in sorted(por.barras.items()):
         if not (dentro(ni) and dentro(nj)):

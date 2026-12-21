@@ -2,7 +2,7 @@
 
 Par do `portico_tqs_regiao.py` (TQS): no modelo de transição da obra-padrão (`tools/obra_padrao_trans_tqs.py`, sem
 passar pelo TQS), resolve o pórtico como o processamento global (`pilares_do_modelo.portico_resolvido`, VTN quando
-houver) e lista as barras com as duas pontas na caixa (x, y) e na cota (± 0,6 m): tipo, motivo, nós e as 12 forças
+houver) e lista as barras com as duas pontas na caixa (x, y) e na cota (± 0,6 m; DZ=… muda a faixa, para pegar os lances de pilar): tipo, motivo, nós e as 12 forças
 locais das pontas (kN, kN·m), e os deslocamentos dos nós (mm, mrad). Elos rígidos aparecem sem esforço.
 
 Uso (na pasta do repositório; QT_QPA_PLATFORM=offscreen):
@@ -55,7 +55,7 @@ def main(argv: list[str]) -> None:
 
     def dentro(n):
         p = snap.no(n)
-        return x0 <= p.x <= x1 and y0 <= p.y <= y1 and abs(p.z - cota) <= 0.6
+        return x0 <= p.x <= x1 and y0 <= p.y <= y1 and abs(p.z - cota) <= float(os.environ.get("DZ", "0.6"))
 
     vistos = set()
     for b in sorted(snap.barras, key=lambda b: (b.tipo, b.id)):

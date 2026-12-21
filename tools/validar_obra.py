@@ -184,11 +184,12 @@ def comparar_lajes(projeto, edificio, r, csv_lajes: str) -> tuple[list, list[str
 
 
 def folga_vigas_tres_casas(pasta_tqs, lido, fck_v, fck_p, projeto, comps_vigas, versao: str,
-                           processos: int) -> list[str]:
+                           processos: int, areas: dict | None = None) -> list[str]:
     """D-2354 (Eng. Rodrigo, 16/12/2026): as vigas de novo com as cargas da grelha em 3 casas em tf/m, como o TQS grava
     o .GRE (`grelha_cargas_tres_casas_tqs`); |E(3 casas) − E| de cada linha de esforço e reação vira folga
     (`comparar_vigas.com_folga_da_variante`). Edifício importado de novo (mesmos ids), critérios da rodada + o das 3
-    casas; só os passos das vigas."""
+    casas; só os passos das vigas e, com `areas` (D-2427), os dos pilares, para a mesma folga nos esforços dos lances
+    («Pórtico (VTN)» e «Pilares»)."""
     from estructo import execucao_global as eg
     from estructo.modelo import Criterio, Obra, Projeto
     from estructo.tqs import comparar_vigas as cv
@@ -200,7 +201,8 @@ def folga_vigas_tres_casas(pasta_tqs, lido, fck_v, fck_p, projeto, comps_vigas, 
     crits = [c for c in projeto.criterios if c.chave != CRITERIO_TRES_CASAS]   # mesmos ids: mesma semente
     proj = Projeto(obra=Obra("folga 3 casas", autores=["Eng. Rodrigo"]), edificios=[edificio],
                    criterios=[*crits, Criterio(CRITERIO_TRES_CASAS, True, "edifício", edificio.id)])
-    r = eg.executar(proj, edificio, GRUPOS_VIGAS, processos=processos)
+    # D-2427: também os pilares, para a folga dos esforços dos lances (pórtico VTN e listagens de pilares)
+    r = eg.executar(proj, edificio, (*GRUPOS_VIGAS, "pilares") if areas else GRUPOS_VIGAS, processos=processos)
     variante = []
     for planta in cv.plantas_com_resultados(pasta_tqs):
         pav = _pavimento(edificio, planta)
@@ -214,7 +216,17 @@ def folga_vigas_tres_casas(pasta_tqs, lido, fck_v, fck_p, projeto, comps_vigas, 
             c.nome = f"{planta} · {c.nome}"
         variante += comps
     n = cv.com_folga_da_variante(comps_vigas, variante, "do .GRE com 3 casas")
-    return [f"Vigas: folga do .GRE com 3 casas em {n} linhas (D-2354)"]
+    saida = [f"Vigas: folga do .GRE com 3 casas em {n} linhas (D-2354)"]
+    if areas and getattr(r, "pilares", None) is not None:
+        # D-2427 (VI.11c2s, geometria especial, P6 lances 2 e 4 e P8 lance 3): o momento do eixo menor dos pilares
+        # internos é a sobra de dois vãos quase iguais; o .GRE em 3 casas (L1 0,0267 → 0,027 tf/m, L3 0,0259 → 0,026)
+        # desequilibra os vãos e mexe 0,1 kN·m nele. A mesma folga das vigas (D-2354), linha a linha
+        outra, _av, _e = comparar(pasta_tqs, edificio, r, versao)
+        for area, grupo in (("Pórtico (VTN)", "Esforços verticais (VTN)"), ("Pilares", "Esforços verticais")):
+            if areas.get(area) and outra.get(area):
+                k = cv.com_folga_da_variante(areas[area], outra[area], "do .GRE com 3 casas", (grupo,))
+                saida.append(f"{area}: folga do .GRE com 3 casas em {k} linhas (D-2427)")
+    return saida
 
 
 def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, processos: int = 0,
@@ -278,9 +290,9 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
     areas, avisos, estab = comparar(pasta_tqs, edificio, r, versao)
     tempos["comparar"] = time.perf_counter() - t
     if folga_tres_casas and not any(c.chave == CRITERIO_TRES_CASAS and c.valor for c in projeto.criterios):
-        _log("vigas com o .GRE em 3 casas, para a folga (D-2354)")
+        _log("vigas e pilares com o .GRE em 3 casas, para a folga (D-2354, D-2427)")
         t = time.perf_counter()
-        avisos += folga_vigas_tres_casas(pasta_tqs, lido, fck_v, fck_p, projeto, areas["Vigas"], versao, n)
+        avisos += folga_vigas_tres_casas(pasta_tqs, lido, fck_v, fck_p, projeto, areas["Vigas"], versao, n, areas)
         tempos["folga 3 casas"] = time.perf_counter() - t
     t = time.perf_counter()
     if lajes_tqs:

@@ -397,6 +397,20 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (medido no superelemento do TQS V22, D-1972; ligado por padrão pelo Eng. "
                       "Rodrigo em 11/12/2026, D-1975)", ("escritório", "edifício"),
                       _GLOBAL),
+    # D-2406 (VI.11d2d, 20/12/2026): no Modelo VI a viga tem nó próprio no centro do pilar, como o superelemento do TQS
+    DefinicaoCriterio("portico_vi_no_central_da_viga",
+                      "Pórtico (Modelo VI): a face da laje que segue do eixo da viga até o pilar girado liga ao nó da "
+                      "viga no centro do pilar, que vai ao pilar pela ligação P1 (1 sim; 0 à viga além da P1)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2406: FOR0006MSE.GRE do TQS V26, Cobertura do EST-OP-TRANS-5, nó 1503 "
+                      "da V5 no P8, RIGID 33/34/2991 e ligação 5728)", ("escritório", "edifício"), _GLOBAL),
+    # D-2407 (VI.11d2d, 20/12/2026): pé do pilar que nasce em laje sem malha pela seção, como o superelemento do TQS
+    DefinicaoCriterio("portico_vi_nasce_laje_no_mais_perto",
+                      "Pórtico (Modelo VI): o pé do pilar que nasce em laje sem linha da malha pela seção liga só ao nó "
+                      "de laje mais perto (1 sim; 0 aos nós do anel até 5 cm além, D-1411)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2407: FOR0006MSE.GRE do TQS V26, Cobertura do EST-OP-TRANS-5, P18 do "
+                      "Ático, RIGID 5766 ao nó 746)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_p1_fator_inercia", "Pórtico: fator da inércia do trecho flexível P1",
                       "Pórtico espacial", 0.75, 0.01, 10.0, "adimensional",
                       "critério de modelo (medido no CT-D1, D-188)", ("escritório", "edifício"), _GLOBAL),
@@ -1435,6 +1449,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_p1_comprimento": ("Análise", "Vigas", "Pilares"),
     "portico_trecho_rigido_h_maior": ("Análise", "Vigas", "Pilares"),
     "portico_vi_laje_pilar_p1": ("Análise", "Lajes", "Pilares"),
+    "portico_vi_no_central_da_viga": ("Análise", "Lajes", "Pilares"),
+    "portico_vi_nasce_laje_no_mais_perto": ("Análise", "Lajes", "Pilares"),
     "portico_p1_fator_inercia": ("Análise", "Vigas", "Pilares"),
     "portico_p1_fator_torcao": ("Análise", "Vigas", "Pilares"),
     "portico_inercia_do_trecho": ("Análise", "Vigas"),

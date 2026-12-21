@@ -3,6 +3,7 @@ Fases: comando (chamada), eventos (processEvents logo depois), quadro (repaint d
 bloqueio da linha da interface nos `pos` ms seguintes; «1o quadro» = fim da 1ª pintura. Sem perfilador. SO="apagar viga,grip" filtra as séries.
 VIGA=<nome> escolhe a viga das séries de viga; ESTICAR=1 faz o grip esticar 5 cm na mesma reta (IU.F118);
 CRON="modulo:funcao,modulo:Classe.metodo" soma o tempo de cada uma até o 1º quadro («1a») e com o depois («tudo»).
+RENDER3D=1 (3d): o «3D desenhar» por partes, os Render por comando e quem pediu cada quadro (<saida>.quem3d.txt).
 CRU=1: cada amostra da série. SEM_MINIATURA=1: a miniatura da planta nunca anda; MINIATURA=1: pedida antes de cada série; QUEM=1: quem trava o «depois»; ENTRADA=0: comando sem aviso de entrada.
 Uso: medir_modelador.py <raiz> <obra.estr> <saida.json> <planta|3d> <pav1,pav2,...|-> [n]"""
 import sys, time, os, json
@@ -218,6 +219,7 @@ if os.environ.get("REFEITOS") == "1":
     _VP._etapa2_desenhar = _e2
     import collections
 T3 = {}
+QUEM_3D = {}
 # CPU=1: o CRON conta o tempo de CPU da linha (time.thread_time) em vez do relógio; a nuvem oscila ±10 ms no relógio e
 # esconde ganhos de poucos ms (IU.F121)
 _RELOGIO = time.thread_time if os.environ.get("CPU") == "1" else time.perf_counter
@@ -237,6 +239,44 @@ if ARR == "3d":
     _cron(Vista3D, "aplicar", "3D aplicar")
     _cron(RendererVTK, "_montar", "3D montar")
     _cron(RendererVTK, "colher_malhas", "3D colher")
+    # RENDER3D=1: o «3D desenhar» por partes (lotes, nervuras, faixa de recorte da câmera, Render e a espera da placa
+    # pelo WaitForCompletion), e os atores na cena (21/12/2026, corte do desenho do 3D)
+    if os.environ.get("RENDER3D") == "1":
+        def _desenhar_partes(self):
+            def _p(rot, f):
+                t = _RELOGIO()
+                try:
+                    return f()
+                finally:
+                    T3["3D · " + rot] = T3.get("3D · " + rot, 0) + (_RELOGIO() - t) * 1000
+            _p("atualizar", self.atualizar)
+            _p("nervuras", self.atualizar_nervuras)
+            if self.janela is not None:
+                _p("faixa da câmera", self.ren.ResetCameraClippingRange)
+                _p("Render", self.janela.Render)
+                T3["3D · Render (vezes, não ms)"] = T3.get("3D · Render (vezes, não ms)", 0) + 1
+                if PERFIL_LIGADO[0]:      # quem pediu cada quadro (as 4 funções de cima, sem as do roteiro)
+                    import traceback
+                    k = " < ".join(f"{q.name}" for q in traceback.extract_stack()[-7:-2][::-1])
+                    QUEM_3D[k] = QUEM_3D.get(k, 0) + 1
+                _p("espera da placa", self.janela.WaitForCompletion)
+                self._desenhou = True
+            a = self.ren.GetActors(); a.InitTraversal(); vis = 0
+            for _ in range(a.GetNumberOfItems()):
+                vis += bool(a.GetNextActor().GetVisibility())
+            T3["3D · atores visíveis (conta, não ms)"] = vis
+        RendererVTK.desenhar = _desenhar_partes
+        _orig_vd = Vista3D.desenhar
+        def _vd(self):     # quem pede o quadro (o pedido que agendou o Render)
+            antes = self._quadro_pendente
+            r = _orig_vd(self)
+            if PERFIL_LIGADO[0] and not antes and self._quadro_pendente:
+                import traceback
+                k = "PEDIDO " + " < ".join(f"{q.name}" for q in traceback.extract_stack()[-8:-1][::-1])
+                QUEM_3D[k] = QUEM_3D.get(k, 0) + 1
+            return r
+        Vista3D.desenhar = _vd
+        _cron(RendererVTK, "desenhar", "3D desenhar (soma das partes)")
 # CRON="estructo.planta:_vigas_da_planta_guardadas,estructo_ui.planta.vista:VistaPlanta._etapa2_desenhar": tempo
 # somado de cada função na série, até o 1º quadro («1a») e com o depois («tudo») (IU.F118)
 for _alvo in filter(None, os.environ.get("CRON", "").split(",")):
@@ -590,6 +630,10 @@ if outros:
                                                "depois P95": pq(S["depois"], 95), "depois máx": round(max(S["depois"])), "pior": S["nomes"][S["total"].index(max(S["total"]))], "pior depois": S["nomes"][S["depois"].index(max(S["depois"]))]}
     print("1ª visita demais", R["trocar pavimento, 1ª visita, demais"], flush=True)
 gravar()
+if QUEM_3D:
+    with open(SAIDA + ".quem3d.txt", "w") as _f:
+        for _k, _v in sorted(QUEM_3D.items(), key=lambda kv: -kv[1]):
+            _f.write(f"{_v:6d}  {_k}\n")
 if PASSOS:
     _soma = sum(PASSOS.values()) or 1.0
     with open(SAIDA + ".passos.txt", "w") as _f:

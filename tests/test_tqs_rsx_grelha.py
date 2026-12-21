@@ -182,4 +182,6 @@ def test_gre_de_6_graus_com_maximos_no_topo_e_unidades_em_gerais():
     assert g.unidades == ("TF", "M")
     assert g.apoios == [1, 3]
     assert g.nos[2] == (0.35, 12.0) and g.barras[2].no_i == 2 and g.barras[2].no_f == 3
+    # a seção é a 5.ª coluna no .GRE de 6 graus (D-2406: «5728 1503 3280 2 14 1 000000» do FOR0006MSE.GRE)
+    assert (g.barras[1].secao, g.barras[2].secao) == (3, 1)
     assert g.casos == ["NC1 Todas permanentes e acidentais dos pavimentos", "CB1 ELU1/PERM/PP+PERM"]

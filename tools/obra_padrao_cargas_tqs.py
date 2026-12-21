@@ -9,7 +9,8 @@ ao TQS:
   do notebook aceita com as outras plantas: 20 pavimentos acima da fundação; em três plantas Tipo 1/2/3 para os pilares
   afinarem) e Cobertura; pé-direito de 3,00 m. Modelo IV.
 - EMPUXO NO SUBSOLO (carga de empuxo solta, `CargaEmpuxo`, EMP.1/EMP.2): do topo da Fundação ao Térreo (6 m de terra)
-  nas faces y = 0, x = 0 e x = 24, sobre o eixo das vigas de borda (os pilares da face ficam a menos de 1 m da linha);
+  nas faces y = 0, x = 0 e x = 24, 25 cm para fora do eixo das vigas de borda (os pilares da face ficam a menos de 1 m
+  da linha; sobre o eixo, o FXEXTME do TQS para);
   a face y = 12 fica livre (rampa), para o empuxo da face y = 0 não se equilibrar dentro do prédio e descer ao pórtico.
   Repouso com K0 = 0,5 e solo de 18 kN/m³: 0 no Térreo e 54 kN/m² na Fundação; sobrecarga de 10 kN/m² no aterro →
   5 kN/m² constante na parte acidental.
@@ -52,8 +53,13 @@ CARGAS = {"Subsolo": (0.10, 0.30), "Térreo": (0.15, 0.30), "Tipo": (0.10, 0.15)
 ESPESSURA = {"Subsolo": 0.15, "Térreo": 0.15, "Tipo": 0.12, "Cobertura": 0.12}
 # empuxo em repouso (kN/m²): K0·γ·z na base da terra (6 m) e K0·sobrecarga no aterro, constante
 K0, GAMA_SOLO, SOBRECARGA_ATERRO = 0.5, 18.0, 10.0
-# faces com terra, no sentido em que o aterro fica à ESQUERDA (o da carga de empuxo, EMP.1): y = 0, x = 0 e x = 24
-FACES_EMPUXO = (((24.0, 0.0), (0.0, 0.0)), ((0.0, 0.0), (0.0, 12.0)), ((24.0, 12.0), (24.0, 0.0)))
+# faces com terra, no sentido em que o aterro fica à ESQUERDA (o da carga de empuxo, EMP.1): y = 0, x = 0 e x = 24,
+# 25 cm para fora do eixo das vigas de borda, como o exemplo TSTMODEL1.PY do TQS: com a linha sobre o eixo da viga e
+# pelos centros dos pilares, o FXEXTME do TQS V25 parou no Térreo (EST-OP-CARGAS-16, 21/12/2026; como nas variantes
+# EST-PB7A–D da D-1175)
+AFASTAMENTO = 0.25                            # m
+FACES_EMPUXO = (((24.0, -AFASTAMENTO), (0.0, -AFASTAMENTO)), ((-AFASTAMENTO, 0.0), (-AFASTAMENTO, 12.0)),
+                ((24.0 + AFASTAMENTO, 12.0), (24.0 + AFASTAMENTO, 0.0)))
 V0_FORTE = 45.0                               # m/s
 
 

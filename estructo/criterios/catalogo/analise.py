@@ -1150,6 +1150,16 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", True, 0.0, 0.0, "adimensional",
                       "critério de modelo (D-2332; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
                       tipo="sim/não"),
+    # VI.11c2f (D-2412, 20/12/2026): com o fator único da D-2332 as vigotas da L1/L2 do Piso 2 da obra-padrão levam 1,2 %
+    # menos que a sonda do TQS V25 (D-2361: vigota 1,0411 e 1,0422 · p·b); bordas a 1,01·p·b e vigotas com o resto de
+    # 1,01·p·A dão 1,0419 e 1,0443
+    DefinicaoCriterio("cargas_trelicada_bordas_tqs",
+                      "Carga da laje treliçada na grelha: faixas, nervuras de borda e travamentos com 1,01 × p × b e as "
+                      "vigotas com o resto de 1,01 × p × área da laje (sim, como a sonda do TQS; não, o fator único "
+                      "da laje em todas as barras)",
+                      "Modelo de grelha", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2412; sonda da D-2361 no TQS V25)", ("escritório", "edifício"), _GRELHA,
+                      tipo="sim/não"),
     # VI.11z21 (D-2353, 16/12/2026): o TQS V26 grava as cargas distribuídas da grelha no FOR*M.GRE com 3 casas em tf/m,
     # por barra e por caso, e resolve com esses números (obra-padrão, Tipo: Σ do caso 1 153,185 tf × soma dos casos 2 a 4
     # 152,756 tf). Desligado: na obra-padrão (placar 53) fecha reações e esforços das vigas, mas os momentos de pilar
@@ -1190,6 +1200,16 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2369: FOR0003M.GRE do TQS V25, Piso 1 do modelo-padrão de geometria "
                       "especial, nervura x = 6,257 no canto do P2 girado: RIGID 1015 e 1016 ao centro, ponta 1029)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2405 (VI.11d2c, 20/12/2026): a linha da laje passa do eixo da viga até a face do pilar girado em que a face
+    # oposta da viga está
+    DefinicaoCriterio("grelha_laje_alem_do_eixo_ate_pilar",
+                      "Grelha: a linha da laje que chega ao eixo da viga segue, do outro lado do eixo, até a face do "
+                      "pilar em que a face oposta da viga está (pilar girado), e dali por barra rígida ao apoio do "
+                      "pilar, como o TQS (1 sim, 0 não)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2405: FOR0006M.GRE do TQS V26.8.42, Cobertura do EST-OP-TRANS-5, linha "
+                      "x = 12,25 da V5 à face do P8 a 45°, barras 2995, 2993, 2994 e RIGID 2991)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-2125 (VI.10b3h8, 12/12/2026): a malha da laje continua dentro do pilar, como o .GRE do TQS V26 da OBRA-8;
     # ligado por padrão com a D-2124 desde a D-2367 (Eng. Rodrigo, 20/12/2026: também no TQS V25, modelo de geometria)
@@ -1363,6 +1383,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "cargas_viga_sem_carga_no_rigido": ("Análise", "Vigas"),
     "cargas_laje_pela_malha": ("Análise", "Lajes"),
     "cargas_trelicada_pela_malha": ("Análise", "Lajes"),
+    "cargas_trelicada_bordas_tqs": ("Análise", "Lajes"),
     "grelha_carga_laje_area_sem_pilares": ("Análise", "Lajes"),
     "grelha_cargas_tres_casas_tqs": ("Análise", "Lajes"),
     "cargas_viga_pp_pela_secao": ("Análise", "Vigas"),
@@ -1543,6 +1564,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_mola_secao_varia_tqs": ("Análise", "Lajes", "Vigas", "Pilares"),
     "grelha_nervura_ate_a_face": ("Análise", "Lajes"),
     "grelha_laje_corta_canto_pilar": ("Análise", "Lajes"),
+    "grelha_laje_alem_do_eixo_ate_pilar": ("Análise", "Lajes"),
     "grelha_trecho_rigido_vigas": ("Análise", "Vigas"),
     "grelha_excentricidade_trechos": ("Análise", "Vigas"),
     "grelha_trecho_rigido_fracao_h": ("Análise", "Vigas"),

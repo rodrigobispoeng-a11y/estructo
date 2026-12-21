@@ -51,3 +51,22 @@ diferentes (quantidades), lacunas na numeração das barras e número de casos d
   barras ligadas: diferença máxima 0,00005 (meia unidade da 4.ª casa). A listagem só imprime de 1006 a 1046 nós por
   caso (ids até 1054) dos 1791; os demais não têm texto para conferir.
 - Não conferidos: a grelha não linear e o pórtico.
+
+## Variante de 6 graus por nó (TQS V26.8.42, modelo VI; D-2404, 20/12/2026)
+
+Achada na Cobertura do EST-OP-TRANS-5 (FOR0006M.RSX, 26 904 060 bytes; lida só no notebook, sem cópia no repositório).
+
+- Cabeçalho: índice 5 = 0 (1 no formato de 3 graus); bytes por nó/barra/apoio = 48/96/48; os índices 11 a 13 seguem
+  sendo os tamanhos dos blocos (3272 × 48, 5709 × 96, 60 × 48); 38 casos = 12 CASO + 26 COMBIN do .GRE.
+- Nó: 6 doubles (dx, dy, dz, rx, ry, rz). Barra: 12 doubles, (Fx, Fy, Fz, Mx, My, Mz) da ponta i e da f, no sistema da
+  barra. Apoio: 6 doubles (Fx, Fy, Fz, Mx, My, Mz), na ordem das RESTRICOES.
+- Ordem conferida no arquivo inteiro: Fx_i = −Fx_f, Fy_i = −Fy_f e Mx_i = −Mx_f exatos; My_i + My_f + Fz_i·L = 0 e
+  Mz_i + Mz_f − Fy_i·L = 0 nas barras sem carga (resíduo ≤ 3,4e−6 tf·m; no caso de vento, todas as 5709); o apoio 1 é
+  igual às 6 primeiras posições da barra que nasce nele; soma vertical dos apoios PP + Perm. + Acid. = 186,2 tf contra
+  186,6 no caso 1.
+- O formato de 3 graus é o subconjunto {Mx, My, Fz}: nó (rx, ry, dz) = posições 3, 4, 2; barra = 3, 4, 2, 9, 10, 8;
+  apoio = 3, 4, 2. O sinal segue o do formato de 3 graus pela igualdade apoio = ponta i da barra (força de extremidade
+  nos dois); falta só a conferência contra uma listagem de texto da grelha de 6 graus.
+- .GRE: a 1.ª linha é «MAXIMOS …» e a 2.ª «ESPAC»; não há linha «GRELHA»; as unidades vêm em «GERAIS <casos> 0 TF M *»,
+  depois das RESTRICOES; a restrição traz o nó colado às letras («  965EEEEEE»), 6 molas e, em alguns apoios, 3 campos a
+  mais (ângulo?).

@@ -1,4 +1,4 @@
-# 21/12/2026 — SF.2 «Atualizar folhas» na lista de emissão
+## 21/12/2026 — SF.2 «Atualizar folhas» na lista de emissão
 
 - Item: SF.2 (fila do SF.1, `docs/roadmap/43-sf.md`).
 - O que mudou: botão «Atualizar folhas» na lista de emissão (`JanelaListaEmissao.atualizar_folhas_desatualizadas`),

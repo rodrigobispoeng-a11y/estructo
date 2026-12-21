@@ -269,6 +269,20 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional",
                       "15.6 (ℓ entre os eixos dos elementos que vinculam o pilar); D-1841", _TODOS,
                       ("dimensionamento de pilares",), tipo="sim/não"),
+    # VI.11c2x (21/12/2026, D-2432): no ℓ por direção, com viga na direção a laje do nível não entra (o TQS grava uma
+    # viga de travamento por direção, HVx/HVy; a espessura da laje só sem viga); não = o mais alto entre viga e laje
+    DefinicaoCriterio("pilares_le_viga_antes_da_laje",
+                      "Pilares: ℓe por direção pelo eixo da viga (a laje só trava a direção sem viga)",
+                      "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional",
+                      "15.6 (ℓ entre os eixos dos elementos que vinculam o pilar); INICIA.LST do TQS (D-2432)", _TODOS,
+                      ("dimensionamento de pilares",), tipo="sim/não"),
+    # VI.11c2x (21/12/2026, D-2433): um Nd por combinação no lance inteiro, o da base (o TQS Pilar: «FICt» do PARTEPL =
+    # FZ da base × γf no topo, no meio e na base); não = o N de cada seção (topo com o do topo)
+    DefinicaoCriterio("pilares_n_da_base_no_lance",
+                      "Pilares: um só Nd por combinação no lance, o da base (sim, como o TQS; não, o N de cada seção)",
+                      "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional",
+                      "PARTEPL.LST do TQS Pilar (D-2433); a norma pede o N de cada seção", _TODOS,
+                      ("dimensionamento de pilares",), tipo="sim/não"),
     # D-1842: φ(t∞, t0) da 15.8.4 (Tabela 8.1) para os lances com λ > 90; 2,5 = C20 a C45, umidade 55 %, 2Ac/u = 20 cm,
     # t0 = 30 dias (HIPÓTESE CONSERVADORA para ambiente interno)
     DefinicaoCriterio("pilares_coeficiente_fluencia",
@@ -439,6 +453,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "pilares_fim_no_topo": ("Pilares",),
     "pilares_unir_lances_sem_travamento": ("Pilares",),
     "pilares_le_por_direcao": ("Pilares",),
+    "pilares_le_viga_antes_da_laje": ("Pilares",),                                   # D-2432
+    "pilares_n_da_base_no_lance": ("Pilares",),                                      # D-2433
     "pilares_coeficiente_fluencia": ("Pilares",),
     "pilares_le_direcao_esbelta": ("Pilares",),
     "pilares_segunda_ordem_1_10_fcd": ("Pilares",),

@@ -99,6 +99,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_cruzamento_junto_face_todo_pilar", "grelha_cruzamento_na_ponta_do_pilar",
               "grelha_cruzamento_face_planta_nervurada", "grelha_cruzamento_ponta_nervurada",
               "grelha_nervurada_celula_borda_sem_linha", "grelha_nervura_mesa_minima_intereixo",
+              "grelha_nervura_mesa_maxima_intereixo",
               "grelha_capitel_celula_de_entrada",
               "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_apoio_alem_do_desenho",
               "grelha_laje_cruza_viga_no_pilar", "grelha_malha_dentro_do_pilar", "grelha_laje_corta_canto_pilar",
@@ -2348,6 +2349,15 @@ class _Gerador:
             # nervura com largura tributária menor que o intereixo (linha da face de pilar ou de outra peça ao lado)
             # segue com a T do intereixo inteira, como as 1162 barras da seção 7 do .GRE; a mesa mais larga junto da
             # faixa de borda (D-2358, L9) fica, e a linha fora do eixo das nervuras segue escalada
+            e, o = nv["intereixo"].get(direcao, 0.0), nv["origem"].get(direcao, 0.0)
+            c = m[1] if direcao == "x" else m[0]
+            if e > 0.0 and abs((c - o) / e - round((c - o) / e)) < 1e-6 and not self._ao_longo_de_viga(m, direcao):
+                largura = s.largura_mesa
+        elif largura > s.largura_mesa + 1e-6 and self.p("grelha_nervura_mesa_maxima_intereixo") >= 0.5:
+            # D-2418 (21/12/2026, .GRE do TQS V25: Piso 1 do modelo de geometria, FOR0003M, e Piso 2 da obra-padrão,
+            # FOR0004M, L9): a barra NO EIXO de uma nervura com largura tributária MAIOR que o intereixo (junto da faixa
+            # maciça de borda ou de um pilar sem linha entre os dois) também é a T do intereixo, como todas as barras de
+            # nervura dos dois .GRE (seções 7 e 24, mesa 0,61); a sobra da largura não entra na rigidez
             e, o = nv["intereixo"].get(direcao, 0.0), nv["origem"].get(direcao, 0.0)
             c = m[1] if direcao == "x" else m[0]
             if e > 0.0 and abs((c - o) / e - round((c - o) / e)) < 1e-6 and not self._ao_longo_de_viga(m, direcao):

@@ -83,6 +83,12 @@ CAPACIDADES: dict[str, tuple[str, str]] = {
 }
 
 
+def elo_elastico(b) -> bool:
+    """D-2419: o elo rígido com seção e material é a barra RIGID do TQS (10·E, seção 1 × 1 m): entra como elemento
+    elástico, não como corpo rígido (a grelha com `grelha_elo_elastico_tqs`). Os outros módulos seguem vendo o elo."""
+    return b.tipo == "elo_rigido" and bool(b.secao_id) and bool(b.material_id)
+
+
 class Bloqueado(Exception):
     """O snapshot pede algo que o solver ainda não resolve (ou está bloqueado pelo gerador)."""
 
@@ -266,7 +272,7 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
     for b in snap.barras:
         def elemento() -> str:
             return b.origem[0].elemento_id if b.origem else ""
-        if b.tipo == "elo_rigido":
+        if b.tipo == "elo_rigido" and not elo_elastico(b):
             if any(b.liberacoes_i) or any(b.liberacoes_j) or b.offset_i or b.offset_j \
                     or b.id in com_carga:
                 erros.append(_erro("S2-ELO", f"barra {b.id}: {CAPACIDADES['elo_com_liberacao_offset_ou_carga'][1]}",
@@ -456,7 +462,7 @@ def _ligacoes(snap: ct.AnalysisSnapshot) -> tuple[list[tuple[str, str, tuple[boo
         return a
 
     for b in snap.barras:
-        if b.tipo == "elo_rigido":
+        if b.tipo == "elo_rigido" and not elo_elastico(b):
             for n in (b.no_i, b.no_j):
                 pai.setdefault(n, n)
             ra, rb = raiz(b.no_i), raiz(b.no_j)
@@ -888,7 +894,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str, registro: dict 
     # cada importação). A ordem decide quem cria a ligação P1 do apoio intermediário (S.13d2: o nó próprio da viga fica
     # do lado da barra que chega primeiro, com a mola e a seção dela); pela ordem dos ids, a mesma obra mudava de
     # resultado de uma rodada para outra
-    barras = sorted((b for b in snap.barras if b.tipo != "elo_rigido"),      # o elo vira ligação, não elemento
+    barras = sorted((b for b in snap.barras if b.tipo != "elo_rigido" or elo_elastico(b)),  # o elo vira ligação
                     key=lambda b: _ordem_geometrica(b, pontos, indice, offsets))
     ligacoes_p1: dict = {}           # S.13d2: (nó do pilar, viga, ocorrência) → (nó da viga, L, eixo, braço D-1550)
     # D-1970: vigas diferentes alinhadas dos dois lados do pilar, no mesmo ponto, dividem a ligação P1 (como a viga
@@ -1261,7 +1267,7 @@ class ResolucaoComTrocas:
             return _resolver_montado(sk, "", self.caso, m, self.metodo, dados=self._dados, parcial=parcial,
                                      guardadas=self._guardadas)
         m = self._m
-        mudadas = [b for b in barras if b.tipo != "elo_rigido" and b is not self._usadas[b.id]
+        mudadas = [b for b in barras if (b.tipo != "elo_rigido" or elo_elastico(b)) and b is not self._usadas[b.id]
                    and b.modificadores != self._usadas[b.id].modificadores]
         for b in mudadas:
             s = self._secoes[b.secao_id]

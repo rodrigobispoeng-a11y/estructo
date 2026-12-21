@@ -181,6 +181,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "pilar", "Sapatas", True, 0.0, 0.0, "adimensional",
                       "critério de projeto do TQS (DIMSAP.LST); CEB-70 (S1 a 0,15·ap); D-2366", _B_ESC,
                       ("dimensionamento de sapatas",), tipo="sim/não"),
+    # VI.11c2v (21/12/2026, D-2430): fck e fyk de classe lidos em kgf/cm² como o TQS (C30 = 300 kgf/cm² = 29,42 MPa,
+    # CA-50 = 490,3 MPa), como nas vigas (D-2429): o Prin. do BLOCO.LST fica 2,1–2,7 % acima do Estructo com 30/500 e o
+    # limite da compressão diagonal do DIMSAP.LST é 0,27·αv2·fcd com fcd = 300/1,4 kgf/cm² (50,91 kgf/cm²)
+    DefinicaoCriterio("fundacoes_materiais_kgf_tqs", "Fundações: fck e fyk do cálculo de sapatas e blocos lidos em "
+                      "kgf/cm² e convertidos com g = 9,80665 (sim, como o TQS: 300 kgf/cm² = 29,42 MPa; não, os "
+                      "valores da classe)", "Sapatas", True, 0.0, 0.0, "adimensional",
+                      "BLOCO.LST e DIMSAP.LST do TQS (D-2430)", _B_ESC,
+                      ("dimensionamento de sapatas", "dimensionamento de blocos"), tipo="sim/não"),
     DefinicaoCriterio("sapatas_flexao_pressao_bruta", "Sapatas: flexão com a pressão bruta no solo (sem descontar o "
                       "peso próprio)", "Sapatas", True, 0.0, 0.0, "adimensional",
                       "critério de projeto do TQS (DIMSAP.LST); D-2366", _B_ESC, ("dimensionamento de sapatas",),
@@ -229,5 +237,6 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "sapatas_modelo_contato": ("Fundações",),                          # placa sobre molas (28/11/2026)
     "sapatas_s1_recua_colar": ("Fundações",),                          # D-2366
     "sapatas_flexao_pressao_bruta": ("Fundações",),                    # D-2366
+    "fundacoes_materiais_kgf_tqs": ("Fundações",),                     # D-2430
     "fundacoes_envoltoria_elastico_com_transicao": ("Fundações",),     # D-2022
 }

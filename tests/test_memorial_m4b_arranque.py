@@ -21,6 +21,9 @@ from estructo import memoria as me
 from estructo.fundacoes.sapatas import memoria_sapata as ms
 from estructo.fundacoes.sapatas import processamento as ps
 
+pytestmark = pytest.mark.usefixtures("lajes_materiais_classe_antes_d2430",
+                                      "fundacoes_materiais_classe_antes_d2430")   # D-2430: C30/CA-50 da classe
+
 FBD = 2.25 * 0.7 * 0.3 * 30 ** (2 / 3) / 1.4
 
 

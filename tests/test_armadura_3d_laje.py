@@ -9,7 +9,7 @@ from estructo.colisao import ocorrencias as oc
 from test_fatia_laje import caso
 
 
-pytestmark = pytest.mark.usefixtures("linha_na_face_antes_d2304", "faixas_d444", "plastifica_face_ao_eixo")      # D-377: oráculos da regra anterior
+pytestmark = pytest.mark.usefixtures("lajes_materiais_classe_antes_d2430", "fundacoes_materiais_classe_antes_d2430", "linha_na_face_antes_d2304", "faixas_d444", "plastifica_face_ao_eixo")      # D-377: oráculos da regra anterior
 
 
 @pytest.fixture(scope="module")

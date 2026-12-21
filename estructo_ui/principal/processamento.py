@@ -1497,7 +1497,7 @@ class ProcessamentoMixin:
                                       coeficientes=coeficientes_do_projeto(self.projeto, e),
                                       modelo_contato=str(valor_efetivo("sapatas_modelo_contato", crit, e.norma,
                                                                        edificio=e.id, elemento=sapata.id).valor),
-                                      flexao_tqs=psp.flexao_tqs(self.projeto, e, sapata))
+                                      flexao_tqs=psp.escolhas_tqs(self.projeto, e, sapata))
         self._janela_calculo_sapata = janela
         janela.calculado.connect(lambda r, s=sapata: self._guardar_calculo_sapata(s, r))
         janela.base_na_resultante.connect(lambda campos, j=janela: self._centrar_sapata_na_resultante(j, campos))

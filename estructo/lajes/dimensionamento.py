@@ -18,6 +18,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from estructo.normas import materiais_6118 as pm6118
 from estructo.vigas import acao_local as al
 from estructo.vigas import flexao as fx
 from estructo.vigas.parametros import rho_min_tabela
@@ -69,6 +70,20 @@ class ParametrosLaje:
     # altura da seção que o banzo superior da treliça pode ficar abaixo da LN e ainda colaborar no cortante (momento
     # positivo); None = a treliça não colabora (a verificação antiga, só VRd1)
     trelicada_tolerancia_ln: float | None = None
+    # VI.11c2v (D-2430, critério `lajes_materiais_kgf_tqs`): o As de flexão com fck e fyk de classe em kgf/cm² como o
+    # TQS (C30 = 29,42 MPa, CA-50 = 490,3 MPa; `normas.materiais_6118.fck_kgf_tqs`); ρmín, ancoragem e cortante com os
+    # valores da classe
+    materiais_kgf_tqs: bool = False
+
+    @property
+    def fck_flexao(self) -> float:
+        """MPa: o fck do As de flexão (D-2430)."""
+        return pm6118.fck_kgf_tqs(self.fck) if self.materiais_kgf_tqs else self.fck
+
+    @property
+    def fyk_flexao(self) -> float:
+        """MPa: o fyk do As de flexão (D-2430)."""
+        return pm6118.fyk_kgf_tqs(self.fyk) if self.materiais_kgf_tqs else self.fyk
 
 
 def _texto_minima_borda(par) -> str:
@@ -196,7 +211,7 @@ def _com_malha(as_min: float, regra: str, par: ParametrosLaje) -> tuple[float, s
 
 
 def _camada(papel, direcao, face, md, h, d, as_min, regra, s_max, phi_max, par, lado="") -> Camada:
-    c = Camada(papel, direcao, face, lado, md, d, as_flexao(md, h, d, par.fck, par.fyk), as_min, regra, s_max=s_max)
+    c = Camada(papel, direcao, face, lado, md, d, as_flexao(md, h, d, par.fck_flexao, par.fyk_flexao), as_min, regra, s_max=s_max)
     c.bitola, c.espacamento, c.avisos = escolher(c.as_necessaria, s_max, phi_max, par, face)
     return c
 

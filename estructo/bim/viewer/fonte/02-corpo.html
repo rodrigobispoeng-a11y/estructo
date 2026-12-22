@@ -4,11 +4,11 @@
 <symbol id="i-casa" viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/></symbol>
 <symbol id="i-olho" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
 <symbol id="i-camadas" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 17 9 5 9-5"/></symbol>
-<symbol id="i-corte" viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M8 12h8"/><path d="M12 8v8"/></symbol>
 <symbol id="i-regua" viewBox="0 0 24 24"><path d="M3.5 15.5 15.5 3.5l5 5-12 12z"/><path d="m7 12 2 2M10 9l2 2M13 6l2 2"/></symbol>
 <symbol id="i-paleta" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-1.6-1.4-1.8-1.4-3 0-1 .8-1.6 1.8-1.6H17a4 4 0 0 0 4-4C21 6.4 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="15" cy="7.2" r="1.2"/></symbol>
 <symbol id="i-ajuda" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 0 1 5 .9c0 1.8-2.5 2.2-2.5 3.8"/><path d="M12 17.2h.01"/></symbol>
 <symbol id="i-folha" viewBox="0 0 24 24"><path d="M6 2.8h8l4.5 4.5V21H6z"/><path d="M14 2.8v4.5h4.5M9 12h6M9 16h6"/></symbol>
+<symbol id="i-relatorio" viewBox="0 0 24 24"><path d="M5 3h14v18H5z"/><path d="M9 17v-4M12 17V9M15 17v-6M9 6h6"/></symbol>
 <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></symbol>
 <symbol id="i-baixar" viewBox="0 0 24 24"><path d="M12 3.5v11M7 10l5 5 5-5M4.5 19.5h15"/></symbol>
 <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
@@ -21,9 +21,12 @@
 <symbol id="i-seta" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
 <symbol id="i-arestas" viewBox="0 0 24 24"><path d="M4 8l8-4.5L20 8v8l-8 4.5L4 16z"/><path d="M4 8l8 4.5L20 8M12 12.5V20.5"/></symbol>
 <symbol id="i-predio" viewBox="0 0 24 24"><path d="M5 21V4h9v17M14 9h5v12M3 21h18"/><path d="M8 7.5h3M8 11h3M8 14.5h3M16.5 12.5v.01M16.5 16v.01"/></symbol>
+<symbol id="i-tesoura" viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.8"/><circle cx="6" cy="17" r="2.8"/><path d="M8.3 8.8 20 18M8.3 15.2 20 6"/></symbol>
+<symbol id="i-inverter" viewBox="0 0 24 24"><path d="M12 4v16"/><path d="M9 12H3M6 9l-3 3 3 3M15 12h6M18 9l3 3-3 3"/></symbol>
+<symbol id="i-lixo" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></symbol>
 </defs></svg>
 <header><div class="marca"><div class="logo"><svg class="ic" style="color:#fff"><use href="#i-predio"/></svg></div><div><b id="tit"></b><small id="obra"></small></div></div>
-<nav><button id="b3d" class="on"><svg class="ic"><use href="#i-cubo"/></svg><span>Modelo 3D</span></button><button id="bpr"><svg class="ic"><use href="#i-folha"/></svg><span>Pranchas</span></button><button id="bpj"><svg class="ic"><use href="#i-info"/></svg><span>Projeto</span></button></nav>
+<nav><button id="b3d" class="on"><svg class="ic"><use href="#i-cubo"/></svg><span>Modelo 3D</span></button><button id="bpr"><svg class="ic"><use href="#i-folha"/></svg><span>Pranchas</span></button><button id="bre" style="display:none"><svg class="ic"><use href="#i-relatorio"/></svg><span>Relatórios</span></button><button id="bpj"><svg class="ic"><use href="#i-info"/></svg><span>Projeto</span></button></nav>
 <button id="baixar" title="Salvar o modelo IFC neste computador"><svg class="ic"><use href="#i-baixar"/></svg><span>Baixar IFC</span></button></header>
 <main>
 <section id="v3d" class="aba on"><canvas id="c"></canvas><canvas id="sobre"></canvas>
@@ -32,7 +35,7 @@
  <button data-p="p-vistas" title="Ver de frente, de lado, de cima…"><svg class="ic"><use href="#i-olho"/></svg>Vistas</button>
  <hr>
  <button data-p="p-camadas" title="Mostrar ou esconder pavimentos e tipos de elemento"><svg class="ic"><use href="#i-camadas"/></svg>Camadas</button>
- <button data-p="p-corte" title="Cortar o modelo com uma caixa"><svg class="ic"><use href="#i-corte"/></svg>Corte</button>
+ <button data-p="p-corte" title="Cortar o modelo por um plano, a partir de uma face"><svg class="ic"><use href="#i-tesoura"/></svg>Corte</button>
  <button data-p="p-medir" id="t-medir" title="Medir distância, ponto, ângulo e inclinação"><svg class="ic"><use href="#i-regua"/></svg>Medir</button>
  <button data-p="p-coord" id="t-coord" style="display:none" title="Modelos das outras disciplinas (arquitetura, instalações…): mostrar, esconder, cor e transparência de cada um"><svg class="ic"><use href="#i-coord"/></svg>Disciplinas</button>
  <button data-p="p-aparencia" title="Transparência, cores e armaduras"><svg class="ic"><use href="#i-paleta"/></svg>Aparência</button>
@@ -42,12 +45,12 @@
 <div class="painel" id="p-vistas"><h3>Vistas</h3><p class="ajuda">Escolha de onde olhar o edifício.</p>
  <div class="vistas"><button data-v="axon">3D</button><button data-v="topo">De cima</button><button data-v="frente">Frente</button><button data-v="esquerda">Esquerda</button><button data-v="direita">Direita</button><button data-v="tras">Fundos</button></div></div>
 <div class="painel" id="p-camadas"><h3>Camadas</h3><p class="ajuda">Marque o que quer ver.</p><h4>Pavimentos</h4><div id="pavs"></div><h4>Elementos</h4><div id="tipos"></div></div>
-<div class="painel" id="p-corte"><h3>Corte</h3><p class="ajuda">Arraste as réguas para cortar o modelo e ver o interior. A parte cortada aparece cheia, em preto ou na cor que você escolher.</p>
+<div class="painel" id="p-corte"><h3>Corte</h3><p class="ajuda"><b>Toque numa face</b> para criar um plano de corte paralelo a ela. Depois, toque na <b>tesoura</b>: o plano acende e você o arrasta para a frente ou para trás, inverte ou apaga.</p>
  <h4>Ver um pavimento</h4><select id="cortepav"><option value="">Edifício inteiro</option></select>
- <h4>Caixa de corte</h4><div id="eixos"></div>
- <div class="linha"><label><input id="cheia" type="checkbox" checked> Mostrar a seção cortada cheia</label></div>
- <div class="linha"><label for="corsecao">Cor da seção cortada</label><input id="corsecao" type="color" value="#000000" title="Cor da seção cortada (RGB)"></div>
- <div class="botoes"><button class="botao" id="semcorte">Tirar o corte</button></div></div>
+ <h4>Seção cortada</h4>
+ <div class="linha"><label><input id="cheia" type="checkbox" checked> Mostrar cheia</label></div>
+ <div class="linha"><label for="corsecao">Cor</label><input id="corsecao" type="color" value="#000000" title="Cor da seção cortada (RGB)"></div>
+ <div class="botoes"><button class="botao" id="semcorte">Tirar todos os cortes</button></div></div>
 <div class="painel" id="p-medir"><h3>Medir</h3><p class="ajuda" id="ajudamed"></p>
  <div class="modos"><button data-m="Distância" class="on">Distância</button><button data-m="Ponto único">Ponto</button><button data-m="Ângulo">Ângulo</button><button data-m="Inclinação">Inclinação</button></div>
  <p class="ajuda" style="font-size:12.5px">Gruda no canto mais perto (até 10 pixels). Com <b>Shift</b>, o ponto clicado, livre. <b>Esc</b> recomeça.</p>
@@ -67,6 +70,7 @@
 <div class="painel" id="p-ajuda"><h3>Como usar</h3><ul style="padding-left:18px;margin:6px 0;color:var(--sub)">
  <li><b>Girar:</b> arraste com o botão esquerdo (ou um dedo).</li><li><b>Mover:</b> arraste com o botão direito, com Shift ou com dois dedos.</li>
  <li><b>Aproximar:</b> roda do mouse ou pinça com dois dedos.</li><li><b>Ver dados de um elemento:</b> toque nele.</li>
+ <li><b>Cortar:</b> botão «Corte» e toque numa face; a tesoura acende o plano para arrastar ou apagar.</li>
  <li><b>Voltar ao início:</b> botão «Início» ou dois toques no fundo.</li></ul></div>
 <div id="ficha"><div class="topo"><button class="fechar" id="fechaficha" title="Fechar"><svg class="ic"><use href="#i-x"/></svg></button><span class="tipo" id="ftipo"></span><h2 id="fnome"></h2><div class="desc" id="fdesc"></div></div>
  <div class="corpo" id="fcorpo"></div>
@@ -74,9 +78,11 @@
  <button class="botao" id="a-ocu"><svg class="ic"><use href="#i-oculto"/></svg>Esconder</button><button class="botao" id="a-vid"><svg class="ic"><use href="#i-vidro"/></svg>Transparente</button></div>
  <div class="cores" id="fcores"><span style="color:var(--sub);font-size:13.5px;margin-right:4px">Pintar:</span></div></div>
 <button class="botao prim" id="tudo"><svg class="ic"><use href="#i-olho"/></svg>Mostrar tudo de novo</button>
+<div id="barraplano"><span id="planotxt"></span><button id="pl-inv" title="Tirar o outro lado"><svg class="ic"><use href="#i-inverter"/></svg><span>Inverter</span></button><button id="pl-apagar" title="Apagar este plano (Delete)"><svg class="ic"><use href="#i-lixo"/></svg><span>Apagar</span></button><button id="pl-ok" title="Apagar a luz do plano e manter o corte (Esc)">Concluir</button></div>
 <div id="dica">Arraste para girar · toque num elemento para ver os dados</div>
 </section>
-<section id="vpr" class="aba"><div id="lista"></div><div id="folha"><span id="vazio">Nenhuma prancha neste arquivo.</span></div></section>
+<section id="vpr" class="aba"><div id="lista" class="lista"></div><div id="folha" class="folha"><span id="vazio">Nenhuma prancha neste arquivo.</span></div></section>
+<section id="vre" class="aba"><div id="listare" class="lista"></div><div id="folhare" class="folha"></div></section>
 <section id="projeto" class="aba"><div class="grade" id="grade"></div></section>
 </main>
 <script>

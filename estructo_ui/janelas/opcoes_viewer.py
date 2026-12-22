@@ -40,11 +40,11 @@ class DialogoOpcoesViewer(QDialog):
     publicação do site neste computador."""
 
     def __init__(self, ifcs: list[IFCDaCoordenacao], senha_disponivel: bool, visiveis: set[str] | None = None,
-                 pai: QWidget | None = None) -> None:
+                 pai: QWidget | None = None, relatorios: tuple[dict[str, bool], str] | None = None) -> None:
         super().__init__(pai)
         self.setObjectName("dialogoOpcoesViewer")
         self.setWindowTitle("Gerar viewer para cliente e obra")
-        self.setMinimumWidth(560)
+        self.setMinimumWidth(660)
         col = QVBoxLayout(self)
         col.addWidget(QLabel("O viewer abre em qualquer navegador, sem instalar nada. Incluir também:"))
         self.armaduras = QCheckBox("Armaduras dos detalhes gerados e cabos das lajes protendidas (arquivo maior e "
@@ -55,12 +55,31 @@ class DialogoOpcoesViewer(QDialog):
         col.addWidget(self.armaduras)
         col.addWidget(self.ifc)
         # G14V.12 (08/12/2026, senha por obra, decisão do Eng. Rodrigo)
-        self.senha = QCheckBox("Pranchas só com a senha da obra (o 3D continua aberto pelo QR)")
+        self.senha = QCheckBox("Pranchas e relatórios só com a senha da obra (o 3D continua aberto pelo QR)")
         self.senha.setObjectName("senhaPranchasViewer")
         self.senha.setToolTip("O Estructo gera a senha e a mantém nas próximas publicações; o site guarda só o hash.")
         self.senha.setEnabled(senha_disponivel)
         self.senha.setChecked(senha_disponivel)
         col.addWidget(self.senha)
+
+        # G14V.14 (22/12/2026): os relatórios na aba «Relatórios» do viewer
+        pode, frase = relatorios or ({}, "")
+        grupo_r = QGroupBox("Relatórios (para ver e baixar no viewer)")
+        rcol = QVBoxLayout(grupo_r)
+        self.relatorios: dict[str, QCheckBox] = {}
+        for chave, texto in (("resumo", "Resumo estrutural"),
+                             ("geral", "Relatório geral de vigas, de todos os pavimentos")):
+            c = QCheckBox(texto)
+            c.setObjectName(f"relatorio_{chave}_viewer")
+            c.setEnabled(bool(pode.get(chave)))
+            c.setChecked(bool(pode.get(chave)))
+            rcol.addWidget(c)
+            self.relatorios[chave] = c
+        self.nota_relatorios = QLabel(frase)
+        self.nota_relatorios.setWordWrap(True)
+        self.nota_relatorios.setVisible(bool(frase))
+        rcol.addWidget(self.nota_relatorios)
+        col.addWidget(grupo_r)
 
         # G14V.13: IFC da coordenação
         grupo = QGroupBox("Modelos das outras disciplinas (IFC da coordenação)")
@@ -146,4 +165,5 @@ class DialogoOpcoesViewer(QDialog):
         from estructo.bim.viewer import publicar as pub
         return {"armaduras": self.armaduras.isChecked(), "ifc": self.ifc.isChecked(),
                 "logins": [pub.LOGIN_OBRA] if self.senha.isChecked() else [],
-                "coordenacao": self.escolhidos()}
+                "coordenacao": self.escolhidos(),
+                "relatorios": [k for k, c in self.relatorios.items() if c.isChecked()]}

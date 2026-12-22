@@ -41,9 +41,6 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 .botao{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:9px 14px;border:1px solid var(--linha);background:#fff;border-radius:10px;cursor:pointer;font-weight:600;color:var(--txt)}
 .botao:hover{border-color:var(--petroleo);color:var(--petroleo2)}.botao.prim{background:var(--petroleo);border-color:var(--petroleo);color:#fff}.botao.prim:hover{background:var(--petroleo2);color:#fff}
 .botoes{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-.eixo{display:grid;grid-template-columns:34px 1fr;align-items:center;gap:0 8px;margin:6px 0 10px}
-.eixo span{font-size:13px;color:var(--sub)}
-.eixo .rot{grid-column:1/-1;display:flex;justify-content:space-between;align-items:baseline;margin-bottom:2px}
 .valor{font-variant-numeric:tabular-nums;color:var(--sub);font-size:13.5px;text-align:right}
 .medida{display:flex;justify-content:space-between;align-items:baseline;padding:8px 10px;border:1px solid var(--linha);border-radius:10px;margin:6px 0}
 .medida b{font-size:16px}.medida small{color:var(--sub)}
@@ -90,16 +87,24 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 .ifc .estado{font-size:12px;color:var(--sub);margin-top:4px}.ifc .estado:empty{display:none}
 #tudo{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);display:none;z-index:3}
 #dica{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);background:rgba(30,38,51,.86);color:#fff;padding:9px 16px;border-radius:24px;font-size:14px;z-index:2;white-space:nowrap;transition:opacity .6s}
+/* plano de corte aceso */
+#barraplano{position:absolute;left:50%;bottom:66px;transform:translateX(-50%);display:none;align-items:center;gap:4px;background:var(--cartao);border-radius:14px;box-shadow:var(--sombra);padding:6px 6px 6px 16px;z-index:3;white-space:nowrap}
+#barraplano button{display:flex;align-items:center;gap:6px;border:0;background:none;border-radius:10px;padding:8px 12px;cursor:pointer;color:var(--sub)}
+#barraplano button:hover{background:#F1F4F7;color:var(--txt)}#barraplano svg.ic{width:20px;height:20px}
+#planotxt{font-weight:600;font-variant-numeric:tabular-nums;margin-right:8px}#barraplano #pl-ok{color:var(--petroleo2);font-weight:600}
 /* pranchas */
-#lista{position:absolute;top:0;bottom:0;left:0;width:280px;overflow:auto;border-right:1px solid var(--linha);background:#fff;padding:10px}
-#lista div{display:flex;align-items:center;gap:10px;padding:12px;cursor:pointer;border-radius:10px;margin-bottom:4px}
-#lista div:hover{background:#F1F4F7}#lista div.on{background:var(--claro);color:var(--petroleo2);font-weight:600}
-#folha{position:absolute;top:0;bottom:0;left:280px;right:0;display:flex;align-items:center;justify-content:center;background:#8a9197}
-#folha iframe,#folha img{width:100%;height:100%;border:0;object-fit:contain;background:#fff}
+.lista{position:absolute;top:0;bottom:0;left:0;width:280px;overflow:auto;border-right:1px solid var(--linha);background:#fff;padding:10px}
+.lista div{display:flex;align-items:center;gap:10px;padding:12px;cursor:pointer;border-radius:10px;margin-bottom:4px}
+.lista div:hover{background:#F1F4F7}.lista div.on{background:var(--claro);color:var(--petroleo2);font-weight:600}
+.folha{position:absolute;top:0;bottom:0;left:280px;right:0;display:flex;align-items:center;justify-content:center;background:#8a9197}
+.folha iframe,.folha img{width:100%;height:100%;border:0;object-fit:contain;background:#fff}
 #vazio{color:#fff;font-size:16px}
 #entrar{background:#fff;border-radius:16px;box-shadow:0 8px 30px rgba(18,46,78,.25);padding:26px 28px;width:min(340px,90%)}
 #entrar h3{margin:0 0 4px;font-size:18px}#entrar p{margin:0 0 16px;color:var(--sub);font-size:13.5px}
 #entrar label{display:block;font-size:13px;color:var(--sub);margin:10px 0 4px}
+.barrapdf{position:absolute;top:0;left:0;right:0;height:52px;display:flex;align-items:center;gap:10px;padding:0 14px;background:#fff;border-bottom:1px solid var(--linha);z-index:1}
+.barrapdf b{margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.barrapdf .botao{width:auto;margin:0;white-space:nowrap;text-decoration:none}
+.barrapdf+iframe{position:absolute;top:52px;left:0;height:calc(100% - 52px)}
 #entrar input{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--linha);border-radius:10px;font:inherit}
 #entrar input:focus{outline:2px solid var(--petroleo);border-color:var(--petroleo)}
 #entrar .botao{width:100%;margin-top:16px}#entrar .erro{color:#B3261E;font-size:13px;min-height:18px;margin-top:8px}
@@ -113,13 +118,13 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 .cartao dt{color:var(--sub)}.cartao dd{margin:0;text-align:right;font-weight:600}
 .cartao ul{margin:0;padding-left:20px;color:var(--sub)}.cartao li{margin:4px 0}
 @media (max-width:760px){
- header{height:56px;padding:0 10px}main{top:56px}.marca small{display:none}nav button span{display:none}#baixar span{display:none}
+ header{height:56px;padding:0 10px}main{top:56px}.marca small{display:none}.marca{min-width:0;flex:1}.marca>div:last-child{min-width:0}.marca b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}nav{gap:2px}nav button{padding:9px 11px}nav button span{display:none}#baixar span{display:none}
  #ferr{top:auto;bottom:10px;left:10px;right:10px;flex-direction:row;overflow-x:auto;justify-content:space-between}
  #ferr button{width:auto;min-width:58px}#ferr hr{display:none}
  .painel{left:10px;right:10px;width:auto;top:10px;max-height:calc(100% - 110px)}
  #ficha{left:10px;right:10px;width:auto;top:auto;bottom:96px;max-height:45%}
- #dica,#tudo{bottom:96px}
- #lista{width:100%;height:130px;bottom:auto;border-right:0;border-bottom:1px solid var(--linha)}#folha{left:0;top:130px}
+ #dica,#tudo{bottom:96px}#barraplano{bottom:144px;padding-left:12px}#barraplano button{padding:8px 9px}#barraplano button span{display:none}#p-corte{max-height:40%}.aceso #p-corte{display:none}
+ .barrapdf{padding:0 10px;gap:6px}.lista{width:100%;height:130px;bottom:auto;border-right:0;border-bottom:1px solid var(--linha)}.folha{left:0;top:130px}
 }
 </style></head><body>
 <svg width="0" height="0" style="position:absolute"><defs>
@@ -127,11 +132,11 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 <symbol id="i-casa" viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/></symbol>
 <symbol id="i-olho" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
 <symbol id="i-camadas" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 17 9 5 9-5"/></symbol>
-<symbol id="i-corte" viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M8 12h8"/><path d="M12 8v8"/></symbol>
 <symbol id="i-regua" viewBox="0 0 24 24"><path d="M3.5 15.5 15.5 3.5l5 5-12 12z"/><path d="m7 12 2 2M10 9l2 2M13 6l2 2"/></symbol>
 <symbol id="i-paleta" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-1.6-1.4-1.8-1.4-3 0-1 .8-1.6 1.8-1.6H17a4 4 0 0 0 4-4C21 6.4 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="15" cy="7.2" r="1.2"/></symbol>
 <symbol id="i-ajuda" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 0 1 5 .9c0 1.8-2.5 2.2-2.5 3.8"/><path d="M12 17.2h.01"/></symbol>
 <symbol id="i-folha" viewBox="0 0 24 24"><path d="M6 2.8h8l4.5 4.5V21H6z"/><path d="M14 2.8v4.5h4.5M9 12h6M9 16h6"/></symbol>
+<symbol id="i-relatorio" viewBox="0 0 24 24"><path d="M5 3h14v18H5z"/><path d="M9 17v-4M12 17V9M15 17v-6M9 6h6"/></symbol>
 <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></symbol>
 <symbol id="i-baixar" viewBox="0 0 24 24"><path d="M12 3.5v11M7 10l5 5 5-5M4.5 19.5h15"/></symbol>
 <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
@@ -144,9 +149,12 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 <symbol id="i-seta" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
 <symbol id="i-arestas" viewBox="0 0 24 24"><path d="M4 8l8-4.5L20 8v8l-8 4.5L4 16z"/><path d="M4 8l8 4.5L20 8M12 12.5V20.5"/></symbol>
 <symbol id="i-predio" viewBox="0 0 24 24"><path d="M5 21V4h9v17M14 9h5v12M3 21h18"/><path d="M8 7.5h3M8 11h3M8 14.5h3M16.5 12.5v.01M16.5 16v.01"/></symbol>
+<symbol id="i-tesoura" viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.8"/><circle cx="6" cy="17" r="2.8"/><path d="M8.3 8.8 20 18M8.3 15.2 20 6"/></symbol>
+<symbol id="i-inverter" viewBox="0 0 24 24"><path d="M12 4v16"/><path d="M9 12H3M6 9l-3 3 3 3M15 12h6M18 9l3 3-3 3"/></symbol>
+<symbol id="i-lixo" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></symbol>
 </defs></svg>
 <header><div class="marca"><div class="logo"><svg class="ic" style="color:#fff"><use href="#i-predio"/></svg></div><div><b id="tit"></b><small id="obra"></small></div></div>
-<nav><button id="b3d" class="on"><svg class="ic"><use href="#i-cubo"/></svg><span>Modelo 3D</span></button><button id="bpr"><svg class="ic"><use href="#i-folha"/></svg><span>Pranchas</span></button><button id="bpj"><svg class="ic"><use href="#i-info"/></svg><span>Projeto</span></button></nav>
+<nav><button id="b3d" class="on"><svg class="ic"><use href="#i-cubo"/></svg><span>Modelo 3D</span></button><button id="bpr"><svg class="ic"><use href="#i-folha"/></svg><span>Pranchas</span></button><button id="bre" style="display:none"><svg class="ic"><use href="#i-relatorio"/></svg><span>Relatórios</span></button><button id="bpj"><svg class="ic"><use href="#i-info"/></svg><span>Projeto</span></button></nav>
 <button id="baixar" title="Salvar o modelo IFC neste computador"><svg class="ic"><use href="#i-baixar"/></svg><span>Baixar IFC</span></button></header>
 <main>
 <section id="v3d" class="aba on"><canvas id="c"></canvas><canvas id="sobre"></canvas>
@@ -155,7 +163,7 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
  <button data-p="p-vistas" title="Ver de frente, de lado, de cima…"><svg class="ic"><use href="#i-olho"/></svg>Vistas</button>
  <hr>
  <button data-p="p-camadas" title="Mostrar ou esconder pavimentos e tipos de elemento"><svg class="ic"><use href="#i-camadas"/></svg>Camadas</button>
- <button data-p="p-corte" title="Cortar o modelo com uma caixa"><svg class="ic"><use href="#i-corte"/></svg>Corte</button>
+ <button data-p="p-corte" title="Cortar o modelo por um plano, a partir de uma face"><svg class="ic"><use href="#i-tesoura"/></svg>Corte</button>
  <button data-p="p-medir" id="t-medir" title="Medir distância, ponto, ângulo e inclinação"><svg class="ic"><use href="#i-regua"/></svg>Medir</button>
  <button data-p="p-coord" id="t-coord" style="display:none" title="Modelos das outras disciplinas (arquitetura, instalações…): mostrar, esconder, cor e transparência de cada um"><svg class="ic"><use href="#i-coord"/></svg>Disciplinas</button>
  <button data-p="p-aparencia" title="Transparência, cores e armaduras"><svg class="ic"><use href="#i-paleta"/></svg>Aparência</button>
@@ -165,12 +173,12 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 <div class="painel" id="p-vistas"><h3>Vistas</h3><p class="ajuda">Escolha de onde olhar o edifício.</p>
  <div class="vistas"><button data-v="axon">3D</button><button data-v="topo">De cima</button><button data-v="frente">Frente</button><button data-v="esquerda">Esquerda</button><button data-v="direita">Direita</button><button data-v="tras">Fundos</button></div></div>
 <div class="painel" id="p-camadas"><h3>Camadas</h3><p class="ajuda">Marque o que quer ver.</p><h4>Pavimentos</h4><div id="pavs"></div><h4>Elementos</h4><div id="tipos"></div></div>
-<div class="painel" id="p-corte"><h3>Corte</h3><p class="ajuda">Arraste as réguas para cortar o modelo e ver o interior. A parte cortada aparece cheia, em preto ou na cor que você escolher.</p>
+<div class="painel" id="p-corte"><h3>Corte</h3><p class="ajuda"><b>Toque numa face</b> para criar um plano de corte paralelo a ela. Depois, toque na <b>tesoura</b>: o plano acende e você o arrasta para a frente ou para trás, inverte ou apaga.</p>
  <h4>Ver um pavimento</h4><select id="cortepav"><option value="">Edifício inteiro</option></select>
- <h4>Caixa de corte</h4><div id="eixos"></div>
- <div class="linha"><label><input id="cheia" type="checkbox" checked> Mostrar a seção cortada cheia</label></div>
- <div class="linha"><label for="corsecao">Cor da seção cortada</label><input id="corsecao" type="color" value="#000000" title="Cor da seção cortada (RGB)"></div>
- <div class="botoes"><button class="botao" id="semcorte">Tirar o corte</button></div></div>
+ <h4>Seção cortada</h4>
+ <div class="linha"><label><input id="cheia" type="checkbox" checked> Mostrar cheia</label></div>
+ <div class="linha"><label for="corsecao">Cor</label><input id="corsecao" type="color" value="#000000" title="Cor da seção cortada (RGB)"></div>
+ <div class="botoes"><button class="botao" id="semcorte">Tirar todos os cortes</button></div></div>
 <div class="painel" id="p-medir"><h3>Medir</h3><p class="ajuda" id="ajudamed"></p>
  <div class="modos"><button data-m="Distância" class="on">Distância</button><button data-m="Ponto único">Ponto</button><button data-m="Ângulo">Ângulo</button><button data-m="Inclinação">Inclinação</button></div>
  <p class="ajuda" style="font-size:12.5px">Gruda no canto mais perto (até 10 pixels). Com <b>Shift</b>, o ponto clicado, livre. <b>Esc</b> recomeça.</p>
@@ -190,6 +198,7 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 <div class="painel" id="p-ajuda"><h3>Como usar</h3><ul style="padding-left:18px;margin:6px 0;color:var(--sub)">
  <li><b>Girar:</b> arraste com o botão esquerdo (ou um dedo).</li><li><b>Mover:</b> arraste com o botão direito, com Shift ou com dois dedos.</li>
  <li><b>Aproximar:</b> roda do mouse ou pinça com dois dedos.</li><li><b>Ver dados de um elemento:</b> toque nele.</li>
+ <li><b>Cortar:</b> botão «Corte» e toque numa face; a tesoura acende o plano para arrastar ou apagar.</li>
  <li><b>Voltar ao início:</b> botão «Início» ou dois toques no fundo.</li></ul></div>
 <div id="ficha"><div class="topo"><button class="fechar" id="fechaficha" title="Fechar"><svg class="ic"><use href="#i-x"/></svg></button><span class="tipo" id="ftipo"></span><h2 id="fnome"></h2><div class="desc" id="fdesc"></div></div>
  <div class="corpo" id="fcorpo"></div>
@@ -197,9 +206,11 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
  <button class="botao" id="a-ocu"><svg class="ic"><use href="#i-oculto"/></svg>Esconder</button><button class="botao" id="a-vid"><svg class="ic"><use href="#i-vidro"/></svg>Transparente</button></div>
  <div class="cores" id="fcores"><span style="color:var(--sub);font-size:13.5px;margin-right:4px">Pintar:</span></div></div>
 <button class="botao prim" id="tudo"><svg class="ic"><use href="#i-olho"/></svg>Mostrar tudo de novo</button>
+<div id="barraplano"><span id="planotxt"></span><button id="pl-inv" title="Tirar o outro lado"><svg class="ic"><use href="#i-inverter"/></svg><span>Inverter</span></button><button id="pl-apagar" title="Apagar este plano (Delete)"><svg class="ic"><use href="#i-lixo"/></svg><span>Apagar</span></button><button id="pl-ok" title="Apagar a luz do plano e manter o corte (Esc)">Concluir</button></div>
 <div id="dica">Arraste para girar · toque num elemento para ver os dados</div>
 </section>
-<section id="vpr" class="aba"><div id="lista"></div><div id="folha"><span id="vazio">Nenhuma prancha neste arquivo.</span></div></section>
+<section id="vpr" class="aba"><div id="lista" class="lista"></div><div id="folha" class="folha"><span id="vazio">Nenhuma prancha neste arquivo.</span></div></section>
+<section id="vre" class="aba"><div id="listare" class="lista"></div><div id="folhare" class="folha"></div></section>
 <section id="projeto" class="aba"><div class="grade" id="grade"></div></section>
 </main>
 <script>
@@ -231,33 +242,46 @@ const SUB=(D.obra&&D.obra!==D.titulo)?D.obra:(D.titulo!==D.edificio?D.edificio:"
 $("#tit").textContent=D.titulo;$("#obra").textContent=SUB;
 const AP=D.aparencia,CAM=D.camera,rad=Math.PI/180;
 // ---------------------------------------------------------------- abas
-function aba(q){[["#b3d","#v3d"],["#bpr","#vpr"],["#bpj","#projeto"]].forEach(([b,s])=>{$(b).classList.toggle("on",b===q);$(s).classList.toggle("on",b===q);});if(q==="#b3d")desenhar();}
-$("#b3d").onclick=()=>aba("#b3d");$("#bpr").onclick=()=>{aba("#bpr");abrirAbaPranchas();};$("#bpj").onclick=()=>aba("#bpj");
-if(location.hash==="#pranchas")setTimeout(()=>{aba("#bpr");abrirAbaPranchas();});if(location.hash==="#projeto")setTimeout(()=>aba("#bpj"));
-// ---------------------------------------------------------------- pranchas
-// G14V.12 (08/12/2026): com D.pranchas_site, as folhas ficam no site e só saem depois do login (o 3D é aberto)
+function aba(q){[["#b3d","#v3d"],["#bpr","#vpr"],["#bre","#vre"],["#bpj","#projeto"]].forEach(([b,s])=>{$(b).classList.toggle("on",b===q);$(s).classList.toggle("on",b===q);});if(q==="#b3d")desenhar();}
+$("#b3d").onclick=()=>aba("#b3d");$("#bpr").onclick=()=>{aba("#bpr");abrirAbaPranchas();};$("#bre").onclick=()=>{aba("#bre");abrirAbaRelatorios();};$("#bpj").onclick=()=>aba("#bpj");
+if(location.hash==="#pranchas")setTimeout(()=>{aba("#bpr");abrirAbaPranchas();});if(location.hash==="#relatorios"&&D.relatorios.length)setTimeout(()=>{aba("#bre");abrirAbaRelatorios();});if(location.hash==="#projeto")setTimeout(()=>aba("#bpj"));
+// ---------------------------------------------------------------- pranchas e relatórios
+// G14V.12 (08/12/2026): com D.pranchas_site, as folhas ficam no site e só saem depois do login (o 3D é aberto).
+// G14V.14 (22/12/2026): os relatórios (resumo estrutural e relatório geral) usam o mesmo caminho, na aba deles
 const BASE=location.pathname.replace(/\/+$/,"");
-function listar(){$("#lista").innerHTML="";D.pranchas.forEach((p,k)=>{const d=document.createElement("div");d.innerHTML=`<svg class="ic"><use href="#i-folha"/></svg>${esc(p.titulo)}`;d.onclick=()=>abrirPrancha(k);$("#lista").appendChild(d);});}
-function mostrarPdf(blob){const f=$("#folha");f.innerHTML="";const e=document.createElement("iframe");e.src=URL.createObjectURL(blob);f.appendChild(e);}
-function aviso(t){$("#folha").innerHTML=`<span id="vazio">${esc(t)}</span>`;}
-function pedirLogin(){$("#lista").innerHTML="";
- $("#folha").innerHTML=`<form id="entrar"><h3>Pranchas do projeto</h3><p>${D.login_obra?"Digite a senha das pranchas que o escritório enviou.":"Entre com o login e a senha que o escritório enviou."}</p><div ${D.login_obra?'style="display:none"':""}><label for="lg">Login</label><input id="lg" autocomplete="username" autocapitalize="none" value="${esc(D.login_obra||"")}"></div><label for="sn">Senha</label><input id="sn" type="password" autocomplete="current-password" required><button class="botao prim" type="submit">Entrar</button><div class="erro" id="er"></div></form>`;
+D.relatorios=D.relatorios||[];
+const PRANCHAS={lista:"#lista",folha:"#folha",itens:()=>D.pranchas,o:"As pranchas",titulo:"Pranchas do projeto",nenhum:"Nenhuma prancha publicada.",espera:"Carregando as pranchas…"};
+const RELATORIOS={lista:"#listare",folha:"#folhare",itens:()=>D.relatorios,o:"Os relatórios",titulo:"Relatórios do projeto",nenhum:"Nenhum relatório neste arquivo.",espera:"Carregando os relatórios…",baixar:true};
+let entrou=false;
+function listar(A){$(A.lista).innerHTML="";A.itens().forEach((p,k)=>{const d=document.createElement("div");d.innerHTML=`<svg class="ic"><use href="#${A.baixar?"i-relatorio":"i-folha"}"/></svg>${esc(p.titulo)}`;d.onclick=()=>abrirPrancha(A,k);$(A.lista).appendChild(d);});}
+function mostrarPdf(A,p,blob){const f=$(A.folha),u=URL.createObjectURL(blob);f.innerHTML="";
+ if(A.baixar){const b=document.createElement("div");b.className="barrapdf";b.innerHTML=`<b>${esc(p.titulo)}</b><a class="botao" target="_blank" rel="noopener">Abrir em outra aba</a><a class="botao prim"><svg class="ic"><use href="#i-baixar"/></svg>Baixar PDF</a>`;
+  const[abre,baixa]=b.querySelectorAll("a");abre.href=baixa.href=u;baixa.download=(p.arquivo||p.titulo)+".pdf";f.appendChild(b);}
+ const e=document.createElement("iframe");e.title=p.titulo;e.src=u;f.appendChild(e);}
+function aviso(A,t){$(A.folha).innerHTML=`<span id="vazio">${esc(t)}</span>`;}
+function publicadas(j){entrou=true;const r=new Set(D.relatorios.map(p=>p.nome));D.pranchas=j.pranchas.filter(p=>!r.has(p.nome)).map(p=>({titulo:p.titulo,nome:p.nome,pdf:true}));}
+function abrirPrimeira(A){listar(A);if(A.itens().length)abrirPrancha(A,0);else aviso(A,A.nenhum);}
+function pedirLogin(A){$(A.lista).innerHTML="";[PRANCHAS,RELATORIOS].forEach(x=>{if(x!==A)$(x.folha).innerHTML="";});entrou=false;
+ $(A.folha).innerHTML=`<form id="entrar"><h3>${A.titulo}</h3><p>${D.login_obra?"Digite a senha que o escritório enviou.":"Entre com o login e a senha que o escritório enviou."}</p><div ${D.login_obra?'style="display:none"':""}><label for="lg">Login</label><input id="lg" autocomplete="username" autocapitalize="none" value="${esc(D.login_obra||"")}"></div><label for="sn">Senha</label><input id="sn" type="password" autocomplete="current-password" required><button class="botao prim" type="submit">Entrar</button><div class="erro" id="er"></div></form>`;
  $("#entrar").onsubmit=ev=>{ev.preventDefault();$("#er").textContent="";
   fetch(BASE+"/entrar",{method:"POST",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify({login:$("#lg").value,senha:$("#sn").value})})
-  .then(r=>r.json().then(j=>[r.status,j])).then(([st,j])=>{if(st===200){D.pranchas=j.pranchas.map(p=>({titulo:p.titulo,nome:p.nome,pdf:true}));listar();if(D.pranchas.length)abrirPrancha(0);else aviso("Nenhuma prancha publicada.");}
+  .then(r=>r.json().then(j=>[r.status,j])).then(([st,j])=>{if(st===200){publicadas(j);abrirPrimeira(A);}
    else $("#er").textContent=(D.login_obra&&st===401)?"Senha incorreta.":(j.erro||"Não foi possível entrar.");}).catch(()=>{$("#er").textContent="Sem conexão com o site.";});};
  setTimeout(()=>(D.login_obra?$("#sn"):$("#lg")).focus());}
-function abrirPrancha(k){const p=D.pranchas[k];[...$("#lista").children].forEach((e,i)=>e.classList.toggle("on",i===k));
- if(D.pranchas_site){fetch(BASE+"/pranchas/"+encodeURIComponent(p.nome),{credentials:"same-origin"}).then(r=>{if(r.status===401){pedirLogin();return null;}if(!r.ok){aviso("Prancha não encontrada.");return null;}return r.blob();}).then(b=>{if(b)mostrarPdf(b);}).catch(()=>aviso("Sem conexão com o site."));return;}
- const f=$("#folha");f.innerHTML="";const e=document.createElement(p.pdf?"iframe":"img");
- if(p.pdf){fetch(p.uri).then(r=>r.blob()).then(b=>{e.src=URL.createObjectURL(b);});}else e.src=p.uri;f.appendChild(e);}
-let pranchasAbertas=false;
-function abrirAbaPranchas(){if(!D.pranchas_site||pranchasAbertas)return;pranchasAbertas=true;
- if(location.protocol==="file:"){aviso("As pranchas ficam no site: abra este modelo pelo link ou pelo QR code das pranchas.");return;}
- $("#lista").innerHTML="";aviso("Carregando as pranchas…");
- fetch(BASE+"/pranchas",{credentials:"same-origin"}).then(r=>r.status===401?(pedirLogin(),null):r.json()).then(j=>{if(!j)return;D.pranchas=j.pranchas.map(p=>({titulo:p.titulo,nome:p.nome,pdf:true}));listar();if(D.pranchas.length)abrirPrancha(0);else aviso("Nenhuma prancha publicada.");}).catch(()=>aviso("Sem conexão com o site."));}
-listar();
-if(!D.pranchas_site&&D.pranchas.length)abrirPrancha(0);
+function abrirPrancha(A,k){const p=A.itens()[k];[...$(A.lista).children].forEach((e,i)=>e.classList.toggle("on",i===k));
+ if(D.pranchas_site){fetch(BASE+"/pranchas/"+encodeURIComponent(p.nome),{credentials:"same-origin"}).then(r=>{if(r.status===401){pedirLogin(A);return null;}if(!r.ok){aviso(A,"Arquivo não encontrado.");return null;}return r.blob();}).then(b=>{if(b)mostrarPdf(A,p,b);}).catch(()=>aviso(A,"Sem conexão com o site."));return;}
+ if(p.pdf){fetch(p.uri).then(r=>r.blob()).then(b=>mostrarPdf(A,p,b));return;}
+ const f=$(A.folha);f.innerHTML="";const e=document.createElement("img");e.src=p.uri;f.appendChild(e);}
+function abrirDoSite(A){
+ if(location.protocol==="file:"){aviso(A,A.o+" ficam no site: abra este modelo pelo link ou pelo QR code das pranchas.");return;}
+ if(entrou){if(!$(A.folha).querySelector("iframe"))abrirPrimeira(A);return;}
+ if($(A.folha).querySelector("#entrar"))return;
+ $(A.lista).innerHTML="";aviso(A,A.espera);
+ fetch(BASE+"/pranchas",{credentials:"same-origin"}).then(r=>r.status===401?(pedirLogin(A),null):r.json()).then(j=>{if(j){publicadas(j);abrirPrimeira(A);}}).catch(()=>aviso(A,"Sem conexão com o site."));}
+function abrirAbaPranchas(){if(D.pranchas_site)abrirDoSite(PRANCHAS);}
+function abrirAbaRelatorios(){if(D.pranchas_site)abrirDoSite(RELATORIOS);else if(!$("#folhare").firstChild)abrirPrimeira(RELATORIOS);}
+listar(PRANCHAS);if(D.relatorios.length)$("#bre").style.display="";
+if(!D.pranchas_site&&D.pranchas.length)abrirPrancha(PRANCHAS,0);
 // ---------------------------------------------------------------- projeto e IFC
 function baixarIFC(){const b=Uint8Array.from(atob(D.ifc.gz),c=>c.charCodeAt(0));
  const salvar=blob=>{const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=D.ifc.nome;document.body.appendChild(a);a.click();a.remove();};
@@ -379,7 +403,7 @@ if(lotesArm.length||lotesCab.length){$("#caixaarm").style.display="block";
 // ---------------------------------------------------------------- estado da vista
 const pavOn={},tipoOn={},corTipo={},nomesTipo={VigaAlavanca:"Viga alavanca"},plural={Pilar:"Pilares",Viga:"Vigas",Laje:"Lajes",Sapata:"Sapatas",Bloco:"Blocos",Estaca:"Estacas",Escada:"Escadas",Muro:"Muros",VigaAlavanca:"Vigas alavanca",Enchimento:"Enchimentos"};
 let arestasOn=true,opacGlobal=1,modoCor="tipo",armOn=false,cabOn=true,armVidro=true,cheia=true,sel=-1,isolado=null;
-const caixa={lo:min.map(x=>x-1),hi:max.map(x=>x+1)},PALETA=[[.85,.42,.36],[.36,.6,.85],[.45,.72,.47],[.93,.72,.3],[.62,.47,.8],[.3,.7,.7],[.86,.5,.66],[.6,.6,.38]];
+const PALETA=[[.85,.42,.36],[.36,.6,.85],[.45,.72,.47],[.93,.72,.3],[.62,.47,.8],[.3,.7,.7],[.86,.5,.66],[.6,.6,.38]];
 const pavsComPeca=D.pavimentos.filter(n=>pecas.some(p=>p.pavimento===n));
 function hex(c){return"#"+c.map(x=>Math.round(Math.max(0,Math.min(1,x))*255).toString(16).padStart(2,"0")).join("");}
 function rgb(h){return[1,3,5].map(i=>parseInt(h.substr(i,2),16)/255);}
@@ -393,24 +417,16 @@ tipos.forEach(t=>{corTipo[t]=pecas.find(p=>p.tipo===t).cor.slice();linhaCaixa($(
 const andares=[];pavsComPeca.forEach(n=>{const os=[...new Set(pecas.filter(p=>p.pavimento===n).map(p=>p.o||1))].sort((a,b)=>a-b);
  os.forEach(o=>andares.push({n,o,rot:os.length>1?`${n} ${o}`:n}));});
 andares.forEach((a,i)=>{const o=document.createElement("option");o.value=i;o.textContent=a.rot;$("#cortepav").appendChild(o);});
-// caixa de corte: duas réguas por direção
-const NOMES_EIXO=[["Leste–oeste","X"],["Norte–sul","Y"],["Altura","Z"]];
-NOMES_EIXO.forEach(([nome],e)=>{const d=document.createElement("div");d.className="eixo";
- d.innerHTML=`<div class="rot"><b>${nome}</b><span class="valor" id="ev${e}"></span></div><span>de</span><input type=range min=0 max=1000 value=0 data-e=${e} data-l=0><span>até</span><input type=range min=0 max=1000 value=1000 data-e=${e} data-l=1>`;$("#eixos").appendChild(d);});
-function rotularCaixa(){[0,1,2].forEach(e=>{const a=Math.max(caixa.lo[e],min[e]),b=Math.min(caixa.hi[e],max[e]);
- $("#ev"+e).textContent=(caixa.lo[e]<=min[e]&&caixa.hi[e]>=max[e])?"sem corte":(e===2?`cota ${num(a)} a ${num(b)} m`:`${num(a-min[e])} a ${num(b-min[e])} m`);});}
-function lerCaixa(){$$("#eixos input").forEach(r=>{const e=+r.dataset.e,f=r.value/1000,v=min[e]+f*(max[e]-min[e]);
- if(r.dataset.l==="0")caixa.lo[e]=f<=0?min[e]-1:v;else caixa.hi[e]=f>=1?max[e]+1:v;});}
-function escreverCaixa(){$$("#eixos input").forEach(r=>{const e=+r.dataset.e,v=r.dataset.l==="0"?caixa.lo[e]:caixa.hi[e];
- r.value=Math.round(Math.max(0,Math.min(1,(v-min[e])/((max[e]-min[e])||1)))*1000);});rotularCaixa();}
-$$("#eixos input").forEach(r=>r.oninput=()=>{lerCaixa();$("#cortepav").value="";rotularCaixa();desenhar();});
-$("#cortepav").onchange=e=>{const v=e.target.value;caixa.lo=min.map(x=>x-1);caixa.hi=max.map(x=>x+1);
+// planos de corte: {P, N, pav}, N para o lado que sai (16a-planos-de-corte); «Ver um pavimento» é um plano horizontal
+const MAX_PLANOS=6,planos=[];
+const guardado=(P,tol)=>planos.every(q=>(P[0]-q.P[0])*q.N[0]+(P[1]-q.P[1])*q.N[1]+(P[2]-q.P[2])*q.N[2]<=tol);
+$("#cortepav").onchange=e=>{const v=e.target.value,i=planos.findIndex(p=>p.pav);if(i>=0)planos.splice(i,1);acender(null);
  if(v!==""){const a=andares[+v],ps=pecas.filter(p=>p.pavimento===a.n&&(p.o||1)===a.o);const zt=Math.max(...ps.filter(p=>p.tipo!=="Pilar").map(p=>p.hi[2]),...ps.map(p=>p.lo[2]));
-  if(isFinite(zt)){caixa.hi[2]=zt+.01;enquadrar(pecas.filter(p=>p.lo[2]<zt&&visivel(p)));}}else irPara("axon");escreverCaixa();desenhar();};
+  if(isFinite(zt)){if(planos.length>=MAX_PLANOS)planos.pop();planos.push({P:[centro[0],centro[1],zt+.01],N:[0,0,1],pav:true});enquadrar(pecas.filter(p=>p.lo[2]<zt&&visivel(p)));}}else irPara("axon");desenhar();};
 $("#cheia").onchange=e=>{cheia=e.target.checked;desenhar();};
 {const h=c=>"#"+c.map(x=>Math.round(x*255).toString(16).padStart(2,"0")).join("");$("#corsecao").value=h(AP.corte);
  $("#corsecao").oninput=e=>{AP.corte=rgb(e.target.value);AP.hachura=null;desenhar();};}
-$("#semcorte").onclick=()=>{caixa.lo=min.map(x=>x-1);caixa.hi=max.map(x=>x+1);$("#cortepav").value="";escreverCaixa();desenhar();};
+$("#semcorte").onclick=()=>{planos.length=0;$("#cortepav").value="";acender(null);};
 $("#arestas").onchange=e=>{arestasOn=e.target.checked;desenhar();};
 $("#opac").oninput=e=>{opacGlobal=e.target.value/100;$("#opacv").textContent=opacGlobal>=1?"opaca":`${100-e.target.value}% transparente`;desenhar();};
 $("#modocor").onchange=e=>{modoCor=e.target.value;desenhar();};
@@ -419,20 +435,20 @@ $("#armon").onchange=e=>{armOn=e.target.checked;desenhar();};$("#armvidro").onch
 let modoMedir=false;
 $$("#ferr button[data-p]").forEach(b=>b.onclick=()=>{const p=$("#"+b.dataset.p),abrir=!p.classList.contains("on");
  $$(".painel").forEach(x=>x.classList.remove("on"));$$("#ferr button[data-p]").forEach(x=>x.classList.remove("on"));
- if(abrir){p.classList.add("on");b.classList.add("on");}modoMedir=abrir&&b.dataset.p==="p-medir";cv.style.cursor=modoMedir?"crosshair":"";desenhar();});
+ if(abrir){p.classList.add("on");b.classList.add("on");}modoMedir=abrir&&b.dataset.p==="p-medir";modoCorte=abrir&&b.dataset.p==="p-corte";previaCorte=null;dica(modoCorte?TOCAR_FACE:"");cv.style.cursor=modoMedir?"crosshair":"";desenhar();});
 // ---------------------------------------------------------------- shaders (luz do Trimble, a mesma da vista 3D)
 // inst: placa de ancoragem por instância (modelo em cm locais a, b, u → a vertical, b = u × a, u para dentro, na origem io)
 const VS=`attribute vec3 p;attribute vec3 n;attribute vec3 c;attribute vec3 io;attribute vec2 idr;uniform mat4 m;uniform float puxa;uniform float inst;varying vec3 vn;varying vec3 vp;varying vec3 vc;
 void main(){vec3 P=p,N=n;if(inst>.5){vec3 U=normalize(vec3(idr,0.)),A=vec3(0.,0.,1.),B=cross(U,A);P=io+(p.x*A+p.y*B+p.z*U)*.01;N=n.x*A+n.y*B+n.z*U;}
 vn=N;vp=P;vc=c;gl_Position=m*vec4(P,1.);gl_Position.z-=puxa*gl_Position.w;}`;
 const FS=`precision highp float;varying vec3 vn;varying vec3 vp;varying vec3 vc;uniform vec3 cor;uniform float porVertice;uniform vec3 olho;uniform vec3 luz;
-uniform vec3 cmin;uniform vec3 cmax;uniform float modo;uniform float cap;uniform vec3 secao;uniform vec3 hachura;uniform float alfa;uniform float linha;uniform float teste;uniform vec3 blo;uniform vec3 bhi;uniform float relevo;uniform vec3 luz2;
-void main(){if(any(lessThan(vp,cmin))||any(greaterThan(vp,cmax)))discard;if(linha>.5){vec3 w=olho-vp;if(dot(vn,w)<0.&&dot(vc,w)<0.)discard;}vec3 base=porVertice>.5?vc:cor;
+uniform vec4 pl[6];uniform float corte;uniform float alcance;uniform float modo;uniform float cap;uniform vec3 secao;uniform vec3 hachura;uniform float alfa;uniform float linha;uniform float teste;uniform vec3 blo;uniform vec3 bhi;uniform float relevo;uniform vec3 luz2;
+void main(){if(corte>.5)for(int i=0;i<6;i++)if(dot(pl[i].xyz,vp)+pl[i].w<0.)discard;if(linha>.5){vec3 w=olho-vp;if(dot(vn,w)<0.&&dot(vc,w)<0.)discard;}vec3 base=porVertice>.5?vc:cor;
+if(modo>1.5){if(modo>2.5){vec3 q=fract(length(vp-olho)/alcance*vec3(1.,255.,65025.));gl_FragColor=vec4(q-q.yzz*vec3(1./255.,1./255.,0.),1.);}else gl_FragColor=vec4(normalize(vn)*.5+.5,1.);return;}
 if(modo>.5){gl_FragColor=vec4(base,alfa);return;}vec3 nn=normalize(vn);
 if(!gl_FrontFacing){if(cap>.5){float c=1.;
-if(teste>.5){vec3 lo=max(blo,cmin),hi=min(bhi,cmax),d=vp-olho;vec3 tlo=(lo-olho)/d,thi=(hi-olho)/d;vec3 tn=min(tlo,thi);
- vec3 dc=vec3(d.x>0.?float(cmin.x>blo.x):float(cmax.x<bhi.x),d.y>0.?float(cmin.y>blo.y):float(cmax.y<bhi.y),d.z>0.?float(cmin.z>blo.z):float(cmax.z<bhi.z));
- c=tn.x>=tn.y&&tn.x>=tn.z?dc.x:(tn.y>=tn.z?dc.y:dc.z);if(c<.5&&teste>1.5)discard;}
+if(teste>.5){c=0.;if(corte>.5){vec3 d=vp-olho,tn=min((blo-olho)/d,(bhi-olho)/d);float tb=max(tn.x,max(tn.y,tn.z)),tp=0.;
+ for(int i=0;i<6;i++){float g=dot(pl[i].xyz,d);if(g>1e-7)tp=max(tp,-(dot(pl[i].xyz,olho)+pl[i].w)/g);}c=float(tp>0.&&tp>tb+1e-6);}if(c<.5&&teste>1.5)discard;}
 if(c>.5){float h=mod(gl_FragCoord.x+gl_FragCoord.y,9.);gl_FragColor=vec4(h<1.6?hachura:secao,1.);return;}}nn=-nn;}
 vec3 v=normalize(olho-vp);float g=1.-abs(dot(nn,v));
 vec3 col=base*(${AP.ambiente.toFixed(4)}+${AP.difusa.toFixed(4)}*max(dot(nn,luz),0.))+${AP.rasante.toFixed(4)}*pow(g,${AP.potencia.toFixed(2)})*base;
@@ -442,7 +458,8 @@ if(relevo>.5){float d2=max(dot(nn,luz2),0.);col=col*(.72+.56*d2)+.18*pow(max(dot
 gl_FragColor=vec4(min(col,vec3(1.)),alfa);}`;
 function sh(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(o));return o;}
 const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(pr);gl.useProgram(pr);
-const L={};["p","n","c","io","idr"].forEach(a=>L[a]=gl.getAttribLocation(pr,a));["m","cor","porVertice","olho","luz","cmin","cmax","modo","cap","secao","hachura","alfa","linha","puxa","teste","blo","bhi","inst","relevo","luz2"].forEach(u=>L[u]=gl.getUniformLocation(pr,u));
+const L={};["p","n","c","io","idr"].forEach(a=>L[a]=gl.getAttribLocation(pr,a));["m","cor","porVertice","olho","luz","corte","alcance","modo","cap","secao","hachura","alfa","linha","puxa","teste","blo","bhi","inst","relevo","luz2"].forEach(u=>L[u]=gl.getUniformLocation(pr,u));
+L.pl=gl.getUniformLocation(pr,"pl[0]");
 gl.enableVertexAttribArray(L.p);gl.enableVertexAttribArray(L.n);gl.enable(gl.DEPTH_TEST);
 gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);
 // ---------------------------------------------------------------- câmera (a axonométrica da janela 3D)
@@ -466,7 +483,9 @@ function corDe(p){if(p.pintura)return p.pintura;if(modoCor==="pav")return PALETA
 function alfaDe(p){let a=p.op*opacGlobal;if(p.vidro)a=Math.min(a,.3);if(armOn&&armVidro&&(lotesArm.length||(cabOn&&lotesCab.length)))a=Math.min(a,.22);return a;}
 let MAT=null;
 function uniformes(modo){MAT=matriz();gl.uniformMatrix4fv(L.m,false,MAT.M);gl.uniform3fv(L.olho,MAT.E);gl.uniform3fv(L.luz,MAT.luz);
- gl.uniform3fv(L.cmin,caixa.lo.map((v,e)=>v<=min[e]?-1e9:v));gl.uniform3fv(L.cmax,caixa.hi.map((v,e)=>v>=max[e]?1e9:v));gl.uniform1f(L.modo,modo);gl.uniform1f(L.cap,cheia?1:0);gl.uniform3fv(L.secao,AP.corte);gl.uniform3fv(L.hachura,AP.hachura||AP.corte);gl.uniform1f(L.porVertice,0);gl.uniform1f(L.linha,0);gl.uniform1f(L.puxa,0);gl.uniform1f(L.teste,0);gl.disableVertexAttribArray(L.c);}
+ gl.uniform1f(L.corte,planos.length?1:0);gl.uniform1f(L.alcance,4*(diag+cam.dist));
+ if(planos.length){const v=new Float32Array(24);for(let i=0;i<6;i++){const p=planos[i];if(p){v[i*4]=-p.N[0];v[i*4+1]=-p.N[1];v[i*4+2]=-p.N[2];v[i*4+3]=p.P[0]*p.N[0]+p.P[1]*p.N[1]+p.P[2]*p.N[2];}else v[i*4+3]=1;}gl.uniform4fv(L.pl,v);}
+ gl.uniform1f(L.modo,modo);gl.uniform1f(L.cap,cheia?1:0);gl.uniform3fv(L.secao,AP.corte);gl.uniform3fv(L.hachura,AP.hachura||AP.corte);gl.uniform1f(L.porVertice,0);gl.uniform1f(L.linha,0);gl.uniform1f(L.puxa,0);gl.uniform1f(L.teste,0);gl.disableVertexAttribArray(L.c);}
 function ligarFaces(){gl.bindBuffer(gl.ARRAY_BUFFER,bP);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ARRAY_BUFFER,bN);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);}
 function faces(p,c,a){gl.uniform3fv(L.cor,c);gl.uniform3fv(L.blo,p.lo);gl.uniform3fv(L.bhi,p.hi);gl.uniform1f(L.alfa,a);ligarFaces();gl.drawArrays(gl.TRIANGLES,p.t0,p.n);}
 // arestas do trecho [l0, l0 + nl) do buffer comum (uma peça ou várias seguidas da mesma cor)
@@ -476,9 +495,9 @@ function arestasDe(l0,nl,c,a){if(!nl)return;gl.uniform1f(L.modo,1);gl.uniform3fv
  gl.drawArrays(gl.LINES,l0,nl);gl.uniform1f(L.puxa,0);gl.uniform1f(L.linha,0);gl.disableVertexAttribArray(L.c);gl.uniform1f(L.modo,0);}
 function arestas(p,c,a){arestasDe(p.l0,p.nl,c,a);}
 const mesma=(a,b)=>a[0]===b[0]&&a[1]===b[1]&&a[2]===b[2];
-// G14V.6: sem corte (a caixa não toca o modelo) o teste da seção dá «não é seção» com qualquer caixa da peça (blo, bhi),
+// G14V.6: sem plano de corte o teste da seção dá «não é seção» com qualquer caixa da peça (blo, bhi),
 // e peças seguidas da mesma cor vão numa chamada só
-function semCorte(){for(let e=0;e<3;e++)if(caixa.lo[e]>min[e]||caixa.hi[e]<max[e])return false;return true;}
+function semCorte(){return!planos.length;}
 const bSil=gl.createBuffer(),bSilN=gl.createBuffer();
 function silhueta(p,c,a){if(!p.sil)return;const E=MAT.E,out=[];
  p.sil.forEach(q=>{const f1=q[6]*(E[0]-q[0])+q[7]*(E[1]-q[1])+q[8]*(E[2]-q[2]),f2=q[9]*(E[0]-q[0])+q[10]*(E[1]-q[1])+q[11]*(E[2]-q[2]);if((f1>0)!==(f2>0))out.push(q[0],q[1],q[2],q[3],q[4],q[5]);});
@@ -665,6 +684,9 @@ function coordEscolha(vidro){CO.forEach(c=>{if(!c.on||!c.pronto||!c.bi||(c.opac<
  gl.enableVertexAttribArray(L.c);gl.uniform1f(L.porVertice,1);gl.uniform1f(L.alfa,1);gl.bindBuffer(gl.ARRAY_BUFFER,c.bi);gl.vertexAttribPointer(L.c,3,gl.FLOAT,false,0,0);
  gl.bindBuffer(gl.ARRAY_BUFFER,c.bp);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ARRAY_BUFFER,c.bn);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);
  gl.drawArrays(gl.TRIANGLES,0,c.n);gl.disableVertexAttribArray(L.c);gl.uniform1f(L.porVertice,0);});}
+// só os IFC, com a normal ou a distância no lugar da cor (o modo já está nos uniformes): a face tocada pelo plano de corte
+function coordNormais(){CO.forEach(c=>{if(!c.on||!c.pronto)return;gl.bindBuffer(gl.ARRAY_BUFFER,c.bp);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);
+ gl.bindBuffer(gl.ARRAY_BUFFER,c.bn);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLES,0,c.n);});}
 // cor da seleção: a da estrutura; num modelo de cor parecida com ela (eletroduto amarelo), azul, para o elemento aparecer
 const SEL_AZUL=[.16,.47,.96];
 function corSelCoord(c,j){const base=c.corUso||[...c.el.cor.slice(j*3,j*3+3)];
@@ -705,8 +727,8 @@ if(CO.length){$("#t-coord").style.display="flex";CO.forEach((c,i)=>$("#coordlist
  CO.forEach(c=>{if(!window.DecompressionStream){c.erro="Este navegador é antigo para abrir o modelo; atualize-o.";c.pintar();return;}
   carregarCoord(c).then(()=>{c.pintar();desenhar();}).catch(()=>{c.erro="Não foi possível abrir o modelo.";c.pintar();});});}
 const SELF=AP.face_selecao,SELC=AP.contorno_selecao;
-function cortada(p){for(let e=0;e<3;e++)if(p.lo[e]<caixa.lo[e]||p.hi[e]>caixa.hi[e])return true;return false;}
-function cortando(){for(let e=0;e<3;e++)if(caixa.lo[e]>min[e]+1e-6||caixa.hi[e]<max[e]-1e-6)return true;return false;}
+// algum canto da caixa da peça fica do lado que sai
+function cortada(p){return planos.some(q=>[0,1,2].reduce((s,e)=>s+((q.N[e]>0?p.hi[e]:p.lo[e])-q.P[e])*q.N[e],0)>0);}
 function cena(){uniformes(0);const fd=AP.fundo;gl.clearColor(fd[0],fd[1],fd[2],1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  const vis=pecas.filter(visivel),opacos=[],vidros=[];vis.forEach(p=>(alfaDe(p)>=.999?opacos:vidros).push(p));
  gl.disable(gl.BLEND);gl.depthMask(true);
@@ -724,7 +746,7 @@ function cena(){uniformes(0);const fd=AP.fundo;gl.clearColor(fd[0],fd[1],fd[2],1
  // na caixa da peça (já cortada) por um plano de corte, nunca pela face da própria peça (sem vazar no contorno): ganham da face
  // de contato da peça vizinha (laje × viga, viga × pilar), que vazava pela seção; as arestas do fundo saem pelo filtro
  // das normais (linha), e as de contorno ficam com a cor delas
- if(cheia&&cortando()){gl.polygonOffset(-1,-2);gl.enable(gl.CULL_FACE);gl.cullFace(gl.FRONT);gl.depthFunc(gl.LEQUAL);
+ if(cheia&&planos.length){gl.polygonOffset(-1,-2);gl.enable(gl.CULL_FACE);gl.cullFace(gl.FRONT);gl.depthFunc(gl.LEQUAL);
   gl.uniform1f(L.teste,2);opacos.filter(cortada).forEach(p=>faces(p,corDe(p),1));gl.uniform1f(L.teste,0);gl.depthFunc(gl.LESS);gl.disable(gl.CULL_FACE);gl.polygonOffset(1,1);}
  // arestas de peças seguidas da mesma cor numa chamada só; a silhueta da peça curva logo depois das arestas dela, como antes
  if(arestasOn){const ps=opacos.filter(p=>p.g!==selE);let i=0;
@@ -741,9 +763,9 @@ function cena(){uniformes(0);const fd=AP.fundo;gl.clearColor(fd[0],fd[1],fd[2],1
  coordenacao(true);
  gl.disable(gl.CULL_FACE);gl.depthMask(true);gl.disable(gl.BLEND);
  if(sel>=0&&sel<pecas.length)pecas.filter(p=>p.g===pecas[sel].g&&visivel(p)).forEach(p=>{arestas(p,SELC,1);silhueta(p,SELC,1);});
- coordSelecionado();}
+ coordSelecionado();planoNaCena();}
 function ajustar(){const r=window.devicePixelRatio||1,w=cv.clientWidth*r|0,h=cv.clientHeight*r|0;if(cv.width!==w||cv.height!==h){cv.width=ov.width=w;cv.height=ov.height=h;}gl.viewport(0,0,cv.width,cv.height);}
-let pend=false;function desenhar(){if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;if(!$("#v3d").classList.contains("on"))return;ajustar();cena();sobrepor();});}
+let pend=false;function desenhar(){if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;if(!$("#v3d").classList.contains("on"))return;ajustar();cena();sobrepor();sobreporPlanos();});}
 // ---------------------------------------------------------------- escolha pelo toque e ponto exato (medir)
 // comCoord (G14V.13c): os IFC da coordenação entram; o IFC transparente vai primeiro e perde para tudo que está atrás dele
 // (a estrutura vista através do vidro continua escolhida). Medir não passa os IFC (o ponto exato é só da estrutura).
@@ -776,11 +798,14 @@ function pontoNaPeca(p,x,y,livre){const{o,d}=raio(x,y),v=p.v,ix=p.ix;let melhor=
   const tv=[o[0]-v[a],o[1]-v[a+1],o[2]-v[a+2]],uu=(tv[0]*pv[0]+tv[1]*pv[1]+tv[2]*pv[2])/det;if(uu<0||uu>1)continue;
   const q=[tv[1]*e1[2]-tv[2]*e1[1],tv[2]*e1[0]-tv[0]*e1[2],tv[0]*e1[1]-tv[1]*e1[0]],vv=(d[0]*q[0]+d[1]*q[1]+d[2]*q[2])/det;if(vv<0||uu+vv>1)continue;
   const dist=(e2[0]*q[0]+e2[1]*q[1]+e2[2]*q[2])/det,P=o.map((c,i)=>c+d[i]*dist);
-  if(dist>0&&dist<melhor&&P.every((c,i)=>c>=caixa.lo[i]-1e-6&&c<=caixa.hi[i]+1e-6)){melhor=dist;
+  if(dist>0&&dist<melhor&&guardado(P,1e-6)){melhor=dist;
    const n=[e1[1]*e2[2]-e1[2]*e2[1],e1[2]*e2[0]-e1[0]*e2[2],e1[0]*e2[1]-e1[1]*e2[0]],ln=Math.hypot(...n)||1;N=n.map(c=>c/ln);}}
  if(melhor>=1e18)return null;let P=o.map((c,i)=>c+d[i]*melhor),canto=false;
+ // face de trás vista por um corte: o ponto é o da seção, no plano por onde o raio entrou na parte que fica
+ if(planos.length&&N[0]*d[0]+N[1]*d[1]+N[2]*d[2]>0){let te=0,q=null;planos.forEach(pl=>{const g=-(pl.N[0]*d[0]+pl.N[1]*d[1]+pl.N[2]*d[2]);if(g<1e-9)return;
+   const t=((o[0]-pl.P[0])*pl.N[0]+(o[1]-pl.P[1])*pl.N[1]+(o[2]-pl.P[2])*pl.N[2])/g;if(t>te&&t<=melhor){te=t;q=pl;}});if(q){P=o.map((c,i)=>c+d[i]*te);N=q.N.slice();}}
  if(livre)return{P,N,canto,tipo:"face"};
- let mp=10;for(let i=0;i<v.length;i+=3){const q=projetar([v[i],v[i+1],v[i+2]]);if(!q)continue;const dd=Math.hypot(q[0]-x,q[1]-y);if(dd<mp){mp=dd;P=[v[i],v[i+1],v[i+2]];canto=true;}}
+ let mp=10;for(let i=0;i<v.length;i+=3){if(planos.length&&!guardado([v[i],v[i+1],v[i+2]],1e-6))continue;const q=projetar([v[i],v[i+1],v[i+2]]);if(!q)continue;const dd=Math.hypot(q[0]-x,q[1]-y);if(dd<mp){mp=dd;P=[v[i],v[i+1],v[i+2]];canto=true;}}
  return{P,N,canto,tipo:canto?"vertice":"face"};}
 // ---------------------------------------------------------------- medidas: as mesmas da vista 3D (estructo/geometria/medicao3d.py)
 // Distância (J.21): vértice → vértice, livre; vértice → face, o pé da perpendicular; face → face, ao longo do eixo global
@@ -829,7 +854,7 @@ function listarMedidas(){$("#ajudamed").textContent=AJUDA[modoMed];
  $("#medidas").innerHTML=medidas.length?medidas.map((m,i)=>{let extra="";if(m.modo==="Distância"){const d=sub(m.pontos[1],m.pontos[0]);extra=`<br><small>ΔX ${comp(Math.abs(d[0]))} · ΔY ${comp(Math.abs(d[1]))} · ΔZ ${comp(Math.abs(d[2]))}</small>`;}
   return`<div class="medida"><span><small>${m.modo}</small><br><b>${textoDe(m)}</b>${extra}</span><small>#${i+1}</small></div>`;}).join(""):'<p class="ajuda" style="margin:0">Nenhuma medida ainda.</p>';}
 $$(".modos button").forEach(b=>b.onclick=()=>{modoMed=b.dataset.m;pts=[];tipo1=null;$$(".modos button").forEach(o=>o.classList.toggle("on",o===b));listarMedidas();desenhar();});
-listarMedidas();escreverCaixa();$("#limpamed").onclick=()=>{medidas.length=0;pts=[];tipo1=null;listarMedidas();desenhar();};
+listarMedidas();$("#limpamed").onclick=()=>{medidas.length=0;pts=[];tipo1=null;listarMedidas();desenhar();};
 function capturar(x,y,livre){const k=idNoPixel(x,y);if(k<0||k>=pecas.length)return null;const r=pontoNaPeca(pecas[k],x,y,livre);if(!r)return null;
  if(modoMed==="Distância"&&pts.length===1){const s2=segundoPonto(pts[0],tipo1,r,livre);return{P:s2.P,como:s2.como};}
  return{P:r.P,como:livre?"livre":r.tipo,tipo:livre?"livre":r.tipo};}
@@ -839,6 +864,85 @@ function medirEm(x,y,livre){const c=capturar(x,y,livre);desenhar();if(!c)return;
   if(!(modoMed==="Ângulo"&&(norma(sub(m.pontos[1],m.pontos[0]))<1e-12||norma(sub(m.pontos[2],m.pontos[0]))<1e-12))){medidas.push(m);listarMedidas();}
   pts=[];tipo1=null;}
  cursorPt=null;desenhar();}
+// ---------------------------------------------------------------- planos de corte (pedido do Eng. Rodrigo, 22/12/2026)
+// «criar um plano de corte em qualquer direção, preferencialmente paralelo às faces x, y ou z» e «o plano só aparece ao
+// clicar no símbolo de corte na face; o plano se ilumina e o usuário o desloca para a frente ou para trás, ou deleta».
+// Com o painel Corte aberto, o toque numa face cria o plano paralelo a ela (a até 10° de X, Y ou Z, no próprio eixo).
+// Fica só o símbolo (a tesoura) na face; tocar nele acende o plano, que anda ao longo da normal arrastando o símbolo ou
+// o próprio plano. `planos` está em 10-estado-da-vista: {P, N}, N aponta para o lado que sai.
+const ALINHAR=10,FOLGA_FACE=.002,COR_PLANO="#F9C22E",RAIO_SIMB=17,TOCAR_FACE="Toque numa face para cortar por ela";
+let modoCorte=false,aceso=null,previaCorte=null,puxando=null;
+const letraDoPlano=n=>{const k=n.map(Math.abs).findIndex(v=>v>1-1e-9);return k<0?"":"XYZ"[k];};
+// <planos>
+function alinhar(n,graus){const l=Math.hypot(n[0],n[1],n[2])||1,u=n.map(c=>c/l);let k=0;for(let e=1;e<3;e++)if(Math.abs(u[e])>Math.abs(u[k]))k=e;
+ if(Math.abs(u[k])<Math.cos(graus*Math.PI/180)-1e-12)return u;const r=[0,0,0];r[k]=u[k]<0?-1:1;return r;}
+// a que distância de P, ao longo de N, passa o raio o + t·d (pontos mais próximos de duas retas); null com o raio na direção de N
+function aoLongo(P,N,o,d){const b=N[0]*d[0]+N[1]*d[1]+N[2]*d[2],den=1-b*b;if(den<.03)return null;const w=[P[0]-o[0],P[1]-o[1],P[2]-o[2]];
+ return(b*(w[0]*d[0]+w[1]*d[1]+w[2]*d[2])-(w[0]*N[0]+w[1]*N[1]+w[2]*N[2]))/den;}
+// o polígono em que o plano corta a caixa lo–hi, em ordem em volta do centro
+function poligonoNaCaixa(P,N,lo,hi){const c=i=>[i&1?hi[0]:lo[0],i&2?hi[1]:lo[1],i&4?hi[2]:lo[2]],f=q=>(q[0]-P[0])*N[0]+(q[1]-P[1])*N[1]+(q[2]-P[2])*N[2],out=[];
+ for(let i=0;i<8;i++)for(const b of[1,2,4])if(!(i&b)){const A=c(i),B=c(i|b),a=f(A),z=f(B);if((a<0)===(z<0))continue;const t=a/(a-z);out.push(A.map((v,e)=>v+t*(B[e]-v)));}
+ if(out.length<3)return[];const m=[0,1,2].map(e=>out.reduce((s,q)=>s+q[e],0)/out.length),
+  x=Math.abs(N[2])<.9?[0,0,1]:[1,0,0],u=[N[1]*x[2]-N[2]*x[1],N[2]*x[0]-N[0]*x[2],N[0]*x[1]-N[1]*x[0]],v=[N[1]*u[2]-N[2]*u[1],N[2]*u[0]-N[0]*u[2],N[0]*u[1]-N[1]*u[0]],
+  ang=q=>{const w=[q[0]-m[0],q[1]-m[1],q[2]-m[2]];return Math.atan2(w[0]*v[0]+w[1]*v[1]+w[2]*v[2],w[0]*u[0]+w[1]*u[1]+w[2]*u[2]);};
+ return out.map(q=>[ang(q),q]).sort((a,b)=>a[0]-b[0]).map(q=>q[1]);}
+// </planos>
+function contornoDoPlano(p){const f=Math.max(.3,.04*diag);return poligonoNaCaixa(p.P,p.N,min.map(v=>v-f),max.map(v=>v+f));}
+// a face sob o cursor: ponto e normal exatos na estrutura; nos IFC, a normal e a distância lidas do desenho (8 e 24 bits)
+function faceNoPixel(x,y){const k=idNoPixel(x,y,true);if(k<0)return null;
+ if(k<pecas.length){const r=pontoNaPeca(pecas[k],x,y,true);return r&&r.N?{P:r.P,N:virar(r.N,x,y)}:null;}
+ if(k<BASE_CO)return null;const r=window.devicePixelRatio||1,ler=m=>{uniformes(m);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.disable(gl.DITHER);
+  coordNormais();const px=new Uint8Array(4);gl.readPixels(x*r|0,cv.height-(y*r|0),1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);gl.enable(gl.DITHER);return px;};
+ const n=ler(2),z=ler(3),dist=(z[0]/255+z[1]/65025+z[2]/16581375)*4*(diag+cam.dist);if(!dist)return null;const{o,d}=raio(x,y);
+ return{P:o.map((c,i)=>c+d[i]*dist),N:virar([0,1,2].map(i=>n[i]/127.5-1),x,y)};}
+function virar(N,x,y){const{d}=raio(x,y);return N[0]*d[0]+N[1]*d[1]+N[2]*d[2]>0?N.map(c=>-c):N;}
+function planoDaFace(x,y){const f=faceNoPixel(x,y);if(!f)return null;const N=alinhar(f.N,ALINHAR);return{P:f.P.map((c,i)=>c+N[i]*FOLGA_FACE),N};}
+function dica(t){const d=$("#dica");if(t)d.textContent=t;d.style.opacity=t?1:0;}
+function acender(p){aceso=p;const b=$("#barraplano");b.style.display=p?"flex":"none";$("#v3d").classList.toggle("aceso",!!p);cv.style.cursor=modoMedir?"crosshair":"";if(p){previaCorte=null;dica("");rotularPlano();}desenhar();}
+function rotularPlano(){const p=aceso,k=letraDoPlano(p.N),e="XYZ".indexOf(k);
+ $("#planotxt").textContent=k?(e===2?`Plano Z · cota ${num(p.P[2])} m`:`Plano ${k} · ${num(p.P[e]-min[e])} m`):`Plano inclinado · ${num(Math.acos(Math.min(1,Math.abs(p.N[2])))/rad,0)}°`;}
+function criarPlano(x,y){const p=planoDaFace(x,y);if(!p){desenhar();return;}
+ if(planos.length>=MAX_PLANOS){dica(`Até ${MAX_PLANOS} planos de corte. Apague um para criar outro.`);desenhar();return;}
+ planos.push(p);acender(p);}
+function apagarPlano(p){const i=planos.indexOf(p);if(i<0)return;planos.splice(i,1);if(p.pav)$("#cortepav").value="";if(aceso===p)acender(null);desenhar();}
+function simboloEm(x,y,toque){const R=RAIO_SIMB+(toque?8:3);let m=null,dm=R;planos.forEach(p=>{const q=projetar(p.P);if(!q)return;const d=Math.hypot(q[0]-x,q[1]-y);if(d<=dm){dm=d;m=p;}});return m;}
+function sobreOPlano(p,x,y){const q=contornoDoPlano(p).map(projetar);if(q.length<3||q.some(c=>!c))return false;let d=false;
+ for(let i=0,j=q.length-1;i<q.length;j=i++)if((q[i][1]>y)!==(q[j][1]>y)&&x<(q[j][0]-q[i][0])*(y-q[i][1])/(q[j][1]-q[i][1])+q[i][0])d=!d;return d;}
+// arrasto: começa no símbolo (de qualquer plano, que acende) ou em cima do plano aceso
+function pegarPlano(x,y,toque){const s=simboloEm(x,y,toque),p=s||(aceso&&sobreOPlano(aceso,x,y)?aceso:null);if(!p)return false;
+ const{o,d}=raio(x,y),P=p.P.slice(),ext=[0,1,2,3,4,5,6,7].map(i=>[0,1,2].reduce((a,e)=>a+((i>>e&1?max[e]:min[e])-P[e])*p.N[e],0));
+ puxando={p,P,s0:aoLongo(P,p.N,o,d),y,lo:Math.min(0,Math.min(...ext)+.01),hi:Math.max(0,Math.max(...ext)+.01),simbolo:!!s,era:aceso};return true;}
+function puxar(x,y){const g=puxando,{o,d}=raio(x,y),N=g.p.N,s1=g.s0===null?null:aoLongo(g.P,N,o,d);
+ if(aceso!==g.p)acender(g.p);
+ // de frente para o plano não há direção na tela: para cima afasta, para baixo aproxima
+ let s=s1===null?(g.y-y)*cam.dist*2*Math.tan(CAM.campo/2*rad)/cv.clientHeight*Math.sign(N[0]*d[0]+N[1]*d[1]+N[2]*d[2]):s1-g.s0;
+ s=Math.max(g.lo,Math.min(g.hi,s));g.p.P=g.P.map((c,i)=>c+N[i]*s);if(g.p.pav){g.p.pav=false;$("#cortepav").value="";}rotularPlano();desenhar();}
+// soltou sem arrastar: no símbolo, acende ou apaga a luz; no plano aceso, conclui
+function soltarPlano(clique){const g=puxando;puxando=null;if(!clique){desenhar();return;}acender(g.simbolo&&g.era!==g.p?g.p:null);}
+function toqueCorte(x,y){if(aceso){acender(null);return true;}if(!modoCorte)return false;criarPlano(x,y);return true;}
+// <simbolo>
+function tesoura(x,y,r,fundo,traco){ctx.save();ctx.translate(x,y);ctx.beginPath();ctx.arc(0,0,r,0,7);ctx.fillStyle=fundo;ctx.shadowColor="rgba(18,30,46,.35)";ctx.shadowBlur=6;ctx.shadowOffsetY=1;ctx.fill();
+ ctx.shadowColor="transparent";const k=r/17;ctx.scale(k,k);ctx.strokeStyle=traco;ctx.lineWidth=2;ctx.lineCap="round";ctx.beginPath();ctx.moveTo(8.5,-6.5);ctx.lineTo(-3.4,2.8);ctx.moveTo(8.5,6.5);ctx.lineTo(-3.4,-2.8);
+ ctx.moveTo(-3.2,-4.8);ctx.arc(-5.8,-4.8,2.6,0,7);ctx.moveTo(-3.2,4.8);ctx.arc(-5.8,4.8,2.6,0,7);ctx.stroke();ctx.restore();}
+// </simbolo>
+function contornoNaTela(p,larg,traco){const q=contornoDoPlano(p).map(projetar);if(q.length<3||q.some(c=>!c))return;ctx.beginPath();q.forEach((c,i)=>i?ctx.lineTo(...c):ctx.moveTo(...c));ctx.closePath();
+ ctx.lineWidth=larg;ctx.strokeStyle=COR_PLANO;ctx.setLineDash(traco||[]);ctx.stroke();ctx.setLineDash([]);}
+// seta dos dois sentidos da normal, no símbolo do plano aceso
+function setaDoPlano(p){const a=projetar(p.P),k=cam.dist*2*Math.tan(CAM.campo/2*rad)/cv.clientHeight,b=projetar(p.P.map((c,i)=>c+p.N[i]*60*k));if(!a||!b)return;
+ const dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy);if(l<12)return;const ux=dx/l,uy=dy/l;ctx.fillStyle=COR_PLANO;ctx.strokeStyle="rgba(60,45,0,.55)";ctx.lineWidth=1;
+ [1,-1].forEach(s=>{const x=a[0]+s*ux*(RAIO_SIMB+21),y=a[1]+s*uy*(RAIO_SIMB+21),bx=x-s*ux*16,by=y-s*uy*16;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(bx-uy*6,by+ux*6);ctx.lineTo(bx+uy*6,by-ux*6);ctx.closePath();ctx.fill();ctx.stroke();});}
+function sobreporPlanos(){if(aceso){contornoNaTela(aceso,2);setaDoPlano(aceso);}else if(previaCorte)contornoNaTela(previaCorte,1.5,[6,4]);
+ planos.forEach(p=>{const q=projetar(p.P);if(q)tesoura(q[0],q[1],RAIO_SIMB,"#fff",p===aceso?"#E0A100":"#4A5462");});
+ if(previaCorte&&!aceso){const q=projetar(previaCorte.P);if(q)tesoura(q[0],q[1],RAIO_SIMB-3,"#fff","#E0A100");}}
+// o plano aceso, em âmbar transparente, atrás do que está na frente dele
+const bPl=gl.createBuffer(),bPlN=gl.createBuffer();
+function planoNaCena(){if(!aceso)return;const q=contornoDoPlano(aceso);if(q.length<3)return;const v=[];for(let i=1;i+1<q.length;i++)v.push(...q[0],...q[i],...q[i+1]);
+ gl.uniform1f(L.corte,0);gl.uniform1f(L.modo,1);gl.uniform3fv(L.cor,[.98,.80,.30]);gl.uniform1f(L.alfa,.2);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+ gl.bindBuffer(gl.ARRAY_BUFFER,bPl);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.DYNAMIC_DRAW);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);
+ gl.bindBuffer(gl.ARRAY_BUFFER,bPlN);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v.length),gl.DYNAMIC_DRAW);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);
+ gl.drawArrays(gl.TRIANGLES,0,v.length/3);gl.depthMask(true);gl.disable(gl.BLEND);gl.uniform1f(L.modo,0);gl.uniform1f(L.corte,planos.length?1:0);}
+$("#pl-inv").onclick=()=>{if(!aceso)return;aceso.N=aceso.N.map(c=>c?-c:0);aceso.pav=false;$("#cortepav").value="";desenhar();};
+$("#pl-apagar").onclick=()=>apagarPlano(aceso);$("#pl-ok").onclick=()=>acender(null);
 // ---------------------------------------------------------------- ficha do elemento
 const CORES_PINTAR=[[.84,.29,.25],[.96,.6,.16],[.98,.82,.25],[.27,.66,.4],[.24,.5,.85],[.55,.38,.78]];
 CORES_PINTAR.forEach(c=>{const b=document.createElement("button");b.className="chip";b.style.background=hex(c);b.title="Pintar este elemento";b.onclick=()=>{mesmoElemento().forEach(p=>p.pintura=c);desenhar();};$("#fcores").appendChild(b);});
@@ -890,21 +994,29 @@ function escolher(x,y){const k=idNoPixel(x,y,true);let barra=null;sel=k;selCo=nu
 // ---------------------------------------------------------------- mouse e toque: esquerdo gira, direito/Shift ou dois dedos deslocam, roda ou pinça aproximam
 let arr=null,mov=0;const toques=new Map();
 cv.oncontextmenu=e=>e.preventDefault();
-cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);toques.set(e.pointerId,[e.clientX,e.clientY]);arr={x:e.clientX,y:e.clientY,pan:e.button===2||e.button===1||e.shiftKey};mov=0;$("#dica").style.opacity=0;};
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);toques.set(e.pointerId,[e.clientX,e.clientY]);arr={x:e.clientX,y:e.clientY,pan:e.button===2||e.button===1||e.shiftKey};mov=0;$("#dica").style.opacity=0;
+ const rc=cv.getBoundingClientRect();if(puxando&&toques.size>1){puxando=null;}else if(toques.size===1&&!arr.pan&&!modoMedir)pegarPlano(e.clientX-rc.left,e.clientY-rc.top,e.pointerType==="touch");};
 cv.onpointermove=e=>{const rc=cv.getBoundingClientRect();
- if(!arr){if(modoMedir){const x=e.clientX-rc.left,y=e.clientY-rc.top;clearTimeout(cv._t);cv._t=setTimeout(()=>{cursorPt=capturar(x,y,e.shiftKey);desenhar();},40);}return;}
+ if(!arr){const px=e.clientX-rc.left,py=e.clientY-rc.top;if(!modoMedir&&e.pointerType!=="touch"&&(planos.length||modoCorte)){const s=simboloEm(px,py);cv.style.cursor=s||(aceso&&sobreOPlano(aceso,px,py))?"grab":"";
+   if(modoCorte&&!aceso){clearTimeout(cv._t);if(s){if(previaCorte){previaCorte=null;desenhar();}}else cv._t=setTimeout(()=>{previaCorte=modoCorte&&!aceso?planoDaFace(px,py):null;desenhar();},40);}}
+  if(modoMedir){const x=e.clientX-rc.left,y=e.clientY-rc.top;clearTimeout(cv._t);cv._t=setTimeout(()=>{cursorPt=capturar(x,y,e.shiftKey);desenhar();},40);}return;}
  const ant=toques.get(e.pointerId);toques.set(e.pointerId,[e.clientX,e.clientY]);
  if(toques.size===2&&ant){const ps=[...toques.values()];const d1=Math.hypot(ps[0][0]-ps[1][0],ps[0][1]-ps[1][1]);
   const outro=[...toques.entries()].find(([k])=>k!==e.pointerId)[1];const d0=Math.hypot(ant[0]-outro[0],ant[1]-outro[1]);if(d0>0&&d1>0)cam.dist*=d0/d1;
   const dx=(e.clientX-ant[0])/2,dy=(e.clientY-ant[1])/2,{s,u}=matriz(),k=cam.dist*2*Math.tan(CAM.campo/2*rad)/cv.clientHeight;for(let i=0;i<3;i++)cam.alvo[i]+=(-dx*s[i]+dy*u[i])*k;mov+=99;desenhar();return;}
  const dx=e.clientX-arr.x,dy=e.clientY-arr.y;arr.x=e.clientX;arr.y=e.clientY;mov+=Math.abs(dx)+Math.abs(dy);
+ if(puxando){if(mov>=5)puxar(e.clientX-rc.left,e.clientY-rc.top);return;}
  if(arr.pan){const{s,u}=matriz(),k=cam.dist*2*Math.tan(CAM.campo/2*rad)/cv.clientHeight;for(let i=0;i<3;i++)cam.alvo[i]+=(-dx*s[i]+dy*u[i])*k;}
  else{cam.az-=dx*.4;cam.el=Math.max(-89.9,Math.min(89.9,cam.el+dy*.4));}desenhar();};
 cv.onpointerup=e=>{toques.delete(e.pointerId);const rc=cv.getBoundingClientRect();
- if(arr&&mov<5&&toques.size===0){const x=e.clientX-rc.left,y=e.clientY-rc.top;if(modoMedir)medirEm(x,y,e.shiftKey);else escolher(x,y);}if(!toques.size)arr=null;};
+ if(puxando){soltarPlano(mov<5);if(!toques.size)arr=null;return;}
+ if(arr&&mov<5&&toques.size===0){const x=e.clientX-rc.left,y=e.clientY-rc.top;if(modoMedir)medirEm(x,y,e.shiftKey);else if(!toqueCorte(x,y))escolher(x,y);}if(!toques.size)arr=null;};
+cv.onpointercancel=e=>{toques.delete(e.pointerId);puxando=null;if(!toques.size)arr=null;};
+cv.onpointerleave=()=>{clearTimeout(cv._t);if(previaCorte){previaCorte=null;desenhar();}};
 cv.onwheel=e=>{e.preventDefault();cam.dist*=Math.exp(e.deltaY*.0012);desenhar();};
-cv.ondblclick=e=>{const rc=cv.getBoundingClientRect();if(idNoPixel(e.clientX-rc.left,e.clientY-rc.top,true)<0)irPara("axon");else desenhar();};
-addEventListener("keydown",e=>{if(e.key==="Escape"){pts=[];tipo1=null;cursorPt=null;sel=-1;selCo=null;mostrarFicha(-1);desenhar();}});
-setTimeout(()=>$("#dica").style.opacity=0,7000);
+cv.ondblclick=e=>{if(modoCorte||aceso)return;const rc=cv.getBoundingClientRect();if(idNoPixel(e.clientX-rc.left,e.clientY-rc.top,true)<0)irPara("axon");else desenhar();};
+addEventListener("keydown",e=>{if((e.key==="Delete"||e.key==="Backspace")&&aceso&&!/^(INPUT|SELECT)$/.test(document.activeElement.tagName)){e.preventDefault();apagarPlano(aceso);return;}
+ if(e.key==="Escape"&&aceso){acender(null);return;}if(e.key==="Escape"){pts=[];tipo1=null;cursorPt=null;sel=-1;selCo=null;mostrarFicha(-1);desenhar();}});
+setTimeout(()=>{if(!modoCorte)$("#dica").style.opacity=0;},7000);
 addEventListener("resize",desenhar);desenhar();
 </script></body></html>

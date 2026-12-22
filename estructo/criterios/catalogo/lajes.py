@@ -5,7 +5,7 @@ categoria; o pacote soma os arquivos na ordem de `catalogo.ARQUIVOS`. Sem Qt.
 """
 from __future__ import annotations
 
-from estructo.criterios.base import DefinicaoCriterio, _ENCH_ESC, _TODOS
+from estructo.criterios.base import DefinicaoCriterio, _ENCH_ESC, _GRELHA, _TODOS
 
 CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # U.10c2: estribo do lance (φt ≥ 5 mm e ≤ bw/10 conferidos no motor; s arredondado para baixo no passo)
@@ -612,7 +612,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Eng. Rodrigo, 22/11/2026: sapata 13 cm, nervura 9 cm (D-449)", _ENCH_ESC, ()),
     DefinicaoCriterio("lajes_enchimento_altura_vigota", "Enchimentos (treliçada): altura da base da vigota",
                       "Lajes: enchimentos", 0.03, 0.01, 0.15, "comprimento",
-                      "padrão 13 × 3 cm do Eng. Rodrigo, 13/11/2026 (D-320)", _ENCH_ESC, ()),
+                      "padrão 13 × 3 cm do Eng. Rodrigo, 13/11/2026 (D-320)", _ENCH_ESC, _GRELHA),   # D-2541
     # P.14d (pedido de 13/11/2026 12h56 Cuiabá): nervuras transversais (de travamento) nas lajes unidirecionais
     # (treliçada e nervurada unidirecional): a primeira no meio do vão, depois a cada N blocos para os dois lados (pedido
     # das 12h58). A faixa da nervura fica maciça e os blocos encostam nela; as sobras ficam nas pontas.
@@ -621,6 +621,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: enchimentos", 0.0, 0.0, 50.0, "adimensional",
                       "Eng. Rodrigo, 13/11/2026: a primeira no meio da laje, depois a cada N blocos (D-320)", _ENCH_ESC,
                       ()),
+    # CT.3 (D-2541): o TQS distribui o H12/40/49 bidirecional a cada 58 cm (49 + 2 · 4,5); o nome do bloco (49 = 40 + 9)
+    # sugere que o comprimento já traz as calhas (passo de 49). Padrão como o TQS
+    DefinicaoCriterio("lajes_enchimento_calha_no_comprimento",
+                      "Enchimentos (treliçada): o comprimento do bloco bidirecional do catálogo já inclui as calhas "
+                      "transversais (não = a calha soma ao comprimento, como o TQS)", "Lajes: enchimentos", False, 0.0,
+                      0.0, "adimensional", "critério de modelagem (D-2541; distribuição do TQS V26)", ("escritório",), (),
+                      tipo="sim/não"),
     DefinicaoCriterio("lajes_enchimento_faixa_abertura",
                       "Enchimentos: largura da faixa maciça em volta das aberturas e shafts", "Lajes: enchimentos",
                       0.20, 0.20, 2.0, "comprimento",
@@ -870,6 +877,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                            "lajes_enchimento_capa_nervurada", "lajes_enchimento_pasta_tqs",
                                            "lajes_enchimento_recorte_minimo", "lajes_enchimento_fabricantes_meia",
                                            "lajes_enchimento_altura_vigota", "lajes_enchimento_nervura_transversal_blocos",
+                                           "lajes_enchimento_calha_no_comprimento",
                                            "lajes_enchimento_nervura_abertura", "lajes_enchimento_faixa_abertura",
                                            "lajes_enchimento_fracao_minima_abertura",
                                            "lajes_enchimento_nervura_abertura_vigotas",

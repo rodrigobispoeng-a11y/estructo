@@ -46,10 +46,23 @@ class Agrupamento:
     zona_max: list = field(default_factory=list)
     demais: list = field(default_factory=list)
     regra_demais: str = DEMAIS_MEDIA
+    unica: bool = False                  # nenhuma faixa acima de Mlim: a laje inteira é uma faixa só (D-2463)
+    media_na_zona_unica: bool = False    # D-2463 (`lajes_faixa_unica_media_tqs`): a faixa única com M̄, como o TQS
 
     @property
     def md_zona_max(self) -> float:
+        """Md da zona do máximo: Mmáx; com `media_na_zona_unica` e a laje numa faixa só, M̄ (D-2463)."""
+        if self.media_na_zona_unica and self.unica:
+            return min(self.m_barra_media, self.m_max)
         return self.m_max
+
+    def media_na_unica(self) -> None:
+        """D-2463 (VI.11e3c): como o TQS, com todas as faixas até Mlim a direção vira UMA faixa da laje inteira com
+        Md = M̄ = maior(%M1·Mmáx; média ponderada) (faixas FAP do TQS nas lajes de canto da Cobertura da EST-OP-LAJES:
+        uma faixa de 485 cm com Mk = %M1·Mmáx, sem o pico)."""
+        self.media_na_zona_unica = True
+        if self.unica:
+            self.zona_max, self.demais = list(self.faixas), []
 
     @property
     def md_demais(self) -> float:
@@ -85,6 +98,7 @@ def agrupar(faixas: list[Faixa], pm1: float = 0.90, pm2: float = 0.05,
     g.m_barra_media = max(pm1 * g.m_max, g.media)
     g.m_lim = g.m_barra_media * (1 + pm2)
     acima = [i for i, f in enumerate(fs) if f.m > g.m_lim + 1e-12]
+    g.unica = not acima
     if not acima:                      # todas dentro da faixa de tolerância: uma zona só, com o máximo
         acima = [i for i, f in enumerate(fs) if f.m >= g.m_max - 1e-12]
     i0, i1 = min(acima), max(acima)

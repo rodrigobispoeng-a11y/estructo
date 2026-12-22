@@ -24,6 +24,7 @@ mod cores;
 mod hachuras;
 mod elu;
 mod secao;
+mod soma;
 mod textos;
 
 // ------------------------------------------------------------------------------- M12: soltar a trava do Python (GIL)
@@ -630,6 +631,7 @@ fn estructo_nucleo(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(textos::cortes_matriz, m)?)?;
     m.add_function(wrap_pyfunction!(copias::copiar_vazios, m)?)?;
     m.add_function(wrap_pyfunction!(cores::cores_tqs, m)?)?;
+    m.add_function(wrap_pyfunction!(soma::soma_combinacao, m)?)?;
     m.add_function(wrap_pyfunction!(hachuras::hachuras, m)?)?;
     m.add_function(wrap_pyfunction!(encontros::recortar_edicao, m)?)?;
     m.add_function(wrap_pyfunction!(encontros::soma_python, m)?)?;

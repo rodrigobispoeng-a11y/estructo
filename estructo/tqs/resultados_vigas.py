@@ -55,6 +55,8 @@ _ABCIS = re.compile(rf"Abcis\.\s*=\s*({_N})")
 _AS = re.compile(rf"(?<![A-Za-z])As\s*=\s*({_N})\s*-(S[RT]A[SD])-\s*\[\s*([^\]]*)\]")
 _ASL = re.compile(rf"AsL\s*=\s*({_N})")
 _XD = re.compile(rf"x/d\s*=\s*({_N})")
+# D-2452: espaço livre entre as barras escolhidas (negativo = não cabem na largura; o TQS refaz o d pelo CG das camadas)
+_ESP_BAR = re.compile(rf"Esp,bar\s*=\s*({_N})")
 _CIS = re.compile(rf"({_N})\s*-\s*({_N})\s+({_N})\s+({_N})\s+(I{{1,2}}|\d)\s+({_N})\s+({_N})\s+({_N})\s+({_N})\s+({_N})"
                   rf"\s+({_N})\s+(\d+)\s+({_N})\s+({_N})\s*(.*)$")
 
@@ -173,6 +175,7 @@ class FlexaoTQS:
     asl: float | None = None
     x_d: float | None = None
     abscissa: float | None = None    # cm, só no positivo
+    esp_bar: float | None = None     # cm, «Esp,bar»: espaço entre as barras escolhidas; < 0 = não cabem (D-2452)
 
 
 @dataclass(frozen=True)
@@ -257,10 +260,11 @@ def _flexao(texto: str, positivo: bool) -> FlexaoTQS | None:
     m = _f(mm.group(2)) if mm else None
     if m is not None and mm.group(1) == "-":
         m = -abs(m)
-    ml, mx, mab = _ASL.search(texto), _XD.search(texto), _ABCIS.search(texto)
+    ml, mx, mab, me = _ASL.search(texto), _XD.search(texto), _ABCIS.search(texto), _ESP_BAR.search(texto)
     return FlexaoTQS(m, _f(ma.group(1)) if ma else None, ma.group(2) if ma else "",
                      re.sub(r"\s+", " ", ma.group(3)).strip() if ma else "", _f(ml.group(1)) if ml else None,
-                     _f(mx.group(1)) if mx else None, _f(mab.group(1)) if (mab and positivo) else None)
+                     _f(mx.group(1)) if mx else None, _f(mab.group(1)) if (mab and positivo) else None,
+                     _f(me.group(1)) if me else None)
 
 
 # ESTRIB.LST (CAD/Vigas, «Dimensionamento de vigas ao cisalhamento»): cabeçalho de cada viga, como no V22.13.2

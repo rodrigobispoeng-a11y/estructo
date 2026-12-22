@@ -95,6 +95,28 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
                       "faixas FAP/FAN do TQS (As das maciças, D-2430)", _TODOS, ("dimensionamento de lajes",),
                       tipo="sim/não"),
+    # VI.11e3c (22/12/2026, D-2463): altura útil e faixa única das maciças como as faixas FAP/FAN do TQS (EST-OP-LAJES);
+    # ligados por padrão pelo Eng. Rodrigo em 22/12/2026 (cartão da D-2463, com o %M1 = 85 %)
+    DefinicaoCriterio("lajes_altura_util_camadas_tqs",
+                      "Lajes: altura útil pela direção das barras, como o TQS (sim: x na camada de fora, d = h − c − ø/2; "
+                      "y na de dentro, d = h − c − 1,0 cm − ø/2, positivos e negativos; não: principal embaixo e "
+                      "negativos com d = h − c − ø/2)",
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "faixas FAP/FAN do TQS, 165 faixas maciças da EST-OP-LAJES (D-2463)", _TODOS,
+                      ("dimensionamento de lajes",), tipo="sim/não"),
+    DefinicaoCriterio("lajes_minima_md_min_tqs",
+                      "Lajes: armadura mínima das maciças como o TQS (sim: maior entre ρmín·b·h e o As do Md,mín = "
+                      "0,8·W0·fctk,sup com o d da camada, positivos e negativos; não: Tabela 19.1, positivo em duas "
+                      "direções com 0,67·ρmín)",
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118:2023 17.3.5.2.1; faixas FAP/FAN do TQS na EST-OP-LAJES (D-2463)", _TODOS,
+                      ("dimensionamento de lajes",), tipo="sim/não"),
+    DefinicaoCriterio("lajes_faixa_unica_media_tqs",
+                      "Lajes: com todas as faixas positivas até M̄·(1 + %M2), uma faixa só na laje com Md = M̄, como o "
+                      "TQS (não: a zona do máximo com Mmáx)",
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "faixas FAP do TQS nas maciças da Cobertura da EST-OP-LAJES (D-2463); docs.tqs.com.br id 3598",
+                      _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
     DefinicaoCriterio("lajes_positivo_espacamento_franca",
                       "Lajes: positivo com espaçamento de 16 a 20 cm (procedimento França 9503)",
                       "Lajes: dimensionamento", False, 0.0, 0.0, "adimensional",
@@ -391,8 +413,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("detalhamento de armaduras",)),
     DefinicaoCriterio("lajes_faixas_pm1",
                       "Lajes: agrupamento das faixas positivas, %M1 (fração do momento máximo)",
-                      "Lajes: dimensionamento", 0.80, 0.50, 1.00, "adimensional",
-                      "TQS do escritório (Critérios > Lajes > Homogeneização > Faixas positivas: %M1 = 80 %; D-1396)",
+                      "Lajes: dimensionamento", 0.85, 0.50, 1.00, "adimensional",
+                      "faixas do TQS da EST-OP-LAJES (%M1 = 85 %; Eng. Rodrigo 22/12/2026, D-2463; antes 80 % do TQS do escritório, D-1396)",
                       _TODOS, ("dimensionamento de lajes",)),
     DefinicaoCriterio("lajes_faixas_pm2",
                       "Lajes: agrupamento das faixas positivas, %M2 (tolerância acima de M̄)",
@@ -779,6 +801,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
 ELEMENTOS: dict[str, tuple[str, ...]] = {
     "lajes_materiais_kgf_tqs": ("Lajes",),                                          # D-2430
+    "lajes_altura_util_camadas_tqs": ("Lajes",),                                    # D-2463
+    "lajes_faixa_unica_media_tqs": ("Lajes",),                                      # D-2463
+    "lajes_minima_md_min_tqs": ("Lajes",),                                          # D-2463
     **{k: ("Lajes", "Modelagem") for k in ("lajes_enchimento_afastamento_borda_nervurada",
                                            "lajes_enchimento_afastamento_borda_trelicada",
                                            "lajes_enchimento_afastamento_pilar_nervurada",

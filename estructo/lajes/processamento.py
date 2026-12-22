@@ -103,7 +103,9 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         if pavimento.tipo == CASA_DE_MAQUINAS
         and bool(_crit(projeto, edificio, "lajes_casa_maquinas_malha_dupla", pavimento.id)) else 0.0,
         trelicada_tolerancia_ln=float(_crit(projeto, edificio, "lajes_trelicada_tolerancia_ln", pavimento.id)) / 100.0,
-        materiais_kgf_tqs=bool(_crit(projeto, edificio, "lajes_materiais_kgf_tqs", pavimento.id)))   # D-2430
+        materiais_kgf_tqs=bool(_crit(projeto, edificio, "lajes_materiais_kgf_tqs", pavimento.id)),   # D-2430
+        camadas_tqs=bool(_crit(projeto, edificio, "lajes_altura_util_camadas_tqs", pavimento.id)),   # D-2463
+        minima_md_min_tqs=bool(_crit(projeto, edificio, "lajes_minima_md_min_tqs", pavimento.id)))     # D-2463
 
 
 # FR.5c1 (procedimento França 9501, D-1240): o pavimento da malha dupla (o mesmo tipo da conferência FR-LAJ-09)
@@ -142,6 +144,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     pm1 = float(_crit(projeto, edificio, "lajes_faixas_pm1", pav.id))
     pm2 = float(_crit(projeto, edificio, "lajes_faixas_pm2", pav.id))
     demais = str(_crit(projeto, edificio, "lajes_faixas_demais", pav.id))
+    media_unica = bool(_crit(projeto, edificio, "lajes_faixa_unica_media_tqs", pav.id))     # D-2463
     dobra_viga = round(float(_crit(projeto, edificio, "lajes_negativo_dobra_viga", pav.id)) * 100)
     # maciça: a ponta do negativo dentro da laje reta (prancha 016 do escritório, D-960) ou dobrada h − 2c (TQS)
     dobra_vao = bool(_crit(projeto, edificio, "lajes_macica_negativo_dobra_no_vao", pav.id))
@@ -194,6 +197,12 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             lp.avisos += fu.tirar_pico_do_furo(
                 lp.momentos, lp.painel, float(_crit(projeto, edificio, "lajes_furo_zona_pico", pav.id)),
                 float(_crit(projeto, edificio, "lajes_furo_reforco_alem_da_face", pav.id)), pm1, pm2, demais)
+            if media_unica:
+                # D-2463: a direção com todas as faixas até Mlim vira uma faixa só com M̄, como o TQS
+                for d, g in lp.momentos.agrupamentos.items():
+                    g.media_na_unica()
+                    if g.unica and g.faixas:
+                        lp.momentos.positivo[d] = min(lp.momentos.positivo[d], g.md_zona_max)
             lp.dimensionamento = dm.dimensionar(lp.painel, lp.momentos, par)
             lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, negativo_submultiplo=submultiplo,
                                   negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga,

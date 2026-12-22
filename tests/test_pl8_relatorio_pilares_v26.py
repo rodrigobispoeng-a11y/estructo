@@ -19,7 +19,7 @@ from estructo import relatorios_resultados as rr
 from test_pl1_relatorio_pilares_tqs import ctx  # noqa: F401  (a mesma fatia processada)
 
 pytestmark = pytest.mark.usefixtures("carga_viga_no_rigido_antes_d2238", "pilares_materiais_classe_antes_d2431",
-                                     "pilares_n_topo_antes_d2433")
+                                     "pilares_le_piso_a_piso_antes_d2449", "pilares_n_topo_antes_d2433")
 G = 9.80665
 
 

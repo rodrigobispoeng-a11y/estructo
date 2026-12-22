@@ -1,6 +1,6 @@
-"""PL.6/PL.7: relatório de pilares e listagens da obra do TQS importada, para pôr ao lado do Pilar.rep e dos .LST dela.
+"""PL.7/PL.8: relatório de pilares e listagens da obra do TQS importada, para pôr ao lado do Pilar.rep e dos .LST dela.
 
-capturar_pl7.py <pasta do edifício no TQS> <pasta de saída> [pilar] [combinação] [lance] [global guardado .pkl]
+capturar_pl8.py <pasta do edifício no TQS> <pasta de saída> [pilar] [combinação] [lance] [global guardado .pkl]
 
 Importa a obra, processa o global (~1 a 3 min), grava SELEC, CARPIL e LISPIL e as capturas da lista, do pilar, do lance
 escolhido e de uma combinação. Saída com dados do TQS: pasta privada, nunca o repositório. Com QT_QPA_PLATFORM=offscreen."""

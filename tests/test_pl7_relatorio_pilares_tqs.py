@@ -1,4 +1,4 @@
-"""PL.6 (22/12/2026): o que faltava nas três listagens de pilares contra as da obra-padrão no TQS V26 (referências
+"""PL.7 (22/12/2026): o que faltava nas três listagens de pilares contra as da obra-padrão no TQS V26 (referências
 privadas): cargas nas vigas de transição (CARPIL), efeitos localizados do pilar-parede (LISPIL e SELEC), nome da seção
 qualquer e a marca da armadura transversal do pilar-parede (SELEC)."""
 from __future__ import annotations

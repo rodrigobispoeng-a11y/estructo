@@ -12,7 +12,7 @@ Três páginas, como o TQS:
   c, 2ª ordem) e o cisalhamento (Ø e c/ do estribo, VSd/Vc em x e y);
 - `tqs/lance/<id>/<n>[/<pavimento>]`: a seção desenhada e a análise local (combinação, ν, Topo/Meio/Base, NSd, MSdx,
   MSdy, Sd/Rd);
-- `tqs/comb/<id>/<n>/<k>[/<pavimento>]`: a k-ésima combinação do lance, do esforço inicial ao final (PL.7).
+- `tqs/comb/<id>/<n>/<k>[/<pavimento>]`: a k-ésima combinação do lance, do esforço inicial ao final (PL.8).
 
 Unidades e números como no TQS: tf, tf·m (tfm), kgf/cm² e ponto decimal. Valores do processamento do Estructo (o que
 `resultados_grupos.lances_do_pilar` já leu); nada é recalculado aqui. Sem Qt: HTML simples para o QTextBrowser da
@@ -37,7 +37,7 @@ COR = {"cabecalho": "#4472C4", "linha_escura": "#B4C6E7", "linha_clara": "#D9E2F
        "link": "#0563C1", "nota": "#808080", "titulo": "#4472C4",
        "subtitulo": "#1F4E99", "nao_ok": "#C00000", "apagado": "#9AA3AE"}
 # cor da barra (ρ em relação a 4 %, NBR 6118:2023 17.3.5.3.2; ν e Sd/Rd em relação a 1): (fração, RGB) medidos nas
-# capturas, com a cor intermediária entre eles (PL.7: na V26 a cor varia sem degraus)
+# capturas, com a cor intermediária entre eles (PL.8: na V26 a cor varia sem degraus)
 COR_RHO = ((0.175, (130, 216, 0)), (0.335, (157, 213, 0)), (0.49, (191, 189, 0)), (0.615, (206, 167, 0)),
            (0.97, (252, 48, 0)), (1.0, (255, 0, 0)))
 RHO_ESCALA = 0.04
@@ -167,7 +167,7 @@ def lances_do_pavimento(ctx, pilar_id: str, pavimento_id: str | None) -> list:
 
 
 def nu_das_combinacoes(la) -> dict[str, float]:
-    """PL.7: {combinação: ν} do lance, com o maior NSd das seções verificadas de cada uma: ν = NSd/(Ac·fcd), com o fcd
+    """PL.8: {combinação: ν} do lance, com o maior NSd das seções verificadas de cada uma: ν = NSd/(Ac·fcd), com o fcd
     de ν = σ/fcd do próprio lance."""
     if not la.nu or not la.sigma or not la.area:
         return {}
@@ -188,7 +188,7 @@ FORMAS_QUAISQUER = ("Em L", "Em U", "Em T", "Poligonal", "Perfil")
 
 
 def formato_do_pilar(lances, forma: str) -> str:
-    """PL.7: a seção como o TQS V26: «Sec. Qualquer» na poligonal, «Com variação» quando muda entre os lances."""
+    """PL.8: a seção como o TQS V26: «Sec. Qualquer» na poligonal, «Com variação» quando muda entre os lances."""
     if forma in FORMAS_QUAISQUER:
         return "Sec. Qualquer"
     secoes = {la.secao for la in lances}
@@ -284,7 +284,7 @@ def pagina(partes: list[str], ctx) -> str:
         return pagina_pilar(ctx, partes[1], partes[2] if len(partes) > 2 else "")
     if partes and partes[0] == "lance" and len(partes) >= 3:
         return pagina_lance(ctx, partes[1], int(partes[2]), partes[3] if len(partes) > 3 else "")
-    if partes and partes[0] == "comb" and len(partes) >= 4:    # PL.7
+    if partes and partes[0] == "comb" and len(partes) >= 4:    # PL.8
         return pagina_combinacao(ctx, partes[1], int(partes[2]), int(partes[3]), partes[4] if len(partes) > 4 else "")
     if partes and partes[0] in LISTAGENS:                     # PL.2
         funcao, arquivo = LISTAGENS[partes[0]]
@@ -297,7 +297,7 @@ def _sufixo(pav: str) -> str:
 
 
 def _cabecalho_relatorio(ctx) -> str:
-    """PL.7: a linha do alto da lista: obra, endereço e data do processamento (sem registro, sem a data)."""
+    """PL.8: a linha do alto da lista: obra, endereço e data do processamento (sem registro, sem a data)."""
     obra = getattr(getattr(ctx, "projeto", None), "obra", None)
     partes = [(getattr(obra, "nome", "") or getattr(ctx.edificio, "nome", "") or "").upper(),
               (getattr(obra, "endereco", "") or "").upper(), getattr(ctx.registro, "data", "") or ""]
@@ -490,7 +490,7 @@ def pagina_lance(ctx, pilar_id: str, numero: int, pavimento_id: str = "") -> str
     return _pagina("".join(corpo))
 
 
-# --------------------------------------------------------------------------------------------- PL.7: a combinação
+# --------------------------------------------------------------------------------------------- PL.8: a combinação
 def _eq(simbolo: str, indice: str, valor: str) -> str:
     return f'<p class="eq">{simbolo}<sub>{indice}</sub> = {valor}</p>'
 
@@ -509,7 +509,7 @@ def _tfm(knm: float) -> str:
 
 
 def pagina_combinacao(ctx, pilar_id: str, numero: int, k: int, pavimento_id: str = "") -> str:
-    """PL.7: a k-ésima combinação do lance (na ordem da tabela da análise local), como a página do TQS V26: γn, topo e
+    """PL.8: a k-ésima combinação do lance (na ordem da tabela da análise local), como a página do TQS V26: γn, topo e
     base (esforços iniciais, momento mínimo e finais) e o meio nas duas direções (M1d,A, M1d,B, αb, λ1, mínimo, ℓe, λ e
     2ª ordem local). Só mostra o que o dimensionamento guardou nas seções verificadas; o que ele não calculou (método
     geral, por exemplo) fica com «-»."""
@@ -679,7 +679,7 @@ def _passo_do_estribo(la) -> float:
 
 
 def marca_parede(la) -> str:
-    """PL.6: coluna «PP» da SELEC: «N», «S» ou «S*» (pilar-parede cuja armadura transversal não chega, por metro de
+    """PL.7: coluna «PP» da SELEC: «N», «S» ou «S*» (pilar-parede cuja armadura transversal não chega, por metro de
     face, a 25 % da longitudinal por metro da maior face da lâmina: NBR 6118:2023, 18.5). Um ramo do estribo por face
     contra a metade das barras (D-2570)."""
     if not _parede(la):
@@ -695,7 +695,7 @@ NOME_SECAO_QUALQUER = {"Em L": "L", "Em U": "U", "Em T": "T", "Poligonal": "POL"
 
 
 def coluna_secao(la, forma: str) -> str:
-    """PL.6: a coluna «Seção» da SELEC: «25.x  40.» no retângulo (e na circular, os dois diâmetros) e o nome entre
+    """PL.7: a coluna «Seção» da SELEC: «25.x  40.» no retângulo (e na circular, os dois diâmetros) e o nome entre
     apóstrofos na seção qualquer."""
     nome = NOME_SECAO_QUALQUER.get(forma)
     if nome is not None:
@@ -711,7 +711,7 @@ def _faixas_do_lance(ctx, pilar_id: str, numero: int) -> tuple:
 
 
 def _metodo_selec(la, localizado: bool = False) -> str:
-    if localizado:                                  # PL.6: as faixas da 15.9.3 usam a rigidez κ (15.8.3.3.3)
+    if localizado:                                  # PL.7: as faixas da 15.9.3 usam a rigidez κ (15.8.3.3.3)
         return f"ELZD {METODO_SELEC['kappa_direto']}"
     if la.esbeltez and max(la.esbeltez) < LIMITES_LAMBDA[0] or not la.metodo:
         return "----"
@@ -937,7 +937,7 @@ class CargaTransicao:
 
 
 def cargas_de_transicao(ctx) -> list[CargaTransicao]:
-    """PL.6: a tabela «Cargas nas vigas de transição» da CARPIL: para cada pilar que nasce em viga, a normal do caso 1
+    """PL.7: a tabela «Cargas nas vigas de transição» da CARPIL: para cada pilar que nasce em viga, a normal do caso 1
     (as cargas verticais) na base do primeiro lance, no pórtico que a listagem imprime, e a carga com que a grelha do
     piso foi calculada (`pilares_nascendo.carregar`)."""
     from estructo.analitico import pilares_nascendo as pn
@@ -1060,7 +1060,7 @@ def listagem_carpil(ctx, pavimento_id: str = "", agora=None) -> str:
     for r in sorted(reacoes, key=lambda r: chave_natural(r.pilar)):
         t.append(linha_reacao(r))
     transicao = cargas_de_transicao(ctx)
-    if transicao:                                                                       # PL.6
+    if transicao:                                                                       # PL.7
         t += ["", *CABECALHO_TRANSICAO, *(linha_transicao(c) for c in transicao)]
     t += ["", "", ""]
     return "\r\n".join(t) + "\r\n"
@@ -1297,7 +1297,7 @@ class LanceLispil:
     combinacao: int            # número da combinação que governa
     caso: int = 0              # caso do pórtico da linha «CASO PÓRTICO» (0 = o mesmo número da combinação)
     sel: tuple | None = None   # (nº de barras, ρ %) do arranjo adotado: SEL e ROS na linha «L.» (None: os da linha)
-    localizados: bool = False  # PL.6: pilar-parede com efeitos localizados (15.9.3): sem As,nec nem esforços na linha
+    localizados: bool = False  # PL.7: pilar-parede com efeitos localizados (15.9.3): sem As,nec nem esforços na linha
 
 
 def _opcoes_do_lance(ctx, pilar, lance_id: str):
@@ -1323,7 +1323,7 @@ def arranjo_equivalente(secao, b: float, h: float, as_nec: float, bitola: float,
     (espaçamento livre mínimo, 18.4.2.2) com As ≥ As,nec e que passa nas regras de detalhamento do arranjo
     (`verificacao.verificar_arranjo` sem as seções: nº mínimo de barras, barra em cada vértice, espaçamento máximo,
     As,mín e As,máx; 17.3.5.3 e 18.4.2). Sem dimensionar de novo: o As,nec é o do lance processado. b, h e cobrimento
-    em m, as_nec em m². `restricao`: (seção armada) → motivo ou None, as faixas do pilar-parede (15.9.3; PL.6)."""
+    em m, as_nec em m². `restricao`: (seção armada) → motivo ou None, as faixas do pilar-parede (15.9.3; PL.7)."""
     from dataclasses import replace
 
     from estructo.pilares.arranjos import catalogo_retangular
@@ -1419,7 +1419,7 @@ def dados_lispil_todos(ctx, pavimento_id: str = "", processos: int | None = None
         arr0 = r0.escolha.arranjo
         faixas = tuple(getattr(r0, "faixas", ()) or ())
         filtro = None
-        if faixas:                                  # PL.6: a linha só diz «passa» se as faixas da 15.9.3 passam
+        if faixas:                                  # PL.7: a linha só diz «passa» se as faixas da 15.9.3 passam
             from estructo.pilares.dimensionamento import filtro_do_lance
             filtro = filtro_do_lance(_pilar_do_modelo(ctx, pid), proc.lance_id, faixas, secao.concreto)
         linhas, adotada = [], -1
@@ -1481,7 +1481,7 @@ def linhas_lance_lispil(la: LanceLispil) -> list[str]:
     direita = [f"{la.lambda_1 or 0:>7.1f}{la.lam or 0:>8.1f}  |{la.fnd:>8.1f}{la.mxd:>14.1f}{la.myd:>15.1f}     |",
                f"{'':17}|   CASO PÓRTICO ={la.caso or la.combinacao:>4} (COMBINAÇÃO={la.combinacao:>4})   |",
                f"{'':17}|  **VER NOTA (A)**{'':24}|"]
-    if la.localizados:                              # PL.6: como o TQS, só a chamada dos efeitos localizados
+    if la.localizados:                              # PL.7: como o TQS, só a chamada dos efeitos localizados
         direita = [f"{la.lambda_1 or 0:>7.1f}{la.lam or 0:>8.1f}  |EFEITOS LOCALIZADOS: ESF PÓRTICO ESPACIAL |"]
     linhas = []
     for k, o in enumerate(la.opcoes or (None,)):

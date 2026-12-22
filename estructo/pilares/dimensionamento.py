@@ -225,7 +225,7 @@ def filtro_das_faixas(pilar, lance, demandas, concreto, giro: float):
 
 
 def filtro_do_lance(pilar, lance_id: str, demandas, concreto) -> "FiltroFaixas":
-    """PL.6: o filtro das faixas de um lance já processado (`ResultadoPilar.faixas`), com a geometria com que
+    """PL.7: o filtro das faixas de um lance já processado (`ResultadoPilar.faixas`), com a geometria com que
     `dimensionar_lance_do_modelo` o montou."""
     from estructo.modelo import pavimento_tipo as pt
     from estructo.pilares.poligono_equivalente import equivalente

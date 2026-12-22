@@ -1,4 +1,4 @@
-"""PL.7 (22/12/2026): as páginas do relatório de pilares no layout do TQS V26 (capturas privadas da obra-padrão): ν em
+"""PL.8 (22/12/2026): as páginas do relatório de pilares no layout do TQS V26 (capturas privadas da obra-padrão): ν em
 faixa com 3 casas e barra, «Sec. Qualquer» e «Com variação», o desenho da seção na página do lance, o negrito por
 seção e a página de cada combinação.
 

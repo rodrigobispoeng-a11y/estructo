@@ -126,7 +126,7 @@ LARGURA_SECAO_TQS, ALTURA_SECAO_TQS = 521, 531
 
 
 def desenhar_secao_tqs(contornos, barras, n_barras: int, bitola: float) -> QImage:
-    """PL.7: a seção do lance como na página do TQS V26: quadro branco com moldura preta, o concreto rosa com contorno
+    """PL.8: a seção do lance como na página do TQS V26: quadro branco com moldura preta, o concreto rosa com contorno
     vermelho (a maior medida com 350 px), as barras em escala e «10 ø 10» em verde embaixo."""
     img = QImage(LARGURA_SECAO_TQS, ALTURA_SECAO_TQS, QImage.Format.Format_ARGB32)
     img.fill(QColor("#FFFFFF"))
@@ -160,7 +160,7 @@ def desenhar_secao_tqs(contornos, barras, n_barras: int, bitola: float) -> QImag
 
 
 def desenhar_lambda_tqs(spec: str) -> QImage:
-    """PL.1/PL.7: o ícone da esbeltez do relatório do TQS V26: três barras de altura crescente com contorno preto, as
+    """PL.1/PL.8: o ícone da esbeltez do relatório do TQS V26: três barras de altura crescente com contorno preto, as
     `<nível>` primeiras cheias (verde, e vermelho no nível 3) e as outras brancas."""
     nivel = int(spec) if spec.isdigit() else 1
     img = QImage(19, 12, QImage.Format.Format_ARGB32)
@@ -476,7 +476,7 @@ def imagem_do_recurso(texto: str, ctx) -> QImage | None:
         if la is not None:
             return desenhar_croqui(la.contornos, la.barras, la.phi_t, int(lado) if lado.isdigit() else LADO_CROQUI)
         return None
-    if texto.startswith("secaotqs:"):                       # PL.7: secaotqs:<pilar>/<lance>
+    if texto.startswith("secaotqs:"):                       # PL.8: secaotqs:<pilar>/<lance>
         pilar_id, _, n = texto[len("secaotqs:"):].partition("/")
         la = next((x for x in ctx.lances(pilar_id) if str(x.numero) == n), None) if ctx is not None else None
         return desenhar_secao_tqs(la.contornos, la.barras, la.n_barras, la.bitola) if la and la.contornos else None

@@ -615,6 +615,10 @@ def test_nervurada_unidirecional_leva_o_tamanho_na_propria_forma():
     mt.Montador(None, M, log=lambda s: None).modelo([op for op in ops if op[0] == "laje"])
     tamanhos = {e: [c[2] for c in log if len(c) == 3 and c[0].endswith(f"CreateSlabMould.averageSize{e}")] for e in "XY"}
     assert tamanhos == {"X": [60.0, 35.0], "Y": [48.0, 48.0]}
+    # rodada EST-OP-LAJES-UNI: fôrma unidirecional do catálogo de fábrica e os campos X e Y da API trocados no LDF
+    geo = "mod.floors.GetFloor.current.floorSlabData.slabGeometry"
+    assert (f"{geo}.LoadManufacturer", ("Atex", "Atex 800U Capa 5.0 H 25.0")) in log
+    assert (f"{geo}.averageSizeX", "=", 48.0) in log and (f"{geo}.averageSizeY", "=", 0.0) in log
 
 
 def test_vazio_da_forma_girada_de_90_graus_nao_invade_a_viga():

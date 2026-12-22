@@ -1064,6 +1064,9 @@ def _texto_adicionais(adic) -> str:
 # categoria de rugosidade da NBR 6123 como o TQS guarda (I..V = 1..5): o CARRPOR.DAT que o próprio TQS gravou no
 # Mod-Padrão (categoria IV) traz 4; com 0..3 a rodada base de 29/11/2026 saiu na III (CARRPOR «3 // Rugosidade»)
 FORMA_CATALOGO_TQS = ("Atex", "Atex 800 Capa 5 H 25")   # D-992: existe no FABNER.DAT do modelo-padrão (29/11/2026)
+# a mesma fôrma no FABNER.DAT de fábrica (V26.8, edifício criado com --limpos) e a de nervuras numa direção só (VI.11e3e2)
+FORMA_CATALOGO_FABRICA = ("Atex", "Atex 800 Capa 5.0 H 25.0")
+FORMA_CATALOGO_UNI = ("Atex", "Atex 800U Capa 5.0 H 25.0")
 RUGOSIDADE_TQS = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5}
 
 
@@ -1541,15 +1544,23 @@ class Montador:
         # dados incompletos» no FXFORMAS; rodada da parte 2, 29/11/2026). Como no exemplo oficial TSTMODEL2, carrega
         # uma fôrma do FABNER.DAT DO EDIFÍCIO logo depois do tipo; as medidas do Estructo vêm por cima. D-992: o TQS
         # fica com a inércia tabelada da fôrma do catálogo (INER do LDF), escolhida a mais parecida.
-        fab, forma = n.get("catalogo_tqs") or FORMA_CATALOGO_TQS
-        if geo.LoadManufacturer(fab, forma) != 0:
-            raise RuntimeError(f"fôrma «{forma}» de {fab} não está no FABNER.DAT do edifício; escolha outra do "
-                               f"catálogo do edifício (D-992)")
+        (lnx, dnx, lsx), (lny, dny, lsy) = n["x"], n["y"]
+        uma_direcao = not (dnx > 0 and dny > 0)
+        opcoes = [tuple(n["catalogo_tqs"])] if n.get("catalogo_tqs") else \
+            [FORMA_CATALOGO_UNI] if uma_direcao else [FORMA_CATALOGO_TQS, FORMA_CATALOGO_FABRICA]
+        achada = next((o for o in opcoes if geo.LoadManufacturer(*o) == 0), None)
+        if achada is None:
+            raise RuntimeError(f"fôrma «{opcoes[-1][1]}» de {opcoes[-1][0]} não está no FABNER.DAT do edifício; escolha "
+                               f"outra do catálogo do edifício (D-992)")
+        fab, forma = achada
         self.log(f"  nervurada: fôrma do catálogo do TQS «{forma}» ({fab}), medidas do Estructo por cima; INER "
                  f"tabelado da fôrma (D-992)")
         geo.thickness = n["capa"] + n["altura"]
         geo.ribbedTopping, geo.ribHeight, geo.ribbedFill = n["capa"], n["altura"], n["enchimento"]
-        (lnx, dnx, lsx), (lny, dny, lsy) = n["x"], n["y"]
+        if uma_direcao:
+            # VI.11e3e2 (rodada EST-OP-LAJES-UNI, 22/12/2026): os campos X da API saem no LNY/DNY do LDF e os Y no
+            # LNX/DNX; sem a troca o FXEXTME para. Nas duas direções não foi conferido (as fôrmas usadas são iguais em x e y)
+            (lnx, dnx, lsx), (lny, dny, lsy) = (lny, dny, lsy), (lnx, dnx, lsx)
         geo.bottomSpacingX, geo.averageSizeX, geo.topSpacingX = lnx, dnx, lsx
         geo.bottomSpacingY, geo.averageSizeY, geo.topSpacingY = lny, dny, lsy
 

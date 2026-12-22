@@ -12,7 +12,7 @@ variável ("Variável"). Hipóteses em DUVIDAS D-57:
   sustenta a planta); o lance acima da planta mais alta pesa nela;
 - laje nervurada (K.3d8a, D-99): volume de maciça menos os vazios da fôrma com centro dentro do contorno (fórmula do
   prismatoide, `formas_nervura.volume_do_vazio`); enchimento dos vazios em parcela própria do peso próprio. Sem a
-  geometria dos vazios (ou treliçada, ou fôrma unidirecional): peso de maciça com a espessura total (γ·h), limite
+  geometria dos vazios (ou fôrma unidirecional sem o comprimento da peça): peso de maciça com a espessura total (γ·h), limite
   superior, hipótese conservadora com aviso;
 - S.5 (22/11/2026): laje treliçada com os blocos distribuídos: volume de maciça menos o volume dos blocos (prisma de
   seção trapezoidal: área em planta média entre a face de baixo e a de cima × altura do bloco, exato porque só a

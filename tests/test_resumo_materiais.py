@@ -92,14 +92,14 @@ def test_pagina_do_resumo_de_materiais(monkeypatch):
     pr.criterios = [Criterio("custo_cordoalha", 35.0, escopo="escritório")]
     ctx = rr.Contexto(e, None, projeto=pr)
     html = rr.pagina("materiais", ctx)                        # sem processamento: o consumo não depende dele
-    assert "Resumo de materiais" in html and "Cordoalhas de protensão" in html
+    assert "Resumo de plantas e materiais" in html and "Cordoalhas de protensão" in html
     assert "CP190 RB" in html and "12,7" in html and "15,2" in html
     assert "444,3" in html and "57,3" in html and "501,6" in html           # peso + 4 % por diâmetro e total
     assert "C40" in html and "C30" in html and "Concreto por classe" in html
     assert "Cordoalhas" in html and "R$ 35/kg" in html and "R$ 17.556" in html   # custo estimado
     assert "9 × R$ 150 + 9 × R$ 90" in html and "R$ 2.160" in html              # ancoragens por unidade
     assert "acao:precos/" in html and "Resumo do consumo e taxas" in html
-    assert rr.trilha("materiais", ctx)[-1] == ("Resumo de materiais", None)
+    assert rr.trilha("materiais", ctx)[-1] == ("Resumo de plantas e materiais", None)
 
 
 def test_resumo_estrutural_mostra_as_cordoalhas(monkeypatch):

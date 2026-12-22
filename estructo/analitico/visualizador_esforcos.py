@@ -127,6 +127,8 @@ class _DiagramasEmVetor(Mapping):
         self._elementos = elementos         # o `elemento_id` de cada diagrama, na ordem
 
     def barras_do_elemento(self, elemento_id: str) -> frozenset:
+        if elemento_id not in self._elementos:      # VE.26: nada escolhido (o comum), sem percorrer barra a barra
+            return frozenset()
         return frozenset(b for b, e in zip(self._ids, self._elementos) if e == elemento_id)
 
     def __getitem__(self, chave):
@@ -921,7 +923,6 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
         saida = _fator_repetir(saida, fator, repetir)
         return bytes_do_vtk(saida) if em_bytes else saida
     passo = (leg.maximo - leg.minimo) / N_FAIXAS
-    x = (leg.maximo - v) / passo - 0.5
     base = [(float(k), acender(c)) for k, c in enumerate(leg.cores)]
     escalas = [base]
     com_zero = leg.minimo < 0.0 < leg.maximo and bool(lajes.any())
@@ -959,6 +960,7 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
         saida = np.empty((v.size * repetir, 3), dtype=np.float64)
         rs(*args, saida)
         return bytes_do_vtk(saida) if em_bytes else saida
+    x = (leg.maximo - v) / passo - 0.5
     # nº de âncoras das barras < x. VE.18 (21/12/2026): as âncoras das barras são os inteiros 0..N−1, então a
     # contagem é ceil(x) limitado a [0, N] (o searchsorted de antes, sem a busca); NaN vai para N, como lá
     seg = np.ceil(x)

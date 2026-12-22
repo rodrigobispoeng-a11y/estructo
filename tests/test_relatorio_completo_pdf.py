@@ -2,7 +2,7 @@
 
 Oráculos, à mão e sem o código:
 - roteiro no caso da fatia de pilares (`test_fatia_pilar.caso`: dois pilares, P1 e P2, de um lance cada): Básico =
-  Validação por grupo, Resumo estrutural, Resumo de materiais, Pilares e o anexo (5 seções, sem página por pilar);
+  Validação por grupo, Resumo estrutural, Resumo de plantas e materiais, Pilares e o anexo (5 seções, sem página por pilar);
   Intermediário = as 5 + uma por pilar (7); Completo = as 7 + um lance por pilar (9);
 - paginação: uma tabela de 200 linhas em A4 retrato não cabe numa folha; cada linha sai uma vez só (nenhuma cortada ou
   repetida), o título das colunas se repete no topo de cada folha e as folhas do sumário batem com as do documento;
@@ -36,7 +36,7 @@ def ctx_pilares():
 
 def test_roteiro_por_nivel(ctx_pilares):
     basico = rc.roteiro(ctx_pilares, rc.Opcoes(nivel=rc.BASICO))
-    assert [s.titulo for s in basico] == ["Validação por grupo", "Resumo estrutural", "Resumo de materiais", "Pilares",
+    assert [s.titulo for s in basico] == ["Validação por grupo", "Resumo estrutural", "Resumo de plantas e materiais", "Pilares",
                                          "Anexo A — Ocorrências do processamento"]
     assert [s.numero for s in basico] == ["1", "2", "3", "4", "A"]
     inter = rc.roteiro(ctx_pilares)                              # Intermediário é o padrão

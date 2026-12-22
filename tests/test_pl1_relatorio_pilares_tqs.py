@@ -46,10 +46,10 @@ def test_lista_de_pilares_como_o_tqs(ctx):
     assert f'href="estructo:tqs/pilar/{p1.pilar_id}"' in html
     sigma = ND / 0.10 / 98.0665
     assert f"{sigma:.1f} a {sigma:.1f}" == "11.8 a 11.8" and "11.8 a 11.8" in html
-    assert "0.05 a 0.05" in html
-    assert "21 a 21" not in html and "52 a 52" in html          # λ da lista: o maior de cada lance
+    assert "a 0.054 <img" in html                                # ν = 0,0539 (3 casas e barra, como o TQS V26)
+    assert "21 a 52" in html                                     # λ da lista: do menor ao maior das duas direções (V26)
     assert "lambdatqs:2" in html and "rhotqs:" in html
-    assert "50X20" in html and "#4472C4" in html                 # cabeçalho azul do TQS
+    assert "50X20" in html and rr.COR["cabecalho"] in html and "#4472C4" not in html   # quadros nas cores do Estructo
     assert "Tensão de Cálculo" in html and "Taxa geométrica de armadura" in html
 
 
@@ -90,7 +90,7 @@ def test_filtro_do_pavimento(ctx):
     assert f"estructo:tqs/pilar/{p1.pilar_id}/{ter.id}" in com
     assert "Nenhum pilar" in sem
     trilha = rr.trilha(f"tqs/lance/{p1.pilar_id}/1/{ter.id}", ctx)
-    assert [t for t, _ in trilha] == ["Relatórios", "Pilares", f"Pilar {p1.nome}", "Lance 1"]
+    assert [t for t, _ in trilha] == ["Relatórios", "Pilares", f"Pilar {p1.nome}", "Lance 1 (Flexão)"]
     assert trilha[1][1] == f"tqs/pilares/{ter.id}" and trilha[-1][1] is None
 
 

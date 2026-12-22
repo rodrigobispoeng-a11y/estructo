@@ -283,10 +283,16 @@ def _ponta_extrema(xs, apoio, eixo: float) -> float:
 
 
 def _reacoes_estructo(vp, gama_f: float) -> dict[str, tuple[float, float]]:
-    """(máxima, mínima) por apoio, entre as combinações ELU ÷ γf, pelo salto do cortante: R = V(c⁺) − V(c⁻)."""
+    """`reacoes_por_apoio` pelo nome normalizado do apoio, para casar com a listagem do TQS."""
+    return {normalizar_nome(a.nome): r for a, r in zip(vp.entrada.apoios, reacoes_por_apoio(vp, gama_f)) if r}
+
+
+def reacoes_por_apoio(vp, gama_f: float) -> list[tuple[float, float] | None]:
+    """(máxima, mínima) de cada apoio (na ordem de `entrada.apoios`; None sem diagrama), entre as combinações
+    ELU ÷ γf, pelo salto do cortante: R = V(c⁺) − V(c⁻)."""
     from estructo.vigas.esforcos import ELU
     ent, esf = vp.entrada, vp.esforco
-    saida = {}
+    saida = []
     diags = esf.do_tipo(ELU) if esf is not None else []
     for a in ent.apoios:
         c, eps = 0.5 * (a.s0 + a.s1), 1e-6
@@ -321,8 +327,7 @@ def _reacoes_estructo(vp, gama_f: float) -> dict[str, tuple[float, float]]:
             dir_ = d.valor("v", cc + eps, "dir") if cc + eps <= d.x[-1] else 0.0
             esq = d.valor("v", cc - eps, "esq") if cc - eps >= d.x[0] else 0.0
             vals.append((dir_ - esq) / gama_f)
-        if vals:
-            saida[normalizar_nome(a.nome)] = (max(vals), min(vals))
+        saida.append((max(vals), min(vals)) if vals else None)
     return saida
 
 
@@ -365,6 +370,12 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
         c.avisos.append(f"{tqs.nome}: {len(vaos_tqs)} vão(s) no TQS e {len(vaos_est)} no Estructo; só os primeiros "
                         f"{min(len(vaos_tqs), len(vaos_est))} se comparam")
     env = res.envoltoria if res is not None else None
+    # D-2531: na protendida o dimensionamento guarda o momento equivalente da passiva; o Mk é o do esforço da viga. O CAD/
+    # Vigas do TQS arma a viga como de concreto armado, sem o cabo: a passiva se compara com o V-PRO, não com o RELGER
+    so_vpro = ""
+    if env is not None and getattr(vp, "protensao", None) is not None and vp.esforco is not None:
+        env = vp.esforco.envoltoria()
+        so_vpro = "viga protendida: o RELGER não considera o cabo; a passiva se confere no V-PRO"
     if res is None:
         c.avisos.append(f"{tqs.nome}: sem dimensionamento no Estructo ({vp.erro or 'não dimensionada'}); "
                         "só geometria e reações")
@@ -502,7 +513,7 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
                 lin(k, "Flexão", rot, "cm²", t, e, TOL_AS, 0.005, "As",
                     txt_t=(f"{st.regime} {st.barras}".strip() if st else ""),
                     txt_e=(f"x/d = {se.resultado.x_d:.2f}" if se is not None else ""),
-                    crit=crit_as, info=_barras_nao_cabem(st))
+                    crit=crit_as, info=so_vpro or _barras_nao_cabem(st))
             cort = next((t for t in res.cortante if t.vao == ve.indice), None)
             if vr.cisalhamento:
                 vsd_t = max(x.vsd for x in vr.cisalhamento) * f
@@ -516,7 +527,8 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
                 lin(k, "Cisalhamento", "Vsd máx", "kN", vsd_t, cort.vsd, TOL_ESFORCO, 0.005 * f, "V",
                     crit="TOLERÂNCIAS v1 item 8 (Vsd do TQS = 1,4 × Vk)")
                 asw_e = _asw_cisalhamento_torcao(cort) * 100
-                lin(k, "Cisalhamento", "Asw calc. (cis. + torção)", "cm²/m", asw_t, asw_e, TOL_AS, 0.05, "Asw")
+                lin(k, "Cisalhamento", "Asw calc. (cis. + torção)", "cm²/m", asw_t, asw_e, TOL_AS, 0.05, "Asw",
+                    info=so_vpro)
                 lin(k, "Cisalhamento", "Asw mín.", "cm²/m", mn_t, cort.cortante.asw_min * 100, TOL_AS, 0.05, "Asw")
                 lin(k, "Cisalhamento", "Estribo adotado", "", None, None, txt_t=est_t,
                     txt_e=_texto_estribo(cort.estribos), crit="detalhamento: critérios de cada programa")

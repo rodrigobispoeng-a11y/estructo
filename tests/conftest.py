@@ -797,11 +797,15 @@ def nervurada_plastifica_antes_d2300():
     mp.undo()
 
 
-def _padrao_antigo(chave, valor):
+def _padrao_antigo(chave, valor, mp=None):
+    """Troca o padrão de um critério. A fixture de TESTE passa o `monkeypatch` dela: ele é criado antes (fixtures
+    automáticas) e desfeito por último, e com um MonkeyPatch à parte a troca feita depois por outra fixture guardava esta
+    como «original» e a devolvia no fim, vazando o padrão antigo para o arquivo seguinte (22/12/2026). A fixture de
+    módulo fica com o próprio, desfeito com `mp.undo()`."""
     import dataclasses
 
     from estructo import criterios as cr
-    mp = pytest.MonkeyPatch()
+    mp = mp or pytest.MonkeyPatch()
     original = cr.valor_efetivo
 
     def valor_efetivo(c, *args, **kwargs):
@@ -864,22 +868,20 @@ def pp_trelicada_pela_area_antes_d2331():
 
 
 @pytest.fixture
-def carga_laje_tributaria_no_teste_d2324():
+def carga_laje_tributaria_no_teste_d2324(monkeypatch):
     """Como `carga_laje_tributaria_antes_d2324`, só no teste marcado (os outros do módulo ficam com a regra do TQS)."""
-    mp = _padrao_antigo("cargas_laje_pela_malha", False)
+    _padrao_antigo("cargas_laje_pela_malha", False, monkeypatch)
     yield
-    mp.undo()
 
 
 @pytest.fixture
-def faixa_nervurada_na_base_antes_d2333():
+def faixa_nervurada_na_base_antes_d2333(monkeypatch):
     """VI.11z9 (D-2333, 15/12/2026): os oráculos escritos com a faixa de borda da nervurada medida até a base do vazio
     (embaixo) usam esta fixture no teste marcado, sem mudar o oráculo: o padrão de
     `grelha_nervurada_faixa_borda_vazio_medio` volta a 0. A regra do TQS tem o próprio teste
     (test_faixa_borda_nervurada_vazio_medio_d2333)."""
-    mp = _padrao_antigo("grelha_nervurada_faixa_borda_vazio_medio", 0.0)
+    _padrao_antigo("grelha_nervurada_faixa_borda_vazio_medio", 0.0, monkeypatch)
     yield
-    mp.undo()
 
 
 @pytest.fixture(scope="module")
@@ -923,17 +925,15 @@ def ponta_equivalente_antes_d2303():
 
 
 @pytest.fixture
-def malha_no_pilar_antes_d2367():
+def malha_no_pilar_antes_d2367(monkeypatch):
     """VI.11c (D-2367, 20/12/2026): os oráculos escritos com a linha da laje que atravessa o pilar ligada ao G11 nas faces
     ou ao centroide (antes da D-2124/D-2125 por padrão) usam esta fixture, sem mudar o oráculo: os padrões de
     `grelha_malha_dentro_do_pilar` e `grelha_laje_cruza_viga_no_pilar` voltam a 0. As regras novas têm os próprios
     testes (test_grelha_malha_dentro_do_pilar_d2125, test_grelha_viga_pela_face_d2123,
     test_grelha_apoio_viga_no_centroide_d2367)."""
-    m1 = _padrao_antigo("grelha_malha_dentro_do_pilar", 0.0)
-    m2 = _padrao_antigo("grelha_laje_cruza_viga_no_pilar", 0.0)
+    _padrao_antigo("grelha_malha_dentro_do_pilar", 0.0, monkeypatch)
+    _padrao_antigo("grelha_laje_cruza_viga_no_pilar", 0.0, monkeypatch)
     yield
-    m2.undo()
-    m1.undo()
 
 
 @pytest.fixture(scope="module")
@@ -957,23 +957,21 @@ def linha_na_face_antes_d2304():
 
 
 @pytest.fixture
-def celulas_antes_d2414():
+def celulas_antes_d2414(monkeypatch):
     """VI.11c2b3 (D-2414, 20/12/2026): os oráculos escritos com a nervurada sem as células sem fôrma na malha (padrão 0
     da D-1941 até a D-2414) usam esta fixture, sem mudar o oráculo: o padrão de `grelha_nervurada_celulas_tqs` volta a
     0. A regra tem os próprios testes (test_grelha_nervurada_celulas_tqs_d1941, test_grelha_celula_borda_na_viga_d2414)."""
-    mp = _padrao_antigo("grelha_nervurada_celulas_tqs", 0.0)
+    _padrao_antigo("grelha_nervurada_celulas_tqs", 0.0, monkeypatch)
     yield
-    mp.undo()
 
 
 @pytest.fixture
-def elo_rigido_antes_d2419():
+def elo_rigido_antes_d2419(monkeypatch):
     """VI.11c2k (D-2419, 21/12/2026): os oráculos escritos com os elos da grelha como corpo rígido (antes da D-2419) usam
     esta fixture, sem mudar o oráculo: o padrão de `grelha_elo_elastico_tqs` volta a 0. A regra tem o próprio teste
     (test_grelha_elo_elastico_d2419)."""
-    mp = _padrao_antigo("grelha_elo_elastico_tqs", 0.0)
+    _padrao_antigo("grelha_elo_elastico_tqs", 0.0, monkeypatch)
     yield
-    mp.undo()
 
 
 @pytest.fixture(scope="module")
@@ -1003,10 +1001,9 @@ def celulas_antes_d2414_modulo():
 
 
 @pytest.fixture
-def resto_uniforme_antes_d2421():
+def resto_uniforme_antes_d2421(monkeypatch):
     """VI.11c2m (D-2421, 21/12/2026): os oráculos escritos com o resto da nervurada uniforme nas faixas (antes da D-2421)
     usam esta fixture, sem mudar o oráculo: o padrão de `grelha_resto_nervurada_pela_largura_tqs` volta a «não». A regra
     tem o próprio teste (test_grelha_resto_nervurada_d2421)."""
-    mp = _padrao_antigo("grelha_resto_nervurada_pela_largura_tqs", False)
+    _padrao_antigo("grelha_resto_nervurada_pela_largura_tqs", False, monkeypatch)
     yield
-    mp.undo()

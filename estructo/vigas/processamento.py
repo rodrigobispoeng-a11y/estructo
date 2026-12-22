@@ -109,6 +109,7 @@ def parametros_da_viga(projeto, edificio, pavimento, viga, entrada=None) -> dm.P
                   cortante_pontos_leitura=int(round(float(valor("vigas_cortante_pontos_leitura")))),  # VI.11l (D-2306)
                   cortante_vao_efetivo=bool(valor("vigas_cortante_vao_efetivo")),           # VI.11r (D-2312)
                   cortante_eixo_apoio_tqs=bool(valor("vigas_cortante_eixo_apoio_tqs")),     # VI.11c3i (D-2496)
+                  cortante_yg_tqs=bool(valor("vigas_cortante_yg_tqs")),                     # VI.11d3c9 (D-2454)
                   positivo_pontos_leitura=int(round(float(valor("vigas_positivo_pontos_leitura")))),  # D-2492
                   negativo_por_lado=bool(valor("vigas_negativo_por_lado")),                 # VI.11s (D-2313)
                   negativo_ponto_l12=bool(valor("vigas_negativo_ponto_l12")),               # VI.11c2o (D-2423)

@@ -88,3 +88,74 @@ def as_necessario(escolha, tol: float = TOL_RELATIVA) -> AsNecessario:
         else:
             lo = f
     return AsNecessario(as_min, hi * a_arr, a_arr)
+
+
+BITOLA_MAX_MM = 50.0       # a `Barra` aceita bitolas até 50 mm: o fator da bisseção para em (50/φ)²
+
+
+def _retangulo(secao) -> tuple[float, float] | None:
+    """(b, h) em m da seção retangular centrada na origem com os lados nos eixos, ou None (outra forma)."""
+    if len(secao.contornos) != 1 or secao.furos:
+        return None
+    c = secao.contornos[0]
+    if len(c) != 4:
+        return None
+    xs, ys = sorted({round(float(x), 9) for x in c[:, 0]}), sorted({round(float(y), 9) for y in c[:, 1]})
+    if len(xs) != 2 or len(ys) != 2 or abs(xs[0] + xs[1]) > 1e-6 or abs(ys[0] + ys[1]) > 1e-6:
+        return None
+    return xs[1] - xs[0], ys[1] - ys[0]
+
+
+def secao_no_arranjo(secao, nx: int, ny: int, bitola_mm: float):
+    """D-2453: a seção retangular do lance com outro arranjo (`arranjos.ArranjoRetangular(nx, ny, bitola)`), com o
+    mesmo recuo do eixo das barras de canto à face (cobrimento + estribo, tirado das barras do arranjo escolhido) e o
+    mesmo aço; None se a seção não é retangular ou não tem barras."""
+    from estructo.pilares.arranjos import ArranjoRetangular
+    dims = _retangulo(secao)
+    if dims is None or not secao.barras:
+        return None
+    b, h = dims
+    canto = max(secao.barras, key=lambda br: abs(br.x) + abs(br.y))
+    recuo = min(b / 2.0 - abs(canto.x), h / 2.0 - abs(canto.y)) - canto.bitola_mm / 2000.0   # c + φt (m)
+    if recuo <= 0.0:
+        return None
+    try:
+        barras = ArranjoRetangular(nx, ny, bitola_mm).barras(b, h, cobrimento=recuo, estribo_mm=0.0, aco=canto.aco)
+    except ValueError:
+        return None
+    return replace(secao, barras=barras)
+
+
+def as_necessario_no_arranjo(escolha, nx: int, ny: int, bitola_mm: float, tol: float = TOL_RELATIVA
+                             ) -> AsNecessario | None:
+    """D-2453: `AsNecessario` com as seções verificadas da `escolha` (as mesmas Nd, Md,tot do lance), mas na
+    distribuição de outro arranjo retangular (`nx` barras em cada face paralela a x, `ny` em cada face paralela a y,
+    cantos incluídos): o «As nec.» do TQS é o do arranjo que ELE escolheu, e a distribuição das barras muda o
+    necessário (mais barras nas faces perpendiculares à flexão pedem menos aço). Mesma conta do `as_necessario` (todas
+    as barras × f, bisseção); o arranjo novo pode não passar com f = 1, e a busca sobe f até passar. None se a seção
+    não é retangular ou nem com a bitola escalada a 50 mm passa."""
+    sec = secao_no_arranjo(escolha.secao, nx, ny, bitola_mm)
+    if sec is None:
+        return None
+    secoes = [v.secao for v in escolha.resultado.verificadas]
+    a_arr = float(sec.area_aco)
+    as_min = _as_min(escolha, secoes)
+    if not secoes or a_arr <= 0.0:
+        return AsNecessario(as_min, 0.0, a_arr)
+    f_piso = (BITOLA_MIN_MM / bitola_mm) ** 2
+    lo = max(as_min / a_arr, f_piso)
+    if _passa(secao_escalada(sec, lo), secoes):
+        return AsNecessario(as_min, max(as_min, f_piso * a_arr), a_arr)
+    f_max = (BITOLA_MAX_MM / bitola_mm) ** 2
+    hi = min(max(1.0, 2.0 * lo), f_max)
+    while not _passa(secao_escalada(sec, hi), secoes):
+        if hi >= f_max:
+            return None
+        lo, hi = hi, min(2.0 * hi, f_max)
+    while hi - lo > tol * max(1.0, lo):
+        f = 0.5 * (lo + hi)
+        if _passa(secao_escalada(sec, f), secoes):
+            hi = f
+        else:
+            lo = f
+    return AsNecessario(as_min, hi * a_arr, a_arr)

@@ -145,6 +145,9 @@ class LanceLispil:
     observacao: str = ""             # «EFEITOS LOCALIZADOS: ESF PÓRTICO ESPACIAL», «LANCE NAO DIMENSIONADO»...
     criterios: CriteriosLance | None = None
     as_nec_asfocs: dict[float, float] = field(default_factory=dict)   # D-1885: {bitola: As nec.} da ASFOCS, cm²
+    # D-2453: (Nb, NbH, NbB) do arranjo escolhido (a linha do «L.»): Nb barras, NbH em cada face de lado H (cantos
+    # incluídos) e NbB intermediárias em cada face de lado B; o «As nec.» do TQS é o desse arranjo
+    arranjo: tuple[int, int, int] | None = None
 
     @property
     def dimensionado(self) -> bool:
@@ -201,6 +204,9 @@ def ler_lispil(texto: str) -> dict[str, list[LanceLispil]]:
                 bt = _bitola_da_linha(tk[4:])
                 if bt:
                     atual.bitolas.append(bt)
+                    nbs = [_f(x) for x in tk[6:9]]
+                    if None not in nbs and all(float(x).is_integer() for x in nbs):
+                        atual.arranjo = tuple(int(x) for x in nbs)
             meio = partes[2].split() if len(partes) > 2 else []
             if len(meio) >= 2:
                 atual.lambda_lim, atual.lambda_ = _f(meio[0]), _f(meio[1])

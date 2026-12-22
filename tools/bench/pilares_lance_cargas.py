@@ -3,6 +3,7 @@ para conferir com a LISPIL do TQS (FNd, Mxd, Myd do caso que pediu a armadura) p
 
 Uso (na pasta do repositório):
     python -m tools.bench.pilares_lance_cargas [--tipos 16] [--pasta-tqs PASTA] P10:9,10 P7:2,3 ...
+    python -m tools.bench.pilares_lance_cargas --pasta-tqs PASTA --placar      (D-2453: só os pilares no placar)
 Sem `--pasta-tqs` gera o modelo de `tools/obra_padrao_cargas_tqs.py`; com ela, importa a pasta do TQS como o
 `tools/validar_obra.py` (mesmos critérios). Lance n = o n-ésimo de baixo para cima (o L.n do TQS).
 Imprime, por lance: a seção governante (combinação, estação, N, Mx, My, aproveitamento), o As nec. e, por combinação
@@ -36,7 +37,8 @@ def _modelo(tipos: int, pasta: str):
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("alvos", nargs="+", help="P10:9,10")
+    ap.add_argument("alvos", nargs="*", help="P10:9,10")
+    ap.add_argument("--placar", action="store_true", help="compara os pilares com a pasta do TQS (aço necessário)")
     ap.add_argument("--tipos", type=int, default=16)
     ap.add_argument("--pasta-tqs", default="")
     ap.add_argument("--processos", type=int, default=1)
@@ -56,6 +58,8 @@ def main(argv=None) -> int:
     if r.pilares.portico is not None:
         for c in r.pilares.portico[2]:
             combs[c.nome] = c
+    if a.placar and a.pasta_tqs:
+        _placar(a.pasta_tqs, e, r)
     for p in r.pilares.ordenados():
         if p.nome not in alvos:
             continue
@@ -90,6 +94,25 @@ def main(argv=None) -> int:
                 gz = efs[0].gama_z
                 print(f"  {comb} (γz {gz if gz is None else round(gz, 4)}): {txt}")
     return 0
+
+
+def _placar(pasta, e, r) -> None:
+    """Pilares × TQS como no `tools/validar_obra.py` (sem a folga do caso 1 × soma): o placar do aço necessário e as
+    linhas fora, com a linha informativa do arranjo do próprio Estructo ao lado (D-2453)."""
+    from estructo.tqs import comparar_pilares as cp
+    from estructo.tqs import placar as pl
+    selec, lispil, carpil, _ = cp.ler_pilares(pasta)
+    est = cp.lances_do_estructo(r.pilares, cotas_pisos=cp.cotas_dos_pisos(e))
+    comps, _ = cp.comparar_edificio(selec, lispil, carpil, est)
+    placar, fora = pl.calcular({"Pilares": comps})
+    for g in placar:
+        if g.n:
+            print(f"# placar {g.grandeza}: {g.dentro_meta}/{g.n} (faixas {g.faixas})")
+    info = {(c.nome, ln.vao): ln.estructo for c in comps for ln in c.linhas
+            if ln.grupo == "Aço necessário" and ln.situacao not in ("dentro", "fora")}
+    for f in sorted(fora, key=lambda x: -x.diferenca):
+        print(f"  fora {f.elemento} L{f.vao} {f.linha}: TQS {f.tqs:.2f} × {f.estructo:.2f} "
+              f"(arranjo do Estructo {info.get((f.elemento, f.vao)) or 0:.2f}) {100 * f.diferenca:.1f} %")
 
 
 if __name__ == "__main__":

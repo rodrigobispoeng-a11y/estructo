@@ -167,7 +167,13 @@ class EditorProtendidas:
         fim = time.time() + 90
         while time.time() < fim:
             for h in janelas(self.proc.pid):
-                if classe(h).startswith("Afx:") and "EAGLPRO" in ler_texto(h):
+                if classe(h) == "#32770":                      # pavimento sem protensão, licença etc.
+                    d = Dialogo(h)
+                    textos = [c[3] for c in d.controles()]
+                    d.clicar("OK")
+                    self._fechar()
+                    raise RuntimeError(f"o editor abriu com um aviso: {textos}")
+                if classe(h).startswith("Afx:") and "[Projeto" in ler_texto(h):
                     self.hwnd = h
             if self.hwnd and id_do_menu(self.hwnd, ID_LIGAR_BLOQUEANTE):
                 break
@@ -194,11 +200,24 @@ class EditorProtendidas:
         except Exception as erro:                              # o editor pode já ter fechado
             print("ponte:", erro)
         time.sleep(1)
-        _user32().PostMessageW(self.hwnd, WM_CLOSE, 0, 0)
-        try:
-            self.proc.wait(15)
-        except subprocess.TimeoutExpired:
-            print("o editor ficou aberto:", [(d.titulo, d.controles()) for d in self.dialogos()])
+        self._fechar()
+
+    def _fechar(self) -> None:
+        """Fecha o editor; o que vale já foi salvo por comando, então «quer salvar?» leva «Não»."""
+        time.sleep(1)
+        for h in janelas(self.proc.pid):
+            if classe(h).startswith("Afx:"):
+                _user32().PostMessageW(h, WM_CLOSE, 0, 0)
+        fim = time.time() + 20
+        while self.proc.poll() is None and time.time() < fim:
+            for d in self.dialogos():
+                try:
+                    d.clicar("Não")
+                except LookupError:
+                    print("diálogo ao fechar:", d.titulo, d.controles())
+            time.sleep(0.5)
+        if self.proc.poll() is None:
+            print("o editor ficou aberto, processo", self.proc.pid)
 
     def exec(self, codigo: str, espera: float = 300):
         r = self.ponte.executar(codigo, porta=self.porta, timeout=espera)

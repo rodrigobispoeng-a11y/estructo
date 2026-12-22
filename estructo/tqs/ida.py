@@ -159,6 +159,17 @@ def _articulacoes_da_viga(v) -> list[dict[str, Any]]:
     return sorted(saida, key=lambda x: (x["s"], x["lado"] != "fim"))
 
 
+def _rpus(pav) -> list[dict]:
+    """VI.11b2: dados das RPUs para o editor de lajes protendidas do TQS (cm). A API do TQS não as cria na montagem; quem
+    as lança é `tools/tqs_ponte/editor_protendidas.py`, com o pavimento já marcado como protendido."""
+    return [{"nome": r.nome, "pontos": [_xy(p) for p in r.pontos], "largura": _cm(r.largura), "direcao": r.direcao,
+             "alinhamento": r.alinhamento, "borda_esquerda": r.borda_esquerda, "borda_direita": r.borda_direita,
+             "ancoragem": r.ancoragem, "cabos": int(r.numero_cabos), "cordoalhas_por_cabo": int(r.cordoalhas_por_cabo),
+             "bitola": float(r.bitola), "perda_estimada": round(100.0 * float(r.perda_estimada), 4),
+             "cp_superior": _cm(r.cobrimento_superior), "cp_inferior": _cm(r.cobrimento_inferior)}
+            for r in getattr(pav, "rpus", ()) or () if len(r.pontos) >= 2]
+
+
 def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=None) -> dict[str, Any]:
     from estructo.analitico.pilares_nascendo import vigas_de_transicao
     vigas = []
@@ -308,7 +319,8 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=Non
             **({"muros": muros} if muros else {}), **({"cortinas": cortinas} if cortinas else {}),
             **({"empuxos": empuxos} if empuxos else {}),
             **({"redutor_sobrecarga": r} if (r := _redutor_sobrecarga(edificio, projeto, pav)) else {}),
-            **({"niveis_auxiliares": niveis} if (niveis := _niveis_auxiliares(pav)) else {})}
+            **({"niveis_auxiliares": niveis} if (niveis := _niveis_auxiliares(pav)) else {}),
+            **({"protendido": True, "rpus": rpus} if (rpus := _rpus(pav)) else {})}
 
 
 def _redutor_sobrecarga(edificio, projeto, pav) -> float:

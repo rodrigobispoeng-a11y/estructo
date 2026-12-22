@@ -29,3 +29,30 @@ def test_recusa_obra_antes_de_abrir_o_editor():
 
 def test_eixo_da_rpu_em_centimetros():
     assert ep.pontos_do_eixo([(0.0, 4.0), (24.0, 4.0)]) == [(0.0, 400.0), (2400.0, 400.0)]
+
+
+def _montar():
+    esp = importlib.util.spec_from_file_location("montar_no_tqs_vi11b2", ARQ.with_name("montar_no_tqs.py"))
+    m = importlib.util.module_from_spec(esp)
+    esp.loader.exec_module(m)
+    return m
+
+
+def test_pacote_leva_as_rpus_e_marca_so_o_pavimento_protendido():
+    """Oráculo: as faixas do modelo em `tools/obra_padrao_prot_tqs.py` (docstring: 3 principais e 5 secundárias,
+    cabos de 2 cordoalhas ø12,7, perda de 15 %, cobrimento do centro do cabo 3,5 cm)."""
+    from estructo.tqs import ida
+    from tools.obra_padrao_prot_tqs import projeto_protendidas
+    projeto = projeto_protendidas(5)
+    dados = ida.pacote(projeto.edificios[0], projeto)
+    por_nome = {p["nome"]: p for p in dados["plantas"]}
+    tipo = next(p for p in por_nome.values() if p.get("rpus"))
+    assert [n for n, p in por_nome.items() if p.get("protendido")] == [tipo["nome"]]
+    assert [r["direcao"] for r in tipo["rpus"]] == ["Principal"] * 3 + ["Secundária"] * 5
+    r = tipo["rpus"][0]
+    assert r["pontos"][0] == [0.0, 400.0] and r["pontos"][-1] == [2400.0, 400.0]
+    assert (r["largura"], r["cordoalhas_por_cabo"], r["bitola"], r["perda_estimada"], r["cp_superior"],
+            r["cp_inferior"]) == (660.0, 2, 12.7, 15.0, 3.5, 3.5)
+    ops, _ = _montar().plano(dados)
+    i = [p["nome"] for p in dados["plantas"]].index(tipo["nome"])
+    assert [op for op in ops if op[0] == "protendido"] == [("protendido", i, tipo["nome"])]

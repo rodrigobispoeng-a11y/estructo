@@ -593,6 +593,8 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
         if p.get("niveis_auxiliares"):
             ops.append(("pisos_auxiliares", i, p["nome"],
                         tuple((n["numero"], round(n["desnivel"] / 100.0, 6)) for n in p["niveis_auxiliares"])))
+        if p.get("protendido"):
+            ops.append(("protendido", i, p["nome"]))
     sobre_fundacao = {(p["nome"], n) for p in dados["plantas"] for fu in p.get("fundacoes", ())
                       for n in fu.get("pilares", ())}
     nascem_em_laje: dict[str, list[tuple]] = {}   # D-1720: planta → (pilar, centro) dos que nascem em laje
@@ -1022,6 +1024,8 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
             linhas.append(f"  {op[1]}: viga {op[2]} inclinada, DFS {op[5]:g} → {op[6]:g} cm (seção variável)")
         elif tipo == "pisos_auxiliares":
             linhas.append(f"PISOS AUXILIARES de {op[2]}: " + ", ".join(f"PAX {n} a {d:g} m abaixo" for n, d in op[3]))
+        elif tipo == "protendido":
+            linhas.append(f"PROTENSÃO ativada em {op[2]} (as RPUs vão pelo editor de lajes protendidas)")
         elif tipo == "pax":
             linhas.append(f"  {op[1]}: {op[2]} {op[3]} no piso auxiliar {op[4]}")
         elif tipo == "laje_plana":
@@ -1148,6 +1152,10 @@ class Montador:
                     self._pisos_auxiliares(fp, op)
                 else:
                     self._pax_no_rebaixo(op)
+            elif op[0] == "protendido":
+                # VI.11b2: sem a marca o editor de lajes protendidas recusa o pavimento («não está marcado com protensão»)
+                fp.SetPreStressed(op[1], 1)
+                self.log(f"{op[2]}: pavimento protendido ({fp.GetPreStressed(op[1])})")
         if ed.file.SaveAs(nome) != 0:
             raise RuntimeError(f"o TQS não gravou o edifício {nome}")
         if self.pax_na_api:
@@ -2306,8 +2314,10 @@ def main(argv=None) -> int:
     m.pax_na_api = args.pax_na_api
     with _vigia(ida.parent) as vigia:        # PB.2b: nenhuma caixa de erro do TQS fica esperando um clique
         m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"], analise_do_pacote(dados),
-                   [op for op in ops if op[0] in ("materiais", "caso", "caso_empuxo", "redutores", "pisos_auxiliares")])
-        m.modelo([op for op in ops if op[0] not in ("planta", "materiais", "redutores", "pisos_auxiliares")])
+                   [op for op in ops if op[0] in ("materiais", "caso", "caso_empuxo", "redutores", "pisos_auxiliares",
+                                                "protendido")])
+        m.modelo([op for op in ops if op[0] not in ("planta", "materiais", "redutores", "pisos_auxiliares",
+                                                       "protendido")])
     if vigia.fechadas:
         print(f"{len(vigia.fechadas)} caixa(s) de erro do TQS fechada(s) na montagem; textos em "
               f"{ida.parent / JANELAS}")

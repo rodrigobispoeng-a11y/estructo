@@ -1722,6 +1722,12 @@ def _hospedeiros_nervuras(l: dict, caixa: tuple) -> list:
         else:                                          # (−1, 0, 0) × (0, 0, 1) = (0, 1, 0): ao longo de y
             hosp.append(hp.Prisma(f"{l['nome']}-nervura-{k + 1}", sec, r["b"] - r["a"], origem=(r["coord"], r["a"], 0.0),
                                   eixo_u=(-1.0, 0.0, 0.0), eixo_v=(0.0, 0.0, 1.0), cobrimento=c, papel="laje"))
+    for k, r in enumerate(l.get("transversais") or ()):      # CT.4: nervura transversal do bloco com calha
+        m = r["largura"] / 2.0
+        (xa, ya), (xb, yb) = ((r["a"], r["coord"] - m), (r["b"], r["coord"] + m)) if r["d"] == "x" else (
+            (r["coord"] - m, r["a"]), (r["coord"] + m, r["b"]))
+        hosp.append(hp.Prisma(f"{l['nome']}-transversal-{k + 1}", ((xa, ya), (xb, ya), (xb, yb), (xa, yb)),
+                              h - hf - r["base"], origem=(0.0, 0.0, -h + r["base"]), cobrimento=c, papel="laje"))
     for k, (a0, b0, a1, b1) in enumerate(l.get("macicas") or ()):
         hosp.append(hp.Prisma(f"{l['nome']}-macica-{k + 1}", ((a0, b0), (a1, b0), (a1, b1), (a0, b1)), h - hf,
                               origem=(0.0, 0.0, -h), cobrimento=c, papel="laje"))
@@ -1769,13 +1775,21 @@ def _enchimentos(l: dict) -> list:
             sec = ((t0 + i0 / 2.0, -h), (t1 - i1 / 2.0, -h), (t1 - s1 / 2.0, -hf), (t0 + s0 / 2.0, -hf))
             if sec[1][0] - sec[0][0] < 1e-6 or sec[2][0] - sec[3][0] < 1e-6:
                 continue
-            if d == "x":
-                saida.append(hp.Prisma(f"{nome}-enchimento-{k + 1}", sec, ub - ua, origem=(ua, 0.0, 0.0),
-                                       eixo_u=(0.0, 1.0, 0.0), eixo_v=(0.0, 0.0, 1.0), cobrimento=0.0, papel=ENCH))
-            else:
-                sec = tuple((-q[0], q[1]) for q in sec)
-                saida.append(hp.Prisma(f"{nome}-enchimento-{k + 1}", sec, ub - ua, origem=(0.0, ua, 0.0),
-                                       eixo_u=(-1.0, 0.0, 0.0), eixo_v=(0.0, 0.0, 1.0), cobrimento=0.0, papel=ENCH))
+            # CT.4: cortado nas nervuras transversais dos blocos com calha
+            cortado = [ua] + [t for r in l.get("transversais") or () if ua < r["coord"] < ub
+                              for t in (r["coord"] - r["largura"] / 2.0, r["coord"] + r["largura"] / 2.0)] + [ub]
+            cortado.sort()
+            for j, (va, vb) in enumerate(zip(cortado[::2], cortado[1::2])):
+                if vb - va < 1e-6:
+                    continue
+                nome_k = f"{nome}-enchimento-{k + 1}" + (f".{j + 1}" if len(cortado) > 2 else "")
+                if d == "x":
+                    saida.append(hp.Prisma(nome_k, sec, vb - va, origem=(va, 0.0, 0.0), eixo_u=(0.0, 1.0, 0.0),
+                                           eixo_v=(0.0, 0.0, 1.0), cobrimento=0.0, papel=ENCH))
+                else:
+                    saida.append(hp.Prisma(nome_k, tuple((-q[0], q[1]) for q in sec), vb - va, origem=(0.0, va, 0.0),
+                                           eixo_u=(-1.0, 0.0, 0.0), eixo_v=(0.0, 0.0, 1.0), cobrimento=0.0,
+                                           papel=ENCH))
     return saida
 
 
@@ -1901,12 +1915,13 @@ def barras_tela(l: dict, vigotas: list, negativos: list = ()) -> tuple[list, set
     return barras, contatos
 
 
-def _negativos_na_tela(negs: list, tela: list, d_vig: str) -> tuple[list, set]:
+def _negativos_na_tela(negs: list, tela: list, d_vig: str, cruzam=()) -> tuple[list, set]:
     """Treliçada (D-961, 28/11/2026): os negativos paralelos às vigotas deitam nos fios de baixo da tela (os que
     cruzam as vigotas, apoiados nos banzos superiores), no nível dos fios de cima, que correm paralelos a eles: eixo a
     ø_tela + ø/2 acima do topo dos banzos. Onde um negativo cairia sobre um fio de cima, ele se desloca de lado até
     encostar no fio ((ø + ø_tela)/2 entre eixos), como na obra, amarrado ao lado dele. Devolve os negativos
-    recolocados e os contatos (fios de baixo e fio de cima encostado)."""
+    recolocados e os contatos (fios de baixo e fio de cima encostado). `cruzam` (CT.4): os negativos das nervuras
+    transversais, também nos banzos e mais grossos que o fio, amarrados aos que os cruzam (encosto declarado, D-2543)."""
     baixo = [b for b in tela if _direcao(b) != d_vig]
     cima = [b for b in tela if _direcao(b) == d_vig]
     if not baixo:
@@ -1931,7 +1946,7 @@ def _negativos_na_tela(negs: list, tela: list, d_vig: str) -> tuple[list, set]:
                 break
         pts = tuple((p[0], p[1] + dt, p[2] + dz) if k == 1 else (p[0] + dt, p[1], p[2] + dz) for p in b.pontos)
         saida.append(replace(b, pontos=pts))
-        contatos |= {frozenset((b.id, f.id)) for f in baixo}
+        contatos |= {frozenset((b.id, f.id)) for f in [*baixo, *cruzam]}
     return saida, contatos
 
 
@@ -1944,6 +1959,9 @@ def _na_nervura(f, laje, d, phi, c) -> list:
     if n <= 1:
         return [(0.0, 0.0)]
     from estructo.lajes import nervurada as nv
+    if laje.get("transversais"):                    # CT.4: as da nervura transversal do bloco, sempre lado a lado (D-2543)
+        ah = max(0.02, phi, 1.2 * nv.DMAX_BRITA)
+        return [((j - (n - 1) / 2.0) * (phi + ah), 0.0) for j in range(n)]
     larg = min((r["inf"] for r in laje.get("nervuras") or () if r["d"] == d), default=0.0)
     if nv.cabem_lado_a_lado(n, phi * 1000.0, larg, c):
         ah = max(0.02, phi, 1.2 * nv.DMAX_BRITA)
@@ -2057,6 +2075,8 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
         de_fora = d == laje["direcao_principal"]
         extra = 0.0 if de_fora else fora.get(laje["id"], 0.0) / 1000.0
         z = (-h + c + extra + phi / 2.0) if positiva else (-c - extra - phi / 2.0)
+        if positiva and laje.get("transversais") and getattr(f, "por_nervura", False):
+            z = -h + laje["transversais"][0]["base"] + c + phi / 2.0       # CT.4: a nervura fica sobre a aba do bloco
         sobe = 1.0 if positiva else -1.0
         ini, fim, s, n = f.faixa[0], f.faixa[1], float(f.faixa[2]), max(int(f.faixa[3]), 1)
         eixo = 1 if d == "x" else 0                     # coordenada que muda de uma barra para a outra
@@ -2108,13 +2128,14 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
                                          papel="longitudinal"))
                 (primeira if de_fora else segunda).add(f"N{f.marca}")
                 grupos[bid] = (o.id,)
-                if g == 0:                              # o encosto na viga comum conta pela 1ª barra da posição
-                    ids_por_ferro.setdefault(o.id, []).append(bid)
+                if g == 0:
+                    ids_por_ferro.setdefault(o.id, []).append([])
+                ids_por_ferro[o.id][-1].append(bid)
     contatos = contatos_de_malha(barras, primeira, segunda)
     for (oa, ja), (ob, jb) in encostos:                # as duas positivas lado a lado na viga comum: encosto
         ia, ib = ids_por_ferro.get(oa, []), ids_por_ferro.get(ob, [])
         if ja < len(ia) and jb < len(ib):
-            contatos.add(frozenset((ia[ja], ib[jb])))
+            contatos |= {frozenset(q) for q in zip(ia[ja], ib[jb])}     # cada barra da posição com a da vizinha
     hosp = []
     for l in lajes:
         v = l.get("vigas") or {}
@@ -2163,7 +2184,9 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
             contatos |= {frozenset((b.id, a.id)) for b in negs if _direcao(b) != d_vig for a in bss}
         tb, tc = barras_tela(l, vb, negs) if l.get("tela") else ([], set())
         if vb and negs and tb:
-            novos, cn = _negativos_na_tela(negs, tb, l["vigotas"][0]["d"])
+            d_vig = l["vigotas"][0]["d"]
+            cruzam = [b for b in negs if _direcao(b) != d_vig] if l.get("transversais") else ()
+            novos, cn = _negativos_na_tela(negs, tb, d_vig, cruzam)
             trocar = {b.id: b for b in novos}
             barras = [trocar.get(b.id, b) for b in barras]
             tc |= cn

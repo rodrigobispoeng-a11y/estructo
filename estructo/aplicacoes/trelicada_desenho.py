@@ -373,6 +373,7 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
     """Planta «Armadura positiva» das lajes treliçadas `processadas` do `pavimento` (planta de montagem, 015)."""
     mm = escala / 1000.0
     objetos: list = []
+    distribuicao: dict = {}
     rotulos_viga: list = []
     ld._forma(objetos, edificio, pavimento.id, mm, titulos_forma, rotulos_viga)
     xs, ys = [], []
@@ -442,10 +443,17 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
         from estructo.tqs.armadura_lajes import ferros_da_planta
         objetos += [dd.ObjetoDesenho(nivel=ld.N_FERRO, ferro=f) for f in ferros_da_planta(tqs_face, ld.dm.INFERIOR)]
     else:
+        marcas: dict = {}
+        textos = [_caixa(o.anotacao, mm) for o in objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
+        textos += [ld._limites(v) for v in vazios]
         proxima = 0                           # S.5: barras de baixo e estribos das nervuras dos shafts
         for lp in processadas:
             novos, proxima = ld.ferros_das_nervuras(lp, ld.dm.INFERIOR, proxima, escala)
             objetos += novos
+            textos += ld.caixas_dos_textos(novos, escala)
+            novos, proxima, dist = ld.ferros_das_transversais(lp, proxima, escala, marcas, textos)     # CT.4
+            objetos += novos
+            distribuicao.update(dist)
     _afastar_nomes_dos_ferros(objetos, nomes_tqs, mm)
     if tqs_face and vig_tqs:
         # OBRA-3 R02, folha 019 (09/12/2026): a chamada dos ferros do TQS que encosta em outro texto (N3 × N7 na L109,
@@ -473,6 +481,8 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
                      "lajes": [lp.laje_id for lp in processadas], "objetos": [o.id for o in doc.objetos],
                      # 3D (P.4e3d2d): as vigotas (treliça e adicional) sobre as nervuras, com a capa
                      "face": ld.dm.INFERIOR, "lajes_3d": [ld._laje_3d(lp, edificio) for lp in processadas]}
+    if distribuicao:
+        doc.aplicacao["distribuicao_3d"] = distribuicao
     return doc
 
 

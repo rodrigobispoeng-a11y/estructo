@@ -1,0 +1,213 @@
+"""CT.4 (D-2543): barras das nervuras transversais dos blocos com calha nas plantas da treliçada. O edifício é o da CT.3
+(seis lajes de 5 × 5 m entre eixos, vigas de 15 cm com cobrimento de 3 cm, h 16, vigotas em x, blocos a cada 58 cm).
+
+À mão (cm): oito blocos por fileira de 0,225 a cada 58 (`test_distribuicao_a_cada_58`), logo 7 nervuras transversais, no
+meio dos vãos de 9: 22,5 + 49 + 4,5 = 76,0; 134,0; ... 424,0.
+Barra de baixo da L1 (y 0 a 5): na viga de borda, até a face de fora menos o cobrimento, −7,5 + 3 = −4,5; na viga comum,
+4 cm além do eixo (D-552: máx(4; 10 · 0,8 − 7,5) = 4 < 4,5) = 504; reta 508,5, para cima 509. Dobra só na borda: altura da
+nervura menos dois cobrimentos, 13 − 2 · 2,5 = 8. C = 8 + 509 = 517.
+Barra de cima: borda como a N1 das vigotas (15 + 105 = 120) e continuidade 2 · 0,25 · 500 + 15 = 265, submúltiplo de
+12 m = 300: os 35 que faltam, 17 para um lado e 18 para o outro (cm inteiros), de 367,5 − 17 = 350,5 a 650,5.
+"""
+import math
+
+import pytest
+
+from estructo.aplicacoes import laje_desenho as ld
+from estructo.lajes import dimensionamento as dm
+from estructo.lajes import processamento as pl
+from estructo.lajes import transversais_bloco as tb
+from estructo.modelo import comandos as cm
+from estructo.modelo import elementos as el
+from estructo.modelo import enchimentos as en
+from tests.test_calha_trelicada_ct3 import _edificio, _item
+
+NERVURAS = [0.76 + 0.58 * i for i in range(7)]
+
+
+@pytest.fixture(scope="module")
+def caso():
+    proj, ed, pav, _l2 = _edificio(_item())
+    calculadas = {}
+    docs, avisos = ld.documentos(proj, ed, pavimentos={pav.id}, calculadas=calculadas)
+    return {lp.nome: lp for lp in calculadas[pav.id].lajes.values()}, docs, avisos
+
+
+def _doc(docs, formato, face):
+    return next(d for d in docs if d.aplicacao.get("formato") == formato and d.aplicacao.get("face") == face)
+
+
+def _resumo(p):
+    f = p.faixas[0]
+    k = 0 if p.direcao == "x" else 1
+    return (p.por_nervura, f.quantidade, p.bitola, p.trechos, round(f.eixo[0][k], 3), round(f.eixo[1][k], 3),
+            round(f.inicio[1 - k], 3), round(f.fim[1 - k], 3))
+
+
+def test_onde_passam_as_nervuras(caso):
+    l1 = caso[0]["L1"]
+    assert sorted({c for c, _a, _b in l1.transversais_do_bloco}) == pytest.approx(NERVURAS)
+    assert l1.passo_transversais == pytest.approx(0.58)
+
+
+def test_barras_de_baixo_de_viga_a_viga(caso):
+    lajes, *_r = caso
+    (p,) = [q for q in lajes["L1"].transversais if q.face == dm.INFERIOR]
+    assert _resumo(p) == (2, 7, 8.0, [8, 509, 0], -0.045, 5.045, 0.76, 4.24)
+    (p,) = [q for q in lajes["L4"].transversais if q.face == dm.INFERIOR]       # y 5 a 10: a borda do outro lado
+    assert _resumo(p) == (2, 7, 8.0, [0, 509, 8], 4.955, 10.045, 0.76, 4.24)
+    a = lajes["L1"].nervura_do_bloco
+    assert 2 * math.pi * 0.8 ** 2 / 4 >= a.as_inf
+
+
+def test_barras_de_cima_so_nos_apoios(caso):
+    lajes, *_r = caso
+    borda, comum = sorted((q for q in lajes["L1"].transversais if q.face == dm.SUPERIOR), key=lambda q: q.trechos[1])
+    assert _resumo(borda) == (2, 7, 6.3, [15, 105, 0], -0.045, 1.005, 0.76, 4.24)
+    assert _resumo(comum) == (2, 7, 6.3, [0, 300, 0], 3.505, 6.505, 0.76, 4.24)
+    # a viga comum tem uma barra só para as duas lajes: a L4 fica com a da borda dela
+    assert [q.papel for q in lajes["L4"].transversais if q.face == dm.SUPERIOR] == [dm.NEGATIVA_BORDA]
+
+
+def test_a_barra_de_cima_cobre_o_momento_negativo():
+    """Na grelha, o M− de ELU das transversais acaba antes da ponta da barra menos ℓb (ø 6,3: 25 cm)."""
+    from estructo.analitico import combinacoes as cb_
+    from estructo.fundacoes.blocos import cargas as cb
+    proj, ed, pav, l2 = _edificio(_item())
+    res = pl.processar_pavimento(proj, ed, pav.id)
+    lp = res.lajes[l2.id]
+    (comum,) = [q for q in lp.transversais if q.papel == dm.NEGATIVA_CONTINUIDADE]
+    ponta = comum.faixas[0].eixo[0][1]
+    proc = res.grelha
+    s = proc.snapshot
+    secoes = {x.id for x in s.secoes if x.forma == "T_nervura" and abs(dict(x.dimensoes)["h"] - 0.13) < 1e-6}
+    elu = [c for c in proc.combinacoes if c.finalidade == cb.ELU]
+    menores = {}
+    for b in s.barras:
+        if b.secao_id not in secoes or b.origem[0].elemento_id != l2.id:
+            continue
+        for e in cb_.estacoes(s, b.id):
+            y = cb_.ponto_da_estacao(s, e)[1]
+            for c in elu:
+                m = -sum(f * float(cb_.esforcos_na_estacao(s, proc.resultados[k], e)[4]) for k, f in c.parcelas)
+                menores[y] = min(menores.get(y, 0.0), m)
+    assert min(menores.values()) < -1.5                         # há M− sobre a viga comum
+    assert all(m > -1e-6 for y, m in menores.items() if 1.0 < y < ponta + 0.25)
+
+
+def test_planta_positiva(caso):
+    _l, docs, avisos = caso
+    doc = _doc(docs, "montagem", "inferior")
+    ferros = [o.ferro for o in doc.objetos if o.ferro is not None]
+    assert [(f.marca, f.grupos, f.faixa[3], f.bitola, f.comprimento_cm) for f in ferros] == [(1, 2, 7, 8.0, 517)] * 6
+    assert not [t for t in avisos if "acrescentar na prancha" in t]
+    # a chamada em duas linhas dentro de uma fileira de blocos, sem cruzar as vigotas
+    from estructo.desenho import ferro_desenho as fd
+    vigotas = sorted({v.coord for lp in _l.values() for v in lp.trelicada.vigotas})
+    for f in ferros:
+        textos = fd.representacao(f, 50, formato=fd.FORMATO_LAJE).textos
+        assert {"2x7 N1 ø 8", "C/NERV C=517", "509", "8", "(348)"} == {t.texto for t in textos}
+        for t in textos[1:3]:
+            y0 = t.pontos[0][1]
+            assert not any(y0 < c + 0.045 and y0 + t.altura_texto * 0.05 > c - 0.045 for c in vigotas)
+
+
+def test_planta_negativa(caso):
+    _l, docs, _a = caso
+    ferros = [o.ferro for o in _doc(docs, ld.FORMATO_LAJE, "superior").objetos if o.ferro is not None]
+    por_nerv = sorted((f.comprimento_cm, f.grupos, f.faixa[3], f.bitola) for f in ferros if f.por_nervura)
+    assert por_nerv == [(120, 2, 7, 6.3)] * 6 + [(300, 2, 7, 6.3)] * 3
+
+
+def _com_shaft(contorno):
+    proj, ed, pav, _l2 = _edificio(_item())
+    l1 = next(x for x in pav.lajes if x.nome == "L1")
+    pav.aberturas.append(el.Abertura("A1", laje_id=l1.id, contorno=contorno))
+    cm.Historico(proj).executar(en.distribuir_nas_lajes(ed, [l1.id], _item(), 0.04, 0.0, en.CriteriosDistribuicao()))
+    lp = pl.processar_pavimento(proj, ed, pav.id).lajes[l1.id]
+    assert lp.erro is None
+    return lp
+
+
+def test_shaft_corta_as_barras():
+    lp = _com_shaft([(2.0, 2.0), (3.0, 2.0), (3.0, 3.0), (2.0, 3.0)])
+    pos = [q for q in lp.transversais if q.face == dm.INFERIOR]
+    for q in pos:
+        for f in q.faixas:
+            y0, y1 = f.eixo[0][1], f.eixo[1][1]
+            xs = [f.inicio[0] + (f.fim[0] - f.inicio[0]) * j / max(f.quantidade - 1, 1) for j in range(f.quantidade)]
+            for x in xs:
+                if 2.0 < x < 3.0:                     # um cobrimento antes do shaft
+                    assert y1 <= 2.0 - 0.025 + 1e-9 or y0 >= 3.0 + 0.025 - 1e-9
+            assert round((y1 - y0) * 100, 3) == q.trechos[1]
+    inteiras = [q for q in pos if q.trechos == [8, 509, 0]]
+    cortadas = [q for q in pos if q.trechos[1] < 300]
+    assert inteiras and {bool(q.trechos[0]) for q in cortadas} == {True, False}     # a dobra só na ponta da viga
+
+
+def test_laje_em_l():
+    """A L1 sem o canto de cima à direita (x 3 a 5, y 3 a 5), com vigas no recorte: as nervuras de x > 3 acabam na viga
+    de y = 3 e as outras vão até y = 5."""
+    proj, ed, pav, _l2 = _edificio(_item())
+    l1 = next(x for x in pav.lajes if x.nome == "L1")
+    modelo = pav.vigas[0]
+    for nome, pts in (("V90", [(3.0, 3.0), (5.0, 3.0)]), ("V91", [(3.0, 3.0), (3.0, 5.0)])):
+        pav.vigas.append(el.Viga(nome, b=modelo.b, h=modelo.h, pontos=pts))
+    l1.contorno = [(0, 0), (5, 0), (5, 3), (3, 3), (3, 5), (0, 5)]
+    cm.Historico(proj).executar(en.distribuir_nas_lajes(ed, [l1.id], _item(), 0.04, 0.0, en.CriteriosDistribuicao()))
+    lp = pl.processar_pavimento(proj, ed, pav.id).lajes[l1.id]
+    assert lp.erro is None
+    pos = [q for q in lp.transversais if q.face == dm.INFERIOR]
+    fins = {}
+    for q in pos:
+        for f in q.faixas:
+            for j in range(f.quantidade):
+                x = f.inicio[0] + (f.fim[0] - f.inicio[0]) * j / max(f.quantidade - 1, 1)
+                fins[round(x, 2)] = f.eixo[1][1]
+    assert len(fins) >= 5 and any(x > 3.1 for x in fins)
+    for x, y in fins.items():
+        assert y == pytest.approx(3.045 if x > 3.0 else 5.045, abs=0.011)
+
+
+def test_vizinha_nao_processada_avisa():
+    proj, ed, pav, l2 = _edificio(_item())
+    lp = pl.processar_pavimento(proj, ed, pav.id, lajes=[l2.id]).lajes[l2.id]
+    assert any("sem a barra de cima" in t for t in lp.avisos)
+    assert not [q for q in lp.transversais if q.papel == dm.NEGATIVA_CONTINUIDADE]
+
+
+def test_vigotas_a_90_graus():
+    proj, ed, pav, _l2 = _edificio(_item(), 90.0)
+    calculadas = {}
+    docs, _a = ld.documentos(proj, ed, pavimentos={pav.id}, calculadas=calculadas)
+    l1 = next(x for x in calculadas[pav.id].lajes.values() if x.nome == "L1")
+    (p,) = [q for q in l1.transversais if q.face == dm.INFERIOR]
+    assert p.direcao == "x" and p.trechos == [8, 509, 0]
+    doc = _doc(docs, "montagem", "inferior")
+    assert all(f.angulo_chamada_externa == pytest.approx(math.pi / 2) for f in (o.ferro for o in doc.objetos)
+               if f is not None)
+
+
+def test_coordenadas_so_nos_vaos_de_duas_calhas():
+    """Dois blocos com vão de 9 cm fazem nervura; o vão maior (faixa maciça) não."""
+    class C:
+        def __init__(self, x0, x1, y0=0.0, y1=0.4):
+            self.contorno = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    assert [c for c, _a, _b in tb.coordenadas([C(0, 0.49), C(0.58, 1.07), C(1.30, 1.79)], "x", 0.045)] == [0.535]
+
+
+def test_no_3d_as_barras_ficam_na_nervura(caso):
+    """Fundo da laje em z = −16: a nervura começa na aba de 3; eixo da barra de baixo a 3 + 2,5 + 0,4 = 5,9 do fundo; as
+    duas lado a lado a 0,8 + 2,28 (1,2 · 19 mm) entre eixos. A de cima apoia no banzo superior, como as outras."""
+    from estructo.colisao import colocacao as co
+    _l, docs, _a = caso
+    barras, hosp, _c, _g = co.barras_laje(_doc(docs, "montagem", "inferior"))
+    n1 = [b for b in barras if b.id.startswith("N1#") and b.elemento == "L1"]
+    assert len(n1) == 14
+    assert {round(min(p[2] for p in b.pontos), 4) for b in n1} == {-0.101}
+    xs = sorted({round(b.pontos[-1][0], 4) for b in n1})
+    assert xs[1] - xs[0] == pytest.approx(0.0308) and (xs[0] + xs[1]) / 2 == pytest.approx(0.76)
+    assert len([h for h in hosp if h.id.startswith("L1-transversal-")]) == 7
+    barras, *_r = co.barras_laje(_doc(docs, ld.FORMATO_LAJE, "superior"))
+    assert len([b for b in barras if b.id.startswith("N")]) == sum(
+        o.ferro.faixa[3] * o.ferro.grupos for o in _doc(docs, ld.FORMATO_LAJE, "superior").objetos if o.ferro is not None)

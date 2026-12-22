@@ -1247,6 +1247,137 @@ def ferros_das_nervuras(lp, face: str, proxima: int, escala: int) -> tuple[list,
     return objetos, proxima
 
 
+def ferros_das_transversais(lp, proxima: int, escala: int, marcas: dict, textos: list) -> tuple[list, int, dict]:
+    """CT.4 (D-2543): as barras de baixo das nervuras transversais dos blocos com calha na planta de montagem, como as da
+    nervurada (D-500): a barra de uma nervura e a faixa da primeira à última. A linha da faixa, a chamada (em duas linhas,
+    paralela às vigotas) e a medida do trecho reto ficam cada uma no meio de uma fileira de blocos, sem cruzar as
+    vigotas, na nervura e na fileira em que a chamada não encosta nos `textos` já postos (caixas em m, que ganham as
+    novas) nem cruza outra barra; as barras com menos fileiras à disposição (as cortadas pelo shaft) escolhem primeiro. `marcas`: as já dadas na planta (barras iguais de outra laje dividem a marca). Devolve os objetos, a última
+    marca e {objeto: 1ª e última barra} (3D)."""
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho.fonte_romans import largura_do_texto
+    mm = escala / 1000.0
+    alt = fd._altura("texto.corrente")
+    objetos, distribuicao, a_por = [], {}, []
+    cs = sorted({v.coord for v in lp.trelicada.vigotas})
+    fileiras = [(p + q) / 2 for p, q in zip(cs, cs[1:])]
+    if fileiras:                                   # e as fileiras das bordas, entre a última vigota e a viga
+        fileiras = [2 * cs[0] - fileiras[0], *fileiras, 2 * cs[-1] - fileiras[-1]]
+    for pos in getattr(lp, "transversais", ()) or ():
+        if pos.face != dm.INFERIOR:
+            continue
+        # a dobra de um lado só: a barra do outro lado da viga comum é a mesma, virada na obra
+        chave = (pos.face, pos.bitola, tuple(min(pos.trechos, pos.trechos[::-1])))
+        if chave not in marcas:
+            proxima += 1
+            marcas[chave] = proxima
+        k = 0 if pos.direcao == "x" else 1
+        for faixa in pos.faixas:
+            f = _ferro(faixa, pos, lp.painel, (pos.trechos[0] / 100, pos.trechos[2] / 100), marcas[chave], escala)
+            a, b = faixa.eixo[0][k], faixa.eixo[1][k]
+            folga = 1.3 * alt * mm + 0.1           # meia altura da chamada e a meia largura da viga
+            meios = [m for m in fileiras if a + folga < m < b - folga]
+            if meios:
+                a_por.append((f, faixa, k, a, b, meios))
+            ob = dd.ObjetoDesenho(nivel=N_FERRO, ferro=f)
+            objetos.append(ob)
+            distribuicao[ob.id] = [list(map(float, faixa.inicio)), list(map(float, faixa.fim))]
+    # as chamadas ficam dentro da laje, sem cruzar as vigas dos lados
+    x0, y0, x1, y1 = lp.painel.x0, lp.painel.y0, lp.painel.x1, lp.painel.y1
+    if a_por:
+        longe = 100.0
+        textos += ([(x0 - longe, y0, x0 + 0.1, y1), (x1 - 0.1, y0, x1 + longe, y1)] if a_por[0][2] == 1 else
+                   [(x0, y0 - longe, x1, y0 + 0.1), (x0, y1 - 0.1, x1, y1 + longe)])
+    com_lugar = {id(q[0]) for q in a_por}
+    textos += caixas_dos_textos([o for o in objetos if id(o.ferro) not in com_lugar], escala)
+    for q in a_por:
+        _linha_da_faixa(*q, alt, mm, largura_do_texto, textos)
+    a_por.sort(key=lambda q: (len(q[5]), q[1].quantidade))
+    for q in a_por:
+        barras = [_limites(o.ferro.pontos) for o in objetos if o.ferro is not q[0]]
+        _textos_nas_fileiras(*q, alt, mm, largura_do_texto, textos, barras)
+        textos += caixas_dos_textos([o for o in objetos if o.ferro is q[0]], escala)
+    return objetos, proxima, distribuicao
+
+
+def caixas_dos_textos(objetos, escala: int) -> list[tuple]:
+    """As caixas (x0, y0, x1, y1), m, dos textos dos ferros de `objetos`."""
+    from estructo.desenho import ferro_desenho as fd
+    return [_limites(_caixa_texto(t, escala / 1000.0, True)) for o in objetos if o.ferro is not None
+            for t in fd.representacao(o.ferro, escala, formato=fd.FORMATO_LAJE).textos]
+
+
+def _limites(pts) -> tuple:
+    return min(q[0] for q in pts), min(q[1] for q in pts), max(q[0] for q in pts), max(q[1] for q in pts)
+
+
+def _sobrepostas(cx, caixas) -> int:
+    return sum(cx[0] < q[2] and q[0] < cx[2] and cx[1] < q[3] and q[1] < cx[3] for q in caixas)
+
+
+def _linha_da_faixa(f, faixa, k: int, a: float, b: float, meios, alt: float, mm: float, largura, textos) -> None:
+    """A linha da faixa do ferro `f` no meio da fileira de blocos mais perto de 1/4 da barra em que o texto dela não
+    encosta nos `textos`. Reserva o lugar do texto."""
+    if faixa.quantidade < 2:
+        return
+    def pt(u, t):
+        return (u, t) if k == 0 else (t, u)
+    t0, t1 = faixa.inicio[1 - k], faixa.fim[1 - k]
+    meio, w = (t0 + t1) / 2, largura(f"({abs(t1 - t0) * 100:.0f})", alt) * mm / 2
+
+    def caixa(m):                                  # o texto fica acima da linha deitada, à esquerda da em pé
+        s0, s1 = (m, m + (alt + 1.5) * mm) if k == 1 else (m - (alt + 1.5) * mm, m)
+        return _limites([pt(s0, meio - w), pt(s1, meio + w)])
+    u = min(meios, key=lambda m: (_sobrepostas(caixa(m), textos), abs(m - (a + 0.25 * (b - a)))))
+    f.faixa[0], f.faixa[1] = pt(u, t0), pt(u, t1)
+    textos.append(caixa(u))
+
+
+def _textos_nas_fileiras(f, faixa, k: int, a: float, b: float, meios, alt: float, mm: float, largura, textos,
+                         barras=()) -> None:
+    """Põe no ferro `f` (nervura transversal, ao longo do eixo `k`) a chamada e a medida do trecho reto no meio de duas
+    fileiras de blocos (`meios`), fora da linha da faixa, e escolhe a nervura da barra desenhada: a que menos encosta
+    nos `textos` e, depois, nas outras `barras`."""
+    from estructo.desenho import ferro_desenho as fd
+
+    def pt(u, t):
+        return (u, t) if k == 0 else (t, u)
+    livres = [m for m in meios if faixa.quantidade < 2 or abs(m - f.faixa[0][k]) > 1e-9] or meios
+    cham = fd.texto_chamada(f, formato=fd.FORMATO_LAJE)
+    i = cham.find(" C/")
+    meia, alto = max(largura(cham[:i], alt), largura(cham[i + 1:], alt)) * mm / 2, 2.6 * alt * mm
+    t0, t1 = sorted((faixa.inicio[1 - k], faixa.fim[1 - k]))
+    n = faixa.quantidade
+    nervuras = [t0 + (t1 - t0) * j / (n - 1) for j in range(n)] if n > 1 else [t0]
+    atual = faixa.eixo[0][1 - k]
+    melhor = None
+    for t in nervuras:
+        for lado in (1.0, -1.0):
+            centro = t + lado * (1.5 * mm + meia)
+            for m in livres:
+                caixa = _limites([pt(m - alto / 2 - mm, centro - meia - mm), pt(m + alto / 2 + mm, centro + meia + mm)])
+                toca = _sobrepostas(caixa, textos)
+                cruza = _sobrepostas(caixa, barras)
+                fora = not t0 - 0.3 <= centro - meia or not centro + meia <= t1 + 0.3
+                custo = (toca, cruza, fora, round(abs(t - atual), 6), lado < 0, abs(m - (a + 0.4 * (b - a))))
+                if melhor is None or custo < melhor[0]:
+                    melhor = (custo, t, centro, m)
+    _custo, t, centro, m = melhor
+    f.pontos = [pt(p[k], t) if abs(p[1 - k] - atual) < 1e-9 else pt(p[k], p[1 - k] + t - atual) for p in f.pontos]
+    if k == 1:                                     # vigotas em x: a chamada na horizontal, a barra em pé
+        f.chamada = [centro, m + alto / 2]
+    else:
+        f.chamada, f.angulo_chamada_externa = [m - alto / 2, centro], math.pi / 2
+    # a medida do trecho reto, do lado de leitura da barra (à esquerda da em pé, acima da deitada)
+    resto = [q for q in livres if q != m] or livres
+    fora, w = (1.0 if k == 0 else -1.0), largura(str(round((b - a) * 100)), alt) * mm / 2
+
+    def ocupada(q):
+        c0, c1 = t + fora * 0.3 * mm, t + fora * (alt + 1.5) * mm
+        return _sobrepostas(_limites([pt(q - w, c0), pt(q + w, c1)]), textos)
+    f.meio_reta = list(pt(min(resto, key=lambda q: (ocupada(q), abs(q - m))), t))
+
+
 FOLGA_TITULO_VIGA_MM = 1.5         # folga em volta do título da viga contra ferros, faixas e textos
 PASSO_TITULO_VIGA_MM = 0.5
 FOLGA_TITULO_FORMA_MM = 0.5        # folga do título da viga contra as faces das outras vigas e dos pilares
@@ -3319,8 +3450,18 @@ def _nervuras_3d(lp, edificio, tipo: str) -> dict:
             if r[2] - r[0] > 1e-6 and r[3] - r[1] > 1e-6:
                 macicas.append([float(v) for v in r])
     caixas = [[min(q[0] for q in c), min(q[1] for q in c), max(q[0] for q in c), max(q[1] for q in c)] for c in cubs]
-    return {"capa": float(nerv.capa), "nervuras": linhas, "macicas": macicas, "vigotas": vigotas,
-            "cubetas": [[float(v) for v in cx] for cx in caixas]}
+    dados = {"capa": float(nerv.capa), "nervuras": linhas, "macicas": macicas, "vigotas": vigotas,
+             "cubetas": [[float(v) for v in cx] for cx in caixas]}
+    a = getattr(lp, "nervura_do_bloco", None)
+    if a is not None:              # CT.4: as nervuras transversais dos blocos com calha, sobre a aba de altura `base`
+        k = 0 if a.direcao == "x" else 1
+        dados["transversais"] = [
+            {"d": a.direcao, "coord": float(q.faixas[0].eixo[0][1 - k]) if n == 1 else
+             float(q.faixas[0].inicio[1 - k] + (q.faixas[0].fim[1 - k] - q.faixas[0].inicio[1 - k]) * j / (n - 1)),
+             "a": float(q.faixas[0].eixo[0][k]), "b": float(q.faixas[0].eixo[1][k]), "largura": float(a.b),
+             "base": float(p.h - a.h)}
+            for q in lp.transversais if q.face == dm.INFERIOR for n in (q.faixas[0].quantidade,) for j in range(n)]
+    return dados
 
 
 _FORA_DO_ESCOPO = re.compile(r"nesta versão|fica para a L\.\d")
@@ -3583,7 +3724,9 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         if tqs_face:
             _nome_da_laje()
             continue                          # T.5N3c: os ferros da face vêm do desenho do TQS, logo abaixo
-        for pos in lp.armacao.da_face(face):
+        # CT.4: na negativa, as barras de cima das nervuras transversais dos blocos com calha (as de baixo vão na montagem)
+        transversais = [q for q in getattr(lp, "transversais", ()) or () if q.face == face == dm.SUPERIOR]
+        for pos in [*lp.armacao.da_face(face), *transversais]:
             # numeração por planta (como o TQS: N1, N2... na positiva e de novo na negativa), na ordem das lajes
             chave = _chave_marca(pos)
             if chave not in marcas:

@@ -876,10 +876,11 @@ def recuo_texto_faixa_laje_mm(f: Ferro) -> float:
     return SETA_FAIXA_MM + AFASTAMENTO_TEXTO_LAJE_MM + RECUO_TEXTO_FAIXA_LAJE_MM + float(f.recuo_texto_faixa_mm or 0.0)
 
 
-def _textos_laje(f: Ferro, mm: float) -> list:
+def _textos_laje(f: Ferro, mm: float, com_chamada: bool = True) -> list:
     """Planta de lajes (L_3_14/L_3_15 do TQS; pedido do Eng. Rodrigo, 21/11/2026: «sobre a laje, o texto fica alinhado
     com o ferro»): chamada paralela ao trecho reto e centrada nele, do lado oposto às dobras, em uma linha quando cabe
-    no trecho reto e em duas («15 N1 ø 5» / «C/19 C=72») quando o ferro é curto; o comprimento do trecho reto do outro lado e o de cada dobra junto da ponta."""
+    no trecho reto e em duas («15 N1 ø 5» / «C/19 C=72») quando o ferro é curto; o comprimento do trecho reto do outro lado e o de cada dobra junto da ponta.
+    `com_chamada` falso: só as medidas."""
     from estructo.desenho.fonte_romans import largura_do_texto
     pts = [tuple(p) for p in f.pontos]
     comp = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
@@ -936,7 +937,7 @@ def _textos_laje(f: Ferro, mm: float) -> list:
     else:
         bases = ((l1, -(af + alt)), (l2, -(af + alt + ent)))
         base_reta = af
-    saida += [_texto(t, em(y, meio), ang, alt) for t, y in bases if t]
+    saida += [_texto(t, em(y, meio), ang, alt) for t, y in bases if t and com_chamada]
     if f.chamada_so_marca:                  # só a posição, paralela à barra (reforço do shaft, 22/11/2026 13h39)
         return saida
     if not getattr(f, "medidas_na_planta", True):
@@ -1175,8 +1176,13 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         k = cham.find(" C/") if " C/" in cham and not f.chamada_quebra_no_comprimento else cham.find(" C=")
         linhas = [cham[:k], cham[k + 1:]] if k > 0 and not f.chamada_uma_linha else [cham]
         x, y = f.chamada
+        ang = float(getattr(f, "angulo_chamada_externa", 0.0))     # CT.4: em pé na vigota em y
         for i, t in enumerate(linhas):
-            textos.append(_texto(t, (x, y - (i + 1) * altura * mm - i * 0.6 * altura * mm), 0.0, altura))
+            d = ((i + 1) * altura + i * 0.6 * altura) * mm
+            textos.append(_texto(t, (x + math.sin(ang) * d, y - math.cos(ang) * d), ang, altura))
+        if formato == FORMATO_LAJE and por_nervura(f) and len(f.pontos) > 2:
+            # CT.4: a barra dobrada com a chamada fora dela leva as medidas do trecho reto e das dobras
+            textos += _textos_laje(f, mm, com_chamada=False)
     elif f.chamada_abaixo_mm is not None and len(f.pontos) >= 2:
         segs = list(zip(f.pontos, f.pontos[1:]))
         k = f.chamada_trecho if f.chamada_trecho is not None and 0 <= f.chamada_trecho < len(segs) else \

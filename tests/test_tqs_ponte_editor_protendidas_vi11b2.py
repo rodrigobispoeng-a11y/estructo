@@ -56,3 +56,23 @@ def test_pacote_leva_as_rpus_e_marca_so_o_pavimento_protendido():
     ops, _ = _montar().plano(dados)
     i = [p["nome"] for p in dados["plantas"]].index(tipo["nome"])
     assert [op for op in ops if op[0] == "protendido"] == [("protendido", i, tipo["nome"])]
+
+
+def test_rpu_ja_lancada_e_direcao():
+    h = {"nome": "RPU 1", "pontos": [[0.0, 400.0], [2400.0, 400.0]]}
+    v = {"nome": "RPU 4", "pontos": [[400.0, 0.0], [400.0, 1600.0]]}
+    gravada = [((0.0, 70.0), (2400.0, 70.0), (2400.0, 730.0), (0.0, 730.0))]       # lida do TQS em 22/12/2026
+    assert ep.ja_lancada(h, gravada) and not ep.ja_lancada(v, gravada)
+    assert ep.vertical(v) and not ep.vertical(h)
+
+
+def test_avisa_so_o_que_difere_do_padrao_do_editor():
+    r = {"nome": "RPU 1", "cabos": 0, "cordoalhas_por_cabo": 4, "bitola": 12.7, "perda_estimada": 15.0}
+    assert ep.fora_do_padrao(r) == ["RPU 1: cordoalhas_por_cabo 4 (o editor usa 2)"]
+
+
+def test_toda_opcao_do_modelo_tem_botao_no_editor():
+    from estructo.modelo import protensao_lajes as pl
+    for campo, opcoes in (("borda_esquerda", pl.BORDAS), ("alinhamento", pl.ALINHAMENTOS),
+                          ("ancoragem", pl.ANCORAGENS)):
+        assert all((campo, o) in ep.BOTOES_RPU for o in opcoes)

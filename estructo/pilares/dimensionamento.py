@@ -228,6 +228,17 @@ def filtro_das_faixas(pilar, lance, demandas, concreto, giro: float):
     return FiltroFaixas(laminas_do_pilar(pilar, lance), demandas, concreto, giro)
 
 
+def filtro_do_lance(pilar, lance_id: str, demandas, concreto) -> "FiltroFaixas":
+    """PL.7: o filtro das faixas de um lance já processado (`ResultadoPilar.faixas`), com a geometria com que
+    `dimensionar_lance_do_modelo` o montou."""
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo.pilares.poligono_equivalente import equivalente
+    planta, _, n = lance_id.partition("#")
+    pilar = pt.ler(pilar, planta, int(n) if n else 1)
+    geo_pilar, geo_lance = equivalente(pilar, pilar.lance(planta))
+    return filtro_das_faixas(geo_pilar, geo_lance, demandas, concreto, geometria_do_lance(geo_pilar, geo_lance)[-1])
+
+
 class FiltroFaixas:
     """VI.10d7 (desempenho dos pilares-parede da OBRA-4): o filtro das faixas da 15.9.3 de um lance. Chamado com a
     seção armada, devolve o motivo da primeira faixa que não resiste (`pilar_parede.verificar_faixas`) ou None.

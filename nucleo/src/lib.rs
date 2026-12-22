@@ -23,6 +23,7 @@ mod caminho_pdf;
 mod copias;
 mod cores;
 mod hachuras;
+mod paralelo;
 mod elu;
 mod secao;
 mod soma;
@@ -635,6 +636,8 @@ fn estructo_nucleo(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(cores::cores_tqs, m)?)?;
     m.add_function(wrap_pyfunction!(soma::soma_combinacao, m)?)?;
     m.add_function(wrap_pyfunction!(hachuras::hachuras, m)?)?;
+    m.add_function(wrap_pyfunction!(hachuras::pontos_diagrama, m)?)?;
+    m.add_function(wrap_pyfunction!(hachuras::extremos_barras, m)?)?;
     m.add_function(wrap_pyfunction!(encontros::recortar_edicao, m)?)?;
     m.add_function(wrap_pyfunction!(encontros::soma_python, m)?)?;
     m.add_function(wrap_pyfunction!(encontros::arredondar_python, m)?)?;

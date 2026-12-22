@@ -122,19 +122,56 @@ def desenhar_rho_tqs(spec: str) -> QImage:
     return img
 
 
+LARGURA_SECAO_TQS, ALTURA_SECAO_TQS = 521, 531
+
+
+def desenhar_secao_tqs(contornos, barras, n_barras: int, bitola: float) -> QImage:
+    """PL.8: a seção do lance como na página do TQS V26: quadro branco com a moldura do tema, o concreto rosa com contorno
+    vermelho (a maior medida com 350 px), as barras em escala e «10 ø 10» em verde embaixo."""
+    img = QImage(LARGURA_SECAO_TQS, ALTURA_SECAO_TQS, QImage.Format.Format_ARGB32)
+    img.fill(QColor("#FFFFFF"))
+    xs, ys = [q[0] for c in contornos for q in c], [q[1] for c in contornos for q in c]
+    esc = 350.0 / max(max(xs) - min(xs), max(ys) - min(ys), 1e-6)
+    cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+
+    def tela(x, y):
+        return QPointF(275 + (x - cx) * esc, 227 - (y - cy) * esc)
+
+    p = QPainter(img)
+    p.setPen(QPen(QColor(rr.COR["borda"]), 1))
+    p.drawRect(0, 0, LARGURA_SECAO_TQS - 1, ALTURA_SECAO_TQS - 1)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QPen(QColor("#FF3030"), 1))
+    for k, c in enumerate(contornos):                       # o primeiro é o de fora; os outros, os vazados
+        p.setBrush(QBrush(QColor("#FFC8C8" if k == 0 else "#FFFFFF")))
+        p.drawPolygon(QPolygonF([tela(x, y) for x, y in c]))
+    p.setBrush(QBrush(QColor("#FF8484")))
+    for x, y, phi in barras:
+        r = max(2.5, phi / 2000.0 * esc)
+        p.drawEllipse(tela(x, y), r, r)
+    fonte = p.font()
+    fonte.setPixelSize(15)
+    p.setFont(fonte)
+    p.setPen(QColor("#00C800"))
+    for x, texto in ((92, str(n_barras)), (139, "ø"), (179, f"{bitola:g}")):
+        p.drawText(QPointF(x, 466), texto)
+    p.end()
+    return img
+
+
 def desenhar_lambda_tqs(spec: str) -> QImage:
-    """PL.1: o ícone da esbeltez do relatório do TQS: três barras de altura crescente, `<nível>` delas cheias."""
+    """PL.1/PL.8: o ícone da esbeltez do relatório do TQS V26: três barras de altura crescente com contorno preto, as
+    `<nível>` primeiras cheias (verde, e vermelho no nível 3) e as outras brancas."""
     nivel = int(spec) if spec.isdigit() else 1
-    img = QImage(16, 11, QImage.Format.Format_ARGB32)
+    img = QImage(19, 12, QImage.Format.Format_ARGB32)
     img.fill(QColor(0, 0, 0, 0))
     p = QPainter(img)
+    cor = QColor({1: "#9DC85A", 2: "#AAC81E"}.get(nivel, "#FC3000"))
+    p.setPen(QPen(QColor("#000000"), 1))
     for k in range(3):
-        h = 4 + 3 * k
-        x = 1 + 5 * k
-        if k < nivel:
-            p.fillRect(x, 11 - h, 4, h, QColor("#C55A11" if k else "#ED7D31"))
-        p.setPen(QPen(QColor("#404040"), 1))
-        p.drawRect(x, 11 - h, 3, h - 1)
+        h = 4 + 4 * k
+        p.setBrush(QBrush(cor if k < nivel else QColor("#FFFFFF")))
+        p.drawRect(7 * k, 12 - h, 4, h - 1)
     p.end()
     return img
 
@@ -439,6 +476,10 @@ def imagem_do_recurso(texto: str, ctx) -> QImage | None:
         if la is not None:
             return desenhar_croqui(la.contornos, la.barras, la.phi_t, int(lado) if lado.isdigit() else LADO_CROQUI)
         return None
+    if texto.startswith("secaotqs:"):                       # PL.8: secaotqs:<pilar>/<lance>
+        pilar_id, _, n = texto[len("secaotqs:"):].partition("/")
+        la = next((x for x in ctx.lances(pilar_id) if str(x.numero) == n), None) if ctx is not None else None
+        return desenhar_secao_tqs(la.contornos, la.barras, la.n_barras, la.bitola) if la and la.contornos else None
     for prefixo, funcao in (("pilha:", desenhar_pilha), ("regua:", desenhar_regua), ("dispersao:", desenhar_dispersao),
                             ("linhas:", desenhar_linhas), ("rosca:", desenhar_rosca), ("radar:", desenhar_radar),
                             ("desvio:", desenhar_desvio), ("barra:", desenhar_barra),
@@ -456,6 +497,9 @@ class NavegadorRelatorios(QTextBrowser):
         self.janela = janela
         self.setOpenLinks(False)
         self.setObjectName("navegadorRelatorios")
+        # Eng. Rodrigo (22/12/2026): a página fica clara também no tema escuro (as cores dela são as do PDF); a folha
+        # própria vale sobre a do tema e não muda na troca. As barras de rolagem seguem o tema.
+        self.setStyleSheet(f"QTextBrowser {{ background: #FFFFFF; color: {rr.COR['texto']}; }}")
 
     def loadResource(self, tipo, url: QUrl):  # noqa: N802 (nome do Qt)
         if tipo == QTextDocument.ResourceType.ImageResource:
@@ -547,15 +591,22 @@ class JanelaRelatorioGlobal(QDialog):
             finally:
                 QApplication.restoreOverrideCursor()
             trilha = rr.trilha(endereco, self.contexto)
+        self._partes_trilha = trilha
+        self.aplicar_tema_widget()
+        self.botao_voltar.setEnabled(bool(self.historico))
+
+    def aplicar_tema_widget(self) -> None:
+        """A trilha fica na barra da janela, que segue o tema (chamado também na troca de tema)."""
+        from estructo_ui.tema import CORES, tema_atual
+        ligacao = CORES.petroleo_aba if tema_atual() == "escuro" else rr.COR["destaque"]
         partes = []
-        for rotulo, alvo in trilha:
+        for rotulo, alvo in self._partes_trilha:
             if alvo is None:
-                partes.append(f"<span style='font-size:13pt; color:{rr.COR['cabecalho']}'>{rotulo}</span>")
+                partes.append(f"<span style='font-size:13pt; color:{CORES.texto}'>{rotulo}</span>")
             else:
-                partes.append(f"<a href='{alvo}' style='font-size:13pt; color:{rr.COR['destaque']}; "
+                partes.append(f"<a href='{alvo}' style='font-size:13pt; color:{ligacao}; "
                               f"text-decoration:none'>{rotulo}</a>")
         self.trilha.setText(" <span style='font-size:13pt; color:#9AA3AF'>/</span> ".join(partes))
-        self.botao_voltar.setEnabled(bool(self.historico))
 
     def voltar(self) -> None:
         if self.historico:
@@ -579,12 +630,27 @@ class JanelaRelatorioGlobal(QDialog):
                 self.guardar_na_base()
             elif acao == "pdf":
                 self.pedir_pdf()
+            elif acao == "calcular_resumo":             # R.8
+                self.calcular_resumo()
             elif acao == "pdf_completo":                # R.7
                 self.pedir_relatorio_completo()
             elif acao == "gravar_lst":                  # PL.2: a listagem de pilares no layout do TQS em .LST
                 self.gravar_listagem(alvo)
             elif self.ao_acao is not None:
                 self.ao_acao(acao, alvo)
+
+    def calcular_resumo(self) -> None:
+        """R.8: calcula a estabilidade global e as flechas que faltam no Resumo estrutural, fora da linha da interface
+        (minutos na obra grande), e mostra a página de novo no mesmo ponto."""
+        from estructo import resumo_estrutural as re_
+        from estructo_ui.janelas import em_segundo_plano
+        ctx = self.contexto
+        if ctx is None:
+            return
+        em_segundo_plano.executar(lambda aviso: re_.calcular_o_que_falta(ctx, aviso),
+                                  "Calculando a estabilidade global e as flechas…", self, "Resumo estrutural",
+                                  com_aviso=True)
+        self.ir(self.endereco, guardar=False)
 
     def texto_da_listagem(self) -> str:
         """PL.2: o texto da listagem da página atual (`tqs/selec|carpil[/pav]`), como sai no .LST."""
@@ -659,9 +725,11 @@ class JanelaRelatorioGlobal(QDialog):
         from estructo_ui import relatorio_pdf as rp
         ctx = self.contexto
         trilha = rr.trilha(self.endereco, ctx) if ctx is not None else [("Relatórios", None)]
+        # R.8: no relatório geral de vigas a última parte da trilha é só o pavimento; o papel leva o relatório também
+        titulo = " — ".join(t for t, _a in trilha[-2:]) if self.endereco.startswith("geral/vigas/") else trilha[-1][0]
         nome = getattr(getattr(ctx, "edificio", None), "nome", "") or "Edifício"
         r = rp.exportar(caminho, ctx, [("1", self.navegador.toHtml() if ctx is None else rr.pagina(self.endereco, ctx))],
-                        titulo=trilha[-1][0], edificio=nome, rodape=self._rodape_pdf(), recurso=imagem_do_recurso)
+                        titulo=titulo, edificio=nome, rodape=self._rodape_pdf(), recurso=imagem_do_recurso)
         return r.folhas
 
     @staticmethod
@@ -677,7 +745,8 @@ class JanelaRelatorioGlobal(QDialog):
 
     def pedir_pdf(self) -> None:
         from PySide6.QtWidgets import QFileDialog
-        nome = {"comparar": "comparacao-edificios", "resumo": "resumo-estrutural"}.get(self.endereco, "relatorio")
+        nome = {"comparar": "comparacao-edificios", "resumo": "resumo-estrutural", "geral": "relatorio-geral-de-vigas",
+                "materiais": "resumo-de-plantas-e-materiais"}.get(self.endereco.split("/")[0], "relatorio")
         caminho, _f = QFileDialog.getSaveFileName(self, "Exportar PDF", nome + ".pdf", "PDF (*.pdf)")
         if caminho:
             self.exportar_pdf(caminho)
@@ -877,7 +946,7 @@ class DialogoRelatorioCompleto(QDialog):
         self.resumo = QCheckBox("Resumo estrutural")
         self.resumo.setChecked(tem)
         self.resumo.setEnabled(tem)
-        self.materiais = QCheckBox("Resumo de materiais")
+        self.materiais = QCheckBox("Resumo de plantas e materiais")
         self.materiais.setChecked(True)
         self.ocorrencias = QCheckBox("Anexo: ocorrências do processamento")
         self.ocorrencias.setChecked(tem)

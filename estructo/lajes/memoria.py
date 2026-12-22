@@ -214,7 +214,8 @@ def _apoio_txt(ap, fmt: _Fmt, eixo: str) -> list[str]:
             c = ap.lados[lado]
             linhas.append(f"  lado {eixo} = {_n(t0)} a {_n(t1)} m: Md = {fmt.m(c.md)}, As,nec = {_n(c.as_necessaria)} cm²/m, "
                           f"ø{c.bitola:g} c/{round(c.espacamento * 100)} (As,ef = {_n(c.as_efetiva)} cm²/m) "
-                          + ("OK" if c.ok else "INSUFICIENTE"))
+                          + ("OK" if c.ok else "INSUFICIENTE")
+                          + f"; maior momento de uma linha do lado = {fmt.m(max(f.m for f in ls))}, redistribuído na média")
     return linhas
 
 

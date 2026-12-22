@@ -757,9 +757,11 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
             anc_m = 0.0
             if ancoragem and not capa:
                 from estructo.concreto import ancoragem as anc
-                razao = min(cam.as_necessaria / cam.as_efetiva, 1.0) if cam.as_efetiva > 0 else 1.0
-                anc_m = anc.lb_nec(par.fck, cam.bitola, razao, 1.0, "CA-60" if par.fyk >= 600 else "CA-50",
-                                   True) / 1000.0
+                agrupado = lp.momentos.apoios.get(lado)
+                # a mesma barra em toda a largura: a maior ancoragem entre a faixa central e os lados separados (D-2468)
+                anc_m = max(anc.lb_nec(par.fck, c.bitola, min(c.as_necessaria / c.as_efetiva, 1.0) if c.as_efetiva > 0 else 1.0,
+                                       1.0, "CA-60" if par.fyk >= 600 else "CA-50", True)
+                            for c in (cam, *(agrupado.lados.values() if agrupado is not None else ()))) / 1000.0
             topos = topos or {}
             desnivel = abs(topos.get(lp.laje_id, 0.0) - topos.get(ap.vizinha_id, 0.0))
             if desnivel_minimo is not None and not capa and desnivel >= desnivel_minimo - 1e-9 and desnivel > 1e-3:

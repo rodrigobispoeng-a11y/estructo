@@ -404,9 +404,11 @@ def _automaticas(lp, malha: float = 0.0, vizinhas: dict | None = None, emprestar
                 trechos = agrupado.trechos()
                 face0, face1 = pa.faces("y" if d == "x" else "x")
                 for k, (lado, ls, t0, t1) in enumerate(trechos):
-                    if len(trechos) > 1:      # a grelha começa na face do pilar: a faixa da ponta vai até a face da viga
-                        t0 = face0 if k == 0 and abs(t0 - face0) < ls[0].largura else t0
-                        t1 = face1 if k == len(trechos) - 1 and abs(t1 - face1) < ls[-1].largura else t1
+                    if len(trechos) > 1:
+                        # as faixas das pontas vão até a face da viga: a grelha começa na face do pilar, e as linhas sem
+                        # tração em cima não vêm na lista (a barra vai de face a face, como sem os lados separados)
+                        t0 = face0 if k == 0 else t0
+                        t1 = face1 if k == len(trechos) - 1 else t1
                     c = agrupado.lados.get(lado, cam)
                     pk = max(ls, key=lambda f: f.m)
                     saida.append(FaixaDesenho(cam.lado, NEGATIVO_LADO if lado else "negativo", _ret(d, (a, b), (t0, t1)), d,

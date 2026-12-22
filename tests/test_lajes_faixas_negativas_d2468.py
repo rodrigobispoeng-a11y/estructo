@@ -226,3 +226,20 @@ def test_planta_cota_a_largura_de_cada_faixa(lajes_padrao_tqs_d2463):
     for faixas in por_viga.values():
         assert len(faixas) > 1
         assert sum(b - a for a, b in faixas) == pytest.approx(4.85, abs=0.005)
+
+
+def test_linha_da_ponta_sem_tracao_nao_deixa_trecho_sem_barra(cobertura):
+    """Revisão de 22/12/2026: sem tração em cima, a linha da ponta não entra nas faixas; a armadura do lado continua até a
+    face da viga."""
+    import copy
+    lp, lado, ap = _apoio(cobertura, "L1", "L2")
+    lp2 = copy.deepcopy(lp)
+    novo = lp2.momentos.apoios[lado]
+    novo.faixas = novo.faixas[1:]
+    assert novo.principal > 0 and novo.trechos()[0][2] > 0.5
+    regs = sorted((r for r in fx.desenho_da_laje(lp2, 0.35, cobertura.lajes) if r.chave == lado and r.negativo),
+                  key=lambda r: r.intervalos[1][0])
+    face0, face1 = lp.painel.faces("y")
+    assert (regs[0].intervalos[1][0], regs[-1].intervalos[1][1]) == (pytest.approx(face0), pytest.approx(face1))
+    for a, b in zip(regs, regs[1:]):
+        assert a.intervalos[1][1] == pytest.approx(b.intervalos[1][0])

@@ -13,4 +13,11 @@
   da D-1175. Com a linha 25 cm para fora (como o TSTMODEL1.PY do TQS) processa inteiro (EST-OP-CARGAS-16B).
 - Volta conferida: vento (V0, categoria, classe, Ca e cota inicial 6,00) e redutores iguais; o empuxo volta do LDF com a
   parte acidental somada à permanente (59,04 → 5,00 kN/m²), como a leitura do LDF já fazia.
-- Pendências: o 1º placar e a fila que sair dele.
+- 1º placar (notebook, EST-OP-CARGAS-16B): 4420 dentro / 1274 fora. Reações 78 % na meta (65 % na apertada),
+  esforços 89 % (82 %), aço necessário 69 % (53 %), γz 4/4, esforços verticais dos pilares e do pórtico VTN 100 %.
+  Equilíbrio: o caso «Cargas acidentais - Reduzidas» do TQS era comparado com a «Variável» inteira do Estructo
+  (4669 × 8296 kN): o comparador agora o liga à «Variável reduzida» (D-2450). PP −0,3 %, permanentes +0,3 %,
+  acidentais +0,4 % (fora dos 0,1 %).
+- Pendências (fila VI.11d3c): equilíbrio do caso reduzido com o comparador novo; As positivo das V6–V8 dos Tipos
+  (TQS 42 × 18 cm² no Tipo 1: vento forte em y nas vigas do pórtico); R mín das vigas do Subsolo e dos Tipos;
+  dimensionamento dos pilares (80 dentro / 460 fora); PP −0,3 %.

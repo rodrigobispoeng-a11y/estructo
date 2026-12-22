@@ -18,6 +18,7 @@ from __future__ import annotations
 import bisect
 import functools
 import math
+import os
 import threading
 from dataclasses import replace
 from typing import Iterable
@@ -574,7 +575,15 @@ def _vizinhanca_da_edicao(prismas, somente) -> list[Prisma]:
                                                 else toca(p.z0, p.z1)))]
 
 
+# IU.F163: ESTRUCTO_RECORTE_NUCLEO=0 desliga (o recorte da edição volta a ser todo contado aqui, em Python)
+RECORTE_NO_NUCLEO = os.environ.get("ESTRUCTO_RECORTE_NUCLEO", "1") != "0"
+
+
 def _recortar_encontros(prismas, somente) -> dict[str, list[Prisma]]:
+    if somente is not None and RECORTE_NO_NUCLEO and _rs is not None and hasattr(_rs, "recortar_edicao"):
+        saida = _recortar_edicao_no_nucleo(prismas, somente)
+        if saida is not None:
+            return saida
     if somente is not None:
         prismas = _vizinhanca_da_edicao(prismas, somente)
     todos = fechar_cantos(prismas)
@@ -618,6 +627,55 @@ def _recortar_encontros(prismas, somente) -> dict[str, list[Prisma]]:
     marcar_emendas(saida, todos)
     return saida
 
+
+
+_CAMPOS_DA_PECA = ("id", "contorno", "furos", "z0", "z1", "emendas")
+
+
+def _recortar_edicao_no_nucleo(prismas, somente) -> dict[str, list[Prisma]] | None:
+    """IU.F163 (22/12/2026, frente do modelador: o 3D na tela ficava em dia centenas de ms depois do comando porque o
+    recorte, noutra linha, disputava a trava do Python com a planta e cedia a vez a ela a cada elemento): o recorte da
+    edição contado no núcleo em Rust (`estructo_nucleo.recortar_edicao`), sem a trava do Python. O núcleo repete passo a
+    passo esta função (vizinhança, cantos em L, `recortar`, `_sob_e_sobre`, estacas, emendas) com o mesmo Clipper do
+    pyclipper; aqui só se montam os prismas que mudaram (`replace` do de origem) e se faz o recorte em 3D da escada e
+    da viga alavanca (`recortar_solido`, com os cortadores que o núcleo achou) e as emendas desses elementos depois
+    dele, como em `_recortar_encontros`. None: o núcleo recusou (prisma ou polígono fora do que ele cobre) e a conta é a
+    de sempre. Prova: tools/bench/recorte_nucleo_igual.py (igual ao Python, prisma a prisma, em 11 obras)."""
+    if not isinstance(prismas, (tuple, list)):
+        prismas = tuple(prismas)
+    r = _rs.recortar_edicao(prismas, somente if isinstance(somente, (set, frozenset)) else set(somente))
+    if r is None:
+        return None
+    pecas, todos = r
+    saida: dict[str, list[Prisma]] = {}
+    cortar_3d = []
+    for elemento, lista in pecas:
+        feitos = []
+        for o, *mudou, perto in lista:
+            base = prismas[o]
+            mudancas = {k: v for k, v in zip(_CAMPOS_DA_PECA, mudou) if v is not None}
+            feitos.append(replace(base, **mudancas) if mudancas else base)
+            if perto is not None:
+                cortar_3d.append((elemento, len(feitos) - 1, perto))
+        saida[elemento] = feitos
+    if cortar_3d:
+        from estructo.geometria.recorte_malha import recortar_solido
+        montados: dict[int, Prisma] = {}
+
+        def cortador(i: int) -> Prisma:
+            if i not in montados:
+                o, ident, contorno = todos[i]
+                mudancas = {k: v for k, v in (("id", ident), ("contorno", contorno)) if v is not None}
+                montados[i] = replace(prismas[o], **mudancas) if mudancas else prismas[o]
+            return montados[i]
+
+        memo_cortadores: dict = {}
+        for elemento, k, perto in cortar_3d:
+            novo = recortar_solido(saida[elemento][k], [cortador(i) for i in perto], memo_cortadores)
+            if novo is not None:
+                saida[elemento][k] = novo
+        marcar_emendas({e: saida[e] for e in dict.fromkeys(e for e, _k, _p in cortar_3d)}, None)
+    return saida
 
 # 28/11/2026 (Eng. Rodrigo, «recorte próprio agora»): encontros que o recorte em planta não resolve, cortados em 3D
 # (`recorte_malha`): a viga alavanca na superfície da sapata ou do bloco (a sapata chanfrada recebe a viga pela rampa)

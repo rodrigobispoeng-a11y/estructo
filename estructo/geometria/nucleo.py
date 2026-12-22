@@ -7,6 +7,9 @@ em Python, que continuam no lugar e são a resposta oficial:
 - `clip_positive`, `clip_convex`, `moments` e `momentos_recorte_convexo` = `sapatacalc.geometry.clip_positive`,
   `sapatacalc.design._clip_convex`, `sapatacalc.geometry.moments` e `_momentos(_clip_convex(...))`;
 - `fora` = o laço de `recorte_malha._fora` depois da triagem das peças.
+- `recortar_edicao` = `encontros._recortar_encontros(prismas, somente)` sem o recorte em 3D da escada e da viga
+  alavanca (IU.F163: o recorte da edição da vista 3D, com o Clipper do pyclipper compilado no núcleo, sem a trava do
+  Python; o Python monta os prismas e faz o corte em 3D).
 
 O resultado é igual bit a bit (tests/test_nucleo_rust.py compara as duas versões em milhares de casos). Sem a
 biblioteca (não compilada, ou `ESTRUCTO_NUCLEO=python` no ambiente), tudo roda na referência em Python.

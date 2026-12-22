@@ -9,5 +9,5 @@
 - `analitico/cargas.py`: a malha da D-2550 passa a ser reconhecida pelo id da seção, não pela área (uma T de borda podia coincidir).
 - Testes: `tests/test_laje_nervurada_uni_d2552.py` (18), com os valores do TQS e contas à mão.
 
-**Pendências:** negativos sem comparação número a número; unidirecional com furo ou capitel continua recusada. Ok visual das plantas
-com o Eng. Rodrigo.
+**Pendências:** negativos sem comparação número a número; unidirecional com furo ou capitel continua recusada. Plantas aprovadas
+pelo Eng. Rodrigo em 22/12/2026.

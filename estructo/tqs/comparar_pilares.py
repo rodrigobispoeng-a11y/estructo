@@ -272,21 +272,26 @@ def lances_do_estructo(proc, normais: dict[str, list[NormalLance]] | None = None
 TOL_LADO_CM = 0.5                     # D-2453: lado do TQS × lado do Estructo para achar a face H
 
 
-def faces_do_arranjo_tqs(b_tqs: float, h_tqs: float, arranjo: tuple[int, int, int], b_cm: float, h_cm: float
-                         ) -> list[tuple[int, int]]:
+def faces_do_arranjo_tqs(b_tqs: float, h_tqs: float, arranjo: tuple[int, int, int], b_cm: float, h_cm: float,
+                         quadrada: str = "eixos") -> list[tuple[int, int]]:
     """D-2453: o arranjo da LISPIL (Nb, NbH, NbB; NbH barras em cada face de lado H, cantos incluídos, e NbB
     intermediárias em cada face de lado B) nas faces do lance do Estructo, b (em x) × h (em y), como (nx, ny) do
-    `arranjos.ArranjoRetangular`. A face de lado H é a do lado do Estructo com o mesmo comprimento; na seção quadrada
-    as duas orientações servem (a comparação fica com o MAIOR necessário: HIPÓTESE CONSERVADORA). [] se o arranjo não
-    fecha (2·NbH + 2·NbB ≠ Nb) ou os lados não casam."""
+    `arranjos.ArranjoRetangular`. A face de lado H é a do lado do Estructo com o mesmo comprimento. Na seção quadrada,
+    VI.11d3c6 (D-2456): as faces de lado H paralelas a x, (NbH, NbB + 2), medido no EST-OP-CARGAS-16B (TQS V25): nos 7
+    lances quadrados de arranjo assimétrico essa orientação bate com o ASFOCS (−5,2 a +0,8 %; P11 L6 6 ø16 3/0: 8,76 ×
+    8,8; P15 L3 10 ø25 3/2: 42,42 × 43,4) e a outra não (10,76; 38,83). A D-2453 ficava com o MAIOR das duas
+    orientações (errava o P11 L6); `quadrada="maior"` volta a ela. [] se o arranjo não fecha (2·NbH + 2·NbB ≠ Nb) ou
+    os lados não casam."""
     nb, nbh, nbb = arranjo
     if nbh < 2 or nbb < 0 or 2 * nbh + 2 * nbb != nb:
         return []
+    direta = abs(h_cm - h_tqs) <= TOL_LADO_CM and abs(b_cm - b_tqs) <= TOL_LADO_CM
+    girada = abs(b_cm - h_tqs) <= TOL_LADO_CM and abs(h_cm - b_tqs) <= TOL_LADO_CM
     out = []
-    if abs(h_cm - h_tqs) <= TOL_LADO_CM and abs(b_cm - b_tqs) <= TOL_LADO_CM:
+    if direta and not (girada and quadrada != "maior"):
         out.append((nbb + 2, nbh))            # faces de lado H paralelas a y
-    if abs(b_cm - h_tqs) <= TOL_LADO_CM and abs(h_cm - b_tqs) <= TOL_LADO_CM:
-        out.append((nbh, nbb + 2))            # faces de lado H paralelas a x
+    if girada:
+        out.append((nbh, nbb + 2))            # faces de lado H paralelas a x (na quadrada, D-2456)
     return list(dict.fromkeys(out))
 
 

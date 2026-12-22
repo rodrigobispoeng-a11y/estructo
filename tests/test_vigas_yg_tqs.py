@@ -24,3 +24,8 @@ def test_lote_tem_uma_secao_por_planta_e_as_duas_familias(nome):
         for familia in (pav.vigas[:20], pav.vigas[20:]):
             q = [v.cargas[0].valor for v in familia]
             assert q == sorted(q)
+
+
+def test_cobrimento_do_lote_chega_ao_pacote_da_ponte():
+    from estructo.tqs.ida import cobrimentos
+    assert [cobrimentos(edificio(n))["viga/pilar"] for n in ("YG 30", "YG 30C25", "YG 30C40")] == [3.0, 2.5, 4.0]

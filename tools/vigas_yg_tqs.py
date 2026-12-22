@@ -1,13 +1,13 @@
 """VI.11d3c8 (D-2454, 22/12/2026): lote de vigas isoladas para tirar do TQS a regra do yg do cortante (d = h − yg).
 
-As listagens das obras-padrão só têm 15 × 50 e 20 × 60 com um fck; aqui b, h e fck variam um de cada vez. Três edifícios
-(fck 30, 25 e 40 MPa) e uma seção por planta. Cada planta tem 40 vigas isoladas de um vão de 8 m entre dois pilares
+As listagens das obras-padrão só têm 15 × 50 e 20 × 60 com um fck; aqui b, h e fck variam um de cada vez. Seis edifícios
+(fck 30, 25 e 40 MPa; larguras e cobrimentos a mais) e uma seção por planta. Cada planta tem 40 vigas isoladas de um vão de 8 m entre dois pilares
 40 × 80, sem laje (seção retangular) e com a carga em 20 degraus de 10 %:
 
 - V1 a V20: pontas contínuas nos pilares (negativo nas duas pontas, positivo no meio);
 - V21 a V40: pontas articuladas (só positivo).
 
-Os degraus vão de Md/(b·d²·fcd) = 0,05 a 0,31 (o limite x/d = 0,45 fica em 0,25). Quem lê as listagens é o
+Os degraus vão de Md/(b·d²·fcd) = 0,05 a 0,31 (o limite x/d = 0,45 fica em 0,25), e de 0,12 a 1,03 no 2.º lote. Quem lê as listagens é o
 `tools/bench/yg_faixas_reldtvet.py`, pelos momentos do próprio TQS: a carga só precisa cobrir a faixa. Nada aqui é
 projeto: são dados de entrada de validação, em kN e m.
 
@@ -25,12 +25,22 @@ DESTINO = Path(__file__).resolve().parents[1] / "exemplos" / "vigas-yg-tqs"
 VAO, PE_DIREITO = 8.0, 3.0                    # m
 PASSO_X, PASSO_Y, COLUNAS = 12.0, 3.0, 5      # m entre vigas; vigas por fileira
 DEGRAUS = tuple(0.05 * 1.10 ** k for k in range(20))
+# 2.º lote: mais larguras e cobrimento, e momentos até três vezes o limite x/d = 0,45, para o trecho de várias camadas
+DEGRAUS_ALTOS = tuple(0.12 * 1.12 ** k for k in range(20))
 # edifício → (fck em MPa, seções b × h em m, uma por planta)
 LOTE = {
     "YG 30": (30.0, ((0.12, 0.50), (0.15, 0.40), (0.15, 0.50), (0.15, 0.80), (0.20, 0.60), (0.30, 0.60))),
     "YG 25": (25.0, ((0.15, 0.50), (0.20, 0.60))),
     "YG 40": (40.0, ((0.15, 0.50), (0.20, 0.60))),
+    "YG 30B": (30.0, ((0.14, 0.50), (0.17, 0.50), (0.25, 0.50), (0.40, 0.50), (0.15, 0.60), (0.20, 0.40))),
+    "YG 30C25": (30.0, ((0.15, 0.50), (0.20, 0.60))),
+    "YG 30C40": (30.0, ((0.15, 0.50), (0.20, 0.60))),
 }
+COBRIMENTO = {"YG 30C25": 25.0, "YG 30C40": 40.0}        # mm em vigas e pilares; os outros ficam com o da tabela 7.2 (30 mm)
+
+
+def degraus(nome: str) -> tuple[float, ...]:
+    return DEGRAUS_ALTOS if nome.startswith("YG 30") and nome != "YG 30" else DEGRAUS
 
 
 def carga(b: float, h: float, fck: float, kmd: float, articulada: bool) -> float:
@@ -47,7 +57,10 @@ def edificio(nome: str) -> Edificio:
              for k, (b, h) in enumerate(secoes, start=1)]
     e = Edificio(nome, "Residencial", pavimentos=pavs)
     e.fck, e.fck_pilares = fck, 40.0
-    n = 2 * len(DEGRAUS)
+    if nome in COBRIMENTO:
+        e.cobrimentos_usuario = {"viga/pilar": COBRIMENTO[nome]}
+        e.justificativa_cobrimento = "validação do yg do cortante"
+    n = 2 * len(degraus(nome))
     eixos = []
     for k in range(n):
         x, y = PASSO_X * (k % COLUNAS), PASSO_Y * (k // COLUNAS)
@@ -60,9 +73,9 @@ def edificio(nome: str) -> Edificio:
             e.pilares.append(p)
     for pav, (b, h) in zip(pavs[1:], secoes):
         for k, eixo in enumerate(eixos):
-            articulada = k >= len(DEGRAUS)
+            articulada = k >= n // 2
             v = Viga(f"V{k + 1}", b=b, h=h, pontos=list(eixo))
-            v.cargas.append(CargaAplicada("Permanente", carga(b, h, fck, DEGRAUS[k % len(DEGRAUS)], articulada)))
+            v.cargas.append(CargaAplicada("Permanente", carga(b, h, fck, degraus(nome)[k % (n // 2)], articulada)))
             if articulada:
                 v.articulacoes = [{"s": 0.0, "lado": "inicio", "flexao": 0.0}, {"s": VAO, "lado": "fim", "flexao": 0.0}]
             pav.vigas.append(v)

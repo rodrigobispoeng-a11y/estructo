@@ -69,10 +69,12 @@ def tema_do_aplicativo(qapp):
 # mínima pelo Md,mín, faixa única com M̄ e %M1 = 85 %). Os testes de antes, com oráculos à mão escritos com a Tabela 19.1,
 # d da principal embaixo, Mmáx na zona e %M1 = 80 % (D-1396), rodam com o padrão de antes, sem mudar o oráculo; o
 # comportamento novo tem o próprio teste (test_lajes_faixas_tqs_d2463, fixture `lajes_padrao_tqs_d2463`). O mesmo vale para
-# a torção de Wood–Armer (D-2466) e o b da seção da barra (D-2467): test_lajes_wood_armer_d2466
+# a torção de Wood–Armer (D-2466) e o b da seção da barra (D-2467): test_lajes_wood_armer_d2466; e para
+# as faixas do negativo de continuidade (D-2468): test_lajes_faixas_negativas_d2468
 PADRAO_LAJES_ANTES_D2463 = {"lajes_altura_util_camadas_tqs": False, "lajes_minima_md_min_tqs": False,
                             "lajes_faixa_unica_media_tqs": False, "lajes_faixas_media_md_min_tqs": False,
                             "lajes_wood_armer_tqs": False, "lajes_momento_largura_secao_tqs": False,
+                            "lajes_faixas_negativas_tqs": False,
                             "lajes_faixas_pm1": 0.80}
 
 

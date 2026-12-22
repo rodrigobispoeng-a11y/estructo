@@ -388,6 +388,8 @@ def _corridas(uniao, interior, k: int, pos: float, lo: float, hi: float, m: floa
 def cadeias_internas(sol, figuras, k: int, outro: int, m: float, caixas=(), proibidas=()):
     """As linhas internas que medem em `k` (cadeias paralelas a k, em `outro` constante). Devolve [(pos, [coords])],
     na ordem de escolha. `proibidas`: posições (em `outro`) já usadas por outras linhas (a separação vale para elas)."""
+    import numpy as np
+    import shapely
     from shapely.geometry import LineString, Point
     pns, uni = paineis(sol, figuras, m)
     if not pns:
@@ -408,21 +410,32 @@ def cadeias_internas(sol, figuras, k: int, outro: int, m: float, caixas=(), proi
     medidos: set[tuple[int, int]] = set()          # trechos já cotados (mm), para não repetir (TQS: «eliminar projeções
     #                                                de cotas repetidas»)
     # o texto da cota fica ao lado da linha: os títulos a menos de ~3 mm dela também atrapalham
-    caixas_texto = list(caixas)
-    caixas = [r.buffer(3.0 * m) for r in caixas]
+    caixas_texto = np.array(list(caixas), dtype=object)
+    caixas = np.array([r.buffer(3.0 * m) for r in caixas], dtype=object)
     usadas = list(proibidas)
     passo = PASSO_CANDIDATO_MM * m
     candidatos = sorted({round(fa + i * passo, 4) for fa, fb, _a, _b in faixas
                          for i in range(int((fb - fa) / passo) + 1)})
 
+    # GD.23 (22/12/2026): cada candidato volta a cada linha escolhida; o que só depende da posição é contado uma vez
+    memo, cruzados, atravessados = {}, {}, {}
+
     def cruza(i, pos):
         fa, fb, _a, _b = faixas[i]
         if not fa - TOL <= pos <= fb + TOL:
             return False
-        linha = LineString([(lo, pos), (hi, pos)] if k == 0 else [(pos, lo), (pos, hi)])
-        return pns[i][0].intersection(linha).length > PAINEL_MINIMO_MM * m
+        if (i, pos) not in cruzados:
+            linha = LineString([(lo, pos), (hi, pos)] if k == 0 else [(pos, lo), (pos, hi)])
+            cruzados[i, pos] = pns[i][0].intersection(linha).length > PAINEL_MINIMO_MM * m
+        return cruzados[i, pos]
 
-    memo = {}
+    def titulos_na_linha(pos) -> int:
+        if pos not in atravessados:
+            linha = LineString([(lo, pos), (hi, pos)] if k == 0 else [(pos, lo), (pos, hi)])
+            tocados = caixas[shapely.intersects(caixas, linha)] if len(caixas) else caixas
+            atravessados[pos] = int((shapely.length(shapely.intersection(tocados, linha)) > 0).sum()) if len(
+                tocados) else 0
+        return atravessados[pos]
 
     def choques(pos, novos):
         """Quantos textos da cadeia que a linha `pos` daria nos painéis `novos` caem sobre um título."""
@@ -434,7 +447,8 @@ def cadeias_internas(sol, figuras, k: int, outro: int, m: float, caixas=(), proi
                     meio = (c1 + c2) / 2
                     q = Point((meio, pos) if k == 0 else (pos, meio))
                     dono = next((j for j, (pp, _b) in enumerate(pns) if pp.contains(q)), None)
-                    segs.append((dono, c1, c2, any(r.intersects(t) for t in caixas_texto)))
+                    segs.append((dono, c1, c2, bool(shapely.intersects(caixas_texto, r).any())
+                                 if len(caixas_texto) else False))
             memo[pos] = segs
         segs = memo[pos]
         faixa = [(c1, c2) for dono, c1, c2, _h in segs if dono in novos]
@@ -451,8 +465,7 @@ def cadeias_internas(sol, figuras, k: int, outro: int, m: float, caixas=(), proi
             novos = [i for i in faltam if cruza(i, pos)]
             if not novos:
                 continue
-            linha = LineString([(lo, pos), (hi, pos)] if k == 0 else [(pos, lo), (pos, hi)])
-            textos = sum(1 for r in caixas if r.intersects(linha) and r.intersection(linha).length > 0)
+            textos = titulos_na_linha(pos)
             textos += 2 * choques(pos, set(novos))      # texto da cota em cima de um título pesa mais
             # perto de 1/3 dos painéis novos (das entregas)
             desvio = sum(abs((pos - faixas[i][2]) / max(faixas[i][3] - faixas[i][2], TOL) - ALVO_PAINEL)

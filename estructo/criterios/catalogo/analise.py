@@ -769,6 +769,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "só chega à face do pilar (1, como o TQS; 0 cria o nó)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2309)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2536 (22/12/2026, FOR*M.GRE do EST-OP-PROTENDIDAS-19V, TQS V25): na planta maciça a y = 15,75, 5 cm antes da face
+    # dos pilares de borda P10 (Tipo 1) e P11 (Cobertura), não tem nó com as linhas que só chegam a eles
+    DefinicaoCriterio("grelha_cruzamento_junto_face_linha_que_chega",
+                      "Grelha: na planta maciça, sem nó no cruzamento de linhas de laje a até 5 cm da face também na linha "
+                      "que só chega à face do pilar (1, como o TQS; 0 só dentro da ponta plastificada de 1 cm, D-2309)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2536)", ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-2339 (16/12/2026, FOR0004M.GRE do TQS V26 da obra-padrão, Piso 2): na planta nervurada (grelha do NERVURA.DAT,
     # D-2300) junto da face do pilar com viga só o cruzamento entre faixas da treliçada fica sem nó (P2: y = 0,155 pela
     # x = 4,90, 3 cm); a maciça (P16: x = 7,35 pela y = 4,90, 2,5 cm) e a vigota guardam o nó
@@ -1783,6 +1790,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_distancia_contorno": ("Análise", "Lajes"),
     "grelha_cruzamento_junto_face_todo_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_cruzamento_na_ponta_do_pilar": ("Análise", "Lajes", "Pilares"),
+    "grelha_cruzamento_junto_face_linha_que_chega": ("Análise", "Lajes", "Pilares"),
     "grelha_cruzamento_face_planta_nervurada": ("Análise", "Lajes", "Pilares"),
     "grelha_cruzamento_ponta_nervurada": ("Análise", "Lajes", "Pilares"),
     "grelha_cruzamento_junto_pilar_nasce_laje": ("Análise", "Lajes", "Pilares"),

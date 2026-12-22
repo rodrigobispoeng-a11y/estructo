@@ -42,6 +42,8 @@ class MomentosLaje:
     # (OBRA-3 L103: na face 4,55 kN·m por vigota → φ6,3 c/15, o da entrega; no eixo 6,46 → φ8)
     negativo_face: dict = field(default_factory=dict)
     faixas_face: dict = field(default_factory=dict)
+    # D-2468: lado → faixas_apoio.ApoioAgrupado do negativo de continuidade entre maciças, em faixas como o TQS
+    apoios: dict = field(default_factory=dict)
 
 
 def _direcao(b) -> str | None:
@@ -82,6 +84,7 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
     casos = sorted({caso for c in elu for caso, _f in c.parcelas})
     picos: dict = {}                                   # (chave, alinhamento) → Faixa
     compr: dict = {}                                   # (direção, alinhamento) → m de barras (D-2465)
+    em_cima: dict = {}                                 # (lado, alinhamento) → {distância ao eixo: maior m em cima}
     for b in barras:
         d = _direcao(b)
         largura = float(b.largura_tributaria)
@@ -117,6 +120,13 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
                     perto, dist = (l0, coord_d - e0) if coord_d - e0 <= e1 - coord_d else (l1, e1 - coord_d)
                     if dist > res.alcance_negativo.get(perto, 0.0):
                         res.alcance_negativo[perto] = dist
+                if k_e in (0, len(ests) - 1):          # D-2468: só as pontas das barras, as estações do TQS
+                    e0, e1 = painel.eixos(d)
+                    coord = p[0] if d == "x" else p[1]
+                    perto = painel.lados_da_direcao(d)[0 if coord - e0 <= e1 - coord else 1]
+                    dist = round(min(coord - e0, e1 - coord), 4)
+                    linha = em_cima.setdefault((perto, transversal), {})
+                    linha[dist] = max(linha.get(dist, neg), neg)
                 if neg > 0:
                     for lado in painel.lados_da_direcao(d):
                         ap = painel.apoios[lado]
@@ -138,10 +148,33 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
             continue
         if chave in ("x", "y"):
             f = dataclasses.replace(f, comprimento=compr[(chave, _t)])
+        else:
+            f = dataclasses.replace(f, comprimento=_trecho_negativo(em_cima.get((chave, _t), {})))
         res.faixas.setdefault(chave, []).append(f)
     for d in ("x", "y"):
         res.agrupamentos[d] = fx.agrupar([f for f in res.faixas.get(d, []) if f.m > 0], pm1, pm2, regra_demais)
     return res
+
+
+def _trecho_negativo(pontos: dict) -> float:
+    """Do eixo do apoio até onde a linha deixa de ter tração em cima (D-2468). `pontos`: distância ao eixo → maior momento
+    de cima (com a torção) nas pontas das barras, kN·m/m. O trecho acaba na barra com as duas pontas sem tração: um nó só
+    sem ela, no canto da laje entre a face da viga e a primeira linha, não o interrompe (nas linhas dos cantos o TQS
+    grava o negativo inteiro). O fim é o zero em linha reta depois do último nó tracionado."""
+    ps = sorted(pontos.items())
+    ultimo = None
+    for i, (_dist, m) in enumerate(ps):
+        if m > 0:
+            ultimo = i
+        elif ultimo is not None and i - ultimo >= 2:
+            break
+    if ultimo is None:
+        return 0.0
+    d0, m0 = ps[ultimo]
+    if ultimo + 1 == len(ps):
+        return max(d0, 0.0)
+    d1, m1 = ps[ultimo + 1]
+    return max(d0 + (d1 - d0) * m0 / (m0 - m1), 0.0)
 
 
 def _alinhamento(snap, b, d: str, painel) -> float:

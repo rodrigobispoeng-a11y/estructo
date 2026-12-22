@@ -2,6 +2,7 @@
 diagrama e dos eixos; o cheio e as hachuras ficam de fora da conta. Oráculo: a conta do próprio VTK com todas as
 camadas (a de antes), que tem de dar os mesmos limites."""
 import pytest
+from vtkmodules.vtkRenderingCore import vtkActor
 
 from estructo_ui.janelas import visualizador_esforcos as vz
 from test_ve_visualizador_rapido import grelha  # noqa: F401  (fixture)
@@ -30,12 +31,19 @@ def test_limites_da_cena_iguais_aos_de_todas_as_camadas(janela, grandeza):
     ren = j.vista.renderer.ren
     for i in range(j.combinacao.count()):
         j.combinacao.setCurrentIndex(i)
-        assert _fora(j) == (set() if grandeza == "D" else {"cheio", "hachura"})
+        # VE.28: nos esforços, as camadas guardadas saem da conta e entra o ator «limites»
+        assert _fora(j) == (set() if grandeza == "D" else set(j._atores) & set(vz.DadosNaPlaca.CAMADAS))
+        fora = _fora(j)
         calc = ren.ComputeVisiblePropBounds()
         for lista in j._atores.values():
             for a in lista:
                 a.SetUseBounds(True)
+                if isinstance(a, vtkActor):            # os pontos regravados: o VTK só os mede de novo se avisado
+                    a.GetMapper().GetInput().GetPoints().Modified()
         assert calc == ren.ComputeVisiblePropBounds()
+        for c in fora:                                 # as camadas guardadas são os mesmos atores na seguinte
+            for a in j._atores[c]:
+                a.SetUseBounds(False)
         # e os diagramas estão mesmo dentro da conta
         cheio = j._atores.get("cheio")
         if cheio:

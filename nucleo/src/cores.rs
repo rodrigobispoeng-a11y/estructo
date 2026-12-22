@@ -28,7 +28,7 @@ fn vetor<'a, T: pyo3::buffer::Element>(b: &'a PyBuffer<T>, nome: &str) -> PyResu
     Ok(unsafe { std::slice::from_raw_parts(b.buf_ptr() as *const T, b.item_count()) })
 }
 
-/// `saida` (n·repetir × 3, float64 ou uint8, contíguo) recebe as cores de `v` (n). `lajes`: um byte por valor (0/1) ou vazio
+/// `saida` (n·repetir × 3, float64 ou uint8, contíguo; VE.28: em uint8 também × 4, RGBA opaco) recebe as cores de `v` (n). `lajes`: um byte por valor (0/1) ou vazio
 /// (`laje_todas` para todos). Tabelas: `xa`, `div` (dx, ou 1 onde dx = 0), `pos` (dx > 0, bytes), `ca` e `dc` (k × 3).
 /// `barras` = (d0, d1, p0, p1) e `laje` = (e0, e1, q0, q1): o início e o fim de cada escala nas tabelas e a 1ª e a
 /// última âncora; `z` a âncora do zero; `com_zero` se a escala da laje vale.
@@ -91,7 +91,8 @@ pub fn cores_tqs(
     let bytes = bs8.is_some();
     let n = v.len();
     let k = xa.len();
-    if repetir == 0 || s_len != n * repetir * 3 || !(lj.is_empty() || lj.len() == n) || div.len() != k
+    let canais = if bytes && n > 0 && s_len == n * repetir * 4 { 4 } else { 3 };
+    if repetir == 0 || s_len != n * repetir * canais || !(lj.is_empty() || lj.len() == n) || div.len() != k
         || pos.len() != k || ca.len() != 3 * k || dc.len() != 3 * k
     {
         return Err(PyValueError::new_err("tamanhos incompatíveis"));
@@ -157,12 +158,13 @@ pub fn cores_tqs(
     // VE.26: os valores repartidos entre os núcleos (cada cor só depende do seu valor)
     let certo = if bytes {
         // VE.21: o byte do VTK (`ColorToUChar(double)`: t·255 + 0,5 truncado); as cores ficam em [0, 1]
-        repartir(n, s8, 3 * repetir, |i0, parte| {
-            for (i, linha) in parte.chunks_exact_mut(3 * repetir).enumerate() {
+        repartir(n, s8, canais * repetir, |i0, parte| {
+            for (i, linha) in parte.chunks_exact_mut(canais * repetir).enumerate() {
                 let Some(cor) = cor_de(i0 + i) else { return false };
-                let b = [(cor[0] * 255.0 + 0.5) as u8, (cor[1] * 255.0 + 0.5) as u8, (cor[2] * 255.0 + 0.5) as u8];
-                for ponta in linha.chunks_exact_mut(3) {
-                    ponta.copy_from_slice(&b);
+                let byte = |t: f64| (t * 255.0 + 0.5) as u8;
+                let b = [byte(cor[0]), byte(cor[1]), byte(cor[2]), 255];
+                for ponta in linha.chunks_exact_mut(canais) {
+                    ponta.copy_from_slice(&b[..canais]);
                 }
             }
             true

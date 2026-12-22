@@ -7,4 +7,4 @@
   equilíbrio 8/8, reações 268/268 (267 a 2 %), esforços 1596/1596 a 2 %, aço 536/536 a 5 % (534 a 1 %), γz 4/4.
 - **yg do cortante (D-2454):** novas leituras registradas na dúvida; segue aberta.
 - **Testes:** `tests/test_vigas_apoio_lance_que_chega_d2497.py` (dois dos três falham sem a correção).
-- **Pendências:** ok visual (muda a elevação da viga sobre pilar que varia de seção).
+- **Ok visual** do Eng. Rodrigo em 22/12/2026 (muda a elevação da viga sobre pilar que varia de seção).

@@ -1611,9 +1611,12 @@ class Montador:
                     fm.rotationAngle = v["ang"]
             return
         dl.slabMouldXSpace, dl.slabMouldYSpace = n["x"][0], n["y"][0]
+        uma_direcao = not (n["x"][1] > 0 and n["y"][1] > 0)
         for v in n["vazios"]:
             dl.slabMouldXSize, dl.slabMouldYSize = v["dx"], v["dy"]
-            f.create.CreateSlabMould(laje, v["centro"][0], v["centro"][1])
+            fm = f.create.CreateSlabMould(laje, v["centro"][0], v["centro"][1])
+            if uma_direcao:        # VI.11e3e: como na treliçada, o TQS toma o DN da laje (zero) e perde a fôrma
+                fm.averageSizeX, fm.averageSizeY = v["dx"], v["dy"]
 
     def _secao_nova(self, pilar, k, sec, b, h, ang, centro, nome, de, ate, rel=None) -> None:
         """Trecho k (≥ 1) do pilar: corta a seção k-1 na última planta do trecho de baixo e dá à seção k a geometria

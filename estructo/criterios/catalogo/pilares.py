@@ -278,6 +278,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional",
                       "15.6 (ℓ entre os eixos dos elementos que vinculam o pilar); INICIA.LST do TQS (D-2432)", _TODOS,
                       ("dimensionamento de pilares",), tipo="sim/não"),
+    # VI.11d2n (22/12/2026, D-2449): o ℓ por direção é a distância entre os eixos mesmo quando é menor que o lance (1º
+    # lance: da fundação ao eixo da viga de cima); não = nunca menor que o piso a piso (D-1841)
+    DefinicaoCriterio("pilares_le_entre_eixos",
+                      "Pilares: ℓe entre os eixos dos travamentos, mesmo menor que o lance (não: no mínimo o piso a piso)",
+                      "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional",
+                      "15.6 (ℓ entre os eixos dos elementos que vinculam o pilar); INICIA.LST do TQS (D-2449)", _TODOS,
+                      ("dimensionamento de pilares",), tipo="sim/não"),
     # VI.11c2x (21/12/2026, D-2433): um Nd por combinação no lance inteiro, o da base (o TQS Pilar: «FICt» do PARTEPL =
     # FZ da base × γf no topo, no meio e na base); não = o N de cada seção (topo com o do topo)
     DefinicaoCriterio("pilares_n_da_base_no_lance",
@@ -456,6 +463,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "pilares_unir_lances_sem_travamento": ("Pilares",),
     "pilares_le_por_direcao": ("Pilares",),
     "pilares_le_viga_antes_da_laje": ("Pilares",),                                   # D-2432
+    "pilares_le_entre_eixos": ("Pilares",),                                          # D-2449
     "pilares_n_da_base_no_lance": ("Pilares",),                                      # D-2433
     "pilares_coeficiente_fluencia": ("Pilares",),
     "pilares_le_direcao_esbelta": ("Pilares",),

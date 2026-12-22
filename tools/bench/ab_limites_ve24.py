@@ -1,8 +1,8 @@
 """VE.24 (22/12/2026): troca de combinação e 1º quadro do visualizador de esforços, A/B em blocos no mesmo processo.
-A = como antes: atores novos a cada troca; B = VE.24: os atores ficam na cena (`reaproveitar_atores`); C = B e os
-pontos à placa como estão, sem o VTK varrer a faixa deles para o deslocamento e a escala (experimento: muda o
-arredondamento de até ~0,1 % dos pixels). Uso e LER=/N= como em medir_troca_quadro.py:
-  python tools/bench/ab_atores_ve24.py <raiz> <obra.estr> <pavimento> [<pavimento> ...]"""
+A = como antes (o VTK mede os limites de todas as camadas a cada combinação); B = VE.24 (limites só pela linha do
+diagrama e pelos eixos); C = B e os pontos à placa como estão, sem o VTK varrer a faixa deles para o deslocamento e a
+escala (experimento: muda o arredondamento de até ~0,1 % dos pixels). Uso e LER=/N= como em medir_troca_quadro.py:
+  python tools/bench/ab_limites_ve24.py <raiz> <obra.estr> <pavimento> [<pavimento> ...]"""
 import os
 import pickle
 import sys
@@ -56,27 +56,31 @@ def p50(xs):
     return f"P50 {xs[len(xs) // 2]:.1f} mín {xs[0]:.1f} máx {xs[-1]:.1f}"
 
 
-def manter(*_a):
-    """A: como antes do VE.24, nenhum ator aproveitado."""
-    return ()
+MODO = "A"
+ATORES = vz.atores_diagramas
+CAMADAS = ("cheio", "linha", "eixo", "eixo_laje", "hachura")
 
 
-def sem_deslocamento(*a, **k):
-    """C: os mapeadores dos diagramas sem o deslocamento/escala automático do VTK."""
+def atores_no_modo(*a, **k):
     atores = ATORES(*a, **k)
-    for c in vz.CAMADAS_REAPROVEITADAS:
+    for c in CAMADAS:
         for ator in atores.get(c, []):
-            ator.GetMapper().SetVBOShiftScaleMethod(0)
+            if MODO == "A":
+                ator.SetUseBounds(True)
+            if MODO == "C":
+                ator.GetMapper().SetVBOShiftScaleMethod(0)
     return atores
 
 
-ATORES, REAPROVEITAR = vz.atores_diagramas, vz.reaproveitar_atores
+vz.atores_diagramas = atores_no_modo
 for pav in PAVS:
     res = {m: ([], [], [], []) for m in "ABC"}
-    for m in "ABCABC":                             # em blocos: a troca de modo no meio soltaria os atores de B
-        vz.reaproveitar_atores = manter if m == "A" else REAPROVEITAR
-        vz.atores_diagramas = sem_deslocamento if m == "C" else ATORES
+    for m in "ABCABC":                         # em blocos, duas voltas
+        MODO = m
         j = vz.VisualizadorEsforcos(projeto, ed, chave_do(pav), "My", resolver=resolver, em_segundo_plano=False)
+        if m == "A":
+            from vtkmodules.vtkRenderingCore import vtkFrustumCoverageCuller
+            j.vista.renderer.ren.AddCuller(vtkFrustumCoverageCuller())
         j.resize(1400, 900)
         j.show()
         fim = time.time() + 1.5

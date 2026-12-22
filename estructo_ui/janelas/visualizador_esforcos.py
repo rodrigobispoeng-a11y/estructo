@@ -770,6 +770,13 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         a.GetProperty().LightingOff()
         a.GetProperty().SetLineWidth(1.0)
         saida["hachura"] = [a]
+    if "eixo" in saida or "eixo_laje" in saida:
+        # VE.24 (22/12/2026): os limites da cena (planos de corte da câmera, a cada quadro) pela linha do diagrama e
+        # pelos eixos, que têm todos os pontos do cheio; as hachuras ficam entre eles. O VTK percorria as células de
+        # todas as camadas de novo a cada combinação (OBRA-7, 06-LAZER: 370 mil células; ~10 % da troca no notebook)
+        for chave in ("cheio", "hachura"):
+            for a in saida.get(chave, ()):
+                a.SetUseBounds(False)
     selecao = ator_selecao(cena, selecionadas)
     if selecao is not None:
         saida["selecao"] = [selecao]
@@ -799,35 +806,6 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         forma = f"Forma: {cena.deformada_de}" if deformada and cena.deformada_de else ""
         saida["legenda"] = [barra_de_legenda(lut, unidade, texto, titulo, forma)]
     return saida
-
-
-CAMADAS_REAPROVEITADAS = ("cheio", "linha", "eixo", "eixo_laje", "hachura")
-
-
-def reaproveitar_atores(velhos: dict[str, list], novos: dict[str, list], ren) -> tuple:
-    """VE.24 (22/12/2026): os atores dos diagramas que já estão na cena recebem os pontos e as cores dos novos, no lugar
-    de dar a vez a eles: o VTK guarda por mapeador os índices das células (as mesmas entre combinações,
-    `_estrutura_dos_diagramas`) e, ao tirar um ator da cena, solta os buffers da placa; com o ator novo, refazia tudo
-    no 1º quadro. Troca em `novos` os atores aproveitados e os devolve; () se não dá (camadas ou células diferentes, ou
-    outro ator entrou na cena depois deles, o que mudaria a ordem do desenho)."""
-    camadas = [c for c in CAMADAS_REAPROVEITADAS if c in novos]
-    if not camadas or camadas != [c for c in CAMADAS_REAPROVEITADAS if c in velhos]:
-        return ()
-    pares = [(velhos[c][0], novos[c][0]) for c in camadas]
-    dados = [(v.GetMapper().GetInput(), n.GetMapper().GetInput()) for v, n in pares]
-    if any(dv.GetLines() is not dn.GetLines() if dn.GetNumberOfLines() else dv.GetPolys() is not dn.GetPolys()
-           for dv, dn in dados):
-        return ()
-    props = ren.GetViewProps()
-    primeiro = props.IndexOfFirstOccurence(pares[0][0])          # (o nome é esse mesmo no VTK)
-    if primeiro < 0 or props.GetNumberOfItems() - primeiro != sum(len(lista) for lista in velhos.values()):
-        return ()
-    for c, (v, n), (dv, dn) in zip(camadas, pares, dados):
-        dv.SetPoints(dn.GetPoints())
-        dv.GetPointData().ShallowCopy(dn.GetPointData())
-        v.GetProperty().SetOpacity(n.GetProperty().GetOpacity())
-        novos[c] = [v]
-    return tuple(v for v, _n in pares)
 
 
 def ator_selecao(cena: ve.Cena3D, selecionadas: frozenset[str]):
@@ -1369,6 +1347,9 @@ class VistaEsforcos(VistaAnalitica3D):
         self.opcoes.molas_em_cubo = True          # apoios elásticos como cubos bege translúcidos (TQS)
         # «Modelo 3D» (pedido de 28/11/2026 10h19): a volumetria do edifício escura e quase transparente
         self.renderer.cor_transparente = COR_VOLUMETRIA_ESFORCOS
+        # VE.24: sem o descarte por ator fora da vista, que pede os limites de todos (também os do cheio e das
+        # hachuras) a cada quadro; cada camada é um ator só, do pavimento inteiro, e quase nunca sai da vista
+        self.renderer.ren.GetCullers().RemoveAllItems()
         self.renderer.cor_aresta_transparente = COR_ARESTA_VOLUMETRIA_ESFORCOS
         self.renderer.opacidade_aresta_transparente = OPACIDADE_ARESTA_VOLUMETRIA_ESFORCOS
 
@@ -2362,17 +2343,11 @@ class VisualizadorEsforcos(QWidget):
         ren = self.vista.renderer.ren
         # VE.23 (22/12/2026): os atores que saem só são soltos depois do quadro novo (`_soltar_descartados`): desfazer
         # os mapeadores, buffers e o posicionador de rótulos do VTK custava 2–3 ms da troca na 06-LAZER da OBRA-7
-        velhos, eram_diagramas = self._atores, self._atores_sao_diagramas
-        descartados = [a for lista in velhos.values() for a in lista]
+        descartados = [a for lista in self._atores.values() for a in lista]
+        for a in descartados:
+            ren.RemoveViewProp(a)
+        self._atores = {}
         self._atores_sao_diagramas = False
-        # VE.24: os diagramas ficam na cena até os novos existirem, para serem aproveitados (`reaproveitar_atores`)
-        diagramas = not any(dado is not None and acao.isChecked() for dado, acao in (
-            (self.recalques, self.acao_recalques), (self.tensoes_solo, self.acao_tensoes_solo),
-            (self.flechas, self.acao_flechas))) and self.cena is not None
-        if not (eram_diagramas and diagramas):
-            for a in descartados:
-                ren.RemoveViewProp(a)
-            self._atores = {}
         if self.recalques is not None and self.acao_recalques.isChecked():
             self._atores = atores_recalques(self.recalques, self.escala_cores, self.acao_isolinhas.isChecked(),
                                             self.texto.value(), self.selecionado, self.acao_relevo_solo.isChecked())
@@ -2426,15 +2401,9 @@ class VisualizadorEsforcos(QWidget):
                 self._atores["indeformada"] = [ator_indeformada(self.cena)]
             if self.acao_somatorio.isChecked():
                 self._atores["somatorio"] = [ator_somatorio(linhas_somatorio(self.somatorio()), self.texto.value())]
-            if eram_diagramas:
-                ficam = reaproveitar_atores(velhos, self._atores, ren)
-                descartados = [a for a in descartados if not any(a is f for f in ficam)]
-                for a in descartados:
-                    ren.RemoveViewProp(a)
             for lista in self._atores.values():
                 for a in lista:
-                    if not ren.HasViewProp(a):
-                        ren.AddViewProp(a)
+                    ren.AddViewProp(a)
             self._atores_sao_diagramas = True
         self.vista.desenhar()
         if descartados:

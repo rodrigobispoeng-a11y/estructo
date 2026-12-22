@@ -160,18 +160,18 @@ def desenhar_secao_tqs(contornos, barras, n_barras: int, bitola: float) -> QImag
 
 
 def desenhar_lambda_tqs(spec: str) -> QImage:
-    """PL.1: o ícone da esbeltez do relatório do TQS: três barras de altura crescente, `<nível>` delas cheias."""
+    """PL.1/PL.7: o ícone da esbeltez do relatório do TQS V26: três barras de altura crescente com contorno preto, as
+    `<nível>` primeiras cheias (verde, e vermelho no nível 3) e as outras brancas."""
     nivel = int(spec) if spec.isdigit() else 1
-    img = QImage(16, 11, QImage.Format.Format_ARGB32)
+    img = QImage(19, 12, QImage.Format.Format_ARGB32)
     img.fill(QColor(0, 0, 0, 0))
     p = QPainter(img)
+    cor = QColor({1: "#9DC85A", 2: "#AAC81E"}.get(nivel, "#FC3000"))
+    p.setPen(QPen(QColor("#000000"), 1))
     for k in range(3):
-        h = 4 + 3 * k
-        x = 1 + 5 * k
-        if k < nivel:
-            p.fillRect(x, 11 - h, 4, h, QColor("#C55A11" if k else "#ED7D31"))
-        p.setPen(QPen(QColor("#404040"), 1))
-        p.drawRect(x, 11 - h, 3, h - 1)
+        h = 4 + 4 * k
+        p.setBrush(QBrush(cor if k < nivel else QColor("#FFFFFF")))
+        p.drawRect(7 * k, 12 - h, 4, h - 1)
     p.end()
     return img
 

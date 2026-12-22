@@ -108,3 +108,23 @@ def test_desenho_da_secao_nas_cores_do_tqs(ctx):  # noqa: F811
     assert img.pixelColor(0, 0).name() == "#000000" and img.pixelColor(5, 5).name() == "#ffffff"
     assert img.pixelColor(260, 227).name() == "#ffc8c8"
     assert imagem_do_recurso("secaotqs:nada/1", ctx) is None
+
+
+def test_rotulo_das_variantes_da_combinacao(monkeypatch):
+    """A combinação do pórtico com a transição enrijecida (ou a VTN) tem o número e as parcelas da combinação de origem;
+    «(permanentes favoráveis)» faz parte do nome dela."""
+    monkeypatch.setattr(rpt, "_combinacoes", lambda _c: {"ELU1": (1, "ELU1/PP+PERM"),
+                                                         "ELU2 (permanentes favoráveis)": (2, "ELU2 (x)/PP")})
+    assert rpt._rotulo_da_combinacao(None, "ELU1") == ("1", "1: ELU1/PP+PERM")
+    assert rpt._rotulo_da_combinacao(None, "ELU1 (transição enrijecida)") == \
+        ("1", "1: ELU1/PP+PERM (transição enrijecida)")
+    assert rpt._rotulo_da_combinacao(None, "ELU1 (VTN)") == ("1", "1: ELU1/PP+PERM (VTN)")
+    assert rpt._rotulo_da_combinacao(None, "ELU2 (permanentes favoráveis)")[0] == "2"
+
+
+def test_icone_da_esbeltez_como_na_v26():
+    from estructo_ui.janelas.relatorio_global import desenhar_lambda_tqs
+    img = desenhar_lambda_tqs("2")                       # três barras com contorno preto: duas verdes e uma branca
+    assert (img.width(), img.height()) == (19, 12)
+    assert [img.pixelColor(x, 9).name() for x in (2, 9, 16)] == ["#aac81e", "#aac81e", "#ffffff"]
+    assert img.pixelColor(7, 9).name() == "#000000"

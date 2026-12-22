@@ -110,7 +110,7 @@ def nivel_lambda(lam: float) -> int:
 
 
 def icone_lambda(lam: float) -> str:
-    return f'<img src="lambdatqs:{nivel_lambda(lam)}" width="16" height="11">'
+    return f'<img src="lambdatqs:{nivel_lambda(lam)}" width="19" height="12">'
 
 
 def _celula(texto: str, alinhar: str = "center", extra: str = "") -> str:
@@ -425,10 +425,18 @@ def _secoes_por_combinacao(la) -> dict[str, dict[str, tuple]]:
     return por_comb
 
 
+# a mesma combinação noutro pórtico: vigas de transição sem o enrijecimento (VTN) e com ele
+SUFIXOS_VARIANTE = (" (VTN)", " (transição enrijecida)")
+
+
 def _rotulo_da_combinacao(ctx, comb: str) -> tuple[str, str]:
     """(número, «20: ELU1/PP+PERM+0.8ACID+VENT2») da combinação; número vazio quando ela não está no pórtico."""
-    num, texto = _combinacoes(ctx).get(comb.replace(" (VTN)", ""), (None, comb))
-    return str(num or ""), (f"{num}: {texto}" if num else texto) + (" (VTN)" if num and comb.endswith("(VTN)") else "")
+    combs = _combinacoes(ctx)
+    for sufixo in ("", *SUFIXOS_VARIANTE):
+        if comb.endswith(sufixo) and comb.removesuffix(sufixo) in combs:
+            num, texto = combs[comb.removesuffix(sufixo)]
+            return str(num), f"{num}: {texto}{sufixo}"
+    return "", comb
 
 
 def pagina_lance(ctx, pilar_id: str, numero: int, pavimento_id: str = "") -> str:
@@ -564,6 +572,8 @@ def pagina_combinacao(ctx, pilar_id: str, numero: int, k: int, pavimento_id: str
     else:
         if len(dirs) == 2:
             h.append(_duas_colunas(direcao("X", dirs[0], esb[0]), direcao("Y", dirs[1], esb[1])))
+        else:
+            h.append(f'<p class="eq">{escape(meio.porque)}</p>')
         h.append("<h3>Esforços finais na seção do meio</h3>" + _finais(meio))
     minima = pior("envoltoria_minima")
     if minima is not None:
@@ -1396,7 +1406,6 @@ def dados_lispil_todos(ctx, pavimento_id: str = "", processos: int | None = None
             ordem.append(chave)
             tarefas.append((_as_nec_no_processo, (proc.resultado.escolha,)))
     resultados = _rodar(tarefas, ctx.edificio, processos)
-    combs = _combinacoes(ctx) if pedidos else {}
     novos: dict = {}
     for pid, la, proc, op, k0 in pedidos:
         r0 = proc.resultado
@@ -1435,7 +1444,7 @@ def dados_lispil_todos(ctx, pavimento_id: str = "", processos: int | None = None
         lance = LanceLispil(la.numero, la.nivel, b, h, tuple(linhas), adotada, as_nec,
                             maior.lambda_1 if maior else None, lam,
                             _tf(sec.n), round(sec.mx * TF_CM_POR_KNM, 1) + 0.0, round(sec.my * TF_CM_POR_KNM, 1) + 0.0,
-                            combs.get(sec.combinacao.replace(" (VTN)", ""), (0, ""))[0],
+                            int(_rotulo_da_combinacao(ctx, sec.combinacao)[0] or 0),
                             sel=(arr0.n_barras, la.rho * 100.0) if la.rho is not None else None,
                             localizados=bool(faixas))
         novos[(pid, la.numero)] = (lance, op)

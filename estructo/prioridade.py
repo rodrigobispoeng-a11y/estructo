@@ -18,6 +18,7 @@ global, scripts), `ceder()` não faz nada.
 """
 from __future__ import annotations
 
+import os
 import sys
 import threading
 import time
@@ -113,7 +114,9 @@ def segundos_sem_entrada(agora: float | None = None) -> float | None:
     return (time.perf_counter() if agora is None else agora) - entrada
 
 
-def tela_ocupada(agora: float | None = None) -> bool:
+def tela_ocupada(agora: float | None = None, calma: bool = True) -> bool:
+    """A tela num bloco (acordada há mais de `LIMIAR_S` ou sem batida) ou, com `calma`, o engenheiro mexeu há menos de
+    `CALMA_ENTRADA_S`."""
     if not _instalada:
         return False
     agora = time.perf_counter() if agora is None else agora
@@ -121,10 +124,31 @@ def tela_ocupada(agora: float | None = None) -> bool:
     if inicio is not None and agora - inicio > LIMIAR_S:
         return True
     entrada = _ultima_entrada
-    if entrada is not None and agora - entrada < CALMA_ENTRADA_S:
+    if calma and entrada is not None and agora - entrada < CALMA_ENTRADA_S:
         return True
     batida = _ultima_batida
     return batida is not None and agora - batida > LIMIAR_BATIDA_S
+
+
+# IU.F162 (22/12/2026, frente do modelador; 3D em dia ~270–300 ms depois de cada comando no notebook, com o recorte
+# custando 8–16 ms de CPU): a conta que é a resposta do comando que acabou (o recorte da edição e as malhas dos poucos
+# lotes que ele mudou) não espera a calma da entrada do IU.F117. A calma é para as contas longas (preparo das folhas,
+# montar a cena, miniaturas), que tiravam a vez do clique seguinte por segundos; a resposta do comando leva poucos
+# milissegundos e é o que o engenheiro espera ver. Ela continua cedendo à tela num bloco de verdade (a 2ª etapa da
+# planta, uma pintura): só a espera fixa de `CALMA_ENTRADA_S` sai. ESTRUCTO_RESPOSTA_SEM_CALMA=0 volta ao de antes.
+RESPOSTA_SEM_CALMA = os.environ.get("ESTRUCTO_RESPOSTA_SEM_CALMA", "1") != "0"
+
+
+def resposta_do_comando(funcao, *args, **kwargs):
+    """Roda `funcao` (numa linha de fundo) como resposta do comando: os `ceder()` dela não esperam a calma da entrada."""
+    if not RESPOSTA_SEM_CALMA:
+        return funcao(*args, **kwargs)
+    antes = getattr(_local, "sem_calma", False)
+    _local.sem_calma = True
+    try:
+        return funcao(*args, **kwargs)
+    finally:
+        _local.sem_calma = antes
 
 
 def _tela_esperando() -> bool:
@@ -136,7 +160,8 @@ def _tela_esperando() -> bool:
 def ceder() -> float:
     """Chamado pela linha de fundo entre duas peças da conta: espera enquanto a tela estiver ocupada. Devolve o tempo
     esperado (s). Na linha da tela ou numa linha sem `baixa_prioridade`, não faz nada."""
-    if not _instalada or not getattr(_local, "baixa", False) or not tela_ocupada():
+    calma = not getattr(_local, "sem_calma", False)
+    if not _instalada or not getattr(_local, "baixa", False) or not tela_ocupada(calma=calma):
         return 0.0
     inicio = time.perf_counter()
     limite = inicio + ESPERA_MAX_S
@@ -149,6 +174,6 @@ def ceder() -> float:
         # quem pede); com a tela num bloco longo, olha cada vez mais devagar, até `PASSO_MAX_S`
         passo = min(passo * 2, PASSO_MAX_S)
         agora = time.perf_counter()
-        if agora > limite or not tela_ocupada(agora):
+        if agora > limite or not tela_ocupada(agora, calma):
             break
     return time.perf_counter() - inicio

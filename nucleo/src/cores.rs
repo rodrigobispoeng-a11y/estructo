@@ -16,6 +16,8 @@ use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
+use crate::paralelo::repartir;
+
 /// O conteúdo de um vetor contíguo (o tipo já conferido pelo `PyBuffer::<T>::get`).
 fn vetor<'a, T: pyo3::buffer::Element>(b: &'a PyBuffer<T>, nome: &str) -> PyResult<&'a [T]> {
     if !b.is_c_contiguous() {
@@ -149,26 +151,35 @@ pub fn cores_tqs(
         }
         Some(cor)
     };
-    let fora = || PyValueError::new_err("segmento fora da tabela");
     if n == 0 {
         return Ok(());
     }
-    if bytes {
+    // VE.26: os valores repartidos entre os núcleos (cada cor só depende do seu valor)
+    let certo = if bytes {
         // VE.21: o byte do VTK (`ColorToUChar(double)`: t·255 + 0,5 truncado); as cores ficam em [0, 1]
-        for (i, linha) in s8.chunks_exact_mut(3 * repetir).enumerate() {
-            let cor = cor_de(i).ok_or_else(fora)?;
-            let b = [(cor[0] * 255.0 + 0.5) as u8, (cor[1] * 255.0 + 0.5) as u8, (cor[2] * 255.0 + 0.5) as u8];
-            for ponta in linha.chunks_exact_mut(3) {
-                ponta.copy_from_slice(&b);
+        repartir(n, s8, 3 * repetir, |i0, parte| {
+            for (i, linha) in parte.chunks_exact_mut(3 * repetir).enumerate() {
+                let Some(cor) = cor_de(i0 + i) else { return false };
+                let b = [(cor[0] * 255.0 + 0.5) as u8, (cor[1] * 255.0 + 0.5) as u8, (cor[2] * 255.0 + 0.5) as u8];
+                for ponta in linha.chunks_exact_mut(3) {
+                    ponta.copy_from_slice(&b);
+                }
             }
-        }
+            true
+        })
     } else {
-        for (i, linha) in s64.chunks_exact_mut(3 * repetir).enumerate() {
-            let cor = cor_de(i).ok_or_else(fora)?;
-            for ponta in linha.chunks_exact_mut(3) {
-                ponta.copy_from_slice(&cor);
+        repartir(n, s64, 3 * repetir, |i0, parte| {
+            for (i, linha) in parte.chunks_exact_mut(3 * repetir).enumerate() {
+                let Some(cor) = cor_de(i0 + i) else { return false };
+                for ponta in linha.chunks_exact_mut(3) {
+                    ponta.copy_from_slice(&cor);
+                }
             }
-        }
+            true
+        })
+    };
+    if !certo {
+        return Err(PyValueError::new_err("segmento fora da tabela"));
     }
     Ok(())
 }

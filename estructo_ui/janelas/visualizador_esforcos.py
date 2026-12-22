@@ -518,6 +518,7 @@ class _DiagsSobDemanda:
 
 _NUCLEO_HACHURAS: list = []
 _NUCLEO_VE26: list = []
+_NUCLEO_DEFORMADA: list = []
 
 
 def _nucleo_hachuras():
@@ -526,6 +527,14 @@ def _nucleo_hachuras():
         from estructo.geometria import nucleo
         _NUCLEO_HACHURAS.append(getattr(nucleo.modulo(), "hachuras", None))
     return _NUCLEO_HACHURAS[0]
+
+
+def _nucleo_deformada():
+    """VE.31: `estructo_nucleo.pontos_deformada`, ou None (sem o núcleo ou núcleo antigo)."""
+    if not _NUCLEO_DEFORMADA:
+        from estructo.geometria import nucleo
+        _NUCLEO_DEFORMADA.append(getattr(nucleo.modulo(), "pontos_deformada", None))
+    return _NUCLEO_DEFORMADA[0]
 
 
 def _nucleo_ve26() -> tuple:
@@ -736,7 +745,16 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     def saida_nova(nome, molde):
         return np.empty_like(molde) if na_placa is None else na_placa.vetor(nome, molde.shape, molde.dtype)
     rs_pontos, rs_extremos = _nucleo_ve26()
-    if rs_pontos is not None and not deformada and dire_todas is not None and not com_desl.any():
+    rs_deformada = _nucleo_deformada() if deformada and dire_todas is not None and n_est else None
+    if rs_deformada is not None:
+        # VE.31: a linha da deformada numa passada: base + escala·deslocado (envoltória: a forma da combinação que governa)
+        # ou base + (valor·escala)·direção, as contas dos ramos abaixo (tests/test_ve31_deslocamentos_nucleo.py)
+        p_pronto = np.empty((n_est, 3), dtype=np.float32)
+        rs_deformada(np.ascontiguousarray(base, dtype=np.float64),
+                     np.ascontiguousarray(dire_todas if desl_todas is None else desl_todas, dtype=np.float64), float(escala),
+                     np.ascontiguousarray(vet["valor"], dtype=np.float64) if desl_todas is None else None,
+                     desenho_np, p_pronto)
+    elif rs_pontos is not None and not deformada and dire_todas is not None and not com_desl.any():
         # VE.26: as mesmas contas do ramo abaixo e a linha do diagrama já no molde das faixas, numa passada
         # (tests/test_ve26_troca_paralela.py)
         geo = _estrutura_dos_diagramas(m_b, o_b, vet["laje"], base, deformada, True)
@@ -755,7 +773,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
             dire = np.array([p.direcao for p, s_ in zip(todos, sem) if s_], dtype=np.float64).reshape(-1, 3)
             valor_bruto = bruto_np[sem]
         desenho_np[sem] = base[sem] + (valor_bruto * escala)[:, None] * dire
-    if com_desl.any():
+    if rs_deformada is None and com_desl.any():
         if desl_todas is not None:
             desl = desl_todas[com_desl]
         else:
@@ -792,7 +810,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     geo = _estrutura_dos_diagramas(m_b, o_b, laje_b, base, deformada, vet is not None)
     topo_idx = geo["topo_idx"]
     if deformada:
-        p_xyz = desenho_np
+        p_xyz = desenho_np if p_pronto is None else p_pronto
         p_val = vals_np
         p_laje = geo["p_laje"]
     else:

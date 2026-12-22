@@ -36,12 +36,20 @@ def ler(texto: str) -> list[tuple[int, float, float]]:
     return saida
 
 
+# D-2450 (VI.11d3, 21/12/2026): no TQS V25 do notebook o quadro sai no PORFOR.LST (não há FLCARRPO.LST); mesmo formato
+LISTAGENS = ("FLCARRPO.LST", "PORFOR.LST")
+
+
 def importar(edificio, pasta) -> list[str]:
-    """Grava `Pavimento.redutor_sobrecarga` pelo FLCARRPO.LST da pasta do edifício do TQS; avisos."""
-    arq = Path(pasta) / "ESPACIAL" / "FLCARRPO.LST"
-    if not arq.is_file():
-        return []
-    pisos = ler(arq.read_bytes().decode("latin-1"))
+    """Grava `Pavimento.redutor_sobrecarga` pelo quadro do ESPACIAL/FLCARRPO.LST (ou do PORFOR.LST, TQS V25) da pasta
+    do edifício do TQS; avisos."""
+    pisos, fonte = [], ""
+    for nome in LISTAGENS:
+        arq = Path(pasta) / "ESPACIAL" / nome
+        if arq.is_file():
+            pisos, fonte = ler(arq.read_bytes().decode("latin-1")), nome
+            if pisos:
+                break
     if not pisos:
         return []
     por_pav: dict[str, list[float]] = {}
@@ -60,6 +68,6 @@ def importar(edificio, pasta) -> list[str]:
             avisos.append(f"{nomes[pav.id]}: redutores de sobrecarga diferentes nas repetições no TQS "
                           f"({', '.join(f'{v:.2f}' for v in vals)}); adotado o menor, {min(vals):.2f} (D-2079)")
     if por_pav:
-        avisos.append(f"redutor de sobrecarga por piso (pilares e fundações) lido do ESPACIAL/FLCARRPO.LST do TQS em "
+        avisos.append(f"redutor de sobrecarga por piso (pilares e fundações) lido do ESPACIAL/{fonte} do TQS em "
                       f"{len(por_pav)} pavimento(s) (D-2079)")
     return avisos

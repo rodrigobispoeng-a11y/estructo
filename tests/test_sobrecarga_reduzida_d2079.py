@@ -152,3 +152,14 @@ def test_leitura_do_quadro_do_tqs_e_gravacao_por_cota(tmp_path):
     avisos = rs.importar(ed, tmp_path)
     assert [p.redutor_sobrecarga for p in ed.pavimentos] == [0.0, 0.0, 0.40, 0.20, 0.0, 0.0, 0.0]
     assert any("FLCARRPO" in a for a in avisos)
+
+
+def test_tqs_v25_traz_o_quadro_no_porfor(tmp_path):
+    # D-2450: o TQS V25 do notebook (EST-OP-CARGAS-16B, 21/12/2026) não grava o FLCARRPO.LST; o quadro «Fatores de
+    # redução de sobrecarga por piso» sai no ESPACIAL/PORFOR.LST, no mesmo formato
+    (tmp_path / "ESPACIAL").mkdir()
+    (tmp_path / "ESPACIAL" / "PORFOR.LST").write_bytes(TEXTO_LST.encode("latin-1"))
+    _proj, ed, _p1, _p2 = _caso(informar=False)
+    avisos = rs.importar(ed, tmp_path)
+    assert [p.redutor_sobrecarga for p in ed.pavimentos] == [0.0, 0.0, 0.40, 0.20, 0.0, 0.0, 0.0]
+    assert any("PORFOR" in a for a in avisos)

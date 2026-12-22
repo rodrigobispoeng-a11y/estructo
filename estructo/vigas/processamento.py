@@ -133,6 +133,7 @@ def parametros_da_viga(projeto, edificio, pavimento, viga, entrada=None) -> dm.P
                       espacamentos_tqs_d=bool(valor("vigas_d_espacamentos_tqs")),    # VI.11c2p (D-2424)
                       tabela_barras_d=dm.TABELA_BARRAS_TQS if bool(valor("vigas_d_tabela_barras_tqs")) else (),
                       tolerancia_barras_d=float(valor("vigas_d_tolerancia_barras")),   # VI.11c2y (D-2435)
+                      bitola_unica_apoio_d=bool(valor("vigas_d_bitola_unica_apoio")),  # VI.11c2z (D-2436)
                       estribo_do_vao_d=bool(valor("vigas_d_estribo_do_vao")),           # VI.11y (D-2320)
                       s_minimo_estribo_d=float(valor("vigas_d_estribo_s_minimo")))        # D-2321
     if com_acao:

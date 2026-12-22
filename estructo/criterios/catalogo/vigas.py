@@ -111,6 +111,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "adimensional", "RELGER do TQS V26: aceita 1,9 % a menos (Tipo V4, 2 ø16), recusa 2,9 % (Tipo V6 da "
                       "geometria especial, 4 ø16 → 3 ø20) (D-2435)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",)),
+    # VI.11c2z (22/12/2026, D-2436): uma bitola só no negativo do apoio com vão dos dois lados, a maior das duas.
+    # DESLIGADO: o TQS usa uma bitola por apoio, mas a regra de qual não foi achada (obra-padrão 515 → 518 a 1 %,
+    # geometria especial 243 → 241, Cobertura V6 +8 %)
+    DefinicaoCriterio("vigas_d_bitola_unica_apoio", "Vigas do edifício: no arranjo da altura útil do negativo de um "
+                      "apoio com vão dos dois lados, a mesma bitola nos dois lados, a maior das duas escolhas (sim; não, "
+                      "cada lado com a sua)", "Vigas: dimensionamento", False, 0.0, 0.0, "adimensional",
+                      "RELGER do TQS V26 da obra-padrão e da geometria especial: mesma bitola e mesmo «Esp,bar» nos dois "
+                      "lados dos apoios; a escolha da bitola do apoio ainda não bate (D-2436, aberta)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # VI.11y (15/12/2026, D-2320): no arranjo da altura útil, a bitola do estribo do próprio vão (RELGER da obra-padrão:
     # 287 de 287 CGs iguais com a «Bit» do vão, 284 com ø5 fixo)
     DefinicaoCriterio("vigas_d_estribo_do_vao", "Vigas do edifício: arranjo da altura útil com a bitola do estribo do "
@@ -642,6 +651,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_d_espacamentos_tqs": ("Vigas",),
     "vigas_d_tabela_barras_tqs": ("Vigas",),
     "vigas_d_tolerancia_barras": ("Vigas",),
+    "vigas_d_bitola_unica_apoio": ("Vigas",),
     "vigas_materiais_kgf_tqs": ("Vigas",),
     "vigas_d_estribo_do_vao": ("Vigas",),
     "vigas_mesa_extremo_eixo_efetivo": ("Vigas",),

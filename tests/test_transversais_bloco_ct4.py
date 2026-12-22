@@ -101,16 +101,17 @@ def test_planta_positiva(caso):
     ferros = [o.ferro for o in doc.objetos if o.ferro is not None]
     assert [(f.marca, f.grupos, f.faixa[3], f.bitola, f.comprimento_cm) for f in ferros] == [(1, 2, 7, 8.0, 517)] * 6
     assert not [t for t in avisos if "acrescentar na prancha" in t]
-    # a chamada numa linha só, paralela ao ferro e ao lado dele; a medida do trecho reto entre as vigotas
+    # a chamada numa linha só, paralela ao ferro e ao lado dele
     from estructo.desenho import ferro_desenho as fd
-    vigotas = sorted({v.coord for lp in _l.values() for v in lp.trelicada.vigotas})
     for f in ferros:
         textos = {t.texto: t for t in fd.representacao(f, 50, formato=fd.FORMATO_LAJE).textos}
         assert {"2x7 N1 ø 8 C/NERV C=517", "509", "8", "(348)"} == set(textos)
         cham, x = textos["2x7 N1 ø 8 C/NERV C=517"], f.pontos[1][0]
         assert cham.angulo == pytest.approx(math.pi / 2) and abs(cham.pontos[0][0] - x) < 0.20
-        y = textos["509"].pontos[0][1]
-        assert not any(abs(y - c) < 0.045 + 0.13 for c in vigotas)
+        meio = (f.pontos[0][1] + f.pontos[-1][1]) / 2 if len(f.pontos) == 2 else (
+            min(q[1] for q in f.pontos) + max(q[1] for q in f.pontos)) / 2
+        for t in (cham, textos["509"]):                # centradas no ferro (Eng. Rodrigo, 22/12/2026)
+            assert t.pontos[0][1] == pytest.approx(meio, abs=1e-6)
 
 
 def test_planta_negativa(caso):
@@ -124,6 +125,7 @@ def test_chamada_numa_linha_quando_o_ferro_e_maior_que_o_texto(caso):
     """Eng. Rodrigo, 22/12/2026: o texto fica sempre numa linha se o ferro é mais comprido que ele: as C=300 e as C=517
     numa linha; as de borda (reta de 105, texto de mais de 2 m) em duas."""
     from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho.fonte_romans import largura_do_texto
     _l, docs, _a = caso
     vistos = set()
     for doc in (_doc(docs, "montagem", "inferior"), _doc(docs, ld.FORMATO_LAJE, "superior")):
@@ -131,6 +133,13 @@ def test_chamada_numa_linha_quando_o_ferro_e_maior_que_o_texto(caso):
             textos = [t.texto for t in fd.representacao(f, 50, formato=fd.FORMATO_LAJE).textos]
             inteira = fd.texto_chamada(f, formato=fd.FORMATO_LAJE) in textos
             assert inteira == (f.comprimento_cm >= 300), textos
+            # centrada no ferro, também a de duas linhas (Eng. Rodrigo, 22/12/2026: mesmo que cause sobreposição)
+            a, b = ld._reta(f)
+            k = 0 if abs(a[1] - b[1]) < 1e-9 else 1
+            cham = [t for t in fd.representacao(f, 50, formato=fd.FORMATO_LAJE).textos if " N" in t.texto or "C=" in t.texto]
+            assert cham and all(t.pontos[0][k] == pytest.approx((a[k] + b[k]) / 2, abs=1e-6) for t in cham)
+            if inteira:                                 # e com a linha da faixa fora do texto
+                assert abs(f.faixa[0][k] - cham[0].pontos[0][k]) > largura_do_texto(cham[0].texto, 2.0) * 0.025
             vistos.add(f.comprimento_cm)
     assert vistos == {120, 300, 517}
 

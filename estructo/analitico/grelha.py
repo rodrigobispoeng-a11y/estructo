@@ -113,7 +113,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_excentricidade_trechos",
               "grelha_precisao_nos", "grelha_distancia_estacoes_viga", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
               "grelha_comprimento_plastificado_trelicada", "grelha_trelicada_travamentos",
-              "grelha_trelicada_macico_do_buraco",
+              "grelha_trelicada_macico_do_buraco", "grelha_trelicada_furo_no_bloco",
               "grelha_base_elastica_prof_nspt", "grelha_base_elastica_correlacao_kv",
               "grelha_base_elastica_faixa_nspt", "grelha_base_elastica_tensao_nspt",
               "grelha_trelicada_travamento_folga_min", "grelha_trelicada_travamento_degraus",
@@ -1086,6 +1086,7 @@ class _Gerador:
             ra = pt.ler(a, self.pav.id, self.k)
             if len(ra.contorno) >= 3:
                 aberturas[ra.laje_id].append([tuple(map(float, q)) for q in ra.contorno])
+        self._aberturas = aberturas
         from estructo.piscinas.cargas_edificio import lajes_das_piscinas_elevadas
         elevadas = lajes_das_piscinas_elevadas(self.pav)
         # FR.4a (D-1065, D-1164): rebaixo e contorno das lajes deste nível, para achar a laje do outro lado da viga
@@ -1253,6 +1254,11 @@ class _Gerador:
                     c = round(cx if direcao == "y" else cy, 9)
                     linhas[direcao] = sorted(linhas[direcao] + [c])
                     trechos[direcao][c] = _intervalos(*_reta(direcao, c), regiao, colados)
+            if self._nerv is not None and self._nerv.get("pontas_no_bloco"):      # D-2553
+                from estructo.lajes import trelicada as tl
+                d_v = self._nerv["trelicada"]
+                trechos[d_v] = {c: tl.recuar_ate_o_bloco(c, tr, self._nerv["pontas_no_bloco"])
+                                for c, tr in trechos[d_v].items()}
             antes = len(self.barras)
             # D-2308: com o critério, a regra vale também nos pilares com viga (o TQS não cria o nó a até 5 cm da
             # ponta da linha que chega à face, «Dist min para intersec prox a ponta de barra» do CRITGRE.DAT)
@@ -2367,6 +2373,11 @@ class _Gerador:
                                        (t[2] is None or (t[2][0] < m["buraco"][3] and t[2][1] > m["buraco"][2]))
                                        for m in macicos)]                                         # do maciço ficam
                     dados["travamentos"] = trav + [t for m in macicos for t in m["transversais"]]
+            if self.p("grelha_trelicada_furo_no_bloco") >= 0.5 and cubetas:
+                # D-2553: o bloco cortado no furo não deixa barra transversal no vão dele, e a vigota para no meio do bloco
+                dados["pontas_no_bloco"] = pontas = tl.pontas_nos_furos(
+                    cubetas, dv, [*r.furos, *self._aberturas.get(laje.id, ())])
+                dados["travamentos"] = tl.travamentos_fora_dos_furos(dados.get("travamentos", ()), pontas)
             if borda and cubetas:
                 dados["base"] = en.base_da_vigota(n.forma)
                 k = 1 if dv == "x" else 0

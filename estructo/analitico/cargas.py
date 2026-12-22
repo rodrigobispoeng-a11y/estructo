@@ -114,7 +114,7 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
                 * float(r.espessura) * (a_vigas - a_carga)
         pp_trelicada = _pp_da_trelicada_pela_secao(projeto, edificio, snap, laje, r, barras, ocorrencia, totais)
         if pp_trelicada is not None:                   # D-2331: o PP da treliçada pela seção de cada barra
-            cargas += pp_trelicada
+            cargas += _pp_da_trelicada_com_o_total(projeto, edificio, geo, laje, r, pp_trelicada, totais, s)   # D-2554
             tot_laje = {k: v for k, v in tot_laje.items() if k != (laje.id, "PP")}
             partes = _bordas_da_trelicada_tqs(projeto, edificio, snap, geo, laje, r, partes, s)    # D-2412
         pp_nervurada = _pp_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrencia, totais,
@@ -1777,6 +1777,29 @@ def _pp_da_trelicada_pela_secao(projeto, edificio, snap, laje, r, barras, ocorre
         saida.append(ct.CargaBarra(ct.id_curto("C", "PP", b.id, laje.id, ocorrencia), "PP", b.id, (0.0, 0.0, -q),
                                    origem))
     return saida
+
+
+def _pp_da_trelicada_com_o_total(projeto, edificio, geo, laje, r, pp, totais, s):
+    """D-2554 (VI.11e3f): com o critério `grelha_pp_trelicada_total_tqs` (padrão sim), o PP por seção da D-2331 leva um
+    fator único por laje que fecha o total do TQS: f · (PP do volume da laje entre as faces das vigas, blocos e furos
+    descontados), f = o fator da D-2355 (1,01). É a «Carga lançada» do caso 2 do GREFOR.LST (modelo de lajes especiais,
+    Piso 2: 4,27 4,27 4,26 4,26 4,29 4,26 tf; a conta dá 4,267 4,272 4,262 4,262 4,295 4,262). Só com os blocos
+    distribuídos e sem calha (não medida: D-2541)."""
+    from estructo import criterios as cr
+    if not getattr(r.nervura, "vazios", None) or getattr(r.nervura.forma, "calha", 0.0) > 0.0:
+        return pp
+    if not cr.valor_efetivo("grelha_pp_trelicada_total_tqs", projeto.criterios, edificio.norma,
+                            edificio=edificio.id, elemento=laje.id).valor:
+        return pp
+    areas = getattr(s, "areas_grelha", {}).get(laje.id)
+    soma = sum(-c.q[2] * geo.trecho(c.barra_id)[2] for c in pp)
+    if areas is None or soma <= 0.0:
+        return pp
+    # os cantos dos pilares dentro da laje voltam maciços (γ·h·ΔA), como na D-2358
+    cantos = areas[1] - areas[0] if _area_sem_pilares_ligada(projeto, edificio) else 0.0
+    total = _fator_total_nervurada(projeto, edificio, laje) * (
+        totais[(laje.id, "PP")] + som.peso_especifico(projeto, edificio) * float(r.espessura) * cantos)
+    return [replace(c, q=(c.q[0], c.q[1], c.q[2] * total / soma)) for c in pp]
 
 
 def _celula_com_calha(r, snap, barras) -> tuple[float, float] | None:

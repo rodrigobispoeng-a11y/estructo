@@ -43,6 +43,15 @@ def _bits(a):
     return np.asarray(a, dtype=np.float64).view(np.int64)
 
 
+def _iguais(a, b):
+    """Iguais bit a bit fora dos NaN e NaN nas mesmas estações. O sinal e a carga de um NaN dependem da ordem dos
+    operandos que o compilador escolhe (a soma comuta, e o x86 propaga a carga do 1º operando): o numpy do Windows e o
+    Rust podem dar NaNs de sinais diferentes, que o desenho não distingue (cor, posição e texto iguais)."""
+    na, nb = np.isnan(a), np.isnan(b)
+    dif = (na != nb) | (~na & (_bits(a) != _bits(b)))
+    return not dif.any(), [(int(i), float(a[i]), float(b[i])) for i in np.flatnonzero(dif)[:5]]
+
+
 @pytest.mark.parametrize("fatores", [(1.4,), (1.4, 0.98), (1, -1), (1.4, 1.4 * 0.7, 0.84, 1.0, -0.9, 0.0),
                                      (0.1, 0.2, 0.3, 1e-300, 1e300, 1.0, 1.0, 1.0)])
 def test_soma_igual_a_referencia_e_ao_sum_do_python(fatores):
@@ -55,11 +64,30 @@ def test_soma_igual_a_referencia_e_ao_sum_do_python(fatores):
         referencia = av.componentes(comb, "ch", [], 0)
     finally:
         ve._NUCLEO_SOMA[:] = guardado
-    assert np.array_equal(_bits(com_nucleo), _bits(referencia))
-    # oráculo: o sum() do CPython, estação a estação (NaN conferido pelos bits: o mesmo NaN das contas)
+    ok, dif = _iguais(com_nucleo, referencia)
+    assert ok, dif
+    # oráculo: o sum() do CPython, estação a estação
     oraculo = np.array([sum(f * float(c[i]) for f, c in zip(fatores, cols)) for i in range(cols[0].size)])
-    iguais = (_bits(com_nucleo) == _bits(oraculo)) | (np.isnan(com_nucleo) & np.isnan(oraculo))
-    assert iguais.all(), np.flatnonzero(~iguais)[:10]
+    ok, dif = _iguais(com_nucleo, oraculo)
+    assert ok, dif
+
+
+def test_finitos_iguais_bit_a_bit():
+    """Sem NaN (o caso do edifício): igual bit a bit à reserva em numpy, sinal do zero incluído."""
+    g = np.random.default_rng(11)
+    cols = [np.ascontiguousarray(g.standard_normal(5000) * 10.0 ** g.integers(-30, 30, 5000)) for _ in range(6)]
+    cols[1][:1000] = -cols[0][:1000]
+    cols[2][1000:1100] = -0.0
+    fatores = (1.4, 0.98, 1.4 * 0.7, 0.84, -0.9, 1)
+    av, comb = _avaliador(cols, fatores)
+    com_nucleo = av.componentes(comb, "ch", [], 0)
+    guardado = list(ve._NUCLEO_SOMA)
+    ve._NUCLEO_SOMA[:] = [None]
+    try:
+        referencia = av.componentes(comb, "ch", [], 0)
+    finally:
+        ve._NUCLEO_SOMA[:] = guardado
+    assert np.array_equal(_bits(com_nucleo), _bits(referencia))
 
 
 def test_recusa_saida_que_e_entrada_e_tamanhos_errados():
@@ -80,4 +108,5 @@ def test_fator_numpy_vai_pela_referencia():
     av, comb = _avaliador(cols, fatores)
     saida = av.componentes(comb, "ch", [], 0)
     oraculo = np.array([sum(f * float(c[i]) for f, c in zip(fatores, cols)) for i in range(300)])
-    assert ((_bits(saida) == _bits(oraculo)) | (np.isnan(saida) & np.isnan(oraculo))).all()
+    ok, dif = _iguais(saida, oraculo)
+    assert ok, dif

@@ -417,6 +417,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Vigas: dimensionamento", 13, 0, 50, "adimensional",
                       "13 pontos por vão = leitura do CAD/Vigas do TQS V26 (RELGER × VGESFS da obra-padrão, D-2306)",
                       ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras")),
+    # VI.11c3e (22/12/2026, D-2492): Md positivo do vão lido nos 13 pontos, como o «M.[+] Max» do RELGER do TQS
+    DefinicaoCriterio("vigas_positivo_pontos_leitura",
+                      "Vigas: flexão: pontos por vão, entre os eixos dos apoios, em que se lê o maior Md positivo (0 usa "
+                      "o pico da envoltória, do lado da segurança)",
+                      "Vigas: dimensionamento", 0, 0, 50, "adimensional",
+                      "«M.[+] Max» do RELGER do TQS V26 com a «Abcis.» sempre num dos 13 pontos da VGESFS (Piso 2 V5 "
+                      "vão 5 da obra-padrão: pico de 24,4 kN·m entre os pontos, TQS 23,7); com 13, a obra-padrão "
+                      "perde 2 linhas de aço a 1 % (Piso 2 V2, V8), por isso desligado (0) (D-2492)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras")),
     # VI.11c3b (22/12/2026, D-2438): TSd pela poligonal dos 13 pontos entre os eixos efetivos, como o CAD/Vigas do TQS
     DefinicaoCriterio("vigas_torcao_leitura_tqs",
                       "Vigas: torção: TSd como o CAD/Vigas do TQS, em linha reta entre os 13 pontos dos eixos efetivos "
@@ -681,6 +690,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_d_bitola_unica_apoio": ("Vigas",),
     "vigas_d_cg_minimo": ("Vigas",),
     "vigas_d_escolha_direta": ("Vigas",),
+    "vigas_positivo_pontos_leitura": ("Vigas",),
     "vigas_torcao_leitura_tqs": ("Vigas",),
     "vigas_materiais_kgf_tqs": ("Vigas",),
     "vigas_d_estribo_do_vao": ("Vigas",),

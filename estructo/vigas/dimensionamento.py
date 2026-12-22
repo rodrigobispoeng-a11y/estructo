@@ -92,6 +92,11 @@ class ParametrosViga:
     # VI.11r (D-2312): os pontos entre os eixos EFETIVOS dos apoios (14.6.2.4: a = mín(t/2; 0,3·h) da face), como as
     # pontas da VGESFS do TQS (depev); critério `vigas_cortante_vao_efetivo`; aqui desligado (eixos dos apoios)
     cortante_vao_efetivo: bool = False
+    # VI.11c3e (D-2492): o Md positivo do vão é o maior da envoltória lido em `positivo_pontos_leitura` pontos igualmente
+    # espaçados entre os eixos dos apoios (os efetivos com `cortante_vao_efetivo`), como o «M.[+] Max» do RELGER do TQS
+    # (a «Abcis.» é sempre um dos 13 pontos da VGESFS: 208, 250, 291 cm num vão de 5 m). Critério
+    # `vigas_positivo_pontos_leitura`; aqui 0 = o pico da envoltória entre as faces (antes; do lado da segurança)
+    positivo_pontos_leitura: int = 0
     # VI.11s (D-2313, escolha do Eng. Rodrigo em 15/12/2026): o negativo de cada LADO do apoio com o momento do eixo
     # efetivo daquele lado (14.6.2.4: a = mín(t/2; 0,3·h) da face, h do vão do lado), como o RELGER do TQS (M[-] à
     # esquerda e à direita de cada vão = pontos 0 e 12 da VGESFS); o apoio fica com o maior dos lados (a barra sobre o
@@ -429,13 +434,9 @@ def tsd_do_vao(xs: tuple[float, ...], t_abs: tuple[float, ...], a: float, b: flo
     return max(v for _x, v in leituras_torcao(xs, t_abs, a, b, pontos, faixa))
 
 
-def vsd_nos_pontos(env, v, pontos: int, h: float | None = None) -> float:
-    """VI.11l (D-2306): VSd do vão `v`, o maior |V| da envoltória (v_max e v_min) em `pontos` seções igualmente
-    espaçadas entre os eixos dos apoios, as duas pontas incluídas, como os 13 pontos da VGESFS que o CAD/Vigas do TQS
-    lê (Vsd do RELGER = 1,4·máx |Q|). Só valem as amostras da envoltória do próprio vão: a seção que cai entre o eixo
-    do apoio e a 1ª (ou última) amostra do vão é extrapolada em linha reta das duas amostras de dentro mais próximas,
-    ou fica com o valor da ponta quando há carga concentrada nela (interpolar por cima do apoio misturaria o cortante
-    do vão vizinho, de sinal trocado). Ponta livre do balanço: a própria ponta."""
+def pontas_de_leitura(v, h: float | None = None) -> tuple[float, float]:
+    """(a, b): as pontas dos 13 pontos da VGESFS do vão `v`, os eixos dos apoios (a ponta do vão sem apoio); com `h`,
+    os eixos EFETIVOS."""
     a = 0.5 * (v.apoio_esq.s0 + v.apoio_esq.s1) if v.apoio_esq is not None else v.s0
     b = 0.5 * (v.apoio_dir.s0 + v.apoio_dir.s1) if v.apoio_dir is not None else v.s1
     if h is not None:
@@ -447,6 +448,27 @@ def vsd_nos_pontos(env, v, pontos: int, h: float | None = None) -> float:
         if v.apoio_dir is not None:
             t = v.apoio_dir.s1 - v.apoio_dir.s0
             b = v.apoio_dir.s0 + min(0.5 * t, 0.3 * h)
+    return a, b
+
+
+def positivo_nos_pontos(env, v, pontos: int, h: float | None = None) -> tuple[float, float]:
+    """VI.11c3e (D-2492): (s, Md) do positivo do vão `v` como o «M.[+] Max» do RELGER do TQS: o maior da envoltória
+    `m_max` em `pontos` seções igualmente espaçadas entre as pontas de leitura (`pontas_de_leitura`), as duas incluídas.
+    O pico entre dois pontos (carga concentrada de uma viga que apoia) fica de fora, como no TQS."""
+    a, b = pontas_de_leitura(v, h)
+    n = max(1, pontos - 1)
+    xs = [a + (b - a) * i / n for i in range(n + 1)]
+    return max(((x, _interp_x(env.x, env.m_max, x)) for x in xs), key=lambda p: p[1])
+
+
+def vsd_nos_pontos(env, v, pontos: int, h: float | None = None) -> float:
+    """VI.11l (D-2306): VSd do vão `v`, o maior |V| da envoltória (v_max e v_min) em `pontos` seções igualmente
+    espaçadas entre os eixos dos apoios, as duas pontas incluídas, como os 13 pontos da VGESFS que o CAD/Vigas do TQS
+    lê (Vsd do RELGER = 1,4·máx |Q|). Só valem as amostras da envoltória do próprio vão: a seção que cai entre o eixo
+    do apoio e a 1ª (ou última) amostra do vão é extrapolada em linha reta das duas amostras de dentro mais próximas,
+    ou fica com o valor da ponta quando há carga concentrada nela (interpolar por cima do apoio misturaria o cortante
+    do vão vizinho, de sinal trocado). Ponta livre do balanço: a própria ponta."""
+    a, b = pontas_de_leitura(v, h)
     amostras = list(zip(env.x, env.v_max, env.v_min))
     no_a = [p for p in amostras if abs(p[0] - a) <= 1e-9][-1:]       # no eixo: o valor do lado de dentro do vão
     no_b = [p for p in amostras if abs(p[0] - b) <= 1e-9][:1]
@@ -1470,6 +1492,18 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
     xd_lim = xd_redistribuicao(par.delta, par.fck) if par.delta < 1.0 - 1e-12 else None
     flexao, lados = [], []
     secoes = secoes_flexao(entrada, env)
+    if par.positivo_pontos_leitura >= 2:                                # VI.11c3e (D-2492): como o RELGER do TQS
+        vaos_p = {f"Vão {v.indice}": v for v in _vaos(entrada)}
+        novas = []
+        for rotulo, s, m, apoio in secoes:
+            v = vaos_p.get(rotulo) if apoio is None else None
+            if v is not None and not v.balanco:
+                hv = secao_flexao(entrada, s, None)[1] if par.cortante_vao_efetivo else None
+                s, m = positivo_nos_pontos(env, v, par.positivo_pontos_leitura, hv)
+                if m <= TOL:
+                    continue
+            novas.append((rotulo, s, m, apoio))
+        secoes = novas
     if par.negativo_desprezivel_apoio_viga > 0.0 and entrada.apoios:
         ordem = sorted(dict.fromkeys(entrada.apoios), key=chave_do_apoio)
         extremos = {id(ordem[0]), id(ordem[-1])}

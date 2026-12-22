@@ -1,7 +1,9 @@
 """VE.28 (22/12/2026): troca de combinação e 1º quadro do visualizador de esforços, A/B em blocos no mesmo processo.
 A = os atores dos diagramas refeitos a cada combinação (como antes); B = VE.28 (`DadosNaPlaca`: os mesmos atores, com os
 pontos e as cores mandados aos buffers que já estão na placa). Todos os casos são visitados antes da medida (sem o pico
-da 1ª visita, VE.27). LER=<arq.pk> (o de medir_troca_quadro.py), N= trocas por modo (padrão 45), JAN=1400x900:
+da 1ª visita, VE.27). ALVO=rotulos (VE.29): A = os valores pelo posicionador de rótulos do VTK, B = num desenho só, os
+dois com os dados na placa. GR=D (padrão My): a grandeza.
+LER=<arq.pk> (o de medir_troca_quadro.py), N= trocas por modo (padrão 45), JAN=1400x900:
   python tools/bench/ab_dados_na_placa.py <raiz> <obra.estr> <pavimento> [<pavimento> ...]"""
 import os
 import pickle
@@ -10,6 +12,7 @@ import time
 
 RAIZ, ARQ, PAVS = sys.argv[1], sys.argv[2], sys.argv[3:]
 N = int(os.environ.get("N", "45"))
+ALVO, GRANDEZA = os.environ.get("ALVO", "placa"), os.environ.get("GR", "My")
 LARGURA, ALTURA = map(int, os.environ.get("JAN", "1400x900").split("x"))
 sys.path.insert(0, RAIZ)
 os.chdir(RAIZ)
@@ -55,6 +58,10 @@ FAZER = vz.atores_diagramas
 
 
 def atores_no_modo(*a, na_placa=None, **k):
+    if ALVO == "rotulos":
+        if MODO == "A":
+            k["dpi"] = None
+        return FAZER(*a, na_placa=na_placa, **k)
     if MODO == "A" and na_placa is not None:
         na_placa.esquecer()
     return FAZER(*a, na_placa=na_placa if MODO == "B" else None, **k)
@@ -69,7 +76,7 @@ def mediana(xs):
 
 
 for pav in PAVS:
-    j = vz.VisualizadorEsforcos(projeto, ed, chave_do(pav), "My", resolver=resolver, em_segundo_plano=False)
+    j = vz.VisualizadorEsforcos(projeto, ed, chave_do(pav), GRANDEZA, resolver=resolver, em_segundo_plano=False)
     j.resize(LARGURA, ALTURA)
     j.show()
     fim = time.time() + 1.5

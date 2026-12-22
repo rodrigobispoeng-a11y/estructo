@@ -13,7 +13,7 @@ use pyo3::prelude::*;
 
 use crate::paralelo::repartir2;
 
-fn ler<'a, T: Element>(b: &'a PyBuffer<T>, nome: &str) -> PyResult<&'a [T]> {
+pub(crate) fn ler<'a, T: Element>(b: &'a PyBuffer<T>, nome: &str) -> PyResult<&'a [T]> {
     if !b.is_c_contiguous() {
         return Err(PyValueError::new_err(format!("{nome}: esperado array contíguo")));
     }
@@ -22,7 +22,7 @@ fn ler<'a, T: Element>(b: &'a PyBuffer<T>, nome: &str) -> PyResult<&'a [T]> {
     Ok(unsafe { std::slice::from_raw_parts(b.buf_ptr() as *const T, b.item_count()) })
 }
 
-fn gravar<'a, T: Element>(b: &'a PyBuffer<T>, nome: &str) -> PyResult<&'a mut [T]> {
+pub(crate) fn gravar<'a, T: Element>(b: &'a PyBuffer<T>, nome: &str) -> PyResult<&'a mut [T]> {
     if b.readonly() || !b.is_c_contiguous() {
         return Err(PyValueError::new_err(format!("{nome}: esperado array gravável e contíguo")));
     }

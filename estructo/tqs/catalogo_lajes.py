@@ -10,10 +10,10 @@ ela na mediana do catálogo do TQS V22):
   (ES = EI), com aviso (blocos de concreto do catálogo);
 - inércias da seção T de uma nervura (cm⁴) e volume da fôrma (cm³), 0 quando o catálogo não dá.
 ENCHTRE.DAT (enchimentos de treliçada e mista): seções `[Tipo]` (o nome vem completado com NUL) e linhas
-`"nome",H,largura_inferior,largura_superior,comprimento,c5,peso` (cm; peso em kgf/m³: a tela mostra 0,018 tf/m³ para
+`"nome",H,largura_inferior,largura_superior,comprimento,calha,peso` (cm; peso em kgf/m³: a tela mostra 0,018 tf/m³ para
 18). A nervura entre dois blocos tem, em cima, a base da vigota menos (largura superior − inferior), e o intereixo é
-largura inferior + base da vigota (telas "Treliçada" e "Mista"). A coluna c5 (4,5 nos bidirecionais) fica guardada
-sem uso até ser entendida (D-96).
+largura inferior + base da vigota (telas "Treliçada" e "Mista"). A coluna c5 é a «Calha transversal» (cm) do bloco em
+cada ponta (editor de blocos do TQS; 4,5 nos bidirecionais, D-2541): entre dois blocos fica a nervura de 2 · calha.
 Conversão tf→kN pelo fator explícito 9,80665 (D-17).
 """
 from __future__ import annotations
@@ -52,7 +52,7 @@ class Enchimento:
     largura_inferior: float     # m
     largura_superior: float     # m
     comprimento: float          # m
-    coluna5: float              # sem uso (D-96)
+    calha: float                # m, calha transversal em cada ponta (D-2541)
     peso_especifico: float      # kN/m³
 
     def largura_nervura(self, base_vigota: float) -> float:
@@ -125,6 +125,6 @@ def ler_enchimentos(conteudo: bytes | str) -> list[Enchimento]:
     saida = []
     for n, tipo, campos in _linhas(conteudo):
         h, b_inf, b_sup, comp, c5, peso = _numeros(n, campos, 6)
-        saida.append(Enchimento(tipo, campos[0], h * CM, b_inf * CM, b_sup * CM, comp * CM, c5,
+        saida.append(Enchimento(tipo, campos[0], h * CM, b_inf * CM, b_sup * CM, comp * CM, c5 * CM,
                                 peso / 1000 * TF_KN))
     return saida

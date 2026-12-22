@@ -62,7 +62,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_inercia_do_trecho", "portico_apoio_ponta_no_centro", "portico_excentricidade_trechos",
                   "portico_eixo_fora_no_cruzamento", "portico_viga_apoiada_continua", "portico_trecho_rigido_ponta_dentro_retangular", "portico_p1_corda_circular",
                   "portico_faixa_laje_pilar_solto", "portico_viga_area_da_alma", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "articulacao_trecho_viga", "portico_rampa_cota_real", "portico_laje_rampa_so_inclinadas", "portico_faixa_espera_uma_rodada", "portico_faixa_ilha_fora_da_laje", "portico_faixa_caminho_pelos_pilares", "portico_rampa_area_da_alma",
-                  "portico_inercia_lateral_sem_laje_alma", "portico_faixa_segunda_adiada", "portico_largura_fora_de_pilar_cruzado", "portico_ponta_dentro_nao_encosta", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_flexao_sem_meio_vazio", "portico_mesa_trelicada_sem_vazio", "portico_mesa_mesma_laje_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
+                  "portico_inercia_lateral_sem_laje_alma", "portico_faixa_segunda_adiada", "portico_largura_fora_de_pilar_cruzado", "portico_ponta_dentro_nao_encosta", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_flexao_sem_meio_vazio", "portico_mesa_trelicada_sem_vazio", "portico_mesa_mesma_laje_retangular", "portico_mesa_nervurada_uni_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max", "portico_faixa_ordem_tqs", "portico_faixa_angulo_oposto", "portico_faixa_desempate_tqs",
                   "portico_parede_inercia_faixas", "portico_vtn", "portico_hiperestatico_sem_mulaxi", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
                   "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
@@ -1768,6 +1768,11 @@ class _Gerador:
                 # estação é um ponto)
                 def faces(x):
                     e = sup[apoios.index(x)]
+                    # D-2565: no pilar girado, as faces são os cortes do eixo no contorno (os nós da viga no .GRE do
+                    # TQS), não a projeção dos cantos
+                    corte = _corte_no_contorno(eixo, x, e.poligono) if e.poligono else None
+                    if corte is not None:
+                        return corte
                     proj = [_abscissa_reta(eixo, x, q) for q in e.poligono] if e.poligono else [e.s0, e.s1]
                     return min(proj), max(proj)
                 f0, f1 = faces(esq), faces(dir_)
@@ -1880,6 +1885,15 @@ class _Gerador:
             vizinha = any(pg.distancia_ponto_segmento(q_fim, q0, q1) <= rr.b / 2 + folga + pg.TOL
                           for rr, ee in outras for q0, q1 in zip(ee, ee[1:]))
             distancia = max(0.0, fim - r.b / 2)
+            if (rl.tipo == "Nervurada" and self.p("portico_mesa_nervurada_uni_retangular") >= 0.5
+                    and getattr(getattr(rl.nervura, "forma", None), "tipo", "") == "unidirecional"):
+                # D-2551 (VI.11e3e5): na grelha e no pórtico do TQS V26 a viga ao lado de nervurada unidirecional é
+                # retangular (FOR0003M.GRE e FOR0001.POR da EST-OP-LAJES-UNI2), com a capa de 5 cm que na bidirecional
+                # dá mesa (D-2307); a mesa da capa segue na flexão da viga (BCs do RELGER), como na treliçada (D-2326b).
+                # Só a laje que daria mesa: a que não encosta na viga (desnível) não tira a mesa do outro lado
+                self.aviso("K2-MESA-TIPO", f"{v.nome}: laje nervurada unidirecional ao lado; sem mesa colaborante na "
+                           "rigidez, como o TQS (D-2551)", v.id)
+                self._mesa_so_dimensionamento = True
             lados.append((distancia, vizinha, hf_laje, vao_nervuras))
         if (len(lajes_lados) == 2 and lajes_lados[0] == lajes_lados[1]
                 and self.p("portico_mesa_mesma_laje_retangular") >= 0.5):
@@ -3219,6 +3233,31 @@ def _abscissa_reta(eixo, s, p) -> float:
     if L <= pg.TOL:
         return s
     return acum[i] + ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / L
+
+
+def _corte_no_contorno(eixo, s, poli) -> tuple[float, float] | None:
+    """D-2565: abscissas em que a reta do eixo, no trecho que contém s, entra e sai do contorno convexo do pilar. None
+    quando não corta ou o contorno não é convexo (pilar em L ou U: fica a projeção da D-2315)."""
+    giros = [(b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+             for a, b, c in zip(poli, poli[1:] + poli[:1], poli[2:] + poli[:2])]
+    if len(poli) < 3 or (min(giros) < -pg.TOL and max(giros) > pg.TOL):
+        return None
+    acum = _acumulados(eixo)                     # o mesmo trecho de `_abscissa_reta`
+    i = next((k for k in range(len(eixo) - 1) if s <= acum[k + 1] + pg.TOL), len(eixo) - 2)
+    a, b = eixo[i], eixo[i + 1]
+    comp = math.dist(a, b)
+    if comp <= pg.TOL:
+        return None
+    n = (-(b[1] - a[1]) / comp, (b[0] - a[0]) / comp)
+    lado = [(q[0] - a[0]) * n[0] + (q[1] - a[1]) * n[1] for q in poli]
+    cortes = []
+    for q, r, dq, dr in zip(poli, poli[1:] + poli[:1], lado, lado[1:] + lado[:1]):
+        if min(dq, dr) <= 0.0 <= max(dq, dr) and abs(dq - dr) > 1e-12:
+            t = dq / (dq - dr)
+            cortes.append(_abscissa_reta(eixo, s, (q[0] + t * (r[0] - q[0]), q[1] + t * (r[1] - q[1]))))
+    if len(cortes) < 2 or max(cortes) - min(cortes) <= pg.TOL:
+        return None
+    return min(cortes), max(cortes)
 
 
 def _abscissa_no_meio(pontos, p) -> bool:

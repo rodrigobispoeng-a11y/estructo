@@ -1,4 +1,4 @@
-"""R.6 (29/11/2026): Resumo de materiais do edifício na janela de Relatórios, no espírito do resumo de materiais
+"""R.6 (29/11/2026; R.8, 22/12/2026: com o conteúdo inteiro do RESDES): Resumo de plantas e materiais do edifício na janela de Relatórios, no espírito do resumo de materiais
 (RESDES) do TQS (`privado/REF-RESUMO/`), sem copiar o leiaute: por pavimento, o fck, o concreto, as fôrmas, o aço e as
 cordoalhas de protensão; o concreto por classe; o aço por bitola em cada pavimento; as cordoalhas por tipo e diâmetro
 (comprimento, massa linear, peso e peso + 4 %, ancoragens) e o custo estimado pelos preços do escritório (critérios
@@ -21,7 +21,7 @@ def pagina_materiais(ctx) -> str:
     from estructo import relatorios_resultados as rr
     from estructo.consumo import consumo_do_edificio, ordenar_bitolas, precos_do_projeto
     e = ctx.edificio
-    corpo = [f"<h1>Resumo de materiais — {escape(e.nome)}</h1>",
+    corpo = [f"<h1>Resumo de plantas e materiais — {escape(e.nome)}</h1>",
              "<p class='sub'>Concreto e fôrmas do modelo; aço e cordoalhas dos detalhes já gerados. Valores de todas "
              "as repetições de cada pavimento.</p>",
              rr.barra_de_acoes(("precos", "", "Cadastrar os preços dos materiais"), ("pdf", "", "Exportar PDF"))
@@ -33,6 +33,7 @@ def pagina_materiais(ctx) -> str:
         return rr._pagina("".join(corpo) + f"<p style='color:{rr.COR['aviso']}'>Consumo indisponível: "
                           f"{escape(str(erro))}</p>")
     n = rr._n
+    corpo.append(_plantas_html(ctx))
     # ---------------------------------------------------------------- consumo e taxas (RESEST)
     def taxa(v, base, casas):
         return n(v / base, casas) if v > 0 and base > 0 else "—"
@@ -54,8 +55,8 @@ def pagina_materiais(ctx) -> str:
     cab2 = ["m³", "m³/m²", "m²", "m²/m²", "kg", "kg/m²", "kg/m³"]
     corpo += ["<h2>Resumo do consumo e taxas</h2>", rr.aviso_detalhes_fora(c),
               rr._tabela(cab, linhas, ["left"] + ["right"] * 8, cab2=cab2),
-              rr._notas("As taxas são divididas pela área do pavimento (projeção das peças) e pelo volume de concreto, "
-                        "como no resumo estrutural do TQS.")]
+              rr._notas("As taxas são divididas pela área do pavimento (projeção das peças) e pelo volume de "
+                        "concreto.")]
     # ---------------------------------------------------------------- índices
     area = c.area
     indices = [("Espessura média (cm)", n(c.concreto / area * 100, 1) if area else "—"),
@@ -95,6 +96,8 @@ def pagina_materiais(ctx) -> str:
     else:
         corpo.append("<p class='sub'>Sem detalhes de armadura gerados: o aço aparece depois do Detalhamento.</p>")
     corpo.append(_por_piso_html(c))
+    from estructo.resumo_estrutural import tabela_de_enchimentos, total_de_enchimentos
+    corpo += ["<h2>Resumo de fôrmas de nervuras</h2>", tabela_de_enchimentos(e)]
     # ---------------------------------------------------------------- cordoalhas
     corpo.append("<h2>Cordoalhas de protensão</h2>")
     if c.cordoalhas:
@@ -118,14 +121,92 @@ def pagina_materiais(ctx) -> str:
     # ---------------------------------------------------------------- custo
     if getattr(ctx, "projeto", None) is not None:
         precos = precos_do_projeto(ctx.projeto, e)
-        corpo.append(rr.custo_html(c.concreto, c.forma, c.aco, area, precos, c.cordoalha, c.ancoragens)
+        corpo.append(rr.custo_html(c.concreto, c.forma, c.aco, area, precos, c.cordoalha, c.ancoragens,
+                                   total_de_enchimentos(e))
                      .replace("<h3>Custo estimado da estrutura</h3>", "<h2>Custo estimado da estrutura</h2>"))
+        corpo.append(_custos_por_piso_html(e, c, precos))
+        corpo.append(_precos_html(precos))
         corpo.append(_carbono_html(c, ctx.projeto, e))
     corpo.append(_por_elemento_html(e))
     corpo.append(rr._notas("Concreto por classe: pilares com o fck dos pilares da planta; vigas, lajes, escadas, "
                            "fundações e contenções com o fck da planta (hipótese: a viga protendida isolada, com o fck "
                            "dos protendidos, entra com o da planta)."))
     return rr._pagina("".join(corpo))
+
+
+def _plantas_html(ctx) -> str:
+    """R.8: a relação de plantas do RESDES (número, conteúdo, pavimento, arquivo), das folhas da emissão."""
+    from estructo import relatorios_resultados as rr
+    from estructo.desenho import emitir
+    e = ctx.edificio
+    saida = "<h2>Relação de plantas</h2>"
+    if not e.folhas:
+        return saida + "<p class='sub'>Nenhuma prancha criada na emissão.</p>"
+    nomes = {p.id: p.nome for p in e.pavimentos}
+    criterios = getattr(getattr(ctx, "projeto", None), "criterios", None)
+
+    def arquivo(f) -> str:
+        try:
+            return emitir.nome_do_arquivo(getattr(ctx, "projeto", None), e, f, "pdf", criterios)
+        except Exception:                           # noqa: BLE001 (sem o código do carimbo, a linha fica sem arquivo)
+            return "—"
+    return saida + rr._tabela(
+        ["Nº", "Título", "Conteúdo", "Pavimento", "Formato", "Revisão", "Arquivo"],
+        [[str(k), escape(f.titulo), escape(f.conteudo), escape(nomes.get(f.pavimento_id, "Edifício")), escape(f.formato),
+          f.rotulo_revisao, escape(arquivo(f))] for k, f in enumerate(e.folhas, 1)],
+        ["center", "left", "left", "left", "center", "center", "left"])
+
+
+def _custos_por_piso_html(e, c, precos) -> str:
+    """R.8: os custos do RESDES por pavimento (concreto por classe, aço, fôrmas e fôrmas de nervuras), com os preços
+    cadastrados; valores de todas as repetições. A soma do quadro é o custo estimado sem cordoalhas e ancoragens."""
+    from estructo import relatorios_resultados as rr
+    from estructo.resumo_estrutural import enchimentos, pavimentos_de_cima
+    _nomes, nerv = enchimentos(e)
+    classes = sorted(c.concreto_por_fck())
+    linhas, soma = [], [0.0] * (len(classes) + 5)
+
+    def reais(v):
+        return rr._n(v, 2) if v > 0 else "—"
+    for p, cp in zip(pavimentos_de_cima(e), c.pavimentos):
+        por = dict.fromkeys(classes, 0.0)
+        for g, v in cp.concreto.items():
+            por[cp.fck_pilares if g == "Pilares" else cp.fck] += v * precos.concreto
+        valores = [*por.values(), sum(por.values()), cp.aco_total * precos.aco, cp.forma_total * precos.forma,
+                   sum(nerv.get(p.id, {}).values()) * precos.forma_nervura]
+        valores.append(sum(valores[len(classes):]))
+        soma = [a + b for a, b in zip(soma, valores)]
+        linhas.append([escape(cp.nome) + (f" (×{cp.repeticoes})" if cp.repeticoes > 1 else "")]
+                      + [reais(v) for v in valores])
+    resto = c.aco - sum(cp.aco_total for cp in c.pavimentos)      # pilares pela prumada e detalhes do edifício
+    if resto > 0.5:
+        v = resto * precos.aco
+        soma[len(classes) + 1] += v
+        soma[-1] += v
+        linhas.append(["Pilares (prumadas) e gerais"] + ["—"] * (len(classes) + 1) + [reais(v), "—", "—", reais(v)])
+    linhas.append(["<b>Total</b>"] + [f"<b>{reais(v)}</b>" for v in soma])
+    return ("<h2>Custos por pavimento (R$)</h2>"
+            + rr._tabela([("Pavimento", 1, 2), ("Concreto", len(classes) + 1, 1), ("Aço", 1, 2), ("Fôrmas", 1, 2),
+                          ("Fôrmas de<br>nervuras", 1, 2), ("Total", 1, 2)], linhas,
+                         ["left"] + ["right"] * (len(classes) + 5), cab2=[_classe(f) for f in classes] + ["Total"])
+            + rr._notas("Valores de todas as repetições do pavimento, com os preços cadastrados abaixo."
+                        + (" Sem as cordoalhas e as ancoragens, que estão no custo da estrutura."
+                           if c.cordoalha > 0 else "")))
+
+
+def _precos_html(precos) -> str:
+    """R.8: os preços cadastrados usados nos custos (critérios «Custo estimado»)."""
+    from estructo import relatorios_resultados as rr
+    linhas = [("Concreto", "Concreto usinado e lançado", "m³", precos.concreto),
+              ("Madeira", "Fôrma de madeira", "m²", precos.forma), ("Aço", "Aço CA-50 e CA-60", "kg", precos.aco),
+              ("Aço de protensão", "Cordoalha engraxada", "kg", precos.cordoalha),
+              ("Protensão", "Ancoragem ativa", "unidade", precos.ancoragem_ativa),
+              ("Protensão", "Ancoragem passiva", "unidade", precos.ancoragem_passiva),
+              ("Nervuras", "Fôrma ou enchimento de nervura", "unidade", precos.forma_nervura)]
+    return ("<h2>Preços cadastrados</h2>"
+            + rr.barra_de_acoes(("precos", "", "Cadastrar os preços dos materiais"))
+            + rr._tabela(["Categoria", "Descrição", "Unidade", "Preço (R$)"],
+                         [[a, b, u, rr._n(v, 2)] for a, b, u, v in linhas], ["left", "left", "center", "right"]))
 
 
 def _carbono_html(c, projeto, e) -> str:

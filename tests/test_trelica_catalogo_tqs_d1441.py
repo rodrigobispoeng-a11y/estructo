@@ -24,8 +24,9 @@ def test_catalogo_do_escritorio_tem_as_trelicas_do_armtre():
     assert tl.massa_trelica("TR25756") == 1.602
     t = tl.trelica_do_nome("TR16645")
     assert (t.altura, t.phi_superior, t.phi_diagonal, t.phi_inferior) == (0.16, 6.0, 4.2, 5.0)
-    # nos nomes do Belgo continua o Belgo (D-449)
-    assert tl.massa_trelica("TR12645") == 0.886
+    # nos nomes do Belgo, o Belgo (D-449) na opção dele; o padrão desde a CT.1 (22/12/2026) é o catálogo do TQS V25
+    assert tl.massa_trelica("TR12645", tl.PESO_BELGO) == 0.886
+    assert tl.massa_trelica("TR12645") == 0.890
 
 
 def test_enchimento_16_escolhe_a_tr16645_como_o_tqs():

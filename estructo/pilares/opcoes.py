@@ -52,7 +52,8 @@ class OpcoesPilar:
     aco_crescente_prumada: bool = False
     uniformizar_lances: bool = True          # PG.13: desligado, sem a uniformização (estudo rápido)
     circular_curvatura: bool = False         # PG.14: 2ª ordem do circular pela curvatura aproximada (D-981)
-    envoltoria_octogono: bool = True         # PG.19: envoltória mínima pelo octógono circunscrito (D-982; padrão desde 29/11)
+    envoltoria_octogono: bool = True         # PG.19: envoltória mínima em 8 pontos, em vez de 24 (D-982)
+    envoltoria_circunscrita: bool = False    # D-2448: os 8 pontos sobre a elipse, como o TQS; True = octógono por fora
     # D-1080 (05/12/2026): 2ª ordem local do retangular pelo pilar-padrão com rigidez κ aproximada, como o TQS
     metodo_segunda_ordem: str = METODO_KAPPA_ITERATIVO
     # D-1081: o M1d,mín só pela envoltória mínima (15.3.2), sem entrar na seção intermediária, como o TQS
@@ -67,6 +68,8 @@ class OpcoesPilar:
     le_por_direcao: bool = True
     # D-2432: no ℓ por direção, a laje do nível só trava onde não há viga na direção (como o TQS: uma viga por direção)
     le_viga_antes_da_laje: bool = True
+    # D-2449: ℓe = distância entre os eixos dos elementos que travam, mesmo menor que o lance (TQS: INICIA.LST)
+    le_entre_eixos: bool = True
     # D-2433: um Nd por combinação no lance inteiro, o da base (como o TQS Pilar); padrão da classe False (calculadora
     # direta e testes antigos); o dos critérios, sim
     n_da_base: bool = False
@@ -115,8 +118,8 @@ class OpcoesPilar:
             kw["n_da_base"] = True
         if self.le_direcao_esbelta or self.segunda_ordem_1_10_fcd:
             kw["metodo_geral_tqs"] = (self.le_direcao_esbelta, self.segunda_ordem_1_10_fcd)
-        if self.envoltoria_octogono:          # PG.19 (D-982): 8 pontos do octógono circunscrito, em vez de 24
-            kw.update(n_pontos_envoltoria=8, envoltoria_circunscrita=True)
+        if self.envoltoria_octogono:          # 8 pontos sobre a elipse (D-2448) ou do octógono circunscrito (D-982)
+            kw.update(n_pontos_envoltoria=8, envoltoria_circunscrita=self.envoltoria_circunscrita)
         return kw
 
     def kw_cortante(self) -> dict:
@@ -180,12 +183,14 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         uniformizar_lances=v("pilares_uniformizar_lances"),
         circular_curvatura=v("pilares_circular_segunda_ordem") != "Método geral",
         envoltoria_octogono=v("pilares_envoltoria_minima_pontos") != "Elipse com 24 pontos",
+        envoltoria_circunscrita=v("pilares_envoltoria_minima_pontos") == "Octógono circunscrito (8 pontos)",
         metodo_segunda_ordem=METODOS_SEGUNDA_ORDEM[v("pilares_segunda_ordem_metodo")],
         minimo_so_envoltoria=bool(v("pilares_minimo_so_envoltoria")),
         intermediaria_alfa_b=bool(v("pilares_intermediaria_alfa_b")),
         acrescimo_sapata=float(v("pilares_acrescimo_sapata")),
         le_por_direcao=bool(v("pilares_le_por_direcao")),
         le_viga_antes_da_laje=bool(v("pilares_le_viga_antes_da_laje")),                # D-2432
+        le_entre_eixos=bool(v("pilares_le_entre_eixos")),                              # D-2449
         n_da_base=bool(v("pilares_n_da_base_no_lance")),                               # D-2433
         fluencia_phi=float(v("pilares_coeficiente_fluencia")),
         le_direcao_esbelta=bool(v("pilares_le_direcao_esbelta")),

@@ -9,14 +9,14 @@ Leitura do BLOCO.LST do TQS V26.8.42 da obra-padrão (B1 a B3: 4 estacas ø30 a 
   próprio (BLOCO.LST: «Fmx: FEq/Estacas»; critério «Considerar Peso Próprio no dimensionamento: SIM»). No Estructo,
   Rmáx = a maior reação do bloco rígido (`reacoes.rigido_6gl`) na combinação ELU, com o peso próprio;
 - tirante por estaca na direção x: Rsx = Rd·cx/z, cx = distância em x do centro da estaca ao ponto a ap/4 do eixo do
-  pilar (nunca negativa; idem em y com bp/4); o tirante de uma linha de estacas é o maior Rs dela;
+  pilar (ap/3 com três colunas de estacas em x, D-2447; nunca negativa; idem em y com bp/4); o tirante de uma linha de estacas é o maior Rs dela;
 - z = COEFRED·(h − altura da estaca no bloco − x/2), COEFRED 0,90 (`bielas.braco_tqs` com `coef_d`), x pela tensão
-  do pilar espraiada a 45° (D-706);
+  do pilar espraiada a 45° (D-706), sem passar de 0,85 da largura do bloco em cada direção (`largura_no`, D-2446);
 - As = γn·Rs/fyd (o TQS multiplica a armadura por γn = 1,2, D-704).
 
 Conferência (cm², BLOCO.LST): B1 Rd = 1,4·182,5/4 = 63,88 tf, x 10,1, z = 0,9·(55 − 5,05) = 44,96, cx = 45 − 7,5 =
 37,5: As = 1,2·63,88·37,5/44,96/4,348 = 14,70 (TQS 14,7); B2 14,06 (14,1); B3 15,43 (15,4); B4 em y: Rd = 1,4·30,2,
-cy = 85 − 50 = 35, z = 0,9·105 = 94,5: 4,32 (4,3); em x, cx = 90 − 5 = 85: 10,50 (TQS 10,3, +2 %, não fechado).
+cy = 85 − 50 = 35, z = 0,9·105 = 94,5: 4,32 (4,3); em x, cx = 90 − 20/3 = 83,3: 10,29 (TQS 10,3; três colunas, D-2447).
 
 Vale só para o pilar único centrado nas estacas em grade completa (D-709: com vários pilares ou pilar excêntrico o
 TQS usa um pilar fictício envolvente, que o Estructo não copia); nos demais, fica a treliça (B3).
@@ -52,25 +52,27 @@ def grade_com_pilar_centrado(bloco: Bloco, limites: tuple[int, int]) -> bool:
     return math.hypot(p.x - cx, p.y - cy) <= TOL_CENTRO
 
 
-def tirantes(bloco: Bloco, carga: Carregamento, gama_n: float, coef_d: float, d: float) -> dict[tuple[str, float], float]:
+def tirantes(bloco: Bloco, carga: Carregamento, gama_n: float, coef_d: float, d: float,
+             largura_no: float = 0.0) -> dict[tuple[str, float], float]:
     """{("x", y) ou ("y", x): As (cm²)} de uma combinação ELU (`carga` com o peso próprio), sem a envoltória."""
-    from estructo.fundacoes.blocos.bielas import braco_tqs
+    from estructo.fundacoes.blocos.bielas import braco_tqs, recuo_no_tqs
     from estructo.fundacoes.blocos.calculo import com_gama_n
     from estructo.fundacoes.blocos.reacoes import rigido_6gl
     rmax = max(r.normal for r in rigido_6gl(bloco, carga).estacas)
     if rmax <= 0:
         return {}
     so_pilares = com_gama_n(replace(carga, com_peso_proprio=False), gama_n)
-    _x, z = braco_tqs(bloco, so_pilares, d, coef_d)
+    _x, z = braco_tqs(bloco, so_pilares, d, coef_d, largura_no)
     p = bloco.pilares[0]
     xs = [q[0] for q in p.contorno()]
     ys = [q[1] for q in p.contorno()]
-    a4, b4 = (max(xs) - min(xs)) / 4, (max(ys) - min(ys)) / 4
+    rx, ry = recuo_no_tqs(bloco)
+    recuo_x, recuo_y = rx * (max(xs) - min(xs)), ry * (max(ys) - min(ys))
     fyd = bloco.fyk / GAMA_S * 1000.0                                   # kPa
     saida: dict[tuple[str, float], float] = {}
     for est in bloco.estacas:
-        for direcao, c, pos in (("x", max(abs(est.x - p.x) - a4, 0.0), est.y),
-                                ("y", max(abs(est.y - p.y) - b4, 0.0), est.x)):
+        for direcao, c, pos in (("x", max(abs(est.x - p.x) - recuo_x, 0.0), est.y),
+                                ("y", max(abs(est.y - p.y) - recuo_y, 0.0), est.x)):
             if c <= 1e-9:
                 continue
             chave = (direcao, round(pos, 6))
@@ -78,7 +80,7 @@ def tirantes(bloco: Bloco, carga: Carregamento, gama_n: float, coef_d: float, d:
     return saida
 
 
-def faixas(bloco: Bloco, combinacoes, gama_n: float, coef_d: float, d: float):
+def faixas(bloco: Bloco, combinacoes, gama_n: float, coef_d: float, d: float, largura_no: float = 0.0):
     """Envoltória das combinações ELU: tupla de `armacao.Faixa` (ordenada) ou None se o MBT não se aplica."""
     from estructo.fundacoes.blocos.armacao import Faixa
     from estructo.fundacoes.blocos.cargas import ELU
@@ -90,7 +92,7 @@ def faixas(bloco: Bloco, combinacoes, gama_n: float, coef_d: float, d: float):
         if c.finalidade != ELU:
             continue
         try:
-            t = tirantes(bloco, c.carregamento, gama_n, coef_d, d)
+            t = tirantes(bloco, c.carregamento, gama_n, coef_d, d, largura_no)
         except ForaDoDominio:
             return None
         for k, a in t.items():

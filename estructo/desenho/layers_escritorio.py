@@ -15,6 +15,7 @@ parte do esquema de plotagem → layer), com cor, tipo de linha e espessura BYLA
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -193,7 +194,7 @@ def _tabela_do_modelo(dxf, m: Modelo, restantes: set[str]) -> None:
             guardadas[nome] = (l.dxf.color, l.dxf.get("linetype", "CONTINUOUS"), l.dxf.get("lineweight", -3))
     for l in list(dxf.layers):
         if l.dxf.name != "0":                       # a 0 não sai; as outras voltam na ordem do modelo
-            dxf.layers.remove(l.dxf.name)
+            dxf.layers.discard(l.dxf.name)          # só da tabela: `tabela_do_modelo` devolve as de antes
     for lm in m.layers:
         tipo = _garantir_tipo_linha(dxf, lm.tipo_linha, m)
         if lm.nome == "0":
@@ -227,13 +228,28 @@ def aplicar_tabela(dxf, tipo: str = "armaduras") -> None:
     _tabela_do_modelo(dxf, m, {n for n in usadas if n.upper() not in nomes})
 
 
-def aplicar_tabela_no_arquivo(caminho, tipo: str = "armaduras") -> None:
-    """Lê o DXF gravado, põe a tabela de layers do modelo e grava por cima (o documento em memória, que o PDF lê, não
-    muda)."""
-    import ezdxf
-    dxf = ezdxf.readfile(str(caminho))
-    aplicar_tabela(dxf, tipo)
-    dxf.saveas(str(caminho))
+@contextmanager
+def tabela_do_modelo(dxf, tipo: str = "armaduras"):
+    """O documento com a tabela de layers do modelo só enquanto é gravado (EM.23): na saída as tabelas de layers e de
+    tipos de linha voltam às mesmas entradas de antes, e o PDF lê o documento como estava. Antes o arquivo era gravado,
+    lido de novo inteiro e regravado só para trocar a tabela."""
+    tabelas = (dxf.layers, dxf.linetypes)
+    antes = [dict(t.entries) for t in tabelas]
+    zero = dxf.layers.get("0") if "0" in dxf.layers else None
+    try:
+        if zero is not None:                # a única entrada que `_tabela_do_modelo` muda no lugar
+            dxf.layers.entries[dxf.layers.key("0")] = zero.copy()
+            dxf.layers.get("0").dxf.handle = zero.dxf.handle
+        aplicar_tabela(dxf, tipo)
+        yield dxf
+    finally:
+        for tabela, entradas in zip(tabelas, antes):
+            mantidas = {id(e) for e in entradas.values()}
+            for e in list(tabela.entries.values()):
+                if id(e) not in mantidas and e.dxf.handle in dxf.entitydb and dxf.entitydb[e.dxf.handle] is e:
+                    dxf.entitydb.delete_entity(e)
+            tabela.entries.clear()
+            tabela.entries.update(entradas)
 
 
 def aplicar_no_arquivo(caminho, config=None) -> dict[str, int]:

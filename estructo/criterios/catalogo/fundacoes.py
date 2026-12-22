@@ -159,6 +159,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("blocos_coef_altura_util", "Blocos: coeficiente da altura útil do MBT (0 = d pela bitola do "
                       "tirante)", "Blocos sobre estacas", 0.9, 0.0, 1.0, "adimensional",
                       "COEFRED 0,90 do TQS: z = 0,9·(h − estaca no bloco − x/2); D-2365", _B_ESC, _BLOCOS),
+    # D-2446 (22/12/2026, BLOCO.LST do TQS V26, 13 blocos): a área espraiada do nó sob o pilar não passa de 0,85 da largura
+    DefinicaoCriterio("blocos_largura_no_superior", "Blocos: largura máxima do nó sob o pilar, fração da largura do "
+                      "bloco (0 = sem limite)", "Blocos sobre estacas", 0.85, 0.0, 1.0, "adimensional",
+                      "BLOCO.LST do TQS: (a + 2x) ≤ 0,85·Lx e (b + 2x) ≤ 0,85·Ly no MBT; D-2446", _B_ESC, _BLOCOS),
     # D-2365: o TQS considera «quadrado» o bloco com lados que diferem até 9 cm e iguala as armaduras de x e y
     DefinicaoCriterio("blocos_quadrado_tolerancia", "Blocos: diferença dos lados para igualar x e y (bloco quadrado, "
                       "com o MBT do TQS)", "Blocos sobre estacas", 0.09, 0.0, 0.50, "comprimento",
@@ -242,6 +246,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                    "blocos_flexivel", "blocos_gama_solo", "blocos_secao_pilar_b1",
                                    "blocos_taxa_pilar_fusco", "blocos_gama_n", "blocos_gama_n_no_estaca", "blocos_mult_malha", "blocos_braco_bielas",
                                    "blocos_no_pilar", "blocos_tirante_principal", "blocos_coef_altura_util",
+                                   "blocos_largura_no_superior",
                                    "blocos_quadrado_tolerancia", "blocos_tirante_7_24", "blocos_ceb_mult",
                                    "estacas_comprimento", "estacas_armadura_comprimento_min")},
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2

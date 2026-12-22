@@ -97,7 +97,7 @@ def test_quantitativos_do_pavimento_sao_os_do_consumo(grelha):
     assert f"Quantitativos — {ter.nome}" in html
     assert rr._n(linha.concreto_total, 2) in html and rr._n(linha.forma_total, 1) in html
     assert "Fundação</td>" not in html                                 # só o pavimento escolhido
-    assert [t for t, _a in rr.trilha(f"materiais/{ter.id}", ctx)] == ["Relatórios", "Resumo de materiais",
+    assert [t for t, _a in rr.trilha(f"materiais/{ter.id}", ctx)] == ["Relatórios", "Resumo de plantas e materiais",
                                                                        f"Quantitativos {ter.nome}"]
 
 

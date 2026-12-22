@@ -503,7 +503,14 @@ def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=(), processado: boo
             return [Secao("Critérios do pavimento", [Produto("Valores por pavimento", "Critérios (escopo pavimento)",
                                                              alvo_do_item(dado, rotulos))])]
         if chave in CONTEUDOS_DA_PASTA:   # PV.1: vigas e lajes com as pranchas delas
-            return [Secao(f"Armação de {rotulo}"), Secao("Pranchas"), Secao("Relatórios"), Secao("Listagens")]
+            relatorios = []
+            if chave == "vigas" and len(dado) == 4:   # R.8: o relatório geral de vigas do pavimento
+                titulo = "Relatório geral de vigas"
+                relatorios = [Produto(titulo, "Geometria, flexão, cisalhamento, torção e reações de cada vão",
+                                      Alvo(titulo, _local(dado, rotulos), RELATORIOS, 7, "geral_vigas",
+                                           pagina=f"geral/vigas/{dado[2]}"), "em_dia" if processado else "sem_calculo")]
+            return [Secao(f"Armação de {rotulo}"), Secao("Pranchas"), Secao("Relatórios", relatorios),
+                    Secao("Listagens")]
         return [Secao(f"Armação de {rotulo}"), Secao("Relatórios"), Secao("Listagens")]
     return []
 

@@ -6,7 +6,6 @@ a estas funções. Toda alteração passa pelos comandos de domínio (`estructo/
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 from estructo import criterios as cr
 from estructo.modelo import enchimentos as en
@@ -46,17 +45,11 @@ def gravar_itens_do_usuario(itens) -> None:
 
 
 def catalogo_tqs(janela) -> tuple[list[en.ItemEnchimento], list[str]]:
-    pasta = Path(str(_criterio(janela, "lajes_enchimento_pasta_tqs")))
+    from estructo.tqs.catalogos import ler_bytes
+    pasta = str(_criterio(janela, "lajes_enchimento_pasta_tqs"))
     base = float(_criterio(janela, "lajes_enchimento_base_vigota"))
 
-    def ler(nome: str):
-        caminho = pasta / nome
-        try:
-            return caminho.read_bytes() if caminho.is_file() else None
-        except OSError:
-            return None
-
-    itens, avisos = en.catalogo_tqs(ler, base, _criterio(janela, "lajes_enchimento_fabricantes_meia"))
+    itens, avisos = en.catalogo_tqs(lambda nome: ler_bytes(nome, pasta), base, _criterio(janela, "lajes_enchimento_fabricantes_meia"))
     avisos = [f"{a} em {pasta}" if a.endswith("não encontrado") else a for a in avisos]
     # o bloco padrão do escritório (40 × 100, D-449) vem primeiro: é o escolhido ao abrir a janela
     try:
@@ -76,7 +69,7 @@ def abrir_catalogo(janela) -> bool:
     capas = {"Nervurada": float(_criterio(janela, "lajes_enchimento_capa_nervurada")),
              "Treliçada": float(_criterio(janela, "lajes_enchimento_capa_trelicada"))}
     dialogo = JanelaEnchimentos(itens, itens_do_usuario(janela), avisos, capas, getattr(janela, "_enchimento", None),
-                                janela)
+                                janela, float(_criterio(janela, "lajes_enchimento_altura_vigota")))
     janela._dialogo_enchimentos = dialogo                # para os testes e as capturas
     resposta = dialogo.exec()
     gravar_itens_do_usuario(dialogo.itens_usuario)

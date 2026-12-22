@@ -593,6 +593,8 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
         if p.get("niveis_auxiliares"):
             ops.append(("pisos_auxiliares", i, p["nome"],
                         tuple((n["numero"], round(n["desnivel"] / 100.0, 6)) for n in p["niveis_auxiliares"])))
+        if p.get("protendido"):
+            ops.append(("protendido", i, p["nome"]))
     sobre_fundacao = {(p["nome"], n) for p in dados["plantas"] for fu in p.get("fundacoes", ())
                       for n in fu.get("pilares", ())}
     nascem_em_laje: dict[str, list[tuple]] = {}   # D-1720: planta → (pilar, centro) dos que nascem em laje
@@ -677,6 +679,8 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                 # PB.8b (D-1252): «TOR»/«FLE»/«COMPAT» do LDF; também logo depois da viga (último objeto criado)
                 ops.append(("viga_inercia", p["nome"], v["nome"], v.get("divisor_torcao"), v.get("divisor_flexao"),
                             bool(v.get("compat"))))
+            if v.get("protendida"):
+                ops.append(("viga_protendida", p["nome"], v["nome"]))
             if v.get("transicao"):
                 # D-1624: «Considerar como viga de transição» (BeamBond.transferGirder 1 sim, 2 não), no último objeto
                 ops.append(("viga_transicao", p["nome"], v["nome"], int(v["transicao"])))
@@ -1016,12 +1020,16 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
         elif tipo == "viga_articulacoes":
             linhas.append(f"  {op[1]}: viga {op[2]}, articulação em trecho em " + "; ".join(
                 f"s = {a[0]:g} cm ({a[1]}) " + "/".join(f"{f:g}" for f in a[2:]) for a in op[4]))
+        elif tipo == "viga_protendida":
+            linhas.append(f"  {op[1]}: viga {op[2]} protendida, com interface com o V-PRO")
         elif tipo == "viga_transicao":
             linhas.append(f"  {op[1]}: viga {op[2]} de transição: {'sim' if op[3] == 1 else 'não'}")
         elif tipo == "viga_rampa":
             linhas.append(f"  {op[1]}: viga {op[2]} inclinada, DFS {op[5]:g} → {op[6]:g} cm (seção variável)")
         elif tipo == "pisos_auxiliares":
             linhas.append(f"PISOS AUXILIARES de {op[2]}: " + ", ".join(f"PAX {n} a {d:g} m abaixo" for n, d in op[3]))
+        elif tipo == "protendido":
+            linhas.append(f"PROTENSÃO ativada em {op[2]} (as RPUs vão pelo editor de lajes protendidas)")
         elif tipo == "pax":
             linhas.append(f"  {op[1]}: {op[2]} {op[3]} no piso auxiliar {op[4]}")
         elif tipo == "laje_plana":
@@ -1064,6 +1072,9 @@ def _texto_adicionais(adic) -> str:
 # categoria de rugosidade da NBR 6123 como o TQS guarda (I..V = 1..5): o CARRPOR.DAT que o próprio TQS gravou no
 # Mod-Padrão (categoria IV) traz 4; com 0..3 a rodada base de 29/11/2026 saiu na III (CARRPOR «3 // Rugosidade»)
 FORMA_CATALOGO_TQS = ("Atex", "Atex 800 Capa 5 H 25")   # D-992: existe no FABNER.DAT do modelo-padrão (29/11/2026)
+# a mesma fôrma no FABNER.DAT de fábrica (V26.8, edifício criado com --limpos) e a de nervuras numa direção só (VI.11e3e2)
+FORMA_CATALOGO_FABRICA = ("Atex", "Atex 800 Capa 5.0 H 25.0")
+FORMA_CATALOGO_UNI = ("Atex", "Atex 800U Capa 5.0 H 25.0")
 RUGOSIDADE_TQS = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5}
 
 
@@ -1148,6 +1159,10 @@ class Montador:
                     self._pisos_auxiliares(fp, op)
                 else:
                     self._pax_no_rebaixo(op)
+            elif op[0] == "protendido":
+                # VI.11b2: sem a marca o editor de lajes protendidas recusa o pavimento («não está marcado com protensão»)
+                fp.SetPreStressed(op[1], 1)
+                self.log(f"{op[2]}: pavimento protendido ({fp.GetPreStressed(op[1])})")
         if ed.file.SaveAs(nome) != 0:
             raise RuntimeError(f"o TQS não gravou o edifício {nome}")
         if self.pax_na_api:
@@ -1541,15 +1556,23 @@ class Montador:
         # dados incompletos» no FXFORMAS; rodada da parte 2, 29/11/2026). Como no exemplo oficial TSTMODEL2, carrega
         # uma fôrma do FABNER.DAT DO EDIFÍCIO logo depois do tipo; as medidas do Estructo vêm por cima. D-992: o TQS
         # fica com a inércia tabelada da fôrma do catálogo (INER do LDF), escolhida a mais parecida.
-        fab, forma = n.get("catalogo_tqs") or FORMA_CATALOGO_TQS
-        if geo.LoadManufacturer(fab, forma) != 0:
-            raise RuntimeError(f"fôrma «{forma}» de {fab} não está no FABNER.DAT do edifício; escolha outra do "
-                               f"catálogo do edifício (D-992)")
+        (lnx, dnx, lsx), (lny, dny, lsy) = n["x"], n["y"]
+        uma_direcao = not (dnx > 0 and dny > 0)
+        opcoes = [tuple(n["catalogo_tqs"])] if n.get("catalogo_tqs") else \
+            [FORMA_CATALOGO_UNI] if uma_direcao else [FORMA_CATALOGO_TQS, FORMA_CATALOGO_FABRICA]
+        achada = next((o for o in opcoes if geo.LoadManufacturer(*o) == 0), None)
+        if achada is None:
+            raise RuntimeError(f"fôrma «{opcoes[-1][1]}» de {opcoes[-1][0]} não está no FABNER.DAT do edifício; escolha "
+                               f"outra do catálogo do edifício (D-992)")
+        fab, forma = achada
         self.log(f"  nervurada: fôrma do catálogo do TQS «{forma}» ({fab}), medidas do Estructo por cima; INER "
                  f"tabelado da fôrma (D-992)")
         geo.thickness = n["capa"] + n["altura"]
         geo.ribbedTopping, geo.ribHeight, geo.ribbedFill = n["capa"], n["altura"], n["enchimento"]
-        (lnx, dnx, lsx), (lny, dny, lsy) = n["x"], n["y"]
+        if uma_direcao:
+            # VI.11e3e2 (rodada EST-OP-LAJES-UNI, 22/12/2026): os campos X da API saem no LNY/DNY do LDF e os Y no
+            # LNX/DNX; sem a troca o FXEXTME para. Nas duas direções não foi conferido (as fôrmas usadas são iguais em x e y)
+            (lnx, dnx, lsx), (lny, dny, lsy) = (lny, dny, lsy), (lnx, dnx, lsx)
         geo.bottomSpacingX, geo.averageSizeX, geo.topSpacingX = lnx, dnx, lsx
         geo.bottomSpacingY, geo.averageSizeY, geo.topSpacingY = lny, dny, lsy
 
@@ -1599,9 +1622,12 @@ class Montador:
                     fm.rotationAngle = v["ang"]
             return
         dl.slabMouldXSpace, dl.slabMouldYSpace = n["x"][0], n["y"][0]
+        uma_direcao = not (n["x"][1] > 0 and n["y"][1] > 0)
         for v in n["vazios"]:
             dl.slabMouldXSize, dl.slabMouldYSize = v["dx"], v["dy"]
-            f.create.CreateSlabMould(laje, v["centro"][0], v["centro"][1])
+            fm = f.create.CreateSlabMould(laje, v["centro"][0], v["centro"][1])
+            if uma_direcao:        # VI.11e3e: como na treliçada, o TQS toma o DN da laje (zero) e perde a fôrma
+                fm.averageSizeX, fm.averageSizeY = v["dx"], v["dy"]
 
     def _secao_nova(self, pilar, k, sec, b, h, ang, centro, nome, de, ate, rel=None) -> None:
         """Trecho k (≥ 1) do pilar: corta a seção k-1 na última planta do trecho de baixo e dá à seção k a geometria
@@ -1808,6 +1834,13 @@ class Montador:
                      f"compatibilização {1 if compat else 0}")
         except Exception as erro:                            # noqa: BLE001 — a rodada mostra o que o pacote aceita
             self.log(f"{pl}: AVISO viga {nome} sem inércia/compatibilização ({erro}); ajuste à mão")
+
+    def _viga_protendida(self, viga, op: tuple) -> None:
+        """VI.11b2: `Beam.beamDetailing.prestressed` e `.vproInterface` (0/1): a viga sai para o V-PRO."""
+        det = viga.beamDetailing
+        det.prestressed = 1
+        det.vproInterface = 1
+        self.log(f"{op[1]}: {op[2]} protendida ({det.prestressed}), interface com o V-PRO ({det.vproInterface})")
 
     def _viga_transicao(self, viga, op: tuple) -> None:
         """D-1624: «Considerar como viga de transição» (`Beam.beamBond.transferGirder` do tqs-3.0.23: 0 pela geometria,
@@ -2079,6 +2112,8 @@ class Montador:
                 self._pilar_base(pilares[op[1]][0], op)
             elif tipo == "viga_inercia":
                 self._viga_inercia(ultimo, op)
+            elif tipo == "viga_protendida":
+                self._viga_protendida(ultimo, op)
             elif tipo == "viga_transicao":
                 self._viga_transicao(ultimo, op)
             elif tipo == "carga_area":
@@ -2306,8 +2341,10 @@ def main(argv=None) -> int:
     m.pax_na_api = args.pax_na_api
     with _vigia(ida.parent) as vigia:        # PB.2b: nenhuma caixa de erro do TQS fica esperando um clique
         m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"], analise_do_pacote(dados),
-                   [op for op in ops if op[0] in ("materiais", "caso", "caso_empuxo", "redutores", "pisos_auxiliares")])
-        m.modelo([op for op in ops if op[0] not in ("planta", "materiais", "redutores", "pisos_auxiliares")])
+                   [op for op in ops if op[0] in ("materiais", "caso", "caso_empuxo", "redutores", "pisos_auxiliares",
+                                                "protendido")])
+        m.modelo([op for op in ops if op[0] not in ("planta", "materiais", "redutores", "pisos_auxiliares",
+                                                       "protendido")])
     if vigia.fechadas:
         print(f"{len(vigia.fechadas)} caixa(s) de erro do TQS fechada(s) na montagem; textos em "
               f"{ida.parent / JANELAS}")

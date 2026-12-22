@@ -370,12 +370,24 @@ def _forca_equivalente(bloco: Bloco, carga: Carregamento, pid: str, e) -> float:
     return max(e.N, len(bloco.estacas) * rmax)
 
 
-def braco_tqs(bloco: Bloco, carga: Carregamento, d: float, coef_d: float = 0.0) -> tuple[float, float]:
+def recuo_no_tqs(bloco: Bloco) -> tuple[float, float]:
+    """Fração do lado do pilar (em x, em y) do eixo dele ao nó da biela no MBT do TQS: 1/4 com duas colunas de estacas na
+    direção; 1/3 com três, nos blocos de 2 a 6 estacas em grade (D-2447: a coluna de fora leva 1/3 da carga e o nó fica no
+    centro do terço de fora do pilar, ap/2 − ap/6). Fora disso, 1/4."""
+    n = len(bloco.estacas)
+    nx, ny = len({round(e.x, 4) for e in bloco.estacas}), len({round(e.y, 4) for e in bloco.estacas})
+    grade = 2 <= n <= 6 and nx * ny == n
+    return (1 / 3 if grade and nx == 3 else 0.25), (1 / 3 if grade and ny == 3 else 0.25)
+
+
+def braco_tqs(bloco: Bloco, carga: Carregamento, d: float, coef_d: float = 0.0,
+              largura_no: float = 0.0) -> tuple[float, float]:
     """(x, z) do MBT do TQS (D-706, rodada da ponte de 30/11/2026 no TQS V26, critérios L112/L115/L116/L121/L123 do
     INB): o nó superior fica x/2 abaixo do topo, z = d − x/2, com x o menor valor (passo de 0,001 cm, até 0,5·h) em que
     a força do pilar, espraiada a 45° a partir da seção a × b e projetada na direção da biela, cabe na tensão limite do
     nó: Nd / [(a + 2x)(b + 2x)·sen²θ] ≤ 0,85·αv2·fcd, αv2 = 1 − fck/250 (NBR 6118:2023, 22.3.2), θ = atan(z/c) e c a
-    maior distância em planta do centro de uma estaca ao ponto a ap/4 do eixo do pilar. Nd já vem de cálculo (com γn,
+    maior distância em planta do centro de uma estaca ao nó (`recuo_no_tqs`: ap/4 ou ap/3 do eixo do pilar). Nd já
+    vem de cálculo (com γn,
     D-704). Vale o maior x entre os pilares (o menor braço).
 
     Com momento (Q.5k8, rodadas F0 a F2 da ponte de 30/11/2026): no lugar de Nd entra a força equivalente do TQS sem o
@@ -384,12 +396,20 @@ def braco_tqs(bloco: Bloco, carga: Carregamento, d: float, coef_d: float = 0.0) 
 
     `coef_d` > 0 (D-2365, INB padrão do TQS, «Coef. redução de altura útil (COEFRED)» 0,90 do BLOCO.LST da obra-padrão):
     z = coef_d·(h − altura da estaca no bloco − x/2) no lugar de d − x/2 (B1: 0,9·(60 − 5 − 10,1/2) = 44,96 cm, TQS
-    44,97)."""
+    44,97).
+
+    `largura_no` > 0 (D-2446, critério `blocos_largura_no_superior`): a área espraiada não passa dessa fração da largura
+    do bloco em cada direção, (a + 2x) ≤ f·Lx e (b + 2x) ≤ f·Ly; f = 0,85 no TQS (13 blocos de 2 e 6 estacas)."""
     def braco(x):
         return coef_d * (bloco.altura - bloco.embutimento - x / 2) if coef_d > 0 else d - x / 2
     fcd = bloco.fck / 1.4 * 1000.0                                       # kPa
     lim = 0.85 * (1.0 - bloco.fck / 250.0) * fcd
     x_max = 0.5 * bloco.altura
+    lado_x = lado_y = math.inf
+    if largura_no > 0:
+        cxs, cys = [q[0] for q in bloco.contorno], [q[1] for q in bloco.contorno]
+        lado_x, lado_y = largura_no * (max(cxs) - min(cxs)), largura_no * (max(cys) - min(cys))
+    rx, ry = recuo_no_tqs(bloco)
     pior = 0.0
     for p in bloco.pilares:
         e = carga.esforcos.get(p.id)
@@ -399,13 +419,13 @@ def braco_tqs(bloco: Bloco, carga: Carregamento, d: float, coef_d: float = 0.0) 
         xs = [q[0] for q in p.contorno()]
         ys = [q[1] for q in p.contorno()]
         a, b = max(xs) - min(xs), max(ys) - min(ys)
-        c = max((math.hypot(max(abs(est.x - p.x) - a / 4, 0.0), max(abs(est.y - p.y) - b / 4, 0.0))
+        c = max((math.hypot(max(abs(est.x - p.x) - rx * a, 0.0), max(abs(est.y - p.y) - ry * b, 0.0))
                  for est in bloco.estacas), default=0.0)
         x = 0.0
         while x < x_max:
             z = braco(x)
             sen2 = math.sin(math.atan2(z, c)) ** 2 if c > 1e-9 else 1.0
-            if n_eq / ((a + 2 * x) * (b + 2 * x) * sen2) <= lim:
+            if n_eq / (min(a + 2 * x, lado_x) * min(b + 2 * x, lado_y) * sen2) <= lim:
                 break
             x += PASSO_X_TQS
         pior = max(pior, min(x, x_max))

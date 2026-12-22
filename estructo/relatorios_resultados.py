@@ -149,12 +149,14 @@ def selo(situacao: str) -> str:
     return f'<span style="color:{COR_SITUACAO[situacao]}; font-weight:600">{ROTULO_SITUACAO[situacao]}</span>'
 
 
-def _tabela(cabecalho: list, linhas: list[list[str]], alinhar: list[str] | None = None, cab2: list | None = None) -> str:
+def _tabela(cabecalho: list, linhas: list[list[str]], alinhar: list[str] | None = None, cab2: list | None = None,
+            larguras: list[int] | None = None) -> str:
     """Tabela com cabeçalho escuro e linhas alternadas. `cabecalho`: [(texto, colspan, rowspan)] ou textos. Uma linha
     que é texto (e não lista) é o título de uma seção (R.4: um pavimento), na largura toda da tabela.
 
     O título de cada coluna segue o alinhamento do conteúdo dela (pedido do Eng. Rodrigo, 28/11/2026: «não deixe
-    colunas com conteúdos desalinhados»); um título que abrange várias colunas fica centrado sobre elas."""
+    colunas com conteúdos desalinhados»); um título que abrange várias colunas fica centrado sobre elas. `larguras`
+    (R.8): a de cada coluna, em %, na tabela larga em que a divisão automática corta palavras no papel."""
     def al(j):
         return alinhar[j] if alinhar and j < len(alinhar) else "center"
 
@@ -164,7 +166,8 @@ def _tabela(cabecalho: list, linhas: list[list[str]], alinhar: list[str] | None 
     for c in cabecalho:
         t, cs, rs = c if isinstance(c, tuple) else (c, 1, 1)
         a = al(j) if cs == 1 else "center"
-        ths.append(f'<th colspan="{cs}" rowspan="{rs}" align="{a}">{t}</th>')
+        largura = f' width="{larguras[j]}%"' if larguras and cs == 1 else ""
+        ths.append(f'<th colspan="{cs}" rowspan="{rs}" align="{a}"{largura}>{t}</th>')
         if cs > 1:
             sob.extend(range(j, j + cs))
         j += cs
@@ -320,8 +323,13 @@ def trilha(endereco: str, ctx: Contexto) -> list[tuple[str, str | None]]:
         t.append((f"{partes[0].capitalize()} {el.nome if el else partes[1]}", endereco))
     elif partes[0] == "resumo":
         t.append(("Resumo estrutural", endereco))
+    elif partes[:2] == ["geral", "vigas"]:             # R.8
+        t.append(("Relatório geral de vigas", "geral/vigas"))
+        if len(partes) > 2:
+            pav = next((x for x in getattr(ctx.edificio, "pavimentos", ()) if x.id == partes[2]), None)
+            t.append((pav.nome if pav else partes[2], endereco))
     elif partes[0] == "materiais":                     # R.6
-        t.append(("Resumo de materiais", "materiais"))
+        t.append(("Resumo de plantas e materiais", "materiais"))
         if len(partes) > 1:                            # PV.1: quantitativos de um pavimento
             pav = next((x for x in getattr(ctx.edificio, "pavimentos", ()) if x.id == partes[1]), None)
             t.append((f"Quantitativos {pav.nome if pav else partes[1]}", endereco))
@@ -360,7 +368,7 @@ def pagina(endereco: str, ctx: Contexto) -> str:
         from estructo.avaliacao_previa import pagina_avaliacao
         return pagina_avaliacao(ctx)
     if ctx.resultado is None:
-        materiais = ("<p><a href='estructo:materiais'>Resumo de materiais</a> (concreto, fôrmas, aço, cordoalhas e "
+        materiais = ("<p><a href='estructo:materiais'>Resumo de plantas e materiais</a> (concreto, fôrmas, aço, cordoalhas e "
                      "custo estimado; não depende do processamento)</p>"
                      "<p><a href='estructo:avaliacao'>Avaliação prévia</a> (taxa de aço × quantitativo preliminar e "
                      "pavimentos semelhantes; os picos pedem o processamento)</p>"
@@ -388,6 +396,9 @@ def pagina(endereco: str, ctx: Contexto) -> str:
             ctx, partes[1])
     if partes[0] == "resumo":
         return pagina_resumo(ctx)
+    if partes[:2] == ["geral", "vigas"]:               # R.8: relatório geral de vigas por pavimento
+        from estructo.relatorio_geral_vigas import pagina as pagina_geral
+        return pagina_geral(ctx, partes[2] if len(partes) > 2 else "")
     if partes[0] == "viga" and len(partes) == 2:
         return pagina_viga(ctx, partes[1])
     if partes[0] == "pilar" and len(partes) == 2:
@@ -434,10 +445,13 @@ def pagina_inicio(ctx: Contexto) -> str:
     corpo.append("<h2>Edifício</h2>")
     corpo.append(_tabela(["Relatório", "Conteúdo"], [
         ['<a href="estructo:resumo">Resumo estrutural</a>',
-         'Pavimentos, materiais, durabilidade e cobrimentos, coeficientes das combinações e a situação dos grupos'],
-        ['<a href="estructo:materiais">Resumo de materiais</a>',
-         'Concreto por classe, fôrmas, aço por bitola e cordoalhas de protensão por pavimento, com o custo '
-         'estimado'],
+         'Dados do edifício, durabilidade, modelo, ações, estabilidade global, serviço, parâmetros qualitativos e '
+         'quantitativos, consumo e avisos'],
+        ['<a href="estructo:geral/vigas">Relatório geral de vigas</a>',                       # R.8
+         'Por pavimento: geometria, flexão, cisalhamento, torção e reações de cada vão de todas as vigas'],
+        ['<a href="estructo:materiais">Resumo de plantas e materiais</a>',
+         'Relação de plantas, aço por bitola, concreto, fôrmas e cordoalhas por pavimento, índices, custos por '
+         'piso e preços cadastrados'],
         ['<a href="estructo:avaliacao">Avaliação prévia</a>',                                 # FR.9b
          'Picos de esforço por pavimento, taxa de aço × quantitativo preliminar e pavimentos semelhantes para '
          'reaproveitar a armação'],
@@ -834,7 +848,8 @@ def pagina_vigas(ctx: Contexto) -> str:
     por_local: dict[str, list] = {}
     for el in g.elementos:
         por_local.setdefault(el.local or "—", []).append(el)
-    corpo = [_cabecalho_grupo(ctx, g)]
+    corpo = [_cabecalho_grupo(ctx, g),                     # R.8: o relatório com todos os quadros de cada vão
+             "<p><a href='estructo:geral/vigas'>Relatório geral de vigas, por pavimento</a></p>"]
     for local, elementos in por_local.items():
         linhas = []
         for el in elementos:
@@ -1045,54 +1060,9 @@ def html_da_memoria(secoes, nivel: int = 2) -> str:
 
 # --------------------------------------------------------------------------------------------- resumo estrutural (R.5)
 def pagina_resumo(ctx: Contexto) -> str:
-    """Resumo estrutural do edifício (modelo do resumo estrutural do TQS, `privado/REF-RESUMO/`): os pavimentos, as
-    seções gerais do memorial (`aplicacoes.memorias.secoes_gerais`: normas, materiais, durabilidade e cobrimentos,
-    coeficientes) e a situação dos grupos do último processamento."""
-    e = ctx.edificio
-    pavs = sorted(e.pavimentos, key=lambda p: p.cota, reverse=True)
-    linhas = []
-    for p in pavs:
-        n = lambda attr: str(len(getattr(p, attr, ()) or ()))   # noqa: E731
-        linhas.append([escape(p.nome), escape(p.tipo), str(getattr(p, "repeticoes", 1)), _n(p.cota, 2),
-                       _n(p.pe_direito, 2), n("vigas"), n("lajes")])
-    altura = (max(p.cota for p in pavs) - min(p.cota for p in pavs)) if pavs else 0.0
-    corpo = [f"<h1>Resumo estrutural — {escape(e.nome)}</h1>",
-             f"<p class='sub'>{len(pavs)} pavimento(s) · {len(e.pilares)} pilar(es) · altura {_n(altura, 2)} m · "
-             f"{escape(e.norma)}</p>",
-             "<h2>Pavimentos</h2>",
-             _tabela(["Pavimento", "Tipo", "Repetições", "Cota (m)", "Piso a piso (m)", "Vigas", "Lajes"], linhas,
-                     ["left", "left", "center", "right", "right", "center", "center"])]
-    if ctx.projeto is not None:
-        try:
-            from estructo.aplicacoes.memorias import secoes_gerais
-            corpo.append(html_da_memoria(secoes_gerais(ctx.projeto, e)))
-        except Exception as erro:                      # noqa: BLE001 (a página não cai por uma seção)
-            corpo.append(f"<p style='color:{COR['aviso']}'>Seções gerais indisponíveis: {escape(str(erro))}</p>")
-    else:
-        corpo.append("<p class='sub'>Materiais, durabilidade e combinações aparecem com o projeto aberto.</p>")
-    corpo.append("<h2>Situação dos grupos</h2>")
-    linhas = []
-    for g in ctx.grupos:
-        linhas.append([f'<a href="estructo:grupo/{g.chave}">{g.titulo}</a>', str(len(g.elementos)),
-                       selo(g.situacao), _conferencia(ctx, g)])
-    corpo.append(_tabela(["Grupo", "Elementos", "Pior situação", "Conferência"], linhas,
-                         ["left", "center", "center", "left"]))
-    corpo.append(barra_de_acoes(("comparar", "", "Comparar o consumo com outros edifícios"), ("pdf", "", "Exportar PDF")))
-    try:
-        precos = None
-        if ctx.projeto is not None:
-            from estructo.consumo import precos_do_projeto
-            precos = precos_do_projeto(ctx.projeto, e)
-        corpo.append(_consumo_html(e, precos))
-        if getattr(ctx, "caminho_base", ""):
-            from estructo import base_indices as bi
-            from estructo.comparacao_edificios import indices_do_edificio
-            corpo.append(bi.faixa_html(indices_do_edificio(e), bi.ler(ctx.caminho_base), ctx.caminho_base))
-    except Exception as erro:                          # noqa: BLE001 (a página não cai pelo consumo)
-        corpo.append(f"<p style='color:{COR['aviso']}'>Consumo de materiais indisponível: {escape(str(erro))}</p>")
-    corpo.append(_notas("Estabilidade global (γz, FAVt) e deslocamentos do edifício entram na fatia R.5b, com os "
-                        "mesmos dados do memorial."))
-    return _pagina("".join(corpo))
+    """Resumo estrutural do edifício com o conteúdo do resumo estrutural do TQS (R.8, `estructo.resumo_estrutural`)."""
+    from estructo.resumo_estrutural import pagina as pagina_do_resumo
+    return pagina_do_resumo(ctx)
 
 
 def rosca(partes: list[tuple[float, str]], lado: int = 132) -> str:
@@ -1109,19 +1079,20 @@ def _reais(v: float) -> str:
 
 
 def custo_html(concreto: float, forma: float, aco: float, area: float, precos, cordoalha: float = 0.0,
-               ancoragens: tuple[int, int] = (0, 0)) -> str:
+               ancoragens: tuple[int, int] = (0, 0), nervuras: int = 0) -> str:
     """Custo estimado (pedido do Eng. Rodrigo, 28/11/2026, sugestão aceita): volume, fôrma e aço (e as cordoalhas de
     protensão, R.6) vezes os preços dos critérios «Custo estimado»; rosca com a parte de cada material e o custo por m²
     de pavimento."""
     from estructo.consumo import COR_CUSTO, custo
-    c = custo(concreto, forma, aco, precos, cordoalha, *ancoragens)
+    c = custo(concreto, forma, aco, precos, cordoalha, *ancoragens, nervuras=nervuras)
     total = sum(c.values())
     if total <= 0:
         return ""
     unit = {"Concreto": f"{_reais(precos.concreto)}/m³", "Fôrmas": f"{_reais(precos.forma)}/m²",
             "Aço": f"{_reais(precos.aco)}/kg", "Cordoalhas": f"{_reais(precos.cordoalha)}/kg",
             "Ancoragens": f"{ancoragens[0]} × {_reais(precos.ancoragem_ativa)} + {ancoragens[1]} × "
-                          f"{_reais(precos.ancoragem_passiva)}"}
+                          f"{_reais(precos.ancoragem_passiva)}",
+            "Fôrmas de nervuras": f"{nervuras} × {_reais(precos.forma_nervura)}"}
     linhas = [[f"<span style='color:{COR_CUSTO[m]}'>■</span> {m}", unit[m], _reais(v), _pct(v / total)]
               for m, v in c.items()]
     linhas.append(["<b>Total</b>", "", f"<b>{_reais(total)}</b>", "100 %"])
@@ -1211,13 +1182,15 @@ def _consumo_html(e, precos=None) -> str:
         saida.append(_notas("Aço dos detalhes de armadura já gerados (Detalhamento do processamento global ou "
                             "Gerar detalhamento), com 7,5 % de perdas, vezes os elementos igualados e as repetições "
                             "do pavimento; o detalhe de pilar vale a prumada inteira.",
-                            "Taxas como as do resumo estrutural do TQS: pela área do pavimento (projeção em planta) e "
+                            "Taxas pela área do pavimento (projeção em planta) e "
                             "pelo volume de concreto do grupo.",
-                            "Fôrmas pelo critério da D-747 (a conferir com o TQS); laje com cubeta sem fôrma na "
+                            "Laje com cubeta sem fôrma na "
                             "região das cubetas."))
         saida.append(bitolas_html(c.aco_por_bitola))
     else:
         saida.append("<p class='sub'>Sem detalhes de armadura gerados: o aço aparece depois do Detalhamento.</p>")
     if precos is not None:
-        saida.append(custo_html(c.concreto, c.forma, c.aco, area, precos, c.cordoalha, c.ancoragens))
+        from estructo.resumo_estrutural import total_de_enchimentos
+        saida.append(custo_html(c.concreto, c.forma, c.aco, area, precos, c.cordoalha, c.ancoragens,
+                                total_de_enchimentos(e)))
     return "".join(saida)

@@ -130,6 +130,9 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
         # P.14 (pedido de 13/11/2026 16h27): catálogo de enchimentos, distribuir na laje e inserir uma cubeta
         GrupoRibbon("Enchimentos", (_g("lajes.enchimentos", "Catálogo de enchimentos", "enchimentos",
                                        palavras=("cubeta", "fôrma", "EPS", "lajota", "nervurada", "treliçada")),
+                                    # CT.1 (22/12/2026): treliças e vigotas metálicas do catálogo
+                                    _p("lajes.catalogo_vigotas", "Vigotas e treliças", "catalogo_vigotas",
+                                       palavras=("treliça", "TR08645", "vigota metálica", "catálogo")),
                                     _p("lajes.distribuir_nervuras", "Distribuir enchimentos", "distribuir_nervuras",
                                        palavras=("distribuir formas", "cubetas", "nervurada", "treliçada")),
                                     _p("lajes.inserir_cubeta", "Inserir cubeta", "cubeta",

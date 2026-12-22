@@ -279,12 +279,23 @@ _TROCA_SEPARADORES = str.maketrans({",": ".", ".": ","})
 
 def _fmt_lista(vs: list[float], casas: int = 2) -> list[str]:
     """VE.18 (21/12/2026): `_fmt` de muitos valores, com as mesmas contas (round do Python, o zero sem sinal) e o
-    formato de `un.formatar_numero` (vírgula decimal, ponto de milhar) trocando os separadores numa passada só."""
-    saida = []
-    for v in vs:
-        v = round(v, casas)
-        saida.append(f"{(v + 0.0 if v != 0 else 0.0):,.{casas}f}".translate(_TROCA_SEPARADORES))
+    formato de `un.formatar_numero` (vírgula decimal, ponto de milhar). VE.26 (22/12/2026): abaixo de 999 (sem ponto de
+    milhar), todos num `%` só, que arredonda como o `round` do Python (o decimal exato); os demais, um a um."""
+    if not vs:
+        return []
+    zero = f"{0.0:.{casas}f}"
+    juntos = ((f"%.{casas}f\n" * len(vs)) % tuple(vs)).replace(f"-{zero}\n", f"{zero}\n").replace(".", ",")
+    saida = juntos.split("\n")
+    saida.pop()
+    for i, v in enumerate(vs):
+        if not -999.0 < v < 999.0:                 # (NaN e infinitos também)
+            saida[i] = _fmt_separado(v, casas)
     return saida
+
+
+def _fmt_separado(v: float, casas: int) -> str:
+    v = round(v, casas)
+    return f"{(v + 0.0 if v != 0 else 0.0):,.{casas}f}".translate(_TROCA_SEPARADORES)
 
 
 def tabela_de_cores(legenda: ve.LegendaTQS, lo: float, hi: float):
@@ -374,6 +385,16 @@ def _vtk_celulas(tamanhos, conectividade):
     return cel
 
 
+def _perto_da_origem(pontos) -> bool:
+    """VE.25 (22/12/2026): se as coordenadas são pequenas perante o tamanho do desenho (até 100 ×). Aí os float32 vão à
+    placa como estão; longe da origem (coordenadas UTM, por exemplo), a conta da placa perderia casas e o VTK continua
+    a deslocar e escalar os pontos antes de enviar."""
+    if not len(pontos):
+        return False
+    menor, maior = pontos.min(axis=0), pontos.max(axis=0)
+    return bool(max(abs(menor).max(), abs(maior).max()) <= 100.0 * (maior - menor).max())       # NaN: False
+
+
 _ESTRUTURAS_DIAGRAMAS: dict = {}           # VE.9: id(m) → (ref fraca a m, deformada, lajes, estrutura)
 
 
@@ -392,7 +413,7 @@ def _estrutura_dos_diagramas(m_b, o_b, laje_b, base, deformada: bool, guardar: b
             return g[2]
     n_est = int(m_b.sum())
     n_d = len(m_b)
-    geo: dict = {}
+    geo: dict = {"perto_da_origem": _perto_da_origem(base)}
     if deformada:
         topo_idx = np.arange(n_est)
         geo.update(topo_idx=topo_idx, p_laje=np.zeros(n_est, dtype=bool))
@@ -468,6 +489,7 @@ class _DiagsSobDemanda:
 
 
 _NUCLEO_HACHURAS: list = []
+_NUCLEO_VE26: list = []
 
 
 def _nucleo_hachuras():
@@ -476,6 +498,15 @@ def _nucleo_hachuras():
         from estructo.geometria import nucleo
         _NUCLEO_HACHURAS.append(getattr(nucleo.modulo(), "hachuras", None))
     return _NUCLEO_HACHURAS[0]
+
+
+def _nucleo_ve26() -> tuple:
+    """VE.26: (`pontos_diagrama`, `extremos_barras`) do núcleo compilado; None no lugar da que faltar."""
+    if not _NUCLEO_VE26:
+        from estructo.geometria import nucleo
+        m = nucleo.modulo()
+        _NUCLEO_VE26.append((getattr(m, "pontos_diagrama", None), getattr(m, "extremos_barras", None)))
+    return _NUCLEO_VE26[0]
 
 
 def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valores: str = "extremos",
@@ -556,7 +587,17 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         vals_np = np.asarray([apresentar_(v, cena.grandeza)[0] for v in bruto_np.tolist()], dtype=np.float64)
     # a linha do diagrama (`Diagrama3D.desenho`): base + valor·escala·direção, ou base + escala·deslocado
     desenho_np = np.empty((n_est, 3), dtype=np.float64)
-    if not com_desl.any() and dire_todas is not None:
+    p_pronto = None
+    rs_pontos, rs_extremos = _nucleo_ve26()
+    if rs_pontos is not None and not deformada and dire_todas is not None and not com_desl.any():
+        # VE.26: as mesmas contas do ramo abaixo e a linha do diagrama já no molde das faixas, numa passada
+        # (tests/test_ve26_troca_paralela.py)
+        geo = _estrutura_dos_diagramas(m_b, o_b, vet["laje"], base, deformada, True)
+        p_pronto = np.empty_like(geo["p_molde"])
+        rs_pontos(*(np.ascontiguousarray(q, dtype=np.float64) for q in (base, vet["valor"])), float(escala),
+                  np.ascontiguousarray(dire_todas, dtype=np.float64), geo["topo_idx"], geo["p_molde"], desenho_np,
+                  p_pronto)
+    elif not com_desl.any() and dire_todas is not None:
         # VE.12: nenhum ponto com deslocado (esforços): a mesma conta em todos, sem as cópias pela máscara
         desenho_np = base + (vet["valor"] * escala)[:, None] * dire_todas
     elif (~com_desl).any():
@@ -604,8 +645,10 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         p_laje = geo["p_laje"]
     else:
         # VE.18: o molde float32 com o eixo já posto recebe a linha do diagrama (a mesma conversão do `astype`)
-        p_xyz = geo["p_molde"].copy()
-        p_xyz[topo_idx] = desenho_np
+        p_xyz = p_pronto
+        if p_xyz is None:
+            p_xyz = geo["p_molde"].copy()
+            p_xyz[topo_idx] = desenho_np
         p_val = vals_np.take(geo["p_src"])
         p_laje = geo["p_laje"]
 
@@ -675,12 +718,16 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     if valores == "todos":
         marcas_de = [range(int(m)) for m in m_b]
     elif valores != "nenhum" and len(diags) and not np.isnan(vals_np).any():
-        idx = np.arange(n_est)
-        grande = np.int64(n_est + 1)
-        i_max = np.minimum.reduceat(np.where(vals_np == np.repeat(np.maximum.reduceat(vals_np, o_b), m_b), idx, grande),
-                                    o_b) - o_b
-        i_min = np.minimum.reduceat(np.where(vals_np == np.repeat(np.minimum.reduceat(vals_np, o_b), m_b), idx, grande),
-                                    o_b) - o_b
+        if rs_extremos is not None:                       # VE.26: o primeiro maior e o primeiro menor numa passada
+            i_max, i_min = np.empty(len(o_b), dtype=np.int64), np.empty(len(o_b), dtype=np.int64)
+            rs_extremos(np.ascontiguousarray(vals_np), o_b, i_max, i_min)
+        else:
+            idx = np.arange(n_est)
+            grande = np.int64(n_est + 1)
+            i_max = np.minimum.reduceat(np.where(vals_np == np.repeat(np.maximum.reduceat(vals_np, o_b), m_b), idx, grande),
+                                        o_b) - o_b
+            i_min = np.minimum.reduceat(np.where(vals_np == np.repeat(np.minimum.reduceat(vals_np, o_b), m_b), idx, grande),
+                                        o_b) - o_b
         minimo_b = np.where(laje_b, 0.30, 0.02) * vmax
         ok_max = np.abs(bruto_np[o_b + i_max]) >= minimo_b
         ok_min = np.abs(bruto_np[o_b + i_min]) >= minimo_b
@@ -770,6 +817,18 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         a.GetProperty().LightingOff()
         a.GetProperty().SetLineWidth(1.0)
         saida["hachura"] = [a]
+    if geo["perto_da_origem"]:
+        # VE.25: o VTK varria a faixa dos pontos e reescrevia cada um deles antes de mandar à placa, a cada combinação
+        for lista in saida.values():
+            for a in lista:
+                a.GetMapper().SetVBOShiftScaleMethod(vtkPolyDataMapper.DISABLE_SHIFT_SCALE)
+    if "eixo" in saida or "eixo_laje" in saida:
+        # VE.24 (22/12/2026): os limites da cena (planos de corte da câmera, a cada quadro) pela linha do diagrama e
+        # pelos eixos, que têm todos os pontos do cheio; as hachuras ficam entre eles. O VTK percorria as células de
+        # todas as camadas de novo a cada combinação (OBRA-7, 06-LAZER: 370 mil células; ~10 % da troca no notebook)
+        for chave in ("cheio", "hachura"):
+            for a in saida.get(chave, ()):
+                a.SetUseBounds(False)
     selecao = ator_selecao(cena, selecionadas)
     if selecao is not None:
         saida["selecao"] = [selecao]
@@ -1340,6 +1399,10 @@ class VistaEsforcos(VistaAnalitica3D):
         self.opcoes.molas_em_cubo = True          # apoios elásticos como cubos bege translúcidos (TQS)
         # «Modelo 3D» (pedido de 28/11/2026 10h19): a volumetria do edifício escura e quase transparente
         self.renderer.cor_transparente = COR_VOLUMETRIA_ESFORCOS
+        # VE.24: sem o descarte por ator fora da vista, que pede os limites de todos (também os do cheio e das
+        # hachuras) a cada quadro; cada camada dos diagramas é um ator só, do pavimento inteiro. Os sólidos do «Modelo
+        # 3D» fora da vista passam a ir à placa, que os recorta: a imagem é a mesma
+        self.renderer.ren.GetCullers().RemoveAllItems()
         self.renderer.cor_aresta_transparente = COR_ARESTA_VOLUMETRIA_ESFORCOS
         self.renderer.opacidade_aresta_transparente = OPACIDADE_ARESTA_VOLUMETRIA_ESFORCOS
 

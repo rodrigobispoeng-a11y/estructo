@@ -118,14 +118,51 @@ def test_media_com_o_piso_do_md_minimo():
     assert g.media == pytest.approx(5.3333, abs=1e-4) and g.m_max == 6.0 and g.faixas[0].m == 1.0
 
 
+def test_media_dentro_das_faixas_entre_capiteis_e_furos():
+    # D-2465, à mão: linhas a 0,35 m; capitel de 1,05 a 1,75 (linhas 3, 4 e 5). M̄ (%M1 = 0,80):
+    # antes (2, 4): maior(3,2; 3,0) = 3,2; capitel (9, 10, 9): maior(8,0; 28/3) = 9,333; depois (4, 2): 3,2
+    ms = [2.0, 4.0, 9.0, 10.0, 9.0, 4.0, 2.0]
+    g = fx.agrupar(_faixas(ms), 0.80, 0.30)
+    g.media_na_unica(((1.05, 1.75),))
+    assert g.unica and [round(m, 3) for _a, _b, m in g.divisoes] == [3.2, 9.333, 3.2]
+    assert g.md_zona_max == pytest.approx(28 / 3)
+    assert g.divisoes[1][:2] == pytest.approx((0.875, 1.925))
+    # sem furo nem capitel, a média da laje inteira (D-2463): maior(8,0; 40/7) = 8,0
+    g = fx.agrupar(_faixas(ms), 0.80, 0.30)
+    g.media_na_unica()
+    assert g.divisoes == [] and g.md_zona_max == pytest.approx(8.0)
+
+
+def test_linha_curta_do_capitel_fora_da_media():
+    # as linhas 9, 10 e 9 têm 5 m; a de m = 0 só existe no capitel (1,6 m): média 28/3, não 28/4
+    import dataclasses
+    fs = [dataclasses.replace(f, comprimento=5.0) for f in _faixas([2.0, 9.0, 10.0, 9.0, 2.0])]
+    fs.append(fx.Faixa("x", 0.875, 0.175, 0.0, comprimento=1.6))
+    g = fx.agrupar(fs, 0.80, 0.30)
+    g.media_na_unica(((0.70, 1.40),))
+    assert g.md_zona_max == pytest.approx(28 / 3)
+
+
+def test_retangulos_dos_capiteis():
+    from types import SimpleNamespace
+
+    from estructo.lajes import processamento as pl
+    laje = SimpleNamespace(espessura_capitel=0.26, capiteis_macica=[[(4.2, 4.2), (5.8, 4.2), (5.8, 5.8), (4.2, 5.8)]])
+    assert pl._retangulos_dos_capiteis(laje) == [(4.2, 4.2, 5.8, 5.8)]
+    laje.espessura_capitel = 0.0
+    assert pl._retangulos_dos_capiteis(laje) == []
+
+
 def test_criterios_ligados_por_padrao(lajes_padrao_tqs_d2463):
-    # Eng. Rodrigo, 22/12/2026 (cartão da D-2463): os três ligados e %M1 = 85 %
-    for chave in ("lajes_altura_util_camadas_tqs", "lajes_faixa_unica_media_tqs", "lajes_minima_md_min_tqs"):
+    # Eng. Rodrigo, 22/12/2026: os três ligados (cartão da D-2463); o piso ligado e %M1 = 80 % (cartão da D-2465)
+    for chave in ("lajes_altura_util_camadas_tqs", "lajes_faixa_unica_media_tqs", "lajes_minima_md_min_tqs",
+                  "lajes_faixas_media_md_min_tqs"):
         d = cr.POR_CHAVE[chave]
         assert d.tipo == "sim/não" and d.padrao is True
-    assert cr.POR_CHAVE["lajes_faixas_pm1"].padrao == pytest.approx(0.85)
+    assert cr.POR_CHAVE["lajes_faixas_pm1"].padrao == pytest.approx(0.80)
 
 
 def test_padrao_novo_chega_ao_valor_efetivo(lajes_padrao_tqs_d2463):
     assert cr.valor_efetivo("lajes_minima_md_min_tqs", [], "NBR 6118:2023").valor is True
-    assert cr.valor_efetivo("lajes_faixas_pm1", [], "NBR 6118:2023").valor == pytest.approx(0.85)
+    assert cr.valor_efetivo("lajes_faixas_media_md_min_tqs", [], "NBR 6118:2023").valor is True
+    assert cr.valor_efetivo("lajes_faixas_pm1", [], "NBR 6118:2023").valor == pytest.approx(0.80)

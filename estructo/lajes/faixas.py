@@ -32,6 +32,9 @@ class Faixa:
     barra_id: str = ""
     ponto: tuple = (0.0, 0.0)    # onde está o pico
     m_barra: float = 0.0         # kN·m da barra (m·b)
+    comprimento: float = 0.0     # m, soma das barras do alinhamento na laje (D-2465; 0: não informado)
+    torcao: float = 0.0          # kN·m, |Mxy| da grelha somado ao |M| da barra (Wood–Armer, D-2466); m = (|M| + |Mxy|)/b
+    base: float = 0.0            # m, o b que divide o momento quando não é a `largura` (o da seção da barra, D-2467)
 
 
 @dataclass
@@ -50,21 +53,44 @@ class Agrupamento:
     unica: bool = False                  # nenhuma faixa acima de Mlim: a laje inteira é uma faixa só (D-2463)
     piso: float = 0.0                    # kN·m/m, Md,mín que cada faixa tem na média (D-2464; 0: sem piso)
     media_na_zona_unica: bool = False    # D-2463 (`lajes_faixa_unica_media_tqs`): a faixa única com M̄, como o TQS
+    divisoes: list = field(default_factory=list)   # D-2465: (t0, t1, M̄) de cada faixa entre bordas de furos e capitéis
 
     @property
     def md_zona_max(self) -> float:
         """Md da zona do máximo: Mmáx; com `media_na_zona_unica` e a laje numa faixa só, M̄ (D-2463)."""
         if self.media_na_zona_unica and self.unica:
-            return min(self.m_barra_media, self.m_max)
+            m = max((md for _t0, _t1, md in self.divisoes), default=self.m_barra_media)
+            return min(m, self.m_max)
         return self.m_max
 
-    def media_na_unica(self) -> None:
+    def media_na_unica(self, trechos: tuple = ()) -> None:
         """D-2463 (VI.11e3c): como o TQS, com todas as faixas até Mlim a direção vira UMA faixa da laje inteira com
         Md = M̄ = maior(%M1·Mmáx; média ponderada) (faixas FAP do TQS nas lajes de canto da Cobertura da EST-OP-LAJES:
-        uma faixa de 485 cm com Mk = %M1·Mmáx, sem o pico)."""
+        uma faixa de 485 cm com Mk = %M1·Mmáx, sem o pico).
+
+        D-2465: `trechos` são os (t0, t1) transversais dos furos e dos capitéis. O TQS corta a laje em faixas nas bordas
+        deles e tira a média só dentro de cada uma; a armadura única da laje fica com o maior M̄ entre elas (senão a
+        média da laje inteira deixa a faixa dos pilares da laje lisa abaixo do necessário). As linhas curtas da malha
+        dividida, que só existem dentro do capitel, ficam fora da média (o momento positivo delas é nulo)."""
         self.media_na_zona_unica = True
-        if self.unica:
-            self.zona_max, self.demais = list(self.faixas), []
+        if not self.unica:
+            return
+        self.zona_max, self.demais = list(self.faixas), []
+        grupos: list = []
+        for f in self.faixas:
+            chave = tuple(a - 1e-6 <= f.coord <= b + 1e-6 for a, b in trechos)
+            if grupos and grupos[-1][0] == chave:
+                grupos[-1][1].append(f)
+            else:
+                grupos.append((chave, [f]))
+        self.divisoes = []
+        if len(grupos) > 1:
+            for _c, fs in grupos:
+                maior = max(f.comprimento for f in fs)
+                longas = [f for f in fs if f.comprimento >= 0.5 * maior or f.m >= max(v.m for v in fs) - 1e-12]
+                g = agrupar(longas, self.pm1, self.pm2, self.regra_demais, self.piso)
+                self.divisoes.append((fs[0].coord - fs[0].largura / 2, fs[-1].coord + fs[-1].largura / 2,
+                                      g.m_barra_media if g.unica else g.m_max))
 
     @property
     def md_demais(self) -> float:

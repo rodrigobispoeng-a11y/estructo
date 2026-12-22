@@ -33,6 +33,8 @@ class Faixa:
     ponto: tuple = (0.0, 0.0)    # onde está o pico
     m_barra: float = 0.0         # kN·m da barra (m·b)
     comprimento: float = 0.0     # m, soma das barras do alinhamento na laje (D-2465; 0: não informado)
+    torcao: float = 0.0          # kN·m, |Mxy| da grelha somado ao |M| da barra (Wood–Armer, D-2466); m = (|M| + |Mxy|)/b
+    base: float = 0.0            # m, o b que divide o momento quando não é a `largura` (o da seção da barra, D-2467)
 
 
 @dataclass

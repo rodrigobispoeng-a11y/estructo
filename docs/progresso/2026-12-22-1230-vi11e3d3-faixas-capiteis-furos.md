@@ -5,4 +5,5 @@
 - L2 da Cobertura conferida: camada + reforço do furo cobrem as faixas do TQS.
 - Testes com conta à mão em `tests/test_lajes_faixas_tqs_d2463.py`; roteiros `camadas_lajes_tqs.py` (divisões e reforço dos
   furos) e `render_dxf_lado_a_lado.py` (dois DXF quaisquer).
-- Pendências: ok visual da planta do Tipo e %M1 de volta a 80 %; negativos do Tipo (−10 % em X e −16 % em Y).
+- Eng. Rodrigo aprovou a planta do Tipo e voltou o %M1 a 80 % com o piso ligado por padrão (cartão, 22/12 12h27 UTC).
+- Pendências: negativos do Tipo (−10 % em X e −16 % em Y).

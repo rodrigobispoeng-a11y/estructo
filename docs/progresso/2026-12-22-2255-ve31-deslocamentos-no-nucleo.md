@@ -15,9 +15,12 @@ atores contra o caminho em numpy; 69 combinações, envoltórias e casos da OBRA
 
 | Pavimento | Grandeza | Rótulos do VTK | VE.29 e VE.30 | VE.31 |
 |---|---|---|---|---|
-| 06-LAZER | My | 61 | 42 | igual ao anterior |
-| 04-TÉRREO | My | 45 | 30 | igual ao anterior |
+| 06-LAZER | My | 61 a 74 | 42 | 49 |
+| 04-TÉRREO | My | 45 a 55 | 30 | 35 |
 | 06-LAZER | D | 77 | 59 | 38 |
 | 04-TÉRREO | D | 46 | 34 | 28 |
+
+O VE.31 não mexe em My: a diferença entre as duas rodadas é a carga do computador (a coluna dos rótulos do VTK, medida junto,
+sobe na mesma proporção). A 06-LAZER em My fica no limite da meta quando o computador está ocupado (máximo de 61 ms).
 
 **Pendências.** Nenhuma na meta de 50 ms. A legenda de cores custa ~3 a 5 ms do 1º quadro, se um dia for preciso.

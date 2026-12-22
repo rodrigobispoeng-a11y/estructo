@@ -45,7 +45,8 @@ from typing import Any
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos
 from estructo.modelo.casos_carga import caso_da_carga, padrao
-from estructo.modelo.elementos import (APOIOS_PILAR, NATUREZAS_CARGA, TRABALHO_VIGA, carga_linear_da_viga,
+from estructo.modelo.elementos import (APOIOS_PILAR, NATUREZAS_CARGA, PROTENSAO_VIGA, TRABALHO_VIGA,
+                                         carga_linear_da_viga,
                                          tem_desnivel_por_trecho)
 from estructo.unidades import KN_POR_TF
 from estructo.tqs.ldf import chave_vazio
@@ -210,6 +211,9 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=Non
                       **({"divisor_flexao": v.divisor_flexao} if v.divisor_flexao else {}),
                       **({"compat": True} if v.detalhar == "Como viga de compatibilização" else {}),
                       # D-1624: viga de transição (`BeamBond.transferGirder`), pela regra do Estructo
+                      # VI.11b2: `BeamDetailing.prestressed` e a interface com o V-PRO
+                      **({"protendida": True}
+                         if getattr(v, "protensao", PROTENSAO_VIGA[0]) != PROTENSAO_VIGA[0] else {}),
                       **({"transicao": t} if (t := _transicao_tqs(v, transicao)) else {}),
                       # J.2c: vigas em que esta se apoia, escolhidas pelo usuário (cruzamentos no TQS, D-990)
                       "apoios": [nome_viga[i] for i in getattr(v, "apoios", ()) if i in nome_viga],

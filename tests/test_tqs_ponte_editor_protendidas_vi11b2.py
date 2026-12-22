@@ -76,3 +76,18 @@ def test_toda_opcao_do_modelo_tem_botao_no_editor():
     for campo, opcoes in (("borda_esquerda", pl.BORDAS), ("alinhamento", pl.ALINHAMENTOS),
                           ("ancoragem", pl.ANCORAGENS)):
         assert all((campo, o) in ep.BOTOES_RPU for o in opcoes)
+
+
+def test_v6_e_v7_da_cobertura_vao_marcadas_para_o_vpro():
+    from types import SimpleNamespace
+
+    from estructo.tqs import ida
+    from tools.obra_padrao_prot_tqs import projeto_protendidas
+    projeto = projeto_protendidas(5)
+    m = _montar()
+    ops, _ = m.plano(ida.pacote(projeto.edificios[0], projeto))
+    assert [(op[1], op[2]) for op in ops if op[0] == "viga_protendida"] == [("Cobertura", "V6"), ("Cobertura", "V7")]
+    viga = SimpleNamespace(beamDetailing=SimpleNamespace(prestressed=0, vproInterface=0))
+    montador = m.Montador(None, None)
+    montador._viga_protendida(viga, ("viga_protendida", "Cobertura", "V6"))
+    assert (viga.beamDetailing.prestressed, viga.beamDetailing.vproInterface) == (1, 1)

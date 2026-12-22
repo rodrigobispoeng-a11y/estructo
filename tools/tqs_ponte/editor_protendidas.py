@@ -344,6 +344,8 @@ class EditorProtendidas:
         def sim(d: Dialogo) -> None:
             texto = " | ".join(t for _h, _n, k, t, _m in d.controles() if k == "Static" and t.strip())
             print(f"  {ident}: {texto[:160]!r}")
+            if any(t == "Gravar relatório geral" and m for _h, _n, _k, t, m in d.controles()):
+                d.clicar("Gravar relatório geral")             # ligado, abre um editor de texto por comando
             try:
                 d.clicar("Sim")
             except LookupError:

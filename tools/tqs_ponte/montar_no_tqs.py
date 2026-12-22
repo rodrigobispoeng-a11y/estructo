@@ -679,6 +679,8 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                 # PB.8b (D-1252): «TOR»/«FLE»/«COMPAT» do LDF; também logo depois da viga (último objeto criado)
                 ops.append(("viga_inercia", p["nome"], v["nome"], v.get("divisor_torcao"), v.get("divisor_flexao"),
                             bool(v.get("compat"))))
+            if v.get("protendida"):
+                ops.append(("viga_protendida", p["nome"], v["nome"]))
             if v.get("transicao"):
                 # D-1624: «Considerar como viga de transição» (BeamBond.transferGirder 1 sim, 2 não), no último objeto
                 ops.append(("viga_transicao", p["nome"], v["nome"], int(v["transicao"])))
@@ -1018,6 +1020,8 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
         elif tipo == "viga_articulacoes":
             linhas.append(f"  {op[1]}: viga {op[2]}, articulação em trecho em " + "; ".join(
                 f"s = {a[0]:g} cm ({a[1]}) " + "/".join(f"{f:g}" for f in a[2:]) for a in op[4]))
+        elif tipo == "viga_protendida":
+            linhas.append(f"  {op[1]}: viga {op[2]} protendida, com interface com o V-PRO")
         elif tipo == "viga_transicao":
             linhas.append(f"  {op[1]}: viga {op[2]} de transição: {'sim' if op[3] == 1 else 'não'}")
         elif tipo == "viga_rampa":
@@ -1817,6 +1821,13 @@ class Montador:
         except Exception as erro:                            # noqa: BLE001 — a rodada mostra o que o pacote aceita
             self.log(f"{pl}: AVISO viga {nome} sem inércia/compatibilização ({erro}); ajuste à mão")
 
+    def _viga_protendida(self, viga, op: tuple) -> None:
+        """VI.11b2: `Beam.beamDetailing.prestressed` e `.vproInterface` (0/1): a viga sai para o V-PRO."""
+        det = viga.beamDetailing
+        det.prestressed = 1
+        det.vproInterface = 1
+        self.log(f"{op[1]}: {op[2]} protendida ({det.prestressed}), interface com o V-PRO ({det.vproInterface})")
+
     def _viga_transicao(self, viga, op: tuple) -> None:
         """D-1624: «Considerar como viga de transição» (`Beam.beamBond.transferGirder` do tqs-3.0.23: 0 pela geometria,
         1 sim, 2 não)."""
@@ -2087,6 +2098,8 @@ class Montador:
                 self._pilar_base(pilares[op[1]][0], op)
             elif tipo == "viga_inercia":
                 self._viga_inercia(ultimo, op)
+            elif tipo == "viga_protendida":
+                self._viga_protendida(ultimo, op)
             elif tipo == "viga_transicao":
                 self._viga_transicao(ultimo, op)
             elif tipo == "carga_area":

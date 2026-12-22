@@ -70,12 +70,14 @@ def test_capitel_da_macica_volta_do_ldf():
 #   2 × (1,60² − 0,40²) × 0,10 × 25 = 12,000 kN.
 
 
-def _grelha_tipo():
+def _grelha_tipo(**criterios):
     from PySide6.QtWidgets import QApplication
     QApplication.instance() or QApplication([])
+    from estructo.modelo import Criterio
     from estructo.vigas import processamento as vp
     proj = projeto_lajes()
     ed = proj.edificios[0]
+    proj.criterios += [Criterio(k, v, "edifício", ed.id) for k, v in criterios.items()]
     pav = next(p for p in ed.pavimentos if p.nome == "Tipo")
     return proj, ed, pav, vp.grelha_carregada(proj, ed, pav.id)
 
@@ -89,6 +91,15 @@ def test_capitel_da_macica_na_grelha_como_o_tqs():
     secoes = {s.id: dict(s.dimensoes) for s in snap.secoes}
     ys = sorted({round(n.y, 4) for n in snap.nos if abs(n.x - 4.55) < 1e-6 and 4.0 < n.y < 6.4})
     assert ys == [4.2, 4.375, 4.55, 4.725, 4.9, 5.075, 5.25, 5.425, 5.6, 5.775, 5.95, 6.3]
+    # D-2461 (VI.11e3): o capitel do P7 está na mesma faixa do P6 e também tem a malha dividida nas duas direções:
+    # as linhas y = 4,375 … 5,775 têm barras de x = 4,2 a 5,8 e de x = 9,2 a 10,8, e só aí. Oráculo: FOR0005M.GRE do
+    # Tipo do EST-OP-LAJES (TQS V25, 21/12/2026), barras da laje em y = 4,375
+    em_x = sorted((round(min(nos[b.no_i].x, nos[b.no_j].x), 4), round(max(nos[b.no_i].x, nos[b.no_j].x), 4))
+                  for b in snap.barras if b.tipo == "grelha_laje"
+                  and abs(nos[b.no_i].y - 4.375) < 1e-6 and abs(nos[b.no_j].y - 4.375) < 1e-6)
+    assert (em_x[0][0], em_x[-1][1]) == (4.2, 10.8)
+    assert all(4.2 - 1e-6 <= a and c <= 5.8 + 1e-6 or 9.2 - 1e-6 <= a and c <= 10.8 + 1e-6 for a, c in em_x)
+    assert any(a >= 9.2 - 1e-6 for a, _c in em_x)
     dentro, fora = set(), set()
     for b in snap.barras:
         if b.tipo != "grelha_laje":
@@ -110,3 +121,45 @@ def test_capitel_da_macica_na_grelha_como_o_tqs():
         2 * (1.6 ** 2 - 0.4 ** 2) * 0.10 * 25.0, rel=1e-6)
     ids = {c.id for c in snap.cargas}
     assert extra and all(c.id in ids for c in extra)
+
+
+def _trechos(snap, nos, eixo: int, valor: float, lo: float, hi: float) -> list[tuple[float, float]]:
+    """Barras de laje sobre a reta eixo = valor (0: x, 1: y), com a outra coordenada em [lo, hi], como (início, fim)."""
+    o = 1 - eixo
+    saida = []
+    for b in snap.barras:
+        a, c = nos[b.no_i], nos[b.no_j]
+        pa, pc = (a.x, a.y), (c.x, c.y)
+        if b.tipo == "grelha_laje" and abs(pa[eixo] - valor) < 1e-6 and abs(pc[eixo] - valor) < 1e-6 and \
+                lo - 1e-6 <= min(pa[o], pc[o]) and max(pa[o], pc[o]) <= hi + 1e-6:
+            saida.append((round(min(pa[o], pc[o]), 4), round(max(pa[o], pc[o]), 4)))
+    return sorted(saida)
+
+
+def test_capitel_da_macica_guarda_o_no_a_5_cm_da_face_do_pilar():
+    """D-2461 (VI.11e3): dentro do capitel da maciça, o cruzamento a 5 cm além da face do pilar sem viga tem nó (como o
+    da nervurada, D-2420). Oráculo: FOR0005M.GRE do Tipo do EST-OP-LAJES (TQS V25, 21/12/2026), barras da linha
+    y = 5,25 (face de cima do P7 em 5,20) de x = 9,45 a 10,5, e as da linha x = 10,15 de y = 5,20 a 5,425."""
+    _proj, _ed, _pav, snap = _grelha_tipo()
+    nos = {n.id: n for n in snap.nos}
+    assert _trechos(snap, nos, 1, 5.25, 9.45, 10.5) == [(9.45, 9.625), (9.625, 9.8), (9.8, 9.975), (9.975, 10.15),
+                                                        (10.15, 10.325), (10.325, 10.5)]
+    assert _trechos(snap, nos, 0, 10.15, 5.2, 5.425) == [(5.2, 5.21), (5.21, 5.25), (5.25, 5.425)]
+    # o mesmo na face da direita do P6 (x = 5,25)
+    assert _trechos(snap, nos, 0, 5.25, 4.55, 5.6) == [(4.55, 4.725), (4.725, 4.9), (4.9, 5.075), (5.075, 5.25),
+                                                       (5.25, 5.425), (5.425, 5.6)]
+
+
+def test_macica_sem_barra_sobre_a_borda_do_furo():
+    """D-2461 (VI.11e3): na maciça, a linha da malha que corre sobre a borda de um furo não tem barra ao longo dele.
+    Oráculo: FOR0005M.GRE do Tipo do EST-OP-LAJES (TQS V25, 21/12/2026), shaft x 7,00–8,00 × y 7,00–8,50: a linha
+    x = 7,00 só tem as barras de 6,65 a 7,00 e de 8,50 a 8,75; a y = 7,00, de 6,65 a 7,00 e de 8,00 a 8,40. O critério
+    nasce desligado (com ele 0, a linha de bordo do furo fica, como antes)."""
+    _proj, _ed, _pav, snap = _grelha_tipo()
+    nos = {n.id: n for n in snap.nos}
+    assert _trechos(snap, nos, 0, 7.0, 6.65, 8.75) == [(6.65, 7.0), (7.0, 7.35), (7.35, 7.7), (7.7, 8.05), (8.05, 8.4),
+                                                       (8.4, 8.75)]
+    _proj, _ed, _pav, snap = _grelha_tipo(grelha_furo_sem_linha_na_borda=1.0)
+    nos = {n.id: n for n in snap.nos}
+    assert _trechos(snap, nos, 0, 7.0, 6.65, 8.75) == [(6.65, 7.0), (8.5, 8.75)]
+    assert _trechos(snap, nos, 1, 7.0, 6.65, 8.4) == [(6.65, 7.0), (8.0, 8.05), (8.05, 8.4)]

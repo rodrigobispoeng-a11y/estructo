@@ -158,6 +158,12 @@ class Grelha:
         return sum(r[3 * self.ix[no]] for no in self.rest
                    if x0 <= self.nos[no][0] <= x1 and y0 <= self.nos[no][1] <= y1)
 
+    def momentos_na_caixa(self, u, x0, x1, y0, y1) -> tuple[float, float]:
+        """Soma dos momentos de reação (θx, θy; tf·m) dos apoios dentro da caixa, sem transporte (VI.11e3)."""
+        r = self._kb @ u - self._f
+        dentro = [no for no in self.rest if x0 <= self.nos[no][0] <= x1 and y0 <= self.nos[no][1] <= y1]
+        return sum(r[3 * self.ix[no] + 1] for no in dentro), sum(r[3 * self.ix[no] + 2] for no in dentro)
+
     def forcas(self, u, bid, q=0.0):
         """[Fz_i, T_i, M_i, Fz_f, T_f, M_f] da barra nos eixos locais (tf, tf·m)."""
         ni, nf, m, s = self.bars[bid]
@@ -242,7 +248,9 @@ def main() -> None:
             c, ini, fim = (float(x) for x in resto.split(":"))
             print(f"  laje → linha {lin}: {g.carga_na_linha(u, cargas, eixo, c, ini, fim):.4f} tf")
         for cx in a.caixa:
-            print(f"  reações na caixa {cx}: {g.reacao_na_caixa(u, *(float(v) for v in cx.split(':'))):.4f} tf")
+            cxs = [float(v) for v in cx.split(":")]
+            mx, my = g.momentos_na_caixa(u, *cxs)
+            print(f"  reações na caixa {cx}: {g.reacao_na_caixa(u, *cxs):.4f} tf; momentos θx {mx:.4f}, θy {my:.4f} tf·m")
 
 
 if __name__ == "__main__":

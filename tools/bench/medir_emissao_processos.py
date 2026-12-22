@@ -100,7 +100,9 @@ if __name__ == "__main__":
         from estructo.desenho import emitir as _e; _e._Paralelo.pegar = lambda self, c: None
     if os.environ.get("PROC"):
         j._processos_da_emissao = lambda: int(os.environ["PROC"])
-    ids = [f.id for f in ed.folhas]
+    # SEM_PERSP=1: sem as folhas de perspectiva (o render delas esconde o resto na medida)
+    ids = [f.id for f in ed.folhas
+           if not (os.environ.get("SEM_PERSP") and "erspect" in f"{f.conteudo}{f.titulo}")]
     tt = {}
     def cron(mod, nome, rot=None):
         f = getattr(mod, nome)

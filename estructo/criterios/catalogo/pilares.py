@@ -135,13 +135,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("escritório", "edifício"), ("dimensionamento de pilares",), tipo="escolha",
                       opcoes=("Método geral", "Curvatura aproximada (λ ≤ 90)")),
     # PG.19 (29/11/2026, opção do estudo rápido): a envoltória mínima de 1ª ordem (11.3.3.4.3) do pilar retangular
-    # verificada nos 8 vértices do octógono circunscrito à elipse, em vez de 24 pontos sobre ela (D-982)
+    # verificada nos 8 vértices do octógono circunscrito à elipse, em vez de 24 pontos sobre ela (D-982). D-2448
+    # (22/12/2026): o padrão são os 8 pontos SOBRE a elipse, a cada 45°, como o TQS Pilar (PARTEPL.LST)
     DefinicaoCriterio("pilares_envoltoria_minima_pontos",
                       "Pilares retangulares: pontos da envoltória mínima", "Pilares: armadura longitudinal",
-                      "Octógono circunscrito (8 pontos)", 0.0, 0.0, "adimensional",
-                      "11.3.3.4.3; octógono circunscrito (8 pontos, mais rápido, a favor da segurança): D-982",
+                      "Elipse com 8 pontos", 0.0, 0.0, "adimensional",
+                      "11.3.3.4.3; 8 pontos sobre a elipse, a cada 45°: D-2448; octógono circunscrito (8 pontos, momentos "
+                      "até 8,2 % maiores, a favor da segurança): D-982",
                       ("escritório", "edifício"), ("dimensionamento de pilares",), tipo="escolha",
-                      opcoes=("Elipse com 24 pontos", "Octógono circunscrito (8 pontos)")),
+                      opcoes=("Elipse com 24 pontos", "Elipse com 8 pontos", "Octógono circunscrito (8 pontos)")),
     DefinicaoCriterio("pilares_selecao_bitolas_lances",
                       "Pilares: seleção das bitolas entre lances",
                       "Pilares: armadura longitudinal", "Por lance", 0.0, 0.0, "adimensional",

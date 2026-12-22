@@ -92,6 +92,30 @@ def corte(projeto, edificio, pavimento_id: str | None, escala: int | None = None
                                   como_entrega=bool(pavimento_id)), 1000.0)
 
 
+def do_gerar(projeto, edificio, tabela=None, pasta_fontes="", fonte=""):
+    """GD.23: (planta, corte) do «Gerar detalhamento» (`gerar_folhas.gerar`) num processo de trabalho, como os da
+    janela; `tabela`: a tabela de camadas das fôrmas das Configurações; `pasta_fontes`: as fontes do usuário, que a
+    janela registra ao abrir; `fonte`: a do aplicativo (`QFont.toString`), com que o corte mede os textos."""
+    from estructo.desenho import planta_folha as plf
+    app = _aplicacao()
+    if pasta_fontes:
+        from estructo_ui.tema.qt import registrar_fontes
+        registrar_fontes(pasta_fontes)
+    if fonte and app.font().toString() != fonte:
+        from PySide6.QtGui import QFont
+        do_app = QFont()
+        do_app.fromString(fonte)
+        app.setFont(do_app)
+
+    def da_planta(pavimento_id, escala=None, locacao=""):
+        return planta(projeto, edificio, pavimento_id, escala, locacao, tabela)
+    da_planta.marca = lambda: plf.entrada_do_modelo(projeto, edificio, tabela)
+
+    def do_corte(pavimento_id, escala=None):
+        return corte(projeto, edificio, pavimento_id, escala)
+    return da_planta, do_corte
+
+
 def refeito(projeto, edificio, folha, vista, doc, tabela=None):
     """O desenho do documento `doc` da `vista` da `folha` refeito pelo modelo atual (o que o refazer das folhas faz
     antes de emitir): as notas do template, a planta ou o corte; None se o documento não é refeito. ValueError ou

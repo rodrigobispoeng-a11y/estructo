@@ -40,6 +40,7 @@ class Faixa:
     direcao: str = ""          # das barras (posições iguais em direções diferentes dividem a marca)
     chave: str = ""            # a faixa de esforços de origem: "x"/"y" (positivos) ou o lado (negativos; fatia 4)
     parcial: bool = False      # L.7c1 (D-1031): distribuída só de `inicio` a `fim`, não de face a face
+    regiao: tuple = ()         # D-2468: (t0, t1) da faixa de esforços na outra direção, quando não é de face a face
     obliqua: bool = False      # TR.2b (D-1397): barra perpendicular a um lado inclinado (eixo e distribuição girados)
 
 
@@ -405,7 +406,7 @@ def _faixa_na_regiao(painel, direcao: str, s: float, a: float, b: float, t0: flo
 
     meio = 0.5 * (t0 + t1)
     return Faixa([pt(a, meio), pt(b, meio)], pt(0.5 * (a + b), c0), pt(0.5 * (a + b), max(c1, c0)), n, lado,
-                 direcao, chave)
+                 direcao, chave, regiao=() if t0 <= f0 + 1e-6 and t1 >= f1 - 1e-6 else (t0, t1))
 
 
 def armar_pelas_faixas(lp, regioes) -> list:
@@ -416,11 +417,11 @@ def armar_pelas_faixas(lp, regioes) -> list:
     - positivo: a mesma barra de apoio a apoio quando a faixa cobre o vão; encurtada pelo grip, reta de a0 a a1;
     - negativo de borda: a ponta na viga fica; a da laje vai até o fim da faixa (comprimento do usuário, sem o
       submúltiplo);
-    - negativo de continuidade: reta de a0 a a1, com as dobras de antes.
+    - negativo de continuidade: reta de a0 a a1, com as dobras de antes; nas faixas automáticas (D-2468), a barra de antes.
     Devolve os avisos. As marcas são refeitas (posições iguais dividem a marca)."""
     arm, pa = lp.armacao, lp.painel
     avisos = []
-    chaves = {r.chave for r in regioes if r.laje_id == lp.laje_id and (r.editada or r.zona == "demais")}
+    chaves = {r.chave for r in regioes if r.laje_id == lp.laje_id and (r.editada or r.separada)}
     for chave in sorted(chaves):
         modelos = [(p, f) for p in arm.posicoes for f in p.faixas if f.chave == chave]
         if not modelos:
@@ -443,6 +444,8 @@ def armar_pelas_faixas(lp, regioes) -> list:
                 fa, fb = pa.faces(pos0.direcao)
                 if a0 > fa + 0.02 or a1 < fb - 0.02:          # encurtada pelo grip: reta, sem dobras
                     a, b, trechos = a0, a1, [0, _cm(a1 - a0), 0]
+            elif pos0.papel == dm.NEGATIVA_CONTINUIDADE and not r.editada:
+                pass                                           # D-2468: a barra do apoio, só repartida na largura
             elif pos0.papel == dm.NEGATIVA_CONTINUIDADE:
                 a, b = a0, a1
                 trechos = [trechos[0], _cm(b - a), trechos[2]]

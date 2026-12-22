@@ -130,12 +130,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "armadura mínima da obra-padrão e da geometria especial (D-2495)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # VI.11c3d (22/12/2026, D-2490): no negativo, as barras pela primeira linha da tabela do TQS que cobre a As
-    # calculada com o CG dela mesma (sem o laço do d′ da D-2311)
+    # calculada; D-2563: com o CG do arranjo da passada anterior, só avançando na tabela (não o laço da D-2311)
     DefinicaoCriterio("vigas_d_escolha_direta", "Vigas do edifício: barras do negativo pela primeira linha da tabela "
-                      "de arranjos que cobre a As calculada com o CG dela mesma (sim, como o CAD/Vigas do TQS; não, o d′ "
+                      "de arranjos que cobre a As, com o CG do arranjo anterior, só avançando (sim, como o CAD/Vigas do TQS; não, o d′ "
                       "refeito até parar)", "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
                       "RELGER do TQS V26 da obra-padrão e da geometria especial: Tipo V8 no P9 com 3 ø16 (CG 5,5) para "
-                      "6,23, não 2 ø20 (uma barra por camada, CG 6,5) (D-2490)",
+                      "6,23, não 2 ø20 (uma barra por camada, CG 6,5) (D-2490, D-2563)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # VI.11d2h (22/12/2026, D-2443): na armadura dupla com o d′ do arranjo, a comprimida no d′ fixo da face oposta
     DefinicaoCriterio("vigas_d_comprimida_fixa", "Vigas do edifício: na armadura dupla, a armadura comprimida no d′ "
@@ -441,6 +441,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "pontos refeitas a 0,01 tf (D-2496)",
                       ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
                       tipo="sim/não"),
+    # VI.11d3c9 (22/12/2026, D-2454): altura útil do cortante pelo yg de cada faixa, como o RELDTVeT do TQS
+    DefinicaoCriterio("vigas_cortante_yg_tqs",
+                      "Vigas do edifício: altura útil do cortante pelo centro das barras que os momentos de cada terço do "
+                      "vão pedem (sim, como o CAD/Vigas do TQS; não, a mesma altura útil no vão inteiro)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "RELDTVeT do TQS V26 em vigas isoladas: 12 seções, fck 25 a 40 e cobrimento de 2,5 a 4 cm; regressão "
+                      "a 0,02 cm, de b = 14 cm em diante (D-2454)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
     # VI.11c3e (22/12/2026, D-2492): Md positivo do vão lido nos 13 pontos, como o «M.[+] Max» do RELGER do TQS
     DefinicaoCriterio("vigas_positivo_pontos_leitura",
                       "Vigas: flexão: pontos por vão, entre os eixos dos apoios, em que se lê o maior Md positivo (0 usa "
@@ -725,6 +734,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_d_estribo_s_minimo": ("Vigas",),
     "vigas_cortante_vao_efetivo": ("Vigas",),
     "vigas_cortante_eixo_apoio_tqs": ("Vigas",),
+    "vigas_cortante_yg_tqs": ("Vigas",),
     "vigas_negativo_por_lado": ("Vigas",),
     "vigas_negativo_ponto_l12": ("Vigas",),
     "vigas_negativo_desprezivel_apoio_viga": ("Vigas",),

@@ -54,35 +54,55 @@ def e_tabela(doc) -> bool:
     return e_desenho_da_tela(doc) and doc.tipo == TIPO_TABELA
 
 
+class PlantaSemTabela:
+    """GD.19 (22/12/2026): a planta da tela sem as entidades da tabela de consumo, só para ler e gravar: o mesmo
+    documento, sem copiá-lo. Antes a planta inteira era gravada e lida de volta duas vezes (~1/6 do «Gerar
+    detalhamento» da OBRA-3) só para apagar a tabela de uma cópia e a planta da outra. O `dxf` não pode mudar até a gravação, nem ser gravado por duas
+    linhas ao mesmo tempo."""
+
+    def __init__(self, dxf, fora) -> None:
+        self._dxf, ids = dxf, {id(e) for e in fora}
+        self._ficam = [e for e in dxf.modelspace() if id(e) not in ids]
+
+    @property
+    def header(self):
+        return self._dxf.header
+
+    def modelspace(self):
+        from ezdxf.query import EntityQuery
+        return EntityQuery(self._ficam)
+
+    def write(self, fluxo) -> None:
+        _gravar_so(self._dxf, self._ficam, fluxo)
+
+
+def _gravar_so(dxf, entidades, fluxo) -> None:
+    """O DXF gravado no `fluxo` só com as `entidades` no espaço do modelo; o documento volta como estava."""
+    espaco = dxf.modelspace().entity_space
+    todas = espaco.entities
+    espaco.entities = list(entidades)
+    try:
+        dxf.write(fluxo)
+    finally:
+        espaco.entities = todas
+
+
 def separar_tabela(dxf):
     """Pedido do Eng. Rodrigo (07/12/2026 12h53 Cuiabá: «deixe a tabela de quantitativos alinhada sobre o carimbo»):
     a planta da tela traz a tabela de consumo à direita do desenho; na folha ela vira um desenho à parte. Devolve
-    (planta sem a tabela, tabela) em documentos novos; sem tabela (ou só tabela), (o mesmo `dxf`, None)."""
+    (planta sem a tabela, para ler e gravar; tabela, num documento novo); sem tabela (ou só tabela), (o mesmo `dxf`,
+    None)."""
     regiao = _regiao_da_tabela(dxf)
     if regiao is None:
         return dxf, None
-    # EM.15 (14/12/2026): as duas cópias lidas do texto sem comprimir (antes, comprimido e descomprimido de novo)
     import ezdxf
-    s = io.StringIO()
-    dxf.write(s)
-    texto = s.getvalue()
-    planta, tabela = ezdxf.read(io.StringIO(texto)), ezdxf.read(io.StringIO(texto))
-    copias = list(planta.modelspace())
-    na_tabela = [_na_tabela(e, regiao) for e in copias]
-    if all(na_tabela):
+    da_tabela = [e for e in dxf.modelspace() if _na_tabela(e, regiao)]
+    planta = PlantaSemTabela(dxf, da_tabela)
+    if not len(planta.modelspace()):
         return dxf, None
-    msp = planta.modelspace()
-    for e, sai in zip(copias, na_tabela):
-        if sai:
-            msp.delete_entity(e)
-    msp = tabela.modelspace()
-    outras = list(msp)
-    if len(outras) != len(copias):               # as duas leituras do mesmo texto têm as mesmas entidades
-        na_tabela = [_na_tabela(e, regiao) for e in outras]
-    for e, fica in zip(outras, na_tabela):
-        if not fica:
-            msp.delete_entity(e)
-    return planta, tabela
+    s = io.StringIO()
+    _gravar_so(dxf, da_tabela, s)
+    return planta, ezdxf.read(io.StringIO(s.getvalue()))
 
 
 TITULO_TABELA = "CONSUMO PREVISTO DE MATERIAIS"       # `quantitativos_planta.tracos_da_tabela`
@@ -183,7 +203,7 @@ def posicao_da_tabela(folha, largura_mm: float, altura_mm: float, criterios=None
 def _texto_dxf(dxf) -> str:
     s = io.StringIO()
     dxf.write(s)
-    return base64.b64encode(zlib.compress(s.getvalue().encode("utf-8"), 9)).decode("ascii")
+    return base64.b64encode(zlib.compress(s.getvalue().encode("utf-8"), 6)).decode("ascii")
 
 
 texto_do_dxf = _texto_dxf              # U.15e: o mesmo texto guardado, para o desenho da prancha no memorial
@@ -236,6 +256,29 @@ def _caixa_das_linhas(tabela) -> tuple[float, float, float, float]:
     return (e.extmin.x, e.extmin.y, e.extmax.x, e.extmax.y)
 
 
+def _que_dao_a_caixa(entidades) -> list:
+    """GD.23: as entidades sem as inserções repetidas que não mudam a caixa: de um mesmo bloco, com a mesma rotação e
+    escala, só as das pontas em x e em y (a caixa de cada uma é a mesma, deslocada pelo ponto de inserção). OBRA-7: as
+    3445 cubetas da garagem abriam o bloco uma a uma, ~7 s por medida."""
+    outras, pontas = [], {}
+    for e in entidades:
+        if (e.dxftype() != "INSERT" or e.attribs or e.mcount > 1
+                or tuple(e.dxf.extrusion) not in ((0.0, 0.0, 1.0), (0.0, 0.0, -1.0))):     # fora do plano xy
+            outras.append(e)
+            continue
+        d, p = e.dxf, e.dxf.insert
+        chave = (d.name, d.rotation, d.xscale, d.yscale, d.zscale, tuple(d.extrusion), p.z)
+        atual = pontas.get(chave)
+        if atual is None:
+            pontas[chave] = [e, e, e, e]
+            continue
+        for k, melhor in enumerate((p.x < atual[0].dxf.insert.x, p.x > atual[1].dxf.insert.x,
+                                    p.y < atual[2].dxf.insert.y, p.y > atual[3].dxf.insert.y)):
+            if melhor:
+                atual[k] = e
+    return outras + [e for grupo in pontas.values() for e in {id(x): x for x in grupo}.values()]
+
+
 def _caixa_mm(dxf) -> tuple[float, float, float, float]:
     from ezdxf import bbox
     fixa = dxf.header.custom_vars.get(CAIXA_FIXA)
@@ -245,7 +288,7 @@ def _caixa_mm(dxf) -> tuple[float, float, float, float]:
             return (x0, y0, x1, y1)
         except (TypeError, ValueError):
             pass
-    e = bbox.extents(dxf.modelspace(), fast=True)
+    e = bbox.extents(_que_dao_a_caixa(dxf.modelspace()), fast=True)
     if not e.has_data:
         raise ValueError("o desenho está vazio")
     return (e.extmin.x, e.extmin.y, e.extmax.x, e.extmax.y)

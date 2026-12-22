@@ -109,6 +109,7 @@ def parametros_da_viga(projeto, edificio, pavimento, viga, entrada=None) -> dm.P
                   cortante_pontos_leitura=int(round(float(valor("vigas_cortante_pontos_leitura")))),  # VI.11l (D-2306)
                   cortante_vao_efetivo=bool(valor("vigas_cortante_vao_efetivo")),           # VI.11r (D-2312)
                   cortante_eixo_apoio_tqs=bool(valor("vigas_cortante_eixo_apoio_tqs")),     # VI.11c3i (D-2496)
+                  cortante_yg_tqs=bool(valor("vigas_cortante_yg_tqs")),                     # VI.11d3c9 (D-2454)
                   positivo_pontos_leitura=int(round(float(valor("vigas_positivo_pontos_leitura")))),  # D-2492
                   negativo_por_lado=bool(valor("vigas_negativo_por_lado")),                 # VI.11s (D-2313)
                   negativo_ponto_l12=bool(valor("vigas_negativo_ponto_l12")),               # VI.11c2o (D-2423)
@@ -146,7 +147,7 @@ def parametros_da_viga(projeto, edificio, pavimento, viga, entrada=None) -> dm.P
     if com_acao:
         par = replace(par, acao_local=al.parametros(valor))                             # FR.3a (D-1163)
     if entrada is not None and bool(valor("vigas_envoltoria_janela")) \
-            and pilares_nascendo(edificio, pavimento.id, entrada):
+            and recebe_pilar_nascendo(entrada, pilares_nascendo(edificio, pavimento.id, entrada)):
         # VI.11z12 (D-2336): na viga de transição (recebe pilar que nasce), a envoltória dos 13 pontos na janela de ±Δ/2
         par = replace(par, envoltoria_janela=True)
     return par
@@ -837,6 +838,14 @@ def pilares_nascendo(edificio, pavimento_id: str, entrada) -> list[am.PilarNasce
         off = [(q[0] - p0[0]) * -ty + (q[1] - p0[1]) * tx for q in poli]
         saida.append(am.PilarNascendo(pilar.nome, min(ss), max(ss), max(off) - min(off)))
     return sorted(saida, key=lambda p: p.s0)
+
+
+def recebe_pilar_nascendo(entrada, nascendo) -> bool:
+    """D-2562: a viga é de transição para a leitura dos 13 pontos (D-2336) quando algum pilar que nasce nela não está
+    sobre um apoio dela em outra viga; ali quem recebe o pilar é a outra (V6 e V8 da Transição, que terminam na V1 sob o
+    P2 e o P4)."""
+    apoios = [a for a in entrada.apoios if a.tipo == en.VIGA]
+    return any(not any(a.s0 < p.s1 and p.s0 < a.s1 for a in apoios) for p in nascendo)
 
 
 def _pilares_nascendo(proc: ProcessamentoGrelha, edificio, pavimento_id: str) -> None:

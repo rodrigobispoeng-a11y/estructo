@@ -469,6 +469,29 @@ def _flechas_da_planta(proc, projeto, edificio, ocorrencia, avisar=lambda texto,
                 vp.avisos.append(f"flecha não calculada ({erro})")
 
 
+def esforco_de_calculo(proc, projeto, edificio, vp: VigaProcessada, ocorrencia: int, portico,
+                       combinacoes=None) -> tuple[EsforcoViga, bool]:
+    """D-379: (esforço de dimensionamento da viga, se o pórtico entra nele): do pórtico, da grelha ou a envoltória, pelo
+    critério `vigas_esforcos`. `combinacoes`: as da grelha para esta viga (None = as do pavimento)."""
+    pelo_portico = None
+    if portico is not None and esforcos_do_portico(projeto, edificio):
+        try:
+            from estructo.vigas import segunda_ordem as so              # VI.10b3f (D-1850): 0,95·γz, 15.7.2
+            pelo_portico = esforco_do_portico(edificio, proc.pavimento_id, vp.viga_id, portico, eixo=vp.entrada.eixo,
+                                              segunda_ordem=so.do_projeto(projeto, edificio, portico),
+                                              elastico=_elastico_com_transicao(projeto, edificio))
+        except lt.ErroLeitura as erro:            # D-379: sem a viga no pórtico, fica a grelha, com aviso
+            vp.avisos.append(f"esforços pela grelha: a viga não sai do pórtico ({erro})")
+    if pelo_portico is not None and modo_dos_esforcos(projeto, edificio) == ESFORCOS_PORTICO:
+        return pelo_portico, True
+    esforco = lt.esforco_do_solver(proc.snapshot, proc.resultados,
+                                   proc.combinacoes if combinacoes is None else combinacoes, vp.viga_id,
+                                   ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
+    if pelo_portico is not None:                  # D-379: opção envoltória (o padrão é o pórtico, como o TQS)
+        return envoltoria_grelha_portico(esforco, pelo_portico), True
+    return esforco, False
+
+
 def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia: int, portico,
                  figuras: list | None = None) -> None:
     """Passos 3 a 5 de uma viga: esforço (da grelha ou, D-379, do pórtico), dimensionamento e armação. `figuras`: as
@@ -479,22 +502,7 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         _desnivel_de_laje(proc, projeto, edificio, pav, v, vp)                  # FR.4c2 (D-1167)
         _mesas(proc, projeto, edificio, v, vp)                                  # VT.1 (D-1630)
         _lajes_do_corte(pav, v, vp)                                             # VT.1b (D-1633)
-        pelo_portico = None
-        if portico is not None and esforcos_do_portico(projeto, edificio):
-            try:
-                from estructo.vigas import segunda_ordem as so          # VI.10b3f (D-1850): 0,95·γz, 15.7.2
-                pelo_portico = esforco_do_portico(edificio, pavimento_id, v.id, portico, eixo=vp.entrada.eixo,
-                                                  segunda_ordem=so.do_projeto(projeto, edificio, portico),
-                                                  elastico=_elastico_com_transicao(projeto, edificio))
-            except lt.ErroLeitura as erro:        # D-379: sem a viga no pórtico, fica a grelha, com aviso
-                vp.avisos.append(f"esforços pela grelha: a viga não sai do pórtico ({erro})")
-        if pelo_portico is not None and modo_dos_esforcos(projeto, edificio) == ESFORCOS_PORTICO:
-            vp.esforco = pelo_portico
-        else:
-            vp.esforco = lt.esforco_do_solver(proc.snapshot, proc.resultados, proc.combinacoes, v.id,
-                                              ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
-            if pelo_portico is not None:          # D-379: opção envoltória (o padrão é o pórtico, como o TQS)
-                vp.esforco = envoltoria_grelha_portico(vp.esforco, pelo_portico)
+        vp.esforco, _do_portico = esforco_de_calculo(proc, projeto, edificio, vp, ocorrencia, portico)
         if vp.entrada.inclinacao:                 # rampa: abscissas da grelha em verdadeira grandeza (D-417)
             vp.esforco = esf.em_verdadeira_grandeza(vp.esforco, 1.0 / math.cos(vp.entrada.inclinacao))
         par = parametros_da_viga(projeto, edificio, pav, v, vp.entrada)

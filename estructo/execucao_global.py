@@ -305,7 +305,10 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 # RR.8 (15/12/2026, OBRA-3): com processos, a planta com pilar nascendo em viga refaz a grelha com o
                 # pórtico (S.13c) e as protendidas dela se refazem depois; a 1ª conta delas (3,7–4,9 s por planta no
                 # processo principal) era jogada fora. Ficam para depois; a planta que não refizer faz a conta lá.
-                adiadas = {p.id for p in pavs if processos > 1 and pv.tem_pilar_nascendo(edificio, p.id)}
+                # D-2530: com as vigas pelo pórtico, as protendidas de todas as plantas também esperam por ele
+                adiadas = {p.id for p in pavs if processos > 1 and (
+                    pv.tem_pilar_nascendo(edificio, p.id) or (pv.esforcos_do_portico(projeto, edificio) and (
+                        portico is not None or portico_futuro is not None)))}
                 for k, pav in enumerate(pavs):
                     checar()
                     if pav.id in sem_primeira:
@@ -340,7 +343,8 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         # vigas protendidas (23/11/2026): VigaCalc + passiva na armação das vigas de concreto armado
                         from estructo.protensao import processamento as ppr
                         ppr.processar_protendidas(projeto, edificio, r.vigas[pav.id],
-                                                  andamento=lambda texto, k=k: avisar(VIGAS, k, n_pavs, texto))
+                                                  andamento=lambda texto, k=k: avisar(VIGAS, k, n_pavs, texto),
+                                                  portico=portico if processos <= 1 else None)
                     except Cancelado:
                         raise
                     except Exception as erro:        # noqa: BLE001 (uma planta que não fecha não para as outras)
@@ -401,7 +405,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                             r.vigas[pid] = feitas[pid].result()
                             adiadas.discard(pid)
                             from estructo.protensao import processamento as ppr
-                            ppr.processar_protendidas(projeto, edificio, r.vigas[pid])
+                            ppr.processar_protendidas(projeto, edificio, r.vigas[pid], portico=portico)
                         except Cancelado:
                             raise
                         except Exception as erro:    # noqa: BLE001 (uma planta que não fecha não para as outras)
@@ -423,7 +427,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     for pid in [p for p in r.vigas if p in adiadas]:    # RR.8: não refeita (sem pórtico ou falha)
                         try:
                             from estructo.protensao import processamento as ppr
-                            ppr.processar_protendidas(projeto, edificio, r.vigas[pid])
+                            ppr.processar_protendidas(projeto, edificio, r.vigas[pid], portico=portico)
                         except Cancelado:
                             raise
                         except Exception as erro:    # noqa: BLE001 (como na 1ª conta: a planta fica com o erro)

@@ -70,7 +70,7 @@ def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=Tru
                     portico.append(_portico_das_vigas(projeto, edificio, avisos))
                 proc = pr.processar_pavimento(projeto, edificio, pav.id, servico=servico, portico=portico[0])
                 from estructo.protensao import processamento as ppr     # protendidas (23/11/2026)
-                ppr.processar_protendidas(projeto, edificio, proc)
+                ppr.processar_protendidas(projeto, edificio, proc, portico=portico[0])
                 if grelhas is not None and servico:     # sem flechas não serve ao global
                     grelhas[pav.id] = proc
         except Exception as erro:                 # grelha que não monta ou mecanismo: o pavimento inteiro fica de fora

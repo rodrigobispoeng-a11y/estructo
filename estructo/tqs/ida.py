@@ -46,8 +46,7 @@ from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos
 from estructo.modelo.casos_carga import caso_da_carga, padrao
 from estructo.modelo.elementos import (APOIOS_PILAR, NATUREZAS_CARGA, PROTENSAO_VIGA, TRABALHO_VIGA,
-                                         carga_linear_da_viga,
-                                         tem_desnivel_por_trecho)
+                                        carga_linear_da_viga, tem_desnivel_por_trecho)
 from estructo.unidades import KN_POR_TF
 from estructo.tqs.ldf import chave_vazio
 

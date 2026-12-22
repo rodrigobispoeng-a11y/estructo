@@ -169,6 +169,11 @@ class ParametrosViga:
     # fica entre 7,8 e 10,9 cm); 0 = a dos estribos do detalhamento (`s_minimo_estribo`). Critério
     # `vigas_d_estribo_s_minimo`; aqui 0
     s_minimo_estribo_d: float = 0.0
+    # VI.11c2y (D-2435): no arranjo da altura útil, as barras pela tabela de arranjos do CAD/Vigas do TQS (`TABELA_
+    # BARRAS_TQS`: a primeira, na ordem da tabela, com área ≥ (1 − `tolerancia_barras_d`)·As), no lugar da bitola de
+    # menor área (D-2311). Critérios `vigas_d_tabela_barras_tqs` e `vigas_d_tolerancia_barras`; aqui () e 0
+    tabela_barras_d: tuple[tuple[int, float], ...] = ()
+    tolerancia_barras_d: float = 0.0
 
     @property
     def d_linha(self) -> float:
@@ -1101,7 +1106,12 @@ def _juntar_faixas_parecidas(faixas: list, economia: int) -> list:
 def barras_do_arranjo(as_cm2: float, bw: float, par: ParametrosViga) -> tuple[int, float] | None:
     """D-2311: (n, φ mm) da face com `as_cm2`, entre as `bitolas_d`: n = máx(2, ⌈As/A1⌉) por bitola; a de menor área,
     preferindo as de até `max_barras_d` barras; entre as de área até `folga_d` acima da menor, a de menos barras (como a
-    escolha da D-1030 no detalhamento). None sem bitola que caiba na largura."""
+    escolha da D-1030 no detalhamento). None sem bitola que caiba na largura. D-2435: com `tabela_barras_d`, a primeira
+    da tabela com área ≥ (1 − `tolerancia_barras_d`)·As (acima da última, a escolha de antes)."""
+    alvo = as_cm2 * (1.0 - par.tolerancia_barras_d) - 1e-9
+    for n, phi in par.tabela_barras_d:
+        if n * pm.area_barra(phi) >= alvo:
+            return n, phi
     escolhas = []
     for phi in sorted(par.bitolas_d):
         a1 = pm.area_barra(phi)
@@ -1163,6 +1173,15 @@ def cg_camadas(n: int, phi: float, bw: float, c: float, phi_t: float, brita: flo
     return soma / n
 
 
+# D-2435: tabela de arranjos das barras de flexão do CAD/Vigas do TQS (PRJ-0001.INS da obra-padrão e da geometria
+# especial, linhas 21 a 45, 2.ª coluna: n e o índice da bitola, com 8 = ø20 e 9 = ø25 como as barras do RELGER), na ordem
+# de área crescente em que o TQS a percorre
+TABELA_BARRAS_TQS: tuple[tuple[int, float], ...] = (
+    (2, 8.0), (2, 10.0), (3, 10.0), (2, 12.5), (4, 10.0), (3, 12.5), (2, 16.0), (4, 12.5), (3, 16.0), (2, 20.0),
+    (4, 16.0), (3, 20.0), (5, 16.0), (4, 20.0), (3, 25.0), (5, 20.0), (4, 25.0), (5, 25.0), (6, 25.0), (7, 25.0),
+    (8, 25.0), (9, 25.0), (10, 25.0), (11, 25.0))
+
+
 # D-2424: espaçamentos do arranjo da altura útil nos critérios do CAD/Vigas do TQS (PRJ-0001.INS da obra-padrão e de
 # todos os edifícios de C:\TQS, critérios 82 a 85 do VIGAS.XML: «2.0 0.0 2.0 2.0»): espaçamento horizontal mínimo de
 # 2 cm embaixo e em cima, adicional de 0 embaixo e de 2 cm em cima (somado uma vez por camada, para o vibrador)
@@ -1200,6 +1219,7 @@ def _flexao_pelo_arranjo(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
     if not par.bitolas_d:
         return r
     base, atual = r, dl
+    vistos = {round(dl, 6)}
     for _ in range(8):
         if not math.isfinite(r.as_adotada) or r.excede_as_max:
             return base                       # seção que não passa: fica a do d′ fixo (a mensagem é a mesma)
@@ -1209,11 +1229,15 @@ def _flexao_pelo_arranjo(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
         novo = min(max(novo, dl), 0.5 * h)
         if abs(novo - atual) < 1e-5:
             return r
+        repete = round(novo, 6) in vistos
+        vistos.add(round(novo, 6))
         atual = novo
         try:
             r = fx.dimensionar_md(bw, h, atual, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim)
         except (ValueError, ArithmeticError):
             return base
+        if repete and par.tabela_barras_d:
+            return r                          # D-2435: ciclo entre dois arranjos: fica o que voltou (como o TQS)
     return r
 
 

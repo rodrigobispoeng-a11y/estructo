@@ -307,6 +307,8 @@ class PlantaLDF:
     cargas: list[CargaLDF] = field(default_factory=list)
     empuxos: list[EmpuxoLDF] = field(default_factory=list)
     capiteis: list[list[tuple[float, float]]] = field(default_factory=list)
+    # VI.11e (D-2460): «CAPITEL HC 26.0; x,y; ...», altura do capitel (m, total) na ordem de `capiteis`; None sem HC
+    capiteis_h: list[float | None] = field(default_factory=list)
     # PB.5: «BURACO x,y; ...; NVD n», furo de laje (abertura) do Modelador, polígono fechado (o 1º ponto repetido)
     buracos: list[list[tuple[float, float]]] = field(default_factory=list)
     vazios_nervura: list[VazioNervura] = field(default_factory=list)
@@ -427,6 +429,8 @@ class _Leitor:
             tokens[0] = colado.group(1)
         if tokens[0] == "CAPITEL":
             self.p.capiteis.append(_pares(linha))
+            hc = re.search(r"\bHC\s+([-+\d.]+)", linha)
+            self.p.capiteis_h.append(float(hc.group(1)) * CM if hc else None)
             return
         if tokens[0] == "BURACO":
             pts = _pares(linha.split("NVD")[0])   # T.10f: o «NVD n» não é vértice

@@ -446,6 +446,17 @@ class _DiagsSobDemanda:
         return iter(self._lista)
 
 
+_NUCLEO_HACHURAS: list = []
+
+
+def _nucleo_hachuras():
+    """VE.20: `estructo_nucleo.hachuras`, ou None (sem o núcleo, núcleo antigo sem ela, ou `ESTRUCTO_NUCLEO=python`)."""
+    if not _NUCLEO_HACHURAS:
+        from estructo.geometria import nucleo
+        _NUCLEO_HACHURAS.append(getattr(nucleo.modulo(), "hachuras", None))
+    return _NUCLEO_HACHURAS[0]
+
+
 def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valores: str = "extremos",
                      texto: int = 11, selecionadas: frozenset[str] = frozenset(), titulo: str | None = None,
                      conversor=None, opacidade: float = OPACIDADE_DIAGRAMA,
@@ -468,11 +479,15 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     legenda = ve.legenda_escala(escala_cor, lo, hi)
     lut = tabela_de_cores(legenda, lo, hi)
 
-    def cores_de(vs, lajes):
-        """VE.1: as cores de muitos valores de uma vez (idênticas às de `ve.cor_tqs`/`ve.cor_escala` valor a valor)."""
+    def cores_de(vs, lajes, fator=None, repetir=1):
+        """VE.1: as cores de muitos valores de uma vez (idênticas às de `ve.cor_tqs`/`ve.cor_escala` valor a valor).
+        VE.19: `fator` e `repetir` (a hachura: cor × ESCURECER_HACHURA, uma linha por ponta) numa passada na TQS."""
         if escala_cor == "tqs":
-            return ve.cores_tqs(vs, lo, hi, legenda, laje=lajes)
-        return ve.cores_escala(escala_cor, vs, lo, hi, legenda)
+            return ve.cores_tqs(vs, lo, hi, legenda, laje=lajes, fator=fator, repetir=repetir)
+        cores = ve.cores_escala(escala_cor, vs, lo, hi, legenda)
+        if fator is not None:
+            cores *= fator
+        return np.repeat(cores, repetir, axis=0) if repetir != 1 else cores
 
     import numpy as np
     from vtkmodules.util.numpy_support import numpy_to_vtk
@@ -596,26 +611,37 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         k0, k1, f, fb = geo["k0"], geo["k1"], geo["f"], geo["fb"]
         # VE.12: `take` pelas linhas (a mesma leitura, mais rápida). VE.18: d0 + fb·(d1 − d0) no lugar (as mesmas
         # contas: a soma e o produto comutam bit a bit) e o topo no molde float32 com as bases já postas
-        d0 = np.take(desenho_np, k0, axis=0)
-        h_topo = np.take(desenho_np, k1, axis=0)
-        h_topo -= d0
-        h_topo *= fb
-        h_topo += d0
-        v0 = vals_np.take(k0)
-        h_val = vals_np.take(k1)
-        h_val -= v0
-        h_val *= f
-        h_val += v0
-        h_xyz = geo["h_molde"].copy()
-        h_xyz[1::2] = h_topo
+        rs = _nucleo_hachuras()
+        if rs is not None:
+            # VE.20 (21/12/2026): as mesmas contas abaixo, numa passada pelo núcleo compilado (igual bit a bit,
+            # tests/test_hachuras_nucleo_ve20.py); OBRA-7, 06-LAZER: 280 mil hachuras
+            h_xyz = np.empty_like(geo["h_molde"])
+            h_val = np.empty(len(f), dtype=np.float64)
+            rs(np.ascontiguousarray(desenho_np, dtype=np.float64), np.ascontiguousarray(vals_np, dtype=np.float64),
+               k0, k1, f, geo["h_molde"], h_xyz, h_val)
+        else:
+            d0 = np.take(desenho_np, k0, axis=0)
+            h_topo = np.take(desenho_np, k1, axis=0)
+            h_topo -= d0
+            h_topo *= fb
+            h_topo += d0
+            v0 = vals_np.take(k0)
+            h_val = vals_np.take(k1)
+            h_val -= v0
+            h_val *= f
+            h_val += v0
+            h_xyz = geo["h_molde"].copy()
+            h_xyz[1::2] = h_topo
         hach_pts = vtk_pontos(h_xyz)
         hach_lin = geo["hach_lin"]
         if len(h_val):
-            hc = (cores_de(h_val, geo["h_laje"]) if colorido else
-                  np.where((h_val >= 0)[:, None], np.array([COR_POSITIVO], dtype=np.float64),
-                           np.array([COR_NEGATIVO], dtype=np.float64)))
-            hc *= ESCURECER_HACHURA                     # VE.18: no lugar (`hc` é novo)
-            hach_cor = vtk_trios(np.repeat(hc, 2, axis=0), "hachura", novo=True)
+            if colorido:                                # VE.19: cor, × ESCURECER e as duas pontas numa passada
+                hach_cor = vtk_trios(cores_de(h_val, geo["h_laje"], ESCURECER_HACHURA, 2), "hachura", novo=True)
+            else:
+                hc = np.where((h_val >= 0)[:, None], np.array([COR_POSITIVO], dtype=np.float64),
+                              np.array([COR_NEGATIVO], dtype=np.float64))
+                hc *= ESCURECER_HACHURA                 # VE.18: no lugar (`hc` é novo)
+                hach_cor = vtk_trios(np.repeat(hc, 2, axis=0), "hachura", novo=True)
         else:
             hach_cor = vtk_trios(np.zeros((0, 3)), "hachura")
     # rótulos: máximo e mínimo de cada barra (o primeiro no empate, como `max`/`min` do Python), se não forem ~0 (os do

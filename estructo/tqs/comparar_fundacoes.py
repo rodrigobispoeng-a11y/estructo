@@ -116,8 +116,11 @@ def _aco_principal(lin, t: rf.BlocoTQS, e: BlocoEstructo | None) -> None:
         if not a.nome.startswith("Prin"):
             continue
         d = a.nome[-1].lower() if a.nome[-1] in "XY" else "x"
-        conc = a.distribuicao == "c"
+        # D-2444: no CEB-FIP (7 a 24 estacas) o «(c)» listado é o total de todas as linhas da direção
+        conc = a.distribuicao == "c" and not t.ceb_fip
         rot = f"Principal {d.upper()} ({'uma linha, concentrada' if conc else 'total, distribuída'})"
+        if t.ceb_fip and a.distribuicao == "c":
+            rot = f"Principal {d.upper()} (total das linhas, CEB-FIP)"
         fonte = None if e is None else (e.as_linha if conc else e.as_total)
         ve = None if fonte is None else fonte.get(d)
         if um or ve is None:

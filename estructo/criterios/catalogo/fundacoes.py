@@ -163,6 +163,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("blocos_quadrado_tolerancia", "Blocos: diferença dos lados para igualar x e y (bloco quadrado, "
                       "com o MBT do TQS)", "Blocos sobre estacas", 0.09, 0.0, 0.50, "comprimento",
                       "critério de projeto do TQS (9 cm, BLOCO.LST); D-2365", _B_ESC, _BLOCOS),
+    # D-2444 (22/12/2026, EST-OP-TRANS-16, BLOCO.LST e INB do TQS V26): blocos de 7 a 24 estacas em grade, com um pilar
+    # centrado, pelo «Método CEB-FIP» do TQS (flexão na S1 na largura toda, mínima 0,15 %)
+    DefinicaoCriterio("blocos_tirante_7_24", "Blocos: armadura principal (7 a 24 estacas em grade, pilar centrado)",
+                      "Blocos sobre estacas", "CEB-FIP do TQS", 0.0, 0.0, "adimensional",
+                      "CEB-FIP, Bulletin 73, Ap. 4, 3.1 (S1), como no BLOCO.LST do TQS, ou a treliça B3; D-2444", _B_ESC,
+                      _BLOCOS, tipo="escolha", opcoes=("CEB-FIP do TQS", "treliça do Estructo")),
+    DefinicaoCriterio("blocos_ceb_mult", "Blocos: multiplicador da armadura principal pelo CEB-FIP (7 a 24 estacas)",
+                      "Blocos sobre estacas", 1.25, 1.0, 1.5, "adimensional",
+                      "125 % da tabela de detalhamento do TQS (INB) para 7 a 24 estacas; D-2444", _B_ESC, _BLOCOS),
     # Q.5j2 (D-703, hipótese): taxa da armadura do pilar no Fusco A (x pela tabela da Fig. 11.2-c); 3 % = maior x
     DefinicaoCriterio("blocos_taxa_pilar_fusco", "Blocos: taxa da armadura do pilar no método Fusco A",
                       "Blocos sobre estacas", 0.03, 0.01, 0.03, "adimensional",
@@ -233,7 +242,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                    "blocos_flexivel", "blocos_gama_solo", "blocos_secao_pilar_b1",
                                    "blocos_taxa_pilar_fusco", "blocos_gama_n", "blocos_gama_n_no_estaca", "blocos_mult_malha", "blocos_braco_bielas",
                                    "blocos_no_pilar", "blocos_tirante_principal", "blocos_coef_altura_util",
-                                   "blocos_quadrado_tolerancia",
+                                   "blocos_quadrado_tolerancia", "blocos_tirante_7_24", "blocos_ceb_mult",
                                    "estacas_comprimento", "estacas_armadura_comprimento_min")},
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
     "brocas_tipo": ("Fundações",),                                     # BR.1 (D-1400)

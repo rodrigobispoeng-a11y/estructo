@@ -67,6 +67,7 @@ class BlocoTQS:
     fmn_tf: float | None = None
     armaduras: list[ArmaduraBloco] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
+    ceb_fip: bool = False            # D-2444: 7 a 24 estacas pelo «MÉTODO CEB-FIP»; o Prin. é o total da direção
 
 
 _BLOCO = re.compile(r"^BLOCO:\s*(\d+)\s*-\s*(\S+)\s+(\S+)")
@@ -111,6 +112,8 @@ def ler_bloco_lst(texto: str) -> dict[str, BlocoTQS]:
         for a in _ARM.finditer(linha):
             atual.armaduras.append(ArmaduraBloco(a.group(1).replace(" ", ""), float(a.group(2)), int(a.group(3)),
                                                  float(a.group(4)), float(a.group(5)), a.group(6)))
+        if "CEB-FIP]" in linha:
+            atual.ceb_fip = True
         corpo = linha.strip("|").strip()
         if corpo.startswith("AVISO:"):
             aviso = [corpo]

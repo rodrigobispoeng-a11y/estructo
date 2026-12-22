@@ -15,6 +15,7 @@ from typing import Iterable, Protocol
 
 from estructo.estilo3d import OPACIDADE_MINIMA, EstiloVisualizacao
 from estructo.geometria.encontros import IndiceVizinhos, recortar_encontros
+from estructo.prioridade import resposta_do_comando
 from estructo.geometria.solidos import Prisma, solidos_do_edificio, solidos_do_elemento
 from estructo.geometria.volumetria import solidos_volumetria_do_edificio, solidos_volumetria_do_elemento
 
@@ -421,7 +422,9 @@ class Cena3D:
             return
         Cena3D._executor()
         somente = self._recorte[1]
-        self._recorte = (Cena3D._executor_recorte.submit(recortar_encontros, tuple(self.prismas()), somente), somente)
+        # IU.F162: o recorte da edição é a resposta do comando: não espera a calma da entrada (`prioridade`)
+        self._recorte = (Cena3D._executor_recorte.submit(resposta_do_comando, recortar_encontros, tuple(self.prismas()),
+                                                         somente), somente)
 
     def concluir_recorte(self, esperar: bool = False) -> bool:
         """Aplica o recorte que chegou da outra linha (esperando por ele, com `esperar`; o que não começou é feito

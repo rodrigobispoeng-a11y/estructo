@@ -54,6 +54,7 @@ TIPOS_FORA_DO_TRIMBLE = ("Cubeta",)
 # frente 199, −y 163, +x 164, topo a meia altura 144 (n·v 0,31), topo e fundo na frontal 165 e 155 (n·v 0,14).
 # Mínimos quadrados: resíduo ≤ 2 em 255; a potência 8 (entre 6 e 11) é a que melhor segue os topos andar a andar.
 AMBIENTE_TRIMBLE = 0.529
+LOTES_DE_UM_COMANDO = 16                # IU.F162: até quantos lotes à espera as malhas são a resposta de um comando
 DIFUSA_TRIMBLE = 0.484
 LUZ_TRIMBLE = (-0.056, 0.067, 0.996)
 BRILHO_RASANTE_TRIMBLE = 0.751
@@ -817,6 +818,10 @@ class RendererVTK:
     def iniciar_malhas(self) -> None:
         """Começa noutra linha as malhas pendentes (a vista chama depois que o comando termina na tela: a outra linha
         disputa o interpretador com ela)."""
+        # IU.F162: as malhas dos poucos lotes de um comando são a resposta dele (não esperam a calma da entrada); muitos
+        # lotes (abrir o 3D, trocar o estilo) seguem como conta longa
+        from estructo.prioridade import resposta_do_comando
+        resposta = len(self._malhas_pendentes) <= LOTES_DE_UM_COMANDO
         for chave, (lote, prismas, futuro) in list(self._malhas_pendentes.items()):
             if futuro is not None:
                 continue
@@ -825,8 +830,10 @@ class RendererVTK:
                 from estructo.prioridade import baixa_prioridade     # M11: cede a vez à tela
                 RendererVTK._executor_malhas = ThreadPoolExecutor(max_workers=1, thread_name_prefix="malhas-3d",
                                                                   initializer=baixa_prioridade)
-            self._malhas_pendentes[chave] = (lote, prismas, RendererVTK._executor_malhas.submit(malha_de_prismas,
-                                                                                                  prismas))
+            executor = RendererVTK._executor_malhas
+            futuro = (executor.submit(resposta_do_comando, malha_de_prismas, prismas) if resposta
+                      else executor.submit(malha_de_prismas, prismas))
+            self._malhas_pendentes[chave] = (lote, prismas, futuro)
 
     def malhas_pendentes(self) -> int:
         return len(self._malhas_pendentes)

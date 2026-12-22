@@ -326,6 +326,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: viga inclinada (rampa) com a área da alma na força normal (1 sim, 0 área da seção T)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2213, .POR/.RSX do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-2457 (EST-OP-CARGAS-16B, FOR0001.POR/.RSX do TQS V25): a mesma área da alma da D-2213 na viga plana: a mesa só
+    # entra nas inércias. Pesa onde o piso leva força no plano (empuxo do subsolo). 1 = como o TQS; 0 = área da seção T
+    DefinicaoCriterio("portico_viga_area_da_alma",
+                      "Pórtico: viga plana com a área da alma na força normal (1 sim, como o TQS; 0 área da seção T)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2457, .POR/.RSX do TQS V25)", ("escritório", "edifício"), _GLOBAL),
     # D-2015 (OBRA-4, FOR0001.POR do TQS V26): o pilar cujo centro cai na largura da viga (D-1523/D-1525), mas no
     # trecho dela dentro de outro pilar que ela cruza, não liga à viga. 1 = como o TQS; 0 = liga (regra antiga).
     DefinicaoCriterio("portico_largura_fora_de_pilar_cruzado",
@@ -1563,6 +1569,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "articulacao_trecho_viga": ("Análise", "Vigas"),
     "portico_rampa_cota_real": ("Análise", "Vigas"),
     "portico_rampa_area_da_alma": ("Análise", "Vigas"),
+    "portico_viga_area_da_alma": ("Análise", "Vigas"),
     "portico_laje_rampa_so_inclinadas": ("Análise", "Vigas"),
     "portico_inercia_lateral_sem_laje_alma": ("Análise", "Vigas"),
     "portico_faixa_segunda_adiada": ("Análise", "Lajes"),

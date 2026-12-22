@@ -380,7 +380,7 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
 
     outra = relger.outra_rodada if relger is not None else ""
 
-    def lin(vao, grupo, grandeza, un, t, e, tol=None, arred=0.0, chave="", txt_t="", txt_e="", crit=""):
+    def lin(vao, grupo, grandeza, un, t, e, tol=None, arred=0.0, chave="", txt_t="", txt_e="", crit="", info=""):
         if t is None or e is None:
             sit = SEM_PAR if tol is not None else INFO
         elif tol is None:
@@ -392,6 +392,8 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
             if outra and grupo in ("Flexão", "Cisalhamento"):
                 # D-2120: o aço e o Vsd do RELGER são de outra rodada que a VGESFS; à vista, sem contar
                 sit, crit = INFO, f"{outra} · {crit}"
+            elif info:
+                sit, crit = INFO, f"{info} · {crit}"
         c.linhas.append(Linha(tqs.nome, vao, grupo, grandeza, un, t, e, txt_t, txt_e, sit, crit,
                               arredondamento=arred if tol is not None else 0.0))
 
@@ -496,7 +498,8 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
                 e = se.resultado.as_adotada + d_tor if se is not None else None
                 lin(k, "Flexão", rot, "cm²", t, e, TOL_AS, 0.005, "As",
                     txt_t=(f"{st.regime} {st.barras}".strip() if st else ""),
-                    txt_e=(f"x/d = {se.resultado.x_d:.2f}" if se is not None else ""))
+                    txt_e=(f"x/d = {se.resultado.x_d:.2f}" if se is not None else ""),
+                    info=_barras_nao_cabem(st))
             cort = next((t for t in res.cortante if t.vao == ve.indice), None)
             if vr.cisalhamento:
                 vsd_t = max(x.vsd for x in vr.cisalhamento) * f
@@ -712,6 +715,18 @@ def linhas_csv(comparacoes: list[ComparacaoViga], planta: str = "") -> list[list
                           n(x.tqs), n(x.estructo), n(x.diferenca), n(x.diferenca_pct), x.situacao, x.criterio,
                           x.texto_tqs, x.texto_estructo])
     return saida
+
+
+def _barras_nao_cabem(st) -> str:
+    """D-2452 (VI.11d3c, 22/12/2026): com «Esp,bar» negativo as barras que o TQS escolheu não cabem na largura e ele
+    refaz o d pelo CG das camadas (EST-OP-CARGAS-16B, V6 do Tipo 1, 15 × 50: 10 ø50 com CG a 25,3 cm, As+ 42,66 cm²
+    contra 18,48 do Estructo com o d nominal e o mesmo Md). O As do TQS é o de um arranjo que não se executa: a linha
+    fica à vista, sem contar dentro nem fora."""
+    esp = getattr(st, "esp_bar", None)
+    if esp is None or esp >= 0.0:
+        return ""
+    return (f"TQS: barras escolhidas não cabem na largura (Esp,bar = {esp:g} cm; d refeito pelo CG das camadas), "
+            "informativo (D-2452)")
 
 
 GRUPOS_FOLGA_VARIANTE = ("Esforços", "Reações")

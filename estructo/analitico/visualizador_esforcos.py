@@ -454,25 +454,17 @@ class _Avaliador(vg._Avaliador):
         if not c.parcelas:
             return None
         vetores = self.__dict__.setdefault("_vetores", {})
+        rs = _nucleo_soma()
+        if rs is not None:                     # VE.23: a mesma soma, numa passada, pelo núcleo compilado
+            cols = [self._coluna(vetores, chave, trechos, caso, k) for caso, _f in c.parcelas]
+            fatores = [f for _caso, f in c.parcelas]
+            if all(type(f) is float or type(f) is int for f in fatores):
+                saida = np.empty(cols[0].shape, dtype=np.float64)
+                rs(cols, [float(f) for f in fatores], saida)
+                return saida
         f_res = c_res = None
         for caso, f in c.parcelas:
-            vc = vetores.get((chave, caso, k))
-            if vc is None:
-                # VE.6: as seis componentes do caso em todas as estações numa matriz, feita uma vez por caso (as outras
-                # grandezas só tiram a coluna); os esforços por barra (`_esforcos_da_barra`), sem passar estação a
-                # estação pela memória chaveada por estação (o hash de cada estação custava mais que a conta)
-                m = vetores.get((chave, caso, "e"))
-                if m is None:
-                    try:                       # todas as barras do caso em vetores (`cm.esforcos_em_bloco`)
-                        m = cm.esforcos_em_bloco(self.snap, self.resultados[caso],
-                                                 [(b.id, ests) for b, _t, _e, _x, ests, _p in trechos])
-                    except ValueError:         # o caminho de antes, barra a barra (o mesmo erro, se houver)
-                        lista = []
-                        for b, _t, _e, _x, ests, _p in trechos:
-                            lista += self._esforcos_da_barra(caso, b.id, ests)
-                        m = np.array([[float(x) for x in e[:6]] for e in lista], dtype=np.float64).reshape(-1, 6)
-                    vetores[(chave, caso, "e")] = m
-                vc = vetores[(chave, caso, k)] = np.ascontiguousarray(m[:, k])
+            vc = self._coluna(vetores, chave, trechos, caso, k)
             x = f * vc
             if f_res is None:                  # o 1º termo entra como 0 + x (o `sum()` começa no inteiro 0)
                 f_res, c_res = 0.0 + x, np.zeros_like(x)
@@ -481,6 +473,28 @@ class _Avaliador(vg._Avaliador):
             c_res = c_res + np.where(np.abs(f_res) >= np.abs(x), (f_res - t) + x, (x - t) + f_res)
             f_res = t
         return np.where((c_res != 0.0) & np.isfinite(c_res), f_res + c_res, f_res)
+
+    def _coluna(self, vetores, chave, trechos, caso, k: int):
+        """A componente `k` do `caso` em todas as estações dos `trechos` (vetor float64 contíguo), guardada."""
+        import numpy as np
+        vc = vetores.get((chave, caso, k))
+        if vc is None:
+            # VE.6: as seis componentes do caso em todas as estações numa matriz, feita uma vez por caso (as outras
+            # grandezas só tiram a coluna); os esforços por barra (`_esforcos_da_barra`), sem passar estação a
+            # estação pela memória chaveada por estação (o hash de cada estação custava mais que a conta)
+            m = vetores.get((chave, caso, "e"))
+            if m is None:
+                try:                       # todas as barras do caso em vetores (`cm.esforcos_em_bloco`)
+                    m = cm.esforcos_em_bloco(self.snap, self.resultados[caso],
+                                             [(b.id, ests) for b, _t, _e, _x, ests, _p in trechos])
+                except ValueError:         # o caminho de antes, barra a barra (o mesmo erro, se houver)
+                    lista = []
+                    for b, _t, _e, _x, ests, _p in trechos:
+                        lista += self._esforcos_da_barra(caso, b.id, ests)
+                    m = np.array([[float(x) for x in e[:6]] for e in lista], dtype=np.float64).reshape(-1, 6)
+                vetores[(chave, caso, "e")] = m
+            vc = vetores[(chave, caso, k)] = np.ascontiguousarray(m[:, k])
+        return vc
 
     def translacoes(self, c, chave, trechos):
         """VE.6: `translacao(c, est)` em todas as estações dos `trechos`: (matriz n × 3, numpy) com a soma das parcelas
@@ -877,7 +891,7 @@ def cor_tqs(valor: float, minimo: float, maximo: float, legenda: LegendaTQS | No
 
 
 def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None = None, laje=False,
-              fator: float | None = None, repetir: int = 1):
+              fator: float | None = None, repetir: int = 1, em_bytes: bool = False):
     """VE.1 (16/12/2026): `cor_tqs` de muitos valores de uma vez (matriz n × 3, numpy), com as mesmas contas na mesma
     ordem, valor a valor: o resultado é IDÊNTICO ao de `cor_tqs` (teste `test_cores_tqs_igual_a_cor_tqs`). `laje`:
     um bool para todos ou um vetor de bools, um por valor. No visualizador, a grelha de um pavimento tem dezenas de
@@ -892,7 +906,10 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
     VE.19 (21/12/2026): `fator` multiplica as cores no fim (a hachura escurecida: `cor * fator`) e `repetir` repete
     cada linha (as duas pontas da hachura, `np.repeat(..., axis=0)`); com o núcleo compilado (`estructo_nucleo.
     cores_tqs`) tudo numa passada só, com as mesmas contas em cada valor (igual bit a bit,
-    tests/test_cores_tqs_nucleo_ve19.py); sem ele, as contas em numpy abaixo."""
+    tests/test_cores_tqs_nucleo_ve19.py); sem ele, as contas em numpy abaixo.
+
+    VE.21 (22/12/2026): `em_bytes` devolve as cores já nos bytes (uint8) que o VTK faria delas ao desenhar
+    (`bytes_do_vtk`); o núcleo grava os bytes direto, na mesma passada (tests/test_cores_bytes_ve21.py)."""
     import numpy as np
     v = np.asarray(valores, dtype=np.float64).reshape(-1)
     lajes = np.broadcast_to(np.asarray(laje, dtype=bool), v.shape)
@@ -901,7 +918,8 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
         saida = np.empty((v.size, 3), dtype=np.float64)
         saida[:] = acender(leg.cores[0])
         saida[lajes] = COR_ZERO_LAJE
-        return _fator_repetir(saida, fator, repetir)
+        saida = _fator_repetir(saida, fator, repetir)
+        return bytes_do_vtk(saida) if em_bytes else saida
     passo = (leg.maximo - leg.minimo) / N_FAIXAS
     x = (leg.maximo - v) / passo - 0.5
     base = [(float(k), acender(c)) for k, c in enumerate(leg.cores)]
@@ -928,11 +946,19 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
         um = np.ndim(laje) == 0
         lj = np.zeros(0, dtype=np.uint8) if um else np.ascontiguousarray(lajes).view(np.uint8)
         e = pontas[1] if com_zero else pontas[0]
+        args = (np.ascontiguousarray(v), lj, bool(laje) if um else False, float(leg.maximo), float(passo), len(base),
+                com_zero, float(z) if com_zero else 0.0, pontas[0], e, xa_t, div_t, pos_t, np.ascontiguousarray(ca_t),
+                np.ascontiguousarray(dc_t), None if fator is None else float(fator), repetir)
+        if em_bytes:
+            saida = np.empty((v.size * repetir, 3), dtype=np.uint8)
+            try:
+                rs(*args, saida)
+                return saida
+            except (BufferError, TypeError, ValueError):     # núcleo anterior ao VE.21: só float64
+                pass
         saida = np.empty((v.size * repetir, 3), dtype=np.float64)
-        rs(np.ascontiguousarray(v), lj, bool(laje) if um else False, float(leg.maximo), float(passo), len(base),
-           com_zero, float(z) if com_zero else 0.0, pontas[0], e, xa_t, div_t, pos_t, np.ascontiguousarray(ca_t),
-           np.ascontiguousarray(dc_t), None if fator is None else float(fator), repetir, saida)
-        return saida
+        rs(*args, saida)
+        return bytes_do_vtk(saida) if em_bytes else saida
     # nº de âncoras das barras < x. VE.18 (21/12/2026): as âncoras das barras são os inteiros 0..N−1, então a
     # contagem é ceil(x) limitado a [0, N] (o searchsorted de antes, sem a busca); NaN vai para N, como lá
     seg = np.ceil(x)
@@ -968,7 +994,18 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
     saida = np.take(dc_t, seg, axis=0)
     saida *= f[:, None]
     saida += np.take(ca_t, seg, axis=0)
-    return _fator_repetir(saida, fator, repetir)
+    saida = _fator_repetir(saida, fator, repetir)
+    return bytes_do_vtk(saida) if em_bytes else saida
+
+
+def bytes_do_vtk(cores):
+    """VE.21 (22/12/2026): os bytes (uint8) que o VTK faz de cores em ponto flutuante de 0 a 1 ao desenhar com
+    `SetColorModeToDirectScalars` (VTK 9.5, `vtkScalarsToColors::ColorToUChar(double)`: (t·255 + 0,5) truncado):
+    entregues já em bytes, a placa recebe as mesmas cores. Vale para t em [0, 1], onde ficam as cores da legenda."""
+    import numpy as np
+    c = np.multiply(cores, 255.0, dtype=np.float64)
+    c += 0.5
+    return c.astype(np.uint8)
 
 
 def _fator_repetir(saida, fator, repetir):
@@ -980,6 +1017,15 @@ def _fator_repetir(saida, fator, repetir):
 
 
 _NUCLEO_CORES: list = []
+_NUCLEO_SOMA: list = []
+
+
+def _nucleo_soma():
+    """VE.23: `estructo_nucleo.soma_combinacao`, ou None (sem o núcleo, núcleo antigo sem ela, ou `ESTRUCTO_NUCLEO=python`)."""
+    if not _NUCLEO_SOMA:
+        from estructo.geometria import nucleo
+        _NUCLEO_SOMA.append(getattr(nucleo.modulo(), "soma_combinacao", None))
+    return _NUCLEO_SOMA[0]
 
 
 def _nucleo_cores():

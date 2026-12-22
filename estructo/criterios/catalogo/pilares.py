@@ -40,6 +40,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: As,máx de 8 % conferido na emenda por traspasse, com 2·As",
                       "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional", "17.3.5.3.2",
                       _TODOS, ("dimensionamento de pilares",), tipo="sim/não"),
+    # D-2065 (Eng. Rodrigo, 13/12/2026): taxa máxima como critério; padrão 8 % da norma (o TQS do escritório usa 9 %)
+    DefinicaoCriterio("pilares_taxa_maxima",
+                      "Pilares: As,máx em porcentagem de Ac (na emenda, com 2·As, se o critério acima estiver ligado)",
+                      "Pilares: armadura longitudinal", 8.0, 4.0, 10.0, "adimensional", "17.3.5.3.2 (D-2065)",
+                      _TODOS, ("dimensionamento de pilares",)),
     DefinicaoCriterio("pilares_tolerancia_vertice",
                       "Pilares: barra no vértice até k·√2·(c + φt + φℓ/2) do vértice: fator k",
                       "Pilares: armadura longitudinal", 1.25, 1.0, 3.0, "adimensional", "18.4.2.2 (D-237)",
@@ -50,6 +55,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       (10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0), 0.0, 0.0, "adimensional",
                       "18.4.2.1 e NBR 7480 (D-228)", ("escritório", "edifício"), ("dimensionamento de pilares",),
                       tipo="lista", opcoes=(10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0)),
+    # D-2060 (11/12/2026, OBRA-7 × TQS): a maior bitola com área até esta porcentagem acima do arranjo de menor peso,
+    # como o TQS Pilar (LISPIL); menos barras e montagem mais simples, com no máximo essa folga de aço
+    DefinicaoCriterio("pilares_folga_bitola_maior",
+                      "Pilares: bitola maior aceita com até esta porcentagem de área acima do arranjo de menor peso "
+                      "(%; 0 = só o menor peso)", "Pilares: armadura longitudinal", 10.0, 0.0, 50.0, "adimensional",
+                      "critério de detalhamento (D-2060, como o TQS Pilar)", _TODOS, ("dimensionamento de pilares",)),
     # U.10b2b: cantos com bitola maior que as intermediárias (0 = todas as barras com a mesma bitola)
     DefinicaoCriterio("pilares_bitolas_mistas_saltos",
                       "Pilares: bitolas mistas no arranjo: cantos até n bitolas da lista acima das intermediárias "
@@ -61,6 +72,19 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
                       "critério de detalhamento (Eng. Rodrigo, 15/11/2026; D-228)", _TODOS,
                       ("dimensionamento de pilares",), tipo="sim/não"),
+    # D-2063 (11/12/2026, OBRA-7): a regra acima compara o lance com o lance DIMENSIONADO mais próximo acima, pulando
+    # o lance recusado (sem arranjo, impossível); desligado, o lance recusado interrompe a regra na prumada
+    DefinicaoCriterio("pilares_regra_atravessa_recusado",
+                      "Pilares: a regra do lance de cima pula o lance recusado e compara com o dimensionado logo acima",
+                      "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
+                      "critério de detalhamento (D-2063)", _TODOS, ("dimensionamento de pilares",), tipo="sim/não"),
+    # D-2064 (Eng. Rodrigo, 11/12/2026): aço crescente de cima para baixo na prumada, como as pranchas do escritório;
+    # desligado por padrão (detalhe mais enxuto), para ligar por obra
+    DefinicaoCriterio("pilares_aco_crescente_prumada",
+                      "Pilares: aço crescente de cima para baixo na prumada (área, barras e bitola do lance de baixo "
+                      "nunca menores que as do lance de cima)", "Pilares: armadura longitudinal", False, 0.0, 0.0,
+                      "adimensional", "critério de detalhamento (D-2064)", _TODOS, ("dimensionamento de pilares",),
+                      tipo="sim/não"),
     # fatia 2 de pilares (19/11/2026, D-419): mesma distribuição das barras nas faces entre lances seguidos
     DefinicaoCriterio("pilares_mesma_distribuicao_lances",
                       "Pilares: lances seguidos com as mesmas barras ficam com a mesma distribuição nas faces",
@@ -79,6 +103,23 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("pilares_minimo_so_envoltoria",
                       "Pilares: momento mínimo só pela envoltória mínima (fora da seção intermediária)",
                       "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional", "11.3.3.4.3 e 15.3.2 (D-1081)", _TODOS,
+                      ("dimensionamento de pilares",), tipo="sim/não"),
+    # D-1760 (11/12/2026, P3 da OBRA-3): na seção intermediária da flexão oblíqua, cada direção com αb·M1d,A + M2,
+    # sem o «≥ M1d,A» (que fica coberto pelo topo e pela base com os momentos reais), como o TQS Pilar (LISPESP, seção M
+    # com 0,4·M_A nas duas direções). Não = o anterior: Md,tot com o piso nas duas direções juntas (junta o maior Mx de
+    # um extremo com o maior My do outro, mais conservador).
+    DefinicaoCriterio("pilares_intermediaria_alfa_b",
+                      "Pilares: seção intermediária com αb·M1d,A + M2 em cada direção (o «≥ M1d,A» fica no topo e na "
+                      "base)", "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional",
+                      "15.8.2, 15.8.3.3.2, 15.8.3.3.3 e 15.8.3.3.5 (D-1760)", _TODOS,
+                      ("dimensionamento de pilares",), tipo="sim/não"),
+    # D-2020 (Eng. Rodrigo, cartão de 11/12/2026, «Sim, como o TQS-Pilar»; P10 da OBRA-3): com a viga de transição enrijecida na envoltória (D-996/D-1846), o TQS-Pilar
+    # dimensiona pelos casos principais (transição × MULETR) e pelos do VTN (sem enrijecer), sem um terceiro pórtico
+    # elástico. Sim = o elástico também entra (anterior); não = só as combinações que o enrijecido não monta (P-Δ).
+    DefinicaoCriterio("pilares_envoltoria_elastico_com_transicao",
+                      "Pilares: com transição enrijecida, o pórtico elástico também entra na envoltória (o VTN já "
+                      "cobre a transição sem enrijecer)", "Pilares: esforços", False, 0.0, 0.0, "adimensional",
+                      "critério de modelo (TQS-Pilar, PARTEPL.LST; D-996, D-1846, D-2020)", _TODOS,
                       ("dimensionamento de pilares",), tipo="sim/não"),
     DefinicaoCriterio("pilares_segunda_ordem_metodo",
                       "Pilares: 2ª ordem local pelo pilar-padrão (λ ≤ 90)", "Pilares: 2ª ordem local",
@@ -221,6 +262,44 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="sim/não"),
     # EO.5 (Eng. Rodrigo, 07/12/2026, D-1360): o pilar que atravessa um nível sem viga nem laje que o trave vira um
     # lance só (comprimento de flambagem e detalhe), como o TQS (`modelo.travamento_pilar`)
+    # D-1841 (C5, 11/12/2026): ℓe por direção da seção, como o TQS Pilar (INICIA.LST: viga de travamento HVx/HVy por
+    # lance); Não = o lance de piso a piso nas duas direções (D-304)
+    DefinicaoCriterio("pilares_le_por_direcao",
+                      "Pilares: ℓe por direção (o nível só trava a direção em que tem viga ou laje)",
+                      "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional",
+                      "15.6 (ℓ entre os eixos dos elementos que vinculam o pilar); D-1841", _TODOS,
+                      ("dimensionamento de pilares",), tipo="sim/não"),
+    # VI.11c2x (21/12/2026, D-2432): no ℓ por direção, com viga na direção a laje do nível não entra (o TQS grava uma
+    # viga de travamento por direção, HVx/HVy; a espessura da laje só sem viga); não = o mais alto entre viga e laje
+    DefinicaoCriterio("pilares_le_viga_antes_da_laje",
+                      "Pilares: ℓe por direção pelo eixo da viga (a laje só trava a direção sem viga)",
+                      "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional",
+                      "15.6 (ℓ entre os eixos dos elementos que vinculam o pilar); INICIA.LST do TQS (D-2432)", _TODOS,
+                      ("dimensionamento de pilares",), tipo="sim/não"),
+    # VI.11c2x (21/12/2026, D-2433): um Nd por combinação no lance inteiro, o da base (o TQS Pilar: «FICt» do PARTEPL =
+    # FZ da base × γf no topo, no meio e na base); não = o N de cada seção (topo com o do topo)
+    DefinicaoCriterio("pilares_n_da_base_no_lance",
+                      "Pilares: um só Nd por combinação no lance, o da base (sim, como o TQS; não, o N de cada seção)",
+                      "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional",
+                      "PARTEPL.LST do TQS Pilar (D-2433); a norma pede o N de cada seção", _TODOS,
+                      ("dimensionamento de pilares",), tipo="sim/não"),
+    # D-1842: φ(t∞, t0) da 15.8.4 (Tabela 8.1) para os lances com λ > 90; 2,5 = C20 a C45, umidade 55 %, 2Ac/u = 20 cm,
+    # t0 = 30 dias (HIPÓTESE CONSERVADORA para ambiente interno)
+    DefinicaoCriterio("pilares_coeficiente_fluencia",
+                      "Pilares: coeficiente de fluência φ para λ > 90", "Pilares: 2ª ordem local", 2.5, 0.0, 6.0,
+                      "adimensional", "15.8.4 e Tabela 8.1 (D-1842)", _TODOS, ("dimensionamento de pilares",)),
+    # D-2021 (C5, P16 da OBRA-3): no método geral do lance esbelto, a direção com λ ≤ 35 dispensa a 2ª ordem (15.8.2) e
+    # a barra fica com o ℓe da outra direção, como o TQS Pilar; desligado, o ℓe = máx(ℓe,x; ℓe,y) da D-302
+    DefinicaoCriterio("pilares_le_direcao_esbelta",
+                      "Pilares: método geral com o ℓe da direção esbelta quando a outra dispensa a 2ª ordem",
+                      "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional", "15.8.2 e 15.8.3.2 (D-2021)", _TODOS,
+                      ("dimensionamento de pilares",), tipo="sim/não"),
+    # D-2021/D-223: pico do diagrama da 2ª ordem do método geral = 1,10·ηc·fcd (Figura 15.1, como o TQS Pilar);
+    # desligado, 1,10·0,85·ηc·fcd (hipótese conservadora antiga da D-223)
+    DefinicaoCriterio("pilares_segunda_ordem_1_10_fcd",
+                      "Pilares: diagrama da 2ª ordem do método geral com pico 1,10·fcd (Figura 15.1)",
+                      "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional", "15.3.1 e Figura 15.1 (D-223, D-2021)",
+                      _TODOS, ("dimensionamento de pilares",), tipo="sim/não"),
     DefinicaoCriterio("pilares_unir_lances_sem_travamento",
                       "Pilares: um lance só onde o pilar atravessa um nível sem viga nem laje que o trave",
                       "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
@@ -310,6 +389,20 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: armadura transversal", (5.0, 6.3, 8.0, 10.0), 0.0, 0.0, "adimensional",
                       "18.4.3 e NBR 7480 (U.10c2)", ("escritório", "edifício"), ("dimensionamento de pilares",),
                       tipo="lista", opcoes=(5.0, 6.3, 8.0, 10.0, 12.5)),
+    # D-2062 (Eng. Rodrigo, cartão de 11/12/2026): estribo mínimo pela maior bitola longitudinal, a tabela do critério
+    # do TQS Pilar do escritório; a 18.4.3 (φt ≥ φℓ/4) vale por cima
+    DefinicaoCriterio("pilares_estribo_por_bitola",
+                      "Pilares: estribo mínimo pela bitola longitudinal", "Pilares: armadura transversal",
+                      "Tabela do escritório (φ10→5; 12,5 a 20→6,3; 25→8)", 0.0, 0.0, "adimensional",
+                      "18.4.3 e critério do escritório (TQS Pilar; D-2062)", _TODOS, ("dimensionamento de pilares",),
+                      tipo="escolha", opcoes=("Tabela do escritório (φ10→5; 12,5 a 20→6,3; 25→8)",
+                                              "Só a norma (φℓ/4, menor consumo)")),
+    # VI.11c2w (21/12/2026, D-2431): fck do lance e fyk das barras e dos estribos de classe lidos em kgf/cm² como o TQS
+    # (C30 = 300 kgf/cm² = 29,42 MPa, CA-50 = 490,3 MPa), como vigas (D-2429), lajes e fundações (D-2430)
+    DefinicaoCriterio("pilares_materiais_kgf_tqs", "Pilares: fck e fyk do cálculo lidos em kgf/cm² e convertidos com "
+                      "g = 9,80665 (sim, como o TQS: 300 kgf/cm² = 29,42 MPa; não, os valores da classe)",
+                      "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
+                      "ASFOCS/LISPIL do TQS (D-2431)", _TODOS, ("dimensionamento de pilares",), tipo="sim/não"),
     DefinicaoCriterio("pilares_passo_espacamento_estribos",
                       "Pilares: passo de arredondamento do espaçamento dos estribos (para baixo)",
                       "Pilares: armadura transversal", 0.01, 0.005, 0.05, "comprimento",
@@ -325,15 +418,23 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "pilares_gama_f_max_m0": ("Pilares",),
     "pilares_dispensa_minimo_cortante_tqs": ("Pilares",),
     "pilares_emenda_traspasse": ("Pilares",),
+    "pilares_taxa_maxima": ("Pilares",),
     "pilares_tolerancia_vertice": ("Pilares",),
     "pilares_bitolas_longitudinais": ("Pilares",),
     "pilares_bitolas_mistas_saltos": ("Pilares",),
+    "pilares_folga_bitola_maior": ("Pilares",),
+    "pilares_estribo_por_bitola": ("Pilares",),
+    "pilares_materiais_kgf_tqs": ("Pilares",),                                       # D-2431
     "pilares_lance_superior_nao_excede": ("Pilares",),
+    "pilares_regra_atravessa_recusado": ("Pilares",),
+    "pilares_aco_crescente_prumada": ("Pilares",),
     "pilares_mesma_distribuicao_lances": ("Pilares",),
     "pilares_uniformizar_lances": ("Pilares",),
     "pilares_circular_segunda_ordem": ("Pilares",),
     "pilares_segunda_ordem_metodo": ("Pilares",),
     "pilares_minimo_so_envoltoria": ("Pilares",),
+    "pilares_envoltoria_elastico_com_transicao": ("Pilares",),
+    "pilares_intermediaria_alfa_b": ("Pilares",),
     "pilares_envoltoria_minima_pontos": ("Pilares",),
     "pilares_selecao_bitolas_lances": ("Pilares",),
     "pilares_porcentagem_admissivel_lances": ("Pilares",),
@@ -351,6 +452,12 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "pilares_traspasse_reservatorio": ("Pilares",),
     "pilares_fim_no_topo": ("Pilares",),
     "pilares_unir_lances_sem_travamento": ("Pilares",),
+    "pilares_le_por_direcao": ("Pilares",),
+    "pilares_le_viga_antes_da_laje": ("Pilares",),                                   # D-2432
+    "pilares_n_da_base_no_lance": ("Pilares",),                                      # D-2433
+    "pilares_coeficiente_fluencia": ("Pilares",),
+    "pilares_le_direcao_esbelta": ("Pilares",),
+    "pilares_segunda_ordem_1_10_fcd": ("Pilares",),
     "pilares_variacao_secao": ("Pilares",),
     "pilares_estribo_parede": ("Pilares",),
     "pilares_grampos": ("Pilares",),

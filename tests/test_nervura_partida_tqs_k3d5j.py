@@ -14,11 +14,13 @@ from estructo.modelo import Criterio
 from tools.edificio_teste_tqs import projeto_teste
 
 
+pytestmark = pytest.mark.usefixtures("padroes_antes_da_d2240_modulo")   # D-2240: oráculos com os padrões de antes
+
+
 def _g_por_barra(ligado: bool):
     proj = projeto_teste("nunca", parte2=True, horizontais=False)
     ed = proj.edificios[0]
-    if ligado:
-        proj.criterios.append(Criterio("grelha_carga_capitel_tqs", 1.0, "edifício", ed.id))
+    proj.criterios.append(Criterio("grelha_carga_capitel_tqs", 1.0 if ligado else 0.0, "edifício", ed.id))
     pav = next(p for p in ed.pavimentos if p.nome == "Piso 2")
     g = grelha.carregada(proj, ed, *next(x for x in grelha.grelhas_da_transferencia(ed) if x[0] == pav.id))
     nos, barras = {n.id: n for n in g.nos}, {b.id: b for b in g.barras}
@@ -34,7 +36,7 @@ def _g_por_barra(ligado: bool):
 
 
 @pytest.fixture(scope="module")
-def cargas():
+def cargas(padroes_antes_da_d2240_modulo):
     return _g_por_barra(False), _g_por_barra(True)
 
 

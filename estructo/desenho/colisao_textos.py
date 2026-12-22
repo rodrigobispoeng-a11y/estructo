@@ -42,12 +42,12 @@ def textos_e_linhas(doc, largura=None, niveis_fora=(), sobre_vigas_e_pilares=Fal
     """[(texto, retângulo)] e [(a, b)] do documento, em metros do desenho. `sobre_vigas_e_pilares`: as linhas das
     vigas e dos pilares (primitivas marcadas `viga_ou_pilar`) ficam fora (Eng. Rodrigo, 08/12/2026: nas plantas de
     armadura os textos podem sobrepor vigas e pilares)."""
-    from estructo.desenho.tarja_igualado import N_TARJA_IMPOSSIVEL
+    from estructo.desenho.tarja_igualado import N_TARJA_IMPOSSIVEL, N_TARJA_SEM_CABOS
     mm = doc.escala / 1000.0
     formato = fd.formato_dos_ferros(doc) or fd.FORMATO_ESCRITORIO
     textos, linhas = [], []
     for o in doc.objetos:
-        if o.nivel == N_TARJA_IMPOSSIVEL:
+        if o.nivel in (N_TARJA_IMPOSSIVEL, N_TARJA_SEM_CABOS):
             continue                # a tarja «IMPOSSÍVEL DIMENSIONAR» vai por cima do elemento, de propósito (07/12)
         if o.ferro is not None:
             rep = fd.representacao(o.ferro, doc.escala, formato=formato)

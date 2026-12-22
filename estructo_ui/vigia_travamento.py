@@ -30,6 +30,10 @@ AMOSTRA_S = 0.1
 PROFUNDIDADE = 12            # quadros da pilha guardados (os mais internos)
 SUSPENSAO_S = 30.0           # a linha da vigia sem acordar por mais que isto: máquina suspensa, não a interface
 DESLIGAR = "ESTRUCTO_SEM_VIGIA"
+# CN.1 (16/12/2026): parada maior que isto já vai para o registro ENQUANTO dura (uma vez por travamento). O registro só
+# era gravado quando a interface voltava; o travamento que nunca volta (o programa é encerrado pelo Gerenciador de
+# tarefas) não deixava rastro: os dois do editor de armaduras, em 12/12 e 14/12, só apareceram no registro do Windows.
+PROVISORIO_S = 10.0
 
 
 @dataclass
@@ -61,6 +65,8 @@ class VigiaTravamento(QObject):
         super().__init__(parent)
         self.escrever, self.limite, self.relogio = escrever, float(limite), relogio
         self.travamentos: list[Travamento] = []
+        self.provisorios: list[Travamento] = []          # CN.1: os gravados com a interface ainda parada
+        self.provisorio = PROVISORIO_S
         self.ao_travar: Callable[[Travamento], None] | None = None
         self._linha_interface = threading.get_ident()
         self._ultima = relogio()
@@ -97,6 +103,7 @@ class VigiaTravamento(QObject):
         funcoes: dict[str, list[str]] = {}
         inicial = ""
         comeco = None
+        provisorio = False
         antes = self.relogio()
         while not self._parar.wait(AMOSTRA_S):
             agora = self.relogio()
@@ -118,22 +125,29 @@ class VigiaTravamento(QObject):
                     comeco, inicial = self._ultima, texto
                 amostras[texto] += 1
                 funcoes.setdefault(texto, nomes)
+                if not provisorio and parada >= self.provisorio:
+                    provisorio = True
+                    mais, _n = amostras.most_common(1)[0]
+                    self._registrar(Travamento(round(parada, 2), mais, inicial, sum(amostras.values()), funcoes[mais]),
+                                    "Interface travada (ainda parada)")
             elif comeco is not None:
                 mais, n = amostras.most_common(1)[0]
                 t = Travamento(round(self._ultima - comeco, 2), mais, inicial, sum(amostras.values()), funcoes[mais])
                 amostras.clear()
                 funcoes.clear()
                 comeco = None
+                provisorio = False
                 self._registrar(t)
 
-    def _registrar(self, t: Travamento) -> None:
-        self.travamentos.append(t)
+    def _registrar(self, t: Travamento, titulo: str = "Interface travada") -> None:
+        final = titulo == "Interface travada"
+        (self.travamentos if final else self.provisorios).append(t)
         if self.escrever is not None:
             try:
-                self.escrever("Interface travada", t.texto())
+                self.escrever(titulo, t.texto())
             except OSError:
                 pass
-        if self.ao_travar is not None:
+        if final and self.ao_travar is not None:
             self.ao_travar(t)
 
 

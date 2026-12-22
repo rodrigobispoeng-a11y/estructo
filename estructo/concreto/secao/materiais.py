@@ -55,6 +55,8 @@ class Concreto:
     hipótese adotada é σpico = 1,10·0,85·ηc·fcd (D-223, aberta; leitura usual do pilar-padrão com N-M-1/r).
     HIPÓTESE CONSERVADORA: a leitura literal "pico = 1,10·fcd" daria seção mais rígida e 2ª ordem menor; a
     adotada dá menor rigidez e efeitos de 2ª ordem maiores. Pode mudar quando a D-223 for decidida.
+    `pico_1_10_fcd` (D-2021, decidida pelo Eng. Rodrigo em 12/12/2026 para o método geral do lance esbelto): pico
+    1,10·ηc·fcd, a leitura literal da Figura 15.1.
 
     Fluência no método geral (U.7b2, alternativa ao ecc da 15.8.4; D-229): `fluencia` = φef alonga o diagrama de 2ª
     ordem inteiro na direção das deformações, σ(ε) = σ0(ε/(1 + φef)) com εc2 e εcu multiplicados por (1 + φef)
@@ -67,6 +69,8 @@ class Concreto:
     diagrama: str = DIAGRAMA_ELU
     fluencia: float = 0.0         # φef: só no diagrama de 2ª ordem, alonga as deformações por (1 + φef) (U.7b2)
     modulo_linear: float = 0.0    # MPa: Ec do diagrama linear do estádio II (U.12f3; 17.3.3.2: Es/αe, αe = Es/Ecs pela D-291)
+    # D-2021: no diagrama de 2ª ordem, pico 1,10·ηc·fcd (Figura 15.1 literal) em vez do 1,10·0,85·ηc·fcd da D-223
+    pico_1_10_fcd: bool = False
 
     def __post_init__(self) -> None:
         if not 20.0 <= self.fck <= 90.0:
@@ -104,6 +108,8 @@ class Concreto:
     @property
     def sigma_pico(self) -> float:
         """kPa."""
+        if self.diagrama == DIAGRAMA_SEGUNDA_ORDEM and self.pico_1_10_fcd:
+            return 1.10 * self.eta_c * self.fcd             # D-2021: Figura 15.1 literal, 1,10·fcd
         s = 0.85 * self.eta_c * self.fcd
         return 1.10 * s if self.diagrama == DIAGRAMA_SEGUNDA_ORDEM else s
 

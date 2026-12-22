@@ -177,13 +177,18 @@ def _n(v: float, casas: int = 2) -> str:
 # ---------------------------------------------------------------- flexão composta (seção circular)
 
 
-@dataclass
+@dataclass(eq=False)
 class _Secao:
     r: float                           # m
     barras: list[tuple[float, float]]  # coordenadas (m) em relação ao centro
     a_barra: float                     # m²
     sig_c: float                       # kPa: 0,85·fcd
     fyd: float                         # kPa
+    # item 11 do 3º ranking de desempenho (13/12/2026): o que não muda entre as chamadas de `_esforcos` da mesma seção
+    # (as faixas do círculo, as barras projetadas por ângulo e os (N, M) já calculados), guardado na própria seção
+    _faixas: dict = field(default_factory=dict, repr=False)
+    _por_angulo: dict = field(default_factory=dict, repr=False)
+    _memo: dict = field(default_factory=dict, repr=False)
 
 
 def _secao(d_m: float, a: Armadura, sig_c: float, fyd: float) -> _Secao:
@@ -193,13 +198,46 @@ def _secao(d_m: float, a: Armadura, sig_c: float, fyd: float) -> _Secao:
     return _Secao(d_m / 2, barras, math.pi * a.phi_l_mm ** 2 / 4e6, sig_c, fyd)
 
 
+def _faixas_da_secao(sec: _Secao, faixas: int) -> tuple:
+    """(dy, [(y, 2·largura/2, braço r − y)]) das faixas horizontais do círculo, de cima para baixo."""
+    guardadas = sec._faixas.get(faixas)
+    if guardadas is None:
+        h, r = 2 * sec.r, sec.r
+        dy = h / faixas
+        lista = []
+        for k in range(faixas):
+            y = (k + 0.5) * dy
+            lista.append((y, 2 * math.sqrt(max(r * r - (y - r) ** 2, 0.0)), r - y))
+        guardadas = sec._faixas[faixas] = (dy, lista)
+    return guardadas
+
+
+def _barras_no_angulo(sec: _Secao, ang: float) -> tuple:
+    """(ys, d, x23): a profundidade de cada barra a partir da fibra mais comprimida, a altura útil e a linha neutra
+    da fronteira dos domínios 2 e 3, com o lado comprimido na direção `ang`."""
+    guardadas = sec._por_angulo.get(ang)
+    if guardadas is None:
+        h, r = 2 * sec.r, sec.r
+        ys = [r - (bx * math.cos(ang) + by * math.sin(ang)) for bx, by in sec.barras]
+        d = max(ys) if ys else h
+        guardadas = sec._por_angulo[ang] = (ys, d, EPS_CU / (EPS_CU + EPS_SU) * d)
+    return guardadas
+
+
 def _esforcos(sec: _Secao, x: float, ang: float, faixas: int = 60) -> tuple[float, float]:
     """(N, M) resistentes para a linha neutra a x (m) da fibra mais comprimida, com o lado
-    comprimido na direção `ang`. Domínios da NBR 6118: pivôs εs = 10 ‰, εc = 3,5 ‰ e 2 ‰ a 3h/7."""
+    comprimido na direção `ang`. Domínios da NBR 6118: pivôs εs = 10 ‰, εc = 3,5 ‰ e 2 ‰ a 3h/7.
+
+    Item 11 do 3º ranking de desempenho (13/12/2026): as mesmas contas, na mesma ordem, de antes (o resultado é o
+    mesmo, bit a bit); as faixas e as barras projetadas saem da seção guardada, a soma das faixas para na primeira
+    faixa tracionada (abaixo dela, εc ≤ 0 em todas: φ > 0 e y cresce) e o mesmo (x, ângulo) volta da memória (a
+    bisseção do `_mrd` começa sempre no mesmo intervalo, e os primeiros passos se repetem entre as seções)."""
+    chave = (x, ang, faixas)
+    guardado = sec._memo.get(chave)
+    if guardado is not None:
+        return guardado
     h, r = 2 * sec.r, sec.r
-    ys = [r - (bx * math.cos(ang) + by * math.sin(ang)) for bx, by in sec.barras]
-    d = max(ys) if ys else h
-    x23 = EPS_CU / (EPS_CU + EPS_SU) * d
+    ys, d, x23 = _barras_no_angulo(sec, ang)
     if x < x23:
         phi = EPS_SU / (d - x)
     elif x <= h:
@@ -207,20 +245,23 @@ def _esforcos(sec: _Secao, x: float, ang: float, faixas: int = 60) -> tuple[floa
     else:
         phi = EPS_C2 / (x - (1 - EPS_C2 / EPS_CU) * h)
     n = m = 0.0
-    dy = h / faixas
-    for k in range(faixas):
-        y = (k + 0.5) * dy
+    dy, lista = _faixas_da_secao(sec, faixas)
+    sig_c = sec.sig_c
+    for y, largura, braco in lista:
         e = phi * (x - y)
-        if e > 0:
-            s = sec.sig_c * (1 - (1 - min(e, EPS_C2) / EPS_C2) ** 2)
-            f = s * 2 * math.sqrt(max(r * r - (y - r) ** 2, 0.0)) * dy
-            n += f
-            m += f * (r - y)
+        if not e > 0:
+            break
+        s = sig_c * (1 - (1 - min(e, EPS_C2) / EPS_C2) ** 2)
+        f = s * largura * dy
+        n += f
+        m += f * braco
+    fyd, a_barra = sec.fyd, sec.a_barra
     for y in ys:
-        f = max(-sec.fyd, min(sec.fyd, ES_KPA * phi * (x - y))) * sec.a_barra
+        f = max(-fyd, min(fyd, ES_KPA * phi * (x - y))) * a_barra
         n += f
         m += f * (r - y)
-    return n, m
+    guardado = sec._memo[chave] = (n, m)
+    return guardado
 
 
 def _dentro(sec: _Secao, nd: float) -> bool:

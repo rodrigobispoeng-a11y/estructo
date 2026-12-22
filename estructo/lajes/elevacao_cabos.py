@@ -118,10 +118,19 @@ def _espessura_no_ponto(pavimento, rpu, p, s_rpu: float) -> float | None:
     for s0, s1, h in (getattr(rpu, "alturas", None) or []) if rpu is not None else []:
         if s0 - 1e-9 <= s_rpu <= s1 + 1e-9:
             return 100.0 * float(h)
-    for laje in pavimento.lajes:
-        if len(laje.contorno) >= 3 and pg.ponto_no_poligono(tuple(p), laje.contorno) != pg.FORA:
-            return 100.0 * float(laje.espessura)
-    return None
+    laje = laje_no_ponto(pavimento, rpu, p)
+    return None if laje is None else 100.0 * float(laje.espessura)
+
+
+def laje_no_ponto(pavimento, rpu, p):
+    """A laje sob o ponto do cabo: só as que cruzam a altura da laje protendida da RPU (VI.10d5f, D-1519: na borda da
+    piscina a ponta do cabo cai também na laje rebaixada, e o cabo não desce até ela); a da RPU primeiro."""
+    from estructo.lajes import elevacao_rpu as er
+    ref = er.laje_da_rpu(pavimento, rpu) if rpu is not None else None
+    achadas = [la for la in pavimento.lajes
+               if len(la.contorno) >= 3 and pg.ponto_no_poligono(tuple(p), la.contorno) != pg.FORA
+               and er.na_altura_da_laje(la, ref)]
+    return next((la for la in achadas if la is ref), achadas[0] if achadas else None)
 
 
 def espessuras_ao_longo(pavimento, cabo, rpu=None, passo: float = PASSO_ESPESSURA_M) -> list[tuple[float, float, float]]:

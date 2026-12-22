@@ -74,17 +74,33 @@ def eixos_principais(poligono) -> tuple[tuple[float, float], float]:
     return (cx, cy), ang
 
 
-def dividir_secao(poligono, razao_parede: float = 5.0, passo_parede: float = 2.5) -> list[list[tuple[float, float]]]:
-    """Divide a seção do pilar em sub-regiões (D-204, hipótese): quartos pelos eixos principais; se a dimensão maior
-    passar de `razao_parede` vezes a menor (pilar parede), faixas ao longo do eixo maior com comprimento até
-    `passo_parede` vezes a menor, cada uma dividida em duas pelo eixo menor."""
+def _dimensoes(poligono) -> tuple[float, float]:
+    """Maior e menor dimensão do polígono nos seus eixos principais."""
     (cx, cy), ang = eixos_principais(poligono)
     c, s = math.cos(ang), math.sin(ang)
     u = [(x - cx) * c + (y - cy) * s for x, y in poligono]
     v = [-(x - cx) * s + (y - cy) * c for x, y in poligono]
-    comp, larg = max(u) - min(u), max(v) - min(v)
-    if larg > comp:
-        comp, larg = larg, comp
+    a, b = max(u) - min(u), max(v) - min(v)
+    return (a, b) if a >= b else (b, a)
+
+
+def dividir_secao(poligono, razao_parede: float = 5.0, passo_parede: float = 2.5,
+                  secao=None) -> list[list[tuple[float, float]]]:
+    """Divide a seção do pilar em sub-regiões (D-204, hipótese): quartos pelos eixos principais; se a dimensão maior
+    passar de `razao_parede` vezes a menor (pilar parede), faixas ao longo do eixo maior com comprimento até
+    `passo_parede` vezes a menor, cada uma dividida em duas pelo eixo menor.
+
+    D-1890 (11/12/2026, OBRA-1, bloco de 4 pilares): `poligono` pode ser só a parte comprimida ou tracionada da seção
+    (`secao`, a seção inteira do pilar). Uma lasca fina (linha neutra rente à face) não é pilar parede: o critério e o
+    passo das faixas vêm da seção inteira. Antes a lasca de 0,30 × 0,003 m virava ~50 faixas, a treliça passava de 11 mil
+    barras e uma combinação levava minutos (processamento da obra parado no bloco)."""
+    (cx, cy), ang = eixos_principais(poligono)
+    c, s = math.cos(ang), math.sin(ang)
+    u = [(x - cx) * c + (y - cy) * s for x, y in poligono]
+    comp, larg = _dimensoes(poligono)
+    if secao is not None:
+        _, larg_secao = _dimensoes(secao)
+        larg = max(larg, larg_secao)
     n1 = 2
     if larg > 0 and comp / larg > razao_parede:
         n1 = max(2, math.ceil(comp / (passo_parede * larg)))

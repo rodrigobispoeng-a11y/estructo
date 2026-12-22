@@ -30,46 +30,42 @@ ETAPA = Etapa(8, "BIM", "vista3d", (
                                                               "Relatório de compatibilização", "relatorio_compat",
                                                               palavras=("PDF", "capturas", "marcações",
                                                                         "disciplinas")))),)),
-    AbaRibbon("TQS", (GrupoRibbon("TQS", (_g("bim.importar_tqs", "Importar do TQS", "importar_tqs",
-                                          palavras=("G04T", "baseline")),
-                                       # T.5N2c (24/11/2026): armadura do TQS × armação calculada pelo Estructo
-                                       _g("bim.conferir_tqs", "Conferir com o Estructo", "conferir_tqs",
-                                          palavras=("TQS", "armadura", "peso de aço", "comparar")),
-                                       # T.7 (29/11/2026): posições conferidas viram ferros do editor
-                                       _p("bim.levar_tqs_editor", "Levar ao editor", "editar_ferro",
-                                          palavras=("TQS", "armadura", "editor", "ferros", "posições",
-                                                    "tabela de ferros")),
-                                       # T.8 (05/12/2026): o desenho lido do DXF (sem DWG nativo) vira ferros
-                                       _p("bim.promover_tqs", "Promover a ferros", "linha_em_ferro",
-                                          palavras=("TQS", "DXF", "reserva", "desenho", "ferro inteligente",
-                                                    "sem DWG")),
-                                       # T.12 (26/11/2026): resultados do TQS × do Estructo (vigas, pilares, fundações)
-                                       _g("bim.comparar_tqs", "Comparar resultados", "comparar_tqs",
-                                          palavras=("TQS", "esforços", "reações", "As", "estribos",
-                                                    "envoltória", "VGESFS", "RELGER", "LISPIL", "pilares")))),
-                      # T.4d (29/11/2026): a fôrma importada × o FOR<nnnn>.DXF do TQS, em grupo próprio
-                      # (no máximo 3 botões grandes por grupo, test_etapas)
-                      GrupoRibbon("Fôrma", (_g("bim.conferir_forma_tqs", "Conferir a fôrma", "conferir_forma_tqs",
-                                               palavras=("TQS", "fôrma", "forma", "FOR", "DXF", "cotas", "lajes",
-                                                         "sapatas", "eixos", "conferir")),)),
-                      # T.11c (27/11/2026, D-657): ida à V22 pelo DWG de fôrmas e roteiro de lançamento
-                      GrupoRibbon("Para o TQS", (_g("bim.enviar_tqs", "Enviar ao TQS", "enviar_tqs",
-                                                    palavras=("TQS", "exportar", "roteiro", "lançamento",
-                                                              "ida")),
-                                          # T.11f (27/11/2026): volta automática (conferência + resultados)
-                                          _g("bim.trazer_tqs", "Trazer do TQS", "trazer_tqs",
-                                             palavras=("TQS", "volta", "comparar", "resultados", "montagem",
-                                                       "ciclo")),
-                                          # T.11d (27/11/2026): o lançado no TQS × o edifício de origem
-                                          _g("bim.conferir_montagem_tqs", "Conferir a montagem",
-                                             "conferir_montagem_tqs",
-                                             palavras=("TQS", "conferir", "geometria", "lançamento",
-                                                       "ida", "LDF")))),
-                      # PB.4 (06/12/2026): a volta do TQS atualiza o edifício de origem (no máximo 3 por grupo)
-                      GrupoRibbon("Volta do TQS", (_g("bim.atualizar_original_tqs", "Atualizar o original",
-                                                      "atualizar_original_tqs",
-                                                      palavras=("TQS", "volta", "atualizar", "sincronizar",
-                                                                "sem perda", "ponte")),)),)),
+    # 11/12/2026 (Eng. Rodrigo, «esses menus do TQS ficaram confusos»): a aba em dois caminhos, cada um da esquerda
+    # para a direita na ordem dos passos. «Obra feita no TQS»: trazer um projeto pronto do TQS e conferir; «Armaduras do
+    # TQS»: usar os ferros dele; «Calcular no TQS»: este edifício vai ao TQS, volta com os resultados e as mudanças.
+    # No máximo 3 botões grandes por grupo (test_etapas).
+    AbaRibbon("TQS", (
+        GrupoRibbon("Obra feita no TQS", (
+            _g("bim.importar_tqs", "Importar obra do TQS", "importar_tqs", palavras=("G04T", "baseline", "abrir")),
+            # T.4d (29/11/2026): a fôrma importada × o FOR<nnnn>.DXF do TQS
+            _g("bim.conferir_forma_tqs", "Conferir fôrma", "conferir_forma_tqs",
+               palavras=("TQS", "fôrma", "forma", "FOR", "DXF", "cotas", "lajes", "sapatas", "eixos", "conferir")),
+            # T.5N2c (24/11/2026): armadura do TQS × armação calculada pelo Estructo
+            _g("bim.conferir_tqs", "Conferir aço", "conferir_tqs",
+               palavras=("TQS", "armadura", "peso de aço", "comparar", "conferir com o Estructo")))),
+        GrupoRibbon("Armaduras do TQS", (
+            # T.7 (29/11/2026): posições conferidas viram ferros do editor
+            _g("bim.levar_tqs_editor", "Ferros no editor", "editar_ferro",
+               palavras=("TQS", "armadura", "editor", "ferros", "posições", "tabela de ferros", "levar ao editor")),
+            # T.8 (05/12/2026): o desenho lido do DXF (sem DWG nativo) vira ferros
+            _g("bim.promover_tqs", "Desenho em ferros", "linha_em_ferro",
+               palavras=("TQS", "DXF", "reserva", "desenho", "ferro inteligente", "sem DWG", "promover")))),
+        GrupoRibbon("Calcular no TQS", (
+            # T.11c (27/11/2026, D-657): ida ao TQS pelo DXF de fôrmas e roteiro de lançamento
+            _g("bim.enviar_tqs", "Enviar ao TQS", "enviar_tqs",
+               palavras=("TQS", "exportar", "roteiro", "lançamento", "ida")),
+            # T.11f (27/11/2026): volta automática (conferência da montagem + comparação de resultados)
+            _g("bim.trazer_tqs", "Trazer resultados", "trazer_tqs",
+               palavras=("TQS", "volta", "comparar", "resultados", "montagem", "ciclo", "trazer do TQS")),
+            # PB.4 (06/12/2026): a volta do TQS atualiza este edifício com o que mudou lá
+            _g("bim.atualizar_original_tqs", "Atualizar edifício", "atualizar_original_tqs",
+               palavras=("TQS", "volta", "atualizar", "sincronizar", "sem perda", "ponte", "original")),
+            # T.11d (27/11/2026) e T.12 (26/11/2026): as duas conferências avulsas da ida e volta
+            _p("bim.conferir_montagem_tqs", "Conferir montagem", "conferir_montagem_tqs",
+               palavras=("TQS", "conferir", "geometria", "lançamento", "ida", "LDF")),
+            _p("bim.comparar_tqs", "Comparar resultados", "comparar_tqs",
+               palavras=("TQS", "esforços", "reações", "As", "estribos", "envoltória", "VGESFS", "RELGER",
+                         "LISPIL", "pilares")))),)),
     # N.2 (PLANEJAMENTO 15.4, pedido de 10/11/2026): sólidos sem caráter estrutural, só para o IFC e a
     # compatibilização; criados na planta; Mover, Copiar, Rodar, Espelhar e Escalar são os da aba Modelo
     AbaRibbon("Volumetria", (

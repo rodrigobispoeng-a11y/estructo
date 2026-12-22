@@ -117,23 +117,6 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                 g("resumo_aco", "Resumo de aço", "resumo_aco"),
                                 # «(x2)» ao lado do título e a tabela multiplicada (Eng. Rodrigo, 23/11/2026)
                                 g("multiplicador", "Multiplicador", "multiplicador"))),
-        # grupo do elemento: a viga insere e calcula furos (pedido do Eng. Rodrigo, 22/11/2026)
-        *((GrupoRibbon("Viga", (g("furo_viga", "Inserir furo", "furo_viga"),
-                                g("editar_furo", "Editar furo", "editar_furo"),
-                                g("verificar_furo", "Verificar furo", "verificar_furo"),
-                                g("adicionar_corte", "Adicionar corte", "adicionar_corte"),
-                                # faixas de estribos (pedido do Eng. Rodrigo, 23/11/2026)
-                                g("faixa_estribos", "Faixa de estribos", "faixa_estribos"),
-                                g("editar_faixa_estribos", "Editar faixa", "editar_faixa_estribos"),
-                                # VIEMF do TQS V26: a fronteira entre duas faixas (pedido do Eng. Rodrigo, 28/11/2026)
-                                g("mover_fronteira", "Mover fronteira", "mover_fronteira"),
-                                # janela «Imposição de bitolas» do TQS V26: φ por apoio e por vão, reprocessa (28/11)
-                                g("impor_bitola", "Impor bitola", "impor_bitola"),
-                                # pele no trecho escolhido (pedido do Eng. Rodrigo, 23/11/2026)
-                                g("armadura_lateral", "Armadura lateral", "armadura_lateral"),
-                                # T.5N2b: a armadura importada do TQS fica travada até ser liberada (24/11/2026)
-                                g("liberar_tqs", "Liberar armadura do TQS", "editar_ferro"))),)
-          if tipo_documento == "armadura_viga" else ()),
         # grupo do elemento: o pilar troca o alojamento das barras (pedido do Eng. Rodrigo, 23/11/2026)
         # navegar entre os lances e copiar a armadura de um lance para outro (pedido do Eng. Rodrigo, 24/11/2026)
         *((GrupoRibbon("Lances", (g("lance_anterior", "Lance abaixo", "seta_baixo"),
@@ -226,10 +209,38 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                g("apagar_nivel", "Apagar nível", "apagar"),
                                p("levar_ao_nivel", "Levar ao nível", "camadas"))),
     ))
-    abas = (armaduras, desenhar, modificar)
+    # aba própria da viga (13/12/2026): o grupo «Viga» (furos, faixas, bitolas) saía recolhido no fim da aba Armaduras;
+    # aqui ele e o grupo «Calculadoras» ficam abertos, de fácil acesso como as abas do editor de vigas do TQS
+    viga = (AbaRibbon("Viga", (
+        # grupo do elemento: a viga insere e calcula furos (pedido do Eng. Rodrigo, 22/11/2026)
+        GrupoRibbon("Viga", (g("furo_viga", "Inserir furo", "furo_viga"),
+                             g("editar_furo", "Editar furo", "editar_furo"),
+                             g("verificar_furo", "Verificar furo", "verificar_furo"),
+                             g("adicionar_corte", "Adicionar corte", "adicionar_corte"),
+                             # faixas de estribos (pedido do Eng. Rodrigo, 23/11/2026)
+                             g("faixa_estribos", "Faixa de estribos", "faixa_estribos"),
+                             g("editar_faixa_estribos", "Editar faixa", "editar_faixa_estribos"),
+                             # VIEMF do TQS V26: a fronteira entre duas faixas (pedido do Eng. Rodrigo, 28/11/2026)
+                             g("mover_fronteira", "Mover fronteira", "mover_fronteira"),
+                             # janela «Imposição de bitolas» do TQS V26: φ por apoio e por vão, reprocessa (28/11)
+                             g("impor_bitola", "Impor bitola", "impor_bitola"),
+                             # pele no trecho escolhido (pedido do Eng. Rodrigo, 23/11/2026)
+                             g("armadura_lateral", "Armadura lateral", "armadura_lateral"),
+                             # T.5N2b: a armadura importada do TQS fica travada até ser liberada (24/11/2026)
+                             g("liberar_tqs", "Liberar armadura do TQS", "editar_ferro"))),
+        # atalhos às calculadoras com a seção da viga, de fácil acesso como no editor de vigas do TQS (grupo
+        # «Calculadoras» da aba Geral do EAG; pedido do Eng. Rodrigo, 13/12/2026); as calculadoras são as nossas
+        GrupoRibbon("Calculadoras", (g("calc_viga", "Flexão, cortante e torção", "viga"),
+                                     g("calc_flexao_composta", "Flexão composta", "verificar_secao"),
+                                     *((g("calc_protendida", "Viga protendida", "cabos"),) if protendida else ()))),
+    )),) if tipo_documento == "armadura_viga" else ()
+    abas = (armaduras, *viga, desenhar, modificar)
     if protendida:                     # viga protendida (pedido do Eng. Rodrigo, 23/11/2026): ferramentas de cabos
         abas += (AbaRibbon("Protensão", (
             historico,
+            # pedido do Eng. Rodrigo (11/12/2026): gera na hora a elevação, o detalhe e o 3D dos cabos desta viga
+            GrupoRibbon("Gerar", (g("prot_gerar_cabos", "Gerar elevação e detalhamento dos cabos",
+                                    "gerar_cabos_detalhe"),)),
             GrupoRibbon("Cabo médio", (g("prot_elevacao", "Elevação do cabo", "prot_elevacao"),
                                        g("prot_trecho", "Trecho reto", "prot_trecho"),
                                        g("prot_restaurar_cabo", "Restaurar cabo", "restaurar"))),
@@ -348,10 +359,14 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                  "verificar_secao": self.verificar_secao, "efeitos_locais": self.efeitos_locais,
                  "multiplicador": self.pedir_multiplicador, "duplicar_ferro": self.duplicar_ferro_selecionado,
                  "impor_bitola": self.impor_bitola,
+                 "calc_viga": lambda: self.abrir_calculadora_da_viga("viga"),
+                 "calc_flexao_composta": lambda: self.abrir_calculadora_da_viga("flexao_composta"),
+                 "calc_protendida": lambda: self.abrir_calculadora_da_viga("protendida"),
                  **self.acoes_laje(),
                  "prot_restaurar_cabo": lambda: self.pedir_protensao({"tipo": "restaurar_cabo"}),
                  "prot_restaurar_detalhe": lambda: self.pedir_protensao({"tipo": "restaurar_detalhe"}),
                  "prot_secoes_eixos": lambda: self.pedir_protensao({"tipo": "secoes_eixos"}),
+                 "prot_gerar_cabos": self.gerar_cabos_da_viga,
                  "prot_diagramas": self.diagramas_da_protendida,
                  **{f"extra{k}": acao for k, (_t, _n, acao) in enumerate(extra_desfazer)}}
         nomes_antigos = {"desfazer": "desfazerDetalhe", "refazer": "refazerDetalhe", "enquadrar": "enquadrarDetalhe",
@@ -654,9 +669,29 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.vista.selecionar(ids)
 
     # --- ganchos dos testes --------------------------------------------------------------------------------------
+    _texto_no_ponto = None
+
     def perguntar_texto(self, titulo: str, atual: str = "") -> str | None:
+        """Texto de uma linha (gancho dos testes); com o ponto já clicado (Texto e Nota, 20/12/2026), digitado na
+        própria tela, na caixa transparente presa ao ponto, com quebra de linha."""
+        if self._texto_no_ponto is not None:
+            from estructo_ui.desenho2d import texto_na_tela
+            vista, ponto, altura, cor = self._texto_no_ponto
+            return texto_na_tela.digitar(vista, ponto, altura, atual, cor)
         texto, ok = QInputDialog.getText(self, titulo, "Texto:", text=atual)
         return texto if ok and texto.strip() else None
+
+    def digitar_no_ponto(self, titulo: str, ponto, altura_mm: float) -> str | None:
+        """O texto do Texto ou da Nota no ponto clicado (`ponto`, coordenadas do documento): a caixa da tela com a letra
+        da altura impressa (`altura_mm`, mm de papel) na escala da vista."""
+        from estructo import planta as pl
+        v = self.vista
+        self._texto_no_ponto = (v.canvas, tuple(ponto), pl.altura_no_modelo(altura_mm, v.escala_vista),
+                                getattr(v, "cores", {}).get("marcador", ""))
+        try:
+            return self.perguntar_texto(titulo)
+        finally:
+            self._texto_no_ponto = None
 
     def perguntar_ferro(self, valores: dict, edicao: bool = False, ganchos_no_eixo: bool = False) -> dict | None:
         from estructo_ui.janelas.ferro import JanelaFerro
@@ -768,7 +803,10 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         perspectiva = tipo == "Chamada" and doc is not None and pf.e_perspectiva(doc)
         if perspectiva:                     # 28/11/2026: a chamada nova igual às da folha (linha fina com ponto)
             campos.update(pf.campos_da_chamada(doc))
-        if nome in PEDEM_TEXTO or tipo in ("Chamada", "Tag"):
+        if nome == "Nota":                  # 20/12/2026: o texto da nota é digitado na tela, depois do clique
+            altura = float(campos.get("altura_texto") or 2.5)
+            campos["pedir_texto"] = lambda ponto: self.digitar_no_ponto("Nota", ponto, altura)
+        elif nome in PEDEM_TEXTO or tipo in ("Chamada", "Tag"):
             texto = self.perguntar_texto(nome)
             if texto is None:
                 return None
@@ -813,11 +851,8 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             return False
         opcoes = {}
         if nome == "Texto":
-            texto = self.perguntar_texto("Texto")
-            if texto is None:
-                self.botao_selecionar.setChecked(True)
-                return False
-            opcoes["texto"] = texto
+            # 20/12/2026 (Eng. Rodrigo): como no AutoCAD, o clique primeiro e o texto digitado ali, na tela
+            opcoes["pedir_texto"] = lambda ponto: self.digitar_no_ponto("Texto", ponto, 2.5)
         extra = self._opcoes_da_anotacao(nome)
         if extra is None:
             self.botao_selecionar.setChecked(True)
@@ -983,6 +1018,38 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             if v is not None:
                 return p, v
         return None, None
+
+    # (método da janela principal que abre a calculadora, atributo da janela aberta)
+    CALCULADORAS_DA_VIGA = {"viga": ("abrir_calculadora_viga", "_calculadora_viga"),
+                            "flexao_composta": ("abrir_secao_obliqua", "_secao_obliqua"),
+                            "protendida": ("abrir_calculadora_vpro", "")}
+
+    def abrir_calculadora_da_viga(self, qual: str) -> bool:
+        """Grupo «Calculadoras» do editor de vigas (pedido do Eng. Rodrigo, 13/12/2026): abre a calculadora isolada
+        pela janela principal e põe nela a seção da viga do detalhe (bw, h, fck, cobrimento); False sem a janela."""
+        metodo, atributo = self.CALCULADORAS_DA_VIGA[qual]
+        dono = self.parent()
+        if dono is None or not hasattr(dono, metodo):
+            self.mensagem.setText("Calculadoras: abrem pela janela principal")
+            return False
+        getattr(dono, metodo)()
+        janela = getattr(dono, atributo, None) if atributo else None
+        viga = self._viga_das_calculadoras()
+        if viga is not None and janela is not None and hasattr(janela, "preencher_secao"):
+            fck = self.fck_do_detalhe()
+            if qual == "viga":
+                janela.preencher_secao(viga.b, viga.h, fck, getattr(viga, "cobrimento", None))
+            else:
+                janela.preencher_secao(viga.b, viga.h, fck)
+        return True
+
+    def _viga_das_calculadoras(self):
+        """A viga do modelo do detalhe (também a importada do TQS, que o `_viga_do_detalhe` deixa de fora)."""
+        edificio = getattr(self, "edificio", None)
+        ap = self.vista.doc.aplicacao if isinstance(self.vista.doc.aplicacao, dict) else {}
+        if edificio is None or not ap.get("viga_id"):
+            return None
+        return next((v for p in edificio.pavimentos for v in p.vigas if v.id == ap["viga_id"]), None)
 
     def duplicar_ferro_selecionado(self) -> bool:
         sel = [o.id for o in self.vista.doc.objetos if o.id in set(self.vista.selecionados) and o.ferro is not None]
@@ -1696,7 +1763,10 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         from estructo.protensao import editor as ped
         info = ped.info_do_documento(self.vista.doc)
         if info is None:
-            erro = (self.vista.doc.aplicacao or {}).get("protensao", {}).get("erro")
+            prot = (self.vista.doc.aplicacao or {}).get("protensao", {})
+            if prot.get("cabos_gerados") is False:          # tarja «CABOS NÃO GERADOS» (11/12/2026)
+                raise cd.ComandoRecusado("Cabos não gerados: use «Gerar elevação e detalhamento dos cabos»")
+            erro = prot.get("erro")
             raise cd.ComandoRecusado(f"Cabos sem detalhe: {erro}" if erro else "O detalhe não tem cabos")
         try:
             acao = ped.acao(ferramenta, pontos, info)
@@ -1708,6 +1778,22 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.protensao_pedido = acao
         self.pedir_ao_modelo()
         return True
+
+    def gerar_cabos_da_viga(self, preservar: bool | None = None) -> bool:
+        """«Gerar elevação e detalhamento dos cabos» (pedido do Eng. Rodrigo, 11/12/2026): pergunta se preserva as
+        edições manuais dos cabos (`protensao.gerar_cabos.PERGUNTA`); quem abriu o editor refaz o detalhe desta viga
+        (passiva, elevação e detalhe dos cabos) pelo cálculo de agora e, com o detalhe novo, abre a armadura e os cabos
+        em 3D («Ferros em 3D»)."""
+        from estructo.protensao import gerar_cabos as gc
+        if preservar is None:
+            r = QMessageBox.question(self, gc.TITULO, gc.PERGUNTA, QMessageBox.StandardButton.Yes
+                                     | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel,
+                                     QMessageBox.StandardButton.Yes)
+            if r == QMessageBox.StandardButton.Cancel:
+                return False
+            preservar = r == QMessageBox.StandardButton.Yes
+        self.abrir_3d_depois = True
+        return self.pedir_protensao({"tipo": "gerar_cabos", "preservar": bool(preservar)})
 
     def diagramas_da_protendida(self) -> bool:
         """«Diagramas» da aba Protensão: a tela «Diagramas da viga» com a elevação dos cabos (quem abriu o editor)."""

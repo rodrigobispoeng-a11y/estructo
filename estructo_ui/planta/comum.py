@@ -7,6 +7,7 @@ Copiados sem mudança do topo de `planta/vista.py`, que os reexporta; os mixins 
 from __future__ import annotations
 
 import math
+from PySide6.QtCore import QEvent
 from PySide6.QtCore import QPointF
 from PySide6.QtCore import QRectF
 from PySide6.QtCore import Qt
@@ -15,12 +16,14 @@ from PySide6.QtGui import QPainterPath
 from PySide6.QtGui import QPainterPathStroker
 from PySide6.QtGui import QPen
 from PySide6.QtWidgets import QGraphicsPathItem
+from PySide6.QtWidgets import QGraphicsScene
 from estructo import planta as pl
 from estructo_ui.comandos_modelador import COMANDOS_POLIGONO_MODELADOR
 from estructo_ui.comandos_modelador import COMANDOS_PONTO_MODELADOR
 from estructo_ui.desenho2d import captura as cap
 from estructo_ui.desenho2d import grips as gr
 from estructo_ui.desenho2d import selecao as sel
+from estructo_ui.desenho2d.imagem_guardada import ImagemGuardada
 from estructo_ui.desenho2d.vista import CanvasDesenho2D
 
 # J.3g: comandos de desenho temporário (aba Desenho); entre eles as linhas de construção continuam
@@ -42,6 +45,7 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
                      # pedido de 11/11/2026 09h04: três tipos de eixo; o estilo é a orientação
                      "eixo_horizontal": ("Eixo", "Horizontal", 2), "eixo_vertical": ("Eixo", "Vertical", 2),
                      "nivel_laje": ("NivelLaje", "", 1),       # 10/11/2026: marca de nível da laje no clique
+                     "tipo_vazio": ("TipoVazio", "", 1),       # D-2391: clique no vazio e escolha o nome
                      # pedidos de 10/11/2026 04h59 a 05h01
                      "titulo_planta": ("Título", "planta", 1), "nuvem": ("Nuvem", "planta", 2),
                      "chamada": ("Chamada", "planta", 2), "tag": ("Tag", "planta", 2),
@@ -50,6 +54,7 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
                      "carga_pontual": ("CargaPontual", "", 1),  # D-461: clique no ponto da carga
                      "cobertura": ("CargaCobertura", "", 2),   # D-464: dois cantos opostos do retângulo
                      "impacto_pilar": ("ImpactoPilar", "", 1),  # D-465: clique no pilar
+                     "empuxo": ("CargaEmpuxo", "", 2),         # EMP.3 (D-2274): início e fim da linha, aterro à esquerda
                      "parede_laje": ("ParedeLaje", "", 10 ** 6),  # D-467: vértices até o Enter
                      "carga_viga": ("CargaViga", "", 2),        # D-467: início e fim do trecho
                      "carga_regiao": ("CargaRegiao", "", 10 ** 6),   # D-468: vértices da região até o Enter
@@ -73,9 +78,12 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
                      "vol_revolucao": ("Volumetria", "Revolução", 1),
                      "vol_varredura": ("Volumetria", "Varredura", 10 ** 6),    # N.4c1: o caminho até o Enter
                      "vol_parametrico": ("Volumetria", "Paramétrico", 1)}      # N.4c2: o objeto da biblioteca
+# 13/12/2026 (Eng. Rodrigo): as linhas de chamada — 1º clique na ponta da seta (osnap), depois a prévia até o texto
+# 20/12/2026 (Eng. Rodrigo: «todas as linhas de chamada e tags»): a chamada de detalhe (Ver) também
+COMANDOS_CHAMADA = ("chamada", "tag", "tag_inteligente", "chamada_detalhe")
 COMANDOS_VOLUMETRIA = tuple(k for k, v in COMANDOS_ANOTACAO.items() if v[0] == "Volumetria")
 COMANDOS_COTA = tuple(k for k in COMANDOS_ANOTACAO if k.startswith("cota_"))
-COMANDOS_COM_PARTE = ("viga_viga", "ajustar_face", "dividir_viga")   # J.15l3: o brilho mostra a parte escolhida
+COMANDOS_COM_PARTE = ("viga_viga", "ajustar_face", "dividir_viga", "articular_trecho")   # AT.1b: a ponta do trecho   # J.15l3: o brilho mostra a parte escolhida
 # tipo de linha dos eixos (Estilos da planta, 10/11/2026)
 # traços em mm de papel (traço, espaço, ...): no papel o padrão não depende da espessura da linha
 LINHAS_EIXO_MM = {"Traço-ponto": [6.0, 1.5, 0.5, 1.5], "Tracejada": [4.0, 2.0], "Contínua": [],
@@ -167,9 +175,12 @@ def _aneis(figura: pl.Figura, com_abaixo: bool = False) -> QPainterPath:
 FOLGA_TITULO_VIGA = 2.0
 FATOR_BRILHO_PILAR = 0.6   # J.15l: o retângulo do brilho do pilar, em relação ao pilar
 ALFA_BRILHO = 90           # J.15l: transparência do brilho (0–255)
-ALFA_BRILHO_TITULO = 150  # pedido de 11/11/2026 18h27: o pontilhado em volta do título, discreto
-COR_BRILHO_PILAR = "#00E5FF"     # pedido de 11/11/2026 19h17 (19h29: só no pilar): brilho ciano
-ALFA_BRILHO_PILAR = 150   # transparência do brilho ciano do pilar (0–255)
+ALFA_BRILHO_TITULO = 255  # 11/11/2026 18h27: a caixa em volta do título (IU.F88, 14/12: cheia como no TQS)
+# IU.F88 (14/12/2026, referência do TQS enviada pelo Eng. Rodrigo): o quadrado do pilar é branco e quase cheio no fundo
+# escuro (petróleo no claro); substitui o ciano de 11/11/2026 19h17
+COR_BRILHO_PILAR = "#FFFFFF"
+ALFA_BRILHO_PILAR = 235   # transparência do quadrado do pilar (0–255)
+LADO_MIN_BRILHO_PILAR_PX = 6   # IU.F88: no zoom do edifício inteiro, o quadrado não some (pilar de poucos pixels)
 RAIO_APOIO = 3.5          # J.15b: raio do símbolo de apoio, em unidades de anotação (era 6)
 NIVEL_HACHURA_CLARA = 11      # cinza da hachura clara no modelador (o nível da hachura do pilar até 22/11/2026)
 CHAVES_DO_ESQUEMA = {"vizinho": ("Vizinho", "linha"), "eixo": ("Viga", "eixo"), "texto": ("Texto", "texto"),
@@ -400,29 +411,167 @@ class _ItemTraco(QGraphicsPathItem):
         return tracador.createStroke(self.path())
 
 
+class CenaPlanta(QGraphicsScene):
+    """Cena da planta que anota, em `gravados`, os itens de cima postos por `addItem` (MS.2, 11/12/2026): o redesenho
+    por partes sabe quais itens são de cada figura e tira os que não ficam (o `clear` do Qt tirava tudo)."""
+
+    placa = None        # M1c (ADR-0018): a `CenaNaPlaca` que acompanha esta cena, com a placa de vídeo ligada
+    cubetas = None      # IU.F131: as cubetas pintadas juntas por laje (`cubetas_juntas.EstadoCubetas`)
+
+    def __init__(self, pai=None) -> None:
+        super().__init__(pai)
+        self.gravados: list | None = None
+
+    def addItem(self, item) -> None:  # noqa: N802 (nome do Qt)
+        super().addItem(item)
+        if self.placa is not None:
+            self.placa.posto(item)
+        gravados = self.gravados
+        if gravados is not None:
+            gravados.append(item)
+
+    def removeItem(self, item) -> None:  # noqa: N802 (nome do Qt)
+        if self.cubetas is not None:
+            self.cubetas.tirado(item)
+        placa = self.placa
+        if placa is None:
+            super().removeItem(item)
+            return
+        placa.antes_de_tirar(item)            # o `changed` não traz a caixa de quem sai (ver CenaNaPlaca)
+        try:
+            super().removeItem(item)
+        finally:
+            placa.depois_de_tirar()
+
+    def event(self, evento) -> bool:  # noqa: D102
+        placa = self.placa
+        if placa is None or evento.type() != QEvent.Type.MetaCall:
+            return super().event(evento)
+        placa.ligar_aviso()                     # ver CenaNaPlaca.__init__: o aviso só fica ligado aqui
+        try:
+            return super().event(evento)
+        finally:
+            placa.desligar_aviso()
+
+    def clear(self) -> None:  # noqa: D102
+        if self.placa is not None:
+            self.placa.refazer_tudo()
+        self.cubetas = None                     # IU.F131: as cubetas saem com a cena
+        super().clear()
+
+
 class _ItemFigura(QGraphicsPathItem):
     """Figura de um elemento. A forma do clique é só a área dos anéis: o padrão do Qt soma a largura da caneta em
     unidades da cena (1 m com a caneta cosmética) e as diagonais do X."""
 
     def __init__(self, figura: pl.Figura) -> None:
-        super().__init__(_caminho(figura))
         self._forma = _aneis(figura, com_abaixo=True)
+        super().__init__(_caminho(figura))
 
     def shape(self) -> QPainterPath:  # noqa: D102 (nome do Qt)
         return self._forma
 
+    def setPath(self, caminho) -> None:  # noqa: N802 (nome do Qt)
+        """Caminho que sai da caixa dos anéis (nas plantas, só as linhas dos vizinhos, que voltam do Clipper
+        arredondadas e passam dos anéis em até ~5e-7 m; vizinhos não são escolhidos): a diagonal da caixa unida entra na forma, ida e volta, sem área (o clique dentro não muda) e
+        a caixa do Qt é a união, como antes."""
+        caixa = caminho.boundingRect()
+        if not self._forma.controlPointRect().contains(caixa):
+            uniao = caixa.united(self._forma.boundingRect())
+            forma = QPainterPath(self._forma)
+            forma.moveTo(uniao.topLeft())
+            forma.lineTo(uniao.bottomRight())
+            forma.lineTo(uniao.topLeft())
+            self._forma = forma
+        super().setPath(caminho)
+
+    # IU.F129 (16/12/2026): sem `boundingRect` em Python. O Qt pede a caixa a cada item em cada pintura; a resposta em
+    # Python (mesmo guardada, IU.F91) custava a ida ao Python por item: ~10 ms na repintura inteira do LAZER da OBRA-7
+    # (3.284 cubetas). A do QGraphicsPathItem fica guardada no C++ e, com caneta, é a caixa de `shape()` (os anéis, que
+    # contêm o caminho: a mesma caixa de antes, conferida item a item); refeita quando muda o caminho ou a caneta.
+    # Sem caneta, o Qt usa a caixa do caminho: o pilar com variação de seção (a de baixo só na forma) é
+    # `_ItemFiguraAbaixo`, que segue com a caixa em Python (poucos itens).
+
+
+class _ItemFiguraAbaixo(_ItemFigura):
+    """Pilar que passa com variação de seção: a seção de baixo está na forma do clique e não no caminho; sem caneta
+    (estado «formas» com o contorno do pilar oculto), a caixa do Qt seria só a do caminho. A caixa fica em Python, a
+    união do caminho com a forma (a regra do IU.F91)."""
+
+    def __init__(self, figura: pl.Figura) -> None:
+        super().__init__(figura)
+        self._caixa = self.path().boundingRect().united(self._forma.boundingRect())
+
+    def setPath(self, caminho) -> None:  # noqa: N802 (nome do Qt)
+        super().setPath(caminho)
+        self._caixa = caminho.boundingRect().united(self._forma.boundingRect())
+
     def boundingRect(self) -> QRectF:  # noqa: N802
-        return self.path().boundingRect().united(self._forma.boundingRect())
+        return self._caixa
+
+
+def item_da_figura(figura: pl.Figura) -> _ItemFigura:
+    """IU.F129: o item da figura (com a caixa em Python só no pilar com variação de seção)."""
+    return _ItemFiguraAbaixo(figura) if figura.contorno_abaixo else _ItemFigura(figura)
 
 
 
 
-class _Canvas(CanvasDesenho2D):
-    """O canvas do núcleo (zoom na roda, arrasto no meio, fundo e grade) com os cliques e teclas da planta."""
+def _tecla_transparente(evento) -> str | None:
+    """Comandos transparentes do TQS V26 (Exibir › Zoom e Pan; rodada de 12/12/2026, pedido do Eng. Rodrigo em 13/12):
+    F8 janela por 2 pontos, Shift+F8 janela total, Ctrl+F8 janela anterior, Alt+F8 deslocamento de janela, F11 afastar
+    0,5×. O ortogonal, que estava também no F8, fica no F10 e no Shift+F10."""
+    mods = evento.modifiers() & (Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.ControlModifier
+                                 | Qt.KeyboardModifier.AltModifier)
+    if evento.key() == Qt.Key.Key_F8:
+        return {Qt.KeyboardModifier.NoModifier: "janela", Qt.KeyboardModifier.ShiftModifier: "total",
+                Qt.KeyboardModifier.ControlModifier: "anterior", Qt.KeyboardModifier.AltModifier: "deslocar"}.get(mods)
+    if evento.key() == Qt.Key.Key_F11 and mods == Qt.KeyboardModifier.NoModifier:
+        return "afastar"
+    return None
+
+
+class _Canvas(ImagemGuardada, CanvasDesenho2D):
+    """O canvas do núcleo (zoom na roda, arrasto no meio, fundo e grade) com os cliques e teclas da planta. M1a
+    (12/12/2026): a planta fica numa imagem guardada e o que segue o mouse vai na camada transitória (`self.camada`,
+    `desenho2d/imagem_guardada.py`)."""
+
+    textos_no_cpp = True                        # IU.F138: os textos da planta pintados pelo C++ depois da 1ª pintura
 
     def __init__(self, dona: "VistaPlanta") -> None:
         super().__init__(dona)
+        self._iniciar_imagem_guardada()
         self.setObjectName("plantaCanvas")
+
+    _itens_do_pixel: dict | None = None
+
+    def items(self, *args):  # noqa: D102 (o do Qt, com a memória do clique)
+        """IU.F115 (15/12/2026, selecionar ≤ 50 ms): dentro de `uma_consulta_por_pixel` (um clique, em que a cena não
+        muda), os itens de um pixel (x, y inteiros) vêm da cena uma vez só: o clique os pedia três vezes (o elemento,
+        o raio do clique e o título), 3 a 5 ms cada na OBRA-7 (a forma de cada item que encosta no pixel)."""
+        memo = self._itens_do_pixel
+        if memo is None or len(args) != 2 or not all(isinstance(a, int) for a in args):
+            return super().items(*args)
+        achado = memo.get(args)
+        if achado is None:
+            achado = memo[args] = super().items(*args)
+        return list(achado)
+
+    def uma_consulta_por_pixel(self):
+        """Bloco em que a cena não muda: `items(x, y)` do mesmo pixel é consultado uma vez (aninhado usa o de fora)."""
+        import contextlib
+
+        @contextlib.contextmanager
+        def bloco():
+            if self._itens_do_pixel is not None:
+                yield
+                return
+            self._itens_do_pixel = {}
+            try:
+                yield
+            finally:
+                self._itens_do_pixel = None
+        return bloco()
 
     def leaveEvent(self, evento) -> None:  # noqa: N802
         self.dona.cursor_na_planta = False         # Mover pelo ribbon ou pelo 3D: prende pelo centro da seleção
@@ -430,6 +579,7 @@ class _Canvas(CanvasDesenho2D):
         super().leaveEvent(evento)
 
     def mousePressEvent(self, evento) -> None:  # noqa: N802
+        self.pixel_do_mouse = (round(evento.position().x()), round(evento.position().y()))   # IU.F115
         if evento.button() == Qt.MouseButton.MiddleButton:
             self.comecar_arrasto(evento.position())
         elif evento.button() == Qt.MouseButton.LeftButton:
@@ -442,6 +592,7 @@ class _Canvas(CanvasDesenho2D):
         evento.accept()
 
     def mouseMoveEvent(self, evento) -> None:  # noqa: N802
+        self.pixel_do_mouse = (round(evento.position().x()), round(evento.position().y()))   # IU.F115
         if self.dona._arrasto_rotulo is not None:
             self.dona.arrastar_rotulo(evento.position())
         elif self.dona._arrasto_corte is not None:
@@ -475,9 +626,19 @@ class _Canvas(CanvasDesenho2D):
             self.dona.duploClique.emit(self.dona.elemento_em(evento.position()))
         evento.accept()
 
+    def event(self, evento) -> bool:  # noqa: D102
+        # 13/12/2026: na planta, o F11 é o Afastar transparente do TQS (fora dela continua a área máxima)
+        if evento.type() == QEvent.Type.ShortcutOverride and _tecla_transparente(evento) is not None:
+            evento.accept()
+            return True
+        return super().event(evento)
+
     def keyPressEvent(self, evento) -> None:  # noqa: N802
-        if evento.key() in (Qt.Key.Key_F10, Qt.Key.Key_F8):
-            self.dona.alternar_ortogonal()
+        transparente = _tecla_transparente(evento)
+        if transparente is not None:
+            self.dona.comando_transparente(transparente)
+        elif evento.key() == Qt.Key.Key_F10:
+            self.dona.alternar_ortogonal()              # F10 (e Shift+F10 na janela): o ortogonal
         elif evento.key() == Qt.Key.Key_Escape:
             self.dona.cancelar()
         elif (evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando in ("escada", "pilar_inclinado")

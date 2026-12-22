@@ -111,9 +111,11 @@ def test_clique_escolhe_e_vizinho_nao_pega(planta, qtbot):
         v.clique(_pixel(v, 4.5, 5.0))
         v.soltar_caixa(_pixel(v, 4.5, 5.0))
     assert sinal.args == [p6.id, False]
-    # dentro da laje com furo, longe de vigas e pilares: a laje
+    # dentro da laje com furo, longe de vigas e pilares: nada (13/12/2026, como no TQS V26: a laje só pelo título)
     laje = next(lj for lj in _pav(ed, "Tipo").lajes if lj.furos)
-    assert v.elemento_em(_pixel(v, 5.5, 4.0)) == laje.id
+    assert v.elemento_em(_pixel(v, 5.5, 4.0)) == ""
+    titulo = v.rotulos[laje.id].sceneBoundingRect().center()
+    assert v.elemento_em(v.canvas.mapFromScene(titulo)) == laje.id
     # no furo da laje (6,5–7,5 × 2,0–3,2) não há laje; fora do título da L6 que fica no furo (o título escolhe o
     # elemento desde 10/11/2026)
     assert v.elemento_em(_pixel(v, 6.65, 3.0)) == ""      # acima e à esquerda do título e da marca de nível
@@ -197,11 +199,11 @@ def test_snaps_e_medir_com_distancia_digitada(planta, qtbot):
     v.ponto_escolhido((0.0, 0.0))
     assert v.digitar("200<90") and pontos[-1] == pytest.approx((0.0, 2.0))
     assert not v.digitar("abc")
-    # ortogonal (F8) a partir da base: o cursor anda só em x ou y
+    # ortogonal (F10; o F8 da planta é a janela transparente do TQS desde 13/12/2026) a partir da base
     v.botao_medir.setChecked(True)
     v.ponto_escolhido((1.0, 1.0))
     with qtbot.waitSignal(v.snapsMudaram) as sinal:
-        qtbot.keyClick(v.canvas, Qt.Key.Key_F8)
+        qtbot.keyClick(v.canvas, Qt.Key.Key_F10)
     assert "Ortogonal" in sinal.args[0] and "Ortogonal" in v.snaps_ativos()
     v.definir_snaps({"Ortogonal"})
     v.mover_cursor(_pixel(v, 3.3, 1.7))

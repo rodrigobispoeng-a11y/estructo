@@ -31,7 +31,7 @@ from estructo.lajes import processamento as lp
 from test_fatia_laje_continuidade import caso_duas
 
 # D-1396: oráculos escritos com o %M1/%M2 antigo (0,90/0,05)
-pytestmark = pytest.mark.usefixtures("faixas_d444")
+pytestmark = pytest.mark.usefixtures("padroes_antes_da_d2240_modulo", "faixas_d444")
 
 
 
@@ -62,7 +62,7 @@ def test_agrupamento_zona_continua_e_media_governando():
 
 
 @pytest.fixture(scope="module")
-def duas():
+def duas(padroes_antes_da_d2240_modulo):
     proj, ed, ter = caso_duas(hv=0.60, peso_vigas=True, carga=2.0)
     return proj, ed, ter, lp.processar_pavimento(proj, ed, ter.id)
 

@@ -15,7 +15,8 @@ Por combinação de ELU:
 3. Resultado = passo 1 + Σ fator·passo 2 (deslocamentos e esforços).
 4. RM2M1 (D-372) = 1 + ΔM/M1: M1 = momento de tombamento das horizontais de cálculo; ΔM = Σ P·u com as cargas verticais
    de cálculo e os deslocamentos finais do P-Δ (a mesma conta do `desaprumo.gama_z`). No balanço com as cargas no topo
-   coincide com o γz (série geométrica exata).
+   coincide com o γz (série geométrica exata). D-1961 (15.3.1, critério `p_delta_gama_f3`, padrão 1,1): KG com N/γf3 e
+   ΔM = Σ (P/γf3)·u (ações ÷ γf3, efeitos × γf3); no balanço, RM2M1 = 1/(1 − θ) com θ das normais ÷ γf3.
 
 Instabilidade: K + KG não positiva definida, `Instavel` (o Cholesky em banda recusa; na SuperLU o núcleo exige os
 pivôs positivos quando há força normal de compressão, lei da inércia de Sylvester). O trabalho negativo das forças
@@ -78,6 +79,11 @@ def resolver_combinacao(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Resu
     verticais = tuple((c, f) for c, f in comb.parcelas if c not in hor)
     horizontais = tuple((c, f) for c, f in comb.parcelas if c in hor)
     normais = normais_da_combinacao(resultados, verticais)
+    gf3 = gama_f3(snap)
+    # D-1961 (NBR 6118, 15.3.1): na análise não linear as ações entram com γf/γf3 e os efeitos saem × γf3. O caso
+    # horizontal é linear com o N fixo, então só a rigidez geométrica muda: KG com N/γf3; deslocamentos e esforços
+    # (passo 2 × fator) já ficam × γf3, e o ΔM é Σ (P/γf3)·u (abaixo). Como o TQS (fator 1,4/1,1 = 1,2727 nas cargas do P-Δ, RSX).
+    normais_kg = normais if gf3 == 1.0 else {b: n / gf3 for b, n in normais.items()}
     avisos: list[str] = []
     desl: dict = {}
     esf: dict = {}
@@ -88,7 +94,7 @@ def resolver_combinacao(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Resu
     extras = {}
     for caso, f in horizontais:
         try:
-            rh = ss.resolver_snapshot(snap, caso, normais=normais, metodo=metodo)
+            rh = ss.resolver_snapshot(snap, caso, normais=normais_kg, metodo=metodo)
         except nu.Mecanismo as erro:
             raise Instavel(f"{comb.nome}: {caso} com a rigidez geométrica não tem solução estável ({erro})") from erro
         trabalho = sum(c.forca[0] * rh.deslocamentos[c.no][0] + c.forca[1] * rh.deslocamentos[c.no][1]
@@ -102,10 +108,24 @@ def resolver_combinacao(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Resu
     cu = replace(comb, parcelas=verticais + tuple((chave(comb.nome, c), f) for c, f in horizontais))
     g = dp.gama_z(snap, todos, comb, deslocamentos=cu)
     avisos += [a for a in g.avisos if not a.startswith(("S6-GAMA-Z-ACIMA", "S6-GAMA-Z-INSTAVEL"))]
-    rm = None if g.m1 <= dp.M1_MINIMO else 1.0 + g.delta_m / g.m1
-    regra = f"{comb.regra}; P-Δ em dois passos (ADR-0015)" + ("" if rm is None else f", RM2M1 = {rm:.4f}")
-    return ResultadoPDelta(comb.nome, normais, desl, esf, g.m1, g.delta_m, rm, tuple(dict.fromkeys(avisos)), extras,
+    # D-1961: ΔM das ações ÷ γf3 × γf3 = Σ (P/γf3)·u; os esforços das barras já saem assim (M1 + (N/γf3)·u)
+    delta_m = g.delta_m / gf3
+    rm = None if g.m1 <= dp.M1_MINIMO else 1.0 + delta_m / g.m1
+    regra = f"{comb.regra}; P-Δ em dois passos (ADR-0015)" + ("" if gf3 == 1.0 else f", KG com N/γf3 = N/{gf3:.2f} (15.3.1)") + ("" if rm is None else f", RM2M1 = {rm:.4f}")
+    return ResultadoPDelta(comb.nome, normais, desl, esf, g.m1, delta_m, rm, tuple(dict.fromkeys(avisos)), extras,
                            replace(cu, regra=regra))
+
+
+def gama_f3(snap: ct.AnalysisSnapshot) -> float:
+    """γf3 que divide as normais da rigidez geométrica (critério `p_delta_gama_f3`, D-1961), levado no snapshot como o
+    `p_delta_matriz_consistente`. Snapshot sem o parâmetro (antigo ou montado à mão): 1,0, o N de cálculo cheio."""
+    for x in snap.parametros:
+        if x.chave == "p_delta_gama_f3":
+            v = float(x.valor)
+            if v <= 0.0:
+                raise ValueError(f"P-Δ: γf3 deve ser positivo ({v})")
+            return v
+    return 1.0
 
 
 def chave(combinacao: str, caso: str) -> str:
@@ -118,7 +138,8 @@ MODOS = ("γz > 1,3", "sempre", "nunca")
 
 
 def segunda_ordem(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot], combs,
-                  limite_nos_fixos: float = 1.1, modo: str = "γz > 1,3", pavimentos: int | None = None):
+                  limite_nos_fixos: float = 1.1, modo: str = "γz > 1,3", pavimentos: int | None = None,
+                  favt=None):
     """S.11e2: a 2ª ordem global do dimensionamento com o P-Δ (critério `p_delta_aplicar`). Devolve (γz das
     combinações, mapa {nome: (combinação, γz ou RM2M1)} como o de `desaprumo.segunda_ordem_global`, resultados com os
     casos do P-Δ acrescentados, avisos).
@@ -130,7 +151,7 @@ def segunda_ordem(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoS
     recusada (None), como o γz acima de 1,3."""
     if modo not in MODOS:
         raise ValueError(f"P-Δ: modo desconhecido {modo!r}")
-    gamas, mapa = dp.segunda_ordem_global(snap, resultados, combs, limite_nos_fixos, pavimentos)
+    gamas, mapa = dp.segunda_ordem_global(snap, resultados, combs, limite_nos_fixos, pavimentos, favt=favt)   # D-1711
     ext, avisos = dict(resultados), []
     if modo == "nunca":
         return gamas, mapa, ext, avisos
@@ -154,5 +175,5 @@ def segunda_ordem(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoS
 
 
 
-__all__ = ["Instavel", "MODOS", "PREFIXO", "ResultadoPDelta", "chave", "normais_da_combinacao", "resolver_combinacao",
+__all__ = ["Instavel", "MODOS", "PREFIXO", "ResultadoPDelta", "chave", "gama_f3", "normais_da_combinacao", "resolver_combinacao",
            "segunda_ordem"]

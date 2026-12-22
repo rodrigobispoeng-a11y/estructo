@@ -134,7 +134,7 @@ def linhas_resumo(pp) -> list[tuple[str, str, str, str]]:
 
 
 class CalculadoraPuncao(QWidget):
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, calcular_ao_abrir: bool = True) -> None:
         super().__init__(parent)
         self.setWindowTitle("Calculadora de punção")
         self.resize(1600, 950)
@@ -270,7 +270,39 @@ class CalculadoraPuncao(QWidget):
         self.erro.setObjectName("textoErro")
         self.estado = FaixaEstado()
 
+        # JA.14 (20/12/2026, notebook): a janela é montada de fora para dentro (janela → corpo → divisor → rolagem →
+        # entrada) antes de encher. De dentro para fora, cada nível pendurava a árvore inteira já cheia no de cima e o
+        # Qt refazia fonte, paleta e estilo de todos os filhos a cada vez
+        cabecalho = CabecalhoFerramenta("Calculadora de punção")
+        cabecalho.adicionar_acao(self.calcular_bt)
+        # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
+        self.exportador = Exportador(self, "Calculadora de punção", documentos=lambda: [self.documento] if self.documento is not None else []).no_cabecalho(cabecalho)
+        raiz = QVBoxLayout(self)
+        raiz.setContentsMargins(0, 0, 0, 0)
+        raiz.setSpacing(0)
+        raiz.addWidget(cabecalho)
+        corpo = QWidget()
+        raiz.addWidget(corpo, 1)
+        cc = QVBoxLayout(corpo)
+        cc.setContentsMargins(12, 10, 12, 10)
+        cc.setSpacing(10)
+        cc.addWidget(FaixaInfo("Cálculo isolado · não vinculado ao modelo · motor do PunçãoCalc (NBR 6118, 19.5), o "
+                               "mesmo da punção do modelo", f"m · {self.u_forca} · {self.u_momento}"))
+        self.divisor = QSplitter()
+        cc.addWidget(self.divisor, 1)
+        rolagem = QScrollArea()
+        rolagem.setWidgetResizable(True)
+        rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
+        rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        rolagem.setMinimumWidth(440)
+        direita = QWidget()
+        self.divisor.addWidget(rolagem)
+        self.divisor.addWidget(direita)
+        self.divisor.setStretchFactor(1, 1)
+        self.divisor.setSizes([520, 1080])
+        self.divisor.setHandleWidth(10)
         entrada = QWidget()
+        rolagem.setWidget(entrada)
         col = QVBoxLayout(entrada)
         col.setContentsMargins(0, 0, 6, 0)
         col.setSpacing(10)
@@ -278,13 +310,9 @@ class CalculadoraPuncao(QWidget):
             col.addWidget(sec)
         col.addWidget(self.erro)
         col.addStretch(1)
-        rolagem = QScrollArea()
-        rolagem.setWidget(entrada)
-        rolagem.setWidgetResizable(True)
-        rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
-        rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        rolagem.setMinimumWidth(440)
-
+        ld = QVBoxLayout(direita)
+        ld.setContentsMargins(0, 0, 0, 0)
+        ld.addWidget(self.estado)
         self.tabela = QTableWidget(0, 4)
         self.tabela.setObjectName("tabelaResumoPuncao")
         self.tabela.setHorizontalHeaderLabels(("Verificação", "Solicitante", "Resistente", "Situação"))
@@ -315,34 +343,7 @@ class CalculadoraPuncao(QWidget):
         self.abas.addTab(self.memoria, "Memória")
         self.abas.addTab(self.aba_desenho, "Detalhe")
 
-        direita = QWidget()
-        ld = QVBoxLayout(direita)
-        ld.setContentsMargins(0, 0, 0, 0)
-        ld.addWidget(self.estado)
         ld.addWidget(self.abas, 1)
-        self.divisor = QSplitter()
-        self.divisor.addWidget(rolagem)
-        self.divisor.addWidget(direita)
-        self.divisor.setStretchFactor(1, 1)
-        self.divisor.setSizes([520, 1080])
-        self.divisor.setHandleWidth(10)
-
-        cabecalho = CabecalhoFerramenta("Calculadora de punção")
-        cabecalho.adicionar_acao(self.calcular_bt)
-        # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
-        self.exportador = Exportador(self, "Calculadora de punção", documentos=lambda: [self.documento] if self.documento is not None else []).no_cabecalho(cabecalho)
-        corpo = QWidget()
-        cc = QVBoxLayout(corpo)
-        cc.setContentsMargins(12, 10, 12, 10)
-        cc.setSpacing(10)
-        cc.addWidget(FaixaInfo("Cálculo isolado · não vinculado ao modelo · motor do PunçãoCalc (NBR 6118, 19.5), o "
-                               "mesmo da punção do modelo", f"m · {self.u_forca} · {self.u_momento}"))
-        cc.addWidget(self.divisor, 1)
-        raiz = QVBoxLayout(self)
-        raiz.setContentsMargins(0, 0, 0, 0)
-        raiz.setSpacing(0)
-        raiz.addWidget(cabecalho)
-        raiz.addWidget(corpo, 1)
         for w in entrada.findChildren(QDoubleSpinBox):
             w.valueChanged.connect(self._entrada_mudou)
         for w in entrada.findChildren(QCheckBox):
@@ -359,7 +360,8 @@ class CalculadoraPuncao(QWidget):
         for w in (self.forma, self.orientacao, self.lado, self.posicao):
             w.currentIndexChanged.connect(self._atualizar_croqui)
         self._forma()
-        self.calcular()
+        if calcular_ao_abrir:                       # JA.6: o programa abre a janela e calcula logo depois
+            self.calcular()
         aplicar_estilo(self)
 
     # ------------------------------------------------------------------------------------------------- entrada

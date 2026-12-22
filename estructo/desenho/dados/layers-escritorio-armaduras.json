@@ -1,0 +1,546 @@
+{
+ "formato": "estructo-layers-escritorio",
+ "versao": 1,
+ "descricao": "Layers do DXF das pranchas de armação (fundações, pilares, vigas, lajes) no padrão do escritório: a tabela dos DXF 004/007/015/025/026 do Eng. Rodrigo (20/12/2026), as cinco iguais; espessura Padrão (pena pela CTB). As entidades já saem nas layers do escritório (TEXTARM, FERRO, FERROLONG, LINHACOTA, INDICACAO, TITULOS, HACHURA, 22).",
+ "layers": [
+  {
+   "nome": "0",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "INDICACAO",
+   "cor": 1,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "TEXTARM",
+   "cor": 50,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "LINHACOTA",
+   "cor": 3,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "FERROLONG",
+   "cor": 4,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "TITCORTE",
+   "cor": 113,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "6",
+   "cor": 6,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "TITULOS",
+   "cor": 124,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "BLOCOEPS",
+   "cor": 9,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "LINHAS",
+   "cor": 3,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "10",
+   "cor": 10,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "11",
+   "cor": 11,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "12",
+   "cor": 12,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "13",
+   "cor": 13,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "HACHURA",
+   "cor": 9,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "15",
+   "cor": 15,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "16",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "FERRO",
+   "cor": 160,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "18",
+   "cor": 4,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "19",
+   "cor": 5,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "20",
+   "cor": 4,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "21",
+   "cor": 2,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "22",
+   "cor": 1,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "23",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "24",
+   "cor": 6,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "25",
+   "cor": 1,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "26",
+   "cor": 3,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "27",
+   "cor": 4,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "28",
+   "cor": 4,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "30",
+   "cor": 4,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "100",
+   "cor": 1,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "101",
+   "cor": 9,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "102",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "103",
+   "cor": 2,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "104",
+   "cor": 11,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "105",
+   "cor": 3,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "106",
+   "cor": 5,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "107",
+   "cor": 3,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "108",
+   "cor": 5,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "109",
+   "cor": 3,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "197",
+   "cor": 3,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "198",
+   "cor": 2,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "199",
+   "cor": 6,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "200",
+   "cor": 7,
+   "tipo_linha": "ESTILO_TQS_0002",
+   "espessura": -3
+  },
+  {
+   "nome": "201",
+   "cor": 7,
+   "tipo_linha": "ESTILO_TQS_0001",
+   "espessura": -3
+  },
+  {
+   "nome": "202",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "203",
+   "cor": 7,
+   "tipo_linha": "ESTILO_TQS_0001",
+   "espessura": -3
+  },
+  {
+   "nome": "204",
+   "cor": 7,
+   "tipo_linha": "ESTILO_TQS_0003",
+   "espessura": -3
+  },
+  {
+   "nome": "205",
+   "cor": 5,
+   "tipo_linha": "ESTILO_TQS_0004",
+   "espessura": -3
+  },
+  {
+   "nome": "206",
+   "cor": 15,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "207",
+   "cor": 2,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "208",
+   "cor": 5,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "210",
+   "cor": 15,
+   "tipo_linha": "ESTILO_TQS_0002",
+   "espessura": -3
+  },
+  {
+   "nome": "211",
+   "cor": 7,
+   "tipo_linha": "ESTILO_TQS_0001",
+   "espessura": -3
+  },
+  {
+   "nome": "214",
+   "cor": 15,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "215",
+   "cor": 2,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "216",
+   "cor": 3,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "217",
+   "cor": 3,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "218",
+   "cor": 2,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "219",
+   "cor": 15,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "220",
+   "cor": 10,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "221",
+   "cor": 11,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "222",
+   "cor": 12,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "223",
+   "cor": 6,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "224",
+   "cor": 1,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "225",
+   "cor": 15,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "226",
+   "cor": 2,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "227",
+   "cor": 10,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "228",
+   "cor": 11,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "229",
+   "cor": 12,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "230",
+   "cor": 6,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "231",
+   "cor": 3,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "232",
+   "cor": 12,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "233",
+   "cor": 4,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "234",
+   "cor": 13,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "235",
+   "cor": 5,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "236",
+   "cor": 2,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "237",
+   "cor": 6,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "238",
+   "cor": 12,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "239",
+   "cor": 11,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "240",
+   "cor": 11,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "241",
+   "cor": 12,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3
+  },
+  {
+   "nome": "Defpoints",
+   "cor": 7,
+   "tipo_linha": "CONTINUOUS",
+   "espessura": -3,
+   "plotavel": false
+  }
+ ],
+ "tipos_linha": {
+  "ESTILO_TQS_0001": {
+   "descricao": "-  -  -  -  -  -",
+   "padrao": [
+    1.0,
+    0.7,
+    -0.3
+   ]
+  },
+  "ESTILO_TQS_0002": {
+   "descricao": ". . . . . . . .",
+   "padrao": [
+    0.4,
+    0.1,
+    -0.3
+   ]
+  },
+  "ESTILO_TQS_0003": {
+   "descricao": "- . - . - . - .",
+   "padrao": [
+    1.5,
+    0.5,
+    -0.4,
+    0.1,
+    -0.5
+   ]
+  },
+  "ESTILO_TQS_0004": {
+   "descricao": "- .. - .. - ..",
+   "padrao": [
+    2.0,
+    0.5,
+    -0.4,
+    0.1,
+    -0.4,
+    0.1,
+    -0.5
+   ]
+  }
+ }
+}

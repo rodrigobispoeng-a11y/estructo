@@ -56,7 +56,7 @@ function eixoReal(c,fecha,r,passo){const m=c.length,nl=fecha?m:m-1,sub=(a,b)=>[a
  if(fecha&&arcos[0])arcos[0].forEach(por);
  const f=fecha&&out.length>2&&Math.hypot(...sub(out[0],out[out.length-1]))<=1e-9;if(f)out.pop();return[out,fecha&&out.length>2];}
 // </eixoReal>
-function tubos(B,idBase,raioDe,corDe){const P=b64(B.p,Float32Array),L=B.lados||8,fechadas=new Set(B.f||[]),saida=[];let o=0;const por={};
+function tubos(B,idBase,raioDe,corDe,guardar){const P=b64(B.p,Float32Array),L=B.lados||8,fechadas=new Set(B.f||[]),saida=[];let o=0;const por={};
  B.n.forEach((n,i)=>{(por[B.k[i]]=por[B.k[i]]||[]).push([o,n,i]);o+=n*3;});
  const nrm=v=>{const l=Math.hypot(...v);return l>1e-12?v.map(x=>x/l):null;},cruz=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],
   prodEscalar=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],pt=(e,q)=>[P[e+q*3],P[e+q*3+1],P[e+q*3+2]],
@@ -68,6 +68,7 @@ function tubos(B,idBase,raioDe,corDe){const P=b64(B.p,Float32Array),L=B.lados||8
    let fecha=fechadas.has(i)&&ps.length>2;if(fecha&&Math.hypot(...[0,1,2].map(e=>ps[0][e]-ps[ps.length-1][e]))<=1e-6)ps.pop();
    if(B.r&&ps.length>1)[ps,fecha]=eixoReal(ps,fecha&&ps.length>2,B.r[i]||0,B.passo);
    if(ps.length<2)return;const m=ps.length;if(m<3)fecha=false;
+   if(guardar)guardar(i,ps,fecha,cc,ic);
    const dirs=[];for(let q=0;q<(fecha?m:m-1);q++)dirs.push(nrm([0,1,2].map(e=>ps[(q+1)%m][e]-ps[q][e])));
    const tg=[];for(let q=0;q<m;q++){const a=fecha?dirs[(q-1+m)%m]:dirs[Math.max(q-1,0)],z=fecha?dirs[q]:dirs[Math.min(q,m-2)];tg.push(nrm([a[0]+z[0],a[1]+z[1],a[2]+z[2]])||z);}
    const v=(p,nx)=>{pos.push(...p);nor.push(...nx);cor.push(...cc);idc.push(...ic);};
@@ -84,7 +85,10 @@ function tubos(B,idBase,raioDe,corDe){const P=b64(B.p,Float32Array),L=B.lados||8
  return saida;}
 const chip=(c,t)=>`<span style="display:inline-flex;align-items:center;gap:6px;margin:4px 12px 0 0;font-size:13.5px"><i style="width:14px;height:14px;border-radius:50%;background:rgb(${c.map(x=>x*255|0)})"></i>${t}</span>`;
 const nBar=D.barras?D.barras.n.length:0,nCab=D.cabos?D.cabos.n.length:0;
-const lotesArm=D.barras&&uint?tubos(D.barras,pecas.length+1,i=>D.barras.d[i]/2000,i=>D.barras.cores[String(D.barras.d[i])]||[.7,.2,.2]):[];
+// nervuras (P.4e3d3d): o eixo de cada barra, a cor e o id da escolha ficam guardados para a camada de perto
+const barrasNerv=[];
+const lotesArm=D.barras&&uint?tubos(D.barras,pecas.length+1,i=>D.barras.d[i]/2000,i=>D.barras.cores[String(D.barras.d[i])]||[.7,.2,.2],
+ (i,ps,fecha,cor,idc)=>barrasNerv.push({i,ps,fecha,phi:D.barras.d[i],chave:D.barras.chaves[D.barras.k[i]],cor,idc})):[];
 // cabos das lajes protendidas (LP.8): cordoalha com a capa de PEAD, ponta da ativa em aço nu; placas por instância do bloco
 const C=D.cabos,lotesCab=C&&uint?tubos(C,pecas.length+1+nBar,i=>(C.t[i]===1?C.capa:C.d[i])/2000,i=>C.cores[C.t[i]===1?"cordoalha":"ponta"]):[];
 const inst=gl.getExtension("ANGLE_instanced_arrays"),lotesAnc=[];

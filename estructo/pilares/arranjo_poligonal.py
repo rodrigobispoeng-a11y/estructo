@@ -346,7 +346,7 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
                             estribo_mm: float = 5.0, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = True,
                             fator_vertice: float = 1.25, gama_n: float = 1.0, torcao: dict | None = None,
                             catalogo=None, circular: bool = False, aceita=None, aceita_secao=None,
-                            pilar_padrao: dict | None = None, **kw_lance):
+                            pilar_padrao: dict | None = None, taxa_maxima: float = 0.08, aco=None, **kw_lance):
     """Arranjo de menor peso do `catalogo_poligonal` que passa no detalhamento (U.10a, com a D-301) e em todas as
     seções do lance com a 2ª ordem pelo método geral (`lance_metodo_geral`, U.10b2d), refeitas por arranjo (a lei
     M-1/r depende da armadura). `lance.secao` dá o concreto e o contorno; as barras dela são ignoradas.
@@ -405,17 +405,29 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
 
     # Nd do As,mín: o maior N de compressão do lance (× γn), sem precisar da 2ª ordem (o detalhamento vem antes)
     nd = gama_n * max((e.N for e in esforcos if e.estado_limite == "ELU" and e.lance == lance.id), default=0.0)
+    # PG.54 (13/12/2026): as seções da 2ª ordem de cada arranjo (ou o ForaDoDominio dele) guardadas no processo pela
+    # impressão exata dos argumentos, como o PG.22 do retângulo. A D-2060 (`preferir_bitola_maior`) repete a busca
+    # para cada bitola maior, a troca do estribo e a uniformização entre lances refazem o lance: o método geral do
+    # arranjo já avaliado era refeito a cada volta (OBRA-7, P404 circular: mais de 20 min num lance). Os filtros
+    # (`aceita`, `aceita_secao` e a prévia das faixas, que tem estado) continuam chamados na mesma ordem; só a conta
+    # da 2ª ordem, a mesma função com os mesmos argumentos, sai da memória.
+    from estructo.pilares.arranjos import _avaliados
+    guardadas = _avaliados("poligonal", lance, esforcos, rotacao, bitolas, cobrimento, estribo_mm, dmax_agregado_mm,
+                           emenda_traspasse, fator_vertice, gama_n, cat, circular, pilar_padrao, kw_lance,
+                           *(() if taxa_maxima == 0.08 else (taxa_maxima,)),           # D-2065
+                           *(() if aco is None else ("aco", aco)))                      # D-2431
     recusados = []
     previa = getattr(aceita_secao, "previa", None)       # VI.10d7 (FiltroFaixas dos pilares-parede)
     for arr in cat:
         if aceita is not None and (motivo := aceita(arr)) is not None:
             recusados.append((arr, motivo))
             continue
-        sec = replace(base, barras=arr.barras(base, cobrimento=cobrimento, estribo_mm=estribo_mm))
+        sec = replace(base, barras=arr.barras(base, cobrimento=cobrimento, estribo_mm=estribo_mm, aco=aco))
         la = replace(lance, secao=sec)
         det = verificar_arranjo(sec, [("Nd", nd, 0.0, 0.0)], dmax_agregado_mm=dmax_agregado_mm,
                                 emenda_traspasse=emenda_traspasse, cobrimento=cobrimento, estribo_mm=estribo_mm,
-                                aproveitamento=False, fator_vertice=fator_vertice, circular=circular)
+                                aproveitamento=False, fator_vertice=fator_vertice, circular=circular,
+                                taxa_maxima=taxa_maxima)
         falha = next((v for v in det if not v.ok), None)
         if falha is not None:
             recusados.append((arr, f"{falha.item}: {falha.porque}"))
@@ -423,10 +435,16 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
         if previa is not None and (motivo := previa(sec)) is not None:    # VI.10d7: antes da 2ª ordem e das seções
             recusados.append((arr, motivo))
             continue
-        try:
-            ss = secoes_de(la)
-        except ForaDoDominio as erro:
-            recusados.append((arr, f"2ª ordem (método geral): {erro}"))
+        ss = guardadas.get(arr) if guardadas is not None else None
+        if ss is None:
+            try:
+                ss = secoes_de(la)
+            except ForaDoDominio as erro:
+                ss = erro
+            if guardadas is not None:
+                guardadas[arr] = ss
+        if isinstance(ss, ForaDoDominio):
+            recusados.append((arr, f"2ª ordem (método geral): {ss}"))
             continue
         memo: dict = {}
         if not torcao:

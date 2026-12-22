@@ -29,7 +29,7 @@ from estructo.desenho.tarja_igualado import N_TARJA_IMPOSSIVEL, TEXTO_IMPOSSIVEL
 from estructo.modelo.elementos import DesenhoPlanta
 
 # D-1396: oráculos escritos com o %M1/%M2 antigo (0,90/0,05)
-pytestmark = pytest.mark.usefixtures("faixas_d444")
+pytestmark = pytest.mark.usefixtures("faixas_d444", "plastificado_antes_d2239")   # D-2239: ponta antiga
 
 
 LARGURAS = {"letra média": None, "Romans": largura_do_texto}

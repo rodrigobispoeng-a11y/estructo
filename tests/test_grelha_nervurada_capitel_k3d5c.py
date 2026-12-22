@@ -29,7 +29,7 @@ from estructo.cargas import somatorios as som
 from tests.test_grelha_nervurada import _caso
 from tests.test_grelha_pavimento import _no_em, _pontos
 
-pytestmark = pytest.mark.usefixtures("nervurada_linhas_no_intereixo")      # D-1079: oráculos com linhas no intereixo
+pytestmark = pytest.mark.usefixtures("celulas_antes_d2414_modulo", "padroes_antes_da_d2240", "nervurada_linhas_no_intereixo")      # D-1079: oráculos com linhas no intereixo
 
 PESO_VAZIO = 25.0 * 0.21 / 6 * (0.60 ** 2 + 4 * 0.58 ** 2 + 0.56 ** 2)          # 1,7668 kN
 
@@ -87,6 +87,7 @@ def test_pilar_dentro_do_capitel_apoia_no_centroide():
     assert b.modificadores[0][1] == pytest.approx((1.0, 1 / 64, 1 / 64, 1 / 6))
 
 
+@pytest.mark.usefixtures("malha_no_pilar_antes_d2367")
 def test_pilar_de_nervurada_sem_capitel_segue_com_g11():
     """Fora de capitel (caso não medido no TQS) o pilar continua com o apoio G11 por barra: mais de um apoio."""
     from tests.test_laje_lisa_nervurada import lisa

@@ -1,7 +1,7 @@
 """T.7: as posições do TQS conferidas viram barras do editor de armaduras (ferro inteligente da Fase P). Sem Qt.
 
 O detalhe gerado com a armadura importada do TQS (viga, pilar, bloco, sapata e planta de armação de lajes, T.5N) fica
-travado inteiro no editor (T.5N2b/T.5N3d). «TQS › Levar ao editor» solta, detalhe a detalhe, as posições que conferem
+travado inteiro no editor (T.5N2b/T.5N3d). «TQS › Ferros no editor» solta, detalhe a detalhe, as posições que conferem
 com a tabela de ferros do próprio TQS (T.6, `conferencia.posicoes_divergentes`):
 
 - cada ferro de posição conferida ganha a origem «importado do TQS» (`Ferro.origem = "tqs"`) e passa a ser um ferro
@@ -33,7 +33,7 @@ ORIGEM = "tqs"
 
 @dataclass
 class Levados:
-    """O resultado do «Levar ao editor»: a diferença (um desfazer) e o relatório por detalhe."""
+    """O resultado do «Ferros no editor»: a diferença (um desfazer) e o relatório por detalhe."""
     diferenca: object
     linhas: list = field(default_factory=list)          # (rótulo, texto) da janela de consulta
     detalhes: int = 0
@@ -87,7 +87,7 @@ def preparar(edificio, doc) -> tuple[dd.DocumentoDesenho | None, str]:
 
 
 def levar_ao_editor(edificio, documento_ids=None):
-    """«TQS › Levar ao editor»: os detalhes `documento_ids` (todos do edifício, se None) com armadura do TQS e tabela de
+    """«TQS › Ferros no editor»: os detalhes `documento_ids` (todos do edifício, se None) com armadura do TQS e tabela de
     ferros conferida viram detalhes do editor; uma diferença só (um desfazer). Recusa se nenhum detalhe vai."""
     from estructo.modelo import comandos as cm
     pedidos = None if documento_ids is None else set(documento_ids)
@@ -108,8 +108,8 @@ def levar_ao_editor(edificio, documento_ids=None):
         alterados.append(cm.Entrada(doc.id, "DocumentoDesenho", "", antes=copy.deepcopy(doc), depois=novo))
     if not alterados:
         motivo = res.linhas[0][1] if len(res.linhas) == 1 else "nenhum detalhe do TQS com posição conferida"
-        raise cm.ComandoRecusado(f"Levar ao editor: {motivo}")
-    res.diferenca = cm.Diferenca("Levar ao editor as posições do TQS", edificio.id, alterados=tuple(alterados))
+        raise cm.ComandoRecusado(f"Ferros no editor: {motivo}")
+    res.diferenca = cm.Diferenca("Posições do TQS no editor", edificio.id, alterados=tuple(alterados))
     return res
 
 

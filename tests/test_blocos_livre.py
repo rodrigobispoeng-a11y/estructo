@@ -22,6 +22,9 @@ from estructo.modelo import Edificio, Pavimento, Projeto
 from estructo.modelo import blocos as bl
 from estructo.modelo import elementos as el
 
+# D-2238: oráculos com a carga da viga inteira no trecho deformável (padrão anterior)
+pytestmark = pytest.mark.usefixtures("carga_viga_no_rigido_antes_d2238")
+
 D, FOLGA = 0.40, 0.15
 C = D / 2 + FOLGA                     # 0,35 m
 

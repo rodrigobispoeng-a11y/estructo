@@ -321,7 +321,10 @@ def trilha(endereco: str, ctx: Contexto) -> list[tuple[str, str | None]]:
     elif partes[0] == "resumo":
         t.append(("Resumo estrutural", endereco))
     elif partes[0] == "materiais":                     # R.6
-        t.append(("Resumo de materiais", endereco))
+        t.append(("Resumo de materiais", "materiais"))
+        if len(partes) > 1:                            # PV.1: quantitativos de um pavimento
+            pav = next((x for x in getattr(ctx.edificio, "pavimentos", ()) if x.id == partes[1]), None)
+            t.append((f"Quantitativos {pav.nome if pav else partes[1]}", endereco))
     elif partes[0] == "avaliacao":                     # FR.9b
         t.append(("Avaliação prévia", endereco))
     elif partes[0] == "comparar":
@@ -329,6 +332,9 @@ def trilha(endereco: str, ctx: Contexto) -> list[tuple[str, str | None]]:
         t.append(("Comparar edifícios", endereco))
     elif partes[0] == "ocorrencias":
         t.append(("Ocorrências do processamento", endereco))
+    elif partes[0] == "tqs":                           # PL.1: relatório de pilares no layout do TQS
+        from estructo.relatorios_pilares_tqs import trilha as trilha_tqs
+        t.extend(trilha_tqs(partes[1:], ctx))
     t[-1] = (t[-1][0], None)
     return t
 
@@ -346,7 +352,9 @@ def pagina(endereco: str, ctx: Contexto) -> str:
         return pagina_comparacao(list(getattr(ctx, "comparacao", []) or []), precos,
                                  bi.ler(caminho) if caminho else [], caminho)
     if partes[0] == "materiais":                       # R.6 (o consumo não depende do processamento)
-        from estructo.resumo_materiais import pagina_materiais
+        from estructo.resumo_materiais import pagina_materiais, pagina_materiais_do_pavimento
+        if len(partes) > 1:                            # PV.1: o pavimento escolhido na árvore
+            return pagina_materiais_do_pavimento(ctx, partes[1])
         return pagina_materiais(ctx)
     if partes[0] == "avaliacao":                       # FR.9b (picos só com processamento; taxa e semelhança sem)
         from estructo.avaliacao_previa import pagina_avaliacao
@@ -359,6 +367,9 @@ def pagina(endereco: str, ctx: Contexto) -> str:
                      if getattr(ctx, "edificio", None) is not None else "")
         return _pagina("<h1>Relatórios</h1><p class='sub'>Ainda não há resultado nesta sessão. Rode o Processamento "
                        "global (ou o Dimensionar de um grupo) e os relatórios aparecem aqui.</p>" + materiais)
+    if partes[0] == "tqs":                             # PL.1: relatório de pilares no layout do TQS
+        from estructo.relatorios_pilares_tqs import pagina as pagina_tqs
+        return pagina_tqs(partes[1:], ctx)
     if partes[0] == "grupo" and len(partes) > 1:
         if partes[1] == rgp.PILARES:
             return pagina_pilares(ctx)

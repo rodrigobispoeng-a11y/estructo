@@ -17,6 +17,7 @@ conversão para kN passa pelo fator explícito do caso (D-17, 9,80665), nunca es
 """
 from __future__ import annotations
 
+import re
 import struct
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -25,6 +26,15 @@ from estructo.tqs import texto_de_bytes, validar_fator
 
 _TAM_CABECALHO = 60
 _TAM_NO, _TAM_BARRA, _TAM_APOIO = 24, 48, 24
+# VI.11d2c (D-2404, TQS V26.8.42, EST-OP-TRANS-5 em modelo VI): a grelha com 6 graus de liberdade por nó grava registros
+# de 6/12/6 doubles: nó (dx, dy, dz, rx, ry, rz), barra (Fx, Fy, Fz, Mx, My, Mz) da ponta i e depois da f, apoio
+# (Fx, Fy, Fz, Mx, My, Mz); o índice 5 do cabeçalho é 0 (1 no formato de 3 graus). O formato de 3 graus é o subconjunto
+# {Mx, My, Fz} (nó: rot X, rot Y, desl Z), nas posições abaixo. Ordem deduzida no arquivo inteiro (5709 barras):
+# Fx_i = −Fx_f, Mx_i = −Mx_f; My_i + My_f + Fz_i·L = 0 e Mz_i + Mz_f − Fy_i·L = 0 nas barras sem carga (resíduo
+# ≤ 3,4e−6); apoio 1 = as 6 primeiras posições da barra que nasce nele, como no formato de 3 graus (força de
+# extremidade, mesmo sinal); a soma vertical dos apoios de PP + Perm. + Acid. dá a do caso 1 (186,2 × 186,6 tf).
+_TAM_6GL = (48, 96, 48)
+_POS_NO_6GL, _POS_BARRA_6GL, _POS_APOIO_6GL = (3, 4, 2), (3, 4, 2, 9, 10, 8), (3, 4, 2)
 
 
 class ErroRSX(ValueError):
@@ -88,6 +98,7 @@ class ResultadosRSX:
     n_barras: int
     n_apoios: int
     casos: tuple[CasoRSX, ...]
+    graus: int = 3                   # graus de liberdade por nó da grelha gravada (6 em modelo VI, D-2404)
 
 
 def ler_rsx(origem: str | Path | bytes) -> ResultadosRSX:
@@ -97,9 +108,11 @@ def ler_rsx(origem: str | Path | bytes) -> ResultadosRSX:
         raise ErroRSX("arquivo menor que o cabeçalho de 60 bytes")
     h = struct.unpack_from("<15i", d, 0)
     nn, nb, na = h[1], h[2], h[4]
-    if min(nn, nb, na) < 0 or h[6] != _TAM_CABECALHO or h[7:10] != (_TAM_NO, _TAM_BARRA, _TAM_APOIO):
+    seis = h[7:10] == _TAM_6GL
+    if min(nn, nb, na) < 0 or h[6] != _TAM_CABECALHO or not (seis or h[7:10] == (_TAM_NO, _TAM_BARRA, _TAM_APOIO)):
         raise ErroRSX(f"cabeçalho inesperado: {h}")
-    tn, tb, ta = nn * _TAM_NO, nb * _TAM_BARRA, na * _TAM_APOIO
+    tno, tba, tap = h[7:10]
+    tn, tb, ta = nn * tno, nb * tba, na * tap
     if h[11:14] != (tn, tb, ta):
         raise ErroRSX(f"tamanhos dos blocos não batem com as quantidades: {h}")
     bloco = tn + tb + ta
@@ -111,11 +124,18 @@ def ler_rsx(origem: str | Path | bytes) -> ResultadosRSX:
     casos = []
     for c in range(corpo // bloco):
         o = _TAM_CABECALHO + c * bloco
-        nos = tuple(struct.iter_unpack("<3d", d[o:o + tn]))
-        barras = tuple(EsforcoBarra(*v) for v in struct.iter_unpack("<6d", d[o + tn:o + tn + tb]))
-        apoios = tuple(ReacaoApoio(*v) for v in struct.iter_unpack("<3d", d[o + tn + tb:o + bloco]))
+        if seis:
+            nos = tuple(tuple(v[k] for k in _POS_NO_6GL) for v in struct.iter_unpack("<6d", d[o:o + tn]))
+            barras = tuple(EsforcoBarra(*(v[k] for k in _POS_BARRA_6GL))
+                           for v in struct.iter_unpack("<12d", d[o + tn:o + tn + tb]))
+            apoios = tuple(ReacaoApoio(*(v[k] for k in _POS_APOIO_6GL))
+                           for v in struct.iter_unpack("<6d", d[o + tn + tb:o + bloco]))
+        else:
+            nos = tuple(struct.iter_unpack("<3d", d[o:o + tn]))
+            barras = tuple(EsforcoBarra(*v) for v in struct.iter_unpack("<6d", d[o + tn:o + tn + tb]))
+            apoios = tuple(ReacaoApoio(*v) for v in struct.iter_unpack("<3d", d[o + tn + tb:o + bloco]))
         casos.append(CasoRSX(nos, barras, apoios))
-    return ResultadosRSX(h, nn, nb, na, tuple(casos))
+    return ResultadosRSX(h, nn, nb, na, tuple(casos), 6 if seis else 3)
 
 
 @dataclass(frozen=True)
@@ -147,10 +167,17 @@ def _int_ou_erro(texto: str, onde: str) -> int:
 def ler_gre(conteudo: bytes | str) -> TopologiaGRE:
     """Lê do FOR<nnnn>M.GRE só a topologia e os títulos dos casos (CASO e COMBIN, nessa ordem)."""
     linhas = texto_de_bytes(conteudo).split("\n")
-    if not linhas or not linhas[0].startswith("GRELHA"):
-        raise ErroRSX(".GRE sem a linha GRELHA no início")
-    cab = linhas[0].split()
-    topo = TopologiaGRE((cab[1], cab[2]) if len(cab) >= 3 else ("", ""))
+    if linhas and linhas[0].startswith("MAXIMOS"):
+        # D-2404 (TQS V26.8.42, grelha de 6 graus em modelo VI): «MAXIMOS» e «ESPAC» no topo; as unidades vêm na linha
+        # «GERAIS  <casos>  0  TF  M  *», depois das RESTRICOES
+        cab = next((l.split() for l in linhas if l.startswith("GERAIS")), [])
+        unidades = (cab[3], cab[4]) if len(cab) >= 5 else ("", "")
+    elif linhas and linhas[0].startswith("GRELHA"):
+        cab = linhas[0].split()
+        unidades = (cab[1], cab[2]) if len(cab) >= 3 else ("", "")
+    else:
+        raise ErroRSX(".GRE sem a linha GRELHA (ou MAXIMOS) no início")
+    topo = TopologiaGRE(unidades)
     if topo.unidades != ("TF", "M"):
         raise ErroRSX(f".GRE em unidades não conferidas: {topo.unidades}")
     i, casos_nc, casos_cb = 0, [], []
@@ -166,10 +193,13 @@ def ler_gre(conteudo: bytes | str) -> TopologiaGRE:
                 if chave == "NOS":
                     topo.nos[_int_ou_erro(a[0], chave)] = (float(a[1]), float(a[2]))
                 elif chave == "BARRAS":
-                    b = BarraGRE(*(_int_ou_erro(a[k], chave) for k in (0, 1, 2, 5)))
+                    # D-2406: no .GRE de 6 graus (TQS V26, «id noi nof material seção ? 000000 …», FOR0006MSE.GRE da
+                    # Cobertura do EST-OP-TRANS-5: RIGID 5728 «5728 1503 3280 2 14 1 000000») a seção é a 5.ª coluna
+                    seis = len(a) > 6 and len(a[6]) == 6 and set(a[6]) <= set("01")
+                    b = BarraGRE(*(_int_ou_erro(a[k], chave) for k in (0, 1, 2, 4 if seis else 5)))
                     topo.barras[b.id] = b
-                else:
-                    topo.apoios.append(_int_ou_erro(a[0], chave))
+                else:            # «  965EEEEEE» no .GRE de 6 graus: o nó colado às restrições
+                    topo.apoios.append(_int_ou_erro(re.match(r"\d*", a[0]).group(), chave))
             i += 1 + n
             continue
         if chave in ("CASO", "COMBIN") and not linhas[i].startswith(" ") and i + 1 < len(linhas):

@@ -9,6 +9,7 @@ projeção da tela, distância do clique ao segmento da barra em pixels (`barra_
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 
 import vtkmodules.vtkRenderingOpenGL2  # noqa: F401  (fábrica do OpenGL antes de criar janelas)
 from PySide6.QtCore import Qt, Signal
@@ -24,6 +25,30 @@ COR_REACAO = (0.20, 0.62, 0.40)
 # Q.8b5: tipo dos nós (22.3.2), na esfera do nó: CCC só bielas, CCT um tirante, CTT dois ou mais
 COR_NO = {"CCC": (0.80, 0.18, 0.15), "CCT": (0.93, 0.55, 0.12), "CTT": (0.13, 0.40, 0.80)}
 COR_NO_FALHA = (0.75, 0.05, 0.05)
+
+
+# item 11 do 3º ranking de desempenho (13/12/2026): dentro de `desenho_adiado`, as vistas que pedem um quadro só o
+# guardam aqui, e cada uma desenha uma vez ao sair (o Calcular da calculadora de bloco desenhava o 3D duas vezes: na
+# montagem do visualizador e de novo ao repor as camadas e a aba de antes; o quadro que fica é o mesmo, o do fim)
+_ADIADAS: list | None = None
+
+
+@contextmanager
+def desenho_adiado():
+    """Junta os quadros pedidos dentro do bloco num só por vista, desenhado ao sair, com a cena do fim."""
+    global _ADIADAS
+    if _ADIADAS is not None:                     # já dentro de outro: o de fora desenha
+        yield
+        return
+    _ADIADAS = []
+    try:
+        yield
+    finally:
+        pendentes, _ADIADAS = _ADIADAS, None
+        import shiboken6
+        for vista in pendentes:
+            if shiboken6.isValid(vista):
+                vista.desenhar()
 
 
 def _tela_tem_opengl() -> bool:
@@ -360,6 +385,15 @@ class Vista3DBloco(QWidget):
         cam.Zoom(1.15)
 
     def desenhar(self) -> None:
+        if _ADIADAS is not None:                 # `desenho_adiado`: um quadro só, ao sair do bloco
+            if not any(v is self for v in _ADIADAS):
+                _ADIADAS.append(self)
+            return
+        # JA.16 (20/12/2026, notebook): escondida (o visualizador recém-criado no Calcular, antes de aparecer), a vista
+        # não desenha: o 1º `paintEvent` do QVTKRenderWindowInteractor desenha a mesma cena. O Render() síncrono aqui
+        # criava a janela do OpenGL e desenhava um quadro que ninguém via (~17 % da montagem do bloco no notebook)
+        if self.interator is not None and not self.interator.isVisible():
+            return
         self.janela.Render()
 
     def imagem(self, largura: int, altura: int) -> QImage:

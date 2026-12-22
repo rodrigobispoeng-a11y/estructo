@@ -188,10 +188,12 @@ def test_importar_rpus_no_pavimento(tmp_path):
     assert r.nome == "RPU 1" and r.direcao == "Secundária" and r.alinhamento == "Central"
     assert r.pontos == [(1.0, 2.0), (1.0, 5.0)] and r.largura == pytest.approx(1.5)
     assert (r.numero_cabos, r.cordoalhas_por_cabo, r.ancoragem) == (2, 4, "Ativa à esquerda")
-    # z = CG (vetor 40 do sintético: 40000 + j) + excentricidade (1 − 1,5 j); θ pela diferença central
+    # z = CG (vetor 40 do sintético: 40000 + j) + excentricidade (1 − 1,5 j) + altura máxima − altura do ponto (vetor 36
+    # do sintético: 36000 + j, máxima 36002 → 2 − j; D-1665) = 40003 − 1,5 j; θ pela diferença central:
+    # atan((40000 − 40003)/100) = −1,7184°
     assert V_YCG == 40
-    assert [p[:2] for p in r.perfil] == [(0.0, 40001.0), (50.0, 40000.5), (100.0, 40000.0)]
-    assert r.perfil[1][2] == pytest.approx(-0.5729, abs=1e-3)
+    assert [p[:2] for p in r.perfil] == [(0.0, 40003.0), (50.0, 40001.5), (100.0, 40000.0)]
+    assert r.perfil[1][2] == pytest.approx(-1.7184, abs=1e-3)
     assert not pav.protendido and pav.cabos_laje == []   # cabos pelo «Gerar todos» do editor, depois do global
 
 

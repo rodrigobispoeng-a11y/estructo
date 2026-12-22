@@ -175,6 +175,8 @@ class JanelaArmaduras3D(JanelaVista3D):
             m = cn.solidos((), (), [item])[0]
             solidos.append(replace(m, id=f"{cn.PREFIXO_COLISAO}{k}", elemento_id=f"{cn.PREFIXO_COLISAO}{k}"))
         self.vista.cena.carregar_solidos(solidos)
+        if hasattr(self.vista.renderer, "definir_nervuras"):       # nervuras de perto (10/12/2026)
+            self.vista.renderer.definir_nervuras(self.sessao.barras)
         if hasattr(self.vista.renderer, "definir_sombra"):
             self.vista.renderer.definir_sombra(self.camadas_da_sombra(solidos)
                                                if self.detalhe_bim() and self.sombra_bim else ())

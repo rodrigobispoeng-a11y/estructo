@@ -26,6 +26,7 @@ import hashlib
 import json
 from dataclasses import asdict, dataclass, field
 
+from estructo.lajes import esforcos_rpu as er
 from estructo.lajes import perfil_cabo as pc
 
 OPCOES = ("TODAS, para todas as opções", "Apenas as alteradas, algumas opções", "TODAS, algumas opções + critérios")
@@ -45,7 +46,7 @@ TEXTOS_OPCOES = (
 )
 PADRAO = 1
 FORA_DA_ASSINATURA = {"id", "nome", "descricao", "revisao", "detalhe", "hiperestatico_calculado",
-                      "hiperestatico", "editada"}
+                      "hiperestatico", "editada", "forca_tqs"}
 VIGA_ATRAVESSADA = 1.0     # m: a viga só apoia o perfil se o eixo da RPU a atravessa em até 1 m (não corre ao longo)
 
 
@@ -57,7 +58,9 @@ def criterios_detalhamento(c: dict) -> pc.CriteriosDetalhamento:
         reto_passiva=float(c["reto_passiva"]) / 100.0, reto_vao=float(c["reto_vao"]),
         semi_extremo=float(c["semi_extremo"]), semi_apoio=float(c["inflexao"]),
         inflexao_momento_nulo=str(c["inflexao_momento_nulo"]) == "Sim",
-        curvatura_minima=float(c["curvatura_minima"]) / 100.0, m_positivo=float(c["m_positivo"]))
+        curvatura_minima=float(c["curvatura_minima"]) / 100.0, m_positivo=float(c["m_positivo"]),
+        baixo_no_pico=str(c.get("baixo_no_pico", "Sim")) == "Sim",
+        conferir_apoios=str(c.get("conferir_apoios", "Sim")) == "Sim")
 
 
 def criterios_da_rpu(rpu, central: dict) -> dict:
@@ -93,8 +96,13 @@ def apoios_do_perfil(edificio, pavimento, rpu, det: pc.CriteriosDetalhamento, s0
         return None
     L = pl.comprimento(rpu)
     pil = pc.pilares_na_rpu(edificio, pavimento, rpu, det.apoios)
-    vigas = [((a + b) / 2.0, nome) for a, b, nome, tipo in el.apoios_na_rpu(edificio, pavimento, rpu)
-             if tipo == "Viga" and b - a <= VIGA_ATRAVESSADA]          # viga paralela ao eixo não é apoio
+    if det.apoios == pc.APOIOS[0]:
+        # «Projeção dos pilares»: também as vigas que cruzam a FAIXA, mesmo sem atravessar o eixo (a viga que morre
+        # dentro da largura da RPU); medido pelas tensões QP da OBRA-4 (D-1518)
+        vigas = pc.pilares_na_rpu(edificio, pavimento, rpu, det.apoios, tipo="Viga", extensao_max=VIGA_ATRAVESSADA)
+    else:
+        vigas = [((a + b) / 2.0, nome) for a, b, nome, tipo in el.apoios_na_rpu(edificio, pavimento, rpu)
+                 if tipo == "Viga" and b - a <= VIGA_ATRAVESSADA]      # viga paralela ao eixo não é apoio
     juntos: list[float] = []
     for s, _n in sorted(pil + vigas):
         if juntos and s - juntos[-1] < pc.JUNTAR_PILARES:
@@ -281,6 +289,7 @@ def _situacao(rpu, opcao: int) -> str:
     return "sem alteração"
 
 
+@er.campos_guardados()          # RR.19: as RPUs da mesma grelha reaproveitam os campos de momento
 def detalhar_todas(grelha, edificio, pavimento, opcao: int, central: dict, data: str = "") -> ResultadoDetalhar:
     """Detalha as RPUs do pavimento (as duas direções) pela opção (0, 1, 2 = `OPCOES`). Não muda o modelo: devolve
     os campos de cada RPU para o comando de domínio (`comandos.alterar`, com desfazer) e o que vai no relatório."""
@@ -338,7 +347,9 @@ def cortante_da_rpu(grelha, ev, env, fck: float, c: dict):
     """LP.7b: a cortante da RPU nas combinações de ELU da grelha (`lajes.cortante_rpu`, D-1237)."""
     from estructo.lajes import cortante_rpu as cr
     elu = [k.nome for k in grelha.combinacoes if k.finalidade == "ELU"]
-    return cr.verificar(ev, env, elu, fck, float(c.get("c_passiva_sup", 3.5)), float(c.get("c_passiva_inf", 3.5)))
+    com = str(c.get("cortante_com_protensao", "Não")).strip().lower() in ("sim", "true", "1", "1.0")
+    return cr.verificar(ev, env, elu, fck, float(c.get("c_passiva_sup", 3.5)), float(c.get("c_passiva_inf", 3.5)),
+                        com_protensao=com)
 
 
 def _fmt(v: float, casas: int = 2) -> str:

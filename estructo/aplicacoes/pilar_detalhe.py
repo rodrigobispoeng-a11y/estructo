@@ -1820,9 +1820,12 @@ def _documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, a
                               aco_estribo=aco_estribo, embutimento_arranque=embutimento_arranque, arranjos=arranjos)]
     if arranjos is None:
         arranjos = [la.arranjo or ((2, 2) if la.forma == "retangular" else (0, 0)) for la in lances]
-    for la, (nx, ny) in zip(lances, arranjos, strict=True):
+    for la, arr in zip(lances, arranjos, strict=True):
         if especial:
             continue
+        if arr is None:          # OBRA-9 P23 (11/12/2026): o lance sem arranjo não derruba o detalhe do edifício
+            raise ValueError(f"o lance {la.nivel} não tem o arranjo das barras")
+        nx, ny = arr
         if nx < 2 or ny < 2 or 2 * nx + 2 * (ny - 2) != la.n_barras:
             raise ValueError(f"o arranjo ({nx}, {ny}) não dá as {la.n_barras} barras do lance {la.nivel}")
     if len(lances) == 1:

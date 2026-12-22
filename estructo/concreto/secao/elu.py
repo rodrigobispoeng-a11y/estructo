@@ -19,6 +19,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.optimize import brentq
 
+from estructo.concreto.secao.brent_lote import Brent
 from estructo.concreto.secao.geometria import SecaoConcreto
 from estructo.concreto.secao.integracao import (
     PlanoDeformacao,
@@ -224,6 +225,18 @@ def _t_para_normal(secao: SecaoConcreto, theta: float, n_alvo: float, amostras: 
 
 
 def _t_para_normal_calculado(secao: SecaoConcreto, theta: float, n_alvo: float, amostras: int) -> float | None:
+    busca = _inicio_da_busca_de_t(secao, theta, n_alvo, amostras)
+    if not isinstance(busca, Brent):
+        return busca
+    ruina = _ruina_na_direcao(secao, theta)
+    while (t := busca.proximo()) is not None:
+        busca.receber(ruina(t)[0] - n_alvo)
+    return busca.raiz
+
+
+def _inicio_da_busca_de_t(secao: SecaoConcreto, theta: float, n_alvo: float, amostras: int):
+    """Amostras de t de uma direção, vindo de t = 3 até a primeira troca de sinal de N − n_alvo: devolve o t já achado
+    (3, uma amostra com N exato, ou None sem troca) ou a busca de Brent no intervalo da troca, com xtol = 1e-12."""
     ts = np.linspace(0.0, 3.0, amostras)
     ns = [None] * amostras                 # a busca vem de t = 3 até a primeira troca de sinal
     _ruinas(secao, theta, [float(t) for t in ts])      # ES.4: as amostras numa conta só (mesmos valores)
@@ -241,14 +254,57 @@ def _t_para_normal_calculado(secao: SecaoConcreto, theta: float, n_alvo: float, 
         if n_em(k - 1) * n_em(k) <= 0.0:
             if ns[k - 1] == 0.0:
                 return float(ts[k - 1])
-            return brentq(lambda t: ruina(t)[0] - n_alvo, ts[k - 1], ts[k], xtol=1e-12)
+            return Brent(ts[k - 1], ts[k], ns[k - 1], ns[k], xtol=1e-12)
     return None
+
+
+def _ts_para_normal(secao: SecaoConcreto, thetas, n_alvo: float, amostras: int = 13) -> None:
+    """Põe na memória da seção o t de `_t_para_normal` de todas as direções `thetas` que faltam, com as buscas de
+    Brent em passo travado: a cada passo, os planos pedidos por todas as direções vão numa integração só
+    (`resultantes_varios`). M5c (10/12/2026): a varredura de 25 direções de cada N era metade do tempo dos pilares,
+    com uma integração isolada por passo do brentq. Mesmas abscissas e mesma raiz do brentq do SciPy
+    (`brent_lote`, porta linha a linha) e mesmas resultantes de `_ruina` (ES.4): valores iguais bit a bit."""
+    mem = memoria(secao)
+    buscas: dict = {}
+    for th in thetas:
+        th = float(th)
+        chave = ("t", th, n_alvo, amostras)
+        if chave in mem or th in buscas:
+            continue
+        busca = _inicio_da_busca_de_t(secao, th, n_alvo, amostras)
+        if isinstance(busca, Brent):
+            buscas[th] = busca
+        else:
+            mem[chave] = busca
+    ativas = list(buscas.items())
+    while ativas:
+        pedidos, planos = [], []
+        for th, busca in ativas:
+            t = busca.proximo()
+            if t is None:
+                continue
+            pedidos.append((th, busca, t))
+            if ("ruina", th, t) not in mem:
+                planos.append((th, t))
+        if planos:
+            if len(mem) + len(planos) > _MEMORIA_MAX:
+                mem.clear()
+            calc = resultantes_varios(secao, [plano_de_ruina(secao, th, t) for th, t in planos])
+            for (th, t), r in zip(planos, calc):
+                mem[("ruina", th, t)] = r
+        for th, busca, t in pedidos:
+            busca.receber(_ruina(secao, th, t)[0] - n_alvo)
+        ativas = [(th, busca) for th, busca, _t in pedidos]
+    for th, busca in buscas.items():
+        mem[("t", th, n_alvo, amostras)] = busca.raiz
 
 
 def curva_mx_my(secao: SecaoConcreto, n: float, n_theta: int = 72) -> list[PontoRuina]:
     """Curva Mx-My (contorno da superfície no plano N = n). Vazia se n fora de [N mín, N máx]."""
     pts = []
-    for th in np.linspace(0.0, 2.0 * math.pi, n_theta, endpoint=False):
+    ths = np.linspace(0.0, 2.0 * math.pi, n_theta, endpoint=False)
+    _ts_para_normal(secao, ths, n)          # M5c: as buscas de t das direções juntas (mesmos valores)
+    for th in ths:
         t = _t_para_normal(secao, float(th), n)
         if t is not None:
             pts.append(_ponto(secao, float(th), t))
@@ -268,6 +324,7 @@ def _direcao(mx: float, my: float) -> float:
 def _varredura(secao: SecaoConcreto, n: float, n_theta: int = 24):
     """Amostra grossa da curva Mx-My em N = n: θ de 0 a 2π (com o fecho) e os (Mx, My) correspondentes."""
     ths = np.linspace(0.0, 2.0 * math.pi, n_theta + 1)
+    _ts_para_normal(secao, ths, n)          # M5c: as buscas de t das direções juntas (mesmos valores)
     ms = []
     for th in ths:
         t = _t_para_normal(secao, float(th), n)
@@ -434,6 +491,62 @@ def aproveitamentos_em_ordem(secao: SecaoConcreto, n: float, momentos):
     """Os mesmos valores de `aproveitamentos_n_constante`, um a um e na ordem dos momentos (PG.18: a busca do
     arranjo para no primeiro que não passa, sem calcular os momentos seguintes do mesmo N)."""
     momentos = list(momentos)
+    en = _elu_nucleo(secao)
+    if en is not None:
+        yield from _aproveitamentos_no_nucleo(en, secao, n, momentos)
+        return
+    yield from _aproveitamentos_em_ordem_py(secao, n, momentos)
+
+
+def _elu_nucleo(secao: SecaoConcreto):
+    """G1c (12/12/2026): a verificação ELU da seção no núcleo compilado (`estructo_nucleo.EluNucleo`, com a memória das
+    ruínas, dos t e das faixas), guardada com os dados fixos da integração, ou None (fica a conta em Python)."""
+    geo = _geometria(secao)
+    fixos = geo[4]
+    en = fixos.get("elu_nucleo", ...)
+    if en is ...:
+        en = None
+        from estructo.concreto.secao.integracao import _secao_nucleo
+        from estructo.geometria import nucleo
+        rs = _secao_nucleo(secao, geo)
+        if rs is not None and hasattr(nucleo.modulo(), "EluNucleo"):
+            v = secao.extremos()
+            conc = secao.concreto
+
+            def uniforme(e0, phi_x, phi_y):
+                return _resultantes_geo(secao, PlanoDeformacao(e0, phi_x=phi_x, phi_y=phi_y), geo)
+
+            def faixa(theta):
+                f = _faixa_calculada(secao, theta)
+                return f.z_topo, f.z_base, f.z_aco
+
+            en = nucleo.modulo().EluNucleo(
+                rs, ([float(x) for x in v[:, 0]], [float(y) for y in v[:, 1]]),
+                ([float(b.x) for b in secao.barras], [float(b.y) for b in secao.barras]),
+                (float(conc.eps_cu), float(conc.eps_c2)), np.linspace(0.0, 3.0, 13).tolist(),
+                np.linspace(0.0, 2.0 * math.pi, 25).tolist(), uniforme, faixa)
+        fixos["elu_nucleo"] = en
+    return en
+
+
+def _aproveitamentos_no_nucleo(en, secao: SecaoConcreto, n: float, momentos):
+    """`aproveitamentos_em_ordem` pelo núcleo (mesmos valores, bit a bit; tests/test_elu_rust_g1c.py): ele para no
+    primeiro aproveitamento acima de 1 (o que a busca do arranjo pede) e continua se quem chama pedir o seguinte; um
+    momento que o núcleo não cobre (busca de reserva do brentq) é feito em Python, e um erro refaz o resto em Python."""
+    i = 0
+    while i < len(momentos):
+        cod, us = en.aproveitamentos(float(n), momentos[i:], 1.0 + 1e-9)
+        if cod == 0:
+            yield from _aproveitamentos_em_ordem_py(secao, n, momentos[i:])
+            return
+        yield from us
+        i += len(us)
+        if cod == 1:
+            yield from _aproveitamentos_em_ordem_py(secao, n, momentos[i:i + 1])
+            i += 1
+
+
+def _aproveitamentos_em_ordem_py(secao: SecaoConcreto, n: float, momentos):
     n_min, n_max = limites_normal(secao)
     if not n_min < n < n_max:
         yield from [math.inf] * len(momentos)

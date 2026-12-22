@@ -6,6 +6,7 @@ canônico sem as revisões dos elementos (o mesmo conteúdo físico em revisões
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 from dataclasses import asdict, dataclass, field, replace
@@ -114,6 +115,11 @@ class MolaLigacao:
     # D-188 (29/11/2026): J/I da ligação do TQS; > 0: a flexão vertical da ligação usa I·fator·G/E (a torção da
     # ligação perpendicular do TQS); 0: I (hipótese 2 antiga). Fora do hash quando zero.
     fator_torcao: float = 0.0
+    # GR.11 (19/12/2026): as medidas do pilar fictício de cada mola G11 do apoio elástico da laje, só para o desenho da
+    # grelha (o «ELA» e o trecho rígido «S1M2» do GRE####.DWG do TQS): (tx, ty, b, d, H, divisor da rotação no texto,
+    # divisor em Z), t = direção da face para dentro do pilar. Derivadas dos mesmos dados dos coeficientes: fora do
+    # texto canônico e do hash (`_FORA_DO_HASH`).
+    medidas_g11: tuple[tuple[float, ...], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -136,6 +142,24 @@ class BarraAnalitica:
     trabalho: str
     origem: tuple[OrigemAnalitica, ...]
     largura_tributaria: float | None = None      # m, só nas barras de laje da grelha (seção 7)
+    # D-2010 (VI.10d8h, OBRA-4, FOR0001.POR/.RSX do TQS V26): engaste parcial na ponta da viga («ARE/ARD ENG f» do
+    # LDF), (f, L): mola de giro na flexão vertical K = f/(1 − f)·3·E·I/L, com I a da barra no conjunto e L o vão
+    # deformável da viga (fator de fixidez de Monforton e Wu). Vazio: ponta contínua. Fora do hash quando vazio.
+    fixidez_i: tuple[float, ...] = ()
+    fixidez_j: tuple[float, ...] = ()
+    # AT.1 (D-2290, «Articular um trecho» do TQS): (f_flexão, f_flexão_lateral, f_torção, f_translação, vão) da ponta,
+    # cada fator de 0 (articulado) a 1 (engastado); ver `estructo.analitico.articulacao`. Vazio: ponta contínua, fora
+    # do hash
+    articulacao_i: tuple[float, ...] = ()
+    articulacao_j: tuple[float, ...] = ()
+    # AT.2c (D-2295, grelha do TQS V26): (f,) = engastamento parcial por MOMENTO IMPOSTO na ponta, M = f·M_el na flexão
+    # em torno do y local, com M_el o da estrutura elástica; o solver resolve em duas passadas
+    # (`snapshot.resolver_snapshot`). Vazio: ponta contínua, fora do hash
+    momento_imposto_i: tuple[float, ...] = ()
+    momento_imposto_j: tuple[float, ...] = ()
+    # D-2080: (ty, oy, tz, oz) do pilar-parede com torção aproximada: nas verticais fIy = fA·ty + oy, fIz = fA·tz + oz;
+    # com Iyz na seção (D-2080b), também (tyz, oyz): Iyz das verticais × (fA·tyz + oyz)
+    inercia_faixas: tuple[float, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -380,13 +404,17 @@ def _canonico(valor: Any) -> Any:
     if isinstance(valor, float):
         return arred(valor)
     if isinstance(valor, dict):
-        return {k: _canonico(v) for k, v in valor.items() if k != "elemento_revisao"}
+        return {k: _canonico(v) for k, v in valor.items() if k not in _FORA_DO_HASH}
     if isinstance(valor, (list, tuple)):
         return [_canonico(v) for v in valor]
     return valor
 
 
 _CAMPOS: dict = {}
+
+
+# chaves que não entram no texto canônico: a revisão do elemento e, GR.11, as medidas do G11 só para o desenho
+_FORA_DO_HASH = frozenset({"elemento_revisao", "medidas_g11"})
 
 
 def _canonico_direto(valor: Any) -> Any:
@@ -401,9 +429,9 @@ def _canonico_direto(valor: Any) -> Any:
         from dataclasses import fields
         nomes = _CAMPOS[tipo] = tuple(f.name for f in fields(valor))
     if nomes is not None:
-        return {k: _canonico_direto(getattr(valor, k)) for k in nomes if k != "elemento_revisao"}
+        return {k: _canonico_direto(getattr(valor, k)) for k in nomes if k not in _FORA_DO_HASH}
     if isinstance(valor, dict):
-        return {_canonico_chave(k): _canonico_direto(v) for k, v in valor.items() if k != "elemento_revisao"}
+        return {_canonico_chave(k): _canonico_direto(v) for k, v in valor.items() if k not in _FORA_DO_HASH}
     if isinstance(valor, (list, tuple)):
         return [_canonico_direto(v) for v in valor]
     return valor
@@ -429,17 +457,96 @@ def _json(dados) -> str:
     return json.dumps(dados, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
+# PG.30 (11/12/2026): o texto de cada elemento congelado de uma tupla grande guardado pela identidade dele. O pórtico
+# enrijecido, o VTN, a transferência e as grelhas trocam poucos elementos de tuplas com dezenas de milhares (OBRA-7: 96
+# mil barras) e o hash refazia o texto de todos. O texto da lista é o mesmo: com os separadores compactos, o
+# `json.dumps` de uma lista é «[» + os textos dos itens separados por vírgula + «]».
+_ITENS: dict = {}                    # (campo, id do item) → (item, texto)
+_ITENS_MAXIMO = 400000
+
+
+@contextlib.contextmanager
+def textos_ampliados(itens: int):
+    """RR.22 (15/12/2026): dentro do bloco, a memória dos textos dos itens (`_ITENS`) guarda até `itens` (se for mais
+    que o limite de fora); ao sair, volta ao limite e se apaga se passou dele. Na transferência ao pórtico as grelhas
+    da OBRA-7 se re-hasheiam a cada passo e a memória enchia e se apagava no meio (655 mil textos refeitos contra 85
+    mil reaproveitados). Só memória: o texto guardado é o mesmo (pela identidade do item congelado)."""
+    global _ITENS_MAXIMO
+    antes = _ITENS_MAXIMO
+    _ITENS_MAXIMO = max(antes, int(itens))
+    try:
+        yield
+    finally:
+        _ITENS_MAXIMO = antes
+        if len(_ITENS) > _ITENS_MAXIMO:
+            _ITENS.clear()
+
+
+def _congelado(item) -> bool:
+    params = getattr(type(item), "__dataclass_params__", None)
+    return params is not None and params.frozen
+
+
+def _sem_fixidez(d) -> None:
+    """D-2010: barra sem engaste parcial, o mesmo texto (e hash) de antes."""
+    if isinstance(d, dict):
+        for k in ("fixidez_i", "fixidez_j", "articulacao_i", "articulacao_j", "momento_imposto_i",
+                  "momento_imposto_j"):
+            if not d.get(k, True):
+                d.pop(k, None)
+
+
+def _ajustar(nome: str, d) -> None:
+    if nome == "barras":                          # D-188: ligação sem o fator de torção, o mesmo texto de antes
+        if d.get("inercia_faixas") is None:       # D-2080: barra sem faixas, o mesmo texto de antes
+            d.pop("inercia_faixas", None)
+        for m in (d.get("mola_i"), d.get("mola_j")):
+            if isinstance(m, dict) and not m.get("fator_torcao"):
+                m.pop("fator_torcao", None)
+        _sem_fixidez(d)
+    elif nome == "casos":                         # D-469: caso sem tipo nem ψ próprios, o mesmo texto de antes
+        if not d.get("tipo"):
+            d.pop("tipo", None)
+        if d.get("psi") is None:
+            d.pop("psi", None)
+
+
+def _texto_do_item(nome: str, item) -> str:
+    chave = (nome, id(item))
+    guardado = _ITENS.get(chave)
+    if guardado is not None and guardado[0] is item:
+        return guardado[1]
+    dados = _canonico_direto(item)
+    if isinstance(dados, dict):
+        _ajustar(nome, dados)
+    texto = _json(dados)
+    if len(_ITENS) >= _ITENS_MAXIMO:
+        _ITENS.clear()
+    _ITENS[chave] = (item, texto)
+    return texto
+
+
 def _pedaco(nome: str, valor) -> str:
     chave = (nome, id(valor))
     guardado = _PEDACOS.get(chave) if type(valor) is tuple else None
     if guardado is not None and guardado[0] is valor:
         return guardado[1]
+    if type(valor) is tuple and len(valor) > 8 and all(_congelado(v) for v in valor):
+        texto = "[" + ",".join(_texto_do_item(nome, v) for v in valor) + "]"
+        _PEDACOS.pop(chave, None)
+        _PEDACOS[chave] = (valor, texto)
+        while len(_PEDACOS) > _PEDACOS_MAXIMO:
+            _PEDACOS.pop(next(iter(_PEDACOS)))
+        return texto
     dados = _canonico_direto(valor)
     if nome == "barras":
         for b in dados or ():                     # D-188: ligação sem o fator de torção, o mesmo texto de antes
+            if b.get("inercia_faixas") is None:   # D-2080: barra sem faixas, o mesmo texto de antes
+                b.pop("inercia_faixas", None)
             for m in (b.get("mola_i"), b.get("mola_j")):
                 if isinstance(m, dict) and not m.get("fator_torcao"):
                     m.pop("fator_torcao", None)
+            _sem_fixidez(b)
     elif nome == "casos":
         for c in dados or ():                     # D-469: caso sem tipo nem ψ próprios, o mesmo texto de antes
             if not c.get("tipo"):
@@ -482,9 +589,12 @@ def _texto_canonico_direto(snapshot) -> str:
     if not dados.get("engastamentos"):           # LP.4: sem engastamento, o mesmo texto (e hash) de antes
         dados.pop("engastamentos", None)
     for b in dados.get("barras", ()):             # D-188: ligação sem o fator de torção, o mesmo texto de antes
+        if b.get("inercia_faixas") is None:       # D-2080: barra sem faixas, o mesmo texto de antes
+            b.pop("inercia_faixas", None)
         for m in (b.get("mola_i"), b.get("mola_j")):
             if isinstance(m, dict) and not m.get("fator_torcao"):
                 m.pop("fator_torcao", None)
+        _sem_fixidez(b)
     for c in dados.get("casos", ()):              # D-469: caso sem tipo nem ψ próprios, o mesmo texto (e hash) de antes
         if not c.get("tipo"):
             c.pop("tipo", None)
@@ -503,9 +613,12 @@ def _texto_canonico_original(snapshot: AnalysisSnapshot) -> str:
     if not dados.get("engastamentos"):           # LP.4: sem engastamento, o mesmo texto (e hash) de antes
         dados.pop("engastamentos", None)
     for b in dados.get("barras", ()):             # D-188: ligação sem o fator de torção, o mesmo texto de antes
+        if b.get("inercia_faixas") is None:       # D-2080: barra sem faixas, o mesmo texto de antes
+            b.pop("inercia_faixas", None)
         for m in (b.get("mola_i"), b.get("mola_j")):
             if isinstance(m, dict) and not m.get("fator_torcao"):
                 m.pop("fator_torcao", None)
+        _sem_fixidez(b)
     for c in dados.get("casos", ()):              # D-469: caso sem tipo nem ψ próprios, o mesmo texto (e hash) de antes
         if not c.get("tipo"):
             c.pop("tipo", None)

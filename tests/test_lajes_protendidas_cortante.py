@@ -93,7 +93,7 @@ def test_detalhar_todas_leva_a_cortante_ao_relatorio(exemplo):
     VSd = |Vd + γp·Vp| (γp 0,9 se alivia, 1,2 se agrava)."""
     from estructo.lajes import detalhar_rpus as dt
     _proj, ed, pav, _rpu, g, central = exemplo
-    res = dt.detalhar_todas(g, ed, pav, 0, central, "06/12/2026")
+    res = dt.detalhar_todas(g, ed, pav, 0, {**central, "cortante_com_protensao": "Sim"}, "06/12/2026")
     ct = res.rpus[0].cortante
     assert ct is not None and ct.estacoes
     for e in ct.estacoes:
@@ -107,3 +107,19 @@ def test_detalhar_todas_leva_a_cortante_ao_relatorio(exemplo):
 def test_derivada_nas_pontas_usa_a_vizinha():
     """M = [0, 1, 4, 9, 2] (a última cai, efeito do corte na ponta): centrais 2, 4, −1 em s = 1, 2, 3; pontas copiam."""
     assert cr.derivada([0, 1, 2, 3, 4], [0, 1, 4, 9, 2]) == pytest.approx([2, 2, 4, -1, -1])
+
+
+def test_padrao_sem_a_protensao_a_favor_como_o_tqs_d2240(exemplo):
+    """D-2240 (Eng. Rodrigo, 13/12/2026, padrões = TQS; D-1237: o VRd1 das lajes do TQS não tem o 0,15·σcp): com o
+    padrão, σcp = 0 e o cabo só entra quando agrava a cortante (γp 1,2); o alívio não entra (γp 0)."""
+    from estructo.lajes import detalhar_rpus as dt
+    _proj, ed, pav, _rpu, g, central = exemplo
+    padrao = {k: v for k, v in central.items() if k != "cortante_com_protensao"}
+    ct = dt.detalhar_todas(g, ed, pav, 0, padrao, "06/12/2026").rpus[0].cortante
+    assert ct is not None and ct.estacoes
+    fck = float(ed.fck_do_pavimento(pav))
+    for e in ct.estacoes:
+        gama = 0.0 if e.vd * e.vp < 0 else 1.2
+        assert e.sigma_cp == 0.0
+        assert e.vsd == pytest.approx(abs(e.vd + gama * e.vp), rel=1e-9, abs=1e-9)
+        assert e.vrd1 == pytest.approx(cr.vrd1(e.d, fck, 0.0), rel=1e-12)

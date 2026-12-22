@@ -7,7 +7,8 @@ do bloco se repete na troca de página. Só os casos simples entram aqui.
 Equivalência (TOLERANCIAS v1, item 4: soma das reações por caso, 0,1 %, sem piso; é equilíbrio puro e tem de bater
 com a soma das cargas nos dois programas):
 - «Peso Próprio» ↔ caso «PP» do Estructo;
-- «Cargas permanentes» ↔ «Permanente»; «Cargas acidentais» ↔ «Variável»;
+- «Cargas permanentes» ↔ «Permanente»; «Cargas acidentais» ↔ «Variável»; «Cargas acidentais - Reduzidas» ↔
+  «Variável reduzida» (D-2450);
 - «Todas permanentes e acidentais…» (caso 1) ↔ PP + Permanente + Variável;
 - os demais (vento, desaprumo…) ficam informativos com o ΣFX, ΣFY e ΣFZ do TQS; quando o Estructo tem um caso de
   mesmo nome, ele aparece ao lado, sem tolerância (direção e convenção do vento ainda não conferidas).
@@ -26,8 +27,10 @@ from estructo.unidades import KN_POR_TF
 
 TOL_SOMA = (0.001, 0.0, 0.0)          # item 4
 ARRED_TF = 0.005                      # FOR*.Lst imprime 2 casas (tf)
+# D-2450 (VI.11d3): «Cargas acidentais - Reduzidas» (ACID_R, redutor de sobrecarga por piso) é o caso «Variável
+# reduzida» do Estructo (D-2079), não a «Variável»: vem antes de «acidentais»
 PARES = (("peso pr", ("PP",)), ("todas", ("PP", "Permanente", "Variável")),
-         ("permanentes", ("Permanente",)), ("acidentais", ("Variável",)))
+         ("permanentes", ("Permanente",)), ("reduzidas", ("Variável reduzida",)), ("acidentais", ("Variável",)))
 
 
 @dataclass(frozen=True)

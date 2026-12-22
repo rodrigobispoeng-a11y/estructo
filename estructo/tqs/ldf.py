@@ -35,6 +35,8 @@ NUMERO = r"[-+]?\d+(?:\.\d+)?"   # no LDF a vírgula separa coordenadas: decimal
 _PAR = re.compile(rf"({NUMERO})\s*,\s*({NUMERO})")
 _NO = re.compile(rf"^(\d+)\s+({NUMERO})\s*,\s*({NUMERO})$")
 _TOKEN = re.compile(r"'[^']*'|\S+")
+# código de vinculação do nó da viga no LDF: AR flexão, AZ flexão lateral, AX torção, FX translação; E/D (AT.2)
+_COD_VINC = r"(?:A[RZX]|FX)[ED]"
 _APOIO_VIGA = re.compile(r"(\d+)\s*(RV\S+|AV\S+|CV\S+|RP\S+|PF|P\S+|N|B)(?=\s|$)"
                          # T.4g: «B» = ponta livre do balanço no LDF da V26 (EST-ENC-T: «10B … 11 B»), lido como «N»
                          # T.1b: «PF b0 b1 b h ang» pilar fictício (5 números) e «DFS x» por nó (viga do patamar)
@@ -43,8 +45,11 @@ _APOIO_VIGA = re.compile(r"(\d+)\s*(RV\S+|AV\S+|CV\S+|RP\S+|PF|P\S+|N|B)(?=\s|$)
                          # viga à esquerda/direita do nó (engaste parcial 0,50 no TQS); lida e guardada, não modelada.
                          # TR.3 (D-1430, OBRA-11 V901 e OBRA-13 V102): também «AZE»/«AZD» e vários grupos no mesmo nó
                          # («ARE ENG 0.90 AZE ENG 0.90», «ARE … AZE … ARD … AZD …»)
-                         rf"((?:\s+A[RZ][ED]\s+[A-Z]{{3}}(?:\s+{NUMERO})?(?=\s|$))*)")
-_VINCULO = re.compile(rf"(A[RZ][ED])\s+([A-Z]{{3}})(?:\s+({NUMERO}))?(?=\s|$)")
+                         # AT.2 (rodadas EST-ART-… no TQS V26, «Articulação em trecho»): também «AXE»/«AXD» (torção) e
+                         # «FXE»/«FXD» (translação = força normal), e o código sem «ENG f» (= articulado, fator 0):
+                         # «1P1 ARD AZD ENG 1.00 AXD ENG 1.00 2P2», «… FXE 3P3»
+                         rf"((?:\s+{_COD_VINC}(?:\s+(?!{_COD_VINC}(?:\s|$))[A-Z]{{3}}(?:\s+{NUMERO})?)?(?=\s|$))*)")
+_VINCULO = re.compile(rf"({_COD_VINC})(?:\s+(?!{_COD_VINC}(?:\s|$))([A-Z]{{3}})(?:\s+({NUMERO}))?)?(?=\s|$)")
 _INTEIRO = re.compile(r"^\d+$")
 _NUM = re.compile(rf"^{NUMERO}$")
 
@@ -73,8 +78,15 @@ class VigaLDF:
     flexao: float | None = None                                         # PB.8b: «FLE», divisor da inércia à flexão
     dfs_secoes: list[float | None] = field(default_factory=list)       # m, T.4a: «DFS d» depois de cada seção
     exc_secoes: list[float] = field(default_factory=list)              # m, T.10f: «EXC e» do trecho (+ à direita)
+    # D-1622: inércia própria do trecho, «INE a b c d e [INF f] [CPT]» depois do «S<i> b/h» (dict de `inercia_trecho`;
+    # None = a inércia geral da viga)
+    inercia_secoes: list[dict | None] = field(default_factory=list)
     extras: str = ""
     ficticia: bool = False                                              # T.1b: «FIC» no eixo
+    # D-1671 (OBRA-4, vigas VR da rampa): «PSUP» antes dos apoios e «PLA a b» no fim do eixo, da definição da viga
+    # inclinada no Modelador (hipótese: posição do eixo de definição e plano); guardados como texto, não usados: a
+    # inclinação vem do DFS de cada nó (T.1b). Vazio na viga comum
+    inclinada: str = ""
 
 
 @dataclass
@@ -94,6 +106,9 @@ class PilarLDF:
     altura_fundacao: float | None = None
     dfs: float | None = None
     extras: str = ""
+    # D-1553: «DSC 1» nas dimensões (`shearWallDiscretization` da API, «inércia à torção laminar») e as faixas que o TQS
+    # gravou em «LAMINAS <pilar> <n>», um retângulo fechado por faixa (m, o referencial do LDF: só a forma importa)
+    laminas: list[list[tuple[float, float]]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -104,6 +119,9 @@ class VerticeLaje:
     dfs: float | None = None
     # T.10f (OBRA-2, 03-ÁTICO: «8 ENG 17 ENG 2 1»): borda engastada imposta no TQS, no lado que começa no vértice
     engaste: bool = False
+    # D-1670 (OBRA-4, L603 do ROOFTOP «8 APO 9 20»): apoio articulado imposto à borda no Modelador («L1/L2 Vincular»);
+    # na grelha do TQS a articulação não entra explicitamente (docs.tqs.com.br, doc. 3779), e aqui também não
+    articulado: bool = False
 
 
 @dataclass(frozen=True)
@@ -120,6 +138,9 @@ class NervuraLDF:
     # devolvidos ao TQS como estavam (hipótese do montar: nervura transversal a cada n, largura dela, capa inferior,
     # vigota b × h, minipainel)
     trelicada_numeros: tuple[float, ...] = ()
+    # VI.11z26 (D-2355): «INER a b V» da NERV, o 3º número = volume de um vazio (cm³) da tabela FABNER.DAT (Atex 610
+    # N125 H25 C5: 50000, o último campo da tabela); aqui em m³, 0 sem o INER
+    volume_vazio: float = 0.0
 
     def intereixo(self, direcao: str) -> float:
         inf, vazio, sup = self.x if direcao == "x" else self.y
@@ -139,6 +160,7 @@ class LajeLDF:
     balanco: bool = False
     nervura: NervuraLDF | None = None
     extras: str = ""
+    base_elastica: tuple[float, float, float] | None = None    # BE.1 (D-2090): «BEL k,kx,ky», kN/m por nó da malha
 
     @property
     def grelha(self) -> bool:
@@ -285,6 +307,8 @@ class PlantaLDF:
     cargas: list[CargaLDF] = field(default_factory=list)
     empuxos: list[EmpuxoLDF] = field(default_factory=list)
     capiteis: list[list[tuple[float, float]]] = field(default_factory=list)
+    # VI.11e (D-2460): «CAPITEL HC 26.0; x,y; ...», altura do capitel (m, total) na ordem de `capiteis`; None sem HC
+    capiteis_h: list[float | None] = field(default_factory=list)
     # PB.5: «BURACO x,y; ...; NVD n», furo de laje (abertura) do Modelador, polígono fechado (o 1º ponto repetido)
     buracos: list[list[tuple[float, float]]] = field(default_factory=list)
     vazios_nervura: list[VazioNervura] = field(default_factory=list)
@@ -309,6 +333,21 @@ class PlantaLDF:
 
     def contorno_laje(self, laje: LajeLDF) -> list[tuple[float, float]]:
         return [self.nos[v.no] for v in laje.vertices]
+
+
+def inercia_trecho(texto: str) -> dict | None:
+    """D-1622: «INE a b c d e [INF f] [CPT]» do trecho de viga (rodada EST-D1621-INE no TQS V26.8.42, 10/12/2026, pela
+    `Beam.GetSegmentBeamInertia(ino)` do tqs-3.0.23): a = mesa colaborante máxima (cm, `maxEffectiveFlange`), b = divisor
+    à torção (`torsionalMomentDivider`), c = divisor à flexão (`inertiaMomentDivider`, 0 = o dos critérios), d = mesa
+    colaborante 1 sim / 2 não (`effectiveFlange`), e = divisor à torção 1 próprio / 2 dos critérios
+    (`torsionalMomentMode`); «INF f» = mesa fixa (cm, `fixedEffectiveFlange`, só se ≠ 0); «CPT» = adaptação plástica à
+    torção. Trecho com a inércia geral não escreve nada (None). Os números ficam em cm, como no TQS."""
+    m = re.search(rf"(?<!\S)INE((?:\s+{NUMERO}){{5}})(?:\s+INF\s+({NUMERO}))?(\s+CPT(?!\S))?", texto)
+    if not m:
+        return None
+    a, b, c, d, e = (float(x) for x in m.group(1).split())
+    return {"mesa": int(d) == 1, "mesa_max": a, "mesa_fixa": float(m.group(2) or 0.0),
+            "torcao_propria": int(e) == 1, "divisor_torcao": b, "divisor_flexao": c, "cpt": bool(m.group(3))}
 
 
 def _sem_comentario(linha: str) -> str:
@@ -368,6 +407,8 @@ class _Leitor:
         self.tabela = tabela
         self.p = PlantaLDF()
         self.por_nome = {}
+        self._ultimo_pilar = None
+        self._laminas_faltam = 0
 
     def no(self, n, numero):
         if numero not in self.p.nos:
@@ -388,9 +429,18 @@ class _Leitor:
             tokens[0] = colado.group(1)
         if tokens[0] == "CAPITEL":
             self.p.capiteis.append(_pares(linha))
+            hc = re.search(r"\bHC\s+([-+\d.]+)", linha)
+            self.p.capiteis_h.append(float(hc.group(1)) * CM if hc else None)
             return
         if tokens[0] == "BURACO":
             pts = _pares(linha.split("NVD")[0])   # T.10f: o «NVD n» não é vértice
+            if not pts:
+                # D-2051 (OBRA-7, «Buracos ficticios - laje dentro de laje»: «BURACO 5; 54; 55; 6; 5; NVD -1»): o
+                # buraco pelos números dos nós da geometria, não por coordenadas. Era descartado (leitura tolerante) e a
+                # laje cobria o poço do núcleo do P13
+                nums = re.findall(r"(?<![\d.])(\d+)\s*;", linha.split("NVD")[0])
+                if nums and all(int(k) in self.p.nos for k in nums):
+                    pts = [self.p.nos[int(k)] for k in nums]
             if len(pts) > 3 and math.dist(pts[0], pts[-1]) < 1e-9:
                 pts = pts[:-1]
             if len(pts) < 3:
@@ -423,6 +473,15 @@ class _Leitor:
         fic = re.match(rf"\s*FIC((?:\s+{NUMERO}){{2}})(?=\s)", texto)
         if fic:
             texto = texto[fic.end():]
+        inclinada = []
+        pos = re.match(r"\s*(P[A-Z]{3})(?=\s)", texto)      # D-1671: «PSUP» antes do primeiro apoio
+        if pos:
+            inclinada.append(pos.group(1))
+            texto = texto[pos.end():]
+        pla = re.search(r"\s+PLA\s+(\d+)\s+(\d+)\s*$", texto)  # D-1671: «PLA a b» no fim
+        if pla:
+            inclinada += [pla.group(1), pla.group(2)]
+            texto = texto[:pla.start()]
         for m in _APOIO_VIGA.finditer(texto):
             suf = m.group(2)
             tipo = "N" if suf in ("N", "B") else next((k for k in ("RV", "AV", "CV", "RP", "PF") if suf.startswith(k)), "P")
@@ -436,7 +495,8 @@ class _Leitor:
                                     vinculo=grupos[0] if grupos else (), vinculos=grupos))
         if _APOIO_VIGA.sub("", texto).strip() or len(apoios) < 2:
             raise ValueError(f"linha {n}: eixo da viga {nome} ilegível: {texto.strip()!r}")
-        self.registrar(n, nome, VigaLDF(nome, titulo, apoios, ficticia=bool(fic)), self.p.vigas)
+        self.registrar(n, nome, VigaLDF(nome, titulo, apoios, ficticia=bool(fic), inclinada=" ".join(inclinada)),
+                       self.p.vigas)
 
     def pilar(self, n, nome, titulo, resto):
         no = self.no(n, int(resto[0]))
@@ -465,6 +525,8 @@ class _Leitor:
                 atual["livre"] = True
             elif t == "ENG":
                 atual["engaste"] = True
+            elif t == "APO":
+                atual["articulado"] = True
             elif t == "DFS":
                 j += 1
                 atual["dfs"] = _num(n, resto[j]) * CM
@@ -492,6 +554,21 @@ class _Leitor:
     # --- DIMENSOES ---
     def dimensoes(self, n, linha):
         nome, texto = (linha.split(None, 1) + [""])[:2]
+        # D-1553: «LAMINAS <pilar> <n>» depois das dimensões do pilar, e as n faixas, uma por linha («x,y; ...;»)
+        if nome == "LAMINAS":
+            numeros = texto.split()
+            if self._ultimo_pilar is None or len(numeros) < 2:
+                raise ValueError(f"linha {n}: LAMINAS sem pilar antes")
+            self._laminas_faltam = int(float(numeros[1]))
+            self._ultimo_pilar.laminas = []
+            return
+        if self._laminas_faltam and re.match(rf"\s*{NUMERO}\s*,", linha):
+            pontos = _pares(linha)
+            if len(pontos) >= 2 and math.dist(pontos[0], pontos[-1]) < 1e-9:
+                pontos = pontos[:-1]
+            self._ultimo_pilar.laminas.append(pontos)
+            self._laminas_faltam -= 1
+            return
         obj = self.por_nome.get(nome)
         if obj is None:
             raise ValueError(f"linha {n}: dimensões de {nome}, que não está na geometria")
@@ -510,6 +587,10 @@ class _Leitor:
             obj.exc_secoes = [_campo(r, "EXC") or 0.0 for _b, _h, r in achados]
             if not obj.secoes:
                 raise ValueError(f"linha {n}: viga {nome} sem seção")
+            # D-1622: o texto de cada trecho vai do «S<i>» ao seguinte; o último, até o fim (onde ficam TOR, FLE, VOL)
+            inicios = [m.start() for m in re.finditer(r"(?<!\S)S\d+\s", texto)]
+            obj.inercia_secoes = [inercia_trecho(texto[a:b]) for a, b in zip(inicios, inicios[1:] + [len(texto)])]
+            texto = re.sub(rf"(?<!\S)INE(?:\s+{NUMERO}){{5}}(?:\s+INF\s+{NUMERO})?(?:\s+CPT(?!\S))?", "", texto)
             obj.torcao = _palavra(n, texto, "TOR")
             # PB.8b (D-1252): «FLE f» ao lado do «TOR t», os divisores da inércia (`BeamInertia.inertiaMomentDivider` e
             # `torsionalMomentDivider` do pacote da V26; hipótese: o LDF grava o divisor como está)
@@ -517,6 +598,7 @@ class _Leitor:
             obj.extras = re.sub(rf"{secao}|(?<!\S)(?:TOR|FLE)\s*{NUMERO}", "", texto).strip()
         elif isinstance(obj, PilarLDF):
             self.dimensoes_pilar(n, obj, texto)
+            self._ultimo_pilar, self._laminas_faltam = obj, 0
         else:
             self.dimensoes_laje(n, obj, texto)
 
@@ -552,6 +634,9 @@ class _Leitor:
         dfs = _palavra(n, texto, "DFS")
         laje.dfs = (dfs or 0.0) * CM
         laje.balanco = "BALANCO" in tokens
+        bel = re.search(rf"(?<!\S)BEL\s*({NUMERO})\s*,\s*({NUMERO})\s*,\s*({NUMERO})", texto)
+        if bel:                           # BE.1 (D-2090): laje sobre base elástica, molas em tf/m por nó da malha
+            laje.base_elastica = tuple(float(x) * self.fator for x in bel.groups())
         if tokens and tokens[0] == "NERV":
             v = {k: _palavra(n, texto, k) for k in ("CAPA", "HN", "ENCH", "LNX", "DNX", "LSX", "LNY", "DNY", "LSY")}
             faltam = [k for k, x in v.items() if x is None]
@@ -561,6 +646,9 @@ class _Leitor:
                                       tuple(v[k] * CM for k in ("LNX", "DNX", "LSX")),
                                       tuple(v[k] * CM for k in ("LNY", "DNY", "LSY")))
             laje.espessura = laje.nervura.capa + laje.nervura.altura
+            iner = re.search(rf"(?<!\S)INER\s*{NUMERO}\s+{NUMERO}\s+({NUMERO})", texto)
+            if iner:
+                laje.nervura = replace(laje.nervura, volume_vazio=float(iner.group(1)) * CM ** 3)
             m = re.search(r"TRELICADA\s+'([^']*)'\s+'([^']*)'((?:\s+-?\d+(?:\.\d*)?)*)", texto)
             if m:
                 laje.nervura = replace(laje.nervura, trelicada=(m.group(1), m.group(2)),

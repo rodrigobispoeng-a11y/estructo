@@ -35,3 +35,25 @@ def test_contrafortes_pelo_modulo_unico():
     seg["section"]["contrafortes"] = dict(project.new_contrafortes(), enabled=True)
     grupos = [f["grupo"] for f in estabilidade.forcas_verticais(seg)]
     assert "concreto_contrafortes" in grupos
+
+
+@pytest.mark.parametrize("nome", ["exigir_muro", "new_key", "new_drainage", "new_reinforcement", "new_foundation_soil",
+                                  "new_foundation", "new_piles", "new_materials", "new_travamento", "BITOLAS",
+                                  "FCK_MIN", "COVER_MIN_FREE", "COVER_MIN_SOIL", "REINFORCEMENT_POSITIONS"])
+def test_construtores_do_trecho_vem_do_muro(nome):
+    """O modelo da cortina usa os construtores e as tabelas do trecho do muro (uma cópia só); o que é da cortina, da
+    planta e da validação do projeto inteiro continua no `project` dela."""
+    from estructo.fundacoes.cortinas.motor import project
+    from estructo.fundacoes.muros.motor import trecho
+    assert getattr(project, nome) is getattr(trecho, nome)
+
+
+def test_trecho_da_cortina_e_o_do_muro_mais_o_bloco_da_cortina():
+    """`new_segment` e `new_criteria` da cortina são os do muro com o bloco `cortina` a mais, nada além disso."""
+    from estructo.fundacoes.cortinas.motor import project
+    from estructo.fundacoes.muros.motor import trecho
+    seg = project.new_segment("T1")
+    assert seg.pop("cortina") == project.new_cortina()
+    crit = seg["criteria"]
+    assert crit.pop("cortina") == project.new_criteria_cortina()
+    assert seg == trecho.new_segment("T1")

@@ -196,7 +196,7 @@ def test_comando_conferir_a_montagem(qtbot, tmp_path):
     cm_.pedir_importacao_tqs = lambda fck: (ler_pasta(pasta), "EDIF", 30.0)
     assert cm_.conferir_montagem_tqs() is False                       # o PC está 5 mm fora
     titulo, linhas, nota = mostrado[-1]
-    assert titulo == "Conferir a montagem no TQS: Origem"
+    assert titulo == "Conferir montagem no TQS: Origem"
     assert ("Resultado", "1 diferenças") in linhas and "Nada foi gravado na pasta do TQS" in nota
     assert len(janela.projeto.edificios) == 1                         # não cria edifício
     ed.pilares[2].x = 4.895
@@ -206,7 +206,7 @@ def test_comando_conferir_a_montagem(qtbot, tmp_path):
 
 
 def test_trazer_do_tqs_sem_procurar_pastas(qtbot, tmp_path):
-    """Enviar ao TQS grava a pasta da ida; o script do TQS grava nela o tqs_edificio.json; «Trazer do TQS» acha tudo
+    """Enviar ao TQS grava a pasta da ida; o script do TQS grava nela o tqs_edificio.json; «Trazer resultados» acha tudo
     sozinho, confere a montagem e abre a comparação na pasta do edifício montado."""
     import json
     from estructo.modelo import Obra, Projeto

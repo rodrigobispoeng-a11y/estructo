@@ -62,7 +62,7 @@ Bloco do perfil: 43 vetores × npts doubles, VETOR A VETOR (todos os x, depois t
 | 3/4, 5/6, 7/8, 9/10, 11/12 | (mínimo, máximo) de M/b na faixa da RPU, tf·m/m, nas barras de laje da grelha ELU (b = largura da seção da barra): ato (PP), QP, frequente, rara e HIPERESTÁTICO de protensão | conferido na grelha FOR000nM (VI.10d5c, D-1511): PP mediana 0,006–0,012 tf·m/m; hiper 0,011–0,054 onde a grelha é da mesma rodada |
 | 28–32 | cópia dos 5 diagramas (antes da edição?) | hipótese |
 | 13, 34 | Mcab por metro com P∞ e com P0, tf·m/m: P·(e + k)/b, k = núcleo do lado OPOSTO ao cabo (e > 0: I/(A·(h − yc)); e ≤ 0: −I/(A·yc)), seção T pela mesa (39) e nervuras (38); sinal oposto ao `mcab_do_cabo` do Estructo | conferido, 8328/8328 valores a 0,2 % (`rpu_dat.mcab_por_metro`, D-1512) |
-| 14–19 | tensões (3 pares topo/fundo) | hipótese |
+| 14–19 | tensões, kgf/cm², tração +, pares (INFERIOR, superior): 14/15 ato (γp·P0), 16/17 QP, 18/19 frequente (P∞) | conferido na OBRA-4 (soma = −2P/A, mesmo momento externo nas duas fibras; D-1518) |
 | 22–25 | armadura passiva por face | hipótese |
 | demais | zeros ou não decifrados | — |
 

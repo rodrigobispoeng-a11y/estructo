@@ -68,6 +68,7 @@ CATEGORIAS = {
     "AlinhamentoAlvenaria": ("alinhamentos de alvenaria", "alinhamento de alvenaria", "o"),
     "ImpactoPilar": ("impactos em pilar", "impacto em pilar", "o"),
     "CargaReservatorio": ("reservatórios", "reservatório", "o"),
+    "CargaEmpuxo": ("cargas de empuxo", "carga de empuxo", "a"),
     "armadura_viga": ("vigas", "viga", "a"), "armadura_pilar": ("pilares", "pilar", "o"),
     "armadura_laje": ("lajes", "laje", "a"), "armadura_fundacao": ("fundações", "fundação", "a"),
     "armadura_muro": ("muros", "muro", "o"), "puncao": ("armaduras de punção", "armadura de punção", "a"),
@@ -111,6 +112,17 @@ class Folha:
     # EO.2 (07/12/2026, OBRA-3): a planta de fôrmas que só cabe na escala da vista usando o pé da folha ocupa a faixa
     # reservada aos detalhes típicos (como na entrega real: planta na altura toda, detalhes típicos ao lado dela)
     planta_no_pe: bool = False
+    # 10/12/2026 (Eng. Rodrigo, OBRA-7 002/003): obra em blocos sobre estacas sai com duas plantas de locação; a folha
+    # da planta de locação das estacas tem "estacas" (`desenho.locacao_estacas`); "" = a planta de fôrmas do pavimento
+    locacao: str = ""
+    # SF.1 (Eng. Rodrigo, 19/12/2026: «modificações salvas, seja nas fôrmas ou armaduras, resultem em um status da
+    # prancha como desatualizado»): o que mudou no modelo ou nos detalhes depois que os desenhos da folha foram montados
+    # ou atualizados, [natureza, tipo, nome], em qualquer status da emissão. Vazio = em dia. Não é a revisão da emissão
+    # (`alteracoes`, só na folha emitida): sai ao atualizar a folha (`marcar_em_dia`), não ao emitir uma revisão
+    desatualizada: list = field(default_factory=list)
+    # CB.1 (19/12/2026, pedido do Eng. Rodrigo): os campos do carimbo preenchidos ou mudados à mão nesta folha
+    # (chave de `carimbo.CAMPOS_EDITAVEIS` → texto); o que não está aqui sai automático dos dados do projeto
+    carimbo_manual: dict = field(default_factory=dict)
 
     @property
     def liberada(self) -> bool:
@@ -242,6 +254,31 @@ def registrar_alteracao(f: Folha, natureza: str, tipo: str, nome: str) -> bool:
     return True
 
 
+def marcar_desatualizada(f: Folha, natureza: str, tipo: str, nome: str) -> bool:
+    """SF.1: a folha (gerada, emitida ou não) cujo desenho ficou para trás guarda o que mudou, sem repetir. Devolve se
+    a marca é nova (a folha estava em dia)."""
+    nova = not f.desatualizada
+    item = [natureza, tipo, nome]
+    if item not in f.desatualizada:
+        f.desatualizada.append(item)
+    return nova
+
+
+def marcar_em_dia(f: Folha) -> bool:
+    """SF.1: os desenhos da folha foram refeitos do modelo de agora. Devolve se havia marca."""
+    havia = bool(f.desatualizada)
+    f.desatualizada = []
+    return havia
+
+
+ROTULO_DESATUALIZADA = "Desatualizada"     # SF.1: na lista de emissão, na árvore e na aba da folha
+
+
+def descricao_desatualizada(f: Folha) -> str:
+    """SF.1: «Alterada a fôrma das vigas V101 e V102» etc., na mesma frase da descrição das revisões."""
+    return descricao_das_alteracoes(f.desatualizada) if f.desatualizada else ""
+
+
 def trocar_fase(f: Folha, fase: str) -> bool:
     """A fase da folha (pedido do Eng. Rodrigo, 25/11/2026). Passar para «Liberado para obra» entra como revisão: a
     folha emitida passa a «Atualizar» com «Liberado para obra» na descrição (a que nunca saiu leva a liberação na
@@ -336,6 +373,7 @@ TITULOS_ESCRITORIO = {
     "Escadas e reservatórios": "Det. armadura das escadas", "Perspectivas": "Perspectivas da estrutura",
     "Armação de lajes protendidas": "Det. armadura das lajes protendidas", "Cortes": "Cortes do edifício",
     "Armação de vigas protendidas": "Det. armadura das vigas protendidas",
+    "Locação das estacas": "Planta de locação das estacas",      # 10/12/2026: o título da folha das estacas
 }
 
 
@@ -373,6 +411,9 @@ def chave_da_sequencia(folha: Folha, pavimentos) -> tuple:
     pav = next((p for p in pavimentos if p.id == folha.pavimento_id), None)
     if folha.conteudo == "Formas" and pav is not None and getattr(pav, "tipo", "") == TIPO_FUNDACAO:
         grupo = GRUPOS_SEQUENCIA["Locação"]
+        if getattr(folha, "locacao", ""):
+            # 10/12/2026 (OBRA-7 002 e 003): a locação das estacas antes da dos blocos e pilares
+            return (grupo, 0.0, -1)
     if grupo is not None:
         return (grupo, 0.0, 0)
     cota = float(pav.cota) if pav is not None else float("inf")

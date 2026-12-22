@@ -60,6 +60,24 @@ def _arr(a):
     return vtk_to_numpy(a)
 
 
+def _na_placa(cores):
+    """VE.21: as cores como o VTK as entrega à placa (RGBA em bytes, pela conversão do próprio VTK com
+    `SetColorModeToDirectScalars`): cores em float e em bytes comparadas pelo que é desenhado."""
+    from vtkmodules.util.numpy_support import numpy_to_vtk, vtk_to_numpy
+    from vtkmodules.vtkCommonDataModel import vtkPolyData
+    from vtkmodules.vtkRenderingCore import vtkPolyDataMapper
+    a = np.asarray(cores)
+    arr = cores if not isinstance(cores, np.ndarray) and hasattr(cores, "GetNumberOfTuples") else numpy_to_vtk(
+        np.ascontiguousarray(a, dtype=a.dtype if a.dtype == np.uint8 else np.float64).reshape(-1, 3), deep=True)
+    pd = vtkPolyData()
+    pd.GetPointData().SetScalars(arr)
+    m = vtkPolyDataMapper()
+    m.SetInputData(pd)
+    m.SetColorModeToDirectScalars()
+    m.ScalarVisibilityOn()
+    return vtk_to_numpy(m.MapScalars(1.0)).copy()
+
+
 def _poly(atores, nome):
     return atores[nome][0].GetMapper().GetInput()
 
@@ -94,7 +112,9 @@ def test_atores_iguais_a_montagem_pelos_pontos(grelha, grandeza):
         assert _arr(poly.GetPoints().GetData()).tolist() == np.array(pts, dtype=np.float32).tolist()
         pd = poly.GetPointData()
         assert _arr(pd.GetArray("valor")).tolist() == vals
-        assert _arr(pd.GetArray("faixa")).tolist() == [list(x) for x in cores]
+        # VE.21: as cores vão em bytes; o oráculo (`cor_tqs`) e elas comparados como o VTK os desenha
+        assert _arr(pd.GetArray("faixa")).dtype == np.uint8
+        assert np.array_equal(_na_placa(pd.GetArray("faixa")), _na_placa(np.array(cores, dtype=np.float64)))
         # hachuras: base e topo de cada linha em float32; a cor da ponta, escurecida, nas duas pontas
         h = _poly(atores, "hachura")
         hp = _arr(h.GetPoints().GetData())

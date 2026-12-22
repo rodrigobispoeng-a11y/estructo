@@ -125,6 +125,15 @@ class CamadaIFC:
 
     def escolher(self, x: int, y: int):
         """(id do modelo, índice da malha, ponto) do elemento de IFC visível sob o pixel; None no vazio."""
+        achado = self._escolher(x, y)
+        return achado[:3] if achado is not None else None
+
+    def face(self, x: int, y: int):
+        """(ponto, normal) da face de IFC visível sob o pixel (plano de corte pela face); None no vazio."""
+        achado = self._escolher(x, y)
+        return achado[2:] if achado is not None else None
+
+    def _escolher(self, x: int, y: int):
         from vtkmodules.vtkRenderingCore import vtkCellPicker
         visiveis = {mid: f for mid, (f, _a) in self.atores.items() if f.GetVisibility()}
         if not visiveis:
@@ -149,7 +158,7 @@ class CamadaIFC:
         celula = picker.GetCellId()
         if celula >= len(self.celulas[mid]):
             return None
-        return mid, int(self.celulas[mid][celula]), tuple(picker.GetPickPosition())
+        return mid, int(self.celulas[mid][celula]), tuple(picker.GetPickPosition()), tuple(picker.GetPickNormal())
 
     def malha(self, escolha):
         return self.malhas[escolha[0]][escolha[1]] if escolha and escolha[0] in self.malhas else None

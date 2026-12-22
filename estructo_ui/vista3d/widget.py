@@ -31,6 +31,8 @@ from estructo.estilo3d import EstiloVisualizacao
 from estructo.desenho import marcacao_tela as mt
 from estructo.modelo.anotacoes import COR_MARCACAO, Marcacao
 from estructo_ui.tema import CORES
+from estructo_ui.vista3d.planos_de_corte import (COR_BORDA_PLANO, COR_PLANO, OPACIDADE_PLANO, TITULO_PLANOS,
+                                                 PlanosDeCorte)
 from estructo_ui.vista3d.renderer_vtk import RendererVTK
 
 # PLA-44 (09/11/2026): Topo, Frente, Trás, Esquerda e Direita saíram da barra; o eixo de orientação no canto já
@@ -45,12 +47,6 @@ COR_AREA_JANELA = (0.12, 0.53, 0.90)
 COR_AREA_CRUZAMENTO = (0.26, 0.63, 0.28)
 OPACIDADE_AREA = 0.12
 TOLERANCIA_CLIQUE = 4                 # px: soltar mais longe que isso é arrastar (órbita), não clique
-COR_PLANO = (1.0, 0.86, 0.45)          # plano de corte em edição: âmbar transparente (pedido de 10/11/2026)
-OPACIDADE_PLANO = 0.25
-COR_BORDA_PLANO = (0.95, 0.72, 0.05)
-COR_CONTORNO_PLANO = (0.45, 0.45, 0.48)  # plano concluído: só o contorno fino
-COR_ICONE_ESCOLHIDO = (1.0, 0.85, 0.30)
-RAIO_ICONE_PLANO_PX = 14
 COR_MEDICAO = (0xEC / 255, 0.0, 0xB6 / 255)   # magenta da paleta (pedido de 10/11/2026)
 RAIO_MARCADOR_PX = 12                          # J.6: raio de clique do marcador da consistência
 RAIO_VERTICE_PX = 10                   # magnetismo da medição nos vértices
@@ -126,7 +122,7 @@ def _dist(a, b) -> float:
     return sum((float(i) - float(j)) ** 2 for i, j in zip(a, b)) ** 0.5
 
 
-class Vista3D(QWidget):
+class Vista3D(PlanosDeCorte, QWidget):
     """Mostra um edifício na `Cena3D` com o `RendererVTK`."""
     cameraMudou = Signal()
     elementoClicado = Signal(str, bool)      # ID do elemento ("" = vazio) e se é Ctrl + clique
@@ -232,6 +228,14 @@ class Vista3D(QWidget):
         menu_corte = QMenu(self.corte)
         # planos pré-definidos (pedido de 10/11/2026): em Z (horizontal, no topo do pavimento ativo), em X e em Y
         # (verticais, no meio do que aparece) e livre (inclinado, gira pelo manipulador)
+        # 22/12/2026: o plano nasce na face clicada (`planos_de_corte`); concluído, fica só a tesoura nela
+        self._iniciar_planos_de_corte()
+        self.acao_corte_face = menu_corte.addAction("Plano de corte pela face")
+        self.acao_corte_face.setObjectName("vista3d_corte_face")
+        self.acao_corte_face.setToolTip("Clique numa face: o plano nasce nela, paralelo a X, Y ou Z quando a face está "
+                                        "perto do eixo. Arraste para a frente ou para trás; a tesoura acende de novo")
+        self.acao_corte_face.setCheckable(True)
+        self.acao_corte_face.toggled.connect(self.definir_corte_pela_face)
         self.planos: dict[str, object] = {}
         for direcao, rotulo, dica in (
                 ("Z", "Plano de corte em Z", "Corte horizontal no topo do pavimento ativo (arraste o plano para mover)"),
@@ -245,20 +249,19 @@ class Vista3D(QWidget):
             acao.toggled.connect(lambda ligado, d=direcao: self.definir_plano_corte(ligado, d))
             self.planos[direcao] = acao
         self.plano_corte = self.planos["Z"]
-        # pedido de 10/11/2026 (01h39): o plano em edição é transparente; Concluir (ou Enter) deixa só o contorno e o
-        # ícone no centro; o ícone escolhido sai com Delete
+        # o plano aceso é transparente; Concluir (Enter ou Esc) deixa só a tesoura (22/12/2026; antes, o contorno)
         self.concluir_plano_acao = menu_corte.addAction("Concluir plano (Enter)")
         self.concluir_plano_acao.setObjectName("vista3d_concluir_plano")
         self.concluir_plano_acao.triggered.connect(self.concluir_plano)
         self.concluir_plano_acao.setEnabled(False)
-        self.excluir_plano_acao = menu_corte.addAction("Excluir plano (Delete no ícone)")
+        self.inverter_plano_acao = menu_corte.addAction("Inverter plano")
+        self.inverter_plano_acao.setObjectName("vista3d_inverter_plano")
+        self.inverter_plano_acao.triggered.connect(self.inverter_plano)
+        self.inverter_plano_acao.setEnabled(False)
+        self.excluir_plano_acao = menu_corte.addAction("Apagar plano (Delete)")
         self.excluir_plano_acao.setObjectName("vista3d_excluir_plano")
         self.excluir_plano_acao.triggered.connect(self.excluir_plano)
         self.excluir_plano_acao.setEnabled(False)
-        self.plano_concluido = False
-        self.icone_plano_escolhido = False
-        self.contorno_plano: list[tuple[float, float, float]] = []
-        self._atores_plano: list = []
         from PySide6.QtGui import QKeySequence, QShortcut
         for tecla in (Qt.Key.Key_Return, Qt.Key.Key_Enter):    # Enter conclui o plano em edição
             atalho = QShortcut(QKeySequence(tecla), self)
@@ -302,6 +305,13 @@ class Vista3D(QWidget):
         self.atalho_esc_volumetria.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.atalho_esc_volumetria.activated.connect(self.encerrar_volumetria)
         self.atalho_esc_volumetria.setEnabled(False)
+        self.atalho_esc_plano = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
+        self.atalho_esc_plano.activated.connect(self._esc_do_plano)
+        self.atalho_apagar_plano = QShortcut(QKeySequence(Qt.Key.Key_Delete), self)
+        self.atalho_apagar_plano.activated.connect(self.excluir_plano)
+        for atalho in (self.atalho_esc_plano, self.atalho_apagar_plano):
+            atalho.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            atalho.setEnabled(False)
         self.caixa_corte = menu_corte.addAction("Caixa de corte")
         self.caixa_corte.setToolTip("Caixa em volta do que aparece (arraste as faces para recortar)")
         self.caixa_corte.setObjectName("vista3d_caixa_corte")
@@ -426,6 +436,7 @@ class Vista3D(QWidget):
                                          projecao=self.ortogonal.setChecked, enquadrar=self._enquadrar_pelo_cubo,
                                          depois=self._depois_do_cubo, widget=self.interator or self)
         self._montar_barra_flutuante()
+        self._montar_barra_plano()
         if self.interator is not None:
             self._configurar_interacao()
             self.interator.Initialize()
@@ -437,7 +448,7 @@ class Vista3D(QWidget):
     GRUPOS_VISTA = (("vista", "vistas", "Vista: modo de exibição, modelo de vista, projeção, enquadrar e janela própria"),
                     ("visibilidade", "visibilidade", "Visibilidade: ocultar, isolar, mostrar tudo, transparência, cor "
                                                      "e estilos de visualização"),
-                    ("corte", "plano_corte", "Corte: planos em Z, X, Y e livre, caixa de corte e corte da planta"),
+                    ("corte", "plano_corte", "Corte: plano pela face, planos em Z, X, Y e livre, caixa de corte e corte da planta"),
                     ("medir", "medir", "Medir: distância, ponto único, ângulo e inclinação (Esc conclui)"))
     MARGEM_BARRA_FLUTUANTE = 14       # px da borda de baixo da área de desenho
     ATRASO_EXPANDIR_MS = 150          # J.24: o mouse que só passa pela barra não a abre
@@ -681,6 +692,7 @@ class Vista3D(QWidget):
     def resizeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
         super().resizeEvent(evento)
         self._posicionar_barra_flutuante()
+        self._posicionar_barra_plano()
 
     # --- interação -----------------------------------------------------------------------------
     modo_esquerdo = "rotacionar"            # janela tipo Trimble: «rotacionar» (Ctrl+U) ou «panorama» (Ctrl+I)
@@ -762,6 +774,8 @@ class Vista3D(QWidget):
                 self.confirmar_texto_marcacao()
             if self.pegar_marcacao(*self._apertou_em):   # 04/12/2026: arrasto da marcação escolhida (ou do grip)
                 return
+            if self.pegar_plano(*self._apertou_em):      # 22/12/2026: a tesoura ou o plano aceso
+                return
             if (self.modo_esquerdo in MODOS_NAVEGACAO and self.modo_marcacao is None and self.modo_medicao is None
                     and not (interator.GetControlKey() or interator.GetShiftKey())):
                 self._nav_inicio = self._nav_ultimo = tuple(self._apertou_em)   # 28/11/2026: andar no edifício
@@ -786,6 +800,10 @@ class Vista3D(QWidget):
             if self._edicao_marcacao is not None:
                 self._apertou_em = None
                 self.soltar_marcacao(*interator.GetEventPosition())
+                return
+            if self._puxando is not None:
+                self._apertou_em = None
+                self.soltar_plano()
                 return
             if self._nav_inicio is not None:
                 inicio, self._nav_inicio, self._apertou_em = self._nav_inicio, None, None
@@ -828,6 +846,8 @@ class Vista3D(QWidget):
             if self._edicao_marcacao is not None:
                 self.arrastar_marcacao(*interator.GetEventPosition())
                 return
+            if self.puxar_plano(*interator.GetEventPosition()):
+                return
             if self.modo_marcacao is not None:
                 if self._traco:
                     self.continuar_marcacao(*interator.GetEventPosition())
@@ -844,7 +864,9 @@ class Vista3D(QWidget):
                 return
             if estilo.GetState() != 1 or self.rotacao_livre:              # VTKIS_ROTATE
                 estilo.OnMouseMove()
-                if self.modo_medicao is not None and estilo.GetState() == 0:     # J.21: prévia da captura
+                if self.corte_pela_face and estilo.GetState() == 0:              # a tesoura na face sob o ponteiro
+                    self._pedir_previa_plano(*interator.GetEventPosition())
+                elif self.modo_medicao is not None and estilo.GetState() == 0:     # J.21: prévia da captura
                     self.previa_de_medicao(*interator.GetEventPosition())
                 elif self.modo_volumetria is not None and estilo.GetState() == 0:   # N.2b: prévia do sólido
                     self.previa_de_volumetria(*interator.GetEventPosition())
@@ -1113,6 +1135,7 @@ class Vista3D(QWidget):
             self.interator.Render()
 
     escolha_ifc = None            # janela 3D com IFC: (x, y) → (modelo, malha, ponto) ou None
+    face_ifc = None               # janela 3D com IFC: (x, y) → (ponto, normal) da face, ou None
     aplicar_escolha_ifc = None    # janela 3D com IFC: seleciona (ou limpa, com None) o elemento de IFC
 
     # --- seleção, ocultar, isolar, transparência (I.4) ------------------------------------------
@@ -1127,13 +1150,17 @@ class Vista3D(QWidget):
         if self.modo_volumetria is not None and self._volumetria_continua():   # N.2b: ponto do sólido
             self._clique_de_volumetria(x, y)
             return ""
+        if self.corte_pela_face:                       # 22/12/2026: o plano nasce na face clicada
+            self.criar_plano_na_face(x, y)
+            return ""
         if self._pontos_caixa is not None:             # caixa de corte livre: canto da caixa
             self._clique_de_caixa(x, y)
             return ""
         if self.escolher_marcacao_no_pixel(x, y):      # 04/12/2026: a marcação sob o clique fica escolhida
             return ""
-        if self._icone_no_pixel(x, y):                  # ícone do plano concluído: escolhe o plano (Delete apaga)
-            self.escolher_icone_plano(True)
+        tesoura = self.tesoura_no_pixel(x, y)          # a tesoura acende o plano dela
+        if tesoura is not None:
+            self.acender_plano(tesoura if tesoura != self.plano_aceso else None)
             return ""
         self.escolher_icone_plano(False)
         marcador = self.marcador_no_pixel(x, y)        # J.6: o marcador da consistência escolhe o elemento dele
@@ -1246,10 +1273,8 @@ class Vista3D(QWidget):
     def _caixa_mostrada(self):
         return self.cena.caixa(self.cena.mostrados())
 
-    def plano_ligado(self) -> str | None:
-        return next((d for d, a in self.planos.items() if a.isChecked()), None)
-
     def _desmarcar_planos(self, exceto: str | None = None) -> None:
+        self.limpar_planos()
         for d, acao in self.planos.items():
             if d != exceto:
                 acao.blockSignals(True)
@@ -1263,9 +1288,8 @@ class Vista3D(QWidget):
         só andam na própria direção; o livre também gira pelo manipulador."""
         self._tirar_manipulador()
         if not ligado:
-            if self.plano_ligado() is None:
-                self.cena.cortar(None)
-                self.desenhar()
+            if not any(a.isChecked() for a in self.planos.values()):
+                self.definir_planos([])
             return
         self._desmarcar_planos(exceto=direcao)
         self.caixa_corte.blockSignals(True)
@@ -1283,10 +1307,7 @@ class Vista3D(QWidget):
         else:
             r = 1 / math.sqrt(3)
             centro, normal = meio, {"X": (-1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0), "Livre": (r, r, -r)}[direcao]
-        self.cena.cortar(PlanoCorte(centro, normal))
-        if self.interator is not None:
-            self._manipular_plano(caixa, direcao)
-        self.desenhar()
+        self.definir_planos([PlanoCorte(centro, normal)], 0)
 
     def _topo_do_pavimento_ativo(self) -> float | None:
         """Logo acima (1 cm) do topo das vigas e lajes do pavimento ativo, na primeira ocorrência: o corte mostra a
@@ -1435,7 +1456,10 @@ class Vista3D(QWidget):
         if self._manipulador is not None:
             self._manipulador.Off()
             self._manipulador = None
-        self._tirar_contorno_plano()
+        self.plano_aceso = None
+        self.concluir_plano_acao.setEnabled(False)
+        self.inverter_plano_acao.setEnabled(False)
+        self._desenhar_planos()
 
     # --- estado da vista (Vistas salvas, 28/11/2026) --------------------------------------------------------------
     def estado_3d(self, ifc_ocultos=()) -> dict:
@@ -1476,8 +1500,6 @@ class Vista3D(QWidget):
         cena._avisar_visibilidade()
         # corte: tudo desligado e o guardado ligado sem disparar os botões (que criariam um corte padrão)
         self._tirar_manipulador()
-        self.plano_concluido = False
-        self.contorno_plano = []
         self._desmarcar_planos()
         self.caixa_corte.blockSignals(True)
         self.caixa_corte.setChecked(False)
@@ -1491,11 +1513,13 @@ class Vista3D(QWidget):
             acao.blockSignals(True)
             acao.setChecked(True)
             acao.blockSignals(False)
-            self.concluir_plano()
+            self.definir_planos([corte])
         elif tipo == "caixa":
             self.caixa_corte.blockSignals(True)
             self.caixa_corte.setChecked(True)
             self.caixa_corte.blockSignals(False)
+        elif isinstance(corte, RegiaoCorte) and corte.titulo == TITULO_PLANOS:
+            self.definir_planos(corte.planos())
         elif isinstance(corte, RegiaoCorte):
             self.corte_planta.blockSignals(True)
             self.corte_planta.setEnabled(True)
@@ -1805,6 +1829,8 @@ class Vista3D(QWidget):
     def definir_modo_medicao(self, modo: str | None) -> None:
         if modo is not None:
             self.encerrar_volumetria()            # N.2b: um modo de cada vez (e um só atalho de Esc ligado)
+            if self.corte_pela_face:
+                self.definir_corte_pela_face(False)
             if self.modo_marcacao is not None:
                 self.definir_modo_marcacao(None)
             self.selecionar_marcacao(None)        # 04/12/2026: o Esc passa a ser da medição
@@ -2182,134 +2208,8 @@ class Vista3D(QWidget):
         perto = [x for x in perto if x[0] <= RAIO_MARCADOR_PX]
         return self.marcadores[min(perto)[1]][0] if perto else None
 
-    # --- plano concluído: contorno e ícone (pedido de 10/11/2026 01h39) ------------------------
-    def _tirar_contorno_plano(self) -> None:
-        for ator in self._atores_plano:
-            self.renderer.ren.RemoveActor(ator)
-        self._atores_plano = []
-        self.plano_concluido = False
-        self.icone_plano_escolhido = False
-        self.contorno_plano = []
-        if hasattr(self, "concluir_plano_acao"):
-            self.concluir_plano_acao.setEnabled(self.plano_ligado() is not None)
-            self.excluir_plano_acao.setEnabled(self.plano_ligado() is not None)
-
-    def concluir_plano(self) -> bool:
-        """Fim da edição do plano: some o plano transparente e o manipulador; ficam o contorno fino e o ícone no
-        centro. O corte continua."""
-        from estructo.cena3d import PlanoCorte as _Plano
-        from estructo.geometria.secao_corte import poligono_do_plano_na_caixa
-        corte = self.cena.corte
-        if isinstance(corte, CaixaCorte) and self._manipulador is not None:
-            # caixa concluída, como no Trimble: some o manipulador amarelo; ficam as arestas finas da caixa
-            self._manipulador.Off()
-            self._manipulador = None
-            self.concluir_plano_acao.setEnabled(False)
-            self.desenhar()
-            return True
-        if not isinstance(corte, _Plano) or self.plano_concluido:
-            return False
-        caixa = self._caixa_mostrada()
-        if caixa is None:
-            return False
-        if self._manipulador is not None:
-            self._manipulador.Off()
-            self._manipulador = None
-        folga = 0.05 * max(caixa[3] - caixa[0], caixa[4] - caixa[1], caixa[5] - caixa[2], 1.0)
-        caixa = (caixa[0] - folga, caixa[1] - folga, caixa[2] - folga, caixa[3] + folga, caixa[4] + folga,
-                 caixa[5] + folga)
-        self.contorno_plano = poligono_do_plano_na_caixa(corte.ponto, corte.normal, caixa)
-        self.plano_concluido = True
-        self.icone_plano_escolhido = False
-        self.concluir_plano_acao.setEnabled(False)
-        self._desenhar_contorno_plano()
-        self.desenhar()
-        return True
-
-    def _refazer_contorno_plano(self) -> None:
-        """O contorno do plano concluído acompanha a caixa do que aparece (recarregar, ocultar, modo)."""
-        if self.plano_concluido:
-            self.plano_concluido = False
-            self.concluir_plano()
-
-    def centro_do_icone_plano(self) -> tuple[float, float, float] | None:
-        return tuple(self.cena.corte.ponto) if self.plano_concluido and self.cena.corte is not None else None
-
-    def _desenhar_contorno_plano(self) -> None:
-        from vtkmodules.vtkCommonCore import vtkPoints
-        from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData, vtkPolyLine
-        from vtkmodules.vtkRenderingCore import vtkActor, vtkBillboardTextActor3D, vtkPolyDataMapper
-        for ator in self._atores_plano:
-            self.renderer.ren.RemoveActor(ator)
-        self._atores_plano = []
-        if self.contorno_plano:
-            pts = vtkPoints()
-            for q in self.contorno_plano:
-                pts.InsertNextPoint(*q)
-            linha = vtkPolyLine()
-            n = len(self.contorno_plano)
-            linha.GetPointIds().SetNumberOfIds(n + 1)
-            for i in range(n + 1):
-                linha.GetPointIds().SetId(i, i % n)
-            celulas = vtkCellArray()
-            celulas.InsertNextCell(linha)
-            poly = vtkPolyData()
-            poly.SetPoints(pts)
-            poly.SetLines(celulas)
-            m = vtkPolyDataMapper()
-            m.SetInputData(poly)
-            contorno = vtkActor()
-            contorno.SetMapper(m)
-            contorno.PickableOff()
-            pr = contorno.GetProperty()
-            pr.LightingOff()
-            pr.SetColor(*COR_CONTORNO_PLANO)
-            pr.SetLineWidth(1.0)
-            self.renderer.ren.AddActor(contorno)
-            self._atores_plano.append(contorno)
-        icone = vtkBillboardTextActor3D()
-        # o ícone do plano (a fonte do VTK não tem a tesoura); escolhido: outro texto e moldura, não só a cor (revisão)
-        icone.SetInput(" Corte · Delete apaga " if self.icone_plano_escolhido else " Corte ")
-        icone.SetPosition(*self.centro_do_icone_plano())
-        icone.PickableOff()
-        tp = icone.GetTextProperty()
-        tp.SetFontSize(13)
-        tp.BoldOn()
-        tp.SetJustificationToCentered()
-        tp.SetVerticalJustificationToCentered()
-        tp.SetColor(0.25, 0.25, 0.28)
-        tp.SetBackgroundColor(*(COR_ICONE_ESCOLHIDO if self.icone_plano_escolhido else (1.0, 1.0, 1.0)))
-        tp.SetBackgroundOpacity(1.0)
-        tp.SetFrame(True)
-        tp.SetFrameColor(0.55, 0.55, 0.58)
-        self.renderer.ren.AddActor(icone)
-        self._atores_plano.append(icone)
-
-    def _icone_no_pixel(self, x: int, y: int) -> bool:
-        centro = self.centro_do_icone_plano()
-        if centro is None:
-            return False
-        ren = self.renderer.ren
-        ren.SetWorldPoint(*centro, 1.0)
-        ren.WorldToDisplay()
-        dx, dy, _ = ren.GetDisplayPoint()
-        return math.hypot(dx - x, dy - y) <= RAIO_ICONE_PLANO_PX
-
-    def escolher_icone_plano(self, escolhido: bool = True) -> None:
-        if self.plano_concluido and escolhido != self.icone_plano_escolhido:
-            self.icone_plano_escolhido = escolhido
-            self._desenhar_contorno_plano()
-            self.desenhar()
-
-    def excluir_plano(self) -> bool:
-        """Delete com o ícone do plano escolhido (ou Corte › Excluir plano): o corte sai e o modelo volta inteiro."""
-        direcao = self.plano_ligado()
-        if direcao is None:
-            return False
-        self.planos[direcao].setChecked(False)          # definir_plano_corte(False) tira o corte e o contorno
-        return True
-
-    def _manipular_plano(self, caixa, direcao: str = "Livre") -> None:
+    def _manipular_plano(self, caixa) -> None:
+        """O «Plano de corte livre» anda e gira pelo manipulador do VTK."""
         from vtkmodules.vtkInteractionWidgets import vtkImplicitPlaneRepresentation, vtkImplicitPlaneWidget2
         rep = vtkImplicitPlaneRepresentation()
         rep.SetPlaceFactor(1.1)
@@ -2324,21 +2224,18 @@ class Vista3D(QWidget):
             prop.SetColor(*COR_PLANO)
             prop.SetOpacity(opac)
         rep.SetEdgeColor(*COR_BORDA_PLANO)
-        if direcao in ("X", "Y", "Z"):              # pré-definido: a normal fica travada no eixo
-            {"X": rep.SetNormalToXAxis, "Y": rep.SetNormalToYAxis, "Z": rep.SetNormalToZAxis}[direcao](1)
-            rep.SetNormal(*self.cena.corte.normal)
         w = vtkImplicitPlaneWidget2()
         w.SetInteractor(self.interator)
         w.SetRepresentation(rep)
 
         def mudou(_obj, _evento):
-            self.cena.cortar(PlanoCorte(tuple(rep.GetOrigin()), tuple(rep.GetNormal())))
+            self.planos_da_vista = [PlanoCorte(tuple(rep.GetOrigin()), tuple(rep.GetNormal()))]
+            self.cena.cortar(self.planos_da_vista[0])
+            self._desenhar_planos()
             self.desenhar()
         w.AddObserver("InteractionEvent", mudou)
         w.On()
         self._manipulador = w
-        self.concluir_plano_acao.setEnabled(True)
-        self.excluir_plano_acao.setEnabled(True)
 
     @staticmethod
     def _caixa_como_trimble(rep) -> None:
@@ -2415,7 +2312,7 @@ class Vista3D(QWidget):
         if self.medicoes or self._pontos_medicao:      # medições são do modelo mostrado
             self.medicoes, self._pontos_medicao = [], []
             self._desenhar_medicoes()
-        self._refazer_contorno_plano()
+        self._desenhar_planos()
         self.modeloRecarregado.emit()
         self.desenhar()
 
@@ -2514,7 +2411,7 @@ class Vista3D(QWidget):
     def definir_modo(self, modo: str) -> None:
         self.cena.camera = self.renderer.camera()
         self.cena.definir_modo(modo, self.cena.pavimento_ativo)     # a câmera fica onde está
-        self._refazer_contorno_plano()
+        self._desenhar_planos()
         self.desenhar()
 
     def vista_padrao(self, nome: str) -> None:
@@ -2588,6 +2485,7 @@ class Vista3D(QWidget):
         self._rotular_corte()
         if hasattr(self, "atalho_esc_marcacao"):
             self._sincronizar_atalhos_marcacao()
+            self._sincronizar_atalhos_plano()
         if self.fechada:
             return
         if self.escondida():
@@ -2718,7 +2616,7 @@ class Vista3D(QWidget):
         self._vista_apos_carga, self._enquadrar_apos_carga = None, False
         if vista is not None:
             self.vista_padrao(vista)
-        self._refazer_contorno_plano()
+        self._desenhar_planos()
         self.modeloRecarregado.emit()
 
     def _descarregar_quadro(self) -> None:
@@ -2741,7 +2639,8 @@ class Vista3D(QWidget):
     def _rotular_corte(self) -> None:
         """PLA-40: o grupo Corte mostra qual corte está ligado (afundado e com o nome)."""
         plano = self.plano_ligado()
-        ativo = ((f"plano {plano}" if plano != "Livre" else "plano livre") if plano else "caixa" if self.caixa_corte.isChecked()
+        varios = len(self.planos_da_vista)
+        ativo = (f"{varios} planos" if varios > 1 else (f"plano {plano}" if plano != "Livre" else "plano livre") if plano else "caixa" if self.caixa_corte.isChecked()
                  else self.corte_planta.text().removeprefix("Corte da planta").strip() or "planta"
                  if self.corte_planta.isChecked() else "")
         self.corte.setCheckable(bool(ativo))

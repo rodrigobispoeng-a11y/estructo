@@ -30,9 +30,12 @@ function pontoNaPeca(p,x,y,livre){const{o,d}=raio(x,y),v=p.v,ix=p.ix;let melhor=
   const tv=[o[0]-v[a],o[1]-v[a+1],o[2]-v[a+2]],uu=(tv[0]*pv[0]+tv[1]*pv[1]+tv[2]*pv[2])/det;if(uu<0||uu>1)continue;
   const q=[tv[1]*e1[2]-tv[2]*e1[1],tv[2]*e1[0]-tv[0]*e1[2],tv[0]*e1[1]-tv[1]*e1[0]],vv=(d[0]*q[0]+d[1]*q[1]+d[2]*q[2])/det;if(vv<0||uu+vv>1)continue;
   const dist=(e2[0]*q[0]+e2[1]*q[1]+e2[2]*q[2])/det,P=o.map((c,i)=>c+d[i]*dist);
-  if(dist>0&&dist<melhor&&P.every((c,i)=>c>=caixa.lo[i]-1e-6&&c<=caixa.hi[i]+1e-6)){melhor=dist;
+  if(dist>0&&dist<melhor&&guardado(P,1e-6)){melhor=dist;
    const n=[e1[1]*e2[2]-e1[2]*e2[1],e1[2]*e2[0]-e1[0]*e2[2],e1[0]*e2[1]-e1[1]*e2[0]],ln=Math.hypot(...n)||1;N=n.map(c=>c/ln);}}
  if(melhor>=1e18)return null;let P=o.map((c,i)=>c+d[i]*melhor),canto=false;
+ // face de trás vista por um corte: o ponto é o da seção, no plano por onde o raio entrou na parte que fica
+ if(planos.length&&N[0]*d[0]+N[1]*d[1]+N[2]*d[2]>0){let te=0,q=null;planos.forEach(pl=>{const g=-(pl.N[0]*d[0]+pl.N[1]*d[1]+pl.N[2]*d[2]);if(g<1e-9)return;
+   const t=((o[0]-pl.P[0])*pl.N[0]+(o[1]-pl.P[1])*pl.N[1]+(o[2]-pl.P[2])*pl.N[2])/g;if(t>te&&t<=melhor){te=t;q=pl;}});if(q){P=o.map((c,i)=>c+d[i]*te);N=q.N.slice();}}
  if(livre)return{P,N,canto,tipo:"face"};
- let mp=10;for(let i=0;i<v.length;i+=3){const q=projetar([v[i],v[i+1],v[i+2]]);if(!q)continue;const dd=Math.hypot(q[0]-x,q[1]-y);if(dd<mp){mp=dd;P=[v[i],v[i+1],v[i+2]];canto=true;}}
+ let mp=10;for(let i=0;i<v.length;i+=3){if(planos.length&&!guardado([v[i],v[i+1],v[i+2]],1e-6))continue;const q=projetar([v[i],v[i+1],v[i+2]]);if(!q)continue;const dd=Math.hypot(q[0]-x,q[1]-y);if(dd<mp){mp=dd;P=[v[i],v[i+1],v[i+2]];canto=true;}}
  return{P,N,canto,tipo:canto?"vertice":"face"};}

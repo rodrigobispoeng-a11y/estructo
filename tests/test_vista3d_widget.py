@@ -468,7 +468,8 @@ def test_estilos_de_visualizacao_tipo_todos_selecionados_e_corte(qtbot, monkeypa
     janela.pilha_configuracoes.undo()
     assert janela.projeto.estilo_3d == type(estilo)()
     assert vista.renderer.estilo.corte.hachura == "Diagonal"
-    propria.close()
+    # quem fecha a janela é o qtbot: ela se apaga ao fechar (WA_DeleteOnClose) e, fechada aqui, o qtbot às vezes a
+    # encontrava já apagada («already deleted» no pré-teste do #1959)
 
 
 # --- VIS-08: órbita com Z sempre vertical (pedido de 09/11/2026) ---------------------------------------------------

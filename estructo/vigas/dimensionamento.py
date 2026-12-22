@@ -182,6 +182,13 @@ class ParametrosViga:
     # D-2436: bitola imposta à escolha das barras (mm; 0 = livre): n = máx(2, ⌈(1 − tolerância)·As/A1⌉). Interno: o
     # `dimensionar_viga` a põe nos lados do apoio
     bitola_d: float = 0.0
+    # VI.11c3a (D-2437): d′ mínimo do CÁLCULO do negativo = cobrimento + máx(φt; 6 mm) + `cg_minimo_d` (m), como o
+    # CAD/Vigas do TQS: o «CG» do RELGER é o do arranjo, mas a As e a linha neutra do FLEXNG saem com d′ = máx(CG;
+    # c + máx(φt; 0,6) + 1,0 cm) (obra-padrão, Piso 2, V5 no P7: 2 ø16, CG 4,3, M = 365,5 tf·cm, LN 5,415 cm e As 2,72
+    # só com d′ = 3 + 0,6 + 1,0 = 4,6; 90 de 90 negativos com CG abaixo do piso na obra-padrão e na geometria especial,
+    # TQS V26, estribo ø5; obra com c = 2 cm: 3,60 com ø5, 3,63 com ø6,3 e 3,80 com ø8). Só no negativo (o positivo não
+    # foi conferido). Critério `vigas_d_cg_minimo`; aqui 0, desligado (o d′ do arranjo)
+    cg_minimo_d: float = 0.0
 
     @property
     def d_linha(self) -> float:
@@ -1225,7 +1232,24 @@ def cg_camadas_tqs(n: int, phi: float, bw: float, c: float, phi_t: float, brita:
 
 def _flexao_pelo_arranjo(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
     """D-2311: a flexão com d′ = CG do arranjo da As adotada, repetida até o d′ parar (como o CAD/Vigas do TQS, «CG»
-    do RELGER); sem `bitolas_d`, com o d′ fixo. O d′ fica entre o fixo e meia altura."""
+    do RELGER); sem `bitolas_d`, com o d′ fixo. O d′ fica entre o fixo e meia altura. D-2437: com `cg_minimo_d`, a As
+    final do NEGATIVO sai com d′ ≥ cobrimento + máx(φt; 6 mm) + `cg_minimo_d` (no positivo o FLEXPS não lista a linha neutra e a
+    rodada empata, 5 melhores e 5 piores: fica o CG); as barras do arranjo continuam as escolhidas pelo CG (Tipo V4 no P9
+    da obra-padrão: 2 ø16 pela As 4,10 do CG 4,3, como o RELGER, e As 4,13 com d′ = 4,6)."""
+    r = _flexao_pelo_arranjo_cg(bw, h, dl, md, par, bf, hf, crit, lim)
+    if par.cg_minimo_d <= 0.0 or md >= 0.0 or not math.isfinite(r.as_adotada) or r.excede_as_max:
+        return r
+    piso = min(par.cobrimento + max(par.phi_estribo, ESTRIBO_MINIMO_CG_TQS) / 1000.0 + par.cg_minimo_d, 0.5 * h)
+    if r.d_linha / 100.0 >= piso - 1e-9:                # d′ do resultado em cm
+        return r
+    try:
+        return fx.dimensionar_md(bw, h, piso, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim)
+    except (ValueError, ArithmeticError):
+        return r
+
+
+def _flexao_pelo_arranjo_cg(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
+    """D-2311: o laço do d′ pelo CG do arranjo (ver `_flexao_pelo_arranjo`)."""
     r = fx.dimensionar_md(bw, h, dl, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim)
     if not par.bitolas_d:
         return r
@@ -1251,6 +1275,8 @@ def _flexao_pelo_arranjo(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
             return r                          # D-2435: ciclo entre dois arranjos: fica o que voltou (como o TQS)
     return r
 
+
+ESTRIBO_MINIMO_CG_TQS = 6.0                     # mm: D-2437, o estribo ø5 entra como 6 mm no d′ mínimo
 
 FATOR_KGF_TQS = pm6118.FATOR_KGF_TQS            # D-2429: 10 kgf/cm² = 0,980665 MPa (g = 9,80665 m/s²)
 

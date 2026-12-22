@@ -190,7 +190,8 @@ def secoes_envoltoria_minima(combinacao: str, n: float, md_min_xx: float, md_min
     elipse (a imagem do polígono regular circunscrito ao círculo unitário pela afinidade (Mxx, Myy): raio
     1/cos(π/n)). Com a curva Mx-My resistente convexa, os vértices dentro dela garantem a elipse inteira dentro
     (com 8 pontos os momentos verificados ficam 8,2 % acima dos da elipse; a curva do ELU não é exatamente convexa,
-    D-697, e a folga entre vértices fica limitada a esse desvio). Padrão desde 29/11/2026 (decisão do Eng. Rodrigo)."""
+    D-697, e a folga entre vértices fica limitada a esse desvio). Padrão de 29/11 a 22/12/2026; desde a D-2448 o padrão
+    são 8 pontos sobre a elipse (`n_pontos` = 8 sem `circunscrita`), como o TQS Pilar."""
     k = 1.0 / math.cos(math.pi / n_pontos) if circunscrita else 1.0
     return tuple(SecaoLance(combinacao, ENVOLTORIA_MINIMA, n, mx, my,
                             f"envoltória mínima (11.3.3.4.3): Mxx = {md_min_xx:.2f}, Myy = {md_min_yy:.2f} kN·m"

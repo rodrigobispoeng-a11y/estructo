@@ -1567,7 +1567,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         d_cm = (h - dl) * CM
         cort = ct.dimensionar(bw * CM, d_cm, conc, vsd, par.modelo, par.theta, par.alpha, par.fywk, crit)
         com_yg = (par.cortante_yg_tqs and par.cortante_pontos_leitura >= 2 and not v.balanco and not par.dobradas
-                  and len(entrada.subtrechos(v)) <= 1)
+                  and len(entrada.subtrechos(v)) <= 1 and len(leituras) >= 2)   # vão sem 2 seções lidas: d da flexão
         if com_yg:                                                       # VI.11d3c9 (D-2454): d = h − yg da faixa
             cort = _cortante_do_vao_com_yg(cort, env, v, par, conc, bw, h, leituras)
         tor = None

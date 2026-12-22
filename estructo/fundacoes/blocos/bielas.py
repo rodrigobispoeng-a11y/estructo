@@ -370,7 +370,8 @@ def _forca_equivalente(bloco: Bloco, carga: Carregamento, pid: str, e) -> float:
     return max(e.N, len(bloco.estacas) * rmax)
 
 
-def braco_tqs(bloco: Bloco, carga: Carregamento, d: float, coef_d: float = 0.0) -> tuple[float, float]:
+def braco_tqs(bloco: Bloco, carga: Carregamento, d: float, coef_d: float = 0.0,
+              largura_no: float = 0.0) -> tuple[float, float]:
     """(x, z) do MBT do TQS (D-706, rodada da ponte de 30/11/2026 no TQS V26, critérios L112/L115/L116/L121/L123 do
     INB): o nó superior fica x/2 abaixo do topo, z = d − x/2, com x o menor valor (passo de 0,001 cm, até 0,5·h) em que
     a força do pilar, espraiada a 45° a partir da seção a × b e projetada na direção da biela, cabe na tensão limite do
@@ -384,12 +385,19 @@ def braco_tqs(bloco: Bloco, carga: Carregamento, d: float, coef_d: float = 0.0) 
 
     `coef_d` > 0 (D-2365, INB padrão do TQS, «Coef. redução de altura útil (COEFRED)» 0,90 do BLOCO.LST da obra-padrão):
     z = coef_d·(h − altura da estaca no bloco − x/2) no lugar de d − x/2 (B1: 0,9·(60 − 5 − 10,1/2) = 44,96 cm, TQS
-    44,97)."""
+    44,97).
+
+    `largura_no` > 0 (D-2446, critério `blocos_largura_no_superior`): a área espraiada não passa dessa fração da largura
+    do bloco em cada direção, (a + 2x) ≤ f·Lx e (b + 2x) ≤ f·Ly; f = 0,85 no TQS (13 blocos de 2 e 6 estacas)."""
     def braco(x):
         return coef_d * (bloco.altura - bloco.embutimento - x / 2) if coef_d > 0 else d - x / 2
     fcd = bloco.fck / 1.4 * 1000.0                                       # kPa
     lim = 0.85 * (1.0 - bloco.fck / 250.0) * fcd
     x_max = 0.5 * bloco.altura
+    lado_x = lado_y = math.inf
+    if largura_no > 0:
+        cxs, cys = [q[0] for q in bloco.contorno], [q[1] for q in bloco.contorno]
+        lado_x, lado_y = largura_no * (max(cxs) - min(cxs)), largura_no * (max(cys) - min(cys))
     pior = 0.0
     for p in bloco.pilares:
         e = carga.esforcos.get(p.id)
@@ -405,7 +413,7 @@ def braco_tqs(bloco: Bloco, carga: Carregamento, d: float, coef_d: float = 0.0) 
         while x < x_max:
             z = braco(x)
             sen2 = math.sin(math.atan2(z, c)) ** 2 if c > 1e-9 else 1.0
-            if n_eq / ((a + 2 * x) * (b + 2 * x) * sen2) <= lim:
+            if n_eq / (min(a + 2 * x, lado_x) * min(b + 2 * x, lado_y) * sen2) <= lim:
                 break
             x += PASSO_X_TQS
         pior = max(pior, min(x, x_max))
@@ -415,7 +423,7 @@ def braco_tqs(bloco: Bloco, carga: Carregamento, d: float, coef_d: float = 0.0) 
 def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: float = 0.85,
            d_linha: float | None = None, tirantes: str = "contorno", tg_min: float = TG_MIN,
            arranques: dict | None = None, momento_nao_absorvido: str = "travamento", braco: str = "β·d",
-           diretas: bool = False) -> ModeloBT:
+           diretas: bool = False, largura_no: float = 0.0) -> ModeloBT:
     """B3, passos 1 a 3 do cabeçalho. `reacoes` deve vir do mesmo carregamento sem o peso próprio (o peso próprio vai
     direto às estacas e não passa pelas bielas, D-206). `arranques`: id do pilar → `ArranquePilar` no sistema do bloco
     (`arranque.no_bloco`); com a combinação `carga.nome`, a parte tracionada do pilar vem das barras (Q.5d3)."""
@@ -426,7 +434,7 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
     if braco not in BRACOS:
         raise ValueError(f"braço da treliça {braco!r} ({' ou '.join(BRACOS)})")
     # D-202: z = β·d; D-706: z = d − x/2 como o MBT do TQS
-    z_top = dl + (beta * d if braco == "β·d" else braco_tqs(bloco, carga, d)[1])
+    z_top = dl + (beta * d if braco == "β·d" else braco_tqs(bloco, carga, d, largura_no=largura_no)[1])
     avisos = list(reacoes.avisos)
     for r in reacoes.estacas:                            # Q.5d2b: momento da cabeça engastada por binário (D-252)
         e_ = next(e for e in bloco.estacas if e.id == r.id)

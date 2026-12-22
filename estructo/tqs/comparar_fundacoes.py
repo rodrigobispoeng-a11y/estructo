@@ -65,6 +65,7 @@ def _txt(x: float) -> str:
 
 def blocos_do_estructo(proc) -> dict[str, BlocoEstructo]:
     """{nome: BlocoEstructo} do `ProcessamentoBlocos`."""
+    from estructo.fundacoes.blocos.armacao import em_grade
     from estructo.fundacoes.blocos.cargas import CARACTERISTICA
     saida = {}
     for b in proc.blocos.values():
@@ -91,21 +92,24 @@ def blocos_do_estructo(proc) -> dict[str, BlocoEstructo]:
             kw["armadura"] = "; ".join(f"{p.familia}: {p.quantidade * p.grupos} ø{_txt(p.bitola)}" for p in ps)
         nec = getattr(b, "necessidades", None)
         if nec is not None:
-            kw.update(aco_necessario(nec))
+            # D-2446: a malha uniforme só arma o bloco fora de grade, o flexível e o que não coube em faixas (D-2077)
+            faixas = r is not None and em_grade(r.bloco) and not nec.flexivel and not (
+                b.armacao is not None and any("(D-2077)" in a for a in b.armacao.avisos))
+            kw.update(aco_necessario(nec, uniforme=not faixas))
         kw["situacao"] = "atende" if b.ok else (b.erro or "não atende")
         saida[b.nome] = BlocoEstructo(b.nome, **kw)
     return saida
 
 
-def aco_necessario(nec) -> dict:
+def aco_necessario(nec, uniforme: bool = True) -> dict:
     """{"as_linha": {d: cm²}, "as_total": {d: cm²}} de uma `blocos.armacao.Necessidades` (D-1884): a maior faixa de
     tirantes na direção (barras paralelas a d) e o total na largura (soma das faixas, malha uniforme ou de
-    distribuição, o maior)."""
+    distribuição, o maior). Sem `uniforme` (bloco armado em faixas, D-2446) a malha uniforme não entra."""
     linha, total = {}, {}
     for d in ("x", "y"):
         fx = [f.as_cm2 for f in nec.faixas if f.direcao == d]
         linha[d] = max(fx, default=0.0)
-        total[d] = max(sum(fx), getattr(nec, f"as_uniforme_{d}"), getattr(nec, f"as_dist_{d}"))
+        total[d] = max(sum(fx), getattr(nec, f"as_uniforme_{d}") if uniforme else 0.0, getattr(nec, f"as_dist_{d}"))
     return {"as_linha": linha, "as_total": total}
 
 

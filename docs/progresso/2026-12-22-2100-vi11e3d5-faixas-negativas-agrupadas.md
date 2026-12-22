@@ -8,5 +8,7 @@
   (`cargas_laje_pela_malha`); passaram a usar o `monkeypatch` do teste.
 - Placar da EST-OP-LAJES: 1711/17 → 1713/15.
 
-**Pendências:** ok visual do Eng. Rodrigo; em 4 dos 7 apoios uma linha a menos de 1 % do limite cai do outro lado
+Planta aprovada pelo Eng. Rodrigo em 22/12/2026 (cartão, 21h16 UTC).
+
+**Pendências:** em 4 dos 7 apoios uma linha a menos de 1 % do limite cai do outro lado
 (L1–L4: a segunda linha do pico com As 18 % abaixo da FAN). Percentual não se ajusta.

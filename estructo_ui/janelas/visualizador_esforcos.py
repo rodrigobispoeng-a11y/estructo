@@ -374,17 +374,6 @@ def _vtk_celulas(tamanhos, conectividade):
     return cel
 
 
-def _perto_da_origem(pontos) -> bool:
-    """VE.24: se as coordenadas são pequenas perante o tamanho do desenho (até 100 ×; o VTK só desloca os pontos a
-    partir de 10 000 ×), os float32 vão à placa como estão, sem o VTK varrer a faixa deles a cada troca para decidir."""
-    import numpy as np
-    if not len(pontos):
-        return False
-    menor, maior = pontos.min(axis=0), pontos.max(axis=0)
-    tamanho = float((maior - menor).max())
-    return bool(np.maximum(np.abs(menor), np.abs(maior)).max() <= 100.0 * tamanho)     # NaN: False
-
-
 _ESTRUTURAS_DIAGRAMAS: dict = {}           # VE.9: id(m) → (ref fraca a m, deformada, lajes, estrutura)
 
 
@@ -403,7 +392,7 @@ def _estrutura_dos_diagramas(m_b, o_b, laje_b, base, deformada: bool, guardar: b
             return g[2]
     n_est = int(m_b.sum())
     n_d = len(m_b)
-    geo: dict = {"perto_da_origem": _perto_da_origem(base)}
+    geo: dict = {}
     if deformada:
         topo_idx = np.arange(n_est)
         geo.update(topo_idx=topo_idx, p_laje=np.zeros(n_est, dtype=bool))
@@ -754,8 +743,6 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         poly.GetPointData().SetScalars(cores_faixa)
         mapper.SetColorModeToDirectScalars()
         mapper.ScalarVisibilityOn()
-        if geo["perto_da_origem"]:
-            mapper.SetVBOShiftScaleMethod(mapper.DISABLE_SHIFT_SCALE)
         a = vtkActor()
         a.SetMapper(mapper)
         pr = a.GetProperty()
@@ -778,8 +765,6 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         mapper.SetInputData(poly)
         mapper.SetColorModeToDirectScalars()
         mapper.ScalarVisibilityOn()
-        if geo["perto_da_origem"]:
-            mapper.SetVBOShiftScaleMethod(mapper.DISABLE_SHIFT_SCALE)
         a = vtkActor()
         a.SetMapper(mapper)
         a.GetProperty().LightingOff()
@@ -840,7 +825,6 @@ def reaproveitar_atores(velhos: dict[str, list], novos: dict[str, list], ren) ->
     for c, (v, n), (dv, dn) in zip(camadas, pares, dados):
         dv.SetPoints(dn.GetPoints())
         dv.GetPointData().ShallowCopy(dn.GetPointData())
-        v.GetMapper().SetVBOShiftScaleMethod(n.GetMapper().GetVBOShiftScaleMethod())
         v.GetProperty().SetOpacity(n.GetProperty().GetOpacity())
         novos[c] = [v]
     return tuple(v for v, _n in pares)

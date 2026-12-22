@@ -1,8 +1,6 @@
 """VE.24 (22/12/2026): na troca de combinação, os atores dos diagramas ficam na cena e recebem os pontos e as cores
-novos (o VTK não refaz os índices das células nem os buffers da placa), e os pontos vão à placa sem o VTK varrer a faixa
-deles. Oráculo: uma janela que nunca aproveita nada (cada troca com atores novos, o código de antes): mesmos pontos,
+novos (o VTK não refaz os índices das células nem solta os buffers da placa). Oráculo: uma janela que nunca aproveita nada (cada troca com atores novos, o código de antes): mesmos pontos,
 células, cores, opacidade e ordem na cena."""
-import numpy as np
 import pytest
 
 from estructo_ui.janelas import visualizador_esforcos as vz
@@ -44,8 +42,7 @@ def _retrato(j):
             dados = {"pontos": _arr(p.GetPoints().GetData()).tolist(), "cores": _arr(p.GetPointData().GetScalars()).tolist(),
                      "linhas": _arr(p.GetLines().GetConnectivityArray()).tolist(),
                      "polis": _arr(p.GetPolys().GetConnectivityArray()).tolist(),
-                     "opacidade": a.GetProperty().GetOpacity(), "largura": a.GetProperty().GetLineWidth(),
-                     "metodo": a.GetMapper().GetVBOShiftScaleMethod()}
+                     "opacidade": a.GetProperty().GetOpacity(), "largura": a.GetProperty().GetLineWidth()}
         saida.append((camada, dados))
     return saida
 
@@ -101,11 +98,3 @@ def test_outro_ator_depois_dos_diagramas_refaz_tudo(abrir):
     cena = _na_cena(j)
     assert cena.index(intruso) < cena.index(_camadas(j)["cheio"])
     j.vista.renderer.ren.RemoveViewProp(intruso)
-
-
-def test_deslocamento_dos_pontos_so_perto_da_origem():
-    p = np.array([[0.0, 0.0, 0.0], [20.0, 10.0, 3.0]])
-    assert vz._perto_da_origem(p)
-    assert not vz._perto_da_origem(p + [600_000.0, 8_000_000.0, 0.0])       # coordenadas UTM: o VTK decide
-    assert not vz._perto_da_origem(p[:0])
-    assert not vz._perto_da_origem(np.array([[np.nan, 0.0, 0.0], [1.0, 1.0, 1.0]]))

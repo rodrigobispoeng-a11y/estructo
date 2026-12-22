@@ -21,6 +21,7 @@ from __future__ import annotations
 import math
 import random
 import re
+from contextlib import nullcontext
 from dataclasses import dataclass
 
 from estructo.desenho import folha as fl
@@ -685,13 +686,13 @@ def exportar_dxf(projeto, edificio, folha, caminho, criterios=None, tabelas=None
     try:
         pf.copiar_imagens(dxf, caminho.parent, caminho.stem)     # G.10: os PNGs ao lado do DXF, pelo nome
         from estructo.desenho import dxf_documento as dx
-        dx.gravar_sem_lineweight(dxf, caminho)               # 05/12/2026: espessura pela layer e pelo CTB
         from estructo.modelo.pranchas import CriteriosPranchas
-        if (criterios or CriteriosPranchas()).camadas_do_escritorio:
-            # LY.2 (20/12/2026, Eng. Rodrigo: «faça o mesmo para as layers de fundações, vigas, pilares, lajes»): a
-            # tabela de layers das pranchas de armação do escritório, só no arquivo (o documento do PDF não muda)
-            from estructo.desenho import layers_escritorio as le
-            le.aplicar_tabela_no_arquivo(caminho, "armaduras")
+        # LY.2 (20/12/2026, Eng. Rodrigo: «faça o mesmo para as layers de fundações, vigas, pilares, lajes»): a tabela de
+        # layers das pranchas de armação do escritório, só no arquivo (o documento do PDF não muda)
+        from estructo.desenho import layers_escritorio as le
+        com_tabela = (criterios or CriteriosPranchas()).camadas_do_escritorio
+        with le.tabela_do_modelo(dxf, "armaduras") if com_tabela else nullcontext():
+            dx.gravar_sem_lineweight(dxf, caminho)           # 05/12/2026: espessura pela layer e pelo CTB
     finally:
         for d, nome in origens:
             d.dxf.filename = nome
@@ -926,13 +927,26 @@ class _FundoReportLab(BackendInterface):
                     cam.close()
         return cam
 
+    def _desenhar_caminho(self, paths, stroke: int, fill: int, modo: int | None = None) -> None:
+        """O caminho no canvas: o texto do núcleo Rust (EM.24, igual ao de `_caminho`, que é a referência e a reserva)."""
+        from estructo.geometria import nucleo
+        n = nucleo.modulo()
+        texto = None
+        if n is not None and hasattr(n, "caminho_pdf") and all(type(p).__name__ == "NumpyPath2d" for p in paths):
+            texto = n.caminho_pdf([(p._vertices.tobytes(), p._commands.tobytes()) for p in paths], self.k, 0.01)
+        if texto is None:
+            self.c.drawPath(self._caminho(paths), stroke=stroke, fill=fill, fillMode=modo)
+            return
+        self.c._code.append(texto)
+        self.c._strokeAndFill(stroke, fill, self.c._fillMode if modo is None else modo)
+
     def draw_path(self, path, properties) -> None:
         self._caneta(properties)
-        self.c.drawPath(self._caminho([path]), stroke=1, fill=0)
+        self._desenhar_caminho([path], 1, 0)
 
     def draw_filled_paths(self, paths, properties) -> None:
         self._caneta(properties)
-        self.c.drawPath(self._caminho(list(paths)), stroke=0, fill=1, fillMode=0)
+        self._desenhar_caminho(list(paths), 0, 1, 0)
 
     def draw_filled_polygon(self, points, properties) -> None:
         self._caneta(properties)
@@ -1088,11 +1102,13 @@ def regra_da_impressao(dxf, criterios=None, cinzas: bool = False) -> _FundoRepor
 def desenhar_no_canvas(c, dxf, criterios=None, cinzas: bool = False) -> None:
     """O DXF (mm de papel) desenhado no canvas do reportlab com as cores e espessuras da folha: o mesmo desenho do
     PDF da folha (U.15e, 30/11/2026: o corte esquemático do memorial sai por aqui, igual ao da prancha)."""
-    from ezdxf.addons.drawing import Frontend, RenderContext
+    from ezdxf.addons.drawing import RenderContext
     from ezdxf.addons.drawing.config import ColorPolicy, Configuration
 
+    from estructo.desenho import copias_ezdxf
     from estructo.desenho.fonte_romans import registrar_no_ezdxf
     from estructo.modelo.pranchas import CriteriosPranchas
+    copias_ezdxf.acelerar()                # EM.24
     registrar_no_ezdxf()                   # os textos romans.shx com os traços da Romans do Estructo (16/11/2026)
     k = 1.0 / MM_POR_PONTO
     c.setLineCap(1)
@@ -1131,7 +1147,12 @@ def desenhar_no_canvas(c, dxf, criterios=None, cinzas: bool = False) -> None:
     sorteio = hatching.random
     hatching.random = random.Random(SEMENTE_HACHURA_PDF)
     try:
-        Frontend(RenderContext(dxf), fundo, config=config).draw_layout(dxf.modelspace(), finalize=True)
+        # EM.24: o carimbo e a tarja, iguais em todas as folhas, desenhados uma vez por processo
+        from estructo.desenho import blocos_fixos as bf
+        regra = (k, repr(sorted((n, sorted(v) if isinstance(v, (set, frozenset)) else v)
+                                for n, v in vars(fundo).items() if n != "c")))
+        bf.desenhista(c, dxf, regra)(RenderContext(dxf), fundo, config=config).draw_layout(
+            dxf.modelspace(), finalize=True)
     finally:
         hatching.random = sorteio
         for e, v in trocados:

@@ -766,6 +766,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "da linha que atravessa o pilar (1, como o TQS; 0 cria o nó)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2413)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2550 (22/12/2026, FOR0006M.GRE da Cobertura do EST-OP-TRANS-5, TQS V26): o pilar que nasce na laje maciça tira
+    # o cruzamento da malha a até 5 cm da face dele, como o pilar que apoia a laje (D-1071)
+    DefinicaoCriterio("grelha_cruzamento_junto_pilar_nasce_laje",
+                      "Grelha: na laje maciça, sem nó no cruzamento da malha a até 5 cm da face do pilar que nasce nela "
+                      "(1, como o TQS; 0 cria o nó)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2550)", ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-2414 (20/12/2026, FOR0004M.GRE do TQS da obra-padrão, Piso 2, L9 Atex): com as células da D-1941, a célula da
     # fileira de ponta sem fôrma (faixa maciça de borda) com o centro dentro da viga de borda não dá linha que atravesse
     # a faixa
@@ -1731,6 +1738,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_cruzamento_na_ponta_do_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_cruzamento_face_planta_nervurada": ("Análise", "Lajes", "Pilares"),
     "grelha_cruzamento_ponta_nervurada": ("Análise", "Lajes", "Pilares"),
+    "grelha_cruzamento_junto_pilar_nasce_laje": ("Análise", "Lajes", "Pilares"),
     "grelha_cruzamento_ponta_capitel": ("Análise", "Lajes", "Pilares"),
     "grelha_nervurada_celula_borda_sem_linha": ("Análise", "Lajes"),
     "grelha_nervura_mesa_minima_intereixo": ("Análise", "Lajes"),

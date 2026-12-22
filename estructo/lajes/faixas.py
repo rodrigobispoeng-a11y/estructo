@@ -6,7 +6,8 @@ esforços»). O momento da faixa é o pico, por metro, entre as estações das b
 origem guardada (combinação, barra, estação, M da barra e b) para a memória de cálculo.
 
 Agrupamento dos positivos (critérios %M1 e %M2 do TQS, docs.tqs.com.br id 3598, leitura da D-444):
-- M̄ = o maior entre %M1 × Mmáx e a média das faixas ponderada pela largura;
+- M̄ = o maior entre %M1 × Mmáx e a média das faixas ponderada pela largura (com `piso`, cada faixa entra na média com
+  pelo menos o Md,mín, como o TQS; D-2464);
 - Mlim = M̄ × (1 + %M2);
 - zona do máximo: do primeiro ao último alinhamento com m > Mlim (os do meio entram junto), com Md = Mmáx;
 - demais faixas: igualadas por M̄, como o TQS (padrão; Eng. Rodrigo, 22/11: igualar pelo maior das demais «não
@@ -47,6 +48,7 @@ class Agrupamento:
     demais: list = field(default_factory=list)
     regra_demais: str = DEMAIS_MEDIA
     unica: bool = False                  # nenhuma faixa acima de Mlim: a laje inteira é uma faixa só (D-2463)
+    piso: float = 0.0                    # kN·m/m, Md,mín que cada faixa tem na média (D-2464; 0: sem piso)
     media_na_zona_unica: bool = False    # D-2463 (`lajes_faixa_unica_media_tqs`): a faixa única com M̄, como o TQS
 
     @property
@@ -86,15 +88,15 @@ class Agrupamento:
 
 
 def agrupar(faixas: list[Faixa], pm1: float = 0.90, pm2: float = 0.05,
-            regra_demais: str = DEMAIS_MEDIA) -> Agrupamento:
-    """Agrupamento dos positivos de uma direção (ver o cabeçalho; D-444)."""
+            regra_demais: str = DEMAIS_MEDIA, piso: float = 0.0) -> Agrupamento:
+    """Agrupamento dos positivos de uma direção (ver o cabeçalho; D-444). `piso`: Md,mín na média (D-2464)."""
     fs = sorted(faixas, key=lambda f: f.coord)
-    g = Agrupamento(fs, pm1, pm2, regra_demais=regra_demais)
+    g = Agrupamento(fs, pm1, pm2, regra_demais=regra_demais, piso=piso)
     if not fs:
         return g
     g.m_max = max(f.m for f in fs)
     soma_b = sum(f.largura for f in fs)
-    g.media = sum(f.m * f.largura for f in fs) / soma_b if soma_b > 0 else 0.0
+    g.media = sum(max(f.m, piso) * f.largura for f in fs) / soma_b if soma_b > 0 else 0.0
     g.m_barra_media = max(pm1 * g.m_max, g.media)
     g.m_lim = g.m_barra_media * (1 + pm2)
     acima = [i for i, f in enumerate(fs) if f.m > g.m_lim + 1e-12]

@@ -96,7 +96,8 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
                 z0, z1 = g.faixa_zona()
                 it.linhas.append(
                     f"agrupamento (TQS, %M1 = {_n(g.pm1)}, %M2 = {_n(g.pm2)}; D-444): Mmáx = {fmt.m(g.m_max)}, "
-                    f"média ponderada = {fmt.m(g.media)}, M̄ = maior(%M1·Mmáx; média) = {fmt.m(g.m_barra_media)}, "
+                    f"média ponderada{' (cada faixa ≥ Md,mín = ' + fmt.m(g.piso) + '; D-2464)' if g.piso else ''} = "
+                    f"{fmt.m(g.media)}, M̄ = maior(%M1·Mmáx; média) = {fmt.m(g.m_barra_media)}, "
                     f"Mlim = M̄·(1 + %M2) = {fmt.m(g.m_lim)}")
                 it.linhas.append(f"zona do máximo: {eixo} = {_n(z0)} a {_n(z1)} m ({len(g.zona_max)} faixa(s)), "
                                  + (f"faixa única da laje, Md = M̄ como o TQS (D-2463) = {fmt.m(g.md_zona_max)}"

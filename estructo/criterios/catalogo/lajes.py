@@ -117,6 +117,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
                       "faixas FAP do TQS nas maciças da Cobertura da EST-OP-LAJES (D-2463); docs.tqs.com.br id 3598",
                       _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
+    DefinicaoCriterio("lajes_faixas_media_md_min_tqs",
+                      "Lajes: na média das faixas positivas, cada linha da grelha com pelo menos o Md,mín, como o TQS",
+                      "Lajes: dimensionamento", False, 0.0, 0.0, "adimensional",
+                      "faixas FAP do TQS nas maciças da Cobertura da EST-OP-LAJES, com %M1 = 80 % (D-2464); NBR 6118:2023 "
+                      "17.3.5.2.1", _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
     DefinicaoCriterio("lajes_positivo_espacamento_franca",
                       "Lajes: positivo com espaçamento de 16 a 20 cm (procedimento França 9503)",
                       "Lajes: dimensionamento", False, 0.0, 0.0, "adimensional",
@@ -803,6 +808,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "lajes_materiais_kgf_tqs": ("Lajes",),                                          # D-2430
     "lajes_altura_util_camadas_tqs": ("Lajes",),                                    # D-2463
     "lajes_faixa_unica_media_tqs": ("Lajes",),                                      # D-2463
+    "lajes_faixas_media_md_min_tqs": ("Lajes",),                                    # D-2464
     "lajes_minima_md_min_tqs": ("Lajes",),                                          # D-2463
     **{k: ("Lajes", "Modelagem") for k in ("lajes_enchimento_afastamento_borda_nervurada",
                                            "lajes_enchimento_afastamento_borda_trelicada",

@@ -18,11 +18,12 @@ protendidas com um salão sem pilares internos na cobertura, vencido por vigas p
   40 na alta. Fundações: um bloco de estacas ø40 sob cada pilar, pelo menor arranjo retangular que leva a carga.
 - Vento como a obra-padrão (classe pela altura).
 
-No TQS, as RPUs e os cabos não vão pela ponte (`estructo.tqs.ida.FORA_DA_FATIA`): são lançados no editor de lajes
-protendidas do TQS com os mesmos dados (roteiro na VI.11b2), e as vigas protendidas são dimensionadas no V-PRO.
+No TQS, as RPUs entram depois da ponte, pelo editor de lajes protendidas, com os dados do `ida.json`
+(`tools/tqs_ponte/editor_protendidas.py`), e os cabos das vigas, pelo V-PRO (`tools/tqs_ponte/vpro_no_tqs.py`), que só
+aceita o edifício em modelo VI (`--modelo-vi`).
 Valores redondos em tf. Nada aqui é projeto: são dados de entrada de validação.
 
-Uso: python -m tools.obra_padrao_prot_tqs [--tipos N] [destino.estr]
+Uso: python -m tools.obra_padrao_prot_tqs [--tipos N] [--modelo-vi] [destino.estr]
 """
 from __future__ import annotations
 

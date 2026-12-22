@@ -1,10 +1,14 @@
-"""Compara duas pastas de emissão: DXF por entidades (sem handle/owner), PDF sem datas e ID. Uso: comparar_saida.py <a> <b>"""
+"""Compara duas pastas de emissão: DXF por entidades e tabelas (sem handle/owner), PDF sem datas e ID. Uso: comparar_saida.py <a> <b>"""
 import sys, os, re, ezdxf, hashlib
 a, b = sys.argv[1], sys.argv[2]
 def ent(p):
     d = ezdxf.readfile(p)
     return [(e.dxftype(), repr(sorted((k, v) for k, v in e.dxfattribs().items() if k != 'handle' and k != 'owner'), )) for e in d.modelspace()] + \
-           [(blk.name, e.dxftype(), repr(sorted((k, v) for k, v in e.dxfattribs().items() if k not in ('handle','owner')))) for blk in d.blocks for e in blk]
+           [(blk.name, e.dxftype(), repr(sorted((k, v) for k, v in e.dxfattribs().items() if k not in ('handle','owner')))) for blk in d.blocks for e in blk] + \
+           [(t.name, repr(sorted((k, v) for k, v in e.dxfattribs().items() if k not in ('handle', 'owner')))
+             + (repr(e.pattern_tags.tags) if t.name == 'LTYPE' else ''))
+            for t in (d.layers, d.linetypes, d.styles, d.dimstyles) for e in t] + \
+           [('$LTSCALE', d.header.get('$LTSCALE'))]
 def pdf(p):
     s = open(p, 'rb').read()
     s = re.sub(rb'/(CreationDate|ModDate) \(D:[^)]*\)', b'', s)

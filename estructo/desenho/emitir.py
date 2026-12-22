@@ -52,7 +52,7 @@ def nome_do_arquivo(projeto, edificio, folha, formato: str, criterios=None) -> s
     modelo 000-MODELO-NOMENCLATURA DE ARQUIVOS_R00)."""
     import re
     from estructo.desenho import carimbo as cb
-    codigo = cb.dados_do_carimbo(projeto, edificio, folha, criterios)["codigo"]
+    codigo = cb.codigo_do_carimbo(projeto, edificio, folha, criterios)
     if re.search(r"-R\d{2,}$", codigo):
         return f"{_limpo(codigo)}.{formato}"
     revisao = folha.rotulo_revisao if folha.revisao >= 0 else "R--"

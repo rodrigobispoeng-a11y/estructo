@@ -13,7 +13,8 @@ Para cada lance do modelo (pilar, planta; com o pavimento tipo, cada ocorrência
   (`para_eixos_da_secao`; vetor força e vetor momento giram juntos; N e T não mudam);
 - comprimento do lance = cota do topo − cota da base dos esforços; ℓe = β·ℓ com β = o maior dos coeficientes de
   flambagem do pilar e ℓ por direção da seção (D-1841, critério `pilares_le_por_direcao`: o nível só trava a direção
-  em que tem viga ou laje, `travamento_pilar.comprimentos_por_direcao`, nunca menor que o lance). HIPÓTESE CONSERVADORA (D-304): a 15.6 dá ℓe = mín(ℓ0 + h; ℓ), e ℓ (eixo a eixo)
+  em que tem viga ou laje, `travamento_pilar.comprimentos_por_direcao`; sem o critério `pilares_le_entre_eixos`,
+  D-2449, nunca menor que o lance). HIPÓTESE CONSERVADORA (D-304): a 15.6 dá ℓe = mín(ℓ0 + h; ℓ), e ℓ (eixo a eixo)
   é o maior dos dois; o maior β dispensa decidir qual coeficiente vale em cada direção da seção girada;
 - pavimento tipo: o pilar da ocorrência n com a exceção dela (`modelo.pavimento_tipo.ler`, como o pórtico);
 - fck do pilar ou o da planta do lance (`Edificio.fck_do_pavimento(..., pilares=True)`; o pórtico usa o da primeira
@@ -155,9 +156,12 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     if opcoes.le_por_direcao and not getattr(pilar, "inclinado", False):
         from estructo.modelo.travamento_pilar import comprimentos_por_direcao
         ls = comprimentos_por_direcao(edificio, pilar, lance_id, geo_pilar.angulo + math.radians(giro), cota_base,
-                                      laje_so_sem_viga=opcoes.le_viga_antes_da_laje)   # D-2432
+                                      laje_so_sem_viga=opcoes.le_viga_antes_da_laje,   # D-2432
+                                      entre_eixos=opcoes.le_entre_eixos)               # D-2449
         if ls is not None:
-            l_y, l_x = max(ls[0], comprimento), max(ls[1], comprimento)   # ℓe,x (Mx) desloca ao longo de y da seção
+            l_y, l_x = ls                                   # ℓe,x (Mx) desloca ao longo de y da seção
+            if not opcoes.le_entre_eixos:
+                l_y, l_x = max(l_y, comprimento), max(l_x, comprimento)
     d = DadosPilar(b=b, h=h, forma=forma, esp_x=esp_x or 0.15, esp_y=esp_y or 0.15, esp_x2=esp_x2, h2=h2,
                    comprimento=comprimento,
                    le_x=beta * (l_x + acrescimo), le_y=beta * (l_y + acrescimo), fck=fck,

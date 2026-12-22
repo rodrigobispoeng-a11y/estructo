@@ -111,8 +111,10 @@ def _placar(pasta, e, r) -> None:
     info = {(c.nome, ln.vao): ln.estructo for c in comps for ln in c.linhas
             if ln.grupo == "Aço necessário" and ln.situacao not in ("dentro", "fora")}
     for f in sorted(fora, key=lambda x: -x.diferenca):
+        proprio = info.get((f.elemento, f.vao)) if f.linha.startswith("Aço necessário") else None
         print(f"  fora {f.elemento} L{f.vao} {f.linha}: TQS {f.tqs:.2f} × {f.estructo:.2f} "
-              f"(arranjo do Estructo {info.get((f.elemento, f.vao)) or 0:.2f}) {100 * f.diferenca:.1f} %")
+              + (f"(arranjo do Estructo {proprio:.2f}) " if proprio is not None else "")
+              + f"{100 * f.diferenca:.1f} % (sem a folga do caso 1 × soma, D-2353)")
 
 
 if __name__ == "__main__":

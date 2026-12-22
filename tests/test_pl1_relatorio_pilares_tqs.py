@@ -175,6 +175,8 @@ def test_carpil_eixos_locais():
     com α = 270°, y = −Y e z = (0, 0, −1) × (0, −1, 0) = −X → Mom Y = −My, Mom Z = −Mx."""
     from types import SimpleNamespace as NS
     assert [rpt.angulo_local(NS(angulo=math.radians(a))) for a in (0, 45, 90)] == [180, 225, 270]
+    # meio grau para cima, como o TQS (OBRA-4, P969: «ANG 16.5» no LDF, 197ø no PORFOR.LST)
+    assert rpt.angulo_local(NS(angulo=math.radians(16.5))) == 197
     assert rpt.momentos_locais(2.0, 3.0, 180) == pytest.approx((-2.0, 3.0))
     assert rpt.momentos_locais(2.0, 3.0, 270) == pytest.approx((-3.0, -2.0))
 
@@ -206,14 +208,15 @@ def test_carpil_l_e_u_pelo_eixo_principal_de_maior_inercia():
     - L: A = 975, Ixx = Iyy = 123 089, Ixy = −57 692 → I(0°) = I(90°) = 123 089, I(45°) = 123 089 + 57 692 = 180 781 (a
       maior), I(135°) = 65 397 → 180 + 45 = 225ø;
     - U: A = 1650, Ixx = 219 574, Iyy = 663 750, Ixy = 0 → a maior em torno do eixo vertical (90°) → 270ø.
-    Girar a seção soma o giro à direção (L a +90° → 315ø; U a +90° → 180ø) e o ângulo do pilar (eixos locais) não muda
+    Girar a seção soma o giro à direção (L a +90° → 315ø; U a +90° → 0ø, D-2380 em 22/12/2026: era 180ø por
+    hipótese, sem referência; o U de eixo horizontal do TQS dá 0ø, ver o teste seguinte) e o ângulo do pilar (eixos locais) não muda
     o resultado: a direção é a da seção em planta."""
     from types import SimpleNamespace as NS
     sem = NS(angulo=0.0)
     assert rpt.angulo_local_secao(sem, _secao_do_portico(L_OBRA_PADRAO)) == 225
     assert rpt.angulo_local_secao(sem, _secao_do_portico(U_OBRA_PADRAO)) == 270
     assert rpt.angulo_local_secao(sem, _secao_do_portico(_girar(L_OBRA_PADRAO, 90))) == 315
-    assert rpt.angulo_local_secao(sem, _secao_do_portico(_girar(U_OBRA_PADRAO, 90))) == 180
+    assert rpt.angulo_local_secao(sem, _secao_do_portico(_girar(U_OBRA_PADRAO, 90))) == 0
     for graus in (30.0, 90.0, 137.0):
         com = NS(angulo=math.radians(graus))
         assert rpt.angulo_local_secao(com, _secao_do_portico(L_OBRA_PADRAO, graus)) == 225
@@ -221,6 +224,37 @@ def test_carpil_l_e_u_pelo_eixo_principal_de_maior_inercia():
     # retangular e sem seção: a regra de antes (180° + rotação do pilar)
     assert rpt.angulo_local_secao(NS(angulo=math.radians(45)), NS(forma="Retangular")) == 225
     assert rpt.angulo_local_secao(NS(angulo=0.0), None) == 180
+
+
+def test_carpil_poligonal_de_abas_desiguais_como_o_tqs():
+    """D-2380: «Ang.L» do PORFOR.LST do TQS em pilares poligonais sem simetria e de eixo horizontal (cotas do LDF, cm).
+    Oráculo: o valor da listagem do TQS. Conferência à mão do L 80 × 233 (abas de 23 e 19), por retângulos (alma 23 ×
+    233, aba 57 × 19) com Steiner: tan 2θ = −2·Ixy/(Ixx − Iyy) → θ = ∓6,65°, 180 + 173,35 = 353ø e, no espelhado, 187ø."""
+    from types import SimpleNamespace as NS
+    casos = [
+        ([(0, 0), (0, -233), (23, -233), (23, -19), (80, -19), (80, 0)], 353),
+        ([(0, 0), (-80, 0), (-80, -19), (-23, -19), (-23, -233), (0, -233)], 187),
+        ([(0, 0), (-30, 0), (-30, -14), (-14, -14), (-14, -40), (0, -40)], 204),
+        ([(0, 0), (0, -100), (19, -100), (19, -19), (100, -19), (100, 0)], 315),
+        # U aberto para a esquerda, eixo de maior inércia horizontal
+        ([(0, 0), (0, -25), (195, -25), (195, -411), (0, -411), (0, -436), (220, -436), (220, 0)], 0),
+    ]
+    for cotas, ang_l in casos:
+        pol = [(x / 100, y / 100) for x, y in cotas]
+        for graus in (0.0, 37.0):                       # o ângulo do pilar (eixos locais) não muda o resultado
+            assert rpt.angulo_local_secao(NS(angulo=math.radians(graus)), _secao_do_portico(pol, graus)) == ang_l
+
+
+def test_carpil_retangulo_girado_por_planta_como_o_tqs():
+    """D-2580: retângulo girado só em algumas plantas (D-2401) entra como polígono; no TQS é «R b/h ANG» e o Ang.L é
+    180° + ANG, sem olhar a maior inércia. Oráculo: LDF e PORFOR.LST do EST-OP-TRANS-5 (P3 50 × 25 a 0° e 30°: 180ø e
+    210ø; P8 30 × 70 a 0° e 30 × 60 a 90° e 45°: 180ø, 270ø e 225ø)."""
+    from types import SimpleNamespace as NS
+    for b, h, ang, ang_l in [(0.50, 0.25, 0, 180), (0.50, 0.25, 30, 210), (0.30, 0.70, 0, 180), (0.30, 0.60, 90, 270),
+                             (0.30, 0.60, 45, 225)]:
+        ret = _girar([(-b / 2, -h / 2), (b / 2, -h / 2), (b / 2, h / 2), (-b / 2, h / 2)], ang)
+        for graus in (0.0, 37.0):
+            assert rpt.angulo_local_secao(NS(angulo=math.radians(graus)), _secao_do_portico(ret, graus)) == ang_l
 
 
 def test_carpil_do_caso(ctx):

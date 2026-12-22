@@ -95,7 +95,7 @@ class OrigemCarga:
                 f"{self.valor_arquivo:g} {self.unidade_arquivo}")
 
 
-def _normalizar(texto: str) -> str:
+def normalizar(texto: str) -> str:
     decomposto = unicodedata.normalize("NFD", texto.casefold())
     return "".join(c for c in decomposto if unicodedata.category(c) != "Mn")
 
@@ -114,11 +114,11 @@ class BibliotecaCargas:
 
     def buscar(self, texto: str) -> list[CargaTabela]:
         """Cargas cuja tabela, categoria ou descrição contém todas as palavras (sem acento e caixa)."""
-        termos = _normalizar(texto).split()
+        termos = normalizar(texto).split()
         if not termos:
             return self.cargas()
         return [c for c in self.cargas()
-                if all(t in _normalizar(f"{c.tabela} {c.categoria} {c.descricao}") for t in termos)]
+                if all(t in normalizar(f"{c.tabela} {c.categoria} {c.descricao}") for t in termos)]
 
     def origem(self, carga: CargaTabela) -> OrigemCarga:
         return OrigemCarga(Path(self.arquivo).name if self.arquivo else "(sem arquivo)", carga.tabela,

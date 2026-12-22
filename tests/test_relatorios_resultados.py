@@ -28,7 +28,8 @@ from estructo.modelo.registro_processamento import RegistroProcessamento, valida
 from test_fatia_pilar import caso
 
 # D-2238: oráculos à mão com a carga da viga também no trecho rígido (comportamento anterior)
-pytestmark = pytest.mark.usefixtures("carga_viga_no_rigido_antes_d2238", "pilares_materiais_classe_antes_d2431")
+pytestmark = pytest.mark.usefixtures("carga_viga_no_rigido_antes_d2238", "pilares_materiais_classe_antes_d2431",
+                                     "pilares_le_piso_a_piso_antes_d2449")
 
 
 @pytest.fixture(scope="module")

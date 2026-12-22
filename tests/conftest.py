@@ -15,6 +15,7 @@ os.environ["ESTRUCTO_TEMPLATE_ESCRITORIO"] = ""
 os.environ["ESTRUCTO_TARJA_NAO_LIBERADO"] = ""     # a tarja «não liberado» (logotipo), também particular
 os.environ["ESTRUCTO_LOCALIZACAO_ESCRITORIO"] = ""  # o link do QR da localização do escritório, particular
 os.environ["ESTRUCTO_CELULAR_QR"] = ""                # a imagem do celular do bloco do Viewer, particular
+os.environ["ESTRUCTO_CATALOGOS_TQS"] = ""             # a cópia dos catálogos do TQS (CT.1), também particular
 # MS.5d (12/12/2026): a janela confere o projeto inteiro depois do comando («como o TQS»); os testes da janela escritos
 # antes contam com a recusa e a lista de ocorrências no próprio comando (test_conferencia_adiada_ms5d liga o modo novo)
 os.environ["ESTRUCTO_CONFERIR_NO_COMANDO"] = "1"
@@ -375,6 +376,16 @@ def pilares_materiais_classe_antes_d2431():
     antes de `pilares_materiais_kgf_tqs` («não»), sem mudar o oráculo; a conversão tem o próprio teste
     (test_pilares_materiais_kgf_tqs_d2431)."""
     mp = _padrao_antigo("pilares_materiais_kgf_tqs", False)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def pilares_le_piso_a_piso_antes_d2449():
+    """VI.11d2n (D-2449, 22/12/2026): os testes escritos com ℓe = altura do lance como mínimo (λ = 3,00·√12/h) rodam com
+    o padrão de antes de `pilares_le_entre_eixos` («não»), sem mudar o oráculo; a regra nova tem o próprio teste
+    (test_pilares_le_entre_eixos_d2449)."""
+    mp = _padrao_antigo("pilares_le_entre_eixos", False)
     yield
     mp.undo()
 

@@ -127,7 +127,8 @@ def itens_do_escritorio(largura: float, comprimento: float, base_vigota: float, 
 
 def catalogo_tqs(ler_arquivo: Callable[[str], bytes | None], base_vigota: float,
                  com_meia: Iterable[str] = ()) -> tuple[list[ItemEnchimento], list[str]]:
-    """Itens válidos dos catálogos do TQS e os avisos. `ler_arquivo(nome)` devolve o conteúdo de FABNER.DAT ou
+    """Todos os itens dos catálogos do TQS e os avisos (CT.1: o que tem medidas incoerentes fica na lista, como no TQS,
+    com aviso; a janela não deixa usar, `validar_item`). `ler_arquivo(nome)` devolve o conteúdo de FABNER.DAT ou
     ENCHTRE.DAT (None se não existe), para que a leitura do disco fique na borda."""
     from estructo.tqs import catalogo_lajes as cl
     itens, avisos = [], []
@@ -148,9 +149,8 @@ def catalogo_tqs(ler_arquivo: Callable[[str], bytes | None], base_vigota: float,
             item = converter(x)
             erros = validar_item(item)
             if erros:
-                avisos.append(f"{nome}: {'; '.join(erros)} (fora do catálogo)")
-            else:
-                itens.append(item)
+                avisos.append(f"{nome}: {'; '.join(erros)} (só consulta)")
+            itens.append(item)
     return itens, avisos
 
 
@@ -206,6 +206,49 @@ def item_dos_dados(dados: dict) -> ItemEnchimento:
     if erros:
         raise ValueError("; ".join(erros))
     return item
+
+
+@dataclass(frozen=True)
+class DirecaoDoEsquema:
+    """As medidas da seção numa direção de nervura (m), com os nomes das telas de laje: médio, inferior, superior."""
+    intereixo: float
+    medio: float                            # TM: tamanho médio do vazio
+    inferior: float                         # EI: largura da nervura embaixo
+    superior: float                         # ES: largura da nervura em cima (bl na treliçada)
+
+
+@dataclass(frozen=True)
+class EsquemaDoItem:
+    """CT.2: o que o quadro do bloco cota (m). Bloco em 3D: comprimento em x e largura em y, embaixo e em cima, e a
+    altura; `encaixe` é a altura do rebaixo sobre a base da vigota (0 = faces inclinadas ou retas)."""
+    x_inferior: float
+    x_superior: float
+    y_inferior: float
+    y_superior: float
+    altura: float
+    encaixe: float
+    horizontal: DirecaoDoEsquema            # nervuras que correm em x
+    vertical: DirecaoDoEsquema | None       # nervuras que correm em y; None = unidirecional
+
+
+def esquema_do_item(item: ItemEnchimento, altura_vigota: float = 0.0) -> EsquemaDoItem | None:
+    """Medidas do quadro do bloco, ou None se as do catálogo são incoerentes (`validar_item`). Pela D-99 a extensão em x
+    vem de `vazio_*_y`. Treliçada com o bloco mais largo em cima: encaixe de `altura_vigota` sobre a base da vigota."""
+    if validar_item(item):
+        return None
+    f = item.forma
+    (xi, xs), (yi, ys) = extensoes_do_vazio(f)
+    duas = f.tipo == "bidirecional"
+    if not duas:
+        xi = xs = f.comprimento
+    if min(xi, xs, yi, ys) <= 0:
+        return None
+    encaixe = altura_vigota if item.tipo_laje == "Treliçada" and ys > yi and 0 < altura_vigota < f.altura else 0.0
+
+    def direcao(e, inferior, superior):
+        return DirecaoDoEsquema(e, (inferior + superior) / 2, e - inferior, e - superior)
+    return EsquemaDoItem(xi, xs, yi, ys, f.altura, encaixe, direcao(f.intereixo_x, yi, ys),
+                         direcao(f.intereixo_y, xi, xs) if duas else None)
 
 
 # --- geometria ------------------------------------------------------------------------------------------------------

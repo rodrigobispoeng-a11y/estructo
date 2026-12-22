@@ -23,8 +23,8 @@ class JanelaParede(QDialog):
         form = QFormLayout()
         self.tipo = QComboBox()
         self.tipo.setObjectName("tipoParede")
-        for a in alv.ALVENARIAS:
-            self.tipo.addItem(f"{a.descricao} ({formatar_numero(a.peso, 1)} kN/m²)", a.codigo)
+        for a in alv.paredes_disponiveis():
+            self.tipo.addItem(alv.rotulo(a), a.codigo)
         self.tipo.setCurrentIndex(max(self.tipo.findData(codigo), 0))
         form.addRow("Parede", self.tipo)
         self.altura = QLineEdit()

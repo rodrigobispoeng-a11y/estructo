@@ -21,7 +21,8 @@ from estructo.modelo import Criterio
 PRECOS = (("custo_concreto", "Concreto", "R$/m³"), ("custo_forma", "Fôrma", "R$/m²"),
           ("custo_aco", "Aço (CA-50/CA-60)", "R$/kg"), ("custo_cordoalha", "Aço de protensão (cordoalha)", "R$/kg"),
           ("custo_ancoragem_ativa", "Ancoragem ativa", "R$/unidade"),
-          ("custo_ancoragem_passiva", "Ancoragem passiva", "R$/unidade"))
+          ("custo_ancoragem_passiva", "Ancoragem passiva", "R$/unidade"),
+          ("custo_forma_nervura", "Fôrma ou enchimento de nervura", "R$/unidade"))
 # R.6c (05/12/2026): fatores de carbono incorporado (critérios «Carbono incorporado»; padrão = hipótese D-1130), no mesmo
 # diálogo, como os preços cadastrados do RESDES do TQS
 CARBONO = (("carbono_concreto_ate_c32", "Concreto até C32", "kgCO2e/m³"),

@@ -92,7 +92,7 @@ def test_corte_que_nao_cabe_aumenta_a_area_e_depois_a_escala():
     folha = r.novas[0]
     _, vistas = _vistas(ed, folha)
     assert vistas["corte_esquematico"].escala == 300 and folha.area_corte == pytest.approx((210.0, 276.7), abs=0.1)
-    assert pedidos == [250, 250, 300]
+    assert pedidos == [250, 300]             # GD.21: o corte de cada escala desenhado uma vez só
 
 
 def test_escala_livre_pelo_botao_direito_refaz_o_corte(qtbot):

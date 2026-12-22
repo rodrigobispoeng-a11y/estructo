@@ -213,7 +213,10 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                     float(_crit(projeto, edificio, "lajes_negativo_pilar_largura_minima", pav.id)),
                     float(_crit(projeto, edificio, "lajes_negativo_continuidade_fracao", pav.id)),
                     bool(_crit(projeto, edificio, "lajes_negativo_continuidade_ancoragem", pav.id)),
-                    float(_crit(projeto, edificio, "lajes_negativo_pilar_bitola_minima", pav.id)))
+                    float(_crit(projeto, edificio, "lajes_negativo_pilar_bitola_minima", pav.id)),
+                    # D-2462: o pilar dentro do capitel da maciça, com a altura dele (D-2460)
+                    tuple((c, float(getattr(lida, "espessura_capitel", 0.0) or 0.0))
+                          for c in (getattr(lida, "capiteis_macica", None) or ()) if len(c) >= 3))
                 lp.dimensionamento.camadas += [f.camada for f in lp.faixas_pilar]
                 novas = ls.posicoes(lp.faixas_pilar)
                 # D-1031 item 8: as bordas sem continuidade da laje lisa também em faixas

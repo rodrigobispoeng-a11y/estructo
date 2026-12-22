@@ -104,7 +104,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_nervura_mesa_maxima_intereixo", "grelha_elo_elastico_tqs",
               "grelha_cruzamento_ponta_capitel",
               "grelha_capitel_celula_de_entrada", "grelha_capitel_macica_divisor_flexao",
-              "grelha_capitel_macica_divisoes",
+              "grelha_capitel_macica_divisoes", "grelha_furo_sem_linha_na_borda",
               "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_trecho_rigido_h_maior", "grelha_apoio_alem_do_desenho", "grelha_apoio_fim_trecho_rigido",
               "grelha_laje_cruza_viga_no_pilar", "grelha_malha_dentro_do_pilar", "grelha_laje_corta_canto_pilar",
               "grelha_laje_alem_do_eixo_ate_pilar",
@@ -1120,6 +1120,10 @@ class _Gerador:
             faixas_v = [poli for _v, _r, _e, fx in self.faixas for poli in fx]
             colados = centrais + [poli for pilar, poli, _c in self.pilares if pilar.id in de_viga and any(
                 all(pg.ponto_no_poligono(q, f) == pg.FORA for f in faixas_v) for q in poli)]   # sai da viga
+            if self._nerv is None and self.p("grelha_furo_sem_linha_na_borda") >= 0.5:
+                # D-2461 (VI.11e3): na maciça, a linha sobre a borda do furo para nele, como no .GRE do TQS V25
+                # (furos da laje e aberturas da planta: o furo do TQS volta pelo LDF como abertura)
+                colados += vazios
             fj = 1.0 / self.p("grelha_divisor_torcao_lajes")
             xs = [q[0] for q in contorno]
             ys = [q[1] for q in contorno]
@@ -1292,9 +1296,16 @@ class _Gerador:
                 novas = [c0 + (c1 - c0) * j / (n + 1) for c0, c1 in zip(base, base[1:]) for j in range(1, n + 1)]
                 for c in novas:
                     c = round(c, 9)
-                    if lo - pg.TOL <= c <= hi + pg.TOL and not any(abs(c - x) < 1e-6 for x in linhas[direcao]):
+                    if not lo - pg.TOL <= c <= hi + pg.TOL or any(abs(c - x) < 1e-6 for x in base):
+                        continue
+                    # VI.11e3 (D-2461): a linha que outro capitel da mesma faixa já criou ganha também o trecho deste
+                    # (antes só o primeiro capitel da faixa tinha a malha dividida nessa direção: P7 do Tipo)
+                    feita = next((x for x in linhas[direcao] if abs(c - x) < 1e-6), None)
+                    if feita is None:
                         linhas[direcao] = sorted(linhas[direcao] + [c])
                         limites.setdefault((direcao, c), []).append((a, b))
+                    elif limites.get((direcao, feita)):          # linha inteira (de pilar, de viga) fica inteira
+                        limites[(direcao, feita)].append((a, b))
         return {"poligonos": polis, "h": h, "b": self.e / (n + 1)}
 
     def regiao_da_linha(self, regiao, direcao, c):
@@ -1449,6 +1460,13 @@ class _Gerador:
         # P7 girava em torno de y em vez de x e o momento do pilar caía todo no eixo forte
         capiteis = (self._nerv or {}).get("capiteis", ()) if (
             not atravessa and self.p("grelha_cruzamento_ponta_capitel") >= 0.5) else ()
+        if not capiteis and not atravessa and self._nerv is None and getattr(self, "_cap_mac", None) and \
+                self.p("grelha_cruzamento_ponta_capitel") >= 0.5:
+            # D-2461 (VI.11e3, FOR0005M.GRE do Tipo do EST-OP-LAJES, TQS V25): no capitel da laje MACIÇA vale o mesmo
+            # (P6 e P7: as linhas x = 9,975 e 10,15 cruzam a y = 5,25, 5 cm além da face 5,20, com nó; sem ele a
+            # face de cima do pilar ficava mais mole que a de baixo, y = 4,725 a 7,5 cm, e o eixo menor do P7 no
+            # Tipo saía 3× o do TQS)
+            capiteis = self._cap_mac["poligonos"]
         cp_capitel = self.c_ponta_no_pilar() if capiteis else 0.0
         for direcao, outra in (("y", "x"), ("x", "y")):
             for c in linhas[direcao]:

@@ -36,6 +36,9 @@ def main() -> None:
     ap.add_argument("--pilar", action="append", default=[])
     ap.add_argument("--por-no", action="store_true", help="também a reação de cada apoio (nó) do pilar")
     ap.add_argument("--criterio", action="append", default=[], metavar="NOME=VALOR")
+    ap.add_argument("--momentos", action="store_true",
+                    help="também os momentos dos apoios do pilar (VI.11e3): Σ dos momentos nodais e Σ Fz·braço até o "
+                         "centro do contorno, nos dois eixos (tf·m)")
     a = ap.parse_args()
 
     from PySide6.QtWidgets import QApplication
@@ -81,6 +84,23 @@ def main() -> None:
                      if _dentro(c, *g.topologia.nos[k]))
             d = (re_ / rt - 1) if abs(rt) > 1e-6 else float("nan")
             print(f"  {nome:5s} TQS {rt:8.3f}  Estructo {re_:8.3f}  {d:+7.2%}")
+            if a.momentos:
+                xc = sum(q[0] for q in c) / len(c)
+                yc = sum(q[1] for q in c) / len(c)
+                me = [0.0] * 4
+                for nid, r in res.reacoes.items():
+                    n = snap.no(nid)
+                    if _dentro(c, n.x, n.y):
+                        me = [me[0] + r[3] / TF, me[1] + r[4] / TF, me[2] + r[2] / TF * (n.y - yc),
+                              me[3] - r[2] / TF * (n.x - xc)]
+                mt = [0.0] * 4
+                for k in g.topologia.apoios:
+                    x, y = g.topologia.nos[k][:2]
+                    if _dentro(c, x, y):
+                        rr = g.reacao_do_no(k, ct)
+                        mt = [mt[0] + rr.mx, mt[1] + rr.my, mt[2] + rr.fz * (y - yc), mt[3] - rr.fz * (x - xc)]
+                print(f"        Σmx, Σmy, ΣFz·dy, −ΣFz·dx  TQS " + " ".join(f"{v:7.3f}" for v in mt)
+                      + "   Estructo " + " ".join(f"{v:7.3f}" for v in me))
             if a.por_no:                            # um apoio por viga (G7) ou por barra de laje (G11)
                 for k in g.topologia.apoios:
                     if _dentro(c, *g.topologia.nos[k]):

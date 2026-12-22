@@ -763,10 +763,11 @@ def _tabela_vigotas(o, processadas, mm) -> float:
     return y + 1.5 + TEXTO_MM
 
 
-def tabela_aco_vigotas(processadas: list) -> tuple[list, fe.Resumo]:
+def tabela_aco_vigotas(processadas: list, peso: str = "") -> tuple[list, fe.Resumo]:
     """Blocos da tabela de aço (título «VT1A   (X7)» e as linhas da treliça e da adicional) e o resumo (treliça em m
-    e kgf pelo `massa_trelica`, adicional por aço e bitola; sem perdas, como a prancha 016)."""
-    from estructo.lajes.trelicada import massa_trelica
+    e kgf pelo `massa_trelica`, adicional por aço e bitola; sem perdas, como a prancha 016). `peso`: o catálogo do
+    critério `lajes_trelicas_peso` (vazio = o padrão)."""
+    from estructo.lajes.trelicada import PESO_TQS, massa_trelica
     blocos = []
     comp: dict = {}
     for lp in processadas:
@@ -784,7 +785,7 @@ def tabela_aco_vigotas(processadas: list) -> tuple[list, fe.Resumo]:
             blocos.append((t.nome + (f"   (X{q})" if q > 1 else ""), linhas))
     linhas_r = []
     for (aco, bit), c in comp.items():
-        massa = massa_trelica(aco) if not bit else fe.massa_linear(float(bit))
+        massa = massa_trelica(aco, peso or PESO_TQS) if not bit else fe.massa_linear(float(bit))
         linhas_r.append(fe.LinhaResumo(aco, bit, c, c * massa))
     linhas_r.sort(key=lambda l: (bool(l.bitola), float(l.bitola) if l.bitola else 0.0, l.aco))
     totais: dict = {}
@@ -810,13 +811,13 @@ def documento_tabela_vigotas(pavimento, processadas: list, escala: int = ld.E) -
     return _doc(f"{pavimento.nome} - Tabela de vigotas treliçadas", "tabela", escala, o, processadas)
 
 
-def documento_aco_vigotas(pavimento, processadas: list, escala: int = ld.E) -> dd.DocumentoDesenho:
+def documento_aco_vigotas(pavimento, processadas: list, escala: int = ld.E, peso: str = "") -> dd.DocumentoDesenho:
     """EO.4 (entrega real da OBRA-3, folha 028): a tabela de aço das vigotas («VT302A   (X7)», treliça e adicional)
     com o resumo, que vai na folha da negativa."""
     from estructo.desenho import tabela_aco as ta
     mm = escala / 1000.0
     o: list = []
-    blocos, resumo = tabela_aco_vigotas(processadas)
+    blocos, resumo = tabela_aco_vigotas(processadas, peso)
     _de_tabela(o, ta.desenho(blocos, resumo, (0.0, 0.0), escala), mm)
     return _doc(f"{pavimento.nome} - Aço das vigotas treliçadas", "aco_vigotas", escala, o, processadas)
 
@@ -978,7 +979,7 @@ def processadas_do_tqs(pavimento, dados: dict) -> list:
 
 
 def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, titulos_forma: bool, tela: str,
-                          docs_existentes=(), tipicos=(), tqs: dict | None = None) -> tuple[list, list]:
+                          docs_existentes=(), tipicos=(), tqs: dict | None = None, peso: str = "") -> tuple[list, list]:
     """(positiva, negativa): os documentos das treliçadas do pavimento, na ordem das folhas 027 e 028 da entrega real
     (EO.4): na positiva, a planta de montagem, o projeto de fabricação e a tabela de vigotas; na negativa, o aço das
     vigotas, a relação e a estimativa de blocos e a tela soldada (a planta negativa é a das maciças)."""
@@ -1059,7 +1060,7 @@ def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, t
     pos = [montagem, fab]
     if tipico_solto is not None:
         pos.append(tipico_solto)
-    aco = documento_aco_vigotas(pavimento, tab, escala)
+    aco = documento_aco_vigotas(pavimento, tab, escala, peso)
     blocos = None
     if tqs and tqs.get("blocos"):
         blocos = documento_blocos(pavimento, processadas, escala, [tuple(b) for b in tqs["blocos"]])

@@ -60,7 +60,7 @@ def test_sem_o_limite_o_b4_ficava_abaixo_do_tqs():
 def test_criterio_e_malha_de_reserva():
     a, b, h, feq, pp, *_, as_tqs = CASOS["B4"]
     p = parametros()
-    assert p.largura_no == 0.85 and p.trelica(_bloco(a, b, h, pp))["largura_no"] == 0.85
+    assert p.largura_no == 0.85
     nec = p.mbt_tqs(_bloco(a, b, h, pp), ar.Necessidades(as_uniforme_x=30.0),
                     [Combinacao("ELU", ELU, (), _car(feq - pp), False)])
     assert nec.as_uniforme_x == pytest.approx(as_tqs, rel=0.005)
@@ -77,3 +77,18 @@ def test_placar_nao_conta_a_malha_uniforme_do_bloco_em_faixas():
         return cf.blocos_do_estructo(SimpleNamespace(blocos={"B11": item}))["B11"].as_total["x"]
     assert _total(()) == 22.8
     assert _total(("não coube: armado com malha uniforme no fundo (D-2077)",)) == 25.6
+
+
+def test_b8_continua_com_trelica_e_armadura():
+    """O limite não entra no braço da treliça: com ele o B8 (nó em h/2) virava mecanismo e ficava sem armadura."""
+    from estructo.fundacoes.blocos.calculo import calcular_bloco
+    a, b, h, _feq, pp, *_, as_tqs = CASOS["B8"]
+    crit = parametros()
+    # caso 15 («Dim») do BLOCO.LST, tf e tf·m: N 128,40, Mx 0,87, My 1,31, Fx 1,204, Fy −0,476
+    esf = Esforcos(**{k: 1.4 * v * TF for k, v in dict(N=128.40, Mx=0.87, My=1.31, Vx=1.204, Vy=-0.476).items()})
+    car = Carregamento("ELU", {"P": esf}, com_peso_proprio=True, fator_peso_proprio=1.4)
+    comb = [Combinacao("ELU", ELU, (), car, False)]
+    res = calcular_bloco(_bloco(a, b, h, pp), comb, crit)
+    assert [c.erro for c in res.combinacoes] == [None]
+    nec = crit.mbt_tqs(res.bloco, ar.necessidades(res, mult_malha=crit.mult_malha), comb)
+    assert sum(f.as_cm2 for f in nec.faixas) == pytest.approx(as_tqs, rel=0.005)

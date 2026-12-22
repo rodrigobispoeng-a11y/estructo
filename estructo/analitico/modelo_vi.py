@@ -953,6 +953,22 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
     return ct.com_hash(novo)
 
 
+def _com_hiperestatico_das_rpus(projeto, edificio, vi: ct.AnalysisSnapshot) -> ct.AnalysisSnapshot:
+    """VI.11b2b (D-2533): o «ENGAST» (P·e) do caso «Hiperestático de protensão» nas barras de laje e de viga do pórtico
+    em Modelo VI. O `hiperestatico.portico_com_hiperestatico` roda antes de as lajes entrarem e só vê as vigas; no TQS
+    (EST-OP-PROTENDIDAS-5VI, FOR0003MSE.GRE, caso 5) o superelemento do pavimento leva o «ENGAST» de todas as barras da
+    grelha dele. Com as lajes no pórtico, a repartição pela inércia (D-1231) se refaz com as linhas de laje e de viga
+    juntas, como na grelha, em todas as ocorrências da planta."""
+    from estructo.lajes import hiperestatico as hp
+    if not any(c.id == hp.CASO for c in vi.casos):
+        return vi
+    eng = [e for e in vi.engastamentos if e.caso != hp.CASO]
+    for pav in edificio.pavimentos:
+        if getattr(pav, "rpus", None):
+            eng += hp.engastamentos(vi, hp.pavimento_efetivo(projeto, edificio, pav))
+    return replace(vi, engastamentos=tuple(sorted(eng, key=lambda e: e.id)))
+
+
 def transferir_vi(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list, *, agregado: str, metodo: str,
                   isolar: bool):
     """VI.2b/VI.3 (ADR-0016): no Modelo VI as lajes entram no pórtico (`incorporar_lajes`) com as cargas delas nas
@@ -1000,6 +1016,7 @@ def transferir_vi(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list
             break
         vi = replace(vi, **{k: tuple(sorted(v, key=lambda c: c.id))
                             for k, v in _cargas_nos_pedacos(vi, pedacos).items()})
+    vi = _com_hiperestatico_das_rpus(projeto, edificio, vi)
     t = tr.transferir(ct.com_hash(vi), grelhas, agregado=agregado, metodo=metodo, isolar=isolar, so_vigas=True)
     aviso = ct.Diagnostico("aviso", "VI-LAJES-NO-PORTICO", "Modelo VI: as lajes de todas as plantas estão dentro do "
                            "pórtico com as cargas delas (ADR-0016); parede ou escada sobre a viga chega à viga do "

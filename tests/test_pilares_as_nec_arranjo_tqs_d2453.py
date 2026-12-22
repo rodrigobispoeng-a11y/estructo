@@ -79,10 +79,12 @@ def test_faces_do_arranjo_tqs():
     assert cp.faces_do_arranjo_tqs(30.0, 50.0, (12, 5, 1), 30.0, 50.0) == [(3, 5)]
     assert cp.faces_do_arranjo_tqs(30.0, 50.0, (12, 5, 1), 50.0, 30.0) == [(5, 3)]
     assert cp.faces_do_arranjo_tqs(40.0, 40.0, (12, 4, 2), 40.0, 40.0) == [(4, 4)]
-    # D-2456: na quadrada, o B do TQS no b do Estructo; «maior» é a regra da D-2453 (as duas orientações)
-    assert cp.faces_do_arranjo_tqs(40.0, 40.0, (10, 4, 1), 40.0, 40.0) == [(3, 4)]
+    # D-2456 (EST-OP-CARGAS-16B, TQS V25, ASFOCS): na quadrada, as faces de lado H paralelas a x; «maior» é a regra
+    # da D-2453 (as duas orientações)
+    assert cp.faces_do_arranjo_tqs(40.0, 40.0, (10, 4, 1), 40.0, 40.0) == [(4, 3)]
     assert cp.faces_do_arranjo_tqs(40.0, 40.0, (10, 4, 1), 40.0, 40.0, quadrada="maior") == [(3, 4), (4, 3)]
-    assert cp.faces_do_arranjo_tqs(40.0, 40.0, (6, 3, 0), 40.0, 40.0) == [(2, 3)]
+    assert cp.faces_do_arranjo_tqs(40.0, 40.0, (6, 3, 0), 40.0, 40.0) == [(3, 2)]
+    assert cp.faces_do_arranjo_tqs(40.0, 40.0, (10, 3, 2), 40.0, 40.0) == [(3, 4)]
     assert cp.faces_do_arranjo_tqs(30.0, 50.0, (12, 5, 2), 30.0, 50.0) == []
     assert cp.faces_do_arranjo_tqs(30.0, 50.0, (12, 5, 1), 30.0, 60.0) == []
 

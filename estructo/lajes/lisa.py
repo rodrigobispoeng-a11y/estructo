@@ -105,9 +105,11 @@ def _faixa_transversal(pilar: PilarInterno, pilares: list, painel, direcao: str,
 
 
 def picos_na_linha(proc, painel, direcao: str, u0: float, u1: float, t0: float, t1: float,
-                   malha: float) -> list[fx.Faixa]:
+                   malha: float, torcao=None, bases: dict | None = None) -> list[fx.Faixa]:
     """Hipótese 3: o maior m− por metro (módulo) de cada alinhamento das barras em `direcao` com alinhamento em
-    [t0, t1], nas estações com u em [u0 − malha, u1 + malha], envoltória de ELU."""
+    [t0, t1], nas estações com u em [u0 − malha, u1 + malha], envoltória de ELU. `torcao`
+    (`wood_armer.TorcaoDaGrelha`): soma o |Mxy| da grelha, como o TQS (D-2466). `bases`
+    (`esforcos.larguras_das_secoes`): o b que divide o momento de cada barra (D-2467)."""
     from estructo.analitico import combinacoes as cm
     from estructo.fundacoes.blocos import cargas as cb
     from estructo.lajes import esforcos as es
@@ -122,21 +124,25 @@ def picos_na_linha(proc, painel, direcao: str, u0: float, u1: float, t0: float, 
         largura = float(b.largura_tributaria or 0.0)
         if largura <= 0:
             continue
+        base = (bases or {}).get(b.id, largura)
         t = es._alinhamento(snap, b, direcao, painel)
         if not t0 - TOL <= t <= t1 + TOL:
             continue
         ests = cm.estacoes(snap, b.id)
         por_caso = {caso: cm.esforcos_nas_estacoes(snap, proc.resultados[caso], b.id, ests) for caso in casos}
+        mxy = [torcao.nas_estacoes(b.id, c, ests) if torcao is not None else None for c in elu]
         for k_e, e in enumerate(ests):
             p = cm.ponto_da_estacao(snap, e)
             if not u0 - malha - TOL <= p[k] <= u1 + malha + TOL:
                 continue
-            for c in elu:
+            for k_c, c in enumerate(elu):
                 mb = -sum(f * float(por_caso[caso][k_e][4]) for caso, f in c.parcelas)
-                m = -mb / largura                       # m− em módulo (tração em cima)
+                tor = mxy[k_c][k_e] if torcao is not None else 0.0
+                m = (tor - mb) / base                     # m− em módulo (tração em cima)
                 atual = picos.get(t)
                 if atual is None or m > atual.m:
-                    picos[t] = fx.Faixa(direcao, t, largura, m, c.nome, b.id, (p[0], p[1]), mb)
+                    picos[t] = fx.Faixa(direcao, t, largura, m, c.nome, b.id, (p[0], p[1]), mb, torcao=tor,
+                                        base=0.0 if base == largura else base)
     return [picos[t] for t in sorted(picos)]
 
 
@@ -248,6 +254,10 @@ def bandas(picos: list[fx.Faixa], t0: float, t1: float, painel, direcao: str, pa
             else:
                 q[0] += parte
                 g[1] = q[0]
+    # o alargamento pode deixar lado a lado faixas de mesmo arranjo: viram uma só (D-2467, P7 da EST-OP-LAJES)
+    for k in range(len(grupos) - 1, 0, -1):
+        if grupos[k][4] == grupos[k - 1][4]:
+            juntar(grupos[k - 1], grupos[k])
     for k, g in enumerate(grupos):                      # sem vão entre as faixas
         g[0] = t0 if k == 0 else grupos[k - 1][1]
     grupos[-1][1] = t1
@@ -270,7 +280,7 @@ def faixas_sobre_pilares(proc, painel, pilares: list[PilarInterno], par: dm.Para
                          submultiplo: bool = True, minimo_cm: int = 100,
                          bitolas: tuple = (), largura_minima: float = 0.30, fracao_vao: float = 0.25,
                          ancoragem_vao: bool = True, bitola_minima: float = 0.0,
-                         capiteis: tuple = ()) -> list[FaixaPilar]:
+                         capiteis: tuple = (), torcao=None, bases: dict | None = None) -> list[FaixaPilar]:
     """As faixas do negativo sobre os pilares internos do painel (hipóteses do cabeçalho). `bitolas`: as do critério
     `lajes_negativo_pilar_bitolas` (vazio: as da laje); `bitola_minima` (mm, 0 = sem): critério
     `lajes_negativo_pilar_bitola_minima` (FR.5b). `capiteis`: ((polígono, h total), …) dos capitéis da laje maciça
@@ -294,7 +304,7 @@ def faixas_sobre_pilares(proc, painel, pilares: list[PilarInterno], par: dm.Para
         for d in ("x", "y"):
             u0, u1 = (x0, x1) if d == "x" else (y0, y1)
             t0, t1 = _faixa_transversal(pil, pilares, painel, d, malha)
-            picos = picos_na_linha(proc, painel, d, u0, u1, t0, t1, malha)
+            picos = picos_na_linha(proc, painel, d, u0, u1, t0, t1, malha, torcao, bases)
             k_t = 1 if d == "x" else 0
             vao = vao_da_linha(pil, pilares, painel, d, malha) if ancoragem_vao else 0.0
             for a_t, b_t, md, fs in bandas(picos, t0, t1, painel, d, par, largura_minima, h_pil):
@@ -328,7 +338,8 @@ def posicoes(faixas: list[FaixaPilar]) -> list[am.PosicaoLaje]:
 def faixas_de_borda(proc, painel, lado: str, pilares: list[PilarInterno], par: dm.ParametrosLaje, malha: float,
                     largura_minima: float = 1.00, fracao_vao: float = 0.25, ancoragem: bool = True,
                     dobra_viga_cm: int = 15, submultiplo: bool = True,
-                    minimo_cm: int = 100) -> list[tuple[FaixaPilar, am.PosicaoLaje]]:
+                    minimo_cm: int = 100, torcao=None,
+                    bases: dict | None = None) -> list[tuple[FaixaPilar, am.PosicaoLaje]]:
     """L.7c1 (D-1031 item 8): o negativo de borda (sem continuidade) do painel da laje lisa, em faixas como a linha
     do pilar, no lugar de uma camada só com o pico da borda inteira (no Piso 1 do edifício de teste o pico junto dos
     pilares de canto armava os 20 m da borda com ø12,5 c/10):
@@ -347,7 +358,7 @@ def faixas_de_borda(proc, painel, lado: str, pilares: list[PilarInterno], par: d
     e0, e1 = painel.eixos(d)
     eixo = e0 if lado in ("x0", "y0") else e1
     t0, t1 = painel.faces("y" if d == "x" else "x")
-    picos = picos_na_linha(proc, painel, d, eixo - ap.b / 2, eixo + ap.b / 2, t0, t1, malha)
+    picos = picos_na_linha(proc, painel, d, eixo - ap.b / 2, eixo + ap.b / 2, t0, t1, malha, torcao, bases)
     if not picos:
         return []
     linhas = sorted({round(p.centro[k_u], 3) for p in pilares})

@@ -53,10 +53,20 @@ def _direcao(b) -> str | None:
     return None
 
 
+def larguras_das_secoes(snap) -> dict:
+    """barra → b (m) da seção das barras de laje maciça (retângulo b × h). O TQS divide o momento da barra por ele, que é
+    o espaçamento da malha, também junto do pilar e das vigas, onde a faixa tributária é outra (D-2467)."""
+    secoes = {s.id: dict(s.dimensoes) for s in snap.secoes if s.forma == "Retangular"}
+    return {b.id: float(secoes[b.secao_id]["b"]) for b in snap.barras
+            if b.tipo == "grelha_laje" and secoes.get(b.secao_id, {}).get("b", 0) > 0}
+
+
 def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
-             regra_demais: str = fx.DEMAIS_MEDIA) -> MomentosLaje:
+             regra_demais: str = fx.DEMAIS_MEDIA, torcao=None, bases: dict | None = None) -> MomentosLaje:
     """Envoltória de ELU dos momentos por metro do `painel` na grelha resolvida `proc`
-    (`vigas.processamento.ProcessamentoGrelha`). `malha`: espaçamento da malha (critério da grelha), m."""
+    (`vigas.processamento.ProcessamentoGrelha`). `malha`: espaçamento da malha (critério da grelha), m. `torcao`:
+    `wood_armer.TorcaoDaGrelha`, soma o |Mxy| da grelha ao momento das duas faces (D-2466; None: só a flexão).
+    `bases` (`larguras_das_secoes`): o b que divide o momento de cada barra, no lugar da largura tributária (D-2467)."""
     snap = proc.snapshot
     barras = [b for b in snap.barras if b.tipo == "grelha_laje" and b.origem[0].elemento_id == painel.laje_id
               and _direcao(b) is not None and (b.largura_tributaria or 0) > 0]
@@ -75,6 +85,7 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
     for b in barras:
         d = _direcao(b)
         largura = float(b.largura_tributaria)
+        base = (bases or {}).get(b.id, largura)
         transversal = _alinhamento(snap, b, d, painel)
         lim = (painel.y0, painel.y1) if d == "x" else (painel.x0, painel.x1)
         if not lim[0] - 1e-3 <= transversal <= lim[1] + 1e-3:
@@ -84,18 +95,21 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
         compr[(d, transversal)] = compr.get((d, transversal), 0.0) + abs(pb[0] - pa[0] if d == "x" else pb[1] - pa[1])
         # PG.17: os esforços de cada caso em todas as estações da barra de uma vez (mesmo valor bit a bit)
         por_caso = {caso: cm.esforcos_nas_estacoes(snap, proc.resultados[caso], b.id, ests) for caso in casos}
+        mxy = [torcao.nas_estacoes(b.id, c, ests) if torcao is not None else None for c in elu]
         for k_e, e in enumerate(ests):
             p = cm.ponto_da_estacao(snap, e)
             # My de cada caso uma vez; as combinações são lineares (superposição)
             my = {caso: float(por_caso[caso][k_e][4]) for caso in casos}
-            for c in elu:
+            for k_c, c in enumerate(elu):
                 mb = -sum(f * my[caso] for caso, f in c.parcelas)
-                m = mb / largura
-                _pico(picos, d, d, transversal, largura, m, c.nome, b.id, p, mb)
-                if m > res.positivo[d]:
-                    res.positivo[d] = m
+                m = mb / base
+                t = mxy[k_c][k_e] if torcao is not None else 0.0
+                pos, neg = (mb + t) / base, (t - mb) / base      # face de baixo e de cima (D-2466)
+                _pico(picos, d, d, transversal, largura, pos, c.nome, b.id, p, mb, t, base)
+                if pos > res.positivo[d]:
+                    res.positivo[d] = pos
                     res.origem[d] = c.nome
-                if m < 0:
+                if m < 0:                     # só flexão: a torção não leva a barra de cima até o meio do vão
                     # alcance do negativo (o TQS cota a faixa negativa até onde o momento troca de sinal)
                     l0, l1 = painel.lados_da_direcao(d)
                     e0, e1 = painel.eixos(d)
@@ -103,19 +117,20 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
                     perto, dist = (l0, coord_d - e0) if coord_d - e0 <= e1 - coord_d else (l1, e1 - coord_d)
                     if dist > res.alcance_negativo.get(perto, 0.0):
                         res.alcance_negativo[perto] = dist
+                if neg > 0:
                     for lado in painel.lados_da_direcao(d):
                         ap = painel.apoios[lado]
                         eixo = {"x0": painel.x0, "x1": painel.x1, "y0": painel.y0, "y1": painel.y1}[lado]
                         coord = p[0] if d == "x" else p[1]
                         dist_eixo = abs(coord - eixo)
                         if ap.b / 2 - 1e-6 <= dist_eixo <= ap.b / 2 + malha + 1e-6:      # na face (D-1390)
-                            _pico(picos, ("face", lado), d, transversal, largura, -m, c.nome, b.id, p, mb)
-                            if -m > res.negativo_face.get(lado, 0.0):
-                                res.negativo_face[lado] = -m
+                            _pico(picos, ("face", lado), d, transversal, largura, neg, c.nome, b.id, p, mb, t, base)
+                            if neg > res.negativo_face.get(lado, 0.0):
+                                res.negativo_face[lado] = neg
                         if dist_eixo <= ap.b / 2 + malha + 1e-6:
-                            _pico(picos, lado, d, transversal, largura, -m, c.nome, b.id, p, mb)
-                            if -m > res.negativo[lado]:
-                                res.negativo[lado] = -m
+                            _pico(picos, lado, d, transversal, largura, neg, c.nome, b.id, p, mb, t, base)
+                            if neg > res.negativo[lado]:
+                                res.negativo[lado] = neg
                                 res.origem[lado] = c.nome
     for (chave, _t), f in sorted(picos.items(), key=lambda kv: (str(kv[0][0]), kv[0][1])):
         if isinstance(chave, tuple):              # ("face", lado): D-1390
@@ -139,8 +154,9 @@ def _alinhamento(snap, b, d: str, painel) -> float:
     return round((dentro or cs)[0], 4)
 
 
-def _pico(picos, chave, d, transversal, largura, m, comb, barra_id, p, mb) -> None:
+def _pico(picos, chave, d, transversal, largura, m, comb, barra_id, p, mb, torcao=0.0, base=0.0) -> None:
     """Guarda o maior `m` do alinhamento `transversal` da `chave` (direção dos positivos ou lado dos negativos)."""
     atual = picos.get((chave, transversal))
     if atual is None or m > atual.m:
-        picos[(chave, transversal)] = fx.Faixa(d, transversal, largura, m, comb, barra_id, (p[0], p[1]), mb)
+        picos[(chave, transversal)] = fx.Faixa(d, transversal, largura, m, comb, barra_id, (p[0], p[1]), mb, torcao=torcao,
+                                               base=0.0 if base == largura else base)

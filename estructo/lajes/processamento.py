@@ -22,6 +22,7 @@ from estructo.lajes import painel as pn
 from estructo.lajes import recorte as rc
 from estructo.lajes import nervurada as nv
 from estructo.lajes import trelicada as tl
+from estructo.lajes import wood_armer as wa
 
 
 @dataclass
@@ -147,6 +148,10 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     demais = str(_crit(projeto, edificio, "lajes_faixas_demais", pav.id))
     media_unica = bool(_crit(projeto, edificio, "lajes_faixa_unica_media_tqs", pav.id))     # D-2463
     media_piso = bool(_crit(projeto, edificio, "lajes_faixas_media_md_min_tqs", pav.id))    # D-2464
+    # D-2466: só as maciças somam a torção (o TQS não grava o .WOD das plantas nervuradas e treliçadas)
+    torcao = wa.TorcaoDaGrelha(proc) if bool(_crit(projeto, edificio, "lajes_wood_armer_tqs", pav.id)) else None
+    bases = es.larguras_das_secoes(proc.snapshot) \
+        if bool(_crit(projeto, edificio, "lajes_momento_largura_secao_tqs", pav.id)) else None        # D-2467
     dobra_viga = round(float(_crit(projeto, edificio, "lajes_negativo_dobra_viga", pav.id)) * 100)
     # maciça: a ponta do negativo dentro da laje reta (prancha 016 do escritório, D-960) ou dobrada h − 2c (TQS)
     dobra_vao = bool(_crit(projeto, edificio, "lajes_macica_negativo_dobra_no_vao", pav.id))
@@ -193,7 +198,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             lida = pt.ler(laje, pav.id, ocorrencia)
             lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam, cobrimento_borda=par.cobrimento,
                                   furos=_furos_da_macica(edificio, pav, lida, ocorrencia))
-            lp.momentos = es.momentos(proc, lp.painel, malha, pm1, pm2, demais)
+            lp.momentos = es.momentos(proc, lp.painel, malha, pm1, pm2, demais, torcao, bases)
             # L.7c6 (D-1142): o pico junto do furo vai para o reforço, não para a camada inteira
             from estructo.lajes import furos as fu
             lp.avisos += fu.tirar_pico_do_furo(
@@ -234,7 +239,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                     float(_crit(projeto, edificio, "lajes_negativo_pilar_bitola_minima", pav.id)),
                     # D-2462: o pilar dentro do capitel da maciça, com a altura dele (D-2460)
                     tuple((c, float(getattr(lida, "espessura_capitel", 0.0) or 0.0))
-                          for c in (getattr(lida, "capiteis_macica", None) or ()) if len(c) >= 3))
+                          for c in (getattr(lida, "capiteis_macica", None) or ()) if len(c) >= 3), torcao, bases)
                 lp.dimensionamento.camadas += [f.camada for f in lp.faixas_pilar]
                 novas = ls.posicoes(lp.faixas_pilar)
                 # D-1031 item 8: as bordas sem continuidade da laje lisa também em faixas
@@ -246,7 +251,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                         float(_crit(projeto, edificio, "lajes_faixas_largura_minima", pav.id)),
                         float(_crit(projeto, edificio, "lajes_negativo_borda_fracao", pav.id)),
                         bool(_crit(projeto, edificio, "lajes_negativo_continuidade_ancoragem", pav.id)),
-                        dobra_viga, submultiplo, minimo)
+                        dobra_viga, submultiplo, minimo, torcao, bases)
                     if not bordas:
                         continue
                     velha = lp.dimensionamento.camada(dm.NEGATIVA_BORDA, lado)

@@ -2,6 +2,8 @@
 dropPanelThickness), como o «capitel» do Modelador do TQS; o modelo-padrão de lajes especiais sai sem aviso na ida."""
 import math
 
+import pytest
+
 from estructo.tqs import ida
 from tools.obra_padrao_lajes_tqs import ESPESSURA_CAPITEL, projeto_lajes
 from tools.tqs_ponte import montar_no_tqs as mt
@@ -163,3 +165,25 @@ def test_macica_sem_barra_sobre_a_borda_do_furo():
     nos = {n.id: n for n in snap.nos}
     assert _trechos(snap, nos, 0, 7.0, 6.65, 8.75) == [(6.65, 7.0), (8.5, 8.75)]
     assert _trechos(snap, nos, 1, 7.0, 6.65, 8.4) == [(6.65, 7.0), (8.0, 8.05), (8.05, 8.4)]
+
+
+def test_negativo_sobre_o_pilar_do_capitel_com_a_altura_dele():
+    """D-2462 (VI.11e3b): o negativo sobre o pilar dentro do capitel da maciça é dimensionado com a altura do capitel
+    (TQS V25, faixas FAN do Tipo do EST-OP-LAJES sobre os capitéis do P6 e do P7: d de 21,5 a 22,9 cm na laje de 16 com
+    capitel de 26). Antes, com d da laje (12,7 cm), o pico sobre o P7 não cabia e a laje inteira ficava sem
+    dimensionamento. Conta à mão: d = h − c − φ/2 = 0,26 − c − φ/2; ρmín sobre h·1 m do capitel (Tabela 19.1)."""
+    from estructo.lajes import dimensionamento as dm
+    from estructo.lajes import lisa as ls
+    from estructo.lajes import processamento as pl
+    proj, ed, pav, _snap = _grelha_tipo()
+    proc = pl.processar_pavimento(proj, ed, pav.id)
+    (lp,) = proc.lajes.values()
+    assert lp.erro is None
+    par = pl.parametros(proj, ed, pav)
+    sobre = [c for c in lp.dimensionamento.camadas if c.papel == ls.NEGATIVA_PILAR]
+    assert sobre and all(c.face == dm.SUPERIOR for c in sobre)
+    for c in sobre:
+        assert c.d == pytest.approx(ESPESSURA_CAPITEL - par.cobrimento - c.bitola / 2000)
+    # fora dos capitéis (negativos de borda da laje lisa) segue a laje de 16 cm
+    borda = [c for c in lp.dimensionamento.camadas if c.papel == dm.NEGATIVA_BORDA]
+    assert borda and all(c.d < 0.16 for c in borda)

@@ -101,15 +101,16 @@ def test_planta_positiva(caso):
     ferros = [o.ferro for o in doc.objetos if o.ferro is not None]
     assert [(f.marca, f.grupos, f.faixa[3], f.bitola, f.comprimento_cm) for f in ferros] == [(1, 2, 7, 8.0, 517)] * 6
     assert not [t for t in avisos if "acrescentar na prancha" in t]
-    # a chamada em duas linhas dentro de uma fileira de blocos, sem cruzar as vigotas
+    # a chamada numa linha só, paralela ao ferro e ao lado dele; a medida do trecho reto entre as vigotas
     from estructo.desenho import ferro_desenho as fd
     vigotas = sorted({v.coord for lp in _l.values() for v in lp.trelicada.vigotas})
     for f in ferros:
-        textos = fd.representacao(f, 50, formato=fd.FORMATO_LAJE).textos
-        assert {"2x7 N1 ø 8", "C/NERV C=517", "509", "8", "(348)"} == {t.texto for t in textos}
-        for t in textos[1:3]:
-            y0 = t.pontos[0][1]
-            assert not any(y0 < c + 0.045 and y0 + t.altura_texto * 0.05 > c - 0.045 for c in vigotas)
+        textos = {t.texto: t for t in fd.representacao(f, 50, formato=fd.FORMATO_LAJE).textos}
+        assert {"2x7 N1 ø 8 C/NERV C=517", "509", "8", "(348)"} == set(textos)
+        cham, x = textos["2x7 N1 ø 8 C/NERV C=517"], f.pontos[1][0]
+        assert cham.angulo == pytest.approx(math.pi / 2) and abs(cham.pontos[0][0] - x) < 0.20
+        y = textos["509"].pontos[0][1]
+        assert not any(abs(y - c) < 0.045 + 0.13 for c in vigotas)
 
 
 def test_planta_negativa(caso):
@@ -117,6 +118,21 @@ def test_planta_negativa(caso):
     ferros = [o.ferro for o in _doc(docs, ld.FORMATO_LAJE, "superior").objetos if o.ferro is not None]
     por_nerv = sorted((f.comprimento_cm, f.grupos, f.faixa[3], f.bitola) for f in ferros if f.por_nervura)
     assert por_nerv == [(120, 2, 7, 6.3)] * 6 + [(300, 2, 7, 6.3)] * 3
+
+
+def test_chamada_numa_linha_quando_o_ferro_e_maior_que_o_texto(caso):
+    """Eng. Rodrigo, 22/12/2026: o texto fica sempre numa linha se o ferro é mais comprido que ele: as C=300 e as C=517
+    numa linha; as de borda (reta de 105, texto de mais de 2 m) em duas."""
+    from estructo.desenho import ferro_desenho as fd
+    _l, docs, _a = caso
+    vistos = set()
+    for doc in (_doc(docs, "montagem", "inferior"), _doc(docs, ld.FORMATO_LAJE, "superior")):
+        for f in (o.ferro for o in doc.objetos if o.ferro is not None):
+            textos = [t.texto for t in fd.representacao(f, 50, formato=fd.FORMATO_LAJE).textos]
+            inteira = fd.texto_chamada(f, formato=fd.FORMATO_LAJE) in textos
+            assert inteira == (f.comprimento_cm >= 300), textos
+            vistos.add(f.comprimento_cm)
+    assert vistos == {120, 300, 517}
 
 
 def _com_shaft(contorno):
@@ -263,8 +279,10 @@ def test_vigotas_a_90_graus():
     (p,) = [q for q in l1.transversais if q.face == dm.INFERIOR]
     assert p.direcao == "x" and p.trechos == [8, 509, 0]
     doc = _doc(docs, "montagem", "inferior")
-    assert all(f.angulo_chamada_externa == pytest.approx(math.pi / 2) for f in (o.ferro for o in doc.objetos)
-               if f is not None)
+    from estructo.desenho import ferro_desenho as fd
+    chamadas = [t for o in doc.objetos if o.ferro is not None
+                for t in fd.representacao(o.ferro, 50, formato=fd.FORMATO_LAJE).textos if "C/NERV" in t.texto]
+    assert len(chamadas) == 6 and all(t.texto.startswith("2x7") and abs(t.angulo) < 1e-9 for t in chamadas)
 
 
 def test_coordenadas_so_nos_vaos_de_duas_calhas():

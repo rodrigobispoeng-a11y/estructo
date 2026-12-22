@@ -1249,10 +1249,10 @@ def ferros_das_nervuras(lp, face: str, proxima: int, escala: int) -> tuple[list,
 
 def ferros_das_transversais(lp, proxima: int, escala: int, marcas: dict, textos: list) -> tuple[list, int, dict]:
     """CT.4 (D-2543): as barras de baixo das nervuras transversais dos blocos com calha na planta de montagem, como as da
-    nervurada (D-500): a barra de uma nervura e a faixa da primeira à última. A linha da faixa, a chamada (em duas linhas,
-    paralela às vigotas) e a medida do trecho reto ficam cada uma no meio de uma fileira de blocos, sem cruzar as
-    vigotas, na nervura e na fileira em que a chamada não encosta nos `textos` já postos (caixas em m, que ganham as
-    novas) nem cruza outra barra; as barras com menos fileiras à disposição (as cortadas pelo shaft) escolhem primeiro. `marcas`: as já dadas na planta (barras iguais de outra laje dividem a marca). Devolve os objetos, a última
+    nervurada (D-500): a barra de uma nervura e a faixa da primeira à última. A chamada corre ao longo do
+    ferro (pedido do Eng. Rodrigo, 22/12/2026), na nervura e na altura em que não encosta nos `textos` já postos (caixas em
+    m, que ganham as novas) nem em outra barra; a linha da faixa e a medida do trecho reto ficam no meio de uma fileira de
+    blocos, sem cruzar as vigotas. As barras com menos fileiras à disposição (as cortadas pelo shaft) escolhem primeiro. `marcas`: as já dadas na planta (barras iguais de outra laje dividem a marca). Devolve os objetos, a última
     marca e {objeto: 1ª e última barra} (3D)."""
     from estructo.desenho import ferro_desenho as fd
     from estructo.desenho.fonte_romans import largura_do_texto
@@ -1291,7 +1291,7 @@ def ferros_das_transversais(lp, proxima: int, escala: int, marcas: dict, textos:
     com_lugar = {id(q[0]) for q in a_por}
     textos += caixas_dos_textos([o for o in objetos if id(o.ferro) not in com_lugar], escala)
     for q in a_por:
-        _linha_da_faixa(*q, alt, mm, largura_do_texto, textos)
+        _linha_da_faixa(*q, mm, textos)
     a_por.sort(key=lambda q: (len(q[5]), q[1].quantidade))
     for q in a_por:
         barras = [_limites(o.ferro.pontos) for o in objetos if o.ferro is not q[0]]
@@ -1315,67 +1315,72 @@ def _sobrepostas(cx, caixas) -> int:
     return sum(cx[0] < q[2] and q[0] < cx[2] and cx[1] < q[3] and q[1] < cx[3] for q in caixas)
 
 
-def _linha_da_faixa(f, faixa, k: int, a: float, b: float, meios, alt: float, mm: float, largura, textos) -> None:
+def _linha_da_faixa(f, faixa, k: int, a: float, b: float, meios, mm: float, textos) -> None:
     """A linha da faixa do ferro `f` no meio da fileira de blocos mais perto de 1/4 da barra em que o texto dela não
-    encosta nos `textos`. Reserva o lugar do texto."""
+    encosta nos `textos`. Reserva o lugar do texto e da linha."""
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho.fonte_romans import largura_do_texto
     if faixa.quantidade < 2:
         return
-    def pt(u, t):
-        return (u, t) if k == 0 else (t, u)
     t0, t1 = faixa.inicio[1 - k], faixa.fim[1 - k]
-    meio, w = (t0 + t1) / 2, largura(f"({abs(t1 - t0) * 100:.0f})", alt) * mm / 2
 
-    def caixa(m):                                  # o texto fica acima da linha deitada, à esquerda da em pé
-        s0, s1 = (m, m + (alt + 1.5) * mm) if k == 1 else (m - (alt + 1.5) * mm, m)
-        return _limites([pt(s0, meio - w), pt(s1, meio + w)])
-    u = min(meios, key=lambda m: (_sobrepostas(caixa(m), textos), abs(m - (a + 0.25 * (b - a)))))
-    f.faixa[0], f.faixa[1] = pt(u, t0), pt(u, t1)
-    textos.append(caixa(u))
+    def caixas(m):
+        f.faixa[0], f.faixa[1] = ([m, t0], [m, t1]) if k == 0 else ([t0, m], [t1, m])
+        return [_limites(_caixa_texto(t, mm, True)) for t in
+                fd.representacao(f, round(mm * 1000), formato=fd.FORMATO_LAJE).textos if t.texto.startswith("(")]
+    # e que deixa, de um dos lados, lugar para a chamada numa linha (se ela cabe na barra)
+    cham = (largura_do_texto(fd.texto_chamada(f, formato=fd.FORMATO_LAJE), fd._altura("texto.corrente")) + 4.0) * mm
+    u = min(meios, key=lambda m: (sum(_sobrepostas(c, textos) for c in caixas(m)),
+                                  cham <= b - a and max(m - a, b - m) < cham, abs(m - (a + 0.25 * (b - a)))))
+    textos += caixas(u)
+    textos.append(_limites([(q[0] + s_ * mm, q[1] + s_ * mm) for q in f.faixa[:2] for s_ in (-1.0, 1.0)]))
+
+
+PASSO_CHAMADA_M = 0.05             # passo da procura do lugar da chamada ao longo da barra
 
 
 def _textos_nas_fileiras(f, faixa, k: int, a: float, b: float, meios, alt: float, mm: float, largura, textos,
                          barras=()) -> None:
-    """Põe no ferro `f` (nervura transversal, ao longo do eixo `k`) a chamada e a medida do trecho reto no meio de duas
-    fileiras de blocos (`meios`), fora da linha da faixa, e escolhe a nervura da barra desenhada: a que menos encosta
-    nos `textos` e, depois, nas outras `barras`."""
+    """Põe no ferro `f` (nervura transversal, ao longo do eixo `k`) a chamada paralela a ele e, do outro lado, a medida do
+    trecho reto no meio de uma fileira de blocos (`meios`) fora da linha da faixa. Escolhe a nervura da barra desenhada, o
+    lado e a altura da chamada: o lugar que menos encosta nos `textos` e, depois, nas outras `barras`."""
     from estructo.desenho import ferro_desenho as fd
 
     def pt(u, t):
         return (u, t) if k == 0 else (t, u)
-    livres = [m for m in meios if faixa.quantidade < 2 or abs(m - f.faixa[0][k]) > 1e-9] or meios
+
+    def caixa(u, meia, t, lado, fim_mm):           # texto ao longo da barra, a até `fim_mm` dela; lado +1 = acima / à esquerda
+        s_ = lado if k == 0 else -lado
+        return _limites([pt(u - meia, t + s_ * 0.3 * mm), pt(u + meia, t + s_ * fim_mm * mm)])
+    af = fd.AFASTAMENTO_TEXTO_LAJE_MM
     cham = fd.texto_chamada(f, formato=fd.FORMATO_LAJE)
+    uma = largura(cham, alt) * mm <= b - a
     i = cham.find(" C/")
-    meia, alto = max(largura(cham[:i], alt), largura(cham[i + 1:], alt)) * mm / 2, 2.6 * alt * mm
+    meia = (largura(cham, alt) if uma else max(largura(cham[:i], alt), largura(cham[i + 1:], alt))) * mm / 2 + mm
+    fim = af + alt * (1.0 if uma else 2.6) + 1.0
     t0, t1 = sorted((faixa.inicio[1 - k], faixa.fim[1 - k]))
     n = faixa.quantidade
     nervuras = [t0 + (t1 - t0) * j / (n - 1) for j in range(n)] if n > 1 else [t0]
     atual = faixa.eixo[0][1 - k]
+    normal = -1.0 if len(f.pontos) > 2 else 1.0    # o lado oposto às dobras, como nas outras barras da planta
+    passos = int(max(b - a - 2 * meia, 0.0) / PASSO_CHAMADA_M)
+    alturas = [a + meia + j * PASSO_CHAMADA_M for j in range(passos + 1)] if passos else [(a + b) / 2]
     melhor = None
     for t in nervuras:
-        for lado in (1.0, -1.0):
-            centro = t + lado * (1.5 * mm + meia)
-            for m in livres:
-                caixa = _limites([pt(m - alto / 2 - mm, centro - meia - mm), pt(m + alto / 2 + mm, centro + meia + mm)])
-                toca = _sobrepostas(caixa, textos)
-                cruza = _sobrepostas(caixa, barras)
-                fora = not t0 - 0.3 <= centro - meia or not centro + meia <= t1 + 0.3
-                custo = (toca, cruza, fora, round(abs(t - atual), 6), lado < 0, abs(m - (a + 0.4 * (b - a))))
+        for lado in (normal, -normal):
+            for u in alturas:
+                cx = caixa(u, meia, t, lado, fim)
+                custo = (_sobrepostas(cx, textos), _sobrepostas(cx, barras), round(abs(t - atual), 6), lado != normal,
+                         abs(u - (a + b) / 2))
                 if melhor is None or custo < melhor[0]:
-                    melhor = (custo, t, centro, m)
-    _custo, t, centro, m = melhor
+                    melhor = (custo, t, lado, u)
+    _custo, t, lado, u = melhor
     f.pontos = [pt(p[k], t) if abs(p[1 - k] - atual) < 1e-9 else pt(p[k], p[1 - k] + t - atual) for p in f.pontos]
-    if k == 1:                                     # vigotas em x: a chamada na horizontal, a barra em pé
-        f.chamada = [centro, m + alto / 2]
-    else:
-        f.chamada, f.angulo_chamada_externa = [m - alto / 2, centro], math.pi / 2
-    # a medida do trecho reto, do lado de leitura da barra (à esquerda da em pé, acima da deitada)
-    resto = [q for q in livres if q != m] or livres
-    fora, w = (1.0 if k == 0 else -1.0), largura(str(round((b - a) * 100)), alt) * mm / 2
-
-    def ocupada(q):
-        c0, c1 = t + fora * 0.3 * mm, t + fora * (alt + 1.5) * mm
-        return _sobrepostas(_limites([pt(q - w, c0), pt(q + w, c1)]), textos)
-    f.meio_reta = list(pt(min(resto, key=lambda q: (ocupada(q), abs(q - m))), t))
+    f.meio_chamada, f.lado_chamada_laje = list(pt(u, t)), lado
+    livres = [m for m in meios if n < 2 or abs(m - f.faixa[0][k]) > 1e-9] or meios
+    w = largura(str(round((b - a) * 100)), alt) * mm / 2
+    f.meio_reta = list(pt(min(livres, key=lambda q: (_sobrepostas(caixa(q, w, t, -lado, af + alt), textos), abs(q - u))),
+                          t))
 
 
 FOLGA_TITULO_VIGA_MM = 1.5         # folga em volta do título da viga contra ferros, faixas e textos
@@ -2923,6 +2928,7 @@ def _afastar_chamadas_das_barras(ferros, mm) -> None:
     from estructo.desenho.fonte_romans import largura_do_texto
     alt = fd._altura("texto.corrente")
     banda = (fd.AFASTAMENTO_TEXTO_LAJE_MM + 2.6 * alt) * mm       # duas linhas de texto e o afastamento
+    movidas = False
     for f in ferros:
         if f.meio_chamada is not None or f.meio_reta is not None:   # continuidade em duas linhas: posição própria
             continue
@@ -2951,6 +2957,24 @@ def _afastar_chamadas_das_barras(ferros, mm) -> None:
             continue
         cortes = [lo] + sorted(cruz) + [hi]
         i, j = max(zip(cortes, cortes[1:]), key=lambda s: s[1] - s[0])
+        if j - i < 2 * meia and 2 * (meia - FOLGA_CHAMADA_CRUZAMENTO_MM * mm) <= hi - lo:
+            # ferro mais comprido que o texto: a chamada fica SEMPRE numa linha (Eng. Rodrigo, 22/12/2026). A linha da
+            # faixa da própria barra, se é ela que atrapalha, anda para perto da ponta
+            novo = (i + j) / 2
+            if f.faixa:
+                propria = f.faixa[0][k]
+                cortes = [lo] + sorted(x for x in cruz if abs(x - propria) > 1e-9) + [hi]
+                i, j = max(zip(cortes, cortes[1:]), key=lambda s: s[1] - s[0])
+                if j - i > 2 * meia:
+                    acima = propria > (i + j) / 2
+                    u = (i + 2 * meia + j) / 2 if acima else (i + j - 2 * meia) / 2
+                    f.faixa[0], f.faixa[1] = _faixa_cruzando_em(f, k, u)
+                    novo = (i + u) / 2 if acima else (u + j) / 2
+                    movidas = True
+            sobra = meia - FOLGA_CHAMADA_CRUZAMENTO_MM * mm
+            novo = min(max(novo, lo + sobra), hi - sobra)
+            f.meio_chamada = [novo, a[1]] if horizontal else [a[0], novo]
+            continue
         if j - i < 2 * meia:                   # nenhum pedaço livre cabe a chamada numa linha
             # negativo de continuidade: volta às duas linhas fora da viga comum, de onde a centralização o tirou (a faixa
             # da própria barra, a 0,8 do trecho reto, cruzava o texto; regra de 22/11/2026: texto nunca sob uma linha).
@@ -2972,6 +2996,8 @@ def _afastar_chamadas_das_barras(ferros, mm) -> None:
             continue
         novo = (i + j) / 2
         f.meio_chamada = [novo, a[1]] if horizontal else [a[0], novo]
+    if movidas:
+        _afastar_textos_das_faixas(ferros, mm)
 
 
 def _caixa_do_texto(t, mm):

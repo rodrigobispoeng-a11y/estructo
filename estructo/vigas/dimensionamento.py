@@ -122,6 +122,9 @@ class ParametrosViga:
     # e da geometria especial: 53 de 53 «Tsd» (lendo só nos pontos, 39); obra real (TQS V22) 19 de 19. Critério
     # `vigas_torcao_leitura_tqs`; aqui desligado (`torcao_pontos_leitura` entre as faces, com a faixa)
     torcao_leitura_tqs: bool = False
+    # VI.11d3c4 (D-2454): cortante com d = h − CG do arranjo da flexão (RELDTVeT do TQS); critério
+    # `vigas_cortante_d_pelo_cg`; aqui desligado (d = h − d′ fixo)
+    cortante_d_pelo_cg: bool = False
     # CAL.1 (D-1731, calibração do detalhamento, 10/12/2026): espaçamento mínimo (m) dos estribos de cortante e torção;
     # abaixo dele, a bitola sobe (até bw/10, 18.3.3.2) como na ação local (D-1163). 18.3.3.2 pede espaçamento que deixe
     # passar o vibrador; a OBRA-2 tinha ø5 c/3 na torção (TQS: ø8 c/8). Critério `vigas_estribo_s_minimo` (12 cm no edifício, D-2364); aqui 0,
@@ -1088,7 +1091,17 @@ def ligacao_mesa_alma(r: fx.ResultadoFlexao, aba: float, vsd: float, fywk: float
     return ct.ligacao_mesa_alma(vsd, r.md, fc, fc_aba, aba, sec.bf, sec.hf, not blk.na_alma, r.conc, fywk, crit)
 
 
-def _faixas_de_estribos(v, env: Envoltoria, par: ParametrosViga, conc, bw: float, h: float, tor) -> tuple:
+def yg_do_vao(v, secoes_flexao, h: float) -> float | None:
+    """D-2454: o maior d′ (m) do arranjo de flexão (`SecaoFlexao.resultado.d_linha`, cm) entre as seções do vão e as
+    dos apoios dele (a até h das faces), limitado a h/2; None sem seção com d′."""
+    ys = [sf.resultado.d_linha / 100.0 for sf in secoes_flexao
+          if v.s0 - h - 1e-9 <= sf.s <= v.s1 + h + 1e-9 and math.isfinite(getattr(sf.resultado, "d_linha", math.nan))
+          and math.isfinite(getattr(sf.resultado, "as_adotada", math.nan))]
+    return min(max(ys), 0.5 * h) if ys else None
+
+
+def _faixas_de_estribos(v, env: Envoltoria, par: ParametrosViga, conc, bw: float, h: float, tor,
+                        d_linha: float | None = None) -> tuple:
     """CAL.4 (D-1821): o vão entre as faces em n = mín(`estribo_trechos`, ⌊ℓ/`estribo_trecho_minimo`⌋) trechos iguais;
     cada um com os estribos da maior |Vsd| dentro dele (17.4.2.2 com a cortante da seção); trechos vizinhos com o
     mesmo estribo se juntam. () quando fica um só. A torção é a do vão (a favor da segurança) ou, com
@@ -1097,7 +1110,7 @@ def _faixas_de_estribos(v, env: Envoltoria, par: ParametrosViga, conc, bw: float
     n = min(par.estribo_trechos, int(vao / par.estribo_trecho_minimo + 1e-9)) if par.estribo_trecho_minimo > 0 else 0
     if n <= 1:
         return ()
-    d_cm = (h - par.d_linha) * CM
+    d_cm = (h - (par.d_linha if d_linha is None else d_linha)) * CM     # D-2454: o d′ do cortante do vão
     lidas = None
     if tor is not None and par.torcao_por_trecho:
         if par.torcao_leitura_tqs:                                       # D-2438: com as divisas dos trechos
@@ -1398,8 +1411,9 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
     # VI.11y (D-2320): os estribos primeiro, porque a altura útil da flexão (D-2311) usa a bitola do estribo do vão;
     # os avisos do cortante seguem depois dos da flexão
     avisos_flexao, avisos = avisos, []
-    cortes, a_l = [], {}
-    for v in _vaos(entrada):
+    def _cortante_do_vao(v, dl_v):
+        """O cortante e a torção de um vão com d = h − `dl_v` (m); (TrechoCortante, avisos do vão)."""
+        avisos = []
         _, vmax = extremo(env.x, env.v_max, v.s0, v.s1, maior=True)
         _, vmin = extremo(env.x, env.v_min, v.s0, v.s1, maior=False)
         bw, h = entrada.secao_vao(v)                                     # D-411: seção do vão
@@ -1411,7 +1425,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         vsd = max(abs(vmax), abs(vmin))
         if par.cortante_pontos_leitura >= 2:                             # VI.11l (D-2306): como o TQS
             vsd = vsd_nos_pontos(env, v, par.cortante_pontos_leitura, h if par.cortante_vao_efetivo else None)
-        d_cm = (h - dl) * CM
+        d_cm = (h - dl_v) * CM
         cort = ct.dimensionar(bw * CM, d_cm, conc, vsd, par.modelo, par.theta, par.alpha, par.fywk, crit)
         tor = None
         if tsd > TOL:
@@ -1432,14 +1446,13 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
                                                        bw, md_desn, entrada.desnivel_laje_minima)
         else:
             est = _estribos(cort_est, tor, par, v.indice, avisos)
-        a_l[v.indice] = cort.a_l / CM
         subs = []
         trechos = entrada.subtrechos(v)
         if len(trechos) > 1 and not par.dobradas:
             # cada trecho com a seção dele e a cortante do vão (a favor da segurança); o VRd2 e a flexão do vão
             # continuam pela menor seção (D-411)
             for s0, s1, bs, hs in trechos:
-                cs = ct.dimensionar(bs * CM, (hs - dl) * CM, conc, vsd, par.modelo, par.theta, par.alpha, par.fywk,
+                cs = ct.dimensionar(bs * CM, (hs - dl_v) * CM, conc, vsd, par.modelo, par.theta, par.alpha, par.fywk,
                                     crit)
                 ts = None
                 if tor is not None:                     # D-1229: a torção desprezada no vão fica fora dos trechos
@@ -1452,10 +1465,17 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
                 subs.append((s0, s1, bs, hs, es))
         faixas = ()
         if par.estribo_trechos > 1 and not subs and dob is None and local is None and desn is None:
-            faixas = _faixas_de_estribos(v, env, par, conc, bw, h, tor)
-        cortes.append(TrechoCortante(v.indice, vsd, tsd, cort.a_l / CM, cort, tor, est, dob, planos, tuple(subs),
-                                     local, desn, faixas))
+            faixas = _faixas_de_estribos(v, env, par, conc, bw, h, tor, dl_v)
         avisos += [f"Vão {v.indice}: {a}" for a in cort.avisos]
+        return TrechoCortante(v.indice, vsd, tsd, cort.a_l / CM, cort, tor, est, dob, planos, tuple(subs), local,
+                              desn, faixas), avisos
+
+    cortes, a_l, avisos_vao = [], {}, {}
+    for v in _vaos(entrada):
+        t, av = _cortante_do_vao(v, dl)
+        cortes.append(t)
+        a_l[v.indice], avisos_vao[v.indice] = t.a_l, av
+    avisos += [a for av in avisos_vao.values() for a in av]
     avisos_cortante, avisos = avisos, avisos_flexao
     phi_t_vao = {}
     if par.estribo_do_vao_d:
@@ -1569,6 +1589,20 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         flexao.append(SecaoFlexao(rotulo, s, md, lim, r, lig))
         avisos += [f"{rotulo}: {a}" for a in r.avisos if not a.startswith(AVISO_NEGATIVO_T)]
 
+    if par.cortante_d_pelo_cg:
+        # VI.11d3c4 (D-2454): o cortante com d = h − yg, yg = CG da armadura de flexão do arranjo (o maior das seções do
+        # vão e dos apoios dele), como o CAD/Vigas do TQS (RELDTVeT: Vc, VRd2 e Asw com «yg» por faixa; a decalagem
+        # segue com o d nominal). HIPÓTESE CONSERVADORA: o maior yg do vão para a cortante máxima do vão
+        trocou = False
+        for i, (v, t) in enumerate(zip(_vaos(entrada), cortes)):
+            yg = yg_do_vao(v, (*flexao, *lados), entrada.secao_vao(v)[1])
+            if yg is None or yg <= dl + 1e-6:
+                continue
+            cortes[i], avisos_vao[v.indice] = _cortante_do_vao(v, yg)
+            a_l[v.indice] = cortes[i].a_l
+            trocou = True
+        if trocou:
+            avisos_cortante = [a for av in avisos_vao.values() for a in av]
     avisos += avisos_cortante
 
     dec = envoltoria_decalada(env, entrada, a_l)

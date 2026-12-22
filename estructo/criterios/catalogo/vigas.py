@@ -424,6 +424,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "RELGER × VGESFS do TQS V26 da obra-padrão e da geometria especial: 53 de 53 «Tsd» (D-2438)",
                       ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
                       tipo="sim/não"),
+    # VI.11d3c4 (22/12/2026, D-2454): cortante com d = h − yg (CG da armadura de flexão), como o CAD/Vigas do TQS
+    DefinicaoCriterio("vigas_cortante_d_pelo_cg",
+                      "Vigas: cortante com a altura útil pelo CG da armadura de flexão do arranjo (o maior do vão e dos "
+                      "apoios dele) (sim, como o CAD/Vigas do TQS; não, d = h − d′ fixo)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "RELDTVeT do TQS V25 do modelo-padrão de cargas especiais: Vc, VRd2 e Asw por faixa com «yg» "
+                      "(V6 do Tipo 1: VRd2 34,24/30,74 = (50 − 5,16)/(50 − 9,75)) (D-2454)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
     # VI.10b9c (D-1282): média de |T| numa faixa de n·h antes da leitura do TSd
     DefinicaoCriterio("vigas_torcao_faixa_media",
                       "Vigas: torção: faixa, em múltiplos da altura h, em que |T| é tomado pela média antes da leitura do "
@@ -681,6 +690,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_d_cg_minimo": ("Vigas",),
     "vigas_d_escolha_direta": ("Vigas",),
     "vigas_torcao_leitura_tqs": ("Vigas",),
+    "vigas_cortante_d_pelo_cg": ("Vigas",),
     "vigas_materiais_kgf_tqs": ("Vigas",),
     "vigas_d_estribo_do_vao": ("Vigas",),
     "vigas_mesa_extremo_eixo_efetivo": ("Vigas",),

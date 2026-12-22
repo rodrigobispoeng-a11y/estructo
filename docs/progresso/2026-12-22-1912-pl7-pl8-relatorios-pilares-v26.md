@@ -11,4 +11,6 @@
   ao maior das duas direções, como na V26.
 - **Cores (Eng. Rodrigo, 22/12):** layout do TQS, quadros, títulos e ligações nas cores do tema do Estructo; as barras de ρ, ν e
   Sd/Rd e o desenho da seção ficam com as cores do TQS.
+- **Tema escuro (Eng. Rodrigo, 22/12):** as páginas de todos os relatórios ficam claras também no tema escuro (antes o fundo
+  escurecia e o texto sumia); só a moldura da janela segue o tema.
 - **Pendências:** PL.9 (capturas do TQS); D-2570 a D-2572.

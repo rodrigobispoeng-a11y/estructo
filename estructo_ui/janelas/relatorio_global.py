@@ -497,6 +497,9 @@ class NavegadorRelatorios(QTextBrowser):
         self.janela = janela
         self.setOpenLinks(False)
         self.setObjectName("navegadorRelatorios")
+        # Eng. Rodrigo (22/12/2026): a página fica clara também no tema escuro (as cores dela são as do PDF); a folha
+        # própria vale sobre a do tema e não muda na troca. As barras de rolagem seguem o tema.
+        self.setStyleSheet(f"QTextBrowser {{ background: #FFFFFF; color: {rr.COR['texto']}; }}")
 
     def loadResource(self, tipo, url: QUrl):  # noqa: N802 (nome do Qt)
         if tipo == QTextDocument.ResourceType.ImageResource:
@@ -588,15 +591,22 @@ class JanelaRelatorioGlobal(QDialog):
             finally:
                 QApplication.restoreOverrideCursor()
             trilha = rr.trilha(endereco, self.contexto)
+        self._partes_trilha = trilha
+        self.aplicar_tema_widget()
+        self.botao_voltar.setEnabled(bool(self.historico))
+
+    def aplicar_tema_widget(self) -> None:
+        """A trilha fica na barra da janela, que segue o tema (chamado também na troca de tema)."""
+        from estructo_ui.tema import CORES, tema_atual
+        ligacao = CORES.petroleo_aba if tema_atual() == "escuro" else rr.COR["destaque"]
         partes = []
-        for rotulo, alvo in trilha:
+        for rotulo, alvo in self._partes_trilha:
             if alvo is None:
-                partes.append(f"<span style='font-size:13pt; color:{rr.COR['cabecalho']}'>{rotulo}</span>")
+                partes.append(f"<span style='font-size:13pt; color:{CORES.texto}'>{rotulo}</span>")
             else:
-                partes.append(f"<a href='{alvo}' style='font-size:13pt; color:{rr.COR['destaque']}; "
+                partes.append(f"<a href='{alvo}' style='font-size:13pt; color:{ligacao}; "
                               f"text-decoration:none'>{rotulo}</a>")
         self.trilha.setText(" <span style='font-size:13pt; color:#9AA3AF'>/</span> ".join(partes))
-        self.botao_voltar.setEnabled(bool(self.historico))
 
     def voltar(self) -> None:
         if self.historico:

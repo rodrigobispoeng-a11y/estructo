@@ -116,6 +116,12 @@ class ParametrosViga:
     # vire TSd; a torção de equilíbrio, que se acumula ao longo da viga, passa pela média. Critério
     # `vigas_torcao_faixa_media`, 0 desliga (leitura direta do diagrama)
     torcao_faixa_media: float = 2.0
+    # VI.11c3b (D-2438): TSd como o CAD/Vigas do TQS: |T| nos 13 pontos da VGESFS (entre os eixos EFETIVOS dos apoios,
+    # 14.6.2.4, no eixo o lado de dentro do vão), em linha reta entre eles, e o maior desse traçado entre as faces (ou
+    # nas divisas e dentro de cada trecho de estribos, CAL.5); sem a faixa média (D-1282). RELGER × VGESFS da obra-padrão
+    # e da geometria especial: 53 de 53 «Tsd» (lendo só nos pontos, 39); obra real (TQS V22) 19 de 19. Critério
+    # `vigas_torcao_leitura_tqs`; aqui desligado (`torcao_pontos_leitura` entre as faces, com a faixa)
+    torcao_leitura_tqs: bool = False
     # CAL.1 (D-1731, calibração do detalhamento, 10/12/2026): espaçamento mínimo (m) dos estribos de cortante e torção;
     # abaixo dele, a bitola sobe (até bw/10, 18.3.3.2) como na ação local (D-1163). 18.3.3.2 pede espaçamento que deixe
     # passar o vibrador; a OBRA-2 tinha ø5 c/3 na torção (TQS: ø8 c/8). Critério `vigas_estribo_s_minimo` (12 cm no edifício, D-2364); aqui 0,
@@ -182,6 +188,13 @@ class ParametrosViga:
     # D-2436: bitola imposta à escolha das barras (mm; 0 = livre): n = máx(2, ⌈(1 − tolerância)·As/A1⌉). Interno: o
     # `dimensionar_viga` a põe nos lados do apoio
     bitola_d: float = 0.0
+    # VI.11c3a (D-2437): d′ mínimo do CÁLCULO do negativo = cobrimento + máx(φt; 6 mm) + `cg_minimo_d` (m), como o
+    # CAD/Vigas do TQS: o «CG» do RELGER é o do arranjo, mas a As e a linha neutra do FLEXNG saem com d′ = máx(CG;
+    # c + máx(φt; 0,6) + 1,0 cm) (obra-padrão, Piso 2, V5 no P7: 2 ø16, CG 4,3, M = 365,5 tf·cm, LN 5,415 cm e As 2,72
+    # só com d′ = 3 + 0,6 + 1,0 = 4,6; 90 de 90 negativos com CG abaixo do piso na obra-padrão e na geometria especial,
+    # TQS V26, estribo ø5; obra com c = 2 cm: 3,60 com ø5, 3,63 com ø6,3 e 3,80 com ø8). Só no negativo (o positivo não
+    # foi conferido). Critério `vigas_d_cg_minimo`; aqui 0, desligado (o d′ do arranjo)
+    cg_minimo_d: float = 0.0
 
     @property
     def d_linha(self) -> float:
@@ -471,6 +484,34 @@ def vsd_nos_pontos(env, v, pontos: int, h: float | None = None) -> float:
             vx, vn = _interp(env.x, env.v_max, x), _interp(env.x, env.v_min, x)
         lidas += [abs(vx), abs(vn)]
     return max(lidas)
+
+
+def leituras_torcao_tqs(env, v, h: float, extras: tuple[float, ...] = ()) -> list[tuple[float, float]]:
+    """VI.11c3b (D-2438): (x, |T|) das leituras do TSd como o CAD/Vigas do TQS. |T| da envoltória nos 13 pontos
+    igualmente espaçados entre os eixos efetivos dos apoios (a = mín(t/2; 0,3·h) da face, 14.6.2.4; no eixo, o valor do
+    lado de dentro do vão; ponta livre do balanço: a própria ponta), em linha reta entre eles; devolve esse traçado
+    nas faces, nos `extras` entre as faces (divisas dos trechos de estribos) e nos pontos que caem entre as faces: o
+    maior deles é o TSd (máximo de uma poligonal). Piso 2 da obra-padrão, V5 vão 1: pontos 0,109 e 0,045 tf·m (×1,4) a
+    0 e L/12 = 0,417 m do eixo efetivo; na face do P6 (0,10 m) 0,109 − 0,064·0,10/0,417 = 0,094 → «Tsd 0.09» do RELGER."""
+    a = v.s0 if v.apoio_esq is None else v.apoio_esq.s1 - min(0.5 * (v.apoio_esq.s1 - v.apoio_esq.s0), 0.3 * h)
+    b = v.s1 if v.apoio_dir is None else v.apoio_dir.s0 + min(0.5 * (v.apoio_dir.s1 - v.apoio_dir.s0), 0.3 * h)
+    xs = [a + (b - a) * i / 12.0 for i in range(13)]
+    ts = []
+    for i, x in enumerate(xs):
+        vs = _valores(env.x, env.t_abs, x)
+        ts.append(vs[-1] if i == 0 else vs[0] if i == 12 else max(vs))
+
+    def poligonal(x: float) -> float:
+        if x <= xs[0]:
+            return ts[0]
+        if x >= xs[-1]:
+            return ts[-1]
+        k = min(int((x - a) / (b - a) * 12.0), 11)
+        t = (x - xs[k]) / (xs[k + 1] - xs[k])
+        return ts[k] + t * (ts[k + 1] - ts[k])
+
+    secoes = sorted({v.s0, v.s1, *(x for x in extras if v.s0 < x < v.s1), *(x for x in xs if v.s0 < x < v.s1)})
+    return [(x, poligonal(x)) for x in secoes]
 
 
 def tsd_do_trecho(lidas: list[tuple[float, float]], a: float, b: float) -> float:
@@ -1056,7 +1097,11 @@ def _faixas_de_estribos(v, env: Envoltoria, par: ParametrosViga, conc, bw: float
     d_cm = (h - par.d_linha) * CM
     lidas = None
     if tor is not None and par.torcao_por_trecho:
-        lidas = leituras_torcao(env.x, env.t_abs, v.s0, v.s1, par.torcao_pontos_leitura, par.torcao_faixa_media * h)
+        if par.torcao_leitura_tqs:                                       # D-2438: com as divisas dos trechos
+            lidas = leituras_torcao_tqs(env, v, h, tuple(v.s0 + vao * k / n for k in range(1, n)))
+        else:
+            lidas = leituras_torcao(env.x, env.t_abs, v.s0, v.s1, par.torcao_pontos_leitura,
+                                    par.torcao_faixa_media * h)
     faixas, calc = [], []
     for k in range(n):
         a, b = v.s0 + vao * k / n, v.s0 + vao * (k + 1) / n
@@ -1225,7 +1270,24 @@ def cg_camadas_tqs(n: int, phi: float, bw: float, c: float, phi_t: float, brita:
 
 def _flexao_pelo_arranjo(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
     """D-2311: a flexão com d′ = CG do arranjo da As adotada, repetida até o d′ parar (como o CAD/Vigas do TQS, «CG»
-    do RELGER); sem `bitolas_d`, com o d′ fixo. O d′ fica entre o fixo e meia altura."""
+    do RELGER); sem `bitolas_d`, com o d′ fixo. O d′ fica entre o fixo e meia altura. D-2437: com `cg_minimo_d`, a As
+    final do NEGATIVO sai com d′ ≥ cobrimento + máx(φt; 6 mm) + `cg_minimo_d` (no positivo o FLEXPS não lista a linha neutra e a
+    rodada empata, 5 melhores e 5 piores: fica o CG); as barras do arranjo continuam as escolhidas pelo CG (Tipo V4 no P9
+    da obra-padrão: 2 ø16 pela As 4,10 do CG 4,3, como o RELGER, e As 4,13 com d′ = 4,6)."""
+    r = _flexao_pelo_arranjo_cg(bw, h, dl, md, par, bf, hf, crit, lim)
+    if par.cg_minimo_d <= 0.0 or md >= 0.0 or not math.isfinite(r.as_adotada) or r.excede_as_max:
+        return r
+    piso = min(par.cobrimento + max(par.phi_estribo, ESTRIBO_MINIMO_CG_TQS) / 1000.0 + par.cg_minimo_d, 0.5 * h)
+    if r.d_linha / 100.0 >= piso - 1e-9:                # d′ do resultado em cm
+        return r
+    try:
+        return fx.dimensionar_md(bw, h, piso, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim)
+    except (ValueError, ArithmeticError):
+        return r
+
+
+def _flexao_pelo_arranjo_cg(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
+    """D-2311: o laço do d′ pelo CG do arranjo (ver `_flexao_pelo_arranjo`)."""
     r = fx.dimensionar_md(bw, h, dl, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim)
     if not par.bitolas_d:
         return r
@@ -1251,6 +1313,8 @@ def _flexao_pelo_arranjo(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
             return r                          # D-2435: ciclo entre dois arranjos: fica o que voltou (como o TQS)
     return r
 
+
+ESTRIBO_MINIMO_CG_TQS = 6.0                     # mm: D-2437, o estribo ø5 entra como 6 mm no d′ mínimo
 
 FATOR_KGF_TQS = pm6118.FATOR_KGF_TQS            # D-2429: 10 kgf/cm² = 0,980665 MPa (g = 9,80665 m/s²)
 
@@ -1290,8 +1354,11 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         _, vmax = extremo(env.x, env.v_max, v.s0, v.s1, maior=True)
         _, vmin = extremo(env.x, env.v_min, v.s0, v.s1, maior=False)
         bw, h = entrada.secao_vao(v)                                     # D-411: seção do vão
-        tsd = tsd_do_vao(env.x, env.t_abs, v.s0, v.s1, par.torcao_pontos_leitura,      # D-1281
-                         par.torcao_faixa_media * h)                                     # D-1282
+        if par.torcao_leitura_tqs:                                       # VI.11c3b (D-2438): como o TQS
+            tsd = max(t for _x, t in leituras_torcao_tqs(env, v, h))
+        else:
+            tsd = tsd_do_vao(env.x, env.t_abs, v.s0, v.s1, par.torcao_pontos_leitura,  # D-1281
+                             par.torcao_faixa_media * h)                                 # D-1282
         vsd = max(abs(vmax), abs(vmin))
         if par.cortante_pontos_leitura >= 2:                             # VI.11l (D-2306): como o TQS
             vsd = vsd_nos_pontos(env, v, par.cortante_pontos_leitura, h if par.cortante_vao_efetivo else None)

@@ -112,6 +112,7 @@ def parametros_da_viga(projeto, edificio, pavimento, viga, entrada=None) -> dm.P
                   negativo_ponto_l12=bool(valor("vigas_negativo_ponto_l12")),               # VI.11c2o (D-2423)
                   negativo_desprezivel_apoio_viga=float(valor("vigas_negativo_desprezivel_apoio_viga")),  # D-2352
                   torcao_faixa_media=float(valor("vigas_torcao_faixa_media")),                 # VI.10b9c (D-1282)
+                  torcao_leitura_tqs=bool(valor("vigas_torcao_leitura_tqs")),                  # VI.11c3b (D-2438)
                   s_minimo_estribo=float(valor("vigas_estribo_s_minimo")),                       # CAL.1 (D-1731)
                   estribo_trechos=int(round(float(valor("vigas_estribo_trechos")))),             # CAL.4 (D-1821)
                   estribo_trecho_minimo=float(valor("vigas_estribo_trecho_minimo")),
@@ -134,6 +135,7 @@ def parametros_da_viga(projeto, edificio, pavimento, viga, entrada=None) -> dm.P
                       tabela_barras_d=dm.TABELA_BARRAS_TQS if bool(valor("vigas_d_tabela_barras_tqs")) else (),
                       tolerancia_barras_d=float(valor("vigas_d_tolerancia_barras")),   # VI.11c2y (D-2435)
                       bitola_unica_apoio_d=bool(valor("vigas_d_bitola_unica_apoio")),  # VI.11c2z (D-2436)
+                      cg_minimo_d=float(valor("vigas_d_cg_minimo")),                   # VI.11c3a (D-2437)
                       estribo_do_vao_d=bool(valor("vigas_d_estribo_do_vao")),           # VI.11y (D-2320)
                       s_minimo_estribo_d=float(valor("vigas_d_estribo_s_minimo")))        # D-2321
     if com_acao:

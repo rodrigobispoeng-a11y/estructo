@@ -2,7 +2,8 @@
 
 VI.11c2v (21/12/2026, D-2430): medir antes × depois linha a linha (lição «conferir a linha ponto a ponto, não só a
 contagem»), filtrando por área e grupo. VI.11c2x: com a grandeza do placar, a folga/arredondamento e a diferença
-relativa (D-1881) de cada linha, para achar as linhas de cada faixa sem refazer a conta do placar.
+relativa (D-1881) de cada linha, para achar as linhas de cada faixa sem refazer a conta do placar. VI.11c3f: e o
+critério da linha (a folga das 3 casas, D-2354/D-2493, sai no texto).
 
 Uso (na pasta do repositório; os mesmos argumentos do validar_obra, mais o CSV e o filtro):
     python tools/bench/linhas_validar_obra.py <csv> [--grupo "Aço necessário"] -- <argumentos do validar_obra>
@@ -34,7 +35,7 @@ def main(argv=None) -> int:
         with open(destino, "w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh, delimiter=";")
             w.writerow(["area", "elemento", "vao", "grupo", "grandeza", "unidade", "tqs", "estructo", "situacao",
-                        "placar", "folga", "dif_relativa"])
+                        "placar", "folga", "dif_relativa", "criterio"])
             maiores: dict = {}
             for area, comps in areas.items():
                 for c in comps:
@@ -56,7 +57,7 @@ def main(argv=None) -> int:
                         w.writerow([area, getattr(c, "nome", ""), "" if li.vao is None else li.vao, li.grupo,
                                     li.grandeza, li.unidade, "" if li.tqs is None else f"{li.tqs:.4f}",
                                     "" if li.estructo is None else f"{li.estructo:.4f}", li.situacao, g,
-                                    f"{folga:.4f}" if folga else "", dr])
+                                    f"{folga:.4f}" if folga else "", dr, getattr(li, "criterio", "")])
         return original(obra, areas, *a, **k)
 
     ob.consolidar = consolidar

@@ -747,6 +747,10 @@ def _barras_nao_cabem(st) -> str:
 
 
 GRUPOS_FOLGA_VARIANTE = ("Esforços", "Reações")
+# D-2493 (VI.11c3f, 22/12/2026, AGUARDA VALIDAÇÃO): a mesma folga também no aço do RELGER (flexão e cisalhamento), só
+# com `validar_obra --folga-tres-casas-aco`. Na Tipo V8 da obra-padrão no P9 o .GRE em 3 casas tira 0,23 % do Mk do
+# apoio e leva o arranjo de 2 ø20 para os 3 ø16 do TQS (As 6,43 → 6,23 cm², a do RELGER)
+GRUPOS_FOLGA_VARIANTE_ACO = (*GRUPOS_FOLGA_VARIANTE, "Flexão", "Cisalhamento")
 
 
 def com_folga_da_variante(base: list[ComparacaoViga], variante: list[ComparacaoViga], motivo: str,

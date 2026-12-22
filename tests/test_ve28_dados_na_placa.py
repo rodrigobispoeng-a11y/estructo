@@ -130,3 +130,13 @@ def test_cores_rgba_iguais_as_rgb():
                     m.setattr(ve, "_nucleo_cores", lambda n=nucleo: n)
                     assert ve.cores_tqs(v, lo, hi, laje=laje, fator=fator, repetir=rep, saida_rgba=saida) is saida
                 assert np.array_equal(saida[:, :3], rgb) and (saida[:, 3] == 255).all()
+
+
+def test_limites_dos_pontos(monkeypatch):
+    """O núcleo e a conta por coluna × `min`/`max` do numpy (oráculo)."""
+    from estructo.geometria import nucleo
+    p = np.random.default_rng(28).normal(size=(5001, 3)).astype(np.float32)
+    certo = (p.min(axis=0).tolist(), p.max(axis=0).tolist())
+    assert tuple(map(list, vz._limites_dos_pontos(p))) == certo
+    monkeypatch.setattr(nucleo, "modulo", lambda: None)
+    assert tuple(map(list, vz._limites_dos_pontos(p))) == certo

@@ -36,9 +36,6 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 .botao{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:9px 14px;border:1px solid var(--linha);background:#fff;border-radius:10px;cursor:pointer;font-weight:600;color:var(--txt)}
 .botao:hover{border-color:var(--petroleo);color:var(--petroleo2)}.botao.prim{background:var(--petroleo);border-color:var(--petroleo);color:#fff}.botao.prim:hover{background:var(--petroleo2);color:#fff}
 .botoes{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-.eixo{display:grid;grid-template-columns:34px 1fr;align-items:center;gap:0 8px;margin:6px 0 10px}
-.eixo span{font-size:13px;color:var(--sub)}
-.eixo .rot{grid-column:1/-1;display:flex;justify-content:space-between;align-items:baseline;margin-bottom:2px}
 .valor{font-variant-numeric:tabular-nums;color:var(--sub);font-size:13.5px;text-align:right}
 .medida{display:flex;justify-content:space-between;align-items:baseline;padding:8px 10px;border:1px solid var(--linha);border-radius:10px;margin:6px 0}
 .medida b{font-size:16px}.medida small{color:var(--sub)}
@@ -85,6 +82,11 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 .ifc .estado{font-size:12px;color:var(--sub);margin-top:4px}.ifc .estado:empty{display:none}
 #tudo{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);display:none;z-index:3}
 #dica{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);background:rgba(30,38,51,.86);color:#fff;padding:9px 16px;border-radius:24px;font-size:14px;z-index:2;white-space:nowrap;transition:opacity .6s}
+/* plano de corte aceso */
+#barraplano{position:absolute;left:50%;bottom:66px;transform:translateX(-50%);display:none;align-items:center;gap:4px;background:var(--cartao);border-radius:14px;box-shadow:var(--sombra);padding:6px 6px 6px 16px;z-index:3;white-space:nowrap}
+#barraplano button{display:flex;align-items:center;gap:6px;border:0;background:none;border-radius:10px;padding:8px 12px;cursor:pointer;color:var(--sub)}
+#barraplano button:hover{background:#F1F4F7;color:var(--txt)}#barraplano svg.ic{width:20px;height:20px}
+#planotxt{font-weight:600;font-variant-numeric:tabular-nums;margin-right:8px}#barraplano #pl-ok{color:var(--petroleo2);font-weight:600}
 /* pranchas */
 #lista{position:absolute;top:0;bottom:0;left:0;width:280px;overflow:auto;border-right:1px solid var(--linha);background:#fff;padding:10px}
 #lista div{display:flex;align-items:center;gap:10px;padding:12px;cursor:pointer;border-radius:10px;margin-bottom:4px}
@@ -113,6 +115,6 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
  #ferr button{width:auto;min-width:58px}#ferr hr{display:none}
  .painel{left:10px;right:10px;width:auto;top:10px;max-height:calc(100% - 110px)}
  #ficha{left:10px;right:10px;width:auto;top:auto;bottom:96px;max-height:45%}
- #dica,#tudo{bottom:96px}
+ #dica,#tudo{bottom:96px}#barraplano{bottom:144px;padding-left:12px}#barraplano button{padding:8px 9px}#barraplano button span{display:none}#p-corte{max-height:40%}.aceso #p-corte{display:none}
  #lista{width:100%;height:130px;bottom:auto;border-right:0;border-bottom:1px solid var(--linha)}#folha{left:0;top:130px}
 }

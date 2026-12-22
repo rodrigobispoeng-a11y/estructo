@@ -88,14 +88,18 @@ def item_de_forma_tqs(fc, com_meia: Iterable[str] = ()) -> ItemEnchimento:
                           fc.peso_enchimento, "TQS", FRACIONAMENTOS[1] if meia else FRACIONAMENTOS[0])
 
 
-def item_de_enchimento_tqs(e, base_vigota: float) -> ItemEnchimento:
+def item_de_enchimento_tqs(e, base_vigota: float, calha_no_comprimento: bool = False) -> ItemEnchimento:
     """Item do ENCHTRE.DAT (`catalogo_lajes.Enchimento`): treliçada unidirecional (vigotas em x). Pela leitura das telas
     do TQS (D-96): intereixo = largura inferior + base da vigota; nervura embaixo = base da vigota e em cima = base −
-    (superior − inferior), logo vazio embaixo = largura inferior e em cima = largura superior."""
+    (superior − inferior), logo vazio embaixo = largura inferior e em cima = largura superior. Bloco com calha
+    transversal (bidirecional, D-2541): por padrão, como o TQS, a calha soma ao comprimento (49 + 2 · 4,5 = 58 de passo);
+    `calha_no_comprimento`: o comprimento do catálogo já a inclui (40 + 2 · 4,5 = 49 de passo)."""
     if not base_vigota > 0:
         raise ValueError("a base da vigota deve ser maior que zero")
     forma = FormaNervura(e.nome, e.fabricante, "unidirecional", e.altura, e.intereixo(base_vigota),
-                         e.largura_inferior, e.largura_superior, comprimento=e.comprimento)
+                         e.largura_inferior, e.largura_superior,
+                         comprimento=round(e.comprimento - (2 * e.calha if calha_no_comprimento else 0.0), 6),
+                         calha=e.calha)
     return ItemEnchimento(e.nome, e.fabricante, "Treliçada", forma, 0.0, e.peso_especifico, "TQS", FRACIONAMENTOS[2])
 
 
@@ -126,7 +130,8 @@ def itens_do_escritorio(largura: float, comprimento: float, base_vigota: float, 
 
 
 def catalogo_tqs(ler_arquivo: Callable[[str], bytes | None], base_vigota: float,
-                 com_meia: Iterable[str] = ()) -> tuple[list[ItemEnchimento], list[str]]:
+                 com_meia: Iterable[str] = (), calha_no_comprimento: bool = False
+                 ) -> tuple[list[ItemEnchimento], list[str]]:
     """Todos os itens dos catálogos do TQS e os avisos (CT.1: o que tem medidas incoerentes fica na lista, como no TQS,
     com aviso; a janela não deixa usar, `validar_item`). `ler_arquivo(nome)` devolve o conteúdo de FABNER.DAT ou
     ENCHTRE.DAT (None se não existe), para que a leitura do disco fique na borda."""
@@ -135,7 +140,7 @@ def catalogo_tqs(ler_arquivo: Callable[[str], bytes | None], base_vigota: float,
     com_meia = tuple(com_meia)
     for nome, ler, converter in (("FABNER.DAT", cl.ler_formas, lambda f: item_de_forma_tqs(f, com_meia)),
                                  ("ENCHTRE.DAT", cl.ler_enchimentos,
-                                  lambda e: item_de_enchimento_tqs(e, base_vigota))):
+                                  lambda e: item_de_enchimento_tqs(e, base_vigota, calha_no_comprimento))):
         conteudo = ler_arquivo(nome)
         if conteudo is None:
             avisos.append(f"{nome} não encontrado")
@@ -229,11 +234,14 @@ class EsquemaDoItem:
     encaixe: float
     horizontal: DirecaoDoEsquema            # nervuras que correm em x
     vertical: DirecaoDoEsquema | None       # nervuras que correm em y; None = unidirecional
+    calha: float = 0.0                      # CT.3: aba de cada ponta, embaixo (`x_inferior` a inclui, `x_superior` não)
+    altura_aba: float = 0.0                 # a da base da vigota
 
 
 def esquema_do_item(item: ItemEnchimento, altura_vigota: float = 0.0) -> EsquemaDoItem | None:
     """Medidas do quadro do bloco, ou None se as do catálogo são incoerentes (`validar_item`). Pela D-99 a extensão em x
-    vem de `vazio_*_y`. Treliçada com o bloco mais largo em cima: encaixe de `altura_vigota` sobre a base da vigota."""
+    vem de `vazio_*_y`. Treliçada com o bloco mais largo em cima: encaixe de `altura_vigota` sobre a base da vigota; com calha
+    (D-2541), a parte de baixo passa `calha` em cada ponta."""
     if validar_item(item):
         return None
     f = item.forma
@@ -245,10 +253,13 @@ def esquema_do_item(item: ItemEnchimento, altura_vigota: float = 0.0) -> Esquema
         return None
     encaixe = altura_vigota if item.tipo_laje == "Treliçada" and ys > yi and 0 < altura_vigota < f.altura else 0.0
 
+    calha = f.calha if 0 < altura_vigota < f.altura else 0.0
+    xi += 2 * calha
+
     def direcao(e, inferior, superior):
         return DirecaoDoEsquema(e, (inferior + superior) / 2, e - inferior, e - superior)
     return EsquemaDoItem(xi, xs, yi, ys, f.altura, encaixe, direcao(f.intereixo_x, yi, ys),
-                         direcao(f.intereixo_y, xi, xs) if duas else None)
+                         direcao(f.intereixo_y, xi, xs) if duas else None, calha, altura_vigota if calha else 0.0)
 
 
 # --- geometria ------------------------------------------------------------------------------------------------------
@@ -263,8 +274,9 @@ def pegada(forma: FormaNervura) -> tuple[float, float]:
 
 def passo(forma: FormaNervura, folga: float = 0.0) -> tuple[float, float]:
     """Passo da malha (em x, em y), m: o intereixo das nervuras de cada direção; na unidirecional, em x, o comprimento
-    do bloco mais a folga entre blocos."""
-    px = forma.intereixo_y if forma.tipo == "bidirecional" else forma.comprimento + folga
+    do bloco mais a folga entre blocos; no bloco com calha (D-2541), mais a nervura de 2 · calha e sem folga: as abas
+    encostam."""
+    px = forma.intereixo_y if forma.tipo == "bidirecional" else forma.comprimento + (2 * forma.calha or folga)
     return px, forma.intereixo_x
 
 
@@ -519,7 +531,8 @@ def distribuir(contorno: Sequence[Ponto], forma: FormaNervura, angulo: float = 0
             ys_ = _pontas(ys_, caixa[1], caixa[3], py, ey)
         ys_ = [(y, ey) for y in ys_]
     faixas = [(caixa[0], caixa[2], regiao, criterios.alinhamento)]
-    if forma.tipo != "bidirecional" and criterios.blocos_transversal > 0:
+    # D-2541: no bloco com calha a nervura transversal é a do próprio bloco, a cada um; o critério não se aplica
+    if forma.tipo != "bidirecional" and criterios.blocos_transversal > 0 and not forma.calha > 0:
         # P.14d: a primeira nervura no meio do vão da laje; os blocos encostam nas nervuras e as sobras ficam nas pontas
         lx = [x for x, _ in local(contorno)]
         n = int(criterios.blocos_transversal)

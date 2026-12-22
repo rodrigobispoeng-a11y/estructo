@@ -49,6 +49,9 @@ function coordEscolha(vidro){CO.forEach(c=>{if(!c.on||!c.pronto||!c.bi||(c.opac<
  gl.enableVertexAttribArray(L.c);gl.uniform1f(L.porVertice,1);gl.uniform1f(L.alfa,1);gl.bindBuffer(gl.ARRAY_BUFFER,c.bi);gl.vertexAttribPointer(L.c,3,gl.FLOAT,false,0,0);
  gl.bindBuffer(gl.ARRAY_BUFFER,c.bp);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ARRAY_BUFFER,c.bn);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);
  gl.drawArrays(gl.TRIANGLES,0,c.n);gl.disableVertexAttribArray(L.c);gl.uniform1f(L.porVertice,0);});}
+// só os IFC, com a normal ou a distância no lugar da cor (o modo já está nos uniformes): a face tocada pelo plano de corte
+function coordNormais(){CO.forEach(c=>{if(!c.on||!c.pronto)return;gl.bindBuffer(gl.ARRAY_BUFFER,c.bp);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);
+ gl.bindBuffer(gl.ARRAY_BUFFER,c.bn);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLES,0,c.n);});}
 // cor da seleção: a da estrutura; num modelo de cor parecida com ela (eletroduto amarelo), azul, para o elemento aparecer
 const SEL_AZUL=[.16,.47,.96];
 function corSelCoord(c,j){const base=c.corUso||[...c.el.cor.slice(j*3,j*3+3)];
@@ -89,8 +92,8 @@ if(CO.length){$("#t-coord").style.display="flex";CO.forEach((c,i)=>$("#coordlist
  CO.forEach(c=>{if(!window.DecompressionStream){c.erro="Este navegador é antigo para abrir o modelo; atualize-o.";c.pintar();return;}
   carregarCoord(c).then(()=>{c.pintar();desenhar();}).catch(()=>{c.erro="Não foi possível abrir o modelo.";c.pintar();});});}
 const SELF=AP.face_selecao,SELC=AP.contorno_selecao;
-function cortada(p){for(let e=0;e<3;e++)if(p.lo[e]<caixa.lo[e]||p.hi[e]>caixa.hi[e])return true;return false;}
-function cortando(){for(let e=0;e<3;e++)if(caixa.lo[e]>min[e]+1e-6||caixa.hi[e]<max[e]-1e-6)return true;return false;}
+// algum canto da caixa da peça fica do lado que sai
+function cortada(p){return planos.some(q=>[0,1,2].reduce((s,e)=>s+((q.N[e]>0?p.hi[e]:p.lo[e])-q.P[e])*q.N[e],0)>0);}
 function cena(){uniformes(0);const fd=AP.fundo;gl.clearColor(fd[0],fd[1],fd[2],1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  const vis=pecas.filter(visivel),opacos=[],vidros=[];vis.forEach(p=>(alfaDe(p)>=.999?opacos:vidros).push(p));
  gl.disable(gl.BLEND);gl.depthMask(true);
@@ -108,7 +111,7 @@ function cena(){uniformes(0);const fd=AP.fundo;gl.clearColor(fd[0],fd[1],fd[2],1
  // na caixa da peça (já cortada) por um plano de corte, nunca pela face da própria peça (sem vazar no contorno): ganham da face
  // de contato da peça vizinha (laje × viga, viga × pilar), que vazava pela seção; as arestas do fundo saem pelo filtro
  // das normais (linha), e as de contorno ficam com a cor delas
- if(cheia&&cortando()){gl.polygonOffset(-1,-2);gl.enable(gl.CULL_FACE);gl.cullFace(gl.FRONT);gl.depthFunc(gl.LEQUAL);
+ if(cheia&&planos.length){gl.polygonOffset(-1,-2);gl.enable(gl.CULL_FACE);gl.cullFace(gl.FRONT);gl.depthFunc(gl.LEQUAL);
   gl.uniform1f(L.teste,2);opacos.filter(cortada).forEach(p=>faces(p,corDe(p),1));gl.uniform1f(L.teste,0);gl.depthFunc(gl.LESS);gl.disable(gl.CULL_FACE);gl.polygonOffset(1,1);}
  // arestas de peças seguidas da mesma cor numa chamada só; a silhueta da peça curva logo depois das arestas dela, como antes
  if(arestasOn){const ps=opacos.filter(p=>p.g!==selE);let i=0;
@@ -125,6 +128,6 @@ function cena(){uniformes(0);const fd=AP.fundo;gl.clearColor(fd[0],fd[1],fd[2],1
  coordenacao(true);
  gl.disable(gl.CULL_FACE);gl.depthMask(true);gl.disable(gl.BLEND);
  if(sel>=0&&sel<pecas.length)pecas.filter(p=>p.g===pecas[sel].g&&visivel(p)).forEach(p=>{arestas(p,SELC,1);silhueta(p,SELC,1);});
- coordSelecionado();}
+ coordSelecionado();planoNaCena();}
 function ajustar(){const r=window.devicePixelRatio||1,w=cv.clientWidth*r|0,h=cv.clientHeight*r|0;if(cv.width!==w||cv.height!==h){cv.width=ov.width=w;cv.height=ov.height=h;}gl.viewport(0,0,cv.width,cv.height);}
-let pend=false;function desenhar(){if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;if(!$("#v3d").classList.contains("on"))return;ajustar();cena();sobrepor();});}
+let pend=false;function desenhar(){if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;if(!$("#v3d").classList.contains("on"))return;ajustar();cena();sobrepor();sobreporPlanos();});}

@@ -1775,6 +1775,11 @@ class _Gerador:
                 # estação é um ponto)
                 def faces(x):
                     e = sup[apoios.index(x)]
+                    # D-2565: no pilar girado, as faces são os cortes do eixo no contorno (os nós da viga no .GRE do
+                    # TQS), não a projeção dos cantos
+                    corte = _corte_no_contorno(eixo, x, e.poligono) if e.poligono else None
+                    if corte is not None:
+                        return corte
                     proj = [_abscissa_reta(eixo, x, q) for q in e.poligono] if e.poligono else [e.s0, e.s1]
                     return min(proj), max(proj)
                 f0, f1 = faces(esq), faces(dir_)
@@ -3235,6 +3240,31 @@ def _abscissa_reta(eixo, s, p) -> float:
     if L <= pg.TOL:
         return s
     return acum[i] + ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / L
+
+
+def _corte_no_contorno(eixo, s, poli) -> tuple[float, float] | None:
+    """D-2565: abscissas em que a reta do eixo, no trecho que contém s, entra e sai do contorno convexo do pilar. None
+    quando não corta ou o contorno não é convexo (pilar em L ou U: fica a projeção da D-2315)."""
+    giros = [(b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+             for a, b, c in zip(poli, poli[1:] + poli[:1], poli[2:] + poli[:2])]
+    if len(poli) < 3 or (min(giros) < -pg.TOL and max(giros) > pg.TOL):
+        return None
+    acum = _acumulados(eixo)                     # o mesmo trecho de `_abscissa_reta`
+    i = next((k for k in range(len(eixo) - 1) if s <= acum[k + 1] + pg.TOL), len(eixo) - 2)
+    a, b = eixo[i], eixo[i + 1]
+    comp = math.dist(a, b)
+    if comp <= pg.TOL:
+        return None
+    n = (-(b[1] - a[1]) / comp, (b[0] - a[0]) / comp)
+    lado = [(q[0] - a[0]) * n[0] + (q[1] - a[1]) * n[1] for q in poli]
+    cortes = []
+    for q, r, dq, dr in zip(poli, poli[1:] + poli[:1], lado, lado[1:] + lado[:1]):
+        if min(dq, dr) <= 0.0 <= max(dq, dr) and abs(dq - dr) > 1e-12:
+            t = dq / (dq - dr)
+            cortes.append(_abscissa_reta(eixo, s, (q[0] + t * (r[0] - q[0]), q[1] + t * (r[1] - q[1]))))
+    if len(cortes) < 2 or max(cortes) - min(cortes) <= pg.TOL:
+        return None
+    return min(cortes), max(cortes)
 
 
 def _abscissa_no_meio(pontos, p) -> bool:

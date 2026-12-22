@@ -76,12 +76,22 @@ def modelo():
 
 @pytest.mark.parametrize("largura", LARGURAS)
 def test_plantas_de_lajes_do_edificio_modelo_sem_texto_encostado(modelo, largura):
-    """Todas as plantas, com os dois furos (L4 do Térreo, abertura A1; L6 do Tipo): zero."""
+    """Todas as plantas, com os dois furos (L4 do Térreo, abertura A1; L6 do Tipo): zero, fora os textos que o Eng.
+    Rodrigo quer no meio do ferro mesmo cruzados (22/12/2026): a chamada e a medida centradas podem ter uma LINHA por
+    cima, nunca outro texto. O «V20» é o único título sem lugar: a barra N4 só sai da chamada da N8 na altura dele."""
     from estructo.aplicacoes.laje_desenho import N_ENCHIMENTO
+    from estructo.desenho import ferro_desenho as fd
+
+    def aceitas(d):
+        centrados = {f"«{t.texto}» × linha" for o in d.objetos if getattr(o.ferro, "chamada_centrada", False)
+                     for t in fd._textos_laje(o.ferro, d.escala / 1000.0)}
+        return centrados | ({"«V20» × linha"} if d.nome == "Cobertura - Armadura positiva" else set())
     docs = modelo["lajes"]
     assert len(docs) >= 9                     # positiva e negativa dos 4 pavimentos e a tela da nervurada
-    assert {d.nome: c for d in docs if (c := ct.colisoes(d, largura=LARGURAS[largura], niveis_fora=(N_ENCHIMENTO,),
-                                                         sobre_vigas_e_pilares=True))} == {}
+    sobras = {d.nome: [c for c in ct.colisoes(d, largura=LARGURAS[largura], niveis_fora=(N_ENCHIMENTO,),
+                                              sobre_vigas_e_pilares=True) if c.split(" (")[0] not in aceitas(d)]
+              for d in docs}
+    assert {nome: c for nome, c in sobras.items() if c} == {}
 
 
 def test_so_vigas_e_pilares_ficam_fora(modelo):

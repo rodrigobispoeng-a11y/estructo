@@ -44,7 +44,7 @@ def _nucleo(desenho, vals, k0, k1, f, molde):
 
 def _igual(a, b):
     assert a.dtype == b.dtype and a.shape == b.shape
-    largura = {4: np.uint32, 8: np.uint64}[a.dtype.itemsize]
+    largura = {1: np.uint8, 4: np.uint32, 8: np.uint64}[a.dtype.itemsize]   # VE.21: cores em bytes
     assert np.array_equal(a.view(largura), b.view(largura))
 
 

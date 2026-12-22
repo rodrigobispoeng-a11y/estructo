@@ -339,6 +339,27 @@ def barra_de_legenda(lut, unidade: str, texto: int = 11, titulo: str | None = No
     return barra
 
 
+def _primeiro_no_conjunto(a, b):
+    """VE.22 (22/12/2026): para pares de inteiros a ≠ b (0 ≤ a, b), se a vem antes de b ao percorrer o conjunto {a, b}
+    do Python montado nessa ordem (`{i for i in (a, b)}`), que é a ordem em que os rótulos dos extremos de cada barra
+    iam ao VTK. O conjunto pequeno do CPython (tabela de 8 posições, `set_add_entry`): a vai para a posição a & 7; b
+    para b & 7, e se ela já é de a, sonda (perturb = b; perturb >>= 5; i = (5·i + 1 + perturb) & 7) até achar uma
+    livre; a iteração segue as posições. Conferido contra o próprio conjunto do Python em todos os pares até 1024
+    (tests/test_rotulos_ve22.py), o que acusa qualquer mudança dessa regra numa versão nova do Python."""
+    import numpy as np
+    a = np.asarray(a, dtype=np.int64)
+    b = np.asarray(b, dtype=np.int64)
+    pa = a & 7
+    pb = b & 7
+    perturb = b.copy()
+    bate = pb == pa
+    while bate.any():
+        perturb[bate] >>= 5
+        pb[bate] = (pb[bate] * 5 + 1 + perturb[bate]) & 7
+        bate = pb == pa
+    return pa < pb
+
+
 def _vtk_celulas(tamanhos, conectividade):
     """vtkCellArray com as células em fila: `tamanhos` (pontos de cada uma) e os índices de todas, em ordem."""
     import numpy as np
@@ -481,9 +502,10 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
 
     def cores_de(vs, lajes, fator=None, repetir=1):
         """VE.1: as cores de muitos valores de uma vez (idênticas às de `ve.cor_tqs`/`ve.cor_escala` valor a valor).
-        VE.19: `fator` e `repetir` (a hachura: cor × ESCURECER_HACHURA, uma linha por ponta) numa passada na TQS."""
+        VE.19: `fator` e `repetir` (a hachura: cor × ESCURECER_HACHURA, uma linha por ponta) numa passada na TQS.
+        VE.21: na TQS, já nos bytes que o VTK daria às cores ao desenhar (`ve.bytes_do_vtk`): a placa recebe as mesmas."""
         if escala_cor == "tqs":
-            return ve.cores_tqs(vs, lo, hi, legenda, laje=lajes, fator=fator, repetir=repetir)
+            return ve.cores_tqs(vs, lo, hi, legenda, laje=lajes, fator=fator, repetir=repetir, em_bytes=True)
         cores = ve.cores_escala(escala_cor, vs, lo, hi, legenda)
         if fator is not None:
             cores *= fator
@@ -566,7 +588,8 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         return pts_
 
     def vtk_trios(m, nome, novo=False):
-        m = np.ascontiguousarray(m, dtype=np.float64).reshape(-1, 3)
+        # VE.21: cores em bytes (uint8) vão como estão (vtkUnsignedCharArray); o resto em float64, como antes
+        m = np.ascontiguousarray(m, dtype=np.uint8 if getattr(m, "dtype", None) == np.uint8 else np.float64).reshape(-1, 3)
         arr = numpy_to_vtk(m, deep=not novo)
         arr.SetName(nome)
         return arr
@@ -647,7 +670,8 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     # rótulos: máximo e mínimo de cada barra (o primeiro no empate, como `max`/`min` do Python), se não forem ~0 (os do
     # TQS); nas barras de laje da grelha (muitas), só os picos que passam de 30 % do maior valor, para não cobrir a
     # planta. VE.3: as marcas de todas as barras em bloco (sem NaN; com NaN, barra a barra como antes).
-    marcas_de: list | dict = []
+    marcas_de: list = []
+    rot_k_np = None
     if valores == "todos":
         marcas_de = [range(int(m)) for m in m_b]
     elif valores != "nenhum" and len(diags) and not np.isnan(vals_np).any():
@@ -661,11 +685,21 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         ok_max = np.abs(bruto_np[o_b + i_max]) >= minimo_b
         ok_min = np.abs(bruto_np[o_b + i_min]) >= minimo_b
         # VE.9: só as barras com alguma marca passam pelo Python (o conjunto, com a ordem dele, só onde há duas)
-        marcas_de = {}
+        # VE.22 (22/12/2026): as estações marcadas direto em vetor, na ordem de antes (a da iteração do conjunto
+        # {máx., mín.} de cada barra, `_primeiro_no_conjunto`), sem o dicionário de conjuntos nem a lista do Python
         alguma = np.flatnonzero(ok_max | ok_min)
-        for ib, a, b, oa, ob in zip(alguma.tolist(), i_max[alguma].tolist(), i_min[alguma].tolist(),
-                                    ok_max[alguma].tolist(), ok_min[alguma].tolist()):
-            marcas_de[ib] = {i for i, ok in ((a, oa), (b, ob)) if ok}
+        a_, b_ = i_max[alguma], i_min[alguma]
+        oa, ob = ok_max[alguma], ok_min[alguma]
+        dois = oa & ob & (a_ != b_)
+        a_antes = _primeiro_no_conjunto(a_, b_)
+        par = np.empty((len(alguma), 2), dtype=np.int64)
+        par[:, 0] = np.where(dois, np.where(a_antes, a_, b_), np.where(oa, a_, b_))
+        par[:, 1] = np.where(a_antes, b_, a_)
+        usar = np.empty((len(alguma), 2), dtype=bool)
+        usar[:, 0] = True
+        usar[:, 1] = dois
+        par += o_b[alguma][:, None]
+        rot_k_np = par[usar]
     elif valores != "nenhum":
         vals = vals_np.tolist()
         for ib, d in enumerate(diags):
@@ -677,11 +711,12 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
             marcas_de.append({i for i in (i_max, i_min) if abs(d.pontos[i].valor) >= minimo})
     # VE.18 (21/12/2026): as estações marcadas numa lista (na ordem de antes) e os pontos e prioridades entregues ao
     # VTK de uma vez (os mesmos float dos InsertNextPoint e o mesmo int(1000·|v|/vmax)); o texto, valor a valor
-    o_l = o_b.tolist()
-    rot_k = [o_l[ib] + i for ib, marcas in (marcas_de.items() if isinstance(marcas_de, dict) else enumerate(marcas_de))
-             for i in marcas]
-    if rot_k:
-        k_np = np.asarray(rot_k, dtype=np.int64)
+    if rot_k_np is None:
+        o_l = o_b.tolist()
+        rot_k_np = np.asarray([o_l[ib] + i for ib, marcas in enumerate(marcas_de) for i in marcas], dtype=np.int64)
+    rot_k = rot_k_np
+    if len(rot_k):
+        k_np = rot_k_np
         rot_pts.SetData(numpy_to_vtk(np.take(desenho_np, k_np, axis=0).astype(np.float32), deep=True))
         rot_txt.SetNumberOfValues(len(rot_k))
         for n_r, t in enumerate(_fmt_lista(vals_np.take(k_np).tolist())):

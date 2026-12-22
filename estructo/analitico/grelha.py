@@ -126,7 +126,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_largura_faixa_malha", "grelha_largura_secao_malha", "grelha_g11_faixa_nervurada_secao",
               "grelha_mola_secao_varia_tqs", "grelha_nervura_ate_a_face", "grelha_desnivel_engaste",
               "grelha_desnivel_limite_articulado", "grelha_desnivel_fator_engaste",
-              "lajes_trelicada_largura_vigota", "grelha_engaste_parcial_vigas")
+              "lajes_trelicada_largura_vigota", "lajes_enchimento_altura_vigota", "grelha_engaste_parcial_vigas")
 
 
 def fator_com_engaste_parcial(fi: float, trecho: float, vao: float, delta: float) -> float:
@@ -2320,6 +2320,10 @@ class _Gerador:
                  "capiteis": [[tuple(map(float, q)) for q in c] for c in n.capiteis if len(c) >= 3],
                  "posicoes": {}, "nervuras": [],
                  "divisor": "grelha_divisor_torcao_nervuras" if nervurada else "grelha_divisor_torcao_trelicadas"}
+        if not nervurada and n.forma.calha > 0:      # CT.3 (D-2541): nervura transversal do bloco com calha
+            aba = float(cr.valor_efetivo("lajes_enchimento_altura_vigota", self.projeto.criterios, self.ed.norma,
+                                         edificio=self.ed.id, pavimento=self.pav.id, elemento=laje.id).valor)
+            dados["transversal_bloco"] = fn.secao_transversal_da_calha(n.forma, n.capa, aba)
         if nervurada:
             if n.vazios:
                 c = n.vazios[0].centro
@@ -2443,6 +2447,11 @@ class _Gerador:
             bt = self.transversal_de_borda(direcao, ao_longo)
             if bt is None:
                 bt = self.travamento(direcao, ao_longo)   # VI.10b9 (D-1280): retângulo b × (h − redução), como a S.5d5
+            tb = nv.get("transversal_bloco")
+            if direcao != dv and tb is not None and abs((self.travamento(direcao, ao_longo) or 0.0)
+                                                        - tb.bw_inferior) < 0.005:
+                # CT.3 (D-2541): a nervura entre blocos com calha é a T com a mesa do passo deles (.GRE do TQS V26)
+                return self.secao_nervura(tb, tb.largura_mesa), 1.0 / self.p(nv["divisor"]), 1.0
             if direcao != dv and bt is not None:          # S.5d5: transversal de borda na sobra (D-1058)
                 h = r.espessura - (0.0 if nv.get("pontas_uni") else self.p("grelha_trelicada_reducao_transversal_borda"))
                 return self.secao(bt, h), 1.0 / self.p(nv["divisor"]), 1.0

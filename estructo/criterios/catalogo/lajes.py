@@ -119,9 +119,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
     DefinicaoCriterio("lajes_faixas_media_md_min_tqs",
                       "Lajes: na média das faixas positivas, cada linha da grelha com pelo menos o Md,mín, como o TQS",
-                      "Lajes: dimensionamento", False, 0.0, 0.0, "adimensional",
-                      "faixas FAP do TQS nas maciças da Cobertura da EST-OP-LAJES, com %M1 = 80 % (D-2464); NBR 6118:2023 "
-                      "17.3.5.2.1", _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "faixas FAP do TQS nas maciças da EST-OP-LAJES, com %M1 = 80 % (D-2464; Eng. Rodrigo 22/12/2026); "
+                      "NBR 6118:2023 17.3.5.2.1", _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
     DefinicaoCriterio("lajes_positivo_espacamento_franca",
                       "Lajes: positivo com espaçamento de 16 a 20 cm (procedimento França 9503)",
                       "Lajes: dimensionamento", False, 0.0, 0.0, "adimensional",
@@ -418,8 +418,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("detalhamento de armaduras",)),
     DefinicaoCriterio("lajes_faixas_pm1",
                       "Lajes: agrupamento das faixas positivas, %M1 (fração do momento máximo)",
-                      "Lajes: dimensionamento", 0.85, 0.50, 1.00, "adimensional",
-                      "faixas do TQS da EST-OP-LAJES (%M1 = 85 %; Eng. Rodrigo 22/12/2026, D-2463; antes 80 % do TQS do escritório, D-1396)",
+                      "Lajes: dimensionamento", 0.80, 0.50, 1.00, "adimensional",
+                      "TQS do escritório (%M1 = 80 %, D-1396) e faixas do TQS da EST-OP-LAJES (Eng. Rodrigo 22/12/2026, D-2464 e D-2465)",
                       _TODOS, ("dimensionamento de lajes",)),
     DefinicaoCriterio("lajes_faixas_pm2",
                       "Lajes: agrupamento das faixas positivas, %M2 (tolerância acima de M̄)",

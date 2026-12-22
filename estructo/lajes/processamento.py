@@ -206,8 +206,10 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                     lp.momentos.agrupamentos[d] = fx.agrupar(g.faixas, g.pm1, g.pm2, g.regra_demais, piso)
             if media_unica:
                 # D-2463: a direção com todas as faixas até Mlim vira uma faixa só com M̄, como o TQS
+                # (D-2465: média dentro de cada faixa entre as bordas dos furos e dos capitéis)
+                retangulos = [*lp.painel.furos, *_retangulos_dos_capiteis(lida)]
                 for d, g in lp.momentos.agrupamentos.items():
-                    g.media_na_unica()
+                    g.media_na_unica(tuple((r[1], r[3]) if d == "x" else (r[0], r[2]) for r in retangulos))
                     if g.unica and g.faixas:
                         lp.momentos.positivo[d] = min(lp.momentos.positivo[d], g.md_zona_max)
             lp.dimensionamento = dm.dimensionar(lp.painel, lp.momentos, par)
@@ -792,6 +794,14 @@ def _cantos(res, par, fracao: float, extensao: float, bitolas, dobra_viga: int, 
                           extensao_rigido=ext)
         lp.armacao.avisos += avisos
         lp.avisos += avisos
+
+
+def _retangulos_dos_capiteis(laje) -> list[tuple]:
+    """(x0, y0, x1, y1) dos capitéis da maciça (`Laje.capiteis_macica`), pela envolvente em planta (D-2465)."""
+    if float(getattr(laje, "espessura_capitel", 0.0) or 0.0) <= 0:
+        return []
+    return [(min(x for x, _y in c), min(y for _x, y in c), max(x for x, _y in c), max(y for _x, y in c))
+            for c in (getattr(laje, "capiteis_macica", None) or ()) if len(c) >= 3]
 
 
 def _pelas_faixas(res, malha: float) -> None:

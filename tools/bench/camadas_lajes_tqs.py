@@ -54,7 +54,7 @@ def main(argv=None) -> int:
             continue
         for c in dim.camadas:
             print(f"{lp.nome:6} {c.papel:26} {c.lado:3} {c.direcao} {c.face:9} {c.md:7.3f} {c.d * 100:6.3f} "
-                  f"{c.as_calc:6.3f} {c.as_min:6.3f} {c.bitola:g}")
+                  f"{c.as_calc:6.3f} {c.as_min:6.3f} {c.bitola:g} c/{c.espacamento * 100:.1f} = {c.as_efetiva:.3f}")
     print("== Estructo: agrupamento dos positivos (Md kN·m/m): laje dir Mmáx média M̄ Mlim zona(b) demais(b)")
     for lp in sorted(proc.lajes.values(), key=lambda x: x.nome):
         mom = getattr(lp, "momentos", None)
@@ -63,6 +63,23 @@ def main(argv=None) -> int:
                   f"{len(g.zona_max)}({sum(f.largura for f in g.zona_max):.2f}) "
                   f"{len(g.demais)}({sum(f.largura for f in g.demais):.2f})  "
                   + " ".join(f"{f.coord:.2f}:{f.m:.2f}/{f.largura:.3f}" for f in g.faixas))
+            for t0, t1, md in g.divisoes:
+                print(f"       faixa {t0:.3f} a {t1:.3f}: Md {md:.3f}")
+    from estructo.lajes import dimensionamento as dm
+    from estructo.lajes import furos as fu
+    print("== Estructo: reforço dos furos: posições e déficit do pico (cm², por direção e lado; D-1142)")
+    for lp in sorted(proc.lajes.values(), key=lambda x: x.nome):
+        for furo in getattr(getattr(lp, "painel", None), "furos", None) or ():
+            if getattr(lp, "momentos", None) is None or lp.dimensionamento is None:
+                continue
+            falta = fu.deficit(lp.momentos, lp.dimensionamento, furo)
+            print(f"{lp.nome:6} furo {tuple(round(v, 3) for v in furo)}  "
+                  + "; ".join(f"{k[0]} {k[1]} {k[2]:+.0f}: {v:.2f}" for k, v in falta.items()))
+            for p in lp.armacao.posicoes:
+                for f in p.faixas:
+                    if getattr(f, "do_furo", False):
+                        print(f"   {p.papel}: {p.face} {p.direcao} {f.quantidade} ø{p.bitola:g} = "
+                              f"{f.quantidade * dm.area_barra(p.bitola):.2f} cm²  {[tuple(round(v, 2) for v in q) for q in f.eixo]}")
     print("== TQS: laje sinal dir Mk(kN·m/m) Md d(cm) As")
     with open(a.faixas, encoding="utf-8-sig") as f:
         for row in csv.DictReader(f, delimiter=";"):

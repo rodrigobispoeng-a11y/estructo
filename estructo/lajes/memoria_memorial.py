@@ -129,14 +129,14 @@ def _nervurada(lp, itens) -> list[me.Secao]:
             ok_v = n.v <= n.vrd1 + 1e-9
             nome = f"{outra} = {_br(n.coord)} m"
             blocos.append(me.Verificacao(
-                f"Nervura {nome}: armadura", n.as_necessaria, a.area, "cm²", f"{NORMA}, 17.2.2 e 17.3.5.2.1",
+                f"{n.rotulo} {nome}: armadura", n.as_necessaria, a.area, "cm²", f"{NORMA}, 17.2.2 e 17.3.5.2.1",
                 _situacao(ok_a), combinacao=n.combinacao, expressao="As,ef ≥ máx(As,calc; As,mín)",
                 calculo=(f"Md = {_tf(n.md)} tf·m (b = {_br(n.largura)} m); d = {_br(n.d * 100, 1)} cm; As,calc = "
                          f"{_br(n.as_calc, 3)} cm²; As,mín = {_br(n.as_min, 3)} cm²; {a.n} Ø{_phi(a.phi)} = "
                          f"{_br(a.area, 3)} cm² {'≥' if ok_a else '<'} {_br(n.as_necessaria, 3)} cm²"),
                 detalhe=ok_a and ok_v and n is not pior))
             blocos.append(me.Verificacao(
-                f"Nervura {nome}: cortante", n.v / KN_POR_TF, n.vrd1 / KN_POR_TF, "tf", f"{NORMA}, 19.4.1 e 13.2.4.2",
+                f"{n.rotulo} {nome}: cortante", n.v / KN_POR_TF, n.vrd1 / KN_POR_TF, "tf", f"{NORMA}, 19.4.1 e 13.2.4.2",
                 _situacao(ok_v), combinacao=n.combinacao, expressao="VSd ≤ VRd1",
                 calculo=f"VSd = {_tf(n.v)} tf {'≤' if ok_v else '>'} VRd1 = {_tf(n.vrd1)} tf",
                 detalhe=ok_a and ok_v and n is not pior))
@@ -144,9 +144,11 @@ def _nervurada(lp, itens) -> list[me.Secao]:
                            _br(a.area, 3), _tf(n.v), _tf(n.vrd1)])
         blocos.append(me.Tabela(COLUNAS_NERVURAS, linhas, completo=True))
         blocos += [me.Aviso(me.limpar(str(x))) for n in ns for x in n.avisos]
-        s = nd.secoes[d]
-        saida.append(me.Secao(f"Nervuras em {d} (seção T: bw = {_br(s.bw * 100, 1)} cm, h = {_br(s.h * 100, 0)} cm)",
-                              blocos))
+        s = nd.secoes.get(d)
+        titulo = f"Faixas maciças em {d} (b = {_br(ns[0].faixa * 100, 1)} cm, h = {_br(lp.painel.h * 100, 0)} cm)" \
+            if s is None else (f"Nervuras em {d} ({'retângulo' if nd.unidirecional else 'seção T'}: "
+                               f"bw = {_br(s.bw * 100, 1)} cm, h = {_br(s.h * 100, 0)} cm)")
+        saida.append(me.Secao(titulo, blocos))
     n_nerv = sum(len(nd.nervuras[d]) for d in nd.ordem)
     capa = [it for it in itens[1 + n_nerv:] if it.papel != "mesa"]
     saida += [me.Secao(it.titulo, _camada(cam, _origem(it)))

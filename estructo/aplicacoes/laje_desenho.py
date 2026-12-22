@@ -3379,7 +3379,8 @@ def _laje_3d(lp, edificio=None) -> dict:
         "treliçada" if getattr(lp, "trelicada", None) is not None else "maciça")
     altura = {v.id: float(v.h) for pav in (getattr(edificio, "pavimentos", None) or ()) for v in pav.vigas}
     dados = {"id": lp.laje_id, "nome": lp.nome, "x0": p.x0, "y0": p.y0, "x1": p.x1, "y1": p.y1, "h": p.h,
-             "cobrimento": c, "direcao_principal": p.direcao_principal, "tipo": tipo,
+             "cobrimento": c, "tipo": tipo,
+             "direcao_principal": lp.nervurada.ordem[0] if tipo == "nervurada" else p.direcao_principal,
              "vigas": {lado: float(a.b) for lado, a in p.apoios.items()},
              "alturas_vigas": {lado: altura.get(a.viga_id, p.h) for lado, a in p.apoios.items()}}
     if tipo != "maciça":

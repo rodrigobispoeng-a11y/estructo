@@ -137,12 +137,15 @@ CRITERIO_DIRECAO = "pilares_le_por_direcao"
 _COS_45 = math.cos(math.radians(45.0))
 
 
-def eixos_de_travamento(edificio, pilar, pavimento_id: str, indice: int, direcao: float) -> list[float]:
+def eixos_de_travamento(edificio, pilar, pavimento_id: str, indice: int, direcao: float,
+                        laje_so_sem_viga: bool = False) -> list[float]:
     """Cotas (m) dos eixos dos elementos da planta que travam o pilar no nível da ocorrência, na direção `direcao`
     (rad, global; o deslocamento do pilar ao longo dela): vigas encostadas no contorno com o trecho a até 45° da
     direção (eixo = cota − dfs − h/2; dfs positivo para baixo) e lajes encostadas (eixo = cota − rebaixo − e/2).
     Vazio = o nível não trava nessa direção. Planta sem nenhuma viga nem laje (ainda não lançada, como nos modelos só
-    de pilares) trava no próprio nível, como hoje (D-1841)."""
+    de pilares) trava no próprio nível, como hoje (D-1841). `laje_so_sem_viga` (D-2432, critério
+    `pilares_le_viga_antes_da_laje`): com viga na direção, a laje do nível não entra (o TQS grava UMA viga de
+    travamento por direção, HVx/HVy do INICIA.LST, e a espessura da laje só onde não há viga)."""
     from estructo.geometria.solidos import faixas_da_polilinha
     from estructo.modelo import pavimento_tipo as pt
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
@@ -166,6 +169,8 @@ def eixos_de_travamento(edificio, pilar, pavimento_id: str, indice: int, direcao
             c = math.hypot(b[0] - a[0], b[1] - a[1])
             if abs(((b[0] - a[0]) * ux + (b[1] - a[1]) * uy) / c) >= _COS_45 - 1e-9:
                 eixos.append(cota - float(vg.dfs or 0.0) - vg.h / 2.0)
+    if eixos and laje_so_sem_viga:
+        return eixos
     for laje in getattr(pav, "lajes", []):
         lj = pt.ler(laje, pavimento_id, indice)
         if getattr(lj, "sem_contorno", False) or len(lj.contorno) < 3:
@@ -176,7 +181,8 @@ def eixos_de_travamento(edificio, pilar, pavimento_id: str, indice: int, direcao
 
 
 def comprimentos_por_direcao(edificio, pilar, lance_id: str, angulo_secao: float,
-                             cota_base: float | None = None) -> tuple[float, float] | None:
+                             cota_base: float | None = None,
+                             laje_so_sem_viga: bool = False) -> tuple[float, float] | None:
     """(ℓ ao longo do eixo x da seção, ℓ ao longo do eixo y), em m, do lance `lance_id` (id dos `EsforcoPilar`, com
     os lances contínuos da D-1360), com a seção girada de `angulo_secao` (rad) em relação aos eixos globais.
 
@@ -187,7 +193,8 @@ def comprimentos_por_direcao(edificio, pilar, lance_id: str, angulo_secao: float
     o pilar; o mais baixo embaixo e o mais alto em cima) e o comprimento do lance de piso a piso usado até aqui
     (HIPÓTESE CONSERVADORA, D-1841: o ℓ por direção só aumenta o ℓe, nunca o reduz). None = sem como
     achar o lance (fica o comprimento do lance). `cota_base` (a dos esforços): escolhe entre o lance contínuo da D-1360
-    e o trecho sozinho, que têm o mesmo id, pelo que os esforços usaram."""
+    e o trecho sozinho, que têm o mesmo id, pelo que os esforços usaram. `laje_so_sem_viga`: ver
+    `eixos_de_travamento` (D-2432)."""
     from estructo.modelo.elementos import trechos_do_pilar
     trechos = trechos_do_pilar(edificio, pilar)
     if not trechos:
@@ -210,7 +217,7 @@ def comprimentos_por_direcao(edificio, pilar, lance_id: str, angulo_secao: float
         a = a0
         while True:
             nivel = trechos[a].base
-            eixos = eixos_de_travamento(edificio, pilar, nivel.pavimento_id, nivel.indice, direcao)
+            eixos = eixos_de_travamento(edificio, pilar, nivel.pavimento_id, nivel.indice, direcao, laje_so_sem_viga)
             if eixos or a == 0:              # no nascimento sem elemento na direção: o próprio nível
                 z_bot = min(eixos) if eixos else trechos[0].z0
                 break
@@ -218,7 +225,7 @@ def comprimentos_por_direcao(edificio, pilar, lance_id: str, angulo_secao: float
         b = b0
         while True:
             nivel = trechos[b].topo
-            eixos = eixos_de_travamento(edificio, pilar, nivel.pavimento_id, nivel.indice, direcao)
+            eixos = eixos_de_travamento(edificio, pilar, nivel.pavimento_id, nivel.indice, direcao, laje_so_sem_viga)
             if eixos or b == len(trechos) - 1:   # na morte sem elemento na direção: o próprio nível
                 z_top = max(eixos) if eixos else trechos[-1].z1
                 break

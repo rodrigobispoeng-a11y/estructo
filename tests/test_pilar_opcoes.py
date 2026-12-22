@@ -29,8 +29,10 @@ def test_padroes_iguais_aos_dos_motores():
     assert (o.folga_bitola_maior, o.estribo_tabela) == (pytest.approx(0.10), True)
     # D-2021: ℓe da direção esbelta e 1,10·fcd no método geral do lance esbelto, idem (só nos critérios)
     assert (o.le_direcao_esbelta, o.segunda_ordem_1_10_fcd) == (True, True)
+    # D-2433: um Nd por combinação (o da base), idem (só nos critérios)
+    assert o.n_da_base is True
     assert replace(o, folga_bitola_maior=0.0, estribo_tabela=False, regra_atravessa_recusado=False,
-                   le_direcao_esbelta=False, segunda_ordem_1_10_fcd=False) == OpcoesPilar()
+                   le_direcao_esbelta=False, segunda_ordem_1_10_fcd=False, n_da_base=False) == OpcoesPilar()
     assert o.m1d_min_coef == (0.015, 0.03) and o.caso_d == CASO_D_MAIOR_EXTREMO and o.emenda_traspasse
     assert o.bitolas == (10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0)
     for chave in ("pilares_m1d_min_parcela_fixa", "pilares_m1d_min_parcela_h"):

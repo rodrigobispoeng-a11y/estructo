@@ -18,6 +18,9 @@ import pytest
 
 from estructo.pilares import armacao as ar
 
+# D-2433: escritos com o N de cada seção (o Nd da base no lance inteiro tem o próprio teste)
+pytestmark = pytest.mark.usefixtures("pilares_n_topo_antes_d2433")
+
 
 def _la(b, h, n, arranjo, **kw):
     return ar.LanceArmacao("TERREO", 0.0, 3.0, b, h, n, 12.5, 6.3, 0.15, arranjo=arranjo, **kw)

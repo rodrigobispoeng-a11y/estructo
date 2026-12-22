@@ -163,7 +163,7 @@ def dimensionar(bw: float, h: float, conc: Concreto, tsd: float, theta: float, c
     p = parede(bw, h, c1, he)
     t = math.radians(theta)
     fyw = fywd(fywk, crit)
-    av2 = alpha_v2(conc.fck)
+    av2 = alpha_v2(conc.fck_do_alpha_v2)
     trd2 = 0.5 * av2 * conc.fcd * p.ae * p.he * math.sin(2.0 * t)
     a90 = tsd * math.tan(t) / (2.0 * p.ae * fyw)
     asl = tsd / (2.0 * p.ae * fyw * math.tan(t))

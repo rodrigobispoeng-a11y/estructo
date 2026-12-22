@@ -3,6 +3,8 @@ Fases: comando (chamada), eventos (processEvents logo depois), quadro (repaint d
 bloqueio da linha da interface nos `pos` ms seguintes; «1o quadro» = fim da 1ª pintura. Sem perfilador. SO="apagar viga,grip" filtra as séries.
 VIGA=<nome> escolhe a viga das séries de viga; ESTICAR=1 faz o grip esticar 5 cm na mesma reta (IU.F118);
 CRON="modulo:funcao,modulo:Classe.metodo" soma o tempo de cada uma até o 1º quadro («1a») e com o depois («tudo»).
+RENDER3D=1 (3d): o «3D desenhar» por partes, os Render por comando e quem pediu cada quadro (<saida>.quem3d.txt).
+FUNDO3D=1 (3d): recorte e malhas que saem noutra linha depois do comando (parede, CPU, contas, chegada à tela).
 CRU=1: cada amostra da série. SEM_MINIATURA=1: a miniatura da planta nunca anda; MINIATURA=1: pedida antes de cada série; QUEM=1: quem trava o «depois»; ENTRADA=0: comando sem aviso de entrada.
 Uso: medir_modelador.py <raiz> <obra.estr> <saida.json> <planta|3d> <pav1,pav2,...|-> [n]"""
 import sys, time, os, json
@@ -218,6 +220,7 @@ if os.environ.get("REFEITOS") == "1":
     _VP._etapa2_desenhar = _e2
     import collections
 T3 = {}
+QUEM_3D = {}
 # CPU=1: o CRON conta o tempo de CPU da linha (time.thread_time) em vez do relógio; a nuvem oscila ±10 ms no relógio e
 # esconde ganhos de poucos ms (IU.F121)
 _RELOGIO = time.thread_time if os.environ.get("CPU") == "1" else time.perf_counter
@@ -237,6 +240,107 @@ if ARR == "3d":
     _cron(Vista3D, "aplicar", "3D aplicar")
     _cron(RendererVTK, "_montar", "3D montar")
     _cron(RendererVTK, "colher_malhas", "3D colher")
+    # RENDER3D=1: o «3D desenhar» por partes (lotes, nervuras, faixa de recorte da câmera, Render e a espera da placa
+    # pelo WaitForCompletion), e os atores na cena (21/12/2026, corte do desenho do 3D)
+    if os.environ.get("RENDER3D") == "1":
+        def _desenhar_partes(self):
+            def _p(rot, f):
+                t = _RELOGIO()
+                try:
+                    return f()
+                finally:
+                    T3["3D · " + rot] = T3.get("3D · " + rot, 0) + (_RELOGIO() - t) * 1000
+            _p("atualizar", self.atualizar)
+            _p("nervuras", self.atualizar_nervuras)
+            if self.janela is not None:
+                _p("faixa da câmera", self.ren.ResetCameraClippingRange)
+                _p("Render", self.janela.Render)
+                T3["3D · Render (vezes, não ms)"] = T3.get("3D · Render (vezes, não ms)", 0) + 1
+                if PERFIL_LIGADO[0]:      # quem pediu cada quadro (as 4 funções de cima, sem as do roteiro)
+                    import traceback
+                    k = " < ".join(f"{q.name}" for q in traceback.extract_stack()[-7:-2][::-1])
+                    QUEM_3D[k] = QUEM_3D.get(k, 0) + 1
+                _p("espera da placa", self.janela.WaitForCompletion)
+                self._desenhou = True
+            a = self.ren.GetActors(); a.InitTraversal(); vis = 0
+            for _ in range(a.GetNumberOfItems()):
+                vis += bool(a.GetNextActor().GetVisibility())
+            T3["3D · atores visíveis (conta, não ms)"] = vis
+        RendererVTK.desenhar = _desenhar_partes
+        _orig_vd = Vista3D.desenhar
+        def _vd(self):     # quem pede o quadro (o pedido que agendou o Render)
+            antes = self._quadro_pendente
+            r = _orig_vd(self)
+            if PERFIL_LIGADO[0] and not antes and self._quadro_pendente:
+                import traceback
+                k = "PEDIDO " + " < ".join(f"{q.name}" for q in traceback.extract_stack()[-8:-1][::-1])
+                QUEM_3D[k] = QUEM_3D.get(k, 0) + 1
+            return r
+        Vista3D.desenhar = _vd
+        _cron(RendererVTK, "desenhar", "3D desenhar (soma das partes)")
+# FUNDO3D=1 (3d): o que sai noutra linha depois do comando (MS.4): o recorte dos encontros e as malhas dos lotes, com
+# o tempo de parede e de CPU de cada um, quantos prismas e lotes, e quando chegaram à tela contados do comando (IU.F159)
+FUNDO = {"t0": 0.0}
+if ARR == "3d" and os.environ.get("FUNDO3D") == "1":
+    import threading
+    from estructo import cena3d as _c3
+    from estructo_ui.vista3d import renderer_vtk as _rv
+    _LOCK = threading.Lock()
+    def _somar(rot, v):
+        with _LOCK:
+            T3["3D fundo · " + rot] = T3.get("3D fundo · " + rot, 0) + v
+    _orig_rec = _c3.recortar_encontros
+    def _rec(prismas, somente=None, *a, **k):
+        t, c = time.perf_counter(), time.thread_time()
+        try:
+            return _orig_rec(prismas, somente, *a, **k)
+        finally:
+            _somar("recorte parede", (time.perf_counter() - t) * 1000); _somar("recorte cpu", (time.thread_time() - c) * 1000)
+            _somar("recorte início após cmd", (t - FUNDO["t0"]) * 1000)
+            _somar("recorte fim após cmd", (time.perf_counter() - FUNDO["t0"]) * 1000)
+            _somar("recorte somente (conta, não ms)", len(somente or ()))
+    _c3.recortar_encontros = _rec
+    _orig_mp = _rv.malha_de_prismas
+    def _mp(prismas, *a, **k):
+        t, c = time.perf_counter(), time.thread_time()
+        try:
+            return _orig_mp(prismas, *a, **k)
+        finally:
+            _somar("malhas parede", (time.perf_counter() - t) * 1000); _somar("malhas cpu", (time.thread_time() - c) * 1000)
+            T3["3D fundo · malhas fim após cmd"] = (time.perf_counter() - FUNDO["t0"]) * 1000
+            _somar("malhas lotes (conta, não ms)", 1); _somar("malhas prismas (conta, não ms)", len(prismas))
+    _rv.malha_de_prismas = _mp
+    _orig_cr = _c3.Cena3D.concluir_recorte
+    def _cr(self, esperar=False):
+        r = _orig_cr(self, esperar)
+        if r:
+            T3["3D fundo · recorte na tela após cmd"] = (time.perf_counter() - FUNDO["t0"]) * 1000
+        return r
+    _c3.Cena3D.concluir_recorte = _cr
+    _orig_cm = _rv.RendererVTK.colher_malhas
+    def _cm(self, esperar=False):
+        r = _orig_cm(self, esperar)
+        if r:
+            T3["3D fundo · malhas na tela após cmd"] = (time.perf_counter() - FUNDO["t0"]) * 1000
+        return r
+    _rv.RendererVTK.colher_malhas = _cm
+    _orig_dm = Vista3D.definir_marcadores
+    def _dm(self, marcadores):
+        antes = list(self.marcadores)
+        r = _orig_dm(self, marcadores)
+        if self.marcadores != antes:
+            T3["3D fundo · marcadores da consistência após cmd"] = (time.perf_counter() - FUNDO["t0"]) * 1000
+        return r
+    Vista3D.definir_marcadores = _dm
+    _orig_aa = Vista3D._aplicar_agora
+    def _aa(self, diferenca):
+        t = time.perf_counter()
+        try:
+            return _orig_aa(self, diferenca)
+        finally:
+            T3["3D fundo · diferença aplicada: início após cmd"] = (t - FUNDO["t0"]) * 1000
+            T3["3D fundo · diferença aplicada: ms"] = (time.perf_counter() - t) * 1000
+    Vista3D._aplicar_agora = _aa
 # CRON="estructo.planta:_vigas_da_planta_guardadas,estructo_ui.planta.vista:VistaPlanta._etapa2_desenhar": tempo
 # somado de cada função na série, até o 1º quadro («1a») e com o depois («tudo») (IU.F118)
 for _alvo in filter(None, os.environ.get("CRON", "").split(",")):
@@ -423,7 +527,7 @@ def serie(tag, nome, acao, desfazer=None, n=N, pos=600, aquecer=2):
             PINT.update(n=0, ms=0.0, fim=0.0); PINT.pop("primeiro", None); T3.clear()
             if ENTRADA:
                 prioridade.entrada_do_usuario()     # o comando veio do mouse ou do teclado (IU.F117)
-            t0 = time.perf_counter(); acao(); t1 = time.perf_counter()
+            t0 = FUNDO["t0"] = time.perf_counter(); acao(); t1 = time.perf_counter()
             app.processEvents(); t2 = time.perf_counter()
             k2 = 0
             while PINT["n"] == 0 and k2 < 10:      # o pedido de pintura ainda não saiu: mais uma volta de eventos
@@ -494,6 +598,27 @@ for k, pav in enumerate(alvos):
             bombear(500)
         print(f"{tag} pré-aquecimento pronto em {time.perf_counter() - t_pre:.1f} s", flush=True)
     R[f"{tag} | itens na cena"] = len(cv.scene().items())
+    # RENDER_VARIANTES=1 (3d): o Render do 3D parado, repetido, em variantes de diagnóstico (mudam a imagem; só para
+    # saber onde vai o tempo na placa): como está, sem SSAO, sem MSAA, sem os dois; relógio até o fim do Render e até a
+    # placa terminar (WaitForCompletion) (21/12/2026)
+    if ARR == "3d" and os.environ.get("RENDER_VARIANTES") == "1":
+        v3 = janela._vistas_3d()[0]; r3 = v3.renderer; jw = r3.janela
+        bombear(500)
+        def _medir_render(rot, n=30):
+            a, b = [], []
+            for _ in range(n):
+                t = time.perf_counter(); jw.Render(); t1 = time.perf_counter(); jw.WaitForCompletion(); t2 = time.perf_counter()
+                a.append((t1 - t) * 1000); b.append((t2 - t) * 1000)
+            R[f"{tag} | Render 3D parado, {rot}"] = {"Render P50": pq(a, 50), "até a placa P50": pq(b, 50), "até a placa P95": pq(b, 95)}
+            print(tag, "Render 3D parado,", rot, R[f"{tag} | Render 3D parado, {rot}"], flush=True)
+        R[f"{tag} | tamanho da janela 3D"] = list(jw.GetSize()); R[f"{tag} | MSAA"] = jw.GetMultiSamples()
+        _medir_render("como está")
+        ms0 = jw.GetMultiSamples()
+        r3.ren.UseSSAOOff(); _medir_render("sem SSAO")
+        jw.SetMultiSamples(0); _medir_render("sem SSAO e sem MSAA")
+        r3.ren.UseSSAOOn(); _medir_render("sem MSAA")
+        jw.SetMultiSamples(ms0); _medir_render("como está (de novo)")
+        gravar()
     pils = [p for p in ed.pilares if any(getattr(l, "pavimento", None) == pav.id or getattr(l, "pavimento_id", None) == pav.id for l in getattr(p, "lances", []))] or list(ed.pilares)
     vis = set(i for i in planta.ids_visiveis()) if hasattr(planta, "ids_visiveis") else None
     pil = pils[len(pils) // 2]
@@ -590,6 +715,10 @@ if outros:
                                                "depois P95": pq(S["depois"], 95), "depois máx": round(max(S["depois"])), "pior": S["nomes"][S["total"].index(max(S["total"]))], "pior depois": S["nomes"][S["depois"].index(max(S["depois"]))]}
     print("1ª visita demais", R["trocar pavimento, 1ª visita, demais"], flush=True)
 gravar()
+if QUEM_3D:
+    with open(SAIDA + ".quem3d.txt", "w") as _f:
+        for _k, _v in sorted(QUEM_3D.items(), key=lambda kv: -kv[1]):
+            _f.write(f"{_v:6d}  {_k}\n")
 if PASSOS:
     _soma = sum(PASSOS.values()) or 1.0
     with open(SAIDA + ".passos.txt", "w") as _f:

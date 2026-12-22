@@ -302,6 +302,11 @@ class RendererNulo:
         self.chamadas.append(("opacidade_modelos", f"{opacidade:g}"))
 
 
+def _so_pilares(prismas) -> bool:
+    """IU.F160: o elemento só tem prismas de pilar (lances); sem prismas, não (o recorte o tira da cena)."""
+    return bool(prismas) and all(p.tipo == "Pilar" for p in prismas)
+
+
 class Cena3D:
     # IU.F130: as caixas dos prismas em vetor para os vizinhos de cada comando (`encontros.IndiceVizinhos`), feitas na
     # 1ª diferença e postas em dia elemento a elemento em `aplicar`; trocar `por_elemento` inteiro as descarta
@@ -570,6 +575,12 @@ class Cena3D:
         novos_prismas = [p for ident in afetados for p in self.por_elemento.get(ident, [])]
         # os vizinhos recortados pelo elemento mudado (antes ou depois) também são refeitos; o resto fica
         refazer = indice.vizinhos(antigos + novos_prismas)
+        # IU.F160 (22/12/2026, recorte do 3D por comando): o pilar vizinho que não mudou fica como está. O pilar não é
+        # recortado por ninguém (`ganha`: prioridade 0, e pilar com pilar não se recortam; os cortes em 3D, os cantos e
+        # as estacas não o tocam) e as emendas dele só olham os próprios lances: o recorte dele só muda com ele mesmo.
+        # Era quase todo o recorte do apagar viga no LAZER da OBRA-7 (463 dos 502 prismas: o pilar inteiro, todos os
+        # lances do edifício, a cada viga apagada perto dele)
+        refazer = {ident for ident in refazer if ident in afetados or not _so_pilares(self.por_elemento.get(ident))}
         if self.recorte_em_segundo_plano:
             self._recortar_noutra_linha(refazer)
         else:

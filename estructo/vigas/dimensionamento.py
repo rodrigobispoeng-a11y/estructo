@@ -169,6 +169,19 @@ class ParametrosViga:
     # fica entre 7,8 e 10,9 cm); 0 = a dos estribos do detalhamento (`s_minimo_estribo`). Critério
     # `vigas_d_estribo_s_minimo`; aqui 0
     s_minimo_estribo_d: float = 0.0
+    # VI.11c2y (D-2435): no arranjo da altura útil, as barras pela tabela de arranjos do CAD/Vigas do TQS (`TABELA_
+    # BARRAS_TQS`: a primeira, na ordem da tabela, com área ≥ (1 − `tolerancia_barras_d`)·As), no lugar da bitola de
+    # menor área (D-2311). Critérios `vigas_d_tabela_barras_tqs` e `vigas_d_tolerancia_barras`; aqui () e 0
+    tabela_barras_d: tuple[tuple[int, float], ...] = ()
+    tolerancia_barras_d: float = 0.0
+    # VI.11c2z (D-2436): no negativo de um apoio com vão dos dois lados, uma bitola só para os dois lados, a maior das
+    # duas escolhas (RELGER do TQS: «Esp,bar» igual nos dois lados e a mesma bitola em todos os apoios com dois lados;
+    # Tipo V4 no P10: 2 ø16 para 4,13 e 3 ø16 para 4,72, não 4 ø12,5). Critério `vigas_d_bitola_unica_apoio` (desligado:
+    # a «maior» não acerta a Tipo V8 no P9 nem a Cobertura V6 da geometria especial); aqui não
+    bitola_unica_apoio_d: bool = False
+    # D-2436: bitola imposta à escolha das barras (mm; 0 = livre): n = máx(2, ⌈(1 − tolerância)·As/A1⌉). Interno: o
+    # `dimensionar_viga` a põe nos lados do apoio
+    bitola_d: float = 0.0
 
     @property
     def d_linha(self) -> float:
@@ -1101,7 +1114,15 @@ def _juntar_faixas_parecidas(faixas: list, economia: int) -> list:
 def barras_do_arranjo(as_cm2: float, bw: float, par: ParametrosViga) -> tuple[int, float] | None:
     """D-2311: (n, φ mm) da face com `as_cm2`, entre as `bitolas_d`: n = máx(2, ⌈As/A1⌉) por bitola; a de menor área,
     preferindo as de até `max_barras_d` barras; entre as de área até `folga_d` acima da menor, a de menos barras (como a
-    escolha da D-1030 no detalhamento). None sem bitola que caiba na largura."""
+    escolha da D-1030 no detalhamento). None sem bitola que caiba na largura. D-2435: com `tabela_barras_d`, a primeira
+    da tabela com área ≥ (1 − `tolerancia_barras_d`)·As (acima da última, a escolha de antes). D-2436: com `bitola_d`, essa
+    bitola e o menor n ≥ 2 com área ≥ (1 − `tolerancia_barras_d`)·As."""
+    alvo = as_cm2 * (1.0 - par.tolerancia_barras_d) - 1e-9
+    if par.bitola_d > 0.0:                    # D-2436: a bitola do apoio, só o número de barras
+        return max(2, math.ceil(alvo / pm.area_barra(par.bitola_d))), par.bitola_d
+    for n, phi in par.tabela_barras_d:
+        if n * pm.area_barra(phi) >= alvo:
+            return n, phi
     escolhas = []
     for phi in sorted(par.bitolas_d):
         a1 = pm.area_barra(phi)
@@ -1163,6 +1184,15 @@ def cg_camadas(n: int, phi: float, bw: float, c: float, phi_t: float, brita: flo
     return soma / n
 
 
+# D-2435: tabela de arranjos das barras de flexão do CAD/Vigas do TQS (PRJ-0001.INS da obra-padrão e da geometria
+# especial, linhas 21 a 45, 2.ª coluna: n e o índice da bitola, com 8 = ø20 e 9 = ø25 como as barras do RELGER), na ordem
+# de área crescente em que o TQS a percorre
+TABELA_BARRAS_TQS: tuple[tuple[int, float], ...] = (
+    (2, 8.0), (2, 10.0), (3, 10.0), (2, 12.5), (4, 10.0), (3, 12.5), (2, 16.0), (4, 12.5), (3, 16.0), (2, 20.0),
+    (4, 16.0), (3, 20.0), (5, 16.0), (4, 20.0), (3, 25.0), (5, 20.0), (4, 25.0), (5, 25.0), (6, 25.0), (7, 25.0),
+    (8, 25.0), (9, 25.0), (10, 25.0), (11, 25.0))
+
+
 # D-2424: espaçamentos do arranjo da altura útil nos critérios do CAD/Vigas do TQS (PRJ-0001.INS da obra-padrão e de
 # todos os edifícios de C:\TQS, critérios 82 a 85 do VIGAS.XML: «2.0 0.0 2.0 2.0»): espaçamento horizontal mínimo de
 # 2 cm embaixo e em cima, adicional de 0 embaixo e de 2 cm em cima (somado uma vez por camada, para o vibrador)
@@ -1200,6 +1230,7 @@ def _flexao_pelo_arranjo(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
     if not par.bitolas_d:
         return r
     base, atual = r, dl
+    vistos = {round(dl, 6)}
     for _ in range(8):
         if not math.isfinite(r.as_adotada) or r.excede_as_max:
             return base                       # seção que não passa: fica a do d′ fixo (a mensagem é a mesma)
@@ -1209,11 +1240,15 @@ def _flexao_pelo_arranjo(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
         novo = min(max(novo, dl), 0.5 * h)
         if abs(novo - atual) < 1e-5:
             return r
+        repete = round(novo, 6) in vistos
+        vistos.add(round(novo, 6))
         atual = novo
         try:
             r = fx.dimensionar_md(bw, h, atual, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim)
         except (ValueError, ArithmeticError):
             return base
+        if repete and par.tabela_barras_d:
+            return r                          # D-2435: ciclo entre dois arranjos: fica o que voltou (como o TQS)
     return r
 
 
@@ -1239,6 +1274,8 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
     env = esf.envoltoria(ELU)
     crit = par.crit
     conc = fx.concreto(par.fck, crit)
+    if par_nominal.fck != par.fck:            # D-2434: o αv2 com o fck nominal da classe (TQS), o fcd convertido
+        conc = replace(conc, fck_alpha_v2=par_nominal.fck)
     dl = par.d_linha
     avisos: list[str] = list(entrada.avisos)
     dupla = aviso_dupla_reducao(esforco, par.delta)
@@ -1337,7 +1374,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         secoes = novas
     else:
         secoes = [(*x, False) for x in secoes]
-    for rotulo, s, md, apoio, do_lado in secoes:
+    def _preparar(rotulo, s, apoio, do_lado):
         lim = xd_lim if apoio is not None and xd_lim is not None and redistribuivel(entrada, apoio) else None
         bw, h = secao_flexao(entrada, s, apoio)                          # D-411: seção do trecho
         mesa = mesa_flexao(entrada, s, apoio)                            # VT.1 (D-1631): seção T
@@ -1363,6 +1400,33 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
             phi_t = _phi_estribo_da_secao(entrada, s, v_lado, phi_t_vao)
             if phi_t is not None and abs(phi_t - par.phi_estribo) > 1e-9:
                 par_d = replace(par, phi_estribo=phi_t)
+        return bw, h, bf, hf, mesa, par_d, lim
+
+    # VI.11c2z (D-2436): a bitola do apoio com vão dos dois lados, a maior das escolhas de cada lado
+    bitola_apoio: dict[int, float] = {}
+    if par.bitola_unica_apoio_d and par.tabela_barras_d and par.bitolas_d:
+        lados_apoio: dict[int, list] = {}
+        for rotulo, s, md, apoio, do_lado in secoes:
+            if do_lado and md < 0.0 and apoio is not None:
+                lados_apoio.setdefault(id(apoio), []).append((rotulo, s, md, apoio))
+        for chave, xs in lados_apoio.items():
+            if len(xs) < 2:
+                continue
+            phis = []
+            for rotulo, s, md, apoio in xs:
+                bw, h, bf, hf, mesa, par_d, lim = _preparar(rotulo, s, apoio, True)
+                r = _flexao_pelo_arranjo(bw, h, dl, md, par_d, bf, hf, crit, lim)
+                esc = (barras_do_arranjo(r.as_adotada, bw, par_d)
+                       if math.isfinite(r.as_adotada) and not r.excede_as_max else None)
+                if esc is not None:
+                    phis.append(esc[1])
+            if len(phis) == len(xs):
+                bitola_apoio[chave] = max(phis)
+
+    for rotulo, s, md, apoio, do_lado in secoes:
+        bw, h, bf, hf, mesa, par_d, lim = _preparar(rotulo, s, apoio, do_lado)
+        if md < 0.0 and apoio is not None and id(apoio) in bitola_apoio:
+            par_d = replace(par_d, bitola_d=bitola_apoio[id(apoio)])
         r = _flexao_pelo_arranjo(bw, h, dl, md, par_d, bf, hf, crit, lim)
         lig = None
         if mesa is not None and md > 0:                                  # 18.3.7 (D-1530): a maior cortante do vão

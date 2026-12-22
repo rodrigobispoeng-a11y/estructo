@@ -418,6 +418,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2407: FOR0006MSE.GRE do TQS V26, Cobertura do EST-OP-TRANS-5, P18 do "
                       "Ático, RIGID 5766 ao nó 746)", ("escritório", "edifício"), _GLOBAL),
+    # D-2440 (VI.11d2f, 21/12/2026): vigas de transição no Modelo VI ligadas ao nó do superelemento, como o TQS
+    DefinicaoCriterio("portico_vi_transicao_no_do_superelemento",
+                      "Pórtico (Modelo VI): a viga de transição (pilar nascendo no vão ou na ponta) chega ao pilar pelo "
+                      "nó central de outra viga e pela P1 dela; sem outra viga ou no canto em L, a P1 própria em dobro "
+                      "(1 sim; 0 a P1 própria só)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2440: FOR0001.POR e FOR0003MSEE5p01.RSX do TQS V25, Transição do "
+                      "EST-OP-TRANS-5; ligações 5211/5203/5220 em flexão, 5200/5217/5219/5223 sem esforço)",
+                      ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_p1_fator_inercia", "Pórtico: fator da inércia do trecho flexível P1",
                       "Pórtico espacial", 0.75, 0.01, 10.0, "adimensional",
                       "critério de modelo (medido no CT-D1, D-188)", ("escritório", "edifício"), _GLOBAL),
@@ -789,6 +798,28 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "como célula sem fôrma, com nós nas faces da caixa (1, como o TQS; 0 como antes)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2416)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2460 (VI.11e2, FOR0005M.GRE do Tipo do EST-OP-LAJES, TQS V25, e LAJEPLAN.DAT de fábrica): no capitel da laje
+    # MACIÇA a malha ganha linhas a mais (divisões adicionais, 1: 35 → 17,5 cm) só dentro do capitel e as barras dele têm
+    # a altura do capitel, a largura da malha dividida e a inércia à flexão dividida por 2 (torção como a laje)
+    DefinicaoCriterio("grelha_capitel_macica_divisor_flexao",
+                      "Grelha: divisor da inércia à flexão das barras do capitel da laje maciça (1 não divide)",
+                      "Modelo de grelha", 2.0, 1.0, 100.0, "adimensional",
+                      "critério de modelo (D-2460; «Divisor de inercia a flexao dos capiteis» do TQS)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_capitel_macica_divisoes",
+                      "Grelha: divisões adicionais da malha dentro do capitel da laje maciça (0 = a malha da laje)",
+                      "Modelo de grelha", 1.0, 0.0, 4.0, "adimensional",
+                      "critério de modelo (D-2460; «Divisoes adicionais p/discret capiteis» do TQS)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2461 (VI.11e3, FOR0005M.GRE do Tipo do EST-OP-LAJES, TQS V25): na laje MACIÇA, a linha da malha que corre
+    # sobre a borda de um furo (shaft de 1,00 × 1,50 com as bordas x = 7,00 e y = 7,00 nas linhas da malha de 35 cm)
+    # não tem barra ao longo do furo; só os trechos fora dele. Antes ficava como linha de bordo (K.3c, D-56). Desligado:
+    # no placar mexe só 0,006 tf·m no P7 e muda os reforços dos furos do CT-25d (picos na borda do furo maiores)
+    DefinicaoCriterio("grelha_furo_sem_linha_na_borda",
+                      "Grelha: laje maciça sem barra da malha ao longo da borda de um furo (1, como o TQS; 0 com a "
+                      "linha de bordo no furo)",
+                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2461)", ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_g11_divisor_rotacao", "Grelha: divisor da mola de rotação do G11 (apoio da laje no pilar)",
                       "Modelo de grelha", 4.0, 0.1, 100.0, "adimensional",
                       "critério de modelo (apoio elástico independente da laje, G11, D-186; a conferir no CT-C4)",
@@ -1559,6 +1590,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_trecho_rigido_h_maior": ("Análise", "Vigas", "Pilares"),
     "portico_vi_laje_pilar_p1": ("Análise", "Lajes", "Pilares"),
     "portico_vi_no_central_da_viga": ("Análise", "Lajes", "Pilares"),
+    "portico_vi_transicao_no_do_superelemento": ("Análise", "Lajes", "Pilares"),
     "portico_vi_nasce_laje_no_mais_perto": ("Análise", "Lajes", "Pilares"),
     "portico_p1_fator_inercia": ("Análise", "Vigas", "Pilares"),
     "portico_p1_fator_torcao": ("Análise", "Vigas", "Pilares"),
@@ -1689,6 +1721,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_nervura_mesa_maxima_intereixo": ("Análise", "Lajes"),
     "grelha_elo_elastico_tqs": ("Análise", "Lajes"),
     "grelha_capitel_celula_de_entrada": ("Análise", "Lajes"),
+    "grelha_capitel_macica_divisor_flexao": ("Análise", "Lajes"),
+    "grelha_capitel_macica_divisoes": ("Análise", "Lajes"),
+    "grelha_furo_sem_linha_na_borda": ("Análise", "Lajes"),
     "grelha_distancia_face_viga": ("Análise", "Lajes"),
     "grelha_toco_junto_ao_pilar": ("Análise", "Lajes"),
     "grelha_toco_folga_face_oposta": ("Análise", "Lajes"),

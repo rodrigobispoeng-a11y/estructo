@@ -744,6 +744,10 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
             for cap in (nerv or {}).get("capiteis", ()):
                 ops.append(("capitel", p["nome"], lj["nome"], tuple(tuple(q_) for q_ in cap),
                             nerv["capa"] + nerv["altura"]))
+            for cap in lj.get("capiteis_macica", ()):
+                # VI.11e (D-2460): capitel da maciça lisa com a espessura total dele (dropPanelThickness, cm)
+                ops.append(("capitel", p["nome"], lj["nome"], tuple(tuple(q_) for q_ in cap),
+                            float(lj["espessura_capitel"])))
         for lj, h in lajes_em_balanco_finas(p["lajes"]):
             avisos.append(f"{p['nome']}, {lj}: laje em balanço com h = {h:g} cm, abaixo do mínimo de "
                           f"{BALANCO_MIN_TQS_CM:g} cm do critério do TQS: o FXEXTME para com «erro inesperado» "

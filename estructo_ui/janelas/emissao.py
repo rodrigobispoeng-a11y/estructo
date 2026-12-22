@@ -214,6 +214,13 @@ class JanelaListaEmissao(QDialog):
         self.botao_atualizar.setToolTip("Folhas a atualizar: revisão seguinte com a descrição dos elementos alterados, "
                                         "aguardando emissão")
         self.botao_emitir.setObjectName("emitirFolhas")
+        # SF.2 (fila do SF.1, Eng. Rodrigo 19/12/2026): «Atualizar folhas» refaz os desenhos das folhas desatualizadas
+        # (as escolhidas; sem escolha, todas) pelo modelo de agora, sem sair da lista. `atualizar_desenhos(ids) ->
+        # títulos em dia` é da janela principal (a mesma conta do «Atualizar folha» da folha aberta); sem ela, oculto
+        self.atualizar_desenhos = None
+        self.botao_atualizar_desenhos = QPushButton("Atualizar folhas")
+        self.botao_atualizar_desenhos.setObjectName("atualizarDesenhosEmissao")
+        self.botao_atualizar_desenhos.setVisible(False)
         self.botao_excluir = QPushButton("Excluir folha")
         # pedido de 23/11/2026: abrir a folha escolhida no editor de folhas (fecha a lista, com o que foi alterado)
         self.botao_abrir = QPushButton("Abrir folha")
@@ -226,6 +233,7 @@ class JanelaListaEmissao(QDialog):
         botoes.addWidget(self.botao_fase)
         botoes.addWidget(self.botao_atualizar)
         botoes.addWidget(self.botao_emitir)
+        botoes.addWidget(self.botao_atualizar_desenhos)
         botoes.addStretch(1)
         botoes.addWidget(self.botao_abrir)
         botoes.addWidget(self.botao_excluir)
@@ -247,6 +255,7 @@ class JanelaListaEmissao(QDialog):
         self.botao_fase.clicked.connect(lambda: self.trocar_fase(self.nova_fase.currentText()))
         self.botao_emitir.clicked.connect(lambda: self.emitir_escolhidas())
         self.botao_atualizar.clicked.connect(lambda: self.atualizar_escolhidas())
+        self.botao_atualizar_desenhos.clicked.connect(lambda: self.atualizar_folhas_desatualizadas())
         self.botao_excluir.clicked.connect(self.excluir)
         self.botao_abrir.clicked.connect(self.abrir_escolhida)
         self.tabela.cellDoubleClicked.connect(lambda *_: self.abrir_escolhida())
@@ -306,6 +315,46 @@ class JanelaListaEmissao(QDialog):
             if f.status == ATUALIZAR:
                 atualizar_detalhamento(f, data or self.hoje)
         self._listar(manter=True)
+
+    def a_atualizar_desenho(self) -> list[Folha]:
+        """SF.2: as desatualizadas escolhidas; sem nenhuma escolhida desatualizada, todas as desatualizadas da lista."""
+        escolhidas = [f for f in self.escolhidas() if f.desatualizada]
+        return escolhidas or [f for f in self.folhas if f.desatualizada]
+
+    def definir_atualizar_desenhos(self, funcao) -> None:
+        self.atualizar_desenhos = funcao
+        self.botao_atualizar_desenhos.setVisible(funcao is not None)
+        self._atualizar_botoes()
+
+    def atualizar_folhas_desatualizadas(self) -> list[str]:
+        """SF.2: refaz os desenhos das folhas a atualizar (`a_atualizar_desenho`) no edifício e traz para a lista o
+        que a atualização mudou em cada uma (desenhos e marca), sem perder o que foi editado na lista antes (status,
+        fase, numeração): a cópia de cada folha recebe só os campos que mudaram no edifício. Devolve os títulos em dia."""
+        import dataclasses
+        folhas = self.a_atualizar_desenho()
+        if self.atualizar_desenhos is None or not folhas:
+            return []
+        ids = [f.id for f in folhas]
+        antes = {f.id: copy.deepcopy(f) for f in self.edificio.folhas if f.id in ids}
+        em_dia = list(self.atualizar_desenhos(ids) or [])
+        depois = {f.id: f for f in self.edificio.folhas if f.id in antes}
+        for lista in (self.folhas, self._original):
+            for f in lista:
+                a, d = antes.get(f.id), depois.get(f.id)
+                if a is None or d is None:
+                    continue
+                for campo in dataclasses.fields(f):
+                    novo = getattr(d, campo.name)
+                    if getattr(a, campo.name) != novo:
+                        setattr(f, campo.name, copy.deepcopy(novo))
+        self._listar(manter=True)
+        restam = [f.titulo for f in folhas if f.desatualizada]
+        texto = f"{len(em_dia)} folha(s) atualizada(s)"
+        if restam:
+            texto += ("; continuam desatualizadas (processe o edifício para refazer os detalhes, ou confira a folha): "
+                      + ", ".join(restam))
+        self.resumo.setText(texto + ". " + self.resumo.text())
+        return em_dia
 
     def excluir(self) -> None:
         for f in self.escolhidas():
@@ -427,6 +476,13 @@ class JanelaListaEmissao(QDialog):
             b.setEnabled(tem)
         self.botao_atualizar.setEnabled(any(f.status == ATUALIZAR for f in self.escolhidas()))
         self.botao_abrir.setEnabled(len(self.escolhidas()) == 1)
+        a_atualizar = self.a_atualizar_desenho()
+        self.botao_atualizar_desenhos.setEnabled(bool(a_atualizar))
+        self.botao_atualizar_desenhos.setToolTip(
+            (f"Refaz os desenhos de {len(a_atualizar)} folha(s) desatualizada(s) "
+             + ("escolhida(s)" if any(f.desatualizada for f in self.escolhidas()) else "(todas da lista)")
+             + " pelo modelo de agora, sem mexer na disposição da folha")
+            if a_atualizar else "Nenhuma folha com o desenho desatualizado")
         alterado = self.alterado()
         self.barra.botao_aplicar.setEnabled(alterado)
         self.barra.motivo.setText("" if alterado else "Nada alterado")

@@ -168,3 +168,19 @@ def test_lajes_pelo_as_por_metro_no_pico():
     assert {ln.situacao for ln in comps["02-COBERTURA · L101"].linhas} == {INFO}
     assert {ln.situacao for ln in comps["02-COBERTURA · L103"].linhas} == {SEM_PAR}
     assert placar.grandeza("Lajes", "Aço necessário") == "Aço necessário"
+
+
+def test_negativo_de_continuidade_conta_nas_duas_lajes_do_apoio():
+    """D-2462 (VI.11e3b): a faixa negativa do TQS sobre o apoio entre duas lajes entra no máximo das duas (Cobertura do
+    EST-OP-LAJES, TQS V25: a faixa Y de x = 227,5 sobre a V de y = 5 vale para a L1 e a L4); o Estructo guarda o
+    negativo de continuidade numa só (a L1, lado y1), e o comparador o conta também na vizinha."""
+    from estructo.lajes import dimensionamento as dm
+    from estructo.tqs import comparar_lajes as cl
+    cont = NS(face="superior", direcao="y", as_necessaria=3.0, papel=dm.NEGATIVA_CONTINUIDADE, lado="y1")
+    borda = NS(face="superior", direcao="y", as_necessaria=1.5, papel=dm.NEGATIVA_BORDA, lado="y1")
+    l1 = NS(laje_id="a", nome="L1", dimensionamento=NS(camadas=[cont]),
+            painel=NS(apoios={"y1": NS(vizinha_id="b")}))
+    l4 = NS(laje_id="b", nome="L4", dimensionamento=NS(camadas=[borda]),
+            painel=NS(apoios={"y0": NS(vizinha_id="a")}))
+    est = cl.lajes_do_estructo(NS(lajes={"a": l1, "b": l4}))
+    assert est["L1"] == {("-", "Y"): 3.0} and est["L4"] == {("-", "Y"): 3.0}

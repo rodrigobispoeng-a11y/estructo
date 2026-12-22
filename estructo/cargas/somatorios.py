@@ -124,6 +124,20 @@ def area_de_carga(laje, cortadores, area_contorno: float) -> float:
                for c, furos in sol._uniao_menos(laje.contorno, laje.furos, cruzam))
 
 
+def _capiteis_da_macica(edificio, pavimento_id: str, r) -> tuple[float, float]:
+    """D-2460: (área dos capitéis da laje maciça dentro dela e fora dos pilares da planta, m²; altura a mais, m)."""
+    h = float(getattr(r, "espessura_capitel", 0.0) or 0.0)
+    polis = [[tuple(map(float, q)) for q in c] for c in (getattr(r, "capiteis_macica", None) or ()) if len(c) >= 3]
+    if getattr(r, "nervura", None) is not None or not polis or not h > float(r.espessura) + 1e-9 \
+            or len(r.contorno) < 3:
+        return 0.0, 0.0
+    from estructo.geometria.solidos import contorno_do_pilar
+    contorno = [tuple(map(float, q)) for q in r.contorno]
+    pilares = [contorno_do_pilar(p, lc) for p in edificio.pilares for lc in p.lances if lc.pavimento_id == pavimento_id]
+    area = sum(pg.area_comum(c, contorno) - sum(pg.area_comum(c, pp) for pp in pilares) for c in polis)
+    return max(area, 0.0), h - float(r.espessura)
+
+
 def comprimento_da_viga(viga) -> float:
     return pg.comprimento([tuple(p) for p in viga.pontos]) if len(viga.pontos) >= 2 else 0.0
 
@@ -186,6 +200,12 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
                             "(hipótese conservadora: sem a fôrma e os vazios da nervura)")
         if v > 0.0:
             s.parcelas.append(Parcela("PP", laje.id, r.nome, descricao, gama, v, gama * v))
+        area_cap, dh = _capiteis_da_macica(edificio, pavimento_id, r)
+        if area_cap > 0.0:
+            # D-2460: o capitel da maciça pesa a altura a mais sobre a área dele (fora dos pilares); vai às barras do
+            # capitel na grelha (`analitico.cargas._pp_dos_capiteis_macica`), como a ARE do caso 2 do LDF do TQS
+            s.parcelas.append(Parcela("PP", laje.id, r.nome, f"peso próprio dos capitéis ({dh * 100:g} cm a mais)",
+                                      gama * dh, area_cap, gama * dh * area_cap, "capitel"))
         for k, c in enumerate(_validas(r)):
             reg = getattr(c, "regiao", None)
             if not reg:

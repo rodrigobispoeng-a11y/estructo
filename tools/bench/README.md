@@ -75,3 +75,4 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - Roteiro que usa processos filhos precisa de `if __name__ == "__main__":` (spawn no Windows).
 - Resultados e obras ficam fora do repositório (pasta privada do projeto).
 - `envoltoria_tev_rsx.py`: envoltória dos 13 pontos de um vão do TEV refeita pelo FOR*.RSX + .POR do TQS (ponto, 3 seções, contínuo; D-2410).
+- `bitola_predim_reldtfng.py`: barras do negativo pelo passo a passo do RELDTFNG.LST do TQS (bitola do pré-dimensionamento, laço do número de barras) × escolha direta da D-2490 (D-2494).

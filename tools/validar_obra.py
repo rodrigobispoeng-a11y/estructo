@@ -201,12 +201,12 @@ def _pilares_fora(areas: dict | None) -> bool:
 
 
 def folga_vigas_tres_casas(pasta_tqs, lido, fck_v, fck_p, projeto, comps_vigas, versao: str,
-                           processos: int, areas: dict | None = None) -> list[str]:
+                           processos: int, areas: dict | None = None, aco: bool = False) -> list[str]:
     """D-2354 (Eng. Rodrigo, 16/12/2026): as vigas de novo com as cargas da grelha em 3 casas em tf/m, como o TQS grava
     o .GRE (`grelha_cargas_tres_casas_tqs`); |E(3 casas) − E| de cada linha de esforço e reação vira folga
     (`comparar_vigas.com_folga_da_variante`). Edifício importado de novo (mesmos ids), critérios da rodada + o das 3
     casas; só os passos das vigas e, com `areas` (D-2427), os dos pilares, para a mesma folga nos esforços dos lances
-    («Pórtico (VTN)» e «Pilares»)."""
+    («Pórtico (VTN)» e «Pilares»). `aco` (D-2493, aguarda validação): a folga também nas linhas de aço do RELGER."""
     from estructo import execucao_global as eg
     from estructo.modelo import Criterio, Obra, Projeto
     from estructo.tqs import comparar_vigas as cv
@@ -234,8 +234,9 @@ def folga_vigas_tres_casas(pasta_tqs, lido, fck_v, fck_p, projeto, comps_vigas, 
         for c in comps:
             c.nome = f"{planta} · {c.nome}"
         variante += comps
-    n = cv.com_folga_da_variante(comps_vigas, variante, "do .GRE com 3 casas")
-    saida = [f"Vigas: folga do .GRE com 3 casas em {n} linhas (D-2354)"]
+    grupos = cv.GRUPOS_FOLGA_VARIANTE_ACO if aco else cv.GRUPOS_FOLGA_VARIANTE
+    n = cv.com_folga_da_variante(comps_vigas, variante, "do .GRE com 3 casas", grupos)
+    saida = [f"Vigas: folga do .GRE com 3 casas em {n} linhas (D-2354" + (", aço D-2493)" if aco else ")")]
     if areas and getattr(r, "pilares", None) is not None:
         # D-2427 (VI.11c2s, geometria especial, P6 lances 2 e 4 e P8 lance 3): o momento do eixo menor dos pilares
         # internos é a sobra de dois vãos quase iguais; o .GRE em 3 casas (L1 0,0267 → 0,027 tf/m, L3 0,0259 → 0,026)
@@ -250,7 +251,7 @@ def folga_vigas_tres_casas(pasta_tqs, lido, fck_v, fck_p, projeto, comps_vigas, 
 
 def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, processos: int = 0,
             lajes_tqs: str = "", criterios_extra: dict[str, float] | None = None,
-            folga_tres_casas: bool = True) -> dict:
+            folga_tres_casas: bool = True, folga_tres_casas_aco: bool = False) -> dict:
     from PySide6.QtWidgets import QApplication
     QApplication.instance() or QApplication([])
 
@@ -311,7 +312,8 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
     if folga_tres_casas and not any(c.chave == CRITERIO_TRES_CASAS and c.valor for c in projeto.criterios):
         _log("vigas e pilares com o .GRE em 3 casas, para a folga (D-2354, D-2427)")
         t = time.perf_counter()
-        avisos += folga_vigas_tres_casas(pasta_tqs, lido, fck_v, fck_p, projeto, areas["Vigas"], versao, n, areas)
+        avisos += folga_vigas_tres_casas(pasta_tqs, lido, fck_v, fck_p, projeto, areas["Vigas"], versao, n, areas,
+                                         folga_tres_casas_aco)
         tempos["folga 3 casas"] = time.perf_counter() - t
     t = time.perf_counter()
     if lajes_tqs:
@@ -358,10 +360,12 @@ def main(argv=None) -> int:
                     help="critério do edifício nesta rodada (repetível; sim/não como 1/0)")
     ap.add_argument("--sem-folga-tres-casas", action="store_true",
                     help="sem a 2ª rodada das vigas com o .GRE em 3 casas (folga da D-2354)")
+    ap.add_argument("--folga-tres-casas-aco", action="store_true",
+                    help="a folga das 3 casas também no aço do RELGER, flexão e cisalhamento (D-2493, aguarda validação)")
     a = ap.parse_args(argv)
     extra = {k.strip(): float(v) for k, v in (c.split("=", 1) for c in a.criterio)}
     n = validar(a.pasta_tqs, a.saida, a.rotulo, not a.sem_aco, a.processos, a.lajes_tqs, extra,
-                not a.sem_folga_tres_casas)
+                not a.sem_folga_tres_casas, a.folga_tres_casas_aco)
     print(json.dumps(n, ensure_ascii=False, indent=1))
     return 0
 

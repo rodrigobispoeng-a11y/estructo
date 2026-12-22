@@ -434,6 +434,7 @@ LARGURA_LISTAGEM = 131
 LEGENDA_SELEC = (
     "  LEGENDA",
     "  Seção    : Dimensões da seção tansversal  (seção retangular)",
+    "             Nome da seção (seção qualquer)",
     "  Área     : Área de concreto da seção transversal",
     "  NFer     : Número de ferros",
     "  PDD      : Pé-Direito Duplo (direções \"x\" e \"y\")",
@@ -445,11 +446,13 @@ LEGENDA_SELEC = (
     "  fck      : fck utilizado no lance",
     "  Cobr     : Cobrimento utilizado no lance",
     "  PP       : Pilar-Parede: (S) Sim    (N)Não",
+    "  PP       : S* :Pilar-Parede (Sim), mas Ast não atende o item 18.5 da NBR6118:2023",
     "  T        : Tensão de Cálculo (maior força normal de cálculo das combinações ELU) (kgf/cm2)",
     "  Lbd      : Índice de Esbeltez (Maior Lambda)",
     "  Ni       : Força Normal Admensional (Nsd / Ac*Fcd) (maior força normal de cálculo das combinações ELU)",
     "  2OrdM    : Método utilizado cálculo momento 2ªOrdem",
     "  ELOL     : Efeito Local (15.8.3)",
+    "  ELZD     : Efeito Localizado (15.9.3)",
     "  KAPA     : Pilar Padrão com Rigidez Kapa Aproximada (15.8.3.3.3)",
     "  CURV     : Pilar Padrão com Curvatura Aproximada (15.8.3.3.2)",
     "  N,M,1/R  : Pilar Padrão Acoplado ao Diagrama N,M,1/r (15.8.3.3.4)",
@@ -482,7 +485,46 @@ def _dimensoes(la) -> tuple[float, float]:
         return 0.0, 0.0
 
 
-def _metodo_selec(la) -> str:
+def _passo_do_estribo(la) -> float:
+    """Espaçamento do estribo do lance em cm (0 sem estribo)."""
+    return float(la.estribo.split("c/")[1].replace(",", ".")) if la.estribo and "c/" in la.estribo else 0.0
+
+
+def marca_parede(la) -> str:
+    """PL.6: coluna «PP» da SELEC: «N», «S» ou «S*» (pilar-parede cuja armadura transversal não chega, por metro de
+    face, a 25 % da longitudinal por metro da maior face da lâmina: NBR 6118:2023, 18.5). Um ramo do estribo por face
+    contra a metade das barras (D-2570)."""
+    if not _parede(la):
+        return "N"
+    s = _passo_do_estribo(la) / 100.0
+    transversal = math.pi * ((la.phi_t or 0.0) / 1000.0) ** 2 / 4 / s if s else 0.0
+    longitudinal = (la.as_ or 0.0) / 2 / (max(_dimensoes(la)) / 100.0)
+    return "S" if transversal >= 0.25 * longitudinal * (1 - 1e-6) else "S*"
+
+
+# nome da seção qualquer na SELEC: o da forma do pilar, com até 4 letras (o TQS imprime o nome do catálogo da obra)
+NOME_SECAO_QUALQUER = {"Em L": "L", "Em U": "U", "Em T": "T", "Poligonal": "POL", "Perfil": "PERF"}
+
+
+def coluna_secao(la, forma: str) -> str:
+    """PL.6: a coluna «Seção» da SELEC: «25.x  40.» no retângulo (e na circular, os dois diâmetros) e o nome entre
+    apóstrofos na seção qualquer."""
+    nome = NOME_SECAO_QUALQUER.get(forma)
+    if nome is not None:
+        return f"{'':8}'{nome:<4}'{'':2}"
+    b, h = _dimensoes(la)
+    return f"{b:>9.0f}.x{h:>4.0f}."
+
+
+def _faixas_do_lance(ctx, pilar_id: str, numero: int) -> tuple:
+    """As demandas das faixas do pilar-parede (15.9.3) verificadas no lance; vazio sem efeitos localizados."""
+    proc = ctx.lance_processado(pilar_id, numero)
+    return () if proc is None or proc.erro is not None else tuple(getattr(proc.resultado, "faixas", ()) or ())
+
+
+def _metodo_selec(la, localizado: bool = False) -> str:
+    if localizado:                                  # PL.6: as faixas da 15.9.3 usam a rigidez κ (15.8.3.3.3)
+        return f"ELZD {METODO_SELEC['kappa_direto']}"
     if la.esbeltez and max(la.esbeltez) < LIMITES_LAMBDA[0] or not la.metodo:
         return "----"
     return f"ELOL {METODO_SELEC.get(la.metodo, la.metodo)}"
@@ -499,6 +541,7 @@ def listagem_selec(ctx, pavimento_id: str = "", agora=None) -> str:
         lances = lances_do_pavimento(ctx, el.elemento_id, pavimento_id)
         if not lances:
             continue
+        forma = getattr(_pilar_do_modelo(ctx, el.elemento_id), "forma", "")
         nums = [la.numero for la in lances]
         linhas += [sep, f"{'PILAR:' + el.nome:<106}num:{k:>3} Lances:{min(nums):>3} à{max(nums):>4}", sep,
                    "Lance  Título         Seção         Área   NFer  Bitola PDD      As   Taxa  Estr   C/  PP  fck   "
@@ -510,14 +553,13 @@ def listagem_selec(ctx, pavimento_id: str = "", agora=None) -> str:
                 linhas.append(f"{la.numero:>4} {la.nivel[:10]:>10}  {la.secao}  NÃO DIMENSIONADO")
                 continue
             fck, cob = _fck_e_cobrimento(ctx, el.elemento_id, la.numero)
-            s = la.estribo.split("c/")[1].replace(",", ".") if la.estribo and "c/" in la.estribo else "0"
-            b, h = _dimensoes(la)
             # larguras medidas na SELEC.LST do TQS (a linha montada aqui é igual, caractere a caractere, à de referência)
             linhas.append(
-                f"{la.numero:>4} {la.nivel[:10]:>10}{b:>9.0f}.x{h:>4.0f}.{la.area * 1e4:>10.1f}{la.n_barras:>5}"
-                f"{la.bitola:>8.1f}  N N{la.as_ * 1e4:>9.1f}{la.rho * 100:>6.2f}{la.phi_t or 0:>6.1f}{float(s):>6.1f}"
-                f" {'S' if _parede(la) else 'N'}{fck or 0:>6.1f}{cob or 0:>7.1f}{_kgf_cm2(la.sigma):>6.1f}"
-                f"{max(la.esbeltez) if la.esbeltez else 0:>4.0f}. {la.nu:.4f} {_metodo_selec(la):<12}")
+                f"{la.numero:>4} {la.nivel[:10]:>10}{coluna_secao(la, forma)}{la.area * 1e4:>10.1f}{la.n_barras:>5}"
+                f"{la.bitola:>8.1f}  N N{la.as_ * 1e4:>9.1f}{la.rho * 100:>6.2f}{la.phi_t or 0:>6.1f}{_passo_do_estribo(la):>6.1f}"
+                f" {marca_parede(la):<2}{fck or 0:>5.1f}{cob or 0:>7.1f}{_kgf_cm2(la.sigma):>6.1f}"
+                f"{max(la.esbeltez) if la.esbeltez else 0:>4.0f}. {la.nu:.4f} "
+                f"{_metodo_selec(la, bool(_faixas_do_lance(ctx, el.elemento_id, la.numero))):<12}")
     linhas.append(sep)
     return "\r\n".join(linhas) + "\r\n"
 
@@ -644,8 +686,7 @@ def dados_carpil(ctx, pavimento_id: str = "") -> tuple[list[LinhaCarpil], list[R
     est = {(e.pilar, e.lance, e.estacao): e for e in cm.esforcos_de_pilares(snap, resultados, [comb])
            if e.estacao in ("topo", "base")}
     barras = cm._barras_de_pilar(snap)
-    topos = sorted({round(snap.no(bs[-1].no_j).z, 3) for bs in barras.values()})
-    piso_da_cota = {z: k for k, z in enumerate(topos, 1)}
+    piso_da_cota = {z: k for k, z in enumerate(_topos_dos_lances(snap), 1)}
     modelo = {p.id: p for p in getattr(ctx.edificio, "pilares", ())}
     nomes = {p.id: p.nome for p in modelo.values()}
     secoes = {sc.id: sc for sc in snap.secoes}
@@ -696,6 +737,85 @@ def dados_carpil(ctx, pavimento_id: str = "") -> tuple[list[LinhaCarpil], list[R
     if reacoes:
         somas[0] = sum(r.forcas[2] for r in reacoes)
     return linhas, reacoes, somas
+
+
+@dataclass(frozen=True)
+class CargaTransicao:
+    viga: str
+    pilar: str
+    piso: int                  # o piso da viga (o topo dos lances que chegam a ela)
+    carga: float               # tf, normal do caso 1 na base do pilar que nasce na viga (pórtico)
+    estimada: float | None     # tf, a que a grelha do piso recebeu do pilar; None sem a grelha no processamento
+
+
+def cargas_de_transicao(ctx) -> list[CargaTransicao]:
+    """PL.6: a tabela «Cargas nas vigas de transição» da CARPIL: para cada pilar que nasce em viga, a normal do caso 1
+    (as cargas verticais) na base do primeiro lance, no pórtico que a listagem imprime, e a carga com que a grelha do
+    piso foi calculada (`pilares_nascendo.carregar`)."""
+    from estructo.analitico import pilares_nascendo as pn
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo.modelo.elementos import trechos_do_pilar
+    from estructo.tqs.comparar_pilares import combinacao_verticais
+    port = getattr(getattr(ctx.resultado, "pilares", None), "portico", None)
+    if not port or ctx.edificio is None:
+        return []
+    snap, _resultados = _portico_caso1(port)
+    normais = pn.normais_do_portico(ctx.edificio, port)
+    parcelas = combinacao_verticais(snap.casos).parcelas
+    topos = _topos_dos_lances(snap)
+    saida = []
+    for pilar in ctx.edificio.pilares:
+        if getattr(pilar, "nasce_em", "") != "Viga" or pilar.id not in normais:
+            continue
+        base = trechos_do_pilar(ctx.edificio, pilar)[0].base
+        pav = next(p for p in ctx.edificio.pavimentos if p.id == base.pavimento_id)
+        centro = pn.centro_da_base(ctx.edificio, pilar)
+        vigas = []
+        for v in pav.vigas:
+            eixo = pt.ler(v, base.pavimento_id, base.indice)
+            d = pn._distancia_ao_eixo([tuple(map(float, q)) for q in eixo.pontos], centro)
+            if d <= float(eixo.b) / 2 + 1e-3:
+                vigas.append((d, v.nome))
+        if not vigas:
+            continue                                # o processamento já avisou: nenhuma viga sob o pilar
+        carga = sum(f * normais[pilar.id].get(caso, 0.0) for caso, f in parcelas)
+        grelha = (getattr(ctx.resultado, "vigas", None) or {}).get(base.pavimento_id)
+        estimada = None
+        if grelha is not None:
+            na_grelha = [c for c in grelha.snapshot.cargas_concentradas if c.origem and
+                         c.origem[0].elemento_id == pilar.id]
+            if na_grelha:
+                fator = dict(parcelas)
+                estimada = _tf(sum(-c.forca[2] * fator.get(c.caso, 0.0) for c in na_grelha))
+        cota = next((z for z in topos if abs(z - base.cota) < 0.05), None)
+        saida.append(CargaTransicao(min(vigas)[1], pilar.nome, topos.index(cota) + 1 if cota is not None else 0,
+                                    _tf(carga), estimada))
+    return sorted(saida, key=lambda c: (chave_natural(c.viga), chave_natural(c.pilar)))
+
+
+def _numero_do_nome(nome: str) -> str:
+    """«V5» → «5» e «P16» → «16», como o TQS imprime; outro nome («VA», «V5A») sai inteiro."""
+    return nome[1:] if nome[:1] in "VP" and nome[1:].isdigit() else nome
+
+
+def linha_transicao(c: CargaTransicao) -> str:
+    estimada = f"{c.estimada:.2f}" if c.estimada is not None else "-"
+    return f"{_numero_do_nome(c.viga):>4}{_numero_do_nome(c.pilar):>8}{c.piso:>7}{1:>6}{c.carga:>15.2f}{estimada:>12}"
+
+
+CABECALHO_TRANSICAO = (
+    "Cargas nas vigas de transição",
+    "=" * 68,
+    " Viga   Pilar   Piso  Caso          Carga     Estimada no cálculo",
+    f"{'':37}tf       dos pisos/vigas/grelha",
+    "",
+)
+
+
+def _topos_dos_lances(snap) -> list[float]:
+    """Cotas dos topos dos lances do pórtico, de baixo para cima: o piso k da CARPIL é o k-ésimo."""
+    from estructo.analitico import combinacoes as cm
+    return sorted({round(snap.no(bs[-1].no_j).z, 3) for bs in cm._barras_de_pilar(snap).values()})
 
 
 def linha_carpil(ln: LinhaCarpil, primeira: bool) -> str:
@@ -751,6 +871,9 @@ def listagem_carpil(ctx, pavimento_id: str = "", agora=None) -> str:
                                   "                               tf      tf      tf      tfm     tfm     tfm", ""]
     for r in sorted(reacoes, key=lambda r: chave_natural(r.pilar)):
         t.append(linha_reacao(r))
+    transicao = cargas_de_transicao(ctx)
+    if transicao:                                                                       # PL.6
+        t += ["", *CABECALHO_TRANSICAO, *(linha_transicao(c) for c in transicao)]
     t += ["", "", ""]
     return "\r\n".join(t) + "\r\n"
 
@@ -986,6 +1109,7 @@ class LanceLispil:
     combinacao: int            # número da combinação que governa
     caso: int = 0              # caso do pórtico da linha «CASO PÓRTICO» (0 = o mesmo número da combinação)
     sel: tuple | None = None   # (nº de barras, ρ %) do arranjo adotado: SEL e ROS na linha «L.» (None: os da linha)
+    localizados: bool = False  # PL.6: pilar-parede com efeitos localizados (15.9.3): sem As,nec nem esforços na linha
 
 
 def _opcoes_do_lance(ctx, pilar, lance_id: str):
@@ -1006,12 +1130,12 @@ def estribo_da_bitola(phi_l: float, op) -> float:
 
 
 def arranjo_equivalente(secao, b: float, h: float, as_nec: float, bitola: float, op, cobrimento: float,
-                        nd: float) -> OpcaoBitola | None:
+                        nd: float, restricao=None) -> OpcaoBitola | None:
     """O arranjo equivalente da bitola (a linha da LISPIL): o mais leve do catálogo de arranjos retangulares que cabem
     (espaçamento livre mínimo, 18.4.2.2) com As ≥ As,nec e que passa nas regras de detalhamento do arranjo
     (`verificacao.verificar_arranjo` sem as seções: nº mínimo de barras, barra em cada vértice, espaçamento máximo,
     As,mín e As,máx; 17.3.5.3 e 18.4.2). Sem dimensionar de novo: o As,nec é o do lance processado. b, h e cobrimento
-    em m, as_nec em m²."""
+    em m, as_nec em m². `restricao`: (seção armada) → motivo ou None, as faixas do pilar-parede (15.9.3; PL.6)."""
     from dataclasses import replace
 
     from estructo.pilares.arranjos import catalogo_retangular
@@ -1024,7 +1148,7 @@ def arranjo_equivalente(secao, b: float, h: float, as_nec: float, bitola: float,
         det = verificar_arranjo(sec, [("Nd", nd, 0.0, 0.0)], emenda_traspasse=op.emenda_traspasse,
                                 cobrimento=cobrimento, estribo_mm=phi_t, aproveitamento=False,
                                 fator_vertice=op.fator_vertice, taxa_maxima=op.taxa_maxima)
-        if all(v.ok for v in det):
+        if all(v.ok for v in det) and (restricao is None or restricao(sec) is None):
             return OpcaoBitola(bitola, phi_t, arr.n_barras, arr.ny, arr.nx - 2, arr.area * 1e4,
                                arr.area / (b * h) * 100.0)
     return None
@@ -1106,10 +1230,16 @@ def dados_lispil_todos(ctx, pavimento_id: str = "", processos: int | None = None
         nd = max((v.secao.n for v in r0.escolha.resultado.verificadas), default=0.0)
         _fck, cob = _fck_e_cobrimento(ctx, pid, la.numero)
         arr0 = r0.escolha.arranjo
+        faixas = tuple(getattr(r0, "faixas", ()) or ())
+        filtro = None
+        if faixas:                                  # PL.6: a linha só diz «passa» se as faixas da 15.9.3 passam
+            from estructo.pilares.dimensionamento import filtro_do_lance
+            filtro = filtro_do_lance(_pilar_do_modelo(ctx, pid), proc.lance_id, faixas, secao.concreto)
         linhas, adotada = [], -1
         for bit in sorted(op.bitolas):
             try:
-                o = arranjo_equivalente(secao, bx, hy, as_nec / 1e4, bit, op, (cob or 3.0) / 100.0, nd)
+                o = arranjo_equivalente(secao, bx, hy, as_nec / 1e4, bit, op, (cob or 3.0) / 100.0, nd,
+                                        restricao=filtro)
             except (ValueError, ArithmeticError):
                 o = None
             if o is None:
@@ -1128,7 +1258,8 @@ def dados_lispil_todos(ctx, pavimento_id: str = "", processos: int | None = None
                             maior.lambda_1 if maior else None, lam,
                             _tf(sec.n), round(sec.mx * TF_CM_POR_KNM, 1) + 0.0, round(sec.my * TF_CM_POR_KNM, 1) + 0.0,
                             combs.get(sec.combinacao.replace(" (VTN)", ""), (0, ""))[0],
-                            sel=(arr0.n_barras, la.rho * 100.0) if la.rho is not None else None)
+                            sel=(arr0.n_barras, la.rho * 100.0) if la.rho is not None else None,
+                            localizados=bool(faixas))
         novos[(pid, la.numero)] = (lance, op)
     if novos and ctx.resultado is not None and hasattr(ctx.resultado, "lispil"):
         ctx.resultado.lispil.update(novos)
@@ -1163,6 +1294,8 @@ def linhas_lance_lispil(la: LanceLispil) -> list[str]:
     direita = [f"{la.lambda_1 or 0:>7.1f}{la.lam or 0:>8.1f}  |{la.fnd:>8.1f}{la.mxd:>14.1f}{la.myd:>15.1f}     |",
                f"{'':17}|   CASO PÓRTICO ={la.caso or la.combinacao:>4} (COMBINAÇÃO={la.combinacao:>4})   |",
                f"{'':17}|  **VER NOTA (A)**{'':24}|"]
+    if la.localizados:                              # PL.6: como o TQS, só a chamada dos efeitos localizados
+        direita = [f"{la.lambda_1 or 0:>7.1f}{la.lam or 0:>8.1f}  |EFEITOS LOCALIZADOS: ESF PÓRTICO ESPACIAL |"]
     linhas = []
     for k, o in enumerate(la.opcoes or (None,)):
         if o is not None and k == la.adotada and sel is not None:
@@ -1171,10 +1304,10 @@ def linhas_lance_lispil(la: LanceLispil) -> list[str]:
         else:
             ini = " " * 25
         meio = (f"{o.bitola:>5.1f}{o.estribo:>5.1f}{o.nb:>4}{o.nb_h:>4}{o.nb_b:>4}{o.as_cm2:>7.2f}{o.rho:>4.1f}"
-                f"{la.as_nec:>7.2f}") if o is not None else f"{'SEM ARRANJO':^40}"
+                + (f"{'':7}" if la.localizados else f"{la.as_nec:>7.2f}")) if o is not None else f"{'SEM ARRANJO':^40}"
         lado = direita[k] if k < len(direita) else f"{'':17}|{'':42}|"
         linhas.append(f"|{ini}{meio}|{lado}")
-    for k in range(len(linhas), 3):
+    for k in range(len(linhas), len(direita)):
         linhas.append(f"|{'':65}|{direita[k]}")
     return linhas
 

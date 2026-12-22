@@ -45,7 +45,7 @@ function listarMedidas(){$("#ajudamed").textContent=AJUDA[modoMed];
  $("#medidas").innerHTML=medidas.length?medidas.map((m,i)=>{let extra="";if(m.modo==="Distância"){const d=sub(m.pontos[1],m.pontos[0]);extra=`<br><small>ΔX ${comp(Math.abs(d[0]))} · ΔY ${comp(Math.abs(d[1]))} · ΔZ ${comp(Math.abs(d[2]))}</small>`;}
   return`<div class="medida"><span><small>${m.modo}</small><br><b>${textoDe(m)}</b>${extra}</span><small>#${i+1}</small></div>`;}).join(""):'<p class="ajuda" style="margin:0">Nenhuma medida ainda.</p>';}
 $$(".modos button").forEach(b=>b.onclick=()=>{modoMed=b.dataset.m;pts=[];tipo1=null;$$(".modos button").forEach(o=>o.classList.toggle("on",o===b));listarMedidas();desenhar();});
-listarMedidas();escreverCaixa();$("#limpamed").onclick=()=>{medidas.length=0;pts=[];tipo1=null;listarMedidas();desenhar();};
+listarMedidas();$("#limpamed").onclick=()=>{medidas.length=0;pts=[];tipo1=null;listarMedidas();desenhar();};
 function capturar(x,y,livre){const k=idNoPixel(x,y);if(k<0||k>=pecas.length)return null;const r=pontoNaPeca(pecas[k],x,y,livre);if(!r)return null;
  if(modoMed==="Distância"&&pts.length===1){const s2=segundoPonto(pts[0],tipo1,r,livre);return{P:s2.P,como:s2.como};}
  return{P:r.P,como:livre?"livre":r.tipo,tipo:livre?"livre":r.tipo};}

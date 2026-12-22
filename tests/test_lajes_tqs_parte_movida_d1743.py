@@ -51,3 +51,47 @@ def test_ferros_da_ala_movida_voltam_as_lajes_d1743():
     assert n1["faixas"] == [pytest.approx([2100.0, 20.0, 2100.0, 220.0])]
     assert (n2["x"], n2["y"]) == (100.0, 100.0)
     assert len(avisos) == 1 and "D-1743" in avisos[0] and "+500/-180 cm" in avisos[0]
+
+
+def test_vigotas_da_ala_movida_voltam_as_lajes_d1743():
+    """OBRA-2 Cobertura (22/12/2026): as vigotas, os títulos e as letras dos blocos vêm do mesmo desenho (ARP) e ficavam
+    na posição movida, fora das lajes. À mão, com (+500; −180) cm na ala direita:
+    - VT3A (L3), horizontal: u = x e v = y → u 1510–1890 → 2010–2390, v 300–309 → 120–129, texto (1600; 312) → (2100; 132);
+    - VT4A (L4), texto a 90°: u = y e v = −x → u somado de −180 (190–470 → 10–290) e v de −500 (−2110/−2101 → −2610/−2601);
+    - VT1A (L1) fica; «h=16» logo depois do «L3» vai com ele; a letra em (2100; 330), sobre a L4 do desenho, vai a
+      (2600; 150) com o círculo."""
+    import math
+
+    from estructo.tqs import vigotas_tqs as vt
+    arq = "ARP0001.DWG"
+
+    def vig(nome, x, y, ang, u0, u1, v0, v1):
+        return {"nome": nome, "x": x, "y": y, "angulo": ang, "u0": u0, "u1": u1, "v0": v0, "v1": v1, "lap_e": 10.0,
+                "lap_d": 10.0, "arquivo": arq}
+    dados = {"tipos": [{"laje": "L1", "vigota": "VT1A"}, {"laje": "L3", "vigota": "VT3A"},
+                       {"laje": "L4", "vigota": "VT4A"}],
+             "vigotas": [vig("VT1A", 100.0, 112.0, 0.0, 10.0, 390.0, 100.0, 109.0),
+                         vig("VT3A", 1600.0, 312.0, 0.0, 1510.0, 1890.0, 300.0, 309.0),
+                         vig("VT4A", 2098.0, 250.0, math.pi / 2, 190.0, 470.0, -2110.0, -2101.0)],
+             "nomes": [{"texto": "L1", "x": 210.0, "y": 160.0, "angulo": 0.0, "arquivo": arq},
+                       {"texto": "h=16", "x": 210.0, "y": 140.0, "angulo": 0.0, "arquivo": arq},
+                       {"texto": "L3", "x": 1720.0, "y": 310.0, "angulo": 0.0, "arquivo": arq},
+                       {"texto": "h=16", "x": 1720.0, "y": 290.0, "angulo": 0.0, "arquivo": arq}],
+             "letras": [{"letra": "A", "x": 2100.0, "y": 330.0, "circulo": [2100.0, 330.0, 12.5], "arquivo": arq}]}
+    desl = al.deslocamentos_das_lajes(TITULOS, LAJES, _faces(), (7.0,))
+    aviso = vt.ajustar_partes_movidas(dados, {arq: desl}, LAJES)
+    v1, v3, v4 = dados["vigotas"]
+    assert (v1["x"], v1["u0"], v1["v0"]) == (100.0, 10.0, 100.0)
+    assert [v3[k] for k in ("x", "y", "u0", "u1", "v0", "v1")] == pytest.approx([2100, 132, 2010, 2390, 120, 129])
+    assert [v4[k] for k in ("x", "y", "u0", "u1", "v0", "v1")] == pytest.approx([2598, 70, 10, 290, -2610, -2601])
+    assert [(n["x"], n["y"]) for n in dados["nomes"]] == [pytest.approx(p) for p in (
+        (210, 160), (210, 140), (2220, 130), (2220, 110))]
+    le = dados["letras"][0]
+    assert (le["x"], le["y"]) == pytest.approx((2600, 150)) and le["circulo"] == pytest.approx([2600, 150, 12.5])
+    assert "2 vigota(s)" in aviso and "D-1743" in aviso
+
+
+def test_vigotas_sem_parte_movida_nao_mudam():
+    from estructo.tqs import vigotas_tqs as vt
+    dados = {"tipos": [], "vigotas": [], "nomes": [], "letras": []}
+    assert vt.ajustar_partes_movidas(dados, {}, LAJES) is None

@@ -172,6 +172,14 @@ def test_shaft_perto_da_borda_corta_a_barra_de_cima():
     assert [b for b in barras if b[2][1] == 105]
 
 
+def test_shaft_longe_da_viga_nao_divide_a_faixa():
+    """Shaft no meio da L1 (y 2 a 3), fora do alcance das barras de cima (1,005 e 3,505): uma faixa só, com as 7 nervuras."""
+    barras = _negativas_com_shaft("L1", [(2.0, 2.0), (3.0, 2.0), (3.0, 3.0), (2.0, 3.0)])
+    assert len([b for b in barras if b[0] == "L1" and b[1] == dm.NEGATIVA_BORDA and b[2] == [15, 105, 0]]) == 7
+    lp = _com_shaft([(2.0, 2.0), (3.0, 2.0), (3.0, 3.0), (2.0, 3.0)])
+    assert [q.faixas[0].quantidade for q in lp.transversais if q.papel == dm.NEGATIVA_BORDA] == [7]
+
+
 @pytest.mark.parametrize("laje, y0, y1", [("L4", 5.08, 6.0), ("L1", 4.0, 4.92)])
 def test_shaft_encostado_na_viga_comum(laje, y0, y1):
     """Shaft encostado na V5 (eixo em y = 5): nenhuma barra de cima o cruza, e a laje do outro lado leva a barra de borda,

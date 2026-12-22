@@ -164,13 +164,6 @@ def _limite(vazios, k: int, c: float, largura: float, face: float, sentido: int)
     return min(bordas, key=lambda b: b * sentido) if bordas else None
 
 
-def _por_limite(coords, limite) -> dict:
-    grupos: dict = {}
-    for c in coords:
-        grupos.setdefault(limite(c), []).append(c)
-    return grupos
-
-
 def _cortar(i: float, f: float, trechos, antes: float | None, depois: float | None, cobrimento: float):
     """A reta de `i` a `f` parada um cobrimento antes dos vazios `antes` e `depois`; o trecho reto em cm inteiros."""
     novo_i = i if antes is None else max(i, antes + cobrimento)
@@ -252,9 +245,10 @@ def negativas(res, par, dobras: dict, fracao: float) -> None:
 def _cortadas(lp, p, coords, k: int, para_dentro: int, dentro, fora, cobrimento: float, n: int, frac: float) -> list:
     """A posição `p` nas nervuras `coords`, cortada nos vazios da laje (`dentro`) e da vizinha (`fora`)."""
     (pa, pb) = p.faixas[0].eixo
-    saida: list = []
-    for (d, e), cs in _por_limite(coords, lambda c: (dentro(c), fora(c))).items():
-        antes, depois = (e, d) if para_dentro > 0 else (d, e)
+    grupos: dict = {}                               # reta e dobras → nervuras (o vazio longe da barra não divide a faixa)
+    for c in coords:
+        antes, depois = (fora(c), dentro(c)) if para_dentro > 0 else (dentro(c), fora(c))
         i, f, trechos = _cortar(pa[k], pb[k], p.trechos, antes, depois, cobrimento)
-        saida += _posicoes(p, cs, lp.passo_transversais, i, f, trechos, n, frac)
-    return saida
+        grupos.setdefault((i, f, tuple(trechos)), []).append(c)
+    return [q for (i, f, trechos), cs in grupos.items()
+            for q in _posicoes(p, cs, lp.passo_transversais, i, f, trechos, n, frac)]

@@ -7,6 +7,10 @@
 //! [1, n_seg]; 0 abaixo da 1ª âncora, n_seg + 1 acima da última ou NaN); f = (x − xa)/dx onde dx > 0, senão 1, e 0 nas
 //! pontas; cor = dc·f + ca (sem fma); depois × `fator` (a hachura escurecida) e cada linha `repetir` vezes (as duas
 //! pontas da hachura). O resultado é igual bit a bit (tests/test_cores_tqs_nucleo_ve19.py).
+//!
+//! VE.21 (22/12/2026): `saida` também em bytes (uint8): cada cor vira o byte que o VTK daria a ela ao desenhar
+//! (`vtkScalarsToColors::ColorToUChar(double)`, VTK 9.5: `static_cast<unsigned char>(t·255 + 0,5)`), o que poupa
+//! gravar 8× mais memória aqui e a conversão do VTK a cada troca (tests/test_cores_bytes_ve21.py).
 
 use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::PyValueError;
@@ -22,7 +26,7 @@ fn vetor<'a, T: pyo3::buffer::Element>(b: &'a PyBuffer<T>, nome: &str) -> PyResu
     Ok(unsafe { std::slice::from_raw_parts(b.buf_ptr() as *const T, b.item_count()) })
 }
 
-/// `saida` (n·repetir × 3, float64, contíguo) recebe as cores de `v` (n). `lajes`: um byte por valor (0/1) ou vazio
+/// `saida` (n·repetir × 3, float64 ou uint8, contíguo) recebe as cores de `v` (n). `lajes`: um byte por valor (0/1) ou vazio
 /// (`laje_todas` para todos). Tabelas: `xa`, `div` (dx, ou 1 onde dx = 0), `pos` (dx > 0, bytes), `ca` e `dc` (k × 3).
 /// `barras` = (d0, d1, p0, p1) e `laje` = (e0, e1, q0, q1): o início e o fim de cada escala nas tabelas e a 1ª e a
 /// última âncora; `z` a âncora do zero; `com_zero` se a escala da laje vale.
@@ -53,22 +57,39 @@ pub fn cores_tqs(
     let _ = py;
     let (bv, bl) = (PyBuffer::<f64>::get(v)?, PyBuffer::<u8>::get(lajes)?);
     let (bxa, bdiv, bpos) = (PyBuffer::<f64>::get(xa)?, PyBuffer::<f64>::get(div)?, PyBuffer::<u8>::get(pos)?);
-    let (bca, bdc, bs) = (PyBuffer::<f64>::get(ca)?, PyBuffer::<f64>::get(dc)?, PyBuffer::<f64>::get(saida)?);
+    let (bca, bdc) = (PyBuffer::<f64>::get(ca)?, PyBuffer::<f64>::get(dc)?);
+    // VE.21: a saída em float64 (as cores) ou em uint8 (os bytes do VTK)
+    let (bs, bs8) = match PyBuffer::<f64>::get(saida) {
+        Ok(b) => (Some(b), None),
+        Err(_) => (None, Some(PyBuffer::<u8>::get(saida)?)),
+    };
     let v = vetor(&bv, "v")?;
     let lj = vetor(&bl, "lajes")?;
     let (xa, div, pos) = (vetor(&bxa, "xa")?, vetor(&bdiv, "div")?, vetor(&bpos, "pos")?);
     let (ca, dc) = (vetor(&bca, "ca")?, vetor(&bdc, "dc")?);
-    if bs.readonly() || !bs.is_c_contiguous() {
+    let (s_ro, s_cont, s_ptr, s_len) = match (&bs, &bs8) {
+        (Some(b), _) => (b.readonly(), b.is_c_contiguous(), b.buf_ptr(), b.item_count()),
+        (_, Some(b)) => (b.readonly(), b.is_c_contiguous(), b.buf_ptr(), b.item_count()),
+        _ => unreachable!(),
+    };
+    if s_ro || !s_cont {
         return Err(PyValueError::new_err("saida: esperado array gravável e contíguo"));
     }
-    if [bv.buf_ptr(), bxa.buf_ptr(), bdiv.buf_ptr(), bca.buf_ptr(), bdc.buf_ptr()].contains(&bs.buf_ptr()) {
+    if [bv.buf_ptr(), bxa.buf_ptr(), bdiv.buf_ptr(), bca.buf_ptr(), bdc.buf_ptr()].contains(&s_ptr) {
         return Err(PyValueError::new_err("saida: precisa ser um array à parte"));
     }
-    // SAFETY: como em `vetor`, gravável, e só esta referência a ele durante a conta
-    let s = unsafe { std::slice::from_raw_parts_mut(bs.buf_ptr() as *mut f64, bs.item_count()) };
+    // SAFETY: como em `vetor`, gravável, e só esta referência a ele durante a conta (uma das duas, pelo tipo)
+    let mut s64: &mut [f64] = &mut [];
+    let mut s8: &mut [u8] = &mut [];
+    if bs.is_some() {
+        s64 = unsafe { std::slice::from_raw_parts_mut(s_ptr as *mut f64, s_len) };
+    } else {
+        s8 = unsafe { std::slice::from_raw_parts_mut(s_ptr as *mut u8, s_len) };
+    }
+    let bytes = bs8.is_some();
     let n = v.len();
     let k = xa.len();
-    if repetir == 0 || s.len() != n * repetir * 3 || !(lj.is_empty() || lj.len() == n) || div.len() != k
+    if repetir == 0 || s_len != n * repetir * 3 || !(lj.is_empty() || lj.len() == n) || div.len() != k
         || pos.len() != k || ca.len() != 3 * k || dc.len() != 3 * k
     {
         return Err(PyValueError::new_err("tamanhos incompatíveis"));
@@ -76,7 +97,8 @@ pub fn cores_tqs(
     let (d0, d1, p0, p1) = barras;
     let (e0, e1, q0, q1) = laje;
     let nb = n_base as f64;
-    for i in 0..n {
+    // a cor do valor i (as contas de sempre); None: segmento fora da tabela
+    let cor_de = |i: usize| -> Option<[f64; 3]> {
         let x = (maximo - v[i]) / passo - 0.5;
         // nº de âncoras das barras < x: ceil(x) limitado a [0, N] (np.clip), NaN → N. O inteiro sem chamar o `ceil`
         // da biblioteca C (sem SSE4.1 no alvo base ele não vira instrução): x ≤ 0 → 0; x ≥ N → N; senão o truncado,
@@ -110,7 +132,7 @@ pub fn cores_tqs(
         }
         let j = (seg + o) as usize;
         if j >= k {
-            return Err(PyValueError::new_err("segmento fora da tabela"));
+            return None;
         }
         let mut f = if pos[j] != 0 { (x - xa[j]) / div[j] } else { 1.0 };
         if baixo || alto {
@@ -125,10 +147,26 @@ pub fn cores_tqs(
             }
             *c = t;
         }
-        let base = i * repetir * 3;
-        for r in 0..repetir {
-            for q in 0..3 {
-                s[base + 3 * r + q] = cor[q];
+        Some(cor)
+    };
+    let fora = || PyValueError::new_err("segmento fora da tabela");
+    if n == 0 {
+        return Ok(());
+    }
+    if bytes {
+        // VE.21: o byte do VTK (`ColorToUChar(double)`: t·255 + 0,5 truncado); as cores ficam em [0, 1]
+        for (i, linha) in s8.chunks_exact_mut(3 * repetir).enumerate() {
+            let cor = cor_de(i).ok_or_else(fora)?;
+            let b = [(cor[0] * 255.0 + 0.5) as u8, (cor[1] * 255.0 + 0.5) as u8, (cor[2] * 255.0 + 0.5) as u8];
+            for ponta in linha.chunks_exact_mut(3) {
+                ponta.copy_from_slice(&b);
+            }
+        }
+    } else {
+        for (i, linha) in s64.chunks_exact_mut(3 * repetir).enumerate() {
+            let cor = cor_de(i).ok_or_else(fora)?;
+            for ponta in linha.chunks_exact_mut(3) {
+                ponta.copy_from_slice(&cor);
             }
         }
     }

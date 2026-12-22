@@ -68,6 +68,8 @@ class OpcoesPilar:
     le_por_direcao: bool = True
     # D-2432: no ℓ por direção, a laje do nível só trava onde não há viga na direção (como o TQS: uma viga por direção)
     le_viga_antes_da_laje: bool = True
+    # D-2449: ℓe = distância entre os eixos dos elementos que travam, mesmo menor que o lance (TQS: INICIA.LST)
+    le_entre_eixos: bool = True
     # D-2433: um Nd por combinação no lance inteiro, o da base (como o TQS Pilar); padrão da classe False (calculadora
     # direta e testes antigos); o dos critérios, sim
     n_da_base: bool = False
@@ -188,6 +190,7 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         acrescimo_sapata=float(v("pilares_acrescimo_sapata")),
         le_por_direcao=bool(v("pilares_le_por_direcao")),
         le_viga_antes_da_laje=bool(v("pilares_le_viga_antes_da_laje")),                # D-2432
+        le_entre_eixos=bool(v("pilares_le_entre_eixos")),                              # D-2449
         n_da_base=bool(v("pilares_n_da_base_no_lance")),                               # D-2433
         fluencia_phi=float(v("pilares_coeficiente_fluencia")),
         le_direcao_esbelta=bool(v("pilares_le_direcao_esbelta")),

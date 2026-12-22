@@ -199,8 +199,8 @@ def test_no_inicio_do_windows_o_processo_recebe_o_estado_da_janela(monkeypatch, 
         multiprocessing.set_start_method("spawn", force=True)
         assert gerar(fp.Processos(projeto, _desenhos_do_estado, 2)) == esperado
         biblioteca, unidades, casas, fontes = fp._estado_da_janela()
-        for sem in ((None, unidades, casas, fontes), (biblioteca, unidades, {}, fontes),
-                    (biblioteca, unidades, casas, (False, ()))):                  # o teste vê a falta de cada um
+        # o teste vê a falta de cada um; a das fontes depende do que a sessão já leu: `_sessao_nova`, num processo do zero
+        for sem in ((None, unidades, casas, fontes), (biblioteca, unidades, {}, fontes)):
             monkeypatch.setattr(fp, "_estado_da_janela", lambda sem=sem: sem)
             assert gerar(fp.Processos(projeto, _desenhos_do_estado, 2)) != esperado
     finally:

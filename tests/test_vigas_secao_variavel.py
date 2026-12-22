@@ -81,7 +81,7 @@ def test_barras_da_grelha_com_a_secao_do_trecho(processada):
 
 def test_altura_util_de_cada_vao_e_do_apoio(processada):
     _proc, vp = processada
-    d = {t.vao: t.cortante.d for t in vp.dimensionamento.cortante}
+    d = {t.vao: t.cortante.d_banzo for t in vp.dimensionamento.cortante}      # o da flexão; o do cortante é h − yg (D-2454)
     assert d == {1: pytest.approx(45.7), 2: pytest.approx(35.7)}
     p2 = next(f for f in vp.dimensionamento.flexao if f.rotulo == "Apoio P2")
     assert p2.resultado.d == pytest.approx(35.7)

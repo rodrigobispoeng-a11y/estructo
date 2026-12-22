@@ -16,14 +16,16 @@ from PySide6.QtWidgets import (QGraphicsEllipseItem, QGraphicsLineItem, QGraphic
                                QGraphicsPolygonItem, QGraphicsRectItem, QGraphicsSimpleTextItem, QGraphicsTextItem)
 
 from estructo.desenho import planta_dxf as pd
+from estructo_ui.desenho2d.texto_romans import eh_tracos_do_texto
 
 # só da edição: não vão para o desenho
 FORA = {"grip", "brilho", "caixa_selecao", "previa", "previa_faixa", "previa_ia", "previa_ia_apagados", "leitura",
-        "marcador", "ponto_fixo", "centro_pilar", "falha_cortina"}   # P.6h9c: o veredito só na tela
+        "marcador", "ponto_fixo", "centro_pilar", "falha_cortina", "realce_trecho"}   # P.6h9c: o veredito só na tela
 # papel do item filho de uma figura → parte do esquema (o objeto é o tipo da figura)
 PARTE_DO_PAPEL = {"linhas_viga": "face", "linhas_viga_oculta": "oculta", "linhas_laje": "contorno", "linhas_muro": "base", "linhas_cubeta": "interno",
                   "linhas_bloco": "estacas", "linhas_cortina": "estacas", "linhas_sondagem": "contorno", "linhas_sapata": "contorno", "linhas_escada": "degraus", "direcao_vigotas": "direcao",
-                  "linha_bordo": "linha", "secao_abaixo": "morre", "borda_por_cima": "contorno"}
+                  "linha_bordo": "linha", "secao_abaixo": "morre", "borda_por_cima": "contorno",
+                  "concreto_sapata": "concreto"}       # 13/12/2026: a hachura de concreto com pena própria (0,15 mm)
 # papel de um item solto (ou da raiz dele) → (objeto, parte das linhas, parte dos textos)
 OBJETO_DO_PAPEL = {"eixo": ("Viga", "eixo", "titulo"), "nos_viga": ("Viga", "no", "titulo"),
                    "apoio": ("Viga", "apoio", "titulo"), "vazio": ("Abertura", "diagonais", "contorno"),
@@ -187,7 +189,7 @@ class _Leitor:
                 if tipo == "Pilar" and papel == "secao_abaixo":
                     return tipo, "contorno", "morre", "titulo"
                 return tipo, parte, parte, "titulo"
-            if papel in ("protendida", "protendida_listras"):     # 09/12/2026: hachura da viga protendida
+            if papel in ("protendida", "protendida_listras", "rampa", "rampa_interrupcao"):   # 09/12 e 13/12/2026
                 return tipo, papel, papel, "titulo"
             if papel == "hachura_clara":
                 parte = f.parte_do_desnivel if f is not None and f.parte_do_desnivel else "hachura_continua"
@@ -202,23 +204,14 @@ class _Leitor:
         return "Desenho", papel or "linha", papel or "linha", "texto"
 
     def _nasce_sobre_cinza(self, ident: str) -> bool:
-        """O pilar `ident` nasce sobre um pilar que morre ou sobre uma viga com desnível (o cinza da fôrma)?"""
+        """O pilar `ident` nasce? D-1748 (Eng. Rodrigo, 11/12/2026: «pilar que nasce sempre fica com hachura
+        branca»): todo pilar que nasce leva a hachura sólida branca, que tapa o que está por baixo (o cinza do pilar
+        que morre e do desnível, a hachura da protendida, os EPS); antes só sobre pilar que morre ou viga com desnível
+        (10/12/2026, OBRA-3 R02)."""
         if ident not in self._sobre_cinza:
             f = self.figuras.get(ident)
-            sim = False
-            if f is not None and f.tipo == "Pilar" and f.situacao == "nasce" and f.contornos:
-                c = _caixa(f)
-                for g in self.figuras.values():
-                    if g is f or not g.contornos:
-                        continue
-                    cinza = (g.tipo == "Pilar" and g.situacao == "morre") or (
-                        g.tipo == "Viga" and g.desnivel is not None and abs(g.desnivel) > 1e-6)
-                    if cinza:
-                        o = _caixa(g)
-                        if o[0] < c[2] - 1e-6 and c[0] < o[2] - 1e-6 and o[1] < c[3] - 1e-6 and c[1] < o[3] - 1e-6:
-                            sim = True
-                            break
-            self._sobre_cinza[ident] = sim
+            self._sobre_cinza[ident] = bool(f is not None and f.tipo == "Pilar" and f.situacao == "nasce"
+                                            and f.contornos)
         return self._sobre_cinza[ident]
 
     def tracos_das_cotas(self, ids) -> list[pd.Traco]:
@@ -250,8 +243,8 @@ class _Leitor:
                       for i in itens}
         fundo = self.vista.fundo_pintado() if hasattr(self.vista, "fundo_pintado") else None
         for item in sorted(self.vista.cena.items(), key=lambda i: i.zValue()):
-            if not item.isVisible() or item.effectiveOpacity() <= 0.0:
-                continue
+            if not item.isVisible() or item.effectiveOpacity() <= 0.0 or eh_tracos_do_texto(item):
+                continue                                         # IU.F138: o filho que pinta o texto não é desenho
             classe = self.objeto_e_partes(item)
             if classe is None:
                 continue
@@ -356,12 +349,14 @@ def tracos_da_planta(vista) -> list[pd.Traco]:
 
 
 def exportar_planta_formas(vista, caminho=None, config=None, tabela=None, unidade: str = "cm", blocos: bool = True,
-                           titulo: bool = False, ambientes: bool = True):
+                           titulo: bool = False, ambientes: bool = True, arquitetura: bool = True,
+                           layers_escritorio: bool = False):
     """Grava a planta do pavimento da vista no estado fôrmas (troca e volta, se estava em outro). `config`: a
     configuração do DWG (a do edifício, se não vier); `tabela`: o LAYERST.DAT de fôrmas (opcional); `titulo` (EO.3,
     07/12/2026): o título de três linhas no canto superior esquerdo, se a planta não tem título próprio; só na folha
-    (`planta_para_folha`, pelo critério): exportada à parte, a planta segue o título da tela (G.18c). Devolve
-    (documento do ezdxf, relatório)."""
+    (`planta_para_folha`, pelo critério): exportada à parte, a planta segue o título da tela (G.18c);
+    `layers_escritorio` (20/12/2026): o arquivo nas layers do modelo do escritório (só o que vai para o usuário).
+    Devolve (documento do ezdxf, relatório)."""
     from estructo.desenho import config_dwg as cd
     from estructo.desenho import esquema_plotagem as ep
     estado = vista.estado_plotagem
@@ -379,17 +374,18 @@ def exportar_planta_formas(vista, caminho=None, config=None, tabela=None, unidad
     config = pd.config_com_layerst(config, tabela)
     estilo = getattr(vista, "estilo_projeto", None)
     estilo_cota = pd.EstiloCota.do_estilo(estilo) if estilo is not None else None
-    tracos = arquitetura_ao_fundo(vista, tracos, ambientes)
+    tracos = arquitetura_ao_fundo(vista, tracos, ambientes, arquitetura)
     tracos = so_o_encarte(vista, tracos)
     if getattr(vista, "locacao", ""):
         # 10/12/2026 (OBRA-7 002): a planta de locação das estacas leva o número e as cotas de cada estaca
         from estructo.desenho import locacao_estacas as le
         tracos = le.so_o_da_locacao(tracos) + tracos_das_estacas(vista)
+        config = le.config_da_locacao(config)          # D-1603: o contorno do bloco tracejado no arquivo
     tracos = tracos + tracos_dos_quantitativos(vista, tracos) + (tracos_do_titulo(vista, tracos) if titulo else [])
-    return pd.gravar(tracos, config, caminho, unidade, vista.escala_vista, estilo_cota, blocos)
+    return pd.gravar(tracos, config, caminho, unidade, vista.escala_vista, estilo_cota, blocos, layers_escritorio)
 
 
-def arquitetura_ao_fundo(vista, tracos, ambientes: bool = True) -> list:
+def arquitetura_ao_fundo(vista, tracos, ambientes: bool = True, arquitetura: bool = True) -> list:
     """EO.3 (07/12/2026, D-1322): a referência externa (arquitetura) em cinza, recortada à estrutura, com o nome e a
     área dos ambientes (`ambientes`), como a máscara de arquitetura das folhas de fôrmas do escritório."""
     from estructo.desenho import formas_entrega as fe
@@ -397,7 +393,7 @@ def arquitetura_ao_fundo(vista, tracos, ambientes: bool = True) -> list:
     pav = next((p for p in edificio.pavimentos if p.id == pav_id), None) if edificio is not None else None
     if pav is None:
         return tracos
-    return fe.arquitetura_ao_fundo(pav, tracos, vista.escala_vista, ambientes)
+    return fe.arquitetura_ao_fundo(pav, tracos, vista.escala_vista, ambientes, arquitetura)
 
 
 def so_o_encarte(vista, tracos) -> list:

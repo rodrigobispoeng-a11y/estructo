@@ -56,7 +56,7 @@ def _bitola(v: float) -> str:
 
 
 class CalculadoraChumbamento(QWidget):
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, calcular_ao_abrir: bool = True) -> None:
         super().__init__(parent)
         self.setWindowTitle("Calculadora de chumbamento")
         self.resize(1400, 860)
@@ -202,7 +202,8 @@ class CalculadoraChumbamento(QWidget):
         self.bitola.currentIndexChanged.connect(self._entrada_mudou)
         for campo in (self.aderencia, self.aco):
             campo.escolhaAlterada.connect(self._entrada_mudou)
-        self.calcular()
+        if calcular_ao_abrir:                       # JA.6: o programa abre a janela e calcula logo depois
+            self.calcular()
         aplicar_estilo(self)
 
     def _entrada_mudou(self, *_args) -> None:

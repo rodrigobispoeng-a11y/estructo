@@ -11,7 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from estructo.desenho import carimbo as cb
-from estructo.desenho.folha import FORMATOS_MM
+from estructo.desenho import folha as fl
+from estructo.desenho.folha import FORMATOS_MM, com_memoria
 from estructo.modelo.emissao import (
     ATUALIZAR,
     ROTULO_ATUALIZAR,
@@ -39,12 +40,13 @@ def _nome_do_pavimento(edificio, pavimento_id: str) -> str:
     return p.nome if p is not None else EDIFICIO
 
 
+@com_memoria
 def propriedades_da_folha(projeto, edificio, folha, criterios=None) -> PropriedadesFolha:
     c = criterios or projeto.criterios_pranchas
     dados = cb.dados_do_carimbo(projeto, edificio, folha, c)
     largura, altura = FORMATOS_MM[folha.formato]
     status = ROTULO_ATUALIZAR if folha.status == ATUALIZAR else folha.status
-    documentos = {d.id: d for d in edificio.documentos}
+    documentos = fl.documentos_por_id(edificio)
     vistas = [v for v in edificio.vistas_folha if v.folha_id == folha.id and v.documento_id in documentos]
     elementos = [(documentos[v.documento_id].nome, v.escala) for v in vistas]
     referencias: list[str] = []
@@ -100,7 +102,7 @@ def _erros_dos_elementos(edificio, folha, criterios=None) -> dict[str, tuple[str
     from estructo import avisos as av
     from estructo.desenho import folha as fl
     from estructo.modelo import comandos as cm
-    documentos = {d.id: d for d in edificio.documentos}
+    documentos = fl.documentos_por_id(edificio)
     vistas = [v for v in edificio.vistas_folha if v.folha_id == folha.id and v.documento_id in documentos]
     saida: dict[str, str] = {}
     em_conflito = fl.vistas_em_conflito(edificio, folha, criterios)

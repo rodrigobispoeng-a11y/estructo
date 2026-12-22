@@ -9,13 +9,15 @@ enquadram a folha inteira (pedido de 25/11/2026). Toda mudança passa pelos coma
 """
 from __future__ import annotations
 
+import os
 from html import escape
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QGraphicsPathItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QHBoxLayout,
-    QBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+    QComboBox, QDialog, QGraphicsPathItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsView,
+    QHBoxLayout,
+    QBoxLayout, QFrame, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from estructo.desenho import carimbo as cb
@@ -32,6 +34,7 @@ COR_GUIA = "#E0457B"
 # 07/12/2026 (pedido do Eng. Rodrigo): a nomenclatura da folha como marca d'água na tela, clara, por baixo dos
 # desenhos; não se seleciona e não sai no DXF nem no PDF (a emissão não passa pela cena)
 COR_MARCA_DAGUA = "#DCE5E1"
+COR_MANUAL = "#D11A1A"          # CB.1 (19/12/2026): dado do carimbo escrito à mão (só na tela; a impressão sai preta)
 COR_CONFLITO = "#D11A1A"        # quadro da vista em conflito (fora, sobreposta ou no carimbo): trava salvar e emitir            # linhas auxiliares de alinhamento (pedido de 25/11/2026)
 TOLERANCIA_ALINHAR_PX = 8.0     # distância na tela em que o desenho movido encosta no alinhamento dos vizinhos
 ARRASTO_MINIMO_PX = 3.0
@@ -52,6 +55,14 @@ def _pintar(item, cor: QColor) -> None:
 
 
 class _CanvasFolha(CanvasDesenho2D):
+    def __init__(self, dona) -> None:
+        super().__init__(dona)
+        # GD.12 (14/12/2026): a folha pinta só a região que mudou (mover um detalhe, o fantasma do Mover, a seleção);
+        # a folha inteira (20–40 ms na OBRA-3 a cada quadro) só no zoom e no arrasto. Mesmo desenho: o Qt alarga a
+        # região de cada item pela suavização
+        if os.environ.get("ESTRUCTO_FOLHA_PINTURA_INTEIRA") != "1":
+            self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.MinimalViewportUpdate)
+
     def mousePressEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
         if evento.button() == Qt.MouseButton.LeftButton and self.dona.em_chamada():    # 04/12/2026
             self.dona.clique_chamada(self.mapToScene(evento.position().toPoint()))
@@ -151,6 +162,15 @@ class _CanvasFolha(CanvasDesenho2D):
         super().keyPressEvent(evento)
 
 
+def _assinatura_da_relacao(d) -> tuple | None:
+    """EM.10: o que a cena desenha da relação do aço (`VistaFolha._desenhar_relacao`): pontos das linhas e, dos
+    textos, o texto, o ponto e a altura (o id de cada texto é novo a cada conta)."""
+    if d is None:
+        return None
+    return (tuple(tuple(map(tuple, l.pontos)) for l in d.linhas),
+            tuple((t.texto, tuple(map(tuple, t.pontos)), t.altura_texto) for t in d.textos))
+
+
 class VistaFolha(VistaDesenho2D):
     """A folha desenhada. `executar(diferenca) -> bool` é quem aplica os comandos (a janela principal, pelo
     desfazer dela; nos testes, um `Historico`)."""
@@ -189,6 +209,9 @@ class VistaFolha(VistaDesenho2D):
         self.trocar_escala_da_vista = None      # 04/12/2026: «Escala…» do menu (a aba põe o trocar_escala dela)
         self.trocar_largura_da_vista = None     # 07/12/2026: «Largura do corte…» (a aba põe o trocar_largura_corte)
         self._chamada = None               # 04/12/2026, chamada de detalhe em curso: [vista_id, 1º canto, retângulo]
+        # CB.1: `gravar_carimbo(folha_id, manuais) -> bool` grava os dados do carimbo editados à mão (a janela
+        # principal, no desfazer da lista de emissão); sem ele, vão direto na folha (testes)
+        self.gravar_carimbo = None
         self._deslocamento = (0.0, 0.0)
         self.marca_dagua: list = []        # 07/12/2026: os dois textos da marca d'água (só na tela)
         self.redesenhar()
@@ -206,7 +229,7 @@ class VistaFolha(VistaDesenho2D):
         return fl.papel_da_folha(self.folha, self.criterios)
 
     def _documentos(self) -> dict:
-        return {d.id: d for d in self.edificio.documentos}
+        return fl.documentos_por_id(self.edificio)
 
     def vistas(self) -> list:
         return fl.vistas_da_folha(self.edificio, self.folha_id)
@@ -223,7 +246,138 @@ class VistaFolha(VistaDesenho2D):
         return (0.0, 0.0, p.largura, p.altura)
 
     # --- desenho ----------------------------------------------------------------------------------------------------
+    @fl.com_memoria      # E1 (11/12/2026): caixas dos documentos e relação do aço contadas uma vez
     def redesenhar(self) -> None:
+        """A folha na cena. EM.10 (13/12/2026): quando só mudou a posição, a origem, a escala ou o recorte de vistas
+        (mover, desfazer o mover), os itens que já estão na cena ficam e só essas vistas andam (`_no_lugar`); o
+        resto (papel, carimbo, template, marca d'água, tarja, relação) é o mesmo e não se refaz. Qualquer outra
+        mudança (vista nova ou apagada, documento, conflito, nome, carimbo) redesenha tudo, como antes. A cena sai
+        igual nos dois caminhos: os itens ficam na mesma ordem."""
+        self.redesenhos = getattr(self, "redesenhos", 0) + 1
+        self._dados_carimbo = None
+        try:
+            plano = self._plano_da_folha()
+            if plano is not None and self._no_lugar(plano):
+                self._dados_carimbo = None
+                self.folhaMudou.emit()
+                return
+            self._redesenhar_tudo(plano)
+        finally:
+            self._dados_carimbo = None
+
+    def _plano_da_folha(self):
+        """(o que vale para a folha inteira, [(vista, documento, caixa, chave do desenho, conflito)]); None sem a folha
+        ou se algo não se pode comparar. A parte fixa: papel, dados do carimbo, critérios, moldes do template e da
+        tarja, marca d'água e relação do aço."""
+        folha = self.folha
+        if folha is None:
+            return None
+        try:
+            from estructo.desenho import relacao_prancha as rp
+            from estructo.desenho import tarja_liberacao as tl
+            from estructo.desenho import template_escritorio as te
+            from estructo_ui.folha import desenho_vista as dv
+            criterios = self.criterios
+            p = self.papel()
+            dados = self._dados_do_carimbo(folha)
+            template = tarja = None
+            if te.disponivel(criterios):
+                dv.grupo_do_carimbo(so_molde=True)
+                template = dv._MOLDES_FIXOS.get("carimbo")
+            vai_tarja = tl.vai_na_folha(folha, criterios)
+            if vai_tarja:
+                dv.grupo_da_tarja(so_molde=True)
+                tarja = dv._MOLDES_FIXOS.get("tarja")
+            relacao = rp.desenho(self.edificio, folha, criterios)
+            em_conflito = set(fl.vistas_em_conflito(self.edificio, folha, criterios))
+            docs = self._documentos()
+            vistas = []
+            for v in self.vistas():
+                doc = docs.get(v.documento_id)
+                caixa = fl.caixa_no_papel(v, doc) if doc is not None else None
+                if caixa is None:
+                    continue
+                conflito = v.id in em_conflito
+                try:
+                    chave = (dv.chave_do_documento(doc, criterios, self.edificio), conflito, v.id, v.escala,
+                             self._cinzas())
+                except Exception:  # noqa: BLE001 (sem chave, desenha de novo)
+                    chave = None
+                vistas.append((v, doc, caixa, chave, conflito))
+            fixo = (p, repr(criterios), dados, folha.revisao, folha.rotulo_revisao, template, vai_tarja, tarja,
+                    _assinatura_da_relacao(relacao), frozenset(em_conflito))
+        except Exception:  # noqa: BLE001 (o caminho de sempre)
+            return None
+        return fixo, vistas
+
+    def _no_lugar(self, plano) -> bool:
+        """EM.10: só reposiciona as vistas que andaram, se tudo o mais na folha é o mesmo do último desenho."""
+        anterior = getattr(self, "_desenhado", None)
+        fixo, vistas = plano
+        if anterior is None or anterior[0] != fixo or len(anterior[1]) != len(vistas):
+            return False
+        registros = anterior[1]
+        for (vid, chave, nome, conflito, _geo, item, _q, mexe), (v, _doc, _c, chave_n, conflito_n) in zip(registros,
+                                                                                                         vistas):
+            if vid != v.id or chave is None or chave != chave_n or nome != v.nome or conflito != conflito_n:
+                return False
+            if item is None or self._grupos.get(chave) is not item or (not mexe and _geo != self._geometria(v)):
+                return False
+            if v.recorte and item.parentItem() is None:
+                return False
+        borracha = (getattr(self, "_chamada", None) or [None, None, None])[2]
+        self._limpar_guias()
+        if self._caixa is not None:
+            self.cancelar_caixa()
+        novos = []
+        for registro, (v, _doc, caixa, _ch, _cf) in zip(registros, vistas):
+            vid, chave, nome, conflito, geo, item, quadro, mexe = registro
+            geo_n = self._geometria(v)
+            ret, rotulo = self.itens_vista.get(vid), self.itens_nome.get(vid)
+            if ret is not None:
+                ret.setPos(0.0, 0.0)            # a prévia do arrasto anda com o quadro (`setPos`): volta ao lugar
+            if geo_n != geo:
+                k = 1000.0 / v.escala
+                s = 1.0 / v.escala
+                item.setTransform(QTransform(s, 0.0, 0.0, s, v.posicao[0] - v.origem[0] * k,
+                                             v.posicao[1] - v.origem[1] * k))
+                if v.recorte:
+                    a, b = fl.para_papel(v, v.recorte[:2]), fl.para_papel(v, v.recorte[2:])
+                    quadro.setRect(QRectF(QPointF(*a), QPointF(*b)).normalized())
+                if ret is not None:
+                    ret.setRect(QRectF(caixa[0], caixa[1], caixa[2] - caixa[0], caixa[3] - caixa[1]))
+                if rotulo is not None:
+                    self._posicionar_texto(rotulo, caixa[0], caixa[1] - 5.0, 3.0)
+            novos.append((vid, chave, nome, conflito, geo_n, item, quadro, mexe))
+        if borracha is not None and borracha.scene() is not self.cena:
+            self.cena.addItem(borracha)
+        self._desenhado = (fixo, novos)
+        self._em_conflito = set(fixo[-1])
+        self._depois_das_vistas([v.id for v, *_ in vistas])
+        return True
+
+    @staticmethod
+    def _geometria(v) -> tuple:
+        return (tuple(v.posicao), tuple(v.origem), v.escala, tuple(v.recorte) if v.recorte else None)
+
+    def _depois_das_vistas(self, existentes) -> None:
+        existentes = set(existentes)
+        self.selecionadas = [x for x in self.selecionadas if x in existentes]
+        if self.selecionada and self.selecionada not in existentes:
+            self.selecionada = ""
+        if self.selecionada and self.selecionada not in self.selecionadas:
+            self.selecionadas.append(self.selecionada)
+        for vid in existentes:
+            self._estilo_da_vista(vid)
+
+    def _dados_do_carimbo(self, folha) -> dict:
+        """Os dados do carimbo da folha uma vez por desenho (o carimbo e a marca d'água leem os mesmos)."""
+        if getattr(self, "_dados_carimbo", None) is None:
+            self._dados_carimbo = cb.dados_do_carimbo(self.projeto, self.edificio, folha, self.criterios)
+        return self._dados_carimbo
+
+    def _redesenhar_tudo(self, plano=None) -> None:
+        self._desenhado = None
         self._guias = []
         self._caixa = None
         # 04/12/2026 (fluidez): os desenhos dos documentos já convertidos saem da cena antes do clear e voltam no
@@ -257,8 +411,7 @@ class VistaFolha(VistaDesenho2D):
             self.cena.addRect(QRectF(r[0], r[1], r[2] - r[0], r[3] - r[1]), caneta)
             self._texto(f"{fl.NOMES_RESERVAS[nome].capitalize()} (reservado)", r[0] + 2.0, r[3] - 6.0, 3.5,
                         COR_RESERVA)
-        for e in cb.desenhar(p, cb.dados_do_carimbo(self.projeto, self.edificio, folha, self.criterios),
-                             self.criterios):
+        for e in cb.desenhar(p, self._dados_do_carimbo(folha), self.criterios):
             if e.tipo == "linha":
                 self.cena.addLine(e.pontos[0][0], e.pontos[0][1], e.pontos[1][0], e.pontos[1][1],
                                   QPen(QColor(COR_CARIMBO), 0))
@@ -269,7 +422,7 @@ class VistaFolha(VistaDesenho2D):
                 self.cena.addPolygon(QPolygonF([QPointF(x, y) for x, y in e.pontos]), QPen(cor, 0), QBrush(cor))
             else:
                 self._texto(e.texto, e.pontos[0][0], e.pontos[0][1], e.altura,
-                            COR_RESERVA if e.rotulo else COR_CARIMBO)
+                            COR_RESERVA if e.rotulo else COR_MANUAL if e.manual else COR_CARIMBO)
         self._desenhar_template(p)
         self._desenhar_marca_dagua(folha, p)
         self._desenhar_tarja(folha, p)
@@ -284,12 +437,13 @@ class VistaFolha(VistaDesenho2D):
             self.selecionada = ""
         if self.selecionada and self.selecionada not in self.selecionadas:
             self.selecionadas.append(self.selecionada)
+        registros = []
         for v in self.vistas():
             doc = docs.get(v.documento_id)
             caixa = fl.caixa_no_papel(v, doc) if doc is not None else None
             if caixa is None:
                 continue
-            self._desenhar_documento(v, doc, conflito=v.id in em_conflito)
+            item, quadro, chave = self._desenhar_documento(v, doc, conflito=v.id in em_conflito)
             ret = QGraphicsRectItem(QRectF(caixa[0], caixa[1], caixa[2] - caixa[0], caixa[3] - caixa[1]))
             ret.setData(0, v.id)
             ret.setZValue(5)
@@ -297,6 +451,11 @@ class VistaFolha(VistaDesenho2D):
             self.itens_vista[v.id] = ret
             self.itens_nome[v.id] = self._texto(v.nome, caixa[0], caixa[1] - 5.0, 3.0, COR_VISTA)
             self._estilo_da_vista(v.id)
+            # EM.10: o que o próximo desenho precisa para só mover esta vista (o desenho do Qt é o guardado da chave)
+            registros.append((v.id, chave, v.nome, v.id in em_conflito, self._geometria(v), item, quadro,
+                              chave is not None and item is not None))
+        if plano is not None and len(registros) == len(plano[1]):
+            self._desenhado = (plano[0], registros)
         self.folhaMudou.emit()
 
     def _estilo_da_vista(self, vista_id: str) -> None:
@@ -336,14 +495,19 @@ class VistaFolha(VistaDesenho2D):
         item.setBrush(QBrush(QColor(cor)))
         k = altura / 72.0                   # a altura das maiúsculas da fonte de 100 px é perto de 72 px
         item.setTransform(QTransform().scale(k, -k))
-        item.setPos(x, y + item.boundingRect().height() * k * 0.78)
+        self._posicionar_texto(item, x, y, altura)
         self.cena.addItem(item)
         return item
+
+    @staticmethod
+    def _posicionar_texto(item, x: float, y: float, altura: float) -> None:
+        item.setPos(x, y + item.boundingRect().height() * (altura / 72.0) * 0.78)
 
     def textos_da_marca_dagua(self, folha) -> tuple[str, str]:
         """(número e código, tipo e título) da folha: «FOLHA 05/24 · EST-PE-TER-05 · R00» e «Planta de fôrmas —
         Térreo» (o título completo do carimbo, as duas linhas numa)."""
-        dados = cb.dados_do_carimbo(self.projeto, self.edificio, folha, self.criterios)
+        dados = self._dados_carimbo if getattr(self, "_dados_carimbo", None) is not None and folha is self.folha \
+            else cb.dados_do_carimbo(self.projeto, self.edificio, folha, self.criterios)
         revisao = folha.rotulo_revisao if folha.revisao >= 0 else "não emitida"
         titulo = " — ".join(x for x in dados["titulo"] if x)
         return f"FOLHA {dados['folha'].replace('/', ' / ')}   ·   {dados['codigo']}   ·   {revisao}", titulo
@@ -386,8 +550,8 @@ class VistaFolha(VistaDesenho2D):
         if not te.disponivel(self.criterios):
             return
         try:
-            from estructo_ui.folha.desenho_vista import grupo_do_dxf
-            grupo = grupo_do_dxf(te.carimbo())
+            from estructo_ui.folha.desenho_vista import grupo_do_carimbo
+            grupo = grupo_do_carimbo()
         except Exception:  # noqa: BLE001 (sem o template, a folha continua de pé)
             grupo = None
         if grupo is None:
@@ -418,23 +582,27 @@ class VistaFolha(VistaDesenho2D):
         self.cena.addItem(grupo)
         self.tarja = grupo
 
-    def _desenhar_documento(self, v, doc, conflito: bool = False) -> None:
+    def _desenhar_documento(self, v, doc, conflito: bool = False):
         """P.7c2: o desenho do documento como sai na folha (o DXF da vista, com textos, cotas, ferros, hachuras e
         tabelas, `desenho_vista`), levado ao papel: p_papel = posição + (p − origem) × 1000 / N. Sem o desenho do
-        ezdxf (erro), as primitivas e os eixos dos ferros, como na P.7c1."""
+        ezdxf (erro), as primitivas e os eixos dos ferros, como na P.7c1. Devolve (desenho guardado, quadro do recorte,
+        chave) para o EM.10 mover a vista sem redesenhar; (None, None, chave) no desenho simples."""
         k = 1000.0 / v.escala
         t = QTransform(k, 0.0, 0.0, k, v.posicao[0] - v.origem[0] * k, v.posicao[1] - v.origem[1] * k)
         item = None
         from estructo_ui.folha import desenho_vista as dv
         try:
-            chave = (dv.chave_do_documento(doc, self.criterios, self.edificio), conflito, v.id)
+            chave = (dv.chave_do_documento(doc, self.criterios, self.edificio), conflito, v.id, v.escala,
+                     self._cinzas())
         except Exception:  # noqa: BLE001 (sem chave, desenha de novo)
             chave = None
         if chave is not None and chave in self._grupos:
             item = self._grupos[chave]
         else:
             try:
-                item = dv.grupo_do_documento(doc, self.criterios, edificio=self.edificio)
+                # 13/12/2026 (Eng. Rodrigo): cores e espessuras como saem no PDF
+                item = dv.grupo_do_documento(doc, self.criterios, edificio=self.edificio, escala=v.escala,
+                                             cinzas=self._cinzas())
             except Exception:  # noqa: BLE001 (a folha continua de pé com o desenho simples)
                 item = None
             if item is not None and chave is not None:
@@ -443,6 +611,7 @@ class VistaFolha(VistaDesenho2D):
                 for velha in [c for c in self._grupos if c[2] == v.id]:      # a versão anterior desta vista sai
                     del self._grupos[velha]
                 self._grupos[chave] = item
+        guardado = item
         if item is not None:
             s = 1.0 / v.escala                                  # mm do modelo → mm de papel
             item.setTransform(QTransform(s, 0.0, 0.0, s, v.posicao[0] - v.origem[0] * k, v.posicao[1] - v.origem[1] * k))
@@ -454,7 +623,7 @@ class VistaFolha(VistaDesenho2D):
                 if prim is not None and prim.pontos:
                     caminho_da_primitiva(prim, caminho)
             if caminho.isEmpty():
-                return
+                return None, None, chave
             item = QGraphicsPathItem(t.map(caminho))
             item.setPen(QPen(QColor(COR_DOC), 0))
         if conflito and chave is None:      # pedido de 25/11/2026: o detalhe em conflito fica todo em vermelho
@@ -466,10 +635,17 @@ class VistaFolha(VistaDesenho2D):
             quadro.setFlag(QGraphicsRectItem.GraphicsItemFlag.ItemClipsChildrenToShape, True)
             item.setParentItem(quadro)
             self.cena.addItem(quadro)
-            return
+            return guardado, quadro, chave
         self.cena.addItem(item)
+        return guardado, None, chave
 
     # --- detalhe arrastado da árvore (P.7c2) -------------------------------------------------------------------------
+    def _cinzas(self) -> bool:
+        """Como no PDF (`saida_folha.exportar_pdf`): plantas e cortes com os cinzas e as cores da planta."""
+        from estructo.desenho.emitir import CONTEUDOS_DE_PLANTA
+        folha = self.folha
+        return folha is not None and folha.conteudo in CONTEUDOS_DE_PLANTA + ("Cortes",)
+
     def aceita_detalhe(self, documento_id: str) -> bool:
         return (bool(documento_id) and self.folha is not None and documento_id in self._documentos()
                 and all(v.documento_id != documento_id for v in self.edificio.vistas_folha))   # sem repetir (26/11)
@@ -669,9 +845,16 @@ class VistaFolha(VistaDesenho2D):
             self.mover(pressao[0], dx, dy)
 
     def mover(self, vista_id: str, dx: float, dy: float) -> bool:
-        ok = self.executar(fl.mover_vista(self.edificio, vista_id, round(dx, 1), round(dy, 1)))
-        self.redesenhar()
-        return bool(ok)
+        return bool(self._executar_e_redesenhar(fl.mover_vista(self.edificio, vista_id, round(dx, 1), round(dy, 1))))
+
+    def _executar_e_redesenhar(self, diferenca):
+        """Executa e deixa a folha em dia. EM.10 (13/12/2026): a janela principal já redesenha a folha à frente ao
+        aplicar a diferença; um segundo desenho só quando ninguém desenhou (comando recusado, `executar` de teste)."""
+        antes = getattr(self, "redesenhos", 0)
+        ok = self.executar(diferenca)
+        if getattr(self, "redesenhos", 0) == antes:
+            self.redesenhar()
+        return ok
 
     def _juntar(self, descricao: str, fazer) -> bool:
         """Várias vistas numa ação só do desfazer: cada diferença é aplicada para a seguinte ver o estado certo,
@@ -691,9 +874,7 @@ class VistaFolha(VistaDesenho2D):
                             criados=tuple(e for d in difs for e in d.criados),
                             alterados=tuple(e for d in difs for e in d.alterados),
                             apagados=tuple(e for d in difs for e in d.apagados))
-        ok = bool(self.executar(soma))
-        self.redesenhar()
-        return ok
+        return bool(self._executar_e_redesenhar(soma))
 
     def mover_varias(self, ids, dx: float, dy: float) -> bool:
         return self._juntar(f"Mover {len(ids)} desenhos", lambda: (
@@ -704,12 +885,67 @@ class VistaFolha(VistaDesenho2D):
         v = next((x for x in self.vistas() if x.id == vista), None)
         if v is not None:
             self.abrirDocumento.emit(v.documento_id)
+        elif self.no_carimbo(ponto):             # CB.1: dois cliques no carimbo editam os dados dele
+            self.editar_dados_do_carimbo()
+
+    # --- CB.1 (19/12/2026, pedido do Eng. Rodrigo): dados do carimbo editáveis ---------------------------------------
+    def caixa_do_carimbo(self):
+        """(xmin, ymin, xmax, ymax) mm do carimbo na folha (o quadro, as revisões e as observações); None sem folha."""
+        folha = self.folha
+        if folha is None:
+            return None
+        p = self.papel()
+        x0, y0, x1, y1 = p.carimbo
+        try:
+            pontos = [q for e in cb.desenhar(p, self._dados_do_carimbo(folha), self.criterios) for q in e.pontos]
+        finally:
+            self._dados_carimbo = None
+        if pontos:
+            x0, y0 = min(x0, *(q[0] for q in pontos)), min(y0, *(q[1] for q in pontos))
+            x1, y1 = max(x1, *(q[0] for q in pontos)), max(y1, *(q[1] for q in pontos))
+        return x0, y0, x1, y1
+
+    def no_carimbo(self, ponto: QPointF) -> bool:
+        caixa = self.caixa_do_carimbo()
+        return caixa is not None and caixa[0] <= ponto.x() <= caixa[2] and caixa[1] <= ponto.y() <= caixa[3]
+
+    def pedir_dados_do_carimbo(self, automaticos: dict, editados: dict, titulo: str) -> dict | None:
+        """Gancho dos testes: a janela dos dados do carimbo; devolve os campos manuais ou None (cancelado)."""
+        from estructo.desenho import template_escritorio as te
+        from estructo_ui.janelas.carimbo import JanelaCarimbo
+        janela = JanelaCarimbo(automaticos, editados, titulo, te.disponivel(self.criterios), self.canvas,
+                               campos=cb.campos_do_modelo(self.criterios))
+        return janela.manuais() if janela.exec() else None
+
+    def editar_dados_do_carimbo(self) -> bool:
+        """Abre os dados do carimbo da folha; o que ficar diferente do automático é gravado como manual."""
+        folha = self.folha
+        if folha is None:
+            return False
+        automaticos = cb.dados_do_carimbo(self.projeto, self.edificio, folha, self.criterios, manuais=False)
+        editados = dict(getattr(folha, "carimbo_manual", {}) or {})
+        manuais = self.pedir_dados_do_carimbo(automaticos, editados, folha.titulo)
+        if manuais is None or manuais == editados:
+            return False
+        if self.gravar_carimbo is not None:
+            ok = bool(self.gravar_carimbo(folha.id, manuais))
+        else:
+            self.edificio.folhas = cb.editar_carimbo(self.edificio.folhas, folha.id, manuais)
+            ok = True
+        if ok:
+            self.redesenhar()
+        return ok
 
     # --- menu do botão direito (pedido de 25/11/2026): Excluir, Abrir no editor, Mover; sem Copiar (04/12) ---
     def menu_da_vista(self, ponto: QPointF):
         """O menu da vista sob o ponto (mm de papel), já escolhida; None fora das vistas."""
         from PySide6.QtWidgets import QMenu
         vista = self.vista_em(ponto)
+        if not vista and self.no_carimbo(ponto):     # CB.1: botão direito no carimbo
+            menu = QMenu(self.canvas)
+            menu.setObjectName("menuCarimbo")
+            menu.addAction("Editar dados do carimbo…", self.editar_dados_do_carimbo)
+            return menu
         if not vista:
             return None
         self.selecionar_vista(vista)
@@ -821,8 +1057,7 @@ class VistaFolha(VistaDesenho2D):
         except (cm.ComandoRecusado, ValueError) as erro:
             self.avisar(f"Chamada de detalhe não criada: {erro}.")
             return False
-        ok = bool(self.executar(dif))
-        self.redesenhar()
+        ok = bool(self._executar_e_redesenhar(dif))
         if ok:
             nova = next((e.id for e in dif.criados if e.tipo == "VistaFolha"), "")
             self.selecionar_vista(nova)
@@ -861,9 +1096,7 @@ class VistaFolha(VistaDesenho2D):
         except (cm.ComandoRecusado, ValueError) as erro:
             self.avisar(f"Descrição não alterada: {erro}.")
             return False
-        ok = bool(self.executar(dif))
-        self.redesenhar()
-        return ok
+        return bool(self._executar_e_redesenhar(dif))
 
     def avisar(self, texto: str) -> None:
         """Gancho dos testes: o aviso de recusa."""
@@ -1025,7 +1258,7 @@ class AbaFolha(QWidget):
 
     def __init__(self, projeto, edificio, folha_id: str, executar, parent=None, atualizar=None,
                  salvar=None, criar_folhas=None, sair_e_salvar=None, escolher_detalhe=None,
-                 alterar_criterios=None, caminho_espacamentos=None) -> None:
+                 alterar_criterios=None, caminho_espacamentos=None, editar_carimbo=None) -> None:
         super().__init__(parent)
         self.setObjectName("abaFolha")
         self.folha_id = folha_id
@@ -1148,8 +1381,31 @@ class AbaFolha(QWidget):
         linha.addWidget(self.botao_sair)
         barra.travar_larguras()
         coluna.addWidget(barra)
+        # SF.1 (Eng. Rodrigo, 19/12/2026): a faixa âmbar da folha desatualizada (o modelo ou um detalhe mudou depois
+        # que ela foi montada), com o que mudou e «Atualizar folha»; `atualizar_folha(folha_id) -> bool` é da janela
+        # principal (refaz plantas, cortes e notas, otimiza os textos das lajes e tira a marca)
+        self.atualizar_folha = None
+        self.faixa_desatualizada = QFrame()
+        self.faixa_desatualizada.setObjectName("faixaFolhaDesatualizada")
+        self.faixa_desatualizada.setProperty("aviso", "ambar")
+        faixa = QHBoxLayout(self.faixa_desatualizada)
+        faixa.setContentsMargins(10, 4, 6, 4)
+        self.texto_desatualizada = QLabel()
+        self.texto_desatualizada.setObjectName("textoFolhaDesatualizada")
+        self.texto_desatualizada.setWordWrap(True)
+        faixa.addWidget(self.texto_desatualizada, 1)
+        self.botao_atualizar_folha = QPushButton("Atualizar folha")
+        self.botao_atualizar_folha.setObjectName("atualizarFolha")
+        self.botao_atualizar_folha.setToolTip("Refaz a planta, o corte e as notas pelo modelo de agora e o acabamento "
+                                              "dos detalhes (textos das lajes), mantendo a disposição da folha")
+        self.botao_atualizar_folha.clicked.connect(self._atualizar_folha)
+        faixa.addWidget(self.botao_atualizar_folha)
+        self.faixa_desatualizada.setVisible(False)
+        coluna.addWidget(self.faixa_desatualizada)
         self.vista = VistaFolha(projeto, edificio, folha_id, executar, self)
         self.vista.trocar_escala_da_vista = self.trocar_escala
+        # CB.1: `editar_carimbo(folha_id, manuais) -> bool` grava os dados do carimbo editados (lista de emissão)
+        self.vista.gravar_carimbo = editar_carimbo
         self.vista.trocar_largura_da_vista = self.trocar_largura_corte
         coluna.addWidget(self.vista, 1)
         self.dica = QLabel()                   # a dica do comando em curso (chamada de detalhe)
@@ -1318,6 +1574,10 @@ class AbaFolha(QWidget):
 
     def showEvent(self, evento) -> None:  # noqa: N802 (nome do Qt): o modelador pode ter mudado com a aba escondida
         super().showEvent(evento)
+        if getattr(self, "redesenhar_pendente", False):     # EM.10: mudou com a aba escondida (`redesenhar_folhas`)
+            self.redesenhar_pendente = False
+            self.vista.redesenhar()                          # o folhaMudou já chama o `_atualizar`
+            return
         self._atualizar()
 
     def descricao_pendente(self) -> str:
@@ -1352,7 +1612,26 @@ class AbaFolha(QWidget):
         self._atualizar()
         return ok
 
+    def _faixa_desatualizada(self) -> None:
+        """SF.1: a faixa âmbar aparece só com a folha desatualizada."""
+        from estructo.modelo.emissao import descricao_desatualizada
+        folha = self.vista.folha
+        marca = bool(folha is not None and folha.desatualizada)
+        if marca:
+            self.texto_desatualizada.setText("⚠ Folha desatualizada: " + descricao_desatualizada(folha) + ".")
+        self.botao_atualizar_folha.setVisible(self.atualizar_folha is not None)
+        self.faixa_desatualizada.setVisible(marca)
+
+    def _atualizar_folha(self) -> bool:
+        if self.atualizar_folha is None:
+            return False
+        ok = bool(self.atualizar_folha(self.folha_id))
+        self._faixa_desatualizada()
+        return ok
+
+    @fl.com_memoria      # E1 (11/12/2026): caixas dos documentos e relação do aço contadas uma vez
     def _atualizar(self) -> None:
+        self._faixa_desatualizada()
         self.propriedades.atualizar()
         vista = self.vista
         atual = self.documentos.currentData()
@@ -1575,12 +1854,22 @@ class AbaFolha(QWidget):
 
     def _pedir_arquivo(self, formato: str) -> None:
         from PySide6.QtWidgets import QFileDialog
-        folha = self.vista.folha
         filtro = "DXF (*.dxf)" if formato == "dxf" else "PDF (*.pdf)"
         caminho, _ = QFileDialog.getSaveFileName(self, f"Exportar a folha em {formato.upper()}",
-                                                 f"{folha.titulo or 'folha'}.{formato}", filtro)
+                                                 self.nome_sugerido(formato), filtro)
         if caminho:
             self.exportar(caminho)
+
+    def nome_sugerido(self, formato: str) -> str:
+        """Pedido do Eng. Rodrigo (15/12/2026): a folha exportada sozinha recebe o código da prancha no nome, como na
+        emissão (`emitir.nome_do_arquivo`: na nomenclatura do escritório, o próprio código, com o número no início,
+        D-1300). Sem critérios de pranchas (ou código que não se monta), fica o título."""
+        from estructo.desenho import emitir as emt
+        v = self.vista
+        try:
+            return emt.nome_do_arquivo(v.projeto, v.edificio, v.folha, formato, v.criterios)
+        except (AttributeError, KeyError, ValueError, IndexError):
+            return f"{v.folha.titulo or 'folha'}.{formato}"
 
     def exportar(self, caminho: str) -> bool:
         """P.7f: a folha em DXF multiescala ou PDF vetorial, pela extensão do arquivo."""
@@ -1702,11 +1991,21 @@ class PainelPropriedadesFolha(QWidget):
     def abrir_verificacao(self, endereco: str) -> None:
         abrir_relatorio_do_elemento(self, endereco)
 
+    @fl.com_memoria      # E1 (11/12/2026): caixas dos documentos e relação do aço contadas uma vez
     def atualizar(self) -> None:
         from estructo.desenho.propriedades_folha import propriedades_da_folha
         from estructo_ui.inspector import GrupoRecolhivel
         vista = self.aba.vista
         folha = vista.folha
+        p = propriedades_da_folha(vista.projeto, vista.edificio, folha, vista.criterios) if folha is not None else None
+        try:
+            assinatura = None if p is None else repr((p.grupos, p.elementos, p.com_erro, p.com_erro_ids, p.pendente,
+                                                      p.aviso))
+        except Exception:  # noqa: BLE001 (sem comparar, monta de novo)
+            assinatura = None
+        if assinatura is not None and assinatura == getattr(self, "_assinatura", None):
+            return              # EM.10 (13/12/2026): o mesmo painel (cada comando na folha o montava de novo 2 a 4 vezes)
+        self._assinatura = assinatura
         while self._coluna_corpo.count():
             item = self._coluna_corpo.takeAt(0)
             if item.widget() is not None:            # esconde já: o deleteLater só apaga no próximo ciclo
@@ -1716,7 +2015,6 @@ class PainelPropriedadesFolha(QWidget):
         if folha is None:
             self.sinal.setVisible(False)
             return
-        p = propriedades_da_folha(vista.projeto, vista.edificio, folha, vista.criterios)
         for titulo, linhas in p.grupos:
             grupo = GrupoRecolhivel(titulo)
             for rotulo, valor in linhas:

@@ -13,6 +13,9 @@ from estructo.colisao import ocorrencias as oc
 from test_fatia_laje_nervurada import caso as caso_nervurada
 from test_grelha_trelicada_s5a import _caso as caso_trelicada
 
+pytestmark = pytest.mark.usefixtures("celulas_antes_d2414_modulo", "pp_trelicada_pela_area_antes_d2331",
+                                     "mesa_larga_antes_d2418_modulo")   # D-2331: oráculo com o PP pela área
+
 
 def _plano(pontos):
     return [c for p in pontos for c in p]
@@ -44,6 +47,9 @@ def nervurada():
     r = caso_nervurada()
     # D-1056: oráculo escrito antes da mesa da capa (vigas retangulares ao lado da nervurada)
     r[0].criterios.append(Criterio("portico_mesa_capa_nervurada", 0.0, "edifício", r[1].id))
+    r[0].criterios.append(Criterio("grelha_mesa_capa_nervurada", 0.0, "edifício", r[1].id))     # D-1557: o da grelha
+    # D-2307: oráculo escrito com o limite de capa de antes (0,08): a capa de 5 cm deixava a viga retangular
+    r[0].criterios.append(Criterio("portico_mesa_capa_minima", 0.08, "edifício", r[1].id))
     # D-1079: oráculo escrito com as linhas da grelha no intereixo até a face (antes da faixa de borda única)
     r[0].criterios.append(Criterio("grelha_nervurada_faixa_borda", 0.0, "edifício", r[1].id))
     docs, _av = ld.documentos(r[0], r[1])

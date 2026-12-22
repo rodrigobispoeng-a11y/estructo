@@ -68,6 +68,7 @@ CATEGORIAS = {
     "AlinhamentoAlvenaria": ("alinhamentos de alvenaria", "alinhamento de alvenaria", "o"),
     "ImpactoPilar": ("impactos em pilar", "impacto em pilar", "o"),
     "CargaReservatorio": ("reservatórios", "reservatório", "o"),
+    "CargaEmpuxo": ("cargas de empuxo", "carga de empuxo", "a"),
     "armadura_viga": ("vigas", "viga", "a"), "armadura_pilar": ("pilares", "pilar", "o"),
     "armadura_laje": ("lajes", "laje", "a"), "armadura_fundacao": ("fundações", "fundação", "a"),
     "armadura_muro": ("muros", "muro", "o"), "puncao": ("armaduras de punção", "armadura de punção", "a"),
@@ -114,6 +115,14 @@ class Folha:
     # 10/12/2026 (Eng. Rodrigo, OBRA-7 002/003): obra em blocos sobre estacas sai com duas plantas de locação; a folha
     # da planta de locação das estacas tem "estacas" (`desenho.locacao_estacas`); "" = a planta de fôrmas do pavimento
     locacao: str = ""
+    # SF.1 (Eng. Rodrigo, 19/12/2026: «modificações salvas, seja nas fôrmas ou armaduras, resultem em um status da
+    # prancha como desatualizado»): o que mudou no modelo ou nos detalhes depois que os desenhos da folha foram montados
+    # ou atualizados, [natureza, tipo, nome], em qualquer status da emissão. Vazio = em dia. Não é a revisão da emissão
+    # (`alteracoes`, só na folha emitida): sai ao atualizar a folha (`marcar_em_dia`), não ao emitir uma revisão
+    desatualizada: list = field(default_factory=list)
+    # CB.1 (19/12/2026, pedido do Eng. Rodrigo): os campos do carimbo preenchidos ou mudados à mão nesta folha
+    # (chave de `carimbo.CAMPOS_EDITAVEIS` → texto); o que não está aqui sai automático dos dados do projeto
+    carimbo_manual: dict = field(default_factory=dict)
 
     @property
     def liberada(self) -> bool:
@@ -243,6 +252,31 @@ def registrar_alteracao(f: Folha, natureza: str, tipo: str, nome: str) -> bool:
     if item not in f.alteracoes:
         f.alteracoes.append(item)
     return True
+
+
+def marcar_desatualizada(f: Folha, natureza: str, tipo: str, nome: str) -> bool:
+    """SF.1: a folha (gerada, emitida ou não) cujo desenho ficou para trás guarda o que mudou, sem repetir. Devolve se
+    a marca é nova (a folha estava em dia)."""
+    nova = not f.desatualizada
+    item = [natureza, tipo, nome]
+    if item not in f.desatualizada:
+        f.desatualizada.append(item)
+    return nova
+
+
+def marcar_em_dia(f: Folha) -> bool:
+    """SF.1: os desenhos da folha foram refeitos do modelo de agora. Devolve se havia marca."""
+    havia = bool(f.desatualizada)
+    f.desatualizada = []
+    return havia
+
+
+ROTULO_DESATUALIZADA = "Desatualizada"     # SF.1: na lista de emissão, na árvore e na aba da folha
+
+
+def descricao_desatualizada(f: Folha) -> str:
+    """SF.1: «Alterada a fôrma das vigas V101 e V102» etc., na mesma frase da descrição das revisões."""
+    return descricao_das_alteracoes(f.desatualizada) if f.desatualizada else ""
 
 
 def trocar_fase(f: Folha, fase: str) -> bool:

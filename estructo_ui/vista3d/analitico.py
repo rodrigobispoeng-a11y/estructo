@@ -340,7 +340,47 @@ class VistaAnalitica3D(Vista3D):
         self.desenhar()
 
     def barra_no_pixel(self, x: int, y: int, raio: float = 8.0):
-        """Traço visível mais perto do pixel (em pixels da tela, até `raio`): (elemento, barra) ou None."""
+        """Traço visível mais perto do pixel (em pixels da tela, até `raio`): (elemento, barra) ou None. VE.6 (16/12/2026):
+        os traços projetados todos de uma vez (numpy) pela mesma matriz da câmera que o `WorldToDisplay` usa; antes,
+        um `pixel_do_ponto` por ponta (milhares por clique na grelha de um pavimento). O mais perto ganha, o primeiro
+        no empate, como antes (`barra_no_pixel_um_a_um`, o oráculo do teste)."""
+        if self.cena_analitica is None:
+            return None
+        import numpy as np
+        tipos = {t for t in ("laje", "viga", "pilar") if t in self.opcoes.camadas}
+        tracos = [t for t in self.cena_analitica.tracos if t.tipo in tipos and t.elemento_id not in self.opcoes.ocultos]
+        if not tracos:
+            return None
+        pts = np.array([(*t.a, *t.b) for t in tracos], dtype=np.float64).reshape(-1, 3)
+        px = self.pixels_dos_pontos(pts)
+        a, b = px[0::2], px[1::2]
+        d_ = b - a
+        L2 = (d_ * d_).sum(axis=1)
+        u = np.where(L2 == 0, 0.0, ((x - a[:, 0]) * d_[:, 0] + (y - a[:, 1]) * d_[:, 1]) / np.where(L2 == 0, 1.0, L2))
+        u = np.clip(u, 0.0, 1.0)
+        dist = np.hypot(a[:, 0] + u * d_[:, 0] - x, a[:, 1] + u * d_[:, 1] - y)
+        i = int(np.argmin(dist))
+        if not dist[i] <= raio:
+            return None
+        return tracos[i].elemento_id, tracos[i].barra_id
+
+    def pixels_dos_pontos(self, pontos):
+        """Pixels (x, y) da tela de muitos pontos do mundo (n × 3): a projeção composta da câmera e a janela de vista,
+        como `vtkRenderer.WorldToDisplay`."""
+        import numpy as np
+        ren = self.renderer.ren
+        largura, altura = ren.GetSize()
+        x0, y0 = ren.GetOrigin()
+        aspecto = largura / altura if altura else 1.0
+        m = ren.GetActiveCamera().GetCompositeProjectionTransformMatrix(aspecto, -1.0, 1.0)
+        M = np.array([[m.GetElement(i, j) for j in range(4)] for i in range(4)], dtype=np.float64)
+        h = np.column_stack([np.asarray(pontos, dtype=np.float64), np.ones(len(pontos))]) @ M.T
+        w = np.where(h[:, 3] != 0.0, h[:, 3], 1.0)
+        vx, vy = h[:, 0] / w, h[:, 1] / w
+        return np.column_stack([(vx + 1.0) * largura / 2.0 + x0, (vy + 1.0) * altura / 2.0 + y0])
+
+    def barra_no_pixel_um_a_um(self, x: int, y: int, raio: float = 8.0):
+        """O caminho de antes do VE.6 (um `pixel_do_ponto` por ponta): oráculo do teste."""
         if self.cena_analitica is None:
             return None
         tipos = {t for t in ("laje", "viga", "pilar") if t in self.opcoes.camadas}

@@ -29,7 +29,7 @@ import math
 import struct
 from pathlib import Path
 
-from estructo.tqs.dwg_r10 import conteudo, entidades_r10, texto_r10
+from estructo.tqs.dwg_r10 import conteudo, entidades_r10, tabela_niveis, texto_r10
 from estructo.tqs.formas_dxf import EntidadeForma
 
 _LINHA, _CIRCULO, _TEXTO, _FIM_SEQ, _POLILINHA, _VERTICE = 1, 3, 7, 17, 19, 20
@@ -84,8 +84,13 @@ def entidades_dwg(origem: str | Path | bytes) -> list[EntidadeForma]:
     cortado ou fora do formato: `ErroDWGTQS` (leitor único `dwg_r10`, T1+T2 da revisão de 10/12/2026)."""
     saida: list[EntidadeForma] = []
     poli = None
-    for e in entidades_r10(conteudo(origem)):
-        camada = NOMES_CAMADAS.get(e.nivel, str(e.nivel))
+    d = conteudo(origem)
+    # GR.4: o nível gravado na entidade é o índice na tabela de níveis; com a tabela compactada (só os níveis que
+    # existem: 157 na fôrma do edifício-exemplo V26, 29/11) o índice 122 é o nível 221 (COTAS) e o 143 o 242 (INSPIL)
+    niveis = tabela_niveis(d)
+    for e in entidades_r10(d):
+        numero = niveis.get(e.nivel, (e.nivel, 0))[0]
+        camada = NOMES_CAMADAS.get(numero, str(numero))
         if e.propria:
             if e.nome == _IPOCOT:
                 cota = _cota_associativa(e.bloco, camada)

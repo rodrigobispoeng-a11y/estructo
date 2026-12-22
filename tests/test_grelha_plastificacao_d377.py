@@ -20,6 +20,9 @@ from test_grelha_pavimento import _caso, _de_tipo, _gerar, _pontos
 from estructo import criterios as cr
 from estructo.modelo import Criterio
 
+# D-2239: o padrão passou a 1 cm; estes oráculos são os da ponta de 0,01 cm (D-377)
+pytestmark = pytest.mark.usefixtures("viga_apoiada_rotula_antes_d2302", "ponta_equivalente_antes_d2303", "plastificado_antes_d2239")
+
 
 def _tocos(s):
     return [b for b in _de_tipo(s, "grelha_laje") if b.origem[0].motivo.endswith("_plastificada")]

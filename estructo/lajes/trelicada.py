@@ -964,7 +964,8 @@ def _fora_da_borda(contorno, k: int, s0: float, s1: float, lim, vigotas, tol: fl
 
 
 def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] = (), folga_min: float = 0.05,
-                                contorno=None) -> list:
+                                contorno=None, degraus: bool = False, pontas: bool = False,
+                                ate_a_viga: bool = False) -> list:
     """VI.10b9 (achado C12, D-1280): nervuras de travamento da treliçada pelo desenho dos blocos, como o .GRE do TQS
     (as 53 treliçadas das três obras reais, V22): cada faixa sem bloco ao longo da vigota vira uma barra transversal na
     linha do meio dela, com a largura da faixa. `direcao`: a das vigotas («x» ou «y»). Por coluna de blocos (fileira
@@ -1010,6 +1011,8 @@ def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] 
         if a1 - fim >= folga_min - 1e-9:
             livres.append((fim, a1))
         faixas.append(livres)
+    if degraus:
+        return _travamentos_em_degraus(colunas, faixas, a0, a1, vigotas, contorno, k, pontas, ate_a_viga)
     saida, usados = [], set()
     for i, livres in enumerate(faixas):
         for f in livres:
@@ -1039,4 +1042,69 @@ def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] 
                 lim = (max(antes) if antes else lo, min(depois) if depois else hi)
             for lm in (_fora_da_borda(contorno, k, s0, s1, lim, vigotas) if contorno is not None else [lim]):
                 saida.append((c, b, lm))
+    return sorted(saida, key=lambda x: (x[0], x[2] or (0.0, 0.0)))
+
+
+def _travamentos_em_degraus(colunas, faixas, a0, a1, vigotas, contorno, k, pontas: bool = False,
+                            ate_a_viga: bool = False) -> list:
+    """VI.11z10 (D-2334): a faixa sem bloco (com a folga mínima) se parte nos inícios e fins de bloco de TODAS as
+    colunas que caem dentro dela, e cada degrau segue em toda coluna em que está livre, mesmo estreito, como o
+    FOR0004M.GRE do TQS V26 (obra-padrão, Piso 2, L1): a faixa de 0,075 a 0,325 da coluna y = 0,40 vira as transversais
+    de 0,025 (x = 0,0875) e de 0,225 (x = 0,2125); a de 0,025 também corre entre as vigotas y = 3,97 e 4,81, onde as
+    fileiras começam em 0,10 (face do P6), e chega à face do pilar. Colunas vizinhas livres no degrau se juntam. Com
+    `pontas` (D-2359), também o degrau da ponta de uma coluna mais curta que as outras, mesmo mais estreito que a folga;
+    com `ate_a_viga`, o degrau da coluna da ponta sem vigota segue até a viga."""
+    bordas = sorted({round(v, 9) for _t0, _t1, blocos in colunas for b in blocos for v in b} | {a0, a1})
+
+    def livres_da_coluna(blocos):
+        out, fim = [], a0
+        for s0, s1 in sorted(blocos):
+            if s0 - fim > 1e-6:
+                out.append((fim, s0))
+            fim = max(fim, s1)
+        if a1 - fim > 1e-6:
+            out.append((fim, a1))
+        return out
+    livres = [livres_da_coluna(blocos) for _t0, _t1, blocos in colunas]
+    degraus = set()
+    if pontas:
+        # VI.11z31 (D-2359): a coluna que termina antes das outras (o bloco cortado pela face de um pilar) deixa, na
+        # ponta, um degrau mais estreito que a folga mínima, encostado na faixa de borda até a viga: o TQS o faz nervura
+        # de travamento como os outros degraus (FOR0004M.GRE da obra-padrão, Piso 2, L1: a fileira y = 4,60 termina em
+        # x = 4,85, face do P7, as outras em 4,875; barra x = 4,8625 de b = 0,025 da vigota y = 4,39 à face do P7)
+        for lista in livres:
+            for s0, s1 in lista:
+                if s1 - s0 > 1e-6 and (abs(s0 - a0) <= 1e-6 or abs(s1 - a1) <= 1e-6):
+                    faixas = [*faixas, [(s0, s1)]]
+    for lista in faixas:
+        for s0, s1 in lista:
+            cortes = [s0] + [b for b in bordas if s0 + 1e-6 < b < s1 - 1e-6] + [s1]
+            degraus |= {(round(x, 9), round(y, 9)) for x, y in zip(cortes, cortes[1:])}
+    saida = []
+    for s0, s1 in sorted(degraus):
+        livre = [any(l0 - 1e-6 <= s0 and s1 <= l1 + 1e-6 for l0, l1 in livres[i]) for i in range(len(colunas))]
+        i = 0
+        while i < len(colunas):
+            if not livre[i]:
+                i += 1
+                continue
+            j = i
+            while j + 1 < len(colunas) and livre[j + 1]:
+                j += 1
+            c, b = round((s0 + s1) / 2, 9), s1 - s0
+            if i == 0 and j == len(colunas) - 1:
+                lim = None
+            else:
+                lo, hi = colunas[i][0], colunas[j][1]
+                antes = [v for v in vigotas if v <= lo + 1e-6]
+                depois = [v for v in vigotas if v >= hi - 1e-6]
+                if ate_a_viga:
+                    # D-2359: na coluna da ponta sem vigota antes (ou depois), o degrau segue pela faixa de borda até a
+                    # viga (TQS, obra-padrão, Piso 2, L1: x = 0,0875 e 0,2125 de y = 0,075, face da V1, à vigota 0,61)
+                    lo = lo if i > 0 else -math.inf
+                    hi = hi if j < len(colunas) - 1 else math.inf
+                lim = (max(antes) if antes else lo, min(depois) if depois else hi)
+            for lm in (_fora_da_borda(contorno, k, s0, s1, lim, vigotas) if contorno is not None else [lim]):
+                saida.append((c, b, lm))
+            i = j + 1
     return sorted(saida, key=lambda x: (x[0], x[2] or (0.0, 0.0)))

@@ -131,6 +131,9 @@ def interface_ocupada() -> str:
         return "há um menu aberto"
     if _botoes_do_mouse() != Qt.MouseButton.NoButton:
         return "o engenheiro está arrastando com o mouse"
+    from estructo_ui.janelas import em_segundo_plano
+    if em_segundo_plano.em_curso:              # IU.F44: um cálculo ou o Ctrl+S lendo o modelo noutra linha
+        return "há um cálculo ou uma gravação em curso"
     return ""
 
 

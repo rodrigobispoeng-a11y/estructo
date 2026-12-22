@@ -19,17 +19,21 @@ class JanelaGerarDetalhamento(QDialog):
         super().__init__(pai)
         self.setObjectName("janelaGerarDetalhamento")
         self.setWindowTitle(f"Gerar detalhamento — {edificio.nome}")
-        self.resize(560, 420)
+        self.resize(560, 510)
         coluna = QVBoxLayout(self)
-        aviso = QLabel("Escolha o que vai para as folhas. Os detalhes que ainda não estão em folha entram na folha do "
-                       "mesmo tipo e pavimento ainda não emitida, ou numa folha nova com o nome e o formato da "
-                       "Nomenclatura das folhas; o que não couber vai para as folhas de continuação. O desenho tirado "
-                       "da folha de propósito (fora do projeto) não entra.")
+        # GD.1 (Eng. Rodrigo, 11/12/2026): as etapas do detalhamento, uma, várias ou todas
+        aviso = QLabel("Escolha as etapas: uma, várias ou todas. Cada etapa faz o acabamento dos desenhos que saíram "
+                       "do processamento global (refino dos textos; o detalhe editado à mão não é refeito) e monta as "
+                       "folhas: os detalhes que ainda não estão em folha entram na folha do mesmo tipo e pavimento "
+                       "ainda não emitida, ou numa folha nova com o nome e o formato da Nomenclatura das folhas; o que "
+                       "não couber vai para as folhas de continuação. O desenho tirado da folha de propósito (fora do "
+                       "projeto) não entra. Fôrmas: a arquitetura ligada como referência externa sai ao fundo "
+                       "(Critérios das pranchas).")
         aviso.setWordWrap(True)
         pintar(aviso, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(aviso)
         linha = QHBoxLayout()
-        caixa = QGroupBox("O que gerar")
+        caixa = QGroupBox("Etapas")
         lista = QVBoxLayout(caixa)
         self.caixas: dict[str, QCheckBox] = {}
         for chave, rotulo in CATEGORIAS:
@@ -60,6 +64,18 @@ class JanelaGerarDetalhamento(QDialog):
         lp.addWidget(nota)
         linha.addWidget(caixa_pav, 1)
         coluna.addLayout(linha, 1)
+        # SF.1 (Eng. Rodrigo, 19/12/2026): as folhas já geradas que ficaram para trás do modelo ou dos detalhes são
+        # atualizadas junto (planta, corte e notas refeitos, textos das lajes otimizados), sem mexer na disposição
+        self.edificio = edificio
+        self.atualizar_desatualizadas = QCheckBox()
+        self.atualizar_desatualizadas.setObjectName("gerar_atualizar_desatualizadas")
+        self.atualizar_desatualizadas.setChecked(True)
+        self.atualizar_desatualizadas.setToolTip(
+            "As folhas marcadas ⚠ Desatualizada (o modelo ou um detalhe mudou depois que foram montadas), das etapas "
+            "e pavimentos escolhidos, ficam em dia: planta, corte e notas refeitos pelo modelo de agora (cotas e "
+            "anotações vêm junto), textos das lajes otimizados; a posição e a escala dos desenhos na folha ficam")
+        self.atualizar_desatualizadas.toggled.connect(lambda *_: self._atualizar())
+        coluna.addWidget(self.atualizar_desatualizadas)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("Gerar")
         coluna.addWidget(self.barra)
@@ -93,10 +109,25 @@ class JanelaGerarDetalhamento(QDialog):
                 for k in range(self.lista_pavimentos.count())
                 if self.lista_pavimentos.item(k).checkState() == Qt.CheckState.Checked]
 
+    def folhas_a_atualizar(self) -> list[str]:
+        """SF.1: os ids das folhas desatualizadas que esta geração atualiza (vazio com a caixa desmarcada)."""
+        if not self.atualizar_desatualizadas.isChecked():
+            return []
+        from estructo.desenho.gerar_folhas import desatualizadas_das_etapas
+        return desatualizadas_das_etapas(self.edificio, self.categorias(), self.pavimentos())
+
     def _atualizar(self) -> None:
+        if hasattr(self, "atualizar_desatualizadas"):
+            from estructo.desenho.gerar_folhas import desatualizadas_das_etapas
+            n = len(desatualizadas_das_etapas(self.edificio, self.categorias(), self.pavimentos()))
+            total = sum(bool(f.desatualizada) for f in self.edificio.folhas)
+            self.atualizar_desatualizadas.setText(
+                f"Atualizar as folhas já geradas que ficaram desatualizadas ({n} de {total})" if total
+                else "Atualizar as folhas já geradas que ficaram desatualizadas (nenhuma)")
+            self.atualizar_desatualizadas.setEnabled(bool(total))
         ok = bool(self.categorias())
         self.barra.botao_aplicar.setEnabled(ok)
-        self.barra.motivo.setText("" if ok else "Escolha ao menos um item.")
+        self.barra.motivo.setText("" if ok else "Escolha ao menos uma etapa.")
 
 
 def _botoes_todos(pai: QWidget, prefixo: str, acao) -> QHBoxLayout:

@@ -16,6 +16,7 @@ Regra da região (hipótese conservadora da D-440):
 """
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
 
 from estructo.analitico import combinacoes as cm
@@ -70,6 +71,7 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
         cm.conferir(proc.resultados, c)                # as mesmas recusas da superposição (PG.2: sem somar)
     casos = sorted({caso for c in elu for caso, _f in c.parcelas})
     picos: dict = {}                                   # (chave, alinhamento) → Faixa
+    compr: dict = {}                                   # (direção, alinhamento) → m de barras (D-2465)
     for b in barras:
         d = _direcao(b)
         largura = float(b.largura_tributaria)
@@ -78,6 +80,8 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
         if not lim[0] - 1e-3 <= transversal <= lim[1] + 1e-3:
             continue          # TR.2 (D-1392): o painel de um trecho da treliçada recortada só lê as linhas dele
         ests = cm.estacoes(snap, b.id)
+        pa, pb = cm.ponto_da_estacao(snap, ests[0]), cm.ponto_da_estacao(snap, ests[-1])
+        compr[(d, transversal)] = compr.get((d, transversal), 0.0) + abs(pb[0] - pa[0] if d == "x" else pb[1] - pa[1])
         # PG.17: os esforços de cada caso em todas as estações da barra de uma vez (mesmo valor bit a bit)
         por_caso = {caso: cm.esforcos_nas_estacoes(snap, proc.resultados[caso], b.id, ests) for caso in casos}
         for k_e, e in enumerate(ests):
@@ -117,6 +121,8 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
         if isinstance(chave, tuple):              # ("face", lado): D-1390
             res.faixas_face.setdefault(chave[1], []).append(f)
             continue
+        if chave in ("x", "y"):
+            f = dataclasses.replace(f, comprimento=compr[(chave, _t)])
         res.faixas.setdefault(chave, []).append(f)
     for d in ("x", "y"):
         res.agrupamentos[d] = fx.agrupar([f for f in res.faixas.get(d, []) if f.m > 0], pm1, pm2, regra_demais)

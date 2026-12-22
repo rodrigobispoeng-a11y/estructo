@@ -18,5 +18,8 @@ DICAS = {
     "documentacao.planta_dxf": "Grava a planta do pavimento de trabalho em DXF como sai nas fôrmas, com as layers "
                                "da configuração do DWG.",
     "documentacao.lista_emissao": "Lista de emissão do edifício: folhas, revisões e situação de cada uma.",
+    "documentacao.planta_cargas": "Planta de cargas como a do TQS: escolha os casos (envoltórias ELU1, ELU2, FOGO, "
+                                  "COMBFLU, combinações e casos simples) e as componentes Fx a Mz; gera a tabela "
+                                  "geral de cargas desenhada e a põe na prancha de locação.",
     "documentacao.memorial": "Memorial de cálculo do edifício selecionado, em PDF.",
 }

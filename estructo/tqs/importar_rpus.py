@@ -15,7 +15,7 @@ from pathlib import Path
 
 from estructo.geometria.poligonos import ponto_no_poligono
 from estructo.modelo.protensao_lajes import RegiaoProtensaoUniforme, RegiaoTransferenciaEsforcos, comprimento
-from estructo.tqs.rpu_dat import V_YCG, EntradaRPP, ErroRPU, RegistroRPU, ler_pavimento
+from estructo.tqs.rpu_dat import V_ALTURA, V_YCG, EntradaRPP, ErroRPU, RegistroRPU, ler_pavimento
 
 CM = 0.01
 _DIRECAO = {1: "Principal", 2: "Secundária"}
@@ -27,7 +27,15 @@ def _perfil(reg: RegistroRPU) -> list[tuple[float, float, float]]:
     HIPÓTESE (D-1261): z = CG da seção no ponto (vetor 40, medido do fundo) + excentricidade; θ pela diferença central
     entre os pontos vizinhos (o TQS não grava a tangente num campo conferido)."""
     xs, es, ycg = reg.x, reg.excentricidade, reg.vetor(V_YCG)
-    zs = [y + e for y, e in zip(ycg, es)]
+    # VI.10b3e (D-1665): o TQS mede o CG do fundo da seção DO PONTO; o Estructo mede z do fundo mais baixo da RPU.
+    # Onde a altura muda por trecho (vetor 36: OBRA-3 Superior RPU 2 com 50 e 30 cm), o fundo do trecho mais baixo
+    # sobe a diferença de altura (HIPÓTESE: topos alinhados, como laje e viga no mesmo nível)
+    hs = reg.vetor(V_ALTURA) if hasattr(reg, "vetor") else ()
+    if len(hs) == len(xs) and hs:
+        h_max = max(hs)
+        zs = [y + e + (h_max - h) for y, e, h in zip(ycg, es, hs)]
+    else:
+        zs = [y + e for y, e in zip(ycg, es)]
     n = len(xs)
     saida = []
     for i in range(n):
@@ -44,8 +52,8 @@ def rpu_do_tqs(entrada: EntradaRPP, reg: RegistroRPU) -> RegiaoProtensaoUniforme
     Eixo do .RPP no centro da faixa (conferido: o meio do eixo cai no centro dos 4 cantos do registro) → alinhamento
     «Central». Lado −1 da listagem de perdas → «Ativa à direita» (fim do eixo); +1 → «Ativa à esquerda» (D-1268,
     conferido na listagem: com −1 a acomodação e os ângulos de desvio partem do último ponto do perfil; substitui a
-    hipótese invertida da D-1261)."""
-    return RegiaoProtensaoUniforme(
+    hipótese invertida da D-1261). VI.10b3e: com a força do TQS (`_com_forca_do_tqs`)."""
+    rpu = RegiaoProtensaoUniforme(
         nome=f"RPU {entrada.numero}",
         pontos=[(round(x * CM, 4), round(y * CM, 4)) for x, y in entrada.eixo],
         largura=round(entrada.largura * CM, 4),
@@ -57,6 +65,32 @@ def rpu_do_tqs(entrada: EntradaRPP, reg: RegistroRPU) -> RegiaoProtensaoUniforme
         perfil=_perfil(reg) if reg.num_pontos >= 2 else [],
         descricao="importada do TQS (EAGLPRO)",
     )
+    _com_forca_do_tqs(rpu, reg)
+    return rpu
+
+
+TF = 9.80665            # kN por tf
+
+
+def _com_forca_do_tqs(rpu: RegiaoProtensaoUniforme, reg: RegistroRPU) -> None:
+    """VI.10b3e (D-1664): a força que o EAGLPRO gravou no registro vivo.
+    - perda diferida = 1 − P∞/P(t = 0), a média dos pontos (o vetor P∞ é a fração constante do P0 em todos os pontos:
+      0,850000 no EST-LAJE-PROT, D-1271; 0,890 na OBRA-3);
+    - «Pinf» do painel por cabo = força total ÷ cabos (o `forca_total` do registro, P∞ por cordoalha × cordoalhas ×
+      cabos), a força única da elevação (D-1271);
+    - P∞(x) por cabo nos pontos do perfil, para o hiperestático (o «ENGAST» do TQS usa a força do ponto).
+    Valem enquanto a RPU não muda (`protensao_lajes.forca_do_tqs`)."""
+    from estructo.modelo import protensao_lajes as pl
+    p0, pinf, xs = reg.p0, reg.p_infinito, reg.x
+    razoes = [b / a for a, b in zip(p0, pinf) if a > 1e-9]
+    if razoes:
+        rpu.perda_estimada = round(1.0 - sum(razoes) / len(razoes), 4)
+    n = max(int(reg.num_cabos), 1)
+    if reg.forca_total > 0 or (len(xs) >= 2 and len(pinf) == len(xs)):
+        rpu.forca_tqs = {"p": round(reg.forca_total * TF / n, 4),
+                         "x": [round(x * CM, 4) for x in xs] if len(pinf) == len(xs) else [],
+                         "pinf": [round(v * TF / n, 4) for v in pinf] if len(pinf) == len(xs) else []}
+        rpu.forca_tqs["assinatura"] = pl.assinatura_da_forca(rpu)
 
 
 def _ponto_no_eixo(pontos, frac: float):
@@ -110,7 +144,9 @@ def altura_da_rpu(rpu: RegiaoProtensaoUniforme, reg: RegistroRPU, pavimento) -> 
         return
     if abs(h - e) <= 0.005:
         return
-    rpu.alturas = [(round(a, 4), round(b, 4), round(hh, 4)) for a, b, hh in trechos if abs(hh - h) <= 0.005]
+    # VI.10b3e (D-1665): todo trecho cuja altura difere da laje sob a RPU (antes, só os da altura do registro: o
+    # trecho de 30 cm da OBRA-3 Superior RPU 2, sobre a viga V902 30×30, ficava com a laje de 16 cm do corte)
+    rpu.alturas = [(round(a, 4), round(b, 4), round(hh, 4)) for a, b, hh in trechos if abs(hh - e) > 0.005]
 
 
 def _trechos_da_altura(reg: RegistroRPU, comprimento_m: float) -> list[tuple[float, float, float]]:

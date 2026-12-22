@@ -18,7 +18,7 @@ from estructo.cena3d import (ESMAECIDO, NORMAL, OCULTO, OPACIDADE_FANTASMA, OPAC
 from estructo.estilo3d import CORES_EXTRA, CORES_TIPO, EstiloVisualizacao
 from estructo.geometria.secao_corte import base_do_plano, secoes_da_malha
 from estructo_ui.vista3d import hachura
-from estructo_ui.vista3d.malha import malha_de_prismas, parede_curva
+from estructo_ui.vista3d.malha import malha_de_prismas, malha_guardada, parede_curva
 
 COR_FUNDO = (0.933, 0.933, 0.933)          # 27/11/2026: #EEEEEE, o fundo padrão do Trimble Connect
 COR_FUNDO_ESCURO = (0.11, 0.13, 0.14)
@@ -54,6 +54,7 @@ TIPOS_FORA_DO_TRIMBLE = ("Cubeta",)
 # frente 199, −y 163, +x 164, topo a meia altura 144 (n·v 0,31), topo e fundo na frontal 165 e 155 (n·v 0,14).
 # Mínimos quadrados: resíduo ≤ 2 em 255; a potência 8 (entre 6 e 11) é a que melhor segue os topos andar a andar.
 AMBIENTE_TRIMBLE = 0.529
+LOTES_DE_UM_COMANDO = 16                # IU.F162: até quantos lotes à espera as malhas são a resposta de um comando
 DIFUSA_TRIMBLE = 0.484
 LUZ_TRIMBLE = (-0.056, 0.067, 0.996)
 BRILHO_RASANTE_TRIMBLE = 0.751
@@ -164,6 +165,21 @@ class Lote:
     plano: object = None                     # o plano do corte, no lote da seção cortada
 
 
+def _normais_por_vertice(poly):
+    """As normais por vértice das barras (aço do realista e nervuras): ângulo de quina 60°, vértices divididos nas
+    quinas, sem reorientar."""
+    from vtkmodules.vtkFiltersCore import vtkPolyDataNormals
+    nrm = vtkPolyDataNormals()
+    nrm.SetInputData(poly)
+    nrm.SetFeatureAngle(60.0)
+    nrm.SplittingOn()
+    nrm.ConsistencyOff()
+    nrm.AutoOrientNormalsOff()
+    nrm.ComputeCellNormalsOff()
+    nrm.Update()
+    return nrm
+
+
 def _poly(pontos: np.ndarray, celulas: np.ndarray, tipo: str):
     from vtkmodules.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
     from vtkmodules.vtkCommonCore import vtkPoints
@@ -217,6 +233,7 @@ class RendererVTK:
         if render_window is not None:
             render_window.AddRenderer(self.ren)
         self.lotes: dict[tuple[str, str], Lote] = {}
+        self._malhas_pendentes: dict = {}         # MS.4: chave do lote -> (lote, prismas, futuro da malha)
         self.local: dict[str, tuple[str, str]] = {}      # prisma_id → chave do lote
         self.estados: dict[str, str] = {}
         self.selecao: frozenset[str] = frozenset()
@@ -411,21 +428,14 @@ class RendererVTK:
             self.ren.AddActor(ator)
             self._atores_sombra.append(ator)
 
-    def _acabamento(self, lote: Lote, solido, poly, ms) -> None:
+    def _acabamento(self, lote: Lote, solido, poly, ms, normais_prontas: bool = False) -> None:
         """Realista: barras e peças metálicas com normais por vértice (o tubo parece redondo, a dobra contínua) e
-        brilho do aço; o concreto fosco."""
+        brilho do aço; o concreto fosco. `normais_prontas`: o `poly` já traz as normais do mesmo filtro (nervuras)."""
         pr = solido.GetProperty()
         if lote.chave[1] in self.TIPOS_METAL:
-            from vtkmodules.vtkFiltersCore import vtkPolyDataNormals
-            nrm = vtkPolyDataNormals()
-            nrm.SetInputData(poly)
-            nrm.SetFeatureAngle(60.0)
-            nrm.SplittingOn()
-            nrm.ConsistencyOff()
-            nrm.AutoOrientNormalsOff()
-            nrm.ComputeCellNormalsOff()
-            nrm.Update()
-            ms.SetInputConnection(nrm.GetOutputPort())
+            if not normais_prontas:
+                nrm = _normais_por_vertice(poly)        # o filtro vivo até a ligação (o mapeador o segura depois)
+                ms.SetInputConnection(nrm.GetOutputPort())
             pr.SetInterpolationToPhong()
             if self.detalhe_bim:
                 # Detalhe BIM: cor viva e plena (ambiente e difusa altas) com um brilho branco médio, que dá volume
@@ -595,9 +605,11 @@ class RendererVTK:
         mudaram = (escondidos ^ self.escondidos) | (transparentes ^ self.transparentes)
         opacidade_mudou = opacidades != self.opacidades
         self.escondidos, self.transparentes, self.opacidades = escondidos, transparentes, opacidades
-        if opacidade_mudou:
-            self._transparente_sujo = True
         if not mudaram:
+            if opacidade_mudou:
+                # VE.5 (16/12/2026): só a opacidade mudou (o deslizante «Transparência» do Modelo 3D): os mesmos
+                # elementos, só o canal alfa dos lotes transparentes muda; antes refazia a malha de todos eles
+                self._alfa_sujo = True
             return
         self._corte_sujo = True
         for lote in self.lotes.values():
@@ -770,21 +782,96 @@ class RendererVTK:
                 return lote.pecas[k] if peca and k < len(lote.pecas) else lote.elementos[k]
         return None
 
+    # MS.4 (11/12/2026, modelador sem travar): a vista na tela liga; a malha nova de um lote (triangular as plantas
+    # que mudaram, 0,8–0,9 s ao mover um pilar da OBRA-7) sai noutra linha e o lote antigo fica na tela até ela chegar
+    # (`colher_malhas`); a malha que já está pronta na memória monta na hora, como antes
+    malhas_em_segundo_plano = False
+    _executor_malhas = None
+    antes_de_colher = None        # quem tem trabalho pendente para o renderer (o recorte da cena, MS.4b) põe aqui
+
     def atualizar(self) -> int:
-        """Refaz os lotes marcados pela diferença; devolve quantos foram refeitos."""
+        """Refaz os lotes marcados pela diferença; devolve quantos foram refeitos (os que esperam a malha noutra
+        linha, `malhas_em_segundo_plano`, contam quando ela chega, em `colher_malhas`)."""
         refeitos = 0
         for chave in [k for k, lote in self.lotes.items() if lote.sujo]:
             lote = self.lotes[chave]
+            self._malhas_pendentes.pop(chave, None)
             if not lote.prismas:
                 self._tirar(lote)
                 del self.lotes[chave]
             else:
-                self._montar(lote, self._cor_do_tipo(chave[1]))
+                prismas = self._desenhados(lote)
+                if self._malha_noutra_linha(lote, prismas):
+                    continue
+                self._montar(lote, self._cor_do_tipo(chave[1]), prismas=prismas)
                 self._aplicar_estado(lote)
             refeitos += 1
+        return self._depois_dos_lotes(refeitos)
+
+    def _malha_noutra_linha(self, lote: Lote, prismas: list) -> bool:
+        if not self.malhas_em_segundo_plano or not prismas or malha_guardada(prismas):
+            return False
+        self._malhas_pendentes[lote.chave] = (lote, tuple(prismas), None)     # começa em `iniciar_malhas`
+        lote.sujo = False
+        return True
+
+    def iniciar_malhas(self) -> None:
+        """Começa noutra linha as malhas pendentes (a vista chama depois que o comando termina na tela: a outra linha
+        disputa o interpretador com ela)."""
+        # IU.F162: as malhas dos poucos lotes de um comando são a resposta dele (não esperam a calma da entrada); muitos
+        # lotes (abrir o 3D, trocar o estilo) seguem como conta longa
+        from estructo.prioridade import resposta_do_comando
+        resposta = len(self._malhas_pendentes) <= LOTES_DE_UM_COMANDO
+        for chave, (lote, prismas, futuro) in list(self._malhas_pendentes.items()):
+            if futuro is not None:
+                continue
+            if RendererVTK._executor_malhas is None:
+                from concurrent.futures import ThreadPoolExecutor
+                from estructo.prioridade import baixa_prioridade     # M11: cede a vez à tela
+                RendererVTK._executor_malhas = ThreadPoolExecutor(max_workers=1, thread_name_prefix="malhas-3d",
+                                                                  initializer=baixa_prioridade)
+            executor = RendererVTK._executor_malhas
+            futuro = (executor.submit(resposta_do_comando, malha_de_prismas, prismas) if resposta
+                      else executor.submit(malha_de_prismas, prismas))
+            self._malhas_pendentes[chave] = (lote, prismas, futuro)
+
+    def malhas_pendentes(self) -> int:
+        return len(self._malhas_pendentes)
+
+    def colher_malhas(self, esperar: bool = False) -> int:
+        """Monta os lotes cujas malhas ficaram prontas noutra linha (todas, esperando, com `esperar`: captura e quem
+        precisa do quadro completo); devolve quantos montou. Lote que mudou de novo ou saiu enquanto isso fica para o
+        próximo `atualizar`."""
+        if esperar and self.antes_de_colher is not None:
+            self.antes_de_colher()
+        feitos = 0
+        for chave, (lote, prismas, futuro) in list(self._malhas_pendentes.items()):
+            if not esperar and (futuro is None or not futuro.done()):
+                continue
+            del self._malhas_pendentes[chave]
+            if futuro is not None:
+                try:
+                    futuro.result()
+                except Exception:             # noqa: BLE001 (o `_montar` refaz aqui e registra a falha da peça)
+                    pass
+            if self.lotes.get(chave) is not lote or lote.sujo:
+                continue
+            self._montar(lote, self._cor_do_tipo(chave[1]), prismas=list(prismas))
+            self._aplicar_estado(lote)
+            feitos += 1
+        if feitos:
+            self._depois_dos_lotes(feitos)
+        return feitos
+
+    _alfa_sujo = False
+
+    def _depois_dos_lotes(self, refeitos: int) -> int:
         if self._transparente_sujo:
             self._montar_transparente()
             self._transparente_sujo = False
+        elif self._alfa_sujo:
+            self._realfar_transparentes()
+        self._alfa_sujo = False
         refez_selecao = self._selecao_suja
         if self._selecao_suja:
             self._montar_selecao()
@@ -845,10 +932,21 @@ class RendererVTK:
         return (p is None or na_chave(p, self.escondidos) or self._transparente(p) or na_chave(p, self.selecao)
                 or p.elemento_id == self.preselecao or self.estados.get(p.pavimento_id, NORMAL) != NORMAL)
 
+    _nervuras_em_pausa = False
+
+    def pausar_nervuras(self, pausa: bool) -> None:
+        """JA.9 (15/12/2026): com a câmera andando, a camada das nervuras sai de vista (as barras lisas ficam) e não é
+        refeita; ao parar, volta e se refaz para a câmera nova."""
+        self._nervuras_em_pausa = pausa
+        if self.lote_nervuras.solido is not None:
+            self.lote_nervuras.solido.SetVisibility(not pausa)
+
     def atualizar_nervuras(self) -> bool:
         """Escolhe os trechos com nervura para a câmera atual, faz as malhas que faltam (até o prazo) e remonta a
         camada quando o conjunto muda. Devolve se a camada mudou."""
         import time
+        if self._nervuras_em_pausa:
+            return False
         nv = self.nervuras
         if nv is None or not nv.barras or self.janela is None:
             if self.lote_nervuras.solido is not None:
@@ -877,7 +975,10 @@ class RendererVTK:
                 continue
             nv.malha(t)
             prontos.append(t)
-        chave = tuple((t.ident, t.k) for t in prontos)
+        # JA.9 (15/12/2026): a camada na ordem das barras e trechos, não na da distância à câmera; ao girar, os mesmos
+        # trechos em outra ordem não refazem a camada (os mesmos triângulos, a mesma imagem)
+        prontos.sort(key=lambda t: (t.ident, t.k))
+        chave = tuple((t.ident, t.k, t.aneis) for t in prontos)
         if chave == self._nervuras_mostradas and not self._nervuras_sujas:
             return False
         self._nervuras_sujas = False
@@ -885,6 +986,28 @@ class RendererVTK:
         nv.esquecer_longe(set(chave))
         self._montar_nervuras([(t, prismas[t.ident]) for t in prontos])
         return True
+
+    def _nervura_com_normais(self, t) -> tuple:
+        """(pontos, triângulos, normais) da malha do trecho depois do filtro de normais, guardados enquanto a malha do
+        trecho for a mesma."""
+        from vtkmodules.util.numpy_support import vtk_to_numpy
+        guardadas = self.__dict__.setdefault("_normais_nervuras", {})
+        chave = (t.ident, t.k, t.aneis)
+        v, f = self.nervuras.malha(t)
+        g = guardadas.get(chave)
+        if g is not None and g[0] is v:
+            return g[1]
+        filtro = _normais_por_vertice(_poly(v, f, "polys"))
+        saida = filtro.GetOutput()
+        pts = vtk_to_numpy(saida.GetPoints().GetData()).astype(np.float64, copy=True)
+        tri = vtk_to_numpy(saida.GetPolys().GetConnectivityArray()).astype(np.int64, copy=True).reshape(-1, 3)
+        nrm = vtk_to_numpy(saida.GetPointData().GetNormals()).copy()
+        guardadas[chave] = (v, (pts, tri, nrm))
+        if len(guardadas) > 2 * len(self.nervuras.guardadas()) + 64:
+            vivas = set(self.nervuras.guardadas())
+            for k in [k for k in guardadas if k not in vivas]:
+                del guardadas[k]
+        return pts, tri, nrm
 
     def _montar_nervuras(self, pares) -> None:
         from vtkmodules.util.numpy_support import numpy_to_vtk
@@ -894,17 +1017,24 @@ class RendererVTK:
         lote.elementos, lote.pecas, lote.celulas = [], [], None
         if not pares:
             return
-        malhas = [self.nervuras.malha(t) for t, _p in pares]
-        nv_ = np.array([len(v) for v, _f in malhas])
-        nt = np.array([len(f) for _v, f in malhas])
+        # JA.7 (15/12/2026): as normais de cada trecho saem do filtro uma vez e ficam guardadas; a camada junta as
+        # prontas (antes o filtro rodava na camada inteira a cada mudança da câmera: girar de perto ~1,4 s por quadro
+        # na nuvem). Os trechos não têm vértice em comum, então as normais são as mesmas do filtro na camada inteira.
+        malhas = [self._nervura_com_normais(t) for t, _p in pares]
+        nv_ = np.array([len(v) for v, _f, _n in malhas])
+        nt = np.array([len(f) for _v, f, _n in malhas])
         base = np.concatenate(([0], np.cumsum(nv_)[:-1]))
-        pontos = np.concatenate([v for v, _f in malhas])
-        tri = np.concatenate([f for _v, f in malhas]) + np.repeat(base, nt)[:, None]
+        pontos = np.concatenate([v for v, _f, _n in malhas])
+        tri = np.concatenate([f for _v, f, _n in malhas]) + np.repeat(base, nt)[:, None]
+        normais = np.concatenate([n for _v, _f, n in malhas])
         celulas = np.repeat(np.arange(len(pares)), nt)
         lote.elementos = [p.elemento_id for _t, p in pares]
         lote.pecas = [peca_de(p) for _t, p in pares]
         lote.celulas = celulas
         poly = _poly(pontos, tri, "polys")
+        vn = numpy_to_vtk(np.ascontiguousarray(normais), deep=True)
+        vn.SetName("Normals")
+        poly.GetPointData().SetNormals(vn)
         cor_lote = self._cor_do_tipo("Ferro")
         tabela = np.array([valor_da_chave(p, self.cores, getattr(p, "cor", None) or cor_lote) for _t, p in pares],
                           dtype=np.float64)
@@ -928,18 +1058,10 @@ class RendererVTK:
             self._material_trimble(pr)
             self._brilho_rasante(solido)
         if self.realista:
-            self._acabamento(lote, solido, poly, ms)       # o mesmo aço do tubo liso, com normais por vértice
+            self._acabamento(lote, solido, poly, ms, normais_prontas=True)   # o aço do tubo liso
         else:
             # fora do realista o material é o do tubo liso, mas as nervuras pedem normais por vértice (com faces
-            # planas o relevo vira serrilhado)
-            from vtkmodules.vtkFiltersCore import vtkPolyDataNormals
-            nrm = vtkPolyDataNormals()
-            nrm.SetInputData(poly)
-            nrm.SetFeatureAngle(60.0)
-            nrm.ConsistencyOff()
-            nrm.AutoOrientNormalsOff()
-            nrm.Update()
-            ms.SetInputConnection(nrm.GetOutputPort())
+            # planas o relevo vira serrilhado): as mesmas, já no `poly`
             pr.SetInterpolationToPhong()
         self.ren.AddActor(solido)
         lote.solido, lote.linhas, lote.sujo = solido, None, False
@@ -1246,6 +1368,28 @@ class RendererVTK:
                     lote.solido.PickableOff()
                     if fantasmas:               # fantasma do Trimble: só um vulto, com a aresta também apagada
                         lote.linhas.GetProperty().SetOpacity(OPACIDADE_ARESTA_FANTASMA)
+
+    def _realfar_transparentes(self) -> None:
+        """VE.5: refaz só o canal alfa da cor por triângulo dos lotes transparentes, com a opacidade de agora de cada
+        elemento (`_alfa`): os mesmos bytes que `_montar` daria (round(alfa·255)), sem refazer as malhas. Lote sem a
+        cor por triângulo (não deveria haver): refaz tudo, como antes."""
+        from vtkmodules.util.numpy_support import vtk_to_numpy
+        for lote in (self.lote_transparente, self.lote_contexto):
+            if lote.solido is None or lote.celulas is None:
+                continue
+            poly = lote.solido.GetMapper().GetInput()
+            rgb = poly.GetCellData().GetScalars() if poly is not None else None
+            if rgb is None or rgb.GetNumberOfComponents() != 4:
+                self._montar_transparente()
+                return
+            prismas = list(lote.prismas.values())
+            if len(prismas) != len(lote.elementos):      # ids repetidos: a ordem da malha não é a do dicionário
+                self._montar_transparente()
+                return
+            alfa = np.array([self._alfa(p) for p in prismas], dtype=np.float64)
+            vtk_to_numpy(rgb)[:, 3] = np.round(alfa[lote.celulas] * 255).astype(np.uint8)
+            rgb.Modified()
+            poly.Modified()
 
     def _aplicar_estado(self, lote: Lote) -> None:
         if lote.solido is None:

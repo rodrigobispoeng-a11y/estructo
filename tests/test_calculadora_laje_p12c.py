@@ -9,7 +9,7 @@ import pytest
 
 from estructo.lajes import calculadora as cl
 
-pytestmark = pytest.mark.usefixtures("plastifica_face_ao_eixo")      # D-377: oráculos da regra anterior
+pytestmark = pytest.mark.usefixtures("linha_na_face_antes_d2304", "plastifica_face_ao_eixo")      # D-377: oráculos da regra anterior
 
 
 def test_oraculo_a_mao():
@@ -44,6 +44,7 @@ def test_tela_e_botao(qtbot):
     qtbot.addWidget(j)
     assert j.registro.implementado("calculadora.laje")
     j.registro.executar("calculadora.laje")
+    qtbot.waitUntil(lambda: j._calculadora_laje.resultado is not None, timeout=60000)  # JA.6: calcula logo após abrir
     c = j._calculadora_laje
     assert c.estado.estado == ATUALIZADO and c.tabela.rowCount() >= 2
     c.h.setValue(0.12)

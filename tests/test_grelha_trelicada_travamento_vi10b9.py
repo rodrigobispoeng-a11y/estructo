@@ -25,6 +25,8 @@ from tests.test_grelha_bordas_s5d5 import FILEIRAS, _barra_em, _trelicada
 from tests.test_grelha_pavimento import _de_tipo, _direcao, _gerar, _pontos
 from tests.test_grelha_trelicada_s5a import _linhas
 
+pytestmark = pytest.mark.usefixtures("viga_apoiada_rotula_antes_d2302", "ponta_equivalente_antes_d2303")   # D-2302/D-2303: oráculos da regra anterior
+
 
 def _com_faixa():
     proj, ed, cob, laje = _trelicada()

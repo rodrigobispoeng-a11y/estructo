@@ -30,7 +30,8 @@ class BlocoRelacao:
 def documentos_da_folha(edificio, folha_id: str) -> list:
     """Os documentos com vista na folha, cada um uma vez, na ordem da primeira vista."""
     from estructo.desenho.folha import vistas_da_folha, vistas_impressas
-    docs = {d.id: d for d in edificio.documentos}
+    from estructo.desenho import folha as fl
+    docs = fl.documentos_por_id(edificio)
     saida, vistos = [], set()
     folha = next((f for f in edificio.folhas if f.id == folha_id), None)
     # 25/11/2026: a vista inteira do lado de fora do papel não sai na emissão e não entra na relação do aço
@@ -50,7 +51,7 @@ def relacao(edificio, folha_id: str, criterios=None) -> list[BlocoRelacao]:
     saida = []
     for doc in documentos_da_folha(edificio, folha_id):
         m = _multiplicador(doc)
-        linhas = rf.tabela(doc, doc.nome)
+        linhas = _do_documento("tabela", doc, lambda doc=doc: rf.tabela(doc, doc.nome))
         if m > 1:
             # P.7n, prancha 005: «B40=B41   (X2)», a quantidade dos dois elementos e o total por ela
             linhas = [replace(x, quantidade=x.quantidade * m, comprimento_total_cm=x.comprimento_total_cm * m)
@@ -73,14 +74,36 @@ def resumo(edificio, folha_id: str, criterios=None) -> fe.Resumo | None:
     c = criterios or CriteriosPranchas()
     posicoes = []
     for doc in documentos_da_folha(edificio, folha_id):
-        m = _multiplicador(doc)
-        for k, (_, f) in enumerate(rf._ferros(doc)):
-            posicoes.append(fe.Posicao(elemento=f"{doc.id}#{k}", marca=1, aco=f.aco, bitola_mm=float(f.bitola),
-                                       quantidade=fdz.quantidade_total(f) * m, comprimento_cm=rf._comprimento_cm(f)))
-        posicoes += rf._declaradas(doc, doc.id, m)         # T.8: desenho de reserva do TQS, aço da tabela do DXF
+        posicoes += _do_documento("posicoes", doc, lambda doc=doc: _posicoes(doc))
     if not posicoes:
         return None
     return fe.resumo_aco(posicoes, c.acrescimo_peso / 100.0)
+
+
+def _posicoes(doc) -> list:
+    """As posições do resumo do aço de um documento (a quantidade vezes o multiplicador, P.7n)."""
+    m = _multiplicador(doc)
+    saida = []
+    for k, (_, f) in enumerate(rf._ferros(doc)):
+        saida.append(fe.Posicao(elemento=f"{doc.id}#{k}", marca=1, aco=f.aco, bitola_mm=float(f.bitola),
+                                quantidade=fdz.quantidade_total(f) * m, comprimento_cm=rf._comprimento_cm(f)))
+    saida += rf._declaradas(doc, doc.id, m)         # T.8: desenho de reserva do TQS, aço da tabela do DXF
+    return saida
+
+
+def _do_documento(tipo: str, doc, conta):
+    """GD.8 (14/12/2026): `conta()` do documento uma vez na `folha.memoria` (a montagem das folhas refaz a relação a
+    cada vista posta, ~430 vezes na OBRA-3, e a parte de cada documento não muda enquanto só as vistas mudam). Quem
+    usa não muda a lista devolvida."""
+    from estructo.desenho import folha as fl
+    m = fl._guardado_do_modelo()
+    if m is None:
+        return conta()
+    chave = (tipo, id(doc))
+    g = m.get(chave)
+    if g is None or g[0] is not doc or g[1] is not doc.objetos:
+        g = m[chave] = (doc, doc.objetos, conta())
+    return g[2]
 
 
 def largura_mm() -> float:
@@ -142,7 +165,7 @@ def _abaixo_dos_detalhes(edificio, folha, x0: float, x1: float, criterios=None) 
     cruzam a faixa x0–x1 (os típicos e as notas não contam); sem nenhum, o topo da moldura."""
     from estructo.desenho import folha as fl
     p = fl.papel_da_folha(folha, criterios)
-    docs = {d.id: d for d in edificio.documentos}
+    docs = fl.documentos_por_id(edificio)
     y = p.moldura[3]
     for v in fl.vistas_da_folha(edificio, folha.id):
         doc = docs.get(v.documento_id)
@@ -156,6 +179,15 @@ def _abaixo_dos_detalhes(edificio, folha, x0: float, x1: float, criterios=None) 
 
 def desenho(edificio, folha, criterios=None) -> rf.DesenhoTabela | None:
     """A relação e o resumo em mm de papel, no alto da área útil à esquerda das notas. None sem ferro."""
+    from estructo.desenho import folha as fl
+    with fl.memoria():          # E1 (11/12/2026): a caixa de cada documento uma vez (`folha.memoria`)
+        # GD.12 (14/12/2026): o desenho inteiro uma vez por operação (a tela pedia três vezes por comando); quem
+        # recebe só lê
+        return fl._da_folha("relacao_desenho", edificio, folha, criterios,
+                            lambda: _desenho(edificio, folha, criterios))
+
+
+def _desenho(edificio, folha, criterios=None) -> rf.DesenhoTabela | None:
     c = criterios
     blocos, r = relacao(edificio, folha.id, c), resumo(edificio, folha.id, c)
     cabos = linhas_protensao(edificio, folha.id)
@@ -296,7 +328,7 @@ def _lugar_entre_os_objetos(edificio, folha, p, c, largura: float, altura: float
     if nx < lw or ny < lh:
         return None
     ocupado = np.zeros((ny, nx), dtype=np.int32)
-    docs = {d.id: d for d in edificio.documentos}
+    docs = fl.documentos_por_id(edificio)
     caixas = [b for v in fl.vistas_da_folha(edificio, folha.id) if v.documento_id in docs
               for b in caixas_dos_objetos(v, docs[v.documento_id])] + [o for o in outros if o is not None]
     for b in caixas:

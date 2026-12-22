@@ -203,3 +203,34 @@ def test_vi_viga_com_mesa_so_da_macica_d1415():
         assert x.forma == "Retangular"
         assert x.iy == pytest.approx(v.b * v.h ** 3 / 12, rel=1e-9) or x.iz == pytest.approx(v.b * v.h ** 3 / 12,
                                                                                                rel=1e-9)
+
+
+def _base_nasce_laje(mais_perto: bool):
+    from estructo.analitico import cargas, transferencia
+    from estructo.modelo import Criterio
+    from estructo.modelo import elementos as el
+    proj, ed, piso, cob, p3 = _caso()
+    ed.modelo_estrutural = "VI"
+    proj.criterios.append(Criterio("grelha_espacamento_macica", 0.5, "edifício", ed.id))
+    proj.criterios.append(Criterio("portico_vi_nasce_laje_no_mais_perto", 1.0 if mais_perto else 0.0, "edifício",
+                                   ed.id))
+    p3.x, p3.y = 3.22, 3.20
+    cob.vigas[0].pontos = [(3.22, 3.20), (6.0, 3.0)]
+    el.sincronizar_lances(ed, p3)
+    s = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
+    t = transferencia.transferir_edificio(proj, ed, s, isolar=False).portico
+    assert t.erros == []
+    elos = [b for b in t.barras if b.tipo == "elo_rigido" and b.origem[0].motivo == "vi_base_nasce_laje"]
+    base = _no_em(t, 3.22, 3.20, 3.0)
+    return sorted((round(t.no(n).x, 6), round(t.no(n).y, 6)) for b in elos for n in (b.no_i, b.no_j) if n != base)
+
+
+def test_d2407_pe_sem_malha_na_secao_vai_so_ao_no_de_laje_mais_perto():
+    """D-2407 (VI.11d2d; FOR0006MSE.GRE + FOR0006MSEE2p01.RSX da Cobertura do EST-OP-TRANS-5, TQS V26): o P18 20 × 20
+    do Ático em (11; 11), sem linha da malha pela seção, tem no superelemento UM RIGID só (5766, 0,2121 m) ao nó de laje
+    mais perto (746, em (10,85; 10,85)); o N do pé no pórtico (4,157 tf) é o Fz dele. A D-1411 ligava os nós do anel
+    até 5 cm além do mais perto. Caso: malha de 0,5 m, P3 20 × 20 em (3,22; 3,20) (seção 3,12–3,32 × 3,10–3,30, sem
+    linha); à mão, nós a √(0,22² + 0,20²) = 0,297 m (3; 3), √(0,28² + 0,20²) = 0,344 m (3,5; 3) e 0,372 m (3; 3,5)."""
+    assert _base_nasce_laje(True) == [(3.0, 3.0)]
+    # com o critério desligado, o anel da D-1411 (0,297 + 0,05 = 0,347 ≥ 0,344)
+    assert _base_nasce_laje(False) == [(3.0, 3.0), (3.5, 3.0)]

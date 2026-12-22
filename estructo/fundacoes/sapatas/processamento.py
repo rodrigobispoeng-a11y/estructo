@@ -140,23 +140,46 @@ def modelo_contato(projeto, edificio, sapata=None) -> str:
                              elemento=getattr(sapata, "id", None)).valor)
 
 
+def flexao_tqs(projeto, edificio, sapata=None) -> tuple[bool, bool]:
+    """D-2366: (critério `sapatas_s1_recua_colar`, critério `sapatas_flexao_pressao_bruta`) da sapata."""
+    from estructo.criterios import valor_efetivo
+    crit = getattr(projeto, "criterios", ()) or ()
+
+    def v(chave):
+        return bool(valor_efetivo(chave, crit, edificio.norma, edificio=edificio.id,
+                                  elemento=getattr(sapata, "id", None)).valor)
+    return v("sapatas_s1_recua_colar"), v("sapatas_flexao_pressao_bruta")
+
+
+def escolhas_tqs(projeto, edificio, sapata=None) -> tuple[bool, bool, bool, bool]:
+    """`flexao_tqs` (D-2366), o critério `fundacoes_materiais_kgf_tqs` (D-2430) e o `sapatas_ceb70_so_calculo`
+    (D-2439): o `flexao_tqs` do cálculo."""
+    from estructo.criterios import valor_efetivo
+    crit = getattr(projeto, "criterios", ()) or ()
+
+    def v(chave):
+        return bool(valor_efetivo(chave, crit, edificio.norma, edificio=edificio.id,
+                                  elemento=getattr(sapata, "id", None)).valor)
+    return (*flexao_tqs(projeto, edificio, sapata), v("fundacoes_materiais_kgf_tqs"), v("sapatas_ceb70_so_calculo"))
+
+
 def combinacoes_das_sapatas(edificio, snap, resultados, combs, segunda_ordem: dict | None = None, vtn=None,
-                            avisos: list | None = None) -> dict[str, list]:
+                            avisos: list | None = None, enrijecido=None, projeto=None) -> dict[str, list]:
     """{id da sapata: [CombinacaoSapata]} com as reações das bases dos pilares que nascem em cada sapata, nas
     combinações ELU e característica (as que o motor verifica). `segunda_ordem`: o mapa da 2ª ordem global (S.11e4,
     D-374), as de ELU com γz ou P-Δ; `resultados` com os casos do P-Δ. `vtn` (S.11e3g2, D-1054): (snapshot, resultados)
-    do VTN, cujas combinações entram também, marcadas «(VTN)», para a envoltória como o TQS."""
+    do VTN, cujas combinações entram também, marcadas «(VTN)», para a envoltória como o TQS. `enrijecido` (D-2022):
+    (snapshot, resultados) do pórtico com a transição enrijecida, que entra marcado «(transição enrijecida)» e, com o
+    critério `fundacoes_envoltoria_elastico_com_transicao` desligado (`projeto` dá os critérios), tira do elástico as
+    combinações que ele monta (`pilares_do_modelo.acoes_das_fundacoes`)."""
+    from types import SimpleNamespace
+
     from estructo.analitico import combinacoes as cm
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.fundacoes.sapatas import cargas as sc
     uteis = [c for c in combs if c.finalidade in sc.NATUREZA]
-    acoes = cm.acoes_na_fundacao(snap, resultados, uteis, segunda_ordem)
-    if vtn is not None:
-        cv, mv, fora = pm.combinacoes_do_vtn(vtn, uteis, segunda_ordem)
-        acoes.update(cm.acoes_na_fundacao(vtn[0], vtn[1], cv, mv))
-        uteis = uteis + cv
-        if fora and avisos is not None:
-            avisos.append(f"VTN (D-1054): {len(fora)} combinação(ões) com P-Δ só no pórtico principal, como o TQS")
+    extras = SimpleNamespace(vtn=vtn, enrijecido=enrijecido if projeto is not None else None)
+    uteis, acoes = pm.acoes_das_fundacoes(projeto, edificio, extras, snap, resultados, uteis, segunda_ordem, avisos)
     tipos = {**cm.TIPO_DO_CASO, **{c.id: getattr(c, "tipo", None) for c in snap.casos if getattr(c, "tipo", None)}}
     saida = {}
     for pav in edificio.pavimentos:
@@ -279,7 +302,9 @@ def bitola_do_arranque(pilares, ids) -> float | None:
         if escolha is None:
             return None
         arr = escolha.arranjo
-        phi = max(float(arr.bitola_mm), float(arr.bitola_canto_mm or 0.0))
+        # o arranjo circular (U.10b2l) não tem barras de canto (OBRA-9, 11/12/2026: o pilar circular sobre sapata
+        # parava as sapatas da obra inteira)
+        phi = max(float(arr.bitola_mm), float(getattr(arr, "bitola_canto_mm", None) or 0.0))
         maior = phi if maior is None else max(maior, phi)
     return maior
 
@@ -295,14 +320,14 @@ def _iniciar_processo(projeto) -> None:
 
 
 def _sapata_no_processo(edificio_id, pavimento_id, sapata_id, combinacoes, gc, gr, bitolas, modelo_contato=None,
-                        phi_pilar_mm=None):
+                        phi_pilar_mm=None, flexao_tqs=(False, False)):
     """PG.4: uma sapata isolada num processo de trabalho, a mesma chamada do serial."""
     from estructo.fundacoes.sapatas import calculo as sk
     edificio = next(e for e in _PROJETO_DO_PROCESSO.edificios if e.id == edificio_id)
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     s = next(x for x in pav.sapatas if x.id == sapata_id)
     return sk.calcular_sapata(edificio, pavimento_id, s, combinacoes, gc, gr, pelo_motor=True, bitolas=bitolas,
-                              modelo_contato=modelo_contato, phi_pilar_mm=phi_pilar_mm)
+                              modelo_contato=modelo_contato, phi_pilar_mm=phi_pilar_mm, flexao_tqs=flexao_tqs)
 
 
 def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1) -> ProcessamentoSapatas:
@@ -317,10 +342,13 @@ def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1)
     portico = portico if portico is not None else pm.portico_resolvido(projeto, edificio, "sapatas")
     snap, resultados, combs, avisos = portico
     avisos = list(avisos)
+    from estructo.analitico import sobrecarga_reduzida as sr
+    combs = sr.combinacoes_de_pilares(snap, combs)          # D-2079: a variável reduzida, como o ELU2 do TQS
     mapa, resultados, av = pm.segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs)   # S.11e4, D-374
     avisos += av
     por_sapata = combinacoes_das_sapatas(edificio, snap, resultados, combs, mapa,
-                                         vtn=getattr(portico, "vtn", None), avisos=avisos)
+                                         vtn=getattr(portico, "vtn", None), avisos=avisos,
+                                         enrijecido=getattr(portico, "enrijecido", None), projeto=projeto)   # D-2022
     from estructo.desenho import ferros
     from estructo.fundacoes.sapatas import motor_alavanca as ma
     from estructo.fundacoes.sapatas.sapatacalc import rules
@@ -340,14 +368,15 @@ def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1)
             if item.combinacoes:
                 gc, gr = gamas(projeto, edificio, s)
                 mc = modelo_contato(projeto, edificio, s)
+                ft = escolhas_tqs(projeto, edificio, s)
                 phi_p = bitola_do_arranque(pilares, s.pilares if isinstance(s.pilares, list) else [])
                 if processos > 1:
                     tarefas.append((item, (edificio.id, pav.id, s.id, item.combinacoes, gc, gr, disponiveis, mc,
-                                            phi_p)))
+                                            phi_p, ft)))
                 else:
                     item.resultado = sk.calcular_sapata(edificio, pav.id, s, item.combinacoes, gc, gr,
                                                         pelo_motor=True, bitolas=disponiveis, modelo_contato=mc,
-                                                        phi_pilar_mm=phi_p)
+                                                        phi_pilar_mm=phi_p, flexao_tqs=ft)
             else:
                 avisos.append(f"{s.nome}: nenhum pilar com base nesta sapata no pórtico")
             sapatas[s.id] = item
@@ -385,11 +414,11 @@ def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1)
 
 def _sapata_serial(edificio, args):
     from estructo.fundacoes.sapatas import calculo as sk
-    _eid, pav_id, sid, combs, gc, gr, bitolas, mc, phi_p = args
+    _eid, pav_id, sid, combs, gc, gr, bitolas, mc, phi_p, ft = args
     pav = next(p for p in edificio.pavimentos if p.id == pav_id)
     s = next(x for x in pav.sapatas if x.id == sid)
     return sk.calcular_sapata(edificio, pav_id, s, combs, gc, gr, pelo_motor=True, bitolas=bitolas, modelo_contato=mc,
-                              phi_pilar_mm=phi_p)
+                              phi_pilar_mm=phi_p, flexao_tqs=ft)
 
 
 def _em_paralelo(projeto, tarefas, processos: int) -> None:

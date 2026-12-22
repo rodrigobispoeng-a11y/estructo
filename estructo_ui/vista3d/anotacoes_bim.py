@@ -46,6 +46,7 @@ class CamadaAnotacoesBIM:
         self.escolha: tuple | None = None       # ("tag" | "cota", índice) escolhido (azul, com grips; 05/12/2026)
         self.caixas: list = []                  # retângulo (px) do texto de cada tag, para o clique
         self.oculta = False                     # captura para a prancha: as anotações saem vetoriais, fora da imagem
+        self.previa: an.Chamada3D | None = None  # 20/12/2026: a tag sendo inserida, com o texto preso ao cursor
         self._atores: list = []
         self._observador = renderer.ren.AddObserver("StartEvent", lambda *_: self.atualizar())
 
@@ -113,6 +114,14 @@ class CamadaAnotacoesBIM:
             (el if escolhida else linhas).extend(polis)
             p, _w = fr.tracos_do_texto(texto, self._h)
             (et if escolhida else letras).extend(an.girar_tracos(p, origem, ang))
+        if self.previa is not None and self.previa.posicao is not None:
+            # 20/12/2026 (Eng. Rodrigo): depois do clique na peça, a linha e o texto como vão ficar, presos ao cursor
+            tela = self.renderer.ponto_na_tela
+            w = fr.largura_do_texto(self.previa.texto, self._h)
+            d = an.chamada_na_tela(tela(self.previa.ancora), tela(self.previa.posicao), w, self._h)
+            el.append(list(d.linha))
+            p, _w = fr.tracos_do_texto(self.previa.texto, self._h)
+            et.extend(an.girar_tracos(p, d.texto_origem, 0.0))
         m = LADO_GRIP_PX / 2
         for _nome, (x, y) in self.grips():
             el.append([(x - m, y - m), (x + m, y - m), (x + m, y + m), (x - m, y + m), (x - m, y - m)])
@@ -158,7 +167,7 @@ class CamadaAnotacoesBIM:
 
     def atualizar(self) -> None:
         self._limpar()
-        if self.oculta or (not self.chamadas and not self.cotas):
+        if self.oculta or (not self.chamadas and not self.cotas and self.previa is None):
             return
         linhas, letras, el, et = self.tracos()
         for tracos, cor, largura in ((linhas, COR_LINHA, LARGURA_LINHA), (letras, COR_TEXTO, LARGURA_TEXTO),

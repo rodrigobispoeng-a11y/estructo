@@ -107,6 +107,28 @@ def tarjar_nao_detalhada(doc: dd.DocumentoDesenho, caixa: tuple | None = None, l
                       angulo=ANGULO_IMPOSSIVEL, caixa=caixa, limite=limite)
 
 
+# --- tarja «CABOS NÃO GERADOS» (pedido do Eng. Rodrigo, 11/12/2026) -----------------------------------------------
+# Novo fluxo (thread «Reorganizar o fluxo global e detalhamento»): o processamento global arma a passiva das vigas
+# protendidas e os cabos saem no «Gerar detalhamento» ou no botão «Gerar elevação e detalhamento dos cabos» do
+# editor. Enquanto isso, o detalhe da viga só com a passiva leva a mesma faixa vermelha a 45° com este texto; ao gerar
+# os cabos ele é refeito sem ela.
+N_TARJA_SEM_CABOS = 197                 # 220–252 ocupados no detalhe da viga protendida (cabos 230–248)
+NOME_NIVEL_SEM_CABOS = "Tarja CABOS NÃO GERADOS"
+TEXTO_SEM_CABOS = "CABOS NÃO GERADOS"
+
+
+def sem_cabos(doc: dd.DocumentoDesenho) -> bool:
+    return doc.nivel(N_TARJA_SEM_CABOS) is not None
+
+
+def tarjar_sem_cabos(doc: dd.DocumentoDesenho, caixa: tuple | None = None) -> bool:
+    """A tarja «CABOS NÃO GERADOS» a 45°, como a `tarjar_impossivel`, uma vez só. Devolve se pôs."""
+    if sem_cabos(doc):
+        return False
+    return _por_tarja(doc, N_TARJA_SEM_CABOS, NOME_NIVEL_SEM_CABOS, TEXTO_SEM_CABOS, angulo=ANGULO_IMPOSSIVEL,
+                      caixa=caixa)
+
+
 def _por_tarja(doc: dd.DocumentoDesenho, numero: int, nome_nivel: str, texto: str, angulo: float | None = None,
                caixa: tuple | None = None, limite: tuple | None = None) -> bool:
     """A faixa vermelha com o texto, no nível `numero` (a geometria da figura do BE13): na diagonal da caixa do

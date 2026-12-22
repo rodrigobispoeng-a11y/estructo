@@ -17,8 +17,10 @@ from __future__ import annotations
 
 import copy
 import math
+import time
 from collections import Counter
-from dataclasses import dataclass, field, fields
+from operator import attrgetter
+from dataclasses import dataclass, field, fields, is_dataclass
 from dataclasses import replace as dataclasses_replace
 from typing import Any, Callable, Iterable
 
@@ -52,6 +54,7 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "CargaCobertura": "cargas_cobertura",   # D-464: retângulos de carga de cobertura
           "ImpactoPilar": "impactos_pilar",       # D-465: impacto de veículo no pilar
           "CargaReservatorio": "cargas_reservatorio",   # D-470: caixas d'água circulares
+          "CargaEmpuxo": "cargas_empuxo",               # EMP.1 (D-2274): empuxo numa face, como o TQS
           "DocumentoDesenho": "documentos",   # P.7a (D-262): documentos do detalhamento no projeto
           "VistaFolha": "vistas_folha",       # P.7a: vistas dos documentos nas folhas
           "GrupoTitulosPlanta": "grupos_titulos",   # G.18: títulos replicados em todas as plantas
@@ -108,6 +111,16 @@ class Diferenca:
         return [f.name for f in fields(entrada.antes) if f.name != "revisao"     # contagem, não conteúdo (H.4)
                 and getattr(entrada.antes, f.name) != getattr(entrada.depois, f.name)]
 
+    @property
+    def sem_mudanca(self) -> bool:
+        """Só alterações em que nenhum campo muda (fora a `revisao`): o grip solto no mesmo ponto, mover de 0. Executar
+        não muda nada e custaria validar e refazer as vistas (11/12/2026, modelador sem travar)."""
+        if self.criados or self.apagados or not self.alterados:
+            return False
+        return all(type(e.antes) is type(e.depois) and is_dataclass(e.antes) and all(
+            getattr(e.antes, f.name) == getattr(e.depois, f.name) for f in fields(e.antes) if f.name != "revisao")
+            for e in self.alterados)
+
     def inversa(self) -> "Diferenca":
         return Diferenca(f"Desfazer {self.descricao}".strip(), self.edificio_id, criados=self.apagados,
                          alterados=tuple(Entrada(e.id, e.tipo, e.pavimento_id, antes=e.depois, depois=e.antes)
@@ -125,30 +138,90 @@ def _lista(edificio, tipo: str, pavimento_id: str) -> list:
     return getattr(pav, LISTAS[tipo])
 
 
+# IU.F106 (15/12/2026, metas de desempenho do modelador): o lugar onde cada id foi achado por último, conferido a cada
+# uso (o item daquele lugar ainda tem o id). Os ids são únicos no edifício (uuid; conferido nas obras reais), então o
+# lugar conferido é o mesmo que a busca inteira acharia; se não confere (índices mudaram), a busca inteira de sempre.
+# Um apagar viga do OBRA-7 chamava ~45 buscas, cada uma passando pelos ~500 documentos antes das plantas (12 ms).
+# {(id(edificio), ident): (edificio, tipo, índice do pavimento ou -1, índice na lista)}
+_LUGARES: dict = {}
+_MAXIMO_LUGARES = 100_000
+
+
+def _no_lugar_guardado(edificio, ident: str):
+    lugar = _LUGARES.get((id(edificio), ident))
+    if lugar is None or lugar[0] is not edificio:
+        return None
+    _, tipo, k, i = lugar
+    from estructo.modelo.documentos_sob_demanda import ListaDocumentos, id_do_item
+    if k < 0:
+        lista = getattr(edificio, LISTAS[tipo])
+        if i >= len(lista):
+            return None
+        if isinstance(lista, ListaDocumentos):          # sem montar: o item cru daquele lugar
+            if id_do_item(list.__getitem__(lista, i)) != ident:
+                return None
+            return tipo, "", i, lista[i]
+        x = lista[i]
+        return (tipo, "", i, x) if x.id == ident else None
+    pavimentos = edificio.pavimentos
+    if k >= len(pavimentos):
+        return None
+    pav = pavimentos[k]
+    lista = getattr(pav, LISTAS[tipo])
+    if i >= len(lista):
+        return None
+    x = lista[i]
+    return (tipo, pav.id, i, x) if x.id == ident else None
+
+
+def _guardar_lugar(edificio, ident: str, tipo: str, k: int, i: int) -> None:
+    if len(_LUGARES) >= _MAXIMO_LUGARES:
+        _LUGARES.clear()
+    _LUGARES[(id(edificio), ident)] = (edificio, tipo, k, i)
+
+
 def localizar(edificio, ident: str) -> tuple[str, str, int, Any]:
     """(tipo, pavimento_id, índice, objeto) do elemento com o ID dado."""
+    achado = _no_lugar_guardado(edificio, ident)
+    if achado is not None:
+        return achado
+    from estructo.modelo.documentos_sob_demanda import ListaDocumentos, id_do_item, itens_crus
     for tipo in DO_EDIFICIO:
-        for i, x in enumerate(getattr(edificio, LISTAS[tipo])):
+        lista = getattr(edificio, LISTAS[tipo])
+        if isinstance(lista, ListaDocumentos):          # M10 (D-1950): procura pelo id sem montar os documentos
+            for i, x in enumerate(itens_crus(lista)):
+                if id_do_item(x) == ident:
+                    _guardar_lugar(edificio, ident, tipo, -1, i)
+                    return tipo, "", i, lista[i]
+            continue
+        for i, x in enumerate(lista):
             if x.id == ident:
+                _guardar_lugar(edificio, ident, tipo, -1, i)
                 return tipo, "", i, x
-    for pav in edificio.pavimentos:
+    for k, pav in enumerate(edificio.pavimentos):
         for tipo, nome in LISTAS.items():
             if tipo in DO_EDIFICIO:
                 continue
             for i, x in enumerate(getattr(pav, nome)):
                 if x.id == ident:
+                    _guardar_lugar(edificio, ident, tipo, k, i)
                     return tipo, pav.id, i, x
     raise ComandoRecusado(f"elemento {ident} não existe")
 
 
 def _copiar_campos(destino: Any, origem: Any) -> None:
+    copia = el.copia_do_campo            # IU.F149: os dados do TQS pelo pickle
     for f in fields(origem):
-        setattr(destino, f.name, copy.deepcopy(getattr(origem, f.name)))
+        setattr(destino, f.name, copia(f.name, getattr(origem, f.name)))
 
 
 def aplicar(edificio, dif: Diferenca) -> None:
     """Aplica a diferença: apaga (do maior índice para o menor), altera e cria (do menor para o
     maior), para que os índices guardados valham na ida e na volta."""
+    from estructo.desenho.folha import esquecer
+    # E1 (11/12/2026): o que uma `folha.memoria()` aberta guardou não vale mais (GD.8: o que só depende dos elementos
+    # e documentos continua valendo numa diferença só de vistas)
+    esquecer({e.tipo for e in (*dif.apagados, *dif.alterados, *dif.criados)})
     for e in sorted(dif.apagados, key=lambda x: (x.tipo, x.pavimento_id, x.indice), reverse=True):
         lista = _lista(edificio, e.tipo, e.pavimento_id)
         k = next(k for k, x in enumerate(lista) if x.id == e.id)
@@ -611,7 +684,7 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
     elif isinstance(obj, el.Abertura):
         obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta, el.Eixo, el.Escada, Muro, CortinaEstacas, el.CargaPontual,
-                          el.CargaCobertura, el.CargaReservatorio, Parede, el.AlinhamentoAlvenaria)):
+                          el.CargaCobertura, el.CargaReservatorio, el.CargaEmpuxo, Parede, el.AlinhamentoAlvenaria)):
         # 07/12/2026: parede de piscina e alinhamento de alvenaria também andam (Mover, Copiar)
         obj.pontos = [(x + dx, y + dy) for x, y in obj.pontos]
     elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas, el.Sapata)):   # N.3, Q.2b, P.6i1: só a origem anda
@@ -654,7 +727,8 @@ def painel_vazio(edificio, pav_id: str, ponto, ignorar: Iterable[str] = ()):
     if pav is None:
         return None
     ignorar = set(ignorar)
-    eixos = [list(v.pontos) for v in pav.vigas] + [list(b.pontos) for b in pav.bordos]
+    from estructo.modelo.contorno_lajes import eixos_dos_paineis, secoes_dos_pilares
+    eixos = eixos_dos_paineis(pav.vigas, pav.bordos, secoes_dos_pilares(edificio, pav_id))   # FA.1: apoio na face
     painel = next((q for q in paineis(eixos) if pg.ponto_no_poligono(tuple(ponto), list(q)) == pg.DENTRO), None)
     if painel is None:
         return None
@@ -835,7 +909,63 @@ def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
         alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
     alterados += en.entradas_mover(edificio, cubetas, dx, dy, fora=[e.id for e in alterados])
     alterados += ci.entradas_mover(edificio, internas, dx, dy, fora=[e.id for e in alterados])
+    alterados = _soltar_sapatas_dos_pilares(edificio, alterados)
     return Diferenca(f"Mover {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
+
+
+def _soltar_sapatas_dos_pilares(edificio, alterados: list) -> list:
+    """16/12/2026 (Eng. Rodrigo: «mover uma sapata ainda causa um bug na geometria da sapata»; no cartão do mesmo dia,
+    «Mover e soltar do pilar»): a sapata movida sem o pilar que nasce nela (ou o pilar movido sem a sapata) pode ficar
+    excêntrica enquanto a base cobre a seção dele; se o pilar sai da base, a sapata se solta dele (sai de `pilares`) e
+    guarda a plataforma que tinha (`plataforma_solta`), para continuar chanfrada com a mesma forma. A Central avisa a
+    sapata sem pilar (`sapatas.validar_sapata`). A sapata de obra antiga que já não cobria fica como estava."""
+    from estructo.modelo import sapatas as sp
+    pilares = {e.id: e.depois for e in alterados if isinstance(e.depois, el.Pilar)}
+    sapatas = {e.id: k for k, e in enumerate(alterados) if isinstance(e.depois, el.Sapata)}
+    extras = []
+    if pilares:
+        for pav in edificio.pavimentos:
+            for s in getattr(pav, "sapatas", []):
+                if s.id not in sapatas and any(i in pilares for i in s.pilares):
+                    extras.append(Entrada(s.id, "Sapata", pav.id, antes=copy.deepcopy(s), depois=copy.deepcopy(s)))
+    saida = list(alterados)
+    for entrada in [saida[k] for k in sapatas.values()] + extras:
+        antes, depois = entrada.antes, entrada.depois
+        if not depois.pilares and getattr(depois, "plataforma_solta", None) is not None:
+            _reatar_sapata(edificio, entrada.pavimento_id, depois, pilares)
+            continue
+        ja_fora = set(sp.nao_cobre_os_pilares(edificio, entrada.pavimento_id, antes))
+        fora = {i for i in sp.nao_cobre_os_pilares(edificio, entrada.pavimento_id, depois, pilares) if i not in ja_fora}
+        if not fora:
+            continue
+        plat = sp.plataforma(edificio, entrada.pavimento_id, antes)
+        depois.pilares = [i for i in depois.pilares if i not in fora]
+        if not depois.pilares and plat is not None:
+            depois.plataforma_solta = tuple(float(c) for c in plat)
+        if entrada in extras:
+            saida.append(entrada)
+    return saida
+
+
+def _reatar_sapata(edificio, pav_id: str, sapata, pilares_movidos: dict) -> None:
+    """16/12/2026: a sapata solta (sem pilar, com `plataforma_solta`) levada de volta para debaixo de um pilar que nasce
+    na planta e não tem outra fundação volta a ser dele (isolada ou de divisa: um pilar só)."""
+    from estructo.modelo import sapatas as sp
+    if sapata.tipo not in ("Isolada", "Divisa"):
+        return
+    pav = next((p for p in edificio.pavimentos if p.id == pav_id), None)
+    if pav is None:
+        return
+    for pilar in edificio.pilares:
+        pilar = pilares_movidos.get(pilar.id, pilar)
+        if pilar.nasce_pavimento_id != pav_id or sp.fundacao_do_pilar(pav, pilar.id) is not None:
+            continue
+        teste = copy.copy(sapata)
+        teste.pilares = [pilar.id]
+        if not sp.nao_cobre_os_pilares(edificio, pav_id, teste, pilares_movidos):
+            sapata.pilares = [pilar.id]
+            sapata.plataforma_solta = None
+            return
 
 
 def lancar_pilar_inclinado(edificio, pilar, inicial_id: str, final_id: str, base, topo) -> Diferenca:
@@ -1639,6 +1769,11 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         obj.pontos = [ponto(p) for p in reversed(obj.pontos)]
         # a ordem inversa troca as pontas: o engaste segue a ponta física (revisor M1); também nas exceções (H.3)
         obj.engaste_inicio, obj.engaste_fim = obj.engaste_fim, obj.engaste_inicio
+        if getattr(obj, "articulacoes", None):     # AT.1 (D-2290): a articulação segue o apoio físico
+            from estructo.geometria import poligonos as _pg
+            total = _pg.comprimento(obj.pontos)
+            obj.articulacoes = [dict(a, s=round(total - float(a.get("s", 0.0)), 6),
+                                     lado="fim" if a.get("lado") == "inicio" else "inicio") for a in obj.articulacoes]
         for exc in obj.excecoes.values():
             if isinstance(exc, dict) and ({"engaste_inicio", "engaste_fim"} & set(exc)):
                 ini, fim = exc.pop("engaste_inicio", None), exc.pop("engaste_fim", None)
@@ -1659,7 +1794,7 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
     elif isinstance(obj, (el.Abertura,)):
         obj.contorno = [ponto(p) for p in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada, el.CargaPontual, el.CargaCobertura,
-                          el.CargaReservatorio, Parede, el.AlinhamentoAlvenaria)):     # K.9b1, D-470, 07/12/2026
+                          el.CargaReservatorio, el.CargaEmpuxo, Parede, el.AlinhamentoAlvenaria)):     # K.9b1, D-470, 07/12/2026
         obj.pontos = [ponto(p) for p in obj.pontos]
         if isinstance(obj, el.Escada) and obj.lado_viga in el.LADOS_VIGA_ESCADA:
             # K.10c: com pé → topo mantido, o espelho troca a esquerda e a direita (a viga do balanço vai junto)
@@ -1803,7 +1938,7 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
     elif isinstance(obj, el.Abertura):
         obj.contorno = [ponto(p) for p in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada, Muro, CortinaEstacas, el.CargaPontual,
-                          el.CargaCobertura, el.CargaReservatorio, Parede,
+                          el.CargaCobertura, el.CargaReservatorio, el.CargaEmpuxo, Parede,
                           el.AlinhamentoAlvenaria)):     # K.9b1, P.6c1, P.6h1, D-461, D-464, D-470, 07/12/2026
         obj.pontos = [ponto(p) for p in obj.pontos]
     elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas, el.Sapata)):   # N.3, Q.2b, P.6i1: a origem gira
@@ -2184,12 +2319,154 @@ def _erros(projeto, documentos: bool = True) -> Counter:
     """Erros contados pela chave estável (IDs, quando o problema tem; senão a mensagem). O caminho tem índices, que
     mudam ao apagar; a mensagem com o nome mudaria ao renomear (revisão de 10/11/2026, m1). `documentos`: ver
     `mexe_em_documento`."""
-    from estructo.modelo import ERRO, validar
-    erros = [p for p in validar(projeto, documentos)
-             if p.severidade == ERRO and not p.chave.startswith(ERROS_QUE_NAO_RECUSAM)]
+    from estructo.modelo import validar
+    marcas: list = []
+    problemas = validar(projeto, documentos, marcas_documentos=marcas)
+    return _contar_erros(problemas, marcas)
+
+
+def _contar_erros(problemas: list, marcas: list) -> Counter:
+    """A contagem de `_erros` a partir da lista de `validar` (e das marcas dos documentos)."""
+    from estructo.modelo import ERRO
+    erros = [p for p in problemas if p.severidade == ERRO and not p.chave.startswith(ERROS_QUE_NAO_RECUSAM)]
     contagem = Counter(p.chave or p.mensagem for p in erros)
     contagem.mensagens = {p.chave or p.mensagem: p.mensagem for p in erros}   # para o texto da recusa
+    contagem.problemas, contagem.marcas = problemas, marcas    # I4: a lista inteira, para a tela (`Historico.problemas`)
     return contagem
+
+
+def _validar_elemento(edificio, tipo: str, obj, base: str) -> list:
+    """Os problemas do próprio elemento (sem as relações com os outros), pela conferência que `modelo.validar` faz dele;
+    [] para os tipos sem conferência própria (ficam para a validação do projeto inteiro)."""
+    from estructo.modelo import elementos as el
+    if tipo == "Pilar":
+        return el.validar_pilar(edificio, obj, base)
+    funcao = {"Viga": el.validar_viga, "Laje": el.validar_laje, "Abertura": el.validar_abertura,
+              "DesenhoPlanta": el.validar_desenho, "CargaPontual": el.validar_carga_pontual}.get(tipo)
+    if funcao is None or (tipo == "CargaPontual" and not hasattr(type(obj), "__dataclass_fields__")):
+        return []
+    return funcao(obj, base)
+
+
+def _erros_dos_elementos(edificio, dif: "Diferenca") -> tuple[Counter, Counter]:
+    """MS.5d (12/12/2026, «como o TQS»): os erros dos elementos que o comando cria ou altera, antes (as cópias da
+    diferença) e depois (o modelo), contados como em `_erros`, mais o nome repetido de cada um na lista dele. É a
+    recusa do comando com `Historico.conferir_depois`: o que depende dos outros elementos (consistência da planta,
+    apoios, relações) aparece na validação que a tela faz logo depois e bloqueia o processamento."""
+    from estructo.modelo import ERRO
+
+    def contar(pares) -> Counter:
+        erros = []
+        for e, obj in pares:
+            base = f"{e.tipo}:{e.id}"
+            erros += [p for p in _validar_elemento(edificio, e.tipo, obj, base)
+                      if p.severidade == ERRO and not p.chave.startswith(ERROS_QUE_NAO_RECUSAM)]
+            mensagem = _nome_repetido(edificio, e, obj)
+            if mensagem:
+                erros.append(mensagem)
+        contagem = Counter((p.chave or p.mensagem) if not isinstance(p, str) else p for p in erros)
+        contagem.mensagens = {((p.chave or p.mensagem) if not isinstance(p, str) else p):
+                              (p.mensagem if not isinstance(p, str) else p) for p in erros}
+        return contagem
+    antes = contar((e, e.antes) for e in dif.alterados)
+    depois = contar([(e, e.objeto) for e in dif.criados]
+                    + [(e, localizar(edificio, e.id)[3]) for e in dif.alterados])
+    return antes, depois
+
+
+def _nome_repetido(edificio, e: "Entrada", obj) -> str | None:
+    """A mensagem do nome repetido do elemento na lista dele (pilares do edifício; vigas, lajes e aberturas da planta),
+    como `modelo.validar` acusa; None sem repetição ou para os outros tipos."""
+    nome = getattr(obj, "nome", None)
+    if not nome:
+        return None
+    if e.tipo == "Pilar":
+        lista, rotulo = edificio.pilares, "pilar"
+    else:
+        campo = {"Viga": "vigas", "Laje": "lajes", "Abertura": "aberturas"}.get(e.tipo)
+        pav = next((p for p in edificio.pavimentos if p.id == e.pavimento_id), None)
+        if campo is None or pav is None:
+            return None
+        lista, rotulo = getattr(pav, campo), e.tipo.lower()
+    if sum(1 for x in lista if x.nome == nome) > 1:
+        return f"nome de {rotulo} repetido ({nome})."
+    return None
+
+
+# I4 (11/12/2026, desempenho): validação mais lenta que isto vale guardar para o comando seguinte (o retrato do modelo
+# custa de 20 a 80 ms; no projeto pequeno, validar de novo sai mais barato que conferir o retrato)
+VALIDACAO_QUE_VALE_GUARDAR_S = 0.03
+
+
+def _retrato(projeto, documentos: bool = True) -> list:
+    """I4 (11/12/2026): o estado do projeto, para saber se ele mudou desde a última validação, sem copiar nada: os
+    valores de cada campo do projeto, dos edifícios, dos pavimentos e de cada objeto guardado nas listas deles (os
+    próprios objetos, com referência, para o endereço não ser reaproveitado), e uma cópia rasa de cada lista que é valor
+    de campo (pega o `append` na lista de um elemento). O campo `revisao` fica fora: `marcar_revisao` o troca a cada
+    comando e a validação dele só confere que é inteiro ≥ 0, o que `marcar_revisao` sempre grava.
+    Dois retratos iguais (`==`, que compara primeiro a identidade, em C) = mesmo modelo para a validação, desde que nada
+    tenha mudado por dentro de um objeto de terceiro nível sem passar pelo `Historico` nem pelo
+    `Projeto.registrar_alteracao` (regra do projeto: toda alteração do modelo passa pelos comandos de domínio).
+    `documentos=False`: sem os objetos de dentro de cada documento de desenho (82 mil no OBRA-7), para a validação
+    sem a conferência interna dos documentos, que não os lê."""
+    from estructo.desenho.documento import DocumentoDesenho
+    from estructo.modelo.assinaturas import assinatura
+    saida: list = []
+    rasos = () if documentos else (DocumentoDesenho,)
+    ponha = saida.append
+
+    # MS.5b (12/12/2026, modelador sem travar): o retrato de cada objeto é a assinatura dele (`assinaturas.assinatura`:
+    # a classe, os valores dos campos e a cópia rasa de cada lista e dicionário, o mesmo que o retrato guardava); dentro
+    # de `consistencia_planta.memorizado` a validação que vem depois reaproveita as assinaturas, sem refazê-las
+    def campos(obj, fundo: int) -> None:
+        marca = assinatura(obj)
+        ponha(marca)
+        if fundo and not isinstance(obj, rasos):
+            for v in marca[1]:
+                if type(v) is list:
+                    for item in v:
+                        if hasattr(type(item), "__dataclass_fields__"):
+                            campos(item, fundo - 1)
+    campos(projeto, 3)        # projeto → edifícios → pavimentos e listas do edifício → elementos
+    return saida
+
+
+def _retrato_em_passos(projeto, documentos: bool = True):
+    """M5 (12/12/2026, conferência adiada em fatias): o mesmo `_retrato`, em passos. Gerador: um `yield` depois de cada
+    objeto do 2º nível (pavimento, pilar, documento... e tudo o que fica abaixo dele) e a lista no fim
+    (`StopIteration.value`), igual à de `_retrato` com o modelo parado (mesma descida, na mesma ordem)."""
+    from estructo.desenho.documento import DocumentoDesenho
+    from estructo.modelo.assinaturas import assinatura
+    saida: list = []
+    rasos = () if documentos else (DocumentoDesenho,)
+    ponha = saida.append
+
+    def campos(obj, fundo: int) -> None:          # o mesmo de `_retrato`
+        marca = assinatura(obj)
+        ponha(marca)
+        if fundo and not isinstance(obj, rasos):
+            for v in marca[1]:
+                if type(v) is list:
+                    for item in v:
+                        if hasattr(type(item), "__dataclass_fields__"):
+                            campos(item, fundo - 1)
+
+    def filhos(marca) -> list:
+        return [item for v in marca[1] if type(v) is list for item in v
+                if hasattr(type(item), "__dataclass_fields__")]
+
+    marca = assinatura(projeto)                   # campos(projeto, 3), aberto nos dois primeiros níveis
+    ponha(marca)
+    if not isinstance(projeto, rasos):
+        for item in filhos(marca):
+            marca2 = assinatura(item)
+            ponha(marca2)
+            if isinstance(item, rasos):
+                continue
+            for neto in filhos(marca2):
+                campos(neto, 1)
+                yield
+    return saida
 
 
 def mexe_em_documento(dif: Diferenca) -> bool:
@@ -2206,7 +2483,20 @@ def _estado(edificio, ident: str):
         obj = localizar(edificio, ident)[3]
     except ComandoRecusado:
         return None
-    return {f.name: copy.deepcopy(getattr(obj, f.name)) for f in fields(obj) if f.name != "revisao"}
+    copia = el.copia_do_campo            # IU.F149: os dados do TQS pelo pickle
+    return {f.name: copia(f.name, getattr(obj, f.name)) for f in fields(obj) if f.name != "revisao"}
+
+
+def _estado_sem_copia(edificio, ident: str):
+    """IU.F149: o `_estado` de antes do comando, com os próprios valores dos campos, sem cópia. Vale pela mesma regra do
+    `_instantaneo` (o rollback): `aplicar` troca os valores com setattr e nunca muda um valor por dentro; o elemento
+    alterado recebe cópias novas em todos os campos e o apagado sai das listas, então os valores lidos aqui ficam como
+    estavam. Era metade das cópias do J.22 (a nervurada inteira e os dados do TQS de cada viga, a cada Delete)."""
+    try:
+        obj = localizar(edificio, ident)[3]
+    except ComandoRecusado:
+        return None
+    return {f.name: getattr(obj, f.name) for f in fields(obj) if f.name != "revisao"}
 
 
 def _ids_da(dif: Diferenca) -> list[str]:
@@ -2233,12 +2523,24 @@ class Historico:
         self._estados: dict[int, tuple[dict, dict]] = {}   # id(dif) → (estado antes, estado depois) por elemento
         self.invalidacoes: list = []          # H.4b: uma por comando confirmado, desfeito ou refeito
         self._simulando = False
+        # MS.5d (12/12/2026, Eng. Rodrigo: «como o TQS, em segundo plano»): com True, o comando do usuário confere só os
+        # elementos que ele cria ou altera (`_erros_dos_elementos`) e aparece na hora; a validação do projeto inteiro
+        # (consistência das plantas, relações) fica para a tela fazer logo depois (`validar_agora`), e o erro grave
+        # dela bloqueia o processamento, não a edição. O comando da IA (origem ≠ "usuario") continua com a recusa
+        # completa. O modelador liga; o domínio e os testes ficam como antes
+        self.conferir_depois = False
         self._mudancas = 0                    # J.22: toda mudança do modelo (executar, desfazer, refazer)
         # IU.F3 (04/12/2026): conta as mudanças que mexem em documento de desenho (executar, desfazer, refazer); a
         # janela guarda a conferência dos documentos enquanto este número não muda
         self.geracao_documentos = 0
         self._desfeito_em: dict[int, int] = {}   # id(dif) → `_mudancas` quando foi desfeita
         self._origens: dict[int, str] = {}       # M.2 (ADR-0008, 6): id(dif) → "usuario" ou "IA: <cliente>"
+        # I4 (11/12/2026): os erros do "depois" do último comando servem de "antes" do seguinte, se o modelo não mudou
+        # (`_erros_guardados`): (documentos, erros, retrato, revisão do projeto, `_mudancas`)
+        self._validacao: tuple | None = None
+        # MS.5 (11/12/2026, modelador sem travar): id(dif) → (validação do estado antes, do estado depois) das últimas
+        # ações, para o desfazer e o refazer em ordem acharem a lista pronta (conferida pelo retrato)
+        self._validacoes_da_acao: dict[int, tuple] = {}
 
     def origem(self, dif: Diferenca) -> str:
         """M.2: quem pediu a ação ("usuario" quando não foi informado)."""
@@ -2312,13 +2614,17 @@ class Historico:
         edificio = self._edificio(dif)
         for e in (*dif.alterados, *dif.apagados):      # diferença obsoleta: recusa antes de mexer
             localizar(edificio, e.id)
-        instantaneo = _instantaneo(edificio)
-        estado_antes = {i: _estado(edificio, i) for i in _ids_da(dif)}
+        instantaneo = _instantaneo(edificio, dif)
+        estado_antes = {i: _estado_sem_copia(edificio, i) for i in _ids_da(dif)}
         docs = mexe_em_documento(dif)
         if docs:
             self.geracao_documentos += 1
+        local = self.conferir_depois and origem == "usuario"
+        guardados = None if local else self._erros_guardados(docs)
+        guardado, self._validacao = self._validacao, None
         try:
-            antes = _erros(self.projeto, docs)
+            if not local:
+                antes = guardados if guardados is not None else _erros(self.projeto, docs)
             aplicar(edificio, dif)
             from estructo.desenho.cotagem_automatica import completar_diferenca as completar_cotas
             from estructo.modelo.titulos_planta import completar_diferenca
@@ -2326,21 +2632,41 @@ class Historico:
             completa = completar_cotas(edificio, completa)  # G.17c: cota automática editada trava; apagada fica lembrada
             for e in completa.alterados:                    # J.22: o estado de antes do que a propagação mexeu
                 if e.id not in estado_antes:
-                    estado_antes[e.id] = {f.name: copy.deepcopy(getattr(e.antes, f.name)) for f in fields(e.antes)
+                    # IU.F149: o «antes» da diferença é só lido (`aplicar` copia dele): os próprios valores
+                    estado_antes[e.id] = {f.name: getattr(e.antes, f.name) for f in fields(e.antes)
                                           if f.name != "revisao"}
             dif = completa
-            depois = _erros(self.projeto, docs)
+            t0 = time.perf_counter()
+            from estructo.modelo import consistencia_planta as cp
+            memo_consistencia: dict = {}
+            retrato = None
+            if local:
+                antes, depois = _erros_dos_elementos(edificio, dif)
+            else:
+                with cp.memorizado(memo_consistencia):   # a tela reaproveita nos marcadores (`consistencia_do_ultimo`)
+                    if guardados is not None:
+                        # MS.5b: a validação de antes valeu guardar (lenta): o retrato do «depois» sai antes dela, na
+                        # mesma rodada, e a validação acha as assinaturas prontas (o modelo não muda entre os dois)
+                        retrato = _retrato(self.projeto, docs)
+                    depois = _erros(self.projeto, docs)
+            if not local and retrato is None and time.perf_counter() - t0 > VALIDACAO_QUE_VALE_GUARDAR_S:
+                retrato = _retrato(self.projeto, docs)
             novos = sorted(depois.mensagens[k] for k in (depois - antes).elements())
         except Exception as erro:  # noqa: BLE001 (rollback de qualquer falha)
             _restaurar(edificio, instantaneo)
+            self._validacao = guardado     # I4: o modelo voltou; o retrato confere na próxima vez
             if isinstance(erro, ComandoRecusado):
                 raise
             raise ComandoRecusado(f"comando inválido ({type(erro).__name__}: {erro})") from erro
         if novos:
             _restaurar(edificio, instantaneo)
+            self._validacao = guardado
             raise ComandoRecusado("; ".join(novos), novos)
+        completa = dif
         dif = self._redistribuir_enchimentos(edificio, dif)
         dif = self._tags_vivas(edificio, dif)
+        if dif is not completa:          # I4: mexeram no modelo depois da validação: o "depois" não vale guardar
+            retrato = None
         self.desfazer_pilha.append(dif)
         self.chaves_desfazer.append(chave)
         self._mudancas += 1
@@ -2362,8 +2688,120 @@ class Historico:
         marcar_revisao(edificio, dif, self.projeto.registrar_alteracao())   # H.4
         self._estados[id(dif)] = (estado_antes, {i: _estado(edificio, i) for i in _ids_da(dif)})
         self._origens[id(dif)] = origem
+        if retrato is not None:
+            self._validacao = (docs, depois, retrato, self.projeto.revisao, self._mudancas)
+        if not self._simulando:
+            self._guardar_validacoes(dif, guardado if guardados is not None else None,
+                                     self._validacao if retrato is not None else None)
+        # 11/12/2026 (modelador sem travar): a consistência da planta feita na validação do «depois» vale para os
+        # marcadores da tela enquanto nada mais mudar (a tela confere `_mudancas`); antes ela era feita duas vezes
+        self.consistencia_do_ultimo = (self._mudancas, memo_consistencia) if dif is completa and not local else None
         self._invalidar(dif)
         return dif
+
+    VALIDACOES_DE_ACOES_GUARDADAS = 4
+
+    def _guardar_validacoes(self, dif: Diferenca, antes: tuple | None, depois: tuple | None) -> None:
+        guardadas = self._validacoes_da_acao
+        guardadas.pop(id(dif), None)
+        if antes is None and depois is None:
+            return
+        guardadas[id(dif)] = (antes, depois, dif)          # a própria diferença: o id não é reaproveitado
+        while len(guardadas) > self.VALIDACOES_DE_ACOES_GUARDADAS:
+            del guardadas[next(iter(guardadas))]
+
+    def _validacao_da_acao(self, dif: Diferenca, desfazendo: bool) -> None:
+        """MS.5: depois de desfazer (refazer) em ordem, a validação do estado antes (depois) da ação, guardada no
+        `executar`, vale de novo se o retrato do projeto é o mesmo: a tela e o próximo comando não validam de novo."""
+        par = self._validacoes_da_acao.get(id(dif))
+        alvo = None if par is None or par[2] is not dif else (par[0] if desfazendo else par[1])
+        if alvo is None:
+            return
+        docs, erros, retrato = alvo[0], alvo[1], alvo[2]
+        if _retrato(self.projeto, docs) == retrato:
+            self._validacao = (docs, erros, retrato, self.projeto.revisao, self._mudancas)
+
+    def memo_consistencia(self) -> dict:
+        """A consistência guardada pelo último `executar`, se o modelo não mudou depois; senão um memo vazio."""
+        guardado = getattr(self, "consistencia_do_ultimo", None)
+        if guardado is None or guardado[0] != self._mudancas:
+            return {}
+        return guardado[1]
+
+    def problemas(self, memo_documentos: dict | None = None) -> list | None:
+        """I4 (11/12/2026): a lista completa de `validar(projeto, True, memo_documentos)` do estado atual, tirada da
+        validação do último comando, se ela ainda vale (mesmas condições de `_erros_guardados`); senão None e quem
+        chama valida. Os problemas dos documentos entram no mesmo lugar (`modelo.com_documentos`). Para a tela não
+        validar o projeto de novo logo depois de cada comando."""
+        guardado = self._validacao
+        if guardado is None:
+            return None
+        docs, erros, retrato, revisao, mudancas = guardado
+        # M6 (12/12/2026): logo depois do `validar_agora`, na mesma chamada da tela, o retrato acabou de ser tirado e
+        # nada rodou no meio: vale sem tirar outro (uma vez só; 20 ms no OBRA-7 a cada conferência adiada)
+        recem, self._recem_validada = self._recem_validada, None
+        if revisao != self.projeto.revisao or mudancas != self._mudancas or (
+                recem is not guardado and _retrato(self.projeto, docs) != retrato):
+            return None
+        if docs:
+            return list(erros.problemas)
+        from estructo.modelo import com_documentos
+        return com_documentos(erros.problemas, erros.marcas, memo_documentos)
+
+    def validar_agora(self, logo_a_seguir: bool = False) -> None:
+        """Valida o estado atual (sem a conferência interna dos documentos, como os comandos comuns) e guarda, como o
+        `executar` guarda o «depois»: a tela pega a lista pelo `problemas` e o próximo comando usa como «antes». Depois
+        de desfazer ou refazer (que não validam), a tela validava e o comando seguinte validava o mesmo estado de novo
+        (11/12/2026, modelador sem travar). `logo_a_seguir`: quem chama pede o `problemas` em seguida, sem nada no meio
+        (o primeiro `problemas` depois daqui não confere o retrato de novo)."""
+        depois = _erros(self.projeto, False)
+        self._validacao = (False, depois, _retrato(self.projeto, False), self.projeto.revisao, self._mudancas)
+        self._recem_validada = self._validacao if logo_a_seguir else None
+
+    # M6: a validação que `validar_agora(logo_a_seguir=True)` acabou de guardar, para o `problemas` chamado em seguida
+    _recem_validada = None
+
+    def validar_em_passos(self):
+        """M5 (12/12/2026, Eng. Rodrigo: comandos do modelador abaixo de 100 ms, conferência «como o TQS, em segundo
+        plano»): o `validar_agora(logo_a_seguir=True)` em passos pequenos, para a tela fazer entre os eventos (no OBRA-7
+        era um bloco de 60 a 90 ms logo depois de cada comando). Gerador: o retrato do projeto e depois a validação,
+        cada um em passos (`_retrato_em_passos`, `modelo._validar_em_passos`); no fim guarda o mesmo que o
+        `validar_agora` guardaria e devolve True (`StopIteration.value`).
+        Quem esgota aos poucos envolve cada passo no mesmo `consistencia_planta.memorizado` e larga o gerador se o
+        modelo mudou entre dois passos (`mudou_desde`): uma conferência pela metade nunca é guardada. Se o modelo mudou
+        sem passar pelo histórico nem pelo `registrar_alteracao` (o que a regra do projeto proíbe), o retrato tirado no
+        começo não confere mais e o resultado é refeito na próxima vez que for pedido (hipótese conservadora: o
+        retrato vem antes da validação, então nada que a validação leu fica fora dele)."""
+        from estructo.modelo import _validar_em_passos
+        marca = self.marca_do_modelo()
+        retrato = yield from _retrato_em_passos(self.projeto, False)
+        marcas: list = []
+        problemas = yield from _validar_em_passos(self.projeto, False, None, marcas)
+        if self.mudou_desde(marca):
+            return False
+        self._validacao = (False, _contar_erros(problemas, marcas), retrato, self.projeto.revisao, self._mudancas)
+        self._recem_validada = self._validacao       # M6: o `problemas` seguinte não confere o retrato de novo
+        return True
+
+    def marca_do_modelo(self) -> tuple:
+        """M5: o que muda a cada alteração do modelo pelo histórico ou pelo `Projeto.registrar_alteracao`."""
+        return self._mudancas, self.projeto.revisao
+
+    def mudou_desde(self, marca: tuple) -> bool:
+        return marca != self.marca_do_modelo()
+
+    def _erros_guardados(self, documentos: bool) -> Counter | None:
+        """I4 (11/12/2026, item I4 do ranking de desempenho): os erros guardados do último comando, se ainda valem:
+        mesma conferência dos documentos, nenhuma mudança pelo histórico nem pelo `registrar_alteracao` e o mesmo
+        `_retrato` do projeto. O resultado do comando é o mesmo de validar de novo (metade do tempo de cada comando
+        no OBRA-7). Senão None (valida de novo)."""
+        guardado = self._validacao
+        if guardado is None:
+            return None
+        docs, erros, retrato, revisao, mudancas = guardado
+        if docs != documentos or revisao != self.projeto.revisao or mudancas != self._mudancas:
+            return None
+        return erros if _retrato(self.projeto, docs) == retrato else None
 
     def _invalidar(self, dif: Diferenca) -> None:
         if self._simulando:
@@ -2429,6 +2867,8 @@ class Historico:
         chaves_destino.append(c)
         if not self._simulando:
             self.projeto.registrar_alteracao()
+            if not fora_de_ordem:
+                self._validacao_da_acao(dif, desfazendo)
         self._invalidar(dif)
         return dif.inversa() if desfazendo else dif
 
@@ -2497,26 +2937,70 @@ def _containers(edificio) -> list[list]:
         listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
                    pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca, pav.cortinas, pav.sondagens,
                    pav.cargas_pontuais,
-                   pav.cargas_cobertura, pav.impactos_pilar, pav.cargas_reservatorio]
+                   pav.cargas_cobertura, pav.impactos_pilar, pav.cargas_reservatorio, pav.cargas_empuxo]
     return listas
 
 
-def _instantaneo(edificio):
+# M4 (12/12/2026, Eng. Rodrigo: comando abaixo de 100 ms): tipos cuja diferença o `executar` completa mexendo em
+# OUTROS objetos por setattr dentro do bloco com rollback (`titulos_planta.completar_diferenca`: o grupo e as outras
+# instâncias do título; `cotagem_automatica.completar_diferenca`: a cota automática travada). Com eles, o instantâneo
+# guarda os campos de todos os objetos, como antes
+_TIPOS_QUE_COMPLETAM = frozenset({"DesenhoPlanta", "GrupoTitulosPlanta"})
+
+
+def _instantaneo(edificio, dif: "Diferenca | None" = None):
     """Listas (os mesmos objetos, na ordem) e os valores de cada campo, para o rollback. Sem cópia:
     `aplicar` troca valores com setattr e nunca muda um valor por dentro, então os originais
-    ficam intactos e voltam como os mesmos objetos."""
-    listas = [(lista, list(lista)) for lista in _containers(edificio)]
-    campos = [(obj, {f.name: getattr(obj, f.name) for f in fields(obj)})
-              for _, objs in listas for obj in objs]
+    ficam intactos e voltam como os mesmos objetos.
+    M4 (12/12/2026): com `dif` sem os `_TIPOS_QUE_COMPLETAM`, só os campos dos objetos que a diferença altera ou apaga
+    (os únicos em que `aplicar` faz setattr; os criados entram nas listas, que voltam inteiras): ler os 4,8 mil objetos
+    do OBRA-7 custava 4,5 ms por comando."""
+    # item 7 do 3º ranking (13/12/2026): a cópia da lista pelos itens crus (`list.copy` da classe base), sem montar os
+    # documentos de desenho guardados sob demanda (M10): o 1º comando depois de abrir a obra montava os 509 documentos
+    # do OBRA-7. O documento ainda não montado não muda (o comando monta antes o que altera) e volta como estava
+    listas = [(lista, list.copy(lista)) for lista in _containers(edificio)]
+    leitores = _LEITORES_TODOS
+    if dif is not None and not any(e.tipo in _TIPOS_QUE_COMPLETAM for e in (*dif.criados, *dif.alterados,
+                                                                            *dif.apagados)):
+        objs = []
+        for e in (*dif.alterados, *dif.apagados):
+            try:
+                objs.append(localizar(edificio, e.id)[3])
+            except ComandoRecusado:
+                continue
+        campos = [(obj, (leitores.get(type(obj)) or _leitor_todos(type(obj)))(obj)) for obj in objs]
+        return listas, campos
+    from estructo.modelo.documentos_sob_demanda import Pendente
+    campos = [(obj, (leitores.get(type(obj)) or _leitor_todos(type(obj)))(obj))
+              for _, objs in listas for obj in objs if type(obj) is not Pendente]
     return listas, campos
+
+
+# MS.5b (12/12/2026, modelador sem travar): os nomes de todos os campos da classe e um leitor deles numa tupla (em C,
+# `attrgetter`); `fields()` por objeto era 2/3 do instantâneo (30 ms por comando no OBRA-7)
+_LEITORES_TODOS: dict[type, Callable[[Any], tuple]] = {}
+
+
+def _leitor_todos(classe: type) -> Callable[[Any], tuple]:
+    nomes = tuple(f.name for f in fields(classe))
+    if len(nomes) > 1:
+        ler = attrgetter(*nomes)
+        leitor = lambda obj: (nomes, ler(obj))              # noqa: E731
+    elif nomes:
+        um = attrgetter(nomes[0])
+        leitor = lambda obj: (nomes, (um(obj),))            # noqa: E731
+    else:
+        leitor = lambda obj: (nomes, ())                    # noqa: E731
+    _LEITORES_TODOS[classe] = leitor
+    return leitor
 
 
 def _restaurar(edificio, instantaneo) -> None:
     listas, campos = instantaneo
     for lista, objs in listas:
         lista[:] = objs
-    for obj, valores in campos:
-        for nome, valor in valores.items():
+    for obj, (nomes, valores) in campos:
+        for nome, valor in zip(nomes, valores):
             setattr(obj, nome, valor)
 
 

@@ -39,6 +39,41 @@ PESO_ESPECIFICO_CONCRETO_ARMADO = 25.0  # kN/m³, 8.2.2
 PESO_ESPECIFICO_ACO = 78.5              # kN/m³, 8.3.3 (massa específica 7850 kg/m³)
 CATEGORIAS_ACO = {"CA-25": 250.0, "CA-50": 500.0, "CA-60": 600.0}   # fyk em MPa, NBR 7480 / 6118 8.3.1
 
+# D-2429/D-2430 (VI.11c2u/v, 21/12/2026): o TQS guarda fck e fyk em kgf/cm² (C30 = 300, CA-50 = 5000) e os converte
+# com g = 9,80665 m/s²: 10 kgf/cm² = 0,980665 MPa (C30 = 29,42 MPa, CA-50 = 490,3 MPa). Só no cálculo, com os critérios
+# `*_materiais_kgf_tqs`; os valores da classe (8.2.1, 8.3.5) seguem no detalhe e nas tabelas por classe.
+FATOR_KGF_TQS = 0.980665
+
+
+def _classe_em_kgf_tqs(valor: float, passo: float) -> float:
+    """O valor de classe (múltiplo exato de `passo` em MPa) × 0,980665; outro valor fica como está."""
+    n = round(valor / passo)
+    return n * passo * FATOR_KGF_TQS if abs(valor - n * passo) < 1e-9 else valor
+
+
+def fck_kgf_tqs(fck: float) -> float:
+    """MPa: o fck de classe como o TQS o usa (C30 → 300 kgf/cm² → 29,42 MPa); fck fora de classe inteira fica."""
+    return _classe_em_kgf_tqs(fck, 1.0)
+
+
+def fyk_kgf_tqs(fyk: float) -> float:
+    """MPa: o fyk de categoria como o TQS o usa (CA-50 → 5000 kgf/cm² → 490,3 MPa)."""
+    return _classe_em_kgf_tqs(fyk, 10.0)
+
+
+def fck_da_classe(fck: float) -> float:
+    """D-2431: o fck de classe (30 MPa) de um concreto convertido como o TQS (29,42 MPa); outro valor fica. Os relatórios
+    mostram a classe, como o SELEC do TQS («fck (MPa) 30.0»)."""
+    n = round(fck / FATOR_KGF_TQS)
+    return float(n) if abs(fck - n * FATOR_KGF_TQS) < 1e-9 else fck
+
+
+def fyk_da_categoria(fyk: float) -> float:
+    """D-2431: o fyk de categoria (500 MPa) de um aço convertido como o TQS (490,3 MPa); outro valor fica. O η1 e a
+    tabela de ancoragem (9.3.2.1) vão pela categoria, não pelo valor do cálculo."""
+    n = round(fyk / (10.0 * FATOR_KGF_TQS))
+    return n * 10.0 if abs(fyk - n * 10.0 * FATOR_KGF_TQS) < 1e-9 else fyk
+
 
 @dataclass(frozen=True)
 class ValorNormativo:

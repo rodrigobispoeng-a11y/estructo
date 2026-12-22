@@ -147,7 +147,7 @@ def test_global_com_processos_igual_com_a_grelha_entregue(monkeypatch):
     com = eg.executar(proj, ed, eg.DIMENSIONAR["vigas"], processos=3)
     assert com.ok, (com.erros, com.erros_vigas)
     antes = eg._planta_depois_da_grelha
-    monkeypatch.setattr(eg, "_planta_depois_da_grelha", lambda ex, e, p, g: entregues.append(g) or antes(ex, e, p, None))
+    monkeypatch.setattr(eg, "_planta_depois_da_grelha", lambda ex, e, p, g, *_r: entregues.append(g) or antes(ex, e, p, None))
     sem = eg.executar(proj, ed, eg.DIMENSIONAR["vigas"], processos=3)
     assert sem.ok, (sem.erros, sem.erros_vigas)
     assert len(entregues) == 2 and all(g is not None for g in entregues)      # as duas plantas tinham a grelha pronta

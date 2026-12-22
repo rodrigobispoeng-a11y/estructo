@@ -19,6 +19,7 @@ as notas dos detalhes fora da folha (`notas_dos_detalhes`): pedidos de 14/11/202
 from __future__ import annotations
 
 import math
+import random
 import re
 from dataclasses import dataclass
 
@@ -363,6 +364,13 @@ def _no_padrao_de_formas(origem, doc, tabelas=None) -> bool:
     return True
 
 
+def _transparencias_das_camadas(origem, dxf) -> None:
+    """D-1744: o Importer não leva a transparência da camada (XDATA); a da vista vai à folha."""
+    for camada in origem.layers:
+        if camada.transparency > 0 and camada.dxf.name in dxf.layers:
+            dxf.layers.get(camada.dxf.name).transparency = camada.transparency
+
+
 def penas_das_camadas(dxf) -> dict[str, tuple[str, float]]:
     """DT.1: camada marcada como detalhe típico no padrão de fôrmas → (cor #RRGGBB, espessura em mm) da pena da cor
     dela no esquema de plotagem padrão (a mesma conversão nível → pena da planta de fôrmas no Ctrl+P)."""
@@ -394,6 +402,9 @@ def _hachuras_por_baixo(origem, enchimentos=frozenset()) -> None:
     lista.sort(key=ordem)                                  # estável: a ordem de cada grupo fica
 
 
+_CORES_PDF: dict = {}            # EM.18: #RRGGBB → cor do reportlab (a mesma a cada traço)
+
+
 def cor_da_hachura(entity, criterios=None) -> str | None:
     """A cor de tela e de PDF da hachura do pilar (`cor_hachura_pilar_pdf`, a da referência 006); None nas outras."""
     from estructo.modelo.pranchas import CriteriosPranchas
@@ -401,7 +412,8 @@ def cor_da_hachura(entity, criterios=None) -> str | None:
     return c.cor_hachura_pilar_pdf if _e_hachura_do_pilar(entity, c.camada_hachura_pilar) else None
 
 
-def dxf_da_vista(doc, criterios=None, tabelas=None, edificio=None, imagens: bool = True, dpi: int | None = None):
+def dxf_da_vista(doc, criterios=None, tabelas=None, edificio=None, imagens: bool = True, dpi: int | None = None,
+                 guardar_objetos: bool = True):
     """O DXF do documento como ele entra na folha (mm do modelo): sem o que a folha tira (`folha.na_folha`), com as
     barras na camada do ferro e a hachura do pilar na cor dos critérios. A aba da folha desenha este mesmo DXF
     (P.7c2), para a tela mostrar o que sai no DXF e no PDF."""
@@ -413,7 +425,7 @@ def dxf_da_vista(doc, criterios=None, tabelas=None, edificio=None, imagens: bool
         ch.marcas_no_dxf(origem, doc, edificio, criterios)      # 04/12/2026: as chamadas de detalhe da planta
         return origem
     no_papel = fl.na_folha(doc, criterios)
-    origem, _ = dx.exportar(no_papel, unidade="mm", tabelas=tabelas)
+    origem, _ = dx.exportar(no_papel, unidade="mm", tabelas=tabelas, guardar_objetos=guardar_objetos)
     _cores_da_folha(origem, no_papel, criterios, tabelas)
     if ch.e_ampliado(doc):                      # 04/12/2026: o traçado vivo do original, recortado na região
         original = next((d for d in getattr(edificio, "documentos", []) if d.id == ch.origem_id(doc)), None)
@@ -456,12 +468,19 @@ def _bloco_da_vista(dxf, v, doc, k: int, tabelas=None, criterios=None, edificio=
 
     from estructo.desenho import perspectivas_folha as pf
     # a IMAGE vai direto no papel (G.10); o edifício só para as chamadas de detalhe (04/12/2026)
-    origem = dxf_da_vista(doc, criterios, tabelas, edificio=None if pf.e_perspectiva(doc) else edificio, imagens=False)
+    origem = dxf_da_vista(doc, criterios, tabelas, edificio=None if pf.e_perspectiva(doc) else edificio, imagens=False,
+                          guardar_objetos=False)
     nome = f"VISTA_{k:02d}_{_NAO_NOME.sub('_', doc.nome).strip('_') or 'DOC'}"[:250]
     bloco = dxf.blocks.new(nome)
+    # EM.17 (14/12/2026): o Importer copia a XDATA de cada entidade (deepcopy) e a descarta na cópia; ela sai antes
+    # (o `origem` é feito agora e só serve a esta cópia): ~20 % da montagem da folha
+    for layout in origem.layouts_and_blocks():
+        for e in layout:
+            e.xdata = None
     imp = Importer(origem, dxf)
     imp.import_entities(origem.modelspace(), target_layout=bloco)
     imp.finalize()
+    _transparencias_das_camadas(origem, dxf)
     from estructo.desenho import chamada_detalhe as ch
     if ch.e_ampliado(doc):                       # 04/12/2026: o recorte do original não vem com o Importer
         ch.recortes_importados(origem.modelspace(), bloco)
@@ -476,7 +495,8 @@ class Nuvem:
     triangulo: tuple = ()   # (x, y) do canto de baixo à esquerda do triângulo da revisão
 
 
-FOLGA_NUVEM_MM, ARCO_NUVEM_MM, LADO_TRIANGULO_MM, TEXTO_TRIANGULO_MM = 4.0, 8.0, 8.0, 3.0
+# folga 6 mm (era 4): os arcos agora entram 2 mm no retângulo (formato do BricsCAD, 20/12/2026)
+FOLGA_NUVEM_MM, ARCO_NUVEM_MM, LADO_TRIANGULO_MM, TEXTO_TRIANGULO_MM = 6.0, 8.0, 8.0, 3.0
 
 
 def nuvens_da_revisao(edificio, folha, criterios=None) -> list[Nuvem]:
@@ -491,7 +511,8 @@ def nuvens_da_revisao(edificio, folha, criterios=None) -> list[Nuvem]:
     alterados = set(getattr(r, "elementos", []))
     if not alterados:
         return []
-    docs = {d.id: d for d in edificio.documentos}
+    from estructo.modelo.documentos_sob_demanda import por_id
+    docs = por_id(edificio.documentos)     # EM.15: monta só os documentos pedidos
     m = fl.papel_da_folha(folha, c).moldura
     saida = []
     for v in fl.vistas_da_folha(edificio, folha.id):
@@ -510,19 +531,14 @@ def nuvens_da_revisao(edificio, folha, criterios=None) -> list[Nuvem]:
         ty = min(caixa[3] - alto / 3, m[3] - 0.5 - alto)
         saida.append(Nuvem(caixa, r.numero, (tx, ty)))
     return saida
-    return saida
 
 
-def pontos_da_nuvem(caixa) -> list[tuple[float, float, float]]:
-    """(x, y, bulge) da polilinha fechada: arcos de ~8 mm em cada lado, no sentido anti-horário, para fora."""
+def pontos_da_nuvem(caixa) -> list[tuple[float, float, float, float, float]]:
+    """(x, y, largura inicial, largura final, bulge) da polilinha fechada: arcos de ~8 mm para dentro, no sentido
+    horário, grossos no começo e finos no fim, como a REVCLOUD caligrafia do BricsCAD (Eng. Rodrigo, 20/12/2026)."""
+    from estructo.desenho.nuvem_revisao import pontos_dxf
     x0, y0, x1, y1 = caixa
-    cantos = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-    saida = []
-    for (ax, ay), (bx, by) in zip(cantos, cantos[1:] + cantos[:1]):
-        n = max(1, round(math.hypot(bx - ax, by - ay) / ARCO_NUVEM_MM))
-        for k in range(n):
-            saida.append((ax + (bx - ax) * k / n, ay + (by - ay) * k / n, 0.5))
-    return saida
+    return pontos_dxf((x0, y0), (x1, y1), ARCO_NUVEM_MM)
 
 
 def _desenhar_nuvens(msp, dxf, nuvens, c) -> None:
@@ -532,7 +548,7 @@ def _desenhar_nuvens(msp, dxf, nuvens, c) -> None:
     if c.camada_nuvem not in dxf.layers:
         dxf.layers.add(c.camada_nuvem, color=c.cor_nuvem)
     for n in nuvens:
-        msp.add_lwpolyline(pontos_da_nuvem(n.caixa), format="xyb", close=True, dxfattribs={"layer": c.camada_nuvem})
+        msp.add_lwpolyline(pontos_da_nuvem(n.caixa), format="xyseb", close=True, dxfattribs={"layer": c.camada_nuvem})
         lado = LADO_TRIANGULO_MM
         x0, base = n.triangulo
         msp.add_lwpolyline([(x0, base), (x0 + lado, base), (x0 + lado / 2, base + lado * math.sqrt(3) / 2)],
@@ -576,7 +592,7 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None, escala:
     # na referência 004 a moldura é a linha vermelha (INDICACAO) e a borda do papel fica em TEXTARM
     retangulo(p.moldura, c.camada_indicacao if c.camadas_do_escritorio else moldura)
     dados = cb.dados_do_carimbo(projeto, edificio, folha, criterios)
-    if escala:
+    if escala and "escala" not in dados.get("manuais", ()):     # CB.1: a escala escrita à mão fica
         dados["escala"] = escala
     for e in cb.desenhar(p, dados, criterios):
         if e.tipo == "linha":
@@ -603,7 +619,8 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None, escala:
             e = msp.add_text(t.texto, height=t.altura_texto, dxfattribs={"layer": tabela,
                                                                          "style": ESTILO_ROMANS})
             e.set_placement(t.pontos[0], align=TextEntityAlignment.CENTER)
-    docs = {d.id: d for d in edificio.documentos}
+    from estructo.modelo.documentos_sob_demanda import por_id
+    docs = por_id(edificio.documentos)     # EM.15: monta só os documentos pedidos
     # 25/11/2026: a vista inteira do lado de fora do papel não sai (o detalhe típico que não coube)
     for k, v in enumerate(fl.vistas_impressas(edificio, folha, criterios), 1):
         doc = docs.get(v.documento_id)
@@ -656,15 +673,28 @@ def camadas_da_folha(c) -> tuple[str, str, str]:
     return CAMADA_MOLDURA, CAMADA_CARIMBO, CAMADA_TABELA
 
 
-def exportar_dxf(projeto, edificio, folha, caminho, criterios=None, tabelas=None):
+def exportar_dxf(projeto, edificio, folha, caminho, criterios=None, tabelas=None, montada=None):
+    """`montada`: a folha já montada por `dxf_da_folha` (EM.7, 11/12/2026: a emissão monta uma vez para o DXF e o
+    PDF); ela volta como estava (as imagens apontando para os PNGs de origem), para o PDF ler dela."""
     from pathlib import Path
 
     from estructo.desenho import perspectivas_folha as pf
-    dxf = dxf_da_folha(projeto, edificio, folha, criterios, tabelas)
+    dxf = montada if montada is not None else dxf_da_folha(projeto, edificio, folha, criterios, tabelas)
+    origens = [(d, d.dxf.filename) for d in dxf.objects.query("IMAGEDEF")] if montada is not None else []
     caminho = Path(caminho)
-    pf.copiar_imagens(dxf, caminho.parent, caminho.stem)     # G.10: os PNGs ao lado do DXF, pelo nome
-    from estructo.desenho import dxf_documento as dx
-    dx.gravar_sem_lineweight(dxf, caminho)               # 05/12/2026: espessura pela layer e pelo CTB
+    try:
+        pf.copiar_imagens(dxf, caminho.parent, caminho.stem)     # G.10: os PNGs ao lado do DXF, pelo nome
+        from estructo.desenho import dxf_documento as dx
+        dx.gravar_sem_lineweight(dxf, caminho)               # 05/12/2026: espessura pela layer e pelo CTB
+        from estructo.modelo.pranchas import CriteriosPranchas
+        if (criterios or CriteriosPranchas()).camadas_do_escritorio:
+            # LY.2 (20/12/2026, Eng. Rodrigo: «faça o mesmo para as layers de fundações, vigas, pilares, lajes»): a
+            # tabela de layers das pranchas de armação do escritório, só no arquivo (o documento do PDF não muda)
+            from estructo.desenho import layers_escritorio as le
+            le.aplicar_tabela_no_arquivo(caminho, "armaduras")
+    finally:
+        for d, nome in origens:
+            d.dxf.filename = nome
     return dxf
 
 
@@ -708,6 +738,9 @@ def espessura_impressa_do_nivel(doc, nome_nivel: str) -> float:
 
 
 
+COR_RAMPA_PLANTA_PDF, TRANSPARENCIA_RAMPA_PLANTA_PDF = "#FF8000", 60    # 13/12/2026: rampa laranja (ACI 30), 60 %
+
+
 def clarear(cor: str, transparencia: float) -> str:
     """A cor #RRGGBB vista sobre o papel branco com `transparencia` % (0 = cheia, 100 = branco)."""
     t = max(0.0, min(100.0, float(transparencia))) / 100.0
@@ -727,10 +760,12 @@ class _FundoReportLab(BackendInterface):
         self.cor_enchimentos_planta = "#C0C0C0"
         self.cor_arquitetura_planta = COR_FUNDO_PLANTA_PDF
         self.cor_pilar_morre_planta = "#727272"
+        self.camadas_pilar_morre = {"PILAR-PREENCHIMENTO"}
         self.cor_corte_rebatido_planta = "#CCCCCC"
         self.espessura_corte_secao = 0.381
-        self.cor_protendida_planta, self.cor_listras_protendida_planta = "#FFD400", "#FF8000"
-        self.transparencia_protendida_planta = 60
+        self.cor_protendida_planta, self.cor_listras_protendida_planta = "#FFF6CC", "#FFA040"
+        self.transparencia_protendida_planta = 20    # D-1742b (CriteriosPranchas)
+        self.cor_desnivel_planta, self.transparencia_desnivel_planta = "#C0C0C0", 50     # D-1744
         self.camada_nao_liberado = "NAOLIBERADO"            # a tarja do escritório, na cor do desenho (25/11/2026)
         self.camada_titulos, self.camada_arranques, self._camada = "TITULOS", "FERROLONG", ""
         self._cor_propria = None
@@ -776,9 +811,13 @@ class _FundoReportLab(BackendInterface):
             # na planta de fôrmas, o EPS (saía preto) em cinza claro, longe da areia da arquitetura (OBRA-3 R02, folha
             # 012; Eng. Rodrigo, 09/12/2026)
             self._cor_propria = self.cor_enchimentos_planta
-        if self.cinzas and camada == "PILAR-PREENCHIMENTO" and entity.dxftype() == "HATCH" \
+            if camada.endswith("_SOBRE_HACHURA"):
+                # D-1747 (Eng. Rodrigo, 11/12/2026): o EPS sobre a hachura de desnível um pouco mais escuro
+                self._cor_propria = COR_EPS_SOBRE_HACHURA_PDF
+        if self.cinzas and camada in self.camadas_pilar_morre and entity.dxftype() == "HATCH" \
                 and entity.dxf.get("solid_fill", 0):
-            # o pilar que morre em cinza escuro, não preto (Eng. Rodrigo, 10/12/2026, folha 023 da OBRA-3 R02)
+            # o pilar que morre em cinza escuro, não preto (Eng. Rodrigo, 10/12/2026, folha 023 da OBRA-3 R02); também com
+            # a layer renomeada pelo LAYERST ou pelas configurações (20/12/2026: na obra real saía preto)
             self._cor_propria = self.cor_pilar_morre_planta
         if entity.dxftype() == "HATCH" and entity.dxf.get("solid_fill", 0) and entity.dxf.hasattr("true_color") \
                 and properties.color[:7].upper() == "#FFFFFF":
@@ -795,6 +834,13 @@ class _FundoReportLab(BackendInterface):
             # 09/12/2026, folha 012 da OBRA-3 R02; D-1337)
             cor = self.cor_protendida_planta if camada == "VIGA-PROTENDIDA" else self.cor_listras_protendida_planta
             self._cor_propria = clarear(cor, self.transparencia_protendida_planta)
+        if self.cinzas and camada == "LAJE-RAMPA" and entity.dxftype() == "HATCH":
+            # 13/12/2026 (Eng. Rodrigo, estilo de plotagem): a rampa em laranja (ACI 30) com 60 % de transparência
+            self._cor_propria = clarear(COR_RAMPA_PLANTA_PDF, TRANSPARENCIA_RAMPA_PLANTA_PDF)
+        if self.cinzas and "-DESNIVEL_" in camada and entity.dxftype() == "HATCH":
+            # D-1744 (Eng. Rodrigo, 11/12/2026: «adicione transparência na hachura de desnível (50%) cor 9»): a
+            # hachura de desnível da laje e da viga na cor 9, clareada pela transparência
+            self._cor_propria = clarear(self.cor_desnivel_planta, self.transparencia_desnivel_planta)
         if self.cinzas and "COTA" in camada:
             # EO.3 (Eng. Rodrigo, cartão de 07/12/2026): as cotas das plantas de fôrmas e de locação em vermelho no
             # PDF, como na entrega do escritório (os detalhes de armadura continuam em preto)
@@ -827,21 +873,27 @@ class _FundoReportLab(BackendInterface):
     def finalize(self) -> None:
         pass
 
-    def _caneta(self, properties) -> None:
-        from reportlab.lib.colors import HexColor
+    def cor_e_largura(self, properties) -> tuple[str, float]:
+        """A cor (#RRGGBB) e a espessura impressa (mm de papel) do traço da entidade em curso: a regra do PDF da folha,
+        usada também pela tela do editor de folhas (Eng. Rodrigo, 13/12/2026: «na edição das folhas, os desenhos devem
+        apresentar a mesma cor e espessura de linhas de como irá sair no PDF»)."""
         if self._pena is not None:                          # DT.1: a pena da camada da fôrma
-            cor = HexColor(getattr(self, "_cor_entidade", None) or self._pena[0])
-            self.c.setStrokeColor(cor)
-            self.c.setFillColor(cor)
-            self.c.setLineWidth(self._pena[1] * self.k)
-            return
-        cor = HexColor(self._cor_propria or (properties.color[:7] if self._colorida else "#000000"))
-        self.c.setStrokeColor(cor)
-        self.c.setFillColor(cor)
+            return getattr(self, "_cor_entidade", None) or self._pena[0], self._pena[1]
+        cor = self._cor_propria or (properties.color[:7] if self._colorida else "#000000")
         categoria = ("ferro" if self._e_ferro else "titulos" if self._camada == self.camada_titulos
                      else "arranques" if self._camada == self.camada_arranques else "")
-        self.c.setLineWidth((getattr(self, "_largura_propria", None)
-                             or espessura_impressa_mm(float(properties.lineweight), categoria)) * self.k)
+        return cor, (getattr(self, "_largura_propria", None)
+                     or espessura_impressa_mm(float(properties.lineweight), categoria))
+
+    def _caneta(self, properties) -> None:
+        cor, largura = self.cor_e_largura(properties)
+        obj = _CORES_PDF.get(cor)
+        if obj is None:                 # EM.18 (14/12/2026): a cor lida uma vez (o texto do PDF é o mesmo)
+            from reportlab.lib.colors import HexColor
+            obj = _CORES_PDF[cor] = HexColor(cor)
+        self.c.setStrokeColor(obj)
+        self.c.setFillColor(obj)
+        self.c.setLineWidth(largura * self.k)
 
     def draw_point(self, pos, properties) -> None:
         self._caneta(properties)
@@ -859,15 +911,17 @@ class _FundoReportLab(BackendInterface):
             self.c.line(a.x * self.k, a.y * self.k, b.x * self.k, b.y * self.k)
 
     def _caminho(self, paths):
+        from reportlab.lib.rl_accel import fp_str
         cam = self.c.beginPath()
+        codigo, k = cam._code, self.k
         for path in paths:
             for sub in (path.sub_paths() if path.has_sub_paths else [path]):
                 pts = list(sub.flattening(0.01))
                 if not pts:
                     continue
-                cam.moveTo(pts[0].x * self.k, pts[0].y * self.k)
-                for q in pts[1:]:
-                    cam.lineTo(q.x * self.k, q.y * self.k)
+                # EM.18: os mesmos «x y l» de `lineTo`, montados sem uma chamada por vértice
+                cam.moveTo(pts[0].x * k, pts[0].y * k)
+                codigo.extend(["%s l" % fp_str(q.x * k, q.y * k) for q in pts[1:]])
                 if sub.is_closed:
                     cam.close()
         return cam
@@ -906,9 +960,10 @@ class _FundoReportLab(BackendInterface):
         self.c.drawImage(ImageReader(pil), x0 * self.k, y0 * self.k, (x1 - x0) * self.k, (y1 - y0) * self.k)
 
 
-def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None):
-    """PDF vetorial de uma página do tamanho do papel: em preto, menos as barras e a hachura do pilar, na cor delas."""
-    dxf = dxf_da_folha(projeto, edificio, folha, criterios, tabelas)
+def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None, montada=None):
+    """PDF vetorial de uma página do tamanho do papel: em preto, menos as barras e a hachura do pilar, na cor delas.
+    `montada`: a folha já montada por `dxf_da_folha` (EM.7)."""
+    dxf = montada if montada is not None else dxf_da_folha(projeto, edificio, folha, criterios, tabelas)
     # 07/12/2026: a folha de planta (fôrmas, locação, cargas) com a planta como desenho da folha (desde 27/11) mantém
     # a retícula cinza da planta (desnível, faces da sapata), como a planta emitida sozinha (P.7l3)
     from estructo.desenho.emitir import CONTEUDOS_DE_PLANTA
@@ -920,6 +975,7 @@ def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None
 # (07/12/2026 21h Rodrigo: o pavimento vizinho e a arquitetura em cinza-claro; as cotas na cor 12, como no TQS; os
 # eixos principais em azul, como a camada EIXOS do TQS, cor 170)
 COR_FUNDO_PLANTA_PDF = "#DCC9A6"      # areia (critério cor_arquitetura_planta_pdf; era cinza #CCCCCC até 09/12/2026)
+COR_EPS_SOBRE_HACHURA_PDF = "#A0A0A0"      # D-1747: o EPS sobre a hachura de desnível (o EPS solto é #C0C0C0)
 COR_COTA_PLANTA_PDF = "#A50000"       # ACI 12
 COR_EIXO_PLANTA_PDF = "#0000FF"       # ACI 170
 ESPESSURA_EIXO_PLANTA_PDF = 0.38      # mm de papel (a 002 da entrega do TQS: 0,381 mm)
@@ -993,6 +1049,42 @@ def _desenhar_pdf(dxf, caminho, largura: float, altura: float, titulo: str, crit
     c.save()
 
 
+SEMENTE_HACHURA_PDF = 6118          # EM.8: o sorteio do ezdxf nas hachuras com padrão, o mesmo em toda emissão
+
+
+def _configurar(fundo, cr, dxf):
+    """As cores e penas dos critérios de pranchas no fundo da impressão (PDF e tela do editor de folhas)."""
+    fundo.camada_faixa, fundo.cor_faixa = cr.camada_faixa, cr.cor_faixa_pdf
+    fundo.camada_estribos_gabarito = cr.camada_estribos_gabarito
+    fundo.camada_titulos, fundo.camada_arranques = cr.camada_titulos.upper(), cr.camada_arranques.upper()
+    fundo.cor_estribos_gabarito = cr.cor_estribos_gabarito_pdf
+    fundo.camada_enchimentos, fundo.cor_enchimentos = cr.camada_enchimentos, cr.cor_enchimentos_pdf
+    fundo.cor_enchimentos_planta = cr.cor_enchimentos_planta_pdf
+    fundo.cor_pilar_morre_planta = cr.cor_pilar_morre_planta_pdf
+    from estructo.desenho.planta_dxf import camada_pilar_morre
+    if dxf is not None and camada_pilar_morre(dxf):
+        fundo.camadas_pilar_morre = {"PILAR-PREENCHIMENTO", camada_pilar_morre(dxf).upper()}
+    fundo.cor_corte_rebatido_planta = cr.cor_corte_rebatido_planta_pdf
+    fundo.espessura_corte_secao = cr.espessura_corte_secao
+    fundo.cor_arquitetura_planta = cr.cor_arquitetura_planta_pdf
+    fundo.cor_protendida_planta = cr.cor_protendida_planta_pdf
+    fundo.cor_listras_protendida_planta = cr.cor_listras_protendida_planta_pdf
+    fundo.transparencia_protendida_planta = cr.transparencia_protendida_planta_pdf
+    fundo.cor_desnivel_planta = cr.cor_desnivel_planta_pdf
+    fundo.transparencia_desnivel_planta = cr.transparencia_desnivel_planta_pdf
+    fundo.camada_nao_liberado = cr.camada_nao_liberado
+    fundo.penas_camadas = penas_das_camadas(dxf)
+    return fundo
+
+
+def regra_da_impressao(dxf, criterios=None, cinzas: bool = False) -> _FundoReportLab:
+    """A regra de cores e espessuras do PDF da folha, sem canvas: `enter_entity` a cada entidade do desenho e
+    `cor_e_largura` dá a cor e a pena impressa (mm de papel). A tela do editor de folhas desenha com ela (13/12/2026)."""
+    from estructo.modelo.pranchas import CriteriosPranchas
+    cr = criterios or CriteriosPranchas()
+    return _configurar(_FundoReportLab(None, 1.0, cr.camada_ferro, cinzas, cr.cor_hachura_pilar_pdf), cr, dxf)
+
+
 def desenhar_no_canvas(c, dxf, criterios=None, cinzas: bool = False) -> None:
     """O DXF (mm de papel) desenhado no canvas do reportlab com as cores e espessuras da folha: o mesmo desenho do
     PDF da folha (U.15e, 30/11/2026: o corte esquemático do memorial sai por aqui, igual ao da prancha)."""
@@ -1006,37 +1098,44 @@ def desenhar_no_canvas(c, dxf, criterios=None, cinzas: bool = False) -> None:
     c.setLineCap(1)
     c.setLineJoin(1)
     cr = criterios or CriteriosPranchas()
-    fundo = _FundoReportLab(c, k, cr.camada_ferro, cinzas, cr.cor_hachura_pilar_pdf)
-    fundo.camada_faixa, fundo.cor_faixa = cr.camada_faixa, cr.cor_faixa_pdf
-    fundo.camada_estribos_gabarito = cr.camada_estribos_gabarito
-    fundo.camada_titulos, fundo.camada_arranques = cr.camada_titulos.upper(), cr.camada_arranques.upper()
-    fundo.cor_estribos_gabarito = cr.cor_estribos_gabarito_pdf
-    fundo.camada_enchimentos, fundo.cor_enchimentos = cr.camada_enchimentos, cr.cor_enchimentos_pdf
-    fundo.cor_enchimentos_planta = cr.cor_enchimentos_planta_pdf
-    fundo.cor_pilar_morre_planta = cr.cor_pilar_morre_planta_pdf
-    fundo.cor_corte_rebatido_planta = cr.cor_corte_rebatido_planta_pdf
-    fundo.espessura_corte_secao = cr.espessura_corte_secao
-    fundo.cor_arquitetura_planta = cr.cor_arquitetura_planta_pdf
-    fundo.cor_protendida_planta = cr.cor_protendida_planta_pdf
-    fundo.cor_listras_protendida_planta = cr.cor_listras_protendida_planta_pdf
-    fundo.transparencia_protendida_planta = cr.transparencia_protendida_planta_pdf
-    fundo.camada_nao_liberado = cr.camada_nao_liberado
-    fundo.penas_camadas = penas_das_camadas(dxf)
+    fundo = _configurar(_FundoReportLab(c, k, cr.camada_ferro, cinzas, cr.cor_hachura_pilar_pdf), cr, dxf)
     config = Configuration(color_policy=ColorPolicy.COLOR)
     # o padrão das linhas do escritório (ESTILO_TQS_*) é de papel e no DXF vai com ltscale = escala da vista, para o CAD
     # (que aplica o ltscale nas coordenadas do bloco); o desenho do ezdxf aplica o padrão já no papel: durante o PDF o
     # ltscale volta a 1 (o traço de 1 mm saía como linha cheia, 18/11/2026)
+    # LY.3 (20/12/2026, Eng. Rodrigo: «os eixos não estão saindo pontilhados no PDF como deveriam»): na folha da planta
+    # o $LTSCALE é o da planta (500), e o ezdxf o aplica no papel: o eixo (EIXO_PRINCIPAL, 20,32 mm de papel por ciclo)
+    # e a face oculta (ESTILO_TQS_0001 da planta) vinham pela layer com 500 × o padrão (um ciclo de 10 m: linha cheia).
+    # O padrão de papel vale também pela layer, e o ltscale da entidade desfaz o $LTSCALE: o ciclo fica o do papel
+    from estructo.desenho import planta_dxf as pd
+    global_lt = float(dxf.header.get("$LTSCALE", 1.0)) or 1.0
+    de_papel = {n.dxf.name.upper() for n in dxf.linetypes
+                if n.dxf.name.upper().startswith(("ESTILO_TQS", "CHAMADA_"))
+                or n.dxf.name in (LINHA_TRACEJADA, pd.LINHA_EIXO_PRINCIPAL)}
     trocados = []
     for bloco in dxf.blocks:
         for e in bloco:
-            if (e.dxf.get("linetype", "").upper().startswith(("ESTILO_TQS", "CHAMADA_"))
-                    or e.dxf.get("linetype", "") == LINHA_TRACEJADA) \
-                    and e.dxf.get("ltscale", 1.0) != 1.0:
-                trocados.append((e, e.dxf.ltscale))
-                e.dxf.ltscale = 1.0
-    Frontend(RenderContext(dxf), fundo, config=config).draw_layout(dxf.modelspace(), finalize=True)
-    for e, v in trocados:
-        e.dxf.ltscale = v
+            tipo = e.dxf.get("linetype", "BYLAYER")
+            if tipo.upper() == "BYLAYER":
+                camada = dxf.layers.get(e.dxf.get("layer", "0")) if e.dxf.get("layer", "0") in dxf.layers else None
+                tipo = camada.dxf.get("linetype", "CONTINUOUS") if camada is not None else "CONTINUOUS"
+            alvo = 1.0 / global_lt
+            if tipo.upper() in de_papel and abs(e.dxf.get("ltscale", 1.0) - alvo) > 1e-12:
+                trocados.append((e, e.dxf.get("ltscale", 1.0)))
+                e.dxf.ltscale = alvo
+    # EM.8 (11/12/2026): o ezdxf desloca a origem das linhas da hachura com padrão de um valor sorteado
+    # (`hatching._jiggle_factor`, para a linha não passar exatamente num canto do contorno); com o sorteio global, o
+    # mesmo desenho saía com as linhas da hachura em outro lugar (milésimos de ponto) a cada emissão. O sorteio passa a
+    # vir de um gerador com semente fixa durante o PDF: o deslocamento continua, o mesmo em toda emissão
+    from ezdxf.render import hatching
+    sorteio = hatching.random
+    hatching.random = random.Random(SEMENTE_HACHURA_PDF)
+    try:
+        Frontend(RenderContext(dxf), fundo, config=config).draw_layout(dxf.modelspace(), finalize=True)
+    finally:
+        hatching.random = sorteio
+        for e, v in trocados:
+            e.dxf.ltscale = v
 
 
 # P.7l2: a planta de fôrmas na folha (PDF). Unidades do DXF da planta ($INSUNITS) → mm do modelo.
@@ -1143,6 +1242,11 @@ def dxf_da_folha_planta(projeto, edificio, folha, planta, escala: float, criteri
     imp = Importer(planta, dxf)
     imp.import_entities(planta.modelspace(), target_layout=bloco)
     imp.finalize()
+    from estructo.desenho.planta_dxf import VAR_PILAR_MORRE, camada_pilar_morre
+    if camada_pilar_morre(planta):          # a layer do pilar que morre segue para o PDF (20/12/2026)
+        dxf.header.custom_vars.replace(VAR_PILAR_MORRE, camada_pilar_morre(planta)) \
+            if dxf.header.custom_vars.has_tag(VAR_PILAR_MORRE) else \
+            dxf.header.custom_vars.append(VAR_PILAR_MORRE, camada_pilar_morre(planta))
     s = mm / n                                              # unidades da planta → mm de papel
     cx, cy = (faixa[0] + faixa[2]) / 2.0, (faixa[1] + faixa[3]) / 2.0
     dxf.modelspace().add_blockref(BLOCO_PLANTA, (cx - caixa.center.x * s, cy - caixa.center.y * s),

@@ -9,8 +9,8 @@ levanta a exceção do cálculo.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QEventLoop, QObject, Qt, QThread, Signal
-from PySide6.QtWidgets import QProgressDialog, QWidget
+from PySide6.QtCore import QEvent, QEventLoop, QObject, Qt, QThread, Signal
+from PySide6.QtWidgets import QApplication, QProgressDialog, QWidget
 
 from estructo_ui import coleta_lixo
 
@@ -25,6 +25,60 @@ em_curso = 0
 class _Ponte(QObject):
     """Leva o aviso do cálculo (outra linha) até a janela de andamento (linha da interface), por sinal enfileirado."""
     aviso = Signal(int, int, str)
+
+
+class SemFecharPeloSistema(QObject):
+    """CN.1 (16/12/2026): barra o fechamento vindo do sistema (X da janela, Alt+F4) enquanto um trabalho prende a tela.
+    O Qt não o trata como entrada do usuário: ele passava pelo filtro dos cliques e pelo `ExcludeUserInputEvents` e
+    rodava o Cancelar da janela (e a pergunta «Descartar?») dentro do laço de espera do trabalho. O `close()` do próprio
+    programa passa."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.fechar_barrados = 0
+
+    def eventFilter(self, _alvo, evento) -> bool:  # noqa: N802 (nome do Qt)
+        if evento.type() == QEvent.Type.Close and evento.spontaneous():
+            evento.ignore()
+            self.fechar_barrados += 1
+            return True
+        return False
+
+
+class _SemEntrada(SemFecharPeloSistema):
+    """IU.F44 (11/12/2026): nenhuma entrada do usuário (teclado, mouse, roda, toque, menu de contexto, soltar arrastado)
+    chega à tela enquanto a linha do cálculo roda, desde o primeiro instante. A janela modal de andamento só aparece
+    depois de `ATRASO_DA_JANELA_MS`; antes, um clique ou atalho editava o modelo enquanto o cálculo (ou o texto do
+    Ctrl+S) o lia, e o salvar marcava como salvo o que não foi gravado. A tela segue redesenhando. Só passa o soltar de
+    um botão que já estava apertado quando o cálculo começou (o arrasto em curso termina direito)."""
+
+    BLOQUEADOS = frozenset({
+        QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease, QEvent.Type.MouseButtonDblClick,
+        QEvent.Type.Wheel, QEvent.Type.KeyPress, QEvent.Type.KeyRelease, QEvent.Type.ShortcutOverride,
+        QEvent.Type.Shortcut, QEvent.Type.ContextMenu, QEvent.Type.TouchBegin, QEvent.Type.TouchUpdate,
+        QEvent.Type.TouchEnd, QEvent.Type.TabletPress, QEvent.Type.TabletRelease, QEvent.Type.DragEnter,
+        QEvent.Type.DragMove, QEvent.Type.Drop, QEvent.Type.NativeGesture, QEvent.Type.Gesture})
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.apertados = QApplication.mouseButtons()      # os que já estavam apertados podem ser soltos
+        self.barrados = 0
+
+    def eventFilter(self, alvo, evento) -> bool:  # noqa: N802 (nome do Qt)
+        tipo = evento.type()
+        if tipo == QEvent.Type.Close:
+            # CN.1 (16/12/2026, «ao clicar em Cancelar no editor de armaduras ou numa calculadora, às vezes o programa
+            # trava e não fecha»): o X da janela passava e rodava o Cancelar DENTRO do laço de espera do cálculo; o
+            # editor perguntava «Descartar as mudanças?», a pergunta ficava sob a janela de andamento e sem aceitar
+            # clique (este filtro), e o laço do cálculo não voltava mais. Fica barrado como os cliques.
+            return super().eventFilter(alvo, evento)
+        if tipo not in self.BLOQUEADOS:
+            return False
+        if tipo == QEvent.Type.MouseButtonRelease and evento.button() & self.apertados:
+            self.apertados &= ~evento.button()
+            return False
+        self.barrados += 1
+        return True
 
 
 class _Linha(QThread):
@@ -70,12 +124,12 @@ def _executar(funcao, texto, pai, titulo="Calculando", com_aviso=False, mostrar=
     if com_aviso:
         ponte = _Ponte()
 
-        def mostrar(feitos, total, txt):
+        def mostrar_aviso(feitos, total, txt):   # (o nome `mostrar` é o do argumento: com aviso a janela sempre aparecia)
             janela.setMaximum(max(total, 0))
             janela.setValue(min(feitos, total) if total > 0 else 0)
             if txt:
                 janela.setLabelText(txt)
-        ponte.aviso.connect(mostrar, Qt.ConnectionType.QueuedConnection)
+        ponte.aviso.connect(mostrar_aviso, Qt.ConnectionType.QueuedConnection)
         f0 = funcao
         funcao = lambda: f0(lambda feitos=0, total=0, texto="": ponte.aviso.emit(int(feitos or 0), int(total or 0),
                                                                                     str(texto or "")))
@@ -86,15 +140,40 @@ def _executar(funcao, texto, pai, titulo="Calculando", com_aviso=False, mostrar=
     janela.setCancelButton(None)                   # o cálculo é curto e não tem ponto de parada
     janela.setWindowModality(Qt.WindowModality.ApplicationModal)
     janela.setMinimumDuration(ATRASO_DA_JANELA_MS if mostrar else 2**31 - 1)
-    linha.finished.connect(laco.quit, Qt.ConnectionType.QueuedConnection)   # o quit chega dentro do exec
-    linha.start()
-    if not linha.isFinished():
-        janela.setValue(0)                         # arma o atraso de `minimumDuration`
-        laco.exec()
-    linha.wait()
-    if ponte is not None:
-        ponte.aviso.disconnect()                   # avisos ainda na fila não chegam à janela que vai ser destruída
-    janela.reset()
+    app = QApplication.instance()
+    sem_entrada = _SemEntrada() if app is not None else None
+
+    solto = [False]
+
+    def soltar() -> None:
+        """Devolve a tela: tira o filtro da entrada, desliga os avisos e esconde a janela de andamento. Uma vez só."""
+        if solto[0]:
+            return
+        solto[0] = True
+        if sem_entrada is not None:
+            app.removeEventFilter(sem_entrada)
+        if ponte is not None:
+            ponte.aviso.disconnect()               # aviso atrasado não mostra de novo a janela escondida
+        janela.reset()                             # esconde a janela de andamento e para o relógio de mostrar
+
+    def terminou() -> None:
+        # CN.1 (16/12/2026): a tela se solta assim que a linha termina, não só quando o laço de espera volta. Se algo
+        # abriu uma janela modal dentro do laço (uma pergunta), o laço só volta depois que ela for respondida: com a
+        # janela de andamento por cima e a entrada barrada ela não tinha resposta e o programa ficava parado de vez.
+        if not solto[0]:
+            soltar()
+            laco.quit()
+    linha.finished.connect(terminou, Qt.ConnectionType.QueuedConnection)   # o quit chega dentro do exec
+    if sem_entrada is not None:
+        app.installEventFilter(sem_entrada)        # IU.F44: a tela não aceita edição enquanto a linha lê o modelo
+    try:
+        linha.start()
+        if not linha.isFinished():
+            janela.setValue(0)                     # arma o atraso de `minimumDuration`
+            laco.exec()
+        linha.wait()
+    finally:
+        soltar()                                   # o aviso de fim que chegar depois daqui não mexe em nada
     janela.close()
     janela.deleteLater()
     if linha.erro is not None:

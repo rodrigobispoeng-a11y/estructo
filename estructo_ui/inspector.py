@@ -7,6 +7,7 @@ calculados em texto não editável e botão Aplicar no rodapé (Conceito A, item
 from __future__ import annotations
 
 import re
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from estructo import unidades as un
 from estructo.propriedades import (
     CALCULADO, ESCOLHA, NUMERO, TEXTO, VALOR_MISTO, DescricaoObjeto, valores_comuns,
 )
@@ -31,6 +33,24 @@ PASTA_AJUDA = Path(__file__).resolve().parent / "ajuda"
 ROTULO_MIN_PX = 80           # largura mínima do rótulo que quebra (FR.3b1); abaixo dela ele sumia ao lado de campo largo
 BUSCA_A_PARTIR_DE = 12       # AB.6: painéis com mais campos que isso ganham a busca de propriedade
 LARGURA_PROPRIEDADES = 320  # AB.6: px do painel Propriedades no modelador (antes 250: rótulos em 3 ou 4 linhas)
+# M7 (2º diagnóstico de desempenho, 13/12/2026): montar o painel do pilar (50 campos) levava 60–90 ms a cada seleção e a
+# cada comando na OBRA-7. Os painéis montados ficam guardados pela forma (as mesmas propriedades, unidades e opções) e
+# a seleção seguinte só troca os valores; os menos usados saem.
+PAINEIS_GUARDADOS = 6
+
+
+class _Painel:
+    """Um painel montado: o conteúdo da rolagem e os campos, grupos e linhas dele."""
+    __slots__ = ("conteudo", "campos", "grupos", "linhas", "figura", "campos_barra", "dicas")
+
+    def __init__(self) -> None:
+        self.conteudo: QWidget | None = None
+        self.campos: dict[str, QWidget] = {}
+        self.grupos: dict[str, GrupoRecolhivel] = {}
+        self.linhas: dict[str, tuple] = {}
+        self.figura: FiguraElemento | None = None
+        self.campos_barra: list[QWidget] = []
+        self.dicas: dict[str, Any] = {}       # chave → função que põe a dica da lista suspensa (a opção inteira)
 
 
 def figura_ajuda(nome: str) -> Path:
@@ -75,6 +95,21 @@ class CampoTexto(QLineEdit):
         self._valido = True
         self.mensagem = Mensagem()
         self.textEdited.connect(self._ao_editar)
+
+    def redefinir(self, valor: Any) -> None:
+        """M7: o mesmo estado de um campo novo com `valor` (o painel guardado é reaproveitado na seleção seguinte)."""
+        self._misto = valor is VALOR_MISTO
+        self.setPlaceholderText(MISTO if self._misto else "")
+        self.setText("" if self._misto or valor is None else str(valor))
+        self._original = self.text()
+        if self.property("estado"):
+            self.setProperty("estado", "")
+            self.style().unpolish(self)
+            self.style().polish(self)
+        self.mensagem.limpar()
+        if not self._valido:
+            self._valido = True
+            self.validadeAlterada.emit(True)
 
     def valor(self) -> Any:
         return VALOR_MISTO if self._misto and not self.text() else self.text().strip()
@@ -217,6 +252,15 @@ class Inspector(QWidget):
         self.rolagem.setWidgetResizable(True)
         self.rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
         self.rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # A.7 do 3º ranking de desempenho (13/12/2026): a rolagem fica sempre com o mesmo palco, e o conteúdo da vez é o
+        # único widget do layout dele. Trocar o conteúdo não tira mais o painel da rolagem (`takeWidget` deixava o
+        # painel sem pai e o `setParent` devolvia: ~30 ms cada no pilar do OBRA-7, a cada Esc e a cada seleção)
+        self._palco = QWidget()
+        self._palco_layout = QVBoxLayout(self._palco)
+        self._palco_layout.setContentsMargins(0, 0, 0, 0)
+        self._palco_layout.setSpacing(0)
+        self._no_palco: QWidget | None = None
+        self.rolagem.setWidget(self._palco)
         coluna.addWidget(self.rolagem, 1)
         self.barra = BarraAplicarCancelar()
         self.barra.setContentsMargins(8, 0, 8, 8)
@@ -234,6 +278,8 @@ class Inspector(QWidget):
         self.objetos: list[dict[str, Any]] = []
         self.painel_externo: QWidget | None = None
         self.rodape_externo: QWidget | None = None
+        self._paineis: OrderedDict = OrderedDict()     # M7: forma → _Painel guardado (fora da tela)
+        self._painel: tuple | None = None              # (forma, _Painel) do painel na rolagem
         self.limpar()
 
     # --- API ---------------------------------------------------------------------------
@@ -263,7 +309,8 @@ class Inspector(QWidget):
         self.barra.hide()
         if self.painel_externo is not painel:
             self._soltar_painel()
-            self.rolagem.setWidget(painel)
+            self._guardar_painel()
+            self._por_na_rolagem(painel)
             self.painel_externo = painel
             if rodape is not None:
                 visivel = not rodape.isHidden()
@@ -274,11 +321,38 @@ class Inspector(QWidget):
                 self.rodape_externo = rodape
         painel.show()
 
+    def conteudo_da_rolagem(self) -> QWidget | None:
+        """O que a rolagem mostra (o painel do objeto, o painel externo ou o vazio)."""
+        import shiboken6
+        w = self._no_palco
+        return w if w is not None and shiboken6.isValid(w) else None
+
+    def _por_na_rolagem(self, widget: QWidget) -> None:
+        """Mostra `widget` na rolagem no lugar do que estava (que fica oculto, fora do layout, sem trocar de pai). Como
+        o `setWidget` da QScrollArea: o widget pinta o próprio fundo."""
+        if self.conteudo_da_rolagem() is widget:
+            return
+        self._tirar_da_rolagem()
+        if widget.parentWidget() is not self._palco:
+            widget.setParent(self._palco)
+        widget.setAutoFillBackground(True)
+        self._palco_layout.addWidget(widget)
+        widget.show()
+        self._no_palco = widget
+
+    def _tirar_da_rolagem(self) -> QWidget | None:
+        """Tira o conteúdo da vez do layout e o oculta; devolve-o (None se não havia)."""
+        w = self.conteudo_da_rolagem()
+        self._no_palco = None
+        if w is not None:
+            self._palco_layout.removeWidget(w)
+            w.hide()
+        return w
+
     def _soltar_painel(self) -> None:
         """Tira o painel externo da rolagem antes de trocar o conteúdo (a QScrollArea apagaria o widget)."""
-        if self.painel_externo is not None and self.rolagem.widget() is self.painel_externo:
-            painel = self.rolagem.takeWidget()
-            painel.hide()
+        if self.painel_externo is not None and self.conteudo_da_rolagem() is self.painel_externo:
+            painel = self._tirar_da_rolagem()
             painel.setParent(None)
         if self.rodape_externo is not None:
             visivel = not self.rodape_externo.isHidden()
@@ -297,7 +371,14 @@ class Inspector(QWidget):
         self.busca.hide()
         self.dica.setText(dica or "Selecione um item na árvore ou numa vista para ver as propriedades.")
         self.dica.show()
-        self.rolagem.setWidget(QWidget())
+        self._guardar_painel()
+        import shiboken6
+        vazio = getattr(self, "_vazio", None)
+        if vazio is None or not shiboken6.isValid(vazio) or self.conteudo_da_rolagem() is not vazio:
+            # EM.10 (13/12/2026): já vazio, fica (trocar o widget da rolagem custava ~40 ms a cada comando na folha)
+            if vazio is None or not shiboken6.isValid(vazio):
+                self._vazio = QWidget()
+            self._por_na_rolagem(self._vazio)
         self.barra.campos = []
         self.barra.hide()
 
@@ -309,38 +390,23 @@ class Inspector(QWidget):
         self.subtitulo.setText(descricao.tipo if len(objetos) == 1 and descricao.tipo != titulo else "")
         self.dica.hide()
         valores = valores_comuns(descricao, objetos)
-        conteudo = QWidget()
-        conteudo.setObjectName("conteudoInspector")
-        coluna = QVBoxLayout(conteudo)
-        coluna.setContentsMargins(0, 0, 0, 0)
-        coluna.setSpacing(2)
-        self.campos, self.grupos, self.linhas = {}, {}, {}
-        self.barra.campos = []
-        self.figura = None
-        if len(objetos) == 1 and descricao.icone in FiguraElemento.TIPOS:     # AB.6c: figura viva no alto
-            self.figura = FiguraElemento(descricao.icone)
-            coluna.addWidget(self.figura)
-        for nome_grupo in descricao.grupos():
-            grupo = GrupoRecolhivel(nome_grupo, grade=True)
-            self.grupos[nome_grupo] = grupo
-            for p in descricao.do_grupo(nome_grupo):
-                campo = self._criar_campo(p, valores[p.chave])
-                campo.setObjectName(f"campo_{p.chave}")
-                self.campos[p.chave] = campo
-                rotulo, caixa_rotulo = self._rotulo_e_caixa(p)
-                caixa = self._com_botoes(p, campo)
-                grupo.linha(caixa_rotulo, caixa)
-                self.linhas[p.chave] = (rotulo, caixa_rotulo, caixa, nome_grupo)
-                if p.editavel:
-                    self.barra.acompanhar(campo)
-                    for nome in ("valorAlterado", "escolhaAlterada", "textoAlterado"):
-                        sinal = getattr(campo, nome, None)
-                        if sinal is not None:
-                            sinal.connect(lambda *_, c=p.chave: self._marcar_alterado(c))
-                    if isinstance(campo, CampoTexto):
-                        grupo.linha(None, campo.mensagem)
-                        campo.textoAlterado.connect(lambda *_: self.barra.atualizar())
-            coluna.addWidget(grupo)
+        forma = self._forma(descricao, objetos)
+        no_lugar = forma is not None and self._painel is not None and self._painel[0] == forma \
+            and self.conteudo_da_rolagem() is self._painel[1].conteudo
+        if no_lugar:                                  # o mesmo painel já está na rolagem: nem sai dela (23 ms)
+            painel = self._painel[1]
+        else:
+            self._guardar_painel()
+            painel = self._paineis.pop(forma, None) if forma is not None else None
+        guardado = painel is not None
+        if not guardado:
+            painel = self._montar(descricao, valores)
+        self._painel = (forma, painel)
+        self.campos, self.grupos, self.linhas = painel.campos, painel.grupos, painel.linhas
+        self.barra.campos = painel.campos_barra
+        self.figura = painel.figura
+        if guardado:                                  # o mesmo estado de um painel novo, com os valores de agora
+            self._redefinir(painel, descricao, valores)
         # campos que o objeto trava (ex.: b e h do pilar poligonal, pedido de 10/11/2026 00h02): desabilitados e, desde
         # o AB.6 (06/12/2026), fora da tela: as abas do pilar retangular e a viga da escada lisa não ocupam o painel
         travados = set().union(*(o.travados() for o in self.objetos if hasattr(o, "travados")))
@@ -364,30 +430,131 @@ class Inspector(QWidget):
         for chave in (set(bloqueados) - travados) & set(self.campos):
             self.campos[chave].setEnabled(False)
             self.campos[chave].setToolTip(bloqueados[chave])
-        coluna.addStretch(1)
-        self.rolagem.setWidget(conteudo)
+        if not no_lugar:
+            self._por_na_rolagem(painel.conteudo)
+        self.rolagem.verticalScrollBar().setValue(0)
         self.busca.blockSignals(True)
         self.busca.clear()
         self.busca.blockSignals(False)
         # AB.6: o que não se aplica ao valor escolhido na tela (a forma do pilar, o modelo da escada) some na hora
         self._regras_ocultos = [o.ocultos_para for o in self.objetos[:1] if hasattr(o, "ocultos_para")]
-        if self._regras_ocultos:
-            for campo in self.campos.values():
-                sinal = getattr(campo, "escolhaAlterada", None)
-                if sinal is not None:
-                    sinal.connect(lambda *_: self._reavaliar_ocultos())
         self._reavaliar_ocultos(filtrar=False)
         if self.figura is not None:
-            for campo in self.campos.values():
-                for nome in ("valorAlterado", "escolhaAlterada"):
-                    sinal = getattr(campo, nome, None)
-                    if sinal is not None:
-                        sinal.connect(lambda *_: self._atualizar_figura())
             self._atualizar_figura()
         self.busca.setVisible(len(self.campos) - len(self.ocultos) > BUSCA_A_PARTIR_DE)
         self._filtrar("")
         self.barra.show()
         self.barra.atualizar()
+
+    def _montar(self, descricao: DescricaoObjeto, valores: dict[str, Any]) -> _Painel:
+        """Monta o painel da descrição (campos, grupos, figura) com os valores; as ligações dos sinais valem para
+        qualquer seleção seguinte que reaproveite o painel (M7)."""
+        painel = _Painel()
+        conteudo = QWidget()
+        conteudo.setObjectName("conteudoInspector")
+        coluna = QVBoxLayout(conteudo)
+        coluna.setContentsMargins(0, 0, 0, 0)
+        coluna.setSpacing(2)
+        painel.conteudo = conteudo
+        self.campos, self.grupos, self.linhas = painel.campos, painel.grupos, painel.linhas
+        self.barra.campos = painel.campos_barra
+        if len(self.objetos) == 1 and descricao.icone in FiguraElemento.TIPOS:     # AB.6c: figura viva no alto
+            painel.figura = FiguraElemento(descricao.icone)
+            coluna.addWidget(painel.figura)
+        for nome_grupo in descricao.grupos():
+            grupo = GrupoRecolhivel(nome_grupo, grade=True)
+            painel.grupos[nome_grupo] = grupo
+            for p in descricao.do_grupo(nome_grupo):
+                campo = self._criar_campo(p, valores[p.chave])
+                campo.setObjectName(f"campo_{p.chave}")
+                painel.campos[p.chave] = campo
+                dica = getattr(campo, "_dica_da_opcao", None)
+                if dica is not None:
+                    painel.dicas[p.chave] = dica
+                rotulo, caixa_rotulo = self._rotulo_e_caixa(p)
+                caixa = self._com_botoes(p, campo)
+                grupo.linha(caixa_rotulo, caixa)
+                painel.linhas[p.chave] = (rotulo, caixa_rotulo, caixa, nome_grupo)
+                if p.editavel:
+                    self.barra.acompanhar(campo)
+                    for nome in ("valorAlterado", "escolhaAlterada", "textoAlterado"):
+                        sinal = getattr(campo, nome, None)
+                        if sinal is not None:
+                            sinal.connect(lambda *_, c=p.chave: self._marcar_alterado(c))
+                    if isinstance(campo, CampoTexto):
+                        grupo.linha(None, campo.mensagem)
+                        campo.textoAlterado.connect(lambda *_: self.barra.atualizar())
+            coluna.addWidget(grupo)
+        coluna.addStretch(1)
+        for campo in painel.campos.values():
+            sinal = getattr(campo, "escolhaAlterada", None)
+            if sinal is not None:          # AB.6: só reavalia quando a seleção atual tem regra de ocultar campos
+                sinal.connect(lambda *_: self._regras_ocultos and self._reavaliar_ocultos())
+        if painel.figura is not None:
+            for campo in painel.campos.values():
+                for nome in ("valorAlterado", "escolhaAlterada"):
+                    sinal = getattr(campo, nome, None)
+                    if sinal is not None:
+                        sinal.connect(lambda *_: self._atualizar_figura())
+        return painel
+
+    def _forma(self, descricao: DescricaoObjeto, objetos) -> tuple | None:
+        """M7: o que decide os campos do painel (tudo menos os valores e os bloqueios): propriedades, unidade de
+        apresentação, opções (com o tipo do dado: True e 1 dão campos diferentes), botões, figura e a fonte; None
+        quando alguma parte não se compara (o painel é montado do zero)."""
+        try:
+            forma = (descricao.icone, len(objetos) == 1, self.font().key(), tuple(
+                (p.chave, p.rotulo, p.grupo, p.tipo, p.grandeza,
+                 un.unidade_de_apresentacao(p.grandeza) if p.tipo == NUMERO else None,
+                 tuple((r, type(d), d) for r, d in p.opcoes), p.minimo, p.maximo, p.minimo_inclusivo, p.casas,
+                 p.obrigatorio, p.ajuda, p.figura, p.botoes) for p in descricao.propriedades))
+            hash(forma)
+        except (TypeError, ValueError):
+            return None
+        return forma
+
+    def _guardar_painel(self) -> None:
+        """Tira da rolagem o painel montado (a rolagem apagaria o widget) e o guarda pela forma; o mais antigo sai."""
+        if self._painel is None:
+            return
+        forma, painel = self._painel
+        self._painel = None
+        if self.conteudo_da_rolagem() is painel.conteudo:
+            self._tirar_da_rolagem()
+        if forma is None:
+            painel.conteudo.deleteLater()
+            return
+        painel.conteudo.hide()                         # fica no palco, fora do layout (sem trocar de pai)
+        self._paineis[forma] = painel
+        while len(self._paineis) > PAINEIS_GUARDADOS:
+            self._paineis.popitem(last=False)[1].conteudo.deleteLater()
+
+    def _redefinir(self, painel: _Painel, descricao: DescricaoObjeto, valores: dict[str, Any]) -> None:
+        """Deixa o painel guardado como um painel novo da mesma descrição com `valores`: valor e original de cada
+        campo, nada inválido nem alterado, habilitado, dicas de fábrica e grupos abertos (M7)."""
+        for p in descricao.propriedades:
+            campo, valor = painel.campos[p.chave], valores[p.chave]
+            if isinstance(campo, CampoNumerico):
+                campo.definir_valor(valor)
+                campo.marcar_como_original()
+            elif isinstance(campo, CampoEscolha):
+                campo.definir_valor(valor)
+                campo.marcar_como_original()
+            elif isinstance(campo, CampoTexto):
+                campo.redefinir(valor)
+            else:
+                campo.setText(MISTO if valor is VALOR_MISTO else str(valor))
+            campo.setEnabled(True)
+            campo.setToolTip("")
+            if p.chave in painel.dicas:
+                painel.dicas[p.chave]()
+            rotulo = painel.linhas[p.chave][0]
+            if rotulo.property("alterado"):
+                rotulo.setProperty("alterado", False)
+                rotulo.style().unpolish(rotulo)
+                rotulo.style().polish(rotulo)
+        for grupo in painel.grupos.values():
+            grupo.botao.setChecked(True)
 
     def _atualizar_figura(self) -> None:
         self.figura.definir({chave: self.campos[chave].valor() for chave in ("b", "h", "forma")
@@ -504,6 +671,7 @@ class Inspector(QWidget):
                 c.setToolTip(TEXTOS_COMPLETOS.get(c.currentText(), c.currentText()))
             campo.currentIndexChanged.connect(dica)
             dica()
+            campo._dica_da_opcao = dica          # M7: o painel reaproveitado põe a dica de volta
             return campo
         if p.tipo == CALCULADO:
             rotulo = QLabel(MISTO if valor is VALOR_MISTO else str(valor))

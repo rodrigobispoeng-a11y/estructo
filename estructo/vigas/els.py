@@ -9,6 +9,7 @@ As decisões D19 a D24 citadas são as do app (seção 6 do PLANEJAMENTO.md do F
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 from estructo.concreto import ancoragem as anc
@@ -101,10 +102,28 @@ def _faixas(sec: fx.Secao, positivo: bool) -> list[tuple[float, float, float]]:
     return [(0.0, sec.h - sec.hf, sec.bw), (sec.h - sec.hf, sec.h, sec.bf)]
 
 
+_ESTADIO2: dict = {}
+
+
 def estadio2(sec: fx.Secao, positivo: bool, ae: float, as_t: float, d: float,
              as_c: float = 0.0, dc: float = 0.0) -> Estadio2:
     """Linha neutra e inércia da seção fissurada (concreto à tração desprezado, materiais
-    elásticos, aço homogeneizado por αe; As′ entra com αe, como no Bastos)."""
+    elásticos, aço homogeneizado por αe; As′ entra com αe, como no Bastos). PG.41 (11/12/2026): a fissuração da viga
+    pede a mesma seção com a mesma armadura em centenas de pontos; o resultado fica guardado pelo valor dos
+    argumentos (com o tipo e o sinal do zero de cada um), a mesma conta."""
+    valores = (sec.bw, sec.h, sec.bf, sec.hf, positivo, ae, as_t, d, as_c, dc)
+    chave = valores + tuple([(i, type(v)) for i, v in enumerate(valores)
+                             if type(v) is not float or (v == 0.0 and math.copysign(1.0, v) < 0.0)])
+    r = _ESTADIO2.get(chave)
+    if r is None:
+        if len(_ESTADIO2) >= 50_000:
+            _ESTADIO2.clear()
+        r = _ESTADIO2[chave] = _estadio2(sec, positivo, ae, as_t, d, as_c, dc)
+    return r
+
+
+def _estadio2(sec: fx.Secao, positivo: bool, ae: float, as_t: float, d: float,
+              as_c: float = 0.0, dc: float = 0.0) -> Estadio2:
     faixas = _faixas(sec, positivo)
 
     def comprimidas(x: float) -> list[tuple[float, float, float]]:
@@ -187,6 +206,7 @@ class Fissuracao:
     wk1: float               # mm
     wk2: float               # mm
     wk_lim: float            # mm
+    wk_maior: bool = True    # D-2250: a maior das duas expressões, como o TQS; False = a menor (17.3.3.2)
 
     @property
     def fissurada(self) -> bool:
@@ -194,7 +214,9 @@ class Fissuracao:
 
     @property
     def wk(self) -> float:
-        return min(self.wk1, self.wk2) if self.fissurada else 0.0
+        if not self.fissurada:
+            return 0.0
+        return max(self.wk1, self.wk2) if self.wk_maior else min(self.wk1, self.wk2)
 
     @property
     def ok(self) -> bool:
@@ -209,7 +231,7 @@ def aberturas(phi: float, eta1: float, sigma_s: float, es: float, rho_r: float,
 
 
 def fissuracao(sec: fx.Secao, positivo: bool, arm: Armadura, m_freq: float, conc: fx.Concreto,
-               ae: float, es: float, eta1: float, wk_lim: float) -> Fissuracao:
+               ae: float, es: float, eta1: float, wk_lim: float, wk_maior: bool = True) -> Fissuracao:
     fct = 0.7 * conc.fctm
     mr = momento_fissuracao(sec, positivo, fct)
     m = abs(m_freq)
@@ -222,7 +244,7 @@ def fissuracao(sec: fx.Secao, positivo: bool, arm: Armadura, m_freq: float, conc
     rho = arm.as_t / acri
     wk1, wk2 = aberturas(arm.phi, eta1, sigma, es, rho, conc.fctm)
     return Fissuracao(m, fct, fator_forma(sec, positivo), mr, e2, sigma, h_tir, sec.bw, acri,
-                      rho, arm.phi, eta1, es, conc.fctm, wk1, wk2, wk_lim)
+                      rho, arm.phi, eta1, es, conc.fctm, wk1, wk2, wk_lim, wk_maior)
 
 
 # ---------------------------------------------------------------- flecha

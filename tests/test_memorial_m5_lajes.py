@@ -19,6 +19,9 @@ from estructo.lajes import dimensionamento as dm
 from estructo.lajes import memoria_memorial as mm
 from estructo.lajes import processamento as lp
 
+pytestmark = pytest.mark.usefixtures("lajes_materiais_classe_antes_d2430",
+                                      "fundacoes_materiais_classe_antes_d2430")   # D-2430: C30/CA-50 da classe
+
 KN_TF = 9.80665
 
 

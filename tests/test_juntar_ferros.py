@@ -18,7 +18,19 @@ from estructo.vigas import armacao as am
 from estructo.vigas import juncao
 from estructo.vigas import processamento as pr
 
-from test_fatia_viga_grelha import caso
+from estructo.modelo import Criterio
+
+from test_fatia_viga_grelha import caso as _caso_grelha
+
+
+def caso(**kw):
+    """O caso da fatia 1 com o detalhamento de antes da CAL.6 (porta-estribo ø10 e bitolas de flexão a partir de ø10,
+    D-1825/D-1826), que é o desta conta à mão."""
+    proj, ed, ter, v = _caso_grelha(**kw)
+    proj.criterios = list(proj.criterios or []) + [
+        Criterio("vigas_bitola_porta_estribos", 10.0, "escritório"),
+        Criterio("vigas_bitolas_flexao", (10.0, 12.5, 16.0, 20.0, 25.0), "escritório")]
+    return proj, ed, ter, v
 
 
 def _processado(v_edit=None):

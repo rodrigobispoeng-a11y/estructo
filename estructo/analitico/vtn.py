@@ -42,6 +42,15 @@ def fatores(snap: ct.AnalysisSnapshot) -> tuple[float, float] | None:
     return principal, mulaxi
 
 
+def _vertical(b: ct.BarraAnalitica, m: tuple, mulaxi: float) -> tuple:
+    """Modificadores das verticais no VTN: área × MULAXI; no pilar-parede com faixas (D-2080), também a inércia do
+    feixe com a área × MULAXI (fIy = MULAXI·ty + oy)."""
+    if b.inercia_faixas is None:
+        return (mulaxi, *m[1:])
+    ty, oy, tz, oz = b.inercia_faixas[:4]          # D-2080b: o par do Iyz segue com a área (fA = m[0]) no núcleo
+    return (mulaxi, mulaxi * ty + oy, mulaxi * tz + oz, m[3])
+
+
 def portico_vtn(snap: ct.AnalysisSnapshot) -> ct.AnalysisSnapshot | None:
     """O snapshot VTN: a área das barras dos pilares × MULAXI no conjunto das verticais; None se não há VTN."""
     f = fatores(snap)
@@ -51,7 +60,7 @@ def portico_vtn(snap: ct.AnalysisSnapshot) -> ct.AnalysisSnapshot | None:
     barras, mudou = [], False
     for b in snap.barras:
         if b.origem and b.origem[0].motivo in MOTIVOS_PILAR:
-            b = replace(b, modificadores=tuple((c, (mulaxi, *m[1:]) if c == CONJUNTO else m)
+            b = replace(b, modificadores=tuple((c, _vertical(b, m, mulaxi) if c == CONJUNTO else m)
                                                for c, m in b.modificadores))
             mudou = True
         barras.append(b)
@@ -62,9 +71,57 @@ def portico_vtn(snap: ct.AnalysisSnapshot) -> ct.AnalysisSnapshot | None:
     return ct.com_hash(replace(snap, barras=tuple(barras), parametros=parametros))
 
 
+# D-2023 (VI.10b4k, OBRA-3 R02): o hiperestático de protensão não leva o MULAXI. No CASSIM.DAT do TQSW o caso HIPER
+# é «(0) não afetada por MULAXI» (e «não afetada por VT»); no FOR0001.RSX da OBRA-3 o caso 5 encurta o lance 10,50–13,95
+# do P8 (19 × 30, E 2,95·10⁶ tf/m²) 0,016 mm com N 0,77 tf: EA/L × 1 (48 700 tf/m), quando os casos 1–4 andam × 10.
+# Com o MULAXI o pilar vira apoio quase rígido e prende o P·e das vigas protendidas: no P8 1,47 tf no topo × TQS 0,53.
+# Os nomes são os de `estructo.lajes.hiperestatico.CASO` e `CASO_ATO`, sem importar as lajes aqui.
+CASOS_SEM_MULAXI = frozenset({"Hiperestático de protensão", "Hiperestático de protensão no ato"})
+CRITERIO_HIPERESTATICO = "portico_hiperestatico_sem_mulaxi"
+
+
+def portico_sem_mulaxi(snap: ct.AnalysisSnapshot) -> ct.AnalysisSnapshot | None:
+    """D-2023: o snapshot com a área dos pilares (lances e lâminas) × 1 no conjunto das verticais, para o hiperestático
+    de protensão; None com o critério desligado ou sem pilar com o MULAXI (nada muda)."""
+    if _par(snap, CRITERIO_HIPERESTATICO, 0.0) < 0.5:
+        return None
+    barras, mudou = [], False
+    for b in snap.barras:
+        m = dict(b.modificadores).get(CONJUNTO)
+        if b.origem and b.origem[0].motivo in MOTIVOS_PILAR and m is not None and abs(m[0] - 1.0) > 1e-12:
+            b = replace(b, modificadores=tuple((c, _vertical(b, mm, 1.0) if c == CONJUNTO else mm)
+                                               for c, mm in b.modificadores))
+            mudou = True
+        barras.append(b)
+    if not mudou:
+        return None
+    parametros = tuple(snap.parametros) + (ct.Parametro(
+        "hiperestatico_sem_mulaxi", 1.0, "D-2023: hiperestático de protensão com a área dos pilares × 1 (TQS)"),)
+    return ct.com_hash(replace(snap, barras=tuple(barras), parametros=parametros))
+
+
+def resolver_casos(snap: ct.AnalysisSnapshot, resolver_caso, casos=None) -> dict:
+    """Os casos do snapshot (todos ou `casos`) por `resolver_caso(snap, caso)`; o hiperestático de protensão das
+    verticais no `portico_sem_mulaxi` (D-2023), com o hash do snapshot para a superposição."""
+    sem = None
+    saida = {}
+    for c in snap.casos:
+        if casos is not None and c.id not in casos:
+            continue
+        if c.id in CASOS_SEM_MULAXI and c.conjunto_id == CONJUNTO:
+            if sem is None:
+                sem = portico_sem_mulaxi(snap) or snap
+            if sem is not snap:
+                saida[c.id] = replace(resolver_caso(sem, c.id), hash_snapshot=snap.hash)
+                continue
+        saida[c.id] = resolver_caso(snap, c.id)
+    return saida
+
+
 def resolver_vtn(snap: ct.AnalysisSnapshot, resultados: dict, vtn: ct.AnalysisSnapshot, resolver_caso) -> dict:
-    """Os casos do VTN: os verticais resolvidos de novo; os horizontais são os mesmos do pórtico principal (as barras
-    só mudam no conjunto das verticais), com o hash do VTN para a superposição."""
-    verticais = {c.id for c in snap.casos if c.conjunto_id == CONJUNTO}
+    """Os casos do VTN: os verticais resolvidos de novo; os horizontais e o hiperestático de protensão (D-2023: o
+    caso 5 do TQS é um só, nas combinações principais e nas do VTN) são os mesmos do pórtico principal (as barras só
+    mudam no conjunto das verticais), com o hash do VTN para a superposição."""
+    verticais = {c.id for c in snap.casos if c.conjunto_id == CONJUNTO} - CASOS_SEM_MULAXI   # D-2023: um caso só
     return {caso: resolver_caso(vtn, caso) if caso in verticais else replace(r, hash_snapshot=vtn.hash)
             for caso, r in resultados.items()}

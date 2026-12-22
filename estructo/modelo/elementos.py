@@ -14,7 +14,9 @@ planta em que morre. A viga pertence à planta (pavimento), como no TQS.
 """
 from __future__ import annotations
 
+import copy
 import math
+import pickle
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -122,6 +124,140 @@ def carga_linear_da_viga(carga, viga) -> float:
     return float(carga.valor)
 
 
+_ATOMOS = (float, int, str, bool, type(None))
+_ATOMOS_SET = frozenset(_ATOMOS)
+
+
+def _copia_funda(self, memo):
+    """M3 (13/12/2026, modelador sem travar): o `copy.deepcopy` destes objetos pequenos e numerosos (os ~3 mil vazios
+    de uma nervurada, as cargas lineares), sem o `__reduce_ex__` genérico: o mesmo resultado (objeto novo da mesma
+    classe, o `memo` respeitado, cada campo copiado fundo), com os números, textos e tuplas de números passados como
+    estão, como o `deepcopy` já faz com eles. O grip numa nervurada copiava a laje 4 vezes (histórico e ajuste)."""
+    cls = type(self)
+    novo = cls.__new__(cls)
+    memo[id(self)] = novo
+    estado = {}
+    for chave, valor in self.__dict__.items():
+        tipo = type(valor)
+        if tipo in _ATOMOS or (tipo is tuple and all(type(x) in _ATOMOS for x in valor)):
+            estado[chave] = valor
+        elif chave in _CAMPOS_DE_DADOS:
+            estado[chave] = copia_dos_dados(valor, memo)
+        else:
+            estado[chave] = copy.deepcopy(valor, memo)
+    novo.__dict__.update(estado)
+    return novo
+
+
+# IU.F149 (20/12/2026, apagar viga ≤ 50 ms): os campos que guardam só dados lidos do TQS (dicionários e listas de
+# números e textos, o desenho de cada viga e pilar); `copy.deepcopy` andava neles nó a nó em Python (0,15 a 0,35 ms por
+# viga do LAZER da OBRA-7, copiada 4 a 6 vezes a cada Delete)
+_CAMPOS_DE_DADOS = frozenset({"armadura_tqs", "desenho_tqs"})
+
+
+def copia_dos_dados(valor, memo=None):
+    """IU.F149: a cópia funda de um dicionário de dados pela ida e volta do `pickle` (em C), o mesmo que o `deepcopy`
+    devolve para dados puros (mesmos tipos, valores e ordem; objetos repetidos lá dentro continuam um só), com o `memo`
+    respeitado. O que o `pickle` não leva (e qualquer valor que não seja `dict`) cai no `deepcopy` de sempre."""
+    if memo is None:
+        memo = {}
+    ja = memo.get(id(valor))
+    if ja is not None:
+        return ja
+    if type(valor) is dict:
+        try:
+            novo = pickle.loads(pickle.dumps(valor, pickle.HIGHEST_PROTOCOL))
+        except Exception:  # noqa: BLE001 (o que não vai pelo pickle vai pelo deepcopy, como antes)
+            return copy.deepcopy(valor, memo)
+        memo[id(valor)] = novo
+        copy._keep_alive(valor, memo)
+        return novo
+    return copy.deepcopy(valor, memo)
+
+
+def copia_do_campo(nome: str, valor):
+    """IU.F149: `copy.deepcopy(valor)` de um campo de elemento, com os campos de dados do TQS pela `copia_dos_dados`."""
+    if nome in _CAMPOS_DE_DADOS:
+        return copia_dos_dados(valor)
+    return copy.deepcopy(valor)
+
+
+def _copia_dos_vazios(vazios, memo):
+    """IU.F107 (15/12/2026, comandos ≤ 50 ms): a lista dos vazios de uma nervurada (1.644 na maior laje da OBRA-7)
+    copiada sem passar o `deepcopy` vazio a vazio: cada `VazioLaje` só de números e da tupla de números do centro ganha
+    um objeto novo com os mesmos valores (o que o `deepcopy` faz com eles), o `memo` respeitado (o mesmo vazio duas
+    vezes na lista continua um objeto só). Qualquer outro conteúdo cai no `deepcopy` de sempre. Apagar uma viga ao
+    lado de duas nervuradas copiava cada nervura ~10 vezes (ajuste das lajes, histórico, aplicar) a ~2,4 ms cada."""
+    if type(vazios) is not list:
+        return copy.deepcopy(vazios, memo)
+    global _copiar_vazios_rs
+    if _copiar_vazios_rs is ...:
+        _copiar_vazios_rs = _copiar_vazios_do_nucleo()
+    if _copiar_vazios_rs is not None:    # IU.F150: o mesmo laço no núcleo compilado (nucleo/src/copias.rs)
+        nova = _copiar_vazios_rs(vazios, VazioLaje, memo, copy.deepcopy)
+        copy._keep_alive(vazios, memo)
+        return nova
+    nova: list = []
+    memo[id(vazios)] = nova
+    por = nova.append
+    criar = object.__new__
+    pegar = memo.get
+    atomos = _ATOMOS_SET
+    for v in vazios:
+        ja = pegar(id(v))
+        if ja is not None:
+            por(ja)
+            continue
+        if type(v) is VazioLaje:
+            d = v.__dict__
+            try:
+                c = d["centro"]
+                simples = (len(d) == 3 and type(c) is tuple and len(c) == 2 and type(c[0]) in atomos
+                           and type(c[1]) in atomos and type(d["medida_x"]) in atomos and type(d["medida_y"]) in atomos)
+            except KeyError:
+                simples = False
+            if simples:
+                n = criar(VazioLaje)
+                n.__dict__.update(d)
+                memo[id(v)] = n
+                por(n)
+                continue
+        por(copy.deepcopy(v, memo))
+    copy._keep_alive(vazios, memo)
+    return nova
+
+
+def _copiar_vazios_do_nucleo():
+    """IU.F150 (20/12/2026): a `_copia_dos_vazios` no núcleo compilado (3,5× mais rápida; a nervura é copiada 3 vezes a
+    cada Delete perto dela), ou None (sem a biblioteca, núcleo antigo ou `ESTRUCTO_NUCLEO=python`): o laço abaixo, que
+    é a referência (`tests/test_copia_vazios_nucleo_iu_f150.py` compara os dois)."""
+    from estructo.geometria import nucleo
+    if VazioLaje.__new__ is not object.__new__:   # o núcleo cria o objeto pelo `tp_new` do `object`
+        return None
+    return getattr(nucleo.modulo(), "copiar_vazios", None)
+
+
+_copiar_vazios_rs = ...           # na 1ª cópia (a classe `VazioLaje` vem depois)
+
+
+def _copia_da_nervura(self, memo):
+    """IU.F107: como `_copia_funda`, com os vazios pela `_copia_dos_vazios`."""
+    cls = type(self)
+    novo = cls.__new__(cls)
+    memo[id(self)] = novo
+    estado = {}
+    for chave, valor in self.__dict__.items():
+        tipo = type(valor)
+        if tipo in _ATOMOS or (tipo is tuple and all(type(x) in _ATOMOS for x in valor)):
+            estado[chave] = valor
+        elif chave == "vazios":
+            estado[chave] = _copia_dos_vazios(valor, memo)
+        else:
+            estado[chave] = copy.deepcopy(valor, memo)
+    novo.__dict__.update(estado)
+    return novo
+
+
 @dataclass
 class CargaLinearLaje:
     """K.4d: carga linear sobre a laje, ao longo de uma polilinha em planta (parede sobre laje; PLANEJAMENTO 4.4,
@@ -133,6 +269,8 @@ class CargaLinearLaje:
     descricao: str = ""
     origem: dict[str, Any] | None = None
     caso: str = ""             # D-460: como na `CargaAplicada`
+
+    __deepcopy__ = _copia_funda
 
 
 COMPONENTES_PONTUAL = ("FX", "FY", "FZ", "MX", "MY")   # D-462: forças em kN, momentos em kN·m
@@ -287,6 +425,64 @@ def validar_carga_reservatorio(c: Any, base: str) -> list:
     return p
 
 
+@dataclass
+class CargaEmpuxo:
+    """EMP.1 (D-2274, 13/12/2026; decisão do Eng. Rodrigo «Só o empuxo agora»): carga de empuxo lateral numa face, como
+    a do Modelador do TQS («Cargas de empuxo sobre uma face», `SoilPressureLoad`, docs.tqs.com.br id 3732): uma linha
+    em planta (dois pontos, m), guardada na planta do TOPO (o TQS cria o objeto na planta do topo), que atua da planta
+    `pavimento_base_id` até esta. Pressões horizontais (kN/m²) na base e no topo, lineares entre elas: `g_*` a parte
+    permanente e `q_*` a acidental. `caso`: número do caso de empuxo independente (TQS: Dados do edifício > Cargas >
+    Adicionais > Empuxo, «cada caso combina separadamente»). Para o lado do aterro vale o do TQS: a carga empurra para
+    a esquerda de quem anda do 1º ao 2º ponto (a conferir na sonda da EMP.2). Sem o muro: é a carga solta, como o TQS
+    (o `Muro` integrado do Estructo continua como opção). A repartição aos pilares (até 1 m da linha, PARFOR.DAT) é da
+    EMP.2, medida no TQS."""
+    pontos: list = field(default_factory=list)
+    pavimento_base_id: str = ""
+    id: str = field(default_factory=_novo_id)
+    g_base: float = 0.0
+    g_topo: float = 0.0
+    q_base: float = 0.0
+    q_topo: float = 0.0
+    caso: int = 1
+    descricao: str = ""
+    nome: str = "EMP"
+    revisao: int = 0
+
+
+def construir_carga_empuxo(dados: dict[str, Any], construir) -> "CargaEmpuxo":
+    """EMP.1: os pontos do JSON viram tuplas."""
+    bruto = dict(dados) if isinstance(dados, dict) else dados
+    if isinstance(bruto, dict) and "pontos" in bruto:
+        bruto["pontos"] = _pontos_do_arquivo(bruto["pontos"])
+    return construir(CargaEmpuxo, bruto, "carga_empuxo")
+
+
+def validar_carga_empuxo(c: Any, base: str, cota_do_pavimento: dict, cota_propria: float) -> list:
+    """EMP.1: dois pontos distintos; planta-base que existe e fica abaixo da planta da carga; pressões finitas e ≥ 0;
+    caso inteiro ≥ 1. `cota_do_pavimento`: id → cota (m)."""
+    from estructo.modelo import ERRO, Problema
+    if not isinstance(c, CargaEmpuxo):
+        return [Problema(ERRO, base, "Carga de empuxo inválida.")]
+    nome = c.nome or "empuxo"
+    p: list = []
+    if not (_pontos_validos(c.pontos) and len(c.pontos) == 2
+            and math.dist(c.pontos[0], c.pontos[1]) > 1e-6):
+        p.append(Problema(ERRO, f"{base}.pontos", f"{nome}: a carga de empuxo precisa de dois pontos distintos."))
+    cota_base = cota_do_pavimento.get(c.pavimento_base_id)
+    if cota_base is None:
+        p.append(Problema(ERRO, f"{base}.pavimento_base_id", f"{nome}: a planta da base não existe."))
+    elif not cota_base < cota_propria - 1e-9:
+        p.append(Problema(ERRO, f"{base}.pavimento_base_id",
+                          f"{nome}: a planta da base tem de ficar abaixo da planta da carga (o topo)."))
+    for campo in ("g_base", "g_topo", "q_base", "q_topo"):
+        v = getattr(c, campo)
+        if not (_finito(v) and v >= 0):
+            p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: pressão de empuxo inválida ({campo})."))
+    if not (isinstance(c.caso, int) and not isinstance(c.caso, bool) and c.caso >= 1):
+        p.append(Problema(ERRO, f"{base}.caso", f"{nome}: o caso de empuxo é um número inteiro a partir de 1."))
+    return p
+
+
 PROTECOES_IMPACTO = ("Sem proteção", "Guia h ≤ 15 cm", "Guia 15 cm < h ≤ 50 cm", "Barreira h > 50 cm")
 
 
@@ -370,6 +566,10 @@ class Pilar:
     topo_dy: float = 0.0
     # derivado (`pilar_inclinado.atualizar`): (L/H, ux, uy), o esticamento da seção transversal no corte horizontal
     estiramento: tuple[float, float, float] | None = None
+    # D-1843 (OBRA-3 P801, VI.10b4c): eixo do inclinado quebrado por lance, como o TQS (uma seção por planta, cada uma
+    # no seu ponto): os `LancePilar.dx_topo`/`dy_topo` mandam e o eixo é a poligonal entre eles; False = a reta da base
+    # ao topo (D-576)
+    eixo_por_lance: bool = False
     verificar_interferencias: bool = True
     pilar_parede: str = PILAR_PAREDE[0]
     nao_linearidade: str = NAO_LINEARIDADE_PILAR[0]
@@ -480,6 +680,17 @@ class Viga:
     mesa_largura: float | None = None  # m, só com mesa "Fixa"
     engaste_inicio: bool = False
     engaste_fim: bool = False
+    # D-2010 (VI.10d8h, OBRA-4): engaste parcial do TQS nas pontas («ARE ENG f» na ponta inicial, «ARD ENG f» na final,
+    # no eixo do LDF): fator de fixidez f (0 = ponta contínua, sem mola). O pórtico põe a mola de giro
+    # K = f/(1 − f)·3·E·I/L na ponta da barra (`contrato.BarraAnalitica.fixidez_i`); a grelha ainda não
+    fixidez_inicio: float = 0.0
+    fixidez_fim: float = 0.0
+    # AT.1 (14/12/2026, «Articular um trecho» do Modelador do TQS, docs.tqs.com.br doc. 3778, D-2290): vinculação das
+    # pontas dos trechos da viga, uma por ponta. Cada item é {"s": abscissa do apoio ao longo do eixo (m), "lado":
+    # "inicio" (o trecho que começa no apoio, «ARE» do LDF) ou "fim" (o que termina nele, «ARD»), "flexao",
+    # "flexao_lateral", "torcao", "translacao": fator de 0 (articulado) a 1 (engastado)}; vale no pórtico e na grelha
+    # (`estructo.analitico.articulacao`). Vazio: pontas contínuas, como antes
+    articulacoes: list[dict] = field(default_factory=list)
     sem_peso_proprio: bool = False
     cargas: list[CargaAplicada] = field(default_factory=list)       # K.4a: lineares, kN/m
     trabalho: str = TRABALHO_VIGA[0]
@@ -539,6 +750,10 @@ class Viga:
     # OBRA-3 R02 (09/12/2026, D-1339): o cabo e a linha da tabela de protensão do TQS (`tqs.cabos_vigas`, dos
     # PRO####E/T.DXF da planta); vazio = o cabo calculado pelo Estructo
     protensao_tqs: dict[str, Any] = field(default_factory=dict)
+    # «Gerar elevação e detalhamento dos cabos» (pedido do Eng. Rodrigo, 11/12/2026): False = os cabos ainda não foram
+    # gerados; o detalhe da viga protendida sai só com a passiva e a tarja «CABOS NÃO GERADOS». O botão do editor e o
+    # «Gerar detalhamento» (`protensao.gerar_cabos`) põem True
+    cabos_gerados: bool = True
     # «Igualar elementos similares» (vigas desde 24/11/2026, item 9 da revisão de otimização): id da primeira viga do
     # grupo igualado; "" = detalhe próprio (padrão). Só o comando `modelo.igualacao` mexe
     igualado: str = ""
@@ -577,6 +792,8 @@ class VazioLaje:
     medida_x: float = 0.0
     medida_y: float = 0.0
 
+    __deepcopy__ = _copia_funda
+
 
 @dataclass
 class VigotasJustapostas:
@@ -585,6 +802,8 @@ class VigotasJustapostas:
     inicio: tuple[float, float] = (0.0, 0.0)
     fim: tuple[float, float] = (0.0, 0.0)
     quantidade: int = 2
+
+    __deepcopy__ = _copia_funda
 
 
 QUANTIDADES_JUSTAPOSTAS = (2, 3, 4)
@@ -612,6 +831,8 @@ class NervuraLaje:
     # devolvido na ida: {"trelicada": [catálogo, bloco] do ENCHTRE.DAT, "numeros": [linha TRELICADA]}; vazio = laje
     # do Estructo
     dados_tqs: dict = field(default_factory=dict)
+
+    __deepcopy__ = _copia_da_nervura
 
 
 @dataclass
@@ -645,6 +866,21 @@ class Laje:
     # grips). Cada uma {"chave": "x"/"y" (positivos) ou lado (negativos), "t0", "t1" (transversal às barras),
     # "a0", "a1" (ao longo delas)}, m. Uma chave com faixas aqui substitui as automáticas dela.
     faixas_editadas: list[dict] = field(default_factory=list)
+    # BE.1 (D-2090): laje sobre base elástica (radier, faixa sobre o solo; «BEL k, kx, ky» do TQS): mola vertical por nó
+    # da malha da grelha, kN/m, como o TQS (sem área de influência); 0 = laje comum. kx, ky (kN/m) só guardados para a ida
+    base_elastica: float = 0.0
+    base_elastica_horizontal: list[float] = field(default_factory=lambda: [0.0, 0.0])
+    # BE.4 (D-2092): mola do nó = kv × área de influência do nó na malha. Ordem: kv digitado (kN/m³), tensão
+    # admissível digitada (kPa) → kv pela correlação do critério, NSPT da sondagem mais próxima (σadm de Teixeira) →
+    # kv (fundacoes/kv_nspt.py). Qualquer um substitui o k por nó do BEL; 0/False = não usa.
+    base_elastica_kv: float = 0.0
+    base_elastica_tensao_admissivel: float = 0.0     # kPa; > 0: kv pela tensão (tabela do escritório ou Bowles)
+    base_elastica_nspt: bool = False
+    # VI.11e (D-2460): capitéis da laje MACIÇA lisa (regiões mais grossas em volta dos pilares, o «capitel» do Modelador
+    # do TQS com a espessura própria), polígonos em m, e a espessura total neles (m; 0 = sem capitel). Na nervurada o
+    # capitel é a região maciça da `NervuraLaje.capiteis`, com a espessura da laje
+    capiteis_macica: list[list[tuple[float, float]]] = field(default_factory=list)
+    espessura_capitel: float = 0.0
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -775,6 +1011,10 @@ class BlocoEstacas:
     # painel «Armadura longitudinal» do editor de blocos (TQS V26, 28/11/2026; D-723): {"inferior" | "superior":
     # {"bitola", "quantidade", "espacamento"}} impostos no corte A-A; vazio = a do dimensionamento
     armadura_editor: dict[str, Any] = field(default_factory=dict)
+    # VI.10b3h3 (D-1858): mola vertical do bloco no pórtico, kN/m («ELA TZ» do TQS) quando ele tem dois ou mais pilares;
+    # vai ao apoio único do bloco (D-1964); None = a mola da base do primeiro pilar. Com um pilar a mola fica no pilar
+    # (`Pilar.mola_base_vertical`, D-1854)
+    mola_vertical: float | None = None
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -804,6 +1044,10 @@ class Sapata:
     # SapataCalc, que não tem padrão; 5 cm
     folga: float = 0.05
     pilares: list[str] = field(default_factory=list)   # ids dos pilares que nascem na sapata
+    # 16/12/2026 (Eng. Rodrigo, cartão «Mover e soltar do pilar»): a plataforma (u0, u1, v0, v1, local) que a sapata
+    # tinha quando foi movida para longe do pilar e se soltou dele; a chanfrada sem pilar continua com essa forma.
+    # None = a plataforma vem dos pilares (padrão)
+    plataforma_solta: tuple[float, float, float, float] | None = None
     fck: float | None = None                           # MPa; None = fck das fundações do edifício
     fyk: float | None = None                           # MPa; None = 500 (CA-50)
     cobrimento: float | None = None                    # m; None = o do edifício (em contato com o solo)
@@ -1343,10 +1587,10 @@ def trechos_do_pilar(edificio, pilar: Pilar) -> list[TrechoPilar]:
     return saida
 
 
-def _trechos_do_pilar(edificio, pilar: Pilar) -> list[TrechoPilar]:
+def _trechos_do_pilar(edificio, pilar: Pilar, inst: list | None = None) -> list[TrechoPilar]:
     if not plantas_do_pilar(edificio, pilar):
         return []
-    inst = edificio.instancias()
+    inst = edificio.instancias() if inst is None else inst
     k0 = next(k for k, i in enumerate(inst) if i.pavimento_id == pilar.nasce_pavimento_id)
     k1 = max(k for k, i in enumerate(inst) if i.pavimento_id == pilar.morre_pavimento_id)
     return [TrechoPilar(inst[k - 1], inst[k]) for k in range(k0 + 1, k1 + 1)]
@@ -1363,6 +1607,45 @@ def lances_no_nivel(edificio, pilar: Pilar, pavimento_id: str, indice: int = 1) 
         if (t.base.pavimento_id, t.base.indice) == (pavimento_id, indice):
             sobe = t
     return chega, sobe
+
+
+def lances_no_nivel_de_todos(edificio, pavimento_id: str, preferir: str = "sobe") -> list:
+    """IU.F143 (20/12/2026, apagar viga ≤ 50 ms): `lance_no_nivel` de cada pilar do edifício (na ordem deles), com as
+    ocorrências dos pavimentos montadas uma vez (o ajuste das lajes pedia `Edificio.instancias` uma vez por pilar:
+    ~5 ms no LAZER da OBRA-7). Mesmo resultado, pilar a pilar.
+
+    IU.F152 (20/12/2026): sem montar os lances de cada pilar. Pelos índices das ocorrências (`_trechos_do_pilar`), os
+    lances do pilar são os pares (k − 1, k) com k de k0 + 1 a k1 (k0 = 1ª ocorrência da planta em que nasce, k1 = última
+    da em que morre); o que chega ao nível é o de k = kn (kn = a ocorrência 1 da planta) e o que sobe, o de k = kn + 1.
+    As plantas do pilar (`plantas_do_pilar`) com a ordem dos pavimentos feita uma vez. ~1 ms → ~0,2 no LAZER."""
+    inst = edificio.instancias()
+    ordenadas = sorted(edificio.pavimentos, key=lambda p: p.cota)
+    pos = {}
+    for k, p in enumerate(ordenadas):
+        pos.setdefault(p.id, k)                         # `ids.index`: a primeira
+    primeira, ultima = {}, {}
+    for k, i in enumerate(inst):
+        primeira.setdefault(i.pavimento_id, k)
+        ultima[i.pavimento_id] = k
+    kn = None
+    for k, i in enumerate(inst):
+        if (i.pavimento_id, i.indice) == (pavimento_id, 1):
+            kn = k                                      # o laço de antes ficava com o último que bate
+    saida = []
+    for pilar in edificio.pilares:
+        if kn is None or getattr(pilar, "apoio_na_planta", False):
+            saida.append(None)
+            continue
+        i, j = pos.get(pilar.nasce_pavimento_id), pos.get(pilar.morre_pavimento_id)
+        if i is None or j is None or i > j or (i == j and _repeticoes(ordenadas[i]) < 2):
+            saida.append(None)                          # `plantas_do_pilar` vazia
+            continue
+        k0, k1 = primeira[pilar.nasce_pavimento_id], ultima[pilar.morre_pavimento_id]
+        chega = inst[kn] if k0 + 1 <= kn <= k1 else None                    # topo do lance (kn − 1, kn)
+        sobe = inst[kn + 1] if k0 + 1 <= kn + 1 <= k1 else None             # topo do lance (kn, kn + 1)
+        t = (sobe or chega) if preferir == "sobe" else (chega or sobe)
+        saida.append(None if t is None else pilar.lance(t.pavimento_id))
+    return saida
 
 
 def lance_no_nivel(edificio, pilar: Pilar, pavimento_id: str, preferir: str = "sobe"):
@@ -2043,8 +2326,10 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
             p.append(Problema(ERRO, f"{base}.morre_pavimento_id", f"{nome}: apoio na planta nasce e morre na mesma planta."))
         if [lc.pavimento_id for lc in pilar.lances] != [pilar.nasce_pavimento_id]:
             p.append(Problema(ERRO, f"{base}.lances", f"{nome}: apoio na planta tem uma seção, a da própria planta."))
-        if not pilar.vinculo.startswith("Elástico"):
-            p.append(Problema(ERRO, f"{base}.vinculo", f"{nome}: apoio na planta pede vínculo elástico."))
+        # VI.10d9c (D-1674): ou o vínculo dos critérios (viga apoiada direto na fundação do TQS, sem pilar)
+        if not (pilar.vinculo.startswith("Elástico") or pilar.vinculo == "Conforme critérios"):
+            p.append(Problema(ERRO, f"{base}.vinculo", f"{nome}: apoio na planta pede vínculo elástico ou o dos "
+                                                         "critérios."))
     elif pilar.nasce_pavimento_id in ids_pav and pilar.morre_pavimento_id in ids_pav and not plantas:
         p.append(Problema(ERRO, f"{base}.morre_pavimento_id", f"{nome}: morre no nível em que nasce ou abaixo dele."))
     if pilar.forma in FORMAS_COM_ABAS and pilar.canto_abas not in CANTOS_ABAS:
@@ -2235,6 +2520,26 @@ def trecho_em(trechos: list[tuple[float, float, float, float]], s: float) -> tup
     return b, h, d
 
 
+def inercia_do_trecho(viga, s: float) -> dict | None:
+    """D-2040: a inércia própria («INE» do TQS, D-1622) do trecho geométrico da viga que contém a abscissa s (m, ao
+    longo do eixo, como `trechos_ao_longo`): o dict de `secoes_trecho[i]["inercia"]` (divisores e mesa, em cm como no
+    TQS), ou None quando o trecho usa a inércia da viga inteira."""
+    import math
+    por_trecho = {t["trecho"]: t.get("inercia") for t in getattr(viga, "secoes_trecho", []) or []
+                  if isinstance(t, dict) and "trecho" in t}
+    if not any(por_trecho.values()):
+        return None
+    pontos = list(getattr(viga, "pontos", []) or [])
+    s0 = 0.0
+    for i in range(max(len(pontos) - 1, 1)):
+        s1 = s0 + (math.dist(pontos[i], pontos[i + 1]) if i + 1 < len(pontos) else math.inf)
+        if s < s1 - 1e-9 or i == len(pontos) - 2:
+            ine = por_trecho.get(i)
+            return dict(ine) if isinstance(ine, dict) else None
+        s0 = s1
+    return None
+
+
 def secoes_ao_longo(viga) -> list[tuple[float, float, float]]:
     """D-411: [(s de início, b, h), ...] ao longo do eixo da viga (m), em ordem, um por mudança de seção; o primeiro
     começa em s = 0. Sem `secoes_trecho`, [(0, b, h)]."""
@@ -2379,6 +2684,7 @@ def problemas_das_cargas_lineares(laje: Any, base: str, nome: str) -> list:
     if not isinstance(lista, list):
         return [Problema(ERRO, f"{base}.cargas_lineares", f"{nome}: cargas lineares inválidas.")]
     contorno = laje.contorno if _pontos_validos(laje.contorno) and len(laje.contorno) >= 3 else None
+    furos = caixas = None                 # I4: os furos válidos e as caixas deles, uma vez por laje
     for i, c in enumerate(lista):
         bc = f"{base}.cargas_lineares[{i}]"
         if not isinstance(c, CargaLinearLaje):
@@ -2401,23 +2707,51 @@ def problemas_das_cargas_lineares(laje: Any, base: str, nome: str) -> list:
             continue
         if contorno is None:
             continue                      # laje sem contorno: a validação do contorno já acusa
-        if not _linha_sobre_a_laje(c.pontos, contorno, [f for f in laje.furos if _pontos_validos(f) and len(f) >= 3]):
+        if furos is None:
+            furos = [f for f in laje.furos if _pontos_validos(f) and len(f) >= 3]
+            caixas = [pg.caixa_do_poligono(f) for f in furos]
+        if not _linha_sobre_a_laje(c.pontos, contorno, furos, caixas=caixas):
             p.append(Problema(ERRO, f"{bc}.pontos", f"{nome}: carga linear {i + 1} sai da laje ou passa por um furo."))
     return p
 
 
-def _linha_sobre_a_laje(pontos, contorno, furos, divisoes: int = 32) -> bool:
+def _linha_sobre_a_laje(pontos, contorno, furos, divisoes: int = 32, caixas=None) -> bool:
     """Cada trecho, amostrado em `divisoes` partes iguais (pontas incluídas), fica dentro do contorno ou na borda e
-    fora do interior dos furos."""
+    fora do interior dos furos. I4 (11/12/2026): o furo cuja `pg.caixa_do_poligono` não tem o ponto fica de fora sem a
+    conta (ela daria FORA), o que pesa na laje com mil cubetas; `caixas` (uma por furo) poupa refazê-las."""
+    # M3 (13/12/2026): a resposta depende só dos valores (pontos, contorno, furos): guardada por eles, o «antes» do
+    # comando seguinte (a mesma laje) não refaz a conta; e o contorno é preparado uma vez para todos os pontos
+    try:
+        chave = (tuple(map(tuple, pontos)), tuple(map(tuple, contorno)), tuple(tuple(map(tuple, f)) for f in furos),
+                 divisoes)
+        guardada = _LINHAS_SOBRE_A_LAJE.get(chave)
+    except TypeError:
+        chave = guardada = None
+    if guardada is not None:
+        return guardada
+    furos = list(zip(furos, caixas if caixas is not None else [pg.caixa_do_poligono(f) for f in furos]))
+    preparado = pg.preparar_poligono(contorno) if contorno else None
+    resposta = True
     for (xa, ya), (xb, yb) in zip(pontos, pontos[1:]):
         for k in range(divisoes + 1):
             t = k / divisoes
             q = (xa + t * (xb - xa), ya + t * (yb - ya))
-            if pg.ponto_no_poligono(q, contorno) == pg.FORA:
-                return False
-            if any(pg.ponto_no_poligono(q, f) == pg.DENTRO for f in furos):
-                return False
-    return True
+            if preparado is None or pg.ponto_no_poligono_preparado(q, preparado) == pg.FORA:
+                resposta = False
+                break
+            if any(pg.ponto_no_poligono(q, f) == pg.DENTRO for f, cx in furos if not pg.fora_da_caixa(q, cx)):
+                resposta = False
+                break
+        if not resposta:
+            break
+    if chave is not None:
+        if len(_LINHAS_SOBRE_A_LAJE) >= 8192:
+            _LINHAS_SOBRE_A_LAJE.clear()
+        _LINHAS_SOBRE_A_LAJE[chave] = resposta
+    return resposta
+
+
+_LINHAS_SOBRE_A_LAJE: dict = {}
 
 
 def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:
@@ -2648,6 +2982,24 @@ def validar_relacoes(edificio, base: str) -> list:
     if malformado or any(not isinstance(i, str) for i, _ in pares):
         return p
     pilares = {pl.id: pl for pl in edificio.pilares}
+    # I4 (11/12/2026): `problemas_poligono` uma vez por polígono nesta conferência (o contorno da laje era refeito para
+    # cada abertura dela); a chave é o objeto da lista, guardado junto para o endereço não ser reaproveitado
+    memo_poligonos: dict[int, tuple] = {}
+
+    def problemas_de(poligono):
+        par = memo_poligonos.get(id(poligono))
+        if par is None or par[0] is not poligono:
+            par = memo_poligonos[id(poligono)] = (poligono, pg.problemas_poligono(poligono))
+        return par[1]
+    memo_validos: dict[int, tuple] = {}
+
+    def validos(pontos) -> bool:
+        """MS.3 (11/12/2026): `_pontos_validos` uma vez por lista nesta conferência (o contorno da laje, com milhares
+        de pontos na nervurada, era conferido de novo para cada abertura dela); guardada junto, como em `problemas_de`."""
+        par = memo_validos.get(id(pontos))
+        if par is None or par[0] is not pontos:
+            par = memo_validos[id(pontos)] = (pontos, _pontos_validos(pontos))
+        return par[1]
     for k, pav in enumerate(edificio.pavimentos):
         bp = f"{base}.pavimentos[{k}]"
         vigas = {v.id: v for v in pav.vigas}
@@ -2679,27 +3031,50 @@ def validar_relacoes(edificio, base: str) -> list:
                 if ident not in vigas and ident not in bordos:
                     p.append(Problema(ERRO, bl, f"{laje.nome}: viga do contorno inexistente nesta planta "
                                                 f"({ident or 'vazio'})."))
-        for j, abertura in enumerate(pav.aberturas):
-            ba = f"{bp}.aberturas[{j}].laje_id"
-            laje = lajes.get(abertura.laje_id)
-            if laje is None:
-                p.append(Problema(ERRO, ba, f"{abertura.nome}: laje inexistente nesta planta "
-                                            f"({abertura.laje_id or 'vazio'})."))
-            elif (_pontos_validos(abertura.contorno) and _pontos_validos(laje.contorno)
-                  and not pg.problemas_poligono(abertura.contorno) and not pg.problemas_poligono(laje.contorno)):
-                if not pg.contido_estritamente(abertura.contorno, laje.contorno):
-                    p.append(Problema(ERRO, ba, f"{abertura.nome}: sai do contorno da laje {laje.nome} ou encosta nele."))
-                elif any(_pontos_validos(f) and not pg.problemas_poligono(f) and pg.se_sobrepoem(abertura.contorno, f)
-                         for f in laje.furos):
-                    p.append(Problema(ERRO, ba, f"{abertura.nome}: se sobrepõe a um furo da laje {laje.nome}."))
-                else:
-                    for outra in pav.aberturas[:j]:
-                        if (outra.laje_id == laje.id and _pontos_validos(outra.contorno)
-                                and not pg.problemas_poligono(outra.contorno)
-                                and pg.se_sobrepoem(abertura.contorno, outra.contorno)):
-                            p.append(Problema(ERRO, ba, f"{abertura.nome}: se sobrepõe à abertura {outra.nome}."))
-                            break
+        if pav.aberturas:
+            p += _relacoes_das_aberturas(edificio, pav, bp, lajes, validos, problemas_de)
     p += _consistencia_geometrica(edificio, base)
+    return p
+
+
+# MS.3 (11/12/2026, modelador sem travar): as aberturas de cada planta (dentro da laje, sem furo nem outra abertura por
+# cima; par a par) guardadas pelo valor do que a conferência lê (as lajes e as aberturas da planta, `assinaturas`) e
+# pelo caminho (os dois últimos valores de cada planta, `MemoPeloValor`).
+_MEMO_ABERTURAS = None
+
+
+def _relacoes_das_aberturas(edificio, pav, bp: str, lajes: dict, validos, problemas_de) -> list:
+    global _MEMO_ABERTURAS
+    from estructo.modelo.assinaturas import MemoPeloValor, assinaturas
+    if _MEMO_ABERTURAS is None:
+        _MEMO_ABERTURAS = MemoPeloValor()
+    chave = (assinaturas(pav.lajes), assinaturas(pav.aberturas), bp)
+    achou, guardado = _MEMO_ABERTURAS.achar(pav.id, chave)
+    if achou:
+        return guardado
+    from estructo.modelo import ERRO, Problema
+    p: list = []
+    for j, abertura in enumerate(pav.aberturas):
+        ba = f"{bp}.aberturas[{j}].laje_id"
+        laje = lajes.get(abertura.laje_id)
+        if laje is None:
+            p.append(Problema(ERRO, ba, f"{abertura.nome}: laje inexistente nesta planta "
+                                        f"({abertura.laje_id or 'vazio'})."))
+        elif (validos(abertura.contorno) and validos(laje.contorno)
+              and not problemas_de(abertura.contorno) and not problemas_de(laje.contorno)):
+            if not pg.contido_estritamente(abertura.contorno, laje.contorno):
+                p.append(Problema(ERRO, ba, f"{abertura.nome}: sai do contorno da laje {laje.nome} ou encosta nele."))
+            elif any(validos(f) and not problemas_de(f) and pg.se_sobrepoem(abertura.contorno, f)
+                     for f in laje.furos):
+                p.append(Problema(ERRO, ba, f"{abertura.nome}: se sobrepõe a um furo da laje {laje.nome}."))
+            else:
+                for outra in pav.aberturas[:j]:
+                    if (outra.laje_id == laje.id and validos(outra.contorno)
+                            and not problemas_de(outra.contorno)
+                            and pg.se_sobrepoem(abertura.contorno, outra.contorno)):
+                        p.append(Problema(ERRO, ba, f"{abertura.nome}: se sobrepõe à abertura {outra.nome}."))
+                        break
+    _MEMO_ABERTURAS.guardar(pav.id, chave, p)
     return p
 
 
@@ -2741,10 +3116,17 @@ class ElementoFisico:
     objeto: Any = field(compare=False, repr=False, default=None)
 
 
-def elementos_fisicos(edificio) -> list[ElementoFisico]:
+def elementos_fisicos(edificio, aponta_para: str | None = None) -> list[ElementoFisico]:
+    """Os elementos físicos do edifício, na ordem de sempre. IU.F110 (15/12/2026, comandos ≤ 50 ms): com
+    `aponta_para`, só os que têm uma relação (fora «nasce_em» e «morre_em») com esse id, na mesma ordem, sem montar os
+    outros (`dependentes` montava o edifício inteiro, duas vezes por viga apagada: ~4 ms no OBRA-7)."""
     saida: list[ElementoFisico] = []
+
+    def fica(relacoes) -> bool:
+        return aponta_para is None or any(alvo == aponta_para for papel, alvo in relacoes
+                                          if papel not in ("nasce_em", "morre_em"))
     por_id = {pv.id: pv for pv in edificio.pavimentos}
-    for pilar in edificio.pilares:
+    for pilar in edificio.pilares if aponta_para is None else ():     # o pilar só tem «nasce_em» e «morre_em»
         plantas = tuple(lc.pavimento_id for lc in pilar.lances)
         fcks = tuple(pilar.fck if pilar.fck is not None
                      else (edificio.fck_do_pavimento(por_id[i], pilares=True) if i in por_id else None)
@@ -2754,47 +3136,65 @@ def elementos_fisicos(edificio) -> list[ElementoFisico]:
                                     fcks, tuple((lc.b, lc.h, tuple(lc.poligono or ()), tuple(lc.abas or ())) for lc in pilar.lances),
                                     relacoes, pilar))
     for pav in edificio.pavimentos:
-        fck = edificio.fck_do_pavimento(pav)
+        fck_guardado: list = []
+
+        def fck_pav(pav=pav, guardado=fck_guardado):
+            if not guardado:
+                guardado.append(edificio.fck_do_pavimento(pav))
+            return guardado[0]
         for viga in pav.vigas:
-            saida.append(ElementoFisico(viga.id, viga.revisao, "Viga", viga.nome, (pav.id,), tuple(viga.pontos),
-                                        (fck,), (viga.b, viga.h), tuple(("apoio", i) for i in viga.apoios), viga))
+            relacoes = tuple(("apoio", i) for i in viga.apoios)
+            if fica(relacoes):
+                saida.append(ElementoFisico(viga.id, viga.revisao, "Viga", viga.nome, (pav.id,), tuple(viga.pontos),
+                                            (fck_pav(),), (viga.b, viga.h), relacoes, viga))
         for laje in pav.lajes:
+            relacoes = tuple(("viga_contorno", i) for i in laje.vigas_contorno)
+            if not fica(relacoes):
+                continue
             geometria = (tuple(laje.contorno), tuple(tuple(f) for f in laje.furos), laje.rebaixo)
             saida.append(ElementoFisico(laje.id, laje.revisao, "Laje", laje.nome, (pav.id,), geometria,
-                                        (fck,), (laje.espessura,),
-                                        tuple(("viga_contorno", i) for i in laje.vigas_contorno), laje))
+                                        (fck_pav(),), (laje.espessura,), relacoes, laje))
         for abertura in pav.aberturas:
-            saida.append(ElementoFisico(abertura.id, abertura.revisao, "Abertura", abertura.nome, (pav.id,),
-                                        tuple(abertura.contorno), (None,), (), (("laje", abertura.laje_id),),
-                                        abertura))
+            relacoes = (("laje", abertura.laje_id),)
+            if fica(relacoes):
+                saida.append(ElementoFisico(abertura.id, abertura.revisao, "Abertura", abertura.nome, (pav.id,),
+                                            tuple(abertura.contorno), (None,), (), relacoes, abertura))
         for furo in pav.furos_viga:                   # J.3b: hospedado na viga
-            saida.append(ElementoFisico(furo.id, furo.revisao, "FuroViga", furo.nome, (pav.id,),
-                                        (furo.posicao, furo.formato, furo.largura, furo.altura, furo.referencia,
-                                         furo.distancia), (None,), (), (("viga", furo.viga_id),), furo))
-        for bordo in pav.bordos:                      # J.2f: sem seção nem material; só a linha
+            relacoes = (("viga", furo.viga_id),)
+            if fica(relacoes):
+                saida.append(ElementoFisico(furo.id, furo.revisao, "FuroViga", furo.nome, (pav.id,),
+                                            (furo.posicao, furo.formato, furo.largura, furo.altura, furo.referencia,
+                                             furo.distancia), (None,), (), relacoes, furo))
+        for bordo in pav.bordos if aponta_para is None else ():    # J.2f: sem seção nem material; só a linha
             saida.append(ElementoFisico(bordo.id, bordo.revisao, "FechamentoBordo", bordo.nome, (pav.id,),
                                         tuple(bordo.pontos), (None,), (), (), bordo))
         for bloco in getattr(pav, "blocos", ()):       # Q.2b: o bloco aponta os pilares que nascem nele
-            fck_b = bloco.fck if bloco.fck is not None else edificio.fck_fundacoes
             pilares_b = bloco.pilares if isinstance(bloco.pilares, list) else []
+            relacoes = tuple(("pilar", i) for i in pilares_b)
+            if not fica(relacoes):
+                continue
+            fck_b = bloco.fck if bloco.fck is not None else edificio.fck_fundacoes
             saida.append(ElementoFisico(bloco.id, bloco.revisao, "BlocoEstacas", bloco.nome, (pav.id,),
                                         (bloco.origem, bloco.angulo, tuple(
                                             tuple(q) if isinstance(q, (list, tuple)) else q
                                             for q in (bloco.contorno if isinstance(bloco.contorno, list) else ()))),
-                                        (fck_b,), (bloco.altura,), tuple(("pilar", i) for i in pilares_b), bloco))
+                                        (fck_b,), (bloco.altura,), relacoes, bloco))
         for sapata in getattr(pav, "sapatas", ()):     # P.6i1: como o bloco
-            fck_s = sapata.fck if sapata.fck is not None else edificio.fck_fundacoes
             pilares_s = sapata.pilares if isinstance(sapata.pilares, list) else []
+            relacoes = tuple(("pilar", i) for i in pilares_s)
+            if not fica(relacoes):
+                continue
+            fck_s = sapata.fck if sapata.fck is not None else edificio.fck_fundacoes
             saida.append(ElementoFisico(sapata.id, sapata.revisao, "Sapata", sapata.nome, (pav.id,),
                                         (sapata.origem, sapata.angulo, tuple(
                                             tuple(q) if isinstance(q, (list, tuple)) else q
                                             for q in (sapata.contorno if isinstance(sapata.contorno, list) else ()))),
-                                        (fck_s,), (sapata.altura, sapata.altura_borda),
-                                        tuple(("pilar", i) for i in pilares_s), sapata))
+                                        (fck_s,), (sapata.altura, sapata.altura_borda), relacoes, sapata))
         for va in getattr(pav, "vigas_alavanca", ()):
-            saida.append(ElementoFisico(va.id, va.revisao, "VigaAlavanca", va.nome, (pav.id,), (),
-                                        (edificio.fck_fundacoes,), (va.b, va.h),
-                                        (("sapata", va.sapata_divisa), ("equilibrio", va.equilibrio)), va))
+            relacoes = (("sapata", va.sapata_divisa), ("equilibrio", va.equilibrio))
+            if fica(relacoes):
+                saida.append(ElementoFisico(va.id, va.revisao, "VigaAlavanca", va.nome, (pav.id,), (),
+                                            (edificio.fck_fundacoes,), (va.b, va.h), relacoes, va))
     return saida
 
 
@@ -2805,8 +3205,7 @@ def indice_por_id(edificio) -> dict[str, ElementoFisico]:
 def dependentes(edificio, ident: str) -> list[ElementoFisico]:
     """Elementos que apontam para `ident` (vigas apoiadas, lajes contornadas por vigas ou bordos, aberturas hospedadas).
     O H.2 usa para recusar ou propagar a remoção."""
-    return [e for e in elementos_fisicos(edificio) if any(alvo == ident for papel, alvo in e.relacoes
-                                                          if papel not in ("nasce_em", "morre_em"))]
+    return elementos_fisicos(edificio, aponta_para=ident)
 
 
 def validar_escada(e: Escada, base: str) -> list:
@@ -2936,3 +3335,11 @@ def nomes_exibidos(edificio, pavimento=None) -> dict[str, str]:
     for pav in pavs:
         saida.update({v.nome: nome_exibido(v) for v in getattr(pav, "vigas", ()) or ()})
     return {k: v for k, v in saida.items() if k != v}
+
+
+# IU.F149: os elementos com os dados do TQS (`_CAMPOS_DE_DADOS`) copiados como os outros objetos do M3 (`_copia_funda`),
+# com esses campos pela `copia_dos_dados`
+for _classe in (Pilar, Viga, BlocoEstacas, Sapata):
+    assert "__deepcopy__" not in vars(_classe)
+    _classe.__deepcopy__ = _copia_funda
+del _classe

@@ -19,7 +19,7 @@ from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
 from test_grelha_pavimento import _caso, _gerar, _pilar
 
-pytestmark = pytest.mark.usefixtures("vigas_sem_trecho_rigido")    # D-1078: barra da viga no nó do pilar
+pytestmark = pytest.mark.usefixtures("pp_viga_pelo_volume_antes_d2329", "vigas_sem_trecho_rigido")    # D-1078: barra da viga no nó do pilar
 
 ECS = (0.8 + 0.2 * 30 / 80) * 5600 * math.sqrt(30) * 1000      # kN/m²
 

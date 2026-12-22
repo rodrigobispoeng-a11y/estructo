@@ -72,21 +72,22 @@ def _sinal_dominante(d: DirecaoPilar) -> float:
 
 
 def md_tot_direcao(metodo: str, d: DirecaoPilar, *, nd: float, ac: float, fcd: float, secao, beta: float,
-                   gama_f3: float = 1.1, retangular: bool = True) -> float:
-    """|Md,tot| de uma direção pelo `metodo` do pilar-padrão (também usado pelas seções do lance, U.9c)."""
+                   gama_f3: float = 1.1, retangular: bool = True, piso_m1d_a: bool = True) -> float:
+    """|Md,tot| de uma direção pelo `metodo` do pilar-padrão (também usado pelas seções do lance, U.9c).
+    `piso_m1d_a` = False (D-1760): αb·M1d,A + M2 sem o «≥ M1d,A», para a seção intermediária."""
     if metodo == METODO_CURVATURA:
         return curvatura_aproximada(nd=nd, h=d.h, ac=ac, fcd=fcd, le=d.le, lam=d.lam, m1d_a=d.m1d_a,
-                                    alfa_b=d.alfa_b).md_tot
+                                    alfa_b=d.alfa_b, piso_m1d_a=piso_m1d_a).md_tot
     if metodo == METODO_KAPPA_ITERATIVO:
         return kappa_aproximado_iterativo(nd=nd, h=d.h, ac=ac, fcd=fcd, lam=d.lam, m1d_a=d.m1d_a,
-                                          alfa_b=d.alfa_b, retangular=retangular).md_tot
+                                          alfa_b=d.alfa_b, retangular=retangular, piso_m1d_a=piso_m1d_a).md_tot
     if metodo == METODO_KAPPA_DIRETO:
         return kappa_aproximado_direto(nd=nd, h=d.h, ac=ac, fcd=fcd, le=d.le, lam=d.lam, m1d_a=d.m1d_a,
-                                       alfa_b=d.alfa_b, retangular=retangular).md_tot
+                                       alfa_b=d.alfa_b, retangular=retangular, piso_m1d_a=piso_m1d_a).md_tot
     if secao is None:
         raise ValueError("o método N-M-1/r precisa da seção armada")
     return acoplado_nm1r(secao, nd=nd, beta=beta, le=d.le, lam=d.lam, m1d_a=d.m1d_a, alfa_b=d.alfa_b,
-                         gama_f3=gama_f3).md_tot
+                         gama_f3=gama_f3, piso_m1d_a=piso_m1d_a).md_tot
 
 
 def segunda_ordem_obliqua(*, nd: float, ac: float, fcd: float, dir_x: DirecaoPilar, dir_y: DirecaoPilar,

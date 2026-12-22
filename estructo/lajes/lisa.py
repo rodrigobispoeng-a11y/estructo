@@ -140,16 +140,17 @@ def picos_na_linha(proc, painel, direcao: str, u0: float, u1: float, t0: float, 
     return [picos[t] for t in sorted(picos)]
 
 
-def _camada(md: float, painel, direcao: str, par: dm.ParametrosLaje) -> dm.Camada:
-    """Hipótese 5: armadura negativa por metro."""
+def _camada(md: float, painel, direcao: str, par: dm.ParametrosLaje, h: float | None = None) -> dm.Camada:
+    """Hipótese 5: armadura negativa por metro. `h` (m): a altura da seção, se não for a da laje (capitel, D-2462)."""
     from estructo.vigas.parametros import rho_min_tabela
-    h = painel.h
+    h = h or painel.h
     ac = h * 1.0 * 1e4
     phi_max = h * 1000 / 8                          # 20.1
     s_max = min(2 * h, 0.20)                        # 20.1
     phi = min(par.bitolas)
     for _ in range(2):
-        cam = dm._camada(NEGATIVA_PILAR, direcao, dm.SUPERIOR, max(md, 0.0), h, h - par.cobrimento - phi / 2000,
+        d = par.altura_util(h, phi, direcao) if par.camadas_tqs else h - par.cobrimento - phi / 2000   # D-2463
+        cam = dm._camada(NEGATIVA_PILAR, direcao, dm.SUPERIOR, max(md, 0.0), h, d,
                          rho_min_tabela(par.fck) * ac, "Tabela 19.1: armadura negativa, ρs ≥ ρmín", s_max, phi_max, par)
         if cam.bitola == phi:
             break
@@ -188,7 +189,7 @@ def comprimento(perfil, u0: float, u1: float, cam: dm.Camada, par: dm.Parametros
 
 
 def bandas(picos: list[fx.Faixa], t0: float, t1: float, painel, direcao: str, par: dm.ParametrosLaje,
-           largura_minima: float) -> list[tuple[float, float, float, list]]:
+           largura_minima: float, h: float | None = None) -> list[tuple[float, float, float, list]]:
     """Hipótese 4: [(t0, t1, Md, alinhamentos)] da linha do pilar, em faixas de arranjo constante:
     - cada alinhamento recebe o arranjo (bitola, s) do seu pico (cada um tem pelo menos o que pede);
     - alinhamentos vizinhos com o mesmo arranjo formam uma faixa;
@@ -202,7 +203,7 @@ def bandas(picos: list[fx.Faixa], t0: float, t1: float, painel, direcao: str, pa
         return []
     grupos = []                     # [lo, hi, md, [faixas], arranjo]
     for k, f in enumerate(fs):
-        cam = _camada(max(f.m, 0.0), painel, direcao, par)
+        cam = _camada(max(f.m, 0.0), painel, direcao, par, h)
         arr = (cam.bitola, cam.espacamento)
         lo = t0 if k == 0 else grupos[-1][1]
         hi = t1 if k == len(fs) - 1 else min(t1, max(lo, f.coord + f.largura / 2))
@@ -268,10 +269,15 @@ def vao_da_linha(pilar: PilarInterno, pilares: list, painel, direcao: str, malha
 def faixas_sobre_pilares(proc, painel, pilares: list[PilarInterno], par: dm.ParametrosLaje, malha: float,
                          submultiplo: bool = True, minimo_cm: int = 100,
                          bitolas: tuple = (), largura_minima: float = 0.30, fracao_vao: float = 0.25,
-                         ancoragem_vao: bool = True, bitola_minima: float = 0.0) -> list[FaixaPilar]:
+                         ancoragem_vao: bool = True, bitola_minima: float = 0.0,
+                         capiteis: tuple = ()) -> list[FaixaPilar]:
     """As faixas do negativo sobre os pilares internos do painel (hipóteses do cabeçalho). `bitolas`: as do critério
     `lajes_negativo_pilar_bitolas` (vazio: as da laje); `bitola_minima` (mm, 0 = sem): critério
-    `lajes_negativo_pilar_bitola_minima` (FR.5b)."""
+    `lajes_negativo_pilar_bitola_minima` (FR.5b). `capiteis`: ((polígono, h total), …) dos capitéis da laje maciça
+    (D-2460); o pilar dentro de um deles tem o negativo dimensionado com a altura do capitel (D-2462: as faixas do
+    TQS V25 sobre o capitel do P7 do EST-OP-LAJES vão de face a face dele com d = 22,5 cm na laje de 16 / capitel de
+    26), que é a seção da face do pilar."""
+    from estructo.geometria import poligonos as pg
     import dataclasses
     from estructo.lajes import nervurada as nv
     if bitolas:
@@ -282,14 +288,17 @@ def faixas_sobre_pilares(proc, painel, pilares: list[PilarInterno], par: dm.Para
     saida = []
     for pil in pilares:
         x0, y0, x1, y1 = pil.caixa
+        h_pil = max((float(hc) for poli, hc in capiteis
+                     if pg.ponto_no_poligono(tuple(pil.centro), [tuple(q) for q in poli]) != pg.FORA), default=None)
+        h_pil = h_pil if h_pil and h_pil > painel.h else None
         for d in ("x", "y"):
             u0, u1 = (x0, x1) if d == "x" else (y0, y1)
             t0, t1 = _faixa_transversal(pil, pilares, painel, d, malha)
             picos = picos_na_linha(proc, painel, d, u0, u1, t0, t1, malha)
             k_t = 1 if d == "x" else 0
             vao = vao_da_linha(pil, pilares, painel, d, malha) if ancoragem_vao else 0.0
-            for a_t, b_t, md, fs in bandas(picos, t0, t1, painel, d, par, largura_minima):
-                cam = _camada(md, painel, d, par)
+            for a_t, b_t, md, fs in bandas(picos, t0, t1, painel, d, par, largura_minima, h_pil):
+                cam = _camada(md, painel, d, par, h_pil)
                 perfil = nv.perfil_momento_faixa(proc, painel, a_t, b_t, d)
                 de, zn, lb = comprimento(perfil, u0, u1, cam, par, painel, submultiplo, minimo_cm, vao, fracao_vao)
                 zona = "pilar" if a_t - TOL <= pil.centro[k_t] <= b_t + TOL else "lateral"
@@ -350,7 +359,8 @@ def faixas_de_borda(proc, painel, lado: str, pilares: list[PilarInterno], par: d
     def camada(md):
         phi = min(par.bitolas)
         for _ in range(2):
-            c = dm._camada(dm.NEGATIVA_BORDA, d, dm.SUPERIOR, max(md, 0.0), h, h - par.cobrimento - phi / 2000,
+            d_c = par.altura_util(h, phi, d) if par.camadas_tqs else h - par.cobrimento - phi / 2000   # D-2463
+            c = dm._camada(dm.NEGATIVA_BORDA, d, dm.SUPERIOR, max(md, 0.0), h, d_c,
                            par.minima_borda * rho_min_tabela(par.fck) * ac, dm._texto_minima_borda(par),
                            s_max, phi_max, par, lado=lado)
             if c.bitola == phi:

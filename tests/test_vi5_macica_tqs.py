@@ -23,6 +23,9 @@ from estructo.modelo import elementos as el
 
 from test_vi5b_mesa_macica import _edificio
 
+# D-2330: oráculos com o peso próprio do pórtico pelo volume sem os encontros
+pytestmark = pytest.mark.usefixtures("pp_portico_pelo_volume_antes_d2330")
+
 TF = 9.80665   # kN por tf
 
 # TQS, caso 5 (VTN). Pilar: (N base, N topo, |My| base, |My| topo, |Mz| base, |Mz| topo), tf e tf·m.

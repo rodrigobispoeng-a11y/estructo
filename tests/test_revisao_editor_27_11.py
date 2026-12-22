@@ -238,8 +238,13 @@ def _v2_com_n1_nas_duas_pontas():
     import re
     from estructo.aplicacoes import detalhar as dtl
     from estructo.desenho import ferro_desenho as fdz
+    from estructo.modelo import Criterio
     from test_fatia_viga_continua import caso
     proj, ed, *_ = caso()
+    # o detalhe de antes da CAL.6 (porta-estribo ø10, flexão a partir de ø10; D-1825/D-1826), o deste caso
+    proj.criterios = list(proj.criterios or []) + [
+        Criterio("vigas_bitola_porta_estribos", 10.0, "escritório"),
+        Criterio("vigas_bitolas_flexao", (10.0, 12.5, 16.0, 20.0, 25.0), "escritório")]
     docs, _ = dtl.gerar(proj, ed, ("vigas",))
     doc = next(d for d in docs if d.nome == "V2")
     n1 = sorted((o for o in doc.objetos if o.ferro is not None and o.ferro.marca == 1 and not fdz.e_estribo(o.ferro)),

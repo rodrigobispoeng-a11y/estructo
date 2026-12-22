@@ -115,7 +115,7 @@ def _vizinhas_nos_aneis(secao, barras, alcance: float) -> list[tuple[int, int]] 
 def verificar_arranjo(secao, esforcos, *, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = False,
                       circular: bool = False, cobrimento: float = 0.03, estribo_mm: float = 5.0,
                       tol_vertice: float | None = None, aproveitamento: bool = True,
-                      fator_vertice: float = 1.25) -> list[Verificacao]:
+                      fator_vertice: float = 1.25, taxa_maxima: float = 0.08) -> list[Verificacao]:
     """Verificações do arranjo da `secao` para `esforcos` = [(nome, N, Mx, My), ...] no sistema do núcleo, com Md,tot.
 
     `tol_vertice` (m): distância máxima do eixo da barra ao vértice para contar como "barra no vértice"; padrão
@@ -153,9 +153,10 @@ def verificar_arranjo(secao, esforcos, *, dmax_agregado_mm: float = 19.0, emenda
                            f"As = {as_ * 1e4:.2f} cm² contra As,mín = máx(0,15·Nd/fyd; 0,4%·Ac) = "
                            f"{as_min * 1e4:.2f} cm²"))
     as_conta = 2.0 * as_ if emenda_traspasse else as_
-    out.append(Verificacao("17.3.5.3.2", as_conta <= 0.08 * ac + 1e-12, as_conta, 0.08 * ac,
+    # D-2065: `taxa_maxima` = critério `pilares_taxa_maxima` (8 % da 17.3.5.3.2 por padrão; o TQS do escritório usa 9 %)
+    out.append(Verificacao("17.3.5.3.2", as_conta <= taxa_maxima * ac + 1e-12, as_conta, taxa_maxima * ac,
                            f"As{' na emenda (2·As)' if emenda_traspasse else ''} = {as_conta * 1e4:.2f} cm² contra "
-                           f"8%·Ac = {0.08 * ac * 1e4:.2f} cm²"))
+                           f"{100 * taxa_maxima:g}%·Ac = {taxa_maxima * ac * 1e4:.2f} cm²"))
     out.append(Verificacao("18.4.2.1 (φ mín)", phi_min >= 10.0, phi_min, 10.0, f"menor bitola {phi_min:g} mm ≥ 10 mm"))
     out.append(Verificacao("18.4.2.1 (φ máx)", phi_max <= bmin * 1000.0 / 8.0 + 1e-9, phi_max, bmin * 1000.0 / 8.0,
                            f"maior bitola {phi_max:g} mm ≤ bmín/8 = {bmin * 1000.0 / 8.0:.1f} mm"))

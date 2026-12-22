@@ -54,6 +54,9 @@ def test_ponto_achado_cumpre_as_equacoes(k):
 @pytest.mark.parametrize("k", range(len(SECOES)))
 def test_mesmo_aproveitamento_que_a_busca_em_dois_niveis(k, monkeypatch):
     secao = SECOES[k]
+    # G1c: o ELU no núcleo repete este caminho em Python bit a bit (tests/test_elu_rust_g1c.py); aqui se confere a
+    # própria referência em Python, com as funções dela trocadas abaixo
+    monkeypatch.setattr(elu, "_elu_nucleo", lambda s: None)
     casos = list(_casos(secao, 10 + k))
     novos = [list(elu.aproveitamentos_em_ordem(secao, n, ms)) for n, ms in casos]
     contador = {"ok": 0}

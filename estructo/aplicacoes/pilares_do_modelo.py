@@ -569,38 +569,117 @@ def assinatura(lances, arranjos, nivel_base, arm) -> tuple:
     return ls, tuple(arranjos), nivel_base, ps, arm.embutimento_arranque
 
 
-def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = True) -> tuple:
+def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = True,
+                      soltar_grelhas: bool = False, antes_das_grelhas=None) -> tuple:
     """(snapshot, resultados dos casos, combinações, avisos): o pórtico do edifício com as cargas (`analitico.portico`
     e `cargas`, com a transferência das grelhas quando ela monta), os casos resolvidos e as combinações dos critérios.
     É a parte comum do processamento de pilares e de sapatas (fatia de sapatas, 19/11/2026).
     `extras=False` (IU.F10, 05/12/2026): sem o pórtico enrijecido (D-996) e sem o VTN (D-1054), que só o
-    dimensionamento usa; os quatro valores da tupla são os mesmos."""
+    dimensionamento usa; os quatro valores da tupla são os mesmos.
+    `soltar_grelhas` (PG.55): as grelhas guardadas no contexto (`analitico.grelha.mesas_guardadas`) saem depois da
+    transferência; só o processo de trabalho do pórtico pede (no processo principal as plantas as reaproveitam).
+    `antes_das_grelhas` (RR.25): chamada sem argumentos depois de montar e carregar o pórtico e antes do que lê as
+    grelhas (hiperestático das RPUs e transferência): o processo do pórtico monta o dele enquanto as grelhas rodam.
+    Só na 1ª volta (D-2335): na 2ª as grelhas já chegaram."""
+    duas_voltas = _normal_na_transferencia(projeto, edificio)
+    # a 1ª volta sem o VTN (só a normal do enrijecido interessa a ela)
+    # RR.27 (16/12/2026): a 2ª volta parte do pórtico carregado e com o hiperestático da 1ª (`carregado`): o mesmo
+    carregado = {} if duas_voltas else None
+    saida = _portico_resolvido(projeto, edificio, quem, extras and not duas_voltas,
+                               soltar_grelhas and not duas_voltas, None, antes_das_grelhas, carregado)
+    if duas_voltas and saida.transferido[1] is None:
+        # VI.11z11 (D-2335): a grelha que vai ao pórtico leva o pilar que nasce em viga pela normal do pórtico
+        # enrijecido, como o FOR*M.GRE do TQS (a «carga estimada nas vigas de transição», obra-padrão: P16 na V5 da
+        # Transição): o pórtico se resolve de novo com a transferência refeita pela normal do primeiro (uma volta só)
+        from estructo.analitico import pilares_nascendo as pn
+        primeiro = PorticoResolvido(tuple(saida))
+        primeiro.enrijecido = _enrijecido(projeto, edificio, saida[0], saida[1])
+        em_viga = {p.id for p in edificio.pilares if getattr(p, "nasce_em", "") == "Viga"}
+        normais = {p: n for p, n in pn.normais_do_portico(edificio, primeiro).items() if p in em_viga}
+        if normais:
+            return _portico_resolvido(projeto, edificio, quem, extras, soltar_grelhas, normais,
+                                      carregado=carregado)
+        if extras:
+            saida.enrijecido, saida.vtn, saida.com_extras = primeiro.enrijecido, _vtn(saida[0], saida[1]), True
+    elif duas_voltas and extras:          # a transferência falhou: sem a 2ª volta, os extras desta
+        saida.enrijecido = _enrijecido(projeto, edificio, saida[0], saida[1])
+        saida.vtn, saida.com_extras = _vtn(saida[0], saida[1]), True
+    if duas_voltas and soltar_grelhas:
+        from estructo.analitico import grelha as _grelha
+        _grelha.esquecer_grelhas()
+    return saida
+
+
+def _normal_na_transferencia(projeto, edificio) -> bool:
+    """D-2335: critério `grelha_transferencia_normal_portico` (1, como o TQS) com algum pilar que nasce em viga e a
+    carga dele na grelha da transferência (`grelha_transferencia_pilar_nascendo_viga`, D-1934) pela normal do pórtico
+    (`grelha_transicao_normal_portico`, D-1055)."""
+    from estructo import criterios as cr
+    if not any(getattr(p, "nasce_em", "") == "Viga" for p in edificio.pilares):
+        return False
+
+    def ligado(chave):
+        return float(cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor) >= 0.5
+    return (ligado("grelha_transferencia_normal_portico") and ligado("grelha_transferencia_pilar_nascendo_viga")
+            and ligado("grelha_transicao_normal_portico"))
+
+
+def _portico_resolvido(projeto, edificio, quem, extras, soltar_grelhas, normais, antes_das_grelhas=None,
+                       carregado: dict | None = None):
+    """`portico_resolvido` numa volta; `normais` (D-2335) vai à transferência (`transferencia.transferir_edificio`).
+    `carregado` (RR.27): vazio, recebe o pórtico carregado e com o hiperestático (e os avisos até ali); cheio, a volta
+    parte dele em vez de gerar, carregar e calcular o hiperestático de novo (dão o mesmo pórtico)."""
     from estructo.analitico import cargas, portico, transferencia
     from estructo.analitico import combinacoes as cm
-    avisos = []
-    snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
-    if snap.erros:
-        raise ValueError(f"o pórtico não monta ({snap.erros[0]})")
+    from estructo.lajes import hiperestatico as hp
+    if carregado:
+        snap, avisos = carregado["snap"], list(carregado["avisos"])
+    else:
+        avisos = []
+        snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
+        if snap.erros:
+            raise ValueError(f"o pórtico não monta ({snap.erros[0]})")
+        if antes_das_grelhas is not None:
+            antes_das_grelhas()
+        try:                               # VI.10b3d (D-1663): o hiperestático de protensão das RPUs no pórtico
+            snap = hp.portico_com_hiperestatico(projeto, edificio, snap)
+        except Exception as erro:          # noqa: BLE001 (RPU que não calcula: o pórtico segue sem o caso, avisado)
+            avisos.append(f"{quem} sem o hiperestático de protensão ({str(erro)[:120]})")
+        if carregado is not None:
+            carregado.update(snap=snap, avisos=list(avisos))
     falha = None
     try:
-        snap = transferencia.transferir_edificio(projeto, edificio, snap).portico
+        snap = transferencia.transferir_edificio(projeto, edificio, snap, normais=normais).portico
         avisos += transferencia.avisos_de_fora(edificio, snap, quem)   # VI.10d3a: só a planta que falha fica de fora
     except Exception as erro:              # falha fora das grelhas: segue o pórtico com as cargas diretas, avisado
         falha = str(erro)
         avisos.append(f"{quem} sem a transferência das grelhas ({falha[:120]})")
     transferido = (snap, falha)
+    if soltar_grelhas:
+        from estructo.analitico import grelha as _grelha
+        _grelha.esquecer_grelhas()
     from estructo.analitico import vento
     snap, av_h = vento.acoes_horizontais(projeto, edificio, snap)      # D-368: só com o critério ligado
     avisos += av_h
+    from estructo.analitico import sobrecarga_reduzida as sr
+    snap = sr.com_variavel_reduzida(projeto, edificio, snap)      # D-2079: ACID_R do TQS (pilares e fundações)
     resultados = cm.resolver_casos(snap)
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
     combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio),
-                                pares_que_somam=cm.pares_do_projeto(projeto, edificio))     # D-469; D-376: tipo e ψ do caso do usuário
+                                pares_que_somam=cm.pares_do_projeto(projeto, edificio),
+                                variaveis_sempre=cm.variaveis_sempre_do_projeto(projeto, edificio))     # D-469; D-376: tipo e ψ do caso do usuário
+    if any(c.id == hp.CASO for c in snap.casos):      # VI.10b3d: γp 1,2 e, repetidas, 0,9 no ELU (11.7.1)
+        combs = hp.combinacoes_com_hiperestatico(combs, *hp.gamas(projeto, edificio, None))
     saida = PorticoResolvido((snap, resultados, combs, avisos + list(av)))
     saida.transferido = transferido
+    saida.com_extras = bool(extras)       # RR.10: o guardado serve a quem pede o enrijecido e o VTN
     if extras:            # IU.F10: o visualizador de esforços não usa os dois (VTN: 6,7 s no edifício-modelo)
         saida.enrijecido = _enrijecido(projeto, edificio, snap, resultados)
         saida.vtn = _vtn(snap, resultados)
+    from estructo.analitico.solver import nucleo
+    nucleo.soltar_memorias_grandes()        # PG.29: as matrizes do pórtico não ficam presas depois dele
+    from estructo.analitico.solver import snapshot as _ss
+    _ss.soltar_memoria_eixos()              # PG.55: a dos eixos locais também
     return saida
 
 
@@ -609,10 +688,12 @@ class PorticoResolvido(tuple):
     as vigas de transição enrijecidas (D-996) ou None; `vtn`: (snapshot, resultados) do pórtico com a área dos pilares
     × MULAXI nas verticais (D-1054) ou None; `transferido` (IU.F13): (snapshot carregado e com a transferência das
     grelhas, antes das ações horizontais; texto do erro da transferência ou None), o ponto de partida da estabilidade
-    global."""
+    global. `com_extras` (RR.10): True quando o enrijecido e o VTN foram calculados (None neles quer dizer então que
+    o critério não os pede), para o pórtico guardado servir a quem precisa deles."""
     enrijecido = None
     vtn = None
     transferido = None
+    com_extras = False
 
 
 def _vtn(snap, resultados):
@@ -654,29 +735,36 @@ def dimensionar(projeto, edificio, processos: int = 1, portico=None, andamento=N
     portico = portico if portico is not None else portico_resolvido(projeto, edificio, "pilares")
     snap, resultados, combs, avisos = portico
     avisos = list(avisos)
+    from estructo.analitico import sobrecarga_reduzida as sr
+    combs = sr.combinacoes_de_pilares(snap, combs)          # D-2079: a variável reduzida, como o ELU2 do TQS
     mapa, resultados, av = segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs)
     avisos += av
     extras = esforcos_da_transicao(edificio, getattr(portico, "enrijecido", None), combs, mapa, avisos)
+    combs_elastico = combinacoes_do_elastico(projeto, edificio, combs, mapa, extras)            # D-2020
     extras += esforcos_do_vtn(getattr(portico, "vtn", None), combs, mapa, avisos)
-    res = processar_pilares(projeto, edificio, snap, resultados, combs, mapa, processos=processos, andamento=andamento,
-                            extras=extras)
+    res = processar_pilares(projeto, edificio, snap, resultados, combs_elastico, mapa, processos=processos,
+                            andamento=andamento, extras=extras)
     from estructo.pilares.dimensionamento import unir_lances_sem_travamento
-    esforcos = cm.esforcos_de_pilares(snap, resultados, [c for c in combs if c.finalidade == ELU], mapa) + extras
+    esforcos = cm.esforcos_de_pilares(snap, resultados, [c for c in combs_elastico if c.finalidade == ELU], mapa)
+    esforcos += extras
     esforcos = unir_lances_sem_travamento(projeto, edificio, esforcos)      # EO.5, D-1360: os mesmos do processar
     return res, esforcos, avisos
 
 
 def esforcos_da_transicao(edificio, enrijecido, combs, mapa, avisos: list) -> list:
-    """D-996: os esforços de ELU, no pórtico com a viga de transição enrijecida, dos pilares que nascem em viga (os que
-    ganham carga nesse modelo; os vizinhos ganham no elástico). Entram na envoltória do dimensionamento com o nome da
-    combinação marcado. Combinação de 2ª ordem que não se monta no enrijecido (casos do P-Δ só do elástico) fica fora,
-    com aviso."""
+    """D-996: os esforços de ELU de todos os pilares no pórtico com a viga de transição enrijecida. Entram na envoltória
+    do dimensionamento com o nome da combinação marcado. Combinação de 2ª ordem que não se monta no enrijecido (casos do
+    P-Δ só do elástico) fica fora, com aviso.
+    D-1846 (VI.10b4e, OBRA-3 R02, PILAR/0021/PARTEPL.LST do TQS V22 sobre o pórtico V26): o TQS-Pilar dimensiona TODOS os
+    pilares pelos casos principais (11/12 = PP+PERM+HIPER+ACID, com a transição × MULETR) e pelos VTN (16/17). Era só
+    para os que nascem em viga («os vizinhos ganham no elástico»), mas o vizinho também ganha no enrijecido: o P21, a
+    0,97 m do P109 que nasce na V118, leva 10,4 tf no enrijecido (TQS 10,4) e 7,3 no elástico."""
     from dataclasses import replace as _replace
     from estructo.analitico import combinacoes as cm
     from estructo.fundacoes.blocos.cargas import ELU
     if enrijecido is None:
         return []
-    alvo = {p.id for p in edificio.pilares if getattr(p, "nasce_em", "") == "Viga"}
+    alvo = {p.id for p in edificio.pilares}                     # D-1846: todos, como o TQS-Pilar
     if not alvo:
         return []
     s2, r2 = enrijecido
@@ -686,6 +774,22 @@ def esforcos_da_transicao(edificio, enrijecido, combs, mapa, avisos: list) -> li
         avisos.append(f"pilares de transição sem o pórtico enrijecido ({str(erro)[:120]}; D-996)")
         return []
     return [_replace(e, combinacao=f"{e.combinacao} (transição enrijecida)") for e in todos if e.pilar in alvo]
+
+
+def combinacoes_do_elastico(projeto, edificio, combs, mapa, extras_transicao) -> list:
+    """D-2020: as combinações do pórtico elástico que entram na envoltória dos pilares. Com a transição enrijecida na
+    envoltória (`extras_transicao` não vazio) e o critério `pilares_envoltoria_elastico_com_transicao` desligado, o
+    elástico só fica com as combinações que o enrijecido não monta (2ª ordem pelo P-Δ, casos que só o elástico tem),
+    como o TQS-Pilar (PARTEPL.LST da OBRA-3 R02: casos principais com a transição × MULETR e os do VTN, D-1846). O
+    cenário da viga de transição que desce sem enrijecer continua coberto pelo VTN, que não enrijece a transição."""
+    from estructo import criterios as cr
+    if not extras_transicao:
+        return list(combs)
+    if cr.valor_efetivo("pilares_envoltoria_elastico_com_transicao", projeto.criterios, edificio.norma,
+                        edificio=edificio.id).valor:
+        return list(combs)
+    montadas = {e.combinacao.removesuffix(" (transição enrijecida)") for e in extras_transicao}
+    return [c for c in combs if c.nome not in montadas]
 
 
 def esforcos_do_vtn(vtn, combs, mapa, avisos: list) -> list:
@@ -721,21 +825,72 @@ def combinacoes_do_vtn(vtn, combs, mapa) -> tuple[list, dict, list[str]]:
     """S.11e3g2 (D-1054): as combinações para a envoltória do VTN nas fundações: (combinações com o nome marcado
     «(VTN)», o mapa de 2ª ordem pelo γz com os mesmos nomes, nomes deixados de fora). A combinação de 2ª ordem pelo P-Δ
     fica de fora (casos só do pórtico principal, como no TQS); sem VTN, tudo vazio."""
+    return _combinacoes_marcadas(vtn, combs, mapa, " (VTN)")
+
+
+SUFIXO_ENRIJECIDO = " (transição enrijecida)"
+
+
+def combinacoes_do_enrijecido(enrijecido, combs, mapa) -> tuple[list, dict, list[str]]:
+    """D-2022 (C5, fundações da OBRA-3): as combinações para a envoltória do pórtico com a transição enrijecida (D-996)
+    nas fundações, como `combinacoes_do_vtn`: (combinações com o nome marcado «(transição enrijecida)», o mapa de 2ª
+    ordem pelo γz com os mesmos nomes, nomes deixados de fora pelo P-Δ, que só o elástico monta)."""
+    return _combinacoes_marcadas(enrijecido, combs, mapa, SUFIXO_ENRIJECIDO)
+
+
+def _combinacoes_marcadas(outro, combs, mapa, sufixo: str) -> tuple[list, dict, list[str]]:
     from dataclasses import replace as _replace
-    if vtn is None:
+    if outro is None:
         return [], {}, []
-    _s2, r2 = vtn
+    _s2, r2 = outro
     saida, novo, fora = [], {}, []
     for c in combs:
         par = (mapa or {}).get(c.nome)
         if par is not None and par[0] is not None and any(k not in r2 for k, _f in par[0].parcelas):
             fora.append(c.nome)
             continue
-        nome = f"{c.nome} (VTN)"
+        nome = f"{c.nome}{sufixo}"
         saida.append(_replace(c, nome=nome))
         if par is not None:
             novo[nome] = (_replace(par[0], nome=nome) if par[0] is not None else None, par[1])
     return saida, novo, fora
+
+
+def acoes_das_fundacoes(projeto, edificio, portico, snap, resultados, combs, mapa, avisos: list | None = None
+                        ) -> tuple[list, dict]:
+    """(combinações, ações {combinação: {pilar: Esforcos}}) da envoltória das fundações (sapatas e blocos).
+    D-2022 (C5, OBRA-3 R02, ESPACIAL/FLCARRPO.LST do TQS: grupo ELU2 «Pilares e fundações» = combinações 11/12 dos
+    casos principais, com a transição × MULETR, e 23/24 do VTN; FUNDAC/PRESAP.LST usa só essas): como nos pilares
+    (D-1846, D-2020), as fundações tomam o pórtico com a transição enrijecida e o VTN. O pórtico elástico só fica com as
+    combinações que o enrijecido não monta (P-Δ), salvo com o critério `fundacoes_envoltoria_elastico_com_transicao`
+    ligado. Sem transição (ou sem o enrijecido), o elástico inteiro e o VTN, como antes. Antes desta dúvida a fundação
+    sob o pilar que leva a carga da transição ficava sem o caso enrijecido (OBRA-3: S2 22,9 tf na envoltória × TQS 27,0;
+    S21 9,1 × 12,0)."""
+    from estructo import criterios as cr
+    from estructo.analitico import combinacoes as cm
+    combs = list(combs)
+    avisos = avisos if avisos is not None else []
+    acoes: dict = {}
+    extras: list = []
+    ce, me, fora_e = combinacoes_do_enrijecido(getattr(portico, "enrijecido", None), combs, mapa)
+    elasticas = combs
+    if ce:
+        try:
+            acoes.update(cm.acoes_na_fundacao(portico.enrijecido[0], portico.enrijecido[1], ce, me))
+            extras += ce
+            if not cr.valor_efetivo("fundacoes_envoltoria_elastico_com_transicao", projeto.criterios, edificio.norma,
+                                    edificio=edificio.id).valor:
+                elasticas = [c for c in combs if c.nome in fora_e]
+        except (KeyError, ValueError) as erro:
+            avisos.append(f"fundações sem o pórtico enrijecido ({str(erro)[:120]}; D-996, D-2022)")
+    acoes.update(cm.acoes_na_fundacao(snap, resultados, elasticas, mapa))
+    cv, mv, fora = combinacoes_do_vtn(getattr(portico, "vtn", None), combs, mapa)
+    if cv:
+        acoes.update(cm.acoes_na_fundacao(portico.vtn[0], portico.vtn[1], cv, mv))
+        extras += cv
+    if fora:
+        avisos.append(f"VTN (D-1054): {len(fora)} combinação(ões) com P-Δ só no pórtico principal, como o TQS")
+    return elasticas + extras, acoes
 
 
 def segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs):
@@ -749,13 +904,15 @@ def segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs):
     limite = dp.limite_do_projeto(projeto, edificio)
     # PG.23 (10/12/2026): pilares, sapatas e blocos do mesmo global pedem a mesma 2ª ordem do mesmo pórtico (OBRA-4: ~40 s
     # cada); a última conta fica guardada pela identidade das entradas e pelos parâmetros que ela lê
-    chave = (modo, limite)
+    from estructo.analitico import estabilidade as es
+    favt = es.favt_do_projeto(projeto, edificio, snap, resultados)        # D-1711: FAVt como o TQS (critério)
+    chave = (modo, limite, favt is None, es.fracoes_do_projeto(projeto, edificio))
     ult = _SEGUNDA_ORDEM[0]
     if ult is not None and ult[0] is snap and ult[1] is resultados and ult[2] == tuple(map(id, combs)) and \
             ult[3] == chave and ult[4] is combs:
         mapa, res, av = ult[5]
         return dict(mapa), dict(res), list(av)
-    _gamas, mapa, res, av = pd.segunda_ordem(snap, resultados, combs, limite, modo)
+    _gamas, mapa, res, av = pd.segunda_ordem(snap, resultados, combs, limite, modo, favt=favt)
     _SEGUNDA_ORDEM[0] = (snap, resultados, tuple(map(id, combs)), chave, combs, (dict(mapa), dict(res), list(av)))
     return mapa, res, av
 
@@ -841,7 +998,9 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
     detalhe = dict(detalhe or {})
     igualar = detalhe.pop("igualar", False)         # padrão do critério: um detalhe por pilar
     recusados: list = []
-    feitos, avisos = _armados(edificio, resultados, esforcos, estribos_traspasse, arranque, recusados)
+    from estructo.pilares import armacao_modelo as am
+    with am.tracionadas_guardadas():                 # PG.25: o equilíbrio das seções uma vez por lance
+        feitos, avisos = _armados(edificio, resultados, esforcos, estribos_traspasse, arranque, recusados)
     chaves = {p.id: assinatura(lances, arranjos, nivel_base, arm) for p, lances, arranjos, nivel_base, _c, arm in feitos}
     grupos: dict[tuple, list] = {}
     for p, lances, arranjos, nivel_base, cob, arm in feitos:
@@ -959,13 +1118,24 @@ def _armados(edificio, resultados=None, esforcos=None, estribos_traspasse: str =
             try:
                 feito = armar(edificio, p, estribos_traspasse, arranque)
             except (ArmacaoNaoCoberta, ValueError) as erro:
-                avisos.append(f"{p.nome}: {erro}")
+                # OBRA-9 P23 (11/12/2026, D-1985): o pilar com a armadura do TQS fica fora da recusa de cima; se nem o
+                # dimensionamento nem a partida o armam (circular de lance sem arranjo que passe), vai à Central e à
+                # prancha como «IMPOSSÍVEL DIMENSIONAR», em vez de sumir da prancha só com o aviso
+                motivo = (imp.recusa_pilar(None, edificio, resultados, p.id)
+                          if recusados is not None and resultados is not None else None)
+                if motivo is not None:
+                    avisos.append(f"{p.nome}: impossível dimensionar ({motivo})")
+                    recusados.append((p, motivo))
+                else:
+                    avisos.append(f"{p.nome}: {erro}")
                 continue
         lances, arranjos, nivel_base, cob, arm = feito
         if getattr(p, "armadura_tqs", None):         # T.5N3: posições do desenho do pilar do TQS
             from estructo.tqs.armadura_pilares import armacao_importada
             lances, arm, _av = armacao_importada(lances, arm, p.armadura_tqs, [i.nome for i in edificio.instancias()])
-            arranjos = [la.arranjo for la in lances]
+            # o circular, a L, a U e o T não têm arranjo por face: (0, 0), como em `arranjos_do_modelo` (OBRA-9 P23,
+            # 11/12/2026: o None do lance circular derrubava o detalhe de todos os pilares da obra)
+            arranjos = [la.arranjo if la.arranjo is not None or la.forma == "retangular" else (0, 0) for la in lances]
             if p.armadura_tqs.get("cobrimento"):     # o do desenho do TQS (2,5 no Mod-Padrão), como na viga
                 cob = p.armadura_tqs["cobrimento"] / 100.0
         feitos.append((p, lances, arranjos, nivel_base, cob, arm))

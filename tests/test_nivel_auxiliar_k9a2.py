@@ -18,6 +18,8 @@ from estructo.analitico import grelha, portico
 from estructo.modelo import Edificio, NivelAuxiliar, Pavimento, Projeto
 from estructo.modelo import elementos as el
 
+pytestmark = pytest.mark.usefixtures("pp_viga_pelo_volume_antes_d2329")   # D-2329: oráculos pelo volume
+
 
 def _caso():
     ed = Edificio("PAX", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),

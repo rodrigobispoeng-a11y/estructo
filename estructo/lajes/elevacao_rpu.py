@@ -669,6 +669,11 @@ def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[
         _, p_t0, _, _ = forca_imediata(s, [cabo.z(x * 100.0) for x in s], p0, rpu.ancoragem, area_por_cabo(rpu),
                                        mu, k, acom, ep)
         pinf = float(max(p_t0)) * (1.0 - float(rpu.perda_estimada))
+    from estructo.modelo import protensao_lajes as _pl
+    tqs = _pl.forca_do_tqs(rpu)
+    if tqs is not None and float(tqs.get("p") or 0.0) > 0.0:
+        # VI.10b3e (D-1664): RPU importada sem mudança: o «Pinf» que o EAGLPRO gravou (força total ÷ cabos)
+        pinf = float(tqs["p"])
     n_esf = 0
     for si, sc, mp, mn in zip(s, secoes, m_qp_max, m_qp_min):
         e = cabo.z(si * 100.0) / 100.0 + ref - sc.cg

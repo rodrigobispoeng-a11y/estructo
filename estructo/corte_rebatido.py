@@ -182,26 +182,150 @@ def secoes_rebatidas(prismas, a: Ponto, b: Ponto, cota: float, trecho_laje: floa
     return saida
 
 
-def secoes_do_pavimento(edificio, pavimento_id: str, a: Ponto, b: Ponto, tipo: str = "local"
+def secoes_do_pavimento(edificio, pavimento_id: str, a: Ponto, b: Ponto, tipo: str = "local", prismas=None
                         ) -> list[SecaoRebatida]:
     """Seções rebatidas das vigas e lajes do pavimento (ocorrência 1), em torno de ab na cota do pavimento. Tipo
-    "local": laje só junto das vigas; "completo": a seção inteira do pavimento (para pôr abaixo da planta)."""
+    "local": laje só junto das vigas; "completo": a seção inteira do pavimento (para pôr abaixo da planta).
+
+    `prismas`: o que `prismas_do_pavimento` deu para este pavimento com o modelo como está (IU.F156: a planta com
+    vários cortes o pede uma vez, não uma por corte); None, a conta aqui mesmo. O mesmo resultado."""
+    if math.dist(a, b) <= pg.TOL:
+        return []
+    if prismas is None:
+        prismas = prismas_do_pavimento(edificio, pavimento_id)
+    if prismas is None:
+        return []
+    partes, cota = prismas
+    lugar, chave = (pavimento_id, tuple(a), tuple(b), tipo), (partes, cota)
+    achou, secoes = _MEMO_SECOES.achar(lugar, chave)
+    if not achou:
+        lista = [s for parte in partes for s in parte]
+        secoes = tuple(secoes_rebatidas(lista, a, b, cota, TRECHO_LAJE if tipo == "local" else math.inf,
+                                        sinal_de_leitura(a, b), girar=tipo != "local"))
+        _MEMO_SECOES.guardar(lugar, chave, secoes)
+    return list(secoes)
+
+
+def prismas_do_pavimento(edificio, pavimento_id: str):
+    """(prismas de cada viga e laje do pavimento na ocorrência 1, cota da planta), guardados pelo valor; None sem o
+    pavimento ou sem instância. IU.F156 (20/12/2026, cortar os tempos do modelador): as assinaturas de todas as vigas
+    e lajes custavam ~0,5 ms por corte, e o TÉRREO da OBRA-7 importada tem 13 cortes rebatidos refeitos a cada
+    comando (~6 ms); a planta pede isto uma vez por redesenho."""
     from estructo.geometria.solidos import solidos_da_laje_na_vista, solidos_da_viga
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
-    if pav is None or math.dist(a, b) <= pg.TOL:
-        return []
+    if pav is None:
+        return None
+    instancias = edificio.instancias_de(pavimento_id)
+    if not instancias:
+        return None
+    cota = instancias[0].cota
+    global _MEMO_PRISMAS, _MEMO_SECOES
+    from estructo.modelo.assinaturas import MemoPeloValor, assinatura, assinaturas, escalares_das_plantas
+    if _MEMO_PRISMAS is None:
+        _MEMO_PRISMAS, _MEMO_SECOES = MemoPeloValor(), MemoPeloValor()
+    # item 2 do 3º ranking de desempenho (13/12/2026): os prismas de cada viga e laje ficam guardados pelo valor do
+    # que a conta lê (o elemento, os campos simples das plantas, que dão as ocorrências e as cotas, os níveis auxiliares
+    # da planta e, na laje, as aberturas dela); as seções de cada corte, pelos prismas que ele recebe. Mover um pilar
+    # não refaz nada; mover uma viga refaz só os prismas dela (antes: todas as lajes e cubetas, 17 vezes por comando)
+    plantas = escalares_das_plantas(edificio)
+    niveis = assinaturas(pav.niveis_auxiliares)
+    partes = []
+
+    def guardado(lugar, chave, conta):
+        achou, prismas = _MEMO_PRISMAS.achar(lugar, chave)
+        if not achou:
+            prismas = tuple(conta())
+            _MEMO_PRISMAS.guardar(lugar, chave, prismas)
+        partes.append(prismas)
+
+    for v in pav.vigas:
+        guardado((pavimento_id, v.id), (assinatura(v), plantas, niveis),
+                 lambda v=v: [s for s in solidos_da_viga(edificio, v, pavimento_id) if s.ocorrencia == 1])
+    # 10/12/2026 (Eng. Rodrigo, OBRA-3 R02 folha 023: «quando o corte passa pela capa de concreto, a espessura
+    # indicada é da capa; se cruza nervuras, deve mostrar as nervuras»): a laje com vazios (treliçada, nervurada) entra
+    # como a vista 3D a desenha, a capa e as nervuras; os vazios (EPS, cubeta) não são Laje e ficam fora da seção
+    for lj in pav.lajes:
+        dela = tuple(assinatura(x) for x in pav.aberturas if x.laje_id == lj.id)
+        guardado((pavimento_id, lj.id), (assinatura(lj), plantas, niveis, dela),
+                 lambda lj=lj: [s for s in solidos_da_laje_na_vista(edificio, lj, pavimento_id, pav.aberturas)
+                                if s.ocorrencia == 1 and s.tipo == "Laje"])
+    return tuple(partes), cota
+
+
+_MEMO_PRISMAS = None
+_MEMO_SECOES = None
+
+
+PASSO_AFASTAR_PILAR = 0.05      # m: passo da reta de cortes ao fugir dos pilares (D-1749)
+ALCANCE_AFASTAR_PILAR = 1.50    # m: o mais longe que a reta anda de onde estava
+
+
+def contornos_dos_pilares(edificio, pavimento_id: str) -> list[tuple[Ponto, ...]]:
+    """Pegadas dos pilares que aparecem na planta do pavimento: os lances que chegam ou saem da cota dele."""
+    from estructo.geometria.solidos import solidos_do_pilar
     instancias = edificio.instancias_de(pavimento_id)
     if not instancias:
         return []
     cota = instancias[0].cota
-    prismas = [s for v in pav.vigas for s in solidos_da_viga(edificio, v, pavimento_id) if s.ocorrencia == 1]
-    # 10/12/2026 (Eng. Rodrigo, OBRA-3 R02 folha 023: «quando o corte passa pela capa de concreto, a espessura
-    # indicada é da capa; se cruza nervuras, deve mostrar as nervuras»): a laje com vazios (treliçada, nervurada) entra
-    # como a vista 3D a desenha, a capa e as nervuras; os vazios (EPS, cubeta) não são Laje e ficam fora da seção
-    prismas += [s for lj in pav.lajes for s in solidos_da_laje_na_vista(edificio, lj, pavimento_id, pav.aberturas)
-                if s.ocorrencia == 1 and s.tipo == "Laje"]
-    return secoes_rebatidas(prismas, a, b, cota, TRECHO_LAJE if tipo == "local" else math.inf,
-                            sinal_de_leitura(a, b), girar=tipo != "local")
+    return [pr.contorno for pl in edificio.pilares for pr in solidos_do_pilar(edificio, pl)
+            if pr.z0 <= cota + 0.01 and pr.z1 >= cota - 0.01]
+
+
+def _sobre_pilar(secoes, pilares) -> bool:
+    return any(pg.area_comum(s.contorno, c) > 1e-6 for s in secoes for c in pilares)
+
+
+def _vigas(secoes) -> list[str]:
+    return sorted(s.elemento_id for s in secoes if s.tipo == "Viga")
+
+
+def retas_fora_dos_pilares(edificio, pavimento_id: str, cortes: list) -> list:
+    """D-1749 (Eng. Rodrigo, 11/12/2026, Cobertura da OBRA-2: «evite posicionar os cortes rebatidos de forma que fiquem
+    sobrepostos sobre algum pilar»; «os cortes ficam alinhados por uma reta horizontal/vertical ao longo de toda a
+    planta»). Os cortes «local» horizontais com o mesmo y (e os verticais com o mesmo x) formam uma reta; se a seção
+    rebatida de algum deles cai sobre um pilar, a reta inteira anda, de `PASSO_AFASTAR_PILAR` em passo, até
+    `ALCANCE_AFASTAR_PILAR` para um lado ou outro (o menor deslocamento), onde nenhum corte dela toca pilar e cada um
+    ainda corta as mesmas vigas. Sem posição assim, a reta fica onde estava. Devolve os cortes (novos onde a reta andou)."""
+    from dataclasses import replace
+    pilares = contornos_dos_pilares(edificio, pavimento_id)
+    if not pilares:
+        return list(cortes)
+    retas: dict[tuple[str, float], list[int]] = {}
+    for i, c in enumerate(cortes):
+        if getattr(c, "tipo", "") != "local":
+            continue
+        (x0, y0), (x1, y1) = c.a, c.b
+        if abs(y0 - y1) <= pg.TOL:
+            retas.setdefault(("h", round(y0, 3)), []).append(i)
+        elif abs(x0 - x1) <= pg.TOL:
+            retas.setdefault(("v", round(x0, 3)), []).append(i)
+    saida = list(cortes)
+    for (eixo, _coord), indices in retas.items():
+        def mover(c, d):
+            dx, dy = (0.0, d) if eixo == "h" else (d, 0.0)
+            return ((c.a[0] + dx, c.a[1] + dy), (c.b[0] + dx, c.b[1] + dy))
+        originais = {i: secoes_do_pavimento(edificio, pavimento_id, cortes[i].a, cortes[i].b) for i in indices}
+        if not any(_sobre_pilar(originais[i], pilares) for i in indices):
+            continue
+        passos = int(round(ALCANCE_AFASTAR_PILAR / PASSO_AFASTAR_PILAR))
+        for k in range(1, passos + 1):
+            achou = None
+            for d in (k * PASSO_AFASTAR_PILAR, -k * PASSO_AFASTAR_PILAR):
+                novos = {i: mover(cortes[i], d) for i in indices}
+                ok = True
+                for i in indices:
+                    sec = secoes_do_pavimento(edificio, pavimento_id, *novos[i])
+                    if _sobre_pilar(sec, pilares) or _vigas(sec) != _vigas(originais[i]):
+                        ok = False
+                        break
+                if ok:
+                    achou = novos
+                    break
+            if achou is not None:
+                for i, (a, b) in achou.items():
+                    saida[i] = replace(cortes[i], a=(round(a[0], 4), round(a[1], 4)), b=(round(b[0], 4), round(b[1], 4)))
+                break
+    return saida
 
 
 def fora_da_planta(secoes: Sequence[SecaoRebatida], a: Ponto, b: Ponto, cota: float, cantos: Sequence[Ponto],

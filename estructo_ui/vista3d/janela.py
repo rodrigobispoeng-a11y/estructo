@@ -1864,11 +1864,23 @@ class JanelaVista3D(QWidget):
             self.vista.escolha_ifc = self.camada_ifc.escolher
             self.vista.aplicar_escolha_ifc = self.selecionar_ifc
         itens, self.erros_ifc = [], {}
-        for m in self.modelos_ifc:
-            try:
-                itens.append((m, ler_ifc(self._caminho_ifc(m), getattr(self, "georreferencia", None))))
-            except ErroLeituraIFC as erro:
-                self.erros_ifc[m.id] = str(erro)
+        geo = getattr(self, "georreferencia", None)
+        pedidos = [(m, self._caminho_ifc(m)) for m in self.modelos_ifc]
+
+        def ler_todos():                       # fluidez (11/12/2026): o IFC grande levava até 35 s na linha da tela
+            saida = []
+            for m, caminho in pedidos:
+                try:
+                    saida.append((m, ler_ifc(caminho, geo), None))
+                except ErroLeituraIFC as erro:
+                    saida.append((m, None, str(erro)))
+            return saida
+        lidos = _em_segundo_plano(ler_todos, "Lendo os modelos IFC…", self) if pedidos else []
+        for m, malhas, erro in lidos:
+            if erro is None:
+                itens.append((m, malhas))
+            else:
+                self.erros_ifc[m.id] = erro
         self.camada_ifc.definir(itens)
         self.modelos.montar_ifc()
         self.vista.desenhar()
@@ -1918,7 +1930,8 @@ class JanelaVista3D(QWidget):
         from estructo.bim.leitura_ifc import ErroLeituraIFC, ler_ifc
         from estructo.modelo.modelos_ifc import novo_modelo
         try:
-            ler_ifc(caminho, getattr(self, "georreferencia", None))
+            geo = getattr(self, "georreferencia", None)
+            _em_segundo_plano(lambda: ler_ifc(caminho, geo), "Lendo o modelo IFC…", self)
         except ErroLeituraIFC as erro:
             self.vista.setToolTip(str(erro))
             self.ultimo_erro_ifc = str(erro)
@@ -2162,3 +2175,9 @@ class JanelaVista3D(QWidget):
         self.vista.fechar()
         self.fechada.emit(self)
         super().closeEvent(evento)
+
+
+def _em_segundo_plano(funcao, texto: str, pai):
+    """A leitura do IFC (só domínio, guardada em `leitura_ifc`) numa linha de cálculo, com a janela de andamento."""
+    from estructo_ui.janelas import em_segundo_plano
+    return em_segundo_plano.executar(funcao, texto, pai, titulo="Ler IFC")

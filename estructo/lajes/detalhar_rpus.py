@@ -26,6 +26,7 @@ import hashlib
 import json
 from dataclasses import asdict, dataclass, field
 
+from estructo.lajes import esforcos_rpu as er
 from estructo.lajes import perfil_cabo as pc
 
 OPCOES = ("TODAS, para todas as opções", "Apenas as alteradas, algumas opções", "TODAS, algumas opções + critérios")
@@ -45,7 +46,7 @@ TEXTOS_OPCOES = (
 )
 PADRAO = 1
 FORA_DA_ASSINATURA = {"id", "nome", "descricao", "revisao", "detalhe", "hiperestatico_calculado",
-                      "hiperestatico", "editada"}
+                      "hiperestatico", "editada", "forca_tqs"}
 VIGA_ATRAVESSADA = 1.0     # m: a viga só apoia o perfil se o eixo da RPU a atravessa em até 1 m (não corre ao longo)
 
 
@@ -288,6 +289,7 @@ def _situacao(rpu, opcao: int) -> str:
     return "sem alteração"
 
 
+@er.campos_guardados()          # RR.19: as RPUs da mesma grelha reaproveitam os campos de momento
 def detalhar_todas(grelha, edificio, pavimento, opcao: int, central: dict, data: str = "") -> ResultadoDetalhar:
     """Detalha as RPUs do pavimento (as duas direções) pela opção (0, 1, 2 = `OPCOES`). Não muda o modelo: devolve
     os campos de cada RPU para o comando de domínio (`comandos.alterar`, com desfazer) e o que vai no relatório."""
@@ -345,7 +347,9 @@ def cortante_da_rpu(grelha, ev, env, fck: float, c: dict):
     """LP.7b: a cortante da RPU nas combinações de ELU da grelha (`lajes.cortante_rpu`, D-1237)."""
     from estructo.lajes import cortante_rpu as cr
     elu = [k.nome for k in grelha.combinacoes if k.finalidade == "ELU"]
-    return cr.verificar(ev, env, elu, fck, float(c.get("c_passiva_sup", 3.5)), float(c.get("c_passiva_inf", 3.5)))
+    com = str(c.get("cortante_com_protensao", "Não")).strip().lower() in ("sim", "true", "1", "1.0")
+    return cr.verificar(ev, env, elu, fck, float(c.get("c_passiva_sup", 3.5)), float(c.get("c_passiva_inf", 3.5)),
+                        com_protensao=com)
 
 
 def _fmt(v: float, casas: int = 2) -> str:

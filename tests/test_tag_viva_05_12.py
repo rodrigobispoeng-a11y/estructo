@@ -19,6 +19,7 @@ import pytest
 from estructo.desenho import chamada_detalhe as ch
 from estructo.desenho import comandos_documento as cdoc
 from estructo.desenho import ferramentas_documento as fd
+from estructo.desenho import folha as fl
 from estructo.desenho import tag_inteligente as ti
 from estructo.modelo import comandos as cm
 from tests.test_tag_inteligente_05_12 import _doc_ferro, _modelo, _planta, _projeto
@@ -168,3 +169,30 @@ def test_editor_abre_com_a_descricao_atual(qtbot):
     j = JanelaDocumentoProjeto(doc, None, None, ed)
     qtbot.addWidget(j)
     assert _texto(j.vista.doc, tag) == "V1\n14/60"
+
+
+def test_tag_viva_de_documento_guardado_sem_montar(tmp_path):
+    """Item 7 do 3º ranking de desempenho (13/12/2026): depois de abrir o arquivo, os documentos ficam guardados sem
+    montar (M10). O comando que muda a V1 monta só o documento com a tag dela e a tag fica como no caminho de sempre
+    (oráculo à mão do topo: «V1» / «14/50»); o documento sem tag dela continua sem montar."""
+    from estructo.modelo import arquivo
+    from estructo.modelo.documentos_sob_demanda import Pendente, itens_crus
+    e, tipo = _modelo()
+    planta = _planta(tipo.id)
+    tag = _tag(planta, (1.5, 0.0), (2.5, -1.0), e)
+    ed, hist, _v = _projeto(planta, e)
+    outro = copy.deepcopy(planta)
+    outro.id, outro.objetos = "sem-tag", [o for o in outro.objetos if o.id != tag]
+    hist.executar(fl.documento_no_projeto(ed, outro))
+    caminho = arquivo.salvar(hist.projeto, tmp_path / "tag.estr")
+    projeto = arquivo.abrir(caminho)
+    ed2 = projeto.edificios[0]
+    assert all(type(x) is Pendente for x in itens_crus(ed2.documentos))
+    hist2 = cm.Historico(projeto)
+    v1 = next(x for p in ed2.pavimentos for x in p.vigas if x.nome == "V1")
+    hist2.executar(cm.alterar(ed2, v1.id, h=0.50))
+    crus = {x.id: x for x in itens_crus(ed2.documentos)}
+    assert type(crus["sem-tag"]) is Pendente
+    assert type(crus[planta.id]) is not Pendente and _texto(crus[planta.id], tag) == "V1\n14/50"
+    hist2.desfazer()
+    assert _texto(next(d for d in itens_crus(ed2.documentos) if d.id == planta.id), tag) == "V1\n14/40"

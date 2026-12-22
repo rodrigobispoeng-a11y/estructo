@@ -126,3 +126,52 @@ def test_instalar_desliga_a_automatica_e_coleta_pelo_temporizador(qapp, qtbot, a
         coletor.temporizador.stop()
         monkeypatch.setattr(coleta_lixo, "_instalado", None)
         gc.enable()
+
+
+def test_coleta_espera_a_mao_parar_ate_os_limites(monkeypatch):
+    """M2b (12/12/2026): com o mouse andando a coleta do temporizador espera; para quando a mão para, quando o contador
+    de objetos novos passa do limite ou quando a espera passa do tempo."""
+    estado: dict = {}
+    assert coleta_lixo.adiar_coleta(estado, 0.0, mao_no_mouse=False) is False
+    assert coleta_lixo.adiar_coleta(estado, 1.0, mao_no_mouse=True) is True
+    assert coleta_lixo.adiar_coleta(estado, 1.0 + coleta_lixo.ADIAR_ATE_S / 2, mao_no_mouse=True) is True
+    assert coleta_lixo.adiar_coleta(estado, 1.0 + coleta_lixo.ADIAR_ATE_S + 0.5, mao_no_mouse=True) is False
+    assert coleta_lixo.adiar_coleta(estado, 30.0, mao_no_mouse=True) is True       # recomeça a contar
+    monkeypatch.setattr(coleta_lixo, "ADIAR_ATE_OBJETOS", -1)
+    assert coleta_lixo.adiar_coleta(estado, 30.5, mao_no_mouse=True) is False      # memória: coleta já
+
+
+def _subir_contadores() -> None:
+    """Contadores das gerações 1 e 2 acima do limiar 1, com ciclos sobrevivendo nas gerações novas."""
+    vivos = []
+    for g in (1, 1, 0, 0):
+        vivos += [_No() for _ in range(200)]
+        _alocar_ciclos(200)
+        gc.collect(g)
+    _alocar_ciclos(200)
+    _subir_contadores.vivos = vivos
+
+
+def test_completa_so_quando_os_novos_passam_de_um_quarto_dos_antigos(automatica_ligada, monkeypatch):
+    """VE.13: com o contador da geração 2 acima do limiar, a coleta completa só sai quando os sobreviventes novos
+    passam de 25 % dos objetos que já estavam na geração mais velha (a regra do coletor automático do Python);
+    senão, sai a da geração 1. Oráculo: a regra `long_lived_pending > long_lived_total / 4` do CPython (gcmodule.c)."""
+    with coleta_lixo.sem_coleta_automatica():
+        gc.collect()
+        limiares = gc.get_threshold()
+        try:
+            gc.set_threshold(10, 1, 1)
+            monkeypatch.setattr(coleta_lixo, "_longas", 1_000_000)
+            monkeypatch.setattr(coleta_lixo, "_pendentes", 10)
+            _subir_contadores()
+            assert gc.get_count()[2] > 1 and gc.get_count()[1] > 1
+            assert coleta_lixo.coletar_se_preciso() == 1  # poucos novos: só a geração 1
+            assert coleta_lixo._pendentes > 10            # os sobreviventes contam como novos
+            monkeypatch.setattr(coleta_lixo, "_pendentes", 300_000)
+            _subir_contadores()
+            assert gc.get_count()[2] > 1
+            assert coleta_lixo.coletar_se_preciso() == 2  # mais de 25 %: a completa
+            assert coleta_lixo._pendentes == 0
+            assert coleta_lixo._longas == len(gc.get_objects(2))
+        finally:
+            gc.set_threshold(*limiares)

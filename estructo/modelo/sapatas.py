@@ -102,6 +102,10 @@ def validar_sapata(sapata, base: str, edificio=None, pavimento=None) -> list:
         return p
     if len(set(pilares)) != len(pilares):
         p.append(Problema(ERRO, f"{base}.pilares", f"{nome}: pilar repetido."))
+    if sapata.tipo in ("Isolada", "Divisa") and not pilares:
+        # 16/12/2026: a sapata movida para longe do pilar se solta dele (cartão do Eng. Rodrigo); sem pilar não há carga
+        p.append(Problema(AVISO, f"{base}.pilares", f"{nome}: sapata sem pilar (solta ao mover); leve-a de "
+                                                    "volta para debaixo de um pilar ou apague."))
     if sapata.tipo == "Associada" and len(pilares) < 2:
         p.append(Problema(AVISO, f"{base}.pilares", f"{nome}: sapata associada com menos de dois pilares."))
     elif sapata.tipo in ("Isolada", "Divisa") and len(pilares) > 1:
@@ -649,12 +653,46 @@ def plataforma(edificio, pavimento_id: str, sapata):
             pts += [para_local(sapata, q) for q in secao_do_pilar(edificio, pilar, pavimento_id)]
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
             continue
-    if not pts:
-        return None
     b0, b1, c0, c1 = _caixa(sapata.contorno)
+    if not pts:
+        solta = getattr(sapata, "plataforma_solta", None)       # 16/12/2026: a sapata solta do pilar ao mover
+        if not sapata.pilares and solta is not None and len(solta) == 4:
+            u0, u1, v0, v1 = (float(c) for c in solta)
+            u0, u1, v0, v1 = max(u0, b0), min(u1, b1), max(v0, c0), min(v1, c1)
+            if u1 - u0 > 1e-9 and v1 - v0 > 1e-9:
+                return u0, u1, v0, v1
+        return None
     a0, a1, d0, d1 = _caixa(pts)
+    if a0 >= b1 - 1e-9 or a1 <= b0 + 1e-9 or d0 >= c1 - 1e-9 or d1 <= c0 + 1e-9:
+        # 16/12/2026 (bug da sapata movida sem o pilar): pilar fora da base, a caixa limitada à base sairia invertida
+        # (um canto do lado do pilar, o outro do lado oposto) e a planta ligava a base a ela por uma diagonal. Sem
+        # plataforma possível: prisma reto (o Mover solta a sapata do pilar antes de chegar aqui, `comandos.mover`)
+        return None
     g = float(sapata.folga)
     return max(a0 - g, b0), min(a1 + g, b1), max(d0 - g, c0), min(d1 + g, c1)
+
+
+def nao_cobre_os_pilares(edificio, pavimento_id: str, sapata, pilares=None) -> list[str]:
+    """16/12/2026: ids dos pilares da sapata cuja seção sai da base (caixa local, tolerância de 1 mm). `pilares`:
+    {id: pilar} que substituem os do edifício (o pilar movido junto, antes de aplicar). Corrida, sem pilar ou sem
+    contorno: []."""
+    if not isinstance(sapata.contorno, list) or len(sapata.contorno) < 3:
+        return []
+    por_id = {p.id: p for p in edificio.pilares}
+    por_id.update(pilares or {})
+    b0, b1, c0, c1 = _caixa(sapata.contorno)
+    fora = []
+    for ident in sapata.pilares:
+        pilar = por_id.get(ident)
+        if pilar is None:
+            continue
+        try:
+            a0, a1, d0, d1 = _caixa([para_local(sapata, q) for q in secao_do_pilar(edificio, pilar, pavimento_id)])
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        if a0 < b0 - 1e-3 or a1 > b1 + 1e-3 or d0 < c0 - 1e-3 or d1 > c1 + 1e-3:
+            fora.append(ident)
+    return fora
 
 
 def malha_da_sapata(edificio, pavimento_id: str, sapata, topo: float):

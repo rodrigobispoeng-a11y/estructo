@@ -50,6 +50,11 @@ def _edificio(modelo="VI"):
 
 def _inercias(modelo):
     proj, ed = _edificio(modelo)
+    # D-2315: as contas à mão acima tomam a entre os CENTROS dos pilares (critério 0); com o padrão (eixos efetivos) a
+    # V3/V4, com pilares de 0,40 na direção dela, teria a = 7,90. O pórtico da obra-padrão no TQS V26 usa os eixos
+    # efetivos (FOR0001.POR, seções 35 e 44 com 0,4440); este edifício no TQS também (D-2319, teste no fim)
+    from estructo.modelo import Criterio
+    proj.criterios.append(Criterio("portico_mesa_vao_eixo_efetivo", 0.0, "edifício", ed.id))
     nomes = {v.id: f"{pav.nome}:{v.nome}" for pav in ed.pavimentos for v in pav.vigas}
     s = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
     secoes = {x.id: x for x in s.secoes}
@@ -69,3 +74,25 @@ def test_viga_em_t_ao_lado_da_macica(modelo):
     for nome, valor in esperado.items():
         assert len(i[nome]) == 1, nome
         assert next(iter(i[nome])) == pytest.approx(valor, rel=1e-4), nome
+
+
+def test_bordas_com_o_vao_entre_eixos_efetivos_como_o_tqs():
+    """D-2319 (fechada em 20/12/2026): com o padrão da D-2315 (ℓ entre os eixos efetivos, 14.6.2.4) as bordas saem com
+    bf 1,00 onde o pilar de canto tem 0,20 na direção da viga (eixo efetivo = centro: ℓ = 8,00) e 0,99 onde tem 0,40
+    (face − mín(0,20; 0,3·0,50) = centro + 0,05 de cada lado: ℓ = 7,90, b1 = 0,79), as duas larguras do FOR0001.POR
+    do edifício de teste da VI.5 no TQS V26 («bordas 1,00/0,99», pasta privada VI-modelo/VI5-macica).
+    Conta à mão (bf 0,99): A = 0,100 + 0,79·0,12 = 0,1948; ȳ = (0,025 + 0,0948·0,06)/0,1948 = 0,157536;
+    I = 2,08333E-3 + 0,100·(0,092464)² + 0,79·0,12³/12 + 0,0948·(0,097536)² = 3,95391E-3 m⁴ (×0,40 = 0,1582E-2)."""
+    proj, ed = _edificio("VI")
+    nomes = {v.id: f"{pav.nome}:{v.nome}" for pav in ed.pavimentos for v in pav.vigas}
+    s = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
+    secoes = {x.id: x for x in s.secoes}
+    i = {}
+    for b in s.barras:
+        o = b.origem[0]
+        if b.tipo == "portico" and o.elemento_id in nomes:
+            i.setdefault(nomes[o.elemento_id], set()).add(round(secoes[b.secao_id].iy, 9))
+    for pav in ("Piso 1", "Cobertura"):
+        for v, valor in (("V1", 3.9667e-3), ("V2", 3.9667e-3), ("V3", 3.95391e-3), ("V4", 3.95391e-3)):
+            assert len(i[f"{pav}:{v}"]) == 1, v
+            assert next(iter(i[f"{pav}:{v}"])) == pytest.approx(valor, rel=1e-4), f"{pav}:{v}"

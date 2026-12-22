@@ -123,8 +123,10 @@ def _json_objeto(o: dd.ObjetoDesenho) -> str:
     return json.dumps(asdict(o), ensure_ascii=False, separators=(",", ":"))
 
 
-def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabelas=None):
-    """Grava o documento em DXF (R2018). Devolve (documento do ezdxf, relatório); com `caminho`, salva nele."""
+def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabelas=None, guardar_objetos: bool = True):
+    """Grava o documento em DXF (R2018). Devolve (documento do ezdxf, relatório); com `caminho`, salva nele.
+    `guardar_objetos` False (EM.17, 14/12/2026): sem o JSON de cada objeto no dicionário raiz (o que `abrir` lê para
+    reabrir o DXF no Estructo); a folha só copia as entidades do espaço do modelo e não o usa."""
     import ezdxf
     from ezdxf.enums import TextEntityAlignment
     if unidade not in METROS_POR_UNIDADE:
@@ -151,9 +153,10 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
                  "ordem": [o.id for o in doc.objetos]}
     xr = dxf.rootdict.add_xrecord(APLICACAO)
     xr.reset([(1, p) for p in _pedacos(json.dumps(cabecalho, ensure_ascii=False, separators=(",", ":")))])
-    guardados = dxf.rootdict.add_new_dict(DICIONARIO_OBJETOS)
-    for o in doc.objetos:
-        guardados.add_xrecord(o.id).reset([(1, p) for p in _pedacos(_json_objeto(o))])
+    if guardar_objetos:
+        guardados = dxf.rootdict.add_new_dict(DICIONARIO_OBJETOS)
+        for o in doc.objetos:
+            guardados.add_xrecord(o.id).reset([(1, p) for p in _pedacos(_json_objeto(o))])
     msp = dxf.modelspace()
     rel = RelatorioExportacao()
 

@@ -353,18 +353,32 @@ def _transversal(sol: SolicitacaoTransversal, *, b, h, phi_t, phi_l, cobrimento,
                                  s_max(iy, dy))
 
 
+# D-2062 (Eng. Rodrigo, cartão de 11/12/2026, «Tabela do TQS como padrão»): estribo mínimo do pilar pela maior bitola
+# longitudinal, a tabela do critério do TQS Pilar do escritório (OBRA-7, PRJ-0001.INS L13/L14, conferida no LISPIL):
+# φℓ 10 → φ5; 12,5, 16 e 20 → φ6,3; 25 → φ8. Acima de 25 mm (fora da tabela do TQS), φ10. A 18.4.3 (φt ≥ φℓ/4)
+# continua valendo por cima (`estribo_18_4_3`).
+TABELA_ESTRIBO_ESCRITORIO = ((10.0, 5.0), (20.0, 6.3), (25.0, 8.0), (1e9, 10.0))
+
+
+def estribo_minimo_da_tabela(phi_l_mm: float) -> float:
+    """φt mínimo (mm) da tabela do escritório para a maior bitola longitudinal φℓ (mm)."""
+    return next(t for lim, t in TABELA_ESTRIBO_ESCRITORIO if phi_l_mm <= lim + 1e-9)
+
+
 def estribo_do_lance(solicitacoes, *, b: float, h: float, phi_l: float, cobrimento: float, fck: float,
                      bitolas_t=(5.0, 6.3, 8.0, 10.0), passo: float = 10.0, gama_c: float = 1.4, fywk: float = 500.0,
                      gama_s: float = 1.15, gama_f_max: float = 1.5, ramos: int = 2, aco: str = "CA-50",
                      phi_l_min: float | None = None, menor_dimensao: float | None = None,
-                     transversal=None, dispensa_pela_cortante: bool = False) -> EstriboLance:
+                     transversal=None, dispensa_pela_cortante: bool = False,
+                     tabela_bitola: bool = False) -> EstriboLance:
     """Estribo único do lance (U.10c2) para as cortantes e torções de todas as combinações: para cada φt das
     `bitolas_t`, s = o menor entre o exigido pela área (cortante + torção, 17.7.2.3), o da 18.4.3 e o da 18.3.3.2 de
     cada combinação, arredondado para baixo em múltiplos de `passo` (mm). Fica a bitola de menor consumo (área de um
     ramo por metro; empate: a menor). Só os `ramos` do estribo periférico contam (grampos não, a favor da segurança).
     φt ≤ menor dimensão/10 (18.3.3.2). Bitolas mistas: `phi_l` é a maior (d, c1 e φt ≥ φℓ/4) e `phi_l_min` a menor
     (s ≤ 12φℓ da 18.4.3). L, U e vazada (U.10b2f): `menor_dimensao` = menor espessura (D-301) e `transversal(sol,
-    phi_t)` dá a `TransversalCombinacao` da seção (`transversal_poligonal`)."""
+    phi_t)` dá a `TransversalCombinacao` da seção (`transversal_poligonal`). `tabela_bitola` (D-2062): φt nunca
+    abaixo do da tabela do escritório pela maior φℓ (`estribo_minimo_da_tabela`)."""
     if not solicitacoes:
         raise ValueError("sem combinação para a armadura transversal")
     if ramos < 2 or passo <= 0:
@@ -376,7 +390,11 @@ def estribo_do_lance(solicitacoes, *, b: float, h: float, phi_l: float, cobrimen
     menor = min(b, h) if menor_dimensao is None else menor_dimensao
     fazer = transversal or (lambda s, phi_t: _transversal(s, phi_t=phi_t, **kw))
     melhor, recusadas = None, []
+    phi_tab = estribo_minimo_da_tabela(phi_l) if tabela_bitola else 0.0
     for phi_t in sorted(bitolas_t):
+        if phi_t < phi_tab - 1e-9:
+            recusadas.append((phi_t, f"φt < φ{phi_tab:g} da tabela do escritório para φℓ = {phi_l:g} mm (D-2062)"))
+            continue
         if phi_t > menor * 1000.0 / 10.0:
             recusadas.append((phi_t, f"φt > bw/10 = {menor * 100:g} mm (18.3.3.2)"))
             continue

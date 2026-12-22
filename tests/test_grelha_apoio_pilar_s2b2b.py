@@ -11,6 +11,8 @@ from estructo.analitico.solver import snapshot as ss
 from estructo.modelo import Criterio
 from test_grelha_pavimento import _caso, _gerar
 
+pytestmark = pytest.mark.usefixtures("pp_viga_pelo_volume_antes_d2329")   # D-2329: oráculos pelo volume
+
 
 def _grelha(vinculo, mt=None, mr=None, desligar_criterios=False, so_p1=False, vigas=("V1", "V2", "V3", "V4"),
             **folgas):

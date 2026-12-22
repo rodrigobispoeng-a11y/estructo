@@ -3,7 +3,7 @@ cota de topo ou base das fundações. Os valores voltam em unidades internas (m)
 from __future__ import annotations
 
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHeaderView, QLabel, QTableWidget,
-                               QVBoxLayout)
+                               QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo_ui.entrada import CampoNumerico
@@ -136,3 +136,131 @@ class JanelaEditarEixos(QDialog):
             if (nome, pontos) != self.originais[ident]:
                 saida[ident] = {"nome": nome, "pontos": pontos}
         return saida
+
+
+class _FiguraArticulacao(QWidget):
+    """Croqui da janela «Vinculação de trecho de viga» (AT.1): a viga chegando ao apoio, o símbolo da articulação
+    na ponta do trecho e, ao lado, cada restrição com o seu fator (atualiza ao editar)."""
+
+    def __init__(self, pai=None) -> None:
+        super().__init__(pai)
+        self.setObjectName("figuraArticulacao")
+        self.setMinimumSize(360, 132)
+        self.fatores = (0.0, 1.0, 1.0, 1.0)
+
+    def definir(self, fatores) -> None:
+        self.fatores = tuple(fatores)
+        self.update()
+
+    def paintEvent(self, _evento) -> None:  # noqa: N802 (Qt)
+        from PySide6.QtCore import QPointF, QRectF, Qt
+        from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
+
+        from estructo_ui.tema import CORES
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        texto, destaque = QColor(CORES.texto), QColor(CORES.petroleo)
+        p.fillRect(self.rect(), QColor(CORES.fundo_vista))
+        h = self.height()
+        y = h / 2
+        p.setPen(QPen(texto, 1.4))
+        p.drawRect(QRectF(20, y - 26, 30, 52))                               # pilar
+        p.setPen(QPen(QColor(CORES.texto_secundario), 1.0, Qt.PenStyle.DashLine))
+        p.drawLine(QPointF(20, y - 26), QPointF(50, y + 26))
+        p.setPen(QPen(texto, 1.4))
+        p.drawLine(QPointF(50, y - 9), QPointF(190, y - 9))                  # viga
+        p.drawLine(QPointF(50, y + 9), QPointF(190, y + 9))
+        p.setPen(QPen(texto, 1.0, Qt.PenStyle.DashDotLine))
+        p.drawLine(QPointF(4, y), QPointF(196, y))
+        articulada = any(f < 1.0 for f in self.fatores)
+        cor = destaque if articulada else QColor(CORES.texto_secundario)
+        p.setPen(QPen(cor, 2.0))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(QPointF(64, y), 9, 9)                                   # símbolo da articulação
+        p.setBrush(cor)
+        p.drawPolygon(QPolygonF([QPointF(64, y - 6), QPointF(69, y + 4), QPointF(59, y + 4)]))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(texto))
+        p.drawText(QRectF(54, y + 12, 120, 18), Qt.AlignmentFlag.AlignLeft, "ponta do trecho")
+        nomes = ("Flexão", "Flexão lateral", "Torção", "Translação")
+        for k, (nome, f) in enumerate(zip(nomes, self.fatores)):
+            yy = 14 + k * (h - 20) / 4
+            estado = "articulado" if f <= 0.0 else "engastado" if f >= 1.0 else "parcial"
+            p.setPen(QPen(destaque if f < 1.0 else texto))
+            p.drawText(QRectF(210, yy, self.width() - 214, 20), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                       f"{nome}: {f:.2f}  ({estado})".replace(".", ","))
+        p.end()
+
+
+class JanelaVinculacaoTrecho(QDialog):
+    """AT.1 (D-2290), Vigas › Articular um trecho: a janela «Vinculação de trecho de viga» do Modelador do TQS
+    (docs.tqs.com.br, doc. 3778). Os fatores de restrição da ponta do trecho à flexão, à flexão lateral, à torção e à
+    translação, de 0 (articulado) a 1 (engastado); depois o clique escolhe a ponta, perto do apoio."""
+
+    NOMES = (("flexao", "Flexão"), ("flexao_lateral", "Flexão lateral"), ("torcao", "Torção"),
+             ("translacao", "Translação (força normal)"))
+
+    def __init__(self, fatores: dict | None = None, pai=None) -> None:
+        from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout
+        super().__init__(pai)
+        self.setObjectName("janelaVinculacaoTrecho")
+        self.setWindowTitle("Vinculação de trecho de viga")
+        fatores = {"flexao": 0.0, "flexao_lateral": 1.0, "torcao": 1.0, "translacao": 1.0} | dict(fatores or {})
+        caixa = QVBoxLayout(self)
+        self.figura = _FiguraArticulacao(self)
+        caixa.addWidget(self.figura)
+        explica = QLabel("Fator de restrição da ponta do trecho: 0 = articulado, 1 = engastado. Tudo vale no pórtico "
+                         "espacial; na grelha só a flexão. A translação libera a força normal e só vale 0 ou 1. Depois "
+                         "do OK, clique perto do apoio, do lado do trecho que vai articular; clicar de novo numa "
+                         "articulação a retira.")
+        explica.setWordWrap(True)
+        caixa.addWidget(explica)
+        forma = QFormLayout()
+        self.campos: dict[str, CampoNumerico] = {}
+        for chave, nome in self.NOMES:
+            linha = QHBoxLayout()
+            # AT.2 (D-2291): a translação não tem fator, só 0 ou 1
+            casas = 0 if chave == "translacao" else 2
+            campo = CampoNumerico("adimensional", fatores[chave], casas=casas, minimo=0.0, maximo=1.0)
+            campo.setObjectName(f"fator_{chave}")
+            campo.valorAlterado.connect(lambda _v: self._atualizar())
+            linha.addWidget(campo, 1)
+            for rotulo, valor in (("Articulado", 0.0), ("Engastado", 1.0)):
+                b = QPushButton(rotulo)
+                b.setObjectName(f"botao_{chave}_{rotulo.lower()}")
+                b.setAutoDefault(False)
+                b.clicked.connect(lambda _c=False, cp=campo, v=valor: (cp.definir_valor(v), self._atualizar()))
+                linha.addWidget(b)
+            self.campos[chave] = campo
+            forma.addRow(nome, linha)
+        caixa.addLayout(forma)
+        atalhos = QHBoxLayout()
+        for rotulo, valores in (("Rótula (só flexão)", (0.0, 1.0, 1.0, 1.0)),
+                                ("Engaste parcial 0,5", (0.5, 1.0, 1.0, 1.0)),
+                                ("Livre (sem torção nem flexão)", (0.0, 1.0, 0.0, 1.0))):
+            b = QPushButton(rotulo)
+            b.setAutoDefault(False)
+            b.clicked.connect(lambda _c=False, vs=valores: self._preencher(vs))
+            atalhos.addWidget(b)
+        caixa.addLayout(atalhos)
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
+        botoes.accepted.connect(self.accept)
+        botoes.rejected.connect(self.reject)
+        caixa.addWidget(botoes)
+        self._atualizar()
+
+    def _preencher(self, valores) -> None:
+        for (chave, _n), v in zip(self.NOMES, valores):
+            self.campos[chave].definir_valor(v)
+        self._atualizar()
+
+    def _atualizar(self) -> None:
+        self.figura.definir(tuple(v if isinstance(v, float) else 1.0
+                                  for v in (self.campos[c].valor() for c, _n in self.NOMES)))
+
+    def pedido(self) -> dict | None:
+        valores = {c: self.campos[c].valor() for c, _n in self.NOMES}
+        if not all(isinstance(v, float) for v in valores.values()):
+            return None
+        return valores

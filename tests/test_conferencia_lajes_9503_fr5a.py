@@ -24,9 +24,14 @@ from estructo.conferencia import lajes_9503 as fr
 from estructo.lajes import dimensionamento as dm
 from estructo.modelo import Criterio, arquivo
 
+# D-2239: oráculos com a ponta plastificada de 0,01 cm (leitura da D-377)
+pytestmark = pytest.mark.usefixtures("lajes_materiais_classe_antes_d2430", "fundacoes_materiais_classe_antes_d2430", "plastificado_antes_d2239")
+
 
 @pytest.fixture(scope="module")
-def _com_plantas():
+def _com_plantas(padroes_antes_da_d2240_modulo, celulas_antes_d2414_modulo):   # D-2240: com a faixa da malha do TQS,
+    # a L6 do Tipo (furo) fica sem detalhe (Md junto do furo 43 kN·m/m em h = 12 cm); os oráculos são da faixa antiga.
+    # D-2414: e de antes das células sem fôrma da nervurada (com elas a contagem de lajes com furo muda)
     from estructo.aplicacoes import laje_desenho as ld
     p = arquivo.abrir("exemplos/Edificio-exemplo-completo" + arquivo.EXTENSAO)
     docs, _ = ld.documentos(p, p.edificios[0])

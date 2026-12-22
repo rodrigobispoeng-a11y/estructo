@@ -87,6 +87,41 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: menor bitola do negativo sobre os pilares internos da laje lisa (mm; 0 = sem)",
                       "Lajes: dimensionamento", 8.0, 0.0, 16.0, "adimensional", "procedimento França 9503 (ø8, D-1169)",
                       _TODOS, ("dimensionamento de lajes",)),
+    # VI.11c2v (21/12/2026, D-2430): As de flexão das lajes com fck e fyk de classe lidos em kgf/cm² como o TQS (C30 =
+    # 300 kgf/cm² = 29,42 MPa, CA-50 = 490,3 MPa): o As gravado nas faixas FAP/FAN do TQS bate com 29,42/490,3 (0,00 %)
+    # e fica 2,0–2,3 % acima do calculado com 30/500 (4 faixas maciças conferidas)
+    DefinicaoCriterio("lajes_materiais_kgf_tqs", "Lajes: fck e fyk do As de flexão lidos em kgf/cm² e convertidos com "
+                      "g = 9,80665 (sim, como o TQS: 300 kgf/cm² = 29,42 MPa; não, os valores da classe)",
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "faixas FAP/FAN do TQS (As das maciças, D-2430)", _TODOS, ("dimensionamento de lajes",),
+                      tipo="sim/não"),
+    # VI.11e3c (22/12/2026, D-2463): altura útil e faixa única das maciças como as faixas FAP/FAN do TQS (EST-OP-LAJES);
+    # ligados por padrão pelo Eng. Rodrigo em 22/12/2026 (cartão da D-2463, com o %M1 = 85 %)
+    DefinicaoCriterio("lajes_altura_util_camadas_tqs",
+                      "Lajes: altura útil pela direção das barras, como o TQS (sim: x na camada de fora, d = h − c − ø/2; "
+                      "y na de dentro, d = h − c − 1,0 cm − ø/2, positivos e negativos; não: principal embaixo e "
+                      "negativos com d = h − c − ø/2)",
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "faixas FAP/FAN do TQS, 165 faixas maciças da EST-OP-LAJES (D-2463)", _TODOS,
+                      ("dimensionamento de lajes",), tipo="sim/não"),
+    DefinicaoCriterio("lajes_minima_md_min_tqs",
+                      "Lajes: armadura mínima das maciças como o TQS (sim: maior entre ρmín·b·h e o As do Md,mín = "
+                      "0,8·W0·fctk,sup com o d da camada, positivos e negativos; não: Tabela 19.1, positivo em duas "
+                      "direções com 0,67·ρmín)",
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118:2023 17.3.5.2.1; faixas FAP/FAN do TQS na EST-OP-LAJES (D-2463)", _TODOS,
+                      ("dimensionamento de lajes",), tipo="sim/não"),
+    DefinicaoCriterio("lajes_faixa_unica_media_tqs",
+                      "Lajes: com todas as faixas positivas até M̄·(1 + %M2), uma faixa só na laje com Md = M̄, como o "
+                      "TQS (não: a zona do máximo com Mmáx)",
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "faixas FAP do TQS nas maciças da Cobertura da EST-OP-LAJES (D-2463); docs.tqs.com.br id 3598",
+                      _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
+    DefinicaoCriterio("lajes_faixas_media_md_min_tqs",
+                      "Lajes: na média das faixas positivas, cada linha da grelha com pelo menos o Md,mín, como o TQS",
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "faixas FAP do TQS nas maciças da EST-OP-LAJES, com %M1 = 80 % (D-2464; Eng. Rodrigo 22/12/2026); "
+                      "NBR 6118:2023 17.3.5.2.1", _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
     DefinicaoCriterio("lajes_positivo_espacamento_franca",
                       "Lajes: positivo com espaçamento de 16 a 20 cm (procedimento França 9503)",
                       "Lajes: dimensionamento", False, 0.0, 0.0, "adimensional",
@@ -384,7 +419,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("lajes_faixas_pm1",
                       "Lajes: agrupamento das faixas positivas, %M1 (fração do momento máximo)",
                       "Lajes: dimensionamento", 0.80, 0.50, 1.00, "adimensional",
-                      "TQS do escritório (Critérios > Lajes > Homogeneização > Faixas positivas: %M1 = 80 %; D-1396)",
+                      "TQS do escritório (%M1 = 80 %, D-1396) e faixas do TQS da EST-OP-LAJES (Eng. Rodrigo 22/12/2026, D-2464 e D-2465)",
                       _TODOS, ("dimensionamento de lajes",)),
     DefinicaoCriterio("lajes_faixas_pm2",
                       "Lajes: agrupamento das faixas positivas, %M2 (tolerância acima de M̄)",
@@ -410,6 +445,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: títulos de vigas e pilares nas plantas de armação", "Lajes: detalhamento", True, 0.0, 0.0,
                       "adimensional", "pedido do Eng. Rodrigo (21/11/2026)", _TODOS, ("detalhamento de armaduras",),
                       tipo="sim/não"),
+    # PG.34 (Eng. Rodrigo, 11/12/2026): no processamento global, as plantas de lajes podem sair com alguma sobreposição de
+    # textos; o arranjo fino (~90 % do desenho delas) fica para «Otimizar textos das lajes», no detalhamento
+    DefinicaoCriterio("lajes_textos_otimizados_no_global",
+                      "Lajes: arranjo completo dos textos no processamento global", "Lajes: detalhamento", False, 0.0,
+                      0.0, "adimensional", "pedido do Eng. Rodrigo (11/12/2026, PG.34)", _TODOS,
+                      ("detalhamento de armaduras",), tipo="sim/não"),
     DefinicaoCriterio("lajes_escala_planta",
                       "Lajes: escala das plantas de armação (1:N)", "Lajes: detalhamento", "1:50", 0.0, 0.0,
                       "adimensional", "exemplo L_3_14 do TQS (D-440)", _TODOS, ("detalhamento de armaduras",),
@@ -438,6 +479,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: punção", True, 0.0, 0.0, "adimensional",
                       "19.5.3.2 (pilar + 3d de cada lado); L.10n7, D-506; L.7c2, D-495; como o «ρ pelas barras» do "
                       "CalcPunc (D5)",
+                      _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
+    # D-2240 (Eng. Rodrigo, 13/12/2026, padrões de dimensionamento = TQS): a punção automática do TQS não usa a
+    # protensão (D-1236); «Sim» volta à NBR 6118 (σcp, 19.5.3.2, e Σ Pk,inf·sen α, 19.5.5)
+    DefinicaoCriterio("puncao_protensao",
+                      "Punção: a protensão da laje reduz a punção, com σcp e Σ Pk,inf·sen α (Sim, NBR 6118; Não = sem "
+                      "a protensão, como o TQS)",
+                      "Lajes: punção", False, 0.0, 0.0, "adimensional",
+                      "19.5.3.2 e 19.5.5; D-1236, D-2240 (padrão como o TQS)",
                       _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
     # L.7c3 (29/11/2026, D-495 item 4, D-496): barras de baixo adicionais sobre o pilar da laje lisa maciça
     DefinicaoCriterio("puncao_colapso_barras",
@@ -591,7 +640,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
            "11.7.1 e tabela 11.1; padrão do TQS (Ponderadores, infinito)"),
           ("fator_hiperestatico", "fator do momento P·e do hiperestático na grelha", 1.0, 0.1, 1.5,
            "NBR 6118:2023, 11.3.3.5 (P·e inteiro); o TQS dá ≈ 0,636 no ENGAST (D-1231, decisão do Eng. Rodrigo "
-           "06/12/2026: padrão P·e inteiro)"),
+           "06/12/2026: padrão P·e inteiro; 13/12/2026: o 0,636 era a repartição pela inércia, D-1231)"),
+          ("hiper_por_inercia", "hiperestático: P·e repartido pela inércia das barras da faixa, vigas inclusive "
+           "(1 sim, como o TQS; 0 laje pela faixa tributária e RPU com viga só na viga, D-1663)", 1.0, 0.0, 1.0,
+           "D-1231 (rodada no TQS 13/12/2026, EST-LAJE-PROT); padrão como o TQS"),
           ("gama_hiper_ato_favoravel", "γ do hiperestático no ato da protensão, favorável", 0.9, 0.5, 1.5,
            "17.2.4.3.2 e 11.7.1; padrão do TQS (Ponderadores, ato; LP.4b)"),
           ("gama_hiper_ato_desfavoravel", "γ do hiperestático no ato da protensão, desfavorável", 1.0, 0.5, 1.5,
@@ -724,10 +776,40 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "fina; ponta contínua ancora acima do CG; Não = só a projeção", _TODOS,
                       ("dimensionamento de lajes",), tipo="escolha",
                       opcoes=("Sim", "Não")),
+    DefinicaoCriterio("lajes_prot_hiperestatico_portico",
+                      "Lajes protendidas: hiperestático de protensão calculado no processamento e levado ao pórtico",
+                      "Lajes: protensão", "Sim", 0.0, 0.0, "adimensional",
+                      "VI.10b3d (D-1663, OBRA-3): como o TQS, o processamento calcula o hiperestático das RPUs sem o "
+                      "«Calcular hiperestático» e o pórtico recebe o caso «Hiperestático de protensão» (P·e nas vigas "
+                      "sob a RPU e a ação das lajes pela grelha) com γp 1,2/0,9 nas combinações de ELU; Não = só na "
+                      "grelha e só depois do «Calcular hiperestático» (LP.4)", _TODOS,
+                      ("análise global (esforços)", "dimensionamento de lajes"), tipo="escolha",
+                      opcoes=("Sim", "Não")),
+    DefinicaoCriterio("lajes_prot_hiperestatico_grelha",
+                      "Lajes protendidas: hiperestático de protensão calculado no processamento também na grelha das "
+                      "lajes",
+                      "Lajes: protensão", "Sim", 0.0, 0.0, "adimensional",
+                      "D-2103 (OBRA-9 R02, L207): como o TQS, o caso HIPER da grelha do pavimento (.GRE) tem o P·e "
+                      "das RPUs mesmo sem o «Calcular hiperestático» (sobre as vigas protendidas, a torção das vigas "
+                      "chega às vigotas); Não = só depois do «Calcular hiperestático» (LP.4)", _TODOS,
+                      ("dimensionamento de lajes",), tipo="escolha",
+                      opcoes=("Sim", "Não")),
+    # D-2240 (Eng. Rodrigo, 13/12/2026): a verificação de VRd1 das lajes do TQS não tem o 0,15·σcp (D-1237)
+    DefinicaoCriterio("lajes_prot_cortante_com_protensao",
+                      "Lajes protendidas: cortante da RPU com 0,15·σcp e o alívio do cabo (Sim, NBR 6118 19.4.1 e "
+                      "11.7.1; Não = sem a protensão a favor, como o TQS)",
+                      "Lajes: protensão", "Não", 0.0, 0.0, "adimensional",
+                      "19.4.1 e 11.7.1; D-1237, D-2240 (padrão como o TQS; a componente do cabo que agrava continua)",
+                      _TODOS, ("dimensionamento de lajes",), tipo="escolha", opcoes=("Sim", "Não")),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
 ELEMENTOS: dict[str, tuple[str, ...]] = {
+    "lajes_materiais_kgf_tqs": ("Lajes",),                                          # D-2430
+    "lajes_altura_util_camadas_tqs": ("Lajes",),                                    # D-2463
+    "lajes_faixa_unica_media_tqs": ("Lajes",),                                      # D-2463
+    "lajes_faixas_media_md_min_tqs": ("Lajes",),                                    # D-2464
+    "lajes_minima_md_min_tqs": ("Lajes",),                                          # D-2463
     **{k: ("Lajes", "Modelagem") for k in ("lajes_enchimento_afastamento_borda_nervurada",
                                            "lajes_enchimento_afastamento_borda_trelicada",
                                            "lajes_enchimento_afastamento_pilar_nervurada",
@@ -747,14 +829,14 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     **{f"lajes_prot_{k}": ("Lajes",) for k in (
         "compressao_qp", "tracao_qp", "compressao_freq", "tracao_freq", "compressao_ato", "tracao_ato", "fckj",
         "gama_p_ato", "gama_hiper_favoravel", "gama_hiper_desfavoravel", "gama_hiper_ato_favoravel",
-        "gama_hiper_ato_desfavoravel", "fator_hiperestatico", "wk_lim", "eta_b", "mu", "k", "acomodacao",
+        "gama_hiper_ato_desfavoravel", "fator_hiperestatico", "hiper_por_inercia", "wk_lim", "eta_b", "mu", "k", "acomodacao",
         "ep", "inflexao", "espacamento_max_h", "espacamento_min", "momento_positivo", "momento_negativo",
         "c_passiva_sup", "c_passiva_inf", "bitola_passiva", "fyk_passiva", "reto_vao", "semi_extremo",
         "reto_ativa", "reto_passiva", "curvatura_minima", "m_positivo", "cordoalhas_por_cabo", "apoios",
         "inflexao_momento_nulo", "p0_cordoalha", "folga_furo", "folga_pilar", "inclinacao_desvio", "cabos_no_pilar",
         "desviar_ao_gerar", "cabos_nas_nervuras", "cordoalhas_por_nervura", "cotas_cruzamentos", "passo_cotas_cabo",
         "ponta_cotas_cabo", "inclinacao_grip", "escala_v_elevacao", "separacao_ancoragens", "desvio_cordoalhas",
-        "baixo_no_pico", "conferir_apoios")},
+        "baixo_no_pico", "conferir_apoios", "hiperestatico_portico")},
     **{c: ("Lajes",) for c in ("lajes_lambda_uma_direcao", "lajes_bitolas", "lajes_espacamento_minimo",
                                "lajes_desnivel_taxa_consultar", "lajes_desnivel_taxa_rever",
                                "lajes_negativo_de_borda", "lajes_positivo_dobra_extremo", "lajes_escala_planta",
@@ -767,7 +849,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_volvente_cortina_extensao", "lajes_casa_maquinas_malha_dupla",
                                "lajes_desnivel_negativo_separado", "lajes_desnivel_negativo_minimo",
                                "lajes_espacamentos", "lajes_negativo_bitola_minima", "lajes_phi5_espacamento_minimo",
-                               "lajes_macica_negativo_dobra_no_vao", "lajes_titulos_forma", "lajes_faixas_pm1", "lajes_faixas_pm2", "lajes_faixas_demais",
+                               "lajes_macica_negativo_dobra_no_vao", "lajes_titulos_forma", "lajes_textos_otimizados_no_global", "lajes_faixas_pm1", "lajes_faixas_pm2", "lajes_faixas_demais",
                                "lajes_faixas_economia_minima", "lajes_faixas_largura_minima", "lajes_trelicas",
                                "lajes_trelicada_bitolas_adicional", "lajes_trelicada_tela",
                                "lajes_trelicada_detalhe_tela_folha", "lajes_trelicada_parede_sobre_laje",
@@ -782,6 +864,6 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_trelicada_tolerancia_ln",
                                "lajes_furo_reforco_alem_da_face", "lajes_furo_faces_borda_livre", "lajes_furo_zona_pico",
                                "puncao_armadura", "puncao_bitola", "puncao_bitola_flexao", "puncao_rho_flexao",
-                               "puncao_rho_pelas_barras", "puncao_colapso_barras", "puncao_colapso_bitolas", "puncao_colapso_max_barras",
+                               "puncao_rho_pelas_barras", "puncao_protensao", "puncao_colapso_barras", "puncao_colapso_bitolas", "puncao_colapso_max_barras",
                                "puncao_armadura_minima", "puncao_conferencia_aci", "puncao_escala")},
 }

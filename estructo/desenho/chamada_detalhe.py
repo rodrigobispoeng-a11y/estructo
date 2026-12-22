@@ -89,8 +89,33 @@ def numero_da_folha(edificio, folha_id: str) -> str:
 
 
 def ampliados_de(edificio, documento_id: str) -> list:
-    """Os ampliados que têm o documento como original, pelo número."""
-    return sorted((d for d in getattr(edificio, "documentos", []) if origem_id(d) == documento_id), key=numero)
+    """Os ampliados que têm o documento como original, pelo número. EM.15 (14/12/2026): pelo campo `aplicacao` sem
+    montar os outros documentos (no processo da emissão, a 1ª folha montava todos para achar as chamadas). GD.14
+    (14/12/2026): na `folha.memoria`, os de todos os originais numa passada só por operação (a chave de cada desenho
+    da folha perguntava por todos)."""
+    from estructo.desenho import folha as fl
+    from estructo.modelo.documentos_sob_demanda import campo_do_item, itens_crus
+    lista = getattr(edificio, "documentos", [])
+    m = fl._guardado()
+    if m is None or not documento_id:
+        from estructo.modelo.documentos_sob_demanda import documentos_onde
+
+        def do_original(aplicacao) -> bool:
+            return isinstance(aplicacao, dict) and aplicacao.get("tipo") == APLICACAO \
+                and str(aplicacao.get("origem", "")) == documento_id
+        return sorted(documentos_onde(lista, "aplicacao", do_original), key=numero)
+    chave = ("ampliados", id(edificio))
+    g = m.get(chave)
+    if g is None or g[0] is not lista or g[1] != len(lista):
+        por_origem: dict = {}
+        for k, x in enumerate(itens_crus(lista)):
+            a = campo_do_item(x, "aplicacao")
+            if isinstance(a, dict) and a.get("tipo") == APLICACAO:
+                o = str(a.get("origem", ""))
+                if o:
+                    por_origem.setdefault(o, []).append(lista[k])
+        g = m[chave] = (lista, len(lista), {k: sorted(v, key=numero) for k, v in por_origem.items()})
+    return list(g[2].get(documento_id, ()))
 
 
 def proximo_numero(edificio) -> int:

@@ -62,7 +62,8 @@ def _dados(edificio, item) -> me.Secao:
                           f"{_br(b.embutimento * 100, 0)} cm")),
              ("Carga admissível da estaca", "não informada" if not adm else
               " / ".join(f"{_tf(a)} tf" for a in adm)),
-             ("Concreto e aço", f"fck = {_br(b.fck, 0)} MPa; fyk = {_br(b.fyk, 0)} MPa"),
+             ("Concreto e aço", f"fck = {_br(b.fck, 0)} MPa; fyk = {_br(b.fyk, 0)} MPa" if float(b.fck).is_integer()
+              else f"fck = {_br(b.fck)} MPa; fyk = {_br(b.fyk, 1)} MPa (classe em kgf/cm² × 0,0980665, D-2430)"),
              ("Cobrimento nominal", f"{_br(b.cobrimento * 100, 1)} cm"),
              ("Método", item.metodo),
              ("Combinações", ", ".join(c.nome for c in item.combinacoes) or "—")]

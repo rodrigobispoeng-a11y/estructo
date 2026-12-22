@@ -14,6 +14,8 @@ Comandos (diferença e desfazer, como os elementos): `documento_no_projeto`, `in
 """
 from __future__ import annotations
 
+import functools
+import threading
 from dataclasses import dataclass, field
 
 from estructo.modelo.emissao import FORMATOS_ESTENDIDOS, FORMATOS_FOLHA, VistaFolha
@@ -29,6 +31,149 @@ Retangulo = tuple[float, float, float, float]      # (xmin, ymin, xmax, ymax)
 
 class FolhaInvalida(ValueError):
     pass
+
+
+# --- memória das contas da folha (E1/E2/E8, 11/12/2026) ---------------------------------------------------------------
+# Abrir uma folha de 13 vistas da OBRA-7 levava 9–16 s: a conferência de conflitos (`conflitos_da_posicao`, uma vez por
+# vista) refazia a caixa de cada documento (todos os objetos dele) para cada par de vistas e a relação do aço inteira
+# para cada vista. Dentro de `memoria()` (uma operação só de leitura: redesenhar, conferir, propriedades, emitir) a caixa
+# de cada documento e a da relação são contadas uma vez. Fora dela nada é guardado (o resultado é sempre o mesmo, só
+# mais lento), e `esquecer()` (chamado por `comandos.aplicar`) joga fora o que foi guardado se o modelo mudar no meio.
+_MEMO = threading.local()
+
+
+# GD.12 (14/12/2026): o guardado do modelo que passa de uma operação a outra na tela (mover um detalhe na folha refazia
+# a caixa de cada documento e a relação de cada um a cada comando). Vale para a `chave` dada pela tela (projeto,
+# histórico, revisão do projeto: o que muda por fora do histórico chama `registrar_alteracao`) e `esquecer` o apaga
+# sempre que uma diferença mexe em mais que vistas, com ou sem memória aberta (o desfazer chega por fora dela).
+_PERSISTENTE: dict = {"chave": None, "modelo": {}}
+
+
+class memoria:
+    """Contexto em que `caixa_ocupada`, a origem da vista e a caixa da relação do aço ficam guardadas. Aninha: o
+    guardado vive até o contexto de fora acabar. `chave` (só a linha da tela): o guardado do modelo continua o da
+    operação anterior com a mesma chave (`_PERSISTENTE`)."""
+
+    def __init__(self, chave=None):
+        self.chave = chave
+
+    def __enter__(self):
+        nivel = getattr(_MEMO, "nivel", 0)
+        if nivel == 0:
+            modelo = {}
+            if self.chave is not None:
+                if _PERSISTENTE["chave"] != self.chave:
+                    _PERSISTENTE["chave"], _PERSISTENTE["modelo"] = self.chave, {}
+                modelo = _PERSISTENTE["modelo"]
+            _MEMO.guardado, _MEMO.modelo = {}, modelo
+        _MEMO.nivel = nivel + 1
+        return self
+
+    def __exit__(self, *_):
+        _MEMO.nivel -= 1
+        if _MEMO.nivel == 0:
+            _MEMO.guardado = _MEMO.modelo = None
+        return False
+
+
+# GD.8 (14/12/2026): o que só depende dos elementos e dos documentos (não das vistas nas folhas) vale enquanto as
+# diferenças aplicadas só mexem nas vistas (a montagem das folhas da OBRA-3 aplica ~1100 delas)
+SO_VISTAS = frozenset({"VistaFolha"})
+
+
+def esquecer(tipos=None) -> None:
+    """O modelo mudou: o que a `memoria()` aberta guardou não vale mais. `tipos`: os tipos de objeto da diferença
+    aplicada; só de vistas (`SO_VISTAS`), o guardado de `_guardado_do_modelo` continua valendo."""
+    if getattr(_MEMO, "guardado", None):
+        _MEMO.guardado = {}
+    if tipos is None or not set(tipos) <= SO_VISTAS:
+        if getattr(_MEMO, "modelo", None):
+            _MEMO.modelo = {}
+        _PERSISTENTE["chave"], _PERSISTENTE["modelo"] = None, {}
+
+
+def com_memoria(f):
+    """Decorador: a função (só de leitura) roda dentro de `memoria()`."""
+    @functools.wraps(f)
+    def envolvida(*a, **k):
+        with memoria():
+            return f(*a, **k)
+    return envolvida
+
+
+def _guardado():
+    return getattr(_MEMO, "guardado", None)
+
+
+def _guardado_do_modelo():
+    """O guardado que só depende dos elementos e dos documentos (`esquecer` o mantém nas diferenças só de vistas)."""
+    return getattr(_MEMO, "modelo", None)
+
+
+_FLAGS_PADRAO = None
+
+
+def documentos_por_id(edificio):
+    """GD.14 (14/12/2026): {id: documento} do edifício, montado uma vez por operação na `memoria()` (a folha da OBRA-7
+    o montava ~80 vezes por comando, 509 documentos de cada vez). Quem recebe só lê. Com o EM.15, monta só os
+    documentos pedidos (`documentos_sob_demanda.por_id`)."""
+    from estructo.modelo.documentos_sob_demanda import por_id
+    m = _guardado()
+    lista = edificio.documentos
+    if m is None:
+        return por_id(lista)
+    chave = ("documentos_por_id", id(edificio))
+    g = m.get(chave)
+    if g is not None and g[0] is lista and g[1] == len(lista):
+        return g[2]
+    docs = por_id(lista)
+    m[chave] = (lista, len(lista), docs)
+    return docs
+
+
+def _flags_da_folha(criterios) -> tuple[bool, bool]:
+    """O que de `criterios` muda `na_folha`: (relação por elemento, notas dos detalhes)."""
+    global _FLAGS_PADRAO
+    if criterios is None:
+        if _FLAGS_PADRAO is None:
+            from estructo.modelo.pranchas import CriteriosPranchas
+            c = CriteriosPranchas()
+            _FLAGS_PADRAO = (bool(c.relacao_por_elemento), bool(c.notas_dos_detalhes))
+        return _FLAGS_PADRAO
+    return (bool(criterios.relacao_por_elemento), bool(criterios.notas_dos_detalhes))
+
+
+def _do_documento(tipo: str, doc, criterios, conta):
+    """`conta()` guardada por documento (identidade do objeto, da lista de objetos e de níveis, escala) na memória.
+    GD.12 (14/12/2026): no guardado do modelo, que uma diferença só de vistas (mover um detalhe na folha) não apaga;
+    um documento alterado pelos comandos ganha listas novas (`comandos._copiar_campos`) e a conta se refaz."""
+    m = _guardado_do_modelo()
+    if m is None:
+        return conta()
+    chave = (tipo, id(doc), _flags_da_folha(criterios))
+    g = m.get(chave)
+    if g is not None and g[0] is doc and g[1] is doc.objetos and g[2] is doc.niveis and g[3] == doc.escala:
+        return g[4]
+    r = conta()
+    m[chave] = (doc, doc.objetos, doc.niveis, doc.escala, r)
+    return r
+
+
+def _da_folha(tipo: str, edificio, folha, criterios, conta):
+    """`conta()` guardada por (edifício, folha, critérios) e pelas vistas da folha na memória."""
+    m = _guardado()
+    if m is None:
+        return conta()
+    vistas = tuple((v.id, v.documento_id, tuple(v.posicao), v.escala, tuple(v.origem),
+                    tuple(v.recorte) if v.recorte else None) for v in edificio.vistas_folha if v.folha_id == folha.id)
+    chave = (tipo, id(edificio), id(folha), id(criterios))
+    assinatura = (getattr(folha, "formato", None), getattr(folha, "conteudo", None), len(edificio.documentos), vistas)
+    g = m.get(chave)
+    if g is not None and g[0] is edificio and g[1] is folha and g[2] is criterios and g[3] == assinatura:
+        return g[4]
+    r = conta()
+    m[chave] = (edificio, folha, criterios, assinatura, r)
+    return r
 
 
 @dataclass(frozen=True)
@@ -186,6 +331,10 @@ LARGURA_LETRA = 0.8        # largura média da letra Romans com o espaço, em al
 
 
 def caixa_ocupada(doc, criterios=None):
+    return _do_documento("ocupada", doc, criterios, lambda: _caixa_ocupada(doc, criterios))
+
+
+def _caixa_ocupada(doc, criterios=None):
     """A caixa (m) que o documento ocupa na folha: a dos objetos (`documento.caixa`) mais o comprimento dos textos
     horizontais além da direita e a altura deles acima, e o comprimento dos textos em pé acima (27/11/2026: o título «ARMAÇÃO DAS ESTACAS…» e as notas do detalhe
     do FundaCalc passavam da caixa, que conta só o ponto de inserção do texto, e a vista seguinte caía em cima). O canto
@@ -216,8 +365,11 @@ def caixa_ocupada(doc, criterios=None):
 
 def _referencia(doc) -> tuple[float, float]:
     from estructo.desenho import documento as dd
-    c = dd.caixa(na_folha(doc))
-    return (c[0], c[1]) if c is not None else (0.0, 0.0)
+
+    def conta():
+        c = dd.caixa(na_folha(doc))
+        return (c[0], c[1]) if c is not None else (0.0, 0.0)
+    return _do_documento("referencia", doc, None, conta)
 
 
 def para_papel(vista: VistaFolha, ponto) -> tuple[float, float]:
@@ -267,9 +419,10 @@ def onde_cai(r: Retangulo, p: Papel) -> list[str]:
     return saida + [NOMES_RESERVAS[k] for k, a in (p.reservas or {}).items() if _cruza(r, a)]
 
 
+@com_memoria
 def problemas_da_folha(edificio, folha, criterios=None) -> list[str]:
     """Avisos de montagem da folha (não bloqueiam): vista fora da moldura ou sobre o carimbo, vistas sobrepostas."""
-    docs = {d.id: d for d in edificio.documentos}
+    docs = documentos_por_id(edificio)
     p = papel_da_folha(folha, criterios)
     relacao = caixa_da_relacao(edificio, folha, criterios)
     caixas = []
@@ -311,8 +464,18 @@ def problemas_da_folha(edificio, folha, criterios=None) -> list[str]:
 def caixa_da_relacao(edificio, folha, criterios=None) -> Retangulo | None:
     """P.7d: o retângulo (mm) da relação e do resumo do aço da folha (None sem ferro)."""
     from estructo.desenho import relacao_prancha as rp
-    d = rp.desenho(edificio, folha, criterios)
-    return rp.caixa(d) if d is not None else None
+
+    def conta():
+        d = rp.desenho(edificio, folha, criterios)
+        return rp.caixa(d) if d is not None else None
+    return _da_folha("relacao", edificio, folha, criterios, conta)
+
+
+def _caixas_da_relacao(edificio, folha, criterios=None) -> list:
+    """As caixas (mm) de cada tabela da relação do aço da folha (`relacao_prancha.caixas`), guardadas na memória."""
+    from estructo.desenho import relacao_prancha as rp
+    return _da_folha("caixas_relacao", edificio, folha, criterios,
+                     lambda: rp.caixas(rp.desenho(edificio, folha, criterios)))
 
 
 def vistas_da_folha(edificio, folha_id: str) -> list[VistaFolha]:
@@ -330,7 +493,7 @@ def lugar_livre(edificio, folha, largura: float, altura: float, criterios=None,
     from estructo.modelo.pranchas import ORDENACOES, CriteriosPranchas
     c = criterios or CriteriosPranchas()
     p = papel_da_folha(folha, c)
-    docs = {d.id: d for d in edificio.documentos}
+    docs = documentos_por_id(edificio)
     ocupados = []
     for v in vistas_da_folha(edificio, folha.id):
         r = caixa_no_papel(v, docs[v.documento_id]) if v.documento_id in docs else None
@@ -620,7 +783,7 @@ def lugar_no_pe(edificio, folha, largura: float, altura: float, criterios=None) 
     c = criterios or CriteriosPranchas()
     p = papel_da_folha(folha, c)
     a = c.afastamento_moldura
-    docs = {d.id: d for d in edificio.documentos}
+    docs = documentos_por_id(edificio)
     ocupados = []
     for v in vistas_da_folha(edificio, folha.id):
         r = caixa_no_papel(v, docs[v.documento_id]) if v.documento_id in docs else None
@@ -660,12 +823,13 @@ def lugar_no_pe(edificio, folha, largura: float, altura: float, criterios=None) 
 FOLGA_FORA_MM = 20.0     # afastamento do detalhe que não coube, posto do lado de fora, à direita do papel
 
 
+@com_memoria
 def vistas_impressas(edificio, folha, criterios=None) -> list[VistaFolha]:
     """As vistas que saem na emissão (DXF e PDF), na relação do aço e na escala do carimbo: todas menos as que
     ficaram inteiras do lado de fora do papel (pedido de 25/11/2026: o detalhe típico sem lugar fica fora da folha e
     não sai)."""
     p = papel_da_folha(folha, criterios)
-    docs = {d.id: d for d in edificio.documentos}
+    docs = documentos_por_id(edificio)
     saida = []
     for v in vistas_da_folha(edificio, folha.id):
         r = caixa_no_papel(v, docs[v.documento_id]) if v.documento_id in docs else None
@@ -682,7 +846,7 @@ def fora_do_papel(edificio, folha, criterios=None) -> list[VistaFolha]:
 def _lugar_fora(edificio, folha, largura: float, altura: float, criterios=None) -> tuple[float, float]:
     """Do lado de fora, à direita do papel, de cima para baixo depois dos que já estão lá."""
     p = papel_da_folha(folha, criterios)
-    docs = {d.id: d for d in edificio.documentos}
+    docs = documentos_por_id(edificio)
     x = p.largura + FOLGA_FORA_MM
     y = p.altura - altura
     for v in fora_do_papel(edificio, folha, criterios):
@@ -742,6 +906,7 @@ def adicionar_detalhe_tipico(edificio, folha_id: str, detalhe, criterios=None):
 RESERVAS_LIVRES_PARA_O_CORTE = ("corte", "detalhes_tipicos")      # 07/12/2026
 
 
+@com_memoria
 def conflitos_da_posicao(edificio, folha, vista_id: str, posicao, criterios=None, documento_id: str = "",
                          ignorar=()) -> list[str]:
     """Pedido de 25/11/2026: o detalhe de armadura nunca fica fora da prancha, sobre outro desenho ou sobre o
@@ -749,7 +914,7 @@ def conflitos_da_posicao(edificio, folha, vista_id: str, posicao, criterios=None
     pode. O detalhe típico ainda pode ficar inteiro do lado de fora do papel (não sai na emissão); no papel, segue a
     mesma regra, a não ser na área reservada aos detalhes típicos, que é o lugar dele."""
     import copy
-    docs = {d.id: d for d in edificio.documentos}
+    docs = documentos_por_id(edificio)
     v = next((x for x in edificio.vistas_folha if x.id == vista_id), None)
     if v is None:
         doc = docs.get(documento_id)
@@ -794,7 +959,7 @@ def conflitos_da_posicao(edificio, folha, vista_id: str, posicao, criterios=None
         # 09/12/2026: na folha das protendidas a relação pode morar no vão de dentro do detalhe (pelos objetos dele)
         if not rp._com_coluna_de_notas(folha, criterios) or any(
                 _cruza(x, q) for x in rp.caixas_dos_objetos(v, doc)
-                for q in rp.caixas(rp.desenho(edificio, folha, criterios))):
+                for q in _caixas_da_relacao(edificio, folha, criterios)):
             saida.append("sobre a relação do aço")
     for outra in vistas_da_folha(edificio, folha.id):
         if outra.id == v.id or outra.id in ignorar or outra.documento_id not in docs:
@@ -858,6 +1023,7 @@ def _caixas_de_perspectiva(vista, doc) -> list[tuple]:
     return saida
 
 
+@com_memoria
 def conflitos_da_folha(edificio, folha, criterios=None) -> list[str]:
     """Pedido de 25/11/2026: os conflitos que TRAVAM salvar e emitir a folha: desenho fora da prancha, sobre outro
     desenho, sobre o carimbo, sobre uma área reservada ou sobre a relação do aço (`conflitos_da_posicao` de cada
@@ -874,6 +1040,7 @@ def conflitos_da_folha(edificio, folha, criterios=None) -> list[str]:
     return saida
 
 
+@com_memoria
 def vistas_em_conflito(edificio, folha, criterios=None) -> set:
     """Os ids das vistas com algum conflito (a tela as desenha em vermelho)."""
     ids = set()

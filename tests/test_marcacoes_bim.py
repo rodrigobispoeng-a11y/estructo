@@ -11,18 +11,17 @@ from estructo.desenho.marcacao_tela import chamada_texto, nuvem, ponta_seta
 from estructo.modelo.anotacoes import Anotacao, Marcacao, validar_anotacao, validar_marcacao
 
 
-def test_nuvem_em_volta_do_retangulo_com_arcos_para_fora():
-    # retângulo 40 × 20 px, corda 10: 4 + 2 + 4 + 2 = 12 arcos de raio 5; cada arco é meio círculo sobre o lado
+def test_nuvem_em_volta_do_retangulo_com_arcos_para_dentro():
+    # formato do BricsCAD (Eng. Rodrigo, 20/12/2026): retângulo 40 × 20 px, corda 10, bulge 0,5 → 12 arcos com flecha
+    # s = 0,5·10/2 = 2,5 px para DENTRO; as pontas (cantos e emendas dos arcos) ficam sobre a borda
     pts = nuvem((0, 0), (40, 20), corda=10)
     assert pts[0] == pytest.approx((0.0, 0.0)) and pts[-1] == pytest.approx((0.0, 0.0), abs=1e-9)   # fechada
-    # nada entra no retângulo: todo ponto está fora ou sobre a borda
-    dentro = [p for p in pts if 1e-9 < p[0] < 40 - 1e-9 and 1e-9 < p[1] < 20 - 1e-9]
-    assert dentro == []
-    # o ponto mais afastado de cada arco do lado de baixo fica a um raio (5 px) abaixo do lado, no meio do trecho
-    assert min(p[1] for p in pts) == pytest.approx(-5.0)
-    assert max(p[1] for p in pts) == pytest.approx(25.0)
-    assert min(p[0] for p in pts) == pytest.approx(-5.0) and max(p[0] for p in pts) == pytest.approx(45.0)
-    assert (5.0, -5.0) in [pytest.approx(p) for p in pts]
+    fora = [p for p in pts if not (-1e-9 <= p[0] <= 40 + 1e-9 and -1e-9 <= p[1] <= 20 + 1e-9)]
+    assert fora == []
+    # o fundo de cada arco: 2,5 px para dentro, no meio do trecho
+    for fundo in ((5.0, 2.5), (35.0, 2.5), (2.5, 5.0), (2.5, 15.0), (5.0, 17.5), (37.5, 15.0)):
+        assert min(math.dist(fundo, p) for p in pts) < 1e-9
+    assert min(p[1] for p in pts) == pytest.approx(0.0, abs=1e-9)
     # cantos invertidos dão a mesma nuvem; retângulo sem altura não tem nuvem
     invertida = nuvem((40, 20), (0, 0), corda=10)            # pytest 9.2 não aceita approx de pares: achatado
     assert [c for p in invertida for c in p] == pytest.approx([c for p in pts for c in p])

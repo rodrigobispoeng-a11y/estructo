@@ -16,6 +16,7 @@ from estructo import criterios as cr
 from estructo.lajes import armacao as am
 from estructo.lajes import dimensionamento as dm
 from estructo.lajes import esforcos as es
+from estructo.lajes import faixas as fx
 from estructo.lajes import lisa as ls
 from estructo.lajes import painel as pn
 from estructo.lajes import recorte as rc
@@ -102,7 +103,10 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         malha_dupla=float(_crit(projeto, edificio, "lajes_conferencia_casa_maquinas_as", pavimento.id))
         if pavimento.tipo == CASA_DE_MAQUINAS
         and bool(_crit(projeto, edificio, "lajes_casa_maquinas_malha_dupla", pavimento.id)) else 0.0,
-        trelicada_tolerancia_ln=float(_crit(projeto, edificio, "lajes_trelicada_tolerancia_ln", pavimento.id)) / 100.0)
+        trelicada_tolerancia_ln=float(_crit(projeto, edificio, "lajes_trelicada_tolerancia_ln", pavimento.id)) / 100.0,
+        materiais_kgf_tqs=bool(_crit(projeto, edificio, "lajes_materiais_kgf_tqs", pavimento.id)),   # D-2430
+        camadas_tqs=bool(_crit(projeto, edificio, "lajes_altura_util_camadas_tqs", pavimento.id)),   # D-2463
+        minima_md_min_tqs=bool(_crit(projeto, edificio, "lajes_minima_md_min_tqs", pavimento.id)))     # D-2463
 
 
 # FR.5c1 (procedimento França 9501, D-1240): o pavimento da malha dupla (o mesmo tipo da conferência FR-LAJ-09)
@@ -141,6 +145,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     pm1 = float(_crit(projeto, edificio, "lajes_faixas_pm1", pav.id))
     pm2 = float(_crit(projeto, edificio, "lajes_faixas_pm2", pav.id))
     demais = str(_crit(projeto, edificio, "lajes_faixas_demais", pav.id))
+    media_unica = bool(_crit(projeto, edificio, "lajes_faixa_unica_media_tqs", pav.id))     # D-2463
+    media_piso = bool(_crit(projeto, edificio, "lajes_faixas_media_md_min_tqs", pav.id))    # D-2464
     dobra_viga = round(float(_crit(projeto, edificio, "lajes_negativo_dobra_viga", pav.id)) * 100)
     # maciça: a ponta do negativo dentro da laje reta (prancha 016 do escritório, D-960) ou dobrada h − 2c (TQS)
     dobra_vao = bool(_crit(projeto, edificio, "lajes_macica_negativo_dobra_no_vao", pav.id))
@@ -193,6 +199,19 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             lp.avisos += fu.tirar_pico_do_furo(
                 lp.momentos, lp.painel, float(_crit(projeto, edificio, "lajes_furo_zona_pico", pav.id)),
                 float(_crit(projeto, edificio, "lajes_furo_reforco_alem_da_face", pav.id)), pm1, pm2, demais)
+            if media_piso:
+                # D-2464: cada linha da grelha entra na média com pelo menos o Md,mín, como o TQS
+                piso = dm.md_minimo(lp.painel.h, par)
+                for d, g in list(lp.momentos.agrupamentos.items()):
+                    lp.momentos.agrupamentos[d] = fx.agrupar(g.faixas, g.pm1, g.pm2, g.regra_demais, piso)
+            if media_unica:
+                # D-2463: a direção com todas as faixas até Mlim vira uma faixa só com M̄, como o TQS
+                # (D-2465: média dentro de cada faixa entre as bordas dos furos e dos capitéis)
+                retangulos = [*lp.painel.furos, *_retangulos_dos_capiteis(lida)]
+                for d, g in lp.momentos.agrupamentos.items():
+                    g.media_na_unica(tuple((r[1], r[3]) if d == "x" else (r[0], r[2]) for r in retangulos))
+                    if g.unica and g.faixas:
+                        lp.momentos.positivo[d] = min(lp.momentos.positivo[d], g.md_zona_max)
             lp.dimensionamento = dm.dimensionar(lp.painel, lp.momentos, par)
             lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, negativo_submultiplo=submultiplo,
                                   negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga,
@@ -212,7 +231,10 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                     float(_crit(projeto, edificio, "lajes_negativo_pilar_largura_minima", pav.id)),
                     float(_crit(projeto, edificio, "lajes_negativo_continuidade_fracao", pav.id)),
                     bool(_crit(projeto, edificio, "lajes_negativo_continuidade_ancoragem", pav.id)),
-                    float(_crit(projeto, edificio, "lajes_negativo_pilar_bitola_minima", pav.id)))
+                    float(_crit(projeto, edificio, "lajes_negativo_pilar_bitola_minima", pav.id)),
+                    # D-2462: o pilar dentro do capitel da maciça, com a altura dele (D-2460)
+                    tuple((c, float(getattr(lida, "espessura_capitel", 0.0) or 0.0))
+                          for c in (getattr(lida, "capiteis_macica", None) or ()) if len(c) >= 3))
                 lp.dimensionamento.camadas += [f.camada for f in lp.faixas_pilar]
                 novas = ls.posicoes(lp.faixas_pilar)
                 # D-1031 item 8: as bordas sem continuidade da laje lisa também em faixas
@@ -774,9 +796,16 @@ def _cantos(res, par, fracao: float, extensao: float, bitolas, dobra_viga: int, 
         lp.avisos += avisos
 
 
+def _retangulos_dos_capiteis(laje) -> list[tuple]:
+    """(x0, y0, x1, y1) dos capitéis da maciça (`Laje.capiteis_macica`), pela envolvente em planta (D-2465)."""
+    if float(getattr(laje, "espessura_capitel", 0.0) or 0.0) <= 0:
+        return []
+    return [(min(x for x, _y in c), min(y for _x, y in c), max(x for x, _y in c), max(y for _x, y in c))
+            for c in (getattr(laje, "capiteis_macica", None) or ()) if len(c) >= 3]
+
+
 def _pelas_faixas(res, malha: float) -> None:
     """Fatia 4 (22/11/2026): as lajes com faixas separadas ou editadas armam pelas faixas de esforços."""
-    from estructo.lajes import faixas as fx
     for lp in sorted(res.lajes.values(), key=lambda x: x.nome):
         if lp.armacao is None or lp.trelicada is not None or lp.nervurada is not None:
             continue

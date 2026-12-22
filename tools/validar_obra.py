@@ -10,7 +10,9 @@ Faz o caminho que o Eng. Rodrigo faria no programa:
 
 Uso (na pasta do repositório; a pasta do TQS só é lida):
     python tools/validar_obra.py <pasta do edifício no TQS> <pasta de saída> [--rotulo OBRA-1] [--sem-aco]
-       [--processos N]
+       [--processos N] [--lajes-tqs lajes-As-calculado.csv]
+`--lajes-tqs` (D-1884): o As/m calculado das lajes do TQS (máximo por laje, sinal e direção, CSV extraído das faixas
+FAP/FAN no notebook); as plantas dele são dimensionadas no Estructo e comparadas no pico de cada laje.
 Grava em <saída>: relatorio.md, relatorio.json e historico/<data-hora>.json (a evolução usa o último do histórico).
 Os arquivos têm dados da obra: só no material privado, nunca no repositório (CLAUDE.md).
 """
@@ -27,6 +29,8 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 GRUPOS = ("formas", "grelhas", "portico", "vigas", "pilares", "fundacoes")
+GRUPOS_VIGAS = ("formas", "grelhas", "portico", "vigas")
+CRITERIO_TRES_CASAS = "grelha_cargas_tres_casas_tqs"      # D-2353/D-2354
 
 
 def _log(texto: str) -> None:
@@ -75,8 +79,10 @@ def comparar(pasta, edificio, r, versao: str) -> tuple[dict, list[str], str]:
     from estructo.tqs import comparar_cargas as cc
     from estructo.tqs import comparar_fundacoes as cf
     from estructo.tqs import comparar_pilares as cp
+    from estructo.tqs import comparar_estabilidade as ce
     from estructo.tqs import comparar_vigas as cv
     from estructo.tqs import obra_real as ob
+    from estructo.tqs import portico_rsx as pr
     areas: dict[str, list] = {a: [] for a in ob.AREAS}
     avisos: list[str] = []
     try:
@@ -90,6 +96,18 @@ def comparar(pasta, edificio, r, versao: str) -> tuple[dict, list[str], str]:
     if r.pilares is not None and r.pilares.portico is not None:
         if somas is not None:
             areas["Equilíbrio"] = cc.comparar(somas, cc.somas_do_estructo(r.pilares.portico))
+        # placar (11/12): pilares contra o caso «- VTN» do FOR*.RSX e γz dos casos simples de vento (PORALF)
+        try:
+            nomes = {p.id: p.nome for p in edificio.pilares}
+            dims = {p.id: max((max(la.b, la.h) for la in p.lances), default=0.0) for p in edificio.pilares}
+            comps, av = pr.comparar_pasta(pasta, pr.lances_xy(r.pilares.portico, nomes, dims))
+            areas["Pórtico (VTN)"] = comps
+            avisos += av
+        except (ValueError, OSError) as ex:
+            avisos.append(f"Pórtico (VTN): {ex}")
+        gz_tqs = ce.ler_pasta(pasta)
+        if gz_tqs:
+            areas["Estabilidade"] = ce.comparar(gz_tqs, ce.gamas_do_estructo(r.pilares.portico))
     else:
         avisos.append("Equilíbrio e pilares: o pórtico do Estructo não foi resolvido")
     for planta in cv.plantas_com_resultados(pasta):
@@ -109,24 +127,131 @@ def comparar(pasta, edificio, r, versao: str) -> tuple[dict, list[str], str]:
     if r.pilares is not None:
         try:
             selec, lispil, carpil, av = cp.ler_pilares(pasta)
-            comps, mais = cp.comparar_edificio(selec, lispil, carpil, cp.lances_do_estructo(r.pilares),
-                                               versao_estructo=versao)
+            est = cp.lances_do_estructo(r.pilares, cotas_pisos=cp.cotas_dos_pisos(edificio))   # D-1882
+            folgas = {}
+            if r.pilares.portico is not None:            # D-2353: caso 1 × soma dos casos do próprio TQS
+                try:
+                    nomes = {p.id: p.nome for p in edificio.pilares}
+                    dims = {p.id: max((max(la.b, la.h) for la in p.lances), default=0.0) for p in edificio.pilares}
+                    folgas = pr.folgas_da_pasta(pasta, pr.lances_xy(r.pilares.portico, nomes, dims))
+                except (ValueError, OSError) as ex:
+                    avisos.append(f"Pilares: sem a folga do caso 1 × soma ({ex})")
+            comps, mais = cp.comparar_edificio(selec, lispil, carpil, est, versao_estructo=versao, folgas=folgas)
             areas["Pilares"] = comps
             avisos += [f"Pilares: {a}" for a in av + mais]
         except ValueError as ex:
             avisos.append(f"Pilares: {ex}")
     if r.blocos is not None and cf.tem_resultados_de_fundacoes(pasta):
-        blocos, cargas, av = cf.ler_fundacoes(pasta)
-        comps, mais = cf.comparar_edificio(blocos, cargas, cf.blocos_do_estructo(r.blocos))
-        areas["Fundações"] = comps
-        avisos += [f"Fundações: {a}" for a in av + mais]
-    elif any(getattr(p, "sapatas", None) for p in edificio.pavimentos):
-        avisos.append("Fundações: obra em sapatas; a comparação de sapatas com o TQS ainda não existe (carga no pé "
-                      "dos pilares entra pelo N do lance 1 dos pilares)")
+        try:   # PORLID.TXT ilegível (OBRA-1, placar 11/12) vira aviso e não derruba a rodada inteira
+            blocos, cargas, av = cf.ler_fundacoes(pasta)
+            comps, mais = cf.comparar_edificio(blocos, cargas, cf.blocos_do_estructo(r.blocos))
+            areas["Fundações"] = comps
+            avisos += [f"Fundações: {a}" for a in av + mais]
+        except ValueError as ex:
+            avisos.append(f"Fundações: {ex}")
+    # D-1884: sapatas pelo aço necessário (As,det da DIMSAP × área requerida do Estructo); a carga no pé dos pilares
+    # entra pelo N do lance 1 dos pilares
+    sap_tqs = cf.ler_sapatas(pasta)
+    if sap_tqs and getattr(r, "sapatas", None) is not None:
+        comps, mais = cf.comparar_sapatas(sap_tqs, cf.sapatas_do_estructo(r.sapatas))
+        areas["Fundações"] += comps
+        avisos += [f"Sapatas: {a}" for a in mais]
+    elif sap_tqs:
+        avisos.append("Sapatas: a DIMSAP do TQS tem sapatas e o Estructo não processou nenhuma")
     return areas, avisos, estab
 
 
-def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, processos: int = 0) -> dict:
+def comparar_lajes(projeto, edificio, r, csv_lajes: str) -> tuple[list, list[str]]:
+    """D-1884: as plantas do CSV do TQS dimensionadas no Estructo sobre a grelha já resolvida e comparadas laje a laje
+    pelo As/m calculado no pico."""
+    from estructo.lajes import processamento as pl
+    from estructo.tqs import comparar_lajes as cl
+    linhas = cl.ler_csv(Path(csv_lajes).read_text(encoding="utf-8-sig"))
+    comps, avisos = [], []
+    for planta in dict.fromkeys(t.planta for t in linhas):
+        pav = _pavimento(edificio, planta)
+        grelha = r.vigas.get(pav.id) if pav is not None else None
+        est = None
+        if grelha is None:
+            avisos.append(f"Lajes {planta}: sem a grelha do pavimento no Estructo")
+        else:
+            try:
+                est = cl.lajes_do_estructo(pl.processar_pavimento(projeto, edificio, pav.id, proc=grelha))
+            except Exception as erro:                # noqa: BLE001 (uma planta não derruba a rodada)
+                avisos.append(f"Lajes {planta}: dimensionamento não feito ({erro})")
+        comps += cl.comparar_planta(planta, [t for t in linhas if t.planta == planta], est)
+    return comps, avisos
+
+
+_AREAS_FOLGA_PILARES = (("Pórtico (VTN)", "Esforços verticais (VTN)"), ("Pilares", "Esforços verticais"))
+
+
+def _pilares_fora(areas: dict | None) -> bool:
+    """D-2427: há lance fora nos esforços verticais (pórtico VTN ou listagens de pilares), no julgamento ou na meta
+    apertada do placar (D-2368)? Sem isso a folga não muda nada e a 2ª rodada dos pilares (~10× a das vigas) sobra."""
+    from estructo.tqs import placar as pl
+    from estructo.tqs.comparar_vigas import FORA
+    if not areas:
+        return False
+    sub = {a: areas.get(a) or [] for a, _g in _AREAS_FOLGA_PILARES}
+    if any(ln.situacao == FORA and ln.grupo == g for a, g in _AREAS_FOLGA_PILARES for c in sub[a] for ln in c.linhas):
+        return True
+    _p, fora, fora_ap = pl.calcular_com_apertada(sub)
+    return any(f.linha.startswith(f"{g}:") for f in (*fora, *fora_ap) for _a, g in _AREAS_FOLGA_PILARES)
+
+
+def folga_vigas_tres_casas(pasta_tqs, lido, fck_v, fck_p, projeto, comps_vigas, versao: str,
+                           processos: int, areas: dict | None = None, aco: bool = False) -> list[str]:
+    """D-2354 (Eng. Rodrigo, 16/12/2026): as vigas de novo com as cargas da grelha em 3 casas em tf/m, como o TQS grava
+    o .GRE (`grelha_cargas_tres_casas_tqs`); |E(3 casas) − E| de cada linha de esforço e reação vira folga
+    (`comparar_vigas.com_folga_da_variante`). Edifício importado de novo (mesmos ids), critérios da rodada + o das 3
+    casas; só os passos das vigas e, com `areas` (D-2427), os dos pilares, para a mesma folga nos esforços dos lances
+    («Pórtico (VTN)» e «Pilares»). `aco` (D-2493, aguarda validação): a folga também nas linhas de aço do RELGER."""
+    from estructo import execucao_global as eg
+    from estructo.modelo import Criterio, Obra, Projeto
+    from estructo.tqs import comparar_vigas as cv
+    from estructo.tqs import edificio_pasta as ep
+    edificio, _av = ep.importar(lido, fck_v or 25.0, semente_ids=f"VI.10:{Path(pasta_tqs).name}",
+                                fck_vigas_por_planta=True)
+    if fck_p:
+        edificio.fck_pilares = fck_p
+    crits = [c for c in projeto.criterios if c.chave != CRITERIO_TRES_CASAS]   # mesmos ids: mesma semente
+    proj = Projeto(obra=Obra("folga 3 casas", autores=["Eng. Rodrigo"]), edificios=[edificio],
+                   criterios=[*crits, Criterio(CRITERIO_TRES_CASAS, True, "edifício", edificio.id)])
+    # D-2427: também os pilares, para a folga dos esforços dos lances (pórtico VTN e listagens de pilares), só se
+    # algum lance estiver fora: a folga só muda a situação de linha fora, e os pilares custam ~10× o tempo das vigas
+    areas = areas if _pilares_fora(areas) else None
+    r = eg.executar(proj, edificio, (*GRUPOS_VIGAS, "pilares") if areas else GRUPOS_VIGAS, processos=processos)
+    variante = []
+    for planta in cv.plantas_com_resultados(pasta_tqs):
+        pav = _pavimento(edificio, planta)
+        proc = r.vigas.get(pav.id) if pav is not None else None
+        if proc is None:
+            continue
+        esforcos, relger, _a = cv.ler_planta(pasta_tqs, planta)
+        tev, _b = cv.ler_tev_planta(pasta_tqs, planta)
+        comps, _c = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=versao, tev=tev)
+        for c in comps:
+            c.nome = f"{planta} · {c.nome}"
+        variante += comps
+    grupos = cv.GRUPOS_FOLGA_VARIANTE_ACO if aco else cv.GRUPOS_FOLGA_VARIANTE
+    n = cv.com_folga_da_variante(comps_vigas, variante, "do .GRE com 3 casas", grupos)
+    saida = [f"Vigas: folga do .GRE com 3 casas em {n} linhas (D-2354" + (", aço D-2493)" if aco else ")")]
+    if areas and getattr(r, "pilares", None) is not None:
+        # D-2427 (VI.11c2s, geometria especial, P6 lances 2 e 4 e P8 lance 3): o momento do eixo menor dos pilares
+        # internos é a sobra de dois vãos quase iguais; o .GRE em 3 casas (L1 0,0267 → 0,027 tf/m, L3 0,0259 → 0,026)
+        # desequilibra os vãos e mexe 0,1 kN·m nele. A mesma folga das vigas (D-2354), linha a linha
+        outra, _av, _e = comparar(pasta_tqs, edificio, r, versao)
+        for area, grupo in _AREAS_FOLGA_PILARES:
+            if areas.get(area) and outra.get(area):
+                k = cv.com_folga_da_variante(areas[area], outra[area], "do .GRE com 3 casas", (grupo,))
+                saida.append(f"{area}: folga do .GRE com 3 casas em {k} linhas (D-2427)")
+    return saida
+
+
+def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, processos: int = 0,
+            lajes_tqs: str = "", criterios_extra: dict[str, float] | None = None,
+            folga_tres_casas: bool = True, folga_tres_casas_aco: bool = True) -> dict:
     from PySide6.QtWidgets import QApplication
     QApplication.instance() or QApplication([])
 
@@ -154,7 +279,24 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
     if fck_p:
         edificio.fck_pilares = fck_p
     tempos["importar"] = time.perf_counter() - t
-    projeto = Projeto(obra=Obra(f"VI.10: {rotulo or edificio.nome}", autores=["Eng. Rodrigo"]), edificios=[edificio])
+    # C3 (D-1660): a ligação viga–pilar com os critérios do pórtico e da grelha do TQS (CRITPOR/CRITGRE)
+    projeto = Projeto(obra=Obra(f"VI.10: {rotulo or edificio.nome}", autores=["Eng. Rodrigo"]), edificios=[edificio],
+                      criterios=ep.criterios_do_tqs(lido, edificio))
+    if criterios_extra:
+        # obra-padrão (13/12/2026): critérios ligados na rodada enquanto a troca de padrão não mescla (thread
+        # «Alinhar os padrões de cálculo às escolhas do TQS»); ficam no relatório
+        from estructo.modelo import Criterio
+        nomes = set(criterios_extra)
+        projeto.criterios = [c for c in projeto.criterios if c.chave not in nomes]
+        # VI.11b: critério sim/não vem como 0/1 na linha de comando; como número a sobrescrita era ignorada em silêncio
+        from estructo import criterios as cr
+        def _tipado(k, v):
+            d = cr.POR_CHAVE.get(k)
+            if d is None:
+                raise SystemExit(f"critério desconhecido: {k}")
+            return bool(v) if d.tipo == "sim/não" else v
+        projeto.criterios += [Criterio(k, _tipado(k, v), "edifício", edificio.id) for k, v in criterios_extra.items()]
+        _log("critérios da rodada: " + ", ".join(f"{k}={v:g}" for k, v in criterios_extra.items()))
 
     _log("processamento global")
     t = time.perf_counter()
@@ -167,6 +309,18 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
     t = time.perf_counter()
     areas, avisos, estab = comparar(pasta_tqs, edificio, r, versao)
     tempos["comparar"] = time.perf_counter() - t
+    if folga_tres_casas and not any(c.chave == CRITERIO_TRES_CASAS and c.valor for c in projeto.criterios):
+        _log("vigas e pilares com o .GRE em 3 casas, para a folga (D-2354, D-2427)")
+        t = time.perf_counter()
+        avisos += folga_vigas_tres_casas(pasta_tqs, lido, fck_v, fck_p, projeto, areas["Vigas"], versao, n, areas,
+                                         folga_tres_casas_aco)
+        tempos["folga 3 casas"] = time.perf_counter() - t
+    t = time.perf_counter()
+    if lajes_tqs:
+        _log("lajes (As/m calculado no pico, D-1884)")
+        areas["Lajes"], av = comparar_lajes(projeto, edificio, r, lajes_tqs)
+        avisos += av
+    tempos["comparar"] += time.perf_counter() - t
     if aco:
         _log("aço por elemento (detalhe do TQS × armação do Estructo)")
         t = time.perf_counter()
@@ -201,8 +355,18 @@ def main(argv=None) -> int:
     ap.add_argument("--rotulo", default="")
     ap.add_argument("--sem-aco", action="store_true")
     ap.add_argument("--processos", type=int, default=0)
+    ap.add_argument("--lajes-tqs", default="")
+    ap.add_argument("--criterio", action="append", default=[], metavar="NOME=VALOR",
+                    help="critério do edifício nesta rodada (repetível; sim/não como 1/0)")
+    ap.add_argument("--sem-folga-tres-casas", action="store_true",
+                    help="sem a 2ª rodada das vigas com o .GRE em 3 casas (folga da D-2354)")
+    ap.add_argument("--sem-folga-tres-casas-aco", action="store_true",
+                    help="a folga das 3 casas só nos esforços e reações, sem o aço do RELGER (padrão desde a D-2493, "
+                         "Eng. Rodrigo 22/12/2026: também na flexão e no cisalhamento)")
     a = ap.parse_args(argv)
-    n = validar(a.pasta_tqs, a.saida, a.rotulo, not a.sem_aco, a.processos)
+    extra = {k.strip(): float(v) for k, v in (c.split("=", 1) for c in a.criterio)}
+    n = validar(a.pasta_tqs, a.saida, a.rotulo, not a.sem_aco, a.processos, a.lajes_tqs, extra,
+                not a.sem_folga_tres_casas, not a.sem_folga_tres_casas_aco)
     print(json.dumps(n, ensure_ascii=False, indent=1))
     return 0
 

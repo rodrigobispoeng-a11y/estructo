@@ -175,17 +175,26 @@ def _nota_sem_cabos(doc, x0: float, erro: str) -> None:
 
 def documento(vp, viga_modelo=None, nome: str | None = None, estribos_no_gabarito: bool = False,
               ponta_protensao: float | None = None, massa_cordoalha: float | None = None,
-              fretagem: dict | None = None):
+              fretagem: dict | None = None, com_cabos: bool | None = None):
     """Documento «armadura_viga» da viga protendida `vp` (`VigaProcessada` com `protensao`): a passiva das vigas de
     concreto armado e, abaixo, os cabos. Sem detalhe dos cabos (placas que não cabem…), sai só a passiva e o motivo
-    vai em `aplicacao["protensao"]["erro"]`."""
+    vai em `aplicacao["protensao"]["erro"]`. `com_cabos` False (padrão: `viga_modelo.cabos_gerados`): os cabos ainda não
+    foram gerados; sai só a passiva com a tarja «CABOS NÃO GERADOS» (Eng. Rodrigo, 11/12/2026)."""
     nome = nome or vp.nome
     doc = vd.documento(vp.dimensionamento, vp.armacao, nome, estribos_no_gabarito=estribos_no_gabarito)
     prot = vp.protensao
     r = prot.dimensionamento
     info = {"cordoalhas": int(r.n), "fck": prot.fck, "nivel": r.par.nivel, "ativa": r.par.ativa,
             "ok_servico": bool(r.ok_servico), "ok_ato": bool(r.ok_ato), "ok_elu": bool(r.ok_elu),
-            "avisos": list(prot.avisos)}
+            "avisos": list(prot.avisos), "cabos_gerados": True}
+    if com_cabos is None:
+        com_cabos = bool(getattr(viga_modelo, "cabos_gerados", True))
+    if not com_cabos:
+        from estructo.desenho.tarja_igualado import tarjar_sem_cabos
+        info["cabos_gerados"] = False
+        tarjar_sem_cabos(doc)
+        doc.aplicacao[CHAVE_APLICACAO] = info
+        return doc
     try:
         dxf, det, a = cabos.documento_dxf(prot, vp.entrada, nome, viga_modelo)
     except ValueError as erro:

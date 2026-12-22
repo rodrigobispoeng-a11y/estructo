@@ -636,8 +636,17 @@ class DialogoRenderizar(QDialog):
         Image.fromarray(self.imagem).save(caminho)
         return caminho
 
-    def closeEvent(self, ev) -> None:
+    def _parar_trabalho(self) -> None:
         if self.trabalho is not None:
             self.trabalho.cancelar = True
             self.trabalho.wait()
+
+    def done(self, resultado) -> None:
+        # 13/12/2026 (queda 0xC0000409 «QThread: Destroyed while thread is still running»): com WA_DeleteOnClose, Esc
+        # e reject apagam a janela sem passar pelo closeEvent; a linha do render seguia solta até o programa fechar
+        self._parar_trabalho()
+        super().done(resultado)
+
+    def closeEvent(self, ev) -> None:
+        self._parar_trabalho()
         super().closeEvent(ev)

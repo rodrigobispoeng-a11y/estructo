@@ -103,6 +103,29 @@ def test_viga_de_transicao_pela_geometria_e_nunca():
     assert pn.vigas_de_transicao(ed) == {(va.id, 1), (vb.id, None)}
 
 
+@pytest.mark.parametrize("trabalho", ["Tração e compressão", "Só tração (tirante)"])
+def test_pilar_tracionado_que_nasce_em_viga_pendura_a_viga_de_baixo(trabalho):
+    """D-1847 (VI.10b4f) e D-1624. Oráculo: o LDF e o FOR0001.RSX do TQS V26 da OBRA-3 R02 (conferidos à mão, números só na
+    pasta privada). O P108 é «NAS TRACAO» no Superior e «MOR TRACAO» na Cobertura; a V114 do Superior lista o P108 sem
+    o «R» de «recebe» («40P108») e a V316 da Cobertura com ele («3RP108»). No RSX, o caso 1 (transição × MULETR) dá na
+    V114 os mesmos momentos do caso 7 (VTN, inércia normal) e na V316 três vezes os do VTN: só a de cima é transição.
+    Aqui: o P3 tracionado nasce na VA do Piso 1 e morre na VB da Cobertura → a transição é a VB inteira, não a VA."""
+    proj, ed, piso, cob, p3, va, vb = _caso()
+    p3.trabalho = trabalho
+    assert pn.vigas_de_transicao(ed) == {(vb.id, None)}
+    assert pn.vigas_dos_tirantes(ed, "base") == {va.id}
+    vb.transicao = "Nunca"                       # a escolha da viga continua valendo
+    assert pn.vigas_de_transicao(ed) == set()
+    va.transicao = "Sempre"
+    assert pn.vigas_de_transicao(ed) == {(va.id, None)}
+
+
+def test_pilar_comprimido_que_nasce_em_viga_continua_com_a_transicao_embaixo():
+    proj, ed, piso, cob, p3, va, vb = _caso()
+    p3.trabalho = "Compressão"
+    assert pn.vigas_de_transicao(ed) == {(va.id, 1)}
+
+
 def test_portico_enrijecido_multiplica_so_a_viga_de_transicao():
     """MULETR = 10 (padrão, como o TQS V26): Iy e Iz das barras da VA × 10 só no conjunto das cargas verticais; os
     casos horizontais e as outras barras não mudam. Mais rígida, a VA desce menos sob o P3 e ele leva mais carga."""
@@ -140,7 +163,9 @@ def test_pilar_de_transicao_dimensiona_pela_envoltoria_dos_dois_porticos():
     port = pm.portico_resolvido(proj, ed, "teste")
     avisos = []
     extras = pm.esforcos_da_transicao(ed, port.enrijecido, port[2], {}, avisos)
-    assert extras and {e.pilar for e in extras} == {p3.id} and avisos == []
+    # D-1846: todos os pilares vão à envoltória do enrijecido, como o TQS-Pilar (PARTEPL.LST da OBRA-3 R02)
+    assert extras and {e.pilar for e in extras} == {p.id for p in ed.pilares} and avisos == []
+    extras = [e for e in extras if e.pilar == p3.id]
     assert all(e.combinacao.endswith("(transição enrijecida)") for e in extras)
     from estructo.analitico import combinacoes as cm
     elu = [c for c in port[2] if c.finalidade == "ELU"]
@@ -157,7 +182,8 @@ def test_viga_de_transicao_pela_envoltoria_dos_dois_porticos():
     proj, ed, piso, _cob, _p3, va, _vb = _caso()
     port = pm.portico_resolvido(proj, ed, "teste")
     eixo = ((0.0, 0.0), (6.0, 0.0))
-    e = pv.esforco_do_portico(ed, piso.id, va.id, port, eixo=eixo)
+    # D-2310: o padrão agora é como o TQS (sem o elástico); aqui a envoltória da S.13b2 com o elástico guardado
+    e = pv.esforco_do_portico(ed, piso.id, va.id, port, eixo=eixo, elastico=True)
     enr = [d for d in e.diagramas if d.nome.endswith("(transição enrijecida)")]
     normais = [d for d in e.diagramas if not d.nome.endswith(("(transição enrijecida)", "(VTN)"))]
     assert enr and len(enr) == len(normais)
@@ -167,3 +193,64 @@ def test_viga_de_transicao_pela_envoltoria_dos_dois_porticos():
     proj.criterios.append(Criterio("portico_transicao_multiplicador", 1.0, "edifício", ed.id))
     so = pv.esforco_do_portico(ed, piso.id, va.id, pm.portico_resolvido(proj, ed, "teste"), eixo=eixo)
     assert not any(d.nome.endswith("(transição enrijecida)") for d in so.diagramas)
+
+
+# --- D-1848 (VI.10b4g): o hiperestático de protensão não se resolve de novo no pórtico enrijecido ---------------------
+def test_hiperestatico_de_protensao_fica_o_do_portico_elastico():
+    """Oráculo (OBRA-3 R02, TQS V26, FOR0001.RSX): o TQS tem UM caso de hiperestático (caso 5), usado igual nas
+    combinações do modelo com MULETR (casos 11/12) e nas do VTN (16/17); ele coincide com o pórtico sem o enrijecimento
+    (P3, topo do lance a 13,95 m: TQS 2,67 tf·m; elástico 2,69; enrijecido 0,51). Logo, no enrijecido, só as cargas
+    verticais (PP, permanente, variável) são resolvidas de novo; o hiperestático e os horizontais vêm do elástico."""
+    from dataclasses import dataclass
+    from types import SimpleNamespace as NS
+
+    from estructo.lajes import hiperestatico as hp
+
+    @dataclass(frozen=True)
+    class Res:
+        hash_snapshot: str
+        nome: str
+    assert {hp.CASO, hp.CASO_ATO} == pn.CASOS_SEM_ENRIJECER
+    casos = [NS(id=i, conjunto_id=c) for i, c in (("PP", "ELU_vertical"), ("Variável", "ELU_vertical"),
+                                                  (hp.CASO, "ELU_vertical"), ("Desaprumo 0°", "ELU_horizontal"))]
+    snap, enr = NS(casos=casos), NS(hash="enr")
+    resultados = {c.id: Res("elastico", c.id) for c in casos}
+    resolvidos = []
+
+    def resolver(s, caso):
+        resolvidos.append(caso)
+        return Res(s.hash, caso)
+
+    saida = pn.resolver_enrijecido(snap, resultados, enr, resolver)
+    assert resolvidos == ["PP", "Variável"]
+    assert saida[hp.CASO].nome == hp.CASO and all(r.hash_snapshot == "enr" for r in saida.values())
+
+
+# --- D-2020: com a transição enrijecida, o pórtico elástico pode sair da envoltória dos pilares ----------------------
+def test_sem_o_elastico_a_envoltoria_e_a_do_tqs_pilar():
+    """Oráculo (OBRA-3 R02, PILAR/0021/PARTEPL.LST do TQS-Pilar, D-1846): a envoltória dos pilares são os casos
+    principais com a transição × MULETR e os do VTN, sem um terceiro pórtico elástico. Com o critério desligado, as
+    combinações do elástico que o enrijecido também monta saem; as que ele não monta (P-Δ, só do elástico) ficam. Sem
+    transição na envoltória, nada sai."""
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    from estructo.modelo import Criterio
+    proj, ed, _piso, _cob, _p3, _va, _vb = _caso()
+    port = pm.portico_resolvido(proj, ed, "teste")
+    combs = port[2]
+    extras = pm.esforcos_da_transicao(ed, port.enrijecido, combs, {}, [])
+    assert extras
+    # padrão (não, D-2020): sai do elástico o que o enrijecido monta
+    so = pm.combinacoes_do_elastico(proj, ed, combs, {}, extras)
+    montadas = {e.combinacao.removesuffix(" (transição enrijecida)") for e in extras}
+    assert so == [c for c in combs if c.nome not in montadas]
+    assert not any(c.nome in montadas for c in so if c.finalidade == "ELU")
+    # combinação que o enrijecido não monta (P-Δ) fica no elástico
+    parcial = [e for e in extras if e.combinacao.removesuffix(" (transição enrijecida)") != extras[0].combinacao
+               .removesuffix(" (transição enrijecida)")]
+    fica = pm.combinacoes_do_elastico(proj, ed, combs, {}, parcial)
+    assert [c.nome for c in fica if c.finalidade == "ELU"] == [extras[0].combinacao.removesuffix(" (transição enrijecida)")]
+    # sem transição na envoltória, o elástico inteiro
+    assert pm.combinacoes_do_elastico(proj, ed, combs, {}, []) == list(combs)
+    # sim: o elástico inteiro continua (anterior à D-2020)
+    proj.criterios.append(Criterio("pilares_envoltoria_elastico_com_transicao", True, "edifício", ed.id))
+    assert pm.combinacoes_do_elastico(proj, ed, combs, {}, extras) == list(combs)

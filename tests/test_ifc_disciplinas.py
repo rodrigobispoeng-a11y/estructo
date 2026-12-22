@@ -246,3 +246,18 @@ def test_clique_no_elemento_do_ifc_seleciona_e_mostra_propriedades(janela, ifc_a
     janela.vista.clicar(int(round(x)), int(round(y)))
     janela._selecao_mudou(frozenset({"P1"}))
     assert janela.selecao_ifc is None
+
+
+def test_ifc_lido_fora_da_linha_da_tela(janela, ifc_arq, monkeypatch):
+    """Fluidez (11/12/2026): o IFC grande levava até 35 s na linha da tela; a leitura vai para uma linha de cálculo e o
+    resultado na tela é o mesmo."""
+    import threading
+
+    from estructo.bim import leitura_ifc
+    linhas = []
+    original = leitura_ifc.ler_ifc
+    monkeypatch.setattr(leitura_ifc, "ler_ifc",
+                        lambda *a, **k: (linhas.append(threading.current_thread()), original(*a, **k))[1])
+    m = janela.carregar_ifc(str(ifc_arq), "EST × ARQ")
+    assert m is not None and m.id in janela.camada_ifc.atores
+    assert linhas and all(t is not threading.main_thread() for t in linhas)

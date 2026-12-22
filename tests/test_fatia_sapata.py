@@ -24,6 +24,9 @@ import pytest
 
 from test_fatia_pilar_2 import caso
 
+# D-2238: oráculos com a carga da viga inteira no trecho deformável (padrão anterior)
+pytestmark = pytest.mark.usefixtures("carga_viga_no_rigido_antes_d2238")
+
 B_SAP, H_SAP, DF, SIGMA_ADM = 1.20, 0.60, 0.60, 200.0
 GAMA_C = 25.0
 NK = 2 * 30.0 * 5.0 / 2 + 25.0 * 0.50 * 0.20 * 3.0 * 2      # 165 kN

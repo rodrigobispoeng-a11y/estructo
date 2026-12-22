@@ -36,6 +36,10 @@ def main() -> int:
     # estabilidade (28/11/2026): a coleta de lixo do Python só na linha da interface, nunca na de um cálculo
     from estructo_ui import coleta_lixo
     coleta_lixo.instalar(app)
+    coleta_lixo.congelar_projetos()   # M11: o projeto aberto sai das coletas de ciclos
+    # M11 (13/12/2026): o 3D, as malhas e as miniaturas noutras linhas cedem a vez à tela (`estructo.prioridade`)
+    from estructo_ui import prioridade_tela
+    prioridade_tela.instalar()
     # IU.F11 (05/12/2026): scipy e VTK carregam numa linha à parte enquanto a janela se monta (o 1.º Abrir parava 7 s)
     from estructo_ui import pre_carga
     pre_carga.iniciar()
@@ -59,6 +63,11 @@ def main() -> int:
     janela.show()
     splash.finish(janela)
     janela.iniciar_licenca()      # G15.2 (D-920): na cópia instalada sem ativação abre a janela de licença
+    janela.preparar_biblioteca_em_segundo_plano()   # JA.22: Blocos de detalhes sem esperar a leitura na 1ª abertura
+    # JA.24: a 1ª procura de fonte de reserva (símbolos dos cartões) numa linha à parte, não na 1ª calculadora
+    from PySide6.QtCore import QTimer
+    from estructo_ui import aquecer_fontes
+    QTimer.singleShot(1500, aquecer_fontes.iniciar)
     return app.exec()
 
 

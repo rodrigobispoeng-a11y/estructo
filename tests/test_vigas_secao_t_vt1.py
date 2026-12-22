@@ -37,6 +37,9 @@ from estructo.vigas import dimensionamento as dm
 from estructo.vigas.entrada import PILAR, ApoioViga, VaoViga, VigaEntrada
 from estructo.vigas.esforcos import DIGITADO, ELU, DiagramaViga, EsforcoViga
 
+# D-2250/D-2251: oráculos à mão pela norma (wk = a menor; mínimo da T sobre Ac)
+pytestmark = pytest.mark.usefixtures("vigas_norma_antes_d2250")
+
 PASSO = 1.0 / 64.0
 SIGMA_CD = 0.85 * 2.5 / 1.4
 FYD = 50.0 / 1.15
@@ -143,6 +146,25 @@ def test_mesa_da_entrada_vao_e_apoio():
     assert sem.mesa_apoio(a[0]) is None                                    # só o vão sem laje: retangular
     assert sem.mesa_apoio(a[2]) == pytest.approx((0.60, 0.12, 0.30))
 
+
+def test_mesa_guardada_igual_a_lida_e_fora_do_pickle():
+    """RR.29: a mesa guardada por abscissa e por vão é a mesma da leitura direta (oráculo: os valores à mão do teste
+    acima, lidos duas vezes); o que fica guardado não vai para o pickle nem muda a igualdade da entrada."""
+    import pickle
+    a = (ApoioViga("P1", PILAR, -0.1, 0.1), ApoioViga("P2", PILAR, 4.9, 5.1), ApoioViga("P3", PILAR, 9.9, 10.1))
+    vaos = (VaoViga(1, 0.1, 4.9, a[0], a[1]), VaoViga(2, 5.1, 9.9, a[1], a[2]))
+    mesas = ((0.0, 2.5, 0.50, 0.12, 0.0, 0.0), (2.5, 5.0, 0.40, 0.10, 0.10, 0.12), (5.0, 10.0, 0.30, 0.12, 0.30, 0.12))
+    ent = VigaEntrada("V", "V", 0.20, 0.50, 10.0, a, vaos, mesas=mesas)
+    for _ in range(2):
+        assert ent.mesa_em(3.0) == pytest.approx((0.50, 0.10, 0.40))
+        assert ent.mesa_vao(vaos[0]) == pytest.approx((0.50, 0.10, 0.50))
+        assert ent.mesa_vao(vaos[1]) == pytest.approx((0.60, 0.12, 0.30))
+    assert "_memo_mesas" in vars(ent)
+    copia = pickle.loads(pickle.dumps(ent))
+    assert "_memo_mesas" not in vars(copia)
+    assert copia == ent == VigaEntrada("V", "V", 0.20, 0.50, 10.0, a, vaos, mesas=mesas)
+    assert pickle.dumps(ent) == pickle.dumps(VigaEntrada("V", "V", 0.20, 0.50, 10.0, a, vaos, mesas=mesas))
+    assert copia.mesa_vao(vaos[0]) == pytest.approx((0.50, 0.10, 0.50))
 
 def test_armacao_confere_o_mrd_com_a_mesa():
     res = dm.dimensionar_viga(_entrada(), _esforco(), _par())

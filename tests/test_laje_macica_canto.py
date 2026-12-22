@@ -34,6 +34,8 @@ from estructo.lajes import cantos as ct
 from estructo.lajes import dimensionamento as dm
 from estructo.lajes import painel as pn
 
+pytestmark = pytest.mark.usefixtures("padroes_antes_da_d2240_modulo")   # D-2240: oráculos com os padrões de antes
+
 
 def _painel(vizinha=""):
     apoios = {lado: pn.Apoio(lado, "v", "V", 0.20, 0.03, vizinha_id=(vizinha if lado in ("x1", "y1") else ""))

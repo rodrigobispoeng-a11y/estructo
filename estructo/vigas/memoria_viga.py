@@ -58,6 +58,11 @@ def _dados(vp, d) -> me.Secao:
              ("Concreto", f"C{_br(p.fck, 0)}"), ("Aço", f"fyk = {_br(p.fyk, 0)} MPa; estribos fywk = {_br(p.fywk, 0)} MPa"),
              ("Cobrimento nominal", f"{_br(p.cobrimento * 100, 1)} cm"),
              ("Cortante", f"{modelo}, estribos a {_br(p.alpha, 0)}° (17.4.2)")]
+    if getattr(p, "materiais_kgf_tqs", False):                       # D-2429: as resistências que entram nas contas
+        from estructo.vigas.dimensionamento import materiais_do_calculo
+        q = materiais_do_calculo(p)
+        pares.append(("Resistências do cálculo", f"fck = {_br(q.fck)} MPa; fyk = {_br(q.fyk, 1)} MPa; fywk = "
+                      f"{_br(q.fywk, 1)} MPa (classe em kgf/cm² × 0,0980665)"))
     if p.delta < 1.0:
         pares.append(("Redistribuição dos negativos", f"δ = {_br(p.delta)} (14.6.4.3)"))
     return me.Secao("Dados da viga", [me.ChaveValor(pares)])
@@ -223,6 +228,12 @@ def _flecha(f) -> me.Secao:
     return me.Secao(f"{nome}: flecha (17.3.2.1 e 13.3)", [me.ChaveValor(pares), v], resumo=resumo)
 
 
+def _regra_wk(secoes) -> str:
+    """D-2250: a maior das duas expressões (padrão, como o TQS) ou a menor (17.3.3.2)."""
+    r = next((s.resultado for s in secoes if s.resultado is not None), None)
+    return "mín" if r is not None and not r.wk_maior else "máx"
+
+
 COLUNAS_FISSURAS = ("Seção", "Face", "Mfreq (tf·m)", "Mr (tf·m)", "σs (MPa)", "wk (mm)", "wk,lim (mm)")
 
 
@@ -235,17 +246,20 @@ def _fissuracao(fis, caa: str) -> me.Secao:
     wk_lim = secoes[0].resultado.wk_lim if secoes else 0.0
     blocos: list = [me.ChaveValor([
         ("Limite", f"wk,lim = {_br(wk_lim, 1)} mm (CAA {caa}, Tabela 13.4), combinação frequente"),
-        ("Momento de fissuração", "Mr = α·fctk,inf·Ic/yt, α = 1,5 na seção retangular (17.3.1)"),
-        ("Abertura", "wk = mín(wk1; wk2): wk1 = φ/(12,5·η1)·σs/Es·(4/ρr + 45); wk2 = φ/(12,5·η1)·σs/Es·3σs/fctm"),
+        ("Momento de fissuração", "Mr = α·fctk,inf·Ic/yt (17.3.1): α = 1,2 na seção T com a mesa comprimida; α = 1,5 na "
+                                  "retangular e no negativo da T (mesa tracionada desprezada, hipótese conservadora, D-1680)"),
+        ("Abertura", f"wk = {_regra_wk(secoes)}(wk1; wk2): wk1 = φ/(12,5·η1)·σs/Es·(4/ρr + 45); "
+                     "wk2 = φ/(12,5·η1)·σs/Es·3σs/fctm"),
     ])]
     resumo = []
     for s in secoes:
         r = s.resultado
         face = "inferior" if s.face == am.INFERIOR else "superior"
         if not r.fissurada:
-            calc = (f"Mfreq = {_tf(r.m / 100)} tf·m ≤ Mr = {_tf(r.mr / 100)} tf·m: estádio I, sem fissura (wk = 0)")
+            calc = (f"Mfreq = {_tf(r.m / 100)} tf·m ≤ Mr = {_tf(r.mr / 100)} tf·m (α = {_br(r.alpha, 1)}): estádio I, sem "
+                    "fissura (wk = 0)")
         else:
-            calc = (f"Mfreq = {_tf(r.m / 100)} tf·m > Mr = {_tf(r.mr / 100)} tf·m; {s.n} Ø{_br(s.phi, 1).replace(',0', '')}; "
+            calc = (f"Mfreq = {_tf(r.m / 100)} tf·m > Mr = {_tf(r.mr / 100)} tf·m (α = {_br(r.alpha, 1)}); {s.n} Ø{_br(s.phi, 1).replace(',0', '')}; "
                     f"σs = {_br(r.sigma_s * 10, 1)} MPa (estádio II); ρr = {_br(r.rho_r * 100, 2)} %; "
                     f"wk1 = {_br(r.wk1, 3)} mm; wk2 = {_br(r.wk2, 3)} mm; "
                     f"wk = {_br(r.wk, 3)} mm {'≤' if r.ok else '>'} wk,lim = {_br(r.wk_lim, 1)} mm")

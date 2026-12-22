@@ -1,7 +1,9 @@
 """VE.1–VE.3 (16/12/2026; VE.18: e os rótulos): igualdade dos diagramas do visualizador de esforços entre dois ramos. Grava, para o pórtico
 e as grelhas guardados por `medir_visualizador_esforcos.py` (GUARDAR=<arq.pk>), o hash de todos os arrays de cada ator
 (`atores_diagramas`: pontos, células, valores, cores, opacidade) e da cena (`ve.cena`, com e sem filtros) em várias
-grandezas, combinações e escalas de cor. Comparar as saídas dos dois ramos com `diff`.
+grandezas, combinações e escalas de cor. Comparar as saídas dos dois ramos com `diff`. VE.21 (22/12/2026): as cores
+(escalares dos atores) entram pelo que o VTK entrega à placa (`MapScalars` com a opacidade do ator), em float ou em
+bytes; para comparar com um ramo anterior ao VE.21, rodar esta versão do roteiro nos dois.
 
 Uso: python igual_diagramas.py <raiz> <obra.estr> <modelos.pk> <saida.json>"""
 import sys, os, pickle, hashlib, json
@@ -45,11 +47,15 @@ def assin(atores):
                 if c.GetNumberOfCells():
                     h.update(vtk_to_numpy(c.GetOffsetsArray()).astype(np.int64).tobytes()); h.update(vtk_to_numpy(c.GetConnectivityArray()).astype(np.int64).tobytes())
             pdd=pd.GetPointData()
+            sc=pdd.GetScalars()
             for i in range(pdd.GetNumberOfArrays()):
                 arr=pdd.GetArray(i)
-                if arr is not None: h.update(vtk_to_numpy(arr).astype(np.float64).tobytes())
-            sc=pdd.GetScalars()
-            if sc is not None: h.update(b"S"+vtk_to_numpy(sc).astype(np.float64).tobytes())
+                # VE.21: as cores (os escalares) só pelo que vai à placa, abaixo (em float64 ou já em bytes)
+                if arr is not None and arr is not sc: h.update(vtk_to_numpy(arr).astype(np.float64).tobytes())
+            if sc is not None:
+                # VE.21: as cores como o VTK as entrega à placa (RGBA em bytes, com a opacidade do ator)
+                op=a.GetProperty().GetOpacity()
+                h.update(b"S"+vtk_to_numpy(m.MapScalars(op)).tobytes())
             r[k]=h.hexdigest()[:16]+f" op={a.GetProperty().GetOpacity() if hasattr(a,'GetProperty') else ''}"
     return r
 for chave,(snap,res,combs,av) in g.items():

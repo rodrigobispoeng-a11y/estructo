@@ -7,8 +7,9 @@ fletor de cada caso (PP, permanentes, acidentais, ventos) do TQS e do Estructo n
 Uso (na pasta do repositório; QT_QPA_PLATFORM=offscreen):
     python tools/bench/momentos_vigas_rsx.py <pasta TQS> --guardar /tmp/portico.pkl "Transição:V5" --vao 0:5
     python tools/bench/momentos_vigas_rsx.py <pasta TQS> --de /tmp/portico.pkl "Transição:V5" --portico enrijecido
-O pickle é o de `momentos_pilares_rsx.py --guardar` (o mesmo `portico`). TQS em tf·m × 9,80665 (sinal: tração
-embaixo +, pelo diagrama do Estructo); Estructo em kN·m. Os dados das obras ficam fora do repositório.
+Planta repetida: `--ocorrencia N` (1 = a mais baixa). O pickle é o de `momentos_pilares_rsx.py --guardar` (o mesmo
+`portico`). TQS em tf·m × 9,80665 (sinal: tração embaixo +, pelo diagrama do Estructo); Estructo em kN·m. O caso de
+empuxo do TQS sai ao lado do «Empuxo» do Estructo. Os dados das obras ficam fora do repositório.
 """
 from __future__ import annotations
 
@@ -42,6 +43,8 @@ def main() -> None:
     ap.add_argument("--vigas", help="pickle do diag_vigas_obra.py: o eixo da viga (pórtico com trecho rígido "
                                      "horizontal, ligação no pilar)")
     ap.add_argument("--diagramas", action="store_true", help="imprime os diagramas do Estructo no trecho")
+    ap.add_argument("--ocorrencia", type=int, default=None,
+                    help="planta repetida: a ocorrência da viga (1 = a mais baixa; VI.11d3c, 22/12/2026)")
     a = ap.parse_args()
     if a.de:
         with open(a.de, "rb") as fh:
@@ -74,8 +77,8 @@ def main() -> None:
     if a.vigas:
         with open(a.vigas, "rb") as fh:
             eixo = pickle.load(fh)[planta.strip().upper()][nome.strip()].entrada.eixo
-    esf = lt.esforco_do_solver(snap, res, combs, viga_id, tipo=lt.PORTICO, ocorrencia=None, eixo=eixo)
-    barras = lt.barras_da_viga(snap, viga_id, lt.PORTICO, None)
+    esf = lt.esforco_do_solver(snap, res, combs, viga_id, tipo=lt.PORTICO, ocorrencia=a.ocorrencia, eixo=eixo)
+    barras = lt.barras_da_viga(snap, viga_id, lt.PORTICO, a.ocorrencia)
     p_ini = snap.no(barras[0].no_i)
     p_fim = snap.no(barras[-1].no_j)
     z = p_ini.z
@@ -100,7 +103,8 @@ def main() -> None:
             vb.append((min(si, sj), max(si, sj), bid, si > sj))
     vb.sort()
     s_min, s_max = (float(x) for x in a.vao.split(":")) if a.vao else (-1e9, 1e9)
-    nomes_t = CASOS_TQS[a.portico] + VENTOS
+    # VI.11d3c: o caso de empuxo do TQS («Empuxo...») ao lado, contra o «Empuxo» do Estructo
+    nomes_t = CASOS_TQS[a.portico] + VENTOS + tuple(t for t in por.titulos if "empux" in t.lower())
     if a.diagramas:
         for c, dd in zip(casos_e, esf.diagramas):
             print(c, " ".join(f"{x:.3f}:{m:.2f}" for x, m in zip(dd.x, dd.m) if s_min - 0.3 <= x - s0 <= s_max + 0.3))
@@ -109,7 +113,7 @@ def main() -> None:
             continue
         ic = por.titulos.index(titulo)
         caso_e = {"Peso Próprio": "PP", "Cargas permanentes": "Permanente", "Cargas acidentais": "Variável"}.get(
-            titulo.replace(" - VTN", ""))
+            titulo.replace(" - VTN", ""), "Empuxo" if "empux" in titulo.lower() else None)
         dg = None
         for c, dd in zip(casos_e, esf.diagramas):
             if c == (caso_e or f"Vento {titulo.split()[-1]}"):

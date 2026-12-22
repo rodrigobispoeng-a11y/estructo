@@ -283,15 +283,19 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
             r = pontas[bid] = _pontas(snap, barras[bid], snap.__dict__["_offsets_gz"])
         return r
     fatores = dict(c.parcelas)
+    # D-2451: o empuxo de terra não é ação horizontal da 2ª ordem global (fora do M1; o deslocamento dele fica em `cu`)
+    sem_horizontal = empuxos(snap, fatores)
     z0 = min(snap.no(v.no).z for v in snap.vinculos) if snap.vinculos else min(n.z for n in snap.nos)
     termos = []                                      # (fator, ponto i, ponto j, uI, uJ, a, b, F ou q, concentrada?)
+    def _v(caso, v):
+        return (0.0, 0.0, v[2]) if caso in sem_horizontal else v
     for x in snap.cargas:
         if x.caso in fatores and x.barra_id in barras:
-            termos.append((fatores[x.caso], x.barra_id, x.trecho, x.q, False))
+            termos.append((fatores[x.caso], x.barra_id, x.trecho, _v(x.caso, x.q), False))
     for x in snap.cargas_concentradas:
         if x.caso in fatores and x.barra_id in barras:
-            termos.append((fatores[x.caso], x.barra_id, (x.posicao, x.posicao), x.forca, True))
-    nodais = [(fatores[x.caso], x.no, x.forca) for x in snap.cargas_nodais if x.caso in fatores]     # S.7d
+            termos.append((fatores[x.caso], x.barra_id, (x.posicao, x.posicao), _v(x.caso, x.forca), True))
+    nodais = [(fatores[x.caso], x.no, _v(x.caso, x.forca)) for x in snap.cargas_nodais if x.caso in fatores]     # S.7d
     hx = sum(f * v[0] for f, _n, v in nodais)
     hy = sum(f * v[1] for f, _n, v in nodais)
     for f, bid, trecho, v, conc in termos:
@@ -392,10 +396,30 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
     return GamaZ(c.nome, d, m1, dm, valor, tuple(avisos))
 
 
+def empuxos(snap: ct.AnalysisSnapshot, casos) -> set[str]:
+    """Casos de empuxo de terra (D-2451): o «Empuxo» (muro integrado e carga de empuxo solta, EMP.2) e os casos cujas
+    cargas vêm todas de carga de empuxo (origem com motivo «empuxo»: «Empuxo 2», «Empuxo 3»…)."""
+    from estructo.analitico import empuxo_muro as em
+    pedidos = set(casos)
+    so_empuxo: dict[str, bool] = {}      # uma varredura das cargas dos casos pedidos (nada guardado no snapshot, que
+    for grupo in (snap.cargas_concentradas, snap.cargas, snap.cargas_nodais):     # se compara por pickle)
+        for x in grupo:
+            if x.caso in pedidos and so_empuxo.get(x.caso, True):
+                so_empuxo[x.caso] = any(o.motivo == "empuxo" for o in x.origem)
+    return {c for c in pedidos if c == em.EMPUXO or so_empuxo.get(c, False)}
+
+
 def horizontais(snap: ct.AnalysisSnapshot, casos) -> set[str]:
-    """Casos com carga horizontal e sem vertical (desaprumo e vento)."""
+    """Casos com carga horizontal e sem vertical (desaprumo e vento): as ações horizontais da 2ª ordem global.
+    D-2451 (VI.11d3c, 22/12/2026): o empuxo de terra fica de fora, como no TQS (o PORALF conta só o vento no CHor e no
+    M1, e a transferência às vigas multiplica só os casos de vento pelo MultH): não entra no M1 do γz nem é majorado
+    por 0,95·γz; o deslocamento dele entra no ΔM com as cargas verticais (`gama_z`)."""
+    casos = list(casos)
+    fora = empuxos(snap, casos)
     saida = set()
     for caso in casos:
+        if caso in fora:
+            continue
         vs = ([x.q for x in snap.cargas if x.caso == caso] + [x.forca for x in snap.cargas_concentradas if x.caso == caso]
               + [x.forca for x in snap.cargas_nodais if x.caso == caso])
         if vs and all(abs(v[2]) < 1e-12 for v in vs) and any(abs(v[0]) + abs(v[1]) > 0.0 for v in vs):
@@ -464,6 +488,6 @@ def segunda_ordem_global(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Res
     return gamas, mapa
 
 
-__all__ = ["theta_do_projeto", "limite_do_projeto", "segunda_ordem_global", "theta1", "theta_a", "parametros_do_edificio", "nome_do_caso", "com_desaprumo", "GamaZ", "gama_z",
+__all__ = ["empuxos", "theta_do_projeto", "limite_do_projeto", "segunda_ordem_global", "theta1", "theta_a", "parametros_do_edificio", "nome_do_caso", "com_desaprumo", "GamaZ", "gama_z",
            "horizontais", "fator_global", "majorada", "DIRECOES", "GAMA_Z_LIMITE", "FRACAO_VENTO_DESAPRUMO",
            "regime_vento_desaprumo", "momento_de_tombamento", "com_desaprumo_pelo_vento"]

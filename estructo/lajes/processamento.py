@@ -42,6 +42,7 @@ class LajeProcessada:
     contorno_recortado: list = field(default_factory=list)   # TR.2 (D-1392): o contorno da treliçada não retangular
     nervuras_armadas: list = field(default_factory=list)     # S.5: `aberturas.ArmaduraNervura` de cada nervura
     reforcos_aberturas: list = field(default_factory=list)   # S.5: `aberturas.ReforcoAbertura` (capa, 4 faces)
+    nervura_do_bloco: object = None                          # CT.3: `aberturas.ArmaduraNervura` dos blocos com calha
     vazios_laje: list = field(default_factory=list)          # S.5: contornos dos shafts e furos dentro da laje
     nervurada: nv.DimensionamentoNervurada | None = None     # fatia 6: nervuras da nervurada bidirecional
     faixas_pilar: list = field(default_factory=list)         # L.7c1 (D-1031): `lisa.FaixaPilar` da laje lisa maciça
@@ -385,6 +386,26 @@ def _colapso(res, projeto, edificio, pav, proc, bitolas, max_barras: int = 0) ->
             lp.armacao.posicoes.append(pos)
 
 
+def _nervura_do_bloco(lp, forma, dv, proc, par) -> None:
+    """CT.3 (D-2541): armadura das nervuras transversais que os blocos com calha formam. O detalhe ainda não as desenha:
+    o aviso diz as barras."""
+    from estructo.lajes import aberturas as ab
+    from estructo.modelo import enchimentos as en
+    altura = next((float(p.valor) for p in proc.snapshot.parametros if p.chave == "lajes_enchimento_altura_vigota"), 0.03)
+    a = ab.armar_transversal_do_bloco(proc, lp.laje_id, forma, dv, altura, par, en.base_da_vigota(forma),
+                                      en.base_da_vigota(forma) + forma.vazio_inferior_x)
+    if a is None:
+        return
+    lp.nervura_do_bloco = a
+    b, h, passo, inf, sup = (f"{v:.4g}".replace(".", ",") for v in (
+        a.b * 100, a.h * 100, (forma.comprimento + 2 * forma.calha) * 100, a.phi_inf, a.phi_sup))
+    lp.trelicada.avisos.append(
+        f"nervuras transversais dos blocos ({b} × {h} cm a cada {passo} cm): {a.n_inf} ø{inf} embaixo "
+        f"(As = {_br2(a.as_inf)} cm²) e {a.n_sup} ø{sup} em cima em cada uma, de viga a viga; ainda não saem no desenho, "
+        "acrescentar na prancha")
+    lp.trelicada.avisos += a.avisos
+
+
 def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, lam, trelicas, adicionais, dobra,
                submultiplo, minimo, dobra_viga, agrupamento, tela: str = "Q61",
                reforco: tuple = (12.5, 0.50), apoio: float = 0.0, largura_vigota: float | None = None) -> None:
@@ -506,6 +527,8 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
             lp.reforcos_aberturas = ab.juntar_reforcos_nas_nervuras(lp.nervuras_armadas, lp.reforcos_aberturas)
             for a in lp.nervuras_armadas:
                 lp.trelicada.avisos += a.avisos
+        if lida.nervura.forma.calha > 0:
+            _nervura_do_bloco(lp, lida.nervura.forma, dv, proc, par)
     except (pn.ErroPainel, ValueError) as erro:
         lp.erro = str(erro)
         return

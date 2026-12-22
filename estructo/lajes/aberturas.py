@@ -104,31 +104,59 @@ def armar_nervura(b: float, h: float, comprimento: float, md_pos: float, md_neg:
     return a
 
 
-def esforcos_da_nervura(proc, laje_id: str, retangulo, direcao: str) -> tuple[float, float, float]:
+def esforcos_da_nervura(proc, laje_id: str, retangulo, direcao: str,
+                        barras: set | None = None) -> tuple[float, float, float]:
     """(Md+, Md−, Vd) de ELU nas barras da grelha da laje dentro do `retangulo` que correm na `direcao` (ao longo da
-    nervura); M+ traciona embaixo (M = −My, como em `lajes.esforcos`)."""
+    nervura); M+ traciona embaixo (M = −My, como em `lajes.esforcos`). Com `barras` (ids), só elas, sem o retângulo."""
     from estructo.analitico import combinacoes as cm
     from estructo.fundacoes.blocos import cargas as cb
     from estructo.lajes.esforcos import _direcao
     snap = proc.snapshot
-    x0, x1 = min(q[0] for q in retangulo), max(q[0] for q in retangulo)
-    y0, y1 = min(q[1] for q in retangulo), max(q[1] for q in retangulo)
+    if barras is None:
+        x0, x1 = min(q[0] for q in retangulo), max(q[0] for q in retangulo)
+        y0, y1 = min(q[1] for q in retangulo), max(q[1] for q in retangulo)
     elu = [c for c in proc.combinacoes if c.finalidade == cb.ELU]
     casos = sorted({caso for c in elu for caso, _f in c.parcelas})
     mp = mn = v = 0.0
     for b in snap.barras:
         if b.tipo != "grelha_laje" or b.origem[0].elemento_id != laje_id or _direcao(b) != direcao:
             continue
+        if barras is not None and b.id not in barras:
+            continue
         for e in cm.estacoes(snap, b.id):
-            p = cm.ponto_da_estacao(snap, e)
-            if not (x0 - 1e-6 <= p[0] <= x1 + 1e-6 and y0 - 1e-6 <= p[1] <= y1 + 1e-6):
-                continue
+            if barras is None:
+                p = cm.ponto_da_estacao(snap, e)
+                if not (x0 - 1e-6 <= p[0] <= x1 + 1e-6 and y0 - 1e-6 <= p[1] <= y1 + 1e-6):
+                    continue
             ef = {caso: cm.esforcos_na_estacao(snap, proc.resultados[caso], e) for caso in casos}
             for c in elu:
                 m = -sum(f * float(ef[caso][4]) for caso, f in c.parcelas)
                 vz = sum(f * float(ef[caso][2]) for caso, f in c.parcelas)
                 mp, mn, v = max(mp, m), max(mn, -m), max(v, abs(vz))
     return mp, mn, v
+
+
+def armar_transversal_do_bloco(proc, laje_id: str, forma, direcao_vigota: str, altura_vigota: float, par,
+                               base_vigota: float, comprimento: float) -> ArmaduraNervura | None:
+    """CT.3 (D-2541): armadura da nervura transversal que os blocos com calha formam (alma 2 · calha, altura da laje menos
+    a base da vigota), uma só para todas as da laje: a envoltória de ELU das barras T transversais da grelha, com a
+    seção retangular da alma (a mesa a favor da segurança não entra). None sem essas barras na grelha."""
+    snap = proc.snapshot
+    direcao = "y" if direcao_vigota == "x" else "x"
+    b, passo = 2 * forma.calha, forma.comprimento + 2 * forma.calha
+    secoes = {}
+    for s in snap.secoes:
+        d = dict(s.dimensoes) if s.forma == "T_nervura" else {}
+        if d and abs(d["intereixo"] - passo) < 1e-4 and abs(d["h"] - d["capa"] - forma.altura + altura_vigota) < 1e-4:
+            secoes[s.id] = d
+    barras = {x.id for x in snap.barras if x.secao_id in secoes and x.origem[0].elemento_id == laje_id}
+    if not barras:
+        return None
+    h = next(d["h"] for d in secoes.values())
+    a = armar_nervura(b, h, comprimento, *esforcos_da_nervura(proc, laje_id, None, direcao, barras), par.fck,
+                      par.cobrimento, apoio=max(base_vigota - par.cobrimento, 0.0), fyk=par.fyk)
+    a.direcao = direcao
+    return a
 
 
 def armar_nervuras(lp, proc, par, base_vigota: float) -> list[ArmaduraNervura]:

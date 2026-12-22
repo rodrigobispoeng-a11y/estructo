@@ -22,4 +22,4 @@ Estudados na V25 (`…\TQSW\SUPORTE`). Os arquivos ficam fora do repositório; s
   bw, ESPN e ESPC espessuras, em cm; AX em cm²; IX e IY em cm⁴; PPM em kg/m; VPRD sem unidade declarada).
 - **FABNER.DAT**: uma fôrma (Atex 875, capa 5, H 20) tem uma coluna a mais no arquivo e as medidas em y saem trocadas; o
   Estructo a mostra e não deixa distribuir.
-- **ENCHTRE.DAT, coluna 5**: 4,5 nos blocos bidirecionais; leitura provável na D-2541.
+- **ENCHTRE.DAT, coluna 5**: «Calha transversal (cm)» em cada ponta do bloco, 4,5 nos bidirecionais (D-2541).

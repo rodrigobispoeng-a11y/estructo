@@ -20,9 +20,9 @@ from estructo_ui.janelas.esquema_enchimento import QuadroEnchimento
 COLUNAS = ("Fabricante", "Nome", "Vazio em x (cm)", "Vazio em y (cm)", "Altura (cm)", "Intereixo x × y (cm)",
            "Capa (cm)", "Peso (kgf/m³)", "Origem")
 TODOS = "Todos os fabricantes"
-# D-2541: o bloco bidirecional da treliçada é distribuído com as vigotas numa direção
-BIDIRECIONAL = ("Bloco bidirecional: as vigotas são lançadas numa direção; as nervuras da outra direção entram pelo "
-                "critério da nervura transversal, não pelo bloco.")
+# D-2541: as vigotas correm numa direção e a calha das pontas do bloco forma a nervura da outra
+BIDIRECIONAL = ("Bloco bidirecional: as vigotas são lançadas numa direção; na outra, a calha das pontas do bloco forma "
+                "uma nervura de {b} cm a cada {passo} cm, que entra na grelha e no peso próprio.")
 
 
 def _cm(v: float) -> str:
@@ -223,8 +223,9 @@ class JanelaEnchimentos(QDialog):
             b.setEnabled(item is not None and not erros)
         if erros:
             texto = "Só consulta: " + "; ".join(erros)
-        elif item is not None and item.tipo_laje == "Treliçada" and "bidirecional" in item.fabricante.casefold():
-            texto = BIDIRECIONAL
+        elif item is not None and item.tipo_laje == "Treliçada" and item.forma.calha > 0:
+            f = item.forma
+            texto = BIDIRECIONAL.format(b=_cm(2 * f.calha), passo=_cm(f.comprimento + 2 * f.calha))
         else:
             texto = self._avisos
         self.aviso.setText(texto)

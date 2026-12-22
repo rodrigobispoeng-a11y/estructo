@@ -21,6 +21,7 @@ from __future__ import annotations
 import math
 import random
 import re
+from contextlib import nullcontext
 from dataclasses import dataclass
 
 from estructo.desenho import folha as fl
@@ -685,13 +686,13 @@ def exportar_dxf(projeto, edificio, folha, caminho, criterios=None, tabelas=None
     try:
         pf.copiar_imagens(dxf, caminho.parent, caminho.stem)     # G.10: os PNGs ao lado do DXF, pelo nome
         from estructo.desenho import dxf_documento as dx
-        dx.gravar_sem_lineweight(dxf, caminho)               # 05/12/2026: espessura pela layer e pelo CTB
         from estructo.modelo.pranchas import CriteriosPranchas
-        if (criterios or CriteriosPranchas()).camadas_do_escritorio:
-            # LY.2 (20/12/2026, Eng. Rodrigo: «faça o mesmo para as layers de fundações, vigas, pilares, lajes»): a
-            # tabela de layers das pranchas de armação do escritório, só no arquivo (o documento do PDF não muda)
-            from estructo.desenho import layers_escritorio as le
-            le.aplicar_tabela_no_arquivo(caminho, "armaduras")
+        # LY.2 (20/12/2026, Eng. Rodrigo: «faça o mesmo para as layers de fundações, vigas, pilares, lajes»): a tabela de
+        # layers das pranchas de armação do escritório, só no arquivo (o documento do PDF não muda)
+        from estructo.desenho import layers_escritorio as le
+        com_tabela = (criterios or CriteriosPranchas()).camadas_do_escritorio
+        with le.tabela_do_modelo(dxf, "armaduras") if com_tabela else nullcontext():
+            dx.gravar_sem_lineweight(dxf, caminho)           # 05/12/2026: espessura pela layer e pelo CTB
     finally:
         for d, nome in origens:
             d.dxf.filename = nome

@@ -127,7 +127,8 @@ def itens_do_escritorio(largura: float, comprimento: float, base_vigota: float, 
 
 def catalogo_tqs(ler_arquivo: Callable[[str], bytes | None], base_vigota: float,
                  com_meia: Iterable[str] = ()) -> tuple[list[ItemEnchimento], list[str]]:
-    """Itens válidos dos catálogos do TQS e os avisos. `ler_arquivo(nome)` devolve o conteúdo de FABNER.DAT ou
+    """Todos os itens dos catálogos do TQS e os avisos (CT.1: o que tem medidas incoerentes fica na lista, como no TQS,
+    com aviso; a janela não deixa usar, `validar_item`). `ler_arquivo(nome)` devolve o conteúdo de FABNER.DAT ou
     ENCHTRE.DAT (None se não existe), para que a leitura do disco fique na borda."""
     from estructo.tqs import catalogo_lajes as cl
     itens, avisos = [], []
@@ -148,9 +149,8 @@ def catalogo_tqs(ler_arquivo: Callable[[str], bytes | None], base_vigota: float,
             item = converter(x)
             erros = validar_item(item)
             if erros:
-                avisos.append(f"{nome}: {'; '.join(erros)} (fora do catálogo)")
-            else:
-                itens.append(item)
+                avisos.append(f"{nome}: {'; '.join(erros)} (só consulta)")
+            itens.append(item)
     return itens, avisos
 
 

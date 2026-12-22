@@ -109,9 +109,12 @@ def ler_formas(conteudo: bytes | str) -> list[FormaCatalogo]:
 
 def inercia_difere(item: FormaCatalogo, direcao: str = "x") -> float | None:
     """Diferença relativa (calculada − catálogo)/catálogo quando passa de TOLERANCIA_INERCIA; None se concorda ou se o
-    catálogo não traz a inércia."""
+    catálogo não traz a inércia (ou traz medidas incoerentes, que não formam seção)."""
     ref = item.inercia_catalogo[0 if direcao == "x" else 1]
-    secao = item.secao(direcao)
+    try:
+        secao = item.secao(direcao)
+    except ValueError:
+        return None
     if not ref or secao is None:
         return None
     dif = (secao.inercia - ref) / ref

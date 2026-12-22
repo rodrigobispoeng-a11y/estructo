@@ -31,8 +31,10 @@ class JanelaCargaLinear(QDialog):
         form = QFormLayout()
         self.tipo = QComboBox()
         self.tipo.setObjectName("tipoCargaLinear")
-        for a in alv.ALVENARIAS:
-            self.tipo.addItem(f"{a.descricao} ({formatar_numero(a.peso, 1)} kN/m²)", a.codigo)
+        # antes de encher a lista: a parede da carga que o catálogo daqui não tem (ou tem com outro peso) entra nela
+        par = alv.da_origem(getattr(anterior, "origem", None))
+        for a in alv.paredes_disponiveis():
+            self.tipo.addItem(alv.rotulo(a), a.codigo)
         self.tipo.addItem("Valor digitado", "")
         form.addRow("Carga", self.tipo)
         self.altura = QLineEdit(formatar_numero(alv.ALTURA_PADRAO, 2))
@@ -58,7 +60,6 @@ class JanelaCargaLinear(QDialog):
         coluna.addWidget(self.barra)
         self._altura_digitada = False
         if anterior is not None:                         # a última escolha volta (natureza, caso, tipo, altura)
-            par = alv.da_origem(getattr(anterior, "origem", None))
             if par:
                 self.tipo.setCurrentIndex(max(self.tipo.findData(par[0]), 0))
                 self.altura.setText(formatar_numero(par[1], 2))

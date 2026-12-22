@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 from estructo.cargas import alvenarias as alv
 from estructo.cargas import somatorios as som
 from estructo.modelo import elementos as el
+from estructo.tqs.catalogos import AREA, CONCENTRADA, LINEAR, PAREDE, TABELA_CODIGO
 from estructo.unidades import de_interna, formatar_numero, ler_numero, para_interna, unidade_de_apresentacao
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
@@ -37,7 +38,7 @@ AVISO_TQS = "Ainda não validado: os somatórios se conferem no K.7."
 
 class JanelaCargasElemento(QDialog):
     def __init__(self, elemento, tipo: str, perfil: str = "TQS", biblioteca=None, pai: QWidget | None = None, *,
-                 pasta: str = "", casos=None) -> None:
+                 pasta: str = "", casos=None, catalogo=None) -> None:
         super().__init__(pai)
         # D-460: os casos de carga do edifício (padrões e do usuário); sem edifício, só os padrões
         from estructo.modelo.casos_carga import padrao
@@ -53,6 +54,7 @@ class JanelaCargasElemento(QDialog):
         self.unidade_area = unidade_de_apresentacao("pressao", perfil) if tipo == "Viga" else None
         self.biblioteca = biblioteca
         self.pasta = pasta
+        self.catalogo = catalogo                          # CT.1: tabelas de norma e cargas por código da instalação
         self._origens: list[dict | None] = []
         self._trechos: list = []                          # D-467: trecho da carga na viga (None = inteira)
         self._exibidos: list[tuple[str, float, bool]] = []      # (texto mostrado, valor interno, por área): sem edição, vale o exato
@@ -172,6 +174,11 @@ class JanelaCargasElemento(QDialog):
             for item in (valor, descricao):
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 item.setToolTip(DICA_PAREDE)
+        elif carga.origem is not None and carga.origem.get("tabela") == TABELA_CODIGO:     # CT.1: carga por código
+            natureza.setEnabled(False)
+            for item in (valor, descricao):
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                item.setToolTip("Da biblioteca: " + som.descricao_da_carga(carga))
         for k, item in ((1, valor), (2, unidade), (3, pontos), (4, descricao)):
             t.setItem(r, k, item)
         t.setCellWidget(r, 5, self._combo_caso(natureza, carga.caso))
@@ -230,9 +237,10 @@ class JanelaCargasElemento(QDialog):
         self._ultima_parede = (codigo, None)
         return alv.carga_linear(codigo, altura), alv.descricao(codigo, altura), alv.origem(codigo, altura)
 
-    def adicionar_parede(self, linear: bool = False) -> bool:
-        """Na viga: uma carga linear a mais. Na laje (`linear`): uma parede sobre a laje, sem pontos (digite-os)."""
-        escolha = self.perguntar_parede()
+    def adicionar_parede(self, linear: bool = False, codigo: str = "") -> bool:
+        """Na viga: uma carga linear a mais. Na laje (`linear`): uma parede sobre a laje, sem pontos (digite-os).
+        `codigo`: a parede já escolhida na biblioteca (a janela pede só a altura)."""
+        escolha = self.perguntar_parede(codigo)
         if escolha is None:
             return False
         q, texto, origem = self._carga_da_parede(*escolha)
@@ -366,12 +374,42 @@ class JanelaCargasElemento(QDialog):
         self._conferir()
         return True
 
+    def adicionar_por_codigo(self, item) -> bool:
+        """CT.1: uma carga por código (`catalogos.CargaCodigo`). Por área: uma linha por parcela, permanente e variável
+        (na viga, sobre a largura dela). Parede: a janela pede a altura. Linear: na viga, uma linha por parcela; na
+        laje, uma carga linear por parcela, com os pontos a digitar. A concentrada tem comando próprio na planta."""
+        if item.tipo == PAREDE and not item.variavel:
+            return self.adicionar_parede(self.tipo == "Laje", alv.PREFIXO_CATALOGO + item.codigo)
+        if item.tipo in (PAREDE, CONCENTRADA):
+            motivo = ("é carga concentrada; lance-a na planta com «Carga pontual»" if item.tipo == CONCENTRADA else
+                      "a parede tem parcela variável; digite as duas parcelas")
+            QMessageBox.warning(self, "Carga da biblioteca", f"{item.codigo}: {motivo}.")
+            return False
+        parcelas = item.parcelas()
+        if not parcelas:
+            QMessageBox.warning(self, "Carga da biblioteca", f"{item.codigo}: carga nula.")
+            return False
+        na_lista_linear = item.tipo == LINEAR and self.tipo == "Laje"
+        for natureza, valor, origem in parcelas:
+            if na_lista_linear:
+                self._linha_linear(el.CargaLinearLaje([], natureza, valor, item.descricao, origem))
+            else:
+                self._linha(el.CargaAplicada(natureza, valor, item.descricao, origem,
+                                             por_area=item.tipo == AREA and self.tipo == "Viga"))
+        self._conferir()
+        return True
+
     def escolher_da_biblioteca(self) -> bool:
         from estructo_ui.janelas.tabela_cargas import JanelaTabelaCargas
-        janela = JanelaTabelaCargas(self.biblioteca, self.perfil, self, escolher=True, pasta=self.pasta)
-        if janela.exec() != QDialog.DialogCode.Accepted or janela.carga_escolhida() is None:
+        janela = JanelaTabelaCargas(self.biblioteca, self.perfil, self, escolher=True, pasta=self.pasta,
+                                    catalogo=self.catalogo)
+        if janela.exec() != QDialog.DialogCode.Accepted:
             return False
-        b = janela.biblioteca
+        if janela.codigo_escolhido() is not None:
+            return self.adicionar_por_codigo(janela.codigo_escolhido())
+        if janela.carga_escolhida() is None:
+            return False
+        b = janela.atual
         return self.adicionar_da_biblioteca(janela.carga_escolhida(), b.arquivo if b else "")
 
     def remover(self) -> None:

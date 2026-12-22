@@ -597,11 +597,13 @@ class _Avaliador(vg._Avaliador):
     def _translacoes_no_nucleo(self, c, chave, trechos):
         """VE.31 (22/12/2026): `translacoes` pelo núcleo compilado, com as mesmas contas. Na envoltória, a combinação que
         vale em cada estação (a de maior ou menor módulo, que não muda) fica guardada, e só as parcelas dela são
-        somadas. None: pelo numpy (sem o núcleo, ou fator que não é float nem inteiro do Python)."""
+        somadas. None: pelo numpy (sem o núcleo, envoltória de envoltórias, ou fator que não é float nem inteiro do Python)."""
         import numpy as np
         rs = _nucleo_deslocamentos()[0]
         combs = c.combinacoes if isinstance(c, vg.Envoltoria) else (c,)
-        if rs is None or len(combs) > 255 or not all(type(f) in (float, int) for x in combs for _caso, f in x.parcelas):
+        if rs is None or len(combs) > 255 or any(isinstance(x, vg.Envoltoria) for x in combs):
+            return None
+        if not all(type(f) in (float, int) for x in combs for _caso, f in x.parcelas):
             return None
         n = self._n_estacoes(chave, trechos)
         casos, vetores_u, tipos = {}, [], []

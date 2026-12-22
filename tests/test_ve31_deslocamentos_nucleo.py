@@ -1,6 +1,7 @@
 """VE.31 (22/12/2026): os deslocamentos do visualizador de esforços pelo núcleo compilado, iguais bit a bit. Oráculos: a
 soma, o `math.sqrt(sum(...))` e a direção do Python estação a estação, escritos aqui, e a cena e os atores pelo caminho em
 numpy (a referência, que segue no código). Sem o núcleo, pulados (com ESTRUCTO_EXIGIR_NUCLEO=1, falha)."""
+import dataclasses
 import math
 import os
 
@@ -123,3 +124,25 @@ def test_cena_e_atores_iguais_aos_do_numpy(grelha, monkeypatch):  # noqa: F811
                 _bits(a, b)
             for k in ("valor", "direcao"):
                 _bits(cena.vetores[k], cena_n.vetores[k])
+
+
+def test_o_que_o_nucleo_nao_faz_vai_pelo_numpy(grelha, monkeypatch):  # noqa: F811
+    """Fator do numpy, envoltória de envoltórias e mais de 255 combinações: os mesmos números, pelo caminho de antes."""
+    snap, res, combs, _av = grelha
+    nome, f = combs[0].parcelas[0]
+    com_numpy = dataclasses.replace(combs[0], parcelas=((nome, np.float64(f)), *combs[0].parcelas[1:]))
+    de_env = vg.Envoltoria("dupla", (vg.Envoltoria("a", tuple(combs[:2])), vg.Envoltoria("b", tuple(combs))))
+    muitas = vg.Envoltoria("muitas", tuple(combs[i % len(combs)] for i in range(300)))
+
+    def fazer():
+        av = ve.avaliador(snap, res)
+        nos = {n.id: n for n in snap.nos}
+        chave, trechos = av.estrutura(snap, 5, ("pilar", "viga", "laje"), None, None, nos)
+        for c in (com_numpy, de_env, muitas):
+            assert av._translacoes_no_nucleo(c, chave, trechos) is None
+        return [av.translacoes(c, chave, trechos) for c in (com_numpy, de_env, muitas)]
+    novos = fazer()
+    monkeypatch.setattr(ve, "_NUCLEO_DESLOCAMENTOS", [(None, None)])
+    for (u, t), (u_n, t_n) in zip(fazer(), novos, strict=True):
+        _bits(u, u_n)
+        assert t.tolist() == t_n.tolist()

@@ -82,8 +82,7 @@ class ParametrosBlocos:
     def trelica(self, bloco) -> dict:
         """Argumentos de `bielas.montar` (β, d', tirantes, tg θ mínima, momento não absorvido)."""
         return dict(beta=self.beta, d_linha=self.d_linha(bloco), tirantes=self.tirantes, tg_min=self.tg_min,
-                    momento_nao_absorvido=self.momento_nao_absorvido, braco=self.braco,
-                    largura_no=self.largura_no)
+                    momento_nao_absorvido=self.momento_nao_absorvido, braco=self.braco)
 
     def complementares(self) -> dict:
         """Argumentos de `complementares.calcular` (distribuição, cimento e pele)."""
@@ -128,7 +127,7 @@ class ParametrosBlocos:
         nec = replace(nec, faixas=fx, as_uniforme_x=max(nec.as_uniforme_x, soma["x"]),
                       as_uniforme_y=max(nec.as_uniforme_y, soma["y"]), avisos=tuple(nec.avisos) + (
             "tirantes principais pelo MBT do TQS: a mesma reação em todas as estacas (n·Rmáx com o peso próprio), "
-            "Rs = Rd·c/z com o nó a ap/4 do eixo do pilar (D-2365)",))
+            "Rs = Rd·c/z com o nó a ap/4 (ap/3 com três colunas) do eixo do pilar (D-2365, D-2447)",))
         return mb.igualar_quadrado(bloco, nec, self.quadrado_tolerancia)
 
     def ancoragem(self) -> dict:

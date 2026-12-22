@@ -178,7 +178,12 @@ class _Desenho(QWidget):
             _cota(p, t(-e - d.superior / 2, topo), t(-e + d.superior / 2, topo), cima, f"ES {_cm(d.superior)}", 10)
             _cota(p, t(-e - d.inferior / 2, 0), t(-e + d.inferior / 2, 0), baixo, f"EI {_cm(d.inferior)}", 10)
             m = d.medio / 2
-            _cota(p, t(-m, h / 2), t(m, h / 2), cima, f"TM {_cm(d.medio)}", 0)
+            _cota(p, t(-m, h / 2), t(m, h / 2), cima, "", 0)
+            rotulo, c, fm = f"TM {_cm(d.medio)}", t(0, h / 2), p.fontMetrics()
+            w, alto = fm.horizontalAdvance(rotulo) + 8, fm.capHeight() + 4      # sobre a linha: na fôrma baixa não
+            caixa = QRectF(c.x() - w / 2, c.y() - alto / 2, w, alto)            # cabe acima dela
+            p.fillRect(caixa, QColor(CORES.fundo_vista))
+            p.drawText(caixa, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextDontClip, rotulo)
             _cota(p, t(-meia, 0), t(-meia, h), esq, f"HN {_cm(h)}", 8)
         if capa > 0:
             _cota(p, t(meia, h), t(meia, topo), dir_, f"{'hf' if self.trelicada else 'CP'} {_cm(capa)}", 8)

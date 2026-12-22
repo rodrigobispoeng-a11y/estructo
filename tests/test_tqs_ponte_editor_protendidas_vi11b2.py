@@ -91,3 +91,13 @@ def test_v6_e_v7_da_cobertura_vao_marcadas_para_o_vpro():
     montador = m.Montador(None, None)
     montador._viga_protendida(viga, ("viga_protendida", "Cobertura", "V6"))
     assert (viga.beamDetailing.prestressed, viga.beamDetailing.vproInterface) == (1, 1)
+
+
+def test_modelo_vi_vai_ao_tqs_como_modelo_vi():
+    from estructo.tqs import ida
+    from tools.obra_padrao_prot_tqs import projeto_protendidas
+    m = _montar()
+    for vi in (False, True):
+        projeto = projeto_protendidas(5, modelo_vi=vi)
+        analise = m.analise_do_pacote(ida.pacote(projeto.edificios[0], projeto)) or {}
+        assert bool(analise.get("modelo_vi")) is vi

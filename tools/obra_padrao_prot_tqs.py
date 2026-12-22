@@ -124,11 +124,14 @@ def _cobertura(pav) -> None:
         pav.lajes.append(laje_painel(f"L{k}", x0, YS[0], x1, YS[-1], H_COBERTURA, g, q))
 
 
-def obra_protendidas(tipos: int = 5) -> Edificio:
+def obra_protendidas(tipos: int = 5, modelo_vi: bool = False) -> Edificio:
+    """`modelo_vi` (VI.11b2): lajes no pórtico; o V-PRO do TQS só aceita as vigas protendidas nesse modelo estrutural."""
     pavs = empilhar([("Fundação", 1, "Fundação"), *[(g, r, "Tipo") for g, r in grupos_tipo(tipos)],
                      ("Cobertura", 1, "Cobertura")])
     fund, *tipos_pavs, cob = pavs
     e = Edificio(nome(tipos), "Escritórios", pavimentos=pavs)
+    if modelo_vi:
+        e.modelo_estrutural = "VI"
     e.fck = e.fck_protendidos = e.fck_vigas_protendidas = 35.0
     e.fck_pilares = 30.0 if tipos <= 10 else 40.0
     areas = _pilares(e, fund, tipos_pavs[-1], cob, e.fck_pilares, tipos > 10)
@@ -140,8 +143,8 @@ def obra_protendidas(tipos: int = 5) -> Edificio:
     return e
 
 
-def projeto_protendidas(tipos: int = 5) -> Projeto:
-    e = obra_protendidas(tipos)
+def projeto_protendidas(tipos: int = 5, modelo_vi: bool = False) -> Projeto:
+    e = obra_protendidas(tipos, modelo_vi)
     proj = Projeto(obra=Obra("Obra-padrão de protendidas (validação TQS)"), edificios=[e])
     proj.criterios.append(Criterio("analise_acoes_horizontais", 1.0, "edifício", e.id))
     return proj
@@ -153,12 +156,13 @@ def destino_padrao(tipos: int) -> Path:
 
 
 def main(argv: list[str]) -> int:
-    tipos, args = argumentos(argv)
+    modelo_vi = "--modelo-vi" in argv
+    tipos, args = argumentos([a for a in argv if a != "--modelo-vi"])
     destino = Path(args[0]) if args else destino_padrao(tipos)
     destino.parent.mkdir(parents=True, exist_ok=True)
     if destino.exists():
         destino.unlink()
-    print(f"Gravado: {arquivo.salvar(projeto_protendidas(tipos), destino)}")
+    print(f"Gravado: {arquivo.salvar(projeto_protendidas(tipos, modelo_vi), destino)}")
     return 0
 
 

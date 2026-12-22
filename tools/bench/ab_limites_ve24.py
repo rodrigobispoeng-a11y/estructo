@@ -1,7 +1,7 @@
 """VE.24 (22/12/2026): troca de combinação e 1º quadro do visualizador de esforços, A/B em blocos no mesmo processo.
 A = como antes (o VTK mede os limites de todas as camadas a cada combinação); B = VE.24 (limites só pela linha do
 diagrama e pelos eixos); C = B e os pontos à placa como estão, sem o VTK varrer a faixa deles para o deslocamento e a
-escala (experimento: muda o arredondamento de até ~0,1 % dos pixels). Uso e LER=/N= como em medir_troca_quadro.py:
+escala (VE.25: muda o arredondamento de até ~0,1 % dos pixels). Uso e LER=/N= como em medir_troca_quadro.py:
   python tools/bench/ab_limites_ve24.py <raiz> <obra.estr> <pavimento> [<pavimento> ...]"""
 import os
 import pickle

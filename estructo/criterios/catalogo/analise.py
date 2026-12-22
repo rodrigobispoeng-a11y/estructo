@@ -1354,6 +1354,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (D-2124: FOR0006M.GRE do TQS V26 da OBRA-8, linha y = 47,654 no P13 até o nó "
                       "2073 da V333 e RIGID das faces ao apoio dela)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2534 (VI.11b2b, 22/12/2026): a linha da malha exatamente sobre a face do pilar também o atravessa
+    DefinicaoCriterio("grelha_linha_na_face_atravessa_pilar",
+                      "Grelha: a linha da laje que corre exatamente sobre a face do pilar também o atravessa (os dois "
+                      "cantos por barra rígida ao apoio do pilar), como o TQS (1 sim, 0 não)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2534: FOR0003M.GRE do TQS V25, Tipo 1 do EST-OP-PROTENDIDAS-19, linha "
+                      "x = 23,80 na face do P8: RIGID 6527 e 6528 dos cantos ao apoio da V4 no centroide)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-2369 (VI.11c2b, 20/12/2026): a linha que corta o canto do pilar no trecho da face ao eixo da viga apoia nele
     DefinicaoCriterio("grelha_laje_corta_canto_pilar",
                       "Grelha: a linha da laje que, entre a face e o eixo da viga, corta o canto de um pilar apoia nele "
@@ -1753,6 +1761,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_mola_secao_varia_tqs": ("Análise", "Lajes", "Vigas", "Pilares"),
     "grelha_nervura_ate_a_face": ("Análise", "Lajes"),
     "grelha_laje_corta_canto_pilar": ("Análise", "Lajes"),
+    "grelha_linha_na_face_atravessa_pilar": ("Análise", "Lajes"),
     "grelha_laje_alem_do_eixo_ate_pilar": ("Análise", "Lajes"),
     "grelha_trecho_rigido_vigas": ("Análise", "Vigas"),
     "grelha_excentricidade_trechos": ("Análise", "Vigas"),

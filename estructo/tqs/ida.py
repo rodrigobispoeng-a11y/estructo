@@ -1013,7 +1013,10 @@ def _nervura(laje) -> dict[str, Any]:
         return [_cm(ln), _cm(e - (ln + ls) / 2), _cm(ls)]
     x = direcao(f.intereixo_y, f.vazio_inferior_y, f.vazio_superior_y)
     y = direcao(f.intereixo_x, f.vazio_inferior_x, f.vazio_superior_x)
-    vazios = [{"centro": _xy(v.centro), "dx": _cm(v.medida_x) if v.medida_x else x[1],
+    # VI.11e3e: numa direção só (nervuras em x da fôrma) a peça inteira tem o comprimento do bloco; o DN daquela
+    # direção é zero e a fôrma sairia com largura nula
+    dx = _cm(f.comprimento) if f.tipo == "unidirecional" and f.comprimento > 0 else x[1]
+    vazios = [{"centro": _xy(v.centro), "dx": _cm(v.medida_x) if v.medida_x else dx,
                "dy": _cm(v.medida_y) if v.medida_y else y[1]} for v in n.vazios]
     return {"capa": _cm(n.capa), "altura": _cm(f.altura), "angulo": round(float(n.angulo), 6),
             "enchimento": round(n.peso_enchimento / KN_POR_TF, 6), "x": x, "y": y, "forma": f.nome,
@@ -1290,10 +1293,14 @@ def _vazios_fora_dos_pilares(edificio, pav, laje, nervura: dict, avisos: list[st
                 caixas.append((p.nome, min(q[0] for q in c), min(q[1] for q in c),
                                max(q[0] for q in c), max(q[1] for q in c)))
     tol = 1e-6
+    # as medidas do vazio são nos eixos da fôrma: a 90° (ou 270°) a de x fica ao longo de y (VI.11e3e)
+    quarto_de_volta = abs(nervura.get("angulo", 0.0) % 180.0 - 90.0) < TOL_ANG_VIGOTA
     ficam = []
     for v in nervura["vazios"]:
         cx, cy = v["centro"][0] / 100.0, v["centro"][1] / 100.0                 # cm → m
         mx, my = v["dx"] / 200.0, v["dy"] / 200.0                                 # meia medida, cm → m
+        if quarto_de_volta:
+            mx, my = my, mx
         toca = [n for n, x0, y0, x1, y1 in caixas
                 if cx - mx < x1 - tol and cx + mx > x0 + tol and cy - my < y1 - tol and cy + my > y0 + tol]
         viga = None if toca else _viga_sob_o_vazio(pav, cx, cy, mx, my)

@@ -99,7 +99,8 @@ def esquecer(tipos=None) -> None:
 
 def da_estrutura(tipo: str, edificio, conta, *chave):
     """GD.22: `conta()`, que só lê os elementos da estrutura do `edificio`, guardada na `memoria()` aberta (sem ela, conta
-    sempre). `chave`: o que mais muda o resultado. Quem recebe só lê."""
+    sempre). `chave`: o que mais muda o resultado. Quem recebe só lê; elemento ou critério mudado sem `comandos.aplicar`
+    dentro da memória pede `esquecer()`."""
     m = getattr(_MEMO, "estrutura", None)
     if m is None:
         return conta()

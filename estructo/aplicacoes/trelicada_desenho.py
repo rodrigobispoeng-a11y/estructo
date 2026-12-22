@@ -763,10 +763,11 @@ def _tabela_vigotas(o, processadas, mm) -> float:
     return y + 1.5 + TEXTO_MM
 
 
-def tabela_aco_vigotas(processadas: list) -> tuple[list, fe.Resumo]:
+def tabela_aco_vigotas(processadas: list, peso: str = "") -> tuple[list, fe.Resumo]:
     """Blocos da tabela de aço (título «VT1A   (X7)» e as linhas da treliça e da adicional) e o resumo (treliça em m
-    e kgf pelo `massa_trelica`, adicional por aço e bitola; sem perdas, como a prancha 016)."""
-    from estructo.lajes.trelicada import massa_trelica
+    e kgf pelo `massa_trelica`, adicional por aço e bitola; sem perdas, como a prancha 016). `peso`: o catálogo do
+    critério `lajes_trelicas_peso` (vazio = o padrão)."""
+    from estructo.lajes.trelicada import PESO_TQS, massa_trelica
     blocos = []
     comp: dict = {}
     for lp in processadas:
@@ -784,7 +785,7 @@ def tabela_aco_vigotas(processadas: list) -> tuple[list, fe.Resumo]:
             blocos.append((t.nome + (f"   (X{q})" if q > 1 else ""), linhas))
     linhas_r = []
     for (aco, bit), c in comp.items():
-        massa = massa_trelica(aco) if not bit else fe.massa_linear(float(bit))
+        massa = massa_trelica(aco, peso or PESO_TQS) if not bit else fe.massa_linear(float(bit))
         linhas_r.append(fe.LinhaResumo(aco, bit, c, c * massa))
     linhas_r.sort(key=lambda l: (bool(l.bitola), float(l.bitola) if l.bitola else 0.0, l.aco))
     totais: dict = {}
@@ -810,13 +811,13 @@ def documento_tabela_vigotas(pavimento, processadas: list, escala: int = ld.E) -
     return _doc(f"{pavimento.nome} - Tabela de vigotas treliçadas", "tabela", escala, o, processadas)
 
 
-def documento_aco_vigotas(pavimento, processadas: list, escala: int = ld.E) -> dd.DocumentoDesenho:
+def documento_aco_vigotas(pavimento, processadas: list, escala: int = ld.E, peso: str = "") -> dd.DocumentoDesenho:
     """EO.4 (entrega real da OBRA-3, folha 028): a tabela de aço das vigotas («VT302A   (X7)», treliça e adicional)
     com o resumo, que vai na folha da negativa."""
     from estructo.desenho import tabela_aco as ta
     mm = escala / 1000.0
     o: list = []
-    blocos, resumo = tabela_aco_vigotas(processadas)
+    blocos, resumo = tabela_aco_vigotas(processadas, peso)
     _de_tabela(o, ta.desenho(blocos, resumo, (0.0, 0.0), escala), mm)
     return _doc(f"{pavimento.nome} - Aço das vigotas treliçadas", "aco_vigotas", escala, o, processadas)
 
@@ -978,7 +979,7 @@ def processadas_do_tqs(pavimento, dados: dict) -> list:
 
 
 def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, titulos_forma: bool, tela: str,
-                          docs_existentes=(), tipicos=(), tqs: dict | None = None) -> tuple[list, list]:
+                          docs_existentes=(), tipicos=(), tqs: dict | None = None, peso: str = "") -> tuple[list, list]:
     """(positiva, negativa): os documentos das treliçadas do pavimento, na ordem das folhas 027 e 028 da entrega real
     (EO.4): na positiva, a planta de montagem, o projeto de fabricação e a tabela de vigotas; na negativa, o aço das
     vigotas, a relação e a estimativa de blocos e a tela soldada (a planta negativa é a das maciças)."""
@@ -1025,15 +1026,41 @@ def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, t
             # no pé da folha, como a 017 (pedido do Rodrigo, 09/12/2026): as folhas o põem como os detalhes típicos
             # (`gerar_folhas._tipicos_nas_folhas` → `folha.lugar_no_pe`), com o desenho e as cores de antes
             tipico_solto.aplicacao = {**(tipico_solto.aplicacao or {}), NO_PE_DA_FOLHA: True}
-    if tabela_na_positiva:
+    montagem = documento_montagem(edificio, pavimento, processadas, escala, titulos_forma,
+                                  nome_positiva(pavimento, docs_existentes))
+    # a coluna ao lado da planta tem a largura do quadro mais largo empilhado nela (OBRA-1 Cobertura, 22/12/2026: a
+    # tabela de vigotas de 248 mm embaixo da fabricação de 101 mm levava a coluna para uma folha própria)
+    coluna = max([_largura_mm(fab, escala)] + ([_largura_mm(tabela, escala)] if tabela_na_positiva else [])
+                 + ([_largura_mm(tipico, escala)] if tipico is not None else []))
+    abaixo = _fabricacao_abaixo_da_planta(pavimento, tab, escala, montagem, fab, n_tipos, coluna)
+    if abaixo is not None:
+        # Eng. Rodrigo (10/12/2026, OBRA-1): a fabricação e a tabela de vigotas preferencialmente na folha da
+        # positiva, com as linhas e colunas redistribuídas para caberem; a planta larga não deixa a coluna ao lado
+        # dela, então a fabricação vai embaixo, em mais pares de colunas (como a 019 da entrega da OBRA-1, 3 × 7)
+        fab = abaixo
+        if _largura_mm(fab, escala) + ENTRE_QUADROS_MM + _largura_mm(tabela, escala) <= LARGURA_UTIL_MM:
+            ao_lado(fab, tabela, escala)
+            tabela_na_positiva = True
+        else:
+            tabela_na_positiva = False
+        if tipico is not None and tipico_solto is None:
+            tipico_solto, tipico = copy.deepcopy(tipico), None
+            tipico_solto.aplicacao = {**(tipico_solto.aplicacao or {}), NO_PE_DA_FOLHA: True}
+    elif tabela_na_positiva:
         empilhar(fab, tabela, escala)
+    elif _altura_mm(tabela, escala) <= (ALTURA_MAXIMA_COLUNA_MM - _altura_mm(montagem, escala)
+                                        - ENTRE_PLANTA_E_QUADRO_MM) \
+            and _largura_mm(tabela, escala) <= _largura_mm(montagem, escala):
+        # D-1475 (pedido de 10/12/2026: a tabela de vigotas preferencialmente na positiva): sem lugar embaixo da
+        # fabricação, ela vai na positiva, embaixo da planta (no mesmo documento), se couber ali (021 da entrega da OBRA-1)
+        tabela_na_positiva = True
+        empilhar(montagem, tabela, escala, ENTRE_PLANTA_E_QUADRO_MM)
     if tipico is not None:
         empilhar(fab, copy.deepcopy(tipico), escala)
-    pos = [documento_montagem(edificio, pavimento, processadas, escala, titulos_forma,
-                              nome_positiva(pavimento, docs_existentes)), fab]
+    pos = [montagem, fab]
     if tipico_solto is not None:
         pos.append(tipico_solto)
-    aco = documento_aco_vigotas(pavimento, tab, escala)
+    aco = documento_aco_vigotas(pavimento, tab, escala, peso)
     blocos = None
     if tqs and tqs.get("blocos"):
         blocos = documento_blocos(pavimento, processadas, escala, [tuple(b) for b in tqs["blocos"]])
@@ -1048,6 +1075,13 @@ def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, t
             blocos = None
         empilhar(tabela, aco, escala)
         neg = [tabela]
+    if blocos is not None and abaixo is not None:
+        # D-1475: com a planta larga, os blocos ao lado do aço das vigotas, embaixo da planta, se couberem
+        sobra = ALTURA_MAXIMA_COLUNA_MM - _altura_mm(montagem, escala) - ENTRE_PLANTA_E_QUADRO_MM
+        if (_largura_mm(neg[-1], escala) + ENTRE_QUADROS_MM + _largura_mm(blocos, escala) <= LARGURA_UTIL_MM
+                and max(_altura_mm(neg[-1], escala), _altura_mm(blocos, escala)) <= sobra):
+            ao_lado(neg[-1], blocos, escala)
+            blocos = None
     if blocos is not None:
         # embaixo do último quadro da coluna se couber na altura útil; senão numa coluna própria (018: 71 blocos)
         if _altura_mm(neg[-1], escala) + ENTRE_QUADROS_MM + _altura_mm(blocos, escala) <= ALTURA_MAXIMA_COLUNA_MM:
@@ -1058,10 +1092,48 @@ def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, t
         neg.append(documento_tela(pavimento, processadas, tela, escala))
     if tipicos[1] is not None:
         empilhar(neg[-1], tipicos[1], escala)
+    if abaixo is not None and len(neg) > 1:
+        # D-1475: com a planta larga, os quadros da negativa lado a lado embaixo dela, se couberem (a folha de
+        # continuação só com o aço das vigotas e os blocos sobrava, como na 020 da entrega da OBRA-1)
+        sobra = ALTURA_MAXIMA_COLUNA_MM - _altura_mm(montagem, escala) - ENTRE_PLANTA_E_QUADRO_MM
+        largura = sum(_largura_mm(d, escala) for d in neg) + ENTRE_QUADROS_MM * (len(neg) - 1)
+        if largura <= LARGURA_UTIL_MM and max(_altura_mm(d, escala) for d in neg) <= sobra:
+            for d in neg[1:]:
+                ao_lado(neg[0], d, escala)
+            neg = neg[:1]
     return pos, neg
 
 
 ALTURA_MAXIMA_COLUNA_MM = 540.0      # a altura útil da A1 (574 mm de moldura) menos os afastamentos
+# a largura útil da A1 sem a coluna das notas e do carimbo (806 mm de moldura − 180 mm − afastamentos)
+LARGURA_UTIL_MM = 600.0
+ENTRE_PLANTA_E_QUADRO_MM = 20.0      # o espaçamento das vistas nos critérios das pranchas
+
+
+def _largura_mm(doc, escala: int) -> float:
+    from estructo.desenho import folha as fl
+    c = fl.caixa_ocupada(doc)
+    return 0.0 if c is None else (c[2] - c[0]) * 1000.0 / escala
+
+
+def _fabricacao_abaixo_da_planta(pavimento, tab, escala: int, montagem, fab, n_tipos: int,
+                                  largura_coluna: float | None = None):
+    """A fabricação em pares de colunas embaixo da planta (10/12/2026, OBRA-1, D-1475), quando a coluna dela não
+    cabe ao lado da planta na largura útil e, embaixo, cabe ao menos uma linha com os pares na largura útil. None
+    quando a coluna ao lado cabe (fica como estava) ou quando nem embaixo cabe. `largura_coluna`: a da coluna inteira,
+    com os quadros empilhados na fabricação (None: só a fabricação)."""
+    larg_planta, alt_planta = _largura_mm(montagem, escala), _altura_mm(montagem, escala)
+    if larg_planta + ENTRE_PLANTA_E_QUADRO_MM + (largura_coluna or _largura_mm(fab, escala)) <= LARGURA_UTIL_MM:
+        return None
+    sobra = ALTURA_MAXIMA_COLUNA_MM - alt_planta - ENTRE_PLANTA_E_QUADRO_MM - FAB_TITULO
+    linhas = int(sobra // FAB_LINHA)
+    if linhas < 1:
+        return None
+    pares = math.ceil(n_tipos / linhas)
+    if pares * (FAB_ROTULO + FAB_DESENHO) > LARGURA_UTIL_MM:
+        return None
+    linhas = math.ceil(n_tipos / pares)          # colunas equilibradas
+    return documento_fabricacao(pavimento, tab, escala, linhas=linhas)
 
 
 def _altura_mm(doc, escala: int) -> float:

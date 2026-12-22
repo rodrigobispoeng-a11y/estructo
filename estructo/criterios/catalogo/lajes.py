@@ -122,6 +122,19 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
                       "faixas FAP do TQS nas maciças da EST-OP-LAJES, com %M1 = 80 % (D-2464; Eng. Rodrigo 22/12/2026); "
                       "NBR 6118:2023 17.3.5.2.1", _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
+    # VI.11e3d4 (22/12/2026, D-2466): LAJEPLAN «(1) se calculo c/Wood-Armer» = 1 no TQS do escritório
+    DefinicaoCriterio("lajes_wood_armer_tqs",
+                      "Lajes: momento de torção da grelha somado ao fletor nas maciças (Wood–Armer), como o TQS (sim: "
+                      "m + |mxy| embaixo e em cima; não: só a flexão das barras)",
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "Wood (1968) e Armer (1968); momentos do FOR####M.WOD do TQS na EST-OP-LAJES (D-2466)", _TODOS,
+                      ("dimensionamento de lajes",), tipo="sim/não"),
+    DefinicaoCriterio("lajes_momento_largura_secao_tqs",
+                      "Lajes: momento por metro das maciças dividido pela largura da seção da barra da grelha, como o TQS "
+                      "(não: pela largura tributária)",
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "faixas FAN do TQS sobre o P6 da EST-OP-LAJES (D-2467); D-2337", _TODOS,
+                      ("dimensionamento de lajes",), tipo="sim/não"),
     DefinicaoCriterio("lajes_positivo_espacamento_franca",
                       "Lajes: positivo com espaçamento de 16 a 20 cm (procedimento França 9503)",
                       "Lajes: dimensionamento", False, 0.0, 0.0, "adimensional",
@@ -175,13 +188,21 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes treliçadas: catálogo de treliças (designação TR hh s d i)", "Lajes: dimensionamento",
                       ("TR08644", "TR08645", "TR12645", "TR12646", "TR16745", "TR16746", "TR20745", "TR20756",
                        "TR25856", "TR25858", "TR30856", "TR30858", "TR08634", "TR08635", "TR16645", "TR16646",
-                       "TR25756"), 0.0, 0.0, "adimensional",
+                       "TR25756", "TR06644", "TR08646", "TR08844", "TR10644", "TR10646", "TR16747", "TR16856",
+                       "TR20746", "TR30857"), 0.0, 0.0, "adimensional",
                       "NBR 14862, designação das treliças (D-445); catálogo Belgo + ARMTRE.DAT do TQS do escritório "
-                      "(D-1441)", ("escritório", "edifício"),
+                      "(D-1441) e da instalação V25 (CT.1; a TR25855 fica só como opção, D-2540)",
+                      ("escritório", "edifício"),
                       ("dimensionamento de lajes",), tipo="lista",
-                      opcoes=("TR08634", "TR08635", "TR08644", "TR08645", "TR12645", "TR12646", "TR16645", "TR16646",
-                              "TR16745", "TR16746", "TR20745", "TR20756", "TR25756", "TR25856", "TR25858", "TR30856",
-                              "TR30858")),
+                      opcoes=("TR06644", "TR08634", "TR08635", "TR08644", "TR08645", "TR08646", "TR08844", "TR10644",
+                              "TR10646", "TR12645", "TR12646", "TR16645", "TR16646", "TR16745", "TR16746", "TR16747",
+                              "TR16856", "TR20745", "TR20746", "TR20756", "TR25756", "TR25855", "TR25856", "TR25858",
+                              "TR30856", "TR30857", "TR30858")),
+    DefinicaoCriterio("lajes_trelicas_peso", "Lajes treliçadas: peso das treliças na tabela de aço",
+                      "Lajes: detalhamento", "Catálogo de treliças", 0.0, 0.0, "adimensional",
+                      "kg/m do ARMTRE.DAT do TQS (CT.1, pedido do Eng. Rodrigo de 22/12/2026) ou do manual Belgo (D-449)",
+                      ("escritório", "edifício"), ("detalhamento de armaduras",), tipo="escolha",
+                      opcoes=("Catálogo de treliças", "Manual Belgo")),
     DefinicaoCriterio("lajes_trelicada_bitolas_adicional",
                       "Lajes treliçadas: bitolas da armadura adicional da vigota (mm)", "Lajes: dimensionamento",
                       (5.0, 6.3, 8.0, 10.0, 12.5, 16.0, 20.0), 0.0, 0.0, "adimensional",
@@ -809,6 +830,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "lajes_altura_util_camadas_tqs": ("Lajes",),                                    # D-2463
     "lajes_faixa_unica_media_tqs": ("Lajes",),                                      # D-2463
     "lajes_faixas_media_md_min_tqs": ("Lajes",),                                    # D-2464
+    "lajes_wood_armer_tqs": ("Lajes",),                                             # D-2466
+    "lajes_momento_largura_secao_tqs": ("Lajes",),                                  # D-2467
     "lajes_minima_md_min_tqs": ("Lajes",),                                          # D-2463
     **{k: ("Lajes", "Modelagem") for k in ("lajes_enchimento_afastamento_borda_nervurada",
                                            "lajes_enchimento_afastamento_borda_trelicada",
@@ -851,6 +874,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_espacamentos", "lajes_negativo_bitola_minima", "lajes_phi5_espacamento_minimo",
                                "lajes_macica_negativo_dobra_no_vao", "lajes_titulos_forma", "lajes_textos_otimizados_no_global", "lajes_faixas_pm1", "lajes_faixas_pm2", "lajes_faixas_demais",
                                "lajes_faixas_economia_minima", "lajes_faixas_largura_minima", "lajes_trelicas",
+                               "lajes_trelicas_peso",
                                "lajes_trelicada_bitolas_adicional", "lajes_trelicada_tela",
                                "lajes_trelicada_detalhe_tela_folha", "lajes_trelicada_parede_sobre_laje",
                                "lajes_trelicada_cobrimento_vigota", "lajes_trelicada_apoio_vigota",

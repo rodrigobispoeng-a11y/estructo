@@ -15,6 +15,7 @@ os.environ["ESTRUCTO_TEMPLATE_ESCRITORIO"] = ""
 os.environ["ESTRUCTO_TARJA_NAO_LIBERADO"] = ""     # a tarja «não liberado» (logotipo), também particular
 os.environ["ESTRUCTO_LOCALIZACAO_ESCRITORIO"] = ""  # o link do QR da localização do escritório, particular
 os.environ["ESTRUCTO_CELULAR_QR"] = ""                # a imagem do celular do bloco do Viewer, particular
+os.environ["ESTRUCTO_CATALOGOS_TQS"] = ""             # a cópia dos catálogos do TQS (CT.1), também particular
 # MS.5d (12/12/2026): a janela confere o projeto inteiro depois do comando («como o TQS»); os testes da janela escritos
 # antes contam com a recusa e a lista de ocorrências no próprio comando (test_conferencia_adiada_ms5d liga o modo novo)
 os.environ["ESTRUCTO_CONFERIR_NO_COMANDO"] = "1"
@@ -67,9 +68,11 @@ def tema_do_aplicativo(qapp):
 # D-2463 (VI.11e3c, Eng. Rodrigo 22/12/2026): os padrões das lajes maciças passaram às faixas do TQS (d por direção,
 # mínima pelo Md,mín, faixa única com M̄ e %M1 = 85 %). Os testes de antes, com oráculos à mão escritos com a Tabela 19.1,
 # d da principal embaixo, Mmáx na zona e %M1 = 80 % (D-1396), rodam com o padrão de antes, sem mudar o oráculo; o
-# comportamento novo tem o próprio teste (test_lajes_faixas_tqs_d2463, fixture `lajes_padrao_tqs_d2463`)
+# comportamento novo tem o próprio teste (test_lajes_faixas_tqs_d2463, fixture `lajes_padrao_tqs_d2463`). O mesmo vale para
+# a torção de Wood–Armer (D-2466) e o b da seção da barra (D-2467): test_lajes_wood_armer_d2466
 PADRAO_LAJES_ANTES_D2463 = {"lajes_altura_util_camadas_tqs": False, "lajes_minima_md_min_tqs": False,
                             "lajes_faixa_unica_media_tqs": False, "lajes_faixas_media_md_min_tqs": False,
+                            "lajes_wood_armer_tqs": False, "lajes_momento_largura_secao_tqs": False,
                             "lajes_faixas_pm1": 0.80}
 
 
@@ -373,6 +376,16 @@ def pilares_materiais_classe_antes_d2431():
     antes de `pilares_materiais_kgf_tqs` («não»), sem mudar o oráculo; a conversão tem o próprio teste
     (test_pilares_materiais_kgf_tqs_d2431)."""
     mp = _padrao_antigo("pilares_materiais_kgf_tqs", False)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def pilares_le_piso_a_piso_antes_d2449():
+    """VI.11d2n (D-2449, 22/12/2026): os testes escritos com ℓe = altura do lance como mínimo (λ = 3,00·√12/h) rodam com
+    o padrão de antes de `pilares_le_entre_eixos` («não»), sem mudar o oráculo; a regra nova tem o próprio teste
+    (test_pilares_le_entre_eixos_d2449)."""
+    mp = _padrao_antigo("pilares_le_entre_eixos", False)
     yield
     mp.undo()
 

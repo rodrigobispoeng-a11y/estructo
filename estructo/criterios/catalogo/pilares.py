@@ -135,13 +135,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("escritório", "edifício"), ("dimensionamento de pilares",), tipo="escolha",
                       opcoes=("Método geral", "Curvatura aproximada (λ ≤ 90)")),
     # PG.19 (29/11/2026, opção do estudo rápido): a envoltória mínima de 1ª ordem (11.3.3.4.3) do pilar retangular
-    # verificada nos 8 vértices do octógono circunscrito à elipse, em vez de 24 pontos sobre ela (D-982)
+    # verificada nos 8 vértices do octógono circunscrito à elipse, em vez de 24 pontos sobre ela (D-982). D-2448
+    # (22/12/2026): o padrão são os 8 pontos SOBRE a elipse, a cada 45°, como o TQS Pilar (PARTEPL.LST)
     DefinicaoCriterio("pilares_envoltoria_minima_pontos",
                       "Pilares retangulares: pontos da envoltória mínima", "Pilares: armadura longitudinal",
-                      "Octógono circunscrito (8 pontos)", 0.0, 0.0, "adimensional",
-                      "11.3.3.4.3; octógono circunscrito (8 pontos, mais rápido, a favor da segurança): D-982",
+                      "Elipse com 8 pontos", 0.0, 0.0, "adimensional",
+                      "11.3.3.4.3; 8 pontos sobre a elipse, a cada 45°: D-2448; octógono circunscrito (8 pontos, momentos "
+                      "até 8,2 % maiores, a favor da segurança): D-982",
                       ("escritório", "edifício"), ("dimensionamento de pilares",), tipo="escolha",
-                      opcoes=("Elipse com 24 pontos", "Octógono circunscrito (8 pontos)")),
+                      opcoes=("Elipse com 24 pontos", "Elipse com 8 pontos", "Octógono circunscrito (8 pontos)")),
     DefinicaoCriterio("pilares_selecao_bitolas_lances",
                       "Pilares: seleção das bitolas entre lances",
                       "Pilares: armadura longitudinal", "Por lance", 0.0, 0.0, "adimensional",
@@ -275,6 +277,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: ℓe por direção pelo eixo da viga (a laje só trava a direção sem viga)",
                       "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional",
                       "15.6 (ℓ entre os eixos dos elementos que vinculam o pilar); INICIA.LST do TQS (D-2432)", _TODOS,
+                      ("dimensionamento de pilares",), tipo="sim/não"),
+    # VI.11d2n (22/12/2026, D-2449): o ℓ por direção é a distância entre os eixos mesmo quando é menor que o lance (1º
+    # lance: da fundação ao eixo da viga de cima); não = nunca menor que o piso a piso (D-1841)
+    DefinicaoCriterio("pilares_le_entre_eixos",
+                      "Pilares: ℓe entre os eixos dos travamentos, mesmo menor que o lance (não: no mínimo o piso a piso)",
+                      "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional",
+                      "15.6 (ℓ entre os eixos dos elementos que vinculam o pilar); INICIA.LST do TQS (D-2449)", _TODOS,
                       ("dimensionamento de pilares",), tipo="sim/não"),
     # VI.11c2x (21/12/2026, D-2433): um Nd por combinação no lance inteiro, o da base (o TQS Pilar: «FICt» do PARTEPL =
     # FZ da base × γf no topo, no meio e na base); não = o N de cada seção (topo com o do topo)
@@ -454,6 +463,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "pilares_unir_lances_sem_travamento": ("Pilares",),
     "pilares_le_por_direcao": ("Pilares",),
     "pilares_le_viga_antes_da_laje": ("Pilares",),                                   # D-2432
+    "pilares_le_entre_eixos": ("Pilares",),                                          # D-2449
     "pilares_n_da_base_no_lance": ("Pilares",),                                      # D-2433
     "pilares_coeficiente_fluencia": ("Pilares",),
     "pilares_le_direcao_esbelta": ("Pilares",),

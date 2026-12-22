@@ -47,8 +47,12 @@ def _faixas_txt(faixas, eixo: str) -> str:
 
 
 def _pico_txt(f, fmt: _Fmt, eixo: str) -> str:
-    return (f"pico na faixa {eixo} = {_n(f.coord)} m: m = M/b = {fmt.m(f.m_barra, False)} / {_n(f.largura)} m = "
-            f"{fmt.m(abs(f.m_barra) / f.largura)} (barra {f.barra_id}, ponto ({_n(f.ponto[0])}; {_n(f.ponto[1])}) m, "
+    if f.torcao:                                      # D-2466: Wood–Armer
+        return (f"pico na faixa {eixo} = {_n(f.coord)} m: m* = (|M| + |Mxy|)/b, com M = {fmt.m(f.m_barra, False)} e "
+                f"Mxy = {fmt.m(f.torcao, False)} (torção da grelha, Wood–Armer), b = {_n(f.base or f.largura)} m: {fmt.m(f.m)} "
+                f"(barra {f.barra_id}, ponto ({_n(f.ponto[0])}; {_n(f.ponto[1])}) m, {f.combinacao})")
+    return (f"pico na faixa {eixo} = {_n(f.coord)} m: m = M/b = {fmt.m(f.m_barra, False)} / {_n(f.base or f.largura)} m = "
+            f"{fmt.m(abs(f.m_barra) / (f.base or f.largura))} (barra {f.barra_id}, ponto ({_n(f.ponto[0])}; {_n(f.ponto[1])}) m, "
             f"{f.combinacao})")
 
 

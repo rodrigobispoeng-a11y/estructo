@@ -90,6 +90,7 @@ def _vi(no_central: bool):
     proj, ed, cob = _caso(True)
     ed.modelo_estrutural = "VI"
     proj.criterios.append(Criterio("portico_vi_no_central_da_viga", 1.0 if no_central else 0.0, "edifício", ed.id))
+    proj.criterios.append(Criterio("portico_vi_p1_central_pela_face", 0.0, "edifício", ed.id))   # a direção: D-2561
     pav, oc, nv = next(k for k in grelha.grelhas_da_transferencia(ed) if k[0] == cob.id)
     g = grelha.gerar(proj, ed, pav, oc, nv)
     s = portico.gerar(proj, ed)
@@ -154,3 +155,58 @@ def test_modelo_vi_no_central_da_viga_como_o_superelemento_do_tqs():
 def test_criterio_no_central_no_catalogo_ligado_por_padrao():
     d = cr.POR_CHAVE["portico_vi_no_central_da_viga"]
     assert d.padrao == 1.0 and (d.minimo, d.maximo) == (0.0, 1.0)
+
+
+def _corda_curta(liga: bool):
+    from estructo.analitico import grelha, modelo_vi, portico
+
+    proj, ed, cob = _caso(True)
+    ed.modelo_estrutural = "VI"
+    proj.criterios.append(Criterio("portico_vi_corda_curta_no_central", 1.0 if liga else 0.0, "edifício", ed.id))
+    pav, oc, nv = next(k for k in grelha.grelhas_da_transferencia(ed) if k[0] == cob.id)
+    g = grelha.gerar(proj, ed, pav, oc, nv)
+    vi = modelo_vi.incorporar_lajes(proj, ed, portico.gerar(proj, ed), grelhas=[(pav, oc, nv, g)], mapas={})
+    central = next(b for b in vi.barras if any(o.motivo == "vi_viga_p1_central" for o in b.origem))
+    return vi, central.no_i, central.no_j          # pilar (3280 do TQS) e nó central da V5 (1503)
+
+
+def _ligados(vi, x, y):
+    """Nós ligados por elo rígido ao nó de laje em (x; y)."""
+    no = {n.id: n for n in vi.nos}
+    face = next(k for k, n in no.items() if abs(n.x - x) < 1e-4 and abs(n.y - y) < 1e-4)
+    return {b.no_j if b.no_i == face else b.no_i for b in vi.barras if b.tipo == "elo_rigido" and face in (b.no_i, b.no_j)}
+
+
+def test_corda_curta_vai_ao_no_central_da_viga_d2561():
+    """D-2561 (FOR0006MSE.GRE da Cobertura do EST-OP-TRANS-5, TQS V26): a linha x = 12,25 corta o P8 por uma corda de
+    13,6 cm e as duas faces vão por RIGID ao nó da V5 (2990 e 2991); a x = 11,90, corda de 42 cm, tem a P1 própria em
+    cada face até o nó do pilar (5746 e 5750).
+
+    À mão, no caso (centro (2,90; 3,00), 30 × 60 a 45°): na linha x = 3,15 (dx = 0,25) as faces ficam em
+    dy = 0,15·√2 − 0,25 = −0,0379 e dy = 0,25 − 0,30·√2 = −0,1743: corda 0,1364, metade 0,0682 < 0,09 = 0,75 × 0,12, o
+    trecho da G11 (laje de 12 cm); na linha x = 2,80 (dx = −0,10), dy = −0,1121 e 0,3121: corda 0,4243, cabem os dois."""
+    vi, pilar, central = _corda_curta(True)
+    y_baixo = 3.0 + 0.25 - 0.30 * math.sqrt(2.0)
+    assert _ligados(vi, X, y_baixo) == {central}
+    assert _ligados(vi, X, Y_FACE) == {central}
+    p1 = [b for b in vi.barras if any(o.motivo == "vi_laje_pilar_p1" for o in b.origem)]
+    assert len(p1) == 2 and all(pilar in (b.no_i, b.no_j) for b in p1)       # só as da x = 2,80, ao nó do pilar
+
+
+def test_sem_o_criterio_a_corda_curta_fica_com_a_p1_ate_o_pilar():
+    vi, pilar, central = _corda_curta(False)
+    p1 = [b for b in vi.barras if any(o.motivo == "vi_laje_pilar_p1" for o in b.origem)]
+    assert len(p1) == 3 and all(pilar in (b.no_i, b.no_j) for b in p1)
+    assert central not in _ligados(vi, X, 3.0 + 0.25 - 0.30 * math.sqrt(2.0))
+
+
+def test_p1_do_no_central_perpendicular_ao_rigid_da_face_d2561():
+    """D-2561 (FOR0006MSE.GRE): a ligação 5728 da V5 sai do 1503 com o vetor (0,015; 0,099), perpendicular ao RIGID 2991, que
+    vai a (12,25; 5,962), e não à V5 (seria (0; 0,100)). À mão, com o RIGID (0,25; −0,03787), de comprimento 0,25285:
+    0,10·(0,03787; 0,25)/0,25285 = (0,01498; 0,09887)."""
+    vi, _pilar_no, central = _corda_curta(True)
+    p1 = next(b for b in vi.barras if any(o.motivo == "vi_viga_p1_central" for o in b.origem))
+    v = next(o for o in vi.offsets if o.id == p1.offset_j).vetor
+    s = math.copysign(1.0, v[1])
+    assert (s * v[0], s * v[1]) == (pytest.approx(0.01498, abs=2e-5), pytest.approx(0.09887, abs=2e-5))
+    assert central == p1.no_j

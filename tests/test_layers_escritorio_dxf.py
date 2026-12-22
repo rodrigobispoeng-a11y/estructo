@@ -250,3 +250,28 @@ def test_tipos_de_linha_do_modelo_no_arquivo_entregue():
     assert [round(t.value, 6) for t in tags if t.code in (40, 49)] == [2.0, 0.5, -0.4, 0.1, -0.4, 0.1, -0.5]
     tags = dxf.linetypes.get("ESTILO_TQS_0001").pattern_tags.tags
     assert [round(t.value, 6) for t in tags if t.code in (40, 49)] == [1.0, 0.7, -0.3]
+
+
+def test_a_tabela_do_modelo_so_durante_a_gravacao_em23(tmp_path):
+    """EM.23: o arquivo sai com a tabela do modelo, como lido de novo e regravado (a rota de antes), e o documento em
+    memória volta às mesmas layers e tipos de linha, que o PDF lê depois."""
+    dxf = ezdxf.new("R2018", setup=True)
+    dxf.layers.get("0").dxf.color = 5
+    for nome, cor in (("FERRO", 1), ("MINHA", 33), ("SEM-USO", 2)):
+        dxf.layers.add(nome, color=cor, linetype="DASHED")
+        if nome != "SEM-USO":
+            dxf.modelspace().add_line((0, 0), (1, 1), dxfattribs={"layer": nome})
+    retrato = lambda d: [[(e.dxf.name, e.dxf.handle, e.dxfattribs().get("color"), id(e)) for e in t]     # noqa: E731
+                         for t in (d.layers, d.linetypes)]
+    dxf.saveas(tmp_path / "antes.dxf")
+    antes, no_banco = retrato(dxf), len(dxf.entitydb)
+    with le.tabela_do_modelo(dxf, "armaduras"):
+        dxf.saveas(tmp_path / "novo.dxf")
+    assert retrato(dxf) == antes and len(dxf.entitydb) == no_banco
+    assert not dxf.audit().has_errors
+    relido = ezdxf.readfile(tmp_path / "antes.dxf")
+    le.aplicar_tabela(relido, "armaduras")
+    novo = ezdxf.readfile(tmp_path / "novo.dxf")
+    assert _tabela(novo) == _tabela(relido)
+    assert {n.dxf.name for n in novo.linetypes} == {n.dxf.name for n in relido.linetypes}
+    assert "MINHA" in novo.layers and not novo.audit().has_errors

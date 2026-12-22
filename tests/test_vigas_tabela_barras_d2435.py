@@ -94,4 +94,4 @@ def test_criterios_padrao():
     from estructo.criterios.catalogo.vigas import CRITERIOS
     por_chave = {c.chave: c for c in CRITERIOS}
     assert por_chave["vigas_d_tabela_barras_tqs"].padrao is True
-    assert por_chave["vigas_d_tolerancia_barras"].padrao == pytest.approx(0.03)        # D-2490 (era 2,5 %)
+    assert por_chave["vigas_d_tolerancia_barras"].padrao == pytest.approx(0.032)       # D-2491 (era 2,5 %; 3 % na D-2490)

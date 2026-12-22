@@ -104,4 +104,4 @@ def test_criterios_padrao():
     por_chave = {c.chave: c for c in CRITERIOS}
     assert por_chave["vigas_d_escolha_direta"].padrao is True
     assert por_chave["vigas_d_bitola_unica_apoio"].padrao is True
-    assert por_chave["vigas_d_tolerancia_barras"].padrao == pytest.approx(0.03)
+    assert por_chave["vigas_d_tolerancia_barras"].padrao == pytest.approx(0.032)              # D-2491

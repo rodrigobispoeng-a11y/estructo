@@ -122,6 +122,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "negativos da obra-padrão e da geometria especial (c = 3, ø5: 4,6 cm) e na obra com c = 2 cm "
                       "(3,60 com ø5, 3,63 com ø6,3, 3,80 com ø8) (D-2437)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",)),
+    # VI.11c3h (22/12/2026, D-2495): o mesmo d′ mínimo no positivo
+    DefinicaoCriterio("vigas_d_cg_minimo_positivo", "Vigas do edifício: d′ mínimo também no cálculo do momento positivo "
+                      "(sim, como o CAD/Vigas do TQS; não, o d′ do arranjo)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "RELDTFPS do TQS V26 (M, As e x de cada vão): d′ = máx(CG; 4,6 cm) em 46 de 46 vãos fora da "
+                      "armadura mínima da obra-padrão e da geometria especial (D-2495)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # VI.11c3d (22/12/2026, D-2490): no negativo, as barras pela primeira linha da tabela do TQS que cobre a As
     # calculada com o CG dela mesma (sem o laço do d′ da D-2311)
     DefinicaoCriterio("vigas_d_escolha_direta", "Vigas do edifício: barras do negativo pela primeira linha da tabela "
@@ -424,14 +431,24 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Vigas: dimensionamento", 13, 0, 50, "adimensional",
                       "13 pontos por vão = leitura do CAD/Vigas do TQS V26 (RELGER × VGESFS da obra-padrão, D-2306)",
                       ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras")),
+    # VI.11c3i (22/12/2026, D-2496): leituras do cortante até o eixo do pilar interno, como o RELDTVeT do TQS
+    DefinicaoCriterio("vigas_cortante_eixo_apoio_tqs",
+                      "Vigas do edifício: cortante lido até o eixo do pilar interno, com 1,5 % a mais nele, quando o eixo "
+                      "efetivo do apoio não coincide com o do pilar (sim, como o CAD/Vigas do TQS; não, só entre os eixos "
+                      "efetivos)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "RELDTVeT × VGESFS do TQS da obra-padrão e da geometria especial: 234 de 246 envoltórias de 13 "
+                      "pontos refeitas a 0,01 tf (D-2496)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
     # VI.11c3e (22/12/2026, D-2492): Md positivo do vão lido nos 13 pontos, como o «M.[+] Max» do RELGER do TQS
     DefinicaoCriterio("vigas_positivo_pontos_leitura",
                       "Vigas: flexão: pontos por vão, entre os eixos dos apoios, em que se lê o maior Md positivo (0 usa "
                       "o pico da envoltória, do lado da segurança)",
-                      "Vigas: dimensionamento", 0, 0, 50, "adimensional",
-                      "«M.[+] Max» do RELGER do TQS V26 com a «Abcis.» sempre num dos 13 pontos da VGESFS (Piso 2 V5 "
-                      "vão 5 da obra-padrão: pico de 24,4 kN·m entre os pontos, TQS 23,7); com 13, a obra-padrão "
-                      "perde 2 linhas de aço a 1 % (Piso 2 V2, V8), por isso desligado (0) (D-2492)",
+                      "Vigas: dimensionamento", 13, 0, 50, "adimensional",
+                      "13 pontos = leitura do CAD/Vigas do TQS V26: «M.[+] Max» do RELGER com a «Abcis.» sempre num dos "
+                      "13 pontos da VGESFS (Piso 2 V5 vão 5 da obra-padrão: pico de 24,4 kN·m entre os pontos, TQS "
+                      "23,7) (D-2492; ligado com o d′ mínimo do positivo, D-2495)",
                       ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras")),
     # VI.11c3b (22/12/2026, D-2438): TSd pela poligonal dos 13 pontos entre os eixos efetivos, como o CAD/Vigas do TQS
     DefinicaoCriterio("vigas_torcao_leitura_tqs",
@@ -696,6 +713,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_d_tolerancia_barras": ("Vigas",),
     "vigas_d_bitola_unica_apoio": ("Vigas",),
     "vigas_d_cg_minimo": ("Vigas",),
+    "vigas_d_cg_minimo_positivo": ("Vigas",),
     "vigas_d_escolha_direta": ("Vigas",),
     "vigas_positivo_pontos_leitura": ("Vigas",),
     "vigas_d_comprimida_fixa": ("Vigas",),
@@ -706,6 +724,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_mesa_extremo_a_eixo_efetivo": ("Vigas",),
     "vigas_d_estribo_s_minimo": ("Vigas",),
     "vigas_cortante_vao_efetivo": ("Vigas",),
+    "vigas_cortante_eixo_apoio_tqs": ("Vigas",),
     "vigas_negativo_por_lado": ("Vigas",),
     "vigas_negativo_ponto_l12": ("Vigas",),
     "vigas_negativo_desprezivel_apoio_viga": ("Vigas",),

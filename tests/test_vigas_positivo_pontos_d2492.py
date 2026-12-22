@@ -49,4 +49,4 @@ def test_sem_o_criterio_o_pico():
 def test_criterio_padrao():
     from estructo.criterios.catalogo.vigas import CRITERIOS
     por_chave = {c.chave: c for c in CRITERIOS}
-    assert por_chave["vigas_positivo_pontos_leitura"].padrao == 0          # desligado: piora a obra-padrão
+    assert por_chave["vigas_positivo_pontos_leitura"].padrao == 13         # ligado com o d′ mínimo do positivo (D-2495)

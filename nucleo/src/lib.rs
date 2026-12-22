@@ -640,6 +640,7 @@ fn estructo_nucleo(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(hachuras::hachuras, m)?)?;
     m.add_function(wrap_pyfunction!(hachuras::pontos_diagrama, m)?)?;
     m.add_function(wrap_pyfunction!(hachuras::extremos_barras, m)?)?;
+    m.add_function(wrap_pyfunction!(hachuras::limites_pontos, m)?)?;
     m.add_function(wrap_pyfunction!(encontros::recortar_edicao, m)?)?;
     m.add_function(wrap_pyfunction!(encontros::soma_python, m)?)?;
     m.add_function(wrap_pyfunction!(encontros::arredondar_python, m)?)?;

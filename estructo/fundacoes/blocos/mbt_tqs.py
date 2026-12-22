@@ -35,9 +35,14 @@ TOL_CENTRO = 1e-3             # m, pilar no centroide das estacas
 
 def aplica(bloco: Bloco) -> bool:
     """MBT do TQS: um pilar, centrado no centroide das estacas, 2 a 6 estacas verticais em grade completa."""
+    return grade_com_pilar_centrado(bloco, ESTACAS_MBT)
+
+
+def grade_com_pilar_centrado(bloco: Bloco, limites: tuple[int, int]) -> bool:
+    """Um pilar no centroide das estacas, verticais, em grade completa e com o número dentro de `limites` (D-2444)."""
     from estructo.fundacoes.blocos.armacao import em_grade
     n = len(bloco.estacas)
-    if len(bloco.pilares) != 1 or not ESTACAS_MBT[0] <= n <= ESTACAS_MBT[1] or not em_grade(bloco):
+    if len(bloco.pilares) != 1 or not limites[0] <= n <= limites[1] or not em_grade(bloco):
         return False
     if any(abs(e.inclinacao) > 1e-9 for e in bloco.estacas):
         return False

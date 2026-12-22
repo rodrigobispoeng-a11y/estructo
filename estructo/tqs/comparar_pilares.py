@@ -19,7 +19,8 @@ Equivalência das grandezas (o que se compara com o quê):
   item 8 (piso físico = 1 % do maior |M| do edifício no TQS). O sinal não entra (valores absolutos). Pilar girado fora
   de 0°/90° pode trocar a distribuição entre os eixos: a diferença aparece e deve ser lida com o ângulo.
 - Dimensionamento (TQS-Pilar `SELEC.LST` e `LISPIL.LST`): armadura adotada (número de barras e bitola) e estribo
-  (bitola e espaçamento), item 15 (discretos: iguais ou divergência); As adotada, ASnec do TQS, λ e o esforço de
+  (bitola e espaçamento), item 15 (discretos: iguais ou divergência; informativos quando o aço necessário do lance bate,
+  D-2445); As adotada, ASnec do TQS, λ e o esforço de
   cálculo que selecionou a armadura no TQS (nota A da LISPIL: o primeiro que pediu aquela armadura, não o maior),
   informativos.
 
@@ -28,7 +29,7 @@ Unidades internas (ADR-0001): kN, kN·m, m; As em cm². tf → kN pelo fator do 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.tqs import normalizar_nome
 from estructo.tqs import resultados_pilares as rp
@@ -364,6 +365,26 @@ def _esforcos_de_calculo(lin, k, li, e, fator_tf_kn: float) -> None:
             "", f"{e.le_m[0]:.2f} / {e.le_m[1]:.2f}".replace(".", ","))
 
 
+ESCOLHA_INFORMATIVA = "informativo: escolha do detalhamento, com o aço necessário igual (D-2445)"
+
+
+def _escolha_de_barras_informativa(linhas: list[Linha], inicio: int, s: rp.LanceSelec | None,
+                                   e: LanceEstructo | None) -> None:
+    """D-2445 (Eng. Rodrigo, 22/12/2026, cartão «Não, só informar»): com o aço necessário do lance dentro da tolerância,
+    as barras diferentes das do TQS são escolha do detalhamento e ficam informativas; o estribo também, se só acompanha
+    a bitola longitudinal. Continuam fora: barras com o aço necessário fora ou sem par, e estribo diferente com a mesma
+    bitola longitudinal (aí a regra do estribo é que é outra). `linhas[inicio:]` são as do lance."""
+    do_lance = range(inicio, len(linhas))
+    nec = [linhas[i].situacao for i in do_lance if linhas[i].grupo == "Aço necessário" and linhas[i].situacao != INFO]
+    if s is None or e is None or not nec or any(x != OK for x in nec):
+        return
+    outra_bitola = abs((s.bitola_mm or 0.0) - (e.bitola_mm or 0.0)) > 1e-6
+    for i in do_lance:
+        x = linhas[i]
+        if x.situacao == FORA and (x.grandeza == "Armadura longitudinal" or (x.grandeza == "Estribo" and outra_bitola)):
+            linhas[i] = replace(x, situacao=INFO, criterio=ESCOLHA_INFORMATIVA)
+
+
 def comparar_pilar(nome: str, selec: list[rp.LanceSelec], lispil: list[rp.LanceLispil], carpil: list[rp.PisoCarpil],
                    est: list[LanceEstructo] | None, n_max_grupo: float, fator_tf_kn: float = KN_POR_TF,
                    versao_estructo: str = "", m_max_grupo: float = 0.0,
@@ -460,6 +481,7 @@ def comparar_pilar(nome: str, selec: list[rp.LanceSelec], lispil: list[rp.LanceL
                     .replace(".", ",", 1) + (f"; folga do TQS caso 1 × soma {folga:.2f} (D-2353)".replace(".", ",")
                                              if folga else ""), folga=folga, arred_=arred_m)
         # dimensionamento
+        i_dim = len(comp.linhas)
         arm_t, arm_e = _armadura_tqs(s), (e.armadura if e is not None else "")
         if arm_t or arm_e:
             sit = INFO
@@ -519,6 +541,7 @@ def comparar_pilar(nome: str, selec: list[rp.LanceSelec], lispil: list[rp.LanceL
             sit = OK if est_t and est_e and est_t == est_e else (FORA if est_t and est_e else INFO)
             lin(k, "Dimensionamento", "Estribo", "", None, None, sit, "item 15 (igual)" if sit != INFO else "",
                 est_t, est_e)
+        _escolha_de_barras_informativa(comp.linhas, i_dim, s, e)
         if li is not None and li.lambda_ is not None:
             lin(k, "Dimensionamento", "λ (TQS)", "", li.lambda_, None, INFO,
                 f"λ1 = {_txt(li.lambda_lim)}" if li.lambda_lim is not None else "")

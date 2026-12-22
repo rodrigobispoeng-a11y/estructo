@@ -45,6 +45,20 @@ def test_bidirecional_e_criterio_desligado_seguem_em_t():
     assert _viga_no_portico(UNI, portico_mesa_nervurada_uni_retangular=0.0).iy > 1.2 * I_ALMA
 
 
+@pytest.mark.parametrize("rebaixo, em_t", ((0.0, False), (0.20, True)))
+def test_macica_do_outro_lado(rebaixo, em_t):
+    """Hipótese da D-2551: com a unidirecional encostada, só a alma; rebaixada 20 cm (não encosta), vale a maciça."""
+    proj, ed, _p1, _p2, v1 = _portico_simples()
+    lajes = ed.pavimentos[1].lajes
+    lajes.append(el.Laje("L1", tipo="Nervurada", contorno=[(0.0, 0.0), (5.0, 0.0), (5.0, 3.0), (0.0, 3.0)],
+                         espessura=0.30, rebaixo=rebaixo, nervura=el.NervuraLaje(UNI, 0.05, 0.0, 0.0)))
+    lajes.append(el.Laje("L2", tipo="Maciça", contorno=[(0.0, -3.0), (5.0, -3.0), (5.0, 0.0), (0.0, 0.0)],
+                         espessura=0.12))
+    s = portico.gerar(proj, ed)
+    (bv,) = s.barras_de(v1.id)
+    assert (_secao(s, bv).iy > 1.2 * I_ALMA) is em_t
+
+
 def test_grelha_do_modelo_padrao_com_as_vigas_do_gre():
     from estructo.vigas import processamento as vp
     proj = projeto_lajes(True)

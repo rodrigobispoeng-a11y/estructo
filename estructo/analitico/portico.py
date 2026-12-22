@@ -1829,14 +1829,6 @@ class _Gerador:
                 self.aviso("K2-MESA-TIPO", f"{v.nome}: laje treliçada ao lado; sem mesa colaborante na rigidez da "
                            "grelha, como o TQS (D-2326)", v.id)
                 self._mesa_so_dimensionamento = True
-            if (rl.tipo == "Nervurada" and self.p("portico_mesa_nervurada_uni_retangular") >= 0.5
-                    and getattr(getattr(getattr(rl, "nervura", None), "forma", None), "tipo", "") == "unidirecional"):
-                # D-2551 (VI.11e3e5): na grelha e no pórtico do TQS V26 a viga ao lado de nervurada unidirecional é
-                # retangular (FOR0003M.GRE e FOR0001.POR da EST-OP-LAJES-UNI2), com a capa de 5 cm que na bidirecional
-                # dá mesa (D-2307); a mesa da capa segue na flexão da viga (BCs do RELGER), como na treliçada (D-2326b)
-                self.aviso("K2-MESA-TIPO", f"{v.nome}: laje nervurada unidirecional ao lado; sem mesa colaborante na "
-                           "rigidez, como o TQS (D-2551)", v.id)
-                self._mesa_so_dimensionamento = True
             if rl.tipo != "Maciça":
                 # S.3c (D-1056, 30/11/2026): laje nervurada ou treliçada ao lado: a mesa é a capa, como a grelha do TQS
                 # V26 (Cobertura nervurada do Mod-Padrão; conferência na pasta privada)
@@ -1888,6 +1880,15 @@ class _Gerador:
             vizinha = any(pg.distancia_ponto_segmento(q_fim, q0, q1) <= rr.b / 2 + folga + pg.TOL
                           for rr, ee in outras for q0, q1 in zip(ee, ee[1:]))
             distancia = max(0.0, fim - r.b / 2)
+            if (rl.tipo == "Nervurada" and self.p("portico_mesa_nervurada_uni_retangular") >= 0.5
+                    and getattr(getattr(rl.nervura, "forma", None), "tipo", "") == "unidirecional"):
+                # D-2551 (VI.11e3e5): na grelha e no pórtico do TQS V26 a viga ao lado de nervurada unidirecional é
+                # retangular (FOR0003M.GRE e FOR0001.POR da EST-OP-LAJES-UNI2), com a capa de 5 cm que na bidirecional
+                # dá mesa (D-2307); a mesa da capa segue na flexão da viga (BCs do RELGER), como na treliçada (D-2326b).
+                # Só a laje que daria mesa: a que não encosta na viga (desnível) não tira a mesa do outro lado
+                self.aviso("K2-MESA-TIPO", f"{v.nome}: laje nervurada unidirecional ao lado; sem mesa colaborante na "
+                           "rigidez, como o TQS (D-2551)", v.id)
+                self._mesa_so_dimensionamento = True
             lados.append((distancia, vizinha, hf_laje, vao_nervuras))
         if (len(lajes_lados) == 2 and lajes_lados[0] == lajes_lados[1]
                 and self.p("portico_mesa_mesma_laje_retangular") >= 0.5):

@@ -17,6 +17,7 @@ from estructo.lajes import armacao as am
 from estructo.lajes import dimensionamento as dm
 from estructo.lajes import esforcos as es
 from estructo.lajes import faixas as fx
+from estructo.lajes import faixas_apoio as fap
 from estructo.lajes import lisa as ls
 from estructo.lajes import painel as pn
 from estructo.lajes import recorte as rc
@@ -42,6 +43,7 @@ class LajeProcessada:
     contorno_recortado: list = field(default_factory=list)   # TR.2 (D-1392): o contorno da treliçada não retangular
     nervuras_armadas: list = field(default_factory=list)     # S.5: `aberturas.ArmaduraNervura` de cada nervura
     reforcos_aberturas: list = field(default_factory=list)   # S.5: `aberturas.ReforcoAbertura` (capa, 4 faces)
+    nervura_do_bloco: object = None                          # CT.3: `aberturas.ArmaduraNervura` dos blocos com calha
     vazios_laje: list = field(default_factory=list)          # S.5: contornos dos shafts e furos dentro da laje
     nervurada: nv.DimensionamentoNervurada | None = None     # fatia 6: nervuras da nervurada bidirecional
     faixas_pilar: list = field(default_factory=list)         # L.7c1 (D-1031): `lisa.FaixaPilar` da laje lisa maciça
@@ -281,7 +283,10 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                     for la in pav.lajes},
                    float(_crit(projeto, edificio, "lajes_desnivel_negativo_minimo", pav.id)) if separa else None,
                    dobra_viga, {v.id: (float(v.h), desnivel_do_nivel(pav, getattr(v, "nivel_auxiliar", 0))
-                                       + float(getattr(v, "dfs", 0.0) or 0.0)) for v in pav.vigas})
+                                       + float(getattr(v, "dfs", 0.0) or 0.0)) for v in pav.vigas},
+                   fap.Percentuais(*(float(_crit(projeto, edificio, f"lajes_faixas_negativas_{k}", pav.id))
+                                    for k in ("pm1", "pm2", "pc1", "pc2")))
+                   if bool(_crit(projeto, edificio, "lajes_faixas_negativas_tqs", pav.id)) else None)
     _pelas_faixas(res, malha)
     _furos(res, par, float(_crit(projeto, edificio, "lajes_furo_reforco_alem_da_face", pav.id)), nervuradas[8],
            bool(_crit(projeto, edificio, "lajes_furo_faces_borda_livre", pav.id)))
@@ -383,6 +388,25 @@ def _colapso(res, projeto, edificio, pav, proc, bitolas, max_barras: int = 0) ->
         for pos in novas:
             pos.marca = len(lp.armacao.posicoes) + 1
             lp.armacao.posicoes.append(pos)
+
+
+def _nervura_do_bloco(lp, forma, altura, dv, proc, par) -> None:
+    """CT.3 (D-2541): armadura das nervuras transversais que os blocos com calha formam. O detalhe ainda não as desenha:
+    o aviso diz as barras."""
+    from estructo.lajes import aberturas as ab
+    from estructo.modelo import enchimentos as en
+    f0, f1 = lp.painel.faces("y" if dv == "x" else "x")
+    a = ab.armar_transversal_do_bloco(proc, lp.laje_id, forma, dv, altura, par, en.base_da_vigota(forma), f1 - f0)
+    if a is None:
+        return
+    lp.nervura_do_bloco = a
+    b, h, passo, inf, sup = (f"{v:.4g}".replace(".", ",") for v in (
+        a.b * 100, a.h * 100, (forma.comprimento + 2 * forma.calha) * 100, a.phi_inf, a.phi_sup))
+    lp.trelicada.avisos.append(
+        f"nervuras transversais dos blocos ({b} × {h} cm a cada {passo} cm): {a.n_inf} ø{inf} embaixo "
+        f"(As = {_br2(a.as_inf)} cm²) e {a.n_sup} ø{sup} em cima em cada uma, de viga a viga; ainda não saem no desenho, "
+        "acrescentar na prancha")
+    lp.trelicada.avisos += a.avisos
 
 
 def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, lam, trelicas, adicionais, dobra,
@@ -506,6 +530,8 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
             lp.reforcos_aberturas = ab.juntar_reforcos_nas_nervuras(lp.nervuras_armadas, lp.reforcos_aberturas)
             for a in lp.nervuras_armadas:
                 lp.trelicada.avisos += a.avisos
+        if lida.nervura.forma.calha > 0:
+            _nervura_do_bloco(lp, lida.nervura.forma, lida.espessura, dv, proc, par)
     except (pn.ErroPainel, ValueError) as erro:
         lp.erro = str(erro)
         return
@@ -680,9 +706,10 @@ def _no_painel(contorno, painel) -> bool:
 
 def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobra_vao: bool = True,
                    ancoragem: bool = False, topos: dict | None = None, desnivel_minimo: float | None = None,
-                   dobra_viga: int = 15, vigas: dict | None = None) -> None:
+                   dobra_viga: int = 15, vigas: dict | None = None, percentuais=None) -> None:
     """Fatia 3 (22/11/2026): um negativo por viga comum a duas lajes processadas, na laje de nome menor; a outra só
-    deixa de ter o negativo de borda daquele lado. Vizinha sem processamento: aviso (o lado fica sem negativo)."""
+    deixa de ter o negativo de borda daquele lado. Vizinha sem processamento: aviso (o lado fica sem negativo).
+    `percentuais` (`faixas_apoio.Percentuais`): entre maciças, as faixas do apoio como o TQS (D-2468; None: o pico)."""
     feitas = set()
     for lp in sorted(res.lajes.values(), key=lambda x: x.nome):
         if lp.armacao is None:
@@ -733,17 +760,30 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                     lb.avisos.append(f"{lado_b}: continuidade com {lp.nome} sem o negativo ({lp.nome} recusada)")
                     continue
             else:
-                cam = dm.dimensionar_continuidade(lp.painel, lado, lp.momentos.negativo.get(lado, 0.0), lb.painel,
-                                                  lado_b, lb.momentos.negativo.get(lado_b, 0.0), par)
+                def dimensionar(ma, mb=0.0, a=(lp.painel, lado), b=(lb.painel, lado_b)):
+                    return dm.dimensionar_continuidade(*a, ma, *b, mb, par)
+
+                cam = dimensionar(lp.momentos.negativo.get(lado, 0.0), lb.momentos.negativo.get(lado_b, 0.0))
+                linhas = fap.linhas_do_apoio(lp.momentos.faixas.get(lado, []), lb.momentos.faixas.get(lado_b, []))
+                degrau = abs((topos or {}).get(lp.laje_id, 0.0) - (topos or {}).get(ap.vizinha_id, 0.0))
+                # na viga de desnível o negativo são duas barras ancoradas nela (D-1166): fica o pico
+                if percentuais is not None and linhas and not (
+                        desnivel_minimo is not None and degrau >= desnivel_minimo - 1e-9 and degrau > 1e-3):
+                    apoio = fap.agrupar(linhas, percentuais, dm.md_minimo(max(lp.painel.h, lb.painel.h), par))
+                    cam = dimensionar(apoio.md)
+                    fap.homogeneizar(apoio, cam, dimensionar, par.faixas_largura_minima, par.faixas_economia_minima)
+                    lp.momentos.apoios[lado] = apoio
             lp.dimensionamento.camadas.append(cam)
             # treliçada e nervurada: pontas retas, sem dobra na laje (D-553 item 2)
             capa = any(q.trelicada is not None or q.nervurada is not None for q in (lp, lb))
             anc_m = 0.0
             if ancoragem and not capa:
                 from estructo.concreto import ancoragem as anc
-                razao = min(cam.as_necessaria / cam.as_efetiva, 1.0) if cam.as_efetiva > 0 else 1.0
-                anc_m = anc.lb_nec(par.fck, cam.bitola, razao, 1.0, "CA-60" if par.fyk >= 600 else "CA-50",
-                                   True) / 1000.0
+                agrupado = lp.momentos.apoios.get(lado)
+                # a mesma barra em toda a largura: a maior ancoragem entre a faixa central e os lados separados (D-2468)
+                anc_m = max(anc.lb_nec(par.fck, c.bitola, min(c.as_necessaria / c.as_efetiva, 1.0) if c.as_efetiva > 0 else 1.0,
+                                       1.0, "CA-60" if par.fyk >= 600 else "CA-50", True)
+                            for c in (cam, *(agrupado.lados.values() if agrupado is not None else ()))) / 1000.0
             topos = topos or {}
             desnivel = abs(topos.get(lp.laje_id, 0.0) - topos.get(ap.vizinha_id, 0.0))
             if desnivel_minimo is not None and not capa and desnivel >= desnivel_minimo - 1e-9 and desnivel > 1e-3:
@@ -815,5 +855,5 @@ def _pelas_faixas(res, malha: float) -> None:
         if lp.armacao is None or lp.trelicada is not None or lp.nervurada is not None:
             continue
         regioes = fx.desenho_da_laje(lp, malha, res.lajes)
-        if any(r.laje_id == lp.laje_id and (r.editada or r.zona == "demais") for r in regioes):
+        if any(r.laje_id == lp.laje_id and (r.editada or r.separada) for r in regioes):
             lp.avisos += am.armar_pelas_faixas(lp, regioes)

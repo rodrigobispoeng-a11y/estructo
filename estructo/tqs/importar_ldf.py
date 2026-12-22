@@ -820,6 +820,12 @@ def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje
         e = vazio + (inf + sup) / 2 if vazio > 0 else n.intereixo(d)
         medidas[d] = (e, e - inf, e - sup)
     angulo = laje.angulo
+    calha = comprimento = 0.0
+    if n.trelicada is not None and medidas["x"][0] > 0 and medidas["y"][0] > 0:
+        # CT.3 (D-2541): bloco com calha transversal («EPS Bidirecional»): a direção Y do NERV é a nervura entre blocos
+        # (LNY = 2 · calha, DNY = comprimento do bloco); as vigotas seguem numa direção só
+        calha, comprimento = n.y[0] / 2, n.y[1]
+        medidas["y"] = (0.0, 0.0, 0.0)
     if medidas["y"][0] <= 0 < medidas["x"][0] or medidas["x"][0] <= 0 < medidas["y"][0]:
         # T.1 (D-521): nervura numa direção só (o NERV com as medidas da outra zeradas) = fôrma unidirecional, que no
         # Estructo tem as nervuras correndo em x da fôrma: medidas X do NERV (nervuras correndo em y) giram a fôrma 90°
@@ -838,7 +844,7 @@ def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje
             # da peça de enchimento ao longo da vigota; o catálogo e o bloco ficam no nome da fôrma
             m = re.fullmatch(r"\s*H?\s*[\d.]+\s*/\s*[\d.]+\s*/\s*([\d.]+)\s*", n.trelicada[1])
             forma = replace(forma, nome=f"LDF {laje.nome} {n.trelicada[1]}", fabricante=n.trelicada[0],
-                            comprimento=float(m.group(1)) / 100.0 if m else 0.0)
+                            comprimento=comprimento or (float(m.group(1)) / 100.0 if m else 0.0), calha=calha)
     else:
         forma = FormaNervura(f"LDF {laje.nome}", "TQS (LDF)", "bidirecional", n.altura, *medidas["y"], *medidas["x"],
                              volume_vazio=n.volume_vazio)

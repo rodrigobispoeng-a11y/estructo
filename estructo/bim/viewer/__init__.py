@@ -432,11 +432,14 @@ def _ifc_embutido(edificio, projeto, armaduras: bool, barras=None) -> dict:
 def html_do_viewer(edificio, pranchas: Iterable[Prancha] = (), titulo: str = "", obra: str = "",
                    estilo: EstiloVisualizacao | None = None, projeto=None, armaduras: bool = False,
                    ifc: bool = False, avisos: list | None = None, pranchas_no_site: bool = False,
-                   coordenacao: Sequence[str] = (), pasta_projeto: str = "") -> str:
+                   coordenacao: Sequence[str] = (), pasta_projeto: str = "",
+                   relatorios: Iterable[Prancha] = ()) -> str:
     """`pranchas_no_site` (G14V.12, 08/12/2026): as folhas não vão dentro do arquivo; a aba «Pranchas» as pede ao
     site, depois do login (o 3D continua aberto a quem tem o link). `coordenacao` (G14V.13, 09/12/2026): ids dos IFC
     federados no edifício que vão junto, cada um como camada que o usuário liga, desliga, pinta e deixa transparente;
-    `pasta_projeto` resolve os caminhos relativos dos IFC, como na vista 3D."""
+    `pasta_projeto` resolve os caminhos relativos dos IFC, como na vista 3D. `relatorios` (G14V.14, 22/12/2026): os PDF
+    da aba «Relatórios» (resumo estrutural e relatório geral); com as pranchas no site, vão com elas, atrás da senha."""
+    pranchas, relatorios = list(pranchas), list(relatorios)
     dados = dados_do_modelo(edificio, estilo, projeto, armaduras, avisos)
     from estructo.bim.exportar_ifc import Georreferencia
     from estructo.bim.viewer.coordenacao import camadas
@@ -447,12 +450,18 @@ def html_do_viewer(edificio, pranchas: Iterable[Prancha] = (), titulo: str = "",
     if pranchas_no_site:
         from estructo.bim.viewer.publicar import LOGIN_OBRA as LOGIN_OBRA_SITE
         from estructo.bim.viewer.publicar import pranchas_no_site as _no_site
-        dados["pranchas"] = [{"titulo": pr.titulo, "nome": nome, "pdf": True} for pr, nome in _no_site(pranchas)]
+        publicados = [(pr, {"titulo": pr.titulo, "nome": nome, "pdf": True})
+                      for pr, nome in _no_site([*pranchas, *relatorios])]
+        dados["pranchas"] = [d for pr, d in publicados if not any(pr is r for r in relatorios)]
+        dados["relatorios"] = [{**d, "arquivo": Path(pr.caminho).stem} for pr, d in publicados
+                               if any(pr is r for r in relatorios)]
         dados["pranchas_site"] = True
         dados["login_obra"] = LOGIN_OBRA_SITE         # senha por obra: a tela pede só a senha
     else:
         dados["pranchas"] = [{"titulo": pr.titulo, "uri": _data_uri(pr.caminho),
                               "pdf": Path(pr.caminho).suffix.lower() == ".pdf"} for pr in pranchas]
+        dados["relatorios"] = [{"titulo": pr.titulo, "uri": _data_uri(pr.caminho), "pdf": True,
+                                "arquivo": Path(pr.caminho).stem} for pr in relatorios]
     barras = dados.pop("_barras_ifc", None)
     dados["ifc"] = _ifc_embutido(edificio, projeto, armaduras, barras) if ifc else None
     corpo = json.dumps(dados, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
@@ -464,12 +473,13 @@ def html_do_viewer(edificio, pranchas: Iterable[Prancha] = (), titulo: str = "",
 def exportar_viewer(edificio, destino: str | Path, pranchas: Iterable[Prancha] = (), titulo: str = "",
                     obra: str = "", estilo: EstiloVisualizacao | None = None, projeto=None,
                     armaduras: bool = False, ifc: bool = False, avisos: list | None = None,
-                    pranchas_no_site: bool = False, coordenacao: Sequence[str] = (), pasta_projeto: str = "") -> Path:
+                    pranchas_no_site: bool = False, coordenacao: Sequence[str] = (), pasta_projeto: str = "",
+                    relatorios: Iterable[Prancha] = ()) -> Path:
     """Grava o viewer. `projeto`: estilo 3D, dados da obra e o IFC; `armaduras`: barras dos detalhes gerados no 3D
     (e no IFC embutido); `ifc`: o IFC4 compactado dentro do arquivo, para baixar."""
     destino = Path(destino)
     destino.write_text(html_do_viewer(edificio, pranchas, titulo, obra, estilo, projeto, armaduras, ifc, avisos,
-                                      pranchas_no_site, coordenacao, pasta_projeto), encoding="utf-8")
+                                      pranchas_no_site, coordenacao, pasta_projeto, relatorios), encoding="utf-8")
     return destino
 
 

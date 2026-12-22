@@ -633,6 +633,8 @@ fn estructo_nucleo(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(barra::solve_numpy, m)?)?;
     m.add_function(wrap_pyfunction!(barra::ddot_numpy_n, m)?)?;
     m.add_function(wrap_pyfunction!(textos::cortes_matriz, m)?)?;
+    m.add_function(wrap_pyfunction!(textos::conta_textos, m)?)?;
+    m.add_function(wrap_pyfunction!(textos::interacoes_textos, m)?)?;
     m.add_function(wrap_pyfunction!(copias::copiar_vazios, m)?)?;
     m.add_function(wrap_pyfunction!(caminho_pdf::caminho_pdf, m)?)?;
     m.add_function(wrap_pyfunction!(cores::cores_tqs, m)?)?;

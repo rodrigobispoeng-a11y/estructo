@@ -54,6 +54,27 @@ def test_torcao_do_no_a_mao(cruz):
     assert t.nas_estacoes("X1", g, ests) == pytest.approx([1.0, 1.0, 1.0])
 
 
+def test_trecho_do_eixo_a_face_da_viga_soma_como_a_barra_do_tqs(monkeypatch):
+    """D-2468: linha x = 3,85 da Cobertura da EST-OP-LAJES no apoio L1–L4 (tf·m/m, por metro, TQS V25). A barra do TQS vai de
+    1 cm do eixo (y = 5,01) ao nó y = 5,25 com M = −0,3970 e |mxy| = 0,0380: em cima 0,4350. Aqui a mesma barra tem um
+    nó a mais na face da viga (y = 5,075), sem barra perpendicular; só a ponta de 1 cm é plastificada."""
+    def toco(nome, i, j, fator, motivo="malha_y_plastificada"):
+        b = _barra(nome, i, j, motivo)
+        b.modificadores = (("conjunto", (1.0, fator, fator, 1.0)),)
+        return b
+    barras = [toco("PONTA", "EIXO", "C1", 0.025), toco("TOCO", "C1", "FACE", 1.0), toco("Y", "FACE", "N", 1.0, "malha_y"),
+              _barra("X1", "A", "N", "malha_x"), _barra("X2", "N", "B", "malha_x")]
+    mx = {"PONTA": 9.0, "TOCO": 9.0, "Y": 9.0, "X1": 0.0300, "X2": 0.0460}
+    monkeypatch.setattr(wa.cm, "esforcos_nas_estacoes",
+                        lambda _s, _r, barra, ests: [(0, 0, 0, mx[barra], 0, 0) for _e in ests])
+    t = wa.TorcaoDaGrelha(SimpleNamespace(snapshot=SimpleNamespace(barras=barras), resultados={"G": 1.0}))
+    g = SimpleNamespace(parcelas=(("G", 1.0),))
+    assert t.nas_pontas("TOCO", g) == pytest.approx((0.0380, 0.0380))
+    assert 0.3970 + t.nas_pontas("TOCO", g)[0] == pytest.approx(0.4350, abs=1e-4)
+    assert t.nas_pontas("Y", g) == pytest.approx((0.0380, 0.0380))
+    assert t.nas_pontas("PONTA", g) == (0.0, 0.0)
+
+
 def test_reta_entre_pontas_diferentes(cruz, monkeypatch):
     t = wa.TorcaoDaGrelha(cruz)
     monkeypatch.setattr(t, "nas_pontas", lambda _b, _c: (1.0, 3.0))

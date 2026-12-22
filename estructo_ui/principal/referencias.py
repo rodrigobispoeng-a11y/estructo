@@ -623,6 +623,20 @@ class ReferenciasExternasMixin:
             return self.planta_para_folha(e, pav, escala, locacao)
         planta.marca = lambda e=e: self._entrada_do_modelo(e)      # EM.21: a marca do refazer da emissão
         corte = (lambda pav, escala=None, e=e: self.corte_para_folha(e, pav, escala))
+        def processos(executor=None):
+            """GD.23: as folhas de fôrmas nos processos dos textos das lajes, se abertos, ou em novos."""
+            import functools
+
+            from PySide6.QtWidgets import QApplication
+
+            from estructo.desenho.formas_em_processos import Processos
+            from estructo_ui.principal import desenhos_da_folha as ddf
+            tabela = pref.ler_tabelas_camadas(self.configuracoes).get("formas")
+            fontes = getattr(self.preferencias, "pasta_fontes_shx", "")
+            desenhos = functools.partial(ddf.do_gerar, tabela=tabela, pasta_fontes=fontes,
+                                         fonte=QApplication.font().toString())
+            return Processos(self.projeto, desenhos,
+                             0 if executor is not None else self._processos_da_emissao(), executor)
         try:
             if "lajes" in janela.categorias():
                 encomendados = self.encomendar_textos_lajes(e, janela.pavimentos(), grelhas)
@@ -638,7 +652,8 @@ class ReferenciasExternasMixin:
                 # entregues ao `gerar` de depois, como se tivessem sido feitas ali; OBRA-3: as fôrmas eram ~10 s
                 with andamento(self, "Gerar detalhamento", "Preparando as folhas de fôrmas…") as a, fl.memoria():
                     formas = gf.gerar(e, janela.categorias(), janela.pavimentos(), self.projeto.criterios_pranchas,
-                                      planta=planta, corte=corte, aviso=a.avisar, so_formas=True)
+                                      planta=planta, corte=corte, aviso=a.avisar, so_formas=True,
+                                      processos=processos(getattr(encomendados, "executor", None)))
         except BaseException:
             if encomendados is not None:
                 encomendados.close()
@@ -664,7 +679,8 @@ class ReferenciasExternasMixin:
         # `comandos.aplicar` esquece o que guardou)
         with andamento(self, "Gerar detalhamento", "Preparando as folhas…") as a, fl.memoria():
             r = gf.gerar(e, janela.categorias(), janela.pavimentos(), self.projeto.criterios_pranchas,
-                         planta=planta, corte=corte, aviso=a.avisar, formas=formas)
+                         planta=planta, corte=corte, aviso=a.avisar, formas=formas,
+                         processos=processos() if formas is None and gf.FORMAS in janela.categorias() else None)
         if r.novas or r.alteradas:
             # 27/11/2026: a folha de fôrmas que já existia pode voltar com a área do corte ajustada (`alteradas`)
             trocar = {f.id: f for f in r.alteradas}

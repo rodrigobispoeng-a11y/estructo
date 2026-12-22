@@ -358,7 +358,8 @@ def dimensionamento_da_passiva(entrada, esforco_elu: EsforcoViga, prot: Protensa
     # D-2495/D-2496: as leituras do CAD/Vigas das vigas de concreto armado ficam fora: o momento equivalente devolve a
     # área da passiva só com o d′ e a seção com que foi montado, e o cortante da protendida não foi conferido no RELDTVeT
     res = dm.dimensionar_viga(entrada, esf, replace(par, estribo_do_vao_d=False, cg_minimo_positivo_d=False,
-                                                    positivo_pontos_leitura=0, cortante_eixo_apoio_tqs=False))
+                                                    positivo_pontos_leitura=0, cortante_eixo_apoio_tqs=False,
+                                                    cortante_yg_tqs=False))
     r = prot.dimensionamento
     flexao = []
     for sf in res.flexao:

@@ -253,23 +253,37 @@ def viga_avulsa(nome: str, vao: float, pilar_esq: float, pilar_dir: float, bw: f
 def viga_do_modelo(entrada, prot) -> VigaVPro:
     """A viga marcada como protendida no modelador, já processada no global (`vigas.processamento.VigaProcessada`:
     `entrada` e `protensao` = `processamento.ProtensaoDaViga`). Geometria idêntica à do modelo (apoios, faces,
-    seção) e esforços da grelha por natureza (G e Q, os que o processamento das protendidas já separou)."""
+    seção) e esforços por natureza (G e Q, os que o processamento das protendidas já separou): no ELU os do pórtico
+    espacial, quando a viga foi calculada com ele, e no ELS os da grelha (D-2530; o V-PRO também tem os dois)."""
     s0 = entrada.s_inicio
     comp = (entrada.s_fim - s0) * 100.0
     apoios = [((a.s0 - s0) * 100.0, (a.s1 - s0) * 100.0) for a in sorted(entrada.apoios, key=lambda a: a.s0)]
     xs = np.linspace(0.0, comp, int(math.ceil(comp / 5.0)) + 1)
     s = s0 + xs / 100.0
-    series = {"G": (np.zeros(len(xs)), np.zeros(len(xs))), "Q": (np.zeros(len(xs)), np.zeros(len(xs)))}
-    for d in prot.esforco_natureza.diagramas:
-        if d.nome in series:
-            mm = np.array([d.valor("m", si) for si in s])
-            vv = np.array([d.valor("v", si) for si in s])
-            fora = (s < d.x[0] - 1e-9) | (s > d.x[-1] + 1e-9)
-            series[d.nome] = (np.where(fora, 0.0, mm), np.where(fora, 0.0, vv))
+
+    def por_natureza(esforco) -> dict:
+        series = {"G": (np.zeros(len(xs)), np.zeros(len(xs))), "Q": (np.zeros(len(xs)), np.zeros(len(xs)))}
+        for d in esforco.diagramas:
+            if d.nome in series:
+                mm = np.array([d.valor("m", si) for si in s])
+                vv = np.array([d.valor("v", si) for si in s])
+                # fora do diagrama (do eixo do apoio extremo à ponta da viga) vale o da ponta dele: com zero, a leitura no
+                # eixo saía a média entre os dois lados (V6 da obra-padrão: −82 em vez de −209 kN·m, D-2530)
+                antes, depois = s < d.x[0], s > d.x[-1]
+                for y, k in ((mm, "m"), (vv, "v")):
+                    y[antes] = d.valor(k, d.x[0], "dir")
+                    y[depois] = d.valor(k, d.x[-1], "esq")
+                series[d.nome] = (mm, vv)
+        return series
+    grelha = por_natureza(prot.esforco_natureza)
+    do_elu = getattr(prot, "natureza_elu", None)
+    series = grelha if do_elu is None else por_natureza(do_elu)
     x_no0 = (prot.s_origem - s0) * 100.0
     sec = prot.secao
     v = VigaVPro(entrada.nome, comp, apoios, sec, prot.fck, prot.modelo, xs, series["G"][0], series["Q"][0],
                  series["G"][1], series["Q"][1], _mpp_do_modelo(prot.modelo, sec.area, x_no0, xs), "modelo", s0)
+    if do_elu is not None:
+        v.mg_els, v.mq_els = grelha["G"][0], grelha["Q"][0]
     v.cabos = [cabo_padrao(v, n=max(1, int(prot.dimensionamento.n)))]
     v.secoes = v.secoes_padrao()
     return v

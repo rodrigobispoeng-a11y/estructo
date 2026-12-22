@@ -1020,6 +1020,23 @@ def _portico_no_processo(edificio_id, prontas=(), extras: bool = True, arquivo: 
 ESPERA_DAS_GRELHAS = 0.1               # RR.25: s entre as olhadas do processo do pórtico ao arquivo das grelhas
 
 
+ESPERA_DO_ARQUIVO_PRESO = 15.0         # VI.11b2: s de insistência num arquivo que outro programa segura
+
+
+def _insistir(acao):
+    """VI.11b2: no Windows o antivírus (ou o indexador) segura por instantes o arquivo recém-gravado, e abrir ou renomear
+    dá PermissionError (EST-OP-PROTENDIDAS-5P, 22/12/2026: o pórtico do global caiu por isso). Tenta de novo por
+    `ESPERA_DO_ARQUIVO_PRESO`; depois, o erro sobe."""
+    fim = time.monotonic() + ESPERA_DO_ARQUIVO_PRESO
+    while True:
+        try:
+            return acao()
+        except PermissionError:
+            if time.monotonic() >= fim:
+                raise
+            time.sleep(ESPERA_DAS_GRELHAS)
+
+
 def _esperar_grelhas(caminho: str) -> list:
     """RR.25: as grelhas da transferência que `_portico_com_grelhas_em_paralelo` grava em `caminho` quando todas
     terminam (`_entregar_grelhas`); a falha de uma delas chega no lugar e sobe aqui. Sem o processo principal (pai
@@ -1031,7 +1048,7 @@ def _esperar_grelhas(caminho: str) -> list:
             raise RuntimeError("processo principal encerrado antes das grelhas")
         time.sleep(ESPERA_DAS_GRELHAS)
     try:
-        with open(caminho, "rb") as f:
+        with _insistir(lambda: open(caminho, "rb")) as f:
             entrega = pickle.load(f)
     finally:
         try:
@@ -1054,7 +1071,7 @@ def _entregar_grelhas(caminho: str, conteudo) -> None:
         dados = pickle.dumps(RuntimeError(str(erro) or type(erro).__name__), pickle.HIGHEST_PROTOCOL)
     with open(temporario, "wb") as f:
         f.write(dados)
-    os.replace(temporario, caminho)
+    _insistir(lambda: os.replace(temporario, caminho))
 
 
 class PorticoEmArquivo(str):
@@ -1064,7 +1081,7 @@ class PorticoEmArquivo(str):
 def _portico_do_arquivo(caminho: str, apagar: bool = True):
     import pickle
     try:
-        with open(caminho, "rb") as f:
+        with _insistir(lambda: open(caminho, "rb")) as f:
             return pickle.load(f)
     finally:
         if apagar:

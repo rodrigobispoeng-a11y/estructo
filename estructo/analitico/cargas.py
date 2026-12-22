@@ -1742,15 +1742,19 @@ def _pp_da_trelicada_pela_secao(projeto, edificio, snap, laje, r, barras, ocorre
     secoes = {x.id: x for x in snap.secoes}
     origem = (ct.OrigemAnalitica(laje.id, laje.revisao, "carga", None, ocorrencia, 1, MOTIVO["PP"]),)
     saida = []
-    celula = _celula_com_calha(r, snap, barras)
-    if celula is not None:                       # CT.3 (D-2541): o concreto e o enchimento de um bloco com as nervuras
-        px, py, comp, larg = celula
-        capa, hn = float(r.nervura.capa), r.nervura.forma.altura
-        q_celula = (gama * ((capa + hn) * px * py - hn * comp * larg) + gama_ench * hn * comp * larg) / (px + py)
+    q_celula = None
+    if getattr(r.nervura.forma, "calha", 0.0) > 0.0:
+        # CT.3 (D-2541): o concreto e o enchimento de um bloco pelas nervuras das duas direções; sem as transversais na
+        # grelha (`grelha_trelicada_travamentos` desligado), todo ele na vigota, para o vão entre blocos não sumir
+        f = r.nervura.forma
+        px, py, comp, larg = f.comprimento + 2 * f.calha, f.intereixo_x, f.comprimento, f.vazio_superior_x
+        capa, hn = float(r.nervura.capa), f.altura
+        q_celula = (gama * ((capa + hn) * px * py - hn * comp * larg) + gama_ench * hn * comp * larg) / (
+            px + py if _celula_com_calha(r, snap, barras) is not None else px)
     for b in barras:
         sec = secoes.get(b.secao_id)
         d = dict(sec.dimensoes) if sec is not None else {}
-        if celula is not None and sec is not None and sec.forma == "T_nervura":
+        if q_celula is not None and sec is not None and sec.forma == "T_nervura":
             q = q_celula * d["largura"] / d["intereixo"]
         elif sec is not None and sec.forma == "T_nervura" and d.get("intereixo", 0.0) > 0.0:
             bw = (d["bw_inferior"] + d["bw_superior"]) / 2
@@ -1765,9 +1769,8 @@ def _pp_da_trelicada_pela_secao(projeto, edificio, snap, laje, r, barras, ocorre
     return saida
 
 
-def _celula_com_calha(r, snap, barras) -> tuple[float, float, float, float] | None:
-    """CT.3 (D-2541): (passo dos blocos ao longo da vigota, intereixo das vigotas, comprimento e largura do bloco) da
-    treliçada com blocos de calha que tem as nervuras transversais deles na grelha; senão None. Com elas o TQS V26 dá a
+def _celula_com_calha(r, snap, barras) -> tuple[float, float] | None:
+    """CT.3 (D-2541): (passo dos blocos ao longo da vigota, intereixo das vigotas) da treliçada com blocos de calha que tem as nervuras transversais deles na grelha; senão None. Com elas o TQS V26 dá a
     toda nervura, nas duas direções, a MESMA carga por metro: a do retângulo passo × intereixo dividida por
     (passo + intereixo) de nervura (sonda EST-OP-TRE-BIDIR4, H12/40/49, 58 × 49 cm: PP 0,051 a 0,052 tf/m nas duas; G de
     0,1 tf/m², 0,027)."""
@@ -1781,7 +1784,7 @@ def _celula_com_calha(r, snap, barras) -> tuple[float, float, float, float] | No
         if s.id in usadas and s.forma == "T_nervura":
             d = dict(s.dimensoes)
             if abs(d["intereixo"] - px) < 1e-4 and d["h"] < h - 1e-6:      # a transversal é mais baixa que a vigota
-                return px, py, forma.comprimento, forma.vazio_superior_x
+                return px, py
     return None
 
 

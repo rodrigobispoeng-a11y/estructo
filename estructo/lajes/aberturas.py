@@ -136,7 +136,7 @@ def esforcos_da_nervura(proc, laje_id: str, retangulo, direcao: str,
     return mp, mn, v
 
 
-def armar_transversal_do_bloco(proc, laje_id: str, forma, direcao_vigota: str, altura_vigota: float, par,
+def armar_transversal_do_bloco(proc, laje_id: str, forma, direcao_vigota: str, altura_laje: float, par,
                                base_vigota: float, comprimento: float) -> ArmaduraNervura | None:
     """CT.3 (D-2541): armadura da nervura transversal que os blocos com calha formam (alma 2 · calha, altura da laje menos
     a base da vigota), uma só para todas as da laje: a envoltória de ELU das barras T transversais da grelha, com a
@@ -147,12 +147,13 @@ def armar_transversal_do_bloco(proc, laje_id: str, forma, direcao_vigota: str, a
     secoes = {}
     for s in snap.secoes:
         d = dict(s.dimensoes) if s.forma == "T_nervura" else {}
-        if d and abs(d["intereixo"] - passo) < 1e-4 and abs(d["h"] - d["capa"] - forma.altura + altura_vigota) < 1e-4:
+        if d and abs(d["intereixo"] - passo) < 1e-4 and abs(d["bw_inferior"] - b) < 1e-4 and d["h"] < altura_laje - 1e-6:
             secoes[s.id] = d
-    barras = {x.id for x in snap.barras if x.secao_id in secoes and x.origem[0].elemento_id == laje_id}
+    barras = {x.id: secoes[x.secao_id]["h"] for x in snap.barras
+              if x.secao_id in secoes and x.origem[0].elemento_id == laje_id}
     if not barras:
         return None
-    h = next(d["h"] for d in secoes.values())
+    h = min(barras.values())
     a = armar_nervura(b, h, comprimento, *esforcos_da_nervura(proc, laje_id, None, direcao, barras), par.fck,
                       par.cobrimento, apoio=max(base_vigota - par.cobrimento, 0.0), fyk=par.fyk)
     a.direcao = direcao

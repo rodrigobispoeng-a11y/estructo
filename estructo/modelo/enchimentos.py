@@ -240,7 +240,8 @@ class EsquemaDoItem:
 
 def esquema_do_item(item: ItemEnchimento, altura_vigota: float = 0.0) -> EsquemaDoItem | None:
     """Medidas do quadro do bloco, ou None se as do catálogo são incoerentes (`validar_item`). Pela D-99 a extensão em x
-    vem de `vazio_*_y`. Treliçada com o bloco mais largo em cima: encaixe de `altura_vigota` sobre a base da vigota; com calha (D-2541), a parte de baixo passa `calha` em cada ponta."""
+    vem de `vazio_*_y`. Treliçada com o bloco mais largo em cima: encaixe de `altura_vigota` sobre a base da vigota; com calha
+    (D-2541), a parte de baixo passa `calha` em cada ponta."""
     if validar_item(item):
         return None
     f = item.forma
@@ -273,8 +274,9 @@ def pegada(forma: FormaNervura) -> tuple[float, float]:
 
 def passo(forma: FormaNervura, folga: float = 0.0) -> tuple[float, float]:
     """Passo da malha (em x, em y), m: o intereixo das nervuras de cada direção; na unidirecional, em x, o comprimento
-    do bloco mais a folga entre blocos e, no bloco com calha (D-2541), a nervura transversal de 2 · calha."""
-    px = forma.intereixo_y if forma.tipo == "bidirecional" else forma.comprimento + 2 * forma.calha + folga
+    do bloco mais a folga entre blocos; no bloco com calha (D-2541), mais a nervura de 2 · calha e sem folga: as abas
+    encostam."""
+    px = forma.intereixo_y if forma.tipo == "bidirecional" else forma.comprimento + (2 * forma.calha or folga)
     return px, forma.intereixo_x
 
 

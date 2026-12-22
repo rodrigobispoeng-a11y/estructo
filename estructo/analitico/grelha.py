@@ -2320,8 +2320,9 @@ class _Gerador:
                  "posicoes": {}, "nervuras": [],
                  "divisor": "grelha_divisor_torcao_nervuras" if nervurada else "grelha_divisor_torcao_trelicadas"}
         if not nervurada and n.forma.calha > 0:      # CT.3 (D-2541): nervura transversal do bloco com calha
-            dados["transversal_bloco"] = fn.secao_transversal_da_calha(n.forma, n.capa,
-                                                                       self.p("lajes_enchimento_altura_vigota"))
+            aba = float(cr.valor_efetivo("lajes_enchimento_altura_vigota", self.projeto.criterios, self.ed.norma,
+                                         edificio=self.ed.id, pavimento=self.pav.id, elemento=laje.id).valor)
+            dados["transversal_bloco"] = fn.secao_transversal_da_calha(n.forma, n.capa, aba)
         if nervurada:
             if n.vazios:
                 c = n.vazios[0].centro

@@ -1127,6 +1127,10 @@ def _trelicada(edificio, pav, laje, avisos: list[str]) -> dict[str, Any] | None:
         m = re.fullmatch(r"\s*H?\s*([\d.]+)\s*/\s*([\d.]+)\s*/\s*([\d.]+)\s*", f.nome)
         if m:
             cat, proprios = (f.fabricante, f.nome, float(m.group(1)), _cm(larg), _cm(f.comprimento)), True
+    if cat is None and f.calha > 0:
+        avisos.append(f"{pav.nome}, {laje.nome}: bloco com calha transversal «{f.nome}» sem blocos lançados ou com nome "
+                      f"fora do formato do catálogo do TQS (H12/40/49)")
+        return None
     if cat is None:
         cat = next((c for c in ENCHIMENTOS_TRELICADA_TQS
                     if abs(c[2] - _cm(f.altura)) < 0.5 and abs(c[3] - _cm(larg)) < 0.5), None)

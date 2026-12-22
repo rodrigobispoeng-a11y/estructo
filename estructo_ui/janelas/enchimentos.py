@@ -23,6 +23,8 @@ TODOS = "Todos os fabricantes"
 # D-2541: as vigotas correm numa direção e a calha das pontas do bloco forma a nervura da outra
 BIDIRECIONAL = ("Bloco bidirecional: as vigotas são lançadas numa direção; na outra, a calha das pontas do bloco forma "
                 "uma nervura de {b} cm a cada {passo} cm, que entra na grelha e no peso próprio.")
+SEM_CALHA = ("Bloco bidirecional sem calha no catálogo: as vigotas são lançadas numa direção; as nervuras da outra entram "
+             "pelo critério da nervura transversal, não pelo bloco.")
 
 
 def _cm(v: float) -> str:
@@ -226,6 +228,8 @@ class JanelaEnchimentos(QDialog):
         elif item is not None and item.tipo_laje == "Treliçada" and item.forma.calha > 0:
             f = item.forma
             texto = BIDIRECIONAL.format(b=_cm(2 * f.calha), passo=_cm(f.comprimento + 2 * f.calha))
+        elif item is not None and item.tipo_laje == "Treliçada" and "bidirecional" in item.fabricante.casefold():
+            texto = SEM_CALHA
         else:
             texto = self._avisos
         self.aviso.setText(texto)

@@ -10,12 +10,15 @@ G = 0,1 tf/m² e 0,040 para Q = 0,15, nas duas direções. Peso próprio: concre
 0,021952 m³ e EPS 0,02352 m³: (25 · 0,021952 + 0,018 · 9,80665 · 0,02352)/1,07 = 0,516782 kN/m = 0,0527 tf/m (o TQS, com
 2,5 tf/m³: 0,0517; lista 0,051 a 0,052).
 """
+import copy
 import dataclasses
+import math
 
 import pytest
 
 from estructo.analitico import cargas as cg
 from estructo.analitico import grelha
+from estructo.modelo import Criterio
 from estructo.modelo import comandos as cm
 from estructo.modelo import enchimentos as en
 from estructo.modelo.formas_nervura import secao_transversal_da_calha, validar_forma
@@ -30,11 +33,11 @@ def _item(**k):
     return en.item_de_enchimento_tqs(dataclasses.replace(BLOCO, **k), 0.13)
 
 
-def _edificio(item):
+def _edificio(item, angulo=0.0):
     proj = lajes.projeto_lajes(uni=True)
     ed = proj.edificios[0]
     pav = next(p for p in ed.pavimentos if p.nome == "Piso 1")
-    cm.Historico(proj).executar(en.distribuir_nas_lajes(ed, [x.id for x in pav.lajes], item, 0.04, 0.0,
+    cm.Historico(proj).executar(en.distribuir_nas_lajes(ed, [x.id for x in pav.lajes], item, 0.04, angulo,
                                                         en.CriteriosDistribuicao()))
     return proj, ed, pav, next(x for x in pav.lajes if x.nome == "L2")
 
@@ -135,6 +138,51 @@ def test_bloco_sem_calha_segue_como_antes():
     proj, ed, pav, l2 = _edificio(_item(calha=0.0, comprimento=1.20))
     snap = grelha.gerar(proj, ed, pav.id, 1)
     assert not [s for s in snap.secoes if s.forma == "T_nervura" and dict(s.dimensoes)["h"] < 0.159]
+
+
+def _pp(proj, ed, pav, l2):
+    """Total do PP nas barras da laje (kN) e a direção das T de cada barra."""
+    snap = cg.carregar_grelha(proj, ed, grelha.gerar(proj, ed, pav.id, 1), pav.id)
+    comp = {}
+    for b in snap.barras:
+        if b.tipo == "grelha_laje" and b.origem[0].elemento_id == l2.id:
+            ni, nj = snap.no(b.no_i), snap.no(b.no_j)
+            comp[b.id] = math.dist((ni.x, ni.y), (nj.x, nj.y))
+    return sum(-c.q[2] * comp[c.barra_id] for c in snap.cargas if c.caso == "PP" and c.barra_id in comp)
+
+
+def test_sem_as_transversais_na_grelha_o_peso_nao_some(caso):
+    """Geometria: laje entre faces 4,85 × 4,85 (vigas de 15), menos os vazios de 0,49 × 0,40 × 0,12, mais o EPS."""
+    proj, ed, pav, l2 = copy.deepcopy(caso)
+    v = len(l2.nervura.vazios) * 0.49 * 0.40 * 0.12
+    geometria = 25 * (4.85 ** 2 * 0.16 - v) + 0.018 * TF * v
+    assert _pp(proj, ed, pav, l2) == pytest.approx(geometria, rel=0.05)
+    proj.criterios.append(Criterio("grelha_trelicada_travamentos", 0, "edifício", ed.id))
+    assert _pp(proj, ed, pav, l2) == pytest.approx(geometria, rel=0.05)
+
+
+def test_folga_entre_blocos_nao_soma_a_calha():
+    """As abas encostam: com folga de 1 cm o passo segue 58, e a transversal segue a T dimensionada."""
+    assert en.passo(_item().forma, 0.01) == pytest.approx((0.58, 0.49))
+    assert en.passo(_item(calha=0.0).forma, 0.01) == pytest.approx((0.50, 0.49))
+
+
+def test_altura_da_vigota_por_laje(caso):
+    from estructo.lajes import processamento as pl
+    proj, ed, pav, l2 = copy.deepcopy(caso)
+    proj.criterios.append(Criterio("lajes_enchimento_altura_vigota", 0.05, "elemento", l2.id))
+    lp = pl.processar_pavimento(proj, ed, pav.id).lajes
+    assert lp[l2.id].nervura_do_bloco.h == pytest.approx(0.11)
+    assert {round(x.nervura_do_bloco.h, 6) for k, x in lp.items() if k != l2.id} == {0.13}
+
+
+def test_vigotas_a_90_graus():
+    proj, ed, pav, l2 = _edificio(_item(), 90.0)
+    from estructo.lajes import processamento as pl
+    a = pl.processar_pavimento(proj, ed, pav.id, lajes=[l2.id]).lajes[l2.id].nervura_do_bloco
+    assert a.direcao == "x" and a.h == pytest.approx(0.13) and a.md_pos > 1.0
+    # comprimento da barra: 4,85 entre faces + 2 · (base 13 − cobrimento) para cima em 5 cm
+    assert 485 < a.c_barra_cm <= 515
 
 
 def test_ida_e_volta_do_tqs(caso):

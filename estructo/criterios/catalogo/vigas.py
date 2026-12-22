@@ -407,6 +407,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Vigas: dimensionamento", 13, 0, 50, "adimensional",
                       "13 pontos por vão = leitura do CAD/Vigas do TQS V26 (RELGER × VGESFS da obra-padrão, D-2306)",
                       ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras")),
+    # VI.11c3b (22/12/2026, D-2438): TSd pela poligonal dos 13 pontos entre os eixos efetivos, como o CAD/Vigas do TQS
+    DefinicaoCriterio("vigas_torcao_leitura_tqs",
+                      "Vigas: torção: TSd como o CAD/Vigas do TQS, em linha reta entre os 13 pontos dos eixos efetivos "
+                      "dos apoios e lido entre as faces, sem a faixa média (sim; não, os pontos e a faixa acima)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "RELGER × VGESFS do TQS V26 da obra-padrão e da geometria especial: 53 de 53 «Tsd» (D-2438)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
     # VI.10b9c (D-1282): média de |T| numa faixa de n·h antes da leitura do TSd
     DefinicaoCriterio("vigas_torcao_faixa_media",
                       "Vigas: torção: faixa, em múltiplos da altura h, em que |T| é tomado pela média antes da leitura do "
@@ -662,6 +670,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_d_tolerancia_barras": ("Vigas",),
     "vigas_d_bitola_unica_apoio": ("Vigas",),
     "vigas_d_cg_minimo": ("Vigas",),
+    "vigas_torcao_leitura_tqs": ("Vigas",),
     "vigas_materiais_kgf_tqs": ("Vigas",),
     "vigas_d_estribo_do_vao": ("Vigas",),
     "vigas_mesa_extremo_eixo_efetivo": ("Vigas",),

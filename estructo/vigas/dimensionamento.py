@@ -116,6 +116,12 @@ class ParametrosViga:
     # vire TSd; a torção de equilíbrio, que se acumula ao longo da viga, passa pela média. Critério
     # `vigas_torcao_faixa_media`, 0 desliga (leitura direta do diagrama)
     torcao_faixa_media: float = 2.0
+    # VI.11c3b (D-2438): TSd como o CAD/Vigas do TQS: |T| nos 13 pontos da VGESFS (entre os eixos EFETIVOS dos apoios,
+    # 14.6.2.4, no eixo o lado de dentro do vão), em linha reta entre eles, e o maior desse traçado entre as faces (ou
+    # nas divisas e dentro de cada trecho de estribos, CAL.5); sem a faixa média (D-1282). RELGER × VGESFS da obra-padrão
+    # e da geometria especial: 53 de 53 «Tsd» (lendo só nos pontos, 39); obra real (TQS V22) 19 de 19. Critério
+    # `vigas_torcao_leitura_tqs`; aqui desligado (`torcao_pontos_leitura` entre as faces, com a faixa)
+    torcao_leitura_tqs: bool = False
     # CAL.1 (D-1731, calibração do detalhamento, 10/12/2026): espaçamento mínimo (m) dos estribos de cortante e torção;
     # abaixo dele, a bitola sobe (até bw/10, 18.3.3.2) como na ação local (D-1163). 18.3.3.2 pede espaçamento que deixe
     # passar o vibrador; a OBRA-2 tinha ø5 c/3 na torção (TQS: ø8 c/8). Critério `vigas_estribo_s_minimo` (12 cm no edifício, D-2364); aqui 0,
@@ -478,6 +484,34 @@ def vsd_nos_pontos(env, v, pontos: int, h: float | None = None) -> float:
             vx, vn = _interp(env.x, env.v_max, x), _interp(env.x, env.v_min, x)
         lidas += [abs(vx), abs(vn)]
     return max(lidas)
+
+
+def leituras_torcao_tqs(env, v, h: float, extras: tuple[float, ...] = ()) -> list[tuple[float, float]]:
+    """VI.11c3b (D-2438): (x, |T|) das leituras do TSd como o CAD/Vigas do TQS. |T| da envoltória nos 13 pontos
+    igualmente espaçados entre os eixos efetivos dos apoios (a = mín(t/2; 0,3·h) da face, 14.6.2.4; no eixo, o valor do
+    lado de dentro do vão; ponta livre do balanço: a própria ponta), em linha reta entre eles; devolve esse traçado
+    nas faces, nos `extras` entre as faces (divisas dos trechos de estribos) e nos pontos que caem entre as faces: o
+    maior deles é o TSd (máximo de uma poligonal). Piso 2 da obra-padrão, V5 vão 1: pontos 0,109 e 0,045 tf·m (×1,4) a
+    0 e L/12 = 0,417 m do eixo efetivo; na face do P6 (0,10 m) 0,109 − 0,064·0,10/0,417 = 0,094 → «Tsd 0.09» do RELGER."""
+    a = v.s0 if v.apoio_esq is None else v.apoio_esq.s1 - min(0.5 * (v.apoio_esq.s1 - v.apoio_esq.s0), 0.3 * h)
+    b = v.s1 if v.apoio_dir is None else v.apoio_dir.s0 + min(0.5 * (v.apoio_dir.s1 - v.apoio_dir.s0), 0.3 * h)
+    xs = [a + (b - a) * i / 12.0 for i in range(13)]
+    ts = []
+    for i, x in enumerate(xs):
+        vs = _valores(env.x, env.t_abs, x)
+        ts.append(vs[-1] if i == 0 else vs[0] if i == 12 else max(vs))
+
+    def poligonal(x: float) -> float:
+        if x <= xs[0]:
+            return ts[0]
+        if x >= xs[-1]:
+            return ts[-1]
+        k = min(int((x - a) / (b - a) * 12.0), 11)
+        t = (x - xs[k]) / (xs[k + 1] - xs[k])
+        return ts[k] + t * (ts[k + 1] - ts[k])
+
+    secoes = sorted({v.s0, v.s1, *(x for x in extras if v.s0 < x < v.s1), *(x for x in xs if v.s0 < x < v.s1)})
+    return [(x, poligonal(x)) for x in secoes]
 
 
 def tsd_do_trecho(lidas: list[tuple[float, float]], a: float, b: float) -> float:
@@ -1063,7 +1097,11 @@ def _faixas_de_estribos(v, env: Envoltoria, par: ParametrosViga, conc, bw: float
     d_cm = (h - par.d_linha) * CM
     lidas = None
     if tor is not None and par.torcao_por_trecho:
-        lidas = leituras_torcao(env.x, env.t_abs, v.s0, v.s1, par.torcao_pontos_leitura, par.torcao_faixa_media * h)
+        if par.torcao_leitura_tqs:                                       # D-2438: com as divisas dos trechos
+            lidas = leituras_torcao_tqs(env, v, h, tuple(v.s0 + vao * k / n for k in range(1, n)))
+        else:
+            lidas = leituras_torcao(env.x, env.t_abs, v.s0, v.s1, par.torcao_pontos_leitura,
+                                    par.torcao_faixa_media * h)
     faixas, calc = [], []
     for k in range(n):
         a, b = v.s0 + vao * k / n, v.s0 + vao * (k + 1) / n
@@ -1316,8 +1354,11 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         _, vmax = extremo(env.x, env.v_max, v.s0, v.s1, maior=True)
         _, vmin = extremo(env.x, env.v_min, v.s0, v.s1, maior=False)
         bw, h = entrada.secao_vao(v)                                     # D-411: seção do vão
-        tsd = tsd_do_vao(env.x, env.t_abs, v.s0, v.s1, par.torcao_pontos_leitura,      # D-1281
-                         par.torcao_faixa_media * h)                                     # D-1282
+        if par.torcao_leitura_tqs:                                       # VI.11c3b (D-2438): como o TQS
+            tsd = max(t for _x, t in leituras_torcao_tqs(env, v, h))
+        else:
+            tsd = tsd_do_vao(env.x, env.t_abs, v.s0, v.s1, par.torcao_pontos_leitura,  # D-1281
+                             par.torcao_faixa_media * h)                                 # D-1282
         vsd = max(abs(vmax), abs(vmin))
         if par.cortante_pontos_leitura >= 2:                             # VI.11l (D-2306): como o TQS
             vsd = vsd_nos_pontos(env, v, par.cortante_pontos_leitura, h if par.cortante_vao_efetivo else None)

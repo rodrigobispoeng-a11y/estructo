@@ -88,15 +88,18 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 #barraplano button:hover{background:#F1F4F7;color:var(--txt)}#barraplano svg.ic{width:20px;height:20px}
 #planotxt{font-weight:600;font-variant-numeric:tabular-nums;margin-right:8px}#barraplano #pl-ok{color:var(--petroleo2);font-weight:600}
 /* pranchas */
-#lista{position:absolute;top:0;bottom:0;left:0;width:280px;overflow:auto;border-right:1px solid var(--linha);background:#fff;padding:10px}
-#lista div{display:flex;align-items:center;gap:10px;padding:12px;cursor:pointer;border-radius:10px;margin-bottom:4px}
-#lista div:hover{background:#F1F4F7}#lista div.on{background:var(--claro);color:var(--petroleo2);font-weight:600}
-#folha{position:absolute;top:0;bottom:0;left:280px;right:0;display:flex;align-items:center;justify-content:center;background:#8a9197}
-#folha iframe,#folha img{width:100%;height:100%;border:0;object-fit:contain;background:#fff}
+.lista{position:absolute;top:0;bottom:0;left:0;width:280px;overflow:auto;border-right:1px solid var(--linha);background:#fff;padding:10px}
+.lista div{display:flex;align-items:center;gap:10px;padding:12px;cursor:pointer;border-radius:10px;margin-bottom:4px}
+.lista div:hover{background:#F1F4F7}.lista div.on{background:var(--claro);color:var(--petroleo2);font-weight:600}
+.folha{position:absolute;top:0;bottom:0;left:280px;right:0;display:flex;align-items:center;justify-content:center;background:#8a9197}
+.folha iframe,.folha img{width:100%;height:100%;border:0;object-fit:contain;background:#fff}
 #vazio{color:#fff;font-size:16px}
 #entrar{background:#fff;border-radius:16px;box-shadow:0 8px 30px rgba(18,46,78,.25);padding:26px 28px;width:min(340px,90%)}
 #entrar h3{margin:0 0 4px;font-size:18px}#entrar p{margin:0 0 16px;color:var(--sub);font-size:13.5px}
 #entrar label{display:block;font-size:13px;color:var(--sub);margin:10px 0 4px}
+.barrapdf{position:absolute;top:0;left:0;right:0;height:52px;display:flex;align-items:center;gap:10px;padding:0 14px;background:#fff;border-bottom:1px solid var(--linha);z-index:1}
+.barrapdf b{margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.barrapdf .botao{width:auto;margin:0;white-space:nowrap;text-decoration:none}
+.barrapdf+iframe{position:absolute;top:52px;left:0;height:calc(100% - 52px)}
 #entrar input{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--linha);border-radius:10px;font:inherit}
 #entrar input:focus{outline:2px solid var(--petroleo);border-color:var(--petroleo)}
 #entrar .botao{width:100%;margin-top:16px}#entrar .erro{color:#B3261E;font-size:13px;min-height:18px;margin-top:8px}
@@ -110,11 +113,11 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 .cartao dt{color:var(--sub)}.cartao dd{margin:0;text-align:right;font-weight:600}
 .cartao ul{margin:0;padding-left:20px;color:var(--sub)}.cartao li{margin:4px 0}
 @media (max-width:760px){
- header{height:56px;padding:0 10px}main{top:56px}.marca small{display:none}nav button span{display:none}#baixar span{display:none}
+ header{height:56px;padding:0 10px}main{top:56px}.marca small{display:none}.marca{min-width:0;flex:1}.marca>div:last-child{min-width:0}.marca b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}nav{gap:2px}nav button{padding:9px 11px}nav button span{display:none}#baixar span{display:none}
  #ferr{top:auto;bottom:10px;left:10px;right:10px;flex-direction:row;overflow-x:auto;justify-content:space-between}
  #ferr button{width:auto;min-width:58px}#ferr hr{display:none}
  .painel{left:10px;right:10px;width:auto;top:10px;max-height:calc(100% - 110px)}
  #ficha{left:10px;right:10px;width:auto;top:auto;bottom:96px;max-height:45%}
  #dica,#tudo{bottom:96px}#barraplano{bottom:144px;padding-left:12px}#barraplano button{padding:8px 9px}#barraplano button span{display:none}#p-corte{max-height:40%}.aceso #p-corte{display:none}
- #lista{width:100%;height:130px;bottom:auto;border-right:0;border-bottom:1px solid var(--linha)}#folha{left:0;top:130px}
+ .barrapdf{padding:0 10px;gap:6px}.lista{width:100%;height:130px;bottom:auto;border-right:0;border-bottom:1px solid var(--linha)}.folha{left:0;top:130px}
 }

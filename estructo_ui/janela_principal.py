@@ -1557,10 +1557,37 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         pasta = os.path.dirname(self.caminho_projeto) if self.caminho_projeto else ""
         ifcs = ifcs_do_edificio(edificio, pasta) if edificio is not None else []
         visiveis = {m.id for m in getattr(edificio, "modelos_ifc", []) or [] if m.visivel}
-        caixa = DialogoOpcoesViewer(ifcs, pub.configurado(), visiveis, self)
+        from estructo_ui import relatorios_viewer as rv
+        caixa = DialogoOpcoesViewer(ifcs, pub.configurado(), visiveis, self,
+                                    relatorios=rv.situacao(self._contexto_do_viewer(edificio)))
         if not caixa.exec():
             return None
         return caixa.opcoes()
+
+    def _contexto_do_viewer(self, edificio):
+        """O contexto dos relatórios quando o último processamento é deste edifício; senão None."""
+        ctx = self.contexto_dos_relatorios()
+        return ctx if ctx is not None and edificio is not None and ctx.edificio.id == edificio.id else None
+
+    def _relatorios_do_viewer(self, edificio, pasta, quais) -> list:
+        """G14V.14 (22/12/2026): os PDF do resumo estrutural e do relatório geral, gravados ao lado do viewer."""
+        from PySide6.QtWidgets import QApplication
+
+        from estructo import resumo_estrutural as re_
+        from estructo_ui import relatorios_viewer as rv
+        from estructo_ui.janelas import em_segundo_plano
+        ctx = self._contexto_do_viewer(edificio) if quais else None
+        if ctx is None:
+            return []
+        if rv.RESUMO in quais and re_.o_que_falta(ctx):
+            em_segundo_plano.executar(lambda aviso: re_.calcular_o_que_falta(ctx, aviso),
+                                      "Calculando a estabilidade global e as flechas do resumo…", self,
+                                      "Gerar viewer", com_aviso=True)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)      # o PDF é montado na linha da interface
+        try:
+            return rv.gerar(ctx, pasta, quais)
+        finally:
+            QApplication.restoreOverrideCursor()
 
     def gerar_viewer(self, edificio=None, caminho: str | None = None):
         """G14V.2: Emitir › Gerar viewer. Um HTML único com o 3D da estrutura e as folhas emitidas (PDF) que estão na
@@ -1588,7 +1615,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo.bim.viewer import publicar as pub
         logins = list(opcoes.pop("logins", None) or [])
         no_site = bool(logins) and pub.configurado()    # G14V.12: pranchas no site, com login; o 3D aberto
-        exportar_viewer = partial(exportar_viewer, projeto=self.projeto, pranchas_no_site=no_site, **opcoes)
+        relatorios = self._relatorios_do_viewer(edificio, Path(caminho).parent, opcoes.pop("relatorios", None) or [])
+        exportar_viewer = partial(exportar_viewer, projeto=self.projeto, pranchas_no_site=no_site,
+                                  relatorios=relatorios, **opcoes)
 
         pranchas = pranchas_da_pasta(Path(caminho).parent)
         obra = getattr(getattr(self.projeto, "obra", None), "nome", "") or ""
@@ -1601,6 +1630,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo.bim.viewer.coordenacao import tamanho_mb
         n_ifc = len(opcoes.get("coordenacao") or ())
         extra = f", {n_ifc} IFC da coordenação" if n_ifc else ""
+        extra += f", {len(relatorios)} relatório(s)" if relatorios else ""
         falta = f" ({'; '.join(a for a in avisos if a.startswith('IFC'))})" if any(a.startswith("IFC") for a in avisos) else ""
         self.statusBar().showMessage(f"Viewer com o 3D{extra} e {len(pranchas)} folha(s), "
                                      f"{tamanho_mb(Path(caminho).stat().st_size)}: {caminho}{falta}", 8000)
@@ -1622,7 +1652,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                               "Montando o viewer com o QR nas folhas…", self, "Gerar viewer")
                     self.publicar_viewer(caminho)
         if url and no_site:
-            self.publicar_pranchas_com_login(caminho, url, pranchas, logins)
+            self.publicar_pranchas_com_login(caminho, url, [*pranchas, *relatorios], logins)
         return caminho
 
     def publicar_pranchas_com_login(self, caminho: str, url: str, pranchas, logins) -> dict | None:
@@ -1644,6 +1674,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         else:
             texto = "\n".join([f"Modelo 3D e pranchas: {url}", "Pranchas: na aba «Pranchas», entre com"]
                               + [f"  login {login}  senha {senha}" for login, senha in acessos.items()])
+        from estructo_ui import relatorios_viewer as rv
+        if any(rv.do_viewer(pr) for pr in pranchas):
+            texto += "\nA mesma senha abre os relatórios (aba «Relatórios»)."
         QApplication.clipboard().setText(texto)
         self.mostrar_acessos_viewer(texto)
         return acessos

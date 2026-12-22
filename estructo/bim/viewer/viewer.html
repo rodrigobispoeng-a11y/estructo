@@ -93,15 +93,18 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 #barraplano button:hover{background:#F1F4F7;color:var(--txt)}#barraplano svg.ic{width:20px;height:20px}
 #planotxt{font-weight:600;font-variant-numeric:tabular-nums;margin-right:8px}#barraplano #pl-ok{color:var(--petroleo2);font-weight:600}
 /* pranchas */
-#lista{position:absolute;top:0;bottom:0;left:0;width:280px;overflow:auto;border-right:1px solid var(--linha);background:#fff;padding:10px}
-#lista div{display:flex;align-items:center;gap:10px;padding:12px;cursor:pointer;border-radius:10px;margin-bottom:4px}
-#lista div:hover{background:#F1F4F7}#lista div.on{background:var(--claro);color:var(--petroleo2);font-weight:600}
-#folha{position:absolute;top:0;bottom:0;left:280px;right:0;display:flex;align-items:center;justify-content:center;background:#8a9197}
-#folha iframe,#folha img{width:100%;height:100%;border:0;object-fit:contain;background:#fff}
+.lista{position:absolute;top:0;bottom:0;left:0;width:280px;overflow:auto;border-right:1px solid var(--linha);background:#fff;padding:10px}
+.lista div{display:flex;align-items:center;gap:10px;padding:12px;cursor:pointer;border-radius:10px;margin-bottom:4px}
+.lista div:hover{background:#F1F4F7}.lista div.on{background:var(--claro);color:var(--petroleo2);font-weight:600}
+.folha{position:absolute;top:0;bottom:0;left:280px;right:0;display:flex;align-items:center;justify-content:center;background:#8a9197}
+.folha iframe,.folha img{width:100%;height:100%;border:0;object-fit:contain;background:#fff}
 #vazio{color:#fff;font-size:16px}
 #entrar{background:#fff;border-radius:16px;box-shadow:0 8px 30px rgba(18,46,78,.25);padding:26px 28px;width:min(340px,90%)}
 #entrar h3{margin:0 0 4px;font-size:18px}#entrar p{margin:0 0 16px;color:var(--sub);font-size:13.5px}
 #entrar label{display:block;font-size:13px;color:var(--sub);margin:10px 0 4px}
+.barrapdf{position:absolute;top:0;left:0;right:0;height:52px;display:flex;align-items:center;gap:10px;padding:0 14px;background:#fff;border-bottom:1px solid var(--linha);z-index:1}
+.barrapdf b{margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.barrapdf .botao{width:auto;margin:0;white-space:nowrap;text-decoration:none}
+.barrapdf+iframe{position:absolute;top:52px;left:0;height:calc(100% - 52px)}
 #entrar input{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--linha);border-radius:10px;font:inherit}
 #entrar input:focus{outline:2px solid var(--petroleo);border-color:var(--petroleo)}
 #entrar .botao{width:100%;margin-top:16px}#entrar .erro{color:#B3261E;font-size:13px;min-height:18px;margin-top:8px}
@@ -115,13 +118,13 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 .cartao dt{color:var(--sub)}.cartao dd{margin:0;text-align:right;font-weight:600}
 .cartao ul{margin:0;padding-left:20px;color:var(--sub)}.cartao li{margin:4px 0}
 @media (max-width:760px){
- header{height:56px;padding:0 10px}main{top:56px}.marca small{display:none}nav button span{display:none}#baixar span{display:none}
+ header{height:56px;padding:0 10px}main{top:56px}.marca small{display:none}.marca{min-width:0;flex:1}.marca>div:last-child{min-width:0}.marca b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}nav{gap:2px}nav button{padding:9px 11px}nav button span{display:none}#baixar span{display:none}
  #ferr{top:auto;bottom:10px;left:10px;right:10px;flex-direction:row;overflow-x:auto;justify-content:space-between}
  #ferr button{width:auto;min-width:58px}#ferr hr{display:none}
  .painel{left:10px;right:10px;width:auto;top:10px;max-height:calc(100% - 110px)}
  #ficha{left:10px;right:10px;width:auto;top:auto;bottom:96px;max-height:45%}
  #dica,#tudo{bottom:96px}#barraplano{bottom:144px;padding-left:12px}#barraplano button{padding:8px 9px}#barraplano button span{display:none}#p-corte{max-height:40%}.aceso #p-corte{display:none}
- #lista{width:100%;height:130px;bottom:auto;border-right:0;border-bottom:1px solid var(--linha)}#folha{left:0;top:130px}
+ .barrapdf{padding:0 10px;gap:6px}.lista{width:100%;height:130px;bottom:auto;border-right:0;border-bottom:1px solid var(--linha)}.folha{left:0;top:130px}
 }
 </style></head><body>
 <svg width="0" height="0" style="position:absolute"><defs>
@@ -133,6 +136,7 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 <symbol id="i-paleta" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-1.6-1.4-1.8-1.4-3 0-1 .8-1.6 1.8-1.6H17a4 4 0 0 0 4-4C21 6.4 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="15" cy="7.2" r="1.2"/></symbol>
 <symbol id="i-ajuda" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 0 1 5 .9c0 1.8-2.5 2.2-2.5 3.8"/><path d="M12 17.2h.01"/></symbol>
 <symbol id="i-folha" viewBox="0 0 24 24"><path d="M6 2.8h8l4.5 4.5V21H6z"/><path d="M14 2.8v4.5h4.5M9 12h6M9 16h6"/></symbol>
+<symbol id="i-relatorio" viewBox="0 0 24 24"><path d="M5 3h14v18H5z"/><path d="M9 17v-4M12 17V9M15 17v-6M9 6h6"/></symbol>
 <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></symbol>
 <symbol id="i-baixar" viewBox="0 0 24 24"><path d="M12 3.5v11M7 10l5 5 5-5M4.5 19.5h15"/></symbol>
 <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
@@ -150,7 +154,7 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 <symbol id="i-lixo" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></symbol>
 </defs></svg>
 <header><div class="marca"><div class="logo"><svg class="ic" style="color:#fff"><use href="#i-predio"/></svg></div><div><b id="tit"></b><small id="obra"></small></div></div>
-<nav><button id="b3d" class="on"><svg class="ic"><use href="#i-cubo"/></svg><span>Modelo 3D</span></button><button id="bpr"><svg class="ic"><use href="#i-folha"/></svg><span>Pranchas</span></button><button id="bpj"><svg class="ic"><use href="#i-info"/></svg><span>Projeto</span></button></nav>
+<nav><button id="b3d" class="on"><svg class="ic"><use href="#i-cubo"/></svg><span>Modelo 3D</span></button><button id="bpr"><svg class="ic"><use href="#i-folha"/></svg><span>Pranchas</span></button><button id="bre" style="display:none"><svg class="ic"><use href="#i-relatorio"/></svg><span>Relatórios</span></button><button id="bpj"><svg class="ic"><use href="#i-info"/></svg><span>Projeto</span></button></nav>
 <button id="baixar" title="Salvar o modelo IFC neste computador"><svg class="ic"><use href="#i-baixar"/></svg><span>Baixar IFC</span></button></header>
 <main>
 <section id="v3d" class="aba on"><canvas id="c"></canvas><canvas id="sobre"></canvas>
@@ -205,7 +209,8 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 <div id="barraplano"><span id="planotxt"></span><button id="pl-inv" title="Tirar o outro lado"><svg class="ic"><use href="#i-inverter"/></svg><span>Inverter</span></button><button id="pl-apagar" title="Apagar este plano (Delete)"><svg class="ic"><use href="#i-lixo"/></svg><span>Apagar</span></button><button id="pl-ok" title="Apagar a luz do plano e manter o corte (Esc)">Concluir</button></div>
 <div id="dica">Arraste para girar · toque num elemento para ver os dados</div>
 </section>
-<section id="vpr" class="aba"><div id="lista"></div><div id="folha"><span id="vazio">Nenhuma prancha neste arquivo.</span></div></section>
+<section id="vpr" class="aba"><div id="lista" class="lista"></div><div id="folha" class="folha"><span id="vazio">Nenhuma prancha neste arquivo.</span></div></section>
+<section id="vre" class="aba"><div id="listare" class="lista"></div><div id="folhare" class="folha"></div></section>
 <section id="projeto" class="aba"><div class="grade" id="grade"></div></section>
 </main>
 <script>
@@ -237,33 +242,46 @@ const SUB=(D.obra&&D.obra!==D.titulo)?D.obra:(D.titulo!==D.edificio?D.edificio:"
 $("#tit").textContent=D.titulo;$("#obra").textContent=SUB;
 const AP=D.aparencia,CAM=D.camera,rad=Math.PI/180;
 // ---------------------------------------------------------------- abas
-function aba(q){[["#b3d","#v3d"],["#bpr","#vpr"],["#bpj","#projeto"]].forEach(([b,s])=>{$(b).classList.toggle("on",b===q);$(s).classList.toggle("on",b===q);});if(q==="#b3d")desenhar();}
-$("#b3d").onclick=()=>aba("#b3d");$("#bpr").onclick=()=>{aba("#bpr");abrirAbaPranchas();};$("#bpj").onclick=()=>aba("#bpj");
-if(location.hash==="#pranchas")setTimeout(()=>{aba("#bpr");abrirAbaPranchas();});if(location.hash==="#projeto")setTimeout(()=>aba("#bpj"));
-// ---------------------------------------------------------------- pranchas
-// G14V.12 (08/12/2026): com D.pranchas_site, as folhas ficam no site e só saem depois do login (o 3D é aberto)
+function aba(q){[["#b3d","#v3d"],["#bpr","#vpr"],["#bre","#vre"],["#bpj","#projeto"]].forEach(([b,s])=>{$(b).classList.toggle("on",b===q);$(s).classList.toggle("on",b===q);});if(q==="#b3d")desenhar();}
+$("#b3d").onclick=()=>aba("#b3d");$("#bpr").onclick=()=>{aba("#bpr");abrirAbaPranchas();};$("#bre").onclick=()=>{aba("#bre");abrirAbaRelatorios();};$("#bpj").onclick=()=>aba("#bpj");
+if(location.hash==="#pranchas")setTimeout(()=>{aba("#bpr");abrirAbaPranchas();});if(location.hash==="#relatorios"&&D.relatorios.length)setTimeout(()=>{aba("#bre");abrirAbaRelatorios();});if(location.hash==="#projeto")setTimeout(()=>aba("#bpj"));
+// ---------------------------------------------------------------- pranchas e relatórios
+// G14V.12 (08/12/2026): com D.pranchas_site, as folhas ficam no site e só saem depois do login (o 3D é aberto).
+// G14V.14 (22/12/2026): os relatórios (resumo estrutural e relatório geral) usam o mesmo caminho, na aba deles
 const BASE=location.pathname.replace(/\/+$/,"");
-function listar(){$("#lista").innerHTML="";D.pranchas.forEach((p,k)=>{const d=document.createElement("div");d.innerHTML=`<svg class="ic"><use href="#i-folha"/></svg>${esc(p.titulo)}`;d.onclick=()=>abrirPrancha(k);$("#lista").appendChild(d);});}
-function mostrarPdf(blob){const f=$("#folha");f.innerHTML="";const e=document.createElement("iframe");e.src=URL.createObjectURL(blob);f.appendChild(e);}
-function aviso(t){$("#folha").innerHTML=`<span id="vazio">${esc(t)}</span>`;}
-function pedirLogin(){$("#lista").innerHTML="";
- $("#folha").innerHTML=`<form id="entrar"><h3>Pranchas do projeto</h3><p>${D.login_obra?"Digite a senha das pranchas que o escritório enviou.":"Entre com o login e a senha que o escritório enviou."}</p><div ${D.login_obra?'style="display:none"':""}><label for="lg">Login</label><input id="lg" autocomplete="username" autocapitalize="none" value="${esc(D.login_obra||"")}"></div><label for="sn">Senha</label><input id="sn" type="password" autocomplete="current-password" required><button class="botao prim" type="submit">Entrar</button><div class="erro" id="er"></div></form>`;
+D.relatorios=D.relatorios||[];
+const PRANCHAS={lista:"#lista",folha:"#folha",itens:()=>D.pranchas,o:"As pranchas",titulo:"Pranchas do projeto",nenhum:"Nenhuma prancha publicada.",espera:"Carregando as pranchas…"};
+const RELATORIOS={lista:"#listare",folha:"#folhare",itens:()=>D.relatorios,o:"Os relatórios",titulo:"Relatórios do projeto",nenhum:"Nenhum relatório neste arquivo.",espera:"Carregando os relatórios…",baixar:true};
+let entrou=false;
+function listar(A){$(A.lista).innerHTML="";A.itens().forEach((p,k)=>{const d=document.createElement("div");d.innerHTML=`<svg class="ic"><use href="#${A.baixar?"i-relatorio":"i-folha"}"/></svg>${esc(p.titulo)}`;d.onclick=()=>abrirPrancha(A,k);$(A.lista).appendChild(d);});}
+function mostrarPdf(A,p,blob){const f=$(A.folha),u=URL.createObjectURL(blob);f.innerHTML="";
+ if(A.baixar){const b=document.createElement("div");b.className="barrapdf";b.innerHTML=`<b>${esc(p.titulo)}</b><a class="botao" target="_blank" rel="noopener">Abrir em outra aba</a><a class="botao prim"><svg class="ic"><use href="#i-baixar"/></svg>Baixar PDF</a>`;
+  const[abre,baixa]=b.querySelectorAll("a");abre.href=baixa.href=u;baixa.download=(p.arquivo||p.titulo)+".pdf";f.appendChild(b);}
+ const e=document.createElement("iframe");e.title=p.titulo;e.src=u;f.appendChild(e);}
+function aviso(A,t){$(A.folha).innerHTML=`<span id="vazio">${esc(t)}</span>`;}
+function publicadas(j){entrou=true;const r=new Set(D.relatorios.map(p=>p.nome));D.pranchas=j.pranchas.filter(p=>!r.has(p.nome)).map(p=>({titulo:p.titulo,nome:p.nome,pdf:true}));}
+function abrirPrimeira(A){listar(A);if(A.itens().length)abrirPrancha(A,0);else aviso(A,A.nenhum);}
+function pedirLogin(A){$(A.lista).innerHTML="";[PRANCHAS,RELATORIOS].forEach(x=>{if(x!==A)$(x.folha).innerHTML="";});entrou=false;
+ $(A.folha).innerHTML=`<form id="entrar"><h3>${A.titulo}</h3><p>${D.login_obra?"Digite a senha que o escritório enviou.":"Entre com o login e a senha que o escritório enviou."}</p><div ${D.login_obra?'style="display:none"':""}><label for="lg">Login</label><input id="lg" autocomplete="username" autocapitalize="none" value="${esc(D.login_obra||"")}"></div><label for="sn">Senha</label><input id="sn" type="password" autocomplete="current-password" required><button class="botao prim" type="submit">Entrar</button><div class="erro" id="er"></div></form>`;
  $("#entrar").onsubmit=ev=>{ev.preventDefault();$("#er").textContent="";
   fetch(BASE+"/entrar",{method:"POST",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify({login:$("#lg").value,senha:$("#sn").value})})
-  .then(r=>r.json().then(j=>[r.status,j])).then(([st,j])=>{if(st===200){D.pranchas=j.pranchas.map(p=>({titulo:p.titulo,nome:p.nome,pdf:true}));listar();if(D.pranchas.length)abrirPrancha(0);else aviso("Nenhuma prancha publicada.");}
+  .then(r=>r.json().then(j=>[r.status,j])).then(([st,j])=>{if(st===200){publicadas(j);abrirPrimeira(A);}
    else $("#er").textContent=(D.login_obra&&st===401)?"Senha incorreta.":(j.erro||"Não foi possível entrar.");}).catch(()=>{$("#er").textContent="Sem conexão com o site.";});};
  setTimeout(()=>(D.login_obra?$("#sn"):$("#lg")).focus());}
-function abrirPrancha(k){const p=D.pranchas[k];[...$("#lista").children].forEach((e,i)=>e.classList.toggle("on",i===k));
- if(D.pranchas_site){fetch(BASE+"/pranchas/"+encodeURIComponent(p.nome),{credentials:"same-origin"}).then(r=>{if(r.status===401){pedirLogin();return null;}if(!r.ok){aviso("Prancha não encontrada.");return null;}return r.blob();}).then(b=>{if(b)mostrarPdf(b);}).catch(()=>aviso("Sem conexão com o site."));return;}
- const f=$("#folha");f.innerHTML="";const e=document.createElement(p.pdf?"iframe":"img");
- if(p.pdf){fetch(p.uri).then(r=>r.blob()).then(b=>{e.src=URL.createObjectURL(b);});}else e.src=p.uri;f.appendChild(e);}
-let pranchasAbertas=false;
-function abrirAbaPranchas(){if(!D.pranchas_site||pranchasAbertas)return;pranchasAbertas=true;
- if(location.protocol==="file:"){aviso("As pranchas ficam no site: abra este modelo pelo link ou pelo QR code das pranchas.");return;}
- $("#lista").innerHTML="";aviso("Carregando as pranchas…");
- fetch(BASE+"/pranchas",{credentials:"same-origin"}).then(r=>r.status===401?(pedirLogin(),null):r.json()).then(j=>{if(!j)return;D.pranchas=j.pranchas.map(p=>({titulo:p.titulo,nome:p.nome,pdf:true}));listar();if(D.pranchas.length)abrirPrancha(0);else aviso("Nenhuma prancha publicada.");}).catch(()=>aviso("Sem conexão com o site."));}
-listar();
-if(!D.pranchas_site&&D.pranchas.length)abrirPrancha(0);
+function abrirPrancha(A,k){const p=A.itens()[k];[...$(A.lista).children].forEach((e,i)=>e.classList.toggle("on",i===k));
+ if(D.pranchas_site){fetch(BASE+"/pranchas/"+encodeURIComponent(p.nome),{credentials:"same-origin"}).then(r=>{if(r.status===401){pedirLogin(A);return null;}if(!r.ok){aviso(A,"Arquivo não encontrado.");return null;}return r.blob();}).then(b=>{if(b)mostrarPdf(A,p,b);}).catch(()=>aviso(A,"Sem conexão com o site."));return;}
+ if(p.pdf){fetch(p.uri).then(r=>r.blob()).then(b=>mostrarPdf(A,p,b));return;}
+ const f=$(A.folha);f.innerHTML="";const e=document.createElement("img");e.src=p.uri;f.appendChild(e);}
+function abrirDoSite(A){
+ if(location.protocol==="file:"){aviso(A,A.o+" ficam no site: abra este modelo pelo link ou pelo QR code das pranchas.");return;}
+ if(entrou){if(!$(A.folha).querySelector("iframe"))abrirPrimeira(A);return;}
+ if($(A.folha).querySelector("#entrar"))return;
+ $(A.lista).innerHTML="";aviso(A,A.espera);
+ fetch(BASE+"/pranchas",{credentials:"same-origin"}).then(r=>r.status===401?(pedirLogin(A),null):r.json()).then(j=>{if(j){publicadas(j);abrirPrimeira(A);}}).catch(()=>aviso(A,"Sem conexão com o site."));}
+function abrirAbaPranchas(){if(D.pranchas_site)abrirDoSite(PRANCHAS);}
+function abrirAbaRelatorios(){if(D.pranchas_site)abrirDoSite(RELATORIOS);else if(!$("#folhare").firstChild)abrirPrimeira(RELATORIOS);}
+listar(PRANCHAS);if(D.relatorios.length)$("#bre").style.display="";
+if(!D.pranchas_site&&D.pranchas.length)abrirPrancha(PRANCHAS,0);
 // ---------------------------------------------------------------- projeto e IFC
 function baixarIFC(){const b=Uint8Array.from(atob(D.ifc.gz),c=>c.charCodeAt(0));
  const salvar=blob=>{const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=D.ifc.nome;document.body.appendChild(a);a.click();a.remove();};

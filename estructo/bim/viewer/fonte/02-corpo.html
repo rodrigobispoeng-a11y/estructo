@@ -8,6 +8,7 @@
 <symbol id="i-paleta" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-1.6-1.4-1.8-1.4-3 0-1 .8-1.6 1.8-1.6H17a4 4 0 0 0 4-4C21 6.4 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="15" cy="7.2" r="1.2"/></symbol>
 <symbol id="i-ajuda" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 0 1 5 .9c0 1.8-2.5 2.2-2.5 3.8"/><path d="M12 17.2h.01"/></symbol>
 <symbol id="i-folha" viewBox="0 0 24 24"><path d="M6 2.8h8l4.5 4.5V21H6z"/><path d="M14 2.8v4.5h4.5M9 12h6M9 16h6"/></symbol>
+<symbol id="i-relatorio" viewBox="0 0 24 24"><path d="M5 3h14v18H5z"/><path d="M9 17v-4M12 17V9M15 17v-6M9 6h6"/></symbol>
 <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></symbol>
 <symbol id="i-baixar" viewBox="0 0 24 24"><path d="M12 3.5v11M7 10l5 5 5-5M4.5 19.5h15"/></symbol>
 <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
@@ -25,7 +26,7 @@
 <symbol id="i-lixo" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></symbol>
 </defs></svg>
 <header><div class="marca"><div class="logo"><svg class="ic" style="color:#fff"><use href="#i-predio"/></svg></div><div><b id="tit"></b><small id="obra"></small></div></div>
-<nav><button id="b3d" class="on"><svg class="ic"><use href="#i-cubo"/></svg><span>Modelo 3D</span></button><button id="bpr"><svg class="ic"><use href="#i-folha"/></svg><span>Pranchas</span></button><button id="bpj"><svg class="ic"><use href="#i-info"/></svg><span>Projeto</span></button></nav>
+<nav><button id="b3d" class="on"><svg class="ic"><use href="#i-cubo"/></svg><span>Modelo 3D</span></button><button id="bpr"><svg class="ic"><use href="#i-folha"/></svg><span>Pranchas</span></button><button id="bre" style="display:none"><svg class="ic"><use href="#i-relatorio"/></svg><span>Relatórios</span></button><button id="bpj"><svg class="ic"><use href="#i-info"/></svg><span>Projeto</span></button></nav>
 <button id="baixar" title="Salvar o modelo IFC neste computador"><svg class="ic"><use href="#i-baixar"/></svg><span>Baixar IFC</span></button></header>
 <main>
 <section id="v3d" class="aba on"><canvas id="c"></canvas><canvas id="sobre"></canvas>
@@ -80,7 +81,8 @@
 <div id="barraplano"><span id="planotxt"></span><button id="pl-inv" title="Tirar o outro lado"><svg class="ic"><use href="#i-inverter"/></svg><span>Inverter</span></button><button id="pl-apagar" title="Apagar este plano (Delete)"><svg class="ic"><use href="#i-lixo"/></svg><span>Apagar</span></button><button id="pl-ok" title="Apagar a luz do plano e manter o corte (Esc)">Concluir</button></div>
 <div id="dica">Arraste para girar · toque num elemento para ver os dados</div>
 </section>
-<section id="vpr" class="aba"><div id="lista"></div><div id="folha"><span id="vazio">Nenhuma prancha neste arquivo.</span></div></section>
+<section id="vpr" class="aba"><div id="lista" class="lista"></div><div id="folha" class="folha"><span id="vazio">Nenhuma prancha neste arquivo.</span></div></section>
+<section id="vre" class="aba"><div id="listare" class="lista"></div><div id="folhare" class="folha"></div></section>
 <section id="projeto" class="aba"><div class="grade" id="grade"></div></section>
 </main>
 <script>

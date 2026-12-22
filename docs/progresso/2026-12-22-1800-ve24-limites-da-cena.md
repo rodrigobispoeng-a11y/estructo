@@ -22,4 +22,4 @@ Uma terceira rodada, com a máquina ocupada, deu o mesmo sentido.
 11 % mais lento na 06-LAZER do notebook (duas rodadas).
 
 **Pendências.** Mandar os pontos à placa sem o deslocamento/escala automático do VTK (modo C do roteiro) ganha 17 a 24 %, mas
-muda o arredondamento de até ~0,1 % dos pixels: VE.25, com ok visual.
+muda o arredondamento de até 0,2 % dos pixels: VE.25, com ok visual.

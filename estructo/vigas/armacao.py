@@ -1967,7 +1967,7 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
                                      "chega às pontas das que vão aos apoios"))
                 n_corr, t = nb, None
         tr = cortantes[v.indice]
-        as_rst_vao = tr.a_l * CM / tr.cortante.d * tr.vsd / aco.fyd   # 18.3.2.4.1: Rst = (aℓ/d)·Vd
+        as_rst_vao = tr.a_l * CM / tr.cortante.d_banzo * tr.vsd / aco.fyd   # 18.3.2.4.1: Rst = (aℓ/d)·Vd
         ganchos, pontas = [], []
         for apoio, direita in ((v.apoio_esq, False), (v.apoio_dir, True)):
             if vao_do_lado(apoio, direita) is None:   # apoio extremo: gancho calculado, até o cobrimento
@@ -1975,7 +1975,7 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
                 if par.ancoragem_cortante_do_apoio:
                     # D-2110: Vd do próprio apoio (18.3.2.4.1, «Vd a força cortante no apoio»), nunca acima da do vão
                     vd = cortante_no_apoio(env, apoio, direita, ini, fim)
-                    as_rst = tr.a_l * CM / tr.cortante.d * min(vd, tr.vsd) / aco.fyd
+                    as_rst = tr.a_l * CM / tr.cortante.d_banzo * min(vd, tr.vsd) / aco.fyd
                 if par.ancoragem_momento_apoio:
                     # D-2112: Fsd = MSd/z + (aℓ/d)·VSd (18.3.2.4 b, Emenda 1:2026), MSd/z pela armadura de tração do
                     # dimensionamento da seção do vão com o MSd positivo do apoio

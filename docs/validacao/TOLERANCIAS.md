@@ -85,3 +85,6 @@ grandeza na obra (D-1881). O aço do placar é o necessário calculado pelo TQS 
 (D-1883): o detalhamento entregue tem edição à mão. Nos pilares é o «As nec.» da ASFOCS de cada pilar, por lance e
 bitola (a coluna AS da LISPIL é o aço efetivo do arranjo; D-1885). Blocos (Prin.X/Y da BLOCO.LST) e sapatas (As,det calculado da
 DIMSAP.LST) entram pelo item 13 (D-1884); lajes ficam fora enquanto o TQS não der o As calculado em texto.
+
+Item 15 nos pilares (D-2445, Eng. Rodrigo, 22/12/2026): barras diferentes, com o aço necessário do lance dentro do item
+13, são escolha do detalhamento e ficam informativas; o estribo também, quando só acompanha a bitola longitudinal.

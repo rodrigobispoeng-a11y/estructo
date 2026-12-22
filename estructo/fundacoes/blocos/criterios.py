@@ -51,6 +51,9 @@ class ParametrosBlocos:
     coef_altura_util: float = 0.9       # D-2365: COEFRED do TQS, z = coef·(h − estaca no bloco − x/2); 0 = d − x/2
     quadrado_tolerancia: float = 0.09   # m, D-2365: bloco «quadrado» (x e y igualados pela maior, com o MBT do TQS)
 
+    tirante_7_24: str = "CEB-FIP do TQS"    # D-2444: 7 a 24 estacas, «CEB-FIP do TQS» ou «treliça do Estructo»
+    ceb_mult: float = 1.25              # D-2444: multiplicador da principal de 7 a 24 estacas (padrão do TQS)
+
     def reacoes(self):
         """Função de reações do critério (assinatura `f(bloco, carga)`)."""
         from estructo.fundacoes.blocos import reacoes as rc
@@ -105,7 +108,13 @@ class ParametrosBlocos:
     def mbt_tqs(self, bloco, nec, combinacoes):
         """D-2365: `Necessidades` com os tirantes principais pelo MBT do TQS e o bloco quadrado igualado, quando o
         critério pede e o bloco cabe no MBT (`mbt_tqs.aplica`); senão, a da treliça."""
+        from estructo.fundacoes.blocos import ceb_tqs
         from estructo.fundacoes.blocos import mbt_tqs as mb
+        if self.tirante_7_24.startswith("CEB"):                    # D-2444: 7 a 24 estacas
+            ceb = ceb_tqs.aplicar(bloco, nec, combinacoes, self.gama_n, self.phi_d_linha / 1000.0, self.ceb_mult,
+                                  self.quadrado_tolerancia)
+            if ceb is not None:
+                return ceb
         if not self.tirante_principal.startswith("MBT"):
             return nec
         fx = mb.faixas(bloco, combinacoes, self.gama_n, self.coef_altura_util, bloco.altura - self.d_linha(bloco))
@@ -139,7 +148,8 @@ _CAMPOS = {"espacamento_min_d": "blocos_espacamento_min_d", "folga_borda": "bloc
            "gama_n": "blocos_gama_n", "mult_malha": "blocos_mult_malha", "braco": "blocos_braco_bielas",
            "no_pilar": "blocos_no_pilar", "gama_n_no_estaca": "blocos_gama_n_no_estaca",
            "tirante_principal": "blocos_tirante_principal", "coef_altura_util": "blocos_coef_altura_util",
-           "quadrado_tolerancia": "blocos_quadrado_tolerancia"}
+           "quadrado_tolerancia": "blocos_quadrado_tolerancia",
+           "tirante_7_24": "blocos_tirante_7_24", "ceb_mult": "blocos_ceb_mult"}
 
 
 def parametros(sobrescritas=(), norma: str = "NBR 6118:2023", edificio: str | None = None,

@@ -119,6 +119,48 @@ if ($hashAtual -ne $hashSalvo.Trim()) {
     Set-Content -Path $arquivoHash -Value $hashAtual
 }
 
+# 3b. Núcleo Rust (RR.2, 15/12/2026). Sem ele o app roda na reserva em Python e o global dos pilares leva várias vezes
+# mais (OBRA-3: 45 min). O CI compila a roda do Windows a cada mudança do núcleo e a publica na versão
+# "nucleo-windows" do GitHub, com a árvore git da pasta nucleo/ de que saiu (nucleo-arvore.txt). Aqui ela só é
+# instalada se a árvore for a mesma deste código; senão o núcleo antigo sai (um núcleo de outra versão pode não ter as
+# funções que o código chama) e o app abre na reserva em Python até o CI publicar o novo (alguns minutos).
+$ErrorActionPreference = "Continue"
+$arvoreNucleo = (git rev-parse HEAD:nucleo 2>$null)
+$arquivoNucleo = Join-Path $pastaVenv "nucleo.arvore"
+$nucleoSalvo = if (Test-Path $arquivoNucleo) { (Get-Content $arquivoNucleo -Raw).Trim() } else { "" }
+if ($arvoreNucleo -and $arvoreNucleo.Trim() -ne $nucleoSalvo) {
+    $arvoreNucleo = $arvoreNucleo.Trim()
+    $instalado = $false
+    try {
+        $versaoGit = Invoke-RestMethod -UseBasicParsing -TimeoutSec 20 `
+            "https://api.github.com/repos/rodrigobispoeng-a11y/estructo/releases/tags/nucleo-windows"
+        $txt = $versaoGit.assets | Where-Object { $_.name -eq "nucleo-arvore.txt" } | Select-Object -First 1
+        $roda = $versaoGit.assets | Where-Object { $_.name -like "estructo_nucleo-*win_amd64.whl" } | Select-Object -First 1
+        $tmp = Join-Path ([System.IO.Path]::GetTempPath()) "estructo-nucleo"
+        New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+        if ($txt -and $roda) {
+            $arquivoTxt = Join-Path $tmp "nucleo-arvore.txt"
+            Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 $txt.browser_download_url -OutFile $arquivoTxt
+            if ((Get-Content $arquivoTxt -Raw).Trim() -eq $arvoreNucleo) {
+                $arquivoRoda = Join-Path $tmp $roda.name
+                Invoke-WebRequest -UseBasicParsing -TimeoutSec 300 $roda.browser_download_url -OutFile $arquivoRoda
+                & $python -m pip install --quiet --force-reinstall --no-deps $arquivoRoda
+                if ($LASTEXITCODE -eq 0) {
+                    Set-Content -Path $arquivoNucleo -Value $arvoreNucleo
+                    $instalado = $true
+                    Escrever "Núcleo Rust atualizado." Cyan
+                }
+            }
+        }
+    } catch { }
+    if (-not $instalado) {
+        & $python -m pip uninstall --quiet -y estructo_nucleo *> $null
+        if (Test-Path $arquivoNucleo) { Remove-Item $arquivoNucleo }
+        Escrever "O núcleo Rust desta versão ainda não está publicado (ou não baixou). O Estructo abre na reserva em Python, mais lenta; feche e abra de novo em alguns minutos." Yellow
+    }
+}
+$ErrorActionPreference = "Stop"
+
 # 4. Testes (só com -ComTestes, pelo "Testar Estructo.cmd")
 if ($ComTestes) {
     Escrever "Rodando os testes..." Cyan

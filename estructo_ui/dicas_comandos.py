@@ -57,6 +57,7 @@ DICAS = {
                                  "voltar a todos os tipos.",
     "editar.filtro_cargas": "A seleção pega só cargas (vale quando as cargas forem objetos lançados na planta; hoje "
                             "elas ficam nas lajes e vigas); clique de novo para voltar a todos os tipos.",
+    "editar.filtro_cotas": "A seleção pega só cotas e textos (anotações da planta); clique de novo para voltar a todos os tipos.",
     "editar.semelhantes": "Seleciona os elementos do mesmo tipo e seção do selecionado.",
     "editar.converter": "Converte o elemento selecionado em outro tipo, mantendo a geometria.",
     "modelagem.pilar": "Clique o ponto de inserção do pilar (opções na barra de cima). F4 gira 90°, F2 troca o ponto de "

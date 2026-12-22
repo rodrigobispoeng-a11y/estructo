@@ -19,7 +19,7 @@ from estructo.modelo import elementos as el
 from test_grelha_pavimento import _caso, _gerar
 
 # D-378: oráculos com a carga da laje no contorno nos eixos (critério «Contorno da laje»)
-pytestmark = pytest.mark.usefixtures("area_de_carga_nos_eixos")
+pytestmark = pytest.mark.usefixtures("area_de_carga_nos_eixos", "pp_portico_pelo_volume_antes_d2330")
 
 GAMA = 25.0
 
@@ -43,6 +43,7 @@ def _reacao_vertical(snap, caso):
     return sum(v[2] for v in r.reacoes.values()), r
 
 
+@pytest.mark.usefixtures("carga_laje_tributaria_no_teste_d2324")   # D-2324: oráculo com a carga da D-59
 def test_peso_da_laje_chega_inteiro_ao_portico_no_lugar_certo():
     _proj, _ed, cob, g, p = _modelo()
     t = tr.transferir(p, [g])
@@ -90,6 +91,7 @@ def test_cargas_ficam_nas_vigas_do_portico_com_a_origem_na_laje():
     assert any(x.chave == "grelhas_transferidas" for x in t.portico.parametros)
 
 
+@pytest.mark.usefixtures("carga_laje_tributaria_no_teste_d2324")   # D-2324: oráculo com a carga da D-59
 def test_carga_por_area_e_paredes_na_laje_e_na_viga():
     """Variável 2 kN/m² no contorno: 2 × 10 = 20 kN no centro. Paredes de 4 kN/m: uma no meio da laje, de (0,5; 1,5) a
     (3,5; 1,5), 12 kN em (2; 1,5); outra sobre o eixo da V1, de (1; 0) a (3; 0), 8 kN em (2; 0), que a K.4d põe nas

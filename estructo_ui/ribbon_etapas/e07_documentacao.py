@@ -34,7 +34,11 @@ ETAPA = Etapa(7, "Documentação", "pranchas", (
                          GrupoRibbon("Revisão", (_g("documentacao.anotacoes", "Anotações", "anotacao",
                                                     palavras=("pendências", "dúvidas", "revisão")),)))),
     AbaRibbon("Tabelas", (GrupoRibbon("Tabelas", (_g("documentacao.lista_ferros", "Lista de ferros", "lista_ferros",
-                                                     palavras=("quantitativos", "aço")),)),)),
+                                                     palavras=("quantitativos", "aço")),
+                                                  # 13/12/2026: a planta de cargas do TQS na prancha de locação
+                                                  _g("documentacao.planta_cargas", "Planta de cargas", "planta_cargas",
+                                                     palavras=("tabela de cargas", "reações", "reações de apoio",
+                                                               "cargas na fundação", "PORLID")))),)),
     AbaRibbon("Emitir", (GrupoRibbon("Emitir", (_g("documentacao.exportar", "Emitir folhas", "exportar",   # P.7l
                                                    palavras=("DWG", "DXF", "PDF", "plotar", "exportar", "revisão")),
                                                 # P.7l1: a planta do pavimento como sai nas fôrmas (Ctrl+P)

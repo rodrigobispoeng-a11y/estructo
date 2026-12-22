@@ -78,6 +78,9 @@ class Referencias:
     _centroides: tuple = field(default=None, repr=False, compare=False)
     _desenhados_c: tuple = field(default=None, repr=False, compare=False)
     _conjunto: frozenset = field(default=None, repr=False, compare=False)
+    _caixas: dict = field(default=None, repr=False, compare=False)
+    # IU.F103: chave de `_sem_repetidos` → ponto, dos `pontos` (quando quem fez já tinha): `somar` junta sem refazer
+    _chaves: dict = field(default=None, repr=False, compare=False)
 
     def matriz(self) -> np.ndarray:
         if self._matriz is None:
@@ -107,6 +110,113 @@ class Referencias:
         if self._conjunto is None:
             object.__setattr__(self, "_conjunto", frozenset(self.segmentos))
         return self._conjunto
+
+    # --- M9 (2º diagnóstico de desempenho, 13/12/2026): triagem pelas caixas ------------------------------------
+    # O cursor só pega o que está a até `raio` dele, e a distância a um segmento nunca é menor que a distância à caixa
+    # dele: quem fica fora da caixa alargada de `raio` não passaria no teste exato. As listas abaixo são as de antes
+    # sem esses (mesma ordem), e o teste exato continua o mesmo: o snap sai igual, sem percorrer 15 mil traços em
+    # Python a cada movimento do mouse.
+    def _caixas_de(self, nome: str) -> np.ndarray:
+        if self._caixas is None:
+            object.__setattr__(self, "_caixas", {})
+        caixas = self._caixas.get(nome)
+        if caixas is None:
+            if nome in ("medios", "centroides", "nos"):
+                pontos = {"medios": lambda: (*self.medios(), *self.medios_extra), "centroides": self.centroides,
+                          "nos": lambda: self.nos}[nome]()
+                m = np.asarray(pontos, dtype=float).reshape(-1, 2)
+                caixas = np.hstack([m, m])
+            else:
+                caixas = _caixas_dos_segmentos(np.asarray(getattr(self, nome), dtype=float).reshape(-1, 4))
+            self._caixas[nome] = caixas
+        return caixas
+
+    def _perto(self, nome: str, lista: Sequence, p: Ponto, raio: float) -> list:
+        caixas = self._caixas_de(nome)
+        if not len(caixas):
+            return []
+        r = raio * (1.0 + 1e-9) + 1e-12             # folga contra o arredondamento do teste exato
+        x, y = p
+        dentro = np.flatnonzero((caixas[:, 0] <= x + r) & (caixas[:, 2] >= x - r)
+                                & (caixas[:, 1] <= y + r) & (caixas[:, 3] >= y - r))
+        return [lista[i] for i in dentro.tolist()]
+
+    def segmentos_perto(self, p: Ponto, raio: float) -> list[Segmento]:
+        """Os segmentos (na ordem de `segmentos`) cuja caixa fica a até `raio` de `p`."""
+        return self._perto("segmentos", self.segmentos, p, raio)
+
+    def curvas_perto(self, p: Ponto, raio: float) -> list[Segmento]:
+        return self._perto("curvas", self.curvas, p, raio)
+
+    def eixos_perto(self, p: Ponto, raio: float) -> list[Segmento]:
+        return self._perto("eixos", self.eixos, p, raio)
+
+    def medios_perto(self, p: Ponto, raio: float) -> list[Ponto]:
+        """Os pontos médios (dos segmentos e os extras, nessa ordem) a até `raio` de `p` em x e em y."""
+        return self._perto("medios", (*self.medios(), *self.medios_extra), p, raio)
+
+    def centroides_perto(self, p: Ponto, raio: float) -> list[Ponto]:
+        return self._perto("centroides", self.centroides(), p, raio)
+
+    def nos_perto(self, p: Ponto, raio: float) -> list[Ponto]:
+        return self._perto("nos", self.nos, p, raio)
+
+
+def _caixas_dos_segmentos(m: np.ndarray) -> np.ndarray:
+    return np.column_stack([np.minimum(m[:, 0], m[:, 2]), np.minimum(m[:, 1], m[:, 3]),
+                            np.maximum(m[:, 0], m[:, 2]), np.maximum(m[:, 1], m[:, 3])])
+
+
+def guardar_matrizes(refs: Referencias, matriz: np.ndarray | None, segmentos: np.ndarray | None,
+                     medios: tuple, centroides: tuple, m_centroides: np.ndarray | None) -> None:
+    """IU.F111 (15/12/2026): deixa nas referências as contas preguiçosas da triagem do cursor já feitas por quem as
+    montou juntando partes guardadas (`planta.referencias_de_snap`): `matriz` dos pontos (sem repetidos, na ordem de
+    `pontos`), os `segmentos` em matriz (n, 4), os médios deles e os centros geométricos dos polígonos. Só vale para
+    referências sem `desenhados` nem `medios_extra` (as listas das contas ficam só com as partes juntadas)."""
+    if refs.desenhados or refs.medios_extra:
+        raise ValueError("guardar_matrizes: referências com desenhados ou médios extras")
+    caixas: dict = {}
+    if matriz is not None:
+        object.__setattr__(refs, "_matriz", matriz.reshape(-1, 2))
+    elif not refs.pontos:
+        object.__setattr__(refs, "_matriz", np.zeros((0, 2)))
+    m = (segmentos if segmentos is not None else np.zeros((0, 4))).reshape(-1, 4)
+    caixas["segmentos"] = _caixas_dos_segmentos(m)
+    object.__setattr__(refs, "_medios", tuple(medios))
+    md = (m[:, :2] + m[:, 2:]) / 2
+    caixas["medios"] = np.hstack([md, md])
+    object.__setattr__(refs, "_centroides", tuple(centroides))
+    mc = (m_centroides if m_centroides is not None else np.zeros((0, 2))).reshape(-1, 2)
+    caixas["centroides"] = np.hstack([mc, mc])
+    object.__setattr__(refs, "_caixas", caixas)
+
+
+def _juntar_matrizes(saida: Referencias, a: Referencias, b: Referencias, novos_de_b: list | None) -> None:
+    """IU.F111: as contas preguiçosas de `a` (a planta, grande) que já estavam feitas passam para a soma juntando as de
+    `b` (pequena); mesmos valores da conta feita na soma. `novos_de_b`: os pontos de `b` que entraram (na ordem)."""
+    caixas: dict = {}
+    if a._matriz is not None:
+        if not b.pontos:
+            object.__setattr__(saida, "_matriz", a._matriz)
+        elif novos_de_b is not None:
+            nb = np.asarray(novos_de_b, dtype=float).reshape(-1, 2)
+            object.__setattr__(saida, "_matriz", np.concatenate([a._matriz, nb]) if len(nb) else a._matriz)
+    if a._medios is not None:
+        object.__setattr__(saida, "_medios", a._medios + b.medios())
+    ca = a._caixas or {}
+    if "segmentos" in ca:
+        caixas["segmentos"] = np.concatenate([ca["segmentos"], b._caixas_de("segmentos")]) if b.segmentos \
+            else ca["segmentos"]
+    if "medios" in ca and not a.medios_extra and not b.medios_extra:
+        caixas["medios"] = np.concatenate([ca["medios"], b._caixas_de("medios")]) if b.segmentos else ca["medios"]
+    if not a.desenhados:              # a ordem é (polígonos de a, de b, desenhados de a, de b)
+        if a._centroides is not None:
+            object.__setattr__(saida, "_centroides", a._centroides + b.centroides())
+        if "centroides" in ca:
+            caixas["centroides"] = np.concatenate([ca["centroides"], b._caixas_de("centroides")]) \
+                if (b.poligonos or b.desenhados) else ca["centroides"]
+    if caixas:
+        object.__setattr__(saida, "_caixas", caixas)
 
 
 def normalizar_ativos(ativos: Iterable[str] | None) -> set[str]:
@@ -215,7 +325,8 @@ def adquirir(cursor, refs: Referencias, raio: float, adquiridas: Sequence[Segmen
     cursor = _p(cursor)
     existentes = refs.conjunto_de_segmentos()
     adquiridas = [s for s in adquiridas if s in existentes]     # a linha apagada (ou do outro pavimento) sai
-    tocadas = [(_p(a), _p(b)) for a, b in refs.segmentos if _distancia_segmento(cursor, _p(a), _p(b)) <= raio]
+    tocadas = [(_p(a), _p(b)) for a, b in refs.segmentos_perto(cursor, raio)
+               if _distancia_segmento(cursor, _p(a), _p(b)) <= raio]
     if not tocadas:
         return tuple(adquiridas)
     tocada = min(tocadas, key=lambda s: _distancia_segmento(cursor, *s))
@@ -369,13 +480,15 @@ def _candidatos_de_ponto(cursor: Ponto, refs: Referencias, raio: float, ativos: 
         if d[k] <= raio:
             saida.append((float(d[k]), ordem["Extremidade"], Snap("Extremidade", _p(m[k]))))
     if "Ponto médio" in ativos:
-        juntar("Ponto médio", (*refs.medios(), *refs.medios_extra))
+        juntar("Ponto médio", refs.medios_perto(cursor, raio))
     perto: list[Segmento] = []
     n_retos = 0
     if {"Interseção", "Interseção aparente"} & ativos:
-        perto = [(_p(a), _p(b)) for a, b in refs.segmentos if _distancia_segmento(cursor, _p(a), _p(b)) <= raio]
+        perto = [(_p(a), _p(b)) for a, b in refs.segmentos_perto(cursor, raio)
+                 if _distancia_segmento(cursor, _p(a), _p(b)) <= raio]
         n_retos = len(perto)
-        perto += [(_p(a), _p(b)) for a, b in refs.curvas if _distancia_segmento(cursor, _p(a), _p(b)) <= raio]
+        perto += [(_p(a), _p(b)) for a, b in refs.curvas_perto(cursor, raio)
+                  if _distancia_segmento(cursor, _p(a), _p(b)) <= raio]
 
     def _mesma_curva(i: int, j: int) -> bool:
         # trechos vizinhos da mesma curva se tocam na ponta comum: isso não é interseção
@@ -406,11 +519,11 @@ def _candidatos_de_ponto(cursor: Ponto, refs: Referencias, raio: float, ativos: 
     if "Quadrante" in ativos:
         juntar("Quadrante", [q for c in refs.circulos for q in quadrantes_do_circulo(c)] + list(refs.quadrantes))
     if "Nó" in ativos:
-        juntar("Nó", refs.nos)
+        juntar("Nó", refs.nos_perto(cursor, raio))
     if "Inserção" in ativos:
         juntar("Inserção", refs.insercoes)
     if "Centro geométrico" in ativos and (refs.poligonos or refs.desenhados):
-        juntar("Centro geométrico", refs.centroides())
+        juntar("Centro geométrico", refs.centroides_perto(cursor, raio))
     if "Interseção aparente" in ativos:
         linhas = list(dict.fromkeys([*perto[:n_retos], *((_p(a), _p(b)) for a, b in adquiridas)]))
         juntar("Interseção aparente", (c for i in range(len(linhas)) for j in range(i + 1, len(linhas))
@@ -430,7 +543,8 @@ def resolver(cursor, refs: Referencias, raio: float, base=None, ativos: Iterable
         return min(candidatos, key=lambda c: (round(c[0], 12), c[1]))[2]
     perto: list[Segmento] = []
     if "Perpendicular" in ativos and base is not None:
-        perto = [(_p(a), _p(b)) for a, b in refs.segmentos if _distancia_segmento(cursor, _p(a), _p(b)) <= raio]
+        perto = [(_p(a), _p(b)) for a, b in refs.segmentos_perto(cursor, raio)
+                 if _distancia_segmento(cursor, _p(a), _p(b)) <= raio]
     if base is not None and "Perpendicular" in ativos and perto:
         pes = (pe_perpendicular(base, a, b) for a, b in perto)
         q = _mais_proximo(cursor, (p for p in pes if p is not None), raio)
@@ -468,20 +582,23 @@ def resolver(cursor, refs: Referencias, raio: float, base=None, ativos: Iterable
         if base is not None and "Ortogonal" in ativos:
             # com o Ortogonal ligado, o ponto no eixo é onde o raio ortogonal o cruza (a direção não entorta)
             o = ortogonal(base, cursor, angulo_orto)
-            alvos = (_raio_no_segmento(_p(base), o, _p(a), _p(b)) for a, b in refs.eixos)
+            alvos = (_raio_no_segmento(_p(base), o, _p(a), _p(b)) for a, b in refs.eixos_perto(o, raio))
             q = _mais_proximo(o, (t for t in alvos if t is not None), raio)
         else:
-            q = _mais_proximo(cursor, (projecao_no_segmento(cursor, _p(a), _p(b)) for a, b in refs.eixos), raio)
+            q = _mais_proximo(cursor, (projecao_no_segmento(cursor, _p(a), _p(b))
+                                       for a, b in refs.eixos_perto(cursor, raio)), raio)
         if q is not None:
             return Snap("No eixo", q)
     if "Mais próximo" in ativos:
-        alvos = [projecao_no_segmento(cursor, _p(a), _p(b)) for a, b in (*refs.segmentos, *refs.curvas)]
+        alvos = [projecao_no_segmento(cursor, _p(a), _p(b))
+                 for a, b in (*refs.segmentos_perto(cursor, raio), *refs.curvas_perto(cursor, raio))]
         alvos += [mais_proximo_no_circulo(cursor, c) for c in refs.circulos]
         q = _mais_proximo(cursor, alvos, raio)
         if q is not None:
             return Snap("Mais próximo", q)
     if SOBRE_A_LINHA in ativos and refs.segmentos:
-        q = _mais_proximo(cursor, (projecao_no_segmento(cursor, _p(a), _p(b)) for a, b in refs.segmentos), raio)
+        q = _mais_proximo(cursor, (projecao_no_segmento(cursor, _p(a), _p(b))
+                                   for a, b in refs.segmentos_perto(cursor, raio)), raio)
         if q is not None:
             return Snap(SOBRE_A_LINHA, q)
     # sobre a curva ou o contorno desenhado (como o AutoCAD): o centro dela; só quando o Ortogonal não está guiando e
@@ -553,11 +670,48 @@ def referencias(pontos: Sequence[Ponto] = (), segmentos: Sequence[Segmento] = ()
 
 
 def somar(a: Referencias, b: Referencias) -> Referencias:
-    """As duas referências juntas (J.19: as da planta e as das linhas de construção, das anotações...)."""
-    return referencias(list(a.pontos) + list(b.pontos), list(a.segmentos) + list(b.segmentos),
-                       list(a.eixos) + list(b.eixos), circulos=list(a.circulos) + list(b.circulos),
-                       curvas=list(a.curvas) + list(b.curvas), poligonos=list(a.poligonos) + list(b.poligonos),
-                       insercoes=list(a.insercoes) + list(b.insercoes), nos=list(a.nos) + list(b.nos),
-                       centros=list(a.centros) + list(b.centros), quadrantes=list(a.quadrantes) + list(b.quadrantes),
-                       desenhados=list(a.desenhados) + list(b.desenhados),
-                       medios_extra=list(a.medios_extra) + list(b.medios_extra))
+    """As duas referências juntas (J.19: as da planta e as das linhas de construção, das anotações...).
+
+    IU.F102 (15/12/2026): as duas já saíram de `referencias` (pontos sem repetidos, coordenadas em float, polígonos com
+    3 ou mais vértices): só junta, sem refazer a conta das duas (o cursor somava as ~4 mil referências da planta
+    duas vezes no primeiro movimento depois de cada comando). Mesmo resultado de `referencias` com as listas somadas."""
+    novos: list | None = None
+    if b.pontos:
+        chaves = dict(a._chaves) if a._chaves is not None else _chaves_dos_pontos(a.pontos)
+        novos = []
+        for p in b.pontos:
+            k = (round(p[0], 9), round(p[1], 9))
+            if k not in chaves:
+                chaves[k] = p
+                novos.append(p)
+        pontos = tuple(chaves.values())
+    else:
+        chaves, pontos = a._chaves, a.pontos
+    saida = Referencias(pontos, a.segmentos + b.segmentos, a.eixos + b.eixos,
+                        a.circulos + b.circulos, a.curvas + b.curvas, a.poligonos + b.poligonos,
+                        _juntar_pontos(a.insercoes, b.insercoes), _juntar_pontos(a.nos, b.nos),
+                        _juntar_pontos(a.centros, b.centros), _juntar_pontos(a.quadrantes, b.quadrantes),
+                        a.desenhados + b.desenhados, _juntar_pontos(a.medios_extra, b.medios_extra))
+    if chaves is not None:
+        object.__setattr__(saida, "_chaves", chaves)
+    _juntar_matrizes(saida, a, b, novos)
+    return saida
+
+
+def _chaves_dos_pontos(pontos) -> dict:
+    chaves: dict = {}
+    for p in pontos:
+        chaves.setdefault((round(p[0], 9), round(p[1], 9)), p)
+    return chaves
+
+
+def _juntar_pontos(a: tuple[Ponto, ...], b: tuple[Ponto, ...]) -> tuple[Ponto, ...]:
+    """`_sem_repetidos(a + b)` para `a` e `b` já sem repetidos (o primeiro de cada ponto fica, na ordem)."""
+    if not b:
+        return a
+    if not a:
+        return b
+    vistos: dict = {}
+    for p in a + b:
+        vistos.setdefault((round(p[0], 9), round(p[1], 9)), p)
+    return tuple(vistos.values())

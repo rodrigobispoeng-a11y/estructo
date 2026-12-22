@@ -345,3 +345,14 @@ def test_trecho_reto_nas_ancoragens():
                        pc.Parametros(reto_ancoragem=(0.4, 0.4)))
     assert r.tracado.reto == (0.4, 0.4)
     assert r.y[1] == pytest.approx(r.y[0]) and r.y[-2] == pytest.approx(r.y[-1])
+
+
+def test_estimativa_acima_do_n_max_fica_no_n_max_com_aviso_bot3():
+    """BOT.3 (OBRA-7): quando a carga balanceada pede mais cordoalhas que o n_max, o dimensionamento fica no n_max e
+    avisa que nenhum número passou (antes o laço não rodava e o resultado era None). Viga 20/60 de 8 m com g = 2 tf/m:
+    balancear 0,8·g pede mais de uma cordoalha (ver test_carga_balanceada), então n_max = 1 força o caso."""
+    sec = fx.secao(20.0, 60.0)
+    r = pc.dimensionar(_viga_biapoiada(), sec, 35.0, pc.Parametros(beta=0.8, n_max=1))
+    assert r is not None and r.n == 1
+    assert r.elu_feito
+    assert any("Nenhum número de cordoalhas até 1" in a for a in r.avisos)

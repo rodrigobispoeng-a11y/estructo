@@ -77,6 +77,10 @@ class RegiaoProtensaoUniforme:
     editada: bool = False
     descricao: str = ""
     revisao: int = 0
+    # VI.10b3e (D-1664): a força que o TQS (EAGLPRO) gravou na RPU importada: {"p": P∞ por cabo do painel (kN),
+    # "x": [m], "pinf": [P∞(x) por cabo, kN], "assinatura": da geometria e dos cabos}; vale só enquanto a assinatura
+    # confere (`forca_do_tqs`); vazio = a força pelos critérios (D-1271)
+    forca_tqs: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -94,6 +98,23 @@ class RegiaoTransferenciaEsforcos:
 
 
 # --- geometria ---------------------------------------------------------------------------------
+def assinatura_da_forca(rpu: RegiaoProtensaoUniforme) -> str:
+    """VI.10b3e: resumo do que muda a força ao longo do cabo (eixo, largura, perfil, ancoragem e cordoalhas)."""
+    import hashlib
+    import json
+    dados = [rpu.pontos, rpu.largura, rpu.perfil, rpu.ancoragem, rpu.cordoalhas_por_cabo, rpu.bitola, rpu.numero_cabos]
+    return hashlib.sha256(json.dumps(dados, default=str).encode()).hexdigest()[:16]
+
+
+def forca_do_tqs(rpu: RegiaoProtensaoUniforme) -> dict | None:
+    """VI.10b3e (D-1664): a força gravada pelo TQS na importação, se a RPU não mudou desde então (eixo, largura,
+    perfil, ancoragem, cordoalhas ou cabos); senão None e a força volta aos critérios."""
+    f = getattr(rpu, "forca_tqs", None) or {}
+    if not f or f.get("assinatura") != assinatura_da_forca(rpu):
+        return None
+    return f
+
+
 def comprimento(rpu: RegiaoProtensaoUniforme) -> float:
     """Comprimento da RPU ao longo da linha de referência (m)."""
     return pg.comprimento(rpu.pontos) if len(rpu.pontos) >= 2 else 0.0
@@ -259,30 +280,94 @@ def _poligono_valido(pontos):
     return None if g.is_empty else g
 
 
-def regiao_do_pavimento(pavimento: Any, edificio: Any = None):
+# MS.5b (12/12/2026, modelador sem travar): o polígono do shapely de cada parte (laje, faixa de viga, pilar) e as faixas de
+# cada viga guardados pelo valor dos pontos (o shapely não muda uma geometria depois de criada): a região das RPUs
+# refazia as ~150 partes de cada planta a cada comando para mudar só a do pilar movido. Mesmos polígonos, mesma ordem.
+_POLIGONOS: dict = {}
+_FAIXAS: dict = {}
+_MAXIMO_GUARDADOS = 50_000
+
+
+def _poligono_guardado(pontos):
+    try:
+        chave = tuple((float(p[0]), float(p[1])) for p in pontos) if all(len(p) == 2 for p in pontos) else None
+    except (TypeError, ValueError, IndexError):
+        chave = None
+    if chave is None:
+        return _poligono_valido(pontos)
+    achado = _POLIGONOS.get(chave, _POLIGONOS)
+    if achado is _POLIGONOS:
+        if len(_POLIGONOS) >= _MAXIMO_GUARDADOS:
+            _POLIGONOS.clear()
+        achado = _POLIGONOS[chave] = _poligono_valido(pontos)
+    return achado
+
+
+def _faixas_guardadas(pontos, b, alinhamento, excentricidade):
+    from estructo.geometria.solidos import faixas_da_polilinha
+    try:
+        chave = (tuple(tuple(p) for p in pontos), b, alinhamento, excentricidade)
+        hash(chave)
+    except TypeError:
+        return faixas_da_polilinha(pontos, b, alinhamento, excentricidade)
+    achado = _FAIXAS.get(chave)
+    if achado is None:
+        if len(_FAIXAS) >= _MAXIMO_GUARDADOS:
+            _FAIXAS.clear()
+        achado = _FAIXAS[chave] = tuple(tuple(map(tuple, f)) for f in faixas_da_polilinha(pontos, b, alinhamento,
+                                                                                       excentricidade))
+    return achado
+
+
+def regiao_do_pavimento(pavimento: Any, edificio: Any = None, perto=None):
     """A região em planta (shapely) onde a RPU pode ficar: lajes (contorno externo, com aberturas e furos), vigas e,
-    com o `edificio`, os pilares do pavimento; None sem lajes."""
+    com o `edificio`, os pilares do pavimento; None sem lajes. `perto` (MS.4, 11/12/2026, modelador sem travar):
+    caixas (xmin, ymin, xmax, ymax); só entram as partes cuja caixa chega a menos de 2·FOLGA_REGIAO de uma delas (a
+    região dentro dessas caixas é a mesma: a folga não leva uma parte mais longe que isso)."""
     from shapely.ops import unary_union
 
-    from estructo.geometria.solidos import faixas_da_polilinha
-    partes = [g for la in getattr(pavimento, "lajes", []) or []
-              if (g := _poligono_valido(list(getattr(la, "contorno", []) or []))) is not None]
-    if not partes:
-        return None
+    caixas = None
+    if perto is not None:
+        m = 2.0 * FOLGA_REGIAO + 1e-6
+        caixas = [(x0 - m, y0 - m, x1 + m, y1 + m) for x0, y0, x1, y1 in perto]
+
+    def candidato(pontos) -> bool:
+        """MS.5b (12/12/2026, modelador sem travar): a caixa dos pontos crus contém a do polígono (o `buffer(0)` não
+        leva a forma para fora dela); a parte longe das caixas sai antes de virar polígono do shapely. O filtro exato,
+        pela caixa do polígono, vem depois, como antes: as mesmas partes, na mesma ordem."""
+        if caixas is None:
+            return True
+        try:
+            xs, ys = [float(q[0]) for q in pontos], [float(q[1]) for q in pontos]
+        except (TypeError, ValueError, IndexError):
+            return True
+        if not xs:
+            return True
+        b = (min(xs), min(ys), max(xs), max(ys))
+        return any(b[0] <= c[2] and c[0] <= b[2] and b[1] <= c[3] and c[1] <= b[3] for c in caixas)
+    lajes = [list(getattr(la, "contorno", []) or []) for la in getattr(pavimento, "lajes", []) or []]
+    partes = [g for c in lajes if candidato(c) and (g := _poligono_guardado(c)) is not None]
+    if not partes and not any(_poligono_guardado(c) is not None for c in lajes if not candidato(c)):
+        return None                    # nenhuma laje válida (a regra de antes, sem montar as que já se sabe)
     for v in getattr(pavimento, "vigas", []) or []:
         try:
-            faixas = faixas_da_polilinha(v.pontos, v.b, v.alinhamento, v.excentricidade)
+            faixas = _faixas_guardadas(v.pontos, v.b, v.alinhamento, v.excentricidade)
         except (TypeError, ValueError, ZeroDivisionError):
             continue
-        partes += [g for f in faixas if (g := _poligono_valido(list(f))) is not None]
+        partes += [g for f in faixas if candidato(list(f)) and (g := _poligono_guardado(list(f))) is not None]
     if edificio is not None:
         from estructo import planta
+        # I4 (11/12/2026, desempenho): só as figuras dos pilares, as mesmas que `figuras_da_planta` devolve no fim (ela
+        # as junta sem mudar); a planta inteira custava 0,24 s por pavimento com RPU em cada validação do OBRA-7
         try:
-            figuras = planta.figuras_da_planta(edificio, pavimento.id)
+            figuras = planta._figuras_pilares(edificio, pavimento)
         except Exception:          # noqa: BLE001 — sem a planta, só as lajes e as vigas
             figuras = []
         partes += [g for f in figuras if f.camada == "ativo" and f.tipo == "Pilar"
-                   for c in f.contornos if (g := _poligono_valido(list(c))) is not None]
+                   for c in f.contornos if candidato(list(c)) and (g := _poligono_guardado(list(c))) is not None]
+    if caixas is not None:
+        partes = [g for g in partes for b in (g.bounds,)
+                  if any(b[0] <= c[2] and c[0] <= b[2] and b[1] <= c[3] and c[1] <= b[3] for c in caixas)]
     return unary_union(partes).buffer(FOLGA_REGIAO, join_style="mitre")
 
 
@@ -295,7 +380,7 @@ def posicao_das_rpus(pavimento: Any, edificio: Any = None) -> list[tuple[str, st
     if not rpus:
         return []
     saida: list[tuple[str, str]] = []
-    regiao = regiao_do_pavimento(pavimento, edificio)
+    regiao = regiao_do_pavimento(pavimento, edificio, perto=[g.bounds for _r, g in rpus])
     if regiao is not None:
         for r, g in rpus:
             fora = g.difference(regiao).area

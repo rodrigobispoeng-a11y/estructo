@@ -59,6 +59,7 @@ def test_dados_do_edificio_mostram_o_aviso_do_aterro_sem_o_codigo(qtbot):
     muro.sobrecarga = 10.0                                    # kPa, abaixo dos 20 kPa do critério
     j = JanelaEdificio(e, projeto=projeto)
     qtbot.addWidget(j)
+    qtbot.waitUntil(lambda: bool(j.pendencias.text()))       # JA.8d: conferidas logo depois de a janela abrir
     texto = j.pendencias.text()
     assert "sobrecarga no aterro" in texto and "abaixo do mínimo" in texto
     assert not CODIGO.search(texto)

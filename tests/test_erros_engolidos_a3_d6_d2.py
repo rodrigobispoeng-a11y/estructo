@@ -73,7 +73,9 @@ def test_mola_da_laje_sem_mola_e_registro(monkeypatch, caplog, erro, registra):
     def resolver(s, c):
         raise Mecanismo("sem apoio") if erro == "mecanismo" else NameError("nome errado")
     caplog.set_level(logging.DEBUG)
-    ss = NS(resolver_snapshot=resolver, Bloqueado=type("Bloqueado", (Exception,), {}))
+    # RR.15: os três casos unitários vão juntos pelo `deslocamentos_varios` (o mesmo erro do resolver_snapshot)
+    ss = NS(resolver_snapshot=resolver, deslocamentos_varios=lambda s, casos, nos: [resolver(s, c) for c in casos],
+            Bloqueado=type("Bloqueado", (Exception,), {}))
     assert ml._calcular(snap, "pav", 0, (0.0, 0.0), 0.5, "A1", ss) is None
     assert bool(_avisos(caplog)) is registra
 

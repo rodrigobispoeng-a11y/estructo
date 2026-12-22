@@ -99,6 +99,7 @@ def test_apoio_comum_sem_plastificacao_contra_viga_continua():
     assert _m_na_faixa_do_meio(proj, ed, ter, 3.0) == pytest.approx(-2.5 * 9 / 8, rel=0.02)
 
 
+@pytest.mark.usefixtures("carga_laje_tributaria_no_teste_d2324")   # D-2324: oráculo com a carga da D-59
 def test_apoio_comum_com_plastificacao_contra_metodo_das_forcas():
     proj, ed, ter = caso_duas()
     oraculo = _forcas()

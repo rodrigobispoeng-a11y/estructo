@@ -376,6 +376,51 @@ class AtributosPilar(_NaOcorrencia):
 AJUDA_REBAIXO = ("Rebaixo da laje em relação ao nível do pavimento. <b>Positivo</b>: a face de cima fica "
                  "<b>abaixo</b> do nível (como o DFS da viga).")
 
+def _mola_adotada(o) -> str:
+    """BE.2 (D-2093): de onde sai a mola de cada nó da laje sobre base elástica, na ordem da grelha (BE.4, D-2092)."""
+    if (o.get("base_elastica_kv") or 0.0) > 0.0:
+        return "kv digitado × área de cada nó"
+    if (o.get("base_elastica_tensao_admissivel") or 0.0) > 0.0:
+        return "kv pela tensão admissível × área de cada nó"
+    if o.get("base_elastica_nspt"):
+        return "kv pelo NSPT da sondagem × área de cada nó"
+    if (o.get("base_elastica") or 0.0) > 0.0:
+        return "Mola por nó digitada (BEL do TQS)"
+    return "Não (laje comum)"
+
+
+# BE.2 (D-2093): laje sobre base elástica (radier, piso sobre o solo; «BEL» do TQS): os campos do BE.1/BE.4 no painel
+AJUDA_BASE_ELASTICA = ("Laje apoiada no solo (radier, piso sobre o solo): uma mola vertical em cada nó da malha da "
+                       "grelha. A mola sai do primeiro preenchido: <b>kv</b> digitado, <b>tensão admissível</b> (kv pela "
+                       "tabela do escritório ou por Bowles, nos critérios), <b>NSPT</b> da sondagem mais próxima, ou a "
+                       "<b>mola por nó</b> digitada (o BEL do TQS). Com kv, cada nó recebe kv × a área dele; na ida ao "
+                       "TQS vai kv × espaçamento² da malha. A carga que vai ao solo não desce às vigas.")
+PROPRIEDADES_BASE_ELASTICA = (
+    Propriedade("base_elastica_adotada", "Mola do solo", "Base elástica", CALCULADO, calcular=_mola_adotada,
+                ajuda=AJUDA_BASE_ELASTICA),
+    Propriedade("base_elastica_kv", "kv do solo", "Base elástica", NUMERO, grandeza="peso_especifico",
+                minimo=0.0,
+                ajuda="Coeficiente de reação vertical do solo (kv). 0 = não usa."),
+    Propriedade("base_elastica_tensao_admissivel", "σadm do solo", "Base elástica", NUMERO,
+                grandeza="pressao", minimo=0.0,
+                ajuda="Tensão admissível do solo. Com o kv em 0, o kv sai desta tensão pela correlação dos critérios (tabela do escritório, "
+                      "padrão, ou Bowles 120·σadm). 0 = não usa."),
+    Propriedade("base_elastica_nspt", "kv pelo NSPT", "Base elástica", ESCOLHA, opcoes=SIM_NAO,
+                ajuda="Com kv e tensão em 0: N médio da sondagem mais próxima no bulbo abaixo da laje, tensão N/5 "
+                      "(ou Teixeira, nos critérios) e kv pela correlação."),
+    Propriedade("base_elastica", "Mola por nó", "Base elástica", NUMERO, grandeza="forca_por_comprimento",
+                minimo=0.0,
+                ajuda="Mola vertical igual em cada nó da malha, como o «BEL k» do TQS (sem área de influência). Usada "
+                      "quando kv, tensão e NSPT estão vazios."),
+    Propriedade("base_elastica_kx", "Mola x por nó", "Base elástica", NUMERO,
+                grandeza="forca_por_comprimento", minimo=0.0,
+                ajuda="Mola horizontal em x, «kx» do BEL do TQS: só vai e volta na ponte; a grelha não a usa."),
+    Propriedade("base_elastica_ky", "Mola y por nó", "Base elástica", NUMERO,
+                grandeza="forca_por_comprimento", minimo=0.0,
+                ajuda="Mola horizontal em y, «ky» do BEL do TQS: só vai e volta na ponte; a grelha não a usa."),
+)
+CAMPOS_BASE_ELASTICA_HORIZONTAL = {"base_elastica_kx": 0, "base_elastica_ky": 1}
+
 # J.3: propriedades da laje e da abertura (o contorno é editado na planta)
 DESCRICAO_LAJE = DescricaoObjeto("Laje", "laje", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
@@ -385,6 +430,7 @@ DESCRICAO_LAJE = DescricaoObjeto("Laje", "laje", (
     Propriedade("rebaixo", "Rebaixo", "Seção", NUMERO, grandeza="dimensao_secao", casas=1, ajuda=AJUDA_REBAIXO,
                 figura="desnivel"),
     Propriedade("nivel_auxiliar", "Nível", "Seção", ESCOLHA, opcoes=NIVEIS_AUXILIARES, ajuda=AJUDA_NIVEL_AUXILIAR),
+    *PROPRIEDADES_BASE_ELASTICA,
 ))
 
 # P.11a: a laje com fôrma (nervurada, treliçada) mostra também a fôrma, a capa e o ângulo das vigotas. A capa e o ângulo
@@ -1252,6 +1298,70 @@ class AtributosCubeta:
         return alterar_cubetas(edificio, [o.ident for o in objetos], **campos) if campos else None
 
 
+# Pedido do Eng. Rodrigo (13/12/2026; rodada no TQS V26 de 12/12, «Trecho 3» do Modelador): o clique na face ou na
+# seção de um vão escolhe só o trecho da viga, e o painel altera só ele. A alteração vai pelo comando de domínio
+# `trechos_viga.alterar_trecho_viga` (diferença e desfazer); a viga inteira continua no clique do título.
+DESCRICAO_TRECHO_VIGA = DescricaoObjeto("Vão de viga", "viga", (
+    Propriedade("viga", "Viga", "Identificação", CALCULADO, calcular=lambda o: o.get("viga")),
+    Propriedade("trecho", "Vão", "Identificação", CALCULADO, calcular=lambda o: o.get("trecho")),
+    Propriedade("comprimento", "Comprimento do vão", "Identificação", CALCULADO,
+                calcular=lambda o: o.get("comprimento")),
+    Propriedade("b", "Largura", "Seção do vão", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                minimo_inclusivo=False, casas=1),
+    Propriedade("h", "Altura", "Seção do vão", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                minimo_inclusivo=False, casas=1),
+    Propriedade("dfs", "DFS (desnível do topo)", "Seção do vão", NUMERO, grandeza="dimensao_secao", casas=1,
+                ajuda=AJUDA_DESNIVEL, figura="desnivel"),
+    Propriedade("exc", "Excentricidade", "Seção do vão", NUMERO, grandeza="dimensao_secao", casas=1),
+))
+
+
+class AtributosTrechoViga:
+    """Um vão da viga (entre apoios) no painel; não escreve no modelo (o comando de domínio escreve, `comando`)."""
+    tipo_titulo = "Vão de viga"
+    dominio = True
+
+    def __init__(self, edificio, viga: el.Viga, indice: int) -> None:
+        self.edificio, self.viga, self.indice = edificio, viga, indice
+
+    @property
+    def ident(self) -> str:
+        return self.viga.id
+
+    @property
+    def nome(self) -> str:
+        return f"{self.viga.nome} · vão {self.indice + 1}"
+
+    def titulos_em_uso(self) -> list[str]:
+        return []
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        from estructo.modelo import trechos_viga as tv
+        if chave == "viga":
+            return self.viga.nome
+        if chave == "trecho":
+            return f"{self.indice + 1} de {len(tv.vaos_da_viga(self.edificio, self.viga))}"
+        if chave == "comprimento":
+            s0, s1 = tv.vaos_da_viga(self.edificio, self.viga)[self.indice]
+            return f"{(s1 - s0) * 100:.1f} cm".replace(".", ",")
+        if chave in tv.CAMPOS_TRECHO:
+            return tv.secao_do_vao(self.edificio, self.viga, self.indice)[chave]
+        return padrao
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    def __setitem__(self, chave: str, valor: Any) -> None:
+        raise TypeError("o vão muda pelo comando de domínio (trechos_viga.alterar_vao_viga)")
+
+    @staticmethod
+    def comando(edificio, objetos, alteracoes: dict[str, Any]):
+        from estructo.modelo.trechos_viga import CAMPOS_TRECHO, alterar_vao_viga
+        campos = {k: alteracoes[k] for k in CAMPOS_TRECHO if k in alteracoes}
+        o = objetos[0]
+        return alterar_vao_viga(edificio, o.viga.id, o.indice, **campos) if campos else None
+
+
 # P.6i3b: sapata e viga alavanca no painel. A base muda por B e L (o modo "dimensões" da janela, com o lado da divisa
 # mantido); tipo, abas e lado ficam na janela do lançamento (dois cliques). Tudo pelo comando `alterar`.
 AJUDA_FOLGA_SAPATA = ("Da face dos pilares à borda da plataforma do topo, na sapata chanfrada (padrão 5 cm, o "
@@ -1627,6 +1737,9 @@ class AtributosLaje(_NaOcorrencia):
                 return math.radians(n.angulo)            # grandeza "angulo" é rad no interno da tela
             if chave == "nervura_vazios":
                 return str(len(n.vazios))
+        if chave in CAMPOS_BASE_ELASTICA_HORIZONTAL:     # BE.2: kx, ky do BEL
+            h = list(getattr(self.laje, "base_elastica_horizontal", None) or ()) + [0.0, 0.0]
+            return float(h[CAMPOS_BASE_ELASTICA_HORIZONTAL[chave]])
         lido = self._ler_na_ocorrencia(chave)
         return getattr(self.laje, chave, padrao) if lido is _NADA else lido
 
@@ -1634,6 +1747,11 @@ class AtributosLaje(_NaOcorrencia):
         return self.get(chave)
 
     def __setitem__(self, chave: str, valor: Any) -> None:
+        if chave in CAMPOS_BASE_ELASTICA_HORIZONTAL:     # BE.2: lista nova (o desfazer guarda o valor, não a lista)
+            h = (list(getattr(self.laje, "base_elastica_horizontal", None) or ()) + [0.0, 0.0])[:2]
+            h[CAMPOS_BASE_ELASTICA_HORIZONTAL[chave]] = float(valor or 0.0)
+            self.laje.base_elastica_horizontal = h
+            return
         setattr(self.laje, chave, valor)
 
 

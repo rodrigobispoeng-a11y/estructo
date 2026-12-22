@@ -25,14 +25,16 @@ def test_botao_cota_a_planta_e_repetir_nao_muda_nada(qtbot):
         autos = [d for d in tipo.desenhos if d.cota_auto]
         assert autos and all(d.tipo == "Cota linear" for d in autos)
         assert not any(d.cota_auto for p in ed.pavimentos if p is not tipo for d in p.desenhos)
-        # as cotas aparecem na planta, com o texto da medida (eixos 4,5 / 5,0 / 4,5 em cm)
-        eixos = [d for d in autos if d.cota_auto.startswith("eixos|horizontal|")]
-        textos = sorted(i.text() for d in eixos for i in planta.itens_desenho[d.id]
+        # as cotas aparecem na planta, com o texto da medida. CA.1 (10/12/2026, D-1481): sem eixos de locação, o
+        # padrão não cota os centros dos pilares; a cadeia de baixo é a das faces (cantos 20, fachadas 50, em cm:
+        # −0,10 | 0,10 | 4,25 | 4,75 | 9,25 | 9,75 | 13,90 | 14,10, test_cotagem_automatica_g17)
+        assert not any(d.cota_auto.startswith("eixos|") for d in autos)
+        faces = [d for d in autos if d.cota_auto.startswith("faces|horizontal|")]
+        textos = sorted(i.text() for d in faces for i in planta.itens_desenho[d.id]
                         if isinstance(i, QGraphicsSimpleTextItem))
-        assert textos == ["450", "450", "500"]
-        # na escala 1:50 a 1ª linha fica a 12 mm (0,60 m) da planta
-        faces = next(d for d in autos if d.cota_auto.startswith("faces|horizontal|"))
-        assert abs(faces.pontos[2][1] - (min(q[1] for d in autos for q in d.pontos[:2]) - 0.60)) < 1e-6
+        assert textos == sorted(["20", "415", "50", "450", "50", "415", "20"])
+        # na escala 1:50 a 1ª linha fica pelo menos 12 mm (0,60 m) abaixo da planta (mais, se um título passa dela)
+        assert faces[0].pontos[2][1] <= min(q[1] for d in autos for q in d.pontos[:2]) - 0.60 + 1e-6
         n = len(tipo.desenhos)
         janela.registro.executar("desenho.cotar_automaticamente")       # repetir: nada a refazer
         assert len(tipo.desenhos) == n
@@ -65,7 +67,7 @@ def test_cotas_automaticas_vao_para_o_dxf(qtbot):
     dims = doc.modelspace().query("DIMENSION")
     assert len(dims) == sum(1 for d in tipo.desenhos if d.cota_auto)
     medidas = sorted(round(d.get_measurement(), 1) for d in dims)
-    assert 1420.0 in medidas and medidas.count(450.0) >= 2 and 500.0 in medidas    # cm
+    assert 1420.0 in medidas and 450.0 in medidas and medidas.count(415.0) >= 2    # cm (faces, CA.1)
     _fechar(janela)
 
 

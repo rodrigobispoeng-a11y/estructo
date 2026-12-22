@@ -142,7 +142,7 @@ def exemplo():
     rpu = pl.RegiaoProtensaoUniforme(nome="RPU 1", pontos=[(round(min(xs) + 0.5, 2), my), (round(max(xs) - 0.5, 2), my)],
                                      largura=2.0, cordoalhas_por_cabo=2)
     pav.rpus.append(rpu)
-    g = vp.resolver_grelha(proj, ed, pav.id)
+    g = vp.resolver_grelha(proj, ed, pav.id, automatico=False)     # D-2103: a do editor (sem o do processamento)
     central = {k: cr.valor_efetivo(f"lajes_prot_{k}", (), ed.norma).valor for k in CHAVES}
     return proj, ed, pav, rpu, g, central
 
@@ -176,8 +176,11 @@ def test_calcular_hiperestatico_entra_na_grelha_das_lajes(exemplo):
     assert all(c.id != hp.CASO for c in grelha.carregada(proj, ed, pav.id).casos)
     # mudar a RPU desliga a marca: o caso sai e volta o aviso
     cmd.aplicar(ed, cmd.alterar(ed, rpu.id, largura=2.5, hiperestatico_calculado=False))
-    g3 = vp.resolver_grelha(proj, ed, pav.id)
+    g3 = vp.resolver_grelha(proj, ed, pav.id, automatico=False)
     assert hp.CASO not in g3.resultados and any("RPU 1" in a for a in g3.avisos)
+    # D-2103: fora do editor, a grelha das lajes leva o do processamento, como o caso HIPER do .GRE do TQS
+    g4 = vp.resolver_grelha(proj, ed, pav.id)
+    assert hp.CASO in g4.resultados and any("RPU 1" in a and "pelo processamento" in a for a in g4.avisos)
 
 
 def test_hiperestatico_vai_e_volta_no_arquivo(exemplo, tmp_path):

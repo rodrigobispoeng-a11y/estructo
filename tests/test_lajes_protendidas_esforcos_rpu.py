@@ -19,6 +19,8 @@ from hypothesis import strategies as st
 from estructo.lajes import esforcos_rpu as er
 from estructo.modelo import protensao_lajes as pl
 
+pytestmark = pytest.mark.usefixtures("viga_apoiada_rotula_antes_d2302", "ponta_equivalente_antes_d2303")   # D-2302/D-2303: oráculos da regra anterior
+
 Q, L = 10.0, 6.0
 
 

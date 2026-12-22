@@ -24,10 +24,12 @@ def test_brilho_fica_abaixo_dos_eixos_e_dos_pilares(qtbot):
     assert Z["Viga"] < planta.brilho.zValue() < Z["Viga"] + 0.5 < Z["Pilar"]
     laje = next(f for f in figs if f.tipo == "Laje")
     planta.apagar_brilho()
-    # longe do título (sobre o título o brilho é o pontilhado dele, pedido de 11/11/2026 18h27)
+    # longe do título a laje não brilha (pedido do Eng. Rodrigo de 13/12/2026, como no TQS V26: a laje só se
+    # pré-seleciona pelo título, com o pontilhado do pedido de 11/11/2026 18h27)
     planta.mover_cursor(planta.canvas.mapFromScene(QPointF(laje.posicao_rotulo[0] + 1.0, laje.posicao_rotulo[1] + 1.0)))
-    assert planta.brilho_id == laje.elemento_id
-    assert Z["Laje"] < planta.brilho.zValue() < Z["Viga"]
+    assert planta.brilho_id != laje.elemento_id
+    assert planta.elemento_em(planta.canvas.mapFromScene(
+        QPointF(laje.posicao_rotulo[0] + 1.0, laje.posicao_rotulo[1] + 1.0))) != laje.elemento_id
 
 
 def test_marca_de_nivel_curta_com_o_texto_junto_do_circulo(janela_planta):  # noqa: F811
@@ -61,19 +63,15 @@ def test_eixo_da_viga_continua_na_cena_depois_do_brilho(qtbot):
 
 
 def test_brilho_contorna_vigas_e_pilares(qtbot):
-    """Pedido de 09h05. Laje L1 (0;0)–(4,5;5): o brilho não pinta o centro do P1 (0;0), nem o meio da V1 (2;0), nem o da
-    V4 (0;2,5); pinta o meio da laje. Viga V2 (y = 5): o brilho não pinta o centro do P2/P5 (0;5) e pinta (2;5)."""
+    """Pedido de 09h05. Laje L1: desde 13/12/2026 o miolo não brilha (só o título). Viga V2 (y = 5): o brilho não
+    pinta o centro do P2/P5 (0;5) e pinta (2;5)."""
     janela, planta, ed, tipo = _janela(qtbot)
     janela.show()
     figs = [f for f in planta.figuras if f.camada == "ativo"]
     l1 = next(f for f in figs if f.tipo == "Laje" and f.nome == "L1")
-    # longe do título (sobre o título o brilho é o pontilhado dele, pedido de 11/11/2026 18h27)
+    # longe do título a laje não brilha (13/12/2026, como no TQS V26: só o título, com o pontilhado de 11/11 18h27)
     planta.mover_cursor(planta.canvas.mapFromScene(QPointF(l1.posicao_rotulo[0] + 1.0, l1.posicao_rotulo[1] + 1.0)))
-    assert planta.brilho_id == l1.elemento_id
-    caminho = planta.brilho.path()
-    assert caminho.contains(QPointF(2.25, 2.5))
-    for x, y in ((0.0, 0.0), (2.0, 0.0), (0.0, 2.5)):
-        assert not caminho.contains(QPointF(x, y)), (x, y)
+    assert planta.brilho_id != l1.elemento_id
     v2 = next(f for f in figs if f.tipo == "Viga" and f.nome == "V2")
     planta.apagar_brilho()
     planta.mover_cursor(planta.canvas.mapFromScene(QPointF(3.0, 5.0)))
@@ -169,3 +167,25 @@ def test_janela_do_esquema_edita_o_padrao_da_hachura(qtbot):
     j.tabela_partes.cellWidget(i, 8).setCurrentText("Cruzada")
     assert j.sobreposicao() == {"partes": {"Laje": {"desnivel_negativo": {"modelador": {"hachura_padrao": "Cruzada"}}}}}
     assert not j.tabela_partes.cellWidget(j.linha_da_parte("Laje", "titulo"), 8).isEnabled()
+
+
+def test_hachura_de_desnivel_da_laje_para_nas_faces_das_vigas(qtbot):
+    """D-1620 (Eng. Rodrigo, 10/12/2026, fôrma da Cobertura da OBRA-2: «a hachura deve ir até a face e não até o
+    eixo»): o contorno da laje vai aos eixos das vigas, mas a hachura do desnível não entra nas vigas nem nos pilares."""
+    from tests.test_vista_planta import _pav, edificio_exemplo
+    from estructo_ui.planta.comum import _aneis
+    from estructo_ui.planta.vista import VistaPlanta
+    v = VistaPlanta()
+    qtbot.addWidget(v)
+    ed = edificio_exemplo()
+    v.carregar(ed, _pav(ed, "Tipo").id)
+    sacada = next(f for f in v.figuras if f.tipo == "Laje" and f.camada == "ativo" and f.desnivel is not None)
+    h = next(c for c in v.itens[sacada.elemento_id][0].childItems() if c.data(1) == "hachura_clara")
+    apoios = [f for f in v.figuras if f.camada == "ativo" and f.tipo in ("Viga", "Pilar") and f.contornos]
+    vizinhos = [f for f in apoios if _aneis(f).intersects(_aneis(sacada))]
+    assert vizinhos                                   # a laje do exemplo chega ao eixo de alguma viga
+    caminho = h.path()
+    for f in vizinhos:
+        comum = caminho.intersected(_aneis(f)).boundingRect()
+        assert comum.width() * comum.height() < 1e-6
+    assert caminho.boundingRect().width() > 0         # e a hachura continua lá

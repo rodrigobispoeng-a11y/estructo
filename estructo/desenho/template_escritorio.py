@@ -54,6 +54,17 @@ def arquivo_particular(nome: str, variavel: str) -> Path | None:
     """Um arquivo particular do escritório (fora do repositório público): o da variável de ambiente `variavel` (os
     testes a deixam vazia: sem o arquivo, como no repositório); no instalado, a pasta `PASTA` dos dados do programa;
     rodando do código, a da raiz da cópia local. None se esta instalação não tem."""
+    from estructo.desenho import folha as fl
+    guardado = fl._guardado()       # EM.10 (13/12/2026): dentro de uma leitura da folha, o disco é olhado uma vez
+    if guardado is None:            # (o papel de cada vista perguntava pelo arquivo do template ~30 vezes por desenho)
+        return _arquivo_particular(nome, variavel)
+    chave = ("arquivo_particular", nome, variavel, os.environ.get(variavel))
+    if chave not in guardado:
+        guardado[chave] = _arquivo_particular(nome, variavel)
+    return guardado[chave]
+
+
+def _arquivo_particular(nome: str, variavel: str) -> Path | None:
     import sys
     if variavel in os.environ:
         c = Path(os.environ[variavel]) if os.environ[variavel] else None
@@ -180,6 +191,41 @@ def _camadas_com_prefixo(dxf) -> None:
 
 
 # --- carimbo ----------------------------------------------------------------------------------------------------------
+def colunas_das_revisoes() -> tuple[float, ...]:
+    """As linhas verticais da tabela de revisões do template (x em mm, da esquerda para a direita, com as bordas):
+    o valor de cada coluna (REV, DES., DESCRIÇÃO, DATA) vai na célula do template, não na da referência 004 (pedido
+    do Eng. Rodrigo, 20/12/2026: «a data da revisão está desalinhada», a coluna DATA do template começa em ~154,5 mm
+    e não em 151). () sem o template ou sem linhas verticais na faixa."""
+    origem = desenho()
+    if origem is None:
+        return ()
+    base, topo_cab, passo, n = REVISOES
+    y0, y1 = topo_cab, topo_cab + passo * n            # as linhas das revisões (sem o cabeçalho)
+    cobertura: dict[float, float] = {}
+
+    def segmento(a, b):
+        # a linha vertical pode vir inteira ou em pedaços (um por linha da tabela): soma o que cobre da faixa
+        if abs(a[0] - b[0]) <= 0.05:
+            trecho = min(max(a[1], b[1]), y1) - max(min(a[1], b[1]), y0)
+            if trecho > 0:
+                x = round((a[0] + b[0]) / 2.0, 1)
+                cobertura[x] = cobertura.get(x, 0.0) + trecho
+    for e in origem.modelspace():
+        if e.dxftype() == "LINE":
+            segmento(e.dxf.start, e.dxf.end)
+        elif e.dxftype() == "LWPOLYLINE":
+            pts = [(x, y) for x, y, *_ in e.get_points()]
+            if e.closed and pts:
+                pts.append(pts[0])
+            for a, b in zip(pts, pts[1:]):
+                segmento(a, b)
+    saida = []
+    for x in sorted(x for x, c in cobertura.items() if c >= 0.8 * (y1 - y0)):
+        if not saida or x - saida[-1] > 0.3:
+            saida.append(x)
+    return tuple(saida)
+
+
 def carimbo(escala: float = 1.0):
     """O carimbo do template (quadros, logotipo, dados do escritório, rótulos e tabela de revisões), sem o nome do
     arquivo do template que fica embaixo dele. None sem o template."""
@@ -515,10 +561,22 @@ def bloco_no_dxf(dxf, origem, nome: str) -> str:
     return nome
 
 
+def _carimbo_guardado():
+    """EM.12 (13/12/2026): o `carimbo()` montado uma vez por template e link da localização, só para ser copiado
+    (`bloco_no_dxf` importa dele, não o altera): eram 0,4 s por folha emitida (recorte, logotipo em degradê, aperto
+    dos textos e QR), 20 % da emissão de uma obra."""
+    if desenho() is None:
+        return None
+    chave = ("carimbo", link_da_localizacao())
+    if chave not in _CACHE:                    # `desenho()` limpa o _CACHE quando o template muda
+        _CACHE[chave] = carimbo()
+    return _CACHE[chave]
+
+
 def inserir_carimbo_no_dxf(dxf, papel) -> None:
     """O carimbo do template no canto do carimbo do papel, na escala dele (1, ou menos no papel pequeno)."""
     from estructo.desenho import carimbo as cb
-    origem = carimbo()
+    origem = _carimbo_guardado()
     if origem is None:
         return
     x0, y0, x1, _ = papel.carimbo

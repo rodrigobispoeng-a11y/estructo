@@ -19,6 +19,9 @@ from estructo.tqs import comparar_pilares as cp
 from estructo.tqs import resultados_pilares as rp
 from estructo.tqs.comparar_vigas import FORA, INFO, OK
 
+# D-2238: oráculos à mão com a carga da viga também no trecho rígido (comportamento anterior)
+pytestmark = pytest.mark.usefixtures("carga_viga_no_rigido_antes_d2238")
+
 G = 9.80665
 
 SELEC = """\

@@ -203,8 +203,18 @@ def _desatualizado(edificio, d) -> bool:
     importação (T.9), que aparece logo que a fôrma muda, antes do próximo Detalhar."""
     if d.desatualizado:
         return True
+    from estructo.desenho import folha as fl
     from estructo.tqs.forma_importada import forma_mudou
-    return forma_mudou(edificio, d)
+    m = fl._guardado_do_modelo()
+    if m is None:
+        return forma_mudou(edificio, d)
+    # GD.8 (14/12/2026): na `folha.memoria` (o modelo não muda sem `comandos.aplicar`, que a esquece se a diferença
+    # mexe em mais que vistas), uma conta por detalhe; a montagem das folhas da OBRA-3 perguntava 9792 vezes (1,4 s)
+    chave = ("forma_mudou", id(edificio), id(d))
+    g = m.get(chave)
+    if g is None or g[0] is not edificio or g[1] is not d:
+        g = m[chave] = (edificio, d, forma_mudou(edificio, d))
+    return g[2]
 
 
 def _fora(d) -> bool:

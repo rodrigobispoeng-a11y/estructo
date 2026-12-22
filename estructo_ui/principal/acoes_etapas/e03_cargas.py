@@ -11,6 +11,7 @@ ACOES = (
     ("modelagem.carga_pontual", lambda j: j.iniciar_anotacao("carga_pontual")),  # D-461
     ("cargas.plano_cobertura", lambda j: j.iniciar_anotacao("cobertura")),  # D-464
     ("cargas.impacto", lambda j: j.iniciar_anotacao("impacto_pilar")),  # D-465
+    ("cargas.empuxo", lambda j: j.iniciar_anotacao("empuxo")),  # EMP.3 (D-2274)
     ("cargas.parede_laje", lambda j: j.iniciar_anotacao("parede_laje")),  # D-467
     ("cargas.linear_viga", lambda j: j.iniciar_anotacao("carga_viga")),  # D-467
     ("cargas.area_regiao", lambda j: j.iniciar_anotacao("carga_regiao")),  # D-468

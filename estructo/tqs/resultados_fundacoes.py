@@ -10,6 +10,12 @@
   os seis esforços concomitantes (Fz, Fx, Fy, Mx, My, Mz) em tf e tf·m. No Mod-Padrão, FZ máx de cada bloco é o Nk do
   caso «Dim» da BLOCO.LST (B1: 41,71 tf nas duas): o TQS passa à fundação as combinações sem majorar.
 
+- `FUNDAC\\DIMSAP.LST` (CAD/Fundações, «Dimensionamento» de sapatas; D-1884): por sapata («Sapata: S1», ou «S1/S2/S6/S7»
+  nas repetições), a tabela «Armaduras Calculadas [tf.m, cm2]» com uma linha por sentido (X, Y): Msd, Mdmin, As,calc,
+  As,calc,corr, Area,sec, As,min,rho, As,min,crit e As,det («área de armadura utilizada para o detalhamento», a
+  necessária antes da escolha das barras, cm² na largura toda). O sentido X é o das barras paralelas a X (a Area,sec
+  do X é a da seção cortada na largura Ysap).
+
 O cabeçalho do licenciado não é guardado.
 """
 from __future__ import annotations
@@ -61,6 +67,7 @@ class BlocoTQS:
     fmn_tf: float | None = None
     armaduras: list[ArmaduraBloco] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
+    ceb_fip: bool = False            # D-2444: 7 a 24 estacas pelo «MÉTODO CEB-FIP»; o Prin. é o total da direção
 
 
 _BLOCO = re.compile(r"^BLOCO:\s*(\d+)\s*-\s*(\S+)\s+(\S+)")
@@ -105,6 +112,8 @@ def ler_bloco_lst(texto: str) -> dict[str, BlocoTQS]:
         for a in _ARM.finditer(linha):
             atual.armaduras.append(ArmaduraBloco(a.group(1).replace(" ", ""), float(a.group(2)), int(a.group(3)),
                                                  float(a.group(4)), float(a.group(5)), a.group(6)))
+        if "CEB-FIP]" in linha:
+            atual.ceb_fip = True
         corpo = linha.strip("|").strip()
         if corpo.startswith("AVISO:"):
             aviso = [corpo]
@@ -157,4 +166,61 @@ def ler_porlid(texto: str) -> dict[str, CargaFundacao]:
     return saida
 
 
-__all__ = ["ArmaduraBloco", "BlocoTQS", "CargaFundacao", "CasoBloco", "ler_bloco_lst", "ler_porlid"]
+@dataclass(frozen=True)
+class AcoSapata:
+    """Uma linha da tabela «Armaduras Calculadas» da DIMSAP.LST (cm²; momentos em tf·m)."""
+    sentido: str                     # «X» ou «Y»: barras paralelas a X / a Y
+    msd_tfm: float
+    as_calc: float
+    as_calc_corr: float
+    as_min_rho: float
+    as_min_crit: float
+    as_necessaria: float             # As,det da tabela calculada: a área que vai ao detalhamento
+
+
+@dataclass
+class SapataTQS:
+    nome: str                        # o rótulo da listagem («S1/S2/S6/S7» nas repetições)
+    aco: dict[str, AcoSapata] = field(default_factory=dict)
+
+    @property
+    def nomes(self) -> tuple[str, ...]:
+        return tuple(n for n in self.nome.split("/") if n)
+
+
+_SAPATA = re.compile(r"^\s*Sapata:\s*(\S+)")
+_ACO_SAP = re.compile(r"^\s*([XY])\s+" + r"\s+".join([r"(-?[\d.]+)"] * 8) + r"\s*$")
+
+
+def ler_dimsap(texto: str) -> dict[str, SapataTQS]:
+    """{nome: SapataTQS}; uma sapata repetida («S1/S2») entra com cada nome, os dois apontando o mesmo resultado."""
+    saida: dict[str, SapataTQS] = {}
+    atual: SapataTQS | None = None
+    na_tabela = False
+    for linha in texto.splitlines():
+        m = _SAPATA.match(linha)
+        if m:
+            atual = SapataTQS(m.group(1))
+            for n in atual.nomes:
+                saida[n] = atual
+            na_tabela = False
+            continue
+        if atual is None:
+            continue
+        if "Armaduras Calculadas" in linha:
+            na_tabela = True
+            continue
+        if na_tabela:
+            if "Armaduras Detalhadas" in linha or linha.startswith("---"):
+                na_tabela = False
+                continue
+            ma = _ACO_SAP.match(linha)
+            if ma:
+                v = [float(ma.group(i)) for i in range(2, 10)]
+                # colunas: Msd, Mdmin, As,calc, As,calc,corr, Area,sec, As,min,rho, As,min,crit, As,det
+                atual.aco[ma.group(1)] = AcoSapata(ma.group(1), v[0], v[2], v[3], v[5], v[6], v[7])
+    return saida
+
+
+__all__ = ["AcoSapata", "ArmaduraBloco", "BlocoTQS", "CargaFundacao", "CasoBloco", "SapataTQS", "ler_bloco_lst",
+           "ler_dimsap", "ler_porlid"]

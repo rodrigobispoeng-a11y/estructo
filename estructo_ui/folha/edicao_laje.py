@@ -58,6 +58,14 @@ class EdicaoLaje:
         from estructo_ui.janelas import em_segundo_plano
         return em_segundo_plano.executar(funcao, texto, self)
 
+    def _grelha_do_global(self, pavimento_id: str):
+        """RR.1 (15/12/2026, OBRA-3): a grelha do pavimento resolvida pelo último global (da sessão ou guardada
+        em disco, GD.9), com o modelo igual ao do fim dele (`_grelhas_do_global` da janela principal confere as
+        assinaturas, D-16); None sem ela, e a grelha se resolve como antes. O Diagrama do detalhamento de lajes
+        resolvia a grelha de novo logo depois do global. É a mesma grelha de que saíram os textos das lajes (GD.5)."""
+        from estructo_ui import resultado_do_global as rg       # RR.10: a mesma busca das janelas de consulta
+        return rg.grelha_do_global(self.projeto, self.edificio, pavimento_id, self)
+
     def processamento_lajes(self):
         """(grelha resolvida, ProcessamentoLajes) do pavimento do detalhe; None com a mensagem se não dá."""
         from estructo.lajes import processamento as lp
@@ -68,12 +76,15 @@ class EdicaoLaje:
             self.mensagem.setText("As lajes do detalhe não estão mais no modelo")
             return None
         if "lajes" not in self._laje_cache:
+            do_global = self._grelha_do_global(pav.id)
+
             def calcular():
-                g = vp.resolver_grelha(projeto, self.edificio, pav.id)
+                g = do_global if do_global is not None else vp.resolver_grelha(projeto, self.edificio, pav.id)
                 return g, lp.processar_pavimento(projeto, self.edificio, pav.id, proc=g)
+            texto = (f"Montando os diagramas de {pav.nome}…" if do_global is not None
+                     else f"Resolvendo a grelha de {pav.nome}…")
             try:
-                self._laje_cache["grelha"], self._laje_cache["lajes"] = self._esperar(
-                    f"Resolvendo a grelha de {pav.nome}…", calcular)
+                self._laje_cache["grelha"], self._laje_cache["lajes"] = self._esperar(texto, calcular)
             except Exception as erro:      # grelha que não monta: a mensagem do solver vai para a barra
                 self.mensagem.setText(f"Grelha do pavimento não resolvida: {str(erro)[:160]}")
                 return None

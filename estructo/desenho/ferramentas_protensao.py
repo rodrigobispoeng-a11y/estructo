@@ -8,7 +8,7 @@ from __future__ import annotations
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import documento as dd
 from estructo.desenho.ferramentas_documento import FERRAMENTAS, Ferramenta
-from estructo.protensao import editor as ped
+from estructo.protensao import ferramentas_cabos as ped  # IU.F45: nomes sem o editor de cabos (ezdxf)
 
 PREFIXO = "Protensão: "
 

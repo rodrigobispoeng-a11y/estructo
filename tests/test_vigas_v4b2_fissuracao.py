@@ -26,6 +26,9 @@ from estructo.vigas.esforcos import DIGITADO, ELS_FREQ, ELU, DiagramaViga, Esfor
 
 from tests.test_vigas_v6_armacao import A1, _biapoiada, _dois_vaos, _par, _viga
 
+# D-2250/D-2251: oráculos à mão pela norma (wk = a menor; mínimo da T sobre Ac)
+pytestmark = pytest.mark.usefixtures("vigas_norma_antes_d2250")
+
 
 @pytest.fixture(autouse=True)
 def _sem_abertura_do_vibrador(monkeypatch):

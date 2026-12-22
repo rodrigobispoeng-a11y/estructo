@@ -34,20 +34,33 @@ def _no_modelador(janela):
 
 
 def test_paineis_de_baixo_comecam_recolhidos_e_o_botao_alterna(janela):
+    """13/12/2026 (Eng. Rodrigo): o botão da barra de estado é só o «!» com erros | avisos e abre a janela flutuante
+    da consistência (como no TQS), não os painéis de baixo."""
+    from estructo_ui.janelas.janela_consistencia import contagem
     assert not any(d.isVisible() for d in janela.paineis_inferiores())
     janela.definir_projeto(_projeto())
     n = janela.lista_ocorrencias.count()
-    assert n > 0 and janela.botao_ocorrencias.text().strip() == str(n)
+    erros, avisos = contagem([janela.lista_ocorrencias.item(i) for i in range(n)])
+    assert n > 0 and erros + avisos == n and janela.botao_ocorrencias.text() == f"! {erros} | {avisos}"
     janela.botao_ocorrencias.click()
-    assert janela.painel_ocorrencias.isVisible()
+    assert janela.janela_consistencia.isVisible() and not janela.painel_ocorrencias.isVisible()
+    assert janela.janela_consistencia.lista.count() == n
     janela.botao_ocorrencias.click()
-    assert not janela.painel_ocorrencias.isVisible()
+    assert not janela.janela_consistencia.isVisible()
 
 
-def test_consistencia_abre_as_ocorrencias(janela):
+def test_consistencia_abre_a_janela_flutuante_com_sair(janela):
     janela.definir_projeto(_projeto())
     janela.consistencia_da_planta()
-    assert janela.painel_ocorrencias.isVisible()
+    jc = janela.janela_consistencia
+    assert jc.isVisible() and not jc.isModal() and not janela.painel_ocorrencias.isVisible()
+    linha = jc.lista.currentRow()
+    jc.botao_proximo.click()
+    assert jc.lista.currentRow() == (linha + 1) % jc.lista.count()
+    jc.botao_anterior.click()
+    assert jc.lista.currentRow() == linha
+    jc.botao_sair.click()
+    assert not jc.isVisible()
 
 
 @pytest.mark.parametrize("id_comando,aba", [("modelagem.pilar", "Modificar | Colocar pilar"),

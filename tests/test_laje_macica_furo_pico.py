@@ -39,7 +39,7 @@ from estructo.lajes import furos as fu
 from estructo.lajes import painel as pn
 
 # D-1396: oráculos escritos com o %M1/%M2 antigo (0,90/0,05)
-pytestmark = pytest.mark.usefixtures("faixas_d444")
+pytestmark = pytest.mark.usefixtures("padroes_antes_da_d2240_modulo", "faixas_d444")
 
 
 FURO = (1.70, 2.20, 2.30, 2.80)
@@ -127,7 +127,7 @@ def test_reforco_soma_o_excesso():
 # ---- CT-25d pela grelha -------------------------------------------------------------------------------------------
 
 @pytest.fixture(scope="module")
-def ct25d():
+def ct25d(padroes_antes_da_d2240_modulo):
     from estructo.lajes import processamento as lpr
     from tests.test_laje_macica_furo import _ct25d
     proj, ed, cob = _ct25d()

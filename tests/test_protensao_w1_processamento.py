@@ -22,6 +22,8 @@ from estructo.vigas import processamento as pr
 
 from test_grelha_pavimento import _pilar
 
+pytestmark = pytest.mark.usefixtures("vigas_materiais_classe_antes_d2429")   # D-2429
+
 
 def test_cargas_tiradas_da_cortante():
     """V de 30 kN caindo a 10 kN/m de 0 a 2 m, salto de 15 kN em x = 2 (carga concentrada de 15 kN), e depois a mesma
@@ -289,8 +291,10 @@ def test_passiva_segue_os_criterios_de_bitola_das_vigas(monkeypatch):
     monkeypatch.setattr(am, "armar_viga", lambda dim, par: usados.append(par) or original(dim, par))
     pp.processar_protendidas(proj, ed, proc)
     assert proc.vigas[v.id].erro is None
-    assert usados == [pr.parametros_armacao(proj, ed, v)]
-    assert usados[0].bitolas_flexao == (10.0, 12.5, 16.0, 20.0, 25.0) and usados[0].max_barras_flexao == 4
+    # D-2003: a passiva da protendida fica sem os grampos do trecho reto (o cabo ancora o tirante do apoio extremo)
+    from dataclasses import replace
+    assert usados == [replace(pr.parametros_armacao(proj, ed, v), ancoragem_reta_no_apoio=False)]
+    assert usados[0].bitolas_flexao == (8.0, 10.0, 12.5, 16.0, 20.0, 25.0) and usados[0].max_barras_flexao == 4
 
 
 def test_corte_das_ancoragens_na_escala_do_corte_da_secao():

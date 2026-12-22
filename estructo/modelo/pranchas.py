@@ -223,9 +223,12 @@ class CriteriosPranchas:
     cor_arquitetura_planta_pdf: str = "#DCC9A6"
     # (Eng. Rodrigo, 09/12/2026, folha 012 da OBRA-3 R02: «hachura amarela com listras laranjas com transparência de
     # uns 60%» nas vigas protendidas, D-1337): o fundo e as listras na planta de fôrmas, clareados pela transparência
-    cor_protendida_planta_pdf: str = "#FFD400"
-    cor_listras_protendida_planta_pdf: str = "#FF8000"
-    transparencia_protendida_planta_pdf: int = 60       # %: 0 = cor cheia, 100 = some
+    cor_protendida_planta_pdf: str = "#FFF6CC"      # D-1742b: o amarelo claro com 20 %
+    cor_listras_protendida_planta_pdf: str = "#FFA040"      # D-1800: listras mais evidentes
+    # D-1742 (Eng. Rodrigo, 10/12/2026 23h22 UTC, VPROT102 da OBRA-2: «adicione 60% de transparência na hachura de vigas
+    # protendidas»): mais 60 % sobre os 60 % de antes, 1 − 0,4 × 0,4 = 84 %. D-1742b (11/12/2026 01h16 UTC: «diminua a
+    # transparência e troque o amarelo para ficar equivalente»): 20 % com as cores que, a 20 %, dão o mesmo tom dos 84 %
+    transparencia_protendida_planta_pdf: int = 20       # %: 0 = cor cheia, 100 = some
     # (Eng. Rodrigo, 10/12/2026, folha 023 da OBRA-3 R02: «os pilares que morrem devem receber uma hachura sólida cinza
     # escura; no estructo está sólida completamente preto»): o preenchimento do pilar que morre na planta de fôrmas,
     # medido na entrega 021 (#727272)
@@ -233,6 +236,11 @@ class CriteriosPranchas:
     # (Eng. Rodrigo, 10/12/2026, folha 023: «faltou os cortes rebatidos»): o preenchimento da seção rebatida na planta
     # de fôrmas, medido na entrega 021 (#CCCCCC)
     cor_corte_rebatido_planta_pdf: str = "#CCCCCC"
+    # D-1744 (Eng. Rodrigo, 10/12/2026 00h42 UTC de 11/12, Cobertura da OBRA-2: «adicione transparência na hachura de
+    # desnível (50%) cor 9 do autocad»): a hachura de desnível (laje e viga) na planta de fôrmas, clareada como a da
+    # viga protendida (ACI 9 = #C0C0C0)
+    cor_desnivel_planta_pdf: str = "#C0C0C0"
+    transparencia_desnivel_planta_pdf: int = 50         # %: 0 = cor cheia, 100 = some
     # pedido do Eng. Rodrigo (25/11/2026, Documentação › Folhas › «Nomenclatura das folhas»): por conteúdo da folha
     # («Armação de vigas»...), o nome padrão das folhas novas (modelo com {planta}; vazio = o nome de sempre) e os
     # formatos em ordem de preferência («A1», ou «A0, A1»: o primeiro em que o desenho cabe; vazio = `formato`)
@@ -272,10 +280,19 @@ class CriteriosPranchas:
     cotas_internas_formas: bool = True
     tipicos_formas: bool = True
     ambientes_formas: bool = True           # EO.3 (D-1322): nome e área dos ambientes da arquitetura ao fundo
+    # GD.1 (Eng. Rodrigo, 11/12/2026): a arquitetura inserida como referência externa visível sai ao fundo da planta
+    # de fôrmas da folha (D-1322); desligado, a folha sai só com a estrutura
+    arquitetura_formas: bool = True
+    # 10/12/2026 (OBRA-7, D-1493): a planta que não cabe na escala da vista sobe de formato (até o A0 estendido)
+    # antes de cair de escala
+    formato_cresce_planta: bool = True
     tipicos_por_pavimento: dict = field(default_factory=dict)
     # OBRA-3 R02, folha 016 (09/12/2026): o pé da folha das vigas protendidas (atenções, convenção dos cabos, notas de
     # protensão, DET.01/DET.02 e detalhes das ancoragens) vem destes detalhes típicos da biblioteca, nesta ordem
     tipicos_vigas_protendidas: list = field(default_factory=lambda: ["VIG-PROT-PE-DA-FOLHA"])
+    # 13/12/2026 (planta de cargas, Eng. Rodrigo: «isso entra como detalhe típico»): as observações da tabela geral de
+    # cargas com a figura dos eixos vêm destes detalhes típicos da biblioteca, logo abaixo da tabela, nesta ordem
+    tipicos_tabela_cargas: list = field(default_factory=lambda: ["FUN-OBS-TABELA-CARGAS"])
     # OBRA-3 R02, folha 016 (09/12/2026): a coluna de notas da folha das vigas protendidas (memorial dos escoramentos,
     # concreto, carregamentos, cobrimentos, protensão, normas), detalhes típicos da biblioteca postos no alto da coluna
     # do carimbo; com ela, a relação do aço fica à esquerda da coluna, como a entrega. Lista vazia = sem a coluna.
@@ -312,12 +329,14 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
     for campo in ("cor_hachura_pilar_pdf", "cor_faixa_pdf", "cor_estribos_gabarito_pdf", "cor_enchimentos_pdf",
                   "cor_enchimentos_planta_pdf", "cor_arquitetura_planta_pdf", "cor_protendida_planta_pdf",
                   "cor_listras_protendida_planta_pdf", "cor_pilar_morre_planta_pdf",
-                  "cor_corte_rebatido_planta_pdf"):
+                  "cor_corte_rebatido_planta_pdf", "cor_desnivel_planta_pdf"):
         if not (isinstance(getattr(c, campo), str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", getattr(c, campo))):
             erros.append((campo, f"{campo.replace('_', ' ')} deve ser #RRGGBB."))
-    t = c.transparencia_protendida_planta_pdf
-    if not isinstance(t, int) or isinstance(t, bool) or not 0 <= t <= 100:
-        erros.append(("transparencia_protendida_planta_pdf", "transparência da viga protendida deve ser de 0 a 100 %."))
+    for campo, nome in (("transparencia_protendida_planta_pdf", "da viga protendida"),
+                        ("transparencia_desnivel_planta_pdf", "do desnível")):
+        t = getattr(c, campo)
+        if not isinstance(t, int) or isinstance(t, bool) or not 0 <= t <= 100:
+            erros.append((campo, f"transparência {nome} deve ser de 0 a 100 %."))
     for campo in ("camada_ferro", "camada_textos", "camada_arranques", "camada_barras_cortadas", "camada_indicacao",
                   "camada_hachura_pilar", "camada_titulos", "camada_faixa", "camada_nuvem",
                   "camada_estribos_gabarito", "camada_enchimentos", "camada_nao_liberado",
@@ -343,6 +362,8 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
             isinstance(k, str) and isinstance(v, list) and all(isinstance(n, str) for n in v)
             for k, v in c.tipicos_por_pavimento.items())):
         erros.append(("tipicos_por_pavimento", "os detalhes típicos por pavimento são listas de nomes."))
+    if not (isinstance(c.tipicos_tabela_cargas, list) and all(isinstance(n, str) for n in c.tipicos_tabela_cargas)):
+        erros.append(("tipicos_tabela_cargas", "os detalhes típicos da tabela de cargas são uma lista de nomes."))
     if not (isinstance(c.tipicos_vigas_protendidas, list)
             and all(isinstance(n, str) for n in c.tipicos_vigas_protendidas)):
         erros.append(("tipicos_vigas_protendidas", "os detalhes típicos das vigas protendidas são uma lista de nomes."))

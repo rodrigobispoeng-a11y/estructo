@@ -10,6 +10,9 @@ import pytest
 from estructo.vigas import els
 from estructo.vigas import flexao as fx
 
+# D-2250/D-2251: oráculos à mão pela norma (wk = a menor; mínimo da T sobre Ac)
+pytestmark = pytest.mark.usefixtures("vigas_norma_antes_d2250")
+
 ES = 21_000.0                  # kN/cm²
 
 

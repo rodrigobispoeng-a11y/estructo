@@ -1,7 +1,7 @@
 """Traçado das marcações da vista 3D na tela (thread «Visualizador 3D», 27/11/2026, como as do Trimble Connect).
 
 Sem Qt e sem VTK: recebe pontos já projetados na tela (pixels, y para cima como no VTK) e devolve polilinhas.
-- nuvem de revisão: arcos para fora em volta do retângulo de dois cantos, como a nuvem do CAD (REVCLOUD);
+- nuvem de revisão: arcos para dentro do retângulo de dois cantos, como a REVCLOUD do BricsCAD;
 - ponta da seta: as duas abas da ponta, em V;
 - chamada do texto: a linha do ponto apontado até o texto e o sublinhado sob o texto.
 """
@@ -16,32 +16,13 @@ PONTOS_POR_ARCO = 8
 
 
 def nuvem(a, b, corda: float = ARCO_NUVEM_PX) -> list[tuple[float, float]]:
-    """Polilinha fechada (o último ponto repete o primeiro) da nuvem em volta do retângulo de cantos `a` e `b`.
+    """Polilinha fechada (o último ponto repete o primeiro) da nuvem em volta do retângulo de cantos `a` e `b`, no
+    formato do BricsCAD (20/12/2026): arcos para dentro, pontas para fora (estructo/desenho/nuvem_revisao).
 
-    Cada lado é dividido em n trechos iguais com corda ≤ `corda`; em cada trecho, meio círculo com o trecho por
-    diâmetro, para fora do retângulo. Retângulo degenerado (largura ou altura nula) devolve [].
+    Cada lado é dividido em n trechos iguais com corda ≤ `corda`. Retângulo degenerado devolve [].
     """
-    x0, x1 = sorted((float(a[0]), float(b[0])))
-    y0, y1 = sorted((float(a[1]), float(b[1])))
-    if x1 - x0 <= 0.0 or y1 - y0 <= 0.0:
-        return []
-    cantos = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]          # anti-horário: o lado de fora fica à direita
-    pontos: list[tuple[float, float]] = []
-    for i in range(4):
-        p, q = cantos[i], cantos[(i + 1) % 4]
-        comprimento = math.dist(p, q)
-        n = max(1, math.ceil(comprimento / corda - 1e-9))
-        ux, uy = (q[0] - p[0]) / comprimento, (q[1] - p[1]) / comprimento
-        fx, fy = uy, -ux                                          # normal para fora (à direita do sentido)
-        r = comprimento / n / 2.0
-        for k in range(n):
-            cx = p[0] + ux * r * (2 * k + 1)
-            cy = p[1] + uy * r * (2 * k + 1)
-            for j in range(PONTOS_POR_ARCO + (1 if (i == 3 and k == n - 1) else 0)):
-                t = math.pi * j / PONTOS_POR_ARCO                 # de −u (começo do trecho) a +u, passando por fora
-                pontos.append((cx - ux * r * math.cos(t) + fx * r * math.sin(t),
-                               cy - uy * r * math.cos(t) + fy * r * math.sin(t)))
-    return pontos
+    from estructo.desenho.nuvem_revisao import linha_media
+    return linha_media(a, b, corda, pontos_por_arco=PONTOS_POR_ARCO)
 
 
 def ponta_seta(inicio, fim, tamanho: float = TAMANHO_PONTA_PX,

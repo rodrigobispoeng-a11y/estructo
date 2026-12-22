@@ -1,3 +1,6 @@
 # Só para gerar o instalador (instalador\construir.ps1, G15.1). GPL-2.0 com exceção do bootloader: o executável
 # gerado pode ser distribuído fechado (docs/inventario/LICENCAS.md).
 pyinstaller==6.16.0
+# Compila o núcleo em Rust (ADR-0017; MIT OR Apache-2.0). Precisa do Rust (rustup); sem ele o instalador sai com o Python
+# de referência no lugar do núcleo.
+maturin==1.16.0

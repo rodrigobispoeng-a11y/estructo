@@ -60,6 +60,7 @@ def test_tela_e_botao(qtbot):
     qtbot.addWidget(j)
     assert j.registro.implementado("calculadora.escada")
     j.registro.executar("calculadora.escada")
+    qtbot.waitUntil(lambda: j._calculadora_escada.resultado is not None, timeout=60000)  # JA.6: calcula logo após abrir
     c = j._calculadora_escada
     assert c.estado.estado == ATUALIZADO and c.tabela.rowCount() == 6 and not c.estado.nao_atende
     assert c.resultado.md == pytest.approx(15.317258, rel=1e-3)

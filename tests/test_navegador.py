@@ -56,7 +56,8 @@ def test_arvore_no_modelo_do_tqs(janela):
     # decisão 4a; Contenções e Piscinas pedidas em 07/11/2026; Anotações e Compatibilização no D.2O.1
     assert [p.text() for p in janela.pavimentos_do_edificio(torre)] == ["Tipo (×8)", "Térreo"]
     # a planta de formas é o próprio pavimento; demais pastas pedidas em 07/11/2026, como no TQS
-    assert _filhos(_tipo(janela)) == ["Vigas", "Lajes", "Escadas", "Elementos especiais", "Reservatórios", "Volumetria",
+    # PV.1 (15/12/2026): a pasta Grelha do pavimento (grelha ELU e ELS); PL.1: Pilares (relatórios como o TQS)
+    assert _filhos(_tipo(janela)) == ["Vigas", "Lajes", "Pilares", "Grelha", "Escadas", "Elementos especiais", "Reservatórios", "Volumetria",
                                       "Plantas", "Referências externas", "Listagens", "Desenhos", "Dados",
                                       "Critérios"]
 
@@ -97,14 +98,15 @@ def test_abre_no_3d_da_estrutura_com_os_edificios_na_coluna(janela):
 
 def test_coluna_mostra_produtos_da_pasta_e_nao_repete_a_arvore(janela):
     _selecionar(janela, _tipo(janela).child(0))   # Vigas
-    assert janela.itens.titulos_das_secoes() == ["Armação de vigas", "Relatórios", "Listagens"]
+    assert janela.itens.titulos_das_secoes() == ["Armação de vigas", "Pranchas", "Relatórios", "Listagens"]
     # sem cálculo, nenhuma viga detalhada ainda; a pasta traz o relatório do grupo (R.1, pedido do Eng. Rodrigo de
     # 28/11/2026: «dentro de cada pasta de grupo de elementos, mantenha os relatórios daquele grupo»)
     assert janela.itens.rotulos() == ["Relatório de vigas"]
     assert "Lajes" not in janela.itens.rotulos()
     assert janela.itens.caminho_texto() == "Edifícios › Torre › Tipo (×8) › Vigas"
     _selecionar(janela, _tipo(janela))
-    assert janela.itens.titulos_das_secoes() == ["Modelo estrutural", "Desenhos de fôrma", "Grelha"]
+    # PV.1 (15/12/2026): os produtos do pavimento ficam nas subpastas dele (Vigas, Lajes, Grelha, Plantas, Listagens)
+    assert janela.itens.titulos_das_secoes() == ["Modelo estrutural"]
     assert janela.itens.rotulos() == ["Planta de formas"]
 
 

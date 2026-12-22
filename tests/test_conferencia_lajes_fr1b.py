@@ -16,9 +16,13 @@ from estructo import conferencia as cf
 from estructo.conferencia import lajes as cl
 from estructo.modelo import arquivo
 
+# D-2239: oráculos com a ponta plastificada de 0,01 cm (leitura da D-377)
+pytestmark = pytest.mark.usefixtures("lajes_materiais_classe_antes_d2430", "fundacoes_materiais_classe_antes_d2430", "celulas_antes_d2414_modulo", "plastificado_antes_d2239")  # D-2414: sem as células
+
 
 @pytest.fixture(scope="module")
-def _com_plantas():
+def _com_plantas(padroes_antes_da_d2240_modulo):   # D-2240: com a faixa da malha do TQS, a L6 do Tipo (furo)
+    # fica sem detalhe (Md junto do furo 43 kN·m/m em h = 12 cm); os oráculos são da faixa antiga
     from estructo.aplicacoes import laje_desenho as ld
     p = arquivo.abrir("exemplos/Edificio-exemplo-completo" + arquivo.EXTENSAO)
     docs, _ = ld.documentos(p, p.edificios[0])

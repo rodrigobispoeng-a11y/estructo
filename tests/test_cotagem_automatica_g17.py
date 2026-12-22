@@ -42,7 +42,7 @@ def _em_ordem(cotas, especie, ori):
 
 def test_cadeias_entre_eixos_somam_a_acumulada_e_a_total(cenario):
     ed, _h = cenario
-    cotas = ca.cotas_da_planta(ed, _pav(ed, "Térreo"), M)
+    cotas = ca.cotas_da_planta(ed, _pav(ed, "Térreo"), M, ca.ESPECIES_G17)
     assert _em_ordem(cotas, "eixos", "horizontal") == [4.5, 5.0, 4.5]
     assert _em_ordem(cotas, "eixos", "vertical") == [5.0, 5.5]
     # acumulada: do 1º alinhamento a cada um dos seguintes
@@ -61,7 +61,7 @@ def test_cadeias_entre_eixos_somam_a_acumulada_e_a_total(cenario):
 
 def test_linhas_de_dentro_para_fora_e_aberturas_junto_delas(cenario):
     ed, _h = cenario
-    cotas = ca.cotas_da_planta(ed, _pav(ed, "Térreo"), M)
+    cotas = ca.cotas_da_planta(ed, _pav(ed, "Térreo"), M, ca.ESPECIES_G17)
     linha = {}
     for especie in ("faces", "eixos", "acumulada", "total"):
         ys = {round(c.pontos[2][1], 4) for c in cotas if c.chave.startswith(f"{especie}|horizontal|")}
@@ -89,7 +89,7 @@ def test_linhas_de_dentro_para_fora_e_aberturas_junto_delas(cenario):
 def test_cotas_sao_parametricas_e_acompanham_o_pilar(cenario):
     ed, hist = cenario
     terreo = _pav(ed, "Térreo")
-    hist.executar(ca.cotar(ed, [terreo.id], M))
+    hist.executar(ca.cotar(ed, [terreo.id], M, ca.ESPECIES_G17))
     autos = [d for d in terreo.desenhos if d.cota_auto]
     assert autos and all(d.tipo == "Cota linear" and len(d.ancoras) == 2 for d in autos)
     # só o vão livre até a viga vizinha tem um ponto solto (a face da vizinha na linha da cota, D-1124)
@@ -108,7 +108,7 @@ def test_cotas_sao_parametricas_e_acompanham_o_pilar(cenario):
 def test_regenerar_preserva_editada_e_nao_devolve_apagada(cenario):
     ed, hist = cenario
     terreo = _pav(ed, "Térreo")
-    hist.executar(ca.cotar(ed, [terreo.id], M))
+    hist.executar(ca.cotar(ed, [terreo.id], M, ca.ESPECIES_G17))
     n = sum(1 for d in terreo.desenhos if d.cota_auto)
     total = next(d for d in terreo.desenhos if d.cota_auto.startswith("total|horizontal|"))
     apagar = next(d for d in terreo.desenhos if d.cota_auto.startswith("abertura|vertical|"))
@@ -119,28 +119,28 @@ def test_regenerar_preserva_editada_e_nao_devolve_apagada(cenario):
     reg = ca.registro_da_planta(ed, terreo.id)
     assert reg is not None and reg.apagadas == [apagar.cota_auto]
     # regenerar: sem mudança no modelo, nada entra nem sai
-    assert ca.cotar(ed, [terreo.id], M).vazia
+    assert ca.cotar(ed, [terreo.id], M, ca.ESPECIES_G17).vazia
     # a coluna do eixo x = 4,5 (P2, P6, P10) anda 0,30 m: as cotas que mudam saem e entram de novo (mesma chave); a
     # total travada fica onde o usuário pôs
     coluna = [p.id for p in ed.pilares if p.nome in ("P2", "P6", "P10")]
     hist.executar(cm.mover(ed, coluna, 0.30, 0.0))
     y_total = total.pontos[2][1]
-    hist.executar(ca.cotar(ed, [terreo.id], M))
+    hist.executar(ca.cotar(ed, [terreo.id], M, ca.ESPECIES_G17))
     autos = {d.cota_auto: d for d in terreo.desenhos if d.cota_auto}
-    desejadas = {c.chave for c in ca.cotas_da_planta(ed, terreo, M)}
+    desejadas = {c.chave for c in ca.cotas_da_planta(ed, terreo, M, ca.ESPECIES_G17)}
     assert apagar.cota_auto not in autos and set(autos) == (desejadas - {apagar.cota_auto}) | {total.cota_auto}
     assert autos[total.cota_auto] is total and total.pontos[2][1] == y_total
-    assert _em_ordem(ca.cotas_da_planta(ed, terreo, M), "eixos", "horizontal") == [4.8, 4.7, 4.5]
+    assert _em_ordem(ca.cotas_da_planta(ed, terreo, M, ca.ESPECIES_G17), "eixos", "horizontal") == [4.8, 4.7, 4.5]
     # Ctrl+Z desfaz o comando inteiro; o seguinte desfaz o movimento do pilar
     hist.desfazer()
     hist.desfazer()
-    assert ca.cotar(ed, [terreo.id], M).vazia
+    assert ca.cotar(ed, [terreo.id], M, ca.ESPECIES_G17).vazia
 
 
 def test_pilar_apagado_tira_as_cotas_dele_menos_as_travadas(cenario):
     ed, hist = cenario
     terreo = _pav(ed, "Térreo")
-    hist.executar(ca.cotar(ed, [terreo.id], M))
+    hist.executar(ca.cotar(ed, [terreo.id], M, ca.ESPECIES_G17))
     p1 = next(p for p in ed.pilares if p.nome == "P1")
     do_p1 = [d for d in terreo.desenhos if d.cota_auto and any(a.startswith(p1.id) for a in d.ancoras)]
     assert do_p1
@@ -148,7 +148,7 @@ def test_pilar_apagado_tira_as_cotas_dele_menos_as_travadas(cenario):
     hist.executar(cm.alterar(ed, travada.id, texto="PASSA"))
     assert travada.cota_travada
     hist.executar(cm.apagar(ed, [p1.id]))                # o Delete do pilar, pelo histórico
-    hist.executar(ca.cotar(ed, [terreo.id], M))
+    hist.executar(ca.cotar(ed, [terreo.id], M, ca.ESPECIES_G17))
     ids = {d.id for d in terreo.desenhos}
     assert travada.id in ids and not any(d.id in ids for d in do_p1[1:])
 
@@ -156,7 +156,7 @@ def test_pilar_apagado_tira_as_cotas_dele_menos_as_travadas(cenario):
 def test_desfazer_destrava_e_esquece_a_apagada(cenario):
     ed, hist = cenario
     terreo = _pav(ed, "Térreo")
-    hist.executar(ca.cotar(ed, [terreo.id], M))
+    hist.executar(ca.cotar(ed, [terreo.id], M, ca.ESPECIES_G17))
     total = next(d for d in terreo.desenhos if d.cota_auto.startswith("total|horizontal|"))
     hist.executar(cm.mover(ed, [total.id], 0.0, -1.0))
     assert total.cota_travada
@@ -169,21 +169,21 @@ def test_desfazer_destrava_e_esquece_a_apagada(cenario):
     hist.desfazer()
     assert ca.registro_da_planta(ed, terreo.id) is None or total.cota_auto not in \
         ca.registro_da_planta(ed, terreo.id).apagadas
-    assert ca.cotar(ed, [terreo.id], M).vazia
+    assert ca.cotar(ed, [terreo.id], M, ca.ESPECIES_G17).vazia
 
 
 def test_copia_de_cota_automatica_e_cota_comum_e_a_regeneracao_nao_mexe_nela(cenario):
     """Revisor (05/12/2026): a cópia herdava a chave e a regeneração apagava a cópia."""
     ed, hist = cenario
     terreo = _pav(ed, "Térreo")
-    hist.executar(ca.cotar(ed, [terreo.id], M))
+    hist.executar(ca.cotar(ed, [terreo.id], M, ca.ESPECIES_G17))
     total = next(d for d in terreo.desenhos if d.cota_auto.startswith("total|horizontal|"))
     n = len(terreo.desenhos)
     hist.executar(cm.copiar(ed, [total.id], 0.0, -2.0))
     copia = terreo.desenhos[-1] if len(terreo.desenhos) == n + 1 else None
     assert copia is not None and copia.id != total.id and copia.cota_auto == "" and not copia.cota_travada
     assert total.cota_auto and not total.cota_travada
-    assert ca.cotar(ed, [terreo.id], M).vazia            # nada a refazer: a original continua, a cópia é do usuário
+    assert ca.cotar(ed, [terreo.id], M, ca.ESPECIES_G17).vazia            # nada a refazer: a original continua, a cópia é do usuário
     hist.desfazer()
     hist.refazer()
     assert next(d for d in terreo.desenhos if d.id == copia.id).cota_auto == ""
@@ -193,7 +193,7 @@ def test_mover_a_cota_junto_com_o_pilar_trava_a_cota(cenario):
     """Revisor: cota automática movida no mesmo comando que o pilar fica onde o usuário pôs."""
     ed, hist = cenario
     terreo = _pav(ed, "Térreo")
-    hist.executar(ca.cotar(ed, [terreo.id], M))
+    hist.executar(ca.cotar(ed, [terreo.id], M, ca.ESPECIES_G17))
     p1 = next(p for p in ed.pilares if p.nome == "P1")
     cota = next(d for d in terreo.desenhos if d.cota_auto.startswith("faces|horizontal|")
                 and d.ancoras[0].startswith(p1.id))
@@ -204,7 +204,7 @@ def test_mover_a_cota_junto_com_o_pilar_trava_a_cota(cenario):
 def test_todas_as_plantas_num_comando_e_criterios(cenario):
     ed, hist = cenario
     ids = [p.id for p in ed.pavimentos]
-    hist.executar(ca.cotar(ed, ids, M, especies=("Eixos dos pilares",)))
+    hist.executar(ca.cotar(ed, ids, M, especies=("Eixos dos pilares", ca.ALINHAMENTOS_SEM_EIXOS)))
     assert len(ed.cotagens) == len(ed.pavimentos)
     for p in ed.pavimentos:
         assert {d.cota_auto.split("|")[0] for d in p.desenhos if d.cota_auto} == {"eixos"}
@@ -222,7 +222,7 @@ def test_cotagem_fora_da_assinatura_e_salva(cenario, tmp_path):
     from estructo.processamento import assinatura_edificio as assinatura_do_edificio
     antes = assinatura_do_edificio(ed)
     terreo = _pav(ed, "Térreo")
-    hist.executar(ca.cotar(ed, [terreo.id], M))
+    hist.executar(ca.cotar(ed, [terreo.id], M, ca.ESPECIES_G17))
     hist.executar(cm.apagar(ed, [next(d.id for d in terreo.desenhos if d.cota_auto)]))
     assert assinatura_do_edificio(ed) == antes
     caminho = tmp_path / ("x" + arquivo.EXTENSAO)
@@ -238,7 +238,7 @@ def test_furo_da_laje_do_tipo_tambem_e_cotado(cenario):
     """Shaft do Tipo é furo da laje L7: (6,5; 2,0) a (7,5; 3,2) → 100 × 120, cotas paramétricas nos vértices do furo."""
     ed, hist = cenario
     tipo = _pav(ed, "Tipo")
-    cotas = ca.cotas_da_planta(ed, tipo, M)
+    cotas = ca.cotas_da_planta(ed, tipo, M, ca.ESPECIES_G17)
     ab = {c.orientacao: c for c in cotas if c.chave.startswith("abertura|") and all(c.ancoras)}
     assert abs(ab["horizontal"].pontos[1][0] - ab["horizontal"].pontos[0][0]) == pytest.approx(1.0)
     assert abs(ab["vertical"].pontos[1][1] - ab["vertical"].pontos[0][1]) == pytest.approx(1.2)
@@ -260,7 +260,7 @@ def test_com_eixos_de_locacao_a_cadeia_e_entre_os_eixos_e_um_pilar_excentrico_ap
     terreo = _pav(ed, "Térreo")
     p2 = next(p for p in ed.pilares if p.nome == "P2")
     p2.x += 0.15
-    cotas = ca.cotas_da_planta(ed, terreo, M)
+    cotas = ca.cotas_da_planta(ed, terreo, M, ca.ESPECIES_G17)
     eixos = [c for c in cotas if c.chave.startswith("eixos|horizontal|")]
     assert all("|n2x" in a for c in eixos for a in c.ancoras)
     assert _em_ordem(cotas, "eixos", "horizontal") == [4.5, 5.0, 4.5]
@@ -280,7 +280,7 @@ def test_vigas_internas_largura_e_vao_livre(cenario):
     ed, hist = cenario
     terreo = _pav(ed, "Térreo")
     nomes = {v.id: v.nome for v in terreo.vigas}
-    cotas = [c for c in ca.cotas_da_planta(ed, terreo, M) if c.chave.startswith("viga|") and "|pilares|" not in c.chave]
+    cotas = [c for c in ca.cotas_da_planta(ed, terreo, M, ca.ESPECIES_G17) if c.chave.startswith("viga|") and "|pilares|" not in c.chave]
     por_viga = {}
     for c in cotas:
         k = 0 if c.orientacao == "horizontal" else 1
@@ -291,7 +291,7 @@ def test_vigas_internas_largura_e_vao_livre(cenario):
     v2 = [c for c in cotas if nomes[c.chave.split("|")[2]] == "V2"]
     assert all(c.pontos[2][0] == pytest.approx(3.5) for c in v2)
     # a largura é paramétrica: V2 com b = 0,30 mostra 30 sem cotar de novo
-    hist.executar(ca.cotar(ed, [terreo.id], M))
+    hist.executar(ca.cotar(ed, [terreo.id], M, ca.ESPECIES_G17))
     largura = next(d for d in terreo.desenhos if d.cota_auto.endswith("|largura") and nomes.get(
         d.cota_auto.split("|")[2]) == "V2")
     v2_obj = next(v for v in terreo.vigas if v.nome == "V2")
@@ -308,7 +308,7 @@ def test_vigas_internas_face_a_face_dos_pilares(cenario):
     ed, _h = cenario
     terreo = _pav(ed, "Térreo")
     nomes = {v.id: v.nome for v in terreo.vigas}
-    cotas = [c for c in ca.cotas_da_planta(ed, terreo, M) if "|pilares|" in c.chave]
+    cotas = [c for c in ca.cotas_da_planta(ed, terreo, M, ca.ESPECIES_G17) if "|pilares|" in c.chave]
 
     def da(viga, k):
         sel = sorted((c for c in cotas if nomes[c.chave.split("|")[2]] == viga), key=lambda c: c.pontos[0][k])

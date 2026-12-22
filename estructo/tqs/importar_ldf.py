@@ -39,6 +39,14 @@ TOL = 1e-3      # m
 TRECHO_MINIMO = 0.01    # m: trecho de eixo menor que isto (dentro do pilar, no fim de viga curva) é descartado
 # BR.1 (D-1402): maior diâmetro de pilar circular reconhecido como estaca broca (critério `brocas_diametro_maximo`)
 _DIAMETRO_BROCA = 0.30
+# AT.2 (D-2293, rodadas EST-ART-… no TQS V26): código de vinculação do nó da viga no LDF → restrição de `Viga.articulacoes`
+_RESTRICAO_LDF = {"AR": "flexao", "AZ": "flexao_lateral", "AX": "torcao", "FX": "translacao"}
+
+# D-1625: palavra do LDF depois da situação do pilar → `Pilar.trabalho` (ColumnData.columnModel do TQS: 1 tração e
+# compressão, 2 compatibilização, 3 escora, 4 tirante; «COMPAT» é o 2, D-1252). «TIRANTE» medida na OBRA-9; «TRACAO» e
+# «ESCORA» são hipótese conferida pela rodada EST-D1620 (ver docs/duvidas/D-1625.md)
+TRABALHO_PILAR_LDF = {"COMPAT": TRABALHO_PILAR[2], "TIRANTE": TRABALHO_PILAR[3], "TRACAO": TRABALHO_PILAR[1],
+                      "ESCORA": TRABALHO_PILAR[4]}
 
 
 def _pax(extras: str) -> int:
@@ -89,14 +97,22 @@ def _mesmo_contorno(a, b) -> bool:
     return len(a) == len(b) and all(min(math.dist(p, q) for q in b) <= TOL for p in a)
 
 
+def _faixas(p: PilarLDF):
+    """D-1553: as faixas da torção laminar do TQS («LAMINAS»), relativas ao primeiro vértice (só a forma entra no J)."""
+    if not p.laminas:
+        return None
+    x0, y0 = p.laminas[0][0]
+    return [[(x - x0, y - y0) for x, y in r] for r in p.laminas]
+
+
 def _secao(p: PilarLDF, ponto) -> LancePilar:
     """Seção do lance; no poligonal, os vértices relativos ao ponto de inserção do pilar (posição exata)."""
     if p.forma in ("R", "C"):
-        return LancePilar("", p.b, p.h)
+        return LancePilar("", p.b, p.h, faixas_torcao=_faixas(p))
     xs = [x for x, _ in p.poligono]
     ys = [y for _, y in p.poligono]
     return LancePilar("", max(xs) - min(xs), max(ys) - min(ys),
-                      poligono=[(x - ponto[0], y - ponto[1]) for x, y in p.poligono])
+                      poligono=[(x - ponto[0], y - ponto[1]) for x, y in p.poligono], faixas_torcao=_faixas(p))
 
 
 def _secao_em_poligono(planta: PlantaLDF, p: PilarLDF, ponto) -> LancePilar:
@@ -104,7 +120,8 @@ def _secao_em_poligono(planta: PlantaLDF, p: PilarLDF, ponto) -> LancePilar:
     inserção: para o pilar com formas diferentes entre os lances (T.10, OBRA-1 P18: L embaixo, 14 × 30 na cobertura)."""
     pts = [tuple(map(float, q)) for q in planta.contorno_pilar(p)]
     xs, ys = [x for x, _ in pts], [y for _, y in pts]
-    return LancePilar("", max(xs) - min(xs), max(ys) - min(ys), poligono=[(x - ponto[0], y - ponto[1]) for x, y in pts])
+    return LancePilar("", max(xs) - min(xs), max(ys) - min(ys), poligono=[(x - ponto[0], y - ponto[1]) for x, y in pts],
+                      faixas_torcao=_faixas(p))
 
 
 def _diferem(a: LancePilar, b: LancePilar) -> bool:
@@ -145,12 +162,26 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
         forma = {"R": "Retangular", "C": "Circular"}.get(p1.forma, "Poligonal")
         # T.10 (OBRA-1 P18, achado da VI.10): forma diferente entre os lances → pilar poligonal, todos os lances em
         # polígono (cada um com o seu contorno da planta); antes o lance retangular saía sem polígono (K2-SECAO)
-        formas = {fonte(i)[1].forma for i in range(i0 if plantas[i0].repeticoes > 1 else i0 + 1, iu + 1)}
+        faixa = range(i0 if plantas[i0].repeticoes > 1 else i0 + 1, iu + 1)
+        formas = {fonte(i)[1].forma for i in faixa}
         misto = len(formas) > 1
+        # VI.11d2b (D-2401, EST-OP-TRANS-5: P3 «R» a 0° até o Piso 2 e a 30° do Tipo para cima; P8 a 45° na Cobertura):
+        # retângulo girado em relação ao primeiro lance de um ângulo que não é 0° nem 90° (a troca de b e h, D-1265) não
+        # cabe no ângulo único do pilar do Estructo. Antes ficava o ângulo do primeiro lance, com aviso: o P3 dos Tipos
+        # ia a 0° e o momento do eixo de menor inércia do TQS (~15 kN·m) saía ~0 no Estructo. Agora vai como o pilar de
+        # formas diferentes: «Poligonal», cada lance com o contorno da planta dele (no pórtico, a seção poligonal com
+        # os eixos principais; no dimensionamento, o retângulo reconhecido com o ângulo do lance, D-2061)
+        girados = sorted({fonte(i)[0].nome for i in faixa
+                          if retangular and fonte(i)[1].forma == "R"
+                          and min((g := (fonte(i)[1].angulo - p1.angulo) % 90.0), 90.0 - g) > 1e-6})
         if misto:
             retangular, forma = False, "Poligonal"
             avisos.append(f"{nome}: formas diferentes entre os lances ({', '.join(sorted(formas))}); importado como "
                           "pilar poligonal, cada lance com o contorno do TQS")
+        elif girados:
+            misto, retangular, forma = True, False, "Poligonal"
+            avisos.append(f"{nome}: seção girada em {', '.join(girados)} em relação ao primeiro lance; importado como "
+                          "pilar poligonal, cada lance com o contorno do TQS (D-2401)")
         pil = Pilar(nome, x=cx, y=cy, angulo=math.radians(p1.angulo) if retangular else 0.0,
                     forma=forma, insercao="Centro",
                     # D-276: o bloco do TQS não vem na importação; o pilar fica "Vinculado no solo" (sem C-05) e a
@@ -175,6 +206,11 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
         if any("FICTICIO" in p.extras.split() for _, _, p in ocorr):
             pil.ficticio, pil.detalhar = True, False
             avisos.append(f"{nome}: pilar fictício do TQS; importado com «Detalhar» desligado (D-1174)")
+        # D-1553 (rodadas EST-NUCLEO-1/2/3, 10/12/2026): «DSC 1» nas dimensões é a «inércia à torção laminar» do TQS
+        # (`shearWallDiscretization`, com as faixas em «LAMINAS»); no Estructo, «Inércia à torção aproximada», que dá ao
+        # pórtico o J do modelo isolado de faixas (`pilares.torcao_laminar`)
+        if any(re.search(r"(?<!\S)DSC\s+1(?!\S)", p.extras) for _, _, p in ocorr):
+            pil.pilar_parede = "Inércia à torção aproximada"
         # PB.7b (hipótese D-1176, a conferir na rodada EST-PB7B): o pilar «Simula cortina» (`ColumnDetailing.isCurtain`)
         # e em contato com o solo, com as mesmas palavras da viga («CORTINA», «EMCONTSOL», rodada EST-PB7)
         extras = {t for _, _, p in ocorr for t in p.extras.split()}
@@ -184,6 +220,19 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
         # `Pilar.desnivel_topo` (positivo para baixo) e vale sobre o topo pelas vigas e lajes (T.10h)
         if "COMPAT" in extras:
             pil.trabalho = TRABALHO_PILAR[2]
+        # D-1625 (OBRA-9, «P201 4 NAS TIRANTE NDETALHAR» / «P201 3 MOR TIRANTE NDETALHAR»): o pilar que trabalha só à
+        # tração (`columnModel` COLUMNUSE_TIRANTE 4) pendura a viga em que nasce na viga em que morre. Lido como
+        # compressão, a ponte o mandava de volta ao TQS como pilar que nasce na viga, e a carga da V201 subia ao
+        # contrário: o P206 perdia a tração (−132,8 → −5,8 kN) e o P208, o P12 e o P4 parte da normal. As palavras dos
+        # modos 1 e 3 (tração e compressão, escora) são hipótese até a rodada que as grava (D-1625)
+        for palavra, trabalho in TRABALHO_PILAR_LDF.items():
+            if palavra in extras:
+                pil.trabalho = trabalho
+        # «NDETALHAR» (`ColumnDetailing.isDetailable` 0) vem no LDF (OBRA-9, D-1625): o pilar não se detalha. Na
+        # escora e no tirante o TQS grava a palavra sozinho, mesmo com o detalhar ligado (rodada EST-D1620-MODOS,
+        # 10/12/2026): ali ela não é escolha do projetista, e o Estructo detalha o tirante (fatia 7 de pilares)
+        if "NDETALHAR" in extras and pil.trabalho not in (TRABALHO_PILAR[3], TRABALHO_PILAR[4]):
+            pil.detalhar = False
         dft = _palavra(0, pu.extras or "", "DFT")
         if dft:
             pil.desnivel_topo = dft * CM
@@ -243,16 +292,27 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
         if inclinado:
             from estructo.modelo import pilar_inclinado
             pilar_inclinado.atualizar(e, pil)
+            # D-1843 (OBRA-3 R02, P801 «NAS AP16 … INCLINADO»): o TQS guarda uma seção por planta, cada uma no seu ponto,
+            # e o pórtico dele liga os pontos planta a planta (FOR0001.POR: barra 434 inclinada do Superior ao Hall,
+            # 480 vertical do Hall à Cobertura, com o nó do Hall comum ao P108). Seção fora da reta da base ao topo:
+            # o eixo fica quebrado por lance, com o topo de cada lance no ponto da planta dele
+            pontos = {}
             for i in range(i0 + 1, iu + 1):
                 if i not in por_planta:
                     continue
                 pt_l, p_l = por_planta[i]
                 c = _centro(pt_l.planta.contorno_pilar(p_l))
                 lc = next((x for x in pil.lances if x.pavimento_id == _id_do_pavimento(e, plantas[i])), None)
-                if lc is not None and math.dist(c, (bx + lc.dx_topo, by + lc.dy_topo)) > 0.01:
-                    avisos.append(f"{nome}: inclinado; a seção em {pt_l.nome} sai da reta entre a base e o topo "
-                                  f"({math.dist(c, (bx + lc.dx_topo, by + lc.dy_topo)) * 100:.1f} cm); importada "
-                                  "na reta")
+                if lc is not None:
+                    pontos[id(lc)] = (lc, c)
+            fora = [(lc, c) for lc, c in pontos.values() if math.dist(c, (bx + lc.dx_topo, by + lc.dy_topo)) > 0.01]
+            if fora:
+                for lc, c in pontos.values():
+                    lc.dx_topo, lc.dy_topo = c[0] - bx, c[1] - by
+                pil.eixo_por_lance = True
+                pilar_inclinado.atualizar(e, pil)
+                avisos.append(f"{nome}: inclinado com a seção de {len(fora)} planta(s) fora da reta entre a base e o "
+                              "topo; eixo quebrado em cada planta, como o TQS (D-1843)")
 
 
 def _ao_longo(planta: PlantaLDF, nos: list[int], i: int, j: int) -> float:
@@ -422,29 +482,80 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         exc_por_secao = list(getattr(v, "exc_secoes", []) or [])
         exc_trechos = [round(-(exc_por_secao[indice_do[k]] if indice_do.get(k, len(exc_por_secao)) < len(exc_por_secao)
                                else 0.0), 6) for k in uteis]
-        for t, ((sb, sh), d, e) in enumerate(zip(secoes, dfs_trechos, exc_trechos)):
-            if (sb, sh) != (b, h) or abs(d - dfs_viga) > TOL or abs(e) > TOL:
+        # D-1622: inércia própria do trecho («INE …», `Beam.GetSegmentBeamInertia`) → "inercia" do trecho, como no TQS
+        ine_por_secao = list(getattr(v, "inercia_secoes", []) or [])
+        ine_trechos = [ine_por_secao[indice_do[k]] if indice_do.get(k, len(ine_por_secao)) < len(ine_por_secao)
+                       else None for k in uteis]
+        for t, ((sb, sh), d, e, ine) in enumerate(zip(secoes, dfs_trechos, exc_trechos, ine_trechos)):
+            if (sb, sh) != (b, h) or abs(d - dfs_viga) > TOL or abs(e) > TOL or ine:
                 nova.secoes_trecho.append({"trecho": t, "b": sb, "h": sh} | ({"dfs": d} if abs(d - dfs_viga) > TOL
                                                                              else {}) | ({"exc": e} if abs(e) > TOL
-                                                                                         else {}))
+                                                                                         else {})
+                                          | ({"inercia": dict(ine)} if ine else {}))
         # T.1b: «DFS x» por nó (viga do patamar, V904): desnível do topo; pontas diferentes viram rampa (dfs_fim)
         dfs_nos = [a.dfs for a in nos_v if a.dfs is not None]
         if dfs_nos:
             if any("dfs" in t for t in nova.secoes_trecho):       # D-798: o desnível do nó vale sobre o do trecho
                 avisos.append(f"{pt.nome} {v.nome}: desnível nos nós e por trecho; ficam os dos nós")
                 nova.secoes_trecho = [{c: x for c, x in t.items() if c != "dfs"} for t in nova.secoes_trecho
-                                      if (t["b"], t["h"]) != (b, h) or "exc" in t]
+                                      if (t["b"], t["h"]) != (b, h) or "exc" in t or "inercia" in t]
             nova.dfs = nos_v[0].dfs if nos_v[0].dfs is not None else dfs_nos[0]
             fim = nos_v[-1].dfs if nos_v[-1].dfs is not None else dfs_nos[-1]
             if abs(fim - nova.dfs) > TOL:
                 nova.dfs_fim = fim
             if any(abs(x - nova.dfs) > TOL and abs(x - fim) > TOL for x in dfs_nos):
                 avisos.append(f"{pt.nome} {v.nome}: desnível diferente nos nós do meio; ficam o do início e o do fim")
-        if any(getattr(a, "vinculo", ()) for a in nos_v):
+        # D-2010 (VI.10d8h, OBRA-4, FOR0001.POR do TQS V26): «ARE ENG f» na ponta INICIAL da viga e «ARD ENG f» na FINAL
+        # (V312 «18P9 ARE ENG 0.50»: mola na ponta do P9; V13 «50RV39 ARD ENG 0.50 51P8»: na ponta do P8) = engaste
+        # parcial da viga (`fixidez_inicio`/`_fim`), só com as pontas do LDF mantidas.
+        # AT.2 (rodadas EST-ART-FLE, -LAT, -TOR, -TRA e -F05 no TQS V26, «Articulação em trecho», `BeamRestraint`): os
+        # grupos escritos depois do nó k valem para o trecho k → k+1; sufixo E = início desse trecho (no nó k), D = fim
+        # (no nó k+1); AR flexão, AZ flexão lateral, AX torção, FX translação; «ENG f» = fator f, o código sozinho = 0.
+        # O resto (nós do meio, outras restrições) vai a `Viga.articulacoes` (D-2293)
+        pts_v = [tuple(map(float, q)) for q in nova.pontos]
+        abs_v = [0.0]
+        for q0, q1 in zip(pts_v, pts_v[1:]):
+            abs_v.append(abs_v[-1] + math.dist(q0, q1))
+        inteira = uteis[0] == 0 and uteis[-1] + 1 == len(todos_nos) - 1
+        pontas: dict[tuple[float, str], dict] = {}
+        resto = []
+        for k, a in enumerate(nos_v):
+            for g in (a.vinculos or ((a.vinculo,) if a.vinculo else ())):
+                codigo, palavra, fator = g[0], (g[1] if len(g) > 1 else ""), (g[2] if len(g) > 2 else None)
+                restricao = _RESTRICAO_LDF.get(codigo[:2])
+                # D depois do último nó (sem trecho k → k+1): a ponta final, como a D-2010 lia
+                j = k if codigo.endswith("E") else min(k + 1, len(nos_v) - 1)
+                if restricao is None or palavra not in ("", "ENG") or (palavra == "ENG" and fator is None) \
+                        or j >= len(nos_v) or (codigo.endswith("E") and k == len(nos_v) - 1):
+                    resto.append((a.no, g))
+                    continue
+                f = 0.0 if palavra == "" else min(max(float(fator), 0.0), 1.0)
+                lado = "inicio" if codigo.endswith("E") else "fim"
+                if inteira and restricao == "flexao" and 0.0 < f < 1.0 and (j == 0 or j == len(nos_v) - 1):
+                    if lado == "inicio":
+                        nova.fixidez_inicio = f
+                    else:
+                        nova.fixidez_fim = f
+                    continue
+                pontas.setdefault((round(abs_v[j], 6), lado), {})[restricao] = f
+        # AT.2c (D-2295): só as restrições escritas no LDF, mesmo com fator 1 (na grelha do TQS o «ENG 1.00» da flexão
+        # vence o engastamento parcial do CRITGRE, rodada EST-ART-E10); a que falta vale 1 (`articulacao.fatores`)
+        for (s_art, lado), fs in sorted(pontas.items()):
+            nova.articulacoes.append({"s": s_art, "lado": lado,
+                                      **{r: fs[r] for r in ("flexao", "flexao_lateral", "torcao", "translacao")
+                                         if r in fs}})
+        if resto:
             avisos.append(f"{pt.nome} {v.nome}: vinculação do TQS nos nós "
-                          f"{[(a.no, ' '.join(str(x) for g in (a.vinculos or (a.vinculo,)) for x in g if x is not None)) for a in nos_v if a.vinculo]}"
-                          " (engaste parcial à esquerda/direita do apoio) não modelada: a viga fica contínua no apoio "
-                          "(hipótese D-1264, D-1430)")
+                          f"{[(no, ' '.join(str(x) for x in g if x not in (None, ''))) for no, g in resto]}"
+                          " não lida: a viga fica contínua no apoio (hipótese D-1264, D-1430)")
+        if nova.fixidez_inicio or nova.fixidez_fim:
+            avisos.append(f"{pt.nome} {v.nome}: engaste parcial do TQS na ponta "
+                          f"{'inicial ' + str(nova.fixidez_inicio) if nova.fixidez_inicio else ''}"
+                          f"{' ' if nova.fixidez_inicio and nova.fixidez_fim else ''}"
+                          f"{'final ' + str(nova.fixidez_fim) if nova.fixidez_fim else ''}: mola de giro no pórtico "
+                          "(D-2010); a grelha fica contínua")
+        if nova.articulacoes:
+            avisos.append(f"{pt.nome} {v.nome}: {len(nova.articulacoes)} articulação(ões) em trecho do TQS (AT.2)")
         if any(a.tipo == "PF" for a in nos_v):
             avisos.append(f"{pt.nome} {v.nome}: apoio em pilar fictício do TQS (PF) nos nós "
                           f"{[a.no for a in nos_v if a.tipo == 'PF']}; o Estructo não tem esse apoio e a viga fica "
@@ -505,11 +616,25 @@ def _escada(laje, planta: PlantaLDF):
     vs = laje.vertices
     if laje.degraus is None:
         return "sem espelho e piso no LANCE"
-    if len(vs) != 4 or any(v.dfs is None or v.no not in planta.nos for v in vs):
+    if len(vs) < 4 or any(v.dfs is None or v.no not in planta.nos for v in vs):
         return "contorno sem quatro vértices com DFS"
     dfs = sorted({round(v.dfs, 6) for v in vs})
+    if len(dfs) > 2:
+        # D-1672 (OBRA-4, L8004 do 03-TIPO_01: DFS 342, 342, 342, 248,47, 171, 171): vértice de nível intermediário
+        # é um ponto no lado do lance (o TQS marca onde o lado cruza a borda de outra laje); o pé e o topo são os
+        # vértices dos níveis extremos, e os intermediários saem do contorno do lance
+        vs = [v for v in vs if round(v.dfs, 6) in (dfs[0], dfs[-1])]
+        dfs = [dfs[0], dfs[-1]]
+        if len(vs) < 4:
+            return "o pé e o topo não têm dois vértices cada"
     if len(dfs) != 2:
         return "os cantos não estão em dois níveis"
+    if len(vs) > 4:
+        # BOT.4 (D-1428, OBRA-7 E2 no 03-TOPO-FUND2): contorno com mais de quatro vértices, os de cada nível seguidos
+        # (um dente de 6,5 × 10 cm no pé): ficam as duas pontas de cada sequência, o lado do pé e o do topo
+        vs = _pontas_das_sequencias(vs)
+        if vs is None:
+            return "os vértices de cada nível não estão seguidos no contorno"
     baixo = [k for k, v in enumerate(vs) if round(v.dfs, 6) == dfs[1]]
     if len(baixo) != 2 or (baixo[1] - baixo[0]) % 4 not in (1, 3):
         return "o pé não é um lado do contorno"
@@ -525,6 +650,23 @@ def _escada(laje, planta: PlantaLDF):
     # T.1: o nome da escada na fôrma do TQS é o título da laje do lance (`L8001 'E1' GRE LANCE ...`)
     return Escada(laje.titulo or laje.nome, pontos=[meio(*pe), meio(*topo)], largura=math.dist(*pe), espessura=laje.espessura,
                   espelho=espelho, piso=piso, desnivel_inicio=dfs[1], desnivel_fim=dfs[0])
+
+
+def _pontas_das_sequencias(vs):
+    """Os quatro vértices (primeiro e último de cada nível) do contorno cujos vértices de cada um dos dois níveis vêm
+    seguidos (na volta do contorno), na ordem do contorno; None se um nível aparece em dois trechos."""
+    nivel = [round(v.dfs, 6) for v in vs]
+    n = len(vs)
+    inicio = next((k for k in range(n) if nivel[k] != nivel[k - 1]), None)
+    if inicio is None:
+        return None
+    ordem = [vs[(inicio + k) % n] for k in range(n)]
+    niv = [nivel[(inicio + k) % n] for k in range(n)]
+    trocas = [k for k in range(1, n) if niv[k] != niv[k - 1]]
+    if len(trocas) != 1:
+        return None
+    t = trocas[0]
+    return [ordem[0], ordem[t - 1], ordem[t], ordem[-1]]
 
 
 TOL_APOIO_ESCADA_Z = 0.05      # m: o topo da viga de apoio a até 5 cm do nível da ponta do lance
@@ -581,7 +723,14 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
     planta = pt.planta
     usados: set[int] = set()
     for laje in planta.lajes:
-        if laje.escada:
+        rampa = laje.escada and "LANCE" not in laje.opcoes
+        if rampa:
+            # VI.10d9b (D-1673, OBRA-4 L8005 'R5' e L8002 'R2'): «INC» sem «LANCE» é rampa. O TQS a põe na grelha como
+            # laje plana em projeção (GREFOR.LST: área entre faces e PP = área × h × γ, sem 1/cos α), apoiada nas
+            # vigas do contorno (as inclinadas, D-1671); o PAX -1 dela não é um nível auxiliar
+            avisos.append(f"{pt.nome} {laje.nome}: rampa (INC sem LANCE) importada como laje plana na grelha, no nível "
+                          "da planta, como o TQS (D-1673)")
+        elif laje.escada:
             escada = _escada(laje, planta)
             if isinstance(escada, str):
                 avisos.append(f"{pt.nome} {laje.nome}: escada (LANCE/INC) não importada: {escada}")
@@ -594,7 +743,7 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                     escada.cargas.append(CargaAplicada(natureza, c.valor, f"LDF caso {caso}"))
             pav.escadas.append(escada)
             continue
-        nivel = _pax(laje.extras)
+        nivel = 0 if rampa else _pax(laje.extras)
         if nivel < 0:
             avisos.append(f"{pt.nome} {laje.nome}: laje com PAX {nivel} não importada (sentido desconhecido, D-98)")
             continue
@@ -609,6 +758,11 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                     nivel_auxiliar=nivel)
         if laje.nervura:
             nova.nervura = _nervura(laje, nova.contorno, planta, usados)
+        else:
+            _capiteis_macica(nova, planta)
+        if laje.base_elastica:            # BE.1 (D-2090): laje sobre base elástica (BEL), molas por nó da malha
+            nova.base_elastica = laje.base_elastica[0]
+            nova.base_elastica_horizontal = list(laje.base_elastica[1:])
         for caso, natureza in ((CASO_PERMANENTE, "Permanente"), (CASO_VARIAVEL, "Variável")):
             for c in _cargas(planta, laje.nome, caso, "ADI"):
                 nova.cargas.append(CargaAplicada(natureza, c.valor, f"LDF caso {caso}"))
@@ -627,6 +781,27 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         if k not in usados:
             avisos.append(f"{pt.nome}: vazio de nervura em ({v.centro[0]:g}, {v.centro[1]:g}) fora de laje nervurada; "
                           "não importado")
+
+
+def _poligono_capitel(poli) -> list[tuple[float, float]]:
+    pts = [tuple(q) for q in poli]
+    if len(pts) > 3 and math.dist(pts[0], pts[-1]) < 1e-6:
+        pts = pts[:-1]                               # o LDF fecha o polígono repetindo o primeiro ponto
+    return pts
+
+
+def _capiteis_macica(nova: Laje, planta: PlantaLDF) -> None:
+    """VI.11e (D-2460): capitel do TQS numa laje MACIÇA («CAPITEL HC h; polígono»), a região mais grossa em volta do
+    pilar; vai a `Laje.capiteis_macica` com a altura HC (total, como o dropPanelThickness da ida). Sem HC maior que a
+    laje não é capitel de maciça (fica de fora, como antes)."""
+    for poli, hc in zip(planta.capiteis, planta.capiteis_h or [None] * len(planta.capiteis)):
+        pts = _poligono_capitel(poli)
+        if hc is None or not hc > nova.espessura + 1e-9 or len(pts) < 3:
+            continue
+        if pg.ponto_no_poligono(pg.centroide(pts), nova.contorno) == pg.FORA:
+            continue
+        nova.capiteis_macica.append(pts)
+        nova.espessura_capitel = max(nova.espessura_capitel, hc)
 
 
 def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje:
@@ -665,7 +840,8 @@ def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje
             forma = replace(forma, nome=f"LDF {laje.nome} {n.trelicada[1]}", fabricante=n.trelicada[0],
                             comprimento=float(m.group(1)) / 100.0 if m else 0.0)
     else:
-        forma = FormaNervura(f"LDF {laje.nome}", "TQS (LDF)", "bidirecional", n.altura, *medidas["y"], *medidas["x"])
+        forma = FormaNervura(f"LDF {laje.nome}", "TQS (LDF)", "bidirecional", n.altura, *medidas["y"], *medidas["x"],
+                             volume_vazio=n.volume_vazio)
     proprios = [(k, v) for k, v in enumerate(planta.vazios_nervura)
                 if k not in usados and pg.ponto_no_poligono(tuple(v.centro), contorno) == pg.DENTRO]
     medias = ((forma.vazio_inferior_y + forma.vazio_superior_y) / 2, (forma.vazio_inferior_x + forma.vazio_superior_x) / 2)
@@ -719,7 +895,11 @@ def _buracos(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         if len(pts) < 3:
             continue
         centro = pg.centroide(pts)
-        laje = next((lj for lj in pav.lajes if pg.ponto_no_poligono(centro, lj.contorno) != pg.FORA), None)
+        # D-2051: o «buraco fictício» (laje dentro de laje) recorta a laje de fora, nunca a laje de dentro, que fica
+        # toda dentro do buraco
+        laje = next((lj for lj in pav.lajes if pg.ponto_no_poligono(centro, lj.contorno) != pg.FORA
+                     and not all(pg.ponto_no_poligono(tuple(map(float, q)), pts) != pg.FORA for q in lj.contorno)),
+                    None)
         if laje is None:
             avisos.append(f"{pt.nome}: furo do TQS em ({centro[0]:.2f}; {centro[1]:.2f}) m fora das lajes; não "
                           "importado")
@@ -793,6 +973,29 @@ def _conferir_total(pt: PlantaTQS, avisos: list[str]) -> None:
                           f"({total:.3f} ≠ {parcelas:.3f} {unidade})")
 
 
+def _altura_pelos_dfs(laje) -> float | None:
+    """Desnível entre o canto mais baixo e o mais alto do lance (m), pelos DFS dos vértices; None se falta algum."""
+    dfs = [v.dfs for v in laje.vertices]
+    if len(dfs) < 3 or any(d is None for d in dfs) or max(dfs) - min(dfs) <= 0:
+        return None
+    return round(max(dfs) - min(dfs), 4)
+
+
+def _patamar_comum(lances) -> float | None:
+    """m: o DFS (> 0) de uma ponta comum a todos os lances (pé de um e topo do outro), pelos DFS dos cantos; None se
+    falta DFS, se há menos de dois lances ou se não há um único valor comum."""
+    if len(lances) < 2:
+        return None
+    pontas = []
+    for lj in lances:
+        dfs = [v.dfs for v in lj.vertices]
+        if len(dfs) < 3 or any(d is None for d in dfs):
+            return None
+        pontas.append({round(min(dfs), 4), round(max(dfs), 4)})
+    comuns = {d for d in set.intersection(*pontas) if d > 0}
+    return comuns.pop() if len(comuns) == 1 else None
+
+
 def _niveis_auxiliares(pav: Pavimento, pt: PlantaTQS, baixo: PlantaTQS | None, avisos: list[str]) -> None:
     """K.9a3 (D-112): um `NivelAuxiliar` por PAX usado nas vigas e lajes importadas da planta, com o desnível dado;
     sem ele, a altura dos lances de escada da planta (um só nível e lances iguais) ou a meia altura da planta de baixo
@@ -800,7 +1003,13 @@ def _niveis_auxiliares(pav: Pavimento, pt: PlantaTQS, baixo: PlantaTQS | None, a
     from estructo.modelo import NivelAuxiliar
     usados = sorted({x.nivel_auxiliar for x in (*pav.vigas, *pav.lajes) if x.nivel_auxiliar > 0})
     lances = [lj for lj in pt.planta.lajes if lj.degraus]
-    alturas = {round(lj.degraus[1] * lj.degraus[2], 4) for lj in lances}
+    # VI.10b11 (D-1770, OBRA-8 04-TIPO_02, L8007/L8008 `LANCE 28 17 10` com DFS 0/153/306): a altura do lance é a
+    # diferença entre os DFS dos cantos (o desnível real, como o espelho real do T.1b, D-523); o nominal espelho × n
+    # (10 × 17 = 1,70 m) deixava o patamar 17 cm abaixo das pontas dos lances (o pórtico do TQS tem os nós do patamar
+    # a 1,53 m abaixo de cada piso). Sem DFS em todos os cantos, o nominal (D-112)
+    alturas_dfs = {lj.nome: _altura_pelos_dfs(lj) for lj in lances}
+    alturas = {alturas_dfs[lj.nome] if alturas_dfs[lj.nome] is not None else round(lj.degraus[1] * lj.degraus[2], 4)
+               for lj in lances}
     for n in usados:
         desnivel = pt.niveis_auxiliares.get(n)
         if desnivel is None and len(usados) == 1 and len(alturas) == 1:
@@ -808,9 +1017,21 @@ def _niveis_auxiliares(pav: Pavimento, pt: PlantaTQS, baixo: PlantaTQS | None, a
             desnivel = alturas.pop()
             _piso, espelho, k = lances[0].degraus
             nomes = ", ".join(lj.nome for lj in lances)
-            avisos.append(f"{pt.nome}: desnível do nível auxiliar {n} (PAX {n}) pelos degraus dos lances {nomes}: "
-                          f"{k} × {round(espelho * 100, 2):g} cm = {desnivel:.3f} m (hipótese, confira nos dados do edifício "
-                          "do TQS)")
+            if all(alturas_dfs[lj.nome] is not None for lj in lances):
+                avisos.append(f"{pt.nome}: desnível do nível auxiliar {n} (PAX {n}) pelo desnível dos lances {nomes} "
+                              f"(DFS dos cantos): {desnivel:.3f} m (hipótese, confira nos dados do edifício do TQS)")
+            else:
+                avisos.append(f"{pt.nome}: desnível do nível auxiliar {n} (PAX {n}) pelos degraus dos lances {nomes}: "
+                              f"{k} × {round(espelho * 100, 2):g} cm = {desnivel:.3f} m (hipótese, confira nos dados do "
+                              "edifício do TQS)")
+        if desnivel is None and len(usados) == 1 and (comum := _patamar_comum(lances)) is not None:
+            # VI.10d9f (D-1677, OBRA-4 07-ROOFTOP: L8013 DFS 306 → 163 e L8014 163 → 0, lances de alturas diferentes):
+            # o patamar fica no DFS da ponta comum a todos os lances, onde o TQS liga o lance ao patamar (PAX); a meia
+            # altura da planta de baixo (1,53 m) deixava a ponta de cada lance sem grelha e a metade fora do modelo
+            desnivel = comum
+            avisos.append(f"{pt.nome}: desnível do nível auxiliar {n} (PAX {n}) pela ponta comum dos lances "
+                          f"{', '.join(lj.nome for lj in lances)} (DFS dos cantos): {desnivel:.3f} m (hipótese, "
+                          "confira nos dados do edifício do TQS)")
         if desnivel is None and baixo is not None:
             desnivel = baixo.altura / 2
             avisos.append(f"{pt.nome}: desnível do nível auxiliar {n} (PAX {n}) não informado; adotada a meia altura "
@@ -850,7 +1071,10 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
     _apoios_das_escadas(e, plantas, avisos)
     _topo_dos_pilares(e, avisos)
     _apoio_de_nascimento(e, plantas, avisos)
+    _molas_das_fundacoes(e, plantas, avisos)
+    _apoios_em_pilar_fora_do_eixo(e, plantas, avisos)
     _apoios_na_planta(e, plantas, avisos)
+    _fundacoes_sob_viga(e, plantas, avisos)
     _blocos(e, plantas, avisos)
     _sapatas(e, plantas, avisos)
     _empuxos(e, plantas, avisos)
@@ -858,13 +1082,16 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
 
 
 def _empuxos(e, plantas, avisos: list[str]) -> None:
-    """PB.7 (D-1175): as cargas de empuxo do LDF (a API do TQS não as devolve) conferidas com as vigas-cortina: o
-    Estructo calcula o empuxo pelo muro, então a que não está sobre uma viga-cortina vira aviso com os valores."""
+    """PB.7 (D-1175): as cargas de empuxo do LDF (a API do TQS não as devolve) conferidas com as vigas-cortina; EMP.1
+    (D-2274): a solta vira `CargaEmpuxo` (como o TQS). O caso: a ordem do caso de grelha do LDF entre os de empuxo
+    (o 1º EMPU é o caso 1 do Estructo)."""
     from estructo.tqs import volta
+    casos = sorted({em.caso for pt in plantas for em in pt.planta.empuxos})
     lista = [{"planta": pt.nome, "inicio": [x * 100.0 for x in em.pontos[0]], "fim": [x * 100.0 for x in em.pontos[1]],
-              "topo": em.topo, "base": em.base, "valores": [em.valor_base, em.valor_topo]}
+              "topo": em.topo, "base": em.base, "valores": [em.valor_base, em.valor_topo],
+              "caso": 1 + casos.index(em.caso)}
              for pt in plantas for em in pt.planta.empuxos]
-    volta._empuxos(e, lista, avisos)
+    volta._empuxos(e, lista, avisos, criar=True)
 
 
 # T.1c: dados do bloco do TQS depois da palavra FUNDACAO no LDF (Mod-Padrão, conferidos nos 12 blocos com a listagem
@@ -970,6 +1197,11 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                 # do contorno do TQS (1 cm) e o SX deixa
                 lados = [nums[_F_SY] * CM_LDF, sx]
             disf = nums[_F_DISF] * CM_LDF
+            # D-2365 (obra-padrão, B4: 6 estacas no formato 0, SX 90, SY 170, DisF 30 no 240 × 230): no formato 0 o SY é o
+            # espaçamento na outra direção das filas; o arranjo em filas com o y × SY/SX entra como candidato (vale o
+            # que fecha com a DisF; no empate, ele), antes ficava com SX nas duas
+            ky = (nums[_F_SY] / nums[_F_SX] if int(nums[_F_FORMA]) == 0 and len(nums) > _F_SY and nums[_F_SY] > 0
+                  and nums[_F_SX] > 0 and abs(nums[_F_SY] - nums[_F_SX]) > 1e-6 else 1.0)
             emb = nums[_F_EMB] * CM_LDF if len(nums) > _F_EMB else 0.05
             comp = nums[_F_COMP] * CM_LDF if len(nums) > _F_COMP and nums[_F_COMP] > 0 else None
             if n < 1 or d <= 0 or n not in ar.CATALOGO:
@@ -985,24 +1217,50 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             # simétrico), para a planta do detalhe não girar (o bloco de 1 estaca a 270° girava 90° na prancha)
             angulo_tqs = p.angulo if p.forma != "G" or len(nums) <= _F_ANG else nums[_F_ANG]
             candidatos = [math.radians(15.0 * k) for k in range(24)]
+            lado_a, lado_b = max(zip(local, local[1:] + local[:1]), key=lambda ab: math.dist(*ab))
+            alinhado = math.atan2(lado_b[1] - lado_a[1], lado_b[0] - lado_a[0]) % (math.pi / 2)
+            ang = math.radians(float(angulo_tqs)) % (2 * math.pi)
+            if abs((ang - alinhado + math.pi / 4) % (math.pi / 2) - math.pi / 4) < 1e-6:
+                alinhado = ang            # o ANG do TQS, quando alinha: o x local é o do bloco no TQS (Xpil em x)
+            if min(abs(alinhado - c) for c in candidatos + [2 * math.pi]) > 1e-6:
+                # VI.10d9e (D-1781, OBRA-4 BE2 a 118,4° e BE4 a 95,8°, uma estaca): o contorno fora dos múltiplos de 15°
+                # ficava girado no sistema local (no empate de folga vence o 1º giro, 0°) e o detalhe recusava o bloco
+                # (D-249). O giro que alinha o contorno com o x local (o ANG do TQS, se alinha; senão o do maior lado)
+                # vem primeiro e vence o empate
+                candidatos.insert(0, alinhado)
 
             def posicao(lado):
-                melhor = None
+                """O arranjo, o espaçamento (fator do catálogo) e o giro de maior folga; com a DisF do LDF, o de
+                maior folga entre os que fecham com ela (D-1604)."""
+                melhor = fecha = None
                 for arr in ar.CATALOGO[n]:
-                    pts = arr.coordenadas(d, lado / d)
-                    for a in candidatos:
-                        c, s = math.cos(a), math.sin(a)
-                        rod = [(c * x - s * y, s * x + c * y) for x, y in pts]
-                        folga = min(_dentro(local, x, y) for x, y in rod)
-                        if melhor is None or folga > melhor[0] + 1e-6:
-                            melhor = (folga, arr, pts, a)
-                return melhor
+                    fatores = [lado / d]
+                    if arr.tipo == ar.QUINCONCIO:
+                        # D-1604 (OBRA-7 B1, 10/12/2026): no quadrado com estaca central o TQS dá o espaçamento entre
+                        # as estacas de canto (SX 212, SY 106 = metade, DisF 49 no 310 × 310: cantos a ±106); o
+                        # catálogo usa o do centro ao canto (cantos a ±lado/√2). Vale o que fecha com a DisF
+                        fatores.append(lado / (math.sqrt(2.0) * d))
+                    variantes = [(fator, arr.coordenadas(d, fator)) for fator in fatores]
+                    if arr.tipo == ar.FILAS and ky != 1.0:     # 1º: no empate de folga vence o que usa o SY
+                        variantes.insert(0, (fatores[0], [(x, y * ky) for x, y in arr.coordenadas(d, fatores[0])]))
+                    for fator, pts in variantes:
+                        for a in candidatos:
+                            c, s = math.cos(a), math.sin(a)
+                            rod = [(c * x - s * y, s * x + c * y) for x, y in pts]
+                            folga = min(_dentro(local, x, y) for x, y in rod)
+                            atual = (folga, arr, pts, a, fator)
+                            if melhor is None or folga > melhor[0] + 1e-6:
+                                melhor = atual
+                            if disf > 0 and abs(folga - disf) <= TOL_DISF and (
+                                    fecha is None or folga > fecha[0] + 1e-6):
+                                fecha = atual
+                return fecha or melhor
             sx, melhor = lados[0], posicao(lados[0])
             if len(lados) > 1 and disf > 0 and abs(melhor[0] - disf) > TOL_DISF:
                 outro = posicao(lados[1])
                 if abs(outro[0] - disf) <= TOL_DISF:     # o SY não fecha com a DisF e o SX fecha: vale o SX
                     sx, melhor = lados[1], outro
-            folga, arr, pts, a = melhor
+            folga, arr, pts, a, fator = melhor
             # sistema local do bloco no do arranjo (as 2 estacas ao longo do x local, como o lançamento do Estructo):
             # o contorno do TQS girado de −a; as estacas nas coordenadas do catálogo
             c, s = math.cos(a), math.sin(a)
@@ -1011,6 +1269,16 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                 avisos.append(f"{pt.nome}: bloco {nome}: as estacas do arranjo não cabem no contorno do TQS; confira")
             pilares = [por_nome[q.nome].id for q in pt.planta.pilares
                        if q.apoio == p.nome and q.nome in por_nome]
+            sob_viga = por_nome.get(p.nome)
+            if not pilares and sob_viga is not None and getattr(sob_viga, "apoio_na_planta", False):
+                # VI.10d9e (D-1780, OBRA-4 BE2–BE4): a viga apoiada direto no bloco (`_fundacoes_sob_viga`, D-1674)
+                # descarrega no nó do apoio na planta; a reação dele é a ação no bloco, como o pilar que nasce nele
+                pilares = [sob_viga.id]
+            # VI.10b3h3 (D-1858): «ELA TZ k» no bloco de dois ou mais pilares = um nó só do bloco com a mola, como o
+            # pórtico do TQS (`_molas_das_fundacoes`)
+            ela_tz = {g: float(v) for g, v in _ELA.findall(p.extras or "")}.get("TZ")
+            mola_bloco = (ela_tz * KN_POR_TF if ela_tz and ela_tz > 0 and len(pilares) > 1
+                          and not _APO.search(p.extras or "") else None)
             dados_tqs = {**_dados_tqs(nums), "ang": float(angulo_tqs), **_ident_tqs(p)}
             if int(nums[_F_FORMA]) == 1 and len(nums) > _F_SY:
                 # PB.8c (OBRA-1 B11/B18: SX 100,17, SY 86,60): o SY do formato 1 volta ao TQS como estava, enquanto o
@@ -1021,8 +1289,8 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                 desnivel_topo=p.dfs or 0.0, embutimento=round(emb, 4),
                 estacas=[Estaca(f"E{i}", x, y, d, comprimento=comp) for i, (x, y) in enumerate(pts, 1)],
                 pilares=pilares,
-                arranjo=arr.nome, espacamento_d=round(sx / d, 4), folga_borda=round(folga - d / 2, 4),
-                dados_tqs=dados_tqs))
+                arranjo=arr.nome, espacamento_d=round(fator, 4), folga_borda=round(folga - d / 2, 4),
+                dados_tqs=dados_tqs, mola_vertical=mola_bloco))
 
 
 def _sapatas(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
@@ -1113,6 +1381,32 @@ def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
     for pil in e.pilares:
         i0, pt0, p0 = next((i, pt, p) for i, pt in enumerate(plantas) for p in pt.planta.pilares if p.nome == pil.nome)
         if i0 == 0:
+            # D-1963 (OBRA-4, ESPACIAL/FOR0001.POR do TQS V26): na planta mais baixa vale também o DFS da D-1860. Os
+            # núcleos P8 e P9 «NAS AP8008» no bloco 0014 rebaixado («DFS 130» no 00-TOPO-FUND) têm a barra do pilar de
+            # −0,60 a −1,90 (barras 102 e 104); com a base em −0,60 a torre ficava rígida demais em Y no pé
+            ref0 = next((p for p in pt0.planta.pilares if p.nome == p0.apoio), None) if p0.apoio else None
+            if (ref0 is not None and ref0.fundacao and (p0.dfs or 0.0) > 1e-9
+                    and not getattr(pil, "estaca_broca", False)):
+                pil.rebaixo_base = float(p0.dfs)
+            # BOT.3 (D-1426, OBRA-7 01-TOPO-FUND1: P507, P508 e P510 «NAS LAJE» na planta mais baixa): no TQS o pilar
+            # nasce na laje da própria planta (no .GRE, nó com as 6 molas de 0,01, sem apoio); antes ficava «Vinculado no
+            # solo» e virava apoio da laje na grelha, sem fórmula de mola (G11 sem lance abaixo)
+            if "LAJE" in p0.extras.split():
+                pil.nasce_em = laje
+                if not apoio_do_pilar(e, pil):
+                    pil.nasce_em = solo
+                    avisos.append(f"{pil.nome}: «NAS LAJE» em {pt0.nome} sem laje embaixo; importado como vinculado no "
+                                  "solo")
+            elif not p0.apoio and any(a.tipo == "RP" and a.ref == p0.nome for v in pt0.planta.vigas for a in v.nos):
+                # VI.10b3g (D-1852, OBRA-8 00-TOPO-FUND: P955–P959 da torre da escada, «NAS» sem AP, e o baldrame lista
+                # «35RP957»): no TQS o pilar nasce na viga da própria planta mais baixa (no .POR a base do pilar é nó
+                # solto, ligado ao baldrame por trecho rígido, sem restrição); antes ficava «Vinculado no solo», o
+                # baldrame não recalcava e o VTN não pendurava a torre
+                pil.nasce_em = viga
+                if not apoio_do_pilar(e, pil):
+                    pil.nasce_em = solo
+                    avisos.append(f"{pil.nome}: nasce na viga em {pt0.nome} (RP no eixo), mas nenhuma viga passa sob o "
+                                  "centro; importado como vinculado no solo")
             continue
         ref = next((p for p in pt0.planta.pilares if p.nome == p0.apoio), None) if p0.apoio else None
         if ref is not None and ref.fundacao:
@@ -1121,6 +1415,14 @@ def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
             if pil.altura_fundacao is None:
                 avisos.append(f"{pil.nome}: nasce na fundação {ref.titulo or ref.nome} do TQS em {pt0.nome} sem HFUN; "
                               "preencha a altura da fundação")
+            # D-1860 (OBRA-4, ESPACIAL/FOR0001.POR do TQS V26, os 16 pilares que nascem nos blocos da LAZER): no pórtico
+            # o TQS desce a base do pilar pelo «DFS» dele na planta em que nasce (DFS 50/90/150 → apoio 0,50/0,90/1,50
+            # abaixo da planta, P913 «NAS AP8913 … DFS 150»: barra 1060 de 3,01 a 1,51), não pela HFUN. Esse lance de
+            # baixo deixa o pilar girar no nó da planta; sem ele (base presa na própria planta) a viga de equilíbrio
+            # V803 não devolvia momento ao pilar e o apoio do BE4 ficava com 43 tf·m contra 36 do TQS. Fica no
+            # `rebaixo_base`, que o pórtico usa como o ajuste da base (a HFUN, com o critério da D-1552, vale sobre ele)
+            if (p0.dfs or 0.0) > 1e-9 and not getattr(pil, "estaca_broca", False):
+                pil.rebaixo_base = float(p0.dfs)
             continue
         if ref is not None:
             # D-1420: «NAS AP<pilar>» no TQS = nasce sobre esse pilar, mesmo com o centro fora da seção dele (OBRA-7,
@@ -1137,6 +1439,92 @@ def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
             avisos.append(f"{pil.nome}: nasce em {pt0.nome} sem apoio embaixo (pilar, viga ou laje); importado como "
                           "vinculado no solo")
 
+
+# VI.10b3g (D-1854, OBRA-8 00-TOPO-FUND, FOR0001.POR do TQS): o bloco com «ELA TZ k» nas dimensões («P8003 R 390/240 …
+# EMCONTSOL ELA TZ 331626.000 FUNDACAO …», tf/m) é, no pórtico do TQS, um nó com a mola vertical k e os giros travados
+# (RESTRICOES «3EEERRE … 331600.0»), no centro do pilar quando o bloco tem um pilar só; os outros graus ficam com os
+# critérios. Antes o Estructo travava o Z e o baldrame que apoia no bloco (V23, D-1853) não recalcava com ele.
+# VI.10b3h3 (D-1858): o bloco com dois ou mais pilares é, no FOR0001.POR, um nó só no centro do bloco (nó 5 do 0013 com
+# o P5 e o P6, «EEERRR … 331600.0»), de onde saem as barras dos pilares com o offset rígido até o eixo de cada um
+# (barras 99 e 100); a mola TZ vai ao bloco (`BlocoEstacas.mola_vertical`, `_blocos`) e daí ao apoio único (D-1964)
+_GRAUS_ELA = {"TZ": "mola_base_vertical", "TX": "mola_base_horizontal", "TY": "mola_base_horizontal",
+              "RX": "mola_base_rotacao", "RY": "mola_base_rotacao", "RZ": "mola_base_torcao"}
+
+
+def _molas_das_fundacoes(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
+    """D-1854: a mola elástica do bloco ou sapata do TQS («ELA g k», sem «APO») vai à base do pilar que nasce nele,
+    quando é o único. Com dois ou mais pilares o TQS faz um nó só do bloco ligado aos pilares por trechos rígidos: no
+    bloco, a mola TZ vai ao `BlocoEstacas.mola_vertical` (D-1858, em `_blocos`) e ao apoio único do bloco no pórtico
+    (D-1964); os outros graus
+    e a sapata de vários pilares ficam com os critérios e o aviso (hipótese D-1854)."""
+    por_nome = {p.nome: p for p in e.pilares}
+    for pt in plantas:
+        fundacoes = {p.nome: p for p in pt.planta.pilares if p.fundacao}
+        filhos: dict[str, list[str]] = {}
+        for p in pt.planta.pilares:
+            if not p.fundacao and p.apoio in fundacoes and p.nome in por_nome:
+                filhos.setdefault(p.apoio, []).append(p.nome)
+        for nome_f, nomes in filhos.items():
+            f = fundacoes[nome_f]
+            if _APO.search(f.extras or ""):
+                continue                                  # IP.1 (D-1370): apoio elástico próprio
+            ela = {g: float(v) * KN_POR_TF for g, v in _ELA.findall(f.extras or "")}
+            if not ela:
+                continue
+            if len(nomes) > 1:
+                nums = _numeros_fundacao(f.extras)
+                bloco = bool(nums) and nums[0] != _F_TIPO_SAPATA
+                if bloco and "TZ" in ela:
+                    outros = {g: k for g, k in ela.items() if g != "TZ"}
+                    avisos.append(f"{pt.nome}: fundação {f.titulo or nome_f} com mola vertical do TQS (TZ {ela['TZ']:g} "
+                                  f"kN/m) e {len(nomes)} pilares ({', '.join(nomes)}): a mola vai ao apoio único do bloco "
+                                  "no pórtico (como o TQS, D-1858 e D-1964)"
+                                  + (f"; {', '.join(outros)} ficam com os critérios (D-1854)" if outros else ""))
+                    continue
+                avisos.append(f"{pt.nome}: fundação {f.titulo or nome_f} com mola elástica e {len(nomes)} pilares "
+                              f"({', '.join(nomes)}); as bases ficam com os critérios (nó rígido do bloco do TQS não "
+                              "montado, D-1854)")
+                continue
+            pil = por_nome[nomes[0]]
+            for g, k in ela.items():
+                campo = _GRAUS_ELA[g]
+                atual = getattr(pil, campo)
+                setattr(pil, campo, k if atual is None else min(atual, k))
+            avisos.append(f"{pt.nome}: {pil.nome}: base com a mola da fundação {f.titulo or nome_f} do TQS ("
+                          + ", ".join(f"{g} {k:g}" for g, k in ela.items()) + " kN/m ou kN·m/rad; D-1854)")
+
+
+
+def _apoios_em_pilar_fora_do_eixo(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
+    """D-1857 (VI.10b3h, OBRA-8 02-01_PAV-LAZER, «V110 EIXO 22AV151 206P948 204RV159»): o TQS apoia a viga no pilar
+    declarado no eixo («P<n>») mesmo com o eixo fora da seção dele (V110 14/40 em y 61,67; P948 19/50 de 61,77 a 62,27:
+    3 cm entre as faces). No FOR0001.POR a barra 603 da V110 chega ao nó 450 do P948. Aqui a ponta ficava solta e a V159,
+    apoiada nela, descia 10 mm (TQS 1,6). O pilar declarado no LDF cujo nó fica fora da seção vai aos `apoios` do pedaço
+    da viga que passa pelo nó; o pórtico liga por trecho rígido quando a geometria não liga (`estacoes_nos_pilares`)."""
+    por_nome = {p.nome: p for p in e.pilares}
+    for pt in plantas:
+        pav = next((x for x in e.pavimentos if x.nome == pt.nome), None)
+        if pav is None:
+            continue
+        ldf_pil = {p.nome: p for p in pt.planta.pilares}
+        for v in pt.planta.vigas:
+            for a in v.nos:
+                pil, p_ldf, q = por_nome.get(a.ref), ldf_pil.get(a.ref), pt.planta.nos.get(a.no)
+                if (a.tipo != "P" or pil is None or p_ldf is None or q is None or pil.apoio_na_planta
+                        or pil.inclinado):          # inclinado: a seção na planta não é a do LDF da base
+                    continue
+                if pg.ponto_no_poligono(q, pt.planta.contorno_pilar(p_ldf)) != pg.FORA:
+                    continue                              # o eixo passa pela seção: a geometria já liga
+                if not el.pilar_alcanca(e, pil, pav):
+                    continue
+                for nova in pav.vigas:
+                    if (nova.nome == v.nome and pil.id not in nova.apoios
+                            and any(pg.distancia_ponto_segmento(q, p0, p1) <= 5e-3
+                                    for p0, p1 in zip(nova.pontos, nova.pontos[1:]))):
+                        nova.apoios.append(pil.id)
+                        avisos.append(f"{pt.nome} {v.nome}: apoio no {pil.nome} declarado no LDF com o eixo fora da "
+                                      "seção; ligados por trecho rígido no pórtico, como o TQS (D-1857)")
+                        break
 
 # IP.1 (D-1370, LDF das obras da comparação de emissão, 07/12/2026): o «pilar» de fundação sem os dados do bloco, com
 # o apoio elástico na linha de dimensões: «APO 'EC' CML rx ry tz ELA RX v ELA RY v ELA RZ v ELA TX v ELA TY v ELA TZ v»
@@ -1207,6 +1595,38 @@ def _apoios_na_planta(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) 
             avisos.append(f"{pt.nome}: {nome}: fundação fictícia do TQS com apoio elástico (Z {cml[2]:g} kN/m na grelha, "
                           f"{ela['TZ']:g} kN/m no pórtico); importada como apoio na planta, sem lance, sem detalhe "
                           "(D-1370)")
+
+
+def _fundacoes_sob_viga(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
+    """VI.10d9c (D-1674, OBRA-4 LAZER: vigas de equilíbrio V801–V803 com «221P8902» no eixo, P8902 'BE2' FUNDACAO sem
+    pilar nenhum nascendo nela): no TQS a viga apoia direto na fundação. Na grelha o «pilar» da fundação é apoio como os
+    outros (GREFOR.LST: «Viga 801 apoio pilar 8902», Leqv/Lapo/Capo 0,70 = a seção 70 × 70 dele); no pórtico, um nó na
+    cota da planta com restrição (.POR: «403EERRRE», Z e giros X e Y travados) e nenhuma barra de pilar. Vira `Pilar`
+    com `apoio_na_planta` e o vínculo dos critérios (não elástico): a seção do LDF, sem lance, sem detalhe."""
+    nomes_fora = {p.nome for pt in plantas for p in pt.planta.pilares if not p.fundacao}
+    ja = {p.nome for p in e.pilares}
+    for pt in plantas:
+        pav = next(x for x in e.pavimentos if x.nome == pt.nome)
+        nascem = {p.apoio for p in pt.planta.pilares if p.apoio}
+        apoiam = {a.ref for v in pt.planta.vigas for a in v.nos if a.tipo == "P"}
+        for p in pt.planta.pilares:
+            if (not p.fundacao or not _numeros_fundacao(p.extras) or p.nome in ja or p.nome in nomes_fora or p.nome in nascem or p.nome not in apoiam
+                    or re.search(r"(?<!\S)RP\S", p.extras or "") or _apoio_elastico(p.extras) is not None
+                    or p.forma not in ("R", "C")):
+                continue
+            nome = p.titulo or p.nome
+            cx, cy = _centro(pt.planta.contorno_pilar(p))
+            lance = _secao(p, (cx, cy))
+            lance.pavimento_id = pav.id
+            pil = Pilar(p.nome, x=cx, y=cy, angulo=math.radians(p.angulo) if p.forma == "R" else 0.0,
+                        forma="Retangular" if p.forma == "R" else "Circular", insercao="Centro",
+                        nasce_em=el.APOIOS_PILAR[0], nasce_pavimento_id=pav.id, morre_pavimento_id=pav.id,
+                        lances=[lance], detalhar=False, ficticio=True, apoio_na_planta=True,
+                        titulo_tqs=p.titulo if p.titulo and p.titulo != p.nome else "")
+            e.pilares.append(pil)
+            ja.add(p.nome)
+            avisos.append(f"{pt.nome}: {nome}: viga apoiada direto na fundação, sem pilar; importada como apoio na "
+                          "planta com o vínculo dos critérios, sem lance, sem detalhe, como o TQS (D-1674)")
 
 
 def _desnivel_da_viga_no_ponto(pav, v, q) -> float | None:

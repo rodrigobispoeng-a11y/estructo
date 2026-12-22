@@ -26,6 +26,8 @@ from test_grelha_pavimento import _caso, _gerar, _pilar
 from test_mola_g7_s2b2b4 import ECS, _molas, _vinculo
 from tools.edificio_teste_tqs import projeto_teste
 
+pytestmark = pytest.mark.usefixtures("celulas_antes_d2414_modulo")   # D-2414: oráculos sem as células sem fôrma
+
 E_SPACO = 0.35
 
 
@@ -71,6 +73,7 @@ def test_linha_junto_da_viga_rigidez_com_meio_espacamento_do_lado_da_viga(ligado
     assert sec.iy == pytest.approx(largura * 0.12 ** 3 / 12, rel=1e-9)
 
 
+@pytest.mark.usefixtures("carga_laje_tributaria_antes_d2324")     # D-2324: com a regra do TQS a carga segue a malha
 def test_carga_da_laje_nao_muda_com_a_largura_da_rigidez():
     """A faixa da rigidez não mexe na carga: a soma das cargas das barras de laje é a mesma nos dois critérios."""
     totais = []
@@ -161,6 +164,7 @@ def test_mola_secao_varia_com_criterio_zero_volta_a_d473():
 
 
 # --- D-1087: nervura até a face, faixa de borda da face da viga (Piso 2) ---------------------------------------------
+@pytest.mark.usefixtures("faixa_nervurada_na_base_antes_d2333")
 def test_piso2_nervura_ate_a_face_do_p2_e_faixa_de_borda_da_face_da_v1(edificio_p2):
     """Fôrma de teste 60 × 60 (base 0,48 embaixo), nervuras em y = 0,20 + 0,60k: primeiro vazio de y = 0,26; face da V1
     (15 cm, eixo y = 0) em 0,075. Faixa de borda: w = 0,26 − 0,075 = 0,185, uma linha em 0,075 + 0,185/2 = 0,1675,
@@ -175,11 +179,13 @@ def test_piso2_nervura_ate_a_face_do_p2_e_faixa_de_borda_da_face_da_v1(edificio_
     assert sec.forma == "Retangular" and dict(sec.dimensoes)["b"] == pytest.approx(0.185)
 
 
-def test_faixa_de_borda_nao_toma_a_face_do_pilar_por_padrao():
-    """Sem critério nenhum (padrões): a faixa de borda do Piso 2 também sai da face da V1 (linha em 0,1675, b 0,185);
-    a barra da face do P2 até ela fica maciça (critério `grelha_nervura_ate_a_face` 0)."""
+@pytest.mark.usefixtures("faixa_nervurada_na_base_antes_d2333")
+def test_faixa_de_borda_nao_toma_a_face_do_pilar_com_o_criterio_desligado():
+    """Com `grelha_nervura_ate_a_face` 0 (padrão até a D-2240): a faixa de borda do Piso 2 também sai da face da V1
+    (linha em 0,1675, b 0,185); a barra da face do P2 até ela fica maciça."""
     proj = projeto_teste(parte2=True)
     ed = proj.edificios[0]
+    proj.criterios.append(Criterio("grelha_nervura_ate_a_face", 0.0, "edifício", ed.id))
     s = grelha.gerar(proj, ed, next(p for p in ed.pavimentos if p.nome == "Piso 2").id, 1)
     sec = _secao(s, _barra_laje(s, 4.30, 0.1675, 4.90, 0.1675))
     assert sec.forma == "Retangular" and dict(sec.dimensoes)["b"] == pytest.approx(0.185)

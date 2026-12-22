@@ -20,7 +20,8 @@ def _bloco():
 
 
 def test_padroes_e_locacao_de_estacas():
-    assert list(es.PADROES) == ["Planta de fôrmas", "Locação de pilares", "Locação de estacas", "Corte"]
+    assert list(es.PADROES) == ["Planta de fôrmas", "Locação de pilares", "Locação de estacas",
+                                "Locação das estacas na folha", "Corte"]
     est = es.PADROES["Locação de estacas"]
     assert est["Bloco.contorno"] == {"estilo_linha": "Pontilhada"}
     assert est["Pilar.contorno"] == {"visivel": False} and est["Pilar.dimensao"] == {"visivel": False}

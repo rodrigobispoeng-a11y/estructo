@@ -112,11 +112,14 @@ class ArquivoInvalido(ValueError):
 
 # --- validação ------------------------------------------------------------------------------------------------------
 def _finito(v) -> bool:
+    t = type(v)
+    if t is float or t is int:            # GD.8: o caso comum sem os isinstance (a biblioteca tem ~300 mil pontos)
+        return math.isfinite(v)
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
 def _ponto_ok(p) -> bool:
-    return isinstance(p, (tuple, list)) and len(p) == 2 and all(_finito(c) for c in p)
+    return isinstance(p, (tuple, list)) and len(p) == 2 and _finito(p[0]) and _finito(p[1])
 
 
 def validar_primitiva(p: Primitiva) -> list[str]:
@@ -126,7 +129,7 @@ def validar_primitiva(p: Primitiva) -> list[str]:
         return [f"{p.tipo}: fechada deve ser sim ou não"]
     if not all(_finito(v) for v in (p.raio, p.inicio, p.varredura)):
         return [f"{p.tipo}: raio e ângulos devem ser números"]
-    if not isinstance(p.pontos, list) or not all(_ponto_ok(q) for q in p.pontos):
+    if not isinstance(p.pontos, list) or not all(map(_ponto_ok, p.pontos)):
         return [f"{p.tipo}: pontos inválidos"]
     minimo = {"Linha": 2, "Polilinha": 2, "Círculo": 1, "Arco": 1}[p.tipo]
     if len(p.pontos) < minimo or (p.tipo == "Linha" and len(p.pontos) != 2):
@@ -206,10 +209,16 @@ def para_dict(d: DetalheTipico) -> dict[str, Any]:
     return asdict(d)
 
 
+_CAMPOS: dict = {}
+
+
 def _construir(classe, dados, caminho: str):
     if not isinstance(dados, dict):
         raise ArquivoInvalido(f"{caminho}: esperado objeto")
-    desconhecidos = set(dados) - {f.name for f in fields(classe)}
+    campos = _CAMPOS.get(classe)
+    if campos is None:                    # GD.8: `fields` contado uma vez por classe (era 1 s ao abrir a padrão)
+        campos = _CAMPOS[classe] = frozenset(f.name for f in fields(classe))
+    desconhecidos = dados.keys() - campos
     if desconhecidos:
         raise ArquivoInvalido(f"{caminho}: campos desconhecidos {sorted(desconhecidos)}")
     return classe(**dados)
@@ -284,14 +293,122 @@ def gravar(biblioteca: BibliotecaDetalhes, caminho: str | Path) -> None:
         raise
 
 
-def abrir(caminho: str | Path) -> BibliotecaDetalhes:
-    """A biblioteca do arquivo; arquivo que ainda não existe é a biblioteca vazia com as categorias padrão."""
+# JA.17 (20/12/2026, notebook): a janela Blocos de detalhes abria a biblioteca do usuário (22 MB, 73 detalhes, ~136 mil
+# primitivas) com a leitura estrita inteira a cada vez: ~2,5 s por abertura. A janela edita a biblioteca (renomear
+# categoria muda os detalhes no lugar), então cada `abrir` devolve uma cópia nova; a 1ª leitura do mesmo conteúdo na
+# sessão (ou a memória em disco do GD.10b) fica guardada como pickle e as seguintes só o desfazem
+_COPIAS: dict = {"par": None, "proxima": None, "linha": None}
+# "par": (chave do conteúdo, pacote da leitura), trocado de uma vez. JA.23: "proxima" é a cópia seguinte já desfeita
+# numa linha de fundo, (pacote de origem, biblioteca); "linha" é a linha que a prepara.
+
+
+# JA.23 (20/12/2026, notebook: Blocos de detalhes da 2ª abertura em diante 0,86–0,98 s, 0,375 s no `pickle.loads` da
+# biblioteca de 22 MB): o pacote guarda cada detalhe num pickle à parte, e depois de cada `abrir` uma linha de fundo de
+# prioridade baixa desfaz a cópia seguinte detalhe a detalhe, cedendo a vez à tela entre um e outro
+# (`estructo.prioridade.ceder`). A próxima abertura leva a cópia pronta.
+def _empacotar(lida: BibliotecaDetalhes) -> tuple:
+    import pickle
+    esqueleto = BibliotecaDetalhes(lida.categorias, [], lida.camadas)
+    return (pickle.dumps(esqueleto, pickle.HIGHEST_PROTOCOL),
+            tuple(pickle.dumps(d, pickle.HIGHEST_PROTOCOL) for d in lida.detalhes))
+
+
+def _desempacotar(pacote: tuple, ceder=None) -> BibliotecaDetalhes:
+    """Objetos novos, iguais aos empacotados; `ceder()` roda entre um detalhe e outro (linha de fundo)."""
+    import pickle
+    biblioteca = pickle.loads(pacote[0])
+    for blob in pacote[1]:
+        biblioteca.detalhes.append(pickle.loads(blob))
+        if ceder is not None:
+            ceder()
+    return biblioteca
+
+
+def _preparar_proxima() -> None:
+    """Desfaz numa linha de fundo a cópia seguinte do pacote guardado (uma linha por vez)."""
+    import threading
+    linha = _COPIAS["linha"]
+    if linha is not None and linha.is_alive():
+        return
+    par = _COPIAS["par"]
+    if par is None:
+        return
+    pacote = par[1]
+
+    def preparar():
+        from estructo import prioridade
+        prioridade.baixa_prioridade()
+        pronta = _desempacotar(pacote, prioridade.ceder)
+        if _COPIAS["par"] is not None and _COPIAS["par"][1] is pacote:     # o arquivo não mudou nesse meio tempo
+            _COPIAS["proxima"] = (pacote, pronta)
+    linha = threading.Thread(target=preparar, name="biblioteca-detalhes", daemon=True)
+    _COPIAS["linha"] = linha
+    linha.start()
+
+
+def preparar_seguinte() -> None:
+    """JA.25: desfaz a cópia seguinte numa linha de fundo agora (quem abriu com `preparar_seguinte=False` chama ao
+    terminar de usar a biblioteca, por exemplo ao fechar a janela)."""
+    _preparar_proxima()
+
+
+def abrir(caminho: str | Path, preparar_seguinte: bool = True) -> BibliotecaDetalhes:
+    """A biblioteca do arquivo; arquivo que ainda não existe é a biblioteca vazia com as categorias padrão. Cada chamada
+    devolve objetos novos (quem abre pode editar), iguais aos da leitura estrita do arquivo.
+
+    JA.25 (20/12/2026): `preparar_seguinte=False` não começa a cópia seguinte (JA.23) agora; quem abriu chama
+    `preparar_seguinte()` depois. A janela Blocos de detalhes abre assim: a linha de fundo desfazendo a cópia disputava
+    a linha da tela durante a montagem da janela (a vez do Python) e deixava ~1 milhão de objetos novos para a coleta
+    de lixo cair na 1ª pintura (biblioteca padrão de 24,6 MB, nuvem: construtor 270–350 → 90–125 ms)."""
     caminho = Path(caminho)
     if not caminho.exists():
         return BibliotecaDetalhes()
     try:
-        dados = json.loads(caminho.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as erro:
+        dados = caminho.read_bytes()
+    except OSError as erro:
+        raise ArquivoInvalido(f"{caminho.name}: {erro}") from erro
+    chave = _chave_do_conteudo(dados)
+    par = _COPIAS["par"]
+    if par is not None and par[0] == chave:
+        proxima, _COPIAS["proxima"] = _COPIAS["proxima"], None
+        lida = proxima[1] if proxima is not None and proxima[0] is par[1] else _desempacotar(par[1])
+    else:
+        lida = _lida_do_conteudo(dados, chave, caminho, guardar=False)
+        _COPIAS.update(par=(chave, _empacotar(lida)), proxima=None)
+    if preparar_seguinte:
+        _preparar_proxima()
+    return lida
+
+
+# JA.22 (20/12/2026, notebook: a 1ª abertura de Blocos de detalhes na sessão levava 3,2 a 7,9 s com a biblioteca de
+# 22 MB): o programa lê a biblioteca do usuário num processo de trabalho logo depois da partida (`copia_preparada`) e
+# guarda o par pronto (`guardar_copia`); a 1ª abertura passa a só desfazer o pacote, como as seguintes. O processo
+# devolve os bytes do pacote: a linha da tela não faz a leitura nem a validação.
+def copia_preparada(caminho: str | Path) -> tuple | None:
+    """(chave do conteúdo, pacote da leitura estrita) do arquivo, para `guardar_copia`; None se ele não existe. Roda no
+    processo de trabalho; erro de leitura sobe (a janela mostra o mesmo erro ao abrir)."""
+    caminho = Path(caminho)
+    if not caminho.exists():
+        return None
+    dados = caminho.read_bytes()
+    chave = _chave_do_conteudo(dados)
+    lida = _lida_do_conteudo(dados, chave, caminho, guardar=False)
+    return chave, _empacotar(lida)
+
+
+def guardar_copia(par: tuple | None) -> None:
+    """Guarda o par de `copia_preparada` para o próximo `abrir` (que confere a chave com os bytes do arquivo na hora) e
+    já desfaz a 1ª cópia numa linha de fundo (JA.23)."""
+    if par is not None:
+        _COPIAS.update(par=(tuple(par[0]), par[1]), proxima=None)
+        _preparar_proxima()
+
+
+def _de_texto(texto: str, caminho: Path) -> BibliotecaDetalhes:
+    """O corpo de `abrir`, do texto já lido do `caminho` (o nome só vai nas mensagens de erro)."""
+    try:
+        dados = json.loads(texto)
+    except ValueError as erro:
         raise ArquivoInvalido(f"{caminho.name}: {erro}") from erro
     if not isinstance(dados, dict) or dados.get("formato") != FORMATO:
         raise ArquivoInvalido(f"{caminho.name}: não é uma biblioteca de detalhes típicos do Estructo")
@@ -518,6 +635,55 @@ def _orientacao_local(p1, p2, pos) -> str:
 # (`caminho_detalhes_tipicos`, pasta das bibliotecas nas Configurações); lida uma vez por data de modificação.
 _ESCRITORIO: dict = {"caminho": None, "lida": None, "mtime": None}
 
+# GD.15 (14/12/2026): a última biblioteca lida só para leitura, pelo conteúdo do arquivo. A do escritório nasce como
+# cópia da padrão (DT.1) e, sem edição, tem os mesmos bytes: as duas leituras do «Gerar detalhamento» (~2,5 s cada na
+# OBRA-3, 24 MB e 255 mil primitivas) viram uma. Quem pede por aqui só lê (`biblioteca_do_escritorio`,
+# `biblioteca_padrao`); a janela da biblioteca, que edita, usa `abrir`.
+_POR_CONTEUDO: dict = {"chave": None, "lida": None}
+
+
+def _chave_do_conteudo(dados: bytes) -> tuple:
+    import hashlib
+    return len(dados), hashlib.sha256(dados).digest()
+
+
+def _abrir_para_leitura(caminho: Path) -> BibliotecaDetalhes:
+    try:
+        dados = caminho.read_bytes()
+    except OSError as erro:
+        raise ArquivoInvalido(f"{caminho.name}: {erro}") from erro
+    chave = _chave_do_conteudo(dados)
+    if _POR_CONTEUDO["chave"] != chave:
+        lida = _lida_do_conteudo(dados, chave, caminho)
+        _POR_CONTEUDO.update(chave=None, lida=lida)
+        _POR_CONTEUDO["chave"] = chave
+    return _POR_CONTEUDO["lida"]
+
+
+def _lida_do_conteudo(dados: bytes, chave: tuple, caminho: Path, guardar: bool = True) -> BibliotecaDetalhes:
+    """A leitura estrita dos bytes (`_de_texto`), ou a mesma guardada em disco pelo conteúdo (GD.10b); objetos novos.
+    `guardar=False` só lê a memória em disco (gravá-la comprimida custa ~2× a leitura: fora da abertura da janela)."""
+    # GD.10b (14/12/2026): a biblioteca já lida guardada em disco pelo conteúdo e pela impressão do código
+    # (`pilares.memoria_lances`), na pasta irmã `memoria-tipicos`: o pickle volta em ~1/3 do tempo da leitura do
+    # JSON com a validação (OBRA-3: 24 MB, ~2,3 s na 1ª leitura da sessão)
+    from estructo.pilares import memoria_lances as ml
+    raiz = ml.pasta()
+    raiz = None if raiz is None else raiz.parent / "memoria-tipicos"
+    k = ml.chave("biblioteca_tipicos", chave[0], chave[1].hex()) if raiz is not None else None
+    achou, lida = ml.ler_em(raiz, k) if k is not None else (False, None)
+    if not achou or not isinstance(lida, BibliotecaDetalhes):
+        try:
+            texto = dados.decode("utf-8")
+        except ValueError as erro:
+            raise ArquivoInvalido(f"{caminho.name}: {erro}") from erro
+        lida = _de_texto(texto, caminho)
+        if k is not None and guardar:
+            ml.gravar_em(raiz, k, lida, conferir=False, limite=LIMITE_MEMORIA_TIPICOS)
+    return lida
+
+
+LIMITE_MEMORIA_TIPICOS = 300_000_000      # bytes da pasta `memoria-tipicos` (as mais antigas saem)
+
 
 def definir_biblioteca_do_escritorio(caminho) -> None:
     _ESCRITORIO.update(caminho=None if caminho is None else Path(caminho), lida=None, mtime=None)
@@ -531,7 +697,7 @@ def biblioteca_do_escritorio() -> BibliotecaDetalhes | None:
     mtime = caminho.stat().st_mtime
     if _ESCRITORIO["lida"] is None or _ESCRITORIO["mtime"] != mtime:
         try:
-            _ESCRITORIO.update(lida=abrir(caminho), mtime=mtime)
+            _ESCRITORIO.update(lida=_abrir_para_leitura(caminho), mtime=mtime)
         except (ArquivoInvalido, OSError, ValueError):
             return None
     return _ESCRITORIO["lida"]
@@ -565,6 +731,25 @@ def caminho_da_padrao() -> Path | None:
         candidatos.append(Path(sys._MEIPASS) / PASTA_PADRAO / NOME_PADRAO)
     candidatos.append(Path(__file__).resolve().parents[2] / PASTA_PADRAO / NOME_PADRAO)
     return next((c for c in candidatos if c.is_file()), None)
+
+
+_PADRAO_LIDA: dict = {"chave": None, "lida": None}
+
+
+def biblioteca_padrao() -> BibliotecaDetalhes | None:
+    """GD.7 (14/12/2026): a biblioteca padrão (`caminho_da_padrao`) lida uma vez por arquivo e data de modificação,
+    como a do escritório, só para LEITURA (quem muda detalhes copia antes, como `_com_campos`). O «Gerar
+    detalhamento» da OBRA-3 a lia e validava a cada uso (~4 s). None sem biblioteca padrão; arquivo inválido sobe
+    `ArquivoInvalido` como `abrir`."""
+    caminho = caminho_da_padrao()
+    if caminho is None:
+        return None
+    st = caminho.stat()
+    chave = (str(caminho), st.st_mtime_ns, st.st_size)
+    if _PADRAO_LIDA["chave"] != chave:
+        _PADRAO_LIDA.update(chave=None, lida=_abrir_para_leitura(caminho))
+        _PADRAO_LIDA["chave"] = chave
+    return _PADRAO_LIDA["lida"]
 
 
 def atualizar_pela_padrao(biblioteca: BibliotecaDetalhes, padrao: BibliotecaDetalhes) -> tuple[int, int]:

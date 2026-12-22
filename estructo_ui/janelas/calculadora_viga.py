@@ -209,6 +209,18 @@ class JanelaCalculadoraViga(QDialog):
         if hasattr(self, "faixa_estado"):
             self._entrada_mudou()
 
+    def preencher_secao(self, bw: float, h: float, fck: float | None = None, cobrimento: float | None = None) -> None:
+        """Atalho do editor de armaduras de vigas (pedido do Eng. Rodrigo, 13/12/2026, «de fácil acesso como no TQS»):
+        a seção da viga do detalhe (m) e o fck/cobrimento dela; os esforços ficam para o usuário."""
+        self.secao_t.setChecked(False)
+        self.bw.definir_valor(bw)
+        self.h.definir_valor(h)
+        if cobrimento is not None:
+            self.cobrimento.definir_valor(cobrimento)
+        if fck is not None and self.fck.findData(int(round(fck))) >= 0:
+            self.fck.setCurrentIndex(self.fck.findData(int(round(fck))))
+        self._entrada_mudou()
+
     def _entrada_mudou(self) -> None:
         """06/12/2026 (Eng. Rodrigo): sem cálculo em tempo real; a mudança só marca o resultado como desatualizado.
         07/12/2026: a seção do croqui acompanha os campos na hora (sem as barras, que esperam o Calcular)."""

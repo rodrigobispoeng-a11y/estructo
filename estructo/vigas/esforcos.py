@@ -87,6 +87,28 @@ class DiagramaViga:
         x0, x1 = xs[i], xs[i + 1]
         return serie[i] + (serie[i + 1] - serie[i]) * (x - x0) / (x1 - x0)
 
+    def momento(self, x: float, lado: str = "esq") -> float:
+        """VI.11z28 (D-2356): M em x pela cúbica de Hermite entre os pontos vizinhos, com V = dM/dx nas duas pontas do
+        trecho, como o momento no ponto que o TQS lista (VGESFS/TEV). A interpolação linear de `valor` fica na corda:
+        entre estações a ~L/10, sob carga distribuída q, ela erra q·a·b/2 (obra-padrão, Piso 2, V1 vão 1: 0,25 de 0,81
+        kN·m no ponto 3/12). Só onde o trecho é coerente com carga distribuída (ΔM = h·(V₀ + V₁)/2, regra do trapézio,
+        exata com carga uniforme, quando a cúbica dá a parábola exata); num trecho rígido dentro do pilar ou sem V, a corda."""
+        xs, ms, vs = self.x, self.m, self.v
+        if not vs or len(vs) != len(xs) or x <= xs[0] + TOL or x >= xs[-1] - TOL:
+            return self.valor("m", x, lado)
+        esq, dir_ = bisect.bisect_left(xs, x - TOL), bisect.bisect_right(xs, x + TOL) - 1
+        if esq <= dir_:                                   # x é um dos pontos
+            return self.valor("m", x, lado)
+        i = dir_
+        h = xs[i + 1] - xs[i]
+        m0, m1, v0, v1 = ms[i], ms[i + 1], vs[i], vs[i + 1]
+        dm = m1 - m0
+        if abs(dm - h * (v0 + v1) / 2.0) > 1e-3 * max(1.0, abs(dm), h * max(abs(v0), abs(v1))):
+            return self.valor("m", x, lado)
+        t = (x - xs[i]) / h
+        h00, h10, h01, h11 = 2 * t ** 3 - 3 * t ** 2 + 1, t ** 3 - 2 * t ** 2 + t, -2 * t ** 3 + 3 * t ** 2, t ** 3 - t ** 2
+        return h00 * m0 + h10 * h * v0 + h01 * m1 + h11 * h * v1
+
     def problemas(self, comprimento: float) -> list[str]:
         p = []
         n = len(self.x)

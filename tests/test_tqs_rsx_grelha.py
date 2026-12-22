@@ -118,3 +118,70 @@ def test_le_o_gre_de_mesmo_nome_na_pasta(tmp_path):
     (tmp_path / "FOR0006M.GRE").write_bytes(_gre())
     g = ler_grelha_tqs(tmp_path / "FOR0006M.RSX")
     assert g.esforcos_da_barra(2, "CB1").fz_i == 0.25
+
+
+def _rsx_6gl(casos6, nos6, n_apoios):
+    """Variante de 6 graus por nó (D-2404, TQS V26.8.42): registros de 6/12/6 doubles e o índice 5 do cabeçalho 0."""
+    nb = len(casos6[0][0])
+    h = [100000, len(nos6), nb, 0, n_apoios, 0, 60, 48, 96, 48, 96, len(nos6) * 48, nb * 96, n_apoios * 48, 0]
+    d = struct.pack("<15i", *h)
+    for barras, apoios in casos6:
+        d += b"".join(struct.pack("<6d", *n) for n in nos6)
+        d += b"".join(struct.pack("<12d", *b) for b in barras)
+        d += b"".join(struct.pack("<6d", *a) for a in apoios)
+    return d
+
+
+def test_rsx_de_6_graus_por_no_da_o_subconjunto_do_formato_de_3_graus():
+    """D-2404: oráculo = os doubles do caso 1 da Cobertura do EST-OP-TRANS-5 (TQS V26.8.42, lidos no notebook em
+    20/12/2026). Barra 1 (965 → 917): [Fx, Fy, Fz, Mx, My, Mz]_i + [...]_f; o formato de 3 graus (Mx_i, My_i, Fz_i,
+    Mx_f, My_f, Fz_f) são as posições 3, 4, 2, 9, 10, 8. Nó 2: (dx, dy, dz, rx, ry, rz) → (rx, ry, dz). Apoio 2:
+    (Fx, Fy, Fz, Mx, My, Mz) → (Mx, My, Fz)."""
+    barra1 = (0.842491, 0.188133, 2.272297, 0.028091, -1.540299, 0.03317,
+              -0.842491, -0.188133, -2.206497, -0.028091, 0.75651, 0.032677)
+    barra2 = (0.623711, -0.272231, -2.967262, -0.031191, -3.6738, 0.045133,
+              -0.623711, 0.272231, 2.967262, 0.031191, 3.970526, -0.072356)
+    apoio1 = barra1[:6]
+    apoio2 = (-0.46445, 0.566794, 5.275049, 0.064754, 0.896465, -0.008011)
+    nos = ((4.231919e-04, -4.508344e-04, -2.889228e-04, 4.164419e-04, 8.936246e-04, 2.257572e-05),
+           (4.226378e-04, -4.429247e-04, -6.211930e-04, 2.233033e-03, 9.939787e-04, 2.162145e-05),
+           (4.228538e-04, -4.429246e-04, -6.438459e-04, 2.299726e-03, 1.021659e-03, 2.158022e-05))
+    r = ler_rsx(_rsx_6gl([((barra1, barra2), (apoio1, apoio2))] * 2, nos, 2))
+    assert (r.graus, r.n_nos, r.n_barras, r.n_apoios, len(r.casos)) == (6, 3, 2, 2, 2)
+    b1 = r.casos[0].barras[0]
+    assert (b1.mx_i, b1.my_i, b1.fz_i, b1.mx_f, b1.my_f, b1.fz_f) == (0.028091, -1.540299, 2.272297,
+                                                                     -0.028091, 0.75651, -2.206497)
+    a2 = r.casos[1].apoios[1]
+    assert (a2.mx, a2.my, a2.fz) == (0.064754, 0.896465, 5.275049)
+    assert r.casos[0].nos[1] == (2.233033e-03, 9.939787e-04, -6.211930e-04)
+    # o apoio 1 é a ponta i da barra que nasce nele, como no formato de 3 graus
+    a1 = r.casos[0].apoios[0]
+    assert (a1.mx, a1.my, a1.fz) == (b1.mx_i, b1.my_i, b1.fz_i)
+    assert ler_rsx(_rsx()).graus == 3
+
+
+def test_gre_de_6_graus_com_maximos_no_topo_e_unidades_em_gerais():
+    """D-2404: linhas no formato do FOR0006M.GRE da Cobertura do EST-OP-TRANS-5 (TQS V26.8.42, copiadas no notebook
+    em 20/12/2026, numeração encurtada): «MAXIMOS»/«ESPAC» no topo, restrição com o nó colado às letras
+    («  965EEEEEE») e as unidades na linha GERAIS, depois das RESTRICOES."""
+    l = ["MAXIMOS       3    2    2    3   10      .1000E-02     1.000    0    0    0    0    0    1.2700",
+         "ESPAC     ", "    6     Cobertura", "    6     Projeto     6", "NOS                3",
+         "    1          .0000   12.0000     .0000", "    2          .3500   12.0000     .0000",
+         "    3          .7000   12.0000     .0000", "BARRAS             2",
+         "    1    1    2    1    3    1  000000      0    0    0       .000  5.900   .000",
+         "    2    2    3    2    1    1  000000      0    0    0      5.900   .100   .000",
+         "RESTRICOES         2         0        12",
+         "    1EEEEEE   0    0 .2214E+03 .2214E+03 .8857E+05 .2657E+04 .2657E+04 .1000E+02",
+         "    3EEEEEE   0    0 .2724E+02 .6592E+02 .1937E+05 .7910E+03 .3269E+03 .1000E+02 .0000E+00 .0000E+00 .1800E+03",
+         "GERAIS             3    0     TF        M                   *",
+         "CASO               1               .0000",
+         "    2   Todas permanentes e acidentais dos pavimentos                           ",
+         "FORCAS             0", "COMBIN            2                                       0                 .00       .00         0          ",
+         "    2   ELU1/PERM/PP+PERM                                                       ", "    1         1.0000"]
+    g = ler_gre(("\r\n".join(l) + "\r\n").encode("cp1252"))
+    assert g.unidades == ("TF", "M")
+    assert g.apoios == [1, 3]
+    assert g.nos[2] == (0.35, 12.0) and g.barras[2].no_i == 2 and g.barras[2].no_f == 3
+    # a seção é a 5.ª coluna no .GRE de 6 graus (D-2406: «5728 1503 3280 2 14 1 000000» do FOR0006MSE.GRE)
+    assert (g.barras[1].secao, g.barras[2].secao) == (3, 1)
+    assert g.casos == ["NC1 Todas permanentes e acidentais dos pavimentos", "CB1 ELU1/PERM/PP+PERM"]

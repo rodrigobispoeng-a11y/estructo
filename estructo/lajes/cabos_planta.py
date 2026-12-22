@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from estructo.modelo import protensao_lajes as pl
+from estructo.lajes import esforcos_rpu as er
 
 PONTOS_INTEGRACAO = 2001        # malha fina para o trecho de cada ponta (o cruzamento cai entre estações)
 
@@ -70,6 +71,7 @@ class Geracao:
     por_rpu: dict[str, int] = field(default_factory=dict)
 
 
+@er.campos_guardados()          # RR.19: as RPUs da mesma grelha reaproveitam os campos de momento
 def gerar_todos(grelha, edificio, pavimento, central: dict) -> Geracao:
     """Os cabos de todas as RPUs do pavimento, nas duas direções (o «Gerar todos» do EAGLPRO regera todos): número de
     cabos, força e perfil pela elevação da RPU (`detalhar_rpus.elevacao_completa`, a mesma do modo Elevação). Sem a

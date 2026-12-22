@@ -270,6 +270,8 @@ def imagem_da_vista(renderer):
     from vtkmodules.util.numpy_support import vtk_to_numpy
     from vtkmodules.vtkRenderingCore import vtkWindowToImageFilter
     janela = renderer.janela
+    if hasattr(renderer, "colher_malhas"):
+        renderer.colher_malhas(esperar=True)       # malhas montadas noutra linha entram antes da imagem
     janela.Render()
     filtro = vtkWindowToImageFilter()
     filtro.SetInput(janela)

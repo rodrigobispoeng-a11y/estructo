@@ -125,12 +125,12 @@ def test_escala_de_cores_da_legenda():
 
 
 # --- a janela (regiões do TQS), com o balanço resolvido injetado -------------------------------------------------------
-def _janela(qtbot):
+def _portico_resolvido():
+    """(projeto, edifício, pilar, barra, snapshot, resultados, combinações) do pilar engastado com a carga lateral."""
     from estructo.fundacoes.blocos import cargas as cb
     from estructo.modelo import Edificio, Pavimento, Projeto
     from estructo.modelo import elementos as el
     from estructo.analitico import portico
-    from estructo_ui.janelas.visualizador_esforcos import VisualizadorEsforcos
     from test_solver_snapshot import _engastado
     ed = Edificio("P", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                   Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
@@ -148,7 +148,14 @@ def _janela(qtbot):
                             cargas=(ct.CargaBarra("Q1", "Lateral", b.id, (0.0, Q, 0.0), ()),)))
     combs = [cm.CombinacaoAnalise("ELU1", cb.ELU, (("Lateral", 1.4),), "teste")]
     r = cm.resolver_casos(s)
-    j = VisualizadorEsforcos(proj, ed, "", "My", resolver=lambda *_a: (s, r, combs, []), em_segundo_plano=False)
+    return proj, ed, p, b, s, r, combs
+
+
+def _janela(qtbot, resolver=None):
+    from estructo_ui.janelas.visualizador_esforcos import VisualizadorEsforcos
+    proj, ed, p, b, s, r, combs = _portico_resolvido()
+    j = VisualizadorEsforcos(proj, ed, "", "My", resolver=resolver or (lambda *_a: (s, r, combs, [])),
+                             em_segundo_plano=False)
     qtbot.addWidget(j)
     return j, p, b
 
@@ -159,7 +166,7 @@ def test_janela_nas_quatro_regioes_do_tqs(qtbot):
     assert {a.data() for a in j.acoes_resultado.actions()} == set(ve.GRANDEZAS)
     assert all(a.isCheckable() for a in [*j.acoes_tipos.values(), *j.acoes_direcoes.values(),
                                          *j.acoes_apoios.values(), j.acao_gradiente, j.acao_solido])
-    assert {"Resultado", "Elementos", "Direção das barras", "Vínculos"} <= set(j.titulos_grupos)
+    assert {"Resultado", "Exibir", "Diagrama", "Vista", "Ferramentas"} <= set(j.titulos_grupos)
     assert j.combinacao.itemText(0).startswith("Envoltória ELU")
     assert {j.resultado.itemData(i) for i in range(j.resultado.count())} == set(ve.GRANDEZAS)
     assert j.piso_inicial.isEnabled() and j.piso_final.currentText() == "Cobertura"
@@ -213,13 +220,20 @@ def test_controles_de_exibicao(qtbot):
     hach = j._atores["hachura"][0].GetMapper().GetInput()
     n_barras = len(j.cena.diagramas)
     assert hach.GetNumberOfLines() == n_barras * (jve.HACHURAS_POR_BARRA + 1)
-    assert max(hach.GetPointData().GetScalars().GetTuple3(0)) <= 240 / 255 * jve.ESCURECER_HACHURA + 1e-9
+    # VE.21 (22/12/2026): as cores vão ao VTK já em bytes; o mesmo limite, convertido como o VTK o desenharia
+    limite = 240 / 255 * jve.ESCURECER_HACHURA
+    cor = hach.GetPointData().GetScalars()
+    if cor.GetDataTypeAsString() == "unsigned char":
+        limite = int(ve.bytes_do_vtk([[limite, limite, limite]])[0, 0])
+    assert max(cor.GetTuple3(0)) <= limite + 1e-9
     assert j._atores["cheio"][0].GetProperty().GetOpacity() == pytest.approx(jve.OPACIDADE_DIAGRAMA)
     j.transparencia_diagrama.setValue(60)
     assert j._atores["cheio"][0].GetProperty().GetOpacity() == pytest.approx(0.40)
     j.transparencia_diagrama.setValue(15)
     cores = j._atores["cheio"][0].GetMapper().GetInput().GetPointData().GetScalars()
-    assert all(max(cores.GetTuple3(i)) == pytest.approx(240 / 255, abs=0.06) for i in range(cores.GetNumberOfTuples()))
+    em = 255.0 if cores.GetDataTypeAsString() == "unsigned char" else 1.0    # VE.21: cores em bytes (0–255)
+    assert all(max(cores.GetTuple3(i)) / em == pytest.approx(240 / 255, abs=0.06)
+               for i in range(cores.GetNumberOfTuples()))
     assert j._atores["valores"][0].GetMapper().GetInputConnection(0, 0) is not None
     assert j.vista.renderer.ren.GetBackground() == pytest.approx(jve.COR_FUNDO_TQS)
     assert j.vista.cores_nomes["pilar"] == jve.CORES_TITULOS["pilar"]
@@ -352,3 +366,113 @@ def test_envoltoria_de_deslocamentos_desenha_a_forma_de_uma_combinacao_so():
     assert ve.cena(s, r, minimos, "D", divisoes=6).deformada_de == "CX"
     # sem envoltória nada muda: a forma é a da própria combinação
     assert ve.cena(s, r, combs[0], "D", divisoes=6).deformada_de == ""
+
+
+def test_cena_fisica_so_quando_o_modelo_3d_pede(qtbot, monkeypatch):
+    """VE.8b (16/12/2026): na tela (montagem da cena noutra linha), o visualizador abre sem montar a cena física: o
+    1º quadro não a espera e a câmera é a de `_enquadrar_barras` (a mesma de voltar ao pórtico pela troca de modelo).
+    Ligar o «Modelo 3D» começa a montagem; quando ela chega, a câmera não muda."""
+    from estructo.cena3d import Cena3D
+    # como na tela (MS.4): fora da tela a vista põe False na cena; aqui fica True
+    monkeypatch.setattr(Cena3D, "recorte_em_segundo_plano", property(lambda _s: True, lambda _s, _v: None))
+    j, _p, _b = _janela(qtbot)
+    cena = j.vista.cena
+    j.vista.desenhar_agora()                         # o quadro «completo» não força a montagem
+    assert cena.carga_pendente() and cena._carga[0] is None and not cena.recorte_pendente()
+
+    def camera():
+        c = j.vista.renderer.ren.GetActiveCamera()
+        return c.GetPosition(), c.GetFocalPoint(), c.GetViewUp()
+    aberta = camera()
+    j.carregar()                                     # o que a troca de modelo faz
+    assert camera() == aberta
+    j.acao_solido.setChecked(True)
+    assert not cena.carga_sob_demanda and cena.recorte_pendente()     # o relógio da vista começa a montagem
+    j.vista._concluir_recorte()                      # a cena chegou
+    assert not cena.carga_pendente() and cena.por_elemento
+    assert camera() == aberta
+
+
+def test_transparencia_do_modelo_3d_vale_em_todo_o_deslizante(qtbot):
+    """Relato do Eng. Rodrigo (19/12/2026): «a transparência parou de funcionar». O deslizante do Modelo 3D ia até 98 %
+    e a cena recusa opacidade abaixo de 0,05 (`OPACIDADE_MINIMA`): de 96 a 98 % o valor dava erro e nada mudava. Em
+    todo o curso do deslizante a opacidade do sólido acompanha o valor (oráculo: opacidade = 1 − valor/100)."""
+    from estructo.estilo3d import OPACIDADE_MINIMA
+    j, _p, _b = _janela(qtbot)
+    j.acao_solido.setChecked(True)
+    s = j.transparencia
+    assert 1.0 - s.maximum() / 100.0 >= OPACIDADE_MINIMA - 1e-12
+    for v in (s.minimum(), 50, s.maximum() - 1, s.maximum()):
+        s.setValue(v)
+        assert j.vista.cena.opacidade_solido == pytest.approx(1.0 - v / 100.0)
+
+
+# --- VE.14: resultados guardados fora das coletas de ciclos --------------------------------------------------------
+def test_modelo_resolvido_e_arvore_sem_ciclos():
+    """Oráculo: o próprio coletor do Python. Soltos, o modelo resolvido (snapshot, resultados dos casos, combinações) e
+    o avaliador que a janela guarda com ele saem inteiros pela contagem de referências: a coleta completa seguinte
+    não acha nenhum objeto em ciclo. É o que permite congelá-los sem prender lixo (VE.14)."""
+    import gc
+    automatica = gc.isenabled()
+    gc.collect()
+    gc.disable()
+    try:
+        _proj, _ed, _p, _b, s, r, combs = _portico_resolvido()
+        dados = (s, r, combs, [], ve.avaliador(s, r))
+        del s, r, combs, _proj, _ed, _p, _b
+        gc.collect()                       # o lixo da montagem (não do resultado) sai aqui
+        del dados
+        assert gc.collect() == 0
+    finally:
+        if automatica:
+            gc.enable()
+
+
+def test_carregar_marca_o_congelamento_so_quando_resolve(qtbot, monkeypatch):
+    """VE.14: cada modelo resolvido pela janela pede o congelamento (depois da próxima coleta completa); voltar a um
+    modelo já guardado não pede de novo."""
+    from estructo_ui import coleta_lixo
+    pedidos: list[int] = []
+    monkeypatch.setattr(coleta_lixo, "congelar_resultados", lambda: pedidos.append(1) or True)
+    j, _p, _b = _janela(qtbot)
+    n = len(pedidos)
+    assert n >= 1
+    j.carregar()                           # mesmo modelo, guardado: nada novo
+    assert len(pedidos) == n
+
+
+def test_faixa_enxuta_menus_que_ficam_abertos_e_grupos_do_contexto(qtbot):
+    """Pedido do Eng. Rodrigo (20/12/2026: «muitos botões»): filtros e camadas em menus que não fecham ao desmarcar,
+    com Marcar/Desmarcar todos; Flechas só na grelha, Fundação só no pórtico com fundação; opções só com a função
+    ligada; Indeformada só nos deslocamentos."""
+    from PySide6.QtWidgets import QScrollArea, QToolButton
+    from estructo_ui.janelas.visualizador_esforcos import MenuFixo
+    j, p, b = _janela(qtbot)
+    faixa = j.findChild(QScrollArea, "faixaBotoesEsforcos")
+    assert len(faixa.findChildren(QToolButton)) <= 32                   # eram 61 (contando os das opções)
+    m = j.menu_elementos.defaultAction().menu()
+    assert isinstance(m, MenuFixo)
+    desmarcar = next(a for a in m.actions() if a.text() == "Desmarcar todos")
+    desmarcar.trigger()
+    assert not any(a.isChecked() for a in [*j.acoes_tipos.values(), *j.acoes_direcoes.values()])
+    next(a for a in m.actions() if a.text() == "Marcar todos").trigger()
+    assert all(a.isChecked() for a in [*j.acoes_tipos.values(), *j.acoes_direcoes.values()])
+    w = j._widgets_grupos
+    assert w["Flechas"][0].isHidden() and w["Opções das flechas"][0].isHidden()   # pórtico
+    assert j.botoes["Indeformada"].isHidden()
+    j.resultado.setCurrentIndex(j.resultado.findData("D"))
+    assert not j.botoes["Indeformada"].isHidden()
+
+
+def test_texto_dos_valores_nao_muda_a_legenda(qtbot):
+    """VE.17 (Eng. Rodrigo, 20/12/2026): aumentar o «Texto» muda os valores dos diagramas, não a legenda de cores."""
+    from estructo_ui.janelas.visualizador_esforcos import TEXTO_LEGENDA
+    j, p, b = _janela(qtbot)
+
+    def tamanhos():
+        barra = j._atores["legenda"][0]
+        return barra.GetLabelTextProperty().GetFontSize(), barra.GetTitleTextProperty().GetFontSize()
+
+    assert tamanhos() == (TEXTO_LEGENDA, TEXTO_LEGENDA)
+    j.texto.setValue(20)
+    assert j.texto.value() == 20 and tamanhos() == (TEXTO_LEGENDA, TEXTO_LEGENDA)

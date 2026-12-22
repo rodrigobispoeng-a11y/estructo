@@ -23,7 +23,7 @@ from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
 from test_grelha_pavimento import _pilar
 
-pytestmark = pytest.mark.usefixtures("area_de_carga_nos_eixos")       # D-378: carga da laje no contorno nos eixos
+pytestmark = pytest.mark.usefixtures("area_de_carga_nos_eixos", "pp_portico_pelo_volume_antes_d2330")       # D-378: carga da laje no contorno nos eixos
 
 GAMA = 25.0
 PORTICO = GAMA * (2 * 12.20 * 0.20 * 0.50 + 4 * 0.20 * 0.20 * 6.00)     # 85,00 kN

@@ -38,20 +38,43 @@ class LinhasTemporariasMixin:
     def _segmentos_dos_eixos(self) -> list:
         return [tuple(tuple(q) for q in x.pontos) for x in self._eixos_visiveis() if len(x.pontos) == 2]
 
-    def _desenhar_eixos(self) -> None:
-        """J.3i: eixos de locação do edifício (em todas as plantas): traço-ponto com a bolha do nome nas duas pontas."""
+    def _desenhar_eixos(self, antigos: tuple | None = None) -> None:
+        """J.3i: eixos de locação do edifício (em todas as plantas): traço-ponto com a bolha do nome nas duas pontas.
+
+        IU.F91b (14/12/2026, cortar os tempos do modelador): no redesenho por partes (`antigos` = os eixos do redesenho
+        anterior, no mesmo contexto) os eixos ficam na cena se os valores que o desenho lê saem iguais (todos ou
+        nenhum). Eram refeitos a cada comando (~13 ms na OBRA-7), e as linhas que cruzam a planta inteira sujavam
+        faixas dela toda na pintura."""
+        self._eixos_da_cena = None
         if self.edificio is None:
             return
         mm = lambda v: pl.altura_no_modelo(v, self.escala_vista)     # noqa: E731
         estilo = self.estilo_projeto                                 # Estilos da planta (10/11/2026 05h11)
         nome_cor = estilo.eixo_cor or self.cor_parte("Eixo", "linha")      # J.14b: parte do esquema
+        so_um_lado = self.modo_plotagem and getattr(self, "eixos_de_um_lado", False) and self._planta_de_locacao()
+        visiveis = self._eixos_visiveis()
+        cena = self.cena
+        gravados = getattr(cena, "gravados", None)
+        valor = None
+        if gravados is not None:
+            valor = (tuple((x.id, x.nome, tuple(tuple(q) for q in x.pontos)) for x in visiveis), nome_cor,
+                     self.fundo_parte("Eixo", "bolha"), estilo.eixo_raio_bolha_mm, estilo.eixo_espessura_mm,
+                     estilo.eixo_tipo_linha, estilo.eixo_texto_mm, self.escala_vista, so_um_lado, self.modo_plotagem)
+        if antigos is not None:
+            if valor is not None and antigos[0] == valor and all(r.scene() is cena for r in antigos[2]):
+                self._eixos_da_cena = antigos
+                self.itens_desenho.update(antigos[1])
+                self._desenhos_mantidos = set(getattr(self, "_desenhos_mantidos", ())) | set(antigos[1])
+                return
+            self._tirar_itens(antigos[2])
+        n = len(gravados) if gravados is not None else 0
         cor = QColor(nome_cor)
         fonte = QFont(FONTE_PADRAO)
         fonte.setStyleHint(QFont.StyleHint.SansSerif)
         fonte.setPointSizeF(10.0)
         r = mm(estilo.eixo_raio_bolha_mm)
-        so_um_lado = self.modo_plotagem and getattr(self, "eixos_de_um_lado", False) and self._planta_de_locacao()
-        for eixo in self._eixos_visiveis():
+        por_eixo: dict = {}
+        for eixo in visiveis:
             if len(eixo.pontos) != 2 or math.dist(*eixo.pontos) <= 1e-9:
                 continue
             (ax, ay), (bx, by) = eixo.pontos
@@ -99,9 +122,22 @@ class LinhasTemporariasMixin:
                 itens += [bolha, t]
             self.cena.addItem(raiz)
             self.itens_desenho[eixo.id] = itens
+            por_eixo[eixo.id] = itens
+        if valor is not None:                 # fora do `resto` (que sai a cada redesenho): ficam com os seus
+            raizes = list(gravados[n:])
+            del gravados[n:]
+            self._eixos_da_cena = (valor, por_eixo, raizes)
 
     def _referencias_com_linhas(self):
-        base = pl.referencias_de_snap([f for f in self.figuras if self.visivel_no_modelo(f.tipo)])  # ocultos: sem snap
+        # ocultos: sem snap. IU.F137: tudo visível (o comum), as figuras como estão; senão, a conferência por tipo
+        # (não por figura: ~3.500 chamadas a `visivel_no_modelo` no LAZER da OBRA-7, ~1,3 ms)
+        if self._tudo_visivel_no_modelo():
+            figuras = self.figuras
+        else:
+            por_tipo: dict = {}
+            figuras = [f for f in self.figuras
+                       if (por_tipo[f.tipo] if f.tipo in por_tipo else por_tipo.setdefault(f.tipo, self.visivel_no_modelo(f.tipo)))]
+        base = pl.referencias_de_snap(figuras)
         eixos = self._segmentos_dos_eixos() if self.visivel_no_modelo("Eixo") else []           # J.3i: os eixos dão snap (pontas e cruzamentos)
         if eixos:
             base = sn.somar(base, sn.referencias([p for seg in eixos for p in seg], eixos))
@@ -223,8 +259,15 @@ class LinhasTemporariasMixin:
         if not self.elementos_escolhidos():   # cortes não se movem nem copiam (J.1h)
             return False
         self._iniciar_comando_de_ponto("mover")
-        self.moveis = self._contornos_da_selecao(self._ids_do_mover())
-        if self.ponto_cursor is not None and self.cursor_na_planta:
+        ids = self._ids_do_mover()
+        self.moveis = self._contornos_da_selecao(ids)
+        self._criar_copia_mover(ids)                    # IU.F87: a cópia idêntica acompanha o cursor
+        pixel = getattr(self, "_ultimo_pixel", None)
+        if pixel is not None and self.cursor_na_planta:
+            # IU.F88: pelo pixel do mouse (o zoom da roda ou o arrasto mudam o ponto do modelo sob o cursor parado; o
+            # `ponto_cursor` guardado ficava do quadro anterior e a cópia nascia longe do cursor)
+            base = self._modelo_no_pixel(*pixel)
+        elif self.ponto_cursor is not None and self.cursor_na_planta:
             base = (float(self.ponto_cursor[0]), float(self.ponto_cursor[1]))
         else:
             xs = [x for c in self.moveis for x, _y in c] or [0.0]
@@ -244,6 +287,8 @@ class LinhasTemporariasMixin:
             return False
         self.mover_flutuante = False
         self.base = self.base_moveis = None
+        if self._copia_mover is not None:
+            self._copia_mover.setVisible(False)
         self.cursorMudou.emit("Mover: clique o ponto inicial (F de novo: ponto de referência)")
         self._atualizar_marcador()
         return True

@@ -106,15 +106,17 @@ def pecas(res, ra, qtd: int = 1) -> list[tuple[int, float, int, int]]:
 
 
 def documento(e: Estaca, qtd: int = 1, nome: str | None = None, par: pm.Parametros | None = None,
-              escala: int = dx.ESCALA_PADRAO, disponiveis=None):
-    """`DocumentoDesenho` do detalhe da estaca, exatamente o DXF do FundaCalc (sem a tabela de aço dele)."""
+              escala: int = dx.ESCALA_PADRAO, disponiveis=None, ponta: str | None = None):
+    """`DocumentoDesenho` do detalhe da estaca, exatamente o DXF do FundaCalc (sem a tabela de aço dele). `ponta`: o
+    texto do nível da ponta («VAR.»), `dxf_armadura.gerar_dxf`."""
     res, ra, par = dimensionar(e, par, disponiveis)
     nome = nome or f"Estacas Ø{e.diametro * 100:g}"
-    return documento_de_resultado(res, ra, par, qtd, nome, escala), res, ra
+    return documento_de_resultado(res, ra, par, qtd, nome, escala, ponta=ponta), res, ra
 
 
 def documento_de_resultado(res, ra, par: pm.Parametros, qtd: int, nome: str, escala: int = dx.ESCALA_PADRAO,
-                           apoio: str = "BLOCO", cota_topo: float = 0.0, titulos: bool = True, enxuto: bool = False):
+                           apoio: str = "BLOCO", cota_topo: float = 0.0, titulos: bool = True, enxuto: bool = False,
+                           ponta: str | None = None):
     """O `DocumentoDesenho` do DXF do FundaCalc para um resultado já verificado (`res`, `ra` de `armadura.verificar`):
     o mesmo de `documento`, para quem dimensiona a armadura por outro motor (a cortina de estacas, P.6h3, cuja armadura
     vem da flexão do MuroCalc). `titulos=False`: sem o cabeçalho do FundaCalc (a cortina põe o título dela).
@@ -127,7 +129,7 @@ def documento_de_resultado(res, ra, par: pm.Parametros, qtd: int, nome: str, esc
     from estructo.desenho import importar_dxf_detalhe as imp
     from estructo.desenho.ferro_desenho import Ferro
     dados = dx.gerar_dxf(res, ra, par, qtd, "", escala, com_tabelas=False, apoio=apoio,
-                         cota_topo=cota_topo, titulos=titulos, enxuto=enxuto)
+                         cota_topo=cota_topo, titulos=titulos, enxuto=enxuto, ponta=ponta)
     fonte = ezdxf.read(io.StringIO(dados.decode("utf-8") if isinstance(dados, bytes) else dados))
     # por camada e por conjunto do ferro (XDATA gravado pelo gerador, pedido de 23/11/2026: o ferro como conjunto)
     por_camada: dict[tuple, list] = {}

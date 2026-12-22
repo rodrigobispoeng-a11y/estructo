@@ -33,10 +33,10 @@ def test_area_do_negativo_na_alma_a_mao():
     assert "D-1167" in al.texto(r) and "só a calculada" in al.texto(r)
 
 
-def test_padrao_com_a_minima_a_mao():
-    """Padrão (hipótese conservadora da D-1167): a mínima da 17.3.5.2.1 na faixa 100 × 20 (seção retangular, C25,
+def test_com_a_minima_a_mao():
+    """Critério ligado (hipótese conservadora original da D-1167; padrão desligado desde a D-1733): a mínima da 17.3.5.2.1 na faixa 100 × 20 (seção retangular, C25,
     CA-50: ρmin = 0,150 %): 0,0015 · 100 · 20 = 3,00 cm²/m."""
-    r = al.calcular_desnivel(5.0, 0.20, 0.025, 5.0, 25.0)
+    r = al.calcular_desnivel(5.0, 0.20, 0.025, 5.0, 25.0, com_minima=True)
     assert r.as_min == pytest.approx(3.00, abs=0.01)
     assert r.area == r.as_min and "com a mínima" in al.texto(r)
 
@@ -134,7 +134,8 @@ def test_memoria_da_viga(_rebaixada):
     v = _rebaixada[4]["V2"]
     t = next(t for t in v.dimensionamento.cortante if t.desnivel is not None)
     texto = repr(mv._cortante(t, "Vão 1"))
-    assert "As(bw)" in texto and "França 9504" in texto and "HIPÓTESE CONSERVADORA" in texto
+    # padrão D-1733: só a calculada (a «HIPÓTESE CONSERVADORA» da mínima aparece com o critério ligado)
+    assert "As(bw)" in texto and "França 9504" in texto and "só a calculada" in texto
 
 
 def test_vao_curto_sem_estacao_e_projecao():
@@ -174,3 +175,17 @@ def test_minima_desligada_pelo_criterio(_exemplo):
     assert t.desnivel.sem_minima and t.desnivel.area == t.desnivel.as_calc
     from estructo.vigas import memoria_viga as mv
     assert "só a calculada" in repr(mv._cortante(t, "Vão 1"))
+
+
+def test_padrao_so_a_calculada_d1733(_rebaixada):
+    """D-1733 (Eng. Rodrigo, 10/12/2026, calibração CAL.1): sem o critério no projeto, o ramo leva só a As calculada."""
+    from estructo import criterios as cr
+    assert cr.valor_efetivo("vigas_desnivel_laje_minima", (), "NBR 6118:2023").valor is False
+    t = next(t for t in _rebaixada[4]["V2"].dimensionamento.cortante if t.desnivel is not None)
+    assert t.desnivel.sem_minima and t.desnivel.area == t.desnivel.as_calc
+
+
+def test_minima_ligada_pelo_criterio(_exemplo):
+    *_r, vigas = _processar(_exemplo, 0.10, (("vigas_desnivel_laje_minima", True),))
+    t = next(t for t in vigas["V2"].dimensionamento.cortante if t.desnivel is not None)
+    assert not t.desnivel.sem_minima and t.desnivel.area >= t.desnivel.as_min - 1e-9

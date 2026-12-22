@@ -78,7 +78,9 @@ def test_ponte_igual_a_varredura_completa(monkeypatch):
     casos = _casos()
     novos = [_triangular(c, f) for c, f in casos]
     assert sum(1 for n in novos if n[0] != "erro") > 200
-    monkeypatch.setattr(tr, "_ponte", _ponte_varredura_completa)
+    # IU.F27 (11/12/2026): a ponte nova recebe também as coordenadas e as arestas em vetor; o oráculo usa só as listas
+    monkeypatch.setattr(tr, "_ponte", lambda anel, furo, pts, arestas, *_vetor: _ponte_varredura_completa(
+        anel, furo, pts, arestas))
     for (contorno, furos), novo in zip(casos, novos):
         assert _triangular(contorno, furos) == novo
 

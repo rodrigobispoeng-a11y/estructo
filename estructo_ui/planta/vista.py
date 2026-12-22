@@ -10,7 +10,7 @@ o zoom, o arrasto e os cliques.
   símbolos mudam de tamanho: altura no papel (mm) × N (pedido de 09/11/2026); a geometria fica como está.
 - Clique: escolhe o elemento do pavimento ativo (Ctrl soma ou tira); o acerto no pixel vence, senão o mais perto num
   raio de 5 px. Os vizinhos esmaecidos não pegam o clique.
-- Snaps (ponto, interseção, perpendicular, ortogonal) com marcador; F10 (ou F8) liga e desliga o ortogonal, que
+- Snaps (ponto, interseção, perpendicular, ortogonal) com marcador; F10 (ou Shift+F10) liga e desliga o ortogonal, que
   trava em 0° e 90° ou, com o Sistema local do rodapé, no ângulo do usuário e nesse ângulo + 90°. Nos comandos que
   pedem ponto, digitar um número (distância), "x;y" (J.15f: a partir do ponto de referência ou do ponto base;
   "@dx;dy" é sinônimo), "#x;y" (absoluta) ou "r<ângulo" dá o ponto.
@@ -26,7 +26,7 @@ from __future__ import annotations
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QPolygonF, QPainterPath, QPen
 from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem,
-                               QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsTextItem,
+                               QGraphicsSimpleTextItem, QGraphicsTextItem,
                                QLabel, QLineEdit, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
 from estructo import planta as pl
@@ -34,6 +34,7 @@ from estructo_ui.desenho2d.anotacoes import (CHAMADA_MM, ESTILOS_HACHURA, FOLGA_
                                              PADROES_BORDA, SETA_INCLINACAO_MM, SIMBOLO_NIVEL_MM,
                                              SIMBOLO_NIVEL_PLANTA_MM, TEXTO_NOTA, TITULO_PLANTA_MM, caminho_da_cota)
 from estructo_ui.desenho2d import selecao as sel
+from estructo_ui.desenho2d.imagem_guardada import ItemCaminhoCamada, ItemRetanguloCamada, ItemTextoCamada
 from estructo_ui.desenho2d.vista import ESCALA_MAX, ESCALA_MIN, CanvasDesenho2D, VistaDesenho2D  # noqa: F401
 from estructo.geometria import snaps as sn
 from estructo.estilo_planta import EstiloPlanta
@@ -52,7 +53,9 @@ from estructo_ui.planta.comum import (  # noqa: F401  (reexportados: testes e ou
     _misturar, LADO_PONTO_FIXO_MM, _triangulo_do_canto, SIMBOLO_CORTE_MM, ITENS_DO_CORTE, _pai_do_item,
     _caminho_cruza, _descendentes, _ident_do_item, TEXTO_NIVEL_X, FOLGA_TRACO_NIVEL, _simbolo_de_nivel,
     ESPESSURA_TITULO_MM, ESPESSURA_DIMENSAO_MM, FOLGA_ROTULO_PILAR_MM, _caneta_1px, _ItemTraco, _ItemFigura,
-    _Canvas)
+    _Canvas, CenaPlanta)
+from estructo_ui.planta.adiado import RedesenhoAdiadoMixin
+from estructo_ui.planta.cenas import CenasGuardadasMixin
 from estructo_ui.planta.desenho import DesenhoPlantaMixin
 from estructo_ui.planta.selecao import SelecaoGripsMixin
 from estructo_ui.planta.cursor import CursorSnapsMixin
@@ -62,8 +65,8 @@ from estructo_ui.planta.temporarias import LinhasTemporariasMixin
 from estructo_ui.planta.enchimentos import EnchimentosMixin
 
 
-class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, LancamentoDesenhosMixin,
-                  CursorSnapsMixin, SelecaoGripsMixin, DesenhoPlantaMixin, VistaDesenho2D):
+class VistaPlanta(RedesenhoAdiadoMixin, EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, LancamentoDesenhosMixin,
+                  CursorSnapsMixin, SelecaoGripsMixin, CenasGuardadasMixin, DesenhoPlantaMixin, VistaDesenho2D):
     # estilos do desenho da planta do projeto aberto (a janela principal atualiza, como o Vista3D.estilo_projeto)
     estilo_projeto: EstiloPlanta = EstiloPlanta()
     fundo_fixo: str | None = None            # 29/11/2026: cor fixa do fundo (a prévia da janela principal é preta)
@@ -160,6 +163,18 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
         self.caixa_selecao.setZValue(Z_MARCADOR)
         self.caixa_selecao.setData(1, "caixa_selecao")
         self.caixa_selecao.setVisible(False)
+        # 13/12/2026 (TQS V26, «Trecho 3» do Modelador): o trecho da viga escolhido pela face, (id, índice) ou None, e
+        # o realce dele por cima da viga selecionada
+        self.trecho_escolhido: tuple[str, int] | None = None
+        self._trecho_no_clique: int | None = None
+        self.realce_trecho = QGraphicsPathItem()
+        self.realce_trecho.setZValue(Z_MARCADOR - 1)
+        self.realce_trecho.setData(1, "realce_trecho")
+        self.realce_trecho.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self.realce_trecho.setVisible(False)
+        # comandos transparentes (F8, Alt+F8): {"tipo": "janela" | "deslocar", "pontos": [...]} enquanto esperam cliques
+        self.transparente: dict | None = None
+        self.vistas_anteriores: list = []               # Ctrl+F8: o zoom antes de cada comando transparente
         self.ultimo_snap: sn.Snap | None = None
         self.ponto_cursor: tuple[float, float] | None = None
         self.cursor_na_planta = False      # o mouse está sobre a planta (o Mover flutuante prende a seleção nele)
@@ -248,10 +263,25 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
         self.barra.addWidget(self.entrada)
         coluna.addWidget(self.barra)
 
-        self.cena = QGraphicsScene(self)
+        self.cena = CenaPlanta(self)          # MS.2: anota os itens de cada parte do desenho
         self.canvas = _Canvas(self)
         self.canvas.setScene(self.cena)
+        from estructo_ui.desenho2d import placa
+        if placa.ligada():                    # M1c (ADR-0018): planta pela placa de vídeo, só com a chave ligada
+            placa.ligar(self.canvas)
         coluna.addWidget(self.canvas, 1)
+        # 20/12/2026 (Eng. Rodrigo, inserção por coordenadas): a entrada fica na barra da janela e some no «»
+        # quando a barra de opções do lançamento ocupa a largura; o que se digita aparece junto ao ponteiro (como a
+        # entrada dinâmica dos CADs), num quadro sobre a planta, enquanto houver texto
+        self.eco_entrada = QLabel(self.canvas.viewport())
+        self.eco_entrada.setObjectName("plantaEcoEntrada")
+        self.eco_entrada.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        from estructo_ui.tema.qt import pintar
+        pintar(self.eco_entrada, lambda: f"QLabel#plantaEcoEntrada {{ background: {CORES.fundo_campo};"
+                                         f" color: {CORES.texto}; border: 1px solid {CORES.petroleo};"
+                                         " padding: 2px 6px; }")
+        self.eco_entrada.setVisible(False)
+        self.entrada.textChanged.connect(self._mostrar_eco_entrada)
         # barra de controle da vista no rodapé (como a do Revit): escala, vizinhos, grade, enquadrar
         self.rodape = QToolBar()
         self.rodape.setObjectName("rodapePlanta")
@@ -341,7 +371,7 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
         self.angulo.valueChanged.connect(self._angulo_digitado)
         self.rodape.addWidget(self.angulo)
         coluna.addWidget(self.rodape)
-        self.marcador = QGraphicsPathItem()
+        self.marcador = ItemCaminhoCamada()           # M1a: avisa a camada a cada mudança (ignora a escala)
         self.marcador.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
         self.marcador.setZValue(Z_MARCADOR)
         self.elastico = QGraphicsPathItem()           # linha do ponto base ao cursor
@@ -368,7 +398,22 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
         self.previa_faixa.setZValue(Z_MARCADOR - 0.5)
         self.previa_faixa.setData(1, "previa_faixa")
         self.previa_faixa.setVisible(False)
-        self.previa_texto = QGraphicsSimpleTextItem()  # J.2e: "h=12" da laje junto do cursor
+        # 13/12/2026 (Eng. Rodrigo): a chamada em inserção — linha elástica, ponta, letras (contínuo) e a caixa onde
+        # o texto vai ficar (tracejada); nas cotas, o número da medida junto da linha presa ao mouse
+        self.previa_chamada = QGraphicsPathItem()
+        self.previa_chamada.setZValue(Z_MARCADOR)
+        self.previa_chamada.setData(1, "previa_chamada")
+        self.previa_chamada.setVisible(False)
+        self.previa_cheia = QGraphicsPathItem()          # a seta cheia (ou o ponto) da chamada em inserção
+        self.previa_cheia.setZValue(Z_MARCADOR)
+        self.previa_cheia.setData(1, "previa_cheia")
+        self.previa_cheia.setPen(QPen(Qt.PenStyle.NoPen))
+        self.previa_cheia.setVisible(False)
+        self.previa_caixa = QGraphicsPathItem()
+        self.previa_caixa.setZValue(Z_MARCADOR)
+        self.previa_caixa.setData(1, "previa_caixa")
+        self.previa_caixa.setVisible(False)
+        self.previa_texto = ItemTextoCamada()           # J.2e: "h=12" da laje junto do cursor
         self.previa_texto.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
         # M.2b2 (ADR-0008, 4): prévia fantasma da proposta da IA selecionada no painel (tracejada; apagados em vermelho)
         self.previa_ia = QGraphicsPathItem()
@@ -390,11 +435,11 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
             item.setVisible(False)
         self.dados_previa_ia = None
         # pedido de 09/11/2026 22h32: DIST, DX, DY e ANG junto ao ponteiro, do ponto de referência ao cursor
-        self.leitura = QGraphicsRectItem()
+        self.leitura = ItemRetanguloCamada()
         self.leitura.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
         self.leitura.setZValue(Z_MARCADOR + 1)
         self.leitura.setData(1, "leitura")
-        self.leitura_texto = QGraphicsSimpleTextItem(self.leitura)
+        self.leitura_texto = ItemTextoCamada(self.leitura)
         self.leitura.setVisible(False)
         # pedido de 09/11/2026 22h27: teclas auxiliares no comando (M: ponto médio de dois cliques; A ou F: ponto de
         # referência para a distância e o @dx;dy digitados)
@@ -410,6 +455,11 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
         self.lados_poligono = 6
         self.previa_texto.setZValue(Z_MARCADOR)
         self.previa_texto.setVisible(False)
+        # M1a (12/12/2026): o que segue o mouse (prévias, caixa, elástico, marcador, leitura) fica na camada
+        # transitória, pintada por cima da imagem guardada da planta (mexer nela não repinta a planta). Ficam na cena
+        # da planta os grips (pequenos) e o brilho (por baixo das linhas, pela ordem Z)
+        for item in self.itens_da_camada():
+            self.canvas.camada.addItem(item)
         self.lancamento: dict | None = None           # J.2: tipo e opções do elemento a lançar
         self.fonte_lancamento = None                  # J.2: função que devolve as opções atuais (barra de opções)
         self.pontos_viga: list[tuple[float, float]] = []
@@ -430,6 +480,17 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
         self.canvas.setTransform(self.canvas.transform().fromScale(self._escala, -self._escala))
         self._mostrar_escala()
 
+    def itens_da_camada(self) -> tuple:
+        """M1a: itens da camada transitória (fora da cena da planta: não vão ao DXF, à folha nem ao Enquadrar)."""
+        return (self.marcador, self.elastico, self.linha_erro, self.previa, self.previa_faixa, self.previa_texto,
+                self.previa_chamada, self.previa_caixa, self.previa_cheia,
+                self.previa_ia, self.previa_ia_apagados, self.caixa_selecao, self.leitura, self.realce_trecho)
+
+    def chave_do_fundo(self) -> tuple:
+        """M1a: o que muda o fundo pintado (cor, grade, eixos da origem); mudou, a imagem guardada é refeita."""
+        return (self.fundo_pintado().rgba(), self.grade_ligada, bool(self.modo_plotagem),
+                getattr(self, "eixos_ligados", True), self.fundo_escuro)
+
     def fundo_pintado(self) -> QColor:
         if self.modo_plotagem:
             return QColor("#FFFFFF")
@@ -440,7 +501,7 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
     # --- Enquadrar: o que entra na caixa (zoom, arrasto, escala 1:N e grade estão no núcleo, estructo_ui.desenho2d) --
     def _caixa_total(self) -> tuple[float, float, float, float]:
         """Caixa das figuras da planta mais a dos cortes desenhados fora dela (pavimento inteiro, abaixo)."""
-        caixa = pl.caixa(self.figuras) or (0.0, 0.0, 10.0, 10.0)
+        caixa = self._caixa_das_figuras() or (0.0, 0.0, 10.0, 10.0)
         fora = self.caixa_cortes
         if fora is None or fora.isNull():
             return caixa
@@ -527,7 +588,14 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
             self.caixa_selecao.setVisible(False)
             if ident or not aditivo:
                 self.caixa_cruzamento = None                # seleção por clique: o Estender pede a caixa de novo
-                self.elementoClicado.emit(ident, aditivo)
+                trecho = self._trecho_no_clique
+                self.trecho_escolhido = (ident, trecho) if ident and not aditivo and trecho is not None else None
+                self._clique_de_selecao = True              # IU.F115: a janela deixa o painel para depois do quadro
+                try:
+                    self.elementoClicado.emit(ident, aditivo)
+                finally:
+                    self._clique_de_selecao = False
+                self._mostrar_trecho()
             return
         retangulo, janela = self._retangulo_da_caixa(pos)
         self._caixa = None

@@ -302,7 +302,7 @@ def test_numeros_trocados_no_tqs_o_id_fica_com_a_peca_do_lugar():
 
 
 def test_comando_atualizar_o_original_com_ctrl_z(qtbot, tmp_path, monkeypatch):
-    """Enviar ao TQS → o TQS muda VC1 para 20/60 e o volta.json traz pilares em C40 → «Atualizar o original» aplica
+    """Enviar ao TQS → o TQS muda VC1 para 20/60 e o volta.json traz pilares em C40 → «Atualizar edifício» aplica
     os dois; Ctrl+Z desfaz o dos elementos (os critérios ficam com os Dados do edifício)."""
     import json
     from pathlib import Path

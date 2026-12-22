@@ -98,6 +98,8 @@ def _por_face(proj, ed):
     """D-1070: o P5 no meio da laje, sem viga, vai por padrão ao nó no centroide (test_grelha_pilar_na_laje); estes
     testes medem o G11 por face (D-186), que fica com o critério desligado e vale no pilar com viga."""
     proj.criterios.append(Criterio("grelha_pilar_sem_viga_no_centroide", 0.0, "edifício", ed.id))
+    # D-1931: idem para a linha que atravessa o pilar (com ou sem viga); estes testes medem o G11 por face (D-186)
+    proj.criterios.append(Criterio("grelha_linha_atravessa_pilar_no_centroide", 0.0, "edifício", ed.id))
 
 
 def test_g11_linha_que_atravessa_o_pilar_curto_tem_um_apoio_so():

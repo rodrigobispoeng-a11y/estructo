@@ -155,11 +155,11 @@ def test_pilar_nascendo_longe_do_cruzamento_fica_no_centroide():
 
 
 # --- D-1434: linhas de laje a 8 mm de uma estação --------------------------------------------------------------------
-def _caso_8_mm():
+def _caso_8_mm(espacamento=0.3527):
     """O caso da D-1224 com a malha da maciça a 0,3527 m: a linha y = 3 × 0,3527 = 1,0581 chega à V4 a 8,1 mm da
     vigota da treliçada em y = 1,05 (a meio intereixo do bordo: 0,21 + 2 × 0,42)."""
     proj, ed = _edificio("Oito milímetros", pavimentos=("Fundação", "Cobertura"))
-    proj.criterios.append(Criterio("grelha_espacamento_macica", 0.3527, "edifício", ed.id))
+    proj.criterios.append(Criterio("grelha_espacamento_macica", espacamento, "edifício", ed.id))
     fund, cob = ed.pavimentos
     for i, (x, y) in enumerate(((0.0, 0.0), (3.0, 0.0), (6.0, 0.0), (6.0, 2.4), (3.0, 2.4), (0.0, 2.4)), start=1):
         _pilar(ed, f"P{i}", x, y, fund, fund)
@@ -176,7 +176,10 @@ def _caso_8_mm():
 
 
 def test_linhas_a_8_mm_na_mesma_viga_usam_o_mesmo_no():
+    """Com a distância de 1 cm da D-1434 (critério `grelha_distancia_estacoes_viga`; o padrão passou a 4 mm, como o
+    TQS V26, na D-2350)."""
     proj, ed, cob = _caso_8_mm()
+    proj.criterios.append(Criterio("grelha_distancia_estacoes_viga", 0.010, "edifício", ed.id))
     s = _gerar(proj, ed, cob)
     v4 = next(v for v in cob.vigas if v.nome == "V4")
     ys = sorted({round(s.no(n).y, 6) for b in s.barras_de(v4.id) for n in (b.no_i, b.no_j)})

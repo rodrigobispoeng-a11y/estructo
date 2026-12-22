@@ -37,30 +37,103 @@ class LeiElastica2D:
 class LeiSecao2D:
     """Curvaturas (φx, φy) da seção armada em N = n para (Mx, My), pelo equilíbrio do plano de deformação."""
 
-    def __init__(self, secao, n: float, gama_f3: float = 1.1, fluencia_ef: float = 0.0):
+    def __init__(self, secao, n: float, gama_f3: float = 1.1, fluencia_ef: float = 0.0, *, pico_1_10_fcd: bool = False):
         from estructo.concreto.secao.materiais import DIAGRAMA_SEGUNDA_ORDEM
 
+        # D-2021: `pico_1_10_fcd` = pico do diagrama da 2ª ordem em 1,10·ηc·fcd (Figura 15.1) em vez do da D-223
         self.seg = replace(secao, concreto=replace(secao.concreto, diagrama=DIAGRAMA_SEGUNDA_ORDEM,
-                                                   fluencia=fluencia_ef))
+                                                   fluencia=fluencia_ef, pico_1_10_fcd=pico_1_10_fcd))
         self.n = n
         self.gama_f3 = gama_f3
         from estructo.concreto.secao.equilibrio import _rigidez_inicial
         self._k_reg = 1e-9 * _rigidez_inicial(self.seg)
+        self._escala = None
+        self._feitos: dict = {}
 
     def curvatura(self, mx: float, my: float, inicial=None):
+        """PG.37 (11/12/2026): a mesma conta com os mesmos argumentos sai da memória da lei (os nós das pontas da barra
+        repetem o mesmo ponto em cada iteração e em cada tentativa da busca linear; na carga nula todos os nós são o
+        mesmo ponto). A chave leva o sinal dos zeros. A memória vive com a lei (uma barra)."""
+        cs = math.copysign
+        chave = (mx, cs(1.0, mx), my, cs(1.0, my)) + (
+            () if inicial is None else (inicial.e0, cs(1.0, inicial.e0), inicial.phi_x, cs(1.0, inicial.phi_x),
+                                        inicial.phi_y, cs(1.0, inicial.phi_y)))
+        if chave in self._feitos:
+            return self._feitos[chave]
+        r = self._feitos[chave] = self._curvatura(mx, my, inicial)
+        return r
+
+    def __getstate__(self):                               # a lei do núcleo não vai para outro processo
+        d = self.__dict__.copy()
+        d.pop("_nucleo", None)
+        return d
+
+    def _lei_nucleo(self):
+        """PG.47: a lei no núcleo compilado (`estructo_nucleo.LeiNucleo`), ou None (fica a conta em Python)."""
+        rn = self.__dict__.get("_nucleo", ...)
+        if rn is ...:
+            rn = None
+            from estructo.geometria import nucleo
+            lacos = nucleo.lacos_lei()
+            if lacos is not None:
+                from estructo.concreto.secao.elu import EPS_SU
+                from estructo.concreto.secao.equilibrio import _escala
+                from estructo.concreto.secao.integracao import _geometria, _secao_nucleo
+                from estructo.concreto.secao.momento_curvatura import _vertices
+                rs = _secao_nucleo(self.seg, _geometria(self.seg))
+                if rs is not None:
+                    if self._escala is None:
+                        self._escala = _escala(self.seg)
+                    fn, fm = self._escala
+                    w = np.array([1.0 / fn, 1.0 / fm, 1.0 / fm])
+                    c = self.seg.concreto
+                    rn = nucleo.modulo().LeiNucleo(
+                        rs, float(self.n), float(self.gama_f3), w.tolist(), self._k_reg.ravel().tolist(),
+                        _vertices(self.seg), ([float(b.x) for b in self.seg.barras], [float(b.y) for b in self.seg.barras]),
+                        (float(c.eps_cu), float(c.eps_c2), float(EPS_SU)), *lacos)
+                    # G1c: o resíduo e a tangente no plano de partida do `equilibrio` sem plano inicial (1e-4, 0, 0),
+                    # como o `_newton` os calcula (núcleo, ou a referência em Python no plano uniforme)
+                    from estructo.concreto.secao.integracao import (
+                        PlanoDeformacao,
+                        esforcos,
+                    )
+                    r0 = rs.esforcos(1e-4, 0.0, 0.0)
+                    if r0 is None:
+                        e = esforcos(self.seg, PlanoDeformacao(1e-4, 0.0, 0.0))
+                        r0 = (e.n, e.mx, e.my, np.asarray(e.tangente).ravel().tolist())
+                    rn.definir_partida([float(v) for v in r0[:3]], [float(v) for v in r0[3]])
+            self.__dict__["_nucleo"] = rn
+        return rn
+
+    def _curvatura(self, mx: float, my: float, inicial):
         from estructo.concreto.secao.equilibrio import _escala, _newton, equilibrio
         from estructo.concreto.secao.integracao import PlanoDeformacao, esforcos
         from estructo.concreto.secao.momento_curvatura import _excesso
 
         g = self.gama_f3
+        if inicial is not None:
+            # PG.47 (12/12/2026): com o núcleo, a curvatura inteira sai dele (Newton, limites, inversa e autovalores
+            # pelas mesmas rotinas do numpy); código 0 = caso que ele não cobre, segue a conta abaixo.
+            rn = self._lei_nucleo()
+            if rn is not None:
+                cod, x, f = rn.curvatura(mx, my, [inicial.e0, inicial.phi_x, inicial.phi_y])
+                if cod == 1:
+                    return None
+                if cod == 2:
+                    plano = PlanoDeformacao(*np.array(x))
+                    return np.array([plano.phi_x, plano.phi_y]), np.array(f).reshape(2, 2), plano
         alvo = np.array([self.n / g, mx / g, my / g])
+        k = None
         if inicial is not None:
             # partida no plano vizinho já em equilíbrio: só Newton (rápido). Se não converge daí, o ponto é tratado
             # como sem equilíbrio (a busca linear reduz o passo; perto da ruína isso vira recusa, a favor da
             # segurança) — evita a continuação e a região de confiança do `equilibrio` a cada tentativa.
-            fn, fm = _escala(self.seg)
-            x, ok, _, _ = _newton(self.seg, alvo, np.array([inicial.e0, inicial.phi_x, inicial.phi_y]),
-                                  np.array([1.0 / fn, 1.0 / fm, 1.0 / fm]), self._k_reg, 1e-11, 40)
+            if self._escala is None:                       # PG.37: a escala da seção uma vez por lei (o mesmo valor)
+                self._escala = _escala(self.seg)
+            fn, fm = self._escala
+            # PG.37: a tangente no plano final vem do próprio Newton (a mesma `esforcos` no mesmo plano)
+            x, ok, _, _, k = _newton(self.seg, alvo, np.array([inicial.e0, inicial.phi_x, inicial.phi_y]),
+                                     np.array([1.0 / fn, 1.0 / fm, 1.0 / fm]), self._k_reg, 1e-11, 40, tangente=True)
             if not ok:
                 return None
             plano = PlanoDeformacao(*x)
@@ -71,7 +144,8 @@ class LeiSecao2D:
             plano = r.plano
         if _excesso(self.seg, plano) > 1e-9:
             return None
-        k = esforcos(self.seg, plano).tangente
+        if k is None:
+            k = esforcos(self.seg, plano).tangente
         try:
             flex = np.linalg.inv(k)[1:, 1:] / g
         except np.linalg.LinAlgError:
@@ -122,14 +196,34 @@ class _BarraObliqua:
         mx = f * self.m1x + f * self.n * (v + self.v0)
         my = f * self.m1y + f * self.n * (w + self.w0)
         nn = len(self.x)
-        fx, fy = np.empty(nn), np.empty(nn)
-        flex = np.empty((nn, 2, 2))
-        planos = list(self.planos)
-        for i in range(nn):
-            r = self.lei.curvatura(float(mx[i]), float(my[i]), inicial=planos[i])
-            if r is None:
+        planos = self.planos
+        feito = False
+        if isinstance(planos, np.ndarray):
+            # PG.48 (12/12/2026): todos os nós de uma vez no núcleo (a mesma `lei.curvatura` com a memória da lei);
+            # os planos ficam numa matriz (nn, 3). Código 0 = um nó fora da cobertura: o laço abaixo refaz tudo.
+            cod, _, fx_, fy_, fl, pl = self.lei._lei_nucleo().curvaturas(mx.tolist(), my.tolist(), planos.ravel().tolist())
+            if cod == 1:
                 return None
-            (fx[i], fy[i]), flex[i], planos[i] = r
+            if cod == 2:
+                fx, fy = np.array(fx_), np.array(fy_)
+                flex = np.array(fl).reshape(nn, 2, 2)
+                planos = np.array(pl).reshape(nn, 3)
+                feito = True
+            else:
+                from estructo.concreto.secao.integracao import PlanoDeformacao
+                planos = [PlanoDeformacao(*p) for p in planos]
+        if not feito:
+            fx, fy = np.empty(nn), np.empty(nn)
+            flex = np.empty((nn, 2, 2))
+            planos = list(planos)
+            for i in range(nn):
+                r = self.lei.curvatura(float(mx[i]), float(my[i]), inicial=planos[i])
+                if r is None:
+                    return None
+                (fx[i], fy[i]), flex[i], planos[i] = r
+            nucleo = getattr(self.lei, "_lei_nucleo", None)
+            if nucleo is not None and nucleo() is not None:
+                planos = np.array([[p.e0, p.phi_x, p.phi_y] for p in planos])
         res = self.a @ z + np.concatenate([self.b @ fx, self.b @ fy])
         # ∂φ/∂z: φ_i depende de (Mx_i, My_i), e Mx_i = ... + f·N·v_i (só nós internos)
         fn = f * self.n
@@ -183,6 +277,48 @@ class _BarraObliqua:
         return ResultadoObliquo(self.x, v, w, mx, my, fx, fy, i, (float(mx[i]), float(my[i])))
 
 
+def _curvatura_py(lei, mx, my, ini):
+    """`lei.curvatura` para o núcleo (nó que ele não cobre): None ou (ε0, φx, φy, flexibilidade 2×2 por linhas)."""
+    from estructo.concreto.secao.integracao import PlanoDeformacao
+    r = lei.curvatura(mx, my, inicial=None if ini is None else PlanoDeformacao(*ini))
+    if r is None:
+        return None
+    _, f, p = r
+    return (float(p.e0), float(p.phi_x), float(p.phi_y), float(f[0, 0]), float(f[0, 1]), float(f[1, 0]),
+            float(f[1, 1]))
+
+
+def _barra_no_nucleo(barra, passos, tol, max_iter):
+    """G1c (12/12/2026): a continuação, o Newton e o estado da barra inteiros no núcleo (`BarraNucleo`), com os laços
+    do numpy (matmul, solve, det, ddot) e a lei do núcleo; o mesmo resultado, bit a bit. None = fica no Python
+    (lei sem núcleo, ou um caso que o núcleo devolve para a referência)."""
+    nucleo_lei = getattr(barra.lei, "_lei_nucleo", None)
+    rn = nucleo_lei() if nucleo_lei is not None else None
+    if rn is None or not isinstance(barra.planos, list) or any(p is not None for p in barra.planos):
+        return None
+    from estructo.geometria import nucleo
+    lacos = nucleo.lacos_barra()
+    if lacos is None:
+        return None
+    lei = barra.lei
+    bn = nucleo.modulo().BarraNucleo(
+        rn, lambda mx, my, ini: _curvatura_py(lei, mx, my, ini), float(barra.n), barra.m1x.tolist(),
+        barra.m1y.tolist(), barra.v0.tolist(), barra.w0.tolist(), barra.a.ravel().tolist(), barra.b.ravel().tolist(),
+        lacos)
+    cod, f, v, w, mx, my, fx, fy = bn.analisar(int(passos), float(tol), int(max_iter))
+    if cod == 0:
+        return None
+    if cod == 3:
+        raise ForaDoDominio("a lei M-1/r não vale em M = 0")
+    if cod == 4:
+        raise ValueError("tangente singular na carga nula")
+    if cod == 1:
+        raise ForaDoDominio(f"sem equilíbrio estável antes da carga dada (último fator estável do caminho "
+                            f"{f:.3f}; inclui falta de convergência com o passo mínimo)")
+    mx, my = np.array(mx), np.array(my)
+    return barra.resultado(((np.array(v), np.array(w), mx, my, np.array(fx), np.array(fy), None), None, None))
+
+
 def analisar_barra_obliqua(lei, *, n: float, comprimento: float, mx_base: float, mx_topo: float, my_base: float,
                            my_topo: float, imperfeicao_v: float = 0.0, imperfeicao_w: float = 0.0,
                            n_elementos: int = 32, passos: int = 10, tol: float = 1e-10, max_iter: int = 60
@@ -197,6 +333,9 @@ def analisar_barra_obliqua(lei, *, n: float, comprimento: float, mx_base: float,
         raise ValueError("a lei M-1/r da seção foi montada para outro N")
     barra = _BarraObliqua(lei, n, comprimento, (mx_base, mx_topo), (my_base, my_topo),
                           (imperfeicao_v, imperfeicao_w), n_elementos)
+    r = _barra_no_nucleo(barra, passos, tol, max_iter)
+    if r is not None:
+        return r
     sinal0 = barra.sinal_inicial()
     z = np.zeros(2 * barra.ni)
     e_ok = None

@@ -25,7 +25,11 @@ O que entra (hipóteses DUVIDAS D-30, até o Eng. Rodrigo confirmar):
 from __future__ import annotations
 
 import functools
+import operator
+import copy
 import math
+
+import numpy as np
 from dataclasses import dataclass, replace
 from typing import Iterable, Sequence
 
@@ -65,6 +69,9 @@ class Figura:
     apoios: tuple[tuple[str, Ponto, float], ...] = ()   # viga: ("pilar" ou "viga", ponto no eixo, ângulo em graus
     #                                                     do eixo da viga que recebe; 0 no pilar)
     marcas_apoio: tuple[tuple[str, Ponto], ...] = ()    # viga (J.15b): ("livre" ou "indefinido", ponto) só desenho
+    # AT.1 (D-2290): viga, articulações em trecho («Articular um trecho» do TQS): (ponto do símbolo, ângulo do trecho em
+    # graus, texto dos fatores) na ponta do trecho, ao lado do apoio
+    articulacoes: tuple[tuple[Ponto, float, str], ...] = ()
     desnivel: float | None = None           # m, topo em relação ao nível da planta: positivo para cima (−dfs, −rebaixo)
     nivel: float | None = None              # laje: nível do topo em relação ao +0,00 (m), cota da planta − rebaixo
     marcas_nivel: tuple[Ponto, ...] | None = None   # laje: onde ficam as marcas de nível (m); None = abaixo do título
@@ -97,6 +104,10 @@ class Figura:
     # («14/35» sobre o trecho, sem o nome): (posição, ângulo em graus, âncora, texto), como o título
     # D-411/D-798: (posição, ângulo, âncora, «b/h», desnível do trecho ou None, sob a face de baixo) por trecho
     dimensoes_trecho: tuple[tuple[Ponto, float, str, str, float | None, bool], ...] = ()
+    # 13/12/2026 (Eng. Rodrigo, estilo de plotagem): laje de rampa (entre vigas inclinadas): a metade do lado da planta
+    # hachurada em laranja e a linha de interrupção à meia altura (polilinha com o zigue-zague no meio)
+    rampa: tuple[Ponto, ...] = ()
+    interrupcao: tuple[Ponto, ...] = ()
 
     @property
     def rotulo(self) -> str:
@@ -236,53 +247,76 @@ def _contorno_do_pilar_na_planta(p, lance, topo: bool):
     return tuple((x + dx, y + dy) for x, y in _contorno_vertical(p, lance))
 
 
+# MS.5b (12/12/2026, modelador sem travar): a figura de cada pilar numa planta só lê o próprio pilar e os campos simples
+# das plantas (cotas, pés-direitos e repetições fazem as ocorrências e os lances, `Edificio.instancias`); fica guardada
+# por esses valores (`assinaturas`) e mover um pilar refaz só a figura dele, em cada planta por onde ele passa (a
+# validação das RPUs e a planta pediam as 143 figuras do OBRA-7 a cada comando). Lugar: (planta, pilar).
+_MEMO_FIGURA_PILAR = None
+
+
 def _figuras_pilares(edificio, pavimento) -> list[Figura]:
-    from estructo.modelo import pavimento_tipo as pt
+    global _MEMO_FIGURA_PILAR
+    from estructo.modelo.assinaturas import MemoPeloValor, assinatura, escalares_das_plantas
+    if _MEMO_FIGURA_PILAR is None:
+        _MEMO_FIGURA_PILAR = MemoPeloValor()
+    memo = _MEMO_FIGURA_PILAR
+    plantas = escalares_das_plantas(edificio)
     saida = []
     for pilar in edificio.pilares:
-        sit = situacao_do_pilar(edificio, pilar, pavimento.id)
-        if sit is None:
-            continue
-        situacao, planta, indice = sit
-        p = pt.ler(pilar, planta.id, indice)
-        lance = p.lance(planta.id)
-        if lance is None:
-            continue
-        # D-576/D-590: o lance mostrado chega à planta (corte no topo dele); no que nasce, o que sobe (corte na base)
-        topo = situacao != "nasce"
-        base = _anti_horario(_contorno_do_pilar_na_planta(p, lance, topo))
-        ix, iy = (p.x + lance.dx_topo, p.y + lance.dy_topo) if topo else (p.x + lance.dx, p.y + lance.dy)
-        dimensao = _dimensao_pilar(pilar, lance)
-        abaixo, superior = (), ""
-        if situacao == "passa":           # variação de seção: a do lance que chega e a do que sobe "(sup)"
-            de_cima = _lance_que_sobe(edificio, pilar, pavimento.id)
-            if de_cima is not None:
-                pc, lc_ = de_cima
-                outra = _anti_horario(contorno_do_pilar(pc, lc_))           # a base do de cima, no nível da planta
-                if any(math.dist(a, b) > pg.TOL for a, b in zip(sorted(outra), sorted(base))):
-                    # o de cima hachurado por cima, o que chega (o da planta) cinza embaixo
-                    abaixo, base, p = base, outra, pc
-                    superior = f"{_dimensao_pilar(pc, lc_)} (sup)"
-        pontos = base + abaixo
-        posicao = (max(q[0] for q in pontos), min(q[1] for q in pontos))       # baixo à direita
-        if situacao == "nasce" and getattr(p, "inclinado", False) and getattr(p, "estiramento", None):
-            # D-576: o inclinado nasce sobre outro pilar (seções sobrepostas): o título vai ao lado, no alto à direita,
-            # para não cair sobre o título do pilar de baixo
-            posicao = (max(q[0] for q in pontos), max(q[1] for q in pontos))
-        desl = pilar.deslocamento_titulo
-        campo = "deslocamento_titulo"
-        if situacao == "nasce" and pilar.deslocamento_titulo_nascimento is not None:   # 21/11/2026 23h37
-            desl, campo = pilar.deslocamento_titulo_nascimento, "deslocamento_titulo_nascimento"
-        if desl is not None:                       # título movido pelo grip (PLA-37)
-            posicao = (posicao[0] + desl[0], posicao[1] + desl[1])
-        saida.append(Figura(pilar.id, "Pilar", pilar.nome, (base,), situacao=situacao, eixo=((ix, iy),),
-                            titulo=titulo_do_pilar_na_planta(pilar), dimensao=dimensao, contorno_abaixo=abaixo, dimensao_superior=superior,
-                            # alinhado ao rótulo da fundação (23h37): sem linha de chamada
-                            posicao_rotulo=posicao, titulo_movido=desl is not None and campo == "deslocamento_titulo",
-                            campo_titulo=campo, deslocamento_titulo=_vetor_ou_none(desl),
-                            deslocamento_dimensao=_vetor_ou_none(pilar.deslocamento_dimensao),
-                            ponto_fixo=(ix, iy) if p.insercao != "Centro" else None))
+        lugar, chave = (pavimento.id, pilar.id), (assinatura(pilar), plantas)
+        achou, figura = memo.achar(lugar, chave)
+        if not achou:
+            figura = _figura_do_pilar(edificio, pavimento, pilar)
+            memo.guardar(lugar, chave, figura)
+        if figura is not None:
+            saida.append(figura)
     return saida
+
+
+def _figura_do_pilar(edificio, pavimento, pilar) -> Figura | None:
+    from estructo.modelo import pavimento_tipo as pt
+    sit = situacao_do_pilar(edificio, pilar, pavimento.id)
+    if sit is None:
+        return None
+    situacao, planta, indice = sit
+    p = pt.ler(pilar, planta.id, indice)
+    lance = p.lance(planta.id)
+    if lance is None:
+        return None
+    # D-576/D-590: o lance mostrado chega à planta (corte no topo dele); no que nasce, o que sobe (corte na base)
+    topo = situacao != "nasce"
+    base = _anti_horario(_contorno_do_pilar_na_planta(p, lance, topo))
+    ix, iy = (p.x + lance.dx_topo, p.y + lance.dy_topo) if topo else (p.x + lance.dx, p.y + lance.dy)
+    dimensao = _dimensao_pilar(pilar, lance)
+    abaixo, superior = (), ""
+    if situacao == "passa":           # variação de seção: a do lance que chega e a do que sobe "(sup)"
+        de_cima = _lance_que_sobe(edificio, pilar, pavimento.id)
+        if de_cima is not None:
+            pc, lc_ = de_cima
+            outra = _anti_horario(contorno_do_pilar(pc, lc_))           # a base do de cima, no nível da planta
+            if any(math.dist(a, b) > pg.TOL for a, b in zip(sorted(outra), sorted(base))):
+                # o de cima hachurado por cima, o que chega (o da planta) cinza embaixo
+                abaixo, base, p = base, outra, pc
+                superior = f"{_dimensao_pilar(pc, lc_)} (sup)"
+    pontos = base + abaixo
+    posicao = (max(q[0] for q in pontos), min(q[1] for q in pontos))       # baixo à direita
+    if situacao == "nasce" and getattr(p, "inclinado", False) and getattr(p, "estiramento", None):
+        # D-576: o inclinado nasce sobre outro pilar (seções sobrepostas): o título vai ao lado, no alto à direita,
+        # para não cair sobre o título do pilar de baixo
+        posicao = (max(q[0] for q in pontos), max(q[1] for q in pontos))
+    desl = pilar.deslocamento_titulo
+    campo = "deslocamento_titulo"
+    if situacao == "nasce" and pilar.deslocamento_titulo_nascimento is not None:   # 21/11/2026 23h37
+        desl, campo = pilar.deslocamento_titulo_nascimento, "deslocamento_titulo_nascimento"
+    if desl is not None:                       # título movido pelo grip (PLA-37)
+        posicao = (posicao[0] + desl[0], posicao[1] + desl[1])
+    return Figura(pilar.id, "Pilar", pilar.nome, (base,), situacao=situacao, eixo=((ix, iy),),
+                    titulo=titulo_do_pilar_na_planta(pilar), dimensao=dimensao, contorno_abaixo=abaixo, dimensao_superior=superior,
+                    # alinhado ao rótulo da fundação (23h37): sem linha de chamada
+                    posicao_rotulo=posicao, titulo_movido=desl is not None and campo == "deslocamento_titulo",
+                    campo_titulo=campo, deslocamento_titulo=_vetor_ou_none(desl),
+                    deslocamento_dimensao=_vetor_ou_none(pilar.deslocamento_dimensao),
+                    ponto_fixo=(ix, iy) if p.insercao != "Centro" else None)
 
 
 def _rebaixo_total(pavimento, r) -> float:
@@ -298,29 +332,39 @@ def _vetor_ou_none(d) -> Ponto | None:
     return None if d is None else (float(d[0]), float(d[1]))
 
 
-def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = ()) -> list[Figura]:
+def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = (), alvos=None) -> list[Figura]:
     from estructo.modelo import pavimento_tipo as pt
     saida = []
     alturas: dict[str, tuple[float, float]] = {}
     apoios: dict[str, set[str]] = {}
     faixas_de = {}                     # as faixas de cada viga: a ponta da viga apoiada sai na face da que recebe
     trechos_de: dict[str, list] = {}    # T.10f: (a, b, largura, excentricidade, alinhamento) dos trechos válidos
+    faixas_pl: dict[str, list] = {}
     for viga in pavimento.vigas:
         v = pt.ler(viga, pavimento.id, 1)
         pts = tuple((float(x), float(y)) for x, y in v.pontos)
         segs = [(a, b) for a, b in zip(pts, pts[1:]) if math.hypot(b[0] - a[0], b[1] - a[1]) > pg.TOL]
         if segs:
-            fx = faixas_da_polilinha(pts, v.b, v.alinhamento, v.excentricidade)
+            fx = _faixas_guardadas(pts, v.b, v.alinhamento, v.excentricidade)
+            faixas_pl[viga.id] = fx                       # MS.5c: as mesmas do segundo laço (mesma leitura)
             faixas_de[viga.id] = [(f, ((b[0] - a[0]) / math.hypot(b[0] - a[0], b[1] - a[1]),
                                        (b[1] - a[1]) / math.hypot(b[0] - a[0], b[1] - a[1])))
                                   for f, (a, b) in zip(fx, segs)]
+    caixas_de = {vid: [_caixa_com_folga(f) for f, _d in fx] for vid, fx in faixas_de.items()}   # MS.5c
+    # IU.F125: a caixa de todas as faixas de cada viga; a ponta fora dela fica fora da de cada faixa (sem o laço)
+    caixa_toda = {vid: (min(c[0] for c in cs), min(c[1] for c in cs), max(c[2] for c in cs), max(c[3] for c in cs))
+                  for vid, cs in caixas_de.items() if cs}
+    caixas_pilares = [(c, _caixa_com_folga(c)) for c in pilares]
+    ids_repetidos = len(faixas_pl) != sum(1 for vg in pavimento.vigas if vg.id in faixas_pl)
     for viga in pavimento.vigas:
         v = pt.ler(viga, pavimento.id, 1)
         pontos = tuple((float(x), float(y)) for x, y in v.pontos)
         trechos = [(a, b) for a, b in zip(pontos, pontos[1:]) if math.hypot(b[0] - a[0], b[1] - a[1]) > pg.TOL]
         if not trechos:
             continue
-        faixas = faixas_da_polilinha(pontos, v.b, v.alinhamento, v.excentricidade)   # 10/11/2026: esquadria
+        faixas = faixas_pl.get(viga.id)
+        if faixas is None or ids_repetidos:
+            faixas = faixas_da_polilinha(pontos, v.b, v.alinhamento, v.excentricidade)   # 10/11/2026: esquadria
         # T.1b (D-411): trecho com seção própria desenhado com a largura dele e com a seção escrita sobre ele
         # D-798: o trecho com desnível do topo próprio leva o desnível dele no círculo depois da seção (5º elemento,
         # m, positivo para cima como `Figura.desnivel`; None sem círculo)
@@ -363,10 +407,13 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
         s0, s1 = (pontos[0], pontos[1]) if k_tit == 0 else (pontos[-1], pontos[-2])
         n0 = math.hypot(s1[0] - s0[0], s1[1] - s0[1]) or 1.0
         w0 = ((s1[0] - s0[0]) / n0, (s1[1] - s0[1]) / n0)
-        transversais = [f for vid, fx in faixas_de.items() if vid != viga.id for f, d in fx
-                        if abs(d[0] * w0[1] - d[1] * w0[0]) > math.sin(math.radians(20.0))]
+        # MS.5c: só os apoios cuja caixa pega a ponta do título entram (`recuo_ate_a_face` pula os outros, FORA)
+        transversais = [f for vid, fx in faixas_de.items() if vid != viga.id and vid in caixa_toda
+                        and _na_caixa(s0, caixa_toda[vid]) for (f, d), cx in zip(fx, caixas_de[vid])
+                        if _na_caixa(s0, cx) and abs(d[0] * w0[1] - d[1] * w0[0]) > math.sin(math.radians(20.0))]
         posicao, angulo, ancora = rotulo_da_viga(pontos, faixas[0] if k_tit == 0 else faixas[-1], inv,
-                                                 [*pilares, *transversais])
+                                                 [*(c for c, cx in caixas_pilares if _na_caixa(s0, cx)),
+                                                  *transversais])
         if v.deslocamento_titulo is not None:          # título movido pelo usuário (grip): fica onde ele pôs
             posicao = (posicao[0] + v.deslocamento_titulo[0], posicao[1] + v.deslocamento_titulo[1])
         dimensao = f"{_cm(v.b)}/{_cm(v.h)}"
@@ -390,7 +437,8 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
                             deslocamento_titulo=_vetor_ou_none(v.deslocamento_titulo),
                             deslocamento_dimensao=_vetor_ou_none(v.deslocamento_dimensao),
                             eixo_centroide=eixo_no_centroide(pontos, v.b, v.alinhamento, v.excentricidade),
-                            dimensoes_trecho=tuple(dims_trecho), protendida=viga_protendida(v)))
+                            dimensoes_trecho=tuple(dims_trecho), protendida=viga_protendida(v),
+                            articulacoes=simbolos_de_articulacao(v.articulacoes, pontos, pilares) if v.articulacoes else ()))
     contornos = acabamento_dos_encontros([(f.elemento_id, f.eixo, f.contornos, alturas[f.elemento_id]) for f in saida],
                                          pilares, apoios)
     saida = [replace(f, contornos=contornos.get(f.elemento_id, f.contornos)) for f in saida]
@@ -398,22 +446,93 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
         return saida
     fundos = {ident: (_fundo_no_ponto(alt, trechos_de[ident]) if ident in trechos_de else _faixa_de_altura(alt)[0])
               for ident, alt in alturas.items()}
-    arestas = arestas_visiveis({f.elemento_id: f.contornos for f in saida}, fundos,
-                               protegidas=_pontas_nos_pilares(saida, pilares))
-    degraus = _degraus_internos(trechos_de, alturas, {f.elemento_id: f.contornos for f in saida}, fundos)
+    contornos_de = {f.elemento_id: f.contornos for f in saida}
+    if alvos is None:
+        arestas = arestas_visiveis(contornos_de, fundos, protegidas=_pontas_nos_pilares(saida, pilares))
+        degraus = _degraus_internos(trechos_de, alturas, contornos_de, fundos)
+    else:
+        # IU.F125 (16/12/2026, mover viga): as faces vistas e os degraus de cada viga são contas dela (lidas das
+        # outras), separadas: com `alvos` só saem os dos alvos e, sob demanda, os das vizinhas cuja oculta é preciso
+        # conferir (abaixo). Antes, os de toda a roda (a volta de vizinhas, ~3× os alvos)
+        figura_de = {f.elemento_id: f for f in saida}
+        arestas = {}
+
+        preparo: dict = {}        # os lados, as caixas e as seções dos pilares, uma vez para todas as chamadas daqui
+        arestas.update(arestas_visiveis(contornos_de, fundos, so=alvos, preparo=preparo, protegidas=_pontas_nos_pilares(
+            [f for f in saida if f.elemento_id in alvos], pilares, preparo=preparo)))
+        degraus = _degraus_internos({i: t for i, t in trechos_de.items() if i in alvos}, alturas, contornos_de, fundos)
     lajes = _fundos_das_lajes(pavimento)
-    partes = {f.elemento_id: _faces_rentes_a_laje(arestas[f.elemento_id], f.contornos, fundos[f.elemento_id], lajes)
-              for f in saida}
+    caixas_lajes = [_caixa_com_folga(item[0]) for item in lajes]
+    partes: dict = {}
+
+    def partes_de(ident):
+        achado = partes.get(ident)
+        if achado is None:
+            achado = partes[ident] = _faces_rentes_a_laje(arestas[ident], contornos_de[ident], fundos[ident], lajes,
+                                                          caixas=caixas_lajes)
+        return achado
+    # IU.F100 (15/12/2026): com `alvos` (M3, só essas figuras saem), as faces vistas e ocultas das vizinhas só são
+    # calculadas quando uma oculta de um alvo pode cair sobre elas (caixas que se tocam): a figura de uma vizinha sai
+    # daqui sem as arestas, e quem a lê (apoios e marcas das refeitas) não lê as arestas
+    caixas_contornos = ({ident: _caixa_dos_pontos(cs) for ident, cs in contornos_de.items()}
+                        if alvos is not None else None)
+
+    def vistas_perto(o, cx):
+        """IU.F125: as faces vistas de `o` que chegam à caixa `cx` (folga 1e-2). Cada lado do contorno é conferido
+        sozinho (faces vistas e faces rentes à laje): só os lados que chegam a `cx` são calculados (os pedaços vistos
+        ficam sobre o lado)."""
+        if o in arestas:
+            segs = [seg for seg in arestas[o] if _caixas_cruzam(cx, _caixa_do_lado(seg), 1e-2)]
+        else:
+            segs = [seg for seg in arestas_visiveis(contornos_de, fundos, so={o}, perto=cx, preparo=preparo,
+                                                    protegidas=_pontas_nos_pilares([figura_de[o]], pilares,
+                                                                                   preparo=preparo)).get(o, ())
+                    if _caixas_cruzam(cx, _caixa_do_lado(seg), 1e-2)]
+        return _faces_rentes_a_laje(segs, contornos_de[o], fundos[o], lajes, caixas=caixas_lajes)[0] if segs else ()
+    if alvos is None:
+        for f in saida:
+            partes_de(f.elemento_id)
     saida_final = []
     for f in saida:
-        vistas, ocultas = partes[f.elemento_id]
+        if alvos is not None and f.elemento_id not in alvos:
+            saida_final.append(f)
+            continue
+        vistas, ocultas = partes_de(f.elemento_id)
         if ocultas:
             # T.10f (OBRA-2 V118 × VPROT102): o trecho da face tracejada sobre a face vista de outra viga fica só a
             # cheia (o TQS não desenha o tracejado por cima)
-            outras = [seg for o, (v, _o) in partes.items() if o != f.elemento_id for seg in v]
+            if alvos is None:
+                outras = [seg for o, (v, _o) in partes.items() if o != f.elemento_id for seg in v]
+            else:           # a vista de outra que cobre a oculta tem a caixa a menos de 5e-4 da dela (`_fora_das_linhas`)
+                cx = _caixa_dos_pontos([[q for seg in ocultas for q in seg]])
+                # IU.F125: a vista que cobre a oculta fica a menos de 5e-4 dela: a caixa dela (e a do lado do contorno em
+                # que ela está) chega a `cx`. Só as vizinhas cujo contorno chega a `cx`, e delas só esses lados, são
+                # conferidas (antes, as faces de todas as vizinhas inteiras); a ordem das linhas não muda o recorte
+                outras = [seg for o in contornos_de if o != f.elemento_id and caixas_contornos[o] is not None
+                          and _caixas_cruzam(cx, caixas_contornos[o], 1e-2) for seg in vistas_perto(o, cx)]
             ocultas = tuple(q for seg in ocultas for q in _fora_das_linhas(seg, outras))
         saida_final.append(replace(f, arestas=vistas + degraus.get(f.elemento_id, ()), arestas_ocultas=ocultas))
     return saida_final
+
+
+_FAIXAS_GUARDADAS: dict = {}
+
+
+def _faixas_guardadas(pontos, largura, alinhamento, excentricidade):
+    """IU.F125 (16/12/2026, mover viga): `faixas_da_polilinha` guardada pelo valor (só depende dos argumentos; tuplas,
+    ninguém muda no lugar). A conta das vigas refaz as faixas de toda a roda a cada comando; só as da viga mexida mudam."""
+    chave = (pontos, largura, alinhamento, excentricidade, type(largura), type(excentricidade))
+    achado = _FAIXAS_GUARDADAS.get(chave)
+    if achado is None:
+        if len(_FAIXAS_GUARDADAS) > 20000:
+            _FAIXAS_GUARDADAS.clear()
+        achado = _FAIXAS_GUARDADAS[chave] = faixas_da_polilinha(pontos, largura, alinhamento, excentricidade)
+    return achado
+
+
+def _caixa_do_lado(seg) -> tuple[float, float, float, float]:
+    (ax, ay), (bx, by) = seg[0], seg[1]
+    return (min(ax, bx), min(ay, by), max(ax, bx), max(ay, by))
 
 
 def _fora_das_linhas(seg, linhas, tol_colinear: float = 5e-4, tol: float = 1e-6) -> list:
@@ -450,13 +569,26 @@ def _na_borda(q: Ponto, c, tol: float) -> bool:
     return min(pg.distancia_ponto_segmento(q, c[j], c[(j + 1) % len(c)]) for j in range(len(c))) <= tol
 
 
-def _pontas_nos_pilares(figs, pilares, raio: float = 0.6, tol: float = 2e-3) -> dict[str, set]:
+def _pontas_nos_pilares(figs, pilares, raio: float = 0.6, tol: float = 2e-3, preparo: dict | None = None) -> dict[str, set]:
     """T.10f (OBRA-2 V40 no P3, OBRA-1 V110 no P25): a linha da ponta da viga apoiada num pilar (o nó da ponta dentro
     dele ou a até DISTANCIA_APOIO_PILAR da seção) fica desenhada mesmo encostada na face de outra viga de mesmo fundo;
     o TQS conserva a ponta com apoio «P» no eixo. Devolve id → arestas do contorno que são essa ponta (transversais ao
     eixo, a até `raio` do nó e não antes dele)."""
     saida: dict[str, set] = {}
-    secoes = [tuple(tuple(q) for q in c) for c in pilares if len(c) >= 3]
+    if preparo is not None and "secoes" in preparo:     # IU.F125: as seções e as caixas, uma vez por conta das vigas
+        secoes, caixas = preparo["secoes"]
+    else:
+        secoes = [tuple(tuple(q) for q in c) for c in pilares if len(c) >= 3]
+        # MS.2 (11/12/2026): a caixa de cada seção, para deixar de fora, sem a conta, as que não podem estar a menos de
+        # DISTANCIA_PONTA_PILAR (ou de `tol`) do ponto: o resultado é o mesmo (folga de 1e-9 para o arredondamento)
+        caixas = [(min(q[0] for q in c), min(q[1] for q in c), max(q[0] for q in c), max(q[1] for q in c))
+                  for c in secoes]
+        if preparo is not None:
+            preparo["secoes"] = (secoes, caixas)
+
+    def perto(q, folga):
+        return [c for c, (x0, y0, x1, y1) in zip(secoes, caixas)
+                if x0 - folga <= q[0] <= x1 + folga and y0 - folga <= q[1] <= y1 + folga]
     for f in figs:
         eixo = f.eixo or ()
         if len(eixo) < 2 or not secoes:
@@ -464,7 +596,7 @@ def _pontas_nos_pilares(figs, pilares, raio: float = 0.6, tol: float = 2e-3) -> 
         for ponta, viz in ((eixo[0], eixo[1]), (eixo[-1], eixo[-2])):
             if not any(pg.ponto_no_poligono(ponta, c) != pg.FORA
                        or min(pg.distancia_ponto_segmento(ponta, c[j], c[(j + 1) % len(c)]) for j in range(len(c)))
-                       <= DISTANCIA_PONTA_PILAR for c in secoes):
+                       <= DISTANCIA_PONTA_PILAR for c in perto(ponta, DISTANCIA_PONTA_PILAR + 1e-9)):
                 continue
             u = _unitario(viz, ponta)
             for anel in f.contornos:
@@ -478,35 +610,51 @@ def _pontas_nos_pilares(figs, pilares, raio: float = 0.6, tol: float = 2e-3) -> 
                     # a ponta além do nó, ou a ponta cortada pelo pilar (a aresta encosta nele: OBRA-2 V40, 7 cm antes
                     # do nó dentro do P3; OBRA-1 V110, nó a 7 cm do P25 e a aresta saindo do canto dele)
                     alem = all((q[0] - ponta[0]) * u[0] + (q[1] - ponta[1]) * u[1] >= -tol for q in (a, b))
-                    if alem or any(_na_borda(q, c, tol) for q in (a, b) for c in secoes):
+                    if alem or any(_na_borda(q, c, tol) for q in (a, b) for c in perto(q, tol + 1e-9)):
                         saida.setdefault(f.elemento_id, set()).add((a, b))
     return saida
 
 
 def _fundos_das_lajes(pavimento) -> list[tuple[tuple[Ponto, ...], float]]:
     """(contorno, fundo, com nervuras) de cada laje da planta, fundo em m a partir do nível da planta (como as alturas das vigas)."""
-    from estructo.modelo import pavimento_tipo as pt
-    saida = []
-    for laje in pavimento.lajes:
-        lj = pt.ler(laje, pavimento.id, 1)
-        if getattr(lj, "sem_contorno", False) or len(lj.contorno) < 3:
-            continue
-        saida.append((tuple(tuple(q) for q in lj.contorno), -_rebaixo_total(pavimento, lj) - float(lj.espessura),
-                      getattr(lj, "tipo", "Maciça") != "Maciça"))   # nervurada ou treliçada (NERV … ENCH do LDF)
-    return saida
+    return [item for item in (_leitura_da_laje(pavimento, laje) for laje in pavimento.lajes) if item is not None]
 
 
-def _faces_rentes_a_laje(arestas, contornos, fundo, lajes, tol: float = 1e-3, folga: float = 0.01):
+def _caixa_com_folga(contorno) -> tuple[float, float, float, float]:
+    """A caixa do contorno com a folga de 2·TOL de `poligonos.ponto_no_poligono` (PG.23): o ponto fora dela sai FORA lá
+    sem a conta. Sem vértices, uma caixa vazia (o ponto fica sempre fora, como lá)."""
+    if not contorno:
+        return (math.inf, math.inf, -math.inf, -math.inf)
+    folga = 2.0 * pg.TOL
+    xs = [q[0] for q in contorno]
+    ys = [q[1] for q in contorno]
+    return (min(xs) - folga, min(ys) - folga, max(xs) + folga, max(ys) + folga)
+
+
+def _na_caixa(p, cx) -> bool:
+    """O ponto não fica de fora da caixa de `_caixa_com_folga` (a mesma comparação de `ponto_no_poligono`)."""
+    x, y = p
+    return not (x < cx[0] or x > cx[2] or y < cx[1] or y > cx[3])
+
+
+def _faces_rentes_a_laje(arestas, contornos, fundo, lajes, tol: float = 1e-3, folga: float = 0.01, caixas=None):
     """T.10f (OBRA-3 03-COBERTURA, FOR0005: platibanda V301 10/75 com o topo 59 cm acima da planta e o fundo no da
     laje): a face da viga encostada numa laje com o mesmo fundo não se vê por baixo (PLA-49 entre viga e laje); o TQS a
     desenha tracejada, no nível 201 (Eng. Rodrigo, 06/12/2026: «no TQS essas linhas saem pontilhadas (caso de vigas
     totalmente invertidas)»). A face é oculta quando os pontos a 1/4, 1/2 e 3/4 dela, 1 cm para fora da viga, caem numa
-    laje de fundo igual ao da viga ali (nervurada: igual ou mais baixo). Devolve (vistas, ocultas)."""
+    laje de fundo igual ao da viga ali (nervurada: igual ou mais baixo). Devolve (vistas, ocultas). `caixas`: as de
+    `_caixa_com_folga` de cada laje, já calculadas (MS.5c: a laje com o ponto fora dela sai sem a conta, a mesma
+    resposta de `ponto_no_poligono`)."""
     if not lajes:
         return tuple(arestas), ()
+    if caixas is None:
+        caixas = [_caixa_com_folga(item[0]) for item in lajes]
 
     def f_viga(q):
         return fundo(q) if callable(fundo) else fundo
+    # IU.F125: os contornos da viga preparados uma vez (as mesmas contas de `ponto_no_poligono`, sem refazer a caixa a
+    # cada ponto); o contorno vazio fica FORA, como lá
+    preparados = [pg.preparar_poligono(c) for c in contornos if c]
     saida, ocultas = [], []
     for a, b in arestas:
         comp = math.dist(a, b)
@@ -521,11 +669,12 @@ def _faces_rentes_a_laje(arestas, contornos, fundo, lajes, tol: float = 1e-3, fo
             fora = None
             for s_ in (1.0, -1.0):
                 q = (m[0] + n[0] * folga * s_, m[1] + n[1] * folga * s_)
-                if all(pg.ponto_no_poligono(q, c) == pg.FORA for c in contornos):
+                if all(pg.ponto_no_poligono_preparado(q, c) == pg.FORA for c in preparados):
                     fora = q
                     break
-            laje = next((item for item in lajes
-                         if fora is not None and pg.ponto_no_poligono(fora, item[0]) != pg.FORA), None)
+            laje = next((item for item, cx in zip(lajes, caixas)
+                         if fora is not None and _na_caixa(fora, cx)
+                         and pg.ponto_no_poligono(fora, item[0]) != pg.FORA), None)
             if laje is None:
                 rente = False
                 break
@@ -573,6 +722,14 @@ def _degraus_internos(trechos_de, alturas, contornos, fundos, tol: float = 1e-3)
     degrau na face da V137, x = 14,059; a V126 na face da V148, x = 35,724); com o fundo do raso, para a face do lado
     do fundo; mais funda que os dois, as faces dela já mostram os degraus."""
     saida: dict[str, tuple] = {}
+    caixas: dict = {}        # IU.F125: a caixa de cada outra (com a folga de `ponto_no_poligono`): fora dela, FORA
+
+    def caixa(o):
+        if o not in caixas:
+            cs = [_caixa_com_folga(c) for c in contornos[o] if c]
+            caixas[o] = (min(c[0] for c in cs), min(c[1] for c in cs), max(c[2] for c in cs),
+                         max(c[3] for c in cs)) if cs else None
+        return caixas[o]
     for ident, trechos in trechos_de.items():
         alt = alturas[ident]
         linhas = []
@@ -595,11 +752,18 @@ def _degraus_internos(trechos_de, alturas, contornos, fundos, tol: float = 1e-3)
                 if o == ident:
                     continue
                 # a outra viga no nó: contém um ponto da linha do degrau (a que chega pode parar na face de fora)
+                cx = caixa(o)
+                if cx is None or not any(_na_caixa(q, cx) for q in amostras):
+                    continue
                 if not any(pg.ponto_no_poligono(q, c) != "fora" for q in amostras for c in cs):
                     continue
                 fo = fundos[o](no) if callable(fundos[o]) else fundos[o]
-                # alcance da outra viga ao longo do eixo, para os dois lados do nó
-                ts = [(p[0] - no[0]) * u[0] + (p[1] - no[1]) * u[1] for c in cs for p in c]
+                # alcance da outra viga ao longo do eixo, para os dois lados do nó. IU.F119 (15/12/2026): só a parte dela
+                # dentro da faixa desta viga e a até ALCANCE_DEGRAU do nó (antes, o contorno inteiro: a outra curva ou fora
+                # de esquadro levava a linha do degrau para longe do nó — OBRA-7 LAZER, V805 × V802 curva: 2 m adiante)
+                ts = _alcance_na_faixa(cs, no, u, transversal, -ALCANCE_DEGRAU, ALCANCE_DEGRAU)
+                if not ts:
+                    continue
                 if abs(fo - fundo_fundo) <= tol:
                     desloc = min(ts) if raso_antes else max(ts)
                 elif abs(fo - fundo_raso) <= tol:
@@ -620,6 +784,49 @@ def _degraus_internos(trechos_de, alturas, contornos, fundos, tol: float = 1e-3)
     return saida
 
 
+ALCANCE_DEGRAU = 1.0      # m: IU.F119, a face da outra viga que leva a linha do degrau fica a menos disso do nó
+FOLGA_FAIXA_DEGRAU = 0.01  # m: IU.F119, folga da faixa da viga no recorte da outra (a que encosta na face entra)
+
+
+def _alcance_na_faixa(aneis, no, u, transversal, t_min: float, t_max: float) -> list[float]:
+    """IU.F119: as abscissas ao longo de `u` (a partir do nó) dos pontos dos anéis recortados pela faixa da viga (entre
+    as retas paralelas a `u` pelos dois cantos de `transversal`) e pelo trecho [t_min, t_max] do eixo (recorte de
+    Sutherland–Hodgman por quatro semiplanos). Sem os dois cantos, só o recorte ao longo do eixo."""
+    n = (-u[1], u[0])
+
+    def t(p):
+        return (p[0] - no[0]) * u[0] + (p[1] - no[1]) * u[1]
+
+    def d(p):
+        return (p[0] - no[0]) * n[0] + (p[1] - no[1]) * n[1]
+    planos = [(t, t_min, 1.0), (t, t_max, -1.0)]          # (função, limite, sentido): sentido·(f(p) − limite) ≥ 0
+    if len(transversal) == 2:
+        d0, d1 = sorted(d(c) for c in transversal)
+        # a outra viga que só encosta na face (a que chega e para nela) conta: a faixa com a folga de 1 cm
+        planos += [(d, d0 - FOLGA_FAIXA_DEGRAU, 1.0), (d, d1 + FOLGA_FAIXA_DEGRAU, -1.0)]
+    saida = []
+    for anel in aneis:
+        pts = [tuple(q) for q in anel]
+        for f, lim, s in planos:
+            if not pts:
+                break
+            novos = []
+            for i, p in enumerate(pts):
+                q = pts[i - 1]
+                fp, fq = s * (f(p) - lim), s * (f(q) - lim)
+                if fp >= 0.0:
+                    if fq < 0.0:
+                        r = fq / (fq - fp)
+                        novos.append((q[0] + (p[0] - q[0]) * r, q[1] + (p[1] - q[1]) * r))
+                    novos.append(p)
+                elif fq >= 0.0:
+                    r = fq / (fq - fp)
+                    novos.append((q[0] + (p[0] - q[0]) * r, q[1] + (p[1] - q[1]) * r))
+            pts = novos
+        saida += [t(p) for p in pts]
+    return saida
+
+
 TOL_FUNDO = 1e-3        # m: fundos de viga a menos de 1 mm contam como alinhados (PLA-49)
 
 
@@ -628,23 +835,34 @@ TOL_COLINEAR = 5e-4     # m: T.4g, a ponta encostada na face de uma viga fora de
 
 def arestas_visiveis(contornos: dict, fundos: dict, tol_fundo: float = TOL_FUNDO,
                      tol: float = 1e-6, tol_colinear: float = TOL_COLINEAR,
-                     protegidas: dict | None = None) -> dict[str, tuple[tuple[Ponto, Ponto], ...]]:
+                     protegidas: dict | None = None, so=None, perto=None,
+                     preparo: dict | None = None) -> dict[str, tuple[tuple[Ponto, Ponto], ...]]:
     """Linhas do contorno de cada viga que a planta desenha (pedido do Eng. Rodrigo de 09/11/2026, PLA-49): no encontro
     em L ou T, a linha entre duas vigas some quando as faces inferiores estão alinhadas (mesmo fundo, a menos de
     `tol_fundo`); com fundo diferente (altura ou desnível) a linha fica, mostrando o degrau. Uma aresta perde o
     trecho que coincide com uma aresta de outra viga de mesmo fundo (colinear a até `tol_colinear` e sobreposto). T.4g:
     a ponta de uma viga que encosta na face de outra fora de esquadro (V211/V212, 1,9 cm em 4,68 m) fica a até 0,5 mm
-    da face nos 12 cm da ponta; o TQS não desenha essa linha."""
+    da face nos 12 cm da ponta; o TQS não desenha essa linha. IU.F125: `so` = os ids cujas linhas saem (as das outras
+    não são calculadas; elas entram como vizinhas, do mesmo jeito); `perto` = uma caixa: só os lados que chegam a ela
+    (folga 1e-2) são conferidos (cada lado é uma conta à parte; os pedaços vistos ficam sobre ele). `preparo`: um
+    dicionário para guardar os lados e as caixas entre chamadas com os mesmos `contornos`."""
     def lados(aneis):
         return [(r[k], r[(k + 1) % len(r)]) for r in aneis for k in range(len(r))]
-    todos = {ident: lados(cs) for ident, cs in contornos.items()}
-    caixas = {ident: _caixa_de(cs) for ident, cs in contornos.items()}
+    if preparo is not None and "lados" in preparo:
+        todos, caixas = preparo["lados"]
+    else:
+        todos = {ident: lados(cs) for ident, cs in contornos.items()}
+        caixas = {ident: _caixa_de(cs) for ident, cs in contornos.items()}
+        if preparo is not None:
+            preparo["lados"] = (todos, caixas)
 
     def fundo(ident, q):                 # T.10f: o fundo pode variar ao longo da viga (o do trecho mais perto de q)
         f = fundos.get(ident, 0.0)
         return f(q) if callable(f) else f
     saida = {}
     for ident, segs in todos.items():
+        if so is not None and ident not in so:
+            continue
         variavel = callable(fundos.get(ident))
         vizinhos = [o for o in todos if o != ident and _tocam(caixas[o], caixas[ident])
                     and (callable(fundos.get(o)) or variavel
@@ -653,6 +871,8 @@ def arestas_visiveis(contornos: dict, fundos: dict, tol_fundo: float = TOL_FUNDO
         visiveis = []
         fixas = (protegidas or {}).get(ident, ())
         for a, b in segs:
+            if perto is not None and not _caixas_cruzam(perto, _caixa_do_lado((a, b)), 1e-2):
+                continue
             comp = math.dist(a, b)
             if comp <= tol:
                 continue
@@ -814,9 +1034,7 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
       vigas: pilar > viga, como no 3D. Viga toda coberta fica com o desenho de antes (o recorte vazio não apaga).
 
     Só desenho: os sólidos e o modelo analítico não mudam (ADR-0006). Diferença e união pelo Clipper (pyclipper,
-    MIT), em micrômetros."""
-    import pyclipper
-    from estructo.geometria.encontros import ESCALA
+    MIT), em micrômetros (`_recorte_da_viga`)."""
     pontas = {}                      # id → [(ponto, direção para fora)]
     for ident, eixo, _faixas, _alt in vigas:
         if len(eixo) >= 2:
@@ -838,6 +1056,16 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
             continue
         novas = []
         encostar: dict[tuple[int, bool], list] = {}     # J.15e: (trecho, é o início) → faixas das vigas que recebem
+        # IU.F125 (16/12/2026, mover viga): as outras que tocam esta e os pilares que pegam uma das pontas, filtrados
+        # uma vez por viga (na mesma ordem) e não a cada trecho; o trecho do meio não olha as outras nem os pilares
+        cx_viga = originais[ident]
+        vizinhas = [w for w in vigas if w[0] != ident and _tocam(originais[w[0]], cx_viga)]
+        if trechos:
+            (x0, y0), (x1, y1) = trechos[0][0], trechos[-1][1]
+            pilares_viga = [(pil, c) for pil, c in caixas_pilares if (c[0] <= x0 <= c[2] and c[1] <= y0 <= c[3])
+                            or (c[0] <= x1 <= c[2] and c[1] <= y1 <= c[3])]
+        else:
+            pilares_viga = []
         for k, ((a, b), faixa) in enumerate(zip(trechos, faixas)):
             u_ini, u_fim = _unitario(b, a), _unitario(a, b)        # para fora, no início e no fim do trecho
             # vértice da própria polilinha: em esquadria (10/11/2026; lado comum com o vizinho) não estica;
@@ -846,9 +1074,7 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
                    if k > 0 and not _lado_comum(faixas[k - 1], faixa) else 0.0)
             fim = (_alcance(faixas[k + 1], b, u_fim, _unitario(*trechos[k + 1]))
                    if k + 1 < len(faixas) and not _lado_comum(faixa, faixas[k + 1]) else 0.0)
-            for outro, eixo2, faixas2, _a2 in vigas:
-                if outro == ident or not _tocam(originais[outro], originais[ident]):
-                    continue
+            for outro, eixo2, faixas2, _a2 in (vizinhas if k == 0 or k + 1 == len(faixas) else ()):
                 for ponta, u, primeiro in ((a, u_ini, True), (b, u_fim, False)):
                     if (primeiro and k > 0) or (not primeiro and k + 1 < len(faixas)):
                         continue
@@ -894,7 +1120,7 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
             for ponta, u, primeiro in ((a, u_ini, True), (b, u_fim, False)):
                 if (primeiro and k > 0) or (not primeiro and k + 1 < len(faixas)):
                     continue
-                for pil, (x0, y0, x1, y1) in caixas_pilares:
+                for pil, (x0, y0, x1, y1) in pilares_viga:
                     if not (x0 <= ponta[0] <= x1 and y0 <= ponta[1] <= y1):
                         continue
                     if (pg.ponto_no_poligono(ponta, pil) != pg.FORA or min(
@@ -940,34 +1166,56 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
             return posicao[x] < posicao[y]
         return False
 
-    def inteiro(c):
-        return [(round(x * ESCALA), round(y * ESCALA)) for x, y in c]
-
+    caixas_dos_pilares = [(c, _caixa_de([c])) for c in pilares if len(c) >= 3]   # MS.5c: uma vez, não por viga
     saida = {}
     for ident in ordem:
-        pc = pyclipper.Pyclipper()
-        for c in esticadas[ident]:
-            pc.AddPath(inteiro(c), pyclipper.PT_SUBJECT, True)
         cortes = [c for outro in ordem if outro != ident and _tocam(caixas[outro], caixas[ident])
                   and ganha(outro, ident) for c in esticadas[outro]]
-        cortes += [c for c in pilares if len(c) >= 3 and _tocam(_caixa_de([c]), caixas[ident])]
-        for c in cortes:
-            pc.AddPath(inteiro(c), pyclipper.PT_CLIP, True)
-        try:
-            tipo = pyclipper.CT_DIFFERENCE if cortes else pyclipper.CT_UNION
-            resultado = pc.Execute(tipo, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
-        except pyclipper.ClipperException:
-            continue
+        dos_pilares = [c for c, cx in caixas_dos_pilares if _tocam(cx, caixas[ident])]
+        aneis = _recorte_da_viga(esticadas[ident], cortes + dos_pilares, bool(dos_pilares))
+        if aneis:
+            saida[ident] = aneis
+    return saida
+
+
+_MEMO_RECORTES: dict = {}     # MS.5c: (faixas, cortes, corta pilar) → anéis; só depende desses valores
+
+
+def _recorte_da_viga(faixas, cortes, corta_pilar: bool):
+    """O contorno desenhado de uma viga (`acabamento_dos_encontros`): as `faixas` esticadas menos os `cortes` (vigas que
+    ganham e pilares), sem lascas, fendas e espinhos; None se o Clipper recusa ou não sobra nada. Guardado pelo valor
+    (MS.5c, 12/12/2026: o comando refazia o recorte de todas as vigas da planta; só muda o das vigas perto dele)."""
+    chave = (tuple(tuple(map(tuple, c)) for c in faixas), tuple(tuple(map(tuple, c)) for c in cortes), corta_pilar)
+    if chave in _MEMO_RECORTES:
+        return _MEMO_RECORTES[chave]
+    import pyclipper
+    from estructo.geometria.encontros import ESCALA
+
+    def inteiro(c):
+        return [(round(x * ESCALA), round(y * ESCALA)) for x, y in c]
+    pc = pyclipper.Pyclipper()
+    for c in faixas:
+        pc.AddPath(inteiro(c), pyclipper.PT_SUBJECT, True)
+    for c in cortes:
+        pc.AddPath(inteiro(c), pyclipper.PT_CLIP, True)
+    aneis = None
+    try:
+        tipo = pyclipper.CT_DIFFERENCE if cortes else pyclipper.CT_UNION
+        resultado = pc.Execute(tipo, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
+    except pyclipper.ClipperException:
+        resultado = None
+    if resultado is not None:
         if cortes:
             # D-1210: com pilar no recorte, some a faixa de até LASCA_PILAR que sobra entre a viga e a face do pilar
-            corta_pilar = any(len(c) >= 3 and _tocam(_caixa_de([c]), caixas[ident]) for c in pilares)
             resultado = _sem_lascas(resultado, LASCA_PILAR if corta_pilar else LASCA_MAXIMA)
-        aneis = [tuple((x / ESCALA, y / ESCALA) for x, y in r) for f in resultado
+        lista = [tuple((x / ESCALA, y / ESCALA) for x, y in r) for f in resultado
                  for r in _sem_fendas(f) for r in (_sem_espinhos(r),)]
-        aneis = [r for r in aneis if len(r) >= 3 and abs(pg.area_assinada(r)) > 1e-8]
-        if aneis:
-            saida[ident] = tuple(aneis)
-    return saida
+        lista = [r for r in lista if len(r) >= 3 and abs(pg.area_assinada(r)) > 1e-8]
+        aneis = tuple(lista) or None
+    if len(_MEMO_RECORTES) >= 20000:
+        _MEMO_RECORTES.pop(next(iter(_MEMO_RECORTES)))
+    _MEMO_RECORTES[chave] = aneis
+    return aneis
 
 
 LASCA_MAXIMA = 1e-3   # m: tira do recorte mais fina que isto (a tolerância de desenho do TQS, D-798) é descartada
@@ -1070,7 +1318,17 @@ def _sem_fendas(anel: Sequence) -> list[list]:
 
 def _lado_comum(f1, f2) -> bool:
     """Duas faixas com dois vértices em comum (vértice da polilinha em esquadria)."""
+    try:
+        return _lado_comum_guardado(f1, f2)
+    except TypeError:               # faixa em lista (sem hash): a conta direta
+        return _lado_comum_conta(f1, f2)
+
+
+def _lado_comum_conta(f1, f2) -> bool:
     return len({(round(x, 9), round(y, 9)) for x, y in f1} & {(round(x, 9), round(y, 9)) for x, y in f2}) >= 2
+
+
+_lado_comum_guardado = functools.lru_cache(maxsize=8192)(_lado_comum_conta)   # IU.F125: só depende das faixas
 
 
 def _caixa_de(contornos) -> tuple[float, float, float, float]:
@@ -1257,6 +1515,150 @@ DIRECAO_VIGOTAS_ACIMA = 0.32                                # m: da linha de bas
 DIRECAO_VIGOTAS_MEIO_TITULO = 0.30                          # m: o título começa ~meia largura à esquerda do ponto
 
 
+FOLGA_VIGA_RAMPA = 0.05          # m: o contorno da laje vai aos eixos; o eixo da viga inclinada encosta nele
+DESNIVEL_MINIMO_RAMPA = 0.05     # m: abaixo disto as vigas «inclinadas» não fazem rampa
+SOBRA_INTERRUPCAO = 0.15         # m: a linha de interrupção passa do contorno de cada lado
+ZIGUE_INTERRUPCAO = (0.36, 0.30)  # m: meia largura e altura do zigue-zague (3× a 1ª versão, Rodrigo 13/12)
+
+
+def _vigas_da_rampa(pol, vigas_inclinadas) -> list:
+    """As vigas inclinadas que correm na borda do polígono da laje (metade ou mais delas dentro da faixa de
+    `FOLGA_VIGA_RAMPA`), como (LineString, dfs, dfs_fim); vazia se não forem duas ou mais com desnível de
+    `DESNIVEL_MINIMO_RAMPA` ou mais (a laje não é rampa)."""
+    from shapely.geometry import LineString
+    faixa_borda = pol.boundary.buffer(FOLGA_VIGA_RAMPA)
+    junto = []
+    for pontos, d0, d1 in vigas_inclinadas:
+        if len(pontos) < 2 or d1 is None:
+            continue
+        linha = LineString(pontos)
+        if linha.length > pg.TOL and linha.intersection(faixa_borda).length >= 0.5 * linha.length:
+            junto.append((linha, float(d0), float(d1)))
+    if len(junto) < 2:
+        return []
+    dmin = min(min(d0, d1) for _l, d0, d1 in junto)
+    dmax = max(max(d0, d1) for _l, d0, d1 in junto)
+    return junto if dmax - dmin >= DESNIVEL_MINIMO_RAMPA else []
+
+
+def _duas_vigas_perto(contorno: Sequence[Ponto], vigas_inclinadas) -> bool:
+    """IU.F151 (20/12/2026, apagar viga ≤ 50 ms): pelo menos duas vigas inclinadas podem correr na borda da laje? A viga
+    de `_vigas_da_rampa` tem parte do eixo na faixa de `FOLGA_VIGA_RAMPA` em volta da borda (o `buffer` do shapely fica
+    por dentro da faixa exata), então a caixa do eixo cruza a caixa do contorno alargada pela folga; com menos de duas
+    assim, `_vigas_da_rampa` devolve vazio (não é rampa). Só a conta das caixas: a planta refazia o polígono, a faixa da
+    borda e as interseções de todas as lajes do pavimento a cada comando (OBRA-7 LAZER: ~14 % do redesenho)."""
+    xs = [p[0] for p in contorno]
+    ys = [p[1] for p in contorno]
+    if not xs:
+        return False
+    folga = FOLGA_VIGA_RAMPA + 1e-6
+    x0, x1, y0, y1 = min(xs) - folga, max(xs) + folga, min(ys) - folga, max(ys) + folga
+    achadas = 0
+    for pontos, _d0, d1 in vigas_inclinadas:
+        if len(pontos) < 2 or d1 is None:
+            continue
+        vx = [p[0] for p in pontos]
+        vy = [p[1] for p in pontos]
+        if max(vx) >= x0 and min(vx) <= x1 and max(vy) >= y0 and min(vy) <= y1:
+            achadas += 1
+            if achadas >= 2:
+                return True
+    return False
+
+
+@functools.lru_cache(maxsize=4096)
+def _rampa_guardada_conta(contorno: tuple, inclinadas: tuple):
+    return rampa_da_laje(contorno, inclinadas)
+
+
+def _rampa_guardada(contorno, inclinadas):
+    """IU.F151: `rampa_da_laje` guardada pelo contorno e pelas vigas inclinadas do pavimento (só depende deles; a
+    resposta é de tuplas, não muda). A planta pedia a rampa de todas as lajes do ativo e dos vizinhos a cada comando."""
+    try:
+        return _rampa_guardada_conta(contorno, inclinadas)
+    except TypeError:            # algo que não se guarda (lista no contorno): a conta direta
+        return rampa_da_laje(contorno, inclinadas)
+
+
+def laje_em_rampa(contorno: Sequence[Ponto], vigas_inclinadas) -> bool:
+    """A laje é rampa pelo critério de `rampa_da_laje` (duas ou mais vigas inclinadas na borda, com desnível), sem
+    depender da geometria da hachura (GR.9: os níveis da laje inclinada no desenho da grelha)."""
+    try:
+        from shapely.geometry import Polygon
+    except ImportError:          # pragma: no cover
+        return False
+    try:
+        pol = Polygon(contorno)
+        if not pol.is_valid:
+            pol = pol.buffer(0)
+        return bool(_vigas_da_rampa(pol, vigas_inclinadas))
+    except Exception:            # noqa: BLE001 (geometria que não fecha: não é rampa)
+        return False
+
+
+def rampa_da_laje(contorno: Sequence[Ponto], vigas_inclinadas) -> tuple[tuple[Ponto, ...], tuple[Ponto, ...]] | None:
+    """13/12/2026 (Eng. Rodrigo, estilo de plotagem das rampas): a laje cujas bordas seguem pelo menos duas vigas
+    inclinadas (`Viga.dfs_fim`, as VR do TQS; o mesmo critério da D-2019 no pórtico) é rampa. Devolve (região hachurada,
+    linha de interrupção): a linha corta a laje à meia altura da rampa (onde as vigas passam pela média entre o desnível
+    mais alto e o mais baixo) e a região é a metade do lado mais perto do nível da planta (|dfs| menor), a que a planta
+    mostra; a outra metade é do pavimento vizinho. O zigue-zague fica sempre no meio da linha e a hachura acompanha o
+    traçado da interrupção, zigue-zague incluído (Rodrigo, 13/12/2026 00h01 Cuiabá). `vigas_inclinadas`: (pontos do
+    eixo, dfs, dfs_fim) em m. None: não é rampa (ou a geometria não dá a linha)."""
+    try:
+        from shapely.geometry import LineString, Point, Polygon
+        from shapely.ops import split
+    except ImportError:          # pragma: no cover
+        return None
+    if not _duas_vigas_perto(contorno, vigas_inclinadas):     # IU.F151: sem a geometria do shapely
+        return None
+    try:
+        pol = Polygon(contorno)
+        if not pol.is_valid:
+            pol = pol.buffer(0)
+        junto = _vigas_da_rampa(pol, vigas_inclinadas)
+        if not junto:
+            return None
+        dmin = min(min(d0, d1) for _l, d0, d1 in junto)
+        dmax = max(max(d0, d1) for _l, d0, d1 in junto)
+        meio = (dmin + dmax) / 2.0
+        marcas = [linha.interpolate((meio - d0) / (d1 - d0), normalized=True) for linha, d0, d1 in junto
+                  if abs(d1 - d0) > pg.TOL and min(d0, d1) - pg.TOL <= meio <= max(d0, d1) + pg.TOL]
+        pares = [(p, q) for i, p in enumerate(marcas) for q in marcas[i + 1:]]
+        if not pares:
+            return None
+        a, b = max(pares, key=lambda pq: pq[0].distance(pq[1]))
+        dist = a.distance(b)
+        if dist < 0.10:
+            return None
+        ux, uy = (b.x - a.x) / dist, (b.y - a.y) / dist
+        x0, y0, x1, y1 = pol.bounds
+        grande = 2.0 * (math.hypot(x1 - x0, y1 - y0) + 1.0)
+        corte = LineString([(a.x - ux * grande, a.y - uy * grande), (a.x + ux * grande, a.y + uy * grande)])
+        dentro = corte.intersection(pol)
+        if dentro.is_empty:
+            return None
+        proj = [(px - a.x) * ux + (py - a.y) * uy for g in getattr(dentro, "geoms", [dentro]) for px, py in g.coords]
+        s0, s1 = min(proj) - SOBRA_INTERRUPCAO, max(proj) + SOBRA_INTERRUPCAO
+        perto = min([(Point(l.coords[0]), abs(d0)) for l, d0, _d1 in junto]
+                    + [(Point(l.coords[-1]), abs(d1)) for l, _d0, d1 in junto], key=lambda t: t[1])[0]
+        # linha de interrupção com o zigue-zague no meio (símbolo de ruptura)
+        sm = (s0 + s1) / 2.0
+        w, h = ZIGUE_INTERRUPCAO
+        nx, ny = -uy, ux
+        pt_ = lambda s, n=0.0: (a.x + ux * s + nx * n, a.y + uy * s + ny * n)   # noqa: E731
+        interrupcao = (pt_(s0), pt_(sm - w), pt_(sm - w / 3.0, h), pt_(sm + w / 3.0, -h), pt_(sm + w), pt_(s1))
+        # a hachura contorna a linha de interrupção: a laje é cortada pelo próprio traçado (prolongado até fora dela)
+        traco = LineString([pt_(-grande)] + list(interrupcao[1:-1]) + [pt_(grande)])
+        pedacos = [g for g in split(pol, traco).geoms if g.area > pg.TOL_AREA]
+        if len(pedacos) < 2:
+            return None
+        lado = min(pedacos, key=lambda g: g.distance(perto))
+        regiao = _anti_horario([(float(x), float(y)) for x, y in list(lado.exterior.coords)[:-1]])
+        return tuple(regiao), interrupcao
+    except Exception:            # noqa: BLE001 (geometria que não fecha: a laje sai sem o estilo de rampa)
+        return None
+
+
 def simbolo_direcao_vigotas(laje, contorno, posicao) -> tuple[tuple[Ponto, Ponto], ...]:
     """P.11a: o símbolo da direção das vigotas (ângulo da fôrma) acima do título, como o _LAJPRE do TQS: na direção
     horizontal, sobre o título; na vertical, a partir do começo do título, subindo. Bidirecional ou sem fôrma: sem
@@ -1284,7 +1686,24 @@ def simbolo_direcao_vigotas(laje, contorno, posicao) -> tuple[tuple[Ponto, Ponto
 FOLGA_MINIMA_TITULO_LAJE = 0.15   # m: centróide mais perto da borda que isto conta como fora da laje
 
 
+_TITULOS_LAJE: dict = {}          # fluidez (11/12/2026): a conta é pura e a planta a repete a cada comando
+
+
 def ponto_do_titulo_da_laje(contorno, divisoes: int = 24) -> Ponto:
+    """O ponto de `_ponto_do_titulo_da_laje`, guardado pelo valor exato do contorno (bits dos floats: −0,0 ≠ 0,0)."""
+    try:
+        chave = (tuple((float(q[0]).hex(), float(q[1]).hex()) for q in contorno), divisoes)
+    except (TypeError, ValueError, IndexError):
+        return _ponto_do_titulo_da_laje(contorno, divisoes)
+    ponto = _TITULOS_LAJE.get(chave)
+    if ponto is None:
+        if len(_TITULOS_LAJE) >= 20000:
+            _TITULOS_LAJE.clear()
+        ponto = _TITULOS_LAJE[chave] = _ponto_do_titulo_da_laje(contorno, divisoes)
+    return ponto
+
+
+def _ponto_do_titulo_da_laje(contorno, divisoes: int = 24) -> Ponto:
     """Onde vai o título da laje (m): o centróide do contorno; se ele cai fora da laje (contorno em «L» ou «U»), o
     ponto da laje mais longe das bordas (polo de inacessibilidade), achado por malha e refinado em volta do melhor.
     OBRA-3 R02 folha 023 (10/12/2026): o centróide da L314 (em «U») caía junto do P18 e o título saía sobre o pilar;
@@ -1322,6 +1741,7 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
         sobre_vazio = {i for i, _p in titulos_sobre_vazio(pavimento)}
     except (TypeError, ValueError, ZeroDivisionError):
         sobre_vazio = set()
+    inclinadas = None
     for laje in pavimento.lajes:
         lj = pt.ler(laje, pavimento.id, 1)
         if lj.sem_contorno:                         # J.3c: só o título, sem geometria (some do desenho e do 3D)
@@ -1343,6 +1763,14 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
         centro = pg.centroide(contorno)
         marcas = None if laje.marcas_nivel is None else tuple(
             (centro[0] + m[0], centro[1] + m[1]) for m in laje.marcas_nivel)
+        if inclinadas is None:                     # as vigas inclinadas (rampa) do pavimento, lidas uma vez
+            inclinadas = []
+            for v in pavimento.vigas:
+                if getattr(v, "dfs_fim", None) is not None:
+                    rv = pt.ler(v, pavimento.id, 1)
+                    inclinadas.append((tuple(map(tuple, rv.pontos)), rv.dfs, rv.dfs_fim))
+            inclinadas = tuple(inclinadas)
+        rampa = _rampa_guardada(contorno, inclinadas) if inclinadas else None
         saida.append(Figura(laje.id, "Laje", laje.nome, (contorno,), furos, camada=camada, titulo=laje.nome,
                             dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - _rebaixo_total(pavimento, lj),
                             desnivel=-_rebaixo_total(pavimento, lj) if abs(_rebaixo_total(pavimento, lj)) > pg.TOL
@@ -1351,7 +1779,8 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
                             deslocamento_titulo=_vetor_ou_none(desl),
                             deslocamento_dimensao=_vetor_ou_none(laje.deslocamento_dimensao),
                             titulo_sobre_vazio=laje.id in sobre_vazio,
-                            direcao=simbolo_direcao_vigotas(lj, contorno, posicao)))
+                            direcao=simbolo_direcao_vigotas(lj, contorno, posicao),
+                            rampa=rampa[0] if rampa else (), interrupcao=rampa[1] if rampa else ()))
     for ab in pavimento.aberturas:
         a = pt.ler(ab, pavimento.id, 1)
         if len(a.contorno) < 3 or pg.area(a.contorno) <= pg.TOL_AREA:
@@ -1552,26 +1981,49 @@ def figuras_das_cubetas(edificio, pavimento_id: str) -> list[Figura]:
     """P.14: cubetas e blocos de enchimento das lajes do pavimento ativo, cada um como objeto da planta (seleção, brilho,
     arrasto, Delete), com o ID `<laje>#cubeta:<k>`. Contorno: a pegada (a maior das faces); arestas: a outra face.
     Ficam fora de `figuras_da_planta` (cotas, vigas e prévia da IA não as consideram)."""
-    from estructo.modelo import enchimentos as en
-    from estructo.geometria.solidos import tipo_do_enchimento
     pavimento = next((p for p in edificio.pavimentos if p.id == pavimento_id), None) if edificio is not None else None
     saida = []
     for laje in getattr(pavimento, "lajes", ()):
-        # P.14b2: o bloco de enchimento (EPS da treliçada) é "enchimento" na situação, para a parte própria do esquema
-        # e a layer própria no DXF (BLOCOEPS no TQS); a cubeta recuperável fica sem situação
-        situacao = "enchimento" if tipo_do_enchimento(laje) == "Enchimento" else ""
-        if situacao and laje.tipo == "Treliçada":     # 05/12/2026: o EPS da treliçada tem parte própria no esquema
-            situacao = "enchimento_trelicada"
-        for c in en.cubetas_da_laje(laje):
-            interno = c.interno
-            arestas = tuple((interno[k], interno[(k + 1) % len(interno)]) for k in range(len(interno)))
-            saida.append(Figura(c.ident, "Cubeta", c.nome, (_anti_horario(c.contorno),), camada="ativo",
-                                situacao=situacao, posicao_rotulo=c.centro, arestas=arestas))
-        for g in en.justapostas_da_laje(laje):         # P.14e: grupos de vigotas justapostas (divisas como arestas)
-            d = g.interno
-            arestas = tuple((d[i], d[i + 1]) for i in range(0, len(d) - 1, 2))
-            saida.append(Figura(g.ident, "Cubeta", g.nome, (_anti_horario(g.contorno),), camada="ativo",
-                                posicao_rotulo=g.centro, arestas=arestas))
+        if laje.nervura is None:
+            continue
+        # MS.2 (11/12/2026, I13 do ranking): as figuras de cada laje guardadas pelo valor do que as decide (a nervura,
+        # o contorno, o nome e o tipo); a conta de ~5 mil contornos de cubeta (0,05 s na OBRA-7) só volta se mudarem
+        # M3 (13/12/2026): o contorno da laje só entra nas vigotas justapostas (`justapostas_da_laje`); as cubetas
+        # saem só da nervura: o grip que mexe no contorno da nervurada não refaz os ~3 mil contornos de cubeta
+        # IU.F97 (14/12/2026): a chave guarda uma cópia da nervura e compara por igualdade (12× mais rápido que o repr
+        # de antes, ~2 ms por laje nervurada da OBRA-7 a cada comando); a mudança no lugar continua percebida
+        contorno = getattr(laje.nervura, "justapostas", None) and [tuple(q) for q in laje.contorno]
+        guardada = _MEMO_CUBETAS.get(laje.id)
+        if guardada is None or guardada[0] != (laje.nome, laje.tipo, laje.nervura, contorno or None):
+            chave = (laje.nome, laje.tipo, copy.deepcopy(laje.nervura), contorno or None)
+            guardada = (chave, tuple(_figuras_das_cubetas_da_laje(laje)))
+            _MEMO_CUBETAS[laje.id] = guardada
+        saida += guardada[1]
+    return saida
+
+
+_MEMO_CUBETAS: dict = {}       # id da laje → (chave, figuras); MS.2
+
+
+def _figuras_das_cubetas_da_laje(laje) -> list[Figura]:
+    from estructo.modelo import enchimentos as en
+    from estructo.geometria.solidos import tipo_do_enchimento
+    saida = []
+    # P.14b2: o bloco de enchimento (EPS da treliçada) é "enchimento" na situação, para a parte própria do esquema
+    # e a layer própria no DXF (BLOCOEPS no TQS); a cubeta recuperável fica sem situação
+    situacao = "enchimento" if tipo_do_enchimento(laje) == "Enchimento" else ""
+    if situacao and laje.tipo == "Treliçada":     # 05/12/2026: o EPS da treliçada tem parte própria no esquema
+        situacao = "enchimento_trelicada"
+    for c in en.cubetas_da_laje(laje):
+        interno = c.interno
+        arestas = tuple((interno[k], interno[(k + 1) % len(interno)]) for k in range(len(interno)))
+        saida.append(Figura(c.ident, "Cubeta", c.nome, (_anti_horario(c.contorno),), camada="ativo",
+                            situacao=situacao, posicao_rotulo=c.centro, arestas=arestas))
+    for g in en.justapostas_da_laje(laje):         # P.14e: grupos de vigotas justapostas (divisas como arestas)
+        d = g.interno
+        arestas = tuple((d[i], d[i + 1]) for i in range(0, len(d) - 1, 2))
+        saida.append(Figura(g.ident, "Cubeta", g.nome, (_anti_horario(g.contorno),), camada="ativo",
+                            posicao_rotulo=g.centro, arestas=arestas))
     return saida
 
 
@@ -1699,12 +2151,35 @@ def _figuras_blocos(pavimento, camada: str, diametros: tuple[float, ...] = ()) -
         by = max(q[1] for q in local) - min(q[1] for q in local)
         textos_d = sorted({_cm(float(e.diametro)) for e in bloco.estacas}, key=float)
         estacas = f"NE={len(bloco.estacas)} Ø={'/'.join(textos_d)}" if textos_d else f"NE={len(bloco.estacas)}"
+        arrasamento = cota_de_arrasamento(bloco, pavimento)
+        if arrasamento:
+            estacas += "\n" + arrasamento
         saida.append(Figura(bloco.id, "Bloco", bloco.nome, (contorno,), camada=camada, eixo=(tuple(bloco.origem),),
                             titulo=bloco.nome, dimensao=f"{_cm(bx)}/{_cm(by)}",
                             dimensao_superior=f"HF={_cm(bloco.altura)}\n{estacas}",
                             desnivel=-desnivel if abs(desnivel) > pg.TOL else None,
-                            posicao_rotulo=(max(xs), max(ys)), ancora_rotulo="inicio", arestas=tuple(arestas)))
+                            posicao_rotulo=(max(xs), max(ys)), ancora_rotulo="inicio", arestas=tuple(arestas),
+                            # D-1621 (Eng. Rodrigo, 10/12/2026: «adicione hachura na planta como blocos de fundação,
+                            # igual a hachura de sapata»): na plotagem, o topo do bloco cinza claro com a hachura de
+                            # concreto, como a plataforma da sapata
+                            faces=((contorno, "clara"),)))
     return saida
+
+
+def cota_de_arrasamento(bloco, pavimento) -> str:
+    """10/12/2026 (Eng. Rodrigo, 17h22 UTC; D-1603): «CA=-4.32m/-24.32m» do bloco, como a entrega do escritório (OBRA-7,
+    planta dos blocos): a cota de arrasamento (cabeça das estacas) = cota da planta − desnível do topo − altura do bloco
+    + embutimento das estacas, e depois da barra a da ponta (arrasamento − comprimento da estaca), quando as estacas do
+    bloco têm um comprimento só. Oráculo da entrega: BE1 na planta −3,62, HF 0,80, embutimento 0,10, estaca 20 m →
+    −4,32 / −24,32. "" sem estacas."""
+    if not getattr(bloco, "estacas", None):
+        return ""
+    ca = float(pavimento.cota) - float(bloco.desnivel_topo) - float(bloco.altura) + float(bloco.embutimento or 0.0)
+    texto = f"CA={ca:.2f}m"
+    comprimentos = {round(float(e.comprimento), 3) for e in bloco.estacas if getattr(e, "comprimento", None)}
+    if len(comprimentos) == 1 and all(getattr(e, "comprimento", None) for e in bloco.estacas):
+        texto += f"/{ca - comprimentos.pop():.2f}m"
+    return texto
 
 
 LUZ_SAPATA = (-1.0, 1.0)      # 21/11/2026: luz de cima e da esquerda; a face voltada para ela fica clara
@@ -1763,7 +2238,9 @@ def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
             from estructo.fundacoes.sapatas.processamento import largura_da_corrida
             lx = largura_da_corrida(s)
             ly = sum(math.dist(a, b) for a, b in zip(s.eixo_parede, s.eixo_parede[1:]))
-        alturas = f"HF={_cm(s.altura)}" + (f"/H0={_cm(s.altura_borda)}" if plat is not None else "")
+        # 16/12/2026: o H0 sai da sapata chanfrada (h0 ≠ h1), não da plataforma (sem ela, pilar fora da base)
+        chanfrada = abs(float(s.altura) - float(s.altura_borda)) > 1e-9
+        alturas = f"HF={_cm(s.altura)}" + (f"/H0={_cm(s.altura_borda)}" if chanfrada else "")
         saida.append(Figura(s.id, "Bloco", s.nome, (contorno,), camada=camada, eixo=(tuple(s.origem),), titulo=s.nome,
                             dimensao=f"{_cm(lx)}/{_cm(ly)}", dimensao_superior=alturas,
                             desnivel=-desnivel if abs(desnivel) > pg.TOL else None,
@@ -1795,7 +2272,7 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
         return []
     saida: list[Figura] = []
     for camada, viz in vizinhos_do_pavimento(edificio, pavimento_id, vizinhos):
-        saida += _figuras_lajes(viz, camada) + _figuras_vigas(viz, camada)
+        saida += _figuras_lajes(viz, camada) + _figuras_vigas_pelo_valor(viz, camada)
     saida += _figuras_lajes(pavimento, "ativo") + _figuras_bordos(pavimento, "ativo") + _figuras_escadas(pavimento,
                                                                                                          "ativo")
     saida += _figuras_muros(pavimento, "ativo")         # P.6c2
@@ -1805,11 +2282,20 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     saida += _figuras_blocos(pavimento, "ativo", diametros_das_estacas(edificio))   # Q.2b2
     saida += _figuras_sapatas(edificio, pavimento, "ativo")   # P.6i2
     pilares = _figuras_pilares(edificio, pavimento)
+    return saida + _vigas_da_planta_guardadas(pavimento, pilares) + pilares
+
+
+def _vigas_da_planta(pavimento, pilares: Sequence[Figura], alvos: set | None = None) -> list[Figura]:
+    """As figuras das vigas do pavimento ativo, com os apoios e as marcas de apoio (todas as vigas de `pavimento`).
+
+    IU.F96 (14/12/2026): com `alvos`, só as figuras dessas vigas saem (as outras de `pavimento` entram só como
+    vizinhas). Os apoios e as marcas de uma viga leem só os contornos e os eixos das outras, não os apoios delas: os
+    das vizinhas não são calculados (no M3 são a volta de vizinhas em torno das refeitas, descartadas depois)."""
     # só o pilar que chega ao nível (passa ou morre) cruza a viga; o que nasce começa em cima dela (como no 3D)
     # T.10f (OBRA-1 P18, seção em L que passa a retângulo em cima, «PSU» do LDF): a seção do lance de baixo também
     # corta a viga (o TQS desenha a parte que morre no PILMOR e a viga para nela)
     vigas = _figuras_vigas(pavimento, "ativo", [c for f in pilares if f.contornos and f.situacao in ("passa", "morre")
-                                                 for c in (f.contornos[0], f.contorno_abaixo) if c])
+                                                 for c in (f.contornos[0], f.contorno_abaixo) if c], alvos)
     escolhidos = {v.id: set(v.apoios) for v in pavimento.vigas}            # J.2c: apoios definidos pelo usuário
     _receber_no_x(pavimento.vigas, pilares, escolhidos)                     # D-991: X sem escolha, a mais alta recebe
     # pedido de 10/11/2026 09h17: a ponta que encosta na face do pilar também apoia (o eixo pode ficar fora dele)
@@ -1817,7 +2303,7 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     secoes = [(f.contornos[0], cp._caixa(f.contornos[0])) for f in pilares if f.contornos and f.contornos[0]]
     faces: dict[str, list] = {}
     for v in pavimento.vigas:
-        if len(v.pontos) < 2:
+        if len(v.pontos) < 2 or (alvos is not None and v.id not in alvos):
             continue
         faces[v.id] = []
         for fim in (0, -1):
@@ -1830,10 +2316,447 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
                     q = cp.ponta_na_face(v, fim, s, linha)
                     if q is not None:
                         faces[v.id].append(q)
-    vigas = [replace(f, apoios=apoios_da_viga(f, vigas, pilares, escolhidos, faces.get(f.elemento_id, ())))
+    caixas = _caixas_dos_pilares(pilares) if all(f.contornos for f in pilares) else None   # MS.5c: uma vez só
+    if alvos is not None:
+        minhas = [replace(f, apoios=apoios_da_viga(f, vigas, pilares, escolhidos, faces.get(f.elemento_id, ()), caixas))
+                  for f in vigas if f.elemento_id in alvos]
+        return [replace(f, marcas_apoio=marcas_de_apoio(f, vigas, pilares, escolhidos, caixas)) for f in minhas]
+    vigas = [replace(f, apoios=apoios_da_viga(f, vigas, pilares, escolhidos, faces.get(f.elemento_id, ()), caixas))
              for f in vigas]
-    vigas = [replace(f, marcas_apoio=marcas_de_apoio(f, vigas, pilares, escolhidos)) for f in vigas]
-    return saida + vigas + pilares
+    return [replace(f, marcas_apoio=marcas_de_apoio(f, vigas, pilares, escolhidos, caixas)) for f in vigas]
+
+
+# M3 (12/12/2026, Eng. Rodrigo: mover viga, pilar e laje abaixo de 100 ms): as vigas do pavimento ativo só são
+# refeitas perto do que mudou. Tudo o que uma viga lê para virar figura (a própria viga, as vigas e os pilares que
+# a tocam, as lajes de baixo dela, os níveis auxiliares da planta) está na vizinhança dela; e o que essas vizinhas
+# leem para recortar a ponta (acabamento dos encontros, faces vistas, apoios, rótulo) está na vizinhança delas. Então:
+# as vigas a até MARGEM_VIZINHANCA do que mudou (viga, pilar ou laje, no lugar antigo e no novo), e as que encostam
+# nelas (faces vistas), são refeitas, rodando a mesma conta com só elas e mais DUAS voltas de vizinhas (as de fora
+# não entram em nenhuma conta de quem é refeito); as outras ficam com a figura da vez anterior. Com ESTRUCTO_CONFERIR_PLANTA (testes) cada vez também
+# refaz tudo e confere que deu igual.
+MARGEM_VIZINHANCA = 1.0        # m: folga em volta das caixas (a maior distância lida é 0,6 m, `_pontas_nos_pilares`)
+_VIGAS_GUARDADAS: dict = {}    # id do pavimento → _VigasGuardadas
+_MAXIMO_PLANTAS_GUARDADAS = 64
+
+
+@dataclass
+class _VigasGuardadas:
+    niveis: tuple
+    vigas: dict          # id → assinatura
+    caixas: dict         # id → caixa da viga (com a largura)
+    lajes: dict          # id → (assinatura, caixa)
+    pilares: dict        # id → figura do pilar
+    figuras: dict        # id → figura da viga
+
+
+def _caixa_da_viga(viga) -> tuple[float, float, float, float] | None:
+    """A caixa do eixo crescida pela maior largura e pela excentricidade (a faixa desenhada cabe nela)."""
+    pts = [(float(x), float(y)) for x, y in (viga.pontos or ())]
+    if not pts:
+        return None
+    larguras = [float(viga.b or 0.0)] + [float(t.get("b", 0.0)) for t in (getattr(viga, "secoes_trecho", None) or [])
+                                         if isinstance(t, dict)]
+    exc = [abs(float(viga.excentricidade or 0.0))]
+    for i in range(max(len(pts) - 1, 0)):
+        try:
+            exc.append(abs(float(excentricidade_do_trecho(viga, i))))
+        except (TypeError, ValueError, IndexError, KeyError, AttributeError):
+            pass
+    r = max(larguras) + max(exc)
+    xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+    return (min(xs) - r, min(ys) - r, max(xs) + r, max(ys) + r)
+
+
+def _caixa_dos_pontos(aneis) -> tuple[float, float, float, float] | None:
+    pts = [q for anel in aneis if anel for q in anel]
+    if not pts:
+        return None
+    return (min(q[0] for q in pts), min(q[1] for q in pts), max(q[0] for q in pts), max(q[1] for q in pts))
+
+
+def _caixa_da_figura_pilar(f: Figura):
+    return _caixa_dos_pontos([*f.contornos, f.contorno_abaixo or (), f.eixo or ()])
+
+
+def _caixas_cruzam(a, b, folga: float) -> bool:
+    return not (a[0] - folga > b[2] or b[0] - folga > a[2] or a[1] - folga > b[3] or b[1] - folga > a[3])
+
+
+def _vigas_da_planta_guardadas(pavimento, pilares: Sequence[Figura]) -> list[Figura]:
+    import os
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo.modelo.assinaturas import assinatura, assinaturas
+    vigas = pavimento.vigas
+    sig_vigas = {v.id: assinatura(v) for v in vigas}
+    sig_pilares = {f.elemento_id: f for f in pilares}
+    lajes = {}
+    for laje in pavimento.lajes:
+        lj = pt.ler(laje, pavimento.id, 1)
+        lajes[laje.id] = (assinatura(laje), _caixa_dos_pontos([getattr(lj, "contorno", None) or ()]),
+                          _leitura_da_laje(pavimento, laje))
+    if (len(sig_vigas) != len(vigas) or len(sig_pilares) != len(pilares) or len(lajes) != len(pavimento.lajes)):
+        _VIGAS_GUARDADAS.pop(pavimento.id, None)    # ids repetidos (a validação acusa): sem a conta por partes
+        return _vigas_da_planta(pavimento, pilares)
+    niveis = assinaturas(pavimento.niveis_auxiliares)
+    caixas = {v.id: _caixa_da_viga(v) for v in vigas}
+    velho = _VIGAS_GUARDADAS.get(pavimento.id)
+    figuras = None
+    if velho is not None and velho.niveis == niveis and all(c is not None for c in caixas.values()):
+        figuras = _vigas_perto_do_que_mudou(pavimento, pilares, velho, sig_vigas, caixas, lajes, sig_pilares)
+    conferir = os.environ.get("ESTRUCTO_CONFERIR_PLANTA") == "1"
+    if figuras is None:
+        figuras = _vigas_da_planta(pavimento, pilares)
+    elif conferir:
+        inteiro = _vigas_da_planta(pavimento, pilares)
+        if inteiro != figuras:
+            raise AssertionError(f"M3: vigas da planta {pavimento.id} refeitas por partes diferem da conta inteira")
+    if len(_VIGAS_GUARDADAS) >= _MAXIMO_PLANTAS_GUARDADAS:
+        _VIGAS_GUARDADAS.clear()
+    _VIGAS_GUARDADAS[pavimento.id] = _VigasGuardadas(niveis, sig_vigas, caixas, lajes, sig_pilares,
+                                                     {f.elemento_id: f for f in figuras})
+    return figuras
+
+
+def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vigas, caixas, lajes,
+                              sig_pilares) -> list[Figura] | None:
+    """As figuras das vigas com só as perto do que mudou refeitas; None quando não vale (refazer tudo)."""
+    mudou: list = []
+    direto: set = set()         # IU.F153: as vigas cuja figura encosta numa laje mudada (a conta delas lê a laje)
+    locais: dict = {}           # IU.F118: id da viga que só teve pontos mexidos → caixas dos trechos que mudaram
+    for vid in sig_vigas.keys() | velho.vigas.keys():
+        if sig_vigas.get(vid) != velho.vigas.get(vid):
+            if _so_apoios_de_vigas_que_nao_existem(velho.vigas.get(vid), sig_vigas.get(vid), sig_vigas):
+                continue
+            trechos = _trechos_mexidos(velho.vigas.get(vid), sig_vigas.get(vid))
+            if trechos is not None:
+                locais[vid] = trechos
+                mudou += trechos
+            else:
+                mudou += [c for c in (caixas.get(vid), velho.caixas.get(vid)) if c is not None]
+    for lid in lajes.keys() | velho.lajes.keys():
+        novo, antigo = lajes.get(lid), velho.lajes.get(lid)
+        if (novo and novo[0]) != (antigo and antigo[0]):
+            # IU.F118: as vigas só leem da laje o item dela em `_fundos_das_lajes` (contorno, fundo, nervuras): laje que
+            # mudou só noutra coisa (nervura, cargas, título) não mexe nas vigas; a que só mudou pontos do contorno
+            # mexe só perto dos lados mudados (o ponto que muda de lado no teste das faces fica na faixa varrida)
+            ln, la = (novo[2] if novo else None), (antigo[2] if antigo else None)
+            if novo and antigo and ln == la:
+                continue
+            if ln is not None and la is not None and ln[1:] == la[1:]:
+                pedacos = _pedacos_mexidos(la[0], ln[0], fechado=True)
+                if pedacos:
+                    mudou += [_caixa_crescida(p, 0.0) for p in pedacos]
+                    continue
+            # a laje sem contorno (menos de 3 vértices) não entra nos fundos das lajes: não mexe nas vigas
+            # IU.F153 (20/12/2026): a figura de uma viga só lê a laje em `_faces_rentes_a_laje`, por pontos a `folga`
+            # (1 cm) do contorno da própria figura, e esse contorno não depende das lajes. Então só a viga cuja figura
+            # chega a 1 cm da caixa da laje (antes ou depois) pode mudar por ela; as outras mudam só pelo resto do que
+            # mudou (as regras de cima e a 2ª passada). Antes a caixa inteira da laje entrava como mudada, com a margem
+            # de 1 m: a nervurada L407 do LAZER da OBRA-7 (34 × 24 m) aberta pelo apagar da V423 punha 31 das 45 vigas
+            # na conta, que desistia e refazia a planta inteira (~22 ms) para 4 figuras mudadas
+            for c in (novo, antigo):
+                if c is not None and c[1] is not None:
+                    direto |= _vigas_que_tocam(velho.figuras, caixas, c[1])
+    pilar_mudou = False
+    for pid in sig_pilares.keys() | velho.pilares.keys():
+        novo, antigo = sig_pilares.get(pid), velho.pilares.get(pid)
+        if novo != antigo:
+            pilar_mudou = True
+            for f in (novo, antigo):
+                c = None if f is None else _caixa_da_figura_pilar(f)
+                if c is not None:                 # sem contorno nem eixo o pilar não toca viga nenhuma
+                    mudou.append(c)
+    if not mudou and not direto:
+        return [velho.figuras[v.id] for v in pavimento.vigas if v.id in velho.figuras]
+    folga = MARGEM_VIZINHANCA
+    refazer = {vid for vid, c in caixas.items() if any(_caixas_cruzam(c, m, folga) for m in mudou)} | direto
+    # as faces vistas (`arestas_visiveis`) de uma viga leem os contornos das que tocam a caixa dela: a viga que
+    # encosta numa refeita (cujo contorno pode ter mudado) também é refeita, mesmo longe do que mudou
+    refazer |= locais.keys() & caixas.keys()     # a própria viga mexida (encurtada, o pedaço perdido pode ficar longe)
+    perto = set(refazer)
+    # IU.F118: da viga com só pontos mexidos, a figura muda só perto dos trechos mexidos (o resto do contorno lê o
+    # mesmo eixo, a mesma seção do trecho e as mesmas vizinhas): as que encostam no resto dela não precisam ser refeitas
+    caixas_perto = [c for v in perto for c in locais.get(v, (caixas[v],))]
+    encostam = {vid for vid, c in caixas.items() if vid not in perto
+                and any(_caixas_cruzam(c, b, folga) for b in caixas_perto)}
+    refazer |= encostam
+    # mudou meia planta: a conta inteira sai igual e mais simples. IU.F118: sem pilar mexido, as que só encostam vão
+    # para a 2ª passada (só as que encostam numa figura mudada são refeitas): contam só as de perto
+    # IU.F153 (20/12/2026): o limite passou de metade para três quartos. Desde o IU.F125 a conta por partes só faz as
+    # faces vistas dos alvos, e com a volta de vizinhas quase do tamanho da planta ainda sai mais barata que a inteira
+    # (OBRA-7 LAZER, apagar a V423: 28 de 45 vigas, 19 → 16 + 3 ms contra 22,7 da inteira)
+    if len(refazer if pilar_mudou else perto) * 4 > len(caixas) * 3:
+        return None
+    import copy as _copy
+    caixas_pilares = {f.elemento_id: _caixa_da_figura_pilar(f) for f in pilares}
+
+    def refeitas_de(alvo: set, completas: set = frozenset()) -> dict:
+        roda = set(alvo)
+        # IU.F99 (14/12/2026): uma volta de vizinhas basta. Tudo o que a figura de uma viga lê das outras (o encontro,
+        # o recorte pela de prioridade maior, as faces vistas, o tracejado sob a face vista de outra) fica a menos de
+        # 0,6 m dela, e o que muda esse pedaço da vizinha (o esticamento até a face de outra, o recorte por outra) é
+        # uma viga que também chega a esse pedaço, a menos de MARGEM_VIZINHANCA (1 m) das refeitas: já está na volta.
+        # A segunda volta só pesava (OBRA-7 TÉRREO: 37 a 46 vigas na conta de um pilar movido, para 6 a 15 refeitas;
+        # vigas da planta 26 → 16 ms). Os testes e as obras reais conferem com a conta inteira (ESTRUCTO_CONFERIR_PLANTA)
+        for _volta in range(1):
+            borda = [caixas[v] for v in roda]
+            roda |= {vid for vid, c in caixas.items()
+                     if vid not in roda and any(_caixas_cruzam(c, b, folga) for b in borda)}
+        # IU.F118: a vizinha que chega ao que mudou (`completas`, as de perto) entra com a volta de vizinhas dela, para a
+        # figura dela sair como na conta inteira (com o que mudou). Sem isso, na 2ª passada a vizinha de perto saía sem a
+        # viga mexida e a refeita que lê o contorno dela mudava de leve (OBRA-7 LAZER: V405 ao lado da V806, na troca da
+        # largura da V418 a 16 m dali; V805 depois do vértice da V806: faces vistas 0,6 mm fora, já na main)
+        extras = [caixas[v] for v in roda & completas if v not in alvo]
+        if extras:
+            roda |= {vid for vid, c in caixas.items()
+                     if vid not in roda and any(_caixas_cruzam(c, b, folga) for b in extras)}
+        parte = _copy.copy(pavimento)
+        parte.vigas = [v for v in pavimento.vigas if v.id in roda]
+        # IU.F91b (14/12/2026, cortar os tempos do modelador): só os pilares e as lajes cuja caixa chega a MARGEM_VIZINHANCA
+        # de uma viga da roda entram na conta (na ordem). Toda leitura deles nas contas das vigas passa antes pela
+        # caixa (`_pilares_perto`, `_caixas_longe`, `_na_caixa`, ponto dentro do pilar no X) e fica a menos de 0,6 m;
+        # os de longe só custavam a triagem (OBRA-7: ~100 pilares para cada ponta de ~40 vigas). Sem caixa: entra.
+        borda = [caixas[v] for v in roda]
+        if not borda:
+            return {}
+        geral = (min(b[0] for b in borda), min(b[1] for b in borda), max(b[2] for b in borda), max(b[3] for b in borda))
+
+        def perto(c) -> bool:
+            return c is None or (_caixas_cruzam(c, geral, folga) and any(_caixas_cruzam(c, b, folga) for b in borda))
+        parte.lajes = [lj for lj in pavimento.lajes if perto(lajes[lj.id][1])]
+        perto_pilares = [f for f in pilares if perto(caixas_pilares.get(f.elemento_id))]
+        return {f.elemento_id: f for f in _vigas_da_planta(parte, perto_pilares, alvos=set(alvo))}
+
+    # M3b (13/12/2026, 2ª passada): primeiro só as de perto; a que encosta só é refeita se encosta numa refeita cuja
+    # figura mudou (o que ela lê da vizinha é a figura; o resto do que ela lê está a menos de 0,6 m e não mudou), com
+    # a volta de vizinhas dela. Na OBRA-7 a roda do grip cai de 37–58 para 20–41 vigas. Pilar mexido muda quase sempre as
+    # vigas que chegam nele (a 2ª passada sairia mais cara): uma passada só, como antes. Com ESTRUCTO_CONFERIR_PLANTA
+    # os testes conferem com a conta inteira
+    if pilar_mudou:
+        refeitas = refeitas_de(refazer)
+        return _montar_vigas(pavimento, velho, refazer, refeitas)
+    refeitas = refeitas_de(perto)
+    mudaram = [c for v in perto if refeitas.get(v) != velho.figuras.get(v) for c in locais.get(v, (caixas[v],))]
+    precisam = {vid for vid in encostam if any(_caixas_cruzam(caixas[vid], b, folga) for b in mudaram)}
+    # IU.F155 (20/12/2026): a viga com só pontos mexidos pode mudar o contorno também longe dos trechos mexidos: o grip
+    # que estica a V25 inclinada da OBRA-1 (TÉRREO) na mesma reta refaz a direção do trecho, e o canto da outra ponta,
+    # arredondado a 6 casas, passou de −6,105711 para −6,10571; a V13, que encosta nesse canto e não chegava aos
+    # trechos mexidos, ficava com as faces vistas da vez anterior (a conta inteira dava a nova). Os vértices do contorno
+    # que mudaram (os de antes e os de agora) também entram como mudados, e as vigas que chegam a eles, de perto ou não,
+    # vão para a 2ª passada
+    cantos = [c for v in perto if v in locais and refeitas.get(v) != velho.figuras.get(v)
+              for c in _vertices_mudados(velho.figuras.get(v), refeitas.get(v))]
+    if cantos:
+        mudaram += cantos
+        precisam |= {vid for vid, c in caixas.items() if vid not in perto
+                     and any(_caixas_cruzam(c, b, folga) for b in cantos)}
+    refazer = perto
+    if precisam:                # cada uma com a volta de vizinhas dela, como as de perto: a conta é a mesma
+        segunda = refeitas_de(precisam, perto)
+        refeitas.update((vid, segunda[vid]) for vid in precisam if vid in segunda)
+        refazer = perto | precisam
+    return _montar_vigas(pavimento, velho, refazer, refeitas)
+
+
+def _vertices_mudados(antiga, nova) -> list:
+    """IU.F155: as caixas (um ponto só) dos vértices do contorno que estão numa das figuras e não na outra; sem uma
+    delas, nada (a viga nova ou apagada já entra inteira pela caixa dela)."""
+    if antiga is None or nova is None or antiga.contornos == nova.contornos:
+        return []
+    va = {q for anel in antiga.contornos for q in anel}
+    vn = {q for anel in nova.contornos for q in anel}
+    return [(x, y, x, y) for x, y in va ^ vn]
+
+
+_FOLGA_FACES_RENTES = 0.01      # m: a `folga` de `_faces_rentes_a_laje` (o ponto de prova fora da face da viga)
+
+
+def _vigas_que_tocam(figuras: dict, caixas: dict, caixa_laje) -> set:
+    """IU.F153: as vigas (das `caixas`, as de agora) cuja figura guardada tem o contorno a até a folga dos pontos de
+    prova de `_faces_rentes_a_laje` (mais 1 mm) da caixa do contorno da laje: só nelas um ponto de prova pode cair dentro
+    da laje. Viga sem figura guardada (nova) entra."""
+    margem = _FOLGA_FACES_RENTES + 1e-3
+    saida = set()
+    for vid in caixas:
+        f = figuras.get(vid)
+        if f is None:
+            saida.add(vid)
+            continue
+        cx = _caixa_dos_pontos(f.contornos)
+        if cx is not None and _caixas_cruzam(cx, caixa_laje, margem):
+            saida.add(vid)
+    return saida
+
+
+def _so_apoios_de_vigas_que_nao_existem(antiga, nova, existentes) -> bool:
+    """IU.F153 (20/12/2026): a viga mudou só na lista `apoios` e só em ids de vigas que não existem agora (apagar uma
+    viga com `propagar` tira o id dela dos apoios das outras). A conta das figuras lê `Viga.apoios` só pelos ids das
+    vigas da planta (`escolhidos` em `_receber_no_x`, `apoios_da_viga` e `marcas_de_apoio`, sempre `outra.id in …`):
+    um id sem viga não pesa, e o que a viga que sumiu mudava nas outras fica na caixa dela, que já entra como mudada.
+    Então essa mudança não põe a viga na conta (a V413 de 34 m, apoiada na V423 apagada, punha 10 vigas)."""
+    if antiga is None or nova is None or antiga[0] is not nova[0] or antiga[0].__name__ != "Viga":
+        return False
+    ia = _indice("apoios")
+    va, vn = antiga[1], nova[1]
+    if len(va) != len(vn) or type(va[ia]) is not list or type(vn[ia]) is not list:
+        return False
+    if any(a != b for i, (a, b) in enumerate(zip(va, vn)) if i != ia):
+        return False
+    k = sum(1 for v in va[:ia] if type(v) is list or type(v) is dict)
+    ca, cn = antiga[2], nova[2]
+    if len(ca) != len(cn) or any(a != b for i, (a, b) in enumerate(zip(ca, cn)) if i != k) or antiga[3:] != nova[3:]:
+        return False
+    return not any(i in existentes for i in set(ca[k]) ^ set(cn[k]))
+
+
+def _trechos_mexidos(antiga, nova) -> list | None:
+    """IU.F118 (15/12/2026, cortar os tempos do modelador): as caixas (com a largura e a excentricidade, como
+    `_caixa_da_viga`) dos pedaços do eixo que mudaram entre duas assinaturas da mesma viga, quando só os pontos
+    mudaram, com o mesmo número de vértices (os trechos guardam a seção, a excentricidade e o desnível pelo índice), sem
+    rampa (`dfs_fim`: o topo varia com o comprimento) e sem articulações (abscissas). None nos outros casos (a viga
+    inteira conta como mudada, como antes). Motivo: o grip na ponta de uma viga comprida (OBRA-7 LAZER, 25–34 m)
+    marcava a caixa da viga inteira, que cruza meia planta, e a conta por partes desistia (45 vigas, 33–48 ms)."""
+    if antiga is None or nova is None or antiga[0] is not nova[0] or antiga[0].__name__ != "Viga":
+        return None
+    ip, idfs, iart = _indice("pontos"), _indice("dfs_fim"), _indice("articulacoes")
+    va, vn = antiga[1], nova[1]
+    if len(va) != len(vn) or va[idfs] is not None or vn[idfs] is not None or va[iart] or vn[iart]:
+        return None
+    if type(va[ip]) is not list or type(vn[ip]) is not list:
+        return None
+    if any(a != b for i, (a, b) in enumerate(zip(va, vn)) if i != ip):
+        return None
+    # as cópias rasas das listas e dicionários (o que a tela muda no lugar): iguais menos a dos pontos
+    k = sum(1 for v in va[:ip] if type(v) is list or type(v) is dict)
+    ca, cn = antiga[2], nova[2]
+    if len(ca) != len(cn) or any(a != b for i, (a, b) in enumerate(zip(ca, cn)) if i != k) or antiga[3:] != nova[3:]:
+        return None
+    pedacos = _pedacos_mexidos(ca[k], cn[k], fechado=False)
+    if not pedacos:
+        return None
+    trechos = [t for t in (vn[_indice("secoes_trecho")] or []) if isinstance(t, dict)]
+    r = (max([float(vn[_indice("b")] or 0.0)] + [float(t.get("b", 0.0)) for t in trechos])
+         + abs(float(vn[_indice("excentricidade")] or 0.0)) + max([0.0] + [abs(float(t.get("exc", 0.0))) for t in trechos]))
+    return [_caixa_crescida(p, r) for p in pedacos]
+
+
+def _caixa_crescida(pontos, r: float) -> tuple[float, float, float, float]:
+    xs, ys = [q[0] for q in pontos], [q[1] for q in pontos]
+    return (min(xs) - r, min(ys) - r, max(xs) + r, max(ys) + r)
+
+
+def _indice(nome: str) -> int:
+    """Posição do campo `nome` da Viga nos valores da assinatura (os campos menos `revisao`)."""
+    i = _INDICES_VIGA.get(nome)
+    if i is None:
+        from dataclasses import fields as _fields
+        from estructo.modelo.elementos import Viga
+        i = _INDICES_VIGA[nome] = [f.name for f in _fields(Viga) if f.name != "revisao"].index(nome)
+    return i
+
+
+_INDICES_VIGA: dict = {}
+
+
+def _pedacos_mexidos(antigos, novos, fechado: bool) -> list | None:
+    """IU.F118: os pedaços (listas de pontos; a caixa de cada um cobre o que mudou ali) em que a linha (ou o anel, com
+    `fechado`) de pontos `novos` difere de `antigos`, lado a lado (o lado i liga o ponto i ao seguinte). Lado igual não
+    entra; lado que só cresceu ou encurtou na mesma reta e no mesmo sentido entra só com o pedaço ganho ou perdido; os
+    outros entram com as quatro pontas (a caixa cobre a faixa varrida entre o lado antigo e o novo). None quando o
+    número de pontos muda (sem correspondência lado a lado)."""
+    a_pts = [(float(x), float(y)) for x, y in antigos]
+    n_pts = [(float(x), float(y)) for x, y in novos]
+    if len(a_pts) != len(n_pts) or len(n_pts) < 2:
+        return None
+    n = len(n_pts)
+    lados = n if fechado else n - 1
+    if not fechado and any(math.dist(p, q) <= 1e-9 for pts in (a_pts, n_pts) for p, q in zip(pts, pts[1:])):
+        return None                 # trecho sem comprimento sai das faixas e desloca os índices: a viga inteira
+    saida: list = []
+    for i in range(lados):
+        j = (i + 1) % n
+        a0, a1, n0, n1 = a_pts[i], a_pts[j], n_pts[i], n_pts[j]
+        if a0 == n0 and a1 == n1:
+            continue
+        pedacos = _pedacos_do_lado(a0, a1, n0, n1)
+        saida += pedacos
+        if not fechado and len(pedacos) == 1 and len(pedacos[0]) == 4:
+            # o lado mudou de direção: a esquadria dos lados vizinhos (`faixas_da_polilinha`) muda neles inteiros
+            for k in (i - 1, i + 1):
+                if 0 <= k < lados:
+                    saida.append([a_pts[k], a_pts[k + 1], n_pts[k], n_pts[k + 1]])
+    return saida
+
+
+def _pedacos_do_lado(a0, a1, n0, n1) -> list:
+    dx, dy = a1[0] - a0[0], a1[1] - a0[1]
+    ex, ey = n1[0] - n0[0], n1[1] - n0[1]
+    la, ln = math.hypot(dx, dy), math.hypot(ex, ey)
+    inteiro = [[a0, a1, n0, n1]]
+    if la < 1e-9 or ln < 1e-9:
+        return inteiro
+    # IU.F155 (20/12/2026): só o lado na horizontal ou na vertical, antes e depois, fica com a direção exata ao
+    # esticar ou encurtar. No inclinado, a direção refeita com o comprimento novo muda no último algarismo, e o que se lê
+    # dela longe da ponta mexida muda junto (OBRA-2 COBERTURA: o grip na V111 inclinada mudou o ângulo do apoio dela na
+    # V143, 1,123302714075443 × …4153, a 6 m da ponta; OBRA-1 TÉRREO: o canto da outra ponta da V25): o lado inteiro
+    if not ((dx == 0.0 and ex == 0.0) or (dy == 0.0 and ey == 0.0)):
+        return inteiro
+    ux, uy = dx / la, dy / la
+    tol = 1e-9 * max(1.0, la, ln)
+    # mesma reta: as duas pontas do lado novo sobre a reta do antigo, no mesmo sentido
+    if (abs((n0[0] - a0[0]) * uy - (n0[1] - a0[1]) * ux) > tol or abs((n1[0] - a0[0]) * uy - (n1[1] - a0[1]) * ux) > tol
+            or ex * ux + ey * uy <= 0.0):
+        return inteiro
+    s0 = (n0[0] - a0[0]) * ux + (n0[1] - a0[1]) * uy
+    s1 = (n1[0] - a0[0]) * ux + (n1[1] - a0[1]) * uy
+    saida = []
+    for p, q in ((min(0.0, s0), max(0.0, s0)), (min(la, s1), max(la, s1))):
+        if q > p:
+            saida.append([(a0[0] + ux * p, a0[1] + uy * p), (a0[0] + ux * q, a0[1] + uy * q)])
+    return saida
+
+
+def _leitura_da_laje(pavimento, laje):
+    """IU.F118: o que as vigas da planta leem da laje (o item dela em `_fundos_das_lajes`: contorno, fundo e se tem
+    nervuras), ou None quando ela não entra lá."""
+    from estructo.modelo import pavimento_tipo as pt
+    lj = pt.ler(laje, pavimento.id, 1)
+    if getattr(lj, "sem_contorno", False) or len(lj.contorno) < 3:
+        return None
+    return (tuple(tuple(q) for q in lj.contorno), -_rebaixo_total(pavimento, lj) - float(lj.espessura),
+            getattr(lj, "tipo", "Maciça") != "Maciça")   # nervurada ou treliçada (NERV … ENCH do LDF)
+
+
+def _montar_vigas(pavimento, velho: _VigasGuardadas, refazer: set, refeitas: dict) -> list[Figura]:
+    saida = []
+    for v in pavimento.vigas:
+        f = refeitas.get(v.id) if v.id in refazer else velho.figuras.get(v.id)
+        if v.id in refazer or v.id in velho.figuras:
+            if f is not None:
+                saida.append(f)
+        elif v.id in refeitas:                    # viga nova longe de tudo (não deveria acontecer: está em `mudou`)
+            saida.append(refeitas[v.id])
+    return saida
+
+
+# MS.5b (12/12/2026, modelador sem travar): as vigas da planta vizinha (esmaecidas) só leem a própria planta (id,
+# vigas, lajes e níveis auxiliares) e a camada; ficam guardadas por esses valores (`assinaturas`): mover um pilar
+# refazia também as vigas da planta de baixo (40 ms no OBRA-7). Figuras congeladas: podem ser devolvidas de novo.
+_MEMO_VIGAS_VIZINHAS = None
+
+
+def _figuras_vigas_pelo_valor(pavimento, camada: str) -> list[Figura]:
+    global _MEMO_VIGAS_VIZINHAS
+    from estructo.modelo.assinaturas import MemoPeloValor, assinaturas
+    if _MEMO_VIGAS_VIZINHAS is None:
+        _MEMO_VIGAS_VIZINHAS = MemoPeloValor()
+    chave = (pavimento.id, camada, assinaturas(pavimento.vigas), assinaturas(pavimento.lajes),
+             assinaturas(pavimento.niveis_auxiliares))
+    achou, figuras = _MEMO_VIGAS_VIZINHAS.achar((pavimento.id, camada), chave)
+    if not achou:
+        figuras = _figuras_vigas(pavimento, camada)
+        _MEMO_VIGAS_VIZINHAS.guardar((pavimento.id, camada), chave, figuras)
+    return list(figuras)
 
 
 def _receber_no_x(vigas_pav, pilares: Sequence[Figura], escolhidos: dict[str, set[str]]) -> None:
@@ -1886,6 +2809,19 @@ def _caixa_contorno(contorno: tuple) -> tuple[float, float, float, float]:
     return min(xs) - 1e-6, min(ys) - 1e-6, max(xs) + 1e-6, max(ys) + 1e-6
 
 
+def _caixas_dos_pilares(pilares: Sequence[Figura]) -> list:
+    """(figura, caixas de `_caixa_contorno` da seção e da de baixo) de cada pilar, na ordem (`_pilares_perto`)."""
+    return [(f, [_caixa_contorno(tuple(c)) for c in (f.contornos[0], f.contorno_abaixo) if c]) for f in pilares]
+
+
+def _pilares_perto(cx, pilares: Sequence[Figura], caixas: list | None = None) -> list[Figura]:
+    """Os pilares (na ordem) com a seção ou a de baixo na caixa `cx`; `caixas` = `_caixas_dos_pilares(pilares)` já
+    feitas (MS.5c, 12/12/2026: cada viga refazia as caixas de todos os pilares)."""
+    if caixas is None:
+        caixas = _caixas_dos_pilares(pilares)
+    return [f for f, cs in caixas if any(_caixas_tocam(cx, c) for c in cs)]
+
+
 def _dentro(p: Ponto, contorno) -> bool:
     """Ponto dentro ou na borda; a caixa descarta antes o que está longe (latência do G05A, J.7)."""
     if not contorno:
@@ -1907,6 +2843,25 @@ def _caixa_eixo(eixo: Sequence[Ponto], folga: float = 0.01) -> tuple[float, floa
 
 def _caixas_tocam(a, b) -> bool:
     return a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]
+
+
+# MS.2 (11/12/2026): folga da triagem dos encontros de eixos pela caixa. `ponto_de_encontro` e `_no_eixo` só acham
+# ponto a até 1e-3 de um eixo (o cruzamento cai dentro dos dois trechos): eixos com as caixas mais longe que isso não
+# se encontram, e a conta deles pode ficar de fora sem mudar a resposta
+FOLGA_ENCONTRO = 1e-3 + 1e-6
+
+
+@functools.lru_cache(maxsize=8192)
+def _caixa_do_eixo_guardada(eixo: tuple) -> tuple[float, float, float, float]:
+    return _caixa_eixo(eixo, FOLGA_ENCONTRO)
+
+
+def _eixos_perto(viga: Figura, vigas: Sequence[Figura]) -> list[Figura]:
+    """As vigas de `vigas` (na mesma ordem) cujo eixo pode tocar o da `viga` (caixas com `FOLGA_ENCONTRO`)."""
+    if len(viga.eixo) < 2:
+        return list(vigas)
+    cx = _caixa_do_eixo_guardada(tuple(viga.eixo))
+    return [o for o in vigas if len(o.eixo) < 2 or _caixas_tocam(cx, _caixa_do_eixo_guardada(tuple(o.eixo)))]
 
 
 def encontros_de_vigas(vigas: Sequence[Figura], pilares: Sequence[Figura]) -> list[tuple[Ponto, str, str, str]]:
@@ -1942,7 +2897,8 @@ def _no_eixo(p: Ponto, eixo: Sequence[Ponto], tol: float) -> tuple[float, float]
 
 
 def apoios_da_viga(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Figura],
-                   escolhidos: dict[str, set[str]] | None = None, faces: Sequence[Ponto] = ()) -> tuple:
+                   escolhidos: dict[str, set[str]] | None = None, faces: Sequence[Ponto] = (),
+                   caixas: list | None = None) -> tuple:
     """Onde a viga se apoia, para o símbolo da planta (exemplo do TQS do Eng. Rodrigo, 09/11/2026): triângulo no
     pilar e barra na viga que recebe. Hipótese D-30, pela geometria (os apoios por ID entram com o lançamento, J.2):
     - vértice do eixo dentro de um pilar da planta → apoio no pilar;
@@ -1956,9 +2912,7 @@ def apoios_da_viga(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Figu
     saida = []
     pontas = (viga.eixo[0], viga.eixo[-1]) if viga.eixo else ()
     if viga.eixo:            # todo ponto testado abaixo está no eixo: só os pilares perto dele contam (J.7)
-        cx = _caixa_eixo(viga.eixo, 1e-3)
-        pilares = [f for f in pilares if any(_caixas_tocam(cx, _caixa_contorno(tuple(c)))
-                                             for c in (f.contornos[0], f.contorno_abaixo) if c)]
+        pilares = _pilares_perto(_caixa_eixo(viga.eixo, 1e-3), pilares, caixas)
     for p in viga.eixo:
         if _no_pilar(p, pilares):
             saida.append(("pilar", p, 0.0))
@@ -1968,7 +2922,7 @@ def apoios_da_viga(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Figu
         if not any(math.dist(q, p) <= 0.05 for p in pontas_no_pilar) and not any(
                 math.dist(q, x[1]) <= 1e-6 for x in saida):
             saida.append(("pilar", q, 0.0))
-    for outra in vigas:
+    for outra in _eixos_perto(viga, vigas):            # MS.2: as longe não se encontram com esta
         if outra.elemento_id == viga.elemento_id or len(outra.eixo) < 2 or len(viga.eixo) < 2:
             continue
         if outra.elemento_id in meus:                                   # escolha: esta apoia na outra
@@ -1987,7 +2941,8 @@ def apoios_da_viga(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Figu
 
 
 def marcas_de_apoio(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Figura],
-                    escolhidos: dict[str, set[str]] | None = None) -> tuple[tuple[str, Ponto], ...]:
+                    escolhidos: dict[str, set[str]] | None = None,
+                    caixas: list | None = None) -> tuple[tuple[str, Ponto], ...]:
     """Marcas só de desenho, fora dos apoios estruturais (J.15b, convenção do TQS, pedidos de 11/11/2026 01h45 e
     01h52): "livre" na ponta que não toca pilar, apoio nem outra viga (só o círculo); "indefinido" ("*") no encontro
     de vigas em L ou X sem escolha de quem apoia em quem, fora de pilar, uma vez por par (na viga de menor id).
@@ -1997,17 +2952,16 @@ def marcas_de_apoio(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Fig
     saida: list[tuple[str, Ponto]] = []
     if len(viga.eixo) < 2:
         return ()
-    cx = _caixa_eixo(viga.eixo, 1e-3)
-    pilares = [f for f in pilares if any(_caixas_tocam(cx, _caixa_contorno(tuple(c)))
-                                         for c in (f.contornos[0], f.contorno_abaixo) if c)]
+    pilares = _pilares_perto(_caixa_eixo(viga.eixo, 1e-3), pilares, caixas)
+    perto = _eixos_perto(viga, vigas)                  # MS.2: as longe não tocam as pontas nem o eixo desta
     for p in (viga.eixo[0], viga.eixo[-1]):
         if _no_pilar(p, pilares) or any(math.dist(p, x[1]) <= 0.10 for x in viga.apoios):
             continue
         if any(o.elemento_id != viga.elemento_id and len(o.eixo) > 1 and _no_eixo(p, o.eixo, 1e-3) is not None
-               for o in vigas):
+               for o in perto):
             continue
         saida.append(("livre", p))
-    for outra in vigas:
+    for outra in perto:
         if (outra.elemento_id <= viga.elemento_id or len(outra.eixo) < 2
                 or outra.elemento_id in meus or viga.elemento_id in escolhidos.get(outra.elemento_id, set())):
             continue
@@ -2018,7 +2972,241 @@ def marcas_de_apoio(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Fig
 
 
 def referencias_de_snap(figuras: Iterable[Figura]) -> snaps.Referencias:
-    """Pontos e segmentos das figuras do pavimento ativo (os vizinhos não dão snap)."""
+    """Pontos e segmentos das figuras do pavimento ativo (os vizinhos não dão snap).
+
+    IU.F103 (15/12/2026): a parte de cada figura (pontos com a chave de `snaps._sem_repetidos`, segmentos, eixos,
+    polígonos e inserções em float) fica guardada pela figura (a figura que não mudou volta a mesma do redesenho por
+    partes); depois de um comando só as refeitas são convertidas, e a soma tira os repetidos como `snaps.referencias`.
+    O resultado é o de `_referencias_de_snap_inteiras` (OBRA-7, no programa: 24 → 4 ms por comando).
+
+    IU.F111 (15/12/2026): a parte guarda também as matrizes da triagem do cursor (pontos, segmentos, médios e centros
+    geométricos), e as referências saem com elas montadas por junção (`Referencias.matriz`, `medios`, `centroides` e as
+    caixas de `_perto`). Antes o 1º movimento ou clique depois de cada comando as refazia das ~14 mil tuplas das
+    cubetas (LAZER da OBRA-7: ~45 ms no snap do clique). Os valores são os mesmos da conta preguiçosa.
+
+    IU.F139 (19/12/2026, o 1º movimento depois de um comando): o bloco guardado da laje é reconhecido pelas figuras
+    (comparadas em C), sem ler o id de cada cubeta, e entra na soma com uma passada só pelos pontos (`_SomaSnap.bloco`).
+    LAZER da OBRA-7 (3.284 cubetas): ~5,6 → ~2,5 ms."""
+    figuras = list(figuras)
+    try:
+        return _referencias_de_snap(figuras, True)
+    except _BlocoRepetido:          # um bloco tinha ponto já visto (fica marcado): a soma de novo, sem o atalho
+        return _referencias_de_snap(figuras, False)
+
+
+class _BlocoRepetido(Exception):
+    """`_SomaSnap.bloco`: o bloco tinha ponto já visto e a soma rápida já mexeu nos vistos (a conta recomeça)."""
+
+
+def _referencias_de_snap(figuras, atalho: bool) -> snaps.Referencias:
+    s = _SomaSnap()
+    s.atalho = atalho
+    ativos = [f for f in figuras if f.camada == "ativo"]
+    n = len(ativos)
+    i = 0
+    blocos = _MEMO_BLOCOS_SNAP
+    while i < n:
+        f = ativos[i]
+        if f.tipo != "Cubeta":
+            s.parte(_parte_guardada(f))
+            i += 1
+            continue
+        # IU.F116: as cubetas seguidas de uma laje são somadas num bloco, guardado enquanto as figuras são as mesmas
+        laje = f.elemento_id.partition("#")[0]
+        achado = blocos.get(laje)
+        if achado is not None:      # IU.F139: as mesmas figuras do bloco guardado, e a sequência da laje acaba nelas
+            fim = i + len(achado[0])
+            if (fim <= n and all(map(operator.is_, achado[0], ativos[i:fim]))
+                    and not (fim < n and ativos[fim].tipo == "Cubeta"
+                             and ativos[fim].elemento_id.partition("#")[0] == laje)):
+                s.bloco(achado[1])
+                i = fim
+                continue
+        j = i + 1
+        while j < n and ativos[j].tipo == "Cubeta" and ativos[j].elemento_id.partition("#")[0] == laje:
+            j += 1
+        s.bloco(_bloco_guardado(laje, ativos[i:j]))
+        i = j
+    vistos, novos, insercoes = s.vistos, s.novos, s.insercoes
+    segmentos, eixos, poligonos = s.segmentos, s.eixos, s.poligonos
+    m_pontos, m_segs, medios, centroides, m_centr = s.m_pontos, s.m_segs, s.medios, s.centroides, s.m_centr
+    saida = snaps.Referencias(tuple(vistos.values()), tuple(segmentos), tuple(eixos), (), (), tuple(poligonos),
+                              tuple(insercoes.values()))
+    object.__setattr__(saida, "_chaves", vistos)        # `snaps.somar` junta sem refazer as chaves
+    snaps.guardar_matrizes(saida, np.concatenate(m_pontos)[np.asarray(novos, dtype=bool)] if m_pontos else None,
+                           np.concatenate(m_segs) if m_segs else None, tuple(medios),
+                           tuple(centroides), np.concatenate(m_centr) if m_centr else None)
+    return saida
+
+
+_MEMO_SNAP: dict = {}           # id da figura → (figura, parte); a figura guardada impede o reuso do endereço
+_MAXIMO_MEMO_SNAP = 200_000
+_MEMO_BLOCOS_SNAP: dict = {}    # laje → (figuras do bloco, soma do bloco)
+_MAXIMO_BLOCOS_SNAP = 4_000
+
+
+def _parte_guardada(f: Figura) -> tuple:
+    memo = _MEMO_SNAP
+    achado = memo.get(id(f))
+    if achado is None or achado[0] is not f:
+        achado = (f, _parte_de_snap(f))
+        if len(memo) >= _MAXIMO_MEMO_SNAP:
+            memo.clear()
+        memo[id(f)] = achado
+    return achado[1]
+
+
+class _SomaSnap:
+    """A soma das partes de snap na ordem das figuras (a conta do IU.F103/IU.F111): pontos sem repetidos (o primeiro
+    fica), com a marca de novo por ponto (as linhas da matriz que ficam), e as listas e matrizes juntadas.
+
+    IU.F116 (15/12/2026, o 1º movimento depois do comando): um bloco já somado (as cubetas de uma laje) entra de uma
+    vez quando nenhum ponto dele já foi visto (a conta em C do dicionário); senão, ponto a ponto, como antes. No LAZER
+    da OBRA-7 (3.284 cubetas, ~14 mil pontos, quase nenhum repetido) a soma refeita depois de cada comando levava
+    ~15 ms no laço ponto a ponto."""
+
+    def __init__(self) -> None:
+        self.vistos: dict = {}
+        self.novos: list = []
+        self.insercoes: dict = {}
+        self.segmentos: list = []
+        self.eixos: list = []
+        self.poligonos: list = []
+        self.m_pontos: list = []
+        self.m_segs: list = []
+        self.medios: list = []
+        self.centroides: list = []
+        self.m_centr: list = []
+        self.pontos_todos: list | None = None       # no bloco: todos os pontos na ordem (para o caminho ponto a ponto)
+        self.repete = False                         # IU.F139: o bloco já teve ponto visto antes dele na soma
+        self.atalho = False                         # IU.F139: a soma entra com os blocos numa passada
+        self.insercoes_todas: list | None = None
+
+    def parte(self, parte: tuple) -> None:
+        pts, segs, eix, pols, ins, (mp, ms, med, cen, mc) = parte
+        vistos, novos = self.vistos, self.novos
+        for chave, q in pts:
+            if chave not in vistos:
+                vistos[chave] = q
+                novos.append(True)
+            else:
+                novos.append(False)
+        if self.pontos_todos is not None:
+            self.pontos_todos += pts
+            self.insercoes_todas += ins
+        self.segmentos += segs
+        self.eixos += eix
+        self.poligonos += pols
+        insercoes = self.insercoes
+        for chave, q in ins:
+            if chave not in insercoes:
+                insercoes[chave] = q
+        if pts:
+            self.m_pontos.append(mp)
+        if segs:
+            self.m_segs.append(ms)
+            self.medios += med
+        if cen:
+            self.centroides += cen
+            self.m_centr.append(mc)
+
+    def bloco(self, b: "_SomaSnap") -> None:
+        if self.atalho and not b.repete:
+            # IU.F139: sem ponto já visto (o comum), uma passada: o tamanho diz se algum ponto já estava; se estava,
+            # o valor dele foi trocado pelo do bloco e a soma recomeça, com o bloco marcado (ponto a ponto nele)
+            vistos = self.vistos
+            n0 = len(vistos)
+            vistos.update(b.vistos)                 # a ordem do bloco: a 1ª ocorrência de cada ponto
+            if len(vistos) != n0 + len(b.vistos):
+                b.repete = True
+                raise _BlocoRepetido
+            self.novos += b.novos
+        elif self.vistos.keys().isdisjoint(b.vistos):
+            self.vistos.update(b.vistos)            # a ordem do bloco: a 1ª ocorrência de cada ponto
+            self.novos += b.novos
+        else:
+            vistos, novos = self.vistos, self.novos
+            for chave, q in b.pontos_todos:
+                if chave not in vistos:
+                    vistos[chave] = q
+                    novos.append(True)
+                else:
+                    novos.append(False)
+        if self.insercoes.keys().isdisjoint(b.insercoes):
+            self.insercoes.update(b.insercoes)
+        else:
+            for chave, q in b.insercoes_todas:
+                if chave not in self.insercoes:
+                    self.insercoes[chave] = q
+        self.segmentos += b.segmentos
+        self.eixos += b.eixos
+        self.poligonos += b.poligonos
+        self.m_pontos += b.m_pontos
+        self.m_segs += b.m_segs
+        self.medios += b.medios
+        self.centroides += b.centroides
+        self.m_centr += b.m_centr
+
+
+def _bloco_guardado(chave: str, figuras: list) -> _SomaSnap:
+    import operator
+    achado = _MEMO_BLOCOS_SNAP.get(chave)
+    if achado is not None and len(achado[0]) == len(figuras) and all(map(operator.is_, achado[0], figuras)):
+        return achado[1]
+    b = _SomaSnap()
+    b.pontos_todos, b.insercoes_todas = [], []
+    for f in figuras:
+        b.parte(_parte_guardada(f))
+    if b.m_pontos:                                  # o bloco entra como uma matriz só de cada tipo
+        b.m_pontos = [np.concatenate(b.m_pontos)]
+    if b.m_segs:
+        b.m_segs = [np.concatenate(b.m_segs)]
+    if b.m_centr:
+        b.m_centr = [np.concatenate(b.m_centr)]
+    if len(_MEMO_BLOCOS_SNAP) >= _MAXIMO_BLOCOS_SNAP:
+        _MEMO_BLOCOS_SNAP.clear()
+    _MEMO_BLOCOS_SNAP[chave] = (tuple(figuras), b)
+    return b
+
+
+def _chave_snap(q) -> tuple:
+    p = snaps._p(q)
+    return (round(p[0], 9), round(p[1], 9)), p
+
+
+def _parte_de_snap(f: Figura) -> tuple:
+    pontos: list = []
+    segmentos: list = []
+    eixos: list = []
+    poligonos: list = []
+    insercoes: list = []
+    for anel in f.contornos + f.furos + ((f.contorno_abaixo,) if f.contorno_abaixo else ()):
+        pontos += anel
+        segmentos += list(zip(anel, anel[1:] + anel[:1]))
+    if f.tipo != "Viga":        # J.19: Centro geométrico (o da viga cai fora dela e tiraria a ponta do eixo)
+        poligonos += [anel for anel in f.contornos if len(anel) >= 3]
+    if f.tipo == "Pilar":
+        insercoes += f.eixo                   # J.19: o ponto de inserção do pilar é a captura Inserção
+    else:
+        pontos += f.eixo
+        segmentos += list(zip(f.eixo, f.eixo[1:]))
+        if f.tipo == "Viga":
+            eixos += list(zip(f.eixo, f.eixo[1:]))
+    p = snaps._p
+    chaves = tuple(map(_chave_snap, pontos))
+    segs = tuple((p(a), p(b)) for a, b in segmentos)
+    pols = tuple(tuple(p(q) for q in anel) for anel in poligonos)
+    # IU.F111: as matrizes da triagem do cursor (as mesmas contas de `snaps.Referencias`, por figura)
+    cen = tuple(c for c in map(snaps.centroide, pols) if c is not None)
+    matrizes = (np.asarray([q for _c, q in chaves], dtype=float).reshape(-1, 2),
+                np.asarray(segs, dtype=float).reshape(-1, 4),
+                tuple(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in segs),
+                cen, np.asarray(cen, dtype=float).reshape(-1, 2))
+    return (chaves, segs, tuple((p(a), p(b)) for a, b in eixos), pols, tuple(map(_chave_snap, insercoes)), matrizes)
+
+
+def _referencias_de_snap_inteiras(figuras: Iterable[Figura]) -> snaps.Referencias:
+    """A conta de antes do IU.F103 (oráculo dos testes)."""
     pontos: list[Ponto] = []
     segmentos: list[tuple[Ponto, Ponto]] = []
     eixos: list[tuple[Ponto, Ponto]] = []
@@ -2042,13 +3230,102 @@ def referencias_de_snap(figuras: Iterable[Figura]) -> snaps.Referencias:
     return snaps.referencias(pontos, segmentos, eixos, poligonos=poligonos, insercoes=insercoes)
 
 
+# IU.F124 (16/12/2026, cortar os tempos do modelador): as figuras do ativo de cada tipo, para a lista de figuras da vez.
+# O redesenho da planta passava por todas as ~3.500 figuras do LAZER da OBRA-7 (quase todas cubetas) em cada conta que só
+# lê vigas, pilares ou lajes (vazios, cargas, apoios das lajes, seleção): ~0,3 ms por passada, várias por comando. A
+# lista de figuras não muda depois de montada; a guarda confere o objeto, o tamanho e as pontas.
+_INDICE_ATIVAS: list = []
+
+
+def _indice_das_ativas(figuras) -> list:
+    g = _INDICE_ATIVAS
+    n = len(figuras)
+    if g and g[0] is figuras and g[1] == n and (n == 0 or (g[2] is figuras[0] and g[3] is figuras[-1])):
+        return g
+    por: dict = {}
+    for k, f in enumerate(figuras):
+        if f.camada == "ativo":
+            par = por.get(f.tipo)
+            if par is None:
+                par = por[f.tipo] = ([], [])
+            par[0].append(k)
+            par[1].append(f)
+    g[:] = [figuras, n, figuras[0] if n else None, figuras[-1] if n else None, por, {}, {}]
+    return g
+
+
+def figuras_ativas(figuras: Sequence[Figura], tipos: tuple[str, ...]) -> tuple[Figura, ...]:
+    """As figuras do pavimento ativo (`camada == "ativo"`) dos `tipos`, na ordem de `figuras` (o mesmo que
+    `tuple(f for f in figuras if f.camada == "ativo" and f.tipo in tipos)`)."""
+    g = _indice_das_ativas(figuras)
+    combinadas = g[5]
+    achado = combinadas.get(tipos)
+    if achado is None:
+        pares = [g[4][t] for t in dict.fromkeys(tipos) if t in g[4]]
+        if not pares:
+            achado = ()
+        elif len(pares) == 1:
+            achado = tuple(pares[0][1])
+        else:
+            achado = tuple(f for _k, f in sorted((par for p in pares for par in zip(*p)), key=lambda par: par[0]))
+        combinadas[tipos] = achado
+    return achado
+
+
+def elementos_ativos(figuras: Sequence[Figura], tipo: str) -> frozenset:
+    """Os ids dos elementos das figuras do ativo do `tipo` (pelo índice de `figuras_ativas`)."""
+    g = _indice_das_ativas(figuras)
+    achado = g[6].get(tipo)
+    if achado is None:
+        par = g[4].get(tipo)
+        achado = g[6][tipo] = frozenset(map(_ELEMENTO_ID, par[1])) if par else frozenset()
+    return achado
+
+
+def tipos_ativos(figuras: Sequence[Figura]) -> tuple[str, ...]:
+    """Os tipos com alguma figura no pavimento ativo (pelo índice de `figuras_ativas`)."""
+    return tuple(_indice_das_ativas(figuras)[4])
+
+
+_ELEMENTO_ID = operator.attrgetter("elemento_id")
+
+
+# IU.F121 (15/12/2026): caixa de cada figura (imutável) guardada pelo objeto, {id: (figura, caixa)}; a figura guardada
+# impede que o endereço seja reaproveitado. A planta a cada comando pedia os pontos das ~3.500 figuras do LAZER (OBRA-7)
+_CAIXAS_DAS_FIGURAS: dict = {}
+_MAXIMO_CAIXAS = 100_000
+_PRIMEIRO, _SEGUNDO, _TERCEIRO, _QUARTO = (operator.itemgetter(k) for k in range(4))
+
+
 def caixa(figuras: Sequence[Figura]) -> tuple[float, float, float, float] | None:
-    """(xmin, ymin, xmax, ymax) de todas as figuras."""
-    pts = [p for f in figuras for anel in f.contornos for p in anel]
-    if not pts:
+    """(xmin, ymin, xmax, ymax) de todas as figuras (dos pontos dos contornos)."""
+    guardadas = _CAIXAS_DAS_FIGURAS
+    # IU.F125 (16/12/2026): todas já guardadas (o comando refaz poucas): as procuras, a conferência do objeto e o mínimo
+    # e o máximo sem laço em Python (~3.500 figuras no LAZER da OBRA-7, ~2 ms a cada redesenho). Senão, o laço de sempre
+    achados = list(map(guardadas.get, map(id, figuras)))
+    if None not in achados and all(map(operator.is_, map(_PRIMEIRO, achados), figuras)):
+        caixas = list(filter(None, map(_SEGUNDO, achados)))
+        if not caixas:
+            return None
+        return (min(map(_PRIMEIRO, caixas)), min(map(_SEGUNDO, caixas)), max(map(_TERCEIRO, caixas)),
+                max(map(_QUARTO, caixas)))
+    caixas = []
+    for f in figuras:
+        g = guardadas.get(id(f))
+        if g is None or g[0] is not f:
+            pts = [p for anel in f.contornos for p in anel]
+            c = ((min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts))
+                 if pts else None)
+            if len(guardadas) >= _MAXIMO_CAIXAS:
+                guardadas.clear()
+            guardadas[id(f)] = (f, c)
+        else:
+            c = g[1]
+        if c is not None:
+            caixas.append(c)
+    if not caixas:
         return None
-    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-    return min(xs), min(ys), max(xs), max(ys)
+    return (min(c[0] for c in caixas), min(c[1] for c in caixas), max(c[2] for c in caixas), max(c[3] for c in caixas))
 
 
 def passo_grade(metros_por_pixel: float, minimo_px: float = 24.0) -> float:
@@ -2311,7 +3588,156 @@ def _cruzamento(a: Ponto, b: Ponto, c: Ponto, d: Ponto) -> Ponto | None:
     return None
 
 
+FOLGA_FACE = 0.01   # m: ponta de viga a até isto da face de um pilar ou de outra viga ainda está apoiada nela
+
+
+_MEMO_LIGACOES: dict = {}          # IU.F146 (20/12/2026): (eixos, pilares, faixas, folga) → ligações, dos últimos arranjos
+_MEMO_LIGACOES_MAX = 8
+
+
+def ligacoes_pela_face(eixos: Sequence[Sequence[Ponto]], pilares: Sequence[Sequence[Ponto]] = (),
+                       faixas: Sequence[tuple[int, Sequence[Ponto]]] = (), folga: float = FOLGA_FACE
+                       ) -> list[tuple[Ponto, Ponto]]:
+    """As `_ligacoes_pela_face` guardadas pelo valor das entradas, como os `paineis` (IU.F146, 20/12/2026, comandos ≤
+    50 ms: o ajuste das lajes pede o arranjo de antes do comando, que é o de depois do comando anterior, ~0,9 ms no LAZER
+    da OBRA-7). A conta é pura; devolve uma lista nova a cada chamada."""
+    if not pilares and not faixas:
+        return []
+    def pts(poli):
+        return tuple((float(q[0]), float(q[1])) for q in poli)
+    chave = (tuple(pts(e) for e in eixos), tuple(pts(c) for c in pilares),
+             tuple((int(j), pts(poli)) for j, poli in faixas), float(folga))
+    achado = _MEMO_LIGACOES.get(chave)
+    if achado is None:
+        achado = tuple(_ligacoes_pela_face(eixos, pilares, faixas, folga))
+        if len(_MEMO_LIGACOES) >= _MEMO_LIGACOES_MAX:
+            _MEMO_LIGACOES.pop(next(iter(_MEMO_LIGACOES)))
+        _MEMO_LIGACOES[chave] = achado
+    return list(achado)
+
+
+def _ligacoes_pela_face(eixos: Sequence[Sequence[Ponto]], pilares: Sequence[Sequence[Ponto]] = (),
+                        faixas: Sequence[tuple[int, Sequence[Ponto]]] = (), folga: float = FOLGA_FACE
+                        ) -> list[tuple[Ponto, Ponto]]:
+    """FA.1 (Eng. Rodrigo, 17/12/2026 8h19 Cuiabá: «a viga apenas apoiada na face também fecha uma região para receber
+    laje; hoje o Estructo só entende a região fechada se as extremidades das vigas estiverem unidas»). Trechos que
+    ligam ao arranjo a ponta solta de um eixo que termina na face de um pilar ou de outra viga, como no TQS:
+
+    - ponta dentro da seção de um pilar (ou a até `folga` dela): liga ao centroide da seção (os eixos que chegam ao
+      mesmo pilar por faces diferentes passam a ter um nó em comum, e o painel fecha pelo pilar);
+    - senão, ponta dentro da faixa de outra viga (`faixas`: (índice do eixo em `eixos`, polígono da faixa em planta)):
+      liga ao pé da perpendicular no eixo dela (viga que apoia na face da outra).
+
+    Ponta solta: a que não fica a até TOL_NO de outro eixo (a que já toca outro eixo não muda). Sem pilar nem faixa
+    perto, nada muda (o arranjo de antes, bit a bit)."""
+    if not pilares and not faixas:
+        return []
+    segs = [(k, (float(a[0]), float(a[1])), (float(b[0]), float(b[1])))
+            for k, eixo in enumerate(eixos) for a, b in zip(eixo, eixo[1:])]
+
+    def perto(p: Ponto, poli) -> bool:
+        if len(poli) < 3:
+            return False
+        if pg.ponto_no_poligono(p, list(poli)) != pg.FORA:
+            return True
+        n = len(poli)
+        return any(pg.distancia_ponto_segmento(p, poli[i], poli[(i + 1) % n]) <= folga for i in range(n))
+
+    pontas = [(k, (float(e[0][0]), float(e[0][1]))) for k, e in enumerate(eixos) if len(e) >= 2] + \
+        [(k, (float(e[-1][0]), float(e[-1][1]))) for k, e in enumerate(eixos) if len(e) >= 2]
+    if not pontas or not segs:
+        return []
+    # pontas que caem no mesmo vértice de outro eixo (o caso comum) saem sem conta: célula de 5e-5 m (diagonal
+    # 7e-5 < TOL_NO); as que sobram (vigas em T, na face ou soltas) vão à distância aos trechos
+    celula = 5e-5
+    donos: dict = {}
+    for k, eixo in enumerate(eixos):
+        for q in eixo:
+            donos.setdefault((round(q[0] / celula), round(q[1] / celula)), set()).add(k)
+    resto = [(k, p) for k, p in pontas if not (donos.get((round(p[0] / celula), round(p[1] / celula)), set()) - {k})]
+    if not resto:
+        return []
+    import numpy as np                       # as pontas que sobram contra todos os trechos de uma vez (≤ 50 ms)
+    dono = np.array([j for j, _a, _b in segs])
+    a_ = np.array([a for _j, a, _b in segs])
+    d_ = np.array([b for _j, _a, b in segs]) - a_
+    l2 = np.maximum((d_ * d_).sum(axis=1), 1e-18)
+    soltas = []
+    for i0 in range(0, len(resto), 256):     # em blocos: a matriz pontas × trechos não cresce demais
+        bloco = resto[i0:i0 + 256]
+        pp = np.array([p for _k, p in bloco])
+        rel = pp[:, None, :] - a_[None, :, :]
+        t = np.clip((rel * d_[None, :, :]).sum(axis=2) / l2[None, :], 0.0, 1.0)
+        dist = np.hypot(*(rel - t[:, :, None] * d_[None, :, :]).transpose(2, 0, 1))
+        dist[dono[None, :] == np.array([k for k, _p in bloco])[:, None]] = np.inf
+        soltas += [bloco[i] for i in np.flatnonzero(dist.min(axis=1) > TOL_NO).tolist()]
+    if not soltas:
+        return []
+
+    def caixas(polis):
+        if not polis:
+            return np.zeros((0, 4))
+        return np.array([(min(q[0] for q in c) - folga, min(q[1] for q in c) - folga,
+                          max(q[0] for q in c) + folga, max(q[1] for q in c) + folga) for c in polis])
+
+    cx_pilares = caixas(pilares)
+    cx_faixas = caixas([poli for _j, poli in faixas])
+
+    def candidatos(cx, p):
+        if not len(cx):
+            return []
+        return np.flatnonzero((cx[:, 0] <= p[0]) & (cx[:, 2] >= p[0]) & (cx[:, 1] <= p[1]) & (cx[:, 3] >= p[1])).tolist()
+
+    saida = []
+    for k, p in soltas:
+        alvo = next((pg.centroide(list(pilares[i])) for i in candidatos(cx_pilares, p) if perto(p, pilares[i])), None)
+        if alvo is None:
+            for i in candidatos(cx_faixas, p):
+                j, poli = faixas[i]
+                if j == k or not perto(p, poli):
+                    continue
+                pes = [_pe_no_segmento(p, a, b) for dono_j, a, b in segs if dono_j == j]
+                if pes:
+                    alvo = min(pes, key=lambda q: math.dist(p, q))
+                    break
+        if alvo is not None and math.dist(p, alvo) > TOL_NO:
+            saida.append((p, (float(alvo[0]), float(alvo[1]))))
+    return saida
+
+
+def _pe_no_segmento(p: Ponto, a: Ponto, b: Ponto) -> Ponto:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    l2 = dx * dx + dy * dy
+    if l2 <= 1e-18:
+        return a
+    t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2))
+    return a[0] + t * dx, a[1] + t * dy
+
+
+def eixos_com_ligacoes(eixos, pilares=(), faixas=()) -> list[list[Ponto]]:
+    """Os eixos mais as `ligacoes_pela_face`, cada ligação como um eixo de dois pontos (FA.1)."""
+    lista = [list(e) for e in eixos]
+    return lista + [list(s) for s in ligacoes_pela_face(lista, pilares, faixas)]
+
+
+_MEMO_PAINEIS: dict = {}           # MS.2 (11/12/2026): eixos → painéis, dos últimos arranjos (a conta é pura)
+_MEMO_PAINEIS_MAX = 8
+
+
 def paineis(eixos: Sequence[Sequence[Ponto]]) -> list[tuple[Ponto, ...]]:
+    """Os painéis de `_paineis_dos_eixos`, guardados pelo valor dos eixos: a planta, a validação e os comandos pedem o
+    mesmo arranjo várias vezes por comando (0,07 s cada na OBRA-7). Devolve uma lista nova a cada chamada."""
+    chave = tuple(tuple((float(q[0]), float(q[1])) for q in eixo) for eixo in eixos)
+    achado = _MEMO_PAINEIS.get(chave)
+    if achado is None:
+        achado = tuple(_paineis_dos_eixos(eixos))
+        if len(_MEMO_PAINEIS) >= _MEMO_PAINEIS_MAX:
+            _MEMO_PAINEIS.pop(next(iter(_MEMO_PAINEIS)))
+        _MEMO_PAINEIS[chave] = achado
+    return list(achado)
+
+
+def _paineis_dos_eixos(eixos: Sequence[Sequence[Ponto]]) -> list[tuple[Ponto, ...]]:
     """Regiões fechadas pelos eixos das vigas (as faces limitadas do arranjo plano dos segmentos), anti-horárias.
 
     Método (arranjo de segmentos; de Berg et al., "Computational Geometry", 3ª ed., cap. 2): os eixos são partidos em
@@ -2350,8 +3776,38 @@ def paineis(eixos: Sequence[Sequence[Ponto]]) -> list[tuple[Ponto, ...]]:
     for i, j in arestas:
         vizinhos.setdefault(i, set()).add(j)
         vizinhos.setdefault(j, set()).add(i)
+    _podar_soltos(vizinhos)
+    # Pontes (15/12/2026, OBRA-3 Cobertura ao apagar uma viga): trecho cujos dois lados são a MESMA face, como a viga
+    # que liga um grupo de painéis ao resto só por um lado. A volta da face passa por ele duas vezes e o contorno sai
+    # com um lado de largura nula (não é polígono simples: o corte de orelhas recusa e a planta quebrava em `vazios`).
+    # A ponte sai como os balanços: o grupo ligado por ela vira uma ilha, que a face de fora contorna sem furo, como a
+    # ilha que já vinha solta (mesmo tratamento das ilhas de sempre). Sem ponte, o resultado é o de antes, bit a bit.
+    while True:
+        ordem = {k: sorted(v, key=lambda j: math.atan2(nos[j][1] - nos[k][1], nos[j][0] - nos[k][0]))
+                 for k, v in vizinhos.items()}
+        faces = _faces_do_arranjo(ordem)
+        face_de = {ab: f for f, face in enumerate(faces) for ab in face}
+        pontes = {(min(a, b), max(a, b)) for (a, b), f in face_de.items() if face_de.get((b, a)) == f}
+        if not pontes:
+            break
+        for i, j in pontes:
+            vizinhos[i].discard(j)
+            vizinhos[j].discard(i)
+        for k in [k for k, v in vizinhos.items() if not v]:
+            vizinhos.pop(k)
+        _podar_soltos(vizinhos)
+    saida = []
+    for face in faces:
+        contorno = [nos[a] for a, _b in face]
+        if pg.area_assinada(contorno) > pg.TOL_AREA:
+            saida.append(tuple(_sem_alinhados(contorno)))
+    return saida
+
+
+def _podar_soltos(vizinhos: dict[int, set[int]]) -> None:
+    """Tira, um a um, os nós de grau 1 (balanços e pontas soltas não fecham painel)."""
     soltos = [k for k, v in vizinhos.items() if len(v) == 1]
-    while soltos:                                     # balanços e pontas soltas não fecham painel
+    while soltos:
         k = soltos.pop()
         for j in vizinhos.pop(k, set()):
             vizinhos[j].discard(k)
@@ -2359,10 +3815,13 @@ def paineis(eixos: Sequence[Sequence[Ponto]]) -> list[tuple[Ponto, ...]]:
                 soltos.append(j)
             elif not vizinhos[j]:
                 vizinhos.pop(j)
-    ordem = {k: sorted(v, key=lambda j: math.atan2(nos[j][1] - nos[k][1], nos[j][0] - nos[k][0]))
-             for k, v in vizinhos.items()}
+
+
+def _faces_do_arranjo(ordem: dict[int, list[int]]) -> list[list[tuple[int, int]]]:
+    """As voltas das faces do arranjo (semiarestas u→v na ordem): cada semiaresta segue para a aresta seguinte em v no
+    sentido horário a partir de v→u (interior à esquerda)."""
     usadas: set[tuple[int, int]] = set()
-    saida = []
+    faces = []
     for u in ordem:
         for v in ordem[u]:
             if (u, v) in usadas:
@@ -2370,14 +3829,12 @@ def paineis(eixos: Sequence[Sequence[Ponto]]) -> list[tuple[Ponto, ...]]:
             face, a, b = [], u, v
             while (a, b) not in usadas:
                 usadas.add((a, b))
-                face.append(a)
+                face.append((a, b))
                 lista = ordem[b]
                 c = lista[(lista.index(a) - 1) % len(lista)]     # a seguinte no sentido horário a partir de b→a
                 a, b = b, c
-            contorno = [nos[k] for k in face]
-            if pg.area_assinada(contorno) > pg.TOL_AREA:
-                saida.append(tuple(_sem_alinhados(contorno)))
-    return saida
+            faces.append(face)
+    return faces
 
 
 def _sem_alinhados(contorno: list[Ponto]) -> list[Ponto]:
@@ -2412,6 +3869,36 @@ def diagonais_do_vazio(contorno: Sequence[Ponto]) -> list[tuple[Ponto, Ponto]]:
     return [(perto((xmin, ymin)), perto((xmax, ymax))), (perto((xmax, ymin)), perto((xmin, ymax)))]
 
 
+TRECHO_MIN_X = 0.05     # m: pedaço do X recortado mais curto que isto não sai (bico entre duas faces)
+
+
+def x_recortado(contorno: Sequence[Ponto]) -> list[tuple[Ponto, Ponto]]:
+    """O X do vazio (`diagonais_do_vazio`) recortado pelo próprio vão livre: a linha secciona na face e nunca passa por
+    cima de viga, pilar ou outro elemento (pedido do Eng. Rodrigo, 20/12/2026 03h46 UTC: no vão em L a diagonal de canto
+    a canto saía do vazio e cruzava a V34 e a V11). No vão convexo o X é o mesmo de antes; no côncavo, cada diagonal
+    vira os trechos dela que ficam dentro (D-2391)."""
+    diagonais = diagonais_do_vazio(contorno)
+    if len(contorno) < 4:
+        return diagonais
+    try:
+        from shapely.geometry import LineString, Polygon
+        vao = Polygon(contorno)
+        if not vao.is_valid:
+            vao = vao.buffer(0)
+        if vao.is_empty or vao.convex_hull.area - vao.area <= 1e-6 * max(vao.area, 1e-9):
+            return diagonais                                  # convexo: a diagonal fica toda dentro
+        saida = []
+        for a, b in diagonais:
+            corte = LineString([a, b]).intersection(vao)
+            for g in getattr(corte, "geoms", [corte]):
+                if g.geom_type == "LineString" and g.length >= TRECHO_MIN_X:
+                    (x0, y0), (x1, y1) = g.coords[0], g.coords[-1]
+                    saida.append(((float(x0), float(y0)), (float(x1), float(y1))))
+        return saida
+    except Exception:            # noqa: BLE001 (geometria inválida: o X como antes)
+        return diagonais
+
+
 def vigas_do_painel(figuras: Sequence[Figura], painel: Sequence[Ponto], tol: float = TOL_NO) -> list[str]:
     """IDs das vigas do pavimento ativo cujo eixo tem um trecho sobre um lado do painel (colinear e com sobreposição
     de comprimento positivo), na ordem das figuras. Serve à laje lançada pelo vazio (J.2e)."""
@@ -2444,26 +3931,130 @@ def _sobrepoe(a, b, c, d, tol: float) -> bool:
 def vazios(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:
     """Painéis do pavimento ativo fechados por vigas (e fechamentos de bordo, J.2f) e sem laje lançada (o TQS desenha
     um X de canto a canto)."""
-    eixos = [f.eixo for f in figuras if f.camada == "ativo" and f.tipo in ("Viga", "Bordo") and len(f.eixo) > 1]
-    lajes = [f.contornos[0] for f in figuras if f.camada == "ativo" and f.tipo == "Laje" and f.contornos]
-    return [p for p in paineis(eixos) if not any(_area_em_comum(p, laje) for laje in lajes)]
+    lineares = [f for f in figuras_ativas(figuras, ("Viga", "Bordo")) if len(f.eixo) > 1]           # IU.F124
+    eixos = [f.eixo for f in lineares]
+    # FA.1 (17/12/2026): a viga que só apoia na face de um pilar ou de outra viga também fecha o painel
+    pilares = tuple(tuple(c) for f in figuras_ativas(figuras, ("Pilar",)) for c in f.contornos[:1] if len(c) >= 3)
+    faixas = tuple((k, tuple(c)) for k, f in enumerate(lineares) if f.tipo == "Viga" for c in f.contornos if len(c) >= 3)
+    lajes = [f.contornos[0] for f in figuras_ativas(figuras, ("Laje",)) if f.contornos]
+    # M3 (12/12/2026): a conta só depende dos eixos e dos contornos das lajes; a tela pede duas vezes por redesenho
+    # (`vazios_com_x` e o clique) e o comando que não mexe neles achava de novo os mesmos (5 ms no OBRA-7)
+    chave = (tuple(tuple(map(tuple, e)) for e in eixos), tuple(tuple(map(tuple, c)) for c in lajes), pilares, faixas)
+    achado = _MEMO_VAZIOS.get(chave)
+    if achado is None:
+        achado = tuple(p for p in paineis(eixos_com_ligacoes(eixos, pilares, faixas)) if not any(_area_em_comum(p, laje) for laje in lajes))
+        if len(_MEMO_VAZIOS) >= 4:
+            _MEMO_VAZIOS.pop(next(iter(_MEMO_VAZIOS)))
+        _MEMO_VAZIOS[chave] = achado
+    return list(achado)
+
+
+_MEMO_VAZIOS: dict = {}            # M3: (eixos, contornos das lajes) → vazios, dos últimos desenhos
+
+
+def vazios_com_x(figuras: Sequence[Figura], pisos_sobre_solo: Sequence[Ponto] = ()) -> list[tuple[Ponto, ...]]:
+    """Os `vazios` que levam o X na planta: tira o painel que contém um ponto de `Pavimento.pisos_sobre_solo` (D-1499,
+    10/12/2026: piso sobre o solo não é abertura; a fôrma do escritório só tem X na rampa, nos poços e nos shafts). O
+    painel continua em `vazios` (o clique nele ainda lança a laje)."""
+    todos = vazios(figuras)
+    if not pisos_sobre_solo:
+        return todos
+    return [c for c in todos if not any(_dentro(q, c) for q in pisos_sobre_solo)]
+
+
+# D-2391 (20/12/2026, Eng. Rodrigo: «definir quais aberturas são de fato vazio (elevador, shaft, duto de
+# exaustão/ventilação); assim atribuímos nomes às aberturas e ao mesmo tempo definimos quais não devem receber o X»;
+# nomes do pedido das 03h50 UTC). O vazio sem tipo continua com o X (cartão de 20/12, opção «Sem tipo mantém o X»).
+NAO_E_VAZIO = "Não é vazio"
+NOMES_VAZIO = ("FOSSO DO ELEVADOR", "SHAFT", "D.E.", "D.V.", "SHAFT ELÉTRICA", "SHAFT HIDRÁULICA")
+
+
+def _xy(q) -> Ponto:
+    return float(q[0]), float(q[1])
+
+
+def tipo_do_vazio(contorno: Sequence[Ponto], pisos_sobre_solo=(), tipos_vazios=()) -> str:
+    """O tipo do vazio: o nome dado (`Pavimento.tipos_vazios`), `NAO_E_VAZIO` (piso sobre o solo, contrapiso) ou ""."""
+    if any(_dentro(_xy(q), contorno) for q in pisos_sobre_solo):
+        return NAO_E_VAZIO
+    return next((str(t[2]) for t in tipos_vazios if _dentro(_xy(t), contorno)), "")
+
+
+def classificar_vazio(contorno: Sequence[Ponto], ponto: Ponto, tipo: str, pisos_sobre_solo=(), tipos_vazios=()):
+    """(pisos_sobre_solo, tipos_vazios) novos com o vazio `contorno` marcado pelo `ponto` (dentro dele) como `tipo`:
+    um nome, `NAO_E_VAZIO` ou "" (sem tipo: X sem nome). O que havia dentro do vazio sai."""
+    pisos = [_xy(q) for q in pisos_sobre_solo if not _dentro(_xy(q), contorno)]
+    tipos = [(*_xy(t), str(t[2])) for t in tipos_vazios if not _dentro(_xy(t), contorno)]
+    tipo = tipo.strip()
+    if tipo == NAO_E_VAZIO:
+        pisos.append(_xy(ponto))
+    elif tipo:
+        tipos.append((*_xy(ponto), tipo))
+    return pisos, tipos
+
+
+def linhas_do_nome(nome: str) -> list[str]:
+    """O nome do vazio em maiúsculas; o de mais de 10 letras em duas linhas, no espaço mais perto do meio (FOSSO DO /
+    ELEVADOR, como no exemplo do escritório)."""
+    nome = nome.strip().upper()
+    if len(nome) <= 10 or " " not in nome:
+        return [nome]
+    meio = len(nome) / 2
+    k = min((i for i, ch in enumerate(nome) if ch == " "), key=lambda i: abs(i - meio))
+    return [nome[:k], nome[k + 1:]]
+
+
+def centro_do_vazio(contorno: Sequence[Ponto]) -> Ponto:
+    """Onde vai o nome: o ponto do vão mais longe das bordas (polo de inacessibilidade)."""
+    try:
+        from shapely.geometry import Polygon
+        from shapely.ops import polylabel
+        g = Polygon(contorno)
+        g = g if g.is_valid else g.buffer(0)
+        if g.geom_type != "Polygon":
+            g = max(g.geoms, key=lambda q: q.area)
+        c = polylabel(g, tolerance=0.01)
+        return float(c.x), float(c.y)
+    except Exception:            # noqa: BLE001
+        xs, ys = [p[0] for p in contorno], [p[1] for p in contorno]
+        return (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+
+
+def x_fora_do_quadro(segmentos, caixa) -> list[tuple[Ponto, Ponto]]:
+    """O X interrompido no quadro do nome (`caixa` = x0, y0, x1, y1, em m): ficam os trechos fora dele."""
+    from shapely.geometry import LineString, box
+    quadro = box(*caixa)
+    saida = []
+    for a, b in segmentos:
+        resto = LineString([a, b]).difference(quadro)
+        for g in getattr(resto, "geoms", [resto]):
+            if g.geom_type == "LineString" and g.length >= TRECHO_MIN_X:
+                (x0, y0), (x1, y1) = g.coords[0], g.coords[-1]
+                saida.append(((float(x0), float(y0)), (float(x1), float(y1))))
+    return saida
+
+
+def vazios_da_plotagem(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:
+    """Os vazios na folha de fôrmas: os da tela (`vazios`), menos no pavimento sem nenhuma laje (só baldrames, piso sobre
+    o solo), que não leva X (D-1473, 10/12/2026: a entrega do escritório não marca os painéis do Térreo como vazios)."""
+    if not any(f.camada == "ativo" and f.tipo == "Laje" and f.contornos for f in figuras):
+        return []
+    return vazios(figuras)
 
 
 FRESTA_VAZIO = 0.02          # m: tiras mais finas que 2 × isto não contam como vão livre (vazio_nas_faces)
 
 
-def vazio_nas_faces(contorno: Sequence[Ponto], figuras: Sequence[Figura]) -> tuple[Ponto, ...]:
-    """O vazio (painel pelos eixos das vigas, `vazios`) recortado pelas faces dos elementos da planta: o X da abertura
-    parte dos cantos do vão livre e nunca entra nas vigas, lajes ou pilares (pedido do Eng. Rodrigo, 09/12/2026,
-    folha 010 da OBRA-3 R02: o X ia até o eixo das vigas e passava por cima delas e do P2). Fica a maior parte que
-    sobra; sem sobra (ou sem shapely), o contorno como veio."""
+def uniao_das_faces(figuras: Sequence[Figura]):
+    """A união (shapely) das faces dos elementos ativos que o X do vazio não atravessa (vigas, pilares, lajes e bordos),
+    calculada uma vez para todos os vazios da planta (`vazio_nas_faces(..., uniao=)`); None sem nenhuma face e
+    `FALHOU_UNIAO` se a geometria não monta (o X fica no painel, como antes)."""
     try:
         from shapely.geometry import Polygon
         from shapely.ops import unary_union
     except ImportError:          # pragma: no cover
-        return tuple(contorno)
+        return FALHOU_UNIAO
     try:
-        livre = Polygon(contorno)
         solidos = []
         for f in figuras:
             if f.camada != "ativo" or f.tipo not in ("Viga", "Pilar", "Laje", "Bordo"):
@@ -2472,8 +4063,71 @@ def vazio_nas_faces(contorno: Sequence[Ponto], figuras: Sequence[Figura]) -> tup
                 if len(anel) >= 3:
                     pol = Polygon(anel)
                     solidos.append(pol if pol.is_valid else pol.buffer(0))
-        if solidos:
-            livre = livre.difference(unary_union(solidos))
+        return unary_union(solidos) if solidos else None
+    except Exception:            # noqa: BLE001 (geometria inválida: o X fica no painel)
+        return FALHOU_UNIAO
+
+
+FALHOU_UNIAO = object()
+_CALCULAR = object()
+_MEMO_X_DOS_VAZIOS: dict = {}       # M3b: (vazio, faces perto) → diagonais
+
+
+def diagonais_dos_vazios(contornos: Sequence[Sequence[Ponto]], figuras: Sequence[Figura]) -> list:
+    """O X de cada vazio (`diagonais_do_vazio` do vão livre de `vazio_nas_faces`).
+
+    M3b (13/12/2026, Eng. Rodrigo «aceito a diferença»): cada vazio usa a união só das faces cuja caixa chega perto da
+    caixa dele (a diferença e a abertura morfológica de `vazio_nas_faces` só veem o que está dentro dele) e fica
+    guardado pelo valor do contorno e dessas faces: o comando só refaz os X perto do que mudou. Antes era a união de
+    todas as faces da planta, refeita a cada comando (~19 ms no TÉRREO da OBRA-7); o X muda no máximo 0,0003 mm
+    (179 vazios de 4 obras) e às vezes na ordem das diagonais."""
+    if not contornos:
+        return []
+    faces = []
+    for f in figuras:
+        if f.camada == "ativo" and f.tipo in ("Viga", "Pilar", "Laje", "Bordo"):
+            pts = [q for anel in f.contornos if len(anel) >= 3 for q in anel]
+            if pts:
+                faces.append((f, min(q[0] for q in pts), min(q[1] for q in pts), max(q[0] for q in pts),
+                              max(q[1] for q in pts)))
+    saida = []
+    for c in contornos:
+        c = tuple(tuple(q) for q in c)
+        if not c:
+            saida.append(list(x_recortado(c)))
+            continue
+        x0, y0 = min(q[0] for q in c) - FOLGA_X_VAZIO, min(q[1] for q in c) - FOLGA_X_VAZIO
+        x1, y1 = max(q[0] for q in c) + FOLGA_X_VAZIO, max(q[1] for q in c) + FOLGA_X_VAZIO
+        perto = [f for f, a, b, d, e in faces if not (a > x1 or d < x0 or b > y1 or e < y0)]
+        chave = (c, tuple(f.contornos for f in perto))
+        achado = _MEMO_X_DOS_VAZIOS.get(chave)
+        if achado is None:
+            achado = tuple(x_recortado(vazio_nas_faces(c, perto, uniao_das_faces(perto))))
+            if len(_MEMO_X_DOS_VAZIOS) >= 2048:
+                _MEMO_X_DOS_VAZIOS.clear()
+            _MEMO_X_DOS_VAZIOS[chave] = achado
+        saida.append(list(achado))
+    return saida
+
+
+FOLGA_X_VAZIO = 0.1     # m: além da caixa do vazio (a abertura morfológica anda FRESTA_VAZIO = 2 cm)
+
+
+def vazio_nas_faces(contorno: Sequence[Ponto], figuras: Sequence[Figura], uniao=_CALCULAR) -> tuple[Ponto, ...]:
+    """O vazio (painel pelos eixos das vigas, `vazios`) recortado pelas faces dos elementos da planta: o X da abertura
+    parte dos cantos do vão livre e nunca entra nas vigas, lajes ou pilares (pedido do Eng. Rodrigo, 09/12/2026,
+    folha 010 da OBRA-3 R02: o X ia até o eixo das vigas e passava por cima delas e do P2). Fica a maior parte que
+    sobra; sem sobra (ou sem shapely), o contorno como veio. `uniao`: a de `uniao_das_faces(figuras)` já calculada
+    (11/12/2026, fluidez: a planta com muitos vazios refazia a mesma união para cada um)."""
+    if uniao is _CALCULAR:
+        uniao = uniao_das_faces(figuras)
+    if uniao is FALHOU_UNIAO:
+        return tuple(contorno)
+    from shapely.geometry import Polygon
+    try:
+        livre = Polygon(contorno)
+        if uniao is not None:
+            livre = livre.difference(uniao)
         # as frestas entre as faces (vigas que não se tocam, eixos fora da face) deixam tiras finas: uma abertura
         # morfológica (encolhe e cresce `FRESTA_VAZIO`, cantos vivos) tira as tiras e os bicos
         livre = livre.buffer(-FRESTA_VAZIO, join_style=2).buffer(FRESTA_VAZIO, join_style=2)
@@ -2521,10 +4175,12 @@ def _recorte_convexo(sujeito: list[Ponto], recorte: Sequence[Ponto]) -> list[Pon
 
 def area_em_comum(a: Sequence[Ponto], b: Sequence[Ponto]) -> float:
     """Área (m²) da interseção de dois polígonos simples: triangula os dois e soma a interseção de cada par de
-    triângulos (convexo com convexo, recorte de Sutherland–Hodgman)."""
-    from estructo.geometria.triangulacao import triangular
-    pa, ta = triangular(list(a))
-    pb, tb = triangular(list(b))
+    triângulos (convexo com convexo, recorte de Sutherland–Hodgman). O contorno que o corte de orelhas recusa (lado de
+    largura nula, auto-toque) sai pelos trapézios (`triangular_robusto`, 15/12/2026): o redesenho da planta não quebra
+    por um contorno ruim; o polígono simples sai bit a bit como antes."""
+    from estructo.geometria.triangulacao import triangular_robusto
+    pa, ta = triangular_robusto(list(a))
+    pb, tb = triangular_robusto(list(b))
     tri_a = [[pa[i] for i in t] for t in ta]
     tri_b = [[pb[i] for i in t] for t in tb]
     soma = 0.0
@@ -2583,6 +4239,36 @@ def arestas_livres_da_laje(laje: "Figura", apoios: Iterable["Figura"]) -> list:
     de novo, na pena da laje, aparece ao lado da face. Cada aresta é cortada nos cruzamentos com os contornos dos
     apoios e nas projeções dos vértices deles; cada pedaço vale pelo ponto do meio (dentro do apoio ou a até
     TOL_ARESTA_APOIADA da borda dele = coberto). Pedaços livres vizinhos se juntam; menores que a tolerância somem."""
+    return _arestas_livres(laje, _aneis_dos_apoios(apoios))
+
+
+def _aneis_dos_apoios(apoios: Iterable["Figura"]) -> list:
+    """(contorno, caixa crescida pela tolerância) de cada contorno de apoio, na ordem."""
+    tol = TOL_ARESTA_APOIADA
+    saida = []
+    for f in apoios:
+        for c in f.contornos:
+            if len(c) < 3:
+                continue
+            saida.append((c, (min(x for x, _ in c) - tol, min(y for _, y in c) - tol,
+                              max(x for x, _ in c) + tol, max(y for _, y in c) + tol)))
+    return saida
+
+
+# A.3 do 3º ranking de desempenho (13/12/2026): as arestas livres de cada laje só leem os anéis dela e os dos apoios
+# que tocam a caixa dela (na ordem); ficam guardadas por esses valores, e as caixas dos apoios saem uma vez para todas
+# as lajes (cada laje refazia as caixas de todos os apoios). Mover um pilar refaz só as lajes em volta dele.
+_MEMO_ARESTAS_LIVRES = None
+
+
+def arestas_livres_das_lajes(lajes: Iterable["Figura"], apoios: Iterable["Figura"]) -> dict:
+    """{id da laje: `arestas_livres_da_laje(laje, apoios)`} de cada laje."""
+    aneis = _aneis_dos_apoios(apoios)
+    return {f.elemento_id: _arestas_livres(f, aneis, guardar=True) for f in lajes}
+
+
+def _arestas_livres(laje: "Figura", aneis_apoios: list, guardar: bool = False) -> list:
+    global _MEMO_ARESTAS_LIVRES
     aneis_laje = [c for c in tuple(laje.contornos) + tuple(laje.furos) if len(c) >= 2]
     if not aneis_laje:
         return []
@@ -2591,15 +4277,25 @@ def arestas_livres_da_laje(laje: "Figura", apoios: Iterable["Figura"]) -> list:
     ys = [y for c in aneis_laje for _, y in c]
     caixa_laje = (min(xs) - tol, min(ys) - tol, max(xs) + tol, max(ys) + tol)
     aneis, caixas = [], []
-    for f in apoios:
-        for c in f.contornos:
-            if len(c) < 3:
-                continue
-            cx = (min(x for x, _ in c) - tol, min(y for _, y in c) - tol,
-                  max(x for x, _ in c) + tol, max(y for _, y in c) + tol)
-            if cx[0] <= caixa_laje[2] and cx[2] >= caixa_laje[0] and cx[1] <= caixa_laje[3] and cx[3] >= caixa_laje[1]:
-                aneis.append(c)
-                caixas.append(cx)
+    for c, cx in aneis_apoios:
+        if cx[0] <= caixa_laje[2] and cx[2] >= caixa_laje[0] and cx[1] <= caixa_laje[3] and cx[3] >= caixa_laje[1]:
+            aneis.append(c)
+            caixas.append(cx)
+    if not guardar:
+        return _arestas_livres_conta(aneis_laje, aneis, caixas)
+    from estructo.modelo.assinaturas import MemoPeloValor
+    if _MEMO_ARESTAS_LIVRES is None:
+        _MEMO_ARESTAS_LIVRES = MemoPeloValor()
+    chave = (aneis_laje, aneis)
+    achou, livres = _MEMO_ARESTAS_LIVRES.achar(laje.elemento_id, chave)
+    if not achou:
+        livres = tuple(_arestas_livres_conta(aneis_laje, aneis, caixas))
+        _MEMO_ARESTAS_LIVRES.guardar(laje.elemento_id, chave, livres)
+    return list(livres)
+
+
+def _arestas_livres_conta(aneis_laje: list, aneis: list, caixas: list) -> list:
+    tol = TOL_ARESTA_APOIADA
 
     def coberto(q, perto, u) -> bool:
         """Dentro do apoio, ou a até `tol` de uma borda dele paralela à aresta (a folga vale só de lado, não na ponta)."""
@@ -2659,8 +4355,104 @@ def arestas_livres_da_laje(laje: "Figura", apoios: Iterable["Figura"]) -> list:
     return livres
 
 
+def _caixa_dos_aneis(aneis, margem: float = 0.0) -> tuple[float, float, float, float] | None:
+    """Caixa (m) dos anéis, alargada pela margem; None sem pontos."""
+    xs = [p[0] for a in aneis for p in a]
+    if not xs:
+        return None
+    ys = [p[1] for a in aneis for p in a]
+    return (min(xs) - margem, min(ys) - margem, max(xs) + margem, max(ys) + margem)
+
+
+# IU.F126 (16/12/2026): caixa (sem margem) de cada contorno, guardada pelo objeto ({id: (contorno, caixa)}); o contorno
+# guardado impede que o endereço seja reaproveitado. Os contornos da cobertura são os mesmos objetos de um desenho para o
+# outro (as figuras que não mudam ficam), e a região mexida pedia os pontos dos ~800 contornos do LAZER (OBRA-7)
+_CAIXAS_DOS_CONTORNOS: dict = {}
+_MAXIMO_CAIXAS_CONTORNOS = 50_000
+
+
+def _caixa_do_contorno(c) -> tuple[float, float, float, float] | None:
+    """`_caixa_dos_aneis((c,))` guardada pelo objeto."""
+    achada = _CAIXAS_DOS_CONTORNOS.get(id(c))
+    if achada is not None and achada[0] is c:
+        return achada[1]
+    caixa = _caixa_dos_aneis((c,))
+    if len(_CAIXAS_DOS_CONTORNOS) >= _MAXIMO_CAIXAS_CONTORNOS:
+        _CAIXAS_DOS_CONTORNOS.clear()
+    _CAIXAS_DOS_CONTORNOS[id(c)] = (c, caixa)
+    return caixa
+
+
+def _sobras_por_identidade(velhos, novos) -> tuple[list, list]:
+    """IU.F126: os contornos de `velhos` e de `novos` que sobram depois de casar os mesmos objetos (com repetição). A
+    diferença por igualdade das sobras é a mesma das listas inteiras (o que casou pela identidade é igual nos dois
+    lados), sem pedir o hash dos ~800 contornos que ficam a cada desenho."""
+    from collections import Counter
+    saldo = Counter(map(id, novos))
+    saldo.subtract(map(id, velhos))
+    if not any(saldo.values()):
+        return [], []
+    falta_v = {k: -v for k, v in saldo.items() if v < 0}
+    falta_n = {k: v for k, v in saldo.items() if v > 0}
+    sobra_v, sobra_n = [], []
+    for c, falta, sobra in [(c, falta_v, sobra_v) for c in velhos] + [(c, falta_n, sobra_n) for c in novos]:
+        k = falta.get(id(c))
+        if k:
+            falta[id(c)] = k - 1
+            sobra.append(c)
+    return sobra_v, sobra_n
+
+
+def _caixas_que_cruzam(caixas, outras) -> np.ndarray:
+    """IU.F126: para cada caixa de `caixas` (n × 4), se cruza alguma de `outras` (m × 4): `_caixas_cruzam(a, b, 0.0)` em
+    lote (as mesmas comparações, em float64 como as do Python)."""
+    a = np.asarray(caixas, dtype=float).reshape(-1, 4)[:, None, :]
+    b = np.asarray(outras, dtype=float).reshape(-1, 4)[None, :, :]
+    longe = (a[..., 0] > b[..., 2]) | (b[..., 0] > a[..., 2]) | (a[..., 1] > b[..., 3]) | (b[..., 1] > a[..., 3])
+    return ~longe.all(axis=1)
+
+
+def _regiao_mexida_da_cobertura(antes: tuple, agora: tuple, margem: float) -> np.ndarray | None:
+    """IU.F121: caixas da cobertura em que a união pode ter mudado de um desenho para o outro. `antes` e `agora` são as
+    tuplas (cheios, vazados) de contornos. Entram as caixas dos contornos que entraram ou saíram (alargadas pela
+    `margem`, que cobre o deslocamento da folga com a esquadria) e as de todos os contornos, antigos e novos, que tocam
+    nelas: uma aresta de um contorno que ficou, cortada por um que mudou, termina num ponto arredondado novo no Clipper,
+    e o traço dela muda dentro da própria caixa. None: nada mudou.
+
+    IU.F126 (16/12/2026): o que entrou ou saiu sai das sobras do casamento pela identidade (`_sobras_por_identidade`),
+    as caixas pelo objeto (`_caixa_do_contorno`) e o cruzamento em lote; devolve as caixas (r × 4, numpy). As mesmas
+    caixas da conta de antes (a ordem e as repetidas não contam: a região só serve para «cruza alguma?»)."""
+    from collections import Counter
+    caixas_mexidas = []
+    todos = {}
+    for velhos, novos in zip(antes, agora):
+        sv, sn = _sobras_por_identidade(velhos, novos)
+        if sv or sn:
+            cv, cn = Counter(sv), Counter(sn)
+            for c in (cv - cn) + (cn - cv):
+                caixa = _caixa_do_contorno(c)
+                if caixa is not None:
+                    caixas_mexidas.append(caixa)
+        for c in (*velhos, *novos):
+            todos[id(c)] = c
+    if not caixas_mexidas:
+        return None
+    mexidas = np.asarray(caixas_mexidas, dtype=float) + np.array([-margem, -margem, margem, margem])
+    caixas = [caixa for caixa in map(_caixa_do_contorno, todos.values()) if caixa is not None]
+    if not caixas:
+        return mexidas
+    caixas = np.asarray(caixas, dtype=float) + np.array([-margem, -margem, margem, margem])
+    return np.concatenate([mexidas, caixas[_caixas_que_cruzam(caixas, mexidas)]])
+
+
+def _aneis_do_vizinho(f) -> list:
+    """Os anéis fechados (o 1º ponto repetido no fim) dos contornos e furos do vizinho."""
+    return [tuple(a) + (a[0],) for a in f.contornos + f.furos if len(a) >= 2]
+
+
 def linhas_visiveis_dos_vizinhos(figuras: Sequence[Figura], tipos_visiveis=None,
-                                 folga: float = FOLGA_OCULTA) -> dict[tuple[str, str], list[tuple[Ponto, ...]]]:
+                                 folga: float = FOLGA_OCULTA,
+                                 guarda: dict | None = None) -> dict[tuple[str, str], list[tuple[Ponto, ...]]]:
     """Arestas dos vizinhos (camadas "abaixo" e "acima") que ficam fora do que o pavimento ativo cobre em planta.
 
     Pedido do Eng. Rodrigo (10/11/2026): "linhas fantasmas de geometria oculta ainda surgem quando o zoom está longe".
@@ -2669,24 +4461,34 @@ def linhas_visiveis_dos_vizinhos(figuras: Sequence[Figura], tipos_visiveis=None,
     escondida sai da geometria (remoção de linhas ocultas em planta): cobertura = união das lajes, vigas e pilares do
     pavimento ativo, sem os furos e as aberturas (por onde se vê o de baixo), alargada pela `folga` para levar junto a
     aresta que coincide com uma borda; as arestas dos vizinhos são recortadas por ela (Clipper, diferença de caminhos
-    abertos). Retorna, por (elemento, camada) do vizinho, as polilinhas que sobram (lista vazia: tudo escondido)."""
+    abertos). Retorna, por (elemento, camada) do vizinho, as polilinhas que sobram (lista vazia: tudo escondido).
+
+    IU.F121 (15/12/2026, o «depois» do grip no LAZER da OBRA-7): com `guarda` (um dicionário da vista, o mesmo a cada
+    desenho), o vizinho com os mesmos anéis e longe do que mudou na cobertura (`_regiao_mexida_da_cobertura`) fica com
+    as linhas do desenho anterior; só os de perto passam pelo Clipper de novo. A cobertura é sempre a inteira, como
+    antes: o resultado é o mesmo da conta inteira (ESTRUCTO_CONFERIR_PLANTA=1 confere)."""
     import pyclipper
     from estructo.geometria.encontros import ESCALA, _int
 
     def visivel(tipo):
         return tipos_visiveis is None or tipo in tipos_visiveis
 
-    cheios = [c for f in figuras if f.camada == "ativo" and f.tipo in ("Laje", "Viga", "Pilar") and visivel(f.tipo)
+    # IU.F126: pelo índice das figuras do ativo por tipo (`figuras_ativas`, na ordem de `figuras`); só a abertura dá
+    # contornos vazados e só a laje dá furos
+    cheios = [c for f in figuras_ativas(figuras, ("Laje", "Viga", "Pilar")) if visivel(f.tipo)
               for c in f.contornos if len(c) >= 3]
-    vazados = [c for f in figuras if f.camada == "ativo" and visivel(f.tipo)
-               for c in ((f.contornos if f.tipo == "Abertura" else ()) + (f.furos if f.tipo == "Laje" else ()))
-               if len(c) >= 3]
+    vazados = [c for f in figuras_ativas(figuras, ("Abertura", "Laje")) if visivel(f.tipo)
+               for c in (f.contornos if f.tipo == "Abertura" else f.furos) if len(c) >= 3]
     vizinhos = [f for f in figuras if f.camada != "ativo" and visivel(f.tipo)]
     saida: dict[tuple[str, str], list[tuple[Ponto, ...]]] = {}
     if not vizinhos:
         return saida
+    chave_cobertura = (folga, tuple(cheios), tuple(vazados))
+    antiga = guarda.get("cobertura") if guarda is not None else None
     cobertura = []
-    if cheios:
+    if antiga is not None and antiga[0] == chave_cobertura:     # IU.F121: a mesma cobertura do desenho anterior
+        cobertura = antiga[1]
+    elif cheios:
         of = pyclipper.PyclipperOffset()
         for c in cheios:
             of.AddPath(_int(c), pyclipper.JT_MITER, pyclipper.ET_CLOSEDPOLYGON)
@@ -2701,18 +4503,46 @@ def linhas_visiveis_dos_vizinhos(figuras: Sequence[Figura], tipos_visiveis=None,
                 pc.AddPaths(cobertura, pyclipper.PT_SUBJECT, True)
                 pc.AddPaths(buracos, pyclipper.PT_CLIP, True)
                 cobertura = pc.Execute(pyclipper.CT_DIFFERENCE, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
+    anteriores = None             # IU.F121: (elemento, camada) → (anéis, linhas, caixa, figura) do desenho anterior
+    regiao = ()
+    if guarda is not None:
+        if antiga is not None and antiga[0][0] == folga:
+            regiao = (_regiao_mexida_da_cobertura(antiga[0][1:], chave_cobertura[1:], 2 * folga + 1e-3)
+                      if antiga[0] != chave_cobertura else None)
+            anteriores = guarda.get("vizinhos")
+        guarda["cobertura"] = (chave_cobertura, cobertura)
+        guarda["vizinhos"] = novos_guardados = {}
     for f in vizinhos:
-        aneis = [tuple(a) + (a[0],) for a in f.contornos + f.furos if len(a) >= 2]
+        if guarda is not None:
+            chave = (f.elemento_id, f.camada)
+            velho = anteriores.get(chave) if anteriores is not None else None
+            # IU.F126: a mesma figura (objeto) tem os mesmos anéis; a região em lote (`_caixas_que_cruzam`)
+            if velho is not None and (velho[3] is f or velho[0] == _aneis_do_vizinho(f)) and (
+                    regiao is None or len(regiao) == 0 or not _caixas_que_cruzam((velho[2],), regiao)[0]):
+                saida[chave] = velho[1]
+                novos_guardados[chave] = velho if velho[3] is f else (*velho[:3], f)
+                continue
+        aneis = _aneis_do_vizinho(f)
         if not cobertura:
             saida[(f.elemento_id, f.camada)] = [tuple(map(tuple, a)) for a in aneis]
+            if guarda is not None:
+                novos_guardados[chave] = (aneis, saida[chave], _caixa_dos_aneis(aneis, 1e-3) or (0, 0, 0, 0), f)
             continue
         pc = pyclipper.Pyclipper()
         for a in aneis:
             pc.AddPath(_int(a), pyclipper.PT_SUBJECT, False)
         pc.AddPaths(cobertura, pyclipper.PT_CLIP, True)
         arvore = pc.Execute2(pyclipper.CT_DIFFERENCE, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
-        saida[(f.elemento_id, f.camada)] = [tuple((x / ESCALA, y / ESCALA) for x, y in linha)
-                                for linha in pyclipper.OpenPathsFromPolyTree(arvore) if len(linha) >= 2]
+        # IU.F121: as linhas em ordem fixa (ordenadas). A ordem do Clipper depende da cobertura inteira (a varredura é
+        # de toda ela): o vizinho guardado, refeito longe do que mudou, sairia com as mesmas linhas em outra ordem
+        saida[(f.elemento_id, f.camada)] = sorted(tuple((x / ESCALA, y / ESCALA) for x, y in linha)
+                                                  for linha in pyclipper.OpenPathsFromPolyTree(arvore) if len(linha) >= 2)
+        if guarda is not None:
+            novos_guardados[chave] = (aneis, saida[chave], _caixa_dos_aneis(aneis, 1e-3) or (0, 0, 0, 0), f)
+    import os
+    if guarda is not None and os.environ.get("ESTRUCTO_CONFERIR_PLANTA") == "1":
+        inteira = linhas_visiveis_dos_vizinhos(figuras, tipos_visiveis, folga)
+        assert inteira == saida, "IU.F121: linhas dos vizinhos por partes diferem da conta inteira"
     return saida
 
 
@@ -2943,3 +4773,54 @@ def pilares_sobre_fundacao(figuras) -> set[str]:
         if any(pg.ponto_no_poligono(c, anel) != pg.FORA for anel in fundacoes):
             saida.add(f.elemento_id)
     return saida
+
+
+# AT.1 (D-2290): o símbolo fica a esta distância (m) da face do apoio (ou do centro, sem pilar), sobre o trecho articulado
+AFASTAMENTO_ARTICULACAO = 0.20
+
+
+def _texto_fator(f: float) -> str:
+    return f"{f:.2f}".rstrip("0").rstrip(".").replace(".", ",") if f > 0 else "0"
+
+
+def simbolos_de_articulacao(articulacoes, pontos, pilares: Sequence[Sequence[Ponto]] = ()) -> tuple:
+    """(ponto, ângulo em graus, texto) de cada articulação em trecho da viga: o círculo vai sobre o eixo, do lado do
+    trecho articulado, `AFASTAMENTO_ARTICULACAO` além da face do pilar do apoio; o texto é o fator da flexão e, se
+    houver, as outras restrições abaixo de 1 com a inicial (L flexão lateral, T torção, V translação vertical), como o
+    valor do fator no símbolo do TQS."""
+    from estructo.analitico import articulacao as art
+    pontos = [tuple(map(float, p)) for p in pontos]
+    if len(pontos) < 2:
+        return ()
+    trechos, acum = [], 0.0
+    for a, b in zip(pontos, pontos[1:]):
+        c = math.dist(a, b)
+        if c > pg.TOL:
+            trechos.append((acum, c, a, b))
+            acum += c
+    if not trechos:
+        return ()
+
+    def em(s):
+        s0, c, p0, p1 = next((t for t in trechos if t[0] - 1e-9 <= s <= t[0] + t[1] + 1e-9), trechos[-1])
+        u = (s - s0) / c
+        return (p0[0] + u * (p1[0] - p0[0]), p0[1] + u * (p1[1] - p0[1])), \
+            math.degrees(math.atan2(p1[1] - p0[1], p1[0] - p0[0]))
+
+    saida = []
+    for a in articulacoes:
+        if not isinstance(a, dict) or not art.articulada(a):
+            continue
+        sinal = 1.0 if a.get("lado") == "inicio" else -1.0
+        s_apoio = float(a.get("s", 0.0))
+        d = 0.0                                          # a face do pilar do apoio, andando 5 cm por vez (até 3 m)
+        while d < 3.0 and any(len(c) >= 3 and pg.ponto_no_poligono(em(min(max(s_apoio + sinal * d, 0.0), acum))[0], c)
+                              != pg.FORA for c in pilares):
+            d += 0.05
+        s = min(max(s_apoio + sinal * min(d + AFASTAMENTO_ARTICULACAO, acum / 2), 0.0), acum)
+        ponto, angulo = em(s)
+        ff, fl, ft, ftr = art.fatores(a)
+        texto = " ".join([_texto_fator(ff)] + [f"{k}{_texto_fator(f)}" for k, f in (("L", fl), ("T", ft), ("N", ftr))
+                                                 if f < 1.0])
+        saida.append((ponto, angulo, texto))
+    return tuple(saida)

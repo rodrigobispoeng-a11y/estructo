@@ -125,3 +125,39 @@ def test_memoria_de_fatores_tem_limite():
     for k in range(nu.MEMORIA_FATORES_MAX + 3):
         nu.resolver(_viga(iy=1.0e-3 * (1 + k)))
     assert len(nu._MEMORIA_FATORES) == nu.MEMORIA_FATORES_MAX
+
+
+def test_limite_acompanha_o_maior_problema(monkeypatch):
+    """PG.29 (11/12/2026): problema maior que o limite fixo não recomeça a memória da rigidez e da geometria no meio
+    da montagem; a segunda solução (outro caso, mesma rigidez) acha todas as matrizes, e o resultado é o mesmo."""
+    monkeypatch.setattr(nu, "MEMORIA_RIGIDEZ_MAX", 4)
+    monkeypatch.setattr(nu, "MEMORIA_GEOMETRIA_MAX", 4)
+    monkeypatch.setattr(nu, "_MAIOR_PROBLEMA", 0)
+    _limpar()
+    ref = nu.resolver(_viga_pontual(n=12))
+    criadas = []
+    original = nu._Rigidez.__init__
+
+    def contar(self, *a, **k):
+        criadas.append(1)
+        original(self, *a, **k)
+    monkeypatch.setattr(nu._Rigidez, "__init__", contar)
+    nu.resolver(_viga(n=12))
+    assert criadas == []
+    assert nu._MAIOR_PROBLEMA == 12 and nu._limite(4) == 18
+    assert _igual(nu.resolver(_viga_pontual(n=12)), ref)
+
+
+def test_soltar_memorias_grandes(monkeypatch):
+    """PG.29: depois do pórtico as memórias voltam ao limite fixo (as que passaram dele são esvaziadas) e as fatorações
+    saem; o resultado seguinte é o mesmo."""
+    monkeypatch.setattr(nu, "MEMORIA_RIGIDEZ_MAX", 4)
+    monkeypatch.setattr(nu, "MEMORIA_GEOMETRIA_MAX", 4)
+    monkeypatch.setattr(nu, "_MAIOR_PROBLEMA", 0)
+    _limpar()
+    ref = nu.resolver(_viga_pontual(n=12))
+    assert len(nu._MEMORIA_RIGIDEZ) == 12
+    nu.soltar_memorias_grandes()
+    assert nu._MAIOR_PROBLEMA == 0 and not nu._MEMORIA_RIGIDEZ and not nu._MEMORIA_GEOMETRIA
+    assert not nu._MEMORIA_FATORES
+    assert _igual(nu.resolver(_viga_pontual(n=12)), ref)

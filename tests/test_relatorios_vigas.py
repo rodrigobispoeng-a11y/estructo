@@ -23,6 +23,8 @@ from estructo.vigas import processamento as pr
 
 from test_fatia_viga_grelha import M_MEIO, caso
 
+pytestmark = pytest.mark.usefixtures("vigas_materiais_classe_antes_d2429")   # D-2429
+
 
 @pytest.fixture(scope="module")
 def global_vigas():

@@ -220,13 +220,20 @@ def test_controles_de_exibicao(qtbot):
     hach = j._atores["hachura"][0].GetMapper().GetInput()
     n_barras = len(j.cena.diagramas)
     assert hach.GetNumberOfLines() == n_barras * (jve.HACHURAS_POR_BARRA + 1)
-    assert max(hach.GetPointData().GetScalars().GetTuple3(0)) <= 240 / 255 * jve.ESCURECER_HACHURA + 1e-9
+    # VE.21 (22/12/2026): as cores vão ao VTK já em bytes; o mesmo limite, convertido como o VTK o desenharia
+    limite = 240 / 255 * jve.ESCURECER_HACHURA
+    cor = hach.GetPointData().GetScalars()
+    if cor.GetDataTypeAsString() == "unsigned char":
+        limite = int(ve.bytes_do_vtk([[limite, limite, limite]])[0, 0])
+    assert max(cor.GetTuple3(0)) <= limite + 1e-9
     assert j._atores["cheio"][0].GetProperty().GetOpacity() == pytest.approx(jve.OPACIDADE_DIAGRAMA)
     j.transparencia_diagrama.setValue(60)
     assert j._atores["cheio"][0].GetProperty().GetOpacity() == pytest.approx(0.40)
     j.transparencia_diagrama.setValue(15)
     cores = j._atores["cheio"][0].GetMapper().GetInput().GetPointData().GetScalars()
-    assert all(max(cores.GetTuple3(i)) == pytest.approx(240 / 255, abs=0.06) for i in range(cores.GetNumberOfTuples()))
+    em = 255.0 if cores.GetDataTypeAsString() == "unsigned char" else 1.0    # VE.21: cores em bytes (0–255)
+    assert all(max(cores.GetTuple3(i)) / em == pytest.approx(240 / 255, abs=0.06)
+               for i in range(cores.GetNumberOfTuples()))
     assert j._atores["valores"][0].GetMapper().GetInputConnection(0, 0) is not None
     assert j.vista.renderer.ren.GetBackground() == pytest.approx(jve.COR_FUNDO_TQS)
     assert j.vista.cores_nomes["pilar"] == jve.CORES_TITULOS["pilar"]

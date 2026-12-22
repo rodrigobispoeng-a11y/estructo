@@ -107,10 +107,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "PRJ-0001.INS (tabela de arranjos) e RELGER do TQS V26 da obra-padrão e da geometria especial (D-2435)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     DefinicaoCriterio("vigas_d_tolerancia_barras", "Vigas do edifício: área de aço a menos aceita na escolha das barras "
-                      "do arranjo da altura útil (fração da As)", "Vigas: dimensionamento", 0.03, 0.0, 0.10,
-                      "adimensional", "RELGER do TQS V26 com a As do CG de cada arranjo (D-2490): aceita 3,0 % a menos "
-                      "(Piso 1 V1 da geometria especial, 2 ø12,5 para 2,53); com 3 %, 274 de 277 negativos com as "
-                      "barras do TQS (D-2435, D-2490)",
+                      "do arranjo da altura útil (fração da As)", "Vigas: dimensionamento", 0.032, 0.0, 0.10,
+                      "adimensional", "RELGER do TQS V26 com a As do CG de cada arranjo (D-2490): a grandeza é a área "
+                      "contra a As do próprio CG, com limite entre 3,10 e 3,31 % (Tipo V8 no P9 da obra-padrão aceita "
+                      "3 ø16 para 6,23, 3,2 % a menos; a As do RELGER tem 2 casas); 3,2 %: 275 de 277 negativos com as "
+                      "barras do TQS (D-2435, D-2490, D-2491)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",)),
     # VI.11c3a (22/12/2026, D-2437): d′ mínimo do cálculo do negativo = cobrimento + máx(φt; 6 mm) + 1,0 cm (o do
     # CAD/Vigas do TQS; o CG do arranjo continua o listado)

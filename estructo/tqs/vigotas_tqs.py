@@ -153,10 +153,12 @@ def ler_planta(pasta_planta: str | Path) -> dict | None:
         dados["vigotas"], dados["letras"] = [], []
         for p in arp:
             des = ler_dwg_tqs(p)
-            dados["vigotas"] += vigotas_da_planta(des, {t["vigota"] for t in tipos})
-            dados["letras"] += letras_dos_blocos(des)
+            # «arquivo»: o desenho de cada item, para levar a parte que o desenhista moveu nele (D-1743)
+            dados["vigotas"] += [{**v, "arquivo": p.name} for v in vigotas_da_planta(des, {t["vigota"] for t in tipos})]
+            dados["letras"] += [{**le, "arquivo": p.name} for le in letras_dos_blocos(des)]
             dados.setdefault("nomes", [])
-            dados["nomes"] += [{"texto": texto(t.texto).strip(), "x": t.x, "y": t.y, "angulo": t.angulo}
+            dados["nomes"] += [{"texto": texto(t.texto).strip(), "x": t.x, "y": t.y, "angulo": t.angulo,
+                                "arquivo": p.name}
                                for t in des.textos if re.fullmatch(r"L\d+[A-Z]?|h=\d+", texto(t.texto).strip())]
             dados["arquivos"].append(p.name)
     return dados
@@ -235,6 +237,51 @@ def vigotas_da_planta(desenho, nomes=None) -> list[dict]:
         saida.append({"nome": texto(t.texto).strip(), "x": t.x, "y": t.y, "angulo": t.angulo,
                       "u0": u0, "u1": u1, "v0": v0, "v1": v1, "lap_e": round(lap_e, 1), "lap_d": round(lap_d, 1)})
     return saida
+
+
+def ajustar_partes_movidas(dados: dict, deslocamentos: dict, lajes) -> str | None:
+    """D-1743 nas vigotas (OBRA-2 Cobertura, 22/12/2026: as vigotas da ala que o desenhista moveu no ARP saíam fora das
+    lajes): as vigotas, os títulos e as letras dos blocos vão com o deslocamento da laje deles, como os ferros.
+    `deslocamentos`: {arquivo: {laje: (dx, dy)}} de `armadura_lajes.deslocamentos_das_lajes`, em cm. A laje da vigota é
+    a do tipo dela na tabela; a do título, o próprio nome (o «h=» vai com o nome antes dele); a da letra, a mais
+    próxima. Muda `dados` e devolve o aviso (None se nada mudou)."""
+    from estructo.tqs.armadura_lajes import _caixa, _distancia_caixa
+    zero = (0.0, 0.0)
+    laje_do_tipo = {t["vigota"]: str(t["laje"]).upper() for t in dados.get("tipos", ())}
+    movidas = 0
+    for v in dados.get("vigotas", ()):
+        dx, dy = deslocamentos.get(v.get("arquivo"), {}).get(laje_do_tipo.get(v["nome"]), zero)
+        if (dx, dy) == zero:
+            continue
+        para = _uv(v["angulo"])[0]
+        du, dv = para(dx, dy)
+        v["x"], v["y"] = v["x"] + dx, v["y"] + dy
+        v["u0"], v["u1"], v["v0"], v["v1"] = v["u0"] + du, v["u1"] + du, v["v0"] + dv, v["v1"] + dv
+        movidas += 1
+    laje = None
+    for n in dados.get("nomes", ()):
+        if n["texto"].startswith("L"):
+            laje = n["texto"].upper()
+        dx, dy = deslocamentos.get(n.get("arquivo"), {}).get(laje, zero)
+        n["x"], n["y"] = n["x"] + dx, n["y"] + dy
+    caixas = {n.upper(): _caixa([(q[0] * 100.0, q[1] * 100.0) for q in c]) for n, c in lajes if c}
+    for le in dados.get("letras", ()):
+        desl = deslocamentos.get(le.get("arquivo"))
+        if not desl or not caixas:
+            continue
+
+        def distancia(nome):
+            ox, oy = desl.get(nome, zero)
+            x0, y0, x1, y1 = caixas[nome]
+            return _distancia_caixa((le["x"], le["y"]), (x0 - ox, y0 - oy, x1 - ox, y1 - oy))
+        dx, dy = desl.get(min(caixas, key=distancia), zero)
+        le["x"], le["y"] = le["x"] + dx, le["y"] + dy
+        if le.get("circulo"):
+            cx, cy, raio = le["circulo"]
+            le["circulo"] = [cx + dx, cy + dy, raio]
+    if not movidas:
+        return None
+    return f"{movidas} vigota(s) de uma parte da planta movida no desenho do TQS levadas às lajes (D-1743)"
 
 
 def contorno(vigota: dict) -> list[tuple[float, float]]:

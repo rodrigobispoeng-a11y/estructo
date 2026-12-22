@@ -130,6 +130,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "RELGER do TQS V26 da obra-padrão e da geometria especial: Tipo V8 no P9 com 3 ø16 (CG 5,5) para "
                       "6,23, não 2 ø20 (uma barra por camada, CG 6,5) (D-2490)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
+    # VI.11d2h (22/12/2026, D-2443): na armadura dupla com o d′ do arranjo, a comprimida no d′ fixo da face oposta
+    DefinicaoCriterio("vigas_d_comprimida_fixa", "Vigas do edifício: na armadura dupla, a armadura comprimida no d′ "
+                      "fixo da face oposta (sim, como o CAD/Vigas do TQS; não, no CG das barras tracionadas)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118 17.2.4.1; RELDTFPS do TQS V25 da EST-OP-TRANS-16 (Tipo 1, V6 15 × 50 no P7: As 23,16 e "
+                      "Asl 15,24 cm² com CG 14,9 cm) (D-2443)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # VI.11c2z (22/12/2026, D-2436): uma bitola só no negativo do apoio com vão dos dois lados, a maior das duas.
     # Ligado em 22/12 (D-2490): com a escolha direta, a «maior» acerta 176 de 176 lados dos 88 apoios do RELGER
     DefinicaoCriterio("vigas_d_bitola_unica_apoio", "Vigas do edifício: no arranjo da altura útil do negativo de um "
@@ -691,6 +698,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_d_cg_minimo": ("Vigas",),
     "vigas_d_escolha_direta": ("Vigas",),
     "vigas_positivo_pontos_leitura": ("Vigas",),
+    "vigas_d_comprimida_fixa": ("Vigas",),
     "vigas_torcao_leitura_tqs": ("Vigas",),
     "vigas_materiais_kgf_tqs": ("Vigas",),
     "vigas_d_estribo_do_vao": ("Vigas",),

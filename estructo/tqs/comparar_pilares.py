@@ -28,7 +28,7 @@ Unidades internas (ADR-0001): kN, kN·m, m; As em cm². tf → kN pelo fator do 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from estructo.tqs import normalizar_nome
 from estructo.tqs import resultados_pilares as rp
@@ -169,6 +169,8 @@ class LanceEstructo:
     # VI.11b (D-2233): o As NECESSÁRIO contínuo do arranjo escolhido, máx(As,mín; As,calc) (`pilares.as_necessario`),
     # cm²; o par do «As nec.» da ASFOCS. None: fica o As do arranjo (as_cm2)
     as_nec_cm2: float | None = None
+    # D-2453: a `arranjos.Escolha` do lance (seção e seções verificadas), para o As necessário no arranjo do TQS
+    escolha: object = field(default=None, compare=False, repr=False)
 
 
 def _esforco_e_esbeltez(res) -> dict:
@@ -254,6 +256,7 @@ def lances_do_estructo(proc, normais: dict[str, list[NormalLance]] | None = None
                           situacao="atende" if r.ok else "não atende")
                 kw.update(_esforco_e_esbeltez(r.escolha.resultado))
                 kw.update(_as_nec(r.escolha))
+                kw["escolha"] = r.escolha
             else:
                 kw = dict(ok=False, situacao=f"erro: {la.erro}")
             piso = (piso_do_topo(float(la.cota_topo), cotas_pisos) if cotas_pisos
@@ -264,6 +267,46 @@ def lances_do_estructo(proc, normais: dict[str, list[NormalLance]] | None = None
                                         piso=piso, **kw))
         saida[p.nome] = lances
     return saida
+
+
+TOL_LADO_CM = 0.5                     # D-2453: lado do TQS × lado do Estructo para achar a face H
+
+
+def faces_do_arranjo_tqs(b_tqs: float, h_tqs: float, arranjo: tuple[int, int, int], b_cm: float, h_cm: float
+                         ) -> list[tuple[int, int]]:
+    """D-2453: o arranjo da LISPIL (Nb, NbH, NbB; NbH barras em cada face de lado H, cantos incluídos, e NbB
+    intermediárias em cada face de lado B) nas faces do lance do Estructo, b (em x) × h (em y), como (nx, ny) do
+    `arranjos.ArranjoRetangular`. A face de lado H é a do lado do Estructo com o mesmo comprimento; na seção quadrada
+    as duas orientações servem (a comparação fica com o MAIOR necessário: HIPÓTESE CONSERVADORA). [] se o arranjo não
+    fecha (2·NbH + 2·NbB ≠ Nb) ou os lados não casam."""
+    nb, nbh, nbb = arranjo
+    if nbh < 2 or nbb < 0 or 2 * nbh + 2 * nbb != nb:
+        return []
+    out = []
+    if abs(h_cm - h_tqs) <= TOL_LADO_CM and abs(b_cm - b_tqs) <= TOL_LADO_CM:
+        out.append((nbb + 2, nbh))            # faces de lado H paralelas a y
+    if abs(b_cm - h_tqs) <= TOL_LADO_CM and abs(h_cm - b_tqs) <= TOL_LADO_CM:
+        out.append((nbh, nbb + 2))            # faces de lado H paralelas a x
+    return list(dict.fromkeys(out))
+
+
+def as_nec_no_arranjo_tqs(e: LanceEstructo | None, li) -> float | None:
+    """D-2453: o As necessário do Estructo (cm², máx(As,mín; As,calc)) com as seções do lance dele e as barras na
+    distribuição do arranjo escolhido pelo TQS (a linha do «L.» da LISPIL), ou None se falta dado ou a seção não é
+    retangular."""
+    if e is None or e.escolha is None or li is None or not li.arranjo or not li.bitolas or li.b_cm is None \
+            or li.h_cm is None:
+        return None
+    from estructo.pilares.as_necessario import as_necessario_no_arranjo
+    vals = []
+    for nx, ny in faces_do_arranjo_tqs(li.b_cm, li.h_cm, li.arranjo, e.b_cm, e.h_cm):
+        try:
+            r = as_necessario_no_arranjo(e.escolha, nx, ny, li.bitolas[0][0])
+        except (ValueError, AttributeError, TypeError):
+            r = None
+        if r is not None:
+            vals.append(r.as_nec * 1e4)
+    return max(vals) if vals else None
 
 
 def _armadura_tqs(s: rp.LanceSelec | None) -> str:
@@ -449,6 +492,15 @@ def comparar_pilar(nome: str, selec: list[rp.LanceSelec], lispil: list[rp.LanceL
         usa_nec = nec_asf is not None and e is not None and e.as_nec_cm2 is not None
         nec_e = e.as_nec_cm2 if usa_nec else (e.as_cm2 if e is not None else None)
         lado_e = "As nec. (Estructo, máx(As,mín; As,calc))" if usa_nec else "As dimensionada (Estructo)"
+        # D-2453 (22/12/2026, cargas especiais VI.11d3c): o «As nec.» do TQS é o do arranjo que o TQS escolheu, e o
+        # necessário muda com a distribuição das barras (P10 L9: 12 ø16 com 5 barras em cada face de 50 cm pedem
+        # 21,5 cm²; o arranjo do Estructo, com mais barras nas faces de 30 cm, 16,3). O par justo é o necessário do
+        # Estructo NA DISTRIBUIÇÃO DO TQS; o do arranjo do próprio Estructo fica informativo
+        nec_dist = as_nec_no_arranjo_tqs(e, li) if usa_nec else None
+        if nec_dist is not None:
+            lin(k, "Aço necessário", f"As nec. (TQS {fonte}) × {lado_e}, no arranjo do Estructo", "cm²", nec_asf,
+                nec_e, INFO, "informativo: a distribuição das barras do Estructo é outra (D-2453)")
+            nec_e, lado_e = nec_dist, "As nec. (Estructo, no arranjo do TQS)"
         nec_t, rot = ((nec_asf, f"As nec. (TQS {fonte}) × {lado_e}") if nec_asf is not None else
                       (nec_lis, f"As dimensionada (TQS LISPIL, Nb) × {lado_e}"))
         if nec_t is not None and nec_e is not None:

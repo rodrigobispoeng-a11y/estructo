@@ -163,6 +163,9 @@ def main() -> None:
                 pickle.dump(dados, f)
     if a.de and a.par:
         _redimensionar(dados, a.par)
+        if a.guardar:                    # D-2454: o pickle redimensionado, para o `placar_vigas_pickle.py`
+            with open(a.guardar, "wb") as f:
+                pickle.dump(dados, f)
     if a.mesas:
         mesas(dados, a.mesas)
     for alvo in vigas:

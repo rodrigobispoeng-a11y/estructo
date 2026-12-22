@@ -227,7 +227,7 @@ _LER = threading.RLock()
 @functools.lru_cache(maxsize=16)
 def _fonte(caminho: str, mtime: float):
     """Documento ezdxf de um arquivo e o y mínimo do model space (fica guardado)."""
-    from ezdxf import bbox
+    from estructo.desenho.caixa_ezdxf import bbox
 
     doc = ezdxf.readfile(caminho)
     caixa = bbox.extents(doc.modelspace(), fast=True)
@@ -581,7 +581,7 @@ def documento(det: pd.DetalheCabos, gabarito, apoios=(), titulo: str = "",
         x0 += passo
 
     if passiva is not None:
-        from ezdxf import bbox
+        from estructo.desenho.caixa_ezdxf import bbox
         topo = bbox.extents(doc.modelspace(), fast=True).extmax.y
         _passiva(doc, passiva, topo, 60 * k)
 
@@ -603,6 +603,9 @@ def svg(dados_dxf: bytes) -> str:
     from ezdxf.addons.drawing import Frontend, RenderContext, layout
     from ezdxf.addons.drawing import svg as svgb
     from ezdxf.addons.drawing.config import BackgroundPolicy, ColorPolicy, Configuration
+
+    from estructo.desenho.fonte_romans import registrar_no_ezdxf
+    registrar_no_ezdxf()
 
     doc = ezdxf.read(io.StringIO(dados_dxf.decode("utf-8")))
     cfg = Configuration(background_policy=BackgroundPolicy.WHITE,

@@ -110,7 +110,7 @@ def corte_da_prancha(projeto, edificio, dxf=None) -> me.Desenho | None:
     dxf = dxf if dxf is not None else guardado
     if dxf is None:
         return None
-    from ezdxf import bbox
+    from estructo.desenho.caixa_ezdxf import bbox
     if not bbox.extents(dxf.modelspace(), fast=True).has_data:
         return None
     criterios = getattr(projeto, "criterios_pranchas", None)

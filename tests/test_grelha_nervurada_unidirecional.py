@@ -14,11 +14,12 @@ não o da treliçada (200).
 """
 import pytest
 
-from estructo.modelo import Edificio, Pavimento, Projeto
+from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
 from estructo.modelo.formas_nervura import FormaNervura
 from tests.test_grelha_pavimento import _gerar, _pilar
 from tests.test_grelha_trelicada_s5a import _barra_x, _barra_y, _integrada, _linhas
+from tests.test_grelha_trelicada_s5d4 import _no_meio
 
 NERVURAS = [0.29, 0.71, 1.13, 1.55, 1.97]
 
@@ -86,3 +87,47 @@ def test_girada_89_999_graus_igual_a_90_d1222():
     s = _gerar(proj, ed, cob)
     assert s.erros == []
     assert _linhas(s, "y") == [0.29, 0.71, 1.13, 1.55, 1.97, 2.39, 2.81]
+
+
+# --- VI.11e3e4 (D-2550): com as peças (fôrma com comprimento), só as faixas maciças nas pontas das nervuras ------------
+# FOR0003M.GRE do TQS V26 (EST-OP-LAJES-UNI2, lajes de 5 × 5 m, 7 peças de 60 cm entre faces de viga a 0,075 e 4,925):
+# nenhuma transversal no vão e duas faixas de (4,85 − 7 · 0,60)/2 = 0,325 m de largura e a espessura da laje, a
+# 0,075 + 0,325/2 = 0,2375 m do eixo das vigas. No caso daqui: faces em x = 0,10 e 2,90 e 4 peças de 0,60 com os
+# centros em 0,60, 1,20, 1,80 e 2,40 (de 0,30 a 2,70): sobra de 0,20 em cada ponta, faixas em 0,20 e 2,80.
+def _caso_com_pecas(angulo=0.0):
+    proj, ed, cob = _caso(angulo=angulo)
+    n = cob.lajes[0].nervura
+    n.forma.comprimento = 0.60
+    n.vazios = [el.VazioLaje((x, round(0.50 + 0.42 * k, 6)), 0.0, 0.0) for k in range(4) for x in (0.60, 1.20, 1.80, 2.40)]
+    return proj, ed, cob
+
+
+def test_com_as_pecas_so_as_faixas_macicas_das_pontas():
+    proj, ed, cob = _caso_com_pecas()
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    assert _linhas(s, "x") == NERVURAS
+    assert _linhas(s, "y") == [0.2, 2.8]
+    secoes = {x.id: x for x in s.secoes}
+    faixa = _barra_y(s, 0.2, 1.13, 1.55)
+    assert secoes[faixa.secao_id].iy == pytest.approx(0.20 * 0.16 ** 3 / 12, rel=1e-9)      # a espessura inteira
+    assert dict(faixa.modificadores)["grelha"][3] == pytest.approx(1 / 100)
+
+
+def test_nervura_com_as_pecas_e_o_retangulo_sem_a_mesa():
+    """Seção 4 do FOR0003M.GRE: retângulo b 12 × h 30, bf 0. Aqui b médio (0,12 + 0,09)/2 = 0,105 e h 0,16:
+    I = 0,105 · 0,16³/12 = 3,584e-5 m⁴, também na nervura junto da borda (largura tributária maior)."""
+    proj, ed, cob = _caso_com_pecas()
+    s = _gerar(proj, ed, cob)
+    secoes = {x.id: x for x in s.secoes}
+    for y in NERVURAS:
+        nervura = _no_meio(s, y)
+        assert secoes[nervura.secao_id].iy == pytest.approx(3.584e-5, rel=1e-6)
+        assert dict(nervura.modificadores)["grelha"][3] == pytest.approx(1 / 100)
+
+
+def test_faixas_das_pontas_desligadas_voltam_as_linhas_da_capa():
+    proj, ed, cob = _caso_com_pecas()
+    proj.criterios.append(Criterio("grelha_nervurada_uni_faixas_tqs", 0.0, "edifício", ed.id))
+    s = _gerar(proj, ed, cob)
+    assert _linhas(s, "y") == [round(0.35 * k, 6) for k in range(1, 9)]

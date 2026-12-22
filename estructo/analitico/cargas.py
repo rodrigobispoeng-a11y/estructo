@@ -101,7 +101,14 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
             if pp is partes:                       # sem vazios: o PP fica como estava, separado dos outros casos
                 pp = list(partes)
             partes = [(i, f * fatores.get(i, 1.0)) for i, f in partes]
+        if _nervurada_uni_tqs(projeto, edificio, r):          # D-2550: PP e demais casos pela largura da seção
+            partes = pp = _faixas_da_nervurada_uni_tqs(projeto, edificio, snap, laje, partes)
         tot_laje = _com_area_sem_pilares(projeto, edificio, s, laje.id, totais)          # D-2357
+        if tot_laje is not totais and (laje.id, "PP") in totais and _nervurada_uni_tqs(projeto, edificio, r):
+            # D-2550: os cantos dos pilares voltam maciços ao PP (γ·h·ΔA, como na D-2358), não na média com os vazios
+            a_carga, a_vigas = s.areas_grelha[laje.id]
+            tot_laje[(laje.id, "PP")] = totais[(laje.id, "PP")] + som.peso_especifico(projeto, edificio) \
+                * float(r.espessura) * (a_vigas - a_carga)
         pp_trelicada = _pp_da_trelicada_pela_secao(projeto, edificio, snap, laje, r, barras, ocorrencia, totais)
         if pp_trelicada is not None:                   # D-2331: o PP da treliçada pela seção de cada barra
             cargas += pp_trelicada
@@ -2160,6 +2167,8 @@ def _larguras_da_malha(projeto, edificio, snap, r, barras) -> dict[str, float] |
     from estructo import criterios as cr
     if r.tipo == "Treliçada":
         return _larguras_da_malha_trelicada(projeto, edificio, snap, barras)
+    if _nervurada_uni_tqs(projeto, edificio, r):
+        return _larguras_da_nervurada_uni(snap, barras)
     if r.tipo != "Maciça" or not cr.valor_efetivo("cargas_laje_pela_malha", projeto.criterios, edificio.norma,
                                                      edificio=edificio.id).valor:
         return None
@@ -2195,6 +2204,45 @@ def _larguras_da_malha_trelicada(projeto, edificio, snap, barras) -> dict[str, f
         else:
             return None                       # seção sem a largura: fica a regra da D-59
     return larguras
+
+
+def _nervurada_uni_tqs(projeto, edificio, r) -> bool:
+    """D-2550: a nervurada unidirecional com as peças, na malha do TQS (`grelha_nervurada_uni_faixas_tqs`)."""
+    from estructo import criterios as cr
+    n = getattr(r, "nervura", None)
+    if getattr(r, "tipo", "") != "Nervurada" or n is None or n.forma.tipo != "unidirecional" or not n.vazios \
+            or not n.forma.comprimento > 0.0:
+        return False
+    return cr.valor_efetivo("grelha_nervurada_uni_faixas_tqs", projeto.criterios, edificio.norma,
+                            edificio=edificio.id).valor >= 0.5
+
+
+def _larguras_da_nervurada_uni(snap, barras) -> dict[str, float] | None:
+    """D-2550: a largura de carga é a da seção: bw médio na nervura, b na faixa maciça. None numa seção sem medidas."""
+    secoes = {s.id: (s.forma, dict(s.dimensoes)) for s in snap.secoes}
+    larguras = {}
+    for b in barras:
+        forma, d = secoes.get(b.secao_id, ("", {}))
+        w = (d["bw_inferior"] + d["bw_superior"]) / 2 if forma == "T_nervura" else d.get("b", 0.0)
+        if not w > 0.0:
+            return None
+        larguras[b.id] = w
+    return larguras
+
+
+def _faixas_da_nervurada_uni_tqs(projeto, edificio, snap, laje, partes):
+    """VI.11e3e4 (D-2550): cargas da nervurada unidirecional como o FOR0003M.GRE do TQS V26 (EST-OP-LAJES-UNI2, Piso 1,
+    seis lajes, PP, permanente e acidental na mesma proporção). `partes` traz a fração de cada barra pela largura da
+    seção, f = b·L/Σ(b·L). A faixa maciça leva f/1,01 e as nervuras, o resto do total de 1,01 (o fator da D-2355): L1,
+    0,305 e 0,117 tf/m de PP; L4, 0,304 e 0,116. O 1/1,01 da faixa é leitura dos números, sem regra conhecida."""
+    formas = {x.id: x.forma for x in snap.secoes}
+    secao = {b.id: b.secao_id for b in snap.barras}
+    fator = _fator_total_nervurada(projeto, edificio, laje)
+    nervuras = sum(f for i, f in partes if formas[secao[i]] == "T_nervura")
+    if not 0.0 < nervuras < 1.0:
+        return partes
+    k = (fator - (1.0 - nervuras) / fator) / nervuras
+    return [(i, f * k if formas[secao[i]] == "T_nervura" else f / fator) for i, f in partes]
 
 
 def _bordas_da_trelicada_tqs(projeto, edificio, snap, geo, laje, r, partes, s):

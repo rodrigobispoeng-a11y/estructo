@@ -67,6 +67,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 WORKFLOW = "testes.yml"
+# 22/12/2026: a roda do núcleo do app só era publicada pelo agendamento, que o GitHub atrasa por horas (VE.19/VE.20
+# ficaram fora do notebook): a fila dispara o workflow do núcleo depois de cada mescla
+WORKFLOW_NUCLEO = "nucleo-rust.yml"
 ROTULO_PRONTO = "pronto"
 ROTULO_PRIORIDADE = "prioridade"
 ROTULO_CONFLITO = "fila-conflito"
@@ -198,6 +201,10 @@ class Api:
 
     def disparar(self, ref: str, entradas: dict) -> None:
         self._req("POST", f"/actions/workflows/{WORKFLOW}/dispatches", {"ref": ref, "inputs": entradas})
+
+    def disparar_nucleo(self, ref: str) -> None:
+        """O workflow do núcleo Rust (publica a roda do Windows se a árvore de nucleo/ mudou; senão, só confere)."""
+        self._req("POST", f"/actions/workflows/{WORKFLOW_NUCLEO}/dispatches", {"ref": ref})
 
     def mover_ramo(self, ramo: str, sha: str) -> None:
         """Põe o ramo no commit (criando-o se não existe)."""
@@ -826,6 +833,11 @@ def _disparar_lentos(api: Api, log: Relatorio) -> None:
         log("main: CI dos lentos e seriais disparado")
     except ErroApi as e:
         log(f"main: CI dos lentos não disparado ({e})")
+    try:
+        api.disparar_nucleo("main")
+        log("main: núcleo Rust conferido (publica a roda do Windows se nucleo/ mudou)")
+    except ErroApi as e:
+        log(f"main: núcleo Rust não disparado ({e})")
 
 
 def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | None = None,

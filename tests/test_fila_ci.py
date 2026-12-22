@@ -109,6 +109,9 @@ class ApiFalsa:
             raise fila.ErroApi(422, "Unexpected inputs provided")
         self.acoes.append(("disparar", ref, entradas))
 
+    def disparar_nucleo(self, ref):
+        self.acoes.append(("nucleo", ref))
+
     def rotular(self, n, rotulo):
         self.acoes.append(("rotular", n, rotulo))
 
@@ -208,6 +211,15 @@ def test_pr_verde_que_ja_contem_a_main_e_mesclado_e_a_main_roda_so_os_lentos():
     _avancar(api, verde=(10, "s10"), rodada_atual=99)
     assert api.acoes[0] == ("mesclar", 10, "s10", "PR 10")
     assert ("disparar", "main", {"escopo": "lentos"}) in api.acoes
+
+
+def test_mescla_dispara_o_nucleo_na_main_uma_vez():
+    """22/12/2026: a roda do núcleo do app (versão «nucleo-windows») sai logo depois da mescla, não só pelo agendamento
+    do GitHub, que atrasa horas; o workflow só compila se a árvore de nucleo/ mudou."""
+    api = ApiFalsa([_pr(10, "s10")])
+    _avancar(api, verde=(10, "s10"), rodada_atual=99)
+    assert _tipos(api, "nucleo") == [("nucleo", "main")]
+    assert api.acoes.index(("nucleo", "main")) > api.acoes.index(("mesclar", 10, "s10", "PR 10"))
 
 
 def test_pr_verde_atras_da_main_nao_mescla_traz_a_main_e_entra_na_vez():

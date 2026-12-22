@@ -62,6 +62,13 @@ class ResultadoCortante:
     st_max: float            # cm, entre ramos (18.3.3.2)
     avisos: list[str] = field(default_factory=list)
     vsd_asw: float | None = None   # kN: VSd reduzido junto aos apoios, só para Asw (17.4.1.2.1)
+    # D-2454: o cálculo com o d da flexão, quando o d do cortante vem do yg da faixa: dele saem aℓ e os espaçamentos
+    da_flexao: "ResultadoCortante | None" = None
+
+    @property
+    def d_banzo(self) -> float:
+        """d (cm) que acompanha aℓ no banzo tracionado: o da flexão."""
+        return self.d if self.da_flexao is None else self.da_flexao.d
 
     @property
     def vsd_estribos(self) -> float:
@@ -90,6 +97,8 @@ class ResultadoCortante:
         """Decalagem do diagrama de força no banzo tracionado (cm): 17.4.2.2 c no modelo I,
         17.4.2.3 c no modelo II, com VSd,máx = VSd. aℓ = d com VSd ≤ Vc (D18); no mínimo 0,5d,
         ou 0,2d com estribos a 45°; no máximo d."""
+        if self.da_flexao is not None:
+            return self.da_flexao.a_l
         if self.vsd <= self.vc + 1e-9:
             return self.d
         cot_a = 1.0 / math.tan(math.radians(self.alpha))

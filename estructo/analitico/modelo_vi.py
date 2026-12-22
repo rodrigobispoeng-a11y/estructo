@@ -319,6 +319,11 @@ class _Montagem:
         viga de transição, quase rígida (V5 no P10 40,3 kN·m no TQS × 41,3 sem flexibilizar). Sem outra viga, ou só no
         canto em L (as duas terminam no pilar; o TQS afasta o nó da outra 2 cm), o nó é o da própria viga A, com a P1
         dela no superelemento em paralelo com a do pórtico (P1: 2,99 + 3,11 tf·m; P1 e P5 batem com REDMOL 0,5).
+        D-2564 (VI.11d2s; FOR0003MSE.GRE + FOR0003MSEE7p01.RSX do EST-OP-TRANS-16): a viga que TERMINA no pilar tem o
+        nó dela no apoio efetivo (NBR 6118:2023, 14.6.2.4: a face menos mín(t/2; 0,3·h)); se ele cai fora do centro
+        (pilar de 40, h = 60: 2 cm; é o que afasta a V3 no canto P1), os nós não coincidem: ela não hospeda nem entra
+        no nó de outra, e trabalha com a P1 própria (V6 no P12, 5072 com 7,05 tf·m; V7 no P3, 5073; na TRANS-5, com o
+        pilar de 25, os nós coincidem e a própria leva zero).
         Aqui: nó central (D-2406) da viga hospedeira; as barras A/B que chegam ao pilar saem dele sem a mola; cada viga
         A soma a P1 própria em paralelo. Devolve o número de pilares mudados."""
         nasce_viga = {p.id for p in edificio.pilares if getattr(p, "nasce_em", "") == "Viga"}
@@ -358,6 +363,20 @@ class _Montagem:
             m_ = b.mola_i if b.no_i == no else b.mola_j if b.no_j == no else None
             return m_ is not None and m_.comprimento > 0.0
 
+        def fora_do_centro(barras_k, no):
+            """D-2564: a viga termina no pilar com o apoio efetivo (offset da ponta) fora do centro dele."""
+            if len(barras_k) != 1:
+                return False
+            b = barras_k[0]
+            em_i = b.no_i == no
+            off = b.offset_i if em_i else b.offset_j
+            if off is None:
+                return False
+            a, c = self.ponta(b.no_i, b.offset_i), self.ponta(b.no_j, b.offset_j)
+            u = [(c[q] - a[q]) * (1.0 if em_i else -1.0) for q in range(2)]    # só a parte ao longo da viga
+            v, comp = self.offsets[off].vetor, math.hypot(*u)
+            return comp > TOL and (v[0] * u[0] + v[1] * u[1]) / comp > TOL
+
         # 2) os pilares onde barras A/B chegam com a mola P1
         alvos = sorted({n for b in self.barras if b.tipo == "portico" and da_viga(b) in a_set | b_set
                         for n in (b.no_i, b.no_j) if com_mola(b, n)})
@@ -370,15 +389,19 @@ class _Montagem:
                 k = da_viga(b)
                 if k is not None:
                     por.setdefault(k, []).append(b)
-            trans = [k for k in sorted(por) if k in a_set or k in b_set]
+            fora = {k for k, bs in por.items() if fora_do_centro(bs, pilar)}
+            trans = [k for k in sorted(por) if k in a_set or (k in b_set and k not in fora)]
+            if not trans:
+                continue                          # só B com o nó fora do centro: a P1 própria, como está
+            propria = any(k in fora for k in trans)      # A com o nó fora do centro: não entra no de outra viga
             termina_todas = all(len(por[k]) == 1 for k in trans)
-            comuns = sorted((k for k in por if k not in a_set and k not in b_set),
+            comuns = sorted((k for k in por if k not in a_set and k not in b_set and k not in fora),
                             key=lambda k: (-len(por[k]), k))
             q = self.nos[pilar]
             c_existente = self.centrais.get((round(q.x, 3), round(q.y, 3), round(q.z, 3)))
             hospede = None
             for k in comuns:
-                if len(por[k]) == 1 and termina_todas:
+                if propria or (len(por[k]) == 1 and termina_todas):
                     continue                      # canto em L: o TQS afasta o nó da outra viga (2 cm)
                 lados = [b for b in por[k] if com_mola(b, pilar)]
                 if lados or c_existente:

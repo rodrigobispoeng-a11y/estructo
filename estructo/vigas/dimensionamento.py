@@ -1385,11 +1385,11 @@ def _d_comprimida(dl: float, d_tracionada: float, par: ParametrosViga) -> float:
 
 def _escolha_direta(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
     """VI.11c3d (D-2490): no NEGATIVO, com a tabela do TQS (D-2435) e os espaçamentos do TQS (D-2424), as barras são as
-    da primeira linha da tabela (ou, com `bitola_d`, o menor n ≥ 2 dessa bitola) cuja área cobre (1 − tolerância) da As
-    calculada com o CG DELA MESMA, d′ = máx(CG; d′ fixo; piso da D-2437); sem laço, e a As fica a desse d′. RELGER do TQS
-    V26 da obra-padrão e da geometria especial (Md tirado da As e do CG listados, 277 negativos): barras iguais 251 →
-    274 com a bitola do apoio da D-2436. Tipo V8 no P9: 3 ø16 (CG 5,5) cobre 6,03 de 6,23 (−3,2 %), e 2 ø20 fica numa
-    barra por camada (CG 6,5, As 6,42) e não entra antes na tabela; o laço da D-2311 ia e voltava entre os dois.
+    da primeira linha da tabela (ou, com `bitola_d`, o menor n ≥ 2 dessa bitola) cuja área cobre (1 − tolerância) da As.
+    VI.11d2r (D-2563): a As de cada passada usa o CG do arranjo da passada anterior, d′ = máx(CG; d′ fixo; piso da
+    D-2437), a linha só avança na tabela e a As final é a do CG da linha que fica (RELDTFNG do TQS: Piso 2 V9 do
+    EST-OP-TRANS-16, 3 ø20 com CG 8,5 pede 10,59 → 4 ø20, embora 5 ø16 cobrisse com o CG dele, 7,2). A D-2490 comparava
+    cada linha com o CG dela mesma; as duas só diferem perto do limite x/d, onde a As cresce depressa com o CG.
     (resultado, (n, φ)) ou None fora do caso (o laço de antes)."""
     if not (par.escolha_direta_d and par.tabela_barras_d and par.espacamentos_tqs_d and par.bitolas_d) or md >= 0.0:
         return None
@@ -1408,11 +1408,24 @@ def _escolha_direta(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
     if par.bitola_d > 0.0:
         a1 = pm.area_barra(par.bitola_d)
         n0 = max(2, math.ceil(fator * base.as_adotada / a1 - 1e-9))
-        candidatos = [(n, par.bitola_d) for n in range(n0, n0 + 12)]
+        linhas = [(n, par.bitola_d) for n in range(n0, n0 + 12)]
     else:
-        candidatos = [(n, phi) for n, phi in par.tabela_barras_d
-                      if n * pm.area_barra(phi) >= fator * base.as_adotada - 1e-9]   # a As só cresce com o d′
-    for n, phi in candidatos:
+        linhas = list(par.tabela_barras_d)
+
+    def primeira_que_cobre(as_cm2):
+        return next((k for k, (n, phi) in enumerate(linhas)
+                     if n * pm.area_barra(phi) >= fator * as_cm2 - 1e-9), None)
+    # D-2563: cada passada escolhe com a As do CG do arranjo da passada ANTERIOR (a primeira, com o piso) e só avança na
+    # tabela; para quando a linha não muda ou recuaria
+    atual, r = -1, base
+    while True:
+        k = primeira_que_cobre(r.as_adotada)
+        if k is None:
+            return None
+        if k <= atual:
+            return r, linhas[atual]
+        atual = k
+        n, phi = linhas[k]
         cg = cg_camadas_tqs(n, phi, bw * 100.0, par.cobrimento * 100.0, par.phi_estribo, par.brita_d,
                             ADICIONAL_SUPERIOR_TQS) / 100.0
         d_l = min(max(cg, piso), 0.5 * h)
@@ -1423,9 +1436,6 @@ def _escolha_direta(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
             return None
         if not math.isfinite(r.as_adotada) or r.excede_as_max:
             return None
-        if n * pm.area_barra(phi) >= fator * r.as_adotada - 1e-9:
-            return r, (n, phi)
-    return None
 
 
 def _flexao_pelo_arranjo_cg(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim, piso: float = 0.0):

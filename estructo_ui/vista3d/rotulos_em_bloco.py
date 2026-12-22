@@ -41,17 +41,27 @@ def _imagem(tp, texto: str, dpi: int):
 
 
 class Letras:
-    """A textura com as letras dos valores num tamanho, numa cor e numa resolução, e as medidas delas em pixels."""
+    """A imagem com as letras dos valores num tamanho, numa cor e numa resolução, e as medidas delas em pixels. Só a
+    imagem é guardada: a textura é de cada ator, porque a de uma janela não serve na placa para outra."""
 
-    def __init__(self, textura, medidas, altura: int, v1: float) -> None:
-        self.textura, self.medidas, self.altura, self.v1 = textura, medidas, altura, v1
+    def __init__(self, imagem, medidas, altura: int, v1: float) -> None:
+        self.imagem, self.medidas, self.altura, self.v1 = imagem, medidas, altura, v1
+
+    def nova_textura(self):
+        from vtkmodules.vtkRenderingCore import vtkTexture
+        textura = vtkTexture()
+        textura.SetInputData(self.imagem)
+        textura.InterpolateOff()
+        textura.MipmapOff()
+        textura.RepeatOff()
+        textura.SetColorModeToDirectScalars()
+        return textura
 
     @classmethod
     def do_vtk(cls, tamanho: int, cor, dpi: int) -> "Letras | None":
         import numpy as np
         from vtkmodules.util.numpy_support import numpy_to_vtk
         from vtkmodules.vtkCommonDataModel import vtkImageData
-        from vtkmodules.vtkRenderingCore import vtkTexture
         tp = _propriedade(tamanho, cor)
         imagens = {c: _imagem(tp, c, dpi) for c in LETRAS}
         dois_zeros = _imagem(tp, "00", dpi)
@@ -66,10 +76,10 @@ class Letras:
             avanco[c] = meio.shape[1] - dois_zeros.shape[1]
             if avanco[c] <= 0 or (c.isdigit() and avanco[c] != imagens[c].shape[1]):
                 return None
-        # a prova: todo par de letras é a imagem de uma ao lado da outra, sem pixel que as duas pintem
+        # a prova: cada par terminado em algarismo é a imagem de uma ao lado da outra, sem pixel que as duas pintem
         for a in LETRAS:
             for b in LETRAS:
-                if not b.isdigit():                       # todo valor acaba em algarismo
+                if not b.isdigit():                       # depois de sinal ou vírgula vem algarismo
                     continue
                 par = _imagem(tp, a + b, dpi)
                 ia, ib, x = imagens[a], imagens[b], avanco[a]
@@ -98,13 +108,7 @@ class Letras:
         img = vtkImageData()
         img.SetDimensions(nx, ny, 1)
         img.GetPointData().SetScalars(numpy_to_vtk(folha.reshape(-1, 4), deep=True))
-        textura = vtkTexture()
-        textura.SetInputData(img)
-        textura.InterpolateOff()
-        textura.MipmapOff()
-        textura.RepeatOff()
-        textura.SetColorModeToDirectScalars()
-        return cls(textura, medidas, altura, altura / ny)
+        return cls(img, medidas, altura, altura / ny)
 
 
 def letras(tamanho: int, cor, dpi: int) -> "Letras | None":
@@ -118,30 +122,56 @@ class RotulosEmBloco:
     """Os valores de uma combinação e a escolha dos que cabem na tela, refeita quando a câmera ou o tamanho da janela
     mudam (`atualizar`, antes de cada quadro). O ator (`novo_ator`) guarda este objeto em `em_bloco`."""
 
-    def __init__(self, arvore) -> None:
-        import numpy as np
+    def __init__(self, pontos, prioridade, textos: list[str], tamanho: int, cor) -> None:
         from vtkmodules.vtkCommonDataModel import vtkPolyData
+        self.dados = (pontos, prioridade, "\n".join(textos))
+        self.tamanho, self.cor = tamanho, cor
+        self.malha = vtkPolyData()
+        self.arvore = self.fonte = self.dpi = self.vista = None
+
+    def preparar(self, dpi: int) -> bool:
+        """As letras na resolução `dpi` da janela; False (e nada muda) quando só o posicionador do VTK serve."""
+        import numpy as np
+        from vtkmodules.vtkRenderingLabel import vtkPointSetToLabelHierarchy
+
+        from estructo.geometria import nucleo
+        rs = getattr(nucleo.modulo(), "RotulosEmBloco", None)
+        fonte = letras(self.tamanho, self.cor, dpi) if rs is not None else None
+        if fonte is None:
+            return False
+        padrao = vtkPointSetToLabelHierarchy()
+        try:
+            arvore = rs(*self.dados, LETRAS, fonte.medidas, fonte.altura, fonte.v1, padrao.GetTargetLabelCount(),
+                        padrao.GetMaximumDepth())
+        except ValueError:                 # todos na mesma cota (outra árvore no VTK) ou letra fora da textura
+            return False
         n = arvore.n_letras
-        self.arvore = arvore
+        self.arvore, self.fonte, self.dpi, self.vista = arvore, fonte, dpi, None
         self.xyz = np.empty((4 * n, 3), dtype=np.float32)
         self.uv = np.empty((4 * n, 2), dtype=np.float32)
-        self.malha = vtkPolyData()
-        self.vista = None
+        return True
 
-    def novo_ator(self, fonte: Letras):
+    def novo_ator(self):
         from vtkmodules.vtkRenderingCore import vtkPolyDataMapper2D, vtkTexturedActor2D
         mapa = vtkPolyDataMapper2D()
         mapa.SetInputData(self.malha)
         ator = vtkTexturedActor2D()
         ator.SetMapper(mapa)
-        ator.SetTexture(fonte.textura)
+        ator.SetTexture(self.fonte.nova_textura())
         ator.GetPositionCoordinate().SetCoordinateSystemToDisplay()
         ator.em_bloco = self
         ator.n_rotulos = len(self.arvore)
         return ator
 
-    def atualizar(self, ren) -> None:
-        """Os valores que cabem na vista de agora. Chamado no começo de cada quadro (`StartEvent` da cena)."""
+    def atualizar(self, ren, ator) -> bool:
+        """Os valores que cabem na vista de agora. Chamado no começo de cada quadro (`StartEvent` da cena). A resolução da
+        janela muda depois de ela aparecer (escala do Windows, outro monitor): as letras mudam junto. False quando nessa
+        resolução só o posicionador do VTK serve: quem chama refaz os valores."""
+        dpi = ren.GetRenderWindow().GetDPI()
+        if dpi != self.dpi:
+            if not self.preparar(dpi):
+                return False
+            ator.SetTexture(self.fonte.nova_textura())
         cam, tela = ren.GetActiveCamera(), tuple(ren.GetSize())
         razao = ren.GetTiledAspectRatio()
         planos = [0.0] * 24
@@ -150,10 +180,11 @@ class RotulosEmBloco:
         vista = (tela, tuple(m.GetElement(i, j) for i in range(4) for j in range(4)), cam.GetPosition(),
                  cam.GetViewPlaneNormal(), tuple(planos))
         if vista == self.vista:
-            return
+            return True
         n = self.arvore.colocar(vista[1], vista[2], vista[3], vista[4], tela, self.xyz, self.uv)
         self._montar(n)
         self.vista = vista
+        return True
 
     def _montar(self, n: int) -> None:
         import numpy as np
@@ -172,16 +203,7 @@ class RotulosEmBloco:
 def criar(pontos, prioridade, textos: list[str], tamanho: int, cor, dpi: int):
     """O ator dos rótulos `textos` nos `pontos` (n × 3, float32), os de maior `prioridade` (int32) primeiro; None quando só o
     posicionador do VTK serve (ver o cabeçalho)."""
-    from estructo.geometria import nucleo
-    rs = getattr(nucleo.modulo(), "RotulosEmBloco", None)
-    fonte = letras(tamanho, cor, dpi) if rs is not None and textos else None
-    if fonte is None:
+    if not textos:
         return None
-    from vtkmodules.vtkRenderingLabel import vtkPointSetToLabelHierarchy
-    padrao = vtkPointSetToLabelHierarchy()
-    try:
-        arvore = rs(pontos, prioridade, "\n".join(textos), LETRAS, fonte.medidas, fonte.altura, fonte.v1,
-                    padrao.GetTargetLabelCount(), padrao.GetMaximumDepth())
-    except ValueError:                     # todos na mesma cota (outra árvore no VTK) ou letra fora da textura
-        return None
-    return RotulosEmBloco(arvore).novo_ator(fonte)
+    bloco = RotulosEmBloco(pontos, prioridade, textos, tamanho, cor)
+    return bloco.novo_ator() if bloco.preparar(dpi) else None

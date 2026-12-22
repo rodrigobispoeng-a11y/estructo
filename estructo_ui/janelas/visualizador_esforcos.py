@@ -1619,8 +1619,19 @@ class VistaEsforcos(VistaAnalitica3D):
         atores.InitTraversal()
         for _ in range(atores.GetNumberOfItems()):
             a = atores.GetNextActor2D()
-            if hasattr(a, "em_bloco") and a.GetVisibility():
-                a.em_bloco.atualizar(ren)
+            if hasattr(a, "em_bloco") and a.GetVisibility() and not a.em_bloco.atualizar(ren, a):
+                from PySide6.QtCore import QTimer
+                if self.refazer_valores is not None and not self._valores_pedidos:
+                    self._valores_pedidos = True
+                    QTimer.singleShot(0, self, self._valores_de_novo)
+
+    refazer_valores = None                     # o visualizador: os diagramas de novo, na resolução nova da janela
+    _valores_pedidos = False
+
+    def _valores_de_novo(self) -> None:
+        self._valores_pedidos = False
+        if not self.fechada and self.refazer_valores is not None:
+            self.refazer_valores()
 
     def _camera_andando(self) -> None:
         super()._camera_andando()
@@ -1882,6 +1893,7 @@ class VisualizadorEsforcos(QWidget):
 
         # --- região 1: área gráfica
         self.vista = VistaEsforcos(None, True)
+        self.vista.refazer_valores = self._desenhar_diagramas
         self.vista.opcoes.camadas = set(CAMADAS_PADRAO)
         self.vista.opcoes.nomes = set()
         self.vista.barraClicada.connect(lambda el, _b: self.escolher(el))

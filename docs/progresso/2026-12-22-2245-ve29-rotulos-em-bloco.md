@@ -13,8 +13,12 @@ Na grandeza «D», quase toda a troca era a indeformada refeita ponto a ponto, i
   a par antes de usar; onde não dá certo, fica o posicionador do VTK.
 - «D»: a indeformada sai dos vetores da cena e o ator fica na cena enquanto as barras forem as mesmas.
 
-**Prova.** Imagens iguais às do VTK em 5 casos × 5 câmeras; 105 quadros da OBRA-7 iguais pixel a pixel aos do VE.28 (pórtico
+**Prova.** Imagens iguais às do VTK em 5 casos × 5 câmeras, noutras resoluções, em projeção paralela e com duas janelas; 105 quadros da OBRA-7 iguais pixel a pixel aos do VE.28 (pórtico
 e grelhas, esforços e deslocamentos); mais 40 quadros com giro, zoom e tamanhos de texto variados.
+
+**Revisão.** Reprovado na 1ª rodada por dois defeitos, corrigidos e com teste: a textura das letras era a mesma em todas as
+janelas (com duas abertas, trocar ou fechar uma estragava a outra) e as letras não acompanhavam a resolução da janela, que o
+Qt só acerta quando ela aparece (escala de 125 ou 150 % do Windows).
 
 **Medida (nuvem, placa simulada, P50).** Troca + 1º quadro: 06-LAZER 164 → 133 ms, 04-TÉRREO 125 → 93 ms. Só a troca em
 «D»: 187 → 21 e 82 → 14 ms.

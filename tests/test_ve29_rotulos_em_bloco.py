@@ -57,42 +57,65 @@ def _do_vtk(pontos, prioridade, textos, tamanho):
     return a
 
 
-def _imagens(atores, vistas, tela=(700, 500)):
-    """Uma imagem por vista (posição, alvo, ângulo de abertura) com os atores na cena."""
-    import vtkmodules.vtkRenderingFreeType  # noqa: F401
-    import vtkmodules.vtkRenderingOpenGL2  # noqa: F401
-    from vtkmodules.vtkRenderingCore import vtkRenderer, vtkRenderWindow, vtkWindowToImageFilter
-    ren, jan = vtkRenderer(), vtkRenderWindow()
-    jan.SetOffScreenRendering(1)
-    jan.SetSize(*tela)
-    jan.AddRenderer(ren)
-    ren.SetBackground(*vz.COR_FUNDO_TQS)
+class _Tela:
+    """Uma janela do VTK fora da tela, com os atores postos nela."""
 
-    def antes(r, _e):
-        for a in atores:
+    def __init__(self, atores, tela=(700, 500), dpi=72, paralela=False):
+        import vtkmodules.vtkRenderingFreeType  # noqa: F401
+        import vtkmodules.vtkRenderingOpenGL2  # noqa: F401
+        from vtkmodules.vtkRenderingCore import vtkRenderer, vtkRenderWindow
+        self.ren, self.jan = vtkRenderer(), vtkRenderWindow()
+        self.jan.SetOffScreenRendering(1)
+        self.jan.SetSize(*tela)
+        self.jan.SetDPI(dpi)
+        self.jan.AddRenderer(self.ren)
+        self.ren.SetBackground(*vz.COR_FUNDO_TQS)
+        self.ren.GetActiveCamera().SetParallelProjection(paralela)
+        self.ren.GetActiveCamera().SetParallelScale(9.0)
+        self.atores = []
+        self.trocar(atores)
+        self.ren.AddObserver("StartEvent", self._antes)
+        self.jan.Render()                               # o posicionador do VTK não desenha no 1º quadro da janela
+
+    def _antes(self, ren, _evento):
+        for a in self.atores:
             if hasattr(a, "em_bloco"):
-                a.em_bloco.atualizar(r)
-    ren.AddObserver("StartEvent", antes)
-    for a in atores:
-        ren.AddViewProp(a)
-    jan.Render()                                        # o posicionador do VTK não desenha no 1º quadro da janela
-    saida = []
-    for pos, alvo, abertura in vistas:
-        cam = ren.GetActiveCamera()
+                assert a.em_bloco.atualizar(ren, a)
+
+    def trocar(self, atores):
+        for a in self.atores:
+            self.ren.RemoveViewProp(a)
+        self.atores = list(atores)
+        for a in atores:
+            self.ren.AddViewProp(a)
+
+    def foto(self, vista):
+        from vtkmodules.vtkRenderingCore import vtkWindowToImageFilter
+        pos, alvo, abertura = vista
+        cam = self.ren.GetActiveCamera()
         cam.SetPosition(*pos)
         cam.SetFocalPoint(*alvo)
         cam.SetViewUp(0, 0, 1)
         cam.SetViewAngle(abertura)
         cam.SetClippingRange(0.5, 500.0)
-        jan.Render()
+        self.jan.Render()
         f = vtkWindowToImageFilter()
-        f.SetInput(jan)
+        f.SetInput(self.jan)
         f.ReadFrontBufferOff()
         f.Update()
         im = f.GetOutput()
         w, h, _ = im.GetDimensions()
-        saida.append(vtk_to_numpy(im.GetPointData().GetScalars()).reshape(h, w, -1).copy())
-    jan.Finalize()
+        return vtk_to_numpy(im.GetPointData().GetScalars()).reshape(h, w, -1).copy()
+
+    def fechar(self):
+        self.jan.Finalize()
+
+
+def _imagens(atores, vistas, **k):
+    """Uma imagem por vista (posição, alvo, ângulo de abertura) com os atores na cena."""
+    tela = _Tela(atores, **k)
+    saida = [tela.foto(v) for v in vistas]
+    tela.fechar()
     return saida
 
 
@@ -122,6 +145,55 @@ def test_mesma_imagem_do_vtk(n, repetidos, tamanho):
     assert (esperado[0] != vazio).any()                 # há valores na imagem
     for a, b in zip(esperado, obtido):
         assert np.array_equal(a, b)
+
+
+@com_nucleo
+@pytest.mark.parametrize("dpi, paralela", [(108, False), (90, True)])
+def test_mesma_imagem_noutra_resolucao_e_projecao(dpi, paralela):
+    pontos, prioridade, textos = _caso(300, 5, 80)
+    k = {"dpi": dpi, "paralela": paralela}
+    esperado = _imagens([_do_vtk(pontos, prioridade, textos, 11)], VISTAS, **k)
+    for a, b in zip(esperado, _imagens([rb.criar(pontos, prioridade, textos, 11, COR, dpi)], VISTAS, **k)):
+        assert np.array_equal(a, b)
+
+
+@com_nucleo
+def test_duas_janelas_abertas_trocar_e_fechar_uma():
+    """A textura das letras é de cada ator: a de uma janela não serve na placa para a outra."""
+    casos = [_caso(200, s) for s in (1, 2, 3)]
+    v = VISTAS[0]
+    certo = [_imagens([_do_vtk(*c, 11)], [v])[0] for c in casos]
+    a, b = (_Tela([rb.criar(*c, 11, COR, 72)]) for c in casos[:2])
+    assert np.array_equal(a.foto(v), certo[0]) and np.array_equal(b.foto(v), certo[1])
+    a.trocar([rb.criar(*casos[2], 11, COR, 72)])
+    assert np.array_equal(a.foto(v), certo[2]) and np.array_equal(b.foto(v), certo[1])
+    b.fechar()
+    assert np.array_equal(a.foto(v), certo[2])
+    a.trocar([rb.criar(*casos[0], 11, COR, 72)])
+    assert np.array_equal(a.foto(v), certo[0])
+    a.fechar()
+
+
+@com_nucleo
+def test_resolucao_que_muda_com_a_janela_aberta():
+    """O QVTK acerta a resolução (escala do Windows) só quando a janela aparece, depois de os valores estarem na cena."""
+    caso, v = _caso(200, 4), VISTAS[0]
+    tela = _Tela([rb.criar(*caso, 11, COR, 72)])
+    tela.foto(v)
+    tela.jan.SetDPI(108)
+    assert np.array_equal(tela.foto(v), _imagens([_do_vtk(*caso, 11)], [v], dpi=108)[0])
+    tela.fechar()
+
+
+@com_nucleo
+def test_resolucao_em_que_so_o_vtk_serve_refaz_os_valores(janela, qtbot, monkeypatch):  # noqa: F811
+    from vtkmodules.vtkRenderingLabel import vtkLabelPlacementMapper
+    j = janela
+    assert hasattr(j._atores["valores"][0], "em_bloco")
+    monkeypatch.setattr(rb, "letras", lambda *_a: None)
+    j.vista.renderer.ren.GetRenderWindow().SetDPI(100)
+    j.vista._antes_do_quadro(j.vista.renderer.ren, "StartEvent")
+    qtbot.waitUntil(lambda: isinstance(j._atores["valores"][0].GetMapper(), vtkLabelPlacementMapper), timeout=3000)
 
 
 def test_fica_com_o_vtk_quando_nao_serve(monkeypatch):

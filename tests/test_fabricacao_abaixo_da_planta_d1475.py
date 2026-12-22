@@ -34,3 +34,13 @@ def test_coluna_cabe_ao_lado_fica_como_estava(monkeypatch):
 def test_planta_alta_sem_linha_embaixo(monkeypatch):
     _medidas(monkeypatch, (520.0, 500.0), 200.0)
     assert td._fabricacao_abaixo_da_planta(NS(), [], 50, "planta", "coluna", 21) is None
+
+
+def test_tabela_empilhada_na_coluna_tambem_conta(monkeypatch):
+    """OBRA-1 Cobertura (22/12/2026): a coluna da fabricação (101 mm) cabe ao lado da planta de 397 mm, mas a tabela de
+    vigotas empilhada nela tem 248 mm: 397 + 20 + 248 = 665 mm > 600 mm, e a coluna ia para uma folha própria.
+    Oráculo à mão: 540 − 224 − 20 − 10 = 286 mm → 7 linhas de 40 mm; 10 tipos → 2 pares → 5 linhas por par."""
+    pedidos = _medidas(monkeypatch, (397.0, 224.0), 101.0)
+    assert td._fabricacao_abaixo_da_planta(NS(), [], 50, "planta", "coluna", 10) is None and pedidos == []
+    assert td._fabricacao_abaixo_da_planta(NS(), [], 50, "planta", "coluna", 10, largura_coluna=248.0) == "fab"
+    assert pedidos == [5]

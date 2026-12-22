@@ -1027,7 +1027,11 @@ def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, t
             tipico_solto.aplicacao = {**(tipico_solto.aplicacao or {}), NO_PE_DA_FOLHA: True}
     montagem = documento_montagem(edificio, pavimento, processadas, escala, titulos_forma,
                                   nome_positiva(pavimento, docs_existentes))
-    abaixo = _fabricacao_abaixo_da_planta(pavimento, tab, escala, montagem, fab, n_tipos)
+    # a coluna ao lado da planta tem a largura do quadro mais largo empilhado nela (OBRA-1 Cobertura, 22/12/2026: a
+    # tabela de vigotas de 248 mm embaixo da fabricação de 101 mm levava a coluna para uma folha própria)
+    coluna = max([_largura_mm(fab, escala)] + ([_largura_mm(tabela, escala)] if tabela_na_positiva else [])
+                 + ([_largura_mm(tipico, escala)] if tipico is not None else []))
+    abaixo = _fabricacao_abaixo_da_planta(pavimento, tab, escala, montagem, fab, n_tipos, coluna)
     if abaixo is not None:
         # Eng. Rodrigo (10/12/2026, OBRA-1): a fabricação e a tabela de vigotas preferencialmente na folha da
         # positiva, com as linhas e colunas redistribuídas para caberem; a planta larga não deixa a coluna ao lado
@@ -1111,12 +1115,14 @@ def _largura_mm(doc, escala: int) -> float:
     return 0.0 if c is None else (c[2] - c[0]) * 1000.0 / escala
 
 
-def _fabricacao_abaixo_da_planta(pavimento, tab, escala: int, montagem, fab, n_tipos: int):
+def _fabricacao_abaixo_da_planta(pavimento, tab, escala: int, montagem, fab, n_tipos: int,
+                                  largura_coluna: float | None = None):
     """A fabricação em pares de colunas embaixo da planta (10/12/2026, OBRA-1, D-1475), quando a coluna dela não
     cabe ao lado da planta na largura útil e, embaixo, cabe ao menos uma linha com os pares na largura útil. None
-    quando a coluna ao lado cabe (fica como estava) ou quando nem embaixo cabe."""
+    quando a coluna ao lado cabe (fica como estava) ou quando nem embaixo cabe. `largura_coluna`: a da coluna inteira,
+    com os quadros empilhados na fabricação (None: só a fabricação)."""
     larg_planta, alt_planta = _largura_mm(montagem, escala), _altura_mm(montagem, escala)
-    if larg_planta + ENTRE_PLANTA_E_QUADRO_MM + _largura_mm(fab, escala) <= LARGURA_UTIL_MM:
+    if larg_planta + ENTRE_PLANTA_E_QUADRO_MM + (largura_coluna or _largura_mm(fab, escala)) <= LARGURA_UTIL_MM:
         return None
     sobra = ALTURA_MAXIMA_COLUNA_MM - alt_planta - ENTRE_PLANTA_E_QUADRO_MM - FAB_TITULO
     linhas = int(sobra // FAB_LINHA)

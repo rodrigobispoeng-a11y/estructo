@@ -1215,6 +1215,11 @@ def juntar_positivas(montagem, positiva, trelicadas: list, com_ferros: bool = Tr
                 pula_h = False
                 grupos.append([o])
         novos.append(o)
+    # CT.4: as marcas das maciças continuam as da montagem (as duas plantas numeram desde N1)
+    base = max((o.ferro.marca or 0 for o in montagem.objetos if o.ferro is not None), default=0)
+    for o in novos:
+        if base and o.ferro is not None and o.ferro.marca:
+            o.ferro.marca += base
     # por baixo do título e da escala (os dois últimos da montagem), por cima dos blocos
     corte = len(montagem.objetos) - sum(1 for o in montagem.objetos if o.nivel in (ld.N_TITULO, ld.N_ESCALA))
     montagem.objetos[corte:corte] = novos

@@ -145,51 +145,116 @@ def _do_painel(lp, painel) -> list[float]:
     return sorted({c for c, t0, t1 in lp.transversais_do_bloco if f0 < c < f1 and e0 < (t0 + t1) / 2 < e1})
 
 
-def _junto_da_viga(lp, painel, lado: str, c: float) -> bool:
-    """A nervura `c` chega à viga do `lado` (o shaft encostado na viga a corta)?"""
-    k = 0 if lp.nervura_do_bloco.direcao == "x" else 1
-    face = painel.faces(lp.nervura_do_bloco.direcao)[0 if lado.endswith("0") else 1]
-    return not any(min(q[1 - k] for q in v) < c < max(q[1 - k] for q in v)
-                   and min(abs(q[k] - face) for q in v) < 0.30 for v in lp.vazios_laje)
+JUNTO_DA_VIGA = 0.30                # m: vazio a menos disto da face da viga: ali não há laje para o negativo
+
+
+def _vazios(lp) -> list:
+    """Os contornos dos shafts e furos da laje processada `lp`."""
+    furos = [[(x0, y0), (x1, y0), (x1, y1), (x0, y1)] for x0, y0, x1, y1 in getattr(lp.painel, "furos", ()) or ()]
+    return [*(getattr(lp, "vazios_laje", ()) or ()), *furos]
+
+
+def _limite(vazios, k: int, c: float, largura: float, face: float, sentido: int) -> float | None:
+    """A borda do primeiro vazio que a nervura `c` encontra a partir da `face` da viga, no `sentido` (+1 ou −1)."""
+    bordas = []
+    for v in vazios:
+        t, u = [q[1 - k] for q in v], [q[k] for q in v]
+        if min(t) - largura / 2 < c < max(t) + largura / 2 and (max(u) if sentido > 0 else -min(u)) > face * sentido:
+            bordas.append(min(u) if sentido > 0 else max(u))
+    return min(bordas, key=lambda b: b * sentido) if bordas else None
+
+
+def _por_limite(coords, limite) -> dict:
+    grupos: dict = {}
+    for c in coords:
+        grupos.setdefault(limite(c), []).append(c)
+    return grupos
+
+
+def _cortar(i: float, f: float, trechos, antes: float | None, depois: float | None, cobrimento: float):
+    """A reta de `i` a `f` parada um cobrimento antes dos vazios `antes` e `depois`; o trecho reto em cm inteiros."""
+    novo_i = i if antes is None else max(i, antes + cobrimento)
+    novo_f = f if depois is None else min(f, depois - cobrimento)
+    t = list(trechos)
+    if novo_i > i:
+        t[0] = 0
+    if novo_f < f:
+        t[2] = 0
+    if (novo_i, novo_f) == (i, f):
+        return i, f, t
+    t[1] = int((novo_f - novo_i) * 100 + 1e-6)
+    if novo_f < f:
+        return novo_i, novo_i + t[1] / 100, t
+    return novo_f - t[1] / 100, novo_f, t
 
 
 def negativas(res, par, dobras: dict, fracao: float) -> None:
     """As barras de cima das nervuras transversais do pavimento, em `transversais` da laje que as desenha. Na viga comum,
-    uma barra só para as duas lajes, na maior bitola, quando a nervura da vizinha chega no mesmo alinhamento."""
+    uma barra só para as duas lajes, na maior bitola, quando a nervura da vizinha chega no mesmo alinhamento. No shaft a
+    barra para um cobrimento antes; com o shaft encostado na viga não há laje daquele lado, e a da outra laje é a de
+    borda."""
     feitas: dict = {}                               # par de lajes → coordenadas já armadas sobre a viga comum
     lajes = [q for q in sorted(res.lajes.values(), key=lambda q: q.nome)
              if q.nervura_do_bloco is not None and not q.erro]
     for lp in lajes:
         a = lp.nervura_do_bloco
+        k, c_b = 0 if a.direcao == "x" else 1, par.cobrimento
         for painel in lp.paineis_transversais:
-            for lado in painel.lados_da_direcao(a.direcao):
+            faces = painel.faces(a.direcao)
+            for n_lado, lado in enumerate(painel.lados_da_direcao(a.direcao)):
                 ap = painel.apoios[lado]
-                coords = [c for c in _do_painel(lp, painel) if _junto_da_viga(lp, painel, lado, c)]
-                if ap.livre or not coords:
+                if ap.livre:
                     continue
-                if not ap.vizinha_id:
-                    if not par.negativo_de_borda:
-                        continue
-                    cam = _camada(dm.NEGATIVA_BORDA, dm.SUPERIOR, lado, a, a.phi_sup)
-                    p, i, f = _armar(painel, par, cam, dobras, lp.avisos)
-                    lp.transversais += _posicoes(p, coords, lp.passo_transversais, i, f, p.trechos, a.n_sup, 0.5)
+                para_dentro = 1 if n_lado == 0 else -1
+                face = faces[n_lado]
+                eixo = painel.eixos(a.direcao)[n_lado]
+
+                def limite(c, laje=lp, f_=face, s_=para_dentro):
+                    return _limite(_vazios(laje), k, c, a.b, f_, s_)
+
+                def sem_laje(b, f_):
+                    return b is not None and abs(b - f_) < JUNTO_DA_VIGA
+                coords = [c for c in _do_painel(lp, painel) if not sem_laje(limite(c), face)]
+                if not coords:
                     continue
-                viz = res.lajes.get(ap.vizinha_id)
-                if viz is None or viz.painel is None:
+                de_borda = [] if ap.vizinha_id else coords
+                viz = res.lajes.get(ap.vizinha_id) if ap.vizinha_id else None
+                if ap.vizinha_id and (viz is None or viz.painel is None):
                     lp.avisos.append(f"{lado}: nervuras transversais dos blocos sem a barra de cima sobre a viga "
                                      f"{ap.viga} (a vizinha {ap.vizinha} não foi detalhada)")
                     continue
-                b = viz.nervura_do_bloco
-                mesma = b is not None and b.direcao == a.direcao
-                prontas = feitas.setdefault(frozenset((lp.laje_id, viz.laje_id)), [])
-                coords = [c for c in coords if not any(abs(c - q) < a.b / 2 for q in prontas)]
-                if not coords:
-                    continue
-                prontas += coords
-                cam = _camada(dm.NEGATIVA_CONTINUIDADE, dm.SUPERIOR, lado, a,
-                              max(a.phi_sup, b.phi_sup) if mesma else a.phi_sup)
-                p = am.armar_continuidade(painel, lado, viz.painel, cam, par.cobrimento, dobras["negativo_submultiplo"],
-                                          dobras["negativo_minimo_cm"], fracao, dobra_no_vao=False)
-                k = 0 if a.direcao == "x" else 1
-                (pa, pb) = p.faixas[0].eixo
-                lp.transversais += _posicoes(p, coords, lp.passo_transversais, pa[k], pb[k], p.trechos, a.n_sup, 0.3)
+                if viz is not None:
+                    face_v = 2 * eixo - face            # a outra face da viga comum
+
+                    def limite_v(c):
+                        return limite(c, viz, face_v, -para_dentro)
+                    de_borda = [c for c in coords if sem_laje(limite_v(c), face_v)]
+                    b = viz.nervura_do_bloco
+                    mesma = b is not None and b.direcao == a.direcao
+                    prontas = feitas.setdefault(frozenset((lp.laje_id, viz.laje_id)), [])
+                    comuns = [c for c in coords if c not in de_borda and not any(abs(c - q) < a.b / 2 for q in prontas)]
+                    if comuns:
+                        prontas += comuns
+                        cam = _camada(dm.NEGATIVA_CONTINUIDADE, dm.SUPERIOR, lado, a,
+                                      max(a.phi_sup, b.phi_sup) if mesma else a.phi_sup)
+                        p = am.armar_continuidade(painel, lado, viz.painel, cam, c_b, dobras["negativo_submultiplo"],
+                                                  dobras["negativo_minimo_cm"], fracao, dobra_no_vao=False)
+                        lp.transversais += _cortadas(lp, p, comuns, k, para_dentro, limite, limite_v, c_b, a.n_sup, 0.3)
+                if de_borda and par.negativo_de_borda:
+                    so = dataclasses.replace(ap, vizinha_id=None, vizinha=None)
+                    alvo = dataclasses.replace(painel, apoios={**painel.apoios, lado: so}) if ap.vizinha_id else painel
+                    cam = _camada(dm.NEGATIVA_BORDA, dm.SUPERIOR, lado, a, a.phi_sup)
+                    p, _i, _f = _armar(alvo, par, cam, dobras, lp.avisos)
+                    lp.transversais += _cortadas(lp, p, de_borda, k, para_dentro, limite, lambda _c: None, c_b, a.n_sup,
+                                                 0.5)
+
+
+def _cortadas(lp, p, coords, k: int, para_dentro: int, dentro, fora, cobrimento: float, n: int, frac: float) -> list:
+    """A posição `p` nas nervuras `coords`, cortada nos vazios da laje (`dentro`) e da vizinha (`fora`)."""
+    (pa, pb) = p.faixas[0].eixo
+    saida: list = []
+    for (d, e), cs in _por_limite(coords, lambda c: (dentro(c), fora(c))).items():
+        antes, depois = (e, d) if para_dentro > 0 else (d, e)
+        i, f, trechos = _cortar(pa[k], pb[k], p.trechos, antes, depois, cobrimento)
+        saida += _posicoes(p, cs, lp.passo_transversais, i, f, trechos, n, frac)
+    return saida

@@ -4066,7 +4066,9 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
     def plantas(n):
         feitas = [documento(edificio, pav, boas, face, n, titulos, janela)       # positiva primeiro, como no TQS
                   for face in (dm.INFERIOR, dm.SUPERIOR)
-                  if any(p.face == face for lp in boas for p in lp.armacao.posicoes)]
+                  if any(p.face == face for lp in boas for p in lp.armacao.posicoes)
+                  # CT.4: laje só com as barras de cima das nervuras transversais (as de baixo saem na montagem)
+                  or face == dm.SUPERIOR and any(p.face == face for lp in boas for p in lp.transversais)]
         if ruins and not feitas:        # só lajes recusadas: a planta positiva com a fôrma, sem ferro
             feitas.append(documento(edificio, pav, [], dm.INFERIOR, n, titulos, janela))
         return feitas

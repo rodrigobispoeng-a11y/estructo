@@ -145,6 +145,77 @@ def test_shaft_corta_as_barras():
     assert inteiras and {bool(q.trechos[0]) for q in cortadas} == {True, False}     # a dobra só na ponta da viga
 
 
+def _no_vao(q):
+    """[(x da nervura, y0, y1)] das barras da posição `q` (nervuras em y)."""
+    return [(f.inicio[0] + (f.fim[0] - f.inicio[0]) * j / max(f.quantidade - 1, 1), f.eixo[0][1], f.eixo[1][1])
+            for f in q.faixas for j in range(f.quantidade)]
+
+
+def _negativas_com_shaft(laje, contorno):
+    proj, ed, pav, _l2 = _edificio(_item())
+    alvo = next(x for x in pav.lajes if x.nome == laje)
+    pav.aberturas.append(el.Abertura("A1", laje_id=alvo.id, contorno=contorno))
+    cm.Historico(proj).executar(en.distribuir_nas_lajes(ed, [alvo.id], _item(), 0.04, 0.0, en.CriteriosDistribuicao()))
+    lajes = {q.nome: q for q in pl.processar_pavimento(proj, ed, pav.id).lajes.values()}
+    assert not any(q.erro for q in lajes.values())
+    return [(n, q.papel, q.trechos, *b) for n in ("L1", "L4") for q in lajes[n].transversais if q.face == dm.SUPERIOR
+            for b in _no_vao(q)]
+
+
+def test_shaft_perto_da_borda_corta_a_barra_de_cima():
+    """Shaft na L1 de y = 0,60 a 1,40: a barra de borda (de −0,045 a 1,005) para um cobrimento antes, em 0,575: reta
+    de 57,5 + 4,5 = 62 cm. As nervuras fora do shaft ficam com os 105."""
+    barras = [b for b in _negativas_com_shaft("L1", [(2.0, 0.6), (3.0, 0.6), (3.0, 1.4), (2.0, 1.4)])
+              if b[0] == "L1" and b[1] == dm.NEGATIVA_BORDA]
+    no_shaft = [b for b in barras if 2.0 < b[3] < 3.0]
+    assert no_shaft and all(b[5] <= 0.575 + 1e-9 and b[2][0] == 15 and b[2][1] in (61, 62) for b in no_shaft)
+    assert [b for b in barras if b[2][1] == 105]
+
+
+@pytest.mark.parametrize("laje, y0, y1", [("L4", 5.08, 6.0), ("L1", 4.0, 4.92)])
+def test_shaft_encostado_na_viga_comum(laje, y0, y1):
+    """Shaft encostado na V5 (eixo em y = 5): nenhuma barra de cima o cruza, e a laje do outro lado leva a barra de borda,
+    com a dobra na viga."""
+    barras = _negativas_com_shaft(laje, [(2.0, y0), (3.0, y0), (3.0, y1), (2.0, y1)])
+    outra = "L1" if laje == "L4" else "L4"
+    no_shaft = [b for b in barras if 2.0 < b[3] < 3.0]
+    assert not [b for b in no_shaft if b[4] < y1 - 0.01 and b[5] > y0 + 0.01]
+    na_viga = [b for b in no_shaft if b[4] < 5.0 < b[5]]
+    assert na_viga and all(b[0] == outra and b[1] == dm.NEGATIVA_BORDA for b in na_viga)
+    assert [b for b in barras if b[1] == dm.NEGATIVA_CONTINUIDADE and b[2] == [0, 300, 0]]
+
+
+def test_negativa_sai_so_com_as_transversais(monkeypatch):
+    """Sem barra de cima da laje, a planta negativa sai com as das nervuras transversais."""
+    original = pl.processar_pavimento
+
+    def so_transversais(*a, **k):
+        res = original(*a, **k)
+        for lp in res.lajes.values():
+            lp.armacao.posicoes = [q for q in lp.armacao.posicoes if q.face != dm.SUPERIOR]
+        return res
+    monkeypatch.setattr(pl, "processar_pavimento", so_transversais)
+    proj, ed, pav, _l2 = _edificio(_item())
+    docs, _avisos = ld.documentos(proj, ed, pavimentos={pav.id})
+    d = _doc(docs, ld.FORMATO_LAJE, dm.SUPERIOR)
+    ferros = [o.ferro for o in d.objetos if o.ferro is not None]
+    assert ferros and all(f.por_nervura for f in ferros)
+
+
+def test_marcas_da_macica_continuam_as_da_montagem():
+    """L4 maciça ao lado das treliçadas: na planta positiva cada marca tem uma bitola e um comprimento só."""
+    proj, ed, pav, _l2 = _edificio(_item())
+    l4 = next(x for x in pav.lajes if x.nome == "L4")
+    l4.tipo, l4.nervura = "Maciça", None
+    docs, _avisos = ld.documentos(proj, ed, pavimentos={pav.id})
+    d = _doc(docs, "montagem", dm.INFERIOR)
+    marcas: dict = {}
+    for o in d.objetos:
+        if o.ferro is not None:
+            marcas.setdefault(o.ferro.marca, set()).add((o.ferro.bitola, o.ferro.comprimento_cm))
+    assert len(marcas) >= 3 and all(len(q) == 1 for q in marcas.values()), marcas
+
+
 def test_laje_em_l():
     """A L1 sem o canto de cima à direita (x 3 a 5, y 3 a 5), com vigas no recorte: as nervuras de x > 3 acabam na viga
     de y = 3 e as outras vão até y = 5."""

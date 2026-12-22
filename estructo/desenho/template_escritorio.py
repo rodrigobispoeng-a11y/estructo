@@ -138,7 +138,9 @@ def recorte(y0: float, y1: float, base: float | None = None, escala: float = 1.0
     from ezdxf.math import Matrix44
     novo = ezdxf.new("R2018")
     novo.header["$INSUNITS"] = 4
-    escolhidas = [e for e in origem.modelspace() if (cy := _centro_y(e)) is not None and y0 <= cy <= y1]
+    if "centros" not in _CACHE:          # GD.19: as caixas medidas uma vez por template, não a cada recorte
+        _CACHE["centros"] = [(e, cy) for e in origem.modelspace() if (cy := _centro_y(e)) is not None]
+    escolhidas = [e for e, cy in _CACHE["centros"] if y0 <= cy <= y1]
     imp = Importer(origem, novo)
     imp.import_entities(escolhidas, novo.modelspace())
     imp.finalize()

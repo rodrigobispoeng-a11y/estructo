@@ -1506,6 +1506,7 @@ class VisualizadorEsforcos(QWidget):
         self.setWindowTitle(f"Estructo • Visualizador de esforços e deslocamentos • {edificio.nome}")
         self._cache: dict[str, tuple] = {}
         self._atores: dict[str, list] = {}
+        self._descartados: list = []               # VE.23: atores que saíram, soltos depois do quadro
         self.dados = None                       # (snap, resultados, combinações, avisos)
         self._avaliadores: dict = {}            # chave do modelo → (avaliador de `ve.cena`, famílias já calculadas)
         self._avaliador = None
@@ -2330,9 +2331,11 @@ class VisualizadorEsforcos(QWidget):
 
     def _desenhar_diagramas(self) -> None:
         ren = self.vista.renderer.ren
-        for lista in self._atores.values():
-            for a in lista:
-                ren.RemoveViewProp(a)
+        # VE.23 (22/12/2026): os atores que saem só são soltos depois do quadro novo (`_soltar_descartados`): desfazer
+        # os mapeadores, buffers e o posicionador de rótulos do VTK custava 2–3 ms da troca na 06-LAZER da OBRA-7
+        descartados = [a for lista in self._atores.values() for a in lista]
+        for a in descartados:
+            ren.RemoveViewProp(a)
         self._atores = {}
         self._atores_sao_diagramas = False
         if self.recalques is not None and self.acao_recalques.isChecked():
@@ -2393,6 +2396,14 @@ class VisualizadorEsforcos(QWidget):
                     ren.AddViewProp(a)
             self._atores_sao_diagramas = True
         self.vista.desenhar()
+        if descartados:
+            from PySide6.QtCore import QTimer
+            self._descartados.append(descartados)
+            if len(self._descartados) == 1:
+                QTimer.singleShot(0, self._soltar_descartados)   # depois do quadro que `desenhar` pediu (fila do Qt)
+
+    def _soltar_descartados(self) -> None:
+        self._descartados.clear()
 
     _atores_sao_diagramas = False
 

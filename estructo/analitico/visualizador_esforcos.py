@@ -454,25 +454,17 @@ class _Avaliador(vg._Avaliador):
         if not c.parcelas:
             return None
         vetores = self.__dict__.setdefault("_vetores", {})
+        rs = _nucleo_soma()
+        if rs is not None:                     # VE.23: a mesma soma, numa passada, pelo núcleo compilado
+            cols = [self._coluna(vetores, chave, trechos, caso, k) for caso, _f in c.parcelas]
+            fatores = [f for _caso, f in c.parcelas]
+            if all(type(f) is float or type(f) is int for f in fatores):
+                saida = np.empty(cols[0].shape, dtype=np.float64)
+                rs(cols, [float(f) for f in fatores], saida)
+                return saida
         f_res = c_res = None
         for caso, f in c.parcelas:
-            vc = vetores.get((chave, caso, k))
-            if vc is None:
-                # VE.6: as seis componentes do caso em todas as estações numa matriz, feita uma vez por caso (as outras
-                # grandezas só tiram a coluna); os esforços por barra (`_esforcos_da_barra`), sem passar estação a
-                # estação pela memória chaveada por estação (o hash de cada estação custava mais que a conta)
-                m = vetores.get((chave, caso, "e"))
-                if m is None:
-                    try:                       # todas as barras do caso em vetores (`cm.esforcos_em_bloco`)
-                        m = cm.esforcos_em_bloco(self.snap, self.resultados[caso],
-                                                 [(b.id, ests) for b, _t, _e, _x, ests, _p in trechos])
-                    except ValueError:         # o caminho de antes, barra a barra (o mesmo erro, se houver)
-                        lista = []
-                        for b, _t, _e, _x, ests, _p in trechos:
-                            lista += self._esforcos_da_barra(caso, b.id, ests)
-                        m = np.array([[float(x) for x in e[:6]] for e in lista], dtype=np.float64).reshape(-1, 6)
-                    vetores[(chave, caso, "e")] = m
-                vc = vetores[(chave, caso, k)] = np.ascontiguousarray(m[:, k])
+            vc = self._coluna(vetores, chave, trechos, caso, k)
             x = f * vc
             if f_res is None:                  # o 1º termo entra como 0 + x (o `sum()` começa no inteiro 0)
                 f_res, c_res = 0.0 + x, np.zeros_like(x)
@@ -481,6 +473,28 @@ class _Avaliador(vg._Avaliador):
             c_res = c_res + np.where(np.abs(f_res) >= np.abs(x), (f_res - t) + x, (x - t) + f_res)
             f_res = t
         return np.where((c_res != 0.0) & np.isfinite(c_res), f_res + c_res, f_res)
+
+    def _coluna(self, vetores, chave, trechos, caso, k: int):
+        """A componente `k` do `caso` em todas as estações dos `trechos` (vetor float64 contíguo), guardada."""
+        import numpy as np
+        vc = vetores.get((chave, caso, k))
+        if vc is None:
+            # VE.6: as seis componentes do caso em todas as estações numa matriz, feita uma vez por caso (as outras
+            # grandezas só tiram a coluna); os esforços por barra (`_esforcos_da_barra`), sem passar estação a
+            # estação pela memória chaveada por estação (o hash de cada estação custava mais que a conta)
+            m = vetores.get((chave, caso, "e"))
+            if m is None:
+                try:                       # todas as barras do caso em vetores (`cm.esforcos_em_bloco`)
+                    m = cm.esforcos_em_bloco(self.snap, self.resultados[caso],
+                                             [(b.id, ests) for b, _t, _e, _x, ests, _p in trechos])
+                except ValueError:         # o caminho de antes, barra a barra (o mesmo erro, se houver)
+                    lista = []
+                    for b, _t, _e, _x, ests, _p in trechos:
+                        lista += self._esforcos_da_barra(caso, b.id, ests)
+                    m = np.array([[float(x) for x in e[:6]] for e in lista], dtype=np.float64).reshape(-1, 6)
+                vetores[(chave, caso, "e")] = m
+            vc = vetores[(chave, caso, k)] = np.ascontiguousarray(m[:, k])
+        return vc
 
     def translacoes(self, c, chave, trechos):
         """VE.6: `translacao(c, est)` em todas as estações dos `trechos`: (matriz n × 3, numpy) com a soma das parcelas
@@ -1003,6 +1017,15 @@ def _fator_repetir(saida, fator, repetir):
 
 
 _NUCLEO_CORES: list = []
+_NUCLEO_SOMA: list = []
+
+
+def _nucleo_soma():
+    """VE.23: `estructo_nucleo.soma_combinacao`, ou None (sem o núcleo, núcleo antigo sem ela, ou `ESTRUCTO_NUCLEO=python`)."""
+    if not _NUCLEO_SOMA:
+        from estructo.geometria import nucleo
+        _NUCLEO_SOMA.append(getattr(nucleo.modulo(), "soma_combinacao", None))
+    return _NUCLEO_SOMA[0]
 
 
 def _nucleo_cores():

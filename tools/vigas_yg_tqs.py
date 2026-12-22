@@ -1,15 +1,15 @@
 """VI.11d3c8 (D-2454, 22/12/2026): lote de vigas isoladas para tirar do TQS a regra do yg do cortante (d = h − yg).
 
-As listagens das obras-padrão só têm 15 × 50 e 20 × 60 com um fck; aqui b, h e fck variam um de cada vez. Seis edifícios
-(fck 30, 25 e 40 MPa; larguras e cobrimentos a mais) e uma seção por planta. Cada planta tem 40 vigas isoladas de um vão de 8 m entre dois pilares
-40 × 80, sem laje (seção retangular) e com a carga em 20 degraus de 10 %:
+As listagens das obras-padrão só têm 15 × 50 e 20 × 60 com um fck; aqui b, h, fck e cobrimento variam um de cada vez.
+Seis edifícios, uma seção por planta. Cada planta tem 40 vigas isoladas de um vão de 8 m entre dois pilares 40 × 80, sem
+laje (seção retangular) e com a carga em 20 degraus:
 
 - V1 a V20: pontas contínuas nos pilares (negativo nas duas pontas, positivo no meio);
 - V21 a V40: pontas articuladas (só positivo).
 
-Os degraus vão de Md/(b·d²·fcd) = 0,05 a 0,31 (o limite x/d = 0,45 fica em 0,25), e de 0,12 a 1,03 no 2.º lote. Quem lê as listagens é o
-`tools/bench/yg_faixas_reldtvet.py`, pelos momentos do próprio TQS: a carga só precisa cobrir a faixa. Nada aqui é
-projeto: são dados de entrada de validação, em kN e m.
+Os degraus vão de Md/(b·d²·fcd) = 0,05 a 0,31 (o limite x/d = 0,45 fica em 0,25), e de 0,12 a 1,03 no 2.º lote. Quem lê
+as listagens é o `tools/bench/yg_faixas_reldtvet.py`, pelos momentos do próprio TQS: a carga só precisa cobrir a faixa.
+Nada aqui é projeto: são dados de entrada de validação, em kN e m.
 
 Uso: python -m tools.vigas_yg_tqs [pasta_destino]   (grava um .estr por edifício)
 """

@@ -140,3 +140,30 @@ def test_limites_dos_pontos(monkeypatch):
     assert tuple(map(list, vz._limites_dos_pontos(p))) == certo
     monkeypatch.setattr(nucleo, "modulo", lambda: None)
     assert tuple(map(list, vz._limites_dos_pontos(p))) == certo
+
+
+@pytest.mark.parametrize("primeira", (False, True))
+def test_erro_no_meio_do_desenho_nao_deixa_diagrama_velho(janela, monkeypatch, primeira):  # noqa: F811
+    """Um erro depois de os vetores serem regravados: a troca seguinte manda os dados à placa e deixa tudo na cena."""
+    j = janela
+    j.combinacao.blockSignals(True)
+    if primeira:                             # o erro na 1ª montagem, antes de os atores entrarem na cena
+        j.resultado.setCurrentIndex(j.resultado.findData("D"))
+    with monkeypatch.context() as m:
+        def ruim(*_a, **_k):
+            raise RuntimeError("injetado")
+        m.setattr(vz, "barra_de_legenda", ruim)
+        if primeira:
+            j.resultado.blockSignals(True)
+            j.resultado.setCurrentIndex(j.resultado.findData("My"))
+        j.combinacao.setCurrentIndex(1)
+        with pytest.raises(RuntimeError, match="injetado"):
+            j.redesenhar()
+    enviados = []
+    monkeypatch.setattr(j._na_placa, "enviar", lambda _w: enviados.append(1))
+    j.combinacao.setCurrentIndex(2)
+    j.redesenhar()
+    assert enviados == [1]
+    ren = j.vista.renderer.ren
+    assert all(ren.HasViewProp(a) for a in j._atores["linha"] + j._atores["cheio"] + j._atores["limites"])
+    assert _dados(j._atores["linha"][0]) == _dados(_do_zero(j)["linha"][0])

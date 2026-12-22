@@ -2571,7 +2571,7 @@ class VisualizadorEsforcos(QWidget):
         # os mapeadores, buffers e o posicionador de rótulos do VTK custava 2–3 ms da troca na 06-LAZER da OBRA-7
         # VE.28: as camadas guardadas para a combinação seguinte ficam na cena, na frente das outras; saem mais abaixo se
         # a cena nova não as usar
-        guardadas = dict(self._na_placa.atores) if self._atores_sao_diagramas else {}
+        guardadas = dict(self._na_placa.atores)   # e não pelo `_atores_sao_diagramas`: um erro no meio o deixa falso
         descartados = [a for k, lista in self._atores.items() if k not in guardadas for a in lista]
         for a in descartados:
             ren.RemoveViewProp(a)
@@ -2643,7 +2643,8 @@ class VisualizadorEsforcos(QWidget):
                         ren.RemoveViewProp(a)
                     for a in suas:
                         ren.AddViewProp(a)
-                self._na_placa.enviar(ren.GetRenderWindow())
+                if not self.vista.fechada:
+                    self._na_placa.enviar(ren.GetRenderWindow())
             else:                                # outras barras, outra escala de cores ou deformada
                 for lista in guardadas.values():
                     for a in lista:

@@ -912,7 +912,7 @@ def cor_tqs(valor: float, minimo: float, maximo: float, legenda: LegendaTQS | No
 
 
 def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None = None, laje=False,
-              fator: float | None = None, repetir: int = 1, em_bytes: bool = False):
+              fator: float | None = None, repetir: int = 1, em_bytes: bool = False, saida_rgba=None):
     """VE.1 (16/12/2026): `cor_tqs` de muitos valores de uma vez (matriz n × 3, numpy), com as mesmas contas na mesma
     ordem, valor a valor: o resultado é IDÊNTICO ao de `cor_tqs` (teste `test_cores_tqs_igual_a_cor_tqs`). `laje`:
     um bool para todos ou um vetor de bools, um por valor. No visualizador, a grelha de um pavimento tem dezenas de
@@ -930,7 +930,12 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
     tests/test_cores_tqs_nucleo_ve19.py); sem ele, as contas em numpy abaixo.
 
     VE.21 (22/12/2026): `em_bytes` devolve as cores já nos bytes (uint8) que o VTK faria delas ao desenhar
-    (`bytes_do_vtk`); o núcleo grava os bytes direto, na mesma passada (tests/test_cores_bytes_ve21.py)."""
+    (`bytes_do_vtk`); o núcleo grava os bytes direto, na mesma passada (tests/test_cores_bytes_ve21.py).
+
+    VE.28 (22/12/2026): `saida_rgba` (n·repetir × 4, uint8, contíguo) recebe os mesmos bytes com a opacidade 255 na 4ª
+    coluna, o formato em que o VTK usa o vetor como está, e é devolvido (tests/test_ve28_dados_na_placa.py)."""
+    if saida_rgba is not None:
+        em_bytes = True
     import numpy as np
     v = np.asarray(valores, dtype=np.float64).reshape(-1)
     lajes = np.broadcast_to(np.asarray(laje, dtype=bool), v.shape)
@@ -940,7 +945,7 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
         saida[:] = acender(leg.cores[0])
         saida[lajes] = COR_ZERO_LAJE
         saida = _fator_repetir(saida, fator, repetir)
-        return bytes_do_vtk(saida) if em_bytes else saida
+        return _em_rgba(bytes_do_vtk(saida) if em_bytes else saida, saida_rgba)
     passo = (leg.maximo - leg.minimo) / N_FAIXAS
     base = [(float(k), acender(c)) for k, c in enumerate(leg.cores)]
     escalas = [base]
@@ -969,16 +974,22 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
         args = (np.ascontiguousarray(v), lj, bool(laje) if um else False, float(leg.maximo), float(passo), len(base),
                 com_zero, float(z) if com_zero else 0.0, pontas[0], e, xa_t, div_t, pos_t, np.ascontiguousarray(ca_t),
                 np.ascontiguousarray(dc_t), None if fator is None else float(fator), repetir)
+        if saida_rgba is not None:
+            try:
+                rs(*args, saida_rgba)
+                return saida_rgba
+            except (BufferError, TypeError, ValueError):     # núcleo anterior ao VE.28: só RGB
+                pass
         if em_bytes:
             saida = np.empty((v.size * repetir, 3), dtype=np.uint8)
             try:
                 rs(*args, saida)
-                return saida
+                return _em_rgba(saida, saida_rgba)
             except (BufferError, TypeError, ValueError):     # núcleo anterior ao VE.21: só float64
                 pass
         saida = np.empty((v.size * repetir, 3), dtype=np.float64)
         rs(*args, saida)
-        return bytes_do_vtk(saida) if em_bytes else saida
+        return _em_rgba(bytes_do_vtk(saida) if em_bytes else saida, saida_rgba)
     x = (leg.maximo - v) / passo - 0.5
     # nº de âncoras das barras < x. VE.18 (21/12/2026): as âncoras das barras são os inteiros 0..N−1, então a
     # contagem é ceil(x) limitado a [0, N] (o searchsorted de antes, sem a busca); NaN vai para N, como lá
@@ -1016,7 +1027,7 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
     saida *= f[:, None]
     saida += np.take(ca_t, seg, axis=0)
     saida = _fator_repetir(saida, fator, repetir)
-    return bytes_do_vtk(saida) if em_bytes else saida
+    return _em_rgba(bytes_do_vtk(saida) if em_bytes else saida, saida_rgba)
 
 
 def bytes_do_vtk(cores):
@@ -1027,6 +1038,15 @@ def bytes_do_vtk(cores):
     c = np.multiply(cores, 255.0, dtype=np.float64)
     c += 0.5
     return c.astype(np.uint8)
+
+
+def _em_rgba(cores, rgba):
+    """VE.28: as cores (n × 3, bytes) em `rgba` (n × 4, opacas), ou como estão sem ele."""
+    if rgba is None:
+        return cores
+    rgba[:, :3] = cores
+    rgba[:, 3] = 255
+    return rgba
 
 
 def _fator_repetir(saida, fator, repetir):

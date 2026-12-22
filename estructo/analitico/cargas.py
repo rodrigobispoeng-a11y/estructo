@@ -93,7 +93,7 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
                                          + aberturas[laje.id], r.nome, laje.id,
                                          _larguras_da_malha(projeto, edificio, snap, r, barras))
         diag += avisos
-        uni_tqs = _nervurada_uni_tqs(snap, r, barras)
+        uni_tqs = nervurada_uni_tqs(snap, r, barras)
         if uni_tqs:                                            # D-2550: PP e demais casos pela largura da seção
             partes = pp = _faixas_da_nervurada_uni_tqs(projeto, edificio, snap, laje, partes)
         else:
@@ -2223,7 +2223,7 @@ def _larguras_da_malha(projeto, edificio, snap, r, barras) -> dict[str, float] |
     from estructo import criterios as cr
     if r.tipo == "Treliçada":
         return _larguras_da_malha_trelicada(projeto, edificio, snap, barras, r)
-    if _nervurada_uni_tqs(snap, r, barras):
+    if nervurada_uni_tqs(snap, r, barras):
         return _larguras_da_nervurada_uni(snap, barras)
     if r.tipo != "Maciça" or not cr.valor_efetivo("cargas_laje_pela_malha", projeto.criterios, edificio.norma,
                                                      edificio=edificio.id).valor:
@@ -2266,9 +2266,10 @@ def _larguras_da_malha_trelicada(projeto, edificio, snap, barras, r=None) -> dic
     return larguras
 
 
-def _nervurada_uni_tqs(snap, r, barras) -> bool:
-    """D-2550: a malha montada é a da nervurada unidirecional do TQS (`pontas_da_unidirecional`). Lido nas seções da
-    própria grelha (nervura com a área do retângulo bw × h, sem a mesa), para malha e cargas nunca divergirem."""
+def nervurada_uni_tqs(snap, r, barras) -> bool:
+    """D-2550: a malha montada é a da nervurada unidirecional do TQS (`pontas_da_unidirecional`). Lido no id da seção
+    da própria grelha, para malha e cargas nunca divergirem. Não pela área: a T de borda, reduzida pela largura
+    tributária, pode ter por acaso a do retângulo bw × h (0,060 · 0,36/0,60 = 0,12 · 0,30; D-2552)."""
     if getattr(r, "tipo", "") != "Nervurada":
         return False
     secoes = {x.id: x for x in snap.secoes}
@@ -2276,7 +2277,8 @@ def _nervurada_uni_tqs(snap, r, barras) -> bool:
         sec = secoes.get(b.secao_id)
         if sec is not None and sec.forma == "T_nervura":
             d = dict(sec.dimensoes)
-            return abs(sec.area - (d["bw_inferior"] + d["bw_superior"]) / 2 * d["h"]) < 1e-9
+            return sec.id == ct.id_da_nervura(d["largura"], d["bw_inferior"], d["bw_superior"], d["h"], d["capa"],
+                                              d["intereixo"], retangulo=True)
     return False
 
 

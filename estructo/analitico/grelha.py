@@ -99,6 +99,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
               "grelha_cruzamento_junto_face_todo_pilar", "grelha_cruzamento_na_ponta_do_pilar",
+              "grelha_cruzamento_junto_face_linha_que_chega",
               "grelha_cruzamento_face_planta_nervurada", "grelha_cruzamento_ponta_nervurada",
               "grelha_cruzamento_junto_pilar_nasce_laje",
               "grelha_nervurada_celula_borda_sem_linha", "grelha_nervura_mesa_minima_intereixo",
@@ -1517,7 +1518,7 @@ class _Gerador:
                         if atravessa:
                             # D-2308: no pilar com viga, só a linha que ATRAVESSA o pilar (laje dos dois lados, como a
                             # y = 4,90 no P8 do Tipo da obra-padrão); a que só chega à face (x = 4,90 no P2 de borda do
-                            # EST-CT-D4-P2, D-1085) guarda o nó
+                            # EST-CT-D4-P2, planta nervurada, D-1085) guarda o nó; na maciça, D-2536 abaixo
                             fora = 2.0 * dmin
                             pa = (p0[0] + (t0 - fora) * d[0], p0[1] + (t0 - fora) * d[1])
                             pb = (p0[0] + (t1 + fora) * d[0], p0[1] + (t1 + fora) * d[1])
@@ -1529,6 +1530,12 @@ class _Gerador:
                                 cp = self.c_ponta_no_pilar() if self.p("grelha_cruzamento_na_ponta_do_pilar") >= 0.5 else 0.0
                                 if cp <= 0.0 or lado_a == lado_b:
                                     continue
+                                # D-2536 (FOR0003M.GRE do Tipo 1 e FOR0006M.GRE da Cobertura do EST-OP-PROTENDIDAS-19V, TQS
+                                # V25): na planta maciça a distância é a mesma da linha que atravessa; a y = 15,75, 5 cm
+                                # antes da face dos pilares de borda P10 e P11, passa direto pelas linhas que chegam a eles
+                                if self.p("grelha_cruzamento_junto_face_linha_que_chega") >= 0.5 and \
+                                        not self.pavimento_nervurado():
+                                    cp = max(cp, dmin)
                                 for c2 in linhas[outra]:
                                     if (lado_a and t0 - cp - pg.TOL <= c2 < t0 - pg.TOL) or \
                                             (lado_b and t1 + pg.TOL < c2 <= t1 + cp + pg.TOL):
@@ -2598,9 +2605,7 @@ class _Gerador:
         retangulo = bool(self._nerv.get("pontas_uni"))
         if retangulo:
             largura = s.largura_mesa          # todas as nervuras iguais no .GRE, também a encostada na viga
-        ident = ct.id_curto("S", "T_nervura", ct.arred(largura), ct.arred(s.bw_inferior), ct.arred(s.bw_superior),
-                            ct.arred(s.altura_total), ct.arred(capa), ct.arred(s.largura_mesa),
-                            *(("bw x h",) if retangulo else ()))
+        ident = ct.id_da_nervura(largura, s.bw_inferior, s.bw_superior, s.altura_total, capa, s.largura_mesa, retangulo)
         if ident not in self.secoes and retangulo:
             bw, h = s.bw_medio, s.altura_total
             dims = (("largura", largura), ("bw_inferior", s.bw_inferior), ("bw_superior", s.bw_superior),

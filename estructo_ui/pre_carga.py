@@ -23,11 +23,18 @@ MODULOS = (
     "scipy.sparse.linalg",
     "scipy.spatial",
     "scipy.special",
+    # JA.8f (19/12/2026): o 1º Calcular das calculadoras de pilar (ELU da seção) e de bloco (bielas) importava o
+    # scipy.optimize na hora (~0,5 s na nuvem; calculadora de pilar 0,83 s na 1ª abertura com a obra aberta)
+    "scipy.optimize",
     "vtkmodules.vtkRenderingOpenGL2",
     "vtkmodules.vtkFiltersGeometry",
     "vtkmodules.vtkFiltersHybrid",
     "vtkmodules.vtkInteractionStyle",
     "vtkmodules.qt.QVTKRenderWindowInteractor",
+    # JA.21 (20/12/2026): os gráficos da Seção oblíqua, da calculadora de estaca e da análise dos pilares (~0,2 s na
+    # nuvem na 1ª abertura da Seção oblíqua, 1,0 s no notebook com o resto). O import só define classes (nenhum objeto
+    # do Qt nasce nele; a limpeza no fim do programa se liga no 1º gráfico, na linha da tela)
+    "pyqtgraph",
 )
 
 

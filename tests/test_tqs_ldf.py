@@ -216,6 +216,36 @@ def test_borda_engastada_eng_no_vertice():
     assert not any("ENG" in a for a in planta.avisos)
 
 
+def test_apoio_articulado_apo_no_vertice():
+    """D-1670 (OBRA-4: «L603 GRE AREA 2048744.61 … 8 APO 9 20 …», L601, L604, lances L8011/L8012 do TIPO etc.): «APO»
+    depois do vértice é o apoio articulado imposto à borda no Modelador do TQS («L1/L2 Vincular», docs.tqs.com.br, doc.
+    3779 «Geometria de lajes em planta»: articulações não entram explicitamente na grelha). A laje é lida (antes:
+    «vértice ilegível 'APO'» e ela saía da importação COM as cargas: 205 m² do ROOFTOP e os lances de escada de todos os
+    pisos); o vértice guarda a marca e nada mais muda."""
+    texto = LDF.replace("  LB      GRE PATAMAR AREA 99.00     5 LIV    2     4     6 ANG 90.000",
+                        "  LB      GRE PATAMAR AREA 99.00     5 APO    2     4 APO DFS 10.0     6 ANG 90.000")
+    planta = ler_ldf(texto, FATOR)
+    lb = next(x for x in planta.lajes if x.nome == "LB")
+    assert [v.articulado for v in lb.vertices] == [True, False, True, False]
+    assert [v.no for v in lb.vertices] == [5, 2, 4, 6]
+    assert lb.vertices[2].dfs == pytest.approx(0.10)
+    assert not any("APO" in a for a in planta.avisos)
+
+
+def test_viga_inclinada_psup_pla_no_eixo():
+    """D-1671 (OBRA-4, vigas da rampa: «V8001 'VR1' EIXO PSUP 165AV146 DFS 0.00 234N DFS 22.75 170AV138 DFS 45.00
+    PLA 3 1»; texto inventado no mesmo formato). «PSUP» antes dos apoios e «PLA a b» no fim são da definição da viga
+    inclinada no Modelador; a inclinação vem do DFS de cada nó (T.1b). Antes o eixo era «ilegível» e a viga saía."""
+    texto = ("GEOMETRIA\n 1 0.0, 0.0\n 2 300.0, 0.0\n 3 600.0, 0.0\n"
+             "  V9 'VR9' EIXO PSUP   1P1   DFS 0.00   2N      DFS 22.75 -\n"
+             "           3P3   DFS 45.00 PLA 3 1\nFIM\n")
+    v = ler_ldf(texto, FATOR).vigas[0]
+    assert v.titulo == "VR9"
+    assert [(a.no, a.tipo) for a in v.nos] == [(1, "P"), (2, "N"), (3, "P")]
+    assert [a.dfs for a in v.nos] == pytest.approx([0.0, 0.2275, 0.45])
+    assert v.inclinada == "PSUP 3 1"
+
+
 def test_vinculacao_are_ard_no_eixo_da_viga():
     """VI.10d3b (OBRA-4, 01-TÉRREO, D-1264): «ARE ENG 0.50» / «ARD ENG 0.50» depois do apoio no EIXO da viga (texto
     inventado no mesmo formato). Antes o eixo era «ilegível» e a viga saía da importação; a viga que apoiava nela ficava
@@ -245,3 +275,22 @@ def test_vinculacao_are_aze_varios_grupos_no_eixo_da_viga():
                 "FIM\n", FATOR).vigas[0]
     assert [(a.tipo, a.ref, a.vinculos) for a in w.nos] == [("P", "P3", (("ARD", "ENG", 0.85), ("AZD", "ENG", 0.85))),
                                                             ("AV", "V111", ())]
+
+
+def test_laminas_do_pilar_parede_d1553():
+    """D-1553: «DSC 1» nos extras do pilar e «LAMINAS <i> <n>» seguido de n retângulos fechados (cm), como no LDF da
+    OBRA-4 (P8: 4 faixas). O ponto de fechamento repetido sai; as coordenadas vêm em m."""
+    texto = LDF.replace("  PA     R 30.000/20.000  BASE 30.000000,10.000000\n",
+                        "  PA     R 30.000/20.000  BASE 30.000000,10.000000 DSC 1\n"
+                        "     LAMINAS 1 2\n"
+                        "          0.0,0.0; 15.0,0.0; -\n"
+                        "         15.0,20.0; 0.0,20.0; 0.0,0.0;\n"
+                        "          15.0,0.0; 30.0,0.0; 30.0,20.0; 15.0,20.0; 15.0,0.0;\n")
+    planta = ler_ldf(texto, FATOR)
+    pa = next(p for p in planta.pilares if p.nome == "PA")
+    assert "DSC 1" in pa.extras
+    assert len(pa.laminas) == 2
+    assert plano(pa.laminas[0]) == aprox([(0.0, 0.0), (0.15, 0.0), (0.15, 0.20), (0.0, 0.20)])
+    assert plano(pa.laminas[1]) == aprox([(0.15, 0.0), (0.30, 0.0), (0.30, 0.20), (0.15, 0.20)])
+    pc = next(p for p in planta.pilares if p.nome == "PC")
+    assert pc.laminas == []

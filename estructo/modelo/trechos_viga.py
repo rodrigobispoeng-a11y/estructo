@@ -1,0 +1,276 @@
+"""Trecho de viga como no Modelador do TQS: o pedaço do eixo entre dois pontos seguidos (`pontos[i]` → `pontos[i+1]`).
+
+Pedido do Eng. Rodrigo (13/12/2026, rodada no TQS V26 de 12/12): o clique no título da viga escolhe a viga inteira; o
+clique na face ou na seção de um vão escolhe só aquele trecho, e o painel altera só ele. A seção do trecho fica em
+`Viga.secoes_trecho` (D-411: b, h; D-798: "dfs"; "exc"), que o resto do programa já lê.
+
+Comando de domínio (nome estável, parâmetros serializáveis, PLANEJAMENTO 10.1): `alterar_trecho_viga`.
+Sem Qt.
+"""
+from __future__ import annotations
+
+import contextlib
+import copy
+import math
+
+from estructo.geometria import poligonos as pg
+
+CAMPOS_TRECHO = ("b", "h", "dfs", "exc")
+
+
+def numero_de_trechos(viga) -> int:
+    return max(len(viga.pontos) - 1, 0)
+
+
+def trecho_no_ponto(viga, ponto) -> int:
+    """Índice (0..n−1) do trecho do eixo mais perto de `ponto` (m); −1 se a viga não tem trecho. No empate (ponto no
+    vértice comum), o primeiro."""
+    pts = [tuple(p) for p in viga.pontos]
+    if len(pts) < 2:
+        return -1
+    distancias = [pg.distancia_ponto_segmento(tuple(ponto), a, b) for a, b in zip(pts, pts[1:])]
+    return min(range(len(distancias)), key=lambda i: (round(distancias[i], 9), i))
+
+
+def _entrada(viga, indice: int) -> dict | None:
+    return next((t for t in (viga.secoes_trecho or []) if isinstance(t, dict) and t.get("trecho") == indice), None)
+
+
+def secao_do_trecho(viga, indice: int) -> dict[str, float]:
+    """b, h, dfs e exc (m) que valem no trecho: os dele em `secoes_trecho`, senão os da viga."""
+    t = _entrada(viga, indice) or {}
+    return {"b": float(t.get("b", viga.b)), "h": float(t.get("h", viga.h)),
+            "dfs": float(t.get("dfs", viga.dfs)), "exc": float(t.get("exc", viga.excentricidade))}
+
+
+def comprimento_do_trecho(viga, indice: int) -> float:
+    a, b = viga.pontos[indice], viga.pontos[indice + 1]
+    return math.dist(tuple(a), tuple(b))
+
+
+def secoes_com_trecho(viga, indice: int, **campos) -> list[dict]:
+    """A lista `secoes_trecho` nova com os `campos` (b, h, dfs, exc; m) no trecho `indice`. Valor igual ao da viga não
+    fica guardado (o trecho volta a seguir a viga); o trecho que fica igual à viga sai da lista."""
+    from estructo.modelo.comandos import ComandoRecusado
+    n = numero_de_trechos(viga)
+    if not (isinstance(indice, int) and not isinstance(indice, bool) and 0 <= indice < n):
+        raise ComandoRecusado(f"{viga.nome}: trecho {indice + 1 if isinstance(indice, int) else indice} não existe "
+                              f"(a viga tem {n})")
+    estranhos = set(campos) - set(CAMPOS_TRECHO)
+    if estranhos:
+        raise ComandoRecusado(f"campos do trecho que não existem: {sorted(estranhos)}")
+    for nome, valor in campos.items():
+        if valor is None:
+            continue
+        if not (isinstance(valor, (int, float)) and not isinstance(valor, bool) and math.isfinite(valor)):
+            raise ComandoRecusado(f"{nome}: o valor do trecho é um número")
+        if nome in ("b", "h") and valor <= 0:
+            raise ComandoRecusado(f"{nome}: a seção do trecho é maior que zero")
+    atual = secao_do_trecho(viga, indice)
+    novo = {k: float(v) for k, v in campos.items() if v is not None}
+    valores = {**atual, **novo}
+    da_viga = {"b": viga.b, "h": viga.h, "dfs": viga.dfs, "exc": viga.excentricidade}
+    entrada: dict = {"trecho": indice}
+    # b e h andam juntos (D-411: a entrada tem os dois); dfs e exc só quando diferem da viga
+    if abs(valores["b"] - da_viga["b"]) > 1e-9 or abs(valores["h"] - da_viga["h"]) > 1e-9:
+        entrada["b"], entrada["h"] = valores["b"], valores["h"]
+    for k in ("dfs", "exc"):
+        if abs(valores[k] - float(da_viga[k])) > 1e-9:
+            entrada[k] = valores[k]
+    outras = [copy.deepcopy(t) for t in (viga.secoes_trecho or []) if not (isinstance(t, dict)
+                                                                           and t.get("trecho") == indice)]
+    if len(entrada) > 1:
+        entrada.setdefault("b", valores["b"])           # D-411: a entrada sempre tem b e h
+        entrada.setdefault("h", valores["h"])
+        outras.append(entrada)
+    return sorted(outras, key=lambda t: t.get("trecho", 0))
+
+
+def alterar_trecho_viga(edificio, viga_id: str, indice: int, b: float | None = None, h: float | None = None,
+                        dfs: float | None = None, exc: float | None = None):
+    """Altera só o trecho `indice` (0..n−1) da viga: largura `b`, altura `h`, desnível do topo `dfs` (positivo para
+    baixo) e excentricidade `exc`, em metros; None mantém. Uma diferença (Ctrl+Z) pelo `alterar` (H.2)."""
+    from estructo.modelo.comandos import ComandoRecusado, alterar, localizar
+    tipo, _pav, _k, viga = localizar(edificio, viga_id)
+    if tipo != "Viga":
+        raise ComandoRecusado(f"{viga_id}: não é uma viga")
+    if dfs is not None and getattr(viga, "dfs_fim", None) is not None:
+        raise ComandoRecusado(f"{viga.nome}: viga inclinada (DFS no fim) não tem desnível por trecho (D-798)")
+    nova = secoes_com_trecho(viga, indice, b=b, h=h, dfs=dfs, exc=exc)
+    dif = alterar(edificio, viga_id, secoes_trecho=nova)
+    return type(dif)(f"Alterar {viga.nome} trecho {indice + 1}", dif.edificio_id, criados=dif.criados,
+                     alterados=dif.alterados, apagados=dif.apagados)
+
+
+# --- vão: o pedaço do eixo entre dois apoios (13/12/2026, correção do Eng. Rodrigo) ------------------------------------
+# No TQS o clique na face escolhe o vão entre apoios, não o trecho entre dois vértices: uma viga reta por três pilares
+# tem dois vãos e um vértice só em cada ponta. Aqui o vão termina nos vértices da poligonal e no meio de cada pilar que
+# o eixo atravessa (o apoio, `impossivel_dimensionar.apoios_da_viga`). Apoio em outra viga ainda não divide o vão
+# (hipótese registrada: o vão fica maior, nunca muda o que o engenheiro não escolheu fora dele).
+TOL = 1e-6
+
+
+def _abscissas_dos_vertices(pts) -> list[float]:
+    s, saida = 0.0, [0.0]
+    for a, b in zip(pts, pts[1:]):
+        s += math.dist(a, b)
+        saida.append(s)
+    return saida
+
+
+_MEMORIA: dict | None = None
+
+
+@contextlib.contextmanager
+def memoria():
+    """IU.F114 (15/12/2026, selecionar com um clique ≤ 50 ms): dentro do bloco (uma ação da tela em que o modelo não
+    muda, como o clique que seleciona uma viga), os vãos de cada viga são contados uma vez: o clique pedia os da mesma
+    viga ~11 vezes (trecho, grips, painel de propriedades). Blocos aninhados usam a memória do de fora."""
+    global _MEMORIA
+    if _MEMORIA is not None:
+        yield
+        return
+    _MEMORIA = {}
+    try:
+        yield
+    finally:
+        _MEMORIA = None
+
+
+def cortes_dos_vaos(edificio, viga) -> list[float]:
+    """Abscissas (m, ao longo do eixo, de 0 ao comprimento) que limitam os vãos: os vértices e o meio de cada pilar."""
+    memo = _MEMORIA
+    if memo is None:
+        return _cortes_dos_vaos(edificio, viga)
+    chave = (id(edificio), id(viga), tuple(tuple(map(float, p)) for p in viga.pontos))
+    achado = memo.get(chave)
+    if achado is None or achado[0] is not edificio or achado[1] is not viga:
+        achado = memo[chave] = (edificio, viga, _cortes_dos_vaos(edificio, viga))
+    return list(achado[2])
+
+
+def _cortes_dos_vaos(edificio, viga) -> list[float]:
+    from estructo.aplicacoes.impossivel_dimensionar import apoios_da_viga
+    from estructo.modelo.comandos import localizar
+    pts = [tuple(map(float, p)) for p in viga.pontos]
+    if len(pts) < 2:
+        return []
+    vertices = _abscissas_dos_vertices(pts)
+    try:
+        _t, pav, _k, _v = localizar(edificio, viga.id)
+        pav_id = pav if isinstance(pav, str) else getattr(pav, "id", "")
+    except Exception:                                   # noqa: BLE001 (viga fora do edifício: só os vértices)
+        pav_id = ""
+    L = vertices[-1]
+    # o pilar da ponta (o eixo começa ou acaba dentro dele) não divide: é o apoio do primeiro ou do último vão
+    meios = [(s0 + s1) / 2 for s0, s1, _n in apoios_da_viga(edificio, pav_id, viga)
+             if s0 > TOL and s1 < L - TOL] if pav_id else []
+    cortes: list[float] = []
+    for s in sorted(vertices + meios):
+        if not cortes or s - cortes[-1] > TOL:
+            cortes.append(s)
+    return cortes
+
+
+def vaos_da_viga(edificio, viga) -> list[tuple[float, float]]:
+    """(s0, s1) de cada vão, em ordem ao longo do eixo."""
+    c = cortes_dos_vaos(edificio, viga)
+    return list(zip(c, c[1:]))
+
+
+def _abscissa_do_ponto(pts, ponto) -> float:
+    """Abscissa (m) da projeção de `ponto` no eixo (o trecho mais perto, como `trecho_no_ponto`)."""
+    from types import SimpleNamespace
+    i = max(trecho_no_ponto(SimpleNamespace(pontos=pts), ponto), 0)
+    a, b = pts[i], pts[i + 1]
+    L = math.dist(a, b)
+    t = 0.0 if L <= 0 else max(0.0, min(1.0, ((ponto[0] - a[0]) * (b[0] - a[0]) + (ponto[1] - a[1]) * (b[1] - a[1]))
+                                         / (L * L)))
+    return _abscissas_dos_vertices(pts)[i] + t * L
+
+
+def vao_no_ponto(edificio, viga, ponto, vaos=None) -> int:
+    """Índice do vão de `ponto` (m); −1 se a viga não tem eixo. No corte comum, o primeiro. `vaos`: os já
+    calculados (`vaos_da_viga`), para o cursor não refazer a conta a cada movimento."""
+    pts = [tuple(map(float, p)) for p in viga.pontos]
+    vaos = vaos_da_viga(edificio, viga) if vaos is None else vaos
+    if not vaos:
+        return -1
+    s = _abscissa_do_ponto(pts, tuple(ponto))
+    return next((k for k, (s0, s1) in enumerate(vaos) if s <= s1 + TOL), len(vaos) - 1)
+
+
+def ponto_na_abscissa(pts, s: float) -> tuple[float, float]:
+    acum = _abscissas_dos_vertices(pts)
+    for i, (a, b) in enumerate(zip(pts, pts[1:])):
+        if s <= acum[i + 1] + TOL or i == len(pts) - 2:
+            L = acum[i + 1] - acum[i]
+            t = 0.0 if L <= 0 else (s - acum[i]) / L
+            return (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+    return pts[-1]
+
+
+def trecho_da_abscissa(pts, s: float) -> int:
+    """O trecho (pontos[i] → pontos[i+1]) que contém o meio de um vão em `s`."""
+    acum = _abscissas_dos_vertices(pts)
+    return next((i for i in range(len(pts) - 1) if s <= acum[i + 1] + TOL), len(pts) - 2)
+
+
+def secao_do_vao(edificio, viga, indice: int, vaos=None) -> dict[str, float]:
+    """`vaos`: os de `vaos_da_viga` já contados (IU.F115: a planta os guarda), para não refazer os apoios."""
+    s0, s1 = (vaos_da_viga(edificio, viga) if vaos is None else vaos)[indice]
+    return secao_do_trecho(viga, trecho_da_abscissa([tuple(p) for p in viga.pontos], (s0 + s1) / 2))
+
+
+def extremos_do_vao(edificio, viga, indice: int, vaos=None) -> tuple[tuple[float, float], tuple[float, float]]:
+    pts = [tuple(map(float, p)) for p in viga.pontos]
+    s0, s1 = (vaos_da_viga(edificio, viga) if vaos is None else vaos)[indice]
+    return ponto_na_abscissa(pts, s0), ponto_na_abscissa(pts, s1)
+
+
+def dividir_no_vao(viga, s0: float, s1: float) -> tuple[list, list, int]:
+    """Pontos e `secoes_trecho` com vértices (alinhados, a geometria não muda) em s0 e s1, e o índice do trecho que
+    fica sendo exatamente o vão. O trecho dividido passa a seção dele às duas partes."""
+    pts = [tuple(map(float, p)) for p in viga.pontos]
+    secoes = {t["trecho"]: dict(t) for t in (viga.secoes_trecho or []) if isinstance(t, dict) and "trecho" in t}
+    for s in (s0, s1):
+        acum = _abscissas_dos_vertices(pts)
+        if any(abs(s - a) <= TOL for a in acum):
+            continue
+        i = trecho_da_abscissa(pts, s)
+        novo = ponto_na_abscissa(pts, s)
+        pts.insert(i + 1, novo)
+        secoes = {(k + 1 if k > i else k): v for k, v in secoes.items()}
+        if i in secoes:
+            secoes[i + 1] = dict(secoes[i])
+        for k, v in secoes.items():
+            v["trecho"] = k
+    acum = _abscissas_dos_vertices(pts)
+    indice = next(i for i, a in enumerate(acum) if abs(a - s0) <= TOL)
+    return [list(p) for p in pts], [secoes[k] for k in sorted(secoes)], indice
+
+
+def alterar_vao_viga(edificio, viga_id: str, indice: int, b: float | None = None, h: float | None = None,
+                     dfs: float | None = None, exc: float | None = None):
+    """Altera só o vão `indice` (0..n−1, entre apoios) da viga: põe vértices alinhados nas pontas do vão, quando
+    faltam, e grava a seção no trecho que fica sendo o vão. Uma diferença (Ctrl+Z) pelo `alterar` (H.2)."""
+    from estructo.modelo.comandos import ComandoRecusado, alterar, localizar
+    tipo, _pav, _k, viga = localizar(edificio, viga_id)
+    if tipo != "Viga":
+        raise ComandoRecusado(f"{viga_id}: não é uma viga")
+    vaos = vaos_da_viga(edificio, viga)
+    if not (isinstance(indice, int) and not isinstance(indice, bool) and 0 <= indice < len(vaos)):
+        raise ComandoRecusado(f"{viga.nome}: vão {indice + 1 if isinstance(indice, int) else indice} não existe "
+                              f"(a viga tem {len(vaos)})")
+    if dfs is not None and getattr(viga, "dfs_fim", None) is not None:
+        raise ComandoRecusado(f"{viga.nome}: viga inclinada (DFS no fim) não tem desnível por trecho (D-798)")
+    pontos, secoes, trecho = dividir_no_vao(viga, *vaos[indice])
+    provisoria = copy.copy(viga)
+    provisoria.pontos, provisoria.secoes_trecho = pontos, secoes
+    nova = secoes_com_trecho(provisoria, trecho, b=b, h=h, dfs=dfs, exc=exc)
+    campos = {"secoes_trecho": nova}
+    if len(pontos) != len(viga.pontos):
+        campos["pontos"] = pontos
+    dif = alterar(edificio, viga_id, **campos)
+    return type(dif)(f"Alterar {viga.nome} vão {indice + 1}", dif.edificio_id, criados=dif.criados,
+                     alterados=dif.alterados, apagados=dif.apagados)

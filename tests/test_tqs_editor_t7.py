@@ -151,7 +151,7 @@ from test_faixa_estribos_viga import janela  # noqa: E402,F401 (fixture)
 
 def test_editor_solta_o_desenho_e_trava_o_que_refaz_a_viga(janela, qtbot):  # noqa: F811
     """Viga com a armadura do TQS (`test_tqs_armadura_vigas.DADOS`) e uma tabela do TQS igual ao desenho menos a
-    última posição (quantidade a mais): «Levar ao editor» pelo ribbon solta as outras; no editor, Ferro reto e a janela
+    última posição (quantidade a mais): «Ferros no editor» pelo ribbon solta as outras; no editor, Ferro reto e a janela
     do ferro ficam livres, Juntar ferros (refaz a viga pelo cálculo) continua travado com o aviso."""
     from test_fatia_viga_grelha import caso
     from test_tqs_armadura_vigas import DADOS

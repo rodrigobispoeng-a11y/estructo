@@ -1,0 +1,108 @@
+"""EM.16 (14/12/2026, Eng. Rodrigo: «trabalhe nesses cortes de tempos até atingirmos as metas de desempenho avançada»):
+a planta de fôrmas, o corte esquemático e as notas de uma folha refeitos pelo modelo atual, fora da janela principal.
+
+São as contas de `JanelaPrincipal.planta_para_folha` e `corte_para_folha` (que agora chamam estas) como funções do
+módulo, para que um processo de trabalho da emissão (`desenho.emitir`, `desenho_no_processo`) refaça a planta da folha
+que ele grava: na OBRA-7, refazer as 14 plantas na linha da tela levava ~40 s com os processos parados esperando.
+O processo de trabalho não tem janela: a planta sai da `VistaPlanta` fora da tela, com o `QApplication` criado aqui
+quando falta (o mesmo desenho: a cena é a mesma, só não é mostrada).
+"""
+from __future__ import annotations
+
+_APP = None             # o QApplication do processo de trabalho (guardado para não ser recolhido)
+
+
+def _aplicacao():
+    global _APP
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance()
+    if app is None:
+        app = _APP = QApplication([])
+    return app
+
+
+def planta(projeto, edificio, pavimento_id: str, escala: int | None = None, locacao: str = "", tabela=None):
+    """A planta de fôrmas do pavimento como desenho da folha: (DXF em mm do modelo, N da escala 1:N da vista).
+    `tabela`: a tabela de camadas das fôrmas das Configurações (`preferencias.ler_tabelas_camadas`)."""
+    from estructo.desenho import config_dwg as cd
+    from estructo.desenho import esquema_plotagem as ep
+    from estructo.desenho import locacao_estacas as le
+    _aplicacao()
+    from estructo_ui.planta import exportar_dxf as ex
+    from estructo_ui.planta.vista import VistaPlanta
+    vista = VistaPlanta()
+    if projeto is not None and getattr(projeto, "estilo_planta", None) is not None:
+        # EM.21 (14/12/2026): o estilo da planta do projeto (eixos, cotas). Na janela a classe já o tem
+        # (`_aplicar_estilo_planta`); no processo de trabalho da emissão a classe ficava no padrão, e a planta refeita lá
+        # saía com o nome dos eixos em 4 mm em vez dos 3,2 mm da OBRA-7
+        import copy
+        vista.estilo_projeto = copy.deepcopy(projeto.estilo_planta)
+    # EO.3: na folha, a planta de locação leva a bolha dos eixos só de um lado, como na entrega
+    vista.eixos_de_um_lado = True
+    vista.locacao = locacao
+    vista.locacao_conjunta = True       # D-1494: a planta de locação leva as outras fundações (só a da Fundação)
+    vista.forma_sem_locacao = not locacao   # D-1691: a fôrma do pavimento com sapatas e vigas leva só as vigas
+    if locacao == le.LOCACAO_ESTACAS:
+        vista.estilo_plotagem_escolhido = le.ESTILO_FOLHA
+    vista.na_emissao = True             # D-2391: o vazio «Não é vazio» sai sem o X só na emissão
+    vista.arranjar_fundacao = True      # D-1549: títulos dos pilares sob o rótulo do bloco ou da sapata (Ctrl+P)
+    try:
+        if escala:
+            vista.escala_vista = int(escala)          # antes de carregar: a cena se monta nessa escala
+        vista.carregar(edificio, pavimento_id)
+        try:
+            config = cd.do_edificio(edificio.config_dwg, ep.do_edificio(edificio.esquema_plotagem))
+        except (ep.EsquemaInvalido, cd.ConfigDwgInvalida):
+            config = cd.padrao()
+        crit = projeto.criterios_pranchas if projeto is not None else None
+        titulo = bool(getattr(crit, "titulo_planta_formas", True))
+        ambientes = bool(getattr(crit, "ambientes_formas", True))
+        arquitetura = bool(getattr(crit, "arquitetura_formas", True))      # GD.1 (11/12/2026)
+        dxf, _rel = ex.exportar_planta_formas(vista, None, config, tabela, unidade="mm", titulo=titulo,
+                                              ambientes=ambientes, arquitetura=arquitetura)
+        return dxf, vista.escala_vista
+    finally:
+        if _APP is not None:            # processo de trabalho: sem laço de eventos, o deleteLater nunca chegaria
+            import gc
+
+            import shiboken6
+            shiboken6.delete(vista)
+            del vista
+            gc.collect()
+        else:
+            vista.deleteLater()
+
+
+def corte(projeto, edificio, pavimento_id: str | None, escala: int | None = None, fator: float = 1.0):
+    """O corte esquemático do edifício (o dos Dados do edifício) com o pavimento da folha destacado, em mm do modelo.
+    Sem pavimento (None), o do memorial, sem destaque. Com `escala`, os textos saem com o texto impresso dos critérios
+    de pranchas nessa escala."""
+    from estructo.desenho import planta_folha as plf
+    _aplicacao()                                    # as fontes do corte são do Qt
+    from estructo_ui.corte_esquematico import AVANCO_BASE_FOLHA, BASE_MINIMA_FOLHA_M, exportar_dxf
+    crit = projeto.criterios_pranchas
+    texto = float(getattr(crit, "texto_minimo_corte", 2.0))
+    nota = plf.nota_do_corte(crit) if pavimento_id else ()
+    return plf.em_mm(exportar_dxf(edificio, None, pavimento_em_edicao=pavimento_id, escala=escala,
+                                  texto_mm=texto, fator_largura=fator, nota=nota,
+                                  nomes_no_andar=bool(pavimento_id) and bool(getattr(
+                                      crit, "nomes_no_andar_corte", True)),
+                                  base_minima_m=BASE_MINIMA_FOLHA_M if pavimento_id else 0.0,
+                                  avanco_base=AVANCO_BASE_FOLHA if pavimento_id else 0.0,
+                                  como_entrega=bool(pavimento_id)), 1000.0)
+
+
+def refeito(projeto, edificio, folha, vista, doc, tabela=None):
+    """O desenho do documento `doc` da `vista` da `folha` refeito pelo modelo atual (o que o refazer das folhas faz
+    antes de emitir): as notas do template, a planta ou o corte; None se o documento não é refeito. ValueError ou
+    KeyError quando não dá para refazer (o desenho guardado fica)."""
+    from estructo.desenho import planta_folha as plf
+    if doc.tipo == plf.TIPO_NOTAS:
+        # 07/12/2026: as notas do template do escritório com os campos do projeto de agora (fck, cobrimentos)
+        from estructo.desenho import template_escritorio as te
+        return te.notas(edificio, vista.escala)
+    if not (plf.e_planta(doc) or plf.e_corte(doc)) or not doc.pavimento_id:
+        return None
+    if plf.e_planta(doc):
+        return planta(projeto, edificio, doc.pavimento_id, vista.escala, getattr(folha, "locacao", ""), tabela)[0]
+    return corte(projeto, edificio, doc.pavimento_id, vista.escala, plf.fator_largura(doc))

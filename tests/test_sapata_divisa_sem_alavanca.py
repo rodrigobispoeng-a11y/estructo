@@ -7,13 +7,21 @@ h = 30 cm. No sistema da sapata (centro em x = 0,275 m), B = 1,05 m, o pilar vai
 - a ancoragem conta no lado com balanço (c = 0,550 m); do lado da divisa não há balanço a ancorar.
 Antes, o lado sem balanço entrava com c = 0: d = min(d, 1,5·c) = 0 e a malha em x ficava sem arranjo.
 """
+import pytest
 from test_fatia_pilar_2 import caso
 
 from estructo.fundacoes.sapatas import processamento as ps
+from estructo.modelo import Criterio
+
+pytestmark = pytest.mark.usefixtures("lajes_materiais_classe_antes_d2430",
+                                      "fundacoes_materiais_classe_antes_d2430")   # D-2430: C30/CA-50 da classe
 
 
 def _processar():
     proj, ed = caso()
+    # D-1662: a sapata foi dimensionada com os momentos do pórtico com a viga no centroide (base do pilar 4,6 kN·m;
+    # com o eixo no plano do piso, 6,9 e o solo não passa); o teste confere a S1 e a ancoragem, não o pórtico
+    proj.criterios.insert(0, Criterio("portico_viga_no_plano_do_piso", 0.0, "edifício", ed.id))
     for pav in ed.pavimentos[1:]:
         for v in pav.vigas:
             v.cargas[0].valor = 15.0

@@ -52,6 +52,7 @@ ACOES = (
     ("modelagem.eixos", "malha_de_eixos"),
     ("modelagem.inserir_eixo", lambda j: j.iniciar_anotacao("eixo")),
     ("lajes.nivel", lambda j: j.iniciar_anotacao("nivel_laje")),
+    ("lajes.tipo_vazio", lambda j: j.iniciar_anotacao("tipo_vazio")),   # D-2391
     ("vigas.furos", lambda j: j.iniciar_anotacao("furo_viga")),  # J.3b
     ("vigas.dividir", lambda j: j.iniciar_anotacao("dividir_viga")),  # J.15i
     ("vigas.ajustar_face", lambda j: j.iniciar_anotacao("ajustar_face")),  # J.15k

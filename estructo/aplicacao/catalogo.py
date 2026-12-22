@@ -146,7 +146,7 @@ def listar_pavimentos(projeto, edificio_id: str = "") -> list[dict]:
 
 LISTAS_DA_PLANTA = ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "volumetria", "escadas", "blocos", "muros",
                     "sapatas", "vigas_alavanca", "cortinas", "cargas_pontuais",
-                    "cargas_cobertura", "impactos_pilar", "cargas_reservatorio")
+                    "cargas_cobertura", "impactos_pilar", "cargas_reservatorio", "cargas_empuxo")
 
 
 def _resumo(tipo: str, obj, pavimento_id: str) -> dict:
@@ -181,6 +181,9 @@ def _resumo(tipo: str, obj, pavimento_id: str) -> dict:
     elif tipo == "CargaReservatorio":                    # M.2j: peso da água em tf
         r.update(pontos=[list(p) for p in obj.pontos], modelo=obj.modelo, capacidade=obj.capacidade,
                  diametro=obj.diametro, natureza=obj.natureza, peso=_em(obj.peso, "forca", "tf"))
+    elif tipo == "CargaEmpuxo":                          # EMP.1 (D-2274): pressões em tf/m², como o TQS
+        r.update(pontos=[list(p) for p in obj.pontos], pavimento_base_id=obj.pavimento_base_id, caso=obj.caso,
+                 **{k: _em(getattr(obj, k), "pressao", "tf/m²") for k in ("g_base", "g_topo", "q_base", "q_topo")})
     elif hasattr(obj, "pontos"):
         r.update(pontos=[list(p) for p in obj.pontos])
     if tipo in ("Viga", "Laje") and getattr(obj, "cargas", None):   # M.2i: só quando há (tf/m na viga, tf/m² na laje)
@@ -1414,6 +1417,24 @@ def detalhar_elementos(edificio, tipos: list[str] | None = None):
     if res.refeitos_emitidos:                       # D-871: a IA não refaz detalhe de folha emitida
         res = dt.sem_refazer(res, list(res.refeitos_emitidos))
     return res.diferenca
+
+
+@registrar("otimizar_textos_lajes", MODELAGEM,
+           "PG.34: otimizar os textos das lajes (na tela, automático no «Gerar detalhamento» e no «Emitir»): as plantas de lajes que o processamento global gerou sem o arranjo fino "
+           "dos textos (alguma sobreposição aceita para ganhar tempo) refeitas com o arranjo completo; sem "
+           "documento_ids, todas. Planta editada à mão não é refeita; planta em folha emitida não é refeita pela IA "
+           "(D-871).", desfaz=True)
+def otimizar_textos_lajes(edificio, documento_ids: list[str] | None = None):
+    from estructo.aplicacoes import detalhar as dt
+    from estructo.modelo.comandos import ComandoRecusado
+    projeto = _PROJETO.get()
+    if projeto is None:
+        raise ComandoRecusado("otimizar_textos_lajes precisa do projeto da sessão")
+    from estructo.modelo import comandos as cm
+    res = dt.otimizar_textos_lajes(projeto, edificio, set(documento_ids) if documento_ids else None)
+    d = res.diferenca                               # D-871: a IA não refaz detalhe de folha emitida (fica como está)
+    return cm.Diferenca(d.descricao, d.edificio_id,
+                        alterados=tuple(e for e in d.alterados if e.id not in res.refeitos_emitidos))
 
 
 @registrar("manter_armadura_tqs", MODELAGEM,

@@ -401,9 +401,14 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
                 # a seção S1 do CEB-70 só existe do lado em que há balanço (c > 0)
                 if cbal <= 1e-6 and max(balancos[eixo]) > 1e-6:
                     continue
-                s = centro+lado*(dim/2-.15*dim)
+                # D-2366 (critério de projeto do TQS, DIMSAP.LST): `s1_recuo` recua a S1 para dentro do pilar (o
+                # colar da sapata); 0 = a S1 do CEB-70 a 0,15·ap da face
+                s = centro+lado*(dim/2-.15*dim-float(f.get('s1_recuo') or 0.))
                 # CEB-70: só a reação do solo entre S1 e a borda (a carga do pilar não entra)
-                Ms.append((dz.esforcos_corte(campo, [], eixo, s, lado, B, L)[1], cbal, s))
+                M_s1 = dz.esforcos_corte(campo, [], eixo, s, lado, B, L)[1]
+                if f.get('flexao_pressao_bruta'):    # D-2366: TQS não desconta o peso próprio da pressão
+                    M_s1 += dz.momento_do_peso(campo, eixo, s, lado, B, L)
+                Ms.append((M_s1, cbal, s))
             M, cbal, s = max(Ms, key=lambda t: t[0])
             if not h/2 <= cbal <= 2*h:
                 flex_nv.append(f"balanço c = {cbal:.3f} m fora de h/2 ≤ c ≤ 2h (CEB-70) na direção {'xy'[eixo]}"
@@ -430,7 +435,7 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
                     ai['req'] = maior/5
                     ai.update(dz.arranjo(ai['req'], larg[eixo], h0, cover, ai['phi']))
                     ai['nota'] = ai.get('nota', '')+' Elevada a 1/5 da maior (CEB-70).'
-        _concentracao_ceb70(arm, B, L, p, h, h0, cover, larg)
+        _concentracao_ceb70(arm, B, L, p, h, h0, cover, larg, so_calculo=bool(f.get('ceb70_so_calculo')))
         if rigida:      # o tirante das bielas (22.6.3) pode pedir mais que a flexão
             for eixo in (0, 1):
                 ts = [t['T'] for t in _tirantes_isolada(c, campo, B, L, d) if t['eixo'] == 'xy'[eixo]]
@@ -1087,7 +1092,18 @@ def _estribos_cortante(campo, cargas, pilares, p, eixo, lado, VSd, bw, ds, rho1,
 
 def _d_contorno(forma, p, r, cover, phi_mm):
     """d da sapata trapezoidal no contorno afastado r das faces do pilar: o menor dos quatro
-    pontos sobre os eixos do pilar (a favor da segurança)."""
+    pontos sobre os eixos do pilar (a favor da segurança). PG.40: guardado pelo valor (a busca da punção pede os
+    mesmos contornos em cada combinação)."""
+    chave = ("d_contorno",) + forma._chave() + fm.chave_pontos(((p.x, p.y, p.bx, p.by, r, cover, phi_mm),))
+    v = dz._RECORTES.get(chave)
+    if v is None:
+        if len(dz._RECORTES) >= dz._RECORTES_MAX:
+            dz._RECORTES.clear()
+        v = dz._RECORTES[chave] = _d_contorno_(forma, p, r, cover, phi_mm)
+    return v
+
+
+def _d_contorno_(forma, p, r, cover, phi_mm):
     pts = [(p.x+p.bx/2+r, p.y), (p.x-p.bx/2-r, p.y), (p.x, p.y+p.by/2+r), (p.x, p.y-p.by/2-r)]
     pts = [(min(max(x, -forma.B/2), forma.B/2), min(max(y, -forma.L/2), forma.L/2)) for x, y in pts]
     t = min(float(forma.espessura(x, y)) for x, y in pts)
@@ -1590,7 +1606,7 @@ S_MIN_TRANSVERSAL = .10     # m; espaçamento mínimo antes de passar à bitola 
 ALONGADA = 2.              # A/B acima do qual a sapata é tratada como alongada (EST-05; decisão registrada)
 
 
-def _concentracao_ceb70(arm, B, L, p, h, h0, cover, larg):
+def _concentracao_ceb70(arm, B, L, p, h, h0, cover, larg, so_calculo=False):
     """Sapata alongada (NBR 6118:2026, 22.6.2.2 a: a tração uniforme na largura «não se aplica [...]
     a sapatas muito alongadas em relação à forma do pilar»): a armadura paralela ao lado menor recebe
     a concentração do CEB-70 (Bastos, 2019, 1.6.5.1, eq. 1.29 e 1.30), uma fração 2W/(A + W) de As na
@@ -1598,7 +1614,10 @@ def _concentracao_ceb70(arm, B, L, p, h, h0, cover, larg):
     a distribuição uniforme (22.6.4.1.1), a taxa da faixa é estendida a toda a largura:
     As,uniforme = As·2A/(A + W), a favor da segurança. Vale quando o lado menor < a_p + 2h ou A/B > 2
     (critério do projeto, auditoria EST-05; o Bastos aceita a distribuição uniforme no Ex. 1, com
-    A/B = 1,29, mas o lado menor 2,05 < a_p + 2h = 2,20 m e o CEB-70 já pede a concentração)."""
+    A/B = 1,29, mas o lado menor 2,05 < a_p + 2h = 2,20 m e o CEB-70 já pede a concentração).
+    `so_calculo` (D-2439, como o DIMSAP.LST do TQS): o fator multiplica só a As de flexão (`calc`); a mínima
+    (ρmín·Ac, 17.3.5.2.1) e o 1/5 da maior ficam sem ele, As = máx(calc·fator; req). A faixa W continua com a taxa
+    2W/(A + W)·calc que a concentração pede."""
     if abs(B-L) < 1e-9:
         return
     eixo = 0 if B < L else 1            # barras paralelas ao lado menor: em x se B < L
@@ -1612,7 +1631,16 @@ def _concentracao_ceb70(arm, B, L, p, h, h0, cover, larg):
     ai = arm[('inferior', eixo)]
     if ai['req'] is None or fator <= 1+1e-9:
         return
-    ai['req'] *= fator
+    if so_calculo:                      # D-2439: a mínima não se concentra
+        novo = max(float(ai.get('calc') or 0.)*fator, ai['req'])
+        if novo <= ai['req']+1e-12:
+            ai['nota'] = ai.get('nota', '')+(f' Sapata alongada: concentração do CEB-70 (× {fator:.3f}) só na As de '
+                                             'flexão, abaixo da mínima (D-2439).')
+            ai['ceb70_fator'] = fator
+            return
+        ai['req'] = novo
+    else:
+        ai['req'] *= fator
     ai.update(dz.arranjo(ai['req'], larg[eixo], h0, cover, ai['phi']))
     ai['nota'] = ai.get('nota', '')+(f' Sapata alongada: concentração do CEB-70 na faixa W = {W:.3f} m sob o pilar '
                                      f"({'a_p + 2h' if curto < faixa else 'lado menor'}), fração 2W/(A + W) = "

@@ -59,7 +59,7 @@ RHO_MIN_TABELA = ((20, .150), (25, .150), (30, .150), (35, .164), (40, .179), (4
                   (50, .208), (55, .211), (60, .219), (65, .226), (70, .233), (75, .239),
                   (80, .245), (85, .251), (90, .256))
 # NBR 6118:2026, 8.3.2, Tabela 8.2 (coeficiente de aderência η1; valores do SapataCalc,
-# conferidos lá contra o texto da norma): CA-25 1,00; CA-50 2,25; CA-60 1,00
+# conferidos lá contra o texto da norma): CA-25 1,00; CA-50 2,25; CA-60 1,40 (entalhado, D-572)
 ETA1 = {f: _anc.ETA1[a] for a, f in _anc.FYK.items()}   # `concreto.ancoragem` (D-572: CA-60 entalhado)
 # NBR 6118:2026, Tabela 13.4: abertura característica máxima de fissuras (mm), concreto armado,
 # ELS-W, combinação frequente
@@ -882,7 +882,7 @@ def dimensionar_trecho(segment, esforcos=None, n=21, subpressao='linear', emenda
                                               avisos, pendencias)
     if (segment['section'].get('contrafortes') or {}).get('enabled'):
         # item 8.51: haste e talão são lajes entre os contrafortes; o balanço vertical da haste e o console do talão, e as ancoragens dele, saem
-        from estructo.fundacoes.muros.motor import contrafortes as _CF
+        from estructo.fundacoes.cortinas.motor import contrafortes as _CF   # só a cortina os tem (M1, 10/12/2026)
         checks[:] = [c for c in checks if c['elemento'] not in ('fuste', 'talão') and not str(c['elemento']).startswith('ancoragem')]
         elem['contrafortes'] = _CF.verificar(segment, checks, avisos)
         pendencias.append('Contrafortes: limite de esbeltez a confirmar (D-176). ' + ('Com estacas, o bloco segue sem a carga concentrada de cada contraforte: não usar para execução.' if elem['bloco'] is not None else 'Estribos e suspensão na tabela de aço e no IFC, ainda sem desenho na vista 3D.'))

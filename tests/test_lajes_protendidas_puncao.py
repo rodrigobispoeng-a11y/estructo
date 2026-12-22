@@ -178,14 +178,16 @@ def modelo():
     from estructo.modelo import Criterio
     for chave, valor in zip(("mu", "k", "acomodacao"), SEM_IMEDIATAS):     # isola σcp e τPd (ver o cabeçalho)
         proj.criterios.append(Criterio(f"lajes_prot_{chave}", valor, "pavimento", tipo.id))
+    padrao = {r.nome: r for r in dm.processar_pavimento(proj, ed, tipo.id, proc)[0]}
+    proj.criterios.append(Criterio("puncao_protensao", True, "edifício", ed.id))     # NBR (padrão até a D-2240)
     com = {r.nome: r for r in dm.processar_pavimento(proj, ed, tipo.id, proc)[0]}
-    return sem, com
+    return sem, com, padrao
 
 
 def test_motor_recebe_sigma_cp_e_tau_pd(modelo):
     """19.5.3.2: τRd1 = 0,13·ke·(100ρfck)^(1/3) + 0,10·σcp, σcp = (σcp,x + σcp,y)/2 (os dois acima de 1 MPa);
     19.5.5: τSd,ef = τSd − Σ Pk,inf·sen α/(u·d) no C′. Com d do motor, b = c + 4d e P·sen α como no cabeçalho."""
-    sem, com = modelo
+    sem, com, _padrao = modelo
     r0, r = sem["P5"].resultado, com["P5"].resultado
     d = r.d
     sx = min(10 * 4 * 114.75 / (20.0 * (30.0 + 4 * d)), 2.295)
@@ -198,9 +200,20 @@ def test_motor_recebe_sigma_cp_e_tau_pd(modelo):
     assert sem["P5"].protensao is None
 
 
+def test_padrao_sem_a_protensao_como_o_tqs_d2240(modelo):
+    """D-2240 (Eng. Rodrigo, 13/12/2026; D-1236: a punção automática do TQS não usa a protensão): no padrão, σcp = 0 e
+    Σ Pk,inf·sen α = 0, logo τRd1 e τSd iguais aos da laje sem cabos; o aviso diz o critério."""
+    sem, _com, padrao = modelo
+    r0, r = sem["P5"].resultado, padrao["P5"].resultado
+    assert r.sigma_cp == 0.0
+    assert r.tau_rd1 == pytest.approx(r0.tau_rd1, rel=1e-12)
+    assert r.c1.tau_sd == pytest.approx(r0.c1.tau_sd, rel=1e-12)
+    assert any("D-2240" in a for a in padrao["P5"].avisos)
+
+
 def test_colapso_dispensado_so_com_cabos_suficientes(modelo):
     """P5 tem só 1 cabo em y dentro do pilar: o colapso continua pelas barras, com aviso de 20.3.2.6."""
-    _sem, com = modelo
+    _sem, com, _padrao = modelo
     pp = com["P5"]
     assert pp.as_ativa is None and not pp.resultado.colapso.dispensada
     assert any("20.3.2.6" in a for a in pp.avisos)
@@ -225,7 +238,7 @@ def test_colapso_dispensado_pelos_cabos_no_modelo():
 
 def test_memoria_da_puncao_com_protensao(modelo):
     from estructo.puncao import memoria_puncao as mp
-    _sem, com = modelo
+    _sem, com, _padrao = modelo
     m = mp.memoria(com["P5"])
     nomes = [s.titulo for s in m.secoes]
     assert "Protensão da laje" in nomes

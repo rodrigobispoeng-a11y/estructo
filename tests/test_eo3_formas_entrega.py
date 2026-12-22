@@ -269,3 +269,19 @@ def test_eixo_principal_com_o_estilo_tqs_0004():
     from estructo.desenho import planta_dxf
     tqs = (2.0, 0.5, -0.4, 0.1, -0.4, 0.1, -0.5)
     assert planta_dxf.PADRAO_EIXO_PRINCIPAL == pytest.approx(tuple(v * 10.16 for v in tqs))
+
+
+def test_pavimento_pequeno_mais_baixo_vai_na_folha_de_cima_d1691():
+    """D-1691 (OBRA-9, 010 da entrega): o Subsolo (vigas V1–V4, ~8 × 5 m, sobre as sapatas) não tem pavimento grande
+    embaixo e sai encartado na folha de fôrmas do Térreo, o de cima."""
+    from estructo.modelo.emissao import TIPO_FUNDACAO
+    fund = _pav("FUND", TIPO_FUNDACAO, -1.55, id="f")
+    sub = _pav("SUBSOLO", cota=-1.05, id="ss", vigas=[_viga(0, 0, 8, 5)])           # 40 m² < 25 % de 300
+    ter = _pav("TERREO", cota=0.45, id="t", vigas=[_viga(0, 0, 30, 10)])
+    cob = _pav("COB", "Cobertura", 4.0, id="c", vigas=[_viga(0, 0, 30, 10)])
+    e = NS(pavimentos=[fund, sub, ter, cob], instancias_de=lambda _id: [])
+    assert fe.destino_do_encarte(e, sub) is ter
+    assert fe.destino_do_encarte(e, ter) is None
+    # título e assunto como a entrega: «PLANTA DE FÔRMAS DO PAV(IMENTO) SUBSOLO», «PAV. TÉRREO / PAV. SUBSOLO»
+    assert fe.linhas_do_titulo(e, sub, 50)[0][0] == "PLANTA DE FÔRMAS DO PAVIMENTO SUBSOLO"
+    assert fe.nome_do_encarte(sub, e) == "PAV. SUBSOLO"

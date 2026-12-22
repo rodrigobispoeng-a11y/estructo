@@ -19,6 +19,8 @@ from estructo.analitico.solver import snapshot as ss
 from estructo.modelo import elementos as el
 from test_grelha_pavimento import _caso, _gerar, _pilar
 
+pytestmark = pytest.mark.usefixtures("pp_viga_pelo_volume_antes_d2329")   # D-2329: oráculos pelo volume
+
 ECS = (0.8 + 0.2 * 30 / 80) * 5600 * math.sqrt(30) * 1000      # kN/m²
 
 

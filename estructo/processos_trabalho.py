@@ -72,6 +72,67 @@ def memoria_livre_mb() -> float | None:
     return None
 
 
+def memoria_deste_processo_mb() -> float | None:
+    """Memória residente (working set) deste processo em MB, ou None se não der para ler. EM.14: um processo de
+    trabalho que recebe o projeto inteiro ocupa perto disso (OBRA-7: 2,3 GB o principal, ~2,1 GB cada um)."""
+    import ctypes
+    try:
+        if sys.platform == "win32":
+            from ctypes import wintypes
+
+            class _Contadores(ctypes.Structure):
+                _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                            ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                            ("QuotaNonPagedPoolUsage", ctypes.c_size_t), ("PagefileUsage", ctypes.c_size_t),
+                            ("PeakPagefileUsage", ctypes.c_size_t)]
+            c = _Contadores()
+            c.cb = ctypes.sizeof(_Contadores)
+            # RR.4 (15/12/2026, Emitir na OBRA-3): bibliotecas próprias com os tipos declarados. Com o
+            # `ctypes.windll` (compartilhado) e o GetCurrentProcess devolvendo HANDLE, o pseudo-handle -1 vinha como
+            # 0xFFFF...FFFF e o GetProcessMemoryInfo sem `argtypes` o recusava («OverflowError: int too long to
+            # convert»), derrubando o Emitir no Windows.
+            k32 = _kernel32()
+            psapi = ctypes.WinDLL("psapi", use_last_error=True)
+            psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+            psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(_Contadores), wintypes.DWORD]
+            if not psapi.GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(c), c.cb):
+                return None
+            return c.WorkingSetSize / 2**20
+        with open("/proc/self/statm", encoding="ascii") as f:
+            return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 2**20
+    except (OSError, ValueError, AttributeError, ctypes.ArgumentError):
+        return None             # a leitura que falha não derruba quem pergunta (a emissão segue sem a conta da memória)
+
+
+# EM.16 (metas do Eng. Rodrigo no cartão de 14/12/2026): a emissão usa no máximo 3 GB além da obra aberta. Cada processo
+# de trabalho da emissão leva o modelo e refaz plantas. EM.20 (14/12/2026): sem os documentos da obra (cada tarefa leva
+# os da folha), medido ~0,8 × a memória da janela com a obra aberta (OBRA-7: 0,9 GB aberta, processos de ~690 MB; com a
+# obra inteira eram 1,0 a 1,2 GB, 1,3 ×).
+MEMORIA_EXTRA_DA_EMISSAO_MB = 3000
+PROCESSO_DA_EMISSAO_POR_PRINCIPAL = 0.8
+
+
+def processos_da_emissao(processos: int, memoria_livre: float | None, principal: float | None) -> int:
+    """EM.16: os processos da emissão: `processos` limitado pela memória livre (`processos_pela_memoria`) e pela meta
+    de `MEMORIA_EXTRA_DA_EMISSAO_MB` além da obra aberta, com cada processo estimado em
+    `PROCESSO_DA_EMISSAO_POR_PRINCIPAL` × a memória deste processo (`principal`); nunca menos de 1."""
+    if not principal:
+        return processos_pela_memoria(processos, memoria_livre, principal)
+    cada = PROCESSO_DA_EMISSAO_POR_PRINCIPAL * float(principal)
+    n = processos_pela_memoria(processos, memoria_livre, cada)
+    return max(1, min(n, int(MEMORIA_EXTRA_DA_EMISSAO_MB // cada)))
+
+
+def processos_pela_memoria(processos: int, memoria_livre: float | None, por_processo: float | None) -> int:
+    """EM.14: `processos` limitado a `FRACAO_DA_MEMORIA_LIVRE` × memória livre / memória de cada um (sem leitura de
+    uma delas, `processos` como está); nunca menos de 1."""
+    if memoria_livre is None or not por_processo:
+        return max(1, int(processos))
+    return max(1, min(int(processos), int(memoria_livre * FRACAO_DA_MEMORIA_LIVRE // por_processo)))
+
+
 def numero_de_processos(processadores: int | None, memoria_mb: float | None) -> int:
     """Processos de trabalho do global: processadores lógicos menos um, até `PROCESSOS_MAXIMO`, limitado por
     `FRACAO_DA_MEMORIA_LIVRE` × memória livre / `MEMORIA_POR_PROCESSO_MB`; nunca menos de 1."""
@@ -146,14 +207,63 @@ def baixar_prioridade() -> bool:
         return False
 
 
+def esquecer_executores_herdados() -> None:
+    """PG.55: no processo filho (fork), esquece os `ProcessPoolExecutor` do pai. O filho herda o registro deles
+    (`concurrent.futures.process._threads_wakeups`) e, ao sair, acorda cada um tomando a trava dele; se uma linha do pai
+    segurava essa trava no instante do fork (dois executores vivos ao mesmo tempo: plantas e pórtico), o filho travava
+    para sempre na saída, e o `shutdown` do pai com ele. Os executores do pai não são do filho: nada a acordar."""
+    from concurrent.futures import process
+    process._threads_wakeups.clear()
+
+
 def preparar_processo_de_trabalho() -> None:
     """Chamada no início de todo processo de trabalho do global (os `initializer` dos `ProcessPoolExecutor`)."""
+    esquecer_executores_herdados()
     baixar_prioridade()
     try:                                   # se o numpy já veio carregado antes das variáveis, limita agora
         from threadpoolctl import threadpool_limits  # opcional; não está no requirements
         threadpool_limits(1)
     except ImportError:
         pass
+
+
+# PG.55 (13/12/2026, item 13 do 3º ranking de desempenho): as memórias de conta do pórtico e das grelhas (texto do hash
+# por item, `analitico.contrato`; geometria, rigidez e dados dos elementos do solver; eixos locais do snapshot) ficavam
+# presas no processo de trabalho depois de cada tarefa, até o limite delas (400 mil itens no hash, 20 mil matrizes no
+# solver), com os objetos analíticos da grelha que já tinha sido entregue. OBRA-7: os processos parados enquanto o
+# pórtico resolvia seguravam 2,3 a 2,8 GB cada, e o processo do pórtico morria por falta de memória. Cada tarefa monta
+# a grelha ou o pórtico dela (objetos novos): nada guardado de uma tarefa servia à seguinte. As memórias são só
+# atalhos de conta (a mesma conta refeita dá o mesmo número): soltá-las não muda nenhum resultado.
+def soltar_memorias_de_conta() -> None:
+    """Esvazia as memórias de conta do processo e devolve ao sistema a memória livre (no Linux, `malloc_trim`)."""
+    import gc
+    from estructo.analitico import contrato
+    from estructo.analitico.solver import nucleo, snapshot
+    contrato._ITENS.clear()
+    contrato._PEDACOS.clear()
+    nucleo.soltar_memorias_grandes()
+    for memo in (nucleo._MEMORIA_GEOMETRIA, nucleo._MEMORIA_RIGIDEZ, nucleo._MEMORIA_ELEMENTOS, snapshot._MEMORIA_EIXOS):
+        memo.clear()
+    gc.collect()
+    if sys.platform.startswith("linux"):
+        try:
+            import ctypes
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except (OSError, AttributeError):
+            pass
+
+
+def soltando_memorias(tarefa):
+    """Decorador das tarefas dos processos de trabalho: `soltar_memorias_de_conta` no fim de cada uma (PG.55)."""
+    import functools
+
+    @functools.wraps(tarefa)
+    def envolvida(*args, **kwargs):
+        try:
+            return tarefa(*args, **kwargs)
+        finally:
+            soltar_memorias_de_conta()
+    return envolvida
 
 
 def encerrar_processos(executor) -> None:
@@ -191,3 +301,14 @@ def _terminar_processos(executor) -> None:
     for p in processos:
         p.join(5.0)
     executor.shutdown(wait=True)
+
+
+def maiores_primeiro(ids, grelha_de) -> list:
+    """RR.28 (16/12/2026): `ids` com a grelha maior (`grelha_de(id)`, um snapshot ou None, contado pelas barras) antes,
+    a ordem original no empate: com os processos de trabalho livres, a tarefa mais longa começa logo e não fica sozinha
+    no fim (a regra «maior tarefa primeiro», LPT, de Graham, «Bounds on multiprocessing timing anomalies», SIAM J. Appl.
+    Math. 17, 1969). Só a ordem de início muda; cada tarefa e o resultado dela são os mesmos."""
+    def barras(i):
+        g = grelha_de(i)
+        return len(getattr(g, "barras", ()) or ()) if g is not None else 0
+    return sorted(ids, key=lambda i: -barras(i))

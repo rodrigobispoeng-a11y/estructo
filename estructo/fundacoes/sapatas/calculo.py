@@ -80,16 +80,27 @@ class ResultadoSapata:
         return self._junta(r.puncao.atende if r.puncao is not None else False for r in self.elu)
 
 
-def materiais(edificio, sapata) -> tuple[fx.Materiais, float]:
+def materiais(edificio, sapata, kgf_tqs: bool = False) -> tuple[fx.Materiais, float]:
+    """(materiais do cálculo, cobrimento). `kgf_tqs` (D-2430, critério `fundacoes_materiais_kgf_tqs`): fck e fyk de
+    classe lidos em kgf/cm² como o TQS (C30 = 29,42 MPa, CA-50 = 490,3 MPa; `normas.materiais_6118`)."""
     from estructo.modelo.blocos import cobrimento_do_bloco
+    from estructo.normas import materiais_6118 as pm6118
     fck = float(sapata.fck) if sapata.fck is not None else float(edificio.fck_fundacoes)
     fyk = float(sapata.fyk) if sapata.fyk is not None else 500.0
+    if kgf_tqs:
+        fck, fyk = pm6118.fck_kgf_tqs(fck), pm6118.fyk_kgf_tqs(fyk)
     return fx.Materiais(fck, fyk), cobrimento_do_bloco(edificio, sapata)
+
+
+def kgf_tqs(flexao_tqs) -> bool:
+    """D-2430: o 3º item das escolhas do TQS da sapata (`processamento.flexao_tqs` + `materiais_kgf_tqs`), se houver."""
+    return len(flexao_tqs) > 2 and bool(flexao_tqs[2])
 
 
 def calcular_sapata(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gama_reaterro: float,
                     phi_mm: float = PHI_PADRAO, pelo_motor: bool = False, bitolas=None,
-                    modelo_contato: str | None = None, phi_pilar_mm: float | None = None) -> ResultadoSapata:
+                    modelo_contato: str | None = None, phi_pilar_mm: float | None = None,
+                    flexao_tqs: tuple[bool, bool] = (False, False)) -> ResultadoSapata:
     """`combinacoes`: `cargas.CombinacaoSapata` (esforços globais por pilar). `gama_c` e `gama_reaterro` (kN/m³) dos
     critérios. Erro de geometria: `ResultadoSapata.erro`, sem exceção. Associada: pelo motor do SapataCalc (Q.9g4).
     `pelo_motor`: a isolada também pelo motor do SapataCalc (Q.9g4b, fatia de sapatas de 19/11/2026: ordem do Eng.
@@ -97,19 +108,19 @@ def calcular_sapata(edificio, pavimento_id: str, sapata, combinacoes, gama_c: fl
     `modelo_contato` (critério `sapatas_modelo_contato`, `motor.MODELOS_CONTATO`; None = o automático): no motor, a
     flexível vai à placa sobre molas calibradas pela sondagem mais próxima.
     `phi_pilar_mm`: Ø das barras longitudinais do arranque (U.15j, do processamento dos pilares); None deixa o arranque
-    NÃO VERIFICADO no motor."""
+    NÃO VERIFICADO no motor. `flexao_tqs`: `motor.projeto` (D-2366), só no motor."""
     if len(sapata.pilares) > 1 or pelo_motor:
         # `bitolas`: as disponíveis do escritório (`ferros.bitolas_disponiveis`; otimização, item 6)
         from estructo.fundacoes.sapatas.sapatacalc import rules
         with rules.bitolas_permitidas(bitolas):
             return _calcular_associada(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro, phi_mm,
-                                       modelo_contato, phi_pilar_mm)
+                                       modelo_contato, phi_pilar_mm, flexao_tqs)
     try:
         forma, caixa = fx.forma_e_pilar(edificio, pavimento_id, sapata)
         solo = sc.verificar_sapata(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro)
     except ValueError as erro:
         return ResultadoSapata(erro=str(erro))
-    mat, cob = materiais(edificio, sapata)
+    mat, cob = materiais(edificio, sapata, kgf_tqs(flexao_tqs))
     elus = []
     melhor = {"x": (None, ""), "y": (None, "")}
     for r in solo:
@@ -138,13 +149,14 @@ def calcular_sapata(edificio, pavimento_id: str, sapata, combinacoes, gama_c: fl
 
 
 def _calcular_associada(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro, phi_mm,
-                        modelo_contato=None, phi_pilar_mm=None):
+                        modelo_contato=None, phi_pilar_mm=None, flexao_tqs=(False, False)):
     """Q.9g4: a associada pelo motor do SapataCalc; `armadura` fica vazia (o detalhe usa `motor["envoltoria"]`)."""
     from estructo.fundacoes.sapatas import motor as mt
     try:
         solo = sc.verificar_sapata(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro)
         projeto, analise, nomes = mt.calcular(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro,
-                                              phi_mm, modelo_contato or mt.MODELOS_CONTATO[0], phi_pilar_mm)
+                                              phi_mm, modelo_contato or mt.MODELOS_CONTATO[0], phi_pilar_mm,
+                                              flexao_tqs)
     except ValueError as erro:
         return ResultadoSapata(erro=str(erro))
     elus = tuple(ResultadoELU(r["case"], None, None, str(r.get("error") or ""))

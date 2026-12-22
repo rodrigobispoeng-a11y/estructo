@@ -18,6 +18,9 @@ import pytest
 from estructo.fundacoes.blocos import flexivel as fl
 from estructo.fundacoes.blocos.contrato import Bloco, Carregamento, Esforcos, Estaca, PilarNoBloco, retangulo
 
+pytestmark = pytest.mark.usefixtures("lajes_materiais_classe_antes_d2430",
+                                      "fundacoes_materiais_classe_antes_d2430")   # D-2430: C30/CA-50 da classe
+
 sys.path.insert(0, __import__("os").path.dirname(__file__))
 
 # bloco da fatia: 6 estacas ø40 em 3 × 2 (eixos a 1,20 m em x e y), contorno 3,10 × 1,90 (eixo a 0,35 m da borda),

@@ -85,9 +85,12 @@ def _furo_na_planta(furo: dict, delta: float) -> dict:
 
 def projeto(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gama_reaterro: float,
             phi_mm: float, modelo_contato: str = MODELOS_CONTATO[0],
-            phi_pilar_mm: float | None = None) -> tuple[dict, dict]:
+            phi_pilar_mm: float | None = None, flexao_tqs: tuple[bool, bool] = (False, False)) -> tuple[dict, dict]:
     """(projeto do SapataCalc, {nome do pilar no projeto: id do pilar no modelo}). ValueError se a base não for
-    retangular nos eixos locais ou se o SapataCalc recusar os dados (`project.validate`)."""
+    retangular nos eixos locais ou se o SapataCalc recusar os dados (`project.validate`).
+    `flexao_tqs` (D-2366, critérios `sapatas_s1_recua_colar` e `sapatas_flexao_pressao_bruta`): (a S1 do CEB-70
+    recua o colar da sapata trapezoidal para dentro do pilar, a flexão usa a pressão bruta sem descontar o peso
+    próprio), como o DIMSAP.LST do TQS."""
     from estructo.fundacoes.sapatas import cargas as sc
     from estructo.fundacoes.sapatas import calculo as sk
     from estructo.modelo import sapatas as sm
@@ -97,12 +100,18 @@ def projeto(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gam
     uc, vc = (u0 + u1) / 2, (v0 + v1) / 2
     h1, h0 = float(sapata.altura), float(sapata.altura_borda)
     trapezoidal = h0 < h1 - 1e-9
-    mat, cob = sk.materiais(edificio, sapata)
+    mat, cob = sk.materiais(edificio, sapata, sk.kgf_tqs(flexao_tqs))           # D-2430
     df = getattr(sapata, "profundidade", None)
     footing = dict(B=round(u1 - u0, 9), L=round(v1 - v0, 9), h=h1, cover=float(cob), concrete_weight=float(gama_c),
                    depth=None if df is None else float(df), shape="Trapezoidal" if trapezoidal else "Retangular",
                    h0=h0 if trapezoidal else None,
                    folga=float(getattr(sapata, "folga", 0.0) or 0.0) if trapezoidal else None)
+    if flexao_tqs[0] and trapezoidal and footing["folga"]:
+        footing["s1_recuo"] = footing["folga"]
+    if flexao_tqs[1]:
+        footing["flexao_pressao_bruta"] = True
+    if len(flexao_tqs) > 3 and flexao_tqs[3]:                                   # D-2439
+        footing["ceb70_so_calculo"] = True
     if df is not None:
         footing["backfill_gamma"] = float(gama_reaterro)
     pilares, locais = sm.secoes_no_sistema_da_sapata(edificio, pavimento_id, sapata)
@@ -187,11 +196,11 @@ def camada_externa(projeto_: dict, analise: dict) -> str:
 
 def calcular(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gama_reaterro: float,
              phi_mm: float, modelo_contato: str = MODELOS_CONTATO[0],
-             phi_pilar_mm: float | None = None) -> tuple[dict, dict, dict]:
+             phi_pilar_mm: float | None = None, flexao_tqs: tuple[bool, bool] = (False, False)) -> tuple[dict, dict, dict]:
     """(projeto, análise do SapataCalc, nomes) da sapata lançada. D-423: com o maior momento por metro em y, a análise
     é refeita com as barras em y na camada externa (`materials.outer_layer`)."""
     p, nomes = projeto(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro, phi_mm, modelo_contato,
-                       phi_pilar_mm=phi_pilar_mm)
+                       phi_pilar_mm=phi_pilar_mm, flexao_tqs=flexao_tqs)
     a = an.analyze(p)
     if camada_externa(p, a) == "y":
         p["materials"]["outer_layer"] = "y"

@@ -11,8 +11,9 @@ Para cada lance do modelo (pilar, planta; com o pavimento tipo, cada ocorrência
   para a Central);
 - esforços passados dos eixos globais para os da seção, girada de θ = ângulo do pilar + giro da L
   (`para_eixos_da_secao`; vetor força e vetor momento giram juntos; N e T não mudam);
-- comprimento do lance = cota do topo − cota da base dos esforços; ℓe = β·ℓ nas duas direções com β = o maior dos
-  coeficientes de flambagem do pilar. HIPÓTESE CONSERVADORA (D-304): a 15.6 dá ℓe = mín(ℓ0 + h; ℓ), e ℓ (eixo a eixo)
+- comprimento do lance = cota do topo − cota da base dos esforços; ℓe = β·ℓ com β = o maior dos coeficientes de
+  flambagem do pilar e ℓ por direção da seção (D-1841, critério `pilares_le_por_direcao`: o nível só trava a direção
+  em que tem viga ou laje, `travamento_pilar.comprimentos_por_direcao`, nunca menor que o lance). HIPÓTESE CONSERVADORA (D-304): a 15.6 dá ℓe = mín(ℓ0 + h; ℓ), e ℓ (eixo a eixo)
   é o maior dos dois; o maior β dispensa decidir qual coeficiente vale em cada direção da seção girada;
 - pavimento tipo: o pilar da ocorrência n com a exceção dela (`modelo.pavimento_tipo.ler`, como o pórtico);
 - fck do pilar ou o da planta do lance (`Edificio.fck_do_pavimento(..., pilares=True)`; o pórtico usa o da primeira
@@ -130,7 +131,10 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     lance = pilar.lance(planta)
     if lance is None:
         raise ValueError(f"{pilar.nome}: sem lance na planta {planta}")
-    forma, b, h, esp_x, esp_y, giro = geometria_do_lance(pilar, lance)
+    # D-2061: o polígono do TQS que é retângulo, L, U ou T vai como a forma do modelo (só na geometria; o pilar fica)
+    from estructo.pilares.poligono_equivalente import equivalente
+    geo_pilar, geo_lance = equivalente(pilar, lance)
+    forma, b, h, esp_x, esp_y, giro = geometria_do_lance(geo_pilar, geo_lance)
     es = [e for e in esforcos if e.estado_limite == "ELU"]
     if not es:
         raise ValueError(f"{pilar.nome}: lance sem esforços de ELU")
@@ -144,22 +148,35 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     pav = next((p for p in edificio.pavimentos if p.id == planta), None)
     if pav is None:
         raise ValueError(f"{pilar.nome}: planta {planta} inexistente no edifício")
-    fck = pilar.fck or edificio.fck_do_pavimento(pav, pilares=True)
-    esp_x2, h2 = aba_da_direita(pilar, lance)
+    fck = opcoes.fck_calculo(pilar.fck or edificio.fck_do_pavimento(pav, pilares=True))   # D-2431
+    esp_x2, h2 = aba_da_direita(geo_pilar, geo_lance)
+    # D-1841: ℓ por direção da seção (travamento por direção, como o TQS); sem ele, o lance de piso a piso nas duas
+    l_x = l_y = comprimento
+    if opcoes.le_por_direcao and not getattr(pilar, "inclinado", False):
+        from estructo.modelo.travamento_pilar import comprimentos_por_direcao
+        ls = comprimentos_por_direcao(edificio, pilar, lance_id, geo_pilar.angulo + math.radians(giro), cota_base,
+                                      laje_so_sem_viga=opcoes.le_viga_antes_da_laje)   # D-2432
+        if ls is not None:
+            l_y, l_x = max(ls[0], comprimento), max(ls[1], comprimento)   # ℓe,x (Mx) desloca ao longo de y da seção
     d = DadosPilar(b=b, h=h, forma=forma, esp_x=esp_x or 0.15, esp_y=esp_y or 0.15, esp_x2=esp_x2, h2=h2,
                    comprimento=comprimento,
-                   le_x=beta * (comprimento + acrescimo), le_y=beta * (comprimento + acrescimo), fck=fck,
+                   le_x=beta * (l_x + acrescimo), le_y=beta * (l_y + acrescimo), fck=fck,
+                   le_entre_travamentos=beta <= 1.0 + 1e-9,      # D-2280: ℓe > ℓ sem balanço (β ≤ 1)
                    cobrimento=cobrimento if cobrimento is not None else cobrimento_do_pilar(edificio, pilar),
                    estribo_mm=None, metodo=metodo, opcoes=opcoes, restricao=restricao)
     secao = _secao(d)[0].secao                                    # a seção da calculadora, centroide na origem
-    rotacao = math.degrees(pilar.angulo) + giro
+    rotacao = math.degrees(geo_pilar.angulo) + giro
     la = LancePilar(lance_id, comprimento, cota_base, d.le_x, d.le_y, secao)
-    localizados = efeitos_localizados(pilar, lance, comprimento)
+    localizados = efeitos_localizados(geo_pilar, geo_lance, comprimento)
     demandas = ()
     if localizados is not None and localizados.pilar_parede and not localizados.dispensa:
-        demandas = demandas_das_faixas(pilar, lance, es, localizados, secao.concreto.fcd, comprimento, d.opcoes)
-        d = replace(d, restricao_secao=filtro_das_faixas(pilar, lance, demandas, secao.concreto, giro))
-    r = dimensionar_lance(d, la, [para_eixos_da_secao(e, rotacao) for e in es])
+        demandas = demandas_das_faixas(geo_pilar, geo_lance, es, localizados, secao.concreto.fcd, comprimento,
+                                       d.opcoes)
+        d = replace(d, restricao_secao=filtro_das_faixas(geo_pilar, geo_lance, demandas, secao.concreto, giro))
+    # G3 (12/12/2026): o resultado do lance guardado entre processamentos, pela impressão exata das entradas e do código
+    # (`memoria_lances`; entrada sem pickle, como a restrição da uniformização, recalcula)
+    from estructo.pilares.memoria_lances import guardado
+    r = guardado("dimensionar_lance", dimensionar_lance, d, la, [para_eixos_da_secao(e, rotacao) for e in es])
     return replace(r, localizados=localizados, faixas=demandas)
 
 
@@ -261,11 +278,14 @@ def efeitos_localizados(pilar, lance, comprimento: float):
 _EDIFICIO_DO_PROCESSO = None
 
 
-def _iniciar_processo(edificio) -> None:
+def _iniciar_processo(edificio, canal=None) -> None:
     global _EDIFICIO_DO_PROCESSO
     from estructo.processos_trabalho import preparar_processo_de_trabalho
     preparar_processo_de_trabalho()               # prioridade ociosa (D-980), um fio de álgebra (D-560)
     _EDIFICIO_DO_PROCESSO = edificio
+    if canal is not None:                         # G2: arranjos do lance nos processos sem lance
+        from estructo.pilares import ajuda_arranjos
+        ajuda_arranjos.definir_canal(canal)
 
 
 def _dimensionar_no_processo(pilar, lance_id, esforcos, opcoes, metodo):
@@ -294,6 +314,16 @@ def _uniformizar_no_processo(pilar, lances, esforcos, opcoes, metodo):
 def _pesado(pilar) -> bool:
     """O lance vai pelo método da seção poligonal (circular, em L, U, T, poligonal), bem mais demorado (PG.5)."""
     return getattr(pilar, "forma", "Retangular") != "Retangular"
+
+
+def _esbeltez_aproximada(pilar, lance_id, esforcos) -> float:
+    """ℓ·√12 / menor lado do lance (só para a ordem de envio aos processos; 0 quando não se lê)."""
+    try:
+        lance = pilar.lance(lance_id.partition("#")[0])
+        cotas = [e.cota for e in esforcos]
+        return (max(cotas) - min(cotas)) * math.sqrt(12.0) / min(lance.b, lance.h)
+    except (AttributeError, TypeError, ValueError, ZeroDivisionError):
+        return 0.0
 
 
 def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
@@ -339,28 +369,80 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
                 ops[k] = opcoes_de(*k)
             except ValueError as exc:
                 saida[k] = exc
-        ex = ProcessPoolExecutor(min(processos, len(chaves)), initializer=_iniciar_processo, initargs=(edificio,))
+        from estructo.pilares import ajuda_arranjos as aj
+        n_proc = min(processos, len(chaves))
+        gerente, canal = aj.abrir()               # G2 (12/12/2026)
+        ex = ProcessPoolExecutor(n_proc, initializer=_iniciar_processo, initargs=(edificio, canal))
         completo = False
         try:
-            from concurrent.futures import as_completed
+            from concurrent.futures import FIRST_COMPLETED, wait
             # PG.5 (28/11/2026): os lances de seção não retangular (método geral pela seção poligonal, dezenas de
             # segundos cada) entram primeiro na fila, para não ficarem sozinhos no fim com os outros processos parados.
             # Só a ordem de envio muda; cada lance é a mesma chamada e o resultado vai para a mesma chave.
-            fila = sorted(ops.items(), key=lambda ko: _pesado(pilares[ko[0][0]]), reverse=True)
+            # G2c (12/12/2026): depois deles, os lances mais esbeltos (λ ≈ ℓ·√12/menor lado, só para a ordem): os de
+            # λ > 90 vão ao método geral do lance, arranjo a arranjo, e eram a cauda do processamento (P20 da OBRA-3)
+            fila = sorted(ops.items(), key=lambda ko: (_pesado(pilares[ko[0][0]]),
+                                                       _esbeltez_aproximada(pilares[ko[0][0]], ko[0][1], por[ko[0]])),
+                          reverse=True)
             fut = {ex.submit(_dimensionar_no_processo, pilares[k[0]], k[1], por[k], op, metodo): k
                    for k, op in fila}
             avisar(len(saida))
-            for f in as_completed(fut):
-                saida[fut[f]] = f.result()
-                avisar(len(saida))
             # PG.13: a uniformização de cada pilar também nos processos (os pilares são independentes entre si; os
-            # lances de um pilar seguem em ordem dentro do processo, como no serial)
+            # lances de um pilar seguem em ordem dentro do processo, como no serial). G2a (12/12/2026): cada pilar é
+            # enviado assim que os lances DELE ficam prontos, sem esperar o lance mais lento do edifício (OBRA-3: os
+            # outros dois processos ficavam parados 35 s esperando o P20); a mesma chamada, com os mesmos lances.
+            cotas = cota_base(por)
+            faltam: dict = {}
+            for k in por:
+                faltam[k[0]] = faltam.get(k[0], 0) + 1
+            for k in saida:                           # lances cujas opções deram erro já estão prontos
+                faltam[k[0]] -= 1
             futu = []
-            for pid, lances in _lances_por_pilar(por, saida, cota_base(por)).items():
+
+            def enviar_uniformizacao(pid):
+                lances = sorted(((k, saida[k]) for k in por if k[0] == pid), key=lambda kr: -cotas[kr[0]])
                 if len(lances) > 1 and _uniformiza(lances, ops):
                     uniformizados.add(pid)
                     futu.append(ex.submit(_uniformizar_no_processo, pilares[pid], lances,
                                           {k: por[k] for k, _r in lances}, {k: ops[k] for k, _r in lances}, metodo))
+            for pid, n in faltam.items():
+                if n == 0:
+                    enviar_uniformizacao(pid)
+            # G2: processo sem lance nem uniformização vira ajudante dos arranjos do lance que ainda roda
+            # (`ajuda_arranjos.ajudar`); a vaga volta assim que houver tarefa real na fila
+            ajudantes: dict = {}                  # vaga → futuro do ajudante
+            pendentes = set(fut)
+            pend_u: set = set()
+
+            def ajustar_ajudantes():
+                vagas = n_proc - len(pendentes) - len(pend_u)
+                canal[1][("vagas",)] = max(vagas, 0)
+                for v in range(max(vagas, 0)):
+                    if v not in ajudantes:
+                        ajudantes[v] = ex.submit(aj.ajudar, v)
+            while pendentes or pend_u:
+                pend_u.update(f for f in futu if not f.done())
+                ajustar_ajudantes()
+                prontos, _ = wait(pendentes | pend_u | set(ajudantes.values()), return_when=FIRST_COMPLETED)
+                for f in prontos:
+                    if f in pendentes:
+                        pendentes.discard(f)
+                        k = fut[f]
+                        saida[k] = f.result()
+                        avisar(len(saida))
+                        faltam[k[0]] -= 1
+                        if faltam[k[0]] == 0:
+                            enviar_uniformizacao(k[0])
+                            pend_u.update(f for f in futu if not f.done())
+                            canal[1][("vagas",)] = max(n_proc - len(pendentes) - len(pend_u), 0)
+                    elif f in pend_u:
+                        pend_u.discard(f)
+                    else:
+                        f.result()                # o ajudante só sai sem erro (os erros ficam com o dono)
+                        del ajudantes[next(v for v, a in ajudantes.items() if a is f)]
+            canal[1][("fim",)] = True
+            for a in ajudantes.values():
+                a.result()
             for f in futu:
                 saida.update(f.result())
             completo = True
@@ -370,6 +452,7 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
             else:       # cancelamento ou erro fora de ValueError: sobe sem esperar a fila nem os lances em curso (ES.6)
                 from estructo.processos_trabalho import encerrar_processos
                 encerrar_processos(ex)
+            gerente.shutdown()
         saida = {k: saida[k] for k in chaves}
     else:
         saida = {}

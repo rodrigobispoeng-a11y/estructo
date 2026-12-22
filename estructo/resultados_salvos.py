@@ -69,7 +69,7 @@ def gravar(caminho_projeto, projeto, por_edificio: dict, data: str = "") -> Path
         if not ms:
             continue
         dados["edificios"][ed.id] = {"nome": ed.nome, "data": data,
-                                     "assinaturas": pr.assinaturas(ed, projeto.criterios),
+                                     "assinaturas": pr.assinaturas_da_analise(ed, projeto.criterios),
                                      "memorias": [m.para_dict() for m in ms]}
         mudou = True
     if not mudou:
@@ -98,7 +98,7 @@ def memorias_validas(dados: dict, projeto, edificio) -> tuple[list, str | None]:
     reg = ((dados or {}).get("edificios") or {}).get(edificio.id)
     if not reg:
         return [], None
-    if reg.get("assinaturas") != pr.assinaturas(edificio, projeto.criterios):
+    if reg.get("assinaturas") != pr.assinaturas_da_analise(edificio, projeto.criterios):   # RR.12: sem os cabos
         quando = f" de {reg['data']}" if reg.get("data") else ""
         return [], (f"Resultados guardados com o projeto não usados: o modelo mudou depois do processamento{quando}; "
                     "processe de novo.")

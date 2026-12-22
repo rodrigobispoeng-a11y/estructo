@@ -207,9 +207,9 @@ def forcas_verticais(segment, empuxo=None):
 
     # item 8.51: contrafortes, peso médio por metro, no lugar do solo que ocupam (D-176)
     if (sec.get('contrafortes') or {}).get('enabled'):
-        # Estructo (P.6c8a): contrafortes não vieram do MuroCalc (o modelo não os tem)
-        raise ValueError('contrafortes: fora do motor do Estructo (o modelo de muro não os tem)')
-        cf = None
+        # o muro do modelo não tem contrafortes; a cortina usa este módulo (M1, 10/12/2026) e tem
+        from estructo.fundacoes.cortinas.motor import contrafortes as _CF
+        cf = _CF.forca_peso(segment)
         forcas.append(_forca('Contrafortes (concreto no lugar do solo)', 'concreto_contrafortes', cf['V'], cf['x'], cf['y'], USO_SEMPRE, 'Peso médio por metro: (γc − γ)·A·t/s (D-176)'))
 
     # largura da sobrecarga em projeção horizontal (D-28 item 4): da face do aterro do fuste na

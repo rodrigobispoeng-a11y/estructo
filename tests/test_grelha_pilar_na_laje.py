@@ -35,7 +35,8 @@ def test_g11_por_face_sem_a_regra_do_pilar_no_meio_da_laje():
     (D-186, .GRE do TQS): cada linha que atravessa o P5 tem um apoio por face; CT-D1-0 (D-186): o pilar de 0,20 passa
     de 1,5 × 0,12 = 0,18, então cada face tem a sua mola, sem elo (valores em test_mola_g11_s3c): 4 apoios, nenhum
     elo."""
-    proj, ed, cob, _l, p5 = _p5(("grelha_pilar_sem_viga_no_centroide", 0.0))
+    proj, ed, cob, _l, p5 = _p5(("grelha_pilar_sem_viga_no_centroide", 0.0),
+                                ("grelha_linha_atravessa_pilar_no_centroide", 0.0))    # D-1931 também desligada
     s = _gerar(proj, ed, cob)
     _sem_achado(s)
     do_p5 = [v for v in s.vinculos if v.origem[0].elemento_id == p5.id]
@@ -44,6 +45,7 @@ def test_g11_por_face_sem_a_regra_do_pilar_no_meio_da_laje():
     assert len([b for b in s.barras if b.tipo == "elo_rigido"]) == 0
 
 
+@pytest.mark.usefixtures("elo_rigido_antes_d2419")   # D-2419: oráculo com o elo de corpo rígido
 def test_g11_desligado_com_barras_rigidas_g14():
     """G11 = 0, G14 = 1 (padrão): as 4 barras da laje terminam num nó comum de cada face (sem vínculo); de cada face
     ao centroide (1,2; 1,2), um elo rígido de 0,10 m; um só apoio, no centroide, preso em Z e com os giros do pilar

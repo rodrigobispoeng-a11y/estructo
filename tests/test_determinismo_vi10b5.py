@@ -221,3 +221,74 @@ def test_processamento_global_igual_bit_a_bit_com_hashseed_diferente():
         saidas.append(p.stdout.split())
     assert saidas[0] == saidas[1]
     assert int(saidas[0][1]) > 10_000                     # o texto tem os resultados (não só os cabeçalhos)
+
+
+# --- A2 (revisão do código, 10/12/2026): ordem pelo nome, pela geometria e pelo conteúdo, nunca pelo id ---------------
+def _cargas_exatas(snap) -> dict:
+    """{(barra ou nó pela geometria, caso, tipo): lista ordenada das cargas sem ids}: o conteúdo exato de cada carga."""
+    geo = {n.id: (round(n.x, 6), round(n.y, 6), round(n.z, 6)) for n in snap.nos}
+    barra = {b.id: (tuple(sorted((geo[b.no_i], geo[b.no_j]))), b.tipo) for b in snap.barras}
+    saida = defaultdict(list)
+    for c in snap.cargas_concentradas:
+        saida[(barra[c.barra_id], c.caso, "concentrada")].append((c.posicao, c.forca, c.momento))
+    for c in snap.cargas:
+        saida[(barra[c.barra_id], c.caso, "distribuida")].append((c.trecho or (), c.q))
+    for c in snap.cargas_nodais:
+        saida[(geo[c.no], c.caso, "nodal")].append((c.forca, c.momento))
+    return {k: sorted(v) for k, v in saida.items()}
+
+
+def _embaralhar_ids(proj, ed, semente: int) -> None:
+    """Ids novos e sorteados para pilares, vigas, lajes e pavimentos (nada no edifício de teste aponta para eles)."""
+    import random
+    import uuid
+    rnd = random.Random(semente)
+    for x in [*ed.pilares, *(e for p in ed.pavimentos for e in (*p.vigas, *p.lajes, *p.cargas_pontuais))]:
+        x.id = str(uuid.UUID(int=rnd.getrandbits(128), version=4))
+
+
+@pytest.mark.usefixtures("area_de_carga_nos_eixos")
+@pytest.mark.parametrize("ids", ["inversos", 1, 2])
+def test_ids_trocados_dao_o_mesmo_resultado_bit_a_bit(ids):
+    """A2: com os ids na ordem contrária ou sorteados, as cargas de cada barra (conteúdo exato, sem tolerância) e as
+    reações da grelha e do pórtico são IGUAIS às dos ids na ordem dos nomes: nenhuma ordem de geração, de soma ou de
+    montagem do solver depende do id. Oráculo: a própria igualdade (o edifício é o mesmo)."""
+    saidas = []
+    for variante in ("nomes", ids):
+        proj, ed, ter = edificio("nomes" if variante == "nomes" or isinstance(variante, int) else variante)
+        if isinstance(variante, int):
+            _embaralhar_ids(proj, ed, variante)
+        g = cg.carregar_grelha(proj, ed, grelha.gerar(proj, ed, ter.id), ter.id)
+        p = transferencia.transferir_edificio(proj, ed, cg.carregar_portico(proj, ed, portico.gerar(proj, ed))).portico
+        saidas.append((_cargas_exatas(g), _cargas_exatas(p), _reacoes(g), _reacoes(p)))
+    for a, b in zip(*saidas, strict=True):
+        assert a
+        assert a == b
+
+
+def test_ordem_estavel_nao_usa_o_id():
+    from estructo.modelo.ids import ordem_estavel
+    a = el.Viga("V1", b=0.2, h=0.5, pontos=[(0.0, 0.0), (4.0, 0.0)])
+    b = el.Viga("V1", b=0.2, h=0.5, pontos=[(0.0, 1.0), (4.0, 1.0)])
+    a.id, b.id = "z", "a"
+    assert sorted([b, a], key=ordem_estavel) == [a, b]          # mesmo nome: a geometria decide, não o id
+    c = el.Viga("V0", b=0.2, h=0.5, pontos=[(0.0, 9.0), (4.0, 9.0)])
+    c.id = "zz"
+    assert sorted([a, b, c], key=ordem_estavel)[0] is c          # o nome vem primeiro
+
+
+def test_solver_nao_depende_da_ordem_dos_nos_nem_das_cargas_no_snapshot():
+    """A2: o mesmo snapshot com nós e cargas em outra ordem dá a mesma solução, bit a bit (o solver monta pela
+    geometria dos nós e soma as cargas da barra pelo conteúdo)."""
+    from dataclasses import replace
+
+    from estructo.analitico import contrato as ct
+    proj, ed, ter = edificio("nomes")
+    g = cg.carregar_grelha(proj, ed, grelha.gerar(proj, ed, ter.id), ter.id)
+    invertido = ct.com_hash(replace(g, nos=tuple(reversed(g.nos)), cargas=tuple(reversed(g.cargas)),
+                                    cargas_concentradas=tuple(reversed(g.cargas_concentradas))))
+    for caso in sorted(c.id for c in g.casos):
+        r1, r2 = ss.resolver_snapshot(g, caso), ss.resolver_snapshot(invertido, caso)
+        assert r1.deslocamentos == r2.deslocamentos
+        assert r1.reacoes == r2.reacoes
+        assert r1.esforcos == r2.esforcos

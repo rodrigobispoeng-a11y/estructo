@@ -129,8 +129,13 @@ def _opcoes_horizontais(hor: list[CasoCarga], com_desaprumo: bool,
 
 def gerar(casos: list[CasoCarga], coef: Coeficientes = Coeficientes(),
           finalidades=(ELU, CARACTERISTICA, FREQUENTE, QUASE_PERMANENTE),
-          com_peso_proprio: bool = True, pares_que_somam: bool = False) -> tuple[list[Combinacao], list[str]]:
-    """Todas as combinações dos casos, com as parcelas. Devolve (combinações, avisos)."""
+          com_peso_proprio: bool = True, pares_que_somam: bool = False,
+          variaveis_sempre: bool = False) -> tuple[list[Combinacao], list[str]]:
+    """Todas as combinações dos casos, com as parcelas. Devolve (combinações, avisos).
+
+    `variaveis_sempre` (VI.11c, D-2236, como o TQS): com uma ação variável principal, as outras entram sempre com ψ0
+    (o TQS não gera, por exemplo, PP + PERM + VENT sem a acidental); sem ação variável fica a só de permanentes. Com
+    False, também a combinação com as variáveis secundárias favoráveis fora (NBR 8681:2003, 5.1.3.1)."""
     if len({c.nome for c in casos}) != len(casos):
         raise ValueError("casos de carga com o mesmo nome")
     por_nome = {c.nome: c for c in casos}
@@ -166,7 +171,10 @@ def gerar(casos: list[CasoCarga], coef: Coeficientes = Coeficientes(),
                         else (1.0,)
                     gq = coef.gama_q if elu else 1.0
                     for gg in gamas:
-                        for com_outras in ((True, False) if q1 is not None or not ativas else (False,)):
+                        opcoes = (True, False) if q1 is not None or not ativas else (False,)
+                        if variaveis_sempre and q1 is not None:
+                            opcoes = (True,)
+                        for com_outras in opcoes:
                             # ação variável favorável não entra (NBR 8681, 5.1.3.1)
                             fat = [(c.nome, coef.gama_g if (elu and c.tipo == MISTO) else gg) for c in perm]
                             fat += fatores_da(q1, gq)

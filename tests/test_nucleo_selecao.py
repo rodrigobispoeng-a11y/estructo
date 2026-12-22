@@ -107,7 +107,7 @@ def test_brilhos():
     sel.SelecaoNucleo.brilho_cheio(item, _v([(0, 0), (1, 0), (1, 1)], True), 5.0, cor)
     assert item.pen().style() == Qt.PenStyle.NoPen and item.brush().color() == cor and item.zValue() == 5.0
     sel.SelecaoNucleo.brilho_pontilhado(item, _v([(0, 0), (1, 0)]), 6.0, cor)
-    assert item.pen().style() == Qt.PenStyle.DotLine and item.brush().style() == Qt.BrushStyle.NoBrush
+    assert item.pen().style() == Qt.PenStyle.CustomDashLine and item.brush().style() == Qt.BrushStyle.NoBrush
 
 
 def test_a_planta_usa_a_selecao_do_nucleo():

@@ -9,6 +9,7 @@ import math
 import shiboken6
 from PySide6.QtCore import QModelIndex
 from PySide6.QtCore import Qt
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QStandardItem
 from PySide6.QtWidgets import QInputDialog
 from estructo.modelo.comandos import ComandoRecusado
@@ -44,6 +45,43 @@ class DetalhesTipicosMixin:
                 pass                                      # pasta sem escrita: a janela abre a biblioteca vazia
         dt.definir_biblioteca_do_escritorio(caminho)      # P.6h3b: os detalhes típicos paramétricos do detalhamento
         return caminho
+
+    # JA.22 (20/12/2026): biblioteca a partir da qual a leitura em segundo plano na partida compensa (a pequena abre
+    # na hora) e espera depois da partida, para não disputar o disco e o processador com a abertura da janela
+    BIBLIOTECA_EM_SEGUNDO_PLANO_BYTES = 2_000_000
+    BIBLIOTECA_EM_SEGUNDO_PLANO_ATRASO_MS = 4000
+
+    def preparar_biblioteca_em_segundo_plano(self, atraso_ms: int | None = None) -> None:
+        """JA.22: a biblioteca de detalhes típicos do usuário lida num processo de trabalho depois da partida
+        (`dt.copia_preparada`), para a 1ª abertura de Blocos de detalhes não esperar a leitura (notebook: 3,2 a 7,9 s
+        com 22 MB). Chamada pelo `app.py`; a janela confere a chave com os bytes do arquivo ao abrir."""
+        atraso = self.BIBLIOTECA_EM_SEGUNDO_PLANO_ATRASO_MS if atraso_ms is None else atraso_ms
+        QTimer.singleShot(atraso, self, self._ler_biblioteca_em_segundo_plano)
+
+    def _ler_biblioteca_em_segundo_plano(self):
+        from concurrent.futures import ProcessPoolExecutor
+        from estructo import processos_trabalho as pt
+        from estructo.desenho import detalhes_tipicos as dt
+        try:
+            caminho = self.caminho_detalhes_tipicos()
+            if caminho.stat().st_size < self.BIBLIOTECA_EM_SEGUNDO_PLANO_BYTES:
+                return None
+            import multiprocessing
+            # «spawn» também fora do Windows: o fork de um processo com as linhas do Qt pode travar o filho
+            executor = ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn"),
+                                           initializer=pt.preparar_processo_de_trabalho)
+            futuro = executor.submit(dt.copia_preparada, str(caminho))
+        except (OSError, RuntimeError):     # sem arquivo, sem processo: a janela lê ao abrir, como antes
+            return None
+
+        def pronto(f):                      # na linha do executor: só guarda o par (troca de uma referência)
+            try:
+                dt.guardar_copia(f.result())
+            except Exception:               # noqa: BLE001 (biblioteca inválida: a janela mostra o erro ao abrir)
+                pass
+            executor.shutdown(wait=False)
+        futuro.add_done_callback(pronto)
+        return futuro
 
     def perguntar_detalhe_tipico(self, planta=None):
         """Abre a janela da biblioteca (gancho dos testes); devolve o detalhe escolhido para inserir, ou None."""
@@ -371,7 +409,7 @@ class DetalhesTipicosMixin:
             return False
         ok = self._executar_dominio(dif)
         if ok:
-            self._selecionar_do_3d(frozenset({ident}))
+            self._selecionar_depois_do_comando(frozenset({ident}))
         return ok
 
     def _multiplicar_texto(self, planta, ident: str, fator: float) -> bool:
@@ -387,7 +425,7 @@ class DetalhesTipicosMixin:
             return False
         ok = self._executar_dominio(dif)
         if ok:
-            self._selecionar_do_3d(frozenset({ident}))
+            self._selecionar_depois_do_comando(frozenset({ident}))
         return ok
 
     def copiar_selecao(self) -> bool:
@@ -496,9 +534,9 @@ class DetalhesTipicosMixin:
     def dicas_extras(self) -> dict[str, str]:
         """Dicas das formas e anotações da aba Desenho: as frases que a barra de estado já usava."""
         extras = {f"desenho.{k}": d for k, (_n, d) in FORMAS_DESENHO.items()}
-        ids = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
+        ids = {"nivel_laje": "lajes.nivel", "tipo_vazio": "lajes.tipo_vazio", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
                "carga_pontual": "modelagem.carga_pontual", "cobertura": "cargas.plano_cobertura",
-               "impacto_pilar": "cargas.impacto", "parede_laje": "cargas.parede_laje",
+               "impacto_pilar": "cargas.impacto", "empuxo": "cargas.empuxo", "parede_laje": "cargas.parede_laje",
                "carga_viga": "cargas.linear_viga", "carga_regiao": "cargas.area_regiao",
                "adicional_laje": "cargas.adicional_laje", "reservatorio": "cargas.reservatorio",
                  "ajustar_face": "vigas.ajustar_face", "viga_viga": "vigas.viga_viga", **vol_ui.COMANDOS}
@@ -580,6 +618,9 @@ class DetalhesTipicosMixin:
             return
         if type(obj).__name__ == "CargaCobertura":
             self.editar_cobertura(ident)                 # D-464
+            return
+        if type(obj).__name__ == "CargaEmpuxo":
+            self.editar_empuxo(ident)                    # EMP.3 (D-2274)
             return
         if type(obj).__name__ == "ImpactoPilar":
             self.editar_impacto(ident)                   # D-465
@@ -681,7 +722,7 @@ class DetalhesTipicosMixin:
         if self._executar_dominio(dif):
             self.statusBar().showMessage(f"Propriedades de {self._propriedades_copiadas[2]} aplicadas em "
                                          f"{len(dif.alterados)} elemento(s)", 5000)
-            self._selecionar_do_3d(self._selecao_3d)         # o inspector relê os valores
+            self._selecionar_depois_do_comando(self._selecao_3d)   # o inspector relê os valores
             return True
         return False
 
@@ -766,7 +807,7 @@ class DetalhesTipicosMixin:
             return False
         if not self._executar_dominio(diferenca):
             return False
-        self._selecionar_do_3d(frozenset())
+        self._selecionar_depois_do_comando_em_duas_etapas(frozenset())   # IU.F145
         ajustados = f", {len(diferenca.alterados)} dependente(s) ajustado(s)" if diferenca.alterados else ""
         self.statusBar().showMessage(f"{len(diferenca.apagados)} elemento(s) apagado(s){ajustados}; Ctrl+Z desfaz",
                                      5000)
@@ -904,7 +945,8 @@ class DetalhesTipicosMixin:
             self._configurar_referencias(objetos, alteracoes)
             return
         if all(hasattr(o, "comando") for o in objetos):          # P.14b: cubetas, uma diferença para todas
-            e = next((x for x in self.projeto.edificios if any(objetos[0].laje in p.lajes for p in x.pavimentos)), None)
+            e = getattr(objetos[0], "edificio", None) or next(          # o trecho de viga traz o edifício
+                (x for x in self.projeto.edificios if any(objetos[0].laje in p.lajes for p in x.pavimentos)), None)
             try:
                 dif = objetos[0].comando(e, objetos, alteracoes) if e is not None else None
             except (ValueError, ComandoRecusado) as recusa:
@@ -996,9 +1038,60 @@ class DetalhesTipicosMixin:
     def _apos_alteracao(self, _indice: int = 0) -> None:
         if not shiboken6.isValid(self.modelo_arvore):
             return  # janela sendo destruída
+        if self._adiar_para_depois_do_quadro():
+            return
+        self._apos_alteracao_agora()
+
+    def _adiar_para_depois_do_quadro(self) -> bool:
+        """IU.F108 (15/12/2026, comandos ≤ 50 ms): com a planta em duas etapas (IU.F105: o elemento no quadro do
+        clique, o resto logo depois), a árvore, o título, o painel de propriedades e as tabelas também esperam o quadro
+        chegar à tela, e se refazem logo depois dele (na mesma ordem de sempre entre si; sem quadro, janela escondida,
+        em 200 ms, como a 2ª etapa).
+        Apagar uma viga no LAZER da OBRA-7 passava ~15 ms nelas antes do quadro. Vários comandos no mesmo quadro: uma
+        atualização só, com o estado do último. True se ficou para depois."""
+        planta = self._planta_de_trabalho() if hasattr(self, "_planta_de_trabalho") else None
+        canvas = getattr(planta, "canvas", None) if planta is not None else None
+        if not getattr(planta, "_etapa2_pendente", False) or not hasattr(canvas, "depois_de_pintar"):
+            return False
+        if not getattr(self, "_apos_alteracao_pendente", False):
+            self._apos_alteracao_pendente = True
+            QTimer.singleShot(200, self._apos_alteracao_adiada)
+        self._selecao_do_comando = getattr(self, "_selecao_3d", None)
+        canvas.depois_de_pintar(self._apos_alteracao_adiada)
+        return True
+
+    def _selecionar_depois_do_comando(self, ids) -> None:
+        """IU.F112 (15/12/2026, comandos ≤ 50 ms): a seleção que o comando refaz com os mesmos elementos (grip, escala
+        do texto, copiar propriedades: o inspector relê os valores) espera o quadro do clique junto com a árvore e o
+        painel (IU.F108), e entra logo depois dele, no lugar da releitura da árvore. Grip de viga no LAZER da OBRA-7:
+        ~14 ms antes do quadro (árvore percorrida, painel, seleção nas plantas). Outra seleção: na hora, como antes."""
+        ids = frozenset(ids)
+        if getattr(self, "_apos_alteracao_pendente", False) and getattr(self, "_selecao_3d", None) == ids:
+            self._selecionar_adiado = ids
+            return
+        self._selecionar_do_3d(ids)
+
+    def _apos_alteracao_adiada(self) -> None:
+        if not getattr(self, "_apos_alteracao_pendente", False):
+            return
+        self._apos_alteracao_pendente = False
+        adiado, self._selecionar_adiado = getattr(self, "_selecionar_adiado", None), None
+        if shiboken6.isValid(self) and shiboken6.isValid(self.modelo_arvore):
+            # a seleção trocada depois do comando (clique, realce da IA) já mostrou o painel dela: não volta à da árvore
+            mesma = getattr(self, "_selecao_3d", None) == getattr(self, "_selecao_do_comando", None)
+            if adiado is not None and mesma and adiado == getattr(self, "_selecao_3d", None):
+                self._apos_alteracao_agora(selecionar=False)
+                self._selecionar_do_3d(adiado)      # IU.F112: a seleção do comando, que relê a árvore e o painel
+            else:
+                self._apos_alteracao_agora(selecionar=mesma)
+
+    def _apos_alteracao_agora(self, selecionar: bool = True) -> None:
+        self._apos_alteracao_pendente = False
+        self._selecionar_adiado = None
         if getattr(self, "central_edificio_id", None) is not None:   # P.13c: o modelo mudou depois da Central
             self.central_avisos.marcar_desatualizada(True)
         self.atualizar_estado_do_projeto()
         self._atualizar_modelos_nos_editores()     # D.2M: desfazer/refazer dos parâmetros de visualização
         self._atualizar_tabelas()
-        self._ao_selecionar()
+        if selecionar:
+            self._ao_selecionar()

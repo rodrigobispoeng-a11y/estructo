@@ -22,12 +22,16 @@ decisão do Eng. Rodrigo de 13/11/2026: o ELS das vigas é verificado na grelha 
 """
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field, replace
 from collections.abc import Mapping
+
+import numpy as np
 
 from estructo import criterios as cr
 from estructo.analitico import combinacoes as cm
 from estructo.analitico import contrato as ct
+from estructo.analitico.solver import nucleo as nu
 from estructo.analitico.solver import snapshot as ss
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.normas import materiais_6118 as m6118
@@ -87,7 +91,7 @@ def _secao_fx(s: ct.SecaoAnalitica) -> tuple[fx.Secao, float] | None:
 
 def fator_branson(sec_cm: fx.Secao, escala: float, my: float, z_para_cima: bool, fck: float, norma: str,
                   ecs_kn_m2: float, armadura: ArmaduraBarra | None, taxa: float, dist: float,
-                  cache: dict | None = None) -> tuple[float, str]:
+                  cache: dict | None = None, cache_mr: dict | None = None) -> tuple[float, str]:
     """EIeq/EIc da barra (17.3.2.1.1) para o momento My (kN·m, eixos locais) e o aviso, se houver. A seção é a do
     intereixo na nervura: o momento e a armadura da barra (largura tributária) são divididos por `escala`.
 
@@ -96,7 +100,16 @@ def fator_branson(sec_cm: fx.Secao, escala: float, my: float, z_para_cima: bool,
     de cada (seção, sentido, αe, armaduras) sai uma vez só; o valor é o mesmo, bit a bit."""
     ma = abs(my) / escala * 100.0                                   # kN·cm
     positivo = (my < 0.0) == z_para_cima                             # traciona embaixo
-    mr = els.momento_fissuracao(sec_cm, positivo, m6118.resistencia_tracao_media(fck, norma))
+    if cache_mr is None:
+        mr = els.momento_fissuracao(sec_cm, positivo, m6118.resistencia_tracao_media(fck, norma))
+    else:
+        # RR.35: Mr também só depende da seção, do sentido e do concreto: uma vez por (seção, sentido, fck, norma),
+        # com `cache_mr` vivendo enquanto as seções vivem (como o `cache`)
+        chave_mr = (id(sec_cm), positivo, fck, norma)
+        mr = cache_mr.get(chave_mr)
+        if mr is None:
+            mr = cache_mr[chave_mr] = els.momento_fissuracao(sec_cm, positivo,
+                                                             m6118.resistencia_tracao_media(fck, norma))
     if ma <= mr:
         return 1.0, ""
     ecs = ecs_kn_m2 / 1.0e4                                          # kN/m² → kN/cm²
@@ -151,17 +164,61 @@ def _caso_da_combinacao(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, hash
     return ct.com_hash(s) if hash_ else replace(s, hash="")
 
 
+_N_CAMPOS: dict = {}
+
+
+def _copia_simples(cls) -> bool:
+    """A classe sem cópia, estado ou slots próprios: `copy.copy` é o objeto novo com o mesmo __dict__."""
+    return not any(hasattr(cls, a) for a in ("__copy__", "__setstate__", "__slots__")) \
+        and cls.__reduce_ex__ is object.__reduce_ex__ and cls.__reduce__ is object.__reduce__
+
+
+def _barra_com_fator(b, base: dict, conjunto: str, fator: float):
+    mods = tuple((k, (v[0], base[b.id] * fator, v[2], v[3]) if k == conjunto else v) for k, v in b.modificadores)
+    # RR.35: a cópia rasa com os modificadores trocados é o `replace` (a barra não tem __post_init__), sem o custo de
+    # montar o dataclass campo a campo a cada iteração
+    n = _N_CAMPOS.get(type(b))
+    if n is None:
+        n = _N_CAMPOS[type(b)] = len(dataclasses.fields(b)) if _copia_simples(type(b)) else -1
+    if len(b.__dict__) != n:                                # algo guardado na barra além dos campos: o `replace`
+        return replace(b, modificadores=mods)
+    # RR.38: a cópia rasa como a de `copy.copy` (objeto novo da classe com o mesmo __dict__), sem o __reduce_ex__
+    nova = object.__new__(type(b))
+    nova.__dict__.update(b.__dict__)
+    object.__setattr__(nova, "modificadores", mods)
+    return nova
+
+
 def _com_fatores(snap, base: dict, conjunto: str, fatores: dict[str, float], hash_: bool = True) -> ct.AnalysisSnapshot:
-    barras = []
-    for b in snap.barras:
-        if b.id in fatores:
-            mods = tuple((k, (v[0], base[b.id] * fatores[b.id], v[2], v[3]) if k == conjunto else v)
-                         for k, v in b.modificadores)
-            b = replace(b, modificadores=mods)
-        barras.append(b)
+    barras = [_barra_com_fator(b, base, conjunto, fatores[b.id]) if b.id in fatores else b for b in snap.barras]
     # a iteração não precisa do hash (o texto canônico da grelha inteira custava ~1/4 do tempo da flecha, desempenho
     # do processamento global, 22/11/2026): só o snapshot final, que volta no resultado, leva o hash
     return ct.com_hash(replace(snap, barras=tuple(barras))) if hash_ else replace(snap, barras=tuple(barras), hash="")
+
+
+def _termos_my(x: float, unif, pont, lado: str) -> tuple:
+    """FL.1: as parcelas das cargas no My do ponto x de `cm._no_ponto` [(d, f_z, m_y)], na mesma ordem e com as mesmas
+    contas (a carga uniforme como a resultante no meio do trecho carregado até x; a concentrada antes de x, ou em x pela
+    direita). Não mudam entre as iterações da grelha não linear (só os esforços da ponta mudam)."""
+    termos = []
+    for a, b, q in unif:
+        fim = min(b, x)
+        if fim > a:
+            comp = fim - a
+            termos.append((a + comp / 2 - x, q[2] * comp, 0.0))
+    for p, f, m in pont:
+        if p < x - cm.TOL_X or (lado == "dir" and p <= x + cm.TOL_X):
+            termos.append((p - x, f[2], m[1]))
+    return tuple(termos)
+
+
+def _my_no_ponto(my_i: float, fz_i: float, x: float, termos) -> float:
+    """FL.1: `cm._no_ponto(F, M, x, …)[4]` (o My no ponto x) com as parcelas de `_termos_my`: as mesmas operações na
+    mesma ordem, o mesmo número bit a bit, sem as outras cinco componentes."""
+    my = my_i + x * fz_i
+    for d, fz, m in termos:
+        my = my - d * fz + m
+    return -my
 
 
 class _Calculo:
@@ -176,31 +233,100 @@ class _Calculo:
         self.sem_tracao: set[str] = set()
         self.ma: dict[str, float] = {}           # barra → My (kN·m) que deu o fator, da última chamada
         self.estadio2: dict = {}                 # L.6m: inércia III por seção e armadura (`fator_branson`)
+        self.fissuracao: dict = {}               # RR.35: Mr por seção e sentido (`fator_branson`)
+        self._ids: list[str] = []                # RR.37: as barras fissuráveis, na ordem do snapshot
+        self._fixo: dict | None = None           # RR.37: o que não muda entre as iterações (`_preparar_vetores`)
 
     def novos(self, sk, res) -> dict[str, float]:
-        novos = {}
+        """RR.37 (16/12/2026, flechas do processamento global): as contas de antes (`_my_no_ponto` nos três pontos, o
+        maior em módulo, `fator_branson`) em vetores sobre as barras, nas mesmas operações e na mesma ordem (os
+        mesmos números, bit a bit): o My dos pontos com as parcelas somadas uma a uma, o Mr de cada barra lido uma vez
+        e `fator_branson` chamada só nas barras fissuradas (Ma > Mr); as outras ficam com 1,0, como antes."""
+        if self._fixo is None:
+            self._preparar_vetores(sk, res)
+        ids, fixo = self._ids, self._fixo
+        if hasattr(res, "ponta_i"):
+            fz_i, my_i = res.ponta_i(ids)
+        else:
+            f = res.esforcos
+            fz_i = np.array([f[b][2] for b in ids], dtype=float)
+            my_i = np.array([f[b][4] for b in ids], dtype=float)
+        # `_my_no_ponto`: my = my_i + x·fz_i; depois, parcela a parcela, my = my − d·fz + m; o ponto dá −my
+        my = my_i[fixo["barra"]] + fixo["x"] * fz_i[fixo["barra"]]
+        for linhas, d, fz, m in fixo["parcelas"]:
+            my[linhas] = my[linhas] - d * fz + m
+        my = -my
+        m0, m1, m2 = my[0::3], my[1::3], my[2::3]
+        ma = m0.copy()                                   # `max(mys, key=abs)`: o primeiro de maior módulo
+        troca = np.abs(m1) > np.abs(ma)
+        ma[troca] = m1[troca]
+        troca = np.abs(m2) > np.abs(ma)
+        ma[troca] = m2[troca]
+        self.ma.update(zip(ids, ma.tolist()))
+        # `fator_branson`: Ma em kN·cm, positivo = traciona embaixo; Ma ≤ Mr dá 1,0 sem aviso
+        ma_cm = np.abs(ma) / fixo["escala"] * 100.0
+        positivo = (ma < 0.0) == fixo["z_cima"]
+        mr = np.where(positivo, fixo["mr_pos"], fixo["mr_neg"])
+        fissuradas = np.flatnonzero(~(ma_cm <= mr)).tolist()
+        fatores = [1.0] * len(ids)
         self.sem_tracao.clear()                                      # o aviso vale para a iteração final
+        args = fixo["args"]
+        for i in fissuradas:
+            sec_cm, escala, z_cima, fck, ecs, arm, taxa = args[i]
+            fatores[i], aviso = fator_branson(sec_cm, escala, ma[i], z_cima, fck, self.norma, ecs, arm, taxa, self.dist,
+                                              self.estadio2, self.fissuracao)
+            if aviso:
+                self.sem_tracao.add(ids[i])
+        return dict(zip(ids, fatores))
+
+    def _preparar_vetores(self, sk, res) -> None:
+        """O que não muda entre as iterações da etapa: as barras, a seção, o sentido do z, o concreto, o Mr nos dois
+        sentidos (o mesmo de `fator_branson`, pelo mesmo `fissuracao`) e as parcelas de `_termos_my` dos três pontos."""
+        ids, args, mr_pos, mr_neg, barra_ponto, xs = [], [], [], [], [], []
+        parcelas: list[list] = []
         for b in sk.barras:
             if b.id not in self.alvo:
                 continue
             sec_cm, escala = self.alvo[b.id]
             if b.id not in self.cargas_da_barra:
                 L = cm._comprimento(sk, b)
-                self.cargas_da_barra[b.id] = (L, *cm._cargas_locais(sk, b.id, res.caso, res.eixos[b.id], L))
-            L, unif, pont = self.cargas_da_barra[b.id]
-            f = res.esforcos[b.id]
-            mys = [cm._no_ponto(f[0:3], f[3:6], x, unif, pont, lado)[4]
-                   for x, lado in ((0.0, "esq"), (L / 2, "esq"), (L, "dir"))]
+                unif, pont = cm._cargas_locais(sk, b.id, res.caso, res.eixos[b.id], L)
+                self.cargas_da_barra[b.id] = tuple((x, _termos_my(x, unif, pont, lado))
+                                                   for x, lado in ((0.0, "esq"), (L / 2, "esq"), (L, "dir")))
             mat = self.materiais[b.material_id]
-            laje = b.tipo == "grelha_laje"
-            ma = max(mys, key=abs)
-            self.ma[b.id] = float(ma)
-            novos[b.id], aviso = fator_branson(sec_cm, escala, ma, res.eixos[b.id][2][2] > 0.0, mat.fck, self.norma,
-                                               res.modulos[b.material_id][0], self.armaduras.get(b.id),
-                                               self.taxa_laje if laje else self.taxa, self.dist, self.estadio2)
-            if aviso:
-                self.sem_tracao.add(b.id)
-        return novos
+            z_cima = res.eixos[b.id][2][2] > 0.0
+            fct = None
+            mrs = []
+            for positivo in (True, False):
+                chave_mr = (id(sec_cm), positivo, mat.fck, self.norma)
+                v = self.fissuracao.get(chave_mr)
+                if v is None:
+                    if fct is None:
+                        fct = m6118.resistencia_tracao_media(mat.fck, self.norma)
+                    v = self.fissuracao[chave_mr] = els.momento_fissuracao(sec_cm, positivo, fct)
+                mrs.append(v)
+            i = len(ids)
+            ids.append(b.id)
+            mr_pos.append(mrs[0])
+            mr_neg.append(mrs[1])
+            args.append((sec_cm, escala, z_cima, mat.fck, res.modulos[b.material_id][0], self.armaduras.get(b.id),
+                         self.taxa_laje if b.tipo == "grelha_laje" else self.taxa))
+            for x, termos in self.cargas_da_barra[b.id]:
+                linha = len(xs)
+                barra_ponto.append(i)
+                xs.append(x)
+                for j, termo in enumerate(termos):
+                    if j == len(parcelas):
+                        parcelas.append([])
+                    parcelas[j].append((linha,) + termo)
+        self._ids = ids
+        self._fixo = {
+            "barra": np.array(barra_ponto, dtype=np.intp), "x": np.array(xs, dtype=float),
+            "parcelas": [(np.array([p[0] for p in ps], dtype=np.intp), np.array([p[1] for p in ps], dtype=float),
+                          np.array([p[2] for p in ps], dtype=float), np.array([p[3] for p in ps], dtype=float))
+                         for ps in parcelas],
+            "escala": np.array([a[1] for a in args], dtype=float), "z_cima": np.array([a[2] for a in args]),
+            "mr_pos": np.array(mr_pos, dtype=float), "mr_neg": np.array(mr_neg, dtype=float), "args": args}
 
     def avisos_finais(self) -> list[str]:
         if not self.sem_tracao:
@@ -219,7 +345,8 @@ class _Preparo:
     avisos: list
 
 
-def _preparar(snap, c, projeto, edificio, armaduras) -> _Preparo:
+def _preparar(snap, c, projeto, edificio, armaduras, hash_: bool = True) -> _Preparo:
+    """`hash_` (RR.38): False quando ninguém lê o hash de `s0` (o caminho incremental faz o do snapshot final)."""
     armaduras = armaduras or {}
 
     def crit(chave):
@@ -228,7 +355,7 @@ def _preparar(snap, c, projeto, edificio, armaduras) -> _Preparo:
         raise ValueError(f"{c.nome}: a rigidez de Branson é de serviço; use uma combinação de ELS")
     taxa, dist = crit("grelha_nl_taxa_minima"), crit("grelha_nl_distancia_armadura")
     taxa_laje = crit("grelha_nl_taxa_minima_lajes")
-    s0 = _caso_da_combinacao(snap, c)
+    s0 = _caso_da_combinacao(snap, c, hash_=hash_)
     conjunto = s0.casos[0].conjunto_id
     secoes = {s.id: s for s in s0.secoes}
     materiais = {m.id: m for m in s0.materiais}
@@ -365,30 +492,54 @@ def resolver_incremental(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, pro
     dividido por (1 + φ); o que fica fora do dicionário fica com o E do curto prazo."""
     if etapas < 1:
         raise ValueError("o carregamento incremental precisa de ao menos uma etapa")
+    caminho = [(k / etapas, replace(c, parcelas=tuple((caso, f * k / etapas) for caso, f in c.parcelas)))
+               for k in range(1, etapas + 1)]
+    return _resolver_caminho(snap, c, projeto, edificio, armaduras, caminho, relaxacao, fluencia)[0]
+
+
+def _resolver_caminho(snap, c, projeto, edificio, armaduras, caminho: list, relaxacao: float,
+                      fluencia: float | Mapping[str, float] = 0.0, marcas: frozenset = frozenset()):
+    """O corpo do incremental: o carregamento segue `caminho` [(fração, combinação da etapa)], a última igual a `c`.
+    Devolve (o resultado final, {índice da etapa marcada: ResultadoNaoLinear dessa etapa}). AT.2 (D-2241): as etapas
+    marcadas são o fim de cada parcela de carga (peso próprio, demais permanentes), para a flecha diferida do TQS."""
     if not 0.0 < relaxacao <= 1.0:
         raise ValueError("a relaxação deve ficar entre 0 e 1")
     snap = com_fluencia(snap, fluencia)
-    pr = _preparar(snap, c, projeto, edificio, armaduras or {})
+    # RR.38: o hash do caso não entra em conta nenhuma (o texto canônico não leva o hash; o snapshot final faz o dele)
+    pr = _preparar(snap, c, projeto, edificio, armaduras or {}, hash_=False)
     conjunto, alvo, base, avisos = pr.conjunto, pr.alvo, pr.base, pr.avisos
     fatores = {bid: 1.0 for bid in alvo}
     teto = dict(fatores)
-    historia, total, calc = [], 0, None
-    for k in range(1, etapas + 1):
-        lam = k / etapas
-        ck = replace(c, parcelas=tuple((caso, f * lam) for caso, f in c.parcelas))
+    historia, total, calc, marcados = [], 0, None, {}
+    etapas = len(caminho)
+    guardadas = (nu.MontagemGuardada(), nu.MontagemGuardada())     # RR.34: a mesma estrutura em todas as etapas
+    for k, (lam, ck) in enumerate(caminho, start=1):
         # L.6m: o caso de cada etapa não precisa do hash (só o snapshot final, que volta no resultado, o leva), e a
         # inércia III das barras é a mesma em todas as etapas
         s0 = pr.s0 if k == etapas else _caso_da_combinacao(snap, ck, hash_=False)
-        e2 = calc.estadio2 if calc is not None else {}
+        e2, mr = (calc.estadio2, calc.fissuracao) if calc is not None else ({}, {})
         calc = _Calculo(s0, *pr.calc_args)
-        calc.estadio2 = e2
+        calc.estadio2, calc.fissuracao = e2, mr
         omega, r_ant = relaxacao, None
+        # FL.1: o problema da etapa montado uma vez; a cada iteração só as barras com o fator mudado se refazem (o
+        # resultado é o do `resolver_snapshot` do snapshot com os fatores, bit a bit). `novos` só lê das barras o id,
+        # o material, o tipo e as cargas, iguais em `s0`
+        rc = ss.ResolucaoComTrocas(s0, c.nome, guardadas=guardadas)
+        trocadas, usados = {}, {}
         for it in range(1, MAX_ITERACOES + 1):
-            sk = _com_fatores(s0, base, conjunto, fatores, hash_=False)
-            res = ss.resolver_snapshot(sk, c.nome)
-            novos = {b: min(v, teto[b]) for b, v in calc.novos(sk, res).items()}
+            por_id = None
+            for bid, f in fatores.items():
+                if usados.get(bid) != f:
+                    if por_id is None:
+                        por_id = {b.id: b for b in s0.barras}
+                    trocadas[bid] = _barra_com_fator(por_id[bid], base, conjunto, f)
+                    usados[bid] = f
+            # RR.33: a iteração só lê os esforços das barras; o resultado inteiro sai só na que fecha a etapa
+            res = rc.resolver(trocadas, parcial=True)
+            novos = {b: min(v, teto[b]) for b, v in calc.novos(s0, res).items()}
             r = {b: novos[b] - fatores[b] for b in novos}
             if max((abs(v) for v in r.values()), default=0.0) < TOL_FATOR:
+                res = res.completo()
                 break
             if r_ant is not None:                                    # Aitken (Irons e Tuck), ver a docstring
                 dr = {b: r[b] - r_ant[b] for b in r}
@@ -404,12 +555,82 @@ def resolver_incremental(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, pro
         teto = dict(fatores)
         no, w = max(((n, -d[2]) for n, d in res.deslocamentos.items()), key=lambda t: t[1], default=("", 0.0))
         historia.append(EtapaCarga(lam, it, float(w), no, {n: float(-d[2]) for n, d in res.deslocamentos.items()}))
+        if k in marcas and k != etapas:
+            # a etapa com a rigidez do fim dela (a parada não mexe nos fatores): snapshot e resultado coerentes
+            sk = _com_fatores(s0, base, conjunto, fatores, hash_=False)
+            marcados[k] = ResultadoNaoLinear(ck, sk, res, dict(fatores), total, tuple(avisos), tuple(historia))
     sk = _com_fatores(pr.s0, base, conjunto, fatores)
     avisos += calc.avisos_finais()
     # L.6m: a última etapa (λ = 1, o mesmo caso `pr.s0`) parou com `res` resolvido com estes mesmos fatores (a parada não
     # mexe neles): o resultado final é esse, só com o hash do snapshot final (o solver não usa o hash nas contas)
-    return ResultadoNaoLinear(c, sk, replace(res, hash_snapshot=sk.hash), fatores, total, tuple(avisos),
-                              tuple(historia))
+    final = ResultadoNaoLinear(c, sk, replace(res, hash_snapshot=sk.hash), fatores, total, tuple(avisos),
+                               tuple(historia))
+    if etapas in marcas:
+        marcados[etapas] = final
+    return final, marcados
+
+
+def grupos_da_flecha(c: cm.CombinacaoAnalise, tipos: Mapping[str, str]) -> tuple[tuple[str, ...], ...]:
+    """AT.2 (D-2241): as parcelas de carga da grelha não linear do TQS (GRELHANL, «Parcelas de cargas»): a permanente
+    imediata (o peso próprio, caso «PP», e as forças de alívio da protensão, que agem na desforma), as demais
+    permanentes e as variáveis (o resto). Grupo vazio sai da lista."""
+    from estructo.lajes import hiperestatico as hp
+    imediata = tuple(k for k, _f in c.parcelas if k == "PP" or k == hp.CASO_ALIVIO)
+    permanentes = tuple(k for k, _f in c.parcelas if k not in imediata and tipos.get(k) in (cb.PERMANENTE, cb.MISTO))
+    resto = tuple(k for k, _f in c.parcelas if k not in imediata and k not in permanentes)
+    return imediata, permanentes, resto
+
+
+def resolver_por_parcelas(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edificio,
+                          armaduras: dict[str, ArmaduraBarra] | None, grupos, etapas: int = ETAPAS_PADRAO,
+                          relaxacao: float = RELAXACAO_PADRAO) -> tuple[ResultadoNaoLinear | None, ...]:
+    """AT.2 (D-2241): a grelha não linear com as parcelas aplicadas EM ORDEM, como a do TQS (GRELHANL: peso próprio,
+    depois as demais permanentes, depois as variáveis; docs.tqs.com.br, «Grelha Não-linear»): cada grupo de `grupos`
+    (casos de `c`) entra inteiro, em max(1, round(etapas/n)) etapas iguais, sobre os anteriores; a fissura acumula
+    (a mesma regra do incremental). Devolve, para cada grupo, o resultado ACUMULADO no fim dele (None no grupo vazio);
+    o último é a combinação `c` inteira."""
+    fatores = dict(c.parcelas)
+    cheios = [g for g in grupos if g]
+    if not cheios:
+        raise ValueError(f"{c.nome}: sem parcelas de carga")
+    n = max(1, round(etapas / len(cheios)))
+    caminho, aplicado, marcas = [], {}, []
+    for g in cheios:
+        for k in range(1, n + 1):
+            for caso in g:
+                aplicado[caso] = fatores[caso] * k / n
+            lam = len(caminho) + 1
+            caminho.append((lam, replace(c, parcelas=tuple((caso, aplicado.get(caso, 0.0)) for caso, _f in c.parcelas))))
+        marcas.append(len(caminho))
+    total = len(caminho)
+    caminho = [(k / total, ck) for k, (_l, ck) in enumerate(caminho, start=1)]
+    _final, marcados = _resolver_caminho(snap, c, projeto, edificio, armaduras, caminho, relaxacao,
+                                         marcas=frozenset(marcas))
+    saida, i = [], 0
+    for g in grupos:
+        if g:
+            saida.append(marcados[marcas[i]])
+            i += 1
+        else:
+            saida.append(None)
+    return tuple(saida)
+
+
+def combinar_resultados(pares) -> ss.ResultadoSnapshot:
+    """Σ coef·resultado campo a campo (deslocamentos, reações, esforços e GL locais) de resultados da mesma grelha
+    [(coef, ResultadoSnapshot)]; o primeiro dá o resto (eixos, módulos, caso). AT.2: o longo prazo do TQS."""
+    (c0, r0), *resto = pares
+
+    def soma(campo):
+        saida = {k: tuple(c0 * x for x in v) for k, v in getattr(r0, campo).items()}
+        for c, r in resto:
+            outro = getattr(r, campo)
+            for k, v in saida.items():
+                if k in outro:
+                    saida[k] = tuple(x + c * y for x, y in zip(v, outro[k]))
+        return saida
+    return replace(r0, deslocamentos=soma("deslocamentos"), reacoes=soma("reacoes"), esforcos=soma("esforcos"),
+                   locais=soma("locais"))
 
 
 INCREMENTAL, SECANTE = "Incremental com relaxação", "Secante (D-404)"
@@ -426,4 +647,4 @@ def resolver_pelo_criterio(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, p
     return resolver_incremental(snap, c, projeto, edificio, armaduras, etapas=int(round(float(crit("grelha_nl_etapas")))))
 
 
-__all__ = ["ArmaduraBarra", "resolver_pelo_criterio", "INCREMENTAL", "SECANTE", "ResultadoNaoLinear", "EtapaCarga", "resolver", "resolver_incremental", "fator_branson", "TOL_FATOR", "MAX_ITERACOES"]
+__all__ = ["grupos_da_flecha", "resolver_por_parcelas", "combinar_resultados", "ArmaduraBarra", "resolver_pelo_criterio", "INCREMENTAL", "SECANTE", "ResultadoNaoLinear", "EtapaCarga", "resolver", "resolver_incremental", "fator_branson", "TOL_FATOR", "MAX_ITERACOES"]

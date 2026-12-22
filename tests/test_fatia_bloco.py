@@ -27,6 +27,9 @@ import pytest
 
 from test_fatia_pilar_2 import caso
 
+# D-2238: oráculos com a carga da viga inteira no trecho deformável (padrão anterior)
+pytestmark = pytest.mark.usefixtures("lajes_materiais_classe_antes_d2430", "fundacoes_materiais_classe_antes_d2430", "carga_viga_no_rigido_antes_d2238")
+
 H_BLOCO, D_EST, EMB, ADM = 0.60, 0.40, 0.05, 400.0
 LX, LY = 1.90, 0.70
 E = 3 * D_EST                                               # 1,20 m entre eixos
@@ -41,7 +44,8 @@ A_10 = math.pi * 1.0 ** 2 / 4
 def _caso():
     from estructo.fundacoes.blocos import arranjos as ar
     from estructo.modelo import blocos as mb
-    proj, ed = caso((("blocos_gama_n", 1.0),))   # oráculos à mão sem o γn da D-704
+    # oráculos à mão sem o γn da D-704 e com o tirante da treliça (D-2365: o MBT do TQS é o padrão)
+    proj, ed = caso((("blocos_gama_n", 1.0), ("blocos_tirante_principal", "treliça do Estructo")))
     fund = ed.pavimentos[0]
     fund.sapatas.clear()
     for i, p in enumerate(ed.pilares, start=1):

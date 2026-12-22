@@ -248,8 +248,9 @@ def apagar(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> DiferencaDocumento:
 # --- as tarjas «IGUALADO» e «IMPOSSÍVEL DIMENSIONAR» (pedido do Eng. Rodrigo, 07/12/2026) ---------------------------
 # «no editor de armaduras, permita selecionar e apagar a tarja»: a faixa e o texto dela saem juntos.
 def niveis_de_tarja() -> tuple[int, ...]:
-    from estructo.desenho.tarja_igualado import N_TARJA, N_TARJA_IMPOSSIVEL, N_TARJA_NAO_DETALHADA
-    return (N_TARJA, N_TARJA_IMPOSSIVEL, N_TARJA_NAO_DETALHADA)
+    from estructo.desenho.tarja_igualado import (N_TARJA, N_TARJA_IMPOSSIVEL, N_TARJA_NAO_DETALHADA,
+                                                 N_TARJA_SEM_CABOS)
+    return (N_TARJA, N_TARJA_IMPOSSIVEL, N_TARJA_NAO_DETALHADA, N_TARJA_SEM_CABOS)
 
 
 def _dentro(p, poligono) -> bool:
@@ -568,11 +569,24 @@ def _resto_sem_conjunto(doc, membros: set, cache) -> set:
     return extra
 
 
+ESTILOS_TAG = ("ferro", "tag")   # `ferramentas_ferro.ESTILO_TAG_FERRO` e `elementos.ESTILO_CHAMADA_TAG`
+
+
+def _e_tag(o: dd.ObjetoDesenho) -> bool:
+    an = o.anotacao
+    return o.ferro is None and an is not None and an.tipo == "Chamada" and getattr(an, "estilo", "") in ESTILOS_TAG
+
+
 def apagar_conjunto(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> DiferencaDocumento:
     """Delete do editor: os escolhidos (editáveis, como no `apagar`) e o resto do conjunto de cada ferro
     (`membros_do_conjunto`), num passo só de desfazer."""
     esc = _escolhidos(doc, ids)
-    todos = set(membros_do_conjunto(doc, [o.id for _k, o in esc]))
+    # Pedido do Eng. Rodrigo (17/12/2026 8h39 Cuiabá): «ao selecionar a tag e apagar, somente a tag deve ser apagada».
+    # A tag («Tag do ferro», «Tag inteligente») entra no conjunto do ferro só para sair junto quando o FERRO sai; a tag
+    # escolhida sozinha não puxa o ferro.
+    tags = {o.id for _k, o in esc if _e_tag(o)}
+    resto = [o.id for _k, o in esc if o.id not in tags]
+    todos = (set(membros_do_conjunto(doc, resto)) if resto else set()) | tags
     todos |= set(partes_da_tarja(doc, todos))
     saem = [(k, o) for k, o in enumerate(doc.objetos) if o.id in todos]
     descricao = f"Apagar {len(saem)} objeto(s)"

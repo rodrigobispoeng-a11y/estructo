@@ -167,7 +167,8 @@ def test_corte_do_edificio_corta_a_viga_e_ve_os_pilares():
     from estructo.modelo import CortePlanta
     _p, ed, _h = _edificio_com_cortes()
     nomes = ce._nomes(ed)
-    g = ce.geometria(ed, CortePlanta("A", (-1.0, 2.0), (7.0, 2.0), "edificio", 2.0))
+    # a geometria inteira (sem a interrupção das repetições do meio, D-1600)
+    g = ce.geometria(ed, CortePlanta("A", (-1.0, 2.0), (7.0, 2.0), "edificio", 2.0), interromper=False)
     v2 = [r for r in g.cortados if nomes.get(r.elemento_id) == "V2"]
     assert v2 and min(r.u0 for r in v2) == pytest.approx(3.93, abs=1e-6)
     assert max(r.u1 for r in v2) == pytest.approx(4.07, abs=1e-6)

@@ -99,10 +99,16 @@ def _fora_dos_apoios(ev, s: float, d: float) -> bool:
     return True
 
 
-def verificar(ev, env, combinacoes_elu, fck: float, c_sup_cm: float = 3.5, c_inf_cm: float = 3.5) -> CortanteRpu:
+def verificar(ev, env, combinacoes_elu, fck: float, c_sup_cm: float = 3.5, c_inf_cm: float = 3.5,
+              com_protensao: bool = True) -> CortanteRpu:
     """A cortante da RPU nas estações fora dos apoios (hipóteses no cabeçalho). `env` = a envoltória da elevação
     (`esforcos_rpu.EnvoltoriaRpu`, momentos totais por combinação, as mesmas estações de `ev`); `combinacoes_elu` =
-    os nomes das combinações de ELU."""
+    os nomes das combinações de ELU.
+
+    `com_protensao` = False (padrão do edifício desde a D-2240, como o TQS, cuja verificação de VRd1 das lajes não tem
+    o 0,15·σcp, D-1237): σcp = 0 e a componente do cabo só entra quando agrava a cortante (γp = 1,2), nunca como
+    alívio. HIPÓTESE CONSERVADORA: o TQS não verifica a cortante da faixa da RPU; desprezar só o alívio fica do lado
+    da segurança."""
     res = CortanteRpu()
     idx = [k for k, c in enumerate(env.combinacoes) if c in set(combinacoes_elu)]
     if not idx:
@@ -122,10 +128,12 @@ def verificar(ev, env, combinacoes_elu, fck: float, c_sup_cm: float = 3.5, c_inf
         for k in idx:
             vd = vs[k][i]
             gama = GAMA_P_FAVORAVEL if vd * vp < 0 else GAMA_P_DESFAVORAVEL
+            if not com_protensao and vd * vp < 0:
+                gama = 0.0                                   # D-2240: o alívio do cabo não entra
             vsd = abs(vd + gama * vp)
             if melhor is None or vsd > melhor[0]:
                 melhor = (vsd, vd, env.combinacoes[k])
-        sigma = GAMA_P_FAVORAVEL * ev.tensao_media(si)
+        sigma = GAMA_P_FAVORAVEL * ev.tensao_media(si) if com_protensao else 0.0
         res.estacoes.append(EstacaoCortante(si, melhor[1], vp, melhor[0], vrd1(d, fck, sigma), sigma, d, melhor[2]))
     falhas = [e for e in res.estacoes if not e.ok]
     if falhas:

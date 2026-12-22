@@ -29,6 +29,8 @@ function armaduras(pick){if(!armOn)return;gl.enableVertexAttribArray(L.c);gl.uni
  lotesArm.concat(cabOn?lotesCab:[]).forEach(l=>{if(!vis.has(l.chave))return;gl.bindBuffer(gl.ARRAY_BUFFER,l.bp);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);
   gl.bindBuffer(gl.ARRAY_BUFFER,l.bn);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ARRAY_BUFFER,pick?l.bi:l.bc);gl.vertexAttribPointer(L.c,3,gl.FLOAT,false,0,0);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,l.ix);gl.drawElements(gl.TRIANGLES,l.n,gl.UNSIGNED_INT,0);});
+ // nervuras de perto (P.4e3d3d) por cima do tubo liso das barras visíveis
+ if(barrasNerv.length){const sig=[...vis].sort().join("\u0001");if(!pick)pedirNervuras(vis,sig);desenharNervuras(pick,sig);}
  gl.disableVertexAttribArray(L.c);gl.uniform1f(L.porVertice,0);
  if(cabOn&&lotesAnc.length)ancoragens(pick,vis);
  gl.uniform1f(L.cap,cheia?1:0);gl.uniform1f(L.modo,pick?1:0);}

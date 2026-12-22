@@ -27,6 +27,9 @@ from estructo import memoria as me
 from estructo.vigas import memoria_viga as mv
 from estructo.vigas import processamento as pr
 
+# D-2250/D-2251: oráculos à mão pela norma (wk = a menor; mínimo da T sobre Ac)
+pytestmark = pytest.mark.usefixtures("vigas_norma_antes_d2250", "vigas_materiais_classe_antes_d2429")
+
 KN_TF = 9.80665
 
 

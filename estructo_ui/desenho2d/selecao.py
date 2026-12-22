@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QGraphicsPathItem, QGraphicsSimpleTextItem
 
 from estructo.geometria import poligonos as pg
 from estructo.geometria.snaps import _distancia_segmento
+from estructo_ui.desenho2d.texto_romans import filhos_desenhados
 
 RAIO_CLIQUE_PX = 5
 ARRASTO_MINIMO_PX = 3          # menos que isso (distância de Manhattan) é clique, não caixa
@@ -31,7 +32,7 @@ def pai_do_item(item):
 def descendentes(item) -> list:
     """Todos os itens abaixo de `item` (filhos, netos...)."""
     saida = []
-    for filho in item.childItems():
+    for filho in filhos_desenhados(item):           # IU.F138: sem o filho que pinta o texto
         saida += [filho, *descendentes(filho)]
     return saida
 
@@ -141,8 +142,10 @@ class SelecaoNucleo:
 
     @staticmethod
     def brilho_pontilhado(item, caminho: QPainterPath, z: float, cor: QColor) -> None:
-        """Brilho de um texto ou título: retângulo pontilhado, sem fundo (pedido de 11/11/2026 18h27)."""
-        caneta = QPen(cor, 1.0, Qt.PenStyle.DotLine)
+        """Brilho de um texto ou título: retângulo tracejado, sem fundo (pedido de 11/11/2026 18h27). IU.F88 (14/12/2026,
+        referência do TQS): traços longos (10 px, vão de 6 px), como a caixa do título no Modelador do TQS."""
+        caneta = QPen(cor, 1.0)
+        caneta.setDashPattern([10.0, 6.0])
         caneta.setCosmetic(True)
         item.setPen(caneta)
         item.setBrush(QBrush(Qt.BrushStyle.NoBrush))

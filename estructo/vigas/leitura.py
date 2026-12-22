@@ -18,6 +18,7 @@ V = −Vz, como combinado com a frente Análise). O ELS da viga vem destes diagr
 from __future__ import annotations
 
 import math
+import weakref
 
 from estructo.analitico import combinacoes as cm
 from estructo.analitico import contrato as ct
@@ -39,15 +40,34 @@ def _origem(b: ct.BarraAnalitica, viga_id: str) -> ct.OrigemAnalitica:
     return next(o for o in b.origem if o.elemento_id == viga_id and o.papel == "barra")
 
 
+_INDICES: dict = {}
+
+
+def _indice_das_barras(snap: ct.AnalysisSnapshot) -> dict:
+    """{(tipo, elemento): [(barra, 1ª origem «barra» do elemento), ...]} na ordem de `snap.barras` (PG.41: cada viga
+    varria as barras do snapshot inteiro, três vezes por viga no pórtico). Guardado pela identidade do snapshot, enquanto ele vive."""
+    g = _INDICES.get(id(snap))
+    if g is not None and g[0]() is snap and g[1] is snap.barras:
+        return g[2]
+    indice: dict = {}
+    for b in snap.barras:
+        vistos = set()
+        for o in b.origem:
+            if o.papel == "barra" and o.elemento_id not in vistos:
+                vistos.add(o.elemento_id)
+                indice.setdefault((b.tipo, o.elemento_id), []).append((b, o))
+    chave = id(snap)
+    _INDICES[chave] = (weakref.ref(snap), snap.barras, indice)
+    weakref.finalize(snap, _INDICES.pop, chave, None)     # o índice vai embora com o snapshot
+    return indice
+
+
 def barras_da_viga(snap: ct.AnalysisSnapshot, viga_id: str, tipo: str = GRELHA,
                    ocorrencia: int | None = None) -> list[ct.BarraAnalitica]:
     """Barras deformáveis da viga no modelo pedido, em ordem ao longo do eixo."""
     barras = []
-    for b in snap.barras:
-        if b.tipo != tipo:
-            continue
-        o = next((o for o in b.origem if o.elemento_id == viga_id and o.papel == "barra"), None)
-        if o is None or o.intervalo is None or (ocorrencia is not None and o.ocorrencia != ocorrencia):
+    for b, o in _indice_das_barras(snap).get((tipo, viga_id), ()):
+        if o.intervalo is None or (ocorrencia is not None and o.ocorrencia != ocorrencia):
             continue
         barras.append(b)
     ocorrencias = {_origem(b, viga_id).ocorrencia for b in barras}
@@ -61,7 +81,11 @@ def _horizontal(v) -> float:
 
 
 def _global(v, eixos) -> tuple[float, float, float]:
-    return tuple(sum(v[k] * eixos[k][g] for k in range(3)) for g in range(3))
+    # PG.41: o mesmo sum() (compensado no Python 3.12+) das mesmas três parcelas, sem os geradores aninhados
+    a, b, c = v[0], v[1], v[2]
+    e0, e1, e2 = eixos[0], eixos[1], eixos[2]
+    return (sum([a * e0[0], b * e1[0], c * e2[0]]), sum([a * e0[1], b * e1[1], c * e2[1]]),
+            sum([a * e0[2], b * e1[2], c * e2[2]]))
 
 
 def estacoes_da_viga(snap: ct.AnalysisSnapshot, eixos_das_barras: dict, barras: list[ct.BarraAnalitica], viga_id: str,
@@ -134,7 +158,7 @@ def esforco_do_solver(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Result
         xs, ms, vs, ts = [], [], [], []
         for s, b, e in pontos:
             eixos, t, sinal = geometria[b.id]
-            n_, vy, vz, tx, my, mz = cm.esforcos_combinados(snap, resultados, c, e, memo)
+            n_, vy, vz, tx, my, mz = cm.esforcos_combinados(snap, resultados, c, e, memo, conferida=True)
             # S.4a: ação da parte de x em diante (no sentido da barra) sobre a de trás; na barra invertida é a ação da
             # parte de trás (no sentido de s) sobre a da frente, oposta (ação e reação)
             sg = tuple(sinal * c_ for c_ in _global((n_, vy, vz), eixos))

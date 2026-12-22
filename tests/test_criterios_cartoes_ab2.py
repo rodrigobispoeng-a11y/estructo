@@ -65,8 +65,8 @@ def test_seletor_e_pastilhas(qtbot):
     pastilhas = j.cartoes.linhas["vigas_bitolas_flexao"].controle
     assert isinstance(pastilhas, Pastilhas)
     oito = next(b for o, b in pastilhas.botoes if o == 8.0)
-    oito.click()
-    assert _sobrescritas(j, "vigas_bitolas_flexao") == [("escritório", (8.0, 10.0, 12.5, 16.0, 20.0, 25.0))]
+    oito.click()                                      # o ø8 está no padrão desde a CAL.6 (D-1825): sai da lista
+    assert _sobrescritas(j, "vigas_bitolas_flexao") == [("escritório", (10.0, 12.5, 16.0, 20.0, 25.0))]
 
 
 def test_numero_e_valor_existente(qtbot):

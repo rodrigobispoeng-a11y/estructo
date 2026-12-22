@@ -480,6 +480,43 @@ def test_avisa_carga_de_laje_que_o_tqs_arredonda():
     assert mt.plano(dados(0.20))[1] == []
 
 
+def _laje_retangular(nome, h, livres, nervura=None):
+    """Laje 400 × 100 cm (perímetro 1000 cm) com os bordos livres dados por índice: 0 e 2 são os lados de 400, 1 e 3
+    os de 100."""
+    c = [[0, 0], [400, 0], [400, 100], [0, 100]]
+    lados = [(c[i], c[(i + 1) % 4]) for i in range(4)]
+    return {"nome": nome, "ponto": [200, 50], "espessura": h, "contorno": c, "cargas": {},
+            "bordos_livres": [list(lados[i]) for i in livres], **({"nervura": nervura} if nervura else {})}
+
+
+def test_laje_em_balanco_abaixo_do_minimo_do_tqs():
+    """D-1522 (OBRA-9): o FXEXTME para com a laje em balanço de 8 cm contra o mínimo de 10 cm do PARFOR.DAT. Oráculo à
+    mão, perímetro 1000 cm: um lado de 400 livre = 40 % ≥ 30 % (balanço); um lado de 100 = 10 % (não); 400 + 100 + 100
+    = 60 %. h = 10 cm não está abaixo do mínimo; nervurada fica fora (o TQS confere a mesa por outro critério)."""
+    lajes = [_laje_retangular("L1", 8, [0]), _laje_retangular("L2", 8, [1]), _laje_retangular("L3", 10, [0, 1, 3]),
+             _laje_retangular("L4", 7, [0, 1, 3]), _laje_retangular("L5", 8, [0], nervura={"capa": 5})]
+    assert mt.lajes_em_balanco_finas(lajes) == [("L1", 8.0), ("L4", 7.0)]
+    assert mt.lajes_em_balanco_finas(lajes, minimo=8.0) == [("L4", 7.0)]       # critério da obra de origem, 8 cm
+    dados = {"formato": "estructo-ida-tqs", "casos": [{"nome": "G", "natureza": "Permanente"}], "avisos": [],
+             "pilares": [], "plantas": [{"nome": "Superior", "pe_direito": 3.0, "classe": 7, "repeticoes": 1,
+                                         "vigas": [], "lajes": [lajes[0]]}]}
+    avisos = mt.plano(dados)[1]
+    assert any(a.startswith("Superior, L1: laje em balanço com h = 8 cm, abaixo do mínimo de 10 cm") for a in avisos)
+
+
+def test_balanco_min_grava_a_linha_do_parfor(tmp_path):
+    """--balanco-min troca só o valor da linha do PARFOR.DAT, na mesma coluna e em cp1252 (como o TQS grava)."""
+    original = ["         1          (1) uso de tabela de plotagem (0) nao",
+                "    10.000          Espessura mínima de laje em balanço cm",
+                "    30.000          % bordos livres p/considr laje em balanço"]
+    (tmp_path / "PARFOR.DAT").write_bytes("\r\n".join(original).encode("cp1252") + b"\r\n")
+    assert mt.gravar_balanco_min(tmp_path, 8.0)
+    lido = (tmp_path / "PARFOR.DAT").read_bytes().decode("cp1252").split("\r\n")
+    assert lido[:3] == [original[0], "     8.000          Espessura mínima de laje em balanço cm", original[2]]
+    (tmp_path / "PARFOR.DAT").write_bytes(b"    30.000          outro\r\n")
+    assert not mt.gravar_balanco_min(tmp_path, 8.0)
+
+
 def test_lote_desenha_a_grelha_antes_de_extrair():
     """Rodada base de 29/11/2026: com gridDraw=0 o lote da V26 parava na extração da grelha (FGREEXT)."""
     assert mt.PROCESSAMENTO["gridDraw"] == 1 and mt.PROCESSAMENTO["gridExtr"] == 1

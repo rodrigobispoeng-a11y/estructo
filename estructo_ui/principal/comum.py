@@ -27,12 +27,15 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                      "eixo_vertical": ("Eixo vertical", "clique o início e o fim do eixo: o fim fica no mesmo "
                                        "alinhamento (o nome segue o último)"),
                      "nivel_laje": ("Nível da laje", "clique dentro da laje onde vai a marca de nível"),
+                     "tipo_vazio": ("Tipo do vazio", "clique dentro do vazio e escolha o nome (fosso do elevador, shaft, D.E....) ou «Não é vazio» (sai sem o X na emissão)"),
                      "furo_viga": ("Furo em viga", "clique na viga, no centro do furo"),
                      # fatia 1 da frente de cargas (22/11/2026, D-461)
                      "carga_pontual": ("Carga pontual", "clique no ponto da carga (pilar, viga ou laje); a janela pede "
                                        "FX, FY, FZ, MX e MY"),
                      "impacto_pilar": ("Impacto em pilar", "clique no pilar do estacionamento; a janela pede a proteção, a "
                                        "distância à via e a direção do tráfego (NBR 6120, Tabela 14)"),
+                     "empuxo": ("Carga de empuxo", "clique o início e o fim da linha (o aterro fica à esquerda); a janela "
+                                "pede a planta da base e as pressões"),   # EMP.3 (D-2274)
                      "parede_laje": ("Parede sobre laje", "clique os vértices da parede sobre a laje e Enter; a janela pede "
                                      "o tipo e a altura (ou o valor)"),
                      "carga_viga": ("Carga em trecho de viga", "clique no início e no fim do trecho, sobre a viga; a "

@@ -29,6 +29,8 @@ from estructo.lajes import dimensionamento as dm
 from estructo.lajes import furos as fu
 from estructo.lajes import painel as pn
 
+pytestmark = pytest.mark.usefixtures("padroes_antes_da_d2240_modulo")   # D-2240: oráculos com os padrões de antes
+
 FURO = (1.70, 2.20, 2.30, 2.80)
 
 
@@ -153,7 +155,7 @@ def _ct25d():
 
 
 @pytest.fixture(scope="module")
-def ct25d():
+def ct25d(padroes_antes_da_d2240_modulo):
     from estructo.lajes import processamento as lpr
     proj, ed, cob = _ct25d()
     res = lpr.processar_pavimento(proj, ed, cob.id)

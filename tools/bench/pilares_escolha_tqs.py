@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 from collections import Counter
@@ -59,11 +60,20 @@ def _bitola(arm: str) -> str:
     return arm.split("ø")[-1].strip() if "ø" in arm else ""
 
 
+def _area(arm: str) -> float:
+    """cm² do texto do arranjo («6 ø12,5»); 0 sem barras. O As da LISPIL é o do lance dimensionado sozinho; o da SELEC,
+    com a prumada (barras que descem), é o do texto."""
+    if "ø" not in arm:
+        return 0.0
+    n, bit = arm.split("ø")
+    return int(n) * math.pi * (float(bit.replace(",", ".")) / 10) ** 2 / 4
+
+
 def resumir(ls: list[dict], linhas: bool = False) -> None:
     motivo, estribo, governa = Counter(), Counter(), Counter()
     soma_t = soma_e = 0.0
     for x in ls:
-        t, e = x["as_tqs"], x["as_est"]
+        t, e = _area(x["arm_tqs"]), _area(x["arm_est"])
         if t and e:
             soma_t, soma_e = soma_t + t, soma_e + e
         if x["sit_arm"] == "fora":

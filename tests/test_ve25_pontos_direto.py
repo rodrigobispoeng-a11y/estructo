@@ -31,3 +31,16 @@ def test_metodo_dos_mapeadores(grelha, monkeypatch, grandeza, perto):  # noqa: F
     m = atores["linha"][0].GetMapper()
     assert metodos == {m.DISABLE_SHIFT_SCALE if perto else m.AUTO_SHIFT_SCALE}
     vz._ESTRUTURAS_DIAGRAMAS.clear()
+
+
+def test_cena_real_perto_e_longe_da_origem(grelha):  # noqa: F811
+    """A decisão sai das bases da própria cena: a mesma grelha levada a coordenadas UTM volta ao VTK."""
+    snap, res, combs, _av = grelha
+    cena = ve.cena(snap, res, combs[0], "My", divisoes=5)
+    m = vz.atores_diagramas(cena, 0.7)["linha"][0].GetMapper()
+    assert m.GetVBOShiftScaleMethod() == m.DISABLE_SHIFT_SCALE
+    vz._ESTRUTURAS_DIAGRAMAS.clear()
+    cena.vetores["base"] = cena.vetores["base"] + np.array([600_000.0, 8_000_000.0, 0.0])
+    m = vz.atores_diagramas(cena, 0.7)["linha"][0].GetMapper()
+    assert m.GetVBOShiftScaleMethod() == m.AUTO_SHIFT_SCALE
+    vz._ESTRUTURAS_DIAGRAMAS.clear()

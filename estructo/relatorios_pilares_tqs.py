@@ -10,7 +10,9 @@ Três páginas, como o TQS:
   na pasta do pavimento, só os pilares que têm lance nele, com os valores do lance dele;
 - `tqs/pilar/<id>[/<pavimento>]`: armadura longitudinal lance a lance (seção, n, Ø, As, ρ, ρTras, ν, σ, λx, λy, fck,
   c, 2ª ordem) e o cisalhamento (Ø e c/ do estribo, VSd/Vc em x e y);
-- `tqs/lance/<id>/<n>[/<pavimento>]`: a análise local (combinação, ν, Topo/Meio/Base, NSd, MSdx, MSdy, Sd/Rd).
+- `tqs/lance/<id>/<n>[/<pavimento>]`: a seção desenhada e a análise local (combinação, ν, Topo/Meio/Base, NSd, MSdx,
+  MSdy, Sd/Rd);
+- `tqs/comb/<id>/<n>/<k>[/<pavimento>]`: a k-ésima combinação do lance, do esforço inicial ao final (PL.7).
 
 Unidades e números como no TQS: tf, tf·m (tfm), kgf/cm² e ponto decimal. Valores do processamento do Estructo (o que
 `resultados_grupos.lances_do_pilar` já leu); nada é recalculado aqui. Sem Qt: HTML simples para o QTextBrowser da
@@ -32,9 +34,12 @@ KPA_POR_KGF_CM2 = 98.0665
 
 # cores medidas na captura do TQS (relatorio-pilares-tqs.png)
 COR = {"cabecalho": "#4472C4", "linha_escura": "#B4C6E7", "linha_clara": "#D9E2F3", "texto": "#000000",
-       "link": "#0563C1", "nota": "#808080", "titulo": "#2E75B6", "nao_ok": "#C00000", "apagado": "#9AA3AE"}
-# barra da taxa ρ (fração de ρ em relação a 4 %, NBR 6118:2023 17.3.5.3.2): cores medidas na captura
-COR_RHO = ((0.50, "9DD500"), (0.75, "CEA700"), (1.00, "FC3000"))
+       "link": "#0563C1", "nota": "#808080", "titulo": "#4472C4",
+       "subtitulo": "#1F4E99", "nao_ok": "#C00000", "apagado": "#9AA3AE"}
+# cor da barra (ρ em relação a 4 %, NBR 6118:2023 17.3.5.3.2; ν e Sd/Rd em relação a 1): (fração, RGB) medidos nas
+# capturas, com a cor intermediária entre eles (PL.7: na V26 a cor varia sem degraus)
+COR_RHO = ((0.175, (130, 216, 0)), (0.335, (157, 213, 0)), (0.49, (191, 189, 0)), (0.615, (206, 167, 0)),
+           (0.97, (252, 48, 0)), (1.0, (255, 0, 0)))
 RHO_ESCALA = 0.04
 # ícone da esbeltez: 1, 2 ou 3 barras cheias pelos limites usuais do índice de esbeltez (NBR 6118:2023, 15.8.2:
 # λ1 ≥ 35 dispensa a 2ª ordem local; 15.8.3.3: até 90 pilar-padrão; acima de 90 os efeitos da fluência; 140 é o máximo)
@@ -50,6 +55,9 @@ ESTILO = f"""
 body {{ color: {COR['texto']}; font-family: 'Segoe UI', Arial, sans-serif; font-size: 9.5pt; }}
 h2 {{ font-family: 'Segoe UI Light', 'Segoe UI', Arial, sans-serif; font-weight: normal; font-size: 17pt;
       color: {COR['titulo']}; margin: 14px 0 6px 0; }}
+h3 {{ font-family: 'Segoe UI', Arial, sans-serif; font-weight: normal; font-size: 12pt; color: {COR['subtitulo']};
+      margin: 8px 0 4px 0; }}
+p.eq {{ font-size: 11pt; margin: 4px 0; }}
 p.nota {{ color: {COR['nota']}; font-family: {FONTE_CABECALHO}; font-size: 9.5pt; margin: 2px 0; }}
 table.tqs {{ border-collapse: collapse; }}
 table.tqs th {{ background: {COR['cabecalho']}; color: #FFFFFF; font-family: {FONTE_CABECALHO}; font-weight: normal;
@@ -68,6 +76,12 @@ def _kgf_cm2(kpa: float) -> float:
     return kpa / KPA_POR_KGF_CM2
 
 
+def _num(v: float, casas: int) -> str:
+    """O número como nas tabelas do TQS: até `casas` decimais, sem zeros à direita (0.43, 0.5, 74)."""
+    t = f"{v:.{casas}f}"
+    return (t.rstrip("0").rstrip(".") if "." in t else t).replace("-0", "0", 1 if float(t) == 0 else 0)
+
+
 def _faixa(vals, fmt) -> str:
     vs = [v for v in vals if v is not None]
     if not vs:
@@ -76,8 +90,14 @@ def _faixa(vals, fmt) -> str:
 
 
 def cor_da_taxa(fracao: float) -> str:
-    """Cor da barra de ρ (fração de 4 %), como o TQS: verde, mostarda, laranja e vermelho."""
-    return next((c for lim, c in COR_RHO if fracao < lim), "FF0000")
+    """Cor da barra (RRGGBB) pela fração cheia, como o TQS: do verde ao vermelho, passando pela mostarda."""
+    if fracao <= COR_RHO[0][0]:
+        return "%02X%02X%02X" % COR_RHO[0][1]
+    for (f0, c0), (f1, c1) in zip(COR_RHO, COR_RHO[1:]):
+        if fracao <= f1:
+            t = (fracao - f0) / (f1 - f0)
+            return "%02X%02X%02X" % tuple(round(a + (b - a) * t) for a, b in zip(c0, c1))
+    return "%02X%02X%02X" % COR_RHO[-1][1]
 
 
 def barra_rho(rho: float) -> str:
@@ -97,11 +117,12 @@ def _celula(texto: str, alinhar: str = "center", extra: str = "") -> str:
     return f'<td align="{alinhar}"{extra}>{texto}</td>'
 
 
-def _linhas(linhas: list[list[str]], alinhar: list[str] | None = None) -> str:
-    """Linhas alternadas como o TQS: a primeira escura, a seguinte clara. Célula já pronta (`<td …>`) entra como está."""
+def _linhas(linhas: list[list[str]], alinhar: list[str] | None = None, da_ultima: bool = False) -> str:
+    """Linhas alternadas como o TQS: a primeira escura, a seguinte clara (`da_ultima`: a escura é a última, como nos
+    lances da página do pilar). Célula já pronta (`<td …>`) entra como está."""
     h = []
     for k, ln in enumerate(linhas):
-        fundo = COR["linha_escura"] if k % 2 == 0 else COR["linha_clara"]
+        fundo = COR["linha_escura"] if (len(linhas) - 1 - k if da_ultima else k) % 2 == 0 else COR["linha_clara"]
         cels = "".join(c if c.startswith("<td") else _celula(c, (alinhar or [])[j] if alinhar and j < len(alinhar)
                                                               else "center")
                        for j, c in enumerate(ln))
@@ -143,6 +164,35 @@ def lances_do_pavimento(ctx, pilar_id: str, pavimento_id: str | None) -> list:
         return lances
     p = ctx.pilar(pilar_id)
     return [la for la in lances if _pavimento_do_lance(p, la.numero) == pavimento_id]
+
+
+def nu_das_combinacoes(la) -> dict[str, float]:
+    """PL.7: {combinação: ν} do lance, com o maior NSd das seções verificadas de cada uma: ν = NSd/(Ac·fcd), com o fcd
+    de ν = σ/fcd do próprio lance."""
+    if not la.nu or not la.sigma or not la.area:
+        return {}
+    n: dict[str, float] = {}
+    for s in la.secoes:
+        n[s[0]] = max(n.get(s[0], -math.inf), s[2])
+    return {c: v / (la.area * la.sigma / la.nu) for c, v in n.items()}
+
+
+def _nu_com_barra(valores) -> str:
+    """«0.021 a 0.369» e a barra do maior (fração de 1), como o TQS."""
+    vs = list(valores)
+    return f"{_faixa(vs, lambda v: _num(v, 3))} {barra_rho(max(vs) * RHO_ESCALA)}" if vs else "-"
+
+
+# formas que o TQS mostra pelo nome, sem as medidas
+FORMAS_QUAISQUER = ("Em L", "Em U", "Em T", "Poligonal", "Perfil")
+
+
+def formato_do_pilar(lances, forma: str) -> str:
+    """PL.7: a seção como o TQS V26: «Sec. Qualquer» na poligonal, «Com variação» quando muda entre os lances."""
+    if forma in FORMAS_QUAISQUER:
+        return "Sec. Qualquer"
+    secoes = {la.secao for la in lances}
+    return next(iter(secoes)) if len(secoes) == 1 else "Com variação"
 
 
 def _pilar_do_modelo(ctx, pilar_id: str):
@@ -234,6 +284,8 @@ def pagina(partes: list[str], ctx) -> str:
         return pagina_pilar(ctx, partes[1], partes[2] if len(partes) > 2 else "")
     if partes and partes[0] == "lance" and len(partes) >= 3:
         return pagina_lance(ctx, partes[1], int(partes[2]), partes[3] if len(partes) > 3 else "")
+    if partes and partes[0] == "comb" and len(partes) >= 4:    # PL.7
+        return pagina_combinacao(ctx, partes[1], int(partes[2]), int(partes[3]), partes[4] if len(partes) > 4 else "")
     if partes and partes[0] in LISTAGENS:                     # PL.2
         funcao, arquivo = LISTAGENS[partes[0]]
         return pagina_listagem(funcao(ctx, partes[1] if len(partes) > 1 else ""), arquivo)
@@ -242,6 +294,14 @@ def pagina(partes: list[str], ctx) -> str:
 
 def _sufixo(pav: str) -> str:
     return f"/{pav}" if pav else ""
+
+
+def _cabecalho_relatorio(ctx) -> str:
+    """PL.7: a linha do alto da lista: obra, endereço e data do processamento (sem registro, sem a data)."""
+    obra = getattr(getattr(ctx, "projeto", None), "obra", None)
+    partes = [(getattr(obra, "nome", "") or getattr(ctx.edificio, "nome", "") or "").upper(),
+              (getattr(obra, "endereco", "") or "").upper(), getattr(ctx.registro, "data", "") or ""]
+    return ("<p class='nota'>" + "&nbsp;" * 1 + ("&nbsp;" * 18).join(escape(x) for x in partes if x) + "</p><br>")
 
 
 def pagina_pilares(ctx, pavimento_id: str = "") -> str:
@@ -253,30 +313,27 @@ def pagina_pilares(ctx, pavimento_id: str = "") -> str:
             continue
         ok = [la for la in lances if la.rho is not None]
         nums = [la.numero for la in lances]
-        secoes = []
-        for la in reversed(lances):
-            if la.secao not in secoes:
-                secoes.append(la.secao)
-        lam = [max(la.esbeltez) for la in ok if la.esbeltez]
+        forma = getattr(_pilar_do_modelo(ctx, el.elemento_id), "forma", "")
+        lam = [v for la in ok for v in la.esbeltez]
         lam_txt = (_faixa(lam, lambda v: f"{v:.0f}") + " " + icone_lambda(max(lam))) if lam else "-"
         if any(la.situacao in (rgp.NAO_ATENDE, rgp.SEM_DIMENSIONAMENTO) for la in lances) or not ok:
             rho = f'<span style="color:{COR["nao_ok"]}; font-size:12pt">Não ok</span>'
         else:
             rhos = [la.rho * 100 for la in ok]
-            rho = _faixa(rhos, lambda v: f"{v:.2f}") + " " + barra_rho(max(rhos) / 100)
+            rho = _faixa(rhos, lambda v: _num(v, 2)) + " " + barra_rho(max(rhos) / 100)
         linhas.append([
             f'<a href="estructo:tqs/pilar/{el.elemento_id}{_sufixo(pavimento_id)}">{escape(el.nome)}</a>',
             f"{min(nums)} a {max(nums)}" if len(nums) > 1 else str(nums[0]),
-            " / ".join(secoes),
+            formato_do_pilar(lances, forma),
             "Sim" if any(_parede(la) for la in lances) else "-",
-            _faixa([_kgf_cm2(la.sigma) for la in ok], lambda v: f"{v:.1f}"),
-            _faixa([la.nu for la in ok], lambda v: f"{v:.2f}"),
+            _faixa([_kgf_cm2(la.sigma) for la in ok], lambda v: _num(v, 1)),
+            _nu_com_barra(v for la in ok for v in nu_das_combinacoes(la).values()),
             lam_txt, rho])
     cab = "<tr>" + "".join(_th(t) for t in ("Pilar", "Lances", f"Seção {_un('(cm)')}", "Parede",
                                              f"σ {_un('(kgf/cm²)')}", "ν", "λ", "ρ")) + "</tr>"
     if not linhas:
         return _pagina("<p class='nota'>Nenhum pilar com lance dimensionado neste pavimento.</p>")
-    corpo = _tabela(cab, _linhas(linhas))
+    corpo = _cabecalho_relatorio(ctx) + _tabela(cab, _linhas(linhas))
     corpo += _notas("σ: Tensão de Cálculo (maior força normal de cálculo das combinações ELU)",
                     "ν: Força normal adimensional",
                     "λ: Índice de esbeltez",
@@ -291,24 +348,26 @@ def pagina_pilar(ctx, pilar_id: str, pavimento_id: str = "") -> str:
     if p is None:
         return _pagina("<p class='nota'>Pilar fora do último processamento.</p>")
     lances = ctx.lances(pilar_id)
+    forma = getattr(_pilar_do_modelo(ctx, pilar_id), "forma", "")
     long_, transv = [], []
     for la in reversed(lances):                    # do topo para a base, como o TQS
         lk = f'<a href="estructo:tqs/lance/{pilar_id}/{la.numero}{_sufixo(pavimento_id)}">{la.numero}</a>'
         fck, cob = _fck_e_cobrimento(ctx, pilar_id, la.numero)
+        formato = formato_do_pilar([la], forma)
         if la.rho is None:
-            long_.append([lk, escape(la.nivel), la.secao] + ["-"] * 12)
+            long_.append([lk, escape(la.nivel), formato] + ["-"] * 13)
             transv.append([lk, escape(la.nivel), "-", "-", "-", "-"])
             continue
         lx, ly = la.esbeltez if la.esbeltez else (None, None)
         rho = la.rho * 100
         long_.append([
-            lk, escape(la.nivel), la.secao, f"{la.area * 1e4:.2f}", str(la.n_barras), f"{la.bitola:g}",
-            f"{la.as_ * 1e4:.2f}", f"{rho:.2f} {barra_rho(la.rho)}", f"{2 * rho:.2f}",
-            f"{la.nu:.2f}", f"{_kgf_cm2(la.sigma):.1f}",
+            lk, escape(la.nivel), formato, f"{la.area * 1e4:.2f}", str(la.n_barras), f"{la.bitola:g}",
+            f"{la.as_ * 1e4:.2f}", f"{_num(rho, 2)} {barra_rho(la.rho)}", _num(2 * rho, 2),
+            _nu_com_barra(nu_das_combinacoes(la).values()), _num(_kgf_cm2(la.sigma), 1),
             f"{lx:.0f} {icone_lambda(lx)}" if lx is not None else "-",
             f"{ly:.0f} {icone_lambda(ly)}" if ly is not None else "-",
             f"{fck:g}" if fck else "-", f"{cob:g}" if cob is not None else "-",
-            escape(_segunda_ordem(la))])
+            "Efeito localizado" if _faixas_do_lance(ctx, pilar_id, la.numero) else escape(_segunda_ordem(la))])
         vx, vy = _vsd_vc(ctx, pilar_id, la.numero)
         s = ""
         if la.estribo and "c/" in la.estribo:
@@ -324,7 +383,8 @@ def pagina_pilar(ctx, pilar_id: str, pavimento_id: str = "") -> str:
                                       f"ρ<sub>Tras</sub> {_un('(%)')}", "λ<sub>x</sub>", "λ<sub>y</sub>"))
            + "</tr>")
     metodos = {la.metodo for la in lances if la.metodo}
-    corpo = [_tabela(cab, _linhas(long_)),
+    localizado = any(_faixas_do_lance(ctx, pilar_id, la.numero) for la in lances)
+    corpo = ["<h2>Flexão</h2>", _tabela(cab, _linhas(long_, da_ultima=True)),
              _notas("λ<sub>x</sub>: Índice de esbeltez em relação ao eixo x",
                     "λ<sub>y</sub>: Índice de esbeltez em relação ao eixo y",
                     "A: Área bruta da seção transversal",
@@ -339,70 +399,179 @@ def pagina_pilar(ctx, pilar_id: str, pavimento_id: str = "") -> str:
                     else "",
                     "2ª Ordem – PP c/ κ aprox.: Pilar Padrão com κ aproximado.",
                     "2ª Ordem – PP c/ 1/r aprox.: Pilar Padrão com curvatura aproximada.",
-                    "2ª Ordem – PP c/ N,M,1/r: Pilar Padrão acoplado a diagrama N,M,1/r ."),
+                    "2ª Ordem – PP c/ N,M,1/r: Pilar Padrão acoplado a diagrama N,M,1/r .",
+                    "2ª Ordem – Efeito localizado: Pilar-parede com os efeitos localizados de 2ª ordem (15.9.3)."
+                    if localizado else ""),
              "<h2>Cisalhamento</h2>"]
     cab_t = ("<tr>" + _th("Lance", rowspan=2) + _th("Pavimento", rowspan=2) + _th("Armadura transversal", 2)
              + _th(f"V<sub>Sd</sub>/V<sub>c</sub> {_un('(%)')}", 2) + "</tr><tr>"
              + "".join(_th(t) for t in (f"Ø{_un('(mm)')}", f"c/ {_un('(cm)')}", "x", "y")) + "</tr>")
-    corpo.append(_tabela(cab_t, _linhas(transv)))
+    corpo.append(_tabela(cab_t, _linhas(transv, da_ultima=True)))
     corpo.append(_notas("V<sub>Sd</sub>/V<sub>c</sub>: maior relação das combinações entre a força cortante de cálculo "
                         "e a parcela resistida pelo concreto (NBR 6118:2023, 17.4.2.2)"))
     return _pagina("".join(corpo))
 
 
-def pagina_lance(ctx, pilar_id: str, numero: int, pavimento_id: str = "") -> str:
-    la = next((x for x in ctx.lances(pilar_id) if x.numero == numero), None)
-    if la is None:
-        return _pagina("<p class='nota'>Lance fora do último processamento.</p>")
-    combs = _combinacoes(ctx)
+def _secoes_por_combinacao(la) -> dict[str, dict[str, tuple]]:
+    """{combinação: {«Topo» | «Meio» | «Base»: a seção de `LancePilar.secoes` com o maior Sd/Rd}}, na ordem do cálculo."""
     por_comb: dict[str, dict[str, tuple]] = {}
-    for s in la.secoes:                            # por estação, a seção que governa (maior Sd/Rd)
+    for s in la.secoes:
         est = ESTACAO_TQS.get(s[1])
         if est is None:
             continue
         d = por_comb.setdefault(s[0], {})
         if est not in d or s[5] > d[est][5]:
             d[est] = s
-    pior = max((s[5] for d in por_comb.values() for s in d.values()), default=None)
-    area, fcd = la.area, None
-    if la.nu and la.sigma:                          # ν = σ/fcd → fcd = σ/ν (os dois do maior Nd do lance)
-        fcd = la.sigma / la.nu
+    return por_comb
+
+
+def _rotulo_da_combinacao(ctx, comb: str) -> tuple[str, str]:
+    """(número, «20: ELU1/PP+PERM+0.8ACID+VENT2») da combinação; número vazio quando ela não está no pórtico."""
+    num, texto = _combinacoes(ctx).get(comb.replace(" (VTN)", ""), (None, comb))
+    return str(num or ""), (f"{num}: {texto}" if num else texto) + (" (VTN)" if num and comb.endswith("(VTN)") else "")
+
+
+def pagina_lance(ctx, pilar_id: str, numero: int, pavimento_id: str = "") -> str:
+    la = next((x for x in ctx.lances(pilar_id) if x.numero == numero), None)
+    if la is None:
+        return _pagina("<p class='nota'>Lance fora do último processamento.</p>")
+    por_comb = _secoes_por_combinacao(la)
+    # em negrito, a maior relação de cada seção (topo, meio e base), como o TQS
+    pior = {est: max((d[est][5] for d in por_comb.values() if est in d), default=None) for est in ESTACOES}
+    nus = nu_das_combinacoes(la)
     h = []
-    for k, (comb, ests) in enumerate(por_comb.items()):
-        fundo = COR["linha_escura"] if k % 2 == 0 else COR["linha_clara"]
-        num, texto = combs.get(comb.replace(" (VTN)", ""), (None, comb))
-        rotulo = escape(f"{num}: {texto}" if num else texto)
-        if comb.endswith("(VTN)"):
-            rotulo += " (VTN)"
-        n_max = max(s[2] for s in ests.values())
-        nu = n_max / (area * fcd) if area and fcd else None
+    for k, (comb, ests) in enumerate(por_comb.items(), 1):
+        nu = nus.get(comb)
         for j, est in enumerate(ESTACOES):
-            s = ests.get(est)
+            fundo = COR["linha_escura"] if ((k - 1) * 3 + j) % 2 == 0 else COR["linha_clara"]
             linha = ""
             if j == 0:
+                rotulo = escape(_rotulo_da_combinacao(ctx, comb)[1])
                 linha += (f'<td rowspan="3" align="center" valign="middle" style="padding:4px 14px">'
-                          f'<a href="estructo:tqs/lance/{pilar_id}/{numero}{_sufixo(pavimento_id)}">{rotulo}</a></td>'
-                          f'<td rowspan="3" align="center" valign="middle">{f"{nu:.2f}" if nu is not None else "-"}</td>')
+                          f'<a href="estructo:tqs/comb/{pilar_id}/{numero}/{k}{_sufixo(pavimento_id)}">{rotulo}</a></td>'
+                          f'<td rowspan="3" align="center" valign="middle">'
+                          f'{f"{_num(nu, 3)} {barra_rho(nu * RHO_ESCALA)}" if nu is not None else "-"}</td>')
+            s = ests.get(est)
             if s is None:
                 linha += (f'<td align="center">{est}</td>'
                           + f'<td align="center" style="color:{COR["apagado"]}">-</td>' * 3
                           + '<td align="center">-</td>')
             else:
                 v = s[5]
-                txt = f"{v:.2f}"
-                if pior is not None and abs(v - pior) < 1e-9:
+                txt = _num(v, 2)
+                if abs(v - pior[est]) < 1e-9:
                     txt = f"<b>{txt}</b>"
                 linha += (f'<td align="center">{est}</td><td align="center">{_tf(s[2]):.2f}</td>'
                           f'<td align="center">{_tf(s[3]):.2f}</td><td align="center">{_tf(s[4]):.2f}</td>'
-                          f'<td align="left">{txt} {barra_rho(v * RHO_ESCALA)}</td>')
+                          f'<td align="center">{txt} {barra_rho(v * RHO_ESCALA)}</td>')
             h.append(f'<tr bgcolor="{fundo}">{linha}</tr>')
     cab = "<tr>" + "".join(_th(t) for t in ("Combinação", "ν", "Seção", f"N<sub>Sd</sub> {_un('(tf)')}",
                                              f"M<sub>Sdx</sub> {_un('(tfm)')}", f"M<sub>Sdy</sub> {_un('(tfm)')}",
-                                             f"S<sub>d</sub>/R<sub>d</sub> {_un('(%)')}")) + "</tr>"
-    corpo = ["<h2>Análise Local</h2>", _tabela(cab, "".join(h)),
-             _notas("Obs: As combinações verificadas estão na tabela; em negrito, a que governa o lance. Topo e Base "
-                    "com o momento mínimo (11.3.3.4.3); Meio com a 2ª ordem local; «-»: estação sem verificação.")]
+                                             "S<sub>d</sub>/R<sub>d</sub>")) + "</tr>"
+    minima = max((s[5] for s in la.secoes if s[1] == "envoltoria_minima"), default=None)
+    desenho = (f'<h3>Seção transversal</h3><p><img src="secaotqs:{pilar_id}/{numero}"></p>' if la.contornos else "")
+    corpo = [desenho, "<h2>Análise Local</h2>", _tabela(cab, "".join(h)),
+             _notas("Obs: Em negrito, a maior relação de cada seção; «-»: seção sem verificação nesta combinação",
+                    f"Envoltória mínima (NBR 6118:2023, 11.3.3.4.3): maior S<sub>d</sub>/R<sub>d</sub> = {_num(minima, 2)}"
+                    if minima is not None else "",
+                    "ν: Força normal adimensional",
+                    "N<sub>Sd</sub>: Força normal solicitante de cálculo",
+                    "M<sub>Sdx</sub>: Momento fletor solicitante de cálculo em torno do eixo x",
+                    "M<sub>Sdy</sub>: Momento fletor solicitante de cálculo em torno do eixo y",
+                    "S<sub>d</sub>/R<sub>d</sub>: Relação solicitação por resistência")]
     return _pagina("".join(corpo))
+
+
+# --------------------------------------------------------------------------------------------- PL.7: a combinação
+def _eq(simbolo: str, indice: str, valor: str) -> str:
+    return f'<p class="eq">{simbolo}<sub>{indice}</sub> = {valor}</p>'
+
+
+def _duas_colunas(esquerda: str, direita: str) -> str:
+    return (f'<table cellspacing="0" cellpadding="0"><tr><td width="371" valign="top">{esquerda}</td>'
+            f'<td width="371" valign="top">{direita}</td></tr></table>')
+
+
+def _sub(texto: str) -> str:
+    return f'<p class="eq"><b>{texto}</b></p>'
+
+
+def _tfm(knm: float) -> str:
+    return f"{_tf(knm) + 0.0:.2f} tfm"
+
+
+def pagina_combinacao(ctx, pilar_id: str, numero: int, k: int, pavimento_id: str = "") -> str:
+    """PL.7: a k-ésima combinação do lance (na ordem da tabela da análise local), como a página do TQS V26: γn, topo e
+    base (esforços iniciais, momento mínimo e finais) e o meio nas duas direções (M1d,A, M1d,B, αb, λ1, mínimo, ℓe, λ e
+    2ª ordem local). Só mostra o que o dimensionamento guardou nas seções verificadas; o que ele não calculou (método
+    geral, por exemplo) fica com «-»."""
+    la = next((x for x in ctx.lances(pilar_id) if x.numero == numero), None)
+    nomes = list(_secoes_por_combinacao(la)) if la is not None else []
+    if not 1 <= k <= len(nomes):
+        return _pagina("<p class='nota'>Combinação fora do último processamento.</p>")
+    comb = nomes[k - 1]
+    r0 = ctx.lance_processado(pilar_id, numero).resultado
+    verificadas = [v for v in r0.escolha.resultado.verificadas if v.secao.combinacao == comb]
+
+    def pior(*estacoes):
+        vs = [v for v in verificadas if v.secao.estacao in estacoes]
+        return max(vs, key=lambda v: v.aproveitamento).secao if vs else None
+    meio = pior("intermediaria", "max_1a_ordem")
+    dirs = next((v.secao.direcoes for v in verificadas if v.secao.direcoes), ())
+    esb = [d.esbeltez for d in dirs]
+    # M1d,mín por unidade de N (0,015 + 0,03·h): cada seção mostra o do próprio NSd
+    minimos = [e.m1d_min / d.nd if e is not None and d.nd else None for d, e in zip(dirs, esb)] or [None, None]
+    gama_n = getattr(r0.dimensoes, "gama_n", None)
+    h = [f"<h3>{escape(_rotulo_da_combinacao(ctx, comb)[1])}</h3>"]
+    if gama_n is not None:
+        h += [_sub("Ponderador adicional"), _eq("γ", "n", _num(gama_n, 3)), "<br>"]
+
+    def extremo(titulo, qual):
+        s = pior(qual)
+        if s is None:
+            return f"<h2>{titulo}</h2>" + '<p class="eq">Seção sem verificação nesta combinação.</p>'
+        ini = [getattr(d, f"m_{qual}") for d in dirs] or [s.mx, s.my]
+        t = f"<h2>{titulo}</h2>" + _sub("Esforços iniciais") + _eq("N", "Sd,ini", f"{_tf(s.n):.2f} tf")
+        t += "".join(_eq("M", f"Sd,ini,{e}", _tfm(m)) for e, m in zip("xy", ini))
+        t += _sub("Imperfeição geométrica local")
+        t += "".join(_eq("M", f"1d,min,{e}", _tfm(m * s.n) if m is not None else "-") for e, m in zip("xy", minimos))
+        return t + _sub("Esforços finais") + _finais(s)
+
+    def _finais(s):
+        return (_eq("N", "Sd", f"{_tf(s.n):.2f} tf") + _eq("M", "Sdx", _tfm(s.mx)) + _eq("M", "Sdy", _tfm(s.my)))
+
+    h.append(_duas_colunas(extremo("Seção do topo", "topo"), extremo("Seção da base", "base")))
+
+    def direcao(eixo, d, e):
+        a, b = (d.m_topo, d.m_base) if abs(d.m_topo) >= abs(d.m_base) else (d.m_base, d.m_topo)
+        t = f"<h3>Direção {eixo}</h3>" + _sub("Esforços iniciais") + _eq("N", "Sd", f"{_tf(d.nd or meio.n):.2f} tf")
+        t += _eq("M", "1d,A", _tfm(d.m1d_a)) + _eq("M", "1d,B", _tfm(b * d.sinal()))
+        if e is None:
+            return t + _eq("M", "d,tot", _tfm(d.no_meio() * d.sinal()))
+        t += _eq("α", "b", _num(e.alfa_b, 3)) + _eq("λ", "1", _num(e.lambda_1, 1))
+        t += _sub("Imperfeição geométrica local") + _eq("M", "1d,min", _tfm(e.m1d_min))
+        t += _sub("Efeitos de 2ª ordem") + _eq("l", "e", f"{_num(e.le * 100, 1)} cm")
+        t += f'<p class="eq">λ = {_num(e.lam, 0)}</p>'
+        if e.dispensa:
+            t += '<p class="eq">Não é necessário calcular os efeitos locais de 2ª ordem.</p>'
+        else:
+            t += f'<p class="eq">Método: {escape(METODO_TQS.get(la.metodo, la.metodo or "-"))}</p>'
+        return t + _eq("M", "d,tot", _tfm(d.no_meio() * d.sinal()))
+
+    h.append("<h2>Seção do meio</h2>")
+    if meio is None:
+        h.append('<p class="eq">Seção sem verificação nesta combinação.</p>')
+    else:
+        if len(dirs) == 2:
+            h.append(_duas_colunas(direcao("X", dirs[0], esb[0]), direcao("Y", dirs[1], esb[1])))
+        h.append("<h3>Esforços finais na seção do meio</h3>" + _finais(meio))
+    minima = pior("envoltoria_minima")
+    if minima is not None:
+        v = max(v.aproveitamento for v in verificadas if v.secao.estacao == "envoltoria_minima")
+        h.append(_notas(f"O momento mínimo é verificado pela envoltória mínima (NBR 6118:2023, 11.3.3.4.3): maior "
+                        f"S<sub>d</sub>/R<sub>d</sub> = {_num(v, 2)}, com M<sub>Sdx</sub> = {_tfm(minima.mx)} e "
+                        f"M<sub>Sdy</sub> = {_tfm(minima.my)}."))
+    return _pagina("".join(h))
 
 
 def trilha(partes: list[str], ctx) -> list[tuple[str, str | None]]:
@@ -414,15 +583,24 @@ def trilha(partes: list[str], ctx) -> list[tuple[str, str | None]]:
         pav = partes[2] if len(partes) > 2 else ""
     elif partes and partes[0] == "lance":
         pav = partes[3] if len(partes) > 3 else ""
+    elif partes and partes[0] == "comb":
+        pav = partes[4] if len(partes) > 4 else ""
     if partes and partes[0] in LISTAGENS:
         return [(TITULOS_LISTAGENS[partes[0]], None)]
     t = [("Pilares", f"tqs/pilares{_sufixo(pav)}")]
-    if partes and partes[0] in ("pilar", "lance") and len(partes) > 1:
+    if partes and partes[0] in ("pilar", "lance", "comb") and len(partes) > 1:
         p = ctx.pilar(partes[1])
         nome = p.nome if p is not None else partes[1]
         t.append((f"Pilar {nome}", f"tqs/pilar/{partes[1]}{_sufixo(pav)}"))
-        if partes[0] == "lance" and len(partes) > 2:
-            t.append((f"Lance {partes[2]}", f"tqs/lance/{partes[1]}/{partes[2]}{_sufixo(pav)}"))
+        if partes[0] in ("lance", "comb") and len(partes) > 2:
+            t.append((f"Lance {partes[2]}" + (" (Flexão)" if partes[0] == "lance" else ""),
+                      f"tqs/lance/{partes[1]}/{partes[2]}{_sufixo(pav)}"))
+        if partes[0] == "comb" and len(partes) > 3:
+            la = next((x for x in ctx.lances(partes[1]) if str(x.numero) == partes[2]), None)
+            nomes = list(_secoes_por_combinacao(la)) if la is not None else []
+            k = int(partes[3])
+            num = _rotulo_da_combinacao(ctx, nomes[k - 1])[0] if 1 <= k <= len(nomes) else ""
+            t.append((f"Combinação {num or k}", None))
     return t[:-1] + [(t[-1][0], None)]
 
 

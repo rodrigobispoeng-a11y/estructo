@@ -122,6 +122,43 @@ def desenhar_rho_tqs(spec: str) -> QImage:
     return img
 
 
+LARGURA_SECAO_TQS, ALTURA_SECAO_TQS = 521, 531
+
+
+def desenhar_secao_tqs(contornos, barras, n_barras: int, bitola: float) -> QImage:
+    """PL.7: a seção do lance como na página do TQS V26: quadro branco com moldura preta, o concreto rosa com contorno
+    vermelho (a maior medida com 350 px), as barras em escala e «10 ø 10» em verde embaixo."""
+    img = QImage(LARGURA_SECAO_TQS, ALTURA_SECAO_TQS, QImage.Format.Format_ARGB32)
+    img.fill(QColor("#FFFFFF"))
+    xs, ys = [q[0] for c in contornos for q in c], [q[1] for c in contornos for q in c]
+    esc = 350.0 / max(max(xs) - min(xs), max(ys) - min(ys), 1e-6)
+    cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+
+    def tela(x, y):
+        return QPointF(275 + (x - cx) * esc, 227 - (y - cy) * esc)
+
+    p = QPainter(img)
+    p.setPen(QPen(QColor("#000000"), 1))
+    p.drawRect(0, 0, LARGURA_SECAO_TQS - 1, ALTURA_SECAO_TQS - 1)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QPen(QColor("#FF3030"), 1))
+    for k, c in enumerate(contornos):                       # o primeiro é o de fora; os outros, os vazados
+        p.setBrush(QBrush(QColor("#FFC8C8" if k == 0 else "#FFFFFF")))
+        p.drawPolygon(QPolygonF([tela(x, y) for x, y in c]))
+    p.setBrush(QBrush(QColor("#FF8484")))
+    for x, y, phi in barras:
+        r = max(2.5, phi / 2000.0 * esc)
+        p.drawEllipse(tela(x, y), r, r)
+    fonte = p.font()
+    fonte.setPixelSize(15)
+    p.setFont(fonte)
+    p.setPen(QColor("#00C800"))
+    for x, texto in ((92, str(n_barras)), (139, "ø"), (179, f"{bitola:g}")):
+        p.drawText(QPointF(x, 466), texto)
+    p.end()
+    return img
+
+
 def desenhar_lambda_tqs(spec: str) -> QImage:
     """PL.1: o ícone da esbeltez do relatório do TQS: três barras de altura crescente, `<nível>` delas cheias."""
     nivel = int(spec) if spec.isdigit() else 1
@@ -439,6 +476,10 @@ def imagem_do_recurso(texto: str, ctx) -> QImage | None:
         if la is not None:
             return desenhar_croqui(la.contornos, la.barras, la.phi_t, int(lado) if lado.isdigit() else LADO_CROQUI)
         return None
+    if texto.startswith("secaotqs:"):                       # PL.7: secaotqs:<pilar>/<lance>
+        pilar_id, _, n = texto[len("secaotqs:"):].partition("/")
+        la = next((x for x in ctx.lances(pilar_id) if str(x.numero) == n), None) if ctx is not None else None
+        return desenhar_secao_tqs(la.contornos, la.barras, la.n_barras, la.bitola) if la and la.contornos else None
     for prefixo, funcao in (("pilha:", desenhar_pilha), ("regua:", desenhar_regua), ("dispersao:", desenhar_dispersao),
                             ("linhas:", desenhar_linhas), ("rosca:", desenhar_rosca), ("radar:", desenhar_radar),
                             ("desvio:", desenhar_desvio), ("barra:", desenhar_barra),

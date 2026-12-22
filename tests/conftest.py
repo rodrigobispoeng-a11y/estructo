@@ -81,6 +81,7 @@ def lajes_padrao_antes_d2463():
     with pytest.MonkeyPatch.context() as mp:     # pelo padrão do catálogo: os fixtures de módulo (faixas_d444) ficam por cima
         for k, v in PADRAO_LAJES_ANTES_D2463.items():
             mp.setitem(cr.POR_CHAVE, k, dataclasses.replace(novos[k], padrao=v))
+        mp.setattr(cr, "CATALOGO", tuple(cr.POR_CHAVE[d.chave] if d.chave in novos else d for d in cr.CATALOGO))
         mp.setattr(cr, "PADROES_NOVOS_D2463", novos, raising=False)
         yield
 
@@ -92,6 +93,7 @@ def lajes_padrao_tqs_d2463():
     with pytest.MonkeyPatch.context() as mp:
         for k, d in cr.PADROES_NOVOS_D2463.items():
             mp.setitem(cr.POR_CHAVE, k, d)
+        mp.setattr(cr, "CATALOGO", tuple(cr.PADROES_NOVOS_D2463.get(d.chave, d) for d in cr.CATALOGO))
         yield
 
 

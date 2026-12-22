@@ -16,7 +16,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `medir_folhas.py` | abrir cada tipo de folha no editor até o quadro pintado | `medir_folhas.py <raiz> <obra.estr> <saida.json> [n_por_tipo] [perfil]` |
 | `medir_emissao.py` | emissão das folhas (DXF/PDF) com tempo por etapa e do carimbo | `medir_emissao.py <raiz> <obra.estr> <pasta_saida>` |
 | `medir_emissao_processos.py` | emissão pela janela com os processos (EM.15+): tempo, pico de memória da árvore, 2ª emissão | `PYTHONHASHSEED=0 [SEM_TRAVA=1] [DUAS=1] [PROC=n] [CRONOS=1] [SEM_PERSP=1] xvfb-run -a python medir_emissao_processos.py <raiz> <obra.estr> <pasta_saida>` |
-| `gerar_sem_protensao.py` | «Gerar detalhamento» sem a Protensão (SEM_PLANTAS=1: sem as folhas de fôrmas, para medir a 1ª emissão) | `gerar_sem_protensao.py <raiz> <obra.estr> <saida.estr>` |
+| `gerar_sem_protensao.py` | «Gerar detalhamento» sem a Protensão (SEM_PLANTAS=1: sem as folhas de fôrmas, para medir a 1ª emissão; SO_FORMAS=1: só as fôrmas e os cortes; UM_PROCESSO=1: uma folha de cada vez) | `gerar_sem_protensao.py <raiz> <obra.estr> <saida.estr>` |
 | `comparar_saida.py` | duas pastas de emissão: DXF por entidades e tabelas (layers, linhas, estilos), PDF sem datas | `comparar_saida.py <pasta_a> <pasta_b>` |
 | `medir_interface.py` | operações da interface numa obra grande, cada uma com cProfile próprio | `medir_interface.py <obra.estr> <saida>` |
 | `gd.py` | `tools/emitir_obra` com o tempo de cada etapa do «Gerar detalhamento» (`SEM_RENDER=1`, `CRONOS=mod:func,...`, `OBRA_JSON`; usar `ESTRUCTO_MEMORIA_LANCES=<pasta>`) | `gd.py <raiz> <pasta TQS\|.estr> <saída> <rótulo>` |

@@ -236,6 +236,29 @@ def _caixa_das_linhas(tabela) -> tuple[float, float, float, float]:
     return (e.extmin.x, e.extmin.y, e.extmax.x, e.extmax.y)
 
 
+def _que_dao_a_caixa(entidades) -> list:
+    """GD.23: as entidades sem as inserções repetidas que não mudam a caixa: de um mesmo bloco, com a mesma rotação e
+    escala, só as das pontas em x e em y (a caixa de cada uma é a mesma, deslocada pelo ponto de inserção). OBRA-7: as
+    3445 cubetas da garagem abriam o bloco uma a uma, ~7 s por medida."""
+    outras, pontas = [], {}
+    for e in entidades:
+        if (e.dxftype() != "INSERT" or e.attribs or e.mcount > 1
+                or tuple(e.dxf.extrusion) not in ((0.0, 0.0, 1.0), (0.0, 0.0, -1.0))):     # fora do plano xy
+            outras.append(e)
+            continue
+        d, p = e.dxf, e.dxf.insert
+        chave = (d.name, d.rotation, d.xscale, d.yscale, d.zscale, tuple(d.extrusion), p.z)
+        atual = pontas.get(chave)
+        if atual is None:
+            pontas[chave] = [e, e, e, e]
+            continue
+        for k, melhor in enumerate((p.x < atual[0].dxf.insert.x, p.x > atual[1].dxf.insert.x,
+                                    p.y < atual[2].dxf.insert.y, p.y > atual[3].dxf.insert.y)):
+            if melhor:
+                atual[k] = e
+    return outras + [e for grupo in pontas.values() for e in {id(x): x for x in grupo}.values()]
+
+
 def _caixa_mm(dxf) -> tuple[float, float, float, float]:
     from ezdxf import bbox
     fixa = dxf.header.custom_vars.get(CAIXA_FIXA)
@@ -245,7 +268,7 @@ def _caixa_mm(dxf) -> tuple[float, float, float, float]:
             return (x0, y0, x1, y1)
         except (TypeError, ValueError):
             pass
-    e = bbox.extents(dxf.modelspace(), fast=True)
+    e = bbox.extents(_que_dao_a_caixa(dxf.modelspace()), fast=True)
     if not e.has_data:
         raise ValueError("o desenho está vazio")
     return (e.extmin.x, e.extmin.y, e.extmax.x, e.extmax.y)

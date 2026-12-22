@@ -876,6 +876,11 @@ class Laje:
     base_elastica_kv: float = 0.0
     base_elastica_tensao_admissivel: float = 0.0     # kPa; > 0: kv pela tensão (tabela do escritório ou Bowles)
     base_elastica_nspt: bool = False
+    # VI.11e (D-2460): capitéis da laje MACIÇA lisa (regiões mais grossas em volta dos pilares, o «capitel» do Modelador
+    # do TQS com a espessura própria), polígonos em m, e a espessura total neles (m; 0 = sem capitel). Na nervurada o
+    # capitel é a região maciça da `NervuraLaje.capiteis`, com a espessura da laje
+    capiteis_macica: list[list[tuple[float, float]]] = field(default_factory=list)
+    espessura_capitel: float = 0.0
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 

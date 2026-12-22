@@ -207,6 +207,7 @@ class Precos:
     cordoalha: float = 0.0   # R$/kg de cordoalha (peso + 4 %), como o «Aço de protensão» dos preços do TQS
     ancoragem_ativa: float = 0.0     # R$ por ancoragem ativa (unidade, como no TQS)
     ancoragem_passiva: float = 0.0   # R$ por ancoragem passiva
+    forma_nervura: float = 0.0       # R$ por fôrma ou enchimento de nervura (R.8); 0 = sem preço
 
 
 def precos_do_projeto(projeto, edificio) -> Precos:
@@ -216,18 +217,21 @@ def precos_do_projeto(projeto, edificio) -> Precos:
     norma = getattr(edificio, "norma", "")
     v = lambda k: float(cr.valor_efetivo(k, sob, norma, edificio=getattr(edificio, "id", None)).valor)  # noqa: E731
     return Precos(v("custo_concreto"), v("custo_forma"), v("custo_aco"), v("custo_cordoalha"),
-                  v("custo_ancoragem_ativa"), v("custo_ancoragem_passiva"))
+                  v("custo_ancoragem_ativa"), v("custo_ancoragem_passiva"), v("custo_forma_nervura"))
 
 
 def custo(concreto: float, forma: float, aco: float, precos: Precos, cordoalha: float = 0.0, ativas: int = 0,
-          passivas: int = 0) -> dict:
+          passivas: int = 0, nervuras: int = 0) -> dict:
     """R$ por material: volume × preço do m³, área × preço do m², peso × preço do kg; com protensão, as cordoalhas
-    (kg com os 4 %) e as ancoragens (por unidade, ativas e passivas, como nos preços cadastrados do TQS)."""
+    (kg com os 4 %) e as ancoragens (por unidade, ativas e passivas, como nos preços cadastrados do TQS); com o preço
+    da fôrma de nervura cadastrado, as `nervuras` (unidades)."""
     saida = {"Concreto": concreto * precos.concreto, "Fôrmas": forma * precos.forma, "Aço": aco * precos.aco}
     if cordoalha > 0:
         saida["Cordoalhas"] = cordoalha * precos.cordoalha
     if ativas or passivas:
         saida["Ancoragens"] = ativas * precos.ancoragem_ativa + passivas * precos.ancoragem_passiva
+    if nervuras and precos.forma_nervura > 0:
+        saida["Fôrmas de nervuras"] = nervuras * precos.forma_nervura
     return saida
 
 
@@ -278,7 +282,7 @@ def carbono(c: "Consumo", f: FatoresCarbono) -> tuple[list, float]:
 
 
 COR_CUSTO = {"Concreto": "#9BB3CF", "Fôrmas": "#C08A2E", "Aço": "#3B6EA8", "Cordoalhas": "#1E7F78",
-             "Ancoragens": "#7A4FB0"}
+             "Ancoragens": "#7A4FB0", "Fôrmas de nervuras": "#8A9A5B"}
 
 
 def consumo_do_edificio(edificio) -> Consumo:

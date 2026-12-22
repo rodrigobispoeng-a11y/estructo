@@ -65,20 +65,23 @@ class memoria:
                 if _PERSISTENTE["chave"] != self.chave:
                     _PERSISTENTE["chave"], _PERSISTENTE["modelo"] = self.chave, {}
                 modelo = _PERSISTENTE["modelo"]
-            _MEMO.guardado, _MEMO.modelo = {}, modelo
+            _MEMO.guardado, _MEMO.modelo, _MEMO.estrutura = {}, modelo, {}
         _MEMO.nivel = nivel + 1
         return self
 
     def __exit__(self, *_):
         _MEMO.nivel -= 1
         if _MEMO.nivel == 0:
-            _MEMO.guardado = _MEMO.modelo = None
+            _MEMO.guardado = _MEMO.modelo = _MEMO.estrutura = None
         return False
 
 
 # GD.8 (14/12/2026): o que só depende dos elementos e dos documentos (não das vistas nas folhas) vale enquanto as
 # diferenças aplicadas só mexem nas vistas (a montagem das folhas da OBRA-3 aplica ~1100 delas)
 SO_VISTAS = frozenset({"VistaFolha"})
+# GD.22 (22/12/2026): o que só depende dos elementos da estrutura (os sólidos dos quantitativos, a marca do modelo) vale
+# também quando as diferenças mexem nos desenhos: os documentos das folhas e as cotas e textos das plantas
+SO_DESENHOS = SO_VISTAS | {"DocumentoDesenho", "DesenhoPlanta", "CotagemPlanta"}
 
 
 def esquecer(tipos=None) -> None:
@@ -90,6 +93,21 @@ def esquecer(tipos=None) -> None:
         if getattr(_MEMO, "modelo", None):
             _MEMO.modelo = {}
         _PERSISTENTE["chave"], _PERSISTENTE["modelo"] = None, {}
+    if (tipos is None or not set(tipos) <= SO_DESENHOS) and getattr(_MEMO, "estrutura", None):
+        _MEMO.estrutura = {}
+
+
+def da_estrutura(tipo: str, edificio, conta, *chave):
+    """GD.22: `conta()`, que só lê os elementos da estrutura do `edificio`, guardada na `memoria()` aberta (sem ela, conta
+    sempre). `chave`: o que mais muda o resultado. Quem recebe só lê; elemento ou critério mudado sem `comandos.aplicar`
+    dentro da memória pede `esquecer()`."""
+    m = getattr(_MEMO, "estrutura", None)
+    if m is None:
+        return conta()
+    k = (tipo, id(edificio), *chave)
+    if k not in m:
+        m[k] = (edificio, conta())
+    return m[k][1]
 
 
 def com_memoria(f):

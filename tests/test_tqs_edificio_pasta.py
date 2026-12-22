@@ -363,6 +363,24 @@ def test_trelicada_do_tqs_com_os_blocos():
     assert [(v.medida_x, v.medida_y) for v in lt2.nervura.vazios] == [(0.0, 0.0), (pytest.approx(0.3594), 0.0)]
 
 
+def test_nervurada_unidirecional_com_as_pecas():
+    """VI.11e3e2: nervurada numa direção só com os VNERV. Medidas X do NERV (LN 9, DN 40) = nervuras em y: fôrma a 90°. O
+    VNERV a 0° com ESX 40 e ESY 60 tem 60 cm ao longo da nervura: comprimento da peça 0,60, inteira (medida 0); com ESY
+    35, cortada. Volume da inteira: 0,12 · 0,60 · 0,40 = 0,0288 m³ (HN 12, faces verticais)."""
+    ldf = LDF_TOPO.replace("  PA 1 MOR\n", "VNERV  49.0, 100.0 ANG   0.00000 ESX 40.0000 ESY 60.0000 NVD 208\n"
+                                           "VNERV  49.0, 147.50 ANG   0.00000 ESX 40.0000 ESY 35.0000 NVD 208\n  PA 1 MOR\n")
+    from estructo.modelo.formas_nervura import volume_do_vazio
+    from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
+    tabela = {"TJVAZ15": (0.18, 0.0), "COBERT3": (0.10, 0.10), "MOTORELV": (3.0, 0.0)}
+    plantas = [PlantaTQS("Fundacao", "Fundação", 0.0, 3.0, ler_ldf(LDF_BASE, FATOR, tabela, tolerante=True)),
+               PlantaTQS("Cobertura", "Cobertura", 3.0, 3.0, ler_ldf(ldf, FATOR, tabela, tolerante=True))]
+    e, _avisos = edificio_de_ldf("T", plantas, 25.0)
+    n = next(lj for p in e.pavimentos for lj in p.lajes if lj.nome == "LT2").nervura
+    assert (n.forma.tipo, n.angulo, n.forma.comprimento) == ("unidirecional", pytest.approx(90.0), pytest.approx(0.60))
+    assert [(v.medida_x, v.medida_y) for v in n.vazios] == [(0.0, 0.0), (pytest.approx(0.35), 0.0)]
+    assert volume_do_vazio(n.forma) == pytest.approx(0.0288)
+
+
 def test_cobrimento_das_vigas_pelo_relger(pasta):
     """VI.10 (06/12/2026): «Cob/S=2.0 0.0 CM» da VT1 no VIGAS/RELGER.LST da planta → Viga.cobrimento = 0,020 m; viga
     do RELGER que não está no LDF não muda nada; sem RELGER, o cobrimento fica None (o do edifício)."""

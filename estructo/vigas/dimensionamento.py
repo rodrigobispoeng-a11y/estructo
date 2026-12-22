@@ -198,6 +198,11 @@ class ParametrosViga:
     # VI.11c3d (D-2490): no negativo, as barras do arranjo pela primeira linha da tabela do TQS que cobre a As calculada
     # com o CG dela mesma, sem o laço do d′ (`_escolha_direta`). Critério `vigas_d_escolha_direta`; aqui não
     escolha_direta_d: bool = False
+    # VI.11d2h (D-2443): com o d′ do arranjo (D-2311/D-2490), a armadura COMPRIMIDA da armadura dupla fica no d′ fixo
+    # da face oposta, não no CG das barras tracionadas (com 5 ø25 em 3 camadas, CG 14,9 cm, o As′ ia a 236 cm² e o
+    # cálculo voltava ao d′ fixo: P7 da V6 do Tipo 1 da EST-OP-TRANS-16, 17,9 × 23,16 cm² do TQS). Critério
+    # `vigas_d_comprimida_fixa`; aqui não (o d′ das tracionadas também na comprimida, como antes)
+    comprimida_fixa_d: bool = False
 
     @property
     def d_linha(self) -> float:
@@ -1287,9 +1292,17 @@ def _flexao_pelo_arranjo(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
     if r.d_linha / 100.0 >= piso - 1e-9:                # d′ do resultado em cm
         return r
     try:
-        return fx.dimensionar_md(bw, h, piso, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim)
+        return fx.dimensionar_md(bw, h, piso, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim,
+                                 d_linha_comp=_d_comprimida(dl, piso, par))
     except (ValueError, ArithmeticError):
         return r
+
+
+def _d_comprimida(dl: float, d_tracionada: float, par: ParametrosViga) -> float:
+    """D-2443: d′ (m) da armadura comprimida da armadura dupla (17.2.4.1): o d′ fixo da face oposta com
+    `comprimida_fixa_d`, senão o mesmo d′ das tracionadas (antes). RELDTFPS do TQS V25 (EST-OP-TRANS-16, Tipo 1, V6
+    15 × 50, Mk 21,69 tf·m, CG 14,9): As 23,16 e Asl 15,24; com o d′ fixo de 5 cm na comprimida, 23,10 e 15,16."""
+    return dl if par.comprimida_fixa_d else d_tracionada
 
 
 def _escolha_direta(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
@@ -1307,7 +1320,8 @@ def _escolha_direta(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
         piso = max(piso, par.cobrimento + max(par.phi_estribo, ESTRIBO_MINIMO_CG_TQS) / 1000.0 + par.cg_minimo_d)
     piso = min(piso, 0.5 * h)
     try:
-        base = fx.dimensionar_md(bw, h, piso, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim)
+        base = fx.dimensionar_md(bw, h, piso, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim,
+                                 d_linha_comp=_d_comprimida(dl, piso, par))
     except (ValueError, ArithmeticError):
         return None
     if not math.isfinite(base.as_adotada) or base.excede_as_max:
@@ -1325,7 +1339,8 @@ def _escolha_direta(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
                             ADICIONAL_SUPERIOR_TQS) / 100.0
         d_l = min(max(cg, piso), 0.5 * h)
         try:
-            r = fx.dimensionar_md(bw, h, d_l, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim)
+            r = fx.dimensionar_md(bw, h, d_l, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim,
+                                  d_linha_comp=_d_comprimida(dl, d_l, par))
         except (ValueError, ArithmeticError):
             return None
         if not math.isfinite(r.as_adotada) or r.excede_as_max:
@@ -1355,7 +1370,8 @@ def _flexao_pelo_arranjo_cg(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, li
         vistos.add(round(novo, 6))
         atual = novo
         try:
-            r = fx.dimensionar_md(bw, h, atual, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim)
+            r = fx.dimensionar_md(bw, h, atual, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim,
+                                  d_linha_comp=_d_comprimida(dl, atual, par))
         except (ValueError, ArithmeticError):
             return base
         if repete and par.tabela_barras_d:

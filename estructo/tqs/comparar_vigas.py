@@ -496,10 +496,13 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
                     continue
                 t = st.as_ if st is not None else None
                 e = se.resultado.as_adotada + d_tor if se is not None else None
+                crit_as = ""
+                if rot == "As vão (+)" and e is not None:
+                    e, crit_as = _as_vao_com_comprimida_dos_apoios(e, ne, nd)
                 lin(k, "Flexão", rot, "cm²", t, e, TOL_AS, 0.005, "As",
                     txt_t=(f"{st.regime} {st.barras}".strip() if st else ""),
                     txt_e=(f"x/d = {se.resultado.x_d:.2f}" if se is not None else ""),
-                    info=_barras_nao_cabem(st))
+                    crit=crit_as, info=_barras_nao_cabem(st))
             cort = next((t for t in res.cortante if t.vao == ve.indice), None)
             if vr.cisalhamento:
                 vsd_t = max(x.vsd for x in vr.cisalhamento) * f
@@ -715,6 +718,20 @@ def linhas_csv(comparacoes: list[ComparacaoViga], planta: str = "") -> list[list
                           n(x.tqs), n(x.estructo), n(x.diferenca), n(x.diferenca_pct), x.situacao, x.criterio,
                           x.texto_tqs, x.texto_estructo])
     return saida
+
+
+def _as_vao_com_comprimida_dos_apoios(e: float, ne, nd) -> tuple[float, str]:
+    """D-2443 (VI.11d2h, 22/12/2026): o «As» do meio do vão no RELGER é a armadura de baixo do vão, a maior entre a do
+    M+ e a comprimida (AsL) dos negativos com armadura dupla nas duas pontas (RELDTFPS.LST: «As,max no vão após
+    comparação com Asl nos extremos»; EST-OP-TRANS-16, Tipo 1, V6 15 × 50: As do M+ 6,30, Asl do P7 15,24 → 15,24).
+    O Estructo põe o As′ do apoio em «Apoio …» (17.2.4.1); aqui ele entra no As de baixo do vão, como no TQS."""
+    linha = [(s.resultado.as_comp, s.rotulo) for s in (ne, nd)
+             if s is not None and getattr(s.resultado, "armadura_dupla", False) and s.resultado.as_comp > 0.0]
+    if not linha or max(linha)[0] <= e:
+        return e, ""
+    a, rot = max(linha)
+    return a, (f"As′ de {rot} ({a:.2f} cm²) maior que o As do M+ ({e:.2f} cm²), como o TQS (RELDTFPS «As,max no "
+               f"vão após comparação com Asl nos extremos», D-2443)").replace(".", ",")
 
 
 def _barras_nao_cabem(st) -> str:

@@ -70,8 +70,8 @@ def test_b4_seis_estacas_como_o_tqs():
     ax = {f.posicao: f.as_cm2 for f in fx if f.direcao == "x"}
     assert set(ay) == {-0.9, 0.0, 0.9} and set(ax) == {-0.85, 0.85}
     assert ay[0.0] == pytest.approx(4.3 * FYD_TQS_SOBRE_ESTRUCTO, rel=0.02)
-    # em x a conta à mão dá 10,50 nas unidades do TQS (10,3 na listagem): fica a 2 %, dentro dos 5 % do aço
-    assert ax[0.85] == pytest.approx(10.3 * FYD_TQS_SOBRE_ESTRUCTO, rel=0.025)
+    # em x, três colunas: c = 90 − 20/3 = 83,3 (D-2447), 10,29 nas unidades do TQS (10,3 na listagem)
+    assert ax[0.85] == pytest.approx(10.3 * FYD_TQS_SOBRE_ESTRUCTO, rel=0.01)
 
 
 def test_braco_com_coefred():

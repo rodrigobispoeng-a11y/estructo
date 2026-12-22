@@ -682,7 +682,9 @@ class EdicaoPlantaMixin:
     def perguntar_carga_linear(self, titulo: str, onde: str = "", editando=None):
         """Gancho para os testes: a janela da carga linear (D-467); (natureza, valor, descrição, origem, caso) ou None.
         `editando`: a carga lançada que a janela abre preenchida (23/11/2026)."""
+        from estructo_ui import catalogos_tqs
         from estructo_ui.janelas.carga_linear import JanelaCargaLinear
+        catalogos_tqs.cargas(self)                       # CT.1: as paredes do catálogo por código entram na lista
         janela = JanelaCargaLinear(self._edificio_de_trabalho(), self.projeto.perfil_unidades, self, titulo, onde,
                                    editando if editando is not None else getattr(self, "_ultima_linear", None),
                                    editando is not None)

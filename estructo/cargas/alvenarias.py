@@ -19,11 +19,17 @@ concreto de 19 cm (3,4 kN/m², Tabela 2) com altura padrão de 1,10 m.
 
 A carga lançada guarda a escolha em `origem` ({"alvenaria": código, "altura": m, "peso": kN/m², "fonte": ...}), para
 a janela reabrir com a mesma parede e a mesma altura; mudar esta tabela depois não muda a carga já lançada.
+
+CT.1 (22/12/2026): as paredes do catálogo de cargas por código (TABCAR.DAT, tipo 1) entram na mesma lista, depois
+destas, com o código `CAT:<código>` (`usar_catalogo`). A origem delas guarda também a descrição: o projeto aberto num
+computador sem o catálogo continua reconhecendo e editando a parede.
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+
+from estructo.unidades import formatar_numero
 
 FONTE = "NBR 6120:2019, Tabela 2 (alvenaria estrutural, pior caso; 2 cm de revestimento por face)"
 FONTE_DIVISORIAS = "NBR 6120:2019, Tabela 3 (divisórias e caixilhos)"
@@ -52,13 +58,39 @@ ALVENARIAS = (
     Alvenaria("CXPP", "Caixilho de piso a piso (h ≤ 4,0 m)", 0.0, 0.5, fonte=FONTE_DIVISORIAS),
 )
 POR_CODIGO = {a.codigo: a for a in ALVENARIAS}
+PREFIXO_CATALOGO = "CAT:"
+SEPARADOR_PESO = "|"            # «CAT:BLOCO14|2.9»: o mesmo código com o peso guardado na carga, diferente do catálogo
+FONTE_CATALOGO = "Catálogo de cargas por código"
+_DO_CATALOGO: dict[str, Alvenaria] = {}
+
+
+def usar_catalogo(paredes) -> None:
+    """Põe na lista as paredes do catálogo por código: (código, descrição, kN/m²) de cada uma. As que já estavam
+    ficam (podem ter vindo de uma carga do projeto); a de mesmo código passa a valer pelo catálogo."""
+    for codigo, descricao_, peso in paredes:
+        _DO_CATALOGO[PREFIXO_CATALOGO + codigo] = _parede_do_catalogo(PREFIXO_CATALOGO + codigo, descricao_, peso)
+
+
+def _parede_do_catalogo(codigo: str, descricao_: str, peso: float) -> Alvenaria:
+    return Alvenaria(codigo, descricao_, 0.0, peso,
+                     fonte=f"{FONTE_CATALOGO}: {_codigo_visivel(codigo)}")
+
+
+def _codigo_visivel(codigo: str) -> str:
+    base, separador, _peso = codigo.removeprefix(PREFIXO_CATALOGO).partition(SEPARADOR_PESO)
+    return base + (" (peso da carga lançada)" if separador else "")
+
+
+def paredes_disponiveis() -> tuple[Alvenaria, ...]:
+    """As paredes que as janelas oferecem: as pré-definidas e as do catálogo por código."""
+    return (*ALVENARIAS, *_DO_CATALOGO.values())
 
 
 def alvenaria(codigo: str) -> Alvenaria:
-    try:
-        return POR_CODIGO[codigo]
-    except KeyError:
-        raise ValueError(f"parede desconhecida: {codigo}") from None
+    a = POR_CODIGO.get(codigo) or _DO_CATALOGO.get(codigo)
+    if a is None:
+        raise ValueError(f"parede desconhecida: {codigo}")
+    return a
 
 
 def carga_linear(codigo: str, altura: float) -> float:
@@ -73,7 +105,8 @@ def carga_linear(codigo: str, altura: float) -> float:
 
 def origem(codigo: str, altura: float) -> dict:
     a = alvenaria(codigo)
-    return {"alvenaria": a.codigo, "altura": float(altura), "peso": a.peso, "fonte": a.fonte}
+    o = {"alvenaria": a.codigo, "altura": float(altura), "peso": a.peso, "fonte": a.fonte}
+    return {**o, "descricao": a.descricao} if codigo.startswith(PREFIXO_CATALOGO) else o
 
 
 def descricao(codigo: str, altura: float) -> str:
@@ -81,11 +114,34 @@ def descricao(codigo: str, altura: float) -> str:
     return f"{alvenaria(codigo).descricao}, h = {altura:.2f} m".replace(".", ",")
 
 
+def rotulo(a: Alvenaria) -> str:
+    """O texto da lista das janelas; a do catálogo leva o código na frente e o peso com duas casas (2,55 kN/m²)."""
+    if a.codigo.startswith(PREFIXO_CATALOGO):
+        return f"{_codigo_visivel(a.codigo)}: {a.descricao} ({formatar_numero(a.peso, 2)} kN/m²)"
+    return f"{a.descricao} ({formatar_numero(a.peso, 1)} kN/m²)"
+
+
 def da_origem(origem_carga) -> tuple[str, float] | None:
-    """(código, altura) se a carga veio de uma parede pré-definida; None se não."""
-    if isinstance(origem_carga, dict) and origem_carga.get("alvenaria") in POR_CODIGO:
-        try:
-            return origem_carga["alvenaria"], float(origem_carga.get("altura", 0.0))
-        except (TypeError, ValueError):
-            return None
+    """(código, altura) se a carga veio de uma parede pré-definida ou do catálogo por código; None se não. A parede do
+    catálogo que esta instalação não tem volta à lista com o peso e a descrição guardados na própria carga; se o
+    catálogo daqui tem o mesmo código com outro peso, a da carga entra como item próprio (vale o peso da carga)."""
+    if not isinstance(origem_carga, dict):
+        return None
+    codigo = origem_carga.get("alvenaria")
+    try:
+        altura = float(origem_carga.get("altura", 0.0))
+        if codigo in POR_CODIGO:
+            return codigo, altura
+        if isinstance(codigo, str) and codigo.startswith(PREFIXO_CATALOGO):
+            peso = float(origem_carga["peso"])
+            if not (math.isfinite(peso) and peso > 0):
+                return None
+            do_catalogo = _DO_CATALOGO.get(codigo)
+            if do_catalogo is not None and not math.isclose(do_catalogo.peso, peso, rel_tol=1e-9):
+                codigo = f"{codigo.split(SEPARADOR_PESO)[0]}{SEPARADOR_PESO}{peso!r}"
+            if codigo not in _DO_CATALOGO:
+                _DO_CATALOGO[codigo] = _parede_do_catalogo(codigo, str(origem_carga.get("descricao") or codigo), peso)
+            return codigo, altura
+    except (KeyError, TypeError, ValueError):
+        return None
     return None

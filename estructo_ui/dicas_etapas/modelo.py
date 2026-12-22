@@ -79,6 +79,8 @@ DICAS = {
     "lajes.carregamentos": "Cargas por área da laje escolhida (ou lineares da viga escolhida). " + CTRL_Z,
     "lajes.vinculacoes": "Mostra e troca a vinculação das bordas das lajes (apoiada, engastada, livre).",
     "lajes.enchimentos": "Catálogo de enchimentos (EPS, cubetas, blocos) para as lajes nervuradas e treliçadas.",
+    "lajes.catalogo_vigotas": "Catálogo de treliças e de vigotas metálicas: medidas, peso e as que o dimensionamento "
+                              "usa.",
     "lajes.distribuir_nervuras": "Clique a laje: os enchimentos são distribuídos pela direção e pelo catálogo "
                                  "escolhidos.",
     "lajes.inserir_cubeta": "Clique o ponto: insere uma cubeta do catálogo na laje nervurada.",

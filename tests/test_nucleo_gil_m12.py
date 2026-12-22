@@ -40,7 +40,8 @@ def test_linha_principal_anda_durante_a_conta_do_nucleo():
     contorno = _circulo(400, 10.0)
     regiao = rs.Regiao(contorno, [_circulo(60, 2.0)])
     rnd = np.random.default_rng(13)
-    pontos = (rnd.random((60_000, 2)) * 24.0 - 12.0).tolist()
+    # 180 mil pontos: com 60 mil a conta levou 49,99 ms numa máquina rápida do CI (22/12/2026), menos que os 50 exigidos
+    pontos = (rnd.random((180_000, 2)) * 24.0 - 12.0).tolist()
     resposta: dict = {}
     pronto = threading.Event()
 

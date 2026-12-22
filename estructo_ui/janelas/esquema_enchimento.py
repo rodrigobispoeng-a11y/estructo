@@ -34,6 +34,14 @@ def projetar(x: float, y: float, z: float) -> tuple[float, float]:
 def faces_do_bloco(q: en.EsquemaDoItem) -> list[tuple[str, list[tuple[float, float, float]]]]:
     """Faces à vista, de trás para a frente: (tom, vértices). Bloco centrado na origem, apoiado em z = 0."""
     xi, xs, yi, ys, h, a = q.x_inferior / 2, q.x_superior / 2, q.y_inferior / 2, q.y_superior / 2, q.altura, q.encaixe
+    if q.calha > 0:              # CT.3: em cima das abas das duas pontas passa a nervura transversal
+        a = q.altura_aba
+        abas = [("topo", [(s * xs, -yi, a), (s * xi, -yi, a), (s * xi, yi, a), (s * xs, yi, a)]) for s in (-1, 1)]
+        return [*abas, ("lado", [(-xi, yi, 0), (xi, yi, 0), (xi, yi, a), (-xi, yi, a)]),
+                ("ponta", [(xi, -yi, 0), (xi, yi, 0), (xi, yi, a), (xi, -yi, a)]),
+                ("topo", [(-xs, -ys, h), (xs, -ys, h), (xs, ys, h), (-xs, ys, h)]),
+                ("lado", [(-xs, ys, a), (xs, ys, a), (xs, ys, h), (-xs, ys, h)]),
+                ("ponta", [(xs, -ys, a), (xs, ys, a), (xs, ys, h), (xs, -ys, h)])]
     topo = ("topo", [(-xs, -ys, h), (xs, -ys, h), (xs, ys, h), (-xs, ys, h)])
     if a > 0:                    # encaixe: a parte de baixo, mais estreita, fica atrás da de cima
         lados = [("lado", [(-xi, yi, 0), (xi, yi, 0), (xi, yi, a), (-xi, yi, a)]),
@@ -61,6 +69,8 @@ def cotas_do_bloco(q: en.EsquemaDoItem) -> list[tuple]:
         cotas.append((q.x_superior, (-xs, -ys, h), (xs, -ys, h), (0, -1, 0)))
     if abs(ys - yi) > en.TOL:
         cotas.append((q.y_superior, (-xs, ys, h), (-xs, -ys, h), (-1, 0, 0)))
+    if q.calha > 0:
+        cotas.append((q.calha, (xs, -yi, q.altura_aba), (xi, -yi, q.altura_aba), (0, -1, 0)))
     return cotas
 
 
@@ -225,7 +235,11 @@ class QuadroEnchimento(QWidget):
     def _texto(q: en.EsquemaDoItem, trelicada: bool) -> str:
         h, v = q.horizontal, q.vertical
         if trelicada:
-            return f"Intereixo das vigotas {_cm(h.intereixo)} cm; comprimento do bloco {_cm(q.x_inferior)} cm."
+            texto = f"Intereixo das vigotas {_cm(h.intereixo)} cm; comprimento do bloco {_cm(q.x_superior)} cm."
+            if q.calha > 0:
+                texto += (f" Calha transversal de {_cm(q.calha)} cm em cada ponta: nervura transversal de "
+                          f"{_cm(2 * q.calha)} cm a cada {_cm(q.x_inferior)} cm.")
+            return texto
         linhas = "".join(
             f"<tr><td>{nome}</td><td align='right'>{_cm(getattr(h, c))}</td>"
             f"<td align='right'>{_cm(getattr(v, c)) if v else ''}</td></tr>"

@@ -49,7 +49,9 @@ def catalogo_tqs(janela) -> tuple[list[en.ItemEnchimento], list[str]]:
     pasta = str(_criterio(janela, "lajes_enchimento_pasta_tqs"))
     base = float(_criterio(janela, "lajes_enchimento_base_vigota"))
 
-    itens, avisos = en.catalogo_tqs(lambda nome: ler_bytes(nome, pasta), base, _criterio(janela, "lajes_enchimento_fabricantes_meia"))
+    itens, avisos = en.catalogo_tqs(lambda nome: ler_bytes(nome, pasta), base,
+                                    _criterio(janela, "lajes_enchimento_fabricantes_meia"),
+                                    bool(_criterio(janela, "lajes_enchimento_calha_no_comprimento")))
     avisos = [f"{a} em {pasta}" if a.endswith("não encontrado") else a for a in avisos]
     # o bloco padrão do escritório (40 × 100, D-449) vem primeiro: é o escolhido ao abrir a janela
     try:

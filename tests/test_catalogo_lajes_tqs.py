@@ -73,7 +73,7 @@ def test_enchimentos_e_largura_da_nervura_com_a_vigota():
     e, c = ler_enchimentos(ENCHTRE)
     assert (e.fabricante, e.nome, c.fabricante) == ("EPS Unidirecional", "H08/40/90", "Cerâmica")
     assert (e.altura, e.largura_inferior, e.largura_superior, e.comprimento) == pytest.approx((0.08, 0.36, 0.40, 0.9))
-    assert e.coluna5 == 1.5
+    assert e.calha == pytest.approx(0.015)
     assert e.largura_nervura(0.13) == pytest.approx(0.09) and e.largura_nervura(0.14) == pytest.approx(0.10)
     assert e.intereixo(0.13) == pytest.approx(0.49)
     assert e.peso_especifico == pytest.approx(0.018 * 9.80665)

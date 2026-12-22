@@ -99,6 +99,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
               "grelha_cruzamento_junto_face_todo_pilar", "grelha_cruzamento_na_ponta_do_pilar",
+              "grelha_cruzamento_junto_face_linha_que_chega",
               "grelha_cruzamento_face_planta_nervurada", "grelha_cruzamento_ponta_nervurada",
               "grelha_cruzamento_junto_pilar_nasce_laje",
               "grelha_nervurada_celula_borda_sem_linha", "grelha_nervura_mesa_minima_intereixo",
@@ -108,6 +109,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_capitel_macica_divisoes", "grelha_furo_sem_linha_na_borda",
               "grelha_distancia_face_viga", "grelha_toco_junto_ao_pilar", "grelha_toco_folga_face_oposta", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h", "grelha_trecho_rigido_h_maior", "grelha_apoio_alem_do_desenho", "grelha_apoio_fim_trecho_rigido",
               "grelha_laje_cruza_viga_no_pilar", "grelha_malha_dentro_do_pilar", "grelha_laje_corta_canto_pilar",
+              "grelha_linha_na_face_atravessa_pilar",
               "grelha_laje_alem_do_eixo_ate_pilar",
               "grelha_excentricidade_trechos",
               "grelha_precisao_nos", "grelha_distancia_estacoes_viga", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
@@ -1510,7 +1512,7 @@ class _Gerador:
                         if atravessa:
                             # D-2308: no pilar com viga, só a linha que ATRAVESSA o pilar (laje dos dois lados, como a
                             # y = 4,90 no P8 do Tipo da obra-padrão); a que só chega à face (x = 4,90 no P2 de borda do
-                            # EST-CT-D4-P2, D-1085) guarda o nó
+                            # EST-CT-D4-P2, planta nervurada, D-1085) guarda o nó; na maciça, D-2536 abaixo
                             fora = 2.0 * dmin
                             pa = (p0[0] + (t0 - fora) * d[0], p0[1] + (t0 - fora) * d[1])
                             pb = (p0[0] + (t1 + fora) * d[0], p0[1] + (t1 + fora) * d[1])
@@ -1522,6 +1524,12 @@ class _Gerador:
                                 cp = self.c_ponta_no_pilar() if self.p("grelha_cruzamento_na_ponta_do_pilar") >= 0.5 else 0.0
                                 if cp <= 0.0 or lado_a == lado_b:
                                     continue
+                                # D-2536 (FOR0003M.GRE do Tipo 1 e FOR0006M.GRE da Cobertura do EST-OP-PROTENDIDAS-19V, TQS
+                                # V25): na planta maciça a distância é a mesma da linha que atravessa; a y = 15,75, 5 cm
+                                # antes da face dos pilares de borda P10 e P11, passa direto pelas linhas que chegam a eles
+                                if self.p("grelha_cruzamento_junto_face_linha_que_chega") >= 0.5 and \
+                                        not self.pavimento_nervurado():
+                                    cp = max(cp, dmin)
                                 for c2 in linhas[outra]:
                                     if (lado_a and t0 - cp - pg.TOL <= c2 < t0 - pg.TOL) or \
                                             (lado_b and t1 + pg.TOL < c2 <= t1 + cp + pg.TOL):
@@ -2728,11 +2736,7 @@ class _Gerador:
             for no_face, laje, r, direcao, largura, fj, secao, fj_barra in regs:
                 q = self.nos[no_face]["xyz"][:2]
                 u = (1.0, 0.0) if direcao == "x" else (0.0, 1.0)
-                corda = None
-                for t0, t1 in _dentro(q, u, poli, borda=False):
-                    if t1 - t0 > pg.TOL and (abs(t0) <= 1e-6 or abs(t1) <= 1e-6):
-                        corda = t1 if abs(t0) <= 1e-6 else t0
-                        break
+                corda = self._corda_no_pilar(q, u, poli)
                 p_b = None if corda is None else (q[0] + corda * u[0], q[1] + corda * u[1])
                 if p_b is None or not any(d2 == direcao and math.dist(q2, p_b) <= 1e-3 for q2, d2 in faces):
                     # a mesma linha não sai do outro lado (célula com fôrma, viga, borda): G11 na face, como o nó
@@ -3501,6 +3505,29 @@ class _Gerador:
                                              None, None, None, (), "", origem))
         return no
 
+    def _corda_no_pilar(self, q, u, poli) -> float | None:
+        """t da outra ponta da corda do pilar na linha que passa por q (ponto do contorno) na direção u; None se a linha
+        só encosta no canto. D-2534 (VI.11b2b; FOR0003M.GRE do Tipo 1 do EST-OP-PROTENDIDAS-19, TQS V25): a linha que
+        corre exatamente sobre a face do pilar também o atravessa. P8 40 × 105 em (24; 8), linha x = 23,80 = face: os
+        nós dos dois cantos, (23,80; 7,475) e (23,80; 8,525), vão por RIGID ao apoio da viga no centroide, e entre eles
+        há barra RIGID; antes, cada canto tinha a mola própria do G11. Só com laje do lado de fora da face, como no
+        caso medido: na face sobre o bordo livre da laje a linha não tem laje de lado nenhum e sai ali. Critério
+        `grelha_linha_na_face_atravessa_pilar`."""
+        na_face = self.p("grelha_linha_na_face_atravessa_pilar") >= 0.5
+        for borda in (False, True) if na_face else (False,):
+            for t0, t1 in _dentro(q, u, poli, borda=borda):
+                if t1 - t0 > pg.TOL and (abs(t0) <= 1e-6 or abs(t1) <= 1e-6):
+                    if borda and not self._laje_fora_da_face(q, u, 0.5 * (t0 + t1), poli):
+                        continue
+                    return t1 if abs(t0) <= 1e-6 else t0
+        return None
+
+    def _laje_fora_da_face(self, q, u, t, poli) -> bool:
+        """D-2534: há laje a 5 cm da face do pilar, do lado de fora, no ponto t da linha que corre sobre ela."""
+        x = (q[0] + t * u[0], q[1] + t * u[1])
+        lados = [(x[0] - s * 0.05 * u[1], x[1] + s * 0.05 * u[0]) for s in (1.0, -1.0)]
+        return any(pg.ponto_no_poligono(p, poli) == pg.FORA and self._laje_no_ponto(p) for p in lados)
+
     def linha_atravessa_pilar(self, pilar, poli, q, d, sem_trelicada: bool = False) -> bool:
         """D-1931 (VI.10b3j, hipótese medida): a linha da malha que chega à face do pilar em q ATRAVESSA o pilar e sai
         na face oposta para laje desta planta. No .GRE do TQS V26 o G11 só age na barra que termina no pilar; a linha
@@ -3528,13 +3555,9 @@ class _Gerador:
         if n <= pg.TOL:
             return False
         u = (d[0] / n, d[1] / n)
-        corda = None
-        for t0, t1 in _dentro(q, u, poli, borda=False):
-            if t1 - t0 > pg.TOL and (abs(t0) <= 1e-6 or abs(t1) <= 1e-6):
-                corda = t1 if abs(t0) <= 1e-6 else t0
-                break
+        corda = self._corda_no_pilar(q, u, poli)
         if corda is None:
-            return False                  # a linha só encosta no canto ou corre sobre a face
+            return False                  # a linha só encosta no canto (ou corre sobre a face, com a D-2534 desligada)
         lado = 1.0 if corda > 0 else -1.0
         if self._viga_logo_alem_do_pilar(q, u, corda, lado):
             return True

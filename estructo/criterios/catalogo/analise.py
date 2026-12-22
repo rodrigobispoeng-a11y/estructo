@@ -326,6 +326,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: viga inclinada (rampa) com a área da alma na força normal (1 sim, 0 área da seção T)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2213, .POR/.RSX do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-2535 (EST-OP-PROTENDIDAS-5VI, -5V e EST-OP-TRANS-5, .RSX do TQS V25): a mesa também fica fora da torção
+    DefinicaoCriterio("portico_viga_torcao_da_alma",
+                      "Pórtico: inércia à torção da viga em T só com a alma b × h, sem a mesa, como o TQS (1 sim; 0 a "
+                      "alma mais as mesas)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2535: J = |T|·L/(G·Δθ) das barras de viga do FOR0001.RSX do TQS)",
+                      ("escritório", "edifício"), _GLOBAL),
     # D-2457 (EST-OP-CARGAS-16B, FOR0001.POR/.RSX do TQS V25): a mesma área da alma da D-2213 na viga plana: a mesa só
     # entra nas inércias. Pesa onde o piso leva força no plano (empuxo do subsolo). 1 = como o TQS; 0 = área da seção T
     DefinicaoCriterio("portico_viga_area_da_alma",
@@ -762,6 +769,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "só chega à face do pilar (1, como o TQS; 0 cria o nó)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2309)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2536 (22/12/2026, FOR*M.GRE do EST-OP-PROTENDIDAS-19V, TQS V25): na planta maciça a y = 15,75, 5 cm antes da face
+    # dos pilares de borda P10 (Tipo 1) e P11 (Cobertura), não tem nó com as linhas que só chegam a eles
+    DefinicaoCriterio("grelha_cruzamento_junto_face_linha_que_chega",
+                      "Grelha: na planta maciça, sem nó no cruzamento de linhas de laje a até 5 cm da face também na linha "
+                      "que só chega à face do pilar (1, como o TQS; 0 só dentro da ponta plastificada de 1 cm, D-2309)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2536)", ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-2339 (16/12/2026, FOR0004M.GRE do TQS V26 da obra-padrão, Piso 2): na planta nervurada (grelha do NERVURA.DAT,
     # D-2300) junto da face do pilar com viga só o cruzamento entre faixas da treliçada fica sem nó (P2: y = 0,155 pela
     # x = 4,90, 3 cm); a maciça (P16: x = 7,35 pela y = 4,90, 2,5 cm) e a vigota guardam o nó
@@ -1354,6 +1368,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (D-2124: FOR0006M.GRE do TQS V26 da OBRA-8, linha y = 47,654 no P13 até o nó "
                       "2073 da V333 e RIGID das faces ao apoio dela)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2534 (VI.11b2b, 22/12/2026): a linha da malha exatamente sobre a face do pilar também o atravessa
+    DefinicaoCriterio("grelha_linha_na_face_atravessa_pilar",
+                      "Grelha: a linha da laje que corre exatamente sobre a face do pilar também o atravessa (os dois "
+                      "cantos por barra rígida ao apoio do pilar), como o TQS (1 sim, 0 não)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2534: FOR0003M.GRE do TQS V25, Tipo 1 do EST-OP-PROTENDIDAS-19, linha "
+                      "x = 23,80 na face do P8: RIGID 6527 e 6528 dos cantos ao apoio da V4 no centroide)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-2369 (VI.11c2b, 20/12/2026): a linha que corta o canto do pilar no trecho da face ao eixo da viga apoia nele
     DefinicaoCriterio("grelha_laje_corta_canto_pilar",
                       "Grelha: a linha da laje que, entre a face e o eixo da viga, corta o canto de um pilar apoia nele "
@@ -1603,6 +1625,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_rampa_cota_real": ("Análise", "Vigas"),
     "portico_rampa_area_da_alma": ("Análise", "Vigas"),
     "portico_viga_area_da_alma": ("Análise", "Vigas"),
+    "portico_viga_torcao_da_alma": ("Análise", "Vigas"),
     "portico_laje_rampa_so_inclinadas": ("Análise", "Vigas"),
     "portico_inercia_lateral_sem_laje_alma": ("Análise", "Vigas"),
     "portico_faixa_segunda_adiada": ("Análise", "Lajes"),
@@ -1753,6 +1776,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_mola_secao_varia_tqs": ("Análise", "Lajes", "Vigas", "Pilares"),
     "grelha_nervura_ate_a_face": ("Análise", "Lajes"),
     "grelha_laje_corta_canto_pilar": ("Análise", "Lajes"),
+    "grelha_linha_na_face_atravessa_pilar": ("Análise", "Lajes"),
     "grelha_laje_alem_do_eixo_ate_pilar": ("Análise", "Lajes"),
     "grelha_trecho_rigido_vigas": ("Análise", "Vigas"),
     "grelha_excentricidade_trechos": ("Análise", "Vigas"),
@@ -1766,6 +1790,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_distancia_contorno": ("Análise", "Lajes"),
     "grelha_cruzamento_junto_face_todo_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_cruzamento_na_ponta_do_pilar": ("Análise", "Lajes", "Pilares"),
+    "grelha_cruzamento_junto_face_linha_que_chega": ("Análise", "Lajes", "Pilares"),
     "grelha_cruzamento_face_planta_nervurada": ("Análise", "Lajes", "Pilares"),
     "grelha_cruzamento_ponta_nervurada": ("Análise", "Lajes", "Pilares"),
     "grelha_cruzamento_junto_pilar_nasce_laje": ("Análise", "Lajes", "Pilares"),

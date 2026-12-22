@@ -135,6 +135,32 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
                       "faixas FAN do TQS sobre o P6 da EST-OP-LAJES (D-2467); D-2337", _TODOS,
                       ("dimensionamento de lajes",), tipo="sim/não"),
+    # VI.11e3d5 (22/12/2026, D-2468)
+    DefinicaoCriterio("lajes_faixas_negativas_tqs",
+                      "Lajes: negativo entre maciças vizinhas em faixas ao longo da viga, como o TQS (não: o pico da grelha no "
+                      "apoio inteiro)", "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "faixas FAN do TQS na Cobertura da EST-OP-LAJES (D-2468)", _TODOS,
+                      ("dimensionamento de lajes",), tipo="sim/não"),
+    DefinicaoCriterio("lajes_faixas_negativas_pm1",
+                      "Lajes: agrupamento das faixas negativas, %M1 (fração do momento máximo)",
+                      "Lajes: dimensionamento", 0.50, 0.00, 1.00, "adimensional",
+                      "critérios de lajes do TQS (faixas negativas: 50, 20, 50 e 20 %; D-2468)", _TODOS,
+                      ("dimensionamento de lajes",)),
+    DefinicaoCriterio("lajes_faixas_negativas_pm2",
+                      "Lajes: agrupamento das faixas negativas, %M2 (tolerância acima de M̄)",
+                      "Lajes: dimensionamento", 0.20, 0.00, 1.00, "adimensional",
+                      "critérios de lajes do TQS (faixas negativas: 50, 20, 50 e 20 %; D-2468)", _TODOS,
+                      ("dimensionamento de lajes",)),
+    DefinicaoCriterio("lajes_faixas_negativas_pc1",
+                      "Lajes: agrupamento das faixas negativas, %C1 (fração do maior comprimento)",
+                      "Lajes: dimensionamento", 0.50, 0.00, 1.00, "adimensional",
+                      "critérios de lajes do TQS (faixas negativas: 50, 20, 50 e 20 %; D-2468)", _TODOS,
+                      ("dimensionamento de lajes",)),
+    DefinicaoCriterio("lajes_faixas_negativas_pc2",
+                      "Lajes: agrupamento das faixas negativas, %C2 (tolerância acima do comprimento médio)",
+                      "Lajes: dimensionamento", 0.20, 0.00, 1.00, "adimensional",
+                      "critérios de lajes do TQS (faixas negativas: 50, 20, 50 e 20 %; D-2468)", _TODOS,
+                      ("dimensionamento de lajes",)),
     DefinicaoCriterio("lajes_positivo_espacamento_franca",
                       "Lajes: positivo com espaçamento de 16 a 20 cm (procedimento França 9503)",
                       "Lajes: dimensionamento", False, 0.0, 0.0, "adimensional",
@@ -839,6 +865,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "lajes_faixas_media_md_min_tqs": ("Lajes",),                                    # D-2464
     "lajes_wood_armer_tqs": ("Lajes",),                                             # D-2466
     "lajes_momento_largura_secao_tqs": ("Lajes",),                                  # D-2467
+    **{f"lajes_faixas_negativas_{k}": ("Lajes",) for k in ("tqs", "pm1", "pm2", "pc1", "pc2")},     # D-2468
     "lajes_minima_md_min_tqs": ("Lajes",),                                          # D-2463
     **{k: ("Lajes", "Modelagem") for k in ("lajes_enchimento_afastamento_borda_nervurada",
                                            "lajes_enchimento_afastamento_borda_trelicada",

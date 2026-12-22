@@ -157,11 +157,12 @@ class FormasProntas:
     resumo: list
     nao_couberam: list
     feitos: int
+    cortes_prontos: dict = field(default_factory=dict)          # GD.23: {id do corte do edifício: documento}
 
 
 def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: bool | None = None,
           planta=None, corte=None, aviso=None, so_formas: bool = False,
-          formas: FormasProntas | None = None) -> ResultadoGerar | FormasProntas:
+          formas: FormasProntas | None = None, processos=None) -> ResultadoGerar | FormasProntas:
     """As folhas das `categorias` (chaves de `CATEGORIAS`) para os `pavimentos` (ids; None = todos).
 
     Fôrmas (27/11/2026): `planta(pavimento_id, escala=None) -> (dxf em mm do modelo, N da escala 1:N)` (com
@@ -175,7 +176,10 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
     GD.10 (14/12/2026): `so_formas` faz só os cortes automáticos e as folhas de fôrmas e devolve `FormasProntas` (o
     edifício volta como estava); `formas` (de um `gerar(..., so_formas=True)` das mesmas categorias e pavimentos)
     entrega essa parte pronta e segue com as outras. Quem chama garante que nada que as fôrmas leem mudou entre os
-    dois (o «Gerar detalhamento» só muda no meio as plantas de lajes e os cabos)."""
+    dois (o «Gerar detalhamento» só muda no meio as plantas de lajes e os cabos).
+
+    GD.23 (22/12/2026): `processos` (`formas_em_processos.Processos`): as folhas de fôrmas montadas em processos de
+    trabalho e entregues na mesma ordem; None: uma de cada vez, aqui."""
     from estructo.modelo import comandos as cm
     from estructo.modelo import emissao as em
     if escritorio is None:
@@ -223,11 +227,19 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
         r.cortes = ce.cortes_automaticos(edificio, usados)
         edificio.cortes = cortes_antes + list(r.cortes)
     pronto = None
+    cortes_prontos = dict(formas.cortes_prontos) if formas is not None else {}
     try:
         if FORMAS in categorias and formas is None:
             from estructo.desenho import formas_entrega as fe
             from estructo.desenho import locacao_estacas as le
-            for p in pav_formas:
+            em_processos = False
+            if processos is not None and planta is not None and corte is not None:
+                from estructo.desenho import formas_em_processos as fp
+                em_processos = fp.montar(edificio, pav_formas, planta, corte, criterios, r, escritorio, novas, trocadas,
+                                         criados, passo, processos, cortes_prontos, CORTES in categorias)
+                if em_processos:
+                    andamento["feitos"] = len(pav_formas)       # os encartados e os só da locação não avisam
+            for p in pav_formas if not em_processos else ():
                 passo(f"Planta de fôrmas e corte — {p.nome}")
                 if le.so_na_locacao(edificio, p):
                     r.resumo.append(f"Fôrmas — {p.nome}: na planta de locação (D-1494)")
@@ -235,21 +247,7 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                 if fe.destino_do_encarte(edificio, p) is not None and not any(
                         x.conteudo == "Formas" and x.pavimento_id == p.id for x in edificio.folhas):
                     continue                # EO.3 (D-1323): vai encartado na folha do pavimento de baixo
-                f = next((x for x in edificio.folhas if x.conteudo == "Formas" and x.pavimento_id == p.id
-                          and not getattr(x, "locacao", "")), None)
-                if f is not None:           # uma cópia: a área do corte pode crescer (volta como `alteradas`)
-                    i = edificio.folhas.index(f)
-                    edificio.folhas[i] = copy.copy(f)
-                    trocadas.append((i, f, edificio.folhas[i]))
-                    f = edificio.folhas[i]
-                else:
-                    # 07/12/2026 (sequência das folhas): a planta do pavimento Fundação é a planta de locação
-                    nome = "Locação" if getattr(p, "tipo", "") == em.TIPO_FUNDACAO else "Formas"
-                    f = em.Folha(em.titulo_sugerido(nome, p.nome, edificio.folhas, escritorio, p.id, criterios),
-                                 "Formas", em.formatos_preferidos("Formas", criterios)[0], p.id)
-                    edificio.folhas.append(f)
-                    novas.append(f)
-                    r.resumo.append(f"Fôrmas — {p.nome}: folha {f.titulo}")
+                f = _folha_de_formas(edificio, p, criterios, escritorio, r, novas, trocadas)
                 # a folha já emitida também recebe: a planta já saía nela ao emitir (P.7l), o conteúdo é o mesmo
                 criados += _planta_e_corte(edificio, f, p, planta, corte, criterios, r)
                 if getattr(p, "tipo", "") == em.TIPO_FUNDACAO and le.tem_estacas(edificio):
@@ -257,7 +255,7 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                                                     trocadas)
         if so_formas:
             pronto = FormasProntas(chave, list(criados), list(novas), list(trocadas), list(r.cortes),
-                                   list(r.resumo), list(r.nao_couberam), andamento["feitos"])
+                                   list(r.resumo), list(r.nao_couberam), andamento["feitos"], cortes_prontos)
             return pronto
         if PERSPECTIVAS in categorias:
             passo("Perspectivas da estrutura")
@@ -350,7 +348,7 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                     _tipicos_nas_folhas_das_protendidas(edificio, usadas, criterios, criados, r)
         if CORTES in categorias:
             passo(ROTULOS[CORTES])
-            criados += _folhas_de_cortes(edificio, escritorio, criterios, r, novas)
+            criados += _folhas_de_cortes(edificio, escritorio, criterios, r, novas, cortes_prontos)
     finally:
         edificio.cortes = cortes_antes          # os automáticos voltam em `r.cortes`; a tela os grava no desfazer
         for dif in reversed(criados):
@@ -620,31 +618,64 @@ def _puxar_sem_os_que_falham(edificio, folha, docs, criterios):
     return None, fora
 
 
+def _folha_de_formas(edificio, p, criterios, escritorio, r, novas, trocadas):
+    """A folha de fôrmas do pavimento: a cópia da que já existe (em `trocadas`) ou a nova (em `novas`), já na lista."""
+    from estructo.modelo import emissao as em
+    f = next((x for x in edificio.folhas if x.conteudo == "Formas" and x.pavimento_id == p.id
+              and not getattr(x, "locacao", "")), None)
+    if f is not None:           # uma cópia: a área do corte pode crescer (volta como `alteradas`)
+        return _copia_da_folha(edificio, f, trocadas)
+    # 07/12/2026 (sequência das folhas): a planta do pavimento Fundação é a planta de locação
+    nome = "Locação" if getattr(p, "tipo", "") == em.TIPO_FUNDACAO else "Formas"
+    f = em.Folha(em.titulo_sugerido(nome, p.nome, edificio.folhas, escritorio, p.id, criterios),
+                 "Formas", em.formatos_preferidos("Formas", criterios)[0], p.id)
+    edificio.folhas.append(f)
+    novas.append(f)
+    r.resumo.append(f"Fôrmas — {p.nome}: folha {f.titulo}")
+    return f
+
+
+def _copia_da_folha(edificio, f, trocadas):
+    i = edificio.folhas.index(f)
+    edificio.folhas[i] = copy.copy(f)
+    trocadas.append((i, f, edificio.folhas[i]))
+    return edificio.folhas[i]
+
+
 def _locacao_das_estacas(edificio, pavimento, planta, corte, criterios, r, escritorio, novas, trocadas) -> list:
     """10/12/2026 (regra geral do Eng. Rodrigo, OBRA-7 002 e 003): a obra em blocos sobre estacas sai com duas plantas
     de locação, a das estacas (esta folha, `Folha.locacao` "estacas") e a dos blocos e pilares (a planta de fôrmas do
     pavimento Fundação), com o mesmo arranjo da entrega: corte esquemático, locação geral e detalhes típicos."""
+    f = _folha_das_estacas(edificio, pavimento, criterios, escritorio, r, novas, trocadas)
+    return _planta_e_corte(edificio, f, pavimento, _planta_das_estacas(planta), corte, criterios, r)
+
+
+def _folha_das_estacas(edificio, pavimento, criterios, escritorio, r, novas, trocadas):
+    """A folha da locação das estacas do pavimento Fundação, como em `_folha_de_formas`."""
     from estructo.desenho import locacao_estacas as le
     from estructo.modelo import emissao as em
     f = next((x for x in edificio.folhas if x.conteudo == "Formas" and x.pavimento_id == pavimento.id
               and getattr(x, "locacao", "") == le.LOCACAO_ESTACAS), None)
     if f is not None:
-        i = edificio.folhas.index(f)
-        edificio.folhas[i] = copy.copy(f)
-        trocadas.append((i, f, edificio.folhas[i]))
-        f = edificio.folhas[i]
-    else:
-        f = em.Folha(em.titulo_sugerido("Locação das estacas", pavimento.nome, edificio.folhas, escritorio,
-                                        pavimento.id, criterios),
-                     "Formas", em.formatos_preferidos("Formas", criterios)[0], pavimento.id, locacao=le.LOCACAO_ESTACAS)
-        edificio.folhas.append(f)
-        novas.append(f)
-        r.resumo.append(f"Locação das estacas — {pavimento.nome}: folha {f.titulo}")
-    planta_estacas = None
-    if planta is not None:
-        def planta_estacas(pav, escala=None):
-            return planta(pav, escala, locacao=le.LOCACAO_ESTACAS)
-    return _planta_e_corte(edificio, f, pavimento, planta_estacas, corte, criterios, r)
+        return _copia_da_folha(edificio, f, trocadas)
+    f = em.Folha(em.titulo_sugerido("Locação das estacas", pavimento.nome, edificio.folhas, escritorio,
+                                    pavimento.id, criterios),
+                 "Formas", em.formatos_preferidos("Formas", criterios)[0], pavimento.id, locacao=le.LOCACAO_ESTACAS)
+    edificio.folhas.append(f)
+    novas.append(f)
+    r.resumo.append(f"Locação das estacas — {pavimento.nome}: folha {f.titulo}")
+    return f
+
+
+def _planta_das_estacas(planta):
+    """`planta` com a locação das estacas (None sem ela)."""
+    if planta is None:
+        return None
+    from estructo.desenho import locacao_estacas as le
+
+    def planta_estacas(pav, escala=None):
+        return planta(pav, escala, locacao=le.LOCACAO_ESTACAS)
+    return planta_estacas
 
 
 # 10/12/2026 (OBRA-7, D-1493): a planta de fôrmas ou de locação que não cabe na escala da vista sobe de formato antes
@@ -1447,24 +1478,27 @@ def _lugar_na_zona(edificio, folha, largura: float, altura: float, zona, c,
     return None
 
 
-def _folhas_de_cortes(edificio, escritorio, criterios, r, novas) -> list:
+def _cortes_sem_folha(edificio) -> list:
+    """Os cortes do edifício (`Edificio.cortes` do tipo «edificio») que ainda não têm o desenho numa folha."""
+    from estructo.desenho import cortes_edificio as ce
+    com_vista = {v.documento_id for v in edificio.vistas_folha}
+    ja = {(d.aplicacao or {}).get("corte_id") for d in edificio.documentos
+          if ce.e_corte_do_edificio(d) and d.id in com_vista}
+    return [c for c in edificio.cortes if getattr(c, "tipo", "") == "edificio" and c.id not in ja]
+
+
+def _folhas_de_cortes(edificio, escritorio, criterios, r, novas, prontos=None) -> list:
     """EO.2: um desenho por corte do edifício (`Edificio.cortes` do tipo «edificio»; sem nenhum, os automáticos que
     `gerar` pôs no modelo, que voltam em `r.cortes` para a tela gravar) que ainda não está em folha, nas folhas «Cortes» do edifício (dois por
-    folha A1 na escala que couber, com as folhas de continuação). Devolve as diferenças já aplicadas."""
+    folha A1 na escala que couber, com as folhas de continuação). Devolve as diferenças já aplicadas. `prontos` (GD.23): {id do corte: documento já feito}."""
     from estructo.desenho import arvore_detalhes as ad
     from estructo.desenho import cortes_edificio as ce
     from estructo.desenho import folha as fl
     from estructo.modelo import comandos as cm
     from estructo.modelo import emissao as em
-    cortes = [c for c in edificio.cortes if getattr(c, "tipo", "") == "edificio"]     # com os automáticos de `gerar`
-    com_vista = {v.documento_id for v in edificio.vistas_folha}
-    ja = {(d.aplicacao or {}).get("corte_id") for d in edificio.documentos
-          if ce.e_corte_do_edificio(d) and d.id in com_vista}
     difs, docs = [], []
-    for corte in cortes:
-        if corte.id in ja:
-            continue
-        doc = ce.documento(edificio, corte, criterios=criterios)
+    for corte in _cortes_sem_folha(edificio):             # com os automáticos de `gerar`
+        doc = (prontos or {}).get(corte.id) or ce.documento(edificio, corte, criterios=criterios)
         dif = fl.documento_no_projeto(edificio, doc)
         cm.aplicar(edificio, dif)
         difs.append(dif)

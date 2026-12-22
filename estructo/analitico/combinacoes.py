@@ -26,6 +26,8 @@ import re
 
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from itertools import chain
+from operator import is_ as _is
 
 from estructo import criterios as cr
 from estructo.analitico import contrato as ct
@@ -402,7 +404,25 @@ def _so_floats(valores) -> bool:
     return set(map(type, valores)) <= {float, int}
 
 
-def esforcos_em_bloco(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot, grupos):
+def _preparo_do_bloco(snap: ct.AnalysisSnapshot, grupos) -> dict:
+    """VE.27: o que `esforcos_em_bloco` usa e só depende das barras e das estações (serve a todos os casos): barras,
+    comprimentos, estações por barra e a posição e o lado de cada estação."""
+    import numpy as np
+    n_total = sum(len(e) for _b, e in grupos)
+    ng = len(grupos)
+    barras = [_barra(snap, barra_id) for barra_id, _e in grupos]
+    Ls = [_comprimento(snap, b) for b in barras]
+    contagem = np.array([len(e) for _b, e in grupos], dtype=np.intp)
+    inicio = np.zeros(ng + 1, dtype=np.intp)
+    np.cumsum(contagem, out=inicio[1:])
+    return {"ids": [b.id for b in barras], "Ls": Ls, "L_g": np.array(Ls, dtype=np.float64), "contagem": contagem,
+            "inicio": inicio, "quem": np.repeat(np.arange(ng, dtype=np.intp), contagem),
+            "x": np.fromiter((est.x for _b, ests in grupos for est in ests), dtype=np.float64, count=n_total),
+            "direito": np.fromiter((est.lado == "dir" for _b, ests in grupos for est in ests), dtype=bool,
+                                   count=n_total)}
+
+
+def esforcos_em_bloco(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot, grupos, preparo: dict | None = None):
     """`esforcos_na_estacao` de muitas estações de muitas barras de um caso de uma vez: matriz numpy n × 6
     (N, Vy, Vz, T, My, Mz), as linhas na ordem dos `grupos` = [(barra_id, estações)]. VE.6 (16/12/2026): abrir o pórtico
     da OBRA-7 no visualizador fazia 3,2 milhões de `junta` em Python (dez cargas por estação).
@@ -415,48 +435,55 @@ def esforcos_em_bloco(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot
 
     VE.8 (16/12/2026): as cargas locais de todas as barras numa conta só (`_locais_em_bloco`, a mesma soma do `_local`)
     e só as estações que cada carga alcança tocadas (antes, todas as da barra com `np.where`); abrir o pórtico da
-    OBRA-7 fazia 240 mil `_local` em Python e ~100 rodadas de máscaras sobre as vigas de muitas cargas."""
+    OBRA-7 fazia 240 mil `_local` em Python e ~100 rodadas de máscaras sobre as vigas de muitas cargas.
+
+    VE.27 (22/12/2026): `preparo` é um dicionário do chamador, um por (`snap`, `grupos`), onde fica o que não muda de um
+    caso para outro (`_preparo_do_bloco`). Era a maior parte da conta, refeita na 1ª visita a cada caso: o pico na troca
+    para um caso que nenhuma combinação visitada usa (os de protensão)."""
     import numpy as np
     _confere(snap, resultado)
-    n_total = sum(len(e) for _b, e in grupos)
-    if not n_total:
+    if not any(len(e) for _b, e in grupos):
         return np.zeros((0, 6), dtype=np.float64)
+    prep = preparo if preparo is not None else {}
+    if not prep:
+        prep.update(_preparo_do_bloco(snap, grupos))
+    ids, Ls, L_g, contagem, inicio, quem, x, direito = (
+        prep[k] for k in ("ids", "Ls", "L_g", "contagem", "inicio", "quem", "x", "direito"))
     idx_snap = _indice(snap)
     caso = resultado.caso
     ng = len(grupos)
-    Ls, F0s, difs, eixos_g = [], [], {}, []
+    eixos_g = [resultado.eixos[b] for b in ids]
+    F0s = [resultado.esforcos[b][0:6] for b in ids]
+    difs = {}
+    for g, b in enumerate(ids) if resultado.normais else ():
+        if b in resultado.normais:
+            f, L = resultado.esforcos[b], Ls[g]
+            unif, pont = _cargas_locais(snap, b, caso, eixos_g[g], L)
+            s_l = _no_ponto(f[0:3], f[3:6], L, unif, pont, "esq")
+            difs[g] = tuple(fj - vl for fj, vl in zip(f[6:12], s_l))
     # cargas, por barra e na ordem dela: uniformes (a, b, vx, vy, vz) no global e concentradas (p, Fx, Fy, Fz, Mx, My,
     # Mz), em listas planas (o tipo de cada valor é conferido de uma vez); `gj*` = (barra, ordem na barra)
     U, C, gjU, gjC = [], [], [], []
-    for g, (barra_id, _ests) in enumerate(grupos):
-        b = _barra(snap, barra_id)
-        eixos = resultado.eixos[b.id]
-        L = _comprimento(snap, b)
-        f = resultado.esforcos[b.id]
-        Ls.append(L)
-        F0s.append([float(v) for v in f[0:6]])
-        eixos_g.append(eixos)
-        if b.id in resultado.normais:
-            unif, pont = _cargas_locais(snap, b.id, caso, eixos, L)
-            s_l = _no_ponto(f[0:3], f[3:6], L, unif, pont, "esq")
-            difs[g] = tuple(fj - vl for fj, vl in zip(f[6:12], s_l))
-        for j, c in enumerate(idx_snap["cargas"].get((b.id, caso), ())):
-            a, bb = c.trecho if c.trecho is not None else (0.0, L)
+    cargas, concentradas = idx_snap["cargas"], idx_snap["concentradas"]
+    for g, b in enumerate(ids):
+        chave = (b, caso)
+        for j, c in enumerate(cargas.get(chave, ())):
+            a, bb = c.trecho if c.trecho is not None else (0.0, Ls[g])
             U += (a, bb, *c.q)
             gjU.append((g, j))
-        for j, c in enumerate(idx_snap["concentradas"].get((b.id, caso), ())):
+        for j, c in enumerate(concentradas.get(chave, ())):
             C += (c.posicao, *c.forca, *c.momento)
             gjC.append((g, j))
-    if not (_so_floats(v for e in eixos_g for linha in e for v in linha) and _so_floats(U) and _so_floats(C)):
+    # os eixos são os mesmos em todos os casos: a matriz deles só é refeita se os objetos mudarem
+    eixos_np = prep.get("eixos")
+    if eixos_np is None or len(eixos_np[0]) != ng or not all(map(_is, eixos_np[0], eixos_g)):
+        planos = list(chain.from_iterable(chain.from_iterable(eixos_g)))
+        if not _so_floats(planos):
+            return _esforcos_em_bloco_por_barra(snap, resultado, grupos)
+        eixos_np = prep["eixos"] = (eixos_g, np.array(planos, dtype=np.float64).reshape(ng, 3, 3))
+    if not (_so_floats(U) and _so_floats(C)):
         return _esforcos_em_bloco_por_barra(snap, resultado, grupos)
-    E_g = np.array(eixos_g, dtype=np.float64).reshape(ng, 3, 3)
-    L_g = np.array(Ls, dtype=np.float64)
-    contagem = np.array([len(e) for _b, e in grupos], dtype=np.intp)
-    inicio = np.zeros(ng + 1, dtype=np.intp)
-    np.cumsum(contagem, out=inicio[1:])
-    quem = np.repeat(np.arange(ng, dtype=np.intp), contagem)
-    x = np.fromiter((est.x for _b, ests in grupos for est in ests), dtype=np.float64, count=n_total)
-    direito = np.fromiter((est.lado == "dir" for _b, ests in grupos for est in ests), dtype=bool, count=n_total)
+    E_g = eixos_np[1]
     F0 = np.array(F0s, dtype=np.float64)[quem]
     fx, fy, fz, mx, my, mz = (F0[:, k].copy() for k in range(6))
     my, mz = my + x * fz, mz - x * fy

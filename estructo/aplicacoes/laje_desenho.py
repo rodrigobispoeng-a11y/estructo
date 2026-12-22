@@ -1547,6 +1547,8 @@ def _ferro(faixa, pos, painel, h_dobra, marca, escala: int = E) -> Ferro:
         k = 1 if d == "x" else 0
         f0, f1 = faixa.inicio[k], faixa.fim[k]
         u = tuple(faixa.inicio)
+    elif getattr(faixa, "regiao", ()):       # D-2468: só a parte da largura armada por esta posição, com a cota dela
+        f0, f1 = faixa.regiao
     if d == "x":
         ini, fim = (u[0], f0), (u[0], f1)
     else:
@@ -1561,6 +1563,7 @@ def _ferro(faixa, pos, painel, h_dobra, marca, escala: int = E) -> Ferro:
               comprimento_cm=pos.comprimento_cm, arcos=None if pos.bitola >= BITOLA_COM_ARCO else [],
               grupos=max(nerv, 1), por_nervura=bool(nerv), faixa_desenhada=not nerv or faixa.quantidade > 1,
               chamada_uma_linha=CHAMADA_LAJE_UMA_LINHA)
+    f.faixa_da_regiao = bool(getattr(faixa, "regiao", ()))     # D-2468: várias faixas lado a lado na mesma viga
     if getattr(faixa, "obliqua", False):
         f.faixa_obliqua = True        # TR.2b: os ajustes finais movem a faixa ao longo da barra (`_faixa_cruzando_em`)
         f.faixa_inclinada = True      # o grip da faixa segue a direção dela (ao longo do chanfro)
@@ -2894,6 +2897,94 @@ def _afastar_textos_das_faixas_dos_titulos(ferros, titulos, mm) -> None:
             f.recuo_texto_faixa_mm += (fim - abaixo) / mm + FOLGA_TEXTO_FAIXA_MM - r0
 
 
+FOLGA_FAIXA_BARRA_MM = 2.0     # papel livre entre a linha de uma faixa e a barra ou a faixa paralela mais perto
+FRACOES_FAIXA_BARRA = tuple(0.05 * i for i in range(2, 19))
+
+
+def _afastar_faixas_das_barras(objetos, mm) -> None:
+    """D-2468: com a largura dividida em faixas, a linha de uma delas pode cair em cima de uma barra paralela da outra
+    direção (as duas viram uma linha só no papel). As faixas de `faixa_da_regiao` que ficam a menos de
+    FOLGA_FAIXA_BARRA_MM de uma barra ou de outra faixa paralela, no mesmo trecho, andam ao longo da própria barra até o
+    ponto livre mais perto em que os textos não encostam em mais nada do que antes. As vizinhas na mesma linha andam
+    junto (as cotas das larguras continuam em fila)."""
+    import numpy as np
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho.fonte_romans import largura_do_texto
+    escala = mm * 1000.0
+    ferros = [o.ferro for o in objetos if o.ferro is not None and not o.ferro.so_relacao and o.ferro.pontos]
+    alvo = [f for f in ferros if getattr(f, "faixa_da_regiao", False) and f.faixa
+            and math.dist(f.faixa[0], f.faixa[1]) > 1e-9]
+    if not alvo:
+        return
+    # os textos da fôrma têm a inserção à esquerda, na base
+    textos = np.array([(x, y, x + largura_do_texto(t.texto, t.altura_texto) * mm, y + t.altura_texto * mm)
+                       for t in (o.anotacao for o in objetos) if t is not None and t.texto and not t.angulo
+                       for x, y in [t.pontos[0]]], dtype=float).reshape(-1, 4)
+
+    def geometria(f):
+        segs, caixas = _geometria_desenhada(fd.representacao(f, escala, fd.FORMATO_LAJE), mm)
+        return (np.array([(*a, *b) for a, b in segs], dtype=float).reshape(-1, 4),
+                np.array(caixas, dtype=float).reshape(-1, 4))
+
+    def eixo(f):
+        a, b = _reta(f)
+        return 0 if abs(a[1] - b[1]) < abs(a[0] - b[0]) else 1
+
+    def paralelas(f, fixas):
+        """Quantas linhas de `fixas` correm junto da faixa de `f`, no mesmo trecho."""
+        k = eixo(f)
+        u = f.faixa[0][k]
+        lo, hi = sorted((f.faixa[0][1 - k], f.faixa[1][1 - k]))
+        return sum(1 for a, b in fixas if abs(a[k] - b[k]) < 1e-6 and abs(a[k] - u) < FOLGA_FAIXA_BARRA_MM * mm
+                   and min(max(a[1 - k], b[1 - k]), hi) - max(min(a[1 - k], b[1 - k]), lo) > FOLGA_FAIXA_BARRA_MM * mm)
+
+    grupos: dict = {}
+    for f in alvo:
+        k = eixo(f)
+        grupos.setdefault((k, round(f.faixa[0][k], 4)), []).append(f)
+    for (k, _u), grupo in grupos.items():
+        dentro = {id(f) for f in grupo}
+        outros = [g for g in ferros if id(g) not in dentro]
+        fixas = [_reta(g) for g in outros]
+        fixas += [(tuple(g.faixa[0]), tuple(g.faixa[1])) for g in outros if g.faixa and getattr(g, "faixa_desenhada", True)]
+        if not any(paralelas(f, fixas) for f in grupo):
+            continue
+        geo = [geometria(g) for g in outros]
+        o_segs = np.concatenate([g[0] for g in geo] + [np.zeros((0, 4))])
+        o_caixas = np.concatenate([g[1] for g in geo] + [np.zeros((0, 4)), textos])
+
+        def conta(o_segs=o_segs, o_caixas=o_caixas, grupo=grupo, fixas=fixas):
+            minhas = [geometria(f) for f in grupo]
+            segs, caixas = (np.concatenate([m[i] for m in minhas]) for i in (0, 1))
+            return (sum(paralelas(f, fixas) for f in grupo),
+                    int(_cortes_matriz(np.concatenate([o_segs, segs]), caixas).sum()) + int(_cortes_matriz(segs, o_caixas).sum())
+                    + int(_toques_matriz(caixas, o_caixas).sum()) + int(_toques_matriz(caixas, caixas).sum()) - len(caixas))
+
+        antes = [[list(f.faixa[0]), list(f.faixa[1])] for f in grupo]
+        u0, inicial = grupo[0].faixa[0][k], conta()
+
+        def por(u, grupo=grupo, k=k):
+            for f in grupo:
+                q0, q1 = _faixa_cruzando_em(f, k, u)
+                f.faixa = [q0, q1] + list(f.faixa[2:])
+
+        a, b = _reta(grupo[0])
+        melhor = None
+        for fr in FRACOES_FAIXA_BARRA:
+            u = a[k] + fr * (b[k] - a[k])
+            if any(not min(p[k], q[k]) < u < max(p[k], q[k]) for p, q in map(_reta, grupo)):
+                continue
+            por(u)
+            n, textos_ = conta()
+            if n < inicial[0] and textos_ <= inicial[1] and (melhor is None or (n, abs(u - u0)) < melhor[0]):
+                melhor = ((n, abs(u - u0)), u)
+        if melhor is not None:
+            por(melhor[1])
+        else:
+            for f, (q0, q1) in zip(grupo, antes):
+                f.faixa = [q0, q1] + list(f.faixa[2:])
+
+
 def _reta(f):
     """O trecho reto (o mais longo) da barra representativa."""
     pts = [tuple(p) for p in f.pontos]
@@ -3857,6 +3948,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     if not _TEXTOS_RAPIDOS:
         _resolver_choques_finais(objetos, mm)
         _afastar_textos_das_linhas(objetos, mm)
+        _afastar_faixas_das_barras(objetos, mm)
     # pedido de 22/11/2026 13h01 Cuiabá: os blocos de EPS por baixo de todos os demais elementos (ordem de desenho)
     objetos.sort(key=lambda o: o.nivel != N_ENCHIMENTO)
     nome = f"{pavimento.nome} - {ROTULOS[face]}"

@@ -15,6 +15,7 @@ inteiros de micrômetro (ESCALA): a coordenada em metros vezes 10⁶.
 """
 from __future__ import annotations
 
+import bisect
 import functools
 import math
 import threading
@@ -524,7 +525,58 @@ def _celulas(c: tuple, z0: float, z1: float) -> tuple[tuple[int, int, int], ...]
                  for j in range(int(c[1] // CELULA), int(c[3] // CELULA) + 1))
 
 
+# IU.F161: tipos que recortam, aparam ou cortam em 3D um alvo (`ganha`: pilar e viga; `CORTADORES_3D`: sapata, bloco,
+# laje, viga e pilar; `_aparar_estacas`: bloco e sapata). Os outros só entram no recorte da edição como alvos
+TIPOS_QUE_CORTAM = frozenset({"Pilar", "Viga", "Laje", "Sapata", "Bloco"})
+
+
+def _vizinhanca_da_edicao(prismas, somente) -> list[Prisma]:
+    """IU.F161 (22/12/2026, frente do modelador; o recorte do apagar viga no LAZER da OBRA-7 percorria os ~24 mil
+    prismas do edifício, 20 ms na nuvem e 47–156 ms de CPU no notebook): os prismas da edição (`somente`) e só os que
+    podem mexer neles, na ordem de entrada. O resultado é o mesmo do edifício inteiro porque toda relação que muda um
+    alvo pede faixas de cota que se tocam (`ganha` e `ganha_em_parte`, `_aparar_estacas` e `_recortar_em_3d`; o índice
+    separa por cota) e só os tipos de `TIPOS_QUE_CORTAM` mexem em alguém. As vigas entram por grupo (pavimento,
+    ocorrência) inteiro: `fechar_cantos` estica e corta só dentro do grupo e não muda cotas, então um grupo cuja faixa
+    não toca a de nenhum alvo não muda nenhum alvo, e um grupo que toca sai com os mesmos cantos. A folga de cota é
+    `TOL_Z` (as relações usam `TOL_Z` ou menos). Prova: `tools/bench/recorte_vizinhanca_igual.py`."""
+    faixas: list[tuple[float, float]] = []
+    grupos: dict[tuple, list[float]] = {}
+    for p in prismas:
+        if p.elemento_id in somente:
+            faixas.append((p.z0, p.z1))
+        if p.tipo == "Viga":
+            g = grupos.get((p.pavimento_id, p.ocorrencia))
+            if g is None:
+                grupos[(p.pavimento_id, p.ocorrencia)] = [p.z0, p.z1]
+            else:
+                if p.z0 < g[0]:
+                    g[0] = p.z0
+                if p.z1 > g[1]:
+                    g[1] = p.z1
+    if not faixas:
+        return []
+    faixas.sort()
+    juntas: list[list[float]] = []                  # faixas dos alvos juntas (com a folga), em ordem
+    for z0, z1 in faixas:
+        if juntas and z0 - TOL_Z <= juntas[-1][1]:
+            juntas[-1][1] = max(juntas[-1][1], z1 + TOL_Z)
+        else:
+            juntas.append([z0 - TOL_Z, z1 + TOL_Z])
+    inicios = [j[0] for j in juntas]
+
+    def toca(z0: float, z1: float) -> bool:
+        k = bisect.bisect_right(inicios, z1) - 1     # a última faixa que começa até z1
+        return k >= 0 and juntas[k][1] >= z0
+
+    grupos_perto = {g for g, (z0, z1) in grupos.items() if toca(z0, z1)}
+    return [p for p in prismas if p.elemento_id in somente
+            or (p.tipo in TIPOS_QUE_CORTAM and ((p.pavimento_id, p.ocorrencia) in grupos_perto if p.tipo == "Viga"
+                                                else toca(p.z0, p.z1)))]
+
+
 def _recortar_encontros(prismas, somente) -> dict[str, list[Prisma]]:
+    if somente is not None:
+        prismas = _vizinhanca_da_edicao(prismas, somente)
     todos = fechar_cantos(prismas)
     alvos = todos if somente is None else [p for p in todos if p.elemento_id in somente]
     cortadores = [q for q in todos if q.tipo in ("Pilar", "Viga")]       # só pilar e viga recortam alguém

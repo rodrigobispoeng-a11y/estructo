@@ -19,6 +19,7 @@ import csv
 import io
 from dataclasses import dataclass
 
+from estructo.lajes.dimensionamento import NEGATIVA_CONTINUIDADE
 from estructo.tqs import normalizar_nome
 from estructo.tqs.comparar_vigas import INFO, SEM_PAR, TOL_AS, ComparacaoViga, Hipotese, Linha, avaliar, limite
 
@@ -61,18 +62,29 @@ def lajes_do_estructo(proc) -> dict[str, dict]:
     """{nome da laje: {(sinal, «X»/«Y»): cm²/m}} de um `lajes.processamento.ProcessamentoLajes`: em cada laje
     dimensionada, o maior As necessário das camadas por face e direção das barras."""
     saida: dict[str, dict] = {}
+    vizinhas: list[tuple[str, tuple, float]] = []
     for lp in proc.lajes.values():
         dim = getattr(lp, "dimensionamento", None)
         if dim is None:
             continue
-        item: dict = {}
+        item = saida.setdefault(lp.nome, {})
         for c in dim.camadas:
             sinal = next((s for s, f in SINAIS.items() if f == c.face), None)
             if sinal is None:
                 continue
             k = (sinal, c.direcao.upper())
             item[k] = max(item.get(k, 0.0), c.as_necessaria)
-        saida[lp.nome] = item
+            # D-2462: o negativo de continuidade é guardado numa das duas lajes do apoio; a faixa negativa do TQS
+            # entra no máximo das duas (as lajes que o eixo dela atravessa), então ele conta também para a vizinha
+            apoio = getattr(getattr(lp, "painel", None), "apoios", {}).get(getattr(c, "lado", "")) \
+                if getattr(c, "papel", "") == NEGATIVA_CONTINUIDADE else None
+            if apoio is not None and apoio.vizinha_id:
+                vizinhas.append((apoio.vizinha_id, k, c.as_necessaria))
+    nomes = {getattr(lp, "laje_id", k): lp.nome for k, lp in proc.lajes.items()}
+    for vid, k, v in vizinhas:
+        if vid in nomes and nomes[vid] in saida:
+            item = saida[nomes[vid]]
+            item[k] = max(item.get(k, 0.0), v)
     return saida
 
 

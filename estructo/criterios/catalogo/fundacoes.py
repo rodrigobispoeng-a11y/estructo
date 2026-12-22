@@ -193,6 +193,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "peso próprio)", "Sapatas", True, 0.0, 0.0, "adimensional",
                       "critério de projeto do TQS (DIMSAP.LST); D-2366", _B_ESC, ("dimensionamento de sapatas",),
                       tipo="sim/não"),
+    # D-2439 (22/12/2026): a concentração do CEB-70 da sapata alongada só na As de flexão, não na mínima
+    DefinicaoCriterio("sapatas_ceb70_so_calculo", "Sapatas: concentração do CEB-70 na sapata alongada só sobre a "
+                      "armadura de flexão (a mínima fica sem o fator 2A/(A + W))", "Sapatas", True, 0.0, 0.0,
+                      "adimensional", "DIMSAP.LST do TQS da obra-padrão: S5 As Y = ρmín·Ac (D-2439)", _B_ESC,
+                      ("dimensionamento de sapatas",), tipo="sim/não"),
     # D-725 (28/11/2026): limite da distorção angular entre pilares na bacia de recalques, β ≤ 1/n; 1/500 de Skempton &
     # MacDonald (1956) e Bjerrum (1963), o padrão do SapataCalc (`distortion_limit`)
     DefinicaoCriterio("fundacoes_distorcao_limite", "Fundações: distorção angular admissível (1/n, informe n)",
@@ -237,6 +242,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "sapatas_modelo_contato": ("Fundações",),                          # placa sobre molas (28/11/2026)
     "sapatas_s1_recua_colar": ("Fundações",),                          # D-2366
     "sapatas_flexao_pressao_bruta": ("Fundações",),                    # D-2366
+    "sapatas_ceb70_so_calculo": ("Fundações",),                        # D-2439
     "fundacoes_materiais_kgf_tqs": ("Fundações",),                     # D-2430
     "fundacoes_envoltoria_elastico_com_transicao": ("Fundações",),     # D-2022
 }

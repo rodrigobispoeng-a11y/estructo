@@ -435,7 +435,7 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
                     ai['req'] = maior/5
                     ai.update(dz.arranjo(ai['req'], larg[eixo], h0, cover, ai['phi']))
                     ai['nota'] = ai.get('nota', '')+' Elevada a 1/5 da maior (CEB-70).'
-        _concentracao_ceb70(arm, B, L, p, h, h0, cover, larg)
+        _concentracao_ceb70(arm, B, L, p, h, h0, cover, larg, so_calculo=bool(f.get('ceb70_so_calculo')))
         if rigida:      # o tirante das bielas (22.6.3) pode pedir mais que a flexão
             for eixo in (0, 1):
                 ts = [t['T'] for t in _tirantes_isolada(c, campo, B, L, d) if t['eixo'] == 'xy'[eixo]]
@@ -1606,7 +1606,7 @@ S_MIN_TRANSVERSAL = .10     # m; espaçamento mínimo antes de passar à bitola 
 ALONGADA = 2.              # A/B acima do qual a sapata é tratada como alongada (EST-05; decisão registrada)
 
 
-def _concentracao_ceb70(arm, B, L, p, h, h0, cover, larg):
+def _concentracao_ceb70(arm, B, L, p, h, h0, cover, larg, so_calculo=False):
     """Sapata alongada (NBR 6118:2026, 22.6.2.2 a: a tração uniforme na largura «não se aplica [...]
     a sapatas muito alongadas em relação à forma do pilar»): a armadura paralela ao lado menor recebe
     a concentração do CEB-70 (Bastos, 2019, 1.6.5.1, eq. 1.29 e 1.30), uma fração 2W/(A + W) de As na
@@ -1614,7 +1614,10 @@ def _concentracao_ceb70(arm, B, L, p, h, h0, cover, larg):
     a distribuição uniforme (22.6.4.1.1), a taxa da faixa é estendida a toda a largura:
     As,uniforme = As·2A/(A + W), a favor da segurança. Vale quando o lado menor < a_p + 2h ou A/B > 2
     (critério do projeto, auditoria EST-05; o Bastos aceita a distribuição uniforme no Ex. 1, com
-    A/B = 1,29, mas o lado menor 2,05 < a_p + 2h = 2,20 m e o CEB-70 já pede a concentração)."""
+    A/B = 1,29, mas o lado menor 2,05 < a_p + 2h = 2,20 m e o CEB-70 já pede a concentração).
+    `so_calculo` (D-2439, como o DIMSAP.LST do TQS): o fator multiplica só a As de flexão (`calc`); a mínima
+    (ρmín·Ac, 17.3.5.2.1) e o 1/5 da maior ficam sem ele, As = máx(calc·fator; req). A faixa W continua com a taxa
+    2W/(A + W)·calc que a concentração pede."""
     if abs(B-L) < 1e-9:
         return
     eixo = 0 if B < L else 1            # barras paralelas ao lado menor: em x se B < L
@@ -1628,7 +1631,16 @@ def _concentracao_ceb70(arm, B, L, p, h, h0, cover, larg):
     ai = arm[('inferior', eixo)]
     if ai['req'] is None or fator <= 1+1e-9:
         return
-    ai['req'] *= fator
+    if so_calculo:                      # D-2439: a mínima não se concentra
+        novo = max(float(ai.get('calc') or 0.)*fator, ai['req'])
+        if novo <= ai['req']+1e-12:
+            ai['nota'] = ai.get('nota', '')+(f' Sapata alongada: concentração do CEB-70 (× {fator:.3f}) só na As de '
+                                             'flexão, abaixo da mínima (D-2439).')
+            ai['ceb70_fator'] = fator
+            return
+        ai['req'] = novo
+    else:
+        ai['req'] *= fator
     ai.update(dz.arranjo(ai['req'], larg[eixo], h0, cover, ai['phi']))
     ai['nota'] = ai.get('nota', '')+(f' Sapata alongada: concentração do CEB-70 na faixa W = {W:.3f} m sob o pilar '
                                      f"({'a_p + 2h' if curto < faixa else 'lado menor'}), fração 2W/(A + W) = "

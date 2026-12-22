@@ -811,6 +811,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 4.0, "adimensional",
                       "critério de modelo (D-2460; «Divisoes adicionais p/discret capiteis» do TQS)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2461 (VI.11e3, FOR0005M.GRE do Tipo do EST-OP-LAJES, TQS V25): na laje MACIÇA, a linha da malha que corre
+    # sobre a borda de um furo (shaft de 1,00 × 1,50 com as bordas x = 7,00 e y = 7,00 nas linhas da malha de 35 cm)
+    # não tem barra ao longo do furo; só os trechos fora dele. Antes ficava como linha de bordo (K.3c, D-56). Desligado:
+    # no placar mexe só 0,006 tf·m no P7 e muda os reforços dos furos do CT-25d (picos na borda do furo maiores)
+    DefinicaoCriterio("grelha_furo_sem_linha_na_borda",
+                      "Grelha: laje maciça sem barra da malha ao longo da borda de um furo (1, como o TQS; 0 com a "
+                      "linha de bordo no furo)",
+                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2461)", ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_g11_divisor_rotacao", "Grelha: divisor da mola de rotação do G11 (apoio da laje no pilar)",
                       "Modelo de grelha", 4.0, 0.1, 100.0, "adimensional",
                       "critério de modelo (apoio elástico independente da laje, G11, D-186; a conferir no CT-C4)",
@@ -1714,6 +1723,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_capitel_celula_de_entrada": ("Análise", "Lajes"),
     "grelha_capitel_macica_divisor_flexao": ("Análise", "Lajes"),
     "grelha_capitel_macica_divisoes": ("Análise", "Lajes"),
+    "grelha_furo_sem_linha_na_borda": ("Análise", "Lajes"),
     "grelha_distancia_face_viga": ("Análise", "Lajes"),
     "grelha_toco_junto_ao_pilar": ("Análise", "Lajes"),
     "grelha_toco_folga_face_oposta": ("Análise", "Lajes"),

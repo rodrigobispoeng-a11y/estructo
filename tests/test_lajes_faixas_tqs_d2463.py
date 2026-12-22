@@ -106,6 +106,18 @@ def test_faixa_unica_com_a_media_como_o_tqs():
     assert not g2.unica and g2.md_zona_max == pytest.approx(10.0)
 
 
+def test_media_com_o_piso_do_md_minimo():
+    # D-2464, à mão: m = 1, 2, 5, 6, 4 e Md,mín = 4 → 4, 4, 5, 6, 4: média 23/5 = 4,6; sem piso 18/5 = 3,6; 0,70·6 = 4,2
+    ms = [1.0, 2.0, 5.0, 6.0, 4.0]
+    assert fx.agrupar(_faixas(ms), 0.70, 0.50).m_barra_media == pytest.approx(4.2)
+    g = fx.agrupar(_faixas(ms), 0.70, 0.50, piso=4.0)
+    assert g.media == pytest.approx(4.6) and g.m_barra_media == pytest.approx(4.6)
+    # larguras diferentes: (4·0,175 + 6·0,35)/0,525 = 5,3333; o Mmáx e os momentos das faixas não mudam
+    fs = [fx.Faixa("x", 0.1, 0.175, 1.0), fx.Faixa("x", 0.4, 0.35, 6.0)]
+    g = fx.agrupar(fs, 0.80, 0.30, piso=4.0)
+    assert g.media == pytest.approx(5.3333, abs=1e-4) and g.m_max == 6.0 and g.faixas[0].m == 1.0
+
+
 def test_criterios_ligados_por_padrao(lajes_padrao_tqs_d2463):
     # Eng. Rodrigo, 22/12/2026 (cartão da D-2463): os três ligados e %M1 = 85 %
     for chave in ("lajes_altura_util_camadas_tqs", "lajes_faixa_unica_media_tqs", "lajes_minima_md_min_tqs"):

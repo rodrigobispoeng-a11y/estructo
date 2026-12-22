@@ -16,6 +16,7 @@ from estructo import criterios as cr
 from estructo.lajes import armacao as am
 from estructo.lajes import dimensionamento as dm
 from estructo.lajes import esforcos as es
+from estructo.lajes import faixas as fx
 from estructo.lajes import lisa as ls
 from estructo.lajes import painel as pn
 from estructo.lajes import recorte as rc
@@ -145,6 +146,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     pm2 = float(_crit(projeto, edificio, "lajes_faixas_pm2", pav.id))
     demais = str(_crit(projeto, edificio, "lajes_faixas_demais", pav.id))
     media_unica = bool(_crit(projeto, edificio, "lajes_faixa_unica_media_tqs", pav.id))     # D-2463
+    media_piso = bool(_crit(projeto, edificio, "lajes_faixas_media_md_min_tqs", pav.id))    # D-2464
     dobra_viga = round(float(_crit(projeto, edificio, "lajes_negativo_dobra_viga", pav.id)) * 100)
     # maciça: a ponta do negativo dentro da laje reta (prancha 016 do escritório, D-960) ou dobrada h − 2c (TQS)
     dobra_vao = bool(_crit(projeto, edificio, "lajes_macica_negativo_dobra_no_vao", pav.id))
@@ -197,6 +199,11 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             lp.avisos += fu.tirar_pico_do_furo(
                 lp.momentos, lp.painel, float(_crit(projeto, edificio, "lajes_furo_zona_pico", pav.id)),
                 float(_crit(projeto, edificio, "lajes_furo_reforco_alem_da_face", pav.id)), pm1, pm2, demais)
+            if media_piso:
+                # D-2464: cada linha da grelha entra na média com pelo menos o Md,mín, como o TQS
+                piso = dm.md_minimo(lp.painel.h, par)
+                for d, g in list(lp.momentos.agrupamentos.items()):
+                    lp.momentos.agrupamentos[d] = fx.agrupar(g.faixas, g.pm1, g.pm2, g.regra_demais, piso)
             if media_unica:
                 # D-2463: a direção com todas as faixas até Mlim vira uma faixa só com M̄, como o TQS
                 for d, g in lp.momentos.agrupamentos.items():
@@ -789,7 +796,6 @@ def _cantos(res, par, fracao: float, extensao: float, bitolas, dobra_viga: int, 
 
 def _pelas_faixas(res, malha: float) -> None:
     """Fatia 4 (22/11/2026): as lajes com faixas separadas ou editadas armam pelas faixas de esforços."""
-    from estructo.lajes import faixas as fx
     for lp in sorted(res.lajes.values(), key=lambda x: x.nome):
         if lp.armacao is None or lp.trelicada is not None or lp.nervurada is not None:
             continue

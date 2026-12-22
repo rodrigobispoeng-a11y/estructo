@@ -3,7 +3,8 @@ o TQS (d por direção, mínima pelo Md,mín, faixa única com M̄ e %M1 = 85 %)
 (pasta do TQS), resolve a grelha uma vez e gera as plantas com os padrões de antes e os novos; grava os DXF e um PNG
 lado a lado por face.
 
-Uso: python tools/bench/capturar_lajes_d2463.py <pasta TQS> <planta> <saída>
+Uso: python tools/bench/capturar_lajes_d2463.py <pasta TQS> <planta> <saída> [CRITÉRIO=VALOR ...]
+Com critérios (D-2466), o «antes» usa só eles no lugar do padrão da D-2463, ex.: lajes_wood_armer_tqs=0.
 """
 from __future__ import annotations
 
@@ -18,7 +19,11 @@ ANTES = {"lajes_altura_util_camadas_tqs": False, "lajes_minima_md_min_tqs": Fals
 
 
 def main(argv=None) -> int:
-    pasta, planta, saida = (argv or sys.argv[1:])[:3]
+    args = list(argv or sys.argv[1:])
+    pasta, planta, saida = args[:3]
+    from estructo import criterios as cr
+    antes = {k: bool(float(v)) if cr.POR_CHAVE[k].tipo == "sim/não" else float(v)
+             for k, v in (a.split("=", 1) for a in args[3:])} or ANTES
     out = Path(saida)
     out.mkdir(parents=True, exist_ok=True)
     from PySide6.QtWidgets import QApplication
@@ -40,7 +45,7 @@ def main(argv=None) -> int:
     proj = Projeto(obra=Obra("captura", autores=["Eng. Rodrigo"]), edificios=[ed], criterios=list(base))
     r = eg.executar(proj, ed, vo.GRUPOS_VIGAS, processos=1)
     pngs = {}
-    for rotulo, extra in (("antes", ANTES), ("depois", {})):
+    for rotulo, extra in (("antes", antes), ("depois", {})):
         proj.criterios = [*base, *(Criterio(k, v, "edifício", ed.id) for k, v in extra.items())]
         docs, avisos = ld.documentos(proj, ed, grelhas={pav.id: r.vigas[pav.id]}, pavimentos={pav.id})
         for doc in docs:

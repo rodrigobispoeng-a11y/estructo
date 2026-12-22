@@ -5,4 +5,8 @@
 - Conferido com o FOR0003M.GRE do modelo-padrão: comprimentos das barras iguais e cargas dentro das 3 casas do arquivo.
 - Muda os esforços das obras com nervurada unidirecional que tenham as peças lançadas ou importadas.
 
-**Pendências:** placar completo contra o TQS com o código final; dimensionamento da laje (VI.11e3e3).
+- Só vale na laje retangular sem furo, capitel ou peça que falte; nas outras fica a malha com as linhas da capa.
+- Placar contra o TQS: 578/266 → 659/185; fora da meta, 239 → 138. Cerca de 26 linhas pioraram (momentos de pilares no lance 1 e
+  negativo nas pontas de V6 e V7).
+
+**Pendências:** momentos nas pontas das vigas do vão extremo (VI.11e3e5); dimensionamento da laje (VI.11e3e3).

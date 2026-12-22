@@ -174,6 +174,14 @@ class ParametrosViga:
     # menor área (D-2311). Critérios `vigas_d_tabela_barras_tqs` e `vigas_d_tolerancia_barras`; aqui () e 0
     tabela_barras_d: tuple[tuple[int, float], ...] = ()
     tolerancia_barras_d: float = 0.0
+    # VI.11c2z (D-2436): no negativo de um apoio com vão dos dois lados, uma bitola só para os dois lados, a maior das
+    # duas escolhas (RELGER do TQS: «Esp,bar» igual nos dois lados e a mesma bitola em todos os apoios com dois lados;
+    # Tipo V4 no P10: 2 ø16 para 4,13 e 3 ø16 para 4,72, não 4 ø12,5). Critério `vigas_d_bitola_unica_apoio` (desligado:
+    # a «maior» não acerta a Tipo V8 no P9 nem a Cobertura V6 da geometria especial); aqui não
+    bitola_unica_apoio_d: bool = False
+    # D-2436: bitola imposta à escolha das barras (mm; 0 = livre): n = máx(2, ⌈(1 − tolerância)·As/A1⌉). Interno: o
+    # `dimensionar_viga` a põe nos lados do apoio
+    bitola_d: float = 0.0
 
     @property
     def d_linha(self) -> float:
@@ -1107,8 +1115,11 @@ def barras_do_arranjo(as_cm2: float, bw: float, par: ParametrosViga) -> tuple[in
     """D-2311: (n, φ mm) da face com `as_cm2`, entre as `bitolas_d`: n = máx(2, ⌈As/A1⌉) por bitola; a de menor área,
     preferindo as de até `max_barras_d` barras; entre as de área até `folga_d` acima da menor, a de menos barras (como a
     escolha da D-1030 no detalhamento). None sem bitola que caiba na largura. D-2435: com `tabela_barras_d`, a primeira
-    da tabela com área ≥ (1 − `tolerancia_barras_d`)·As (acima da última, a escolha de antes)."""
+    da tabela com área ≥ (1 − `tolerancia_barras_d`)·As (acima da última, a escolha de antes). D-2436: com `bitola_d`, essa
+    bitola e o menor n ≥ 2 com área ≥ (1 − `tolerancia_barras_d`)·As."""
     alvo = as_cm2 * (1.0 - par.tolerancia_barras_d) - 1e-9
+    if par.bitola_d > 0.0:                    # D-2436: a bitola do apoio, só o número de barras
+        return max(2, math.ceil(alvo / pm.area_barra(par.bitola_d))), par.bitola_d
     for n, phi in par.tabela_barras_d:
         if n * pm.area_barra(phi) >= alvo:
             return n, phi
@@ -1363,7 +1374,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         secoes = novas
     else:
         secoes = [(*x, False) for x in secoes]
-    for rotulo, s, md, apoio, do_lado in secoes:
+    def _preparar(rotulo, s, apoio, do_lado):
         lim = xd_lim if apoio is not None and xd_lim is not None and redistribuivel(entrada, apoio) else None
         bw, h = secao_flexao(entrada, s, apoio)                          # D-411: seção do trecho
         mesa = mesa_flexao(entrada, s, apoio)                            # VT.1 (D-1631): seção T
@@ -1389,6 +1400,33 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
             phi_t = _phi_estribo_da_secao(entrada, s, v_lado, phi_t_vao)
             if phi_t is not None and abs(phi_t - par.phi_estribo) > 1e-9:
                 par_d = replace(par, phi_estribo=phi_t)
+        return bw, h, bf, hf, mesa, par_d, lim
+
+    # VI.11c2z (D-2436): a bitola do apoio com vão dos dois lados, a maior das escolhas de cada lado
+    bitola_apoio: dict[int, float] = {}
+    if par.bitola_unica_apoio_d and par.tabela_barras_d and par.bitolas_d:
+        lados_apoio: dict[int, list] = {}
+        for rotulo, s, md, apoio, do_lado in secoes:
+            if do_lado and md < 0.0 and apoio is not None:
+                lados_apoio.setdefault(id(apoio), []).append((rotulo, s, md, apoio))
+        for chave, xs in lados_apoio.items():
+            if len(xs) < 2:
+                continue
+            phis = []
+            for rotulo, s, md, apoio in xs:
+                bw, h, bf, hf, mesa, par_d, lim = _preparar(rotulo, s, apoio, True)
+                r = _flexao_pelo_arranjo(bw, h, dl, md, par_d, bf, hf, crit, lim)
+                esc = (barras_do_arranjo(r.as_adotada, bw, par_d)
+                       if math.isfinite(r.as_adotada) and not r.excede_as_max else None)
+                if esc is not None:
+                    phis.append(esc[1])
+            if len(phis) == len(xs):
+                bitola_apoio[chave] = max(phis)
+
+    for rotulo, s, md, apoio, do_lado in secoes:
+        bw, h, bf, hf, mesa, par_d, lim = _preparar(rotulo, s, apoio, do_lado)
+        if md < 0.0 and apoio is not None and id(apoio) in bitola_apoio:
+            par_d = replace(par_d, bitola_d=bitola_apoio[id(apoio)])
         r = _flexao_pelo_arranjo(bw, h, dl, md, par_d, bf, hf, crit, lim)
         lig = None
         if mesa is not None and md > 0:                                  # 18.3.7 (D-1530): a maior cortante do vão

@@ -71,7 +71,7 @@ def main(argv=None) -> int:
             ax.margins(0)
             ax.set_axis_off()
         fig.tight_layout()
-        fig.savefig(out / f"D-2463-{planta}-{face}.png", dpi=130, bbox_inches="tight")
+        fig.savefig(out / f"{planta}-{face}.png", dpi=130, bbox_inches="tight")
         plt.close(fig)
     return 0
 

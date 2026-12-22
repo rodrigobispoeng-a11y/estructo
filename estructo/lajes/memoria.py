@@ -161,7 +161,9 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
                 it.linhas.append(_pico_txt(max(fs, key=lambda f: f.m), fmt, eixo))
             it.linhas.append(f"{lp.nome}: {fmt.m(ma)}; {ap.vizinha}: "
                              + (fmt.m(mb) if mb is not None else "—")
-                             + " → Md = o maior (hipótese conservadora da D-443)")
+                             + ("" if cam.lado in mom.apoios else " → Md = o maior (hipótese conservadora da D-443)"))
+            if cam.lado in mom.apoios:
+                it.linhas += _apoio_txt(mom.apoios[cam.lado], fmt, eixo)
             if any(a.startswith(f"{cam.lado}: desnível") for a in getattr(lp, "avisos", ())):
                 it.linhas.append(f"viga de desnível: o negativo são duas barras, uma em cada laje, com o maior entre a "
                                  f"regra da continuidade e ℓx/4 para dentro dela e ancoradas em {ap.viga} (reta até a "
@@ -193,6 +195,27 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
             it.ok = it.ok and all(r.as_efetiva >= r.as_ - 1e-6 for r in editadas)
         saida.append(it)
     return saida
+
+
+def _apoio_txt(ap, fmt: _Fmt, eixo: str) -> list[str]:
+    """As faixas do negativo de continuidade ao longo da viga, como o TQS (D-2468)."""
+    p = ap.percentuais
+    linhas = [f"faixas do apoio (maior momento das duas lajes em cada linha da malha; %M1 = {_n(p.m1)}, %M2 = {_n(p.m2)}, %C1 = "
+              f"{_n(p.c1)}, %C2 = {_n(p.c2)}, cada linha ≥ Md,mín = {fmt.m(ap.piso)} na média; D-2468): linhas com negativo "
+              f"mais comprido que {_n(ap.c_lim)} m em faixa própria"]
+    for z in ap.faixas:
+        a, b = z.linhas[0], z.linhas[-1]
+        linhas.append(f"  {eixo} = {_n(a.coord - a.largura / 2)} a {_n(b.coord + b.largura / 2)} m: "
+                      + (f"zona do pico (m > {fmt.m(z.m_lim)}), Md = Mmáx" if z.tipo == "pico" else "Md = M̄")
+                      + f" = {fmt.m(z.md)}")
+    linhas.append(f"homogeneização: {ap.motivo}")
+    for lado, ls, t0, t1 in ap.trechos():
+        if lado:
+            c = ap.lados[lado]
+            linhas.append(f"  lado {eixo} = {_n(t0)} a {_n(t1)} m: Md = {fmt.m(c.md)}, As,nec = {_n(c.as_necessaria)} cm²/m, "
+                          f"ø{c.bitola:g} c/{round(c.espacamento * 100)} (As,ef = {_n(c.as_efetiva)} cm²/m) "
+                          + ("OK" if c.ok else "INSUFICIENTE"))
+    return linhas
 
 
 def memoria_trelicada(lp) -> list[ItemMemoria]:

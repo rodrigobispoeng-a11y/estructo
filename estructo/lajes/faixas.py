@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+NEGATIVO_LADO = "negativo, lado"       # D-2468: o lado do negativo de continuidade com armadura própria
 DEMAIS_MEDIA, DEMAIS_MAIOR = "M̄ (como o TQS)", "maior das demais"
 
 
@@ -32,7 +33,8 @@ class Faixa:
     barra_id: str = ""
     ponto: tuple = (0.0, 0.0)    # onde está o pico
     m_barra: float = 0.0         # kN·m da barra (m·b)
-    comprimento: float = 0.0     # m, soma das barras do alinhamento na laje (D-2465; 0: não informado)
+    comprimento: float = 0.0     # m, soma das barras do alinhamento na laje (D-2465; 0: não informado); nos negativos,
+                                 # do eixo do apoio até onde há tração em cima (D-2468)
     torcao: float = 0.0          # kN·m, |Mxy| da grelha somado ao |M| da barra (Wood–Armer, D-2466); m = (|M| + |Mxy|)/b
     base: float = 0.0            # m, o b que divide o momento quando não é a `largura` (o da seção da barra, D-2467)
 
@@ -141,7 +143,7 @@ class FaixaDesenho:
     «M tf·m/m  A cm²/m  B100  d  ø c/s», o retângulo da faixa e, nos negativos, até onde o momento é negativo de cada
     lado da viga (cotas em cm)."""
     chave: str                  # "x"/"y" (positivos) ou o lado (negativos)
-    zona: str                   # "máximo", "demais" ou "negativo"
+    zona: str                   # "máximo", "demais", "negativo" ou NEGATIVO_LADO
     retangulo: tuple            # (x0, y0, x1, y1)
     direcao: str                # direção das barras
     md: float                   # kN·m/m
@@ -178,7 +180,12 @@ class FaixaDesenho:
 
     @property
     def negativo(self) -> bool:
-        return self.zona == "negativo"
+        return self.zona in ("negativo", NEGATIVO_LADO)
+
+    @property
+    def separada(self) -> bool:
+        """A faixa fora da central, com armadura própria: a chave arma pelas faixas de esforços."""
+        return self.zona in ("demais", NEGATIVO_LADO)
 
 
 def rotulo(r: FaixaDesenho, conv=lambda m: m, unidade: str = "kN·m", casas: int = 2) -> str:
@@ -392,6 +399,21 @@ def _automaticas(lp, malha: float = 0.0, vizinhas: dict | None = None, emprestar
                                    round(dentro * 100, 1)),
                                   ((min(eixo, eixo - para_dentro * fora), max(eixo, eixo - para_dentro * fora)),
                                    round(fora * 100, 1)))))
+            agrupado = mom.apoios.get(cam.lado) if cam.papel == dm.NEGATIVA_CONTINUIDADE else None
+            if agrupado is not None:                       # D-2468: a faixa central e os lados separados
+                trechos = agrupado.trechos()
+                face0, face1 = pa.faces("y" if d == "x" else "x")
+                for k, (lado, ls, t0, t1) in enumerate(trechos):
+                    if len(trechos) > 1:      # a grelha começa na face do pilar: a faixa da ponta vai até a face da viga
+                        t0 = face0 if k == 0 and abs(t0 - face0) < ls[0].largura else t0
+                        t1 = face1 if k == len(trechos) - 1 and abs(t1 - face1) < ls[-1].largura else t1
+                    c = agrupado.lados.get(lado, cam)
+                    pk = max(ls, key=lambda f: f.m)
+                    saida.append(FaixaDesenho(cam.lado, NEGATIVO_LADO if lado else "negativo", _ret(d, (a, b), (t0, t1)), d,
+                                              c.md, c.as_necessaria, t1 - t0, c.d, tuple(f.coord for f in ls), lajes,
+                                              as_calc=c.as_calc, bitola=c.bitola, espacamento=c.espacamento,
+                                              combinacao=pk.combinacao, pico=pk, cotas=cotas, **comum(c)))
+                continue
             t0, t1 = fs[0].coord - fs[0].largura / 2, fs[-1].coord + fs[-1].largura / 2
             pk = max(fs, key=lambda f: f.m)
             saida.append(FaixaDesenho(cam.lado, "negativo", _ret(d, (a, b), (t0, t1)), d, cam.md, cam.as_necessaria,

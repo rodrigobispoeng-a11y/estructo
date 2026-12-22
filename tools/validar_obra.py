@@ -251,7 +251,7 @@ def folga_vigas_tres_casas(pasta_tqs, lido, fck_v, fck_p, projeto, comps_vigas, 
 
 def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, processos: int = 0,
             lajes_tqs: str = "", criterios_extra: dict[str, float] | None = None,
-            folga_tres_casas: bool = True, folga_tres_casas_aco: bool = False) -> dict:
+            folga_tres_casas: bool = True, folga_tres_casas_aco: bool = True) -> dict:
     from PySide6.QtWidgets import QApplication
     QApplication.instance() or QApplication([])
 
@@ -360,12 +360,13 @@ def main(argv=None) -> int:
                     help="critério do edifício nesta rodada (repetível; sim/não como 1/0)")
     ap.add_argument("--sem-folga-tres-casas", action="store_true",
                     help="sem a 2ª rodada das vigas com o .GRE em 3 casas (folga da D-2354)")
-    ap.add_argument("--folga-tres-casas-aco", action="store_true",
-                    help="a folga das 3 casas também no aço do RELGER, flexão e cisalhamento (D-2493, aguarda validação)")
+    ap.add_argument("--sem-folga-tres-casas-aco", action="store_true",
+                    help="a folga das 3 casas só nos esforços e reações, sem o aço do RELGER (padrão desde a D-2493, "
+                         "Eng. Rodrigo 22/12/2026: também na flexão e no cisalhamento)")
     a = ap.parse_args(argv)
     extra = {k.strip(): float(v) for k, v in (c.split("=", 1) for c in a.criterio)}
     n = validar(a.pasta_tqs, a.saida, a.rotulo, not a.sem_aco, a.processos, a.lajes_tqs, extra,
-                not a.sem_folga_tres_casas, a.folga_tres_casas_aco)
+                not a.sem_folga_tres_casas, not a.sem_folga_tres_casas_aco)
     print(json.dumps(n, ensure_ascii=False, indent=1))
     return 0
 

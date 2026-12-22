@@ -579,12 +579,27 @@ class JanelaRelatorioGlobal(QDialog):
                 self.guardar_na_base()
             elif acao == "pdf":
                 self.pedir_pdf()
+            elif acao == "calcular_resumo":             # R.8
+                self.calcular_resumo()
             elif acao == "pdf_completo":                # R.7
                 self.pedir_relatorio_completo()
             elif acao == "gravar_lst":                  # PL.2: a listagem de pilares no layout do TQS em .LST
                 self.gravar_listagem(alvo)
             elif self.ao_acao is not None:
                 self.ao_acao(acao, alvo)
+
+    def calcular_resumo(self) -> None:
+        """R.8: calcula a estabilidade global e as flechas que faltam no Resumo estrutural, fora da linha da interface
+        (minutos na obra grande), e mostra a página de novo no mesmo ponto."""
+        from estructo import resumo_estrutural as re_
+        from estructo_ui.janelas import em_segundo_plano
+        ctx = self.contexto
+        if ctx is None:
+            return
+        em_segundo_plano.executar(lambda aviso: re_.calcular_o_que_falta(ctx, aviso),
+                                  "Calculando a estabilidade global e as flechas…", self, "Resumo estrutural",
+                                  com_aviso=True)
+        self.ir(self.endereco, guardar=False)
 
     def texto_da_listagem(self) -> str:
         """PL.2: o texto da listagem da página atual (`tqs/selec|carpil[/pav]`), como sai no .LST."""
@@ -659,9 +674,11 @@ class JanelaRelatorioGlobal(QDialog):
         from estructo_ui import relatorio_pdf as rp
         ctx = self.contexto
         trilha = rr.trilha(self.endereco, ctx) if ctx is not None else [("Relatórios", None)]
+        # R.8: no relatório geral de vigas a última parte da trilha é só o pavimento; o papel leva o relatório também
+        titulo = " — ".join(t for t, _a in trilha[-2:]) if self.endereco.startswith("geral/vigas/") else trilha[-1][0]
         nome = getattr(getattr(ctx, "edificio", None), "nome", "") or "Edifício"
         r = rp.exportar(caminho, ctx, [("1", self.navegador.toHtml() if ctx is None else rr.pagina(self.endereco, ctx))],
-                        titulo=trilha[-1][0], edificio=nome, rodape=self._rodape_pdf(), recurso=imagem_do_recurso)
+                        titulo=titulo, edificio=nome, rodape=self._rodape_pdf(), recurso=imagem_do_recurso)
         return r.folhas
 
     @staticmethod
@@ -677,7 +694,8 @@ class JanelaRelatorioGlobal(QDialog):
 
     def pedir_pdf(self) -> None:
         from PySide6.QtWidgets import QFileDialog
-        nome = {"comparar": "comparacao-edificios", "resumo": "resumo-estrutural"}.get(self.endereco, "relatorio")
+        nome = {"comparar": "comparacao-edificios", "resumo": "resumo-estrutural", "geral": "relatorio-geral-de-vigas",
+                "materiais": "resumo-de-plantas-e-materiais"}.get(self.endereco.split("/")[0], "relatorio")
         caminho, _f = QFileDialog.getSaveFileName(self, "Exportar PDF", nome + ".pdf", "PDF (*.pdf)")
         if caminho:
             self.exportar_pdf(caminho)
@@ -877,7 +895,7 @@ class DialogoRelatorioCompleto(QDialog):
         self.resumo = QCheckBox("Resumo estrutural")
         self.resumo.setChecked(tem)
         self.resumo.setEnabled(tem)
-        self.materiais = QCheckBox("Resumo de materiais")
+        self.materiais = QCheckBox("Resumo de plantas e materiais")
         self.materiais.setChecked(True)
         self.ocorrencias = QCheckBox("Anexo: ocorrências do processamento")
         self.ocorrencias.setChecked(tem)

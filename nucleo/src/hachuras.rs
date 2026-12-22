@@ -11,6 +11,8 @@ use pyo3::buffer::{Element, PyBuffer};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
+use crate::paralelo::repartir2;
+
 fn ler<'a, T: Element>(b: &'a PyBuffer<T>, nome: &str) -> PyResult<&'a [T]> {
     if !b.is_c_contiguous() {
         return Err(PyValueError::new_err(format!("{nome}: esperado array contíguo")));
@@ -55,25 +57,121 @@ pub fn hachuras(
     if d.len() != 3 * n || k0.len() != h || k1.len() != h || m.len() != 6 * h || x.len() != 6 * h || sv.len() != h {
         return Err(PyValueError::new_err("tamanhos incompatíveis"));
     }
-    x[..].copy_from_slice(m);
-    for i in 0..h {
-        let (a, b) = (k0[i], k1[i]);
-        if a < 0 || b < 0 || a as usize >= n || b as usize >= n {
-            return Err(PyValueError::new_err("índice de estação fora do vetor"));
-        }
-        let (a, b, fi) = (a as usize, b as usize, fs[i]);
-        for q in 0..3 {
-            let d0 = d[3 * a + q];
-            let mut t = d[3 * b + q] - d0;
+    // VE.26: as hachuras repartidas entre os núcleos (cada uma só depende das suas duas estações)
+    let certo = repartir2(h, x, 6, sv, 1, |i0, x, sv| {
+        for (j, (x, sv)) in x.chunks_exact_mut(6).zip(sv.iter_mut()).enumerate() {
+            let i = i0 + j;
+            let (a, b) = (k0[i], k1[i]);
+            if a < 0 || b < 0 || a as usize >= n || b as usize >= n {
+                return false;
+            }
+            let (a, b, fi) = (a as usize, b as usize, fs[i]);
+            x[..3].copy_from_slice(&m[6 * i..6 * i + 3]);
+            for q in 0..3 {
+                let d0 = d[3 * a + q];
+                let mut t = d[3 * b + q] - d0;
+                t *= fi;
+                t += d0;
+                x[3 + q] = t as f32;
+            }
+            let v0 = v[a];
+            let mut t = v[b] - v0;
             t *= fi;
-            t += d0;
-            x[6 * i + 3 + q] = t as f32;
+            t += v0;
+            *sv = t;
         }
-        let v0 = v[a];
-        let mut t = v[b] - v0;
-        t *= fi;
-        t += v0;
-        sv[i] = t;
+        true
+    });
+    if !certo {
+        return Err(PyValueError::new_err("índice de estação fora do vetor"));
+    }
+    Ok(())
+}
+
+/// VE.26: a linha do diagrama e os pontos das faixas. `desenho` (n × 3, float64) = base + (valor·escala)·direção, com as
+/// contas da referência em numpy na mesma ordem (sem fma); `xyz` (float32) = o `molde` (o eixo já posto) com a estação i
+/// na linha `topo[i]`.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+pub fn pontos_diagrama(
+    base: &Bound<'_, PyAny>,
+    valor: &Bound<'_, PyAny>,
+    escala: f64,
+    direcao: &Bound<'_, PyAny>,
+    topo: &Bound<'_, PyAny>,
+    molde: &Bound<'_, PyAny>,
+    desenho: &Bound<'_, PyAny>,
+    xyz: &Bound<'_, PyAny>,
+) -> PyResult<()> {
+    let (bb, bv, bdir) = (PyBuffer::<f64>::get(base)?, PyBuffer::<f64>::get(valor)?, PyBuffer::<f64>::get(direcao)?);
+    let (bt, bm) = (PyBuffer::<i64>::get(topo)?, PyBuffer::<f32>::get(molde)?);
+    let (bd, bx) = (PyBuffer::<f64>::get(desenho)?, PyBuffer::<f32>::get(xyz)?);
+    let entradas = [bb.buf_ptr(), bv.buf_ptr(), bdir.buf_ptr(), bt.buf_ptr(), bm.buf_ptr()];
+    if entradas.contains(&bd.buf_ptr()) || entradas.contains(&bx.buf_ptr()) || bd.buf_ptr() == bx.buf_ptr() {
+        return Err(PyValueError::new_err("saídas: precisam ser arrays à parte"));
+    }
+    let (b, v, dir) = (ler(&bb, "base")?, ler(&bv, "valor")?, ler(&bdir, "direcao")?);
+    let (t, m) = (ler(&bt, "topo")?, ler(&bm, "molde")?);
+    let (d, x) = (gravar(&bd, "desenho")?, gravar(&bx, "xyz")?);
+    let n = v.len();
+    if b.len() != 3 * n || dir.len() != 3 * n || t.len() != n || d.len() != 3 * n || m.len() != x.len() {
+        return Err(PyValueError::new_err("tamanhos incompatíveis"));
+    }
+    x.copy_from_slice(m);
+    for i in 0..n {
+        let k = t[i];
+        if k < 0 || k as usize >= x.len() / 3 {
+            return Err(PyValueError::new_err("linha fora do molde"));
+        }
+        let (k, ve) = (k as usize, v[i] * escala);
+        for q in 0..3 {
+            let p = b[3 * i + q] + ve * dir[3 * i + q];
+            d[3 * i + q] = p;
+            x[3 * k + q] = p as f32;
+        }
+    }
+    Ok(())
+}
+
+/// VE.26: a posição (na barra) do primeiro maior e do primeiro menor valor de cada barra: a barra i ocupa
+/// `vals[inicio[i]..]` até o início da seguinte (a última, até o fim). Sem NaN e sem barra vazia (senão, erro).
+#[pyfunction]
+pub fn extremos_barras(
+    vals: &Bound<'_, PyAny>,
+    inicio: &Bound<'_, PyAny>,
+    i_max: &Bound<'_, PyAny>,
+    i_min: &Bound<'_, PyAny>,
+) -> PyResult<()> {
+    let (bv, bo) = (PyBuffer::<f64>::get(vals)?, PyBuffer::<i64>::get(inicio)?);
+    let (ba, bb) = (PyBuffer::<i64>::get(i_max)?, PyBuffer::<i64>::get(i_min)?);
+    if ba.buf_ptr() == bb.buf_ptr() || [ba.buf_ptr(), bb.buf_ptr()].contains(&bo.buf_ptr()) {
+        return Err(PyValueError::new_err("saídas: precisam ser arrays à parte"));
+    }
+    let (v, o) = (ler(&bv, "vals")?, ler(&bo, "inicio")?);
+    let (a, b) = (gravar(&ba, "i_max")?, gravar(&bb, "i_min")?);
+    if a.len() != o.len() || b.len() != o.len() {
+        return Err(PyValueError::new_err("tamanhos incompatíveis"));
+    }
+    for i in 0..o.len() {
+        let (de, ate) = (o[i], if i + 1 < o.len() { o[i + 1] } else { v.len() as i64 });
+        if de < 0 || de >= ate || ate as usize > v.len() {
+            return Err(PyValueError::new_err("barra vazia ou fora do vetor"));
+        }
+        let barra = &v[de as usize..ate as usize];
+        let (mut ja, mut jb) = (0, 0);
+        for (j, &x) in barra.iter().enumerate() {
+            if x.is_nan() {
+                return Err(PyValueError::new_err("valor NaN"));
+            }
+            if x > barra[ja] {
+                ja = j;
+            }
+            if x < barra[jb] {
+                jb = j;
+            }
+        }
+        a[i] = ja as i64;
+        b[i] = jb as i64;
     }
     Ok(())
 }

@@ -39,6 +39,23 @@ class Criterios:
     md_min: bool = True              # D3: As,min por Md,min (17.3.5.2.1), não pela Tabela 17.3
     rho_min_abs: float = 0.0015      # 17.3.5.2.1: taxa mínima absoluta
     rho_max: float = 0.04            # 17.3.5.2.4: As + As' ≤ 4 % Ac
+    # D-2251 (13/12/2026): taxa mínima absoluta sobre bw·h também na seção T, como a calculadora de flexão do TQS V26
+    # (regra do Eng. Rodrigo de 13/12: padrão = escolha do TQS); False = sobre a área total da T (Ac, 17.3.5.2.1)
+    as_min_t_pela_alma: bool = True
+    # D-2250 (13/12/2026): abertura de fissuras = a MAIOR das duas expressões de 17.3.3.2, como a calculadora de
+    # fissuras do TQS V26; False = a menor (texto do item 17.3.3.2)
+    wk_maior: bool = True
+    # VI.11k (D-2305, 14/12/2026): no apoio extremo, a mesa do negativo (só pesa na armadura mínima, W0 da fibra de cima)
+    # com «a» = o dobro da zona de negativos lida nos 13 pontos do vão, como o CAD/Vigas do TQS V26
+    # (`dimensionamento.zona_negativa_extremo`); False = a T do próprio vão (D-1631). O edifício liga pelo critério
+    # `vigas_mesa_apoio_extremo`; a calculadora de viga fica com a T do vão
+    mesa_apoio_extremo_tqs: bool = False
+    # VI.11z2 (D-2323): nessa leitura, os 13 pontos entre os eixos efetivos dos apoios (a mín(t/2; 0,3·h) da face, como
+    # a VGESFS do TQS); False = entre os eixos. Critério `vigas_mesa_extremo_eixo_efetivo`
+    mesa_extremo_eixo_efetivo: bool = False
+    # VI.11z36 (D-2323): o «a» pelo vão do eixo efetivo do apoio extremo ao eixo do outro apoio (RELGER do TQS);
+    # False = de eixo a eixo. Critério `vigas_mesa_extremo_a_eixo_efetivo`
+    mesa_extremo_a_eixo_efetivo: bool = False
 
 
 PADRAO = Criterios()

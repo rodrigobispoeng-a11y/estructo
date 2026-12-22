@@ -70,6 +70,8 @@ def coeficiente_fluencia(umidade: float, espessura_ficticia_cm: float, t0_dias: 
 
 
 ALFA_F, FLUENCIA_NA_GRELHA = "αf (17.3.2.1.2)", "Fluência na grelha (módulo efetivo)"
+# AT.2 (D-2241): o padrão, como a grelha não linear do TQS (GRELHANL ILENTA = 1, ALFAF1 = 1,5 e ALFAF2 = 1,3)
+ALFA_TQS = "αf por parcela de carga (como o TQS)"
 PHI_POR_PAVIMENTO, PHI_POR_ELEMENTO = "Um φ por pavimento (peça mais fina)", "Um φ por elemento"     # L.6l (D-828)
 DIAS_POR_MES = 30.0
 T0_MINIMO_DIAS = 5.0             # a borda da Tabela 8.2 (sem a idade: a menor idade da tabela, φ maior)
@@ -82,6 +84,8 @@ class Diferida:
     t0_meses: float | None
     umidade: float
     escopo: str = PHI_POR_PAVIMENTO
+    alfa_peso_proprio: float = 1.5      # AT.2 (D-2241): α da permanente imediata (TQS ALFAF1)
+    alfa_permanentes: float = 1.3       # α das demais permanentes (TQS ALFAF2)
 
     def phi(self, espessura_ficticia_cm: float) -> float:
         t0 = self.t0_meses * DIAS_POR_MES if self.t0_meses else T0_MINIMO_DIAS
@@ -96,7 +100,8 @@ def diferida_pelos_criterios(projeto, edificio) -> Diferida:
         return cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor
     t0 = float(crit("flecha_idade_t0"))
     return Diferida(str(crit("flecha_diferida_metodo")), t0 if t0 > 0 else None, float(crit("fluencia_umidade")),
-                    str(crit("fluencia_escopo")))
+                    str(crit("fluencia_escopo")), float(crit("flecha_alfa_peso_proprio")),
+                    float(crit("flecha_alfa_permanentes")))
 
 
 def espessura_ficticia_laje_cm(h: float) -> float:
@@ -105,4 +110,4 @@ def espessura_ficticia_laje_cm(h: float) -> float:
 
 
 __all__ = ["alfa_f", "rho_linha_no_no", "flecha_total", "coeficiente_fluencia", "Diferida", "diferida_pelos_criterios",
-           "espessura_ficticia_laje_cm", "ALFA_F", "FLUENCIA_NA_GRELHA", "PHI_POR_PAVIMENTO", "PHI_POR_ELEMENTO"]
+           "espessura_ficticia_laje_cm", "ALFA_F", "ALFA_TQS", "FLUENCIA_NA_GRELHA", "PHI_POR_PAVIMENTO", "PHI_POR_ELEMENTO"]

@@ -1,8 +1,8 @@
 """TR.4c (10/12/2026, D-1440): o lado da treliçada sobre DUAS vigas em seguida (e um pilar entre elas) é apoio, não
-borda livre. Obras reais: FERNANDO Superior L202 (lado y1 sobre V221 + P7 + V222, as vigotas apoiam nele) e OBRA-2
+borda livre. Obras reais: OBRA-9 Superior L202 (lado y1 sobre V221 + P7 + V222, as vigotas apoiam nele) e OBRA-2
 02-COBERTURA L112 (lado y1 sobre V126 + V127). O painel pegava só a viga que mais cobria o lado e recusava a laje com
 «o lado y1 não está todo sobre uma viga (borda livre fica para a L.7c)». O TQS detalha as duas com as vigotas de face a
-face (TREFER do FERNANDO: VT202A/B/C de 441 a 445 cm; TREFER.LST da OBRA-2: VT112A ×16 de 366 cm).
+face (TREFER da OBRA-9: VT202A/B/C de 441 a 445 cm; TREFER.LST da OBRA-2: VT112A ×16 de 366 cm).
 
 Oráculos à mão no próprio teste: o comprimento da vigota (vão livre de face a face + apoio de 10 cm em cada viga,
 D-1393) e, com vigas rígidas, a vigota biapoiada M = q·i·l²/8 (como `test_trelicada_recortada_tr2`).

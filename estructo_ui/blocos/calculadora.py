@@ -22,6 +22,7 @@ from estructo.fundacoes.blocos import cargas as cg
 from estructo.fundacoes.blocos.contrato import Esforcos
 from estructo.fundacoes.blocos.criterios import parametros
 from estructo_ui.janelas.croqui_calculadora import CroquiBloco
+from estructo_ui.blocos.vista3d_bloco import desenho_adiado
 from estructo_ui.blocos.visualizador import AVISO_TQS, DETALHE_TQS, VisualizadorBloco
 from estructo_ui.exportar_calculadora import Exportador
 from estructo_ui.ferramenta_isolada import ATUALIZADO
@@ -80,7 +81,52 @@ class CalculadoraBloco(QWidget):
 
         # P.12d1: uma lateral só, redimensionável, em seções recolhíveis
         self.secoes: dict[str, SecaoRecolhivel] = {}
+        # JA.14 (20/12/2026, notebook): a janela é montada de fora para dentro (janela → corpo → divisor → rolagem →
+        # entrada) antes de encher a entrada. De dentro para fora, cada nível pendurava a árvore inteira já cheia no
+        # de cima e o Qt refazia fonte, paleta e estilo de todos os filhos a cada vez
+        self.calcular_bt = botao_principal("Calcular")
+        self.calcular_bt.setDefault(True)
+        self.calcular_bt.setShortcut("F5")
+        self.calcular_bt.setToolTip("Calcula com as entradas atuais (F5)")
+        self.calcular_bt.clicked.connect(self.calcular)
+        self.calcular_bt.setIcon(icone_claro("processar"))
+        cabecalho = CabecalhoFerramenta(
+            "Bloco sobre estacas", "Bloco isolado com pilar retangular centrado; não lê o modelo nem o pórtico.")
+        cabecalho.adicionar_acao(self.calcular_bt)
+        # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
+        self.exportador = Exportador(
+            self, "Bloco sobre estacas", documentos=self.documentos_do_detalhe,
+            em_dia=lambda: self.visualizador is not None and self.visualizador.faixa_estado.estado == ATUALIZADO,
+            situacao=lambda: (self.visualizador.faixa_estado.texto.text() if self.visualizador is not None
+                              else "")).no_cabecalho(cabecalho)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        lay.addWidget(cabecalho)
+        corpo = QWidget()
+        lay.addWidget(corpo, 1)
+        lc = QVBoxLayout(corpo)
+        lc.setContentsMargins(12, 10, 12, 10)
+        lc.setSpacing(10)
+        self.faixa_tqs = FaixaAviso(AVISO_TQS)
+        self.faixa_tqs.setToolTip(DETALHE_TQS)
+        lc.addWidget(self.faixa_tqs)
+        self.divisor = QSplitter(Qt.Orientation.Horizontal)
+        lc.addWidget(self.divisor, 1)
+        rolagem = QScrollArea()
+        rolagem.setWidgetResizable(True)
+        rolagem.setMinimumWidth(320)
+        rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.area = QWidget()
+        self._layout_area = QVBoxLayout(self.area)
+        self._layout_area.setContentsMargins(0, 0, 0, 0)
+        self.divisor.addWidget(rolagem)
+        self.divisor.addWidget(self.area)
+        self.divisor.setStretchFactor(1, 1)
+        self.divisor.setSizes([360, 1140])
+        self.divisor.setHandleWidth(10)
         entrada = QWidget()
+        rolagem.setWidget(entrada)
         col = QVBoxLayout(entrada)
         col.setContentsMargins(0, 0, 6, 0)
         col.setSpacing(10)
@@ -133,50 +179,6 @@ class CalculadoraBloco(QWidget):
         self.erro.setObjectName("mensagemEntrada")
         col.addWidget(self.erro)
         col.addStretch(1)
-        rolagem = QScrollArea()
-        rolagem.setWidget(entrada)
-        rolagem.setWidgetResizable(True)
-        rolagem.setMinimumWidth(320)
-        rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
-
-        self.calcular_bt = botao_principal("Calcular")
-        self.calcular_bt.setDefault(True)
-        self.calcular_bt.setShortcut("F5")
-        self.calcular_bt.setToolTip("Calcula com as entradas atuais (F5)")
-        self.calcular_bt.clicked.connect(self.calcular)
-        self.calcular_bt.setIcon(icone_claro("processar"))
-        cabecalho = CabecalhoFerramenta(
-            "Bloco sobre estacas", "Bloco isolado com pilar retangular centrado; não lê o modelo nem o pórtico.")
-        cabecalho.adicionar_acao(self.calcular_bt)
-        # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
-        self.exportador = Exportador(
-            self, "Bloco sobre estacas", documentos=self.documentos_do_detalhe,
-            em_dia=lambda: self.visualizador is not None and self.visualizador.faixa_estado.estado == ATUALIZADO,
-            situacao=lambda: (self.visualizador.faixa_estado.texto.text() if self.visualizador is not None
-                              else "")).no_cabecalho(cabecalho)
-        self.faixa_tqs = FaixaAviso(AVISO_TQS)
-        self.faixa_tqs.setToolTip(DETALHE_TQS)
-
-        self.area = QWidget()
-        self._layout_area = QVBoxLayout(self.area)
-        self._layout_area.setContentsMargins(0, 0, 0, 0)
-        self.divisor = QSplitter(Qt.Orientation.Horizontal)
-        self.divisor.addWidget(rolagem)
-        self.divisor.addWidget(self.area)
-        self.divisor.setStretchFactor(1, 1)
-        self.divisor.setSizes([360, 1140])
-        self.divisor.setHandleWidth(10)
-        corpo = QWidget()
-        lc = QVBoxLayout(corpo)
-        lc.setContentsMargins(12, 10, 12, 10)
-        lc.setSpacing(10)
-        lc.addWidget(self.faixa_tqs)
-        lc.addWidget(self.divisor, 1)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(0)
-        lay.addWidget(cabecalho)
-        lay.addWidget(corpo, 1)
         aplicar_estilo(self)
         self.n.setCurrentIndex(list(ar.CATALOGO).index(4))
         self._arranjos()
@@ -255,10 +257,12 @@ class CalculadoraBloco(QWidget):
             self._layout_area.removeWidget(self.visualizador)
             self.visualizador.deleteLater()
         self._calculado = (bloco, combs)            # P.12d6: a entrada do último Calcular, para o detalhe
-        self.visualizador = VisualizadorBloco(bloco, combs)
-        self.visualizador.faixa_tqs.hide()          # a faixa do TQS fica uma só, no alto da janela
-        if contexto is not None:                   # mesma combinação, métodos, camadas e aba de antes
-            self.visualizador.aplicar_contexto(contexto)
+        # item 11 do 3º ranking de desempenho (13/12/2026): o 3D desenha uma vez só, depois de repor o contexto
+        with desenho_adiado():
+            self.visualizador = VisualizadorBloco(bloco, combs, parent=self.area)   # JA.14: já no lugar (sem pendurar a árvore cheia)
+            self.visualizador.faixa_tqs.hide()      # a faixa do TQS fica uma só, no alto da janela
+            if contexto is not None:               # mesma combinação, métodos, camadas e aba de antes
+                self.visualizador.aplicar_contexto(contexto)
         self._layout_area.addWidget(self.visualizador)
 
     def documentos_do_detalhe(self) -> list:

@@ -95,6 +95,9 @@ Y_SECAO_TRECHO = 2.8                # base da seção de cada trecho acima da fa
 TITULO_ACIMA = 0.5                  # base do título acima do topo das faces dos apoios
 ALEM_DOS_FERROS = 0.6               # as linhas auxiliares passam da última fila de ferros (acima do valor/da chamada)
 FACES_ACIMA = 4.95                  # topo das linhas das faces acima da face de cima (V132: 56,22 − 51,27)
+# VT.1b (D-1633): a laje encostada aparece no corte como uma aba de 12,5 cm reais (0,50 na 028 do TQS a 1:25), com a
+# espessura e o nível da laje e a ponta aberta
+ABA_CORTE = 12.5
 ROT_CORTE_DX, ROT_CORTE_BASE = 0.36, 0.09   # chamada «2 ø 10» depois da face do corte; base abaixo do centro da barra
 PONTILHADO_TRACO, PONTILHADO_VAO = 0.03, 0.06   # linha de chamada pontilhada: traço e vão (cm de papel)
 R_PONTO = 0.05                      # barra no corte: círculo cheio de 1 mm
@@ -209,7 +212,7 @@ class _Viga:
         # as extremidades da viga: a face de fora do pilar extremo (o vão é livre, de face a face) ou a ponta do balanço
         ini = self.X(min([v.s0 for v in ent.vaos] + [a.s0 for a in apoios]))
         fim = self.X(max([v.s1 for v in ent.vaos] + [a.s1 for a in apoios]))
-        # a ponta além do eixo até a face de fora da viga da ponta (`VigaEntrada.pontas`; V207 do Guilherme-Anna, Eng.
+        # a ponta além do eixo até a face de fora da viga da ponta (`VigaEntrada.pontas`; V207 da OBRA-5, Eng.
         # Rodrigo, 29/11/2026: o contorno parava no fim do eixo e as barras passavam dele)
         for s_a, s_b in ((ent.s_inicio, min([v.s0 for v in ent.vaos] + [a.s0 for a in apoios])),
                          (max([v.s1 for v in ent.vaos] + [a.s1 for a in apoios]), ent.s_fim)):
@@ -489,7 +492,7 @@ class _Viga:
     @property
     def y_inf(self) -> float:
         """Linha dos positivos mais perto da viga: Y_INF, ou mais abaixo quando os grampos de ancoragem dos positivos e
-        as chamadas deles não cabem entre a elevação e ela (V204 do Guilherme-Anna: o grampo N9 e a chamada dele
+        as chamadas deles não cabem entre a elevação e ela (V204 da OBRA-5: o grampo N9 e a chamada dele
         cobriam o U de suspensão N6 de pernas de 43; pedido do Eng. Rodrigo, 29/11/2026)."""
         gs = [g for g in getattr(self.arm, "grampos_ancoragem", []) if g.face != am.SUPERIOR]
         if not gs:
@@ -1004,12 +1007,17 @@ class _Viga:
         d = self.d
         bw, h = self.sec(corte.bw), self.sec(corte.h)
         yb = y_topo - h
-        d.texto(N_TEXTOS, f"Corte {letra}", (x0 - 0.91, y_topo + 0.5), T_CORTE)
-        d.poli(N_TEXTOS, [(x0, yb), (x0 + bw, yb), (x0 + bw, y_topo), (x0, y_topo)], fechada=True)
-        # a seção do corte com a hachura do concreto (cinza claro, como na 028 e no exemplo V256)
+        abas = self.abas_do_corte(corte)
+        a_esq = self.sec(ABA_CORTE) if abas["esq"] else 0.0
+        x0 += a_esq                            # a aba da esquerda fica dentro do espaço do corte
+        d.texto(N_TEXTOS, f"Corte {letra}", (x0 - 0.91, y_topo + 0.5), T_CORTE)     # como na 028: pela alma
+        contorno, abertas = self.contorno_do_corte(x0, y_topo, bw, h, abas)
+        for trecho in _trechos_abertos(contorno, abertas):
+            d.poli(N_TEXTOS, trecho, fechada=not abertas)
+        # a seção do corte com a hachura do concreto (cinza claro, como na 028 e no exemplo V256), as abas das lajes
+        # junto (VT.1b)
         d._add(N_HACHURA_SECAO, anotacao=DesenhoPlanta(
-            tipo="Hachura", pontos=[d.pt(q) for q in ((x0, yb), (x0 + bw, yb), (x0 + bw, y_topo), (x0, y_topo))],
-            padrao_hachura="Sólida"))
+            tipo="Hachura", pontos=[d.pt(q) for q in contorno], padrao_hachura="Sólida"))
         c = self.par.cobrimento * 100
         ce = c + self.par.phi_estribo / 20
         e0, e1 = x0 + self.sec(ce), x0 + bw - self.sec(ce)
@@ -1075,7 +1083,8 @@ class _Viga:
             # (D-408: os φ10 de torção junto dos φ12,5 davam duas chamadas sobrepostas)
             chave = next((k for k in grupos if abs(k - py) < 0.04), py)       # na altura desenhada (1 cm real)
             grupos.setdefault(chave, []).append((px, py, p.phi, p.marca))
-        xr = x0 + bw + ROT_CORTE_DX if x_chamadas is None else x_chamadas
+        a_dir = self.sec(ABA_CORTE) if abas["dir"] else 0.0
+        xr = x0 + bw + a_dir + ROT_CORTE_DX if x_chamadas is None else x_chamadas
         pele = next((b for b in self.arm.barras if b.face == am.PELE and b.s0 <= corte.s <= b.s1), None)
         if pele is not None:                     # pele nas duas faces, igualmente espaçada entre as camadas extremas
             d.conjunto = chave_conjunto(*self.chave(pele))
@@ -1118,7 +1127,44 @@ class _Viga:
                 palavras += (["+"] if palavras else []) + [str(sum(q[2] == f for q in pts)), f"ø {texto_bitola(f)}"]
             d.palavras(N_TEXTOS_ARMACAO, palavras, (xr, py - ROT_CORTE_BASE), T_ROT_CORTE)
             d.conjunto = ""
-        return x0 + bw, yb, e0
+        return x0 + bw + a_dir, yb, e0
+
+    def abas_do_corte(self, corte: am.CorteSecao) -> dict:
+        """VT.1b (D-1633): as lajes encostadas, pelo lado do DESENHO do corte: {"esq": [(topo, esp), ...], "dir": ...}
+        em cm reais, topo abaixo do topo da viga, recortadas na altura da viga. O corte é visto no sentido da seta do
+        símbolo (para o início da viga): a laje da direita do eixo fica à esquerda do desenho e a da esquerda à
+        direita (entregas da OBRA-2: V201, V206 e V209 do Ático)."""
+        saida: dict = {"esq": [], "dir": []}
+        for lado, topo, esp in getattr(corte, "lajes", ()) or ():
+            t0, t1 = max(0.0, topo), min(corte.h, topo + esp)
+            if t1 - t0 > 0.5:                   # menos de 5 mm reais de laje encostada: não desenha
+                saida["esq" if lado == "dir" else "dir"].append((t0, t1 - t0))
+        return saida
+
+    def contorno_do_corte(self, x0: float, y_topo: float, bw: float, h: float, abas: dict) -> tuple[list, set]:
+        """O contorno da seção com as abas das lajes (comprimento fixo `ABA_CORTE`, como o TQS: 0,50 na 028 a 1:25)
+        e os índices das arestas abertas (a ponta de cada aba fica sem linha, a laje continua). Sem laje, o
+        retângulo."""
+        a = self.sec(ABA_CORTE)
+        yb, x1 = y_topo - h, x0 + bw
+        pts = [(x0, yb), (x1, yb)]
+        abertas: set = set()
+        for t, e in sorted(abas["dir"], key=lambda q: -q[0]):          # direita, de baixo para cima
+            ya, yt = y_topo - self.sec(t + e), y_topo - self.sec(t)
+            pts += [(x1, ya), (x1 + a, ya), (x1 + a, yt), (x1, yt)]
+            abertas.add(len(pts) - 3)                                    # a aresta da ponta da aba
+        pts += [(x1, y_topo), (x0, y_topo)]
+        for t, e in sorted(abas["esq"], key=lambda q: q[0]):            # esquerda, de cima para baixo
+            yt, ya = y_topo - self.sec(t), y_topo - self.sec(t + e)
+            pts += [(x0, yt), (x0 - a, yt), (x0 - a, ya), (x0, ya)]
+            abertas.add(len(pts) - 3)
+        limpos = [pts[0]]                       # sem pontos repetidos (aba rente ao topo)
+        mapa = {0: 0}
+        for i, q in enumerate(pts[1:], start=1):
+            if math.dist(q, limpos[-1]) > 1e-9:
+                limpos.append(q)
+            mapa[i] = len(limpos) - 1
+        return limpos, {mapa[i] for i in abertas}
 
     def _pontos_forma(self, e: am.EstriboViga, x0: float, y0: float, w: float, h: float) -> list:
         """Contorno esquemático do estribo com o canto de baixo à esquerda em (x0, y0): normal (gancho em cima à
@@ -1283,7 +1329,7 @@ class _Viga:
             yi, ys = y0 - 2.5 / E, y1 + 2.5 / E                 # barras a 2,5 cm do furo (V5: 50,53 e 50,93)
             for papel, y in (("inf", yi), ("sup", ys)):
                 p = fa.peca(papel, "barra")
-                if p is not None:                                # o furo do TQS sem barras (T.10e2: Rangel F3)
+                if p is not None:                                # o furo do TQS sem barras (T.10e2: OBRA-1 F3)
                     d.linha(N_ELEVACAO, (xc - p.reto / 2 / E, y), (xc + p.reto / 2 / E, y))
                 e = fa.peca(papel, "estribo")
                 if e is not None:                                # estribos dos banzos: a/n, o 1º a meio passo
@@ -1517,6 +1563,26 @@ class _Viga:
         return direita
 
 
+def _trechos_abertos(pts: list, abertas: set) -> list:
+    """O contorno fechado `pts` em polilinhas, sem as arestas `abertas` (aresta i = de pts[i] a pts[i + 1])."""
+    if not abertas:
+        return [list(pts)]
+    n = len(pts)
+    inicio = (max(abertas) + 1) % n
+    trechos, atual = [], [pts[inicio]]
+    for k in range(n):
+        i = (inicio + k) % n
+        if i in abertas:
+            if len(atual) > 1:
+                trechos.append(atual)
+            atual = [pts[(i + 1) % n]]
+        else:
+            atual.append(pts[(i + 1) % n])
+    if len(atual) > 1:
+        trechos.append(atual)
+    return trechos
+
+
 def _u_arredondado(xa: float, ya: float, xb: float, yb: float, r: float, gancho: float, n: int = 8) -> list:
     """U aberto em cima (D-407): pernas em xa e xb de yb até ya, fundo em ya com os dois cantos em arco de raio r e um
     gancho a 135° para dentro na ponta de cada perna."""
@@ -1600,6 +1666,11 @@ def _referencia_estribo(res, e) -> dict:
     if tr is None:
         return {}
     est = tr.estribos
+    meio = (e.s0 + e.s1) / 2.0
+    for a, b, _vsd, es in getattr(tr, "faixas", ()):        # CAL.4 (D-1821): a faixa de cortante do trecho
+        if a - 1e-6 <= meio <= b + 1e-6:
+            est = es
+            break
     return {"por_ramo": float(est.por_ramo), "s_max": float(est.s_max), "phi_max": float(est.phi_max)}
 
 

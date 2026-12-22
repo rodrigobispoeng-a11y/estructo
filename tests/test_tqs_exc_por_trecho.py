@@ -1,4 +1,4 @@
-"""T.10f (Yara, 01-TÉRREO, FOR0003): «EXC e» depois da seção do trecho no DIMENSOES do LDF («V36 S1 50.0/30.0 EXC
+"""T.10f (OBRA-2, 01-TÉRREO, FOR0003): «EXC e» depois da seção do trecho no DIMENSOES do LDF («V36 S1 50.0/30.0 EXC
 -10.00 S2 50.0/30.0 EXC -10.00 S3 30.0/30.0 …»), que a importação ignorava; a fôrma do Estructo desenhava a V36 50/30
 centrada no eixo e o TQS a desloca. Nada do TQS no repositório: medidas lidas na FOR0003 e no LDF reais.
 

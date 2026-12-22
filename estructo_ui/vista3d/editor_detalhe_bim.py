@@ -310,6 +310,7 @@ class EditorDetalheBIM(QWidget):
     def escolher_ferramenta(self, f: str | None) -> None:
         self.ferramenta = f
         self._pontos = []
+        self._sem_previa()
         for b, nome in ((self.botao_tag, "tag"), (self.botao_cota, "cota")):
             if b.isChecked() != (f == nome):
                 b.blockSignals(True)
@@ -354,6 +355,9 @@ class EditorDetalheBIM(QWidget):
             self._antes_do_arrasto = (list(self.tags), list(self.cotas)) if self._arrasto else None
 
     def moveu(self, x: float, y: float) -> None:
+        if self.ferramenta == "tag" and self._pontos:
+            self.previa_da_tag(x, y)
+            return
         if self._arrasto is None:
             return
         tipo, i, grip = self._arrasto
@@ -401,6 +405,22 @@ class EditorDetalheBIM(QWidget):
             self._aviso("Tag: clique onde vai o texto")
             return
         self.inserir_tag(self._pontos[0], x, y)
+
+    def previa_da_tag(self, x: float, y: float) -> None:
+        """20/12/2026 (Eng. Rodrigo: «todas as linhas de chamada e tags»): depois do clique na peça, a tag como vai
+        ficar (o texto sugerido, ou «TEXTO» quando a janela ainda vai pedir), com o texto preso ao cursor."""
+        c = self.garantir_camada()
+        if c is None:
+            return
+        _ident, ancora, sugestao = self._pontos[0]
+        c.previa = an.Chamada3D(sugestao or "TEXTO", tuple(ancora), posicao=c.ponto_no_plano(x, y, tuple(ancora)))
+        c.atualizar()
+        self.janela.vista.desenhar()
+
+    def _sem_previa(self) -> None:
+        if self.camada is not None and self.camada.previa is not None:
+            self.camada.previa = None
+            self.camada.atualizar()
 
     def inserir_tag(self, alvo, x: float, y: float, texto: str | None = None):
         """`alvo` = (id da peça, âncora 3D, texto sugerido)."""

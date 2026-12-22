@@ -15,7 +15,9 @@ Regras de fôrma (hipóteses do escritório até a conferência com o TQS, D-747
 - viga: fundo (área em planta, já sem os pilares) + duas laterais de comprimento L = área/b (entre as faces dos
   apoios); cada face desconta a espessura da laje que encosta nela, e a face externa da viga de borda fica com a
   altura cheia (como o TQS, conferido no EST-TESTE-VALIDACAO em 29/11/2026);
-- laje: fundo (área em planta, sem as vigas e os pilares); as bordas livres ficam de fora. Na nervurada com cubetas
+- laje: fundo (área em planta, sem as vigas e os pilares); as bordas livres ficam de fora. A treliçada não leva
+  fôrma: as vigotas e o enchimento (EPS ou cerâmica) fecham o fundo, como o TQS («H» com fôrma 0,00 no
+  02-SUPERIOR.LST da OBRA-14 e da OBRA-3 R02, 19/12/2026, D-2370; pedido do Eng. Rodrigo). Na nervurada com cubetas
   (PavPlus e afins), a região das cubetas não tem fôrma (a cubeta é a fôrma; o TQS também não conta, informação do
   Eng. Rodrigo em 28/11/2026): sai a célula de intereixo_x × intereixo_y em volta de cada vazio, e só a parte maciça
   (faixas, capitéis, bordas) entra;
@@ -61,8 +63,8 @@ def _perimetro(p) -> float:
     return sum(pg.comprimento(list(a) + [a[0]]) for a in (p.contorno, *p.furos))
 
 
-def _toca_em_planta(a, b) -> bool:
-    return a[0] <= b[3] and a[3] >= b[0] and a[1] <= b[4] and a[4] >= b[1]
+def _toca_em_planta(a, b, folga: float = 0.0) -> bool:
+    return a[0] <= b[3] + folga and a[3] >= b[0] - folga and a[1] <= b[4] + folga and a[4] >= b[1] - folga
 
 
 def _sapata(edificio, elemento_id: str):
@@ -138,11 +140,14 @@ def _area_em_planta(pecas) -> float:
     return unary_union(poligonos).area if poligonos else 0.0
 
 
-def _laterais_da_viga(viga, comprimento: float, lajes) -> float:
+def _laterais_da_viga(viga, comprimento: float, lajes, espessuras: dict | None = None) -> float:
     """Fôrma das duas laterais da viga, como o TQS (conferido no EST-TESTE-VALIDACAO em 29/11/2026, D-747): cada
     face mede L × h, e o trecho da face em que uma laje encosta desconta a espessura dela (a laje dá a fôrma do topo).
     Na viga de borda a face externa fica com h cheio. Lateral = 2·L·h − Σ (comprimento encostado × e da laje), com o
-    comprimento encostado limitado a 2·L (as pontas, nos apoios, não contam)."""
+    comprimento encostado limitado a 2·L (as pontas, nos apoios, não contam). `espessuras` (id da laje → m) dá a
+    espessura TOTAL da laje: na treliçada e na nervurada o sólido que encosta é só a capa, mas a face da viga também
+    fica coberta na altura da vigota/enchimento (D-2370; TQS, 02-SUPERIOR.LST da OBRA-14, 19/12/2026: V102 lateral =
+    L·(2h − 2e) com e = 16 cm da treliçada, não a capa de 4 cm)."""
     from shapely.geometry import LineString, MultiLineString, Polygon
     total = 2.0 * comprimento * viga.altura
     if not lajes or comprimento <= 0:
@@ -161,7 +166,9 @@ def _laterais_da_viga(viga, comprimento: float, lajes) -> float:
             pol = Polygon(q.contorno, [list(f) for f in q.furos]).buffer(0.02)
         except (ValueError, TypeError):
             continue
-        encostado.append((borda.intersection(pol).length, q.altura))
+        e = (espessuras or {}).get(q.elemento_id) or q.altura
+        e = min(e, q.z1 - viga.z0)         # laje mais baixa que o fundo da viga: só o trecho que encosta na face
+        encostado.append((borda.intersection(pol).length, e))
     soma = sum(c for c, _e in encostado)
     fator = min(1.0, 2.0 * comprimento / soma) if soma > 0 else 0.0
     return max(total - sum(c * fator * min(e, viga.altura) for c, e in encostado), 0.0)
@@ -180,10 +187,17 @@ def _forma_da_peca(edificio, p, lajes, lajes_do_modelo) -> float:
     if p.tipo == "Viga":
         b = _largura_da_viga(edificio, p.elemento_id) or 0.0
         comprimento = p.area_base / b if b > 0 else 0.0
-        vizinhas = [q for q in lajes if _toca_em_planta(q.caixa, p.caixa) and q.z1 >= p.z1 - 0.02
-                    and q.z0 <= p.z1]
-        return p.area_base + _laterais_da_viga(p, comprimento, vizinhas)
+        # a laje encosta na face quando o topo dela fica dentro da altura da viga, também na viga mais alta que a laje
+        # (TQS: V107/V115 da OBRA-14; exceção não explicada: V111 sobre a L112 rebaixada, D-2370); a capa da treliçada
+        # encosta na quina, daí a folga em planta
+        vizinhas = [q for q in lajes if ":nervuras:" not in q.id and _toca_em_planta(q.caixa, p.caixa, 0.02)
+                    and p.z0 + 0.02 < q.z1 <= p.z1 + 0.02]
+        espessuras = {i: float(lj.espessura) for i, lj in lajes_do_modelo.items()}
+        return p.area_base + _laterais_da_viga(p, comprimento, vizinhas, espessuras)
     if p.tipo == "Laje":
+        laje = lajes_do_modelo.get(p.elemento_id)
+        if laje is not None and laje.tipo == "Treliçada":
+            return 0.0                          # vigotas e enchimento são a fôrma (D-2370, como o TQS)
         if ":nervuras:" not in p.id:            # o fundo uma vez só: a capa (a nervura fica sob ela)
             return _fundo_sem_cubetas(p, lajes_do_modelo.get(p.elemento_id))
         return 0.0

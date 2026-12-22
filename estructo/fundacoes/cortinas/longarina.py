@@ -100,6 +100,24 @@ def escolher_estribo(Asw_s: float, s_max: float) -> tuple[float, float]:
     return phi_t, math.floor(min(2.0 * area(1, phi_t) / Asw_s, s_max) * 100.0 + 1e-9) / 100.0
 
 
+def cobrimento_junto_da_espiral(armadura_estaca: dict | None) -> float:
+    """CA3D.3 (D-782, hipótese): o menor cobrimento da longarina para o estribo não cruzar a espiral da estaca. A
+    longarina entra EMBUTIMENTO_LONGARINA na estaca (D-780), e a espiral fica a c_e da face da estaca: o eixo do ramo do
+    estribo de dentro, a D/2 − EMB + c + Øt/2 do eixo da estaca, passa do eixo da espiral, a D/2 − c_e − Øe/2, pela
+    soma dos raios envolventes (as nervuras, `colisao.barra3d.diametro_envolvente`, D-150):
+    c ≥ EMB − c_e − Øe/2 − Øt/2 + (Øe,env + Øt,env)/2, com o maior Øt da lista (o estribo é escolhido depois),
+    arredondado para cima ao centímetro. Sem a armadura da estaca, 0."""
+    from estructo.colisao.barra3d import diametro_envolvente
+    if not armadura_estaca or not armadura_estaca.get("espiral"):
+        return 0.0
+    ce = float(armadura_estaca["cobrimento"])
+    phe = float(armadura_estaca["espiral"]["diameter"]) / 1000.0
+    pht = max(BITOLAS_ESTRIBO) / 1000.0
+    env = (diametro_envolvente(phe * 1000.0) + diametro_envolvente(pht * 1000.0)) / 2000.0
+    c = TI.EMBUTIMENTO_LONGARINA - ce - phe / 2.0 - pht / 2.0 + env
+    return math.ceil(round(c * 100.0, 6)) / 100.0
+
+
 def armaduras(trecho, segmento) -> list[ArmaduraLongarina]:
     """Uma por linha de tirantes abaixo da viga de coroamento, com o Rd/m máximo das fases do motor."""
     a = trecho.analise or {}
@@ -121,6 +139,8 @@ def armaduras(trecho, segmento) -> list[ArmaduraLongarina]:
             continue
         sec = TI.secao_longarina(lin, segmento)
         b, h, c = float(sec["b"]), float(sec["h"]), float(sec["c"])
+        # CA3D.3 (D-782, decisão do Eng. Rodrigo de 11/12/2026): o estribo não cruza a espiral da estaca
+        c = max(c, cobrimento_junto_da_espiral(getattr(trecho, "armadura", None)))
         Pd = max(abs(x) for x in Rds) * float(lin["s_t"])
         ef = TI.esforcos_longarina(Pd, float(lin["s_t"]), s_est, n_vaos)
         d = b - c - FOLGA_D

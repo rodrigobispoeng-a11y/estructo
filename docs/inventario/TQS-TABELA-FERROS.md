@@ -1,7 +1,7 @@
 # Tabela de ferros do TQS (`<prancha>_TB.LST`, `TABFER.LST`)
 
 Texto (cp1252) gravado pelo TQS ao lado de cada prancha de armação; a `TABFER.LST` repete a da última prancha e não é
-lida. Conferido nas pranchas de fundações, vigas e lajes do edifício Guilherme-Anna (V22). Leitor:
+lida. Conferido nas pranchas de fundações, vigas e lajes do edifício OBRA-5 (V22). Leitor:
 `estructo/tqs/tabela_ferros.py`.
 
 - Cabeçalho de página: «Tabela de Ferros», linha de «=», «Planta <prancha> <data> <hora>», traços, «ELEM AÇO POS BIT

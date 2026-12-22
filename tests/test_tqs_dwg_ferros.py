@@ -192,7 +192,7 @@ def test_ferro_corrompido_vira_aviso_e_nao_derruba_a_leitura():
 
 
 def test_entidade_propria_com_o_bit_0x80_tem_prefixo_antes_do_bloco():
-    """T.10f (Rangel V108 e FOR0003/0006/0007 do Ronaldo, conferido lendo os 4 desenhos até o fim exato da seção): com
+    """T.10f (OBRA-1 V108 e FOR0003/0006/0007 da OBRA-3, conferido lendo os 4 desenhos até o fim exato da seção): com
     0x80 no 8º byte do cabeçalho da entidade própria, 16 bytes («02 00 10 00 dc 00 00 00 01 00 ff ff 00 00 00 00»)
     vêm antes do tamanho do bloco. Antes o tamanho lido era 0x00100002 e o desenho inteiro caía."""
     bloco = _ferro(1, 0, 2, 1, 10.0, reto=300.0)
@@ -211,7 +211,7 @@ def test_entidade_propria_com_o_bit_0x80_tem_prefixo_antes_do_bloco():
 
 
 def test_formas_dwg_pula_o_prefixo_da_entidade_propria():
-    """T.10f (FOR0003/0006/0007 do Ronaldo): a leitura da fôrma (`formas_dwg.entidades_dwg`) pula o mesmo prefixo do
+    """T.10f (FOR0003/0006/0007 da OBRA-3): a leitura da fôrma (`formas_dwg.entidades_dwg`) pula o mesmo prefixo do
     bit 0x80; a linha depois da entidade própria é lida (antes: «bloco da entidade própria incompleto»)."""
     from estructo.tqs.formas_dwg import entidades_dwg
     bloco = _ferro(1, 0, 2, 1, 10.0, reto=300.0)

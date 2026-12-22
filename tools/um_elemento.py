@@ -87,7 +87,7 @@ def refazer(estr: str, categoria: str, pavimento: str, saida: str, gravar: str |
     _log(f"{len(docs)} detalhe(s) refeito(s) ({round(time.perf_counter() - t)} s)")
 
     g = gf.gerar(edificio, {categoria}, [pav.id], projeto.criterios_pranchas,
-                 planta=lambda p, escala=None: j.planta_para_folha(edificio, p, escala),
+                 planta=lambda p, escala=None, locacao="": j.planta_para_folha(edificio, p, escala, locacao),
                  corte=lambda p, escala=None: j.corte_para_folha(edificio, p, escala))
     edificio.folhas = lista_com_novas(list(edificio.folhas), list(g.novas), edificio.pavimentos)
     if not g.diferenca.vazia:

@@ -1,9 +1,9 @@
 """D-1423 (BOT.2, hipótese): o desaprumo das cargas de uma barra com as duas pontas no mesmo nó vai ao nó, sem torçor.
 
-Caso do Botanique: a viga que fecha a abertura do pilar em U (V620 do P13) liga pelos offsets as duas pontas ao nó do
+Caso da OBRA-7: a viga que fecha a abertura do pilar em U (V620 do P13) liga pelos offsets as duas pontas ao nó do
 pilar. O desaprumo carga a carga (D-191) punha θ·q na viga, a 1,48 m do centro do pilar: um torçor que só o J simbólico
 do pilar poligonal (D-180) resistia, e o pórtico ficava quase singular nas direções 90° e 270°. O TQS aplica as forças
-horizontais nos nós (casos de vento do .POR do Botanique, sem momento).
+horizontais nos nós (casos de vento do .POR da OBRA-7, sem momento).
 
 Oráculo à mão: pilar 20 × 60 em balanço de 3 m (fixture `_pilar_isolado`) e, no nó do topo, uma viga 20 × 50 com os
 offsets (−1,5; −1; 0) e (−1,5; +1; 0): trecho deformável de 2,0 m, paralelo a Y, a 1,5 m do eixo do pilar.

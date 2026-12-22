@@ -1,6 +1,6 @@
 """IP.2c (D-1372): rigidez que a laje dá a um ponto dela, tirada da grelha da planta, para o pórtico do Modelo IV. Sem Qt.
 
-Obra Leila (TQS V22, Modelo VI, 07/12/2026): a base dos P302–P307, que nascem na laje da cobertura, só tem a barra do
+Obra OBRA-10 (TQS V22, Modelo VI, 07/12/2026): a base dos P302–P307, que nascem na laje da cobertura, só tem a barra do
 pilar no .POR, mas no RSX a ponta de baixo tem N 0,88 tf, V 0,88 tf e M 1,33 tf·m com o nó deslocado (uz −3,0 cm): a
 laje do Modelo VI apoia e engasta parcialmente a base, com rigidez aparente de 30 a 120 tf/m na vertical. No Modelo IV
 do Estructo a laje não está no pórtico; a base apoiada só na vertical e articulada (D-1371) levava todo o momento ao
@@ -36,7 +36,7 @@ CASOS = (("IP2C-FZ", (0.0, 0.0, -1.0), (0.0, 0.0, 0.0)), ("IP2C-MX", (0.0, 0.0, 
 
 def reducoes(projeto, edificio) -> tuple[float, float]:
     """IP.2g (D-1375): (laje, viga) da não linearidade física da análise global (15.7.3, critérios `inercia_lajes` e
-    `inercia_vigas`), as do pórtico. O Modelo VI do TQS põe a laje no pórtico com elas (Leila: nervura da cobertura
+    `inercia_vigas`), as do pórtico. O Modelo VI do TQS põe a laje no pórtico com elas (OBRA-10: nervura da cobertura
     com 0,30·Ic e vigas com 0,40·Ic no FOR0007M.GRE)."""
     from estructo.criterios import valor_efetivo
     def v(chave):
@@ -80,7 +80,7 @@ def raio_do_pilar(pilar) -> float:
 
 def com_mestre(snap: ct.AnalysisSnapshot, ponto, raio: float):
     """IP.2h (D-1376): como o TQS liga o nó do pilar que nasce em laje aos nós da laje nos cantos da seção por barras
-    rígidas (FOR0007M.GRE da Leila: material RIGID), um nó mestre no centro do pilar com elos rígidos a cada nó de laje
+    rígidas (FOR0007M.GRE da OBRA-10: material RIGID), um nó mestre no centro do pilar com elos rígidos a cada nó de laje
     a até `raio` + 0,05 m. Sem nó nesse alcance (ou `raio` = 0), o nó de laje mais perto. Devolve (snapshot, nó)."""
     from estructo.analitico import grelha
     nos = sorted({n for b in snap.barras if b.tipo.startswith("grelha_") and b.tipo != "grelha_viga"
@@ -170,7 +170,8 @@ def _calcular(snap, pavimento_id, ocorrencia, ponto, alcance, no_do_apoio, ss, r
     nodais = tuple(ct.CargaNodal(ct.id_curto("U", c, no), c, no, f, m, origem) for c, f, m in CASOS)
     s = ct.com_hash(replace(snap, casos=casos, cargas=(), cargas_concentradas=(), cargas_nodais=nodais))
     try:
-        d = [ss.resolver_snapshot(s, c).deslocamentos[no] for c, _f, _m in CASOS]
+        # RR.15: os três casos unitários com a rigidez montada uma vez (os mesmos números do resolver_snapshot)
+        d = [r[no] for r in ss.deslocamentos_varios(s, [c for c, _f, _m in CASOS], (no,))]
     except Exception as erro:                              # noqa: BLE001 (grelha sem apoio: sem mola)
         # A3 (revisão de 10/12/2026): grelha sem apoio (mecanismo, bloqueio) é o esperado e o pórtico avisa
         # «K2-MOLA-LAJE»; outro erro (de programação) vai também ao registro com o rastro

@@ -150,7 +150,7 @@ def test_armadura_do_tqs_do_pilar_fica_gravada_no_arquivo(tmp_path):
 
 
 def test_estribo_do_lance_1_desenhado_logo_acima_do_piso_1():
-    """T.10c (aceite do G11T, P3 19/40 do Rangel): o TQS desenha a seção do estribo do lance 1 logo acima do piso 1.
+    """T.10c (aceite do G11T, P3 19/40 da OBRA-1): o TQS desenha a seção do estribo do lance 1 logo acima do piso 1.
     Pisos 0, 1 e 2 em y = 0; 35,7; 289,3. N3 ø5 9 em y = 37,7 e 30 em y = 149,6, os dois no lance 2 pelo y; o lance 1
     sem nenhum N3 → o de y = 37,7 (2,0 acima do piso 1, menos de 1/4 do lance de 253,6) é o do lance 1. Oráculo à mão:
     N3 quantidades [9, 30]; grampo N4 9 em y = 25,7 (lance 1) e 30 em y = 182,6 (lance 2) → 1 grampo por camada nos
@@ -181,7 +181,7 @@ def test_duas_representacoes_no_meio_do_lance_ficam_no_lance():
 
 
 def test_estribo_do_lance_1_desenhado_abaixo_do_piso_0():
-    """T.10c (aceite do G11T, Rangel P19 e Yara e Moacir P3): a seção do estribo do lance 1 desenhada abaixo do piso 0,
+    """T.10c (aceite do G11T, OBRA-1 P19 e OBRA-2 P3): a seção do estribo do lance 1 desenhada abaixo do piso 0,
     dentro da faixa c/12 que vai de −34,3 a 35,7 (sobe até o piso 1). Oráculo: N3 9 em y = −11,1 → lance 1 (não é
     arranque); N3 30 em y = 149,6 → lance 2; quantidades [9, 30]."""
     est = [(-1, 1), (-1, -35), (14, -35), (14, 1)]
@@ -200,7 +200,7 @@ def test_estribo_do_lance_1_desenhado_abaixo_do_piso_0():
 
 
 def test_barra_desenhada_num_lance_sobe_pelo_de_cima_sem_barra():
-    """T.10c2 (aceite do G11T, Ronaldo P21 14/30): pisos 0 a 4 em y = 0; 50; 222,5; 335; 385 do desenho; lances do
+    """T.10c2 (aceite do G11T, OBRA-3 P21 14/30): pisos 0 a 4 em y = 0; 50; 222,5; 335; 385 do desenho; lances do
     Estructo 9,5–10,5; 10,5–13,95; 13,95–16,2 e 16,2–17,2 m. N5 arranque; N4 6 ø12,5 C=435 em y = 50 (lance 2); N6 6 ø12,5
     C=282,5 em y = 242,5 (lance 3). O lance 4 não tem barra desenhada. Oráculo à mão: o N6 vai de 13,95 a 13,95 + 2,825
     = 16,775 m, passa do meio do lance 4 (16,70) → vale nos lances 3 e 4, com 6 barras (as mesmas, contadas uma vez).

@@ -2,7 +2,7 @@
 
 A linha da grelha da faixa maciça junto da viga paralela às vigotas (da face à primeira fileira de blocos) era conferida
 no negativo como a nervura de 9 cm comprimida embaixo; ela é concreto maciço na largura dela. O pico de canto dessa linha
-recusava a laje (RAQUEL 02-SUPERIOR L111: 18,81 kN·m na linha de 34,25 cm, junto do canto; FERNANDO Superior L203:
+recusava a laje (OBRA-11 02-SUPERIOR L111: 18,81 kN·m na linha de 34,25 cm, junto do canto; OBRA-9 Superior L203:
 11,18 kN·m na linha de 34,25 cm). Agora cada linha confere com a largura de concreto embaixo da faixa dela: a faixa menos
 o que os blocos ocupam na transversal.
 Oráculos: cálculo à mão no próprio teste (retângulo b × h comprimido embaixo, NBR 6118:2023 17.2, diagrama retangular
@@ -58,7 +58,7 @@ def test_largura_comprimida_pelos_blocos():
 def test_negativo_na_faixa_macica_confere_com_a_largura_dela():
     par = dm.ParametrosLaje(fck=30.0, cobrimento=0.025)
     pan = type("P", (), {"nome": "L203"})()
-    m, b = 32.65, 0.3425                     # FERNANDO L203 x0: 11,18 kN·m na linha da faixa maciça
+    m, b = 32.65, 0.3425                     # OBRA-9 L203 x0: 11,18 kN·m na linha da faixa maciça
     # como nervura de 9 cm não cabe (é a recusa de antes)
     with pytest.raises(tl.ErroTrelicada):
         tl.negativo(pan, "x0", "x", m, _sec(), par, faixas=[(m, b), (11.7, 0.49)])

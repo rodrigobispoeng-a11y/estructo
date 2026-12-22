@@ -73,8 +73,9 @@ def test_calculadora_escolhe_canto_maior_mais_leve():
     from estructo.pilares.calculadora import DadosPilar, calcular
     from estructo.pilares.opcoes import OpcoesPilar
 
-    # D-1081: caso montado com o M1d,mín na seção intermediária (critério `pilares_minimo_so_envoltoria` = não)
-    op = OpcoesPilar(saltos_canto=1, bitolas=(10.0, 12.5), minimo_so_envoltoria=False)
+    # D-1081: caso montado com o M1d,mín na seção intermediária (critério `pilares_minimo_so_envoltoria` = não) e,
+    # D-1760, com o piso «≥ M1d,A» nela (critério `pilares_intermediaria_alfa_b` = não), como antes do #1314
+    op = OpcoesPilar(saltos_canto=1, bitolas=(10.0, 12.5), minimo_so_envoltoria=False, intermediaria_alfa_b=False)
     r = calcular(DadosPilar(b=0.20, h=0.30, n=500.0, mx_topo=-45.0, mx_base=22.5, opcoes=op))
     arr = r.escolha.arranjo
     assert r.ok and arr.bitola_canto_mm == 12.5 and arr.bitola_mm == 10.0

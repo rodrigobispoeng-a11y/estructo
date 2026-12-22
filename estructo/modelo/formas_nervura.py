@@ -40,6 +40,10 @@ class FormaNervura:
     # P.14 (enchimentos): comprimento de um bloco de enchimento ao longo das nervuras em x (treliçada: lajota ou EPS do
     # catálogo, ENCHTRE do TQS); 0 = vazio contínuo ou cubeta (bidirecional: a extensão em x vem de `vazio_*_y`)
     comprimento: float = 0.0
+    # VI.11z26 (D-2355): volume de um vazio inteiro pela tabela do fabricante (m³; o último campo do FABNER.DAT do TQS,
+    # o 3º número do INER da NERV no LDF); 0 = sem tabela. Só o critério `grelha_pp_nervurada_tqs` o usa: o
+    # somatório segue com o volume calculado (`volume_do_vazio`)
+    volume_vazio: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -86,6 +90,8 @@ def validar_forma(forma: FormaNervura) -> list[str]:
         erros.append(f"{forma.nome}: altura da fôrma deve ser maior que zero")
     if not forma.comprimento >= 0:
         erros.append(f"{forma.nome}: comprimento do bloco de enchimento negativo")
+    if not forma.volume_vazio >= 0:
+        erros.append(f"{forma.nome}: volume do vazio da tabela negativo")
     for d in DIRECOES:
         if d == "y" and forma.tipo != "bidirecional":
             continue

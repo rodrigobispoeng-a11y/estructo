@@ -1,4 +1,4 @@
-"""T.10e2: furo em viga com o reforço do «Det. Fk» do desenho do TQS (V122 da Yara, 02-COBERTURA; nada do TQS no
+"""T.10e2: furo em viga com o reforço do «Det. Fk» do desenho do TQS (V122 da OBRA-2, 02-COBERTURA; nada do TQS no
 repositório, DWG sintético com os campos e a disposição lidos no desenho real).
 
 No desenho real: na elevação, o furo é um X de 14,2 cm (diagonais de (410,4; 325,4) a (424,6; 339,6)) com «Ver Det. F1»
@@ -89,7 +89,7 @@ def test_viga_importada_com_o_furo_e_o_reforco_do_tqs():
 
 
 def test_furo_do_tqs_so_com_estribos_de_suspensao_desenha():
-    """Rangel 02-SUPERIOR (V123 F3 ø10, V126 F4 ø7,5): o «Det. Fk» só com os estribos de suspensão (furo pequeno, sem
+    """OBRA-1 02-SUPERIOR (V123 F3 ø10, V126 F4 ø7,5): o «Det. Fk» só com os estribos de suspensão (furo pequeno, sem
     barras nem estribos de banzo); o detalhe caía («'NoneType' object has no attribute 'reto'»)."""
     from estructo.aplicacoes import viga_desenho as vd
     proj, ed, ter, v = caso(q=20.0)
@@ -105,7 +105,7 @@ def test_furo_do_tqs_so_com_estribos_de_suspensao_desenha():
 
 
 def test_dois_furos_num_texto_so_pela_cota_do_detalhe():
-    """Rangel V108 (T.10f): «Ver Det. F1 / F2» para dois X; o F1 é o de ø10 (cota «15 10 15» no Det. F1), À DIREITA do
+    """OBRA-1 V108 (T.10f): «Ver Det. F1 / F2» para dois X; o F1 é o de ø10 (cota «15 10 15» no Det. F1), À DIREITA do
     F2 de ø5 («15 5 15» no Det. F2): o nome vem da largura da cota, não da ordem. X de 7,07 → ø10; de 3,54 → ø5."""
     r1, r2 = 5.0 / math.sqrt(2), 2.5 / math.sqrt(2)
     ferros = [_ferro(1, 0, 2, 1, 10.0, reto=514.0, linhas=((-7.0, 5.0),)),

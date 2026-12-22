@@ -158,3 +158,27 @@ def test_bloco_simetrico_guarda_o_ang_do_ldf(ang):
     assert sorted((round(x, 6) + 0.0, round(y, 6) + 0.0) for x, y in b1.contorno) == [
         (-0.675, -0.3), (-0.675, 0.3), (0.675, -0.3), (0.675, 0.3)]
     assert b1.folga_borda == pytest.approx(0.175)
+
+
+def test_bloco_de_5_estacas_com_os_cantos_pelo_espacamento_entre_eles_d1604():
+    """D-1604 (OBRA-7 B1, 10/12/2026): bloco 310 × 310, 5 estacas ø60 no quadrado com estaca central, SX 212, SY 106,
+    DisF 49 (números do LDF). Cálculo à mão: a face fica a 155 cm do centro e o eixo da estaca do canto a 155 − 49 =
+    106 cm de cada face central → cantos em (±1,06; ±1,06), o espaçamento entre as do canto é 212 = SX (a entrega do
+    escritório confirma: estacas a 106 cm do centro nos dois eixos). Antes, o SX ia como distância do centro ao canto
+    (cantos a 212/√2 = 149,9 cm, para fora do contorno)."""
+    dados = "FUNDACAO 1 0 30.0 170.0 1 310.00 310.00 165.00 5 0 60.00 10.00 212.00 106.00 49.00 3000.00 90.000 0 0"
+    texto = BASE.replace(f"P9001 R 135.000/60.000 BASE 67.500000,30.000000 DFS 35.000 {DADOS_B1}",
+                         f"P9001 R 310.000/310.000 BASE 155.000000,155.000000 {dados}")
+    plantas = [PlantaTQS("Fundacao", "Fundação", 0.0, 3.0, ler_ldf(texto, 9.80665)),
+               PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(TOPO, 9.80665))]
+    e, avisos = edificio_de_ldf("T", plantas, 25.0)
+    b1 = next(b for b in e.pavimentos[0].blocos if b.nome == "B1")
+    assert b1.arranjo == "Quadrado com estaca central"
+    assert sorted((round(abs(s.x), 4), round(abs(s.y), 4)) for s in b1.estacas) == [
+        (0.0, 0.0), (1.06, 1.06), (1.06, 1.06), (1.06, 1.06), (1.06, 1.06)]
+    assert b1.folga_borda + 0.30 == pytest.approx(0.49, abs=1e-3)
+    assert not any("não cabem" in a for a in avisos)
+    from estructo.fundacoes.blocos import arranjos as ar          # o catálogo refaz as mesmas posições
+    arr = next(a for a in ar.CATALOGO[5] if a.nome == b1.arranjo)
+    assert sorted((round(abs(x), 4), round(abs(y), 4)) for x, y in arr.coordenadas(0.60, b1.espacamento_d)) == [
+        (0.0, 0.0), (1.06, 1.06), (1.06, 1.06), (1.06, 1.06), (1.06, 1.06)]

@@ -6,7 +6,7 @@ Estado: Aprovado pelo Eng. Rodrigo em 10/12/2026 21h59 Cuiabá («vamos seguir d
 ## Contexto
 
 O pórtico do Estructo é o Modelo IV: vigas e pilares no pórtico, lajes nas grelhas, reações das grelhas como carga nas
-vigas. O pilar que nasce em laje (obra Leila, P302–P307 do ático sobre a laje treliçada da cobertura) foi tratado pela
+vigas. O pilar que nasce em laje (obra OBRA-10, P302–P307 do ático sobre a laje treliçada da cobertura) foi tratado pela
 frente IP.2 com uma aproximação: a base do pilar fica numa mola 3 × 3 tirada da grelha da planta (D-1372, D-1376,
 D-1377) e recebe a laje carregada pelo equivalente de Thévenin (D-1373, D-1410).
 
@@ -20,7 +20,7 @@ os pilares na mesma laje (< 0,3 %) e a ligação do pilar à laje do TQS (cantos
 Pelo Eng. Rodrigo (10/12/2026): o TQS não aceita pilar nascendo em laje no Modelo IV; ele exige o Modelo VI, com a
 laje no pórtico. A aproximação da IP.2 é, portanto, um caminho próprio do Estructo, sem par no TQS.
 
-O que o TQS faz na Leila (Modelo VI, PORFOR.LST «Modelo com vigas, pilares e lajes discretizados»): a grelha de cada
+O que o TQS faz na OBRA-10 (Modelo VI, PORFOR.LST «Modelo com vigas, pilares e lajes discretizados»): a grelha de cada
 planta (FOR<n>M.GRE, «ESPAC», nervuras 0,30·Ic e vigas 0,40·Ic, 15.7.3) entra no pórtico como superelemento
 (FOR0001SE.*). As vigas do pórtico ficam divididas nos nós da laje (cobertura: 681 barras; ático: 106) e a laje é
 diafragma rígido no plano (ux e uy iguais em todos os nós do FOR0007M.RSX). A laje do ático também está no pórtico, o
@@ -61,7 +61,7 @@ Fatias:
    rígido no plano.
 3. Cargas das plantas direto no superelemento; sem a transferência grelha → vigas (ANA-02) em VI.
 4. Aviso «pilar nascendo em laje pede Modelo VI» no Modelo IV.
-5. Comparação com o TQS: Leila (laje treliçada, FOR0001.RSX e LISPIL) e um edifício de teste EST-… com LAJE MACIÇA e
+5. Comparação com o TQS: OBRA-10 (laje treliçada, FOR0001.RSX e LISPIL) e um edifício de teste EST-… com LAJE MACIÇA e
    pilar nascendo nela, rodado no TQS em Modelo VI (pedido do Eng. Rodrigo).
 
 Oráculos:
@@ -79,4 +79,4 @@ Oráculos:
 - Nas plantas com laje no pórtico, as vigas e lajes passam a ter esforços do pórtico (como no TQS Modelo VI); o
   dimensionamento delas lê do pórtico.
 - O γz e o P-Δ (ADR-0015) passam a ver a rigidez da laje nessas plantas.
-- Comparação com o TQS na Leila antes de declarar paridade; tolerâncias as da Q.3f (1/5/10 %).
+- Comparação com o TQS na OBRA-10 antes de declarar paridade; tolerâncias as da Q.3f (1/5/10 %).

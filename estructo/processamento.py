@@ -20,6 +20,7 @@ entra nos gates de análise (G05 em diante); aqui só se monta e se testa o plan
 """
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 from dataclasses import asdict, dataclass
@@ -80,19 +81,29 @@ def sem_desenho(dados: dict) -> dict:
 
 
 def _sem(obj, *excluir) -> dict:
-    """Dados do objeto sem a documentação e sem as listas tratadas à parte."""
+    """Dados do objeto sem a documentação e sem as listas tratadas à parte. GD.10b (14/12/2026): só os campos que
+    ficam passam pelo `asdict` (o do edifício inteiro copiava os documentos e as folhas para depois tirá-los: ~1 s na
+    OBRA-3); o mesmo dicionário de antes."""
     fora = FORA_DA_ASSINATURA | set(excluir)
-    return sem_desenho({k: v for k, v in asdict(obj).items() if k not in fora})
+    interno = getattr(dataclasses, "_asdict_inner", None)
+    if interno is None or not dataclasses.is_dataclass(obj) or isinstance(obj, type):
+        return sem_desenho({k: v for k, v in asdict(obj).items() if k not in fora})
+    return sem_desenho({f.name: interno(getattr(obj, f.name), dict) for f in dataclasses.fields(obj)
+                        if f.name not in fora})
 
 
-def assinatura_formas(edificio, pavimento) -> str:
+def assinatura_formas(edificio, pavimento, fora=()) -> str:
     """Planta de fôrmas de um pavimento: a planta, as vigas dela e os pilares que passam nela (lance, nascimento ou
-    morte). Muda com qualquer dado, inclusive nomes (D-16)."""
+    morte). Muda com qualquer dado, inclusive nomes (D-16). `fora`: campos do pavimento (listas) tomados como vazios
+    (`FORA_DA_ANALISE` em `assinaturas_da_analise`): a planta sem eles tem a mesma assinatura das duas formas."""
     vigas = sorted((_sem(v) for v in pavimento.vigas), key=lambda d: d["id"])
     pilares = sorted((_sem(p) for p in edificio.pilares
                       if p.lance(pavimento.id) is not None
                       or pavimento.id in (p.nasce_pavimento_id, p.morre_pavimento_id)), key=lambda d: d["id"])
-    planta = _sem(pavimento, "vigas")
+    planta = _sem(pavimento, "vigas", *fora)
+    for campo in fora:
+        if hasattr(pavimento, campo):
+            planta[campo] = []
     for lista in ("lajes", "aberturas", "furos_viga"):   # revisão J.1j M1: o título da laje (grip) também é só desenho
         if isinstance(planta.get(lista), list):
             planta[lista] = [sem_desenho(x) if isinstance(x, dict) else x for x in planta[lista]]
@@ -115,16 +126,49 @@ def assinaturas(edificio, criterios=()) -> dict[str, str]:
             **{p.id: assinatura_formas(edificio, p) for p in edificio.pavimentos}}
 
 
+# RR.12 (15/12/2026, pedido do Eng. Rodrigo: «casos em que ainda seja pedido atualização de grelha, esforços, etc, mesmo
+# com processamento global feito ... sem mudanças no modelador»): campos do pavimento que a grelha, o pórtico e as vigas
+# não leem. Os cabos em planta das lajes protendidas (`cabos_laje`, LP.5) saem do «Gerar detalhamento» (GD.2), depois
+# do global; só o desenho dos cabos e a punção (D-1236, colapso progressivo) os leem. A grelha e o pórtico tomam a
+# protensão das RPUs, que continuam nas assinaturas. Medido na OBRA-3: o Gerar só acrescenta cabos_laje (02-SUPERIOR e
+# 03-COBERTURA), e a planta de cargas resolvia 5 grelhas (49 s) e o visualizador o pórtico (18 s) logo depois dele, o
+# processamento do pavimento ficava bloqueado («global obrigatório», PRC-03) e o 2º global refazia tudo. A punção
+# fica a favor da segurança até o pavimento ser processado de novo: sem os cabos, σcp = 0 (já o padrão, D-2240) e o
+# colapso progressivo sem a ajuda deles (19.5.4).
+# FA.3 (Eng. Rodrigo, 17/12/2026 8h40 Cuiabá: «por que recalcular a grelha para inserir um simples furo em viga?»): o
+# furo em viga (J.3b) só entra na verificação da viga (13.2.5.1, `vigas.entrada`, no processamento do pavimento); nem a
+# grelha nem o pórtico o leem (oráculo em tests/test_furo_viga_fora_da_analise_fa3.py).
+FORA_DA_ANALISE = ("cabos_laje", "furos_viga")
+
+
+def assinaturas_da_analise(edificio, criterios=()) -> dict[str, str]:
+    """As `assinaturas` sem os campos que a grelha, o pórtico e as vigas não leem (`FORA_DA_ANALISE`): servem às
+    grelhas e ao pórtico guardados do último global (iguais = o mesmo resultado), ao plano do global (plantas
+    alteradas, PRC-03), às memórias guardadas com o projeto (D-1040) e ao aviso da RPU mudada depois do global
+    (D-1990). Os cabos contam como lista vazia: a planta sem cabos tem a mesma assinatura das `assinaturas`."""
+    return {EDIFICIO: assinatura_edificio(edificio, criterios),
+            **{p.id: assinatura_formas(edificio, p, FORA_DA_ANALISE) for p in edificio.pavimentos}}
+
+
 def plantas_alteradas(edificio, registro: RegistroProcessamento, criterios=()) -> list[str]:
     """Ids das plantas cuja forma mudou depois do último global (inclui plantas novas e removidas) e EDIFICIO
-    quando mudaram os dados do edifício ou os critérios."""
-    atuais = assinaturas(edificio, criterios)
-    return sorted(k for k in set(atuais) | set(registro.formas) if atuais.get(k) != registro.formas.get(k))
+    quando mudaram os dados do edifício ou os critérios. RR.12: pelas assinaturas da análise (os cabos em planta que o
+    «Gerar detalhamento» gera não pedem o global de novo nem bloqueiam o processamento do pavimento: os esforços não
+    mudam com eles; a punção do pavimento, que os lê, se refaz no processamento dele). O registro gravado antes do
+    RR.12 tem as assinaturas completas, iguais às da análise nas plantas que ainda não tinham cabos."""
+    atuais = assinaturas_da_analise(edificio, criterios)
+    diferentes = [k for k in set(atuais) | set(registro.formas) if atuais.get(k) != registro.formas.get(k)]
+    if diferentes:
+        # FA.3: o registro gravado antes de um campo entrar em FORA_DA_ANALISE (o furo em viga) tem a assinatura
+        # completa da planta; igual à completa de agora, a planta não mudou
+        completas = {p.id: assinatura_formas(edificio, p) for p in edificio.pavimentos if p.id in diferentes}
+        diferentes = [k for k in diferentes if k not in completas or completas[k] != registro.formas.get(k)]
+    return sorted(diferentes)
 
 
 def registrar_global(edificio, registro: RegistroProcessamento, revisao: int, data: str = "", criterios=()) -> None:
     """Grava o estado das fôrmas ao fim de um global concluído (chamado pela execução, no G05)."""
-    registro.revisao, registro.data, registro.formas = revisao, data, assinaturas(edificio, criterios)
+    registro.revisao, registro.data, registro.formas = revisao, data, assinaturas_da_analise(edificio, criterios)
 
 
 # --- plano ---------------------------------------------------------------------------------

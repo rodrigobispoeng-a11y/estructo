@@ -49,8 +49,18 @@ class PainelPropriedades(QGroupBox):
 
     # --- montagem
     def _limpar(self) -> None:
+        """Tira os campos do formulário sem apagá-los na hora (13/12/2026, queda do programa no editor de documento):
+        o painel se remonta dentro do sinal do próprio campo editado (editingFinished do texto da chamada,
+        currentIndexChanged do nível); `removeRow` apagava esse campo enquanto o Qt ainda estava no sinal dele, e o
+        programa fechava com violação de acesso no Qt6Core. Agora a linha sai do formulário e cada widget é escondido
+        e apagado depois (deleteLater), quando o laço de eventos volta."""
         while self.form.rowCount():
-            self.form.removeRow(0)
+            linha = self.form.takeRow(0)
+            for item in (linha.labelItem, linha.fieldItem):
+                widget = item.widget() if item is not None else None
+                if widget is not None:
+                    widget.hide()
+                    widget.deleteLater()
         self.campos = {}
 
     def _selecionados(self) -> list:

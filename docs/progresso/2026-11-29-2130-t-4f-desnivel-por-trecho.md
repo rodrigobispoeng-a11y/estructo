@@ -1,7 +1,7 @@
 ## 29/11/2026 — T.4f Desnível do topo da viga por trecho (D-798)
 
 Pedido (coordenador, 29/11/2026, seguindo a recomendação do cartão da D-798): guardar o desnível da viga por trecho,
-como a seção (`secoes_trecho`), com teste na V209 do Guilherme-Anna, mantendo iguais as vigas de desnível único.
+como a seção (`secoes_trecho`), com teste na V209 da OBRA-5, mantendo iguais as vigas de desnível único.
 
 O que mudou:
 - `modelo/elementos.py`: chave opcional «dfs» em cada entrada de `Viga.secoes_trecho`; `dfs_do_trecho`,
@@ -20,7 +20,7 @@ O que mudou:
   repositório).
 
 Testes: `tests/test_d798_desnivel_por_trecho.py` (10, oráculo à mão no cabeçalho) e os da importação, planta, 3D,
-pórtico, vigas, grelha e TQS (≈1.100, todos passam). Importação completa do Guilherme-Anna antes × depois: só a V209
+pórtico, vigas, grelha e TQS (≈1.100, todos passam). Importação completa da OBRA-5 antes × depois: só a V209
 muda (e some o aviso dela).
 
 Pendências: degrau do topo no detalhe da viga (aviso na Central); ida ao TQS com seção e DFS por trecho; resposta do

@@ -645,7 +645,7 @@ def test_vigota_na_planta_com_a_nervura_de_9_cm_e_sapata_de_13():
 
 
 def test_positiva_importada_do_tqs_na_planta_de_montagem():
-    """T.10f (Ronaldo, 02-SUPERIOR, ARP0004: 5 posições, 106 kgf, todas as lajes treliçadas): a positiva do TQS entra
+    """T.10f (OBRA-3, 02-SUPERIOR, ARP0004: 5 posições, 106 kgf, todas as lajes treliçadas): a positiva do TQS entra
     na planta de montagem (antes ficava sem nenhum ferro e a relação dava 0 kg), no lugar das barras das nervuras do
     Estructo; com o nome «… das lajes treliçadas» (maciças em outra planta) ela não entra."""
     from estructo.aplicacoes import trelicada_desenho as td

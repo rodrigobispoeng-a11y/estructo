@@ -22,12 +22,16 @@ from estructo.modelo import Criterio
 from estructo.vigas import processamento as vp
 from tools.edificio_teste_tqs import projeto_teste
 
+pytestmark = pytest.mark.usefixtures("celulas_antes_d2414_modulo")   # D-2414: oráculos sem as células sem fôrma
+
 
 def _piso2(ligado):
     proj = projeto_teste(parte2=True, roteiro=True)
     ed = proj.edificios[0]
-    if ligado:
-        proj.criterios.append(Criterio("grelha_capitel_malha_tqs", 1.0, "edifício", ed.id))
+    proj.criterios.append(Criterio("grelha_capitel_malha_tqs", 1.0 if ligado else 0.0, "edifício", ed.id))
+    # carga pela área real: a repartição do TQS (D-1076, padrão desde a D-2240) carrega pela largura das seções, e a
+    # malha mais fina mudaria o total; aqui só a malha está em teste
+    proj.criterios.append(Criterio("grelha_carga_capitel_tqs", 0.0, "edifício", ed.id))
     return proj, ed, next(p for p in ed.pavimentos if p.nome == "Piso 2")
 
 

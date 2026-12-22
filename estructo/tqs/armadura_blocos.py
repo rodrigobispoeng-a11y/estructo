@@ -23,7 +23,7 @@ das estacas, níveis dos tirantes), com as posições do TQS no lugar das peças
 - retangular de 4 ou mais estacas em grade (B5): o N de menor número → pele («Laterl», U horizontais em pares); dos
   outros, em cada direção o de faixa mais estreita (quantidade × espaçamento) → tirante sobre cada linha de estacas,
   o outro → gaiola (∩ e U).
-Bloco de 1 estaca (T.10e3, os 48 blocos da Yara, conferidos com a tabela de ferros do TQS da prancha 003), no arranjo da
+Bloco de 1 estaca (T.10e3, os 48 blocos da OBRA-2, conferidos com a tabela de ferros do TQS da prancha 003), no arranjo da
 prancha 005 do escritório (`uma_estaca`, D-250): três estribos fechados no desenho do TQS:
 - o de seção igual à planta do bloco (B3: N1 3 ø8 70/70 c/20) → estribo horizontal, lado = lado do bloco − 2c;
 - os outros dois, verticais (N2 3 ø10 67,4/48 e N3 3 ø10 67,4/50): o de faixa de distribuição em y na planta do TQS
@@ -222,7 +222,7 @@ def _poligonal(contrato, dados: dict, base):
         phi = float(f["phi"])
         comp = ar._meio_para_cima(sum(segs) + 40 * phi / 10.0)        # anel fechado: perímetro + ℓ0 = 40ø (D-528)
         # D-528 (Eng. Rodrigo, 06/12/2026, «C da tabela do TQS»): com a tabela de ferros do TQS, o C da cinta é o dela
-        # (Rangel B11/B18 ø5: 537; 522,2 + 40ø daria 542); o perímetro + 40ø fica para o bloco sem tabela
+        # (OBRA-1 B11/B18 ø5: 537; 522,2 + 40ø daria 542); o perímetro + 40ø fica para o bloco sem tabela
         linha = next((t for t in dados.get("tabela") or () if len(t) >= 5 and int(t[1]) == int(f["n"])), None)
         if linha is not None and int(linha[4]) > 0:
             comp = int(linha[4])

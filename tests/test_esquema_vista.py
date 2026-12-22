@@ -70,7 +70,7 @@ def test_esquema_do_edificio_muda_a_cor_na_tela(qtbot):
 
 
 def test_face_oculta_da_viga_tracejada_nas_formas(qtbot):
-    # T.10f (Eng. Rodrigo 06/12/2026, Ronaldo V301): a face rente ao fundo da laje (viga invertida) sai tracejada, com a
+    # T.10f (Eng. Rodrigo 06/12/2026, OBRA-3 V301): a face rente ao fundo da laje (viga invertida) sai tracejada, com a
     # parte própria «oculta» do esquema: nível 2 (0,35 mm) e traço «Tracejada» (3 e 1,5 mm de papel); no DXF, a layer
     # da parte (VIGA-OCULTA), com o nível 201 do TQS.
     from dataclasses import replace

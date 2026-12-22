@@ -462,7 +462,7 @@ def aplicar_reservas(edificio, docs: list, tipos) -> tuple[list, list[str]]:
 
 
 # --- nomes dos níveis do pilar ---------------------------------------------------------------------------------------
-# EO.5b (07/12/2026, OBRA-3 do Ronaldo, P104–P106 na folha 008): o desenho de pilar do TQS escreve o nome de cada nível
+# EO.5b (07/12/2026, OBRA-3, P104–P106 na folha 008): o desenho de pilar do TQS escreve o nome de cada nível
 # (camada INDICACAO, nível 216 da reserva) com o título que o pavimento tinha quando o TQS-Pilar rodou («1o Andar»,
 # «Cobertura», «TOPO_FUN» no DXF R00); a entrega R01 e o detalhe nativo do Estructo escrevem o nome do pavimento
 # («SUPERIOR», «COBERTURA»). A reserva troca o texto pelo nível do modelo no mesmo critério do detalhe nativo
@@ -589,7 +589,7 @@ def posicoes_declaradas(doc, elemento: str = "") -> list:
 
 # --- promover a ferros ------------------------------------------------------------------------------------------------
 def promover(edificio, elemento_id: str):
-    """«Promover a ferros» (T.8): relê o DXF da reserva do elemento (corrigido depois) e, se o leitor converte o tipo
+    """«Desenho em ferros» (T.8): relê o DXF da reserva do elemento (corrigido depois) e, se o leitor converte o tipo
     e a leitura confere, troca a reserva pela armadura do TQS (ferro inteligente), numa diferença. Recusa (ValueError)
     com o motivo: tipo sem conversão (vigas, pilares e blocos ainda só como desenho), DXF que sumiu, pendências."""
     from estructo.modelo import comandos as cm
@@ -621,7 +621,7 @@ def promover(edificio, elemento_id: str):
 
 
 def promover_todos(edificio):
-    """«TQS › Promover a ferros»: `promover` em todo elemento com desenho do DXF, numa diferença só. Devolve
+    """«TQS › Desenho em ferros»: `promover` em todo elemento com desenho do DXF, numa diferença só. Devolve
     (diferença, linhas do relatório: (elemento, resultado))."""
     from estructo.modelo import comandos as cm
     alterados, linhas = [], []
@@ -633,7 +633,7 @@ def promover_todos(edificio):
             linhas.append((elem.nome, "promovido a ferros (armadura do TQS lida do DXF, conferida)"))
         except ValueError as erro:
             linhas.append((elem.nome, str(erro).split(": ", 1)[-1]))
-    return cm.Diferenca("Promover a ferros", edificio.id, alterados=tuple(alterados)), linhas
+    return cm.Diferenca("Desenho em ferros", edificio.id, alterados=tuple(alterados)), linhas
 
 
 # --- Central de avisos ----------------------------------------------------------------------------------------------

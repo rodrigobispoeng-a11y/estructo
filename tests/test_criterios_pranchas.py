@@ -55,10 +55,13 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            "cor_enchimentos_planta_pdf", "cor_arquitetura_planta_pdf",  # 09/12/2026 (OBRA-3 R02, folha 012)
            "cor_protendida_planta_pdf", "cor_listras_protendida_planta_pdf", "transparencia_protendida_planta_pdf",
            "cor_pilar_morre_planta_pdf", "cor_corte_rebatido_planta_pdf",  # 10/12/2026 (OBRA-3 R02, folha 023)
+           "cor_desnivel_planta_pdf", "transparencia_desnivel_planta_pdf",  # 11/12/2026 (D-1744)
            # pedido de 25/11/2026: tarja «Projeto não liberado para execução» até a fase «Liberado para obra»
            "tarja_nao_liberado", "camada_nao_liberado",
            # EO.3 (07/12/2026): planta de fôrmas no nível da entrega do escritório
-           "titulo_planta_formas", "cotas_internas_formas", "tipicos_formas", "ambientes_formas"}
+           "titulo_planta_formas", "cotas_internas_formas", "tipicos_formas", "ambientes_formas",
+           "arquitetura_formas",  # GD.1 (11/12/2026)
+           "formato_cresce_planta"}   # 10/12/2026 (D-1493)
 # pedido de 25/11/2026: nomenclatura das folhas, numa janela própria (Documentação › Folhas)
 NOMENCLATURA = {"nomes_folhas", "formatos_folhas"}
 # OBRA-3 R02 (10/12/2026): folha de vigas no menor formato que couber
@@ -72,7 +75,8 @@ CORTES = {"camada_corte_secao", "cor_corte_secao", "espessura_corte_secao", "cam
           "espessura_corte_vista"}
 # EO.3: os detalhes típicos escolhidos em cada pavimento (lembrados pela geração, sem campo na janela)
 LEMBRADOS = {"tipicos_por_pavimento", "tipicos_vigas_protendidas", "notas_vigas_protendidas",
-             "altura_pe_vigas_protendidas"}   # + 09/12/2026: pé da folha das protendidas
+             "altura_pe_vigas_protendidas",   # + 09/12/2026: pé da folha das protendidas
+             "tipicos_tabela_cargas"}         # + 13/12/2026: observações da tabela geral de cargas
 
 
 def test_todos_os_itens_do_doc05():

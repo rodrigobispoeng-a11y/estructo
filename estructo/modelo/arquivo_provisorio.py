@@ -9,12 +9,16 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-from dataclasses import asdict, fields
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 from estructo.modelo import NOMES_ANTIGOS_NORMA, converter_altura_antiga, uso_da_lista
 from estructo.modelo.anotacoes import construir_anotacao
+from estructo.modelo import json_em_pedacos
+from estructo.modelo.dicionario_rapido import como_dicionario
+from estructo.prioridade import ceder, de_baixa_prioridade
+from estructo.modelo.documentos_sob_demanda import ListaDocumentos, itens_crus, lido_igual, montado
 from estructo.modelo.modelos_ifc import ModeloIFC
 from estructo.modelo.caixas_corte import construir_caixa
 from estructo.modelo.vistas_salvas import construir_vista_salva
@@ -27,7 +31,7 @@ from estructo.modelo.empuxo import Empuxo
 from estructo.modelo.elementos import construir_bloco, construir_desenho, construir_eixo, construir_escada
 from estructo.modelo.elementos import CotagemPlanta, construir_grupo_titulos
 from estructo.modelo.elementos import AlinhamentoAlvenaria, ImpactoPilar
-from estructo.modelo.elementos import construir_carga_cobertura, construir_carga_pontual, construir_carga_reservatorio, construir_sapata, construir_viga_alavanca
+from estructo.modelo.elementos import construir_carga_cobertura, construir_carga_empuxo, construir_carga_pontual, construir_carga_reservatorio, construir_sapata, construir_viga_alavanca
 from estructo.modelo.casos_carga import CasoCarga
 from estructo.modelo.elementos import construir_abertura, construir_bordo, construir_furo_viga, construir_laje, construir_pilar, construir_viga
 from estructo.modelo.titulos import PadraoTitulo
@@ -63,8 +67,8 @@ def para_dicionario(projeto: Projeto, memo_documentos: dict | None = None) -> di
 def _construir(classe, dados: dict[str, Any], caminho: str):
     if not isinstance(dados, dict):
         raise ArquivoInvalido(f"{caminho}: esperado objeto")
-    conhecidos = {f.name for f in fields(classe)}
-    desconhecidos = set(dados) - conhecidos
+    from estructo.desenho.documento import _nomes_dos_campos      # I9 (11/12/2026): nomes guardados por classe
+    desconhecidos = dados.keys() - _nomes_dos_campos(classe)
     if desconhecidos:
         raise ArquivoInvalido(f"{caminho}: campos desconhecidos {sorted(desconhecidos)}")
     return classe(**dados)
@@ -113,6 +117,8 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
                                for j, x in enumerate(pavimento.get("impactos_pilar", []))],
             "cargas_reservatorio": [construir_carga_reservatorio(x, construtor(f"cargas_reservatorio[{j}]"))   # D-470
                                     for j, x in enumerate(pavimento.get("cargas_reservatorio", []))],
+            "cargas_empuxo": [construir_carga_empuxo(x, construtor(f"cargas_empuxo[{j}]"))   # EMP.1 (D-2274)
+                              for j, x in enumerate(pavimento.get("cargas_empuxo", []))],
             "cortes": [_construir(CortePlanta, _corte_do_arquivo(c), f"{caminho}.cortes[{j}]")
                        for j, c in enumerate(pavimento.get("cortes", []))],
             "niveis_auxiliares": [_construir(NivelAuxiliar, n, f"{caminho}.niveis_auxiliares[{j}]")
@@ -154,6 +160,17 @@ def _documento(dados: Any, caminho: str):
         raise ArquivoInvalido(f"{caminho}: {erro}") from erro
 
 
+def _documentos_lidos(dados: Any, caminho: str):
+    """M10 (D-1950, 13/12/2026): os documentos ficam como foram lidos e só se montam quando pedidos
+    (`documentos_sob_demanda`); aqui só a forma (lista de objetos), que é barata."""
+    if not isinstance(dados, list):
+        raise ArquivoInvalido(f"{caminho}: esperada lista")
+    for k, d in enumerate(dados):
+        if not isinstance(d, dict):
+            raise ArquivoInvalido(f"{caminho}[{k}]: esperado objeto")
+    return ListaDocumentos.lidos(dados, caminho)
+
+
 def _vista(dados: Any, caminho: str):
     from estructo.modelo.emissao import VistaFolha
     if isinstance(dados, dict):                       # pares e recorte voltam como tuplas
@@ -171,10 +188,11 @@ def _folha(dados: Any, caminho: str):
             raise ArquivoInvalido(f"{caminho}.revisoes: esperada lista")
         dados = {**dados, "revisoes": [_construir(RevisaoFolha, r, f"{caminho}.revisoes[{k}]")
                                        for k, r in enumerate(revisoes)]}
-        alteracoes = dados.get("alteracoes", [])
-        if not (isinstance(alteracoes, list) and all(isinstance(a, list) and len(a) == 3
-                                                      and all(isinstance(x, str) for x in a) for a in alteracoes)):
-            raise ArquivoInvalido(f"{caminho}.alteracoes: esperada lista de [natureza, tipo, nome]")
+        for chave in ("alteracoes", "desatualizada"):          # SF.1: a marca de desatualizada, como as alterações
+            alteracoes = dados.get(chave, [])
+            if not (isinstance(alteracoes, list) and all(isinstance(a, list) and len(a) == 3
+                                                          and all(isinstance(x, str) for x in a) for a in alteracoes)):
+                raise ArquivoInvalido(f"{caminho}.{chave}: esperada lista de [natureza, tipo, nome]")
     return _construir(Folha, dados, caminho)
 
 
@@ -241,8 +259,8 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 "folhas": [_folha(f, f"edificios[{i}].folhas[{k}]")
                            for k, f in enumerate(e.get("folhas", []))],
                 # P.7a (D-262): documentos de desenho e vistas nas folhas
-                "documentos": [_documento(d, f"edificios[{i}].documentos[{k}]")
-                               for k, d in enumerate(e.get("documentos", []))],
+                # M10 (D-1950, 13/12/2026): montados só quando pedidos (`documentos_sob_demanda`)
+                "documentos": _documentos_lidos(e.get("documentos", []), f"edificios[{i}].documentos"),
                 "vistas_folha": [_vista(v, f"edificios[{i}].vistas_folha[{k}]")
                                  for k, v in enumerate(e.get("vistas_folha", []))],
                 "cortes": [_construir(CortePlanta, _corte_do_arquivo(c), f"edificios[{i}].cortes[{k}]")
@@ -304,19 +322,134 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
         from estructo.modelo.niveis import sincronizar_niveis
         for e in projeto.edificios:            # P.6c7d e K.10a: o vínculo de nível acompanha as cotas na abertura
             sincronizar_niveis(e)
+        from estructo.modelo import nomear_cortes_sem_titulo
+        for e in projeto.edificios:            # 13/12/2026: obra importada do TQS antes da correção (cortes rebatidos
+            nomear_cortes_sem_titulo(e)        # sem título, erro grave que bloqueava o processamento) abre com letras
         return projeto
     except TypeError as erro:  # tipo errado dentro de um campo
         raise ArquivoInvalido(str(erro)) from erro
 
 
-def salvar(projeto: Projeto, caminho: str | os.PathLike, memo_documentos: dict | None = None) -> Path:
+def _json(valor: Any) -> str:
+    if de_baixa_prioridade():         # item 8: numa linha de fundo, em pedaços (o mesmo texto, sem prender a tela)
+        return json_em_pedacos.dumps(valor, indent=2, ceder=ceder)
+    return json.dumps(valor, ensure_ascii=False, indent=2, allow_nan=False)
+
+
+_MARCA_DOCUMENTO = "\x00estructo-documento:{}:{}\x00"
+_MARCA_NO_JSON = "\\u0000estructo-documento:"          # como o começo da marca sai no JSON
+
+
+def para_texto(projeto: Projeto, memo_documentos: dict | None = None, memo_textos: dict | None = None,
+               incompleto: bool | None = None) -> str:
+    """O texto do arquivo provisório, igual byte a byte a `json.dumps(para_dicionario(...), indent=2)`.
+
+    IU.F35 (11/12/2026, cópia de recuperação mais leve): ver `para_partes`."""
+    return "".join(para_partes(projeto, memo_documentos, memo_textos, incompleto))
+
+
+def _cabecalho(incompleto: bool, projeto: Any) -> dict[str, Any]:
+    return {"formato": FORMATO, "versao_formato": VERSAO_FORMATO, "aviso": AVISO, "incompleto": incompleto,
+            "projeto": projeto}
+
+
+def para_partes(projeto: Projeto, memo_documentos: dict | None = None, memo_textos: dict | None = None,
+                incompleto: bool | None = None) -> list[str]:
+    """`para_texto` em pedaços, na ordem (gravados um atrás do outro sem juntar 180 MB na memória).
+
+    IU.F35 (11/12/2026, cópia de recuperação mais leve): os documentos de desenho são a maior parte do projeto de uma
+    obra grande (OBRA-7: 37 de 53 MB) e quase nunca mudam entre duas cópias. `memo_textos` guarda o JSON de cada
+    documento pela identidade e pela revisão ({id(doc): (doc, recuo, revisão, texto)}; IU.F37: todo comando que cria
+    ou altera um documento lhe dá uma revisão nova, `revisoes.marcar_revisao`, então só o documento editado é refeito).
+    O resto do projeto vai
+    para o JSON com cada documento trocado por uma marca, e a marca vira o texto guardado com o recuo da linha onde ela
+    está (o `indent` só soma o recuo da profundidade a cada linha). O coletor de ciclos fica parado durante a montagem:
+    os milhares de dicionários novos o disparavam sobre o projeto inteiro (OBRA-7: 1,5 → 0,95 s). `incompleto`: já
+    sabido (a validação do último comando, `Historico.problemas`); None = valida aqui."""
+    if incompleto is None:
+        incompleto = projeto.incompleto(memo_documentos)
+    import gc
+    ligado = gc.isenabled()
+    gc.disable()
+    try:
+        if memo_textos is None:
+            return [_json(_cabecalho(incompleto, como_dicionario(projeto)))]
+        return _partes_com_documentos_guardados(projeto, memo_textos, incompleto)
+    finally:
+        if ligado:
+            gc.enable()
+
+
+def _partes_com_documentos_guardados(projeto: Projeto, memo_textos: dict, incompleto: bool) -> list[str]:
+    import copy
+    esqueleto = copy.copy(projeto)
+    esqueleto.edificios = []
+    documentos = []
+    for i, e in enumerate(projeto.edificios):
+        sem_docs = copy.copy(e)
+        sem_docs.documentos = [_MARCA_DOCUMENTO.format(i, k) for k in range(len(e.documentos))]
+        documentos += itens_crus(e.documentos)          # M10: os não montados vão como foram lidos
+        esqueleto.edificios.append(sem_docs)
+    texto = _json(_cabecalho(incompleto, como_dicionario(esqueleto)))   # item 8: o JSON do `asdict`, mais depressa
+    if not documentos:
+        return [texto]
+    if texto.count(_MARCA_NO_JSON) != len(documentos):    # a marca também num texto do projeto: o caminho inteiro
+        return [_json(_cabecalho(incompleto, como_dicionario(projeto)))]
+    partes, inicio, k = [], 0, 0
+    for d in documentos:
+        k = texto.index(_MARCA_NO_JSON, k)
+        recuo = k - 2 - texto.rfind("\n", 0, k)               # as aspas da marca vêm antes dela, em k − 1
+        guardado = memo_textos.get(id(d))
+        if guardado is None or guardado[0] is not d or guardado[1] != recuo or guardado[2] != d.revisao:
+            guardado = memo_textos[id(d)] = (d, recuo, d.revisao, _texto_do_documento(d, recuo, memo_textos))
+        partes += [texto[inicio:k - 1], guardado[3]]
+        inicio = texto.index('"', k) + 1                       # fecha as aspas da marca
+        k = inicio
+    partes.append(texto[inicio:])
+    return partes
+
+
+def _texto_do_documento(d, recuo: int, memo_textos: dict) -> str:
+    """O JSON de um documento com o recuo da linha. Item 8 do 3º ranking (13/12/2026): o documento montado depois de
+    lido e não mexido (`lido_igual`) sai do dicionário lido, como se continuasse pendente (M10), aproveitando o texto
+    já guardado para o pendente."""
+    if montado(d):
+        lido = lido_igual(d)
+        if lido is None:
+            return _json(como_dicionario(d)).replace("\n", "\n" + " " * recuo)
+        guardado = memo_textos.get(id(lido))
+        if guardado is not None and guardado[0] is lido and guardado[1] == recuo and guardado[2] == lido.revisao:
+            return guardado[3]
+        d = lido
+    return _json(d.dados).replace("\n", "\n" + " " * recuo)
+
+
+def salvar(projeto: Projeto, caminho: str | os.PathLike, memo_documentos: dict | None = None,
+           memo_textos: dict | None = None, incompleto: bool | None = None) -> Path:
     """Grava de forma atômica (arquivo temporário + troca), para não corromper o original. `memo_documentos`: o de
-    `validar` (IU.F8: a cópia de recuperação da tela não reconfere os documentos)."""
+    `validar` (IU.F8: a cópia de recuperação da tela não reconfere os documentos); `memo_textos` e `incompleto`: ver
+    `para_partes` (IU.F35)."""
+    return gravar_texto(para_partes(projeto, memo_documentos, memo_textos, incompleto), caminho)
+
+
+TAMANHO_ESCRITA = 1 << 20     # item 8: caracteres por escrita quando se cede a vez à tela
+
+
+def gravar_texto(texto: str | list[str], caminho: str | os.PathLike, ceder=None) -> Path:
+    """A gravação atômica de `salvar`, com o texto já pronto, inteiro ou em pedaços (IU.F35: a tela grava a cópia de
+    recuperação fora da linha da interface). `ceder` (item 8 do 3º ranking, 13/12/2026): chamado entre escritas de
+    até `TAMANHO_ESCRITA` caracteres; a conversão para UTF-8 de um pedaço de dezenas de MB segurava o GIL de uma vez."""
     destino = Path(caminho)
-    texto = json.dumps(para_dicionario(projeto, memo_documentos), ensure_ascii=False, indent=2, allow_nan=False)
+    partes = [texto] if isinstance(texto, str) else texto
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=destino.parent, suffix=".tmp",
                                      delete=False) as temporario:
-        temporario.write(texto)
+        if ceder is None:
+            temporario.writelines(partes)
+        else:
+            for parte in partes:
+                for inicio in range(0, len(parte), TAMANHO_ESCRITA):
+                    temporario.write(parte[inicio:inicio + TAMANHO_ESCRITA])
+                    ceder()
         nome_temporario = temporario.name
     try:
         substituir(nome_temporario, destino)

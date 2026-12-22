@@ -244,7 +244,8 @@ def _partes_com_aco(pid, poli, ref, N, Mx, My, arr, comb) -> tuple[list, dict]:
                             f"({xr:.3f}; {yr:.3f}); os esforços do bloco e os da base do pilar não conferem")
     c0, c1, c2, _, _ = _sigma_linear(poli, Nc, -Sy, Sx)
     comp = poli if abs(c1) + abs(c2) < 1e-12 else recortar(poli, -c1, -c2, c0)
-    regioes = [s_ for s_ in dividir_secao(comp)] if len(comp) >= 3 and integrais(comp).a > 1e-12 else []
+    regioes = ([s_ for s_ in dividir_secao(comp, secao=poli)] if len(comp) >= 3 and integrais(comp).a > 1e-12
+               else [])                                          # D-1890
     base = [pt for pt in (_resultante(s_, c0, c1, c2) for s_ in regioes) if pt[0] > 1e-9]
     zona = getattr(arr, "zonas", {}).get(comb)
     # Q.5d4 (D-244 decidida): zona comprimida do ELU do pilar; seção vazada (furos) fica na hipótese da D-244 até o
@@ -369,20 +370,46 @@ def _forca_equivalente(bloco: Bloco, carga: Carregamento, pid: str, e) -> float:
     return max(e.N, len(bloco.estacas) * rmax)
 
 
-def braco_tqs(bloco: Bloco, carga: Carregamento, d: float) -> tuple[float, float]:
+def recuo_no_tqs(bloco: Bloco) -> tuple[float, float]:
+    """Fração do lado do pilar (em x, em y) do eixo dele ao nó da biela no MBT do TQS: 1/4 com duas colunas de estacas na
+    direção; 1/3 com três, nos blocos de 2 a 6 estacas em grade (D-2447: a coluna de fora leva 1/3 da carga e o nó fica no
+    centro do terço de fora do pilar, ap/2 − ap/6). Fora disso, 1/4."""
+    n = len(bloco.estacas)
+    nx, ny = len({round(e.x, 4) for e in bloco.estacas}), len({round(e.y, 4) for e in bloco.estacas})
+    grade = 2 <= n <= 6 and nx * ny == n
+    return (1 / 3 if grade and nx == 3 else 0.25), (1 / 3 if grade and ny == 3 else 0.25)
+
+
+def braco_tqs(bloco: Bloco, carga: Carregamento, d: float, coef_d: float = 0.0,
+              largura_no: float = 0.0) -> tuple[float, float]:
     """(x, z) do MBT do TQS (D-706, rodada da ponte de 30/11/2026 no TQS V26, critérios L112/L115/L116/L121/L123 do
     INB): o nó superior fica x/2 abaixo do topo, z = d − x/2, com x o menor valor (passo de 0,001 cm, até 0,5·h) em que
     a força do pilar, espraiada a 45° a partir da seção a × b e projetada na direção da biela, cabe na tensão limite do
     nó: Nd / [(a + 2x)(b + 2x)·sen²θ] ≤ 0,85·αv2·fcd, αv2 = 1 − fck/250 (NBR 6118:2023, 22.3.2), θ = atan(z/c) e c a
-    maior distância em planta do centro de uma estaca ao ponto a ap/4 do eixo do pilar. Nd já vem de cálculo (com γn,
+    maior distância em planta do centro de uma estaca ao nó (`recuo_no_tqs`: ap/4 ou ap/3 do eixo do pilar). Nd já
+    vem de cálculo (com γn,
     D-704). Vale o maior x entre os pilares (o menor braço).
 
     Com momento (Q.5k8, rodadas F0 a F2 da ponte de 30/11/2026): no lugar de Nd entra a força equivalente do TQS sem o
     peso próprio, FEq − PP = n·Rmáx, com Rmáx a maior reação de estaca do bloco rígido (`reacoes.rigido_6gl`) só com
-    os esforços desse pilar (N, cortantes e momentos). Sem momento, n·Rmáx = Nd."""
+    os esforços desse pilar (N, cortantes e momentos). Sem momento, n·Rmáx = Nd.
+
+    `coef_d` > 0 (D-2365, INB padrão do TQS, «Coef. redução de altura útil (COEFRED)» 0,90 do BLOCO.LST da obra-padrão):
+    z = coef_d·(h − altura da estaca no bloco − x/2) no lugar de d − x/2 (B1: 0,9·(60 − 5 − 10,1/2) = 44,96 cm, TQS
+    44,97).
+
+    `largura_no` > 0 (D-2446, critério `blocos_largura_no_superior`): a área espraiada não passa dessa fração da largura
+    do bloco em cada direção, (a + 2x) ≤ f·Lx e (b + 2x) ≤ f·Ly; f = 0,85 no TQS (13 blocos de 2 e 6 estacas)."""
+    def braco(x):
+        return coef_d * (bloco.altura - bloco.embutimento - x / 2) if coef_d > 0 else d - x / 2
     fcd = bloco.fck / 1.4 * 1000.0                                       # kPa
     lim = 0.85 * (1.0 - bloco.fck / 250.0) * fcd
     x_max = 0.5 * bloco.altura
+    lado_x = lado_y = math.inf
+    if largura_no > 0:
+        cxs, cys = [q[0] for q in bloco.contorno], [q[1] for q in bloco.contorno]
+        lado_x, lado_y = largura_no * (max(cxs) - min(cxs)), largura_no * (max(cys) - min(cys))
+    rx, ry = recuo_no_tqs(bloco)
     pior = 0.0
     for p in bloco.pilares:
         e = carga.esforcos.get(p.id)
@@ -392,22 +419,23 @@ def braco_tqs(bloco: Bloco, carga: Carregamento, d: float) -> tuple[float, float
         xs = [q[0] for q in p.contorno()]
         ys = [q[1] for q in p.contorno()]
         a, b = max(xs) - min(xs), max(ys) - min(ys)
-        c = max((math.hypot(max(abs(est.x - p.x) - a / 4, 0.0), max(abs(est.y - p.y) - b / 4, 0.0))
+        c = max((math.hypot(max(abs(est.x - p.x) - rx * a, 0.0), max(abs(est.y - p.y) - ry * b, 0.0))
                  for est in bloco.estacas), default=0.0)
         x = 0.0
         while x < x_max:
-            z = d - x / 2
+            z = braco(x)
             sen2 = math.sin(math.atan2(z, c)) ** 2 if c > 1e-9 else 1.0
-            if n_eq / ((a + 2 * x) * (b + 2 * x) * sen2) <= lim:
+            if n_eq / (min(a + 2 * x, lado_x) * min(b + 2 * x, lado_y) * sen2) <= lim:
                 break
             x += PASSO_X_TQS
         pior = max(pior, min(x, x_max))
-    return pior, d - pior / 2
+    return pior, braco(pior)
 
 
 def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: float = 0.85,
            d_linha: float | None = None, tirantes: str = "contorno", tg_min: float = TG_MIN,
-           arranques: dict | None = None, momento_nao_absorvido: str = "travamento", braco: str = "β·d") -> ModeloBT:
+           arranques: dict | None = None, momento_nao_absorvido: str = "travamento", braco: str = "β·d",
+           diretas: bool = False) -> ModeloBT:
     """B3, passos 1 a 3 do cabeçalho. `reacoes` deve vir do mesmo carregamento sem o peso próprio (o peso próprio vai
     direto às estacas e não passa pelas bielas, D-206). `arranques`: id do pilar → `ArranquePilar` no sistema do bloco
     (`arranque.no_bloco`); com a combinação `carga.nome`, a parte tracionada do pilar vem das barras (Q.5d3)."""
@@ -505,6 +533,15 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
             My -= parcela_nao[pid][1]
             T -= parcela_nao[pid][2]
         arr_p = (arranques or {}).get(pid)
+        if arr_p is not None and carga.nome not in arr_p.forcas and getattr(arr_p, "secao", None) is not None:
+            # D-2070: as forças do arranque pelos esforços desta combinação (os que a treliça usa), na seção do pilar
+            from estructo.pilares.contrato import SemEquilibrioNaBase
+            try:
+                arr_p = arr_p.com_esforcos(carga.nome, e.N, Mx, My)
+            except SemEquilibrioNaBase as erro:
+                avisos.append(f"pilar {pid}: a seção dimensionada não equilibra os esforços do bloco em {carga.nome} "
+                              f"({erro}); tensão linear provisória")
+                arr_p = None
         if arr_p is not None and carga.nome not in arr_p.forcas:
             avisos.append(f"pilar {pid}: o arranque não tem a combinação {carga.nome}; tensão linear provisória")
             arr_p = None
@@ -587,6 +624,7 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
     topos = [i for i in range(n_sup) if nos[i].forca[2] < -1e-9] + [k for k, _ in susp]
     barras: list[Barra] = []
     fora_arr = 0
+    diretos_d2073: set = set()
     for i in topos:                                            # bielas dentro da faixa de ângulos (22.3.1)
         xi = np.array(nos[i].xyz)
         cand = []
@@ -601,6 +639,15 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
             ok = [j]
             avisos.append(f"nó {nos[i].id}: nenhuma estaca com a biela dentro de 0,57 ≤ tg θ ≤ 2 (22.3.1); "
                           f"ligado à mais próxima (tg θ = {tg:.2f})")
+        if diretas and nos[i].tipo == "pilar" and cand:
+            # D-2073 (OBRA-7, BE27): a estaca mais próxima do nó do pilar, quase sob ele (tg θ > 2), fica fora da
+            # faixa de ângulos e o nó só tinha bielas cruzadas até as estacas do outro lado: o momento passava com o
+            # sinal trocado e a treliça virava mecanismo. Na segunda tentativa (`diretas`), o nó recebe também a
+            # carga direta até essa estaca, como a D-247 (compressão localizada, verificada pelo `nos.verificar`)
+            h, j, tg = min(cand)
+            if j not in ok and tg > TG_MAX:
+                ok.append(j)
+                diretos_d2073.add(nos[j].id)
         barras += [Barra(i, j, "biela") for j in ok]
         for k, _ in arr:                                       # base dos arranques: bielas de todos os topos
             dv = np.array(nos[k].xyz) - xi
@@ -609,6 +656,9 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
             if tg > TG_MAX + 1e-9 or tg < tg_min - 1e-9:
                 fora_arr += 1
             barras.append(Barra(i, k, "biela"))
+    if diretos_d2073:
+        avisos.append(f"estaca(s) {', '.join(sorted(diretos_d2073))} quase sob o pilar: carga direta do nó do pilar "
+                      "mais próximo (tg θ > 2) além das bielas, para a treliça não virar mecanismo (D-2073)")
     if fora_arr:
         avisos.append(f"{fora_arr} biela(s) até a base dos arranques fora de 0,57 ≤ tg θ ≤ 2 (22.3.1): a ancoragem do "
                       "arranque é verificada no Q.5f")
@@ -718,7 +768,8 @@ def _partes_lineares(poli, N, Mx, My) -> list:
     else:
         comp = recortar(poli, -c1, -c2, c0)               # c0 + c1·x + c2·y ≥ 0
         trac = recortar(poli, c1, c2, -c0)
-    regioes = [s for p_ in (comp, trac) if len(p_) >= 3 and integrais(p_).a > 1e-12 for s in dividir_secao(p_)]
+    regioes = [s for p_ in (comp, trac) if len(p_) >= 3 and integrais(p_).a > 1e-12
+               for s in dividir_secao(p_, secao=poli)]          # D-1890: parede pela seção inteira
     partes = [_resultante(s_, c0, c1, c2) for s_ in regioes]
     return [pt for pt in partes if abs(pt[0]) > 1e-9]
 

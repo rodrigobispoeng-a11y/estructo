@@ -6,7 +6,8 @@ esforços»). O momento da faixa é o pico, por metro, entre as estações das b
 origem guardada (combinação, barra, estação, M da barra e b) para a memória de cálculo.
 
 Agrupamento dos positivos (critérios %M1 e %M2 do TQS, docs.tqs.com.br id 3598, leitura da D-444):
-- M̄ = o maior entre %M1 × Mmáx e a média das faixas ponderada pela largura;
+- M̄ = o maior entre %M1 × Mmáx e a média das faixas ponderada pela largura (com `piso`, cada faixa entra na média com
+  pelo menos o Md,mín, como o TQS; D-2464);
 - Mlim = M̄ × (1 + %M2);
 - zona do máximo: do primeiro ao último alinhamento com m > Mlim (os do meio entram junto), com Md = Mmáx;
 - demais faixas: igualadas por M̄, como o TQS (padrão; Eng. Rodrigo, 22/11: igualar pelo maior das demais «não
@@ -31,6 +32,7 @@ class Faixa:
     barra_id: str = ""
     ponto: tuple = (0.0, 0.0)    # onde está o pico
     m_barra: float = 0.0         # kN·m da barra (m·b)
+    comprimento: float = 0.0     # m, soma das barras do alinhamento na laje (D-2465; 0: não informado)
 
 
 @dataclass
@@ -46,10 +48,47 @@ class Agrupamento:
     zona_max: list = field(default_factory=list)
     demais: list = field(default_factory=list)
     regra_demais: str = DEMAIS_MEDIA
+    unica: bool = False                  # nenhuma faixa acima de Mlim: a laje inteira é uma faixa só (D-2463)
+    piso: float = 0.0                    # kN·m/m, Md,mín que cada faixa tem na média (D-2464; 0: sem piso)
+    media_na_zona_unica: bool = False    # D-2463 (`lajes_faixa_unica_media_tqs`): a faixa única com M̄, como o TQS
+    divisoes: list = field(default_factory=list)   # D-2465: (t0, t1, M̄) de cada faixa entre bordas de furos e capitéis
 
     @property
     def md_zona_max(self) -> float:
+        """Md da zona do máximo: Mmáx; com `media_na_zona_unica` e a laje numa faixa só, M̄ (D-2463)."""
+        if self.media_na_zona_unica and self.unica:
+            m = max((md for _t0, _t1, md in self.divisoes), default=self.m_barra_media)
+            return min(m, self.m_max)
         return self.m_max
+
+    def media_na_unica(self, trechos: tuple = ()) -> None:
+        """D-2463 (VI.11e3c): como o TQS, com todas as faixas até Mlim a direção vira UMA faixa da laje inteira com
+        Md = M̄ = maior(%M1·Mmáx; média ponderada) (faixas FAP do TQS nas lajes de canto da Cobertura da EST-OP-LAJES:
+        uma faixa de 485 cm com Mk = %M1·Mmáx, sem o pico).
+
+        D-2465: `trechos` são os (t0, t1) transversais dos furos e dos capitéis. O TQS corta a laje em faixas nas bordas
+        deles e tira a média só dentro de cada uma; a armadura única da laje fica com o maior M̄ entre elas (senão a
+        média da laje inteira deixa a faixa dos pilares da laje lisa abaixo do necessário). As linhas curtas da malha
+        dividida, que só existem dentro do capitel, ficam fora da média (o momento positivo delas é nulo)."""
+        self.media_na_zona_unica = True
+        if not self.unica:
+            return
+        self.zona_max, self.demais = list(self.faixas), []
+        grupos: list = []
+        for f in self.faixas:
+            chave = tuple(a - 1e-6 <= f.coord <= b + 1e-6 for a, b in trechos)
+            if grupos and grupos[-1][0] == chave:
+                grupos[-1][1].append(f)
+            else:
+                grupos.append((chave, [f]))
+        self.divisoes = []
+        if len(grupos) > 1:
+            for _c, fs in grupos:
+                maior = max(f.comprimento for f in fs)
+                longas = [f for f in fs if f.comprimento >= 0.5 * maior or f.m >= max(v.m for v in fs) - 1e-12]
+                g = agrupar(longas, self.pm1, self.pm2, self.regra_demais, self.piso)
+                self.divisoes.append((fs[0].coord - fs[0].largura / 2, fs[-1].coord + fs[-1].largura / 2,
+                                      g.m_barra_media if g.unica else g.m_max))
 
     @property
     def md_demais(self) -> float:
@@ -73,18 +112,19 @@ class Agrupamento:
 
 
 def agrupar(faixas: list[Faixa], pm1: float = 0.90, pm2: float = 0.05,
-            regra_demais: str = DEMAIS_MEDIA) -> Agrupamento:
-    """Agrupamento dos positivos de uma direção (ver o cabeçalho; D-444)."""
+            regra_demais: str = DEMAIS_MEDIA, piso: float = 0.0) -> Agrupamento:
+    """Agrupamento dos positivos de uma direção (ver o cabeçalho; D-444). `piso`: Md,mín na média (D-2464)."""
     fs = sorted(faixas, key=lambda f: f.coord)
-    g = Agrupamento(fs, pm1, pm2, regra_demais=regra_demais)
+    g = Agrupamento(fs, pm1, pm2, regra_demais=regra_demais, piso=piso)
     if not fs:
         return g
     g.m_max = max(f.m for f in fs)
     soma_b = sum(f.largura for f in fs)
-    g.media = sum(f.m * f.largura for f in fs) / soma_b if soma_b > 0 else 0.0
+    g.media = sum(max(f.m, piso) * f.largura for f in fs) / soma_b if soma_b > 0 else 0.0
     g.m_barra_media = max(pm1 * g.m_max, g.media)
     g.m_lim = g.m_barra_media * (1 + pm2)
     acima = [i for i, f in enumerate(fs) if f.m > g.m_lim + 1e-12]
+    g.unica = not acima
     if not acima:                      # todas dentro da faixa de tolerância: uma zona só, com o máximo
         acima = [i for i, f in enumerate(fs) if f.m >= g.m_max - 1e-12]
     i0, i1 = min(acima), max(acima)
@@ -188,7 +228,7 @@ def homogeneizar(g: Agrupamento, cam, painel, par) -> Homogeneizacao:
         h.motivo = "todas as faixas na zona do máximo"
         return h
     h.md = g.md_demais
-    h.as_calc = dm.as_flexao(h.md, painel.h, cam.d, par.fck, par.fyk)
+    h.as_calc = dm.as_flexao(h.md, painel.h, cam.d, par.fck_flexao, par.fyk_flexao)
     h.as_ = max(cam.as_min, h.as_calc)
     h.bitola, h.espacamento, _av = dm.escolher(h.as_, cam.s_max, painel.h * 1000 / 8, par, cam.face)
     if (h.bitola, h.espacamento) == (cam.bitola, cam.espacamento):
@@ -264,7 +304,7 @@ def _editada(lp, e: dict, vizinhas, automaticas) -> FaixaDesenho | None:
     dentro = [f for f in fonte if t0 - 1e-6 <= f.coord <= t1 + 1e-6]
     pk = max(dentro, key=lambda f: f.m, default=None)
     md = pk.m if pk is not None else 0.0
-    as_c = dm.as_flexao(md, pa.h, cam.d, par.fck, par.fyk)
+    as_c = dm.as_flexao(md, pa.h, cam.d, par.fck_flexao, par.fyk_flexao)
     as_n = max(cam.as_min, as_c)
     fixa = e.get("bitola") is not None and e.get("s") is not None
     if fixa and (dm.area_barra(float(e["bitola"])) / float(e["s"]) < as_n - 1e-6 or float(e["s"]) > cam.s_max + 1e-6):

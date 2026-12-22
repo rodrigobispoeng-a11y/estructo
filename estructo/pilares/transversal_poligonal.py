@@ -32,6 +32,7 @@ from dataclasses import dataclass, replace
 from estructo.concreto.ancoragem import fctm
 from estructo.pilares.transversal import (
     FYWD_MAX,
+    TORCAO_RESIDUAL_TRD2,
     Cortante,
     Torcao,
     TransversalCombinacao,
@@ -167,17 +168,22 @@ def transversal_poligonal(sol, geo: GeometriaTransversal, *, phi_t: float, phi_l
 
     def cortante(vsd, m_sd, bw, altura, d, w_ac) -> Cortante:
         c = cortante_modelo_i(vsd=vsd, n_sd=sol.n, m_sd=m_sd, bw=bw, h=altura, d=d, gama_f_max=gama_f_max,
-                              n_gama_1=sol.n_gama_1, w_ac=w_ac, **kw)
-        return replace(c, dispensa_minimo=False)                     # CONSERVADOR (D-303), também com a D-1374
+                              n_gama_1=sol.n_gama_1, w_ac=w_ac, dispensa_pela_cortante=dispensa_pela_cortante, **kw)
+        if dispensa_pela_cortante:                                   # D-2282: a dispensa da D-1374 também na L, U e
+            return c                                                 # vazada (17.4.1.1.2 c, N de compressão, V ≤ Vc)
+        return replace(c, dispensa_minimo=False)                     # CONSERVADOR (D-303) sem o critério
 
     cx = cortante(sol.vx, sol.my_max, geo.bw_x, geo.b, dx, geo.w_ac_x)
     cy = cortante(sol.vy, sol.mx_max, geo.bw_y, ay, dy, geo.w_ac_y)
     ts = torcoes(geo, sol.t, c1, **kw)
+    if dispensa_pela_cortante and ts and all(t.tsd < TORCAO_RESIDUAL_TRD2 * t.trd2 for t in ts):
+        ts = ()                     # D-2282: resíduo de torção desprezado, como no retângulo (D-1374) e nas vigas
     t_rel = max((t.tsd / t.trd2 for t in ts), default=0.0)
     a90 = max((t.a90_s for t in ts), default=0.0)
 
-    def por_ramo(c: Cortante) -> float:
-        return max(c.asw_s_calc / ramos + a90, c.asw_s_min / ramos)  # 17.7.2.3 com o mínimo da 17.4.1.1.1
+    def por_ramo(c: Cortante) -> float:                             # 17.7.2.3 com o mínimo da 17.4.1.1.1; com a
+        minimo = c.asw_s_min / ramos if (ts or not c.dispensa_minimo) else 0.0   # dispensa só sem torção (D-2282)
+        return max(c.asw_s_calc / ramos + a90, minimo)
 
     def s_max(interacao: float, d: float) -> float:                  # 18.3.3.2 com a interação (D-239)
         return min(0.6 * d * 1000.0, 300.0) if interacao <= 0.67 else min(0.3 * d * 1000.0, 200.0)

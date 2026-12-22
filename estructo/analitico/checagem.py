@@ -132,7 +132,7 @@ class _Checagem:
             invertido = ne > TOL and sum(a * c for a, c in zip(eixo, trecho)) <= -0.5 * ne * L
             if invertido and L > TOL and max(_afastamento(n, pi, trecho, L) for n in (ni, nj)) > max(0.5 * L, 0.5):
                 # D-1421: um dos nós longe da linha do trecho (mais de meio trecho e de 0,5 m) é o nó de um pilar não
-                # convexo do outro lado da abertura (Botanique, V1030 nas abas do P13 em U, como a barra 13414 do
+                # convexo do outro lado da abertura (OBRA-7, V1030 nas abas do P13 em U, como a barra 13414 do
                 # pórtico do TQS), não offsets que passaram um do outro, que ficam na linha da viga
                 invertido = False
             if L <= TOL or invertido:

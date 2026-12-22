@@ -3,7 +3,7 @@
 - `transferencia._giros_da_laje`: a carga de Thévenin na base passa a K·(uz0, θx0, θy0) (antes sem uz0, D-1373).
 - Critério `portico_recalque_da_laje` (padrão 1).
 - Teste novo: carga nodal = K·u0 inteiro; diferença para o critério 0 = K·(uz0, 0, 0); a base desce mais.
-- Leila (pórtico, G+Q): uz da base −28 × −30 mm do TQS (antes −3,7); N do P302 0,90 × 0,88 (antes 1,04). Momentos quase
+- OBRA-10 (pórtico, G+Q): uz da base −28 × −30 mm do TQS (antes −3,7); N do P302 0,90 × 0,88 (antes 1,04). Momentos quase
   iguais aos de antes.
 
 Diagnóstico do resto do momento (pórtico do Estructo × FOR0001.RSX e FOR0007M.RSX do TQS):

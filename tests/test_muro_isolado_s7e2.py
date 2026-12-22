@@ -96,6 +96,7 @@ def test_sem_muro_a_viga_so_nos_pilares_nao_gera_apoio():
     assert "S7-MURO-ISOLADO" not in {d.codigo for d in s.diagnosticos}
 
 
+@pytest.mark.usefixtures("carga_laje_tributaria_no_teste_d2324")   # D-2324: oráculo com a carga da D-59
 def test_laje_entre_dois_muros_nao_integrados_vai_ao_calculo_isolado():
     from estructo.analitico import grelha, transferencia
     ed = Edificio("M", "Residencial", pavimentos=[Pavimento("Subsolo", 0.0, 3.0, "Subsolo", id="SUB")])

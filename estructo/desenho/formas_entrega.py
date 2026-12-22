@@ -44,10 +44,13 @@ def texto_do_nivel(cota: float) -> str:
     return f"{nivel(cota)}m"
 
 
-def _primeira_linha(edificio, pavimento) -> str:
+def _primeira_linha(edificio, pavimento, locacao: str = "") -> str:
     from estructo.modelo.emissao import TIPO_FUNDACAO
     if getattr(pavimento, "tipo", "") != TIPO_FUNDACAO:
         return f"PLANTA DE FÔRMAS DO PAVIMENTO {nome_curto(pavimento)}"
+    if locacao:
+        # 10/12/2026 (OBRA-7 002): a folha da locação das estacas
+        return "PLANTA DE LOCAÇÃO DAS ESTACAS"
     # a planta da Fundação é a de locação (sequência das folhas, 07/12/2026); o que ela loca, pelo que tem
     if getattr(pavimento, "sapatas", None):
         return "PLANTA DE LOCAÇÃO DE SAPATAS E PILARES"
@@ -83,6 +86,21 @@ def tracejado(a, b, traco: float, espaco: float) -> list[tuple]:
 
 
 def _area_em_planta(pavimento) -> float:
+    """GD.14 (14/12/2026): guardada por pavimento no guardado do modelo da `folha.memoria` (o carimbo de cada folha de
+    fôrmas perguntava ~670 vezes por comando na OBRA-7); as listas de vigas e lajes conferidas pela identidade."""
+    from estructo.desenho import folha as fl
+    m = fl._guardado_do_modelo()
+    if m is None:
+        return _area_em_planta_conta(pavimento)
+    vigas, lajes = getattr(pavimento, "vigas", None), getattr(pavimento, "lajes", None)
+    chave = ("area_em_planta", id(pavimento))
+    g = m.get(chave)
+    if g is None or g[0] is not pavimento or g[1] is not vigas or g[2] is not lajes:
+        g = m[chave] = (pavimento, vigas, lajes, _area_em_planta_conta(pavimento))
+    return g[3]
+
+
+def _area_em_planta_conta(pavimento) -> float:
     pts = [tuple(q) for v in getattr(pavimento, "vigas", ()) or () for q in (getattr(v, "pontos", None) or ())]
     pts += [tuple(q) for laje in getattr(pavimento, "lajes", ()) or () for q in (getattr(laje, "contorno", None) or ())]
     if len(pts) < 2:
@@ -105,23 +123,38 @@ def destino_do_encarte(edificio, pavimento):
         return None
     i = estruturais.index(pavimento)
     abaixo = [p for p in estruturais[:i] if _area_em_planta(p) >= FRACAO_ENCARTE * maior]
-    return abaixo[-1] if abaixo else None
+    if abaixo:
+        return abaixo[-1]
+    # D-1691 (OBRA-9, 010 da entrega): o pequeno sem pavimento grande embaixo (o Subsolo de vigas sobre as sapatas)
+    # vai na folha do de cima
+    acima = [p for p in estruturais[i + 1:] if _area_em_planta(p) >= FRACAO_ENCARTE * maior]
+    return acima[0] if acima else None
 
 
-def nome_do_encarte(pavimento) -> str:
+def encarte_embaixo(edificio, pavimento) -> bool:
+    """D-1691: o pavimento vai encartado na folha de um pavimento mais alto (o Subsolo na do Térreo, OBRA-9 010)."""
+    destino = destino_do_encarte(edificio, pavimento)
+    return destino is not None and destino.cota > pavimento.cota
+
+
+def nome_do_encarte(pavimento, edificio=None) -> str:
     """O nome do pavimento encartado, no título dele e no assunto da folha: «COB. HALL» (OBRA-3 R02, 012 da entrega:
     «COB. HALL ENTRADA» no título e «PAV. SUPERIOR / COB. HALL» no assunto). Hipótese D-1336: o pavimento pequeno
     encartado é a cobertura de um bloco baixo (hall, guarita); o «ENTRADA» é da arquitetura e não sai do modelo."""
     nome = nome_curto(pavimento)
+    if edificio is not None and encarte_embaixo(edificio, pavimento):
+        return f"PAV. {nome}"       # D-1691: OBRA-9 010, «PAV. TÉRREO / PAV. SUBSOLO»; não é cobertura de bloco baixo
     return nome if nome.startswith(("COB", "ÁTICO", "ATICO")) else f"COB. {nome}"
 
 
-def linhas_do_titulo(edificio, pavimento, escala: float) -> list[tuple[str, float]]:
+def linhas_do_titulo(edificio, pavimento, escala: float, locacao: str = "") -> list[tuple[str, float]]:
     """[(texto, altura em mm de papel)] das três linhas do título, de cima para baixo."""
     instancias = edificio.instancias_de(pavimento.id) if hasattr(edificio, "instancias_de") else []
     cota = instancias[0].cota if instancias else pavimento.cota
     encartado = hasattr(edificio, "pavimentos") and destino_do_encarte(edificio, pavimento) is not None
-    textos = (nome_do_encarte(pavimento) if encartado else _primeira_linha(edificio, pavimento), f"NÍVEL: {texto_do_nivel(cota)}", f"ESCALA 1/{round(escala)}")
+    # D-1691: o encartado embaixo leva o título inteiro («PLANTA DE FÔRMAS DO PAVIMENTO SUBSOLO», OBRA-9 010)
+    encartado = encartado and not encarte_embaixo(edificio, pavimento)
+    textos = (nome_do_encarte(pavimento) if encartado else _primeira_linha(edificio, pavimento, locacao), f"NÍVEL: {texto_do_nivel(cota)}", f"ESCALA 1/{round(escala)}")
     return list(zip(textos, ALTURAS_TITULO_MM))
 
 
@@ -137,7 +170,7 @@ def titulo_embaixo(pavimento) -> bool:
     return getattr(pavimento, "tipo", "") == TIPO_FUNDACAO
 
 
-def tracos_do_titulo(edificio, pavimento, tracos, escala: float) -> list:
+def tracos_do_titulo(edificio, pavimento, tracos, escala: float, locacao: str = "") -> list:
     """Os traços do título (m do modelo) no canto superior esquerdo do desenho `tracos` (a planta como a tela a
     desenha), na escala 1:`escala`: a primeira linha alinhada com a borda esquerda do desenho e a última a
     `AFASTAMENTO_TITULO_MM` acima do alto dele (na planta de locação, embaixo: a primeira a essa distância abaixo). Sem desenho ou com título próprio, nada."""
@@ -149,7 +182,7 @@ def tracos_do_titulo(edificio, pavimento, tracos, escala: float) -> list:
     if not xs:
         return []
     k = escala / 1000.0                                  # m do modelo por mm de papel
-    linhas = linhas_do_titulo(edificio, pavimento, escala)
+    linhas = linhas_do_titulo(edificio, pavimento, escala, locacao)
     if titulo_embaixo(pavimento):
         # a planta de locação da entrega (002) tem o título embaixo, à esquerda: a planta com os eixos ocupa a
         # altura toda da folha em 1:50
@@ -342,9 +375,10 @@ def _dentro(p, caixa) -> bool:
     return caixa[0] <= p[0] <= caixa[2] and caixa[1] <= p[1] <= caixa[3]
 
 
-def arquitetura_ao_fundo(pavimento, tracos, escala: float, ambientes: bool = True) -> list:
+def arquitetura_ao_fundo(pavimento, tracos, escala: float, ambientes: bool = True, arquitetura: bool = True) -> list:
     """Os traços com a referência externa do pavimento em cinza e recortada, mais os textos dos ambientes. Os outros
-    traços passam iguais. Sem referência, a lista volta como veio."""
+    traços passam iguais. Sem referência, a lista volta como veio. `arquitetura` False (critério
+    `arquitetura_formas`, GD.1): a referência sai da planta."""
     from dataclasses import replace
 
     from estructo.desenho import planta_dxf as pd
@@ -352,6 +386,8 @@ def arquitetura_ao_fundo(pavimento, tracos, escala: float, ambientes: bool = Tru
     refs = {d.id: d for d in rx.referencias_do_pavimento(pavimento)}
     if not refs:
         return list(tracos)
+    if not arquitetura:
+        return [t for t in tracos if t.elemento_id not in refs]
     # a caixa da estrutura: só os elementos (as cotas e os textos ficam fora, como a máscara do escritório)
     proprios = [t for t in tracos if t.elemento_id not in refs and t.objeto in OBJETOS_DA_ESTRUTURA]
     caixa = _caixa(proprios) or _caixa([t for t in tracos if t.elemento_id not in refs])

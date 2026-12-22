@@ -1,4 +1,4 @@
-"""D-1421: viga que cruza as duas abas de um pilar em U (Botanique, V1030 sobre o P13 no 12-RESERVATÓRIO).
+"""D-1421: viga que cruza as duas abas de um pilar em U (OBRA-7, V1030 sobre o P13 no 12-RESERVATÓRIO).
 
 No TQS (ESPACIAL/FOR0001.POR da obra) a V1030 apoia em cada aba do P13 com o seu offset rígido até o nó do centroide
 (barras 13413/13414 na aba de baixo, 13426/13427 na de cima) e segue contínua pela abertura do U, com o nó do encontro

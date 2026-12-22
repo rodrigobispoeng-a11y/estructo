@@ -181,7 +181,7 @@ def test_mesmo_eixo_em_duas_plantas_cobre_as_duas():
     assert a.pontos == [pytest.approx((-1.0, 0.0)), pytest.approx((4.0, 0.0))] and a.ocultos == []
 
 
-# --- T.10n, Rangel 00-TOPO-FUND (FOR0002.DWG): eixos no nível 105 e cotas até o eixo do bloco (nível 139) -------------
+# --- T.10n, OBRA-1 00-TOPO-FUND (FOR0002.DWG): eixos no nível 105 e cotas até o eixo do bloco (nível 139) -------------
 def test_eixos_no_nivel_105_com_titulo_na_ponta():
     E = fd.EntidadeForma
     formas = fd.formas_das_entidades([

@@ -38,6 +38,7 @@ from estructo.tqs.resultados_vigas import (
 )
 from estructo.unidades import KN_POR_TF
 from estructo.vigas.esforcos import reacao_dentro_do_apoio
+from estructo.vigas.dimensionamento import valor_na_janela
 
 GAMA_F = 1.4                         # ponderador de referência do TQS (padrão) e γf do Estructo nas vigas
 
@@ -63,6 +64,12 @@ class Linha:
     texto_estructo: str = ""
     situacao: str = INFO
     criterio: str = ""               # tolerância aplicada ou motivo de ser só informativo
+    # D-2353 (Eng. Rodrigo, 16/12/2026): folga absoluta medida no próprio TQS (momentos de pilar: |caso 1 − soma dos
+    # casos 2 a 4| do FOR*.RSX); a diferença que cabe nela não conta, no julgamento nem no placar
+    folga: float = 0.0
+    # TOLERANCIAS v1, seção 1: meia unidade da última casa que a listagem do TQS imprime (o «arredondamento da fonte»
+    # do atol); o julgamento já o usava, o placar passa a descontá-lo também (D-2354)
+    arredondamento: float = 0.0
 
     @property
     def diferenca(self) -> float | None:
@@ -90,6 +97,23 @@ class Hipotese:
         if self.igual is not None:
             return self.igual
         return self.tqs.strip().lower() == self.estructo.strip().lower()
+
+
+def _asw_cisalhamento_torcao(cort) -> float:
+    """Asw (cm²/cm, todos os ramos) do Estructo comparável ao «Asw[C+T]» do RELGER do TQS: a soma calculada da cortante
+    e da torção, nunca abaixo da taxa mínima. Com a mínima única (CAL.5, D-1822) e torção, o `por_ramo` dos estribos é
+    a soma CALCULADA e a mínima entra pelo espaçamento (`total_min`); o RELGER mostra já o maior dos dois (Piso 2 da
+    obra-padrão, V6 vão 1: Asw[C] 0 + 2 × 0,5 < Aswmin 1,7 → Asw[C+T] 1,7)."""
+    est = cort.estribos
+    return max(cort.cortante.asw_calc, getattr(est, "por_ramo", 0.0) * getattr(est, "ramos", 0),
+               getattr(est, "total_min", 0.0))
+
+
+def _delta_asl_torcao(cort) -> float:
+    """D-2411: ΔAsl (cm²) de cima ou de baixo do vão pela torção considerada (17.5.1.6 b: (Asl/ue)·Δu, com a mínima),
+    que o RELGER do TQS soma ao As de flexão do vão e dos extremos; 0 sem torção."""
+    tor = getattr(cort, "torcao", None) if cort is not None else None
+    return tor.asl_face(True) if tor is not None else 0.0
 
 
 def _g(x: float) -> str:
@@ -156,6 +180,52 @@ def _interp(xs, ys, x: float) -> float:
     return ys[i] + (ys[i + 1] - ys[i]) * (x - x0) / (x1 - x0)
 
 
+def _no_ponto(esforco, x: float, nome: str, maior: bool, lado: str = "dir") -> float | None:
+    """VI.11z18: o máximo (ou o mínimo) de «m» ou «v» entre as combinações ELU no ponto x, cada uma interpolada no
+    próprio diagrama (o momento pela parábola entre as estações, D-2356); None sem diagramas. `lado`: o lado do salto
+    quando há carga concentrada no próprio ponto (`_lado_do_salto`)."""
+    from estructo.vigas.esforcos import ELU
+    diags = esforco.do_tipo(ELU) if esforco is not None else []
+    if not diags:
+        return None
+    vals = [d.momento(x, lado) if nome == "m" else d.valor(nome, x, lado) for d in diags]
+    return max(vals) if maior else min(vals)
+
+
+def _lado_do_salto(nome: str, i: int) -> str:
+    """VI.11c2n (D-2422): o lado que a VGESFS do TQS lê no ponto i (0 a 12) do vão quando uma carga concentrada da
+    laje cai nele (o diagrama salta). Medido na geometria especial (VI.11c, FOR0001.RSX e VGESFS do TQS V25: 48 pontos
+    com salto, Piso 1, Tipo e Cobertura): o cortante é o do lado esquerdo (antes da carga) nos 30; o momento é o do
+    lado de dentro do vão (o direito na 1ª metade, o esquerdo na 2ª) nos 18 (Cobertura V2 vão 3 no ponto 11: −0,92
+    no TQS, −0,97 à esquerda e −1,69 à direita). O ponto do meio fica à direita, sem medida."""
+    if nome == "v":
+        return "esq"
+    return "esq" if i > (PONTOS - 1) // 2 else "dir"
+
+
+def _pontas_da_janela(x: float, a: float, b: float, delta: float) -> tuple[float, float]:
+    """As pontas da janela [x − δ/2, x + δ/2] cortada no trecho [a, b], como `dimensionamento.valor_na_janela`."""
+    lo, hi = max(a, x - 0.5 * delta), min(b, x + 0.5 * delta)
+    if lo <= a + 1e-9:
+        lo = a + 1e-6
+    if hi >= b - 1e-9:
+        hi = b - 1e-6
+    if hi < lo:
+        lo = hi = x
+    return lo, hi
+
+
+def _envoltoria_do_esforco(esforco, env) -> bool:
+    """A envoltória do dimensionamento é a das combinações ELU do esforço (mesmas estações e valores)?"""
+    from estructo.vigas.esforcos import ELU
+    try:
+        e = esforco.envoltoria(ELU)
+    except (AttributeError, ValueError):
+        return False
+    return (len(e.x) == len(env.x) and all(abs(a - b) <= 1e-9 for a, b in zip(e.x, env.x))
+            and all(abs(a - b) <= 1e-6 * max(1.0, abs(b)) for a, b in zip(e.m_max + e.m_min, env.m_max + env.m_min)))
+
+
 def _inverter_vao(v: VaoEsforcosTQS, numero: int) -> VaoEsforcosTQS:
     """O vão visto do outro sentido: pontos ao contrário, momentos iguais, cortantes com o sinal trocado."""
     return VaoEsforcosTQS(numero, v.comprimento, v.b, v.h, tuple(-q for q in reversed(v.q_max)),
@@ -165,7 +235,13 @@ def _inverter_vao(v: VaoEsforcosTQS, numero: int) -> VaoEsforcosTQS:
 def _pontas_rigidas(xs, apoio) -> tuple[float, float] | None:
     """K.3d5k2 (D-1078): com o trecho rígido da viga dentro do pilar (`grelha_trecho_rigido_vigas`), o diagrama não
     tem estações entre as pontas dos elos (face − 0,3·h) e o eixo do apoio. As pontas (esquerda, direita) dentro do
-    apoio, ou None quando há estação no eixo (sem trecho rígido)."""
+    apoio, ou None quando há estação no eixo (sem trecho rígido).
+
+    VI.11d2e (D-2408): as pontas podem ficar um pouco FORA do apoio, até meia largura dele de cada lado. É o pilar de
+    seção girada por lance: o apoio da viga vem do lance de cima (60×30 girado, 0,30 na direção da viga) e o elo
+    rígido do pórtico do lance de baixo (30×70, face − 0,3·h a 0,20 do eixo), como a largura 0,70 do apoio no VGESFS
+    do TQS. Antes o vão terminava no eixo e o Vk/Mk eram interpolados no meio do buraco (V7 do Piso 2 no P8: Vk 12
+    contra 79 do TQS). Só no apoio interno, sem a 1ª nem a última estação do diagrama como ponta."""
     if apoio is None or not xs:
         return None
     c, tol = 0.5 * (apoio.s0 + apoio.s1), 1e-6
@@ -174,7 +250,9 @@ def _pontas_rigidas(xs, apoio) -> tuple[float, float] | None:
         return None
     esq = xs[i - 1] if i > 0 else None
     dir_ = xs[i] if i < len(xs) else None
-    if esq is None or dir_ is None or esq < apoio.s0 - tol or dir_ > apoio.s1 + tol:
+    # a folga só vale no apoio interno: a ponta da viga (1ª ou última estação) dentro do pilar extremo segue a VI.10b
+    folga = 0.5 * (apoio.s1 - apoio.s0) if 1 < i < len(xs) - 1 else 0.0
+    if esq is None or dir_ is None or esq < apoio.s0 - folga - tol or dir_ > apoio.s1 + folga + tol:
         return None
     return esq, dir_
 
@@ -185,7 +263,23 @@ def _trecho_eixo(vao, xs=()) -> tuple[float, float]:
     a = 0.5 * (vao.apoio_esq.s0 + vao.apoio_esq.s1) if vao.apoio_esq is not None else vao.s0
     b = 0.5 * (vao.apoio_dir.s0 + vao.apoio_dir.s1) if vao.apoio_dir is not None else vao.s1
     pa, pb = _pontas_rigidas(xs, vao.apoio_esq), _pontas_rigidas(xs, vao.apoio_dir)
-    return (pa[1] if pa else a), (pb[0] if pb else b)
+    a = pa[1] if pa else _ponta_extrema(xs, vao.apoio_esq, a)
+    b = pb[0] if pb else _ponta_extrema(xs, vao.apoio_dir, b)
+    return a, b
+
+
+def _ponta_extrema(xs, apoio, eixo: float) -> float:
+    """VI.11z16: no apoio extremo o diagrama termina na ponta do trecho rígido (face − 0,3·h), do lado do vão, sem
+    estação do outro lado; é o eixo efetivo do TQS (NBR 6118:2023, 14.6.2.4: a = menor de t/2 e 0,3·h). Sem essa
+    ponta (estação no eixo, ou a 1ª estação do lado de fora do eixo), o eixo do pilar, como antes."""
+    if apoio is None or not xs:
+        return eixo
+    tol = 1e-6
+    if apoio.s0 - tol <= xs[0] and eixo + tol < xs[0] <= apoio.s1 + tol:      # começa no pilar, depois do eixo
+        return xs[0]
+    if eixo - tol > xs[-1] >= apoio.s0 - tol and xs[-1] <= apoio.s1 + tol:    # termina no pilar, antes do eixo
+        return xs[-1]
+    return eixo
 
 
 def _reacoes_estructo(vp, gama_f: float) -> dict[str, tuple[float, float]]:
@@ -284,7 +378,9 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
                        default=0.0)
     arred_f = 0.0005 * f              # meia unidade da 3ª casa em tf (VGESFS)
 
-    def lin(vao, grupo, grandeza, un, t, e, tol=None, arred=0.0, chave="", txt_t="", txt_e="", crit=""):
+    outra = relger.outra_rodada if relger is not None else ""
+
+    def lin(vao, grupo, grandeza, un, t, e, tol=None, arred=0.0, chave="", txt_t="", txt_e="", crit="", info=""):
         if t is None or e is None:
             sit = SEM_PAR if tol is not None else INFO
         elif tol is None:
@@ -293,7 +389,13 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
             sit = avaliar(e, t, tol, mx.get(chave, 0.0), arred)
             crit = (crit or f"TOLERÂNCIAS v1 {TOL_ITEM[tol]}") + \
                 f" · limite ±{limite(t, tol, mx.get(chave, 0.0), arred):.2f}".replace(".", ",")
-        c.linhas.append(Linha(tqs.nome, vao, grupo, grandeza, un, t, e, txt_t, txt_e, sit, crit))
+            if outra and grupo in ("Flexão", "Cisalhamento"):
+                # D-2120: o aço e o Vsd do RELGER são de outra rodada que a VGESFS; à vista, sem contar
+                sit, crit = INFO, f"{outra} · {crit}"
+            elif info:
+                sit, crit = INFO, f"{info} · {crit}"
+        c.linhas.append(Linha(tqs.nome, vao, grupo, grandeza, un, t, e, txt_t, txt_e, sit, crit,
+                              arredondamento=arred if tol is not None else 0.0))
 
     for k, (vt, ve) in enumerate(zip(vaos_tqs, vaos_est), start=1):
         a, b = _trecho_eixo(ve, list(env.x) if env is not None else ())
@@ -311,10 +413,39 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
             # nas pontas, o lado de dentro do vão (no eixo do apoio o cortante salta)
             pos = [a + (b - a) * t for t in fr]
             pos[0], pos[-1] = pos[0] + 1e-6, pos[-1] - 1e-6
-            serie.m_min_est = tuple(_interp(xs, env.m_min, s) / gama_f for s in pos)
-            serie.m_max_est = tuple(_interp(xs, env.m_max, s) / gama_f for s in pos)
-            serie.v_min_est = tuple(_interp(xs, env.v_min, s) / gama_f for s in pos)
-            serie.v_max_est = tuple(_interp(xs, env.v_max, s) / gama_f for s in pos)
+            if getattr(getattr(res, "parametros", None), "envoltoria_janela", False):
+                # D-2336: como o TEV e a VGESFS do TQS, mínimo/máximo na janela de ±Δ/2 em torno do ponto
+                d = (b - a) / (PONTOS - 1)
+
+                def _j(ys, menor):
+                    return tuple(valor_na_janela(xs, ys, s, a, b, d, menor) / gama_f for s in pos)
+                esf_j = vp.esforco if _envoltoria_do_esforco(vp.esforco, env) else None
+
+                def _jm(ys, menor):
+                    # D-2356: as pontas da janela pelo momento das combinações no ponto (parábola), não pela corda
+                    # D-2410: só as três seções da janela (ponta, ponto, ponta), como o TEV; nada de dentro
+                    if esf_j is None:
+                        return _j(ys, menor)
+                    saida = []
+                    for i, s in enumerate(pos):
+                        lo, hi = _pontas_da_janela(s, a, b, d)
+                        vals = [v for v in (_no_ponto(esf_j, x, "m", not menor, _lado_do_salto("m", i))
+                                            for x in (lo, min(max(s, lo), hi), hi)) if v is not None]
+                        saida.append((min(vals) if menor else max(vals)) / gama_f)
+                    return tuple(saida)
+                serie.m_min_est, serie.m_max_est = _jm(env.m_min, True), _jm(env.m_max, False)
+                serie.v_min_est, serie.v_max_est = _j(env.v_min, True), _j(env.v_max, False)
+            else:
+                # VI.11z18: como a VGESFS/TEV, o máximo e o mínimo das combinações no próprio ponto; a envoltória
+                # interpolada entre estações fica acima do máximo onde as combinações se cruzam (é convexa)
+                # (só quando a envoltória do dimensionamento é a das combinações do esforço guardado)
+                esf = vp.esforco if _envoltoria_do_esforco(vp.esforco, env) else None
+
+                def _p(ys, nome, maior):
+                    return tuple((v if (v := _no_ponto(esf, s, nome, maior, _lado_do_salto(nome, i))) is not None
+                                  else _interp(xs, ys, s)) / gama_f for i, s in enumerate(pos))
+                serie.m_min_est, serie.m_max_est = _p(env.m_min, "m", False), _p(env.m_max, "m", True)
+                serie.v_min_est, serie.v_max_est = _p(env.v_min, "v", False), _p(env.v_max, "v", True)
         c.series.append(serie)
         vtev = vao_tev_correspondente(tv, vt) if tv is not None else None
         if vtev is not None and vtev.series.get("NMX") and vtev.series.get("NMN"):
@@ -350,15 +481,28 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
             pos = sec.get(f"Vão {ve.indice}")
             ne = sec.get(f"Apoio {ve.apoio_esq.nome}") if ve.apoio_esq is not None else None
             nd = sec.get(f"Apoio {ve.apoio_dir.nome}") if ve.apoio_dir is not None else None
+            # D-2313: com o negativo por lado, cada lado do RELGER contra o mesmo lado do Estructo (o do vão)
+            lados = {s.rotulo: s for s in getattr(res, "flexao_lados", ())}
+            if ve.apoio_esq is not None:
+                ne = lados.get(f"Apoio {ve.apoio_esq.nome} (dir.)", ne)
+            if ve.apoio_dir is not None:
+                nd = lados.get(f"Apoio {ve.apoio_dir.nome} (esq.)", nd)
+            # D-2411: o As do RELGER já traz o ΔAsl de torção da face de cima ou de baixo do vão (17.5.1.6 b; RELDTFPS
+            # «As,max no vão após comparação com Asl nos extremos»), como o detalhe do Estructo (D-408)
+            d_tor = _delta_asl_torcao(next((t for t in res.cortante if t.vao == ve.indice), None))
             for rot, st, se in (("As apoio esq. (−)", esq_t, ne), ("As vão (+)", vr.vao, pos),
                                 ("As apoio dir. (−)", dir_t, nd)):
                 if st is None and se is None:
                     continue
                 t = st.as_ if st is not None else None
-                e = se.resultado.as_adotada if se is not None else None
+                e = se.resultado.as_adotada + d_tor if se is not None else None
+                crit_as = ""
+                if rot == "As vão (+)" and e is not None:
+                    e, crit_as = _as_vao_com_comprimida_dos_apoios(e, ne, nd)
                 lin(k, "Flexão", rot, "cm²", t, e, TOL_AS, 0.005, "As",
                     txt_t=(f"{st.regime} {st.barras}".strip() if st else ""),
-                    txt_e=(f"x/d = {se.resultado.x_d:.2f}" if se is not None else ""))
+                    txt_e=(f"x/d = {se.resultado.x_d:.2f}" if se is not None else ""),
+                    crit=crit_as, info=_barras_nao_cabem(st))
             cort = next((t for t in res.cortante if t.vao == ve.indice), None)
             if vr.cisalhamento:
                 vsd_t = max(x.vsd for x in vr.cisalhamento) * f
@@ -371,7 +515,7 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
             if cort is not None:
                 lin(k, "Cisalhamento", "Vsd máx", "kN", vsd_t, cort.vsd, TOL_ESFORCO, 0.005 * f, "V",
                     crit="TOLERÂNCIAS v1 item 8 (Vsd do TQS = 1,4 × Vk)")
-                asw_e = max(cort.cortante.asw_calc, getattr(cort.estribos, "por_ramo", 0.0) * cort.estribos.ramos) * 100
+                asw_e = _asw_cisalhamento_torcao(cort) * 100
                 lin(k, "Cisalhamento", "Asw calc. (cis. + torção)", "cm²/m", asw_t, asw_e, TOL_AS, 0.05, "Asw")
                 lin(k, "Cisalhamento", "Asw mín.", "cm²/m", mn_t, cort.cortante.asw_min * 100, TOL_AS, 0.05, "Asw")
                 lin(k, "Cisalhamento", "Estribo adotado", "", None, None, txt_t=est_t,
@@ -534,6 +678,16 @@ def ler_planta(pasta, planta: str) -> tuple[dict[str, VigaEsforcosTQS], Relger |
             avisos.append(f"{planta}: RELGER.LST não lido ({erro}); sem flexão e cisalhamento do TQS")
     else:
         avisos.append(f"{planta}: sem VIGAS\\RELGER.LST; sem flexão e cisalhamento do TQS")
+    if relger is not None:
+        from estructo.tqs.resultados_vigas import data_da_listagem
+        d_vg = data_da_listagem(vg.read_bytes())
+        if relger.data is not None and d_vg is not None and relger.data < d_vg:
+            # D-2120 (hipótese): o RELGER guarda a última rodada do CAD/Vigas (D-1214); mais antigo que a VGESFS, o
+            # aço dele é de outros esforços
+            relger.outra_rodada = (f"RELGER de outra rodada do TQS ({relger.data:%d/%m/%Y} × VGESFS de "
+                                   f"{d_vg:%d/%m/%Y}, D-2120)")
+            avisos.append(f"{planta}: {relger.outra_rodada}: flexão e cisalhamento do TQS ficam informativos; "
+                          "reprocesse as vigas no TQS para comparar o aço")
     return esforcos, relger, avisos
 
 
@@ -564,3 +718,81 @@ def linhas_csv(comparacoes: list[ComparacaoViga], planta: str = "") -> list[list
                           n(x.tqs), n(x.estructo), n(x.diferenca), n(x.diferenca_pct), x.situacao, x.criterio,
                           x.texto_tqs, x.texto_estructo])
     return saida
+
+
+def _as_vao_com_comprimida_dos_apoios(e: float, ne, nd) -> tuple[float, str]:
+    """D-2443 (VI.11d2h, 22/12/2026): o «As» do meio do vão no RELGER é a armadura de baixo do vão, a maior entre a do
+    M+ e a comprimida (AsL) dos negativos com armadura dupla nas duas pontas (RELDTFPS.LST: «As,max no vão após
+    comparação com Asl nos extremos»; EST-OP-TRANS-16, Tipo 1, V6 15 × 50: As do M+ 6,30, Asl do P7 15,24 → 15,24).
+    O Estructo põe o As′ do apoio em «Apoio …» (17.2.4.1); aqui ele entra no As de baixo do vão, como no TQS."""
+    linha = [(s.resultado.as_comp, s.rotulo) for s in (ne, nd)
+             if s is not None and getattr(s.resultado, "armadura_dupla", False) and s.resultado.as_comp > 0.0]
+    if not linha or max(linha)[0] <= e:
+        return e, ""
+    a, rot = max(linha)
+    return a, (f"As′ de {rot} ({a:.2f} cm²) maior que o As do M+ ({e:.2f} cm²), como o TQS (RELDTFPS «As,max no "
+               f"vão após comparação com Asl nos extremos», D-2443)").replace(".", ",")
+
+
+def _barras_nao_cabem(st) -> str:
+    """D-2452 (VI.11d3c, 22/12/2026): com «Esp,bar» negativo as barras que o TQS escolheu não cabem na largura e ele
+    refaz o d pelo CG das camadas (EST-OP-CARGAS-16B, V6 do Tipo 1, 15 × 50: 10 ø50 com CG a 25,3 cm, As+ 42,66 cm²
+    contra 18,48 do Estructo com o d nominal e o mesmo Md). O As do TQS é o de um arranjo que não se executa: a linha
+    fica à vista, sem contar dentro nem fora."""
+    esp = getattr(st, "esp_bar", None)
+    if esp is None or esp >= 0.0:
+        return ""
+    return (f"TQS: barras escolhidas não cabem na largura (Esp,bar = {esp:g} cm; d refeito pelo CG das camadas), "
+            "informativo (D-2452)")
+
+
+GRUPOS_FOLGA_VARIANTE = ("Esforços", "Reações")
+# D-2493 (VI.11c3f, 22/12/2026; ligada por padrão no `validar_obra` pelo Eng. Rodrigo em 22/12/2026, desliga com
+# `--sem-folga-tres-casas-aco`): a mesma folga também no aço do RELGER (flexão e cisalhamento). Na Tipo V8 da obra-padrão no P9 o .GRE em 3 casas tira 0,23 % do Mk do
+# apoio e leva o arranjo de 2 ø20 para os 3 ø16 do TQS (As 6,43 → 6,23 cm², a do RELGER)
+GRUPOS_FOLGA_VARIANTE_ACO = (*GRUPOS_FOLGA_VARIANTE, "Flexão", "Cisalhamento")
+
+
+def com_folga_da_variante(base: list[ComparacaoViga], variante: list[ComparacaoViga], motivo: str,
+                          grupos: tuple[str, ...] = GRUPOS_FOLGA_VARIANTE) -> int:
+    """D-2354 (Eng. Rodrigo, 16/12/2026): a folga de cada linha de `base` é |E(variante) − E(base)|, a mesma linha
+    (viga, vão, grupo, grandeza) numa rodada do Estructo com a gravação do TQS reproduzida (as cargas do .GRE com 3
+    casas em tf/m, `grelha_cargas_tres_casas_tqs`). Como a D-2353, a diferença que cabe na folga não conta, no
+    julgamento (somada ao limite) nem no placar. Troca as linhas em `base` (mesmas comparações); devolve quantas
+    linhas ganharam folga."""
+    import dataclasses
+    import re
+    outra = {(c.nome, ln.vao, ln.grupo, ln.grandeza): ln.estructo
+             for c in variante for ln in c.linhas if ln.grupo in grupos and ln.estructo is not None}
+    # «Mk máx/mín: maior diferença nos 13 pontos»: o ponto pior pode mudar entre as rodadas; a variante é lida no
+    # MESMO ponto da linha da base (a série do vão)
+    series = {(c.nome, s.vao): s for c in variante for s in c.series}
+    n = 0
+    for c in base:
+        for i, ln in enumerate(c.linhas):
+            if ln.grupo not in grupos or ln.estructo is None or ln.tqs is None:
+                continue
+            ev = outra.get((c.nome, ln.vao, ln.grupo, ln.grandeza))
+            pto = re.search(r"\(ponto (\d+)/12\)", ln.criterio)
+            if "maior diferença nos 13 pontos" in ln.grandeza and pto is not None:
+                sv = series.get((c.nome, ln.vao))
+                lista = (sv.m_max_est if "máx" in ln.grandeza else sv.m_min_est) if sv is not None else ()
+                k = int(pto.group(1))
+                if k < len(lista):
+                    ev = lista[k]
+            if ev is None:
+                continue
+            folga = abs(ev - ln.estructo)
+            if folga <= 1e-9:
+                continue
+            sit, crit = ln.situacao, ln.criterio
+            # vigas: «limite ±x»; pilares e pórtico (D-2427): «item 8 (±x kN·m)»
+            m = re.search(r"limite ±([\d,]+)", crit) or re.search(r"\(±([\d,]+)", crit)
+            if sit == FORA and m is not None:
+                lim = float(m.group(1).replace(",", "."))
+                if abs(ln.estructo - ln.tqs) <= lim + folga + 1e-9:
+                    sit = OK
+            crit = f"{crit}; folga {motivo} " + f"{folga:.2f}".replace(".", ",") + " (D-2354)"
+            c.linhas[i] = dataclasses.replace(ln, situacao=sit, criterio=crit, folga=ln.folga + folga)
+            n += 1
+    return n

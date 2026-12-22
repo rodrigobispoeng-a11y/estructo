@@ -319,7 +319,7 @@ def _j_malha(nos, tri) -> float:
 
 
 # Desempenho do processamento global (28/11/2026): o J de um mesmo polígono era refeito a cada geração do pórtico e de
-# cada grelha (mola P1 e mesas do pórtico), 26 % do pórtico e vigas do Guilherme-Anna. A conta é determinística, então
+# cada grelha (mola P1 e mesas do pórtico), 26 % do pórtico e vigas da OBRA-5. A conta é determinística, então
 # o valor guardado é o mesmo, bit a bit; a chave são os vértices exatos (floats) e o número de triângulos.
 _J_CALCULADOS: dict[tuple, float] = {}
 _J_LIMITE = 4096                                  # polígonos distintos guardados (um edifício tem dezenas)

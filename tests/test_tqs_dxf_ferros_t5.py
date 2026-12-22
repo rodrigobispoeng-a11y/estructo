@@ -5,7 +5,7 @@ vistas no edifício de conferência e no escritório (`docs/inventario/TQS-DXF-F
 cm de papel (1 unidade do arquivo = 25 cm do objeto), chamada em TEXTs soltos «9 N1 %%c 10 C/11 C=138», barra
 rebatida em polilinha com a medida de cada trecho escrita ao lado, tabela de ferros desenhada.
 
-Oráculo à mão, a sapata S1 do Guilherme-Anna (o mesmo de `test_tqs_sapatas`: DIMSAP.LST e desenho 0001S001.DWG):
+Oráculo à mão, a sapata S1 da OBRA-5 (o mesmo de `test_tqs_sapatas`: DIMSAP.LST e desenho 0001S001.DWG):
 N1 9 ø10 c/11 com 22 + 94 + 22 = 138 cm (reto paralelo a x), N2 9 ø10 c/11 com 24 + 99 + 24 = 147 cm (reto paralelo
 a y), as duas malhas de baixo (pernas para cima). No desenho a 1:25: 22 cm = 0,88; 94 cm = 3,76; 24 cm = 0,96;
 99 cm = 3,96 unidades.
@@ -336,14 +336,14 @@ def test_viga_fica_como_desenho_ao_promover():
         rd.promover(e, v.id)
 
 
-# --- interface: TQS › Promover a ferros -------------------------------------------------------------------------------
+# --- interface: TQS › Desenho em ferros -------------------------------------------------------------------------------
 
 
 def test_botao_promover_a_ferros(janela, tmp_path):  # noqa: F811
     from estructo.modelo import Obra, Projeto
     from estructo_ui.ribbon import ABAS
     itens = {i.id: i.rotulo for a in ABAS if a.nome == "TQS" for g in a.grupos for i in g.itens}
-    assert itens.get("bim.promover_tqs") == "Promover a ferros"
+    assert itens.get("bim.promover_tqs") == "Desenho em ferros"
     e, _pav, s1, _a = _com_reserva(tmp_path)
     janela.definir_projeto(Projeto(obra=Obra("x"), edificios=[e]))
     janela.consultas = []

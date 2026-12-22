@@ -1,4 +1,4 @@
-"""T.1b3 (D-795, hipóteses do Guilherme-Anna, a confirmar no TQS): o trecho flexível P1 do pórtico (S.3f, D-188) nos dois
+"""T.1b3 (D-795, hipóteses da OBRA-5, a confirmar no TQS): o trecho flexível P1 do pórtico (S.3f, D-188) nos dois
 casos que bloqueavam o processamento.
 
 1. Viga inclinada em relação aos lados do pilar retangular: Capo e Lapo pelas cordas do pilar ao longo e através do eixo

@@ -55,6 +55,29 @@ def test_circular_tabela_e_visualizador(qtbot, monkeypatch):
     assert js.visualizador is None
 
 
+def test_janela_fechada_durante_o_visualizador_nao_da_erro(qtbot, monkeypatch):
+    """13/12/2026 (queda): o VisualizadorInteracao calcula a cena em `em_segundo_plano.executar`, que roda um laço de
+    eventos próprio; se o programa fecha nesse instante, a janela e o layout somem e o addWidget levantava
+    «QVBoxLayout already deleted». O visualizador falso apaga a janela no __init__, como o fechamento faria."""
+    import shiboken6
+    from PySide6.QtWidgets import QWidget
+    import estructo_ui.janelas.secao_obliqua as so
+    import estructo_ui.pilares.visualizador as vis
+    monkeypatch.setattr(so, "ATRASO_MS", 10 ** 8)
+    js = JanelaSecaoObliqua(perfil="TQS")
+    js.calcular_bt.click()
+    assert js.secao is not None
+
+    class _FechaAJanela(QWidget):
+        def __init__(self, *a, **k):
+            super().__init__()
+            shiboken6.delete(js)
+
+    monkeypatch.setattr(vis, "VisualizadorInteracao", _FechaAJanela)
+    js.atualizar_interacao()
+    assert not shiboken6.isValid(js)
+
+
 def test_sinal_de_mx_na_convencao_da_tela(qtbot, monkeypatch):
     """Tela: Mx > 0 comprime o lado −y (contrato dos pilares, como a calculadora de pilar); núcleo: +Mx comprime o +y.
     Seção 20 × 50 assimétrica pela tabela (2 φ 20 em y = +20 cm, 2 φ 10 em y = −20 cm), N = 300 kN: o Mx = +60 da tela
@@ -161,3 +184,15 @@ def test_formas_l_u_e_vazada(qtbot, monkeypatch):
     assert len(js.secao.contornos[0]) == 8 and not js.secao.furos
     js.forma.setCurrentIndex(js.forma.findData("retangular"))
     assert js.form_secao.isRowVisible(js.nx) and not js.form_secao.isRowVisible(js.esp_x)
+
+
+def test_botoes_mais_menos_so_com_a_tabela_ja8g(qtbot):
+    """JA.8g: os botões «+ barra»/«− barra» ficam numa linha de layout; somem e voltam com a tabela de coordenadas."""
+    j = JanelaSecaoObliqua()
+    qtbot.addWidget(j)
+    j.show()
+    assert not j.mais.isVisible() and not j.menos.isVisible()
+    j.usar_tabela.setChecked(True)
+    assert j.mais.isVisibleTo(j) and j.menos.isVisibleTo(j)
+    j.usar_tabela.setChecked(False)
+    assert not j.mais.isVisibleTo(j) and not j.menos.isVisibleTo(j)

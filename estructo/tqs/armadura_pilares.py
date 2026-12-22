@@ -96,7 +96,7 @@ def _lance_do_tqs(y: float, niveis: list) -> int | None:
 
 def _lances_dos_estribos(ferros: list, marcas: list, y_do_piso: dict, faixas=()) -> dict[int, int]:
     """T.10c: {índice do ferro: lance do TQS} dos estribos e grampos (código 4) desenhados logo acima do nível de baixo.
-    O TQS desenha a seção do estribo do primeiro lance um pouco acima do piso 1 (aceite do G11T, Rangel P1: N3 7 ø6,3
+    O TQS desenha a seção do estribo do primeiro lance um pouco acima do piso 1 (aceite do G11T, OBRA-1 P1: N3 7 ø6,3
     em y = 43 com o piso 1 em 35,7 e o N3 24 ø6,3 do lance 2 em y = 149): duas representações da mesma posição no
     mesmo lance, com o lance de baixo sem nenhuma, são a do lance de baixo (a mais baixa) e a do lance (a outra). Só
     quando a mais baixa fica no quarto de baixo do lance; senão fica o lance pelo y."""
@@ -108,7 +108,7 @@ def _lances_dos_estribos(ferros: list, marcas: list, y_do_piso: dict, faixas=())
         if j is not None:
             por_lance.setdefault((int(f["n"]), j), []).append((f["y"], k))
     saida: dict[int, int] = {}
-    # a seção desenhada abaixo do piso 0, dentro da faixa de estribos que sobe até o lance 1 (Rangel P19: N3 9 ø5 em
+    # a seção desenhada abaixo do piso 0, dentro da faixa de estribos que sobe até o lance 1 (OBRA-1 P19: N3 9 ø5 em
     # y = −11,1 com a faixa c/12 de −34,3 a 35,7), com o lance 1 sem nenhuma: é a do lance 1
     y_1 = y_do_piso.get(0, 0.0)
     for (n, j), reps in por_lance.items():
@@ -131,7 +131,7 @@ def _lances_dos_estribos(ferros: list, marcas: list, y_do_piso: dict, faixas=())
 
 
 def _base_do_lance(y_do_piso: dict, j: int) -> float:
-    """y de baixo do lance j do TQS; o primeiro desce abaixo do piso 0 (a faixa do P1 do Rangel começa em −32 com o piso 0
+    """y de baixo do lance j do TQS; o primeiro desce abaixo do piso 0 (a faixa do P1 da OBRA-1 começa em −32 com o piso 0
     em 0: o pilar nasce no fundo do bloco), então fica aberto embaixo."""
     return -1e9 if j <= 1 else y_do_piso.get(j - 1, -1e9)
 
@@ -140,6 +140,17 @@ def _espacamento(dados: dict, y0: float, y1: float) -> float | None:
     """Espaçamento da faixa mais comprida entre y0 e y1 (a do meio do lance; as curtas são as do traspasse)."""
     dentro = [(b - a, s) for a, b, s in dados.get("faixas", []) if a >= y0 - TOL_Y and b <= y1 + TOL_Y and s > 0]
     return max(dentro)[1] if dentro else None
+
+
+def _distintos(pontos, tol: float = 0.01) -> list:
+    """Os vértices sem as repetições seguidas (o polígono fechado do TQS repete o primeiro ou um vértice)."""
+    out = []
+    for p in pontos:
+        if not out or abs(p[0] - out[-1][0]) > tol or abs(p[1] - out[-1][1]) > tol:
+            out.append(p)
+    if len(out) > 1 and abs(out[0][0] - out[-1][0]) <= tol and abs(out[0][1] - out[-1][1]) <= tol:
+        out.pop()
+    return out
 
 
 def _vao(pontos) -> tuple[float, float]:
@@ -161,7 +172,7 @@ def _arranjo(la, n: int, grampos_por_camada: int) -> tuple[int, int]:
     return (comprida, curta) if la.b >= la.h else (curta, comprida)
 
 
-# EO.5 (07/12/2026, OBRA-3 do Ronaldo): o desenho do TQS numera só os pisos em que o pilar tem lance; o pavimento que
+# EO.5 (07/12/2026, OBRA-3): o desenho do TQS numera só os pisos em que o pilar tem lance; o pavimento que
 # ele atravessa sem se ligar (o 03-HALL entre o 02-SUPERIOR e a 03-COBERTURA) não tem marca, e o lance do TQS vai do
 # 02-SUPERIOR à 03-COBERTURA de uma vez. O Estructo corta o pilar em toda ocorrência, então um lance do TQS pode cobrir
 # dois do Estructo. O piso j do desenho vai para o lance do Estructo pela ALTURA: a escala vertical do desenho (cm do
@@ -337,20 +348,30 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
                 sobe = sobe if 1 <= sobe < c else 0
         else:
             pts = f.get("poligono") or []
-            if len(pts) not in (2, 4) or arranque:
+            if la.forma == "circular" and not arranque and len(_distintos(pts)) >= 6:
+                # OBRA-9 P23 (11/12/2026, D-1986): no pilar circular o TQS desenha o estribo como um polígono de 10
+                # lados; é o estribo circular do lance, com o diâmetro externo D − 2c do Estructo (hipótese: o
+                # polígono do desenho só representa o círculo; sem o cobrimento no desenho, o vão do polígono)
+                cob = dados.get("cobrimento")
+                diam = la.b * 100.0 - 2.0 * cob if cob else max(_vao(pts))
+                tipo, medidas = "estribo", (round(diam, 1),)
+                c = ap._comprimento_estribo_circular_cm(diam / 100.0, phi, aco_f)
+                esp = _espacamento(dados, _base_do_lance(y_do_piso, j), y_do_piso.get(j, 1e9))
+            elif len(pts) not in (2, 4) or arranque:
                 avisos.append(f"N{n}: ferro poligonal do TQS fora do lance ou com {len(pts)} vértices; não importado")
                 continue
-            w, h = _vao(pts)
-            if len(pts) == 4:
-                tipo = "estribo"
-                largura, altura = (max(w, h), min(w, h)) if la.b >= la.h else (min(w, h), max(w, h))
-                medidas = (round(largura, 1), round(altura, 1))
-                c = ap._comprimento_estribo_cm(largura / 100.0, altura / 100.0, phi, aco_f)
             else:
-                tipo = "grampo"
-                medidas = (round(max(w, h), 1),)
-                c = ap._comprimento_grampo_cm(max(w, h) / 100.0, phi, aco_f)
-            esp = _espacamento(dados, _base_do_lance(y_do_piso, j), y_do_piso.get(j, 1e9))
+                w, h = _vao(pts)
+                if len(pts) == 4:
+                    tipo = "estribo"
+                    largura, altura = (max(w, h), min(w, h)) if la.b >= la.h else (min(w, h), max(w, h))
+                    medidas = (round(largura, 1), round(altura, 1))
+                    c = ap._comprimento_estribo_cm(largura / 100.0, altura / 100.0, phi, aco_f)
+                else:
+                    tipo = "grampo"
+                    medidas = (round(max(w, h), 1),)
+                    c = ap._comprimento_grampo_cm(max(w, h) / 100.0, phi, aco_f)
+                esp = _espacamento(dados, _base_do_lance(y_do_piso, j), y_do_piso.get(j, 1e9))
         g = grupos.setdefault(n, {"tipo": tipo, "phi": phi, "c": c, "medidas": medidas, "esp": esp, "lances": [],
                                   "qtds": [], "y": y, "j": j, "sobe": sobe})
         if (g["tipo"], g["phi"], g["c"]) != (tipo, phi, c):
@@ -378,7 +399,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
             continue
         g["lances"].append(la.nivel)
         g["qtds"].append(qtd)
-    # T.10c2 (aceite do G11T, Ronaldo P21/P22: o N6 12,5 C=282,5 desenhado no lance 3 sobe pelo 4, que não tem barra
+    # T.10c2 (aceite do G11T, OBRA-3 P21/P22: o N6 12,5 C=282,5 desenhado no lance 3 sobe pelo 4, que não tem barra
     # nenhuma desenhada nele): o TQS desenha a barra no lance em que ela nasce; o lance de cima sem longitudinal fica
     # com a barra que vem de baixo, quando ela cobre mais da metade dele (do pé do lance em que nasce, pelas cotas do
     # Estructo)

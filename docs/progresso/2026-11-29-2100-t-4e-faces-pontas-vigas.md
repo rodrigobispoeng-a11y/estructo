@@ -1,6 +1,6 @@
 ## 29/11/2026 — T.4e1 Faces e pontas das vigas e bordas livres das lajes na conferência da fôrma com o TQS
 
-Pedido (coordenador, 29/11/2026): no Guilherme-Anna, 13 vigas tinham barras 2 a 6 cm além da ponta direita, porque a
+Pedido (coordenador, 29/11/2026): na OBRA-5, 13 vigas tinham barras 2 a 6 cm além da ponta direita, porque a
 viga do LDF termina antes da do TQS; fazer a ponta bater com a do TQS na importação e na conferência da fôrma.
 
 O que achei:
@@ -30,8 +30,7 @@ Pendências:
 
 ## 29/11/2026 — T.4e2 FOR0004 real do 02-TERREO
 
-A ponte TQS copiou a FOR0004 (DXF e DWG de 25/07, SHA-256 conferido com o `C:\TQS`). `conferir_edificio` no
-Guilherme-Anna (cópia da nuvem):
+A ponte TQS copiou a FOR0004 (DXF e DWG de 25/07, SHA-256 conferido com o `C:\TQS`). `conferir_edificio` na OBRA-5 (cópia da nuvem):
 - Achado: a planta parte a viga nos encontros (um contorno por pedaço) e a conferência usava só o primeiro; a borda
   da laje sob os outros pedaços saía como livre (14 diferenças falsas). Agora usa todos os contornos (teste novo).
 - Lajes: 14 conferidas, nenhuma diferença.
@@ -49,6 +48,6 @@ Guilherme-Anna (cópia da nuvem):
 
 `planta.acabamento_dos_encontros`: no T, a viga que segue recebe sempre no desenho e a que chega para na face dela,
 mesmo quando a que segue se apoia na que chega (J.2c dava o encontro à viga de apoio). O apoio escolhido continua no
-cálculo. Guilherme-Anna × FOR0004: diferenças das vigas de 62 para 34 (sobram cantos em L com degrau, V212 nos pilares
+cálculo. OBRA-5 × FOR0004: diferenças das vigas de 62 para 34 (sobram cantos em L com degrau, V212 nos pilares
 circulares, V209 e V904). Teste `tests/test_planta_encontro_t_como_tqs.py` (áreas à mão). Capturas antes × depois em
 `estructo/importar-tqs/t4e/` da pasta do projeto (edifício do escritório). Espera o ok visual.

@@ -80,6 +80,93 @@ class ResultadoNos:
         return next(n for n in self.nos if n.id == id_)
 
 
+NO_PILAR = ("área ampliada (Fusco, TQS)", "quarto do pilar")
+
+
+def _caixa(pontos) -> tuple[float, float]:
+    xs, ys = [p[0] for p in pontos], [p[1] for p in pontos]
+    return max(xs) - min(xs), max(ys) - min(ys)
+
+
+def _lados_pilar(pilar, lx: float, ly: float) -> tuple[float, float, float, float]:
+    """(a, b, La, Lb) da área ampliada: lados do pilar e do bloco nas mesmas direções. Retângulo nos eixos do bloco:
+    os lados; retângulo girado: os lados próprios contra o menor lado do bloco; outra forma (L, U, circular): quadrado
+    de mesma área, √A (hipótese conservadora da D-2074, como a D-710: a caixa envolvente ampliaria a área)."""
+    from estructo.fundacoes.blocos.complementares import lados_retangulo
+    lados = lados_retangulo(list(pilar.poligono))
+    if lados is not None and abs(math.remainder(pilar.rotacao, 90.0)) < 1e-6:
+        a, b = _caixa(pilar.contorno())
+        return a, b, lx, ly
+    menor = min(lx, ly)
+    if lados is not None:
+        return lados[0], lados[1], menor, menor
+    pts = pilar.poligono
+    area = abs(sum(pts[k][0] * pts[(k + 1) % len(pts)][1] - pts[(k + 1) % len(pts)][0] * pts[k][1]
+                   for k in range(len(pts)))) / 2
+    return math.sqrt(area), math.sqrt(area), menor, menor
+
+
+def tensoes_area_ampliada(res: ResultadoBT, bloco: Bloco) -> dict[str, float]:
+    """D-2074 (Eng. Rodrigo, 12/12/2026, como o TQS em «Verificação da compressão na área ampliada [método Fusco]»):
+    tensão da biela junto a cada pilar, kPa, σ = ΣV/(Ac,amp·sen²θ).
+    - ΣV, ΣF: componentes vertical e total das bielas comprimidas que chegam aos nós do pilar (forças de cálculo, já
+      com o γn do bloco); sen θ = ΣV/ΣF (ângulo médio pesado pela força);
+    - Ac,amp = min(a + 2x; 0,85·La)·min(b + 2x; 0,85·Lb), com a, b os lados do pilar (`_lados_pilar`: pilar não
+      retangular pelo quadrado de mesma área) e La, Lb os do bloco, e x de (a + 2x)(b + 2x)·0,20·fcd = ΣV, x ≤ 0,5·h (Fusco, Técnica de armar, 2ª ed., cap. 11, Fig. 11.2-a,
+      na leitura do TQS: `fusco.x_tqs_b`, D-703);
+    - limite: fcd1 do nó CCC (NBR 6118:2023, 22.3.2), como o «TensLimP» do TQS.
+    Oráculo do TQS (OBRA-7, B5): Ac,amp 13 598 cm², θ 48,2°, 110,4 kgf/cm² ≤ 204."""
+    from estructo.fundacoes.blocos import fusco as fu
+    m = res.modelo
+    soma: dict[str, list[float]] = {}
+    for r in res.barras:
+        if r.barra.tipo != "biela" or r.forca >= -TOL:
+            continue
+        for k, outro in ((r.barra.i, r.barra.j), (r.barra.j, r.barra.i)):
+            no = m.nos[k]
+            if no.tipo != "pilar":
+                continue
+            L = math.dist(no.xyz, m.nos[outro].xyz)
+            if L <= 0:
+                continue
+            v = soma.setdefault(no.dono, [0.0, 0.0])
+            v[0] += -r.forca * abs(no.xyz[2] - m.nos[outro].xyz[2]) / L
+            v[1] += -r.forca
+    pilares = {p.id: p for p in bloco.pilares}
+    lx, ly = _caixa(bloco.contorno)
+    saida = {}
+    for dono, (V, F) in soma.items():
+        if V <= TOL or dono not in pilares:
+            continue
+        a, b, la, lb = _lados_pilar(pilares[dono], lx, ly)
+        x = min(fu.x_tqs_b(a, b, V, bloco.fck, gama_n=1.0), fu.X_MAX_H_TQS * bloco.altura)
+        area = min(a + 2 * x, fu.FATOR_L_TQS * la) * min(b + 2 * x, fu.FATOR_L_TQS * lb)
+        s = V / F
+        saida[dono] = V / (area * s * s) if area > 0 else math.inf
+    return saida
+
+
+def tensoes_estacas_angulo_medio(res: ResultadoBT) -> dict[int, float]:
+    """D-2075 (Eng. Rodrigo, 12/12/2026): tensão das bielas junto a cada estaca, kPa, σ = ΣV/(Ae·sen²θ) (Blévot),
+    com ΣV e ΣF das bielas comprimidas que chegam ao nó e sen θ = ΣV/ΣF (ângulo médio pesado pela força). Antes cada
+    biela levava a parte da área pela componente vertical e a mais deitada mandava no nó, mesmo com pouca força. Com
+    todas as bielas no mesmo ângulo, dá o mesmo valor de antes. O limite segue a classe do nó (D-240)."""
+    m = res.modelo
+    soma: dict[int, list[float]] = {}
+    for r in res.barras:
+        if r.barra.tipo != "biela" or r.forca >= -TOL:
+            continue
+        for k, outro in ((r.barra.i, r.barra.j), (r.barra.j, r.barra.i)):
+            no = m.nos[k]
+            L = math.dist(no.xyz, m.nos[outro].xyz)
+            if no.tipo != "estaca" or no.area <= 0 or L <= 0:
+                continue
+            v = soma.setdefault(k, [0.0, 0.0])
+            v[0] += -r.forca * abs(no.xyz[2] - m.nos[outro].xyz[2]) / L
+            v[1] += -r.forca
+    return {k: V * F * F / (V * V * m.nos[k].area) for k, (V, F) in soma.items() if V > TOL}
+
+
 def classes(res: ResultadoBT) -> dict[int, str]:
     """Índice do nó → classe (22.3.2), pelo número de barras de aço tracionadas ligadas a ele."""
     n_ties = {k: 0 for k in range(len(res.modelo.nos))}
@@ -118,11 +205,15 @@ def boa_aderencia(h: float, z: float) -> bool:
 def verificar(res: ResultadoBT, bloco: Bloco, phi_tirante: float = 20.0, phi_arranque: float = 20.0,
               phi_estaca: float = 16.0, as_calc_sobre_as_ef: float = 1.0, alfa: float = 1.0,
               aco: str = "CA-50", phi_superior: float | None = None,
-              superior_calc_sobre_ef: float = 1.0, gancho_superior: bool = False) -> ResultadoNos:
+              superior_calc_sobre_ef: float = 1.0, gancho_superior: bool = False,
+              no_pilar: str = NO_PILAR[0], gama_n_estaca: float = 1.0) -> ResultadoNos:
+    if no_pilar not in NO_PILAR:
+        raise ValueError(f"verificação do nó do pilar: {no_pilar!r} (opções: {', '.join(NO_PILAR)})")
     m = res.modelo
     lim = limites_nos(bloco.fck)
     cls = classes(res)
     sig: dict[int, float] = {}
+    amp = tensoes_area_ampliada(res, bloco) if no_pilar == NO_PILAR[0] else {}
     for r in res.barras:                                     # tensões das bielas nas extremidades
         if r.barra.tipo != "biela" or r.forca >= -TOL:
             continue
@@ -131,13 +222,22 @@ def verificar(res: ResultadoBT, bloco: Bloco, phi_tirante: float = 20.0, phi_arr
         for k, s in ((topo, r.sigma_topo), (base, r.sigma_base)):
             if s is not None:
                 sig[k] = max(sig.get(k, 0.0), s)
+    for k, s in tensoes_estacas_angulo_medio(res).items():   # D-2075: nó da estaca com o ângulo médio
+        sig[k] = s
     saida_nos = []
     for k, no in enumerate(m.nos):
         s = sig.get(k)
-        if no.area > 0 and abs(no.forca[2]) > TOL and no.tipo in ("pilar", "estaca"):
+        if no.tipo == "pilar" and amp:
+            # D-2074: o nó do pilar (CCC) na área ampliada de Fusco, como o TQS; sem a tensão por quarto do pilar
+            s = amp.get(no.dono)
+        elif no.area > 0 and abs(no.forca[2]) > TOL and no.tipo in ("pilar", "estaca"):
             contato = abs(no.forca[2]) / no.area             # pressão de contato sob o pilar ou sobre a estaca
             if (no.tipo == "pilar" and no.forca[2] < 0) or (no.tipo == "estaca" and no.forca[2] > 0):
                 s = max(s or 0.0, contato)
+        if no.tipo == "estaca" and s is not None and gama_n_estaca != 1.0:
+            # D-2079: as forças da treliça já trazem o γn (D-704); o TQS confere a tensão junto à estaca sem ele
+            # (TensEst do BLOCO.LST: BE19 da OBRA-7, 188,2 tf × 1,4 / (2 · 1 257 cm² · sen² 65,2°) = 127 ≈ 126,2)
+            s = s / gama_n_estaca
         L = lim[cls[k]]
         saida_nos.append(VerificacaoNo(no.id, no.tipo, cls[k], s, L, None if s is None else s / L))
     estacas = {e.id: e for e in bloco.estacas}

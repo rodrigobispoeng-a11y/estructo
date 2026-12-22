@@ -133,7 +133,7 @@ def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0,
     borda livre (`Apoio.livre`, b = 0, a barra para a esse cobrimento da borda); sem ele, erro (maciça: L.7c).
     L.7c4 (D-508): `furos` (contornos, m: os furos da laje e as aberturas do pavimento nela) entram no painel quando
     retangulares, alinhados aos eixos e afastados da face das vigas; sem `furos`, o furo da laje continua erro.
-    TR.4c (D-1440): o lado sobre várias vigas em seguida é apoio (FERNANDO L202, OBRA-2 L112); com `pilares`
+    TR.4c (D-1440): o lado sobre várias vigas em seguida é apoio (OBRA-9 L202, OBRA-2 L112); com `pilares`
     (polígonos das seções na planta) a folga entre duas vigas dentro de um pilar também conta."""
     pts = [tuple(map(float, p)) for p in laje.contorno]
     if len(pts) > 4:      # vértices colineares no contorno (o modelador corta nas vigas que chegam)

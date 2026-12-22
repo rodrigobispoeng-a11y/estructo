@@ -456,19 +456,26 @@ class _Texto(Ferramenta):
     nome = "Texto"
     pedidos = ("Ponto do texto",)
 
-    def __init__(self, nivel: int = dd.NIVEL_PADRAO, texto: str = "") -> None:
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, texto: str = "", pedir_texto=None) -> None:
         super().__init__(nivel)
-        if not texto.strip():
+        if not texto.strip() and pedir_texto is None:
             raise cd.ComandoRecusado("Escreva o texto antes de escolher o ponto")
         self.texto = texto
+        # 20/12/2026 (Eng. Rodrigo, como no AutoCAD): sem texto, o clique primeiro e `pedir_texto(ponto)` traz o que
+        # foi digitado na tela ali (None: cancelado, o comando espera outro clique)
+        self.pedir_texto = pedir_texto
 
     def previa(self, cursor):
         return []
 
     def _depois_do_clique(self, doc, selecionados):
         from estructo.modelo.elementos import DesenhoPlanta
+        texto = self.texto or (self.pedir_texto(self.pontos[0]) if self.pedir_texto is not None else None)
+        if not texto or not texto.strip():
+            self.pontos.clear()
+            return None
         return self._criar(doc, self._novo(anotacao=DesenhoPlanta(tipo="Texto", pontos=[self.pontos[0]],
-                                                                  texto=self.texto)))
+                                                                  texto=texto)))
 
 
 class _Edicao(Ferramenta):

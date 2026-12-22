@@ -9,7 +9,7 @@ Formato registrado em ``docs/inventario/TQS-DWG-FERROS.md``: a seção de entida
 cada entidade começa com tipo (1 byte), bandeiras (1), tamanho (2), nível do TQS (2) e opções (2), e os dados vêm a
 partir do byte 8. Entidade própria do TQS = tipo 22 com cabeçalho de 264 bytes, o nome da aplicação no byte 8
 (``IPOFER``, ``IPOCOT``) e um bloco de dados (tamanho int32 + bytes); com o bit 0x80 no 8º byte do cabeçalho vem antes
-do tamanho um prefixo de u16 bytes (T.10f, Rangel V108 e FOR0003/0006/0007 do Ronaldo).
+do tamanho um prefixo de u16 bytes (T.10f, OBRA-1 V108 e FOR0003/0006/0007 da OBRA-3).
 """
 from __future__ import annotations
 
@@ -91,6 +91,28 @@ def entidades_r10(d: bytes) -> Iterator[EntidadeR10]:
             continue
         yield EntidadeR10(p, tipo, nivel, opcoes, d[p:p + tam])
         p += tam
+
+
+def tabela_niveis(d: bytes) -> dict[int, tuple[int, int]]:
+    """Índice → (número do nível no TQS, cor) pela tabela de níveis do cabeçalho (GR.3, 15/12/2026): o u16 «nível» da
+    entidade é o ÍNDICE nessa tabela, não o número do nível. O descritor fica em 0x36 (u16 tamanho da entrada, u16
+    quantidade, u16 bandeira, u32 endereço); cada entrada tem a bandeira no byte 0, o nome (ASCII terminado em 0, o
+    número do nível) nos bytes 1–32 e a cor (i16) no byte 33. No GRE0003/GRE0004 (V26): 89 níveis de 320 bytes, os
+    índices 0–20 iguais ao nome e depois não (74 → 207, 81 → 233, 84 → 236, 85 → 237, 86 → 238). Arquivo sem a
+    tabela legível (ou nome que não é número): dicionário vazio, e quem chama usa o índice."""
+    if len(d) < 0x40:
+        return {}
+    tam, qtd, _bandeira, endereco = struct.unpack_from("<HHHI", d, 0x36)
+    if tam < 35 or qtd == 0 or endereco + tam * qtd > len(d):
+        return {}
+    saida: dict[int, tuple[int, int]] = {}
+    for i in range(qtd):
+        e = d[endereco + i * tam:endereco + (i + 1) * tam]
+        nome = e[1:33].split(b"\0")[0].decode("ascii", "replace").strip()
+        if not nome.isdigit():
+            return {}
+        saida[i] = (int(nome), struct.unpack_from("<h", e, 33)[0])
+    return saida
 
 
 def texto_r10(e: EntidadeR10) -> tuple[float, float, float, str, float] | None:

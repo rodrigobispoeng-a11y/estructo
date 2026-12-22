@@ -3,7 +3,7 @@ V26.8.42 sem edição à mão, 29/11/2026; fôrma FOR0003.DWG lida por `tqs.form
 
 Oráculos: as medidas da camada VIGAS da fôrma do TQS, escritas à mão aqui, e as contas de geometria ao lado.
 
-- EST-ENC-CANTOS, célula A (cópia da V203/V213 do Guilherme-Anna): A 19/80 de (0; 0) a (6; 0); B 12/80 de (0; 0) a
+- EST-ENC-CANTOS, célula A (cópia da V203/V213 da OBRA-5): A 19/80 de (0; 0) a (6; 0); B 12/80 de (0; 0) a
   (−0,027; 6,70), apoiada na ponta da A. No TQS a A termina na face de fora da B, x = −0,060 (a face da B passa em
   x = −0,06 − 0,027·y/6,70: em y = ±0,095, −0,0596 e −0,0604), e a B termina na face de baixo da A, y = −0,095.
   Antes o Estructo levava a A até x = −0,087 (o canto do outro extremo da B) e a B até y = −0,102.

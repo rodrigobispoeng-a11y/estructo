@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import Qt
+import shiboken6
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
     QWidget,
@@ -35,7 +36,10 @@ def rotulo_da_ocorrencia(edificio, inst) -> str:
 
 
 class JanelaSomatorioCargas(QDialog):
-    def __init__(self, projeto, edificio, perfil: str = "TQS", pai: QWidget | None = None) -> None:
+    def __init__(self, projeto, edificio, perfil: str = "TQS", pai: QWidget | None = None,
+                 aos_poucos: bool = False) -> None:
+        """`aos_poucos` (JA.8b, 19/12/2026): a janela aparece com as linhas do resumo em «…» e cada planta é somada
+        numa volta da tela (a conta é a mesma); sem ele, tudo é somado antes de a janela existir."""
         super().__init__(pai)
         self.setObjectName("janelaSomatorioCargas")
         self.setWindowTitle(f"Somatório de cargas: {edificio.nome}")
@@ -44,12 +48,10 @@ class JanelaSomatorioCargas(QDialog):
         self.u_forca = unidade_de_apresentacao("forca", perfil)
         self.somatorios: dict[tuple[str, int], som.Somatorio] = {}
         self.erros: dict[tuple[str, int], str] = {}
-        for inst in edificio.instancias():
-            chave = (inst.pavimento_id, inst.indice)
-            try:
-                self.somatorios[chave] = som.somar(projeto, edificio, *chave)
-            except ValueError as erro:                 # carga inválida: a validação já acusa; aqui só o motivo
-                self.erros[chave] = str(erro)
+        self._memo: dict = {}                           # JA.8: sólidos dos pilares uma vez para todas as plantas
+        self._faltam = list(edificio.instancias())
+        if not aos_poucos:
+            self.concluir(montar=False)
         coluna = QVBoxLayout(self)
         self.aviso = QLabel(AVISO_TQS)
         self.aviso.setObjectName("avisoTqs")
@@ -95,7 +97,44 @@ class JanelaSomatorioCargas(QDialog):
         coluna.addLayout(botoes)
         self.planta.currentIndexChanged.connect(lambda *_: self._mostrar_parcelas())
         self.resumo.currentCellChanged.connect(self._linha_do_resumo)
-        self._montar_resumo()
+        if self._faltam:
+            self._montar_resumo()                       # linhas em «…» até a planta ser somada
+            QTimer.singleShot(0, self._somar_a_proxima)
+        else:
+            self._terminar()
+
+    # --- conta ----------------------------------------------------------------------------------------
+    def _somar(self, inst) -> None:
+        chave = (inst.pavimento_id, inst.indice)
+        try:
+            self.somatorios[chave] = som.somar(self.projeto, self.edificio, *chave, memo=self._memo)
+        except ValueError as erro:                     # carga inválida: a validação já acusa; aqui só o motivo
+            self.erros[chave] = str(erro)
+
+    def concluir(self, montar: bool = True) -> None:
+        """Soma as plantas que faltam de uma vez (testes e quem precisa dos números já)."""
+        while self._faltam:
+            self._somar(self._faltam.pop(0))
+        if montar:
+            self._terminar()
+
+    def _somar_a_proxima(self) -> None:
+        if not self._faltam or not shiboken6.isValid(self):
+            return
+        inst = self._faltam.pop(0)
+        self._somar(inst)
+        chave = (inst.pavimento_id, inst.indice)
+        r = next(k for k, i in enumerate(self.edificio.instancias()) if (i.pavimento_id, i.indice) == chave)
+        s = self.somatorios.get(chave)
+        self._preencher(r, rotulo_da_ocorrencia(self.edificio, inst),
+                        [s.total(c) for c in som.CASOS] if s is not None else None, self.erros.get(chave))
+        if self._faltam:
+            QTimer.singleShot(0, self._somar_a_proxima)
+        else:
+            self._terminar(so_o_total=True)       # as linhas das plantas já estão na tabela
+
+    def _terminar(self, so_o_total: bool = False) -> None:
+        self._montar_resumo(so_o_total)
         inicial = next((k for k in range(self.planta.count())     # a primeira planta com cargas
                         if self.somatorios.get(self.planta.itemData(k)) and
                         self.somatorios[self.planta.itemData(k)].parcelas), 0)
@@ -109,28 +148,31 @@ class JanelaSomatorioCargas(QDialog):
 
     def totais_do_edificio(self) -> dict[str, float] | None:
         """Soma das ocorrências; None se alguma não tem somatório (carga inválida), para não mostrar total parcial."""
-        if self.erros:
+        if self.erros or self._faltam:
             return None
         return {c: sum(s.total(c) for s in self.somatorios.values()) for c in som.CASOS}
 
     # --- tela -----------------------------------------------------------------------------------------
-    def _montar_resumo(self) -> None:
+    def _montar_resumo(self, so_o_total: bool = False) -> None:
         linhas = [(rotulo_da_ocorrencia(self.edificio, i), self.somatorios.get((i.pavimento_id, i.indice)),
                    self.erros.get((i.pavimento_id, i.indice))) for i in self.edificio.instancias()]
         self.resumo.setRowCount(len(linhas) + 1)
-        for r, (rotulo, s, erro) in enumerate(linhas):
+        for r, (rotulo, s, erro) in enumerate([] if so_o_total else linhas):
             valores = [s.total(c) for c in som.CASOS] if s is not None else None
-            self._preencher(r, rotulo, valores, erro)
+            self._preencher(r, rotulo, valores, erro, faltando=s is None and erro is None)
+        if self._faltam:
+            self._preencher(len(linhas), "Edifício", None, None, negrito=True, faltando=True)
+            return
         # com alguma planta sem somatório (carga inválida), o total do edifício seria parcial: não aparece
         falhas = "; ".join(self.erros.values()) or None
         tot = None if falhas else self.totais_do_edificio()
         self._preencher(len(linhas), "Edifício", [tot[c] for c in som.CASOS] if tot else None,
                         f"incompleto: {falhas}" if falhas else None, negrito=True)
 
-    def _preencher(self, r, rotulo, valores, erro, negrito=False) -> None:
+    def _preencher(self, r, rotulo, valores, erro, negrito=False, faltando=False) -> None:
         textos = [rotulo] + ([formatar_numero(self.forca(v), 2) for v in valores]
                              + [formatar_numero(self.forca(sum(valores)), 2)] if valores is not None
-                             else ["—"] * 4)
+                             else ["…" if faltando else "—"] * 4)
         for k, texto in enumerate(textos):
             item = QTableWidgetItem(texto)
             if k:
@@ -177,7 +219,10 @@ class JanelaSomatorioCargas(QDialog):
             u = unidade_de_apresentacao("peso_especifico", self.perfil)
             return (f"{formatar_numero(de_interna(p.intensidade, 'peso_especifico', u), 2)} {u}",
                     f"{formatar_numero(p.medida, 4)} m³")
-        laje = any(p.elemento_id == x.id for pav in self.edificio.pavimentos for x in pav.lajes)
+        ids = getattr(self, "_ids_das_lajes", None)
+        if ids is None:                                   # JA.8b: uma vez por janela (era uma volta por parcela)
+            ids = self._ids_das_lajes = {x.id for pav in self.edificio.pavimentos for x in pav.lajes}
+        laje = p.elemento_id in ids
         laje = laje and not getattr(p, "parte", "")       # K.4d: carga linear na laje é kN/m × m
         grandeza, medida = ("pressao", "m²") if laje else ("forca_por_comprimento", "m")
         u = unidade_de_apresentacao(grandeza, self.perfil)

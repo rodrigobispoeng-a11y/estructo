@@ -13,11 +13,14 @@ from __future__ import annotations
 
 import copy
 import math
+import os
 import sqlite3
+import sys
+import time
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import QModelIndex, QSettings, QSize, Qt, QTimer
+from PySide6.QtCore import QModelIndex, QObject, QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QAction, QActionGroup, QKeySequence, QPainter, QShortcut, QStandardItem, QStandardItemModel, QUndoStack,
 )
@@ -142,7 +145,8 @@ NOS_PROJETO = (
 # tipos do modelo de cada grupo do filtro (pedido de 11/11/2026 19h16: o filtro vale também na caixa de seleção)
 # Pedido de 11/11/2026 19h49: botões de acesso rápido do grupo Elementos ("Só pilares" etc.)
 FILTROS_RAPIDOS = {"editar.filtro_pilares": "Pilares", "editar.filtro_vigas": "Vigas", "editar.filtro_lajes": "Lajes",
-                   "editar.filtro_fundacoes": "Fundações", "editar.filtro_cargas": "Cargas"}   # Só cargas: 20h52
+                   "editar.filtro_fundacoes": "Fundações", "editar.filtro_cargas": "Cargas",   # Só cargas: 20h52
+                   "editar.filtro_cotas": "Cotas e textos"}                                      # 20/12/2026
 TIPOS_DO_FILTRO = {"Pilares": ("Pilar",), "Vigas": ("Viga",), "Lajes": ("Laje",),
                    "Fundações": ("Sapata", "Bloco", "Estaca", "Fundação", "VigaAlavanca"), "Cargas": ("Carga",),
                    "Cotas e textos": ("DesenhoPlanta",)}
@@ -258,6 +262,26 @@ class BarraTopo(QWidget):
 ABA_DO_TIPO = {"pilar": "Pilares", "viga": "Vigas", "laje": "Lajes"}
 
 
+# JA.10: por classe de janela, a assinatura (contagem de referências, nº de objetos filhos) da última janela que a
+# varredura do `gc.get_referrers` achou livre (`JanelaPrincipal._liberar_janelas_fechadas`)
+_ASSINATURA_LIVRE: dict[type, tuple[int, int]] = {}
+_REFS_DA_FUNCAO = 2
+
+
+def _ids_guardados(dono) -> set[int]:
+    """Os `id` dos objetos guardados nos atributos de `dono` e, um nível abaixo, dentro das listas, tuplas, conjuntos e
+    dicionários (valores) desses atributos. Complementa o `gc.get_referrers` da limpeza das janelas fechadas (IU.F22),
+    que não enxerga os objetos congelados por `gc.freeze` (16/12/2026)."""
+    ids: set[int] = set()
+    for valor in vars(dono).values():
+        ids.add(id(valor))
+        if isinstance(valor, dict):
+            ids.update(map(id, valor.values()))
+        elif isinstance(valor, (list, tuple, set, frozenset)):
+            ids.update(map(id, valor))
+    return ids
+
+
 def _carga_da_barra(valor: float) -> list:
     """K.4c (D-60): a carga digitada na barra de opções ao lançar a viga ou a laje entra como permanente (hipótese
     conservadora: a permanente não é reduzida por ψ nas combinações); a variável se lança na janela de cargas."""
@@ -298,6 +322,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                       ProcessamentoMixin, RecuperacaoMixin, LicencaMixin, QMainWindow):
     def __init__(self, configuracoes: QSettings | None = None) -> None:
         super().__init__()
+        # IU.F73 (13/12/2026): o shapely carregado na linha da interface antes de qualquer linha de fundo (miniatura,
+        # malhas do 3D, gravação). O primeiro `import` dele em duas linhas ao mesmo tempo devolvia o módulo pela metade
+        # («partially initialized module 'shapely'», notebook, OBRA-7): a conferência do modelador e os marcadores «!»
+        # da planta falhavam calados. ~10 ms.
+        import shapely.geometry  # noqa: F401
+        import shapely.ops  # noqa: F401
         self.configuracoes = configuracoes or configuracoes_do_usuario()
         self.janela_andamento = None       # janela de andamento do processamento global (22/11/2026)
         self.setObjectName("janelaPrincipal")
@@ -356,10 +386,18 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         registrar_fontes(getattr(self.preferencias, "pasta_fontes_shx", ""))
         self.temporizador_recuperacao = QTimer(self)
         self.temporizador_recuperacao.setObjectName("temporizadorRecuperacao")
-        self.temporizador_recuperacao.timeout.connect(self.salvar_recuperacao)
+        self.temporizador_recuperacao.timeout.connect(lambda: self.salvar_recuperacao(segundo_plano=True))
+        # IU.F37 (11/12/2026): com a interface parada, o texto de cada documento de desenho vai sendo preparado para o
+        # Ctrl+S (`arquivo.aquecer_textos`, ~15 ms por vez): depois de abrir a obra ou de refazer os desenhos, o salvar
+        # seguinte já acha tudo pronto
+        self.temporizador_textos = QTimer(self)
+        self.temporizador_textos.setObjectName("temporizadorTextos")
+        self.temporizador_textos.setInterval(self.INTERVALO_TEXTOS_PRONTOS_MS)
+        self.temporizador_textos.timeout.connect(self._preparar_textos_do_salvar)
+        self.temporizador_textos.start()
         self.temporizador_salvamento = QTimer(self)          # J.23: salvamento automático incremental
         self.temporizador_salvamento.setObjectName("temporizadorSalvamento")
-        self.temporizador_salvamento.timeout.connect(self.salvar_automatico)
+        self.temporizador_salvamento.timeout.connect(lambda: self.salvar_automatico(segundo_plano=True))   # IU.F43
         # Ctrl+Z/Ctrl+Y só no contexto do modelador (pedido de 09/11/2026, MOD-21): a pilha do
         # modelo guarda as ações sobre os elementos. Seções, materiais, critérios, dados do
         # edifício e as demais janelas de configuração aplicam pela pilha de configurações, que
@@ -370,6 +408,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.grupo_desfazer = QUndoGroup(self)
         self._pilhas_modelo: dict = {}
         self.pilha_configuracoes = QUndoStack(self)
+        self._indice_configuracoes = 0     # índice da pilha visto por último (`_so_configuracao_sem_3d`)
         self._ocorrencias_no_painel: dict[str, int] = {}   # J.9: ocorrência escolhida no painel, por planta
         self.pilha_configuracoes.setUndoLimit(50)   # só marca alterado/limpo; não guarda além disso
         self._alteracoes_fora_das_pilhas = False
@@ -378,9 +417,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             botao.clicked.connect(lambda _=False, i=id_: self.registro.executar(i))
 
         # Centro: aba Início (vista do item escolhido) + uma aba por editor aberto (ADR-0003 rev. 2)
-        from estructo.estilo3d import EstiloVisualizacao as _Estilo
-        from estructo_ui.vista3d.widget import Vista3D as _Vista3D
-        _Vista3D.estilo_projeto = _Estilo()          # outra janela ou projeto anterior não passa o estilo
+        # outra janela ou projeto anterior não passa o estilo. I10 (fluidez, 11/12/2026): só se a vista 3D já foi
+        # importada; senão ela nasce com o estilo padrão e o VTK (5–13 s na partida do notebook) fica para depois
+        _widget3d = sys.modules.get("estructo_ui.vista3d.widget")
+        if _widget3d is not None:
+            from estructo.estilo3d import EstiloVisualizacao as _Estilo
+            _widget3d.Vista3D.estilo_projeto = _Estilo()
         self.vista_principal = VistaPrincipal()
         self.vista_principal.abrirEditor.connect(self.abrir_editor)
         self.vista_principal.abrirEmModeloVista.connect(self.abrir_editor_no_modelo)   # clique na prévia da planta
@@ -626,6 +668,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.itens.folhaNovaPedido.connect(lambda alvo: self.por_desenho_em_folha_nova(alvo.ref))
         self.itens.memorialPedido.connect(lambda alvos, nivel: self.memorial_detalhado([a.ref for a in alvos],
                                                                                         nivel=nivel))
+        self.itens.exportarPedido.connect(lambda alvo, formato: self.exportar_relatorio_pilares(alvo.pagina, formato))
         self.itens.pastaEscolhida.connect(self.selecionar_na_arvore)
         return self.itens
 
@@ -719,13 +762,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         # D.2R: ocorrências recolhidas num botão com a contagem (como o ícone de avisos do Revit)
         self.botao_ocorrencias = QToolButton()
         self.botao_ocorrencias.setObjectName("botaoOcorrencias")
-        self.botao_ocorrencias.setIcon(icone("aviso"))
-        self.botao_ocorrencias.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        # 13/12/2026 (Eng. Rodrigo): só o «!» com as quantidades; o clique abre a janela flutuante da consistência
+        self.botao_ocorrencias.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         self.botao_ocorrencias.setAutoRaise(True)
-        self.botao_ocorrencias.clicked.connect(lambda: self.alternar_ocorrencias())
+        self.botao_ocorrencias.clicked.connect(lambda: self.alternar_janela_consistencia())
+        self.janela_consistencia = None
         modelo = self.lista_ocorrencias.model()
         for sinal in (modelo.rowsInserted, modelo.rowsRemoved, modelo.modelReset):
-            sinal.connect(lambda *_: self._atualizar_botao_ocorrencias())
+            sinal.connect(lambda *_: None if self._ocorrencias_em_lote else self._atualizar_botao_ocorrencias())
         self._atualizar_botao_ocorrencias()
         # pedido de 11/11/2026: botões pequenos com ícone (ícones próprios) no lugar das caixas de marcar; a lista
         # suspensa ao lado tem os mesmos modos com ícone e nome; a grade das plantas também ganhou botão
@@ -811,8 +855,31 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             n = self.lista_ocorrencias.count()
         except RuntimeError:   # janela sendo destruída
             return
-        self.botao_ocorrencias.setText(f" {n}")
-        self.botao_ocorrencias.setToolTip(f"Ocorrências: {n} (clique para abrir ou recolher o painel)")
+        from estructo_ui.janelas.janela_consistencia import contagem, texto_do_indicador
+        itens = [self.lista_ocorrencias.item(i) for i in range(n)]
+        erros, avisos = contagem(itens)
+        self.botao_ocorrencias.setText(texto_do_indicador(erros, avisos))
+        # pintar: a cor é lida no tema a cada troca (claro/escuro), sem ficar gravada na folha
+        pintar(self.botao_ocorrencias, lambda: "QToolButton {{ color: {}; font-weight: bold; }}".format(
+            CORES.vermelho if erros else (CORES.ambar if avisos else CORES.texto_secundario)))
+        self.botao_ocorrencias.setToolTip(f"Consistência: {erros} erro(s) que impedem o processamento e {avisos} "
+                                          "aviso(s) (clique para abrir ou fechar a lista)")
+
+    def alternar_janela_consistencia(self) -> None:
+        """O «!» da barra de estado (13/12/2026): abre a janela flutuante da consistência ou a fecha se aberta."""
+        janela = self.janela_consistencia
+        if janela is not None and shiboken6.isValid(janela) and janela.isVisible():
+            self.janela_consistencia.close()
+            return
+        self.mostrar_janela_consistencia()
+
+    def mostrar_janela_consistencia(self) -> None:
+        """Janela pequena por cima da planta, como a do TQS V26: a lista, «<<», «>>» e «Sair»."""
+        from estructo_ui.janelas.janela_consistencia import JanelaConsistencia
+        if self.janela_consistencia is None or not shiboken6.isValid(self.janela_consistencia):
+            self.janela_consistencia = JanelaConsistencia(self)
+            self.janela_consistencia.irPara.connect(self.ir_para_ocorrencia)
+        self.janela_consistencia.mostrar(self.lista_ocorrencias.item(i) for i in range(self.lista_ocorrencias.count()))
 
     def minimizar_ribbon(self, sim: bool | None = None) -> None:
         """Ctrl+F1 ou duplo clique numa aba (D.2R): o ribbon fica só com a linha de abas."""
@@ -876,6 +943,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.dock_ia.raise_()
 
     def closeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        self.esperar_salvamento_automatico()    # IU.F43: o salvamento automático em curso termina antes de perguntar
         if not self.pode_descartar_alteracoes():
             evento.ignore()
             return
@@ -892,6 +960,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.vista_principal.fechar()
         for janela in list(self.janelas_3d):
             janela.close()
+        self.esperar_miniatura_3d()      # IU.F42: o 3D da miniatura em curso noutra linha termina antes de sair
+        if getattr(self, "_preparo_folhas", None) is not None:
+            self._preparo_folhas.parar()      # EM.9: a preparação das folhas em curso para antes de sair
         super().closeEvent(evento)
 
     # --- aba Ver no estilo do Revit (D.2M) --------------------------------------------------
@@ -1097,7 +1168,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.editar_parametros_visualizacao()
             return
         janela = self.executar_janela_parametros_planta(planta)
-        if janela is not None:
+        # IU.F89 (14/12/2026): OK sem mudar nada não redesenha a planta (OBRA-7: 0,12 a 0,3 s refazendo o mesmo desenho)
+        if janela is not None and janela.alterado():
             planta.definir_parametros_visualizacao(janela.valores())
 
     def executar_janela_parametros_planta(self, planta):
@@ -1139,6 +1211,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if not (self._do_3d and not itens):
             self._atualizar_vista(itens)            # clique no 3D que esvazia a árvore: a vista continua no edifício
         self._sincronizar_selecao_3d(itens)
+        from estructo_ui.folha.vista_folha import AbaFolha
+        aba = self.abas_centrais.currentWidget()
+        if isinstance(aba, AbaFolha):
+            # EM.10 (13/12/2026): com a folha à frente (a árvore fica escondida no editor), o painel é o da folha; cada
+            # comando na folha trocava o painel pelo «Nada selecionado» e de volta (~0,2 s), e o Ctrl+Z deixava o vazio
+            self.propriedades_da_folha(aba)
+            return
         if not itens and self._fora_da_arvore:
             self._mostrar_fora_da_arvore()
         elif not itens:
@@ -1669,7 +1748,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         for m in modelos:
             caminho = m.caminho if os.path.isabs(m.caminho) or not pasta else os.path.join(pasta, m.caminho)
             try:
-                malhas = ler_ifc(caminho, geo)
+                from estructo_ui.janelas import em_segundo_plano          # fluidez (11/12/2026): fora da linha da tela
+                malhas = em_segundo_plano.executar(lambda c=caminho: ler_ifc(c, geo), "Lendo o modelo IFC…", self,
+                                                   titulo="Ler IFC")
             except ErroLeituraIFC:
                 falhas.append(m.nome or m.caminho)
                 continue
@@ -2183,18 +2264,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         pav = next((p for p in ed.pavimentos if p.id == planta.pavimento_ativo), None) if ed else None
         if pav is None:
             return
-        usados = {c.titulo for c in ed.cortes} | {c.titulo for p in ed.pavimentos for c in p.cortes}
-        k = 0
-        while True:
-            letra, n = "", k
-            while True:
-                letra = chr(ord("A") + n % 26) + letra
-                n = n // 26 - 1
-                if n < 0:
-                    break
-            if letra not in usados:
-                break
-            k += 1
+        from estructo.modelo import proxima_letra_corte
+        letra = proxima_letra_corte({c.titulo for c in ed.cortes} | {c.titulo for p in ed.pavimentos for c in p.cortes})
         dono = ed if tipo == "edificio" else pav
         escrever = self._escrever_cortes(dono)
         novo = list(dono.cortes) + [CortePlanta(letra, (float(a[0]), float(a[1])), (float(b[0]), float(b[1])),
@@ -2521,6 +2592,72 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _selecionar_do_3d(self, ids) -> None:
         """Leva uma seleção feita no 3D à árvore (e por ela ao inspector e às outras vistas 3D)."""
+        from estructo.modelo import trechos_viga
+        self._selecao_pendente = None              # IU.F115: a seleção de agora vence a que esperava o quadro
+        with trechos_viga.memoria():               # IU.F114: os vãos de cada viga uma vez por seleção
+            if self._adiar_selecao_para_depois_do_quadro(ids):
+                return
+            self._selecionar_do_3d_agora(ids)
+
+    SELECAO_DEPOIS_DO_QUADRO = os.environ.get("ESTRUCTO_SELECAO_DEPOIS_DO_QUADRO", "1") != "0"
+
+    def _selecionar_depois_do_comando_em_duas_etapas(self, ids) -> None:
+        """IU.F145 (20/12/2026, comandos ≤ 50 ms com o 3D à vista): a seleção que o comando troca (o Delete limpa) entra
+        nas plantas na hora e, com a planta do comando em duas etapas (IU.F105), a árvore, o painel e as vistas 3D vêm
+        logo depois do quadro, como no clique (IU.F115) e como o 3D do comando. Apagar uma viga no LAZER da OBRA-7: o
+        3D redesenhava (sem a seleção, com a viga ainda lá) antes do quadro da planta. Fora disso: na hora."""
+        planta = self._planta_de_trabalho() if hasattr(self, "_planta_de_trabalho") else None
+        if planta is not None and getattr(planta, "_etapa2_pendente", False):
+            from estructo.modelo import trechos_viga
+            self._selecao_pendente = None
+            with trechos_viga.memoria():
+                if self._adiar_selecao_para_depois_do_quadro(ids, planta=planta):
+                    return
+        self._selecionar_do_3d(ids)
+
+    def _adiar_selecao_para_depois_do_quadro(self, ids, planta=None) -> bool:
+        """IU.F115 (15/12/2026, selecionar com um clique ≤ 50 ms): o clique na planta mostra a seleção (realce, grips,
+        trecho) no quadro do clique; a árvore, a aba do ribbon, o painel de propriedades, as tabelas e as vistas 3D
+        vêm logo depois do quadro (como os comandos, IU.F108), com a seleção daquele momento. Os comandos (Delete,
+        Mover, propriedades) leem `_selecao_3d`, que já é a nova. Na OBRA-7 eles somavam ~15–20 ms antes do quadro.
+        Só o clique da planta visível (`_clique_de_selecao`); 3D, árvore e o próprio programa: na hora, como antes.
+        ESTRUCTO_SELECAO_DEPOIS_DO_QUADRO=0 desliga. True se ficou para depois.
+        IU.F145 (20/12/2026): `planta` dada é a do comando em duas etapas (a seleção que o Delete limpa), no lugar da
+        do clique."""
+        if not self.SELECAO_DEPOIS_DO_QUADRO:
+            return False
+        plantas = self._plantas()
+        if planta is None:
+            planta = next((p for p in plantas if getattr(p, "_clique_de_selecao", False)), None)
+        canvas = getattr(planta, "canvas", None)
+        if canvas is None or not hasattr(canvas, "depois_de_pintar") or not canvas.isVisible():
+            return False
+        ids = frozenset(ids)
+        dados = {i: self._dado_do_elemento(i) for i in ids}
+        fora = frozenset(i for i, d in dados.items() if d is None and self._elemento_fora_da_arvore(i) is not None)
+        # a mesma conta de `_sincronizar_selecao_3d` (o que a árvore marcaria), feita sem percorrer a árvore
+        selecao = frozenset(d[-1] for d in dados.values() if d is not None and d[0] in ("pilar", "viga")) | fora
+        self._fora_da_arvore = fora
+        self._selecao_3d = selecao
+        for p in plantas:
+            p.selecionar(selecao)
+        self._selecao_pendente = (ids, selecao)
+        canvas.depois_de_pintar(self._selecao_depois_do_quadro)
+        QTimer.singleShot(200, self._selecao_depois_do_quadro)   # sem quadro (janela coberta): mesmo assim
+        return True
+
+    def _selecao_depois_do_quadro(self) -> None:
+        pendente, self._selecao_pendente = getattr(self, "_selecao_pendente", None), None
+        if pendente is None or not shiboken6.isValid(self) or not shiboken6.isValid(self.modelo_arvore):
+            return
+        ids, selecao = pendente
+        if getattr(self, "_selecao_3d", None) != selecao:
+            return                                   # a seleção mudou por outro caminho (árvore, comando): fica a dela
+        from estructo.modelo import trechos_viga
+        with trechos_viga.memoria():
+            self._selecionar_do_3d_agora(ids)
+
+    def _selecionar_do_3d_agora(self, ids) -> None:
         from PySide6.QtCore import QItemSelection, QItemSelectionModel
         ids = frozenset(ids)
         if ids:                                      # outra seleção solta o ícone do plano de corte (revisão)
@@ -2732,11 +2869,30 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.inspector.mostrar(self._na_ocorrencia(jel.descricao_pilar(edificio), objetos, pav), objetos,
                                    pares[0][1].nome)
         else:
+            trecho = self._trecho_escolhido_na_planta(pares)
+            if trecho is not None:                      # 13/12/2026: face do vão = só o trecho (TQS V26)
+                edificio, viga = pares[0]
+                obj = jel.AtributosTrechoViga(edificio, viga, trecho)
+                self.inspector.mostrar(jel.DESCRICAO_TRECHO_VIGA, [obj], obj.nome)
+                return
             objetos = [jel.AtributosViga(v, self._pavimento_da_viga(d))
                        for d, v in ((d, self._elemento(d)[1]) for d in dados) if v is not None]
             pav = objetos[0].pavimento if objetos and all(o.pavimento is objetos[0].pavimento for o in objetos) \
                 else None
             self.inspector.mostrar(self._na_ocorrencia(jel.DESCRICAO_VIGA, objetos, pav), objetos, pares[0][1].nome)
+
+    def _trecho_escolhido_na_planta(self, pares) -> int | None:
+        """O vão da viga escolhido pela face na planta (`VistaPlanta.trecho_escolhido`), se a seleção é só ela."""
+        from estructo.modelo.trechos_viga import vaos_da_viga
+        if len(pares) != 1:
+            return None
+        viga = pares[0][1]
+        for planta in self._plantas():
+            escolhido = getattr(planta, "trecho_escolhido", None)
+            if escolhido is not None and escolhido[0] == viga.id \
+                    and 0 <= escolhido[1] < len(vaos_da_viga(pares[0][0], viga)):
+                return escolhido[1]
+        return None
 
     def _na_ocorrencia(self, descricao, adaptadores, pav):
         """J.9: planta que se repete ganha o grupo Ocorrência no painel; a ocorrência escolhida da planta fica guardada
@@ -2931,19 +3087,86 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         abertura; 48 comandos somavam 26 mil), o que deixa a troca de tema, a busca e o Qt inteiro mais lentos. Só sai a
         janela que nasceu desde o último comando, está escondida e que nenhum objeto Python guarda (atributo, lista,
         dicionário): a referência do pai e os métodos e closures dela mesma não contam. Janela solta aberta por
-        `show()` e escondida depois (seleção na planta) nasceu num comando anterior e fica."""
-        import gc
-        import types
+        `show()` e escondida depois (seleção na planta) nasceu num comando anterior e fica.
+
+        JA.10 (20/12/2026, frente JA): o `gc.get_referrers` percorre o heap inteiro (OBRA-7: ~1 milhão de objetos fora
+        do congelado, 60–75 ms; sem o congelamento, 1,8 milhão e ~190 ms) a cada janela fechada. As referências que uma
+        janela livre tem (o pai, as closures e métodos dela mesma) se repetem de uma abertura a outra da mesma classe:
+        a 1ª janela livre de cada classe passa pela varredura e deixa a assinatura (classe, contagem de referências,
+        nº de objetos filhos); a seguinte com a mesma assinatura sai sem varredura. Qualquer referência a mais (um
+        atributo, uma lista) muda a contagem e manda para a varredura. A janela guardada num atributo da principal é
+        conferida antes, sem varredura; a guardada num objeto congelado (que a varredura não vê) fica, porque a
+        contagem passa das referências achadas.
+        JA.20 (20/12/2026, frente JA): a varredura da 1ª janela livre de cada classe (OBRA-7: ~140 ms na nuvem, o
+        dobro no notebook) travava a tela na hora de fechar a janela. Agora a janela sem assinatura conhecida fica
+        marcada e a varredura roda depois, com o engenheiro parado (`_varrer_janelas_adiadas`); a de assinatura
+        conhecida continua saindo na hora."""
         filhas = self.findChildren(QDialog, options=Qt.FindChildOption.FindDirectChildrenOnly)
         # a marca fica no próprio objeto (o id() do Python se repete depois que uma janela é liberada)
         novas = [w for w in filhas if not w.property("iuf22_vista")]
         for w in filhas:
             w.setProperty("iuf22_vista", True)
+        w = None        # noqa: F841 (a variável do laço não pode segurar uma janela: mudaria a contagem de referências)
+        self._liberar_janelas(filhas, novas, varrer=False)
+
+    # JA.20: espera do engenheiro parado antes da varredura adiada (s) e intervalo entre as conferências (ms)
+    CALMA_VARREDURA_S = 0.8
+    INTERVALO_VARREDURA_MS = 400
+
+    def _varrer_janelas_adiadas(self, forcar: bool = False) -> None:
+        """JA.20: varre as janelas fechadas que esperavam a varredura do `gc.get_referrers`, quando o engenheiro está
+        parado há `CALMA_VARREDURA_S` (senão confere de novo depois); `forcar` varre já (testes)."""
+        from estructo import prioridade
+        parado = prioridade.segundos_sem_entrada()
+        if not forcar and parado is not None and parado < self.CALMA_VARREDURA_S:
+            self._agendar_varredura()
+            return
+        filhas = self.findChildren(QDialog, options=Qt.FindChildOption.FindDirectChildrenOnly)
+        novas = [w for w in filhas if w.property("iuf22_adiada")]
+        for w in novas:
+            w.setProperty("iuf22_adiada", False)
+        w = None        # noqa: F841 (idem)
+        self._liberar_janelas(filhas, novas, varrer=True)
+
+    def _agendar_varredura(self) -> None:
+        relogio = getattr(self, "_relogio_varredura", None)
+        if relogio is None:
+            relogio = self._relogio_varredura = QTimer(self)
+            relogio.setSingleShot(True)
+            relogio.timeout.connect(self._varrer_janelas_adiadas)
+        if not relogio.isActive():
+            relogio.start(self.INTERVALO_VARREDURA_MS)
+
+    def _liberar_janelas(self, filhas: list, novas: list, varrer: bool) -> None:
+        """Libera as janelas de `novas` (escondidas e que ninguém guarda); sem `varrer`, a que pediria a varredura do
+        heap fica marcada para `_varrer_janelas_adiadas`. `filhas` e `novas` guardam as janelas: a varredura as
+        desconta (mesmo arranjo de referências nos dois caminhos, para a assinatura valer nos dois)."""
+        import gc
+        import sys
+        import types
+        guardadas_na_janela = None
         for w in novas:
             if w.isVisible() or w.testAttribute(Qt.WidgetAttribute.WA_DeleteOnClose):
                 continue
-            guardada = False
-            for ref in gc.get_referrers(w):
+            if guardadas_na_janela is None:
+                guardadas_na_janela = _ids_guardados(self)
+            if id(w) in guardadas_na_janela:
+                continue
+            assinatura = (sys.getrefcount(w), len(w.findChildren(QObject)))
+            if _ASSINATURA_LIVRE.get(type(w)) == assinatura:
+                w.deleteLater()
+                continue
+            if not varrer:
+                w.setProperty("iuf22_adiada", True)
+                self._agendar_varredura()
+                continue
+            referencias = gc.get_referrers(w)
+            # referência que a varredura não vê (objeto congelado pelo `coleta_lixo`): a contagem passa da soma das
+            # que ela achou (fora a principal, que pode estar congelada) mais a do pai (a principal) e as 2 desta
+            # função (a variável do laço e o argumento do `getrefcount`)
+            vistas = sum(1 for ref in referencias if ref is not self)
+            guardada = assinatura[0] > vistas + 1 + _REFS_DA_FUNCAO
+            for ref in ([] if guardada else referencias):
                 if ref is self or ref is filhas or ref is novas or isinstance(ref, (types.CellType, types.FrameType)):
                     continue
                 if isinstance(ref, types.MethodType) and ref.__self__ is w:
@@ -2951,6 +3174,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 guardada = True
                 break
             if not guardada:
+                # 16/12/2026 (Eng. Rodrigo: «Consistência da planta» dava «Internal C++ object (QListWidget) already
+                # deleted»): o `gc.get_referrers` não enxerga a geração permanente, e o `coleta_lixo` congela
+                # (`gc.freeze`) a janela principal com o dicionário dos atributos. A janela da consistência, guardada em
+                # `self.janela_consistencia` para ser reaberta, parecia solta e era apagada. Os atributos da janela
+                # (e as listas, tuplas, conjuntos e dicionários guardados neles) são conferidos acima, à parte.
+                _ASSINATURA_LIVRE[type(w)] = assinatura
                 w.deleteLater()
 
     def cancelar_com_esc(self, origem) -> bool:
@@ -3758,6 +3987,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             for pilha in self._pilhas_do_modelo():
                 pilha.clear()
             self.historico = Historico(self.projeto)
+            self.historico.conferir_depois = self.CONFERIR_DEPOIS   # MS.5d: a conferência inteira vem logo depois
             self.statusBar().showMessage("Edifício ou plantas alterados: o histórico de desfazer do modelo recomeçou", 6000)
 
     def inverter_vigas(self) -> bool:
@@ -3833,9 +4063,15 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             diferenca = ajustar_lajes(edificio, diferenca)
         if self._sem_edicao_nas_formas(diferenca):    # depois do ajuste: o que ele acrescenta também conta
             return False
+        if diferenca.sem_mudanca:                     # grip solto no mesmo ponto: nada a fazer nem a desfazer
+            return True
+        from estructo.desenho import folha as fl
         try:
-            self.pilha_desfazer.push(ComandoDominio(self.historico, diferenca, self._propagar_diferenca,
-                                                    self._chave_desfazer()))
+            # GD.12 (14/12/2026): o comando e o que a tela refaz em seguida (folhas, propriedades, carimbo, conflitos)
+            # numa memória só: a caixa de cada documento e a relação do aço contadas uma vez
+            with fl.memoria(self.chave_memoria_folhas()):
+                self.pilha_desfazer.push(ComandoDominio(self.historico, diferenca, self._propagar_diferenca,
+                                                        self._chave_desfazer()))
         except ComandoRecusado as recusa:
             self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
             return False
@@ -3882,7 +4118,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _propagar_diferenca(self, diferenca) -> None:
         """I.3: a diferença do domínio (executar, desfazer, refazer) vai para todas as vistas 3D abertas."""
-        self._memo_consistencia = {}       # J.7: a consistência deste comando, para os marcadores e a validação
+        # J.7: a consistência deste comando, para os marcadores e a validação (11/12/2026: a que a validação do comando
+        # já fez, se o modelo não mudou depois)
+        historico = getattr(self, "historico", None)
+        self._memo_consistencia = historico.memo_consistencia() if historico is not None else {}
         if shiboken6.isValid(self.vista_principal):
             self.vista_principal.aplicar_diferenca(diferenca)
         for janela in self.janelas_3d:
@@ -3894,9 +4133,168 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 aba.aplicar_diferenca(diferenca)
         if any(e.tipo in ("VistaFolha", "DocumentoDesenho")
                for e in (*diferenca.criados, *diferenca.apagados, *diferenca.alterados)):
-            self.redesenhar_folhas()          # P.7c: desfazer e refazer das vistas e dos documentos
+            from estructo.desenho import folha as fl
+            with fl.memoria(self.chave_memoria_folhas()):   # GD.12: no desfazer e refazer também (fora do comando)
+                self.redesenhar_folhas()      # P.7c: desfazer e refazer das vistas e dos documentos
             self.atualizar_pasta()            # P.7i: os detalhes da pasta e as miniaturas
+            self.pedir_preparo_das_folhas()   # EM.9: os desenhos novos das folhas em segundo plano
+        if self._conferencia_adiada():
+            return
         self._atualizar_marcadores(self._memo_consistencia)
+
+    # MS.5d (12/12/2026, Eng. Rodrigo: conferência «como o TQS, em segundo plano»; a Central «não precisa ser
+    # instantânea»): o comando confere só os elementos dele e aparece na hora; a validação do projeto inteiro, a lista
+    # de ocorrências e os marcadores vêm logo depois, quando a tela fica parada
+    ESPERA_CONFERENCIA_MS = 250
+    # os testes antigos da janela desligam (tests/conftest.py põe ESTRUCTO_CONFERIR_NO_COMANDO=1): recusa no comando
+    CONFERIR_DEPOIS = os.environ.get("ESTRUCTO_CONFERIR_NO_COMANDO") != "1"
+
+    def _conferencia_adiada(self) -> bool:
+        """True se a validação do estado atual ficou para depois (o histórico confere depois e ainda não validou):
+        marca o temporizador, que recomeça a cada comando."""
+        historico = getattr(self, "historico", None)
+        if (historico is None or not getattr(historico, "conferir_depois", False) or historico.projeto is not self.projeto
+                or getattr(self, "_conferindo", False) or historico.problemas(self.memo_documentos()) is not None):
+            return False
+        temporizador = getattr(self, "_temporizador_conferencia", None)
+        if temporizador is None:
+            temporizador = self._temporizador_conferencia = QTimer(self)
+            temporizador.setSingleShot(True)
+            temporizador.setInterval(self.ESPERA_CONFERENCIA_MS)
+            temporizador.timeout.connect(self._conferir_agora)
+        temporizador.start()
+        return True
+
+    # M5 (12/12/2026, Eng. Rodrigo: comandos do modelador sempre abaixo de 100 ms): a conferência adiada vai em fatias
+    # de até FATIA_CONFERENCIA_MS, com a tela atendendo os eventos entre elas (era um bloco de 60 a 90 ms no OBRA-7,
+    # logo depois de cada comando). O resultado é o mesmo (`Historico.validar_em_passos`)
+    FATIA_CONFERENCIA_MS = 8
+
+    def _conferir_agora(self) -> None:
+        """A validação adiada (`_conferencia_adiada`): com o botão do mouse apertado (arrasto em curso), espera mais.
+        M5: começa a conferência em fatias (`_continuar_conferencia`); se já há uma em curso para o mesmo modelo, ela
+        segue."""
+        from PySide6.QtWidgets import QApplication
+        if not shiboken6.isValid(self) or self.projeto is None:
+            return
+        if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            self._temporizador_conferencia.start()
+            return
+        historico = getattr(self, "historico", None)
+        if historico is None or historico.projeto is not self.projeto:
+            self._conferencia_em_curso = None
+            self._conferir_de_uma_vez()
+            return
+        em_curso = getattr(self, "_conferencia_em_curso", None)
+        if em_curso is not None and em_curso[0] is historico and not historico.mudou_desde(em_curso[1]):
+            return                                        # a mesma conferência já está nas fatias
+        passos = self._passos_da_conferencia(historico)
+        self._conferencia_em_curso = (historico, historico.marca_do_modelo(), passos, {})
+        self._continuar_conferencia()
+
+    def _passos_da_conferencia(self, historico):
+        """Os passos da validação do histórico e, depois, os dos documentos montados (um gerador: `close` larga os
+        dois)."""
+        passos = historico.validar_em_passos()
+        try:
+            yield from passos
+        finally:
+            passos.close()
+        yield from self._documentos_em_passos()
+
+    def _documentos_em_passos(self):
+        """GD.12 (14/12/2026): a conferência de cada documento montado depois da última (abrir uma folha monta os
+        desenhos dela: 229 na de perspectivas da OBRA-3), um por passo nas fatias; a lista de ocorrências do fim
+        acha todos prontos (`memo_documentos`) em vez de conferir ~0,2 s de uma vez na linha da tela."""
+        from estructo.modelo import _mensagens_do_documento
+        from estructo.modelo.documentos_sob_demanda import itens_crus, montado
+        projeto = self.projeto
+        for e in (projeto.edificios if projeto is not None else ()):
+            for d in list(itens_crus(e.documentos)):
+                if montado(d):
+                    memo = self.memo_documentos()
+                    g = memo.get(id(d))
+                    if g is None or g[0] is not d:
+                        _mensagens_do_documento(d, memo)
+                        yield
+
+    def _conferir_de_uma_vez(self) -> None:
+        """Sem histórico do projeto aberto: a validação de antes, num bloco só."""
+        self._conferindo = True
+        try:
+            self._memo_consistencia = {}
+            self.atualizar_estado_do_projeto()
+            self._atualizar_marcadores({})
+        finally:
+            self._conferindo = False
+
+    def _continuar_conferencia(self) -> None:
+        """M5: uma fatia da conferência em curso; a seguinte vem pelo laço de eventos (singleShot 0). Se o modelo mudou
+        desde o começo, larga a conferência e marca outra (a do estado novo); no fim, a lista de ocorrências e os
+        marcadores, cada um na sua vez."""
+        from estructo.modelo import consistencia_planta as cp
+        em_curso = getattr(self, "_conferencia_em_curso", None)
+        if em_curso is None or not shiboken6.isValid(self):
+            return
+        historico, marca, passos, memo = em_curso
+        if self.projeto is None or historico is not getattr(self, "historico", None) or historico.mudou_desde(marca):
+            self._conferencia_em_curso = None
+            passos.close()
+            if self.projeto is not None:
+                self._conferencia_adiada()
+            return
+        fim = time.perf_counter() + self.FATIA_CONFERENCIA_MS / 1000
+        terminou = False
+        self._conferindo = True
+        try:
+            with cp.memorizado(memo):
+                while True:                               # ao menos um passo por fatia
+                    try:
+                        next(passos)
+                    except StopIteration:
+                        terminou = True
+                        break
+                    if time.perf_counter() >= fim:
+                        break
+        except BaseException:
+            self._conferencia_em_curso = None
+            raise
+        finally:
+            self._conferindo = False
+        QTimer.singleShot(0, self._terminar_conferencia if terminou else self._continuar_conferencia)
+
+    def _terminar_conferencia(self) -> None:
+        """M5: depois da última fatia, a lista de ocorrências (com a validação guardada, sem conferir o retrato de novo:
+        M6) e, na vez seguinte, os marcadores."""
+        em_curso = getattr(self, "_conferencia_em_curso", None)
+        if em_curso is None or not shiboken6.isValid(self):
+            return
+        historico, marca, _passos, memo = em_curso
+        if self.projeto is None or historico is not getattr(self, "historico", None) or historico.mudou_desde(marca):
+            self._conferencia_em_curso = None
+            if self.projeto is not None:
+                self._conferencia_adiada()
+            return
+        temporizador = getattr(self, "_temporizador_conferencia", None)
+        if temporizador is not None:        # pedido durante as fatias: esta conferência já atende (se não, ele volta)
+            temporizador.stop()
+        self._conferindo = True
+        try:
+            self._memo_consistencia = memo
+            self.atualizar_estado_do_projeto()
+        finally:
+            self._conferindo = False
+        self._conferencia_em_curso = (historico, marca, None, memo)
+        QTimer.singleShot(0, self._marcadores_da_conferencia)
+
+    def _marcadores_da_conferencia(self) -> None:
+        em_curso = getattr(self, "_conferencia_em_curso", None)
+        if em_curso is None or not shiboken6.isValid(self):
+            return
+        historico, marca, passos, memo = em_curso
+        self._conferencia_em_curso = None
+        if passos is None and historico is getattr(self, "historico", None) and not historico.mudou_desde(marca):
+            self._atualizar_marcadores(memo)
 
     def editar_estilos_3d(self, vista=None) -> None:
         """Estilos de visualização (I.6c/I.6d, VIS-06 e VIS-07): o estilo por tipo e o da seção cortada ficam no
@@ -4057,9 +4455,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         return bool(janela.exec())
 
     def exportar_planta_dxf(self, caminho: str | None = None) -> bool:
-        """P.7l1: a planta do pavimento de trabalho em DXF, como sai nas fôrmas (Ctrl+P), com as layers da
-        configuração do DWG do edifício e, se o LAYERST.DAT de fôrmas estiver importado nas Preferências, os nomes e
-        as cores das layers do TQS."""
+        """P.7l1: a planta do pavimento de trabalho em DXF, como sai nas fôrmas (Ctrl+P), nas layers do modelo do
+        escritório (20/12/2026, `layers_escritorio`: nomes, cores, tipos de linha e espessura «Padrão»)."""
         from estructo.desenho import config_dwg as cd
         from estructo.desenho import esquema_plotagem as ep
         from estructo.desenho import planta_dxf as pd
@@ -4082,11 +4479,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             config = cd.padrao()
         tabela = pref.ler_tabelas_camadas(self.configuracoes).get("formas")
         try:
-            _, rel = ex.exportar_planta_formas(planta, caminho, config, tabela)
+            _, rel = ex.exportar_planta_formas(planta, caminho, config, tabela, layers_escritorio=True)
         except (OSError, pd.PlantaDxfInvalida) as erro:
             QMessageBox.critical(self, "Não foi possível exportar", f"{caminho}\n\n{erro}")
             return False
-        origem = "layers do LAYERST.DAT" if tabela is not None else "layers da configuração do DWG"
+        origem = "layers do padrão do escritório"
         self.statusBar().showMessage(f"Planta exportada: {caminho} ({rel.resumo()}, {origem})", 8000)
         return True
 
@@ -4136,6 +4533,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _recarregar_3d(self, _indice: int = 0) -> None:
         """Configuração mudou (plantas, cotas, edifício trocado): as vistas 3D remontam a cena."""
+        if self._so_configuracao_sem_3d(_indice):
+            return
         self._aplicar_estilo_planta()
         import json
         for planta in self._plantas():                 # J.14c: esquema de plotagem desfeito ou refeito
@@ -4159,6 +4558,20 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             if isinstance(aba, EditorEmConstrucao):
                 aba.recarregar_3d()
         self._atualizar_marcadores()
+
+    def _so_configuracao_sem_3d(self, indice) -> bool:
+        """11/12/2026 (modelador sem travar): os comandos de configuração que andaram desde a última vez (executar,
+        desfazer ou refazer) não mudam nada do que a planta e o 3D mostram (`muda_vistas = False`, como a seção que o
+        lançamento põe no catálogo): nada a remontar. Remontar o 3D da OBRA-7 levava 13 s no primeiro pilar lançado."""
+        pilha = getattr(self, "pilha_configuracoes", None)
+        anterior = getattr(self, "_indice_configuracoes", None)
+        if pilha is None or not isinstance(indice, int):
+            return False
+        self._indice_configuracoes = indice
+        if anterior is None or anterior == indice or max(anterior, indice) > pilha.count():
+            return False
+        comandos = [pilha.command(k) for k in range(min(anterior, indice), max(anterior, indice))]
+        return all(c is not None and getattr(c, "muda_vistas", True) is False for c in comandos)
 
     def _fonte_3d(self):
         """Edifício e pavimento ativo da janela 3D do modelador."""
@@ -4363,7 +4776,6 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             un.definir_apresentacao()
         self.unidades.setText(f"Unidades: {unidade_de_apresentacao('forca')} · "
                               f"{unidade_de_apresentacao('comprimento')} · {unidade_de_apresentacao('dimensao_secao')}")
-        self.lista_ocorrencias.clear()
         ligadas = fn.ligadas(self.projeto.funcionalidades) if self.projeto else None
         if ligadas != self.ribbon.ligadas:
             self.ribbon.aplicar_funcionalidades(ligadas)
@@ -4373,6 +4785,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self._atualizar_no_criterios()
         if self.projeto is None:
             from estructo_ui import recentes as rec
+            self.lista_ocorrencias.clear()
             self.pagina_recentes.mostrar(rec.ler(self.configuracoes))
             self.inicio.setCurrentWidget(self.pagina_recentes)
             self._estado("info", "Nenhum projeto aberto")
@@ -4381,25 +4794,86 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo.modelo import consistencia_planta as cp
         # J.7: logo depois de um comando, a consistência dele já foi feita para os marcadores (vale só uma vez)
         memo, self._memo_consistencia = getattr(self, "_memo_consistencia", {}), {}
-        with cp.memorizado(memo):
-            problemas = validar(self.projeto, memo_documentos=self.memo_documentos())
+        # IU.F33 (11/12/2026): a validação do último comando, guardada no histórico, se ainda vale (o projeto não
+        # mudou por fora); senão valida como antes. OBRA-7: uma validação inteira a menos depois de cada comando
+        problemas = (self.historico.problemas(self.memo_documentos())
+                     if getattr(self, "historico", None) is not None and self.historico.projeto is self.projeto
+                     else None)
+        if problemas is None and self._conferencia_adiada():      # MS.5d: a lista de ocorrências vem logo depois
+            self._memo_consistencia = memo
+            return
+        if problemas is None:
+            with cp.memorizado(memo):
+                if getattr(self, "historico", None) is not None and self.historico.projeto is self.projeto:
+                    self.historico.validar_agora()        # guardada: o próximo comando não valida de novo
+                    problemas = self.historico.problemas(self.memo_documentos())
+                if problemas is None:
+                    problemas = validar(self.projeto, memo_documentos=self.memo_documentos())
+        entradas = []
         for p in problemas:
-            item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), sem_codigos(p.mensagem))
-            item.setToolTip(f"{p.caminho}\nImpede o processamento" if p.severidade == ERRO else p.caminho)
             partes = p.chave.split(":") if p.chave.startswith("C-0") else []
-            if len(partes) >= 3:                     # J.6: dois cliques vão ao pavimento e selecionam os elementos
-                item.setData(Qt.ItemDataRole.UserRole, (partes[1], tuple(partes[2:])))
-            self.lista_ocorrencias.addItem(item)
+            entradas.append(("erro" if p.severidade == ERRO else "aviso", sem_codigos(p.mensagem),
+                             f"{p.caminho}\nImpede o processamento" if p.severidade == ERRO else p.caminho,
+                             # J.6: dois cliques vão ao pavimento e selecionam os elementos
+                             (partes[1], tuple(partes[2:])) if len(partes) >= 3 else None))
         from estructo.auditoria import auditar
         for p in auditar(self.projeto):     # auditoria do projeto: avisos para verificação
-            item = QListWidgetItem(icone("aviso"), sem_codigos(p.mensagem))
-            item.setToolTip(p.caminho)
-            self.lista_ocorrencias.addItem(item)
+            entradas.append(("aviso", sem_codigos(p.mensagem), p.caminho, None))
+        self._trocar_ocorrencias(entradas)       # MS.5d: só quando a lista nova está pronta (sem piscar)
         erros = sum(p.severidade == ERRO for p in problemas)
         if erros:
             self._estado("aviso", f"Projeto incompleto • {erros} pendência(s) em Ocorrências")
         else:
             self._estado("ok", "Dados do projeto completos")
+
+    # IU.F157 (20/12/2026, cortar os tempos do modelador): a lista de ocorrências trocada só onde mudou. Antes, a cada
+    # comando, a lista inteira saía e voltava item a item, e cada item posto recontava a lista toda para o «!» da barra
+    # de estado (quadrático: na obra do Eng. Rodrigo no notebook, o maior pedaço do «depois» de cada comando)
+    _ocorrencias_em_lote = False
+    _entradas_ocorrencias: list | None = None
+
+    def _trocar_ocorrencias(self, entradas: list) -> None:
+        """A lista com estas entradas (ícone, texto, dica, dado dos dois cliques), na ordem: as do começo e do fim
+        iguais às de antes ficam; o meio é trocado; o «!» é refeito uma vez no fim. Se alguém mexeu na lista por fora
+        (a contagem não bate com a anotada), ela é refeita inteira."""
+        lista = self.lista_ocorrencias
+        antes = self._entradas_ocorrencias
+        limpou = False
+        if antes is None or lista.count() != len(antes):
+            antes = []
+            if lista.count():
+                self._ocorrencias_em_lote = True
+                try:
+                    lista.clear()
+                finally:
+                    self._ocorrencias_em_lote = False
+                limpou = True
+        if antes == entradas:
+            self._entradas_ocorrencias = entradas
+            if limpou:
+                self._atualizar_botao_ocorrencias()
+            return
+        n_antes, n = len(antes), len(entradas)
+        ini = 0
+        while ini < min(n_antes, n) and antes[ini] == entradas[ini]:
+            ini += 1
+        fim = 0
+        while fim < min(n_antes, n) - ini and antes[n_antes - 1 - fim] == entradas[n - 1 - fim]:
+            fim += 1
+        self._ocorrencias_em_lote = True
+        try:
+            if n_antes - fim > ini:
+                lista.model().removeRows(ini, n_antes - fim - ini)
+            for k, (nome_icone, texto, dica, dado) in enumerate(entradas[ini:n - fim]):
+                item = QListWidgetItem(icone(nome_icone), texto)
+                item.setToolTip(dica)
+                if dado is not None:
+                    item.setData(Qt.ItemDataRole.UserRole, dado)
+                lista.insertItem(ini + k, item)
+        finally:
+            self._ocorrencias_em_lote = False
+        self._entradas_ocorrencias = entradas
+        self._atualizar_botao_ocorrencias()
 
     def _atualizar_no_edificios(self) -> None:
         """Árvore como no Gerenciador do TQS (ADR-0003 rev. 2): Edifício › Espacial, Pilares,
@@ -4411,7 +4885,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if chave is not None and chave == getattr(self, "_ultima_chave_arvore", None) \
                 and no.rowCount() == sum(1 for e in self.projeto.edificios if not self._e_variante(e)):
             return        # J.7: nada do que a árvore mostra mudou (editar a seção de um pilar): não remonta
+        anterior = getattr(self, "_ultima_chave_arvore", None)
         self._ultima_chave_arvore = chave
+        if chave is not None and anterior is not None and self._so_vigas_mudaram(anterior, chave, no):
+            return        # IU.F154: só as listas de vigas mudaram (apagar, criar, renomear viga): troca só essas pastas
         selecionados = [self.modelo_arvore.itemFromIndex(i).data()
                         for i in self.arvore.selectionModel().selectedIndexes()
                         if self._dentro_de(self.modelo_arvore.itemFromIndex(i), no)]
@@ -4455,6 +4932,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                             self._rotulos[folha.id] = folha.titulo or "(sem título)"
                             self._rotulos[f"estado:{folha.id}"] = f"{folha.formato} • {folha.status} • {folha.rotulo_revisao}"
                             self._rotulos[f"status:{folha.id}"] = folha.status
+                            if folha.desatualizada:             # SF.1: ⚠ na árvore
+                                self._rotulos[f"desatualizada:{folha.id}"] = "1"
+                            else:
+                                self._rotulos.pop(f"desatualizada:{folha.id}", None)
                             filho = QStandardItem(icone("pranchas"), folha.titulo or "(sem título)")
                             filho.setData(("folha", e.id, pav.id, folha.id))
                             item_g.appendRow(filho)
@@ -4510,6 +4991,61 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if selecionados:                   # a seleção sobrevive à remontagem (inspector aberto)
             self._selecionar_por_dados(no, selecionados)
 
+    # posição da lista de vigas na chave de cada pavimento (`_chave_arvore`)
+    _VIGAS_NA_CHAVE = 4
+
+    def _so_vigas_mudaram(self, anterior, chave, no) -> bool:
+        """IU.F154 (20/12/2026): se de uma chave da árvore para a outra só mudaram listas de vigas de pavimentos, refaz
+        só a pasta «Vigas» desses pavimentos (com a seleção que estava nela) e devolve True; senão False, e a árvore é
+        remontada inteira. Apagar uma viga remontava a árvore toda (~8 ms no LAZER da OBRA-7, nuvem), e a remontagem
+        ainda fechava os pavimentos abertos."""
+        k = self._VIGAS_NA_CHAVE
+        if len(anterior) != len(chave) or anterior[0] != chave[0] \
+                or no.rowCount() != sum(1 for e in self.projeto.edificios if not self._e_variante(e)):
+            return False
+        mudaram = []
+        for e_ant, e_nov in zip(anterior[1:], chave[1:]):
+            if e_ant[:5] != e_nov[:5] or e_ant[6:] != e_nov[6:] or len(e_ant[5]) != len(e_nov[5]):
+                return False
+            for p_ant, p_nov in zip(e_ant[5], e_nov[5]):
+                if p_ant[:k] != p_nov[:k] or p_ant[k + 1:] != p_nov[k + 1:]:
+                    return False
+                if p_ant[k] != p_nov[k]:
+                    mudaram.append((e_nov[0], p_nov[0]))
+        grupos = self._grupos_de_vigas(no, set(mudaram))
+        if len(grupos) != len(mudaram):
+            return False
+        edificios = {e.id: e for e in self.projeto.edificios}
+        modelo_sel = self.arvore.selectionModel()
+        for (e_id, pav_id), item_g in grupos.items():
+            pav = next(p for p in edificios[e_id].pavimentos if p.id == pav_id)
+            selecionados = [item_g.child(i).data() for i in range(item_g.rowCount())
+                            if modelo_sel.isSelected(item_g.child(i).index())]
+            item_g.removeRows(0, item_g.rowCount())
+            for viga in pav.vigas:
+                filho = QStandardItem(icone("viga"), viga.nome or "(sem nome)")
+                filho.setData(("viga", e_id, pav_id, viga.id))
+                item_g.appendRow(filho)
+            if selecionados:
+                self._selecionar_por_dados(item_g, selecionados)
+        return True
+
+    @staticmethod
+    def _grupos_de_vigas(no, pedidos: set) -> dict:
+        """{(edifício, pavimento): pasta «Vigas»} dos pedidos; desce só por edifícios, variantes e pavimentos."""
+        achados, pilha = {}, [no.child(i) for i in range(no.rowCount())]
+        while pilha and len(achados) < len(pedidos):
+            item = pilha.pop()
+            dado = item.data()
+            if not isinstance(dado, tuple):
+                continue
+            if dado[0] == "grupo":
+                if dado[3] == "vigas" and (dado[1], dado[2]) in pedidos:
+                    achados[(dado[1], dado[2])] = item
+            elif dado[0] in ("edificio", "variantes", "pavimentos", "pavimento"):
+                pilha.extend(item.child(i) for i in range(item.rowCount()))
+        return achados
+
     def _chave_arvore(self):
         """Tudo o que `_atualizar_no_edificios` mostra (nomes, ids, ordem, rótulos de folhas e pendências); None sem
         projeto. Igual à da última montagem = árvore em dia."""
@@ -4527,7 +5063,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                  tuple((x.id, x.nome) for x in getattr(pav, "piscinas", [])),   # PS.3b
                                  tuple((d.id, d.nome, _rotulo_ref(d)) for d in pav.desenhos        # P.17g
                                        if _e_ref(d)),
-                                 tuple((f.id, f.titulo, f.formato, f.status, f.rotulo_revisao)
+                                 tuple((f.id, f.titulo, f.formato, f.status, f.rotulo_revisao,
+                                        bool(f.desatualizada))                                  # SF.1
                                        for f in da_planta(e.folhas, pav.id))) for pav in e.pavimentos),
                           tuple((a.aberta, bool(a.disciplina)) for a in e.anotacoes),
                           tuple(f.status for f in e.folhas)))
@@ -4592,6 +5129,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             acao.triggered.connect(lambda *_: self.fechar_projeto())
             menu.exec(self.arvore.viewport().mapToGlobal(posicao))
             return
+        menu = self.menu_exportar_da_pasta(dado)
+        if menu is not None:                       # PL.4: a pasta Pilares do pavimento exporta os relatórios
+            menu.exec(self.arvore.viewport().mapToGlobal(posicao))
+            return
         if not (isinstance(dado, tuple) and dado[0] == "edificio"):
             return
         menu = QMenu(self.arvore)
@@ -4601,6 +5142,20 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             acao = menu.addAction(icone(self.ICONES_ACOES[rotulo]), rotulo)
             acao.triggered.connect(lambda *_, r=rotulo, i=dado[1]: self.acao_no_edificio(r, i))
         menu.exec(self.arvore.viewport().mapToGlobal(posicao))
+
+    def menu_exportar_da_pasta(self, dado):
+        """PL.4 (Eng. Rodrigo, 15/12/2026): o menu do botão direito da pasta Pilares do pavimento, com a exportação
+        dos relatórios e listagens em PDF ou TXT; None nas outras pastas."""
+        from PySide6.QtWidgets import QMenu
+
+        from estructo_ui.navegador import paginas_exportaveis
+        if not paginas_exportaveis(dado):
+            return None
+        menu = QMenu(self.arvore)
+        for rotulo, formato in (("Exportar relatórios em PDF…", "pdf"), ("Exportar relatórios em TXT…", "txt")):
+            acao = menu.addAction(icone("exportar"), rotulo)
+            acao.triggered.connect(lambda *_, f=formato, d=dado: self.exportar_pasta_pilares(d, f))
+        return menu
 
     def pedir_nome_edificio(self, edificio) -> str | None:
         """Gancho dos testes: o nome novo (janela com «Sugerir nome padrão») ou None."""
@@ -4718,8 +5273,6 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """(viga do modelo para a calculadora, contexto da passiva) da viga protendida escolhida na planta, já
         processada no global (processa as vigas se preciso); None sem viga protendida escolhida."""
         from estructo.modelo import elementos as el
-        from estructo.protensao import vpro
-        from estructo.vigas import processamento as pv
         e = self._edificio_de_trabalho()
         pav = next((p for p in e.pavimentos if p.id == self.pavimento_atual), None) if e is not None else None
         if pav is None:
@@ -4729,6 +5282,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         viga = next((v for v in pav.vigas if v.id in ids and el.viga_protendida(v)), None)
         if viga is None:
             return None
+        # JA.19 (20/12/2026): o processamento das vigas e o V-PRO só com uma viga protendida escolhida (a 1ª abertura
+        # da viga avulsa importava o processamento inteiro das vigas, ~0,16 s na nuvem, sem usar)
+        from estructo.protensao import vpro
+        from estructo.vigas import processamento as pv
         proc = self.processamentos_vigas.get(pav.id) or self.dimensionar_vigas(mostrar=False)
         vp = proc.vigas.get(viga.id) if proc is not None else None
         if vp is None or getattr(vp, "protensao", None) is None:
@@ -4866,8 +5423,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             return
         janela = JanelaCriterios(self.projeto, self, assunto=assunto, chaves=tuple(chaves), so_alterados=so_alterados)
         janela.redefinirPadraoApp.connect(lambda: self.redefinir_padrao_do_aplicativo())
-        if janela.exec():
-            self._configurar(SubstituirCriterios(self.projeto, janela.criterios(), janela.norma.currentText()))
+        try:
+            if janela.exec():
+                self._configurar(SubstituirCriterios(self.projeto, janela.criterios(), janela.norma.currentText()))
+        finally:
+            # RR.11: a janela fechada não fica viva como filha da principal (cada abertura deixava os ~900 campos
+            # dela; a 5ª abertura levava 1,1 s, a 1ª 0,6)
+            janela.deleteLater()
 
     # --- funcionalidades (D.2B.6) ------------------------------------------------------------
     def editar_funcionalidades(self) -> None:
@@ -5008,14 +5570,30 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if self.preferencias.salvamento_automatico:
             self.temporizador_salvamento.start(self.preferencias.intervalo_salvamento * 60_000)
 
-    def salvar_automatico(self) -> Path | None:
+    def salvar_automatico(self, segundo_plano: bool = False) -> Path | None:
         """J.23 (pedido de 11/11/2026 22h32): grava o projeto alterado no próprio arquivo, guardando antes o arquivo
         anterior como versão numerada (Obra.0001.estr…). Projeto sem arquivo fica com a cópia de recuperação; com um
-        comando em curso (lançando, movendo), espera o próximo intervalo. Devolve a versão guardada, se houve."""
+        comando em curso (lançando, movendo), espera o próximo intervalo. Devolve a versão guardada, se houve.
+
+        IU.F43 (11/12/2026): com `segundo_plano` (o temporizador), nada disso para a tela (OBRA-7: 0,85 s a cada
+        intervalo): o texto do projeto sai noutra linha e só vale se nenhum comando mudou o modelo enquanto isso; a
+        versão anterior e o arquivo novo são gravados noutra linha (`_SalvamentoAutomatico`). Devolve None (o
+        resultado vai à barra de estado quando termina)."""
         from estructo_ui import versoes as ver
         if (self.projeto is None or self.caminho_projeto is None or not self.ha_alteracoes()
                 or not self.preferencias.salvamento_automatico or self.barra_opcoes.comando
-                or any(p.comando is not None for p in self._plantas()) or self.calculo_em_curso()):
+                or any(p.comando is not None for p in self._plantas()) or self.calculo_em_curso()
+                or getattr(self, "_salvamento_automatico", None) is not None):
+            return None
+        if segundo_plano:
+            from PySide6.QtWidgets import QApplication
+            if QApplication.mouseButtons() != Qt.MouseButton.NoButton:    # um arrasto no meio: logo depois
+                QTimer.singleShot(2000, self, lambda: self.salvar_automatico(segundo_plano=True))
+                return None
+            self._salvamento_automatico = _SalvamentoAutomatico(
+                self.projeto, self.caminho_projeto, self.memo_textos_documentos("estr"), self._marca_do_modelo(),
+                self.preferencias.versoes_salvamento)
+            self._acompanhar_salvamento_automatico()
             return None
         try:
             versao = ver.guardar_versao(self.caminho_projeto, self.preferencias.versoes_salvamento)
@@ -5027,6 +5605,62 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.statusBar().showMessage(f"Salvo automaticamente: {self.caminho_projeto}"
                                      + (f" (anterior em {Path(versao).name})" if versao else ""), 5000)
         return versao
+
+    INTERVALO_SALVAMENTO_MS = 30        # IU.F43: de quanto em quanto a tela olha o salvamento automático em curso
+    NOVA_TENTATIVA_SALVAMENTO_MS = 10_000   # IU.F43: o modelo mudou durante o texto: tenta de novo daqui a pouco
+
+    def _marca_do_modelo(self) -> tuple:
+        """IU.F43: muda a cada comando de domínio (revisão do projeto), desfazer/refazer (pilhas), configuração e
+        alteração fora das pilhas: igual antes e depois = o modelo não mudou (toda alteração passa pelos comandos)."""
+        return (id(self.projeto), getattr(self.projeto, "revisao", None), id(self.historico),
+                tuple((id(p), p.index(), p.count()) for p in self._pilhas_do_modelo()),
+                self.pilha_configuracoes.index(), self.pilha_configuracoes.count(), self._alteracoes_fora_das_pilhas)
+
+    def _acompanhar_salvamento_automatico(self) -> None:
+        """IU.F43: a linha da interface olha o salvamento em curso: texto pronto e modelo igual → grava (noutra linha);
+        gravado → marca salvo como o Ctrl+S; modelo mudou ou falhou → tenta de novo depois, sem gravar nada."""
+        s = getattr(self, "_salvamento_automatico", None)
+        if s is None:
+            return
+        if s.linha.is_alive():
+            QTimer.singleShot(self.INTERVALO_SALVAMENTO_MS, self, self._acompanhar_salvamento_automatico)
+            return
+        self._concluir_fase_salvamento(s)
+        if getattr(self, "_salvamento_automatico", None) is s:
+            QTimer.singleShot(self.INTERVALO_SALVAMENTO_MS, self, self._acompanhar_salvamento_automatico)
+
+    def _concluir_fase_salvamento(self, s) -> None:
+        """IU.F43: uma fase do salvamento automático terminou (a linha dela já acabou)."""
+        s.linha.join()
+        mudou = self._marca_do_modelo() != s.marca or self.calculo_em_curso()
+        if s.fase == "texto":
+            if s.erro is not None or mudou:
+                self._salvamento_automatico = None
+                if s.erro is not None:
+                    self.statusBar().showMessage(f"Salvamento automático falhou: {s.caminho} ({s.erro})", 10000)
+                elif self.preferencias.salvamento_automatico:
+                    QTimer.singleShot(self.NOVA_TENTATIVA_SALVAMENTO_MS, self,
+                                      lambda: self.salvar_automatico(segundo_plano=True))
+                return
+            s.memo_textos.update(s.memo_lido)     # textos lidos num retrato válido: servem ao próximo salvar
+            s.gravar_no_disco()
+            return
+        self._salvamento_automatico = None
+        if s.erro is not None:
+            self.statusBar().showMessage(f"Salvamento automático falhou: {s.caminho} ({s.erro})", 10000)
+            return
+        if mudou or s.caminho != self.caminho_projeto:
+            # gravou o retrato do início: o que mudou depois fica para o próximo salvamento (nada marcado como salvo)
+            return
+        self._depois_de_salvar(s.caminho, silencioso=True)
+        self.statusBar().showMessage(f"Salvo automaticamente: {self.caminho_projeto}"
+                                     + (f" (anterior em {Path(s.versao).name})" if s.versao else ""), 5000)
+
+    def esperar_salvamento_automatico(self) -> None:
+        """IU.F43: Ctrl+S, abrir outro projeto ou fechar a janela: o salvamento automático em curso termina antes."""
+        while (s := getattr(self, "_salvamento_automatico", None)) is not None:
+            s.linha.join()
+            self._concluir_fase_salvamento(s)
 
     def calculo_em_curso(self) -> bool:
         """Estabilidade (28/11/2026): uma janela modal aberta (processamento global, «Calculando», qualquer diálogo)
@@ -5044,20 +5678,140 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         seguro = "".join(ch if ch.isalnum() or ch in " -_" else "_" for ch in nome).strip() or "sem-nome"
         return Path(self.preferencias.pasta_recuperacao_efetiva()) / f"{seguro}.recuperacao{arquivo_provisorio.EXTENSAO}"
 
-    def salvar_recuperacao(self, forcar: bool = False) -> Path | None:
-        """Cópia do projeto com alterações não salvas; não mexe no arquivo do usuário."""
+    def salvar_recuperacao(self, forcar: bool = False, segundo_plano: bool = False) -> Path | None:
+        """Cópia do projeto com alterações não salvas; não mexe no arquivo do usuário.
+
+        IU.F35 (11/12/2026, OBRA-7 ~10 s na linha da interface a cada 5 min): os documentos de desenho vão do texto
+        guardado (`memo_textos_documentos`), «incompleto» vem da validação do último comando (`Historico.problemas`)
+        e, com `segundo_plano` (o temporizador), o arquivo é gravado noutra linha e a cópia espera o botão do mouse
+        ser solto (não para um arrasto no meio). O arquivo é o mesmo, byte a byte.
+
+        Item 8 do 3º ranking (13/12/2026, OBRA-7 0,84 s, P95 2,1 s na linha da interface): com `segundo_plano` também
+        o texto sai noutra linha (`_CopiaRecuperacao`, a regra do salvamento automático, IU.F43): vale só se nenhum
+        comando mudou o modelo enquanto isso; senão a cópia tenta de novo daqui a pouco. Devolve o caminho da cópia
+        (gravada quando o texto fica pronto; `_esperar_gravacao_recuperacao` espera)."""
         if not self.ha_alteracoes() or not self.preferencias.recuperacao or (self.calculo_em_curso() and not forcar):
             return None
+        if segundo_plano:
+            from PySide6.QtWidgets import QApplication
+            if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+                QTimer.singleShot(2000, self, lambda: self.salvar_recuperacao(segundo_plano=True))
+                return None
         destino = self.caminho_recuperacao()
+        self._esperar_gravacao_recuperacao()
         try:
             destino.parent.mkdir(parents=True, exist_ok=True)
-            arquivo_provisorio.salvar(self.projeto, destino, memo_documentos=self.memo_documentos())
+            incompleto = self.incompleto_conhecido()
+            if segundo_plano:
+                if incompleto is None:                  # a validação fica nesta linha (o memorando é da tela)
+                    incompleto = self.projeto.incompleto(self.memo_documentos())
+                self._copia_recuperacao = _CopiaRecuperacao(self.projeto, destino, self.memo_textos_documentos(),
+                                                            incompleto, self._marca_do_modelo())
+                QTimer.singleShot(self.INTERVALO_SALVAMENTO_MS, self, self._acompanhar_copia_recuperacao)
+                return destino
+            partes = arquivo_provisorio.para_partes(self.projeto, self.memo_documentos(), self.memo_textos_documentos(),
+                                                    incompleto)
+            arquivo_provisorio.gravar_texto(partes, destino)
         except (OSError, ValueError) as erro:
             self.statusBar().showMessage(f"Recuperação automática falhou: {erro}", 8000)
             return None
+        self._copia_gravada(destino)
+        return destino
+
+    def _copia_gravada(self, destino: Path) -> None:
         self.gravar_origem_da_copia(destino)       # 28/11/2026: de que arquivo veio (abrir a cópia volta a ele)
         self.statusBar().showMessage(f"Cópia de recuperação: {destino}", 4000)
-        return destino
+
+    def _acompanhar_copia_recuperacao(self) -> None:
+        """Item 8: a linha da interface olha o texto da cópia em curso; pronto → confere o modelo e grava."""
+        c = getattr(self, "_copia_recuperacao", None)
+        if c is None:
+            return
+        if c.linha.is_alive():
+            QTimer.singleShot(self.INTERVALO_SALVAMENTO_MS, self, self._acompanhar_copia_recuperacao)
+            return
+        self._concluir_copia_recuperacao(c)
+
+    def _concluir_copia_recuperacao(self, c) -> None:
+        """Item 8: texto pronto (a linha dele já acabou ou acaba agora). Modelo igual ao do começo → o texto vale: os
+        textos lidos entram no guardado da tela e o arquivo é gravado noutra linha. Modelo mudou → nada é gravado e a
+        cópia tenta de novo daqui a pouco; erro → barra de estado."""
+        c.linha.join()
+        if getattr(self, "_copia_recuperacao", None) is c:
+            self._copia_recuperacao = None
+        if c.erro is not None:
+            self.statusBar().showMessage(f"Recuperação automática falhou: {c.erro}", 8000)
+            return
+        if self._marca_do_modelo() != c.marca or self.calculo_em_curso() or self.projeto is not c.projeto:
+            QTimer.singleShot(self.NOVA_TENTATIVA_SALVAMENTO_MS, self,
+                              lambda: self.salvar_recuperacao(segundo_plano=True))
+            return
+        c.memo_textos.update(c.memo_lido)
+        import threading
+        self._gravacao_recuperacao = threading.Thread(
+            target=self._gravar_recuperacao, args=(c.partes, c.destino), name="copia-de-recuperacao")
+        self._gravacao_recuperacao.start()
+        self._copia_gravada(c.destino)
+
+    def _gravar_recuperacao(self, partes: list[str], destino: Path) -> None:
+        """IU.F35: fora da linha da interface (só disco; o texto já está pronto). A falha aparece na próxima cópia."""
+        from estructo.prioridade import baixa_prioridade, ceder
+        baixa_prioridade()                    # item 8: a tela passa à frente entre uma escrita e outra
+        try:
+            arquivo_provisorio.gravar_texto(partes, destino, ceder=ceder)
+        except OSError as erro:
+            self._erro_gravacao_recuperacao = erro
+
+    def _esperar_gravacao_recuperacao(self) -> None:
+        """IU.F35: a gravação da cópia em segundo plano termina antes de outra cópia ou de apagá-la (salvar). Item 8:
+        o texto em curso também (conferido e gravado, ou largado se o modelo mudou)."""
+        copia = getattr(self, "_copia_recuperacao", None)
+        if copia is not None:
+            self._concluir_copia_recuperacao(copia)
+        gravacao = getattr(self, "_gravacao_recuperacao", None)
+        if gravacao is not None:
+            gravacao.join()
+            self._gravacao_recuperacao = None
+        erro = getattr(self, "_erro_gravacao_recuperacao", None)
+        if erro is not None:
+            self._erro_gravacao_recuperacao = None
+            self.statusBar().showMessage(f"Recuperação automática falhou: {erro}", 8000)
+
+    def memo_textos_documentos(self, formato: str = "recuperacao") -> dict:
+        """IU.F35 (11/12/2026): o JSON de cada documento de desenho para a cópia de recuperação. IU.F37: `formato`
+        "estr" guarda o texto compacto do arquivo `.estr` (Ctrl+S), noutro dicionário. Cada texto vale enquanto o
+        documento for o mesmo objeto com a mesma revisão (todo comando que o cria ou altera lhe dá revisão nova): um
+        comando num detalhe refaz só o texto dele. O dicionário é novo a cada projeto ou histórico."""
+        chave = (id(self.projeto), id(self.historico))
+        if getattr(self, "_chave_memo_textos", None) != chave:
+            self._chave_memo_textos, self._memos_textos = chave, {}
+        return self._memos_textos.setdefault(formato, {})
+
+    INTERVALO_TEXTOS_PRONTOS_MS = 1000      # IU.F37: tudo pronto, confere de vez em quando
+    INTERVALO_TEXTOS_PREPARANDO_MS = 30     # IU.F37: preparando, 15 ms de trabalho a cada 30 ms com a tela parada
+
+    def _preparar_textos_do_salvar(self) -> None:
+        """IU.F37: um pouco do texto do Ctrl+S (`arquivo.aquecer_textos`), só com a interface parada (nenhum botão do
+        mouse apertado, nenhum cálculo ou gravação noutra linha, nenhuma janela modal). O resultado é o mesmo texto
+        que o salvar faria; só adianta o trabalho."""
+        if (self.projeto is None or self.calculo_em_curso()
+                or getattr(self, "_salvamento_automatico", None) is not None):     # IU.F43: a outra linha lê o projeto
+            return
+        from PySide6.QtWidgets import QApplication
+        if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            return
+        pronto = arquivo_projeto.aquecer_textos(self.projeto, self.memo_textos_documentos("estr"))
+        intervalo = self.INTERVALO_TEXTOS_PRONTOS_MS if pronto else self.INTERVALO_TEXTOS_PREPARANDO_MS
+        if self.temporizador_textos.interval() != intervalo:
+            self.temporizador_textos.setInterval(intervalo)
+
+    def incompleto_conhecido(self) -> bool | None:
+        """IU.F35/IU.F37: «incompleto» pela validação do último comando (`Historico.problemas`), sem validar o projeto
+        de novo; None quando o histórico não é deste projeto (quem chama valida)."""
+        if getattr(self, "historico", None) is None or self.historico.projeto is not self.projeto:
+            return None
+        problemas = self.historico.problemas(self.memo_documentos())
+        return None if problemas is None else any(p.severidade == ERRO for p in problemas)
 
     def arquivos_de_recuperacao(self) -> list[Path]:
         pasta = Path(self.preferencias.pasta_recuperacao_efetiva())
@@ -5071,6 +5825,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage(f"Cópias de recuperação encontradas: {len(copias)}", 10000)
 
     def _apagar_recuperacao(self) -> None:
+        self._esperar_gravacao_recuperacao()
         try:
             copia = self.caminho_recuperacao()
             copia.unlink(missing_ok=True)
@@ -5181,16 +5936,18 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.show()
         return janela
 
-    def abrir_visualizador_esforcos(self, modelo: str | None = None):
+    def abrir_visualizador_esforcos(self, modelo: str | None = None, resultado: str = "My",
+                                    finalidade: str | None = None):
         """Visualizador de esforços e deslocamentos do pórtico e das grelhas em 3D, no layout do TQS (pedido de
-        27/11/2026). Abre no pórtico espacial; o pórtico se resolve fora da linha da interface."""
+        27/11/2026). Abre no pórtico espacial; o pórtico se resolve fora da linha da interface. PV.1: `modelo` = id do
+        pavimento abre a grelha dele; `finalidade` («ELU»/«ELS») já na envoltória dela."""
         from estructo_ui.janelas.visualizador_esforcos import VisualizadorEsforcos
         e = self._edificio_de_trabalho()
         if e is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return None
         try:
-            janela = VisualizadorEsforcos(self.projeto, e, modelo or "")
+            janela = VisualizadorEsforcos(self.projeto, e, modelo or "", resultado, finalidade=finalidade)
         except Exception as erro:          # modelo que não monta ou não resolve: a mensagem vai para a barra
             self.lista_processamento.addItem(f"Visualizador de esforços: {erro}")
             self.statusBar().showMessage(f"Visualizador de esforços: {str(erro)[:140]}", 8000)
@@ -5342,7 +6099,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         for forma in FORMAS_DESENHO:
             r.definir_acao(f"desenho.{forma}", lambda f=forma: self.iniciar_forma(f))
         for anotacao in ANOTACOES_DESENHO:
-            if anotacao not in ("nivel_laje", "furo_viga", "dividir_viga", "ajustar_face", "viga_viga", "carga_pontual", "cobertura", "impacto_pilar",
+            if anotacao not in ("nivel_laje", "tipo_vazio", "furo_viga", "dividir_viga", "ajustar_face", "viga_viga", "carga_pontual", "cobertura", "impacto_pilar", "empuxo",
                                 "parede_laje", "carga_viga", "carga_regiao", "adicional_laje", "reservatorio",
                                 "detalhes_tipicos",         # J.20: o detalhe abre a biblioteca antes do clique
                                 *vol_ui.COMANDOS):                       # esses são das abas Lajes e Vigas
@@ -5859,6 +6616,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self._barras_contexto.append((barra, origem))
         origem.destroyed.connect(barra.deleteLater)
         self._atualizar_linha_contexto()
+        # 11/12/2026 (Eng. Rodrigo: «os botões de alterar os pavimentos só aparecem se eu clicar no Início e voltar»):
+        # a janela da planta refeita pelo modelo de vista (ou criada antes de a aba entrar) ainda não está dentro do
+        # editor da guia atual nesse instante; a barra ficava escondida até a troca de guia. Confere de novo na volta
+        # seguinte do laço de eventos, quando a janela já está no lugar.
+        QTimer.singleShot(0, self._atualizar_linha_contexto)
 
     def _atualizar_linha_contexto(self) -> None:
         """Mostra só a barra do editor da guia atual; sem nenhuma, o nome da guia (a linha não muda de altura)."""
@@ -5986,10 +6748,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _montar_filtro_selecao(self) -> None:
         self.filtro_selecao: set[str] = set(TIPOS_SELECIONAVEIS)
-        self.menu_filtro = QMenu("Filtro de seleção", self)
+        # pedido de 20/12/2026: marcar e desmarcar vários tipos sem o menu fechar a cada clique; marcar/desmarcar todos
+        from estructo_ui.janela_principal_util import MenuQueFicaAberto
+        self.menu_filtro = MenuQueFicaAberto("Filtro de seleção", self)
         self.menu_filtro.setObjectName("menuFiltroSelecao")
-        todos = self.menu_filtro.addAction("Todos")
-        todos.triggered.connect(lambda: self.definir_filtro_selecao(TIPOS_SELECIONAVEIS))
+        for texto, tipos in (("Marcar todos", TIPOS_SELECIONAVEIS), ("Desmarcar todos", ())):
+            acao = self.menu_filtro.addAction(texto)
+            acao.setProperty("fica_aberto", True)
+            acao.triggered.connect(lambda _=False, t=tipos: self.definir_filtro_selecao(t))
         self.menu_filtro.addSeparator()
         self.acoes_filtro = {}
         for tipo in TIPOS_SELECIONAVEIS:
@@ -6183,6 +6949,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         ordem = sorted(marcadores, key=lambda m: (m.severidade != "erro", m.pavimento_id != self.pavimento_atual))
         return self._apontar_erro(ordem[0])
 
+    def chave_memoria_folhas(self):
+        """GD.12: a chave do guardado do modelo que passa de um comando a outro (`folha.memoria(chave)`): o projeto, o
+        histórico e a revisão do projeto (o que muda por fora do histórico)."""
+        if self.projeto is None:
+            return None
+        return (id(self.projeto), id(getattr(self, "historico", None)), getattr(self.projeto, "revisao", None))
+
     def memo_documentos(self) -> dict:
         """IU.F3 (04/12/2026): a conferência de cada documento fica guardada enquanto nenhum comando mexe em documento
         (`Historico.geracao_documentos`); IU.F8 (05/12/2026): o F5, o salvar e a cópia de recuperação usam a mesma."""
@@ -6200,9 +6973,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo.auditoria import consistencia
         self.atualizar_estado_do_projeto()
         impedimentos, observacoes = consistencia(self.projeto, self.memo_documentos())
-        for dock in self.paineis_inferiores():
-            dock.show()
-        self.painel_ocorrencias.raise_()
+        self.mostrar_janela_consistencia()        # 13/12/2026: janela flutuante (TQS), não os painéis de baixo
         self._atualizar_marcadores()
         self._apontar_primeiro_erro()
         mensagem = (f"Consistência: {len(impedimentos)} erro(s) que impedem o processamento, "
@@ -6339,7 +7110,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return None
         pasta = lp.pasta_resultados(self.caminho_projeto)
-        lev = lp.levantar(e, pasta)
+        lev = lp.levantar(e, pasta, self.caminho_projeto)
+        lev.resultados_sessao = self._resultados_na_sessao(e)      # LE.1: os relatórios vêm do global da sessão
         if categorias is None:
             if lev.vazio:
                 QMessageBox.information(self, "Limpar edifício",
@@ -6353,6 +7125,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         categorias = set(categorias)
         resumo = {"desenhos": 0, "folhas": 0, "processamento": False, "arquivos": 0, "falhas": []}
         folhas_fora = lp.folhas_a_apagar(e, categorias)          # antes da diferença (a lista não muda nela)
+        emitidas_fora = sum(1 for f in folhas_fora if lp.folha_emitida(f))
+        restantes = lp.folhas_restantes(e, categorias)           # LE.1: antes da diferença (as vazias pelas vistas)
         dif = lp.diferenca_desenhos(e, categorias)
         if not dif.vazia:
             if not self._executar_dominio(dif):
@@ -6360,23 +7134,15 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             resumo["desenhos"] = sum(1 for x in dif.apagados if x.tipo == "DocumentoDesenho")
         if folhas_fora:                                          # pedido de 22/11/2026 19h37: folhas já emitidas
             from estructo_ui.janelas.emissao import SubstituirFolhas
-            self._configurar(SubstituirFolhas(self.projeto, e, lp.folhas_restantes(e, categorias),
-                                              f"Limpar {len(folhas_fora)} folha(s) emitida(s)"))
+            # LE.1: as folhas não emitidas que ficam sem desenho saem junto (as emitidas, só marcadas)
+            self._configurar(SubstituirFolhas(self.projeto, e, restantes, f"Limpar {len(folhas_fora)} folha(s)"))
             resumo["folhas"] = len(folhas_fora)
         if lp.PROCESSAMENTO in categorias and lev.processamento:
             lp.limpar_registro(e)
             resumo["processamento"] = True
             self._alteracoes_fora_das_pilhas = True          # o registro mudou fora do desfazer: pede salvar
         if lp.PROCESSAMENTO in categorias:                   # os resultados guardados na sessão também saem
-            ids = {e.id} | {p.id for p in e.pavimentos}
-            for guardados in (self.processamentos_vigas, self.processamentos_pilares, self.processamentos_sapatas,
-                              self.processamentos_blocos):
-                for chave in [k for k in guardados if k in ids]:
-                    del guardados[chave]
-            self.lista_processamento.clear()
-            if self.central_edificio_id == e.id:             # a Central se refaz só com as listas do modelo
-                self.central_edificio_id = None
-            self.atualizar_central(mostrar=False)
+            resumo["processamento"] = self._limpar_resultados_da_sessao(e) or resumo["processamento"]
         arquivos = [a for c in (lp.PROCESSAMENTO, lp.RELATORIOS) if c in categorias for a in lev.arquivos.get(c, [])]
         feitos, resumo["falhas"] = lp.apagar_arquivos(arquivos)
         resumo["arquivos"] = len(feitos)
@@ -6386,14 +7152,76 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if resumo["desenhos"]:
             partes.append(f"{resumo['desenhos']} desenho(s)")
         if resumo["folhas"]:
-            partes.append(f"{resumo['folhas']} folha(s) emitida(s)")
+            emitidas = f", {emitidas_fora} emitida(s)" if emitidas_fora else ""
+            partes.append(f"{resumo['folhas']} folha(s){emitidas}")
         if resumo["arquivos"]:
             partes.append(f"{resumo['arquivos']} arquivo(s)")
         texto = f"Edifício {e.nome} limpo: " + (", ".join(partes) if partes else "nada a apagar")
         if resumo["falhas"]:
             texto += f"; {len(resumo['falhas'])} arquivo(s) em uso não foram apagados"
         self.statusBar().showMessage(texto, 8000)
+        if hasattr(self, "atualizar_pasta"):                 # LE.1: a pasta mostrada perde os produtos na hora
+            self.atualizar_pasta()
         return resumo
+
+    def _resultados_na_sessao(self, e) -> bool:
+        """LE.1: há resultado do processamento do edifício guardado nesta sessão (o global dos relatórios, os
+        processamentos de cada grupo, a estabilidade global)."""
+        ids = {e.id} | {p.id for p in e.pavimentos}
+        guardado = getattr(self, "resultado_global", None)
+        if guardado and guardado[0] == e.id:
+            return True
+        return any(k in ids for nome in ("processamentos_vigas", "processamentos_pilares", "processamentos_sapatas",
+                                         "processamentos_blocos", "relatorios_estabilidade", "assinaturas_global")
+                   for k in (getattr(self, nome, None) or {}))
+
+    def _limpar_resultados_da_sessao(self, e) -> bool:
+        """LE.1 (Eng. Rodrigo, 16/12/2026: «ainda ficam resquícios de relatórios»): tudo o que o processamento do
+        edifício deixou fora do modelo: o global da sessão (relatórios, pasta Grelha e Pilares «em dia»), os
+        processamentos de cada grupo, a estabilidade, os cálculos de muros, cortinas e sapatas, as memórias guardadas
+        ao lado do projeto («.resultados») e as grelhas do último global guardadas em disco (o «Gerar detalhamento»
+        pede o Processar de novo). Devolve se havia algo."""
+        from estructo import limpeza as lp
+        from estructo.analitico import memoria_grelhas as mg
+        havia = self._resultados_na_sessao(e)
+        ids = {e.id} | {p.id for p in e.pavimentos}
+        for nome in ("processamentos_vigas", "processamentos_pilares", "processamentos_sapatas",
+                     "processamentos_blocos", "relatorios_estabilidade", "assinaturas_global"):
+            guardados = getattr(self, nome, None)
+            if isinstance(guardados, dict):
+                for chave in [k for k in guardados if k in ids]:
+                    del guardados[chave]
+        guardado = getattr(self, "resultado_global", None)
+        if guardado and guardado[0] == e.id:
+            self.resultado_global = None
+        elementos = {x.id for p in e.pavimentos for campo in ("muros", "cortinas", "sapatas")
+                     for x in getattr(p, campo, None) or ()}
+        for nome in ("_calculos_muro", "_calculos_cortina", "_calculos_sapata"):
+            guardados = getattr(self, nome, None)
+            if isinstance(guardados, dict):
+                for chave in [k for k in guardados if k in elementos]:
+                    havia = True
+                    del guardados[chave]
+        janela = getattr(self, "janela_relatorio_global", None)
+        if janela is not None:
+            if shiboken6.isValid(janela):
+                janela.close()
+            self.janela_relatorio_global = None
+        if self.caminho_projeto and lp.limpar_resultados_salvos(self.caminho_projeto, e.id):
+            havia = True
+        salvos = getattr(self, "_resultados_salvos", None)
+        if isinstance(salvos, dict) and e.id in (salvos.get("edificios") or {}):
+            del salvos["edificios"][e.id]
+        try:
+            mg.esquecer(e, self.projeto.criterios)
+        except OSError:                                   # cache em disco: sem ele, nada a esquecer
+            pass
+        self.__dict__.pop("_miniaturas_resultado", None)    # miniaturas da grelha e das folhas eram do global
+        self.lista_processamento.clear()
+        if self.central_edificio_id == e.id:             # a Central se refaz só com as listas do modelo
+            self.central_edificio_id = None
+        self.atualizar_central(mostrar=False)
+        return havia
 
     def _comando_em_construcao(self, id_comando: str) -> None:
         rotulo = self.registro.obter(id_comando).rotulo
@@ -6403,3 +7231,75 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
 
 __all__ = ["JanelaPrincipal", "ABAS"]
+
+
+class _CopiaRecuperacao:
+    """Item 8 do 3º ranking (13/12/2026): o texto da cópia de recuperação noutra linha (`threading`, sem Qt), com a regra
+    do salvamento automático (IU.F43): a leitura é um retrato que a janela só aceita se a marca do modelo não mudou.
+    A leitura usa uma cópia dos textos guardados (`memo_lido`): um texto lido no meio de um comando nunca entra no
+    guardado da tela. A coleta de lixo só roda na linha da interface (`coleta_lixo.instalar`)."""
+
+    def __init__(self, projeto, destino, memo_textos: dict, incompleto: bool, marca: tuple) -> None:
+        import threading
+        self.projeto, self.destino, self.marca = projeto, destino, marca
+        self.memo_textos, self.memo_lido = memo_textos, dict(memo_textos)
+        self.partes: list[str] | None = None
+        self.erro: BaseException | None = None
+        self.linha = threading.Thread(target=self._texto, args=(incompleto,), name="copia-de-recuperacao-texto")
+        self.linha.start()
+
+    def _texto(self, incompleto: bool) -> None:
+        from estructo.prioridade import baixa_prioridade
+        baixa_prioridade()                    # o JSON sai em pedaços e cede a vez à tela (`json_em_pedacos`)
+        try:
+            self.partes = arquivo_provisorio.para_partes(self.projeto, None, self.memo_lido, incompleto)
+        except Exception as erro:  # noqa: BLE001  leitura no meio de uma mudança, número inválido: a tela decide
+            self.erro = erro
+
+
+class _SalvamentoAutomatico:
+    """IU.F43 (11/12/2026): o salvamento automático noutra linha (`threading`, sem Qt), em duas fases. «texto»: o texto
+    do projeto inteiro (`arquivo.preparar_gravacao`), lido enquanto a tela segue; a janela só aceita o resultado se a
+    marca do modelo não mudou (nenhum comando no meio: a leitura é um retrato). «disco»: a versão anterior guardada
+    (`versoes.guardar_versao`) e o arquivo novo, de forma atômica, sem ler o modelo. A coleta de lixo só roda na linha
+    da interface (`coleta_lixo.instalar`), como na cópia de recuperação (IU.F35)."""
+
+    def __init__(self, projeto, caminho, memo_textos: dict, marca: tuple, versoes: int) -> None:
+        self.caminho, self.marca, self.quantas_versoes = caminho, marca, versoes
+        # a leitura usa uma cópia dos textos guardados: um texto lido no meio de um comando (descartado pela marca)
+        # nunca entra no guardado da tela, que vale pelo objeto e pela revisão (IU.F37)
+        self.memo_textos, self.memo_lido = memo_textos, dict(memo_textos)
+        self.fase = "texto"
+        self.erro: BaseException | None = None
+        self.versao = None
+        self._gravar = None
+        self.linha = self._iniciar(lambda: self._texto(projeto, self.memo_lido))
+
+    @staticmethod
+    def _iniciar(funcao):
+        import threading
+        linha = threading.Thread(target=funcao, name="salvamento-automatico")
+        linha.start()
+        return linha
+
+    def _texto(self, projeto, memo_textos) -> None:
+        from estructo.prioridade import baixa_prioridade
+        baixa_prioridade()                    # item 8: o JSON sai em pedaços e cede a vez à tela (`json_em_pedacos`)
+        try:
+            self._gravar = arquivo_projeto.preparar_gravacao(projeto, memo_textos)
+        except Exception as erro:            # noqa: BLE001  leitura no meio de uma mudança, número inválido: a tela decide
+            self.erro = erro
+
+    def gravar_no_disco(self) -> None:
+        self.fase = "disco"
+        self.linha = self._iniciar(self._disco)
+
+    def _disco(self) -> None:
+        from estructo_ui import versoes as ver
+        try:
+            self.versao = ver.guardar_versao(self.caminho, self.quantas_versoes)
+            self._gravar(self.caminho)
+        except (OSError, ValueError) as erro:
+            self.erro = erro
+        finally:
+            self._gravar = None

@@ -1,6 +1,6 @@
 """T.10e (D-1018): o estribo do TQS com 1 em 0x114 é fechado com o lado de cima sobreposto.
 
-Oráculo: a tabela de ferros que o TQS emitiu para a Yara (03-ÁTICO, V202; nada do TQS no repositório), contas à mão:
+Oráculo: a tabela de ferros que o TQS emitiu para a OBRA-2 (03-ÁTICO, V202; nada do TQS no repositório), contas à mão:
 - V202 N8 estribo ø8 de 19/30 com cobrimento 2: interno 15 × 26; ponta a 135° do Estructo (9.4.6.1) máx(5φ; 5) + 2,5φ =
   5 + 2 = 7 cm; estribo comum ⌈2·(15 + 26) + 2·7⌉ = 96; fechado (lado de cima sobreposto, `EstriboViga.fechado`)
   96 + 15 = 111; tabela do TQS: 115. Diferença 4 cm ≤ 2 × 5φ = 8 cm: confere com ressalva (D-1010).

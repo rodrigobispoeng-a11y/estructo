@@ -49,15 +49,18 @@ class ResultadoCurvatura:
 
 
 def curvatura_aproximada(*, nd: float, h: float, ac: float, fcd: float, le: float, lam: float, m1d_a: float,
-                         alfa_b: float, secao_constante: bool = True, armadura_simetrica: bool = True
-                         ) -> ResultadoCurvatura:
-    """15.8.3.3.2: 1/r = 0,005/[h·(ν + 0,5)] ≤ 0,005/h; Md,tot = αb·M1d,A + Nd·ℓe²/10·1/r ≥ M1d,A."""
+                         alfa_b: float, secao_constante: bool = True, armadura_simetrica: bool = True,
+                         piso_m1d_a: bool = True) -> ResultadoCurvatura:
+    """15.8.3.3.2: 1/r = 0,005/[h·(ν + 0,5)] ≤ 0,005/h; Md,tot = αb·M1d,A + Nd·ℓe²/10·1/r ≥ M1d,A.
+    `piso_m1d_a` = False (D-1760): sem o «≥ M1d,A», o momento da seção intermediária da flexão oblíqua (o piso fica
+    nas seções de topo e base, verificadas com os momentos reais dos extremos)."""
     _checar_dominio(lam, secao_constante=secao_constante, armadura_simetrica=armadura_simetrica)
     _checar_compressao(nd)
     nu = forca_normal_adimensional(nd, ac, fcd)
     k = min(0.005 / (h * (nu + 0.5)), 0.005 / h)
     m2 = nd * le * le / 10.0 * k
-    return ResultadoCurvatura(nu, k, m2, max(alfa_b * abs(m1d_a) + m2, abs(m1d_a)))
+    md = alfa_b * abs(m1d_a) + m2
+    return ResultadoCurvatura(nu, k, m2, max(md, abs(m1d_a)) if piso_m1d_a else md)
 
 
 @dataclass(frozen=True)
@@ -71,8 +74,8 @@ class ResultadoKappa:
 
 def kappa_aproximado_iterativo(*, nd: float, h: float, ac: float, fcd: float, lam: float, m1d_a: float,
                                alfa_b: float, retangular: bool = True, secao_constante: bool = True,
-                               armadura_simetrica: bool = True, tol: float = 1e-12, max_iter: int = 200
-                               ) -> ResultadoKappa:
+                               armadura_simetrica: bool = True, tol: float = 1e-12, max_iter: int = 200,
+                               piso_m1d_a: bool = True) -> ResultadoKappa:
     """15.8.3.3.3, dimensionamento (MRd,tot = MSd,tot): κ = 32·(1 + 5·M/(h·Nd))·ν e
     M = αb·M1d,A/(1 − λ²/(120·κ/ν)), resolvidos juntos.
 
@@ -81,14 +84,14 @@ def kappa_aproximado_iterativo(*, nd: float, h: float, ac: float, fcd: float, la
     x = 1 + 5M/(h·Nd) e L = λ²/3840 (ν se cancela), M·(1 − L/x) = αb·M1d,A equivale a F(M) = M·(x − L) − αb·M1d,A·x = 0,
     F(0) < 0 e F crescente para M grande; a raiz positiva é isolada por bisseção e refinada por secante. O
     histórico guarda os iterados. Vale para qualquer λ (não usa λ do retângulo). O ≥ M1d,A vem no fim; κ é o do
-    ponto fixo (antes do mínimo)."""
+    ponto fixo (antes do mínimo). `piso_m1d_a` = False (D-1760): sem o «≥ M1d,A» (seção intermediária da oblíqua)."""
     _checar_dominio(lam, secao_constante=secao_constante, armadura_simetrica=armadura_simetrica,
                     retangular=retangular)
     _checar_compressao(nd)
     nu = forca_normal_adimensional(nd, ac, fcd)
     m_base = alfa_b * abs(m1d_a)
     if m_base == 0.0:
-        return ResultadoKappa(nu, 32.0 * nu, abs(m1d_a), 0, ())
+        return ResultadoKappa(nu, 32.0 * nu, abs(m1d_a) if piso_m1d_a else 0.0, 0, ())
     L = lam * lam / 3840.0
 
     def F(m):
@@ -122,16 +125,16 @@ def kappa_aproximado_iterativo(*, nd: float, h: float, ac: float, fcd: float, la
     md = 0.5 * (lo + hi)
     hist.append(md)
     kappa = 32.0 * (1.0 + 5.0 * md / (h * nd)) * nu
-    return ResultadoKappa(nu, kappa, max(md, abs(m1d_a)), it, tuple(hist))
+    return ResultadoKappa(nu, kappa, max(md, abs(m1d_a)) if piso_m1d_a else md, it, tuple(hist))
 
 
 def kappa_aproximado_direto(*, nd: float, h: float, ac: float, fcd: float, le: float, lam: float, m1d_a: float,
                             alfa_b: float, retangular: bool = True, secao_constante: bool = True,
-                            armadura_simetrica: bool = True) -> ResultadoKappa:
+                            armadura_simetrica: bool = True, piso_m1d_a: bool = True) -> ResultadoKappa:
     """Forma direta do κ aproximado (15.8.3.3.3) para seção retangular (λ² = 12·ℓe²/h²): raiz positiva de
     5h·M² + (h²·Nd − Nd·ℓe²/320 − 5h·αb·M1d,A)·M − Nd·h²·αb·M1d,A = 0, resultado ≥ M1d,A.
     `lam` tem de ser o do retângulo, ℓe·√12/h. Com αb·M1d,A = 0 o resultado é M1d,A (a raiz positiva do 2º grau
-    seria espúria)."""
+    seria espúria). `piso_m1d_a` = False (D-1760): sem o «≥ M1d,A» (seção intermediária da oblíqua)."""
     _checar_dominio(lam, secao_constante=secao_constante, armadura_simetrica=armadura_simetrica,
                     retangular=retangular)
     _checar_compressao(nd)
@@ -140,13 +143,13 @@ def kappa_aproximado_direto(*, nd: float, h: float, ac: float, fcd: float, le: f
     nu = forca_normal_adimensional(nd, ac, fcd)
     m_base = alfa_b * abs(m1d_a)
     if m_base == 0.0:
-        return ResultadoKappa(nu, 32.0 * nu, abs(m1d_a), 0, ())
+        return ResultadoKappa(nu, 32.0 * nu, abs(m1d_a) if piso_m1d_a else 0.0, 0, ())
     a = 5.0 * h
     b = h * h * nd - nd * le * le / 320.0 - 5.0 * h * m_base
     c = -nd * h * h * m_base
     md = (-b + math.sqrt(b * b - 4.0 * a * c)) / (2.0 * a)
     kappa = 32.0 * (1.0 + 5.0 * md / (h * nd)) * nu
-    return ResultadoKappa(nu, kappa, max(md, abs(m1d_a)), 1, (md,))
+    return ResultadoKappa(nu, kappa, max(md, abs(m1d_a)) if piso_m1d_a else md, 1, (md,))
 
 
 # --- U.6c: pilar-padrão acoplado a diagramas N-M-1/r (15.8.3.3.4) --------------------------------------------
@@ -162,7 +165,7 @@ class ResultadoAcoplado:
 
 def acoplado_nm1r(secao, *, nd: float, beta: float, le: float, lam: float, m1d_a: float, alfa_b: float,
                   gama_f3: float = 1.1, secao_constante: bool = True, fluencia_incluida: bool = False,
-                  tol: float = 1e-10) -> ResultadoAcoplado:
+                  tol: float = 1e-10, piso_m1d_a: bool = True) -> ResultadoAcoplado:
     """15.8.3.3.4: Md,tot = αb·M1d,A + Nd·ℓe²/10·1/r ≥ M1d,A, com 1/r da relação N-M-1/r da seção armada no
     momento Md,tot. Formulação de segurança da 15.3.1 (D-223): a curva usa o diagrama de 2ª ordem e N = Nd/γf3, e a
     curvatura é a do momento Md,tot/γf3 (efeitos calculados com as cargas divididas por γf3 e majorados no fim).
@@ -174,7 +177,7 @@ def acoplado_nm1r(secao, *, nd: float, beta: float, le: float, lam: float, m1d_a
     tem de trazer M1d,A já com a excentricidade de fluência e marcar `fluencia_incluida=True` (U.7, D-229); sem
     isso a função recusa. A verificação da seção no ELU (diagrama de 0,85·fcd, Seção 17) com o Md,tot fica a cargo
     de quem chama: a recusa daqui só vê a curva de 2ª ordem. O "pilar-padrão melhorado" da mesma subseção não está
-    implementado."""
+    implementado. `piso_m1d_a` = False (D-1760): sem o «≥ M1d,A» (seção intermediária da oblíqua)."""
     from dataclasses import replace
 
     from estructo.concreto.secao.materiais import DIAGRAMA_SEGUNDA_ORDEM
@@ -239,4 +242,4 @@ def acoplado_nm1r(secao, *, nd: float, beta: float, le: float, lam: float, m1d_a
     lo, hi = raiz
     md = lo if G(lo) == 0.0 else brentq(lambda m: G(m), lo, hi, xtol=tol, rtol=1e-13)
     k = curvatura(md / gama_f3)
-    return ResultadoAcoplado(max(md, abs(m1d_a)), k, fator * k)
+    return ResultadoAcoplado(max(md, abs(m1d_a)) if piso_m1d_a else md, k, fator * k)

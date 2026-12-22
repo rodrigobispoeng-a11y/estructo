@@ -1,4 +1,4 @@
-"""Gerar detalhamento com um detalhe que não monta (07/12/2026, emissão real da obra BOTANIQUE: o desenho de reserva do
+"""Gerar detalhamento com um detalhe que não monta (07/12/2026, emissão real da obra OBRA-7: o desenho de reserva do
 TQS do P404 trazia a tabela de outros pilares, «P404 N1: marca repetida no elemento», e nenhuma folha da obra saía).
 Oráculo à mão: sai só o detalhe que o erro nomeia; o resto do grupo monta."""
 from types import SimpleNamespace as NS

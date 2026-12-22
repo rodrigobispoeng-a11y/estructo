@@ -1,6 +1,6 @@
 ## 07/12/2026 — VI.10d7: desempenho dos pilares-parede da OBRA-4
 
-Thread «Acelerar os pilares-parede da Park View». Medição na nuvem (4 núcleos, 15 GB), pórtico da OBRA-4 resolvido
+Thread «Acelerar os pilares-parede da OBRA-4». Medição na nuvem (4 núcleos, 15 GB), pórtico da OBRA-4 resolvido
 uma vez e guardado; só o dimensionamento dos 14 pilares-parede (266 lances, uniformização incluída).
 
 Diagnóstico:

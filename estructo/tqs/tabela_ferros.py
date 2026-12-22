@@ -3,7 +3,7 @@
 O TQS grava, ao lado de cada prancha de armação, a listagem da tabela de ferros ``<prancha>_TB.LST`` (e a da última
 prancha em ``TABFER.LST``), em texto: um título por elemento (``S1``, ``V201``, ``02-TERREO - ARMADURA POSITIVA``) e
 uma linha por posição com o aço, o número, a bitola (mm), a quantidade e os comprimentos unitário e total (cm).
-Formato conferido nas pranchas de fundações, vigas e lajes do edifício Guilherme-Anna (V22).
+Formato conferido nas pranchas de fundações, vigas e lajes do edifício OBRA-5 (V22).
 
 A conferência compara, posição a posição, o detalhe do Estructo com a armadura importada (`relacao_ferros.posicoes`,
 o que vai para a tabela da prancha do Estructo) com a linha do TQS: aço, bitola, quantidade e comprimento unitário
@@ -105,7 +105,7 @@ _IGUAIS = re.compile(r"^(?P<nomes>[^\s=()]+(?:=[^\s=()]+)+)\s*(?:\(\s*X\s*(?P<n>
 
 
 def _iguais(titulo: str, posicoes: list[PosicaoTQS]) -> dict[str, list[PosicaoTQS]]:
-    """T.10e3: elementos iguais numa linha só da tabela do TQS («B5=B6=B10=B12 (X9)», blocos da Yara): a quantidade e o
+    """T.10e3: elementos iguais numa linha só da tabela do TQS («B5=B6=B10=B12 (X9)», blocos da OBRA-2): a quantidade e o
     total são dos n elementos juntos (36 ø5 = 4 × 9); cada um fica com a sua parte. Quantidade que não divide por n
     deixa o grupo de fora (a conferência aponta o elemento sem tabela)."""
     m = _IGUAIS.match(titulo.strip())
@@ -237,7 +237,7 @@ def resumos_da_pasta(pasta: str | Path) -> dict[str, dict]:
         r = ler_resumo(arq.read_bytes())
         prancha = arq.name[:-len("_TB.LST")]
         # T.10e4: «B1=B2=B5 99» é o peso dos três juntos; cada um fica com a sua parte e entra na lista da prancha
-        # a coluna do nome no resumo corta o grupo longo («B2=…=B39» de 13 com (X13) na tabela, Yara): vale o título
+        # a coluna do nome no resumo corta o grupo longo («B2=…=B39» de 13 com (X13) na tabela, OBRA-2): vale o título
         # da tabela da mesma prancha que começa com esses nomes
         grupos = [m.group("nomes").split("=") for t in ler_tabela(arq.read_bytes()) if (m := _IGUAIS.match(t.strip()))]
 

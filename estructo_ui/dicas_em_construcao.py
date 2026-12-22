@@ -47,7 +47,6 @@ DICAS_EM_CONSTRUCAO = {
     "cargas.area_viga_faixa": "Vai lançar carga por área sobre uma viga-faixa.",
     "cargas.pilares": "Vai lançar cargas concentradas no topo dos pilares escolhidos.",
     "cargas.peitoris": "Vai lançar a carga linear de peitoris sobre vigas e lajes.",
-    "cargas.empuxo": "Vai lançar o empuxo de terra sobre paredes e vigas de contenção.",
     "cargas.movel": "Vai lançar carga móvel (veículos) sobre lajes e vigas.",
     "cargas.importar": "Vai importar cargas concentradas de uma planilha.",
     "cargas.reservatorios": "Vai lançar a carga de água dos reservatórios pelo volume.",

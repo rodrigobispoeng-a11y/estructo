@@ -9,6 +9,8 @@ antes ficava sem detalhe, só com o aviso. Sem armadura fictícia: o detalhe arm
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 from estructo.aplicacoes import viga_desenho as vd
 from estructo.desenho.montagem import chave_natural
 
@@ -140,9 +142,27 @@ def _desenho_armada(vp, gabarito):
                                      sem_calculo=getattr(vp, "erro_calculo", None) is not None)
 
 
+_SEM_CABOS = [False]
+
+
+@contextmanager
+def sem_cabos(ligado: bool = True):
+    """GD.2 (Eng. Rodrigo, 11/12/2026): dentro do bloco, a viga protendida sai só com a passiva e a tarja «CABOS NÃO
+    GERADOS» (`protensao.desenho.documento(..., com_cabos=False)`), como no processamento global; os cabos saem no
+    «Gerar detalhamento» (etapa Protensão) ou no botão do editor (`protensao.gerar_cabos`)."""
+    antes = _SEM_CABOS[0]
+    _SEM_CABOS[0] = ligado
+    try:
+        yield
+    finally:
+        _SEM_CABOS[0] = antes
+
+
 def _desenho_protendida(vp, viga, gabarito, protensao):
     from estructo.protensao import desenho as pdes
-    return lambda nome: pdes.documento(vp, viga, nome, estribos_no_gabarito=gabarito, **protensao)
+    # GD.2: o bloco `sem_cabos` vale na hora de desenhar; fora dele, None (pelo `Viga.cabos_gerados`)
+    return lambda nome: pdes.documento(vp, viga, nome, estribos_no_gabarito=gabarito,
+                                       com_cabos=False if _SEM_CABOS[0] else None, **protensao)
 
 
 def _nomes_de_apoio(edificio) -> set[str]:
@@ -190,7 +210,7 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -
             try:
                 doc = desenhar(exibido.get(vp.nome, vp.nome))
             except ValueError as erro:
-                # 07/12/2026 (emissão real, obra BOTANIQUE: «V425 N8: quantidade deve ser inteiro positivo»): a viga
+                # 07/12/2026 (emissão real, obra OBRA-7: «V425 N8: quantidade deve ser inteiro positivo»): a viga
                 # cujo desenho falha sai só com a geometria e a tarja, com o aviso; antes nenhuma viga da obra saía
                 if viga is None:
                     raise

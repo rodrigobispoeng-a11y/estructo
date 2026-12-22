@@ -93,7 +93,7 @@ def test_importacao_grava_a_armacao_na_planta(tmp_path):
 
 
 def test_desenho_sem_sufixo_com_as_duas_direcoes(tmp_path):
-    """T.10d (aceite do G11T: Rangel, Yara e Moacir e Ronaldo têm ``ARP0004.DWG`` e ``ARN0004.DWG``, sem H/V): o desenho
+    """T.10d (aceite do G11T: OBRA-1, OBRA-2 e OBRA-3 têm ``ARP0004.DWG`` e ``ARN0004.DWG``, sem H/V): o desenho
     traz as duas direções e fica com a numeração do TQS (N1 horizontal e N2 vertical, sem soma da D-526); ``ART…`` e
     ``ARP0004X`` não são desenhos de armação de lajes."""
     (tmp_path / "ARP0004.DWG").write_bytes(_dwg([
@@ -111,7 +111,7 @@ def test_desenho_sem_sufixo_com_as_duas_direcoes(tmp_path):
 
 
 def test_posicao_sem_espacamento_tira_o_espacamento_da_faixa(tmp_path):
-    """T.10 (Rangel, 02-SUPERIOR): ferro do TQS sem espaçamento gravado quebrava o detalhe da laje («espaçamento deve
+    """T.10 (OBRA-1, 02-SUPERIOR): ferro do TQS sem espaçamento gravado quebrava o detalhe da laje («espaçamento deve
     ser positivo»). Oráculo à mão: faixa de (−3718; −583) a (−3743,5; −583) = 25,5 cm com 2 ferros → c/ 25,5 cm;
     1 ferro só → sem faixa."""
     (tmp_path / "ARN0001H.DWG").write_bytes(_dwg([
@@ -125,7 +125,7 @@ def test_posicao_sem_espacamento_tira_o_espacamento_da_faixa(tmp_path):
 
 
 def test_segunda_dobra_na_ponta_do_negativo():
-    """T.10f (Ronaldo, 02-SUPERIOR, ARN N3 ø8: reto 267,8, dobra no fim 12 e 2ª dobra 20 → C=300 na tabela do TQS):
+    """T.10f (OBRA-3, 02-SUPERIOR, ARN N3 ø8: reto 267,8, dobra no fim 12 e 2ª dobra 20 → C=300 na tabela do TQS):
     a 2ª dobra (D-1012) entra no C e no desenho, paralela ao reto, na ponta da dobra. Oráculo à mão: 267,8 + 12 + 20 =
     299,8 → 300; pontos (0; 0) → (2,678; 0) → (2,678; −0,12) → (2,878; −0,12)."""
     f = {"n": 3, "qtd": 1, "mult": 1, "phi": 8.0, "reto": 267.8, "dobra_ini": 0.0, "dobra_fim": 12.0,
@@ -134,3 +134,19 @@ def test_segunda_dobra_na_ponta_do_negativo():
     assert ferro.comprimento_cm == 300
     assert [tuple(round(v, 4) for v in p) for p in ferro.pontos] == [(0.0, 0.0), (2.678, 0.0), (2.678, -0.12),
                                                                     (2.878, -0.12)]
+
+
+def test_bitola_sem_solucao_do_tqs_sai_da_armacao_d1690(tmp_path):
+    """D-1690 (OBRA-9, Superior): o TQS desenha ø50 c/5 nas posições de laje sem solução (N99, N100 do ARN). A posição
+    sai da armação importada com aviso, as outras ficam; antes a ø50 derrubava as plantas de lajes do pavimento."""
+    from estructo.modelo import Edificio, Pavimento
+    from estructo.tqs.edificio_pasta import armaduras_das_lajes
+    (tmp_path / "ARN0004.DWG").write_bytes(_dwg([
+        _ferro(1, 0, 5, 1, 10.0, reto=200.0, dobras=(8.0, 8.0), esp=15.0, linhas=((-400.0, 50.0),)),
+        _ferro(2, 0, 5, 1, 50.0, reto=334.0, esp=5.0, linhas=((-300.0, 50.0),))]))
+    ed = SimpleNamespace(plantas=[SimpleNamespace(nome="Superior", ldf=tmp_path / "SUPERIOR.LDF")])
+    edificio = Edificio(nome="x", pavimentos=[Pavimento(nome="Superior")])
+    avisos = armaduras_das_lajes(ed, edificio)
+    ferros = edificio.pavimentos[0].armadura_lajes_tqs[al.SUPERIOR]["ferros"]
+    assert [f["n"] for f in ferros] == [1]
+    assert any("N2 ø50" in a and "não achou solução" in a for a in avisos)

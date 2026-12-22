@@ -1,4 +1,4 @@
-"""T.1b (D-793): pilar que nasce sobre outro pilar que morre na mesma planta (Guilherme-Anna: P204 sobre o P4, P206
+"""T.1b (D-793): pilar que nasce sobre outro pilar que morre na mesma planta (OBRA-5: P204 sobre o P4, P206
 sobre o P13, seções sobrepostas com os centros 5 a 10 cm afastados). Antes, a grelha punha os dois como apoio e o nó do
 de cima ficava sem barra (K3-NO-SOLTO, erro grave). Hipótese: a planta apoia só no pilar de baixo (o que chega a ela);
 o de cima é a continuação dele, com aviso. Oráculo: contagem de apoios e diagnósticos, à mão.

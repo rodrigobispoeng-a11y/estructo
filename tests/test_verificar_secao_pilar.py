@@ -23,6 +23,9 @@ from estructo.pilares import verificar_secao as vs
 
 from test_fatia_pilar import B, FCD, FYD, H, caso
 
+# D-2238: oráculos à mão com a carga da viga também no trecho rígido (comportamento anterior)
+pytestmark = pytest.mark.usefixtures("carga_viga_no_rigido_antes_d2238", "pilares_n_topo_antes_d2433")
+
 N_TOPO = 1.4 * 30.0 * 5.0 / 2
 
 

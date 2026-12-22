@@ -43,7 +43,10 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                      palavras=("filtro", "selecionar fundações", "sapatas", "blocos")),
                                   # pedido de 11/11/2026 20h52
                                   _p("editar.filtro_cargas", "Só cargas", "filtro_cargas",
-                                     palavras=("filtro", "selecionar cargas")))),
+                                     palavras=("filtro", "selecionar cargas")),
+                                  # pedido de 20/12/2026: cotas e textos num clique, sem abrir o filtro
+                                  _p("editar.filtro_cotas", "Só cotas e textos", "filtro_cotas",
+                                     palavras=("filtro", "selecionar cotas", "selecionar textos", "anotações")))),
         GrupoRibbon("Configurações", (_g("modelo.parametros_visualizacao", "Parâmetros de visualização", "parametros_visualizacao",
                                          palavras=("eixos na plotagem", "auxiliares", "grupo padrão")),)),
         GrupoRibbon("Consistência", (_g("modelagem.consistencia", "Consistência da planta", "consistencia_planta",
@@ -103,7 +106,10 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                   _p("vigas.ajustar_face", "Ajustar face", "ajustar_face"))),
         GrupoRibbon("Ligações", (_p("vigas.viga_viga", "Viga × viga", "viga_viga"),
                                  _p("vigas.articular", "Articular extremos", "articular",
-                                    palavras=("rótula", "articulação em trecho")),
+                                    palavras=("rótula",)),
+                                 _p("vigas.articular_trecho", "Articular um trecho", "articular_trecho",
+                                    palavras=("articulação em trecho", "vinculação de trecho", "engaste parcial",
+                                              "flexão", "torção", "translação")),
                                  _p("vigas.ligacao_pilar", "Ligação forçada com pilar", "ligacao_pilar"),
                                  _p("vigas.cruzamentos", "Definir cruzamentos", "cruzamentos"))),
         _grupo_editar_elementos(),
@@ -114,7 +120,10 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                               _p("lajes.furo_capa", "Furo em capa", "furo_capa"),
                               _p("lajes.bordo", "Fechamento de bordo", "bordo", palavras=("borda livre", "bordo")),
                               _p("lajes.escada", "Escada", "escada", palavras=("lance", "LANCE", "degraus")),   # K.9b3
-                              _p("lajes.nivel", "Nível da laje", "nivel", palavras=("marca de nível", "cota")))),
+                              _p("lajes.nivel", "Nível da laje", "nivel", palavras=("marca de nível", "cota")),
+                              # D-2391 (20/12/2026): nome do vazio (fosso, shaft, duto) ou «Não é vazio» (sem X)
+                              _p("lajes.tipo_vazio", "Tipo do vazio", "tipo_vazio",
+                                 palavras=("fosso", "elevador", "shaft", "duto", "X", "contrapiso", "piso sobre o solo")))),
         GrupoRibbon("Dados", (_g("lajes.dados", "Dados da laje", "dados_laje", palavras=("espessura", "DFS", "seção")),
                               _p("lajes.carregamentos", "Carregamentos", "cargas_laje"),
                               _p("lajes.vinculacoes", "Vinculações", "vinculacoes", palavras=("engaste", "fechamento de bordo")))),

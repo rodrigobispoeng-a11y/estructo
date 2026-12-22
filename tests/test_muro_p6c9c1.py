@@ -47,6 +47,7 @@ def test_pilar_perto_da_ponta_espraiamento_cortado():
     assert c.m_max == pytest.approx(0.0, abs=1e-9) and c.m_min == pytest.approx(0.0, abs=1e-9)
 
 
+@pytest.mark.usefixtures("carga_laje_tributaria_no_teste_d2324")   # D-2324: oráculo com a carga tributária (D-59)
 def test_laje_entre_dois_muros():
     ed = Edificio("M", "Residencial", pavimentos=[Pavimento("Subsolo", 0.0, 3.0, "Subsolo", id="SUB")])
     sub = ed.pavimentos[0]

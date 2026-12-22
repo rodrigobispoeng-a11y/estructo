@@ -104,7 +104,7 @@ def test_formas_e_relatorio():
 
 
 def test_pilar_que_nao_se_desenha_vira_aviso_sem_derrubar_os_outros(monkeypatch):
-    """Achado do aceite no Guilherme-Anna: um pilar com a armadura do TQS sem estribo num lance derrubava o Detalhar
+    """Achado do aceite na OBRA-5: um pilar com a armadura do TQS sem estribo num lance derrubava o Detalhar
     do edifício inteiro (ValueError do `pilar_detalhe`). Agora o pilar fica sem detalhe, com aviso, e os outros saem."""
     from test_tqs_blocos_ldf import _edificio
 
@@ -125,7 +125,7 @@ def test_pilar_que_nao_se_desenha_vira_aviso_sem_derrubar_os_outros(monkeypatch)
 
 
 def test_viga_do_tqs_sai_mesmo_com_a_grelha_que_nao_resolve(monkeypatch):
-    """T.10b: no Rangel, na Yara e no Ronaldo, a grelha de um pavimento que não resolve (mecanismo) deixava sem detalhe
+    """T.10b: na OBRA-1, na OBRA-2 e na OBRA-3, a grelha de um pavimento que não resolve (mecanismo) deixava sem detalhe
     as vigas com a armadura do TQS. Caso: a V1 de `test_tqs_armadura_vigas` (N1 2 ø10 C = 544, N2 2 ø12,5, N3 34
     estribos ø5, N4 2 grampos ø8; oráculo à mão naquele teste). Com a grelha forçada a falhar, o detalhe sai com as
     mesmas posições do caminho normal e a viga fica com o erro de cálculo (sem conferência do Estructo)."""

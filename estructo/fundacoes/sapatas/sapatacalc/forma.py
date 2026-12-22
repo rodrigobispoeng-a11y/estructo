@@ -12,6 +12,7 @@ frações da distância à borda em cada direção (1 na plataforma, 0 na borda)
 Unidades: m, m², m³, kN.
 """
 from dataclasses import dataclass
+from math import copysign
 
 import numpy as np
 
@@ -29,6 +30,18 @@ _CHAVES_FORMA: dict = {}             # id da Forma → (a Forma, a chave dela): 
 def _chave(*valores):
     return tuple((type(v), v.hex()) if isinstance(v, float) else
                  (tuple, _chave(*v)) if isinstance(v, (tuple, list)) else (type(v), v) for v in valores)
+
+
+def chave_pontos(*listas):
+    """Chave exata de listas de pontos (PG.40), mais barata que `_chave`: os valores numa tupla só e, à parte, os
+    índices dos que não são float ou são −0.0 (com o tipo), para que 0 e 0.0 ou 0.0 e −0.0 não se confundam."""
+    xs = []
+    for pts in listas:
+        xs.append(None)
+        xs.extend([v for pt in pts for v in pt])
+    xs = tuple(xs)
+    return xs, tuple([(i, type(v)) for i, v in enumerate(xs)
+                      if type(v) is not float or (v == 0. and copysign(1., v) < 0.)])
 
 
 def _guardado(chave, conta):
@@ -230,7 +243,7 @@ class PesoVariavel:
         return float(w.sum()), float((w*cx[None, :]).sum()), float((w*cy[:, None]).sum())
 
     def poligono(self, convexo):
-        return _guardado(("peso_poligono",) + self.forma._chave() + _chave(self.gamma, N_GRADE, convexo),
+        return _guardado(("peso_poligono",) + self.forma._chave() + _chave(self.gamma, N_GRADE) + chave_pontos(convexo),
                          lambda: self._poligono(convexo))
 
     def _poligono(self, convexo):

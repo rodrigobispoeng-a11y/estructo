@@ -1,7 +1,7 @@
 """T.1d e T.5N3e — sapatas do TQS: geometria pelo LDF (`importar_ldf._sapatas`) e armadura pelo desenho DWG
 (`tqs.armadura_sapatas`).
 
-LDF e desenhos inventados com os números do edifício Guilherme-Anna (V22), que não vai ao repositório. Oráculos
+LDF e desenhos inventados com os números do edifício OBRA-5 (V22), que não vai ao repositório. Oráculos
 independentes do código, conferidos à mão:
 - DIMSAP.LST do mesmo edifício (listagem do dimensionamento do TQS), S1: Xpil 40, Ypil 40, colar 5; Xsap 100,
   Ysap 105, altura 40, H0x = H0y = 30, Exc 0; «Armaduras Detalhadas» X: 9 ø10 c/11, Y: 9 ø10 c/11;
@@ -143,7 +143,7 @@ def test_sapata_importada_gravada_e_travada(tmp_path):
 
 
 def test_espacamento_do_rotulo_do_tqs_com_as_barras_na_largura_util():
-    """S5 do Guilherme-Anna (DIMSAP.LST: 110 × 125, Y: 9 ø10 c/13): 8 × 13 = 104 cm passa da largura útil
+    """S5 da OBRA-5 (DIMSAP.LST: 110 × 125, Y: 9 ø10 c/13): 8 × 13 = 104 cm passa da largura útil
     110 − 2·3 − 1 = 103 cm; as barras ficam a 103/8 = 12,875 cm e o rótulo continua «C/13», como no TQS."""
     dados = {"arquivo": "0001S005.DWG", "avisos": [],
              "ferros": [_f(1, 10, 10.0, 104.0, 22.0, 13.0, [110.0, 3.0, 110.0, 122.0]),
@@ -212,7 +212,7 @@ S17 = ("FUNDACAO 0 0 14.0 30.0 1 90.00 120.00 24.00 40.00 33.00 0.00 60.00 40.00
 
 
 def test_sapata_excentrica_do_lado_certo():
-    """T.10j (aceite do G11T, S17 do Ronaldo): colar 24 × 40 a 180° com centro em (0; 0), sapata 90 × 120 com ExcX 33.
+    """T.10j (aceite do G11T, S17 da OBRA-3): colar 24 × 40 a 180° com centro em (0; 0), sapata 90 × 120 com ExcX 33.
     Na FOR0002 do TQS a sapata vai de x = −12 a +78 cm (centro em +33 no x global, o lado oposto ao −x local do colar):
     a excentricidade é a do pilar em relação à sapata no sistema local → centro = colar − R(180°)·(33; 0) = (+0,33; 0)."""
     base = f"""GEOMETRIA

@@ -28,6 +28,9 @@ from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
 from estructo.analitico.portico import ROTULA_Y
 
+# D-2239: oráculos com a ponta plastificada de 0,01 cm (leitura da D-377)
+pytestmark = pytest.mark.usefixtures("viga_apoiada_rotula_antes_d2302", "ponta_equivalente_antes_d2303", "plastificado_antes_d2239")
+
 
 def test_formula_do_fator_a_mao():
     assert grelha.fator_com_engaste_parcial(1.0, 0.10, 4.0, 0.70) == pytest.approx(0.148936, abs=1e-6)

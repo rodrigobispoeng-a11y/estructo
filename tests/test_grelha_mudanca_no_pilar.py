@@ -1,4 +1,4 @@
-"""T.1b3 (Ático do Guilherme-Anna): a mudança de seção (D-411) num vértice da viga que cai dentro do pilar, a 0,04 mm
+"""T.1b3 (Ático da OBRA-5): a mudança de seção (D-411) num vértice da viga que cai dentro do pilar, a 0,04 mm
 do nó do apoio, criava um nó próprio e uma barra de 0,04 mm entre ele e o apoio; a grelha não fatorava (pivô quase
 nulo em UZ). Dentro do pilar o trecho da viga é um nó só (zona do apoio, G7), então a mudança ali não gera nó.
 

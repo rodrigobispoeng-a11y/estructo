@@ -72,7 +72,7 @@ def test_faixa_da_abertura_e_laje_sem_enchimentos():
 
 
 def test_vazio_continuo_da_unidirecional_nao_e_peca():
-    """T.1b (Guilherme-Anna importado do TQS): nervurada unidirecional com a fôrma sem comprimento de bloco tem o vazio
+    """T.1b (OBRA-5 importado do TQS): nervurada unidirecional com a fôrma sem comprimento de bloco tem o vazio
     contínuo entre as nervuras (D-521); ele não é peça para os ENC-02/03 (antes, o Clipper travava a Central)."""
     from estructo.modelo import elementos as el
     from estructo.modelo.formas_nervura import FormaNervura

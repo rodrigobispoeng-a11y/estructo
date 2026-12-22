@@ -81,7 +81,7 @@ def test_divergencias_com_a_tabela_do_tqs():
 
 
 def test_viga_pelo_numero_do_desenho(tmp_path):
-    """Guilherme-Anna: NOMVIG.DAT com V218 antes de V201; os desenhos têm o número da viga (00040201.DWG = V201)."""
+    """OBRA-5: NOMVIG.DAT com V218 antes de V201; os desenhos têm o número da viga (00040201.DWG = V201)."""
     from estructo.tqs.armadura_vigas import mapa_de_vigas
     (tmp_path / "NOMVIG.DAT").write_bytes(b"0      VersM-co\r\n@AD0\r\nV218\r\n@ADJ\r\nV201\r\n@AOF\r\nPAR1\r\n")
     for nome in ("00040201.DWG", "00040218.DWG", "00040901.DWG"):
@@ -151,8 +151,7 @@ def test_laje_de_planta_chamada_planta():
 
 
 def test_estribo_com_o_c_do_estructo_confere_com_ressalva():
-    """D-1010 (Eng. Rodrigo, 29/11/2026): o estribo usa o C do Estructo (pontas a 135°, D-524). Oráculo à mão, V203 do
-    Guilherme-Anna: N3 ø5 CA-60, 22 estribos, C = 196 no Estructo × 198 no TQS; as duas pontas mínimas somam
+    """D-1010 (Eng. Rodrigo, 29/11/2026): o estribo usa o C do Estructo (pontas a 135°, D-524). Oráculo à mão, V203 da OBRA-5: N3 ø5 CA-60, 22 estribos, C = 196 no Estructo × 198 no TQS; as duas pontas mínimas somam
     2 × 5 × 0,5 = 5 cm ≥ 2: confere. Com C = 192 (6 cm a menos) ou C = 200 (maior que o TQS) diverge; e a mesma
     diferença numa barra que não é estribo diverge."""
     from estructo.desenho import ferros as fe
@@ -167,7 +166,7 @@ def test_estribo_com_o_c_do_estructo_confere_com_ressalva():
 
 
 def test_elementos_iguais_numa_linha_da_tabela(tmp_path):
-    """T.10e3 (blocos da Yara, prancha 003): «B5=B6=B10 (X9)» é uma linha só para 9 blocos iguais; 36 ø5 C=271 →
+    """T.10e3 (blocos da OBRA-2, prancha 003): «B5=B6=B10 (X9)» é uma linha só para 9 blocos iguais; 36 ø5 C=271 →
     36/9 = 4 por bloco, total 9756/9 = 1084. Sem «(Xn)», n = o número de nomes («B2=B4»: 6 → 3 cada). Quantidade que
     não divide (7 por 2) fica de fora."""
     lst = LST.replace(" S1\n", " B5=B6=B10   (X9)\n         60B    1        5     36              271             9756\n"
@@ -181,7 +180,7 @@ def test_elementos_iguais_numa_linha_da_tabela(tmp_path):
 
 
 def test_comprimento_variavel_confere_pelo_total():
-    """T.10e4 (Rangel, B18=B11 N2: 32 ø6.3 --VAR- 6368 por dois blocos): «--VAR-» é lido; a conferência compara o
+    """T.10e4 (OBRA-1, B18=B11 N2: 32 ø6.3 --VAR- 6368 por dois blocos): «--VAR-» é lido; a conferência compara o
     total da posição (C médio do Estructo × quantidade) com ± 1 cm por barra. Conta à mão: 16 barras × 199 cm = 3184
     cm = 6368 / 2; com C = 201 o total 3216 passa de 3184 + 16."""
     from estructo.desenho.ferros import Posicao
@@ -222,7 +221,7 @@ def test_representante_do_grupo_e_resumo_repartido(tmp_path):
 
 
 def test_resumo_com_o_nome_do_grupo_cortado(tmp_path):
-    """T.10f (Yara, 003 da FUNDAC): o resumo por elemento corta «B2=B4=…=B45=B47» (13, X13 na tabela) em 11 nomes; o
+    """T.10f (OBRA-2, 003 da FUNDAC): o resumo por elemento corta «B2=B4=…=B45=B47» (13, X13 na tabela) em 11 nomes; o
     peso 26 vale para os 13 (2 cada), e B45 e B47 entram na lista da prancha."""
     lst = (" ELEM    AÇO   POS     BIT   QUANT                  COMPRIMENTO\n"
            " B2=B4=B45   (X3)\n"
@@ -236,3 +235,17 @@ def test_resumo_com_o_nome_do_grupo_cortado(tmp_path):
     (tmp_path / "003-X_TB.LST").write_bytes(lst.encode("cp1252"))
     r = tf.resumos_da_pasta(tmp_path)
     assert r["B45"]["peso"] == 2 and r["B2"]["elementos"] == ["B2", "B4", "B45"]
+
+
+def test_viga_fora_do_nomvig_pelo_numero_do_desenho_d1692(tmp_path):
+    """D-1692 (OBRA-9 R02): V901 não está no NOMVIG.DAT, mas 00040901.DWG está na pasta VIGAS: o desenho é dela.
+    Desenho já tomado por outra viga ou número sem desenho: nenhum."""
+    from estructo.tqs.armadura_vigas import desenho_pelo_numero, mapa_de_vigas
+    (tmp_path / "NOMVIG.DAT").write_bytes(b"0      VersM-co\r\n@AD0\r\nV218\r\n@ADJ\r\nV201\r\n")
+    for nome in ("00040201.DWG", "00040218.DWG", "00040901.DWG"):
+        (tmp_path / nome).write_bytes(b"")
+    mapa = mapa_de_vigas(tmp_path)
+    assert desenho_pelo_numero(tmp_path, mapa, "V901").name == "00040901.DWG"
+    assert desenho_pelo_numero(tmp_path, mapa, "V201") is None          # já é da V201 do NOMVIG
+    assert desenho_pelo_numero(tmp_path, mapa, "V902") is None
+    assert desenho_pelo_numero(tmp_path, mapa, "PAR1") is None

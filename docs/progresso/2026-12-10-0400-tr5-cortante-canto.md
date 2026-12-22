@@ -8,5 +8,5 @@
   do contorno paralelo a ela deixa de ser travamento nesse trecho; `grelha` passa o contorno da laje.
 - L309 passa: V/VRd1 1,50 → 0,60. Conferência com os .GRE do TQS em 6 obras na D-1450.
 - Teste novo: `tests/test_trelicada_travamento_borda_tr5.py` (casos à mão).
-- Pendências: outras treliçadas com V > VRd1 nas obras (LEILA Cobertura L305 1,62; WELINGTON Superior L105 1,23;
-  REGIANE Cobertura L204 1,02) para a TR.5b, conferir contra o .GRE do TQS.
+- Pendências: outras treliçadas com V > VRd1 nas obras (OBRA-10 Cobertura L305 1,62; OBRA-13 Superior L105 1,23;
+  OBRA-12 Cobertura L204 1,02) para a TR.5b, conferir contra o .GRE do TQS.

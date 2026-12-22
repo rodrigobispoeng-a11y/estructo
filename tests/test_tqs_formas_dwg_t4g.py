@@ -163,3 +163,18 @@ def test_com_duas_formas_vale_a_da_planta(tmp_path):
     for nome in ("FOR0003.GRE", "FOR0003.ESF", "FOR0003M.GRD"):
         (tmp_path / nome).unlink()
     assert fd.arquivo_de_formas(tmp_path)[0].name == "FOR0004.DWG"
+
+
+def test_forma_renomeada_pelo_escritorio_d1471(tmp_path):
+    """D-1471 (OBRA-1, 10/12/2026): sem FOR<nnnn>, a fôrma que o escritório renomeou com o código da folha; a de
+    locação não conta, e a FOR<nnnn> continua na frente quando existe."""
+    for nome in ("010-SCO-PLA-FOR-TER-R00.DXF", "010-SCO-PLA-FOR-TER-R00.DWG", "002-SCO-PLA-FOR-LOC-ESTACAS-R00.DXF",
+                 "GRE0003.DWG", "Modelo.DWG"):
+        (tmp_path / nome).write_text("")
+    assert fd.arquivo_de_formas(tmp_path)[0].name == "010-SCO-PLA-FOR-TER-R00.DXF"
+    (tmp_path / "FOR0003.DWG").write_text("")
+    assert fd.arquivo_de_formas(tmp_path)[0].name == "FOR0003.DWG"
+    so_locacao = tmp_path / "loc"
+    so_locacao.mkdir()
+    (so_locacao / "003-SCO-PLA-FOR-LOC-PILARES-R00.DXF").write_text("")
+    assert fd.arquivo_de_formas(so_locacao)[0] is None

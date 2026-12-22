@@ -70,7 +70,7 @@ def test_p2_deslocado_diz_quanto(tmp_path):
 
 
 def test_desnivel_titulo_ficticia_e_diametro(tmp_path):
-    """Como no FOR0004.DXF do Guilherme-Anna: «-20» sob a seção da V1 é o desnível do topo (V1.dfs = 0,20 m confere,
+    """Como no FOR0004.DXF da OBRA-5: «-20» sob a seção da V1 é o desnível do topo (V1.dfs = 0,20 m confere,
     0 não); a V4 aparece na fôrma com o título «PAR4» (`titulos`); a V3 fictícia não tem nome na fôrma; «%%c20» do
     TEXT é «Ø20»."""
     _proj, ed, cob, _laje = _caso()

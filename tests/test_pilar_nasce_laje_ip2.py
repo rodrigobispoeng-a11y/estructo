@@ -1,6 +1,6 @@
 """IP.2 (D-1371): o pilar que nasce em laje ganha apoio no pórtico e leva a carga dele à grelha da laje.
 
-Obra Leila (TQS V22, 07/12/2026): os P302–P307 do ático nascem na laje da cobertura; sem apoio no pórtico o ático
+Obra OBRA-10 (TQS V22, 07/12/2026): os P302–P307 do ático nascem na laje da cobertura; sem apoio no pórtico o ático
 ficava solto (82 m no PP, γz 4,3, pilares e sapatas recusados). O PORFOR.LST do TQS avisa «Pilar 302 nasce no piso 5
 mas não aparece apoiando em viga ==>> criada restrição de apoio».
 
@@ -309,7 +309,7 @@ def test_recalque_da_laje_entra_na_base_por_k_vezes_u0():
     laje carregada sem o pilar (Soriano, *Análise de Estruturas*, cap. 5, superposição): carga nodal K·u0, agora com a
     parcela do recalque. Conferência independente pela superposição: a diferença para o caso só com os giros (critério 0)
     é K·(uz0, 0, 0), e a base do P3 desce mais no pórtico, com a laje (peso próprio da L1), como a base do pilar no
-    Modelo VI do TQS (Leila, FOR0001.RSX: P302 −29,6 mm)."""
+    Modelo VI do TQS (OBRA-10, FOR0001.RSX: P302 −29,6 mm)."""
     proj, ed, piso, _cob, p3 = _caso()
     for chave in ("inercia_lajes", "inercia_vigas"):
         proj.criterios.append(Criterio(chave, 1.0, "edifício", ed.id))

@@ -1,7 +1,7 @@
 """D-798 (recomendação adotada em 29/11/2026, fatia «Guardar desnível da viga por trecho»): o desnível do topo de cada
 trecho fica na viga, em `secoes_trecho` («dfs» do trecho), e a viga continua uma só, como no TQS.
 
-Caso real: V209 do 02-TERREO do Guilherme-Anna, reproduzida aqui só com a geometria (nenhum arquivo do TQS no
+Caso real: V209 do 02-TERREO da OBRA-5, reproduzida aqui só com a geometria (nenhum arquivo do TQS no
 repositório). LDF: nós 20 (17,768376; 1725,991179), 10 (151,280039; …), 21 (279,751901; …), 22 (615,183353; …),
 23 (1057,856924; …) cm; «V209 S1 19.0/30.0 DFS 20.00 S2 19.0/50.0 S3 19.0/50.0 S4 19.0/50.0».
 
@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import pytest
 
-from estructo.modelo import Edificio, Pavimento, Projeto
+from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
 from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
 from estructo.tqs.ldf import ler_ldf
@@ -75,7 +75,7 @@ def _caso_portico(dfs_trecho):
     """V1 20/50 de (0; 0) a (9; 0) sobre P1, P2, P3 (x = 0, 5, 9); trecho 2 (5 → 9) com 20/30 e o DFS dado."""
     ed = Edificio("D798", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                      Pavimento("Térreo", 3.0, 3.0, "Tipo")])
-    proj = Projeto(edificios=[ed])
+    proj = Projeto(edificios=[ed], criterios=[Criterio("portico_viga_no_plano_do_piso", 0.0, "edifício", ed.id)])  # D-1662: centroide
     fund, ter = ed.pavimentos
     for i, x in enumerate((0.0, 5.0, 9.0), start=1):
         _pilar(ed, f"P{i}", x, 0.0, fund, fund)
@@ -99,7 +99,9 @@ def _z_das_barras(proj, ed, v):
 
 
 def test_portico_barra_no_centroide_abaixo_do_topo_do_trecho():
+    """Com o critério `portico_vigas_com_dfs` = 1 (desde a D-1555 o padrão é a barra na planta, como o TQS)."""
     proj, ed, _t, v = _caso_portico(0.20)
+    proj.criterios.append(Criterio("portico_vigas_com_dfs", 1.0, "edifício", ed.id))
     z = _z_das_barras(proj, ed, v)
     assert z[(0.0, 5.0)] == {round(3.0 - 0.25, 6)}
     assert z[(5.0, 9.0)] == {round(3.0 - 0.20 - 0.15, 6)}

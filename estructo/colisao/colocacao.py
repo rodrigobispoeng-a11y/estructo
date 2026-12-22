@@ -1602,11 +1602,27 @@ def barras_estaca(dados: dict) -> tuple[list, list, set]:
         barras.append(b)
         return b
     longs = []
+    # CA3D.7 (D-784): a barra é cortada em esquadro; no cone ela inclina α e o disco da ponta desce r·sen α abaixo do
+    # eixo. Com a armadura parando no cobrimento da ponta (cortina, D-780: L − comp = c), a borda mais baixa do disco
+    # (raio envolvente, D-150: as nervuras chegam ao corte) entrava r·sen α no cobrimento. A ponta recua ao longo da
+    # barra o que falta para a borda ficar a c do fundo (sobe no máximo r·sen α); armadura que para mais acima não se
+    # move, e a que chega à ponta (detalhe curto do FundaCalc) segue acusada como está. O 2D não muda (décimos de mm).
+    recuo, ln = 0.0, 1.0
+    if cone > 0:
+        ln = math.hypot(r_bar - r_ponta, cone)
+        sen, cos = abs(r_bar - r_ponta) / ln, cone / ln
+        folga = d["L"] * cm - comp                     # do fim da armadura ao fundo da estaca
+        c_ponta = d["cobrimento"] * cm
+        if folga >= c_ponta - 1e-9:
+            sobe = c_ponta + b3.diametro_envolvente(phi_l) / 2000.0 * sen - folga
+            recuo = max(0.0, sobe) / cos
     for a in angs:
         c, sn = math.cos(a), math.sin(a)
         pts = [(r_bar * c, r_bar * sn, arr), (r_bar * c, r_bar * sn, -(comp - cone))]
         if cone > 0:
-            pts.append((r_ponta * c, r_ponta * sn, -comp))
+            f = 1.0 - recuo / ln
+            r_tip = r_bar - (r_bar - r_ponta) * f
+            pts.append((r_tip * c, r_tip * sn, -(comp - cone) - cone * f))
         longs.append(nova(2, pts, phi_l, uso="longitudinal", papel="longitudinal"))
 
     def anel(marca, r, z, phi):
@@ -2715,6 +2731,11 @@ def barras_cortina(d: dict, dados_estaca: dict | None, nome: str, janela: tuple 
     hosp, contatos, pecas = [], set(), []
     if dados_estaca is not None:
         be, he, ce = barras_estaca(dados_estaca)
+        # D-783: a barra da estaca vale com o cobrimento da estaca também onde a viga de coroamento ou a longarina
+        # (que entra 10 cm na estaca, D-780) envolvem o fuste: lá o concreto de fora é o da estaca mais o da outra peça
+        c_estaca = min((h.cobrimento for h in he if h.id == "estaca"), default=None)
+        if c_estaca is not None:
+            be = [replace(x, cobrimento_aceito=c_estaca) for x in be]
         # o bloco fictício do arranque é a viga de coroamento; o fuste num polígono de LADOS_FUSTE_CORTINA lados
         # circunscrito ao círculo: o cobrimento mínimo (no ponto de tangência) é o mesmo do de muitos lados e a
         # verificação de 11 estacas fica em segundos (com 120 lados, minutos por estaca)
@@ -2740,18 +2761,15 @@ def barras_cortina(d: dict, dados_estaca: dict | None, nome: str, janela: tuple 
             hosp += hk
             contatos |= ck
     res, arm = cd.viga_de_coroamento(d, nome)
+    inteiras = []                                          # (chave, barras, concreto, contatos) da peça inteira
     for chave, prefixo, (res_, arm_), dx, dy, dz in (
             [("viga", "VC:", (res, arm), 0.0, -b / 2.0, 0.0)]
             + [("longarina", f"L{a['linha']}:", cd.longarina(d, a, nome), x_eixo0 - D / 2.0,
                 cd.face_interna_longarina(D / 2.0) - a["b"],
                 d["topo"] - a["z"] - d["arrasamento"] - a["h"] / 2.0) for a in d.get("longarinas") or ()]):
         bv, hvv, cv = viga_3d.barras(viga_3d.modelo(res_, arm_))
-        bv, hvv, cv = _mover(bv, hvv, cv, dx, dy, dz, prefixo)
-        if janela is not None:
-            bv, hvv, cv = _recortar_peca(bv, hvv, cv, janela)
-        partes[chave] += bv
-        hosp += hvv
-        contatos |= cv
+        inteiras.append((chave, *_mover(bv, hvv, cv, dx, dy, dz, prefixo)))
+    obstaculos = []                                        # o que a viga e as longarinas contornam (D-783)
     for tir in d.get("tirantes") or ():
         al = math.radians(tir["alpha"])
         lg = tir.get("longarina")
@@ -2763,8 +2781,6 @@ def barras_cortina(d: dict, dados_estaca: dict | None, nome: str, janela: tuple 
         L = d["comprimento_trecho"]
         posicoes = tir.get("posicoes") or [(j + 0.5) * L / tir["n"] for j in range(int(tir["n"]))]
         for j, xp in enumerate(posicoes, start=1):
-            if janela is not None and not _na_janela(x_eixo0 + xp, janela):
-                continue
             nome_t = f"T{tir['linha']}.{j}"
             h0 = (x_eixo0 + xp, y_face, z_t)
             geo = _cabeca_tirante_3d(h0, al, cab, espessura)
@@ -2772,12 +2788,35 @@ def barras_cortina(d: dict, dados_estaca: dict | None, nome: str, janela: tuple 
             bt = b3.Barra3D(nome_t, (ponto(geo["s_barra"]), ponto(tir["L_l"] + tir["L_b"])),
                             bitola=cab.d_nominal * 1000.0, aco=cab.nome, uso=oc.TIRANTE, papel=oc.TIRANTE,
                             elemento="tirante")
+            # D-783: as barras da estrutura contornam o tubo de proteção (e a barra além dele)
+            obstaculos += [bt, b3.Barra3D(f"tubo{nome_t}", (ponto(geo["s_barra"]), ponto(geo["s_tras"])),
+                                          bitola=cab.tubo_d * 1000.0, papel=oc.TIRANTE, uso=oc.TIRANTE)]
+            if janela is not None and not _na_janela(x_eixo0 + xp, janela):
+                continue
             partes.setdefault("tirante", []).append(bt)
             bulbo = b3.Barra3D(f"bulbo{nome_t}", (ponto(tir["L_l"]), ponto(tir["L_l"] + tir["L_b"])),
                                bitola=float(tir["D_b"]) * 1000.0)
             pecas.append(_solido(f"{nome_t}:bulbo", nome_t, "bulbo", tubo(bulbo), COR_BULBO, OPACIDADE_BULBO))
             for chave, malha, cor, opac in geo["pecas"]:
                 pecas.append(_solido(f"{nome_t}:{chave}", nome_t, chave, malha, cor, opac))
+    if dados_estaca is not None:
+        # as gaiolas das estacas (todas, não só as da janela: o ajuste não muda com a caixa deslizante) só onde
+        # cruzam a viga ou as longarinas
+        zs = [p[2] for _c, bv, _h, _cv in inteiras for x in bv for p in x.pontos]
+        z0, z1 = (min(zs) - 0.1, max(zs) + 0.1) if zs else (0.0, 0.0)
+        base = [x for x in be if max(p[2] for p in x.pontos) >= z0 and min(p[2] for p in x.pontos) <= z1]
+        for k in range(n):
+            if armadas < n and k % 2:
+                continue
+            obstaculos += _mover(base, [], set(), x_eixo0 + k * s, 0.0, 0.0, f"E{k + 1}:")[0]
+    from estructo.colisao import montagem_cortina as mc
+    for chave, bv, hvv, cv in inteiras:
+        bv, _ajustes = mc.montar(bv, obstaculos)
+        if janela is not None:
+            bv, hvv, cv = _recortar_peca(bv, hvv, cv, janela)
+        partes[chave] += bv
+        hosp += hvv
+        contatos |= cv
     return partes, hosp, contatos, pecas
 
 
@@ -2914,7 +2953,7 @@ def _cabeca_tirante_3d(h0, al: float, cab, espessura: float) -> dict:
     from estructo.colisao.cena import tubo
     tb = b3.Barra3D("tubo", (P(-e), P(s_tras)), bitola=cab.tubo_d * 1000.0)
     pecas.append(("tubo", tubo(tb, lados=LADOS_CILINDRO), COR_TUBO, OPACIDADE_TUBO))
-    return {"ponto": P, "s_barra": s_barra, "pecas": pecas}
+    return {"ponto": P, "s_barra": s_barra, "s_tras": s_tras, "pecas": pecas}
 
 
 COR_BULBO = (0.62, 0.60, 0.55)          # calda de cimento, cinza do concreto um pouco mais escuro

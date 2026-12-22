@@ -1,5 +1,5 @@
-"""TR.2b (09/12/2026, D-1397/D-1398): treliçada com lado inclinado (chanfro), como LEILA L101/L205/L305. O TQS dá a
-cada vigota o comprimento do contorno na linha dela (LEILA 03-SUPERIOR, TREFER.LST: VT205B/C/D de 229/278/327 cm, 49 cm
+"""TR.2b (09/12/2026, D-1397/D-1398): treliçada com lado inclinado (chanfro), como OBRA-10 L101/L205/L305. O TQS dá a
+cada vigota o comprimento do contorno na linha dela (OBRA-10 03-SUPERIOR, TREFER.LST: VT205B/C/D de 229/278/327 cm, 49 cm
 a mais por intereixo de 49 cm no chanfro de 45°).
 
 Oráculos à mão no próprio teste: os degraus do contorno (um por vigota, até o meio do intereixo), a largura da viga
@@ -16,7 +16,7 @@ from estructo.lajes import recorte as rc
 from estructo.lajes import trelicada as tl
 from estructo.modelo import elementos as el
 
-# LEILA 03-SUPERIOR L205 (contorno do TQS importado): chanfros de 45° nos dois cantos de baixo
+# OBRA-10 03-SUPERIOR L205 (contorno do TQS importado): chanfros de 45° nos dois cantos de baixo
 L205 = [(15.2274, 22.0743), (18.0793, 22.0743), (19.5343, 20.6193), (36.8367, 20.6193), (37.9662, 21.7478),
         (37.9662, 23.9593), (15.2274, 23.9593)]
 
@@ -50,7 +50,7 @@ def test_degraus_do_l205_com_as_vigotas_do_tqs():
 
 
 def test_apoio_da_vigota_d1398():
-    # D-1398: LEILA, desenho 027 do TQS: 10 cm nas vigas de 14 e 19 cm retas; 15 cm na V208 de 30 cm e na V212 de
+    # D-1398: OBRA-10, desenho 027 do TQS: 10 cm nas vigas de 14 e 19 cm retas; 15 cm na V208 de 30 cm e na V212 de
     # 19 cm a 45° (a vigota a cruza em 19·√2 = 26,9 cm: metade 13,4 → 15)
     assert tl.apoio_na_viga(0.14, 0.10) == 10 and tl.apoio_na_viga(0.19, 0.10) == 10
     assert tl.apoio_na_viga(0.30, 0.10) == 15
@@ -116,7 +116,7 @@ def test_chanfro_sem_viga_recusa_com_o_lugar():
 
 
 def test_chanfro_dentro_do_pilar_apoia_no_pilar():
-    # LEILA L101: o canto da laje cortado de (17,267; 32,471) a (17,867; 32,351) fica dentro do P13 (17,172..17,962 ×
+    # OBRA-10 L101: o canto da laje cortado de (17,267; 32,471) a (17,867; 32,351) fica dentro do P13 (17,172..17,962 ×
     # 32,351..32,541); a vigota apoia no pilar até a face dele do lado da laje (y = 32,541): VT101A do TQS 171 = 151 + 20
     pilar = ("p13", "P13", [(17.172, 32.351), (17.962, 32.351), (17.962, 32.541), (17.172, 32.541)])
     ch = rc.chanfros_com_pilares([((17.267, 32.471), (17.867, 32.351))], [pilar])

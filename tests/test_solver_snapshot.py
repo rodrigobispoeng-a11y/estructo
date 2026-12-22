@@ -172,7 +172,7 @@ def test_grelha_com_laje_equilibrio():
 def test_capacidades_bloqueiam_molas_g7():
     """Mola sem fórmula: sem resultado. Exemplo: eixo da viga fora do pilar em L (D-375; a L com a viga cortando tem
     as cordas). Antes o exemplo era o eixo fora do pilar circular, que desde a TR.3 (D-1433) não apoia a viga, como o
-    TQS (GREFOR.LST do FERNANDO)."""
+    TQS (GREFOR.LST da OBRA-9)."""
     from test_mola_pilar_poligonal_d375 import _com_l
     proj, ed, cob, _laje = _com_l(_caso(plastifica=False, vigas=()))
     cob.lajes.clear()

@@ -180,3 +180,34 @@ def poligono_do_plano_na_caixa(ponto, normal, caixa) -> list[tuple[float, float,
     c = sum(unicos) / len(unicos)
     unicos.sort(key=lambda q: math.atan2(float((q - c) @ v), float((q - c) @ u)))
     return [tuple(float(x) for x in q) for q in unicos]
+
+
+def alinhar_ao_eixo(normal, graus: float = 10.0) -> tuple[float, float, float]:
+    """A normal unitária da face, levada ao eixo X, Y ou Z mais perto quando o ângulo até ele não passa de `graus`
+    (pedido do Eng. Rodrigo de 22/12/2026: plano de corte em qualquer direção, de preferência paralelo a X, Y ou Z)."""
+    n = np.asarray(normal, dtype=np.float64)
+    comprimento = float(np.linalg.norm(n))
+    if comprimento <= 0.0:
+        raise ValueError("normal nula")
+    n = n / comprimento
+    k = int(np.argmax(np.abs(n)))
+    if abs(n[k]) < np.cos(np.radians(graus)) - 1e-12:
+        return tuple(float(c) for c in n)
+    eixo = [0.0, 0.0, 0.0]
+    eixo[k] = -1.0 if n[k] < 0 else 1.0
+    return tuple(eixo)
+
+
+def distancia_ao_longo(ponto, normal, origem, direcao) -> float | None:
+    """A que distância de `ponto`, ao longo da normal unitária, passa o raio de visão (os pontos mais próximos de duas
+    retas; O'Rourke, Computational Geometry in C, 2ª ed., cap. 7). None com o raio a menos de ~10° da normal: visto de
+    frente, o plano não tem direção de arrasto na tela."""
+    n = np.asarray(normal, dtype=np.float64)
+    d = np.asarray(direcao, dtype=np.float64)
+    d = d / np.linalg.norm(d)
+    b = float(n @ d)
+    den = 1.0 - b * b
+    if den < 0.03:
+        return None
+    w = np.asarray(ponto, dtype=np.float64) - np.asarray(origem, dtype=np.float64)
+    return float((b * (w @ d) - w @ n) / den)

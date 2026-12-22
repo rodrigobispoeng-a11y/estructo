@@ -16,6 +16,11 @@ from pathlib import Path
 BLOCO = "_CORTEA"
 CM = 0.01
 RAIO_LETRA = 1.5          # m: a letra do corte fica junto da seta
+# D-1477 (10/12/2026, OBRA-2 × entrega): a ponta da linha de corte fica no máximo a esta distância (m) além do retângulo
+# dos centros dos pilares. A prancha do TQS da OBRA-2 levava a seta do corte C a 10 m do prédio, a planta em 1:50 não
+# cabia nem na A0 e caía para 1:100 na A1; na entrega o escritório encurtou a linha (as outras ficam a até ~6 m do
+# prédio na entrega e a até 2,66 m nas da OBRA-1, que não mudam; 2,7 m põe a planta da OBRA-2 em 1:50 na A0)
+ALEM_DO_PREDIO = 2.7
 
 
 def cortes_do_dxf(caminho) -> list:
@@ -61,10 +66,12 @@ def cortes_do_dxf(caminho) -> list:
 
 
 def importar_cortes(edificio, pastas: dict) -> list[str]:
-    """Na importação pela pasta do TQS: sem corte do edifício, os das pranchas de fôrmas (a primeira planta que os
-    tiver, de baixo para cima). Devolve os avisos."""
+    """Na importação pela pasta do TQS: sem corte do edifício, os das pranchas de fôrmas: os da prancha que marca mais
+    cortes (empate: a mais baixa). D-1476 (10/12/2026, obra real): a locação da fundação marcava só A, C e D, e as
+    fôrmas dos pavimentos A a E; a primeira planta de baixo para cima deixava B e E de fora. Devolve os avisos."""
     if any(getattr(c, "tipo", "") == "edificio" for c in edificio.cortes):
         return []
+    melhor, origem = [], None
     for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
         pasta = pastas.get(pav.id)
         if pasta is None or not Path(pasta).is_dir():
@@ -73,7 +80,36 @@ def importar_cortes(edificio, pastas: dict) -> list[str]:
             if arq.suffix.upper() != ".DXF" or "FOR" not in arq.stem.upper():
                 continue
             cortes = cortes_do_dxf(arq)
-            if cortes:
-                edificio.cortes = list(edificio.cortes) + cortes
-                return [f"cortes do edifício {', '.join(c.titulo for c in cortes)} lidos de {arq.name}"]
-    return []
+            if len(cortes) > len(melhor):
+                melhor, origem = cortes, arq
+    if not melhor:
+        return []
+    pilares = [(p.x, p.y) for p in getattr(edificio, "pilares", [])]
+    if pilares:
+        caixa = (min(x for x, _ in pilares) - ALEM_DO_PREDIO, min(y for _, y in pilares) - ALEM_DO_PREDIO,
+                 max(x for x, _ in pilares) + ALEM_DO_PREDIO, max(y for _, y in pilares) + ALEM_DO_PREDIO)
+        for c in melhor:
+            c.a, c.b = encurtar(c.a, c.b, caixa)
+    edificio.cortes = list(edificio.cortes) + melhor
+    return [f"cortes do edifício {', '.join(c.titulo for c in melhor)} lidos de {origem.name}"]
+
+
+def encurtar(a, b, caixa) -> tuple:
+    """(a, b) do segmento recortado pelo retângulo `caixa` (x0, y0, x1, y1), Liang–Barsky; só encurta. O segmento que
+    não cruza o retângulo fica como está."""
+    (ax, ay), (bx, by) = a, b
+    dx, dy = bx - ax, by - ay
+    t0, t1 = 0.0, 1.0
+    for p, q in ((-dx, ax - caixa[0]), (dx, caixa[2] - ax), (-dy, ay - caixa[1]), (dy, caixa[3] - ay)):
+        if abs(p) < 1e-12:
+            if q < 0:
+                return a, b
+            continue
+        t = q / p
+        if p < 0:
+            t0 = max(t0, t)
+        else:
+            t1 = min(t1, t)
+    if t0 >= t1:
+        return a, b
+    return ((round(ax + t0 * dx, 4), round(ay + t0 * dy, 4)), (round(ax + t1 * dx, 4), round(ay + t1 * dy, 4)))

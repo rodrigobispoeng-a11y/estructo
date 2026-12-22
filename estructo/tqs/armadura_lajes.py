@@ -270,6 +270,7 @@ def ajustar_partes_movidas(dados: dict, lajes, meias=()) -> list[str]:
             desl = deslocamentos_das_lajes(tits, lajes, vertices.get(arquivo, ()), meias)
             if not desl:
                 continue
+            d.setdefault("deslocamentos", {})[arquivo] = desl      # também para as vigotas do mesmo desenho
             caixas = {n.upper(): _caixa([(q[0] * 100.0, q[1] * 100.0) for q in c]) for n, c in lajes}
             no_desenho = {n: (cx[0] - desl.get(n, (0.0, 0.0))[0], cx[1] - desl.get(n, (0.0, 0.0))[1],
                               cx[2] - desl.get(n, (0.0, 0.0))[0], cx[3] - desl.get(n, (0.0, 0.0))[1])

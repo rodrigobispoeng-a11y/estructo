@@ -150,7 +150,7 @@ class PlantaFaixas(QWidget):
         x0, y0, x1, y1 = r.retangulo
         ret = QRectF(self._p(x0, y1), self._p(x1, y0)).normalized()
         cor = cor_da_faixa(r)
-        pt.setPen(QPen(cor, 1.6 if r.zona != "demais" else 1.0))
+        pt.setPen(QPen(cor, 1.0 if r.separada else 1.6))
         pt.drawRect(ret)
         pt.setPen(QPen(cor, 0.8))
         if not r.negativo:          # largura da faixa, transversal às barras, a um terço do comprimento
@@ -267,7 +267,7 @@ class DialogoPropriedadesFaixa(QDialog):
         esq = r.lajes[0] if r.lajes else ""
         dir_ = r.lajes[1] if len(r.lajes) > 1 else esq
         tipo = {"máximo": "positivo, zona do máximo", "demais": "positivo, demais faixas",
-                "negativo": "negativo", "editada": "positivo, faixa editada"}.get(r.zona, r.zona)
+                "negativo": "negativo", fx.NEGATIVO_LADO: "negativo, faixa lateral do apoio", "editada": "positivo, faixa editada"}.get(r.zona, r.zona)
         pk = r.pico
         elemento = grupo("Elemento", [("Laje à esquerda / abaixo", esq), ("Laje à direita / acima", dir_),
                                       ("Agrupa faixas da grelha", str(len(r.alinhamentos))),
@@ -280,7 +280,7 @@ class DialogoPropriedadesFaixa(QDialog):
         esforcos = grupo("Esforços (ELU)", [
             ("Momento fletor Md", f"{_n(sinal * _m(r.md), 3)} {um}/m"),
             ("Md / 1,4 (como o TQS mostra)", f"{_n(sinal * _m(r.md) / 1.4, 3)} {um}/m"),
-            ("Momento ponderado", "sim (M̄ das faixas)" if r.zona == "demais" else "não (pico)"),
+            ("Momento ponderado", "sim (M̄ das faixas)" if r.separada or (pk and r.md < pk.m - 1e-6) else "não (pico)"),
             ("Pico da grelha", f"{_n(sinal * _m(pk.m), 3)} {um}/m" if pk else "—"),
             ("Barra / ponto", f"{pk.barra_id} ({_n(pk.ponto[0])}; {_n(pk.ponto[1])}) m" if pk else "—"),
             ("Combinação", r.combinacao or "—")])

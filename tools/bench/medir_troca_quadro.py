@@ -1,5 +1,5 @@
 """VE (22/12/2026): troca de combinação e 1º quadro no visualizador de esforços, na máquina do usuário (placa real).
-Para cada pavimento: CPU da troca (`setCurrentIndex`), relógio do 1º quadro depois dela (o VTK remonta os buffers dos
+Para cada pavimento: relógio da troca (`setCurrentIndex`; o `process_time` do Windows anda em degraus de 15,6 ms), relógio do 1º quadro depois dela (o VTK remonta os buffers dos
 diagramas) e do 2º quadro (a mesma cena, sem remontar): 1º − 2º ≈ o custo da remontagem. P50, mín. e máx. de N trocas
 (padrão 30). O modelo é resolvido na hora (vários minutos na obra grande) ou lido de LER=<arq.pk>; GUARDAR=<arq.pk>
 grava os resolvidos para as rodadas seguintes. Rodar com o venv do app, na raiz de um worktree:
@@ -69,10 +69,9 @@ for pav in PAVS:
     idx = [(1 + k * 5) % n for k in range(N + 3)]
     troca, q1, q2 = [], [], []
     for r, i in enumerate(idx):
-        t0 = time.process_time()
+        t0 = time.perf_counter()
         j.combinacao.setCurrentIndex(i)
-        t1 = time.process_time()
-        w1 = time.perf_counter()
+        t1 = w1 = time.perf_counter()
         j.vista.desenhar_agora()
         w2 = time.perf_counter()
         j.vista.desenhar_agora()
@@ -82,7 +81,7 @@ for pav in PAVS:
             troca.append((t1 - t0) * 1000)
             q1.append((w2 - w1) * 1000)
             q2.append((w3 - w2) * 1000)
-    print(f"{pav}: troca CPU {p50(troca)} | 1º quadro {p50(q1)} | 2º quadro {p50(q2)} ms", flush=True)
+    print(f"{pav}: troca {p50(troca)} | 1º quadro {p50(q1)} | 2º quadro {p50(q2)} ms", flush=True)
     j.close()
     app.processEvents()
 if os.environ.get("GUARDAR"):

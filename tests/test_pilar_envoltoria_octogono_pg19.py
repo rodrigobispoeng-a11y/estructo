@@ -71,3 +71,17 @@ def test_opcoes_antigas_continuam():
     assert fora.kw_lance()["envoltoria_circunscrita"] is True and fora.kw_lance()["n_pontos_envoltoria"] == 8
     elipse = opcoes_dos_criterios([Criterio("pilares_envoltoria_minima_pontos", "Elipse com 24 pontos")])
     assert "n_pontos_envoltoria" not in elipse.kw_lance()
+
+
+def test_oito_e_vinte_e_quatro_pontos_dao_o_mesmo_arranjo_d2448():
+    # 20 × 50, Nd = 1200 kN, governado pela envoltória mínima: 8 e 24 pontos sobre a elipse pedem o mesmo arranjo
+    # (8 φ 10); o octógono por fora, com 8,2 % a mais de momento, 12 φ 10
+    from estructo.pilares.calculadora import DadosPilar, calcular
+    from estructo.pilares.opcoes import OpcoesPilar
+
+    def barras(o):
+        r = calcular(DadosPilar(b=0.20, h=0.50, comprimento=3.0, le_x=3.0, le_y=3.0, fck=30.0, cobrimento=0.03, n=1200.0,
+                                mx_topo=20.0, my_topo=10.0, vx=20.0, vy=30.0, opcoes=o))
+        return [b.bitola_mm for b in r.escolha.secao.barras]
+    assert barras(OpcoesPilar()) == barras(OpcoesPilar(envoltoria_octogono=False)) == [10.0] * 8
+    assert barras(OpcoesPilar(envoltoria_circunscrita=True)) == [10.0] * 12

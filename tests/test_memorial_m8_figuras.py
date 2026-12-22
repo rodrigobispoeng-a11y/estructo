@@ -13,13 +13,15 @@ import pytest
 from estructo import memoria as me
 from estructo.pilares.calculadora import DadosPilar, calcular
 from estructo.pilares.memoria_pilar import memoria_do_pilar
+from estructo.pilares.opcoes import OpcoesPilar
 from estructo.pilares.processamento import LanceProcessado, PilarProcessado
 
 
 @pytest.fixture(scope="module")
 def memoria():
+    # D-2448: o arranjo da conferência à mão (12 φ 10) é o da envoltória mínima pelo octógono circunscrito
     d = DadosPilar(b=0.20, h=0.50, comprimento=3.0, le_x=3.0, le_y=3.0, fck=30.0, cobrimento=0.03, n=1200.0,
-                   mx_topo=20.0, my_topo=10.0, vx=20.0, vy=30.0)
+                   mx_topo=20.0, my_topo=10.0, vx=20.0, vy=30.0, opcoes=OpcoesPilar(envoltoria_circunscrita=True))
     la = LanceProcessado("T", "Térreo", 0.0, 3.0, 0.20, 0.50, [], calcular(d))
     return memoria_do_pilar(PilarProcessado("p1", "P1", [la]), fck=30.0, cobrimento=0.03)
 

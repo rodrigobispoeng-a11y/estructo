@@ -122,7 +122,8 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         else:                                     # D-1072: o PP pelo volume de cada barra, os demais casos uniformes
             cargas += _distribuir(geo, laje, ocorrencia, partes, {k: v for k, v in tot_laje.items() if k[1] != "PP"},
                                   r.nome, diag)
-            cargas += _distribuir(geo, laje, ocorrencia, pp, {(laje.id, "PP"): totais[(laje.id, "PP")]}, r.nome, diag)
+            cargas += _distribuir(geo, laje, ocorrencia, pp, {(laje.id, "PP"): tot_laje[(laje.id, "PP")]}, r.nome,
+                                  diag)                                                     # D-2455: área da grelha
         cargas += _distribuir_lineares(geo, laje, ocorrencia, barras, vigas_da_grelha, r, s, diag,
                                        mais_proxima=_parede_na_mais_proxima(projeto, edificio, laje, r))
         cargas += _pp_dos_capiteis_macica(projeto, edificio, pavimento_id, geo, laje, r, barras, ocorrencia)
@@ -156,12 +157,12 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
 
 def _com_area_sem_pilares(projeto, edificio, s, laje_id: str, totais: dict) -> dict:
     """VI.11z28 (D-2357): com o critério `grelha_carga_laje_area_sem_pilares` (padrão sim, como o TQS), as cargas
-    distribuídas por área da laje (os casos que não são o peso próprio) vão à grelha com a área entre as faces das vigas,
-    sem descontar os pilares: o TQS V26 espalha a carga na «Área onde foi distribuída carga» do <planta>.LST (obra-padrão,
-    Transição, L1: 23,04 m² = 4,80², contra o AREA 23,026 do LDF, que desconta os cantos dos pilares, D-378) e grava no
-    FOR*M.GRE 0,2 tf/m² (permanente) · 0,35/2 · 23,04/22,715 = 0,03550 tf/m → «−.036» (com 23,026, 0,03548 → «−.035»). O somatório da
-    planta segue com a área do LDF (a carga lançada); só a grelha leva a mais. Peso próprio, regiões, cargas lineares e
-    pontuais ficam como estão."""
+    distribuídas por área da laje (com o peso próprio desde a D-2455) vão à grelha com a área entre as faces das vigas,
+    sem descontar os pilares: o TQS V26 espalha a carga na «Área onde foi distribuída carga» do <planta>.LST
+    (obra-padrão, Transição, L1: 23,04 m² = 4,80², contra o AREA 23,026 do LDF, que desconta os cantos dos pilares,
+    D-378) e grava no FOR*M.GRE 0,2 tf/m² (permanente) · 0,35/2 · 23,04/22,715 = 0,03550 tf/m → «−.036» (com 23,026,
+    0,03548 → «−.035»). O somatório da planta segue com a área do LDF (a carga lançada); só a grelha leva a mais.
+    Regiões, cargas lineares e pontuais ficam como estão."""
     areas = getattr(s, "areas_grelha", {}).get(laje_id)
     if areas is None or areas[0] <= 0.0 or abs(areas[1] - areas[0]) <= 1e-12:
         return totais
@@ -170,7 +171,10 @@ def _com_area_sem_pilares(projeto, edificio, s, laje_id: str, totais: dict) -> d
                             edificio=edificio.id).valor:
         return totais
     f = areas[1] / areas[0]
-    return {k: (v * f if k[0] == laje_id and k[1] != "PP" else v) for k, v in totais.items()}
+    # VI.11d3c5 (D-2455): o PP da laje também (EST-OP-CARGAS-16B, TQS V25, Tipo 1: o FOR0005M.GRE leva 806,54 kN de PP
+    # nas barras das 8 lajes de 12 cm = γ·h·273,78 m² com as 3 casas; com a área de carga, 272,75 m², 802,43). A
+    # nervurada e a treliçada tiram o PP daqui e o refazem pela seção (D-2355, D-2331), com a mesma área (D-2358)
+    return {k: (v * f if k[0] == laje_id else v) for k, v in totais.items()}
 
 
 def _tres_casas_tqs(projeto, edificio) -> bool:

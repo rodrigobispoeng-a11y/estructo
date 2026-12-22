@@ -475,7 +475,11 @@ def entrada_do_modelo(projeto, edificio, extra=None) -> MarcaDoModelo:
     except (AttributeError, OSError, ValueError, RuntimeError):   # sem versão conhecida, nenhuma marca vale
         import uuid
         versao = uuid.uuid4().hex
-    base = repr([versao, _texto(sem), _texto(leve), repr(extra)])
+    # GD.22: o texto dos elementos é o mesmo entre as plantas de um «Gerar detalhamento» (só entram desenhos e cotas)
+    from estructo.desenho.folha import da_estrutura
+    textos = da_estrutura("marca", edificio, lambda: (_texto(sem), _texto(leve)), id(projeto),
+                          repr(getattr(leve, "cortes", None)))
+    base = repr([versao, *textos, repr(extra)])
     partes = {pav.id: _texto(desenhos[pav.id]) + _texto([c for c in cotagens if c.pavimento_id == pav.id])
               for pav in pavimentos}
     resto = _texto([c for c in cotagens if c.pavimento_id not in partes])

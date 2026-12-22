@@ -114,6 +114,11 @@ def _fundo_sem_cubetas(p, laje) -> float:
 
 
 def _recortados(edificio) -> list:
+    from estructo.desenho.folha import da_estrutura
+    return da_estrutura("recortados", edificio, lambda: _recortar(edificio))
+
+
+def _recortar(edificio) -> list:
     from estructo.geometria.encontros import recortar_encontros
     from estructo.geometria.solidos import solidos_do_edificio
     todos = [p for lista in solidos_do_edificio(edificio).values() for p in lista]

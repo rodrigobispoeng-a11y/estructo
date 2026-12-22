@@ -54,8 +54,8 @@ FUROS_LISA = (_retangulo(7.0, 7.0, 8.0, 8.5),                       # shaft 1,00
               _retangulo(2.3, 2.3, 2.7, 2.7))                       # furo 0,40 × 0,40 no painel do canto
 FURO_COBERTURA = ((5.0, 0.0), _retangulo(7.2, 2.2, 7.8, 2.8))       # L2 (x 5–10, y 0–5)
 ESPESSURA_COBERTURA = 0.10
-# VI.11e3e: nervuras numa direção só, de faces verticais (12 cm a cada 60), peça de 60 cm; capa 5 e altura 25, as da fôrma
-# genérica que a ponte carrega no TQS (o FABNER.DAT de fábrica não tem fôrma unidirecional)
+# VI.11e3e: nervuras numa direção só, de faces verticais (12 cm a cada 60), peça de 60 cm; capa 5 e altura 25, as da
+# Atex 800U, a unidirecional do FABNER.DAT de fábrica que a ponte carrega no TQS
 NOME_UNI = "OP Lajes UNI"                     # no TQS: EST-OP-LAJES-UNI
 DESTINO_UNI = DESTINO.with_name("Obra-padrao-lajes-uni-TQS" + arquivo.EXTENSAO)
 FORMA_UNI = FormaNervura("EPS 48 x 60 H 25", "EPS", "unidirecional", 0.25, 0.60, 0.48, 0.48, comprimento=0.60)

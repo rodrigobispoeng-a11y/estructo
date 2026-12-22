@@ -1257,8 +1257,9 @@ class JanelaVista3D(QWidget):
         barra.addSeparator()
         add(_botao(barra, "medir", "medir", "Medir: distância, ponto único, ângulo e inclinação (Esc conclui)",
                    v.medir.menu())).clicked.connect(lambda: v.modos_medicao["Distância"].setChecked(True))
-        add(_botao(barra, "corte", "plano_corte", "Planos de corte e caixa de corte", v.corte.menu())).clicked.connect(
-            lambda: v.planos["Z"].setChecked(True))
+        add(_botao(barra, "corte", "plano_corte", "Plano de corte: clique numa face e arraste (na lista: "
+                   "planos X, Y e Z, livre e caixa de corte)", v.corte.menu())).clicked.connect(
+            lambda: v.acao_corte_face.setChecked(not v.corte_pela_face))
         add(_botao(barra, "marcacao", "marcacao", "Marcação: nuvem de revisão, seta, linha, texto com chamada e "
                    "desenho; a captura vira anotação na aba BIM / Compatibilização")).clicked.connect(
             lambda: self.marcar(True))
@@ -1415,6 +1416,10 @@ class JanelaVista3D(QWidget):
         v.cena.definir_cor(list(v.cena.cores), None)
         for acao in v.planos.values():
             acao.setChecked(False)
+        if v.corte_pela_face:
+            v.definir_corte_pela_face(False)
+        if v.planos_da_vista:
+            v.definir_planos([])
         v.caixa_corte.setChecked(False)
         v.mostrar_tudo()
         self.vista_padrao(None)
@@ -1862,6 +1867,7 @@ class JanelaVista3D(QWidget):
             self.camada_ifc = CamadaIFC(self.vista.renderer)
             self.camada_ifc.fator = self.vista.cena.opacidade_modelos
             self.vista.escolha_ifc = self.camada_ifc.escolher
+            self.vista.face_ifc = self.camada_ifc.face
             self.vista.aplicar_escolha_ifc = self.selecionar_ifc
         itens, self.erros_ifc = [], {}
         geo = getattr(self, "georreferencia", None)

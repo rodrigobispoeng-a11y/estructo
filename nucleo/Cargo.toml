@@ -11,8 +11,12 @@ name = "estructo_nucleo"
 crate-type = ["cdylib"]
 
 [dependencies]
-# PyO3: MIT OR Apache-2.0. Única dependência (ADR-0017: nada GPL/AGPL)
+# PyO3: MIT OR Apache-2.0. Única dependência de execução (ADR-0017: nada GPL/AGPL)
 pyo3 = { version = "0.30", features = ["extension-module"] }
+
+[build-dependencies]
+# cc: MIT OR Apache-2.0. Compila o Clipper 6.4.2 (Boost Software License 1.0) do pyclipper (IU.F163)
+cc = "1"
 
 [profile.release]
 # sem contração em FMA nem fast-math: o Rust só usa fma onde o código pede (mul_add), como o Python

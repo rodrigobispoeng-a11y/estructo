@@ -417,6 +417,19 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2406: FOR0006MSE.GRE do TQS V26, Cobertura do EST-OP-TRANS-5, nó 1503 "
                       "da V5 no P8, RIGID 33/34/2991 e ligação 5728)", ("escritório", "edifício"), _GLOBAL),
+    # D-2561 (VI.11d2p, 22/12/2026): a linha da laje que corta o pilar por uma corda curta vai ao nó central da viga
+    DefinicaoCriterio("portico_vi_corda_curta_no_central",
+                      "Pórtico (Modelo VI): no pilar com nó central da viga, a linha da laje que corta o pilar por uma "
+                      "corda em que não cabem os dois trechos da G11 liga por elo rígido a esse nó (1 sim; 0 ao pilar)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2561: FOR0006MSE.GRE do TQS V26, Cobertura do EST-OP-TRANS-5, P8, RIGID "
+                      "1971, 1972 e 2990 ao nó 1503)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_vi_p1_central_pela_face",
+                      "Pórtico (Modelo VI): a ligação P1 do nó central da viga sai perpendicular ao elo da face da laje "
+                      "(1 sim; 0 perpendicular à viga)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2561: FOR0006MSE.GRE do TQS V26, Cobertura do EST-OP-TRANS-5, ligação "
+                      "5728 perpendicular ao RIGID 2991)", ("escritório", "edifício"), _GLOBAL),
     # D-2407 (VI.11d2d, 20/12/2026): pé do pilar que nasce em laje sem malha pela seção, como o superelemento do TQS
     DefinicaoCriterio("portico_vi_nasce_laje_no_mais_perto",
                       "Pórtico (Modelo VI): o pé do pilar que nasce em laje sem linha da malha pela seção liga só ao nó "
@@ -766,6 +779,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "da linha que atravessa o pilar (1, como o TQS; 0 cria o nó)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2413)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-2560 (22/12/2026, FOR0006M.GRE da Cobertura do EST-OP-TRANS-5, TQS V26): o pilar que nasce na laje maciça tira
+    # o cruzamento da malha a até 5 cm da face dele, como o pilar que apoia a laje (D-1071)
+    DefinicaoCriterio("grelha_cruzamento_junto_pilar_nasce_laje",
+                      "Grelha: na laje maciça, sem nó no cruzamento da malha a até 5 cm da face do pilar que nasce nela "
+                      "(1, como o TQS; 0 cria o nó)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2560)", ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-2414 (20/12/2026, FOR0004M.GRE do TQS da obra-padrão, Piso 2, L9 Atex): com as células da D-1941, a célula da
     # fileira de ponta sem fôrma (faixa maciça de borda) com o centro dentro da viga de borda não dá linha que atravesse
     # a faixa
@@ -1618,6 +1638,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_trecho_rigido_h_maior": ("Análise", "Vigas", "Pilares"),
     "portico_vi_laje_pilar_p1": ("Análise", "Lajes", "Pilares"),
     "portico_vi_no_central_da_viga": ("Análise", "Lajes", "Pilares"),
+    "portico_vi_corda_curta_no_central": ("Análise", "Lajes", "Pilares"),
+    "portico_vi_p1_central_pela_face": ("Análise", "Lajes", "Pilares"),
     "portico_vi_transicao_no_do_superelemento": ("Análise", "Lajes", "Pilares"),
     "portico_vi_nasce_laje_no_mais_perto": ("Análise", "Lajes", "Pilares"),
     "portico_p1_fator_inercia": ("Análise", "Vigas", "Pilares"),
@@ -1746,6 +1768,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_cruzamento_na_ponta_do_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_cruzamento_face_planta_nervurada": ("Análise", "Lajes", "Pilares"),
     "grelha_cruzamento_ponta_nervurada": ("Análise", "Lajes", "Pilares"),
+    "grelha_cruzamento_junto_pilar_nasce_laje": ("Análise", "Lajes", "Pilares"),
     "grelha_cruzamento_ponta_capitel": ("Análise", "Lajes", "Pilares"),
     "grelha_nervurada_celula_borda_sem_linha": ("Análise", "Lajes"),
     "grelha_nervura_mesa_minima_intereixo": ("Análise", "Lajes"),

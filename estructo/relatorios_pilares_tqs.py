@@ -563,23 +563,36 @@ LEGENDA_REACOES = (
 )
 
 
+def _graus_inteiros(graus: float) -> int:
+    """Inteiro mais próximo, de 0 a 359, com o meio grau para cima como o TQS (ANG 16,5 → 197ø; o `round` do Python
+    vai ao par e daria 196)."""
+    return math.floor(graus + 0.5 + 1e-9) % 360
+
+
 def angulo_local(pilar) -> int:
     """Ângulo (graus) do eixo local y da barra do pilar na CARPIL: 180° no pilar sem rotação (as listagens do TQS dão
     180ø nos pilares sem rotação, 225ø no girado de 45° e 270ø no de 90°), somado à rotação do pilar."""
-    return round(180.0 + math.degrees(getattr(pilar, "angulo", 0.0) or 0.0)) % 360
+    return _graus_inteiros(180.0 + math.degrees(getattr(pilar, "angulo", 0.0) or 0.0))
 
 
 def angulo_local_secao(pilar, secao) -> int:
     """Ângulo (graus) do eixo y local da CARPIL pela seção da barra do pórtico. Retangular e circular: `angulo_local`
-    (180° + rotação). Poligonal (L, U, T e contorno livre; D-2380, hipótese pelas duas seções de referência): o TQS
+    (180° + rotação). Poligonal (L, U, T e contorno livre; D-2380): o TQS
     usa o eixo principal (critério «Eixo local do pilar: Paralelo/principal») e o y local fica no eixo principal de
     MAIOR inércia, 180° + a direção dele em planta, de 0 a 180° (obra-padrão no TQS V25: P1 em L de abas iguais
     225ø, o eixo de simetria a 45°; P5 em U aberto para baixo 270ø, o eixo de simetria vertical; nos dois, a inércia
-    em torno do eixo de simetria é a maior). Inércia em torno do eixo a φ do y local, para o z local:
+    em torno do eixo de simetria é a maior). Conferida em obras do TQS com L de abas desiguais (80 × 233: 353ø e 187ø;
+    30 × 40: 204ø) e no U de eixo horizontal (0ø). O
+    retângulo descrito por polígono (4 vértices, b no primeiro lado) segue o retangular. Inércia em torno do eixo a φ do y local, para o z local:
     I(φ) = Iy·cos²φ + Iz·sen²φ − 2·Iyz·senφ·cosφ (Iy = ∫z²dA, Iz = ∫y²dA, Iyz = ∫yz dA; Gere e Goodno, *Mechanics of
     Materials*, 8ª ed., 12.8, eixos rotacionados)."""
     if secao is None or getattr(secao, "forma", "") != "Poligonal":
         return angulo_local(pilar)
+
+    cotas = [v for _n, v in getattr(secao, "dimensoes", ())]
+    if len(cotas) == 8:      # retângulo girado só em algumas plantas (D-2401): no TQS é «R b/h ANG», 180° + a direção de b
+        y0, z0, y1, z1 = cotas[:4]
+        return _graus_inteiros(180.0 + math.degrees((getattr(pilar, "angulo", 0.0) or 0.0) + math.atan2(z1 - z0, y1 - y0)))
 
     def inercia(f):
         c, s = math.cos(f), math.sin(f)
@@ -587,9 +600,9 @@ def angulo_local_secao(pilar, secao) -> int:
     th = secao.angulo_principal
     f = th if inercia(th) >= inercia(th + math.pi / 2) - 1e-12 * (secao.iy + secao.iz) else th + math.pi / 2
     phi = math.degrees((getattr(pilar, "angulo", 0.0) or 0.0) + f) % 180.0
-    if phi >= 179.5:
-        phi -= 180.0                     # a direção a 180° é a mesma a 0°: 180ø, não 0ø
-    return round(180.0 + phi) % 360
+    if phi < 1e-3:                       # folga do arredondamento das cotas da seção
+        phi = 180.0                      # eixo horizontal: a direção vai de 0 (fora) a 180°, 0ø e não 180ø
+    return _graus_inteiros(180.0 + phi)
 
 
 def momentos_locais(mx: float, my: float, angulo_graus: float) -> tuple[float, float]:

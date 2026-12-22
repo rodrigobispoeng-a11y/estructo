@@ -822,12 +822,24 @@ def recuar_ate_o_bloco(c: float, trechos, pontas, tol: float = 0.01) -> list:
 
 def travamentos_fora_dos_furos(travamentos, pontas, tol: float = 0.01) -> list:
     """D-2553: sem a barra transversal da faixa sem bloco que é só o vão do furo (os blocos dos dois lados terminam nas
-    bordas dele); a faixa de viga a viga e a que passa do furo ficam."""
+    bordas dele, em todas as fileiras que a barra atravessa); ficam a faixa de viga a viga, a que passa do vão do furo e a
+    que alcança uma fileira não cortada por ele."""
     def no_vao(c, b, lim):
         if lim is None:
             return False
-        lados = {(p[5], p[1]) for p in pontas if p[3] < lim[1] - 1e-6 and p[4] > lim[0] + 1e-6}
-        return any((vao, -s) in lados and c - b / 2 >= vao[0] - tol and c + b / 2 <= vao[1] + tol for vao, s in lados)
+        lados: dict = {}
+        for _s, sentido, _meio, t0, t1, vao in pontas:
+            if t0 < lim[1] - 1e-6 and t1 > lim[0] + 1e-6 and c - b / 2 >= vao[0] - tol and c + b / 2 <= vao[1] + tol:
+                lados.setdefault(vao, {}).setdefault((round(t0, 3), round(t1, 3)), set()).add(sentido)
+        for fileiras in lados.values():
+            cortadas = sorted(f for f, s in fileiras.items() if len(s) == 2)
+            if not cortadas:
+                continue
+            # o que sobra entre as fileiras cortadas e as pontas da barra é só a largura das vigotas
+            cortes = [lim[0], *(v for f in cortadas for v in f), lim[1]]
+            if max(cortes[i + 1] - cortes[i] for i in range(0, len(cortes), 2)) < min(f[1] - f[0] for f in cortadas) / 2:
+                return True
+        return False
 
     return [t for t in travamentos if not no_vao(*t)]
 

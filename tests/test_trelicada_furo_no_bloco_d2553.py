@@ -94,6 +94,23 @@ def test_regra_pura_travamento_do_vao_do_furo():
     assert tl.travamentos_fora_dos_furos([no_furo, de_viga_a_viga, fora, maior], pontas) == [de_viga_a_viga, fora, maior]
 
 
+def test_travamento_que_alcanca_fileira_nao_cortada_fica():
+    """Revisão: furo só na fileira 2 (y 0,68–1,01) e bloco faltando na fileira 3, que é maciça: a barra da fileira 3
+    (entre as vigotas de y 1,055 e 1,475) fica, e a que atravessa as duas fileiras também."""
+    furo = [(0.70, 0.68), (1.30, 0.68), (1.30, 1.01), (0.70, 1.01)]
+    pontas = tl.pontas_nos_furos(_blocos(), "x", [furo])
+    na_2, na_3, nas_duas = (1.0, 0.60, (0.635, 1.055)), (1.0, 0.60, (1.055, 1.475)), (1.0, 0.60, (0.635, 1.475))
+    assert tl.travamentos_fora_dos_furos([na_2, na_3, nas_duas], pontas) == [na_3, nas_duas]
+    # na grelha: há barra transversal no maciço da fileira 3
+    proj, ed, cob, laje = _laje_com_furo()
+    laje.furos = [furo]
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    assert any(_direcao(s, b) == "y" and abs(_pontos(s, b)[0][0] - 1.0) < 1e-6
+               and min(p[1] for p in _pontos(s, b)) < 1.26 < max(p[1] for p in _pontos(s, b))
+               for b in _de_tipo(s, "grelha_laje"))
+
+
 @pytest.mark.parametrize("abertura", [False, True])
 def test_grelha_a_vigota_para_no_meio_do_bloco(abertura):
     proj, ed, cob, _laje = _laje_com_furo(abertura)

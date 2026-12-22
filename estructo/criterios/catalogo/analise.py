@@ -1259,7 +1259,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Peso próprio da laje treliçada na grelha com o total do volume da laje (blocos e furos "
                       "descontados) vezes o fator do total da nervurada (sim, como o TQS; não, só a soma das seções das "
                       "barras)", "Modelo de grelha", True, 0.0, 0.0, "adimensional",
-                      "critério de modelo (D-2554; GREFOR.LST e FOR*M.GRE do TQS V26)",
+                      "critério de modelo (D-2554; GREFOR.LST do TQS V25)",
                       ("escritório", "edifício", "elemento"), _GRELHA, tipo="sim/não"),
     # VI.11z26 (D-2355, 16/12/2026): na grelha do TQS V26 o PP da nervurada bidirecional é fixo por seção: a nervura
     # leva γ·(eₓ·e_y·h − V)/(eₓ·e_y)·b/2 com V o volume do vazio da tabela (FABNER.DAT) e a faixa maciça de borda o

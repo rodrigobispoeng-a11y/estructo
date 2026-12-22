@@ -63,6 +63,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_eixo_fora_no_cruzamento", "portico_viga_apoiada_continua", "portico_trecho_rigido_ponta_dentro_retangular", "portico_p1_corda_circular",
                   "portico_faixa_laje_pilar_solto", "portico_viga_area_da_alma", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "articulacao_trecho_viga", "portico_rampa_cota_real", "portico_laje_rampa_so_inclinadas", "portico_faixa_espera_uma_rodada", "portico_faixa_ilha_fora_da_laje", "portico_faixa_caminho_pelos_pilares", "portico_rampa_area_da_alma",
                   "portico_inercia_lateral_sem_laje_alma", "portico_faixa_segunda_adiada", "portico_largura_fora_de_pilar_cruzado", "portico_ponta_dentro_nao_encosta", "portico_bloco_no_unico", "portico_mesa_nervura_meio_vazio", "portico_mesa_flexao_sem_meio_vazio", "portico_mesa_trelicada_sem_vazio", "portico_mesa_mesma_laje_retangular", "portico_mesa_nervurada_uni_retangular", "portico_mola_da_laje", "portico_giro_da_laje", "portico_mola_da_laje_acoplada", "portico_recalque_da_laje", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente", "p_delta_gama_f3",
+                  "portico_viga_torcao_da_alma",
                   "portico_torcao_laminar_divisor", "portico_faixa_comprimento_max", "portico_faixa_larguras_max", "portico_faixa_ordem_tqs", "portico_faixa_angulo_oposto", "portico_faixa_desempate_tqs",
                   "portico_parede_inercia_faixas", "portico_vtn", "portico_hiperestatico_sem_mulaxi", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
                   "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
@@ -1739,7 +1740,13 @@ class _Gerador:
             return ident, r.h / 2, com_laje
         ident = ct.id_curto("S", "T", *(ct.arred(x) for _n, x in dims))
         if ident not in self.secoes:
-            self.secoes[ident] = ct.SecaoAnalitica(ident, "T", pr.area, pr.iy, pr.iz, pr.iyz, 0.0, pr.j, True,
+            j, aproximado = pr.j, True
+            if self.p("portico_viga_torcao_da_alma") >= 0.5:
+                # D-2535: a torção da viga em T é a da alma b × h (Saint-Venant), como na grelha (`secao_da_viga`); no TQS
+                # J = |T|·L/(G·Δθ) do .RSX dá a alma em toda viga de laje, no Modelo IV e no VI
+                alma = sec.propriedades("retangular", {"b": r.b, "h": r.h})
+                j, aproximado = alma.j, alma.j_aproximado
+            self.secoes[ident] = ct.SecaoAnalitica(ident, "T", pr.area, pr.iy, pr.iz, pr.iyz, 0.0, j, aproximado,
                                                    tuple((n, ct.arred(x)) for n, x in dims))
         return ident, pr.zc, com_laje
 

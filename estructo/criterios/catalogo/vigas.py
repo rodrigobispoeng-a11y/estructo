@@ -107,9 +107,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "PRJ-0001.INS (tabela de arranjos) e RELGER do TQS V26 da obra-padrão e da geometria especial (D-2435)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     DefinicaoCriterio("vigas_d_tolerancia_barras", "Vigas do edifício: área de aço a menos aceita na escolha das barras "
-                      "do arranjo da altura útil (fração da As)", "Vigas: dimensionamento", 0.025, 0.0, 0.10,
-                      "adimensional", "RELGER do TQS V26: aceita 1,9 % a menos (Tipo V4, 2 ø16), recusa 2,9 % (Tipo V6 da "
-                      "geometria especial, 4 ø16 → 3 ø20) (D-2435)",
+                      "do arranjo da altura útil (fração da As)", "Vigas: dimensionamento", 0.03, 0.0, 0.10,
+                      "adimensional", "RELGER do TQS V26 com a As do CG de cada arranjo (D-2490): aceita 3,0 % a menos "
+                      "(Piso 1 V1 da geometria especial, 2 ø12,5 para 2,53); com 3 %, 274 de 277 negativos com as "
+                      "barras do TQS (D-2435, D-2490)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",)),
     # VI.11c3a (22/12/2026, D-2437): d′ mínimo do cálculo do negativo = cobrimento + máx(φt; 6 mm) + 1,0 cm (o do
     # CAD/Vigas do TQS; o CG do arranjo continua o listado)
@@ -120,14 +121,22 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "negativos da obra-padrão e da geometria especial (c = 3, ø5: 4,6 cm) e na obra com c = 2 cm "
                       "(3,60 com ø5, 3,63 com ø6,3, 3,80 com ø8) (D-2437)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",)),
+    # VI.11c3d (22/12/2026, D-2490): no negativo, as barras pela primeira linha da tabela do TQS que cobre a As
+    # calculada com o CG dela mesma (sem o laço do d′ da D-2311)
+    DefinicaoCriterio("vigas_d_escolha_direta", "Vigas do edifício: barras do negativo pela primeira linha da tabela "
+                      "de arranjos que cobre a As calculada com o CG dela mesma (sim, como o CAD/Vigas do TQS; não, o d′ "
+                      "refeito até parar)", "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "RELGER do TQS V26 da obra-padrão e da geometria especial: Tipo V8 no P9 com 3 ø16 (CG 5,5) para "
+                      "6,23, não 2 ø20 (uma barra por camada, CG 6,5) (D-2490)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # VI.11c2z (22/12/2026, D-2436): uma bitola só no negativo do apoio com vão dos dois lados, a maior das duas.
-    # DESLIGADO: o TQS usa uma bitola por apoio, mas a regra de qual não foi achada (obra-padrão 515 → 518 a 1 %,
-    # geometria especial 243 → 241, Cobertura V6 +8 %)
+    # Ligado em 22/12 (D-2490): com a escolha direta, a «maior» acerta 176 de 176 lados dos 88 apoios do RELGER
     DefinicaoCriterio("vigas_d_bitola_unica_apoio", "Vigas do edifício: no arranjo da altura útil do negativo de um "
                       "apoio com vão dos dois lados, a mesma bitola nos dois lados, a maior das duas escolhas (sim; não, "
-                      "cada lado com a sua)", "Vigas: dimensionamento", False, 0.0, 0.0, "adimensional",
+                      "cada lado com a sua)", "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
                       "RELGER do TQS V26 da obra-padrão e da geometria especial: mesma bitola e mesmo «Esp,bar» nos dois "
-                      "lados dos apoios; a escolha da bitola do apoio ainda não bate (D-2436, aberta)",
+                      "lados dos 88 apoios; com a escolha direta (D-2490) e a «maior», barras iguais em 174 dos 176 lados "
+                      "(D-2436, D-2490)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # VI.11y (15/12/2026, D-2320): no arranjo da altura útil, a bitola do estribo do próprio vão (RELGER da obra-padrão:
     # 287 de 287 CGs iguais com a «Bit» do vão, 284 com ø5 fixo)
@@ -670,6 +679,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_d_tolerancia_barras": ("Vigas",),
     "vigas_d_bitola_unica_apoio": ("Vigas",),
     "vigas_d_cg_minimo": ("Vigas",),
+    "vigas_d_escolha_direta": ("Vigas",),
     "vigas_torcao_leitura_tqs": ("Vigas",),
     "vigas_materiais_kgf_tqs": ("Vigas",),
     "vigas_d_estribo_do_vao": ("Vigas",),

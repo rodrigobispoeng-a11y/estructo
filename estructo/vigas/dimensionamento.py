@@ -195,6 +195,9 @@ class ParametrosViga:
     # TQS V26, estribo ø5; obra com c = 2 cm: 3,60 com ø5, 3,63 com ø6,3 e 3,80 com ø8). Só no negativo (o positivo não
     # foi conferido). Critério `vigas_d_cg_minimo`; aqui 0, desligado (o d′ do arranjo)
     cg_minimo_d: float = 0.0
+    # VI.11c3d (D-2490): no negativo, as barras do arranjo pela primeira linha da tabela do TQS que cobre a As calculada
+    # com o CG dela mesma, sem o laço do d′ (`_escolha_direta`). Critério `vigas_d_escolha_direta`; aqui não
+    escolha_direta_d: bool = False
 
     @property
     def d_linha(self) -> float:
@@ -1274,6 +1277,9 @@ def _flexao_pelo_arranjo(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
     final do NEGATIVO sai com d′ ≥ cobrimento + máx(φt; 6 mm) + `cg_minimo_d` (no positivo o FLEXPS não lista a linha neutra e a
     rodada empata, 5 melhores e 5 piores: fica o CG); as barras do arranjo continuam as escolhidas pelo CG (Tipo V4 no P9
     da obra-padrão: 2 ø16 pela As 4,10 do CG 4,3, como o RELGER, e As 4,13 com d′ = 4,6)."""
+    direta = _escolha_direta(bw, h, dl, md, par, bf, hf, crit, lim)
+    if direta is not None:
+        return direta[0]
     r = _flexao_pelo_arranjo_cg(bw, h, dl, md, par, bf, hf, crit, lim)
     if par.cg_minimo_d <= 0.0 or md >= 0.0 or not math.isfinite(r.as_adotada) or r.excede_as_max:
         return r
@@ -1284,6 +1290,49 @@ def _flexao_pelo_arranjo(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
         return fx.dimensionar_md(bw, h, piso, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim)
     except (ValueError, ArithmeticError):
         return r
+
+
+def _escolha_direta(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
+    """VI.11c3d (D-2490): no NEGATIVO, com a tabela do TQS (D-2435) e os espaçamentos do TQS (D-2424), as barras são as
+    da primeira linha da tabela (ou, com `bitola_d`, o menor n ≥ 2 dessa bitola) cuja área cobre (1 − tolerância) da As
+    calculada com o CG DELA MESMA, d′ = máx(CG; d′ fixo; piso da D-2437); sem laço, e a As fica a desse d′. RELGER do TQS
+    V26 da obra-padrão e da geometria especial (Md tirado da As e do CG listados, 277 negativos): barras iguais 251 →
+    274 com a bitola do apoio da D-2436. Tipo V8 no P9: 3 ø16 (CG 5,5) cobre 6,03 de 6,23 (−3,2 %), e 2 ø20 fica numa
+    barra por camada (CG 6,5, As 6,42) e não entra antes na tabela; o laço da D-2311 ia e voltava entre os dois.
+    (resultado, (n, φ)) ou None fora do caso (o laço de antes)."""
+    if not (par.escolha_direta_d and par.tabela_barras_d and par.espacamentos_tqs_d and par.bitolas_d) or md >= 0.0:
+        return None
+    piso = dl
+    if par.cg_minimo_d > 0.0:
+        piso = max(piso, par.cobrimento + max(par.phi_estribo, ESTRIBO_MINIMO_CG_TQS) / 1000.0 + par.cg_minimo_d)
+    piso = min(piso, 0.5 * h)
+    try:
+        base = fx.dimensionar_md(bw, h, piso, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim)
+    except (ValueError, ArithmeticError):
+        return None
+    if not math.isfinite(base.as_adotada) or base.excede_as_max:
+        return None
+    fator = 1.0 - par.tolerancia_barras_d
+    if par.bitola_d > 0.0:
+        a1 = pm.area_barra(par.bitola_d)
+        n0 = max(2, math.ceil(fator * base.as_adotada / a1 - 1e-9))
+        candidatos = [(n, par.bitola_d) for n in range(n0, n0 + 12)]
+    else:
+        candidatos = [(n, phi) for n, phi in par.tabela_barras_d
+                      if n * pm.area_barra(phi) >= fator * base.as_adotada - 1e-9]   # a As só cresce com o d′
+    for n, phi in candidatos:
+        cg = cg_camadas_tqs(n, phi, bw * 100.0, par.cobrimento * 100.0, par.phi_estribo, par.brita_d,
+                            ADICIONAL_SUPERIOR_TQS) / 100.0
+        d_l = min(max(cg, piso), 0.5 * h)
+        try:
+            r = fx.dimensionar_md(bw, h, d_l, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim)
+        except (ValueError, ArithmeticError):
+            return None
+        if not math.isfinite(r.as_adotada) or r.excede_as_max:
+            return None
+        if n * pm.area_barra(phi) >= fator * r.as_adotada - 1e-9:
+            return r, (n, phi)
+    return None
 
 
 def _flexao_pelo_arranjo_cg(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
@@ -1482,9 +1531,13 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
             phis = []
             for rotulo, s, md, apoio in xs:
                 bw, h, bf, hf, mesa, par_d, lim = _preparar(rotulo, s, apoio, True)
-                r = _flexao_pelo_arranjo(bw, h, dl, md, par_d, bf, hf, crit, lim)
-                esc = (barras_do_arranjo(r.as_adotada, bw, par_d)
-                       if math.isfinite(r.as_adotada) and not r.excede_as_max else None)
+                direta = _escolha_direta(bw, h, dl, md, par_d, bf, hf, crit, lim)          # D-2490
+                if direta is not None:
+                    esc = direta[1]
+                else:
+                    r = _flexao_pelo_arranjo(bw, h, dl, md, par_d, bf, hf, crit, lim)
+                    esc = (barras_do_arranjo(r.as_adotada, bw, par_d)
+                           if math.isfinite(r.as_adotada) and not r.excede_as_max else None)
                 if esc is not None:
                     phis.append(esc[1])
             if len(phis) == len(xs):

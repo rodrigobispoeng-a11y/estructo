@@ -88,5 +88,6 @@ def test_desligado_cada_lado_com_a_sua():
 def test_criterios_padrao():
     from estructo.criterios.catalogo.vigas import CRITERIOS
     por_chave = {c.chave: c for c in CRITERIOS}
-    assert por_chave["vigas_d_bitola_unica_apoio"].padrao is False       # D-2436 aberta: regra do TQS não achada
-    assert por_chave["vigas_d_tolerancia_barras"].padrao == pytest.approx(0.025)
+    # D-2490 (22/12): ligado com a escolha direta, e a tolerância de 3 % (a conta à mão acima usa 3 %)
+    assert por_chave["vigas_d_bitola_unica_apoio"].padrao is True
+    assert por_chave["vigas_d_tolerancia_barras"].padrao == pytest.approx(0.03)

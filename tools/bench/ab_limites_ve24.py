@@ -67,8 +67,8 @@ def atores_no_modo(*a, **k):
         for ator in atores.get(c, []):
             if MODO == "A":
                 ator.SetUseBounds(True)
-            if MODO == "C":
-                ator.GetMapper().SetVBOShiftScaleMethod(0)
+            mapeador = ator.GetMapper()
+            mapeador.SetVBOShiftScaleMethod(mapeador.DISABLE_SHIFT_SCALE if MODO == "C" else mapeador.AUTO_SHIFT_SCALE)
     return atores
 
 

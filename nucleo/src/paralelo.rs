@@ -13,38 +13,54 @@ pub fn partes(n: usize) -> usize {
     std::thread::available_parallelism().map_or(1, |x| x.get()).saturating_sub(1).clamp(1, 8).min(max)
 }
 
-/// `f(início, a, b)` em pedaços seguidos de duas saídas com `la` e `lb` posições por elemento (n elementos), cada pedaço
-/// numa linha (o 1º na que chama). Devolve se todos os pedaços deram certo.
+/// `f(início, a, b)` em pedaços seguidos de duas saídas com `la` e `lb` posições por elemento (n elementos). Os pedaços
+/// ficam numa fila e cada linha (a que chama também) pega o próximo ao acabar o seu: um núcleo ocupado com outro programa
+/// não atrasa os demais, e se o sistema negar uma linha nova as que há fazem tudo. Devolve se todos deram certo.
 pub fn repartir2<A: Send, B: Send, F>(n: usize, a: &mut [A], la: usize, b: &mut [B], lb: usize, f: F) -> bool
 where
     F: Fn(usize, &mut [A], &mut [B]) -> bool + Sync,
 {
+    repartir2_em(partes(n), n, a, la, b, lb, f)
+}
+
+fn repartir2_em<A: Send, B: Send, F>(p: usize, n: usize, a: &mut [A], la: usize, b: &mut [B], lb: usize, f: F) -> bool
+where
+    F: Fn(usize, &mut [A], &mut [B]) -> bool + Sync,
+{
     assert!(a.len() == n * la && b.len() == n * lb);
-    let p = partes(n);
     if p <= 1 {
         return f(0, a, b);
     }
-    let passo = n.div_ceil(p);
-    let (a0, mut a) = a.split_at_mut(passo * la);
-    let (b0, mut b) = b.split_at_mut(passo * lb);
+    let passo = n.div_ceil(2 * p).max(1);
+    let (mut a, mut b) = (a, b);
+    let mut pedacos = Vec::with_capacity(2 * p);
+    let mut i = 0;
+    while i < n {
+        let q = passo.min(n - i);
+        let (ai, ar) = a.split_at_mut(q * la);
+        let (bi, br) = b.split_at_mut(q * lb);
+        (a, b) = (ar, br);
+        pedacos.push((i, ai, bi));
+        i += q;
+    }
+    let fila = std::sync::Mutex::new(pedacos);
+    let certo = std::sync::atomic::AtomicBool::new(true);
+    let trabalhar = || loop {
+        let proximo = fila.lock().unwrap().pop();       // (a trava da fila solta antes da conta)
+        let Some((i, ai, bi)) = proximo else { break };
+        if !f(i, ai, bi) {
+            certo.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+    };
     std::thread::scope(|escopo| {
-        let f = &f;
-        let mut tarefas = Vec::with_capacity(p - 1);
-        let mut i = passo;
-        while i < n {
-            let q = passo.min(n - i);
-            let (ai, ar) = std::mem::take(&mut a).split_at_mut(q * la);
-            let (bi, br) = std::mem::take(&mut b).split_at_mut(q * lb);
-            (a, b) = (ar, br);
-            tarefas.push(escopo.spawn(move || f(i, ai, bi)));
-            i += q;
+        for _ in 1..p {
+            if std::thread::Builder::new().spawn_scoped(escopo, &trabalhar).is_err() {
+                break;
+            }
         }
-        let mut certo = f(0, a0, b0);
-        for t in tarefas {
-            certo &= t.join().unwrap_or(false);
-        }
-        certo
-    })
+        trabalhar();
+    });
+    certo.into_inner()
 }
 
 /// Como `repartir2`, com uma saída só.
@@ -59,15 +75,16 @@ mod testes {
 
     #[test]
     fn todos_os_elementos_uma_vez() {
-        for n in [0, 1, 5, 16_384, 40_000, 100_003, 300_001] {
+        for (n, p) in [(0, 4), (1, 1), (1, 4), (5, 8), (16_384, 3), (100_003, 8), (300_001, 7)] {
             let (mut a, mut b) = (vec![0u32; 3 * n], vec![0u64; n]);
-            assert!(repartir2(n, &mut a, 3, &mut b, 1, |i0, a, b| {
+            assert!(repartir2_em(p, n, &mut a, 3, &mut b, 1, |i0, a, b| {
                 for (k, (x, y)) in a.chunks_exact_mut(3).zip(b.iter_mut()).enumerate() {
                     x.iter_mut().for_each(|v| *v += (i0 + k) as u32);
                     *y += (i0 + k) as u64;
                 }
                 true
             }));
+            assert!(n == 0 || !repartir2_em(p, n, &mut [0u8; 0], 0, &mut [0u8; 0], 0, |i0, _, _| i0 > 0));
             assert!((0..n).all(|i| a[3 * i] == i as u32 && a[3 * i + 2] == i as u32 && b[i] == i as u64));
         }
     }

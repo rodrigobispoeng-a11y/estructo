@@ -107,6 +107,33 @@ def test_hachuras_e_cores_repartidas():
         rs(desenho, vals, k0, k1, f, molde, xyz, val)
 
 
+@_precisa
+def test_atores_iguais_com_e_sem_as_funcoes_novas():
+    """Uma grelha real: os atores iguais com o núcleo e com um núcleo anterior (sem as duas funções: contas em numpy)."""
+    from test_ve18_troca_combinacao import _arr, _poly, grelha
+    snap, res, combs, _av = grelha.__wrapped__()
+    for grandeza in ("My", "Vz", "D"):
+        cena = ve.cena(snap, res, combs[0], grandeza, divisoes=5)
+        com = vz.atores_diagramas(cena, 0.7)
+        guardado = list(vz._NUCLEO_VE26)
+        vz._NUCLEO_VE26[:] = [(None, None)]
+        try:
+            sem = vz.atores_diagramas(cena, 0.7)
+        finally:
+            vz._NUCLEO_VE26[:] = guardado
+        assert set(com) == set(sem)
+        for nome in ("linha", "cheio", "hachura"):
+            if nome in com:
+                pa, pb = _poly(com, nome), _poly(sem, nome)
+                _bits(_arr(pa.GetPoints().GetData()), _arr(pb.GetPoints().GetData()))
+                _bits(_arr(pa.GetPointData().GetScalars()), _arr(pb.GetPointData().GetScalars()))
+        ra, rb = (x["valores"][0].GetMapper().GetInputAlgorithm().GetInput() for x in (com, sem))
+        ta, tb = (r.GetPointData().GetAbstractArray("rotulos") for r in (ra, rb))
+        assert [ta.GetValue(i) for i in range(ta.GetNumberOfValues())] == \
+            [tb.GetValue(i) for i in range(tb.GetNumberOfValues())]
+        _bits(_arr(ra.GetPoints().GetData()), _arr(rb.GetPoints().GetData()))
+
+
 def test_rotulos_num_formato_so():
     rng = np.random.default_rng(5)
     vs = [0.0, -0.0, 0.004, -0.004, 0.005, -0.005, 0.015, 2.675, -2.675, 10.0, -10.0, -100.0, 998.996, 999.0, -999.0,

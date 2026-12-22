@@ -123,6 +123,8 @@ jobs:
       - name: instalar a roda
         shell: bash
         run: python -m pip install --force-reinstall dist-nucleo/estructo_nucleo-*.whl
+      - name: textos das lajes × referência em numpy (GD.20)
+        run: python -m pytest -p no:cacheprovider tests/test_gd20_textos_rust.py
       - name: núcleo × referência em Python (bit a bit)
         run: python -m pytest -p no:cacheprovider tests/test_nucleo_rust.py tests/test_nucleo_secao.py tests/test_newton_rust_pg46.py tests/test_curvatura_rust_pg47.py tests/test_barra_nos_rust_pg48.py tests/test_barra_rust_g1c.py tests/test_elu_rust_g1c.py tests/test_nucleo_gil_m12.py tests/test_gd15_cortes_rust.py tests/test_copia_vazios_nucleo_iu_f150.py tests/test_recorte_nucleo_iu_f163.py tests/test_recorte_vizinhanca_iu_f161.py tests/test_cores_tqs_nucleo_ve19.py tests/test_hachuras_nucleo_ve20.py tests/test_cores_bytes_ve21.py tests/test_soma_combinacao_ve23.py tests/test_ve26_troca_paralela.py tests/test_elu_direcao_newton.py tests/test_secao_elu.py tests/test_caminho_pdf_em24.py tests/test_integracao_rapida.py tests/test_encontros.py tests/test_recorte_malha.py tests/sapatacalc
       - uses: actions/upload-artifact@v4

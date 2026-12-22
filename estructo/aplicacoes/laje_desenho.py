@@ -2165,6 +2165,102 @@ def _copia_estado(v):
     return copy.deepcopy(v)
 
 
+def _nucleo_textos():
+    """(`conta_textos`, `interacoes_textos`) do núcleo compilado, ou (None, None) sem ele (GD.20)."""
+    from estructo.geometria import nucleo
+    rs = nucleo.modulo()
+    return getattr(rs, "conta_textos", None), getattr(rs, "interacoes_textos", None)
+
+
+def _parte_propria(gf):
+    """Os encostos do ferro com ele mesmo: as linhas dele sobre cada texto e os textos entre si (inflados, encolhidos)."""
+    import numpy as np
+    segs, caixas, est = gf
+    m = len(caixas)
+    c2 = np.concatenate([caixas, est])
+    proprios = _toques_matriz(c2, c2)
+    entre_si = tuple((int(proprios[a:b, a:b].sum()) - int(np.trace(proprios[a:b, a:b]))) // 2
+                     for a, b in ((0, m), (m, 2 * m)))
+    return (_cortes_matriz(segs, c2).sum(axis=0) if m else None, entre_si)
+
+
+def _conta_textos_py(gf, viz, parte_propria, so_real=False) -> int:
+    """Encostos do ferro `f`: texto × linha 1, texto × texto PESO_TEXTO_SOBRE_TEXTO, com os fixos, os outros
+    ferros e ele mesmo; duas vezes: com os textos inflados da folga (`FOLGA_TEXTO_LINHA_MM`, o afastamento que se
+    quer) e com os textos encolhidos como no teste `colisao_textos` (o encosto de verdade, que pesa
+    PESO_ENCOSTO_REAL: a troca de um quase-encosto por um encosto não vale, a de um encosto por um quase, sim)."""
+    import numpy as np
+    segs, caixas, est = gf
+    o_segs, o_caixas, o_est = viz
+    m = len(caixas)
+    if m == 0 and len(segs) == 0:
+        return 0
+    # só o que cai perto do ferro entra na conta: as linhas dos outros na caixa envolvente dos textos dele, os
+    # textos dos outros na envolvente dos textos e das linhas dele
+    if m and len(o_segs):
+        cx0, cy0, cx1, cy1 = caixas[:, 0].min(), caixas[:, 1].min(), caixas[:, 2].max(), caixas[:, 3].max()
+        o_segs = o_segs[(np.minimum(o_segs[:, 0], o_segs[:, 2]) <= cx1) & (np.maximum(o_segs[:, 0], o_segs[:, 2])
+                        >= cx0) & (np.minimum(o_segs[:, 1], o_segs[:, 3]) <= cy1)
+                        & (np.maximum(o_segs[:, 1], o_segs[:, 3]) >= cy0)]
+    if len(o_caixas):
+        xs = [caixas[:, 0], caixas[:, 2], segs[:, 0], segs[:, 2]]
+        ys = [caixas[:, 1], caixas[:, 3], segs[:, 1], segs[:, 3]]
+        ex0, ex1 = min(v.min() for v in xs if len(v)), max(v.max() for v in xs if len(v))
+        ey0, ey1 = min(v.min() for v in ys if len(v)), max(v.max() for v in ys if len(v))
+        perto = ((o_caixas[:, 0] <= ex1) & (o_caixas[:, 2] >= ex0) & (o_caixas[:, 1] <= ey1)
+                 & (o_caixas[:, 3] >= ey0))
+        o_caixas, o_est = o_caixas[perto], o_est[perto]
+    k = len(o_caixas)
+    # as caixas infladas e as encolhidas juntas: uma conta de matriz para as duas
+    c2 = np.concatenate([caixas, est])
+    o2 = np.concatenate([o_caixas, o_est])
+    # a linha de outro ferro ou da fôrma pesa o triplo da do próprio ferro: a troca de uma pela outra não vale
+    # (a faixa do U da borda livre sobre a própria chamada ia para a barra vizinha, laje lisa sem viga)
+    # PG.33: a parte do próprio ferro (as linhas dele sobre os textos dele e os textos dele entre si) só depende
+    # da geometria dele e sai da memória; somas de inteiros, o mesmo total da matriz única de antes
+    proprias, entre_si = parte_propria(gf)
+    linhas = PESO_LINHA_DE_OUTRO * _cortes_matriz(o_segs, c2).sum(axis=0) + proprias if m else np.zeros(0)
+    toques = _toques_matriz(o2, c2)
+    sobre = _cortes_matriz(segs, o2)
+
+    def encostos(a, b, ob):
+        n = int(linhas[a:b].sum())
+        n += PESO_TEXTO_SOBRE_TEXTO * (int(toques[ob:ob + k, a:b].sum()) + entre_si[0 if a == 0 else 1])
+        return n + PESO_LINHA_DE_OUTRO * int(sobre[:, ob:ob + k].sum())
+    if so_real:
+        return encostos(m, 2 * m, k)
+    n = encostos(0, m, 0)
+    # o texto encolhido fica dentro do inflado: sem quase-encosto não há encosto
+    return n + PESO_ENCOSTO_REAL * encostos(m, 2 * m, k) if n else 0
+
+
+def _interacoes_py(op_a, op_b):
+    """Matriz (len(op_a) × len(op_b)) dos encostos entre cada opção de um ferro e cada opção de outro, com os
+    mesmos pesos da `conta` (linha × texto PESO_LINHA_DE_OUTRO, texto × texto PESO_TEXTO_SOBRE_TEXTO, o encosto de
+    verdade mais PESO_ENCOSTO_REAL vezes), de uma vez só. Cada opção é (linhas, textos inflados, textos encolhidos)."""
+    import numpy as np
+
+    def junta(ops, k):
+        arr = [g[k] for g in ops]
+        idx = np.concatenate([np.full(len(a), i) for i, a in enumerate(arr)] + [np.zeros(0, dtype=int)])
+        return np.concatenate(arr + [np.zeros((0, 4))]), idx.astype(int)
+    saida = np.zeros((len(op_a), len(op_b)))
+
+    def soma(m, ia, ib, peso):
+        r, c = np.nonzero(m)
+        np.add.at(saida, (ia[r], ib[c]), peso)
+    sa, isa = junta(op_a, 0)
+    sb, isb = junta(op_b, 0)
+    for k, extra in ((1, 1), (2, PESO_ENCOSTO_REAL)):
+        ca, ica = junta(op_a, k)
+        cb, icb = junta(op_b, k)
+        soma(_cortes_matriz(sa, cb), isa, icb, PESO_LINHA_DE_OUTRO * extra)
+        r, c = np.nonzero(_cortes_matriz(sb, ca))
+        np.add.at(saida, (ica[c], isb[r]), PESO_LINHA_DE_OUTRO * extra)
+        soma(_toques_matriz(ca, cb), ica, icb, PESO_TEXTO_SOBRE_TEXTO * extra)
+    return saida
+
+
 def _afastar_textos_das_linhas(objetos, mm) -> None:
     """P.12d6f (07/12/2026, regra do Eng. Rodrigo de 22/11/2026: textos afastados das linhas de ferro e de cota em todos
     os detalhes): a última passada da planta conta, para cada ferro, os textos dele que encostam em linha (faces das
@@ -2240,6 +2336,10 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
     # só confirma que nada muda, e as contas repetidas do `abrir_lugar` saem da memória, com o mesmo resultado)
     versao = [0]
     memo_viz, memo_conta = {}, {}
+    # GD.20 (22/12/2026): a conta e as interações pelo núcleo compilado; `_conta_textos_py` e `_interacoes_py` são a
+    # referência e a reserva
+    conta_rs, interacoes_rs = _nucleo_textos()
+    pesos = (PESO_LINHA_DE_OUTRO, PESO_TEXTO_SOBRE_TEXTO, PESO_ENCOSTO_REAL)
 
     def trocar(f, gf):
         geo[id(f)] = gf
@@ -2280,58 +2380,10 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
         guardada = memo_conta.get(chave)
         if guardada is not None and guardada[0] is gf and guardada[1] is viz:
             return guardada[2]
-        n = _conta(gf, viz, so_real)
+        n = conta_rs(gf, viz, pesos, so_real) if conta_rs is not None else \
+            _conta_textos_py(gf, viz, parte_propria, so_real)
         memo_conta[chave] = (gf, viz, n)
         return n
-
-    def _conta(gf, viz, so_real=False) -> int:
-        """Encostos do ferro `f`: texto × linha 1, texto × texto PESO_TEXTO_SOBRE_TEXTO, com os fixos, os outros
-        ferros e ele mesmo; duas vezes: com os textos inflados da folga (`FOLGA_TEXTO_LINHA_MM`, o afastamento que se
-        quer) e com os textos encolhidos como no teste `colisao_textos` (o encosto de verdade, que pesa
-        PESO_ENCOSTO_REAL: a troca de um quase-encosto por um encosto não vale, a de um encosto por um quase, sim)."""
-        segs, caixas, est = gf
-        o_segs, o_caixas, o_est = viz
-        m = len(caixas)
-        if m == 0 and len(segs) == 0:
-            return 0
-        # só o que cai perto do ferro entra na conta: as linhas dos outros na caixa envolvente dos textos dele, os
-        # textos dos outros na envolvente dos textos e das linhas dele
-        if m and len(o_segs):
-            cx0, cy0, cx1, cy1 = caixas[:, 0].min(), caixas[:, 1].min(), caixas[:, 2].max(), caixas[:, 3].max()
-            o_segs = o_segs[(np.minimum(o_segs[:, 0], o_segs[:, 2]) <= cx1) & (np.maximum(o_segs[:, 0], o_segs[:, 2])
-                            >= cx0) & (np.minimum(o_segs[:, 1], o_segs[:, 3]) <= cy1)
-                            & (np.maximum(o_segs[:, 1], o_segs[:, 3]) >= cy0)]
-        if len(o_caixas):
-            xs = [caixas[:, 0], caixas[:, 2], segs[:, 0], segs[:, 2]]
-            ys = [caixas[:, 1], caixas[:, 3], segs[:, 1], segs[:, 3]]
-            ex0, ex1 = min(v.min() for v in xs if len(v)), max(v.max() for v in xs if len(v))
-            ey0, ey1 = min(v.min() for v in ys if len(v)), max(v.max() for v in ys if len(v))
-            perto = ((o_caixas[:, 0] <= ex1) & (o_caixas[:, 2] >= ex0) & (o_caixas[:, 1] <= ey1)
-                     & (o_caixas[:, 3] >= ey0))
-            o_caixas, o_est = o_caixas[perto], o_est[perto]
-        k = len(o_caixas)
-        # as caixas infladas e as encolhidas juntas: uma conta de matriz para as duas
-        c2 = np.concatenate([caixas, est])
-        o2 = np.concatenate([o_caixas, o_est])
-        # a linha de outro ferro ou da fôrma pesa o triplo da do próprio ferro: a troca de uma pela outra não vale
-        # (a faixa do U da borda livre sobre a própria chamada ia para a barra vizinha, laje lisa sem viga)
-        # PG.33: a parte do próprio ferro (as linhas dele sobre os textos dele e os textos dele entre si) só depende
-        # da geometria dele e sai da memória; somas de inteiros, o mesmo total da matriz única de antes
-        proprias, entre_si = parte_propria(gf)
-        linhas = PESO_LINHA_DE_OUTRO * _cortes_matriz(o_segs, c2).sum(axis=0) + proprias if m else np.zeros(0)
-        toques = _toques_matriz(o2, c2)
-        sobre = _cortes_matriz(segs, o2)
-
-        def encostos(a, b, ob):
-            n = int(linhas[a:b].sum())
-            n += PESO_TEXTO_SOBRE_TEXTO * (int(toques[ob:ob + k, a:b].sum()) + entre_si[0 if a == 0 else 1])
-            return n + PESO_LINHA_DE_OUTRO * int(sobre[:, ob:ob + k].sum())
-        if so_real:
-            return encostos(m, 2 * m, k)
-        n = encostos(0, m, 0)
-        # o texto encolhido fica dentro do inflado: sem quase-encosto não há encosto
-        return n + PESO_ENCOSTO_REAL * encostos(m, 2 * m, k) if n else 0
-
 
     def guardar(f):
         return {c: _copia_estado(getattr(f, c, None)) for c in campos}
@@ -2344,17 +2396,9 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
 
     def parte_propria(gf):
         guardada = memo_proprio.get(id(gf))
-        if guardada is not None and guardada[0] is gf:
-            return guardada[1]
-        segs, caixas, est = gf
-        m = len(caixas)
-        c2 = np.concatenate([caixas, est])
-        proprios = _toques_matriz(c2, c2)
-        entre_si = tuple((int(proprios[a:b, a:b].sum()) - int(np.trace(proprios[a:b, a:b]))) // 2
-                         for a, b in ((0, m), (m, 2 * m)))
-        saida = (_cortes_matriz(segs, c2).sum(axis=0) if m else None, entre_si)
-        memo_proprio[id(gf)] = (gf, saida)
-        return saida
+        if guardada is None or guardada[0] is not gf:
+            guardada = memo_proprio[id(gf)] = (gf, _parte_propria(gf))
+        return guardada[1]
 
     def opcoes(f):
         a, b = _reta(f)
@@ -2494,28 +2538,10 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
         return saida
 
     def interacoes(op_a, op_b):
-        """Matriz (len(op_a) × len(op_b)) dos encostos entre cada opção de um ferro e cada opção de outro, com os
-        mesmos pesos da `conta` (linha × texto PESO_LINHA_DE_OUTRO, texto × texto PESO_TEXTO_SOBRE_TEXTO, o encosto de
-        verdade mais PESO_ENCOSTO_REAL vezes), de uma vez só."""
-        def junta(ops, k):
-            arr = [g[k] for _e, g in ops]
-            idx = np.concatenate([np.full(len(a), i) for i, a in enumerate(arr)] + [np.zeros(0, dtype=int)])
-            return np.concatenate(arr + [np.zeros((0, 4))]), idx.astype(int)
-        saida = np.zeros((len(op_a), len(op_b)))
-
-        def soma(m, ia, ib, peso):
-            r, c = np.nonzero(m)
-            np.add.at(saida, (ia[r], ib[c]), peso)
-        sa, isa = junta(op_a, 0)
-        sb, isb = junta(op_b, 0)
-        for k, extra in ((1, 1), (2, PESO_ENCOSTO_REAL)):
-            ca, ica = junta(op_a, k)
-            cb, icb = junta(op_b, k)
-            soma(_cortes_matriz(sa, cb), isa, icb, PESO_LINHA_DE_OUTRO * extra)
-            r, c = np.nonzero(_cortes_matriz(sb, ca))
-            np.add.at(saida, (ica[c], isb[r]), PESO_LINHA_DE_OUTRO * extra)
-            soma(_toques_matriz(ca, cb), ica, icb, PESO_TEXTO_SOBRE_TEXTO * extra)
-        return saida
+        a, b = [g for _e, g in op_a], [g for _e, g in op_b]
+        if interacoes_rs is None:
+            return _interacoes_py(a, b)
+        return np.frombuffer(interacoes_rs(a, b, pesos), dtype=float).reshape(len(a), len(b))
 
     def abrir_lugar(f) -> bool:
         """O ferro que continua com texto encostado de verdade (o reforço do furo entre os tocos e a faixa vizinha)

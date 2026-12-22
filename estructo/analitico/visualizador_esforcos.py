@@ -542,7 +542,9 @@ class _Avaliador(vg._Avaliador):
             return melhor, tipo
         self._valida(c)
         vetores = self.__dict__.setdefault("_vetores", {})
-        n = sum(len(t[4]) for t in trechos)
+        n = vetores.get((chave, "n"))            # VE.30: as estações dos trechos, contadas uma vez
+        if n is None:
+            n = vetores[(chave, "n")] = sum(len(t[4]) for t in trechos)
         tot = np.zeros((n, 3), dtype=np.float64)
         tipo = np.zeros(n, dtype=bool)
         for caso, f in c.parcelas:

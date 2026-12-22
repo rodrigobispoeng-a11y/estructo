@@ -230,12 +230,22 @@ def ator_indeformada(cena: ve.Cena3D):
     from vtkmodules.vtkCommonCore import vtkPoints
     from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
     from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
-    pts, lin = vtkPoints(), vtkCellArray()
-    for d in cena.diagramas.values():
-        ids = [pts.InsertNextPoint(*p.base) for p in d.pontos]
-        lin.InsertNextCell(len(ids))
-        for i in ids:
-            lin.InsertCellPoint(i)
+    vet = getattr(cena, "vetores", None)
+    if vet is not None and vet["diagramas"] is cena.diagramas:
+        # VE.30 (22/12/2026): os mesmos pontos e células, dos vetores da cena, sem fazer nenhum `PontoDiagrama`
+        import numpy as np
+        from vtkmodules.util.numpy_support import numpy_to_vtk
+        pts = vtkPoints()
+        if len(vet["base"]):
+            pts.SetData(numpy_to_vtk(vet["base"].astype(np.float32), deep=True))
+        lin = _vtk_celulas(vet["m"], np.arange(len(vet["base"])))
+    else:
+        pts, lin = vtkPoints(), vtkCellArray()
+        for d in cena.diagramas.values():
+            ids = [pts.InsertNextPoint(*p.base) for p in d.pontos]
+            lin.InsertNextCell(len(ids))
+            for i in ids:
+                lin.InsertCellPoint(i)
     poly = vtkPolyData()
     poly.SetPoints(pts)
     poly.SetLines(lin)
@@ -632,13 +642,16 @@ def _ator_dos_limites():
 def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valores: str = "extremos",
                      texto: int = 11, selecionadas: frozenset[str] = frozenset(), titulo: str | None = None,
                      conversor=None, opacidade: float = OPACIDADE_DIAGRAMA,
-                     escala_cor: str = ve.ESCALA_PADRAO, na_placa: DadosNaPlaca | None = None) -> dict[str, list]:
+                     escala_cor: str = ve.ESCALA_PADRAO, na_placa: DadosNaPlaca | None = None,
+                     dpi: int | None = None) -> dict[str, list]:
     """Atores VTK dos diagramas (sem Qt): «cheio» (faixas entre o eixo e a linha do diagrama, ou a deformada), «linha»
     (contorno), «valores» (rótulos com controle de sobreposição), «selecao» (as barras do elemento escolhido) e
     «legenda» (barra de cores). Uma única malha por camada: é o que mantém a rotação fluida. `titulo` e `conversor`
     (valor interno → (valor, unidade) da tela) servem a outras cenas no mesmo formato (a análise da cortina, P.6h9);
     sem eles, os do pórtico (`ve.GRANDEZAS`, `apresentar`). VE.28: com `na_placa`, as camadas são as guardadas nele quando
-    as barras são as mesmas, com os pontos e as cores regravados (quem chama manda à placa com `DadosNaPlaca.enviar`)."""
+    as barras são as mesmas, com os pontos e as cores regravados (quem chama manda à placa com `DadosNaPlaca.enviar`).
+    VE.29: com `dpi` (a resolução da janela), os valores num desenho só (`ator.em_bloco`, em `rotulos_em_bloco`), que quem
+    chama atualiza no começo de cada quadro; None: o posicionador de rótulos do VTK."""
     apresentar_ = conversor or apresentar
     from vtkmodules.vtkCommonCore import vtkIntArray, vtkPoints, vtkStringArray
     from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
@@ -919,16 +932,22 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         o_l = o_b.tolist()
         rot_k_np = np.asarray([o_l[ib] + i for ib, marcas in enumerate(marcas_de) for i in marcas], dtype=np.int64)
     rot_k = rot_k_np
+    em_bloco = None
     if len(rot_k):
         k_np = rot_k_np
-        rot_pts.SetData(numpy_to_vtk(np.take(desenho_np, k_np, axis=0).astype(np.float32), deep=True))
-        rot_txt.SetNumberOfValues(len(rot_k))
-        for n_r, t in enumerate(_fmt_lista(vals_np.take(k_np).tolist())):
-            rot_txt.SetValue(n_r, t)
-        pri = numpy_to_vtk(((1000 * np.abs(bruto_np.take(k_np))) / vmax).astype(np.int32), deep=True,
-                           array_type=rot_pri.GetDataType())
-        rot_pri.DeepCopy(pri)
-        rot_pri.SetName("prioridade")
+        r_xyz = np.take(desenho_np, k_np, axis=0).astype(np.float32)
+        r_txt = _fmt_lista(vals_np.take(k_np).tolist())
+        r_pri = ((1000 * np.abs(bruto_np.take(k_np))) / vmax).astype(np.int32)
+        if dpi is not None:
+            from estructo_ui.vista3d import rotulos_em_bloco
+            em_bloco = rotulos_em_bloco.criar(r_xyz, r_pri, r_txt, int(texto), COR_VALORES, dpi)
+        if em_bloco is None:
+            rot_pts.SetData(numpy_to_vtk(r_xyz, deep=True))
+            rot_txt.SetNumberOfValues(len(rot_k))
+            for n_r, t in enumerate(r_txt):
+                rot_txt.SetValue(n_r, t)
+            rot_pri.DeepCopy(numpy_to_vtk(r_pri, deep=True, array_type=rot_pri.GetDataType()))
+            rot_pri.SetName("prioridade")
 
     saida: dict[str, list] = {}
     guardadas = na_placa is not None and na_placa.serve(geo)          # VE.28: os vetores delas já foram regravados
@@ -996,7 +1015,9 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     selecao = ator_selecao(cena, selecionadas)
     if selecao is not None:
         saida["selecao"] = [selecao]
-    if rot_pts.GetNumberOfPoints():
+    if em_bloco is not None:
+        saida["valores"] = [em_bloco]
+    elif rot_pts.GetNumberOfPoints():
         poly = vtkPolyData()
         poly.SetPoints(rot_pts)
         poly.GetPointData().AddArray(rot_txt)
@@ -1567,6 +1588,7 @@ class VistaEsforcos(VistaAnalitica3D):
         # hachuras) a cada quadro; cada camada dos diagramas é um ator só, do pavimento inteiro. Os sólidos do «Modelo
         # 3D» fora da vista passam a ir à placa, que os recorta: a imagem é a mesma
         self.renderer.ren.GetCullers().RemoveAllItems()
+        self.renderer.ren.AddObserver("StartEvent", self._antes_do_quadro)
         self.renderer.cor_aresta_transparente = COR_ARESTA_VOLUMETRIA_ESFORCOS
         self.renderer.opacidade_aresta_transparente = OPACIDADE_ARESTA_VOLUMETRIA_ESFORCOS
 
@@ -1587,9 +1609,18 @@ class VistaEsforcos(VistaAnalitica3D):
         saida = []
         for _ in range(atores.GetNumberOfItems()):
             a = atores.GetNextActor2D()
-            if a is not None and isinstance(a.GetMapper(), vtkLabelPlacementMapper):
+            if a is not None and (isinstance(a.GetMapper(), vtkLabelPlacementMapper) or hasattr(a, "em_bloco")):
                 saida.append(a)
         return saida
+
+    def _antes_do_quadro(self, ren, _evento) -> None:
+        """VE.29: os valores num desenho só escolhem de novo os que cabem quando a câmera ou a janela mudam."""
+        atores = ren.GetActors2D()
+        atores.InitTraversal()
+        for _ in range(atores.GetNumberOfItems()):
+            a = atores.GetNextActor2D()
+            if hasattr(a, "em_bloco") and a.GetVisibility():
+                a.em_bloco.atualizar(ren)
 
     def _camera_andando(self) -> None:
         super()._camera_andando()
@@ -1735,6 +1766,7 @@ class VisualizadorEsforcos(QWidget):
         self._atores: dict[str, list] = {}
         self._na_placa = DadosNaPlaca()         # VE.28: as camadas dos diagramas guardadas entre combinações
         self._descartados: list = []               # VE.23: atores que saíram, soltos depois do quadro
+        self._indeformada = None                   # VE.30: (bases das barras, ator), enquanto as barras forem as mesmas
         self.dados = None                       # (snap, resultados, combinações, avisos)
         self._avaliadores: dict = {}            # chave do modelo → (avaliador de `ve.cena`, famílias já calculadas)
         self._avaliador = None
@@ -2572,7 +2604,11 @@ class VisualizadorEsforcos(QWidget):
         # VE.28: as camadas guardadas para a combinação seguinte ficam na cena, na frente das outras; saem mais abaixo se
         # a cena nova não as usar
         guardadas = dict(self._na_placa.atores)   # e não pelo `_atores_sao_diagramas`: um erro no meio o deixa falso
-        descartados = [a for k, lista in self._atores.items() if k not in guardadas for a in lista]
+        # VE.30: a indeformada não muda entre combinações: fica na cena (translúcida, não depende da ordem dos atores)
+        # (guardada à parte, e não achada em `_atores`: um erro no meio do desenho os esvazia)
+        antiga = self._indeformada
+        descartados = [a for k, lista in self._atores.items() if k not in guardadas for a in lista
+                       if antiga is None or a is not antiga[1]]
         for a in descartados:
             ren.RemoveViewProp(a)
 
@@ -2583,6 +2619,13 @@ class VisualizadorEsforcos(QWidget):
                     descartados.append(a)
             guardadas.clear()
             self._na_placa.esquecer()
+            tirar_indeformada()
+
+        def tirar_indeformada():
+            self._indeformada = None
+            if antiga is not None:
+                ren.RemoveViewProp(antiga[1])
+                descartados.append(antiga[1])
         self._atores = {}
         self._atores_sao_diagramas = False
         if self.recalques is not None and self.acao_recalques.isChecked():
@@ -2632,7 +2675,8 @@ class VisualizadorEsforcos(QWidget):
             self._atores = atores_diagramas(self.cena, self.escala(), self.colorido, self.modo_valores,
                                             self.texto.value(), sel,
                                             opacidade=1.0 - self.transparencia_diagrama.value() / 100.0,
-                                            escala_cor=self.escala_cores, na_placa=self._na_placa)
+                                            escala_cor=self.escala_cores, na_placa=self._na_placa,
+                                            dpi=ren.GetRenderWindow().GetDPI() if ren.GetRenderWindow() else None)
             if guardadas and guardadas.get("linha") is self._na_placa.atores.get("linha"):
                 # as barras analíticas redesenhadas entram depois delas: voltam para o fim, a ordem de desenho de sempre
                 props = ren.GetViewProps()
@@ -2655,12 +2699,19 @@ class VisualizadorEsforcos(QWidget):
                 iso = atores_isocurvas(self.cena, escala_cor=self.escala_cores)
                 if iso is not None:
                     self._atores["isocurvas"] = [iso]
-            if deformada and self.acao_indeformada.isChecked():
-                self._atores["indeformada"] = [ator_indeformada(self.cena)]
+            base = self.cena.vetores["base"] if self.cena.vetores is not None else None
+            com = deformada and self.acao_indeformada.isChecked()
+            if not (com and base is not None and antiga is not None and antiga[0] is base):
+                tirar_indeformada()
+                if com:
+                    self._indeformada = (base, ator_indeformada(self.cena))
+                    ren.AddViewProp(self._indeformada[1])
+            if self._indeformada is not None:
+                self._atores["indeformada"] = [self._indeformada[1]]
             if self.acao_somatorio.isChecked():
                 self._atores["somatorio"] = [ator_somatorio(linhas_somatorio(self.somatorio()), self.texto.value())]
             for k, lista in self._atores.items():
-                if k not in guardadas:
+                if k not in guardadas and k != "indeformada":
                     for a in lista:
                         ren.AddViewProp(a)
             self._atores_sao_diagramas = True

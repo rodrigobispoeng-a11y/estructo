@@ -400,15 +400,13 @@ def empuxos(snap: ct.AnalysisSnapshot, casos) -> set[str]:
     """Casos de empuxo de terra (D-2451): o «Empuxo» (muro integrado e carga de empuxo solta, EMP.2) e os casos cujas
     cargas vêm todas de carga de empuxo (origem com motivo «empuxo»: «Empuxo 2», «Empuxo 3»…)."""
     from estructo.analitico import empuxo_muro as em
-    ja = snap.__dict__.get("_empuxos")
-    if ja is None:               # uma varredura das cargas por snapshot (o γz pede a cada combinação, PG.35)
-        so_empuxo: dict[str, bool] = {}
-        for x in (*snap.cargas_concentradas, *snap.cargas, *snap.cargas_nodais):
-            e = any(o.motivo == "empuxo" for o in x.origem)
-            so_empuxo[x.caso] = so_empuxo.get(x.caso, True) and e
-        ja = {c for c, e in so_empuxo.items() if e} | {em.EMPUXO}
-        object.__setattr__(snap, "_empuxos", ja)
-    return {c for c in casos if c in ja}
+    pedidos = set(casos)
+    so_empuxo: dict[str, bool] = {}      # uma varredura das cargas dos casos pedidos (nada guardado no snapshot, que
+    for grupo in (snap.cargas_concentradas, snap.cargas, snap.cargas_nodais):     # se compara por pickle)
+        for x in grupo:
+            if x.caso in pedidos and so_empuxo.get(x.caso, True):
+                so_empuxo[x.caso] = any(o.motivo == "empuxo" for o in x.origem)
+    return {c for c in pedidos if c == em.EMPUXO or so_empuxo.get(c, False)}
 
 
 def horizontais(snap: ct.AnalysisSnapshot, casos) -> set[str]:

@@ -122,6 +122,19 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
                       "faixas FAP do TQS nas maciças da EST-OP-LAJES, com %M1 = 80 % (D-2464; Eng. Rodrigo 22/12/2026); "
                       "NBR 6118:2023 17.3.5.2.1", _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
+    # VI.11e3d4 (22/12/2026, D-2466): LAJEPLAN «(1) se calculo c/Wood-Armer» = 1 no TQS do escritório
+    DefinicaoCriterio("lajes_wood_armer_tqs",
+                      "Lajes: momento de torção da grelha somado ao fletor nas maciças (Wood–Armer), como o TQS (sim: "
+                      "m + |mxy| embaixo e em cima; não: só a flexão das barras)",
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "Wood (1968) e Armer (1968); momentos do FOR####M.WOD do TQS na EST-OP-LAJES (D-2466)", _TODOS,
+                      ("dimensionamento de lajes",), tipo="sim/não"),
+    DefinicaoCriterio("lajes_momento_largura_secao_tqs",
+                      "Lajes: momento por metro das maciças dividido pela largura da seção da barra da grelha, como o TQS "
+                      "(não: pela largura tributária)",
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "faixas FAN do TQS sobre o P6 da EST-OP-LAJES (D-2467); D-2337", _TODOS,
+                      ("dimensionamento de lajes",), tipo="sim/não"),
     DefinicaoCriterio("lajes_positivo_espacamento_franca",
                       "Lajes: positivo com espaçamento de 16 a 20 cm (procedimento França 9503)",
                       "Lajes: dimensionamento", False, 0.0, 0.0, "adimensional",
@@ -809,6 +822,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "lajes_altura_util_camadas_tqs": ("Lajes",),                                    # D-2463
     "lajes_faixa_unica_media_tqs": ("Lajes",),                                      # D-2463
     "lajes_faixas_media_md_min_tqs": ("Lajes",),                                    # D-2464
+    "lajes_wood_armer_tqs": ("Lajes",),                                             # D-2466
+    "lajes_momento_largura_secao_tqs": ("Lajes",),                                  # D-2467
     "lajes_minima_md_min_tqs": ("Lajes",),                                          # D-2463
     **{k: ("Lajes", "Modelagem") for k in ("lajes_enchimento_afastamento_borda_nervurada",
                                            "lajes_enchimento_afastamento_borda_trelicada",

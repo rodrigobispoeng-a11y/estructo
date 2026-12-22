@@ -15,21 +15,29 @@ inteiros de micrômetro (ESCALA): a coordenada em metros vezes 10⁶.
 """
 from __future__ import annotations
 
+import bisect
 import functools
 import math
+import os
+import threading
 from dataclasses import replace
 from typing import Iterable
 
+import numpy as np
 import pyclipper
 
 from estructo.geometria import poligonos as pg
+from estructo.geometria.nucleo import modulo as _modulo_nucleo
 from estructo.geometria.solidos import Prisma, _anti_horario
+
+_rs = _modulo_nucleo()
 
 ESCALA = 1_000_000                     # m → µm (o Clipper trabalha com inteiros)
 TOL_Z = 1e-6                           # m: cotas iguais
 TOL_PONTA = 1e-4                       # m: pontas de dois trechos da mesma viga no mesmo nó (T.10)
 AREA_MINIMA = 1e-8                     # m²: pedaços menores que isso (resto numérico) somem
 PRIORIDADE = {"Pilar": 0, "Viga": 1, "Laje": 2}
+TIPOS_TIRANTE = ("Tirante", "BulboTirante", "PerfuracaoTirante", "BainhaTirante", "CabecaTirante")   # = cortina_3d
 
 
 def _int(poligono) -> list[tuple[int, int]]:
@@ -60,7 +68,8 @@ _ULTIMOS_VIZINHOS: list = []      # J.7: as vistas 3D abertas pedem os mesmos vi
 
 def vizinhos(prismas: Iterable[Prisma], alterados: Iterable[Prisma]) -> set[str]:
     """Elementos cujo recorte pode mudar quando os prismas `alterados` (antes e depois da edição) mudam: os que
-    tocam algum deles em planta (com folga de 1 mm) e na faixa de cotas, mais os próprios alterados."""
+    tocam algum deles em planta (com folga de 1 mm) e na faixa de cotas, mais os próprios alterados. Desde o IU.F130
+    a `Cena3D` usa o `IndiceVizinhos`; esta fica como a conta sobre uma lista solta (e a referência dos testes)."""
     chave = (tuple(prismas), tuple(alterados))
     if _ULTIMOS_VIZINHOS and _ULTIMOS_VIZINHOS[0][0] == chave:
         return set(_ULTIMOS_VIZINHOS[0][1])
@@ -79,21 +88,147 @@ def _vizinhos(prismas, alterados) -> set[str]:
         return saida
     uniao = (min(c[0][0] for c in caixas), min(c[0][1] for c in caixas),     # J.7: descarta antes o que está longe
              max(c[0][2] for c in caixas), max(c[0][3] for c in caixas))
+    perto = []
     for p in prismas:
         if p.elemento_id in saida:
             continue
-        cp = _caixa(p)
-        if not _caixas_tocam(uniao, cp):
-            continue
-        if any(_caixas_tocam(c, cp) and z0 <= p.z1 + TOL_Z and p.z0 <= z1 + TOL_Z for c, z0, z1, _ in caixas):
-            saida.add(p.elemento_id)
+        cp = _caixa_guardada(p)
+        if _caixas_tocam(uniao, cp):
+            perto.append((p, cp))
+    if not perto:
+        return saida
+    # fluidez (11/12/2026): as mesmas comparações do laço de antes (caixas em planta e faixa de cotas), em vetor
+    cx = _caixas_que_bastam(np.array([(*c, z0, z1) for c, z0, z1, _ in caixas], dtype=float))
+    px = np.array([(*cp, p.z0, p.z1) for p, cp in perto], dtype=float)
+    for k in range(0, len(px), 4096):
+        b = px[k:k + 4096, None, :]
+        toca = ((cx[None, :, 0] < b[..., 2]) & (b[..., 0] < cx[None, :, 2]) & (cx[None, :, 1] < b[..., 3])
+                & (b[..., 1] < cx[None, :, 3]) & (cx[None, :, 4] <= b[..., 5] + TOL_Z)
+                & (b[..., 4] <= cx[None, :, 5] + TOL_Z)).any(axis=1)
+        for i in np.flatnonzero(toca):
+            saida.add(perto[k + i][0].elemento_id)
     return saida
+
+
+class IndiceVizinhos:
+    """IU.F130 (16/12/2026, comando com o 3D à vista na OBRA-7: `_vizinhos` percorria os ~25 mil prismas em Python,
+    ~10 ms no mover de viga e ~33 ms no apagar): as caixas (x0, y0, x1, y1, z0, z1) de todos os prismas da cena em
+    vetor, guardadas por elemento. `trocar` põe as de um elemento refeito (as antigas ficam mortas até a compactação);
+    `vizinhos` dá o mesmo conjunto que `_vizinhos(prismas, alterados)` com os prismas da cena, sem laço por prisma."""
+
+    COMPACTAR_ACIMA = 4096          # linhas: abaixo disso as mortas ficam (custo desprezível)
+
+    def __init__(self, por_elemento) -> None:
+        self._linhas: dict[str, np.ndarray] = {}           # elemento → índices das linhas vivas
+        caixas, donos = [], []
+        for ident, lista in por_elemento.items():
+            k = len(donos)
+            for p in lista:
+                caixas.append((*_caixa_guardada(p), p.z0, p.z1))
+                donos.append(p.elemento_id)
+            if len(donos) > k:
+                self._linhas[ident] = np.arange(k, len(donos))
+        self._cx = np.array(caixas, dtype=float).reshape(-1, 6)
+        self._donos = np.array(donos, dtype=object)
+        self._vivas = np.ones(len(donos), dtype=bool)
+
+    def trocar(self, ident: str, prismas) -> None:
+        velhas = self._linhas.pop(ident, None)
+        if velhas is not None:
+            self._vivas[velhas] = False
+        prismas = list(prismas)
+        if prismas:
+            k = len(self._donos)
+            novas = np.array([(*_caixa_guardada(p), p.z0, p.z1) for p in prismas], dtype=float).reshape(-1, 6)
+            self._cx = np.concatenate([self._cx, novas])
+            self._donos = np.concatenate([self._donos, np.array([p.elemento_id for p in prismas], dtype=object)])
+            self._vivas = np.concatenate([self._vivas, np.ones(len(prismas), dtype=bool)])
+            self._linhas[ident] = np.arange(k, k + len(prismas))
+        if len(self._vivas) > self.COMPACTAR_ACIMA and self._vivas.sum() < 0.7 * len(self._vivas):
+            self._compactar()
+
+    def _compactar(self) -> None:
+        novo = np.cumsum(self._vivas) - 1
+        self._cx, self._donos = self._cx[self._vivas], self._donos[self._vivas]
+        self._linhas = {k: novo[v] for k, v in self._linhas.items()}
+        self._vivas = np.ones(len(self._donos), dtype=bool)
+
+    def vizinhos(self, alterados) -> set[str]:
+        caixas = []
+        for q in alterados:
+            x0, y0, x1, y1 = _caixa(q)
+            caixas.append(((x0 - 1e-3, y0 - 1e-3, x1 + 1e-3, y1 + 1e-3), q.z0, q.z1, q.elemento_id))
+        saida = {c[3] for c in caixas}
+        if not caixas or not len(self._cx):
+            return saida
+        uniao = (min(c[0][0] for c in caixas), min(c[0][1] for c in caixas),
+                 max(c[0][2] for c in caixas), max(c[0][3] for c in caixas))
+        a = self._cx                                        # `_caixas_tocam(uniao, caixa do prisma)`, em vetor
+        perto = np.flatnonzero(self._vivas & (uniao[0] < a[:, 2]) & (a[:, 0] < uniao[2]) & (uniao[1] < a[:, 3])
+                               & (a[:, 1] < uniao[3]))
+        if len(perto):
+            fora = np.array([d not in saida for d in self._donos[perto]], dtype=bool)
+            perto = perto[fora]
+        if not len(perto):
+            return saida
+        cx = _caixas_que_bastam(np.array([(*c, z0, z1) for c, z0, z1, _ in caixas], dtype=float))
+        px = a[perto]
+        for k in range(0, len(px), 4096):
+            b = px[k:k + 4096, None, :]
+            toca = ((cx[None, :, 0] < b[..., 2]) & (b[..., 0] < cx[None, :, 2]) & (cx[None, :, 1] < b[..., 3])
+                    & (b[..., 1] < cx[None, :, 3]) & (cx[None, :, 4] <= b[..., 5] + TOL_Z)
+                    & (b[..., 4] <= cx[None, :, 5] + TOL_Z)).any(axis=1)
+            saida.update(self._donos[perto[k:k + 4096][toca]])
+        return saida
+
+
+CONTINENTES = 64      # IU.F127: quantas das maiores caixas dos alterados são olhadas como continentes das outras
+
+
+def _caixas_que_bastam(cx: np.ndarray) -> np.ndarray:
+    """IU.F127 (16/12/2026, apagar a V423 do LAZER da OBRA-7: a laje nervurada ajustada leva as ~1.400 cubetas, antes
+    e depois, e a comparação com cada prisma perto parava a tela ~146 ms): só as caixas que decidem o resultado.
+
+    Linhas de `cx`: (x0, y0, x1, y1, z0, z1) dos alterados, já com a folga. Caixa repetida sai (a cubeta de antes e a
+    de depois no mesmo lugar), e sai a caixa contida, nas seis medidas, numa das `CONTINENTES` maiores (a cubeta
+    dentro da caixa da laje e da faixa de cotas dela): todo prisma que toca a contida toca a que a contém (planta:
+    intervalos abertos, a que contém é mais larga; cotas: z0 da que contém ≤ z0 da contida ≤ z1 do prisma + TOL_Z e
+    z0 do prisma ≤ z1 da contida + TOL_Z ≤ z1 da que contém + TOL_Z). Uma caixa só sai por outra DIFERENTE; as que não
+    estão contidas em nenhuma ficam, e a contida numa que saiu está contida na que ficou. O conjunto que toca é o
+    mesmo; os ids dos alterados já estão na saída antes daqui."""
+    if len(cx) <= 8:
+        return cx
+    cx = np.unique(cx, axis=0)
+    if len(cx) <= 8:
+        return cx
+    area = (cx[:, 2] - cx[:, 0]) * (cx[:, 3] - cx[:, 1])
+    ordem = np.argsort(-area, kind="stable")[:CONTINENTES]
+    c = cx[ordem]
+    contida = np.zeros(len(cx), dtype=bool)
+    for k in range(0, len(cx), 4096):
+        a = cx[k:k + 4096, None, :]
+        dentro = ((c[None, :, 0] <= a[..., 0]) & (c[None, :, 1] <= a[..., 1]) & (c[None, :, 2] >= a[..., 2])
+                  & (c[None, :, 3] >= a[..., 3]) & (c[None, :, 4] <= a[..., 4]) & (c[None, :, 5] >= a[..., 5]))
+        dentro[np.arange(len(a))[:, None] + k == ordem[None, :]] = False      # nunca por ela mesma
+        contida[k:k + 4096] = dentro.any(axis=1)
+    return cx[~contida]
+
+
+def _caixa_guardada(p: Prisma) -> tuple[float, float, float, float]:
+    """`_caixa(p)` guardada no próprio prisma (imutável): sem refazer o hash do contorno a cada comando."""
+    caixa = p.__dict__.get("_caixa_planta")
+    if caixa is None:
+        caixa = _caixa(p)
+        object.__setattr__(p, "_caixa_planta", caixa)
+    return caixa
 
 
 def ganha(q: Prisma, p: Prisma) -> bool:
     """`q` recorta `p`: prioridade maior (ou viga que contém a outra) e faixa de cotas de `q` contendo a de `p`."""
     # N.2: volumetria não recorta nem é recortada; P.6c1: o muro (malha varrida) também não, por enquanto
     if q.elemento_id == p.elemento_id or "Volumetria" in (q.tipo, p.tipo) or "Muro" in (q.tipo, p.tipo):
+        return False
+    if q.tipo in TIPOS_TIRANTE or p.tipo in TIPOS_TIRANTE:   # CA3D: malhas inclinadas do tirante (cortina_3d)
         return False
     if not (q.z0 <= p.z0 + TOL_Z and q.z1 >= p.z1 - TOL_Z):
         return False
@@ -118,7 +253,7 @@ def _ordem(p: Prisma) -> tuple:
 
 def _pedacos(arvore) -> list[tuple[tuple, tuple]]:
     """Polígonos externos com os furos de cada um, a partir da árvore do Clipper."""
-    saida = []
+    externos: list = []          # (contorno, [furos]) em inteiros do Clipper
     pilha = list(arvore.Childs)
     while pilha:
         no = pilha.pop()
@@ -126,9 +261,23 @@ def _pedacos(arvore) -> list[tuple[tuple, tuple]]:
             continue
         furos = []
         for filho in no.Childs:          # furos do externo; ilhas dentro dos furos voltam à pilha
-            furos.append(_real(filho.Contour))
+            furos.append(filho.Contour)
             pilha.extend(filho.Childs)
-        saida.append((_real(no.Contour), tuple(furos)))
+        externos.append((no.Contour, furos))
+    aneis = [a for c, f in externos for a in (c, *f)]
+    if sum(map(len, aneis)) < 64:
+        return [(_real(c), tuple(_real(x) for x in f)) for c, f in externos]
+    # fluidez (11/12/2026): os anéis todos em metros de uma vez (a laje nervurada tem 1.400 furos); a divisão em
+    # float64 do numpy dá o mesmo número que `x / ESCALA` do Python (inteiro exato em float64, divisão arredondada)
+    pontos = (np.asarray([v for a in aneis for v in a], dtype=np.float64) / ESCALA).tolist()
+    reais, k = [], 0
+    for a in aneis:
+        reais.append(tuple(map(tuple, pontos[k:k + len(a)])))
+        k += len(a)
+    saida, k = [], 0
+    for c, f in externos:
+        saida.append((reais[k], tuple(reais[k + 1:k + 1 + len(f)])))
+        k += 1 + len(f)
     return saida
 
 
@@ -194,6 +343,55 @@ def _esticar(p: Prisma, meio, u, d: float) -> Prisma:
     return replace(p, contorno=tuple(novo))
 
 
+def _saida_do_raio(o, u, contorno) -> float | None:
+    """t em que o raio o + t·u sai do polígono convexo `contorno` (Cyrus–Beck), ou None se não o cruza para a frente."""
+    n = len(contorno)
+    area2 = sum(contorno[k][0] * contorno[(k + 1) % n][1] - contorno[(k + 1) % n][0] * contorno[k][1] for k in range(n))
+    sentido = 1.0 if area2 > 0 else -1.0
+    t0, t1 = -math.inf, math.inf
+    for k in range(n):
+        a, b = contorno[k], contorno[(k + 1) % n]
+        nx, ny = sentido * (b[1] - a[1]), -sentido * (b[0] - a[0])        # normal para fora
+        num = nx * (o[0] - a[0]) + ny * (o[1] - a[1])
+        den = nx * u[0] + ny * u[1]
+        if abs(den) < 1e-15:
+            if num > 1e-12:
+                return None                                              # paralelo e por fora
+            continue
+        t = -num / den
+        if den > 0:
+            t1 = min(t1, t)
+        else:
+            t0 = max(t0, t)
+    if t0 > t1 + 1e-12 or t1 <= 1e-12:
+        return None
+    return t1
+
+
+def _alcance_da_ponta(contorno, m, u, outro) -> float:
+    """Quanto a face de ponta em `m` (direção para fora `u`) avança para fechar o canto em L com `outro`: até onde o meio
+    e os cantos da face, andando em `u`, saem do outro (o menor dos que o cruzam). D-2048 (OBRA-10, V317 a 45° da viga
+    de bordo da Cobertura): a projeção do contorno inteiro do outro em `u`, que só vale no canto em esquadria, esticava
+    a viga oblíqua até a ponta longe da outra (12 m, 0,73 m³ de peso próprio numa viga de 0,08 m³). No canto em
+    esquadria dá a face de fora, como antes."""
+    face = [c for c in contorno if abs((c[0] - m[0]) * u[0] + (c[1] - m[1]) * u[1]) < 1e-6]
+    if len(outro) >= 3 and _convexo(outro):
+        saidas = [t for t in (_saida_do_raio(c, u, outro) for c in [m] + face) if t is not None]
+        return min(saidas) if saidas else 0.0
+    return max((c[0] - m[0]) * u[0] + (c[1] - m[1]) * u[1] for c in outro)
+
+
+def _convexo(contorno) -> bool:
+    n = len(contorno)
+    sinais = set()
+    for k in range(n):
+        a, b, c = contorno[k], contorno[(k + 1) % n], contorno[(k + 2) % n]
+        z = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+        if abs(z) > 1e-12:
+            sinais.add(z > 0)
+    return len(sinais) <= 1
+
+
 @functools.lru_cache(maxsize=1024)
 def _cantos_do_grupo(grupo: tuple[Prisma, ...]) -> tuple[tuple, tuple]:
     """Cantos em L de um pavimento e ocorrência: (id → viga esticada, id → trechos que a cortam). Guardado pelas
@@ -245,7 +443,7 @@ def _cantos_do_grupo(grupo: tuple[Prisma, ...]) -> tuple[tuple, tuple]:
         for x, outro, m, u in ((p, q, mp, up), (q, p, mq, uq)):
             if mesmo and x is segundo:
                 continue
-            alcance = max((c[0] - m[0]) * u[0] + (c[1] - m[1]) * u[1] for c in outro.contorno)
+            alcance = _alcance_da_ponta(x.contorno, m, u, outro.contorno)
             if alcance > 0:
                 # a mesma ponta em dois cantos avança até a face mais longe, uma vez só (não soma)
                 chave = (round(m[0], 6), round(m[1], 6))
@@ -293,7 +491,12 @@ def fechar_cantos(prismas: Iterable[Prisma]) -> list[Prisma]:
     return saida
 
 
-_ULTIMO: list = []          # J.7: (chave, resultado) do último recorte; as várias vistas 3D pedem o mesmo
+# J.7: (chave, resultado) dos últimos recortes; as várias vistas 3D pedem o mesmo. EM.5 (11/12/2026): um guardado para o
+# edifício inteiro (`somente` None) e outro para a edição (`somente`): a edição da vista 3D (até uma troca só de
+# documento, `somente` vazio) apagava o do edifício, e a planta de fôrmas exportada para a folha (quantitativos da
+# tabela de consumo) refazia o edifício inteiro (27 s na OBRA-7) a cada emissão
+_ULTIMO: list = []
+_TRAVA_ULTIMO = threading.Lock()      # MS.4 (11/12/2026): a vista 3D na tela recorta noutra linha
 
 
 def recortar_encontros(prismas: Iterable[Prisma], somente: set[str] | None = None) -> dict[str, list[Prisma]]:
@@ -304,10 +507,14 @@ def recortar_encontros(prismas: Iterable[Prisma], somente: set[str] | None = Non
     O último resultado fica guardado: com as mesmas entradas (prismas iguais, mesmo `somente`), volta sem recalcular
     (cada vista 3D aberta recorta o mesmo edifício a cada comando; latência do G05A, J.7)."""
     chave = (tuple(prismas), None if somente is None else frozenset(somente))
-    if _ULTIMO and _ULTIMO[0][0] == chave:
-        return {k: list(v) for k, v in _ULTIMO[0][1].items()}
+    with _TRAVA_ULTIMO:
+        ultimos = list(_ULTIMO)
+    for guardada, resultado in ultimos:
+        if (guardada[1] is None) == (chave[1] is None) and guardada == chave:
+            return {k: list(v) for k, v in resultado.items()}
     saida = _recortar_encontros(chave[0], somente)
-    _ULTIMO[:] = [(chave, saida)]
+    with _TRAVA_ULTIMO:
+        _ULTIMO[:] = [x for x in _ULTIMO if (x[0][1] is None) != (chave[1] is None)] + [(chave, saida)]
     return {k: list(v) for k, v in saida.items()}
 
 
@@ -319,7 +526,66 @@ def _celulas(c: tuple, z0: float, z1: float) -> tuple[tuple[int, int, int], ...]
                  for j in range(int(c[1] // CELULA), int(c[3] // CELULA) + 1))
 
 
+# IU.F161: tipos que recortam, aparam ou cortam em 3D um alvo (`ganha`: pilar e viga; `CORTADORES_3D`: sapata, bloco,
+# laje, viga e pilar; `_aparar_estacas`: bloco e sapata). Os outros só entram no recorte da edição como alvos
+TIPOS_QUE_CORTAM = frozenset({"Pilar", "Viga", "Laje", "Sapata", "Bloco"})
+
+
+def _vizinhanca_da_edicao(prismas, somente) -> list[Prisma]:
+    """IU.F161 (22/12/2026, frente do modelador; o recorte do apagar viga no LAZER da OBRA-7 percorria os ~24 mil
+    prismas do edifício, 20 ms na nuvem e 47–156 ms de CPU no notebook): os prismas da edição (`somente`) e só os que
+    podem mexer neles, na ordem de entrada. O resultado é o mesmo do edifício inteiro porque toda relação que muda um
+    alvo pede faixas de cota que se tocam (`ganha` e `ganha_em_parte`, `_aparar_estacas` e `_recortar_em_3d`; o índice
+    separa por cota) e só os tipos de `TIPOS_QUE_CORTAM` mexem em alguém. As vigas entram por grupo (pavimento,
+    ocorrência) inteiro: `fechar_cantos` estica e corta só dentro do grupo e não muda cotas, então um grupo cuja faixa
+    não toca a de nenhum alvo não muda nenhum alvo, e um grupo que toca sai com os mesmos cantos. A folga de cota é
+    `TOL_Z` (as relações usam `TOL_Z` ou menos). Prova: `tools/bench/recorte_vizinhanca_igual.py`."""
+    faixas: list[tuple[float, float]] = []
+    grupos: dict[tuple, list[float]] = {}
+    for p in prismas:
+        if p.elemento_id in somente:
+            faixas.append((p.z0, p.z1))
+        if p.tipo == "Viga":
+            g = grupos.get((p.pavimento_id, p.ocorrencia))
+            if g is None:
+                grupos[(p.pavimento_id, p.ocorrencia)] = [p.z0, p.z1]
+            else:
+                if p.z0 < g[0]:
+                    g[0] = p.z0
+                if p.z1 > g[1]:
+                    g[1] = p.z1
+    if not faixas:
+        return []
+    faixas.sort()
+    juntas: list[list[float]] = []                  # faixas dos alvos juntas (com a folga), em ordem
+    for z0, z1 in faixas:
+        if juntas and z0 - TOL_Z <= juntas[-1][1]:
+            juntas[-1][1] = max(juntas[-1][1], z1 + TOL_Z)
+        else:
+            juntas.append([z0 - TOL_Z, z1 + TOL_Z])
+    inicios = [j[0] for j in juntas]
+
+    def toca(z0: float, z1: float) -> bool:
+        k = bisect.bisect_right(inicios, z1) - 1     # a última faixa que começa até z1
+        return k >= 0 and juntas[k][1] >= z0
+
+    grupos_perto = {g for g, (z0, z1) in grupos.items() if toca(z0, z1)}
+    return [p for p in prismas if p.elemento_id in somente
+            or (p.tipo in TIPOS_QUE_CORTAM and ((p.pavimento_id, p.ocorrencia) in grupos_perto if p.tipo == "Viga"
+                                                else toca(p.z0, p.z1)))]
+
+
+# IU.F163: ESTRUCTO_RECORTE_NUCLEO=0 desliga (o recorte da edição volta a ser todo contado aqui, em Python)
+RECORTE_NO_NUCLEO = os.environ.get("ESTRUCTO_RECORTE_NUCLEO", "1") != "0"
+
+
 def _recortar_encontros(prismas, somente) -> dict[str, list[Prisma]]:
+    if somente is not None and RECORTE_NO_NUCLEO and _rs is not None and hasattr(_rs, "recortar_edicao"):
+        saida = _recortar_edicao_no_nucleo(prismas, somente)
+        if saida is not None:
+            return saida
+    if somente is not None:
+        prismas = _vizinhanca_da_edicao(prismas, somente)
     todos = fechar_cantos(prismas)
     alvos = todos if somente is None else [p for p in todos if p.elemento_id in somente]
     cortadores = [q for q in todos if q.tipo in ("Pilar", "Viga")]       # só pilar e viga recortam alguém
@@ -341,8 +607,10 @@ def _recortar_encontros(prismas, somente) -> dict[str, list[Prisma]]:
     for q in cortadores:
         for cel in celulas(caixas[q.id], q):
             indice.setdefault(cel, []).append(q)
+    from estructo.prioridade import ceder              # M11: noutra linha, cede a vez à tela entre os elementos
     saida: dict[str, list[Prisma]] = {}
     for p in alvos:
+        ceder()
         vistos: dict[str, Prisma] = {}
         parciais: dict[str, Prisma] = {}
         for cel in celulas(caixas[p.id], p):
@@ -359,6 +627,55 @@ def _recortar_encontros(prismas, somente) -> dict[str, list[Prisma]]:
     marcar_emendas(saida, todos)
     return saida
 
+
+
+_CAMPOS_DA_PECA = ("id", "contorno", "furos", "z0", "z1", "emendas")
+
+
+def _recortar_edicao_no_nucleo(prismas, somente) -> dict[str, list[Prisma]] | None:
+    """IU.F163 (22/12/2026, frente do modelador: o 3D na tela ficava em dia centenas de ms depois do comando porque o
+    recorte, noutra linha, disputava a trava do Python com a planta e cedia a vez a ela a cada elemento): o recorte da
+    edição contado no núcleo em Rust (`estructo_nucleo.recortar_edicao`), sem a trava do Python. O núcleo repete passo a
+    passo esta função (vizinhança, cantos em L, `recortar`, `_sob_e_sobre`, estacas, emendas) com o mesmo Clipper do
+    pyclipper; aqui só se montam os prismas que mudaram (`replace` do de origem) e se faz o recorte em 3D da escada e
+    da viga alavanca (`recortar_solido`, com os cortadores que o núcleo achou) e as emendas desses elementos depois
+    dele, como em `_recortar_encontros`. None: o núcleo recusou (prisma ou polígono fora do que ele cobre) e a conta é a
+    de sempre. Prova: tools/bench/recorte_nucleo_igual.py (igual ao Python, prisma a prisma, em 11 obras)."""
+    if not isinstance(prismas, (tuple, list)):
+        prismas = tuple(prismas)
+    r = _rs.recortar_edicao(prismas, somente if isinstance(somente, (set, frozenset)) else set(somente))
+    if r is None:
+        return None
+    pecas, todos = r
+    saida: dict[str, list[Prisma]] = {}
+    cortar_3d = []
+    for elemento, lista in pecas:
+        feitos = []
+        for o, *mudou, perto in lista:
+            base = prismas[o]
+            mudancas = {k: v for k, v in zip(_CAMPOS_DA_PECA, mudou) if v is not None}
+            feitos.append(replace(base, **mudancas) if mudancas else base)
+            if perto is not None:
+                cortar_3d.append((elemento, len(feitos) - 1, perto))
+        saida[elemento] = feitos
+    if cortar_3d:
+        from estructo.geometria.recorte_malha import recortar_solido
+        montados: dict[int, Prisma] = {}
+
+        def cortador(i: int) -> Prisma:
+            if i not in montados:
+                o, ident, contorno = todos[i]
+                mudancas = {k: v for k, v in (("id", ident), ("contorno", contorno)) if v is not None}
+                montados[i] = replace(prismas[o], **mudancas) if mudancas else prismas[o]
+            return montados[i]
+
+        memo_cortadores: dict = {}
+        for elemento, k, perto in cortar_3d:
+            novo = recortar_solido(saida[elemento][k], [cortador(i) for i in perto], memo_cortadores)
+            if novo is not None:
+                saida[elemento][k] = novo
+        marcar_emendas({e: saida[e] for e in dict.fromkeys(e for e, _k, _p in cortar_3d)}, None)
+    return saida
 
 # 28/11/2026 (Eng. Rodrigo, «recorte próprio agora»): encontros que o recorte em planta não resolve, cortados em 3D
 # (`recorte_malha`): a viga alavanca na superfície da sapata ou do bloco (a sapata chanfrada recebe a viga pela rampa)
@@ -379,6 +696,7 @@ def _recortar_em_3d(saida: dict[str, list[Prisma]], todos) -> None:
     if not cortadores:
         return
     caixas = {q.id: _caixa_3d(q) for q in cortadores}
+    memo_cortadores: dict = {}                          # IU.F48: cada cortador feito uma vez na passada
     for lista in saida.values():
         for k, p in enumerate(lista):
             aceitos = CORTADORES_3D.get(p.tipo)
@@ -389,7 +707,7 @@ def _recortar_em_3d(saida: dict[str, list[Prisma]], todos) -> None:
                      and all(caixas[q.id][i] < cp[i + 3] - TOL_Z and cp[i] < caixas[q.id][i + 3] - TOL_Z
                              for i in range(3))]
             if perto:
-                novo = recortar_solido(p, perto)
+                novo = recortar_solido(p, perto, memo_cortadores)
                 if novo is not None:
                     lista[k] = novo
     for chave in list(saida):
@@ -432,17 +750,153 @@ def _contido(a, b, c, d, tol: float = 1e-6) -> bool:
     return True
 
 
-def _dentro(ponto, q: Prisma) -> bool:
+def _dentro(ponto, q: Prisma, memo: dict | None = None) -> bool:
+    """O ponto DENTRO do contorno de q e FORA de todos os furos. ADR-0017 (11/12/2026): com `memo` e o núcleo
+    compilado, q vira uma `Regiao` lida uma vez e a conta roda lá (igual bit a bit; I3 do ranking: 4,9 milhões de
+    chamadas por comando em `marcar_emendas`)."""
+    if memo is not None and _rs is not None:
+        guardado = memo.get(id(q))
+        if guardado is None or guardado[0] is not q:
+            guardado = (q, _rs.Regiao(q.contorno, q.furos))
+            memo[id(q)] = guardado
+        return guardado[1].dentro(ponto[0], ponto[1])
     if pg.ponto_no_poligono(ponto, q.contorno) != pg.DENTRO:
         return False
     return all(pg.ponto_no_poligono(ponto, f) == pg.FORA for f in q.furos)
+
+
+_FOLGA_CAIXA = 1e-5     # `_contido` aceita até 2·tol (2 µm) fora do segmento: a caixa com 10 µm não perde nenhum
+
+
+def _lados(q: Prisma, memo: dict) -> tuple:
+    """Os lados dos anéis de q (na ordem de `_aneis_da_malha`) e as caixas deles em vetor, uma vez por prisma
+    (11/12/2026: a laje de 1.644 cubetas refazia os anéis inteiros para cada lado do vizinho)."""
+    guardado = memo.get(id(q))
+    if guardado is not None and guardado[0] is q:
+        return guardado[1]
+    saida = _lados_da_planta(q.contorno, q.furos)
+    memo[id(q)] = (q, saida)
+    return saida
+
+
+@functools.lru_cache(maxsize=1 << 16)
+def _lados_da_planta(contorno, furos) -> tuple:
+    """`_lados` pelo valor da planta (11/12/2026, modelador sem travar: a laje vizinha de vários prismas, ou repetida
+    nos pavimentos tipo, não refaz os lados). Os vetores não são alterados por quem recebe."""
+    q = _Geo(contorno, furos)
+    lados = [(an[j], an[(j + 1) % len(an)]) for an in _aneis_da_malha(q) for j in range(len(an))]
+    if lados:
+        arr = np.asarray([(c[0], c[1], d[0], d[1]) for c, d in lados], dtype=np.float64)
+        caixas = (np.minimum(arr[:, 0], arr[:, 2]) - _FOLGA_CAIXA, np.maximum(arr[:, 0], arr[:, 2]) + _FOLGA_CAIXA,
+                  np.minimum(arr[:, 1], arr[:, 3]) - _FOLGA_CAIXA, np.maximum(arr[:, 1], arr[:, 3]) + _FOLGA_CAIXA)
+    else:
+        caixas = None
+    return lados, caixas
+
+
+def _sobre_um_lado(a, b, lados_e_caixas) -> bool:
+    """`any(_contido(a, b, c, d))` pelos lados cd de q, só nos lados cuja caixa (com folga) tem a e b."""
+    lados, caixas = lados_e_caixas
+    if not lados:
+        return False
+    x0, x1, y0, y1 = caixas
+    xa, xb = min(a[0], b[0]), max(a[0], b[0])
+    ya, yb = min(a[1], b[1]), max(a[1], b[1])
+    perto = np.flatnonzero((x0 <= xa) & (xb <= x1) & (y0 <= ya) & (yb <= y1))
+    return any(_contido(a, b, *lados[j]) for j in perto.tolist())
+
+
+_BLOCO_LADOS = 1 << 22      # elementos da matriz lados de p × lados de q montada de uma vez
+
+
+def _caixas_dos_furos(q: Prisma, memo: dict):
+    """Caixas dos furos de q com a folga de 2·TOL de `pg.ponto_no_poligono` (xmin, xmax, ymin, ymax), em vetor, uma
+    vez por prisma."""
+    guardado = memo.get(("furos", id(q)))
+    if guardado is not None and guardado[0] is q:
+        return guardado[1]
+    folga = 2.0 * pg.TOL
+    caixas = None
+    if q.furos:
+        x0, x1, y0, y1 = [], [], [], []
+        for f in q.furos:
+            xs = [v[0] for v in f]
+            ys = [v[1] for v in f]
+            x0.append(min(xs) - folga if xs else math.inf)
+            x1.append(max(xs) + folga if xs else -math.inf)
+            y0.append(min(ys) - folga if ys else math.inf)
+            y1.append(max(ys) + folga if ys else -math.inf)
+        caixas = (np.asarray(x0), np.asarray(x1), np.asarray(y0), np.asarray(y1))
+    memo[("furos", id(q))] = (q, caixas)
+    return caixas
+
+
+def _dentro_varios(pontos: list, q: Prisma, memo: dict) -> list[bool]:
+    """`_dentro(ponto, q)` de cada ponto, com os furos de q triados pela caixa em matriz: o ponto fora da caixa (com
+    2·TOL de folga) de um furo dá FORA nele sem percorrer as arestas, a mesma resposta de `pg.ponto_no_poligono`
+    (fluidez, 11/12/2026: a laje nervurada de 1.400 cubetas percorria todos os furos para cada lado do vizinho).
+    ADR-0017: com o núcleo compilado, q vira uma `Regiao` (lida uma vez, guardada em `memo`) e a conta inteira roda lá,
+    com a mesma resposta."""
+    if _rs is not None:
+        chave = ("regiao", id(q))
+        guardado = memo.get(chave)
+        if guardado is None or guardado[0] is not q:
+            guardado = memo[chave] = (q, _rs.Regiao(q.contorno, q.furos))
+        return guardado[1].dentro_lote(pontos)
+    saida = [pg.ponto_no_poligono(pt, q.contorno) == pg.DENTRO for pt in pontos]
+    caixas = _caixas_dos_furos(q, memo)
+    quais = [k for k, ok in enumerate(saida) if ok]
+    if caixas is None or not quais:
+        return saida
+    x0, x1, y0, y1 = caixas
+    xy = np.asarray([pontos[k] for k in quais], dtype=np.float64)
+    x, y = xy[:, 0:1], xy[:, 1:2]
+    passo = max(1, _BLOCO_LADOS // len(x0))
+    for k0 in range(0, len(quais), passo):
+        sl = slice(k0, k0 + passo)
+        linhas, colunas = np.nonzero((x0 <= x[sl]) & (x[sl] <= x1) & (y0 <= y[sl]) & (y[sl] <= y1))
+        for i, j in zip(linhas.tolist(), colunas.tolist()):
+            k = quais[k0 + i]
+            if saida[k] and pg.ponto_no_poligono(pontos[k], q.furos[j]) != pg.FORA:
+                saida[k] = False
+    return saida
+
+
+def _lados_sobre(lados_p: list, caixas_p: tuple, q: Prisma, memo: dict) -> list[int]:
+    """Índices dos lados (a, b) de `lados_p` que estão sobre um lado de q: `_sobre_um_lado` de cada lado de p de uma
+    vez, com a triagem pelas caixas em matriz (as mesmas comparações) e `_contido` só nos pares que passam."""
+    lados_q, caixas_q = _lados(q, memo)
+    if not lados_q:
+        return []
+    qx0, qx1, qy0, qy1 = caixas_q
+    xa, xb, ya, yb = caixas_p
+    passo = max(1, _BLOCO_LADOS // len(lados_q))
+    saida = []
+    for k in range(0, len(lados_p), passo):
+        sl = slice(k, k + passo)
+        m = ((qx0[None, :] <= xa[sl, None]) & (xb[sl, None] <= qx1[None, :])
+             & (qy0[None, :] <= ya[sl, None]) & (yb[sl, None] <= qy1[None, :]))
+        linhas, colunas = np.nonzero(m)
+        if not len(linhas):
+            continue
+        cortes = np.flatnonzero(np.diff(linhas)) + 1
+        for ls, cs in zip(np.split(linhas, cortes), np.split(colunas, cortes)):
+            i = k + int(ls[0])
+            a, b = lados_p[i][2], lados_p[i][3]
+            if any(_contido(a, b, *lados_q[j]) for j in cs.tolist()):
+                saida.append(i)
+    return saida
 
 
 def marcar_emendas(saida: dict[str, list[Prisma]], todos) -> None:
     """Sem linhas fantasmas (pedido do Eng. Rodrigo de 27/11/2026): onde um prisma termina e outro do MESMO elemento
     começa na mesma cota, com o lado sobre um lado do outro e o sólido do mesmo lado (emenda de lances do pilar,
     trechos empilhados), a face lateral continua plana e a aresta do anel some da vista. Entre elementos diferentes a
-    linha fica (o Trimble desenha o contorno de cada objeto)."""
+    linha fica (o Trimble desenha o contorno de cada objeto).
+
+    Na edição (`recortar_encontros` com `somente`), `saida` só tem os elementos refeitos, e só eles são marcados.
+    Fluidez (11/12/2026): os lados de p contra os de cada vizinho q em matriz e os furos de q triados pela caixa; as
+    condições são as de sempre (lado sobre um lado de q e o ponto 1 mm para dentro do sólido dentro de q)."""
     grupos: dict[str, list[Prisma]] = {}
     for lista in saida.values():
         for p in lista:
@@ -457,27 +911,57 @@ def marcar_emendas(saida: dict[str, list[Prisma]], todos) -> None:
             abaixo = [q for q in outros if q is not p and abs(q.z1 - p.z0) <= TOL_Z]
             if not acima and not abaixo:
                 continue
-            marcas = set()
-            for ia, anel in enumerate(_aneis_da_malha(p)):
-                m = len(anel)
-                for i in range(m):
-                    a, b = anel[i], anel[(i + 1) % m]
-                    comp = math.dist(a, b)
-                    if comp < 1e-9:
-                        continue
-                    # ponto 1 mm para dentro do sólido (à esquerda do lado), no meio dele
-                    meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-                    dentro = (meio[0] - (b[1] - a[1]) / comp * 1e-3, meio[1] + (b[0] - a[0]) / comp * 1e-3)
-                    for cota, vizinhos in (("z1", acima), ("z0", abaixo)):
-                        for q in vizinhos:
-                            if not _dentro(dentro, q):
-                                continue
-                            if any(_contido(a, b, an[j], an[(j + 1) % len(an)])
-                                   for an in _aneis_da_malha(q) for j in range(len(an))):
-                                marcas.add((ia, i, cota))
-                                break
+            marcas = _marcas_de_emenda(p.contorno, p.furos, tuple((q.contorno, q.furos) for q in acima),
+                                       tuple((q.contorno, q.furos) for q in abaixo))
             if marcas:
                 lista[k] = replace(p, emendas=frozenset(marcas))
+
+
+class _Geo:
+    """Só a planta de um prisma (o que as emendas olham)."""
+    __slots__ = ("contorno", "furos")
+
+    def __init__(self, contorno, furos) -> None:
+        self.contorno, self.furos = contorno, furos
+
+
+@functools.lru_cache(maxsize=1 << 16)
+def _marcas_de_emenda(contorno, furos, geo_acima: tuple, geo_abaixo: tuple) -> frozenset:
+    """Lados dos anéis de p (na ordem de `_aneis_da_malha`) sobre um lado de um vizinho acima (z1) ou abaixo (z0)
+    com o sólido do mesmo lado. Só depende da planta de p e da dos vizinhos: guardado pelo valor (11/12/2026,
+    modelador sem travar: a laje nervurada repetida nos pavimentos tipo era refeita em cada um a cada comando, e as
+    lajes que o comando não toca também)."""
+    p = _Geo(contorno, furos)
+    acima = [_Geo(*g) for g in geo_acima]
+    abaixo = [_Geo(*g) for g in geo_abaixo]
+    memo_lados: dict = {}
+    lados_p = []          # (ia, i, a, b, ponto 1 mm para dentro do sólido, à esquerda do lado, no meio dele)
+    for ia, anel in enumerate(_aneis_da_malha(p)):
+        m = len(anel)
+        for i in range(m):
+            a, b = anel[i], anel[(i + 1) % m]
+            comp = math.dist(a, b)
+            if comp < 1e-9:
+                continue
+            meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+            dentro = (meio[0] - (b[1] - a[1]) / comp * 1e-3, meio[1] + (b[0] - a[0]) / comp * 1e-3)
+            lados_p.append((ia, i, a, b, dentro))
+    if not lados_p:
+        return frozenset()
+    arr = np.asarray([(a[0], a[1], b[0], b[1]) for _, _, a, b, _ in lados_p], dtype=np.float64)
+    caixas_p = (np.minimum(arr[:, 0], arr[:, 2]), np.maximum(arr[:, 0], arr[:, 2]),
+                np.minimum(arr[:, 1], arr[:, 3]), np.maximum(arr[:, 1], arr[:, 3]))
+    marcas = set()
+    for cota, vizinhos in (("z1", acima), ("z0", abaixo)):
+        for q in vizinhos:
+            sobre = [i for i in _lados_sobre(lados_p, caixas_p, q, memo_lados)
+                     if (lados_p[i][0], lados_p[i][1], cota) not in marcas]
+            if not sobre:
+                continue
+            for i, ok in zip(sobre, _dentro_varios([lados_p[i][4] for i in sobre], q, memo_lados)):
+                if ok:
+                    marcas.add((lados_p[i][0], lados_p[i][1], cota))
+    return frozenset(marcas)
 
 
 def ganha_em_parte(q: Prisma, p: Prisma) -> bool:

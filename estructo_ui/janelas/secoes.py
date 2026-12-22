@@ -31,6 +31,8 @@ PROPRIEDADES = (  # chave, rótulo, grandeza
 
 
 class SubstituirSecoes(QUndoCommand):
+    muda_vistas = False      # o catálogo não aparece na planta nem no 3D: as vistas não remontam (11/12/2026)
+
     def __init__(self, projeto: Projeto, novas: list[Secao]) -> None:
         super().__init__("Alterar seções")
         self.projeto = projeto

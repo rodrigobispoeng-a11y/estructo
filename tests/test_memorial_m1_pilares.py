@@ -34,6 +34,9 @@ from estructo.pilares.calculadora import DadosPilar, calcular
 from estructo.pilares.memoria_pilar import memoria_do_pilar
 from estructo.pilares.processamento import LanceProcessado, PilarProcessado
 
+# D-2238: oráculos à mão com a carga da viga também no trecho rígido (comportamento anterior)
+pytestmark = pytest.mark.usefixtures("carga_viga_no_rigido_antes_d2238")
+
 KN_TF = 9.80665
 
 

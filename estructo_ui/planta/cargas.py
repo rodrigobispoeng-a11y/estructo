@@ -19,8 +19,18 @@ from PySide6.QtWidgets import QGraphicsPathItem
 from PySide6.QtWidgets import QGraphicsPolygonItem
 from estructo import planta as pl
 from estructo.modelo.elementos import FONTE_PADRAO
-from estructo_ui.desenho2d.texto_romans import TextoCad
+from estructo_ui.desenho2d.texto_romans import TextoCad, filhos_desenhados
 from estructo_ui.planta.comum import (CORES_CARGAS, Z, Z_ROTULO)
+import shiboken6
+
+
+def _valor(obj):
+    """M3: o valor de uma carga para a chave do grupo (`assinaturas.assinatura`; o repr se não for dataclass)."""
+    from estructo.modelo.assinaturas import assinatura
+    try:
+        return assinatura(obj)
+    except TypeError:
+        return repr(obj)
 
 
 class CargasPlantaMixin:
@@ -69,7 +79,7 @@ class CargasPlantaMixin:
         if titulo is None or not titulo.isVisible():
             return None, None
         caixa = titulo.sceneBoundingRect()
-        for filho in titulo.childItems():                 # dimensão, desnível: o que estiver visível embaixo
+        for filho in filhos_desenhados(titulo):           # dimensão, desnível: o que estiver visível embaixo
             if filho.isVisible():
                 caixa = caixa.united(filho.sceneBoundingRect())
         centro = titulo.sceneBoundingRect().center().x()
@@ -78,14 +88,117 @@ class CargasPlantaMixin:
             if not ident.startswith(laje_id + pl.SEPARADOR_MARCA_NIVEL) or not marca.isVisible():
                 continue
             m = marca.sceneBoundingRect()
-            for filho in marca.childItems():
+            for filho in filhos_desenhados(marca):
                 m = m.united(filho.sceneBoundingRect())
             # embaixo do título (até a distância da automática e um pouco) e cruzando a vertical do centro
             if caixa.top() - perto <= m.bottom() <= caixa.top() + 1e-9 and m.left() <= centro <= m.right():
                 caixa = caixa.united(m)
         return (centro, caixa.top() - 0.9 * folga), "centro"   # y para cima: top() é a borda de baixo
 
-    def _desenhar_cargas(self) -> None:
+    def _desenhar_cargas(self, antes=()) -> None:
+        """M3 (12/12/2026, Eng. Rodrigo: comando abaixo de 100 ms): no redesenho por partes (`CenaPlanta.gravados`),
+        cada grupo de carga (o retângulo da viga, o «CD» da laje, a carga pontual…) com os mesmos valores lidos da vez
+        anterior volta à cena com os itens dele, no mesmo ponto da pilha, em vez de refeito; só o grupo que mudou é
+        desenhado de novo (12 ms no OBRA-7 a cada comando, refazendo todas). A chave de cada grupo leva tudo o que o
+        desenho dele lê; a escala, o fundo e a cena entram no contexto (outro contexto: tudo refeito).
+
+        IU.F98 (14/12/2026, cortar os tempos do modelador): o grupo igual nem sai da cena. Antes os ~160 grupos do OBRA-7
+        TÉRREO saíam com o resto (`_tirar_o_que_nao_fica`) e voltavam a cada comando: a região a repintar pegava a
+        planta inteira em ~600 retângulos (pintura ~50 ms em todo comando). Os itens das cargas ficam fora do `resto`
+        (gravados à parte); o grupo que mudou ou sumiu sai aqui. A pilha fica a da planta desenhada inteira: o grupo
+        refeito vai antes do próximo que ficou (de mesmo Z), e o que entrou antes das cargas neste redesenho (`antes`)
+        vai antes do primeiro de mesmo Z que ficou."""
+        import shiboken6
+        cena = self.cena
+        gravados = getattr(cena, "gravados", None)
+        contexto = (id(cena), self.escala_vista, self.fundo_e_escuro())
+        guardado = getattr(self, "_cargas_guardadas", None)
+        velhas = {}
+        if guardado is not None:
+            if guardado[0] == contexto and gravados is not None:
+                velhas = dict(guardado[1])
+            else:
+                for achado in guardado[1].values():
+                    self._tirar_carga(achado)
+        self._cargas_velhas = velhas
+        self._cargas_ordem = {lugar: k for k, lugar in enumerate(velhas)}   # o grupo que fica segue a ordem de antes
+        self._cargas_ultima = -1
+        self._cargas_novas = novas = {} if gravados is not None else None
+        self._cargas_ficaram = ficaram = set()
+        if gravados is not None:
+            cena.gravados = []                         # fora do `resto`: o grupo igual fica na cena
+        try:
+            self._desenhar_cargas_inteiras()
+        finally:
+            for achado in self._cargas_velhas.values():  # grupos que sumiram (ou não foram desenhados agora)
+                self._tirar_carga(achado)
+            if gravados is not None:
+                cena.gravados = gravados
+            self._cargas_guardadas = (contexto, novas) if novas is not None else None
+            self._cargas_velhas = self._cargas_novas = self._cargas_ficaram = None
+        if not novas or not ficaram:
+            return
+        self._desenhos_mantidos = set(getattr(self, "_desenhos_mantidos", ())) | {
+            a[2] for lugar, a in novas.items() if lugar in ficaram and a[2] is not None}
+        # a pilha: cada item de grupo refeito vai antes do primeiro item de mesmo Z do próximo grupo que ficou (só a ordem
+        # entre itens de mesmo Z conta no Qt), como na planta desenhada inteira
+        alvos: dict = {}
+        for lugar, achado in reversed(novas.items()):
+            if lugar in ficaram:
+                for item in reversed(achado[1]):
+                    alvos[item.zValue()] = item
+            else:
+                for item in achado[1]:
+                    alvo = alvos.get(item.zValue())
+                    if alvo is not None:
+                        item.stackBefore(alvo)
+                for item in reversed(achado[1]):        # o grupo refeito antes deste vai antes dele
+                    alvos[item.zValue()] = item
+        for item in antes:
+            alvo = alvos.get(item.zValue()) if shiboken6.isValid(item) and item.scene() is cena else None
+            if alvo is not None:
+                item.stackBefore(alvo)
+
+    def _tirar_carga(self, achado) -> None:
+        import shiboken6
+        for item in achado[1]:
+            if shiboken6.isValid(item) and item.scene() is self.cena:
+                self.cena.removeItem(item)
+
+    def _repor_carga(self, chave) -> bool:
+        """O grupo da vez anterior com a mesma chave fica na cena (True); senão False, o grupo velho sai e quem chama
+        desenha."""
+        novas = getattr(self, "_cargas_novas", None)
+        if novas is None:
+            return False
+        lugar = chave[:2]                                  # (tipo, id): a chave inteira tem listas (não é hashável)
+        achado = self._cargas_velhas.pop(lugar, None)
+        if achado is None:
+            return False
+        k = self._cargas_ordem[lugar]
+        if (achado[0] != chave or k <= self._cargas_ultima
+                or not all(shiboken6.isValid(i) and i.scene() is self.cena for i in achado[1])):
+            self._tirar_carga(achado)
+            return False
+        self._cargas_ultima = k
+        if achado[2] is not None:
+            self.itens_desenho[achado[2]] = achado[3]
+        novas[lugar] = achado
+        self._cargas_ficaram.add(lugar)
+        return True
+
+    def _marca_carga(self) -> int:
+        gravados = getattr(self.cena, "gravados", None)
+        return len(gravados) if gravados is not None else 0
+
+    def _gravar_carga(self, chave, marca: int, sid) -> None:
+        novas = getattr(self, "_cargas_novas", None)
+        gravados = getattr(self.cena, "gravados", None)
+        if novas is None or gravados is None:
+            return
+        novas[chave[:2]] = (chave, list(gravados[marca:]), sid, self.itens_desenho.get(sid) if sid is not None else None)
+
+    def _desenhar_cargas_inteiras(self) -> None:
         """Cargas da planta, no modelo do TQS (pedidos de 22/11/2026): «CD» na laje carregada (que fica verde, ver
         `_estilo_selecao`), faixa com «CL» na parede sobre a laje, retângulo interno com «CL» na viga carregada e os
         dois círculos com as componentes na carga pontual. Só no modelador (o modelo de vista «Fôrmas» não mostra
@@ -108,6 +221,11 @@ class CargasPlantaMixin:
             inteiras = [c for c in laje.cargas if not getattr(c, "regiao", None)]
             for k, c in enumerate(laje.cargas):         # D-468: região com contorno tracejado, véu e «CD» no centroide
                 if getattr(c, "regiao", None) and len(c.regiao) >= 3:
+                    sid = ci.id_da_carga(laje.id, "cargas", k)
+                    chave = ("regiao", sid, _valor(c))
+                    if self._repor_carga(chave):
+                        continue
+                    marca = self._marca_carga()
                     pts = [tuple(map(float, q)) for q in c.regiao]
                     item = QGraphicsPolygonItem(QPolygonF([QPointF(*q) for q in pts]))
                     caneta = QPen(QColor(cores["texto"]), 0)
@@ -124,26 +242,36 @@ class CargasPlantaMixin:
                     topo = min(pts, key=lambda q: (-round(q[1], 6), q[0]))
                     texto = self._texto_carga(cp.rotulo_area([c]), (topo[0] + 0.5 * folga, topo[1] - 1.2 * folga),
                                               0.0, cores["texto"], item, alinhar="esquerda")
-                    escolhivel(item, ci.id_da_carga(laje.id, "cargas", k), [texto])
+                    escolhivel(item, sid, [texto])
+                    self._gravar_carga(chave, marca, sid)
             if inteiras and len(laje.contorno) >= 3:
                 xs, ys = [q[0] for q in laje.contorno], [q[1] for q in laje.contorno]
                 folga = mm(cp.ALTURA_TEXTO_MM)
                 ponto, alinhar = self._ponto_texto_carga_laje(laje.id, folga)
                 if ponto is None:      # título escondido: junto da borda de baixo, à direita (como era até 22/11)
                     ponto, alinhar = (max(xs) - folga, min(ys) + 2.5 * folga), "direita"
-                if max(xs) - min(xs) > 0:
+                sid = ci.id_da_carga(laje.id, "cargas", [k for k, c in enumerate(laje.cargas)
+                                                         if not getattr(c, "regiao", None)])
+                chave = ("area", sid, tuple(map(_valor, inteiras)), tuple(ponto), alinhar)
+                if max(xs) - min(xs) > 0 and not self._repor_carga(chave):
+                    marca = self._marca_carga()
                     raiz = QGraphicsPathItem()
                     raiz.setData(1, "carga_area")
                     raiz.setZValue(Z_ROTULO - 0.6)
                     self.cena.addItem(raiz)
                     texto = self._texto_carga(cp.rotulo_area(inteiras), ponto, 0.0, cores["texto"], raiz,
                                               alinhar=alinhar)
-                    escolhivel(raiz, ci.id_da_carga(laje.id, "cargas", [k for k, c in enumerate(laje.cargas)
-                                                                           if not getattr(c, "regiao", None)]), [texto])
+                    escolhivel(raiz, sid, [texto])
+                    self._gravar_carga(chave, marca, sid)
             for k, c in enumerate(getattr(laje, "cargas_lineares", ()) or ()):
                 pts = [tuple(map(float, q)) for q in c.pontos]
                 if len(pts) < 2:
                     continue
+                sid = ci.id_da_carga(laje.id, "cargas_lineares", k)
+                chave = ("linear", sid, _valor(c))
+                if self._repor_carga(chave):
+                    continue
+                marca = self._marca_carga()
                 caminho = QPainterPath()
                 caminho.setFillRule(Qt.FillRule.WindingFill)
                 for a, b in zip(pts, pts[1:]):
@@ -160,9 +288,9 @@ class CargasPlantaMixin:
                 a, b = cp.trecho_mais_longo(pts)
                 meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
                 texto = self._texto_carga(cp.rotulo_linear([c]), meio, cp.angulo_legivel(a, b), cores["texto"], item)
-                escolhivel(item, ci.id_da_carga(laje.id, "cargas_lineares", k), [texto])
-        eixos = {f.elemento_id: (f.eixo_centroide or f.eixo) for f in self.figuras
-                 if f.camada == "ativo" and f.tipo == "Viga"}
+                escolhivel(item, sid, [texto])
+                self._gravar_carga(chave, marca, sid)
+        eixos = {f.elemento_id: (f.eixo_centroide or f.eixo) for f in pl.figuras_ativas(self.figuras, ("Viga",))}
         for viga in pav.vigas:
             # D-467: a carga do trecho tem o retângulo e o «CL» só no trecho (pelo eixo do lançamento); D-1017: a carga
             # por área na viga inteira tem o seu grupo («CD … tf/m2»)
@@ -179,6 +307,11 @@ class CargasPlantaMixin:
             for pts, cargas, ks in grupos:
                 if len(pts) < 2:
                     continue
+                sid = ci.id_da_carga(viga.id, "cargas", ks)
+                chave = ("viga", sid, tuple(tuple(q) for q in pts), tuple(map(_valor, cargas)), meia)
+                if self._repor_carga(chave):
+                    continue
+                marca = self._marca_carga()
                 caminho = QPainterPath()
                 caminho.setFillRule(Qt.FillRule.WindingFill)
                 for a, b in zip(pts, pts[1:]):
@@ -196,10 +329,15 @@ class CargasPlantaMixin:
                 meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
                 texto = self._texto_carga(cp.rotulo_linear(cargas), meio, cp.angulo_legivel(a, b), cores["texto"],
                                           item)
-                escolhivel(item, ci.id_da_carga(viga.id, "cargas", ks), [texto])
+                escolhivel(item, sid, [texto])
+                self._gravar_carga(chave, marca, sid)
         for c in getattr(pav, "cargas_pontuais", ()):
             if not c.pontos:
                 continue
+            chave = ("pontual", c.id, _valor(c))
+            if self._repor_carga(chave):
+                continue
+            marca = self._marca_carga()
             x, y = map(float, c.ponto)
             caminho = QPainterPath()
             for r in cp.RAIOS_PONTUAL_MM:
@@ -221,12 +359,16 @@ class CargasPlantaMixin:
                 itens.append(self._texto_carga(linha, (x0, yl), 0.0, cores["texto"], raiz, alinhar="esquerda"))
             self.cena.addItem(raiz)
             self.itens_desenho[c.id] = itens
-        centros = {f.elemento_id: f.contornos[0] for f in self.figuras
-                   if f.camada == "ativo" and f.tipo == "Pilar" and f.contornos}
+            self._gravar_carga(chave, marca, c.id)
+        centros = {f.elemento_id: f.contornos[0] for f in pl.figuras_ativas(self.figuras, ("Pilar",)) if f.contornos}
         for c in getattr(pav, "impactos_pilar", ()):       # D-465: seta na direção do tráfego e «IMP Fx/Fy tf»
             contorno = centros.get(c.pilar_id)
             if not contorno:
                 continue
+            chave = ("impacto", c.id, _valor(c), tuple(tuple(q) for q in contorno))
+            if self._repor_carga(chave):
+                continue
+            marca = self._marca_carga()
             x = sum(q[0] for q in contorno) / len(contorno)
             y = sum(q[1] for q in contorno) / len(contorno)
             t = math.radians(float(c.angulo))
@@ -254,9 +396,74 @@ class CargasPlantaMixin:
             itens = [raiz, self._texto_carga(cp.rotulo_impacto(c), texto, 0.0, cores["impacto"], raiz, alinhar=alinhar)]
             self.cena.addItem(raiz)
             self.itens_desenho[c.id] = itens
+            self._gravar_carga(chave, marca, c.id)
+        for c in getattr(pav, "cargas_empuxo", ()):        # EMP.1 (D-2274): setas do aterro (esquerda de a→b, como o
+            if len(c.pontos) < 2:                          # TQS) até a linha, saindo de uma paralela (Rodrigo 13/12)
+                continue
+            chave = ("empuxo", c.id, _valor(c))
+            if self._repor_carga(chave):
+                continue
+            marca = self._marca_carga()
+            a, b = c.pontos[0], c.pontos[-1]
+            comp = math.dist(a, b)
+            if comp <= 0:
+                continue
+            u = ((b[0] - a[0]) / comp, (b[1] - a[1]) / comp)
+            nrm = (-u[1], u[0])
+            afast, ponta = mm(8.0), mm(1.4)
+            a2 = (a[0] + nrm[0] * afast, a[1] + nrm[1] * afast)
+            b2 = (b[0] + nrm[0] * afast, b[1] + nrm[1] * afast)
+            caminho = QPainterPath(QPointF(*a))
+            caminho.lineTo(QPointF(*b))
+            caminho.moveTo(QPointF(*a2))
+            caminho.lineTo(QPointF(*b2))
+            n = max(2, int(comp / 0.5) + 1)
+            for i in range(n):
+                p = (a[0] + (b[0] - a[0]) * i / (n - 1), a[1] + (b[1] - a[1]) * i / (n - 1))
+                caminho.moveTo(QPointF(p[0] + nrm[0] * afast, p[1] + nrm[1] * afast))
+                caminho.lineTo(QPointF(*p))
+                for lado in (1, -1):
+                    caminho.moveTo(QPointF(*p))
+                    caminho.lineTo(QPointF(p[0] + nrm[0] * ponta + lado * u[0] * ponta * 0.45,
+                                           p[1] + nrm[1] * ponta + lado * u[1] * ponta * 0.45))
+            raiz = QGraphicsPathItem(caminho)
+            raiz.setData(4, c.id)
+            raiz.setData(1, "carga_empuxo")
+            raiz.setData(6, cores["impacto"])
+            caneta = QPen(QColor(cores["impacto"]), 1.4)
+            caneta.setCosmetic(True)
+            raiz.setPen(caneta)
+            raiz.setZValue(Z_ROTULO)
+            # depois da paralela, do lado do aterro, empilhado: TOPO na 1ª linha e BASE na 2ª (Rodrigo 13/12)
+            passo = mm(cp.ALTURA_TEXTO_MM) * 1.6
+            fora = afast + mm(2.5) + passo
+            meio = ((a[0] + b[0]) / 2 + nrm[0] * fora, (a[1] + b[1]) / 2 + nrm[1] * fora)
+            ang = cp.angulo_legivel(a, b)
+            baixo = (math.sin(ang), -math.cos(ang))         # «para baixo» na leitura do texto
+            from estructo.desenho.fonte_romans import largura_do_texto
+            nome, linhas = cp.linhas_empuxo(c)
+            alt = mm(cp.ALTURA_TEXTO_MM)
+            frente = (math.cos(ang), math.sin(ang))         # sentido da leitura
+            w_nome, folga = largura_do_texto(nome, alt), alt * 0.8
+            total = w_nome + folga + max(largura_do_texto(t, alt) for t in linhas)
+            ini = -total / 2 + w_nome + folga               # TOPO e BASE começam no mesmo ponto, depois do nome
+            itens = [raiz, self._texto_carga(nome, (meio[0] + frente[0] * (ini - folga),
+                                                    meio[1] + frente[1] * (ini - folga)), ang, cores["impacto"], raiz,
+                                             alinhar="direita")]
+            for k, linha in enumerate(linhas):
+                d = (k - 0.5) * passo
+                q = (meio[0] + baixo[0] * d + frente[0] * ini, meio[1] + baixo[1] * d + frente[1] * ini)
+                itens.append(self._texto_carga(linha, q, ang, cores["impacto"], raiz, alinhar="esquerda"))
+            self.cena.addItem(raiz)
+            self.itens_desenho[c.id] = itens
+            self._gravar_carga(chave, marca, c.id)
         for c in getattr(pav, "cargas_reservatorio", ()):  # D-470: base cheia, tampa tracejada, «RS1 1.000 L» e o peso
             if not c.pontos or not c.diametro > 0:
                 continue
+            chave = ("reservatorio", c.id, _valor(c))
+            if self._repor_carga(chave):
+                continue
+            marca = self._marca_carga()
             cx, cy = c.ponto
             rb = float(c.diametro) / 2
             raiz = QGraphicsEllipseItem(cx - rb, cy - rb, 2 * rb, 2 * rb)
@@ -286,10 +493,15 @@ class CargasPlantaMixin:
                       self._texto_carga(l2, (cx, cy - passo / 2), 0.0, cores["reservatorio"], raiz)]
             self.cena.addItem(raiz)
             self.itens_desenho[c.id] = itens
+            self._gravar_carga(chave, marca, c.id)
         for c in getattr(pav, "cargas_cobertura", ()):     # D-464: contorno tracejado, véu leve e «CB g/q tf/m2»
             pts = [tuple(map(float, q)) for q in c.pontos]
             if len(pts) < 3:
                 continue
+            chave = ("cobertura", c.id, _valor(c))
+            if self._repor_carga(chave):
+                continue
+            marca = self._marca_carga()
             caminho = QPainterPath()
             caminho.addPolygon(QPolygonF([QPointF(*q) for q in pts]))
             caminho.closeSubpath()
@@ -314,6 +526,7 @@ class CargasPlantaMixin:
                                        cores["cobertura"], raiz, alinhar="esquerda")]
             self.cena.addItem(raiz)
             self.itens_desenho[c.id] = itens
+            self._gravar_carga(chave, marca, c.id)
 
     def _volumetria_do_pavimento(self) -> list:
         if self.edificio is None or not self.pavimento_ativo:

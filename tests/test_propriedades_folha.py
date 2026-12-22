@@ -56,7 +56,7 @@ def test_painel_propriedades_na_janela_e_marcacao_embaixo(qtbot):
     j.definir_projeto(projeto)
     aba = j.abrir_folha(ed.id, folha.id)
     painel = aba.propriedades
-    assert j.inspector.painel_externo is painel and j.inspector.rolagem.widget() is painel
+    assert j.inspector.painel_externo is painel and j.inspector.conteudo_da_rolagem() is painel
     assert j.inspector.titulo.text() == "Folha Fundações" and j.inspector.barra.isHidden()
     assert painel.textos["Formato"] == "A1 (841 × 594 mm)" and painel.sinal.isHidden()
     assert aba.inserir_documento()                    # a vista nova fica selecionada: o painel mostra a vista
@@ -73,4 +73,4 @@ def test_painel_propriedades_na_janela_e_marcacao_embaixo(qtbot):
     assert j.inspector.painel_externo is None and painel.textos and painel.sinal.parent() is painel
     assert coluna.indexOf(painel.sinal) < 0 and not painel.sinal.isHidden()
     j.abas_centrais.setCurrentWidget(aba)
-    assert j.inspector.rolagem.widget() is painel
+    assert j.inspector.conteudo_da_rolagem() is painel

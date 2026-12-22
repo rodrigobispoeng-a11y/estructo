@@ -51,6 +51,13 @@ class Concreto:
     xd_lim: float            # limite de ductilidade x/d (14.6.4.3)
     fctm: float              # MPa
     fctk_sup: float          # MPa
+    # D-2434 (VI.11c2x): fck (MPa) do αv2 = 1 − fck/250 quando o fcd vem do fck convertido de kgf/cm² (D-2429): o TQS
+    # leva o fck nominal da classe no αv2 (VRd2 do RELGER); None = o próprio `fck`
+    fck_alpha_v2: float | None = None
+
+    @property
+    def fck_do_alpha_v2(self) -> float:
+        return self.fck if self.fck_alpha_v2 is None else self.fck_alpha_v2
 
     @property
     def sigma_cd(self) -> float:
@@ -164,6 +171,11 @@ class Bloco:
     z_c: float               # profundidade da resultante, a partir da fibra comprimida (cm)
     na_alma: bool            # λx passa da mesa (T verdadeira)
     r_abas: float            # parcela das abas (kN), só na T verdadeira
+
+
+def _area_minima(sec: Secao, crit: pm.Criterios) -> float:
+    """Área de referência da taxa mínima absoluta (17.3.5.2.1): bw·h como o TQS (D-2251) ou a área total da T."""
+    return sec.bw * sec.h if crit.as_min_t_pela_alma else sec.area
 
 
 def _larguras(sec: Secao, positivo: bool) -> tuple[float, float, float]:
@@ -370,7 +382,7 @@ def dimensionar(bw: float, h: float, d_linha: float, fck: float, mk: float,
         as_min_md, _ = _as_simples(md_min, d, sec, positivo, conc, a)
     else:
         as_min_md = pm.rho_min_tabela(fck) * sec.area
-    as_min = max(as_min_md, crit.rho_min_abs * sec.area)
+    as_min = max(as_min_md, crit.rho_min_abs * _area_minima(sec, crit))
     as_max = crit.rho_max * sec.area
 
     if as_calc < as_min:
@@ -535,7 +547,7 @@ def verificar(sec: Secao, camadas: list[Camada], conc: Concreto, a: Aco,
         as_min_md, _ = _as_simples(md_min, d, sec, positivo, conc, a)
     else:
         as_min_md = pm.rho_min_tabela(conc.fck) * sec.area
-    as_min = max(as_min_md, crit.rho_min_abs * sec.area)
+    as_min = max(as_min_md, crit.rho_min_abs * _area_minima(sec, crit))
     as_max = crit.rho_max * sec.area
     md = crit.gama_f * abs(mk)
 

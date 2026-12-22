@@ -91,6 +91,11 @@ def _lances(edificio, pilar, resultados, esforcos) -> list[LanceProcessado]:
         nivel = pav.nome if pav is not None else pav_id
         if ocorrencia:
             nivel = f"{nivel} #{ocorrencia}"
+        if lc is not None and getattr(lc, "poligono", None):
+            # D-2401: o lance poligonal reconhecido como retângulo (girado) mostra b × h da seção, não o retângulo
+            # envolvente em planta (D-2061, `poligono_equivalente`)
+            from estructo.pilares.poligono_equivalente import equivalente
+            lc = equivalente(pilar, lc)[1]
         saida.append(LanceProcessado(k, nivel, min(cotas, default=0.0), max(cotas, default=0.0),
                                      getattr(lc, "b", 0.0), getattr(lc, "h", 0.0), es, resultados.get((pilar.id, k))))
     return sorted(saida, key=lambda la: la.cota_base)

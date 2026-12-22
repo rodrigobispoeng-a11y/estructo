@@ -17,8 +17,9 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen, QTransform
+from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsView, QWidget
 
 from estructo import planta as pl
@@ -29,6 +30,8 @@ from estructo_ui.desenho2d.estilos import EstilosNucleo
 from estructo_ui.desenho2d.grips import GripsNucleo
 from estructo_ui.desenho2d.selecao import SelecaoNucleo
 from estructo_ui.desenho2d.temporarias import TemporariasNucleo
+from estructo_ui.desenho2d import texto_romans
+from estructo_ui.desenho2d.texto_romans import armar_pintura_da_tela
 
 ESCALA_MIN, ESCALA_MAX = 0.5, 20000.0      # px por metro
 ESCALA_INICIAL = 40.0                       # px por metro até o primeiro Enquadrar
@@ -42,6 +45,9 @@ FUNDO = {False: "#FFFFFF", True: "#15191E"}
 
 class CanvasDesenho2D(QGraphicsView):
     """O `QGraphicsView` da vista: zoom na roda, arrasto no botão do meio, fundo e grade pela dona."""
+
+    # IU.F138: os textos pintados na tela passam a ser pintados pelo C++ (`texto_romans.TracosDoTexto`); só a planta
+    textos_no_cpp = False
 
     def __init__(self, dona: "VistaDesenho2D") -> None:
         super().__init__(dona)
@@ -100,6 +106,23 @@ class CanvasDesenho2D(QGraphicsView):
         painter.fillRect(retangulo, self.dona.fundo_pintado())
         self.dona.desenhar_grade(painter, retangulo)
 
+    def paintEvent(self, evento) -> None:  # noqa: N802
+        # M1c (ADR-0018, protótipo desligado por padrão): com a placa ligada, ela pinta a cena guardada e o Qt só a
+        # camada transitória por cima (estructo_ui/desenho2d/placa.py)
+        pintor = getattr(self, "_pintor_placa", None)
+        if pintor is None:
+            # IU.F134: os textos já pintados vão direto à caneta e ao caminho deles (suavizado, motor raster)
+            armar_pintura_da_tela(bool(self.renderHints() & QPainter.RenderHint.Antialiasing)
+                                  and not isinstance(self.viewport(), QOpenGLWidget))
+            texto_romans.armar_textos_ao_cpp(self.textos_no_cpp)
+            try:
+                super().paintEvent(evento)
+            finally:
+                armar_pintura_da_tela(False)
+                texto_romans.armar_textos_ao_cpp(False)
+        else:
+            pintor.pintar(evento)
+
 
 class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucleo, AnotacoesNucleo,
                      EstilosNucleo, QWidget):
@@ -152,8 +175,12 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
     def passo_da_grade(self) -> float:
         return pl.passo_grade(1.0 / self._escala)
 
+    def cores_da_grade(self) -> dict:
+        """As cores que a grade e os eixos da origem leem (chaves grade, grade_forte, x, y)."""
+        return self.cores
+
     def desenhar_grade(self, painter: QPainter, retangulo: QRectF) -> None:
-        cores = self.cores
+        cores = self.cores_da_grade()
         if self.modo_plotagem:                  # papel: sem grade e sem os eixos da origem
             return
         if self.grade_ligada:
@@ -164,14 +191,15 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
             for cor, p in ((cores["grade"], passo), (cores["grade_forte"], forte)):
                 caneta = QPen(QColor(cor), 0)
                 painter.setPen(caneta)
-                i0, i1 = math.floor(x0 / p), math.ceil(x1 / p)
-                j0, j1 = math.floor(y0 / p), math.ceil(y1 / p)
+                # uma linha a mais de cada lado: a suavização de uma linha logo fora da região pintada entra nela
+                # (M1a: a repintura de um pedaço fica igual à do quadro inteiro)
+                i0, i1 = math.floor(x0 / p) - 1, math.ceil(x1 / p) + 1
+                j0, j1 = math.floor(y0 / p) - 1, math.ceil(y1 / p) + 1
                 if (i1 - i0) + (j1 - j0) > 2000:
                     continue
-                for i in range(i0, i1 + 1):
-                    painter.drawLine(QPointF(i * p, y0), QPointF(i * p, y1))
-                for j in range(j0, j1 + 1):
-                    painter.drawLine(QPointF(x0, j * p), QPointF(x1, j * p))
+                # IU.F133: todas numa chamada (antes, uma por linha); as mesmas linhas, na mesma ordem
+                painter.drawLines([QLineF(i * p, y0, i * p, y1) for i in range(i0, i1 + 1)]
+                                  + [QLineF(x0, j * p, x1, j * p) for j in range(j0, j1 + 1)])
         # eixos da origem: x em vermelho, y em verde (como no CAD); o editor de armaduras os desliga (23/11/2026)
         if not getattr(self, "eixos_ligados", True):
             return
@@ -200,6 +228,9 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
 
     def zoom_em(self, pos, fator: float) -> None:
         """Zoom com o ponto do modelo sob `pos` (pixels do viewport) parado. As linhas temporárias somem."""
+        ao_mexer = getattr(self, "_ao_mexer_na_tela", None)   # IU.F87: a planta adiada se refaz inteira
+        if ao_mexer is not None:
+            ao_mexer()
         self._enquadrar_pendente = False
         self.limpar_linhas_temporarias()
         nova = min(max(self._escala * fator, ESCALA_MIN), ESCALA_MAX)
@@ -212,7 +243,15 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
         # o centro novo mantém `antes` no mesmo pixel: c' = p + (c − p)·(escala antiga / nova)
         self._aplicar_escala(nova)
         self._mover_centro(antes[0] + (cx - antes[0]) * f, antes[1] + (cy - antes[1]) * f)
+        self._textos_ao_cpp()
         self.canvas.viewport().update()
+
+    def _textos_ao_cpp(self) -> None:
+        """IU.F138: a tela vai ser pintada inteira (zoom, Enquadrar): os textos que as pinturas anteriores da planta
+        deixaram prontos passam ao C++ agora (até `texto_romans.LIMITE_POR_QUADRO` por vez). A mudança da cena entra
+        na mesma pintura inteira; feita sozinha, pediria outra pintura de cada texto (mesmos pixels, tempo à toa)."""
+        if self.canvas.textos_no_cpp and texto_romans.ha_prontos():
+            texto_romans.passar_prontos_ao_cpp(self.canvas.scene())
 
     def _modelo_no_pixel(self, px: float, py: float) -> tuple[float, float]:
         """Ponto do modelo num pixel do viewport, sem arredondar o pixel (o mapToScene do Qt pede inteiros)."""
@@ -221,10 +260,15 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
         return cx + (px - centro_px.x()) / self._escala, cy - (py - centro_px.y()) / self._escala
 
     def arrastar(self, dx: float, dy: float) -> None:
+        ao_mexer = getattr(self, "_ao_mexer_na_tela", None)   # IU.F87: a planta adiada se refaz inteira
+        if ao_mexer is not None:
+            ao_mexer()
         self._enquadrar_pendente = False
         cx, cy = self._centro()
         self._mover_centro(cx - dx / self._escala, cy + dy / self._escala)
-        self.canvas.viewport().update()
+        if not getattr(self.canvas, "imagem_ligada", False):
+            self.canvas.viewport().update()
+        # M1a: com a imagem guardada, o Qt rola a tela e pede só as faixas descobertas (a imagem anda junto)
 
     def estado_da_vista(self) -> tuple[float, tuple[float, float]]:
         """Zoom e centro (para o desenho refeito continuar onde estava)."""
@@ -236,10 +280,14 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
         self._aplicar_escala(escala)
         self._mover_centro(cx, cy)
         self._enquadrar_pendente = False
+        self._textos_ao_cpp()
         self.canvas.viewport().update()
 
     def enquadrar(self, margem: float = 0.08, caixa=None) -> None:
         """Enquadra o desenho todo ou a `caixa` (x0, y0, x1, y1, m do modelo), como o lance do pilar no editor."""
+        ao_mexer = getattr(self, "_ao_mexer_na_tela", None)   # IU.F87: a planta adiada se refaz inteira
+        if ao_mexer is not None:
+            ao_mexer()
         self.limpar_linhas_temporarias()             # zoom (enquadrar também): as linhas de construção somem
         caixa = self._caixa_total() if caixa is None else caixa
         largura = max(caixa[2] - caixa[0], 1.0)
@@ -247,6 +295,7 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
         vp = self.canvas.viewport().rect()
         self._aplicar_escala(min(vp.width() / largura, vp.height() / altura) * (1 - 2 * margem))
         self._mover_centro((caixa[0] + caixa[2]) / 2, (caixa[1] + caixa[3]) / 2)
+        self._textos_ao_cpp()
         self.canvas.viewport().update()
         if self.isVisible() or caixa is not None:
             self._enquadrar_pendente = False

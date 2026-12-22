@@ -38,6 +38,13 @@ class Andamento:
         self.janela: QProgressDialog | None = None
         self.texto, self.feitos, self.total = texto or titulo, 0, max(int(total), 0)
         self.passos: list[str] = []          # o que foi avisado (testes e registro)
+        # CN.1 (16/12/2026): o X de uma janela (fechamento do sistema) não é entrada do usuário para o
+        # `ExcludeUserInputEvents` e rodava o Cancelar dela no meio do trabalho; fica barrado até o fim
+        from estructo_ui.janelas.em_segundo_plano import SemFecharPeloSistema
+        self._app = QApplication.instance()
+        self.sem_fechar = SemFecharPeloSistema() if self._app is not None else None
+        if self.sem_fechar is not None:
+            self._app.installEventFilter(self.sem_fechar)
 
     # --- o aviso que o domínio chama ------------------------------------------------------------------------------
     def avisar(self, feitos: int | None = None, total: int | None = None, texto: str | None = None) -> None:
@@ -85,6 +92,9 @@ class Andamento:
         QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
 
     def fechar(self) -> None:
+        if self.sem_fechar is not None:
+            self._app.removeEventFilter(self.sem_fechar)
+            self.sem_fechar = None
         if self.janela is not None:
             self.janela.close()
             self.janela.deleteLater()

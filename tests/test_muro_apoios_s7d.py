@@ -165,6 +165,7 @@ def _duas_paredes(viga=False, lado="Direito"):
     return proj, ed
 
 
+@pytest.mark.usefixtures("carga_laje_tributaria_no_teste_d2324")   # D-2324: oráculo com a carga da D-59
 @pytest.mark.parametrize("lado", ["Direito", "Esquerdo"])
 def test_laje_entre_dois_muros_metade_em_cada(lado):
     """Com o aterro à esquerda o fuste fica dentro do contorno da laje; a simetria em y = 2 vale do mesmo jeito."""
@@ -180,6 +181,7 @@ def test_laje_entre_dois_muros_metade_em_cada(lado):
     assert por_muro == {"M1": pytest.approx(24.0, rel=1e-6), "M2": pytest.approx(24.0, rel=1e-6)}
 
 
+@pytest.mark.usefixtures("carga_laje_tributaria_no_teste_d2324")   # D-2324: oráculo com a carga da D-59
 def test_transferencia_leva_as_reacoes_ao_topo_dos_muros():
     from estructo.analitico import transferencia
     proj, ed = _duas_paredes()

@@ -27,9 +27,15 @@ from estructo_ui.desenho2d.texto_romans import TextoCad
 from estructo_ui.tema import CORES
 from estructo_ui.tema import TIPOGRAFIA
 from estructo_ui.planta.comum import (ALFA_BRILHO, ALFA_BRILHO_PILAR, ALFA_BRILHO_TITULO, COMANDOS_ANOTACAO, COMANDOS_COM_PARTE,
-    COMANDOS_COTA, COMANDOS_DESENHO, COR_BRILHO_PILAR, FATOR_BRILHO_PILAR, RAIO_IMA_PX,
+    COMANDOS_CHAMADA, COMANDOS_COTA, COMANDOS_DESENHO, FATOR_BRILHO_PILAR, LADO_MIN_BRILHO_PILAR_PX, RAIO_IMA_PX,
     Z, Z_ROTULO, _descendentes, _ident_do_item, _marcador,
     _pai_do_item)
+
+
+# AT.1b: comprimento máximo do pedaço da ponta do trecho que acende no «Articular um trecho» (m)
+PEDACO_PONTA_MAX = 1.00
+# AT.1b: espessura (px) da linha que brilha sobre o eixo da ponta do trecho
+BRILHO_EIXO_PX = 4.0
 
 
 class CursorSnapsMixin:
@@ -90,6 +96,10 @@ class CursorSnapsMixin:
             if ima is not None:
                 return ima.ponto, ima
         refs, ativos = self._referencias_do_cursor(), self.snaps_ativos()
+        if self.comando in COMANDOS_CHAMADA and not self.cliques_forma:
+            # 13/12/2026 (Eng. Rodrigo): o 1º ponto é a origem da seta e captura nos osnaps; além dos ligados, o ponto
+            # mais próximo de qualquer linha, para a seta encostar na face indicada
+            ativos = ativos | {"Mais próximo"}
         if self.comando in ("hachura", "hachura_retangulo"):
             # 22/11/2026 20h48: «faces de viga, pilar, linhas e qualquer elemento na tela são capturáveis»: além das
             # capturas ligadas, o meio, a perpendicular e o ponto mais próximo de qualquer lado ou linha
@@ -189,8 +199,91 @@ class CursorSnapsMixin:
         self._atualizar_marcador()
         return True
 
+    def sem_pilares(self, caminho: QPainterPath) -> QPainterPath:
+        """O caminho sem a seção dos pilares do pavimento ativo (os pilares ficam por cima do trecho realçado)."""
+        recorte = QPainterPath()
+        caixa = caminho.boundingRect()
+        for f in self.figuras:
+            if f.camada == "ativo" and f.tipo == "Pilar":
+                for anel in f.contornos:
+                    secao = QPainterPath()
+                    secao.addPolygon(QPolygonF([QPointF(*p) for p in anel]))
+                    secao.closeSubpath()
+                    if secao.boundingRect().intersects(caixa):
+                        recorte = recorte.united(secao)
+        return caminho if recorte.isEmpty() else caminho.subtracted(recorte)
+
+    # --- comandos transparentes (13/12/2026, como no TQS V26: rodam no meio de um comando e devolvem o comando) --------
+    TRANSPARENTES = {
+        "janela": "(Transparente) Janela por 2 pontos: clique o primeiro canto",
+        "deslocar": "(Transparente) Deslocamento de janela: clique o ponto de origem",
+    }
+
+    def comando_transparente(self, tipo: str) -> None:
+        """F8 janela por 2 pontos, Shift+F8 janela total, Ctrl+F8 janela anterior, Alt+F8 deslocamento de janela e
+        F11 afastar 0,5×. Não mexem no comando em andamento (pontos, prévia, figura presa ao cursor): só na vista. Os
+        de dois cliques consomem os cliques deles; depois o comando volta a pedir o que pedia."""
+        if tipo in self.TRANSPARENTES:
+            self.transparente = {"tipo": tipo, "pontos": []}
+            self.cursorMudou.emit(self.TRANSPARENTES[tipo])
+            return
+        if tipo == "anterior":
+            if not self.vistas_anteriores:
+                self.cursorMudou.emit("(Transparente) Janela anterior: não há janela anterior")
+                return
+            self.restaurar_vista(self.vistas_anteriores.pop())
+        elif tipo == "total":
+            self._guardar_vista()
+            self.enquadrar()
+        elif tipo == "afastar":
+            self._guardar_vista()
+            escala, centro = self.estado_da_vista()
+            self.restaurar_vista((escala * 0.5, centro))
+        self._fim_do_transparente()
+
+    def _guardar_vista(self) -> None:
+        self.vistas_anteriores.append(self.estado_da_vista())
+        del self.vistas_anteriores[:-20]
+
+    def _fim_do_transparente(self) -> None:
+        self.transparente = None
+        self.caixa_selecao.setVisible(False)
+        self.cursorMudou.emit("(Transparente) concluído: o comando continua" if self.comando is not None
+                              else "(Transparente) concluído")
+
+    def _clique_transparente(self, pos) -> None:
+        ponto = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
+        pts = self.transparente["pontos"]
+        pts.append(ponto)
+        if len(pts) < 2:
+            self.cursorMudou.emit("(Transparente) clique o segundo canto" if self.transparente["tipo"] == "janela"
+                                  else "(Transparente) clique o ponto de destino")
+            return
+        (x0, y0), (x1, y1) = pts
+        if self.transparente["tipo"] == "janela":
+            if abs(x1 - x0) > 1e-9 and abs(y1 - y0) > 1e-9:
+                self._guardar_vista()
+                self.enquadrar(margem=0.0, caixa=(min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)))
+        else:
+            self._guardar_vista()
+            escala, (cx, cy) = self.estado_da_vista()
+            self.restaurar_vista((escala, (cx - (x1 - x0), cy - (y1 - y0))))
+        self._fim_do_transparente()
+
+    def _esticar_transparente(self, pos) -> None:
+        """A janela do F8 acompanha o cursor depois do primeiro canto."""
+        t = self.transparente
+        if t["tipo"] != "janela" or len(t["pontos"]) != 1:
+            return
+        a = t["pontos"][0]
+        b = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
+        self.pintar_caixa(self.caixa_selecao, QRectF(QPointF(*a), QPointF(*b)).normalized(), True, CORES.selecao_vista)
+
     def mover_cursor(self, pos) -> None:
         self.cursor_na_planta = True
+        self._ultimo_pixel = (float(pos.x()), float(pos.y()))   # IU.F88: o ponto do cursor depois de zoom ou arrasto
+        if self.transparente is not None:
+            self._esticar_transparente(pos)
         self._esticar_linha_erro(pos)
         if self._ponto_digitado is not None and self.comando is not None and self.entrada.text():
             return                                      # 18h36: a prévia fica na coordenada digitada
@@ -233,7 +326,9 @@ class CursorSnapsMixin:
         if self.comando is not None or self.modo_plotagem or getattr(self, "_arrasto_vertice", None) is not None:
             self.apagar_brilho()
             return
-        titulo = self._titulo_no_pixel(pos)
+        with self._uma_consulta_por_pixel():             # IU.F115: título e elemento com uma consulta à cena
+            titulo = self._titulo_no_pixel(pos)
+            ident = self.elemento_em(pos) if titulo is None else ""
         if titulo is not None:                          # pedido de 11/11/2026 18h27: título = retângulo pontilhado
             ident, caminho = titulo
             if "titulo:" + ident == self.brilho_id and self.brilho.isVisible():
@@ -243,7 +338,6 @@ class CursorSnapsMixin:
             self.brilho_pontilhado(self.brilho, caminho, Z_ROTULO + 0.1, cor)
             self.brilho_id = "titulo:" + ident
             return
-        ident = self.elemento_em(pos)
         figura = next((f for f in self.figuras if f.elemento_id == ident and f.camada == "ativo"
                        and f.tipo in ("Pilar", "Viga", "Laje", "Abertura")), None) if ident else None
         if figura is None and ident in self.contornos_furo_viga:
@@ -258,7 +352,19 @@ class CursorSnapsMixin:
         if figura is None:
             self.apagar_brilho()
             return
-        if ident == self.brilho_id and self.brilho.isVisible():
+        trecho = self.trecho_do_clique(ident, pos) if figura.tipo == "Viga" else None
+        if trecho is not None:                          # 13/12/2026 (TQS V26): na face do vão, só o trecho brilha
+            if ident == self.brilho_id and getattr(self, "brilho_trecho", None) == trecho and self.brilho.isVisible():
+                return
+            poligono = self.poligono_do_trecho(ident, trecho)
+            if poligono:
+                caminho = QPainterPath()
+                caminho.addPolygon(QPolygonF([QPointF(*p) for p in poligono]))
+                caminho.closeSubpath()
+                self._pintar_brilho(self.sem_pilares(caminho), Z["Viga"] + 0.25, ident)
+                self.brilho_trecho = trecho             # o id do brilho continua o da viga (o Enter a escolhe)
+                return
+        if ident == self.brilho_id and getattr(self, "brilho_trecho", None) is None and self.brilho.isVisible():
             return
         caminho = QPainterPath()
         caminho.setFillRule(Qt.FillRule.OddEvenFill)
@@ -266,7 +372,11 @@ class CursorSnapsMixin:
             anel = figura.contornos[0]
             cx = sum(p[0] for p in anel) / len(anel)
             cy = sum(p[1] for p in anel) / len(anel)
-            menor = [(cx + (x - cx) * FATOR_BRILHO_PILAR, cy + (y - cy) * FATOR_BRILHO_PILAR) for x, y in anel]
+            lado_px = min(max(p[0] for p in anel) - min(p[0] for p in anel),
+                          max(p[1] for p in anel) - min(p[1] for p in anel)) * self.escala()
+            fator = min(1.0, max(FATOR_BRILHO_PILAR, LADO_MIN_BRILHO_PILAR_PX / lado_px)) if lado_px > 0 \
+                else FATOR_BRILHO_PILAR
+            menor = [(cx + (x - cx) * fator, cy + (y - cy) * fator) for x, y in anel]
             caminho.addPolygon(QPolygonF([QPointF(*p) for p in menor]))
             caminho.closeSubpath()
         else:
@@ -294,19 +404,32 @@ class CursorSnapsMixin:
     def _pintar_brilho(self, caminho, z: float, ident: str, ciano: bool = False) -> None:
         """Brilho cheio, claro (branco no fundo escuro, petróleo no claro); no pilar, ciano (pedidos de 11/11/2026
         19h17 e 19h29: só no pilar)."""
-        cor = QColor(COR_BRILHO_PILAR if ciano else "#FFFFFF" if self.fundo_e_escuro() else CORES.petroleo)
+        cor = QColor("#FFFFFF" if self.fundo_e_escuro() else CORES.petroleo)   # IU.F88: o pilar também (TQS)
         cor.setAlpha(ALFA_BRILHO_PILAR if ciano else ALFA_BRILHO)
         self.brilho_cheio(self.brilho, caminho, z, cor)
         self.brilho_id = ident
+        self.brilho_trecho = None                       # o vão da viga que brilha (só na face de um vão)
 
     def _titulo_no_pixel(self, pos):
         """Pedido de 11/11/2026 18h27: o cursor sobre o título de um elemento (pilar, viga, laje, fundação, marca de
         nível, furo de viga) → (id, retângulo em volta do texto, na rotação dele); senão None. O retângulo é o da
         união dos textos visíveis do título, com uma folga de 15 % da altura da linha."""
         px, py = round(pos.x()), round(pos.y())
-        topo = next((i for i in self.canvas.items(px, py) if _ident_do_item(i)), None)
-        if topo is None:
+        candidatos = [i for i in self.canvas.items(px, py) if _ident_do_item(i)]
+        if not candidatos:
+            # IU.F88: o vão entre as letras do título também mostra a caixa (só onde nada mais se escolhe)
+            ponto = self.canvas.mapToScene(px, py)
+            na_caixa = self.cena.items(ponto, Qt.ItemSelectionMode.IntersectsItemBoundingRect,
+                                       Qt.SortOrder.DescendingOrder, self.canvas.transform())
+            perto = [i for i in na_caixa if _ident_do_item(i) and self.rotulos.get(_ident_do_item(i)) is i
+                     and hasattr(i, "caixa_das_letras") and i.caixa_das_letras().contains(i.mapFromScene(ponto))]
+            candidatos = perto + candidatos if perto else candidatos
+        if not candidatos:
             return None
+        topo = candidatos[0]
+        estruturais = self._ids_estruturais()           # IU.F88: a cota por cima não esconde o título do pilar
+        if _ident_do_item(topo) not in estruturais:
+            topo = next((i for i in candidatos if _ident_do_item(i) in estruturais), topo)
         ident = _ident_do_item(topo)
         if not self.passa_no_filtro(ident):
             return None
@@ -318,14 +441,19 @@ class CursorSnapsMixin:
             item = _pai_do_item(item)
         if quadro is None or (quadro.data(1) == "furo_viga" and not isinstance(topo, QGraphicsSimpleTextItem)):
             return None                                 # no furo, só o texto é título (o X é o furo)
-        textos = [t for t in (quadro, *_descendentes(quadro))
-                  if isinstance(t, QGraphicsSimpleTextItem) and t.isVisible() and t.text().strip()]
+        # IU.F88 (Rodrigo, 14/12/2026 03h46 UTC): a caixa enquadra só o título (P1, V4, L1), sem a dimensão (seção, h=12)
+        # nem o desnível, como no TQS; no furo de viga, o quadro é o grupo dos textos dele
+        partes = (quadro,) if self.rotulos.get(ident) is quadro else (quadro, *_descendentes(quadro))
+        textos = [t for t in partes if isinstance(t, QGraphicsSimpleTextItem) and t.isVisible() and t.text().strip()]
         if not textos:
             return None
+        def letras(t):                                  # IU.F88: a caixa justa das letras (Romans)
+            return quadro.mapFromItem(t, t.caixa_das_letras() if hasattr(t, "caixa_das_letras")
+                                      else t.boundingRect()).boundingRect()
         caixa = QRectF()
         for t in textos:
-            caixa = caixa.united(quadro.mapFromItem(t, t.boundingRect()).boundingRect())
-        folga = 0.15 * min(quadro.mapFromItem(t, t.boundingRect()).boundingRect().height() for t in textos)
+            caixa = caixa.united(letras(t))
+        folga = 0.3 * min(letras(t).height() for t in textos)
         caminho = QPainterPath()
         caminho.addPolygon(quadro.mapToScene(caixa.adjusted(-folga, -folga, folga, folga)))
         caminho.closeSubpath()
@@ -405,6 +533,12 @@ class CursorSnapsMixin:
             lados = [(p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1] for p in faixa]
             return faixa_fina((q[0] + n[0] * min(lados), q[1] + n[1] * min(lados)),
                               (q[0] + n[0] * max(lados), q[1] + n[1] * max(lados)))
+        if self.comando == "articular_trecho":
+            v, _trecho = viga_perto()
+            if v is None:
+                self.brilho_ponta = None
+                return None
+            return self._pedaco_da_ponta(pav, v, ponto)
         if self.comando == "ajustar_face":
             if n_clique == 0:
                 v, trecho = viga_perto()
@@ -428,6 +562,40 @@ class CursorSnapsMixin:
             return faixa_fina(*aresta) if aresta else None
         return None
 
+    def _pedaco_da_ponta(self, pav, v, ponto) -> list[tuple[float, float]] | None:
+        """AT.1b (pedido do Eng. Rodrigo, 14/12/2026, como o TQS V26): no «Articular um trecho», o cursor perto do apoio
+        acende só o EIXO do pedaço do trecho junto dele, do lado em que está (`articulacao_trecho.ponta_do_trecho`, a mesma
+        escolha do clique): do apoio até 20 % do vão, no máximo `PEDACO_PONTA_MAX` m (sem a seção do pilar). Guarda `brilho_ponta` = (viga,
+        s, lado)."""
+        from estructo.analitico import articulacao as art
+        from estructo.geometria import poligonos as pg
+        from estructo.modelo import articulacao_trecho as at
+        pts = [tuple(map(float, q)) for q in v.pontos]
+        total = pg.comprimento(pts)
+        s, lado = at.ponta_do_trecho(self.edificio, v.id, ponto)
+        vao = art.vao_do_trecho(s, lado, at.apoios_da_viga(self.edificio, pav.id, v), total)
+        comp = min(0.2 * vao, PEDACO_PONTA_MAX)
+        if comp <= 1e-6:
+            self.brilho_ponta = None
+            return None
+        s0, s1 = (s, min(s + comp, total)) if lado == "inicio" else (max(s - comp, 0.0), s)
+
+        def no_eixo(x):
+            for a, b in zip(pts, pts[1:]):
+                c = math.dist(a, b)
+                if x <= c + 1e-9 and c > 0:
+                    t = x / c
+                    return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+                x -= c
+            return pts[-1]
+        self.brilho_ponta = (v.id, s, lado)
+        # Eng. Rodrigo (14/12/2026): só o eixo brilha, numa faixa fina de BRILHO_EIXO_PX px sobre o eixo
+        a, b = no_eixo(s0), no_eixo(s1)
+        c = math.dist(a, b)
+        meia = max(math.dist(self._modelo_no_pixel(0.0, 0.0), self._modelo_no_pixel(BRILHO_EIXO_PX, 0.0)), 1e-4) / 2
+        nx, ny = -(b[1] - a[1]) / c * meia, (b[0] - a[0]) / c * meia
+        return [(a[0] + nx, a[1] + ny), (b[0] + nx, b[1] + ny), (b[0] - nx, b[1] - ny), (a[0] - nx, a[1] - ny)]
+
     def _ids_do_primeiro_clique(self) -> tuple[str, ...]:
         """A viga do primeiro clique do comando (fica de fora no segundo)."""
         if not self.cliques_forma or self.edificio is None:
@@ -450,6 +618,8 @@ class CursorSnapsMixin:
         caminho = QPainterPath()
         caminho.addPolygon(QPolygonF([QPointF(*p) for p in poligono]))
         caminho.closeSubpath()
+        if self.comando == "articular_trecho":          # AT.1b: a ponta do trecho acende da face do pilar em diante
+            caminho = self.sem_pilares(caminho)
         cor = QColor("#FFFFFF" if self.fundo_e_escuro() else CORES.petroleo)
         cor.setAlpha(min(255, ALFA_BRILHO * 2))
         self.brilho.setPen(QPen(Qt.PenStyle.NoPen))     # revisão J.16: não herda o pontilhado do título
@@ -487,6 +657,9 @@ class CursorSnapsMixin:
 
     def _atualizar_marcador(self) -> None:
         unidade = un.unidade_de_apresentacao("coordenada")
+        eco = getattr(self, "eco_entrada", None)
+        if eco is not None and eco.isVisible():          # 20/12/2026: o quadro do texto digitado segue a prévia
+            self._posicionar_eco_entrada()
         self._desenhar_previa()
         if self.ponto_cursor is None:
             self._texto("")
@@ -507,7 +680,7 @@ class CursorSnapsMixin:
         elif self.medida is not None:
             texto += f"   medida: {self._formatar_coordenada(self.medida)} {unidade}"
         self._texto(texto.strip())
-        caneta = QPen(QColor(self.cores["marcador"]), 1.6)
+        caneta = QPen(QColor(self.cor_do_marcador()), 1.6)
         caneta.setCosmetic(True)
         self.marcador.setPen(caneta)
         if self.ultimo_snap is not None:
@@ -517,12 +690,18 @@ class CursorSnapsMixin:
         else:
             self.marcador.setVisible(False)
         self._mostrar_leitura(ref)
-        if ref is not None:
+        # IU.F88 (Rodrigo, 14/12/2026 03h46 UTC): no Mover flutuante, como no TQS, sem a linha elástica presa à origem
+        # (a cópia idêntica no cursor já mostra o deslocamento)
+        # 13/12/2026: a chamada já traz a própria linha
+        # 20/12/2026: a nuvem de revisão mostra os próprios arcos até o cursor, sem a diagonal
+        if ref is not None and not self.previa_chamada.isVisible() and not (
+                self.comando == "nuvem" and self.previa_cheia.isVisible()) \
+                and not (self.comando == "mover" and self.mover_flutuante):   # no Mover por dois pontos (F), fica
             linha = QPainterPath()
             linha.moveTo(*ref)
             linha.lineTo(*self.ponto_cursor)
             self.elastico.setPath(linha)
-            elastico = QPen(QColor(self.cores["marcador"]), 1.0, Qt.PenStyle.DashLine)
+            elastico = QPen(QColor(self.cor_do_marcador()), 1.0, Qt.PenStyle.DashLine)
             elastico.setCosmetic(True)
             self.elastico.setPen(elastico)
             self.elastico.setVisible(True)
@@ -561,7 +740,7 @@ class CursorSnapsMixin:
         # pedido de 11/11/2026: do tamanho da letra do painel de propriedades (TIPOGRAFIA.tamanho_base_pt, 9 pt) e sem o quadro
         fonte.setPointSizeF(float(TIPOGRAFIA.tamanho_base_pt))
         self.leitura_texto.setFont(fonte)
-        self.leitura_texto.setBrush(QColor(self.cores["marcador"]))
+        self.leitura_texto.setBrush(QColor(self.cor_do_marcador()))
         caixa = self.leitura_texto.boundingRect()
         self.leitura_texto.setPos(14 + 3, 14 + 1)          # abaixo e à direita do ponteiro, em pixels
         self.leitura.setRect(QRectF(14, 14, caixa.width() + 6, caixa.height() + 2))
@@ -593,10 +772,19 @@ class CursorSnapsMixin:
             self.texto_cursor = texto
             self.cursorMudou.emit(texto)
 
+    def _uma_consulta_por_pixel(self):
+        """IU.F115: o bloco do canvas da planta que consulta a cena uma vez por pixel (sem ele, um bloco vazio)."""
+        import contextlib
+        bloco = getattr(self.canvas, "uma_consulta_por_pixel", None)
+        return bloco() if bloco is not None else contextlib.nullcontext()
+
     def clique(self, pos, aditivo: bool = False, ctrl: bool | None = None) -> None:
         """`aditivo`: Ctrl ou Shift somam à seleção. `ctrl`: só o Ctrl desfaz o deslocamento do título no grip e
         pula cadeado, grips e linhas de construção (revisão J.16: o Shift não tem esses efeitos)."""
         ctrl = aditivo if ctrl is None else ctrl
+        if self.transparente is not None:              # 13/12/2026: o transparente consome os cliques dele
+            self._clique_transparente(pos)
+            return
         if self.comando is None and self._grip_pendente_vale():   # J.15n: segundo clique do grip
             ponto, _snap = self.resolver_ponto(pos)
             if self.auxiliar == "referencia":           # 19h38: F no grip, o clique é o ponto de referência
@@ -626,7 +814,12 @@ class CursorSnapsMixin:
                 self._mostrar_grip()
             # a seleção se resolve ao soltar: sem arrasto é o clique no elemento (ou no vazio, que limpa); com arrasto
             # é a caixa, mesmo começando em cima de uma laje (dentro do edifício tudo é laje)
-            self._caixa = (QPointF(pos), aditivo, self.elemento_em(pos))
+            with self._uma_consulta_por_pixel():         # IU.F115: os itens do pixel vêm da cena uma vez
+                ident = self.elemento_em(pos)
+                # 13/12/2026 (TQS V26): fora do título, a face (ou a seção escrita) do vão escolhe só o trecho da viga
+                self._trecho_no_clique = (self.trecho_do_clique(ident, pos)
+                                          if ident and self._titulo_no_pixel(pos) is None else None)
+            self._caixa = (QPointF(pos), aditivo, ident)
             return
         if self.comando == "enchimento":                # P.14: o clique escolhe (ou tira) a laje
             self.escolher_laje_do_enchimento(pos)
@@ -772,8 +965,11 @@ class CursorSnapsMixin:
                 self.base = self.base_moveis = ponto
             else:
                 a = self.base
+                # IU.F87: o clique final só desloca os itens movidos (a planta inteira no próximo zoom ou arrasto)
+                self._mover_adiado = (frozenset(self._ids_do_mover()), ponto[0] - a[0], ponto[1] - a[1])
                 self.ativar_selecionar()
                 self.moverPedido.emit(a, ponto)
+                self._mover_adiado = None               # recusado ou sem diferença: nada a deslocar
                 return
         elif self.comando == "estender":                # 10/11/2026: ponto base e destino, como o Mover
             if self.base is None:
@@ -980,6 +1176,30 @@ class CursorSnapsMixin:
             self.ponto_cursor, self.ultimo_snap = ponto, None
             self._atualizar_marcador()
 
+    def _mostrar_eco_entrada(self, texto: str | None = None) -> None:
+        """20/12/2026 (Eng. Rodrigo): o texto digitado aparece num quadro junto ao ponto da prévia (ou ao ponteiro),
+        mesmo com a entrada da barra escondida no «»; sem texto, o quadro some."""
+        texto = self.entrada.text() if texto is None else texto
+        if not texto:
+            self.eco_entrada.setVisible(False)
+            return
+        self.eco_entrada.setText(texto)
+        self.eco_entrada.adjustSize()
+        self._posicionar_eco_entrada()
+        self.eco_entrada.setVisible(True)
+        self.eco_entrada.raise_()
+
+    def _posicionar_eco_entrada(self) -> None:
+        area = self.canvas.viewport().rect()
+        if self.ponto_cursor is not None:
+            p = self.canvas.mapFromScene(QPointF(*self.ponto_cursor))
+            x, y = p.x() + 18, p.y() + 18
+        else:
+            x, y = 12, area.height() - self.eco_entrada.height() - 12
+        x = max(0, min(x, area.width() - self.eco_entrada.width()))
+        y = max(0, min(y, area.height() - self.eco_entrada.height()))
+        self.eco_entrada.move(x, y)
+
     def _digitar_no_grip(self, entrada) -> bool:
         """J.15m/J.15n: com um grip escolhido no clique-clique, o número no grip de escala do texto é o multiplicador;
         o resto é o ponto (x;y relativo ao grip, #x;y absoluto, @dx;dy, distância na direção do cursor)."""
@@ -1035,6 +1255,9 @@ class CursorSnapsMixin:
         if self.alvo_erro is not None:                   # a linha elástica do erro sai no primeiro Esc
             self.largar_erro()
             return
+        if self.transparente is not None:                # 13/12/2026: Esc no transparente volta ao comando
+            self._fim_do_transparente()
+            return
         havia_pendente = (self._grip_pendente is not None or self.linha_escolhida is not None
                           or self._caixa is not None or self.auxiliar is not None or self.referencia is not None
                           or self.comando is not None or self.lancamento is not None)
@@ -1080,6 +1303,7 @@ class CursorSnapsMixin:
         self.lancamento = None
         self.pontos_viga = []
         self.moveis, self.base_moveis = [], None
+        self._largar_copia_mover()                      # IU.F87
         self.vazio_escolhido, self.fase_laje = None, "vazio"
         self.base = self.base2 = None
         self._atualizar_selecionar()

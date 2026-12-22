@@ -49,7 +49,7 @@ def test_ligar_todos_e_limpar(qtbot):
 def test_lista_da_barra_tem_todos_e_configurar(qtbot):
     janela, planta, ed, tipo = _janela(qtbot)
     textos = [a.text() for a in janela.menu_capturas.actions() if not a.isSeparator()]
-    assert textos[:16] == [("Ortogonal (F8)" if n == "Ortogonal" else n) for n in janela.capturas]
+    assert textos[:16] == [("Ortogonal (F10)" if n == "Ortogonal" else n) for n in janela.capturas]
     assert textos[-1] == "Configurar capturas…"
 
 

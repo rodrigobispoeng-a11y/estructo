@@ -283,7 +283,8 @@ class _Folha:
         h.set_pattern_fill(padrao, color=256, angle=angulo, scale=escala * self.k)
         h.paths.add_polyline_path([self._p(p) for p in pontos], is_closed=True)
 
-    def nivel(self, x, y, rotulo: str, x_texto: float, cota_m: float, abaixo: bool = False) -> None:
+    def nivel(self, x, y, rotulo: str, x_texto: float, cota_m: float, abaixo: bool = False,
+              valor: str | None = None) -> None:
         """Linha de nível tracejada de x_texto a x; o rótulo em duas linhas fica sobre um traço
         que termina no lado de cima do triângulo, com o vértice tocando o nível, e o valor do
         nível (m) logo depois do triângulo. `abaixo`: o mesmo espelhado sob a linha (para um nível
@@ -301,11 +302,12 @@ class _Folha:
                 self.texto(s, (x_texto, y - 6.4 - k * 3.6), 2.2)
             else:
                 self.texto(s, (x_texto, y + 4.2 + (len(linhas) - 1 - k) * 3.6), 2.2)
-        valor = f"{cota_m:+.2f}".replace(".", ",").replace("-0,00", "+0,00")
+        # `valor` (Estructo, 10/12/2026): o texto no lugar da cota («VAR.» na estaca agrupada de comprimentos diferentes)
+        valor = (f"{cota_m:+.2f}".replace(".", ",").replace("-0,00", "+0,00") + "m") if valor is None else valor
         if abaixo:
-            self.texto(f"{valor}m", (xt + 2.6, y - 0.8), 2.2, TextEntityAlignment.TOP_LEFT)
+            self.texto(f"{valor}", (xt + 2.6, y - 0.8), 2.2, TextEntityAlignment.TOP_LEFT)
         else:
-            self.texto(f"{valor}m", (xt + 2.6, y + 0.8), 2.2, TextEntityAlignment.BOTTOM_LEFT)
+            self.texto(f"{valor}", (xt + 2.6, y + 0.8), 2.2, TextEntityAlignment.BOTTOM_LEFT)
 
     def bytes(self) -> bytes:
         saida = io.StringIO()
@@ -327,7 +329,8 @@ def volume_concreto(res: calc.Resultado) -> float:
 def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros,
               qtd_estacas: int = 1, obra: str = "", escala: int = ESCALA_PADRAO,
               com_tabelas: bool = True, apoio: str = "BLOCO",
-              cota_topo: float = 0.0, titulos: bool = True, enxuto: bool = False) -> bytes:
+              cota_topo: float = 0.0, titulos: bool = True, enxuto: bool = False,
+              ponta: str | None = None) -> bytes:
     """DXF da armação da estaca verificada em `ra` (resultado de armadura.verificar), com a
     disposição da prancha de referência: níveis, seção e estribo à esquerda; elevação com
     hachura de solo; chamadas, enrijecedor e observações à direita; ponta e anéis embaixo.
@@ -341,7 +344,10 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
 
     Estructo (BR.1, estaca broca): `enxuto=True` deixa de fora a indicação do espaçador plástico, as notas (fck,
     agregado, estribos, cobrimento, arranque, cotas) e a vista da ponta da estaca sem cone (pedido do Eng. Rodrigo,
-    09/12/2026: «elimine a indicação de espaçador plástico e notas sobre estribos, fck, cobrimento, etc»)."""
+    09/12/2026: «elimine a indicação de espaçador plástico e notas sobre estribos, fck, cobrimento, etc»).
+
+    Estructo (10/12/2026, locação das estacas da OBRA-7): `ponta` = o texto do nível da ponta no lugar da cota («VAR.»,
+    estacas de mesma armação e comprimentos diferentes num detalhe só, o comprimento de cada uma na tabela da locação)."""
     if not ra.aplicavel:
         raise ValueError(ra.motivo or "Estaca sem armadura a detalhar.")
     qtd_estacas = max(int(qtd_estacas), 1)
@@ -413,7 +419,8 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
         f.nivel(xd + solo + 8, y_cb, "TÉRMINO\nARMADURA", x_niv, cota_topo - dt.comp / 100)
     # ponta logo abaixo do término (armadura até o cobrimento da ponta, D-780): o rótulo da ponta vai sob a linha
     ponta_abaixo = resto > 1e-6 and y_cb - y_pb < ALTURA_ROTULO_NIVEL
-    f.nivel(xd + solo + 8, y_pb, "NÍVEL PONTA\nDA ESTACA", x_niv, cota_topo - dt.L / 100, abaixo=ponta_abaixo)
+    f.nivel(xd + solo + 8, y_pb, "NÍVEL PONTA\nDA ESTACA", x_niv, cota_topo - dt.L / 100, abaixo=ponta_abaixo,
+            valor=ponta)
 
     # ------------------------------------------------------------ armação na elevação
     xs = sorted({round(dt.r_bar * math.cos(2 * math.pi * i / a.n_barras - math.pi / 2), 4)

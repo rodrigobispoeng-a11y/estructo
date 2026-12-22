@@ -152,17 +152,20 @@ def test_gerar_detalhamento_em_duas_folhas():
     assert neg == ["Tipo - Armadura negativa", "Tipo - Aço das vigotas treliçadas"]
 
 
-def test_pavimento_sem_trelicada_continua_numa_folha():
+def test_pavimento_sem_trelicada_tambem_em_duas_folhas():
+    """D-1548 (Eng. Rodrigo, 10/12/2026 12h04 UTC) substitui a regra de antes (maciças numa folha): positiva e
+    negativa sempre em folhas separadas, a não ser na laje muito pequena."""
     from estructo.desenho import gerar_folhas as gf
     from estructo.modelo.pranchas import CriteriosPranchas
     proj, ed, tipo = _trelicada_e_macica(blocos=False)
     for laje in tipo.lajes:
         laje.tipo, laje.nervura, laje.espessura = "Maciça", None, 0.12
     docs, _avisos = ld.documentos(proj, ed)
-    assert all(td.FOLHA_LAJES not in (d.aplicacao or {}) for d in docs)
+    assert {(d.aplicacao or {}).get(td.FOLHA_LAJES) for d in docs} == {td.POSITIVA, td.NEGATIVA}
     ed.documentos.extend(docs)
     r = gf.gerar(ed, {"lajes"}, [tipo.id], CriteriosPranchas(), escritorio=True)
-    assert [f.titulo for f in r.novas] == ["Det. armadura das lajes"]
+    assert [f.titulo for f in r.novas] == ["Det. armadura das lajes - arm. positiva",
+                                           "Det. armadura das lajes - arm. negativa"]
 
 
 def test_assunto_do_carimbo_em_tres_linhas():

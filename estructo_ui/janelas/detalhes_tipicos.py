@@ -97,7 +97,8 @@ class JanelaDetalhesTipicos(QDialog):
         self.setObjectName("janelaDetalhesTipicos")
         self.resize(1240, 720)
         self.caminho = Path(caminho)
-        self.biblioteca = dt.abrir(self.caminho)
+        # JA.25: a cópia seguinte da biblioteca (JA.23) só depois de fechar (`done`), fora da montagem da janela
+        self.biblioteca = dt.abrir(self.caminho, preparar_seguinte=False)
         # 01/12/2026: os detalhes BIM salvos no modelo entram numa categoria especial (não gravada na biblioteca)
         self.imagens_do_modelo = dict(imagens_do_modelo or {})
         if do_modelo:
@@ -271,6 +272,10 @@ class JanelaDetalhesTipicos(QDialog):
         rodape.addWidget(fechar)
         coluna.addLayout(rodape)
         self._listar_categorias()
+
+    def done(self, resultado: int) -> None:
+        super().done(resultado)
+        dt.preparar_seguinte()                     # JA.25: a cópia da próxima abertura, com a janela já fechada
 
     def _botao(self, rotulo: str, nome_icone: str, nome: str, dica: str, acao) -> QToolButton:
         """DT.4: botão grande do padrão AB.1 (ícone de 32 px, rótulo embaixo em até duas linhas)."""

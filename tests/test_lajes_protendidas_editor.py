@@ -427,7 +427,15 @@ def test_modo_tensoes_da_elevacao(editor, qtbot):
     s, m = v.env.s, v.momentos_de_projeto()
     mx, mn = v.picos()
     assert m == pytest.approx(el.momentos_de_projeto(v.momentos(), mx, mn, "Máximo", "Médio"))
-    assert (sup[3], inf[3]) == pytest.approx(v.ev.tensoes(s[3], m[3]))
+    # D-1510: a tensão usa a força do cabo NO PONTO (P∞(x)), como o TQS
+    from estructo.lajes import detalhar_rpus as dt
+    px = dt.forca_no_ponto(v.ev, dt.forcas_da_combinacao(v.ev, r, v.finalidade(), v.criterios), s[3])
+    assert (sup[3], inf[3]) == pytest.approx(v.ev.tensoes(s[3], m[3], px))
+    pa = [v.ev.tensao_media(x, v.forca_no_ponto(x)) for x in s]          # painel: P(x)/S varia ao longo da RPU
+    from estructo_ui.janelas.elevacao_rpu import _fmt
+    assert min(pa) < max(pa)
+    assert f" Mínima = {_fmt(min(pa))} MPa" in v.linhas_do_painel()
+    assert f" Máxima = {_fmt(max(pa))} MPa" in v.linhas_do_painel()
     textos = [editor.mensagens.item(i).text() for i in range(editor.mensagens.count())]
     assert ("*** Aviso: limite(s) de tensões excedido(s) na combinação QP1." in textos) == v.excedidos()
     assert any(l.startswith("Tensões: (+) tração") for l in v.linhas_do_painel())
@@ -693,7 +701,11 @@ def test_ato_hiper_e_alivio_na_planta_e_na_elevacao(editor):
     assert v.limites() == pytest.approx((0.7 * float(c["fckj"]), 1.2 * el.fctm(float(c["fckj"]))))
     sup, inf = v.tensoes()
     s, m = v.env.s, v.momentos_de_projeto()
-    assert (sup[2], inf[2]) == pytest.approx(v.ev.tensoes(s[2], m[2], pc))
+    # D-1510: no ato, γp·P(t = 0)(x) no ponto (o pc do Mcab0 é o máximo)
+    from estructo.lajes import detalhar_rpus as dt
+    px = dt.forca_no_ponto(v.ev, dt.forcas_da_combinacao(v.ev, r1, v.finalidade(), v.criterios), s[2])
+    assert px <= pc * (1 + 1e-9)
+    assert (sup[2], inf[2]) == pytest.approx(v.ev.tensoes(s[2], m[2], px))
     assert any(l.startswith("fckj") for l in v.linhas_do_painel())
     v.grab()
     editor.combinacao.setCurrentIndex(lista.index(hp.COMBINACAO_HIPER))

@@ -356,3 +356,32 @@ def test_sonda_pendente(monkeypatch):
     assert not rt.sonda_pendente("cpu", "interno") and not rt.sonda_pendente("auto", None)
     monkeypatch.setattr(rt, "_backend_existe", lambda v: False)  # sem placa NVIDIA
     assert not rt.sonda_pendente("auto", "interno")
+
+
+def test_esc_com_render_em_curso_para_a_linha(janela, qtbot, monkeypatch):
+    """13/12/2026 (queda 0xC0000409 «QThread: Destroyed while thread is still running»): a janela Renderizar apaga a
+    si mesma ao fechar (WA_DeleteOnClose); Esc ou reject não passam pelo closeEvent, que era o único lugar que parava
+    a linha do render, e o render seguia solto até o programa fechar. Oráculo: depois do reject a linha terminou."""
+    import threading
+    import time
+
+    from estructo.render import raytracing as rt
+    from estructo_ui.vista3d import renderizar as rz
+    comecou = threading.Event()
+
+    def lento(*_a, cancelado=lambda: False, **_k):
+        comecou.set()
+        while not cancelado():
+            time.sleep(0.01)
+        return None
+
+    monkeypatch.setattr(rz.rt, "renderizar", lento)
+    d = janela.renderizar()
+    monkeypatch.setattr(d, "opcoes", lambda: rt.OpcoesRender(largura=32, altura=32, amostras=4, passadas=4))
+    d.iniciar()
+    assert comecou.wait(10)
+    linha = d.trabalho
+    d.reject()
+    assert linha.isFinished()
+    novo = janela.renderizar()
+    assert novo is not d

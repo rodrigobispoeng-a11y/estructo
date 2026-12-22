@@ -41,6 +41,25 @@ PADROES: dict[str, dict[str, dict]] = {
         "Pilar.hachura_continua": {"visivel": False}, "Pilar.morre": {"visivel": False},
         "Pilar.dimensao": {"visivel": False},
     },
+    # 10/12/2026 (Eng. Rodrigo, OBRA-7 002): a folha da planta de locação das estacas: as estacas em linha cheia, sem
+    # as vigas e os títulos das lajes. Pedidos das 17h21–17h22 UTC (D-1603): «elimine os pilares na planta de locação
+    # de estacas»; «mantenha o contorno do bloco em linha tracejada; mantenha a identificação do bloco, altura e cotas
+    # de arrasamento» (título e o rótulo HF/CA do bloco, sem a hachura). O estilo «Locação de estacas» de 21/11/2026
+    # continua como estava para a tela
+    "Locação das estacas na folha": {
+        "Pilar.contorno": {"visivel": False}, "Pilar.preenchimento": {"visivel": False},
+        "Pilar.hachura_continua": {"visivel": False}, "Pilar.morre": {"visivel": False},
+        "Pilar.centro": {"visivel": False}, "Pilar.titulo": {"visivel": False}, "Pilar.dimensao": {"visivel": False},
+        "Bloco.contorno": {"estilo_linha": "Tracejada"}, "Bloco.preenchimento": {"visivel": False},
+        "Bloco.estacas": {"estilo_linha": "Contínua"},
+        "Viga.face": {"visivel": False}, "Viga.oculta": {"visivel": False}, "Viga.preenchimento": {"visivel": False},
+        "Viga.eixo": {"visivel": False}, "Viga.no": {"visivel": False}, "Viga.apoio": {"visivel": False},
+        "Viga.titulo": {"visivel": False}, "Viga.dimensao": {"visivel": False},
+        "Viga.desnivel_negativo": {"visivel": False}, "Viga.desnivel_positivo": {"visivel": False},
+        "Laje.titulo": {"visivel": False}, "Laje.dimensao": {"visivel": False}, "Laje.direcao": {"visivel": False},
+        "Cubeta.contorno": {"visivel": False}, "Cubeta.interno": {"visivel": False},
+        "Cubeta.enchimento": {"visivel": False}, "Cubeta.enchimento_trelicada": {"visivel": False},
+    },
     # D-455: corte: a planta como nas fôrmas, sem cotas e sem eixos (o corte rebatido é o assunto)
     "Corte": {
         "Cota.linha": {"visivel": False}, "Cota.simbolo": {"visivel": False}, "Cota.texto": {"visivel": False},
@@ -115,11 +134,30 @@ def todos(dados) -> dict[str, dict[str, dict]]:
     return saida
 
 
+def _do_usuario(dados) -> dict:
+    return dados["estilos"] if isinstance(dados, dict) and isinstance(dados.get("estilos"), dict) else {}
+
+
+def existe(dados, nome) -> bool:
+    """`nome in todos(dados)`, sem copiar os estilos (E3, 11/12/2026)."""
+    return nome in _do_usuario(dados) or nome in PADROES
+
+
+def estilo(dados, nome) -> dict:
+    """`todos(dados).get(nome, {})` só para LER (sem copiar: a planta pedia os estilos a cada parte desenhada, 29 mil
+    cópias numa planta de fôrmas da OBRA-7). Quem for alterar o estilo usa `todos`. O do usuário vence o do programa
+    de mesmo nome, como no `update` de `todos`."""
+    usuario = _do_usuario(dados)
+    if nome in usuario:
+        return usuario[nome]
+    return PADROES.get(nome, {})
+
+
 def da_categoria(dados, categoria: str) -> str:
     """Nome do estilo da categoria do pavimento (a planta de fôrmas se a tabela não disser outro)."""
     por = dados.get("por_categoria", {}) if isinstance(dados, dict) else {}
     nome = por.get(categoria, FORMAS) if isinstance(por, dict) else FORMAS
-    return nome if nome in todos(dados) else FORMAS
+    return nome if existe(dados, nome) else FORMAS
 
 
 def aplicar(propriedades: ep.Propriedades, estilo: dict, objeto: str, parte: str) -> ep.Propriedades:

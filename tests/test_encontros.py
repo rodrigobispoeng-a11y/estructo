@@ -213,3 +213,25 @@ def test_canto_em_l_avanca_meia_largura():
     f = {p.id: p for p in fechar_cantos([a, b])}
     assert min(x for x, _y in f["A:p:1:1"].contorno) == pytest.approx(-0.1)
     assert min(y for _x, y in f["B:p:1:1"].contorno) == pytest.approx(-0.1)
+
+
+def test_canto_em_l_obliquo_nao_estica_ate_a_ponta_da_outra():
+    """D-2048 (OBRA-10, Cobertura: V317 10/45 a 45° encontra a viga de bordo em L no canto (18,84; 19,97)): a viga
+    oblíqua avançava até a projeção da ponta LONGE da outra (12 m) e o peso próprio da V317 saía 0,73 m³ em vez de
+    0,08. Oráculo à mão: A de (0, 0) a (4, 0) e B de (0, 0) a (−2, 2), ambas com b = 0,2. O eixo de A, andando em
+    −x a partir de (0, 0), sai de B (|x + y|/√2 ≤ 0,1) em x = −0,1·√2: A avança 0,1414 (o canto de cima, (0; 0,1),
+    sairia em 0,2414 e o de baixo não cruza B); por simetria B avança o mesmo. Antes: A avançava 2,07 m (a ponta de
+    B em (−2, 2)) e B 2,76 m. Volume depois do recorte: no máximo a soma dos dois sólidos,
+    (4 × 0,2 + 2√2 × 0,2) × 0,5 = 0,6828 m³, mais os dois avanços, 2 × 0,2 × 0,1414 × 0,5 = 0,0283."""
+    from estructo.geometria.encontros import fechar_cantos
+    from estructo.geometria.solidos import faixa_viga
+    a = Prisma("A:p:1:1", "A", "Viga", "p", 1, faixa_viga((0, 0), (4, 0), 0.2), (), -0.5, 0.0)
+    b = Prisma("B:p:1:1", "B", "Viga", "p", 1, faixa_viga((0, 0), (-2, 2), 0.2), (), -0.5, 0.0)
+    f = {p.id: p for p in fechar_cantos([a, b])}
+    avanco = 0.1 * 2 ** 0.5
+    assert min(x for x, _y in f["A:p:1:1"].contorno) == pytest.approx(-avanco, abs=1e-6)
+    u = (2 ** -0.5, -(2 ** -0.5))                       # para fora na ponta de B
+    assert max(x * u[0] + y * u[1] for x, y in f["B:p:1:1"].contorno) == pytest.approx(avanco, abs=1e-6)
+    out = recortar_encontros([a, b])
+    total = sum(p.volume for k in ("A", "B") for p in out[k])
+    assert total <= (4 * 0.2 + 2 * 2 ** 0.5 * 0.2) * 0.5 + 2 * 0.2 * avanco * 0.5 + 1e-6

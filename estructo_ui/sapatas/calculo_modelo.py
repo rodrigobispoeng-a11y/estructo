@@ -76,7 +76,7 @@ class JanelaSapataDoModelo(QWidget):
     def __init__(self, edificio, pavimento_id: str, sapata, gama_c: float = 25.0, gama_reaterro: float = 18.0,
                  esforcos: dict | None = None, parent: QWidget | None = None, coeficientes=None,
                  onde_editar: str = "no painel de propriedades da sapata", embutida: bool = False,
-                 modelo_contato: str | None = None) -> None:
+                 modelo_contato: str | None = None, flexao_tqs: tuple[bool, bool] = (False, False)) -> None:
         """`embutida`: a calculadora de sapata (P.12b1) põe a seção dos esforços na lateral dela e o painel de
         resultado à direita; aqui fica só o que não é deslocado (P.12d4, padrão visual das ferramentas isoladas)."""
         super().__init__(parent)
@@ -85,6 +85,7 @@ class JanelaSapataDoModelo(QWidget):
         self.edificio, self.pavimento_id, self.sapata = edificio, pavimento_id, sapata
         self.gama_c, self.gama_reaterro = gama_c, gama_reaterro
         self.modelo_contato = modelo_contato          # critério `sapatas_modelo_contato` (None: o automático)
+        self.flexao_tqs = flexao_tqs                  # D-2366: critérios da flexão como o TQS
         self.coef, self.psi_variavel = coeficientes if coeficientes is not None else (cg.Coeficientes(), None)
         self.resultado: sk.ResultadoSapata | None = None
         nomes = {p.id: p.nome for p in edificio.pilares}
@@ -257,7 +258,8 @@ class JanelaSapataDoModelo(QWidget):
         # revisão de 23/11/2026 (item 1 da fila de otimização): pelo motor do SapataCalc, o mesmo do processamento
         # global e do detalhe (antes a isolada caía no porte P.6i3d e podia mostrar outra armadura)
         r = sk.calcular_sapata(self.edificio, self.pavimento_id, self.sapata, sc.combinacoes_dos_casos(combs, casos),
-                               self.gama_c, self.gama_reaterro, pelo_motor=True, modelo_contato=self.modelo_contato)
+                               self.gama_c, self.gama_reaterro, pelo_motor=True, modelo_contato=self.modelo_contato,
+                               flexao_tqs=self.flexao_tqs)
         self.resultado = r
         self._mostrar(r)
         self.calculado.emit(r)

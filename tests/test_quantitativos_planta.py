@@ -172,3 +172,33 @@ def test_rotulo_longo_da_tabela_cabe_na_primeira_coluna():
     assert x_texto + largura <= verticais[0] + 1e-9
     assert largura_do_texto("PAVIMENTO COBERTURA", qp.CABECALHO_MM) > qp.COLUNA_ROTULO_MM - 4.0   # o caso que falhava
     assert rotulo.altura == pytest.approx(qp.CABECALHO_MM * k)
+
+
+def test_trelicada_sem_forma_de_fundo_como_o_tqs():
+    """D-2370 (pedido do Eng. Rodrigo, 19/12/2026: «em lajes treliçadas o consumo de fôrmas é menor por conta do EPS e
+    vigotas»): a treliçada não leva fôrma de fundo; o TQS lista «H» com fôrma 0,00 em todas as treliçadas
+    (02-SUPERIOR.LST da OBRA-14 e da OBRA-3 R02). Mesmo pavimento do oráculo do cabeçalho com a L1 treliçada: a fôrma
+    das lajes cai de 19,638 para 0; o concreto e a viga (4,947 m²) não mudam."""
+    e, tipo = _edificio()
+    tipo.lajes[0].tipo = "Treliçada"
+    d = {g: (f, c) for g, f, c in qp.quantitativos_do_pavimento(e, tipo.id).linhas}
+    assert d["Lajes"] == pytest.approx((0.0, 2.35656), abs=1e-6)
+    assert d["Vigas"] == pytest.approx((4.947, 0.33950), abs=1e-6)
+
+
+def test_viga_desconta_a_espessura_inteira_da_laje_com_enchimento():
+    """D-2370: na laje com enchimento o sólido que encosta na viga é só a capa (5 cm), mas a face da viga fica coberta na
+    altura inteira da laje; o TQS desconta a espessura total (V102 do 02-SUPERIOR da OBRA-14: lateral L·(2h − 2·0,16)).
+    Oráculo à mão: laje 5,0 × 4,0 m com 24 cubetas (capa 5 + 20 = 25 cm, `test_enchimentos_3d`) e a viga V1 14 × 50
+    de (0; 0) a (5; 0), sem pilares: L = 5,00 m; fundo 0,14·5,00 = 0,700 m²; face interna 5,00·(0,50 − 0,25) =
+    1,250 m²; face externa de borda 5,00·0,50 = 2,500 m² → 4,450 m² (só a capa daria 5,00·0,45 = 2,25, total 5,450)."""
+    _, ed, pav, _laje = _distribuida_com_viga()
+    d = {g: (f, c) for g, f, c in qp.quantitativos_do_pavimento(ed, pav.id).linhas}
+    assert d["Vigas"][0] == pytest.approx(4.450, abs=1e-6)
+
+
+def _distribuida_com_viga():
+    from tests.test_enchimentos_3d import _distribuida
+    hist, ed, pav, laje = _distribuida()
+    pav.vigas.append(Viga("V1", b=0.14, h=0.50, dfs=0.0, pontos=[(0.0, 0.0), (5.0, 0.0)]))
+    return hist, ed, pav, laje

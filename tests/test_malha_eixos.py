@@ -91,7 +91,11 @@ def test_malha_e_eixo_na_planta(qtbot):
     janela.pilha_desfazer.undo()
     # clique escolhe o eixo, o painel mostra o nome; em outra planta o eixo continua
     planta.ativar_selecionar()
-    assert planta.elemento_em(_pixel(planta, 9.0, 12.0)) == ed.eixos[-1].id   # em x = 7 fica o título da L7
+    # IU.F88 (14/12/2026, como o TQS): sobre a viga, a viga vence o eixo que passa por cima; o eixo se escolhe fora
+    # dos elementos (na bolha)
+    bolha = next(i for i in planta.itens_desenho[ed.eixos[-1].id] if i.data(1) == "bolha_eixo")
+    c = bolha.sceneBoundingRect().center()
+    assert planta.elemento_em(_pixel(planta, c.x(), c.y())) == ed.eixos[-1].id
     janela._selecionar_do_3d(frozenset({ed.eixos[-1].id}))
     assert janela.inspector.objetos[0].eixo is ed.eixos[-1]
     outro = next(p.id for p in ed.pavimentos if p.id != planta.pavimento_ativo)

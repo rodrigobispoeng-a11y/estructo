@@ -18,6 +18,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from estructo.normas import materiais_6118 as pm6118
 from estructo.vigas import acao_local as al
 from estructo.vigas import flexao as fx
 from estructo.vigas.parametros import rho_min_tabela
@@ -29,6 +30,9 @@ NEGATIVA_PILAR = "negativo sobre pilar"       # L.7c1 (D-1031): laje lisa maciç
 # FR.5c1 (procedimento França 9501, D-1240): malha de cima corrida de viga a viga na casa de máquinas
 MALHA_SUPERIOR = "malha superior"
 INFERIOR, SUPERIOR = "inferior", "superior"
+# D-2463: folga da camada de dentro nas faixas do TQS (m): 165 faixas maciças da EST-OP-LAJES (Cobertura h 10, Tipo h 16 e
+# capitel h 26; ø5 a ø20), d em y = d em x da mesma bitola − 1,0 cm, positivos e negativos (h − c − 1,0 − φ/2)
+FOLGA_CAMADA_TQS = 0.01
 
 
 @dataclass(frozen=True)
@@ -69,6 +73,34 @@ class ParametrosLaje:
     # altura da seção que o banzo superior da treliça pode ficar abaixo da LN e ainda colaborar no cortante (momento
     # positivo); None = a treliça não colabora (a verificação antiga, só VRd1)
     trelicada_tolerancia_ln: float | None = None
+    # VI.11c2v (D-2430, critério `lajes_materiais_kgf_tqs`): o As de flexão com fck e fyk de classe em kgf/cm² como o
+    # TQS (C30 = 29,42 MPa, CA-50 = 490,3 MPa; `normas.materiais_6118.fck_kgf_tqs`); ρmín, ancoragem e cortante com os
+    # valores da classe
+    materiais_kgf_tqs: bool = False
+    # VI.11e3c (D-2463, critério `lajes_altura_util_camadas_tqs`): altura útil por DIREÇÃO das barras, como o TQS
+    # grava nas faixas FAP/FAN: em x a camada de fora (d = h − c − φ/2), em y a de dentro com uma folga fixa de 1,0 cm
+    # no lugar da barra da outra camada (d = h − c − 1,0 − φ/2), nos positivos e nos negativos; desligado: positivo
+    # principal embaixo, secundário por cima dele e negativos com d = h − c − φ/2
+    camadas_tqs: bool = False
+    # VI.11e3c (D-2463, critério `lajes_minima_md_min_tqs`): mínima das maciças como o TQS grava nas faixas FAP/FAN:
+    # As,mín = maior(ρmín·b·h; As do Md,mín = 0,8·W0·fctk,sup com o d da camada) (NBR 6118:2023 17.3.5.2.1 e Tabela
+    # 17.3), nos positivos de laje em duas direções (sem o 0,67·ρmín da Tabela 19.1), no principal e nos negativos
+    minima_md_min_tqs: bool = False
+
+    def altura_util(self, h: float, phi_mm: float, direcao: str, cobrimento: float | None = None) -> float:
+        """m: d de uma camada pela regra do TQS (`camadas_tqs`, D-2463): em y desce a folga da outra camada."""
+        c = self.cobrimento if cobrimento is None else cobrimento
+        return h - c - (FOLGA_CAMADA_TQS if direcao == "y" else 0.0) - phi_mm / 2000
+
+    @property
+    def fck_flexao(self) -> float:
+        """MPa: o fck do As de flexão (D-2430)."""
+        return pm6118.fck_kgf_tqs(self.fck) if self.materiais_kgf_tqs else self.fck
+
+    @property
+    def fyk_flexao(self) -> float:
+        """MPa: o fyk do As de flexão (D-2430)."""
+        return pm6118.fyk_kgf_tqs(self.fyk) if self.materiais_kgf_tqs else self.fyk
 
 
 def _texto_minima_borda(par) -> str:
@@ -195,8 +227,26 @@ def _com_malha(as_min: float, regra: str, par: ParametrosLaje) -> tuple[float, s
     return as_min, regra
 
 
+def md_minimo(h: float, par: ParametrosLaje) -> float:
+    """kN·m/m: Md,mín = 0,8·W0·fctk,sup numa faixa de 1 m × h (NBR 6118:2023 17.3.5.2.1; W0 = b·h²/6; fctk,sup =
+    1,3·fct,m, 8.2.5). Com `materiais_kgf_tqs` (D-2430) fctk,sup em kgf/cm² convertido com g como o TQS (C30: 37,654
+    kgf/cm² nos critérios do TQS = 3,6926 MPa; D-2463)."""
+    fctk_sup = 1.3 * pm6118.resistencia_tracao_media(par.fck, "NBR 6118:2023")
+    if par.materiais_kgf_tqs:
+        fctk_sup *= pm6118.FATOR_KGF_TQS
+    return 0.8 * (1.0 * h * h / 6.0) * fctk_sup * 1000.0
+
+
+# D-2463: papéis com a mínima do TQS (`minima_md_min_tqs`); a secundária de uma direção fica com a Tabela 19.1
+_PAPEIS_MINIMA_TQS = (POSITIVA_2D, PRINCIPAL, NEGATIVA_BORDA, NEGATIVA_CONTINUIDADE, NEGATIVA_PILAR)
+
+
 def _camada(papel, direcao, face, md, h, d, as_min, regra, s_max, phi_max, par, lado="") -> Camada:
-    c = Camada(papel, direcao, face, lado, md, d, as_flexao(md, h, d, par.fck, par.fyk), as_min, regra, s_max=s_max)
+    if par.minima_md_min_tqs and papel in _PAPEIS_MINIMA_TQS:
+        tqs = max(rho_min_tabela(par.fck) * h * 1e4, as_flexao(md_minimo(h, par), h, d, par.fck_flexao, par.fyk_flexao))
+        if tqs > as_min:
+            as_min, regra = tqs, "como o TQS: maior(ρmín·b·h; As do Md,mín = 0,8·W0·fctk,sup), 17.3.5.2.1 (D-2463)"
+    c = Camada(papel, direcao, face, lado, md, d, as_flexao(md, h, d, par.fck_flexao, par.fyk_flexao), as_min, regra, s_max=s_max)
     c.bitola, c.espacamento, c.avisos = escolher(c.as_necessaria, s_max, phi_max, par, face)
     return c
 
@@ -216,6 +266,8 @@ def dimensionar(painel, mom, par: ParametrosLaje) -> DimensionamentoLaje:
     for _ in range(2):
         d1 = h - c - phi_p / 2000
         d2 = h - c - phi_p / 1000 - phi_s / 2000
+        if par.camadas_tqs:                    # D-2463: pela direção das barras, não pela principal
+            d1, d2 = par.altura_util(h, phi_p, dp), par.altura_util(h, phi_s, ds)
         if painel.uma_direcao:
             p = _camada(PRINCIPAL, dp, INFERIOR, mom.positivo[dp], h, d1, *_com_malha(rho * ac,
                         "Tabela 19.1: ρs ≥ ρmín", par), s_principal, phi_max, par)
@@ -270,7 +322,8 @@ def dimensionar(painel, mom, par: ParametrosLaje) -> DimensionamentoLaje:
                     res.avisos.append(f"{NEGATIVA_BORDA} {lado}: {acao.lower()} com h = {h * 100:.0f} cm, menor que "
                                       f"{par.acao_local.h_laje_minimo * 100:.0f} cm (D-1163)")
             for _ in range(2):
-                n = _camada(NEGATIVA_BORDA, direcao, SUPERIOR, md_borda, h, h - c - phi_n / 2000,
+                d_n = par.altura_util(h, phi_n, direcao) if par.camadas_tqs else h - c - phi_n / 2000   # D-2463
+                n = _camada(NEGATIVA_BORDA, direcao, SUPERIOR, md_borda, h, d_n,
                             par.minima_borda * rho * ac, regra, s_principal,
                             phi_max, par, lado=lado)
                 if n.bitola == phi_n:
@@ -307,7 +360,8 @@ def dimensionar_continuidade(pa, lado_a: str, ma: float, pb, lado_b: str, mb: fl
     direcao = "y" if lado_a.startswith("y") else "x"
     phi = min(par.bitolas)
     for _ in range(2):
-        cam = _camada(NEGATIVA_CONTINUIDADE, direcao, SUPERIOR, max(ma, mb), h, h - c - phi / 2000, rho * ac,
+        d_c = par.altura_util(h, phi, direcao) if par.camadas_tqs else h - c - phi / 2000         # D-2463
+        cam = _camada(NEGATIVA_CONTINUIDADE, direcao, SUPERIOR, max(ma, mb), h, d_c, rho * ac,
                       "Tabela 19.1: armadura negativa, ρs ≥ ρmín na laje mais grossa (D-667)", s_max, phi_max, par, lado=lado_a)
         if cam.bitola == phi:
             break

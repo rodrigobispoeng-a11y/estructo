@@ -15,25 +15,11 @@ import copy
 import math
 
 from estructo.protensao import cabos
+from estructo.protensao.ferramentas_cabos import FERRAMENTAS, PEDIDOS  # noqa: F401 (IU.F45)
 from estructo.protensao.vigacalc import protensao_editor as ped
 
 CHAVE = "protensao"
 TOLERANCIA = 15.0            # cm reais do detalhe: distância de pega de eixos, ancoragens, pontos de controle
-
-# nome da ferramenta → número de cliques
-FERRAMENTAS = {"Eixo": 1, "Seção": 1, "Cota": 2, "Ancoragem": 1, "Encontro": 1, "Mover eixo": 2,
-               "Mover seção": 2, "Mover camada": 2, "Curva": 2, "Apagar": 1, "Elevação do cabo": 2,
-               "Trecho reto do cabo": 3}
-PEDIDOS = {"Eixo": ("Posição do eixo",), "Seção": ("Posição da seção",),
-           "Cota": ("Primeiro ponto da cota", "Segundo ponto da cota"),
-           "Ancoragem": ("Clique na ancoragem (ativa → passiva → sem)",),
-           "Encontro": ("Ponto de encontro das camadas com o cabo médio",),
-           "Mover eixo": ("Clique no eixo", "Nova posição"), "Mover seção": ("Clique na seção", "Nova posição"),
-           "Mover camada": ("Clique na ancoragem da camada", "Nova altura na face"),
-           "Curva": ("Clique no ponto de controle da curva", "Nova posição"),
-           "Apagar": ("Clique no eixo, seção, cota, balão ou nó",),
-           "Elevação do cabo": ("Ponto do cabo médio", "Nova altura"),
-           "Trecho reto do cabo": ("Início do trecho", "Fim do trecho", "Altura do trecho")}
 
 
 class ForaDoAlvo(ValueError):

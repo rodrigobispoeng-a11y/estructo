@@ -17,6 +17,9 @@ pyqtgraph==0.13.7
 mcp==2.3.0
 # PDF vetorial da folha (P.7f, 14/11/2026); BSD, dependências pillow (MIT-CMU/HPND) e charset-normalizer (MIT)
 reportlab==5.0.1
+# Acelerador em C do reportlab (EM.13, Eng. Rodrigo 13/12/2026 «Pode seguir com o acelerador»); BSD (ReportLab Inc.),
+# wheel abi3 para win_amd64, sem dependências; o reportlab o usa sozinho quando instalado (PDF igual, mais rápido)
+rl_accel==0.9.0
 # Marcadores (sumário lateral) no PDF do relatório completo (R.7b, 05/12/2026); BSD-3-Clause, puro Python, sem dependências
 pypdf==6.17.0
 # IFC das outras disciplinas na vista 3D da compatibilização (ADR-0014, Eng. Rodrigo 28/11/2026): LGPL-3.0 por import

@@ -99,6 +99,7 @@ class FormasTQS:
     faces_ocultas: tuple[Segmento, ...] = ()    # T.10f: faces tracejadas das vigas invertidas (201), m
     degraus: tuple[Segmento, ...] = ()          # T.10f: degrau entre laje rebaixada e viga (101), m
     secoes_superiores: tuple[tuple[Ponto, ...], ...] = ()   # T.10f: seção de cima do pilar que muda de seção (241), m
+    vazios: tuple[Segmento, ...] = ()           # D-1499: as linhas do X dos vazios (LINE no 241, «VAZIOS»), m
 
 
 @dataclass(frozen=True)
@@ -163,7 +164,7 @@ def formas_das_entidades(entidades) -> FormasTQS:
     pilares, circulos, textos, sapatas, linhas_eixo = [], [], {}, [], []
     cotas, ilegiveis, insercoes, outras, faces_v, bordas, ocultas, degraus = [], [], [], [], [], [], [], []
     cota_aberta, pontos_cota, tracos_cota = None, [], []
-    superiores, eixo_alternativo = [], []
+    superiores, eixo_alternativo, vazios = [], [], []
 
     def em_m(pts):
         return [(p[0] * CM, p[1] * CM) for p in pts]
@@ -183,6 +184,10 @@ def formas_das_entidades(entidades) -> FormasTQS:
                 pts = pts[:-1]
             if len(pts) >= 3:
                 superiores.append(tuple(pts))
+        elif camada == CAMADA_SECAO_SUPERIOR and tipo == "LINE":
+            a, b = em_m(e.pontos)[:2]
+            if math.dist(a, b) > 1e-9:
+                vazios.append((a, b))
         elif camada in CAMADAS_PILAR and tipo == "CIRCLE":
             c = e.pontos[0]
             circulos.append((camada, (c[0] * CM, c[1] * CM), e.raio * CM))
@@ -250,7 +255,7 @@ def formas_das_entidades(entidades) -> FormasTQS:
         eixos = [(t, linha) for linha in eixo_alternativo if (t := titulo(linha)) and math.dist(*linha) > 1e-9]
     return FormasTQS(tuple(pilares), tuple(circulos), textos, tuple(sapatas), tuple(eixos), tuple(cotas),
                      tuple(ilegiveis), tuple(dict.fromkeys(insercoes)), tuple(outras), tuple(faces_v), tuple(bordas),
-                     tuple(ocultas), tuple(degraus), tuple(superiores))
+                     tuple(ocultas), tuple(degraus), tuple(superiores), tuple(vazios))
 
 
 def texto_da_medida(medida_m: float) -> str:
@@ -1031,6 +1036,16 @@ def arquivo_de_formas(pasta_planta: Path) -> tuple[Path | None, list[str]]:
                 return sum(1 for g in arquivos if g.stem.upper() in (raiz, raiz + "M") and g != f)
             escolhido = max(achados, key=lambda f: (irmaos(f), f.name.upper()))
             avisos = [f"{pasta_planta.name}: {len(achados)} fôrmas em {ext}; conferida a {escolhido.name}"] \
+                if len(achados) > 1 else []
+            return escolhido, avisos
+    # D-1471 (10/12/2026, OBRA-1): o escritório renomeia a FOR<nnnn> da planta com o código da folha
+    # («010-SCO-PLA-FOR-TER-R00.DXF»); sem FOR<nnnn>, a fôrma renomeada (não a de locação), da revisão mais alta
+    for ext in ("DXF", "DWG"):
+        achados = sorted(f for f in arquivos if f.suffix.upper() == f".{ext}"
+                         and re.search(r"-PLA-FOR-(?!LOC)", f.name.upper()))
+        if achados:
+            escolhido = achados[-1]
+            avisos = [f"{pasta_planta.name}: {len(achados)} fôrmas renomeadas em {ext}; conferida a {escolhido.name}"] \
                 if len(achados) > 1 else []
             return escolhido, avisos
     return None, []

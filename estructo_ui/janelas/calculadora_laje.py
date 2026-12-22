@@ -7,20 +7,27 @@ mínima e a regra, bitola e espaçamento adotados), pelo mesmo motor das lajes m
 
 Abas «Planta positiva» e «Planta negativa»: as plantas de armação da laje pelo mesmo desenho das plantas do pavimento
 (`lajes.calculadora.plantas`), na vista de documento comum (zoom, enquadrar).
+
+Item 11 do 3º ranking de desempenho (13/12/2026), como o PG.34 do processamento global: o Calcular desenha as plantas
+sem o arranjo fino dos textos (`laje_desenho.textos_rapidos`, ~85 % do desenho); «Otimizar textos» as refaz com o
+arranjo completo, o mesmo desenho de antes, e o «Detalhe DXF» e o «Memorial PDF» otimizam sozinhos antes de gravar.
 """
 from __future__ import annotations
 
 import re
 
+from PySide6.QtCore import QSize
 from PySide6.QtWidgets import (
-    QComboBox, QDoubleSpinBox, QHeaderView, QLabel, QLineEdit, QListWidget, QScrollArea, QSplitter,
+    QComboBox, QDoubleSpinBox, QHeaderView, QLabel, QLineEdit, QListWidget, QPushButton, QScrollArea, QSplitter,
     QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
+from estructo.aplicacoes import laje_desenho as ld
 from estructo.lajes import calculadora as cl
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, aplicar_estilo, botao_principal,
     campo_numero, cartao, secao_formulario)
+from estructo_ui.tema.qt import icone_claro
 from estructo_ui.janelas.croqui_calculadora import CroquiLaje
 from estructo_ui.exportar_calculadora import Exportador
 
@@ -30,7 +37,7 @@ ROTULOS_LADO = {"x0": "Esquerda (x = 0)", "x1": "Direita (x = lx)", "y0": "Embai
 
 
 class CalculadoraLaje(QWidget):
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, calcular_ao_abrir: bool = True) -> None:
         super().__init__(parent)
         self.setWindowTitle("Calculadora de laje maciça")
         self.resize(1500, 900)
@@ -86,6 +93,19 @@ class CalculadoraLaje(QWidget):
         self.calcular_bt = botao_principal("Calcular")
         self.calcular_bt.setShortcut("F5")
         self.calcular_bt.clicked.connect(self.calcular)
+        # item 11 (13/12/2026): o arranjo fino dos textos das plantas, sob pedido (o Calcular desenha o rápido)
+        self.otimizar_bt = QPushButton("Otimizar textos")
+        self.otimizar_bt.setObjectName("botaoOtimizarTextosLaje")
+        self.otimizar_bt.setIcon(icone_claro("textos"))
+        self.otimizar_bt.setIconSize(QSize(20, 20))
+        self.otimizar_bt.setProperty("papel", "secundario")
+        self.otimizar_bt.setMinimumHeight(40)                  # botões grandes (AB.1), na altura do Calcular
+        self.otimizar_bt.setToolTip("Refaz as plantas com o arranjo completo dos textos (o Calcular desenha o "
+                                    "arranjo rápido, com alguma sobreposição; o Detalhe DXF e o Memorial PDF saem "
+                                    "sempre otimizados)")
+        self.otimizar_bt.setEnabled(False)
+        self.otimizar_bt.clicked.connect(lambda *_: self.otimizar_textos())
+        self._resolvida = None                                 # o resultado do último Calcular (para otimizar)
         self.erro = QLabel()
         self.erro.setWordWrap(True)
         self.erro.setObjectName("textoErro")
@@ -140,10 +160,10 @@ class CalculadoraLaje(QWidget):
             self.vistas[face] = None
             self.abas.addTab(aba, titulo)
         direita = QWidget()
-        ld = QVBoxLayout(direita)
-        ld.setContentsMargins(0, 0, 0, 0)
-        ld.addWidget(self.estado)
-        ld.addWidget(self.abas, 1)
+        coluna_dir = QVBoxLayout(direita)
+        coluna_dir.setContentsMargins(0, 0, 0, 0)
+        coluna_dir.addWidget(self.estado)
+        coluna_dir.addWidget(self.abas, 1)
         self.divisor = QSplitter()
         self.divisor.addWidget(rolagem)
         self.divisor.addWidget(direita)
@@ -153,7 +173,9 @@ class CalculadoraLaje(QWidget):
         cabecalho = CabecalhoFerramenta("Calculadora de laje maciça")
         cabecalho.adicionar_acao(self.calcular_bt)
         # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
-        self.exportador = Exportador(self, "Calculadora de laje maciça", documentos=lambda: [d for d in self.documentos.values() if d is not None]).no_cabecalho(cabecalho)
+        self.exportador = Exportador(self, "Calculadora de laje maciça", documentos=self._documentos_otimizados,
+                                     antes_do_memorial=self.otimizar_textos).no_cabecalho(cabecalho)
+        cabecalho.acoes.insertWidget(0, self.otimizar_bt)
         corpo = QWidget()
         cc = QVBoxLayout(corpo)
         cc.setContentsMargins(12, 10, 12, 10)
@@ -171,7 +193,8 @@ class CalculadoraLaje(QWidget):
             cb.currentIndexChanged.connect(self._entrada_mudou)
         self.nome.textChanged.connect(self._atualizar_croqui)
         self._atualizar_croqui()
-        self.calcular()
+        if calcular_ao_abrir:                       # JA.6: o programa abre a janela e calcula logo depois
+            self.calcular()
         aplicar_estilo(self)
 
     def _atualizar_croqui(self, *_args) -> None:
@@ -206,6 +229,7 @@ class CalculadoraLaje(QWidget):
             self.estado.definir(FALHA, str(erro))
             return False
         lp = res.laje
+        self._resolvida = res
         if lp.erro is not None or lp.dimensionamento is None:
             self.erro.setText(f"⚠ {lp.erro}")
             self.estado.definir(FALHA, str(lp.erro))
@@ -245,12 +269,33 @@ class CalculadoraLaje(QWidget):
                             nao_atende=not dim.ok)
         return True
 
+    def otimizar_textos(self) -> bool:
+        """As plantas do último Calcular com o arranjo completo dos textos (o desenho de antes do item 11), fora da
+        linha da interface. Já otimizadas ou sem resultado: nada. Devolve se há plantas otimizadas na tela."""
+        docs = [d for d in self.documentos.values() if d is not None]
+        if not docs or self._resolvida is None:
+            return False
+        if not any(ld.tem_textos_rapidos(d) for d in docs):
+            return True
+        from estructo_ui.janelas import em_segundo_plano
+        res = self._resolvida
+        novos, erro = em_segundo_plano.executar(lambda: _plantas(res), "Otimizando os textos das plantas…", self,
+                                                titulo="Calculadora de laje")
+        self._desenhar(res, novos, erro)
+        return erro is None
+
+    def _documentos_otimizados(self) -> list:
+        """Os documentos do «Detalhe DXF»: sempre com o arranjo completo dos textos."""
+        self.otimizar_textos()
+        return [d for d in self.documentos.values() if d is not None]
+
     def _desenhar(self, res, docs=None, erro=None) -> None:
         """Plantas positiva e negativa na vista de documento; sem armadura numa face, o aviso no lugar da planta."""
         from estructo_ui.desenho2d.documento_vista import VistaDocumento
         if docs is None and erro is None:
             docs, erro = _plantas(res)
         self.documentos = {d.aplicacao["face"]: d for d in docs}
+        self.otimizar_bt.setEnabled(any(ld.tem_textos_rapidos(d) for d in docs))
         for face, lugar in self._lugar_planta.items():
             antiga = self.vistas.get(face)
             if antiga is not None:
@@ -269,19 +314,22 @@ class CalculadoraLaje(QWidget):
                 vista.enquadrar()
 
 
-def _plantas(res):
-    """(documentos, erro) das plantas da laje calculada; a falha no desenho não derruba o cálculo."""
+def _plantas(res, rapidos: bool = False):
+    """(documentos, erro) das plantas da laje calculada; a falha no desenho não derruba o cálculo. `rapidos` (item 11):
+    sem o arranjo fino dos textos (PG.34)."""
     try:
-        return cl.plantas(res), None
+        with ld.textos_rapidos(rapidos):
+            return cl.plantas(res), None
     except (ValueError, KeyError, IndexError, ZeroDivisionError) as e:
         return [], e
 
 
 def _resolver_e_desenhar(dados):
-    """Parte de domínio do Calcular (sem Qt), para rodar fora da linha da interface."""
+    """Parte de domínio do Calcular (sem Qt), para rodar fora da linha da interface; as plantas com o arranjo rápido
+    dos textos (item 11 do 3º ranking de desempenho)."""
     res = cl.resolver(dados)
     lp = res.laje
     if lp.erro is not None or lp.dimensionamento is None:
         return res, None, None
-    docs, erro = _plantas(res)
+    docs, erro = _plantas(res, rapidos=True)
     return res, docs, erro

@@ -22,6 +22,9 @@ from estructo.fundacoes.blocos import cargas as cb
 from estructo.modelo import Criterio
 from estructo.modelo.vento import CasoVento
 
+# AT.3 (D-2242): oráculos com o desaprumo no pórtico (padrão de antes da troca ao TQS)
+pytestmark = pytest.mark.usefixtures("padroes_antes_da_d2240")
+
 
 def _modelo(ligado=True):
     proj, ed, _tipo, _laje = _caso(repeticoes=2)

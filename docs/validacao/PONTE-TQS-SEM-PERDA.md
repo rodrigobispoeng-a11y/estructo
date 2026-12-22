@@ -40,6 +40,7 @@ falta para levar o dado (lido no código do pacote; não rodado ainda).
 | A14 | Muro e cortina, empuxo | PB.7 (D-1175): muro → viga-cortina (simulatesCurtain, contato com o solo) + carga de empuxo por par de plantas no caso EMPU; cortina → viga de coroamento | base do muro, estacas, tirantes, reações das lajes da cortina (PB.7b) ficam no Estructo | idem |
 | A15 | Treliçada fora de 0°/90° ou não retangular; vazio que toca pilar | sai maciça / fica fora (2 vazios no modelo) | o TQS recusa fôrma sobre pilar: diferença de modelo, não perda | `ida._trelicada`, `_vazios_fora_dos_pilares` |
 | A16 | Laje cruzada por viga | dividida e renomeada (L7–L9 no modelo) | regra do TQS | `ida._com_lajes_divididas` |
+| A18 | Laje sobre base elástica (BEL) | BE.2 (D-2093): «Laje sobre base elástica» com as molas Tz, Tx, Ty por nó (tf/m); kv do Estructo (digitado, pela σadm ou pelo NSPT) vai como kv × espaçamento² da malha; volta pelo BEL do LDF como mola por nó | sim: `Slab.slabGrid` (`elstBase`, `elstBaseTzSpring`, `elstBaseTxSpring`, `elstBaseTySpring`; TQSModel 2.1.7) | `ida._base_elastica`, `montar._base_elastica` |
 | A17 | Combinações e critérios de dimensionamento | vêm do modelo padrão do TQS | em parte (`Loads`, `Model`) | D-658 |
 
 O que é do Estructo e o TQS não precisa (armaduras, detalhes, pranchas, edições) não vai e não se perde: a ida

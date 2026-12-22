@@ -16,9 +16,11 @@ a cena, os modos e a câmera continuam funcionando.
 from __future__ import annotations
 
 import math
+import os
 import time
 
 import numpy as np
+import shiboken6
 
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QGuiApplication
@@ -381,6 +383,7 @@ class Vista3D(QWidget):
         self.fechada = False
         self._quadro_pendente = False      # J.7: um quadro por volta do laço de eventos
         self._suja_escondida = False       # J.7: mudou enquanto escondida; desenha ao aparecer
+        self._difs_escondida: list = []    # 11/12/2026: diferenças que chegaram escondida; aplicadas ao aparecer
         if self.na_tela:
             import vtkmodules.qt
             vtkmodules.qt.PyQtImpl = "PySide6"
@@ -403,7 +406,16 @@ class Vista3D(QWidget):
         self.janela = janela
         self.renderer = RendererVTK(janela, ssao=self.na_tela)
         self.renderer.antes_de_escolher = self._descarregar_quadro
+        # MS.4 (11/12/2026, modelador sem travar): na tela, a malha nova de um lote sai noutra linha (o lote antigo
+        # fica até ela chegar); fora da tela (testes, capturas) tudo como antes, na hora
+        self.renderer.malhas_em_segundo_plano = self.na_tela
+        self.renderer.antes_de_colher = self._concluir_recorte
+        self._relogio_malhas = QTimer(self)
+        self._relogio_malhas.setSingleShot(True)
+        self._relogio_malhas.setInterval(15)
+        self._relogio_malhas.timeout.connect(self._colher_malhas)
         self.cena = Cena3D(self.renderer)
+        self.cena.recorte_em_segundo_plano = self.na_tela      # MS.4b: o recorte da edição também sai noutra linha
         self.cena.definir_estilo(Vista3D.estilo_projeto)
         self.definir_fundo_escuro(fundo_escuro)
         self.cubo = None
@@ -737,6 +749,9 @@ class Vista3D(QWidget):
             estilo.EndRotate() if estilo.GetState() == 1 else estilo.EndPan()
             self._camera_mudou()
 
+        # JA.9 (15/12/2026): girar, arrastar ou aproximar com as nervuras na tela desenhava a camada inteira a cada
+        # quadro; enquanto a câmera anda, as barras ficam lisas e as nervuras voltam quando ela para
+        estilo.AddObserver("StartInteractionEvent", lambda _o, _e: self._camera_andando())
         estilo.AddObserver("MiddleButtonPressEvent", meio_aperta)
         estilo.AddObserver("MiddleButtonReleaseEvent", meio_solta)
         estilo.AddObserver("RightButtonPressEvent", lambda _o, _e: estilo.StartPan())
@@ -877,6 +892,7 @@ class Vista3D(QWidget):
         w = ren.GetWorldPoint()
         ponto = (w[0] / w[3], w[1] / w[3], w[2] / w[3]) if w[3] else cam.GetFocalPoint()
         zoom_no_ponto(cam, ponto, fator)
+        self._camera_andando()
         self._camera_mudou()
         self.desenhar()
 
@@ -885,6 +901,32 @@ class Vista3D(QWidget):
             self.confirmar_texto_marcacao()
         self.cena.camera = self.renderer.camera()
         self.cameraMudou.emit()
+        if getattr(self.renderer, "nervuras", None) is not None:
+            self._pedir_nervuras()
+
+    # nervuras realistas das barras (10/12/2026): refeitas quando a câmera para, nunca durante o arrasto
+    ESPERA_NERVURAS_MS = 120
+    _relogio_nervuras = None
+
+    def _pedir_nervuras(self, espera: int | None = None) -> None:
+        if self._relogio_nervuras is None:
+            self._relogio_nervuras = QTimer(self)
+            self._relogio_nervuras.setSingleShot(True)
+            self._relogio_nervuras.timeout.connect(self._camera_parou)
+        self._relogio_nervuras.start(self.ESPERA_NERVURAS_MS if espera is None else espera)
+
+    def _camera_andando(self) -> None:
+        """JA.9: a câmera começou a andar (arrasto ou roda): as nervuras saem da tela até ela parar."""
+        r = self.renderer
+        if getattr(r, "nervuras", None) is not None and hasattr(r, "pausar_nervuras"):
+            r.pausar_nervuras(True)
+            self._pedir_nervuras()
+
+    def _camera_parou(self) -> None:
+        r = self.renderer
+        if hasattr(r, "pausar_nervuras"):
+            r.pausar_nervuras(False)
+        self.desenhar()
 
     # --- modos de câmera e giro contínuo (28/11/2026) ---------------------------------------------------------------
     _nav_inicio = None
@@ -902,6 +944,7 @@ class Vista3D(QWidget):
         cam.SetViewUp(0.0, 0.0, 1.0)
         cam.OrthogonalizeViewUp()
         self.renderer.ren.ResetCameraClippingRange()
+        self._camera_andando()                          # JA.9: andar, voar e giro contínuo sem as nervuras
         self.renderer.desenhar()
 
     def topos_dos_pisos(self) -> list[float]:
@@ -2352,6 +2395,7 @@ class Vista3D(QWidget):
     def carregar(self, edificio, pavimento_id: str | None = None, modo: str | None = None,
                  enquadrar: bool = True) -> None:
         """Mostra o edifício (abrir projeto, trocar de edifício, mudar plantas ou cotas)."""
+        self._difs_escondida = []                       # a cena nova já tem o que elas traziam
         if edificio is not self.cena.edificio:          # o corte era do outro edifício
             self._desmarcar_planos()
             for botao in (self.caixa_corte, self.corte_planta):
@@ -2359,6 +2403,8 @@ class Vista3D(QWidget):
         if self.cena.estilo != Vista3D.estilo_projeto:
             self.cena.definir_estilo(Vista3D.estilo_projeto)
         self.cena.carregar(edificio)
+        self._enquadrar_apos_carga = enquadrar and self.cena.carga_pendente()     # MS.4: a cena chega depois
+        self._vista_apos_carga = None
         if modo is not None:
             self.modo.blockSignals(True)
             self.modo.setCurrentIndex(list(MODOS).index(modo))
@@ -2373,13 +2419,84 @@ class Vista3D(QWidget):
         self.modeloRecarregado.emit()
         self.desenhar()
 
-    def aplicar(self, diferenca) -> set[str]:
-        """Diferença do domínio (comando, desfazer, refazer): refaz só os elementos afetados."""
+    def aplicar(self, diferenca, depois_do_quadro=None, esperar=None) -> set[str]:
+        """Diferença do domínio (comando, desfazer, refazer): refaz só os elementos afetados.
+
+        Escondida (atrás de outra aba, como a do Início com o modelador aberto), a diferença fica guardada e é aplicada,
+        na mesma ordem, quando a vista aparece ou alguém pede a cena (`em_dia`): o recorte do 3D que ninguém vê não
+        segura a tela a cada comando (11/12/2026, modelador sem travar; antes, mover um pilar da OBRA-7 recortava o
+        edifício duas vezes).
+
+        IU.F145 (20/12/2026, comandos ≤ 50 ms com o 3D à vista): `depois_do_quadro` (o `depois_de_pintar` da planta do
+        comando, em duas etapas, IU.F105) guarda a diferença como a da vista escondida e a aplica logo depois do quadro
+        da planta (ou em 200 ms, sem quadro), na mesma ordem. O 3D chega ao mesmo desenho uma volta da tela depois; o
+        quadro do clique não espera o recorte e o desenho do 3D (apagar viga no LAZER da OBRA-7 importada: ~13 + ~25 ms
+        na nuvem).
+
+        IU.F148 (20/12/2026): `esperar` (a 2ª etapa da planta ainda pendente) faz o 3D esperar a planta terminar, uma volta
+        da tela de cada vez, até `ESPERA_MAXIMA_S`: as duas juntas na mesma volta seguravam a tela de uma vez (apagar
+        viga no LAZER da OBRA-7 no notebook: figuras da planta + recorte do 3D, ~100 ms depois do comando)."""
         if self.cena.edificio is None or (diferenca.edificio_id and diferenca.edificio_id != self.cena.edificio.id):
             return set()
+        if self.escondida():
+            self._difs_escondida.append(diferenca)
+            self._suja_escondida = True
+            return set()
+        if depois_do_quadro is not None and self.adiar_para_depois_do_quadro:
+            self._difs_escondida.append(diferenca)
+            self._esperar_planta = esperar
+            self._adiado_desde = time.perf_counter()
+            depois_do_quadro(self._em_dia_depois_do_quadro)
+            QTimer.singleShot(200, self._em_dia_depois_do_quadro)
+            return set()
+        return self._aplicar_agora(diferenca)
+
+    # IU.F145: ESTRUCTO_3D_DEPOIS_DO_QUADRO=0 desliga (o 3D se refaz antes do quadro da planta, como antes)
+    adiar_para_depois_do_quadro = os.environ.get("ESTRUCTO_3D_DEPOIS_DO_QUADRO", "1") != "0"
+    # IU.F158: ESTRUCTO_3D_UM_QUADRO=0 desliga (cada pedido de quadro sai na volta seguinte, mesmo com diferença à espera)
+    um_quadro_com_a_diferenca = os.environ.get("ESTRUCTO_3D_UM_QUADRO", "1") != "0"
+
+    def _em_dia_depois_do_quadro(self) -> None:
+        """IU.F145: as diferenças guardadas para depois do quadro da planta (a vista que sumiu no meio fica com elas
+        até aparecer, como a escondida)."""
+        if not shiboken6.isValid(self) or not self._difs_escondida:
+            return
+        if self.escondida():
+            self._suja_escondida = True
+            return
+        esperar = getattr(self, "_esperar_planta", None)
+        if esperar is not None and esperar() and \
+                time.perf_counter() - getattr(self, "_adiado_desde", 0.0) < self.ESPERA_MAXIMA_S:
+            QTimer.singleShot(0, self._em_dia_depois_do_quadro)      # IU.F148: a planta termina antes, noutra volta
+            return
+        self._esperar_planta = None
+        self.em_dia()
+
+    # IU.F148: o 3D espera a 2ª etapa da planta até isto (só uma rede de segurança: a 2ª etapa sempre termina, pelo
+    # quadro ou pelo relógio de 200 ms dela). Era 0,5 s: com a máquina carregada (CI do Linux, notebook ocupado) a
+    # planta passava disso, o 3D se punha em dia no meio das voltas dela e as duas contas voltavam a cair juntas (o
+    # teste do IU.F148 caía nos lotes). Corrigido em 20/12/2026 (IU.F148b)
+    ESPERA_MAXIMA_S = 5.0
+
+    def em_dia(self) -> None:
+        """Aplica as diferenças guardadas enquanto escondida (quem vai ler a cena chama antes)."""
+        difs, self._difs_escondida = self._difs_escondida, []
+        for diferenca in difs:
+            self._aplicar_agora(diferenca)
+
+    def em_dia_um_passo(self) -> bool:
+        """IU.F127: aplica só a mais antiga das diferenças guardadas; True se ainda sobra alguma. A miniatura do
+        edifício põe a vista escondida em dia uma diferença por volta do laço (cada uma custa o que custou o comando no
+        3D: ~40 ms ao apagar uma viga que ajusta a laje nervurada do LAZER da OBRA-7), sem parar a tela de uma vez."""
+        if self._difs_escondida:
+            self._aplicar_agora(self._difs_escondida.pop(0))
+        return bool(self._difs_escondida)
+
+    def _aplicar_agora(self, diferenca) -> set[str]:
         afetados = self.cena.aplicar(diferenca)
         if afetados:
             self.modeloRecarregado.emit()
+        self._fundo_desde = None             # IU.F158: o prazo de esperar o fundo conta a partir deste comando
         self.desenhar()
         return afetados
 
@@ -2401,6 +2518,8 @@ class Vista3D(QWidget):
         self.desenhar()
 
     def vista_padrao(self, nome: str) -> None:
+        if self.cena.carga_pendente():            # MS.4: enquadra quando a cena chegar da outra linha
+            self._vista_apos_carga = nome
         self.cena.camera = self.renderer.camera()
         cam = self.cena.vista_padrao(nome)
         self.ortogonal.blockSignals(True)
@@ -2478,9 +2597,46 @@ class Vista3D(QWidget):
             return
         self._desenhar_rotulos_inclinados()
         self.renderer.atualizar()
+        no_fundo = bool(self.renderer.malhas_pendentes() or self.cena.recorte_pendente())
+        if no_fundo and not self._relogio_malhas.isActive():
+            # MS.4: a conta noutra linha começa depois que o comando termina na tela (`_iniciar_segundo_plano`)
+            QTimer.singleShot(0, self._iniciar_segundo_plano)
+            self._relogio_malhas.setInterval(self._intervalo_do_fundo())
+            self._relogio_malhas.start()
+        if self.um_quadro_com_a_diferenca and not self._quadro_pendente and self._adiar_quadro(no_fundo):
+            return
         if not self._quadro_pendente:
             self._quadro_pendente = True
             QTimer.singleShot(0, self._desenhar_quadro_pendente)
+
+    # IU.F158: quanto o quadro pode esperar pelo recorte e pelas malhas que saem noutra linha; passado isso, ele sai com
+    # o que já chegou (abrir o 3D: um quadro a cada 0,1 s, como antes)
+    ESPERA_DO_FUNDO_S = 0.3
+    _quadro_no_fundo = False
+    _fundo_desde = None
+
+    def _adiar_quadro(self, no_fundo: bool) -> bool:
+        """IU.F158 (21/12/2026, desenho do 3D por comando): um Render por comando, não dois ou três. O pedido de quadro
+        espera (e sai junto com o seguinte) enquanto:
+        - a diferença do comando aguarda o quadro da planta (IU.F145): quem a aplica (`_aplicar_agora`) pede o quadro;
+          a seleção que o comando sincroniza antes dela não desenha sozinha (um dos Render caía antes do 1º quadro da
+          planta);
+        - o recorte da cena ou as malhas dos lotes mudados estão noutra linha (MS.4), até `ESPERA_DO_FUNDO_S`:
+          `_colher_malhas` pede o quadro quando chegam. O quadro de antes delas mostrava os lotes antigos, iguais aos
+          que já estavam na tela.
+        O desenho final é o mesmo; os quadros intermediários (seleção nova com a geometria antiga) deixam de sair."""
+        if self._difs_escondida:
+            return True
+        if not no_fundo:
+            self._fundo_desde = None
+            return False
+        agora = time.perf_counter()
+        if self._fundo_desde is None:
+            self._fundo_desde = agora
+        if agora - self._fundo_desde >= self.ESPERA_DO_FUNDO_S:
+            return False
+        self._quadro_no_fundo = True
+        return True
 
     def escondida(self) -> bool:
         """Vista na tela (OpenGL) que o usuário não vê: janela fechada ou minimizada, ou atrás de outra aba. A vista
@@ -2489,6 +2645,8 @@ class Vista3D(QWidget):
 
     def showEvent(self, evento) -> None:
         super().showEvent(evento)
+        if self._difs_escondida:
+            self.em_dia()
         if self._suja_escondida:
             self._suja_escondida = False
             self.desenhar()
@@ -2497,18 +2655,88 @@ class Vista3D(QWidget):
         import shiboken6
         if not shiboken6.isValid(self) or not self._quadro_pendente:
             return
-        self.desenhar_agora()
+        self.desenhar_agora(completo=False)
+
+    def _colher_malhas(self) -> None:
+        """MS.4: aplica o recorte e monta os lotes cujas malhas chegaram da outra linha e pede o quadro; volta enquanto
+        faltar algum."""
+        import shiboken6
+        if not shiboken6.isValid(self) or self.fechada:
+            return
+        self._iniciar_segundo_plano()
+        carga = self.cena.carga_pendente()
+        if self.cena.concluir_recorte():
+            self.renderer.atualizar()
+            self.renderer.iniciar_malhas()
+            if carga:
+                self._depois_da_carga()
+            self.desenhar()
+        if self.renderer.colher_malhas():
+            self.desenhar()
+        if self._quadro_no_fundo:            # IU.F158: o quadro que esperou o fundo (sai agora ou no prazo)
+            self._quadro_no_fundo = False
+            self.desenhar()
+        if ((self.renderer.malhas_pendentes() or self.cena.recorte_pendente())
+                and not self._relogio_malhas.isActive()):
+            self._relogio_malhas.setInterval(self._intervalo_do_fundo())
+            self._relogio_malhas.start()
+        elif not (self.renderer.malhas_pendentes() or self.cena.recorte_pendente()):
+            self._fundo_desde = None         # IU.F158: o fundo terminou; o próximo comando conta o prazo de novo
+
+    # IU.F159: acima de quantos lotes à espera da malha a vista colhe a cada 0,1 s (abrir o 3D, trocar o estilo)
+    MUITOS_LOTES_NO_FUNDO = 16
+
+    def _intervalo_do_fundo(self) -> int:
+        """Espera do relógio que colhe o recorte e as malhas da outra linha (ms). Muitas malhas a caminho (abrir o 3D, a
+        cena sendo montada): um quadro a cada 0,1 s, não um por lote. As de um comando (apagar viga no LAZER da OBRA-7:
+        5 lotes) a cada 15 ms. IU.F159 (21/12/2026): antes o limite era 4 lotes e o relógio ficava com o último
+        intervalo usado, também para o recorte do comando seguinte: o recorte e as malhas do apagar viga chegavam
+        ~0,1 s cada um depois de prontos (o fundo passava dos 0,3 s do IU.F158 e o 3D desenhava duas vezes)."""
+        if self.cena.carga_pendente() or self.renderer.malhas_pendentes() > self.MUITOS_LOTES_NO_FUNDO:
+            return 100
+        return 15
+
+    def _iniciar_segundo_plano(self) -> None:
+        import shiboken6
+        if not shiboken6.isValid(self) or self.fechada:
+            return
+        self.cena.iniciar_recorte()
+        self.renderer.iniciar_malhas()
+
+    def _concluir_recorte(self) -> None:
+        """MS.4b: o recorte da cena que ainda está noutra linha entra agora (captura, quadro completo)."""
+        carga = self.cena.carga_pendente()
+        if self.cena.concluir_recorte(esperar=True):
+            self.renderer.atualizar()
+            if carga:
+                self._depois_da_carga()
+
+    def _depois_da_carga(self) -> None:
+        """A cena montada noutra linha chegou: o enquadramento pedido no `carregar` e quem acompanha o modelo."""
+        vista = getattr(self, "_vista_apos_carga", None) or ("iso" if getattr(self, "_enquadrar_apos_carga", False)
+                                                               else None)
+        self._vista_apos_carga, self._enquadrar_apos_carga = None, False
+        if vista is not None:
+            self.vista_padrao(vista)
+        self._refazer_contorno_plano()
+        self.modeloRecarregado.emit()
 
     def _descarregar_quadro(self) -> None:
-        if self._quadro_pendente and not self.fechada:
+        if (self._quadro_pendente or self._quadro_no_fundo) and not self.fechada:
             self.desenhar_agora()
 
-    def desenhar_agora(self) -> None:
-        """Render imediato (captura, medição): o quadro pendente, se houver, já sai neste."""
+    def desenhar_agora(self, completo: bool = True) -> None:
+        """Render imediato (captura, medição): o quadro pendente, se houver, já sai neste. `completo` (quem chama de
+        fora): espera as malhas que estão sendo feitas noutra linha (MS.4), para o quadro mostrar o modelo atual."""
         self._quadro_pendente = False
         self._rotular_corte()
         if not self.fechada:
+            if completo:
+                self._quadro_no_fundo = False
+                self.renderer.colher_malhas(esperar=True)
             self.renderer.desenhar()
+            if getattr(self.renderer, "nervuras_pendentes", False):
+                self._pedir_nervuras(15)         # malhas que não couberam no prazo do quadro saem no próximo
 
     def _rotular_corte(self) -> None:
         """PLA-40: o grupo Corte mostra qual corte está ligado (afundado e com o nome)."""

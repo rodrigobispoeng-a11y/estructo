@@ -259,6 +259,15 @@ def eh_impossivel(doc) -> bool:
 
 
 # --- os elementos ----------------------------------------------------------------------------------------------------
+_FOLGA_CAIXA = 1e-6      # m: folga da triagem pelas caixas (o shapely decide o toque na borda)
+
+
+def _longe(contorno, x0, y0, x1, y1) -> bool:
+    xs, ys = [float(q[0]) for q in contorno], [float(q[1]) for q in contorno]
+    f = _FOLGA_CAIXA
+    return max(xs) < x0 - f or min(xs) > x1 + f or max(ys) < y0 - f or min(ys) > y1 + f
+
+
 def apoios_da_viga(edificio, pavimento_id: str, viga) -> list[tuple[float, float, str]]:
     """(s0, s1, nome) dos pilares da planta que a linha da viga atravessa, pelas abscissas ao longo dela (m)."""
     from shapely.geometry import LineString, Polygon
@@ -267,12 +276,20 @@ def apoios_da_viga(edificio, pavimento_id: str, viga) -> list[tuple[float, float
     if edificio is None or len(pts) < 2:
         return []
     eixo = LineString(pts)
+    # IU.F114 (15/12/2026, selecionar com um clique ≤ 50 ms): a seção cuja caixa não chega à caixa do eixo não cruza
+    # a linha; ela sai antes do polígono do shapely (o clique numa viga do TÉRREO da OBRA-7 montava ~90 polígonos de
+    # pilar em cada uma das ~11 contas dos vãos). Mesma resposta: a de fora também saía no `intersects`.
+    x0, y0 = min(q[0] for q in pts), min(q[1] for q in pts)
+    x1, y1 = max(q[0] for q in pts), max(q[1] for q in pts)
     saida = []
     for p in edificio.pilares:
         if not any(getattr(ln, "pavimento_id", None) == pavimento_id for ln in p.lances):
             continue
         try:
-            secao = Polygon(secao_do_pilar(edificio, p, pavimento_id))
+            contorno = secao_do_pilar(edificio, p, pavimento_id)
+            if contorno and _longe(contorno, x0, y0, x1, y1):
+                continue
+            secao = Polygon(contorno)
         except (ValueError, KeyError, IndexError, TypeError):
             continue
         if not secao.is_valid or not eixo.intersects(secao):
@@ -475,7 +492,10 @@ def _cortina_corte(d: dict, nome: str, motivo: str, elemento_id: str, pavimento_
     doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=f"{nome} ESTACAS", escala=corte.escala,
                               niveis=list(corte.niveis), objetos=list(corte.objetos) + list(f.objetos),
                               aplicacao={"tipo": TIPO, "elemento": "cortina", "elemento_id": elemento_id,
-                                         "motivo": motivo, "parte": "estaca"},
+                                         "motivo": motivo, "parte": "estaca",
+                                         # CA3D.2: a estaca vai ao pé calculado também no 3D da cortina recusada
+                                         "dados_3d": {k: d[k] for k in ("cortina_id", "trecho", "pe", "H", "D",
+                                                                        "topo", "n_estacas")}},
                               pavimento_id=pavimento_id)
     tarjar_impossivel(doc, cx, dd.caixa(doc, so_visiveis=False))
     return doc

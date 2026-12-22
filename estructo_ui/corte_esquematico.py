@@ -166,13 +166,13 @@ def comprimir_x(u: float, fator: float) -> float:
 
 def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_edicao: str | None,
               fator_largura: float = 1.0, nomes_no_andar: bool = False, base_minima_m: float = 0.0,
-              avanco_base: float = 0.0, como_entrega: bool = False) -> Geometria:
+              avanco_base: float = 0.0, como_entrega: bool = False, coluna_nomes: bool = True) -> Geometria:
     """Posições (em pixels) de cada andar, nível e peça de fundação numa área largura × altura.
 
     O desenho se ajusta sozinho à área e sem distorção (pedido de 08/11/2026): um metro na vertical
     vale o mesmo que um metro na horizontal, tomando as unidades do modelo DXF como centímetros.
     A escala é a maior que cabe nas duas direções, e o desenho fica centrado na sobra."""
-    com_nomes = largura >= LARGURA_COM_NOMES and not nomes_no_andar
+    com_nomes = largura >= LARGURA_COM_NOMES and not nomes_no_andar and coluna_nomes
     x_min = X_MIN_COM_NOMES if com_nomes else X_MIN_SEM_NOMES
     fator = min(max(float(fator_largura), FATOR_LARGURA_MINIMO), 1.0)
     E = max(float(avanco_base), 0.0)
@@ -393,6 +393,7 @@ class CorteEsquematico(QWidget):
         self.zoom, self.deslocamento = 1.0, QPointF(0.0, 0.0)
         self._arrasto: QPointF | None = None
         self.arrastar_com_esquerdo = True
+        self.coluna_nomes = True          # EMP.3 (13/12/2026): a janela do empuxo tira a coluna com o nome das plantas
         self.botao_enquadrar = QToolButton(self)
         self.botao_enquadrar.setObjectName("enquadrarCorte")
         self.botao_enquadrar.setText("Enquadrar")
@@ -482,7 +483,8 @@ class CorteEsquematico(QWidget):
     def geometria(self) -> Geometria | None:
         if self.edificio is None:
             return None
-        return geometria(self.edificio, self.width(), self.height(), self.pavimento_em_edicao)
+        return geometria(self.edificio, self.width(), self.height(), self.pavimento_em_edicao,
+                         coluna_nomes=self.coluna_nomes)
 
     def paintEvent(self, _evento) -> None:
         p = QPainter(self)

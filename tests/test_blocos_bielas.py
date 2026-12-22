@@ -46,6 +46,23 @@ def test_divisao_do_pilar_parede():
     assert all(integrais(p).a == pytest.approx(0.05) for p in partes)
 
 
+def test_lasca_fina_do_pilar_nao_vira_pilar_parede():
+    """D-1890 (OBRA-1, 11/12/2026): a parte comprimida de um pilar 0,14 × 0,30 com a linha neutra rente à face é uma
+    lasca de 0,30 × 0,003 m (razão 100). Pela lasca sozinha seria pilar parede: ceil(0,30/(2,5·0,003)) = 40 faixas × 2 =
+    80 partes. Pela seção inteira (razão 0,30/0,14 = 2,1 < 5) são quartos: 4 partes, com a área toda da lasca."""
+    lasca = retangulo(0.003, 0.30)
+    assert len(dividir_secao(lasca)) == 80                       # o comportamento antigo, sem a seção
+    partes = dividir_secao(lasca, secao=retangulo(0.14, 0.30))
+    assert len(partes) == 4
+    assert sum(integrais(p).a for p in partes) == pytest.approx(0.0009)
+
+
+def test_faixa_de_pilar_parede_continua_em_faixas():
+    # a metade 1,0 × 0,2 de um pilar parede 2,0 × 0,2: passo 2,5·0,2 = 0,5 → 2 faixas × 2 = 4 partes (como sem a seção)
+    metade = retangulo(1.0, 0.2)
+    assert len(dividir_secao(metade, secao=retangulo(2.0, 0.2))) == len(dividir_secao(metade)) == 4
+
+
 # ------------------------------------------------------------------------------------------------- B1 Blévot
 def test_blevot_duas_estacas_pelo_equilibrio_do_no():
     """À mão: cada metade do pilar leva Nd/2 a ap/4 do centro; a biela vai à estaca a e/2. Nó da estaca:

@@ -14,7 +14,7 @@ Este arquivo consolida os vereditos dos inventários do E.1. O detalhe de cada m
 
 BlocoCalc e ProCalc ficam fora, por decisão do Eng. Rodrigo em 08/11/2026. O Nokkentved está dentro do FundaCalc, em `blocos/`, e é tratado no inventário dele.
 
-As outras referências do inventário são a instalação do TQS ([TQSW.md](TQSW.md)), as versões V25 e V26 ([TQS-V25-V26.md](TQS-V25-V26.md)), a norma ([NBR6118-2023-EMENDA1.md](NBR6118-2023-EMENDA1.md)) e as licenças ([LICENCAS.md](LICENCAS.md)).
+As outras referências do inventário são a instalação do TQS ([TQSW.md](TQSW.md)), as versões V25 e V26 ([TQS-V25-V26.md](TQS-V25-V26.md)), a norma ([NBR6118-2023-EMENDA1.md](NBR6118-2023-EMENDA1.md)), as licenças ([LICENCAS.md](LICENCAS.md)) e a pasta VIGAS do TQS ([TQS-VIGAS-REP-FAIXESTR.md](TQS-VIGAS-REP-FAIXESTR.md)).
 
 ## 1. Regras que valem para todo código trazido
 

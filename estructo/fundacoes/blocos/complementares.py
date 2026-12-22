@@ -8,10 +8,10 @@
   aqui só se aponta a exigência (D-241).
 - Pressão de contato sob o pilar (21.2.1, pedida pela 22.7.3): σ máxima da flexão composta elástica da seção ≤
   fcd·√(Ac1/Ac0) ≤ 3,3·fcd. Ac1 é o pilar ampliado em torno do próprio centroide até tocar o contorno do bloco
-  (fator k, Ac1/Ac0 = k²). Hipóteses (D-241): a tensão não uniforme entra pela σ máxima (a norma pede reduzir o valor
-  nesse caso), com aviso quando a seção fica parcialmente tracionada; retângulo (em qualquer orientação) com lados em
-  proporção maior que 2, pilar fora do bloco e bloco não convexo ficam sem o aumento (√ = 1); a sobreposição das Ac1 de
-  pilares vizinhos não é considerada.
+  (fator k, Ac1/Ac0 = k²), em qualquer proporção de lados (D-2076, Eng. Rodrigo, 12/12/2026). Hipóteses (D-241): a
+  tensão não uniforme entra pela σ máxima (a norma pede reduzir o valor nesse caso), com aviso quando a seção fica
+  parcialmente tracionada; pilar fora do bloco e bloco não convexo ficam sem o aumento (√ = 1); a sobreposição das Ac1
+  de pilares vizinhos não é considerada.
 - Lateral e superior (22.7.4.1.5): obrigatórias com duas ou mais estacas numa única linha (estacas colineares).
   A quantidade não é fixada pela norma; por decisão do Eng. Rodrigo (D-241) segue Araújo (2012), em `pele.py`, que
   vale para as faces laterais e o topo de todo bloco (fissuração térmica de hidratação). Consumo de cimento padrão de
@@ -152,9 +152,6 @@ def contato(bloco: Bloco, carga: Carregamento) -> tuple[ContatoPilar, ...]:
                           "D-241)")
         else:
             k = fator_ampliacao(bloco.contorno, glob)
-        lados = lados_retangulo(poli)
-        if lados is not None and lados[1] > 2.0 * lados[0]:
-            k = 1.0
         if min(sig) < -1e-9:
             avisos.append(f"pilar {pid}: seção parcialmente tracionada; σ máxima da seção não fissurada pode ficar "
                           "abaixo da real (D-241)")

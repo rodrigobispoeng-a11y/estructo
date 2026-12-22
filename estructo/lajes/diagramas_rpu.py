@@ -174,14 +174,26 @@ def aplicar_alturas(secoes: list, s: Sequence[float], alturas: Sequence[tuple[fl
     sobrepõem)."""
     if not alturas:
         return secoes
-    from estructo.lajes.elevacao_rpu import secao_retangular
     saida = list(secoes)
     for a, b, h in alturas:
         a, b = sorted((float(a), float(b)))
         for i, x in enumerate(s):
             if s0 + a - 1e-9 <= x <= s0 + b + 1e-9:
-                saida[i] = secao_retangular(float(h), float(largura), saida[i].topo)
+                saida[i] = secao_com_altura(saida[i], float(h), float(largura))
     return saida
+
+
+def secao_com_altura(secao, h: float, largura: float):
+    """A seção do corte com a altura h. Corte maciço (sem capa sobre vazio): a retangular de altura h na largura da
+    RPU, com o topo do corte. Corte de laje nervurada: as nervuras ficam e a diferença vai para a MESA (todos os
+    retângulos descem do mesmo topo h − altura do corte), como o TQS grava no RPU-DAT da OBRA-4: altura 22 com mesa 12
+    e as mesmas nervuras da laje de 20/10 (VI.10d5d, D-1515)."""
+    from estructo.lajes.elevacao_rpu import Secao, secao_retangular
+    if not getattr(secao, "capas", ()):
+        return secao_retangular(h, largura, secao.topo)
+    dh = h - secao.altura
+    ret = [(bb, t, max(hh + dh, 1e-4)) for bb, t, hh in secao.retangulos]
+    return Secao(ret, tuple(secao.capas))
 
 
 def incluir_altura(alturas: Sequence[tuple[float, float, float]], a: float, b: float,

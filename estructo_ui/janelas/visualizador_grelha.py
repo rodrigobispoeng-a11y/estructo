@@ -395,6 +395,11 @@ class VisualizadorGrelha(QWidget):
         pid = self.pavimento.currentData()
         if not pid:
             return
+        if pid not in self._cache:          # RR.10: a grelha do último global, com o modelo igual, sem resolver
+            from estructo_ui import resultado_do_global as rg
+            do_global = rg.grelha_do_global(self.projeto, self.edificio, pid, self)
+            if do_global is not None:
+                self._cache[pid] = do_global
         if pid not in self._cache:
             # IU.F6 (04/12/2026): a montagem e a solução da grelha (1–2 s num edifício grande) em segundo plano, com a
             # janela de andamento; a interface não fica parada

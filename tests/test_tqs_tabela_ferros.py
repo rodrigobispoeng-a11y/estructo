@@ -235,3 +235,17 @@ def test_resumo_com_o_nome_do_grupo_cortado(tmp_path):
     (tmp_path / "003-X_TB.LST").write_bytes(lst.encode("cp1252"))
     r = tf.resumos_da_pasta(tmp_path)
     assert r["B45"]["peso"] == 2 and r["B2"]["elementos"] == ["B2", "B4", "B45"]
+
+
+def test_viga_fora_do_nomvig_pelo_numero_do_desenho_d1692(tmp_path):
+    """D-1692 (OBRA-9 R02): V901 não está no NOMVIG.DAT, mas 00040901.DWG está na pasta VIGAS: o desenho é dela.
+    Desenho já tomado por outra viga ou número sem desenho: nenhum."""
+    from estructo.tqs.armadura_vigas import desenho_pelo_numero, mapa_de_vigas
+    (tmp_path / "NOMVIG.DAT").write_bytes(b"0      VersM-co\r\n@AD0\r\nV218\r\n@ADJ\r\nV201\r\n")
+    for nome in ("00040201.DWG", "00040218.DWG", "00040901.DWG"):
+        (tmp_path / nome).write_bytes(b"")
+    mapa = mapa_de_vigas(tmp_path)
+    assert desenho_pelo_numero(tmp_path, mapa, "V901").name == "00040901.DWG"
+    assert desenho_pelo_numero(tmp_path, mapa, "V201") is None          # já é da V201 do NOMVIG
+    assert desenho_pelo_numero(tmp_path, mapa, "V902") is None
+    assert desenho_pelo_numero(tmp_path, mapa, "PAR1") is None

@@ -14,7 +14,12 @@ Como escolhe (conservador: na dúvida, roda mais):
 - mudança na configuração dos testes ou do CI (conftest, pytest.ini, requirements, .github, tools/ci) ou em arquivo
   fora de qualquer regra: a suíte inteira.
 
-Uso: `python tools/ci/afetados.py --base origin/main [--saida arquivo]`. Escreve um argumento do pytest por linha
+Pré-teste (11/12/2026, Eng. Rodrigo): com `--profundidade 2`, só os testes a até 2 importações do que mudou (o teste
+importa o módulo mudado, ou um módulo que o importa). Sem limite, quase todo PR escolhia ~1.200 de ~1.480 arquivos (os
+módulos centrais chegam a tudo por importação indireta), e o pré-teste repetia a suíte que o lote já roda; com 2,
+a mediana dos últimos 25 PRs ficou em ~190. O lote continua com a suíte inteira.
+
+Uso: `python tools/ci/afetados.py --base origin/main [--profundidade N] [--saida arquivo]`. Escreve um argumento do pytest por linha
 (arquivo de argumentos «@arquivo» do pytest): os testes escolhidos, ou `tests` para a suíte inteira. Só biblioteca
 padrão.
 """
@@ -33,6 +38,15 @@ TUDO_SE_MUDAR = ("tests/conftest.py", "pytest.ini", ".github/", "tools/ci/")
 TUDO_SE_PREFIXO = ("requirements",)
 # sem a escolha, entram estes (rápidos, conferem os registros da documentação)
 MINIMO = ("tests/test_registros_docs.py",)
+# entram em toda escolha (12/12/2026): baratos e citados por nenhum arquivo mudado, derrubavam um lote em cada 3 ou 4
+# (nome de obra de cliente em docs/duvidas, cabeçalho do diário fora do formato) sem o pré-teste ver. 15/12/2026: também
+# as importações sobrando (ruff F401, ~1 s): roteiro novo em tools/bench não é citado por teste e derrubava o lote
+SEMPRE = ("tests/test_sem_nomes_de_obras.py", "tests/test_registros_docs.py", "tests/test_sem_importacoes_sobrando.py")
+
+
+def com_os_de_sempre(escolha: list[str], raiz: Path = RAIZ) -> list[str]:
+    """A escolha com os testes de SEMPRE que existem e ainda não estão nela."""
+    return escolha + [m for m in SEMPRE if m not in escolha and (raiz / m).exists()]
 
 
 def _modulo_de(caminho: Path, raiz: Path) -> str:
@@ -136,8 +150,9 @@ def _testes_que_citam(texto: str, raiz: Path) -> set[Path]:
     return achados
 
 
-def escolher(mudados: list[str], raiz: Path = RAIZ) -> list[str] | None:
-    """Testes afetados (caminhos relativos, ordenados) ou None para a suíte inteira."""
+def escolher(mudados: list[str], raiz: Path = RAIZ, profundidade: int | None = None) -> list[str] | None:
+    """Testes afetados (caminhos relativos, ordenados) ou None para a suíte inteira. profundidade = no máximo quantas
+    importações separam o teste do arquivo mudado (None = sem limite)."""
     raiz = raiz.resolve()
     origem: set[Path] = set()      # .py mudados (ou tomados como mudados)
     testes: set[Path] = set()
@@ -175,13 +190,18 @@ def escolher(mudados: list[str], raiz: Path = RAIZ) -> list[str] | None:
             continue
         return None                                    # arquivo fora de qualquer regra: tudo
     reverso = grafo_reverso(raiz)
-    vistos, pilha = set(origem), list(origem)
-    while pilha:
-        atual = pilha.pop()
+    # busca em largura: distância = importações entre o arquivo e o que mudou
+    distancia = {p: 0 for p in origem}
+    fila = list(origem)
+    while fila:
+        atual = fila.pop(0)
+        if profundidade is not None and distancia[atual] >= profundidade:
+            continue
         for quem in reverso.get(atual, ()):
-            if quem not in vistos:
-                vistos.add(quem)
-                pilha.append(quem)
+            if quem not in distancia:
+                distancia[quem] = distancia[atual] + 1
+                fila.append(quem)
+    vistos = set(distancia)
     testes |= {p for p in vistos if p.exists() and _e_teste(p, raiz)}
     return sorted(str(p.relative_to(raiz)).replace("\\", "/") for p in testes)
 
@@ -197,18 +217,19 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--base", default="origin/main")
     ap.add_argument("--saida", default="")
+    ap.add_argument("--profundidade", type=int, default=None, help="no máximo N importações do que mudou")
     args = ap.parse_args(argv)
     try:
         mudados = mudados_desde(args.base)
     except subprocess.CalledProcessError as e:
         print(f"sem a base {args.base} ({e}); suíte inteira", file=sys.stderr)
         mudados = None
-    escolha = None if mudados is None else escolher(mudados)
+    escolha = None if mudados is None else escolher(mudados, profundidade=args.profundidade)
     if escolha is None:
         linhas = ["tests"]
         print(f"{len(mudados or [])} arquivos mudados: suíte inteira")
     else:
-        linhas = escolha or [m for m in MINIMO if (RAIZ / m).exists()] or ["tests"]
+        linhas = com_os_de_sempre(escolha) or [m for m in MINIMO if (RAIZ / m).exists()] or ["tests"]
         print(f"{len(mudados)} arquivos mudados: {len(escolha)} arquivos de teste afetados")
     texto = "\n".join(linhas) + "\n"
     if args.saida:

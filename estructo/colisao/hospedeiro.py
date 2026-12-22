@@ -223,17 +223,32 @@ class Face:
     def em_r(self, q) -> bool:
         """q no fecho de R (face menos os furos). Na borda de um furo, só se R chega até q: um ponto na borda comum do
         furo e do polígono (a junta de dois sólidos, P.4e3b) fica coberto pelo vizinho e não é borda de R."""
-        if not dentro_poligono(q, self.poligono) or any(dentro_poligono(q, f, borda=False) for f in self.furos):
+        if not dentro_poligono(q, self.poligono):
             return False
-        if not any(dentro_poligono(q, f) for f in self.furos):
+        furos = self._furos_perto(q)
+        if any(dentro_poligono(q, f, borda=False) for f in furos):
+            return False
+        if not any(dentro_poligono(q, f) for f in furos):
             return True
         eps = 1e-7
         for k in range(16):
             a = 2.0 * math.pi * (k + 0.5) / 16
             v = (q[0] + eps * math.cos(a), q[1] + eps * math.sin(a))
-            if dentro_poligono(v, self.poligono, borda=False) and not any(dentro_poligono(v, f) for f in self.furos):
+            if dentro_poligono(v, self.poligono, borda=False) and not any(dentro_poligono(v, f) for f in furos):
                 return True
         return False
+
+    def _furos_perto(self, q) -> list:
+        """Os furos cuja caixa (inchada de 1e-6 m, acima de TOL e do passo de 1e-7 do `em_r`) tem q: os outros não
+        contêm q nem os pontos a 1e-7 dele, nem na borda (JA.7, 15/12/2026: a face de cima de uma laje tem um furo por
+        viga ou laje vizinha e cada ponto perguntava a todos)."""
+        cx = self.__dict__.get("_caixas_furos")
+        if cx is None or len(cx) != len(self.furos):
+            cx = [(min(p[0] for p in f) - 1e-6, min(p[1] for p in f) - 1e-6, max(p[0] for p in f) + 1e-6,
+                   max(p[1] for p in f) + 1e-6) for f in self.furos]
+            self._caixas_furos = cx
+        x, y = q[0], q[1]
+        return [f for f, c in zip(self.furos, cx) if c[0] <= x <= c[2] and c[1] <= y <= c[3]]
 
     def borda(self) -> list[tuple[tuple, tuple]]:
         """Arestas 3D da borda de R: arestas do polígono fora dos furos e arestas dos furos fora dos outros furos."""

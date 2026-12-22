@@ -295,7 +295,8 @@ def trocar_tipologia(segmento, tipologia, predimensionar_cortina=None, comprimen
         # cortina de estacas (Fase 8, D-64): a seção do muro fica guardada sem mudança (volta a
         # valer se o trecho voltar a ser muro em L)
         segmento['typology'] = tipologia
-        from estructo.fundacoes.muros.motor import trecho as P
+        # ramo da cortina: o projeto e o pré-dimensionamento são do motor da cortina (M1, 10/12/2026)
+        from estructo.fundacoes.cortinas.motor import project as P
         ligar = P.CORTINA_PREDIM_AO_TROCAR if predimensionar_cortina is None else predimensionar_cortina
         c = segmento.get('cortina')
         caa = (segmento.get('materials') or {}).get('exposure_class')
@@ -307,7 +308,7 @@ def trocar_tipologia(segmento, tipologia, predimensionar_cortina=None, comprimen
             c['viga']['cobrimento'] = max(P.cobrimento_viga(segmento), P.COVER_MIN_SOIL[caa])
         if not ligar or 'cortina' not in segmento:
             return []
-        from estructo.fundacoes.muros.motor.trecho import aplicar_ao_trocar
+        from estructo.fundacoes.cortinas.motor.cortina.predimensionamento import aplicar_ao_trocar
         return [aplicar_ao_trocar(segmento, comprimento=comprimento)['mensagem']]
     sec = segmento['section']
     if segmento.get('typology') == 'CORTINA' and _secao_serve(sec, tipologia):

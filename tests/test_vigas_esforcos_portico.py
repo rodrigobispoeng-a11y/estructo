@@ -21,6 +21,9 @@ from estructo.vigas import leitura as lt
 from estructo.vigas import processamento as pv
 from estructo.vigas.esforcos import ELU
 
+# AT.3 (D-2242): oráculos com o desaprumo no pórtico (padrão de antes da troca ao TQS)
+pytestmark = pytest.mark.usefixtures("carga_viga_no_rigido_antes_d2238", "padroes_antes_da_d2240")
+
 
 @pytest.fixture(scope="module")
 def portal():
@@ -164,3 +167,26 @@ def test_com_acoes_horizontais_o_portico_da_so_o_elu():
     assert [d.nome for d in do_portico] == [f"{d.nome} (pórtico)" for d in esperado.diagramas]
     assert all(d.tipo in (ELU, "caso") for d in esperado.diagramas)
 
+
+
+def test_fissuracao_com_o_portico_usa_o_servico_da_grelha(portal_so_portico):
+    """VT.2 (D-1681): com o ELU pelo pórtico (padrão), a abertura de fissuras usa os diagramas ELS-FREQ da grelha do
+    pavimento, como a flecha (D-287); antes ficava sem verificação («Sem combinação frequente»). Oráculo: a leitura da
+    grelha, diagrama a diagrama, e o mesmo resultado da verificação feita à mão com esses diagramas."""
+    from estructo.vigas import fissuracao as fs
+    from estructo.vigas.esforcos import ELS_FREQ
+    proj, ed, portico = portal_so_portico
+    proc = pv.processar_pavimento(proj, ed, _ter(ed).id, servico=False, portico=portico)
+    vp = next(iter(proc.vigas.values()))
+    assert vp.ok, vp.erro
+    assert not vp.esforco.do_tipo(ELS_FREQ)                         # o pórtico só traz o ELU
+    servico = pv.esforco_de_servico(proc, vp.viga_id, vp, 1)
+    grelha = lt.esforco_do_solver(proc.snapshot, proc.resultados, proc.combinacoes, vp.viga_id, ocorrencia=1,
+                                  eixo=vp.entrada.eixo)
+    freq = grelha.do_tipo(ELS_FREQ)
+    assert freq and [d.nome for d in servico.do_tipo(ELS_FREQ)] == [d.nome for d in freq]
+    assert servico.do_tipo(ELU) == vp.esforco.do_tipo(ELU)
+    assert vp.fissuracao.secoes and not any("Sem combinação frequente" in a for a in vp.fissuracao.avisos)
+    mao = fs.verificar_fissuracao(vp.dimensionamento, vp.armacao, replace(vp.esforco, diagramas=tuple(freq)))
+    assert [(s.rotulo, s.face, s.m_freq, s.wk) for s in vp.fissuracao.secoes] == \
+           [(s.rotulo, s.face, s.m_freq, s.wk) for s in mao.secoes]

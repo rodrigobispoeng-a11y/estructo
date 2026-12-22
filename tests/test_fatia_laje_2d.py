@@ -33,7 +33,7 @@ from tests.test_fatia_laje import caso
 
 
 # D-378: oráculos com a carga da laje no contorno nos eixos (critério «Contorno da laje»)
-pytestmark = pytest.mark.usefixtures("faixas_d444", "area_de_carga_nos_eixos")
+pytestmark = pytest.mark.usefixtures("padroes_antes_da_d2240_modulo", "faixas_d444", "area_de_carga_nos_eixos")
 
 
 def navier(a, b, q, D=1.0, H2=2.0, nu=0.0, termos=101):

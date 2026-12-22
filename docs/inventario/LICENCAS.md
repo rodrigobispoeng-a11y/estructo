@@ -31,6 +31,7 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | Dependências do ifcopenshell | shapely 2.2.0, lark 1.3.1, isodate 0.7.2 (numpy, pyparsing, python-dateutil, typing_extensions já registradas) | BSD-3-Clause (shapely; traz GEOS, LGPL-2.1, ligação dinâmica); MIT (lark); BSD-3-Clause (isodate) | Sim | `requirements.txt` (vêm com o ifcopenshell) | Nenhum uso direto |
 | pypdf | 6.17.0 | BSD-3-Clause, puro Python, sem dependências | Sim | `requirements.txt` (R.7b, 05/12/2026) | Marcadores (sumário lateral) no PDF do relatório completo (`estructo/pdf_marcadores.py`) |
 | reportlab (com pillow e charset-normalizer) | 5.0.1 | BSD (pillow MIT-CMU/HPND, charset-normalizer MIT) | Sim | `requirements.txt` (P.7f, 14/11/2026) | PDF vetorial da folha |
+| rl_accel | 0.9.0 | BSD (ReportLab Inc., LICENSE.txt da wheel), sem dependências | Sim | `requirements.txt` (EM.13, Eng. Rodrigo 13/12/2026) | Acelerador em C do reportlab (`fp_str`, base 85 e afins): o mesmo PDF, mais rápido |
 | VTK | 9.5.2 | BSD-3-Clause | Sim | `requirements.txt` (ADR-0005 aprovado em 09/11/2026) | Renderer 3D (G02, ADR-0005) |
 | pyclipper (Clipper 6) | 1.3.0.post6 | MIT (ligação); Clipper: Boost Software License 1.0 | Sim | `requirements.txt` (J.1n, 09/11/2026) | Diferença de polígonos: encontros na vista 3D (VIS-09) |
 | segno | 1.6.6 | BSD-3-Clause, puro Python, sem dependências | Sim | `requirements.txt` (G.10b4, 28/11/2026) | QR code do modelo 3D na folha «Perspectivas da estrutura» |
@@ -59,4 +60,9 @@ Pendências: a licença de cada candidata é conferida de novo na versão escolh
 | Ferramenta | Versão | Licença | Uso comercial fechado | Observação |
 |---|---|---|---|---|
 | PyInstaller | 6.16.0 (`requirements-instalador.txt`) | GPL-2.0 com exceção do bootloader | Sim: a exceção permite distribuir o executável gerado sob qualquer licença | Só no build (`instalador/construir.ps1`) |
+| PyO3 (pyo3, pyo3-ffi, pyo3-macros, pyo3-build-config; com heck, libc, once_cell, portable-atomic, proc-macro2, quote, syn, target-lexicon, unicode-ident) | 0.30.1 (`nucleo/Cargo.lock`) | MIT OR Apache-2.0 (target-lexicon Apache-2.0 com exceção LLVM; unicode-ident também Unicode-3.0, só na compilação) | Sim | Núcleo compilado `estructo_nucleo` (ADR-0017), opcional: sem ele o Python de referência roda | Primitivas geométricas em Rust (ponto no polígono, recorte convexo e momentos, trecho de segmento fora das peças) |
+| maturin | 1.16.0 (`requirements-instalador.txt`) | MIT OR Apache-2.0 | Sim | Só no build (`instalador/construir.ps1` e o job «núcleo Rust» do CI) | Compila o `estructo_nucleo` (ADR-0017) |
+| cc (com find-msvc-tools e shlex) | 1.15.0 (`nucleo/Cargo.lock`) | MIT OR Apache-2.0 | Sim | Só na compilação do `estructo_nucleo` (IU.F163) | Compila o Clipper 6.4.2 em C++ junto com o núcleo |
+| Clipper (C++, cópia do pyclipper 1.3.0.post6 em `nucleo/clipper/`) | 6.4.2 | Boost Software License 1.0 | Sim | Dentro do `estructo_nucleo` (IU.F163); o mesmo código que o pyclipper já traz | Diferença e interseção de polígonos do recorte da edição do 3D no núcleo, iguais às do pyclipper |
+| Rust (compilador e biblioteca padrão) | estável (1.97 no teste) | MIT OR Apache-2.0 | Sim | Só no build | Linguagem do `estructo_nucleo` (ADR-0017) |
 | Inno Setup | 6.x (instalado no Predator) | Licença própria do Inno Setup (livre, inclusive comercial) | Sim | Compila `instalador/estructo.iss` |

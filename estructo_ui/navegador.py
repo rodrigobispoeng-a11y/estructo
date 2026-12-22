@@ -22,7 +22,7 @@ import shiboken6
 from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
-    QComboBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QSplitter, QToolBar, QToolButton, QTreeWidget,
+    QApplication, QComboBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QSplitter, QToolBar, QToolButton, QTreeWidget,
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -53,6 +53,9 @@ CAPITULOS_MEMORIAL = ("Dados do projeto", "Critérios e materiais", "Ações e c
 PASTAS_DO_PAVIMENTO = (
     ("vigas", "Vigas", "viga"),
     ("lajes", "Lajes", "laje"),
+    # PL.1 (Eng. Rodrigo, 15/12/2026): os relatórios de pilares no layout do TQS, com os lances do pavimento
+    ("pilares_pavimento", "Pilares", "pilar"),
+    ("grelha", "Grelha", "visualizador_esforcos"),   # PV.1 (15/12/2026): grelha ELU e ELS do pavimento
     ("escadas", "Escadas", "pavimentos"),
     # pedido do Eng. Rodrigo (07/11/2026), como a pasta do pavimento no TQS
     ("elementos_especiais", "Elementos especiais", "abertura"),
@@ -69,6 +72,7 @@ PASTAS_DO_PAVIMENTO = (
 PASTAS_DOCUMENTO = ("plantas", "listagens", "desenhos", "dados", "criterios_pavimento")
 ROTULO_PASTA = {chave: rotulo for chave, rotulo, _ in PASTAS_DO_EDIFICIO + PASTAS_DE_REVISAO + PASTAS_DO_PAVIMENTO}
 TAMANHO_MINIATURA = 72
+ATRASO_PREVIA_SETA = 80     # ms: FA.4, a prévia do item corrente mudado pela seta (o último, com a seta presa)
 
 # Estado de cada produto (marca à direita do item, como o ✓ / lápis do TQS)
 ESTADOS = {
@@ -78,6 +82,9 @@ ESTADOS = {
     "detalhe_desatualizado": ("⚠", "Desatualizado: o cálculo refeito daria outro desenho; o detalhe editado ou "
                                    "verificado não foi sobrescrito"),
     "editado": ("✎", "Editado à mão depois do processamento"),
+    # SF.1 (Eng. Rodrigo, 19/12/2026): a folha montada cujo desenho ficou para trás do modelo ou de um detalhe
+    "folha_desatualizada": ("⚠", "Desatualizada: o modelo ou um detalhe mudou depois que a folha foi montada; "
+                                 "atualize pelo «Gerar detalhamento» ou por «Atualizar folha»"),
     "fora_do_projeto": ("⛔", "Desenho fora do projeto: tirado da folha de propósito, não sai na emissão"),
     "sem_calculo": ("○", "Sem processamento"),
     # P.7j (DOC-17, DOC-22): o detalhe verificado (símbolo verde, cadeado na miniatura) e o que mudou depois disso
@@ -93,7 +100,8 @@ ETAPA_DA_PASTA = {
     "edificio": (2, None), "pavimentos": (2, None), "pavimento": (2, None),
     "espacial": (4, None),
     "pilares": (5, "Pilares"), "fundacoes": (5, "Fundações"),
-    "vigas": (5, "Vigas"), "lajes": (5, "Lajes"), "escadas": (5, "Outros"),
+    "vigas": (5, "Vigas"), "lajes": (5, "Lajes"), "escadas": (5, "Outros"), "grelha": (4, None),
+    "pilares_pavimento": (5, "Pilares"),
     "contencoes": (5, "Outros"), "piscinas": (5, "Outros"),
     "elementos_especiais": (5, "Outros"), "reservatorios": (5, "Outros"),
     "volumetria": (8, "Volumetria"),
@@ -106,6 +114,17 @@ ETAPA_DA_PASTA = {
 ANOTACOES, COMPATIBILIZACAO = "Anotações", "Compatibilização"   # editores (janela de anotações)
 LISTA_EMISSAO = "Lista de emissão"                              # janela da lista (D.2O.2)
 RELATORIOS = "Relatórios"                                       # janela única de relatórios (R.1, 28/11/2026)
+VISUALIZADOR_GRELHA = "Visualizador de esforços"                # PV.1: grelha ELU/ELS do pavimento (o do TQS)
+DESENHO_GRELHA = "Desenho da grelha"      # GR.1 (Eng. Rodrigo, 15/12/2026): o modelo da grelha como o GRE####.DWG do TQS
+# PV.1 (Eng. Rodrigo, 15/12/2026): cada produto do pavimento fica na subpasta do seu tipo, como no gerenciador do
+# TQS (armaduras e pranchas de lajes em Lajes, de vigas em Vigas, grelha ELU/ELS em Grelha, quantitativos em
+# Listagens); as pranchas da emissão vão para a subpasta pelo conteúdo da folha, as outras ficam só em Desenhos
+CONTEUDOS_DA_PASTA = {"vigas": ("Armação de vigas", "Armação de vigas protendidas"),
+                      "lajes": ("Armação de lajes", "Armação de lajes protendidas"),
+                      "plantas": ("Formas", "Locação", "Cargas")}
+# (título, finalidade das combinações, resultado inicial no visualizador de esforços, descrição)
+GRELHAS_DO_PAVIMENTO = (("Grelha ELU", "ELU", "My", "Momento fletor, envoltória das combinações últimas"),
+                        ("Grelha ELS", "ELS", "D", "Deslocamentos, envoltória quase permanente"))
 # R.1 (pedido do Eng. Rodrigo, 28/11/2026): a pasta de cada grupo traz o relatório dele; (título, página)
 RELATORIOS_DA_PASTA = {"pilares": (("Relatório de pilares", "grupo/pilares"),),
                        "vigas": (("Relatório de vigas", "grupo/vigas"),),
@@ -189,7 +208,9 @@ def proximo_passo(titulo: str) -> str:
     t = titulo.lower()
     if t.startswith(("desenhos de fôrma", "plantas de cargas", "plantas de locação", "folhas")):
         return _GERAR
-    if t.startswith(("armação", "desenhos de armação")):
+    if t.startswith("pranchas"):
+        return "Gere em Documentação › Folhas › Gerar detalhamento (pranchas)."
+    if t.startswith(("armação", "desenhos de armação", "armaduras")):
         return _DETALHAR
     if t.startswith(("listagens", "relatórios", "quantitativos", "pórtico", "estabilidade", "grelha")):
         return _PROCESSAR
@@ -242,6 +263,10 @@ def alvo_do_item(dado, rotulos: dict[str, str]) -> Alvo | None:
         return Alvo("Pórtico espacial", local, "Visualizador de pórtico", 4, "edificio")
     if chave in ("plantas", "volumetria", "referencias", "referencia_externa"):   # N.2 e P.17g: na planta
         return Alvo("Planta de formas", local, MODELADOR, 2, "formas")
+    if chave == "grelha":                       # PV.1: a pasta abre a grelha ELU do pavimento
+        return _alvo_da_grelha(dado, local, GRELHAS_DO_PAVIMENTO[0])
+    if chave == "pilares_pavimento":            # PL.1: a pasta abre o relatório de pilares do pavimento
+        return _alvo_relatorio_pilares(dado, local)
     if chave in ("listagens", "desenhos"):
         rotulo = ROTULO_PASTA[chave]
         return Alvo(rotulo, local, f"Visualizador de {rotulo.lower()}", 7, chave)
@@ -265,6 +290,48 @@ def alvo_do_item(dado, rotulos: dict[str, str]) -> Alvo | None:
     return None
 
 
+# PL.1: relatórios de pilares no layout do TQS na pasta Pilares do pavimento: (título, descrição, página sem o pavimento)
+RELATORIOS_PILARES_TQS = (("Relatório de pilares", "Pilares › Pilar › Análise local, como o relatório do TQS",
+                           "tqs/pilares"),)
+
+
+# PL.2: as listagens de texto de pilares no layout do TQS (gravam o .LST)
+LISTAGENS_PILARES_TQS = (("SELEC - Seleção de bitolas", "Lance a lance: seção, ferros, estribo, T, λ, ν, 2ª ordem",
+                          "tqs/selec"),
+                         ("CARPIL - Esforços do pórtico", "Caso 1 (cargas verticais): esforços locais, ΣN por piso e "
+                          "reações", "tqs/carpil"),
+                         ("LISPIL - Armadura por bitola", "Cada lance com cada bitola: barras, As, ρ e o esforço que "
+                          "governa", "tqs/lispil"))
+
+
+def exportavel(alvo) -> bool:
+    """PL.4: o produto é um relatório ou listagem de pilares no layout do TQS (exporta em PDF e TXT)."""
+    return getattr(alvo, "editor", None) == RELATORIOS and (getattr(alvo, "pagina", "") or "").startswith("tqs/")
+
+
+def paginas_exportaveis(dado) -> list[tuple[str, str]]:
+    """PL.4: [(título, página)] da pasta Pilares do pavimento (`("grupo", edifício, pavimento, "pilares_pavimento")`),
+    o que o botão direito na árvore exporta de uma vez; [] nas outras pastas."""
+    if not (isinstance(dado, tuple) and len(dado) == 4 and dado[3] == "pilares_pavimento"):
+        return []
+    return [(t, f"{pag}/{dado[2]}") for t, _d, pag in RELATORIOS_PILARES_TQS + LISTAGENS_PILARES_TQS]
+
+
+def _alvo_relatorio_pilares(dado, local: str, item=RELATORIOS_PILARES_TQS[0]) -> Alvo:
+    titulo, _descricao, pagina = item
+    return Alvo(titulo, local, RELATORIOS, 7, "relatorio_pilares", pagina=f"{pagina}/{dado[2]}")
+
+
+def alvo_desenho_grelha(dado, local: str) -> Alvo:
+    """GR.1: o desenho da grelha do pavimento (janela própria, sem processar: a grelha é a do modelo)."""
+    return Alvo(DESENHO_GRELHA, local, DESENHO_GRELHA, 4, "grelha", origem=("grelha_desenho", dado[1], dado[2]))
+
+
+def _alvo_da_grelha(dado, local: str, grelha) -> Alvo:
+    titulo, finalidade, _resultado, _descricao = grelha
+    return Alvo(titulo, local, VISUALIZADOR_GRELHA, 4, "grelha", origem=("grelha", dado[1], dado[2], finalidade))
+
+
 def alvo_da_disciplina(alvo: Alvo, disciplina: str) -> Alvo:
     """Produto da pasta Compatibilização: abre a janela já na disciplina (título "… EST × HID")."""
     return Alvo(f"Compatibilização {disciplina}", alvo.local, COMPATIBILIZACAO, alvo.etapa, alvo.miniatura)
@@ -273,6 +340,22 @@ def alvo_da_disciplina(alvo: Alvo, disciplina: str) -> Alvo:
 def disciplina_do_alvo(alvo: Alvo) -> str:
     from estructo.modelo.anotacoes import DISCIPLINAS
     return next((d for d in DISCIPLINAS if alvo.titulo.endswith(d)), "")
+
+
+def produtos_das_folhas(folhas, rotulos: dict[str, str]) -> list[Produto]:
+    """As folhas (nós ("folha", edifício, pavimento, id) da árvore) como produtos, com o estado da emissão. A
+    miniatura é a da própria folha (`origem`, PV.1)."""
+    saida = []
+    for f in folhas:
+        if not f or f[0] != "folha":
+            continue
+        alvo = alvo_do_item(f, rotulos)
+        alvo = Alvo(alvo.titulo, alvo.local, alvo.editor, alvo.etapa, alvo.miniatura, origem=("folha", f[1], f[3]))
+        estado = ESTADO_DA_FOLHA.get(rotulos.get(f"status:{f[3]}"), "editado")
+        if rotulos.get(f"desatualizada:{f[3]}") and estado != "desatualizado":     # SF.1 (o «Atualizar» fica)
+            estado = "folha_desatualizada"
+        saida.append(Produto(rotulos.get(f[3], "(sem título)"), rotulos.get(f"estado:{f[3]}", "Folha"), alvo, estado))
+    return saida
 
 
 def produto_do_detalhe(detalhe, local: str) -> Produto:
@@ -289,13 +372,19 @@ def produto_do_detalhe(detalhe, local: str) -> Produto:
                                                  detalhe.documento_id), estado)
 
 
-def produtos_da_pasta(dado, rotulos: dict[str, str], filhos=(), detalhes=()) -> list[Secao]:
+def produtos_da_pasta(dado, rotulos: dict[str, str], filhos=(), detalhes=(), extras=None,
+                      processado: bool = False) -> list[Secao]:
     """Seções e produtos da pasta, na ordem do Gerenciador do TQS.
 
     `filhos` = dados dos nós filhos (edifícios do projeto, pavimentos do edifício), para as
     pastas cujos produtos são os modelos de cada filho. `detalhes` = produtos dos detalhes de armadura da pasta
-    (P.7i), que entram na seção de armação dela."""
-    secoes = _produtos_da_pasta(dado, rotulos, filhos)
+    (P.7i), que entram na seção de armação dela. `extras` = {título da seção: produtos} que o projeto dá à pasta
+    (PV.1: as armaduras de lajes e as pranchas do pavimento). `processado`: há o resultado do global do edifício (a
+    grelha do pavimento fica «em dia»)."""
+    secoes = _produtos_da_pasta(dado, rotulos, filhos, processado)
+    for secao in secoes:
+        if extras and extras.get(secao.titulo):
+            secao.produtos = list(secao.produtos) + list(extras[secao.titulo])
     _relatorios_da_pasta(dado, rotulos, secoes)
     if detalhes:
         nome = SECAO_DOS_DETALHES.get(chave_da_pasta(dado), "Desenhos")
@@ -329,7 +418,7 @@ def _relatorios_da_pasta(dado, rotulos: dict[str, str], secoes: list[Secao]) -> 
                                              for t, pag in itens]
 
 
-def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=()) -> list[Secao]:
+def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=(), processado: bool = False) -> list[Secao]:
     chave = chave_da_pasta(dado)
     if chave is None:
         return []
@@ -344,7 +433,7 @@ def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=()) -> list[Secao]:
         return [Secao("Plantas de formas", [Produto(rotulos.get(f[2], "(sem nome)"), "Planta de formas",
                                                     alvo_do_item(f, rotulos)) for f in filhos])]
     if chave == "pavimento":
-        return [Secao("Modelo estrutural", [modelo(dado)]), Secao("Desenhos de fôrma"), Secao("Grelha")]
+        return [Secao("Modelo estrutural", [modelo(dado)])]
     if chave == "espacial":
         edificio = ("edificio", dado[1])
         return [Secao("Pórtico espacial"), Secao("Estabilidade global"),
@@ -361,18 +450,35 @@ def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=()) -> list[Secao]:
             return [Secao("Elementos especiais"), Secao("Relatórios")]
         if chave == "reservatorios":
             return [Secao("Reservatórios"), Secao("Armação"), Secao("Relatórios")]
+        if chave == "grelha":             # PV.1: grelha ELU e ELS do pavimento, com a miniatura do resultado
+            local = _local(dado, rotulos)
+            estado = "em_dia" if processado else "sem_calculo"
+            # GR.1: o desenho do modelo (barras, ligações com os pilares, propriedades) vem antes dos resultados
+            modelo_grelha = Produto(DESENHO_GRELHA, "Barras, ligações com os pilares e propriedades das barras",
+                                    alvo_desenho_grelha(dado, local), "em_dia")
+            return [Secao("Grelha", [modelo_grelha] + [Produto(g[0], g[3], _alvo_da_grelha(dado, local, g), estado)
+                                                       for g in GRELHAS_DO_PAVIMENTO])]
+        if chave == "pilares_pavimento":  # PL.1: relatórios de pilares no layout do TQS, só com os lances do pavimento
+            local = _local(dado, rotulos)
+            estado = "em_dia" if processado else "sem_calculo"
+            return [Secao("Relatórios", [Produto(t, d, _alvo_relatorio_pilares(dado, local, (t, d, pag)), estado)
+                                         for t, d, pag in RELATORIOS_PILARES_TQS]),
+                    Secao("Listagens", [Produto(t, d, _alvo_relatorio_pilares(dado, local, (t, d, pag)), estado)
+                                        for t, d, pag in LISTAGENS_PILARES_TQS])]
         if chave == "plantas":
             pavimento = ("pavimento", dado[1], dado[2])
             return [Secao("Plantas de formas", [Produto("Planta de formas", "Modelo estrutural",
                                                         alvo_do_item(pavimento, rotulos))]),
-                    Secao("Plantas de cargas"), Secao("Plantas de locação")]
-        if chave == "listagens":
-            return [Secao("Listagens de cálculo"), Secao("Quantitativos")]
+                    Secao("Pranchas"), Secao("Plantas de cargas"), Secao("Plantas de locação")]
+        if chave == "listagens":          # PV.1: os quantitativos do pavimento (sempre em dia: modelo e detalhes)
+            local = _local(dado, rotulos)
+            quant = Produto("Quantitativos do pavimento", "Concreto, fôrmas e aço por grupo e por peça",
+                            Alvo("Quantitativos do pavimento", local, RELATORIOS, 7, "quantitativos",
+                                 pagina=f"materiais/{dado[2]}"), "em_dia")
+            return [Secao("Listagens de cálculo"), Secao("Quantitativos", [quant])]
         if chave == "desenhos":   # D.2O.2: as folhas criadas na planta (DOC-13)
-            folhas = [Produto(rotulos.get(f[3], "(sem título)"), rotulos.get(f"estado:{f[3]}", "Folha"),
-                              alvo_do_item(f, rotulos), ESTADO_DA_FOLHA.get(rotulos.get(f"status:{f[3]}"), "editado"))
-                      for f in filhos if f and f[0] == "folha"]
-            return [Secao("Folhas", folhas), Secao("Desenhos de fôrma"), Secao("Desenhos de armação")]
+            return [Secao("Folhas", produtos_das_folhas(filhos, rotulos)), Secao("Desenhos de fôrma"),
+                    Secao("Desenhos de armação")]
         if chave == "dados":
             return [Secao("Dados do pavimento", [Produto("Cota, altura e fck", "Dados do edifício › Pavimentos",
                                                          alvo_do_item(dado, rotulos))])]
@@ -396,6 +502,8 @@ def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=()) -> list[Secao]:
         if chave == "criterios_pavimento":
             return [Secao("Critérios do pavimento", [Produto("Valores por pavimento", "Critérios (escopo pavimento)",
                                                              alvo_do_item(dado, rotulos))])]
+        if chave in CONTEUDOS_DA_PASTA:   # PV.1: vigas e lajes com as pranchas delas
+            return [Secao(f"Armação de {rotulo}"), Secao("Pranchas"), Secao("Relatórios"), Secao("Listagens")]
         return [Secao(f"Armação de {rotulo}"), Secao("Relatórios"), Secao("Listagens")]
     return []
 
@@ -451,6 +559,34 @@ def miniatura(tipo: str, tamanho: int = TAMANHO_MINIATURA, escuro: bool = False,
         p.drawRect(QRectF(m, m * 1.4, t - 2 * m, t - 2.8 * m))
         p.setPen(traco)
         p.drawRect(QRectF(t * 0.55, t - 1.4 * m - t * 0.16, t - m - t * 0.55, t * 0.16))
+    elif tipo == "grelha":                    # PV.1: malha de barras com as vigas no contorno e no meio
+        p.setPen(QPen(QColor(CORES.petroleo), 0.8))
+        for k in range(1, 6):
+            d = m + k * (t - 2 * m) / 6
+            p.drawLine(QPointF(m, d), QPointF(t - m, d))
+            p.drawLine(QPointF(d, m), QPointF(d, t - m))
+        p.setPen(destaque)
+        p.drawRect(QRectF(m, m, t - 2 * m, t - 2 * m))
+        p.drawLine(QPointF(t / 2, m), QPointF(t / 2, t - m))
+    elif tipo == "quantitativos":             # PV.1: tabela com colunas de barras
+        p.drawRect(QRectF(m, m, t - 2 * m, t - 2 * m))
+        for k in range(1, 4):
+            y = m + k * (t - 2 * m) / 4
+            p.drawLine(QPointF(m, y), QPointF(t - m, y))
+        p.setPen(destaque)
+        for k, h in enumerate((0.55, 0.8, 0.35)):
+            x = m + (k + 1) * (t - 2 * m) / 4
+            p.drawLine(QPointF(x, t - m), QPointF(x, t - m - h * (t - 2 * m)))
+    elif tipo == "relatorio_pilares":         # PL.1: tabela com o cabeçalho cheio e a barra da taxa em cada linha
+        larg = t - 2 * m
+        p.fillRect(QRectF(m, m, larg, larg * 0.2), QColor(CORES.petroleo))
+        p.drawRect(QRectF(m, m, larg, larg))
+        for k in range(1, 5):
+            y = m + larg * (0.2 + 0.2 * k)
+            if k < 4:
+                p.drawLine(QPointF(m, y), QPointF(t - m, y))
+            p.fillRect(QRectF(m + larg * 0.62, y - larg * 0.13, larg * (0.08 + 0.07 * k), larg * 0.06),
+                       QColor(CORES.petroleo))
     elif tipo == "compatibilizacao":          # duas disciplinas sobrepostas
         r = (t - 2 * m) * 0.33
         p.setPen(destaque)
@@ -525,6 +661,7 @@ class PainelItens(QWidget):
     voltarFolhaPedido = Signal(object)  # 25/11/2026: desenho fora do projeto (⛔), Voltar para a folha de origem (Alvo)
     folhaNovaPedido = Signal(object)    # 25/11/2026: desenho fora do projeto (⛔), Pôr em folha nova (Alvo)
     memorialPedido = Signal(list, str)   # P.9d: memorial dos escolhidos (lista de Alvo, nível: 28/11/2026)
+    exportarPedido = Signal(object, str)  # PL.4: relatório de pilares em PDF ou TXT (Alvo, "pdf" | "txt")
     pastaEscolhida = Signal(object)   # clique no caminho: dado do nó da árvore
 
     def __init__(self) -> None:
@@ -580,6 +717,14 @@ class PainelItens(QWidget):
         self.lista.header().setSectionResizeMode(1, self.lista.header().ResizeMode.ResizeToContents)
         self.lista.itemClicked.connect(self._ao_clicar)
         self.lista.itemDoubleClicked.connect(self._ao_clicar_duas_vezes)
+        # FA.4 (Eng. Rodrigo, 17/12/2026 8h41 Cuiabá): «navegar com a seta entre os desenhos na árvore deve também
+        # alternar a prévia na tela principal». O item corrente mudado pelo teclado mostra a prévia, como o clique
+        # (o clique continua no `itemClicked`); com a seta presa, só o último item parado por `ATRASO_PREVIA_SETA` ms.
+        self._pela_seta = QTimer(self)
+        self._pela_seta.setSingleShot(True)
+        self._pela_seta.setInterval(ATRASO_PREVIA_SETA)
+        self._pela_seta.timeout.connect(self._mostrar_o_corrente)
+        self.lista.currentItemChanged.connect(self._ao_mudar_o_corrente)
         self.lista.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.lista.customContextMenuRequested.connect(self._menu_do_item)
         coluna.addWidget(self.lista, 1)
@@ -597,6 +742,10 @@ class PainelItens(QWidget):
         if not isinstance(produto, Produto):
             return []
         acoes = [("Abrir", lambda: self.itemAberto.emit(produto.alvo))]
+        if exportavel(produto.alvo):
+            # PL.4 (Eng. Rodrigo, 15/12/2026): exportar os relatórios de pilares em PDF e TXT pelo botão direito
+            acoes.append(("Exportar PDF…", lambda: self.exportarPedido.emit(produto.alvo, "pdf")))
+            acoes.append(("Exportar TXT…", lambda: self.exportarPedido.emit(produto.alvo, "txt")))
         if produto.estado == "fora_do_projeto":
             # pedido de 25/11/2026: o desenho tirado da folha volta por aqui
             acoes.append(("Voltar para a folha de origem", lambda: self.voltarFolhaPedido.emit(produto.alvo)))
@@ -818,6 +967,16 @@ class PainelItens(QWidget):
         produto = item.data(0, Qt.ItemDataRole.UserRole)
         if isinstance(produto, Produto):
             self.itemEscolhido.emit(produto.alvo)
+
+    def _ao_mudar_o_corrente(self, atual, _anterior=None) -> None:
+        if atual is None or not self.lista.hasFocus() or QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            return                                  # mudado pelo mouse (o `itemClicked` mostra) ou pelo programa
+        self._pela_seta.start()
+
+    def _mostrar_o_corrente(self) -> None:
+        item = self.lista.currentItem()
+        if item is not None and not item.isHidden():
+            self._ao_clicar(item)
 
     def _ao_clicar_duas_vezes(self, item: QTreeWidgetItem, _coluna: int = 0) -> None:
         produto = item.data(0, Qt.ItemDataRole.UserRole)
@@ -1088,16 +1247,21 @@ class VistaPrincipal(QWidget):
             self.botao_abrir.setText("Abrir no editor")
             return
         self.titulo.setText(f"  {alvo.titulo} • {alvo.local}" if alvo.local else f"  {alvo.titulo}")
+        self._planta_do_alvo(alvo)
         figura = self._previa(alvo)
         if figura is None and alvo.ref and self.miniatura_de:
             figura = self.miniatura_de(alvo, 140, self.fundo_escuro)
         do_modelo = False
         if figura is None and alvo.origem and self.miniatura_modelo:   # 26/11/2026: a planta guardada do pavimento
-            figura = self.miniatura_modelo(alvo.origem, 288, 216)
+            # PV.1: a grelha e a folha do pavimento ocupam a área da vista, como a prévia do detalhe
+            tamanho = self.area_da_previa() if alvo.origem[0] in ("grelha", "folha") else (288, 216)
+            figura = self.miniatura_modelo(alvo.origem, *tamanho)
             do_modelo = figura is not None
         self.figura.setPixmap(figura if figura is not None else miniatura(alvo.miniatura, 140, self.fundo_escuro))
         lista = alvo.editor in (ANOTACOES, COMPATIBILIZACAO)   # D.2O.1: janela de lista, sem desenho
         self.aviso.setVisible(not lista and not alvo.ref and not do_modelo)   # P.7i: o detalhe mostra o próprio desenho
+        if alvo.editor == RELATORIOS:   # PV.1: relatório (quantitativos) não tem vista 3D a construir
+            self.aviso.setVisible(False)
         if lista:
             self.botao_abrir.setText("Abrir lista")
             self.dica.setText(f"Duplo clique ou “Abrir lista” abre a lista de {alvo.editor.lower()}")
@@ -1105,6 +1269,19 @@ class VistaPrincipal(QWidget):
         destino = "modelador" if alvo.modelador else "editor"
         self.botao_abrir.setText(f"Abrir no {destino}")
         self.dica.setText(f"Duplo clique ou “Abrir no {destino}” abre o {alvo.editor[0].lower()}{alvo.editor[1:]}")
+
+    def _planta_do_alvo(self, alvo: Alvo) -> None:
+        """PV.1: na pasta do pavimento, a planta viva só fica à vista com a planta de formas escolhida; os outros
+        produtos (armaduras, grelha, pranchas, quantitativos) mostram a figura deles, e a planta volta ao escolher de
+        novo a planta de formas do mesmo pavimento (sem recarregar)."""
+        if self.planta is None or (self.vista3d is not None and not self.vista3d.isHidden()):
+            return
+        origem = alvo.origem
+        da_planta = (len(origem) == 3 and origem[0] == "pavimento" and self.planta.edificio is not None
+                     and self.planta.edificio.id == origem[1] and self.planta.pavimento_ativo == origem[2])
+        if da_planta == self.planta.isHidden():
+            self._mostrar_planta(da_planta)
+            self.corpo.setVisible(not da_planta)
 
     def area_da_previa(self) -> tuple[int, int]:
         """O retângulo livre do corpo para a prévia do detalhe: tudo, menos a dica e as margens."""
@@ -1293,6 +1470,8 @@ class EditorEmConstrucao(QWidget):
             if edificio is not None:
                 from estructo_ui.planta import VistaPlanta
                 planta = VistaPlanta(janela, escuro)
+                planta.guardar_cenas = True             # M2b: a planta de trabalho guarda a cena de cada pavimento
+                planta.ligar_pre_aquecimento()          # M2b2: e monta as dos outros com a máquina parada
                 planta.elementoClicado.connect(self.elementoClicado)
                 planta.duploClique.connect(lambda ident: self.propriedadesPedidas.emit(ident) if ident
                                            else self.arranjoPedido.emit(proximo_arranjo(self.arranjo)))
@@ -1332,8 +1511,21 @@ class EditorEmConstrucao(QWidget):
         return visiveis[0] if len(visiveis) == 1 and len(self.janelas) > 1 else None
 
     def aplicar_diferenca(self, diferenca) -> None:
-        for vista in list(self.vistas3d.values()) + list(self.plantas.values()):
-            if shiboken6.isValid(vista):
+        """IU.F145 (20/12/2026): as plantas primeiro; se uma delas ficou em duas etapas (IU.F105, o quadro do clique e a
+        planta inteira logo depois), as vistas 3D esperam esse quadro (`Vista3D.aplicar`, `depois_do_quadro`)."""
+        plantas = [v for v in self.plantas.values() if shiboken6.isValid(v)]
+        for planta in plantas:
+            planta.aplicar(diferenca)
+        planta = next((p for p in plantas if getattr(p, "_etapa2_pendente", False)
+                       and hasattr(getattr(p, "canvas", None), "depois_de_pintar") and p.canvas.isVisible()), None)
+        canvas = planta.canvas if planta is not None else None
+        for vista in list(self.vistas3d.values()):
+            if not shiboken6.isValid(vista):
+                continue
+            if canvas is not None and hasattr(vista, "adiar_para_depois_do_quadro"):
+                vista.aplicar(diferenca, depois_do_quadro=canvas.depois_de_pintar,   # IU.F148: e a planta terminar
+                              esperar=lambda p=planta: shiboken6.isValid(p) and getattr(p, "_etapa2_pendente", False))
+            else:
                 vista.aplicar(diferenca)
 
     def _fechar_vista3d(self, nome: str) -> None:

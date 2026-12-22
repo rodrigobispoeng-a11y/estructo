@@ -8,7 +8,11 @@ from __future__ import annotations
 from estructo.criterios.base import DefinicaoCriterio
 
 # G.17: o que a cotagem automática pode cotar (estructo.desenho.cotagem_automatica.ESPECIES)
-COTAR_PADRAO = ("Faces dos pilares", "Eixos dos pilares", "Acumulada", "Total", "Aberturas", "Vigas internas")
+# CA.1 (10/12/2026, D-1480..D-1483): 4 lados, cadeias internas corridas e linhas além dos títulos no padrão; as
+# cadeias de cada viga interna (G.17d) e os alinhamentos dos centros sem eixos de locação ficam como opção
+COTAR_PADRAO = ("Faces dos pilares", "Eixos dos pilares", "Acumulada", "Total", "Aberturas", "Quatro lados",
+                "Cadeias internas", "Linhas além dos títulos")
+COTAR_OPCOES = (*COTAR_PADRAO[:5], "Vigas internas", "Alinhamentos sem eixos", *COTAR_PADRAO[5:])
 
 CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("pilares_mapa_cores_superficie",
@@ -53,13 +57,25 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # G.17 (pedido do Eng. Rodrigo, 05/12/2026): cotagem automática das plantas de fôrmas (hipótese D-1123)
     DefinicaoCriterio("formas_cotagem_cotar", "Cotagem automática: o que cotar", "Formas", COTAR_PADRAO, 0.0, 0.0,
                       "adimensional", "critério de desenho de fôrmas (hipótese D-1123)", ("escritório", "edifício"), (),
-                      tipo="lista", opcoes=COTAR_PADRAO),
+                      tipo="lista", opcoes=COTAR_OPCOES),
     DefinicaoCriterio("formas_cotagem_afastamento",
                       "Cotagem automática: da 1ª linha de cota ao desenho, em mm de papel", "Formas", 12.0, 2.0, 40.0,
                       "adimensional", "critério de desenho de fôrmas (hipótese D-1123)", ("escritório", "edifício"),
                       ()),
     DefinicaoCriterio("formas_cotagem_passo", "Cotagem automática: entre as linhas de cota, em mm de papel", "Formas",
                       7.0, 3.0, 30.0, "adimensional", "critério de desenho de fôrmas (hipótese D-1123)",
+                      ("escritório", "edifício"), ()),
+    # CA.1 (10/12/2026): envoltória das cadeias externas, medida nas fôrmas do TQS da OBRA-1 (hipótese D-1484)
+    DefinicaoCriterio("formas_cotagem_degrau", "Cotagem automática: degrau do contorno que entra na cadeia externa",
+                      "Formas", 0.10, 0.0, 1.0, "comprimento", "critério de desenho de fôrmas (hipótese D-1484)",
+                      ("escritório", "edifício"), ()),
+    DefinicaoCriterio("formas_cotagem_profundidade",
+                      "Cotagem automática: profundidade máxima do elemento cotado de fora", "Formas", 5.0, 0.5, 50.0,
+                      "comprimento", "critério de desenho de fôrmas (hipótese D-1484)", ("escritório", "edifício"),
+                      ()),
+    DefinicaoCriterio("formas_cotagem_profundidade_pontas",
+                      "Cotagem automática: profundidade máxima nas pontas da cadeia externa", "Formas", 8.0, 0.5,
+                      50.0, "comprimento", "critério de desenho de fôrmas (hipótese D-1484)",
                       ("escritório", "edifício"), ()),
 )
 
@@ -69,6 +85,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "formas_cotagem_cotar": ("Formas",),                        # G.17
     "formas_cotagem_afastamento": ("Formas",),
     "formas_cotagem_passo": ("Formas",),
+    "formas_cotagem_degrau": ("Formas",),                       # CA.1
+    "formas_cotagem_profundidade": ("Formas",),
+    "formas_cotagem_profundidade_pontas": ("Formas",),
     "modelagem_retificar_tolerancia": ("Modelagem", "Vigas"),
     "modelagem_radier_espessura": ("Modelagem", "Lajes"),
     "pilares_mapa_cores_tensoes": ("Pilares", "Aparência"),

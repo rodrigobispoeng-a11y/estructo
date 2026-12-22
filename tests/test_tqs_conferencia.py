@@ -70,7 +70,7 @@ def test_comando_conferir_com_o_estructo(qtbot):
     janela.comandos_modelador.mostrar_consulta = lambda titulo, linhas, nota="": vistos.append((titulo, linhas))
     assert janela.comandos_modelador.conferir_tqs()
     titulo, linhas = vistos[0]
-    assert titulo.startswith("Conferir com o Estructo") and linhas[0][0] == "B1 (bloco)"
+    assert titulo.startswith("Conferir aço") and linhas[0][0] == "B1 (bloco)"
     assert linhas[0][1].startswith("TQS 17,6 kg × Estructo ")
     from estructo_ui.janelas.consultas import JanelaResultadoConsulta
     tela = JanelaResultadoConsulta(titulo, linhas, "")        # a janela de verdade aceita as linhas

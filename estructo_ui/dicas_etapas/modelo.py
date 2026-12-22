@@ -64,6 +64,9 @@ DICAS = {
     "vigas.inverter": "Inverte o sentido das vigas escolhidas: título e dimensão giram 180°. " + CTRL_Z,
     "vigas.mover_face": 'Clique perto da face da viga que vai andar e depois o ponto por onde ela passa; a outra face fica.',
     "vigas.articular": 'Clique perto da ponta da viga: ela alterna entre articulada e engastada na viga de apoio.',
+    "vigas.articular_trecho": 'Na janela, o fator de restrição da ponta do trecho à flexão, à flexão lateral, à torção e '
+                              'à força normal (0 articulado, 1 engastado); clique perto do apoio, do lado do trecho. '
+                              'Tudo vale no pórtico; na grelha só a flexão. Clicar numa articulação a retira.',
     "vigas.ligacao_pilar": 'Clique perto da ponta da viga e depois no pilar: a ponta vai até o pilar na direção do trecho.',
     "vigas.cruzamentos": "Em cada encontro de vigas sem pilar, diga qual viga apoia em qual.",
     # --- Modelo › Lajes -------------------------------------------------------------------------------------------

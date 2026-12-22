@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import date
 
 from estructo.tqs import texto_de_bytes
 
@@ -54,6 +55,8 @@ _ABCIS = re.compile(rf"Abcis\.\s*=\s*({_N})")
 _AS = re.compile(rf"(?<![A-Za-z])As\s*=\s*({_N})\s*-(S[RT]A[SD])-\s*\[\s*([^\]]*)\]")
 _ASL = re.compile(rf"AsL\s*=\s*({_N})")
 _XD = re.compile(rf"x/d\s*=\s*({_N})")
+# D-2452: espaço livre entre as barras escolhidas (negativo = não cabem na largura; o TQS refaz o d pelo CG das camadas)
+_ESP_BAR = re.compile(rf"Esp,bar\s*=\s*({_N})")
 _CIS = re.compile(rf"({_N})\s*-\s*({_N})\s+({_N})\s+({_N})\s+(I{{1,2}}|\d)\s+({_N})\s+({_N})\s+({_N})\s+({_N})\s+({_N})"
                   rf"\s+({_N})\s+(\d+)\s+({_N})\s+({_N})\s*(.*)$")
 
@@ -172,6 +175,7 @@ class FlexaoTQS:
     asl: float | None = None
     x_d: float | None = None
     abscissa: float | None = None    # cm, só no positivo
+    esp_bar: float | None = None     # cm, «Esp,bar»: espaço entre as barras escolhidas; < 0 = não cabem (D-2452)
 
 
 @dataclass(frozen=True)
@@ -227,6 +231,25 @@ class Relger:
     estado: str = ""                 # «característicos» ou «de cálculo»
     vigas: dict[str, VigaRelger] = field(default_factory=dict)
     avisos: list[str] = field(default_factory=list)
+    data: date | None = None         # do cabeçalho «Projeto: ... dd/mm/aa»
+    # D-2120: preenchido por `comparar_vigas.ler_planta` quando o RELGER é mais antigo que a VGESFS (outra rodada)
+    outra_rodada: str = ""
+
+
+# Cabeçalho das listagens do TQS: «  T  Q  S   Projeto:   6   - 04-TIPO_02      11/11/26» (VGESFS, RELGER, V22–V26)
+_DATA_CAB = re.compile(r"Projeto:.*?\b(\d{2})/(\d{2})/(\d{2}|\d{4})\s*$")
+
+
+def data_da_listagem(conteudo: bytes | str) -> date | None:
+    """D-2120: a data do cabeçalho da listagem (1ª linha com «Projeto:» e a data no fim), ou None."""
+    for linha in texto_de_bytes(conteudo).split("\n")[:40]:
+        if m := _DATA_CAB.search(linha.rstrip()):
+            d, mes, a = (int(x) for x in m.groups())
+            try:
+                return date(a + 2000 if a < 100 else a, mes, d)
+            except ValueError:
+                return None
+    return None
 
 
 def _flexao(texto: str, positivo: bool) -> FlexaoTQS | None:
@@ -237,10 +260,11 @@ def _flexao(texto: str, positivo: bool) -> FlexaoTQS | None:
     m = _f(mm.group(2)) if mm else None
     if m is not None and mm.group(1) == "-":
         m = -abs(m)
-    ml, mx, mab = _ASL.search(texto), _XD.search(texto), _ABCIS.search(texto)
+    ml, mx, mab, me = _ASL.search(texto), _XD.search(texto), _ABCIS.search(texto), _ESP_BAR.search(texto)
     return FlexaoTQS(m, _f(ma.group(1)) if ma else None, ma.group(2) if ma else "",
                      re.sub(r"\s+", " ", ma.group(3)).strip() if ma else "", _f(ml.group(1)) if ml else None,
-                     _f(mx.group(1)) if mx else None, _f(mab.group(1)) if (mab and positivo) else None)
+                     _f(mx.group(1)) if mx else None, _f(mab.group(1)) if (mab and positivo) else None,
+                     _f(me.group(1)) if me else None)
 
 
 # ESTRIB.LST (CAD/Vigas, «Dimensionamento de vigas ao cisalhamento»): cabeçalho de cada viga, como no V22.13.2
@@ -270,7 +294,7 @@ def ler_estrib_cobrimentos(conteudo: bytes | str) -> dict[str, CobrimentoEstrib]
 
 def ler_relger(conteudo: bytes | str) -> Relger:
     """Relatório geral de vigas: hipóteses do cabeçalho e, por viga e vão, flexão e cisalhamento."""
-    r = Relger()
+    r = Relger(data=data_da_listagem(conteudo))
     viga: VigaRelger | None = None
     vao: VaoRelger | None = None
     estado = ""

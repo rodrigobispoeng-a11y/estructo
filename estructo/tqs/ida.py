@@ -121,9 +121,53 @@ def ponto_interno(poligono) -> tuple[float, float]:
     raise ValueError("polígono sem interior")
 
 
-def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
+def _transicao_tqs(v, transicao: set[str]) -> int | None:
+    """D-1624: «Considerar como viga de transição» do TQS (`BeamBond.transferGirder`: 0 pela geometria, 1 sim, 2 não)
+    pela regra do Estructo (`pilares_nascendo.vigas_de_transicao`: a viga INTEIRA que recebe um pilar que nasce nela,
+    mais as «Sempre», menos as «Nunca»; `transicao` = ids). Medido na OBRA-9 (rodada D-1623): o TQS V26 «pela geometria»
+    só enrijece o vão em que o pilar nasce, e o V22 da obra de origem e o Estructo enrijecem a viga inteira; com o vão
+    só, a V221 ficava rígida e a V301 não, e o P206 perdia a tração (−132,8 → −8,4 kN). Sem pilar nascendo e sem marca:
+    None (pela geometria)."""
+    if getattr(v, "transicao", "") == "Nunca":
+        return 2
+    return 1 if v.id in transicao else None
+
+
+def _vigas_dos_tirantes(edificio, ponta: str) -> set[str]:
+    """D-1624: as vigas em que um pilar tirante morre («topo») ou nasce («base»); ver
+    `pilares_nascendo.vigas_dos_tirantes` (D-1847: também os de tração e compressão)."""
+    from estructo.analitico.pilares_nascendo import vigas_dos_tirantes
+    return vigas_dos_tirantes(edificio, ponta)
+
+
+def _articulacoes_da_viga(v) -> list[dict[str, Any]]:
+    """AT.2 (D-2293): as articulações em trecho da viga (`Viga.articulacoes`) e o engaste parcial das pontas (D-2010,
+    `fixidez_inicio`/`_fim`, a flexão da ponta) para a ida: abscissa s em cm ao longo do eixo, lado e os 4 fatores. A
+    montagem os grava no nó do TQS (`BeamNode.GetRestraint`, rodadas EST-ART-…)."""
+    from estructo.analitico import articulacao
+    saida = []
+    for a in getattr(v, "articulacoes", None) or []:
+        if isinstance(a, dict) and articulacao.articulada(a):
+            saida.append({"s": _cm(float(a.get("s", 0.0))), "lado": a.get("lado", "inicio"),
+                          **dict(zip(articulacao.RESTRICOES, articulacao.fatores(a)))})
+    total = sum(math.dist(p, q) for p, q in zip(v.pontos, v.pontos[1:]))
+    for f, s, lado in ((getattr(v, "fixidez_inicio", 0.0), 0.0, "inicio"),
+                       (getattr(v, "fixidez_fim", 0.0), total, "fim")):
+        if f and 0.0 < f < 1.0 and not any(abs(x["s"] - _cm(s)) < 1.0 and x["lado"] == lado for x in saida):
+            saida.append({"s": _cm(s), "lado": lado, "flexao": float(f), "flexao_lateral": 1.0, "torcao": 1.0,
+                          "translacao": 1.0})
+    return sorted(saida, key=lambda x: (x["s"], x["lado"] != "fim"))
+
+
+def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=None) -> dict[str, Any]:
+    from estructo.analitico.pilares_nascendo import vigas_de_transicao
     vigas = []
     nome_viga = {v.id: v.nome for v in pav.vigas}
+    # D-1624: as de transição do Estructo, sem a viga em que um tirante nasce (pendurada, não transição: a obra de
+    # origem não a enrijecia, rodada R3F) e com a viga que o segura em cima
+    sempre = {v.id for p in edificio.pavimentos for v in p.vigas if getattr(v, "transicao", "") == "Sempre"}
+    transicao = (({vid for vid, _k in vigas_de_transicao(edificio)} - (_vigas_dos_tirantes(edificio, "base") - sempre))
+                 | _vigas_dos_tirantes(edificio, "topo"))
     for v in pav.vigas:
         eixo = solidos.eixo_no_centroide(v.pontos, v.b, v.alinhamento, v.excentricidade)
         # D-798 (T.4f2) e PB.5: seção e DFS de cada trecho vão na chave «trechos» (um por segmento do eixo, cm); a
@@ -136,7 +180,9 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
             for i in range(max(len(v.pontos) - 1, 1)):
                 t = por.get(i, {})
                 trechos.append({"trecho": i, "b": _cm(float(t.get("b", v.b))), "h": _cm(float(t.get("h", v.h))),
-                                "dfs": _cm(dfs_do_trecho(v, i))})
+                                "dfs": _cm(dfs_do_trecho(v, i)),
+                                # D-1622: inércia própria do trecho (BeamInertia do trecho no TQS), cm como no LDF
+                                **({"inercia": dict(t["inercia"])} if t.get("inercia") else {})})
         cargas = []
         for c in v.cargas:
             # D-1017: a carga por área da viga vai ao TQS como linear (valor × b), que é o que o LDF da viga aceita
@@ -152,9 +198,12 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
                       **({"divisor_torcao": v.divisor_torcao} if v.divisor_torcao else {}),
                       **({"divisor_flexao": v.divisor_flexao} if v.divisor_flexao else {}),
                       **({"compat": True} if v.detalhar == "Como viga de compatibilização" else {}),
+                      # D-1624: viga de transição (`BeamBond.transferGirder`), pela regra do Estructo
+                      **({"transicao": t} if (t := _transicao_tqs(v, transicao)) else {}),
                       # J.2c: vigas em que esta se apoia, escolhidas pelo usuário (cruzamentos no TQS, D-990)
                       "apoios": [nome_viga[i] for i in getattr(v, "apoios", ()) if i in nome_viga],
                       **({"trechos": trechos} if trechos else {}),
+                      **({"articulacoes": arts} if (arts := _articulacoes_da_viga(v)) else {}),
                       **({"dfs_fim": _cm(v.dfs_fim)} if v.dfs_fim is not None else {})})
     lajes, cargas_planta = [], []
     for laje in pav.lajes:
@@ -186,7 +235,14 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
                       "rebaixo": _cm(laje.rebaixo), "nivel_auxiliar": laje.nivel_auxiliar, "cargas": por_caso,
                       # rodadas de validação (29/11/2026, parte 2 do edifício de teste): furos e nervura
                       "furos": [[_xy(p) for p in f] for f in laje.furos if len(f) >= 3],
-                      **({"nervura": nervura} if nervura is not None else {})})
+                      **({"nervura": nervura} if nervura is not None else {}),
+                      # VI.11e (D-2460): capitéis da maciça lisa com a espessura própria (CreateDropPanel)
+                      **({"capiteis_macica": [[_xy(p) for p in c] for c in laje.capiteis_macica if len(c) >= 3],
+                          "espessura_capitel": _cm(laje.espessura_capitel)}
+                         if nervura is None and laje.espessura_capitel > 0 and laje.capiteis_macica else {}),
+                      # BE.1/BE.2 (D-2090, D-2093): laje sobre base elástica, BEL k, kx, ky (tf/m por nó da malha)
+                      **({"base_elastica": bel} if (bel := _base_elastica(edificio, projeto, pav, laje, avisos))
+                         else {})})
     # PB.8e (D-1256, rodada 1): a API só cria carga concentrada por ponto; o TQS não a liga ao pilar «NAS COMPAT» (sai
     # CON da viga de apoio, só no caso G) e, na OBRA-2, a CON da V802 no nó do P108 derrubou o FXEXTME. Fica no Estructo
     nascem = _pilares_que_nascem_em_viga(edificio, pav)
@@ -229,6 +285,7 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
     from estructo.tqs import ida_muros
     muros = _muros_com_apoio(edificio, pav, ida_muros.muros_da_planta(pav, avisos), avisos)
     cortinas = ida_muros.cortinas_da_planta(pav, avisos)
+    empuxos = ida_muros.cargas_empuxo_da_planta(edificio, pav, avisos)       # EMP.1 (D-2274)
     for lista in FORA_DA_FATIA:
         n = len(getattr(pav, lista, ()) or ())
         if n:
@@ -249,7 +306,58 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
             "vigas": vigas, "lajes": lajes, "cargas": cargas_planta, "fundacoes": fundacoes,
             **({"aberturas": aberturas} if aberturas else {}), **({"furos_viga": furos_viga} if furos_viga else {}),
             **({"muros": muros} if muros else {}), **({"cortinas": cortinas} if cortinas else {}),
+            **({"empuxos": empuxos} if empuxos else {}),
+            **({"redutor_sobrecarga": r} if (r := _redutor_sobrecarga(edificio, projeto, pav)) else {}),
             **({"niveis_auxiliares": niveis} if (niveis := _niveis_auxiliares(pav)) else {})}
+
+
+def _redutor_sobrecarga(edificio, projeto, pav) -> float:
+    """VI.11d3 (D-2450): a fração reduzida da carga variável do pavimento nos pilares e fundações
+    (`Pavimento.redutor_sobrecarga`, caso «Variável reduzida», D-2079), só quando o Estructo a usa (critério
+    `cargas_reducao_sobrecarga` ligado); 0 = sem redução. No TQS vai a cada piso do pavimento (SetLiveLoadReduction)."""
+    r = getattr(pav, "redutor_sobrecarga", None)
+    if not r or projeto is None:
+        return 0.0
+    from estructo.analitico import sobrecarga_reduzida
+    return round(float(r), 4) if sobrecarga_reduzida.ligado(projeto, edificio) else 0.0
+
+
+def _base_elastica(edificio, projeto, pav, laje, avisos: list[str]) -> list[float] | None:
+    """BE.2 (D-2093): «BEL k, kx, ky» da laje sobre base elástica no pacote (tf/m por nó da malha), ou None. O TQS só
+    guarda a mola por nó (`SlabGrid.elstBaseTzSpring`; a ajuda do TQS manda converter a rigidez por área em valor por
+    nó pelo espaçamento das barras da grelha de lajes). Com kv no Estructo (digitado, pela tensão admissível ou pelo
+    NSPT, BE.4/D-2092), k = kv × s², s = `grelha_espacamento_macica`: a área de influência de um nó interno da malha,
+    como a grelha do Estructo faz em cada nó (`grelha.area_de_influencia`); kx, ky vão como estão."""
+    k = float(getattr(laje, "base_elastica", 0.0) or 0.0)
+    kx, ky = (float(x) for x in (list(getattr(laje, "base_elastica_horizontal", None) or ()) + [0.0, 0.0])[:2])
+    pede_kv = (float(getattr(laje, "base_elastica_kv", 0.0) or 0.0) > 0.0
+               or float(getattr(laje, "base_elastica_tensao_admissivel", 0.0) or 0.0) > 0.0
+               or bool(getattr(laje, "base_elastica_nspt", False)))
+    if pede_kv:
+        from estructo import criterios as cr
+        from estructo.fundacoes import kv_nspt
+        from estructo.modelo import desnivel_do_nivel
+
+        def p(chave):
+            return cr.valor_efetivo(chave, projeto.criterios if projeto is not None else (), edificio.norma,
+                                    edificio=edificio.id, pavimento=pav.id).valor
+        inst = next((i for i in edificio.instancias() if i.pavimento_id == pav.id), None)
+        z = (inst.cota if inst is not None else 0.0) - desnivel_do_nivel(pav, getattr(laje, "nivel_auxiliar", 0))
+        res = kv_nspt.kv_da_laje(edificio, laje, z, p("grelha_base_elastica_correlacao_kv"),
+                                 p("grelha_base_elastica_faixa_nspt"), float(p("grelha_base_elastica_prof_nspt")),
+                                 p("grelha_base_elastica_tensao_nspt"))
+        if isinstance(res, kv_nspt.KvLaje):
+            s = float(p("grelha_espacamento_macica"))
+            k = res.kv * s * s
+            avisos.append(f"{pav.nome}, {laje.nome}: base elástica com kv {res.kv:g} kN/m³ ({res.origem}) vai ao TQS "
+                          f"como mola de {_tf(k):g} tf/m por nó (kv × {s:g}² m², malha da grelha; D-2093)")
+        elif res == kv_nspt.SEM_SONDAGEM:
+            avisos.append(f"{pav.nome}, {laje.nome}: kv pelo NSPT pedido, mas não há sondagem com leitura abaixo da "
+                          "laje" + ("; vai a mola por nó digitada (D-2093)" if k > 0.0 else
+                                    "; a laje vai ao TQS sem base elástica (D-2093)"))
+    if k <= 0.0:
+        return None
+    return [_tf(k), _tf(kx), _tf(ky)]
 
 
 def _pe_direito_pelas_cotas(plantas: list[dict], avisos: list[str]) -> None:
@@ -328,13 +436,14 @@ def _escadas(edificio, projeto, plantas: list[dict], avisos: list[str]) -> None:
     for pav in edificio.pavimentos:
         if getattr(pav, "escadas", None):
             s = som.Somatorio(pav.id, 1)
-            som._escadas(pav, pav.id, 1, gama, s, edificio)
+            som._escadas(pav, pav.id, 1, gama, s, edificio, som.escada_na_area_inclinada(projeto, edificio))
             for parc in s.parcelas:
                 caso = {"PP": "G", "Permanente": "G", "Variável": "Q"}.get(parc.caso) or nome_caso.get(parc.caso, "G")
                 t = totais.setdefault(parc.elemento_id, {})
                 t[caso] = t.get(caso, 0.0) + parc.total
     pavs = {p.id: p for p in edificio.pavimentos}
-    for ponta in ae.pontas(edificio):
+    # BOT.4 (D-1428): na ida o patamar solto vai como laje (o TQS o apoia nos lances); as pontas ficam com a metade
+    for ponta in ae.pontas(edificio, pelos_patamares=False):
         if ponta.ocorrencia != 1:
             continue                       # o TQS repete a planta: uma ocorrência só
         if ponta.grelha is None:
@@ -702,9 +811,15 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
                       "excentricidade": [_cm(topo_c[0] - base_c[0]), _cm(topo_c[1] - base_c[1])],
                       "altura": _cm(s.altura), "rodape": _cm(min(s.altura_borda, s.altura)),
                       "dfs": _cm(s.desnivel_topo), "fck": s.fck,
-                      **_ficticio_tqs(s, len(nomes) > 1, _dim_ficticio(edificio, s.pilares, secao)),
+                      **_ficticio_tqs(s, len(nomes) > 1 or _pela_caixa(edificio, s.pilares, s.angulo),
+                                     _dim_ficticio(edificio, s.pilares, secao)),
                       **_ident_fundacao(s, nomes, bool(recebem & set(s.pilares)))})
+    apoios = {p.id for p in edificio.pilares if getattr(p, "apoio_na_planta", False)}
     for b in getattr(pav, "blocos", ()) or ():
+        if apoios & set(b.pilares):
+            # VI.10d9e (D-1780): o apoio na planta (viga direto no bloco, D-1674) não vai como pilar; fica fora, como ele
+            from dataclasses import replace as _replace
+            b = _replace(b, pilares=[i for i in b.pilares if i not in apoios])
         if not b.pilares or not b.estacas:
             avisos.append(f"{pav.nome}, bloco {b.nome}: sem pilar ou sem estacas; fica fora da ida")
             continue
@@ -849,7 +964,9 @@ def _vigas_alavanca(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
 # fôrma, intereixo, capa; cm) → (fabricante, nome no catálogo). Sem par, a montagem usa a fôrma genérica (D-992) e o
 # TQS fica com a altura e a inércia tabeladas dela. PavPlus Impacto 10+10: rodada S.5d de 30/11/2026 (o nome confere
 # com o FABNER.DAT); na R4g de 05/12/2026 a L5 saiu com HN 25 e o INER da fôrma genérica por faltar este par na main.
-NERVURADAS_TQS = {("Impacto", 10.0, 61.0, 10.0): ("Impacto", "PavPlus 61x61x10 C 10 H 10")}
+NERVURADAS_TQS = {("Impacto", 10.0, 61.0, 10.0): ("Impacto", "PavPlus 61x61x10 C 10 H 10"),
+                  # obra-padrão (13/12/2026): fôrma do FABNER.DAT de fábrica da V26 (pasta suporte), intereixo 60,95 cm
+                  ("Atex", 25.0, round(60.95, 1), 5.0): ("Atex", "Atex 610 N125 Capa 5.0 H 25.0")}
 
 
 # A fôrma genérica que a montagem carrega sem par no catálogo (tools/tqs_ponte/montar_no_tqs.FORMA_CATALOGO_TQS, D-992):
@@ -1379,7 +1496,7 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
         # o TQS e a montagem acham o caso pelo nome: dois casos iguais (ou um caso do usuário «G» ou «Q») se fundem
         avisos.append(f"caso de carga «{nome}» repetido (ou igual a G/Q): no TQS as cargas dele se juntam num caso só; "
                       "renomeie no Estructo antes de enviar")
-    plantas = [_planta(edificio, pav, nomes, avisos) for pav in edificio.pavimentos]
+    plantas = [_planta(edificio, pav, nomes, avisos, projeto) for pav in edificio.pavimentos]
     _pe_direito_pelas_cotas(plantas, avisos)
     fck_vl = edificio.fck                     # PB.8e (D-1257): só o fck do edifício vai ao TQS
     if edificio.caa_projeto in ("III", "IV") and fck_vl < FCK_MINIMO_CAA_TQS:

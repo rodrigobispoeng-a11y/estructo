@@ -33,11 +33,41 @@ def niveis(edificio, pilar) -> tuple[float, float] | None:
     return float(trechos[0].z0), float(trechos[-1].z1)
 
 
+def vertices_do_eixo(edificio, pilar) -> list[tuple[float, float, float]]:
+    """D-1843: (z; dx; dy) dos vértices do eixo quebrado por lance (`Pilar.eixo_por_lance`): a base (z da base do
+    primeiro trecho, (0; 0)) e o topo de cada trecho com o `dx_topo`/`dy_topo` do lance dele (na planta repetida, o
+    mesmo lance em cada repetição, andando pela reta dele). Lista vazia fora desse caso."""
+    if not getattr(pilar, "eixo_por_lance", False):
+        return []
+    from estructo.modelo.elementos import trechos_do_pilar
+    trechos = trechos_do_pilar(edificio, pilar)
+    lances = {lc.pavimento_id: lc for lc in pilar.lances}
+    if not trechos or any(t.topo.pavimento_id not in lances for t in trechos):
+        return []
+    vertices = [(float(trechos[0].z0), 0.0, 0.0)]
+    for t in trechos:
+        lc = lances[t.topo.pavimento_id]
+        vertices.append((float(t.z1), float(lc.dx_topo), float(lc.dy_topo)))
+    return vertices
+
+
 def deslocamento_em(edificio, pilar, z: float) -> tuple[float, float]:
     """d(z) do ponto de inserção (m) no nível z; (0, 0) no pilar vertical. Fora do intervalo, a reta prolongada (o pé
-    que desce na fundação)."""
+    que desce na fundação). D-1843: no eixo quebrado por lance, a poligonal dos `vertices_do_eixo` (fora, o primeiro
+    ou o último segmento prolongado)."""
     if not eh_inclinado(pilar):
         return 0.0, 0.0
+    vertices = vertices_do_eixo(edificio, pilar)
+    if len(vertices) >= 2:
+        z = float(z)
+        k = 0
+        while k < len(vertices) - 2 and z > vertices[k + 1][0] + TOL:
+            k += 1
+        (za, xa, ya), (zb, xb, yb) = vertices[k], vertices[k + 1]
+        if zb - za <= TOL:
+            return xb, yb
+        f = (z - za) / (zb - za)
+        return xa + f * (xb - xa), ya + f * (yb - ya)
     nv = niveis(edificio, pilar)
     if nv is None or nv[1] - nv[0] <= TOL:
         return 0.0, 0.0
@@ -78,6 +108,12 @@ def atualizar(edificio, pilar) -> None:
     chega e fica guardado, D-590; na planta repetida, a primeira ocorrência), e no pilar o fator de esticamento da seção
     em planta e a direção (campos derivados, lidos por `contorno_do_pilar` sem o edifício)."""
     from estructo.modelo.elementos import trechos_do_pilar
+    if getattr(pilar, "eixo_por_lance", False):
+        vertices = vertices_do_eixo(edificio, pilar)
+        if len(vertices) >= 2:                  # D-1843: o topo é o do último lance; as bases encadeiam os topos
+            pilar.topo_dx, pilar.topo_dy = vertices[-1][1], vertices[-1][2]
+        else:
+            pilar.eixo_por_lance = False
     inclinado = eh_inclinado(pilar)
     g = geometria(edificio, pilar) if inclinado else None
     pilar.estiramento = ((g["L"] / g["H"], g["u"][0], g["u"][1]) if inclinado and g["H"] > TOL
@@ -112,6 +148,7 @@ def esticar(pontos, centro, estiramento) -> tuple:
 def mover_ponta(pilar, ponta: str, dx: float, dy: float) -> None:
     """Ajuste de uma ponta, independente da outra (Eng. Rodrigo, 27/11/2026): a base anda e o topo fica onde estava
     (o deslocamento do topo compensa); o topo anda sozinho."""
+    pilar.eixo_por_lance = False            # D-1843: ajustada uma ponta, o eixo volta a ser a reta entre elas
     if ponta == "base":
         pilar.x, pilar.y = pilar.x + dx, pilar.y + dy
         pilar.topo_dx, pilar.topo_dy = pilar.topo_dx - dx, pilar.topo_dy - dy

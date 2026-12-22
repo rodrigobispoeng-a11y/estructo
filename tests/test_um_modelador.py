@@ -47,3 +47,30 @@ def test_pavimento_acima_e_abaixo_sempre_a_vista(qtbot):
     acima.click()
     assert janela.barra_topo.pavimento.currentIndex() == antes and (depois != antes
                                                                    or antes == janela.barra_topo.pavimento.count() - 1)
+
+
+def test_botoes_de_pavimento_a_vista_ao_abrir_o_modelador_num_modelo_de_vista(qtbot):
+    """11/12/2026 (Rodrigo: «os botões de alterar os pavimentos só aparecem se eu clicar no Início e depois voltar»):
+    abrir o modelador já num modelo de vista refaz a janela da planta; a barra dela na linha de contexto tem de ficar
+    à vista sem trocar de guia."""
+    from PySide6.QtWidgets import QToolButton
+    from estructo.modelo import Obra, Projeto
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from tools.exemplo_3d import edificio_exemplo
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.show()
+    j.definir_projeto(Projeto(obra=Obra("X", autores=["A"]), edificios=[edificio_exemplo()]))
+    j.selecionar_na_arvore(j.nos["Edifícios"].child(0).data())
+    j.abrir_editor_no_modelo(j.vista_principal.alvo, "Verificação")
+    atual = j.abas_centrais.currentWidget()
+
+    def botao_da_guia_atual():
+        import shiboken6
+        for barra, origem in j._barras_contexto:
+            if shiboken6.isValid(barra) and shiboken6.isValid(origem) and atual.isAncestorOf(origem):
+                return barra.findChild(QToolButton, "botao_pavimento_acima")
+        return None
+
+    qtbot.waitUntil(lambda: botao_da_guia_atual() is not None and botao_da_guia_atual().isVisible(), timeout=3000)
+    assert not j.rotulo_contexto.isVisible()

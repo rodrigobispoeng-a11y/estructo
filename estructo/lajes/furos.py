@@ -410,7 +410,7 @@ def deficit(mom, dimensionamento, furo) -> dict:
         for fu, lado, f in faixas:
             if fu != furo:
                 continue
-            falta = max(0.0, dm.as_flexao(f.m, dimensionamento.painel.h, cam.d, par.fck, par.fyk) - as_ef) * f.largura
+            falta = max(0.0, dm.as_flexao(f.m, dimensionamento.painel.h, cam.d, par.fck_flexao, par.fyk_flexao) - as_ef) * f.largura
             for sinal in ((-1.0, 1.0) if lado == 0 else (lado,)):
                 k = (dm.INFERIOR, d, sinal)
                 saida[k] = saida.get(k, 0.0) + falta / (2.0 if lado == 0 else 1.0)

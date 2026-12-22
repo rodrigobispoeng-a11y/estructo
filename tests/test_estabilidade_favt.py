@@ -28,12 +28,15 @@ EI = E_POR * 0.8 * (0.60 * 0.20 ** 3 / 12)
 G = 1.4 / 1.1
 
 
-def _modelo(P=400.0, M=5.0, F=10.0, consistente=False):
-    """Os oráculos à mão destes testes são os da matriz «corda» (ADR-0015); a consistente (D-1053) tem os seus em
-    `test_p_delta`, por isso o snapshot leva o critério explícito."""
+def _modelo(P=400.0, M=5.0, F=10.0, consistente=False, gama_f3=1.0):
+    """Os oráculos à mão destes testes são os da matriz «corda» (ADR-0015) com o N de cálculo cheio na KG; a
+    consistente (D-1053) e o N/γf3 (D-1961) têm os seus em `test_p_delta`, por isso o snapshot leva os critérios
+    explícitos."""
     s = _pilar_isolado()
-    s = replace(s, parametros=tuple(x for x in s.parametros if x.chave != "p_delta_matriz_consistente")
-                + (ct.Parametro("p_delta_matriz_consistente", 1.0 if consistente else 0.0, "teste"),))
+    s = replace(s, parametros=tuple(x for x in s.parametros if x.chave not in ("p_delta_matriz_consistente",
+                                                                             "p_delta_gama_f3"))
+                + (ct.Parametro("p_delta_matriz_consistente", 1.0 if consistente else 0.0, "teste"),
+                   ct.Parametro("p_delta_gama_f3", gama_f3, "teste")))
     topo = max(s.nos, key=lambda n: n.z).id
     casos = (ct.CasoAnalise("Permanente", "ELU_vertical", "teste"),
              ct.CasoAnalise("Vento 0°", "ELU_horizontal", "teste", tipo=cb.VENTO))
@@ -160,3 +163,44 @@ def test_pontos_polares_pior_por_angulo():
              (360.0, 1.04, "Vento 0° -e"), (180.0, None, "Vento 180° +e"), (180.0, 1.2, "Vento 180° -e")]
     assert es.pontos_polares(itens) == [(0.0, 1.05, "Vento 0° +e"), (90.0, 1.12, "Vento 90° -e"),
                                         (180.0, None, "Vento 180° +e")]
+
+
+@pytest.mark.norma("NBR 6118", "15.7.2")
+@pytest.mark.parametrize("M", [5.0, -5.0])
+def test_segunda_ordem_pelo_favt_d1711(M):
+    """D-1711 (decisão do Eng. Rodrigo, 11/12/2026, como o TQS): nas combinações com um caso de vento, o 0,95·γz e o
+    limite de 1,3 vêm do FAVt (oráculo `_a_mao`). M = +5: γz de cálculo 1,337 (recusado sem o FAVt); M = −5: o FAVt é
+    o γz do caso simples, 1,1928, acima do γz de cálculo 1,116 (o deslocamento das verticais alivia e fica de fora)."""
+    s, r = _modelo(M=M)
+    *_x, gz_caso, _m1c, _m2c, favt, gz_d = _a_mao(400.0, M, 10.0)
+    sem_g, sem = dp.segunda_ordem_global(s, r, [COMB], 1.1)
+    assert sem_g[0].valor == pytest.approx(gz_d, rel=1e-9)
+
+    def f(c):
+        x = es.favt_da_combinacao(s, r, c, 1.4)
+        return None if x is None else (x[7], tuple(x[8]))
+    [g], mapa = dp.segunda_ordem_global(s, r, [COMB], 1.1, favt=f)
+    assert g.valor == pytest.approx(favt, rel=1e-9)
+    assert any(a.startswith("S11-FAVT") for a in g.avisos)
+    comb, valor = mapa["ELU1"]
+    assert valor == pytest.approx(favt, rel=1e-9) and favt <= 1.3
+    fator = dict(comb.parcelas)["Vento 0°"] / 0.84
+    assert fator == pytest.approx(max(1.0, 0.95 * favt), rel=1e-9)
+    if M < 0:
+        assert favt == pytest.approx(gz_caso, rel=1e-12) and favt > gz_d
+        assert fator == pytest.approx(0.95 * 1.1928, abs=2e-4)
+    else:
+        assert sem["ELU1"][0] is None                   # sem o FAVt, 1,337 > 1,3 recusa
+
+
+def test_combinacao_sem_vento_fica_com_o_gama_z_d1711():
+    s, _r = _modelo()
+    s, _mapa = dp.com_desaprumo(s, 0.005, casos_verticais=("Permanente",))
+    r = cm.resolver_casos(s)
+    so_desaprumo = cm.CombinacaoAnalise("ELU5", cb.ELU, (("Permanente", 1.4), ("Desaprumo 0°", 1.4)))
+    assert es.favt_da_combinacao(s, r, so_desaprumo, 1.4) is None
+    [g0], _ = dp.segunda_ordem_global(s, r, [so_desaprumo], 1.1)
+    [g1], _ = dp.segunda_ordem_global(s, r, [so_desaprumo], 1.1,
+                                      favt=lambda c: (lambda x: None if x is None else (x[7], ()))(
+                                          es.favt_da_combinacao(s, r, c, 1.4)))
+    assert g1 == g0

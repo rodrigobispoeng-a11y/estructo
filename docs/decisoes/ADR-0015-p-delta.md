@@ -68,3 +68,8 @@ Oráculos:
   cap. 9; Przemieniecki, cap. 15), como o TQS usa no P-Δ. A «corda» N/L do texto acima continua disponível pelo critério
   `p_delta_matriz_consistente` = 0. O oráculo 1 continua valendo para a «corda»; a consistente tem o seu (balanço com a
   matriz condensada à mão, conferido pela solução exata da viga-coluna) em `tests/test_p_delta.py`.
+
+## Alteração (VI.10d8d, 11/12/2026, D-1961, aprovada pelo Eng. Rodrigo no cartão «Sim, N/γf3 com critério»)
+
+NBR 6118, 15.3.1: a rigidez geométrica usa N/γf3 (critério `p_delta_gama_f3`, padrão 1,1) e o ΔM do RM2M1 é
+Σ (P/γf3)·u; os efeitos do passo 2 já saem × γf3 porque o caso horizontal é linear com o N fixo. Como o TQS (1,4/1,1).

@@ -34,7 +34,7 @@ from estructo.vigas import processamento as vp
 from test_fatia_laje import caso
 
 # D-1396: oráculos escritos com o %M1/%M2 antigo (0,90/0,05)
-pytestmark = pytest.mark.usefixtures("faixas_d444")
+pytestmark = pytest.mark.usefixtures("faixas_d444", "lajes_materiais_classe_antes_d2430")   # D-2430
 
 E_C30 = 26838405.317753144          # kN/m² (8.2.8, C30, granito)
 X_MEIO = 8.05                        # alinhamento da malha mais perto do meio do vão longo
@@ -287,6 +287,7 @@ def test_fluencia_na_grelha_bate_com_faixa_a_mao(pav):
         eg.resolver_incremental(proc.snapshot, qp, proj, ed, arm, fluencia=-0.1)
 
 
+@pytest.mark.usefixtures("padroes_antes_da_d2240")     # AT.2 (D-2241): o αf da norma
 def test_diferida_pelos_criterios():
     from estructo.modelo import Criterio, Edificio, Obra, Projeto
     ed = Edificio("E")
@@ -370,6 +371,7 @@ def test_nervurada_barras_por_nervura():
 # ---------------------------------------------------------------- L.6g: uma grelha não linear por pavimento
 
 
+@pytest.mark.usefixtures("padroes_antes_da_d2240")     # AT.2 (D-2241): o αf da norma
 def test_flechas_das_vigas_numa_grelha_so(monkeypatch):
     """Com o critério padrão, o processamento resolve a grelha não linear UMA vez por pavimento, e a flecha de cada viga
     é a da grelha com o aço real de todas (a mesma conta da viga isolada com essas armaduras juntas)."""
@@ -399,6 +401,7 @@ def test_flechas_das_vigas_numa_grelha_so(monkeypatch):
     assert [f.ai_absoluta for f in v1.flechas] == pytest.approx([f.ai_absoluta for f in esperado], rel=1e-9)
 
 
+@pytest.mark.usefixtures("padroes_antes_da_d2240")     # AT.2 (D-2241): o αf da norma
 def test_flechas_uma_grelha_por_viga_continua_como_opcao(monkeypatch):
     from estructo.modelo import Criterio
     proj, ed, ter, laje = caso(lx=3.0, ly=6.0, hv=0.50, h=0.10, carga=3.0)
@@ -554,12 +557,17 @@ def test_cache_do_estadio2_da_o_mesmo_fator_bit_a_bit(pav):
     pr = eg._preparar(proc.snapshot, qp, proj, ed, arm)
     bid = next(b for b in arm if b in pr.alvo)
     sec_cm, escala = pr.alvo[bid]
-    cache = {}
+    cache, memoria_mr = {}, {}
     for my in (-3.0, -5.0, -9.0, 4.0, 8.0):
         sem = eg.fator_branson(sec_cm, escala, my, True, 30.0, ed.norma, E_C30, arm[bid], 0.0015, 0.03)
         com = eg.fator_branson(sec_cm, escala, my, True, 30.0, ed.norma, E_C30, arm[bid], 0.0015, 0.03, cache)
         assert com == sem
+        # RR.35: o Mr guardado por seção e sentido dá o mesmo fator, bit a bit
+        com_mr = eg.fator_branson(sec_cm, escala, my, True, 30.0, ed.norma, E_C30, arm[bid], 0.0015, 0.03, cache,
+                                  memoria_mr)
+        assert repr(com_mr) == repr(sem)
     assert 1 <= len(cache) <= 2
+    assert len(memoria_mr) == 2
 
 
 def test_memoria_da_geometria_no_solver_da_o_mesmo_resultado(pav):
@@ -573,7 +581,8 @@ def test_memoria_da_geometria_no_solver_da_o_mesmo_resultado(pav):
     def rodar():
         r = eg.resolver_incremental(proc.snapshot, qp, proj, ed, None, etapas=2)
         return r.fatores, {k: tuple(map(float, v)) for k, v in r.resultado.deslocamentos.items()}
-    for memoria in (nu._MEMORIA_GEOMETRIA, sn._MEMORIA_EIXOS, nu._MEMORIA_ELEMENTOS):
+    # FL.1: a memória da rigidez também (com ela cheia por outro teste do mesmo processo, a geometria não era pedida)
+    for memoria in (nu._MEMORIA_GEOMETRIA, sn._MEMORIA_EIXOS, nu._MEMORIA_ELEMENTOS, nu._MEMORIA_RIGIDEZ):
         memoria.clear()
     frio = rodar()
     assert nu._MEMORIA_GEOMETRIA and sn._MEMORIA_EIXOS

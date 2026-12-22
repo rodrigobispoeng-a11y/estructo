@@ -64,6 +64,19 @@ class ProcessamentoMixin:
         if r is None:
             return None
         self._aplicar_global(e, r)
+        # GD.2 (D-1990): as assinaturas do modelo ao fim do global; o Gerar detalhamento avisa a RPU mudada depois
+        from estructo import processamento as prc
+        # RR.12: as da análise (sem os cabos em planta, que o Gerar acrescenta e a grelha não lê)
+        self.assinaturas_global = {**(getattr(self, "assinaturas_global", None) or {}),
+                                   e.id: prc.assinaturas_da_analise(e, self.projeto.criterios)}
+        # GD.5 (14/12/2026): o último global guardado antes da janela dos relatórios (que também o guarda): o «Gerar
+        # detalhamento» reaproveita as grelhas dele mesmo sem a janela (emissão sem tela, `tools/emitir_obra`)
+        self.resultado_global = (e.id, r, titulo, duracao)
+        # GD.9: e em disco, fora do projeto, para o «Gerar detalhamento» do projeto aberto de novo
+        from estructo.analitico import memoria_grelhas as mg
+        mg.guardar(e, self.assinaturas_global[e.id], dict(getattr(r, "vigas", None) or {}))
+        from estructo_ui import coleta_lixo
+        coleta_lixo.congelar_resultados()   # VE.14: o resultado guardado sai das coletas de ciclos depois da completa
         self.mostrar_relatorio_global(e, r, titulo, duracao)
         return r
 
@@ -121,6 +134,77 @@ class ProcessamentoMixin:
                                    getattr(self, "projeto", None))
             contexto.caminho_base = self.caminho_base_indices()
         return self._abrir_relatorios([], "Relatórios", None, contexto, inicio)
+
+    def contexto_dos_relatorios(self):
+        """O `Contexto` dos relatórios do último processamento do edifício de trabalho, ou None sem processamento."""
+        from estructo import relatorios_resultados as rr
+        e = self._edificio_de_trabalho()
+        guardado = getattr(self, "resultado_global", None)
+        if e is None or guardado is None or guardado[0] != e.id:
+            return None
+        return rr.Contexto(e, guardado[1], getattr(self, "central", None), e.processamento,
+                           getattr(self, "projeto", None))
+
+    def pedir_caminho_exportacao(self, nome: str, formato: str) -> str:
+        """Gancho dos testes: onde gravar o relatório exportado ("" cancela)."""
+        from PySide6.QtWidgets import QFileDialog
+        filtro = "PDF (*.pdf)" if formato == "pdf" else "Texto (*.txt)"
+        caminho, _f = QFileDialog.getSaveFileName(self, "Exportar relatório", f"{nome}.{formato}", filtro)
+        return caminho
+
+    def pedir_pasta_exportacao(self) -> str:
+        """Gancho dos testes: a pasta onde gravar os relatórios da pasta Pilares ("" cancela)."""
+        from PySide6.QtWidgets import QFileDialog
+        return QFileDialog.getExistingDirectory(self, "Exportar relatórios de pilares")
+
+    def exportar_relatorio_pilares(self, pagina: str, formato: str, caminho: str | None = None,
+                                   contexto=None) -> str:
+        """PL.4 (Eng. Rodrigo, 15/12/2026: «possibilite exportar os relatórios em PDF e TXT», «ao clicar com o direito
+        na árvore»): grava a página `tqs/…` (relatório inteiro ou listagem) em PDF ou TXT. Devolve o caminho ("" sem
+        processamento ou cancelado)."""
+        from estructo import relatorios_pilares_tqs as rpt
+        ctx = contexto or self.contexto_dos_relatorios()
+        if ctx is None:
+            self.statusBar().showMessage("Exportar: rode o processamento global antes (sem resultado nesta sessão).",
+                                         6000)
+            return ""
+        nome = rpt.nome_do_arquivo(pagina, ctx)
+        caminho = caminho or self.pedir_caminho_exportacao(nome, formato)
+        if not caminho:
+            return ""
+        if formato == "txt":
+            texto = rpt.texto_para_exportar(pagina, ctx)
+            # UTF-8 com BOM (o Bloco de Notas reconhece): σ, ν, λ e ρ do relatório não cabem no Latin-1 do .LST
+            with open(caminho, "w", encoding="utf-8-sig", newline="") as f:
+                f.write(texto)
+        else:
+            from estructo_ui import relatorio_pdf as rp
+            from estructo_ui.janelas.relatorio_global import JanelaRelatorioGlobal, imagem_do_recurso
+            edificio = getattr(ctx.edificio, "nome", "") or "Edifício"
+            rp.exportar(caminho, ctx, rpt.paginas_para_exportar(pagina, ctx), titulo=rpt.titulo_da_pagina(pagina),
+                        edificio=edificio, rodape=JanelaRelatorioGlobal._rodape_pdf(), recurso=imagem_do_recurso,
+                        como_na_tela=True)
+        self.statusBar().showMessage(f"Relatório gravado em {caminho}", 6000)
+        return caminho
+
+    def exportar_pasta_pilares(self, dado, formato: str, pasta: str | None = None) -> list[str]:
+        """PL.4: todos os relatórios e listagens da pasta Pilares do pavimento, um arquivo cada, na pasta escolhida."""
+        from pathlib import Path
+
+        from estructo import relatorios_pilares_tqs as rpt
+        from estructo_ui.navegador import paginas_exportaveis
+        ctx = self.contexto_dos_relatorios()
+        if ctx is None:
+            self.statusBar().showMessage("Exportar: rode o processamento global antes (sem resultado nesta sessão).",
+                                         6000)
+            return []
+        pasta = pasta or self.pedir_pasta_exportacao()
+        if not pasta:
+            return []
+        Path(pasta).mkdir(parents=True, exist_ok=True)
+        return [self.exportar_relatorio_pilares(pag, formato, str(Path(pasta) / f"{rpt.nome_do_arquivo(pag, ctx)}"
+                                                                                 f".{formato}"), ctx)
+                for _t, pag in paginas_exportaveis(dado)]
 
     def caminho_base_indices(self) -> str:
         """Base de índices do escritório (faixa típica): na pasta de bibliotecas, se houver, ou na do usuário."""
@@ -283,6 +367,7 @@ class ProcessamentoMixin:
         if eg.PORTICO in r.erros:
             self.lista_processamento.addItem(f"Pórtico não resolvido ({r.erros[eg.PORTICO]})")
         self.atualizar_central(mostrar=False)
+        modelo_mudou = False        # RR.5: as alturas de bloco (D-428) mudam o modelo depois da Central refeita
         estado, mensagens = "ok", []
         for pav_id, erro in r.erros_vigas.items():
             self.lista_processamento.addItem(f"{nomes.get(pav_id, pav_id)}: grelha não resolvida ({erro})")
@@ -302,7 +387,8 @@ class ProcessamentoMixin:
                                                          for vp in pp.vigas.values()])
         if r.pilares is not None:
             self.processamentos_pilares[e.id] = r.pilares
-            av.montar_central(self.projeto, e, {av.PILARES: r.pilares.resultados}, self.central)
+            # RR.5: as frentes do modelo acabaram de ser refeitas (atualizar_central acima) e o modelo não mudou
+            av.montar_central(self.projeto, e, {av.PILARES: r.pilares.resultados}, self.central, modelo=False)
             lances = [la for p in r.pilares.pilares.values() for la in p.lances]
             n_ok = sum(1 for la in lances if la.ok)
             mensagem = f"Pilares: {n_ok} de {len(lances)} lance(s) dimensionado(s) pelo pórtico"
@@ -322,6 +408,7 @@ class ProcessamentoMixin:
             # D-428: a altura automática aumentada para a treliça fechar vai ao modelo pelos comandos (desfazer)
             for dif in pb.diferencas_das_alturas(e, r.blocos):
                 self._executar_dominio(dif)
+                modelo_mudou = True
             self.processamentos_blocos[e.id] = r.blocos
             n_ok = sum(1 for b in r.blocos.blocos.values() if b.ok)
             mensagem = f"Blocos: {n_ok} de {len(r.blocos.blocos)} bloco(s) dimensionado(s) pelo pórtico"
@@ -331,7 +418,7 @@ class ProcessamentoMixin:
                 estado = "aviso"
         if getattr(r, "brocas", None) is not None and r.brocas.brocas:
             # BR.3: a broca pela reação e pela sondagem (FundaCalc); os avisos vão à Central (origem «estacas broca»)
-            av.montar_central(self.projeto, e, {av.BROCAS: r.brocas.brocas}, self.central)
+            av.montar_central(self.projeto, e, {av.BROCAS: r.brocas.brocas}, self.central, modelo=modelo_mudou)
             vs = list(r.brocas.brocas.values())
             n_ok = sum(1 for v in vs if v.atende)
             mensagem = f"Estacas broca: {n_ok} de {len(vs)} verificada(s) pela reação (FundaCalc)"
@@ -603,7 +690,7 @@ class ProcessamentoMixin:
         if e is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return
-        JanelaSomatorioCargas(self.projeto, e, self.projeto.perfil_unidades, self).exec()
+        JanelaSomatorioCargas(self.projeto, e, self.projeto.perfil_unidades, self, aos_poucos=True).exec()
 
     def editar_durabilidade(self) -> None:
         if self.projeto is None:
@@ -636,7 +723,10 @@ class ProcessamentoMixin:
         except Exception as erro:  # noqa: BLE001 - porta ou permissão: o projeto abre do mesmo jeito
             self.statusBar().showMessage(f"IA (MCP): o servidor não ligou ({erro})", 8000)
 
-    def definir_projeto(self, projeto: Projeto | None, caminho=None) -> None:
+    def definir_projeto(self, projeto: Projeto | None, caminho=None, memo_documentos: dict | None = None) -> None:
+        """`memo_documentos` (M11): a conferência dos documentos já feita na leitura (`modelo.conferir_documentos`)."""
+        if hasattr(self, "esperar_salvamento_automatico"):
+            self.esperar_salvamento_automatico()     # IU.F43: o salvamento do projeto anterior termina antes
         self.barra_opcoes.cancelar()   # seções e unidades eram do projeto anterior (revisão D.2B)
         self.projeto, self.caminho_projeto = projeto, caminho
         from estructo.bim import leitura_ifc   # V3 (10/12/2026): os IFC de coordenação eram do projeto anterior
@@ -646,7 +736,13 @@ class ProcessamentoMixin:
         self._resultados_pendentes = False
         self.miniaturas_modelo().definir_projeto(str(caminho) if caminho else None)   # 26/11/2026
         self._miniaturas_pedidas, self._miniaturas_feitas = [], set()
+        self._largar_planta_em_passos()        # item 7: a planta do projeto anterior
         self.historico = Historico(projeto) if projeto is not None else None   # comandos de domínio (H.2)
+        if self.historico is not None:
+            self.historico.conferir_depois = self.CONFERIR_DEPOIS   # MS.5d: a conferência inteira vem logo depois
+        if memo_documentos is not None and projeto is not None and hasattr(self, "memo_documentos"):
+            self.memo_documentos()                   # M11: a chave do projeto novo, com o memo que veio da leitura
+            self._memo_documentos = memo_documentos
         self._escolha_apoio_escada = None                # K.10c: a espera do clique era do projeto anterior
         if hasattr(self, "central_avisos"):              # P.13b: a Central era do projeto anterior
             from estructo import avisos as av
@@ -665,6 +761,10 @@ class ProcessamentoMixin:
         self._ao_selecionar()
         self.definir_filtro_selecao(TIPOS_SELECIONAVEIS)   # filtro e referências não passam de um projeto a outro
         self._definir_referencias(True)
+        from estructo_ui import coleta_lixo
+        coleta_lixo.congelar_projeto(projeto)    # M11: o modelo lido sai das coletas de ciclos (vive até a troca)
+        if hasattr(self, "_trocar_preparo_das_folhas"):
+            self._trocar_preparo_das_folhas()        # EM.9: os desenhos das folhas preparados em segundo plano
 
     def pode_descartar_alteracoes(self) -> bool:
         """Pergunta antes de perder alterações não salvas. True = pode seguir."""
@@ -731,9 +831,12 @@ class ProcessamentoMixin:
         andamento.avisar(0, 2, f"Lendo {Path(caminho).name}…")
         try:
             # IU.F24 (06/12/2026): a leitura e o recorte/malha do 3D numa linha de cálculo; a tela responde
+            from estructo_ui import coleta_lixo
             from estructo_ui.janelas import em_segundo_plano
-            aberto = em_segundo_plano.executar(lambda: _ler_e_preparar(caminho), f"Lendo {Path(caminho).name}…",
-                                               self, titulo="Abrir projeto", janela=False)
+            with coleta_lixo.adiada():     # M11: o temporizador não percorre o modelo que a outra linha está montando
+                aberto, memo_documentos = em_segundo_plano.executar(
+                    lambda: _ler_e_preparar(caminho), f"Lendo {Path(caminho).name}…", self, titulo="Abrir projeto",
+                    janela=False)
             if aberto.somente_leitura:   # emissão registrada e esquema antigo (ADR-0004)
                 andamento.fechar()
                 resposta = QMessageBox.question(
@@ -743,6 +846,7 @@ class ProcessamentoMixin:
                 if resposta != QMessageBox.StandardButton.Yes:
                     return False
                 aberto = arquivo_projeto.abrir_detalhado(caminho, confirmar_migracao=True)
+                memo_documentos = None
         except arquivo_projeto.ArquivoMaisNovo as erro:     # 14/11/2026: programa mais antigo que o arquivo
             andamento.fechar()
             QMessageBox.warning(self, "Projeto de uma versão mais nova", f"{caminho}\n\n{erro}")
@@ -760,7 +864,7 @@ class ProcessamentoMixin:
         criados = completar_criterios_dos_edificios(projeto)   # projetos anteriores a 07/11/2026
         # JSON provisório: importado com os mesmos IDs; o primeiro Salvar pede o nome do .estr
         andamento.avisar(1, 2, "Montando a planta, o 3D e a árvore do projeto…")
-        self.definir_projeto(projeto, caminho if aberto.origem == "estructo" else None)
+        self.definir_projeto(projeto, caminho if aberto.origem == "estructo" else None, memo_documentos)
         if aberto.origem == "json_provisorio":
             self.lista_comandos.addItem(f"Projeto importado do formato provisório: {Path(caminho).name}. "
                                         f"Salve como {arquivo_projeto.EXTENSAO}.")
@@ -792,6 +896,7 @@ class ProcessamentoMixin:
         if self.projeto is None:
             self.statusBar().showMessage("Nenhum projeto aberto para salvar", 4000)
             return False
+        self.esperar_salvamento_automatico()    # IU.F43: um salvamento automático em curso termina antes
         caminho = self.caminho_projeto
         if como or caminho is None:
             sugestao = str(Path(self.preferencias.pasta_projetos or ".")
@@ -803,12 +908,15 @@ class ProcessamentoMixin:
             if not caminho.endswith(arquivo_projeto.EXTENSAO):
                 caminho += arquivo_projeto.EXTENSAO
         try:
+            # IU.F37 (11/12/2026): o texto de cada documento de desenho vem guardado do salvar anterior (renovado
+            # quando um comando mexe em documento); OBRA-7 3,5 → 0,8 s, o arquivo é o mesmo byte a byte
+            memo_textos = self.memo_textos_documentos("estr")
             if silencioso:                     # salvamento automático: sem janela no meio do trabalho
-                arquivo_projeto.salvar(self.projeto, caminho)
+                arquivo_projeto.salvar(self.projeto, caminho, memo_textos)
             else:                              # 04/12/2026: projeto grande leva segundos; a tela não fica parada
                 from estructo_ui.janelas import em_segundo_plano
                 projeto, destino = self.projeto, caminho
-                em_segundo_plano.executar(lambda: arquivo_projeto.salvar(projeto, destino),
+                em_segundo_plano.executar(lambda: arquivo_projeto.salvar(projeto, destino, memo_textos),
                                           f"Gravando {Path(caminho).name}…", self, "Salvar projeto")
         except (OSError, ValueError) as erro:
             if silencioso:                     # J.23: o salvamento automático não abre caixa no meio do trabalho
@@ -816,6 +924,11 @@ class ProcessamentoMixin:
             else:
                 QMessageBox.critical(self, "Não foi possível salvar", f"{caminho}\n\n{erro}")
             return False
+        self._depois_de_salvar(caminho, silencioso)
+        return True
+
+    def _depois_de_salvar(self, caminho, silencioso: bool) -> None:
+        """O que segue a gravação do arquivo (IU.F43: também ao fim do salvamento automático em segundo plano)."""
         self._apagar_recuperacao()   # a cópia de recuperação perde a razão de existir
         anterior = self.caminho_projeto
         novo_caminho = str(caminho) != str(anterior)
@@ -833,10 +946,12 @@ class ProcessamentoMixin:
             pilha.setClean()
         self.pilha_configuracoes.setClean()
         self._alteracoes_fora_das_pilhas = False
-        situacao = " (incompleto)" if self.projeto.incompleto(self.memo_documentos()) else ""
+        incompleto = self.incompleto_conhecido()      # IU.F37: a validação do último comando, sem validar de novo
+        if incompleto is None:
+            incompleto = self.projeto.incompleto(self.memo_documentos())
+        situacao = " (incompleto)" if incompleto else ""
         self.statusBar().showMessage(f"Projeto salvo{situacao}: {caminho}", 6000)
         self.atualizar_estado_do_projeto()
-        return True
 
     def lancar_bloco(self, aceitar=None) -> bool:
         """Q.2b2/Q.2b4 (fluxo do Eng. Rodrigo, 13/11/2026): Modelagem › Fundação abre a janela com as dimensões do bloco
@@ -1371,6 +1486,7 @@ class ProcessamentoMixin:
             return None
         pav, sapata = achado
         from estructo.analitico.combinacoes import coeficientes_do_projeto
+        from estructo.fundacoes.sapatas import processamento as psp
         crit = self.projeto.criterios
 
         def criterio(chave):
@@ -1380,7 +1496,8 @@ class ProcessamentoMixin:
                                       criterio("sapatas_gama_reaterro"), esforcos,
                                       coeficientes=coeficientes_do_projeto(self.projeto, e),
                                       modelo_contato=str(valor_efetivo("sapatas_modelo_contato", crit, e.norma,
-                                                                       edificio=e.id, elemento=sapata.id).valor))
+                                                                       edificio=e.id, elemento=sapata.id).valor),
+                                      flexao_tqs=psp.escolhas_tqs(self.projeto, e, sapata))
         self._janela_calculo_sapata = janela
         janela.calculado.connect(lambda r, s=sapata: self._guardar_calculo_sapata(s, r))
         janela.base_na_resultante.connect(lambda campos, j=janela: self._centrar_sapata_na_resultante(j, campos))
@@ -1523,44 +1640,38 @@ class ProcessamentoMixin:
         os critérios (FS mínimos, e/B, γsat, CAA) são os do projeto aberto, ou os padrões. Nada entra no projeto."""
         from estructo_ui.janelas.calculadora_muro import CalculadoraMuro
         criterios = list(self.projeto.criterios) if self.projeto else []
-        self._calculadora_muro = vigiar_verificacao(CalculadoraMuro(criterios))
-        self._calculadora_muro.show()
+        self._calculadora_muro = _mostrar_e_calcular(vigiar_verificacao(CalculadoraMuro(criterios, calcular_ao_abrir=False)))
         return self._calculadora_muro
 
     def abrir_calculadora_puncao(self):
         """P.12b4: calculadora de punção isolada (motor do CalcPunc, o mesmo da punção do modelo), em janela própria.
         Nada entra no projeto."""
         from estructo_ui.janelas.calculadora_puncao import CalculadoraPuncao
-        self._calculadora_puncao = vigiar_verificacao(CalculadoraPuncao())
-        self._calculadora_puncao.show()
+        self._calculadora_puncao = _mostrar_e_calcular(vigiar_verificacao(CalculadoraPuncao(calcular_ao_abrir=False)))
         return self._calculadora_puncao
 
     def abrir_calculadora_estaca(self):
         """P.12c-estaca: calculadora de estaca isolada (motor do FundaCalc), em janela própria. Nada entra no projeto."""
         from estructo_ui.janelas.calculadora_estaca import CalculadoraEstaca
-        self._calculadora_estaca = vigiar_verificacao(CalculadoraEstaca())
-        self._calculadora_estaca.show()
+        self._calculadora_estaca = _mostrar_e_calcular(vigiar_verificacao(CalculadoraEstaca(calcular_ao_abrir=False)))
         return self._calculadora_estaca
 
     def abrir_calculadora_laje(self):
         """P.12c-laje: calculadora de laje maciça isolada (grelha e dimensionamento das lajes do modelo)."""
         from estructo_ui.janelas.calculadora_laje import CalculadoraLaje
-        self._calculadora_laje = vigiar_verificacao(CalculadoraLaje())
-        self._calculadora_laje.show()
+        self._calculadora_laje = _mostrar_e_calcular(vigiar_verificacao(CalculadoraLaje(calcular_ao_abrir=False)))
         return self._calculadora_laje
 
     def abrir_calculadora_escada(self):
         """P.12c-escada: calculadora de escada lisa isolada (motor da escada lisa, D-891)."""
         from estructo_ui.janelas.calculadora_escada import CalculadoraEscada
-        self._calculadora_escada = vigiar_verificacao(CalculadoraEscada())
-        self._calculadora_escada.show()
+        self._calculadora_escada = _mostrar_e_calcular(vigiar_verificacao(CalculadoraEscada(calcular_ao_abrir=False)))
         return self._calculadora_escada
 
     def abrir_calculadora_chumbamento(self):
         """FR.8: calculadora de chumbamento de barras em concreto existente (procedimento França 9406, D-1243)."""
         from estructo_ui.janelas.calculadora_chumbamento import CalculadoraChumbamento
-        self._calculadora_chumbamento = vigiar_verificacao(CalculadoraChumbamento())
-        self._calculadora_chumbamento.show()
+        self._calculadora_chumbamento = _mostrar_e_calcular(vigiar_verificacao(CalculadoraChumbamento(calcular_ao_abrir=False)))
         return self._calculadora_chumbamento
 
     def abrir_calculadora_alavanca(self):
@@ -1578,13 +1689,62 @@ class ProcessamentoMixin:
 
 def _ler_e_preparar(caminho):
     """Lê o projeto e já deixa pronto o 3D do primeiro edifício (`cena3d.preparar`); sem Qt, roda fora da linha da
-    interface. Uma falha na preparação não impede a abertura: a vista refaz a conta no lugar de sempre."""
+    interface. Uma falha na preparação não impede a abertura: a vista refaz a conta no lugar de sempre.
+    M11 (13/12/2026): também a conferência dos documentos de desenho (`modelo.conferir_documentos`, o memo que a
+    janela passa a usar) e os traços da fonte Romans (a primeira planta desenhada os pedia: 0,1 a 0,2 s, com o import
+    do ezdxf). Devolve (aberto, memo dos documentos ou None)."""
     aberto = arquivo_projeto.abrir_detalhado(caminho)
     projeto = aberto.projeto
+    memo = None
     if not aberto.somente_leitura and projeto is not None and projeto.edificios:
         from estructo.cena3d import preparar
         try:
             preparar(projeto.edificios[0])
         except Exception:   # noqa: BLE001 (só adianta conta; o erro, se houver, aparece na vista como antes)
             pass
-    return aberto
+    if not aberto.somente_leitura and projeto is not None:
+        from estructo.modelo import conferir_documentos
+        try:
+            memo = conferir_documentos(projeto, {})
+        except Exception:   # noqa: BLE001 (idem: a janela confere no lugar de sempre e mostra o erro como antes)
+            memo = None
+        try:
+            from estructo.desenho.fonte_romans import _glifos
+            _glifos()
+        except Exception:   # noqa: BLE001 (idem)
+            pass
+    return aberto, memo
+
+
+def _mostrar_e_calcular(janela):
+    """JA.6 (15/12/2026): a calculadora aparece já com os dados padrão e o primeiro Calcular roda logo depois, com a
+    janela de andamento sobre ela (antes a janela só aparecia depois do cálculo: laje ~1,9 s, estaca ~0,9 s na nuvem).
+    O resultado é o mesmo Calcular de antes.
+
+    JA.12 (20/12/2026, notebook): o temporizador de 0 ms podia vencer a 1ª pintura (no Windows a pintura da janela
+    nova chega depois), e o Calcular entrava antes de a janela aparecer (estaca e punção ~100 ms a mais na nuvem). Agora
+    o Calcular espera a 1ª pintura da janela (sem pintura, como no `offscreen`, 300 ms depois de mostrada)."""
+    from PySide6.QtCore import QEvent, QObject, QTimer
+
+    class _DepoisDaPintura(QObject):
+        def __init__(self) -> None:
+            super().__init__(janela)
+            self.feito = False
+
+        def eventFilter(self, obj, evento) -> bool:          # noqa: N802 (Qt)
+            if obj is janela and evento.type() == QEvent.Type.Paint:
+                self.disparar()
+            return False
+
+        def disparar(self) -> None:
+            if self.feito:
+                return
+            self.feito = True
+            janela.removeEventFilter(self)
+            QTimer.singleShot(0, janela, janela.calcular)
+
+    vigia = _DepoisDaPintura()
+    janela.installEventFilter(vigia)
+    janela.show()
+    QTimer.singleShot(300, vigia, vigia.disparar)
+    return janela

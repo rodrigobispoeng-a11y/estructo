@@ -29,7 +29,7 @@ SIMBOLO_NIVEL_PLANTA_MM = {"raio": 1.6, "texto": 2.0, "folga": 1.0}
 SETA_INCLINACAO_MM = {"comprimento": 2.5, "largura": 1.2, "folga_texto": 0.8}
 # pedidos de 10/11/2026 04h59 a 05h01, em mm de papel: título da planta, nuvem de revisão, chamada e tag
 TITULO_PLANTA_MM = {"entrelinha": 2.5}
-NUVEM_MM = {"arco": 6.0, "bojo": 0.45}       # corda de cada arco e flecha (fração da corda) dos arcos da nuvem
+NUVEM_MM = {"arco": 6.0}     # corda de cada arco da nuvem (a flecha e a caligrafia em estructo/desenho/nuvem_revisao)
 CHAMADA_MM = {"seta_comprimento": 2.5, "seta_largura": 1.2, "circulo": 1.0, "ponto": 0.6, "patamar": 2.0,
               "folga": 1.0}
 # estilo da borda da nota (padrão de traços em larguras da caneta)
@@ -120,11 +120,13 @@ class AnotacoesNucleo:
     def _mm_vista(self, v: float) -> float:
         return pl.altura_no_modelo(v, self.escala_vista)
 
-    def geometria_da_cota(self, tipo: str, pontos, orientacao: str = "", exibido: str = "", modo: str = ""):
+    def geometria_da_cota(self, tipo: str, pontos, orientacao: str = "", exibido: str = "", modo: str = "",
+                          deslocamento: float = 0.0):
         """Geometria da cota no estilo do projeto e na escala da vista (texto e símbolos em mm de papel). `exibido`: o
         texto próprio da cota ("<>" = a medida), para saber se ele cabe entre as linhas de chamada (J.15g4)."""
         from estructo.desenho import cotas as ct
-        return ct.geometria(tipo, pontos, self.parametros_cota(), self._mm_vista, orientacao, exibido, modo)
+        return ct.geometria(tipo, pontos, self.parametros_cota(), self._mm_vista, orientacao, exibido, modo,
+                            deslocamento)
 
     def parametros_cota(self):
         """O estilo de cota desta vista para a geometria: o do projeto (planta de fôrmas); os documentos de detalhe
@@ -141,7 +143,8 @@ class AnotacoesNucleo:
         from estructo.desenho import cotas as ct
         est = self.estilo_projeto
         pontos, perdida = ct.pontos_da_cota(d, mapa)
-        g = self.geometria_da_cota(d.tipo, pontos, d.orientacao, d.texto or "", getattr(d, "modo_cota", ""))
+        g = self.geometria_da_cota(d.tipo, pontos, d.orientacao, d.texto or "", getattr(d, "modo_cota", ""),
+                                   float(getattr(d, "deslocamento_texto", 0.0) or 0.0))
         if g is None:                                   # revisor J.12: a cota nunca some; sem medida, fica perdida
             perdida = True
             g = self.geometria_da_cota(d.tipo, pontos, "", d.texto or "")
@@ -230,7 +233,13 @@ class AnotacoesNucleo:
         cena = self.canvas.mapToScene(QPoint(round(pos.x()), round(pos.y())))
         folga = 3.0 / max(self.canvas.transform().m11(), 1e-12)
         melhor, dmin = "", None
-        for item in self.cena.items():
+        # M7 (13/12/2026): só os itens cuja caixa encosta no quadrado da folga (o índice da cena), não os 8 mil do
+        # pavimento a cada clique (15 ms na OBRA-7). Quem passa no teste abaixo tem a caixa do caminho, contida na
+        # caixa do item, a até `folga` do clique: está sempre entre eles. A ordem é a mesma de `items()`.
+        r = folga * 1.01 + 1e-9
+        perto = self.cena.items(QRectF(cena.x() - r, cena.y() - r, 2 * r, 2 * r),
+                                Qt.ItemSelectionMode.IntersectsItemBoundingRect, Qt.SortOrder.DescendingOrder)
+        for item in perto:
             if item.data(5) == "cadeado" and item.isVisible():
                 # o retângulo do caminho (o sceneBoundingRect soma a caneta cosmética de 1 em unidades do modelo)
                 caixa = item.mapRectToScene(item.path().boundingRect())
@@ -281,25 +290,13 @@ class AnotacoesNucleo:
 
     @staticmethod
     def _caminho_nuvem(caminho: QPainterPath, p0, p1, arco: float) -> None:
-        """Nuvem de revisão: o retângulo dos dois cantos com arcos para fora em cada lado (anti-horário)."""
-        x0, x1 = sorted((p0[0], p1[0]))
-        y0, y1 = sorted((p0[1], p1[1]))
-        cantos = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-        caminho.moveTo(*cantos[0])
-        for i in range(4):
-            a, b = cantos[i], cantos[(i + 1) % 4]
-            comp = math.dist(a, b)
-            if comp <= 1e-12:
-                continue
-            ux, uy = (b[0] - a[0]) / comp, (b[1] - a[1]) / comp
-            nx, ny = uy, -ux                              # normal para fora (contorno anti-horário, y para cima)
-            n = max(1, round(comp / max(arco, 1e-9)))
-            corda = comp / n
-            for k in range(n):
-                fim = (a[0] + ux * corda * (k + 1), a[1] + uy * corda * (k + 1))
-                meio = (a[0] + ux * corda * (k + 0.5), a[1] + uy * corda * (k + 0.5))
-                h = 2 * NUVEM_MM["bojo"] * corda          # controle da quadrática: o dobro da flecha
-                caminho.quadTo(meio[0] + nx * h, meio[1] + ny * h, *fim)
+        """Nuvem de revisão no formato do BricsCAD (Eng. Rodrigo, 20/12/2026): arcos para dentro do retângulo dos
+        dois cantos, no sentido horário, cada um grosso no começo e fino no fim; o caminho é o contorno preenchido."""
+        from estructo.desenho.nuvem_revisao import contornos_caligrafia
+        caminho.setFillRule(Qt.FillRule.WindingFill)
+        for poligono in contornos_caligrafia(p0, p1, arco):
+            caminho.addPolygon(QPolygonF([QPointF(x, y) for x, y in poligono]))
+            caminho.closeSubpath()
 
     @staticmethod
     def _forma_tag(caminho: QPainterPath, centro, meia_l: float, meia_a: float, forma: str):
@@ -588,7 +585,9 @@ class AnotacoesNucleo:
         elif d.tipo == "Nuvem" and len(d.pontos) == 2:
             # pedido de 10/11/2026 05h00: retângulo de arcos com o número da revisão em vermelho no meio
             self._caminho_nuvem(caminho, d.pontos[0], d.pontos[1], mm(NUVEM_MM["arco"]))
-            raiz.setPen(QPen(cor, mm(d.espessura_borda)))     # espessura impressa (mm de papel)
+            raiz.setPen(QPen(cor, mm(d.espessura_borda)))     # espessura impressa (mm de papel): a ponta fina
+            raiz.setBrush(cor)                                 # a caligrafia é o contorno preenchido
+            raiz.setData(5, "cheio")                           # a seleção pinta o preenchimento também
             if d.texto:
                 cx, cy = (d.pontos[0][0] + d.pontos[1][0]) / 2, (d.pontos[0][1] + d.pontos[1][1]) / 2
                 numero = texto_simples(d.texto, (cx, cy), d.altura_texto, ancora="centro")

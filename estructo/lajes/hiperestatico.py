@@ -51,6 +51,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field, replace
 
+from estructo.lajes import esforcos_rpu as er
+
 CASO = "Hiperestático de protensão"
 TIPO = "protensão"
 FAVORAVEL = " (hiperestático favorável)"
@@ -70,11 +72,28 @@ Ponto = tuple[float, float]
 
 
 # --- 1. o momento isostático ao longo da RPU ----------------------------------------------------------------
-def momento_isostatico(ev) -> tuple[list[float], list[float]]:
+def momento_isostatico(ev, rpu=None) -> tuple[list[float], list[float]]:
     """(s em m, m1 em kN·m/m) nas estações da elevação: m1 = p·e com p = n·P∞/b (kN/m) e e do CG local (positiva
-    acima). Variação de altura: e medida do CG de cada trecho, então o salto P·ΔCG já está em m1."""
+    acima). Variação de altura: e medida do CG de cada trecho, então o salto P·ΔCG já está em m1.
+    VI.10b3e (D-1664): RPU importada do TQS sem mudança (`protensao_lajes.forca_do_tqs`): P∞(x) ponto a ponto, a força
+    que o EAGLPRO gravou no RPU-DAT, como o «ENGAST» do TQS (OBRA-3: My = P∞(x)·e(x) nas barras da V901)."""
     p = ev.p_por_metro
-    return [float(s) for s in ev.estacoes], [p * ev.excentricidade(s) for s in ev.estacoes]
+    estacoes = [float(s) for s in ev.estacoes]
+    from estructo.modelo import protensao_lajes as pl
+    tqs = pl.forca_do_tqs(rpu) if rpu is not None else None
+    if tqs is not None and len(tqs.get("x") or ()) >= 2 and len(tqs.get("pinf") or ()) == len(tqs["x"]):
+        n_b = ev.n_adotado / ev.largura
+        return estacoes, [n_b * _interpolar_dentro(tqs["x"], tqs["pinf"], s) * ev.excentricidade(s) for s in estacoes]
+    return estacoes, [p * ev.excentricidade(s) for s in estacoes]
+
+
+def _interpolar_dentro(xs, ys, x: float) -> float:
+    """Interpolação linear com as pontas repetidas fora do intervalo."""
+    if x <= xs[0]:
+        return float(ys[0])
+    if x >= xs[-1]:
+        return float(ys[-1])
+    return _interpolar(list(xs), list(ys), x)
 
 
 @dataclass
@@ -92,6 +111,7 @@ class ResultadoHiperestatico:
     avisos: list[str] = field(default_factory=list)
 
 
+@er.campos_guardados()          # RR.19: as RPUs da mesma grelha reaproveitam os campos de momento
 def calcular(grelha, edificio, pavimento, central: dict, data: str = "") -> ResultadoHiperestatico:
     """«Calcular hiperestático»: os dados de cada RPU do pavimento (`RPU.hiperestatico`), em P∞ e no ato (LP.4b).
     RPU não detalhada entra com o perfil e o número de cabos do pré-dimensionamento e aviso (o LAJ_HIP_NAODET do
@@ -107,9 +127,10 @@ def calcular(grelha, edificio, pavimento, central: dict, data: str = "") -> Resu
         except Exception as erro:          # noqa: BLE001 (RPU sem laje no corte etc.: aviso, as outras seguem)
             res.avisos.append(f"{rpu.nome}: hiperestático não calculado ({erro})")
             continue
-        s, m1 = momento_isostatico(ev)
-        # D-1231 (decisão do Eng. Rodrigo, 06/12/2026): P·e inteiro por padrão; o fator igualaria o ≈ 0,636 do TQS
+        s, m1 = momento_isostatico(ev, rpu)
+        # D-1231: P·e inteiro (o ≈ 0,636 do TQS era a parte das lajes com a viga de borda na faixa: `_repartir_pela_inercia`)
         fator = float(central.get("fator_hiperestatico", 1.0))
+        por_inercia = float(central.get("hiper_por_inercia", 1.0)) >= 0.5      # D-1231: como o TQS
         m1 = [v * fator for v in m1]
         p_ato = el.forca_no_ato(ev, rpu, _c)                  # kN/m em t = 0 (LP.4b)
         detalhada = dt.detalhada(rpu)
@@ -119,7 +140,7 @@ def calcular(grelha, edificio, pavimento, central: dict, data: str = "") -> Resu
         k_ato = p_ato / ev.p_por_metro if ev.p_por_metro > 1e-12 else 0.0
         dados = {"s": [round(x, 4) for x in s], "m1": [round(x, 4) for x in m1],
                  "p": round(ev.p_por_metro, 4), "n": int(ev.n_adotado), "data": data,
-                 "p_ato": round(p_ato, 4), "m1_ato": [round(x * k_ato, 4) for x in m1]}
+                 "p_ato": round(p_ato, 4), "m1_ato": [round(x * k_ato, 4) for x in m1], "por_inercia": por_inercia}
         res.alteracoes.append((rpu.id, {"hiperestatico": dados, "hiperestatico_calculado": True}))
         res.rpus.append(RpuHiperestatico(rpu.nome, ev.p_por_metro, max((abs(v) for v in m1), default=0.0), detalhada))
     return res
@@ -201,72 +222,262 @@ def momento_da_barra(rpu, a: Ponto, c: Ponto, largura: float, chave: str = "m1")
     return media * dentro * cos
 
 
-def momentos_nas_pontas(rpu, a: Ponto, c: Ponto, largura: float, chave: str = "m1") -> tuple[float, float]:
-    """LP.4c: (M1 na ponta `a`, M1 na ponta `c`), kN·m, da barra de laje com a faixa tributária `largura` (m): m1 nos
-    dois nós (P·e LINEAR ao longo da barra, como o «ENGAST» do TQS: My nas pontas e o cortante −(My_i + My_j)/L, leitura
-    do FOR0003M.GRE do EST-LAJE-PROT na LP.4b) × a largura dentro da RPU × |cos θ|, as duas pelo meio da barra; (0, 0)
-    fora de ±45° ou fora da faixa. Nó fora das pontas da RPU: m1 = 0 (o cabo acaba antes)."""
+def _m1_nas_pontas(rpu, a: Ponto, c: Ponto, chave: str, eixo: list[Ponto] | None = None):
+    """(m1 em `a`, m1 em `c`, distância lateral do meio da barra ao eixo da faixa, |cos θ|) da RPU na barra de `a` a
+    `c`, ou None (sem dados, fora das pontas da RPU ou fora de ±45° da direção do cabo). `eixo`: o `eixo_da_rpu(rpu)`,
+    quando quem chama já o tem (RR.23)."""
     dados = getattr(rpu, "hiperestatico", None) or {}
     xs, ys = list(dados.get("s") or ()), list(dados.get(chave) or ())
     L = math.dist(a, c)
     if len(xs) < 2 or L < 1e-9:
-        return 0.0, 0.0
-    eixo = eixo_da_rpu(rpu)
+        return None
+    if eixo is None:
+        eixo = eixo_da_rpu(rpu)
     meio = ((a[0] + c[0]) / 2.0, (a[1] + c[1]) / 2.0)
     pr = _projetar(eixo, meio)
     if pr is None:
-        return 0.0, 0.0
+        return None
     _s, d, t = pr
     tb = ((c[0] - a[0]) / L, (c[1] - a[1]) / L)
     cos = abs(tb[0] * t[0] + tb[1] * t[1])
     if cos < COS_MINIMO:
-        return 0.0, 0.0
-    meia = float(rpu.largura) / 2.0
-    dentro = max(0.0, min(d + largura / 2.0, meia) - max(d - largura / 2.0, -meia))
-    if dentro <= 1e-9:
-        return 0.0, 0.0
+        return None
 
     def no(q: Ponto) -> float:
         p = _projetar(eixo, q)
         return _interpolar(xs, ys, p[0]) if p is not None else 0.0
-    return no(a) * dentro * cos, no(c) * dentro * cos
+    return no(a), no(c), d, cos
+
+
+def momentos_nas_pontas(rpu, a: Ponto, c: Ponto, largura: float, chave: str = "m1", r=False) -> tuple[float, float]:
+    """LP.4c: (M1 na ponta `a`, M1 na ponta `c`), kN·m, da barra de laje com a faixa tributária `largura` (m): m1 nos
+    dois nós (P·e LINEAR ao longo da barra, como o «ENGAST» do TQS: My nas pontas e o cortante −(My_i + My_j)/L, leitura
+    do FOR0003M.GRE do EST-LAJE-PROT na LP.4b) × a largura dentro da RPU × |cos θ|, as duas pelo meio da barra; (0, 0)
+    fora de ±45° ou fora da faixa. Nó fora das pontas da RPU: m1 = 0 (o cabo acaba antes). `r`: o
+    `_m1_nas_pontas(rpu, a, c, chave)`, quando quem chama já o tem (RR.23)."""
+    if r is False:
+        r = _m1_nas_pontas(rpu, a, c, chave)
+    if r is None:
+        return 0.0, 0.0
+    m_a, m_c, d, cos = r
+    meia = float(rpu.largura) / 2.0
+    dentro = max(0.0, min(d + largura / 2.0, meia) - max(d - largura / 2.0, -meia))
+    if dentro <= 1e-9:
+        return 0.0, 0.0
+    return m_a * dentro * cos, m_c * dentro * cos
+
+
+def momentos_na_viga(rpu, a: Ponto, c: Ponto, chave: str = "m1",
+                     eixo: list[Ponto] | None = None) -> tuple[float, float]:
+    """VI.10b3d (D-1663): (M1 na ponta `a`, M1 na ponta `c`), kN·m, da barra de VIGA de `a` a `c` com o eixo dentro da
+    faixa da RPU (a RPU lançada sobre a viga, a «viga protendida» de laje do TQS): a viga leva a faixa inteira, m1 ×
+    largura da RPU × |cos θ|, nos dois nós. Leitura do FOR0004M.GRE e do FOR0001.POR da OBRA-3 (02-SUPERIOR, RPU 1 de
+    1,00 m sobre a V901 e RPU 2 de 0,30 m sobre a V902; 03-COBERTURA, RPU de 0,19 m sobre a V901): o «ENGAST» do caso
+    5 está só nas barras da viga, com o P·e da RPU inteira (|My| máx 28,2 tf·m na V901), o mesmo na grelha e no
+    pórtico; (0, 0) com o meio da barra fora da faixa, fora das pontas ou fora de ±45°.
+    Barra longa (no pórtico a viga tem uma barra por vão): o par (M1 em `a`, M1 em `c`) é o ajuste linear de mínimos
+    quadrados de m1(x) ao longo da barra, que dá exatamente as forças de engastamento da curvatura livre κ0 = M1/EI
+    qualquer: na barra biengastada sem carga o momento é linear, a + b·x, e as condições θ(L) = 0 e w(L) = 0 dão
+    ∫(a + b·x − M1)dx = 0 e ∫x·(a + b·x − M1)dx = 0 (Timoshenko e Gere, *Mechanics of Materials*, método da área de
+    momentos). Com ξ = x/L, A = ∫M1·(1 − ξ)dξ e B = ∫M1·ξ dξ: M1a = 4A − 2B e M1c = 4B − 2A. Em barra curta (a grelha,
+    ~0,5 m) é praticamente o valor dos nós, como o TQS. `eixo`: o `eixo_da_rpu(rpu)`, quando quem chama já o tem."""
+    if eixo is None:
+        eixo = eixo_da_rpu(rpu)
+    r = _m1_nas_pontas(rpu, a, c, chave, eixo)
+    if r is None:
+        return 0.0, 0.0
+    _m_a, _m_c, d, cos = r
+    b = float(rpu.largura)
+    if abs(d) > b / 2.0 + 1e-6:
+        return 0.0, 0.0
+    dados = getattr(rpu, "hiperestatico", None) or {}
+    xs, ys = list(dados.get("s") or ()), list(dados.get(chave) or ())
+    L = math.dist(a, c)
+    n = max(8, 2 * math.ceil(L / 0.05 / 2))            # Simpson composto, passo ≤ 5 cm (n par)
+    A = B = 0.0
+    for k in range(n + 1):
+        xi = k / n
+        q = (a[0] + (c[0] - a[0]) * xi, a[1] + (c[1] - a[1]) * xi)
+        p = _projetar(eixo, q)
+        m = _interpolar(xs, ys, p[0]) if p is not None else 0.0
+        w = (1 if k in (0, n) else (4 if k % 2 else 2)) / (3.0 * n)
+        A += w * m * (1.0 - xi)
+        B += w * m * xi
+    return (4.0 * A - 2.0 * B) * b * cos, (4.0 * B - 2.0 * A) * b * cos
+
+
+def _rpus_com_dados(pavimento, chave: str) -> list:
+    return [r for r in getattr(pavimento, "rpus", []) or [] if r.hiperestatico_calculado
+            and (getattr(r, "hiperestatico", None) or {}).get("s") and (getattr(r, "hiperestatico", None) or {}).get(chave)]
+
+
+def _pontas(b, nos, offsets):
+    ni, nj = nos[b.no_i], nos[b.no_j]
+    oi = offsets.get(b.offset_i, (0.0, 0.0, 0.0)) if b.offset_i else (0.0, 0.0, 0.0)
+    oj = offsets.get(b.offset_j, (0.0, 0.0, 0.0)) if b.offset_j else (0.0, 0.0, 0.0)
+    return (ni.x + oi[0], ni.y + oi[1], ni.z + oi[2]), (nj.x + oj[0], nj.y + oj[1], nj.z + oj[2])
+
+
+def _barra_de_viga(b, vigas: set, pa, pc) -> bool:
+    """Barra (grelha ou pórtico) da viga do pavimento, horizontal (o lance de pilar e a ligação vertical não)."""
+    return (b.tipo in ("grelha_viga", "portico") and bool(b.origem) and str(b.origem[0].elemento_id) in vigas
+            and abs(pc[2] - pa[2]) <= 1e-6 and math.dist(pa[:2], pc[:2]) > 1e-9)
+
+
+def _por_inercia(rpu) -> bool:
+    """D-1231: a RPU reparte o P·e pela inércia das barras da faixa (como o TQS)? Guardado no «Calcular hiperestático»
+    pelo critério «lajes_prot_hiper_por_inercia»; cálculo sem a marca (antes da D-1231) segue o padrão, como o TQS."""
+    return bool((getattr(rpu, "hiperestatico", None) or {}).get("por_inercia", True))
+
+
+def inercia_da_barra(secao) -> float:
+    """D-1231: a inércia que o TQS usa para repartir o hiperestático entre as barras da faixa: b·h³/12 do retângulo
+    da barra (na viga, bw·h³/12, sem a mesa colaborante: EST-LAJE-PROT, viga 30×70 com 8,575·10⁻³ m⁴ contra as
+    linhas de laje 0,35×0,20 com 2,333·10⁻⁴ m⁴); nas outras seções, a inércia à flexão da barra."""
+    if secao is None:
+        return 0.0
+    d = dict(secao.dimensoes or ())
+    b, h = d.get("b", d.get("bw")), d.get("h")
+    if secao.forma in ("Retangular", "T", "T_justaposta") and b and h:
+        return float(b) * float(h) ** 3 / 12.0
+    return float(secao.iy)
+
+
+def _retangulo_da_faixa(eixo: list[Ponto], largura: float) -> tuple[float, float, float, float]:
+    """RR.23: (x mín., x máx., y mín., y máx.) do retângulo que envolve o eixo da faixa com folga de meia largura mais
+    5 cm: um ponto fora dele dista do eixo mais que meia faixa (todo ponto do eixo está dentro do retângulo sem folga)."""
+    folga = largura / 2.0 + 0.05
+    return (min(p[0] for p in eixo) - folga, max(p[0] for p in eixo) + folga,
+            min(p[1] for p in eixo) - folga, max(p[1] for p in eixo) + folga)
+
+
+def _repartir_pela_inercia(snap, rpus, chave, lajes, vigas, nos, offsets, acumulado) -> None:
+    """D-1231 (rodada no TQS em 13/12/2026, EST-LAJE-PROT, «Detalhar todas» + «Calcular hiperestático»): o EAGLPRO
+    reparte o P·e da RPU inteira (m1 × largura da RPU) entre as LINHAS de barras paralelas ao cabo dentro da faixa
+    (lajes e vigas), na proporção da inércia de cada linha (`inercia_da_barra`); as frações são constantes ao longo
+    da RPU (a viga conta mesmo onde a linha dela não tem barra). Leitura do GREELSM.GRE: RPU 5 (23,85 m, 67 linhas
+    de laje e a viga de borda 30×70) com 0,6456 do P·e nas lajes (67·I_l/(67·I_l + I_v) = 0,6458); RPU 4 (7,65 m, 22
+    linhas, sem viga) com 1/22 em cada linha. Linha = barras com o mesmo afastamento do eixo da faixa (1 cm); a
+    inércia da linha é a maior das barras dela, a de laje × a fração da faixa tributária dentro da RPU."""
+    secoes = {s.id: s for s in snap.secoes}
+    for r in rpus:
+        B = float(r.largura)
+        itens, linhas = [], {}
+        # RR.23 (15/12/2026): o eixo da faixa uma vez por RPU e, antes das contas, a barra com o meio fora do retângulo
+        # que envolve o eixo com folga maior que meia faixa fica de fora: a distância dela ao eixo passa da meia faixa,
+        # e as contas abaixo a descartariam do mesmo jeito (laje com |d| ≥ B/2 − 1 mm; viga com |d| > B/2, M1 = 0)
+        eixo = eixo_da_rpu(r)
+        x0, x1, y0, y1 = _retangulo_da_faixa(eixo, B)
+        for b in snap.barras:
+            if b.tipo in ("grelha_viga", "portico"):
+                pa, pc = _pontas(b, nos, offsets)
+                if not _barra_de_viga(b, vigas, pa, pc):
+                    continue
+                if not (x0 <= (pa[0] + pc[0]) / 2.0 <= x1 and y0 <= (pa[1] + pc[1]) / 2.0 <= y1):
+                    continue
+                a_, c_ = momentos_na_viga(r, pa[:2], pc[:2], chave, eixo)
+                fr = 1.0
+            elif b.tipo == "grelha_laje" and b.origem and str(b.origem[0].elemento_id) in lajes \
+                    and (b.largura_tributaria or 0) > 0:
+                pa, pc = _pontas(b, nos, offsets)
+                if not (x0 <= (pa[0] + pc[0]) / 2.0 <= x1 and y0 <= (pa[1] + pc[1]) / 2.0 <= y1):
+                    continue
+                lt = float(b.largura_tributaria)
+                pr = _m1_nas_pontas(r, pa[:2], pc[:2], chave, eixo)
+                a_, c_ = momentos_nas_pontas(r, pa[:2], pc[:2], lt, chave, pr)
+                if pr is None:
+                    continue
+                d, meia = pr[2], B / 2.0
+                if abs(d) >= meia - 1e-3:               # linha de laje com o eixo fora da faixa (ou na borda) não conta
+                    continue
+                dentro = max(0.0, min(d + lt / 2.0, meia) - max(d - lt / 2.0, -meia))
+                fr = dentro / lt
+                if dentro > 1e-9:                       # de volta ao P·e inteiro: m1 × B (a fração vem da inércia)
+                    a_, c_ = a_ / dentro * B, c_ / dentro * B
+            else:
+                continue
+            if abs(a_) < 1e-9 and abs(c_) < 1e-9:
+                continue
+            if b.tipo != "grelha_laje":                 # na laje, o `pr` de cima (as mesmas contas)
+                pr = _m1_nas_pontas(r, pa[:2], pc[:2], chave, eixo)
+            linha = round(pr[2], 2) if pr is not None else 0.0
+            inercia = inercia_da_barra(secoes.get(b.secao_id)) * fr
+            linhas[linha] = max(linhas.get(linha, 0.0), inercia)
+            itens.append((b, pa, pc, a_, c_, linha))
+        total = sum(linhas.values())
+        if total <= 1e-18:
+            continue
+        for b, pa, pc, a_, c_, linha in itens:
+            f = linhas[linha] / total
+            v = acumulado.setdefault(b.id, [0.0, 0.0, pa, pc, b])
+            v[0] += a_ * f
+            v[1] += c_ * f
 
 
 def engastamentos(snap, pavimento, ato: bool = False) -> list:
-    """Os `EngastamentoBarra` do caso nas barras de laje da grelha `snap` do pavimento, pelas RPUs com o hiperestático
-    calculado. Vetor global = M1 × y local da barra (a curvatura livre da barra é a do momento isostático: o esforço
-    My = −M interno da barra engastada vale M1, `contrato.EngastamentoBarra`). `ato`: o caso do ato (m1 em t = 0)."""
+    """Os `EngastamentoBarra` do caso nas barras da grelha (ou do pórtico, VI.10b3d) `snap` do pavimento, pelas RPUs
+    com o hiperestático calculado. Vetor global = M1 × y local da barra (a curvatura livre da barra é a do momento
+    isostático: o esforço My = −M interno da barra engastada vale M1, `contrato.EngastamentoBarra`). `ato`: o caso do
+    ato (m1 em t = 0). D-1663: a RPU que tem barra de viga dentro da faixa (RPU sobre a viga) dá o P·e inteiro às
+    barras dessa viga (`momentos_na_viga`) e nada às lajes; as outras, às barras de laje pela faixa tributária (LP.4)."""
     chave, caso, prefixo = ("m1_ato", CASO_ATO, "HIPA") if ato else ("m1", CASO, "HIP")
     from estructo.analitico import contrato as ct
     from estructo.analitico.solver import snapshot as ss
-    rpus = [r for r in getattr(pavimento, "rpus", []) or [] if r.hiperestatico_calculado
-            and (getattr(r, "hiperestatico", None) or {}).get("s") and (getattr(r, "hiperestatico", None) or {}).get(chave)]
+    rpus = _rpus_com_dados(pavimento, chave)
     if not rpus:
         return []
     lajes = {str(la.id) for la in pavimento.lajes}
+    vigas = {str(v.id) for v in getattr(pavimento, "vigas", []) or []}
     offsets = {o.id: o.vetor for o in snap.offsets}
-    saida = []
-    for b in snap.barras:
+    nos = {n.id: n for n in snap.nos}
+    acumulado: dict[str, list] = {}                     # barra → [mi, mj, pa, pc]
+    sobre_viga: set[str] = set()
+    for b in snap.barras:                                # D-1663: as vigas sob a RPU primeiro
+        if b.tipo not in ("grelha_viga", "portico"):
+            continue
+        pa, pc = _pontas(b, nos, offsets)
+        if not _barra_de_viga(b, vigas, pa, pc):
+            continue
+        for r in rpus:
+            if _por_inercia(r):
+                continue
+            a_, c_ = momentos_na_viga(r, pa[:2], pc[:2], chave)
+            if abs(a_) < 1e-9 and abs(c_) < 1e-9:
+                continue
+            sobre_viga.add(r.id)
+            v = acumulado.setdefault(b.id, [0.0, 0.0, pa, pc, b])
+            v[0] += a_
+            v[1] += c_
+    pela_inercia = [r for r in rpus if _por_inercia(r)]
+    if pela_inercia:                                    # D-1231: como o TQS, P·e repartido pela inércia
+        _repartir_pela_inercia(snap, pela_inercia, chave, lajes, vigas, nos, offsets, acumulado)
+    das_lajes = [r for r in rpus if r.id not in sobre_viga and not _por_inercia(r)]
+    for b in snap.barras if das_lajes else ():
         if b.tipo != "grelha_laje" or not b.origem or str(b.origem[0].elemento_id) not in lajes \
                 or not (b.largura_tributaria or 0) > 0:
             continue
-        ni, nj = snap.no(b.no_i), snap.no(b.no_j)
-        oi = offsets.get(b.offset_i, (0.0, 0.0, 0.0)) if b.offset_i else (0.0, 0.0, 0.0)
-        oj = offsets.get(b.offset_j, (0.0, 0.0, 0.0)) if b.offset_j else (0.0, 0.0, 0.0)
-        pa = (ni.x + oi[0], ni.y + oi[1], ni.z + oi[2])
-        pc = (nj.x + oj[0], nj.y + oj[1], nj.z + oj[2])
-        mi = mj = 0.0
-        for r in rpus:                                  # LP.4c: P·e linear na barra (os M1 dos dois nós)
+        pa, pc = _pontas(b, nos, offsets)
+        for r in das_lajes:                             # LP.4c: P·e linear na barra (os M1 dos dois nós)
             a_, c_ = momentos_nas_pontas(r, pa[:2], pc[:2], float(b.largura_tributaria), chave)
-            mi += a_
-            mj += c_
+            if abs(a_) < 1e-9 and abs(c_) < 1e-9:
+                continue
+            v = acumulado.setdefault(b.id, [0.0, 0.0, pa, pc, b])
+            v[0] += a_
+            v[1] += c_
+    saida = []
+    for b in snap.barras:                               # na ordem das barras (determinístico)
+        v = acumulado.get(b.id)
+        if v is None:
+            continue
+        mi, mj, pa, pc, _b = v
         if abs(mi) < 1e-9 and abs(mj) < 1e-9:
             continue
         _x, y, _z = ss._eixos_locais(b, pa, pc)
-        saida.append(ct.EngastamentoBarra(f"{prefixo}:{b.id}", caso, b.id, tuple(float(mi * v) for v in y),
-                                          (ct.OrigemAnalitica(b.origem[0].elemento_id, 0, "carga", None,
-                                                              b.origem[0].ocorrencia, 1, "hiperestatico_protensao"),),
-                                          tuple(float(mj * v) for v in y)))
+        o = b.origem[0]
+        saida.append(ct.EngastamentoBarra(f"{prefixo}:{b.id}", caso, b.id, tuple(float(mi * c) for c in y),
+                                          (ct.OrigemAnalitica(o.elemento_id, 0, "carga", None, o.ocorrencia, 1,
+                                                              "hiperestatico_protensao"),),
+                                          tuple(float(mj * c) for c in y)))
     return saida
 
 
@@ -322,16 +533,19 @@ def cargas_de_alivio(snap, engastes) -> list:
     return saida
 
 
-def com_hiperestatico(snap, pavimento):
+def com_hiperestatico(snap, pavimento, so_hiper: bool = False):
     """A grelha com os casos «Hiperestático de protensão» (P∞), «… no ato» (t = 0) e «Forças de alívio de protensão»
     (no conjunto de rigidez dos outros casos) quando alguma RPU tem o hiperestático calculado; senão a mesma grelha.
-    RPU calculada antes da LP.4b (sem o «m1_ato») fica sem o caso do ato até recalcular."""
+    RPU calculada antes da LP.4b (sem o «m1_ato») fica sem o caso do ato até recalcular. `so_hiper` (VI.10b3d): só o
+    caso em P∞, o que a grelha da transferência leva ao pórtico (o TQS transfere o caso 5; ato e alívio ficam nela)."""
     from estructo.analitico import contrato as ct
     eng = engastamentos(snap, pavimento)
     if not eng or not snap.casos or any(c.id == CASO for c in snap.casos):
         return snap
     conj = snap.casos[0].conjunto_id
     casos = [ct.CasoAnalise(CASO, conj, "hiperestático de protensão das lajes (LP.4)", TIPO)]
+    if so_hiper:
+        return ct.com_hash(replace(snap, casos=(*snap.casos, *casos), engastamentos=(*snap.engastamentos, *eng)))
     ato = engastamentos(snap, pavimento, ato=True)
     if ato:
         casos.append(ct.CasoAnalise(CASO_ATO, conj, "hiperestático de protensão das lajes no ato, t = 0 (LP.4b)", TIPO))
@@ -343,10 +557,161 @@ def com_hiperestatico(snap, pavimento):
 
 
 def avisos(pavimento) -> list[str]:
-    """RPU sem o hiperestático (nunca calculado ou desatualizado depois de mudar): a grelha segue sem ele."""
-    return [f"{r.nome}: hiperestático de protensão não calculado ou desatualizado (editor de lajes protendidas › "
-            "Calcular hiperestático); a grelha segue sem ele" for r in getattr(pavimento, "rpus", []) or []
-            if len(r.pontos) >= 2 and not r.hiperestatico_calculado]
+    """RPU sem o hiperestático (nunca calculado ou desatualizado depois de mudar): a grelha segue sem ele. VI.10b3d: a
+    calculada pelo processamento (`pavimento_efetivo`) é avisada como tal."""
+    saida = []
+    for r in getattr(pavimento, "rpus", []) or []:
+        if len(r.pontos) < 2:
+            continue
+        if not r.hiperestatico_calculado:
+            saida.append(f"{r.nome}: hiperestático de protensão não calculado ou desatualizado (editor de lajes "
+                         "protendidas › Calcular hiperestático); a grelha segue sem ele")
+        elif (getattr(r, "hiperestatico", None) or {}).get("automatico"):
+            saida.append(f"{r.nome}: hiperestático de protensão calculado pelo processamento, com o perfil e o número "
+                         "de cabos da RPU (D-1663; «Calcular hiperestático» no editor grava o cálculo)")
+    return saida
+
+
+# --- 2b. VI.10b3d: o hiperestático no processamento e no pórtico ----------------------------------------------------
+# O TQS (OBRA-3, E26026, FOR0001.POR do ESPACIAL) põe o caso 5 «Hiperestático de protensão» no pórtico: o «ENGAST»
+# (P·e) nas barras das vigas sob a RPU, igual ao da grelha do pavimento, e a ação das lajes pela grelha como as outras
+# cargas («FORCAS» e «CARREG»); as combinações do pórtico somam 0,86 e 0,64 × HIPER (γp 1,2 e 0,9 sobre o γf 1,4 do
+# TQS). O processamento global recalcula o hiperestático sozinho (levantamento do EAGLPRO, 05/12/2026); aqui o cálculo
+# do processamento vai só ao pórtico (a grelha das lajes e o editor seguem com o «Calcular hiperestático», LP.4).
+CRITERIO_PORTICO = "lajes_prot_hiperestatico_portico"
+# D-2103 (12/12/2026, OBRA-9 R02, decisão do Eng. Rodrigo «Sim, como o TQS»): a grelha das lajes também. No .GRE do
+# TQS (FOR0004M, Superior) o caso 6 «Hiperestático de protensão» tem o ENGAST das 7 RPUs sobre as vigas protendidas sem
+# o «Calcular hiperestático» do editor, e a envoltória das lajes (ENVOLT) o soma: na L207, entre as vigas x = 12,229 e
+# 15,629 (RPU 4 e 5, patamar 129,7 kN·m), a torção das vigas dá −1,72 kN·m nas vigotas.
+CRITERIO_GRELHA = "lajes_prot_hiperestatico_grelha"
+
+
+def no_portico(projeto, edificio) -> bool:
+    """Critério «hiperestático de protensão calculado no processamento e levado ao pórtico» (padrão Sim, D-1663)."""
+    from estructo import criterios as cr
+    v = cr.valor_efetivo(CRITERIO_PORTICO, getattr(projeto, "criterios", ()) or (), getattr(edificio, "norma", ""),
+                         edificio=getattr(edificio, "id", None)).valor
+    return str(v) == "Sim"
+
+
+def central(projeto, edificio, pavimento) -> dict:
+    """Os critérios «lajes_prot_*» efetivos do pavimento (sem o prefixo), como os da janela do editor."""
+    from estructo import criterios as cr
+    crit = getattr(projeto, "criterios", ()) or ()
+    return {k[len("lajes_prot_"):]: cr.valor_efetivo(k, crit, getattr(edificio, "norma", ""),
+                                                     edificio=getattr(edificio, "id", None),
+                                                     pavimento=getattr(pavimento, "id", None)).valor
+            for k in cr.POR_CHAVE if k.startswith("lajes_prot_")}
+
+
+def _sem_calculo(pavimento) -> list:
+    return [r for r in getattr(pavimento, "rpus", []) or [] if len(r.pontos) >= 2 and not (
+        r.hiperestatico_calculado and (getattr(r, "hiperestatico", None) or {}).get("s"))]
+
+
+def na_grelha(projeto, edificio, pavimento) -> bool:
+    """D-2103: critério «hiperestático calculado no processamento também na grelha das lajes» (padrão Sim)."""
+    from estructo import criterios as cr
+    v = cr.valor_efetivo(CRITERIO_GRELHA, getattr(projeto, "criterios", ()) or (), getattr(edificio, "norma", ""),
+                         edificio=getattr(edificio, "id", None), pavimento=getattr(pavimento, "id", None)).valor
+    return str(v) == "Sim"
+
+
+def pavimento_efetivo(projeto, edificio, pavimento, base=None, ligado=None):
+    """O pavimento com o hiperestático das RPUs que não o têm calculado (cópias; o modelo não muda), como o
+    processamento global do TQS faz: a grelha sem o caso (`base()`, um `ProcessamentoGrelha`, ou
+    `vigas.processamento.resolver_grelha(..., hiperestatico=False)`) dá a elevação de cada RPU e o m1 = P∞·e
+    (`calcular`). Com o critério desligado, ou nada a calcular, o próprio pavimento. Guardado no contexto do
+    processamento global (`grelha._MESAS`). `ligado` (D-2103): o critério de quem pede (padrão, o do pórtico)."""
+    faltam = _sem_calculo(pavimento)
+    if not faltam or not (no_portico(projeto, edificio) if ligado is None else ligado):
+        return pavimento
+    from estructo.analitico import grelha as gr
+    guardados = getattr(gr._MESAS, "guardados", None)
+    chave = ("hiperestatico", id(edificio), gr._chave_criterios(projeto), pavimento.id)
+    if guardados is not None and chave in guardados and guardados[chave][0] is edificio:
+        return guardados[chave][1]
+    if base is None:
+        from estructo.vigas import processamento as vp
+        g = vp.resolver_grelha(projeto, edificio, pavimento.id, hiperestatico=False)
+    else:
+        g = base()
+    # (a grelha das lajes, `resolver_grelha`, também o usa com `lajes_prot_hiperestatico_grelha`, D-2103)
+    so = replace(pavimento, rpus=list(faltam))
+    res = calcular(g, edificio, so, central(projeto, edificio, pavimento))
+    novos = {rid: {**campos, "hiperestatico": {**campos["hiperestatico"], "automatico": True}}
+             for rid, campos in res.alteracoes}
+    efetivo = _com_novos(pavimento, novos)
+    if guardados is not None:
+        guardados[chave] = (edificio, efetivo)
+    return efetivo
+
+
+def _com_novos(pavimento, novos: dict):
+    return replace(pavimento, rpus=[replace(r, **novos[r.id]) if r.id in novos else r for r in pavimento.rpus])
+
+
+# RR.26 (15/12/2026): no global com processos, o hiperestático do pórtico (`portico_com_hiperestatico`, OBRA-7 ~32 s
+# no processo do pórtico, que é o caminho crítico) sai dos processos de trabalho, parados enquanto o pórtico se monta:
+# cada processo faz o `pavimento_efetivo` de uma planta (a mesma chamada, com as mesmas grelhas da transferência) e
+# devolve as alterações das RPUs (`novos_do_processamento`); o processo do pórtico as põe no contexto
+# (`guardar_novos`) e o `pavimento_efetivo` dele as acha guardadas. Mesmo resultado.
+def novos_do_processamento(projeto, edificio, pavimento) -> dict | None:
+    """As alterações das RPUs ({rpu: campos}) que o `pavimento_efetivo` do pórtico (critério do pórtico) faz no
+    pavimento, ou None quando ele devolve o próprio pavimento (nada a calcular ou critério desligado)."""
+    ef = pavimento_efetivo(projeto, edificio, pavimento)
+    if ef is pavimento:
+        return None
+    antes = {r.id: r for r in pavimento.rpus}
+    # os campos que `calcular` altera (`ResultadoHiperestatico.alteracoes`), só das RPUs que mudaram
+    return {r.id: {"hiperestatico": r.hiperestatico, "hiperestatico_calculado": r.hiperestatico_calculado}
+            for r in ef.rpus if r is not antes.get(r.id)}
+
+
+def guardar_novos(projeto, edificio, pavimento, novos: dict) -> None:
+    """Põe no contexto do global (`grelha._MESAS`) o `pavimento_efetivo` do pórtico com as alterações `novos` vindas
+    de outro processo (`novos_do_processamento`): a mesma chave e o mesmo pavimento que ele guardaria."""
+    from estructo.analitico import grelha as gr
+    guardados = getattr(gr._MESAS, "guardados", None)
+    if guardados is None or not novos:
+        return
+    chave = ("hiperestatico", id(edificio), gr._chave_criterios(projeto), pavimento.id)
+    guardados[chave] = (edificio, _com_novos(pavimento, novos))
+
+
+def portico_com_hiperestatico(projeto, edificio, snap):
+    """O pórtico com o caso «Hiperestático de protensão»: o «ENGAST» (P·e) nas barras das vigas sob as RPUs de cada
+    pavimento (`engastamentos`, D-1663) e o caso, para a transferência das grelhas trazer a ação das lajes
+    (`grelha_da_transferencia`). Só com o critério ligado e alguma RPU com o hiperestático (calculado ou do
+    processamento); senão o mesmo pórtico."""
+    from estructo.analitico import contrato as ct
+    if not snap.casos or any(c.id == CASO for c in snap.casos) or not no_portico(projeto, edificio):
+        return snap
+    eng, tem = [], False
+    for pav in edificio.pavimentos:
+        if not getattr(pav, "rpus", None):
+            continue
+        ef = pavimento_efetivo(projeto, edificio, pav)
+        if _rpus_com_dados(ef, "m1"):
+            tem = True
+            eng += engastamentos(snap, ef)
+    if not tem:
+        return snap
+    conj = snap.casos[0].conjunto_id
+    caso = ct.CasoAnalise(CASO, conj, "hiperestático de protensão das lajes (VI.10b3d)", TIPO)
+    return ct.com_hash(replace(snap, casos=(*snap.casos, caso), engastamentos=(*snap.engastamentos, *eng)))
+
+
+def grelha_da_transferencia(projeto, edificio, g, pavimento):
+    """A grelha `g` da transferência ao pórtico com o caso «Hiperestático de protensão» (VI.10b3d; antes, D-1159, ela
+    ficava sem ele, como o TQS V26 sem o «Calcular hiperestático»), com os resultados dos outros casos herdados."""
+    if not getattr(pavimento, "rpus", None) or not no_portico(projeto, edificio):
+        return g
+    g2 = com_hiperestatico(g, pavimento_efetivo(projeto, edificio, pavimento), so_hiper=True)
+    if g2 is not g:
+        from estructo.analitico import grelha as gr
+        gr.herdar_resolvidos(g, g2)
+    return g2
 
 
 # --- 3. combinações ---------------------------------------------------------------------------------------------
@@ -367,6 +732,25 @@ def combinacoes_com_hiperestatico(combs, gama_desfavoravel: float = 1.2, gama_fa
             saida.append(replace(c, parcelas=(*c.parcelas, (CASO, 1.0))))
     k = max((i for i, c in enumerate(saida) if c.finalidade == cb.ELU), default=len(saida) - 1) + 1
     return saida[:k] + favoraveis + saida[k:]
+
+
+def sem_hiperestatico(combs) -> list:
+    """D-2103: as combinações sem o caso «Hiperestático de protensão» (e sem as repetidas com γp favorável), as de
+    antes de `combinacoes_com_hiperestatico`: as da viga protendida sob a RPU, que o VigaCalc já protende com o
+    hiperestático do próprio cabo."""
+    return [replace(c, parcelas=tuple((k, f) for k, f in c.parcelas if k != CASO)) for c in combs
+            if not c.nome.endswith(FAVORAVEL)]
+
+
+def vigas_sob_rpu(snap) -> set[str]:
+    """Os ids das vigas com o P·e de alguma RPU nas barras (`engastamentos` do caso em P∞ na grelha `snap`)."""
+    barras = {b.id: b for b in snap.barras}
+    saida = set()
+    for e in snap.engastamentos:
+        b = barras.get(e.barra_id)
+        if e.caso == CASO and b is not None and b.tipo == "grelha_viga" and b.origem:
+            saida.add(str(b.origem[0].elemento_id))
+    return saida
 
 
 def combinacoes_especiais(casos, gama_ato_desfavoravel: float = 1.0, gama_ato_favoravel: float = 0.9) -> list:

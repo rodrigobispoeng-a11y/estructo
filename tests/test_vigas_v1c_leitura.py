@@ -29,6 +29,9 @@ from test_ponto_estacao import L as L_DEF, snapshot_com_offsets
 from test_portico_espacial import _portico_simples
 from test_solver_snapshot import _grelha_v1
 
+# D-2238: oráculos com a carga da viga inteira no trecho deformável (padrão anterior)
+pytestmark = pytest.mark.usefixtures("carga_viga_no_rigido_antes_d2238")
+
 Q = 10.0
 ELU1 = cm.CombinacaoAnalise("ELU1", cb.ELU, (("Permanente", 1.4),))
 EIXO_V1 = ((0.0, 0.0), (4.0, 0.0))

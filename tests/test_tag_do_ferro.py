@@ -86,7 +86,8 @@ def test_tag_na_tela_com_duas_linhas_centradas(qtbot):
     cd.aplicar(doc, cd.editar_anotacao(doc, o.id, texto="18 N2 ø 5\nC/12 C=500"))
     v = VistaDocumento(doc)
     qtbot.addWidget(v)
-    textos = [i for i in v.cena.items() if hasattr(i, "centrar_linhas")]
+    # IU.F134: todo TextoCad tem `centrar_linhas` (propriedade, False por padrão): o da tag tem as duas linhas
+    textos = [i for i in v.cena.items() if hasattr(i, "centrar_linhas") and "\n" in i.text()]
     assert textos and all(t.centrar_linhas for t in textos)
 
 
@@ -111,3 +112,22 @@ def test_tag_vai_para_o_dxf_com_seta_patamar_e_linhas_centradas():
     assert any(s == pytest.approx((3.10, 1.0)) and f == pytest.approx((3.0, 1.0)) for s, f in linhas)  # patamar
     setas = [e for e in msp.query("LWPOLYLINE") if e.closed]
     assert any(tuple(p[:2]) == pytest.approx((2.0, 0.0)) for s in setas for p in s.get_points())        # seta no ferro
+
+
+def test_apagar_so_a_tag_deixa_o_ferro():
+    """Pedido do Eng. Rodrigo (17/12/2026 8h39 Cuiabá): «apagar uma tag inteligente também está apagando o ferro; ao
+    selecionar a tag e apagar, somente a tag deve ser apagada». Oráculo: o documento volta a ter só o ferro F; a tag
+    continua no conjunto (apagar o ferro ainda a leva, teste acima)."""
+    for estilo in ("ferro", "tag"):                 # «Tag do ferro» e «Tag inteligente»
+        doc = _doc()
+        tag = _criar_tag(doc)
+        tag.anotacao.estilo = estilo
+        cd.aplicar(doc, cd.apagar_e_renumerar(doc, [tag.id]))
+        assert [o.id for o in doc.objetos] == ["F"]     # (a numeração fechada faz do N2 único o N1, como sempre)
+
+
+def test_apagar_a_tag_e_o_ferro_juntos_leva_tudo():
+    doc = _doc()
+    tag = _criar_tag(doc)
+    cd.aplicar(doc, cd.apagar_conjunto(doc, [tag.id, "F"]))
+    assert doc.objetos == []

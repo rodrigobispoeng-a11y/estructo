@@ -177,9 +177,50 @@ def _carbono_html(c, projeto, e) -> str:
                         "pelos da base brasileira (Sidac) ou da DAP do fornecedor."))
 
 
-def _por_elemento_html(e) -> str:
+def pagina_materiais_do_pavimento(ctx, pavimento_id: str) -> str:
+    """PV.1 (pedido do Eng. Rodrigo, 15/12/2026): os quantitativos do pavimento escolhido na árvore, tirados do mesmo
+    consumo do resumo de materiais (`consumo_do_edificio`, nenhuma conta nova): os totais e as taxas, a tabela do piso
+    (grupo × bitola, aço, concreto, fôrmas e fck, como o RESDES) e as peças dele."""
+    from estructo import relatorios_resultados as rr
+    from estructo.consumo import Consumo, consumo_do_edificio
+    e = ctx.edificio
+    pavs = sorted(e.pavimentos, key=lambda p: -p.cota)          # a ordem de `consumo_do_edificio`
+    k = next((i for i, p in enumerate(pavs) if p.id == pavimento_id), None)
+    if k is None:
+        return rr._pagina("<h1>Quantitativos</h1><p class='sub'>Pavimento não encontrado no edifício.</p>")
+    try:
+        p = consumo_do_edificio(e).pavimentos[k]
+    except Exception as erro:                       # noqa: BLE001 (a página não cai pelo consumo)
+        return rr._pagina(f"<h1>Quantitativos — {escape(pavs[k].nome)}</h1><p style='color:{rr.COR['aviso']}'>"
+                          f"Consumo indisponível: {escape(str(erro))}</p>")
+    n = rr._n
+    vezes = f" (×{p.repeticoes}; valores de todas as repetições)" if p.repeticoes > 1 else ""
+    corpo = [f"<h1>Quantitativos — {escape(p.nome)}</h1>",
+             f"<p class='sub'>Concreto e fôrmas do modelo; aço dos detalhes já gerados{vezes}.</p>",
+             rr.barra_de_acoes(("pdf", "", "Exportar PDF"))]
+
+    def taxa(v, base, casas):
+        return n(v / base, casas) if v > 0 and base > 0 else "—"
+    linhas = [["Área do pavimento (m²)", n(p.area, 1)], ["Concreto (m³)", n(p.concreto_total, 2)],
+              ["Fôrmas (m²)", n(p.forma_total, 1)], ["Aço (kg)", n(p.aco_total, 0) if p.aco_total > 0 else "—"],
+              ["Espessura média (cm)", taxa(p.concreto_total * 100, p.area, 1)],
+              ["Taxa de fôrmas (m²/m²)", taxa(p.forma_total, p.area, 2)],
+              ["Taxa de aço (kg/m²)", taxa(p.aco_total, p.area, 1)],
+              ["Taxa de aço (kg/m³)", taxa(p.aco_total, p.concreto_total, 1)]]
+    if p.cordoalha > 0:
+        linhas.append(["Cordoalhas (kg)", n(p.cordoalha, 0)])
+    corpo += ["<h2>Totais e taxas</h2>", rr._tabela(["Quantidade", "Valor"], linhas, ["left", "right"])]
+    so_ele = Consumo([p], 0.0, dict(p.aco), dict(p.aco_por_bitola))
+    corpo.append(_por_piso_html(so_ele).replace("<h2>Resumo de materiais por piso</h2>",
+                                                "<h2>Por grupo de elementos</h2>"))
+    corpo.append(_por_elemento_html(e, pavimento=p.nome))
+    return rr._pagina("".join(corpo))
+
+
+def _por_elemento_html(e, pavimento: str | None = None) -> str:
     """Resumo de materiais por elemento (pedido do Eng. Rodrigo, 29/11/2026): uma tabela por grupo, com o subtotal;
-    pilar pela prumada inteira; a taxa (kg/m³) em barra, na escala do maior do grupo."""
+    pilar pela prumada inteira; a taxa (kg/m³) em barra, na escala do maior do grupo. `pavimento` (PV.1): só as peças
+    dele (o pilar, pela prumada, fica de fora)."""
     from estructo import relatorios_resultados as rr
     from estructo.consumo import consumo_por_elemento
     n = rr._n
@@ -187,6 +228,8 @@ def _por_elemento_html(e) -> str:
         elementos = consumo_por_elemento(e)
     except Exception as erro:                       # noqa: BLE001 (a página não cai por esta seção)
         return f"<p style='color:{rr.COR['aviso']}'>Materiais por elemento indisponíveis: {escape(str(erro))}</p>"
+    if pavimento is not None:
+        elementos = [el for el in elementos if el.pavimento == pavimento]
     saida = ["<a name='por-elemento'></a><h2>Materiais por peça</h2>"]
     if not elementos:
         return "".join(saida) + "<p class='sub'>Nenhum elemento no modelo.</p>"

@@ -36,6 +36,8 @@ from estructo.puncao import do_modelo as pdm
 from tests.test_fatia_laje_nervurada import FORMA, _pilar, _retangulo
 from tests.test_laje_lisa_nervurada import PAR, PERFIL
 
+pytestmark = pytest.mark.usefixtures("celulas_antes_d2414_modulo", "padroes_antes_da_d2240_modulo")   # D-2240: oráculos com os padrões de antes
+
 
 def sem_viga(faixa=0.8, cap=1.2, carga=3.0, lx=6.0, ly=5.0, h=0.30, borda=0.10):
     """3 × 3 pilares 20 × 20 (P1 a P9) a lx × ly, laje nervurada rente às faces de fora dos pilares (borda livre, sem
@@ -70,7 +72,7 @@ def sem_viga(faixa=0.8, cap=1.2, carga=3.0, lx=6.0, ly=5.0, h=0.30, borda=0.10):
 
 
 @pytest.fixture(scope="module")
-def processada():
+def processada(padroes_antes_da_d2240_modulo):
     proj, ed, cob = sem_viga()
     lp = lpr.processar_pavimento(proj, ed, cob.id).lajes[cob.lajes[0].id]
     return proj, ed, cob, lp

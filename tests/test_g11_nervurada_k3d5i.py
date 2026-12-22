@@ -18,6 +18,8 @@ def piso2():
     ed = proj.edificios[0]
     # D-1079: oráculo escrito com as linhas da grelha no intereixo até a face (antes da faixa de borda única)
     proj.criterios.append(Criterio("grelha_nervurada_faixa_borda", 0.0, "edifício", ed.id))
+    # D-2415: oráculo do canto escrito com a T da nervura de borda escalada pela largura tributária
+    proj.criterios.append(Criterio("grelha_nervura_mesa_minima_intereixo", 0.0, "edifício", ed.id))
     pav = next(p for p in ed.pavimentos if p.nome == "Piso 2")
     args = next(x for x in grelha.grelhas_da_transferencia(ed) if x[0] == pav.id)
     g = grelha.carregada(proj, ed, *args)

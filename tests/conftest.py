@@ -15,6 +15,21 @@ os.environ["ESTRUCTO_TEMPLATE_ESCRITORIO"] = ""
 os.environ["ESTRUCTO_TARJA_NAO_LIBERADO"] = ""     # a tarja «não liberado» (logotipo), também particular
 os.environ["ESTRUCTO_LOCALIZACAO_ESCRITORIO"] = ""  # o link do QR da localização do escritório, particular
 os.environ["ESTRUCTO_CELULAR_QR"] = ""                # a imagem do celular do bloco do Viewer, particular
+# MS.5d (12/12/2026): a janela confere o projeto inteiro depois do comando («como o TQS»); os testes da janela escritos
+# antes contam com a recusa e a lista de ocorrências no próprio comando (test_conferencia_adiada_ms5d liga o modo novo)
+os.environ["ESTRUCTO_CONFERIR_NO_COMANDO"] = "1"
+# IU.F86: a planta pela placa de vídeo está desligada por padrão (os testes da placa ligam com «1»)
+os.environ["ESTRUCTO_PLANTA_PLACA"] = "0"
+os.environ["ESTRUCTO_PLANTA_DUAS_ETAPAS"] = "0"     # IU.F105: os testes conferem a planta logo depois do comando
+os.environ["ESTRUCTO_SELECAO_DEPOIS_DO_QUADRO"] = "0"  # IU.F115: os testes conferem o painel logo depois do clique
+os.environ["ESTRUCTO_MEMORIA_LANCES"] = ""        # G3: sem a memória dos lances em disco (cada teste calcula)
+os.environ["ESTRUCTO_MEMORIA_GLOBAL"] = ""        # PG.56: sem o pórtico e as vigas do último global em disco
+# M3 (12/12/2026): as vigas da planta refeitas por partes (`planta._vigas_da_planta_guardadas`) são conferidas, em toda
+# chamada dos testes, contra a conta inteira (AssertionError se diferirem)
+os.environ["ESTRUCTO_CONFERIR_PLANTA"] = "1"
+# EM.9 (13/12/2026): a janela prepara os desenhos das folhas numa linha de fundo; nos testes, desligada (o teste dela,
+# test_folha_abre_na_hora_em9, liga e espera a passada)
+os.environ["ESTRUCTO_PREPARO_FOLHAS"] = "0"
 
 import pytest  # noqa: E402
 from PySide6.QtCore import QSettings
@@ -47,6 +62,40 @@ def tema_do_aplicativo(qapp):
     em test_rotulos_inteiros não encurtava no Windows porque nenhum teste anterior do processo tinha aplicado o tema)."""
     from estructo_ui.tema.qt import aplicar_tema
     aplicar_tema(qapp, "claro")
+
+
+# D-2463 (VI.11e3c, Eng. Rodrigo 22/12/2026): os padrões das lajes maciças passaram às faixas do TQS (d por direção,
+# mínima pelo Md,mín, faixa única com M̄ e %M1 = 85 %). Os testes de antes, com oráculos à mão escritos com a Tabela 19.1,
+# d da principal embaixo, Mmáx na zona e %M1 = 80 % (D-1396), rodam com o padrão de antes, sem mudar o oráculo; o
+# comportamento novo tem o próprio teste (test_lajes_faixas_tqs_d2463, fixture `lajes_padrao_tqs_d2463`)
+PADRAO_LAJES_ANTES_D2463 = {"lajes_altura_util_camadas_tqs": False, "lajes_minima_md_min_tqs": False,
+                            "lajes_faixa_unica_media_tqs": False, "lajes_faixas_media_md_min_tqs": False,
+                            "lajes_faixas_pm1": 0.80}
+
+
+@pytest.fixture(scope="session", autouse=True)
+def lajes_padrao_antes_d2463():
+    import dataclasses
+
+    from estructo import criterios as cr
+    novos = {k: cr.POR_CHAVE[k] for k in PADRAO_LAJES_ANTES_D2463}
+    with pytest.MonkeyPatch.context() as mp:     # pelo padrão do catálogo: os fixtures de módulo (faixas_d444) ficam por cima
+        for k, v in PADRAO_LAJES_ANTES_D2463.items():
+            mp.setitem(cr.POR_CHAVE, k, dataclasses.replace(novos[k], padrao=v))
+        mp.setattr(cr, "CATALOGO", tuple(cr.POR_CHAVE[d.chave] if d.chave in novos else d for d in cr.CATALOGO))
+        mp.setattr(cr, "PADROES_NOVOS_D2463", novos, raising=False)
+        yield
+
+
+@pytest.fixture(scope="module")
+def lajes_padrao_tqs_d2463():
+    """D-2463: o padrão novo do catálogo (as faixas do TQS) dentro de um módulo de teste."""
+    from estructo import criterios as cr
+    with pytest.MonkeyPatch.context() as mp:
+        for k, d in cr.PADROES_NOVOS_D2463.items():
+            mp.setitem(cr.POR_CHAVE, k, d)
+        mp.setattr(cr, "CATALOGO", tuple(cr.PADROES_NOVOS_D2463.get(d.chave, d) for d in cr.CATALOGO))
+        yield
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -88,6 +137,18 @@ def estilo_da_planta_padrao():
     yield
     if antes is not None and VistaPlanta.__dict__.get("estilo_projeto") is not antes:
         VistaPlanta.estilo_projeto = antes
+
+
+@pytest.fixture(autouse=True)
+def desenhos_das_folhas_por_teste():
+    """EM.9: os desenhos das folhas guardados (`desenho_vista._MOLDES`, chave com o id do edifício) não passam de um
+    teste a outro: o id de um edifício já coletado pode voltar noutro edifício do teste seguinte."""
+    yield
+    import sys
+    dv = sys.modules.get("estructo_ui.folha.desenho_vista")
+    if dv is not None:
+        dv.esquecer_moldes()
+        dv._CACHE.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -167,6 +228,7 @@ def janela_de_insercao_sem_bloquear(monkeypatch):
 # teste deixa de rodar, só passa a rodar depois do merge. Teste novo que leve mais de ~20 s: pôr aqui
 # ou usar @pytest.mark.lento no próprio teste. Medir: pytest --durations=30.
 TESTES_LENTOS = {
+    "tests/test_limpar_edificio.py::test_processar_gerar_e_limpar_nao_deixa_nada",   # LE.1: ~3,5 min
     "tests/test_pilar_dimensoes.py::test_nm1r_sem_typeerror_quando_a_curva_comeca_fora",
     "tests/test_rotulos_inteiros.py::test_nenhum_rotulo_do_ribbon_cortado[500]",
     "tests/test_pilar_dimensoes.py::test_gama_n_envoltoria_das_duas_leituras",
@@ -254,6 +316,77 @@ def pytest_collection_modifyitems(config, items):
 # P.6c8a: fixtures dos testes vindos do MuroCalc (tests/test_muro_motor_*.py), as do `tests/conftest.py` do app, com o
 # motor copiado em estructo/fundacoes/muros/motor: fixam os padrões de antes para os oráculos à mão do app (oráculo
 # intacto, hipótese explícita)
+@pytest.fixture(scope="module")
+def vigas_norma_antes_d2250():
+    """D-2250/D-2251 (13/12/2026): as vigas passaram a seguir as calculadoras do TQS (wk = a maior das duas expressões;
+    taxa mínima absoluta da T sobre bw·h). Os oráculos à mão escritos pela norma (a menor; área total da T) ficam
+    intactos e rodam com o comportamento de antes, que continua como opção nos critérios."""
+    from estructo.vigas import els, flexao
+    with pytest.MonkeyPatch.context() as mp:        # escopo de módulo: vale também nos fixtures de módulo dos casos
+        mp.setattr(els.Fissuracao, "wk", property(lambda f: min(f.wk1, f.wk2) if f.fissurada else 0.0))
+        mp.setattr(flexao, "_area_minima", lambda sec, crit: sec.area)
+        yield
+
+
+@pytest.fixture(scope="module")
+def vigas_materiais_classe_antes_d2429():
+    """VI.11c2u (D-2429, 21/12/2026): os oráculos à mão escritos com as resistências da classe (C30 = 30 MPa, CA-50 =
+    500 MPa) rodam com o padrão de antes de `vigas_materiais_kgf_tqs` («não»), sem mudar o oráculo. A conversão do TQS
+    tem o próprio teste (test_vigas_materiais_kgf_tqs_d2429)."""
+    mp = _padrao_antigo("vigas_materiais_kgf_tqs", False)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def vigas_positivo_cg_antes_d2495():
+    """VI.11c3h (D-2495, 22/12/2026): os oráculos à mão do positivo escritos com o d′ do arranjo rodam com o padrão de
+    antes de `vigas_d_cg_minimo_positivo` («não»), sem mudar o oráculo. O d′ mínimo tem o próprio teste
+    (test_vigas_cg_minimo_positivo_d2495)."""
+    mp = _padrao_antigo("vigas_d_cg_minimo_positivo", False)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def lajes_materiais_classe_antes_d2430():
+    """VI.11c2v (D-2430, 21/12/2026): os oráculos à mão das lajes escritos com as resistências da classe (C30 = 30 MPa,
+    CA-50 = 500 MPa) rodam com o padrão de antes de `lajes_materiais_kgf_tqs` («não»), sem mudar o oráculo. A
+    conversão do TQS tem o próprio teste (test_lajes_materiais_kgf_tqs_d2430)."""
+    mp = _padrao_antigo("lajes_materiais_kgf_tqs", False)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def fundacoes_materiais_classe_antes_d2430():
+    """VI.11c2v (D-2430): o mesmo para blocos e sapatas (`fundacoes_materiais_kgf_tqs` «não»); a conversão tem o próprio
+    teste (test_fundacoes_materiais_kgf_tqs_d2430)."""
+    mp = _padrao_antigo("fundacoes_materiais_kgf_tqs", False)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def pilares_materiais_classe_antes_d2431():
+    """VI.11c2w (D-2431, 21/12/2026): os testes dos pilares escritos com as resistências da classe rodam com o padrão de
+    antes de `pilares_materiais_kgf_tqs` («não»), sem mudar o oráculo; a conversão tem o próprio teste
+    (test_pilares_materiais_kgf_tqs_d2431)."""
+    mp = _padrao_antigo("pilares_materiais_kgf_tqs", False)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def pilares_n_topo_antes_d2433():
+    """VI.11c2x (D-2433, 21/12/2026): os testes dos pilares escritos com o N de cada seção (o do topo no topo) rodam
+    com o padrão de antes de `pilares_n_da_base_no_lance` («não»), sem mudar o oráculo; a regra nova tem o próprio
+    teste (test_pilares_le_viga_n_base_d2432_d2433)."""
+    mp = _padrao_antigo("pilares_n_da_base_no_lance", False)
+    yield
+    mp.undo()
+
+
 @pytest.fixture
 def padroes_antes_861(monkeypatch):
     """Item 8.61 do MuroCalc: cobrimento de 50 mm no contato com o solo e sem solo à frente."""
@@ -376,6 +509,15 @@ def area_de_carga_nos_eixos(monkeypatch):
 
 
 @pytest.fixture
+def escada_em_projecao(monkeypatch):
+    """D-1676: os oráculos à mão escritos antes da regra do TQS tomam as cargas lançadas do lance de escada na projeção
+    horizontal (critério `cargas_area_escada` = «Projeção horizontal»). Os módulos com esses oráculos usam esta fixture
+    (`pytestmark`), sem mudar o oráculo; a área inclinada tem o próprio teste (test_escada_area_inclinada_d1676)."""
+    from estructo.cargas import somatorios as som
+    monkeypatch.setattr(som, "escada_na_area_inclinada", lambda projeto, edificio: False)
+
+
+@pytest.fixture
 def vigas_pela_grelha(monkeypatch):
     """D-379: os oráculos e as geometrias de armadura escritos antes da troca tomam os esforços das vigas da grelha do
     pavimento (critério `vigas_esforcos` = «Grelha do pavimento»). Os módulos com eles usam esta fixture (`pytestmark`);
@@ -415,8 +557,10 @@ def vigas_sem_mesa_na_nervurada(monkeypatch):
 
     def valor_efetivo(chave, *args, **kwargs):
         v = original(chave, *args, **kwargs)
-        if chave == "portico_mesa_capa_nervurada" and v.escopo == "padrão":
+        if chave in ("portico_mesa_capa_nervurada", "grelha_mesa_capa_nervurada") and v.escopo == "padrão":
             return dataclasses.replace(v, valor=0.0)
+        if chave == "portico_mesa_capa_minima" and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=0.08)          # D-2307: o limite de antes (capa 0,05 retangular)
         return v
     monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)
 
@@ -499,6 +643,50 @@ def nervurada_linhas_no_intereixo(monkeypatch):
     monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)
 
 
+_ANTES_DA_D2240 = {"grelha_largura_faixa_malha": 0.0, "grelha_mola_secao_varia_tqs": 0.0,
+                   "grelha_nervura_ate_a_face": 0.0, "grelha_capitel_malha_tqs": 0.0, "grelha_carga_capitel_tqs": 0.0,
+                   "portico_mesa_meia_distancia": 1.0, "puncao_protensao": True,
+                   "lajes_prot_cortante_com_protensao": "Sim",
+                   "flecha_diferida_metodo": "αf (17.3.2.1.2)",           # AT.2 (D-2241)
+                   "desaprumo_no_portico": 1.0,                           # AT.3 (D-2242)
+                   "lajes_prot_hiper_por_inercia": 0.0,                   # AT.4 (D-1231)
+                   "vento_base_no_primeiro_piso": False, "portico_viga_apoiada_continua": 0.0,                  # VI.11z19 (D-2351)
+                   "grelha_pp_nervurada_tqs": False,                       # VI.11z29 (D-2355, ligado em 19/12/2026)
+                   "grelha_cargas_nervurada_tqs": False}                   # VI.11z30 (D-2358)
+
+
+def _padroes_antes_da_d2240(mp) -> None:
+    import dataclasses
+
+    from estructo import criterios as cr
+    original = cr.valor_efetivo
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave in _ANTES_DA_D2240 and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=_ANTES_DA_D2240[chave])
+        return v
+    mp.setattr(cr, "valor_efetivo", valor_efetivo)
+
+
+@pytest.fixture
+def padroes_antes_da_d2240(monkeypatch):
+    """D-2240 (13/12/2026, padrões de análise e dimensionamento = TQS): os oráculos escritos com os padrões anteriores
+    usam esta fixture (`pytestmark`), sem mudar o oráculo: os padrões trocados voltam aos de antes (valor dado no
+    projeto continua valendo). Cada regra do TQS tem o próprio teste."""
+    _padroes_antes_da_d2240(monkeypatch)
+
+
+@pytest.fixture(scope="module")
+def padroes_antes_da_d2240_modulo():
+    """O mesmo de `padroes_antes_da_d2240` para os módulos com fixtures de escopo de módulo (que são montadas antes
+    das de função): use como `pytestmark` e peça-a nas fixtures de módulo que montam o modelo."""
+    mp = pytest.MonkeyPatch()
+    _padroes_antes_da_d2240(mp)
+    yield
+    mp.undo()
+
+
 @pytest.fixture
 def vigas_sem_trecho_rigido(monkeypatch):
     """K.3d5k2 (D-1078): os oráculos escritos com a barra da viga chegando ao nó do pilar usam esta fixture, sem mudar o
@@ -528,3 +716,284 @@ def faixas_d444():
         for chave, valor in (("lajes_faixas_pm1", 0.90), ("lajes_faixas_pm2", 0.05)):
             mp.setitem(cr.POR_CHAVE, chave, dataclasses.replace(cr.POR_CHAVE[chave], padrao=valor))
         yield
+
+
+@pytest.fixture(scope="module")
+def carga_viga_no_rigido_antes_d2238():
+    """VI.11e (D-2238, 14/12/2026): os oráculos escritos com a carga distribuída da viga inteira espalhada pelo trecho
+    deformável (o total da viga preservado) usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de
+    `cargas_viga_sem_carga_no_rigido` volta a «não» (valor dado no projeto continua valendo). Escopo de módulo, para
+    valer também nas fixtures de módulo que montam o pórtico. A regra do TQS tem o próprio teste."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    mp = pytest.MonkeyPatch()
+    original = cr.valor_efetivo
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave == "cargas_viga_sem_carga_no_rigido" and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=False)
+        return v
+    mp.setattr(cr, "valor_efetivo", valor_efetivo)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def plastificado_antes_d2239():
+    """VI.11f (D-2239, 14/12/2026): os oráculos escritos com a ponta plastificada de 0,01 cm (leitura da D-377) usam
+    esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de `grelha_comprimento_plastificado` volta a 0,0001 m
+    (valor dado no projeto continua valendo). Escopo de módulo, para valer nas fixtures de módulo. A ponta de 1 cm do
+    .GRE do TQS tem o próprio teste (test_grelha_plastificacao_d2239)."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    mp = pytest.MonkeyPatch()
+    original = cr.valor_efetivo
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave == "grelha_comprimento_plastificado" and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=0.0001)
+        return v
+    mp.setattr(cr, "valor_efetivo", valor_efetivo)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def nervurada_plastifica_antes_d2300():
+    """VI.11g (D-2300, 14/12/2026): os oráculos escritos com a laje maciça plastificada sobre as vigas também na planta
+    com nervurada ou treliçada usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de
+    `grelha_nervurada_plastifica_extremos` volta a 1 (valor dado no projeto continua valendo). Escopo de módulo, para
+    valer nas fixtures de módulo. A regra do NERVURA.DAT tem o próprio teste (test_grelha_nervurada_plastifica_d2300)."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    mp = pytest.MonkeyPatch()
+    original = cr.valor_efetivo
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave == "grelha_nervurada_plastifica_extremos" and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=1.0)
+        return v
+    mp.setattr(cr, "valor_efetivo", valor_efetivo)
+    yield
+    mp.undo()
+
+
+def _padrao_antigo(chave, valor):
+    import dataclasses
+
+    from estructo import criterios as cr
+    mp = pytest.MonkeyPatch()
+    original = cr.valor_efetivo
+
+    def valor_efetivo(c, *args, **kwargs):
+        v = original(c, *args, **kwargs)
+        if c == chave and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=valor)
+        return v
+    mp.setattr(cr, "valor_efetivo", valor_efetivo)
+    return mp
+
+
+@pytest.fixture(scope="module")
+def carga_laje_tributaria_antes_d2324():
+    """VI.11z3 (D-2324, 15/12/2026): os oráculos escritos com a carga da laje maciça pela largura tributária e o fator
+    linear da D-59 usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de `cargas_laje_pela_malha` volta a
+    «não». A regra do TQS tem o próprio teste (test_carga_laje_pela_malha_d2324)."""
+    mp = _padrao_antigo("cargas_laje_pela_malha", False)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def secao_laje_antes_d2337():
+    """VI.11z13 (D-2337, 15/12/2026): os oráculos gravados com a seção da barra de laje maciça cortada junto do pilar
+    (D-1085) usam esta fixture, sem mudar o oráculo: o padrão de `grelha_largura_secao_malha` volta a 0. A regra do TQS
+    tem o próprio teste (test_grelha_secao_malha_d2337)."""
+    mp = _padrao_antigo("grelha_largura_secao_malha", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def pp_viga_pelo_volume_antes_d2329():
+    """VI.11z6 (D-2329, 15/12/2026): os oráculos escritos com o peso próprio da viga na grelha pelo volume do somatório
+    (sem os encontros) usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de `cargas_viga_pp_pela_secao`
+    volta a «não». A regra do TQS tem o próprio teste (test_pp_viga_pela_secao_grelha_d2329)."""
+    mp = _padrao_antigo("cargas_viga_pp_pela_secao", False)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def pp_portico_pelo_volume_antes_d2330():
+    """VI.11z7 (D-2330, 15/12/2026): os oráculos escritos com o peso próprio das vigas e dos pilares no pórtico pelo
+    volume do somatório (sem os encontros) usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de
+    `portico_pp_pela_secao` volta a «não». A regra do TQS tem o próprio teste (test_portico_pp_pela_secao_d2330)."""
+    mp = _padrao_antigo("portico_pp_pela_secao", False)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def pp_trelicada_pela_area_antes_d2331():
+    """VI.11z8 (D-2331, 15/12/2026): os oráculos escritos com o peso próprio da laje treliçada pelo somatório espalhado
+    na área tributária usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de
+    `grelha_pp_trelicada_pela_secao` volta a «não». A regra do TQS tem o próprio teste (test_pp_trelicada_pela_secao_d2331)."""
+    mp = _padrao_antigo("grelha_pp_trelicada_pela_secao", False)
+    yield
+    mp.undo()
+
+
+@pytest.fixture
+def carga_laje_tributaria_no_teste_d2324():
+    """Como `carga_laje_tributaria_antes_d2324`, só no teste marcado (os outros do módulo ficam com a regra do TQS)."""
+    mp = _padrao_antigo("cargas_laje_pela_malha", False)
+    yield
+    mp.undo()
+
+
+@pytest.fixture
+def faixa_nervurada_na_base_antes_d2333():
+    """VI.11z9 (D-2333, 15/12/2026): os oráculos escritos com a faixa de borda da nervurada medida até a base do vazio
+    (embaixo) usam esta fixture no teste marcado, sem mudar o oráculo: o padrão de
+    `grelha_nervurada_faixa_borda_vazio_medio` volta a 0. A regra do TQS tem o próprio teste
+    (test_faixa_borda_nervurada_vazio_medio_d2333)."""
+    mp = _padrao_antigo("grelha_nervurada_faixa_borda_vazio_medio", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def faixa_nervurada_na_base_modulo_antes_d2333():
+    """Como `faixa_nervurada_na_base_antes_d2333`, no módulo inteiro (`pytestmark`), para as grelhas montadas em
+    fixture de módulo."""
+    mp = _padrao_antigo("grelha_nervurada_faixa_borda_vazio_medio", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def portico_viga_apoiada_rotula_antes_d2352():
+    """VI.11z20 (D-2352, 16/12/2026): os oráculos do pórtico escritos com a rótula na ponta da viga apoiada em viga
+    (D-51/D-1930) usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de `portico_viga_apoiada_continua`
+    volta a 0. A regra nova tem o próprio teste (test_portico_viga_apoiada_continua_d2352)."""
+    mp = _padrao_antigo("portico_viga_apoiada_continua", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def viga_apoiada_rotula_antes_d2302():
+    """VI.11i (D-2302, 14/12/2026): os oráculos escritos com a rótula na ponta da viga apoiada em viga (D-51) usam esta
+    fixture (`pytestmark`), sem mudar o oráculo: o padrão de `grelha_viga_apoiada_continua` volta a 0 (valor dado no
+    projeto continua valendo). A regra nova tem o próprio teste (test_grelha_canto_viga_apoiada_d2302)."""
+    mp = _padrao_antigo("grelha_viga_apoiada_continua", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def ponta_equivalente_antes_d2303():
+    """VI.11i (D-2303, 14/12/2026): os oráculos escritos com a ponta plastificada da laje num trecho só com a inércia
+    equivalente (D-377) usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de
+    `grelha_ponta_plastificada_barra_propria` volta a 0. A regra nova tem o próprio teste
+    (test_grelha_canto_viga_apoiada_d2302)."""
+    mp = _padrao_antigo("grelha_ponta_plastificada_barra_propria", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture
+def malha_no_pilar_antes_d2367():
+    """VI.11c (D-2367, 20/12/2026): os oráculos escritos com a linha da laje que atravessa o pilar ligada ao G11 nas faces
+    ou ao centroide (antes da D-2124/D-2125 por padrão) usam esta fixture, sem mudar o oráculo: os padrões de
+    `grelha_malha_dentro_do_pilar` e `grelha_laje_cruza_viga_no_pilar` voltam a 0. As regras novas têm os próprios
+    testes (test_grelha_malha_dentro_do_pilar_d2125, test_grelha_viga_pela_face_d2123,
+    test_grelha_apoio_viga_no_centroide_d2367)."""
+    m1 = _padrao_antigo("grelha_malha_dentro_do_pilar", 0.0)
+    m2 = _padrao_antigo("grelha_laje_cruza_viga_no_pilar", 0.0)
+    yield
+    m2.undo()
+    m1.undo()
+
+
+@pytest.fixture(scope="module")
+def malha_no_pilar_antes_d2367_modulo():
+    """O mesmo de `malha_no_pilar_antes_d2367` para o módulo inteiro (fixtures de módulo que geram a grelha)."""
+    m1 = _padrao_antigo("grelha_malha_dentro_do_pilar", 0.0)
+    m2 = _padrao_antigo("grelha_laje_cruza_viga_no_pilar", 0.0)
+    yield
+    m2.undo()
+    m1.undo()
+
+
+@pytest.fixture(scope="module")
+def linha_na_face_antes_d2304():
+    """VI.11j (D-2304, 14/12/2026): os oráculos escritos com a linha da malha exatamente sobre a face de uma viga usam
+    esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de `grelha_linha_na_face_viga_sai` volta a 0. A regra
+    nova tem o próprio teste (test_grelha_linha_na_face_d2304)."""
+    mp = _padrao_antigo("grelha_linha_na_face_viga_sai", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture
+def celulas_antes_d2414():
+    """VI.11c2b3 (D-2414, 20/12/2026): os oráculos escritos com a nervurada sem as células sem fôrma na malha (padrão 0
+    da D-1941 até a D-2414) usam esta fixture, sem mudar o oráculo: o padrão de `grelha_nervurada_celulas_tqs` volta a
+    0. A regra tem os próprios testes (test_grelha_nervurada_celulas_tqs_d1941, test_grelha_celula_borda_na_viga_d2414)."""
+    mp = _padrao_antigo("grelha_nervurada_celulas_tqs", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture
+def elo_rigido_antes_d2419():
+    """VI.11c2k (D-2419, 21/12/2026): os oráculos escritos com os elos da grelha como corpo rígido (antes da D-2419) usam
+    esta fixture, sem mudar o oráculo: o padrão de `grelha_elo_elastico_tqs` volta a 0. A regra tem o próprio teste
+    (test_grelha_elo_elastico_d2419)."""
+    mp = _padrao_antigo("grelha_elo_elastico_tqs", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def elo_rigido_antes_d2419_modulo():
+    """O mesmo de `elo_rigido_antes_d2419` para o módulo inteiro (fixtures de módulo que geram a grelha)."""
+    mp = _padrao_antigo("grelha_elo_elastico_tqs", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def mesa_larga_antes_d2418_modulo():
+    """VI.11c2j (D-2418, 21/12/2026): os oráculos escritos com a mesa da nervura alargada pela largura tributária (antes
+    da D-2418) usam esta fixture, sem mudar o oráculo: o padrão de `grelha_nervura_mesa_maxima_intereixo` volta a 0. A
+    regra tem o próprio teste (test_grelha_nervura_mesa_maxima_d2418)."""
+    mp = _padrao_antigo("grelha_nervura_mesa_maxima_intereixo", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def celulas_antes_d2414_modulo():
+    """O mesmo de `celulas_antes_d2414` para o módulo inteiro (fixtures de módulo que geram a grelha)."""
+    mp = _padrao_antigo("grelha_nervurada_celulas_tqs", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture
+def resto_uniforme_antes_d2421():
+    """VI.11c2m (D-2421, 21/12/2026): os oráculos escritos com o resto da nervurada uniforme nas faixas (antes da D-2421)
+    usam esta fixture, sem mudar o oráculo: o padrão de `grelha_resto_nervurada_pela_largura_tqs` volta a «não». A regra
+    tem o próprio teste (test_grelha_resto_nervurada_d2421)."""
+    mp = _padrao_antigo("grelha_resto_nervurada_pela_largura_tqs", False)
+    yield
+    mp.undo()

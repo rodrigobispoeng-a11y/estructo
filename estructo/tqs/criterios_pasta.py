@@ -157,3 +157,264 @@ def listagens_desatualizadas(pasta: str | Path, fck_vigas_lajes: float) -> list[
 
 
 __all__ = ["FckPasta", "fck_vigas_das_plantas", "ler_fck", "listagens_desatualizadas"]
+
+
+# C3 (VI.10, 10/12/2026, D-1660): critérios do modelo que mudam a ligação viga–pilar, lidos dos critérios em texto da
+# raiz do edifício do TQS (cp1252, valor nas 15 primeiras colunas e a descrição depois, como os do fck). A OBRA-2 tem
+# «Multipl largura equiv ligacao viga-pilar» = 3 no ESPACIAL/CRITPOR.DAT (o padrão do TQS e do Estructo é 1,5) e o
+# .POR dela confirma: as barras de ligação de 0,10 m têm a inércia de Leqv = mín(3·bw; Lapo) nas 255 ligações.
+# (arquivo, descrição inteira sem acento e em minúsculas, chave do critério do Estructo)
+CRITERIOS_MODELO = (
+    ("ESPACIAL/CRITPOR.DAT", "(0) nao (1) flexibilizar ligacao viga-pilar", "portico_flexibilizar_ligacoes"),
+    ("ESPACIAL/CRITPOR.DAT", "redutor de mola ligacao viga-pilar", "portico_redmol"),
+    ("ESPACIAL/CRITPOR.DAT", "multipl largura equiv ligacao viga-pilar", "portico_lepmol"),
+    ("CRITGRE.DAT", "fator de reducao de mola", "grelha_redmol"),
+    ("CRITGRE.DAT", "multiplicador da largura equival de pilares", "grelha_lepmol"),
+    # AT.2c (D-2295): ENGVIG, engastamento parcial das vigas na grelha (1 de fábrica; 0,9 no modelo da ponte)
+    ("CRITGRE.DAT", "engastamento parcial de vigas", "grelha_engaste_parcial_vigas"),
+)
+
+
+@dataclass
+class CriteriosModeloPasta:
+    """Valores dos critérios do modelo (`CRITERIOS_MODELO`) achados na pasta: {chave: (valor, arquivo)}."""
+    valores: dict[str, tuple[float, str]] = field(default_factory=dict)
+    avisos: list[str] = field(default_factory=list)
+
+
+def _valor_e_descricao(linha: str) -> tuple[float | None, str]:
+    """(valor, descrição normalizada) de uma linha «     3.00000         Multipl largura ...»."""
+    import unicodedata
+    partes = linha.strip().split(None, 1)
+    if len(partes) < 2:
+        return None, ""
+    try:
+        v = float(partes[0])
+    except ValueError:
+        return None, ""
+    desc = "".join(c for c in unicodedata.normalize("NFD", partes[1]) if unicodedata.category(c) != "Mn").lower()
+    return (v if math.isfinite(v) else None), " ".join(desc.split())
+
+
+def ler_criterios_modelo(pasta: str | Path) -> CriteriosModeloPasta:
+    """Os critérios de `CRITERIOS_MODELO` da pasta do edifício do TQS (só leitura). A linha é achada pela descrição
+    inteira, não pela posição (a ordem muda entre versões do TQS); descrição repetida ou valor fora do intervalo do catálogo
+    do Estructo fica de fora, com aviso."""
+    from estructo.criterios import POR_CHAVE
+    raiz = Path(pasta)
+    r = CriteriosModeloPasta()
+    cache: dict[str, list[tuple[float | None, str]]] = {}
+    for arquivo, trecho, chave in CRITERIOS_MODELO:
+        if arquivo not in cache:
+            pasta_arq, _, nome = arquivo.rpartition("/")
+            alvo = _filho(raiz, pasta_arq) if pasta_arq else raiz
+            cache[arquivo] = [_valor_e_descricao(x) for x in _linhas(_filho(alvo, nome))]
+        achados = [v for v, d in cache[arquivo] if d == trecho and v is not None]
+        if not achados:
+            continue
+        if len(achados) > 1:
+            r.avisos.append(f"{arquivo}: «{trecho}» aparece {len(achados)} vezes; fica o padrão do Estructo")
+            continue
+        v = achados[0]
+        if not POR_CHAVE[chave].valido(v):
+            r.avisos.append(f"{arquivo}: «{trecho}» = {_txt(v)} fora do intervalo do Estructo; fica o padrão")
+            continue
+        r.valores[chave] = (v, arquivo)
+    _ler_lajeplan(raiz, r)
+    _ler_nervura(raiz, r)
+    _ler_grefor(raiz, r)
+    _ler_gama_concreto(raiz, r)
+    _ler_ins_vigas(raiz, r)
+    return r
+
+
+# VI.11z35 (D-2321, 19/12/2026): o espaçamento mínimo dos estribos do CAD/Vigas (eepmin, VIGAS.XML ID 139, «Espaçamento
+# mínimo de estribos») fica no PRJ-0001.INS da raiz, linha 14, 2.º campo, logo depois do máximo (eepmax, ID 140): «30
+# 10.0 10 0 15 15.1 ...». Conferido no notebook em 23 pastas: 10,0 com a tabela de espaçamentos padronizados de 9 valores
+# (10 a 30, linha 17) e 8 com a de 10 valores; na obra-padrão o ESTRIB.LST recusa ø6,3 c/7,8 e aceita ø8 c/10,8, e na
+# sonda EST-OP-TRE100C (mesmo INS) recusa ø6,3 c/9,9 e aceita ø6,3 c/10,7 e ø8 c/10,1. A linha 16 é a contagem da tabela
+# (inteiro): sem ela a posição não é a esperada e fica o padrão.
+_INS_LINHA_ESPACAMENTOS = 13
+
+
+def _ler_ins_vigas(raiz: Path, r: CriteriosModeloPasta) -> None:
+    from estructo.criterios import POR_CHAVE
+    chave = "vigas_d_estribo_s_minimo"
+    linhas = _linhas(_filho(raiz, "PRJ-0001.INS"))
+    if len(linhas) <= _INS_LINHA_ESPACAMENTOS + 2 or not linhas[0].strip().lower().startswith("identifica"):
+        return
+    campos = linhas[_INS_LINHA_ESPACAMENTOS].split()
+    contagem = linhas[_INS_LINHA_ESPACAMENTOS + 2].split()
+    try:
+        s_max, s_min = float(campos[0]), float(campos[1])
+        int(contagem[0])
+    except (IndexError, ValueError):
+        r.avisos.append("PRJ-0001.INS: a linha dos espaçamentos dos estribos não está na posição esperada; fica o padrão")
+        return
+    if len(contagem) != 1 or not 0 < s_min <= s_max:
+        r.avisos.append("PRJ-0001.INS: a linha dos espaçamentos dos estribos não está na posição esperada; fica o padrão")
+        return
+    v = s_min / 100.0
+    if not POR_CHAVE[chave].valido(v):
+        r.avisos.append(f"PRJ-0001.INS: espaçamento mínimo dos estribos = {_txt(s_min)} cm fora do intervalo; fica o "
+                        "padrão")
+        return
+    r.valores[chave] = (v, "PRJ-0001.INS")
+    # VI.11z38 (D-2364): o mesmo mínimo no detalhamento (`vigas_estribo_s_minimo`, D-1731): a bitola do estribo sobe
+    # abaixo dele, como o CAD/Vigas do TQS da obra importada
+    if POR_CHAVE["vigas_estribo_s_minimo"].valido(v):
+        r.valores["vigas_estribo_s_minimo"] = (v, "PRJ-0001.INS")
+
+
+# VI.11z6 (D-2328, 15/12/2026): o peso específico do concreto armado que o TQS usou no peso próprio está no CRESCRIT.DAT
+# da raiz («2.500 $ Peso específico do concreto armado (2,5 tf/m³)»; obra-padrão: a barra de viga 15 × 50 do FOR0004M.GRE
+# leva 0,188 tf/m = 0,15·0,50·2,5). Na obra importada o Estructo usa esse valor em kN/m³ (1 tf = 9,80665 kN, D-17, como as
+# cargas importadas). Aplicado desde a D-2330 (VI.11z7): antes o ΣFZ do PP caía para −1,2 % porque o pórtico pesava as
+# vigas e os pilares pelo volume sem os encontros (−6 % nas vigas), compensado pelos 25 kN/m³
+_RE_GAMA = re.compile(r"^\s*([-+]?\d+(?:\.\d*)?)\s*\$\s*peso espec\S*fico do concreto armado", re.IGNORECASE)
+
+
+def _ler_gama_concreto(raiz: Path, r: CriteriosModeloPasta) -> None:
+    from estructo.criterios import POR_CHAVE
+    from estructo.unidades import KN_POR_TF
+    chave = "peso_especifico_concreto_armado"
+    if chave in r.valores:
+        return
+    achados = [float(m.group(1)) for m in (_RE_GAMA.match(x) for x in _linhas(_filho(raiz, "CRESCRIT.DAT"))) if m]
+    if not achados:
+        return
+    if len(achados) > 1:
+        r.avisos.append(f"CRESCRIT.DAT: o peso específico do concreto armado aparece {len(achados)} vezes; fica o padrão")
+        return
+    v = achados[0] * KN_POR_TF
+    if not POR_CHAVE[chave].valido(v):
+        r.avisos.append(f"CRESCRIT.DAT: peso específico do concreto armado = {_txt(v)} kN/m³ fora do intervalo; fica o "
+                        "padrão")
+        return
+    r.valores[chave] = (v, "CRESCRIT.DAT")
+
+
+# D-2055 (VI.10f4, 12/12/2026): o redutor de mola e o multiplicador da largura equivalente que a grelha do TQS USOU estão
+# no GREFOR.LST de cada planta («... 1.00 ( REDMOL)», «... 3.00 ( LEPMOL)»). No Modelo IV eles repetem o CRITGRE.DAT; no
+# Modelo VI (laje no pórtico) o TQS troca pelos da ligação viga–pilar do pórtico (CRITPOR, REDMOL 1, LEPMOL 3 na OBRA-7,
+# contra 4 e 1 do CRITGRE): conferido em 9 pacotes (3 em Modelo VI, 6 em Modelo IV). A listagem é a verdade; o
+# CRITGRE.DAT fica só quando não há GREFOR.LST. Plantas com valores diferentes: fica o mais frequente, com aviso.
+GREFOR = (("REDMOL", "grelha_redmol"), ("LEPMOL", "grelha_lepmol"))
+_RE_GREFOR = re.compile(r"([-+]?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?)\s+\(\s*([A-Z]+)\s*\)\s*$")
+
+
+def _ler_grefor(raiz: Path, r: CriteriosModeloPasta) -> None:
+    from estructo.criterios import POR_CHAVE
+    if not raiz.is_dir():
+        return
+    achados: dict[str, dict[float, list[str]]] = {}
+    for sub in sorted(p for p in raiz.iterdir() if p.is_dir()):
+        arq = _filho(sub, "GREFOR.LST")
+        for linha in _linhas(arq):
+            m = _RE_GREFOR.search(linha.rstrip())
+            if m and m.group(2) in dict(GREFOR):
+                achados.setdefault(m.group(2), {}).setdefault(float(m.group(1)), []).append(sub.name)
+    for tag, chave in GREFOR:
+        por_valor = achados.get(tag)
+        if not por_valor:
+            continue
+        v, plantas = max(por_valor.items(), key=lambda kv: (len(kv[1]), -kv[0]))
+        if len(por_valor) > 1:
+            outros = ", ".join(f"{_txt(x)} ({len(p)})" for x, p in sorted(por_valor.items()) if x != v)
+            r.avisos.append(f"GREFOR.LST: {tag} = {_txt(v)} em {len(plantas)} plantas e {outros}; fica o mais frequente")
+        if not POR_CHAVE[chave].valido(v):
+            r.avisos.append(f"GREFOR.LST: {tag} = {_txt(v)} fora do intervalo do Estructo; fica o anterior")
+            continue
+        r.valores[chave] = (v, f"{plantas[0]}/GREFOR.LST")
+
+
+# D-1974 (11/12/2026): critérios da malha das lajes do edifício do TQS no LAJEPLAN.DAT da raiz (mesmo formato: valor nas
+# primeiras colunas e a descrição depois). A OBRA-9 tem malha de 40 cm (linhas 30/31; as linhas 18/19 com a mesma
+# descrição ficam em 0 nas obras e no padrão do TQS: vale a última ocorrência positiva), distância mínima ao contorno de
+# 10 cm (linha 15) e «(0) nao plastifica (1) plastifica extremos das barras» = 0 (linha 8): no superelemento do TQS V22
+# (Superior e Térreo da OBRA-9) a barra de laje que chega à face do pilar pelo G11 não tem a ponta de 0,01 m com I/40,
+# que o EST-CT-D4-P2 (linha 8 = 1, TQS V26) tem (D-1083). Em cm no arquivo; aqui em m.
+# (descrição sem acento e em minúsculas, chave do critério, fator do arquivo para o Estructo)
+LAJEPLAN = (
+    ("espacamento vertical de malha", "grelha_espacamento_macica", 0.01),
+    ("distancia minima de barra a contorno (cm)", "grelha_distancia_contorno", 0.01),
+    ("(0) nao plastifica (1) plastifica extremos das barras", "grelha_ponta_plastificada_pilar_g11", 1.0),
+    # D-2460: capitel da laje maciça (divisor de flexão e divisões adicionais da malha dentro dele)
+    ("divisor de inercia a flexao dos capiteis", "grelha_capitel_macica_divisor_flexao", 1.0),
+    ("divisoes adicionais p/discret capiteis", "grelha_capitel_macica_divisoes", 1.0),
+)
+_HORIZONTAL = "espacamento horizontal de malha"
+
+
+def _ler_lajeplan(raiz: Path, r: CriteriosModeloPasta) -> None:
+    from estructo.criterios import POR_CHAVE
+    linhas = [_valor_e_descricao(x) for x in _linhas(_filho(raiz, "LAJEPLAN.DAT"))]
+    if not linhas:
+        return
+    def ultimo(desc):
+        achados = [v for v, d in linhas if d == desc and v is not None and v > 0.0]
+        return achados[-1] if achados else None
+    for trecho, chave, fator in LAJEPLAN:
+        if trecho.startswith("(0)"):
+            achados = [v for v, d in linhas if d == trecho and v is not None]
+            v = achados[-1] if len(achados) == 1 else None
+        else:
+            v = ultimo(trecho)
+        if v is None:
+            continue
+        if chave == "grelha_espacamento_macica":
+            h = ultimo(_HORIZONTAL)
+            if h is not None and abs(h - v) > 1e-9:
+                r.avisos.append(f"LAJEPLAN.DAT: malha {_txt(v)} × {_txt(h)} cm; o Estructo usa uma só, a menor")
+                v = min(v, h)
+        v = round(v * fator, 6)
+        if not POR_CHAVE[chave].valido(v):
+            r.avisos.append(f"LAJEPLAN.DAT: «{trecho}» = {_txt(v)} fora do intervalo do Estructo; fica o padrão")
+            continue
+        r.valores[chave] = (v, "LAJEPLAN.DAT")
+
+
+# D-2300 (14/12/2026): a planta com nervurada ou treliçada tem a grelha gerada pelos critérios do NERVURA.DAT da raiz
+# (mesmo formato do LAJEPLAN.DAT). Linha 15, «(0) Nao plastifica (1) plastifica extremos das barras»: 0 de fábrica (as
+# maciças dessa planta chegam ao eixo da viga sem a ponta de 1 cm, FOR0004M.GRE do Piso 2 da obra-padrão).
+_NERVURA_PLASTIFICA = "(0) nao plastifica (1) plastifica extremos das barras"
+
+
+def _ler_nervura(raiz: Path, r: CriteriosModeloPasta) -> None:
+    linhas = [_valor_e_descricao(x) for x in _linhas(_filho(raiz, "NERVURA.DAT"))]
+    _ler_divisor_trelicada(linhas, r)
+    achados = [v for v, d in linhas if d == _NERVURA_PLASTIFICA and v is not None]
+    if len(achados) != 1:
+        return
+    if achados[0] not in (0.0, 1.0):
+        r.avisos.append(f"NERVURA.DAT: «{_NERVURA_PLASTIFICA}» = {_txt(achados[0])} fora de 0/1; fica o padrão")
+        return
+    r.valores["grelha_nervurada_plastifica_extremos"] = (achados[0], "NERVURA.DAT")
+
+
+# VI.11z33 (D-2361, 19/12/2026): as duas últimas linhas do NERVURA.DAT do TQS dão o divisor da inércia à flexão da ponta
+# plastificada da treliçada («(0) Padrão (1) Divisor especial plast laje treliçada» e «Divisor especial plast laje
+# treliçada»; 1 e 200 de fábrica, o «Divisor de inércia à flexão da plast. p/lajes treliçadas» do GREFOR.LST e o I/200
+# do .GRE, D-2360), o mesmo nas pontas das vigotas e da faixa de borda (seções 15 e 13 do FOR0004M.GRE da obra-padrão:
+# I/200 das 14 e 12). Com a chave em 0 o TQS usa o divisor «padrão», que não foi medido: fica o do Estructo, com aviso.
+_NERVURA_TRELICADA_CHAVE = "(0) padrao (1) divisor especial plast laje trelicada"
+_NERVURA_TRELICADA_DIVISOR = "divisor especial plast laje trelicada"
+_DIVISORES_TRELICADA = ("grelha_divisor_plastificacao_trelicada", "grelha_divisor_plastificacao_borda_trelicada")
+
+
+def _ler_divisor_trelicada(linhas: list[tuple[float | None, str]], r: CriteriosModeloPasta) -> None:
+    from estructo.criterios import POR_CHAVE
+    chave = [v for v, d in linhas if d == _NERVURA_TRELICADA_CHAVE and v is not None]
+    divisor = [v for v, d in linhas if d == _NERVURA_TRELICADA_DIVISOR and v is not None]
+    if len(chave) != 1 or len(divisor) != 1:
+        return
+    if chave[0] != 1.0:
+        r.avisos.append(f"NERVURA.DAT: «{_NERVURA_TRELICADA_CHAVE}» = {_txt(chave[0])}; o divisor padrão do TQS para a "
+                        "ponta da treliçada não foi medido, fica o do Estructo (D-2361)")
+        return
+    if not all(POR_CHAVE[nome].valido(divisor[0]) for nome in _DIVISORES_TRELICADA):
+        r.avisos.append(f"NERVURA.DAT: «{_NERVURA_TRELICADA_DIVISOR}» = {_txt(divisor[0])} fora do intervalo do "
+                        "Estructo; fica o padrão")
+        return
+    for nome in _DIVISORES_TRELICADA:
+        r.valores[nome] = (divisor[0], "NERVURA.DAT")

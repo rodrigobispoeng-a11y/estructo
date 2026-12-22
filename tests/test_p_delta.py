@@ -349,3 +349,47 @@ def test_fundacao_recusa_sem_2a_ordem_valida():
     _g, mapa, ext, _av = pd.segunda_ordem(s, r, [COMB], modo="nunca")
     with pytest.raises(ValueError, match="S6-SEGUNDA-ORDEM-RECUSADA"):
         cm.acoes_na_fundacao(s, ext, [COMB], mapa)
+
+
+@pytest.mark.norma("NBR 6118", "15.3.1")
+def test_kg_com_n_sobre_gama_f3_d1961():
+    """D-1961 (Eng. Rodrigo, 11/12/2026): 15.3.1, análise não linear com as ações × γf/γf3 e os efeitos × γf3.
+    Oráculo à mão no pilar do oráculo 2 («corda», EI = 9447,1 kN·m², L = 3 m, P = 400 kN, F = 10 kN, 1,4·P + 0,84·F):
+    ações ÷ γf3: N = −560/1,1 = −509,09 kN e H = 8,4/1,1 = 7,6364 kN;
+    u' = 7,6364/(3EI/L³ − 509,09/L) = 7,6364/(1049,68 − 169,70) = 0,0086778 m; efeitos × γf3: u = 1,1·u' = 0,0095455 m
+    (= 8,4/(3EI/L³ − 509,09/L): o caso horizontal é linear com o N fixo, só a KG muda);
+    M2' = M1/γf3 + (560/1,1)·u'; × γf3: M2 = M1 + 560·u' (o mesmo que M1 + (N/γf3)·u), ΔM = 560·u' = 4,8596 kN·m;
+    M1 = 25,2 kN·m; RM2M1 = 1,19284 (N cheio: 1,2163).
+    Com θ = (560/1,1)·L²/(3EI) = 0,16166: RM2M1 = 1/(1 − θ), a série do γz = 1/(1 − (γf/γf3)·M2/M1) da 15.5.3 com
+    as cargas características. O N listado continua o de cálculo (−560); o momento na base, das barras, é M1 + ΔM."""
+    s, r = _modelo(P=400.0, M=0.0, F=10.0, gama_f3=1.1)
+    res = pd.resolver_combinacao(s, r, COMB)
+    k = 3 * EI / L ** 3
+    u_linha = (8.4 / 1.1) / (k - (560.0 / 1.1) / L)
+    u = 1.1 * u_linha
+    assert u == pytest.approx(0.0095455, rel=1e-4)
+    topo = max(s.nos, key=lambda n: n.z).id
+    assert res.deslocamentos[topo][0] == pytest.approx(u, rel=1e-9)
+    assert res.normais == pytest.approx({next(iter(res.normais)): -560.0}, rel=1e-9)
+    assert res.delta_m == pytest.approx(560.0 * u_linha, rel=1e-9)
+    assert res.delta_m == pytest.approx(4.8596, rel=1e-4)
+    assert res.rm2m1 == pytest.approx(1 + 560.0 * u_linha / 25.2, rel=1e-9)
+    theta = (560.0 / 1.1) * L ** 2 / (3 * EI)
+    assert res.rm2m1 == pytest.approx(1 / (1 - theta), rel=1e-9)
+    [esf] = res.esforcos.values()
+    assert max(abs(esf[j]) for j in (4, 5, 10, 11)) == pytest.approx(25.2 + 560.0 * u_linha, rel=1e-6)
+    assert "N/γf3 = N/1.10" in res.combinacao_p_delta.regra
+    # γf3 = 1 volta ao oráculo 2 (N cheio)
+    s1, r1 = _modelo(P=400.0, M=0.0, F=10.0, gama_f3=1.0)
+    assert pd.resolver_combinacao(s1, r1, COMB).rm2m1 == pytest.approx(1 + 560.0 * 8.4 / (k - 560.0 / L) / 25.2,
+                                                                       rel=1e-9)
+
+
+def test_gama_f3_padrao_e_snapshot_antigo_d1961():
+    """O padrão do critério `p_delta_gama_f3` é 1,1 (15.3.1) e chega ao snapshot; sem o parâmetro (snapshot antigo), 1."""
+    from dataclasses import replace as rep
+    from test_estabilidade_favt import _pilar_isolado
+    s = _pilar_isolado()
+    assert {x.chave: x.valor for x in s.parametros}["p_delta_gama_f3"] == pytest.approx(1.1)
+    assert pd.gama_f3(s) == pytest.approx(1.1)
+    assert pd.gama_f3(rep(s, parametros=tuple(x for x in s.parametros if x.chave != "p_delta_gama_f3"))) == 1.0

@@ -60,3 +60,76 @@ pub fn cortes_matriz<'py>(py: Python<'py>, segs: &Bound<'py, PyAny>, caixas: &Bo
     }
     Ok(PyByteArray::new(py, &saida))
 }
+
+/// O segmento passa dentro do retângulo: as contas de `cortes_matriz` para um par.
+#[inline]
+fn corta(s: &[f64], c: &[f64]) -> bool {
+    let (px, py_, qx, qy) = (s[0], s[1], s[2], s[3]);
+    let (x0, y0, x1, y1) = (c[0], c[1], c[2], c[3]);
+    if !(menor(px, qx) <= x1 && maior(px, qx) >= x0 && menor(py_, qy) <= y1 && maior(py_, qy) >= y0) {
+        return false;
+    }
+    let dx = qx - px;
+    let dy = qy - py_;
+    let k = dx * py_ - dy * px;
+    let (ax0, ax1, by0, by1) = (dy * x0, dy * x1, dx * y0, dx * y1);
+    let lo = menor(ax0, ax1) - maior(by0, by1) + k;
+    let hi = maior(ax0, ax1) - menor(by0, by1) + k;
+    lo <= 0.0 && hi >= 0.0
+}
+
+/// `laje_desenho._toques_matriz` para um par de caixas.
+#[inline]
+fn toca(a: &[f64], b: &[f64]) -> bool {
+    a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+}
+
+fn cortes(segs: &[f64], caixas: &[f64]) -> i64 {
+    segs.chunks_exact(4).map(|s| caixas.chunks_exact(4).filter(|c| corta(s, c)).count() as i64).sum()
+}
+
+fn toques(a: &[f64], b: &[f64]) -> i64 {
+    a.chunks_exact(4).map(|x| b.chunks_exact(4).filter(|y| toca(x, y)).count() as i64).sum()
+}
+
+/// GD.20 (22/12/2026): `laje_desenho._conta_textos_py` (a referência): os encostos de um ferro
+/// (`segs`, `caixas` infladas, `est` encolhidas) com os outros e com ele mesmo, com os `pesos` (linha de outro, texto
+/// sobre texto, encosto de verdade). Só contagens inteiras.
+#[pyfunction]
+pub fn conta_textos(py: Python<'_>, gf: [Bound<'_, PyAny>; 3], viz: [Bound<'_, PyAny>; 3], pesos: (i64, i64, i64),
+                    so_real: bool) -> PyResult<i64> {
+    let (segs, o_segs) = (linhas4(py, &gf[0])?, linhas4(py, &viz[0])?);
+    let encostos = |i: usize| -> PyResult<i64> {
+        let (c, o) = (linhas4(py, &gf[i])?, linhas4(py, &viz[i])?);
+        let m = c.len() / 4;
+        let entre_si: i64 = (0..m).map(|j| toques(&c[4 * j..4 * j + 4], &c[4 * j + 4..])).sum();
+        Ok(pesos.0 * cortes(&o_segs, &c) + cortes(&segs, &c) + pesos.1 * (toques(&o, &c) + entre_si)
+           + pesos.0 * cortes(&segs, &o))
+    };
+    if so_real {
+        return encostos(2);
+    }
+    let n = encostos(1)?;
+    Ok(if n != 0 { n + pesos.2 * encostos(2)? } else { 0 })
+}
+
+/// As opções de um ferro: [(segs, caixas infladas, caixas encolhidas)].
+fn opcoes(py: Python<'_>, ops: &[[Bound<'_, PyAny>; 3]]) -> PyResult<Vec<[Vec<f64>; 3]>> {
+    ops.iter().map(|o| Ok([linhas4(py, &o[0])?, linhas4(py, &o[1])?, linhas4(py, &o[2])?])).collect()
+}
+
+/// GD.20: `laje_desenho._interacoes_py` (a referência): a matriz (float64 por linhas, em
+/// bytes) dos encostos entre cada opção de um ferro e cada opção de outro.
+#[pyfunction]
+pub fn interacoes_textos<'py>(py: Python<'py>, op_a: Vec<[Bound<'py, PyAny>; 3]>, op_b: Vec<[Bound<'py, PyAny>; 3]>,
+                              pesos: (i64, i64, i64)) -> PyResult<Bound<'py, PyByteArray>> {
+    let (a, b) = (opcoes(py, &op_a)?, opcoes(py, &op_b)?);
+    let mut saida = Vec::with_capacity(8 * a.len() * b.len());
+    for x in &a {
+        for y in &b {
+            let par = |k: usize| pesos.0 * (cortes(&x[0], &y[k]) + cortes(&y[0], &x[k])) + pesos.1 * toques(&x[k], &y[k]);
+            saida.extend_from_slice(&((par(1) + pesos.2 * par(2)) as f64).to_ne_bytes());
+        }
+    }
+    Ok(PyByteArray::new(py, &saida))
+}

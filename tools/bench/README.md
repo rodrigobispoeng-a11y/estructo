@@ -19,6 +19,8 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `gerar_sem_protensao.py` | «Gerar detalhamento» sem a Protensão (SEM_PLANTAS=1: sem as folhas de fôrmas, para medir a 1ª emissão) | `gerar_sem_protensao.py <raiz> <obra.estr> <saida.estr>` |
 | `comparar_saida.py` | duas pastas de emissão: DXF por entidades, PDF sem datas | `comparar_saida.py <pasta_a> <pasta_b>` |
 | `medir_interface.py` | operações da interface numa obra grande, cada uma com cProfile próprio | `medir_interface.py <obra.estr> <saida>` |
+| `medir_gerar_detalhamento.py` | «Gerar detalhamento» pela janela, sem as perspectivas: tempo, CPU do principal e etapas (`GLOBAL=1` prepara a obra; `CRONOS=`, `PYSPY=`) | `PYTHONHASHSEED=0 ESTRUCTO_MEMORIA_LANCES=<pasta> QT_QPA_PLATFORM=xcb xvfb-run -a python medir_gerar_detalhamento.py <raiz> <obra.estr> <saida.estr>` |
+| `comparar_estr.py` | duas obras com o detalhamento gerado: folhas, documentos (com os DXF guardados) e vistas, sem os ids sorteados | `comparar_estr.py <raiz> <a.estr> <b.estr>` |
 | `gd.py` | `tools/emitir_obra` com o tempo de cada etapa do «Gerar detalhamento» (`SEM_RENDER=1`, `CRONOS=mod:func,...`, `OBRA_JSON`; usar `ESTRUCTO_MEMORIA_LANCES=<pasta>`) | `gd.py <raiz> <pasta TQS\|.estr> <saída> <rótulo>` |
 | `gd11.py` | renders de cada «Gerar detalhamento» (1ª, 2ª na sessão, `REABRIR=1` depois de gravar e reabrir); com xvfb | `gd11.py <raiz> <.estr> <saída>` |
 | `folhas_it.py` | monta as folhas a partir do projeto gravado antes delas, com assinatura de cada uma | `folhas_it.py <raiz> <.estr> <saída.json>` |

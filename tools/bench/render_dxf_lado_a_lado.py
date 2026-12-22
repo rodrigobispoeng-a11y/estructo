@@ -1,10 +1,9 @@
-import sys
+"""D-2463: os DXF antes × depois de `capturar_lajes_d2463.py` (em /tmp/lajes/cap) num PNG lado a lado por face."""
 import matplotlib; matplotlib.use("Agg")
 import ezdxf, matplotlib.pyplot as plt
 from ezdxf.addons.drawing import Frontend, RenderContext
 from ezdxf.addons.drawing.config import BackgroundPolicy, ColorPolicy, Configuration
 from ezdxf.addons.drawing.matplotlib import MatplotlibBackend
-from ezdxf import bbox
 cfg = Configuration(background_policy=BackgroundPolicy.WHITE, color_policy=ColorPolicy.BLACK, min_lineweight=0.15)
 d0 = "/tmp/lajes/cap/"
 for face in ("positiva", "negativa"):

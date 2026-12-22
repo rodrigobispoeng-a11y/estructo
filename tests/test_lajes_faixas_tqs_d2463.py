@@ -106,7 +106,14 @@ def test_faixa_unica_com_a_media_como_o_tqs():
     assert not g2.unica and g2.md_zona_max == pytest.approx(10.0)
 
 
-def test_criterios_desligados_por_padrao():
+def test_criterios_ligados_por_padrao(lajes_padrao_tqs_d2463):
+    # Eng. Rodrigo, 22/12/2026 (cartão da D-2463): os três ligados e %M1 = 85 %
     for chave in ("lajes_altura_util_camadas_tqs", "lajes_faixa_unica_media_tqs", "lajes_minima_md_min_tqs"):
         d = cr.POR_CHAVE[chave]
-        assert d.tipo == "sim/não" and d.padrao is False
+        assert d.tipo == "sim/não" and d.padrao is True
+    assert cr.POR_CHAVE["lajes_faixas_pm1"].padrao == pytest.approx(0.85)
+
+
+def test_padrao_novo_chega_ao_valor_efetivo(lajes_padrao_tqs_d2463):
+    assert cr.valor_efetivo("lajes_minima_md_min_tqs", [], "NBR 6118:2023").valor is True
+    assert cr.valor_efetivo("lajes_faixas_pm1", [], "NBR 6118:2023").valor == pytest.approx(0.85)

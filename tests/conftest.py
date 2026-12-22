@@ -64,6 +64,37 @@ def tema_do_aplicativo(qapp):
     aplicar_tema(qapp, "claro")
 
 
+# D-2463 (VI.11e3c, Eng. Rodrigo 22/12/2026): os padrões das lajes maciças passaram às faixas do TQS (d por direção,
+# mínima pelo Md,mín, faixa única com M̄ e %M1 = 85 %). Os testes de antes, com oráculos à mão escritos com a Tabela 19.1,
+# d da principal embaixo, Mmáx na zona e %M1 = 80 % (D-1396), rodam com o padrão de antes, sem mudar o oráculo; o
+# comportamento novo tem o próprio teste (test_lajes_faixas_tqs_d2463, fixture `lajes_padrao_tqs_d2463`)
+PADRAO_LAJES_ANTES_D2463 = {"lajes_altura_util_camadas_tqs": False, "lajes_minima_md_min_tqs": False,
+                            "lajes_faixa_unica_media_tqs": False, "lajes_faixas_pm1": 0.80}
+
+
+@pytest.fixture(scope="session", autouse=True)
+def lajes_padrao_antes_d2463():
+    import dataclasses
+
+    from estructo import criterios as cr
+    novos = {k: cr.POR_CHAVE[k] for k in PADRAO_LAJES_ANTES_D2463}
+    with pytest.MonkeyPatch.context() as mp:     # pelo padrão do catálogo: os fixtures de módulo (faixas_d444) ficam por cima
+        for k, v in PADRAO_LAJES_ANTES_D2463.items():
+            mp.setitem(cr.POR_CHAVE, k, dataclasses.replace(novos[k], padrao=v))
+        mp.setattr(cr, "PADROES_NOVOS_D2463", novos, raising=False)
+        yield
+
+
+@pytest.fixture(scope="module")
+def lajes_padrao_tqs_d2463():
+    """D-2463: o padrão novo do catálogo (as faixas do TQS) dentro de um módulo de teste."""
+    from estructo import criterios as cr
+    with pytest.MonkeyPatch.context() as mp:
+        for k, d in cr.PADROES_NOVOS_D2463.items():
+            mp.setitem(cr.POR_CHAVE, k, d)
+        yield
+
+
 @pytest.fixture(scope="session", autouse=True)
 def coleta_de_lixo_como_no_programa(qapp):
     """Como o app.py (estabilidade, 28/11/2026): a coleta de lixo do Python só na linha da interface

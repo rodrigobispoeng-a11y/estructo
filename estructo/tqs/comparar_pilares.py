@@ -272,20 +272,22 @@ def lances_do_estructo(proc, normais: dict[str, list[NormalLance]] | None = None
 TOL_LADO_CM = 0.5                     # D-2453: lado do TQS × lado do Estructo para achar a face H
 
 
-def faces_do_arranjo_tqs(b_tqs: float, h_tqs: float, arranjo: tuple[int, int, int], b_cm: float, h_cm: float
-                         ) -> list[tuple[int, int]]:
+def faces_do_arranjo_tqs(b_tqs: float, h_tqs: float, arranjo: tuple[int, int, int], b_cm: float, h_cm: float,
+                         quadrada: str = "eixos") -> list[tuple[int, int]]:
     """D-2453: o arranjo da LISPIL (Nb, NbH, NbB; NbH barras em cada face de lado H, cantos incluídos, e NbB
     intermediárias em cada face de lado B) nas faces do lance do Estructo, b (em x) × h (em y), como (nx, ny) do
-    `arranjos.ArranjoRetangular`. A face de lado H é a do lado do Estructo com o mesmo comprimento; na seção quadrada
-    as duas orientações servem (a comparação fica com o MAIOR necessário: HIPÓTESE CONSERVADORA). [] se o arranjo não
-    fecha (2·NbH + 2·NbB ≠ Nb) ou os lados não casam."""
+    `arranjos.ArranjoRetangular`. A face de lado H é a do lado do Estructo com o mesmo comprimento. Na seção quadrada,
+    VI.11d3c6 (D-2456): o B do TQS no b do Estructo (os eixos do pilar importado), como na retangular; a D-2453 ficava
+    com o MAIOR necessário das duas orientações, e com o arranjo 6 ø16 (3/0) do P11 L6 do EST-OP-CARGAS-16B (TQS 8,79)
+    pegava a orientação que o TQS não usa (10,76). `quadrada="maior"` volta à regra antiga. [] se o arranjo não fecha
+    (2·NbH + 2·NbB ≠ Nb) ou os lados não casam."""
     nb, nbh, nbb = arranjo
     if nbh < 2 or nbb < 0 or 2 * nbh + 2 * nbb != nb:
         return []
     out = []
     if abs(h_cm - h_tqs) <= TOL_LADO_CM and abs(b_cm - b_tqs) <= TOL_LADO_CM:
         out.append((nbb + 2, nbh))            # faces de lado H paralelas a y
-    if abs(b_cm - h_tqs) <= TOL_LADO_CM and abs(h_cm - b_tqs) <= TOL_LADO_CM:
+    if (not out or quadrada == "maior") and abs(b_cm - h_tqs) <= TOL_LADO_CM and abs(h_cm - b_tqs) <= TOL_LADO_CM:
         out.append((nbh, nbb + 2))            # faces de lado H paralelas a x
     return list(dict.fromkeys(out))
 

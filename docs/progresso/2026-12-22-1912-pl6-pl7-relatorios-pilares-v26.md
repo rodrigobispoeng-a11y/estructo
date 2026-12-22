@@ -1,4 +1,4 @@
-# PL.6 e PL.7: relatórios de pilares contra o TQS V26
+## 22/12/2026 — PL.6 e PL.7: relatórios de pilares contra o TQS V26
 
 - **O que mudou:** CARPIL com a tabela das vigas de transição; LISPIL do pilar-parede com a chamada dos efeitos
   localizados, e cada bitola agora só aparece se as faixas da 15.9.3 passam (antes a nota dizia «passa» sem essa

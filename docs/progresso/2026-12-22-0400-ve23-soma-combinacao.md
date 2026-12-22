@@ -1,4 +1,4 @@
-# 22/12/2026 04h00 — VE.23: soma da combinação no núcleo e atores soltos depois do quadro
+## 22/12/2026 — VE.23: soma da combinação no núcleo e atores soltos depois do quadro
 
 **Item:** VE.23 (docs/roadmap/40-ve.md), frente do visualizador de esforços (thread «Acelerar o visualizador de esforços (3)»).
 

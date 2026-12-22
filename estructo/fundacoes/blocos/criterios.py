@@ -128,7 +128,7 @@ class ParametrosBlocos:
         nec = replace(nec, faixas=fx, as_uniforme_x=max(nec.as_uniforme_x, soma["x"]),
                       as_uniforme_y=max(nec.as_uniforme_y, soma["y"]), avisos=tuple(nec.avisos) + (
             "tirantes principais pelo MBT do TQS: a mesma reação em todas as estacas (n·Rmáx com o peso próprio), "
-            "Rs = Rd·c/z com o nó a ap/4 do eixo do pilar (D-2365)",))
+            "Rs = Rd·c/z com o nó a ap/4 (ap/3 com três colunas) do eixo do pilar (D-2365, D-2447)",))
         return mb.igualar_quadrado(bloco, nec, self.quadrado_tolerancia)
 
     def ancoragem(self) -> dict:

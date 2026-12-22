@@ -69,7 +69,7 @@ def abrir_catalogo(janela) -> bool:
     capas = {"Nervurada": float(_criterio(janela, "lajes_enchimento_capa_nervurada")),
              "Treliçada": float(_criterio(janela, "lajes_enchimento_capa_trelicada"))}
     dialogo = JanelaEnchimentos(itens, itens_do_usuario(janela), avisos, capas, getattr(janela, "_enchimento", None),
-                                janela)
+                                janela, float(_criterio(janela, "lajes_enchimento_altura_vigota")))
     janela._dialogo_enchimentos = dialogo                # para os testes e as capturas
     resposta = dialogo.exec()
     gravar_itens_do_usuario(dialogo.itens_usuario)

@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogBut
 from estructo.modelo import enchimentos as en
 from estructo.unidades import KN_POR_TF
 from estructo_ui.entrada import CampoNumerico
+from estructo_ui.janelas.esquema_enchimento import QuadroEnchimento
 
 COLUNAS = ("Fabricante", "Nome", "Vazio em x (cm)", "Vazio em y (cm)", "Altura (cm)", "Intereixo x × y (cm)",
            "Capa (cm)", "Peso (kgf/m³)", "Origem")
@@ -79,11 +80,12 @@ class JanelaItemProprio(QDialog):
 class JanelaEnchimentos(QDialog):
     """Escolha do enchimento. `acao` sai "distribuir" ou "inserir"; `escolha()` dá (item, capa, ângulo em graus)."""
 
-    def __init__(self, itens_tqs, itens_usuario, avisos=(), capas=None, atual=None, pai=None) -> None:
+    def __init__(self, itens_tqs, itens_usuario, avisos=(), capas=None, atual=None, pai=None,
+                 altura_vigota: float = 0.03) -> None:
         super().__init__(pai)
         self.setObjectName("janelaEnchimentos")
         self.setWindowTitle("Catálogo de enchimentos")
-        self.resize(1040, 620)
+        self.resize(1400, 700)
         self.itens_tqs = list(itens_tqs)
         self.itens_usuario = list(itens_usuario)
         self.capas = dict(capas or {"Nervurada": 0.05, "Treliçada": 0.04})
@@ -110,7 +112,11 @@ class JanelaEnchimentos(QDialog):
         self.tabela.verticalHeader().setVisible(False)
         self.tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.tabela.horizontalHeader().setStretchLastSection(True)
-        caixa.addWidget(self.tabela, 1)
+        lista = QHBoxLayout()
+        lista.addWidget(self.tabela, 1)
+        self.quadro = QuadroEnchimento(altura_vigota)     # CT.2: o bloco escolhido em 3D e a seção da laje, cotados
+        lista.addWidget(self.quadro)
+        caixa.addLayout(lista, 1)
         proprios = QHBoxLayout()
         self.botao_novo = QPushButton("Novo tamanho…")
         self.botao_apagar = QPushButton("Apagar tamanho próprio")
@@ -141,6 +147,7 @@ class JanelaEnchimentos(QDialog):
         self.botao_distribuir.clicked.connect(lambda: self._sair("distribuir"))
         self.botao_inserir.clicked.connect(lambda: self._sair("inserir"))
         caixa.addWidget(botoes)
+        self.capa.valorAlterado.connect(lambda _v: self._mostrar_quadro())
         self.tipo.currentTextChanged.connect(self._trocou_tipo)
         self.fabricante.currentTextChanged.connect(self._preencher)
         self.tabela.itemSelectionChanged.connect(self._ao_escolher)
@@ -154,6 +161,7 @@ class JanelaEnchimentos(QDialog):
             self.capa.definir_valor(capa)
             self.angulo.definir_valor(math.radians(angulo))
             self.fracionamento.setCurrentText(item.fracionamento)
+            self._mostrar_quadro()                        # com a capa guardada
         else:
             self._trocou_tipo()
 
@@ -223,6 +231,10 @@ class JanelaEnchimentos(QDialog):
         if item is not None:
             self.capa.definir_valor(item.capa if item.capa > 0 else self.capas.get(item.tipo_laje, 0.05))
             self.fracionamento.setCurrentText(item.fracionamento)
+        self._mostrar_quadro()
+
+    def _mostrar_quadro(self) -> None:
+        self.quadro.mostrar(self.item_escolhido(), self.capa.valor() or 0.0)
 
     # --- itens próprios ------------------------------------------------------------------------------------------
     def novo_item(self, item: en.ItemEnchimento | None = None) -> en.ItemEnchimento | None:

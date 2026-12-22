@@ -208,6 +208,49 @@ def item_dos_dados(dados: dict) -> ItemEnchimento:
     return item
 
 
+@dataclass(frozen=True)
+class DirecaoDoEsquema:
+    """As medidas da seção numa direção de nervura (m), com os nomes das telas de laje: médio, inferior, superior."""
+    intereixo: float
+    medio: float                            # TM: tamanho médio do vazio
+    inferior: float                         # EI: largura da nervura embaixo
+    superior: float                         # ES: largura da nervura em cima (bl na treliçada)
+
+
+@dataclass(frozen=True)
+class EsquemaDoItem:
+    """CT.2: o que o quadro do bloco cota (m). Bloco em 3D: comprimento em x e largura em y, embaixo e em cima, e a
+    altura; `encaixe` é a altura do rebaixo sobre a base da vigota (0 = faces inclinadas ou retas)."""
+    x_inferior: float
+    x_superior: float
+    y_inferior: float
+    y_superior: float
+    altura: float
+    encaixe: float
+    horizontal: DirecaoDoEsquema            # nervuras que correm em x
+    vertical: DirecaoDoEsquema | None       # nervuras que correm em y; None = unidirecional
+
+
+def esquema_do_item(item: ItemEnchimento, altura_vigota: float = 0.0) -> EsquemaDoItem | None:
+    """Medidas do quadro do bloco, ou None se as do catálogo são incoerentes (`validar_item`). Pela D-99 a extensão em x
+    vem de `vazio_*_y`. Treliçada com o bloco mais largo em cima: encaixe de `altura_vigota` sobre a base da vigota."""
+    if validar_item(item):
+        return None
+    f = item.forma
+    (xi, xs), (yi, ys) = extensoes_do_vazio(f)
+    duas = f.tipo == "bidirecional"
+    if not duas:
+        xi = xs = f.comprimento
+    if min(xi, xs, yi, ys) <= 0:
+        return None
+    encaixe = altura_vigota if item.tipo_laje == "Treliçada" and ys > yi and 0 < altura_vigota < f.altura else 0.0
+
+    def direcao(e, inferior, superior):
+        return DirecaoDoEsquema(e, (inferior + superior) / 2, e - inferior, e - superior)
+    return EsquemaDoItem(xi, xs, yi, ys, f.altura, encaixe, direcao(f.intereixo_x, yi, ys),
+                         direcao(f.intereixo_y, xi, xs) if duas else None)
+
+
 # --- geometria ------------------------------------------------------------------------------------------------------
 def pegada(forma: FormaNervura) -> tuple[float, float]:
     """Extensões da pegada em planta nos eixos da fôrma (ao longo de x, ao longo de y), m: a maior das larguras de

@@ -2557,9 +2557,7 @@ class _Gerador:
         retangulo = bool(self._nerv.get("pontas_uni"))
         if retangulo:
             largura = s.largura_mesa          # todas as nervuras iguais no .GRE, também a encostada na viga
-        ident = ct.id_curto("S", "T_nervura", ct.arred(largura), ct.arred(s.bw_inferior), ct.arred(s.bw_superior),
-                            ct.arred(s.altura_total), ct.arred(capa), ct.arred(s.largura_mesa),
-                            *(("bw x h",) if retangulo else ()))
+        ident = ct.id_da_nervura(largura, s.bw_inferior, s.bw_superior, s.altura_total, capa, s.largura_mesa, retangulo)
         if ident not in self.secoes and retangulo:
             bw, h = s.bw_medio, s.altura_total
             dims = (("largura", largura), ("bw_inferior", s.bw_inferior), ("bw_superior", s.bw_superior),

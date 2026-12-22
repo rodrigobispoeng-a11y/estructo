@@ -250,22 +250,29 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
     par = lp.dimensionamento.parametros
     saida = [ItemMemoria(f"{lp.nome}: dados da nervurada", [
         f"vãos entre eixos {_n(pa.vao_x)} m (x) × {_n(pa.vao_y)} m (y); fck = {_n(par.fck, 0)} MPa, "
-        f"c = {_n(par.cobrimento * 100, 1)} cm; barras de {nd.ordem[0]} embaixo (menor vão)",
-        *[f"nervuras em {d}: seção T (NBR 6118:2023 14.6.2.2) bw = {_n(s.bw * 100, 1)} cm (a menor), "
+        f"c = {_n(par.cobrimento * 100, 1)} cm; barras de {nd.ordem[0]} embaixo "
+        f"({'direção das nervuras' if nd.unidirecional else 'menor vão'})",
+        *[f"nervuras em {d}: retângulo bw × h, sem a mesa (D-2552), {_n(s.bw * 100, 1)} × {_n(s.h * 100, 0)} cm, "
+          f"intereixo {_n(s.intereixo * 100, 1)} cm" if nd.unidirecional else
+          f"nervuras em {d}: seção T (NBR 6118:2023 14.6.2.2) bw = {_n(s.bw * 100, 1)} cm (a menor), "
           f"bf = {_n(s.bf * 100, 1)} cm, hf = {_n(s.hf * 100, 0)} cm, h = {_n(s.h * 100, 0)} cm, intereixo "
           f"{_n(s.intereixo * 100, 1)} cm" for d, s in sorted(nd.secoes.items())],
         f"esforços: grelha do pavimento com as linhas nas nervuras (K.3d8b); Md da nervura = m·b da linha "
-        f"(b = largura tributária); agrupamento %M1/%M2 (D-444); {mom.barras} barras"])]
+        f"(b = largura tributária); "
+        + ("cada nervura com o momento dela" if nd.unidirecional else "agrupamento %M1/%M2 (D-444)")
+        + f"; {mom.barras} barras"])]
     for d in nd.ordem:
         outra = "y" if d == "x" else "x"
         for n in nd.nervuras[d]:
             a = n.arranjo
             det = n.arranjo_detalhado
-            it = ItemMemoria(f"Nervura em {d}, {outra} = {_n(n.coord)} m", ok=n.ok, papel="nervura", direcao=d)
+            it = ItemMemoria(f"{n.rotulo} em {d}, {outra} = {_n(n.coord)} m", ok=n.ok, papel="nervura", direcao=d)
             it.linhas += [
                 f"Md = {fmt.m(n.md, False)} (b = {_n(n.largura)} m, {n.combinacao})",
                 f"d = {_n(n.d * 100, 2)} cm",
-                f"As,calc = {_n(n.as_calc, 3)} cm² (17.2, seção T), As,mín = {_n(n.as_min, 3)} cm² (17.3.5.2.1)",
+                f"As,calc = {_n(n.as_calc, 3)} cm² (17.2, "
+                + (f"retângulo {_n(n.faixa * 100, 1)} × {_n(pa.h * 100, 0)} cm" if n.faixa else
+                   "retângulo bw × h" if nd.unidirecional else "seção T") + f"), As,mín = {_n(n.as_min, 3)} cm² (17.3.5.2.1)",
                 f"adotado {a.n} ø{a.phi:g}" + (" uma sobre a outra (18.3.2.2)" if a.empilhadas else "")
                 + f" = {_n(a.area, 3)} cm² " + ("OK" if a.area >= n.as_necessaria - 1e-9 else "INSUFICIENTE")
                 + (f"; detalhado {det.n} ø{det.phi:g} com a faixa vizinha (D-500)" if det is not None else ""),
@@ -276,12 +283,16 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
             it.linhas += [f"aviso: {x}" for x in n.avisos]
             saida.append(it)
     for cam in lp.dimensionamento.camadas:
-        s = nd.secoes[cam.direcao]
+        s = nd.secoes.get(cam.direcao)
         it = ItemMemoria(f"{cam.papel.capitalize()} {cam.lado}: barras em {cam.direcao}, na capa", ok=cam.ok,
                          papel=cam.papel, direcao=cam.direcao, lado=cam.lado)
-        it.linhas.append(f"seção resistente: nervura com a mesa tracionada, {_n(s.bw_inferior * 100, 1)} × "
-                         f"{_n(s.h * 100, 0)} cm por intereixo (D-500); As por metro = As da nervura / intereixo")
-        it.linhas += _armadura(cam, fmt, s.h, par.cobrimento, "barra na capa")
+        if s is None or "faixa maciça" in cam.regra_min:
+            it.linhas.append("seção resistente: faixa maciça da ponta das nervuras, altura "
+                             f"{_n(pa.h * 100, 0)} cm; As por metro de faixa, só na largura dela (D-2552)")
+        else:
+            it.linhas.append(f"seção resistente: nervura com a mesa tracionada, {_n(s.bw_inferior * 100, 1)} × "
+                             f"{_n(s.h * 100, 0)} cm por intereixo (D-500); As por metro = As da nervura / intereixo")
+        it.linhas += _armadura(cam, fmt, pa.h if s is None else s.h, par.cobrimento, "barra na capa")
         saida.append(it)
     for reg in getattr(nd, "regioes", ()) or ():
         saida.append(_regiao_txt(reg, fmt, par))
@@ -290,12 +301,17 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
         from estructo.lajes import nervurada as nv
         it = ItemMemoria("Armadura de mesa (tela soldada)", ok=md.ok, papel="mesa")
         it.linhas += [
+            (f"faixa sobre as nervuras, vão = intereixo = {_n(md.lado * 100, 0)} cm, simplesmente apoiada "
+             "(conservador, D-2552)") if md.uma_direcao else
             f"placa quadrada de lado = intereixo = {_n(md.lado * 100, 0)} cm, simplesmente apoiada nas nervuras "
             "(conservador, D-500 item 11)",
             f"pd = 1,4·(25·hf + cargas) = {_n(md.pd, 2)} kN/m² (hf = {_n(md.hf * 100, 1)} cm)",
+            f"Md = pd·l²/8 = {_n(md.pd, 2)} × {_n(md.lado, 2)}² / 8 = {_n(md.md, 3)} kN·m/m" if md.uma_direcao else
             f"Md = β·pd·l² = {_n(nv.BETA_MESA, 4)} × {_n(md.pd, 2)} × {_n(md.lado, 2)}² = {_n(md.md, 3)} kN·m/m "
             "(Timoshenko §30, ν = 0,2)",
             f"d = hf/2 = {_n(md.d * 100, 1)} cm; CA-60; As = {_n(md.as_calc, 2)} cm²/m (17.2.2)",
+            (f"As,mín = máx(0,9; 20 % da armadura das nervuras; 0,5·ρmín·b·hf) = {_n(md.as_min, 2)} cm²/m "
+             "(Tabela 19.1, armadura secundária)") if md.uma_direcao else
             f"As,mín = 0,67·ρmín·b·hf = {_n(md.as_min, 2)} cm²/m (Tabela 19.1)",
             f"tela sugerida (menor quadrada que atende): {md.sugerida or '—'}"
             + (f" ({_n(nv.area_tela(md.sugerida), 2)} cm²/m)" if md.sugerida else ""),

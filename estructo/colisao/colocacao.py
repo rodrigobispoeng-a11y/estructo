@@ -1761,7 +1761,8 @@ def _enchimentos(l: dict) -> list:
         if not rs:
             continue
         outra = "y" if d == "x" else "x"
-        ua, ub = faces[d]
+        # nervurada unidirecional (D-2552): o enchimento para na faixa maciça das pontas das nervuras
+        ua, ub = lim[d] if l.get("tipo") == "nervurada" else faces[d]
         ta, tb = lim[outra]
         # as bordas: da face da viga (ou da faixa maciça) à nervura da ponta, com a face da viga reta
         cortes = [(ta, 0.0, 0.0)] + rs + [(tb, 0.0, 0.0)]

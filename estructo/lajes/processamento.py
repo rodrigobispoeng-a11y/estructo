@@ -635,18 +635,22 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         continuas = {d: sum(1 for lado in lp.painel.lados_da_direcao(d) if lp.painel.apoios[lado].vizinha_id)
                      for d in ("x", "y")}
         lp.cubetas = en.cubetas_da_laje(lida)
+        uni = n.forma.tipo != "bidirecional"
         lp.nervurada = nv.dimensionar(lp.painel, lp.momentos, n, par, proc, continuas, nervuradas[0], nervuradas[1],
-                                      *nervuradas[4:8], pilares=_pilares_sem_viga(edificio, pav, laje))
+                                      *nervuradas[4:8], pilares=_pilares_sem_viga(edificio, pav, laje),
+                                      larguras_faixas=_larguras_das_faixas_uni(lp, lida, proc) if uni else None)
         lado = max(s.intereixo for s in lp.nervurada.secoes.values())
-        lp.nervurada.mesa = lado > nervuradas[2] + 1e-9
+        lp.nervurada.mesa = uni or lado > nervuradas[2] + 1e-9       # D-2552: na unidirecional a capa sempre com tela
         if lp.nervurada.mesa and nervuradas[3] == "Nenhuma":
-            lp.nervurada.avisos.append(f"cubeta acima de {nervuradas[2] * 100:g} cm pede armadura de mesa na capa e o "
-                                       "critério da tela está em «Nenhuma»")
+            lp.nervurada.avisos.append(("capa da nervurada unidirecional" if uni else
+                                        f"cubeta acima de {nervuradas[2] * 100:g} cm")
+                                       + " pede armadura de mesa na capa e o critério da tela está em «Nenhuma»")
         elif lp.nervurada.mesa:
             # 19h14: a mesa dimensionada à flexão com a carga da laje; a tela sugerida é a menor quadrada que atende
             q = sum(float(c.valor) for c in (getattr(lida, "cargas", None) or []) if hasattr(c, "valor"))
             hf = min(s.hf for s in lp.nervurada.secoes.values())
-            lp.nervurada.mesa_dim = nv.dimensionar_mesa(lado, hf, q, par.fck, nervuradas[3])
+            as_nerv = max(x.arranjo.area for x in lp.nervurada.nervuras[lp.nervurada.ordem[0]]) / lado if uni else None
+            lp.nervurada.mesa_dim = nv.dimensionar_mesa(lado, hf, q, par.fck, nervuradas[3], as_nerv)
             lp.nervurada.avisos += lp.nervurada.mesa_dim.avisos
             if getattr(lida, "cargas_lineares", None):
                 lp.nervurada.avisos.append("parede sobre a laje: a carga linear não entra na mesa (D-500 item 11); "
@@ -655,6 +659,11 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, negativo_submultiplo=submultiplo,
                               negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga,
                               negativo_dobra_no_vao=False)
+        if uni:                                        # D-2552: no lado paralelo às nervuras, só nas faixas maciças
+            transversal = lp.nervurada.ordem[1]
+            for p in lp.armacao.posicoes:
+                if p.direcao == transversal:
+                    nv.restringir_as_faixas(p, lp.nervurada.faixas_macicas(transversal))
         # os positivos por nervura primeiro (N1, N2...), depois os negativos
         positivos = nv.armar_positivos(lp.nervurada, par.cobrimento, dobra)
         # fatia 8 (D-502): complementares e negativos das regiões maciças
@@ -669,6 +678,38 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
             lp.erro += " ou faça uma faixa maciça na borda livre (Lajes › Capitéis; L.10n5, D-504)"
         return
     lp.avisos += lp.nervurada.avisos + lp.armacao.avisos
+
+
+def _larguras_das_faixas_uni(lp, lida, proc) -> dict:
+    """D-2552: {coordenada: largura} das faixas maciças das pontas da nervurada unidirecional na grelha; vazio quando a
+    malha montada não é a do TQS (D-2550), em que as transversais são só linhas da capa."""
+    from estructo.analitico import cargas as cg
+    snap = proc.snapshot
+    barras = [b for b in snap.barras if b.tipo == "grelha_laje" and b.origem[0].elemento_id == lp.laje_id]
+    if not cg.nervurada_uni_tqs(snap, lida, barras):
+        return {}
+    formas = {s.id: s.forma for s in snap.secoes}
+    larguras = es.larguras_das_secoes(snap)
+    return {es._alinhamento(snap, b, d, lp.painel): larguras[b.id] for b in barras
+            if formas[b.secao_id] != "T_nervura" and b.id in larguras and (d := es._direcao(b)) is not None}
+
+
+def _negativo_nas_faixas(lp, lado, lb, lado_b, d, par, existente: float = 0.0):
+    """(camada, faixas maciças) do negativo de continuidade nas faixas das duas unidirecionais do apoio (D-2552); None
+    se nenhuma tem faixa na direção `d` ou se o negativo existente basta."""
+    com = [(q, la, q.nervurada.faixas_macicas(d)) for q, la in ((lp, lado), (lb, lado_b)) if q.nervurada is not None]
+    com = [c for c in com if c[2]]
+    if not com:
+        return None
+    fina = min((q for q, _la, _f in com), key=lambda q: q.painel.h)
+    m = max(q.momentos.negativo.get(la, 0.0) for q, la, _f in com)
+    cam = nv.negativo_das_faixas(fina.painel, lado, d, None, par, borda=False, existente=existente, m=m)
+    if cam.as_necessaria <= 1e-9:
+        return None
+    faixas: list = []
+    for _q, _la, fs in com:            # as das duas lajes no mesmo alinhamento são uma só
+        faixas += [f for f in fs if all(abs(f.coord - g.coord) > (f.faixa + g.faixa) / 2 for g in faixas)]
+    return cam, faixas
 
 
 def _no_painel(contorno, painel) -> bool:
@@ -699,6 +740,7 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                 lp.avisos.append(f"{lado}: continuidade com {ap.vizinha} sem o negativo (a vizinha não foi detalhada)")
                 continue
             lado_b = pn.oposto(lado)
+            so_nas_faixas = None                   # D-2552: faixas maciças em que o negativo fica
             if lp.trelicada is not None:
                 # fatia 5: treliçada com treliçada, só nas vigas onde as vigotas das duas se apoiam (D-448)
                 ta, tb = lp.trelicada, lb.trelicada
@@ -722,13 +764,22 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                 # fatia 6 (D-500 item 6): nervurada com vizinha: a nervura com a mesa tracionada governa (a de menor
                 # altura quando as duas são nervuradas)
                 d = "x" if lado in ("x0", "x1") else "y"
-                secs = [q.nervurada.secoes[d] for q in (lp, lb) if q.nervurada is not None]
-                sec = min(secs, key=lambda q: q.h).como_vigota()
-                m = max(lp.momentos.negativo.get(lado, 0.0), lb.momentos.negativo.get(lado_b, 0.0))
+                secs = [q.nervurada.secoes[d] for q in (lp, lb) if q.nervurada is not None
+                        and d in q.nervurada.secoes]
                 try:
-                    cam = tl.negativo(lp.painel, lado, d, m, sec, par, borda=False,
-                                      papel=dm.NEGATIVA_CONTINUIDADE)
-                except tl.ErroTrelicada as erro:
+                    if secs:
+                        sec = min(secs, key=lambda q: q.h).como_vigota()
+                        # D-2552: o momento da faixa maciça da unidirecional fica nela, não na nervura da vizinha
+                        m = max(q.momentos.negativo.get(la, 0.0) for q, la in ((lp, lado), (lb, lado_b))
+                                if q.nervurada is None or d in q.nervurada.secoes)
+                        cam = tl.negativo(lp.painel, lado, d, m, sec, par, borda=False,
+                                          papel=dm.NEGATIVA_CONTINUIDADE)
+                    else:
+                        so_nas_faixas = _negativo_nas_faixas(lp, lado, lb, lado_b, d, par)
+                        if so_nas_faixas is None:
+                            continue
+                        cam = so_nas_faixas[0]
+                except ValueError as erro:           # `ErroTrelicada` e o Md que não cabe na faixa maciça
                     lp.erro = f"{lado}: continuidade com {ap.vizinha}: {erro}"
                     lb.avisos.append(f"{lado_b}: continuidade com {lp.nome} sem o negativo ({lp.nome} recusada)")
                     continue
@@ -771,6 +822,21 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
             else:
                 novas = [am.armar_continuidade(lp.painel, lado, lb.painel, cam, par.cobrimento, submultiplo, minimo,
                                                fracao, dobra_no_vao=dobra_vao and not capa, ancoragem=anc_m)]
+                if so_nas_faixas is not None:
+                    nv.restringir_as_faixas(novas[0], so_nas_faixas[1])
+                elif capa:
+                    # D-2552: o que falta nas faixas maciças da unidirecional além do negativo que cruza a viga
+                    try:
+                        falta = _negativo_nas_faixas(lp, lado, lb, lado_b, cam.direcao, par, existente=cam.as_efetiva)
+                    except ValueError as erro:
+                        lp.erro, falta = f"{lado}: continuidade com {ap.vizinha}: {erro}", None
+                    if falta is not None:
+                        lp.dimensionamento.camadas.append(falta[0])
+                        extra = am.armar_continuidade(lp.painel, lado, lb.painel, falta[0], par.cobrimento, submultiplo,
+                                                      minimo, fracao, dobra_no_vao=False)
+                        nv.restringir_as_faixas(extra, falta[1])
+                        novas.append(extra)
+                        lp.avisos += [f"{falta[0].papel} {lado}: {a}" for a in falta[0].avisos]
             for pos in novas:
                 pos.marca = len(lp.armacao.posicoes) + 1
                 lp.armacao.posicoes.append(pos)

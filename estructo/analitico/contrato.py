@@ -27,6 +27,13 @@ def id_curto(prefixo: str, *partes: Any) -> str:
     return prefixo + hashlib.sha256(texto.encode("utf-8")).hexdigest()[:12]
 
 
+def id_da_nervura(largura, bw_inferior, bw_superior, h, capa, intereixo, retangulo: bool = False) -> str:
+    """O id da seção `T_nervura`; `retangulo`: a da nervurada unidirecional do TQS (bw × h, D-2550), que o id distingue
+    da T de mesmas medidas."""
+    return id_curto("S", "T_nervura", *(arred(x) for x in (largura, bw_inferior, bw_superior, h, capa, intereixo)),
+                    *(("bw x h",) if retangulo else ()))
+
+
 def arred(v: float) -> float:
     r = round(float(v), CASAS)
     return 0.0 if r == 0 else r

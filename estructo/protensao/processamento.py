@@ -326,7 +326,10 @@ def dimensionamento_da_passiva(entrada, esforco_elu: EsforcoViga, prot: Protensa
     esf = esforco_equivalente(esforco_elu, prot, entrada, par)
     # D-2364: o M_eq inverte a área do VigaCalc com o d′ fixo (`par.d_linha`); a altura útil com o estribo de cada vão
     # (`estribo_do_vao_d`, D-2321) mudaria a área de volta (estribo mínimo de 12 cm sobe a bitola: ø6,3 em vez de ø5)
-    res = dm.dimensionar_viga(entrada, esf, replace(par, estribo_do_vao_d=False))
+    # D-2495/D-2496: as leituras do CAD/Vigas das vigas de concreto armado ficam fora: o momento equivalente devolve a
+    # área da passiva só com o d′ e a seção com que foi montado, e o cortante da protendida não foi conferido no RELDTVeT
+    res = dm.dimensionar_viga(entrada, esf, replace(par, estribo_do_vao_d=False, cg_minimo_positivo_d=False,
+                                                    positivo_pontos_leitura=0, cortante_eixo_apoio_tqs=False))
     r = prot.dimensionamento
     flexao = []
     for sf in res.flexao:

@@ -338,6 +338,16 @@ def vigas_materiais_classe_antes_d2429():
 
 
 @pytest.fixture(scope="module")
+def vigas_positivo_cg_antes_d2495():
+    """VI.11c3h (D-2495, 22/12/2026): os oráculos à mão do positivo escritos com o d′ do arranjo rodam com o padrão de
+    antes de `vigas_d_cg_minimo_positivo` («não»), sem mudar o oráculo. O d′ mínimo tem o próprio teste
+    (test_vigas_cg_minimo_positivo_d2495)."""
+    mp = _padrao_antigo("vigas_d_cg_minimo_positivo", False)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
 def lajes_materiais_classe_antes_d2430():
     """VI.11c2v (D-2430, 21/12/2026): os oráculos à mão das lajes escritos com as resistências da classe (C30 = 30 MPa,
     CA-50 = 500 MPa) rodam com o padrão de antes de `lajes_materiais_kgf_tqs` («não»), sem mudar o oráculo. A

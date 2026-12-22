@@ -385,6 +385,24 @@ def _vtk_celulas(tamanhos, conectividade):
     return cel
 
 
+def _vtk_triangulos(quads):
+    """VE.28: as faixas (4 índices cada) em dois triângulos cada uma, na ordem em que o VTK as abre, com índices de 32
+    bits: o VTK manda a lista à placa como está. Das faixas de 4 pontos ele tira os triângulos com dois pontos iguais
+    (valor zero na estação) pelos pontos da hora em que monta os índices; guardados para outra combinação, faltariam. Sem
+    área, um triângulo não pinta nenhum pixel."""
+    import numpy as np
+    from vtkmodules.util.numpy_support import numpy_to_vtk
+    from vtkmodules.vtkCommonCore import vtkTypeInt32Array
+    from vtkmodules.vtkCommonDataModel import vtkCellArray
+    q = quads.reshape(-1, 4)
+    t = np.ascontiguousarray(q[:, [0, 1, 2, 0, 2, 3]].reshape(-1), dtype=np.int32)
+    tipo = vtkTypeInt32Array().GetDataType()
+    cel = vtkCellArray()
+    cel.SetData(numpy_to_vtk(np.arange(0, len(t) + 1, 3, dtype=np.int32), deep=True, array_type=tipo),
+                numpy_to_vtk(t, deep=True, array_type=tipo))
+    return cel
+
+
 def _perto_da_origem(pontos) -> bool:
     """VE.25 (22/12/2026): se as coordenadas são pequenas perante o tamanho do desenho (até 100 ×). Aí os float32 vão à
     placa como estão; longe da origem (coordenadas UTM, por exemplo), a conta da placa perderia casas e o VTK continua
@@ -455,12 +473,12 @@ def _estrutura_dos_diagramas(m_b, o_b, laje_b, base, deformada: bool, guardar: b
         h_base = base[k0] + fb * (base[k1] - base[k0])
         h_molde = np.zeros((2 * len(k0), 3), dtype=np.float32)
         h_molde[0::2] = h_base
-        geo.update(p_molde=p_molde, p_src=p_src, p_cor=p_cor, laje_est=laje_est, h_molde=h_molde)
+        geo.update(p_molde=p_molde, p_valor=np.empty(2 * n_est, dtype=np.float64), p_src=p_src, p_cor=p_cor, laje_est=laje_est, h_molde=h_molde)
         geo.update(topo_idx=topo_idx, base_idx=base_idx, p_laje=p_laje,
                    eixos=_vtk_celulas(m_b[~laje_b], base_idx[~laje_est]),
                    eixos_laje=_vtk_celulas(m_b[laje_b], base_idx[laje_est]),
                    polis=_vtk_celulas(np.full(int(q.sum()), 4, dtype=np.int64), quads),
-                   k0=k0, k1=k1, f=f, fb=fb, h_base=h_base,
+                   quads=quads, k0=k0, k1=k1, f=f, fb=fb, h_base=h_base,
                    hach_lin=_vtk_celulas(np.full(len(k0), 2, dtype=np.int64), np.arange(2 * len(k0))),
                    h_laje=laje_b[h_barra])
     geo["linhas"] = _vtk_celulas(m_b, topo_idx)
@@ -509,15 +527,109 @@ def _nucleo_ve26() -> tuple:
     return _NUCLEO_VE26[0]
 
 
+class DadosNaPlaca:
+    """VE.28 (22/12/2026): as camadas dos diagramas (cheio, linha, eixos e hachuras) guardadas entre combinações da mesma
+    grelha ou pórtico. A cada combinação nova só mudam os pontos e as cores: eles são regravados nos mesmos vetores e
+    mandados aos buffers que já estão na placa (`enviar`). Trocar os atores, ou avisar o VTK da mudança (`Modified`),
+    fazia o 1º quadro remontar também os índices de todas as linhas, que não mudam: o VTK 9.5 junta a hora da malha à
+    chave dos índices (`vtkOpenGLPolyDataMapper::BuildIBO`). OBRA-7 no notebook, 1º quadro: 06-LAZER 74 → 36 ms,
+    04-TÉRREO 52 → 33 ms.
+
+    Como o VTK não fica sabendo dos pontos novos, os limites que ele guardou dessas camadas ficam velhos: elas saem da
+    conta da cena (`SetUseBounds`) e entra o ator «limites», um triângulo sem área (não pinta nenhum pixel) entre os
+    cantos da caixa. Uma janela tem um destes; `esquecer` ao sair dos diagramas."""
+    CAMADAS = ("cheio", "linha", "eixo", "eixo_laje", "hachura")
+
+    def __init__(self) -> None:
+        self.esquecer()
+
+    def esquecer(self) -> None:
+        self.geo = None                      # a estrutura das barras (`_estrutura_dos_diagramas`) dos vetores guardados
+        self.vetores: dict = {}              # nome → vetor do numpy que os do VTK usam (a mesma memória)
+        self.atores: dict[str, list] = {}
+
+    def serve(self, geo) -> bool:
+        return self.geo is not None and self.geo is geo
+
+    def vetor(self, nome: str, forma, tipo):
+        """O vetor guardado, ou um novo (com o mesmo nome e forma enquanto a estrutura for a mesma)."""
+        import numpy as np
+        v = self.vetores.get(nome)
+        if v is None:
+            v = self.vetores[nome] = np.empty(forma, dtype=tipo)
+        return v
+
+    def guardar(self, geo, atores: dict) -> None:
+        """Os atores novos, feitos sobre os vetores desta estrutura, com o dos limites."""
+        self.geo = geo
+        self.atores = {c: atores[c] for c in self.CAMADAS if c in atores}
+        for lista in self.atores.values():
+            for a in lista:
+                a.SetUseBounds(False)
+        self.atores["limites"] = [_ator_dos_limites()]
+        self._medir_limites()
+
+    def _medir_limites(self) -> None:
+        p = self.vetores["pontos"]
+        pts = self.atores["limites"][0].GetMapper().GetInput().GetPoints()
+        pts.SetPoint(0, *p.min(axis=0).tolist())
+        pts.SetPoint(1, *p.max(axis=0).tolist())
+        pts.SetPoint(2, *p.max(axis=0).tolist())
+        pts.Modified()
+
+    def enviar(self, janela) -> None:
+        """Os vetores regravados aos buffers da placa. Sem quadro ainda (nada na placa), o VTK manda tudo no 1º."""
+        self._medir_limites()
+        if janela is None or janela.GetNeverRendered():
+            return
+        from vtkmodules.vtkCommonCore import VTK_FLOAT, VTK_UNSIGNED_CHAR
+        janela.MakeCurrent()
+        memoria = janela.GetVBOCache()
+        vistos = set()
+        for chave, lista in self.atores.items():
+            if chave == "limites":
+                continue
+            for a in lista:
+                malha = a.GetMapper().GetInput()
+                for v, tipo in ((malha.GetPoints().GetData(), VTK_FLOAT),
+                                (malha.GetPointData().GetScalars(), VTK_UNSIGNED_CHAR)):
+                    if v in vistos:
+                        continue
+                    vistos.add(v)
+                    b = memoria.GetVBO(v, tipo)
+                    b.UploadDataArray(v)
+                    b.UnRegister(memoria)              # o `GetVBO` conta mais um dono
+
+
+def _ator_dos_limites():
+    from vtkmodules.vtkCommonCore import vtkPoints
+    from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
+    from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+    pts, cel = vtkPoints(), vtkCellArray()
+    pts.SetNumberOfPoints(3)
+    cel.InsertNextCell(3, (0, 1, 2))
+    malha = vtkPolyData()
+    malha.SetPoints(pts)
+    malha.SetPolys(cel)
+    m = vtkPolyDataMapper()
+    m.SetInputData(malha)
+    m.ScalarVisibilityOff()
+    a = vtkActor()
+    a.SetMapper(m)
+    a.GetProperty().LightingOff()
+    return a
+
+
 def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valores: str = "extremos",
                      texto: int = 11, selecionadas: frozenset[str] = frozenset(), titulo: str | None = None,
                      conversor=None, opacidade: float = OPACIDADE_DIAGRAMA,
-                     escala_cor: str = ve.ESCALA_PADRAO) -> dict[str, list]:
+                     escala_cor: str = ve.ESCALA_PADRAO, na_placa: DadosNaPlaca | None = None) -> dict[str, list]:
     """Atores VTK dos diagramas (sem Qt): «cheio» (faixas entre o eixo e a linha do diagrama, ou a deformada), «linha»
     (contorno), «valores» (rótulos com controle de sobreposição), «selecao» (as barras do elemento escolhido) e
     «legenda» (barra de cores). Uma única malha por camada: é o que mantém a rotação fluida. `titulo` e `conversor`
     (valor interno → (valor, unidade) da tela) servem a outras cenas no mesmo formato (a análise da cortina, P.6h9);
-    sem eles, os do pórtico (`ve.GRANDEZAS`, `apresentar`)."""
+    sem eles, os do pórtico (`ve.GRANDEZAS`, `apresentar`). VE.28: com `na_placa`, as camadas são as guardadas nele quando
+    as barras são as mesmas, com os pontos e as cores regravados (quem chama manda à placa com `DadosNaPlaca.enviar`)."""
     apresentar_ = conversor or apresentar
     from vtkmodules.vtkCommonCore import vtkIntArray, vtkPoints, vtkStringArray
     from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
@@ -588,12 +700,25 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     # a linha do diagrama (`Diagrama3D.desenho`): base + valor·escala·direção, ou base + escala·deslocado
     desenho_np = np.empty((n_est, 3), dtype=np.float64)
     p_pronto = None
+    # VE.28: só na escala TQS com cores, nos esforços e perto da origem (longe dela o VTK desloca e escala os pontos)
+    if na_placa is not None:
+        geo_p = None
+        if (vet_ok and colorido and escala_cor == "tqs" and not deformada and n_est and np.isfinite(vals_np).all()):
+            geo_p = _estrutura_dos_diagramas(m_b, o_b, vet["laje"], base, deformada, True)
+        if geo_p is None or not geo_p["perto_da_origem"] or not len(geo_p["f"]):
+            na_placa.esquecer()
+            na_placa = None
+        elif not na_placa.serve(geo_p):
+            na_placa.esquecer()
+
+    def saida_nova(nome, molde):
+        return np.empty_like(molde) if na_placa is None else na_placa.vetor(nome, molde.shape, molde.dtype)
     rs_pontos, rs_extremos = _nucleo_ve26()
     if rs_pontos is not None and not deformada and dire_todas is not None and not com_desl.any():
         # VE.26: as mesmas contas do ramo abaixo e a linha do diagrama já no molde das faixas, numa passada
         # (tests/test_ve26_troca_paralela.py)
         geo = _estrutura_dos_diagramas(m_b, o_b, vet["laje"], base, deformada, True)
-        p_pronto = np.empty_like(geo["p_molde"])
+        p_pronto = saida_nova("pontos", geo["p_molde"])
         rs_pontos(*(np.ascontiguousarray(q, dtype=np.float64) for q in (base, vet["valor"])), float(escala),
                   np.ascontiguousarray(dire_todas, dtype=np.float64), geo["topo_idx"], geo["p_molde"], desenho_np,
                   p_pronto)
@@ -635,6 +760,11 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         arr.SetName(nome)
         return arr
 
+    def vtk_rgba(m, nome):
+        arr = numpy_to_vtk(m, deep=False)
+        arr.SetName(nome)
+        return arr
+
     # VE.9: o que só depende das barras (índices, células, posição das hachuras e a base delas) é guardado com os
     # vetores da cena (`_estrutura_dos_diagramas`); a cada combinação só os valores e as cores
     geo = _estrutura_dos_diagramas(m_b, o_b, laje_b, base, deformada, vet is not None)
@@ -647,9 +777,10 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         # VE.18: o molde float32 com o eixo já posto recebe a linha do diagrama (a mesma conversão do `astype`)
         p_xyz = p_pronto
         if p_xyz is None:
-            p_xyz = geo["p_molde"].copy()
+            p_xyz = saida_nova("pontos", geo["p_molde"])
+            p_xyz[:] = geo["p_molde"]
             p_xyz[topo_idx] = desenho_np
-        p_val = vals_np.take(geo["p_src"])
+        p_val = vals_np.take(geo["p_src"], out=saida_nova("valor", geo["p_valor"]), mode="clip")
         p_laje = geo["p_laje"]
 
     pts = vtk_pontos(p_xyz)
@@ -658,9 +789,17 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     if (colorido or deformada) and p_val.size and not deformada:
         # VE.18: a cor de cada estação uma vez (topo e eixo têm o mesmo valor; o eixo da laje, na escala da laje)
         laje_est = geo["laje_est"]
-        c_est = cores_de(np.concatenate([vals_np, vals_np[laje_est]]),
-                         np.concatenate([np.zeros(n_est, dtype=bool), np.ones(int(laje_est.sum()), dtype=bool)]))
-        cores_faixa = vtk_trios(np.take(c_est, geo["p_cor"], axis=0), "faixa", novo=True)
+        v_est = np.concatenate([vals_np, vals_np[laje_est]])
+        l_est = np.concatenate([np.zeros(n_est, dtype=bool), np.ones(int(laje_est.sum()), dtype=bool)])
+        if na_placa is not None:                # VE.28: quatro bytes por cor, copiados de uma vez
+            c_est = na_placa.vetor("cor_est", (len(v_est), 4), np.uint8)
+            ve.cores_tqs(v_est, lo, hi, legenda, laje=l_est, saida_rgba=c_est)
+            c_faixa = na_placa.vetor("cor", (len(p_val), 4), np.uint8)
+            c_est.view(np.uint32)[:, 0].take(geo["p_cor"], out=c_faixa.view(np.uint32)[:, 0], mode="clip")
+            cores_faixa = vtk_rgba(c_faixa, "faixa")
+        else:
+            c_est = cores_de(v_est, l_est)
+            cores_faixa = vtk_trios(np.take(c_est, geo["p_cor"], axis=0), "faixa", novo=True)
     elif colorido or deformada:
         cores_faixa = vtk_trios(cores_de(p_val, p_laje) if p_val.size else np.zeros((0, 3)), "faixa", novo=True)
     else:                                       # VE.12: a cor pelo sinal só no modo sem cores (antes, sempre as duas)
@@ -672,6 +811,10 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         hach_pts, hach_lin, hach_cor = vtkPoints(), vtkCellArray(), vtk_trios(np.zeros((0, 3)), "hachura")
     else:
         eixos, eixos_laje, polis = geo["eixos"], geo["eixos_laje"], geo["polis"]
+        if na_placa is not None:
+            if "triangulos" not in geo:
+                geo["triangulos"] = _vtk_triangulos(geo["quads"])
+            polis = geo["triangulos"]
         # linhas de discretização como no TQS V26 (pedido de 28/11/2026 10h17): ordenadas densas e regulares,
         # HACHURAS_POR_BARRA por barra além das estações, na cor da faixa escurecida
         k0, k1, f, fb = geo["k0"], geo["k1"], geo["f"], geo["fb"]
@@ -681,7 +824,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         if rs is not None:
             # VE.20 (21/12/2026): as mesmas contas abaixo, numa passada pelo núcleo compilado (igual bit a bit,
             # tests/test_hachuras_nucleo_ve20.py); OBRA-7, 06-LAZER: 280 mil hachuras
-            h_xyz = np.empty_like(geo["h_molde"])
+            h_xyz = saida_nova("hachuras", geo["h_molde"])
             h_val = np.empty(len(f), dtype=np.float64)
             rs(np.ascontiguousarray(desenho_np, dtype=np.float64), np.ascontiguousarray(vals_np, dtype=np.float64),
                k0, k1, f, geo["h_molde"], h_xyz, h_val)
@@ -696,12 +839,17 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
             h_val -= v0
             h_val *= f
             h_val += v0
-            h_xyz = geo["h_molde"].copy()
+            h_xyz = saida_nova("hachuras", geo["h_molde"])
+            h_xyz[:] = geo["h_molde"]
             h_xyz[1::2] = h_topo
         hach_pts = vtk_pontos(h_xyz)
         hach_lin = geo["hach_lin"]
         if len(h_val):
-            if colorido:                                # VE.19: cor, × ESCURECER e as duas pontas numa passada
+            if na_placa is not None:
+                h_c = na_placa.vetor("cor_hachura", (2 * len(h_val), 4), np.uint8)
+                ve.cores_tqs(h_val, lo, hi, legenda, laje=geo["h_laje"], fator=ESCURECER_HACHURA, repetir=2, saida_rgba=h_c)
+                hach_cor = vtk_rgba(h_c, "hachura")
+            elif colorido:                              # VE.19: cor, × ESCURECER e as duas pontas numa passada
                 hach_cor = vtk_trios(cores_de(h_val, geo["h_laje"], ESCURECER_HACHURA, 2), "hachura", novo=True)
             else:
                 hc = np.where((h_val >= 0)[:, None], np.array([COR_POSITIVO], dtype=np.float64),
@@ -774,8 +922,9 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         rot_pri.SetName("prioridade")
 
     saida: dict[str, list] = {}
-    camadas = [("cheio", polis, "poli"), ("linha", linhas, "linha")]
-    if colorido:
+    guardadas = na_placa is not None and na_placa.serve(geo)          # VE.28: os vetores delas já foram regravados
+    camadas = [("cheio", polis, "poli"), ("linha", linhas, "linha")] if not guardadas else []
+    if colorido and not guardadas:
         camadas.append(("eixo", eixos, "eixo"))
         camadas.append(("eixo_laje", eixos_laje, "eixo_laje"))
     for chave, celulas, tipo in camadas:
@@ -803,7 +952,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         else:
             pr.SetLineWidth(3.0 if deformada else 1.2)
         saida[chave] = [a]
-    if hach_lin.GetNumberOfCells():
+    if hach_lin.GetNumberOfCells() and not guardadas:
         poly = vtkPolyData()
         poly.SetPoints(hach_pts)
         poly.SetLines(hach_lin)
@@ -817,7 +966,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         a.GetProperty().LightingOff()
         a.GetProperty().SetLineWidth(1.0)
         saida["hachura"] = [a]
-    if geo["perto_da_origem"]:
+    if geo["perto_da_origem"] and not guardadas:
         # VE.25: o VTK varria a faixa dos pontos e reescrevia cada um deles antes de mandar à placa, a cada combinação
         for lista in saida.values():
             for a in lista:
@@ -829,6 +978,12 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         for chave in ("cheio", "hachura"):
             for a in saida.get(chave, ()):
                 a.SetUseBounds(False)
+    if na_placa is not None:
+        if not guardadas:
+            na_placa.guardar(geo, saida)
+        for a in na_placa.atores.get("cheio", ()):
+            a.GetProperty().SetOpacity(opacidade)
+        saida = dict(na_placa.atores)
     selecao = ator_selecao(cena, selecionadas)
     if selecao is not None:
         saida["selecao"] = [selecao]
@@ -896,7 +1051,7 @@ def ator_selecao(cena: ve.Cena3D, selecionadas: frozenset[str]):
 
 # ordem dos atores dos diagramas na cena (a de `atores_diagramas` e os de `_desenhar_diagramas` depois): VE.2 troca a
 # seleção sem refazer os outros e os põe de volta nesta ordem (a ordem de desenho, igual à de antes)
-ORDEM_ATORES = ("cheio", "linha", "eixo", "eixo_laje", "hachura", "selecao", "valores", "legenda", "isocurvas",
+ORDEM_ATORES = ("cheio", "linha", "eixo", "eixo_laje", "hachura", "limites", "selecao", "valores", "legenda", "isocurvas",
                 "indeformada", "somatorio")
 
 
@@ -1569,6 +1724,7 @@ class VisualizadorEsforcos(QWidget):
         self.setWindowTitle(f"Estructo • Visualizador de esforços e deslocamentos • {edificio.nome}")
         self._cache: dict[str, tuple] = {}
         self._atores: dict[str, list] = {}
+        self._na_placa = DadosNaPlaca()         # VE.28: as camadas dos diagramas guardadas entre combinações
         self._descartados: list = []               # VE.23: atores que saíram, soltos depois do quadro
         self.dados = None                       # (snap, resultados, combinações, avisos)
         self._avaliadores: dict = {}            # chave do modelo → (avaliador de `ve.cena`, famílias já calculadas)
@@ -2286,7 +2442,10 @@ class VisualizadorEsforcos(QWidget):
     def _enquadrar_barras(self) -> None:
         """Enquadra pelas barras do modelo analítico e pelos diagramas (a grelha fica no meio da área gráfica, como
         no TQS; o enquadramento pelos elementos físicos deslocava a grelha para o canto)."""
-        caixas = [a.GetBounds() for lista in (*self.vista._atores_analiticos.values(), *self._atores.values())
+        # VE.28: as camadas guardadas entre combinações têm os limites no ator «limites»
+        caixas = [a.GetBounds() for lista in (*self.vista._atores_analiticos.values(),
+                                              *(v for k, v in self._atores.items() if k not in self._na_placa.atores
+                                                or k == "limites"))
                   for a in lista if hasattr(a, "GetBounds") and a.GetBounds() and a.GetBounds()[0] <= a.GetBounds()[1]]
         if not caixas:
             return
@@ -2401,12 +2560,24 @@ class VisualizadorEsforcos(QWidget):
         ren = self.vista.renderer.ren
         # VE.23 (22/12/2026): os atores que saem só são soltos depois do quadro novo (`_soltar_descartados`): desfazer
         # os mapeadores, buffers e o posicionador de rótulos do VTK custava 2–3 ms da troca na 06-LAZER da OBRA-7
-        descartados = [a for lista in self._atores.values() for a in lista]
+        # VE.28: as camadas guardadas para a combinação seguinte ficam na cena, na frente das outras; saem mais abaixo se
+        # a cena nova não as usar
+        guardadas = dict(self._na_placa.atores) if self._atores_sao_diagramas else {}
+        descartados = [a for k, lista in self._atores.items() if k not in guardadas for a in lista]
         for a in descartados:
             ren.RemoveViewProp(a)
+
+        def tirar_guardadas():
+            for lista in guardadas.values():
+                for a in lista:
+                    ren.RemoveViewProp(a)
+                    descartados.append(a)
+            guardadas.clear()
+            self._na_placa.esquecer()
         self._atores = {}
         self._atores_sao_diagramas = False
         if self.recalques is not None and self.acao_recalques.isChecked():
+            tirar_guardadas()
             self._atores = atores_recalques(self.recalques, self.escala_cores, self.acao_isolinhas.isChecked(),
                                             self.texto.value(), self.selecionado, self.acao_relevo_solo.isChecked())
             for lista in self._atores.values():
@@ -2415,6 +2586,7 @@ class VisualizadorEsforcos(QWidget):
             self.vista.desenhar()
             return
         if self.tensoes_solo is not None and self.acao_tensoes_solo.isChecked():
+            tirar_guardadas()
             self._atores = atores_tensoes_solo(self.tensoes_solo[0], self.combinacao_solo.currentData() or "",
                                                self.escala_cores, self.acao_isolinhas.isChecked(), self.texto.value(),
                                                self.selecionado, self.acao_relevo_solo.isChecked())
@@ -2424,6 +2596,7 @@ class VisualizadorEsforcos(QWidget):
             self.vista.desenhar()
             return
         if self.flechas is not None and self.acao_flechas.isChecked():
+            tirar_guardadas()
             self._atores = atores_flechas(self.flechas, self._ampliacao(), 1.0 - self.transparencia_lajes.value() / 100,
                                           self.acao_isolinhas.isChecked(), self.texto.value(), self.selecionado,
                                           self.linha_flechas,
@@ -2450,7 +2623,24 @@ class VisualizadorEsforcos(QWidget):
             self._atores = atores_diagramas(self.cena, self.escala(), self.colorido, self.modo_valores,
                                             self.texto.value(), sel,
                                             opacidade=1.0 - self.transparencia_diagrama.value() / 100.0,
-                                            escala_cor=self.escala_cores)
+                                            escala_cor=self.escala_cores, na_placa=self._na_placa)
+            if guardadas and guardadas.get("linha") is self._na_placa.atores.get("linha"):
+                # as barras analíticas redesenhadas entram depois delas: voltam para o fim, a ordem de desenho de sempre
+                props = ren.GetViewProps()
+                suas = [a for lista in guardadas.values() for a in lista]
+                n = props.GetNumberOfItems() - len(suas)
+                if [props.GetItemAsObject(n + i) for i in range(len(suas))] != suas:
+                    for a in suas:
+                        ren.RemoveViewProp(a)
+                    for a in suas:
+                        ren.AddViewProp(a)
+                self._na_placa.enviar(ren.GetRenderWindow())
+            else:                                # outras barras, outra escala de cores ou deformada
+                for lista in guardadas.values():
+                    for a in lista:
+                        ren.RemoveViewProp(a)
+                        descartados.append(a)
+                guardadas = {}
             if self.acao_isocurvas.isChecked() and not deformada:
                 iso = atores_isocurvas(self.cena, escala_cor=self.escala_cores)
                 if iso is not None:
@@ -2459,10 +2649,13 @@ class VisualizadorEsforcos(QWidget):
                 self._atores["indeformada"] = [ator_indeformada(self.cena)]
             if self.acao_somatorio.isChecked():
                 self._atores["somatorio"] = [ator_somatorio(linhas_somatorio(self.somatorio()), self.texto.value())]
-            for lista in self._atores.values():
-                for a in lista:
-                    ren.AddViewProp(a)
+            for k, lista in self._atores.items():
+                if k not in guardadas:
+                    for a in lista:
+                        ren.AddViewProp(a)
             self._atores_sao_diagramas = True
+        else:
+            tirar_guardadas()
         self.vista.desenhar()
         if descartados:
             from PySide6.QtCore import QTimer

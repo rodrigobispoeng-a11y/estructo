@@ -99,7 +99,8 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
                     f"média ponderada = {fmt.m(g.media)}, M̄ = maior(%M1·Mmáx; média) = {fmt.m(g.m_barra_media)}, "
                     f"Mlim = M̄·(1 + %M2) = {fmt.m(g.m_lim)}")
                 it.linhas.append(f"zona do máximo: {eixo} = {_n(z0)} a {_n(z1)} m ({len(g.zona_max)} faixa(s)), "
-                                 f"Md = Mmáx = {fmt.m(g.md_zona_max)}")
+                                 + (f"faixa única da laje, Md = M̄ como o TQS (D-2463) = {fmt.m(g.md_zona_max)}"
+                                    if g.media_na_zona_unica and g.unica else f"Md = Mmáx = {fmt.m(g.md_zona_max)}"))
                 if g.demais:
                     como = "por M̄, como o TQS" if g.regra_demais == fx.DEMAIS_MEDIA else \
                         "pelo maior momento entre elas (critério «maior das demais»)"

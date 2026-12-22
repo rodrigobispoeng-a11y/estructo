@@ -149,7 +149,8 @@ def _camada(md: float, painel, direcao: str, par: dm.ParametrosLaje, h: float | 
     s_max = min(2 * h, 0.20)                        # 20.1
     phi = min(par.bitolas)
     for _ in range(2):
-        cam = dm._camada(NEGATIVA_PILAR, direcao, dm.SUPERIOR, max(md, 0.0), h, h - par.cobrimento - phi / 2000,
+        d = par.altura_util(h, phi, direcao) if par.camadas_tqs else h - par.cobrimento - phi / 2000   # D-2463
+        cam = dm._camada(NEGATIVA_PILAR, direcao, dm.SUPERIOR, max(md, 0.0), h, d,
                          rho_min_tabela(par.fck) * ac, "Tabela 19.1: armadura negativa, ρs ≥ ρmín", s_max, phi_max, par)
         if cam.bitola == phi:
             break
@@ -358,7 +359,8 @@ def faixas_de_borda(proc, painel, lado: str, pilares: list[PilarInterno], par: d
     def camada(md):
         phi = min(par.bitolas)
         for _ in range(2):
-            c = dm._camada(dm.NEGATIVA_BORDA, d, dm.SUPERIOR, max(md, 0.0), h, h - par.cobrimento - phi / 2000,
+            d_c = par.altura_util(h, phi, d) if par.camadas_tqs else h - par.cobrimento - phi / 2000   # D-2463
+            c = dm._camada(dm.NEGATIVA_BORDA, d, dm.SUPERIOR, max(md, 0.0), h, d_c,
                            par.minima_borda * rho_min_tabela(par.fck) * ac, dm._texto_minima_borda(par),
                            s_max, phi_max, par, lado=lado)
             if c.bitola == phi:

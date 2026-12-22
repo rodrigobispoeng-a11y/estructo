@@ -66,6 +66,8 @@ class Somatorio:
     # VI.11z28 (D-2357): por laje, (área das cargas distribuídas, a mesma sem descontar os pilares) em m²; a grelha do
     # TQS espalha a carga de área com a segunda («Área onde foi distribuída carga» do <planta>.LST)
     areas_grelha: dict[str, tuple[float, float]] = field(default_factory=dict)
+    # VI.11d3c5 (D-2455): lajes que alguma viga corta (apoiadas em vigas); o PP delas também vai à grelha com a 2ª área
+    lajes_com_vigas: set[str] = field(default_factory=set)
 
     def total(self, caso: str) -> float:
         return sum((p.total for p in self.parcelas if p.caso == caso), 0.0)
@@ -170,9 +172,12 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
             area_contorno = area
             area = area_de_carga(volumes["Laje_prisma"].get(laje.id), volumes["Cortadores"], area_contorno)
             if area > 0.0:
-                s.areas_grelha[laje.id] = (area, area_de_carga(
-                    volumes["Laje_prisma"].get(laje.id),
-                    [c for c in volumes["Cortadores"] if getattr(c, "tipo", "") == "Viga"], area_contorno))
+                area_vigas = area_de_carga(volumes["Laje_prisma"].get(laje.id),
+                                           [c for c in volumes["Cortadores"] if getattr(c, "tipo", "") == "Viga"],
+                                           area_contorno)
+                s.areas_grelha[laje.id] = (area, area_vigas)
+                if area_vigas < area_contorno - 1e-9:
+                    s.lajes_com_vigas.add(laje.id)
         if area <= 0.0:
             if r.cargas or getattr(r, "cargas_lineares", None):
                 s.avisos.append(f"{r.nome}: laje sem contorno; as cargas dela ficam fora do somatório")

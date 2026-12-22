@@ -1259,11 +1259,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (D-2324; FOR*.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
                       tipo="sim/não"),
     DefinicaoCriterio("grelha_carga_laje_area_sem_pilares",
-                      "Carga distribuída da laje na grelha espalhada na área entre as faces das vigas, sem descontar os "
-                      "pilares (sim, como o TQS; não, na área de carga da laje, sem vigas e pilares)",
+                      "Carga distribuída da laje na grelha, peso próprio inclusive, espalhada na área entre as faces "
+                      "das vigas, sem descontar os pilares (sim, como o TQS; não, na área de carga da laje, sem vigas e "
+                      "pilares)",
                       "Modelo de grelha", True, 0.0, 0.0, "adimensional",
-                      "critério de modelo (D-2357; FOR*M.GRE e «Área onde foi distribuída carga» do <planta>.LST do "
-                      "TQS V26)", ("escritório", "edifício"), _GRELHA, tipo="sim/não"),
+                      "critério de modelo (D-2357, D-2455; FOR*M.GRE e «Área onde foi distribuída carga» do "
+                      "<planta>.LST do TQS V25/V26)", ("escritório", "edifício"), _GRELHA, tipo="sim/não"),
     DefinicaoCriterio("cargas_trelicada_pela_malha",
                       "Carga da laje treliçada na grelha pela largura da seção de cada barra (vigota: a mesa; faixa e "
                       "nervura de borda: o b delas), com um fator único por laje (sim, como o TQS; não, pela largura "

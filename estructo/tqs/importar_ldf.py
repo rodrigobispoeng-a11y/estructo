@@ -758,6 +758,8 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                     nivel_auxiliar=nivel)
         if laje.nervura:
             nova.nervura = _nervura(laje, nova.contorno, planta, usados)
+        else:
+            _capiteis_macica(nova, planta)
         if laje.base_elastica:            # BE.1 (D-2090): laje sobre base elástica (BEL), molas por nó da malha
             nova.base_elastica = laje.base_elastica[0]
             nova.base_elastica_horizontal = list(laje.base_elastica[1:])
@@ -779,6 +781,27 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         if k not in usados:
             avisos.append(f"{pt.nome}: vazio de nervura em ({v.centro[0]:g}, {v.centro[1]:g}) fora de laje nervurada; "
                           "não importado")
+
+
+def _poligono_capitel(poli) -> list[tuple[float, float]]:
+    pts = [tuple(q) for q in poli]
+    if len(pts) > 3 and math.dist(pts[0], pts[-1]) < 1e-6:
+        pts = pts[:-1]                               # o LDF fecha o polígono repetindo o primeiro ponto
+    return pts
+
+
+def _capiteis_macica(nova: Laje, planta: PlantaLDF) -> None:
+    """VI.11e (D-2460): capitel do TQS numa laje MACIÇA («CAPITEL HC h; polígono»), a região mais grossa em volta do
+    pilar; vai a `Laje.capiteis_macica` com a altura HC (total, como o dropPanelThickness da ida). Sem HC maior que a
+    laje não é capitel de maciça (fica de fora, como antes)."""
+    for poli, hc in zip(planta.capiteis, planta.capiteis_h or [None] * len(planta.capiteis)):
+        pts = _poligono_capitel(poli)
+        if hc is None or not hc > nova.espessura + 1e-9 or len(pts) < 3:
+            continue
+        if pg.ponto_no_poligono(pg.centroide(pts), nova.contorno) == pg.FORA:
+            continue
+        nova.capiteis_macica.append(pts)
+        nova.espessura_capitel = max(nova.espessura_capitel, hc)
 
 
 def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje:

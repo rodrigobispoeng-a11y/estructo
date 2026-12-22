@@ -18,6 +18,9 @@ from estructo.pilares.arranjos import ArranjoRetangular
 
 from test_fatia_pilar import B, FCD, FYD, H, N_BASE, N_TOPO, _elu1, caso
 
+# D-2433: escritos com o N de cada seção (o Nd da base no lance inteiro tem o próprio teste)
+pytestmark = pytest.mark.usefixtures("pilares_n_topo_antes_d2433")
+
 
 @pytest.fixture(scope="module")
 def processado():

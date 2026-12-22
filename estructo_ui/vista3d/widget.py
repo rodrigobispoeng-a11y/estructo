@@ -2453,6 +2453,8 @@ class Vista3D(QWidget):
 
     # IU.F145: ESTRUCTO_3D_DEPOIS_DO_QUADRO=0 desliga (o 3D se refaz antes do quadro da planta, como antes)
     adiar_para_depois_do_quadro = os.environ.get("ESTRUCTO_3D_DEPOIS_DO_QUADRO", "1") != "0"
+    # IU.F158: ESTRUCTO_3D_UM_QUADRO=0 desliga (cada pedido de quadro sai na volta seguinte, mesmo com diferença à espera)
+    um_quadro_com_a_diferenca = os.environ.get("ESTRUCTO_3D_UM_QUADRO", "1") != "0"
 
     def _em_dia_depois_do_quadro(self) -> None:
         """IU.F145: as diferenças guardadas para depois do quadro da planta (a vista que sumiu no meio fica com elas
@@ -2494,6 +2496,7 @@ class Vista3D(QWidget):
         afetados = self.cena.aplicar(diferenca)
         if afetados:
             self.modeloRecarregado.emit()
+        self._fundo_desde = None             # IU.F158: o prazo de esperar o fundo conta a partir deste comando
         self.desenhar()
         return afetados
 
@@ -2594,14 +2597,46 @@ class Vista3D(QWidget):
             return
         self._desenhar_rotulos_inclinados()
         self.renderer.atualizar()
-        if ((self.renderer.malhas_pendentes() or self.cena.recorte_pendente())
-                and not self._relogio_malhas.isActive()):
+        no_fundo = bool(self.renderer.malhas_pendentes() or self.cena.recorte_pendente())
+        if no_fundo and not self._relogio_malhas.isActive():
             # MS.4: a conta noutra linha começa depois que o comando termina na tela (`_iniciar_segundo_plano`)
             QTimer.singleShot(0, self._iniciar_segundo_plano)
+            self._relogio_malhas.setInterval(self._intervalo_do_fundo())
             self._relogio_malhas.start()
+        if self.um_quadro_com_a_diferenca and not self._quadro_pendente and self._adiar_quadro(no_fundo):
+            return
         if not self._quadro_pendente:
             self._quadro_pendente = True
             QTimer.singleShot(0, self._desenhar_quadro_pendente)
+
+    # IU.F158: quanto o quadro pode esperar pelo recorte e pelas malhas que saem noutra linha; passado isso, ele sai com
+    # o que já chegou (abrir o 3D: um quadro a cada 0,1 s, como antes)
+    ESPERA_DO_FUNDO_S = 0.3
+    _quadro_no_fundo = False
+    _fundo_desde = None
+
+    def _adiar_quadro(self, no_fundo: bool) -> bool:
+        """IU.F158 (21/12/2026, desenho do 3D por comando): um Render por comando, não dois ou três. O pedido de quadro
+        espera (e sai junto com o seguinte) enquanto:
+        - a diferença do comando aguarda o quadro da planta (IU.F145): quem a aplica (`_aplicar_agora`) pede o quadro;
+          a seleção que o comando sincroniza antes dela não desenha sozinha (um dos Render caía antes do 1º quadro da
+          planta);
+        - o recorte da cena ou as malhas dos lotes mudados estão noutra linha (MS.4), até `ESPERA_DO_FUNDO_S`:
+          `_colher_malhas` pede o quadro quando chegam. O quadro de antes delas mostrava os lotes antigos, iguais aos
+          que já estavam na tela.
+        O desenho final é o mesmo; os quadros intermediários (seleção nova com a geometria antiga) deixam de sair."""
+        if self._difs_escondida:
+            return True
+        if not no_fundo:
+            self._fundo_desde = None
+            return False
+        agora = time.perf_counter()
+        if self._fundo_desde is None:
+            self._fundo_desde = agora
+        if agora - self._fundo_desde >= self.ESPERA_DO_FUNDO_S:
+            return False
+        self._quadro_no_fundo = True
+        return True
 
     def escondida(self) -> bool:
         """Vista na tela (OpenGL) que o usuário não vê: janela fechada ou minimizada, ou atrás de outra aba. A vista
@@ -2638,11 +2673,28 @@ class Vista3D(QWidget):
             self.desenhar()
         if self.renderer.colher_malhas():
             self.desenhar()
+        if self._quadro_no_fundo:            # IU.F158: o quadro que esperou o fundo (sai agora ou no prazo)
+            self._quadro_no_fundo = False
+            self.desenhar()
         if ((self.renderer.malhas_pendentes() or self.cena.recorte_pendente())
                 and not self._relogio_malhas.isActive()):
-            # muitas malhas a caminho (abrir o 3D): um quadro a cada 0,1 s, não um por lote
-            self._relogio_malhas.setInterval(100 if self.renderer.malhas_pendentes() > 4 else 15)
+            self._relogio_malhas.setInterval(self._intervalo_do_fundo())
             self._relogio_malhas.start()
+        elif not (self.renderer.malhas_pendentes() or self.cena.recorte_pendente()):
+            self._fundo_desde = None         # IU.F158: o fundo terminou; o próximo comando conta o prazo de novo
+
+    # IU.F159: acima de quantos lotes à espera da malha a vista colhe a cada 0,1 s (abrir o 3D, trocar o estilo)
+    MUITOS_LOTES_NO_FUNDO = 16
+
+    def _intervalo_do_fundo(self) -> int:
+        """Espera do relógio que colhe o recorte e as malhas da outra linha (ms). Muitas malhas a caminho (abrir o 3D, a
+        cena sendo montada): um quadro a cada 0,1 s, não um por lote. As de um comando (apagar viga no LAZER da OBRA-7:
+        5 lotes) a cada 15 ms. IU.F159 (21/12/2026): antes o limite era 4 lotes e o relógio ficava com o último
+        intervalo usado, também para o recorte do comando seguinte: o recorte e as malhas do apagar viga chegavam
+        ~0,1 s cada um depois de prontos (o fundo passava dos 0,3 s do IU.F158 e o 3D desenhava duas vezes)."""
+        if self.cena.carga_pendente() or self.renderer.malhas_pendentes() > self.MUITOS_LOTES_NO_FUNDO:
+            return 100
+        return 15
 
     def _iniciar_segundo_plano(self) -> None:
         import shiboken6
@@ -2670,7 +2722,7 @@ class Vista3D(QWidget):
         self.modeloRecarregado.emit()
 
     def _descarregar_quadro(self) -> None:
-        if self._quadro_pendente and not self.fechada:
+        if (self._quadro_pendente or self._quadro_no_fundo) and not self.fechada:
             self.desenhar_agora()
 
     def desenhar_agora(self, completo: bool = True) -> None:
@@ -2680,6 +2732,7 @@ class Vista3D(QWidget):
         self._rotular_corte()
         if not self.fechada:
             if completo:
+                self._quadro_no_fundo = False
                 self.renderer.colher_malhas(esperar=True)
             self.renderer.desenhar()
             if getattr(self.renderer, "nervuras_pendentes", False):

@@ -125,6 +125,7 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
             cargas += _distribuir(geo, laje, ocorrencia, pp, {(laje.id, "PP"): totais[(laje.id, "PP")]}, r.nome, diag)
         cargas += _distribuir_lineares(geo, laje, ocorrencia, barras, vigas_da_grelha, r, s, diag,
                                        mais_proxima=_parede_na_mais_proxima(projeto, edificio, laje, r))
+        cargas += _pp_dos_capiteis_macica(projeto, edificio, pavimento_id, geo, laje, r, barras, ocorrencia)
     pp_secao = _pp_da_viga_pela_secao(projeto, edificio, snap)
     for viga in sorted((x for x in pav.vigas if do_nivel(x)), key=ordem_estavel):
         barras = [b for b in snap.barras if b.tipo == "grelha_viga" and b.origem[0].elemento_id == viga.id]
@@ -1665,6 +1666,37 @@ class _Geometria:
 
 def _soma(p, v):
     return (p[0] + v[0], p[1] + v[1], p[2] + v[2])
+
+
+def _pp_dos_capiteis_macica(projeto, edificio, pavimento_id, geo, laje, r, barras, ocorrencia) -> list:
+    """D-2460: o peso da altura a mais do capitel da laje maciça (γ·Δh), como a carga de área que o TQS põe no caso
+    do peso próprio sobre o capitel (ARE do LDF), às barras da laje: cada barra leva a metade (as duas direções da malha)
+    da parte da faixa dela (largura tributária centrada no eixo) que cai no capitel."""
+    h = float(getattr(r, "espessura_capitel", 0.0) or 0.0)
+    polis = [[tuple(map(float, q)) for q in c] for c in (getattr(r, "capiteis_macica", None) or ()) if len(c) >= 3]
+    if getattr(r, "nervura", None) is not None or not polis or not h > float(r.espessura) + 1e-9:
+        return []
+    area_cap, dh = som._capiteis_da_macica(edificio, pavimento_id, r)
+    if area_cap <= 0.0:
+        return []
+    origem = (ct.OrigemAnalitica(laje.id, laje.revisao, "carga", None, ocorrencia, 1, MOTIVO["PP"]),)
+    pesos = []
+    for b in _pelo_intervalo(barras):
+        pa, pb, comp = geo.trecho(b.id)
+        w = float(b.largura_tributaria or 0.0) / 2
+        if comp <= 1e-9 or w <= 0.0:
+            continue
+        tx, ty = (pb[0] - pa[0]) / comp, (pb[1] - pa[1]) / comp
+        faixa = [(pa[0] + ty * w, pa[1] - tx * w), (pb[0] + ty * w, pb[1] - tx * w),
+                 (pb[0] - ty * w, pb[1] + tx * w), (pa[0] - ty * w, pa[1] + tx * w)]
+        area = sum(pg.area_comum(faixa, c) for c in polis)
+        if area > 1e-9:
+            pesos.append((b, area, comp))
+    # a resultante é a do somatório (área do capitel fora dos pilares × γ·Δh); as faixas só repartem
+    total = som.peso_especifico(projeto, edificio) * dh * area_cap
+    soma = sum(a for _b, a, _c in pesos)
+    return [ct.CargaBarra(ct.id_curto("C", "PP", b.id, laje.id, "capitel", ocorrencia), "PP", b.id,
+                          (0.0, 0.0, -total * a / soma / comp), origem) for b, a, comp in pesos] if soma > 0.0 else []
 
 
 def _totais(s: som.Somatorio) -> dict[tuple[str, str], float]:

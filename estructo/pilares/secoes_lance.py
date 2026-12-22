@@ -284,7 +284,7 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
                                 verificar: bool = True, circular: bool = False,
                                 minimo_so_envoltoria: bool = False, intermediaria_alfa_b: bool = False,
                                 fluencia_phi: float = FLUENCIA_PHI_PADRAO,
-                                metodo_geral_tqs: tuple[bool, bool] = (False, False)):
+                                metodo_geral_tqs: tuple[bool, bool] = (False, False), n_da_base: bool = False):
     """Seções de verificação de todas as combinações de ELU do `lance` (`contrato.LancePilar`) com a 2ª ordem
     local pelo pilar-padrão (`metodo` do `obliqua`), e a combinação que governa cada seção.
 
@@ -311,6 +311,10 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
     `fluencia_phi` (D-1842, critério `pilares_coeficiente_fluencia`): seção retangular com λ > 90 em alguma direção vai
     inteira pelo método geral do lance (`metodo_geral_do_lance_esbelto`), como o TQS Pilar («MÉTODO GERAL» no LISPESP).
     `metodo_geral_tqs` (D-2021): as duas opções do método geral desse lance (ver `metodo_geral_do_lance_esbelto`).
+    `n_da_base` (D-2433, critério `pilares_n_da_base_no_lance`): cada combinação leva ao lance inteiro (topo, base,
+    intermediária, envoltória mínima e 2ª ordem) um só Nd, o da base, como o TQS Pilar (PARTEPL.LST: «FICt» por
+    combinação = FZ da base × γf, o mesmo no TOPO, no MEIO e na BASE). Só no pilar-padrão; o método geral do lance
+    esbelto fica com o N de cada ponta.
     Devolve (secoes, ResultadoLance | None)."""
     if not circular and esbelto(lance):
         return metodo_geral_do_lance_esbelto(lance, esforcos, rotacao, gama_f3=gama_f3, m1d_min_coef=m1d_min_coef,
@@ -345,6 +349,8 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
         if TOPO not in d or BASE not in d:
             raise ValueError(f"{lance.id}: combinação {comb} sem topo ou sem base")
         (n_t, mx_t, my_t), (n_b, mx_b, my_b) = d[TOPO], d[BASE]
+        if n_da_base:                            # D-2433: um Nd por combinação, o da base (TQS Pilar, «FICt»)
+            n_t = n_b
         vao = d.get(INTERMEDIARIA)
         cota_vao = cotas[comb].get(INTERMEDIARIA)
         frac = (cota_vao - lance.cota_base) / lance.comprimento if vao else 0.0

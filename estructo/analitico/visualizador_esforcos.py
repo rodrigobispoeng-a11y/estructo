@@ -142,6 +142,10 @@ class _DiagramasEmVetor(Mapping):
     def __len__(self) -> int:
         return len(self._ids)
 
+    def na_ordem(self, chaves) -> list:
+        """VE.18: as `chaves` que estão na cena, na ordem dela (a de percorrer o dicionário), sem percorrer as barras."""
+        return sorted((c for c in chaves if c in self._indice), key=self._indice.__getitem__)
+
     def __contains__(self, chave) -> bool:
         return chave in self._indice
 
@@ -872,7 +876,8 @@ def cor_tqs(valor: float, minimo: float, maximo: float, legenda: LegendaTQS | No
     return ancoras[-1][1]
 
 
-def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None = None, laje=False):
+def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None = None, laje=False,
+              fator: float | None = None, repetir: int = 1):
     """VE.1 (16/12/2026): `cor_tqs` de muitos valores de uma vez (matriz n × 3, numpy), com as mesmas contas na mesma
     ordem, valor a valor: o resultado é IDÊNTICO ao de `cor_tqs` (teste `test_cores_tqs_igual_a_cor_tqs`). `laje`:
     um bool para todos ou um vetor de bools, um por valor. No visualizador, a grelha de um pavimento tem dezenas de
@@ -882,7 +887,12 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
     laço de `cor_tqs` (o 1º (a, b) com x <= xb: b = nº de âncoras < x, que na escala da laje é o das barras mais 1 se
     a âncora do zero < x); as grandezas de cada segmento (xa, xb − xa, ca, cb − ca) numa tabela pequena lida pelo
     índice (`take`); abaixo da 1ª âncora e acima da última (ou NaN), linhas com a cor da ponta e f = 0 (ca + 0·0 = ca).
-    As mesmas contas de antes em cada valor (dx > 0 ⇔ xb > xa em float, sem estouro)."""
+    As mesmas contas de antes em cada valor (dx > 0 ⇔ xb > xa em float, sem estouro).
+
+    VE.19 (21/12/2026): `fator` multiplica as cores no fim (a hachura escurecida: `cor * fator`) e `repetir` repete
+    cada linha (as duas pontas da hachura, `np.repeat(..., axis=0)`); com o núcleo compilado (`estructo_nucleo.
+    cores_tqs`) tudo numa passada só, com as mesmas contas em cada valor (igual bit a bit,
+    tests/test_cores_tqs_nucleo_ve19.py); sem ele, as contas em numpy abaixo."""
     import numpy as np
     v = np.asarray(valores, dtype=np.float64).reshape(-1)
     lajes = np.broadcast_to(np.asarray(laje, dtype=bool), v.shape)
@@ -891,7 +901,7 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
         saida = np.empty((v.size, 3), dtype=np.float64)
         saida[:] = acender(leg.cores[0])
         saida[lajes] = COR_ZERO_LAJE
-        return saida
+        return _fator_repetir(saida, fator, repetir)
     passo = (leg.maximo - leg.minimo) / N_FAIXAS
     x = (leg.maximo - v) / passo - 0.5
     base = [(float(k), acender(c)) for k, c in enumerate(leg.cores)]
@@ -911,8 +921,24 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
         ca_t.append(np.concatenate([cs[:1], cs[:-1], cs[-1:]]))
         dc_t.append(np.concatenate([np.zeros((1, 3)), cs[1:] - cs[:-1], np.zeros((1, 3))]))
     xa_t, dx_t, ca_t, dc_t = (np.concatenate(t) for t in (xa_t, dx_t, ca_t, dc_t))
-    xs_b = np.array([a[0] for a in base], dtype=np.float64)
-    seg = np.searchsorted(xs_b, x, side="left")            # nº de âncoras das barras < x
+    rs = _nucleo_cores()
+    if rs is not None:
+        pos_t = (dx_t > 0.0).view(np.uint8)
+        div_t = np.where(dx_t != 0.0, dx_t, 1.0)
+        um = np.ndim(laje) == 0
+        lj = np.zeros(0, dtype=np.uint8) if um else np.ascontiguousarray(lajes).view(np.uint8)
+        e = pontas[1] if com_zero else pontas[0]
+        saida = np.empty((v.size * repetir, 3), dtype=np.float64)
+        rs(np.ascontiguousarray(v), lj, bool(laje) if um else False, float(leg.maximo), float(passo), len(base),
+           com_zero, float(z) if com_zero else 0.0, pontas[0], e, xa_t, div_t, pos_t, np.ascontiguousarray(ca_t),
+           np.ascontiguousarray(dc_t), None if fator is None else float(fator), repetir, saida)
+        return saida
+    # nº de âncoras das barras < x. VE.18 (21/12/2026): as âncoras das barras são os inteiros 0..N−1, então a
+    # contagem é ceil(x) limitado a [0, N] (o searchsorted de antes, sem a busca); NaN vai para N, como lá
+    seg = np.ceil(x)
+    np.clip(seg, 0.0, float(len(base)), out=seg)
+    seg[np.isnan(seg)] = len(base)
+    seg = seg.astype(np.int64)
     d0, d1, p0, p1 = pontas[0]
     if com_zero:
         laje_ = np.asarray(lajes)
@@ -938,7 +964,30 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
     f = np.where(pos_t.take(seg), (x - xa_t.take(seg)) / div_t.take(seg), 1.0)
     f[baixo | alto] = 0.0
     # `take` pelas linhas: a mesma leitura da tabela que o índice com vetor, ~2× mais rápida em n × 3
-    return np.take(ca_t, seg, axis=0) + f[:, None] * np.take(dc_t, seg, axis=0)
+    # VE.18: ca + f·dc no lugar (a soma e o produto comutam bit a bit)
+    saida = np.take(dc_t, seg, axis=0)
+    saida *= f[:, None]
+    saida += np.take(ca_t, seg, axis=0)
+    return _fator_repetir(saida, fator, repetir)
+
+
+def _fator_repetir(saida, fator, repetir):
+    """VE.19: `saida * fator` (no lugar: `saida` é nova) e cada linha `repetir` vezes, como na hachura antes."""
+    import numpy as np
+    if fator is not None:
+        saida *= fator
+    return np.repeat(saida, repetir, axis=0) if repetir != 1 else saida
+
+
+_NUCLEO_CORES: list = []
+
+
+def _nucleo_cores():
+    """VE.19: `estructo_nucleo.cores_tqs`, ou None (sem o núcleo, núcleo antigo sem ela, ou `ESTRUCTO_NUCLEO=python`)."""
+    if not _NUCLEO_CORES:
+        from estructo.geometria import nucleo
+        _NUCLEO_CORES.append(getattr(nucleo.modulo(), "cores_tqs", None))
+    return _NUCLEO_CORES[0]
 
 
 def cores_escala(nome: str, valores, minimo: float, maximo: float, legenda: LegendaTQS | None = None, laje=False):

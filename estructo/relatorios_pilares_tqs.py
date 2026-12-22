@@ -10,6 +10,7 @@ Três páginas, como o TQS:
   na pasta do pavimento, só os pilares que têm lance nele, com os valores do lance dele;
 - `tqs/pilar/<id>[/<pavimento>]`: armadura longitudinal lance a lance (seção, n, Ø, As, ρ, ρTras, ν, σ, λx, λy, fck,
   c, 2ª ordem) e o cisalhamento (Ø e c/ do estribo, VSd/Vc em x e y);
+- `tqs/corte/<id>/<n>[/<pavimento>]` (PL.9): o cisalhamento do lance, combinação por combinação, nas duas direções;
 - `tqs/lance/<id>/<n>[/<pavimento>]`: a seção desenhada e a análise local (combinação, ν, Topo/Meio/Base, NSd, MSdx,
   MSdy, Sd/Rd);
 - `tqs/comb/<id>/<n>/<k>[/<pavimento>]`: a k-ésima combinação do lance, do esforço inicial ao final (PL.8).
@@ -179,6 +180,55 @@ def nu_das_combinacoes(la) -> dict[str, float]:
     return {c: v / (la.area * la.sigma / la.nu) for c, v in n.items()}
 
 
+PERMANENTES = ("PP", "Permanente")
+
+
+def sigmas_verticais(ctx) -> dict[tuple[str, int], tuple[float, float]]:
+    """PL.9 (D-2572): {(pilar, nº do lance): (σ, ν)} da «Carga Vertical: Combinação 1 TQS PILAR», que é a primeira ELU do TQS, só
+    com as permanentes (ELU1/PERM/PP+PERM): σ = γn·γg·N(PP + Permanente)/Ac, com o N da base do lance e a viga de
+    transição enrijecida, como o caso 1 (kPa). γg = o maior fator do peso próprio nas ELU do pórtico. Vazio sem o
+    pórtico guardado. Guardado no contexto."""
+    guardado = getattr(ctx, "_sigmas_verticais", None)
+    if guardado is not None:
+        return guardado
+    saida: dict[tuple[str, int], tuple[float, float]] = {}
+    pilares = getattr(getattr(ctx, "resultado", None), "pilares", None)
+    port = getattr(pilares, "portico", None)
+    if port:
+        from estructo.analitico import combinacoes as cm
+        snap, resultados = _portico_caso1(port)
+        casos = [c.id for c in snap.casos if c.id in PERMANENTES]
+        gama_g = max((f for c in port[2] if c.finalidade == "ELU" for n, f in c.parcelas if n in PERMANENTES), default=None)
+        if casos and gama_g:
+            comb = cm.CombinacaoAnalise("Permanentes", "ELU", tuple((c, gama_g) for c in casos), "PL.9: combinação 1 do TQS")
+            n = {(e.pilar, e.lance): float(e.N) for e in cm.esforcos_de_pilares(snap, resultados, [comb])
+                 if e.estacao == "base"}
+            for pid in pilares.pilares:
+                for la in ctx.lances(pid):
+                    proc = ctx.lance_processado(pid, la.numero)
+                    v = n.get((pid, proc.lance_id)) if proc is not None and proc.erro is None else None
+                    if v is None or not la.area or not la.sigma or not la.nu:
+                        continue
+                    sig = v * (getattr(proc.resultado.dimensoes, "gama_n", None) or 1.0) / la.area
+                    saida[pid, la.numero] = (sig, sig * la.nu / la.sigma)
+    try:
+        ctx._sigmas_verticais = saida
+    except AttributeError:
+        pass
+    return saida
+
+
+def sigma_e_nu(ctx, pilar_id: str, la) -> tuple[float, float]:
+    """(σ em kPa, ν) do lance na combinação 1 do TQS; sem o pórtico guardado, os da maior força normal das ELU."""
+    return sigmas_verticais(ctx).get((pilar_id, la.numero), (la.sigma, la.nu))
+
+
+def _nota_sigma(ctx) -> str:
+    return ("σ: Tensão de Cálculo (Carga Vertical: só as permanentes na ELU, como a Combinação 1 do TQS Pilar)"
+            if sigmas_verticais(ctx) else
+            "σ: Tensão de Cálculo (maior força normal de cálculo das combinações ELU)")
+
+
 def _nu_com_barra(valores) -> str:
     """«0.021 a 0.369» e a barra do maior (fração de 1), como o TQS."""
     vs = list(valores)
@@ -281,13 +331,16 @@ def _combinacoes(ctx) -> dict[str, tuple[int, str]]:
 
 # --------------------------------------------------------------------------------------------- páginas
 def pagina(partes: list[str], ctx) -> str:
-    """Endereços `tqs/pilares[/pav]`, `tqs/pilar/<id>[/pav]` e `tqs/lance/<id>/<n>[/pav]` (sem o «tqs»)."""
+    """Endereços `tqs/pilares[/pav]`, `tqs/pilar/<id>[/pav]` `tqs/lance/<id>/<n>[/pav]`,
+    `tqs/comb/<id>/<n>/<k>[/pav]` e `tqs/corte/<id>/<n>[/pav]` (sem o «tqs»)."""
     if partes and partes[0] == "pilar" and len(partes) >= 2:
         return pagina_pilar(ctx, partes[1], partes[2] if len(partes) > 2 else "")
     if partes and partes[0] == "lance" and len(partes) >= 3:
         return pagina_lance(ctx, partes[1], int(partes[2]), partes[3] if len(partes) > 3 else "")
     if partes and partes[0] == "comb" and len(partes) >= 4:    # PL.8
         return pagina_combinacao(ctx, partes[1], int(partes[2]), int(partes[3]), partes[4] if len(partes) > 4 else "")
+    if partes and partes[0] == "corte" and len(partes) >= 3:   # PL.9
+        return pagina_cisalhamento(ctx, partes[1], int(partes[2]), partes[3] if len(partes) > 3 else "")
     if partes and partes[0] in LISTAGENS:                     # PL.2
         funcao, arquivo = LISTAGENS[partes[0]]
         return pagina_listagem(funcao(ctx, partes[1] if len(partes) > 1 else ""), arquivo)
@@ -328,7 +381,7 @@ def pagina_pilares(ctx, pavimento_id: str = "") -> str:
             f"{min(nums)} a {max(nums)}" if len(nums) > 1 else str(nums[0]),
             formato_do_pilar(lances, forma),
             "Sim" if any(_parede(la) for la in lances) else "-",
-            _faixa([_kgf_cm2(la.sigma) for la in ok], lambda v: _num(v, 1)),
+            _faixa([_kgf_cm2(sigma_e_nu(ctx, el.elemento_id, la)[0]) for la in ok], lambda v: _num(v, 1)),
             _nu_com_barra(v for la in ok for v in nu_das_combinacoes(la).values()),
             lam_txt, rho])
     cab = "<tr>" + "".join(_th(t) for t in ("Pilar", "Lances", f"Seção {_un('(cm)')}", "Parede",
@@ -336,7 +389,7 @@ def pagina_pilares(ctx, pavimento_id: str = "") -> str:
     if not linhas:
         return _pagina("<p class='nota'>Nenhum pilar com lance dimensionado neste pavimento.</p>")
     corpo = _cabecalho_relatorio(ctx) + _tabela(cab, _linhas(linhas))
-    corpo += _notas("σ: Tensão de Cálculo (maior força normal de cálculo das combinações ELU)",
+    corpo += _notas(_nota_sigma(ctx),
                     "ν: Força normal adimensional",
                     "λ: Índice de esbeltez",
                     "ρ: Taxa geométrica de armadura",
@@ -365,7 +418,7 @@ def pagina_pilar(ctx, pilar_id: str, pavimento_id: str = "") -> str:
         long_.append([
             lk, escape(la.nivel), formato, f"{la.area * 1e4:.2f}", str(la.n_barras), f"{la.bitola:g}",
             f"{la.as_ * 1e4:.2f}", f"{_num(rho, 2)} {barra_rho(la.rho)}", _num(2 * rho, 2),
-            _nu_com_barra(nu_das_combinacoes(la).values()), _num(_kgf_cm2(la.sigma), 1),
+            _nu_com_barra(nu_das_combinacoes(la).values()), _num(_kgf_cm2(sigma_e_nu(ctx, pilar_id, la)[0]), 1),
             f"{lx:.0f} {icone_lambda(lx)}" if lx is not None else "-",
             f"{ly:.0f} {icone_lambda(ly)}" if ly is not None else "-",
             f"{fck:g}" if fck else "-", f"{cob:g}" if cob is not None else "-",
@@ -374,7 +427,8 @@ def pagina_pilar(ctx, pilar_id: str, pavimento_id: str = "") -> str:
         s = ""
         if la.estribo and "c/" in la.estribo:
             s = la.estribo.split("c/")[1].replace(",", ".")
-        transv.append([lk, escape(la.nivel), f"{la.phi_t:g}" if la.phi_t else "-", s or "-",
+        lk_corte = f'<a href="estructo:tqs/corte/{pilar_id}/{la.numero}{_sufixo(pavimento_id)}">{la.numero}</a>'
+        transv.append([lk_corte, escape(la.nivel), f"{la.phi_t:g}" if la.phi_t else "-", s or "-",
                        f"{vx * 100:.0f}" if vx is not None else "-", f"{vy * 100:.0f}" if vy is not None else "-"])
     cab = ("<tr>" + _th("Lance", rowspan=2) + _th("Pavimento", rowspan=2) + _th("Seção", 2)
            + _th("Armadura longitudinal", 5) + _th("ν", rowspan=2) + _th(f"σ {_un('(kgf/cm²)')}", rowspan=2)
@@ -393,7 +447,7 @@ def pagina_pilar(ctx, pilar_id: str, pavimento_id: str = "") -> str:
                     "c: Cobrimento utilizado no lance",
                     "f<sub>ck</sub>: Resistência característica do concreto à compressão",
                     "ν: Força normal adimensional",
-                    "σ: Tensão de Cálculo (maior força normal de cálculo das combinações ELU)",
+                    _nota_sigma(ctx),
                     "Ø: Diâmetro das barras de armadura",
                     "ρ: Taxa geométrica de armadura",
                     "ρ<sub>Tras</sub>: Taxa geométrica de armadura na região do traspasse",
@@ -510,6 +564,83 @@ def _tfm(knm: float) -> str:
     return f"{_tf(knm) + 0.0:.2f} tfm"
 
 
+METODO_POR_EXTENSO = {
+    "curvatura": "Pilar-padrão com curvatura aproximada", "kappa_iterativo": "Pilar-padrão com rigidez κ aproximada",
+    "kappa_direto": "Pilar-padrão com rigidez κ aproximada",
+    "nm1r": "Pilar-padrão acoplado a diagramas N, M, 1/r", "geral": "Método geral"}
+
+
+def _calculo_2a_ordem(la, d, e) -> str:
+    """PL.9: o cálculo do efeito local de 2ª ordem de uma direção, com os números que o dimensionamento guardou: ν,
+    κ = 32·(1 + 5·Md/(h·Nd))·ν (NBR 6118:2023, 15.8.3.3.3), 1/r = 10·M2/(Nd·ℓe²) (15.8.3.3.2 e 15.8.3.3.4) e
+    M2 = Md − αb·M1d,A, com o Md do meio do lance."""
+    t = f'<p class="eq">{escape(METODO_POR_EXTENSO.get(la.metodo, la.metodo or "-"))}</p>'
+    md, m2 = d.no_meio(), d.no_meio() - e.alfa_b * d.m1d_a
+    if not d.nd or not d.h or not la.sigma or not la.nu or not la.area or m2 < 0.0:
+        return t
+    nu = d.nd / (la.area * la.sigma / la.nu)
+    t += f'<p class="eq">ν = {_num(nu, 3)}</p>'
+    if la.metodo in ("kappa_iterativo", "kappa_direto"):
+        t += f'<p class="eq">κ = {_num(32.0 * (1.0 + 5.0 * md / (d.h * d.nd)) * nu, 2)}</p>'
+    elif la.metodo in ("curvatura", "nm1r"):
+        t += f'<p class="eq">1/r = {10.0 * m2 / (d.nd * e.le ** 2):.5f} m⁻¹</p>'
+    return t + _eq("M", "2d", _tfm(m2))
+
+
+def pagina_cisalhamento(ctx, pilar_id: str, numero: int, pavimento_id: str = "") -> str:
+    """PL.9: a força cortante do lance em cada combinação (modelo I, NBR 6118:2023, 17.4.2.2), com as grandezas que o
+    PILAR.REP do TQS guarda (NSd, MSd, VSd, bw, d, M0, Vc, Asw/s, mínima, VRd2, VSd/VRd2 e VSd/Vc), direção a direção."""
+    proc = ctx.lance_processado(pilar_id, numero)
+    trans = getattr(getattr(proc, "resultado", None), "transversal", None) if proc is not None and proc.erro is None else None
+    if trans is None or not trans.combinacoes:
+        return _pagina("<p class='nota'>Lance sem verificação de cisalhamento no último processamento.</p>")
+    la = next((x for x in ctx.lances(pilar_id) if x.numero == numero), None)
+    corpo = []
+    if la is not None and la.estribo:
+        s = la.estribo.split("c/")[1].replace(",", ".") if "c/" in la.estribo else "-"
+        corpo.append(_sub("Armadura transversal") + f'<p class="eq">Ø {la.phi_t:g} mm c/ {s} cm</p>')
+
+    def valor(v, casas, fator=1.0):
+        return f"{v * fator:.{casas}f}" if v is not None else "-"
+    for eixo in "xy":
+        cs = [(c.combinacao, getattr(c, f"cortante_{eixo}")) for c in trans.combinacoes]
+        cs = [(n, c) for n, c in cs if c is not None]
+        if not cs:
+            continue
+        pior_vc = max((abs(c.vsd) / c.vc for _n, c in cs if c.vc), default=None)
+        pior_rd = max(abs(c.vsd) / c.vrd2 for _n, c in cs)
+        linhas = []
+        for nome, c in cs:
+            r_vc, r_rd = (abs(c.vsd) / c.vc if c.vc else None), abs(c.vsd) / c.vrd2
+            t_vc = "-" if r_vc is None else f"{r_vc * 100:.1f}"
+            t_rd = f"{r_rd:.3f}"
+            linhas.append([escape(_rotulo_da_combinacao(ctx, nome)[1]), valor(c.n_sd, 2, 1 / G), valor(abs(c.vsd), 2, 1 / G),
+                           valor(None if c.m_sd is None else abs(c.m_sd), 2, 1 / G), valor(c.m0, 2, 1 / G),
+                           valor(c.vc, 2, 1 / G), f"<b>{t_vc}</b>" if r_vc is not None and r_vc == pior_vc else t_vc,
+                           valor(c.asw_s_calc, 2, 1e4), "-" if c.dispensa_minimo else valor(c.asw_s_min, 2, 1e4),
+                           valor(c.vrd2, 2, 1 / G),
+                           (f"<b>{t_rd}</b>" if r_rd == pior_rd else t_rd) + " " + barra_rho(r_rd * RHO_ESCALA)])
+        cab = "<tr>" + "".join(_th(t) for t in (
+            "Combinação", f"N<sub>Sd</sub> {_un('(tf)')}", f"V<sub>Sd</sub> {_un('(tf)')}", f"M<sub>Sd</sub> {_un('(tfm)')}",
+            f"M<sub>0</sub> {_un('(tfm)')}", f"V<sub>c</sub> {_un('(tf)')}", f"V<sub>Sd</sub>/V<sub>c</sub> {_un('(%)')}",
+            f"A<sub>sw</sub>/s {_un('(cm²/m)')}", f"A<sub>sw,min</sub>/s {_un('(cm²/m)')}",
+            f"V<sub>Rd2</sub> {_un('(tf)')}", "V<sub>Sd</sub>/V<sub>Rd2</sub>")) + "</tr>"
+        c0 = cs[0][1]
+        corpo.append(f"<h2>Direção {eixo.upper()}</h2>")
+        if c0.bw is not None:
+            corpo.append(_eq("b", "w", f"{_num(c0.bw * 100, 1)} cm") + f'<p class="eq">d = {_num(c0.d * 100, 1)} cm</p>')
+        corpo.append(_tabela(cab, _linhas(linhas)))
+    corpo.append(_notas("Obs: Em negrito, a maior relação de cada direção; «-» na mínima: dispensada (17.4.1.1.2)",
+                        "N<sub>Sd</sub>: Força normal solicitante de cálculo (a menor do lance na combinação)",
+                        "V<sub>Sd</sub>: Força cortante solicitante de cálculo",
+                        "M<sub>Sd</sub>: Momento fletor de cálculo máximo no plano da força cortante",
+                        "M<sub>0</sub>: Momento que anula a tensão na borda menos comprimida",
+                        "V<sub>c</sub>: Força cortante resistida por mecanismos complementares ao da treliça",
+                        "A<sub>sw</sub>/s: Armadura transversal calculada (zero quando V<sub>Sd</sub> não passa de V<sub>c</sub>)",
+                        "V<sub>Rd2</sub>: Força cortante resistente de cálculo da biela de concreto"))
+    return _pagina("".join(corpo))
+
+
 def pagina_combinacao(ctx, pilar_id: str, numero: int, k: int, pavimento_id: str = "") -> str:
     """PL.8: a k-ésima combinação do lance (na ordem da tabela da análise local), como a página do TQS V26: γn, topo e
     base (esforços iniciais, momento mínimo e finais) e o meio nas duas direções (M1d,A, M1d,B, αb, λ1, mínimo, ℓe, λ e
@@ -523,9 +654,14 @@ def pagina_combinacao(ctx, pilar_id: str, numero: int, k: int, pavimento_id: str
     r0 = ctx.lance_processado(pilar_id, numero).resultado
     verificadas = [v for v in r0.escolha.resultado.verificadas if v.secao.combinacao == comb]
 
+    taxas: dict[int, float] = {}
+
     def pior(*estacoes):
         vs = [v for v in verificadas if v.secao.estacao in estacoes]
-        return max(vs, key=lambda v: v.aproveitamento).secao if vs else None
+        v = max(vs, key=lambda v: v.aproveitamento) if vs else None
+        if v is not None:
+            taxas[id(v.secao)] = v.aproveitamento
+        return v.secao if v is not None else None
     meio = pior("intermediaria", "max_1a_ordem")
     dirs = next((v.secao.direcoes for v in verificadas if v.secao.direcoes), ())
     esb = [d.esbeltez for d in dirs]
@@ -548,7 +684,9 @@ def pagina_combinacao(ctx, pilar_id: str, numero: int, k: int, pavimento_id: str
         return t + _sub("Esforços finais") + _finais(s)
 
     def _finais(s):
-        return (_eq("N", "Sd", f"{_tf(s.n):.2f} tf") + _eq("M", "Sdx", _tfm(s.mx)) + _eq("M", "Sdy", _tfm(s.my)))
+        return (_eq("N", "Sd", f"{_tf(s.n):.2f} tf") + _eq("M", "Sdx", _tfm(s.mx)) + _eq("M", "Sdy", _tfm(s.my))
+                + f'<p class="eq">S<sub>d</sub>/R<sub>d</sub> = {_num(taxas[id(s)], 2)} '
+                  f'{barra_rho(taxas[id(s)] * RHO_ESCALA)}</p>')
 
     h.append(_duas_colunas(extremo("Seção do topo", "topo"), extremo("Seção da base", "base")))
 
@@ -565,7 +703,7 @@ def pagina_combinacao(ctx, pilar_id: str, numero: int, k: int, pavimento_id: str
         if e.dispensa:
             t += '<p class="eq">Não é necessário calcular os efeitos locais de 2ª ordem.</p>'
         else:
-            t += f'<p class="eq">Método: {escape(METODO_TQS.get(la.metodo, la.metodo or "-"))}</p>'
+            t += _calculo_2a_ordem(la, d, e)
         return t + _eq("M", "d,tot", _tfm(d.no_meio() * d.sinal()))
 
     h.append("<h2>Seção do meio</h2>")
@@ -593,20 +731,22 @@ def trilha(partes: list[str], ctx) -> list[tuple[str, str | None]]:
         pav = partes[1] if len(partes) > 1 else ""
     elif partes and partes[0] == "pilar":
         pav = partes[2] if len(partes) > 2 else ""
-    elif partes and partes[0] == "lance":
+    elif partes and partes[0] in ("lance", "corte"):
         pav = partes[3] if len(partes) > 3 else ""
     elif partes and partes[0] == "comb":
         pav = partes[4] if len(partes) > 4 else ""
     if partes and partes[0] in LISTAGENS:
         return [(TITULOS_LISTAGENS[partes[0]], None)]
     t = [("Pilares", f"tqs/pilares{_sufixo(pav)}")]
-    if partes and partes[0] in ("pilar", "lance", "comb") and len(partes) > 1:
+    if partes and partes[0] in ("pilar", "lance", "comb", "corte") and len(partes) > 1:
         p = ctx.pilar(partes[1])
         nome = p.nome if p is not None else partes[1]
         t.append((f"Pilar {nome}", f"tqs/pilar/{partes[1]}{_sufixo(pav)}"))
         if partes[0] in ("lance", "comb") and len(partes) > 2:
             t.append((f"Lance {partes[2]}" + (" (Flexão)" if partes[0] == "lance" else ""),
                       f"tqs/lance/{partes[1]}/{partes[2]}{_sufixo(pav)}"))
+        if partes[0] == "corte" and len(partes) > 2:              # PL.9
+            t.append((f"Lance {partes[2]} (Cisalhamento)", None))
         if partes[0] == "comb" and len(partes) > 3:
             la = next((x for x in ctx.lances(partes[1]) if str(x.numero) == partes[2]), None)
             nomes = list(_secoes_por_combinacao(la)) if la is not None else []
@@ -725,7 +865,11 @@ def listagem_selec(ctx, pavimento_id: str = "", agora=None) -> str:
     de referência), com os lances do pavimento (ou todos). Valores do processamento; tf, cm, kgf/cm2."""
     sep = "-" * LARGURA_LISTAGEM
     linhas = _cabecalho_listagem(ctx, "SELEC - Seleção autom. de bitolas de pilares", agora)
-    linhas += list(LEGENDA_SELEC) + ["-" * 79, "", f"**** {getattr(ctx.edificio, 'nome', '') or 'EDIFÍCIO'} ****"]
+    legenda = list(LEGENDA_SELEC)
+    if sigmas_verticais(ctx):                       # PL.9 (D-2572): T e Ni da combinação 1, como o TQS
+        legenda = [x.replace("maior força normal de cálculo das combinações ELU", "Carga Vertical: só as permanentes na ELU")
+                   for x in legenda]
+    linhas += legenda + ["-" * 79, "", f"**** {getattr(ctx.edificio, 'nome', '') or 'EDIFÍCIO'} ****"]
     g = ctx.grupo(rgp.PILARES)
     for k, el in enumerate(g.elementos if g is not None else (), 1):
         lances = lances_do_pavimento(ctx, el.elemento_id, pavimento_id)
@@ -743,12 +887,13 @@ def listagem_selec(ctx, pavimento_id: str = "", agora=None) -> str:
                 linhas.append(f"{la.numero:>4} {la.nivel[:10]:>10}  {la.secao}  NÃO DIMENSIONADO")
                 continue
             fck, cob = _fck_e_cobrimento(ctx, el.elemento_id, la.numero)
+            sigma, nu = sigma_e_nu(ctx, el.elemento_id, la)
             # larguras medidas na SELEC.LST do TQS (a linha montada aqui é igual, caractere a caractere, à de referência)
             linhas.append(
                 f"{la.numero:>4} {la.nivel[:10]:>10}{coluna_secao(la, forma)}{la.area * 1e4:>10.1f}{la.n_barras:>5}"
                 f"{la.bitola:>8.1f}  N N{la.as_ * 1e4:>9.1f}{la.rho * 100:>6.2f}{la.phi_t or 0:>6.1f}{_passo_do_estribo(la):>6.1f}"
-                f" {marca_parede(la):<2}{fck or 0:>5.1f}{cob or 0:>7.1f}{_kgf_cm2(la.sigma):>6.1f}"
-                f"{max(la.esbeltez) if la.esbeltez else 0:>4.0f}. {la.nu:.4f} "
+                f" {marca_parede(la):<2}{fck or 0:>5.1f}{cob or 0:>7.1f}{_kgf_cm2(sigma):>6.1f}"
+                f"{max(la.esbeltez) if la.esbeltez else 0:>4.0f}. {nu:.4f} "
                 f"{_metodo_selec(la, bool(_faixas_do_lance(ctx, el.elemento_id, la.numero))):<12}")
     linhas.append(sep)
     return "\r\n".join(linhas) + "\r\n"

@@ -57,7 +57,8 @@ if __name__ == "__main__":
     j.resize(1200, 860)
     j.show()
     for arq, pag in (("1-lista", "tqs/pilares"), ("2-pilar", f"tqs/pilar/{pid}"), ("3-lance", f"tqs/lance/{pid}/{numero}"),
-                     ("7-combinacao", f"tqs/comb/{pid}/{numero}/{k}")):
+                     ("7-combinacao", f"tqs/comb/{pid}/{numero}/{k}"),
+                     ("8-cisalhamento", f"tqs/corte/{pid}/{numero}")):
         j.ir(pag)
         for _ in range(20):
             app.processEvents()
@@ -69,4 +70,9 @@ if __name__ == "__main__":
         nav.verticalScrollBar().setValue(560)
         app.processEvents()
         j.grab().save(os.path.join(saida, "4-lance-analise.png"))
+    j.ir(f"tqs/comb/{pid}/{numero}/{k}")
+    if nav is not None:
+        nav.verticalScrollBar().setValue(nav.verticalScrollBar().maximum())
+        app.processEvents()
+        j.grab().save(os.path.join(saida, "9-combinacao-fim.png"))
     os._exit(0)

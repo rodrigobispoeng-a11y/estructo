@@ -1363,7 +1363,8 @@ class VistaEsforcos(VistaAnalitica3D):
         # «Modelo 3D» (pedido de 28/11/2026 10h19): a volumetria do edifício escura e quase transparente
         self.renderer.cor_transparente = COR_VOLUMETRIA_ESFORCOS
         # VE.24: sem o descarte por ator fora da vista, que pede os limites de todos (também os do cheio e das
-        # hachuras) a cada quadro; cada camada é um ator só, do pavimento inteiro, e quase nunca sai da vista
+        # hachuras) a cada quadro; cada camada dos diagramas é um ator só, do pavimento inteiro. Os sólidos do «Modelo
+        # 3D» fora da vista passam a ir à placa, que os recorta: a imagem é a mesma
         self.renderer.ren.GetCullers().RemoveAllItems()
         self.renderer.cor_aresta_transparente = COR_ARESTA_VOLUMETRIA_ESFORCOS
         self.renderer.opacidade_aresta_transparente = OPACIDADE_ARESTA_VOLUMETRIA_ESFORCOS

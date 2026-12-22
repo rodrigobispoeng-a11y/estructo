@@ -532,8 +532,8 @@ class DadosNaPlaca:
     grelha ou pórtico. A cada combinação nova só mudam os pontos e as cores: eles são regravados nos mesmos vetores e
     mandados aos buffers que já estão na placa (`enviar`). Trocar os atores, ou avisar o VTK da mudança (`Modified`),
     fazia o 1º quadro remontar também os índices de todas as linhas, que não mudam: o VTK 9.5 junta a hora da malha à
-    chave dos índices (`vtkOpenGLPolyDataMapper::BuildIBO`). OBRA-7 no notebook, 1º quadro: 06-LAZER 74 → 36 ms,
-    04-TÉRREO 52 → 33 ms.
+    chave dos índices (`vtkOpenGLPolyDataMapper::BuildIBO`). OBRA-7 no notebook, 1º quadro: 06-LAZER 65 → 35 ms,
+    04-TÉRREO 53 → 33 ms.
 
     Como o VTK não fica sabendo dos pontos novos, os limites que ele guardou dessas camadas ficam velhos: elas saem da
     conta da cena (`SetUseBounds`) e entra o ator «limites», um triângulo sem área (não pinta nenhum pixel) entre os

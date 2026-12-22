@@ -64,7 +64,7 @@ function contornoNaTela(p,larg,traco){const q=contornoDoPlano(p).map(projetar);i
 // seta dos dois sentidos da normal, no símbolo do plano aceso
 function setaDoPlano(p){const a=projetar(p.P),k=cam.dist*2*Math.tan(CAM.campo/2*rad)/cv.clientHeight,b=projetar(p.P.map((c,i)=>c+p.N[i]*60*k));if(!a||!b)return;
  const dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy);if(l<12)return;const ux=dx/l,uy=dy/l;ctx.fillStyle=COR_PLANO;ctx.strokeStyle="rgba(60,45,0,.55)";ctx.lineWidth=1;
- [1,-1].forEach(s=>{const x=a[0]+s*ux*(RAIO_SIMB+16),y=a[1]+s*uy*(RAIO_SIMB+16),bx=x-s*ux*11,by=y-s*uy*11;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(bx-uy*8,by+ux*8);ctx.lineTo(bx+uy*8,by-ux*8);ctx.closePath();ctx.fill();ctx.stroke();});}
+ [1,-1].forEach(s=>{const x=a[0]+s*ux*(RAIO_SIMB+21),y=a[1]+s*uy*(RAIO_SIMB+21),bx=x-s*ux*16,by=y-s*uy*16;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(bx-uy*6,by+ux*6);ctx.lineTo(bx+uy*6,by-ux*6);ctx.closePath();ctx.fill();ctx.stroke();});}
 function sobreporPlanos(){if(aceso){contornoNaTela(aceso,2);setaDoPlano(aceso);}else if(previaCorte)contornoNaTela(previaCorte,1.5,[6,4]);
  planos.forEach(p=>{const q=projetar(p.P);if(q)tesoura(q[0],q[1],RAIO_SIMB,"#fff",p===aceso?"#E0A100":"#4A5462");});
  if(previaCorte&&!aceso){const q=projetar(previaCorte.P);if(q)tesoura(q[0],q[1],RAIO_SIMB-3,"#fff","#E0A100");}}

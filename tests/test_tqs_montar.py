@@ -591,6 +591,51 @@ def test_nervurada_furo_e_capitel_vao_ao_tqs():
                                                                              (200.0, 200.0)]
 
 
+def test_nervurada_unidirecional_leva_o_tamanho_na_propria_forma():
+    """VI.11e3e: nervuras numa direção só. Oráculo à mão: fôrma de intereixo 60, vazio 48 embaixo e em cima, bloco de
+    60 cm de comprimento → NERV do TQS com X zerado e Y = LN 60 − 48 = 12, DN 60 − (12 + 12)/2 = 48, LS 12; peça inteira
+    60 × 48 cm e a cortada em 35 cm fica 35 × 48. O tamanho vai em cada fôrma, porque o TQS toma o DN da laje (zero)."""
+    from estructo.modelo import Edificio, Pavimento
+    from estructo.modelo.elementos import Laje, NervuraLaje, VazioLaje
+    from estructo.modelo.formas_nervura import FormaNervura
+    from estructo.tqs import ida
+    forma = FormaNervura("U60", "teste", "unidirecional", 0.25, 0.60, 0.48, 0.48, comprimento=0.60)
+    laje = Laje("L1", tipo="Nervurada", contorno=[(0, 0), (6, 0), (6, 6), (0, 6)], espessura=0.30)
+    laje.nervura = NervuraLaje(forma, 0.05, 0.0, 0.0, [VazioLaje((1.5, 1.5)), VazioLaje((2.1, 1.5), 0.35, 0.0)])
+    fund, tipo = Pavimento("Fundação", 0.0, 0.0, "Fundação"), Pavimento("Tipo", 3.0, 3.0, "Tipo")
+    tipo.lajes.append(laje)
+    pac = json.loads(json.dumps(ida.pacote(Edificio("N", pavimentos=[fund, tipo]))))
+    n = pac["plantas"][1]["lajes"][0]["nervura"]
+    assert n["x"] == [0.0, 0.0, 0.0] and n["y"] == pytest.approx([12.0, 48.0, 12.0])
+    assert [(v["dx"], v["dy"]) for v in n["vazios"]] == [(60.0, 48.0), (35.0, 48.0)]
+    ops, _ = mt.plano(pac)
+    log: list = []
+    M = SimpleNamespace(Model=lambda: _Gravador(log, "mod"), Polygon=lambda mod: _Gravador(log, "pol"),
+                        SLABTYPE_MACICA=0, SLABTYPE_NERVUR=1, TPLOAD_CARLAJ=1)
+    mt.Montador(None, M, log=lambda s: None).modelo([op for op in ops if op[0] == "laje"])
+    tamanhos = {e: [c[2] for c in log if len(c) == 3 and c[0].endswith(f"CreateSlabMould.averageSize{e}")] for e in "XY"}
+    assert tamanhos == {"X": [60.0, 35.0], "Y": [48.0, 48.0]}
+
+
+def test_vazio_da_forma_girada_de_90_graus_nao_invade_a_viga():
+    """VI.11e3e. Oráculo à mão: peça de 60 (ao longo da nervura) × 48 na fôrma a 90° ocupa 48 em x. Viga em x = 5,00 de b 15:
+    face em 4,925. Centro em 4,635: 4,635 + 0,24 = 4,875 < 4,925, fica (sem o giro, 4,935, saía). Centro em 4,70:
+    4,94 > 4,925, sai."""
+    from estructo.modelo import Edificio, Pavimento
+    from estructo.modelo.elementos import Laje, NervuraLaje, VazioLaje, Viga
+    from estructo.modelo.formas_nervura import FormaNervura
+    from estructo.tqs import ida
+    forma = FormaNervura("U60", "teste", "unidirecional", 0.25, 0.60, 0.48, 0.48, comprimento=0.60)
+    laje = Laje("L1", tipo="Nervurada", contorno=[(0, 0), (5, 0), (5, 5), (0, 5)], espessura=0.30)
+    laje.nervura = NervuraLaje(forma, 0.05, 90.0, 0.0, [VazioLaje((4.635, 1.0)), VazioLaje((4.70, 3.0))])
+    fund, tipo = Pavimento("Fundação", 0.0, 0.0, "Fundação"), Pavimento("Tipo", 3.0, 3.0, "Tipo")
+    tipo.vigas.append(Viga("V1", b=0.15, h=0.50, pontos=[(5.0, 0.0), (5.0, 5.0)]))
+    tipo.lajes.append(laje)
+    pac = ida.pacote(Edificio("N", pavimentos=[fund, tipo]))
+    assert [v["centro"] for v in pac["plantas"][1]["lajes"][0]["nervura"]["vazios"]] == [[463.5, 100.0]]
+    assert sum("invade a viga V1" in a for a in pac["avisos"]) == 1
+
+
 def test_vazio_que_toca_pilar_fica_fora_da_ida():
     """Rodada da parte 2 (29/11/2026): o TQS recusa fôrma sobre pilar («posição inválida», FXEXTME). Oráculo à mão:
     pilar 30 × 30 centrado em (20; 5) ocupa x de 19,85 a 20,15; vazio de 50,5 cm centrado em (19,60; 4,70) vai até

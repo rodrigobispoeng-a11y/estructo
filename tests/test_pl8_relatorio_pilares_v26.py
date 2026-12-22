@@ -100,12 +100,12 @@ def test_trilha_da_combinacao(ctx):  # noqa: F811
 
 
 def test_desenho_da_secao_nas_cores_do_tqs(ctx):  # noqa: F811
-    """Fundo branco com moldura preta; o concreto rosa no centro da seção; barras vermelhas em cima dele."""
+    """Fundo branco com a moldura do tema; o concreto rosa no centro da seção; barras vermelhas em cima dele."""
     from estructo_ui.janelas.relatorio_global import imagem_do_recurso
     p1 = ctx.resultado.pilares.ordenados()[0]
     img = imagem_do_recurso(f"secaotqs:{p1.pilar_id}/1", ctx)
     assert (img.width(), img.height()) == (521, 531)
-    assert img.pixelColor(0, 0).name() == "#000000" and img.pixelColor(5, 5).name() == "#ffffff"
+    assert img.pixelColor(0, 0).name() == rr.COR["borda"].lower() and img.pixelColor(5, 5).name() == "#ffffff"
     assert img.pixelColor(260, 227).name() == "#ffc8c8"
     assert imagem_do_recurso("secaotqs:nada/1", ctx) is None
 
@@ -128,3 +128,13 @@ def test_icone_da_esbeltez_como_na_v26():
     assert (img.width(), img.height()) == (19, 12)
     assert [img.pixelColor(x, 9).name() for x in (2, 9, 16)] == ["#aac81e", "#aac81e", "#ffffff"]
     assert img.pixelColor(7, 9).name() == "#000000"
+
+
+def test_quadros_nas_cores_do_estructo(ctx):  # noqa: F811
+    """Eng. Rodrigo (22/12/2026): os quadros nas cores do tema do Estructo, no layout do TQS: nenhum azul do TQS."""
+    p1 = ctx.resultado.pilares.ordenados()[0].pilar_id
+    for pagina in ("tqs/pilares", f"tqs/pilar/{p1}", f"tqs/lance/{p1}/1", f"tqs/comb/{p1}/1/1"):
+        html = rr.pagina(pagina, ctx).upper()
+        assert rr.COR["cabecalho"] in html and rr.COR["texto"] in html, pagina
+        for azul in ("#4472C4", "#B4C6E7", "#D9E2F3", "#0563C1", "#1F4E99"):
+            assert azul not in html, (pagina, azul)

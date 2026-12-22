@@ -28,14 +28,16 @@ from html import escape
 from estructo import resultados_grupos as rgp
 from estructo.desenho.montagem import chave_natural
 from estructo.normas import materiais_6118 as pm6118
+from estructo.relatorios_resultados import COR as COR_ESTRUCTO
 
 G = 9.80665                       # kN por tf (1 tf = 9,80665 kN); 1 kgf/cm² = 98,0665 kPa
 KPA_POR_KGF_CM2 = 98.0665
 
-# cores medidas na captura do TQS (relatorio-pilares-tqs.png)
-COR = {"cabecalho": "#4472C4", "linha_escura": "#B4C6E7", "linha_clara": "#D9E2F3", "texto": "#000000",
-       "link": "#0563C1", "nota": "#808080", "titulo": "#4472C4",
-       "subtitulo": "#1F4E99", "nao_ok": "#C00000", "apagado": "#9AA3AE"}
+# quadros nas cores do tema do Estructo, como nos outros relatórios (Eng. Rodrigo, 22/12/2026); o layout é o do TQS
+COR = {"cabecalho": COR_ESTRUCTO["cabecalho"], "linha_escura": "#E9ECF2", "linha_clara": "#F6F8FA",
+       "borda": COR_ESTRUCTO["borda"], "texto": COR_ESTRUCTO["texto"], "link": COR_ESTRUCTO["destaque"],
+       "nota": COR_ESTRUCTO["secundario"], "titulo": COR_ESTRUCTO["cabecalho"], "subtitulo": COR_ESTRUCTO["destaque"],
+       "nao_ok": COR_ESTRUCTO["erro"], "apagado": "#9AA3AF"}
 # cor da barra (ρ em relação a 4 %, NBR 6118:2023 17.3.5.3.2; ν e Sd/Rd em relação a 1): (fração, RGB) medidos nas
 # capturas, com a cor intermediária entre eles (PL.8: na V26 a cor varia sem degraus)
 COR_RHO = ((0.175, (130, 216, 0)), (0.335, (157, 213, 0)), (0.49, (191, 189, 0)), (0.615, (206, 167, 0)),
@@ -61,8 +63,8 @@ p.eq {{ font-size: 11pt; margin: 4px 0; }}
 p.nota {{ color: {COR['nota']}; font-family: {FONTE_CABECALHO}; font-size: 9.5pt; margin: 2px 0; }}
 table.tqs {{ border-collapse: collapse; }}
 table.tqs th {{ background: {COR['cabecalho']}; color: #FFFFFF; font-family: {FONTE_CABECALHO}; font-weight: normal;
-                font-size: 12pt; padding: 6px 8px; border: 1px solid #FFFFFF; }}
-table.tqs td {{ padding: 5px 8px; border: 1px solid #FFFFFF; }}
+                font-size: 12pt; padding: 6px 8px; border: 1px solid {COR['borda']}; }}
+table.tqs td {{ padding: 5px 8px; border: 1px solid {COR['borda']}; }}
 a {{ color: {COR['link']}; text-decoration: underline; }}
 """
 

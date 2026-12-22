@@ -9,4 +9,6 @@
 - **Oráculos:** corpo livre da viga de transição (73 kN), faixas do pilar 100 × 19, 25 % da 18.5 à mão, 11.3.3.4.3 à mão.
 - **Testes trocados de propósito (layout, não cálculo):** no PL.1, ν passa de «0.05» a «0.054» e λ da lista vai do menor
   ao maior das duas direções, como na V26.
+- **Cores (Eng. Rodrigo, 22/12):** layout do TQS, quadros, títulos e ligações nas cores do tema do Estructo; as barras de ρ, ν e
+  Sd/Rd e o desenho da seção ficam com as cores do TQS.
 - **Pendências:** PL.9 (capturas do TQS); D-2570 a D-2572.

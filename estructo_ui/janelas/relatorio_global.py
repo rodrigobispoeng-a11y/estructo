@@ -126,7 +126,7 @@ LARGURA_SECAO_TQS, ALTURA_SECAO_TQS = 521, 531
 
 
 def desenhar_secao_tqs(contornos, barras, n_barras: int, bitola: float) -> QImage:
-    """PL.8: a seção do lance como na página do TQS V26: quadro branco com moldura preta, o concreto rosa com contorno
+    """PL.8: a seção do lance como na página do TQS V26: quadro branco com a moldura do tema, o concreto rosa com contorno
     vermelho (a maior medida com 350 px), as barras em escala e «10 ø 10» em verde embaixo."""
     img = QImage(LARGURA_SECAO_TQS, ALTURA_SECAO_TQS, QImage.Format.Format_ARGB32)
     img.fill(QColor("#FFFFFF"))
@@ -138,7 +138,7 @@ def desenhar_secao_tqs(contornos, barras, n_barras: int, bitola: float) -> QImag
         return QPointF(275 + (x - cx) * esc, 227 - (y - cy) * esc)
 
     p = QPainter(img)
-    p.setPen(QPen(QColor("#000000"), 1))
+    p.setPen(QPen(QColor(rr.COR["borda"]), 1))
     p.drawRect(0, 0, LARGURA_SECAO_TQS - 1, ALTURA_SECAO_TQS - 1)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setPen(QPen(QColor("#FF3030"), 1))

@@ -65,6 +65,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("custo_ancoragem_passiva", "Custo estimado: ancoragem de protensão passiva (R$/unidade)",
                       "Custo estimado", 90.0, 0.0, 100000.0, "adimensional",
                       "preço de referência (hipótese; ajustar pela cotação)", ("escritório", "edifício"), ()),
+    # R.8 (22/12/2026): a «Forma de nervura» dos preços cadastrados do TQS, que sai zerada até o escritório cotar
+    DefinicaoCriterio("custo_forma_nervura", "Custo estimado: fôrma ou enchimento de nervura (R$/unidade; 0 = sem preço)",
+                      "Custo estimado", 0.0, 0.0, 100000.0, "adimensional",
+                      "sem preço de partida, como nos preços cadastrados do TQS", ("escritório", "edifício"), ()),
     # R.6c (05/12/2026): carbono incorporado (A1–A3, do berço ao portão) no resumo de materiais, como o «Carbono
     # incorporado na estrutura» do RESDES do TQS. Fatores de partida, HIPÓTESE (D-1130) até o escritório adotar uma
     # base brasileira (Sidac ou DAP do fornecedor): ICE v3.0 (Univ. de Bath/Circular Ecology, 2019), pela Tabela 2 de

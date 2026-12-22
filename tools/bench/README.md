@@ -76,3 +76,6 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - Resultados e obras ficam fora do repositório (pasta privada do projeto).
 - `envoltoria_tev_rsx.py`: envoltória dos 13 pontos de um vão do TEV refeita pelo FOR*.RSX + .POR do TQS (ponto, 3 seções, contínuo; D-2410).
 - `bitola_predim_reldtfng.py`: barras do negativo pelo passo a passo do RELDTFNG.LST do TQS (bitola do pré-dimensionamento, laço do número de barras) × escolha direta da D-2490 (D-2494).
+- `bitola_apoio_reldtfng.py`: bitola do negativo de cada apoio do RELDTFNG.LST × a regra do código (escolha direta, a maior dos dois lados; D-2494).
+- `cg_minimo_reldtfps.py`: d′ que o TQS usa no positivo, tirado de M, As e x do RELDTFPS.LST (D-2495).
+- `cortante_reldtvet.py`: leituras do cortante do RELDTVeT.LST refeitas da VGESFS e Vsd do RELGER (D-2496).

@@ -92,6 +92,10 @@ class ParametrosViga:
     # VI.11r (D-2312): os pontos entre os eixos EFETIVOS dos apoios (14.6.2.4: a = mín(t/2; 0,3·h) da face), como as
     # pontas da VGESFS do TQS (depev); critério `vigas_cortante_vao_efetivo`; aqui desligado (eixos dos apoios)
     cortante_vao_efetivo: bool = False
+    # VI.11c3i (D-2496): no apoio interno com o eixo efetivo fora do eixo do pilar, as 13 leituras do CAD/Vigas do TQS
+    # (RELDTVeT) vão de eixo a eixo dos pilares, com 1,015·V no eixo (`leituras_cortante_eixo_tqs`); critério
+    # `vigas_cortante_eixo_apoio_tqs`; só com `cortante_vao_efetivo`
+    cortante_eixo_apoio_tqs: bool = False
     # VI.11c3e (D-2492): o Md positivo do vão é o maior da envoltória lido em `positivo_pontos_leitura` pontos igualmente
     # espaçados entre os eixos dos apoios (os efetivos com `cortante_vao_efetivo`), como o «M.[+] Max» do RELGER do TQS
     # (a «Abcis.» é sempre um dos 13 pontos da VGESFS: 208, 250, 291 cm num vão de 5 m). Critério
@@ -200,6 +204,9 @@ class ParametrosViga:
     # TQS V26, estribo ø5; obra com c = 2 cm: 3,60 com ø5, 3,63 com ø6,3 e 3,80 com ø8). Só no negativo (o positivo não
     # foi conferido). Critério `vigas_d_cg_minimo`; aqui 0, desligado (o d′ do arranjo)
     cg_minimo_d: float = 0.0
+    # VI.11c3h (D-2495): o mesmo d′ mínimo também no POSITIVO: o RELDTFPS do TQS V26 dá M, As e x de cada vão, e d′ =
+    # h − (Md/(fyd·As) + 0,4·x) sai máx(CG; 4,6) em 46 de 46 vãos fora da mínima. Critério `vigas_d_cg_minimo_positivo`
+    cg_minimo_positivo_d: bool = False
     # VI.11c3d (D-2490): no negativo, as barras do arranjo pela primeira linha da tabela do TQS que cobre a As calculada
     # com o CG dela mesma, sem o laço do d′ (`_escolha_direta`). Critério `vigas_d_escolha_direta`; aqui não
     escolha_direta_d: bool = False
@@ -466,13 +473,14 @@ def positivo_nos_pontos(env, v, pontos: int, h: float | None = None) -> tuple[fl
     return max(((x, _interp_x(env.x, env.m_max, x)) for x in xs), key=lambda p: p[1])
 
 
-def vsd_nos_pontos(env, v, pontos: int, h: float | None = None) -> float:
+def vsd_nos_pontos(env, v, pontos: int, h: float | None = None, internos: tuple[bool, bool] = (False, False)) -> float:
     """VI.11l (D-2306): VSd do vão `v`, o maior |V| da envoltória (v_max e v_min) em `pontos` seções igualmente
     espaçadas entre os eixos dos apoios, as duas pontas incluídas, como os 13 pontos da VGESFS que o CAD/Vigas do TQS
     lê (Vsd do RELGER = 1,4·máx |Q|). Só valem as amostras da envoltória do próprio vão: a seção que cai entre o eixo
     do apoio e a 1ª (ou última) amostra do vão é extrapolada em linha reta das duas amostras de dentro mais próximas,
     ou fica com o valor da ponta quando há carga concentrada nela (interpolar por cima do apoio misturaria o cortante
-    do vão vizinho, de sinal trocado). Ponta livre do balanço: a própria ponta."""
+    do vão vizinho, de sinal trocado). Ponta livre do balanço: a própria ponta. `internos`: (esq., dir.) apoio com vão dos
+    dois lados que segue a leitura do eixo do pilar (D-2496, `leituras_cortante_eixo_tqs`)."""
     a, b = pontas_de_leitura(v, h)
     amostras = list(zip(env.x, env.v_max, env.v_min))
     no_a = [p for p in amostras if abs(p[0] - a) <= 1e-9][-1:]       # no eixo: o valor do lado de dentro do vão
@@ -512,8 +520,48 @@ def vsd_nos_pontos(env, v, pontos: int, h: float | None = None) -> float:
         else:
             x = min(max(x, x_ini + 1e-9), x_fim - 1e-9) if x_fim > x_ini else x
             vx, vn = _interp(env.x, env.v_max, x), _interp(env.x, env.v_min, x)
-        lidas += [abs(vx), abs(vn)]
-    return max(lidas)
+        lidas.append((vx, vn))
+    if h is not None and any(internos):
+        eixo_a, eixo_b = pontas_de_leitura(v)
+        e_a, e_b = (a - eixo_a if internos[0] else 0.0), (eixo_b - b if internos[1] else 0.0)
+        lidas = list(zip(*(leituras_cortante_eixo_tqs([p[k] for p in lidas], b - a, e_a, e_b) for k in (0, 1))))
+    return max(abs(x) for par_v in lidas for x in par_v)
+
+
+ACRESCIMO_EIXO_TQS = 1.015                       # D-2496: V no eixo do pilar interno = 1,015 × V no eixo efetivo
+EXCENTRICIDADE_MINIMA_TQS = 0.01                 # m: abaixo disso o TQS não segue a regra dos dois lados (e = 0,5 cm)
+
+
+def leituras_cortante_eixo_tqs(q, vao: float, e_a: float, e_b: float) -> list[float]:
+    """VI.11c3i (D-2496): as leituras de V com que o CAD/Vigas do TQS dimensiona o cortante (tabela «FORÇAS CORTANTES
+    MÁXIMAS E MÍNIMAS» do RELDTVeT) a partir das `q` da VGESFS, igualmente espaçadas no vão efetivo `vao` (m). `e_a` e
+    `e_b`: distância do eixo efetivo ao eixo do pilar em cada ponta de apoio interno (0 no apoio extremo ou sem
+    distância). Os pontos passam a dividir o vão + e_a + e_b, em linha reta entre as `q`; no eixo do pilar interno V =
+    1,015·V(eixo efetivo), e o ponto vizinho fica com o V do eixo efetivo (se este cai antes dele). Um pico no 2.º ponto
+    da VGESFS (viga ou laje que apoia junto do pilar) deixa de ser lido, como no TQS."""
+    e_a = e_a if e_a >= EXCENTRICIDADE_MINIMA_TQS else 0.0
+    e_b = e_b if e_b >= EXCENTRICIDADE_MINIMA_TQS else 0.0
+    if e_a == 0.0 and e_b == 0.0:
+        return list(q)
+    n = len(q) - 1
+    xs, ys = [e_a + vao * i / n for i in range(n + 1)], list(q)
+    total = vao + e_a + e_b
+    if e_a > 0.0:
+        xs, ys = [0.0, *xs], [ACRESCIMO_EIXO_TQS * q[0], *ys]
+    if e_b > 0.0:
+        xs, ys = [*xs, total], [*ys, ACRESCIMO_EIXO_TQS * q[-1]]
+    novas = [_interp(xs, ys, total * i / n) for i in range(n + 1)]
+    if 0.0 < e_a <= total / n:
+        novas[1] = q[0]
+    if 0.0 < e_b <= total / n:
+        novas[-2] = q[-1]
+    return novas
+
+
+def _apoios_internos(entrada: VigaEntrada, v) -> tuple[bool, bool]:
+    """(esq., dir.): o apoio do vão `v` tem outro vão (ou balanço) do outro lado."""
+    return tuple(ap is not None and any(w is not v and (w.apoio_esq is ap or w.apoio_dir is ap) for w in entrada.vaos)
+                 for ap in (v.apoio_esq, v.apoio_dir))
 
 
 def leituras_torcao_tqs(env, v, h: float, extras: tuple[float, ...] = ()) -> list[tuple[float, float]]:
@@ -1301,16 +1349,19 @@ def cg_camadas_tqs(n: int, phi: float, bw: float, c: float, phi_t: float, brita:
 def _flexao_pelo_arranjo(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
     """D-2311: a flexão com d′ = CG do arranjo da As adotada, repetida até o d′ parar (como o CAD/Vigas do TQS, «CG»
     do RELGER); sem `bitolas_d`, com o d′ fixo. O d′ fica entre o fixo e meia altura. D-2437: com `cg_minimo_d`, a As
-    final do NEGATIVO sai com d′ ≥ cobrimento + máx(φt; 6 mm) + `cg_minimo_d` (no positivo o FLEXPS não lista a linha neutra e a
-    rodada empata, 5 melhores e 5 piores: fica o CG); as barras do arranjo continuam as escolhidas pelo CG (Tipo V4 no P9
-    da obra-padrão: 2 ø16 pela As 4,10 do CG 4,3, como o RELGER, e As 4,13 com d′ = 4,6)."""
+    final do NEGATIVO sai com d′ ≥ cobrimento + máx(φt; 6 mm) + `cg_minimo_d`; as barras do arranjo continuam as escolhidas pelo CG (Tipo V4 no P9
+    da obra-padrão: 2 ø16 pela As 4,10 do CG 4,3, como o RELGER, e As 4,13 com d′ = 4,6). D-2495: com
+    `cg_minimo_positivo_d`, no POSITIVO o laço já parte desse d′ e não desce dele (RELDTFPS: a 1.ª passada usa 4,6 e só
+    repete quando o CG das barras passa disso)."""
+    if md > 0.0 and par.cg_minimo_d > 0.0 and par.cg_minimo_positivo_d:
+        return _flexao_pelo_arranjo_cg(bw, h, dl, md, par, bf, hf, crit, lim, piso=_d_minimo_do_calculo(h, par))
     direta = _escolha_direta(bw, h, dl, md, par, bf, hf, crit, lim)
     if direta is not None:
         return direta[0]
     r = _flexao_pelo_arranjo_cg(bw, h, dl, md, par, bf, hf, crit, lim)
     if par.cg_minimo_d <= 0.0 or md >= 0.0 or not math.isfinite(r.as_adotada) or r.excede_as_max:
         return r
-    piso = min(par.cobrimento + max(par.phi_estribo, ESTRIBO_MINIMO_CG_TQS) / 1000.0 + par.cg_minimo_d, 0.5 * h)
+    piso = _d_minimo_do_calculo(h, par)
     if r.d_linha / 100.0 >= piso - 1e-9:                # d′ do resultado em cm
         return r
     try:
@@ -1318,6 +1369,11 @@ def _flexao_pelo_arranjo(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
                                  d_linha_comp=_d_comprimida(dl, piso, par))
     except (ValueError, ArithmeticError):
         return r
+
+
+def _d_minimo_do_calculo(h: float, par: ParametrosViga) -> float:
+    """D-2437: d′ mínimo (m) do cálculo = c + máx(φt; 6 mm) + `cg_minimo_d`, até meia altura."""
+    return min(par.cobrimento + max(par.phi_estribo, ESTRIBO_MINIMO_CG_TQS) / 1000.0 + par.cg_minimo_d, 0.5 * h)
 
 
 def _d_comprimida(dl: float, d_tracionada: float, par: ParametrosViga) -> float:
@@ -1372,20 +1428,23 @@ def _escolha_direta(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
     return None
 
 
-def _flexao_pelo_arranjo_cg(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
-    """D-2311: o laço do d′ pelo CG do arranjo (ver `_flexao_pelo_arranjo`)."""
-    r = fx.dimensionar_md(bw, h, dl, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim)
+def _flexao_pelo_arranjo_cg(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim, piso: float = 0.0):
+    """D-2311: o laço do d′ pelo CG do arranjo (ver `_flexao_pelo_arranjo`); com `piso`, o d′ (m) parte
+    dele e não desce dele (D-2495)."""
+    d_min = max(dl, piso) if par.bitolas_d else dl
+    r = fx.dimensionar_md(bw, h, d_min, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim,
+                          d_linha_comp=_d_comprimida(dl, d_min, par))
     if not par.bitolas_d:
         return r
-    base, atual = r, dl
-    vistos = {round(dl, 6)}
+    base, atual = r, d_min
+    vistos = {round(d_min, 6)}
     for _ in range(8):
         if not math.isfinite(r.as_adotada) or r.excede_as_max:
             return base                       # seção que não passa: fica a do d′ fixo (a mensagem é a mesma)
         novo = d_linha_do_arranjo(r.as_adotada, bw, par, superior=md < 0.0)
         if novo is None:
             return r
-        novo = min(max(novo, dl), 0.5 * h)
+        novo = min(max(novo, d_min), 0.5 * h)
         if abs(novo - atual) < 1e-5:
             return r
         repete = round(novo, 6) in vistos
@@ -1448,7 +1507,9 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
                              par.torcao_faixa_media * h)                                 # D-1282
         vsd = max(abs(vmax), abs(vmin))
         if par.cortante_pontos_leitura >= 2:                             # VI.11l (D-2306): como o TQS
-            vsd = vsd_nos_pontos(env, v, par.cortante_pontos_leitura, h if par.cortante_vao_efetivo else None)
+            vsd = vsd_nos_pontos(env, v, par.cortante_pontos_leitura, h if par.cortante_vao_efetivo else None,
+                                 _apoios_internos(entrada, v) if par.cortante_eixo_apoio_tqs and not v.balanco
+                                 else (False, False))                    # VI.11c3i (D-2496)
         d_cm = (h - dl) * CM
         cort = ct.dimensionar(bw * CM, d_cm, conc, vsd, par.modelo, par.theta, par.alpha, par.fywk, crit)
         tor = None

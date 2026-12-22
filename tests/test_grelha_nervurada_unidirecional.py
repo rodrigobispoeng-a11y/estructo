@@ -131,3 +131,42 @@ def test_faixas_das_pontas_desligadas_voltam_as_linhas_da_capa():
     proj.criterios.append(Criterio("grelha_nervurada_uni_faixas_tqs", 0.0, "edifício", ed.id))
     s = _gerar(proj, ed, cob)
     assert _linhas(s, "y") == [round(0.35 * k, 6) for k in range(1, 9)]
+
+
+def test_pecas_cortadas_nas_pontas():
+    """Peça da ponta de 0,30 m com o centro em 0,45 (de 0,30 a 0,60): a faixa é a do caso inteiro, 0,30 − 0,10 = 0,20 de
+    largura, em 0,20. Com ela começando em 0,50, mais de um intereixo (0,42) do contorno: a malha da capa (sem medida)."""
+    proj, ed, cob = _caso_com_pecas()
+    n = cob.lajes[0].nervura
+    n.vazios = [el.VazioLaje((x, round(0.50 + 0.42 * k, 6)), mx, 0.0) for k in range(4)
+                for x, mx in ((0.45, 0.30), (0.90, 0.0), (1.50, 0.0), (2.10, 0.0), (2.55, 0.30))]
+    assert _linhas(_gerar(proj, ed, cob), "y") == [0.2, 2.8]
+    n.vazios = [v for v in n.vazios if v.centro[0] > 0.5] + \
+               [el.VazioLaje((0.55, round(0.50 + 0.42 * k, 6)), 0.10, 0.0) for k in range(4)]     # de 0,50 a 0,60
+    assert _linhas(_gerar(proj, ed, cob), "y") == CAPA
+
+
+CAPA = [round(0.35 * k, 6) for k in range(1, 9)]
+
+
+def test_furo_ou_peca_que_falta_mantem_as_linhas_da_capa():
+    """D-2550: sem transversais, a nervura entre dois furos alinhados ficaria solta (mecanismo) e a cortada, em balanço."""
+    proj, ed, cob = _caso_com_pecas()
+    laje = cob.lajes[0]
+    laje.furos = [[(x, 1.0), (x + 0.3, 1.0), (x + 0.3, 1.3), (x, 1.3)] for x in (0.8, 1.9)]
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    assert set(CAPA) <= set(_linhas(s, "y"))
+    laje.furos = []
+    laje.nervura.vazios.pop(5)
+    assert _linhas(_gerar(proj, ed, cob), "y") == CAPA
+
+
+def test_pecas_de_face_a_face_sem_faixa():
+    """Peças de 0,70 m de 0,10 a 2,90 (as faces): sem sobra, sem faixa."""
+    proj, ed, cob = _caso_com_pecas()
+    n = cob.lajes[0].nervura
+    n.forma.comprimento = 0.70
+    n.vazios = [el.VazioLaje((x, round(0.50 + 0.42 * k, 6)), 0.0, 0.0) for k in range(4) for x in (0.45, 1.15, 1.85, 2.55)]
+    s = _gerar(proj, ed, cob)
+    assert s.erros == [] and _linhas(s, "y") == []

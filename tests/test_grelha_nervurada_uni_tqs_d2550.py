@@ -68,3 +68,42 @@ def test_no_da_nervura_com_a_faixa_junto_do_pilar(grelha):
     for nervura in (True, False):
         pontas = [p for a, b, _q in grelha[("L1", nervura)] for p in (a, b)]
         assert any(math.dist(p, (4.7625, 4.865)) < 1e-6 for p in pontas)
+
+
+def _total_da_laje(proj, laje_nome="L1", caso="PP"):
+    from estructo.vigas import processamento as vp
+    ed = proj.edificios[0]
+    pav = ed.pavimentos[1]
+    laje = next(x for x in pav.lajes if x.nome == laje_nome)
+    s = vp.grelha_carregada(proj, ed, pav.id)
+    nos = {n.id: (n.x, n.y) for n in s.nos}
+    barras = {b.id: math.dist(nos[b.no_i], nos[b.no_j]) for b in s.barras
+              if b.tipo == "grelha_laje" and b.origem[0].elemento_id == laje.id}
+    return s, sum(-c.q[2] / TF * barras[c.barra_id] for c in s.cargas if c.caso == caso and c.barra_id in barras)
+
+
+def test_criterio_por_pavimento_leva_malha_e_cargas_juntas():
+    """Edifício desligado e pavimento ligado: a malha e as cargas do TQS, com o total de 1,01 · 2,5 · (23,5225 · 0,30 −
+    56 · 0,072) = 7,637 tf."""
+    proj = projeto_lajes(True)
+    ed = proj.edificios[0]
+    proj.criterios += [Criterio("peso_especifico_concreto_armado", 2.5 * TF, "edifício", ed.id),
+                       Criterio("grelha_nervurada_uni_faixas_tqs", 0.0, "edifício", ed.id),
+                       Criterio("grelha_nervurada_uni_faixas_tqs", 1.0, "pavimento", ed.pavimentos[1].id)]
+    s, total = _total_da_laje(proj)
+    assert total == pytest.approx(1.01 * 2.5 * (4.85 ** 2 * 0.30 - 56 * 0.072), abs=0.02)
+    assert not any("K4-VAZIOS" in str(d) for d in s.diagnosticos)
+
+
+def test_pecas_de_face_a_face_levam_o_total_inteiro():
+    """Sem sobra nas pontas (8 peças de 4,85/8 m por fileira) as nervuras levam 1,01 · p · A: 0,10 tf/m² · 23,5225 m²."""
+    from estructo.modelo import elementos as el
+    proj = projeto_lajes(True)
+    laje = next(x for x in proj.edificios[0].pavimentos[1].lajes if x.nome == "L1")
+    n = laje.nervura
+    c = 4.85 / 8
+    n.forma.comprimento = c
+    ys = sorted({v.centro[1] for v in n.vazios})
+    n.vazios = [el.VazioLaje((0.075 + c * (i + 0.5), y), 0.0, 0.0) for y in ys for i in range(8)]
+    _s, total = _total_da_laje(proj, caso="Permanente")
+    assert total == pytest.approx(1.01 * 0.10 * 4.85 ** 2, abs=0.01)

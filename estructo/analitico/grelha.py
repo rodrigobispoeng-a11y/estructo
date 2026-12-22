@@ -2303,15 +2303,9 @@ class _Gerador:
             if n.vazios:
                 c = n.vazios[0].centro
                 dados["origem"][dv] = float(c[1] if dv == "x" else c[0]) + e / 2
-                comp = n.forma.comprimento
-                if comp > 0.0 and self.p("grelha_nervurada_uni_faixas_tqs") >= 0.5:
-                    # VI.11e3e4 (D-2550): sem transversais no vão; a sobra entre a face da viga e a primeira peça é uma
-                    # faixa maciça com a espessura da laje (`faixas_de_borda`), como no .GRE do TQS V26
-                    k = 1 if dv == "x" else 0
-                    ao_longo = [float(v.centro[1 - k]) for v in n.vazios]
-                    perp = [float(v.centro[k]) for v in n.vazios]
-                    dados["espacamento"] = 0.0
-                    dados["pontas_uni"] = (min(perp), max(perp), min(ao_longo) - comp / 2, max(ao_longo) + comp / 2)
+                pontas = self.pontas_da_unidirecional(r, dv)
+                if pontas is not None:
+                    dados["espacamento"], dados["pontas_uni"] = 0.0, pontas
             return dados
         if n.vazios:
             # S.5 (22/11/2026, D-447 item 1): com os blocos distribuídos, uma linha por vigota, nas posições do
@@ -2360,6 +2354,44 @@ class _Gerador:
             dados["nervuras"] = [[tuple(map(float, q)) for q in rr]
                                  for rr in en.nervuras_das_aberturas_da_laje(r, vigas, pilares, aberturas)]
         return dados
+
+    def pontas_da_unidirecional(self, r, dv: str) -> tuple[float, float, float, float] | None:
+        """VI.11e3e4 (D-2550): caixa das peças da nervurada unidirecional (perpendicular mín/máx dos centros, ao longo
+        mín/máx das faces) quando vale a malha do TQS V26: sem transversais no vão e, da face da viga à primeira peça,
+        uma faixa maciça com a espessura da laje (`faixas_de_borda`). Só no caso medido: laje retangular, sem furo nem
+        capitel, malha de peças completa e nada dentro dela. Fora dele, None: a malha com as linhas da capa (D-792),
+        que segura as nervuras cortadas."""
+        from estructo.modelo import enchimentos as en
+        from estructo.modelo import formas_nervura as fn
+        n, contorno = r.nervura, [tuple(map(float, q)) for q in r.contorno]
+        if not n.forma.comprimento > 0.0 or n.capiteis or any(len(f) >= 3 for f in r.furos) \
+                or self.p("grelha_nervurada_uni_faixas_tqs") < 0.5:
+            return None
+        k = 1 if dv == "x" else 0
+        perp = [float(v.centro[k]) for v in n.vazios]
+        meios = [float(v.centro[1 - k]) for v in n.vazios]
+        meias = [max(fn.extensoes_do_vazio(n.forma, v.medida_x, v.medida_y)[0]) / 2 for v in n.vazios]
+        lo, hi = min(m - h for m, h in zip(meios, meias)), max(m + h for m, h in zip(meios, meias))
+        fileiras, colunas = {round(p, 3) for p in perp}, {round(m, 3) for m in meios}
+        if len(n.vazios) != len(fileiras) * len(colunas):
+            return None                                            # peça que falta: região maciça ou recorte
+        xs, ys = [q[0] for q in contorno], [q[1] for q in contorno]
+        if abs(pg.area(contorno)) < 0.99 * (max(xs) - min(xs)) * (max(ys) - min(ys)):
+            return None
+        ao_longo = xs if dv == "x" else ys
+        e = n.forma.intereixo_x
+        if lo - min(ao_longo) > e or max(ao_longo) - hi > e:       # região maciça larga na ponta, sem medida no TQS
+            return None
+        folga = 0.05                                               # peça encostada que entra um pouco sob a viga
+        (x0, x1), (y0, y1) = ((lo, hi), (min(perp), max(perp))) if dv == "x" else ((min(perp), max(perp)), (lo, hi))
+        x0, x1, y0, y1 = x0 + folga, x1 - folga, y0 - folga, y1 + folga
+        caixa = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        vigas, pilares, aberturas = en.obstaculos_da_planta(self.ed, self.pav.id)
+        if any(pg.se_sobrepoem([tuple(q) for q in a], contorno) for a in aberturas) or \
+                any(pg.se_sobrepoem([tuple(q) for q in v], caixa) for v in vigas) or \
+                any(pg.ponto_no_poligono(pg.centroide([tuple(q) for q in p]), caixa) != pg.FORA for p in pilares):
+            return None
+        return min(perp), max(perp), lo, hi
 
     def secao_da_laje(self, r, m, direcao, largura, fj) -> tuple[str, float, float]:
         """Seção, fator de torção e fator de flexão da barra de laje com o meio em m: na nervurada, a T da nervura
@@ -2935,8 +2967,10 @@ class _Gerador:
         for lado, alvo in ((0, a0), (1, a1)):
             face = self.face_de_borda(regiao, outra, alvo, lado, amostras)
             if face is None:
-                self.aviso("K3-TRELICADA-BORDA", f"{self._laje_atual.nome}: transversal de borda da treliçada sem a "
-                           "face da viga; fica sem ela desse lado (D-1058)", self._laje_atual.id)
+                self.aviso("K3-TRELICADA-BORDA", f"{self._laje_atual.nome}: "
+                           + ("faixa maciça da ponta das nervuras" if uni else "transversal de borda da treliçada")
+                           + f" sem a face da viga; fica sem ela desse lado ({'D-2550' if uni else 'D-1058'})",
+                           self._laje_atual.id)
                 continue
             a, b = (face, a0) if lado == 0 else (a1, face)
             if b - a > 0.01:

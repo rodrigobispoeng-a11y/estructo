@@ -779,9 +779,11 @@ def armaduras_das_lajes(ed: EdificioPasta, edificio) -> list[str]:
         avisos += [f"{p.nome}: {a}" for a in ajustar_partes_movidas(
             dados, [(lj.nome, list(lj.contorno)) for lj in getattr(pav, "lajes", [])],
             sorted({round(float(v.b) * 50.0, 1) for v in getattr(pav, "vigas", []) if getattr(v, "b", None)}))]
+        deslocamentos = {}
         for d in dados.values():
             d.pop("titulos", None)
             d.pop("vertices", None)
+            deslocamentos.update(d.pop("deslocamentos", None) or {})
         avisos += _tirar_bitolas_sem_solucao(p.nome, dados)
         if dados:
             # OBRA-3 R02, folhas 019/020 (09/12/2026): as vigotas e os blocos que o TQS detalhou (TRETAB, TABENC)
@@ -793,6 +795,10 @@ def armaduras_das_lajes(ed: EdificioPasta, edificio) -> list[str]:
                 vigotas = None
                 avisos.append(f"{p.nome}: vigotas treliçadas do TQS não lidas ({erro})")
             if vigotas:
+                aviso = vt.ajustar_partes_movidas(vigotas, deslocamentos,
+                                                  [(lj.nome, list(lj.contorno)) for lj in getattr(pav, "lajes", [])])
+                if aviso:
+                    avisos.append(f"{p.nome}: {aviso}")
                 dados[INFERIOR][vt.CHAVE] = vigotas
             pav.armadura_lajes_tqs = dados
             arqs = [a for d in dados.values() for a in d["arquivos"]]

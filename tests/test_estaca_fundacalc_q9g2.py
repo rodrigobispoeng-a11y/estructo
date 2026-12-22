@@ -94,6 +94,7 @@ def test_estacas_do_modelo_um_detalhe_por_grupo_com_os_criterios():
     textos = {o.anotacao.texto for o in docs[0].objetos if o.anotacao is not None}
     assert f"x{n}" in textos and "-12,00m" in textos            # D-255: 12 m sem comprimento na estaca
     assert docs[0].pavimento_id == pav.id
+    assert docs[0].escala == 25            # Eng. Rodrigo, 10/12/2026: o detalhe das estacas em 1:25
 
 
 def test_estribo_de_5_mm_vai_como_ca60():
@@ -105,3 +106,4 @@ def test_estribo_de_5_mm_vai_como_ca60():
     assert any(abs(f.bitola - 5.0) < 1e-9 for f in fs)
     assert all(any(abs(f.bitola - b) < 1e-6 for b in ferros.BITOLAS[f.aco]) for f in fs)
     assert {f.aco for f in fs if abs(f.bitola - 5.0) < 1e-9} == {"60A"}
+

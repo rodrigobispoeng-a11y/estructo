@@ -308,7 +308,9 @@ def gravar_sem_lineweight(dxf, caminho) -> None:
                 tiradas.append((e, e.dxf.lineweight))
                 e.dxf.discard("lineweight")
     try:
-        dxf.saveas(str(Path(caminho)))
+        from estructo.desenho import blocos_fixos as bf
+        with bf.gravacao_rapida(dxf):                     # EM.24: o carimbo e a tarja, iguais em todas as folhas
+            dxf.saveas(str(Path(caminho)))
     finally:
         for e, lw in tiradas:
             e.dxf.lineweight = lw

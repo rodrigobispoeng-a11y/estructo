@@ -248,6 +248,15 @@ def dados_do_carimbo(projeto, edificio, folha, criterios=None, manuais: bool = T
     return aplicar_manuais(dados, editados) if editados else {**dados, "manuais": ()}
 
 
+def codigo_do_carimbo(projeto, edificio, folha, criterios=None) -> str:
+    """O «codigo» de `dados_do_carimbo` sem os outros campos (EM.24: a escala monta os documentos da folha inteira, e o
+    nome do arquivo só precisa do código)."""
+    editados = getattr(folha, "carimbo_manual", None) or {}
+    if "codigo" in editados:
+        return aplicar_manuais({}, {"codigo": editados["codigo"]})["codigo"]
+    return codigo_da_folha(edificio, folha, criterios or projeto.criterios_pranchas, projeto=projeto)
+
+
 def _dados_automaticos(projeto, edificio, folha, criterios=None) -> dict:
     c = criterios or projeto.criterios_pranchas
     obra = projeto.obra

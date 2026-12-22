@@ -779,6 +779,31 @@ def viga_protendida(viga) -> bool:
     return getattr(viga, "protensao", PROTENSAO_VIGA[0]) in PROTENSAO_VIGA[1:] or bool(getattr(viga, "protendida", False))
 
 
+def protendida_fora_da_emissao(viga, pavimento) -> bool:
+    """D-1547 (decisão do Eng. Rodrigo, 10/12/2026, cartão da OBRA-2: «Tirar da emissão»): a viga protendida de uma
+    planta importada do TQS (outras vigas da planta com o desenho de armadura do TQS) que não tem desenho nem cabos do
+    TQS não entra nas folhas; a entrega real não a traz (OBRA-2 VPROT101/VPROT102). Vale também para a VP201 da
+    OBRA-3. Projeto do Estructo (sem desenho do TQS na planta) não muda."""
+    if (not viga_protendida(viga) or getattr(viga, "armadura_tqs", None)
+            or getattr(viga, "protensao_tqs", None)):
+        return False
+    return any(getattr(v, "armadura_tqs", None) for v in getattr(pavimento, "vigas", []) if v is not viga)
+
+
+def protendida_detalhada_como_armada(viga) -> bool:
+    """D-1542 (OBRA-2, 10/12/2026, hipótese): a viga «PROTENDIDA» no TQS com o desenho de armadura do TQS
+    (`armadura_tqs`) e sem cabos do TQS (`protensao_tqs`, sem PRO####E.DXF) foi detalhada pelo TQS como concreto
+    armado: a entrega a põe na folha das vigas comuns, sem cabos (V123 da Cobertura, folha 020). O detalhe sai como
+    o das vigas comuns, com a armadura do TQS; a marca de protendida do modelo fica (ponte sem perda)."""
+    return (viga_protendida(viga) and bool(getattr(viga, "armadura_tqs", None))
+            and not getattr(viga, "protensao_tqs", None))
+
+
+def viga_protendida_no_detalhe(viga) -> bool:
+    """A viga sai com o detalhe das protendidas (passiva do VigaCalc + cabos, folha «Vigas protendidas»)."""
+    return viga_protendida(viga) and not protendida_detalhada_como_armada(viga)
+
+
 def viga_faixa_protendida(viga) -> bool:
     return getattr(viga, "protensao", PROTENSAO_VIGA[0]) == PROTENSAO_VIGA[2]
 

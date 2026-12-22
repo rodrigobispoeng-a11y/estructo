@@ -365,8 +365,15 @@ class EdicaoPlantaMixin:
                                      "próximo comando)", 6000)
         return True
 
+    _texto_no_ponto = None
+
     def perguntar_texto(self, titulo: str, atual: str = "") -> str | None:
-        """Texto de várias linhas do Texto e da Nota (gancho para os testes); vazio ou cancelado: None."""
+        """Texto de várias linhas do Texto e da Nota (gancho para os testes); vazio ou cancelado: None. Com o ponto já
+        clicado (20/12/2026), digitado na própria planta, na caixa transparente presa ao ponto."""
+        if self._texto_no_ponto is not None:
+            from estructo_ui.desenho2d import texto_na_tela
+            vista, ponto, altura, cor = self._texto_no_ponto
+            return texto_na_tela.digitar(vista, ponto, altura, atual, cor)
         texto, ok = QInputDialog.getMultiLineText(self, titulo, "Texto:", atual)
         return texto if ok and texto.strip() else None
 
@@ -487,7 +494,10 @@ class EdicaoPlantaMixin:
             return cr.valor_efetivo(chave, self.projeto.criterios, e.norma, edificio=e.id).valor
         try:
             dif = ca.cotar(e, ids, planta.denominador() / 1000.0, tuple(valor("formas_cotagem_cotar")),
-                           float(valor("formas_cotagem_afastamento")), float(valor("formas_cotagem_passo")))
+                           float(valor("formas_cotagem_afastamento")), float(valor("formas_cotagem_passo")),
+                           {"degrau": valor("formas_cotagem_degrau"),
+                            "profundidade": valor("formas_cotagem_profundidade"),
+                            "profundidade_pontas": valor("formas_cotagem_profundidade_pontas")})
         except cm.ComandoRecusado as recusa:
             self.statusBar().showMessage(f"Cotar automaticamente: {recusa}", 6000)
             return False
@@ -956,6 +966,60 @@ class EdicaoPlantaMixin:
         janela = JanelaImpacto(impacto, nome_pilar, self.projeto.perfil_unidades, self)
         return janela.impacto() if janela.exec() == JanelaImpacto.DialogCode.Accepted else None
 
+    def perguntar_empuxo(self, carga, topo_id: str, titulo: str = "Carga de empuxo"):
+        """Gancho para os testes: a janela da carga de empuxo com o corte esquemático (EMP.3); a carga lida ou None."""
+        from estructo_ui.janelas.empuxo import JanelaEmpuxo
+        janela = JanelaEmpuxo(carga, self._edificio_de_trabalho(), topo_id, self.projeto.perfil_unidades, self, titulo)
+        return janela.carga() if janela.exec() == JanelaEmpuxo.DialogCode.Accepted else None
+
+    def criar_empuxo(self, planta, a, b) -> bool:
+        """EMP.3 (D-2274): dois cliques dão a linha da carga na planta ativa (o topo do trapézio); a janela pede a planta
+        da base e as pressões. A última carga lançada volta como sugestão na próxima, com o nome seguinte."""
+        import math as _m
+        from estructo.modelo import comandos as cm
+        from estructo.modelo.elementos import CargaEmpuxo
+        e, pav_id = planta.edificio, planta.pavimento_ativo
+        pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
+        if pav is None or _m.dist(a, b) < 1e-6:
+            return False
+        abaixo = [p for p in e.pavimentos if p.cota < pav.cota - 1e-9]
+        if not abaixo:
+            self.statusBar().showMessage("Carga de empuxo: não há planta abaixo desta para a base do trapézio", 6000)
+            return False
+        usados = {c.nome for c in pav.cargas_empuxo}
+        n = 1
+        while f"EMP{n}" in usados:
+            n += 1
+        base = max(abaixo, key=lambda p: p.cota)
+        carga = CargaEmpuxo([(round(a[0], 4), round(a[1], 4)), (round(b[0], 4), round(b[1], 4))], base.id,
+                            nome=f"EMP{n}")
+        ultima = getattr(self, "_ultimo_empuxo", None)
+        if ultima is not None:
+            for campo in ("g_base", "g_topo", "q_base", "q_topo", "caso", "descricao"):
+                setattr(carga, campo, getattr(ultima, campo))
+            if any(p.id == ultima.pavimento_base_id for p in abaixo):
+                carga.pavimento_base_id = ultima.pavimento_base_id
+        dados = self.perguntar_empuxo(carga, pav.id)
+        if dados is None:
+            return False
+        self._ultimo_empuxo = dados
+        return self._executar_dominio(cm.criar(e, dados, pav.id))
+
+    def editar_empuxo(self, ident: str) -> bool:
+        """EMP.3: dois cliques na carga de empuxo abrem a janela com o corte; OK grava pelo `alterar` (Ctrl+Z desfaz)."""
+        from estructo.modelo import comandos as cm
+        e = self._edificio_de_trabalho()
+        try:
+            _tipo, pav_id, _i, carga = cm.localizar(e, ident)
+        except cm.ComandoRecusado:
+            return False
+        dados = self.perguntar_empuxo(carga, pav_id, f"Carga de empuxo {carga.nome}")
+        if dados is None:
+            return False
+        campos = {k: getattr(dados, k) for k in ("nome", "pavimento_base_id", "g_base", "g_topo", "q_base", "q_topo",
+                                                 "caso", "descricao") if getattr(dados, k) != getattr(carga, k)}
+        return not campos or self._executar_dominio(cm.alterar(e, ident, **campos))
+
     def criar_impacto(self, planta, ponto) -> bool:
         """D-465: o clique escolhe o pilar da planta; se ele já tem impacto nesta planta, a janela edita o que existe."""
         from estructo.modelo import comandos as cm
@@ -1111,6 +1175,23 @@ class EdicaoPlantaMixin:
         self._ultima_revisao = texto.strip()
         return self._ultima_revisao
 
+    def _campos_da_chamada(self, anotacao: str) -> dict | None:
+        """Texto e estilo da chamada pedidos antes do 1º clique (13/12/2026); a tag inteligente só leva o estilo (o texto
+        vem do elemento clicado). Cancelado: None."""
+        from estructo.desenho import estilos_anotacao as ea
+        tipo = "Tag" if anotacao == "tag" else "Chamada"
+        campos = dict(ea.campos_para_desenho(self.estilos_anotacao(), tipo))
+        if anotacao == "tag_inteligente":
+            campos.update(texto="", estilo="tag")
+            return campos
+        resposta = self.perguntar_chamada(tipo)
+        if resposta is None:
+            return None
+        campos["texto"], campos["terminacao"], forma = resposta
+        if tipo == "Tag":
+            campos["forma_tag"] = forma
+        return campos
+
     def perguntar_chamada(self, tipo: str) -> tuple[str, str, str] | None:
         """Texto (várias linhas), ponta da chamada e, na tag, a forma (gancho dos testes); cancelado: None."""
         from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QFormLayout, QPlainTextEdit
@@ -1220,10 +1301,22 @@ class EdicaoPlantaMixin:
                 return False
         if anotacao == "reservatorio" and not self._escolher_reservatorio(planta):
             return False
+        campos_chamada = None
+        if anotacao in ("chamada", "tag", "tag_inteligente"):
+            # 13/12/2026 (Eng. Rodrigo): o texto é pedido antes do 1º clique, para a prévia mostrar a caixa do texto onde
+            # ele vai ficar desde o 1º clique (como nos editores de documento)
+            campos_chamada = self._campos_da_chamada(anotacao)
+            if campos_chamada is None:
+                return False
         planta.iniciar_anotacao(anotacao)
-        self._ultimo_comando = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
+        planta.campos_chamada = campos_chamada
+        if anotacao == "cota_continua":
+            # 13/12/2026 (Eng. Rodrigo): a contínua segue a última cota feita, pedindo só os próximos pontos
+            pav_id, cota_id = getattr(self, "_ultima_cota", ("", ""))
+            planta.continuar_cota(cota_id if pav_id == planta.pavimento_ativo else "")
+        self._ultimo_comando = {"nivel_laje": "lajes.nivel", "tipo_vazio": "lajes.tipo_vazio", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
                                 "carga_pontual": "modelagem.carga_pontual", "cobertura": "cargas.plano_cobertura",
-                                "impacto_pilar": "cargas.impacto", "parede_laje": "cargas.parede_laje",
+                                "impacto_pilar": "cargas.impacto", "empuxo": "cargas.empuxo", "parede_laje": "cargas.parede_laje",
                                 "carga_viga": "cargas.linear_viga", "carga_regiao": "cargas.area_regiao",
                                 "adicional_laje": "cargas.adicional_laje", "reservatorio": "cargas.reservatorio",
                  "ajustar_face": "vigas.ajustar_face", "viga_viga": "vigas.viga_viga", **vol_ui.COMANDOS}.get(anotacao,
@@ -1384,6 +1477,66 @@ class EdicaoPlantaMixin:
         criados = tuple(cm.Entrada(x.id, "Eixo", "", len(e.eixos) + k, x) for k, x in enumerate(eixos))
         return self._executar_dominio(cm.Diferenca(f"Malha de {len(eixos)} eixos", e.id, criados=criados))
 
+    def classificar_vazio(self, planta, ponto) -> bool:
+        """D-2391 (20/12/2026, Eng. Rodrigo): clique num vazio (painel fechado por vigas e sem laje) e escolha o nome
+        (FOSSO DO ELEVADOR, SHAFT, D.E., D.V., SHAFT ELÉTRICA, SHAFT HIDRÁULICA, ou outro digitado), «Não é vazio» (sai
+        sem o X na emissão: contrapiso, piso sobre o solo) ou «Sem tipo» (X sem nome). Ctrl+Z desfaz."""
+        from estructo import planta as pl
+        from estructo_ui.desfazer import AlterarValor
+        pav = next((p for p in planta.edificio.pavimentos if p.id == planta.pavimento_ativo), None)
+        contorno = next((c for c in pl.vazios(planta.figuras) if pl._dentro(tuple(ponto), c)), None)
+        if pav is None or contorno is None:
+            self.statusBar().showMessage("Tipo do vazio: clique dentro de um vazio (painel entre vigas, sem laje)", 5000)
+            return False
+        atual = pl.tipo_do_vazio(contorno, pav.pisos_sobre_solo, pav.tipos_vazios)
+        tipo = self._escolher_tipo_vazio(atual)
+        if tipo is None or tipo == atual:
+            return False
+        novo = pl.classificar_vazio(contorno, pl.centro_do_vazio(contorno), tipo, pav.pisos_sobre_solo,
+                                    pav.tipos_vazios)
+
+        def escrever(valor, pav=pav):
+            pav.pisos_sobre_solo, pav.tipos_vazios = list(valor[0]), list(valor[1])
+            if self.projeto is not None:
+                self.projeto.registrar_alteracao()
+            for p in self._plantas():
+                p.redesenhar()
+        texto = tipo or "sem tipo"
+        self.pilha_desfazer.push(AlterarValor(f"Vazio: {texto}", f"vazios:{pav.id}",
+                                              lambda pav=pav: (list(pav.pisos_sobre_solo), list(pav.tipos_vazios)),
+                                              escrever, novo))
+        self.statusBar().showMessage(f"Vazio marcado: {texto}", 4000)
+        return True
+
+    def _escolher_tipo_vazio(self, atual: str) -> str | None:
+        """O menu do Tipo do vazio no cursor: os nomes do escritório, «Outro nome…», «Não é vazio» e «Sem tipo»."""
+        from PySide6.QtGui import QCursor
+        from PySide6.QtWidgets import QMenu
+        from estructo import planta as pl
+        menu = QMenu(self)
+        acoes = {}
+        for nome in pl.NOMES_VAZIO:
+            a = menu.addAction(nome)
+            a.setCheckable(True)
+            a.setChecked(nome == atual)
+            acoes[a] = nome
+        outro = menu.addAction("Outro nome…")
+        menu.addSeparator()
+        nao = menu.addAction(f"{pl.NAO_E_VAZIO} (sem o X na emissão)")
+        nao.setCheckable(True)
+        nao.setChecked(atual == pl.NAO_E_VAZIO)
+        acoes[nao] = pl.NAO_E_VAZIO
+        sem = menu.addAction("Sem tipo (X sem nome)")
+        acoes[sem] = ""
+        escolha = menu.exec(QCursor.pos())
+        if escolha is None:
+            return None
+        if escolha is outro:
+            texto, ok = QInputDialog.getText(self, "Tipo do vazio", "Nome do vazio:", QLineEdit.EchoMode.Normal,
+                                             atual if atual not in ("", pl.NAO_E_VAZIO) else "")
+            return texto.strip().upper() if ok and texto.strip() else None
+        return acoes.get(escolha)
+
     def _criar_desenho(self, planta, tipo: str, estilo: str, pontos) -> bool:
         from estructo.modelo import DesenhoPlanta
         from estructo.modelo import comandos as cm
@@ -1393,6 +1546,8 @@ class EdicaoPlantaMixin:
             return self.comandos_modelador.pedido(planta, tipo, estilo, pontos)
         if tipo == "Detalhe":                                    # J.20: o detalhe típico escolhido na janela
             return self._inserir_detalhe(planta, tuple(pontos[0]))
+        if tipo == "TipoVazio" and e is not None:                # D-2391: nome do vazio ou «Não é vazio»
+            return self.classificar_vazio(planta, tuple(pontos[0]))
         if tipo == "NivelLaje" and e is not None:                # marca de nível da laje (10/11/2026)
             return self.adicionar_marca_nivel(planta, tuple(pontos[0]))
         if tipo == "FuroViga" and e is not None:                 # J.3b
@@ -1411,6 +1566,8 @@ class EdicaoPlantaMixin:
             return self.criar_reservatorio(planta, tuple(pontos[0]))
         if tipo == "ImpactoPilar" and e is not None:             # D-465
             return self.criar_impacto(planta, tuple(pontos[0]))
+        if tipo == "CargaEmpuxo" and e is not None:              # EMP.3 (D-2274)
+            return self.criar_empuxo(planta, tuple(pontos[0]), tuple(pontos[1]))
         if tipo == "CargaCobertura" and e is not None:           # D-464
             return self.criar_cobertura(planta, tuple(pontos[0]), tuple(pontos[1]))
         if tipo == "Volumetria" and e is not None:               # N.2: sólido de volumetria pelo comando de domínio
@@ -1448,7 +1605,18 @@ class EdicaoPlantaMixin:
             return self.criar_tag_inteligente(e, pav, [tuple(q) for q in pontos])
         campos, em_todos = {}, False
         if tipo in ("Texto", "Nota"):
-            texto = self.perguntar_texto(tipo)
+            # 20/12/2026 (Eng. Rodrigo): como no AutoCAD, o clique primeiro e o texto digitado ali mesmo, numa caixa
+            # transparente na tela (`desenho2d.texto_na_tela`); a altura é a do estilo em uso
+            from estructo import planta as pl
+            from estructo.desenho import estilos_anotacao as ea
+            altura = ea.campos_para_desenho(self.estilos_anotacao(e), tipo).get("altura_texto") or \
+                DesenhoPlanta.__dataclass_fields__["altura_texto"].default
+            self._texto_no_ponto = (planta.canvas, tuple(pontos[0]),
+                                    pl.altura_no_modelo(float(altura), planta.escala_vista), planta.cor_do_marcador())
+            try:
+                texto = self.perguntar_texto(tipo)
+            finally:
+                self._texto_no_ponto = None
             if texto is None:
                 return False
             campos["texto"] = texto
@@ -1480,12 +1648,16 @@ class EdicaoPlantaMixin:
                 return False
             campos.update(texto=texto, altura_texto=ALTURA_REVISAO_MM)
         elif tipo in ("Chamada", "Tag"):                         # pedidos de 05h00 e 05h01
-            resposta = self.perguntar_chamada(tipo)
-            if resposta is None:
-                return False
-            campos["texto"], campos["terminacao"], forma = resposta
-            if tipo == "Tag":
-                campos["forma_tag"] = forma
+            pedidos = getattr(planta, "campos_chamada", None)      # 13/12/2026: pedidos antes do 1º clique
+            if pedidos and str(pedidos.get("texto", "")).strip():
+                campos.update({k: pedidos[k] for k in ("texto", "terminacao", "forma_tag") if k in pedidos})
+            else:
+                resposta = self.perguntar_chamada(tipo)
+                if resposta is None:
+                    return False
+                campos["texto"], campos["terminacao"], forma = resposta
+                if tipo == "Tag":
+                    campos["forma_tag"] = forma
         elif tipo.startswith("Cota "):                         # 11/11/2026: estilo = orientação da linear
             from estructo.desenho import cotas as ct
             pontos = [tuple(q) for q in pontos]
@@ -1519,4 +1691,19 @@ class EdicaoPlantaMixin:
         if tipo == "Título" and em_todos:                       # G.18: uma instância em cada planta
             from estructo.modelo import titulos_planta as tp
             return self._executar_dominio(tp.criar_em_todos(e, pav_id, desenho))
-        return self._executar_dominio(cm.criar(e, desenho, pav_id))
+        dif = cm.criar(e, desenho, pav_id)
+        mae = getattr(planta, "cota_mae", "") if planta.comando == "cota_continua" else ""
+        if mae and campos.get("cadeia"):
+            # 13/12/2026 (Eng. Rodrigo): a contínua seguiu uma cota solta; o 1º elo a põe na mesma cadeia (um Ctrl+Z
+            # desfaz os dois)
+            try:
+                ligar = cm.alterar(e, mae, cadeia=campos["cadeia"])
+                dif = cm.Diferenca(dif.descricao, dif.edificio_id, dif.criados, ligar.alterados, dif.apagados)
+            except cm.ComandoRecusado:
+                pass
+        ok = self._executar_dominio(dif)
+        if ok and tipo in ("Cota linear", "Cota alinhada"):
+            self._ultima_cota = (pav_id, desenho.id)            # 13/12/2026: de onde a cota contínua segue
+            if mae:
+                planta.cota_mae = ""
+        return ok

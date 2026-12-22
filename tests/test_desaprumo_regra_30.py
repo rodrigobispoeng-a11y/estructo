@@ -23,6 +23,9 @@ from estructo.analitico import desaprumo as dp
 from estructo.analitico import vento as vt
 from estructo.modelo import Criterio
 
+# AT.3 (D-2242): oráculos com o desaprumo no pórtico (padrão de antes da troca ao TQS)
+pytestmark = pytest.mark.usefixtures("padroes_antes_da_d2240")
+
 
 def _modelo(repeticoes=2):
     """O modelo de `test_vento_portico` com o Tipo repetido `repeticoes` vezes (pisos a cada 3 m)."""

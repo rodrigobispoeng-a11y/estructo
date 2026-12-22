@@ -26,31 +26,26 @@ DICAS = {
     "bim.relatorio_compatibilizacao": "Relatório de compatibilização: as disciplinas em cartões; clique para ver os "
                                       "itens, as vistas capturadas e os comentários. Gera o PDF e abre o 3D com os IFC "
                                       "das disciplinas.",
-    "bim.importar_tqs": "Cria uma obra nova com o edifício de uma pasta do TQS: plantas, pilares, vigas, lajes, "
-                        "escadas e cargas. A obra aberta não muda (pergunta antes se há alterações não salvas).",
-    "bim.enviar_tqs": "Grava numa pasta nova, fora do TQS, o que o Modelador do TQS precisa para montar este edifício: "
-                      "DXF de fôrmas por planta, roteiro em cm e tf, pacote JSON e o MONTAR-NO-TQS.bat, que monta e "
-                      "processa na V26 com dois cliques.",
-    "bim.trazer_tqs": "Volta do TQS sem procurar pastas: acha o edifício que o MONTAR-NO-TQS.bat montou e processou, "
-                      "confere a montagem e abre a comparação de resultados já nele.",
-    "bim.atualizar_original_tqs": "Traz para este edifício o que foi mudado no TQS depois do «Enviar ao TQS»: seções, "
-                                  "posições, espessuras, cargas, elementos novos e apagados. O que também mudou aqui "
-                                  "depois do envio fica como está. Um Ctrl+Z desfaz.",
-    "bim.conferir_montagem_tqs": "Lê a pasta do edifício montado no TQS e confere, com folga de 1 mm, se as plantas, "
-                                 "os pilares, as vigas e as lajes lançadas lá são as deste edifício. Não grava nada.",
-    "bim.conferir_tqs": "Compara o peso de aço de cada detalhe importado do TQS com o da armação calculada pelo "
-                        "Estructo, por bitola.",
-    "bim.levar_tqs_editor": "Leva ao editor de armaduras as posições importadas do TQS que conferem com a tabela de "
-                            "ferros do próprio TQS: viram ferros comuns, com origem «importado do TQS», e o Processar "
-                            "não refaz o detalhe. As posições que divergem continuam travadas. " + CTRL_Z,
-    "bim.promover_tqs": "Relê o DXF dos elementos importados do TQS como desenho (os que vieram sem o DWG nativo) e "
-                        "converte em ferros os que conferem com a tabela de ferros do DXF (hoje, as sapatas). Os "
-                        "demais seguem como desenho. " + CTRL_Z,
-    "bim.conferir_forma_tqs": "Confere cada planta importada com a fôrma do TQS (FOR<nnnn>.DXF da pasta da planta "
-                              "ou, sem ele, o FOR<nnnn>.DWG): pilares, vigas, lajes, sapatas e cotas, com o relatório. "
-                              "Dois cliques numa diferença levam até ela. Não grava nada.",
-    "bim.comparar_tqs": "Compara os resultados do TQS (listagens da pasta do edifício) com os do Estructo: vigas "
-                        "por vão e pilares por lance, com as tolerâncias e as hipóteses dos dois programas.",
+    "bim.importar_tqs": "Obra feita no TQS, 1º passo: cria uma obra nova com o edifício de uma pasta do TQS (plantas, pilares, vigas, "
+                       "lajes, escadas e cargas). A obra aberta não muda.",
+    "bim.enviar_tqs": "Calcular no TQS, 1º passo: grava numa pasta nova, fora do TQS, o que o Modelador precisa para montar este "
+                     "edifício e o MONTAR-NO-TQS.bat, que monta e processa na V26 com dois cliques.",
+    "bim.trazer_tqs": "Calcular no TQS, 2º passo: acha o edifício que o MONTAR-NO-TQS.bat montou e processou, confere a montagem e "
+                     "abre a comparação dos resultados do TQS com os do Estructo.",
+    "bim.atualizar_original_tqs": "Calcular no TQS, 3º passo: traz para este edifício o que foi mudado no TQS depois do envio (seções, posições, "
+                                 "espessuras, cargas, elementos novos e apagados). Um Ctrl+Z desfaz.",
+    "bim.conferir_montagem_tqs": "Calcular no TQS: confere, com folga de 1 mm, se as plantas, pilares, vigas e lajes lançadas no TQS são as "
+                                "deste edifício (o «Trazer resultados» já faz isso). Não grava nada.",
+    "bim.conferir_tqs": "Obra feita no TQS, 3º passo: compara, por bitola, o peso de aço de cada detalhe importado do TQS com o da "
+                       "armação calculada pelo Estructo. Não grava nada.",
+    "bim.levar_tqs_editor": "Armaduras do TQS: as posições do TQS que conferem com a tabela de ferros dele viram ferros do editor (origem "
+                           "«importado do TQS»); o Processar não refaz o detalhe. As que divergem seguem travadas.",
+    "bim.promover_tqs": "Armaduras do TQS: os elementos que vieram só como desenho do DXF (sem o DWG nativo) viram ferros quando "
+                       "conferem com a tabela de ferros do DXF (hoje, as sapatas). Os demais seguem como desenho.",
+    "bim.conferir_forma_tqs": "Obra feita no TQS, 2º passo: confere cada planta importada com a fôrma do TQS (FOR<nnnn>.DXF ou .DWG): "
+                             "pilares, vigas, lajes, sapatas e cotas. Dois cliques numa diferença levam até ela. Não grava nada.",
+    "bim.comparar_tqs": "Calcular no TQS: compara os resultados do TQS (listagens da pasta do edifício) com os do Estructo, vigas por "
+                       "vão e pilares por lance, com as tolerâncias (o «Trazer resultados» já abre esta janela).",
     "volumetria.selecionar_grupo": "Seleciona todos os objetos do grupo de volumetria do objeto escolhido.",
     "volumetria.desagrupar": "Desfaz o grupo de volumetria escolhido; os objetos ficam soltos. " + CTRL_Z,
     "piscinas.parede": "Lança a parede de concreto da piscina como uma viga: cada clique é um vértice da linha média. "

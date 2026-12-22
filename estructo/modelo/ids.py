@@ -40,3 +40,26 @@ def ids_reproduziveis(semente: str):
         yield
     finally:
         _SEQUENCIA.reset(token)
+
+
+def _geometria(v):
+    """Números do valor arredondados a 6 casas (listas e tuplas de pontos viram tuplas), para a ordem estável."""
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        r = round(float(v), 6)
+        return 0.0 if r == 0 else r
+    if isinstance(v, (list, tuple)):
+        return tuple(_geometria(x) for x in v)
+    return ()
+
+
+_CAMPOS_GEOMETRIA = ("x", "y", "pontos", "contorno", "z")
+
+
+def ordem_estavel(obj) -> tuple:
+    """A2 (revisão do código, 10/12/2026; lição do VI.10b5, D-1226): chave de ordem de um elemento do modelo que não
+    depende do id (UUID, muda a cada importação): o nome e a geometria (posição, pontos ou contorno); o id só separa
+    elementos com nome e geometria iguais. Quem percorre os elementos em ordem (geração da grelha e do pórtico, somas
+    de cargas) usa esta chave no lugar do id."""
+    return (str(getattr(obj, "nome", "") or ""),
+            tuple(_geometria(getattr(obj, c)) for c in _CAMPOS_GEOMETRIA if hasattr(obj, c)),
+            str(getattr(obj, "id", "")))

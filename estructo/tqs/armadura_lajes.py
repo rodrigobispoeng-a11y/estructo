@@ -56,6 +56,11 @@ def _sufixo(nome: str) -> str | None:
     return None
 
 
+def _e_titulo_de_laje(texto: str) -> bool:
+    t = texto.strip().upper()
+    return len(t) >= 2 and t[0] == "L" and t[1:].isdigit()
+
+
 def ler_planta(pasta_planta: str | Path) -> dict:
     """{face: {"origem", "arquivos", "ferros", "avisos"}} dos desenhos ARP/ARN da pasta da planta; a vertical vem
     depois da horizontal, com as posições somadas ao maior N da horizontal (D-526). O desenho sem sufixo (as duas
@@ -75,6 +80,12 @@ def ler_planta(pasta_planta: str | Path) -> dict:
                 f["n"] += soma
             d["ferros"] += novos
             d["arquivos"].append(arq.name)
+            # D-1743: os títulos das lajes do desenho, para achar a parte da planta que o desenhista moveu
+            d.setdefault("titulos", {})[arq.name] = [[t.texto.strip(), t.x, t.y] for t in des.textos
+                                                    if _e_titulo_de_laje(t.texto)]
+            d.setdefault("vertices", {})[arq.name] = (
+                [[ln.x1, ln.y1] for ln in des.linhas] + [[ln.x2, ln.y2] for ln in des.linhas]
+                + [list(q) for pl in des.polilinhas for q in pl])
             d["avisos"] += [f"{arq.name}: {a}" for a in des.avisos]
             if soma and novos:
                 d["avisos"].append(f"{arq.name}: posições N1 a N{max(f['n_tqs'] for f in novos)} do TQS numeradas a "
@@ -133,3 +144,154 @@ def ferros_da_planta(dados: dict, face: str) -> list:
                            quantidade=qtd, faixa=faixa, tipo="generico", comprimento_cm=c,
                            comprimento_variavel=variavel, arcos=None if phi >= 12.5 else []))   # cantos vivos abaixo de ø12,5, como o Estructo
     return saida
+
+
+# ------------------------------------------------------------------ D-1743: parte da planta movida no desenho do TQS
+TOL_GRUPO_CM = 150.0        # títulos da mesma parte: deslocamentos (centro da laje − título) até isso uns dos outros
+MOVIDA_CM = 200.0           # parte com deslocamento maior que isso em relação à parte fixa conta como movida
+BUSCA_VERTICE_CM = 60.0     # refino: vértice do desenho até isso do vértice da laje deslocada
+
+
+def _caixa(contorno):
+    xs, ys = [q[0] for q in contorno], [q[1] for q in contorno]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _distancia_caixa(ponto, caixa) -> float:
+    x, y = ponto
+    dx = max(caixa[0] - x, 0.0, x - caixa[2])
+    dy = max(caixa[1] - y, 0.0, y - caixa[3])
+    return math.hypot(dx, dy)
+
+
+def _mediana(v):
+    v = sorted(v)
+    n = len(v)
+    return v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
+
+
+def _refino(d0: float, do_desenho, do_modelo, meias) -> float:
+    """O deslocamento em uma direção, perto de `d0` (até `BUSCA_VERTICE_CM`, passo de 0,5 cm), que mais leva
+    coordenadas do desenho (as faces das vigas e pilares) sobre as das lajes do modelo, elas mesmas ou afastadas das
+    meias larguras `meias` (a borda da laje no eixo da viga e o desenho nas faces). Empate: o mais perto de `d0`."""
+    alvos = sorted({round(x + s * m, 1) for x in do_modelo for m in (0.0, *meias) for s in (-1, 1)})
+    if not alvos or not do_desenho:
+        return d0
+    import bisect
+    melhor = (0, 0.0, d0)
+    passos = int(BUSCA_VERTICE_CM / 0.5)
+    for k in range(-passos, passos + 1):
+        d = round(d0 * 2) / 2 + 0.5 * k
+        n = 0
+        for x in do_desenho:
+            i = bisect.bisect_left(alvos, x + d - 0.3)
+            if i < len(alvos) and alvos[i] <= x + d + 0.3:
+                n += 1
+        chave = (n, -abs(d - d0), d)
+        if chave > melhor:
+            melhor = chave
+    return melhor[2] if melhor[0] else d0
+
+
+def deslocamentos_das_lajes(titulos, lajes, vertices=(), meias=()) -> dict[str, tuple[float, float]]:
+    """D-1743 (Eng. Rodrigo, 10/12/2026 23h23 UTC, Cobertura da OBRA-2: «a armadura da laje ficou deslocada»): no
+    desenho de armação de lajes do TQS o desenhista pode mover uma parte da planta (a ala direita da Cobertura da OBRA-2
+    foi aproximada da esquerda, como na entrega 025/026), e os ferros dessa parte ficam fora das lajes do modelo.
+
+    `titulos`: [[nome, x, y]] dos títulos das lajes no desenho (cm); `lajes`: [(nome, contorno em m)] do modelo;
+    `vertices`: pontos do desenho (cm), as pontas das linhas e polilinhas, para refinar; `meias`: as meias larguras
+    das vigas do pavimento (cm). Devolve {nome da laje: (dx, dy)}
+    em cm, o que somar às coordenadas do desenho para cair no modelo, só para as lajes das partes movidas.
+
+    Para cada laje com título: d = centro da caixa da laje − título. Os d se agrupam (até `TOL_GRUPO_CM`); a parte
+    fixa é o grupo com mais lajes, e um grupo de duas ou mais lajes a mais de `MOVIDA_CM` dela é uma parte movida. O
+    deslocamento dela é refinado em cada direção pelos vértices do desenho (`_refino`). A laje sem título ou
+    fora dos grupos segue o grupo da laje mais próxima no modelo."""
+    por_nome = {}
+    for nome, x, y in titulos:
+        por_nome.setdefault(str(nome).upper(), (float(x), float(y)))
+    vertices_m = {nome.upper(): [(q[0] * 100.0, q[1] * 100.0) for q in cont] for nome, cont in lajes if cont}
+    caixas = {nome: _caixa(v) for nome, v in vertices_m.items()}
+    deltas = {}
+    for nome, cx in caixas.items():
+        if nome in por_nome:
+            tx, ty = por_nome[nome]
+            deltas[nome] = ((cx[0] + cx[2]) / 2 - tx, (cx[1] + cx[3]) / 2 - ty)
+    grupos: list[list[str]] = []
+    for nome in sorted(deltas):
+        d = deltas[nome]
+        for g in grupos:
+            m = (_mediana([deltas[n][0] for n in g]), _mediana([deltas[n][1] for n in g]))
+            if math.hypot(d[0] - m[0], d[1] - m[1]) <= TOL_GRUPO_CM:
+                g.append(nome)
+                break
+        else:
+            grupos.append([nome])
+    grupos = [g for g in grupos if len(g) >= 2]
+    if len(grupos) < 2:
+        return {}
+    grupos.sort(key=lambda g: (-len(g), g[0]))
+    media = lambda g: (_mediana([deltas[n][0] for n in g]), _mediana([deltas[n][1] for n in g]))   # noqa: E731
+    fixo = media(grupos[0])
+    movidos = [g for g in grupos[1:] if math.hypot(media(g)[0] - fixo[0], media(g)[1] - fixo[1]) > MOVIDA_CM]
+    if not movidos:
+        return {}
+    # cada laje vai ao grupo dela; as outras, ao da laje com grupo mais próxima no modelo
+    grupo_de = {n: i for i, g in enumerate(grupos) for n in g}
+    for nome, cx in caixas.items():
+        if nome not in grupo_de:
+            centro = ((cx[0] + cx[2]) / 2, (cx[1] + cx[3]) / 2)
+            perto = min((n for n in grupo_de if n in caixas), key=lambda n: _distancia_caixa(centro, caixas[n]))
+            grupo_de[nome] = grupo_de[perto]
+    saida = {}
+    for g in movidos:
+        i = grupos.index(g)
+        dx, dy = media(g)
+        dx, dy = dx - fixo[0], dy - fixo[1]               # o centro do título não é o da caixa: o viés da parte fixa
+        alvo = [q for n, k in grupo_de.items() if k == i for q in vertices_m.get(n, ())]
+        dx = _refino(dx, [v[0] for v in vertices], [q[0] for q in alvo], meias)
+        dy = _refino(dy, [v[1] for v in vertices], [q[1] for q in alvo], meias)
+        for n, k in grupo_de.items():
+            if k == i:
+                saida[n] = (round(dx, 1), round(dy, 1))
+    return saida
+
+
+def ajustar_partes_movidas(dados: dict, lajes, meias=()) -> list[str]:
+    """D-1743: leva os ferros das partes movidas do desenho do TQS (`deslocamentos_das_lajes`) às lajes do modelo.
+    Cada ferro vai com o deslocamento da laje mais próxima do ponto dele (a laje do modelo levada ao desenho). Muda
+    `dados` (o de `ler_planta`) e devolve os avisos."""
+    avisos = []
+    lajes = [(n, c) for n, c in lajes if c]
+    for face, d in dados.items():
+        titulos = d.get("titulos") or {}
+        vertices = d.get("vertices") or {}
+        for arquivo, tits in titulos.items():
+            desl = deslocamentos_das_lajes(tits, lajes, vertices.get(arquivo, ()), meias)
+            if not desl:
+                continue
+            caixas = {n.upper(): _caixa([(q[0] * 100.0, q[1] * 100.0) for q in c]) for n, c in lajes}
+            no_desenho = {n: (cx[0] - desl.get(n, (0.0, 0.0))[0], cx[1] - desl.get(n, (0.0, 0.0))[1],
+                              cx[2] - desl.get(n, (0.0, 0.0))[0], cx[3] - desl.get(n, (0.0, 0.0))[1])
+                          for n, cx in caixas.items()}
+            movidos = 0
+            for f in d.get("ferros", []):
+                if f.get("arquivo") != arquivo:
+                    continue
+                ponto = (f["x"], f["y"])
+                if f.get("faixas"):
+                    x1, y1, x2, y2 = f["faixas"][0]
+                    ponto = ((x1 + x2) / 2, (y1 + y2) / 2)
+                laje = min(no_desenho, key=lambda n: _distancia_caixa(ponto, no_desenho[n]))
+                if laje not in desl:
+                    continue
+                dx, dy = desl[laje]
+                f["x"], f["y"] = f["x"] + dx, f["y"] + dy
+                f["faixas"] = [[a + dx, b + dy, c + dx, e + dy] for a, b, c, e in f.get("faixas") or []]
+                movidos += 1
+            if movidos:
+                partes = sorted({v for v in desl.values()})
+                avisos.append(f"{arquivo}: {movidos} posição(ões) de uma parte da planta movida no desenho do TQS "
+                              f"levadas às lajes ({', '.join(f'{x:+g}/{y:+g} cm' for x, y in partes)}; D-1743)")
+                d.setdefault("avisos", []).append(avisos[-1])
+    return avisos

@@ -271,8 +271,10 @@ def test_pele_da_v2_desenhada_e_na_tabela():
     vp = pr.processar_pavimento(proj, ed, ter.id).vigas[v2.id]
     assert math.ceil(0.001 * 25 * 80 / (math.pi * 0.8 ** 2 / 4)) == 4
     doc = vd.documento(vp.dimensionamento, vp.armacao, "V2")
-    pele = [o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.bitola == 8.0 and o.ferro.tipo == "reto"]
-    assert len(pele) == 1 and pele[0].quantidade == 8
+    # (CAL.6, D-1826: o porta-estribo também é ø8 reto; a pele é o ø8 reto com as 8 barras)
+    pele = [o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.bitola == 8.0 and o.ferro.tipo == "reto"
+            and o.ferro.quantidade == 8]
+    assert len(pele) == 1
     textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
     assert "2x4" in textos and "4x2" in textos
 

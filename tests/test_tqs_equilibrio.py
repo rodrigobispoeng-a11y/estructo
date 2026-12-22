@@ -13,6 +13,9 @@ import pytest
 from estructo.tqs import comparar_cargas as cc
 from estructo.tqs.comparar_vigas import FORA, INFO, OK, SEM_PAR
 
+# D-2238: oráculos com a carga da viga inteira no trecho deformável (padrão anterior)
+pytestmark = pytest.mark.usefixtures("carga_viga_no_rigido_antes_d2238")
+
 G = 9.80665
 
 FOR = """\
@@ -122,3 +125,11 @@ def test_comando_equilibrio_pede_processamento(qtbot, tmp_path):
     assert janela.comandos_modelador.comparar_tqs()
     with pytest.raises(ValueError, match="pórtico ainda não foi processado"):
         abertas[0][6](str(tmp_path))
+
+
+def test_acidentais_reduzidas_vao_ao_caso_reduzido():
+    # D-2450 (EST-OP-CARGAS-16B, 21/12/2026): o NC 10 do pórtico do TQS com redutor de sobrecarga por piso
+    from estructo.tqs.comparar_cargas import casos_do_estructo
+    assert casos_do_estructo("Cargas acidentais - Reduzidas") == ("Variável reduzida",)
+    assert casos_do_estructo("Cargas acidentais - Reduzidas - VTN") == ("Variável reduzida",)
+    assert casos_do_estructo("Cargas acidentais") == ("Variável",)

@@ -30,6 +30,8 @@ outra (U.13e3), L ou U sem abas, e lances que não se encadeiam (lance do meio s
 """
 from __future__ import annotations
 
+import math
+from contextlib import contextmanager
 from dataclasses import replace
 from itertools import pairwise
 
@@ -43,9 +45,73 @@ from estructo.pilares.armacao import (
 TOL_COTA = 1e-6
 
 
+# PG.25 (11/12/2026): `lances_de_armacao` roda 3× por pilar no detalhamento (lances, arranjos, armação) e cada vez
+# refazia o equilíbrio de todas as seções verificadas do lance. Dentro de `tracionadas_guardadas()` a resposta fica
+# guardada pelo próprio `ResultadoPilar` (mesmo objeto → mesma conta, resultado idêntico).
+_TRACAO_GUARDADA: dict | None = None
+
+
+@contextmanager
+def tracionadas_guardadas():
+    """Guarda `barras_tracionadas` por resultado enquanto durar o bloco (aninhado: vale o de fora)."""
+    global _TRACAO_GUARDADA
+    if _TRACAO_GUARDADA is not None:
+        yield
+        return
+    _TRACAO_GUARDADA = {}
+    try:
+        yield
+    finally:
+        _TRACAO_GUARDADA = None
+
+
 def barras_tracionadas(resultado) -> bool:
     """Alguma barra do arranjo adotado com tração (ε < 0) em alguma seção verificada do lance; torção e faixas do
     pilar-parede contam como tração (cabeçalho)."""
+    memo = _TRACAO_GUARDADA
+    if memo is None:
+        return _barras_tracionadas(resultado)
+    guardado = memo.get(id(resultado))
+    if guardado is None or guardado[0] is not resultado:    # o objeto fica vivo no memo: o id não se repete
+        guardado = memo[id(resultado)] = (resultado, _barras_tracionadas(resultado))
+    return guardado[1]
+
+
+def _tracionadas_do_lote(lote: list) -> list[bool]:
+    """Processo de trabalho de `guardar_tracionadas`: a mesma conta de `barras_tracionadas`, lance a lance."""
+    return [_barras_tracionadas(r) for r in lote]
+
+
+def guardar_tracionadas(resultados, processos: int, minimo_secoes: int = 20000, executor=None) -> int:
+    """PG.25: dentro de `tracionadas_guardadas()`, faz `barras_tracionadas` de todos os `resultados` (valores de
+    `ProcessamentoPilares.resultados`) em `processos` processos de trabalho e guarda as respostas. É a mesma função,
+    só em paralelo: o detalhe sai igual. Com 1 processo, sem memo ativo ou com menos de `minimo_secoes` seções a
+    verificar (abrir os processos custaria mais), não faz nada e a conta fica para quando o detalhe pedir. Devolve
+    quantos lances guardou."""
+    memo = _TRACAO_GUARDADA
+    if memo is None or processos <= 1:
+        return 0
+    pend = [r for r in resultados if getattr(getattr(r, "escolha", None), "resultado", None) is not None
+            and memo.get(id(r), (None,))[0] is not r]
+    if not pend or sum(len(r.escolha.resultado.verificadas) for r in pend) < minimo_secoes:
+        return 0
+    # os lances com mais seções primeiro, um lance por tarefa (os todo comprimidos verificam todas as seções)
+    pend.sort(key=lambda r: -len(r.escolha.resultado.verificadas))
+    if executor is not None:                 # PG.27: os processos do detalhamento, que já existem
+        for r, (t,) in zip(pend, executor.map(_tracionadas_do_lote, [[r] for r in pend]), strict=True):
+            memo[id(r)] = (r, t)
+        return len(pend)
+    from concurrent.futures import ProcessPoolExecutor
+    from estructo.processos_trabalho import limitar_fios_de_algebra, preparar_processo_de_trabalho
+    limitar_fios_de_algebra()
+    with ProcessPoolExecutor(min(processos, len(pend)), initializer=preparar_processo_de_trabalho) as ex:
+        respostas = ex.map(_tracionadas_do_lote, [[r] for r in pend])
+        for r, (t,) in zip(pend, respostas, strict=True):
+            memo[id(r)] = (r, t)
+    return len(pend)
+
+
+def _barras_tracionadas(resultado) -> bool:
     from estructo.concreto.secao.equilibrio import equilibrio
     t = getattr(resultado, "transversal", None)
     if getattr(resultado, "torcao_no_arranjo", None) or (t is not None and getattr(t, "asl_torcao", 0.0) > 0.0):
@@ -136,7 +202,8 @@ def arranjos_do_modelo(edificio, pilar, resultados: dict, esforcos) -> list[tupl
     `aplicacoes.pilar_desenho.documento` pede. Valida os lances como `lances_de_armacao`."""
     lances_de_armacao(edificio, pilar, resultados, esforcos)
     cotas = _cotas(esforcos, pilar.id)
-    if pilar.forma in ("Circular", "Em L", "Em U", "Em T"):   # sem arranjo por face (U.13e3c1, U.13e3e2)
+    from estructo.pilares.poligono_equivalente import forma_do_pilar
+    if forma_do_pilar(pilar) in ("Circular", "Em L", "Em U", "Em T"):   # sem arranjo por face (U.13e3c1, U.13e3e2)
         return [(0, 0)] * len(_chaves(pilar, resultados, cotas))
     return [(resultados[k].escolha.arranjo.nx, resultados[k].escolha.arranjo.ny)
             for k in _chaves(pilar, resultados, cotas)]
@@ -157,10 +224,13 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
     chaves = _chaves(pilar, resultados, cotas)
     if not chaves:
         raise ArmacaoNaoCoberta(f"{pilar.nome}: nenhum lance dimensionado")
-    if pilar.forma not in ("Retangular", "Circular", "Em L", "Em U", "Em T"):
+    # D-2061: o «Poligonal» do TQS que é retângulo, L, U ou T arma como essa forma
+    from estructo.pilares.poligono_equivalente import equivalente, forma_do_pilar
+    forma = forma_do_pilar(pilar)
+    if forma not in ("Retangular", "Circular", "Em L", "Em U", "Em T"):
         raise ArmacaoNaoCoberta(f"{pilar.nome}: pilar {pilar.forma.lower()} (armação no U.13e3)")
-    circular = pilar.forma == "Circular"
-    poligonal = pilar.forma in ("Em L", "Em U", "Em T")
+    circular = forma == "Circular"
+    poligonal = forma in ("Em L", "Em U", "Em T")
     from estructo.modelo import pavimento_tipo as pt
     from estructo.pilares.dimensionamento import cobrimento_do_pilar
     out = []
@@ -180,14 +250,16 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
             raise ArmacaoNaoCoberta(f"{pilar.nome}, lance {lance_id}: sem estribo adotado")
         planta, _, n = lance_id.partition("#")
         ocorrencia = pt.ler(pilar, planta, int(n) if n else 1)
-        lance = ocorrencia.lance(planta)
+        geo_pilar, lance = equivalente(ocorrencia, ocorrencia.lance(planta))
         base, topo = cotas[lance_id]
         nivel = _nivel(edificio, topo, lance_id)
         numeros = numeros_do_lance(edificio, base, topo)
         base, topo = esticar(base), esticar(topo)
         if poligonal:
-            out.append((replace(_lance_poligonal(pilar, lance, r, nivel, base, topo, t,
-                                                 cobrimento_do_pilar(edificio, ocorrencia)), numeros=numeros),
+            out.append((replace(_lance_poligonal(geo_pilar, lance, r, nivel, base, topo, t,
+                                                 cobrimento_do_pilar(edificio, ocorrencia),
+                                                 giro_planta=_giro_do_poligono(ocorrencia, geo_pilar)),
+                                numeros=numeros),
                         cobrimento_do_pilar(edificio, ocorrencia)))
             continue
         # circular: D = b (K.2e1, D-81), sem arranjo por face
@@ -197,7 +269,7 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
                                  aco_estribo=aco_do_estribo(t.phi_t),
                                  arranjo=None if circular else (arr.nx, arr.ny),
                                  forma="circular" if circular else "retangular", bitola_canto_mm=canto,
-                                 origem=(0.0, 0.0) if circular else origem_do_lance(pilar, lance.b, h),
+                                 origem=(0.0, 0.0) if circular else origem_do_lance(geo_pilar, lance.b, h),
                                  numeros=numeros, **_grampos_do_editor(pilar, lance_id)),
                     cobrimento_do_pilar(edificio, ocorrencia)))
     cobs = {round(c, 6) for _, c in out}
@@ -221,10 +293,23 @@ def _girar(pts, giro: float) -> list:
     return [(c * x - s * y, s * x + c * y) for x, y in pts]
 
 
-def _lance_poligonal(pilar, lance, r, nivel: str, base: float, topo: float, t, cobrimento: float) -> LanceArmacao:
+def _giro_do_poligono(original, equivalente) -> float:
+    """D-2283: graus (múltiplo de 90°) do pilar «Poligonal» reconhecido (D-2061) até a posição do polígono na planta:
+    o reconhecimento põe a seção nos eixos da forma (ângulo dela até os eixos do polígono), e o detalhe mostra a
+    seção como o polígono (como o retângulo, nos eixos do próprio pilar). Fora do polígono, ou giro que não é quarto de volta, 0."""
+    if getattr(original, "forma", None) != "Poligonal" or getattr(equivalente, "forma", None) == "Poligonal":
+        return 0.0
+    g = math.degrees(float(equivalente.angulo or 0.0)) % 360.0      # o polígono é dado nos eixos do pilar
+    k = round(g / 90.0)
+    return 90.0 * (k % 4) if abs(g - 90.0 * k) < 1e-6 else 0.0
+
+
+def _lance_poligonal(pilar, lance, r, nivel: str, base: float, topo: float, t, cobrimento: float,
+                     giro_planta: float = 0.0) -> LanceArmacao:
     """U.13e3e2: `LanceArmacao` da L ou da U com os retângulos dos estribos (`caixas`) e as barras do arranjo
     (`barras_xy`), nos eixos locais do pilar (a seção da calculadora girada do `giro` do `geometria_do_lance`) e com a
-    origem no canto de baixo à esquerda da caixa envolvente."""
+    origem no canto de baixo à esquerda da caixa envolvente. `giro_planta`: quarto de volta a mais do pilar
+    «Poligonal» reconhecido, para a seção sair como na planta (D-2283)."""
     from estructo.pilares.dimensionamento import (
         FormaNaoDimensionada,
         aba_da_direita,
@@ -236,6 +321,7 @@ def _lance_poligonal(pilar, lance, r, nivel: str, base: float, topo: float, t, c
         forma, b, h, ex, ey, giro = geometria_do_lance(pilar, lance)
     except FormaNaoDimensionada as exc:
         raise ArmacaoNaoCoberta(f"{pilar.nome}: {exc}") from exc
+    giro += giro_planta
     e2, h2 = aba_da_direita(pilar, lance)
     arr = r.escolha.arranjo
     if getattr(arr, "bitola_canto_mm", None) is not None:

@@ -34,6 +34,8 @@ from estructo.lajes import painel as pn
 from estructo.lajes import volvente as vo
 from tests.test_laje_macica_canto import _armar, _canto, _edificio, _lp, _painel, _ts
 
+pytestmark = pytest.mark.usefixtures("padroes_antes_da_d2240_modulo")   # D-2240: oráculos com os padrões de antes
+
 
 # --- 1. malha dupla da casa de máquinas -----------------------------------------------------------------------------
 def _processar(tipo="Casa de Máquinas", criterios=(("lajes_casa_maquinas_malha_dupla", True),)):

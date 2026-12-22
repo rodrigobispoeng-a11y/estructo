@@ -254,10 +254,10 @@ class CabecalhoFerramenta(QFrame):
         self.subtitulo = QLabel(subtitulo)
         self.subtitulo.setObjectName("subtituloFerramenta")
         self.subtitulo.setWordWrap(True)
-        self.subtitulo.setVisible(bool(subtitulo))
         col.addWidget(self.titulo)
         col.addWidget(self.subtitulo)
         linha.addLayout(col, 1)
+        self.subtitulo.setVisible(bool(subtitulo))   # JA.30: só com pai (sem pai, mostrar abre janela do sistema)
         self.acoes = QHBoxLayout()
         self.acoes.setSpacing(8)
         linha.addLayout(self.acoes)
@@ -416,9 +416,17 @@ QLabel#textoBarra {{ font-size: {t.tamanho_titulo_pt + 1}pt; background: transpa
 """
 
 
-def aplicar_estilo(raiz: QWidget) -> None:
+def aplicar_estilo(raiz: QWidget, so_folha: bool = False) -> None:
+    """A folha de estilo da ferramenta e as linhas das tabelas. JA.27: `so_folha=True` no começo do construtor (a folha
+    na raiz ainda sem filhos: cada filho é polido uma vez, ao entrar; posta no fim, o Qt repole a árvore inteira) e
+    `ajustar_tabelas` no fim."""
     raiz.setObjectName(raiz.objectName() or "ferramentaIsolada")
     pintar(raiz, estilo_ferramenta)
+    if not so_folha:
+        ajustar_tabelas(raiz)
+
+
+def ajustar_tabelas(raiz: QWidget) -> None:
     for t in raiz.findChildren(QWidget):          # linhas mais altas nas tabelas, como na proposta
         from PySide6.QtWidgets import QTableWidget
         if isinstance(t, QTableWidget):
@@ -443,8 +451,8 @@ class FaixaInfo(QFrame):
         linha.addWidget(self.texto, 1)
         self.selo = QLabel(selo)
         self.selo.setObjectName("chipUnidades")
-        self.selo.setVisible(bool(selo))
         linha.addWidget(self.selo)
+        self.selo.setVisible(bool(selo))             # JA.30: só com pai (sem pai, mostrar abre janela do sistema)
 
 
 class Rodape(QFrame):

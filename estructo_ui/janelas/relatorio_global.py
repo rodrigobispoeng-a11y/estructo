@@ -101,6 +101,44 @@ def desenhar_barra(spec: str) -> QImage:
     return img
 
 
+def desenhar_rho_tqs(spec: str) -> QImage:
+    """PL.1: a barra da taxa ρ do relatório de pilares no layout do TQS: `<fração>/<RRGGBB>`, caixa branca com borda
+    fina e a parte cheia na cor da faixa (como a captura do TQS)."""
+    fr, _, cor = spec.partition("/")
+    try:
+        f = max(0.0, min(1.0, float(fr)))
+    except ValueError:
+        f = 0.0
+    larg, alt = 30, 10
+    img = QImage(larg, alt, QImage.Format.Format_ARGB32)
+    img.fill(QColor("#FFFFFF"))
+    p = QPainter(img)
+    cheio = round((larg - 2) * f)
+    if cheio > 0:
+        p.fillRect(1, 1, cheio, alt - 2, QColor("#" + (cor or "9DD500")))
+    p.setPen(QPen(QColor("#404040"), 1))
+    p.drawRect(0, 0, larg - 1, alt - 1)
+    p.end()
+    return img
+
+
+def desenhar_lambda_tqs(spec: str) -> QImage:
+    """PL.1: o ícone da esbeltez do relatório do TQS: três barras de altura crescente, `<nível>` delas cheias."""
+    nivel = int(spec) if spec.isdigit() else 1
+    img = QImage(16, 11, QImage.Format.Format_ARGB32)
+    img.fill(QColor(0, 0, 0, 0))
+    p = QPainter(img)
+    for k in range(3):
+        h = 4 + 3 * k
+        x = 1 + 5 * k
+        if k < nivel:
+            p.fillRect(x, 11 - h, 4, h, QColor("#C55A11" if k else "#ED7D31"))
+        p.setPen(QPen(QColor("#404040"), 1))
+        p.drawRect(x, 11 - h, 3, h - 1)
+    p.end()
+    return img
+
+
 def desenhar_pilha(spec: str) -> QImage:
     """Barra empilhada dos gráficos de consumo: `<largura>/<fração>-<RRGGBB>_…`, as partes uma após a outra sobre o
     fundo cinza claro; largura fixa para as barras de uma coluna alinharem."""
@@ -403,7 +441,8 @@ def imagem_do_recurso(texto: str, ctx) -> QImage | None:
         return None
     for prefixo, funcao in (("pilha:", desenhar_pilha), ("regua:", desenhar_regua), ("dispersao:", desenhar_dispersao),
                             ("linhas:", desenhar_linhas), ("rosca:", desenhar_rosca), ("radar:", desenhar_radar),
-                            ("desvio:", desenhar_desvio), ("barra:", desenhar_barra)):
+                            ("desvio:", desenhar_desvio), ("barra:", desenhar_barra),
+                            ("rhotqs:", desenhar_rho_tqs), ("lambdatqs:", desenhar_lambda_tqs)):
         if texto.startswith(prefixo):
             return funcao(texto[len(prefixo):])
     return None
@@ -500,7 +539,13 @@ class JanelaRelatorioGlobal(QDialog):
             self.navegador.setHtml(rr.pagina(endereco, _SemResultado()))
             trilha = [("Relatórios", None)]
         else:
-            self.navegador.setHtml(rr.pagina(endereco, self.contexto))
+            # PL.3: a LISPIL dimensiona cada lance com cada bitola (segundos na obra grande): cursor de espera
+            from PySide6.QtWidgets import QApplication
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                self.navegador.setHtml(rr.pagina(endereco, self.contexto))
+            finally:
+                QApplication.restoreOverrideCursor()
             trilha = rr.trilha(endereco, self.contexto)
         partes = []
         for rotulo, alvo in trilha:
@@ -536,8 +581,29 @@ class JanelaRelatorioGlobal(QDialog):
                 self.pedir_pdf()
             elif acao == "pdf_completo":                # R.7
                 self.pedir_relatorio_completo()
+            elif acao == "gravar_lst":                  # PL.2: a listagem de pilares no layout do TQS em .LST
+                self.gravar_listagem(alvo)
             elif self.ao_acao is not None:
                 self.ao_acao(acao, alvo)
+
+    def texto_da_listagem(self) -> str:
+        """PL.2: o texto da listagem da página atual (`tqs/selec|carpil[/pav]`), como sai no .LST."""
+        from estructo import relatorios_pilares_tqs as rpt
+        return rpt.texto_da_listagem(self.endereco.split("/")[1:], self.contexto)
+
+    def gravar_listagem(self, arquivo: str, caminho: str | None = None) -> str:
+        """PL.2: grava a listagem da página em `caminho` (pergunta onde, sem ele), em Latin-1 como as do TQS."""
+        texto = self.texto_da_listagem()
+        if not texto:
+            return ""
+        if caminho is None:
+            from PySide6.QtWidgets import QFileDialog
+            caminho, _f = QFileDialog.getSaveFileName(self, "Gravar listagem", arquivo, "Listagem (*.LST)")
+            if not caminho:
+                return ""
+        with open(caminho, "w", encoding="latin-1", errors="replace", newline="") as f:
+            f.write(texto)
+        return caminho
 
     # --- comparar edifícios ------------------------------------------------------------------------
     def candidatos_da_comparacao(self) -> list[tuple[object, str]]:

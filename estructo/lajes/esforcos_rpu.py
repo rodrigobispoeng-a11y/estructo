@@ -22,6 +22,7 @@ Convenção de sinal: m > 0 traciona embaixo (a de `lajes.esforcos` e `lajes.vis
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Sequence
 
@@ -235,6 +236,29 @@ def regioes_da_rpu(pavimento, rpu) -> list[tuple[list[Ponto], float, float]]:
     return saida or [(pl.contorno(rpu), 1.0, 0.0)]
 
 
+def _caixa(pontos) -> tuple[float, float, float, float]:
+    xs, ys = [q[0] for q in pontos], [q[1] for q in pontos]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _na_caixa(campos: Sequence[CampoBarra], poligono: Sequence[Ponto], folga: float = 1e-6) -> list[CampoBarra]:
+    """RR.19 (15/12/2026): só as barras cuja faixa de influência (`_intervalo_na_faixa`: comprimento × largura
+    tributária) toca a caixa do polígono, na ordem de `campos`. O corte de `momento_no_corte` fica dentro do
+    polígono, então uma barra fora da caixa nunca tem trecho nele: o resultado é o mesmo, com uma conta por barra
+    perto em vez de uma por barra do pavimento em cada estação (OBRA-7: ~4.000 barras × centenas de estações)."""
+    x0, y0, x1, y1 = _caixa(poligono)
+    saida = []
+    for c in campos:
+        d = c.direcao()
+        h = c.largura / 2.0
+        n = (-d[1] * h, d[0] * h)
+        cx0, cy0, cx1, cy1 = _caixa(((c.a[0] + n[0], c.a[1] + n[1]), (c.a[0] - n[0], c.a[1] - n[1]),
+                                      (c.b[0] + n[0], c.b[1] + n[1]), (c.b[0] - n[0], c.b[1] - n[1])))
+        if cx0 <= x1 + folga and cx1 >= x0 - folga and cy0 <= y1 + folga and cy1 >= y0 - folga:
+            saida.append(c)
+    return saida
+
+
 def extrair(campos: Sequence[CampoBarra], combinacoes: Sequence[str], rpu, regioes, passo: float = 0.10) -> EnvoltoriaRpu:
     """Momentos da RPU estação a estação, ao longo do eixo da faixa (linha de referência deslocada para o meio da
     largura), a cada `passo` m. `regioes` como em `regioes_da_rpu`."""
@@ -243,12 +267,13 @@ def extrair(campos: Sequence[CampoBarra], combinacoes: Sequence[str], rpu, regio
     eixo = pl.polilinha_deslocada(rpu.pontos, (esq + dir_) / 2.0)
     nc = len(combinacoes)
     env = EnvoltoriaRpu(rpu.id, float(rpu.largura), list(combinacoes))
+    perto = [_na_caixa(campos, poligono) for poligono, _f, _a in regioes]          # RR.19
     for s, p, t in _estacoes_na_linha(eixo, passo):
         total, pmax, pmin = [0.0] * nc, [-math.inf] * nc, [math.inf] * nc
-        for poligono, fracao, angulo in regioes:
+        for (poligono, fracao, angulo), campos_perto in zip(regioes, perto):
             g = math.radians(angulo)
             normal = (t[0] * math.cos(g) - t[1] * math.sin(g), t[0] * math.sin(g) + t[1] * math.cos(g))
-            tot, mx, mn = momento_no_corte(campos, p, normal, poligono, nc)
+            tot, mx, mn = momento_no_corte(campos_perto, p, normal, poligono, nc)
             for k in range(nc):
                 total[k] += fracao * tot[k]
                 pmax[k] = max(pmax[k], mx[k])
@@ -292,8 +317,44 @@ def campos_da_grelha(proc, lajes_ids, finalidade: str | None = "ELU", extras=())
     return campos, [c.nome for c in combs]
 
 
+# RR.19 (15/12/2026): os campos da última grelha pedida, dentro de `campos_guardados()`. Cada RPU do pavimento pedia
+# os campos de TODAS as lajes da mesma grelha de novo (OBRA-7, 22 RPUs no tipo: ~100 s de processador no pórtico). A
+# chave tem a identidade dos objetos de entrada (guardados aqui, para o id não ser reaproveitado) e o conteúdo das
+# combinações; fora do bloco nada fica guardado (a grelha não fica presa na memória). Um bloco por vez em cada processo:
+# a memória é do módulo, sem trava (os chamadores de hoje rodam numa linha só).
+_CAMPOS: dict = {"ativo": 0, "chave": None, "entradas": None, "valor": None}
+
+
+@contextmanager
+def campos_guardados():
+    """Bloco em que as RPUs da mesma grelha reaproveitam os campos de momento (`envoltoria_da_rpu`)."""
+    _CAMPOS["ativo"] += 1
+    try:
+        yield
+    finally:
+        _CAMPOS["ativo"] -= 1
+        if not _CAMPOS["ativo"]:
+            _CAMPOS.update(chave=None, entradas=None, valor=None)
+
+
+def _campos(proc, lajes_ids, finalidade, extras):
+    if not _CAMPOS["ativo"]:
+        return campos_da_grelha(proc, lajes_ids, finalidade, extras)
+    extras = list(extras)
+    entradas = (proc, proc.snapshot, proc.resultados, proc.combinacoes, tuple(proc.resultados.values()))
+    chave = (tuple(id(x) for x in entradas[:4]), tuple(id(x) for x in entradas[4]), tuple(map(str, lajes_ids)),
+             finalidade, tuple((c.nome, c.finalidade, tuple(c.parcelas)) for c in extras),
+             tuple((c.nome, c.finalidade, tuple(c.parcelas)) for c in proc.combinacoes))
+    if _CAMPOS["chave"] != chave:
+        _CAMPOS.update(chave=None, entradas=None, valor=None)
+        valor = campos_da_grelha(proc, lajes_ids, finalidade, extras)
+        _CAMPOS.update(chave=chave, entradas=entradas, valor=valor)
+    campos, nomes = _CAMPOS["valor"]
+    return list(campos), list(nomes)
+
+
 def envoltoria_da_rpu(proc, pavimento, rpu, passo: float = 0.10, finalidade: str | None = "ELU",
                       extras=()) -> EnvoltoriaRpu:
     """Atalho: campos da grelha das lajes do pavimento, regiões da RPU (RTEs ou a faixa) e a extração."""
-    campos, nomes = campos_da_grelha(proc, [la.id for la in pavimento.lajes], finalidade, extras)
+    campos, nomes = _campos(proc, [la.id for la in pavimento.lajes], finalidade, extras)
     return extrair(campos, nomes, rpu, regioes_da_rpu(pavimento, rpu), passo)

@@ -469,6 +469,22 @@ def criar(nome: str):
         planta.enquadrar()
         janela.statusBar().clearMessage()
         return janela
+    if nome == "planta_laje_base_elastica":    # BE.2 (D-2093): laje sobre base elástica no painel (σadm 2 kgf/cm²)
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        pav = next(p for p in planta.edificio.pavimentos if p.id == planta.pavimento_ativo)
+        laje = pav.lajes[0]
+        laje.base_elastica_tensao_admissivel = 2.0 * 98.0665
+        if os.environ.get("ESTRUCTO_BEL"):                  # só a mola por nó do BEL (importada do TQS)
+            laje.base_elastica_tensao_admissivel = 0.0
+            laje.base_elastica = float(os.environ["ESTRUCTO_BEL"])
+        janela.resize(1600, int(os.environ.get("ESTRUCTO_ALTURA", "1000")))
+        janela.show()
+        janela._ao_clicar_no_3d(laje.id, False)
+        planta.enquadrar()
+        janela.statusBar().clearMessage()
+        return janela
     if nome == "planta_laje_sem_contorno":     # J.3c: V1 apagada: L1, L6 e L4 só com o título vermelho, sem geometria
         janela = criar("planta")
         planta = janela.abas_centrais.currentWidget().plantas["Planta"]
@@ -801,6 +817,73 @@ def criar(nome: str):
             planta.mover_cursor(QPointF(alvo_px.x() + 4, alvo_px.y() + 3))
         janela.statusBar().clearMessage()
         return janela
+    if nome == "articulacao_dialogo":           # AT.1 (D-2290): janela «Vinculação de trecho de viga»
+        from estructo_ui.janelas.modelador_dialogos import JanelaVinculacaoTrecho
+        tela = JanelaVinculacaoTrecho({"flexao": 0.5, "torcao": 0.0})
+        tela.resize(560, 420)
+        return tela
+    if nome == "planta_articulacao":            # AT.1: articulações em trecho na planta (símbolo com o fator)
+        from PySide6.QtWidgets import QApplication
+
+        from estructo.modelo import articulacao_trecho as at
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        planta.cancelar()
+        e = planta.edificio
+        pav = next(p for p in e.pavimentos if p.id == planta.pavimento_ativo)
+        vigas = sorted((v for v in pav.vigas if len(at.apoios_da_viga(e, pav.id, v)) >= 3), key=lambda v: v.nome)
+        for v, fatores in zip(vigas[:3], ({"flexao": 0.0}, {"flexao": 0.5, "torcao": 0.0},
+                                          {"flexao": 0.0, "translacao": 0.0})):
+            s = at.apoios_da_viga(e, pav.id, v)[1]
+            janela._executar_dominio(at.articular_trecho(e, v.id, s, "inicio", **fatores))
+            v2 = next(x for x in pav.vigas if x.id == v.id)
+            janela._executar_dominio(at.articular_trecho(e, v2.id, s, "fim", **fatores))
+        janela._selecionar_do_3d(frozenset())
+        from PySide6.QtWidgets import QTabBar
+        for barra in janela.findChildren(QTabBar):                  # a aba Vigas do Modelo, com o botão novo
+            k = next((i for i in range(barra.count()) if barra.tabText(i) == "Vigas"), None)
+            if k is not None:
+                barra.setCurrentIndex(k)
+        QApplication.instance().processEvents()
+        v = next(x for x in pav.vigas if x.id == vigas[0].id)
+        s = at.apoios_da_viga(e, pav.id, v)[1]
+        from estructo.planta import simbolos_de_articulacao
+        (cx, cy), _a, _t = simbolos_de_articulacao([{"s": s, "lado": "inicio", "flexao": 0.0}], v.pontos)[0]
+        zoom = float(os.environ.get("ESTRUCTO_ZOOM_ARTICULACAO", "0") or 0)
+        janela._depois_de_mostrar = lambda: planta.enquadrar(caixa=(cx - zoom, cy - zoom, cx + zoom, cy + zoom)) \
+            if zoom else planta.enquadrar()
+        janela.statusBar().clearMessage()
+        return janela
+    if nome == "planta_brilho_ponta":           # AT.1b: no «Articular um trecho», a ponta do trecho perto do apoio acende
+        from PySide6.QtCore import QPointF as _QP
+
+        from estructo.modelo import articulacao_trecho as at
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        planta.cancelar()
+        e = planta.edificio
+        pav = next(p for p in e.pavimentos if p.id == planta.pavimento_ativo)
+        v = sorted((v for v in pav.vigas if len(at.apoios_da_viga(e, pav.id, v)) >= 3), key=lambda v: v.nome)[0]
+        s = at.apoios_da_viga(e, pav.id, v)[1]
+        pts = [tuple(map(float, q)) for q in v.pontos]
+        (ax, ay), (bx, by) = pts[0], pts[1]
+        c = ((bx - ax) ** 2 + (by - ay) ** 2) ** 0.5
+        lado = os.environ.get("ESTRUCTO_LADO_PONTA", "inicio")
+        d = s + (0.35 if lado == "inicio" else -0.35)
+        alvo = (ax + (bx - ax) * d / c, ay + (by - ay) * d / c)
+        janela.comandos_modelador.pedir_vinculacao = lambda: {"flexao": 0.0}
+        zoom = float(os.environ.get("ESTRUCTO_ZOOM_ARTICULACAO", "2.5") or 2.5)
+
+        def depois():
+            planta.enquadrar(caixa=(alvo[0] - zoom, alvo[1] - zoom, alvo[0] + zoom, alvo[1] + zoom))
+            janela.registro.executar("vigas.articular_trecho")
+            planta.ponto_cursor = alvo                # o brilho do comando usa o ponto do cursor no modelo
+            planta.atualizar_brilho(_QP(0, 0))
+        janela._depois_de_mostrar = depois
+        janela.statusBar().clearMessage()
+        return janela
     if nome in ("pilar_em_t_lancando", "pilar_em_t_propriedades", "pilar_mola_base"):   # 20/11/2026: pilar Em T tirante pela barra
         from PySide6.QtWidgets import QApplication
         janela = criar("planta")
@@ -1120,6 +1203,38 @@ def criar(nome: str):
         tela.vista.desenhar()
         tela._editor_lp8 = editor
         return tela
+    if nome == "modelo_3d_cortina":                    # CA3D: a cortina atirantada do caso C12 na Estrutura 3D do modelo
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+        from dataclasses import replace as _rep
+        from estructo.aplicacoes import detalhar as _dtl
+        from estructo.aplicacoes import impossivel_dimensionar as _imp
+        from estructo.modelo import comandos as _cm
+        from estructo_ui.janela_principal import JanelaPrincipal
+        from test_cortina_p6h8 import _caso_com_lajes
+        _proj, ed, _c = _caso_com_lajes()
+        if os.environ.get("ESTRUCTO_CA3D_CALCULO", "1") == "1":      # «0»: sem detalhamento (estaca com o toco)
+            _cm.aplicar(ed, _dtl.detalhar(_proj, ed, ("cortinas",)).diferenca)   # recusada (ID.2): o pé vem igual
+        janela = JanelaPrincipal()
+        janela.resize(1600, 900)
+        janela.definir_projeto(_proj)
+        propria = janela.abrir_vista3d_em_janela()
+        propria.resize(1500, 950)
+        vista = propria.vista
+        orientar = os.environ.get("ESTRUCTO_3D_ORIENTAR")           # «1,0,0»: olhar do lado +X (lateral, como o corte)
+        if orientar:
+            vista.orientar(tuple(float(v) for v in orientar.split(",")))
+        else:
+            vista.vista_padrao(os.environ.get("ESTRUCTO_3D_VISTA", "iso"))
+            vista.enquadrar()
+        alvo = os.environ.get("ESTRUCTO_3D_ALVO")
+        if alvo:
+            a, d = (tuple(float(v) for v in t.split(",")) for t in alvo.split(";"))
+            vista.cena.camera = _rep(vista.cena.camera, alvo=a, posicao=tuple(x + y for x, y in zip(a, d)))
+            vista.renderer.definir_camera(vista.cena.camera)
+        vista.desenhar()
+        janela.hide()
+        return propria
     if nome == "armaduras_3d_cortina":                 # P.6h8e: o trecho da cortina atirantada (caso C12) montado no 3D
         import sys as _sys
         _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
@@ -1128,9 +1243,16 @@ def criar(nome: str):
         from estructo.colisao import colocacao as _co
         from estructo.modelo import comandos as _cm
         from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        from estructo.aplicacoes import impossivel_dimensionar as _imp
         from test_cortina_p6h8 import _caso_com_lajes
         _proj, ed, _c = _caso_com_lajes()
-        _cm.aplicar(ed, _dtl.detalhar(_proj, ed, ("cortinas",)).diferenca)
+        # o C12 não atende no ELU (arrancamento da linha 2) e sairia «IMPOSSÍVEL DIMENSIONAR» (ID.2), sem as barras:
+        # a captura mostra o detalhe armado, sem o crivo da recusa (CA3D, 11/12/2026)
+        _recusa, _imp.recusa_cortina = _imp.recusa_cortina, (lambda res: None)
+        try:
+            _cm.aplicar(ed, _dtl.detalhar(_proj, ed, ("cortinas",)).diferenca)
+        finally:
+            _imp.recusa_cortina = _recusa
         parte = os.environ.get("ESTRUCTO_3D_DOC", "ESTACAS")
         doc = next(d for d in ed.documentos if parte in d.nome)
         c = _co.do_documento(doc, inicio=float(os.environ.get("ESTRUCTO_3D_INICIO", "0")))

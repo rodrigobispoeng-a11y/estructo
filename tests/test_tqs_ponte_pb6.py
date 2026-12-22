@@ -19,6 +19,8 @@ from estructo.tqs.ldf import ler_ldf
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "tqs_ponte"))
 import montar_no_tqs as mt  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("escada_em_projecao")   # D-1676: oráculos na projeção horizontal
+
 FATOR = 9.80665
 
 # Planta de baixo (cota 0): V1 de 30/50 entre P1 (0; 0) e P2 (300; 0) cm, topo na planta.

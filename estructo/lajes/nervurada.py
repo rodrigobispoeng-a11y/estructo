@@ -742,7 +742,7 @@ def dimensionar_direcao_macico(direcao: str, m_pos: float, m_neg: float, v: floa
     rho = rho_min_tabela(par.fck)
     phi_max = h * 1000 / 8                                     # 20.1
     s_max = min(2 * h, 0.20)                                   # 20.1
-    r = DirecaoMacico(direcao, m_pos, combinacao, m_neg, v, d, dm.as_flexao(m_pos, h, d, par.fck, par.fyk),
+    r = DirecaoMacico(direcao, m_pos, combinacao, m_neg, v, d, dm.as_flexao(m_pos, h, d, par.fck_flexao, par.fyk_flexao),
                       0.67 * rho * ac, as_nervuras, encosta=encosta, sobre_pilar=sobre_pilar)
     falta = r.as_necessaria - as_nervuras
     if falta > 1e-9:
@@ -879,7 +879,7 @@ def negativo_sobre_pilar(r: DirecaoMacico, perfil, u0: float, u1: float, sec: "S
     m_face = max(m_neg_em(perfil, u0) if faces[0] else 0.0, m_neg_em(perfil, u1) if faces[1] else 0.0, 0.0)
     r.md_nervura_face = m_face * sec.intereixo
     if r.md_nervura_face > 1e-9:
-        rr = fx.dimensionar_md(sec.bw_inferior, h, h - n.d, par.fck, -r.md_nervura_face, par.fyk)
+        rr = fx.dimensionar_md(sec.bw_inferior, h, h - n.d, par.fck_flexao, -r.md_nervura_face, par.fyk_flexao)
         if rr.armadura_dupla or not math.isfinite(rr.as_calc):
             r.avisos.append(f"nervura na face da região: Md = {r.md_nervura_face:.2f} kN·m não cabe com a compressão "
                             f"embaixo (bw = {sec.bw_inferior * 100:g} cm): aumente a região maciça ou a altura")
@@ -1410,8 +1410,8 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
         for f in faixas:
             m = m_da(f)
             md = m * f.largura + extra_md.get(id(f), 0.0)
-            arr, as_c, as_m, dd = escolher_arranjo(md, sec, par.fck, par.cobrimento, phi_abaixo, bitolas, maximo,
-                                                   par.fyk)
+            arr, as_c, as_m, dd = escolher_arranjo(md, sec, par.fck_flexao, par.cobrimento, phi_abaixo, bitolas, maximo,
+                                                   par.fyk_flexao)
             v = vs.get(round(f.coord, 4), 0.0) * f.largura + extra_v.get(id(f), 0.0)
             ex = extra_perfil.get(id(f), {})
             perfil = [(u, vv * f.largura + ex.get(round(u, 3), 0.0)) for u, vv in perfis.get(round(f.coord, 4), [])]

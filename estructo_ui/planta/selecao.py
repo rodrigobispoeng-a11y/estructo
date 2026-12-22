@@ -29,15 +29,84 @@ from estructo_ui.planta.comum import (COMANDOS_QUE_CONCLUEM, GRIP_PX, MARCADOR_C
     TIPOS_COM_GRIP, Z_MARCADOR, _ident_do_item, _pai_do_item)
 
 
+def _e_corpo_de_laje(item) -> bool:
+    """O preenchimento da laje (o item da figura, fora do título). Pedido do Eng. Rodrigo (13/12/2026, rodada no TQS
+    V26 de 12/12): como no Modelador do TQS, a laje só se pré-seleciona e se escolhe pelo título; o miolo não brilha
+    nem escolhe (a caixa de seleção continua pegando a laje)."""
+    return item.data(1) == "ativo" and item.data(2) == "Laje" and not item.data(4)
+
+
 class SelecaoGripsMixin:
     # --- seleção ---------------------------------------------------------------------------------
     def selecionar(self, ids) -> frozenset[str]:
         if frozenset(ids) != self.selecao:
             self.largar_grip_pendente()                 # outra seleção (árvore, 3D, painel): o grip pendente cai
+        antes = self.selecao
         self.selecao = frozenset(ids)
-        self._estilo_selecao()
+        if self.trecho_escolhido is not None and self.selecao != {self.trecho_escolhido[0]}:
+            self.trecho_escolhido = None                # outra seleção: o trecho escolhido pela face cai
+        self._estilo_selecao(somente=antes ^ self.selecao)     # I11: só o que entrou ou saiu da seleção
         self._mostrar_grip()
         return self.selecao
+
+    # --- trecho de viga (13/12/2026, TQS V26: título = viga inteira; face ou seção do vão = só o trecho) -------------
+    def _viga_ativa(self, ident: str):
+        pav = self._pavimento_ativo_obj() if ident and self.edificio is not None else None
+        return next((v for v in pav.vigas if v.id == ident), None) if pav is not None else None
+
+    def trecho_do_clique(self, ident: str, pos) -> int | None:
+        """Índice do vão (entre apoios, `trechos_viga.vaos_da_viga`) que o clique em `pos` (fora do título) escolhe na
+        viga `ident`; None se não é viga ou se a viga tem um vão só (aí o vão é a viga inteira)."""
+        from estructo.modelo import trechos_viga as tv
+        v = self._viga_ativa(ident)
+        vaos = self._vaos_da_viga(v) if v is not None else []
+        if len(vaos) < 2:
+            return None
+        return tv.vao_no_ponto(self.edificio, v, self._modelo_no_pixel(float(pos.x()), float(pos.y())), vaos)
+
+    def _vaos_da_viga(self, viga) -> list:
+        """Os vãos da viga guardados enquanto o desenho é o mesmo (a planta refaz `figuras` a cada comando): o cursor
+        pede a cada movimento."""
+        from estructo.modelo import trechos_viga as tv
+        guardado = getattr(self, "_guarda_vaos", None)
+        if guardado is None or guardado[0] is not self.figuras:
+            guardado = self._guarda_vaos = (self.figuras, {})
+        chave = (viga.id, tuple(tuple(p) for p in viga.pontos))
+        if chave not in guardado[1]:
+            guardado[1][chave] = tv.vaos_da_viga(self.edificio, viga)
+        return guardado[1][chave]
+
+    def poligono_do_trecho(self, ident: str, indice: int):
+        """Faixa (m) do vão `indice` da viga, com a largura e a excentricidade dele; None se não existe."""
+        from estructo.geometria.solidos import faixa_viga
+        from estructo.modelo import trechos_viga as tv
+        v = self._viga_ativa(ident)
+        vaos = self._vaos_da_viga(v) if v is not None else []
+        if not 0 <= indice < len(vaos):
+            return None
+        a, b = tv.extremos_do_vao(self.edificio, v, indice, vaos)      # IU.F115: os vãos guardados da planta (o
+        s = tv.secao_do_vao(self.edificio, v, indice, vaos)            # clique refazia os apoios duas vezes)
+        return list(faixa_viga(a, b, s["b"], v.alinhamento, s["exc"]))
+
+    def _mostrar_trecho(self) -> None:
+        """O trecho escolhido pela face fica realçado (preenchido na cor da seleção) sobre a viga selecionada."""
+        t = self.trecho_escolhido
+        poligono = self.poligono_do_trecho(*t) if t is not None and t[0] in self.selecao else None
+        if not poligono:
+            self.realce_trecho.setVisible(False)
+            return
+        caminho = QPainterPath()
+        caminho.addPolygon(QPolygonF([QPointF(*p) for p in poligono]))
+        caminho.closeSubpath()
+        cor = QColor(CORES.selecao_vista).lighter(150)  # mais claro que a viga selecionada: o trecho se destaca
+        caneta = QPen(cor, 2.5)
+        caneta.setCosmetic(True)
+        fundo = QColor(cor)
+        fundo.setAlpha(200)
+        self.realce_trecho.setPen(caneta)
+        self.realce_trecho.setBrush(QBrush(fundo))
+        self.realce_trecho.setPath(self.sem_pilares(caminho))
+        self.realce_trecho.setVisible(True)
 
     # --- menu do botão direito (J.1k, PLA-38) ------------------------------------------------------
     def botao_direito(self, pos, global_pos=None) -> bool:
@@ -92,7 +161,7 @@ class SelecaoGripsMixin:
         pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
         return {c.id for c in (*(pav.cortes if pav else ()), *self.edificio.cortes)}
 
-    LISTAS_DE_CARGAS = ("cargas_pontuais", "impactos_pilar", "cargas_reservatorio", "cargas_cobertura")
+    LISTAS_DE_CARGAS = ("cargas_pontuais", "impactos_pilar", "cargas_reservatorio", "cargas_cobertura", "cargas_empuxo")
 
     def ids_das_cargas(self) -> set[str]:
         """IDs das cargas da planta ativa que se escolhem (as soltas e as de dentro da laje e da viga)."""
@@ -370,6 +439,14 @@ class SelecaoGripsMixin:
             if k < len(self.grips_vertice):
                 self.grips_vertice[k].setPos(*ponto)
             return
+        if self._grip_so_elastico(ident):
+            # IU.F95 (Rodrigo, 14/12/2026 16h13 UTC): como no TQS, o grip da viga e do vértice do pilar só mostra a linha
+            # elástica do ponto de origem até o cursor e as coordenadas; a planta se atualiza no clique final
+            self.previa.setPath(QPainterPath())
+            self.previa.setVisible(False)
+            if k < len(self.grips_vertice):
+                self.grips_vertice[k].setPos(*ponto)
+            return
         novos = list(vertices)
         novos[k] = tuple(ponto)
         hachura = self._hachura_do_grip(ident)
@@ -415,6 +492,14 @@ class SelecaoGripsMixin:
         self.previa.setVisible(True)
         if k < len(self.grips_vertice):
             self.grips_vertice[k].setPos(*ponto)
+
+    def _grip_so_elastico(self, ident: str) -> bool:
+        """IU.F95: viga e pilar (não o texto, a cota, o furo nem a hachura) só com a linha elástica."""
+        if self.edificio is None or self._hachura_do_grip(ident) is not None or self._furo_do_grip(ident) is not None \
+                or self._texto_do_grip(ident) is not None:
+            return False
+        return any(p.id == ident for p in self.edificio.pilares) or \
+            any(v.id == ident for p in self.edificio.pavimentos for v in p.vigas)
 
     @staticmethod
     def _linha_movida(vertices, k: int, ponto):
@@ -556,6 +641,7 @@ class SelecaoGripsMixin:
     def _mostrar_grip(self) -> None:
         self._mostrar_grips_corte()
         self._mostrar_grips_vertice()
+        self._mostrar_trecho()
         ident = self.elemento_do_grip()
         self.grip.setVisible(ident is not None)
         if ident is not None:
@@ -623,6 +709,7 @@ class SelecaoGripsMixin:
         p = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
         novo = QPointF(origem[0] + p[0] - inicio[0], origem[1] + p[1] - inicio[1])
         dono = pl.elemento_da_dimensao(ident)
+        self.marcar_sujo(dono or ident)                    # MS.2: o título mexido na tela é refeito no redesenho
         if dono is not None:                               # só a dimensão anda, dentro do título
             dim, sup = self.rotulos_dim[dono]
             self._colocar_dimensao(self.rotulos[dono], dim, sup, (novo.x(), novo.y()))
@@ -644,6 +731,10 @@ class SelecaoGripsMixin:
         p = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
         dx, dy = p[0] - inicio[0], p[1] - inicio[1]
         if math.hypot(dx, dy) * self._escala < 1.0:       # menos de 1 px: foi só um clique
+            if self.trecho_escolhido is not None and self.trecho_escolhido[0] == ident:
+                self.trecho_escolhido = None              # 13/12/2026: o título volta à viga inteira (TQS V26)
+                self._mostrar_trecho()
+                self.elementoClicado.emit(ident, False)
             return
         dono = pl.elemento_da_dimensao(ident)
         el = self._elemento_do_titulo(dono or ident)
@@ -782,6 +873,28 @@ class SelecaoGripsMixin:
         de seleção ou pelo clique sobre ou próximo do elemento")."""
         # pedido de 11/11/2026 19h16: com o filtro de seleção, só os tipos dele se escolhem (clique, brilho, caixa)
         def ident(item) -> str:
-            i = _ident_do_item(item)
+            if _e_corpo_de_laje(item):
+                return ""                               # 13/12/2026: a laje só se escolhe pelo título (TQS V26)
+            i = item.data(11) or _ident_do_item(item)   # 11: a seção escrita no trecho da viga (escolhe o trecho)
             return i if i and self.passa_no_filtro(i) else ""
+        # IU.F88 (14/12/2026, «a pré-seleção não funciona sempre»): a cota, o eixo ou a carga que passa por cima do pilar
+        # ou da viga tomava o pixel, e o pilar não brilhava nem se escolhia. Como no TQS, com o cursor dentro de um
+        # elemento estrutural, ele vence o desenho por cima; fora dele, o desenho se escolhe como antes
+        estruturais = self._ids_estruturais()
+        px, py = round(pos.x()), round(pos.y())
+        no_pixel = [i for i in (ident(it) for it in self.canvas.items(px, py)) if i]
+        if no_pixel and no_pixel[0] not in estruturais:
+            dentro = next((i for i in no_pixel if i in estruturais), None)
+            if dentro is not None:
+                return dentro
         return self.ident_no_pixel(pos, ident, RAIO_CLIQUE_PX)
+
+    def _ids_estruturais(self) -> frozenset:
+        """Ids dos elementos estruturais da planta (os que brilham), guardados até as figuras mudarem."""
+        guardado = getattr(self, "_estruturais_guardados", None)
+        if guardado is not None and guardado[0] is self.figuras:
+            return guardado[1]
+        ids = frozenset(f.elemento_id for f in self.figuras if f.camada == "ativo"
+                        and f.tipo in ("Pilar", "Viga", "Laje", "Abertura")) | frozenset(self.contornos_furo_viga)
+        self._estruturais_guardados = (self.figuras, ids)
+        return ids

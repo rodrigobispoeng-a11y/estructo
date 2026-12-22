@@ -19,6 +19,9 @@ import pytest
 
 from estructo import memoria as me
 
+# D-2238: oráculos à mão com a carga da viga também no trecho rígido (comportamento anterior)
+pytestmark = pytest.mark.usefixtures("lajes_materiais_classe_antes_d2430", "fundacoes_materiais_classe_antes_d2430", "carga_viga_no_rigido_antes_d2238")
+
 KN_TF = 9.80665
 
 

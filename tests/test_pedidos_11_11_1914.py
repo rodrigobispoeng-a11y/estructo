@@ -189,7 +189,7 @@ def test_filtro_so_pilares_vale_na_caixa_e_no_clique(qtbot):
 
 # ---- brilho (19h17, 19h29, 19h30) --------------------------------------------------------------------------------------
 
-def test_brilho_ciano_so_no_pilar_e_brilho_no_furo_e_na_abertura(qtbot):
+def test_brilho_do_pilar_e_brilho_no_furo_e_na_abertura(qtbot):
     from estructo_ui.planta.vista import COR_BRILHO_PILAR
     janela, planta, ed, tipo = _janela(qtbot)
     planta.enquadrar()
@@ -198,12 +198,14 @@ def test_brilho_ciano_so_no_pilar_e_brilho_no_furo_e_na_abertura(qtbot):
         planta.zoom_em(_pixel(planta, 0.0, 0.0), 1.25)
     planta.atualizar_brilho(_pixel(planta, 0.0, 0.0))
     assert planta.brilho_id == p1.id
+    # IU.F88 (14/12/2026, referência do TQS): o quadrado do pilar é branco (petróleo no fundo claro) e quase cheio
+    from estructo_ui.planta.comum import ALFA_BRILHO_PILAR
     cor = planta.brilho.brush().color()
-    assert (cor.red(), cor.green(), cor.blue()) == (QColor(COR_BRILHO_PILAR).red(), QColor(COR_BRILHO_PILAR).green(),
-                                                    QColor(COR_BRILHO_PILAR).blue())
+    assert cor.alpha() == ALFA_BRILHO_PILAR
+    del COR_BRILHO_PILAR
     planta.enquadrar()
     planta.atualizar_brilho(_pixel(planta, 7.0, 0.0))
-    assert planta.brilho.brush().color().rgb() != QColor(COR_BRILHO_PILAR).rgb()       # a viga: como era
+    assert planta.brilho.brush().color().alpha() != ALFA_BRILHO_PILAR       # a viga: como era
     from estructo.modelo import FuroViga
     v1 = next(v for v in tipo.vigas if v.nome == "V1")
     furo = FuroViga("F1", viga_id=v1.id, posicao=3.0, largura=0.15)
@@ -277,7 +279,7 @@ def test_botoes_de_filtro_rapido_ligam_e_desligam(qtbot):
     janela, planta, ed, tipo = _janela(qtbot)
     for chave, nome in (("editar.filtro_pilares", "Pilares"), ("editar.filtro_vigas", "Vigas"),
                         ("editar.filtro_lajes", "Lajes"), ("editar.filtro_fundacoes", "Fundações"),
-                        ("editar.filtro_cargas", "Cargas")):
+                        ("editar.filtro_cargas", "Cargas"), ("editar.filtro_cotas", "Cotas e textos")):
         botao = janela.ribbon.botoes[chave]
         janela.registro.executar(chave)
         assert janela.filtro_selecao == {nome} and botao.isCheckable() and botao.isChecked()

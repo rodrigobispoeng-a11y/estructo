@@ -237,8 +237,11 @@ class VistaDocumento(VistaDesenho2D):
     def _aci_na_tela(self, o) -> int:
         """Pedido de 16/11/2026: a cor da tela pelo tipo do detalhe, o nível e o tipo do objeto (`cores_tela`)."""
         from estructo.desenho.cores_tela import aci_na_tela
-        nome = self._nome_do_nivel(o.nivel)
         tipo = (self.doc.aplicacao or {}).get("tipo", "")
+        if tipo == "grelha_tqs":                 # GR.1: o desenho da grelha pinta cada nível com a cor dele no TQS
+            from estructo.analitico.desenho_grelha import cor_na_tela
+            return cor_na_tela(o.nivel)
+        nome = self._nome_do_nivel(o.nivel)
         if o.ferro is not None:
             return aci_na_tela(tipo, nome, "ferro")
         if o.tabela is not None:
@@ -371,8 +374,13 @@ class VistaDocumento(VistaDesenho2D):
             caneta = self.caneta_do_nivel(o.nivel)
         else:                                    # pedido de 16/11/2026: as cores de tela das referências
             from estructo.desenho.esquema_plotagem import cor_aci
-            aci = self._aci_na_tela(o)
-            caneta = self.caneta_do_nivel(o.nivel, QColor(cor_aci(aci, True)) if aci else QColor(0, 0, 0, 0))
+            if (self.doc.aplicacao or {}).get("tipo", "") == "grelha_tqs":
+                # GR.6: o desenho da grelha na paleta do editor do TQS (RGB medido), não na ACI
+                from estructo.analitico.desenho_grelha import rgb_na_tela
+                caneta = self.caneta_do_nivel(o.nivel, QColor(*rgb_na_tela(o.nivel)))
+            else:
+                aci = self._aci_na_tela(o)
+                caneta = self.caneta_do_nivel(o.nivel, QColor(cor_aci(aci, True)) if aci else QColor(0, 0, 0, 0))
             from estructo.desenho.cores_tela import pontilhado_na_tela
             if o.primitiva is not None and pontilhado_na_tela((self.doc.aplicacao or {}).get("tipo", ""),
                                                               self._nome_do_nivel(o.nivel), "linha"):
@@ -698,10 +706,12 @@ class VistaDocumento(VistaDesenho2D):
         estilo = pf.estilo_do_documento(self.doc)
         estilo.dpi = self.DPI_PERSPECTIVA
         k = 1000.0 / self.doc.escala
+        memo: dict = {}
         for f in pf.figuras(self.doc):
             x0, y0, x1, y1 = f.caixa
             try:
-                caminho = pf.arquivo_da_figura(self.edificio_perspectiva, f, estilo, (x1 - x0) * k, (y1 - y0) * k)
+                caminho = pf.arquivo_da_figura(self.edificio_perspectiva, f, estilo, (x1 - x0) * k, (y1 - y0) * k,
+                                               memo)
             except Exception:  # noqa: BLE001 — sem renderizador: fica só a moldura
                 caminho = None
             pm = QPixmap(caminho) if caminho else QPixmap()
@@ -1361,6 +1371,7 @@ class VistaDocumento(VistaDesenho2D):
         caneta = QPen(QColor(self.cores["marcador"]), 1.0, Qt.PenStyle.DashLine)
         caneta.setCosmetic(True)
         self._previa_dos_objetos(cursor)
+        self._previa_chamada_e_cota(cursor)
         for p in self.ferramenta.previa(cursor):
             item = QGraphicsPathItem(caminho_da_primitiva(p))
             item.setPen(caneta)
@@ -1380,6 +1391,51 @@ class VistaDocumento(VistaDesenho2D):
                 item.setZValue(Z_GRIP - 2)
                 self.cena.addItem(item)
                 self._itens_previa.append(item)
+
+    def _previa_chamada_e_cota(self, cursor) -> None:
+        """13/12/2026 (Eng. Rodrigo), em todos os editores: depois da ponta da chamada, a linha elástica, a ponta, o
+        texto e a caixa tracejada onde ele vai ficar; nas cotas, com os pontos medidos, a linha da cota presa ao mouse
+        com o número (`desenho2d.previa_chamada`, a mesma conta do modelador)."""
+        from estructo import planta as pl
+        from estructo_ui.desenho2d import previa_chamada as pcq
+        f = self.ferramenta
+        mm = pl.altura_no_modelo(1.0, self.escala_vista)
+        cursor = (float(cursor[0]), float(cursor[1]))
+        solido = caixa = cheios = None
+        d = f.desenho_da_previa(self.doc, cursor) if hasattr(f, "desenho_da_previa") else None
+        cantos = f.nuvem_da_previa(cursor) if hasattr(f, "nuvem_da_previa") else None
+        if cantos is not None:                        # 20/12/2026: a nuvem de revisão até o cursor
+            solido, cheios = QPainterPath(), pcq.nuvem(*cantos, mm)
+        elif d is not None:
+            previa = pcq.previa_do_desenho(d, cursor, mm)
+            (solido, caixa), cheios = pcq.caminhos(previa), pcq.cheios(previa)
+        elif hasattr(f, "cota_da_previa"):
+            pedido = f.cota_da_previa(cursor)
+            g = self.geometria_da_cota(*pedido) if pedido is not None else None
+            if g is None:
+                return
+            solido, cheios = self._caminho_da_cota(g)
+            solido.addPath(pcq.texto_da_cota(g, self.estilo_projeto.cota_texto_mm, mm))
+        if solido is None:
+            return
+        cor = QColor(self.cores["marcador"])
+        for caminho, estilo in ((solido, Qt.PenStyle.SolidLine), (caixa, Qt.PenStyle.DashLine)):
+            if caminho is None or caminho.isEmpty():
+                continue
+            item = QGraphicsPathItem(caminho)
+            caneta = QPen(cor, 1.0, estilo)
+            caneta.setCosmetic(True)
+            item.setPen(caneta)
+            item.setZValue(Z_GRIP - 1)
+            self.cena.addItem(item)
+            self._itens_previa.append(item)
+        if cheios is not None and not cheios.isEmpty():
+            item = QGraphicsPathItem(cheios)
+            item.setPen(Qt.PenStyle.NoPen)
+            item.setBrush(cor)
+            item.setZValue(Z_GRIP - 1)
+            self.cena.addItem(item)
+            self._itens_previa.append(item)
 
     def _previa_dos_objetos(self, cursor) -> None:
         """Mover, Copiar, Duplicar ferro, Rodar e Espelhar: os objetos escolhidos como vão ficar, presos ao cursor

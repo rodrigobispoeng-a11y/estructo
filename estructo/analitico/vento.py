@@ -114,6 +114,13 @@ def casos_do_edificio(projeto, edificio) -> tuple[list[CasoDeVento], list[str]]:
     return casos, avisos
 
 
+def _pela_posicao(item) -> tuple:
+    """A2 (revisão do código, 10/12/2026): os nós de um piso pela posição, não pela ordem das barras (que segue o id):
+    a ordem decide as somas da distribuição da força do piso."""
+    no = item[0]
+    return (round(no.x, 6), round(no.y, 6), round(no.z, 6), no.id)
+
+
 def _nos_dos_pisos(snap: ct.AnalysisSnapshot, cotas, recebe) -> dict[int, list[tuple[ct.NoAnalitico, str]]]:
     """{índice do piso: [(nó de topo de lance de pilar, id do pilar)]}. `recebe`: ids dos pilares que recebem vento."""
     nos = {n.id: n for n in snap.nos}
@@ -128,7 +135,7 @@ def _nos_dos_pisos(snap: ct.AnalysisSnapshot, cotas, recebe) -> dict[int, list[t
         k = min(range(len(cotas)), key=lambda i: abs(cotas[i] - topo.z))
         if abs(cotas[k] - topo.z) <= TOL_COTA:
             achados.setdefault(k, {})[topo.id] = (topo, b.origem[0].elemento_id)
-    return {k: list(v.values()) for k, v in achados.items()}
+    return {k: sorted(v.values(), key=_pela_posicao) for k, v in achados.items()}     # A2: soma pela posição
 
 
 def _nos_da_base(snap: ct.AnalysisSnapshot, cota: float, recebe) -> list[tuple[ct.NoAnalitico, str]]:
@@ -149,8 +156,8 @@ def _nos_da_base(snap: ct.AnalysisSnapshot, cota: float, recebe) -> list[tuple[c
         if abs(baixo.z - cota) <= TOL_COTA:
             pe[baixo.id] = (baixo, b.origem[0].elemento_id)
     if pe:
-        return list(pe.values())
-    return [(nos[v.no], por_no[v.no]) for v in snap.vinculos if v.no in por_no]
+        return sorted(pe.values(), key=_pela_posicao)
+    return sorted(((nos[v.no], por_no[v.no]) for v in snap.vinculos if v.no in por_no), key=_pela_posicao)
 
 
 def distribuir(posicoes, forca: float, extensao: tuple[float, float], alvo: float) -> tuple[list[float], float]:
@@ -184,9 +191,11 @@ def distribuir(posicoes, forca: float, extensao: tuple[float, float], alvo: floa
     return [wi * (forca / W + k * (si - sb)) for wi, si in zip(w, posicoes)], 0.0
 
 
-def com_vento(snap: ct.AnalysisSnapshot, edificio, casos: list[CasoDeVento]) -> tuple[ct.AnalysisSnapshot, list[str]]:
+def com_vento(snap: ct.AnalysisSnapshot, edificio, casos: list[CasoDeVento],
+              base_no_primeiro_piso: bool = False) -> tuple[ct.AnalysisSnapshot, list[str]]:
     """O snapshot com um caso por `CasoDeVento` (cargas nodais nos nós de topo dos lances de pilar de cada piso e, a meia
-    faixa da base, no pé dos lances da cota mais baixa)."""
+    faixa da base, no pé dos lances da cota mais baixa). `base_no_primeiro_piso` (D-2351, critério
+    `vento_base_no_primeiro_piso`, como o TQS V26): a meia faixa da base soma-se à força do 1º piso."""
     if not casos:
         return snap, []
     inst = edificio.instancias()
@@ -207,7 +216,12 @@ def com_vento(snap: ct.AnalysisSnapshot, edificio, casos: list[CasoDeVento]) -> 
             caso.nome, CONJUNTO, f"vento NBR 6123:2023, Ca = {caso.forcas.ca:g} ({caso.ca_origem}), "
             f"S2 {caso.forcas.modo}", tipo=cb.VENTO))
         base = []
-        if caso.forcas.na_base > 1e-9:
+        pisos_caso = list(caso.forcas.pisos)
+        if base_no_primeiro_piso and caso.forcas.na_base > 1e-9 and pisos_caso:
+            # D-2351: como o FOR0001.POR do TQS V26, a meia faixa de baixo vai ao nó do 1º piso (o de menor cota)
+            k1 = min(range(len(pisos_caso)), key=lambda i: pisos_caso[i].cota)
+            pisos_caso[k1] = replace(pisos_caso[k1], forca=pisos_caso[k1].forca + caso.forcas.na_base)
+        elif caso.forcas.na_base > 1e-9:
             # D-366 (S.11e3c, 29/11/2026): a meia faixa de baixo do primeiro piso vai ao pé dos lances, como o TQS; sobre
             # o apoio ela passa direto à reação (o cortante na base e a carga horizontal das fundações a contam)
             if base_nos is None:
@@ -219,7 +233,7 @@ def com_vento(snap: ct.AnalysisSnapshot, edificio, casos: list[CasoDeVento]) -> 
             if not base_nos:
                 avisos.append(f"VENTO-BASE: {caso.nome}: sem pé de pilar na base; {caso.forcas.na_base:.2f} kN fora do "
                               f"pórtico")
-        for piso in list(caso.forcas.pisos) + base:
+        for piso in pisos_caso + base:
             k = max(piso.indice, 0)                # −1: pé dos lances do piso mais baixo
             nos = pisos.get(piso.indice, []) if piso.indice >= 0 else base_nos
             if not nos:
@@ -253,8 +267,13 @@ def acoes_horizontais(projeto, edificio, snap: ct.AnalysisSnapshot) -> tuple[ct.
         return snap, []
     casos, av = casos_do_edificio(projeto, edificio)
     snap, avisos = desaprumo_do_edificio(projeto, edificio, snap, casos)
-    snap, av2 = com_vento(snap, edificio, casos)
+    snap, av2 = com_vento(snap, edificio, casos, base_no_primeiro_piso(projeto, edificio))
     return snap, avisos + av + av2
+
+
+def base_no_primeiro_piso(projeto, edificio) -> bool:
+    """D-2351: o critério `vento_base_no_primeiro_piso` (padrão sim, como o TQS)."""
+    return bool(_valor(projeto, edificio, "vento_base_no_primeiro_piso"))
 
 
 def desaprumo_do_edificio(projeto, edificio, snap: ct.AnalysisSnapshot, casos: list[CasoDeVento]):
@@ -263,6 +282,17 @@ def desaprumo_do_edificio(projeto, edificio, snap: ct.AnalysisSnapshot, casos: l
     (D-215). Devolve (snapshot, avisos)."""
     theta, explicacao = dp.theta_do_projeto(projeto, edificio)
     avisos = [f"DESAPRUMO: {explicacao}"]
+    if float(_valor(projeto, edificio, "desaprumo_no_portico")) < 0.5:
+        # AT.3 (D-2242): como o TQS, o desaprumo não entra no pórtico; fica só o momento (o «Mig» do PORALF), com θ1
+        # sem o mínimo, por direção, para o relatório
+        sem_minimo, _ = dp.theta_do_projeto(projeto, edificio, minimo=False)
+        z0 = min(snap.no(v.no).z for v in snap.vinculos) if snap.vinculos else min(n.z for n in snap.nos)
+        medido, _ = dp.com_desaprumo(snap, sem_minimo, _hash=False)
+        mig = {d: dp.momento_de_tombamento(medido, dp.nome_do_caso(d), d, z0) for d in dp.DIRECOES}
+        texto = ", ".join(f"{d:g}° {m:.1f}" for d, m in mig.items())
+        avisos.append(f"DESAPRUMO-FORA: desaprumo fora do pórtico, como o TQS (critério «desaprumo_no_portico», "
+                      f"D-2242); momento de desaprumo (θ1 sem o mínimo, kN·m): {texto}")
+        return snap, avisos
     if float(_valor(projeto, edificio, "desaprumo_regra_30")) < 0.5:
         snap, _mapa = dp.com_desaprumo(snap, theta)
         return snap, avisos
@@ -278,6 +308,7 @@ def desaprumo_do_edificio(projeto, edificio, snap: ct.AnalysisSnapshot, casos: l
 __all__ = [
     "CasoDeVento",
     "acoes_horizontais",
+    "base_no_primeiro_piso",
     "casos_do_edificio",
     "com_vento",
     "desaprumo_do_edificio",

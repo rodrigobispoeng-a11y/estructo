@@ -27,7 +27,7 @@ from estructo.modelo.comandos_modelador import _vazios_fora
 from tests.test_fatia_laje_nervurada import _retangulo, caso
 
 # D-1396: oráculos escritos com o %M1/%M2 antigo (0,90/0,05)
-pytestmark = pytest.mark.usefixtures("faixas_d444")
+pytestmark = pytest.mark.usefixtures("celulas_antes_d2414_modulo", "padroes_antes_da_d2240", "faixas_d444")  # D-2414: sem as células
 
 
 PAR = dm.ParametrosLaje(30.0, 0.025)

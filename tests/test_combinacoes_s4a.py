@@ -199,6 +199,8 @@ def test_dois_lances_com_ajuste_da_base_e_carga_do_piso():
     proj = Projeto(edificios=[ed])
     fund, tipo, cob = ed.pavimentos
     p = el.Pilar("P1", x=0.0, y=0.0, nasce_pavimento_id=fund.id, morre_pavimento_id=cob.id, altura_fundacao=1.0)
+    # D-1552: a regra da base que desce a altura da fundação ficou no critério (o padrão é a do TQS, sem descer)
+    proj.criterios.append(Criterio("portico_base_na_altura_fundacao", 1.0, "edifício", ed.id))
     el.sincronizar_lances(ed, p)
     for lc in p.lances:
         lc.b, lc.h = 0.20, 0.60

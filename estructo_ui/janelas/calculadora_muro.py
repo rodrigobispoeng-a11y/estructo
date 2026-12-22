@@ -51,7 +51,7 @@ def _opcional(caixa: QCheckBox, campo: QWidget, marcado: bool) -> None:
 class CalculadoraMuro(QWidget):
     """`criterios`: os critérios do projeto aberto (FS mínimos, e/B, γsat, CAA…) ou () para os padrões."""
 
-    def __init__(self, criterios=(), parent: QWidget | None = None) -> None:
+    def __init__(self, criterios=(), parent: QWidget | None = None, calcular_ao_abrir: bool = True) -> None:
         super().__init__(parent)
         self.setWindowTitle("Calculadora de muro de arrimo")
         self.resize(1600, 950)
@@ -212,7 +212,49 @@ class CalculadoraMuro(QWidget):
         self.erro.setObjectName("textoErro")
         self.estado = FaixaEstado()
 
+        # JA.14 (20/12/2026, notebook): a janela é montada de fora para dentro. Montada de dentro para fora, cada nível
+        # (entrada → rolagem → lateral → divisor → corpo → janela) pendurava a árvore inteira já cheia no de cima, e
+        # o Qt refazia fonte, paleta e estilo de todos os filhos a cada vez (~70 % do construtor no notebook)
+        cabecalho = CabecalhoFerramenta("Calculadora de muro de arrimo")
+        cabecalho.adicionar_acao(self.editor_bt)
+        cabecalho.adicionar_acao(self.calcular_bt)
+        # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
+        self.exportador = Exportador(self, "Calculadora de muro de arrimo", documentos=self.documentos_do_detalhe).no_cabecalho(cabecalho)
+        raiz = QVBoxLayout(self)
+        raiz.setContentsMargins(0, 0, 0, 0)
+        raiz.setSpacing(0)
+        raiz.addWidget(cabecalho)
+        corpo = QWidget()
+        raiz.addWidget(corpo, 1)
+        cc = QVBoxLayout(corpo)
+        cc.setContentsMargins(12, 10, 12, 10)
+        cc.setSpacing(10)
+        cc.addWidget(FaixaInfo("Cálculo isolado · não vinculado ao modelo · motor do MuroCalc (estabilidade e "
+                               "dimensionamento por metro de muro)", f"m · {self.u_pressao}"))
+        self.divisor = QSplitter()
+        cc.addWidget(self.divisor, 1)
+        lateral = QWidget()
+        direita = QWidget()
+        self.divisor.addWidget(lateral)
+        self.divisor.addWidget(direita)
+        self.lado = QVBoxLayout(direita)
+        self.lado.setContentsMargins(0, 0, 0, 0)
+        self.lado.addWidget(self.estado)
+        # P.12b9a (pedido do Eng. Rodrigo, RV-845): a seção esquemática cotada fica fixa em cima da lateral e se
+        # redesenha a cada dado; a cota do campo em edição fica destacada
+        lc = QVBoxLayout(lateral)
+        lc.setContentsMargins(0, 0, 0, 0)
+        lc.setSpacing(8)
+        self.esquema = SecaoEsquematicaMuro()
+        lc.addWidget(self.esquema)
+        rolagem = QScrollArea()
+        rolagem.setWidgetResizable(True)
+        rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
+        rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        rolagem.setMinimumWidth(420)
+        lc.addWidget(rolagem, 1)
         entrada = QWidget()
+        rolagem.setWidget(entrada)
         col = QVBoxLayout(entrada)
         col.setContentsMargins(0, 0, 6, 0)
         col.setSpacing(10)
@@ -220,50 +262,9 @@ class CalculadoraMuro(QWidget):
             col.addWidget(sec)
         col.addWidget(self.erro)
         col.addStretch(1)
-        rolagem = QScrollArea()
-        rolagem.setWidget(entrada)
-        rolagem.setWidgetResizable(True)
-        rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
-        rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        rolagem.setMinimumWidth(420)
-
-        direita = QWidget()
-        self.lado = QVBoxLayout(direita)
-        self.lado.setContentsMargins(0, 0, 0, 0)
-        self.lado.addWidget(self.estado)
-        self.divisor = QSplitter()
-        # P.12b9a (pedido do Eng. Rodrigo, RV-845): a seção esquemática cotada fica fixa em cima da lateral e se
-        # redesenha a cada dado; a cota do campo em edição fica destacada
-        self.esquema = SecaoEsquematicaMuro()
-        lateral = QWidget()
-        lc = QVBoxLayout(lateral)
-        lc.setContentsMargins(0, 0, 0, 0)
-        lc.setSpacing(8)
-        lc.addWidget(self.esquema)
-        lc.addWidget(rolagem, 1)
-        self.divisor.addWidget(lateral)
-        self.divisor.addWidget(direita)
         self.divisor.setStretchFactor(1, 1)
         self.divisor.setSizes([520, 1080])
         self.divisor.setHandleWidth(10)
-
-        cabecalho = CabecalhoFerramenta("Calculadora de muro de arrimo")
-        cabecalho.adicionar_acao(self.editor_bt)
-        cabecalho.adicionar_acao(self.calcular_bt)
-        # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
-        self.exportador = Exportador(self, "Calculadora de muro de arrimo", documentos=self.documentos_do_detalhe).no_cabecalho(cabecalho)
-        corpo = QWidget()
-        cc = QVBoxLayout(corpo)
-        cc.setContentsMargins(12, 10, 12, 10)
-        cc.setSpacing(10)
-        cc.addWidget(FaixaInfo("Cálculo isolado · não vinculado ao modelo · motor do MuroCalc (estabilidade e "
-                               "dimensionamento por metro de muro)", f"m · {self.u_pressao}"))
-        cc.addWidget(self.divisor, 1)
-        raiz = QVBoxLayout(self)
-        raiz.setContentsMargins(0, 0, 0, 0)
-        raiz.setSpacing(0)
-        raiz.addWidget(cabecalho)
-        raiz.addWidget(corpo, 1)
         for w in entrada.findChildren(QDoubleSpinBox):
             w.valueChanged.connect(self._entrada_mudou)
         for w in entrada.findChildren(QCheckBox):
@@ -279,7 +280,8 @@ class CalculadoraMuro(QWidget):
         from PySide6.QtWidgets import QApplication
         QApplication.instance().focusChanged.connect(self._foco_mudou)
         self._fundacao_mudou()
-        self.calcular()
+        if calcular_ao_abrir:                       # JA.6: o programa abre a janela e calcula logo depois
+            self.calcular()
         self.atualizar_esquema()
         aplicar_estilo(self)
 

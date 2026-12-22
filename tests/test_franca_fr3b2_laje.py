@@ -18,6 +18,9 @@ from estructo.lajes import processamento as lp
 
 from test_fatia_laje import caso
 
+pytestmark = pytest.mark.usefixtures("lajes_materiais_classe_antes_d2430",
+                                      "fundacoes_materiais_classe_antes_d2430")   # D-2430: C30/CA-50 da classe
+
 
 def _laje(acao):
     proj, ed, ter, laje = caso(h=0.12, carga=2.0)

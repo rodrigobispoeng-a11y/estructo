@@ -35,7 +35,7 @@ from estructo.vigas import processamento as vp
 from test_grelha_pavimento import _pilar
 
 # D-1396: oráculos escritos com o %M1/%M2 antigo (0,90/0,05)
-pytestmark = pytest.mark.usefixtures("faixas_d444")
+pytestmark = pytest.mark.usefixtures("linha_na_face_antes_d2304", "faixas_d444")
 
 
 

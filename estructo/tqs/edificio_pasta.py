@@ -6,6 +6,9 @@ Só arquivos textuais (CLAUDE.md, nada de decifrar o EDIFICIO.DAT binário):
   o título da planta e a tabela «Definição de Pisos» (piso, título, cota em m, pé-direito em m, seção), que é o que
   falta ao LDF: as cotas e as repetições (D-520); e a tabela «Tipos de cargas» (nome, permanente, acidental) das
   cargas dadas por nome no LDF (D-521).
+- Dados do cliente (pedido do Eng. Rodrigo em 19/12/2026): o campo «Cliente» do cabeçalho da listagem (ou, sem ela,
+  a 2ª linha do título no comentário do LDF) é o nome; o CPF/CNPJ, que o TQS não tem campo próprio e o escritório
+  escreve no «Título do edifício», é procurado no título e no cliente (`clientes_do_tqs`).
 - `TABCAR.DAT` (binário, leitura liberada em 22/11/2026): tabela de cargas do edifício, só para completar a da
   listagem (planta sem listagem) e conferir contra ela.
 
@@ -29,7 +32,7 @@ from pathlib import Path
 
 from estructo.modelo import TIPOS_PAVIMENTO
 from estructo.tqs import texto_de_bytes
-from estructo.tqs.criterios_pasta import FckPasta, ler_fck
+from estructo.tqs.criterios_pasta import CriteriosModeloPasta, FckPasta, ler_criterios_modelo, ler_fck
 
 TOL = 1e-3      # m
 
@@ -38,7 +41,9 @@ _NUM = r"-?(?:\d+\.?\d*|\.\d+)"
 # o «3» de «3.42» passava por Seção (OBRA-4, 06/12/2026; ver test_listagem_titulo_do_piso_com_espaco_e_numero).
 _LINHA_PISO = re.compile(rf"^\s*(\d+)\s+(?:(.*?)\s+)?({_NUM})\s+({_NUM})\s+\d+(?=\s|$)")
 _LINHA_TIPO = re.compile(rf"^(\S+)\s+({_NUM})\s+({_NUM})\s+tf/m[23]?\b")
-_CAMPO = re.compile(r"^(Edifício|Planta|Título geral|Título planta)\s*\.+\s*(.*?)\s*$")
+_CAMPO = re.compile(r"^(Edifício|Planta|Título geral|Cliente|Título planta)\s*\.+\s*(.*?)\s*$")
+# comentário do LDF: «$     Edifício  <nome>  Projeto 1» e, nas duas linhas seguintes, o título geral e o cliente
+_LDF_EDIFICIO = re.compile(r"^\$\s*Edif\S*\s+\S.*\bProjeto\s+\d+\s*$")
 
 # nome normalizado (sem acento, minúsculo) → tipo do pavimento; a primeira palavra-chave que aparece vence
 _PALAVRAS_TIPO = (
@@ -60,7 +65,7 @@ class PisoTQS:
 
 @dataclass(frozen=True)
 class ListagemPlanta:
-    """O que a listagem `<planta>.LST` diz da planta (cabeçalho do cliente não é guardado)."""
+    """O que a listagem `<planta>.LST` diz da planta (o cabeçalho do licenciado, no alto da página, não é guardado)."""
     edificio: str = ""
     planta: str = ""
     titulo_geral: str = ""
@@ -68,6 +73,7 @@ class ListagemPlanta:
     pisos: tuple[PisoTQS, ...] = ()
     # D-521: tabela «Tipos de cargas» do caso 1 (nome → permanente, acidental, na unidade do TQS) das cargas usadas
     tipos_cargas: tuple[tuple[str, float, float], ...] = ()
+    cliente: str = ""       # campo «Cliente» dos Dados do edifício do TQS
 
 
 @dataclass
@@ -100,6 +106,9 @@ class EdificioPasta:
     armaduras: bool = True
     # T.10o: fck do edifício pelos critérios em texto da raiz (CRITESC/GRELHANL/CRESCRIT, SELEC, FUNDAC); sem a API
     fck: FckPasta | None = None
+    # C3 (D-1660): critérios do modelo da ligação viga–pilar (CRITPOR/CRITGRE), que `criterios_do_tqs` leva ao projeto
+    criterios_modelo: CriteriosModeloPasta | None = None
+    cliente: str = ""       # campo «Cliente» dos Dados do edifício do TQS (o CPF/CNPJ costuma estar no `titulo`)
 
 
 def _normal(texto: str) -> str:
@@ -141,7 +150,68 @@ def ler_listagem_planta(conteudo: bytes | str) -> ListagemPlanta:
                 campos[m.group(1)] = m.group(2)
     return ListagemPlanta(campos.get("Edifício", ""), campos.get("Planta", ""), campos.get("Título geral", ""),
                           campos.get("Título planta", ""), tuple(pisos),
-                          tuple((n, a, b) for n, (a, b) in tipos.items()))
+                          tuple((n, a, b) for n, (a, b) in tipos.items()), campos.get("Cliente", ""))
+
+
+def ler_cabecalho_ldf(conteudo: bytes | str) -> tuple[str, str]:
+    """(título geral, cliente) do comentário que o Modelador grava no alto do LDF: as duas linhas depois de
+    «$ Edifício <nome> Projeto 1». Para a planta sem listagem; vazio se o cabeçalho não está lá."""
+    linhas = texto_de_bytes(conteudo).split("\n")[:30]
+    for i, linha in enumerate(linhas):
+        if _LDF_EDIFICIO.match(linha.strip()):
+            seguintes = [x.strip() for x in linhas[i + 1:i + 3]]
+            if len(seguintes) == 2 and all(x.startswith("$") for x in seguintes):
+                return seguintes[0][1:].strip(), seguintes[1][1:].strip()
+            break
+    return "", ""
+
+
+# CPF 000.000.000-00 e CNPJ 00.000.000/0000-00, com ou sem a pontuação; o número cru só vale com o dígito verificador
+# certo (um número qualquer de 11 ou 14 dígitos no título não vira documento)
+_DOC_PONTUADO = re.compile(r"(?<![\d./-])(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2})(?![\d./-])")
+_DOC_CRU = re.compile(r"(?<![\d./-])(\d{11}|\d{14})(?![\d./-])")
+_ROTULO_DOC = re.compile(r"\b(CPF|CNPJ|CPF/CNPJ)\b\s*(n[º°o.]*)?\s*[:\-–]?\s*$", re.IGNORECASE)
+
+
+def documento_no_texto(texto: str) -> tuple[str, str]:
+    """(CPF/CNPJ achado, o texto sem ele e sem o rótulo «CPF:»/«CNPJ»); ("", texto) se não há."""
+    from estructo.modelo.obra import cnpj_valido, cpf_valido
+    m = _DOC_PONTUADO.search(texto)
+    if m is None:
+        m = next((c for c in _DOC_CRU.finditer(texto)
+                  if (cpf_valido if len(c.group(1)) == 11 else cnpj_valido)(c.group(1))), None)
+    if m is None:
+        return "", texto.strip()
+    antes = _ROTULO_DOC.sub("", texto[:m.start()])
+    resto = f"{antes} {texto[m.end():]}"
+    resto = re.sub(r"\s+", " ", resto).strip(" -–|,;:/()")
+    return m.group(1), resto.strip()
+
+
+def clientes_do_tqs(ed: EdificioPasta) -> tuple[list[str], list[str]]:
+    """(clientes «Nome | CPF/CNPJ» para a obra, avisos) pelo que o TQS guarda nos Dados do edifício (pedido do Eng.
+    Rodrigo em 19/12/2026). O TQS não tem campo de CPF/CNPJ: o escritório o escreve no «Título do edifício»; ele é
+    procurado no título e, se não estiver lá, no próprio «Cliente». O nome é o «Cliente» (sem o documento); sem ele, o
+    que sobra do título."""
+    from estructo.modelo.obra import formatar_documento, juntar, problema_documento
+    doc, nome = documento_no_texto(ed.cliente)
+    doc_titulo, resto_titulo = documento_no_texto(ed.titulo)
+    doc = doc_titulo or doc
+    if not nome and doc_titulo:
+        nome = resto_titulo
+    if not nome and not doc:
+        return [], []
+    avisos = []
+    if doc:
+        doc = formatar_documento(doc)
+        if problema := problema_documento(doc):
+            avisos.append(f"cliente do TQS: {problema} ({doc}); confira nos Dados do projeto")
+    if not ed.cliente.strip():
+        avisos.append("cliente do TQS sem nome no campo «Cliente»: o nome veio do título do edifício; confira nos "
+                      "Dados do projeto")
+    cliente = juntar(nome, doc)
+    avisos.insert(0, f"cliente lido do TQS: {cliente}")
+    return [cliente], avisos
 
 
 def tipo_da_planta(nome: str, titulo: str = "", repeticoes: int = 1) -> str:
@@ -226,13 +296,46 @@ def ler_pasta(pasta: str | Path) -> EdificioPasta:
         raise ValueError(f"{raiz}: nenhuma planta do TQS (subpasta com <planta>.LDF)")
     nome = next((p.listagem.edificio for p in plantas if p.listagem and p.listagem.edificio), "") or raiz.name
     titulo = next((p.listagem.titulo_geral for p in plantas if p.listagem and p.listagem.titulo_geral), "")
-    ed = EdificioPasta(raiz, nome, titulo, plantas)
+    cliente = next((p.listagem.cliente for p in plantas if p.listagem and p.listagem.cliente), "")
+    if not titulo or not cliente:          # planta sem listagem: o comentário do LDF traz os dois
+        for p in plantas:
+            with open(p.ldf, "rb") as f:
+                t, c = ler_cabecalho_ldf(f.read(4096))
+            titulo, cliente = titulo or t, cliente or c
+            if titulo and cliente:
+                break
+    ed = EdificioPasta(raiz, nome, titulo, plantas, cliente=cliente)
     ed.avisos = deduzir_niveis(ed.plantas)
     ed.fck = ler_fck(raiz)
     if ed.fck.vigas_lajes is not None:
         ed.avisos.append(f"fck de vigas e lajes C{ed.fck.vigas_lajes:g} lido do {ed.fck.origem_vigas_lajes}")
     ed.avisos += ed.fck.avisos
+    ed.criterios_modelo = ler_criterios_modelo(raiz)
+    ed.avisos += ed.criterios_modelo.avisos
+    from estructo.criterios import POR_CHAVE
+    fora = [f"{POR_CHAVE[k].rotulo} = {v:g} ({arq})" for k, (v, arq) in ed.criterios_modelo.valores.items()
+            if abs(v - float(POR_CHAVE[k].padrao)) > 1e-9]
+    if fora:
+        ed.avisos.append("critérios do modelo do TQS diferentes do padrão do Estructo, usados na obra importada: "
+                         + "; ".join(fora))
     return ed
+
+
+def criterios_do_tqs(ed: EdificioPasta, edificio, data: str = "") -> list:
+    """C3 (D-1660): as sobrescritas de escopo «edifício» com os critérios do modelo lidos da pasta do TQS
+    (`ler_criterios_modelo`), para a obra importada calcular com a mesma ligação viga–pilar que o TQS usou. Quem cria o
+    projeto as põe em `projeto.criterios` antes de `adicionar_edificio` (que só copia do escritório o que o edifício
+    ainda não tem)."""
+    from estructo.modelo import Criterio
+    lidos = ed.criterios_modelo or CriteriosModeloPasta()
+    saida = [Criterio(chave, valor, "edifício", edificio.id, f"TQS: {arquivo}", data)
+             for chave, (valor, arquivo) in lidos.valores.items()]
+    # VI.11c (D-2235): ψ da acidental e γg favorável do CARRPOR.DAT (combinações do pórtico do TQS)
+    from estructo.tqs.carrpor import criterios_do_carrpor
+    ja = {c.chave for c in saida}
+    saida += [Criterio(k, v, "edifício", edificio.id, "TQS: ESPACIAL/CARRPOR.DAT", data)
+              for k, v in criterios_do_carrpor(ed.pasta).items() if k not in ja]
+    return saida
 
 
 def _fck_das_plantas(ed: EdificioPasta, edificio, aplicar: bool) -> list[str]:
@@ -349,6 +452,8 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     if tipos_invalidos:
         raise ValueError(f"tipo de pavimento inválido em: {', '.join(tipos_invalidos)}")
     tabcar, avisos_tabela = ler_tabela_cargas(ed.pasta)
+    pisos_aux, avisos_pax = pisos_auxiliares_da_pasta(ed.pasta)
+    avisos_tabela += avisos_pax
     plantas = []
     for p in ed.plantas:
         # D-521: a tabela da listagem da planta (texto) vale; o TABCAR.DAT (binário) completa e é conferido contra ela
@@ -362,6 +467,9 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
         plantas.append(PlantaTQS(p.nome, p.tipo, float(p.cota), float(p.altura),
                                  ler_ldf(p.ldf.read_bytes(), fator, tabela or None, tolerante=True),
                                  int(p.repeticoes)))
+        # D-2017: desnível dos PAX desta planta lido do MODELPAVX.DAT (a dedução da D-112 só sem ele)
+        if lista := pisos_aux.get(p.nome.upper()):
+            plantas[-1].niveis_auxiliares = {k: v for k, v in enumerate(lista) if k > 0}
     edificio, avisos = edificio_de_ldf(nome or ed.nome, plantas, fck)
     # T.10o: pilares e fundações com o fck que a pasta do TQS traz em texto (vigas e lajes: o `fck` da chamada, que a
     # janela preenche com o lido da raiz); a API (volta.json), quando houver, vale por cima
@@ -376,6 +484,9 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     avisos += _fck_das_plantas(ed, edificio, fck_vigas_por_planta)
     fck_dos_protendidos_do_tqs(edificio, avisos)
     avisos += cobrimentos_das_vigas(ed, edificio, plantas)
+    avisos += modelo_do_porfor(ed.pasta, edificio)              # VI.2b (ADR-0016)
+    from estructo.tqs.carrpor import vento_do_carrpor
+    avisos += vento_do_carrpor(ed.pasta, edificio)              # D-1710: o vento do TQS sem a API (a API substitui)
     # T.10f (OBRA-1): o número da fundação no TQS («P8020» → 20), para achar o bloco na FUNDAC quando o título do LDF
     # é outro («0003» × «B20/B21/B25/B26» no NOMBLOF.DAT)
     numeros = {}
@@ -411,6 +522,12 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     pastas = {pav.id: p.ldf.parent for p in ed.plantas if p.ldf is not None
               for pav in edificio.pavimentos if pav.nome == p.nome}
     avisos += importar_cotas(edificio, pastas)
+    # D-1499 (10/12/2026): painel sem laje sem X na fôrma editada do escritório = piso sobre o solo (sem X)
+    from estructo.tqs.pisos_solo import importar_pisos_sobre_solo
+    avisos += importar_pisos_sobre_solo(edificio, pastas)
+    # D-1602 (10/12/2026): a sigla do pavimento pela prancha de fôrmas da entrega na pasta da planta
+    from estructo.tqs.siglas_pavimentos import importar_siglas
+    avisos += importar_siglas(edificio, pastas)
     # EO.2 (07/12/2026): os cortes do edifício marcados nas pranchas de fôrmas do TQS (posições da entrega)
     from estructo.tqs.cortes_dxf import importar_cortes
     avisos += importar_cortes(edificio, pastas)
@@ -423,10 +540,41 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     # OBRA-3 R02 (09/12/2026): os cabos e a tabela de protensão das vigas protendidas (PRO####E/T.DXF da planta)
     from estructo.tqs.cabos_vigas import importar_cabos_das_vigas
     avisos += importar_cabos_das_vigas(edificio, pastas)
+    # D-2079 (13/12/2026, OBRA-7): o redutor de sobrecarga de cada piso (caso ACID_R dos pilares e fundações)
+    from estructo.tqs.redutores_sobrecarga import importar as importar_redutores
+    avisos += importar_redutores(edificio, ed.pasta)
     # EO.1 folha 002 (08/12/2026, OBRA-3): o tipo de fundação dos Dados do edifício pelo que veio do TQS, para o
     # corte esquemático desenhar as sapatas (ou os blocos) e o solo como a entrega
     edificio.fundacao = tipo_de_fundacao(edificio)
     return edificio, [*ed.avisos, *avisos_tabela, *avisos]
+
+
+def ler_modelo_porfor(conteudo: bytes | str) -> str | None:
+    """VI.2b (ADR-0016): o modelo estrutural da listagem do pórtico do TQS (ESPACIAL/PORFOR.LST), bloco «Modelo das
+    lajes»: «vigas, pilares e lajes discretizados» = Modelo VI (laje no pórtico); outro texto do bloco = Modelo IV.
+    None se o bloco não está na listagem."""
+    texto = conteudo.decode("latin-1") if isinstance(conteudo, bytes) else conteudo
+    linhas = [_normal(x) for x in texto.splitlines()]
+    for i, linha in enumerate(linhas):
+        if linha.strip().startswith("modelo das lajes"):
+            for seguinte in linhas[i + 1:i + 5]:
+                t = seguinte.strip(" =\t")
+                if not t:
+                    continue
+                return "VI" if "lajes discretizados" in t else "IV"
+    return None
+
+
+def modelo_do_porfor(pasta, edificio) -> list[str]:
+    """Aplica `ler_modelo_porfor` ao edifício (a API do TQS, `volta`, ainda pode trocar depois)."""
+    arq = Path(pasta) / "ESPACIAL" / "PORFOR.LST"
+    if not arq.is_file():
+        return []
+    modelo = ler_modelo_porfor(arq.read_bytes())
+    if modelo is None or modelo == edificio.modelo_estrutural:
+        return []
+    edificio.modelo_estrutural = modelo
+    return [f"modelo estrutural {modelo} lido do ESPACIAL/PORFOR.LST do TQS (Modelo das lajes)"]
 
 
 def tipo_de_fundacao(edificio) -> str:
@@ -442,7 +590,8 @@ def tipo_de_fundacao(edificio) -> str:
 def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
     """T.5N2: grava em cada viga importada a armadura do desenho DWG do TQS (`<planta>\\VIGAS`, pelo NOMVIG.DAT).
     Só lê os desenhos. Devolve os avisos (um resumo por planta e os desenhos que não puderam ser lidos)."""
-    from estructo.tqs.armadura_vigas import bitolas_fora_da_norma, criar_furos, ler_viga, mapa_de_vigas
+    from estructo.tqs.armadura_vigas import (bitolas_fora_da_norma, criar_furos, desenho_pelo_numero, ler_viga,
+                                             mapa_de_vigas)
     from estructo.tqs.dwg_ferros import ErroDWGTQS
     avisos: list[str] = []
     for p in ed.plantas:
@@ -453,6 +602,9 @@ def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
         pav = next((x for x in edificio.pavimentos if x.nome == p.nome), None)
         if pav is None or not mapa:
             continue
+        for v in pav.vigas:                     # D-1692: a viga fora do NOMVIG.DAT pelo número do desenho
+            if v.nome not in mapa and (arq := desenho_pelo_numero(pasta, mapa, v.nome)) is not None:
+                mapa[v.nome] = arq
         lidas = 0
         for v in pav.vigas:
             arq = mapa.get(v.nome)
@@ -550,7 +702,7 @@ def armaduras_das_sapatas(ed: EdificioPasta, edificio) -> list[str]:
 def tabelas_de_ferros(ed: EdificioPasta, edificio) -> list[str]:
     """T.6: junta à armadura importada de cada elemento a linha da tabela de ferros do TQS (`<prancha>_TB.LST`), em
     `armadura_tqs["tabela"]` ([aço, pos, ø, quantidade, C unitário, C total]); as lajes pelo título «<planta> -
-    ARMADURA POSITIVA/NEGATIVA». A conferência com o detalhe é a do «Conferir com o Estructo»
+    ARMADURA POSITIVA/NEGATIVA». A conferência com o detalhe é a do «Conferir aço»
     (`tqs.conferencia`)."""
     from estructo.tqs.tabela_ferros import resumos_da_pasta, tabelas_da_pasta
     tabelas = tabelas_da_pasta(ed.pasta)
@@ -587,6 +739,26 @@ def tabelas_de_ferros(ed: EdificioPasta, edificio) -> list[str]:
             + (f"; sem tabela: {', '.join(sem)}" if sem else "")]
 
 
+def _tirar_bitolas_sem_solucao(planta: str, dados: dict) -> list[str]:
+    """D-1690 (OBRA-9 Superior, 10/12/2026): o TQS desenha ø50 nas posições de laje sem solução, como nas vigas
+    (`armadura_vigas.bitolas_fora_da_norma`). A posição sai da armação importada, com aviso; o resto da planta fica.
+    Antes, a barra ø50 derrubava as plantas de lajes do pavimento inteiro («ø 50.0 não é bitola nominal»)."""
+    from estructo.desenho import ferros as fe
+    nominais = {b for bs in fe.BITOLAS.values() for b in bs}
+    avisos = []
+    for d in dados.values():
+        fora = [f for f in d.get("ferros", ()) if float(f["phi"]) not in nominais]
+        if not fora:
+            continue
+        d["ferros"] = [f for f in d["ferros"] if f not in fora]
+        texto = ", ".join(f"N{f.get('n_tqs', f['n'])} ø{float(f['phi']):g}" for f in fora)
+        aviso = (f"{planta}: {texto} de {', '.join(d.get('arquivos', ()))} fora da armação importada: não é bitola "
+                 "nominal (NBR 7480); o TQS desenha ø50 onde não achou solução")
+        d.setdefault("avisos", []).append(aviso)
+        avisos.append(aviso)
+    return avisos
+
+
 def armaduras_das_lajes(ed: EdificioPasta, edificio) -> list[str]:
     """T.5N3c: grava em cada planta importada a armação das lajes dos desenhos ARP/ARN do TQS da pasta da planta. Só
     lê os desenhos. Devolve os avisos (um resumo por planta e os desenhos que não puderam ser lidos)."""
@@ -602,6 +774,15 @@ def armaduras_das_lajes(ed: EdificioPasta, edificio) -> list[str]:
         except (OSError, ErroDWGTQS) as erro:
             avisos.append(f"{p.nome}: armação das lajes não lida ({erro})")
             continue
+        # D-1743: a parte da planta que o desenhista moveu no desenho do TQS volta às lajes do modelo
+        from estructo.tqs.armadura_lajes import ajustar_partes_movidas
+        avisos += [f"{p.nome}: {a}" for a in ajustar_partes_movidas(
+            dados, [(lj.nome, list(lj.contorno)) for lj in getattr(pav, "lajes", [])],
+            sorted({round(float(v.b) * 50.0, 1) for v in getattr(pav, "vigas", []) if getattr(v, "b", None)}))]
+        for d in dados.values():
+            d.pop("titulos", None)
+            d.pop("vertices", None)
+        avisos += _tirar_bitolas_sem_solucao(p.nome, dados)
         if dados:
             # OBRA-3 R02, folhas 019/020 (09/12/2026): as vigotas e os blocos que o TQS detalhou (TRETAB, TABENC)
             # vão com a positiva, para a folha das treliçadas sair com o detalhamento dele
@@ -660,3 +841,39 @@ def ler_tabela_cargas(pasta: str | Path) -> tuple[dict[str, tuple[float, float]]
     except ValueError as erro:
         return None, [f"TABCAR.DAT não lida ({erro}): cargas dadas por nome da tabela ficam fora"]
     return tabela_para_ldf(cargas), avisos
+
+
+def ler_pisos_auxiliares(conteudo: bytes | str) -> dict[str, list[float]]:
+    """D-2017 (VI.10d8k, OBRA-4 02-01_PAV-LAZER): desnível (m, positivo para baixo) de cada piso auxiliar por planta, do
+    `MODELPAVX.DAT` da raiz (XML do modelador: `CModelPavDad` com `m_nompav` e a lista `m_edifpaxlis/m_dfspiso` de
+    `CEdifPax`). O item 0 é o próprio piso (0,0); o item k é o PAX k. Conferido na OBRA-4 com o .POR do TQS (PAX 1 do
+    lazer 0,45 m: nós das vigas V109/V111/V138/V916 a 2,56 m = 3,01 − 0,45) e com o ESCADAS.DAT (PAX 2 1,555 m). Chave:
+    nome da planta em maiúsculas; sem PAX (só o item 0), a planta fica de fora. Só leitura."""
+    texto = conteudo if isinstance(conteudo, str) else texto_de_bytes(conteudo)
+    saida: dict[str, list[float]] = {}
+    for bloco in re.findall(r"<CModelPavDad>(.*?)</CModelPavDad>", texto, re.S):
+        nome = re.search(r"<m_nompav>(.*?)</m_nompav>", bloco, re.S)
+        lista = re.search(r"<m_edifpaxlis>(.*?)</m_edifpaxlis>", bloco, re.S)
+        if nome is None or lista is None:
+            continue
+        valores = []
+        for pax in re.findall(r"<CEdifPax>(.*?)</CEdifPax>", lista.group(1), re.S):
+            v = re.search(r"<m_dfspiso>\s*([-+0-9.eE]+)\s*</m_dfspiso>", pax)
+            if v is None:
+                break
+            valores.append(float(v.group(1)))
+        if len(valores) > 1:
+            saida[nome.group(1).strip().upper()] = valores
+    return saida
+
+
+def pisos_auxiliares_da_pasta(pasta: str | Path) -> tuple[dict[str, list[float]], list[str]]:
+    """`ler_pisos_auxiliares` do MODELPAVX.DAT da raiz; sem ele ou ilegível, nada (fica a dedução da D-112)."""
+    arq = _arquivo(Path(pasta), "MODELPAVX", "dat")
+    if arq is None:
+        return {}, []
+    try:
+        return ler_pisos_auxiliares(arq.read_bytes()), []
+    except (ValueError, UnicodeDecodeError) as erro:
+        return {}, [f"MODELPAVX.DAT não lido ({erro}): desnível dos pisos auxiliares deduzido (D-112)"]
+

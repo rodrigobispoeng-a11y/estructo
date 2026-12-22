@@ -21,7 +21,7 @@ from estructo.geometria.poligonos import ponto_no_poligono as pg_ponto_no_poligo
 from estructo.geometria.solidos import retangulo_pilar
 from estructo_ui.comandos_modelador import COMANDOS_POLIGONO_MODELADOR
 from estructo_ui.tema import CORES
-from estructo_ui.planta.comum import (COMANDOS_ANOTACAO, COMANDOS_COTA, COMANDOS_VOLUMETRIA, el_escada_largura)
+from estructo_ui.planta.comum import (COMANDOS_ANOTACAO, COMANDOS_CHAMADA, COMANDOS_COTA, COMANDOS_VOLUMETRIA, el_escada_largura)
 
 
 class EnchimentosMixin:
@@ -459,9 +459,11 @@ class EnchimentosMixin:
                         caminho.lineTo(*q)
         elif self.comando in ("mover", "colar") and self.base_moveis is not None and self.ponto_cursor is not None:
             dx, dy = self.ponto_cursor[0] - self.base_moveis[0], self.ponto_cursor[1] - self.base_moveis[1]
-            for c in self.moveis:
-                caminho.addPolygon(QPolygonF([QPointF(x + dx, y + dy) for x, y in c]))
-                caminho.closeSubpath()
+            # IU.F87 (como o TQS): no Mover, a cópia idêntica dos itens segue o cursor no lugar dos contornos
+            if not (self.comando == "mover" and self._posicionar_copia_mover(dx, dy)):
+                for c in self.moveis:
+                    caminho.addPolygon(QPolygonF([QPointF(x + dx, y + dy) for x, y in c]))
+                    caminho.closeSubpath()
         elif self.comando == "estender" and self.base_moveis is not None and self.ponto_cursor is not None:
             dx, dy = self.ponto_cursor[0] - self.base_moveis[0], self.ponto_cursor[1] - self.base_moveis[1]
             x0, y0, x1, y1 = self.caixa_cruzamento
@@ -471,19 +473,20 @@ class EnchimentosMixin:
                                               else QPointF(x, y) for x, y in c]))
                 caminho.closeSubpath()
         self.previa.setPath(caminho)
+        self._desenhar_previa_chamada()
         self._avisar_previa()
         texto_laje = self.comando == "laje" and self.fase_laje == "titulo" and self.ponto_cursor is not None
         if texto_laje:
             h = op.get("h")
             self.previa_texto.setText(f"h={h * 100:.4g}" if h else "h=?")
             sobre_vazio = self.titulo_sobre_vazio(self.ponto_cursor)     # J.15p: ali a laje não fecha (vermelho)
-            self.previa_texto.setBrush(QColor(CORES.vermelho if sobre_vazio else self.cores["marcador"]))
+            self.previa_texto.setBrush(QColor(CORES.vermelho if sobre_vazio else self.cor_do_marcador()))
             self.previa_texto.setPos(*self.ponto_cursor)
         self.previa_texto.setVisible(texto_laje)
-        caneta = QPen(QColor(self.cores["marcador"]), 1.4, Qt.PenStyle.DashLine)
+        caneta = QPen(QColor(self.cor_do_marcador()), 1.4, Qt.PenStyle.DashLine)
         caneta.setCosmetic(True)
         self.previa.setPen(caneta)
-        cor = QColor(self.cores["marcador"])
+        cor = QColor(self.cor_do_marcador())
         cor.setAlpha(60)
         self.previa.setBrush(QBrush(cor) if self.comando in ("pilar", "pilar_inclinado") else Qt.BrushStyle.NoBrush)
         self.previa.setVisible(not caminho.isEmpty())
@@ -495,11 +498,111 @@ class EnchimentosMixin:
             faixa.addPolygon(QPolygonF([QPointF(*c) for c in f]))
             faixa.closeSubpath()
         self.previa_faixa.setPath(faixa)
-        caneta = QPen(QColor(self.cores["marcador"]), 1.0)
+        caneta = QPen(QColor(self.cor_do_marcador()), 1.0)
         caneta.setCosmetic(True)
         self.previa_faixa.setPen(caneta)
         self.previa_faixa.setBrush(QBrush(cor))
         self.previa_faixa.setVisible(not faixa.isEmpty())
+
+    campos_chamada: dict | None = None
+    _tag_reconhecida = None
+    cota_mae = ""
+
+    def continuar_cota(self, preferida: str = "") -> bool:
+        """13/12/2026 (Eng. Rodrigo): a cota contínua segue a última cota linear feita (a `preferida`, a última desta
+        sessão, ou a mais nova do pavimento): o próximo clique já é o ponto do próximo elo, na mesma linha e na mesma
+        cadeia. Sem cota para seguir, começa do zero (três cliques)."""
+        from estructo.desenho import cotas as ct
+        d = ct.ultima_cota_continuavel(self._desenhos_do_pavimento(), preferida)
+        if d is None:
+            return False
+        anterior, posicao, orientacao = ct.sequencia_da_cota(d)
+        self.cadeia_cota = (anterior, posicao, orientacao)
+        self.base = anterior
+        if d.cadeia:
+            self.cadeia_cota_id, self.cota_mae = d.cadeia, ""
+        else:
+            import uuid
+            self.cadeia_cota_id, self.cota_mae = uuid.uuid4().hex, d.id
+        self._atualizar_marcador()
+        self.cursorMudou.emit(f"Cota contínua: seguindo {d.nome}; clique o próximo ponto (Enter conclui)")
+        return True
+
+    def desenho_da_chamada(self):
+        """O texto com chamada (ou a tag) que o próximo clique grava, com a ponta já clicada e o cursor no lugar do
+        texto; None fora disso. A tag inteligente reconhece o elemento da ponta uma vez (CD.2)."""
+        if (self.comando not in COMANDOS_CHAMADA or len(self.cliques_forma) != 1 or self.ponto_cursor is None
+                or self.edificio is None):
+            return None
+        from estructo.modelo import DesenhoPlanta
+        ponta, cursor = tuple(self.cliques_forma[0]), tuple(self.ponto_cursor)
+        campos = dict(self.campos_chamada or {})
+        tipo = "Tag" if self.comando in ("tag", "chamada_detalhe") else "Chamada"
+        if self.comando == "chamada_detalhe":           # 20/12/2026: a tag circular «DET. n» que o clique grava
+            from estructo_ui.comandos_modelador import campos_chamada_detalhe
+            campos = campos_chamada_detalhe(self._desenhos_do_pavimento())
+        if self.comando == "tag_inteligente":
+            if self._tag_reconhecida is None or self._tag_reconhecida[0] != ponta:
+                from estructo.desenho import tag_inteligente as ti
+                try:
+                    r = ti.elemento_na_planta(self.edificio, self.pavimento_ativo, ponta)
+                except Exception:                       # noqa: BLE001 - só a prévia: sem elemento, a caixa vazia
+                    r = None
+                self._tag_reconhecida = (ponta, r)
+            r = self._tag_reconhecida[1]
+            if r is not None:
+                ponta, campos["texto"] = tuple(r.ponta), r.texto
+        if not str(campos.get("texto", "")).strip():
+            campos["texto"] = ""
+        validos = {k: v for k, v in campos.items() if k in DesenhoPlanta.__dataclass_fields__ and k not in (
+            "tipo", "nome", "pontos")}
+        try:
+            return DesenhoPlanta(tipo, "previa", pontos=[ponta, cursor], **validos)
+        except TypeError:
+            return DesenhoPlanta(tipo, "previa", pontos=[ponta, cursor], texto=campos["texto"])
+
+    def _desenhar_previa_chamada(self) -> None:
+        """13/12/2026 (Eng. Rodrigo): depois do 1º clique da chamada, a linha elástica até o cursor e a prévia da caixa
+        de texto onde o texto vai ficar; nas cotas, com os pontos medidos, a linha da cota já vem com o número."""
+        from estructo_ui.desenho2d import previa_chamada as pcq
+        mm = pl.altura_no_modelo(1.0, self.escala_vista)
+        solido = caixa = cheio = None
+        d = self.desenho_da_chamada()
+        if d is not None:
+            previa = pcq.previa_do_desenho(d, d.pontos[1], mm)
+            (solido, caixa), cheio = pcq.caminhos(previa), pcq.cheios(previa)
+        elif self.comando == "nuvem" and len(self.cliques_forma) == 1 and self.ponto_cursor is not None:
+            cheio = pcq.nuvem(self.cliques_forma[0], self.ponto_cursor, mm)    # 20/12/2026: os arcos até o cursor
+        elif self.comando in COMANDOS_COTA and self.ponto_cursor is not None:
+            g = self._geometria_da_previa_cota()
+            if g is not None:
+                solido = pcq.texto_da_cota(g, self.estilo_projeto.cota_texto_mm, mm)
+        for item, caminho in ((self.previa_chamada, solido), (self.previa_caixa, caixa)):
+            vazio = caminho is None or caminho.isEmpty()
+            if not vazio:
+                item.setPath(caminho)
+                caneta = QPen(QColor(self.cor_do_marcador()), 1.0,
+                              Qt.PenStyle.DashLine if item is self.previa_caixa else Qt.PenStyle.SolidLine)
+                caneta.setCosmetic(True)
+                item.setPen(caneta)
+            if item.isVisible() == vazio:
+                item.setVisible(not vazio)
+        vazio = cheio is None or cheio.isEmpty()
+        if not vazio:
+            self.previa_cheia.setPath(cheio)
+            self.previa_cheia.setBrush(QColor(self.cor_do_marcador()))
+        if self.previa_cheia.isVisible() == vazio:
+            self.previa_cheia.setVisible(not vazio)
+
+    def _geometria_da_previa_cota(self):
+        tipo, _e, cliques = COMANDOS_ANOTACAO[self.comando]
+        cursor = tuple(self.ponto_cursor)
+        if self.comando == "cota_continua" and self.cadeia_cota is not None:
+            anterior, posicao, orientacao = self.cadeia_cota
+            pontos = [anterior, cursor, posicao]
+        else:
+            pontos, orientacao = list(self.cliques_forma) + [cursor], ""
+        return self.geometria_da_cota(tipo, pontos, orientacao) if len(pontos) == cliques else None
 
     def faixas_da_previa_viga(self) -> tuple:
         """Faixas (largura b) da viga em lançamento, dos vértices clicados até o cursor, na posição que a referência

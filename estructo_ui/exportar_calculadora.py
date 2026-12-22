@@ -315,18 +315,22 @@ class Exportador:
 
     `em_dia()`: há resultado do último Calcular com as entradas atuais. `documentos()`: os `DocumentoDesenho` do
     detalhe (None = a calculadora ainda não tem detalhe: o botão fica cinza, «em construção», como no ribbon).
-    `memorial()`: (entrada, resultados) — os widgets da tela que o memorial percorre."""
+    `memorial()`: (entrada, resultados) — os widgets da tela que o memorial percorre. `antes_do_memorial()`: chamado
+    antes de o memorial ler a tela (a laje troca as plantas rápidas pelas otimizadas)."""
 
     def __init__(self, janela: QWidget, titulo: str, *, em_dia: Callable[[], bool] | None = None,
                  memorial: Callable[[], tuple[QWidget | None, QWidget | None]] | None = None,
                  documentos: Callable[[], list] | None = None, nome: Callable[[], str] = lambda: "",
-                 situacao: Callable[[], str] | None = None) -> None:
+                 situacao: Callable[[], str] | None = None,
+                 antes_do_memorial: Callable[[], object] | None = None) -> None:
         self.janela, self.titulo = janela, titulo
         self.em_dia = em_dia or (lambda: _faixa(janela) is not None and _faixa(janela).estado == _atualizado())
         self._memorial = memorial or (lambda: lados_da_janela(janela))
         self._documentos = documentos
         self.nome = nome
         self.situacao = situacao or (lambda: _texto_da_faixa(janela))
+        # item 11 (13/12/2026): o que a calculadora acaba antes de o memorial ler a tela (a laje otimiza os textos)
+        self.antes_do_memorial = antes_do_memorial
         self.botao_dxf = QPushButton("Detalhe DXF")
         self.botao_dxf.setObjectName("botaoDetalheDxf")
         self.botao_dxf.setIcon(icone_claro("exportar_dxf"))
@@ -385,6 +389,8 @@ class Exportador:
             caminho = caminho or self._caminho("pdf", "PDF (*.pdf)")
             if caminho is None:
                 return None
+            if self.antes_do_memorial is not None:
+                self.antes_do_memorial()
             entrada, resultados = self._memorial()
             pags, imagens = paginas(self.titulo, self.nome(), entrada, resultados, self.situacao())
             return gravar_pdf(pags, imagens, caminho, self.titulo, self.nome())

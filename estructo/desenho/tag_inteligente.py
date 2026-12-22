@@ -209,9 +209,15 @@ class _TagInteligente(Ferramenta):
         self.alvo: Reconhecido | None = None
 
     def previa(self, cursor):
-        if not self.pontos:
+        if not self.pontos or self.alvo is not None:
             return []
         return [Primitiva("Linha", [tuple(self.pontos[0]), (float(cursor[0]), float(cursor[1]))])]
+
+    def desenho_da_previa(self, doc, cursor):
+        """13/12/2026: depois do clique na peça, a descrição como vai ficar, presa ao cursor (`previa_chamada`)."""
+        if len(self.pontos) != 1 or self.alvo is None or doc is None:
+            return None
+        return anotacao_da_tag(doc, self.alvo, (float(cursor[0]), float(cursor[1])))
 
     def desfazer_ponto(self) -> None:
         super().desfazer_ponto()
@@ -413,11 +419,60 @@ def tags_afetadas(edificio, ids) -> tuple[list, list]:
     planta = [(pav, d) for pav in edificio.pavimentos for d in getattr(pav, "desenhos", [])
               if getattr(d, "vinculo", "") and ids_do_vinculo(d.vinculo) & ids]
     docs = []
-    for doc in getattr(edificio, "documentos", []):
+    for doc in _documentos_com_tag_de(getattr(edificio, "documentos", []), ids):
         objs = [k for k, alvo in _tags_do_documento(doc) if alvo & ids]
         if objs:
             docs.append((doc, objs))
     return planta, docs
+
+
+_ALVOS_CRUS: dict = {}      # id do Pendente → (o Pendente, ids de todos os vínculos das anotações do dicionário dele)
+
+
+def _documentos_com_tag_de(documentos, ids: set):
+    """Os documentos, na ordem, menos os ainda não montados (M10) sem nenhuma tag para os `ids`: esses ficam sem montar
+    (item 7 do 3º ranking de desempenho, 13/12/2026: todo comando do modelador montava os 509 documentos do OBRA-7).
+    O vínculo da anotação é lido do dicionário guardado, o mesmo que a montagem copia para a anotação."""
+    from estructo.modelo.documentos_sob_demanda import ListaDocumentos, Pendente
+    if not isinstance(documentos, ListaDocumentos):
+        yield from documentos
+        return
+    for k, item in enumerate(list.copy(documentos)):
+        if type(item) is Pendente:
+            guardado = _ALVOS_CRUS.get(id(item))
+            if guardado is None or guardado[0] is not item:
+                if len(_ALVOS_CRUS) > 5000:
+                    _ALVOS_CRUS.clear()
+                guardado = _ALVOS_CRUS[id(item)] = (item, _alvos_do_dicionario(item.dados))
+            if guardado[1] is not None and not (guardado[1] & ids):
+                continue
+            item = documentos[k]
+        yield item
+
+
+def _alvos_do_dicionario(dados) -> set | None:
+    """Os ids de todos os vínculos das anotações do documento guardado; None quando o dicionário foge da forma esperada
+    (aí o documento é montado, como antes)."""
+    if not isinstance(dados, dict):
+        return None
+    objetos = dados.get("objetos") or []
+    if not isinstance(objetos, list):
+        return None
+    alvos: set = set()
+    for o in objetos:
+        if not isinstance(o, dict):
+            return None
+        a = o.get("anotacao")
+        if a is None:
+            continue
+        if not isinstance(a, dict):
+            return None
+        vinculo = a.get("vinculo", "")
+        if vinculo:
+            if not isinstance(vinculo, str):
+                return None
+            alvos |= ids_do_vinculo(vinculo)
+    return alvos
 
 
 def atualizar_tags_vivas(edificio, dif):

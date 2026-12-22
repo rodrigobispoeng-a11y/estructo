@@ -90,7 +90,8 @@ def montar_blocos(projeto):
     from estructo.desenho.tarja_igualado import tem_tarja
     docs = [d for d in docs if not tem_tarja(d)]
     # Q.9g2 (D-254): o detalhe das estacas, exatamente o do FundaCalc, na prancha dos blocos
-    de, ae = em.documentos(e, pav, projeto.criterios)
+    # (a prancha da 005 leva o detalhe em 1:50; na emissão ele vai em 1:25 na locação das estacas, 10/12/2026)
+    de, ae = em.documentos(e, pav, projeto.criterios, escala=50)
     docs, avisos = docs + de, avisos + ae
     # o assunto da 005: «Det. armadura dos blocos»
     folhas = _puxar_em_folhas(e, pav, docs, "Det. armadura dos blocos", avisos, numerar_primeira=False) if docs else []

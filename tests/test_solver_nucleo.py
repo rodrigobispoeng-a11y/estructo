@@ -84,6 +84,17 @@ def test_liberacao_engastada_e_apoiada():
     assert abs(r.deslocamentos_locais[0][10]) == pytest.approx(10 * L ** 3 / (48 * E * IY), rel=1e-12)
 
 
+def test_liberacao_resolvida_de_novo_com_os_mesmos_dados():
+    """RR.30: os mesmos `_Dados` resolvidos duas vezes (como na grelha não linear das flechas) dão o mesmo resultado,
+    bit a bit, e o da primeira vez é o do oráculo da engastada-apoiada acima (θ = qL³/48EIy na ponta liberada)."""
+    p = nu.Problema([(0, 0, 0), (L, 0, 0)], [_el(0, 1, q=(0, 0, -10.0), lib_j=(False, False, False, False, True, False))],
+                    restricoes={0: PRESO, 1: PRESO})
+    dados = nu.dados_dos_elementos(p)
+    r1, r2 = nu.resolver(p, dados=dados), nu.resolver(p, dados=dados)
+    assert r1.deslocamentos_locais == r2.deslocamentos_locais and r1.esforcos == r2.esforcos
+    assert r1.deslocamentos_locais == nu.resolver(p).deslocamentos_locais
+    assert abs(r1.deslocamentos_locais[0][10]) == pytest.approx(10 * L ** 3 / (48 * E * IY), rel=1e-12)
+
 def test_offset_rigido_na_ponta_livre():
     """Nó j em x = 4,5 com offset (−0,5; 0; 0): trecho deformável de 0 a 4. P = 10 em Z no nó j. Na ponta deformável:
     força P e momento M = P·0,5. δ_ponta = PL³/3EIy + ML²/2EIy; θ_ponta = PL²/2EIy + ML/EIy (em módulo); no nó:

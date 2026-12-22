@@ -206,7 +206,11 @@ def test_brilho_de_preselecao(qtbot):
     assert planta.brilho.isVisible() and planta.brilho_id == pilar.elemento_id
     # retângulo menor no centro: a área é FATOR² da do pilar (oráculo: homotetia de razão k multiplica a área por k²)
     caixa_b, caixa_p = planta.brilho.path().boundingRect(), planta.itens[pilar.elemento_id][0].path().boundingRect()
-    assert caixa_b.width() == pytest.approx(caixa_p.width() * FATOR_BRILHO_PILAR, rel=1e-6)
+    # IU.F88 (14/12/2026): com o pilar de poucos pixels, o quadrado tem ao menos LADO_MIN_BRILHO_PILAR_PX (até o pilar)
+    from estructo_ui.planta.comum import LADO_MIN_BRILHO_PILAR_PX
+    lado_px = min(caixa_p.width(), caixa_p.height()) * planta.escala()
+    fator = min(1.0, max(FATOR_BRILHO_PILAR, LADO_MIN_BRILHO_PILAR_PX / lado_px))
+    assert caixa_b.width() == pytest.approx(caixa_p.width() * fator, rel=1e-6)
     assert caixa_b.center().x() == pytest.approx(cx) and caixa_b.center().y() == pytest.approx(cy)
     # no meio da viga, a viga brilha inteira
     viga = next(f for f in figs if f.tipo == "Viga" and len(f.eixo) == 2)
@@ -490,16 +494,21 @@ def test_cadeado_da_cota_continua_troca_a_cadeia(qtbot):
     from tests.test_cortes_edicao import _janela
     janela, planta, ed, tipo = _janela(qtbot)
     janela.alternar_cota_parametrica(True)
+    n = len(tipo.desenhos)
+    # 13/12/2026 (Eng. Rodrigo): a cota contínua segue a última cota feita; o 1º elo é a cota linear, e a contínua
+    # pede só os próximos pontos (antes ela pedia os três do 1º elo)
+    janela.registro.executar("desenho.cota_linear")
+    for q in ((-0.1, -0.2), (0.1, -0.2), (0.0, -0.8)):
+        planta.ponto_escolhido(q)
+    janela.registro.executar("desenho.cota_continua")
+    for q in ((2.0, -0.2), (3.0, -0.2)):
+        planta.ponto_escolhido(q)
+    elos = tipo.desenhos[n:]
+    planta.cancelar()
     janela.registro.executar("desenho.cota_linear")
     for q in ((-0.1, 0.2), (0.1, 0.2), (0.0, 0.8)):
         planta.ponto_escolhido(q)
     avulsa = tipo.desenhos[-1]
-    n = len(tipo.desenhos)
-    janela.registro.executar("desenho.cota_continua")
-    for q in ((-0.1, -0.2), (0.1, -0.2), (0.0, -0.8), (2.0, -0.2), (3.0, -0.2)):
-        planta.ponto_escolhido(q)
-    elos = tipo.desenhos[n:]
-    planta.cancelar()
     assert len(elos) == 3 and elos[0].cadeia and len({d.cadeia for d in elos}) == 1 and not avulsa.cadeia
     assert [bool(any(d.ancoras)) for d in elos] == [True, True, False]
     assert janela.alternar_cadeado_da_cota(elos[1].id)

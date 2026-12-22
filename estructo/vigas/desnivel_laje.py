@@ -43,6 +43,17 @@ def _projecao(eixo: Sequence[tuple[float, float]], p) -> tuple[float, float, flo
     return resp
 
 
+def _alem_das_pontas(eixo: Sequence[tuple[float, float]], p, tol: float = 1e-3) -> bool:
+    """True se o ponto p fica além de uma ponta do eixo (antes do primeiro ponto ou depois do último, ao longo do
+    trecho da ponta). `_projecao` prende a projeção na ponta, e uma laje que continua depois do fim da viga (a laje do
+    vão vizinho, na mesma linha) parecia junto dela, dos dois lados, só em s = 0 ou s = comprimento (CAL.1, D-1734)."""
+    (ax, ay), (bx, by) = eixo[0], eixo[1]
+    if (p[0] - ax) * (bx - ax) + (p[1] - ay) * (by - ay) < -tol * math.hypot(bx - ax, by - ay):
+        return True
+    (ax, ay), (bx, by) = eixo[-2], eixo[-1]
+    return (p[0] - bx) * (bx - ax) + (p[1] - by) * (by - ay) > tol * math.hypot(bx - ax, by - ay)
+
+
 def momentos_no_desnivel(proc, eixo: Sequence[tuple[float, float]], b: float, topos: dict[str, float],
                          minimo: float, malha: float) -> tuple[tuple[float, float], ...]:
     """((s, m_d), ...) em m e kN·m/m, ao longo do eixo (em planta) da viga de largura `b`: as estações das barras de
@@ -83,8 +94,8 @@ def momentos_no_desnivel(proc, eixo: Sequence[tuple[float, float]], b: float, to
         for k, e in enumerate(ests):
             p = cm.ponto_da_estacao(snap, e)
             s, dist, _a = _projecao(eixo, p)
-            if abs(dist) > alcance or s < -1e-6 or s > comp + 1e-6:
-                continue
+            if abs(dist) > alcance or s < -1e-6 or s > comp + 1e-6 or _alem_das_pontas(eixo, p):
+                continue                   # D-1734: a estação além da ponta da viga não está junto dela
             my = {caso: float(por_caso[caso][k][4]) for caso in casos}
             # m > 0 traciona embaixo (M = −My, `lajes.esforcos`): o negativo é −m = Σ f·My / b
             md = max(sum(f * my[caso] for caso, f in c.parcelas) / largura for c in elu)

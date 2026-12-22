@@ -47,11 +47,21 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Serviço", 0.0, 0.0, 69.0, "adimensional", "17.3.2.1.2, tabela 17.1; D-822", _TODOS,
                       ("verificação de flechas",)),
     # L.6h (D-824): método da flecha diferida e umidade do ambiente para φ (Tabela 8.2)
+    # AT.2 (D-2241, regra da D-2240): padrão = o do TQS (GRELHANL ILENTA = 1, «majoração pelos coeficientes α»): a
+    # flecha imediata de cada parcela, na ordem peso próprio → demais permanentes → variáveis, vezes (1 + α) da parcela
     DefinicaoCriterio("flecha_diferida_metodo", "Flecha diferida: método", "Serviço",
-                      "αf (17.3.2.1.2)", 0.0, 0.0, "adimensional",
-                      "17.3.2.1.2 (αf); fluência na grelha pelo módulo efetivo, φ da Tabela 8.2 (D-823, D-824)", _TODOS,
+                      "αf por parcela de carga (como o TQS)", 0.0, 0.0, "adimensional",
+                      "17.3.2.1.2 (αf); fluência na grelha pelo módulo efetivo, φ da Tabela 8.2 (D-823, D-824); "
+                      "αf por parcela como a grelha não linear do TQS, padrão desde a D-2241", _TODOS,
                       ("verificação de flechas",), tipo="escolha",
-                      opcoes=("αf (17.3.2.1.2)", "Fluência na grelha (módulo efetivo)")),
+                      opcoes=("αf (17.3.2.1.2)", "Fluência na grelha (módulo efetivo)",
+                              "αf por parcela de carga (como o TQS)")),
+    DefinicaoCriterio("flecha_alfa_peso_proprio", "Flecha diferida por parcela: α da permanente imediata (peso próprio)",
+                      "Serviço", 1.5, 0.0, 4.0, "adimensional",
+                      "17.3.2.1.2; TQS GRELHANL ALFAF1 (padrão 1,5); D-2241", _TODOS, ("verificação de flechas",)),
+    DefinicaoCriterio("flecha_alfa_permanentes", "Flecha diferida por parcela: α das demais permanentes",
+                      "Serviço", 1.3, 0.0, 4.0, "adimensional",
+                      "17.3.2.1.2; TQS GRELHANL ALFAF2 (padrão 1,3); D-2241", _TODOS, ("verificação de flechas",)),
     DefinicaoCriterio("fluencia_umidade", "Fluência: umidade relativa do ambiente (%)", "Serviço",
                       70.0, 40.0, 90.0, "adimensional", "8.2.11, Tabela 8.2; D-824 (70 %: abaixo dos 75 % usuais, φ maior)",
                       _TODOS, ("verificação de flechas",)),
@@ -74,6 +84,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                                                    "dimensionamento de sapatas"),
                       tipo="escolha", opcoes=("Entre as faces das vigas e pilares (TQS)",
                                               "Contorno da laje (eixos das vigas)")),
+    # VI.10d9f (D-1676, OBRA-4): o TQS aplica as cargas lançadas do lance de escada (e o peso próprio da laje) na
+    # área inclinada (GREFOR.LST: carga lançada = q × área / cos α, 1,10 a 1,29 vezes a projeção)
+    DefinicaoCriterio("cargas_area_escada", "Cargas lançadas no lance de escada: área em que se aplicam", "Cargas",
+                      "Área inclinada do lance (TQS)", 0.0, 0.0, "adimensional",
+                      "TQS: GREFOR.LST, carga lançada no lance = q × área inclinada (D-1676; a favor da segurança)",
+                      ("escritório", "edifício"), ("análise global (esforços)", "dimensionamento de lajes",
+                                                   "dimensionamento de vigas", "dimensionamento de pilares",
+                                                   "dimensionamento de sapatas"),
+                      tipo="escolha", opcoes=("Área inclinada do lance (TQS)", "Projeção horizontal")),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
@@ -91,6 +110,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "flecha_denominador": ("Vigas", "Lajes"),
     "flecha_idade_t0": ("Vigas", "Lajes"),
     "flecha_diferida_metodo": ("Vigas", "Lajes"),
+    "flecha_alfa_peso_proprio": ("Vigas", "Lajes"),
+    "flecha_alfa_permanentes": ("Vigas", "Lajes"),
     "fluencia_umidade": ("Vigas", "Lajes"),
     "fluencia_escopo": ("Vigas", "Lajes"),
 }

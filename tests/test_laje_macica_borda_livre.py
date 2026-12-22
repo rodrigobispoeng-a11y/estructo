@@ -31,6 +31,9 @@ from estructo.modelo import elementos as el
 from tests.test_fatia_laje_nervurada import _retangulo
 from tests.test_grelha_pavimento import _pilar
 
+# D-2324: os oráculos daqui foram escritos com a carga da laje pela largura tributária (D-59)
+pytestmark = pytest.mark.usefixtures("carga_laje_tributaria_antes_d2324")
+
 
 def tres_lados(lx=4.0, ly=5.0, h=0.12):
     ed = Edificio("M", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),

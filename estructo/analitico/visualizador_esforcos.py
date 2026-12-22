@@ -476,6 +476,21 @@ class _Avaliador(vg._Avaliador):
             f_res = t
         return np.where((c_res != 0.0) & np.isfinite(c_res), f_res + c_res, f_res)
 
+    def adiantar_casos(self, snap, divisoes, tipos, barras, direcoes, k: int) -> None:
+        """VE.27 (22/12/2026): os esforços (`k` ≥ 0) ou deslocamentos (k < 0) de todos os casos nas barras mostradas, na 1ª
+        cena da família; `cena` só faz os das parcelas da combinação dela. Os casos fora das combinações visitadas (os de protensão) ficavam para a
+        troca de combinação, que parava 60 a 70 ms neles (190 a 230 ms no notebook)."""
+        g_nos = self.__dict__.get("_nos_por_id")
+        nos = g_nos[1] if g_nos is not None and g_nos[0] is snap else {n.id: n for n in snap.nos}
+        chave, trechos = self.estrutura(snap, divisoes, tipos, barras, direcoes, nos)
+        if trechos:
+            vetores = self.__dict__.setdefault("_vetores", {})
+            for caso in self.resultados:
+                if k < 0:
+                    self.translacoes(vg.combinacao_do_caso(caso), chave, trechos)
+                else:
+                    self._coluna(vetores, chave, trechos, caso, k)
+
     def _coluna(self, vetores, chave, trechos, caso, k: int):
         """A componente `k` do `caso` em todas as estações dos `trechos` (vetor float64 contíguo), guardada."""
         import numpy as np
@@ -487,8 +502,12 @@ class _Avaliador(vg._Avaliador):
             m = vetores.get((chave, caso, "e"))
             if m is None:
                 try:                       # todas as barras do caso em vetores (`cm.esforcos_em_bloco`)
-                    m = cm.esforcos_em_bloco(self.snap, self.resultados[caso],
-                                             [(b.id, ests) for b, _t, _e, _x, ests, _p in trechos])
+                    # VE.27: o que só depende das barras fica guardado para os outros casos
+                    preparos = self.__dict__.setdefault("_preparos", {})
+                    g_pr = preparos.get(chave)
+                    if g_pr is None or g_pr[0] is not trechos:
+                        g_pr = preparos[chave] = (trechos, [(b.id, ests) for b, _t, _e, _x, ests, _p in trechos], {})
+                    m = cm.esforcos_em_bloco(self.snap, self.resultados[caso], g_pr[1], g_pr[2])
                 except ValueError:         # o caminho de antes, barra a barra (o mesmo erro, se houver)
                     lista = []
                     for b, _t, _e, _x, ests, _p in trechos:

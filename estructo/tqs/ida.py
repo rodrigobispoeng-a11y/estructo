@@ -1137,6 +1137,15 @@ def _trelicada(edificio, pav, laje, avisos: list[str]) -> dict[str, Any] | None:
         m = re.fullmatch(r"\s*H?\s*([\d.]+)\s*/\s*([\d.]+)\s*/\s*([\d.]+)\s*", bloco)
         if m:
             cat = (fab, bloco, float(m.group(1)), float(m.group(2)), float(m.group(3)))
+    if cat is None and f.calha > 0 and n.vazios:
+        # CT.3 (D-2541): bloco com calha, do ENCHTRE.DAT: o nome dele é o do catálogo, e vão os blocos da própria laje
+        m = re.fullmatch(r"\s*H?\s*([\d.]+)\s*/\s*([\d.]+)\s*/\s*([\d.]+)\s*", f.nome)
+        if m:
+            cat, proprios = (f.fabricante, f.nome, float(m.group(1)), _cm(larg), _cm(f.comprimento)), True
+    if cat is None and f.calha > 0:
+        avisos.append(f"{pav.nome}, {laje.nome}: bloco com calha transversal «{f.nome}» sem blocos lançados ou com nome "
+                      f"fora do formato do catálogo do TQS (H12/40/49)")
+        return None
     if cat is None:
         cat = next((c for c in ENCHIMENTOS_TRELICADA_TQS
                     if abs(c[2] - _cm(f.altura)) < 0.5 and abs(c[3] - _cm(larg)) < 0.5), None)
@@ -1150,12 +1159,15 @@ def _trelicada(edificio, pav, laje, avisos: list[str]) -> dict[str, Any] | None:
             "enchimento": round(n.peso_enchimento / KN_POR_TF, 6), "intereixo": _cm(e),
             "catalogo_tqs": [fab, bloco], "x": [ln, larg_cm, 0.0], "y": [0.0, 0.0, 0.0], "forma": f.nome,
             "capiteis": [], **({"linha_trelicada": list(lido["numeros"])} if lido.get("numeros") else {})}
+    if f.calha > 0:
+        base["y"] = [_cm(2 * f.calha), _cm(f.comprimento), 0.0]        # LNY e DNY, como a extração do TQS regrava
+        base.setdefault("linha_trelicada", [1, _cm(2 * f.calha), 3.0, _cm(e - f.vazio_inferior_x), 3.0, 0])
     if proprios:
         # PB.8d (D-1255): os blocos da própria laje (os VNERV lidos do TQS na importação ou, no contorno não
         # retangular, os distribuídos no Estructo), um VNERV por bloco pelo centro, com a medida ao longo da vigota
         # (`medida_x`; 0 = o comprimento do bloco) e a largura (`medida_y`; 0 = a da fôrma)
         comp_f = _cm(f.comprimento) if f.comprimento > 0 else comp_cm
-        larg_f = _cm((f.vazio_inferior_x + f.vazio_superior_x) / 2)
+        larg_f = _cm(larg if f.calha > 0 else (f.vazio_inferior_x + f.vazio_superior_x) / 2)
         angulos = lido.get("ang_vazios") or {}
         base["vazios"] = [{"centro": _xy(v.centro), "dx": round(_cm(v.medida_x) if v.medida_x else comp_f, 4),
                            "dy": round(_cm(v.medida_y) if v.medida_y else larg_f, 4),

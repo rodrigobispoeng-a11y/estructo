@@ -130,12 +130,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "armadura mínima da obra-padrão e da geometria especial (D-2495)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # VI.11c3d (22/12/2026, D-2490): no negativo, as barras pela primeira linha da tabela do TQS que cobre a As
-    # calculada com o CG dela mesma (sem o laço do d′ da D-2311)
+    # calculada; D-2563: com o CG do arranjo da passada anterior, só avançando na tabela (não o laço da D-2311)
     DefinicaoCriterio("vigas_d_escolha_direta", "Vigas do edifício: barras do negativo pela primeira linha da tabela "
-                      "de arranjos que cobre a As calculada com o CG dela mesma (sim, como o CAD/Vigas do TQS; não, o d′ "
+                      "de arranjos que cobre a As, com o CG do arranjo anterior, só avançando (sim, como o CAD/Vigas do TQS; não, o d′ "
                       "refeito até parar)", "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
                       "RELGER do TQS V26 da obra-padrão e da geometria especial: Tipo V8 no P9 com 3 ø16 (CG 5,5) para "
-                      "6,23, não 2 ø20 (uma barra por camada, CG 6,5) (D-2490)",
+                      "6,23, não 2 ø20 (uma barra por camada, CG 6,5) (D-2490, D-2563)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # VI.11d2h (22/12/2026, D-2443): na armadura dupla com o d′ do arranjo, a comprimida no d′ fixo da face oposta
     DefinicaoCriterio("vigas_d_comprimida_fixa", "Vigas do edifício: na armadura dupla, a armadura comprimida no d′ "

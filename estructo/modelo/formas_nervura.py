@@ -44,6 +44,9 @@ class FormaNervura:
     # o 3º número do INER da NERV no LDF); 0 = sem tabela. Só o critério `grelha_pp_nervurada_tqs` o usa: o
     # somatório segue com o volume calculado (`volume_do_vazio`)
     volume_vazio: float = 0.0
+    # CT.3 (D-2541): calha transversal do bloco da treliçada em cada ponta (m; coluna 5 do ENCHTRE.DAT, 4,5 cm nos blocos
+    # bidirecionais). Entre dois blocos fica a nervura transversal de 2 · calha, sobre a aba de altura da base da vigota
+    calha: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -92,6 +95,8 @@ def validar_forma(forma: FormaNervura) -> list[str]:
         erros.append(f"{forma.nome}: comprimento do bloco de enchimento negativo")
     if not forma.volume_vazio >= 0:
         erros.append(f"{forma.nome}: volume do vazio da tabela negativo")
+    if not forma.calha >= 0 or (forma.calha > 0 and (forma.tipo != "unidirecional" or not forma.comprimento > 0)):
+        erros.append(f"{forma.nome}: calha transversal só no bloco da treliçada, com comprimento e sem valor negativo")
     for d in DIRECOES:
         if d == "y" and forma.tipo != "bidirecional":
             continue
@@ -125,6 +130,19 @@ def secao_da_nervura(forma: FormaNervura, direcao: str, capa: float) -> SecaoNer
     zc = (area_t * z_t + area_c * z_c) / area
     inercia = i_t + area_t * (zc - z_t) ** 2 + i_c + area_c * (z_c - zc) ** 2
     return SecaoNervura(direcao, b1, b2, h + capa, e, area, zc, inercia)
+
+
+def secao_transversal_da_calha(forma: FormaNervura, capa: float, altura_aba: float) -> SecaoNervura | None:
+    """CT.3 (D-2541): seção T da nervura transversal que os blocos com calha formam: alma 2 · calha, mesa = passo dos
+    blocos (comprimento + 2 · calha) e altura total da laje menos a aba (a da base da vigota), como o .GRE do TQS V26
+    (sonda EST-OP-TRE-BIDIR: 9 × 13 com mesa 58 × 4 no H12/40/49 com capa 4; vigota de 4 cm, 9 × 12). None sem calha ou
+    com a aba da altura do bloco."""
+    hn = forma.altura - altura_aba
+    if not forma.calha > 0 or validar_forma(forma) or not hn > 0:
+        return None
+    vazio = forma.comprimento
+    t = FormaNervura(forma.nome, forma.fabricante, "unidirecional", hn, vazio + 2 * forma.calha, vazio, vazio)
+    return secao_da_nervura(t, "x", capa)
 
 
 def volume_do_vazio(forma: FormaNervura, medida_x: float = 0.0, medida_y: float = 0.0) -> float | None:

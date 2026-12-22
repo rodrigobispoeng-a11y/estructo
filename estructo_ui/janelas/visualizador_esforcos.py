@@ -2361,11 +2361,16 @@ class VisualizadorEsforcos(QWidget):
         if ocultas:
             barras = (barras if barras is not None else {b.id for b in snap.barras}) - ocultas
         c, divisoes, tipos, direcoes = self._combinacao(), self.discretizacao.value(), tuple(self.tipos), self.direcoes
-        fazer = lambda: ve.cena(snap, res, c, grandeza, divisoes=divisoes, tipos=tipos,    # noqa: E731
-                                barras=barras, direcoes=direcoes, avaliador=self._avaliador)
+        familia = ("D" if grandeza == "D" else "F", divisoes)
+
+        def fazer():
+            cena = ve.cena(snap, res, c, grandeza, divisoes=divisoes, tipos=tipos, barras=barras, direcoes=direcoes,
+                           avaliador=self._avaliador)
+            if familia not in self._aquecidas:     # VE.27: nenhum caso fica para a troca
+                self._avaliador.adiantar_casos(snap, divisoes, tipos, barras, direcoes, ve.GRANDEZAS[grandeza][1])
+            return cena
         # IU.F7: a primeira vez de uma família (esforços ou deslocamentos, numa discretização) calcula todos os casos
         # em todas as estações (1 a 2 s no edifício do Eng. Rodrigo): em segundo plano, com a janela de andamento
-        familia = ("D" if grandeza == "D" else "F", divisoes)
         if self._segundo_plano and familia not in self._aquecidas:
             from estructo_ui.janelas.em_segundo_plano import executar
             self.cena = executar(fazer, "Calculando os diagramas nas estações", self, "Visualizador de esforços")

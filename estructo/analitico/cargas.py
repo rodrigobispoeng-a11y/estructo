@@ -171,10 +171,12 @@ def _com_area_sem_pilares(projeto, edificio, s, laje_id: str, totais: dict) -> d
                             edificio=edificio.id).valor:
         return totais
     f = areas[1] / areas[0]
-    # VI.11d3c5 (D-2455): o PP da laje também (EST-OP-CARGAS-16B, TQS V25, Tipo 1: o FOR0005M.GRE leva 806,54 kN de PP
-    # nas barras das 8 lajes de 12 cm = γ·h·273,78 m² com as 3 casas; com a área de carga, 272,75 m², 802,43). A
-    # nervurada e a treliçada tiram o PP daqui e o refazem pela seção (D-2355, D-2331), com a mesma área (D-2358)
-    return {k: (v * f if k[0] == laje_id else v) for k, v in totais.items()}
+    # VI.11d3c5 (D-2455): o PP da laje apoiada em vigas também (EST-OP-CARGAS-16B, TQS V25, Tipo 1: o FOR0005M.GRE leva
+    # 806,54 kN de PP nas barras das 8 lajes de 12 cm = γ·h·273,78 m² com as 3 casas; com a área de carga, 272,75 m²,
+    # 802,43). A laje lisa (nenhuma viga a corta) segue com o PP sem os pilares: não medido no TQS. A nervurada e a
+    # treliçada tiram o PP daqui e o refazem pela seção (D-2355, D-2331), com a mesma área (D-2358)
+    com_pp = laje_id in getattr(s, "lajes_com_vigas", ())
+    return {k: (v * f if k[0] == laje_id and (com_pp or k[1] != "PP") else v) for k, v in totais.items()}
 
 
 def _tres_casas_tqs(projeto, edificio) -> bool:

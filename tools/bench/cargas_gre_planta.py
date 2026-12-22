@@ -2,7 +2,7 @@
 
 Para cada caso (PP, Permanente, Variável → CASO 2, 3 e 4 do .GRE) e cada barra de laje do .GRE, a carga do Estructo na
 mesma posição (a soma das cargas da barra colinear que contém o meio) arredondada a 3 casas em tf/m, como o TQS grava;
-lista as barras que diferem (mais de 0,001 tf/m) e a contagem por (caso, tipo, seção do .GRE). Obra-padrão, Piso 2:
+lista as barras que diferem (na 3.ª casa; `--tol`) e a contagem por (caso, tipo, seção do .GRE). Obra-padrão, Piso 2:
 264 → 24 com a D-2358 (as que sobram são da treliçada junto do P1 e do P7).
 
 Uso (na pasta do repositório; QT_QPA_PLATFORM=offscreen):
@@ -70,7 +70,9 @@ def main() -> None:
     ap.add_argument("pasta")
     ap.add_argument("planta")
     ap.add_argument("--lista", action="store_true", help="listar as barras que diferem")
-    ap.add_argument("--tol", type=float, default=0.0011, help="diferença aceita em tf/m (padrão: 1 unidade da 3.ª casa)")
+    ap.add_argument("--tol", type=float, default=0.0004,
+                    help="diferença aceita em tf/m (padrão: qualquer diferença na 3.ª casa; D-2455: com 0,0011 uma "
+                         "carga 0,5 %% menor não aparecia)")
     a = ap.parse_args()
     g = gs.Grelha(min(glob.glob(os.path.join(a.pasta, a.planta, "FOR*M.GRE"))))
     est = segmentos(a.pasta, a.planta)

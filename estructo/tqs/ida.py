@@ -45,8 +45,8 @@ from typing import Any
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos
 from estructo.modelo.casos_carga import caso_da_carga, padrao
-from estructo.modelo.elementos import (APOIOS_PILAR, NATUREZAS_CARGA, TRABALHO_VIGA, carga_linear_da_viga,
-                                         tem_desnivel_por_trecho)
+from estructo.modelo.elementos import (APOIOS_PILAR, NATUREZAS_CARGA, PROTENSAO_VIGA, TRABALHO_VIGA,
+                                        carga_linear_da_viga, tem_desnivel_por_trecho)
 from estructo.unidades import KN_POR_TF
 from estructo.tqs.ldf import chave_vazio
 
@@ -159,6 +159,17 @@ def _articulacoes_da_viga(v) -> list[dict[str, Any]]:
     return sorted(saida, key=lambda x: (x["s"], x["lado"] != "fim"))
 
 
+def _rpus(pav) -> list[dict]:
+    """VI.11b2: dados das RPUs para o editor de lajes protendidas do TQS (cm). A API do TQS não as cria na montagem; quem
+    as lança é `tools/tqs_ponte/editor_protendidas.py`, com o pavimento já marcado como protendido."""
+    return [{"nome": r.nome, "pontos": [_xy(p) for p in r.pontos], "largura": _cm(r.largura), "direcao": r.direcao,
+             "alinhamento": r.alinhamento, "borda_esquerda": r.borda_esquerda, "borda_direita": r.borda_direita,
+             "ancoragem": r.ancoragem, "cabos": int(r.numero_cabos), "cordoalhas_por_cabo": int(r.cordoalhas_por_cabo),
+             "bitola": float(r.bitola), "perda_estimada": round(100.0 * float(r.perda_estimada), 4),
+             "cp_superior": _cm(r.cobrimento_superior), "cp_inferior": _cm(r.cobrimento_inferior)}
+            for r in getattr(pav, "rpus", ()) or () if len(r.pontos) >= 2]
+
+
 def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=None) -> dict[str, Any]:
     from estructo.analitico.pilares_nascendo import vigas_de_transicao
     vigas = []
@@ -199,6 +210,9 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=Non
                       **({"divisor_flexao": v.divisor_flexao} if v.divisor_flexao else {}),
                       **({"compat": True} if v.detalhar == "Como viga de compatibilização" else {}),
                       # D-1624: viga de transição (`BeamBond.transferGirder`), pela regra do Estructo
+                      # VI.11b2: `BeamDetailing.prestressed` e a interface com o V-PRO
+                      **({"protendida": True}
+                         if getattr(v, "protensao", PROTENSAO_VIGA[0]) != PROTENSAO_VIGA[0] else {}),
                       **({"transicao": t} if (t := _transicao_tqs(v, transicao)) else {}),
                       # J.2c: vigas em que esta se apoia, escolhidas pelo usuário (cruzamentos no TQS, D-990)
                       "apoios": [nome_viga[i] for i in getattr(v, "apoios", ()) if i in nome_viga],
@@ -308,7 +322,8 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=Non
             **({"muros": muros} if muros else {}), **({"cortinas": cortinas} if cortinas else {}),
             **({"empuxos": empuxos} if empuxos else {}),
             **({"redutor_sobrecarga": r} if (r := _redutor_sobrecarga(edificio, projeto, pav)) else {}),
-            **({"niveis_auxiliares": niveis} if (niveis := _niveis_auxiliares(pav)) else {})}
+            **({"niveis_auxiliares": niveis} if (niveis := _niveis_auxiliares(pav)) else {}),
+            **({"protendido": True, "rpus": rpus} if (rpus := _rpus(pav)) else {})}
 
 
 def _redutor_sobrecarga(edificio, projeto, pav) -> float:
@@ -1122,6 +1137,15 @@ def _trelicada(edificio, pav, laje, avisos: list[str]) -> dict[str, Any] | None:
         m = re.fullmatch(r"\s*H?\s*([\d.]+)\s*/\s*([\d.]+)\s*/\s*([\d.]+)\s*", bloco)
         if m:
             cat = (fab, bloco, float(m.group(1)), float(m.group(2)), float(m.group(3)))
+    if cat is None and f.calha > 0 and n.vazios:
+        # CT.3 (D-2541): bloco com calha, do ENCHTRE.DAT: o nome dele é o do catálogo, e vão os blocos da própria laje
+        m = re.fullmatch(r"\s*H?\s*([\d.]+)\s*/\s*([\d.]+)\s*/\s*([\d.]+)\s*", f.nome)
+        if m:
+            cat, proprios = (f.fabricante, f.nome, float(m.group(1)), _cm(larg), _cm(f.comprimento)), True
+    if cat is None and f.calha > 0:
+        avisos.append(f"{pav.nome}, {laje.nome}: bloco com calha transversal «{f.nome}» sem blocos lançados ou com nome "
+                      f"fora do formato do catálogo do TQS (H12/40/49)")
+        return None
     if cat is None:
         cat = next((c for c in ENCHIMENTOS_TRELICADA_TQS
                     if abs(c[2] - _cm(f.altura)) < 0.5 and abs(c[3] - _cm(larg)) < 0.5), None)
@@ -1135,12 +1159,15 @@ def _trelicada(edificio, pav, laje, avisos: list[str]) -> dict[str, Any] | None:
             "enchimento": round(n.peso_enchimento / KN_POR_TF, 6), "intereixo": _cm(e),
             "catalogo_tqs": [fab, bloco], "x": [ln, larg_cm, 0.0], "y": [0.0, 0.0, 0.0], "forma": f.nome,
             "capiteis": [], **({"linha_trelicada": list(lido["numeros"])} if lido.get("numeros") else {})}
+    if f.calha > 0:
+        base["y"] = [_cm(2 * f.calha), _cm(f.comprimento), 0.0]        # LNY e DNY, como a extração do TQS regrava
+        base.setdefault("linha_trelicada", [1, _cm(2 * f.calha), 3.0, _cm(e - f.vazio_inferior_x), 3.0, 0])
     if proprios:
         # PB.8d (D-1255): os blocos da própria laje (os VNERV lidos do TQS na importação ou, no contorno não
         # retangular, os distribuídos no Estructo), um VNERV por bloco pelo centro, com a medida ao longo da vigota
         # (`medida_x`; 0 = o comprimento do bloco) e a largura (`medida_y`; 0 = a da fôrma)
         comp_f = _cm(f.comprimento) if f.comprimento > 0 else comp_cm
-        larg_f = _cm((f.vazio_inferior_x + f.vazio_superior_x) / 2)
+        larg_f = _cm(larg if f.calha > 0 else (f.vazio_inferior_x + f.vazio_superior_x) / 2)
         angulos = lido.get("ang_vazios") or {}
         base["vazios"] = [{"centro": _xy(v.centro), "dx": round(_cm(v.medida_x) if v.medida_x else comp_f, 4),
                            "dy": round(_cm(v.medida_y) if v.medida_y else larg_f, 4),

@@ -372,7 +372,7 @@ def test_enchimentos_todos_na_lista_com_filtro_e_o_incoerente_so_para_consulta(q
     j.fabricante.setCurrentText("Beta")
     assert j.tabela.rowCount() == 1 and j.tabela.item(0, 6).text() == "7,5" and j.botao_inserir.isEnabled()
     j.tipo.setCurrentText("Treliçada")                              # o filtro volta para todos
-    assert j.tabela.rowCount() == 2 and j.tabela.item(0, 7).text() == "18" and j.aviso.text() == BIDIRECIONAL
+    assert j.tabela.rowCount() == 2 and j.tabela.item(0, 7).text() == "18" and j.aviso.text() == BIDIRECIONAL.format(b="9", passo="49")
 
 
 def test_janela_de_vigotas(qtbot, pasta):

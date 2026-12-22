@@ -625,6 +625,32 @@ def _vigas_escolhidas_sob_pilar_que_nasce(viga, pavimento, pilares, ja: set[str]
 DIST_PILAR_DA_VIGA_APOIADA = 1.0   # m, D-1694: pilar da viga apoiada perto do encontro (hipótese)
 
 
+def _vigas_sob_ponta_no_pilar_que_nasce(edificio, viga, pavimento, pilares, ja: set[str]) -> list:
+    """D-2562 (EST-OP-TRANS-5, V6 e V8 da Transição): a viga que TERMINA sobre o meio de outra (T, D-30) no ponto em que
+    um pilar nasce em viga apoia na outra, mesmo sem a escolha gravada em `Viga.apoios`: a planta não põe apoio de viga
+    dentro de pilar e o vão virava balanço. Mesma regra do pórtico (D-2442). Sem efeito se há pilar que passa ou morre no
+    ponto, ou se a outra foi declarada apoiada nesta."""
+    from estructo import planta as pl
+    from estructo.geometria.solidos import contorno_do_pilar
+    nascem = [[tuple(q) for q in contorno_do_pilar(p, p.lances[0])] for p in edificio.pilares
+              if p.nasce_em == "Viga" and p.lances and p.nasce_pavimento_id == pavimento.id]
+    eixo = [tuple(p) for p in viga.pontos]
+    if not nascem or len(eixo) < 2:
+        return []
+    saida = []
+    for ponta in (eixo[0], eixo[-1]):
+        if not any(pl._dentro(ponta, c) for c in nascem) or any(pl._dentro(ponta, c) for _n, c in pilares):
+            continue
+        for outra in pavimento.vigas:
+            eixo_o = [tuple(p) for p in outra.pontos]
+            if (outra.id == viga.id or outra.nome in ja or len(eixo_o) < 2 or viga.id in (outra.apoios or ())
+                    or min(math.dist(ponta, eixo_o[0]), math.dist(ponta, eixo_o[-1])) <= TOL_FACE
+                    or not _encosta(eixo_o, ponta)):
+                continue
+            saida.append((outra.nome, ponta, outra.b, pl._angulo_no_ponto(eixo_o, ponta)))
+    return saida
+
+
 def _vigas_apoiadas_junto_de_pilar(viga, pavimento, pilares, ja: set[str]) -> list:
     """D-1694 (OBRA-9 R02, VPROT203 do TQS entre a V216 e o P15): a protendida com um apoio só, cruzada por uma viga
     que se apoia nela (escolha do LDF) e que tem um pilar a até `DIST_PILAR_DA_VIGA_APOIADA` do encontro (V216 no P14,
@@ -736,6 +762,7 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str, figuras: list | N
     # só nasce ali (V107/V116 da OBRA-2 na V802, sob o P102) ficava fora e a viga virava balanço de 6,4 m com o
     # positivo de 270 kN·m em reforço; o pórtico já apoiava a viga ali
     vigas += _vigas_escolhidas_sob_pilar_que_nasce(viga, pavimento, pilares, {n for n, *_ in vigas})
+    vigas += _vigas_sob_ponta_no_pilar_que_nasce(edificio, viga, pavimento, pilares, {n for n, *_ in vigas})  # D-2562
     if el.viga_protendida(viga):
         pilares = [*pilares, *_pilares_no_corpo(viga, pilares)]
         if len(apoios_no_eixo([tuple(p) for p in viga.pontos], pilares, vigas)) < 2:

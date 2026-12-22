@@ -280,15 +280,21 @@ def _caixa_objeto(c_mm) -> dd.ObjetoDesenho:
 def caixa_do_desenho(dxf) -> tuple[float, float, float, float]:
     """GD.7 (14/12/2026): a caixa (m) que `dd.caixa(documento(..., dxf, ...))` daria, sem gravar o texto do DXF (o
     corte esquemático era gravado inteiro em cada escala tentada só para medir o tamanho)."""
-    return dd.caixa_objeto(_caixa_objeto(_caixa_mm(dxf)))
+    return caixa_do_documento(_caixa_mm(dxf))
 
 
-def documento(tipo: str, nome: str, dxf, escala: int, pavimento_id: str = "") -> dd.DocumentoDesenho:
-    """O documento do desenho `dxf` (ezdxf, mm do modelo) na `escala`."""
+def caixa_do_documento(caixa_mm) -> tuple[float, float, float, float]:
+    """A caixa (m) do documento de um desenho de caixa `caixa_mm` (mm do modelo)."""
+    return dd.caixa_objeto(_caixa_objeto(caixa_mm))
+
+
+def documento(tipo: str, nome: str, dxf, escala: int, pavimento_id: str = "", caixa_mm=None) -> dd.DocumentoDesenho:
+    """O documento do desenho `dxf` (ezdxf, mm do modelo) na `escala`. `caixa_mm`: a `_caixa_mm(dxf)` já medida por quem
+    chama (GD.21)."""
     if tipo not in (TIPO_PLANTA, TIPO_CORTE, TIPO_TABELA, TIPO_NOTAS, TIPO_SIMBOLOGIA, TIPO_CORTE_EDIFICIO,
                     TIPO_LOCACAO_GERAL, TIPO_PLANTA_CARGAS):
         raise ValueError(f"tipo {tipo!r}")
-    caixa = _caixa_objeto(_caixa_mm(dxf))
+    caixa = _caixa_objeto(caixa_mm or _caixa_mm(dxf))
     doc = dd.DocumentoDesenho(tipo=tipo, nome=nome, escala=int(escala), pavimento_id=pavimento_id,
                               niveis=[dd.NivelDesenho(NIVEL_CAIXA, NOME_NIVEL_CAIXA)], objetos=[caixa])
     doc.aplicacao = {"tipo": APLICACAO, "objetos": [caixa.id], **_texto_e_assinatura(dxf)}
@@ -489,7 +495,11 @@ def entrada_do_modelo(projeto, edificio, extra=None) -> MarcaDoModelo:
     except (AttributeError, OSError, ValueError, RuntimeError):   # sem versão conhecida, nenhuma marca vale
         import uuid
         versao = uuid.uuid4().hex
-    base = repr([versao, _texto(sem), _texto(leve), repr(extra)])
+    # GD.22: o texto dos elementos é o mesmo entre as plantas de um «Gerar detalhamento» (só entram desenhos e cotas)
+    from estructo.desenho.folha import da_estrutura
+    textos = da_estrutura("marca", edificio, lambda: (_texto(sem), _texto(leve)), id(projeto),
+                          repr(getattr(leve, "cortes", None)))
+    base = repr([versao, *textos, repr(extra)])
     partes = {pav.id: _texto(desenhos[pav.id]) + _texto([c for c in cotagens if c.pavimento_id == pav.id])
               for pav in pavimentos}
     resto = _texto([c for c in cotagens if c.pavimento_id not in partes])

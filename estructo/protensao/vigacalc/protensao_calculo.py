@@ -528,6 +528,15 @@ class Cargas:
     vg: np.ndarray
     vq_max: np.ndarray
     vq_min: np.ndarray
+    # D-2530: envoltória das cargas no ELU (já ponderada) quando ela não é a do modelo de apoios simples: as da viga no
+    # pórtico espacial, (x m, M máx, M mín kN·m, V máx, V mín kN). O serviço e o ato continuam com as deste modelo
+    elu: tuple | None = None
+
+    def no_elu(self, xs) -> tuple[np.ndarray, ...]:
+        """(M máx, M mín, V máx, V mín) do ELU em xs; no salto do cortante sobre o apoio, os dois lados entram."""
+        x, *series = self.elu
+        lados = [np.array([np.interp(xs + d, x, s) for s in series]) for d in (-1e-6, 1e-6)]
+        return tuple(np.maximum(a, b) if i in (0, 2) else np.minimum(a, b) for i, (a, b) in enumerate(zip(*lados)))
 
 
 def cargas(m: ef.Modelo, pp: float, frac_g_ato: float = 0.0) -> Cargas:
@@ -991,12 +1000,11 @@ def _cortante(res: "Dimensionamento", fck: float) -> Cortante:
     vqn = np.interp(xs, cg.x, cg.vq_min)
     vp = np.gradient(res.m1 + res.m_hip, xs)              # kN: V = dM/dx da protensão (P∞)
     candidatos = []
-    for vq in (vqp, vqn):
-        for g in (gf, 1.0):                               # γg desfavorável e favorável
-            vext = g * vg + gf * vq
-            gp = np.where(np.sign(vp) == np.sign(vext), par.gama_p_hip_desf,
-                          par.gama_p_hip_fav)
-            candidatos.append(np.abs(vext + gp * vp))
+    externos = ([g * vg + gf * vq for vq in (vqp, vqn) for g in (gf, 1.0)]     # γg desfavorável e favorável
+                if cg.elu is None else cg.no_elu(xs)[2:])                      # D-2530
+    for vext in externos:
+        gp = np.where(np.sign(vp) == np.sign(vext), par.gama_p_hip_desf, par.gama_p_hip_fav)
+        candidatos.append(np.abs(vext + gp * vp))
     vsd = np.max(candidatos, axis=0)
     fctd = 0.7 * conc.fctm / pm.PADRAO.gama_c / 10.0      # kN/cm² (8.2.5 e 12.3.3)
     vc0 = 0.6 * fctd * bw * d                             # 17.4.2.2 b
@@ -1151,10 +1159,13 @@ def _completar_elu(res: Dimensionamento, fck: float) -> Dimensionamento:
     mg = np.interp(xs, cg.x, cg.mg)
     mqp = np.interp(xs, cg.x, cg.mq_max)
     mqn = np.interp(xs, cg.x, cg.mq_min)
-    md_max = np.where(mg > 0, gf, 1.0) * mg + gf * mqp + \
-        np.where(mh > 0, par.gama_p_hip_desf, par.gama_p_hip_fav) * mh
-    md_min = np.where(mg < 0, gf, 1.0) * mg + gf * mqn + \
-        np.where(mh < 0, par.gama_p_hip_desf, par.gama_p_hip_fav) * mh
+    if cg.elu is None:
+        ext_max = np.where(mg > 0, gf, 1.0) * mg + gf * mqp
+        ext_min = np.where(mg < 0, gf, 1.0) * mg + gf * mqn
+    else:
+        ext_max, ext_min = cg.no_elu(xs)[:2]                             # D-2530
+    md_max = ext_max + np.where(mh > 0, par.gama_p_hip_desf, par.gama_p_hip_fav) * mh
+    md_min = ext_min + np.where(mh < 0, par.gama_p_hip_desf, par.gama_p_hip_fav) * mh
     sigma_pinf = float(np.mean(pd.p_inf)) / par.ap * 10.0
     vao_max = max(t.vao for t in m.tramos)
     dp_med = sp.h - min(ys)
@@ -1305,7 +1316,8 @@ def edicoes_validas(edicoes, L: float, h: float, par: Parametros) -> tuple:
 
 def dimensionar(m: ef.Modelo, sec: fx.Secao, fck: float, par: Parametros = Parametros(),
                 pp: float | None = None, y_baixo: list[float | None] | None = None,
-                edicoes: tuple = (), tracado_base: Tracado | None = None) -> Dimensionamento:
+                edicoes: tuple = (), tracado_base: Tracado | None = None,
+                elu: tuple | None = None) -> Dimensionamento:
     """Número de cordoalhas e traçado do cabo médio para a viga de cargas m (tf, m), seção sec
     (cm) e concreto fck (MPa). pp: peso próprio no ato (tf/m; None = γ·Ac). y_baixo: ordenadas
     impostas do ponto baixo de cada tramo (cm; None = automático). edicoes: elevação editada à
@@ -1313,7 +1325,7 @@ def dimensionar(m: ef.Modelo, sec: fx.Secao, fck: float, par: Parametros = Param
     são reajustadas) e o número de cordoalhas é o menor que passa no serviço com esse traçado.
     tracado_base: o traçado automático já calculado (sem edições); as edições são aplicadas
     sobre ele, então o cabo fora do trecho editado fica exatamente como estava (antes a primeira
-    edição devolvia todos os tramos à flecha máxima)."""
+    edição devolvia todos os tramos à flecha máxima). elu: a envoltória das cargas no ELU (`Cargas.elu`, D-2530)."""
     from estructo.vigas import els
     sp = SecaoProt(sec)
     if pp is None:
@@ -1323,7 +1335,7 @@ def dimensionar(m: ef.Modelo, sec: fx.Secao, fck: float, par: Parametros = Param
     if par.a_inf + par.a_sup >= sec.h:
         raise ErroProtensao("Os cobrimentos do cabo passam da altura da viga.")
     try:
-        cg = cargas(m, pp, par.frac_g_ato)
+        cg = replace(cargas(m, pp, par.frac_g_ato), elu=elu)
     except ef.ErroCargas as erro:
         raise ErroProtensao(str(erro)) from None
     eci_j = els.modulo(par.fckj, par.agregado).eci              # 8.2.8 com o fckj do ato
@@ -1333,7 +1345,7 @@ def dimensionar(m: ef.Modelo, sec: fx.Secao, fck: float, par: Parametros = Param
     edicoes = edicoes_validas(edicoes, m.nos[-1], sec.h, par)
     if edicoes:
         if tracado_base is None:
-            tracado_base = dimensionar(m, sec, fck, par, pp, y_baixo).tracado
+            tracado_base = dimensionar(m, sec, fck, par, pp, y_baixo, elu=elu).tracado
         tr_max = replace(tracado_base, edicoes=edicoes)
     if y_baixo:
         tr_max = replace(tr_max, y_baixo=[

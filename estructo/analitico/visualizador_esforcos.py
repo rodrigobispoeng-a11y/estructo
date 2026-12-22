@@ -127,6 +127,8 @@ class _DiagramasEmVetor(Mapping):
         self._elementos = elementos         # o `elemento_id` de cada diagrama, na ordem
 
     def barras_do_elemento(self, elemento_id: str) -> frozenset:
+        if elemento_id not in self._elementos:      # VE.26: nada escolhido (o comum), sem percorrer barra a barra
+            return frozenset()
         return frozenset(b for b, e in zip(self._ids, self._elementos) if e == elemento_id)
 
     def __getitem__(self, chave):
@@ -474,6 +476,21 @@ class _Avaliador(vg._Avaliador):
             f_res = t
         return np.where((c_res != 0.0) & np.isfinite(c_res), f_res + c_res, f_res)
 
+    def adiantar_casos(self, snap, divisoes, tipos, barras, direcoes, k: int) -> None:
+        """VE.27 (22/12/2026): os esforços (`k` ≥ 0) ou deslocamentos (k < 0) de todos os casos nas barras mostradas, na 1ª
+        cena da família; `cena` só faz os das parcelas da combinação dela. Os casos fora das combinações visitadas (os de protensão) ficavam para a
+        troca de combinação, que parava 60 a 70 ms neles (190 a 230 ms no notebook)."""
+        g_nos = self.__dict__.get("_nos_por_id")
+        nos = g_nos[1] if g_nos is not None and g_nos[0] is snap else {n.id: n for n in snap.nos}
+        chave, trechos = self.estrutura(snap, divisoes, tipos, barras, direcoes, nos)
+        if trechos:
+            vetores = self.__dict__.setdefault("_vetores", {})
+            for caso in self.resultados:
+                if k < 0:
+                    self.translacoes(vg.combinacao_do_caso(caso), chave, trechos)
+                else:
+                    self._coluna(vetores, chave, trechos, caso, k)
+
     def _coluna(self, vetores, chave, trechos, caso, k: int):
         """A componente `k` do `caso` em todas as estações dos `trechos` (vetor float64 contíguo), guardada."""
         import numpy as np
@@ -485,8 +502,12 @@ class _Avaliador(vg._Avaliador):
             m = vetores.get((chave, caso, "e"))
             if m is None:
                 try:                       # todas as barras do caso em vetores (`cm.esforcos_em_bloco`)
-                    m = cm.esforcos_em_bloco(self.snap, self.resultados[caso],
-                                             [(b.id, ests) for b, _t, _e, _x, ests, _p in trechos])
+                    # VE.27: o que só depende das barras fica guardado para os outros casos
+                    preparos = self.__dict__.setdefault("_preparos", {})
+                    g_pr = preparos.get(chave)
+                    if g_pr is None or g_pr[0] is not trechos:
+                        g_pr = preparos[chave] = (trechos, [(b.id, ests) for b, _t, _e, _x, ests, _p in trechos], {})
+                    m = cm.esforcos_em_bloco(self.snap, self.resultados[caso], g_pr[1], g_pr[2])
                 except ValueError:         # o caminho de antes, barra a barra (o mesmo erro, se houver)
                     lista = []
                     for b, _t, _e, _x, ests, _p in trechos:
@@ -921,7 +942,6 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
         saida = _fator_repetir(saida, fator, repetir)
         return bytes_do_vtk(saida) if em_bytes else saida
     passo = (leg.maximo - leg.minimo) / N_FAIXAS
-    x = (leg.maximo - v) / passo - 0.5
     base = [(float(k), acender(c)) for k, c in enumerate(leg.cores)]
     escalas = [base]
     com_zero = leg.minimo < 0.0 < leg.maximo and bool(lajes.any())
@@ -959,6 +979,7 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
         saida = np.empty((v.size * repetir, 3), dtype=np.float64)
         rs(*args, saida)
         return bytes_do_vtk(saida) if em_bytes else saida
+    x = (leg.maximo - v) / passo - 0.5
     # nº de âncoras das barras < x. VE.18 (21/12/2026): as âncoras das barras são os inteiros 0..N−1, então a
     # contagem é ceil(x) limitado a [0, N] (o searchsorted de antes, sem a busca); NaN vai para N, como lá
     seg = np.ceil(x)

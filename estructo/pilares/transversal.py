@@ -28,7 +28,7 @@ as outras precisam de grampo. Com mais de duas no trecho, todas as do trecho fic
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from estructo.concreto.ancoragem import fctm
 
@@ -92,6 +92,12 @@ class Cortante:
     s_max: float              # mm (18.3.3.2)
     st_max: float             # mm, espaçamento transversal entre ramos (18.3.3.2)
     porque: str
+    # PL.9: os dados da conta, para o relatório de cisalhamento; fora da comparação e do repr
+    bw: float | None = field(default=None, compare=False, repr=False)      # m
+    d: float | None = field(default=None, compare=False, repr=False)       # m
+    n_sd: float | None = field(default=None, compare=False, repr=False)    # kN
+    m_sd: float | None = field(default=None, compare=False, repr=False)    # kN·m, no plano da cortante
+    m0: float | None = field(default=None, compare=False, repr=False)      # kN·m; None fora da flexo-compressão
 
     @property
     def ok_biela(self) -> bool:
@@ -118,6 +124,7 @@ def cortante_modelo_i(*, vsd: float, n_sd: float, m_sd: float, bw: float, h: flo
     vc0 = 0.6 * fctd * bw * d
     ac, w = bw * h, bw * h * h / 6.0
     s_menor = n_sd / ac - abs(m_sd) / w              # compressão positiva, estádio I (dispensa)
+    m0 = None
     e_s = d - h / 2.0                                # do centroide à armadura mais afastada
     if n_sd < 0.0:
         if abs(m_sd) <= abs(n_sd) * e_s:
@@ -146,7 +153,8 @@ def cortante_modelo_i(*, vsd: float, n_sd: float, m_sd: float, bw: float, h: flo
     disp = (", dispensado pela 17.4.1.1.2 c (estádio I, fctk,inf; hipótese conservadora D-238)" if dispensa else "")
     txt = (f"VRd2 = {vrd2:.1f} kN; Vc0 = {vc0:.1f} kN; {caso}; Asw/s = {calc * 1e4:.2f} cm²/m"
            f" (mín. {minimo * 1e4:.2f}{disp})")
-    return Cortante(vsd, vrd2, vc0, vc, calc, minimo, dispensa, s_max, st_max, txt)
+    return Cortante(vsd, vrd2, vc0, vc, calc, minimo, dispensa, s_max, st_max, txt,
+                    bw, d, n_sd, m_sd, m0)
 
 
 def barras_sem_protecao(barras, *, phi_t_mm: float, tol: float = 1e-6) -> list[int]:

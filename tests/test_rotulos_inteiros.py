@@ -74,6 +74,9 @@ def test_titulo_da_obra_inteiro_na_barra_azul(qtbot):
     b = j.barra_topo
     b.titulo.setText("ESTRUCTO | Residencial exemplo com nome longo")
     b.ambiente.setText("Protensão › Vigas protendidas › Modificar | Colocar pilar")
+    # versão publicada, como no escritório: fora da main o número leva «+<commit>», de largura diferente a cada commit, e
+    # a folga da barra em 1366 px dependia dele (22/12/2026: 366 × 367 px no pré-teste do #1980)
+    b.versao.setText("0.1.2297")
     b.layout().activate()
     assert b.titulo.width() >= b.titulo.sizeHint().width()
     assert b.ambiente.text().endswith("Colocar pilar") and b.ambiente.toolTip() == b.ambiente.text()

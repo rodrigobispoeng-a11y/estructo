@@ -566,6 +566,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "NBR 6118 14.6.2.2 e 14.6.2.4; RELGER e .GRE do TQS V26 na obra-padrão (D-2315)",
                       ("escritório", "edifício"), _GLOBAL),
+    # D-2442 (VI.11d2g, EST-OP-TRANS-5): a viga que termina na viga de transição no ponto em que um pilar nasce nela se
+    # apoia na de baixo (o vão não vira balanço); FOR0001.POR do TQS V25, seção 16 da V8, bf 1,067
+    DefinicaoCriterio("portico_apoio_em_viga_sob_pilar_nascendo", "Pórtico: a viga que termina sobre outra viga no "
+                      "ponto em que um pilar nasce se apoia nela para o vão da mesa colaborante e das pontas (1 sim, "
+                      "como o TQS; 0 o ponto é só a base do pilar)", "Pórtico espacial", 1.0, 0.0, 1.0,
+                      "adimensional", "NBR 6118 14.6.2.2; FOR0001.POR do TQS V25 na EST-OP-TRANS-5 (D-2442)",
+                      ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_mesa_laje_com_desnivel", "Pórtico: mesa colaborante da laje que encosta na viga com o "
                       "topo fora do topo dela (desnível menor que a espessura; 1 sim, no topo da viga; 0 sem mesa desse "
                       "lado, como o TQS)", "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
@@ -1609,6 +1616,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_mesa_capa_minima": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_laje_com_desnivel": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_vao_eixo_efetivo": ("Análise", "Vigas"),
+    "portico_apoio_em_viga_sob_pilar_nascendo": ("Análise", "Vigas"),
     "portico_mesa_capa_fina_vi_retangular": ("Análise", "Vigas", "Lajes"),
     "portico_diafragma_fator_iz": ("Análise", "Vigas", "Lajes"),
     "portico_diafragma_mestre_escravo": ("Análise", "Lajes"),

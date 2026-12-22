@@ -53,7 +53,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
     for chave in ("portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol", "portico_trecho_rigido",
                   "portico_trecho_rigido_fracao_h", "portico_trecho_rigido_h_maior", "portico_mulaxi", "portico_divisor_torcao_vigas",
                   "portico_secao_t", "portico_mesa_capa_nervurada", "portico_mesa_capa_minima",
-                  "portico_mesa_meia_distancia", "portico_mesa_laje_com_desnivel", "portico_mesa_vao_eixo_efetivo", "portico_mesa_capa_fina_vi_retangular",
+                  "portico_mesa_meia_distancia", "portico_mesa_laje_com_desnivel", "portico_mesa_vao_eixo_efetivo", "portico_apoio_em_viga_sob_pilar_nascendo", "portico_mesa_capa_fina_vi_retangular",
                   "portico_mesa_menor_aba", "grelha_mesa_trelicada_retangular",
                   "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
@@ -1167,8 +1167,11 @@ class _Gerador:
                                       "eixos não se encontram (nem a até meia largura da viga de apoio)", v.id)
                     continue
                 for ponto, forma, ponta_de in achados:
-                    if any(pg.ponto_no_poligono(ponto, poli) != pg.FORA for _p, _n, poli in pilares):
-                        continue          # encontro dentro do pilar: as duas ligam no nó dele
+                    dentro = [(p, n) for p, n, poli in pilares if pg.ponto_no_poligono(ponto, poli) != pg.FORA]
+                    if dentro:
+                        # encontro dentro do pilar: as duas ligam no nó dele
+                        self.apoio_sob_pilar_nascendo(va, vb, ra, rb, eixos, estacoes, ponto, forma, ponta_de, dentro)
+                        continue
                     lig = self.encontro_na_ligacao_fora(ponto, ((va, eixos[a], estacoes[a]),
                                                                  (vb, eixos[b], estacoes[b])))
                     if lig:
@@ -1237,6 +1240,31 @@ class _Gerador:
             est.encontros.append((outra.id, ponto, rot))
             est.apoio_viga = apoiada
             estacoes[v.id].append(est)
+
+    def apoio_sob_pilar_nascendo(self, va, vb, ra, rb, eixos, estacoes, ponto, forma, ponta_de, dentro) -> None:
+        """D-2442 (VI.11d2g, EST-OP-TRANS-5, FOR0001.POR do TQS V25): a V8 da Transição termina na V1 no ponto em que o
+        P4 nasce nela. O encontro cai dentro do pilar e a estação dele é a base de um pilar que nasce em viga (carga,
+        não apoio): o vão 1 virava balanço na mesa colaborante (a = 2·ℓ, aba de 1,20 m de cada lado). O TQS apoia a
+        viga na V1 ali (seção 16 da V8, bf 1,067 = 0,20 + 2·0,1·0,75·5,78, NBR 6118 14.6.2.2): a estação do pilar fica
+        marcada como apoio em viga da que termina. Critério `portico_apoio_em_viga_sob_pilar_nascendo`."""
+        if self.p("portico_apoio_em_viga_sob_pilar_nascendo") < 0.5:
+            return
+        nascendo = [p for p, n in dentro if p.nasce_em == "Viga" and self.base_pilar.get(p.id) == n]
+        if len(nascendo) != len(dentro):
+            return                        # há um pilar de verdade no ponto: ele já é o apoio
+        for v, r, outra, ro in ((va, ra, vb, rb), (vb, rb, va, ra)):
+            if outra.id in v.apoios:
+                apoiada = True
+            elif v.id in outra.apoios:
+                apoiada = False
+            else:                         # como em `encontros`: a ponta sobre o meio da outra apoia (T), D-30; X: D-991
+                apoiada = (forma == "T" and ponta_de == v.id) or (forma == "X" and recebe_no_x(r, ro) == outra.id)
+            if not apoiada:
+                continue
+            ids = {p.id for p in nascendo}
+            for e in estacoes.get(v.id, ()):
+                if e.tipo == "pilar" and e.pilar_id in ids:
+                    e.apoio_viga = True
 
     @staticmethod
     def encontro_na_ligacao_fora(ponto, vigas):

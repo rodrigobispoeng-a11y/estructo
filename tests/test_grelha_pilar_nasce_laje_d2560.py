@@ -1,4 +1,4 @@
-"""VI.11d2o (22/12/2026, D-2550): junto da face do pilar que NASCE na laje a malha não cria nó a até 5 cm, como o TQS.
+"""VI.11d2o (22/12/2026, D-2560): junto da face do pilar que NASCE na laje a malha não cria nó a até 5 cm, como o TQS.
 
 Oráculo pela geometria do modelo de transição da obra-padrão (malha de 35 cm; P16 a P19, 20 × 20, nascendo na laje maciça
 da Cobertura), conferido no .GRE do TQS V26 (dados só no material privado):

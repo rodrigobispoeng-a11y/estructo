@@ -698,7 +698,7 @@ class _Gerador:
         self._nascendo.append(pilar)
 
     def secoes_nascendo_na_laje(self) -> list:
-        """D-2550 (FOR0006M.GRE da Cobertura do EST-OP-TRANS-5, TQS V26): o contorno do pé dos pilares que nascem na
+        """D-2560 (FOR0006M.GRE da Cobertura do EST-OP-TRANS-5, TQS V26): o contorno do pé dos pilares que nascem na
         laje desta planta. A malha do TQS trata a face deles como a do pilar que apoia a laje: no P17 (20 × 20 em
         (11; 7)) a linha y = 7,00 vai de 10,50 à ponta 10,89 e a x = 10,85, a 5 cm da face, passa direto de 6,65 a 7,35;
         a x = 11,20, a 10 cm, guarda o nó."""
@@ -1260,7 +1260,7 @@ class _Gerador:
                 outros = [poli for _p, poli, _c in self.pilares if not any(poli is q for q in centrais)]
                 suprimidos |= self.cruzamentos_junto_ao_pilar(linhas, outros, atravessa=True)
             if self._nascendo and self.p("grelha_cruzamento_junto_pilar_nasce_laje") >= 0.5 and not self.pavimento_nervurado():
-                suprimidos |= self.cruzamentos_junto_ao_pilar(linhas, self.secoes_nascendo_na_laje())   # D-2550
+                suprimidos |= self.cruzamentos_junto_ao_pilar(linhas, self.secoes_nascendo_na_laje())   # D-2560
             if self.p("grelha_trelicada_travamento_degraus") >= 0.5:
                 # D-2334: a nervura de travamento limitada de vigota a vigota começa NO nó da vigota (TQS: x = 0,0875
                 # da vigota y = 3,97 à face do P6, 3 cm adiante); a ponta dela não é cruzamento «junto da face»

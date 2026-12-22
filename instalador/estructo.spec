@@ -20,6 +20,8 @@ if __import__("os").path.isfile("../biblioteca-padrao/localizacao.txt"):        
     dados += [("../biblioteca-padrao/localizacao.txt", "biblioteca-padrao")]
 if __import__("os").path.isdir("../biblioteca-padrao/fontes"):                  # fontes do escritório (licença)
     dados += [("../biblioteca-padrao/fontes", "biblioteca-padrao/fontes")]
+if __import__("os").path.isdir("../biblioteca-padrao/catalogos-tqs"):           # catálogos do TQS (CT.1)
+    dados += [("../biblioteca-padrao/catalogos-tqs", "biblioteca-padrao/catalogos-tqs")]
 # DT.1 (decisão do Eng. Rodrigo de 07/12/2026): a biblioteca padrão de detalhes típicos do escritório vem da pasta
 # privada biblioteca-padrao/ da cópia local (fora do git, o repositório é público); sem ela, o instalador sai sem
 import os as _os

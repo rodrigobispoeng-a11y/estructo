@@ -74,8 +74,9 @@ def test_barra_agrupada(vista):
     # 11/11/2026: Estilos entrou no grupo Visibilidade (a barra de cima saiu, tudo na barra flutuante)
     assert vis == ["Ocultar", "Isolar", "Mostrar tudo", "Transparência", "Cor", "", "Estilos de visualização…"]
     assert [a.text() for a in vista.corte.menu().actions()] == [       # planos pré-definidos desde 10/11/2026
+        "Plano de corte pela face",                                    # 22/12/2026: o plano nasce na face clicada
         "Plano de corte em Z", "Plano de corte em X", "Plano de corte em Y", "Plano de corte livre",
-        "Concluir plano (Enter)", "Excluir plano (Delete no ícone)", "Caixa de corte",
+        "Concluir plano (Enter)", "Inverter plano", "Apagar plano (Delete)", "Caixa de corte",
         "Caixa de corte livre (2 cliques)", "Corte da planta"]                  # caixa livre: 28/11/2026
 
 
@@ -371,6 +372,8 @@ def test_manipuladores_de_corte_movem_o_corte(qtbot):
     vista.interator = vtkGenericRenderWindowInteractor()
     vista.interator.SetRenderWindow(vista.janela)
     vista.plano_corte.setChecked(True)
+    assert vista._manipulador is None and vista.plano_aceso == 0      # 22/12/2026: o Z se arrasta direto (só o livre gira)
+    vista.planos["Livre"].setChecked(True)
     w = vista._manipulador
     assert w is not None and w.GetEnabled()
     w.GetRepresentation().SetOrigin(1.0, 2.0, 4.5)
@@ -553,22 +556,20 @@ def test_planos_de_corte_pre_definidos(vista):
     assert vista.cena.corte is None and vista.corte.text() == "Corte"
 
 
-def test_plano_concluido_fica_so_o_contorno_e_o_icone_apaga(vista):
-    """Pedido de 10/11/2026 (01h39): Concluir tira o plano em edição e deixa o contorno e o ícone no centro; o ícone
-    escolhido sai com Delete (Excluir plano) e o modelo volta inteiro."""
+def test_plano_concluido_fica_so_a_tesoura_e_acende_de_novo(vista):
+    """Pedido de 22/12/2026 (no lugar do contorno de 10/11/2026): concluído, só a tesoura na face; o clique nela
+    acende o plano; Apagar com o plano aceso devolve o modelo inteiro."""
     from estructo.cena3d import PlanoCorte
     vista.carregar(_edificio())
     assert not vista.concluir_plano()                        # sem plano, nada a concluir
     vista.planos["X"].setChecked(True)
+    assert vista.plano_aceso == 0 and len(vista._camada_planos._cena) == 2          # face âmbar e borda
     assert vista.concluir_plano() and vista.plano_concluido
-    caixa = vista._caixa_mostrada()
-    # plano x = meio cortando a caixa com folga: um retângulo de 4 vértices, todos em x = meio
-    meio_x = (caixa[0] + caixa[3]) / 2
-    assert len(vista.contorno_plano) == 4 and all(q[0] == pytest.approx(meio_x) for q in vista.contorno_plano)
+    assert vista._camada_planos._cena == [] and len(vista._camada_planos.pontos) == 1
     assert isinstance(vista.cena.corte, PlanoCorte)          # o corte continua
-    assert vista.centro_do_icone_plano() == pytest.approx(vista.cena.corte.ponto)
-    vista.escolher_icone_plano(True)
-    assert vista.icone_plano_escolhido
+    x, y = vista.pixel_do_ponto(vista.centro_do_icone_plano())
+    vista.clicar(round(x), round(y))
+    assert vista.icone_plano_escolhido and not vista.plano_concluido
     assert vista.excluir_plano()
     assert vista.cena.corte is None and not vista.plano_concluido and vista.plano_ligado() is None
 

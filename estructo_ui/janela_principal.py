@@ -5522,8 +5522,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
     def editar_tabela_cargas(self) -> None:
         """Biblioteca de cargas do escritório (D.2C), gravada por usuário como as camadas."""
         perfil = self.projeto.perfil_unidades if self.projeto else self.preferencias.perfil_unidades
+        from estructo_ui import catalogos_tqs
         janela = JanelaTabelaCargas(pref.ler_biblioteca_cargas(self.configuracoes), perfil, self,
-                                    pasta=self.preferencias.pasta_bibliotecas)
+                                    pasta=self.preferencias.pasta_bibliotecas, catalogo=catalogos_tqs.cargas(self))
         if janela.exec() and janela.alterado:
             pref.gravar_biblioteca_cargas(self.configuracoes, janela.biblioteca)
             self.statusBar().showMessage("Tabela de cargas gravada", 4000)
@@ -5903,9 +5904,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             return False
         e, tipo, elemento = alvo
         from estructo.modelo.casos_carga import casos_do_edificio
+        from estructo_ui import catalogos_tqs
         janela = JanelaCargasElemento(elemento, tipo, self.projeto.perfil_unidades,
                                       pref.ler_biblioteca_cargas(self.configuracoes), self,
-                                      casos=casos_do_edificio(e))
+                                      casos=casos_do_edificio(e), catalogo=catalogos_tqs.cargas(self))
         if not janela.exec():
             return False
         cargas, campos = janela.cargas(), {}
@@ -6092,6 +6094,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.ribbon.botoes["modelagem.marcadores"].setChecked(True)
         from estructo_ui import enchimentos_planta as ench          # P.14: enchimentos das lajes
         r.definir_acao("lajes.enchimentos", lambda: ench.abrir_catalogo(self))
+        from estructo_ui import catalogos_tqs as ctq                 # CT.1: treliças e vigotas metálicas
+        r.definir_acao("lajes.catalogo_vigotas", lambda: ctq.abrir_vigotas(self))
         r.definir_acao("lajes.distribuir_nervuras", lambda: ench.iniciar_distribuir(self))
         r.definir_acao("lajes.inserir_cubeta", lambda: ench.iniciar_cubeta(self))
         r.definir_acao("lajes.vigotas_justapostas", lambda: ench.iniciar_justapostas(self))

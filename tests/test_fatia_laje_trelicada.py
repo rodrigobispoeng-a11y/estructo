@@ -235,15 +235,17 @@ def test_adicional_dobra_e_aco_pela_prancha_016_do_escritorio():
 def test_massa_da_trelica_pelo_catalogo_do_fabricante():
     """Oráculo: «Manual Técnico de Lajes Treliçadas», Belgo (ArcelorMittal), tabela «Especificações do Produto»
     (peso linear, kg/m), enviada pelo Eng. Rodrigo em 22/11/2026. A prancha 016 do escritório (TR12645, 376,96 m →
-    335 kgf) dá 0,888; pelo catálogo, 376,96 × 0,886 = 333,99 → 334 kgf (o catálogo prevalece, D-449)."""
+    335 kgf) dá 0,888; pelo catálogo, 376,96 × 0,886 = 333,99 → 334 kgf (D-449). CT.1 (22/12/2026, pedido do Eng.
+    Rodrigo: os mesmos catálogos do TQS): o Belgo passou a opção do critério `lajes_trelicas_peso`; os valores dele não
+    mudaram, e os do padrão estão em test_catalogos_tqs_ct1."""
     catalogo = {"TR08644": 0.735, "TR08645": 0.825, "TR12645": 0.886, "TR12646": 1.016, "TR16745": 1.032,
                 "TR16746": 1.168, "TR20745": 1.111, "TR20756": 1.446, "TR25856": 1.686, "TR25858": 2.024,
                 "TR30856": 1.823, "TR30858": 2.168}
     assert set(catalogo) == set(tl.CATALOGO_PADRAO)
     for nome, kg in catalogo.items():
-        assert tl.massa_trelica(nome) == kg
-    assert tl.massa_trelica("TR 8644") == 0.735          # designação da tabela, sem o zero
-    assert round(376.96 * tl.massa_trelica("TR12645")) == 334
+        assert tl.massa_trelica(nome, tl.PESO_BELGO) == kg
+    assert tl.massa_trelica("TR 8644", tl.PESO_BELGO) == 0.735          # designação da tabela, sem o zero
+    assert round(376.96 * tl.massa_trelica("TR12645", tl.PESO_BELGO)) == 334
     # pelos fios, à mão (ρ = 7850 kg/m³): superior ø6 0,2220; inferiores 2 × ø5 0,3083; diagonais ø4,2 0,10875 kg/m
     # com meio passo 0,10 m e subida √(0,12² + 0,04²) = 0,12649 m: fator √(0,10² + 0,12649²)/0,10 = 1,6125;
     # 2 × 1,6125 × 0,10875 = 0,3507; total 0,8810 kg/m, 0,6 % abaixo do catálogo (só fora dele)

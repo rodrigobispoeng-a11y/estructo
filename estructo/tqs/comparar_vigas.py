@@ -283,10 +283,16 @@ def _ponta_extrema(xs, apoio, eixo: float) -> float:
 
 
 def _reacoes_estructo(vp, gama_f: float) -> dict[str, tuple[float, float]]:
-    """(máxima, mínima) por apoio, entre as combinações ELU ÷ γf, pelo salto do cortante: R = V(c⁺) − V(c⁻)."""
+    """`reacoes_por_apoio` pelo nome normalizado do apoio, para casar com a listagem do TQS."""
+    return {normalizar_nome(a.nome): r for a, r in zip(vp.entrada.apoios, reacoes_por_apoio(vp, gama_f)) if r}
+
+
+def reacoes_por_apoio(vp, gama_f: float) -> list[tuple[float, float] | None]:
+    """(máxima, mínima) de cada apoio (na ordem de `entrada.apoios`; None sem diagrama), entre as combinações
+    ELU ÷ γf, pelo salto do cortante: R = V(c⁺) − V(c⁻)."""
     from estructo.vigas.esforcos import ELU
     ent, esf = vp.entrada, vp.esforco
-    saida = {}
+    saida = []
     diags = esf.do_tipo(ELU) if esf is not None else []
     for a in ent.apoios:
         c, eps = 0.5 * (a.s0 + a.s1), 1e-6
@@ -321,8 +327,7 @@ def _reacoes_estructo(vp, gama_f: float) -> dict[str, tuple[float, float]]:
             dir_ = d.valor("v", cc + eps, "dir") if cc + eps <= d.x[-1] else 0.0
             esq = d.valor("v", cc - eps, "esq") if cc - eps >= d.x[0] else 0.0
             vals.append((dir_ - esq) / gama_f)
-        if vals:
-            saida[normalizar_nome(a.nome)] = (max(vals), min(vals))
+        saida.append((max(vals), min(vals)) if vals else None)
     return saida
 
 

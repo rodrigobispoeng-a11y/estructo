@@ -13,9 +13,16 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogBut
                                QVBoxLayout)
 
 from estructo.modelo import enchimentos as en
+from estructo.unidades import KN_POR_TF
 from estructo_ui.entrada import CampoNumerico
+from estructo_ui.janelas.esquema_enchimento import QuadroEnchimento
 
-COLUNAS = ("Fabricante", "Nome", "Vazio em x (cm)", "Vazio em y (cm)", "Altura (cm)", "Intereixo x × y (cm)", "Origem")
+COLUNAS = ("Fabricante", "Nome", "Vazio em x (cm)", "Vazio em y (cm)", "Altura (cm)", "Intereixo x × y (cm)",
+           "Capa (cm)", "Peso (kgf/m³)", "Origem")
+TODOS = "Todos os fabricantes"
+# D-2541: o bloco bidirecional da treliçada é distribuído com as vigotas numa direção
+BIDIRECIONAL = ("Bloco bidirecional: as vigotas são lançadas numa direção; as nervuras da outra direção entram pelo "
+                "critério da nervura transversal, não pelo bloco.")
 
 
 def _cm(v: float) -> str:
@@ -73,11 +80,12 @@ class JanelaItemProprio(QDialog):
 class JanelaEnchimentos(QDialog):
     """Escolha do enchimento. `acao` sai "distribuir" ou "inserir"; `escolha()` dá (item, capa, ângulo em graus)."""
 
-    def __init__(self, itens_tqs, itens_usuario, avisos=(), capas=None, atual=None, pai=None) -> None:
+    def __init__(self, itens_tqs, itens_usuario, avisos=(), capas=None, atual=None, pai=None,
+                 altura_vigota: float = 0.03) -> None:
         super().__init__(pai)
         self.setObjectName("janelaEnchimentos")
         self.setWindowTitle("Catálogo de enchimentos")
-        self.resize(760, 480)
+        self.resize(1400, 700)
         self.itens_tqs = list(itens_tqs)
         self.itens_usuario = list(itens_usuario)
         self.capas = dict(capas or {"Nervurada": 0.05, "Treliçada": 0.04})
@@ -89,6 +97,10 @@ class JanelaEnchimentos(QDialog):
         self.tipo.setObjectName("tipoLajeEnchimento")
         self.tipo.addItems(en.TIPOS_LAJE_ENCHIMENTO)
         topo.addWidget(self.tipo)
+        topo.addWidget(QLabel("Fabricante"))
+        self.fabricante = QComboBox()                    # CT.1: 588 tamanhos; o fabricante encurta a lista
+        self.fabricante.setObjectName("fabricanteEnchimento")
+        topo.addWidget(self.fabricante)
         topo.addStretch(1)
         caixa.addLayout(topo)
         self.tabela = QTableWidget(0, len(COLUNAS))
@@ -100,7 +112,11 @@ class JanelaEnchimentos(QDialog):
         self.tabela.verticalHeader().setVisible(False)
         self.tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.tabela.horizontalHeader().setStretchLastSection(True)
-        caixa.addWidget(self.tabela, 1)
+        lista = QHBoxLayout()
+        lista.addWidget(self.tabela, 1)
+        self.quadro = QuadroEnchimento(altura_vigota)     # CT.2: o bloco escolhido em 3D e a seção da laje, cotados
+        lista.addWidget(self.quadro)
+        caixa.addLayout(lista, 1)
         proprios = QHBoxLayout()
         self.botao_novo = QPushButton("Novo tamanho…")
         self.botao_apagar = QPushButton("Apagar tamanho próprio")
@@ -118,7 +134,8 @@ class JanelaEnchimentos(QDialog):
         self.fracionamento.addItems(en.FRACIONAMENTOS)
         dados.addRow("Peças menores nas bordas", self.fracionamento)
         caixa.addLayout(dados)
-        self.aviso = QLabel("; ".join(avisos))
+        self._avisos = "; ".join(avisos)
+        self.aviso = QLabel(self._avisos)
         self.aviso.setObjectName("avisoEnchimentos")
         self.aviso.setWordWrap(True)
         caixa.addWidget(self.aviso)
@@ -130,25 +147,40 @@ class JanelaEnchimentos(QDialog):
         self.botao_distribuir.clicked.connect(lambda: self._sair("distribuir"))
         self.botao_inserir.clicked.connect(lambda: self._sair("inserir"))
         caixa.addWidget(botoes)
-        self.tipo.currentTextChanged.connect(self._preencher)
+        self.capa.valorAlterado.connect(lambda _v: self._mostrar_quadro())
+        self.tipo.currentTextChanged.connect(self._trocou_tipo)
+        self.fabricante.currentTextChanged.connect(self._preencher)
         self.tabela.itemSelectionChanged.connect(self._ao_escolher)
         self.botao_novo.clicked.connect(self.novo_item)
         self.botao_apagar.clicked.connect(self.apagar_item)
         if atual is not None:
             item, capa, angulo = atual
             self.tipo.setCurrentText(item.tipo_laje)
-            self._preencher()
+            self._trocou_tipo()
             self.escolher(item.chave)
             self.capa.definir_valor(capa)
             self.angulo.definir_valor(math.radians(angulo))
             self.fracionamento.setCurrentText(item.fracionamento)
+            self._mostrar_quadro()                        # com a capa guardada
         else:
-            self._preencher()
+            self._trocou_tipo()
 
     # --- lista ---------------------------------------------------------------------------------------------------
-    def visiveis(self) -> list[en.ItemEnchimento]:
+    def _do_tipo(self) -> list[en.ItemEnchimento]:
         t = self.tipo.currentText()
         return [i for i in (*self.itens_usuario, *self.itens_tqs) if i.tipo_laje == t]
+
+    def visiveis(self) -> list[en.ItemEnchimento]:
+        f = self.fabricante.currentText()
+        return [i for i in self._do_tipo() if f in ("", TODOS) or i.fabricante == f]
+
+    def _trocou_tipo(self) -> None:
+        """Os fabricantes do tipo de laje, na ordem do catálogo; a lista volta com todos."""
+        self.fabricante.blockSignals(True)
+        self.fabricante.clear()
+        self.fabricante.addItems([TODOS, *dict.fromkeys(i.fabricante for i in self._do_tipo() if i.fabricante)])
+        self.fabricante.blockSignals(False)
+        self._preencher()
 
     def _preencher(self) -> None:
         itens = self.visiveis()
@@ -157,10 +189,12 @@ class JanelaEnchimentos(QDialog):
             ex, ey, h = item.medidas
             px, py = en.passo(item.forma)
             for c, texto in enumerate((item.fabricante, item.nome, _cm(ex), _cm(ey), _cm(h), f"{_cm(px)} × {_cm(py)}",
-                                       item.origem)):
+                                       _cm(item.capa) if item.capa > 0 else "",
+                                       f"{item.peso_enchimento / KN_POR_TF * 1000:.4g}".replace(".", ",")
+                                       if item.peso_enchimento > 0 else "", item.origem)):
                 celula = QTableWidgetItem(texto)
                 celula.setData(Qt.ItemDataRole.UserRole, item.chave)
-                if c >= 2 and c <= 5:
+                if 2 <= c <= 7:
                     celula.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.tabela.setItem(r, c, celula)
         if itens:
@@ -184,11 +218,23 @@ class JanelaEnchimentos(QDialog):
     def _ao_escolher(self) -> None:
         item = self.item_escolhido()
         self.botao_apagar.setEnabled(item is not None and item.origem == "usuário")
+        erros = en.validar_item(item) if item is not None else []    # CT.1: o do catálogo com medidas incoerentes
         for b in (self.botao_distribuir, self.botao_inserir):
-            b.setEnabled(item is not None)
+            b.setEnabled(item is not None and not erros)
+        if erros:
+            texto = "Só consulta: " + "; ".join(erros)
+        elif item is not None and item.tipo_laje == "Treliçada" and "bidirecional" in item.fabricante.casefold():
+            texto = BIDIRECIONAL
+        else:
+            texto = self._avisos
+        self.aviso.setText(texto)
         if item is not None:
             self.capa.definir_valor(item.capa if item.capa > 0 else self.capas.get(item.tipo_laje, 0.05))
             self.fracionamento.setCurrentText(item.fracionamento)
+        self._mostrar_quadro()
+
+    def _mostrar_quadro(self) -> None:
+        self.quadro.mostrar(self.item_escolhido(), self.capa.valor() or 0.0)
 
     # --- itens próprios ------------------------------------------------------------------------------------------
     def novo_item(self, item: en.ItemEnchimento | None = None) -> en.ItemEnchimento | None:
@@ -199,7 +245,7 @@ class JanelaEnchimentos(QDialog):
             item = janela.item
         self.itens_usuario = [i for i in self.itens_usuario if i.chave != item.chave] + [item]
         self.tipo.setCurrentText(item.tipo_laje)
-        self._preencher()
+        self._trocou_tipo()
         self.escolher(item.chave)
         return item
 
@@ -208,7 +254,7 @@ class JanelaEnchimentos(QDialog):
         if item is None or item.origem != "usuário":
             return
         self.itens_usuario = [i for i in self.itens_usuario if i.chave != item.chave]
-        self._preencher()
+        self._trocou_tipo()
 
     # --- saída ---------------------------------------------------------------------------------------------------
     def escolha(self) -> tuple[en.ItemEnchimento, float, float] | None:

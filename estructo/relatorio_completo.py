@@ -99,12 +99,17 @@ def roteiro(ctx, opcoes: Opcoes | None = None) -> list[Secao]:
     if opcoes.resumo and ctx.resultado is not None:
         capitulo("Resumo estrutural", "resumo")
     if opcoes.materiais and getattr(ctx, "edificio", None) is not None:
-        capitulo("Resumo de materiais", "materiais")
+        capitulo("Resumo de plantas e materiais", "materiais")
     for g in ctx.grupos:
         if opcoes.grupos is not None and g.chave not in opcoes.grupos:
             continue
         num = capitulo(g.titulo, f"grupo/{g.chave}")
         saida.extend(_paginas_dos_elementos(ctx, g, opcoes, num))
+        if g.chave == rgp.VIGAS and opcoes.nivel == COMPLETO:      # R.8: o relatório geral de vigas de cada pavimento
+            procs = getattr(ctx.resultado, "vigas", None) or {}
+            for p in sorted(ctx.edificio.pavimentos, key=lambda p: -p.cota):
+                if p.id in procs and procs[p.id].vigas:
+                    capitulo(f"Relatório geral de vigas — {p.nome}", f"geral/vigas/{p.id}")
     if opcoes.ocorrencias and ctx.resultado is not None:
         saida.append(Secao("A", "Anexo A — Ocorrências do processamento", "ocorrencias", 1))
     return saida
@@ -226,7 +231,9 @@ def _tabelas_largas(html: str, colunas: int = 11) -> str:
     def tabela(m):
         t = m.group(0)
         linhas = _LINHA_TR.findall(t)
-        if linhas and len(_CELULA.findall(linhas[0])) >= colunas:
+        # R.8: a coluna agrupada (colspan) conta pelas que ficam sob ela
+        if linhas and sum(int(m.group(1)) if (m := re.search(r'colspan="(\d+)"', c)) else 1
+                          for c in re.findall(r"<t[hd][^>]*>", linhas[0])) >= colunas:
             return t.replace("<table class='t'", "<table class='tl'", 1)
         return t
     return _TABELA_T.sub(tabela, html)

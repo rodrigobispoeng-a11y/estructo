@@ -71,18 +71,31 @@ MASSA_TRELICA = {"TR08644": 0.735, "TR08645": 0.825, "TR12645": 0.886, "TR12646"
 # 8 obras reais) tem treliças que o Belgo não tem; a OBRA-1 e a OBRA-11 usam a TR16645 nas lajes de 16 cm, que o
 # Estructo trocava pela TR16745. kg/m da coluna 7 do ARMTRE.DAT; nos nomes que os dois catálogos têm, vale o Belgo (D-449).
 MASSA_TRELICA_TQS = {"TR08634": 0.627, "TR08635": 0.722, "TR16645": 0.954, "TR16646": 1.100, "TR25756": 1.602}
+# CT.1 (22/12/2026, pedido do Eng. Rodrigo: «exatamente os mesmos catálogos… do TQS»): kg/m do ARMTRE.DAT da
+# instalação do TQS V25 (20 treliças). É o peso padrão; o Belgo (D-449) fica como opção do critério
+# `lajes_trelicas_peso`. As que saíram do catálogo na V25 ficam com o peso do catálogo das obras (D-1441).
+MASSA_TRELICA_TQS_V25 = {
+    "TR06644": 0.711, "TR08644": 0.735, "TR08645": 0.825, "TR08646": 0.961, "TR08844": 0.907, "TR10644": 0.762,
+    "TR10646": 0.989, "TR12645": 0.890, "TR12646": 1.019, "TR16745": 1.032, "TR16747": 1.328, "TR16856": 1.436,
+    "TR20745": 1.106, "TR20746": 1.242, "TR20756": 1.500, "TR25855": 1.544, "TR25856": 1.700, "TR30856": 1.830,
+    "TR30857": 1.983, "TR30858": 2.168}
+PESO_TQS, PESO_BELGO = "Catálogo de treliças", "Manual Belgo"
+_MASSAS = {PESO_TQS: (MASSA_TRELICA_TQS_V25, MASSA_TRELICA_TQS, MASSA_TRELICA),
+           PESO_BELGO: (MASSA_TRELICA, MASSA_TRELICA_TQS_V25, MASSA_TRELICA_TQS)}
 CATALOGO_ESCRITORIO = CATALOGO_PADRAO + tuple(MASSA_TRELICA_TQS)
 PASSO_DIAGONAL = 0.20
 LARGURA_BANZOS = 0.08
 
 
-def massa_trelica(nome: str) -> float:
-    """kg/m da treliça `nome` (catálogo; fora dele, pelos fios: ρ·π·φ²/4 de cada fio, diagonal com o comprimento real
-    no passo de 20 cm e banzos inferiores a 8 cm)."""
+def massa_trelica(nome: str, catalogo: str = PESO_TQS) -> float:
+    """kg/m da treliça `nome` pelo catálogo escolhido (critério `lajes_trelicas_peso`); a que ele não tem, pelo outro; a
+    que nenhum tem, pelos fios: ρ·π·φ²/4 de cada fio, diagonal com o comprimento real no passo de 20 cm e banzos
+    inferiores a 8 cm."""
     t = trelica_do_nome(nome)
-    if t.nome in MASSA_TRELICA:
-        return MASSA_TRELICA[t.nome]
-    return MASSA_TRELICA_TQS[t.nome] if t.nome in MASSA_TRELICA_TQS else massa_pelos_fios(t)
+    for tabela in _MASSAS[catalogo]:
+        if t.nome in tabela:
+            return tabela[t.nome]
+    return massa_pelos_fios(t)
 
 
 def massa_pelos_fios(t: Trelica) -> float:

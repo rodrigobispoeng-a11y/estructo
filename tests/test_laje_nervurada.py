@@ -155,3 +155,31 @@ def test_capitel_valida_e_passa_pelo_arquivo(tmp_path):
     assert lido.nervura.capiteis == [[(0.0, 0.0), (0.5, 0.0), (0.5, 0.5), (0.0, 0.5)]]
     laje.nervura.capiteis = [[(0.0, 0.0), (0.5, 0.0)]]
     assert any("capitel" in x.mensagem for x in el.validar_laje(laje, "laje") if x.severidade == ERRO)
+
+
+@pytest.mark.parametrize("comprimento, angulo, corte, total", [(0.60, 0.0, 0.0, 7.6825), (0.60, 90.0, 0.0, 7.6825),
+                                                                (0.60, 0.0, 0.30, 8.4025), (0.0, 0.0, 0.0, 10.5625)])
+def test_unidirecional_desconta_a_peca(comprimento, angulo, corte, total):
+    """VI.11e3e2: nervuras numa direção só, vazio de 0,50 embaixo e 0,46 em cima, altura 0,20, peça de 0,60 m. Prisma de
+    seção trapezoidal: V = 0,20 · 0,60 · (0,50 + 0,46)/2 = 0,0576 m³. Laje de 0,4225 m³ (a do cabeçalho) com duas peças:
+    0,4225 − 2 · 0,0576 = 0,3073 m³ · 25 = 7,6825 kN, a 0° ou a 90°. Uma delas cortada em 0,30 m: 0,4225 − 1,5 · 0,0576 =
+    0,3361 m³ → 8,4025 kN. Sem o comprimento da peça (vazio contínuo): maciça, 10,5625 kN, com aviso."""
+    proj, ed, tipo, laje = _caso(centros=CENTROS[:1] + CENTROS[3:])
+    laje.nervura.forma = FormaNervura("U", "Teste", "unidirecional", 0.20, 0.65, 0.50, 0.46, comprimento=comprimento)
+    laje.nervura.angulo = angulo
+    laje.nervura.vazios[0].medida_x = corte
+    s = som.somar(proj, ed, tipo.id)
+    assert s.total("PP") == pytest.approx(total, rel=1e-12)
+    assert bool(s.avisos) == (comprimento == 0.0)
+
+
+def test_unidirecional_nao_desconta_a_peca_que_entra_na_viga():
+    """A base da peça usa o comprimento do bloco: centro em x = 0,325 e 0,60 de comprimento, vai de 0,025 a 0,625. Viga de
+    b 0,20 no eixo x = 0 (face em 0,10) invade as duas peças da esquerda: descontadas só as duas da direita."""
+    proj, ed, tipo, laje = _caso()
+    laje.nervura.forma = FormaNervura("U", "Teste", "unidirecional", 0.20, 0.65, 0.50, 0.46, comprimento=0.60)
+    tipo.vigas.append(el.Viga("V1", b=0.20, h=0.50, pontos=[(0.0, 0.0), (0.0, 1.3)]))
+    s = som.somar(proj, ed, tipo.id)
+    (p,) = [p for p in s.parcelas if p.caso == "PP" and p.nome == "L1"]
+    # laje fora da viga: (1,30 − 0,10) · 1,30 · 0,25 = 0,39 m³; − 2 · 0,0576 = 0,2748 m³ · 25 = 6,87 kN
+    assert p.total == pytest.approx(6.87, rel=1e-9)

@@ -844,12 +844,18 @@ def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje
                              volume_vazio=n.volume_vazio)
     proprios = [(k, v) for k, v in enumerate(planta.vazios_nervura)
                 if k not in usados and pg.ponto_no_poligono(tuple(v.centro), contorno) == pg.DENTRO]
+    def girado(v):          # vazio girado de 90° em relação à fôrma (só a nervurada)
+        return n.trelicada is None and round((v.angulo - angulo) / 90.0) % 2 == 1
+    if forma.tipo == "unidirecional" and n.trelicada is None and proprios:
+        # VI.11e3e2: o comprimento da peça é a maior medida dos VNERV ao longo da nervura; sem ele o vazio ficava sem
+        # volume e a laje pesava como maciça (EST-OP-LAJES-UNI2: 1900 kN contra 1311 do TQS)
+        forma = replace(forma, comprimento=max(v.dy if girado(v) else v.dx for _, v in proprios))
     medias = ((forma.vazio_inferior_y + forma.vazio_superior_y) / 2, (forma.vazio_inferior_x + forma.vazio_superior_x) / 2)
     vazios = []
     for k, v in proprios:
         usados.add(k)
         dx, dy = v.dx, v.dy
-        if n.trelicada is None and round((v.angulo - angulo) / 90.0) % 2:     # vazio girado de 90° em relação à fôrma
+        if girado(v):
             dx, dy = dy, dx                     # (treliçada, D-792: ESX é sempre o comprimento do bloco, ESY a largura)
         mx, my = (0.0 if abs(d - m) <= 1e-3 else d for d, m in zip((dx, dy), medias))   # inteiro: 0
         if forma.tipo == "unidirecional" and forma.comprimento > 0:

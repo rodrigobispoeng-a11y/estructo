@@ -181,8 +181,8 @@ def eixos_de_travamento(edificio, pilar, pavimento_id: str, indice: int, direcao
 
 
 def comprimentos_por_direcao(edificio, pilar, lance_id: str, angulo_secao: float,
-                             cota_base: float | None = None,
-                             laje_so_sem_viga: bool = False) -> tuple[float, float] | None:
+                             cota_base: float | None = None, laje_so_sem_viga: bool = False,
+                             entre_eixos: bool = False) -> tuple[float, float] | None:
     """(ℓ ao longo do eixo x da seção, ℓ ao longo do eixo y), em m, do lance `lance_id` (id dos `EsforcoPilar`, com
     os lances contínuos da D-1360), com a seção girada de `angulo_secao` (rad) em relação aos eixos globais.
 
@@ -194,7 +194,8 @@ def comprimentos_por_direcao(edificio, pilar, lance_id: str, angulo_secao: float
     (HIPÓTESE CONSERVADORA, D-1841: o ℓ por direção só aumenta o ℓe, nunca o reduz). None = sem como
     achar o lance (fica o comprimento do lance). `cota_base` (a dos esforços): escolhe entre o lance contínuo da D-1360
     e o trecho sozinho, que têm o mesmo id, pelo que os esforços usaram. `laje_so_sem_viga`: ver
-    `eixos_de_travamento` (D-2432)."""
+    `eixos_de_travamento` (D-2432). `entre_eixos` (D-2449, critério `pilares_le_entre_eixos`): ℓ = a distância entre os
+    eixos mesmo quando é menor que o lance, como o TQS (1º lance: da cota da fundação ao eixo da viga de cima)."""
     from estructo.modelo.elementos import trechos_do_pilar
     trechos = trechos_do_pilar(edificio, pilar)
     if not trechos:
@@ -230,5 +231,7 @@ def comprimentos_por_direcao(edificio, pilar, lance_id: str, angulo_secao: float
                 z_top = max(eixos) if eixos else trechos[-1].z1
                 break
             b += 1
-        saida.append(max(z_top - z_bot, trechos[b0].z1 - trechos[a0].z0))
+        piso_a_piso = trechos[b0].z1 - trechos[a0].z0
+        ell = z_top - z_bot
+        saida.append(ell if entre_eixos and ell > 0.0 else max(ell, piso_a_piso))
     return saida[0], saida[1]

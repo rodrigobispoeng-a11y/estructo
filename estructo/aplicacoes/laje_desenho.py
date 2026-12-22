@@ -3974,7 +3974,8 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
         from estructo.tqs.vigotas_tqs import CHAVE as VIGOTAS_TQS
         pos_t, neg_t = td.documentos_trelicadas(edificio, pav, trel, escala, titulos,
                                                 tela if _crit("lajes_trelicada_detalhe_tela_folha") else "",
-                                                tipicos=tipicos, tqs=(tqs_pos or {}).get(VIGOTAS_TQS))
+                                                tipicos=tipicos, tqs=(tqs_pos or {}).get(VIGOTAS_TQS),
+                                                peso=str(_crit("lajes_trelicas_peso")))
         tqs_pos = bool(tqs_pos)
         for d in positivas:         # a armação do TQS já está inteira na montagem: dela vêm só nomes e tarjas
             td.juntar_positivas(pos_t[0], d, trel, com_ferros=not tqs_pos)

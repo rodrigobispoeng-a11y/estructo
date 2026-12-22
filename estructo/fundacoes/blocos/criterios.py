@@ -82,8 +82,7 @@ class ParametrosBlocos:
     def trelica(self, bloco) -> dict:
         """Argumentos de `bielas.montar` (β, d', tirantes, tg θ mínima, momento não absorvido)."""
         return dict(beta=self.beta, d_linha=self.d_linha(bloco), tirantes=self.tirantes, tg_min=self.tg_min,
-                    momento_nao_absorvido=self.momento_nao_absorvido, braco=self.braco,
-                    largura_no=self.largura_no)
+                    momento_nao_absorvido=self.momento_nao_absorvido, braco=self.braco)
 
     def complementares(self) -> dict:
         """Argumentos de `complementares.calcular` (distribuição, cimento e pele)."""

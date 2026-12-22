@@ -435,7 +435,7 @@ def braco_tqs(bloco: Bloco, carga: Carregamento, d: float, coef_d: float = 0.0,
 def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: float = 0.85,
            d_linha: float | None = None, tirantes: str = "contorno", tg_min: float = TG_MIN,
            arranques: dict | None = None, momento_nao_absorvido: str = "travamento", braco: str = "β·d",
-           diretas: bool = False, largura_no: float = 0.0) -> ModeloBT:
+           diretas: bool = False) -> ModeloBT:
     """B3, passos 1 a 3 do cabeçalho. `reacoes` deve vir do mesmo carregamento sem o peso próprio (o peso próprio vai
     direto às estacas e não passa pelas bielas, D-206). `arranques`: id do pilar → `ArranquePilar` no sistema do bloco
     (`arranque.no_bloco`); com a combinação `carga.nome`, a parte tracionada do pilar vem das barras (Q.5d3)."""
@@ -446,7 +446,7 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
     if braco not in BRACOS:
         raise ValueError(f"braço da treliça {braco!r} ({' ou '.join(BRACOS)})")
     # D-202: z = β·d; D-706: z = d − x/2 como o MBT do TQS
-    z_top = dl + (beta * d if braco == "β·d" else braco_tqs(bloco, carga, d, largura_no=largura_no)[1])
+    z_top = dl + (beta * d if braco == "β·d" else braco_tqs(bloco, carga, d)[1])
     avisos = list(reacoes.avisos)
     for r in reacoes.estacas:                            # Q.5d2b: momento da cabeça engastada por binário (D-252)
         e_ = next(e for e in bloco.estacas if e.id == r.id)

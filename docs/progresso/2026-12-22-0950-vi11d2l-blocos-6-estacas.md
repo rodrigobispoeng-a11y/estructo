@@ -7,3 +7,5 @@
 - A sexta linha, o B2 em y (+12 %), é a malha uniforme que a D-2446 já tirou do placar.
 - Testes: `tests/test_blocos_no_tres_colunas_d2447.py`; blocos, fundações, critérios e placar.
 - Pendência: placar do TRANS-16 no notebook com as D-2446 e D-2447.
+- **Correção da D-2446:** o placar do TRANS-5 com o #1955 deu 60 fora e fundações 16/0, mas o B8 ficou sem armadura: o limite do nó
+  também encurtava o braço da treliça, que virava mecanismo. O limite agora vale só no MBT, com teste do B8.

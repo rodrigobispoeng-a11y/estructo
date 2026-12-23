@@ -47,3 +47,28 @@ def test_desliga_so_quando_o_tqs_nao_calculou_em_nenhuma_planta(tmp_path, grelha
         edificio.norma = "NBR 6118:2023"
         assert not hp.no_portico(projeto, edificio)
         assert not hp.na_grelha(projeto, edificio, SimpleNamespace(id="P"))
+
+
+@pytest.mark.parametrize("texto, avisa", [(SEM, True), (COM, False)])
+def test_a_importacao_avisa_e_nao_mexe_no_calculo(tmp_path, monkeypatch, texto, avisa):
+    from estructo.tqs import importar_rpus as ir
+    (tmp_path / "RPU-0003.DAT").write_bytes(b"")
+    (tmp_path / "FOR0003M.GRE").write_bytes(texto.encode("cp850"))
+    rpu, reg = SimpleNamespace(), SimpleNamespace(numero=1)
+    monkeypatch.setattr(ir, "ler_pavimento", lambda *_a: (SimpleNamespace(rpus=[reg]), [reg]))
+    monkeypatch.setattr(ir, "rpu_do_tqs", lambda *_a: rpu)
+    monkeypatch.setattr(ir, "altura_da_rpu", lambda *_a: None)
+    monkeypatch.setattr(ir, "rtes_do_tqs", lambda *_a: ([], []))
+    pav = SimpleNamespace(id="p", nome="Tipo", rpus=[], rtes=[])
+    avisos = ir.importar_rpus(SimpleNamespace(pavimentos=[pav]), {"p": tmp_path})
+    assert any("D-2599" in a for a in avisos) == avisa
+    assert pav.rpus == [rpu]
+
+
+def test_criterio_da_linha_de_comando_no_tipo_dele():
+    from tools.validar_obra import criterio_tipado
+    assert criterio_tipado("lajes_prot_hiperestatico_portico", 0.0) == "Não"
+    assert criterio_tipado("lajes_prot_hiperestatico_portico", 1.0) == "Sim"
+    assert criterio_tipado("vigas_mesa_extremo_pelo_momento", 0.0) is False
+    with pytest.raises(SystemExit):
+        criterio_tipado("p_delta_aplicar", 1.0)

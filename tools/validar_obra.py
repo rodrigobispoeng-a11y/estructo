@@ -249,6 +249,20 @@ def folga_vigas_tres_casas(pasta_tqs, lido, fck_v, fck_p, projeto, comps_vigas, 
     return saida
 
 
+def criterio_tipado(chave: str, valor: float):
+    """O 1/0 da linha de comando no tipo do critério: como número, a sobrescrita de «sim/não» (VI.11b) e de «escolha»
+    (D-2599) era ignorada em silêncio."""
+    from estructo import criterios as cr
+    d = cr.POR_CHAVE.get(chave)
+    if d is None:
+        raise SystemExit(f"critério desconhecido: {chave}")
+    if d.tipo == "escolha":
+        if set(d.opcoes) != {"Sim", "Não"}:
+            raise SystemExit(f"{chave}: critério de escolha, sem valor numérico ({', '.join(d.opcoes)})")
+        return "Sim" if valor else "Não"
+    return bool(valor) if d.tipo == "sim/não" else valor
+
+
 def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, processos: int = 0,
             lajes_tqs: str = "", criterios_extra: dict[str, float] | None = None,
             folga_tres_casas: bool = True, folga_tres_casas_aco: bool = True) -> dict:
@@ -290,18 +304,7 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
         from estructo.modelo import Criterio
         nomes = set(criterios_extra)
         projeto.criterios = [c for c in projeto.criterios if c.chave not in nomes]
-        # VI.11b: critério sim/não vem como 0/1 na linha de comando; como número a sobrescrita era ignorada em silêncio
-        from estructo import criterios as cr
-        def _tipado(k, v):
-            d = cr.POR_CHAVE.get(k)
-            if d is None:
-                raise SystemExit(f"critério desconhecido: {k}")
-            if d.tipo == "escolha":                     # D-2599: também era ignorada em silêncio
-                if set(d.opcoes) != {"Sim", "Não"}:
-                    raise SystemExit(f"{k}: critério de escolha, sem valor numérico ({', '.join(d.opcoes)})")
-                return "Sim" if v else "Não"
-            return bool(v) if d.tipo == "sim/não" else v
-        projeto.criterios += [Criterio(k, _tipado(k, v), "edifício", edificio.id) for k, v in criterios_extra.items()]
+        projeto.criterios += [Criterio(k, criterio_tipado(k, v), "edifício", edificio.id) for k, v in criterios_extra.items()]
         _log("critérios da rodada: " + ", ".join(f"{k}={v:g}" for k, v in criterios_extra.items()))
 
     _log("processamento global")
@@ -340,7 +343,7 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
     medidas = {"Máquina": f"{platform.node()} ({os.cpu_count()} processadores lógicos, {n} processos)",
                "fck adotado": _fck_adotado(lido, fck_v, edificio),
                **({"Hiperestático das RPUs": "fora da comparação, o TQS não o calculou nesta obra (D-2599)"}
-                  if sem_hiper else {}),
+                  if any(c in projeto.criterios for c in sem_hiper) else {}),
                "Tempos": ", ".join(f"{k} {v:.0f} s" for k, v in tempos.items())}
     rel = ob.consolidar(rotulo or edificio.nome, areas, estab, [*erros, *avisos, *(f"Importação: {a}" for a in
                                                                                   avisos_imp)],

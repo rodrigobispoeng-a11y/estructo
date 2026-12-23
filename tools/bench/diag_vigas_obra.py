@@ -34,7 +34,8 @@ def processar(pasta: str, criterios_extra: dict, processos: int) -> dict:
     from estructo import execucao_global as eg
     from estructo.modelo import Criterio, Obra, Projeto
     from estructo.tqs import edificio_pasta as ep
-    from tools.validar_obra import _fck_do_tqs
+    from estructo.tqs.importar_rpus import criterios_sem_hiperestatico
+    from tools.validar_obra import _fck_do_tqs, criterio_tipado
     fck_v, fck_p = _fck_do_tqs(pasta)
     lido = ep.ler_pasta(pasta)
     edificio, _av = ep.importar(lido, fck_v or 25.0, semente_ids=f"VI.10:{Path(pasta).name}",
@@ -42,12 +43,10 @@ def processar(pasta: str, criterios_extra: dict, processos: int) -> dict:
     if fck_p:
         edificio.fck_pilares = fck_p
     projeto = Projeto(obra=Obra("diagnóstico", autores=["Eng. Rodrigo"]), edificios=[edificio],
-                      criterios=ep.criterios_do_tqs(lido, edificio))
+                      criterios=[*ep.criterios_do_tqs(lido, edificio), *criterios_sem_hiperestatico(lido, edificio)])
     if criterios_extra:
-        from estructo import criterios as cr
         projeto.criterios = [c for c in projeto.criterios if c.chave not in criterios_extra]
-        projeto.criterios += [Criterio(k, bool(v) if cr.POR_CHAVE[k].tipo == "sim/não" else v, "edifício",
-                                       edificio.id) for k, v in criterios_extra.items()]
+        projeto.criterios += [Criterio(k, criterio_tipado(k, v), "edifício", edificio.id) for k, v in criterios_extra.items()]
     r = eg.executar(projeto, edificio, GRUPOS, processos=processos)
     for k, v in {**r.erros, **r.erros_vigas}.items():
         print(f"erro {k}: {v}", flush=True)

@@ -17,7 +17,8 @@ CRITERIOS = {
     "grelha_ponta_plastificada_pilar_g11": 1.0, "grelha_capitel_macica_divisor_flexao": 2.0, "grelha_capitel_macica_divisoes": 1.0,
     "grelha_divisor_plastificacao_trelicada": 200.0, "grelha_divisor_plastificacao_borda_trelicada": 200.0,
     "grelha_nervurada_plastifica_extremos": 0.0, "peso_especifico_concreto_armado": 24.516625, "vigas_d_estribo_s_minimo": 0.1,
-    "vigas_estribo_s_minimo": 0.1, "psi0_variavel": 0.8, "psi1_variavel": 0.7, "psi2_variavel": 0.6, "gama_g_favoravel": 1.4}
+    "vigas_estribo_s_minimo": 0.1, "psi0_variavel": 0.8, "psi1_variavel": 0.7, "psi2_variavel": 0.6, "gama_g_favoravel": 1.4,
+    "els_fator_modulo": 1.1}
 
 
 def main(argv=None) -> None:

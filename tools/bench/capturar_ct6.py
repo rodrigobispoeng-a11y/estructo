@@ -1,5 +1,5 @@
 """CT.6: plantas positiva e negativa da treliçada com blocos de calha e um shaft de 1 × 1 m na L1 (cada nervura transversal
-com a armadura dela), em PDF e PNG com as penas da folha. Uso: python tools/bench/capturar_ct6.py <saída>"""
+com a armadura dela), em PDF e PNG com as penas da folha. Uso: python tools/bench/capturar_ct6.py <saída> [x0 y0 x1 y1 do shaft, m]"""
 from __future__ import annotations
 
 import sys
@@ -11,7 +11,12 @@ SHAFT = [(2.0, 2.0), (3.0, 2.0), (3.0, 3.0), (2.0, 3.0)]
 
 
 def main(argv=None) -> int:
-    saida = Path(list(argv or sys.argv[1:])[0])
+    args = list(argv or sys.argv[1:])
+    saida = Path(args[0])
+    shaft = SHAFT
+    if len(args) == 5:
+        x0, y0, x1, y1 = map(float, args[1:])
+        shaft = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
     saida.mkdir(parents=True, exist_ok=True)
     from estructo.aplicacoes import laje_desenho as ld
     from estructo.modelo import comandos as cm
@@ -21,7 +26,7 @@ def main(argv=None) -> int:
     from tools.bench.capturar_ct4 import desenhar
     proj, ed, pav, _l2 = ct3._edificio(ct3._item())
     l1 = next(x for x in pav.lajes if x.nome == "L1")
-    pav.aberturas.append(el.Abertura("A1", laje_id=l1.id, contorno=SHAFT))
+    pav.aberturas.append(el.Abertura("A1", laje_id=l1.id, contorno=shaft))
     cm.Historico(proj).executar(en.distribuir_nas_lajes(ed, [l1.id], ct3._item(), 0.04, 0.0, en.CriteriosDistribuicao()))
     docs, avisos = ld.documentos(proj, ed, pavimentos={pav.id})
     for i, doc in enumerate(docs):

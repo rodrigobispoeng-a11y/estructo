@@ -395,12 +395,10 @@ def segunda_ordem_modulo_norma_antes_d2600():
 @pytest.fixture(scope="module")
 def servico_modulo_norma_antes_d2603():
     """VI.11d3c13 (D-2603, 23/12/2026): os oráculos das flechas e dos deslocamentos do vento escritos com o Ecs da 8.2.8 rodam
-    com os padrões de antes de `servico_modulo_tf_tqs` («não») e de `els_fator_modulo` (1,0), sem mudar o oráculo; o módulo
-    do TQS tem o próprio teste (test_servico_modulo_tqs_d2603)."""
+    com o padrão de antes de `servico_modulo_tf_tqs` («não»), sem mudar o oráculo; o módulo do TQS tem o próprio teste
+    (test_servico_modulo_tqs_d2603)."""
     mp = _padrao_antigo("servico_modulo_tf_tqs", 0.0)
-    mp2 = _padrao_antigo("els_fator_modulo", 1.0)
     yield
-    mp2.undo()
     mp.undo()
 
 

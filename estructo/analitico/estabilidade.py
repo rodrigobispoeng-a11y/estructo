@@ -331,7 +331,7 @@ def deslocamentos_els(snap: ct.AnalysisSnapshot, caso: str, direcao: tuple[float
                       fator_u: float = 1.0) -> DeslocamentosEls:
     """Deslocamentos horizontais do caso de vento `caso` (nodal, S.11a) no ELS, 13.3: o caso resolvido no conjunto ELS
     (inércia bruta, sem os redutores de 15.7.3) com o módulo E = fator_modulo·Ecs em todos os materiais (critério
-    `els_fator_modulo`, padrão 1,1 como o PORTELS do TQS, D-2603; 1 = Ecs, como o IBRACON 12.7.7) e multiplicado por ψ1
+    `els_fator_modulo`, padrão 1 = Ecs, 14.5.2 e IBRACON 12.7.7; 1,1 nos importados do TQS, D-2603) e multiplicado por ψ1
     (combinação frequente, só o vento) e por `fator_u` (o módulo em tf/m² a 10 kN por tf, D-2603).
     Pisos: as cotas das forças nodais do caso. O deslocamento do piso é o maior, na direção do vento, entre os nós do
     nível (como o ΔP do α, D-369); o relativo é o maior em módulo entre os nós da mesma prumada (x, y a 1 cm) do piso e

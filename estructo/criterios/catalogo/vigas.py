@@ -151,6 +151,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "NBR 6118 17.2.4.1; RELDTFPS do TQS V25 da EST-OP-TRANS-16 (Tipo 1, V6 15 × 50 no P7: As 23,16 e "
                       "Asl 15,24 cm² com CG 14,9 cm) (D-2443)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
+    # VI.11d3c18 (23/12/2026, D-2607): a bitola da comprimida nesse d′ fixo
+    DefinicaoCriterio("vigas_d_comprimida_bitola", "Vigas do edifício: na armadura dupla, bitola da armadura comprimida "
+                      "no d′ da face oposta, cobrimento + máx(estribo; 6 mm) + metade dela (0 = o d′ fixo da seção, com a "
+                      "bitola longitudinal dos critérios), mm", "Vigas: dimensionamento", 10.0, 0.0, 40.0,
+                      "comprimento_armadura",
+                      "NBR 6118 17.2.4.1; RELDTFNG e RELDTFPS do TQS (15 edifícios de teste): d′ da comprimida − c = 1,1 cm "
+                      "com estribo ø5 e ø6,3, 1,3 com ø8, 1,5 com ø10 e 1,75 com ø12,5 (D-2607)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",)),
     # VI.11c2z (22/12/2026, D-2436): uma bitola só no negativo do apoio com vão dos dois lados, a maior das duas.
     # Ligado em 22/12 (D-2490): com a escolha direta, a «maior» acerta 176 de 176 lados dos 88 apoios do RELGER
     DefinicaoCriterio("vigas_d_bitola_unica_apoio", "Vigas do edifício: no arranjo da altura útil do negativo de um "
@@ -466,6 +474,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "13 pontos da VGESFS (Piso 2 V5 vão 5 da obra-padrão: pico de 24,4 kN·m entre os pontos, TQS "
                       "23,7) (D-2492; ligado com o d′ mínimo do positivo, D-2495)",
                       ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras")),
+    # VI.11d2s8 (23/12/2026, D-2624): ponta da viga em outra viga lida no eixo da que recebe, como o CAD/Vigas do TQS
+    DefinicaoCriterio("vigas_extremo_em_viga_no_eixo",
+                      "Vigas do edifício: na ponta que termina em outra viga, esforços lidos no eixo dela (sim, como o "
+                      "CAD/Vigas do TQS; não, no eixo efetivo, a no máximo 0,3·h da face); só muda em viga de apoio larga",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "VGESFS e RELGER do TQS V26: V6 e V8 da Transição na V1 de 60 cm, momento do ponto 0 igual ao do "
+                      "eixo da V1 (D-2624)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
     # VI.11c3b (22/12/2026, D-2438): TSd pela poligonal dos 13 pontos entre os eixos efetivos, como o CAD/Vigas do TQS
     DefinicaoCriterio("vigas_torcao_leitura_tqs",
                       "Vigas: torção: TSd como o CAD/Vigas do TQS, em linha reta entre os 13 pontos dos eixos efetivos "
@@ -740,7 +757,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_d_cg_minimo_positivo": ("Vigas",),
     "vigas_d_escolha_direta": ("Vigas",),
     "vigas_positivo_pontos_leitura": ("Vigas",),
+    "vigas_extremo_em_viga_no_eixo": ("Vigas",),                                     # D-2624
     "vigas_d_comprimida_fixa": ("Vigas",),
+    "vigas_d_comprimida_bitola": ("Vigas",),
     "vigas_torcao_leitura_tqs": ("Vigas",),
     "vigas_materiais_kgf_tqs": ("Vigas",),
     "vigas_d_estribo_do_vao": ("Vigas",),

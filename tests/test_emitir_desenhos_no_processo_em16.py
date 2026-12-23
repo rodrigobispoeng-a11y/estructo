@@ -59,15 +59,15 @@ def _caso(tmp_path, monkeypatch, conta, pegar=False):
     passos = []
     original = emt._Paralelo.enviar
 
-    def enviar(self, edificio_id, alvo, caminhos, criterios, titulo, desenhos=(), refazer_ids=()):
+    def enviar(self, edificio_id, alvo, caminhos, criterios, titulo, desenhos=(), refazer_ids=(), vistas=()):
         passos.append(("enviar", alvo.conteudo, tuple(refazer_ids)))
         if pegar and alvo.conteudo == "Formas":                    # na fila sem processo livre: o principal pega
             from concurrent.futures import Future
             futuro = Future()
-            self.tarefas.append((futuro, (edificio_id, alvo, caminhos, criterios, titulo, desenhos, refazer_ids)))
+            self.tarefas.append((futuro, (edificio_id, alvo, caminhos, criterios, titulo, desenhos, refazer_ids, vistas)))
             self.enviadas += 1
             return futuro
-        return original(self, edificio_id, alvo, caminhos, criterios, titulo, desenhos, refazer_ids)
+        return original(self, edificio_id, alvo, caminhos, criterios, titulo, desenhos, refazer_ids, vistas)
     monkeypatch.setattr(emt._Paralelo, "enviar", enviar)
 
     def refazer_daqui(excluir=frozenset(), folhas=None):

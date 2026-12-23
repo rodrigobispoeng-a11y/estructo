@@ -585,7 +585,8 @@ def _sem_o_que_a_analise_nao_le(edificio):
     (`processamento.FORA_DA_ANALISE`: os cabos em planta que o «Gerar detalhamento» acrescenta depois do global). O
     original não muda."""
     import copy
-    from estructo.processamento import FORA_DA_ANALISE
+    from estructo.processamento import FORA_DA_ANALISE, sem_opcoes_de_desenho
+    edificio = sem_opcoes_de_desenho(edificio)
     if not any(getattr(p, c, None) for p in edificio.pavimentos for c in FORA_DA_ANALISE):
         return edificio
     leve = copy.copy(edificio)

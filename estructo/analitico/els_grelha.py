@@ -18,6 +18,8 @@ decisão do Eng. Rodrigo de 13/11/2026: o ELS das vigas é verificado na grelha 
   `grelha_nl_taxa_minima_lajes` nas lajes, 0,67·0,15 % de 19.3.3.2) só na face tracionada, sem As′, com o CG a
   `grelha_nl_distancia_armadura` da face (hipótese conservadora: menos aço, menos rigidez, mais flecha; D-189).
 - Só combinações de serviço (a rigidez de Branson é de ELS).
+- D-2605 (23/12/2026): o padrão é o método do TQS (`resolver_incrementos_tqs`: incrementos iguais sem iterar, seção
+  homogeneizada, expoente 4); a secante e o incremental com relaxação acima continuam como opções de `grelha_nl_metodo`.
 - Fluência (flecha diferida, 17.3.2.1.2) fica com quem verifica a flecha (vigas e lajes), sobre a flecha imediata daqui.
 """
 from __future__ import annotations
@@ -331,8 +333,12 @@ class _Calculo:
     def avisos_finais(self) -> list[str]:
         if not self.sem_tracao:
             return []
-        return [f"S4C-SEM-ARMADURA-TRACIONADA: {len(self.sem_tracao)} barra(s) fissurada(s) com a armadura informada "
-                "nula na face tracionada"]
+        return [_aviso_sem_tracao(self.sem_tracao)]
+
+
+def _aviso_sem_tracao(barras) -> str:
+    return (f"S4C-SEM-ARMADURA-TRACIONADA: {len(barras)} barra(s) fissurada(s) com a armadura informada "
+            "nula na face tracionada")
 
 
 @dataclass
@@ -633,18 +639,165 @@ def combinar_resultados(pares) -> ss.ResultadoSnapshot:
                    locais=soma("locais"))
 
 
+# --- D-2605 (VI.11d3c14, 23/12/2026): a grelha não linear como a do TQS --------------------------------------------
+# Lido no FOR<n>N.R<c> do TQS V26 (EST-OP-CARGAS-16B, Tipo 1, GRELHANL.DAT de fábrica: NINC 12, NINC1 5, NINC2 5, CEB90 1,
+# NDIV2 0): a rigidez de 200 barras × incrementos fissurados sai igual à destas fórmulas a menos de 0,0005.
+
+
+@dataclass(frozen=True)
+class IncrementosTQS:
+    """Critérios do GRELHANL: incrementos de carga (total, os da permanente imediata e os das demais permanentes) e o d′
+    das vigas (DLVIGA) e das lajes (DLLAJE), em m."""
+    total: int = 12
+    imediata: int = 5
+    permanentes: int = 5
+    d_viga: float = 0.04
+    d_laje: float = 0.025
+
+
+def propriedades_tqs(sec: fx.Secao, positivo: bool, ae: float, as_t: float, as_c: float, dl: float,
+                     fct_mpa: float) -> tuple[float, float, float]:
+    """(I homogeneizada no estádio I, Mr, III) da seção (cm⁴, kN·cm, cm⁴), com As e As′ (cm²) a `dl` cm das faces:
+    estádio I com a seção de concreto cheia mais (αe − 1)·As e (αe − 1)·As′; Mr = α·fct·I/yt dela (17.3.1), α = 1,5 na
+    retangular e 1,2 na T, com a mesa em cima ou embaixo (KFTL e KFTVT; a T_nervura também); III com αe·As e
+    (αe − 1)·As′."""
+    ac, y0 = sec.area, sec.y_cg                                      # y a partir da face de cima
+    yt_, yc_ = (sec.h - dl, dl) if positivo else (dl, sec.h - dl)
+    at, ap = (ae - 1.0) * as_t, (ae - 1.0) * as_c
+    area = ac + at + ap
+    y = (ac * y0 + at * yt_ + ap * yc_) / area
+    i1 = sec.inercia + ac * (y0 - y) ** 2 + at * (yt_ - y) ** 2 + ap * (yc_ - y) ** 2
+    alfa = 1.2 if sec.hf > 0 and sec.bf > sec.bw else 1.5
+    mr = alfa * fct_mpa / 10.0 * i1 / (sec.h - y if positivo else y)
+    i2 = els.estadio2(sec, positivo, ae, as_t, sec.h - dl, as_c * (ae - 1.0) / ae, dl).i if as_t > 0.0 else 0.0
+    return i1, mr, i2
+
+
+def rigidez_tqs(i1: float, mr: float, i2: float, ma: float) -> float:
+    """A inércia da barra (17.3.2.1.1) com o expoente 4, o da fórmula de Branson na seção (o 3 é o da média do vão;
+    Branson, «Instantaneous and time-dependent deflections of simple and continuous reinforced concrete beams», HPR 7,
+    1965): cada barra curta da grelha é uma seção."""
+    if ma <= mr or i2 >= i1:
+        return i1
+    r4 = (mr / ma) ** 4
+    return r4 * i1 + (1.0 - r4) * i2
+
+
+def resolver_incrementos_tqs(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edificio,
+                             armaduras: dict[str, ArmaduraBarra] | None = None,
+                             inc: IncrementosTQS | None = None) -> tuple[ResultadoNaoLinear | None, ...]:
+    """D-2605: a grelha não linear do TQS. A combinação entra em `inc.total` incrementos IGUAIS da carga toda (não por caso);
+    cada um é uma resolução linear com a rigidez de `rigidez_tqs` nos momentos acumulados até o anterior (o maior das
+    duas pontas da barra), sem iterar, e os deslocamentos e esforços se somam. A barra sem armadura informada fica com
+    a taxa mínima na face tracionada, só no estádio II.
+
+    Devolve os acumulados no fim dos incrementos da permanente imediata, das demais permanentes e do último (None na
+    parcela sem incrementos), como `resolver_por_parcelas`: o α de cada parcela multiplica os incrementos dela."""
+    inc = inc or incrementos_do_criterio(projeto, edificio)
+    if inc.total < 1 or inc.imediata < 0 or inc.permanentes < 0 or inc.imediata + inc.permanentes > inc.total:
+        raise ValueError(f"incrementos da grelha não linear: {inc.imediata} (grelha_nl_incrementos_imediata) + {inc.permanentes} "
+                         f"(grelha_nl_incrementos_permanentes) passam do total, {inc.total} (grelha_nl_incrementos)")
+    armaduras = armaduras or {}
+    pr = _preparar(snap, replace(c, parcelas=tuple((k, f / inc.total) for k, f in c.parcelas)), projeto, edificio, armaduras,
+                   hash_=False)
+    taxa, taxa_laje = pr.calc_args[3], pr.calc_args[4]
+    materiais = pr.calc_args[1]
+    barras = {b.id: b for b in pr.s0.barras if b.id in pr.alvo}
+    # a barra de laje maciça «plastificada» na borda (I ÷ 40, CRITGRE) fica com a inércia da seção cheia, como no TQS: a grelha
+    # não linear recalcula a rigidez pela geometria e pelo aço, e a borda deixa de ser rótula. Sem caso conferido (nervuradas,
+    # treliçadas, com capitel e as do pavimento com RPU), a redução da elástica continua (hipótese conservadora: mais flecha)
+    div = float(cr.valor_efetivo("grelha_divisor_plastificacao", projeto.criterios, edificio.norma, edificio=edificio.id).valor)
+    cheias = _macicas_conferidas(edificio)
+    base = {bid: 1.0 if barras[bid].tipo == "grelha_laje" and div > 1.0 and abs(v * div - 1.0) < 1e-9
+            and any(o.elemento_id in cheias for o in barras[bid].origem) else v for bid, v in pr.base.items()}
+    rc = ss.ResolucaoComTrocas(pr.s0, c.nome, guardadas=(nu.MontagemGuardada(), nu.MontagemGuardada()))
+    guardado: dict = {}
+    sem_tracao: set[str] = set()
+
+    def fator(bid: str, my: float, res) -> float:
+        sec, escala = pr.alvo[bid]
+        b, mat = barras[bid], materiais[barras[bid].material_id]
+        positivo = (my < 0.0) == (res.eixos[bid][2][2] > 0.0)
+        p = guardado.get((bid, positivo))
+        if p is None:
+            laje = b.tipo == "grelha_laje"
+            dl = (inc.d_laje if laje else inc.d_viga) * 100.0
+            ae = m6118.ES_ACO_PASSIVO / (res.modulos[b.material_id][0] / 1.0e3)
+            fct = m6118.resistencia_tracao_media(mat.fck, edificio.norma)
+            a = armaduras.get(bid)
+            if a is None:
+                i1, mr, _i2 = propriedades_tqs(sec, positivo, ae, 0.0, 0.0, dl, fct)
+                i2 = propriedades_tqs(sec, positivo, ae, (taxa_laje if laje else taxa) * sec.area, 0.0, dl, fct)[2]
+            else:
+                inf, sup = a.as_inf / escala * 1.0e4, a.as_sup / escala * 1.0e4
+                i1, mr, i2 = propriedades_tqs(sec, positivo, ae, *((inf, sup) if positivo else (sup, inf)), dl, fct)
+            p = guardado[(bid, positivo)] = (i1, mr, i2, sec.inercia)
+        ma = abs(my) / escala * 100.0
+        if p[2] <= 0.0 and ma > p[1]:
+            sem_tracao.add(bid)
+        return rigidez_tqs(p[0], p[1], p[2], ma) / p[3]
+
+    res = rc.resolver({}).completo()                                  # só os eixos e os módulos: a rigidez é a da bruta
+    fatores = {bid: fator(bid, 0.0, res) for bid in pr.alvo}
+    marcas = (inc.imediata, inc.imediata + inc.permanentes, inc.total)
+    usados, trocadas, soma, historia, marcados = {}, {}, None, [], {}
+    for k in range(1, inc.total + 1):
+        mudou = [bid for bid, f in fatores.items() if usados.get(bid) != f]
+        if mudou:
+            for bid in mudou:
+                trocadas[bid] = _barra_com_fator(barras[bid], base, pr.conjunto, fatores[bid])
+                usados[bid] = fatores[bid]
+            res = rc.resolver(trocadas).completo()
+        soma = res if soma is None else combinar_resultados([(1.0, soma), (1.0, res)])
+        no, w = max(((n, -d[2]) for n, d in soma.deslocamentos.items()), key=lambda t: t[1], default=("", 0.0))
+        historia.append(EtapaCarga(k / inc.total, 1, float(w), no, {n: float(-d[2]) for n, d in soma.deslocamentos.items()}))
+        if k in marcas:
+            ck = replace(c, parcelas=tuple((caso, f * k / inc.total) for caso, f in c.parcelas))
+            sk = _com_fatores(_caso_da_combinacao(snap, ck, hash_=False), base, pr.conjunto, fatores, hash_=k == inc.total)
+            avisos = pr.avisos + ([_aviso_sem_tracao(sem_tracao)] if sem_tracao else [])
+            marcados[k] = ResultadoNaoLinear(c if k == inc.total else ck, sk, replace(soma, hash_snapshot=sk.hash),
+                                             dict(fatores), k, tuple(avisos), tuple(historia))
+        if k < inc.total:
+            for bid in fatores:
+                f = soma.esforcos[bid]
+                fatores[bid] = fator(bid, max(-f[4], f[10], key=abs), res)    # My interno nas pontas i e j
+    # o último é sempre a combinação inteira, também quando não sobra incremento sem α (imediata + permanentes = total)
+    return tuple(marcados[k] if k > a else None for a, k in zip((0,) + marcas[:2], marcas[:2])) + (marcados[inc.total],)
+
+
+def _macicas_conferidas(edificio) -> set[str]:
+    """As lajes maciças comuns (sem nervura, capitel nem RPU no pavimento), as do caso conferido no TQS (D-2605)."""
+    return {x.id for p in edificio.pavimentos if not p.rpus for x in p.lajes
+            if x.tipo == "Maciça" and x.nervura is None and not x.capiteis_macica}
+
+
+def incrementos_do_criterio(projeto, edificio) -> IncrementosTQS:
+    def crit(chave):
+        return float(cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor)
+    return IncrementosTQS(*(int(round(crit(k))) for k in ("grelha_nl_incrementos", "grelha_nl_incrementos_imediata",
+                                                         "grelha_nl_incrementos_permanentes")),
+                          crit("grelha_nl_distancia_armadura"), crit("grelha_nl_distancia_armadura_lajes"))
+
+
+def como_o_tqs(projeto, edificio) -> bool:
+    return cr.valor_efetivo("grelha_nl_metodo", projeto.criterios, edificio.norma, edificio=edificio.id).valor == TQS
+
+
 INCREMENTAL, SECANTE = "Incremental com relaxação", "Secante (D-404)"
+TQS = "Incrementos como o TQS"
 
 
 def resolver_pelo_criterio(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edificio,
                            armaduras: dict[str, ArmaduraBarra] | None = None) -> ResultadoNaoLinear:
-    """L.6c: a grelha não linear pelo método da Central de critérios (`grelha_nl_metodo`, padrão a incremental com
-    relaxação da D-821; `grelha_nl_etapas`). É a entrada que as flechas e a vibração usam."""
+    """L.6c: a grelha não linear pelo método da Central de critérios (`grelha_nl_metodo`, padrão a do TQS, D-2605; a
+    incremental com relaxação da D-821 usa `grelha_nl_etapas`). É a entrada que as flechas e a vibração usam."""
     def crit(chave):
         return cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor
+    if crit("grelha_nl_metodo") == TQS:
+        return resolver_incrementos_tqs(snap, c, projeto, edificio, armaduras)[-1]
     if crit("grelha_nl_metodo") == SECANTE:
         return resolver(snap, c, projeto, edificio, armaduras)
     return resolver_incremental(snap, c, projeto, edificio, armaduras, etapas=int(round(float(crit("grelha_nl_etapas")))))
 
 
-__all__ = ["grupos_da_flecha", "resolver_por_parcelas", "combinar_resultados", "ArmaduraBarra", "resolver_pelo_criterio", "INCREMENTAL", "SECANTE", "ResultadoNaoLinear", "EtapaCarga", "resolver", "resolver_incremental", "fator_branson", "TOL_FATOR", "MAX_ITERACOES"]
+__all__ = ["IncrementosTQS", "TQS", "como_o_tqs", "propriedades_tqs", "rigidez_tqs", "resolver_incrementos_tqs", "grupos_da_flecha", "resolver_por_parcelas", "combinar_resultados", "ArmaduraBarra", "resolver_pelo_criterio", "INCREMENTAL", "SECANTE", "ResultadoNaoLinear", "EtapaCarga", "resolver", "resolver_incremental", "fator_branson", "TOL_FATOR", "MAX_ITERACOES"]

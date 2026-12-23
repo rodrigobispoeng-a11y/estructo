@@ -405,6 +405,16 @@ def servico_modulo_norma_antes_d2603():
 
 
 @pytest.fixture(scope="module")
+def grelha_nl_incremental_antes_d2605():
+    """VI.11d3c14 (D-2605, 23/12/2026): os oráculos escritos com a grelha não linear da D-821 (Ic bruta, expoente 3, iteração
+    até o equilíbrio) rodam com o padrão de antes de `grelha_nl_metodo`, sem mudar o oráculo; o método do TQS tem o próprio
+    teste (test_grelha_nl_incrementos_tqs_d2605)."""
+    mp = _padrao_antigo("grelha_nl_metodo", "Incremental com relaxação")
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
 def pilares_le_piso_a_piso_antes_d2449():
     """VI.11d2n (D-2449, 22/12/2026): os testes escritos com ℓe = altura do lance como mínimo (λ = 3,00·√12/h) rodam com
     o padrão de antes de `pilares_le_entre_eixos` («não»), sem mudar o oráculo; a regra nova tem o próprio teste

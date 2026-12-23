@@ -353,7 +353,6 @@ class Resultado:
     motivo: str = ""
     curva: list = field(default_factory=list)   # controle por deslocamento: (fator, reação em kN)
     reacao_max: float = 0.0                       # kN, pico da reação no controle por deslocamento
-    estados: list = field(default_factory=list)   # (carga ou fator, u) de cada passo equilibrado, com `guardar`
 
     @property
     def parou_por_criterio(self) -> bool:
@@ -711,7 +710,7 @@ def _principais(eps: np.ndarray) -> np.ndarray:
 def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100, fator_max: float = 10.0,
              precisao: float = 0.002, deslocamento: dict[int, float] | None = None,
              carga_generalizada: np.ndarray | None = None, desloc_ref: float = 0.0002,
-             placas_rigidas: list | None = None, parada: bool = True, guardar: bool = False) -> Resultado:
+             placas_rigidas: list | None = None, parada: bool = True) -> Resultado:
     """Fator de carga último por controle de carga (3.6.7): sobe o fator em passos; um passo que não equilibra é
     dividido ao meio; para quando o passo fica menor que `precisao` (relativo ao último fator equilibrado). Cada passo
     é resolvido pelo método de Newton com a rigidez secante (3.6.5).
@@ -737,10 +736,7 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
     dividido ao meio (bisseção) até a precisão; a carga última é a do último passo aceito."""
     if carga_generalizada is not None and deslocamento:
         raise ValueError("use deslocamento imposto ou carga generalizada, não os dois")
-    if hasattr(m, "montar"):                            # malha qualquer de quadriláteros (`estructo.mef.csfm`)
-        elems, segs = m.montar()
-    else:
-        elems, segs = _montar(m) if m.ndim == 2 else _montar_3d(m)
+    elems, segs = _montar(m) if m.ndim == 2 else _montar_3d(m)
     ndof = m.ndim * m.n_nos
     c, aco = m.concreto, m.aco
     Ec, fct = c.E, c.fct
@@ -766,9 +762,6 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
             rp.append(np.repeat(e.gl, ne)); cp.append(np.tile(e.gl, ne)); vp.append(Ke.ravel())
     Kpl = (coo_matrix((np.concatenate(vp), (np.concatenate(rp), np.concatenate(cp))), shape=(ndof, ndof)).tocsr()
            if vp else coo_matrix((ndof, ndof)).tocsr())
-    molas = getattr(m, "molas", None)                   # apoios elásticos, kN/m por gl
-    if molas is not None:
-        Kpl = (Kpl + coo_matrix((molas, (np.arange(ndof), np.arange(ndof))), shape=(ndof, ndof))).tocsr()
     # pontos das barras
     rcr = rho_cr(fct, aco.fyd, aco.Es / Ec)
     bb = np.array([b for s in segs for b in s.b]).reshape(-1, ne)
@@ -952,7 +945,6 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
     P = 0.0
     lam, dlam = 0.0, fator_max / passos
     hist = []
-    estados = []
     curva = []
     kfin = 1.0
     pico, u_pico, lam_pico = 0.0, u, 0.0
@@ -977,8 +969,6 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
         hist.append(lam)
         if gen:
             P = Pt
-        if guardar:
-            estados.append((P if gen else lam, u))
         if len(gl_imp) or gen:
             reac = P if gen else float((sinal * estado(u)[1][gl_imp]).sum())
             curva.append((lam, reac))
@@ -1010,4 +1000,4 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
         lam = lam_pico
     if motivo_parada and abaixo < QUEDA_PASSOS and lam < fator_max - 1e-12:
         motivo = f"critério de parada (3.6.7): {motivo_parada}"
-    return Resultado(lam, u, hist, sig_b, kfin, motivo, curva, pico, estados)
+    return Resultado(lam, u, hist, sig_b, kfin, motivo, curva, pico)

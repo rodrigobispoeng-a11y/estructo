@@ -22,6 +22,8 @@ from estructo.mef import analise as an
 from estructo.mef import malha as mm
 from estructo.mef.modelo import PLANO, Armadura, Modelo, ModeloInvalido
 
+MAXIMO = "a carga chegou ao máximo e não cresce mais"
+DIVERGIU = "a solução deixou de convergir antes do máximo"
 _CANTOS = np.array([(-1, -1), (1, -1), (1, 1), (-1, 1)], float)
 
 
@@ -257,7 +259,7 @@ def _concreto(eps: np.ndarray, c: cs.Concreto, Ec: float, tangente: bool) -> tup
     f = c.fcd
     s3 = -k * f * x3 * (2 - x3)
     d33 = np.where((x3 > 0) & (x3 < 1), f / cs.EPS_C2 * 2 * (1 - x3), 0.0)          # ∂σ3/∂ε3
-    d31 = -_dkc2(e1) * f * x3 ** 2 * np.where(x3 < 1, 1.0, 1.0)                     # ∂σ3/∂ε1, pela redução de kc2
+    d31 = -_dkc2(e1) * f * x3 ** 2                     # ∂σ3/∂ε1, pela redução de kc2
     x1 = np.clip(-e1 / cs.EPS_C2, 0.0, 1.0)
     s1 = -f * x1 * (2 - x1)
     d11 = np.where((x1 > 0) & (x1 < 1), f / cs.EPS_C2 * 2 * (1 - x1), 0.0)
@@ -554,8 +556,16 @@ def calcular(m: Modelo, combinacao: str, malha: mm.MalhaGerada | None = None, av
         raise ModeloInvalido("não há equilíbrio nem com uma fração pequena da carga: confira apoios e armaduras")
     estados = s.no_fator_um(estados)
     pico = int(np.argmax([e[0] for e in estados]))
+    avisos = list(g.avisos)
     if not motivo or pico < len(estados) - 1:
-        motivo = "a carga chegou ao máximo e não cresce mais"
+        (Pa, _, da), (Pb, _, db) = estados[max(pico - 1, 0)], estados[pico]
+        inclinacao = (Pb - Pa) / (db - da) * estados[1][2] / estados[1][0]        # sobre a do começo
+        motivo = MAXIMO
+        if pico == len(estados) - 1 and inclinacao > 0.05:
+            motivo = DIVERGIU
+            avisos.append("A solução deixou de convergir com a carga ainda crescendo, pelo amolecimento do concreto comprimido e "
+                          "fissurado (livro do CSFM, 3.6.7): o resultado é o do último passo em equilíbrio. Malha mais aberta, de 5 a "
+                          "25 elementos na altura da peça, ou armadura na zona fissurada costumam resolver.")
     estados = estados[1:pico + 1]
     us = np.array([e[1] for e in estados])
     sig = np.array([s.tensao_aco(u) for u in us])
@@ -564,4 +574,4 @@ def calcular(m: Modelo, combinacao: str, malha: mm.MalhaGerada | None = None, av
     no, pos = np.unique(cq, return_inverse=True)
     P = [float(e[0]) for e in estados]
     return ResultadoArmado(m, g, combinacao, P[-1], motivo, P, us.reshape(len(us), -1, 2), pl, no, pos.reshape(cq.shape), rho, sig,
-                           list(g.avisos), s.B)
+                           avisos, s.B)

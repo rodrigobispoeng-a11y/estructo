@@ -3163,17 +3163,6 @@ def _centrar_chamadas_no_ferro(ferros, mm, titulos=()) -> None:
     _afastar_textos_das_faixas(ferros, mm)
 
 
-def _centrar_chamadas_no_ferro(ferros, mm) -> None:
-    """Plantas com laje treliçada: a chamada fica sempre centrada no trecho reto, mesmo que outra barra ou linha a cruze
-    (Eng. Rodrigo, 22/12/2026: «texto do ferro centralizado em relação ao ferro, mesmo que cause sobreposição»). Só a
-    linha da faixa da própria barra sai de baixo dela."""
-    if _faixas_fora_das_chamadas(ferros, mm):
-        _afastar_textos_das_faixas(ferros, mm)
-    for f in ferros:                           # as passadas finais (`_resolver_choques_finais` e a seguinte) a mantêm no meio
-        f.chamada_centrada = f.meio_chamada is None and not getattr(f, "chamada_de_canto", False) \
-            and not getattr(f, "toco_do_furo", None)
-
-
 def _caixa_do_texto(t, mm):
     """Retângulo (x0, y0, x1, y1) em m de um texto da planta de lajes (inserção no meio da base, `ferro_desenho`)."""
     from estructo.desenho.fonte_romans import largura_do_texto

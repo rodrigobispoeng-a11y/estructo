@@ -18,6 +18,7 @@ ACOES = (
     ("calculadora.laje", "abrir_calculadora_laje"),  # P.12c-laje
     ("calculadora.escada", "abrir_calculadora_escada"),  # P.12c-escada
     ("calculadora.chumbamento", "abrir_calculadora_chumbamento"),  # FR.8
+    ("calculadora.consolo", "abrir_calculadora_consolo"),  # P.12e1
     ("calculadora.viga", "abrir_calculadora_viga"),  # V.13b (D-289)
     ("calculadora.viga_protendida", lambda j: j.abrir_calculadora_protendida("viga")),  # W.10
     ("calculadora.laje_protendida", lambda j: j.abrir_calculadora_protendida("laje")),  # W.10

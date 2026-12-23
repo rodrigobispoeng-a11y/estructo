@@ -61,7 +61,9 @@ ETAPA = Etapa(11, "Ferramentas", "ferramentas", (
                                         _g("calculadora.laje", "Laje", "laje", palavras=("isolada",)))),
         # FR.8 (procedimento França 9406, D-1243): grupo próprio (o Concreto armado já tem 3 botões grandes)
         GrupoRibbon("Ligações", (_g("calculadora.chumbamento", "Chumbamento", "chumbamento",
-                                    palavras=("concreto existente", "resina", "barra colada", "França")),)),
+                                    palavras=("concreto existente", "resina", "barra colada", "França")),
+                                 _g("calculadora.consolo", "Consolo", "consolo",
+                                    palavras=("console", "neoprene", "almofada", "elastômero", "pré-moldado")))),
         GrupoRibbon("Lajes", (_g("calculadora.puncao", "Punção", "laje_ponto_interno",
                                  palavras=("CalcPunc", "pilar", "laje lisa")),)),
         GrupoRibbon("Fundações", (_g("calculadora.sapata", "Sapata", "sapata", palavras=("SapataCalc",)),

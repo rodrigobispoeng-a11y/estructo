@@ -40,7 +40,9 @@ from estructo_ui.ferramenta_isolada import (
     cartao,
     secao_formulario,
 )
+from estructo_ui.janelas import cenas_calculadoras as cenas
 from estructo_ui.janelas.croqui_calculadora import CroquiEscada
+from estructo_ui.janelas.esquema_3d import QuadroEsquema
 from estructo_ui.textos_tela import nas_unidades_da_tela
 from estructo_ui.exportar_calculadora import Exportador
 
@@ -121,7 +123,7 @@ class CalculadoraEscada(QWidget):
         col.setSpacing(10)
         # AB.3 (06/12/2026): perfil do lance no alto, vivo com os campos; a armadura aparece depois do Calcular
         self.croqui = CroquiEscada()
-        col.addWidget(cartao(self.croqui, "Esquema"))
+        col.addWidget(cartao(QuadroEsquema(self.croqui, lambda: cenas.escada(self.croqui), "Perfil"), "Esquema"))
         for sec in self.secoes.values():
             col.addWidget(sec)
         col.addWidget(self.erro)

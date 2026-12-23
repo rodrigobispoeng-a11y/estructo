@@ -68,6 +68,12 @@ def faixa(diferenca_relativa: float) -> int:
     return len(FAIXAS)
 
 
+def escalas_da_linha(ln) -> tuple[tuple[str, float], ...]:
+    """(grandeza, |T|) que a linha dá ao «maior |T| da grandeza na obra» (D-1881). D-2598: em «Mk: maior diferença nos 13
+    pontos», o maior dos 13 pontos no TQS de cada envoltória (`Linha.escalas`); nas outras, o |T| da linha."""
+    return tuple(getattr(ln, "escalas", ()) or ()) or ((ln.grandeza, abs(ln.tqs)),)
+
+
 def diferenca_relativa(estructo: float, tqs: float, maior: float, folga: float = 0.0) -> float:
     """D-1881: |E − T| / max(|T|, PISO·maior); 0 quando os dois são nulos. D-2353: a `folga` absoluta medida no próprio
     TQS sai da diferença antes (max(|E − T| − folga, 0)); D-2354: o arredondamento da listagem entra na folga."""
@@ -132,7 +138,9 @@ def calcular_com_apertada(areas: dict) -> tuple[list[PlacarGrandeza], list[ForaD
                 if g is None or ln.tqs is None or ln.estructo is None or ln.situacao not in ("dentro", "fora"):
                     continue
                 k = (area, ln.grupo, ln.grandeza)
-                maiores[k] = max(maiores.get(k, 0.0), abs(ln.tqs))
+                for nome_g, v in escalas_da_linha(ln):
+                    kg = (area, ln.grupo, nome_g)
+                    maiores[kg] = max(maiores.get(kg, 0.0), v)
                 linhas.append((g, area, comp.nome, ln, k))
     placar = {g: PlacarGrandeza(g, METAS[g], dentro_apertada=0) for g in GRANDEZAS}
     fora, fora_ap = [], []

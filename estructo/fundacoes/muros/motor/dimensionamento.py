@@ -334,7 +334,7 @@ def _fissuracao(M, b, d, h, bar, materials, N=0., d_oposta=None):
     t = tabela_17_2(sig)
     t['atende'] = (t['phi_max'] is not None and bar['diameter'] <= t['phi_max'] + 1e-9
                    and t['s_max'] is not None and bar['spacing'] <= t['s_max'] + 1e-9)
-    return dict(M_freq=M, x_II=e2['x'], sigma_s=e2['sigma_s'], Acri=acri, rho_r=rho_r,
+    return dict(M_freq=M, N_freq=N, x_II=e2['x'], sigma_s=e2['sigma_s'], Acri=acri, rho_r=rho_r,
                 tabela_17_2=t, **w)
 
 
@@ -390,7 +390,8 @@ AVISO_ENGASTE_INVERTIDO = 'Momento no engaste invertido: ancoragem e nó não ve
 
 
 AVISO_TRACAO_NO_TOPO = ('Peças apoiadas no topo com tração: o fuste foi dimensionado à flexotração (D-2720); a ligação da peça com o '
-                        'topo do muro e a suspensão da carga no nó do fuste com a base não são verificadas.')
+                        'topo do muro, a suspensão da carga no nó do fuste com a base e a ancoragem da face livre na base '
+                        'não são verificadas.')
 
 
 def _fuste(segment, es, checks, avisos):
@@ -535,14 +536,17 @@ def _fuste(segment, es, checks, avisos):
         fc = crit['fissuracao']
         t17 = fc['tabela_17_2']
         mem = [f"Combinação frequente (Tab. 13.4; ψ1 = {_n(segment['criteria']['psi1'])}); "
-               f"seção crítica y = {_n(crit['y'])} m: M = {_n(_U.vt(fc['M_freq'], 'momento_m'), _U.ct(2))} {_U.ut('momento_m')}",
-               f"Estádio II (αe = 15): x = {_n(fc['x_II'] * 100, 2)} cm; σs = "
-               f"{_n(fc['sigma_s'] / 1000, 1)} MPa",
+               f"seção crítica y = {_n(crit['y'])} m: M = {_n(_U.vt(fc['M_freq'], 'momento_m'), _U.ct(2))} {_U.ut('momento_m')}"
+               + (f", N = {_n(_U.vt(fc['N_freq'], 'forca_m'), _U.ct(2))} {_U.ut('forca_m')} (tração), face "
+                  f"{'do aterro' if crit['face'] == 'aterro' else 'livre'}" if fc['N_freq'] > 0. else ''),
+               (f"Estádio II (αe = 15) à flexotração (D-2720): σs = {_n(fc['sigma_s'] / 1000, 1)} MPa"
+                if fc['N_freq'] > 0. else
+                f"Estádio II (αe = 15): x = {_n(fc['x_II'] * 100, 2)} cm; σs = {_n(fc['sigma_s'] / 1000, 1)} MPa"),
                f"Acri = {_n(fc['Acri'] * 1e4, 1)} cm²; ρr = {_n(fc['rho_r'], 5)}; η1 = "
                f"{_n(eta1(fyk))}; fctm = {_n(fctm(fck), 3)} MPa",
                f"wk = mín({_n(fc['wk_fct'], 3)}; {_n(fc['wk_rho'], 3)}) = {_n(fc['wk'], 3)} mm "
                f"(limite {_n(wk_lim, 1)} mm, CAA {m['exposure_class']})",
-               _txt_t17(t17, bar_s)]
+               _txt_t17(t17, bar_s if crit['face'] == 'aterro' else bar_f)]
         checks.append(_check('fuste', 'Fissuração (ELS-W)', _estado(ok), crit['wk'], wk_lim,
                              f"wk = {_n(crit['wk'], 3)} ≤? {_n(wk_lim, 1)} mm (y = "
                              f"{_n(crit['y'])} m)", FONTE_FISS, mem, y=crit['y'],

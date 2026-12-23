@@ -178,7 +178,10 @@ def topo_resultantes(topo, fp):
     torno da ponta). Cada caso contribui com um dos pontos γ·(N, M), N e M o maior ou o menor ao longo do muro sem
     concomitância (D-381), γ o favorável ou o desfavorável, e os casos somam em qualquer combinação. As peças não
     carregam console nenhum: só a resultante importa, e bastam os vértices do casco convexo das somas (soma de
-    Minkowski): em cada direção, o ponto extremo de cada caso. São da ordem do número de casos, e não 2^n."""
+    Minkowski): em cada direção, o ponto extremo de cada caso. São da ordem do número de casos, e não 2^n.
+    Vale onde a reação é linear na resultante (estacas, bloco e a base com a resultante dentro dela). Com a resultante
+    fora da base ou N ≤ 0 a reação deixa de ser linear e o produto inteiro pode dar mais; o muro já não atende à
+    estabilidade e sai o aviso de revê-la."""
     if not topo:
         return [(0., 0.)]
     x_c = topo['x_c']

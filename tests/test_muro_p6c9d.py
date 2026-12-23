@@ -172,3 +172,27 @@ def test_armadura_automatica_com_tracao_atende():
     def area(b):
         return b.diametro ** 2 / b.espacamento
     assert area(com.arranjo.fuste_aterro) > area(sem.arranjo.fuste_aterro)
+
+
+@pytest.mark.parametrize("desvio", [0.0, 0.05, 0.10])
+def test_tracao_no_eixo_do_fuste_chega_ao_motor(monkeypatch, desvio):
+    """À mão: 80 kN para cima no meio do muro de 10 m: média −80/10 = −8 kN/m e pico −80/[2·(h − hb)], também com a peça
+    bem no eixo do fuste (M = 0 e N máximo 0 nos trechos sem carga), que sumia do cálculo."""
+    from types import SimpleNamespace
+
+    from estructo.analitico import cargas, combinacoes, esforcos_muro, portico, transferencia
+    from estructo.fundacoes.muros import cargas_topo as ct
+    ed, m = _caso()
+    peca = SimpleNamespace(muro_id=m.id, ponto=(5.0, desvio), forca=(0.0, 0.0, 80.0), momento=(0.0, 0.0, 0.0),
+                           ocorrencia=0, caso="G")
+    monkeypatch.setattr(ct, "_tem_apoio", lambda *a: True)
+    monkeypatch.setattr(portico, "gerar", lambda *a, **k: None)
+    monkeypatch.setattr(cargas, "carregar_portico", lambda *a, **k: SimpleNamespace(erros=[]))
+    monkeypatch.setattr(transferencia, "transferir_edificio",
+                        lambda *a, **k: SimpleNamespace(portico=None, cargas_muros=None))
+    monkeypatch.setattr(combinacoes, "resolver_casos", lambda *a, **k: None)
+    monkeypatch.setattr(esforcos_muro, "cargas_no_muro_isolado", lambda *a, **k: [peca])
+    c = ct.cargas_no_topo(None, ed, m)["G"]
+    assert c.n_medio == pytest.approx(-8.0)
+    assert c.n_min == pytest.approx(-80.0 / (2.0 * (m.altura - m.altura_base)))
+    assert c.n_max == 0.0

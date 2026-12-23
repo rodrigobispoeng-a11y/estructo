@@ -372,10 +372,14 @@ def estribos_da_faixa(n: "NervuraDim", h: float, perfil: list, limites: tuple, c
                 # a primeira que atende com o smáx (menos estribos); senão, todas as barras
                 if e.ok and not e.avisos and e.s >= math.floor(e.s_max * 100.0 + 1e-6) / 100.0 - 1e-9:
                     break
-        if escolha == RAMOS_2 and not fechado:
-            e.avisos.append("estribo fechado de 2 ramos não cabe nesta faixa (uma barra só, ou ramos mais longe que o limite da "
-                            "18.3.3.2); ficou com grampos de 1 ramo")
+        if escolha == RAMOS_2 and e.ramos != 2:
+            causa = ("há uma barra só embaixo" if barras < 2 else "ele não basta para o cortante" if fechado else
+                     "os ramos ficam mais longe que o limite da 18.3.3.2")
+            e.avisos.append(f"estribo fechado de 2 ramos não serve nesta faixa ({causa}); ficou com grampos de 1 ramo")
+        s_antes = e.s
         caber_na_faixa(e, limites[1] if lado == "a" else limites[0])
+        if e.s < s_min - 1e-9 <= s_antes:
+            e.avisos.append(f"estribos a cada {e.s * 100:.0f} cm para caber na faixa maciça, abaixo de {s_min * 100:g} cm")
         n.estribos.append(e)
         n.avisos += e.avisos
 

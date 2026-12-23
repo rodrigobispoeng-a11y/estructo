@@ -93,6 +93,17 @@ def test_ultimo_estribo_nao_passa_do_fim_da_faixa():
     assert (folgada.quantidade, folgada.s) == (5, pytest.approx(0.16))
 
 
+def test_espacamento_reduzido_abaixo_do_minimo_avisa():
+    """b = 30 cm, 3 barras: C/13 no estribo fechado (caso acima). Trecho e faixa de 0,65 m por lado: teto((0,65 − 0,065)/0,13) + 1 = 6
+    peças, a última a 0,715 m, fora; com 6, 0,65/5,5 = 11,8 → C/11. Abaixo do mínimo pedido de 13 cm: avisa."""
+    f = nv.NervuraDim("x", 7.0, 0.30, 0.0, "", 60.0, 0.271, 0.0, 0.0, nv.Arranjo(3, 8.0), faixa=0.30)
+    f.vrd1 = 59.0
+    nv.estribos_da_faixa(f, 0.30, [(6.8, 60.0), (7.45, 60.0)], (6.8, 7.45), 0.025, 30.0, s_min=0.13)
+    (e,) = f.estribos
+    assert (e.quantidade, e.s) == (6, pytest.approx(0.11))
+    assert any("abaixo de 13 cm" in a for a in f.avisos)
+
+
 @pytest.mark.parametrize("fator", [1.8, 2.0, 2.5])
 def test_carga_maior_nao_poe_estribo_no_furo_nem_na_cubeta(fator):
     """Cargas × fator: a faixa entre a nervura e o furo pede estribo em todo o comprimento; todas as peças ficam entre as pontas da
@@ -112,7 +123,8 @@ def test_carga_maior_nao_poe_estribo_no_furo_nem_na_cubeta(fator):
                 for e in n.estribos:
                     sg = 1 if e.lado == "a" else -1
                     ultima = e.inicio + sg * (e.quantidade - 0.5) * e.s
-                    assert de - 1e-6 <= ultima <= ate + 1e-6, (lp.nome, d, n.coord, e)
+                    for u in (e.inicio + sg * e.s / 2, ultima):
+                        assert de - 1e-6 <= u <= ate + 1e-6, (lp.nome, d, n.coord, e)
                     assert e.ok and e.s >= 0.05
                     vistas += 1
     assert vistas > 4

@@ -1230,6 +1230,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.3d, D-1413: FOR0007M.GRE da OBRA-10, junto dos P305–P307)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_tira_do_shaft", "Grelha: tira maciça ao lado do shaft da treliçada com barras "
+                      "próprias, de ponta a ponta do maciço (1 = sim, como o TQS; 0 = o maciço para no shaft)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (CT.9, D-2545: FOR0003M.GRE do EST-OP-TRE-SHAFT)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_furo_no_bloco", "Grelha: vigota cortada por furo termina no meio do último "
                       "bloco quando os blocos vão até a borda do furo, sem barra transversal ali (1 = sim, como o TQS; "
                       "0 = a vigota vai até a borda do furo)", "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",

@@ -420,7 +420,8 @@ def test_shaft_nervuras_e_trechos_das_vigotas():
 def test_shaft_na_grelha_da_trelicada():
     """S.5: com os blocos, a grelha da L1 tem uma linha por vigota (as seis coordenadas acima), as das vigotas 1,30 e
     1,72 interrompidas no shaft (sem barra entre x 1,6 e 2,4), e as nervuras transversais do shaft como linhas em
-    x = 1,55 e 2,45, só de y 0,52 a 2,50, com seção retangular 0,10 × 0,16."""
+    x = 1,55 e 2,45, só de y 0,52 a 2,50, com seção retangular 0,10 × 0,16. CT.9: e as duas tiras maciças entre o shaft e a
+    vigota ao lado, no meio do que o shaft deixa das fileiras 1,09 (0,94–1,10) e 1,93 (1,90–2,08), que passam ao lado dele."""
     from collections import defaultdict
     from estructo.analitico import grelha as gr
     proj, ed, tipo = _com_shaft()
@@ -437,7 +438,10 @@ def test_shaft_na_grelha_da_trelicada():
             linhas[("x", round(a.y, 3))].append((min(a.x, c.x), max(a.x, c.x), b.secao_id))
         else:
             linhas[("y", round(a.x, 3))].append((min(a.y, c.y), max(a.y, c.y), b.secao_id))
-    assert sorted(c for d, c in linhas if d == "x") == [0.46, 0.88, 1.3, 1.72, 2.14, 2.56]
+    assert sorted(c for d, c in linhas if d == "x") == [0.46, 0.88, 1.02, 1.3, 1.72, 1.99, 2.14, 2.56]
+    for c, b_tira in ((1.02, 0.16), (1.99, 0.18)):
+        assert min(a for a, _, _ in linhas[("x", c)]) < 1.6 and max(b for _, b, _ in linhas[("x", c)]) > 2.4
+        assert all(secoes[s].area == pytest.approx(b_tira * 0.16) for _, _, s in linhas[("x", c)])
     for c in (1.3, 1.72):
         assert not any(a < 2.4 - 1e-6 and b > 1.6 + 1e-6 for a, b, _ in linhas[("x", c)])
     for c in (0.46, 0.88, 2.14, 2.56):
@@ -560,7 +564,8 @@ def test_reforco_da_abertura_calculo_manual():
 def test_shaft_nervuras_armadas_e_reforcos_no_desenho():
     """No shaft da L1: as duas nervuras (x 1,5–1,6 e 2,4–2,5) armadas pela grelha; o reforço das faces x0/x1 vai para
     as barras de cima das nervuras encostadas (as_sup = mínima + 0,2421), e ficam só as barras das faces y0/y1. Na
-    positiva, só as barras de baixo (sem estribos); na negativa, as de cima e os reforços."""
+    positiva, só as barras de baixo (sem estribos) e as das duas tiras maciças ao lado do shaft (CT.9: do bloco em
+    x = 1,1 ao de 2,6, menos 2 · 2,5 cm, 145 cm, e duas dobras de 11); na negativa, as de cima e os reforços."""
     from estructo.aplicacoes import laje_desenho as ld, trelicada_desenho as td
     from estructo.lajes import processamento as lpr
     proj, ed, tipo = _com_shaft()
@@ -575,7 +580,7 @@ def test_shaft_nervuras_armadas_e_reforcos_no_desenho():
     pos = td.documento_montagem(ed, tipo, [x for x in lajes if x.trelicada is not None])
     ferros = [o.ferro for o in pos.objetos if o.ferro is not None]
     assert sorted((f.bitola, f.comprimento_cm, f.quantidade, f.faixa is None) for f in ferros) == \
-        [(8.0, 220, 2, True)] * 2
+        [(8.0, 220, 2, True)] * 2 + [(10.0, 167, 2, True)] * 2
     assert pos.aplicacao["formato_ferros"] == ld.FORMATO_LAJE
     neg = ld.documento(ed, tipo, lajes, dm.SUPERIOR)
     novos = [o.ferro for o in neg.objetos if o.ferro is not None and o.ferro.chamada_so_marca]

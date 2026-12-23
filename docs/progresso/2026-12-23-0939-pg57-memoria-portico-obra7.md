@@ -22,5 +22,12 @@
 - **Conferência:** todos os números dos três pórticos da OBRA-7 iguais bit a bit aos da main (hash b4237137323ae618).
   Pico do processo do pórtico: 13,6 → 5,3 GB.
 - **OBRA-3 (global completo, 2 processos):** 94 vigas iguais (bfd34270a6c2), 139,6 → 129,3 s, pico 1.309 → 1.079 MB.
-@@GLOBAL@@
+- **OBRA-7 (global completo na nuvem, 3 processos, 16 GB):** 408 vigas (961bb33f921d), sem erros, em 2.670 s. O pórtico
+  chega aos 2.119 s; até aí o pico somado é de 6,9 GB. Nas vigas o processo principal fica em 7 GB e o pico de todos,
+  10,1 GB, dura alguns segundos nas flechas em paralelo. A menor memória livre foi de 5,0 GB. A main era morta por falta
+  de memória com 3 processos e com 1.
+- **Notebook:** a 1ª medida (com o ramo ainda sem os dois itens das vigas, 1,7 GB livres e dois jobs do CI ao lado) passou do
+  pórtico e parou nas vigas. A medida com o código final fica para o registro seguinte.
+- **Próxima redução:** os números do pórtico (0,66 GB dos 2,5 GB vivos de cada cópia) lidos do arquivo pelos processos,
+  sem cópia em cada um; o processo principal sem o pórtico enquanto os processos trabalham com ele.
 - **Roteiros:** `tools/bench/memoria_processos.py` e `tools/bench/portico_memoria.py`.

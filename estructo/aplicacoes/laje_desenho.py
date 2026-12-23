@@ -3832,6 +3832,7 @@ def _nervuras_3d(lp, edificio, tipo: str) -> dict:
     trel = getattr(lp, "trelicada", None)
     linhas = []
     vigotas = []
+    do_furo: list = []
     for d in ("x", "y"):
         sec = secao_da_nervura(nerv.forma, nv.direcao_da_forma(nerv, d), nerv.capa)
         if sec is None:
@@ -3854,10 +3855,22 @@ def _nervuras_3d(lp, edificio, tipo: str) -> dict:
         else:
             a, b = p.eixos(d)
             for n in (getattr(lp, "nervurada", None).nervuras.get(d, ()) if getattr(lp, "nervurada", None) else ()):
-                linhas.append({"d": d, "coord": float(n.coord), "a": a, "b": b, "inf": sec.bw_inferior,
+                if n.so_cortante:                       # tira maciça da linha do pilar (D-2618): não há nervura ali
+                    continue
+                u0, u1 = a, b
+                if not lp.nervurada.unidirecional and n.pontas != (None, None):
+                    # D-2616: a nervura cortada vai até a face do furo; a tira maciça em volta dele é um bloco
+                    c = float(lp.dimensionamento.parametros.cobrimento)
+                    u0, u1 = (a if n.pontas[0] is None else float(n.pontas[0]) - c,
+                              b if n.pontas[1] is None else float(n.pontas[1]) + c)
+                    if n.faixa and n.eixo is None:
+                        t0, t1 = float(n.coord - n.faixa / 2), float(n.coord + n.faixa / 2)
+                        do_furo.append([u0, t0, u1, t1] if d == "x" else [t0, u0, t1, u1])
+                        continue
+                linhas.append({"d": d, "coord": float(n.coord if n.eixo is None else n.eixo), "a": u0, "b": u1, "inf": sec.bw_inferior,
                                "sup": sec.bw_superior})
     # faixas maciças: das faces das vigas até os enchimentos (a caixa das cubetas), na altura toda
-    macicas = []
+    macicas = do_furo
     cubs = [c.contorno for c in (getattr(lp, "cubetas", ()) or ()) if len(c.contorno) >= 3]
     if cubs:
         cx0, cx1 = min(q[0] for c in cubs for q in c), max(q[0] for c in cubs for q in c)

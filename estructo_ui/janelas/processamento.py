@@ -13,9 +13,10 @@ from PySide6.QtWidgets import (
 )
 
 from estructo.modelo import Edificio
+from estructo.modelo.emissao import ATUALIZAR, EMITIDA
 from estructo.processamento import (
     ATALHOS, BLOQUEADO, CHAVES, DO_PAVIMENTO, ESFORCOS_E_ARMADURAS, GLOBAL, GRUPOS, PAVIMENTO, RODA, TITULO, Plano,
-    montar_plano,
+    assinaturas_da_analise, montar_plano,
 )
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
@@ -33,6 +34,8 @@ class JanelaProcessamento(QDialog):
         self.resize(900, 700)
         self.edificio = edificio
         self.criterios = tuple(criterios)      # critérios do projeto entram na comparação (D-16)
+        # uma vez só: a janela é modal, o modelo não muda com ela aberta (obra grande: 0,2 s por conta)
+        self._da_analise = assinaturas_da_analise(edificio, self.criterios)
         coluna = QVBoxLayout(self)
 
         topo = QHBoxLayout()
@@ -117,7 +120,7 @@ class JanelaProcessamento(QDialog):
 
     def plano(self) -> Plano:
         return montar_plano(self.edificio, self.edificio.processamento, self.escopo(), self.grupos(),
-                            self.planta.currentData() or "", self.criterios)
+                            self.planta.currentData() or "", self.criterios, self._da_analise)
 
     def descricao(self) -> str:
         """Linha do painel Processamento ao confirmar."""
@@ -149,9 +152,15 @@ class JanelaProcessamento(QDialog):
         partes = [] if plano.bloqueio else [f"{len(plano.roda)} grupo(s) rodariam."]
         if plano.plantas_alteradas:
             partes.append(f"Modelo alterado desde o último global ({len(plano.plantas_alteradas)} parte(s)).")
-        if plano.folhas_desatualizadas:
-            partes.append(f"{plano.folhas_desatualizadas} folha(s) ficam desatualizadas; "
-                          f"{plano.folhas_a_atualizar} emitida(s) passam a “Atualizar” (PRC-04).")
+        elif self.edificio.processamento.existe:
+            data = self.edificio.processamento.data
+            partes.append("Esforços em dia: o modelo não mudou depois do último global"
+                          + (f" ({data})." if data else "."))
+        marcadas = [f for f in self.edificio.folhas if f.desatualizada]        # SF.1: só as que mostram a mudança
+        if marcadas:
+            emitidas = sum(1 for f in marcadas if f.status in (EMITIDA, ATUALIZAR))
+            partes.append(f"{len(marcadas)} folha(s) desatualizada(s)"
+                          + (f", {emitidas} já emitida(s)." if emitidas else "."))
         if plano.bloqueio:
             partes.insert(0, plano.bloqueio)
         self.resumo.setText(" ".join(partes))

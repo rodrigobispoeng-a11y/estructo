@@ -171,6 +171,7 @@ def _carga_pp(s):
 
 
 @pytest.mark.parametrize("chave,padrao", [("grelha_trelicada_furo_no_bloco", 1.0),
+                                          ("grelha_trelicada_sobra_no_furo", 1.0),
                                           ("grelha_pp_trelicada_total_tqs", True)])
 def test_criterios_no_catalogo(chave, padrao):
     from estructo import criterios as cr
@@ -201,7 +202,7 @@ def test_vigota_inteira_no_furo_com_um_bloco_so_fica_na_borda():
 
 
 def test_grelha_com_a_vigota_cortada_de_um_lado_so():
-    proj, ed, cob, laje = _laje_com_furo()
+    proj, ed, cob, laje = _laje_com_furo(grelha_trelicada_sobra_no_furo=0.0)      # com 1: test_trelicada_sobra_no_furo_d2631
     laje.furos = [FURO_DE_UM_LADO]
     s = _gerar(proj, ed, cob)
     assert s.erros == []

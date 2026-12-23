@@ -20,6 +20,10 @@ from estructo.pilares.obliqua import METODO_CURVATURA, METODO_KAPPA_ITERATIVO
 METODOS_SEGUNDA_ORDEM = {"Rigidez κ aproximada (15.8.3.3.3)": METODO_KAPPA_ITERATIVO,
                          "Curvatura aproximada (15.8.3.3.2)": METODO_CURVATURA}
 
+# D-2626: a seção do TQS Pilar: malha de 20 × 20 quadros e Es = 21·10⁶ tf/m² (critério do TQS) em MPa
+DIVISOES_MALHA_TQS = 20
+ES_TQS = 2100.0 * 98.0665
+
 NORMA_PADRAO = "NBR 6118:2023 + Emenda 2026"
 # D-2062: opções do critério `pilares_estribo_por_bitola`
 ESTRIBO_TABELA = "Tabela do escritório (φ10→5; 12,5 a 20→6,3; 25→8)"
@@ -88,6 +92,14 @@ class OpcoesPilar:
     # VI.11c2w (D-2431, critério `pilares_materiais_kgf_tqs`): fck do lance e fyk das barras e dos estribos de classe
     # lidos em kgf/cm² como o TQS (C30 = 29,42 MPa, CA-50 = 490,3 MPa; `normas.materiais_6118`), só no cálculo
     materiais_kgf_tqs: bool = False
+    # VI.11d2s9 (D-2626, critério `pilares_secao_malha_tqs`): na seção retangular, o encurtamento limite do concreto no
+    # centro do quadro extremo de uma malha de 20 × 20, como o TQS Pilar; em todas as formas, Es = 2100 tf/cm² (205,9 GPa)
+    secao_malha_tqs: bool = False
+
+    @property
+    def divisoes_malha(self) -> int:
+        """`SecaoConcreto.divisoes_malha` da seção do lance (D-2626)."""
+        return DIVISOES_MALHA_TQS if self.secao_malha_tqs else 0
 
     def fck_calculo(self, fck: float) -> float:
         """MPa: o fck do dimensionamento do lance (D-2431)."""
@@ -95,12 +107,13 @@ class OpcoesPilar:
         return pm6118.fck_kgf_tqs(fck) if self.materiais_kgf_tqs else fck
 
     def aco_calculo(self):
-        """O `Aco` das barras longitudinais do cálculo (D-2431); None = o padrão (CA-50 da classe)."""
-        if not self.materiais_kgf_tqs:
+        """O `Aco` das barras longitudinais do cálculo (D-2431, D-2626); None = o padrão (CA-50 da classe)."""
+        if not (self.materiais_kgf_tqs or self.secao_malha_tqs):
             return None
         from estructo.concreto.secao import Aco
         from estructo.normas import materiais_6118 as pm6118
-        return Aco(fyk=pm6118.fyk_kgf_tqs(500.0))
+        kw = {"es": ES_TQS} if self.secao_malha_tqs else {}                        # D-2626
+        return Aco(fyk=pm6118.fyk_kgf_tqs(500.0) if self.materiais_kgf_tqs else 500.0, **kw)
 
     def criterio_lances(self):
         """`uniformizacao.CriterioLances` destas opções."""
@@ -139,8 +152,8 @@ class OpcoesPilar:
         """Argumentos de `arranjos.menor_arranjo` (inclui os do lance)."""
         kw = {"bitolas": self.bitolas, "emenda_traspasse": self.emenda_traspasse, "taxa_maxima": self.taxa_maxima,
               "fator_vertice": self.fator_vertice, "saltos_canto": self.saltos_canto, **self.kw_lance()}
-        if self.materiais_kgf_tqs:                       # D-2431 (sem ele, os argumentos ficam como antes)
-            kw["aco"] = self.aco_calculo()
+        if (aco := self.aco_calculo()) is not None:      # D-2431/D-2626 (sem eles, os argumentos ficam como antes)
+            kw["aco"] = aco
         return kw
 
 
@@ -197,4 +210,5 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         segunda_ordem_1_10_fcd=bool(v("pilares_segunda_ordem_1_10_fcd")),
         folga_bitola_maior=float(v("pilares_folga_bitola_maior")) / 100.0,
         estribo_tabela=v("pilares_estribo_por_bitola") == ESTRIBO_TABELA,
-        materiais_kgf_tqs=bool(v("pilares_materiais_kgf_tqs")))                       # D-2431
+        materiais_kgf_tqs=bool(v("pilares_materiais_kgf_tqs")),                       # D-2431
+        secao_malha_tqs=bool(v("pilares_secao_malha_tqs")))                           # D-2626

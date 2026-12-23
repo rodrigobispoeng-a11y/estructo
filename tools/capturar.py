@@ -18,6 +18,22 @@ from estructo_ui.tema.qt import aplicar_tema  # noqa: E402
 
 
 def criar(nome: str):
+    if nome == "calculadora_furo_viga":          # P.12e2: ESTRUCTO_CASO "duplo" (vizinho e dois sinais) ou "reprova"
+        from estructo_ui.janelas.calculadora_furo_viga import CalculadoraFuroViga
+        tela = CalculadoraFuroViga()
+        caso = os.environ.get("ESTRUCTO_CASO", "")
+        if caso == "duplo":
+            tela.forma.definir_valor(True)
+            tela.tem_vizinho.setChecked(True)
+        elif caso == "reprova":
+            tela.topo.setValue(2.0)
+        tela.calcular()
+        return tela
+    if nome == "conversor_unidades":             # P.12e3: ESTRUCTO_CASO = índice da grandeza
+        from estructo_ui.janelas.conversor_unidades import ConversorUnidades
+        tela = ConversorUnidades()
+        tela.mostrar(int(os.environ.get("ESTRUCTO_CASO", "2")))
+        return tela
     if nome == "pilar_interacao":              # U.12a: superfície e curvas de interação do pilar (dados de exemplo)
         from estructo_ui.pilares.visualizador import exemplo as exemplo_pilar
         tela = exemplo_pilar()
@@ -36,6 +52,15 @@ def criar(nome: str):
         mapa = os.environ.get("ESTRUCTO_MAPA_PILAR")     # índice do mapa de cores (critério de Pilares)
         if mapa:
             tela.mapa_cores.setCurrentIndex(int(mapa))
+        return tela
+    if nome == "calculadora_molas":              # P.12e4: ESTRUCTO_CASO = número de estacas do bloco; vazio = sapata
+        from estructo_ui.janelas.calculadora_molas import CalculadoraMolas
+        tela = CalculadoraMolas()
+        if os.environ.get("ESTRUCTO_CASO"):
+            tela.tipo.definir_valor("bloco")
+            tela.n_estacas.definir_valor(int(os.environ["ESTRUCTO_CASO"]))
+            tela._entrada_mudou()
+            tela.calcular()
         return tela
     if nome == "calculadora_pilar":             # U.12e: calculadora de pilar isolado (aba Calculadora)
         from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar

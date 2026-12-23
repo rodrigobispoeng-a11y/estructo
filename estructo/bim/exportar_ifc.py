@@ -29,6 +29,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Iterable
 
+from estructo.bim.volumetria_ifc import gravar as gravar_volumetria, objetos_por_id
 from estructo.modelo.ids import ordem_estavel
 
 # tipo do Estructo → (classe IFC, PredefinedType, Pset comum)
@@ -121,6 +122,8 @@ class BarraIFC:
     fechada: bool = False
     uso: str = "longitudinal"
     pino: float | None = None     # mm; None = o mínimo da norma
+    # W.8b: a cordoalha da viga protendida (uso «cordoalha») sai como IfcTendon, com as placas das pontas
+    cabo: dict | None = None      # `_dados_das_cordoalhas`
 
 
 def barras_da_colocacao(barras3d, pavimento_id: str, origem=(0.0, 0.0, 0.0), angulo: float = 0.0) -> list[BarraIFC]:
@@ -155,10 +158,11 @@ def _anel(pontos) -> list[tuple[float, float]]:
 def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = "Estructo", edificio_id: str = "ed",
                  nome_edificio: str = "Edifício", pavimentos: Iterable = (), nomes: dict[str, str] | None = None,
                  georreferencia: Georreferencia | None = None, fck: Callable | None = None, caa: str = "",
-                 barras: Iterable[BarraIFC] = (), cabos=None) -> int:
+                 barras: Iterable[BarraIFC] = (), cabos=None, volumetria: dict | None = None) -> int:
     """Grava os prismas em IFC4. `cabos`: os cabos das lajes protendidas (`lajes.cabos_3d.Cabos3D`, LP.8), com
     `mu` e `acomodacao` (m) opcionais como atributos, em IfcTendon e IfcTendonAnchor. `pavimentos`: objetos com id, nome e cota; `nomes`: id do elemento → nome (P1, V3…);
     `fck(prisma)` → MPa (BIM.3: material «Concreto C<fck>» e Pset); `caa`: classe de agressividade (NBR 6118, 6.4).
+    `volumetria`: id → ObjetoVolumetria (N.6), para o sólido sair com a primitiva exata, a classe e os atributos dele.
     Devolve o nº de elementos gravados."""
     import ifcopenshell
     import ifcopenshell.guid  # noqa: F401  (garante o módulo carregado)
@@ -169,7 +173,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
     org = f.createIfcOrganization(None, "Estructo")
     app = f.createIfcApplication(org, "0.1", "Estructo", "Estructo")
     pessoa = f.createIfcPerson(None, None, "Estructo")
-    dono = f.createIfcOwnerHistory(f.createIfcPersonAndOrganization(pessoa, org), app, None, "ADDED", None, None,
+    dono = f.createIfcOwnerHistory(f.createIfcPersonAndOrganization(pessoa, org), app, None, "NOCHANGE", None, None,
                                    None, int(time.time()))
 
     def ponto(x, y, z=None):
@@ -232,6 +236,19 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         if len(contorno) < 3 or altura <= 0:
             continue
         st, cota, nome_pav = andares.get(p.pavimento_id, (None, 0.0, ""))
+        obj = (volumetria or {}).get(p.elemento_id)
+        if obj is not None:                       # N.6: nem concreto nem quantitativo estrutural
+            el = gravar_volumetria(f, obj, p, dono=dono, corpo=corpo, cota_andar=cota, nome_andar=nome_pav, guid=guid,
+                                   lugar_do_andar=st.ObjectPlacement if st else lp_edif,
+                                   estilo=_estilo_malha(f, tuple(p.cor), p.opacidade, estilos_malha))
+            chave_mat = "volumetria:" + obj.material
+            if chave_mat not in materiais:
+                materiais[chave_mat] = f.createIfcMaterial(f"{obj.material} (volumetria)", None, None)
+                por_material[materiais[chave_mat]] = []
+            por_material[materiais[chave_mat]].append(el)
+            elementos.append(el)
+            (filhos[st] if st else sem_andar).append(el)
+            continue
         if getattr(p, "vertices", ()) and getattr(p, "triangulos", ()):
             # CA3D (11/12/2026): o sólido em malha (tirante inclinado, cabeça, sapata chanfrada, muro, escada, pilar
             # inclinado) vai como é, em IfcTriangulatedFaceSet (IFC4 8.8.3.43), não como a extrusão da silhueta
@@ -322,12 +339,15 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             estilos_bitola[k] = f.createIfcSurfaceStyle(f"Aço ø{k:g}", "BOTH", [f.createIfcSurfaceStyleShading(
                 f.createIfcColourRgb(None, float(r), float(g), float(bl)), 0.0)])
         return estilos_bitola[k]
+    repetidas: dict[str, int] = {}                # barras de mesma chave no elemento: o GlobalId leva a ordem entre elas
     por_elemento: dict[str, list] = {}
     for el in elementos:
         por_elemento.setdefault(el.Tag, []).append(el)
+    barras = list(barras)
+    das_vigas = cabos_das_vigas([b for b in barras if b.uso == "cordoalha"], nomes)      # W.8b
     for b in barras:
         pts = [tuple(map(float, q)) for q in b.pontos]
-        if len(pts) < 2 or b.bitola <= 0:
+        if b.uso == "cordoalha" or len(pts) < 2 or b.bitola <= 0:
             continue
         nome_aco = "Aço CA-" + b.aco.rstrip("AB") if b.aco[:2].isdigit() else "Aço " + b.aco
         if nome_aco not in acos:
@@ -369,7 +389,9 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             corpo, "Body", "MappedRepresentation", [f.createIfcMappedItem(mapa, operador)])])
         lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, lugar0)
         nome_host = nomes.get(b.elemento_id) or b.elemento_id
-        barra = f.createIfcReinforcingBar(guid(f"barra:{b.elemento_id}:{b.chave or b.posicao}:{len(elementos)}"),
+        semente = f"barra:{b.elemento_id}:{b.pavimento_id}:{b.chave or b.posicao}"
+        repetidas[semente] = repetidas.get(semente, 0) + 1
+        barra = f.createIfcReinforcingBar(guid(f"{semente}:{repetidas[semente]}"),
                                           dono, f"{nome_host} {b.posicao} ø{b.bitola:g}", "Armadura", None, lp,
                                           forma, b.elemento_id, None, b.bitola / 1000.0, math.pi * raio ** 2,
                                           comprimento(pts), "MAIN", "TEXTURED")
@@ -387,6 +409,12 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             guid("psb:" + semente), dono, "Estructo", None, props))
     for tipo, _mapa, instancias in tipos_barra.values():
         f.createIfcRelDefinesByType(guid("rdt:" + tipo.GlobalId), dono, None, None, instancias, tipo)
+    if das_vigas.cordoalhas:
+        if cabos is None:
+            cabos = das_vigas
+        else:
+            cabos = replace(cabos, cordoalhas=[*cabos.cordoalhas, *das_vigas.cordoalhas],
+                            ancoragens=[*cabos.ancoragens, *das_vigas.ancoragens])
     if cabos is not None:
         _cabos_ifc(f, cabos, dono, corpo, lugar0, ponto, andares, filhos, sem_andar, elementos, nomes, lp_edif)
     for st, els in filhos.items():
@@ -402,7 +430,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
 
 
 def _cabos_ifc(f, cabos, dono, corpo, lugar0, ponto, andares, filhos, sem_andar, elementos, nomes, lp_edif) -> None:
-    """LP.8: cada cordoalha dos cabos das lajes protendidas é um IfcTendon (IFC4 8.8.3.40, tipo STRAND: monocordoalha
+    """LP.8 (lajes) e W.8b (vigas): cada cordoalha dos cabos protendidos é um IfcTendon (IFC4 8.8.3.40, tipo STRAND: monocordoalha
     engraxada) com IfcSweptDiskSolid ao longo do eixo (o círculo da capa de PEAD, a envolvente da colisão), diâmetro e
     área nominais da NBR 7483, a força P0 da cordoalha (TensionForce, N) e a tensão P0/Ap (PreStress, Pa), μ e a
     acomodação da ancoragem quando vierem; cada placa é um IfcTendonAnchor (8.8.3.41: TENSIONING_END na ativa,
@@ -418,8 +446,6 @@ def _cabos_ifc(f, cabos, dono, corpo, lugar0, ponto, andares, filhos, sem_andar,
     capa = f.createIfcSurfaceStyle("Cordoalha engraxada (PEAD)", "BOTH", [f.createIfcSurfaceStyleShading(
         f.createIfcColourRgb(None, *map(float, a3.COR_CAPA)), 0.0)])
     raio = p3.D_CAPA / 200.0                                   # m, a capa de PEAD
-    mu = getattr(cabos, "mu", None)
-    slip = getattr(cabos, "acomodacao", None)
     novos = []
     for c in cabos.cordoalhas:
         pts = [tuple(map(float, q)) for q in c.pontos]
@@ -436,8 +462,10 @@ def _cabos_ifc(f, cabos, dono, corpo, lugar0, ponto, andares, filhos, sem_andar,
                                        f.createIfcAxis2Placement3D(ponto(x0, y0, z0 - cota), None, None))
         area = c3.area_da_cordoalha(c.bitola) * 1e-6           # m²
         forca = float(c.forca_p0) * 1000.0                     # N
+        mu = c.mu if c.mu is not None else getattr(cabos, "mu", None)
+        slip = c.acomodacao if c.acomodacao is not None else getattr(cabos, "acomodacao", None)
         t = f.createIfcTendon(guid(f"cordoalha:{c.pavimento_id}:{c.id}"), dono, f"{c.feixe} cabo {c.indice} "
-                              f"cordoalha {c.cordoalha}", "Cabo de protensão de laje", None, lp, forma,
+                              f"cordoalha {c.cordoalha}", c.descricao, None, lp, forma,
                               c.id, "CP 190 RB", "STRAND", float(c.bitola) / 1000.0, area,
                               forca if forca > 0 else None, forca / area if forca > 0 else None,
                               float(mu) if mu is not None else None, float(slip) if slip is not None else None,
@@ -477,7 +505,7 @@ def _cabos_ifc(f, cabos, dono, corpo, lugar0, ponto, andares, filhos, sem_andar,
         return mapas[tipo]
     for an in cabos.ancoragens:
         st, cota, _n = andares.get(an.pavimento_id, (None, 0.0, ""))
-        A, B, U = c3.base_em_pe(an.direcao)
+        A, B, U = c3.base_da_placa(an)
         x, y, z = map(float, an.origem)
         op = f.createIfcCartesianTransformationOperator3D(
             f.createIfcDirection(tuple(map(float, A))), f.createIfcDirection(tuple(map(float, B))),
@@ -542,7 +570,7 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
                         nome_edificio=edificio.nome, pavimentos=andares,
                         nomes=nomes_dos_elementos(edificio), georreferencia=Georreferencia.do_projeto(projeto),
                         fck=fck, caa=str(getattr(edificio, "caa_projeto", "") or getattr(edificio, "caa", "")),
-                        barras=barras, cabos=cabos)
+                        barras=barras, cabos=cabos, volumetria=objetos_por_id(edificio))
 
 
 def cabos_do_edificio(edificio, projeto=None, pavimentos=None, elementos=None):
@@ -600,10 +628,12 @@ def _caixa_hospedeiros(hospedeiros) -> tuple | None:
     return m.min(axis=0), m.max(axis=0)
 
 
-def transformacao_por_caixas(local, mundo, tolerancia: float = 0.02, folga_comprimento: float = 0.0) -> tuple | None:
+def transformacao_por_caixas(local, mundo, tolerancia: float = 0.02, folga_comprimento: float = 0.0,
+                             sentido: tuple | None = None) -> tuple | None:
     """(ângulo, origem) que leva a caixa `local` à `mundo` (mín, máx): o giro de 0°/90°/180°/270° em z cujas larguras em
     planta batem (± `tolerancia` m) e a translação que encosta os mínimos. Hipótese conservadora D-930: sem giro
-    arbitrário; se nada bate, None (a peça sai sem barras e vai para o aviso)."""
+    arbitrário; se nada bate, None (a peça sai sem barras e vai para o aviso). `sentido` (W.8b, viga): o vetor em planta
+    do começo ao fim do lançamento; a caixa não distingue 0° de 180°, e o x do detalhe anda nesse sentido."""
     import numpy as np
     (lmin, lmax), (wmin, wmax) = (tuple(np.asarray(x, float) for x in c) for c in (local, mundo))
     if abs((lmax[2] - lmin[2]) - (wmax[2] - wmin[2])) > tolerancia:
@@ -612,6 +642,8 @@ def transformacao_por_caixas(local, mundo, tolerancia: float = 0.02, folga_compr
     for k in range(4):
         ang = k * math.pi / 2
         c, s = round(math.cos(ang)), round(math.sin(ang))
+        if sentido is not None and c * sentido[0] + s * sentido[1] <= 0:
+            continue
         gir = [(c * x - s * y, s * x + c * y) for x, y in cantos]
         gx0, gy0 = min(p[0] for p in gir), min(p[1] for p in gir)
         gx1, gy1 = max(p[0] for p in gir), max(p[1] for p in gir)
@@ -637,6 +669,9 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
 
     from estructo.colisao import colocacao as co
     por_nome: dict[str, str] = {}
+
+    def do_elemento(b, eid, pav, cabos):
+        return replace(b, elemento_id=eid, chave=f"{pav}:{b.chave}", cabo=cabos.get(b.chave))
     for eid, n in nomes.items():
         por_nome.setdefault(n.strip().upper(), eid)
     solidos: dict[str, list] = {}
@@ -674,6 +709,7 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
             continue
         if not c.barras:
             continue
+        cabos = _dados_das_cordoalhas(doc)
         # o hospedeiro do próprio elemento (a alavanca leva também as sapatas: «VA1», «VA1-P1», «S2»…)
         proprios = [h for h in c.hospedeiros if str(h.id).strip().upper() == nome.strip().upper()] \
             if (getattr(doc, "aplicacao", None) or {}).get("tipo") == "alavanca" else []
@@ -707,23 +743,27 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
                 # último degrau fica um espelho abaixo da chegada, então a caixa muda de lance para lance)
                 caixa = (np.array([caixa[0][0], caixa[0][1], pe]),
                          np.array([caixa[1][0], caixa[1][1], pe + float(local[1][2] - local[0][2])]))
-            t = transformacao_por_caixas(local, caixa, tolerancia=tol, folga_comprimento=folga) if local else None
+            eixo = _eixo_da_viga(edificio, pav, eid) if tipo_doc == "viga" else None
+            sentido = (eixo[-1][0] - eixo[0][0], eixo[-1][1] - eixo[0][1]) if eixo is not None and len(eixo) >= 2 else None
+            if sentido is not None and math.hypot(*sentido) < 1e-6:      # anel fechado em planta: sem sentido
+                sentido = None
+            t = transformacao_por_caixas(local, caixa, tolerancia=tol, folga_comprimento=folga,
+                                         sentido=sentido) if local else None
             if t is None and proprios and len(c.hospedeiros) > 1:
                 t = _por_ancora(c.hospedeiros, proprios[0], caixa, solidos, por_nome)
             if t is None and tipo_doc == "viga" and local is not None:
                 # G14V.8: também a viga reta cujo detalhe passa do sólido mais que a folga (pilares largos nas pontas)
-                eixo = _eixo_da_viga(edificio, pav, eid)
                 if eixo is not None and len(eixo) >= 2:
                     dobradas = _barras_no_eixo(c.barras, local, eixo, float(caixa[0][2]), pav)
                     if dobradas:
-                        for b in dobradas:
-                            barras.append(replace(b, elemento_id=eid, chave=f"{pav}:{b.chave}"))
+                        barras += [do_elemento(b, eid, f"{pav}:{_oc}", cabos)
+                                   for b in dobradas]
                         colocadas += 1
                         continue
             if t is None:
                 continue
-            for b in barras_da_colocacao(c.barras, pav, t[1], t[0]):
-                barras.append(replace(b, elemento_id=eid, chave=f"{pav}:{b.chave}"))
+            barras += [do_elemento(b, eid, f"{pav}:{_oc}", cabos)
+                       for b in barras_da_colocacao(c.barras, pav, t[1], t[0])]
             colocadas += 1
         if not colocadas:
             avisos.append(f"{nome}: não foi possível posicionar as barras (caixa do detalhe ≠ sólido do 3D)")
@@ -733,6 +773,62 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
                           "diferente da do detalhe)")
         feitos.add(eid)
     return barras, avisos
+
+
+def _dados_das_cordoalhas(doc) -> dict[str, dict]:
+    """W.8b: por barra da colocação («cordoalha3», a ordem do `modelo_3d` do documento), o tipo de cada ponta («A»
+    ativa, «P» passiva, «» sem placa), se a placa é deitada, e P0 (kN), μ e o encunhamento (mm) do cálculo; estes três
+    faltam no detalhe gerado antes de 23/12/2026 (o IFC sai sem eles)."""
+    prot = (getattr(doc, "aplicacao", None) or {}).get("protensao") or {}
+    m = prot.get("modelo_3d") or {}
+    deitada = {"ini": False, "fim": False}
+    for a in m.get("ancoragens", ()):
+        deitada["ini" if a["s"] > 0 else "fim"] = bool(a.get("deitada"))
+    return {f"cordoalha{k}": {"numero": k, "tipos": (c.get("tipo_ini") or "", c.get("tipo_fim") or ""),
+                              "deitadas": (deitada["ini"], deitada["fim"]), **(prot.get("cordoalha") or {})}
+            for k, c in enumerate(m.get("cordoalhas", ()), start=1)}
+
+
+TRECHO_MINIMO_CABO = 0.05     # m: trecho menor que uns raios da capa (7,5 mm) faz o IfcSweptDiskSolid falhar no OpenCascade
+
+
+def _sem_trechos_curtos(pts: list) -> list:
+    """O eixo sem os pontos internos a menos de `TRECHO_MINIMO_CABO` do anterior ou do fim; as pontas ficam."""
+    saida = [pts[0]]
+    for q in pts[1:-1]:
+        if math.dist(q, saida[-1]) >= TRECHO_MINIMO_CABO and math.dist(q, pts[-1]) >= TRECHO_MINIMO_CABO:
+            saida.append(q)
+    return saida + [pts[-1]]
+
+
+def cabos_das_vigas(barras, nomes: dict[str, str]):
+    """W.8b: as cordoalhas das vigas protendidas, já no lugar, como `lajes.cabos_3d.Cabos3D` (o mesmo caminho dos cabos
+    das lajes no IFC). A placa fica na face da viga: na ativa a cordoalha termina nela; na passiva, na cunha,
+    `CUNHA_PASSIVA` para dentro (`protensao_3d.cordoalhas`), com o trecho da ponta horizontal. A direção é a do cabo."""
+    from estructo.lajes import cabos_3d as c3
+    saida = c3.Cabos3D()
+    for b in barras:
+        dados = b.cabo or {}
+        pts = [tuple(map(float, q)) for q in b.pontos]
+        if len(pts) < 2:
+            continue
+        nome, k = nomes.get(b.elemento_id) or b.elemento_id, int(dados.get("numero", 0))
+        cid = f"{b.elemento_id}:{b.chave}"
+        enc = dados.get("encunhamento")
+        saida.cordoalhas.append(c3.Cordoalha3D(
+            cid, b.elemento_id, nome, 1, k, tuple(_sem_trechos_curtos(pts)), float(b.bitola), float(dados.get("p0") or 0.0), b.pavimento_id, 1,
+            b.elemento_id, "Cabo de protensão de viga", dados.get("mu"), None if enc is None else float(enc) / 1000.0))
+        for i, (ponta, a, viz) in enumerate((("inicio", pts[0], pts[1]), ("fim", pts[-1], pts[-2]))):
+            tipo = dados.get("tipos", ("", ""))[i]
+            d = math.dist(a[:2], viz[:2])
+            if tipo not in ("A", "P") or d <= 1e-9:
+                continue
+            ux, uy = (viz[0] - a[0]) / d, (viz[1] - a[1]) / d
+            recuo = c3.CUNHA_PASSIVA if tipo == "P" else 0.0
+            saida.ancoragens.append(c3.Ancoragem3D(
+                f"{cid}:{ponta}", b.elemento_id, k, ponta, tipo, (a[0] - ux * recuo, a[1] - uy * recuo, a[2]), (ux, uy),
+                b.pavimento_id, 1, b.elemento_id, bool(dados.get("deitadas", (False, False))[i])))
+    return saida
 
 
 def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feitos: set) -> bool:

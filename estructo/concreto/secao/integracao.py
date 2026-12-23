@@ -46,10 +46,10 @@ def _geometria(secao: SecaoConcreto):
     """Dados fixos da seção para a integração, guardados nela (desempenho do dimensionamento dos pilares, 24/11/2026):
     a escala, os lados de cada anel (início e fim, sem o `np.roll` a cada plano), as barras por aço e a memória dos
     planos de ruína já integrados (`elu._ruina`). A chave é a identidade do concreto, dos anéis e das barras e o
-    desconto do concreto nas barras: trocar qualquer um refaz o cache; alterar um anel no lugar não é usado em
-    nenhum ponto do código."""
-    chave = (id(secao.concreto), secao.descontar_concreto_nas_barras, tuple(map(id, secao.contornos)),
-             tuple(map(id, secao.furos)), tuple(map(id, secao.barras)))
+    desconto do concreto nas barras e a malha do limite (D-2626): trocar qualquer um refaz o cache; alterar um anel no
+    lugar não é usado em nenhum ponto do código."""
+    chave = (id(secao.concreto), secao.descontar_concreto_nas_barras, secao.divisoes_malha,
+             tuple(map(id, secao.contornos)), tuple(map(id, secao.furos)), tuple(map(id, secao.barras)))
     g = secao.__dict__.get("_geometria_integracao")
     if g is not None and g[0] == chave:
         return g[1]
@@ -91,7 +91,8 @@ def _conteudo(secao: SecaoConcreto) -> bytes | None:
     import pickle
     try:
         return pickle.dumps((type(secao), secao.concreto, bool(secao.descontar_concreto_nas_barras),
-                             [np.asarray(a) for a in secao.contornos], [np.asarray(a) for a in secao.furos],
+                             int(secao.divisoes_malha), [np.asarray(a) for a in secao.contornos],
+                             [np.asarray(a) for a in secao.furos],
                              list(secao.barras)), protocol=pickle.HIGHEST_PROTOCOL)
     except Exception:                    # noqa: BLE001 (conteúdo que não serializa: dados só desta seção)
         return None

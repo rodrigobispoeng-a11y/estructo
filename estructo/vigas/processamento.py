@@ -143,6 +143,7 @@ def parametros_da_viga(projeto, edificio, pavimento, viga, entrada=None) -> dm.P
                       cg_minimo_positivo_d=bool(valor("vigas_d_cg_minimo_positivo")),  # VI.11c3h (D-2495)
                       escolha_direta_d=bool(valor("vigas_d_escolha_direta")),         # VI.11c3d (D-2490)
                       comprimida_fixa_d=bool(valor("vigas_d_comprimida_fixa")),       # VI.11d2h (D-2443)
+                      phi_comprimida_d=float(valor("vigas_d_comprimida_bitola")),     # VI.11d3c18 (D-2607)
                       estribo_do_vao_d=bool(valor("vigas_d_estribo_do_vao")),           # VI.11y (D-2320)
                       s_minimo_estribo_d=float(valor("vigas_d_estribo_s_minimo")))        # D-2321
     if com_acao:

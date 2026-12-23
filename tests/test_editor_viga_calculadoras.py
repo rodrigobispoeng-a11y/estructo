@@ -50,6 +50,16 @@ def test_flexao_composta_abre_com_a_secao(editor, qtbot):
     assert (jan.b.valor(), jan.h.valor()) == pytest.approx((v.b, v.h))
 
 
+def test_furo_abre_com_a_secao_e_o_furo_no_meio_da_altura(editor, qtbot):
+    j, ed_j, v, _ed = editor
+    ed_j.ribbon.botoes["editor.calc_furo"].click()
+    calc = j._calculadora_furo_viga
+    qtbot.addWidget(calc)
+    d = calc.resultado.dados
+    assert (d.bw, d.h, d.fck) == pytest.approx((v.b, v.h, ed_j.fck_do_detalhe()))
+    assert d.topo == pytest.approx(d.abaixo, abs=1e-3)
+
+
 def test_sem_janela_principal_avisa():
     from estructo_ui.folha.edicao_documento import EdicaoDocumento
-    assert set(EdicaoDocumento.CALCULADORAS_DA_VIGA) == {"viga", "flexao_composta", "protendida"}
+    assert set(EdicaoDocumento.CALCULADORAS_DA_VIGA) == {"viga", "flexao_composta", "furo", "protendida"}

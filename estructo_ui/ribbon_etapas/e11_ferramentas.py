@@ -56,6 +56,9 @@ ETAPA = Etapa(11, "Ferramentas", "ferramentas", (
                                         _p("calculadora.secao_obliqua", "Seção oblíqua", "verificar_secao",
                                            palavras=("flexão composta oblíqua", "interação", "seção avulsa")),
                                         _g("calculadora.laje", "Laje", "laje", palavras=("isolada",)))),
+        # P.12e2 (30/11/2026): grupo próprio, pelo mesmo limite de 3 botões grandes
+        GrupoRibbon("Vigas", (_g("calculadora.furo_viga", "Furo em viga", "furo_viga",
+                                 palavras=("abertura", "tubo", "passagem", "shaft", "banzo")),)),
         # FR.8 (procedimento França 9406, D-1243): grupo próprio (o Concreto armado já tem 3 botões grandes)
         GrupoRibbon("Ligações", (_g("calculadora.chumbamento", "Chumbamento", "chumbamento",
                                     palavras=("concreto existente", "resina", "barra colada", "França")),)),

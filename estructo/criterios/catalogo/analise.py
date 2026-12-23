@@ -1230,6 +1230,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (CT.9, D-2545: FOR0003M.GRE do EST-OP-TRE-SHAFT)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_nervura_do_shaft", "Grelha: nervura transversal do shaft da treliçada ligada ao eixo "
+                      "das vigotas que a recebem e ao lado da nervura dos blocos com calha (1 = sim, como o TQS; 0 = de "
+                      "bloco a bloco, solta nas pontas)", "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (CT.10, D-2546: FOR0003M.GRE do EST-OP-TRE-SHAFT)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_furo_no_bloco", "Grelha: vigota cortada por furo termina no meio do último "
                       "bloco quando os blocos vão até a borda do furo, sem barra transversal ali (1 = sim, como o TQS; "
                       "0 = a vigota vai até a borda do furo)", "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",

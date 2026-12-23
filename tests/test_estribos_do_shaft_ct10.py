@@ -1,0 +1,255 @@
+"""CT.10 (D-2546): estribos da treliçada junto dos shafts onde V > VRd1, e a grelha dali como a do TQS.
+
+Oráculos: o .GRE, o .RSX e o .FAT do EST-OP-TRE-SHAFT (TQS V26.8.42, Piso 1, 23/12/2026) e contas à mão."""
+from __future__ import annotations
+
+import math
+from types import SimpleNamespace as N
+
+import pytest
+
+from estructo.lajes import estribos_do_shaft as eds
+from estructo.lajes import nervurada as nv
+from estructo.lajes import processamento as pl
+from estructo.lajes import trelicada as tl
+from estructo.modelo import Criterio
+
+CHAVE = "lajes_trelicada_estribo_shaft"
+
+
+def _processar(*criterios):
+    from tools import sonda_trelicada_shaft_tqs as so
+    proj = so.projeto()
+    ed = proj.edificios[0]
+    proj.criterios += [Criterio(c, v, "edifício", ed.id) for c, v in criterios]
+    pav = next(p for p in ed.pavimentos if p.nome == "Piso 1")
+    res = pl.processar_pavimento(proj, ed, pav.id)
+    return ed, pav, res, {x.nome: x for x in res.lajes.values()}
+
+
+@pytest.fixture(scope="module")
+def piso():
+    return _processar()
+
+
+# as linhas transversais (em y) junto do shaft no .GRE: laje → [(x, b em cm)]; as da calha (T) com 9
+GRE_Y = {"L2": [(6.92, 9.0), (6.982, 3.5), (8.018, 3.5), (8.08, 9.0)], "L3": [(13.66, 9.0), (13.752, 9.5)],
+         "L4": [(0.76, 9.0), (0.902, 19.5), (1.34, 9.0), (1.442, 11.5), (1.688, 37.5), (1.92, 9.0)],
+         "L5": [(6.92, 9.0), (7.032, 13.5), (7.15, 10.0), (7.85, 10.0), (7.968, 13.5), (8.08, 9.0)]}
+
+
+@pytest.mark.parametrize("nome", sorted(GRE_Y))
+def test_transversais_junto_do_shaft_como_no_gre(piso, nome):
+    _ed, _pav, res, lajes = piso
+    ls = eds.linhas(res.grelha, lajes[nome].laje_id, "y")
+    for x, b in GRE_Y[nome]:
+        assert any(abs(q.coord - x) < 0.004 and abs(q.b * 100 - b) < 0.35 for q in ls), (x, b)
+
+
+# cortante de ELU da barra mais carregada no .RSX (1,4 · V), kN: (laje, direção, eixo, de, até, V)
+RSX = [("L3", "y", 13.66, 1.50, 1.61, 17.45), ("L3", "y", 13.752, 1.50, 1.61, 17.02), ("L3", "x", 3.308, 13.66, 13.75, 24.13),
+       ("L4", "y", 1.34, 6.61, 6.87, 18.13), ("L4", "y", 1.688, 6.87, 6.97, 23.1), ("L4", "y", 1.92, 7.96, 8.11, 17.17),
+       ("L5", "x", 7.117, 7.03, 7.15, 20.26), ("L5", "x", 7.862, 7.85, 7.97, 18.90), ("L5", "x", 6.99, 7.03, 7.15, 13.80),
+       ("L5", "y", 7.15, 6.99, 7.12, 11.01), ("L2", "x", 1.87, 6.84, 6.92, 15.24)]
+
+
+@pytest.mark.parametrize("caso", RSX, ids=lambda c: f"{c[0]}-{c[2]}")
+def test_cortante_das_barras_perto_do_tqs(piso, caso):
+    """A menos de 20 % do TQS (antes, com a nervura do shaft solta nas pontas, de um décimo ao dobro)."""
+    nome, d, eixo, u0, u1, v = caso
+    ls = [q for q in eds.linhas(piso[2].grelha, piso[3][nome].laje_id, d) if abs(q.coord - eixo) < 0.006]
+    nosso = max(vv for q in ls for u, vv in q.perfil if u0 - 0.01 <= u <= u1 + 0.01)
+    assert nosso == pytest.approx(v, rel=0.20)
+
+
+# trechos do .FAT com V bem acima de VRd1 (fora os que só passam porque o VRd1 do TQS não usa a armadura adotada, D-2546)
+FAT = [("L2", "x", 1.87, 6.84, 6.92), ("L2", "x", 1.87, 8.08, 8.16), ("L2", "y", 6.92, 1.50, 1.61), ("L2", "y", 6.982, 2.96, 3.46),
+       ("L3", "x", 1.50, 13.66, 13.75), ("L3", "x", 1.611, 13.66, 13.75), ("L3", "x", 3.308, 13.66, 13.75),
+       ("L3", "x", 3.46, 13.66, 13.75), ("L3", "y", 13.66, 1.50, 1.61), ("L3", "y", 13.66, 1.73, 1.87), ("L3", "y", 13.66, 3.11, 3.46),
+       ("L3", "y", 13.752, 1.50, 1.61), ("L3", "y", 13.752, 3.11, 3.46), ("L3", "y", 13.08, 1.50, 1.61),
+       ("L4", "x", 6.87, 0.76, 0.90), ("L4", "x", 6.87, 1.34, 1.44), ("L4", "x", 7.963, 0.76, 0.90), ("L4", "x", 7.963, 1.69, 1.92),
+       ("L4", "x", 8.11, 0.76, 0.90), ("L4", "y", 0.76, 6.87, 7.02), ("L4", "y", 0.76, 7.96, 8.11), ("L4", "y", 1.34, 6.61, 6.87),
+       ("L4", "y", 1.34, 8.11, 8.31), ("L4", "y", 1.92, 6.50, 6.61), ("L4", "y", 1.92, 6.87, 7.02), ("L4", "y", 1.92, 7.96, 8.11),
+       ("L4", "y", 1.92, 8.31, 8.46), ("L4", "y", 0.902, 7.96, 8.11),
+       ("L5", "x", 6.99, 7.03, 7.15), ("L5", "x", 7.117, 7.85, 7.97), ("L5", "x", 7.48, 6.92, 7.15), ("L5", "x", 7.862, 7.03, 7.15),
+       ("L5", "x", 7.97, 7.85, 7.97), ("L5", "y", 7.15, 6.99, 7.12), ("L5", "y", 7.85, 7.86, 7.97),
+       ("L6", "x", 6.50, 11.59, 11.84), ("L6", "x", 6.50, 13.16, 13.41), ("L6", "y", 11.34, 6.50, 6.57)]
+
+
+def test_estribos_onde_o_tqs_marca(piso):
+    for nome, d, eixo, u0, u1 in FAT:
+        assert any(f.direcao == d and abs(f.coords[0] - eixo) <= f.faixa / 2 + 0.005 and min(f.estribo.inicio, f.estribo.fim) < u1
+                   and max(f.estribo.inicio, f.estribo.fim) > u0 for f in piso[3][nome].estribos_do_shaft), (nome, d, eixo)
+    # e nenhum longe do shaft: a laje sem shaft não leva, e os das outras ficam a menos de 0,90 m dele
+    assert not piso[3]["L1"].estribos_do_shaft
+    for lp in piso[3].values():
+        for f in lp.estribos_do_shaft:
+            u, c = (f.estribo.inicio + f.estribo.fim) / 2, f.coords[0]
+            x, y = (u, c) if f.direcao == "x" else (c, u)
+            v = lp.vazios_laje[0]
+            fora = [max(min(q[k] for q in v) - w, w - max(q[k] for q in v), 0.0) for k, w in ((0, x), (1, y))]
+            assert math.hypot(*fora) < 0.90
+
+
+def test_cada_estribo_resiste_ao_cortante_da_grelha(piso):
+    """À mão, 17.4.2.2 (modelo I) com o fywd da 19.4.2: Vc = 0,6·fctd·b·d; Vsw = Asw/s·0,9·d·fywd ≥ VSd − Vc; Asw/s ≥ ρsw,mín·b com
+    fywk = 500; s ≤ 0,6·d (18.3.3.2). VSd ≥ o V de cada barra da grelha que o jogo cobre. fck 30: fctd = 0,7·0,3·30^(2/3)/1,4 = 1,448
+    MPa e fctm = 2,896; h 16 → fywd = 250 + 185·0,01/0,20 = 259 MPa; h 13 → 250."""
+    fctd, fctm = 0.21 * 30 ** (2 / 3) / 1.4 * 1e3, 0.3 * 30 ** (2 / 3)
+    _ed, _pav, res, lajes = piso
+    total = 0
+    for lp in lajes.values():
+        ls = {d: eds.linhas(res.grelha, lp.laje_id, d) for d in ("x", "y")}
+        vigotas = {round(v.coord, 3) for v in lp.trelicada.vigotas}
+        for f in lp.estribos_do_shaft:
+            e, b, c = f.estribo, f.faixa, f.coords[0]
+            h = 0.16 if f.direcao == "x" else 0.13
+            d = h - 0.025 - (lp.trelicada.trelica.phi_inferior / 2000 if f.direcao == "x" and round(c, 3) in vigotas and b == 0.09
+                             else 0.005)
+            asw = e.linhas * e.ramos * math.pi * (e.phi / 1000) ** 2 / 4 / e.s                       # m²/m
+            fywd = (259.25 if h == 0.16 else 250.0) * 1e3
+            assert 0.6 * fctd * b * d + asw * 0.9 * d * fywd >= e.vsd - 1e-6
+            assert asw >= 0.2 * fctm / 500 * b - 1e-9
+            assert e.s <= 0.6 * d + 1e-9
+            assert e.altura_cm == (11 if h == 0.16 else 8)
+            u0, u1 = sorted((e.inicio, e.fim))
+            dentro = [v for q in ls[f.direcao] if abs(q.coord - c) < b / 2 for u, v in q.perfil if u0 + 0.01 < u < u1 - 0.01]
+            assert e.vsd >= max(dentro, default=0.0) - 1e-6
+            assert e.ok and not e.avisos
+            total += f.quantidade
+    assert total > 100
+    # nada fica por resolver: nenhum aviso de cortante nas seis lajes
+    assert not [a for lp in lajes.values() for a in lp.avisos if "VRd1" in a]
+    assert all(v.cortante_ok for lp in lajes.values() for v in lp.trelicada.vigotas)
+
+
+def test_um_trecho_a_mao():
+    """Faixa de 20 × 16 cm, d = 13 cm, fck 25, V = 30 kN de u = 1,00 a 1,40 e 10 kN depois; VRd1 = 15.
+    fctd = 1,282 MPa: Vc = 0,6·1,282·0,20·0,13·1000 = 20,0 kN; Vsw = 10,0 kN; ø 5 (fywk 600 → manda o fywd da 19.4.2, 259 MPa):
+    Asw/s = 10,0/(0,9·0,13·259,25·10³) = 3,29 cm²/m; ρsw,mín = 0,2·2,565/fywk. smáx = 0,6·13 = 7,8 → 7 cm. Entre ramos, até d = 13 cm (VSd ≤ 0,2·VRd2 = 22,6? não: 0,6·d = 7,8 cm):
+    três barras, três grampos: 3·0,196/0,07 = 8,4 cm²/m ≥ 3,29. Do começo a s/2: teto((0,40 − 0,035)/0,07) + 1 = 7 estribos."""
+    par = N(cobrimento=0.025, fck=25.0)
+    e = eds.EPS
+    perfil = [(1.0 + e, 30.0), (1.4 - e, 30.0), (1.4 + e, 10.0), (2.0 - e, 10.0)]
+    (f,), avisos = eds.estribar("x", 5.0, 0.20, 0.16, 0.13, 15.0, (3, 8.0), perfil, (1.0, 2.0), par, eds.Opcoes())
+    assert not avisos
+    assert (f.direcao, f.coords, f.faixa) == ("x", [5.0], 0.20)
+    assert (f.estribo.inicio, f.estribo.fim) == (pytest.approx(1.0, abs=1e-4), pytest.approx(1.4, abs=1e-4))
+    assert f.estribo.vc == pytest.approx(20.0, abs=0.05)
+    assert f.estribo.asw_calc == pytest.approx(3.29, abs=0.03)
+    assert (f.estribo.linhas, f.estribo.ramos, f.estribo.s, f.estribo.quantidade) == (3, 1, pytest.approx(0.07), 7)
+
+
+def test_trecho_no_fim_da_peca_recua():
+    """Trecho de 8 cm no fim da peça (até 2,00): dois estribos a cada 7 cm pedem 10,5 cm do começo ao último; o jogo começa em 1,895."""
+    par = N(cobrimento=0.025, fck=25.0)
+    perfil = [(1.0, 5.0), (1.92 - eds.EPS, 5.0), (1.92 + eds.EPS, 20.0), (2.0, 20.0)]
+    (f,), _a = eds.estribar("x", 5.0, 0.09, 0.16, 0.13, 10.0, (1, 8.0), perfil, (1.0, 2.0), par, eds.Opcoes(), uma_barra=True)
+    assert (f.estribo.quantidade, f.estribo.s, f.estribo.ramos) == (2, pytest.approx(0.07), 1)
+    assert f.estribo.inicio == pytest.approx(1.895, abs=1e-4)
+
+
+def test_trechos_perto_viram_um():
+    par = N(cobrimento=0.025, fck=25.0)
+    e = eds.EPS
+    def perfil(vao):                                  # noqa: E306
+        return [(1.0, 20.0), (1.2 - e, 20.0), (1.2 + e, 5.0), (1.2 + vao - e, 5.0), (1.2 + vao + e, 20.0), (2.0, 20.0)]
+    def quantos(vao):                                 # noqa: E306
+        return len(eds.estribar("x", 5.0, 0.09, 0.16, 0.13, 10.0, (1, 8.0), perfil(vao), (1.0, 2.0), par, eds.Opcoes(), True)[0])
+    assert (quantos(0.10), quantos(0.30)) == (1, 2)
+
+
+def test_barras_para_os_ramos():
+    """b 25,5, d 13: livre = 25,5 − 5 − 0,8 = 19,7 cm. V ≤ 0,2·VRd2: até d = 13 entre ramos → 3 barras; acima, 0,6·d = 7,8 → 4.
+    VRd2 = 0,27·0,9·17,857·10³·0,255·0,13 = 143,8 kN."""
+    assert eds.barras_para_os_ramos(2, 0.255, 0.13, 28.0, 25.0, 0.025, 8.0) == 3
+    assert eds.barras_para_os_ramos(2, 0.255, 0.13, 30.0, 25.0, 0.025, 8.0) == 4
+    assert eds.barras_para_os_ramos(2, 0.10, 0.13, 30.0, 25.0, 0.025, 8.0) == 2
+
+
+def test_cortante_a_d_da_face_so_junto_de_viga():
+    perfil = [(0.0, 30.0), (0.05, 28.0), (0.13, 20.0), (1.0, 5.0)]
+    assert eds.recortar(perfil, 0.0, 1.0, 0.13) == [(0.0, 20.0), (0.05, 20.0), (0.13, 20.0), (1.0, 5.0)]
+    assert eds.recortar(perfil, 0.0, 1.0) == perfil
+
+
+def _linha(c, b, u0, u1, calha=False, h=0.13):
+    return eds.Linha(c, b, h, calha, {f"{c}": (u0, u1)}, [(u0, 1.0), (u1, 1.0)])
+
+
+def test_faixa_da_nervura_do_shaft():
+    """Nervura de 1,50 a 1,60 com o shaft de 1,00 a 1,50: entra o maciço da mesma faixa (b 37,5); o do lado do shaft e a nervura da
+    calha com o eixo fora ficam; o maciço curto encostado soma o esforço, sem a largura nem a altura (a nervura
+    segue com os 16 cm dela)."""
+    r = [(1.5, 0.0), (1.6, 0.0), (1.6, 2.0), (1.5, 2.0)]
+    shaft = [(1.0, 0.5), (1.5, 0.5), (1.5, 1.5), (1.0, 1.5)]
+    faixa, do_shaft = _linha(1.6875, 0.375, 0.0, 2.0), _linha(1.4425, 0.115, 0.0, 0.5)
+    ls, t0, t1, h = eds.faixa_da_nervura([faixa, do_shaft, _linha(1.92, 0.09, 0.0, 2.0, True)], r, 1, [shaft])
+    assert (ls, t0, t1, h) == ([faixa], pytest.approx(1.5), pytest.approx(1.875), 0.13)
+    fina, curta = _linha(1.55, 0.10, 0.0, 2.0, h=0.16), _linha(1.65, 0.10, 0.0, 0.5)
+    ls, t0, t1, h = eds.faixa_da_nervura([fina, curta], r, 1, [shaft])
+    assert (ls, t0, t1, h) == ([fina, curta], pytest.approx(1.5), pytest.approx(1.6), 0.16)
+
+
+def test_nervura_do_shaft_na_malha_a_mao():
+    """Vigotas em 6,50 e 8,46 e a nervura de 6,545 a 8,415 (faces dos blocos): vai até os eixos. A da calha em 6,92 (6,875 a 6,965)
+    deixa 3,5 cm da nervura de 6,90 a 7,00."""
+    r = [(6.90, 6.545), (7.00, 6.545), (7.00, 8.415), (6.90, 8.415)]
+    ((a, _b, c, _d),) = tl.nervuras_do_shaft_na_malha([r], [(6.92, 0.09, (0.0, 10.0))], "x", (6.5, 7.48, 8.46))
+    assert a == (pytest.approx(6.965), 6.5) and c == (pytest.approx(7.0), 8.46)
+
+
+def test_macico_encostado_vira_uma_barra_com_a_nervura():
+    """L4: maciço de 1,385 a 1,875 e nervura de 1,50 a 1,60 com o shaft até 1,50: 37,5 cm com a nervura e 11,5 do lado do shaft."""
+    r = [(1.5, 6.5), (1.6, 6.5), (1.6, 8.46), (1.5, 8.46)]
+    ((a, b, *_),), faixas = tl.faixas_na_nervura_do_shaft([r], [(1.63, 0.49, (6.5, 8.46))], [[(1, 7), (1.5, 7), (1.5, 8), (1, 8)]], "x")
+    assert (a[0], b[0]) == (pytest.approx(1.5), pytest.approx(1.875))
+    ((eixo, largura, lim),) = faixas
+    assert (eixo, largura, lim) == (pytest.approx(1.4425), pytest.approx(0.115), (6.5, 8.46))
+
+
+def test_criterio_escolhe_onde_armar():
+    *_r, lajes = _processar((CHAVE, eds.SEM_TRANSVERSAIS))
+    fs = [f for lp in lajes.values() for f in lp.estribos_do_shaft]
+    assert fs and all(f.direcao == "x" for f in fs)
+    assert any("nervura 10×13" in a for a in lajes["L5"].avisos)
+    *_r, lajes = _processar((CHAVE, eds.SO_AVISO))
+    assert not any(lp.estribos_do_shaft for lp in lajes.values())
+    assert any("pede estribo" in a for a in lajes["L5"].avisos) and any("cortante V = " in a for a in lajes["L5"].avisos)
+
+
+def test_planta_e_detalhe_de_cada_shaft(piso):
+    from estructo.aplicacoes import estribos_shaft_desenho as es_
+    from estructo.aplicacoes import laje_desenho as ld
+    ed, pav, _res, lajes = piso
+    lps = [lajes[n] for n in sorted(lajes)]
+    planta = ld.documento(ed, pav, lps, ld.CISALHAMENTO)
+    assert planta.aplicacao["estribos"] and not any(o.ferro is not None for o in planta.objetos)
+    no_lugar = [o for o in planta.objetos if o.nivel == ld.N_FERRO and o.primitiva is not None]
+    assert len(no_lugar) == sum(f.estribo.quantidade for lp in lps for f in lp.estribos_do_shaft)
+    docs = es_.documentos(pav, lps)
+    assert [d.aplicacao["detalhe_shaft"] for d in docs] == ["A2", "A3", "A4", "A5", "A6"]
+    for d, lp in zip(docs, lps[1:]):
+        ferros = [o.ferro for o in d.objetos if o.ferro is not None]
+        assert sum(f.faixa[3] * f.grupos for f in ferros) == sum(f.quantidade for f in lp.estribos_do_shaft)
+        textos = [o.anotacao for o in d.objetos if o.anotacao is not None]
+        titulos = [t for t in textos if t.texto.startswith(("ESTRIBOS DO SHAFT", "POSIÇÕES"))]
+        assert len(titulos) == 2 and all(t.altura_texto == 4.0 for t in titulos)
+        # nenhuma chamada em cima de outra nem de estribo
+        mm = d.escala / 1000
+        chamadas = [ld._caixa_da_anotacao(t, mm) for t in textos if " C/" in t.texto]
+        assert len(chamadas) == len(lp.estribos_do_shaft)
+        assert not any(ld._caixas_se_tocam(a, b) for i, a in enumerate(chamadas) for b in chamadas[i + 1:])
+        riscos = [o.primitiva.pontos for o in d.objetos if o.nivel == ld.N_FERRO and o.primitiva is not None
+                  and o.primitiva.tipo == "Linha"]
+        assert not any(ld._segmento_corta_caixa(p, q, c) for p, q in riscos for c in chamadas)
+        assert not any("TQS" in t.texto for t in textos)
+
+
+def test_memoria_traz_os_estribos(piso):
+    from estructo.lajes import memoria as ml
+    itens = ml.memoria_trelicada(piso[3]["L5"])
+    (it,) = [i for i in itens if "estribos junto do shaft" in i.titulo]
+    assert it.ok and len([x for x in it.linhas if x.startswith("peça em")]) == len(piso[3]["L5"].estribos_do_shaft)
+    assert not [i for i in ml.memoria_trelicada(piso[3]["L1"]) if "estribos" in i.titulo]
+    assert nv.fywd_laje(0.16) == pytest.approx(259.25)

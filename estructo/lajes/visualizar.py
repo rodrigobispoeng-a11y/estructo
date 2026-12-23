@@ -227,6 +227,8 @@ def plantas_do_pavimento(edificio, doc) -> list[tuple[str, str]]:
         if ad.get("tipo") == "laje" and lajes & set(map(str, ad.get("lajes") or ())):
             if ad.get("formato") == "montagem":
                 saida.append(((2, ""), "Montagem da treliçada", d.id))
+            elif ad.get("detalhe_shaft"):              # CT.10
+                saida.append(((2, d.nome), f"Estribos do shaft {ad['detalhe_shaft']}", d.id))
             elif "face" in ad:
                 rot = {dm.INFERIOR: "Armaduras positivas", CISALHAMENTO: "Armaduras de cisalhamento"}.get(
                     ad["face"], "Armaduras negativas")

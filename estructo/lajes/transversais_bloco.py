@@ -103,9 +103,10 @@ def _armar(painel, par, cam, dobras: dict, avisos: list):
 def _cortes(lp, k: int, c: float, b: float, cobrimento: float = 0.0) -> list[tuple[float, float]]:
     """[(início, fim)] ao longo da nervura `c` (largura `b`) dos shafts, com o `cobrimento` de cada lado, e das nervuras
     transversais deles."""
-    todos = [(v, cobrimento) for v in lp.vazios_laje] + [(r, 0.0) for r in lp.nervuras_aberturas]
-    return [(min(q[k] for q in v) - folga, max(q[k] for q in v) + folga) for v, folga in todos
-            if min(q[1 - k] for q in v) - b / 2 < c < max(q[1 - k] for q in v) + b / 2]
+    # CT.10 (D-2546): a que só encosta na nervura do shaft, com o eixo fora dela, passa inteira ao lado, como na grelha do TQS
+    todos = [(v, cobrimento, b / 2) for v in lp.vazios_laje] + [(r, 0.0, 0.0) for r in lp.nervuras_aberturas]
+    return [(min(q[k] for q in v) - folga, max(q[k] for q in v) + folga) for v, folga, meia in todos
+            if min(q[1 - k] for q in v) - meia < c < max(q[1 - k] for q in v) + meia]
 
 
 def trechos(lp, direcao: str, b: float) -> list[tuple[float, float, float, bool, bool]]:

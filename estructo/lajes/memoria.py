@@ -253,7 +253,8 @@ def memoria_trelicada(lp) -> list[ItemMemoria]:
                "cada ponta da vigota" if n else "não precisa"),
             f"vigota: apoio {tipo.lap_e} + vão livre {tipo.liv} + apoio {tipo.lap_d} = {tipo.ltot} cm",
             f"cortante (13.2.4.2 e 19.4.1): VSd = {_n(vmax.v)} kN ≤ VRd1 = {_n(vmax.vrd1)} kN "
-            + ("OK" if vmax.v <= vmax.vrd1 + 1e-9 else "NÃO ATENDE")]
+            + ("OK" if vmax.v <= vmax.vrd1 + 1e-9 else "não atende; estribos junto do shaft (D-2546)" if vmax.estribada
+               else "NÃO ATENDE")]
         it.linhas += [f"aviso: {a}" for v in vs for a in v.avisos]
         saida.append(it)
     for cam in lp.dimensionamento.camadas:
@@ -262,6 +263,14 @@ def memoria_trelicada(lp) -> list[ItemMemoria]:
         it.linhas.append(f"seção resistente: nervura com a mesa tracionada, {_n(s.bw_inferior * 100, 1)} × "
                          f"{_n(s.h * 100, 0)} cm por intereixo (D-448); As por metro = As da nervura / intereixo")
         it.linhas += _armadura(cam, fmt, s.h, par.cobrimento, "barra na capa")
+        saida.append(it)
+    if lp.estribos_do_shaft:
+        it = ItemMemoria(f"{lp.nome}: estribos junto do shaft (D-2546)", ok=all(f.estribo.ok for f in lp.estribos_do_shaft),
+                         papel="estribo")
+        for f in lp.estribos_do_shaft:
+            it.linhas.append(f"peça em {f.direcao}, {'y' if f.direcao == 'x' else 'x'} = {_n(f.coords[0], 3)} m, "
+                             f"b = {_n(f.faixa * 100, 1)} cm, VRd1 = {_n(f.estribo.vrd1)} kN")
+            it.linhas += _estribo_txt(f.estribo, pa, f.direcao, True)
         saida.append(it)
     return saida
 

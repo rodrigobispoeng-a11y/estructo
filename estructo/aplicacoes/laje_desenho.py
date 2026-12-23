@@ -1092,11 +1092,13 @@ def _posicao_livre_mais_perto(bx, ocupado, lin, af, bate, passo=0.05):
     return None
 
 
-def detalhes_dos_estribos(objetos, croquis: dict, escala: int, y_topo: float, x0: float) -> None:
+def detalhes_dos_estribos(objetos, croquis: dict, escala: int, y_topo: float, x0: float, titulo: str | None = None,
+                          escala_croqui: int = ESCALA_DETALHE_ESTRIBO) -> None:
     """O croqui de cada posição de estribo das nervuras abaixo da planta de cisalhamento, na escala 1:25 (como o reforço do
     shaft): 1 ramo = grampo vertical com os ganchos de 135° (9.4.6.1); 2 ramos = estribo fechado; a medida externa
     ao lado, o hexágono com o número do desenho (o mesmo da planta, pedido do Eng. Rodrigo de 28/11/2026) em cima e a
-    descrição do ferro «4x2 N6 ø 5.0 C/13 C=34» embaixo; o título «ESTRIBOS DAS NERVURAS» (ou das faixas maciças, D-2610) com a escala. Só desenho: os
+    descrição do ferro «4x2 N6 ø 5.0 C/13 C=34» embaixo; o título «ESTRIBOS DAS NERVURAS» (ou das faixas maciças, D-2610) com a escala. Com `titulo` (CT.10, junto do
+    shaft), sem o hexágono: a chamada já leva a marca. Só desenho: os
     ferros da relação são as faixas da planta."""
     from estructo.desenho import ferro_desenho as fd
     from estructo.desenho import tipos_ferro as tf
@@ -1104,12 +1106,13 @@ def detalhes_dos_estribos(objetos, croquis: dict, escala: int, y_topo: float, x0
     if not croquis:
         return
     mm = escala / 1000.0
-    amp = escala / ESCALA_DETALHE_ESTRIBO
+    amp = escala / escala_croqui
     alt = fd._altura("texto.corrente")
-    onde = set().union(*(c[2] for c in croquis.values()))
-    titulo = TITULO_ESTRIBOS if onde == {False} else TITULO_ESTRIBOS_FAIXAS if onde == {True} else TITULO_ESTRIBOS_AMBOS
+    onde, numerar = set().union(*(c[2] for c in croquis.values())), titulo is None
+    titulo = titulo or (TITULO_ESTRIBOS if onde == {False} else TITULO_ESTRIBOS_FAIXAS if onde == {True} else
+                        TITULO_ESTRIBOS_AMBOS)
     objetos.append(_texto(N_TITULO, titulo, (x0, y_topo - TITULO_MM * mm), TITULO_MM))
-    objetos.append(_texto(N_ESCALA, f"(ESCALA 1:{ESCALA_DETALHE_ESTRIBO})",
+    objetos.append(_texto(N_ESCALA, f"(ESCALA 1:{escala_croqui})",
                           (x0, y_topo - (TITULO_MM + 2.2 * ESCALA_MM) * mm), ESCALA_MM))
     r_h = fd.raio_hexagono_mm() * mm
     alto_h = math.sqrt(3.0) * r_h
@@ -1145,10 +1148,11 @@ def detalhes_dos_estribos(objetos, croquis: dict, escala: int, y_topo: float, x0
             w = largura_do_texto(txt, alt) * mm
             objetos.append(_texto(N_FERRO, txt, ((cx0 + cx1) / 2 - w / 2, cy1 + af), alt))
         xm = (cx0 + cx1) / 2
-        objetos.append(dd.ObjetoDesenho(nivel=N_NUMERO, primitiva=fd.simbolo_hexagono(xm, topo_hex, mm)))
-        txt = str(num)
-        w = largura_do_texto(txt, alt) * mm
-        objetos.append(_texto(N_NUMERO, txt, (xm - w / 2, topo_hex - alto_h / 2 - alt * mm / 2), alt))
+        if numerar:
+            objetos.append(dd.ObjetoDesenho(nivel=N_NUMERO, primitiva=fd.simbolo_hexagono(xm, topo_hex, mm)))
+            txt = str(num)
+            w = largura_do_texto(txt, alt) * mm
+            objetos.append(_texto(N_NUMERO, txt, (xm - w / 2, topo_hex - alto_h / 2 - alt * mm / 2), alt))
         objetos.append(_texto(N_FERRO, desc, (xm - w_desc / 2, cy0 - af - alt * mm), alt))
         x = xm + meia + AFASTA_DETALHE_MM * mm
 
@@ -1282,10 +1286,9 @@ def detalhes_da_borda_livre(objetos, croquis: dict, escala: int, y_topo: float, 
 
 def ferros_das_nervuras(lp, face: str, proxima: int, escala: int) -> tuple[list, int]:
     """S.5 (pedido de 22/11/2026): os ferros das nervuras transversais dos shafts e o reforço das aberturas da laje
-    treliçada processada `lp`. Positiva (INFERIOR): as 2 barras de baixo de cada nervura (sem estribos, decisão do Eng.
-    Rodrigo de 22/11/2026). Negativa (SUPERIOR): as 2 barras de cima
-    de cada nervura e o reforço das faces da abertura na capa. Marcas a partir de `proxima` + 1; devolve os objetos e a
-    última marca."""
+    treliçada processada `lp`. Positiva (INFERIOR): as barras de baixo de cada nervura (os estribos vão na planta
+    de cisalhamento, D-2546). Negativa (SUPERIOR): as barras de cima de cada nervura e o reforço das faces
+    da abertura na capa. Marcas a partir de `proxima` + 1; devolve os objetos e a última marca."""
     from estructo.desenho import ferro_desenho as fd
     from estructo.desenho.fonte_romans import largura_do_texto
     from estructo.lajes import aberturas as ab
@@ -4170,7 +4173,9 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     estribos_afastados: set = set()           # D-2611
     estribos_das_faixas: list = []            # D-2610: entram no fim, sem mudar o lugar dos outros textos
     if face == CISALHAMENTO:                  # fatia 7 (D-501) e D-2615: estribos das nervuras onde V > VRd1
+        from estructo.aplicacoes import estribos_shaft_desenho as es_
         novos, proxima, croquis_estribos, estribos_afastados = ferros_dos_estribos(processadas, proxima, escala)
+        objetos += es_.na_planta(processadas)                       # CT.10: junto dos shafts da treliçada
         estribos_das_faixas = [o for o in novos if o.ferro.simbolo_com_linha]
         objetos += [o for o in novos if not o.ferro.simbolo_com_linha]
         barras_todas += [(tuple(o.ferro.faixa[0]), tuple(o.ferro.faixa[1])) for o in novos]
@@ -4185,7 +4190,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         if face == dm.SUPERIOR and getattr(lp, "trelicada", None) is not None:
             novos, proxima = ferros_das_nervuras(lp, face, proxima, escala)
             objetos += novos
-    if face == dm.SUPERIOR:                   # o nome do shaft dentro dele, junto da face de cima, entre as diagonais
+    if face in (dm.SUPERIOR, CISALHAMENTO):   # o nome do shaft dentro dele, junto da face de cima, entre as diagonais
         for a in getattr(pavimento, "aberturas", ()):
             if len(a.contorno) < 3 or not any(any(tuple(map(tuple, v)) == tuple(map(tuple, a.contorno))
                                                   for v in getattr(lp, "vazios_laje", ()) or ()) for lp in processadas):
@@ -4456,12 +4461,18 @@ def encomendadas(encomendas: dict):
         _ENCOMENDAS = anterior
 
 
+def _faixas_com_estribos(lp) -> list:
+    """As `FaixaEstribos` da laje: da nervurada ou, na treliçada, as de junto dos shafts (CT.10)."""
+    nd = getattr(lp, "nervurada", None)
+    return [*(nd.faixas_estribos if nd is not None else ()), *(getattr(lp, "estribos_do_shaft", ()) or ())]
+
+
 def resumo_dos_estribos(processadas) -> list:
     """D-2615: o cálculo dos estribos de cada faixa, na `aplicacao` da planta de cisalhamento. É por ele que o detalhamento
     sabe que a planta otimizada tem de ser refeita e que a editada ou verificada ficou desatualizada."""
     saida = []
     for lp in processadas:
-        for fe in (lp.nervurada.faixas_estribos if getattr(lp, "nervurada", None) is not None else ()):
+        for fe in _faixas_com_estribos(lp):
             e = fe.estribo
             if e.quantidade > 0:
                 saida.append([lp.laje_id, fe.direcao, [round(float(c), 4) for c in fe.coords], round(float(fe.faixa or 0.0), 4),
@@ -4478,9 +4489,8 @@ def leva_estribos(doc) -> bool:
 
 
 def tem_estribos(processadas) -> bool:
-    """Alguma laje processada leva estribos (nas nervuras ou nas faixas maciças)?"""
-    return any(fe.estribo.quantidade > 0 for lp in processadas if getattr(lp, "nervurada", None) is not None
-               for fe in lp.nervurada.faixas_estribos)
+    """Alguma laje processada leva estribos (nas nervuras, nas faixas maciças ou junto do shaft da treliçada)?"""
+    return any(fe.estribo.quantidade > 0 for lp in processadas for fe in _faixas_com_estribos(lp))
 
 
 def separar_positiva_e_negativa(docs: list) -> None:
@@ -4605,6 +4615,11 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
             td.marcar_folha(d, td.POSITIVA, k)
         for k, d in enumerate(negativas + neg_t):
             td.marcar_folha(d, td.NEGATIVA, k)
+        if estribos:                    # CT.10: o detalhe ampliado dos estribos de cada shaft, na folha da planta deles
+            from estructo.aplicacoes import estribos_shaft_desenho as es_
+            dos_shafts = es_.documentos(pav, trel)
+            do_pav += dos_shafts
+            estribos = estribos + dos_shafts
         for k, d in enumerate(estribos):
             td.marcar_folha(d, td.CISALHAMENTO, k)
     # fatia 6 (Eng. Rodrigo, 22/11/2026 19h01 Cuiabá): cubeta acima de 60 cm leva armadura de mesa em tela soldada,

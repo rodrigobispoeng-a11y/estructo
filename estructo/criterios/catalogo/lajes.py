@@ -370,6 +370,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: dimensionamento", 5.0, 0.0, 50.0, "adimensional",
                       "TQS, critério «Tolerância da LN» das treliçadas (padrão 5 %); 19.4.2 e 17.4.2.2 (D-1451)",
                       ("escritório", "edifício"), ("dimensionamento de lajes",)),
+    # CT.10 (23/12/2026, D-2546): FOR0003.FAT do EST-OP-TRE-SHAFT; Eng. Rodrigo, 23/12/2026: também as nervuras transversais
+    DefinicaoCriterio("lajes_trelicada_estribo_shaft",
+                      "Lajes treliçadas: estribos junto do shaft onde V > VRd1", "Lajes: dimensionamento",
+                      "Tiras, vigotas e nervuras transversais (TQS)", 0.0, 0.0, "adimensional",
+                      "faixas de cisalhamento do TQS V26 (.FAT); NBR 6118 19.4.1 e 19.4.2 (D-2546)",
+                      ("escritório", "edifício"), ("dimensionamento de lajes",), tipo="escolha",
+                      opcoes=("Tiras, vigotas e nervuras transversais (TQS)", "Só tiras e vigotas", "Só o aviso")),
     # L.7c4 (05/12/2026, D-508): furo na laje maciça, o reforço que repõe as barras interrompidas passa além da face do
     # furo no mínimo isto (padrão = o do escritório para a treliçada, D-447)
     # L.7c4b (D-1141): faces do furo fora da dispensa da 13.2.5.2 como borda livre (U e 2 barras por face)
@@ -934,7 +941,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_nervurada_estribo_ramos", "lajes_nervurada_estribo_trecho", "lajes_nervurada_estribo_bitolas",
                                "lajes_nervurada_estribo_s_min", "lajes_nervurada_uni_minima_alma", "lajes_nervurada_macico_m_neg_lim", "lajes_borda_livre_retorno",
                                "lajes_trelicada_reforco_bitola_minima", "lajes_trelicada_reforco_alem_da_face",
-                               "lajes_trelicada_tolerancia_ln",
+                               "lajes_trelicada_tolerancia_ln", "lajes_trelicada_estribo_shaft",
                                "lajes_furo_reforco_alem_da_face", "lajes_furo_faces_borda_livre", "lajes_furo_zona_pico",
                                "puncao_armadura", "puncao_bitola", "puncao_bitola_flexao", "puncao_rho_flexao",
                                "puncao_rho_pelas_barras", "puncao_protensao", "puncao_colapso_barras", "puncao_colapso_bitolas", "puncao_colapso_max_barras",

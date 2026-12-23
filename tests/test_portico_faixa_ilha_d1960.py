@@ -96,6 +96,7 @@ def test_pilares_da_ilha_ganham_faixa_ate_o_principal():
 def test_vazio_no_caminho_nao_corta_a_faixa_da_ilha():
     vazio = [(6.0, -0.9), (9.0, -0.9), (9.0, 5.9), (6.0, 5.9)]   # faixa vertical entre o principal e a ilha
     proj, ed = _modelo(PRINCIPAL + ILHA, VIGAS_PRINCIPAL + VIGA_ILHA, aberturas=[vazio])
+    proj.criterios.append(Criterio("portico_faixa_secao_tqs", 0.0, "edifício", ed.id))     # painel da laje (D-1050)
     s = portico.gerar(proj, ed)
     assert len(_faixas(s)) == 4
     secoes = {x.id: x for x in s.secoes}

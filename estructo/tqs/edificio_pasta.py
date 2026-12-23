@@ -335,6 +335,13 @@ def criterios_do_tqs(ed: EdificioPasta, edificio, data: str = "") -> list:
     ja = {c.chave for c in saida}
     saida += [Criterio(k, v, "edifício", edificio.id, "TQS: ESPACIAL/CARRPOR.DAT", data)
               for k, v in criterios_do_carrpor(ed.pasta).items() if k not in ja]
+    # D-2537: sem P-Δ o TQS majora os horizontais por MultH = 0,95·FAVt também acima de 1,3
+    from estructo.tqs.comparar_estabilidade import multh_nas_combinacoes
+    espacial = Path(ed.pasta) / "ESPACIAL"
+    poralf = _arquivo(espacial, "PORALF", "lst") if espacial.is_dir() else None
+    if poralf is not None and multh_nas_combinacoes(poralf.read_bytes()):
+        saida.append(Criterio("p_delta_aplicar", "0,95·γz sem limite", "edifício", edificio.id,
+                              "TQS: ESPACIAL/PORALF.LST", data))
     return saida
 
 

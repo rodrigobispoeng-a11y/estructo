@@ -298,12 +298,14 @@ ESCALA_DETALHE_SHAFT = 25            # 1:25 (pedido do Eng. Rodrigo, 22/11/2026 
 AFASTA_DETALHE_MM = 15.0             # do pé da planta ao topo dos detalhes, e entre um detalhe e outro (mm de papel)
 
 
-def detalhes_dos_shafts(objetos, pavimento, processadas, escala: int, y_topo: float, x0: float) -> None:
+def detalhes_dos_shafts(objetos, pavimento, processadas, escala: int, y_topo: float, x0: float,
+                        titulo: str = "REFORÇO DO SHAFT") -> None:
     """Detalhe ampliado do reforço de cada shaft da treliçada, abaixo da planta da negativa (pedido do Eng. Rodrigo,
     22/11/2026 13h29 Cuiabá): o shaft (contorno e diagonais), as nervuras transversais encostadas e as barras de cima
     em volta dele (reforço da capa e as de cima das nervuras), na escala 1:25, com as informações completas de cada
     ferro («2 N4 ø 12.5 C=180») e o título «REFORÇO DO SHAFT A1» com a escala. Só desenho: os ferros (para a relação)
-    são os da planta, que mostra a barra e a posição."""
+    são os da planta, que mostra a barra e a posição. Na positiva (CT.9, `titulo` das tiras maciças) as barras são as das
+    tiras do shaft, com as dobras e a medida do trecho reto."""
     from estructo.desenho import ferro_desenho as fd
     from estructo.desenho.fonte_romans import largura_do_texto
     mm = escala / 1000.0
@@ -320,11 +322,19 @@ def detalhes_dos_shafts(objetos, pavimento, processadas, escala: int, y_topo: fl
             junto = [f for f in ferros if min(q[0] for q in f.pontos) < vx1 + perto and
                      max(q[0] for q in f.pontos) > vx0 - perto and min(q[1] for q in f.pontos) < vy1 + perto and
                      max(q[1] for q in f.pontos) > vy0 - perto]
+            trechos = {}                                       # CT.9: ferro da tira → [dobra, reta, dobra] cm
+            if titulo != "REFORÇO DO SHAFT":
+                eixos = {tuple(map(tuple, t.posicao.faixas[0].eixo)): t.posicao.trechos
+                         for t in getattr(lp, "tiras_do_shaft", ()) or () if _shaft_da_tira(t, lp) is v}
+                junto = [f for f in ferros if tuple(map(tuple, f.pontos)) in eixos]
+                trechos = {id(f): eixos[tuple(map(tuple, f.pontos))] for f in junto}
             if not junto:
                 continue
             nervs = [rr for rr in getattr(lp, "nervuras_aberturas", ()) or ()
                      if min(q[0] for q in rr) < vx1 + perto and max(q[0] for q in rr) > vx0 - perto
                      and min(q[1] for q in rr) < vy1 + perto and max(q[1] for q in rr) > vy0 - perto]
+            if trechos:                                        # as nervuras ficam na planta: aqui passariam sob os textos
+                nervs = []
             pts = [q for f in junto for q in f.pontos] + [q for rr in nervs for q in rr] + list(v)
             bx0, bx1 = min(q[0] for q in pts), max(q[0] for q in pts)
             by1 = max(q[1] for q in pts)
@@ -345,7 +355,8 @@ def detalhes_dos_shafts(objetos, pavimento, processadas, escala: int, y_topo: fl
             cx, cy = (vx0 + vx1) / 2, (vy0 + vy1) / 2
             for f in junto:
                 a, b = T(f.pontos[0]), T(f.pontos[-1])
-                objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, primitiva=Primitiva("Linha", [a, b])))
+                if id(f) not in trechos:
+                    objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, primitiva=Primitiva("Linha", [a, b])))
                 texto = fd.texto_chamada(replace(f, chamada_so_marca=False), formato=fd.FORMATO_LAJE)
                 w = largura_do_texto(texto, alt) * mm
                 meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
@@ -370,12 +381,38 @@ def detalhes_dos_shafts(objetos, pavimento, processadas, escala: int, y_topo: fl
                         ref = T((max(q[0] for q in dentro[0]) if fora_x else min(q[0] for q in dentro[0]), 0.0))[0]
                     xb = ref + (af + alt * mm if fora_x else -af)
                     objetos.append(_texto(N_FERRO, texto, (xb, meio[1] - w / 2), alt, math.pi / 2))
+                if id(f) in trechos:
+                    _dobras_e_medidas(objetos, a, b, trechos[id(f)], fora_y if kt == 1 else fora_x, amp, alt, af, mm)
             nome = nomes.get(tuple(map(tuple, v)), "FURO")
-            objetos.append(_texto(N_TITULO, f"REFORÇO DO SHAFT {nome}", (x, y_topo - TITULO_MM * 0.75 * mm),
+            objetos.append(_texto(N_TITULO, f"{titulo} {nome}", (x, y_topo - TITULO_MM * 0.75 * mm),
                                   TITULO_MM * 0.75))
             objetos.append(_texto(N_ESCALA, f"(ESCALA 1:{ESCALA_DETALHE_SHAFT})",
                                   (x, y_topo - (TITULO_MM * 0.75 + 2.2 * ESCALA_MM) * mm), ESCALA_MM))
             x = ox + bx1 * amp + folga + AFASTA_DETALHE_MM * mm
+
+
+def _dobras_e_medidas(objetos, a, b, trechos, fora: bool, amp: float, alt: float, af: float, mm: float) -> None:
+    """CT.9: a barra de `a` a `b` do detalhe com as dobras rebatidas para fora do shaft e as medidas em cm: a do trecho reto
+    do lado do shaft, as das dobras além das pontas."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    k = 0 if abs(a[1] - b[1]) < 1e-9 else 1
+    sg = 1.0 if fora else -1.0
+
+    def pt(u, t):
+        return (u, t) if k == 0 else (t, u)
+
+    def texto(cm, u, t):                             # centrado em (u, t), lido ao longo da barra
+        w = largura_do_texto(str(cm), alt) * mm
+        base = t - alt * mm / 2 if k == 0 else t + alt * mm / 2
+        objetos.append(_texto(N_FERRO, str(cm), pt(u - w / 2, base), alt, 0.0 if k == 0 else math.pi / 2))
+        return w
+    ua, ub, t = a[k], b[k], a[1 - k]
+    alto = [sg * c / 100 * amp for c in (trechos[0], trechos[2])]
+    objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, primitiva=Primitiva(
+        "Polilinha", [pt(ua, t + alto[0]), pt(ua, t), pt(ub, t), pt(ub, t + alto[1])])))
+    texto(trechos[1], (ua + ub) / 2, t - sg * (af + alt * mm / 2))
+    for u, lado, c, y in ((ua, -1, trechos[0], alto[0]), (ub, 1, trechos[2], alto[1])):
+        texto(c, u + lado * (af + largura_do_texto(str(c), alt) * mm / 2), t + y / 2)
 
 
 ESCALA_DETALHE_ESTRIBO = 25          # croqui dos estribos das nervuras (como o reforço do shaft)
@@ -1392,6 +1429,50 @@ def ferros_das_transversais(lp, proxima: int, escala: int, marcas: dict, textos:
                                DESLOCAMENTO_VIZINHA * lp.nervura_do_bloco.b)
         textos += caixas_dos_textos([o for o in objetos if o.ferro is q[0]], escala)
     return objetos, proxima, distribuicao
+
+
+def ferros_das_tiras(lp, proxima: int, escala: int, marcas: dict) -> tuple[list, int]:
+    """CT.9 (D-2545): as barras de baixo das tiras maciças ao lado dos shafts, uma linha por tira, no meio dela, só com a
+    posição («N3»), centrada e do lado de fora do shaft: ao lado passam as vigotas e as nervuras transversais, e as informações
+    completas ficam no detalhe ampliado do shaft (`detalhes_dos_shafts`), como o reforço da negativa."""
+    mm = escala / 1000.0
+    from estructo.desenho import ferro_desenho as fd
+    alto = fd._altura("texto.corrente") * mm
+    objetos = []
+    for t in getattr(lp, "tiras_do_shaft", ()) or ():
+        pos = t.posicao
+        chave = ("tira", pos.bitola, pos.por_nervura, tuple(pos.trechos))
+        if chave not in marcas:
+            proxima += 1
+            marcas[chave] = proxima
+        a, b = pos.faixas[0].eixo
+        f = Ferro(pontos=[a, b], bitola=pos.bitola, aco="50A", marca=marcas[chave], quantidade=pos.por_nervura,
+                  comprimento_cm=pos.comprimento_cm, arcos=[], chamada_so_marca=True)
+        fora = _depois_do_shaft(t, lp)
+        if pos.direcao == "x":
+            f.chamada = [(a[0] + b[0]) / 2, a[1] + (1.5 * mm + alto if fora else -1.5 * mm)]
+        else:
+            larg = largura_do_texto_mm(f"N{f.marca}", fd._altura("texto.corrente")) * mm
+            f.chamada = [a[0] + (1.5 * mm + larg / 2) * (1 if fora else -1), (a[1] + b[1]) / 2 + alto / 2]
+        objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=f))
+    return objetos, proxima
+
+
+def _shaft_da_tira(t, lp):
+    """O shaft da laje `lp` mais perto da tira `t` (entre os centros)."""
+    k = 0 if t.direcao == "x" else 1
+
+    def longe(v):
+        s, c = [q[k] for q in v], [q[1 - k] for q in v]
+        return math.dist((min(s) + max(s), min(c) + max(c)), (sum(t.vao), sum(t.tira)))
+    return min(getattr(lp, "vazios_laje", ()) or (), key=longe, default=None)
+
+
+def _depois_do_shaft(t, lp) -> bool:
+    """A tira fica do lado de coordenada maior do shaft dela (acima, ou à direita)?"""
+    v = _shaft_da_tira(t, lp)
+    k = 1 if t.direcao == "x" else 0
+    return v is None or sum(t.tira) >= min(q[k] for q in v) + max(q[k] for q in v)
 
 
 def caixas_dos_textos(objetos, escala: int) -> list[tuple]:

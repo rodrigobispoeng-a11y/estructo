@@ -106,6 +106,23 @@ def test_trelica_usa_as_barras_do_pilar_em_qualquer_combinacao():
     assert braco >= 0
 
 
+def test_secao_que_nao_equilibra_no_primeiro_de_dois_pilares():
+    """VI.11b2c9a: a recusa da seção do 1º pilar apagava o vetor do erro de cota usado no 2º, e nenhum bloco do edifício
+    era calculado. Estática: os nós de cada pilar somam o N dele, e a seção recusada sai com aviso."""
+    from dataclasses import replace
+    b = replace(_bloco_quatro(), pilares=(PilarNoBloco("P1", -0.5, 0, retangulo(0.6, 0.3)),
+                                          PilarNoBloco("P2", 0.5, 0, retangulo(0.6, 0.3))))
+    arr = {"P1": pc.arranque_da_secao("P1", 0.0, _secao_60x30(), -0.5, 0.0, 0.0),
+           "P2": pc.arranque_da_secao("P2", 0.0, _secao_60x30(), 0.5, 0.0, 0.0)}
+    car = Carregamento("ELU7", {"P1": Esforcos(N=300.0, My=5000.0), "P2": Esforcos(N=800.0, My=50.0)},
+                       com_peso_proprio=False)
+    m = bt.montar(b, car, bt.rigido_6gl(b, car), arranques=arr)
+    assert any("P1: a seção dimensionada não equilibra" in a for a in m.avisos)
+    assert not any("P2: a seção dimensionada" in a for a in m.avisos)
+    for pid, n in (("P1", 300.0), ("P2", 800.0)):
+        assert sum(no.forca[2] for no in m.nos if no.tipo == "pilar" and no.dono == pid) == pytest.approx(-n)
+
+
 def test_do_processamento_leva_a_secao_do_lance_ao_bloco():
     """O arranque do global: a seção armada do lance (Escolha.secao) com o centroide no ponto de referência do
     `PilarNoBloco` e girada do ângulo do pilar (+ giro da calculadora, 0 no retângulo) menos o do bloco."""

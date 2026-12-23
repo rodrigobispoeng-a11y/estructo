@@ -121,6 +121,7 @@ def projeto_extremos(p_delta: str = "nunca", em_l: bool = False, inclinada: bool
     e = edificio_extremos(em_l, inclinada)
     proj = Projeto(obra=Obra("Rodadas de validação TQS: extremos"), edificios=[e])
     proj.criterios.append(Criterio("analise_acoes_horizontais", 1.0, "edifício", e.id))
+    proj.criterios.append(Criterio("els_fator_modulo", 1.1, "edifício", e.id))          # como o TQS (D-2603)
     proj.criterios.append(Criterio("p_delta_aplicar", p_delta, "edifício", e.id))
     return proj
 

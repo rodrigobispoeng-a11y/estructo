@@ -451,6 +451,9 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
             novos, proxima = ld.ferros_das_nervuras(lp, ld.dm.INFERIOR, proxima, escala)
             objetos += novos
             textos += ld.caixas_dos_textos(novos, escala)
+            novos, proxima = ld.ferros_das_tiras(lp, proxima, escala, marcas)                    # CT.9
+            objetos += novos
+            textos += ld.caixas_dos_textos(novos, escala)
             novos, proxima, dist = ld.ferros_das_transversais(                                         # CT.4
                 lp, proxima, escala, marcas, textos,
                 [o.ferro for o in objetos if o.ferro is not None and o.ferro.por_nervura])
@@ -477,6 +480,9 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
         objetos.append(ld._texto(ld.N_ESCALA, f"(ESCALA 1:{escala})", (min(xs), base_escala), ld.ESCALA_MM))
         objetos.append(ld._texto(ld.N_TITULO, ld.titulo_da_planta(pavimento, nome),
                                  (min(xs), base_escala + 2.2 * ld.ESCALA_MM * mm), ld.TITULO_MM))
+        if any(o.ferro is not None and o.ferro.chamada_so_marca for o in objetos):
+            ld.detalhes_dos_shafts(objetos, pavimento, processadas, escala, min(ys) - 2 * ld.AFASTA_DETALHE_MM * mm, min(xs),
+                                   titulo="TIRAS MACIÇAS DO SHAFT")
     doc = dd.DocumentoDesenho(tipo=TIPO_MONTAGEM, nome=nome, escala=escala,
                               niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS_MONTAGEM], objetos=objetos)
     doc.aplicacao = {"tipo": ld.TIPO, "formato": "montagem", "formato_ferros": ld.FORMATO_LAJE, "escala": escala,

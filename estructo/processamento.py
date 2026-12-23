@@ -113,10 +113,22 @@ def assinatura_formas(edificio, pavimento, fora=()) -> str:
     return _resumo([planta, vigas, pilares])
 
 
+def sem_opcoes_de_desenho(edificio):
+    """SF.5: o edifício com as opções da planta de cargas (`planta_cargas`: casos escolhidos, escala) no padrão: são da
+    tabela desenhada, e trocá-las não muda esforço nenhum. Cópia rasa só quando há o que tirar; vazias, e não fora, para
+    as assinaturas já gravadas continuarem valendo."""
+    if not getattr(edificio, "planta_cargas", None):
+        return edificio
+    import copy
+    leve = copy.copy(edificio)
+    leve.planta_cargas = {}
+    return leve
+
+
 def assinatura_edificio(edificio, criterios=()) -> str:
     """Dados do edifício (materiais, modelo, corpos, juntas, vento, fundação, nome), o conjunto de pilares (um pilar
     sem lance em nenhuma planta também conta) e os critérios do projeto (D-16)."""
-    dados = _sem(edificio, "pavimentos", "pilares", "id")
+    dados = _sem(sem_opcoes_de_desenho(edificio), "pavimentos", "pilares", "id")
     crit = sorted((asdict(c) for c in criterios), key=lambda d: d["id"])
     return _resumo([dados, sorted(p.id for p in edificio.pilares), crit])
 

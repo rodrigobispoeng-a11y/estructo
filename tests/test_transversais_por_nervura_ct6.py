@@ -94,8 +94,10 @@ def test_cada_nervura_com_o_proprio_momento(com_shaft):
             assert a.md_pos == pytest.approx(md, abs=1e-9)
             mu = 2 * md / (0.85 * fcd * 0.09 * d * d)
             x = d / 0.8 * (1 - math.sqrt(1 - mu)) if mu < 1 else d
-            if x > 0.45 * d:                             # 14.6.4.3: além do limite do retângulo, a seção T (mesa de 58 × 4)
-                x = d / 0.8 * (1 - math.sqrt(1 - 2 * md / (0.85 * fcd * 0.58 * d * d)))
+            if x > 0.45 * d:                             # 14.6.4.3: além do limite do retângulo, a seção T (mesa de até 58 × 4)
+                # 14.6.2.2: bf = bw + 2 · 0,1·a, a = 0,60·ℓ; no trecho cortado pelo shaft a mesa é mais estreita que 58
+                bf = min(0.58, 0.09 + 2 * 0.1 * 0.6 * (n.fim - n.inicio))
+                x = d / 0.8 * (1 - math.sqrt(1 - 2 * md / (0.85 * fcd * bf * d * d)))
                 assert 0.8 * x < 0.04                    # a mesa sozinha resolve
                 assert not any("dupla" in t for t in a.avisos)
             as_calc = md / ((d - 0.4 * x) * fyd)
@@ -109,8 +111,8 @@ def test_so_as_nervuras_ao_lado_do_shaft_engrossam(com_shaft):
     bitolas = {}
     for n in lajes["L1"].nervuras_do_bloco:
         bitolas[n.coord] = max(bitolas.get(n.coord, 0.0), n.armadura.phi_inf)
-    outras = {0.76: 8.0 if k == 1 else 10.0, 1.92: 8.0, 2.5: 8.0, 3.08: 8.0, 4.24: 8.0}
-    assert bitolas == {**outras, 1.34: 12.5, 3.66: 10.0 if k == 1 else 12.5}
+    # CT.9: com as tiras maciças na grelha, a nervura cortada pelo shaft (2,50) também engrossa e as duas ao lado dele aliviam
+    assert bitolas == {0.76: 8.0, 1.92: 8.0, 3.08: 8.0, 4.24: 8.0, 1.34: 10.0, 2.5: 10.0, 3.66: 10.0}
     assert {n.armadura.phi_inf for n in lajes["L4"].nervuras_do_bloco} == {8.0}
 
 

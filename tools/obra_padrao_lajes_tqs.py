@@ -261,6 +261,7 @@ def projeto_lajes(uni: bool = False, uni_furo: bool = False) -> Projeto:
     e = obra_lajes_uni_furo() if uni_furo else obra_lajes_uni() if uni else obra_lajes()
     proj = Projeto(obra=Obra("Obra-padrão de lajes especiais (validação TQS)"), edificios=[e])
     proj.criterios.append(Criterio("analise_acoes_horizontais", 1.0, "edifício", e.id))
+    proj.criterios.append(Criterio("els_fator_modulo", 1.1, "edifício", e.id))          # como o TQS (D-2603)
     return proj
 
 

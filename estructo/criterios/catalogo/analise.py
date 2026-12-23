@@ -39,6 +39,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("grelha_nl_distancia_armadura_lajes", "Grelha não linear como o TQS: CG da armadura à face nas lajes",
                       "Análise global", 0.025, 0.01, 0.20, "comprimento", "D-2605 (GRELHANL, DLLAJE)",
                       ("escritório", "edifício"), _GRELHA),
+    DefinicaoCriterio("grelha_nl_laje_protendida", "Grelha não linear como o TQS: laje com protensão (RPU)", "Análise global",
+                      "Sem fissurar, como o TQS", 0.0, 0.0, "adimensional",
+                      "D-2630 (o TQS usa a inércia bruta também acima do momento de fissuração)",
+                      ("escritório", "edifício"), _GRELHA, tipo="escolha",
+                      opcoes=("Sem fissurar, como o TQS", "Fissurar com a armadura passiva")),
     DefinicaoCriterio("grelha_nl_etapas", "Grelha não linear: etapas do carregamento incremental", "Análise global",
                       1.0, 1.0, 20.0, "adimensional", "D-821 (com carga proporcional a flecha não muda com as etapas)",
                       ("escritório", "edifício"), _GRELHA),
@@ -167,10 +172,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-2603; 8.2.8)",
                       ("escritório", "edifício"), ("estabilidade global (γz)", "verificação de flechas")),
     # S.11d: deslocamentos horizontais de serviço pelo vento (13.3): E = fator·Ecs no pórtico de inércia bruta;
-    # padrão 1,1 («Secante+10%» no PORALF.LST do TQS e E do PORTELS.POR, D-2603, fecha a D-371); 1,0 = Ecs (IBRACON 12.7.7)
+    # padrão 1,0 = Ecs (14.5.2 e 14.6.4.1; IBRACON 12.7.7), decisão do Eng. Rodrigo em 23/12/2026 (D-2603): os 10 % da 15.5.1
+    # são da estabilidade global. O TQS usa 1,1 (PORTELS.POR): a importação e os modelos de validação gravam 1,1 no edifício
     DefinicaoCriterio("els_fator_modulo",
-                      "Deslocamentos de serviço (vento): multiplicador do módulo secante Ecs no pórtico (1,1 como o TQS; 1,0 o Ecs)",
-                      "Análise global", 1.1, 0.5, 2.0, "adimensional", "13.3 (critério de modelo, D-371 e D-2603)",
+                      "Deslocamentos de serviço (vento): multiplicador do módulo secante Ecs no pórtico (1,0 o Ecs; 1,1 como o TQS)",
+                      "Análise global", 1.0, 0.5, 2.0, "adimensional", "13.3; 14.5.2; 14.6.4.1 (D-371 e D-2603)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # Espaçamento da malha da grelha nas lajes maciças: 35 cm por padrão, como no TQS (Eng. Rodrigo, 08/11/2026,
     # DUVIDAS D-18; GRE_ESPACHORJP/GRE_ESPACVERJP no mapa de calibração). Cada tipo de laje terá o seu padrão;
@@ -1225,6 +1231,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.3d, D-1413: FOR0007M.GRE da OBRA-10, junto dos P305–P307)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_tira_do_shaft", "Grelha: tira maciça ao lado do shaft da treliçada com barras "
+                      "próprias, de ponta a ponta do maciço (1 = sim, como o TQS; 0 = o maciço para no shaft)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (CT.9, D-2545: FOR0003M.GRE do EST-OP-TRE-SHAFT)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_furo_no_bloco", "Grelha: vigota cortada por furo termina no meio do último "
                       "bloco quando os blocos vão até a borda do furo, sem barra transversal ali (1 = sim, como o TQS; "
                       "0 = a vigota vai até a borda do furo)", "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
@@ -1657,6 +1668,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_nl_incrementos_imediata": ("Análise",),
     "grelha_nl_incrementos_permanentes": ("Análise",),
     "grelha_nl_distancia_armadura_lajes": ("Análise",),
+    "grelha_nl_laje_protendida": ("Análise",),
     "grelha_nl_etapas": ("Análise",),
     "grelha_nl_escopo": ("Análise",),
     "grelha_nl_flechas": ("Análise",),

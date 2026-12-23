@@ -34,6 +34,7 @@ class ResultadoEmissao:
     emitidas: list = field(default_factory=list)        # ids das folhas que ganharam revisão
     pasta: str = ""                                      # P.7p: onde os arquivos foram gravados
     trocas: list = field(default_factory=list)          # EM.16: Diferencas dos desenhos refeitos nos processos
+    nao_refeitas: dict = field(default_factory=dict)    # SF.6: id da folha → [desenhos que os processos não refizeram]
 
 
 def _limpo(texto: str) -> str:
@@ -173,8 +174,10 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
             if futuro is not None:                   # a folha do processo: espera e põe no lugar dela
                 futuro, alvo = futuro
                 feito = feitas_aqui.get(id(futuro))
-                feitos, erros, trocas, travada = feito if feito is not None else futuro.result()
+                feitos, erros, trocas, travada, falhas = feito if feito is not None else futuro.result()
                 resultado.trocas += trocas
+                if falhas:
+                    resultado.nao_refeitas[alvo.id] = falhas
                 if travada:                          # EM.16: só o aviso do conflito, como a folha travada daqui
                     arquivos, avisos = [], []
                 prontas += 1
@@ -397,7 +400,7 @@ class _Paralelo:
             fd, self.arquivo = tempfile.mkstemp(prefix="estructo-emissao-", suffix=".pickle")
             with os.fdopen(fd, "wb") as saida:
                 pickle.dump(_sem_documentos(self.projeto), saida, protocol=pickle.HIGHEST_PROTOCOL)
-            carga = (self.arquivo, self.desenho, self.entrada)
+            carga = (self.arquivo, self.desenho, self.entrada, _estado_da_janela(self.projeto))
             self.executor = self.prontos.executor() if self.prontos is not None else None
             if self.executor is not None:
                 self.carga = carga                  # EM.26: já abertos: cada um lê o projeto na 1ª folha dele
@@ -429,10 +432,20 @@ class _Paralelo:
             self.arquivo = None
 
 
-def _iniciar_processo(arquivo, desenho=None, entrada=None) -> None:
+def _estado_da_janela(projeto) -> tuple:
+    """EM.27: (o que a janela liga em variáveis de módulo, a legenda dos detalhes típicos ou None se a obra não tem
+    nenhum), para os processos."""
+    from estructo.desenho import detalhes_tipicos as dt
+    from estructo.desenho import formas_em_processos as fp
+    from estructo.modelo.documentos_sob_demanda import campo_do_item, itens_crus
+    tem = any(campo_do_item(x, "tipo") == "detalhe_tipico" for e in projeto.edificios for x in itens_crus(e.documentos))
+    return fp._estado_da_janela(), dt.legenda_do_escritorio() if tem else None
+
+
+def _iniciar_processo(arquivo, desenho=None, entrada=None, estado=None) -> None:
     from estructo.processos_trabalho import preparar_processo_de_trabalho
     preparar_processo_de_trabalho()
-    _ler_a_obra(arquivo, desenho, entrada)
+    _ler_a_obra(arquivo, desenho, entrada, estado)
 
 
 def _iniciar_aquecido(pasta) -> None:
@@ -478,42 +491,55 @@ def _gravar_no_aquecido(carga, *args):
     return _gravar_no_processo(*args)
 
 
-def _ler_a_obra(arquivo, desenho, entrada) -> None:
+def _ler_a_obra(arquivo, desenho, entrada, estado=None) -> None:
     global _PROJETO_DO_PROCESSO, _DESENHO_DO_PROCESSO, _ENTRADA_DO_PROCESSO
     _DESENHO_DO_PROCESSO, _ENTRADA_DO_PROCESSO = desenho, entrada
+    if estado is not None:
+        # EM.27: a biblioteca de detalhes típicos e as unidades que a janela liga. Sem elas o detalhe típico gravado num
+        # processo saía sem o tipo de linha e a camada da legenda (e certo quando era o principal que gravava a folha)
+        from estructo.desenho import detalhes_tipicos as dt
+        from estructo.desenho.formas_em_processos import _por_estado
+        da_janela, legenda = estado
+        _por_estado(da_janela)
+        if legenda is not None:
+            dt.receber_legenda(legenda)
     import pickle
     with open(arquivo, "rb") as lido:
         _PROJETO_DO_PROCESSO = pickle.load(lido)
 
 
-def _gravar_no_processo(edificio_id, alvo, caminhos, criterios, titulo, documentos=(), refazer_ids=()):
+def _gravar_no_processo(edificio_id, alvo, caminhos, criterios, titulo, documentos=(), refazer_ids=(),
+                        vistas=()):
     edificio = next(e for e in _PROJETO_DO_PROCESSO.edificios if e.id == edificio_id)
     # EM.20: os documentos são só os da folha, como estavam no envio (os de antes saem com a tarefa anterior)
     from estructo.modelo.documentos_sob_demanda import ListaDocumentos
     lista = ListaDocumentos()
     list.extend(lista, documentos)
     edificio.documentos = lista
+    # SF.5: e as vistas dela: o refazer da tela pode ter mudado o lugar de uma depois de o projeto ir aos processos
+    edificio.vistas_folha = [v for v in edificio.vistas_folha if v.folha_id != alvo.id] + list(vistas)
     # EM.16: refaz os desenhos da tela da folha e confere a folha depois
-    trocas = (_refazer_aqui(_PROJETO_DO_PROCESSO, edificio, alvo, refazer_ids, _ENTRADA_DO_PROCESSO)
+    falhas = []
+    trocas = (_refazer_aqui(_PROJETO_DO_PROCESSO, edificio, alvo, refazer_ids, _ENTRADA_DO_PROCESSO, falhas)
               if refazer_ids else [])
     travada, antes = _conferir(edificio, alvo, criterios)
     if travada:
-        return [], [travada], trocas, True
+        return [], [travada], trocas, True, falhas
     arquivos, avisos = _gravar_folha(_PROJETO_DO_PROCESSO, edificio, alvo, caminhos, criterios, titulo)
-    return arquivos, antes + avisos, trocas, False
+    return arquivos, antes + avisos, trocas, False, falhas
 
 
 def _gravar_aqui(projeto, edificio, refazer, _edificio_id, alvo, caminhos, criterios, titulo, _desenhos=(),
-                 refazer_ids=()):
+                 refazer_ids=(), _vistas=()):
     """EM.16: a folha que um processo gravaria, gravada no principal: os desenhos dela refeitos pelo refazer da tela
     (que os põe no modelo), os conflitos conferidos depois e a folha gravada; mesmo resultado do processo."""
     if refazer_ids:
         refazer(frozenset(), folhas=[alvo.id])
     travada, antes = _conferir(edificio, alvo, criterios)
     if travada:
-        return [], [travada], [], True
+        return [], [travada], [], True, []
     arquivos, avisos = _gravar_folha(projeto, edificio, alvo, caminhos, criterios, titulo)
-    return arquivos, antes + avisos, [], False
+    return arquivos, antes + avisos, [], False, []
 
 
 def _aviso_de_conflito(titulo, conflitos) -> str:
@@ -540,10 +566,11 @@ def _conferir(edificio, folha, criterios):
     return None, avisos
 
 
-def _refazer_aqui(projeto, edificio, folha, ids, entrada=None) -> list:
+def _refazer_aqui(projeto, edificio, folha, ids, entrada=None, falhas=None) -> list:
     """EM.16: o refazer da tela (`refazer_plantas_das_folhas`) para os desenhos `ids` da folha, neste processo: cada
     desenho refeito que mudou troca o guardado aqui (a folha sai com ele) e a troca volta a quem emitiu. EM.19: o
-    desenho já refeito do modelo de marca `entrada` fica; o refeito ganha a marca (igual ao guardado, só a marca)."""
+    desenho já refeito do modelo de marca `entrada` fica; o refeito ganha a marca (igual ao guardado, só a marca).
+    `falhas` (SF.6): a lista que recebe os desenhos que não deu para refazer, com o motivo."""
     from estructo.desenho import planta_folha as plf
     from estructo.modelo import comandos as cm
     from estructo.modelo.documentos_sob_demanda import por_id
@@ -558,7 +585,9 @@ def _refazer_aqui(projeto, edificio, folha, ids, entrada=None) -> list:
             continue
         try:
             dxf = _DESENHO_DO_PROCESSO(projeto, edificio, folha, v, doc)
-        except (ValueError, KeyError):              # como na tela: o desenho guardado fica
+        except (ValueError, KeyError) as erro:      # como na tela: o desenho guardado fica
+            if falhas is not None:
+                falhas.append(f"{doc.nome}: {erro}")
             continue
         if dxf is None:
             continue
@@ -627,7 +656,8 @@ def _emitir_folha(projeto, edificio, folhas, k, f, pasta, formatos, sem_revisao,
                 for formato in formatos_folha]
     if caminhos and _vai_ao_processo(alvo, edificio):
         futuro = paralelo.enviar(edificio.id, alvo, caminhos, criterios, f.titulo,
-                                 _itens_da_folha(edificio, alvo), tuple(refazer_ids))
+                                 _itens_da_folha(edificio, alvo), tuple(refazer_ids),
+                                 [v for v in edificio.vistas_folha if v.folha_id == alvo.id])
         if futuro is not None:
             return futuro, alvo
     arquivos, avisos = _gravar_folha(projeto, edificio, alvo, caminhos, criterios, f.titulo)

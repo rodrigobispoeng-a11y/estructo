@@ -37,6 +37,7 @@ class Faixa:
                                  # do eixo do apoio até onde há tração em cima (D-2468)
     torcao: float = 0.0          # kN·m, |Mxy| da grelha somado ao |M| da barra (Wood–Armer, D-2466); m = (|M| + |Mxy|)/b
     base: float = 0.0            # m, o b que divide o momento quando não é a `largura` (o da seção da barra, D-2467)
+    m_barra_max: float = 0.0     # kN·m, nos negativos de face, o maior das barras do alinhamento (CT.9)
 
 
 @dataclass

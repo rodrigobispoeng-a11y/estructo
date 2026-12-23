@@ -24,7 +24,8 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `comparar_estr.py` | duas obras com o detalhamento gerado: folhas, documentos (com os DXF guardados) e vistas, sem os ids sorteados | `comparar_estr.py <raiz> <a.estr> <b.estr>` |
 | `gama_z_cargas.py` | γz, FAVt, α e deslocamentos por piso do modelo de cargas especiais, para comparar com o PORALF e o .RSX do TQS (D-2600) | `python -m tools.bench.gama_z_cargas [--tipos 16] [--pasta-tqs PASTA]` |
 | `deslocamentos_servico_cargas.py` | deslocamentos de serviço do vento e da grelha elástica do modelo de cargas × PORALF e .RSX do TQS (D-2603) | `python -m tools.bench.deslocamentos_servico_cargas --portico` ou `--grelha "Tipo 1" --gre G --rsx R` |
-| `flecha_fissurada_cargas.py` | flecha final da grelha não linear do modelo de cargas × FOR<n>N.GRE/.RSX do TQS, com o aço que o TQS usou (D-2605) | `python -m tools.bench.flecha_fissurada_cargas "Tipo 1" --tqs PASTA/FOR0005N` |
+| `flecha_fissurada_cargas.py` | flecha final da grelha não linear × FOR<n>N.GRE/.RSX do TQS, com o aço que o TQS usou (D-2605); outro edifício com `--pasta-tqs`, outra combinação com `--combinacao` e `--parcelas` (D-2630) | `python -m tools.bench.flecha_fissurada_cargas "Tipo 1" --tqs PASTA/FOR0005N` |
+| `rigidez_grelha_nl_tqs.py` | rigidez de cada barra em cada incremento da grelha não linear do TQS × a fórmula do Estructo, sem montar a nossa grelha (D-2630; não serve para laje com RPU, que sai sem aço) | `python -m tools.bench.rigidez_grelha_nl_tqs PASTA/FOR0004N` |
 | `gd.py` | `tools/emitir_obra` com o tempo de cada etapa do «Gerar detalhamento» (`SEM_RENDER=1`, `CRONOS=mod:func,...`, `OBRA_JSON`; usar `ESTRUCTO_MEMORIA_LANCES=<pasta>`) | `gd.py <raiz> <pasta TQS\|.estr> <saída> <rótulo>` |
 | `gd11.py` | renders de cada «Gerar detalhamento» (1ª, 2ª na sessão, `REABRIR=1` depois de gravar e reabrir); com xvfb | `gd11.py <raiz> <.estr> <saída>` |
 | `folhas_it.py` | monta as folhas a partir do projeto gravado antes delas, com assinatura de cada uma | `folhas_it.py <raiz> <.estr> <saída.json>` |
@@ -69,6 +70,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `medir_janelas.py` | do clique até a 1ª pintura de critérios, configurações, estilos, calculadoras etc. (xvfb; `ESTRUCTO_PREPARO_FOLHAS=0` para não medir o preparo das folhas junto) | `xvfb-run -a python medir_janelas.py <raiz> <obra.estr> <saida.json> [n] [filtro]` |
 | `medir_visualizador_esforcos.py` | visualizador de esforços (pórtico e grelhas): abrir, trocar combinação/grandeza/modelo, girar e zoom com e sem o Modelo 3D (transparência), deslizantes, clicar numa barra; o cálculo fica fora (GUARDAR=/LER= um pickle; SO= filtra; PORTICO=0) | `xvfb-run -a -s "-screen 0 1920x1080x24" python medir_visualizador_esforcos.py <raiz> <obra.estr> <saida.json> [pav1,pav2\|-] [n_giros]` |
 | `igual_diagramas.py` | hash dos atores e das cenas do visualizador de esforços em 360 casos, para comparar dois ramos (VE.1–VE.3) | `python igual_diagramas.py <raiz> <obra.estr> <modelos.pk> <saida.json>` |
+| `pe_barra_1cm_tqs.py` | P·e das RPUs nas barras de 1 cm da face do pilar: «ENGAST» do TQS × regra da D-2596 | `python tools/bench/pe_barra_1cm_tqs.py <pasta do edifício TQS>` |
 
 ## Cuidados que já custaram medidas erradas
 

@@ -11,6 +11,8 @@ Uso (na pasta do repositório, ~2 min):
 from __future__ import annotations
 
 import argparse
+import math
+from dataclasses import replace
 from pathlib import Path
 
 from estructo.tqs import texto_de_bytes
@@ -24,13 +26,22 @@ def aco_das_barras(gre: bytes) -> dict[int, tuple[float, float]]:
     return {int(v[0]): (float(v[-2]), float(v[-1])) for v in campos if len(v) >= 12}
 
 
-def _que_contem(topo, p, q, tol: float = 0.006) -> int | None:
-    """A barra do TQS que contém as duas pontas (o Estructo divide a barra que chega na borda do capitel ou do apoio)."""
-    for i, b in topo.barras.items():
-        (x1, y1), (x2, y2) = topo.nos[b.no_i], topo.nos[b.no_f]
-        if all(min(x1, x2) - tol <= x <= max(x1, x2) + tol and min(y1, y2) - tol <= y <= max(y1, y2) + tol for x, y in (p, q)):
-            return i
-    return None
+def _mais_perto(barras: dict, p, q, limite: float = 0.30) -> int | None:
+    """A barra do TQS paralela à nossa e mais perto do meio dela, até `limite` m (as duas grelhas dividem a linha em pontos
+    diferentes: junto do apoio, do capitel e nas transversais da treliçada)."""
+    mx, my, dx, dy = (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, q[0] - p[0], q[1] - p[1]
+    comp = math.hypot(dx, dy)
+    melhor, menor = None, limite
+    for i, ((x1, y1), (x2, y2)) in barras.items():
+        ux, uy = x2 - x1, y2 - y1
+        c = math.hypot(ux, uy)
+        if c < 1e-6 or comp < 1e-6 or abs(ux * dy - uy * dx) > 0.02 * c * comp:
+            continue
+        t = min(max(((mx - x1) * ux + (my - y1) * uy) / c ** 2, 0.0), 1.0)
+        d = math.hypot(mx - x1 - t * ux, my - y1 - t * uy)
+        if d < menor:
+            melhor, menor = i, d
+    return melhor
 
 
 def main(argv=None) -> None:
@@ -41,6 +52,9 @@ def main(argv=None) -> None:
     ap.add_argument("--tipos", type=int, default=16)
     ap.add_argument("--metodo", choices=("tqs", "parcelas"), default="tqs", help="parcelas = o de antes da D-2605")
     ap.add_argument("--proprio", action="store_true")
+    ap.add_argument("--vao", type=float, default=6.0, help="lado do painel para o resumo (m)")
+    ap.add_argument("--pasta-tqs", default="", help="pasta do edifício no TQS (outro modelo que não o de cargas)")
+    ap.add_argument("--parcelas", default="", help="«caso=fator;…» no lugar da quase permanente do Estructo (a mesma do TQS)")
     a = ap.parse_args(argv)
     from estructo.analitico import els_grelha as eg
     from estructo.fundacoes.blocos.processamento import tipos_dos_casos
@@ -48,7 +62,7 @@ def main(argv=None) -> None:
     from estructo.tqs import rsx_grelha as rg
     from estructo.vigas import processamento as pr
     from tools.bench.deslocamentos_servico_cargas import _projeto
-    proj, e = _projeto(a.tipos, "")
+    proj, e = _projeto(a.tipos, a.pasta_tqs)
     pav = next(p for p in e.pavimentos if p.nome == a.pavimento)
     base = Path(a.tqs)
     g = rg.ler_grelha_tqs(base.with_suffix(".RSX"))
@@ -65,6 +79,8 @@ def main(argv=None) -> None:
     por_pontas = {frozenset((tuple(round(c, 2) for c in topo.nos[b.no_i]), tuple(round(c, 2) for c in topo.nos[b.no_f]))): i
                   for i, b in topo.barras.items()}
     arm, sem = {}, 0
+    pontas = {i: (topo.nos[b.no_i], topo.nos[b.no_f]) for i, b in topo.barras.items() if i in aco}
+    onde = {n.id: (n.x, n.y) for n in snap.nos}
     if a.proprio:
         from estructo.vigas import servico as sv
         for vp in proc.vigas.values():
@@ -76,12 +92,18 @@ def main(argv=None) -> None:
     else:
         for b in snap.barras:
             if b.tipo in eg.TIPOS:
-                i = por_pontas.get(frozenset((xy[b.no_i], xy[b.no_j]))) or _que_contem(topo, xy[b.no_i], xy[b.no_j])
+                i = por_pontas.get(frozenset((xy[b.no_i], xy[b.no_j])))
+                if i not in aco:
+                    i = _mais_perto(pontas, onde[b.no_i], onde[b.no_j])
                 if i in aco:
                     arm[b.id] = eg.ArmaduraBarra(aco[i][1] / 1e4, aco[i][0] / 1e4, 0.04, 0.04)
                 else:
                     sem += 1
     qp = hp.qp_de_flecha(proc.combinacoes, proj, e)
+    if a.parcelas:
+        k = hp.fator_modulo_servico(proj, e)
+        pares = (x.rsplit("=", 1) for x in a.parcelas.split(";"))
+        qp = replace(qp, parcelas=tuple((caso, k * float(f)) for caso, f in pares))
     estagios = eg.resolver_incrementos_tqs(snap, qp, proj, e, arm) if a.metodo == "tqs" else eg.resolver_por_parcelas(
         snap, qp, proj, e, arm, eg.grupos_da_flecha(qp, tipos_dos_casos(snap)), 1)
     longo = pr.LongoPorParcelas(estagios, (1.5, 1.3, 0.0), "")
@@ -96,14 +118,14 @@ def main(argv=None) -> None:
     print(f"{len(linhas)} de {len(topo.nos)} nós; máximo TQS {max(x[1] for x in linhas):.3f} mm, Estructo "
           f"{max(x[2] for x in linhas):.3f} (imediata {max(x[3] for x in linhas):.3f})")
     print(f"TQS/Estructo {sum(x[1] * x[2] for x in linhas) / sum(x[2] ** 2 for x in linhas):.4f} (mínimos quadrados)")
-    # o maior de cada painel de 6 × 6 m (os vãos do modelo)
+    # o maior de cada painel (os vãos do modelo)
     paineis: dict = {}
     for p, t, w, _im in linhas:
-        c = (int(min(p[0], 23.9) // 6), int(min(p[1], 11.9) // 6))
+        c = tuple(int(max(v - 0.01, 0.0) // a.vao) for v in p)
         m = paineis.setdefault(c, [0.0, 0.0])
         m[0], m[1] = max(m[0], t), max(m[1], w)
     for c, (t, w) in sorted(paineis.items()):
-        print(f"  painel x {6 * c[0]}–{6 * c[0] + 6} m, y {6 * c[1]}–{6 * c[1] + 6} m: TQS {t:.2f} mm, Estructo {w:.2f} mm "
+        print(f"  painel x {a.vao * c[0]:g}–{a.vao * (c[0] + 1):g} m, y {a.vao * c[1]:g}–{a.vao * (c[1] + 1):g} m: TQS {t:.2f} mm, Estructo {w:.2f} mm "
               f"({100 * (w / t - 1):+.1f} %)")
 
 

@@ -140,7 +140,8 @@ def test_laje_com_rpu_nao_fissura(modelo):
     vizinha, sem RPU, fissura; com o critério em «Fissurar com a armadura passiva», as duas fissuram."""
     from estructo.modelo import Criterio
     from estructo.modelo.protensao_lajes import RegiaoProtensaoUniforme
-    proj, ed, _pav = modelo
+    proj, ed, pavimento = modelo
+    pavimento("Piso 1")               # a grelha sem a RPU: só a fissuração muda aqui, não as cargas de alívio
     pav = next(p for p in ed.pavimentos if p.nome == "Piso 1")
     com, sem = pav.lajes[:2]
     xs, ys = [p[0] for p in com.contorno], [p[1] for p in com.contorno]

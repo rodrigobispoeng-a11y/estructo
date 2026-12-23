@@ -1016,8 +1016,6 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                 try:
                     if secs:
                         sec = min(secs, key=lambda q: q.h)
-                        # D-2691: a maior mínima da bidirecional, também quando a outra é unidirecional
-                        sec = dataclasses.replace(sec, md_min_negativo=max(q.md_min_negativo for q in secs))
                         if not all(q.nervurada is not None and q.nervurada.unidirecional for q in (lp, lb)):
                             sec = dataclasses.replace(sec, minima_alma=False)      # D-2555: só entre duas unidirecionais
                         sec = sec.como_vigota()
@@ -1025,7 +1023,7 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                         m = max(q.momentos.negativo.get(la, 0.0) for q, la in ((lp, lado), (lb, lado_b))
                                 if q.nervurada is None or d in q.nervurada.secoes)
                         cam = tl.negativo(lp.painel, lado, d, m, sec, par, borda=False,
-                                          papel=dm.NEGATIVA_CONTINUIDADE)
+                                          papel=dm.NEGATIVA_CONTINUIDADE, minimas=[q.como_vigota() for q in secs])
                     else:
                         so_nas_faixas = _negativo_nas_faixas(lp, lado, lb, lado_b, d, par)
                         if so_nas_faixas is None:

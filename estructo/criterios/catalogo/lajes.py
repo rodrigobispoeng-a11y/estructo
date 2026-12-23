@@ -353,7 +353,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # VI.11e3o (D-2690): FOR0003.FAP e FOR0004.FAP do TQS V25: 26 faixas de nervuras de três modelos, M̄ exato
     DefinicaoCriterio("lajes_nervurada_faixas_tqs",
                       "Lajes nervuradas bidirecionais: positivo igualado entre as nervuras de cada faixa, sem contar as faixas "
-                      "junto das vigas (sim, como o TQS; não, com todas as linhas da grelha na mesma média)",
+                      "junto das vigas, com a média também na faixa única (sim, como o TQS; não, com todas as linhas da grelha na mesma média)",
                       "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
                       "FAP do TQS V25; %M1 e %M2 das faixas positivas (D-2690)", _TODOS,
                       ("dimensionamento de lajes",), tipo="sim/não"),

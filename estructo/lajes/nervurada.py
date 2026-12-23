@@ -1735,7 +1735,7 @@ def agrupar_nervuras(linhas: list, direcao: str, intereixo: float, pm1: float, p
             grupos.append(g)
         g.append(q)
     saida = []
-    for g in grupos:
+    for g in grupos:                       # a faixa única leva M̄, como no TQS, com qualquer `regra_demais`
         a = fxs.agrupar([fxs.Faixa(direcao, c, 1.0, md) for _i, c, md, _k in g], pm1, pm2, regra_demais, piso)
         a.media_na_zona_unica = True
         saida.append(([q[0] for q in g], a))
@@ -1925,11 +1925,11 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
                   if borda_macica is not None and not trechos_macicos(caixas[d], d, coord_de.get(id(f), f.coord)) else None for f in faixas}
         md_grupo: dict = {}                                   # D-2690: nervura → (Md da faixa dela, a faixa)
         if agrupadas:
-            pontas_da_forma = (eixos[0], eixos[-1]) if eixos else ()
+            meio = sec.intereixo / 2
             linhas = []
             for f in faixas:
                 c = coord_de.get(id(f), f.coord)
-                if bordas[id(f)] is not None or any(abs(c - e) < 1e-3 for e in pontas_da_forma):
+                if bordas[id(f)] is not None or (eixos and not eixos[0] + meio < c < eixos[-1] - meio):
                     continue                                  # junto da viga: cada uma com o momento dela
                 t = do_trecho.get(id(f))
                 linhas.append((id(f), c, md_de(f), (None if t is None else (round(t.u0, 3), round(t.u1, 3)),

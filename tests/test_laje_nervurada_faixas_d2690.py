@@ -160,6 +160,55 @@ def test_minima_do_negativo_como_o_fan(lajes):
         assert c.as_min * 0.61 == pytest.approx(AS_FAN[c.direcao], rel=0.005)
 
 
+def _negativo(sec, par, minimas=()):
+    return tl.negativo(None, "x1", "x", 0.0, sec, par, borda=False, papel=dm.NEGATIVA_CONTINUIDADE, minimas=minimas)
+
+
+def test_minima_entre_nervuras_de_secoes_diferentes():
+    """Cada nervura com a seção e o intereixo dela, e a maior por metro; a de 60 cm de altura não é posta na de 30."""
+    par = dm.ParametrosLaje(fck=30.0, cobrimento=0.025, camadas_tqs=True)
+
+    def vigota(h, intereixo, bw=0.1255):
+        s = nv.SecaoNervura("x", bw, bw, h, 0.05, intereixo, intereixo, 0.05 + bw * (h - 0.05) / intereixo)
+        return nv.replace(s, md_min_negativo=nv.md_minimo(s, 30.0, negativo=True)).como_vigota()
+    baixa, alta, larga = vigota(0.30, 0.61), vigota(0.60, 0.61), vigota(0.25, 0.90)
+    sozinha = [_negativo(s, par).as_min for s in (baixa, alta, larga)]
+    assert _negativo(baixa, par, [baixa, alta]).as_min == pytest.approx(max(sozinha[:2]), rel=0.01)
+    assert _negativo(larga, par, [baixa, larga]).as_min >= max(sozinha[0], sozinha[2]) * 0.99
+
+
+def test_capa_grossa_fica_com_a_tabela_19_1():
+    """Nervura 8 × 20 a cada 80 cm com capa de 10: Ac = 0,10 + 0,08 · 0,10 / 0,80 = 0,11 m²/m; 0,15 % = 1,65 cm²/m, acima do Md,mín (1,37)."""
+    s = nv.SecaoNervura("x", 0.08, 0.08, 0.20, 0.10, 0.80, 0.80, 0.11)
+    s = nv.replace(s, md_min_negativo=nv.md_minimo(s, 30.0, negativo=True)).como_vigota()
+    c = _negativo(s, dm.ParametrosLaje(fck=30.0, cobrimento=0.025))
+    assert c.as_min == pytest.approx(1.65) and "Tabela 19.1" in c.regra_min
+
+
+def test_vizinha_mais_alta_nao_recusa_a_laje():
+    """Revisão: L2 com 60 cm de fôrma. Antes, o Md,mín dela ia para a nervura de 30 da L1 e recusava as duas."""
+    import dataclasses
+    proj = op.projeto_lajes()
+    laje = next(x for x in proj.edificios[0].pavimentos[1].lajes if x.nome == "L2")
+    laje.nervura = dataclasses.replace(laje.nervura, forma=dataclasses.replace(laje.nervura.forma, altura=0.60))
+    lps = _lajes(proj)
+    assert not lps["L1"].erro and not lps["L2"].erro
+
+
+def test_borda_livre_fica_fora_da_media():
+    """Laje lisa sem viga, em x: a linha da borda cai a 2 cm do eixo da nervura de fora e não entra na média das de dentro."""
+    from tests.test_laje_lisa_sem_viga import sem_viga
+    proj, ed, cob = sem_viga(faixa=0.0, cap=0.8)
+    lp = pl.processar_pavimento(proj, ed, cob.id).lajes[cob.lajes[0].id]
+    assert lp.erro is None
+    for d in "xy":
+        ns = lp.nervurada.nervuras[d]
+        eixos = nv.eixos_das_nervuras(cob.lajes[0].nervura, d, lp.nervurada.secoes[d].intereixo)
+        for n in ns:
+            if n.coord < eixos[0] + 0.1 or n.coord > eixos[-1] - 0.1:
+                assert n.grupo is None and n.md == n.md_proprio
+
+
 def test_minima_do_negativo_desligada_volta_a_tabela_19_1():
     (c, *_r) = _de_cima({"L1": _lajes(op.projeto_lajes(), lajes_nervurada_md_min_negativo=False)["L1"]}, dm.NEGATIVA_BORDA)
     assert c.as_min == pytest.approx(1.16, rel=0.01) and "Tabela 19.1" in c.regra_min

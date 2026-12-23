@@ -11,7 +11,7 @@ múltiplo dela em equilíbrio, com os critérios de parada do livro (3.6.7).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import scipy.sparse as sp
@@ -491,6 +491,65 @@ class ResultadoArmado:
         th = 0.5 * np.arctan2(eps[:, 2], eps[:, 0] - eps[:, 1])
         return {n: v.reshape(-1, 4) for n, v in (("e1", cm + r), ("e3", cm - r), ("sc3", -s), ("kc2", kc),
                                                  ("uso", s / (kc * c.fcd)), ("th", th))}
+
+
+# grandezas da carga última: nome → (rótulo, unidade, título na escala de cores)
+GRANDEZAS = {"sc3": ("Compressão no concreto σc3", "MPa", "Concreto"), "uso": ("Aproveitamento do concreto", "%", "Aproveitamento"),
+             "kc2": ("Redução pela fissuração kc2", "", "kc2"), "e1": ("Deformação de tração ε1", "‰", "Tração"),
+             "aco": ("Tensão nas armaduras", "MPa", "Aço"), "u": ("Deslocamento total", "mm", "Deslocamento")}
+_FATOR = {"uso": 100.0, "e1": 1000.0}
+_CANTO_DO_GAUSS = [0, 2, 3, 1]                    # ponto de Gauss mais perto de cada canto do elemento
+
+
+class EstadoArmado:
+    """Um passo de carga de `ResultadoArmado`, com o que o desenho pede de um resultado: só o concreto; as chapas de aço
+    aparecem pelo contorno."""
+
+    def __init__(self, r: ResultadoArmado, k: int) -> None:
+        self.r, self.k, self.modelo = r, k, r.modelo
+        concreto = ~r.plana.placa
+        self.malha = replace(r.malha, quads=r.malha.quads[concreto], area=np.asarray(r.malha.area)[concreto])
+        self.no, self.quads = r.no, r.quads
+        self._g = None
+
+    @property
+    def gauss(self) -> dict[str, np.ndarray]:
+        if self._g is None:
+            self._g = self.r.gauss(self.k)
+        return self._g
+
+    def envoltoria(self, nome: str) -> list[str]:
+        return [nome]
+
+    def deslocamentos(self, nome: str) -> np.ndarray:
+        u = np.zeros((len(self.malha.nos), 6))
+        u[:, [0, 2]] = self.r.u[self.k]
+        return u
+
+    def campo(self, grandeza: str, nome: str = "", face: str = "") -> np.ndarray:
+        """Valor em cada nó de resultado: a média dos pontos de Gauss mais próximos, sem extrapolar (o concreto não é linear, e
+        a extrapolação passaria da resistência)."""
+        if grandeza == "u":
+            return 1000.0 * np.linalg.norm(self.r.u[self.k], axis=1)[self.no]
+        v = self.gauss[grandeza][:, _CANTO_DO_GAUSS] * _FATOR.get(grandeza, 1.0)
+        n = len(self.no)
+        return np.bincount(self.quads.ravel(), v.ravel(), n) / np.bincount(self.quads.ravel(), minlength=n)
+
+    def principais(self, nome: str = "", face: str = ""):
+        """No centro de cada elemento, como em `analise.Resultado`: o concreto fissurado só tem a compressão σc3."""
+        g = self.gauss
+        th = g["th"]
+        a = 0.5 * np.arctan2(np.sin(2 * th).mean(axis=1), np.cos(2 * th).mean(axis=1))
+        z = np.zeros(len(a))
+        s = g["sc3"].mean(axis=1)
+        return z, s, np.stack([np.cos(a), z, np.sin(a)], axis=1), np.stack([-np.sin(a), z, np.cos(a)], axis=1)
+
+    @property
+    def aco(self) -> tuple[np.ndarray, np.ndarray]:
+        """(pontas dos trechos (n, 2, 3), tensão na fissura em MPa)."""
+        s = self.r.plana.segmentos
+        p = np.array([[(*a, 0.0), (*b, 0.0)] for _, a, b in s], float).reshape(-1, 2, 3)[:, :, [0, 2, 1]]
+        return p, self.r.sigma_s[self.k]
 
 
 def _conferir(m: Modelo, g: mm.MalhaGerada) -> cs.Concreto:

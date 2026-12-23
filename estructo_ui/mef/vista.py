@@ -34,11 +34,12 @@ FAIXAS = 12
 CAPTURA_PX, ESCOLHA_PX, ARRASTO_PX = 12, 8, 4
 # ferramentas: cada uma pede um número de pontos (0 = até fechar com o botão direito, duplo clique ou Enter)
 FERRAMENTAS = {"selecionar": None, "ponto": 1, "barra": 2, "area_ret": 2, "area": 0, "abertura_ret": 2, "abertura": 0,
-               "vinculo_linha": 2, "carga_linha": 2}
+               "vinculo_linha": 2, "carga_linha": 2, "armadura": 2}
 COR_BARRA, COR_AREA, COR_BORDA = (0.55, 0.78, 0.98), (0.42, 0.58, 0.72), (0.78, 0.86, 0.93)
 COR_ABERTURA, COR_SELECAO, COR_VINCULO = (0.65, 0.65, 0.65), (1.0, 0.62, 0.15), (0.45, 0.85, 0.50)
 COR_CARGA, COR_TEXTO, COR_GRADE = (0.98, 0.80, 0.35), (0.93, 0.94, 0.95), (0.42, 0.46, 0.50)
 AZUL, VERMELHO = (0.35, 0.62, 1.0), (1.0, 0.42, 0.36)
+COR_ACO = (0.96, 0.45, 0.32)
 
 
 def _letra(tp, tamanho: int = 13, cor=COR_TEXTO) -> None:
@@ -257,7 +258,8 @@ class VistaMEF(QWidget):
 
     # ------------------------------------------------------------------ modelo
     def mostrar_modelo(self, m: mo.Modelo, caso: str | None, camadas: set[str], texto) -> None:
-        """`camadas`: "vinculos", "cargas", "numeros_pontos", "numeros_barras", "numeros_areas"."""
+        """`camadas`: "vinculos", "cargas", "numeros_pontos", "numeros_barras", "numeros_areas",
+        "armaduras"."""
         self.modelo = m
         self._xyz = np.array([p.xyz for p in m.pontos] or np.zeros((0, 3)), float)
         self._limpar_resultado()
@@ -269,6 +271,10 @@ class VistaMEF(QWidget):
         self._ator("barras", cena.barras(m), COR_BARRA, 3.0, frente=True)
         self._ator("rotulas", cena.rotulas(m, 0.35 * s), COR_BARRA, frente=True, ponto=8)
         self._ator("pontos", cena.pontos(m), COR_TEXTO, frente=True, ponto=6)
+        if "armaduras" in camadas:
+            self._ator("armaduras", cena.armaduras(m), COR_ACO, 2.0, frente=True)
+        else:
+            self.ocultar("armaduras", "sel_armaduras")
         self._vinculos_e_cargas(m, caso, camadas, texto, s)
         self.realcar(self.selecao)
         self._grade()
@@ -303,6 +309,11 @@ class VistaMEF(QWidget):
         self._ator("sel_pontos", cena.poli([p.xyz for p in m.pontos if p.id in por["ponto"]] or np.zeros((0, 3)),
                                            vertices=True), COR_SELECAO, frente=True, ponto=11)
         self.pedir_desenho()
+
+    def realcar_armaduras(self, ids: set[int]) -> None:
+        if self.modelo is not None:
+            self._ator("sel_armaduras", cena.armaduras(self.modelo, ids), COR_SELECAO, 4.5, frente=True)
+            self.pedir_desenho()
 
     def definir_plano(self, eixo: int, cota: float) -> None:
         mudou = eixo != self.eixo_plano
@@ -348,7 +359,7 @@ class VistaMEF(QWidget):
 
     # ------------------------------------------------------------------ resultados
     CAMADAS_RESULTADO = ("campo", "malha", "barras_r", "indeformada", "diagrama", "diagrama_t", "reacoes", "reacoes_t",
-                         "principais", "isolinhas", "leitura", "extremos", "extremos_t")
+                         "principais", "isolinhas", "leitura", "extremos", "extremos_t", "aco")
 
     def _limpar_resultado(self) -> None:
         self.ocultar(*self.CAMADAS_RESULTADO)
@@ -358,14 +369,14 @@ class VistaMEF(QWidget):
     def mostrar_resultado(self, r: an.Resultado, nome: str, op: dict, texto) -> None:
         """`op`: campo (grandeza ou None), face, titulo, para_tela (fator), faixa (mín., máx.) ou None, deformada (fator já
         em escala), malha, indeformada, diagrama (esforço ou None), escala_diagrama, reacoes, principais, isolinhas,
-        vinculos."""
+        vinculos. Na carga última (`csfm.EstadoArmado`), também aco: "linhas" ou "cores" (a tensão nas barras)."""
         self.modelo, self.resultado = r.modelo, r
         m = r.modelo
         s = self._tamanho_simbolo()
         xyz = cena.deslocar(r, nome, op["deformada"])
         self._xyz_r = xyz
         self.ocultar("cargas", "cargas_t", "rotulos", "pontos", "barras", "rotulas", "areas", "sel_areas", "sel_barras",
-                     "sel_pontos", "bordas", "aberturas", "grade", "leitura")
+                     "sel_pontos", "bordas", "aberturas", "grade", "leitura", "armaduras", "sel_armaduras")
         if op["vinculos"]:
             ap, molas = cena.vinculos(m, s)
             self._ator("vinculos", ap, COR_VINCULO, 1.6, luz=self.modo == LIVRE)
@@ -379,6 +390,10 @@ class VistaMEF(QWidget):
             self.ocultar("indeformada")
         self._ator("barras_r", cena.barras_malha(r, xyz), COR_BARRA, 3.0, frente=True)
         self._mostrar_campo(r, nome, op, xyz)
+        if op.get("aco"):
+            self._aco(r, nome, op)
+        else:
+            self.ocultar("aco")
         if op["malha"]:
             self._ator("malha", cena.arestas(r, xyz), (0.12, 0.13, 0.15), 1.0, 0.7, frente=True)
         else:
@@ -418,6 +433,26 @@ class VistaMEF(QWidget):
         m.SetScalarModeToUseCellFieldData()
         m.SelectColorArray(nome)
         m.ScalarVisibilityOn()
+
+    def _aco(self, r, nome: str, op: dict) -> None:
+        """As armaduras do modelo 2D sobre o campo, na posição deformada; com "cores", pela tensão."""
+        p, s = r.aco
+        if op["deformada"]:
+            p = p + op["deformada"] * cena.no_ponto(r.malha, r.deslocamentos(nome)[:, :3], p.reshape(-1, 3)).reshape(p.shape)
+        pd = cena.poli(p.reshape(-1, 3), np.arange(2 * len(p)).reshape(-1, 2))
+        a = self._ator("aco", pd, (0.10, 0.11, 0.13), 2.0 if op["aco"] == "linhas" else 4.0, frente=True)
+        m = a.GetMapper()
+        m.ScalarVisibilityOff()
+        if op["aco"] == "cores" and len(s):
+            lo, hi = op["faixa"] or (min(float(s.min()), 0.0), max(float(s.max()), 1.0))
+            cor = numpy_to_vtk(np.ascontiguousarray(s, float), deep=True)
+            pd.GetCellData().SetScalars(cor)
+            m.SetLookupTable(self._lut(lo, hi))
+            m.SetScalarRange(lo, hi)
+            m.SetScalarModeToUseCellData()
+            m.SetColorModeToMapScalars()
+            m.ScalarVisibilityOn()
+            self._legenda(lo, hi, op["titulo"], 0)
 
     def _mostrar_campo(self, r, nome, op, xyz) -> None:
         self._tirar_legenda()

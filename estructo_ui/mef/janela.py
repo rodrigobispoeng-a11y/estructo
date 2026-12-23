@@ -22,11 +22,13 @@ from PySide6.QtWidgets import (
 
 from estructo import unidades as un
 from estructo.mef import analise as an
+from estructo.mef import csfm
 from estructo.mef import malha as mm
 from estructo.mef import modelo as mo
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, SEM_RESULTADO, CabecalhoFerramenta, FaixaEstado, aplicar_estilo, botao_principal,
     campo_numero)
+from estructo_ui.mef import armado as ar
 from estructo_ui.mef import paineis as pn
 from estructo_ui.mef.vista import LIVRE, PLANO, VistaMEF
 from estructo_ui.tema.qt import icone, icone_claro
@@ -36,7 +38,7 @@ LINHAS_TABELA = 2000
 FILTRO = "Modelo de elementos finitos (*.emef)"
 TITULOS_VTK = {"s1": "Tensão S11", "s2": "Tensão S22", "s12": "Tensão S12", "smax": "Principal máx.",
                "smin": "Principal mín.", "vm": "von Mises", "solo": "Pressão", "u": "Deslocamento"}
-MODELAGEM, VINCULOS, CARGAS, MALHA, COMBINACOES, RESULTADOS = range(6)
+MODELAGEM, VINCULOS, CARGAS, ARMADURAS, MALHA, COMBINACOES, RESULTADOS, ULTIMA = range(8)
 ESTILO_FAIXA = """
 QToolButton[papel="ferramenta"] { padding: 4px 6px; border: 1px solid transparent; border-radius: 6px; }
 QToolButton[papel="ferramenta"]:hover { background: palette(midlight); }
@@ -52,6 +54,8 @@ class CalculadoraMEF(QWidget):
         aplicar_estilo(self, so_folha=True)
         self.modelo = mo.Modelo()
         self.resultado: an.Resultado | None = None
+        self.armado: csfm.ResultadoArmado | None = None       # último cálculo da carga última
+        self._passo: csfm.EstadoArmado | None = None
         self.resultado_a_vista = False
         self._leitura: dict | None = None                     # último nó lido no resultado
         self.selecao: set[tuple[str, int]] = set()
@@ -61,7 +65,8 @@ class CalculadoraMEF(QWidget):
         self._salvo = pickle.dumps(self.modelo)
         self._atualizando = True
 
-        self.estado = FaixaEstado()
+        self.estado, self.estado_ultima = FaixaEstado(), FaixaEstado()
+        self.estado_ultima.hide()
         self.vista_plano, self.vista_livre = VistaMEF(PLANO), VistaMEF(LIVRE)
         self.vistas = (self.vista_plano, self.vista_livre)
         for v in self.vistas:
@@ -79,8 +84,9 @@ class CalculadoraMEF(QWidget):
                                                                pn.PaginaCargas(self))
         self.pg_malha, self.pg_combinacoes, self.pg_resultados = (pn.PaginaMalha(self), pn.PaginaCombinacoes(self),
                                                                   pn.PaginaResultados(self))
-        self.paginas = (self.pg_modelagem, self.pg_vinculos, self.pg_cargas, self.pg_malha, self.pg_combinacoes,
-                        self.pg_resultados)
+        self.pg_armaduras, self.pg_ultima = ar.PaginaArmaduras(self), ar.PaginaUltima(self)
+        self.paginas = (self.pg_modelagem, self.pg_vinculos, self.pg_cargas, self.pg_armaduras, self.pg_malha,
+                        self.pg_combinacoes, self.pg_resultados, self.pg_ultima)
         self.pilha = QStackedWidget()
         for p in self.paginas:
             r = QScrollArea()
@@ -104,6 +110,7 @@ class CalculadoraMEF(QWidget):
         cd.setContentsMargins(0, 0, 0, 0)
         cd.setSpacing(6)
         cd.addWidget(self.estado)
+        cd.addWidget(self.estado_ultima)
         cd.addWidget(meio, 1)
         self.divisor = QSplitter()
         self.divisor.addWidget(self.pilha)
@@ -146,8 +153,11 @@ class CalculadoraMEF(QWidget):
         c.subtitulo.setVisible(True)
         menu = QMenu(self)
         from estructo.mef.exemplos import EXEMPLOS
-        for nome, f in EXEMPLOS:
-            menu.addAction(nome, lambda f=f: self.abrir_modelo(f()))
+        from estructo.mef.exemplos_csfm import EXEMPLOS as ARMADOS
+        for titulo, lista in (("Análise linear", EXEMPLOS), ("Concreto armado, com as armaduras", ARMADOS)):
+            menu.addSection(titulo)
+            for nome, f in lista:
+                menu.addAction(nome, lambda f=f: self.abrir_modelo(f()))
         for texto, ic, dica, f in (("Novo", "novo", "Modelo vazio", self.novo), ("Abrir", "abrir", "Abre um modelo salvo", self.abrir),
                                    ("Salvar", "salvar", "Salva o modelo num arquivo (Ctrl+S)", self.salvar)):
             c.adicionar_acao(self._bt_topo(texto, ic, dica, f))
@@ -240,6 +250,12 @@ class CalculadoraMEF(QWidget):
                      "Carga linear da lateral entre dois pontos clicados, numa borda ou linha de área"),
                  self._bt("De superfície", "mef_carga_area", "Aplica a carga da lateral às áreas da seleção",
                           lambda: self.pg_cargas._superficie())), ver())),
+            ("Armaduras", (
+                (fer("armadura", "Barra\nde aço", "mef_armadura", "Clique nas duas pontas; bitola, quantidade e repetições na lateral"),
+                 self._bt("Armar\náreas", "mef_armar_area", "Barras nas duas direções nas áreas da seleção, ou em todas",
+                          lambda: self.pg_armaduras.armar_areas())),
+                (self._bt("Desfazer", "desfazer", "Desfaz a última mudança (Ctrl+Z)", self.desfazer),
+                 self._bt("Refazer", "refazer", "Refaz (Ctrl+Y)", self.refazer)), ver())),
             ("Malha", ((self._bt("Gerar\nmalha", "mef_malha", "Mostra a malha com o tamanho da lateral", self.ver_malha),), ver())),
             ("Combinações", ((self._bt("Gerar pela\nNBR 8681", "combinacoes", "Combinações últimas e de serviço",
                                        self.gerar_combinacoes),),)),
@@ -253,6 +269,17 @@ class CalculadoraMEF(QWidget):
                                                           ("My", "Momento", "Momento fletor My, do lado tracionado"))),
                 (self._bt("Reações", "reacoes", "Reações nos apoios", lambda: self.pg_resultados.reacoes.toggle()),
                  self._bt("Tabelas", "mef_tabela", "Reações, deslocamentos, esforços e tensões em tabelas", self.alternar_tabelas),
+                 self._bt("Exportar\nCSV", "tabela_cargas", "Grava as tabelas em CSV", self.exportar_csv)), ver())),
+            ("Carga última", (
+                (self._bt("Calcular\ncarga última", "mef_ultima", "Aumenta a carga da combinação até o limite do concreto armado (F5)",
+                          self.calcular_ultima),),
+                tuple(self._bt(t, ic, d, lambda k=k: self._modo_ultima(k)) for k, t, ic, d in (
+                    ("sc3", "Concreto", "mef_campo", "Compressão no concreto"),
+                    ("aco", "Aço", "mef_armadura", "Tensão nas armaduras"),
+                    ("uso", "Aproveita-\nmento", "mef_uso", "Compressão sobre a resistência do concreto no ponto"),
+                    ("e1", "Fissuração", "mef_fissura", "Deformação de tração: onde a peça fissura"),
+                    ("bielas", "Bielas", "mef_principais", "Direção da compressão no concreto"))),
+                (self._bt("Tabelas", "mef_tabela", "Armaduras, concreto e passos de carga em tabelas", self.alternar_tabelas),
                  self._bt("Exportar\nCSV", "tabela_cargas", "Grava as tabelas em CSV", self.exportar_csv)), ver())),
         )
         for titulo, gs in grupos:
@@ -313,9 +340,13 @@ class CalculadoraMEF(QWidget):
             self.resultado.modelo.combinacoes = pickle.loads(pickle.dumps(m.combinacoes))
         elif self.resultado is not None and self.estado.estado != DESATUALIZADO:
             self.estado.definir(DESATUALIZADO, "o modelo mudou depois do último cálculo; clique em Calcular (F5)")
+        if self.armado is not None and self.estado_ultima.estado == ATUALIZADO:
+            self._ultima_velha("o modelo mudou depois do último cálculo; clique em Calcular (F5)")
         self._atualizando = True
         for p in self.paginas:
             p.atualizar()
+        for k in (ARMADURAS, ULTIMA):                             # o concreto armado é do modelo 2D no plano
+            self.faixa.setTabVisible(k, m.tipo == mo.PLANO)
         self._atualizando = False
         e3d = m.tipo == mo.ESPACIAL
         if self.vista_livre.isHidden() == e3d:
@@ -396,6 +427,9 @@ class CalculadoraMEF(QWidget):
 
     def _desenhado(self, ferramenta: str, pontos) -> None:
         pg = self.pg_modelagem
+        if ferramenta == "armadura":
+            self.pg_armaduras.nova(*pontos)
+            return
         if not ferramenta:
             self.usar("selecionar")
             return
@@ -523,13 +557,16 @@ class CalculadoraMEF(QWidget):
 
     def _aba_mudou(self, k: int) -> None:
         self.pilha.setCurrentIndex(k)
+        self.estado.setVisible(k != ULTIMA)
+        self.estado_ultima.setVisible(k == ULTIMA)
+        self._leitura = None
         self.usar("selecionar")
         self.redesenhar()
 
     def camadas(self) -> set[str]:
         k = self.faixa.currentIndex()
         c = {f"numeros_{n}" for n, w in self.numeros.items() if w.isChecked()} | {"vinculos"}
-        return c | {"cargas"} if k == CARGAS else c
+        return c | ({"cargas"} if k == CARGAS else {"armaduras"} if k in (ARMADURAS, ULTIMA) else set())
 
     def redesenhar(self) -> None:
         """O que a aba pede: o modelo, ou o resultado na aba Análise."""
@@ -537,6 +574,9 @@ class CalculadoraMEF(QWidget):
             return
         if self.faixa.currentIndex() == RESULTADOS and self.resultado is not None:
             self.redesenhar_resultado(forcar=True)
+            return
+        if self.faixa.currentIndex() == ULTIMA and self.armado is not None:
+            self.redesenhar_ultima()
             return
         self.resultado_a_vista = False
         for v in self.vistas:
@@ -573,6 +613,55 @@ class CalculadoraMEF(QWidget):
                 "principais": pg.principais.isChecked(), "isolinhas": pg.isolinhas.isChecked(),
                 "vinculos": pg.vinculos.isChecked()}
 
+    def realcar_armaduras(self, ids: set[int]) -> None:
+        if not self.resultado_a_vista:
+            self.vista_plano.realcar_armaduras(ids)
+
+    def redesenhar_ultima(self) -> None:
+        r = self.armado
+        if self._atualizando or r is None or self.faixa.currentIndex() != ULTIMA:
+            return
+        from estructo_ui.mef import cena
+        pg = self.pg_ultima
+        k, g = min(pg.passo.value(), len(r.fatores) - 1), pg.grandeza.currentData()
+        if self._passo is None or self._passo.r is not r or self._passo.k != k:
+            self._passo = csfm.EstadoArmado(r, k)
+        self.resultado_a_vista = True
+        # a ampliação sai do último passo, para a deformada crescer com a carga
+        amp = cena.fator_deformada(csfm.EstadoArmado(r, len(r.fatores) - 1), "") * pg.deformada.value() / 10.0
+        pg.fator_lb.setText("posição original" if amp == 0 else f"{pn.numero(amp, 0)} vezes")
+        d = 1000.0 * np.linalg.norm(r.u, axis=2).max(axis=1)
+        pg.curva.definir(d, r.fatores, k)
+        pg.passo_lb.setText(f"Passo {k + 1} de {len(r.fatores)}: <b>{pn.numero(r.fatores[k], 2)}</b> da combinação, "
+                            f"{pn.numero(d[k], 2)} mm")
+        _rotulo, u, titulo = csfm.GRANDEZAS[g]
+        op = {"campo": None if g == "aco" else g, "face": None, "titulo": titulo + (f"\n({u})" if u else ""), "para_tela": 1.0,
+              "faixa": (0.0, 100.0) if g == "uso" else None, "deformada": amp, "malha": pg.malha.isChecked(),
+              "indeformada": amp > 0, "diagrama": None, "escala_diagrama": 1.0, "reacoes": False,
+              "principais": pg.direcoes.isChecked(), "isolinhas": pg.isolinhas.isChecked(), "vinculos": pg.vinculos.isChecked(),
+              "aco": "cores" if g == "aco" else "linhas" if pg.aco.isChecked() else None}
+        self.vista_plano.mostrar_resultado(self._passo, r.combinacao, op, self.texto_valor)
+        self._ler(self._leitura)
+        if not self.abas_tabelas.isHidden():
+            self._encher_tabelas()
+
+    def _modo_ultima(self, qual: str) -> None:
+        pg = self.pg_ultima
+        self._atualizando = True
+        pg.grandeza.setCurrentIndex(pg.grandeza.findData("sc3" if qual == "bielas" else qual))
+        pg.direcoes.setChecked(qual == "bielas")
+        pg.aco.setChecked(qual != "bielas")
+        self._atualizando = False
+        self.redesenhar()
+
+    def combinacao_ultima_mudou(self) -> None:
+        r = self.armado
+        if r is not None and self.estado_ultima.estado == ATUALIZADO and self.pg_ultima.combinacao.currentText() != r.combinacao:
+            self._ultima_velha(f"o resultado à vista é o da {r.combinacao}; clique em Calcular (F5)")
+
+    def _ultima_velha(self, porque: str) -> None:
+        self.estado_ultima.definir(DESATUALIZADO, porque)
+
     def _modo(self, qual: str) -> None:
         """Os botões da aba Análise: cada um deixa a vista pronta para um tipo de leitura."""
         pg = self.pg_resultados
@@ -598,6 +687,11 @@ class CalculadoraMEF(QWidget):
     def _ler(self, lt: dict | None) -> None:
         pg, r = self.pg_resultados, self.resultado
         self._leitura = lt
+        if self.faixa.currentIndex() == ULTIMA:
+            self.vista_plano.marcar_leitura(lt)
+            self.pg_ultima.leitura.setText("Clique no concreto para ler os valores no nó mais próximo." if lt is None or
+                                           self._passo is None else ar.leitura(self._passo, lt))
+            return
         for v in self.vistas:
             if not v.isHidden():
                 v.marcar_leitura(lt)
@@ -633,11 +727,40 @@ class CalculadoraMEF(QWidget):
         self.pg_malha.resumo.setText(" ".join([texto, *g.avisos]))
         return True
 
-    def calcular(self) -> bool:
-        from estructo_ui.janelas import em_segundo_plano
+    def _confirmar_campo(self) -> None:
         campo = QApplication.focusWidget()
         if campo is not None and self.isAncestorOf(campo):
             campo.clearFocus()                                # o campo ainda em edição entra no cálculo
+
+    def calcular_ultima(self) -> bool:
+        from estructo_ui.janelas import em_segundo_plano
+        self._confirmar_campo()
+        self.pg_malha._mudou()
+        if self.faixa.currentIndex() != ULTIMA:
+            self.faixa.setCurrentIndex(ULTIMA)
+        copia, nome = pickle.loads(pickle.dumps(self.modelo)), self.pg_ultima.combinacao.currentText()
+        try:
+            r = em_segundo_plano.executar(
+                lambda aviso: csfm.calcular(copia, nome, avanco=lambda f: aviso(0, 0, f"Aumentando a carga: {pn.numero(f, 2)} da "
+                                                                                      "combinação")),
+                "Aumentando a carga até o limite da peça…", self, titulo="Carga última", com_aviso=True)
+        except mo.ModeloInvalido as erro:
+            self.estado_ultima.definir(FALHA, str(erro))
+            return False
+        self.armado, self._leitura = r, None
+        self.estado_ultima.definir(ATUALIZADO, " ".join([
+            f"Carga última = {pn.numero(r.fator, 2)} × {nome}; {len(r.quads)} elementos de concreto, "
+            f"{len(r.plana.segmentos)} trechos de aço, {len(r.fatores)} passos de carga.", *r.avisos]), nao_atende=r.fator < 0.999)
+        self.pg_ultima.novo_resultado()
+        self.redesenhar()
+        return True
+
+    def calcular(self) -> bool:
+        """O Calcular (F5): a análise linear; na aba da carga última, a carga última."""
+        if self.faixa.currentIndex() == ULTIMA:
+            return self.calcular_ultima()
+        from estructo_ui.janelas import em_segundo_plano
+        self._confirmar_campo()
         self.pg_malha._mudou()
         copia = pickle.loads(pickle.dumps(self.modelo))
         try:
@@ -720,7 +843,7 @@ class CalculadoraMEF(QWidget):
             w = self.abas_tabelas.widget(0)
             self.abas_tabelas.removeTab(0)
             w.deleteLater()
-        for titulo, cab, linhas in self.tabelas(self.pg_resultados.nome.currentText()):
+        for titulo, cab, linhas in self._tabelas_a_vista()[1]:
             t = QTableWidget(min(len(linhas), LINHAS_TABELA), len(cab))
             t.setHorizontalHeaderLabels(cab)
             t.verticalHeader().setVisible(False)
@@ -740,8 +863,22 @@ class CalculadoraMEF(QWidget):
         self.abas_tabelas.setCurrentIndex(max(0, atual))
         self.abas_tabelas.setUpdatesEnabled(True)
 
+    def _tabelas_a_vista(self) -> tuple[str, list]:
+        """(nome do que está à vista, tabelas) da aba atual."""
+        if self.faixa.currentIndex() == ULTIMA:
+            k = min(self.pg_ultima.passo.value(), len(self.armado.fatores) - 1)
+            return f"{self.armado.combinacao} × {pn.numero(self.armado.fatores[k], 2)}", ar.tabelas(self.armado, k)
+        nome = self.pg_resultados.nome.currentText()
+        return nome, self.tabelas(nome)
+
+    def _tem_resultado(self, atual: bool = False) -> bool:
+        """Há resultado na aba atual (`atual`: e é o do modelo como está)."""
+        ultima = self.faixa.currentIndex() == ULTIMA
+        r, e = (self.armado, self.estado_ultima) if ultima else (self.resultado, self.estado)
+        return r is not None and (not atual or e.estado == ATUALIZADO)
+
     def alternar_tabelas(self) -> None:
-        if self.resultado is None:
+        if not self._tem_resultado():
             self.avisar("Clique em Calcular (F5) primeiro.")
             return
         ver = self.abas_tabelas.isHidden()
@@ -757,9 +894,11 @@ class CalculadoraMEF(QWidget):
         if not self._pode_largar():
             return False
         self.modelo, self.arquivo, self.resultado, self._leitura = m, arquivo, None, None
+        self.armado = self._passo = None
         self._desfazer, self._refazer, self.selecao = [], [], set()
         self._salvo = pickle.dumps(m)
-        self.estado.definir(SEM_RESULTADO, "clique em Calcular (F5)")
+        for e in (self.estado, self.estado_ultima):
+            e.definir(SEM_RESULTADO, "clique em Calcular (F5)")
         self.abas_tabelas.hide()
         if m.tipo == mo.ESPACIAL and m.pontos:
             self._atualizando = True
@@ -817,7 +956,7 @@ class CalculadoraMEF(QWidget):
     def exportar_pdf(self, caminho: str | None = None) -> str | None:
         from estructo_ui.exportar_calculadora import SEM_RESULTADO as AVISO
         from estructo_ui.mef import memorial
-        if self.resultado is None or self.estado.estado != ATUALIZADO:
+        if not self._tem_resultado(atual=True):
             QMessageBox.warning(self, "Elementos finitos", AVISO)
             return None
         caminho = caminho or QFileDialog.getSaveFileName(self, "Exportar PDF", f"{self.modelo.nome}.pdf", "PDF (*.pdf)")[0]
@@ -830,18 +969,18 @@ class CalculadoraMEF(QWidget):
             return None
 
     def exportar_csv(self, caminho: str | None = None) -> str | None:
-        if self.resultado is None or self.estado.estado != ATUALIZADO:
+        if not self._tem_resultado(atual=True):
             self.avisar("Clique em Calcular (F5) primeiro: as tabelas são as do último cálculo.")
             return None
         caminho = caminho or QFileDialog.getSaveFileName(self, "Exportar tabelas", f"{self.modelo.nome}.csv", "CSV (*.csv)")[0]
         if not caminho:
             return None
         import csv
-        nome = self.pg_resultados.nome.currentText()
+        nome, tabelas = self._tabelas_a_vista()
         try:
             with open(caminho, "w", newline="", encoding="utf-8-sig") as arq:
                 w = csv.writer(arq, delimiter=";")
-                for titulo, cab, linhas in self.tabelas(nome):
+                for titulo, cab, linhas in tabelas:
                     w.writerows([[titulo, nome], cab, *linhas, []])
         except OSError as erro:
             QMessageBox.warning(self, "Elementos finitos", f"Não foi possível gravar: {erro}")

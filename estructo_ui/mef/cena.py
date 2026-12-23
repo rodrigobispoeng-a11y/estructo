@@ -177,6 +177,25 @@ def barras(m: mo.Modelo, ids=None) -> vtkPolyData:
                 np.array([(pos[b.i], pos[b.j]) for b in m.barras if ids is None or b.id in ids], int).reshape(-1, 2))
 
 
+def armaduras(m: mo.Modelo, ids=None) -> vtkPolyData:
+    """As barras de aço do modelo 2D, com as repetições."""
+    p = []
+    for a in m.armaduras:
+        if ids is None or a.id in ids:
+            ab, d = np.array([a.p, a.q], float), np.array(a.passo, float)
+            p += [ab + k * d for k in range(a.vezes + 1)]
+    return poli(np.concatenate(p) if p else np.zeros((0, 3)), np.arange(2 * len(p)).reshape(-1, 2))
+
+
+def no_ponto(g, u: np.ndarray, p: np.ndarray) -> np.ndarray:
+    """O valor nodal `u` nos pontos `p` (n, 3) do modelo 2D: média dos quatro nós mais próximos pelo inverso da distância."""
+    from scipy.spatial import cKDTree
+    k = np.unique(g.quads)
+    d, i = cKDTree(g.nos[k]).query(p, k=min(4, len(k)))
+    w = 1.0 / np.maximum(d, 1e-9)
+    return np.einsum("ij,ijk->ik", w / w.sum(axis=1, keepdims=True), u[k][i])
+
+
 def rotulas(m: mo.Modelo, s: float) -> vtkPolyData:
     p = []
     for b in m.barras:

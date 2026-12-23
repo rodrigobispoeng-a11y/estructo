@@ -300,12 +300,10 @@ def _aplicar(edificio, dif):
 
 def _estado_da_janela() -> tuple:
     """O que a janela liga em variáveis de módulo e muda a planta, o corte ou a medida deles: a biblioteca de detalhes
-    típicos do escritório, a unidade e as casas da apresentação e as fontes do programa na busca do ezdxf (ligadas
-    quando a 1ª folha é desenhada na tela ou em PDF; mudam a largura dos textos das fontes ainda não lidas)."""
+    típicos do escritório e a unidade e as casas da apresentação."""
     from estructo import unidades as un
     from estructo.desenho import detalhes_tipicos as dt
-    from estructo.desenho import fonte_romans as fr
-    return dt._ESCRITORIO["caminho"], dict(un._ATIVA), dict(un._CASAS_ATIVAS), fr.estado_das_fontes()
+    return dt._ESCRITORIO["caminho"], dict(un._ATIVA), dict(un._CASAS_ATIVAS)
 
 
 # --- no processo de trabalho -------------------------------------------------------------------------------------------
@@ -324,12 +322,10 @@ def _por_estado(estado) -> None:
     """O `_estado_da_janela` do principal neste processo (nele ninguém mais liga essas variáveis)."""
     from estructo import unidades as un
     from estructo.desenho import detalhes_tipicos as dt
-    from estructo.desenho import fonte_romans as fr
-    biblioteca, unidades, casas, fontes = estado
+    biblioteca, unidades, casas = estado
     if dt._ESCRITORIO["caminho"] != biblioteca:         # a mesma fica: já pode estar lida
         dt.definir_biblioteca_do_escritorio(biblioteca)
     un.definir_apresentacao(unidades, casas)
-    fr.por_estado_das_fontes(fontes)
 
 
 def _no_processo(estado, edificio_id, desenhos, folhas, documentos, vistas, cortes, criterios) -> list:

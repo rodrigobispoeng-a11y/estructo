@@ -782,7 +782,9 @@ class VistaDocumento(VistaDesenho2D):
             from PySide6.QtGui import QTransform
             from PySide6.QtWidgets import QGraphicsScene
 
+            from estructo.desenho.fonte_romans import registrar_no_ezdxf
             from estructo_ui.folha.desenho_vista import _fundo
+            registrar_no_ezdxf()
             dxf = ezdxf.new("R2018", setup=True)
             segmentos += ch.recorte_no_dxf(dxf, original, ch.regiao(self.doc), self.doc.escala / float(original.escala),
                                            criterios, k=float(self.doc.escala))

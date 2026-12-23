@@ -7076,13 +7076,15 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.painel_processamento.raise_()
         # 22/11/2026 (pedido do Eng. Rodrigo): o plano aceito roda na janela de andamento (pórtico, grelhas e vigas,
         # pilares e fundações; os demais grupos ainda não têm execução e ficam anotados na descrição do plano). O
-        # pavimento isolado roda as vigas dele com o global (o pórtico dos pilares é sempre o do edifício inteiro).
-        from estructo import execucao_global as eg
+        # pavimento isolado roda as vigas e os pilares escolhidos com o global (pórtico e grelhas do edifício inteiro, da
+        # memória quando o modelo não mudou).
         if escopo == GLOBAL:
             self.processar_global(grupos, "Processamento global", e, detalhar=True)
-        elif "vigas" in grupos:
-            r = self.processar_global(eg.DIMENSIONAR["vigas"], "Processamento do pavimento", e)
-            if r is not None and pav_escolhido not in r.vigas and pav_escolhido not in r.erros_vigas:
+        else:
+            from estructo.processamento import DO_PAVIMENTO, SOMENTE_ESFORCOS
+            escolhidos = tuple(g for g in DO_PAVIMENTO if g in grupos)
+            r = self.processar_global((*SOMENTE_ESFORCOS, *escolhidos), "Processamento do pavimento", e)
+            if r is not None and "vigas" in escolhidos and pav_escolhido not in r.vigas and pav_escolhido not in r.erros_vigas:
                 self.lista_processamento.addItem("O pavimento escolhido não tem vigas para processar")
         # P.13c: a Central do processamento; a execução (G05) passa o resultado das frentes de cálculo a
         # `avisos.montar_central` e a grava no registro com `avisos.gravar_no_registro`

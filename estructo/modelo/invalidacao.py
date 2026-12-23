@@ -369,6 +369,22 @@ def global_obrigatorio(projeto, edificio) -> bool:
         prc.plantas_alteradas(edificio, edificio.processamento, projeto.criterios))
 
 
+def _detalhamento_pendente(projeto, edificio) -> bool:
+    """SF.7: algum grupo com detalhamento não foi processado por inteiro com o modelo de agora (o Dimensionar de uma aba
+    resolve os esforços, mas o detalhe na folha continua o da fôrma antiga)."""
+    from estructo import processamento as prc
+    from estructo.execucao_global import DETALHES_DO_GRUPO
+    return global_obrigatorio(projeto, edificio) or not set(DETALHES_DO_GRUPO) <= prc.grupos_em_dia(
+        edificio, edificio.processamento, projeto.criterios)
+
+
+def _detalhe_para_tras(edificio, folha) -> bool:
+    from estructo.modelo.documentos_sob_demanda import por_id
+    docs = por_id(edificio.documentos)
+    vistos = (docs.get(v.documento_id) for v in edificio.vistas_folha if v.folha_id == folha.id)
+    return any(d is not None and d.desatualizado for d in vistos)
+
+
 def invalidar_edificio(projeto, edificio, referencia) -> Invalidacao:
     """Janela Dados do edifício (troca do conteúdo inteiro): compara as assinaturas de fôrmas do
     estado de referência (o de antes) com o atual e, se alguma mudou, marca as folhas."""
@@ -392,8 +408,8 @@ def folhas_a_atualizar(edificio) -> list[str]:
 
 def marcar_refeitas(projeto, edificio, ids, folhas=None) -> tuple[list[str], list[str]]:
     """SF.1: as folhas `ids` cujos desenhos acabaram de ser refeitos do modelo de agora ficam em dia, menos a de armação
-    com fôrma de elemento mudada enquanto o processamento global está pendente (o detalhe é da fôrma antiga até o
-    global refazê-lo). `folhas`: a lista onde marcar (a cópia da emissão); None = a do edifício. Devolve (títulos em
+    com fôrma de elemento mudada enquanto o detalhamento do global está pendente ou um detalhe dela ficou para trás ⚠
+    (o detalhe é da fôrma antiga até o global refazê-lo). `folhas`: a lista onde marcar (a cópia da emissão); None = a do edifício. Devolve (títulos em
     dia, títulos que esperam o global)."""
     from estructo.desenho.folha import e_armadura
     pendente = None
@@ -403,8 +419,8 @@ def marcar_refeitas(projeto, edificio, ids, folhas=None) -> tuple[list[str], lis
             continue
         if e_armadura(f.conteudo) and any(n == em.FORMA for n, _t, _n in f.desatualizada):
             if pendente is None:
-                pendente = global_obrigatorio(projeto, edificio)
-            if pendente:
+                pendente = _detalhamento_pendente(projeto, edificio)
+            if pendente or _detalhe_para_tras(edificio, f):
                 falta_global.append(f.titulo)
                 continue
         em.marcar_em_dia(f)
@@ -416,10 +432,7 @@ def detalhes_refeitos(edificio, gerados) -> list[str]:
     """SF.6: o global acabou de detalhar o edifício (`gerados`: os documentos que ele calculou, já aplicados): a folha de
     armação deixa de esperar por ele quando todos os detalhes dela saíram deste cálculo e nenhum ficou para trás
     (editado, verificado ou do TQS, marcados ⚠). O detalhe que mudou já marcou a folha pelo próprio nome. Devolve os
-    títulos das folhas que deixaram de esperar.
-
-    Antes, a espera só acabava com o registro do global no edifício (`processamento.registrar_global`), que nenhum
-    processamento grava: a folha ficava «Desatualizada» para sempre."""
+    títulos das folhas que deixaram de esperar."""
     from estructo.aplicacoes.detalhar import chave
     from estructo.desenho.folha import e_armadura
     from estructo.desenho.planta_folha import e_desenho_da_tela

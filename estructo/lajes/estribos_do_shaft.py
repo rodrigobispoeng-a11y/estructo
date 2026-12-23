@@ -20,6 +20,7 @@ from estructo.lajes import nervurada as nv
 TUDO, SEM_TRANSVERSAIS, SO_AVISO = ("Tiras, vigotas e nervuras transversais (TQS)", "Só tiras e vigotas", "Só o aviso")
 OPCOES = (TUDO, SEM_TRANSVERSAIS, SO_AVISO)
 EPS = 1e-6                          # m: a estação da ponta da barra, para dentro dela (o V tem salto no nó)
+VIZINHO = 0.10                      # m: folga (cabe uma nervura da calha) até a qual o maciço solto é da nervura ao lado
 ENCOSTA = 2e-3                      # m: folga entre duas faixas que se tocam
 
 
@@ -88,11 +89,12 @@ def linhas(proc, laje_id: str, direcao: str) -> list[Linha]:
     return sorted(achadas.values(), key=lambda x: (x.coord, x.b))
 
 
-def faixa_da_nervura(todas: list[Linha], retangulo, k: int, vazios=()) -> tuple[list[Linha], float, float, float]:
-    """([linhas], t0, t1, h): as linhas da grelha que são a nervura transversal da face do shaft (`retangulo`, ao longo da
-    coordenada `k`), a faixa que elas cobrem e a altura. O maciço que a grelha põe na mesma faixa ou encostado, do lado de
-    fora do shaft, é parte dela; a nervura dos blocos com calha só entra com o eixo dentro do retângulo (senão ela passa inteira ao lado). O maciço
-    encostado que não acompanha a nervura toda soma o esforço dele, mas não a largura (a favor da segurança)."""
+def faixa_da_nervura(todas: list[Linha], retangulo, k: int, vazios=()) -> tuple[list[Linha], float, float, float, float]:
+    """([linhas], t0, t1, b, h): as linhas da grelha que são a nervura transversal da face do shaft (`retangulo`, ao longo da
+    coordenada `k`), a faixa que elas cobrem, a largura (só a que é delas: a da nervura da calha que
+    invade o retângulo é da calha) e a altura. O maciço que a grelha põe na mesma faixa ou encostado, do lado de
+    fora do shaft, é parte dela; a nervura dos blocos com calha só entra com o eixo dentro do retângulo (senão ela passa inteira ao
+    lado). O maciço encostado que não acompanha a nervura toda soma o esforço dele, mas não a largura (a favor da segurança)."""
     t0, t1 = min(q[1 - k] for q in retangulo), max(q[1 - k] for q in retangulo)
     u0, u1 = min(q[k] for q in retangulo), max(q[k] for q in retangulo)
     c = (t0 + t1) / 2
@@ -105,8 +107,8 @@ def faixa_da_nervura(todas: list[Linha], retangulo, k: int, vazios=()) -> tuple[
         if (t0 < x.coord < t1) if x.calha else (min(z, t1) - max(a, t0) > 1e-3):
             escolhidas.append(x)
             restam.remove(x)
-    for x in escolhidas:
-        t0, t1 = min(t0, x.coord - x.b / 2), max(t1, x.coord + x.b / 2)
+    if escolhidas:
+        t0, t1 = min(x.coord - x.b / 2 for x in escolhidas), max(x.coord + x.b / 2 for x in escolhidas)
     cresceu = bool(escolhidas)
     while cresceu:
         cresceu = False
@@ -120,11 +122,76 @@ def faixa_da_nervura(todas: list[Linha], retangulo, k: int, vazios=()) -> tuple[
             restam.remove(x)
             t0, t1, cresceu = min(t0, a), max(t1, z), True
     h = min((x.h for x in escolhidas), default=0.0)
+    b = t1 - t0
     if escolhidas:
         t0, t1 = max(t0, piso), min(t1, teto)
+        fim, b = t0, 0.0                 # a união das larguras, sem contar duas vezes o que se sobrepõe
+        for a, z in sorted((x.coord - x.b / 2, x.coord + x.b / 2) for x in escolhidas):
+            b += max(min(z, t1) - max(a, fim), 0.0)
+            fim = max(fim, min(z, t1))
         escolhidas += [x for x in restam if not x.calha and piso - ENCOSTA <= x.coord - x.b / 2 and x.coord + x.b / 2 <= teto + ENCOSTA
                        and (abs(x.coord + x.b / 2 - t0) <= ENCOSTA or abs(x.coord - x.b / 2 - t1) <= ENCOSTA)]
-    return escolhidas, t0, t1, h
+    return escolhidas, t0, t1, b, h
+
+
+def _sem_armadura(x: Linha, par) -> float:
+    """VRd1 (kN) do maciço da linha sem barras (19.4.1, ρ1 = 0)."""
+    from estructo.lajes.trelicada import vrd1
+    return vrd1(x.b, x.h - par.cobrimento - 0.005, 0.0, par.fck)
+
+
+def faixas_das_nervuras(todas: list[Linha], retangulos, k: int, vazios, par) -> list[tuple]:
+    """A `faixa_da_nervura` de cada uma das nervuras das faces dos shafts. O maciço que sobra na frente do shaft, entre as duas
+    nervuras, não tem armadura própria: onde passa do VRd1 sem armadura, o esforço dele vai para a mais próxima, sem dar largura."""
+    saida = [faixa_da_nervura(todas, r, k, vazios) for r in retangulos]
+    bordas = [[(t0, t1)] for _ls, t0, t1, _b, _h in saida]
+    trechos = [(min(q[k] for q in r), max(q[k] for q in r)) for r in retangulos]
+    usadas = {id(x) for ls, *_ in saida for x in ls}
+    soltas = [x for x in todas if not x.calha and id(x) not in usadas
+              and max((v for _u, v in x.perfil), default=0.0) > _sem_armadura(x, par) + 1e-9]
+    while soltas:
+        perto = []
+        for x in soltas:
+            a, z = x.coord - x.b / 2, x.coord + x.b / 2
+            for i, (u0, u1) in enumerate(trechos):
+                if saida[i][0] and any(min(f, u1) - max(c, u0) > 0.01 for c, f in x.barras.values()):
+                    folga = min(max(a - t1, t0 - z, 0.0) for t0, t1 in bordas[i])
+                    if folga <= VIZINHO:
+                        perto.append((max(a - saida[i][2], saida[i][1] - z, 0.0), i, x))
+        if not perto:
+            break
+        _f, i, x = min(perto, key=lambda q: q[:2])
+        saida[i][0].append(x)
+        bordas[i].append((x.coord - x.b / 2, x.coord + x.b / 2))
+        soltas = [y for y in soltas if y is not x]
+    return saida
+
+
+def macicos_sem_peca(lp, proc, par, shafts, alcance: float) -> list[str]:
+    """Os avisos dos maciços transversais junto dos shafts que não entraram em nervura nenhuma, ou que passam da ponta dela, e têm
+    V > VRd1 sem armadura (19.4.1, ρ1 = 0): nada ali fica sem conferir."""
+    dn = "y" if lp.trelicada.direcao == "x" else "x"
+    k = 0 if dn == "x" else 1
+    faces = [(min(q[1 - k] for q in v), max(q[1 - k] for q in v)) for v in shafts]
+    ao_longo = [(min(q[k] for q in v), max(q[k] for q in v)) for v in shafts]
+    todas = linhas(proc, lp.laje_id, dn)
+    rs = lp.nervuras_aberturas
+    ponta = lp.trelicada.secao.bw / 2 + 2e-3         # da ponta da nervura ao eixo da vigota: já é a vigota
+    donas: dict = {}
+    for r, (ls, *_) in zip(rs, faixas_das_nervuras(todas, rs, k, lp.vazios_laje, par)):
+        for x in ls:
+            donas.setdefault(id(x), []).append((min(q[k] for q in r), max(q[k] for q in r)))
+    avisos = []
+    for x in todas:
+        if x.calha or not _perto(faces, x.coord, x.coord, alcance):
+            continue
+        fora = [v for u, v in x.perfil if any(a - alcance < u < z + alcance for a, z in ao_longo)
+                and not any(u0 - ponta <= u <= u1 + ponta for u0, u1 in donas.get(id(x), ()))]
+        v, r1 = max(fora, default=0.0), _sem_armadura(x, par)
+        if v > r1 + 1e-9:
+            avisos.append(f"maciço junto do shaft em {'y' if dn == 'x' else 'x'} = {x.coord:.2f} m: cortante V = {v:.2f} kN > VRd1 = "
+                          f"{r1:.2f} kN (19.4.1), sem nervura que o arme")
+    return avisos
 
 
 def recortar(perfil: list, u0: float, u1: float, d0: float = 0.0, d1: float = 0.0) -> list:
@@ -246,13 +313,14 @@ def das_nervuras(lp, proc, par, opcoes: Opcoes) -> None:
     """Os estribos das nervuras transversais das faces dos shafts (`lp.nervuras_armadas`)."""
     if opcoes.onde != TUDO:
         return
-    ls: dict = {}
-    for a, r in zip(lp.nervuras_armadas, lp.nervuras_aberturas):
+    if not lp.nervuras_armadas:
+        return
+    dn = lp.nervuras_armadas[0].direcao
+    k = 0 if dn == "x" else 1
+    faixas_ = faixas_das_nervuras(linhas(proc, lp.laje_id, dn), lp.nervuras_aberturas, k, lp.vazios_laje, par)
+    for a, r, (minhas, t0, t1, _b, _h) in zip(lp.nervuras_armadas, lp.nervuras_aberturas, faixas_):
         if a.vd <= a.vrd1 + 1e-9:
             continue
-        k = 0 if a.direcao == "x" else 1
-        todas = ls.setdefault(a.direcao, linhas(proc, lp.laje_id, a.direcao))
-        minhas, t0, t1, _h = faixa_da_nervura(todas, r, k, lp.vazios_laje)
         u0, u1 = min(q[k] for q in r), max(q[k] for q in r)
         perfil = recortar(nv.somar_perfis([(1.0, x.perfil) for x in minhas]), u0, u1)
         faixas, avisos = estribar(a.direcao, (t0 + t1) / 2, a.b, a.h, a.h - par.cobrimento - 0.005, a.vrd1, (a.n_inf, a.phi_inf),

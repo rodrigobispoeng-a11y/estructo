@@ -6,8 +6,8 @@ pelo shaft apoiam. É uma viga de seção b × h:
 - esforços: as barras da grelha da laje que ficam dentro do retângulo da nervura (S.5: linha da grelha no eixo dela),
   envoltória de ELU (M+ tracionando embaixo, M−, |V|), como em `lajes.esforcos`;
 - flexão: `vigas.flexao.dimensionar_md` (17.2.2, retângulo b × h; NBR 6118 17.3.5.2.1 para a mínima);
-- cortante: SEM estribos (decisão do Eng. Rodrigo, 22/11/2026 13h12 Cuiabá); verificação de VSd ≤ VRd1 (19.4.1,
-  elemento sem armadura transversal), com aviso quando não atende;
+- cortante: verificação de VSd ≤ VRd1 (19.4.1, elemento sem armadura transversal); onde passa, estribo (Eng. Rodrigo, 23/12/2026;
+  D-2546, `estribos_do_shaft`), e aviso quando nem ele basta;
 - detalhamento (D-447, item 8): 2 barras embaixo e 2 em cima (φ6,3, ou as do M−); as barras entram na vigota de apoio
   até a face oposta menos o cobrimento.
 
@@ -227,21 +227,22 @@ def armar_nervuras(lp, proc, par, base_vigota: float, estribos: bool = False) ->
     from estructo.lajes import tiras_do_shaft as ts
     tr = lp.trelicada
     saida = []
-    todas = None
-    for rr in getattr(lp, "nervuras_aberturas", ()) or ():
-        dn = "y" if tr.direcao == "x" else "x"            # a nervura corre na transversal das vigotas
-        k = 0 if dn == "x" else 1
+    retangulos = getattr(lp, "nervuras_aberturas", ()) or ()
+    if not retangulos:
+        return saida
+    dn = "y" if tr.direcao == "x" else "x"                # a nervura corre na transversal das vigotas
+    k = 0 if dn == "x" else 1
+    faixas = eds.faixas_das_nervuras(eds.linhas(proc, lp.laje_id, dn), retangulos, k, lp.vazios_laje, par)
+    for rr, (minhas, t0, t1, util, alto) in zip(retangulos, faixas):
         comp = max(q[k] for q in rr) - min(q[k] for q in rr)
         b = max(q[1 - k] for q in rr) - min(q[1 - k] for q in rr)
         h, n = tr.secao.h, 2
-        todas = eds.linhas(proc, lp.laje_id, dn) if todas is None else todas
-        minhas, t0, t1, alto = eds.faixa_da_nervura(todas, rr, k, lp.vazios_laje)
         u0, u1 = min(q[k] for q in rr), max(q[k] for q in rr)
         soma = [envoltoria(esforcos_das_barras(proc, lp.laje_id, dn, x.barras,
                                                lambda p, i=u0, f=u1, k=k: i - 1e-6 <= p[k] <= f + 1e-6).values()) for x in minhas]
         md_p, md_n, vd = (sum(q[i] for q in soma) for i in range(3))
         if minhas:
-            b, h = t1 - t0, alto
+            b, h = util, alto
             rr = [(t, u) if dn == "y" else (u, t) for t, u in ((t0, u0), (t1, u0), (t1, u1), (t0, u1))]
             n = max(2, ts._quantas(b))
 

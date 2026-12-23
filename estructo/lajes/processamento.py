@@ -601,6 +601,7 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
             lp.reforcos_aberturas = ab.juntar_reforcos_nas_nervuras(lp.nervuras_armadas, lp.reforcos_aberturas)
             for a in lp.nervuras_armadas:
                 lp.trelicada.avisos += a.avisos
+            lp.trelicada.avisos += eds.macicos_sem_peca(lp, proc, par, shafts, alcance)
             if largura_vigota:
                 from estructo.lajes import tiras_do_shaft as ts
                 lp.tiras_do_shaft = ts.armar(proc, subs or [lp.painel], dv, lp.cubetas, shafts, par, largura_vigota,

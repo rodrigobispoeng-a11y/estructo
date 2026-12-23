@@ -184,11 +184,46 @@ def test_faixa_da_nervura_do_shaft():
     r = [(1.5, 0.0), (1.6, 0.0), (1.6, 2.0), (1.5, 2.0)]
     shaft = [(1.0, 0.5), (1.5, 0.5), (1.5, 1.5), (1.0, 1.5)]
     faixa, do_shaft = _linha(1.6875, 0.375, 0.0, 2.0), _linha(1.4425, 0.115, 0.0, 0.5)
-    ls, t0, t1, h = eds.faixa_da_nervura([faixa, do_shaft, _linha(1.92, 0.09, 0.0, 2.0, True)], r, 1, [shaft])
-    assert (ls, t0, t1, h) == ([faixa], pytest.approx(1.5), pytest.approx(1.875), 0.13)
+    ls, t0, t1, b, h = eds.faixa_da_nervura([faixa, do_shaft, _linha(1.92, 0.09, 0.0, 2.0, True)], r, 1, [shaft])
+    assert (ls, t0, t1, b, h) == ([faixa], pytest.approx(1.5), pytest.approx(1.875), pytest.approx(0.375), 0.13)
     fina, curta = _linha(1.55, 0.10, 0.0, 2.0, h=0.16), _linha(1.65, 0.10, 0.0, 0.5)
-    ls, t0, t1, h = eds.faixa_da_nervura([fina, curta], r, 1, [shaft])
-    assert (ls, t0, t1, h) == ([fina, curta], pytest.approx(1.5), pytest.approx(1.6), 0.16)
+    ls, t0, t1, b, h = eds.faixa_da_nervura([fina, curta], r, 1, [shaft])
+    assert (ls, t0, t1, b, h) == ([fina, curta], pytest.approx(1.5), pytest.approx(1.6), pytest.approx(0.10), 0.16)
+
+
+def test_largura_da_nervura_sem_a_da_calha():
+    """Retângulo de 1,50 a 1,60 e a nervura da calha com o eixo em 1,49 (até 1,535): da nervura do shaft são só os 6,5 cm que
+    sobram, e não os 10 do retângulo (revisão da CT.10: 10 cm davam VRd1 = 9,9 em vez de 6,5 kN)."""
+    r = [(1.5, 0.0), (1.6, 0.0), (1.6, 2.0), (1.5, 2.0)]
+    calha, resto = _linha(1.49, 0.09, 0.0, 2.0, True), _linha(1.5675, 0.065, 0.0, 2.0)
+    ls, t0, t1, b, _h = eds.faixa_da_nervura([calha, resto], r, 1)
+    assert (ls, t0, t1, b) == ([resto], pytest.approx(1.535), pytest.approx(1.60), pytest.approx(0.065))
+
+
+def test_macico_na_frente_do_shaft_tem_dono():
+    """Shaft de 1,00 a 1,50 entre as nervuras de 0,90 a 1,00 e de 1,50 a 1,60; na frente dele, um maciço de 11,5 cm encostado na
+    segunda. À mão (19.4.1, ρ1 = 0, C25, d = 13 − 2,5 − 0,5 = 10): τRd = 0,25·0,7·0,3·25^(2/3)/1,4 = 0,3206 MPa;
+    VRd1 = 320,6·(1,6 − 0,10)·1,2·0,115·0,10 = 6,64 kN. Com 7 kN o esforço vai para a nervura ao lado; com 6, resiste sozinho."""
+    rs = [[(a, 0.0), (z, 0.0), (z, 2.0), (a, 2.0)] for a, z in ((0.9, 1.0), (1.5, 1.6))]
+    shaft = [(1.0, 0.5), (1.5, 0.5), (1.5, 1.5), (1.0, 1.5)]
+    par = N(cobrimento=0.025, fck=25.0)
+    um, dois = _linha(0.95, 0.10, 0.0, 2.0), _linha(1.55, 0.10, 0.0, 2.0)
+    for v, segunda in ((7.0, 2), (6.0, 1)):
+        solto = eds.Linha(1.4425, 0.115, 0.13, False, {"s": (0.0, 0.5)}, [(0.0, v), (0.5, v)])
+        a, b = eds.faixas_das_nervuras([um, dois, solto], rs, 1, [shaft], par)
+        assert a[0] == [um] and len(b[0]) == segunda and b[3] == pytest.approx(0.10)
+
+
+def test_macico_sem_nervura_ao_lado_avisa(monkeypatch):
+    """Sem nervura que o arme, o mesmo maciço sai com aviso quando passa de 6,64 kN, e só então."""
+    shaft = [(1.0, 0.5), (1.5, 0.5), (1.5, 1.5), (1.0, 1.5)]
+    par = N(cobrimento=0.025, fck=25.0)
+    lp = N(trelicada=N(direcao="x", secao=N(bw=0.09)), laje_id="L", nervuras_aberturas=[], vazios_laje=[shaft])
+    for v, avisos in ((7.0, 1), (6.0, 0)):
+        solto = eds.Linha(1.4425, 0.115, 0.13, False, {"s": (0.0, 0.5)}, [(0.0, v), (0.5, v)])
+        monkeypatch.setattr(eds, "linhas", lambda *_a, s=solto: [s])
+        saida = eds.macicos_sem_peca(lp, None, par, [shaft], 0.7)
+        assert len(saida) == avisos and all("VRd1 = 6.64 kN" in x for x in saida)
 
 
 def test_nervura_do_shaft_na_malha_a_mao():

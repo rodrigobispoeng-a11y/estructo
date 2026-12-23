@@ -260,6 +260,7 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
     from estructo.tqs import conferencia as cfr
     from estructo.tqs import edificio_pasta as ep
     from estructo.tqs import obra_real as ob
+    from estructo.tqs.importar_rpus import criterios_sem_hiperestatico
 
     destino = Path(saida)
     (destino / "historico").mkdir(parents=True, exist_ok=True)
@@ -280,8 +281,9 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
         edificio.fck_pilares = fck_p
     tempos["importar"] = time.perf_counter() - t
     # C3 (D-1660): a ligação viga–pilar com os critérios do pórtico e da grelha do TQS (CRITPOR/CRITGRE)
+    sem_hiper = criterios_sem_hiperestatico(lido, edificio)
     projeto = Projeto(obra=Obra(f"VI.10: {rotulo or edificio.nome}", autores=["Eng. Rodrigo"]), edificios=[edificio],
-                      criterios=ep.criterios_do_tqs(lido, edificio))
+                      criterios=[*ep.criterios_do_tqs(lido, edificio), *sem_hiper])
     if criterios_extra:
         # obra-padrão (13/12/2026): critérios ligados na rodada enquanto a troca de padrão não mescla (thread
         # «Alinhar os padrões de cálculo às escolhas do TQS»); ficam no relatório
@@ -294,6 +296,10 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
             d = cr.POR_CHAVE.get(k)
             if d is None:
                 raise SystemExit(f"critério desconhecido: {k}")
+            if d.tipo == "escolha":                     # D-2599: também era ignorada em silêncio
+                if set(d.opcoes) != {"Sim", "Não"}:
+                    raise SystemExit(f"{k}: critério de escolha, sem valor numérico ({', '.join(d.opcoes)})")
+                return "Sim" if v else "Não"
             return bool(v) if d.tipo == "sim/não" else v
         projeto.criterios += [Criterio(k, _tipado(k, v), "edifício", edificio.id) for k, v in criterios_extra.items()]
         _log("critérios da rodada: " + ", ".join(f"{k}={v:g}" for k, v in criterios_extra.items()))
@@ -333,6 +339,8 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
     erros += [f"Grelha {k}: {v}" for k, v in r.erros_vigas.items()]
     medidas = {"Máquina": f"{platform.node()} ({os.cpu_count()} processadores lógicos, {n} processos)",
                "fck adotado": _fck_adotado(lido, fck_v, edificio),
+               **({"Hiperestático das RPUs": "fora da comparação, o TQS não o calculou nesta obra (D-2599)"}
+                  if sem_hiper else {}),
                "Tempos": ", ".join(f"{k} {v:.0f} s" for k, v in tempos.items())}
     rel = ob.consolidar(rotulo or edificio.nome, areas, estab, [*erros, *avisos, *(f"Importação: {a}" for a in
                                                                                   avisos_imp)],

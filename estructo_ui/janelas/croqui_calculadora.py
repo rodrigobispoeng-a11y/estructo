@@ -813,6 +813,93 @@ class CroquiChumbamento(Croqui):
         return linhas
 
 
+class CroquiConsolo(Croqui):
+    """P.12e1: o corte do consolo saindo do pilar, com a almofada, as reações, as cotas e, com o resultado em dia, as
+    armaduras (tirante, costura e estribos). Só desenha a entrada e o resultado de `concreto.consolo`."""
+
+    def __init__(self, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("croquiConsolo")
+        self.setMinimumHeight(300)
+        self.margem = 34.0
+        self.margem_direita = 60.0
+        self.margem_baixo = 44.0
+        self.dados = None
+        self.resultado = None
+
+    def definir(self, dados, resultado=None) -> None:
+        self.dados, self.resultado = dados, resultado
+        self.update()
+
+    def valido(self) -> bool:
+        d = self.dados
+        return d is not None and min(d.b, d.comprimento, d.h_ponta, d.pilar) > 0 and 0 < d.a < d.comprimento
+
+    def caixa(self) -> QRectF | None:
+        if not self.valido():
+            return None
+        d = self.dados
+        h, p = d.h * 100, d.pilar * 100
+        return QRectF(-p, -0.35 * h, p + d.comprimento * 100, 1.95 * h)
+
+    def desenhar(self, p: QPainter) -> None:
+        d, r = self.dados, self.resultado
+        h, hp, comp, lado, a = (v * 100 for v in (d.h, d.h_ponta, d.comprimento, d.pilar, d.a))
+        y0, y1 = -0.35 * h, 1.6 * h
+        self.concreto(p, [(-lado, y0), (0, y0), (0, 0), (comp, h - hp), (comp, h), (0, h), (0, y1), (-lado, y1)])
+        topo = h
+        if d.almofada is not None:
+            pa, topo = d.almofada.a * 50, h + max(d.almofada.h * 100, 4.0 / self.esc)       # visível em qualquer escala
+            p.setPen(QPen(self.cor("texto"), 1.2))
+            p.setBrush(QBrush(self.cor("texto_secundario")))
+            p.drawRect(QRectF(self.tela(a - pa, topo), self.tela(a + pa, h)))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+        if r is not None:
+            self._armaduras(p, d, r)
+        # reações: a vertical e a horizontal para fora do pilar
+        base, ponta = self.tela(a, topo), self.tela(a, topo + 0.32 * h)
+        p.setPen(QPen(self.cor("petroleo"), 2.0))
+        p.drawLine(ponta, base)
+        p.drawLine(ponta, ponta + QPointF(34, 0))
+        for q, dx, dy in ((base, 4, -7), (ponta + QPointF(34, 0), -7, 4)):
+            p.drawLine(q, q + QPointF(dx, dy))
+            p.drawLine(q, q + (QPointF(-dx, dy) if dy < 0 else QPointF(dx, -dy)))
+        self.rotulo(p, ponta + QPointF(-6, -4), "Fk", alinhamento=Qt.AlignmentFlag.AlignRight)
+        self.rotulo(p, ponta + QPointF(38, 0), "Hk")
+        self.cota(p, (0, h), (a, h), f"a {_f(a, 1)}", afastamento=(topo + 0.42 * h - h) * self.esc)
+        self.cota(p, (0, 0), (comp, 0), f"{_f(comp, 1)}", afastamento=-14)
+        self.cota(p, (comp, h - hp), (comp, h), f"{_f(hp, 1)}", afastamento=-16)
+        self.cota(p, (comp, 0), (comp, h), f"h = {_f(h, 1)}", afastamento=-44)
+        self.cota(p, (-lado, y0), (0, y0), f"{_f(lado, 1)}", afastamento=-14)
+
+    def _armaduras(self, p: QPainter, d, r) -> None:
+        c, h, comp, lado = (v * 100 for v in (d.cobrimento, d.h, d.comprimento, d.pilar))
+
+        def fundo(x: float) -> float:
+            return d.h_misula * 100 * x / comp
+        p.setPen(QPen(self.cor("petroleo"), 1.2))
+        for x in r.x_estribos:
+            p.drawLine(self.tela(x * 100, h - c), self.tela(x * 100, fundo(x * 100) + c))
+        p.setPen(QPen(self.cor("ambar"), 1.4))
+        for y in r.y_costura:
+            fim = r.fim_costura(y) * 100
+            p.drawLine(self.tela(-lado + c, y * 100), self.tela(fim, y * 100))
+        y = h - c - r.phi / 20
+        p.setPen(QPen(QColor(COR_ACO), 2.4))
+        p.drawPolyline([self.tela(-lado + c, y - 0.7 * h), self.tela(-lado + c, y), self.tela(comp - c, y)])
+        p.setBrush(QBrush(QColor(COR_ACO)))
+        p.drawEllipse(self.tela(comp - c - 1, y - 1.5), 2.5, 2.5)               # a barra soldada na ponta
+        p.setBrush(Qt.BrushStyle.NoBrush)
+
+    def rodape(self) -> list[tuple[str, str]]:
+        if not self.valido():
+            return []
+        linhas = [(f"{self.dados.nome} · largura {_f(self.dados.b * 100, 1)} · cotas em cm", "texto")]
+        if self.resultado is not None:
+            linhas.append(("━ " + " · ".join(self.resultado.descricao), "vermelho"))
+        return linhas
+
+
 class CroquiBloco(Croqui):
     """07/12/2026 (Eng. Rodrigo): bloco sobre estacas da calculadora, vivo com os campos de geometria (sem calcular).
     Corte ao longo de x (bloco h, estacas abaixo com o embutimento, pilar acima) e planta acima (contorno, estacas

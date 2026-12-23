@@ -421,6 +421,75 @@ def documento_chumbamento(r) -> dd.DocumentoDesenho:
                            extra=elevacao)
 
 
+# ------------------------------------------------------------------------------------------------ consolo
+def documento_consolo(r) -> dd.DocumentoDesenho:
+    """Detalhe da calculadora de consolo (P.12e1, `concreto.consolo`): a seção na face do pilar e, ao lado, a elevação com
+    o tirante (N1, dobrado para baixo no pilar e soldado à barra da ponta), a costura (N2, laços horizontais em U) e os
+    estribos verticais (N3)."""
+    import math
+    from estructo.aplicacoes import pilar_detalhe as pd
+    d = r.dados
+    c, y_tir = d.cobrimento, r.d
+    folga = c + r.phi / 2000.0
+    vao = (d.b - 2 * folga) / max(r.n - 1, 1)
+    barras = [(folga + k * vao, y_tir, r.phi) for k in range(r.n)]
+    barras += [(x, y, r.phi_cost) for y in r.y_costura for x in (c, d.b - c)]
+    reto = 100 * (d.pilar - c + d.comprimento - c)
+    dobra = math.ceil(max(1.2 * r.phi, 100 * (r.lb_nec - r.lb_disp)) - 1e-9)
+    comp1 = math.ceil(reto + dobra - 1e-9)
+    pernas = [100 * (d.pilar - c + r.fim_costura(y)) for y in r.y_costura]
+    comp2 = [math.ceil(2 * p + 100 * (d.b - 2 * c) - 1e-9) for p in pernas]
+    c2 = f"C={comp2[0]}" if len(set(comp2)) == 1 else "C=VAR"
+    c3 = "C=VAR" if d.h_misula > 0 else f"C={math.ceil(200 * (d.b - 2 * c + d.h - 2 * c) + 10 - 1e-9)}"
+    marcas = ([f"{r.n}", "N1", f"ø {texto_bitola(r.phi)}", f"C={comp1}"],
+              [f"{r.camadas_cost}", "N2", f"ø {texto_bitola(r.phi_cost)}", f"C/{_cm(math.floor(100 * r.s_cost))}", c2],
+              [f"{r.n_transv}", "N3", f"ø {texto_bitola(r.phi_transv)}", f"C/{_cm(math.floor(100 * r.s_transv))}", c3])
+    notas = ["N1: soldar à barra transversal de mesmo ø na ponta",
+             f"Cobrimento do tirante {_cm(100 * c)} cm"]
+    if d.almofada is not None:
+        p = d.almofada
+        notas.append(f"Almofada de elastômero {_cm(100 * p.a)}x{_cm(100 * p.b)}x{_cm(100 * p.h)} cm, Shore {p.dureza}")
+
+    def elevacao(det, P, caixa):
+        _x0, ymin, xmax, _y1 = caixa
+        face = xmax + 0.70 + d.pilar                          # m: a face do pilar, à direita da seção
+        x0, x1 = face - d.pilar, face + d.comprimento
+        y0, y1 = ymin - 0.20, d.h + 0.25
+        contorno = [(x0, y0), (face, y0), (face, 0.0), (x1, d.h_misula), (x1, d.h), (face, d.h), (face, y1), (x0, y1)]
+        det.poli(vd.N_TEXTOS, [P(q) for q in contorno], fechada=True)
+        if d.almofada is not None:
+            meia = d.almofada.a / 2
+            det.poli(vd.N_TEXTOS, [P((face + d.a + s * meia, d.h + z)) for s, z in (
+                (-1, 0.0), (1, 0.0), (1, d.almofada.h), (-1, d.almofada.h))], fechada=True)
+        with det.no_conjunto("N1"):
+            det.poli(vd.N_ELEVACAO, [P((x0 + c, y_tir - dobra / 100)), P((x0 + c, y_tir)), P((x1 - c, y_tir))])
+        with det.no_conjunto("N2"):
+            for y in r.y_costura:
+                det.poli(vd.N_ELEVACAO, [P((x0 + c, y)), P((face + r.fim_costura(y), y))])
+        with det.no_conjunto("N3"):
+            for x in r.x_estribos:
+                pe = d.h_misula * x / d.comprimento + c
+                det.poli(vd.N_ELEVACAO, [P((face + x, pe)), P((face + x, d.h - c))])
+        det.cota(P((x0, y1)), P((face, y1)), (0.0, 1.0), _cm(100 * d.pilar), nivel=ec_nivel())
+        det.cota(P((face, 0.0)), P((x1, 0.0)), (0.0, -1.0), _cm(100 * d.comprimento), nivel=ec_nivel(),
+                 afastamento=0.8)
+        # as marcas: N1 e N2 à esquerda do pilar, na altura da barra; N3 embaixo do primeiro estribo
+        for marca, y in (("N1", y_tir), ("N2", r.y_costura[len(r.y_costura) // 2])):
+            larg = pd.comprimento_linha([marca], vd.T_ROT_CORTE)
+            det.palavras(vd.N_TEXTOS_ARMACAO, [marca], (det.sec(x0) - 0.15 - larg, det.sec(y) - vd.T_ROT_CORTE / 2),
+                         vd.T_ROT_CORTE)
+        x = r.x_estribos[0]
+        det.palavras(vd.N_TEXTOS_ARMACAO, ["N3"], (det.sec(face + x) - 0.1, det.sec(min(d.h_misula * x / d.comprimento, 0.0))
+                                                   - 0.2 - vd.T_ROT_CORTE), vd.T_ROT_CORTE)
+        det.cota(P((x1, d.h_misula)), P((x1, d.h)), (1.0, 0.0), _cm(100 * d.h_ponta), nivel=ec_nivel())
+        det.texto(vd.N_TEXTOS, "Elevação", (det.sec(x0), det.sec(y0) - 0.95), vd.T_SECAO)
+        return det.sec(y0) - 0.95
+
+    return _desenhar_secao([[(0.0, 0.0), (d.b, 0.0), (d.b, d.h), (0.0, d.h)]], [], barras,
+                           c - r.phi_transv / 1000.0, r.phi_transv, d.nome, f"{_cm(d.b * 100)}/{_cm(d.h * 100)}", notas,
+                           tipo="armadura_viga", nome=d.nome, extra=elevacao, chamada=list(marcas))
+
+
 # ------------------------------------------------------------------------------------------------ protendida
 PHI_INF_PROT = (12.5, 16.0, 20.0)            # mm, bitolas tentadas na passiva de baixo (D-1191)
 PHI_ESTRIBO_PROT = (5.0, 6.3, 8.0, 10.0)     # mm, a menor com s ≥ 7 cm

@@ -427,6 +427,45 @@ def chumbamento(f) -> Cena | None:
     return cena
 
 
+def consolo(f) -> Cena | None:
+    """O consolo saindo do pilar, com a almofada; com o resultado em dia, o tirante e a costura por dentro. O pilar sai com
+    a largura do consolo, que é o que a calculadora conhece dele."""
+    if not f.valido():
+        return None
+    d, r = f.dados, f.resultado
+    b, comp, h, hp, a, lado, c = (v * 100 for v in (d.b, d.comprimento, d.h, d.h_ponta, d.a, d.pilar, d.cobrimento))
+    m, abaixo, acima = b / 2, -0.35 * h, 1.7 * h
+    cena = Cena(prisma(_retangulo(-lado, 0, -m, m), abaixo, acima, cor="bloco_pilar"))
+    perfil = [(0, 0), (comp, h - hp), (comp, h), (0, h)] if hp < h - TOL else [(0, 0), (comp, 0), (comp, h), (0, h)]
+    cena.pecas += prisma(perfil, -m, m, "y")
+    if r is not None:
+        z = h - c - r.phi / 20
+        passo = (b - 2 * c - r.phi / 10) / max(r.n - 1, 1)
+        for k in range(r.n):
+            y = -m + c + r.phi / 20 + k * passo
+            cena.pecas.append(Linha3D((-lado + c, y, z), (comp - c, y, z), ACO, True))
+        for alt in r.y_costura:
+            fim, q = r.fim_costura(alt) * 100, m - c
+            cena.pecas += [Linha3D((-lado + c, q, alt * 100), (fim, q, alt * 100), "ambar", True, 1.2),
+                           Linha3D((fim, q, alt * 100), (fim, -q, alt * 100), "ambar", True, 1.2)]
+    if d.almofada is not None:
+        p = d.almofada
+        cena.pecas += prisma(_retangulo(a - p.a * 50, a + p.a * 50, -p.b * 50, p.b * 50), h, h + max(p.h * 100, 0.02 * h),
+                             cor="texto_secundario")
+        cena.textos.append(Texto3D((comp, m, h - hp - 0.45 * h),
+                                   f"almofada {_n(p.a * 100)} × {_n(p.b * 100)} × {_n(p.h * 100)}"))
+    cena.cotas = [Cota3D(_n(comp), (0, -m, h), (comp, -m, h), ATRAS, 2),
+                  Cota3D(f"a {_n(a)}", (0, -m, h), (a, -m, h), ATRAS),
+                  Cota3D(f"b {_n(b)}", (-lado, m, acima), (-lado, -m, acima), ESQUERDA),
+                  Cota3D(f"pilar {_n(lado)}", (-lado, -m, acima), (0, -m, acima), ATRAS)]
+    if hp < h - TOL:
+        cena.cotas += [Cota3D(f"h {_n(h)}", (comp, -m, 0), (comp, -m, h), CANTO_DIR, 2),
+                       Cota3D(_n(hp), (comp, -m, h - hp), (comp, -m, h), CANTO_DIR)]
+    else:
+        cena.cotas.append(Cota3D(f"h {_n(h)}", (comp, -m, 0), (comp, -m, h), CANTO_DIR))
+    return cena
+
+
 def puncao(f, h_laje: float) -> Cena | None:
     """O pilar atravessando um pedaço da laje, com a borda livre e as aberturas."""
     from estructo.puncao.calcpunc import parametros as pm

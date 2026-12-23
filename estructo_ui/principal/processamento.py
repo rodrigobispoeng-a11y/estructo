@@ -1694,6 +1694,12 @@ class ProcessamentoMixin:
         self._calculadora_chumbamento = _mostrar_e_calcular(vigiar_verificacao(CalculadoraChumbamento(calcular_ao_abrir=False)))
         return self._calculadora_chumbamento
 
+    def abrir_calculadora_consolo(self):
+        """P.12e1: calculadora de consolo com almofada de elastômero (NBR 9062:2017). Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_consolo import CalculadoraConsolo
+        self._calculadora_consolo = _mostrar_e_calcular(vigiar_verificacao(CalculadoraConsolo(calcular_ao_abrir=False)))
+        return self._calculadora_consolo
+
     def abrir_calculadora_alavanca(self):
         """P.12b2: calculadora de viga alavanca isolada. Ainda não há motor de dimensionamento da viga alavanca (os
         esforços chegam com o G04T/G10A): abre o editor da sapata de divisa com viga alavanca (P.6a4) fora do modelo,

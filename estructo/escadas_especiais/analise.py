@@ -14,8 +14,8 @@ Modelo:
   secante e seção bruta.
 
 Resultados por elemento, por metro, nos eixos da escada: 1 no sentido da subida, 2 transversal (para a esquerda de quem
-sobe). N > 0 traciona; M > 0 traciona a face de BAIXO (M11 arma a direção 1). `esforcos_na_secao` soma os esforços de uma
-seção transversal pelas forças nodais dos elementos, em equilíbrio exato com as cargas.
+sobe); no patamar, os do primeiro lance. N > 0 traciona; M > 0 traciona a face de BAIXO (M11 arma a direção 1); Q1 tem o
+sinal de `v`. `esforcos_na_secao` soma os esforços de uma seção transversal de lance pelas forças nodais dos elementos, em equilíbrio exato com as cargas.
 
 Eixos globais: x no sentido da subida do primeiro lance, y para a esquerda dele, z para cima; origem no eixo do pé.
 """
@@ -33,6 +33,7 @@ TIPOS = ("Helicoidal", "Em L", "Em U", "Balanço", "Viga central")
 COM_VIGA = ("Balanço", "Viga central")
 APOIOS = ("Engastado", "Apoiado")
 CASOS = ("G", "Q")
+SECIONAVEIS = ("Lance", "Lance 1", "Lance 2")
 GRANDEZAS = ("n11", "n22", "n12", "m11", "m22", "m12", "q1", "q2")
 NU = 0.2                         # NBR 6118:2023, 8.2.9
 GAMA = 25.0                      # kN/m³, concreto armado
@@ -93,6 +94,9 @@ class ResultadoCaso:
 def validar(e: EscadaEspecial) -> None:
     if e.tipo not in TIPOS:
         raise ErroEscada(f"tipo de escada desconhecido: {e.tipo}")
+    for nome in ("patamar", "vao_central", "raio", "viga_b", "viga_h", "revestimento", "acidental"):
+        if not math.isfinite(getattr(e, nome)):
+            raise ErroEscada(f"{nome}: valor inválido")
     for nome in ("largura", "espessura", "piso", "espelho", "fck"):
         if not (math.isfinite(getattr(e, nome)) and getattr(e, nome) > 0):
             raise ErroEscada(f"{nome}: precisa ser maior que zero")
@@ -309,10 +313,21 @@ def combinar(casos: dict, fatores: dict[str, float]) -> ResultadoCaso:
                          [soma(lambda r, i=i: r.forcas[i]) for i in range(len(a.forcas))])
 
 
+def _centro_da_fila(m: Malha, fila, lado: int) -> np.ndarray:
+    """O meio da largura no começo (0) ou no fim (1) da fila de elementos."""
+    a, b = m.cascas[fila[0]][lado], m.cascas[fila[-1]][3 - lado]
+    return (np.array(m.nos[a], float) + np.array(m.nos[b], float)) / 2
+
+
 def esforcos_na_secao(m: Malha, r: ResultadoCaso, trecho: str, i: int) -> dict[str, float]:
-    """Esforços na seção transversal entre as filas i − 1 e i do `trecho` (i = 0 no começo dele), em kN e kN·m, no centro
-    da seção: `n` (> 0 traciona), `v` (normal à laje), `v_lat` (no plano da laje), `m` (> 0 traciona a face de baixo),
-    `m_lat` (no plano da laje) e `t` (torção). Em equilíbrio exato com as cargas a partir da seção."""
+    """Esforços na seção transversal de um lance entre as filas i − 1 e i (i = 0 no começo dele), em kN e kN·m, no centro
+    da seção, em equilíbrio exato com as cargas acima dela. São as ações da parte de cima sobre a de baixo: `n` (> 0
+    traciona), `v` (> 0 na normal, para cima), `v_lat` (> 0 para a esquerda de quem sobe), `m` (> 0 traciona a face de
+    baixo), `m_lat` (> 0 em torno da normal para cima, mão direita) e `t` (> 0 em torno do sentido da subida).
+    O patamar não tem seção que separe a escada em duas partes (os lances se prendem na borda dele): lá valem os esforços
+    por metro de `elementos`."""
+    if trecho not in SECIONAVEIS:
+        raise ErroEscada(f"sem esforços de seção em «{trecho}»: use os esforços por metro")
     filas = m.faixas[m.nomes.index(trecho)]
     if not 0 <= i < len(filas):
         raise IndexError("seção fora do trecho")
@@ -327,10 +342,15 @@ def esforcos_na_secao(m: Malha, r: ResultadoCaso, trecho: str, i: int) -> dict[s
             f = r.forcas[k][6 * loc_no:6 * loc_no + 6]
             F += f[:3]
             M += f[3:] + np.cross(np.array(m.nos[m.cascas[k][loc_no]]) - centro, f[:3])
-    # a tangente no centro: a direção 1 média dos elementos da fila, perpendicular à seção
-    tang = sum(cs.eixos(np.array([m.nos[n] for n in m.cascas[k]]))[0] for k in fila)
-    if i > 0:                                              # na helicoidal, a média dos dois lados da seção
-        tang = tang + sum(cs.eixos(np.array([m.nos[n] for n in m.cascas[k]]))[0] for k in filas[i - 1])
+    # a tangente do eixo, pela linha do meio (não a média na largura: na helicoidal a inclinação muda do bordo de dentro
+    # para o de fora e o momento no plano da laje entraria na torção)
+    meio = [_centro_da_fila(m, f, 0) for f in filas] + [_centro_da_fila(m, filas[-1], 1)]
+    if i > 0:
+        tang = meio[i + 1] - meio[i - 1]
+    elif len(filas) > 1:                                   # extrapolada das duas primeiras cordas
+        tang = 1.5 * (meio[1] - meio[0]) - 0.5 * (meio[2] - meio[1])
+    else:
+        tang = meio[1] - meio[0]
     tang = tang - (tang @ esq) * esq
     tang /= np.linalg.norm(tang)
     normal = np.cross(tang, esq)

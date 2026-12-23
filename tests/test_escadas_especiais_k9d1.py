@@ -137,6 +137,50 @@ def test_patamar_apoiado_alivia_o_lance():
     assert {"Lance 1", "Patamar", "Lance 2"} == set(m.nomes)
 
 
+@pytest.mark.parametrize("dados", [dict(tipo="Em L", degraus_2=6), dict(tipo="Em U", degraus_2=6, patamar=1.2, vao_central=0.2),
+                                   dict(tipo="Helicoidal", raio=2.0)])
+def test_secao_em_equilibrio_com_as_cargas_acima(dados):
+    """No último lance: a seção equilibra a reação do topo e a carga acima. Componentes nas direções do próprio eixo, com
+    a tangente calculada aqui pela geometria (na helicoidal, a derivada da hélice no raio do eixo)."""
+    e = an.EscadaEspecial(largura=1.2, espessura=0.15, piso=0.28, espelho=0.17, degraus=8, **dados)
+    m, r = an.analisar(e)
+    trecho = "Lance" if e.tipo == "Helicoidal" else "Lance 2"
+    k = m.nomes.index(trecho)
+    n = len(m.faixas[k])
+    for i in (0, n // 2):
+        a = an.esforcos_na_secao(m, r["Q"], trecho, i)
+        if e.tipo == "Helicoidal":
+            fi = 8 * 0.28 / 2.0 * i / n
+            tg = np.array([math.cos(fi), math.sin(fi), 0.17 / 0.28])
+        else:
+            tg = np.array([0, 1, 0.17 / 0.28]) if e.tipo == "Em L" else np.array([-1, 0, 0.17 / 0.28])
+        tg = tg / np.linalg.norm(tg)
+        esq = np.array([-tg[1], tg[0], 0]) / math.hypot(tg[0], tg[1])
+        normal = np.cross(tg, esq)
+        ini = m.cascas[m.faixas[k][i][0]][0], m.cascas[m.faixas[k][i][-1]][3]
+        centro = (np.array(m.nos[ini[0]]) + np.array(m.nos[ini[1]])) / 2
+        f, mo = r["Q"].reacoes["topo"]
+        topo = np.mean([m.nos[no] for no in m.topo], axis=0)
+        F, M = f.copy(), mo + np.cross(topo - centro, f)
+        for el in (x for fila in m.faixas[k][i:] for x in fila):
+            q = np.array([m.nos[no] for no in m.cascas[el]])
+            for t in (q[[0, 1, 2]], q[[0, 2, 3]]):         # dois triângulos: o centro exato do trapézio em planta
+                peso = np.array([0, 0, -3 * 0.5 * abs(np.cross(t[1] - t[0], t[2] - t[0])[2])])
+                F += peso
+                M += np.cross(t.mean(axis=0) - centro, peso)
+        esperado = {"n": F @ tg, "v": F @ normal, "v_lat": F @ esq, "m": -(M @ esq), "m_lat": M @ normal, "t": M @ tg}
+        for g, v in esperado.items():
+            escala = np.linalg.norm(F if g in ("n", "v", "v_lat") else M)
+            assert a[g] == pytest.approx(v, abs=3e-3 * escala), (g, i)
+
+
+def test_patamar_sem_esforcos_de_secao():
+    e = an.EscadaEspecial("Em L", 1.2, 0.15, 0.28, 0.17, 8, 6)
+    m, r = an.analisar(e, tamanho=0.3)
+    with pytest.raises(an.ErroEscada, match="por metro"):
+        an.esforcos_na_secao(m, r["Q"], "Patamar", 0)
+
+
 def test_balanco_a_mao():
     e = an.EscadaEspecial("Balanço", 1.2, 0.12, 0.28, 0.175, 14, viga_b=0.2, viga_h=0.4, fck=30.0)
     m, r = an.analisar(e, tamanho=0.1)
@@ -197,7 +241,7 @@ def test_casca_empenada_move_se_sem_esforco():
 @pytest.mark.parametrize("dados, texto", [
     (dict(tipo="Helicoidal", raio=0.5), "raio"), (dict(tipo="Helicoidal", raio=2.0, apoio_pe="Apoiado"), "engastada"),
     (dict(tipo="Em L"), "segundo lance"), (dict(tipo="Em U", degraus_2=5), "patamar"), (dict(tipo="Balanço"), "viga"),
-    (dict(tipo="Caracol"), "desconhecido"), (dict(tipo="Em L", degraus_2=5, espessura=0.0), "espessura")])
+    (dict(tipo="Helicoidal", raio=math.nan), "raio"), (dict(tipo="Caracol"), "desconhecido"), (dict(tipo="Em L", degraus_2=5, espessura=0.0), "espessura")])
 def test_recusas(dados, texto):
     base = dict(largura=1.2, espessura=0.15, piso=0.28, espelho=0.17, degraus=8)
     with pytest.raises(an.ErroEscada, match=texto):

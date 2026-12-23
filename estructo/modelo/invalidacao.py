@@ -187,7 +187,7 @@ def _marcar_desatualizadas(edificio, dif, plantas, alteracoes) -> list[str]:
                    if entrada.tipo not in _DOCUMENTACAO and entrada.tipo not in _ANOTACOES}
         for f in edificio.folhas:
             if f.id not in armacao and _depende_das_plantas(f, plantas, mostradas):
-                for natureza, tipo, nome in _que_a_folha_mostra(f, alteracoes):
+                for natureza, tipo, nome in _que_a_folha_mostra(f, alteracoes, mostradas):
                     marcar(f, natureza, tipo, nome)
         if mudados and armacao:
             nomes = {i: next((str(o.nome) for o in _objetos(x) if getattr(o, "nome", "")), "")
@@ -225,11 +225,11 @@ _SEM_SOLIDO = ("CargaPontual", "CargaCobertura", "CargaReservatorio", "CargaEmpu
                "AlinhamentoAlvenaria")
 
 
-def _que_a_folha_mostra(folha, alteracoes) -> list:
+def _que_a_folha_mostra(folha, alteracoes, mostradas) -> list:
     """As alterações do modelador que mudam o desenho da folha (sem nenhuma conhecida, os dados do edifício)."""
     if not alteracoes:
         return [[em.DADOS, "", ""]]
-    if folha.conteudo not in _SO_COM_SOLIDOS:
+    if folha.conteudo not in _SO_COM_SOLIDOS or folha.id in mostradas:         # com uma planta posta nela, tudo
         return list(alteracoes)
     return [a for a in alteracoes if a[0] != em.ANOTACAO and a[1] not in _SEM_SOLIDO]
 
@@ -248,10 +248,11 @@ def _plantas_mostradas(edificio) -> dict[str, set[str]]:
     return saida
 
 
-def marcar_cortes(edificio, dono, antes, depois) -> list[str]:
+def marcar_cortes(edificio, dono, antes, depois, exceto=frozenset()) -> list[str]:
     """SF.3: as linhas de corte do `dono` (o edifício ou um pavimento) passaram de `antes` a `depois`: ficam para trás as
     plantas que as desenham (todas, no corte do edifício) e a folha com o desenho do corte do edifício mudado. O corte
-    apagado não marca a folha dele: não há de onde refazer o desenho. Devolve os ids das folhas marcadas."""
+    apagado não marca a folha dele: não há de onde refazer o desenho. `exceto`: ids de folhas
+    já desenhadas com as linhas novas. Devolve os ids das folhas marcadas."""
     from estructo.desenho.planta_folha import TIPO_CORTE_EDIFICIO
     from estructo.modelo.documentos_sob_demanda import campo_do_item, id_do_item, itens_crus
     velhos, novos = {c.id: c for c in antes}, {c.id: c for c in depois}
@@ -268,7 +269,7 @@ def marcar_cortes(edificio, dono, antes, depois) -> list[str]:
     folhas = {f.id: f for f in edificio.folhas}
     marcadas = []
     for f_id, item in itens:
-        if f_id in folhas:
+        if f_id in folhas and f_id not in exceto:
             em.marcar_desatualizada(folhas[f_id], *item)
             em.registrar_alteracao(folhas[f_id], *item)
             if f_id not in marcadas:
@@ -296,7 +297,7 @@ def _marcar_folhas(edificio, alteracoes=(), plantas=()) -> list[str]:
             continue
         if not _depende_das_plantas(folha, plantas, mostradas):
             continue
-        mudancas = _que_a_folha_mostra(folha, alteracoes)
+        mudancas = _que_a_folha_mostra(folha, alteracoes, mostradas)
         for natureza, tipo, nome in mudancas:
             em.registrar_alteracao(folha, natureza, tipo, nome)
         if mudancas and folha.status == ATUALIZAR:

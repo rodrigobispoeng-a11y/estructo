@@ -608,10 +608,15 @@ def documento(edificio, corte, escala: int | None = None, criterios=None):
 
 def refeito(edificio, doc, escala: int, criterios=None):
     """SF.3 (23/12/2026): o desenho do corte do documento `doc` refeito do modelo de agora, na escala da vista; None se
-    o corte não está mais no edifício (o desenho guardado fica)."""
+    o corte não está mais no edifício (o desenho guardado fica). ValueError se ele não pega mais nenhum elemento."""
     corte_id = (doc.aplicacao or {}).get("corte_id")
     corte = next((c for c in edificio.cortes if c.id == corte_id), None)
-    return None if corte is None else dxf_do_corte(edificio, corte, int(escala), criterios=criterios)
+    if corte is None:
+        return None
+    g = geometria(edificio, corte)
+    if not g.cortados and not g.vistos:
+        raise ValueError(f"o corte {corte.titulo} não pega nenhum elemento")
+    return dxf_do_corte(edificio, corte, int(escala), g, criterios)
 
 
 def e_corte_do_edificio(doc) -> bool:

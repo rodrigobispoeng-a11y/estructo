@@ -146,7 +146,10 @@ def refeito(projeto, edificio, folha, vista, doc, tabela=None, fonte=""):
     if doc.tipo == plf.TIPO_LOCACAO_GERAL:
         from estructo.desenho import gerar_folhas as gf
         pav = next((p for p in edificio.pavimentos if p.id == doc.pavimento_id), None)
-        return None if pav is None else gf.dxf_da_locacao_geral(edificio, pav)
+        dxf = None if pav is None else gf.dxf_da_locacao_geral(edificio, pav)
+        if dxf is None:
+            raise ValueError("sem eixos ou terreno para a locação geral")
+        return dxf
     if not (plf.e_planta(doc) or plf.e_corte(doc)) or not doc.pavimento_id:
         return None
     if plf.e_planta(doc):

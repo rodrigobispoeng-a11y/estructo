@@ -1426,7 +1426,7 @@ def _locacao_geral_na_folha(edificio, folha, pavimento, planta_doc, planta, c, p
         return
     n = fe.ESCALA_LOCACAO_GERAL
     doc = plf.documento(plf.TIPO_LOCACAO_GERAL, "Locação geral dos eixos", dxf, n, pavimento.id)
-    _marcar_da_estrutura(doc, planta, folha, n)          # SF.3
+    _marcar_entrada(doc, planta, folha, n)               # SF.3
     cx = dd.caixa(doc)
     w, h = (cx[2] - cx[0]) * 1000.0 / n, (cx[3] - cx[1]) * 1000.0 / n
     pos = _lugar_na_zona(edificio, folha, w, h, _zona_ao_lado(edificio, folha, planta_doc, c), c) or \

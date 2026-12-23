@@ -138,8 +138,8 @@ def test_cota_e_carga_nao_marcam_cortes_nem_perspectivas(ctx):
     c.h.executar(cmd.criar(c.e, el.DesenhoPlanta(tipo="Texto", pontos=[(1.0, 1.0)], texto="obs"), c.tipo.id))
     assert _marcadas(c.e) == ["Formas — Tipo"]
     itens = [[em.FORMA, "CargaPontual", "C1"], [em.ANOTACAO, "Eixo", ""], [em.FORMA, "Viga", "V1"]]
-    assert inv._que_a_folha_mostra(c.f.cortes, itens) == [[em.FORMA, "Viga", "V1"]]
-    assert inv._que_a_folha_mostra(c.f.tipo, itens) == itens
+    assert inv._que_a_folha_mostra(c.f.cortes, itens, {}) == [[em.FORMA, "Viga", "V1"]]
+    assert inv._que_a_folha_mostra(c.f.tipo, itens, {}) == itens
     c.h.executar(cmd.alterar(c.e, c.tipo.vigas[0].id, h=0.60))
     assert _marcadas(c.e) == ["Cortes", "Perspectivas", "Formas — Tipo"]
 
@@ -197,3 +197,67 @@ def test_tela_editar_o_corte_marca_as_folhas_e_desfazer_tambem(qtbot, ctx):
     j.pilha_desfazer.undo()
     assert c.e.cortes[0].a == (-1.0, 2.0)
     assert _marcadas(c.e) == ["Cortes", "Formas — Tipo", "Formas — Térreo"]
+
+
+def test_terreno_mudado_refaz_a_locacao_geral_e_nao_o_corte(ctx):
+    """O terreno é um desenho do pavimento (referência externa): a marca da locação geral muda com ele; a do corte do
+    edifício, que só lê a estrutura, não."""
+    c = ctx
+    geral = NS(tipo=plf.TIPO_LOCACAO_GERAL, pavimento_id=c.terreo.id, aplicacao={})
+    vista = NS(escala=200)
+
+    def chaves():
+        entrada = plf.entrada_do_modelo(c.projeto, c.e)
+        return (plf.chave_de_entrada(entrada, geral, vista, c.f.terreo),
+                plf.chave_de_entrada(entrada, c.doc, vista, c.f.cortes))
+    antes = chaves()
+    c.terreo.desenhos.append(el.DesenhoPlanta(tipo="Texto", pontos=[(1.0, 1.0)], texto="terreno"))
+    depois = chaves()
+    assert antes[0] != depois[0] and antes[1] == depois[1]
+
+
+def test_corte_que_nao_pega_nada_nao_derruba_e_a_folha_segue_desatualizada(qtbot, ctx):
+    from estructo.desenho import emitir as emt
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.principal import desenhos_da_folha as ddf
+    c = ctx
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.definir_projeto(c.projeto)
+    assert j._editar_corte(c.corte.id, (100.0, 100.0), (110.0, 100.0), 2.0)
+    guardado = c.doc.aplicacao["dxf"]
+    assert j.atualizar_folhas(c.e, [c.f.cortes.id]) == []
+    assert c.f.cortes.desatualizada and c.doc.aplicacao["dxf"] == guardado
+    assert "não pega nenhum elemento" in j.statusBar().currentMessage()
+    emt._DESENHO_DO_PROCESSO = ddf.refeito                # o caminho do processo da emissão
+    try:
+        assert emt._refazer_aqui(c.projeto, c.e, c.f.cortes, [c.doc.id]) == []
+    finally:
+        emt._DESENHO_DO_PROCESSO = None
+
+
+def test_cortes_automaticos_marcam_as_plantas_que_ja_existiam(qtbot, monkeypatch, ctx):
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.janelas.gerar_detalhamento import JanelaGerarDetalhamento
+    c = ctx
+    c.e.cortes = []
+    c.e.folhas.remove(c.f.cortes)
+    c.e.vistas_folha.pop(0)
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.definir_projeto(c.projeto)
+
+    def escolher(self):
+        self.marcar({"cortes"})
+        self.atualizar_desatualizadas.setChecked(False)
+        return 1
+    monkeypatch.setattr(JanelaGerarDetalhamento, "exec", escolher)
+    assert j.gerar_detalhamento() is not None
+    assert len(c.e.cortes) == 4 and sorted(_marcadas(c.e)) == ["Formas — Tipo", "Formas — Térreo"]
+
+
+def test_planta_posta_na_folha_de_cortes_e_marcada_pela_cota(ctx):
+    c = ctx
+    c.e.vistas_folha[1].folha_id = c.f.cortes.id
+    c.h.executar(cmd.criar(c.e, el.DesenhoPlanta(tipo="Texto", pontos=[(1.0, 1.0)], texto="obs"), c.tipo.id))
+    assert "Cortes" in _marcadas(c.e)

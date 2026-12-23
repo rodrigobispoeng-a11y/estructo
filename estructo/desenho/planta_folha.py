@@ -565,7 +565,8 @@ def chave_de_entrada(entrada: str | None, doc, vista, folha) -> str | None:
     import hashlib
     if doc.tipo == TIPO_PLANTA and doc.pavimento_id:                    # EM.21: a planta pela marca do pavimento
         entrada = (getattr(entrada, "por_pavimento", None) or {}).get(doc.pavimento_id, entrada)
-    elif doc.tipo in (TIPO_CORTE, TIPO_NOTAS, *TIPOS_DO_EDIFICIO):              # EM.25: não leem os desenhos de nenhum pavimento
+    elif doc.tipo in (TIPO_CORTE, TIPO_NOTAS, TIPO_CORTE_EDIFICIO):              # EM.25: não leem os desenhos de nenhum pavimento
+        # (a locação geral lê o terreno, uma referência externa do pavimento: vai com a marca inteira)
         entrada = getattr(entrada, "estrutura", None) or entrada
     partes = (str(entrada), doc.tipo, doc.pavimento_id or "", int(vista.escala or 0), getattr(folha, "locacao", "") or "",
               round(fator_largura(doc), 9) if e_corte(doc) else 1.0)

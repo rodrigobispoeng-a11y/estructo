@@ -234,7 +234,7 @@ def test_controles_de_exibicao(qtbot):
     em = 255.0 if cores.GetDataTypeAsString() == "unsigned char" else 1.0    # VE.21: cores em bytes (0–255)
     assert all(max(cores.GetTuple3(i)) / em == pytest.approx(240 / 255, abs=0.06)
                for i in range(cores.GetNumberOfTuples()))
-    assert j._atores["valores"][0].GetMapper().GetInputConnection(0, 0) is not None
+    assert j._atores["valores"][0].n_rotulos > 0
     assert j.vista.renderer.ren.GetBackground() == pytest.approx(jve.COR_FUNDO_TQS)
     assert j.vista.cores_nomes["pilar"] == jve.CORES_TITULOS["pilar"]
     # texto: nenhum valor / todos

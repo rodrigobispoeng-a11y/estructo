@@ -8,6 +8,7 @@
   segue em malha fechada, que já é exata por ter só faces planas. Classe do painel, cor e transparência, material
   «<aparência> (volumetria)», Pset `Estructo` e, quando houver atributos, Pset `Estructo_Atributos`. Sem fck e sem Qto.
 - Perfil registrado no ADR-0019. O arquivo passou a cumprir a regra `CorrectChangeAction` do IFC4 (NOCHANGE).
-- Testes: `tests/test_volumetria_ifc.py` (volumes e caixas à mão nos sete casos, sete classes, esquema IFC4 com regras
+- Testes: `tests/test_volumetria_ifc.py` (volumes e caixas à mão nos nove casos, sete classes, esquema IFC4 com regras
   EXPRESS, pavimento-tipo). As curvas são conferidas pela malha do leitor com folga de 2 %; o arquivo é exato.
+- GlobalId das barras de armadura estável: usava a contagem de peças do arquivo e mudava quando o modelo crescia.
 - Pendência: abrir num visualizador externo (Trimble Connect) na conferência final.

@@ -9,6 +9,7 @@ Planta na cota 3,0 m; todo sólido com a base 0,5 m acima do piso (z de 3,5 em d
 """
 from __future__ import annotations
 
+import itertools
 import math
 
 import numpy as np
@@ -35,10 +36,18 @@ CASOS = {
                7 * math.pi, (-2, -2, 3.5), (2, 2, 6.5), "IfcRevolvedAreaSolid"),
     "cone": (dict(tipo="Cone", raio=1.0, altura=3.0),
              math.pi, (-1, -1, 3.5), (1, 1, 6.5), "IfcRevolvedAreaSolid"),
+    # perfil a partir de z = −0,2 (o fundo desce para 3,3), girada 90° em (5, 5): 2º quadrante da origem dela
+    "revolucao_girada": (dict(tipo="Revolução", origem=(5.0, 5.0), angulo=math.pi / 2, angulo_revolucao=math.pi / 2,
+                              perfil=[(1.0, -0.2), (2.0, -0.2), (2.0, 0.8), (1.0, 0.8)]),
+                         0.75 * math.pi, (3, 5, 3.3), (5, 7, 4.3), "IfcRevolvedAreaSolid"),
+    # seção de v = 0,3 a 0,5: o fundo sobe para 3,8
+    "varredura_alta": (dict(tipo="Varredura", caminho=[(0.0, 0.0), (4.0, 0.0)],
+                            secao=[(-0.1, 0.3), (0.1, 0.3), (0.1, 0.5), (-0.1, 0.5)]),
+                       0.16, (0, -0.1, 3.8), (4, 0.1, 4.0), "IfcTriangulatedFaceSet"),
     "revolucao": (dict(tipo="Revolução", perfil=[(1.0, 0.0), (2.0, 0.0), (2.0, 1.0), (1.0, 1.0)],
                        angulo_revolucao=math.pi / 2), 0.75 * math.pi, (0, 0, 3.5), (2, 2, 4.5), "IfcRevolvedAreaSolid"),
 }
-EXATOS = ("caixa", "extrusao", "varredura")        # faces planas: a malha lida é exata
+EXATOS = ("caixa", "extrusao", "varredura", "varredura_alta")        # faces planas: a malha lida é exata
 
 
 def _exportar(tmp_path, *objetos):
@@ -93,7 +102,7 @@ def test_classe_andar_atributos_e_aparencia(tmp_path, classe):
 def test_arquivo_valido_no_esquema_ifc4(tmp_path):
     import ifcopenshell.validate
     objetos = [ObjetoVolumetria(nome=n, cota_base=0.5, classe_ifc=k, atributos={"a": "b"}, **c[0])
-               for (n, c), k in zip(CASOS.items(), CLASSES_IFC_VOLUMETRIA)]
+               for (n, c), k in zip(CASOS.items(), itertools.cycle(CLASSES_IFC_VOLUMETRIA))]
     _c, f = _exportar(tmp_path, *objetos)
     registro = ifcopenshell.validate.json_logger()
     ifcopenshell.validate.validate(f, registro, express_rules=True)

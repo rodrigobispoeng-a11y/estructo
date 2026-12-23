@@ -337,6 +337,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             estilos_bitola[k] = f.createIfcSurfaceStyle(f"Aço ø{k:g}", "BOTH", [f.createIfcSurfaceStyleShading(
                 f.createIfcColourRgb(None, float(r), float(g), float(bl)), 0.0)])
         return estilos_bitola[k]
+    repetidas: dict[str, int] = {}                # barras de mesma chave no elemento: o GlobalId leva a ordem entre elas
     por_elemento: dict[str, list] = {}
     for el in elementos:
         por_elemento.setdefault(el.Tag, []).append(el)
@@ -384,7 +385,9 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             corpo, "Body", "MappedRepresentation", [f.createIfcMappedItem(mapa, operador)])])
         lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, lugar0)
         nome_host = nomes.get(b.elemento_id) or b.elemento_id
-        barra = f.createIfcReinforcingBar(guid(f"barra:{b.elemento_id}:{b.chave or b.posicao}:{len(elementos)}"),
+        semente = f"barra:{b.elemento_id}:{b.pavimento_id}:{b.chave or b.posicao}"
+        repetidas[semente] = repetidas.get(semente, 0) + 1
+        barra = f.createIfcReinforcingBar(guid(f"{semente}:{repetidas[semente]}"),
                                           dono, f"{nome_host} {b.posicao} ø{b.bitola:g}", "Armadura", None, lp,
                                           forma, b.elemento_id, None, b.bitola / 1000.0, math.pi * raio ** 2,
                                           comprimento(pts), "MAIN", "TEXTURED")

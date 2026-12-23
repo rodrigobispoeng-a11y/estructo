@@ -7,7 +7,7 @@ A exportação IFC nasceu em 28/11/2026 (`bim/exportar_ifc.py`) sem o ADR previs
 volumetria (N.6) e os cabos das vigas (W.8b) esperavam por ele. Este registro fixa o perfil já em uso e o completa.
 
 ## Alternativas consideradas
-1. **IFC4 (Reference View com sólidos varridos), IfcOpenShell**: é o que Revit, Navisworks, Solibri e Trimble Connect
+1. **IFC4 com sólidos varridos e malhas fechadas, pelo IfcOpenShell**: é o que Revit, Navisworks, Solibri e Trimble Connect
    leem; já está no projeto (LGPL-3.0 por import dinâmico, ADR-0014).
 2. IFC2x3: mais antigo, sem `IfcTriangulatedFaceSet` e com armadura mais pobre.
 3. IFC4x3: voltado a infraestrutura, com suporte ainda desigual nos programas dos parceiros.
@@ -15,7 +15,8 @@ volumetria (N.6) e os cabos das vigas (W.8b) esperavam por ele. Este registro fi
 ## Escolha proposta
 Alternativa 1, com estas regras:
 - **Unidades e lugar:** m, rad; um `IfcBuildingStorey` por pavimento; origem compartilhada em `IfcMapConversion`.
-- **Identidade:** GlobalId estável pela identidade do elemento e pela ocorrência.
+- **Identidade:** GlobalId estável pela identidade do elemento (na barra, a posição e a ordem dela) e pela
+  ocorrência; acrescentar outras peças ao modelo não o muda.
 - **Estrutura:** classe por tipo (`CLASSES`), sólido extrudado ou malha fechada, material por classe de concreto.
 - **Armadura e cabos:** `IfcReinforcingBar`, `IfcTendon` e `IfcTendonAnchor`, com sólido varrido por disco.
 - **Volumetria:** classe não estrutural escolhida por objeto (padrão `IfcBuildingElementProxy`; lista em

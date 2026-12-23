@@ -5871,16 +5871,57 @@ def guardar_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int, nivel:
         guardados[("resolvido", id(snap), caso, ())] = (snap, r)
 
 
+def _da_grelha(chave) -> bool:
+    """Chave do contexto de uma grelha carregada, resolvida ou do que sai dela (`esquecer_grelhas`)."""
+    return type(chave) is tuple and bool(chave) and chave[0] in ("grelha", "resolvido", "resolvido_calculo",
+                                                                 "sem_avisos", "transferencia")
+
+
 def esquecer_grelhas() -> None:
     """PG.55 (13/12/2026): tira do contexto as grelhas carregadas e os casos resolvidos (o pórtico das mesas e o hash
     ficam). O processo do pórtico chama depois da transferência: as grelhas da OBRA-7 ocupavam ~2 GB até o fim do
     pórtico (enrijecido e VTN), sem uso. Quem precisar de uma de novo a refaz (mesmo resultado)."""
     guardados = getattr(_MESAS, "guardados", None)
     if guardados:
-        for chave in [k for k in guardados if type(k) is tuple and k and k[0] in ("grelha", "resolvido",
-                                                                                   "resolvido_calculo", "sem_avisos",
-                                                                                   "transferencia")]:
+        for chave in [k for k in guardados if _da_grelha(k)]:
             del guardados[chave]
+
+
+def grelhas_no_arquivo(edificio, caminho: str) -> bool:
+    """PG.57 (23/12/2026): passa do contexto para `caminho` o que `esquecer_grelhas` esquece; `grelhas_do_arquivo` traz
+    de volta. Entre as duas voltas do pórtico (D-2335) as grelhas esperavam na memória as fatorações dele (OBRA-7:
+    1,2 GB + 0,7 GB do hiperestático). Falso, sem mexer no contexto: nada a guardar, ou não se grava (disco cheio, um
+    item que não se empacota)."""
+    import pickle
+    guardados = getattr(_MESAS, "guardados", None) or {}
+    itens = [(k, v[1:] if k[0] == "grelha" else v) for k, v in guardados.items() if _da_grelha(k)]
+    if not itens or any(k[0] == "grelha" and guardados[k][0] is not edificio for k, _v in itens):
+        return False
+    try:
+        with open(caminho, "wb") as f:
+            pickle.dump(itens, f, pickle.HIGHEST_PROTOCOL)
+    except Exception:                        # noqa: BLE001 (sem o arquivo, ficam na memória, como antes)
+        return False
+    del itens
+    esquecer_grelhas()
+    return True
+
+
+def grelhas_do_arquivo(edificio, caminho: str) -> None:
+    """PG.57: devolve ao contexto o que `grelhas_no_arquivo` gravou. As chaves pela identidade do snapshot mudam para a
+    do relido; as outras (conteúdo, edifício) são as mesmas."""
+    import pickle
+    guardados = getattr(_MESAS, "guardados", None)
+    if guardados is None:
+        return
+    with open(caminho, "rb") as f:
+        itens = pickle.load(f)
+    for k, v in itens:
+        if k[0] == "grelha":
+            v = (edificio, *v)
+        elif k[0] in ("resolvido", "sem_avisos"):
+            k = (k[0], id(v[0]), *k[2:])
+        guardados.setdefault(k, v)
 
 
 def herdar_resolvidos(de, para) -> None:

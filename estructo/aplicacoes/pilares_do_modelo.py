@@ -585,8 +585,51 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
     # a 1ª volta sem o VTN (só a normal do enrijecido interessa a ela)
     # RR.27 (16/12/2026): a 2ª volta parte do pórtico carregado e com o hiperestático da 1ª (`carregado`): o mesmo
     carregado = {} if duas_voltas else None
+    if duas_voltas and soltar_grelhas:
+        # PG.57 (23/12/2026): as grelhas esperam a 2ª volta num arquivo, fora da memória enquanto a 1ª se resolve
+        with _GrelhasFora(edificio) as fora:
+            return _nas_duas_voltas(projeto, edificio, quem, extras, soltar_grelhas, antes_das_grelhas, carregado, fora)
+    return _nas_duas_voltas(projeto, edificio, quem, extras, soltar_grelhas, antes_das_grelhas, carregado)
+
+
+class _GrelhasFora:
+    """PG.57: `guardar` leva as grelhas do contexto a um arquivo temporário e `voltar` as traz (nada, sem arquivo)."""
+
+    def __init__(self, edificio):
+        self.edificio, self.caminho, self.fora = edificio, None, False
+
+    def guardar(self, snap) -> None:
+        from estructo.analitico import grelha
+        from estructo.analitico.solver import nucleo
+        if 6 * len(snap.nos) < nucleo.FATOR_GRANDE:       # pórtico pequeno: a folga não paga o arquivo
+            return
+        import os
+        import tempfile
+        descritor, self.caminho = tempfile.mkstemp(prefix="estructo-grelhas-espera-", suffix=".pk")
+        os.close(descritor)
+        self.fora = grelha.grelhas_no_arquivo(self.edificio, self.caminho)
+
+    def voltar(self) -> None:
+        if self.fora:
+            from estructo.analitico import grelha
+            self.fora = False
+            grelha.grelhas_do_arquivo(self.edificio, self.caminho)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_erro):
+        import os
+        if self.caminho and os.path.exists(self.caminho):
+            os.remove(self.caminho)
+
+
+def _nas_duas_voltas(projeto, edificio, quem, extras, soltar_grelhas, antes_das_grelhas, carregado, fora=None):
+    """O corpo de `portico_resolvido`; `carregado` None: uma volta só."""
+    duas_voltas = carregado is not None
     saida = _portico_resolvido(projeto, edificio, quem, extras and not duas_voltas,
-                               soltar_grelhas and not duas_voltas, None, antes_das_grelhas, carregado)
+                               soltar_grelhas and not duas_voltas, None, antes_das_grelhas, carregado,
+                               fora.guardar if fora is not None else None)
     if duas_voltas and saida.transferido[1] is None:
         # VI.11z11 (D-2335): a grelha que vai ao pórtico leva o pilar que nasce em viga pela normal do pórtico
         # enrijecido, como o FOR*M.GRE do TQS (a «carga estimada nas vigas de transição», obra-padrão: P16 na V5 da
@@ -597,6 +640,11 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
         em_viga = {p.id for p in edificio.pilares if getattr(p, "nasce_em", "") == "Viga"}
         normais = {p: n for p, n in pn.normais_do_portico(edificio, primeiro).items() if p in em_viga}
         if normais:
+            del saida, primeiro            # PG.57: os resultados da 1ª volta não ficam vivos durante a 2ª
+            if fora is not None:
+                from estructo.analitico.solver import nucleo
+                nucleo.esquecer_fatores()  # nem a fatoração do enrijecido
+                fora.voltar()
             return _portico_resolvido(projeto, edificio, quem, extras, soltar_grelhas, normais,
                                       carregado=carregado)
         if extras:
@@ -625,10 +673,11 @@ def _normal_na_transferencia(projeto, edificio) -> bool:
 
 
 def _portico_resolvido(projeto, edificio, quem, extras, soltar_grelhas, normais, antes_das_grelhas=None,
-                       carregado: dict | None = None):
+                       carregado: dict | None = None, antes_de_resolver=None):
     """`portico_resolvido` numa volta; `normais` (D-2335) vai à transferência (`transferencia.transferir_edificio`).
     `carregado` (RR.27): vazio, recebe o pórtico carregado e com o hiperestático (e os avisos até ali); cheio, a volta
-    parte dele em vez de gerar, carregar e calcular o hiperestático de novo (dão o mesmo pórtico)."""
+    parte dele em vez de gerar, carregar e calcular o hiperestático de novo (dão o mesmo pórtico).
+    `antes_de_resolver` (PG.57): chamada com o pórtico completo, antes dos casos."""
     from estructo.analitico import cargas, portico, transferencia
     from estructo.analitico import combinacoes as cm
     from estructo.lajes import hiperestatico as hp
@@ -663,6 +712,8 @@ def _portico_resolvido(projeto, edificio, quem, extras, soltar_grelhas, normais,
     avisos += av_h
     from estructo.analitico import sobrecarga_reduzida as sr
     snap = sr.com_variavel_reduzida(projeto, edificio, snap)      # D-2079: ACID_R do TQS (pilares e fundações)
+    if antes_de_resolver is not None:
+        antes_de_resolver(snap)
     resultados = cm.resolver_casos(snap)
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
     combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio),
@@ -711,6 +762,8 @@ def _vtn(snap, resultados):
     s2 = vt.portico_vtn(snap)
     if s2 is None:
         return None
+    from estructo.analitico.solver import nucleo
+    nucleo.esquecer_fatores()              # PG.57: o VTN tem outra rigidez; as fatorações do pórtico já serviram
     return s2, vt.resolver_vtn(snap, resultados, s2, ss.resolver_snapshot)
 
 
@@ -725,6 +778,8 @@ def _enrijecido(projeto, edificio, snap, resultados):
     enr = pn.portico_enrijecido(snap, pn.vigas_de_transicao(edificio), fator)
     if enr is None:
         return None
+    from estructo.analitico.solver import nucleo
+    nucleo.esquecer_fatores()              # PG.57: o enrijecido tem outra rigidez
     return enr, pn.resolver_enrijecido(snap, resultados, enr, ss.resolver_snapshot)
 
 

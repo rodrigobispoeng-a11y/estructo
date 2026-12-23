@@ -88,3 +88,5 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `bitola_apoio_reldtfng.py`: bitola do negativo de cada apoio do RELDTFNG.LST × a regra do código (escolha direta, a maior dos dois lados; D-2494).
 - `cg_minimo_reldtfps.py`: d′ que o TQS usa no positivo, tirado de M, As e x do RELDTFPS.LST (D-2495).
 - `cortante_reldtvet.py`: leituras do cortante do RELDTVeT.LST refeitas da VGESFS e Vsd do RELGER (D-2496).
+- `memoria_processos.py`: memória (PSS) do programa e de todos os processos filhos ao longo do tempo, por processo, com o pico; `--teto MB` encerra antes de a máquina ficar sem memória (`memoria_processos.py <saida.csv> [--teto MB] -- <comando>`; PG.57).
+- `portico_memoria.py`: memória do pórtico do global passo a passo, pico, tamanho empacotado e vivo, e o hash de todos os números dele, para comparar dois ramos (só Linux; `PYTHONHASHSEED=0 LER=<grelhas.pk> portico_memoria.py <raiz> <obra.estr> [saida.json]`; PG.57).

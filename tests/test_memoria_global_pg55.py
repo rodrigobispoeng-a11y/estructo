@@ -12,10 +12,12 @@ da nuvem). Nada muda nos números; oráculo de cada parte: o caminho de antes, n
 import math
 import pickle
 import struct
+from collections.abc import Mapping
 
 import numpy as np
 
 from estructo.analitico.solver import snapshot as ss
+from estructo.analitico.solver import tabela
 
 
 def _resultado(tipo, n_barras=200, misturado=False):
@@ -44,7 +46,7 @@ def _bits(v):
 def _iguais(a, b):
     for campo in ss._CAMPOS_RESULTADO:
         x, y = getattr(a, campo), getattr(b, campo)
-        if isinstance(x, dict):
+        if isinstance(x, Mapping):
             assert list(x) == list(y), campo
             for k in x:
                 if type(x[k]) is tuple and x[k] and isinstance(x[k][0], float):
@@ -61,21 +63,22 @@ def test_resultado_empacotado_volta_igual_bit_a_bit():
         dados = pickle.dumps(r, pickle.HIGHEST_PROTOCOL)
         _iguais(r, pickle.loads(dados))
         assert repr(pickle.loads(dados)) == repr(r)
-        assert type(ss._empacotar(r.esforcos)) is ss._Pacote          # foi mesmo pelo caminho compacto
+        assert type(r.esforcos) is tabela.Tabela                      # foi mesmo pelo caminho compacto (PG.57)
 
 
 def test_nan_e_tipos_misturados():
     r = _resultado(np.float64, misturado=True)
-    assert type(ss._empacotar(r.esforcos)) is dict                    # tipos misturados: o pickle de antes
+    assert type(r.esforcos) is dict                               # tipos misturados: como antes
     _iguais(r, pickle.loads(pickle.dumps(r)))
     nan = {f"B{k}": (float("nan"), -0.0) for k in range(100)}
-    volta = ss._desempacotar(ss._empacotar(nan))
+    volta = pickle.loads(pickle.dumps(tabela.compactar(nan)))
+    assert type(volta) is tabela.Tabela
     assert all(math.isnan(v[0]) and math.copysign(1.0, v[1]) == -1.0 for v in volta.values())
 
 
 def test_empacotado_menor_que_o_de_antes():
     r = _resultado(np.float64, n_barras=2000)
-    antes = pickle.dumps({c: getattr(r, c) for c in ss._CAMPOS_RESULTADO}, pickle.HIGHEST_PROTOCOL)
+    antes = pickle.dumps({c: dict(v) if isinstance(v := getattr(r, c), Mapping) else v for c in ss._CAMPOS_RESULTADO}, pickle.HIGHEST_PROTOCOL)
     assert len(pickle.dumps(r, pickle.HIGHEST_PROTOCOL)) < len(antes) / 2
 
 
@@ -138,8 +141,8 @@ def test_conta_da_memoria_para_as_copias(monkeypatch):
     from estructo import execucao_global as eg
     from estructo import processos_trabalho as pt
     monkeypatch.setattr(pt, "memoria_livre_mb", lambda: 10000.0)        # 6 GB usáveis
-    assert eg._portico_cabe_nos_processos(100 * 2**20, 3)                # 3 × 1,5 GB
-    assert not eg._portico_cabe_nos_processos(1400 * 2**20, 3)           # OBRA-7: 3 × 21 GB
+    assert eg._portico_cabe_nos_processos(100 * 2**20, 3)                # 3 × 200 MB
+    assert not eg._portico_cabe_nos_processos(1400 * 2**20, 3)           # 3 × 2,8 GB
     monkeypatch.setattr(pt, "memoria_livre_mb", lambda: None)
     assert eg._portico_cabe_nos_processos(1400 * 2**20, 3)               # sem saber a memória: como antes
 

@@ -18,6 +18,3 @@
   folha de locação 1,1 s. Laje do Reservatório 10 cm mais grossa: Fz máx. da S3 de 184,13 para 187,29 tf.
 - Testes: `tests/test_folhas_tabela_cargas_sf5.py` (reações escritas à mão).
 - Aprovado pelo Eng. Rodrigo em 23/12/2026. Pendências: SF.7 (registrar o global no edifício).
-- Na mescla com a main (23/12): um processo pronto da emissão (EM.26) que caísse logo antes do envio das folhas parava a
-  emissão, porque o executor demora a se dar por quebrado; agora confere se os processos estão vivos (teste sob carga: 6
-  falhas em 36 antes, 0 em 72 depois).

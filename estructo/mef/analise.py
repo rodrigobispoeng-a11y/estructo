@@ -447,6 +447,26 @@ def _forcas_trechos(barras, pontas, q_local, dq_local, u) -> np.ndarray:
                          dq_local)
 
 
+def cargas_nodais(m: Modelo, g: mm.MalhaGerada, nome: str) -> np.ndarray:
+    """Forças nodais (nós, 6) do caso ou combinação, sem a carga distribuída nas barras."""
+    casos = [c.nome for c in m.casos]
+    F = np.zeros((6 * len(g.nos), len(casos)))
+    lote, _eixos, gama, _grupo = _lote(m, g)
+    pontas = np.array([(t.i, t.j) for t in g.trechos], int).reshape(-1, 2)
+    _cargas(m, g, {c: k for k, c in enumerate(casos)}, F, lote, gama, None, pontas)
+    fat = {nome: 1.0} if nome in casos else next((c.fatores for c in m.combinacoes if c.nome == nome), None)
+    if fat is None:
+        raise ModeloInvalido(f"não há a combinação «{nome}»")
+    return (F @ [fat.get(c, 0.0) for c in casos]).reshape(-1, 6) * np.array(ATIVOS[m.tipo])
+
+
+def cargas_e_apoios(m: Modelo, g: mm.MalhaGerada, nome: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(forças nodais do caso ou combinação, GL presos, molas), cada um (nós, 6), do modelo só de áreas."""
+    preso, mola = _apoios(m, g, len(g.nos))
+    ativo = np.array(ATIVOS[m.tipo])
+    return cargas_nodais(m, g, nome), preso.reshape(-1, 6) & ativo, mola.reshape(-1, 6) * ativo
+
+
 def _apoios(m: Modelo, g: mm.MalhaGerada, n: int) -> tuple[np.ndarray, np.ndarray]:
     preso, mola = np.zeros((n, 6), bool), np.zeros((n, 6))
     for p in m.pontos:

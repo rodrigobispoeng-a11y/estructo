@@ -172,6 +172,32 @@ class CargaLinha:
 
 
 @dataclass
+class Armadura:
+    """Barras de aço embutidas no concreto, retas de `p` a `q` (m): `n` barras de bitola `phi` na espessura da peça. Com
+    `vezes` > 0, a linha repete-se a cada `passo` (estribos e armadura de pele). As pontas são coordenadas, não pontos do
+    modelo, para a malha do concreto não depender do cobrimento."""
+    id: int
+    p: tuple[float, float, float]
+    q: tuple[float, float, float]
+    phi: float                                 # mm
+    n: int = 2
+    vezes: int = 0
+    passo: tuple[float, float, float] = (0.0, 0.0, 0.0)
+
+
+@dataclass
+class ConcretoArmado:
+    """Dados da análise pelos campos de tensão compatíveis (`csfm`): padrões da NBR 6118:2023, 12.4.1, 17.2.2 e 8.3."""
+    gama_c: float = 1.4
+    gama_s: float = 1.15
+    alfa_c: float = 0.85
+    fyk: float = 500.0                         # MPa
+    ftk: float = 540.0
+    eps_uk: float = 0.05
+    enrijecimento: bool = True                 # enrijecimento à tração entre fissuras (TCM)
+
+
+@dataclass
 class Combinacao:
     nome: str
     tipo: str                                  # ELU ou ELS
@@ -204,6 +230,8 @@ class Modelo:
     cargas_area: list[CargaArea] = field(default_factory=list)
     cargas_linha: list[CargaLinha] = field(default_factory=list)
     combinacoes: list[Combinacao] = field(default_factory=list)
+    armaduras: list[Armadura] = field(default_factory=list)
+    armado: ConcretoArmado = field(default_factory=ConcretoArmado)
     malha: Malha = field(default_factory=Malha)
 
     # ------------------------------------------------------------------ consultas
@@ -302,6 +330,13 @@ class Modelo:
                     self.ponto(q).vinculo, self.ponto(q).molas = self.ponto(p).vinculo, self.ponto(p).molas
                 self.vinculos_linha += [VinculoLinha(novo[v.a], novo[v.b], v.gl) for v in vl]
 
+    def nova_armadura(self, p, q, phi: float, n: int = 2, vezes: int = 0, passo=(0.0, 0.0, 0.0)) -> Armadura | None:
+        p, q = (tuple(float(v) for v in x) for x in (p, q))
+        if max(abs(a - b) for a, b in zip(p, q)) < 1e-4:
+            return None
+        self.armaduras.append(Armadura(_proximo(self.armaduras), p, q, float(phi), int(n), int(vezes), tuple(passo)))
+        return self.armaduras[-1]
+
     def apagar_caso(self, nome: str) -> None:
         self.casos = [c for c in self.casos if c.nome != nome]
         for lista in ("cargas_ponto", "cargas_barra", "cargas_area", "cargas_linha"):
@@ -338,6 +373,7 @@ class Modelo:
             for nome, tipo in _LISTAS.items():
                 d[nome] = [_objeto(tipo, item) for item in d.get(nome, [])]
             d["malha"] = _objeto(Malha, d.get("malha", {}))
+            d["armado"] = _objeto(ConcretoArmado, d.get("armado", {}))
             return _objeto(cls, d)
         except (KeyError, TypeError, AttributeError, json.JSONDecodeError) as erro:
             raise ModeloInvalido("o arquivo não é um modelo de elementos finitos do Estructo") from erro
@@ -345,8 +381,9 @@ class Modelo:
 
 _LISTAS = {"materiais": Material, "secoes": SecaoBarra, "espessuras": Espessura, "pontos": Ponto, "barras": Barra,
            "areas": Area, "vinculos_linha": VinculoLinha, "casos": Caso, "cargas_ponto": CargaPonto,
-           "cargas_barra": CargaBarra, "cargas_area": CargaArea, "cargas_linha": CargaLinha, "combinacoes": Combinacao}
-_TUPLAS = ("vinculo", "molas", "gl", "psi", "f", "q", "qa", "qb")
+           "cargas_barra": CargaBarra, "cargas_area": CargaArea, "cargas_linha": CargaLinha, "combinacoes": Combinacao,
+           "armaduras": Armadura}
+_TUPLAS = ("vinculo", "molas", "gl", "psi", "f", "p", "q", "qa", "qb", "passo")
 
 
 def _objeto(tipo, d: dict):

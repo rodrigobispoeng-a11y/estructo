@@ -29,6 +29,8 @@ from test_estabilidade_alfa import FX as WK_X
 from test_estabilidade_alfa import FY as WK_Y
 from test_estabilidade_alfa import _balanco
 
+pytestmark = pytest.mark.usefixtures("segunda_ordem_modulo_norma_antes_d2600")          # D-2600
+
 COTAS = (2.8, 5.6, 8.4, 11.2)
 PK = (934.66, 934.66, 934.66, 463.43)                  # kN, carga do pavimento (o 4º é a cobertura)
 # WK_X, WK_Y (kN): as forças do 12.7.3; a tabela do 12.7.6 as imprime arredondadas a 0,01, mas calcula com elas

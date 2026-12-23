@@ -135,6 +135,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Estabilidade: γf3 que divide a força normal na rigidez geométrica do P-Δ (1,1 como a 15.3.1 e o TQS; 1,0 N cheio)",
                       "Análise global", 1.1, 1.0, 1.2, "adimensional", "15.3.1 (D-1961)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",)),
+    # D-2600 (EST-OP-CARGAS-16B, FOR0001.POR/.RSX e PORALF do TQS): o TQS guarda E em tf/m² com 1 tf = 10 kN (C30 com
+    # Secante+10%: 29 522 MPa → 2,952E6) e as cargas em tf de 9,80665 kN; os deslocamentos dele são 1,0197 × os do E da 8.2.8
+    DefinicaoCriterio("segunda_ordem_modulo_tf_tqs",
+                      "Estabilidade: γz, FAVt e P-Δ com o módulo do concreto em tf/m² a 10 kN por tf, 1,9 % menor (1 sim, como o TQS; 0 o módulo da 8.2.8)",
+                      "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-2600; 8.2.8)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # S.11d: deslocamentos horizontais de serviço pelo vento (13.3): E = fator·Ecs no pórtico de inércia bruta;
     # padrão 1 (Ecs, IBRACON 12.7.7), hipótese conservadora da D-371 diante do 1,1·Ecs do pórtico de ELU (D-261)
     DefinicaoCriterio("els_fator_modulo",
@@ -1622,6 +1628,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "p_delta_aplicar": ("Análise",),
     "p_delta_matriz_consistente": ("Análise",),
     "p_delta_gama_f3": ("Análise",),
+    "segunda_ordem_modulo_tf_tqs": ("Análise",),                                     # D-2600
     "grelha_espacamento_macica": ("Análise", "Lajes"),
     "portico_flexibilizar_ligacoes": ("Análise", "Vigas", "Pilares"),
     "portico_base_na_altura_fundacao": ("Análise", "Pilares"),

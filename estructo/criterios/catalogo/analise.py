@@ -1168,6 +1168,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.3d, D-1413: FOR0007M.GRE da OBRA-10, junto dos P305–P307)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_furo_no_bloco", "Grelha: vigota cortada por furo termina no meio do último "
+                      "bloco quando os blocos vão até a borda do furo, sem barra transversal ali (1 = sim, como o TQS; "
+                      "0 = a vigota vai até a borda do furo)", "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11e3f, D-2553: FOR0004M.GRE do Piso 2 do modelo de lajes especiais)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_travamento_degraus", "Grelha: nervura de travamento da treliçada partida nos "
                       "degraus do início e do fim dos blocos das outras colunas, cada degrau seguindo onde está livre "
                       "(1 = como o TQS, padrão; 0 = uma faixa por grupo de colunas, D-1280)", "Modelo de grelha", 1.0,
@@ -1255,6 +1260,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", True, 0.0, 0.0, "adimensional",
                       "critério de modelo (D-2331; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
                       tipo="sim/não"),
+    DefinicaoCriterio("grelha_pp_trelicada_total_tqs",
+                      "Peso próprio da laje treliçada na grelha com o total do volume da laje (blocos e furos "
+                      "descontados) vezes o fator do total da nervurada (sim, como o TQS; não, só a soma das seções das "
+                      "barras)", "Modelo de grelha", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2554; GREFOR.LST do TQS V25)",
+                      ("escritório", "edifício", "elemento"), _GRELHA, tipo="sim/não"),
     # VI.11z26 (D-2355, 16/12/2026): na grelha do TQS V26 o PP da nervurada bidirecional é fixo por seção: a nervura
     # leva γ·(eₓ·e_y·h − V)/(eₓ·e_y)·b/2 com V o volume do vazio da tabela (FABNER.DAT) e a faixa maciça de borda o
     # resto de um total 1,01 × γ·(A·h − n·V) (10 sondas e a L9 do Piso 2 da obra-padrão: 0,126 e 0,206 tf/m). O
@@ -1592,6 +1603,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_cargas_tres_casas_tqs": ("Análise", "Lajes"),
     "cargas_viga_pp_pela_secao": ("Análise", "Vigas"),
     "grelha_pp_trelicada_pela_secao": ("Análise", "Lajes"),
+    "grelha_pp_trelicada_total_tqs": ("Análise", "Lajes"),
     "grelha_pp_nervurada_tqs": ("Análise", "Lajes"),
     "grelha_cargas_nervurada_tqs": ("Análise", "Lajes"),
     "grelha_cargas_nervurada_capitel_tqs": ("Análise", "Lajes"),
@@ -1760,6 +1772,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_trelicada_reducao_transversal_borda": ("Análise", "Lajes"),
     "grelha_trelicada_travamentos": ("Análise", "Lajes"),
     "grelha_trelicada_macico_do_buraco": ("Análise", "Lajes"),
+    "grelha_trelicada_furo_no_bloco": ("Análise", "Lajes"),
     "grelha_base_elastica_prof_nspt": ("Análise", "Lajes"),
     "grelha_base_elastica_correlacao_kv": ("Análise", "Lajes"),
     "grelha_base_elastica_faixa_nspt": ("Análise", "Lajes"),

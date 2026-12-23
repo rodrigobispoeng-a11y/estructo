@@ -9,3 +9,8 @@
 - **Medido no TRANS-16 (nuvem, só as vigas, sem a folga de três casas):** aço necessário 585 → 586 de 586 na meta, até 1 % do TQS 552 → 556;
   esforços até 1 % 857 → 859 de 894; reações 406 de 412 na meta.
 - Roteiro novo: `tools/bench/favt_por_portico.py`.
+- **P1 e P5 no lance 2 (seguem fora, a favor da segurança):** As nec. 19,44 × 18,70 e 18,58 × 17,50 cm². O FAVt não era a causa: mandam no VTN a
+  270°, que já tinha o fator certo. Os esforços da seção batem com a LISPIL: P1 N 2 908 × 2 914 kN, M 147,6 × 147,8 e 124,0 × 122,6 kN·m; P5
+  2 877 × 2 868, 149,3 × 149,3 e 120,2 × 118,1. Sobra a conta do As da seção no arranjo do TQS (VI.11d2s9). Os outros 303 lances estão na meta.
+- Revisão independente: reprovou na 1ª rodada (FAVt não aplicável no VTN tirava o fator da viga, sem aviso); corrigido com teste.
+- Pendente: placar inteiro do TRANS-16 no notebook (com a folga de três casas).

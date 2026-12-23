@@ -1689,6 +1689,13 @@ class ProcessamentoMixin:
         self._calculadora_estaca = _mostrar_e_calcular(vigiar_verificacao(CalculadoraEstaca(calcular_ao_abrir=False)))
         return self._calculadora_estaca
 
+    def abrir_calculadora_molas(self):
+        """P.12e4: calculadora de molas de fundação (sapata ou bloco até 4 estacas), em janela própria. Nada entra no
+        projeto."""
+        from estructo_ui.janelas.calculadora_molas import CalculadoraMolas
+        self._calculadora_molas = _mostrar_e_calcular(vigiar_verificacao(CalculadoraMolas(calcular_ao_abrir=False)))
+        return self._calculadora_molas
+
     def abrir_calculadora_laje(self):
         """P.12c-laje: calculadora de laje maciça isolada (grelha e dimensionamento das lajes do modelo)."""
         from estructo_ui.janelas.calculadora_laje import CalculadoraLaje

@@ -18,6 +18,17 @@ from estructo_ui.tema.qt import aplicar_tema  # noqa: E402
 
 
 def criar(nome: str):
+    if nome == "calculadora_furo_viga":          # P.12e2: ESTRUCTO_CASO "duplo" (vizinho e dois sinais) ou "reprova"
+        from estructo_ui.janelas.calculadora_furo_viga import CalculadoraFuroViga
+        tela = CalculadoraFuroViga()
+        caso = os.environ.get("ESTRUCTO_CASO", "")
+        if caso == "duplo":
+            tela.forma.definir_valor(True)
+            tela.tem_vizinho.setChecked(True)
+        elif caso == "reprova":
+            tela.topo.setValue(2.0)
+        tela.calcular()
+        return tela
     if nome == "pilar_interacao":              # U.12a: superfície e curvas de interação do pilar (dados de exemplo)
         from estructo_ui.pilares.visualizador import exemplo as exemplo_pilar
         tela = exemplo_pilar()

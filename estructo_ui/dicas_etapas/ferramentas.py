@@ -32,5 +32,7 @@ DICAS = {
     "calculadora.laje": "Calculadora de laje maciça retangular sobre vigas (grelha e armadura das lajes), fora do modelo.",
     "calculadora.chumbamento": "Calculadora de chumbamento químico de barras da viga em concreto existente (ancoragem "
                                "por aderência da NBR 6118, procedimento França 9406), fora do modelo.",
+    "calculadora.furo_viga": "Calculadora de furo em viga: dispensa da verificação, seção com o furo e reforço (NBR 6118, "
+                             "13.2.5.1), fora do modelo.",
     "calculadora.escada": "Calculadora de escada lisa (lance biapoiado armado como laje), fora do modelo.",
 }

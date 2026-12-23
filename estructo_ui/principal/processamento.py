@@ -1707,6 +1707,17 @@ class ProcessamentoMixin:
         self._calculadora_chumbamento = _mostrar_e_calcular(vigiar_verificacao(CalculadoraChumbamento(calcular_ao_abrir=False)))
         return self._calculadora_chumbamento
 
+    def abrir_calculadora_furo_viga(self):
+        """P.12e2: calculadora de furo em viga (motor das vigas do edifício, V.6c4), com os critérios de furo do edifício
+        aberto, ou os padrões. Nada entra no projeto."""
+        from estructo.vigas.calculadora_furo import criterios_do_projeto
+        from estructo_ui.janelas.calculadora_furo_viga import CalculadoraFuroViga
+        e = self._edificio_de_trabalho() if self.projeto else None
+        criterios = criterios_do_projeto(self.projeto, e) if e is not None else None
+        self._calculadora_furo_viga = _mostrar_e_calcular(vigiar_verificacao(
+            CalculadoraFuroViga(calcular_ao_abrir=False, criterios=criterios)))
+        return self._calculadora_furo_viga
+
     def abrir_calculadora_alavanca(self):
         """P.12b2: calculadora de viga alavanca isolada. Ainda não há motor de dimensionamento da viga alavanca (os
         esforços chegam com o G04T/G10A): abre o editor da sapata de divisa com viga alavanca (P.6a4) fora do modelo,

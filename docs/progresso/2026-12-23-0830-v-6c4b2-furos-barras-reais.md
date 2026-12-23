@@ -12,7 +12,12 @@ O que mudou:
 - Roadmap: marcados como prontos os itens que já estavam no código (R.4, PS.5, P.4e3d2, P.4e3d2e e P.4e3d2e4). Falta mesmo: R.9, página de
   relatório das piscinas e das escadas.
 
-Testes: `test_vigas_v6c4b2_furo_barras_reais.py` e `test_vigas_v6c4b2_pele_no_furo.py`, com oráculo à mão; 1.063 testes de vigas passaram.
+- Revisão independente reprovou a 1ª versão e foi corrigida: o reforço é refeito depois das edições do editor, a armadura lateral editada
+  também é reposta, a altura da pele vale na viga de altura variável, e o corte, a elevação e o 3D usam as mesmas alturas junto do furo.
+
+Testes: `test_vigas_v6c4b2_furo_barras_reais.py` e `test_vigas_v6c4b2_pele_no_furo.py`, com oráculo à mão; 1.439 testes de vigas e relatórios passaram.
 Captura: `docs/capturas/V.6c4b2-costela-no-furo.png`.
+
+Limite conhecido: as barras dobradas de suspensão (opção desligada; o padrão são os grampos) não entram na medida da folga.
 
 Pendências: ok visual do Eng. Rodrigo para a costela no furo.

@@ -1106,8 +1106,9 @@ class _Viga:
             ya, yb_ = y_e0 + r, y_e1 - r
             if any(b.alturas for b in peles):              # separada em níveis por um furo (D-2701)
                 hc = self.ent.secao(corte.s)[1] * 100
+                cc = self.par.cobrimento * 100 + self.par.phi_estribo / 10
                 alturas_pele = sorted({round(yb + self.sec(a), 6) for b in peles
-                                       for a in am.alturas_da_pele(b, hc, self.par.cobrimento * 100)})
+                                       for a in am.alturas_no_corte(b, self.ent, corte.s, cc) if cc < a < hc - cc})
                 n = len(alturas_pele)
             elif pele.s_acima > 0 and pele.s_abaixo > 0:   # armadura lateral do editor: a partir do CG (D-515)
                 from estructo.vigas.juncao import posicoes_lateral

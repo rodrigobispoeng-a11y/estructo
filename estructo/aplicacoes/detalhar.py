@@ -849,6 +849,7 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
             depois.desatualizado = desatualizado
         if depois != atual:
             alterados.append(cm.Entrada(atual.id, "DocumentoDesenho", "", antes=copy.deepcopy(atual), depois=depois))
+    _avisar_estribos_nas_duas_plantas(existentes, docs, alterados, res)
     pedidos = set().union(*(DETALHES_DO_TIPO[t] for t in tipos))
     criaveis = [d for d in docs if id(d) not in pendentes]      # T.9: o grupo antigo fica enquanto o novo está pendente
     apagados = []
@@ -870,11 +871,36 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                 # impossível («P1»), ou o contrário: os detalhes gerados antes do elemento saem
                 res.divididos.append(d.nome)
                 apagados += _entradas_apagar(edificio, d)
+            elif _cisalhamento_sem_estribos(d, docs):
+                res.avisos.append(f"{d.nome}: nenhum estribo é mais necessário; a planta saiu do projeto")
+                apagados += _entradas_apagar(edificio, d)
             else:
                 res.sem_elemento.append(d.nome)
     res.diferenca = cm.Diferenca("Detalhar elementos", edificio.id, criados=tuple(criados), alterados=tuple(alterados),
                                  apagados=tuple(apagados))
     return res
+
+
+def _cisalhamento_sem_estribos(doc, docs) -> bool:
+    """D-2615: a planta de cisalhamento gerada (não editada nem verificada) de um pavimento cujas plantas de lajes saíram
+    agora sem ela: o cálculo não pede mais estribos."""
+    from estructo.aplicacoes import laje_desenho as ld
+    if (doc.aplicacao or {}).get("face") != ld.CISALHAMENTO or doc.verificacao != vf.GERADA:
+        return False
+    return any(d.pavimento_id == doc.pavimento_id and (d.aplicacao or {}).get("tipo") == ld.TIPO for d in docs)
+
+
+def _avisar_estribos_nas_duas_plantas(existentes: dict, docs, alterados, res) -> None:
+    """D-2615: a planta positiva de antes, editada ou verificada, fica como está e ainda traz os estribos, que saem também
+    na planta de cisalhamento. O aviso diz para refazê-la, senão a relação de aço conta os estribos duas vezes."""
+    from estructo.aplicacoes import laje_desenho as ld
+    depois = {e.id: e.depois for e in alterados}
+    com = {d.pavimento_id for d in docs if isinstance(d.aplicacao, dict) and d.aplicacao.get("face") == ld.CISALHAMENTO}
+    for d in existentes.values():
+        d = depois.get(d.id, d)
+        if d.pavimento_id in com and ld.leva_estribos(d):
+            res.avisos.append(f"{d.nome}: ainda traz os estribos, que agora estão também na planta de cisalhamento; refaça "
+                              "esta planta pelo cálculo para não contar os estribos duas vezes")
 
 
 def _nomes(k) -> set:
@@ -1014,6 +1040,8 @@ def _otimizada_fica(atual, novo) -> bool:
     from estructo.aplicacoes import laje_desenho as ld
     if not (ld.tem_textos_rapidos(novo) and not ld.tem_textos_rapidos(atual) and _da_aplicacao(atual)
             and atual.aplicacao.get("tipo") == ld.TIPO and atual.multiplicador == novo.multiplicador):
+        return False
+    if ld.leva_estribos(atual) and not ld.leva_estribos(novo):      # D-2615: os estribos passaram para a planta deles
         return False
     return _calculo_pela_ordem(atual) == _calculo_pela_ordem(_sem_marca_rapida(novo))
 

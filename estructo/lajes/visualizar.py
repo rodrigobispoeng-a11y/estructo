@@ -205,8 +205,9 @@ def trechos_por_sinal(pts, ms) -> list[tuple[list, int]]:
 
 def plantas_do_pavimento(edificio, doc) -> list[tuple[str, str]]:
     """[(rótulo, id do documento)] das plantas do mesmo pavimento do `doc` que o seletor do editor alterna sem sair dele
-    (pedido de 22/11/2026): armaduras positivas, negativas, montagem e tabelas da treliçada e punção/cisalhamento de
+    (pedido de 22/11/2026): armaduras positivas, negativas, de cisalhamento (D-2615), montagem e tabelas da treliçada e punção/cisalhamento de
     cada pilar. Vazio quando o `doc` não é planta de laje nem de punção."""
+    from estructo.aplicacoes.laje_desenho import CISALHAMENTO
     from estructo.lajes import dimensionamento as dm
     a = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
     pav = None
@@ -219,7 +220,7 @@ def plantas_do_pavimento(edificio, doc) -> list[tuple[str, str]]:
         return []
     lajes = {la.id for la in pav.lajes}
     pilares = {p.id: p.nome for p in edificio.pilares}
-    ordem = {dm.INFERIOR: 0, dm.SUPERIOR: 1}
+    ordem = {dm.INFERIOR: 0, dm.SUPERIOR: 1, CISALHAMENTO: 2}
     saida = []
     for d in edificio.documentos:
         ad = d.aplicacao if isinstance(d.aplicacao, dict) else {}
@@ -227,7 +228,8 @@ def plantas_do_pavimento(edificio, doc) -> list[tuple[str, str]]:
             if ad.get("formato") == "montagem":
                 saida.append(((2, ""), "Montagem da treliçada", d.id))
             elif "face" in ad:
-                rot = "Armaduras positivas" if ad["face"] == dm.INFERIOR else "Armaduras negativas"
+                rot = {dm.INFERIOR: "Armaduras positivas", CISALHAMENTO: "Armaduras de cisalhamento"}.get(
+                    ad["face"], "Armaduras negativas")
                 saida.append(((ordem.get(ad["face"], 3), ""), rot, d.id))
             else:
                 saida.append(((3, d.nome), d.nome, d.id))

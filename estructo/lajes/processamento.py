@@ -177,7 +177,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                   _bitolas(projeto, edificio, "lajes_nervurada_estribo_bitolas", pav.id),
                   float(_crit(projeto, edificio, "lajes_nervurada_estribo_s_min", pav.id)),
                   float(_crit(projeto, edificio, "lajes_nervurada_macico_m_neg_lim", pav.id)),
-                  float(_crit(projeto, edificio, "lajes_borda_livre_retorno", pav.id)))
+                  float(_crit(projeto, edificio, "lajes_borda_livre_retorno", pav.id)),
+                  str(_crit(projeto, edificio, "lajes_nervurada_estribo_trecho", pav.id)))
     reforco = (float(_crit(projeto, edificio, "lajes_trelicada_reforco_bitola_minima", pav.id)),
                float(_crit(projeto, edificio, "lajes_trelicada_reforco_alem_da_face", pav.id)))
 
@@ -715,9 +716,18 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
                              "da primeira e da última peça de cada fileira; D-2556)")
         continuas = {d: sum(1 for lado in lp.painel.lados_da_direcao(d) if lp.painel.apoios[lado].vizinha_id)
                      for d in ("x", "y")}
+
+        vazados = [v for v in (*lida.furos, *(a.contorno for a in getattr(pav, "aberturas", ())))
+                   if len(v) >= 3 and _toca_o_painel(v, lp.painel)]
+
+        def largura_borda(d: str, coord: float, largura: float, intereixo: float) -> float:
+            """D-2612: só a nervura com V > VRd1 pergunta, por isso a planta é lida aqui dentro."""
+            return nv.largura_macica_na_borda(n, lp.painel, d, coord, en.obstaculos_da_planta(edificio, pav.id)[0], vazados,
+                                              largura, intereixo)
         lp.cubetas = en.cubetas_da_laje(lida)
         lp.nervurada = nv.dimensionar(lp.painel, lp.momentos, n, par, proc, continuas, nervuradas[0], nervuradas[1],
-                                      *nervuradas[4:8], pilares=_pilares_sem_viga(edificio, pav, laje),
+                                      *nervuradas[4:8], estribo_trecho=nervuradas[9], largura_borda=largura_borda, aberturas=vazados,
+                                      pilares=_pilares_sem_viga(edificio, pav, laje),
                                       larguras_faixas=_larguras_das_faixas_uni(lp, lida, proc) if uni else None,
                                       trechos=trechos)
         lado = max(s.intereixo for s in lp.nervurada.secoes.values())
@@ -855,6 +865,12 @@ def _capiteis_na_borda(lp, par, **como_armar) -> None:
                 lp.armacao.posicoes.append(p)
             lp.dimensionamento.camadas.append(cam)
             lp.avisos += [f"{cam.papel} {lado}: {a}" for a in cam.avisos]
+
+
+def _toca_o_painel(contorno, painel) -> bool:
+    """A caixa da abertura (contorno, m) entra no retângulo do painel?"""
+    return (max(q[0] for q in contorno) > painel.x0 and min(q[0] for q in contorno) < painel.x1
+            and max(q[1] for q in contorno) > painel.y0 and min(q[1] for q in contorno) < painel.y1)
 
 
 def _no_painel(contorno, painel) -> bool:

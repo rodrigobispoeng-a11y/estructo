@@ -14,6 +14,8 @@ PERMANENTE, VARIAVEL, ULTIMA, SERVICO = "Permanente", "Variável", "ELU do conso
 CHAPA = 0.02                                           # m, chapa de apoio sobre o consolo
 FOLGA_PILAR = 1.5                                      # aço do pilar sobre o que o momento do consolo pede
 PHI_PILAR = 20.0
+BORDA = 0.005                                          # m, até onde vão os estribos do pilar: o cobrimento sem aço nenhum se
+                                                       # soltaria do modelo, que não tem resistência à tração no concreto
 
 
 def _ret(x0, z0, x1, z1):
@@ -38,8 +40,10 @@ def modelo(r) -> mo.Modelo:
     meia = min(d.almofada.a / 2 if d.almofada else 0.075, d.a, L - d.a)
     x0, x1 = d.a - meia, d.a + meia
     m.nova_area(_ret(x0, h, x1, h + CHAPA), "Chapa")
-    base = [m.ponto_em((x, 0, -trecho)) for x in (-bp, 0)]
-    topo = [m.ponto_em((x, 0, h + trecho)) for x in (-bp, 0)]
+    m.nova_area(_ret(-bp, -trecho - CHAPA, 0, -trecho), "Chapa")       # nas pontas do pilar, a chapa ancora as barras dele
+    m.nova_area(_ret(-bp, h + trecho, 0, h + trecho + CHAPA), "Chapa")
+    base = [m.ponto_em((x, 0, -trecho - CHAPA)) for x in (-bp, 0)]
+    topo = [m.ponto_em((x, 0, h + trecho + CHAPA)) for x in (-bp, 0)]
     m.vinculos_linha = [mo.VinculoLinha(*base, (True, False, True, False, False, False)),
                         mo.VinculoLinha(*topo, (True, False, False, False, False, False))]
     cima = [m.ponto_em((x, 0, h + CHAPA)) for x in (x0, x1)]
@@ -73,9 +77,9 @@ def modelo(r) -> mo.Modelo:
     n = max(2, math.ceil(area / (math.pi * (PHI_PILAR / 1000) ** 2 / 4)))
     ci = min(c + PHI_PILAR / 2000 + 0.01, bp / 4)
     for x in (-ci, -bp + ci):
-        barra((x, -trecho + 0.02), (x, h + trecho - 0.02), PHI_PILAR, n)
+        barra((x, -trecho), (x, h + trecho), PHI_PILAR, n)
     for z0, z1 in ((-trecho + 0.05, -0.05), (h + 0.05, h + trecho - 0.05)):
         k = max(1, math.ceil((z1 - z0) / 0.10))
-        barra((fundo, z0), (-c, z0), 10.0, 2, k, (0.0, 0.0, (z1 - z0) / k))
+        barra((-bp + BORDA, z0), (-BORDA, z0), 10.0, 2, k, (0.0, 0.0, (z1 - z0) / k))
     m.malha.tamanho = round(min(max(h / 12.0, 0.02), 0.10), 3)
     return m

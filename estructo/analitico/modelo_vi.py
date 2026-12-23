@@ -62,6 +62,7 @@ class _Montagem:
         self._grade = None          # nós do pórtico original por célula de TOL (busca dos coincidentes)
         self._pilares = None        # D-1972: pilares do edifício por id e os nós deles (`no_do_pilar`)
         self._por_pilar = None
+        self._fck_pilar = None      # D-2628: nó do pórtico → menor fck dos lances de pilar que chegam nele
         self.centrais: dict[tuple, str] = {}   # D-2406: (x, y, z) do centro do pilar → nó central da viga
 
     def xyz(self, no: str) -> tuple[float, float, float]:
@@ -118,7 +119,19 @@ class _Montagem:
                         break
         return self._por_pilar
 
-    def ligacao_g11(self, pilar_no: str, face: str, v: ct.Vinculo, chave) -> bool:
+    def fck_do_pilar(self, no: str) -> float:
+        """Menor fck (MPa) dos lances de pilar que chegam ao nó `no` do pórtico (0 sem lance)."""
+        if self._fck_pilar is None:
+            self._fck_pilar = {}
+            for b in self.snap.barras:
+                if b.origem and b.origem[0].motivo == "lance_pilar" and b.material_id in self.materiais:
+                    fck = self.materiais[b.material_id].fck
+                    for k in (b.no_i, b.no_j):
+                        self._fck_pilar[k] = min(fck, self._fck_pilar.get(k, fck))
+        return self._fck_pilar.get(no, 0.0)
+
+    def ligacao_g11(self, pilar_no: str, face: str, v: ct.Vinculo, chave, fator: float = 1.0,
+                    corda_unica: bool = False) -> bool:
         """D-1972 (OBRA-9, Superior; superelemento FOR0004MSE.GRE e FOR0004MSEE3p01.RSX do TQS V22 em Modelo VI): o
         apoio G11 da barra de laje no pilar não vira elo rígido. O TQS leva a face por RIGID a d/2 dentro do pilar (o nó
         do meio da mola G11) e dali ao nó do pilar por uma barra P1 de 0,10 m PERPENDICULAR à barra de laje,
@@ -127,6 +140,11 @@ class _Montagem:
           (P101: 479 kN·m/rad medido × 477 da fórmula);
         - flexão vertical da ligação com E·I = k_n·0,10/140 (campo I/100 do .GRE com G·I/E), que dá em Z
           12·E·I/0,10³ = 8,57·k_n (P101: 5,1 kN com 1,24 mm, 4076 kN/m × 4101).
+        `fator` (D-2628, `_fator_g11`): Eci do pilar / módulo da laje no pórtico, que multiplica o k_n da mola.
+        `corda_unica` (D-2628, P1 5744 do FOR0008MSE.GRE do EST-OP-TRANS-16): as duas faces de uma corda curta dividem uma
+        P1 só, e a perpendicular é a da barra que chega pela face de coordenada MAIOR (a última que o TQS monta), qualquer
+        que seja a face que ficou com a mola. O lado muda o braço até o nó do pilar. Medido numa corda em x; em y, por
+        analogia (hipótese).
         Devolve False quando a mola do vínculo não tem a forma da G11 (fica o elo rígido)."""
         regra = v.mola_regra
         k = {(a, b): c for a, b, c in (regra.coeficientes if regra else ())}
@@ -145,6 +163,7 @@ class _Montagem:
         k_n = kxx * n[0] ** 2 + 2.0 * kxy * n[0] * n[1] + kyy * n[1] ** 2       # × E do material da grelha
         if k_n <= 0.0:
             return False
+        k_n *= fator
         xf = self.xyz(face)
         meio = ct.id_curto("N", "vi_g11_meio", chave, face)
         if meio not in self.nos:
@@ -152,6 +171,8 @@ class _Montagem:
             self.nos[meio] = replace(f, id=meio, x=xf[0] + rx, y=xf[1] + ry)
         self.elo(face, meio, v.origem[0], "vi_laje_pilar")
         comprimento = 0.10
+        if corda_unica and t[0] + t[1] > 0.0:
+            t = (-t[0], -t[1])
         w = (t[1], -t[0], 0.0)                          # a perpendicular do .GRE (P101: barra em +x, ligação em −y)
         xm, xp = self.xyz(meio), self.xyz(pilar_no)
         ponta = tuple(xm[i] + comprimento * w[i] for i in range(3))
@@ -921,6 +942,20 @@ def _medidas_laje_lisa(projeto, edificio, m, g, pav, oc, pilar_no: str, pilar, f
     return fator_t * inercia * ajuste, giro_x * comp * ajuste, material.id, w
 
 
+def _fator_g11(projeto, edificio, m, g, pilar_no: str, v) -> float:
+    """D-2628 (VI.11d2s10; FOR0008MSE.GRE e FOR0008M.RSX do EST-OP-TRANS-16, TQS V26): a ligação P1 da laje maciça no
+    pilar usa o Eci do PILAR, como a P1 das vigas (D-1661 e D-2597) e a da laje lisa (D-2593): k_n × Ecs(pilar)/Ecs(laje)
+    × 1/(fator·αi) = Eci(pilar)/(1,1·Ecs(laje)) (NBR 6118:2023 8.2.8). Pilar C40 e laje C30: 1,200; tudo C30: 1,039."""
+    from estructo.analitico.portico import fator_p1_superelemento
+    from estructo.normas import materiais_6118 as m6118
+    fck = m.fck_do_pilar(pilar_no)
+    laje = next((x.fck for x in g.materiais if v.mola_regra is not None and x.id == v.mola_regra.material_id), None)
+    if not fck or not laje:
+        return 1.0
+    return (m6118.modulo_secante(fck) / m6118.modulo_secante(laje)
+            * fator_p1_superelemento(fck, lambda nome: _criterio(projeto, edificio, nome)))
+
+
 def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None, mapas=None) -> ct.AnalysisSnapshot:
     """O pórtico `snap` com as barras de laje de todas as grelhas da transferência (ou das `grelhas` dadas, lista de
     (planta, ocorrência, nível, snapshot da grelha)) dentro dele (Modelo VI). As cargas do pórtico nas vigas divididas
@@ -1007,6 +1042,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
         alem_da_p1 = {}
         # D-1976: o centroide do pilar na grelha é o nó de apoio (`pilar|…`), à parte do nó da viga no mesmo ponto
         viga_no_ponto = {(round(no_g[k].x, 3), round(no_g[k].y, 3)): v_id for k, v_id in sorted(viga_do_no.items())}
+        cordas_unicas = set()      # D-2628: faces de corda curta (as duas com uma mola G11 só)
         faces_g11 = {v.no for v in g.vinculos if v.no in mapa and v.mola_regra is not None}
         for b in g.barras:
             if b.tipo == "elo_rigido" and b.origem:
@@ -1017,6 +1053,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
                     m.elo(mapa[b.no_i], mapa[b.no_j], b.origem[0], "vi_laje_pilar")
                     parceiro.setdefault(b.no_i, b.no_j)
                     parceiro.setdefault(b.no_j, b.no_i)
+                    cordas_unicas.add(b.no_i)
                     continue
                 for no, outro in ((b.no_i, b.no_j), (b.no_j, b.no_i)):
                     if no in mapa:
@@ -1091,7 +1128,9 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
                 perto = proprio
             if perto is not None and math.hypot(m.nos[perto[0]].x - n.x, m.nos[perto[0]].y - n.y) \
                     <= _raio_do_pilar(perto[1]) + 0.5:
-                if perto[0] != n.id and not (ligacao_p1 and m.ligacao_g11(perto[0], n.id, v, chave)):
+                if perto[0] != n.id and not (ligacao_p1 and m.ligacao_g11(
+                        perto[0], n.id, v, chave, _fator_g11(projeto, edificio, m, g, perto[0], v),
+                        v.no in cordas_unicas)):
                     m.elo(perto[0], n.id, v.origem[0], "vi_laje_pilar")
             else:
                 m.vinculos.append(replace(v, id=ct.id_curto("V", "vi", chave, v.id), no=n.id))

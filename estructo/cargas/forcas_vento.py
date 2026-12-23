@@ -87,6 +87,7 @@ class ForcaPiso:
     forca: float        # kN, na direção do vento
     largura: float      # ℓ1 do piso (m): a da faixa de cima, ou a de baixo no topo; para a excentricidade
     torcao: float       # kN·m por unidade de sinal: forca·e (e = excentricidade·largura)
+    de_cima: float = 0.0  # kN: a parte de `forca` que vem da faixa acima do piso (D-2627)
 
 
 @dataclass(frozen=True)
@@ -133,6 +134,7 @@ def forcas_por_piso(cotas, larguras, ca: float, v0: float, s1: float, s3: float,
         return f, v, q(v)
 
     forca = [0.0] * len(cotas)
+    de_cima = [0.0] * len(cotas)
     faixas = []
     for k, (a, b) in enumerate(zip(cotas, cotas[1:])):
         lo, hi = max(a, base), b
@@ -145,6 +147,7 @@ def forcas_por_piso(cotas, larguras, ca: float, v0: float, s1: float, s3: float,
             fa = qq * ca * l1 * (hi - lo)
             faixas.append(Faixa(lo - base, hi - base, l1, zm, f2, v, qq, fa))
             forca[k] += 0.5 * fa
+            de_cima[k] += 0.5 * fa
             forca[k + 1] += 0.5 * fa
         else:                           # cota do piso: metade de baixo da faixa vai ao piso k, a de cima ao k+1
             meio = 0.5 * (a + b)
@@ -156,12 +159,14 @@ def forcas_por_piso(cotas, larguras, ca: float, v0: float, s1: float, s3: float,
                 fa = qq * ca * l1 * (z1 - z0)
                 faixas.append(Faixa(z0 - base, z1 - base, l1, zp, f2, v, qq, fa))
                 forca[piso] += fa
+                if piso == k:
+                    de_cima[k] += fa
     pisos = []
     for k in range(1, len(cotas)):
         if forca[k] == 0.0:
             continue
         l1 = float(larguras[k]) if k < len(larguras) else float(larguras[k - 1])
-        pisos.append(ForcaPiso(k, cotas[k], forca[k], l1, forca[k] * excentricidade * l1))
+        pisos.append(ForcaPiso(k, cotas[k], forca[k], l1, forca[k] * excentricidade * l1, de_cima[k]))
     return ForcasVento(float(ca), modo, tuple(faixas), tuple(pisos), forca[0])
 
 

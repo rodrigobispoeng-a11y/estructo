@@ -33,4 +33,6 @@ DICAS = {
     "calculadora.chumbamento": "Calculadora de chumbamento químico de barras da viga em concreto existente (ancoragem "
                                "por aderência da NBR 6118, procedimento França 9406), fora do modelo.",
     "calculadora.escada": "Calculadora de escada lisa (lance biapoiado armado como laje), fora do modelo.",
+    "calculadora.escada_especial": "Escada helicoidal, em L ou em U com patamar, em balanço ou com viga central: esforços "
+                                   "e deslocamentos por elementos finitos de casca, fora do modelo e sem armaduras.",
 }

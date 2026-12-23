@@ -1688,6 +1688,12 @@ class ProcessamentoMixin:
         self._calculadora_escada = _mostrar_e_calcular(vigiar_verificacao(CalculadoraEscada(calcular_ao_abrir=False)))
         return self._calculadora_escada
 
+    def abrir_escadas_especiais(self):
+        """K.9d2: escadas especiais em cascas (helicoidal, em L, em U, em balanço e com viga central), fora do modelo."""
+        from estructo_ui.janelas.escadas_especiais import JanelaEscadasEspeciais
+        self._escadas_especiais = _mostrar_e_calcular(vigiar_verificacao(JanelaEscadasEspeciais(calcular_ao_abrir=False)))
+        return self._escadas_especiais
+
     def abrir_calculadora_chumbamento(self):
         """FR.8: calculadora de chumbamento de barras em concreto existente (procedimento França 9406, D-1243)."""
         from estructo_ui.janelas.calculadora_chumbamento import CalculadoraChumbamento

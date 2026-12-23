@@ -223,12 +223,38 @@ def _afastar_titulos_das_paredes(objetos: list, escala: int, mm: float) -> None:
             o.anotacao.pontos[0] = (x + fora[0] * 0.5 * mm, y + fora[1] * 0.5 * mm)
 
 
-def _acomodar_titulos_das_divisorias(objetos: list, escala: int, mm: float) -> None:
-    """O título da divisória do reservatório corre ao longo dela até o lugar em que não toca texto nem linha."""
+def _linhas_da_planta(objetos: list) -> list:
+    """Os trechos retos das barras, das faixas e das formas."""
     linhas = [q for o in objetos if o.ferro is not None for q in
               (*itertools.pairwise(o.ferro.pontos), *([o.ferro.faixa[:2]] if o.ferro.faixa else []))]
-    linhas += [q for o in objetos if o.primitiva is not None for q in
-               itertools.pairwise([*o.primitiva.pontos, *(o.primitiva.pontos[:1] if o.primitiva.fechada else [])])]
+    return linhas + [q for o in objetos if o.primitiva is not None for q in
+                     itertools.pairwise([*o.primitiva.pontos, *(o.primitiva.pontos[:1] if o.primitiva.fechada else [])])]
+
+
+def _afastar_nome_das_linhas(objetos: list, contorno, escala: int, mm: float) -> None:
+    """RS.5: o nome da laje do reservatório e o «h=» vão juntos ao lugar livre mais perto, sem tocar linha nem texto."""
+    nomes = [k for k, o in enumerate(objetos) if o.anotacao is not None and o.nivel == N_NOME]
+    cx = _caixas_de_texto(objetos, escala, mm)
+    meus, outros = [c[1:] for c in cx if c[0] in nomes], [c[1:] for c in cx if c[0] not in nomes]
+    linhas, f = _linhas_da_planta(objetos), 1.0 * mm
+    a0, b0 = min(c[0] for c in meus) - f, min(c[1] for c in meus) - f
+    a1, b1 = max(c[2] for c in meus) + f, max(c[3] for c in meus) + f
+    obstaculos = outros + [(min(p[0], q[0]), min(p[1], q[1]), max(p[0], q[0]), max(p[1], q[1])) for p, q in linhas]
+    x0, y0, x1, y1 = ar._caixa(contorno)
+    passo = 2.0 * mm
+    lugares = sorted(((i * passo, j * passo) for i in range(-int((a0 - x0) / passo), int((x1 - a1) / passo) + 1)
+                      for j in range(-int((b0 - y0) / passo), int((y1 - b1) / passo) + 1)), key=lambda v: math.hypot(*v))
+    for dx, dy in lugares:
+        if not any(a0 + dx < c1 and c0 < a1 + dx and b0 + dy < d1 and d0 < b1 + dy for c0, d0, c1, d1 in obstaculos):
+            for k in nomes:
+                t = objetos[k].anotacao
+                t.pontos[0] = (t.pontos[0][0] + dx, t.pontos[0][1] + dy)
+            return
+
+
+def _acomodar_titulos_das_divisorias(objetos: list, escala: int, mm: float) -> None:
+    """O título da divisória do reservatório corre ao longo dela até o lugar em que não toca texto nem linha."""
+    linhas = _linhas_da_planta(objetos)
     f = 0.5 * mm
     for k, o in enumerate(objetos):
         if getattr(o, "corre", None) is None:
@@ -372,6 +398,8 @@ def documento(calc, face: str, escala: int = ESCALA_PADRAO, arm: ar.ArmacaoPisci
         if n == 0 or tentados >= ARRANJOS_MAX:
             break
     objetos = melhor[1]
+    if tipo != "PISCINA":
+        _afastar_nome_das_linhas(objetos, lj.contorno, escala, mm)
     _acomodar_titulos_das_divisorias(objetos, escala, mm)
     _afastar_titulos_das_paredes(objetos, escala, mm)
     rotulo = dict(FACES)[face]

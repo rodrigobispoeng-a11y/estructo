@@ -162,6 +162,22 @@ def test_planta_da_tampa_fecha_com_a_lista(desenhos, calculado):
     assert soma == {int(q.nome[1:]): q.quantidade for q in tampa.armacao.posicoes}
 
 
+def test_nome_da_laje_longe_das_linhas(desenhos):
+    """O nome do fundo e da tampa e o «h=» não são cortados por barra, faixa ou parede."""
+    from estructo.aplicacoes import piscina_fundo_desenho as pf
+    vistos = 0
+    for doc in (d for n, d in desenhos[0].items() if "Armadura" in n):
+        mm = doc.escala / 1000.0
+        nomes = {k for k, o in enumerate(doc.objetos) if o.anotacao is not None and o.nivel == pf.N_NOME}
+        linhas = pf._linhas_da_planta(doc.objetos)
+        for k, a0, b0, a1, b1 in pf._caixas_de_texto(doc.objetos, doc.escala, mm):
+            if k in nomes:
+                vistos += 1
+                assert not any(min(p[0], q[0]) < a1 and max(p[0], q[0]) > a0 and min(p[1], q[1]) < b1
+                               and max(p[1], q[1]) > b0 for p, q in linhas), (doc.nome, doc.objetos[k].anotacao.texto)
+    assert vistos >= 8
+
+
 def test_formas_das_rodadas_de_23_12():
     """Paredes de 20, H = 265, C30, c = 4,5 (2.º oráculo de formas, lido nas folhas do programa de referência): viga-parede
     ø16 com ganchos de 21; horizontal interna 30/391/30; vertical 212/11; arranque de 74,5 (75 em cm inteiro) e 11;

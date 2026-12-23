@@ -135,14 +135,14 @@ def fatores_fuste(criteria, combinacao):
 
 # ============================================================================= carga no topo (Estructo, P.6c9c3)
 def topo_entradas(segment):
-    """[{grupo, natureza ('g' | 'q'), N_max, N_min, M_max, M_min}] das peças apoiadas no topo
+    """[{natureza ('g' | 'q'), N_max, N_min, M_max, M_min}] das peças apoiadas no topo
     (`segment['cargas_topo']`, os valores por metro da D-381: picos e mínimos ao longo do muro; sem eles, a média),
-    uma por caso, cada uma com o seu grupo e o seu fator (sem somar casos, para não anular sinais). N > 0 para baixo;
+    uma por caso, cada uma com o seu fator (sem somar casos, para não anular sinais). N > 0 para baixo;
     M > 0 traciona a face do aterro."""
     out = []
-    for i, c in enumerate(segment.get('cargas_topo') or ()):
+    for c in segment.get('cargas_topo') or ():
         N, M = float(c.get('N', 0.)), float(c.get('M', 0.))
-        e = dict(grupo=f'carga_topo_{i}', natureza='g' if c.get('permanente', True) else 'q',
+        e = dict(natureza='g' if c.get('permanente', True) else 'q',
                  N_max=float(c.get('N_max', N)), N_min=float(c.get('N_min', N)),
                  M_max=float(c.get('M_max', M)), M_min=float(c.get('M_min', M)))
         if max(abs(e[k]) for k in ('N_max', 'N_min', 'M_max', 'M_min')) > _TOL:
@@ -161,6 +161,41 @@ def topo_no_fuste(entradas, criteria, combinacao):
         dmax += (max(nat) if e['M_max'] > 0 else min(nat)) * e['M_max']
         dmin += (max(nat) if e['M_min'] < 0 else min(nat)) * e['M_min']
     return dmax, dmin
+
+
+def topo_tracao(entradas, criteria, combinacao):
+    """Tração de cálculo (kN/m, >= 0) das peças no topo do fuste na combinação (P.6c9d, D-2720): cada caso com o seu
+    menor N por metro, o fator desfavorável onde ele traciona e o favorável onde comprime; 0 se a soma não traciona. O
+    peso próprio do fuste, que alivia, fica fora (a favor da segurança)."""
+    fp = fatores_possiveis(criteria, combinacao)
+    n = sum((max(fp[e['natureza']]) if e['N_min'] < 0 else min(fp[e['natureza']])) * e['N_min'] for e in entradas)
+    return -n if n < -_TOL else 0.
+
+
+def topo_resultantes(topo, fp):
+    """[(V, Mv)] de cálculo das peças no topo que podem governar a base ou as estacas, com `topo` = {entradas, x_c} de
+    `preparar_base` e os fatores possíveis `fp` (P.6c9d, D-2720). Mv = N·x_c − M (M > 0 traciona o aterro e tira braço em
+    torno da ponta). Cada caso contribui com um dos pontos γ·(N, M), N e M o maior ou o menor ao longo do muro sem
+    concomitância (D-381), γ o favorável ou o desfavorável, e os casos somam em qualquer combinação. As peças não
+    carregam console nenhum: só a resultante importa, e bastam os vértices do casco convexo das somas (soma de
+    Minkowski): em cada direção, o ponto extremo de cada caso. São da ordem do número de casos, e não 2^n."""
+    if not topo:
+        return [(0., 0.)]
+    x_c = topo['x_c']
+    pontos = [sorted({(g * N, g * (N * x_c - M)) for g in fp[e['natureza']]
+                      for N in (e['N_max'], e['N_min']) for M in (e['M_max'], e['M_min'])}) for e in topo['entradas']]
+    ang = sorted({round(math.atan2(q[1] - p[1], q[0] - p[0]) % math.pi, 12)
+                  for ps in pontos for p, q in itertools.combinations(ps, 2) if math.dist(p, q) > _TOL})
+    ang += [a + math.pi for a in ang]
+    if not ang:                                       # um ponto só por caso
+        return [(sum(ps[0][0] for ps in pontos), sum(ps[0][1] for ps in pontos))]
+    out = {}
+    for a, b in zip(ang, ang[1:] + [ang[0] + 2. * math.pi]):      # entre as normais de duas arestas, o vértice é único
+        c, s = math.cos((a + b) / 2. + math.pi / 2.), math.sin((a + b) / 2. + math.pi / 2.)
+        ex = [max(ps, key=lambda p: p[0] * c + p[1] * s) for ps in pontos]
+        v = (sum(p[0] for p in ex), sum(p[1] for p in ex))
+        out[(round(v[0], 9), round(v[1], 9))] = v
+    return list(out.values())
 
 
 # ============================================================================= fuste
@@ -401,7 +436,8 @@ def fuste(segment, n=21):
         c = cargas_fuste(segment, sem_travamento=True)
     # P.6c9c3 (D-381): o binário das peças apoiadas no topo livre, constante no fuste; duas cargas (o maior M e o menor),
     # a envoltória por face sai como no item 8.50 (`amostras_2`); com o topo travado vai só à estabilidade e à base
-    topo = topo_entradas(segment) if not c.get('travamento') and not c2.get('travamento') else []
+    entradas = topo_entradas(segment)
+    topo = entradas if not c.get('travamento') and not c2.get('travamento') else []
     combs = {}
     for nome in COMBINACOES:
         f = fatores_fuste(segment['criteria'], nome)
@@ -416,6 +452,17 @@ def fuste(segment, n=21):
                                amostras_2=[dict(a, M=a['M'] + dmin) for a in am], M_base=am[0]['M'] + dmax)
         if antes:
             combs[nome]['amostras_2'] = [dict(y=y, V=esforcos_fuste_em(c2, y, f)[0], M=esforcos_fuste_em(c2, y, f)[1]) for y in ys]
+        # P.6c9d (D-2720): tração constante no fuste (também com o topo travado) e, em cada amostra, o menor M (empuxo com o
+        # fator favorável), que é o que mais traciona a face livre junto com ela
+        nt = topo_tracao(entradas, segment['criteria'], nome)
+        if nt > 0.:
+            fp = fatores_possiveis(segment['criteria'], nome)
+            fmin = {G_EMPUXO: min(fp['e']), G_Q_EMPUXO: min(fp['q']), G_AGUA: min(fp['w'])}
+            combs[nome]['N_tracao'] = nt
+            for chave, cg, d in (('amostras', c, combs[nome].get('topo', (0., 0.))[0]),
+                                 ('amostras_2', c2, combs[nome].get('topo', (0., 0.))[1])):
+                for a in combs[nome].get(chave, ()):
+                    a['M_menor'] = min(a['M'], esforcos_fuste_em(cg, a['y'], fmin)[1] + d)
     geo = [dict(y=y, t=espessura_fuste(sec, y), d=d_fuste(segment, y)) for y in ys]
     gc = segment['materials']['concrete_weight']
     N_base = gc * (sec['t_base'] + sec['t_top']) / 2. * (H - hb)
@@ -432,8 +479,11 @@ def fuste(segment, n=21):
                    'engaste; no fuste, o binário da excentricidade em relação à superfície média do topo, constante, com '
                    'o maior e o menor M por metro e o fator de cada caso pelo lado que solicita a face'
                    + (' (topo travado: só na estabilidade e na base)' if c2.get('travamento') else '')
-                   + '; o N das peças no fuste fica fora da flexão simples, como o peso próprio do fuste; com tração '
-                   'no topo sai aviso')
+                   + '; o N de compressão das peças no fuste fica fora da flexão simples, como o peso próprio do fuste')
+    if combs['ELU'].get('N_tracao'):
+        hip.append(f"Tração das peças no topo: Nd = {_n(_U.vt(combs['ELU']['N_tracao'], 'forca_m'), _U.ct(2))} {_U.ut('forca_m')} "
+                   'constante no fuste, à flexotração com o maior e o menor M da seção, sem concomitância (D-381) e sem o '
+                   'alívio do peso próprio do fuste (D-2720)')
     if sec.get('empuxo_haste', 'ativo') == 'repouso' and not c2.get('travamento'):
         hip[1] = "Haste livre em empuxo em repouso, K0 = 1 − sen φ' (Jaky, 1944), com terrapleno inclinado K0·(1 + sen β) (EN 1997-1, 9.5.2(6), hipótese a confirmar), nunca abaixo do ativo; opção do projeto. Estabilidade segue com o ativo."
     trav = None
@@ -466,7 +516,7 @@ def _carga(grupo, F, x, nome):
     return dict(grupo=grupo, F=F, x=x, nome=nome)
 
 
-def preparar_base(segment, subpressao='linear', topo=('N_max', 'M_max')):
+def preparar_base(segment, subpressao='linear'):
     """Dados da base independentes dos fatores (um trecho validado, fundação direta).
     Devolve {B, consoles {ponta, talao?: {x0, x1, face, cargas [{grupo, F (kN/m, > 0 para
     baixo), x, nome}]}}, grupos {grupo: {V, Mv, Mt}} (V > 0 para baixo; Mv = V·x e Mt = momento
@@ -494,14 +544,9 @@ def preparar_base(segment, subpressao='linear', topo=('N_max', 'M_max')):
                               Mv=emp['Ev'] * emp['x_ap'] - emp0['Ev'] * emp0['x_ap'],
                               Mt=emp['Eh'] * emp['y_ap_secao'] - emp0['Eh'] * emp0['y_ap_secao'])
     grupos[G_AGUA].update(V=ag['Uv'], Mv=ag['Uv'] * ag['x_ap'], Mt=ag['Uh'] * ag['y_ap_secao'])
-    # P.6c9c3 (D-381): peças apoiadas no topo, um grupo por caso em x_c = a + t_top/2, com o N e o binário da variante
-    # `topo` (N_max ou N_min; M_max ou M_min; M > 0 traciona o aterro e tira braço em torno da ponta); nenhum console
-    # recebe a carga direto, ela muda a reação do solo
-    x_c = a + sec['t_top'] / 2.
-    natureza = dict(NATUREZA)
-    for e in topo_entradas(segment):
-        natureza[e['grupo']] = e['natureza']
-        grupos[e['grupo']] = dict(V=e[topo[0]], Mv=e[topo[0]] * x_c - e[topo[1]], Mt=0.)
+    # P.6c9c3 (D-381): peças apoiadas no topo, em x_c = a + t_top/2; nenhum console recebe a carga direto, ela muda a
+    # reação do solo ou das estacas (`topo_resultantes`)
+    entradas = topo_entradas(segment)
     sp = _E.subpressao_base(B, emp.get('nivel_agua'), None, gamma_w=emp.get('gamma_w'),
                             distribuicao=subpressao)
 
@@ -546,7 +591,7 @@ def preparar_base(segment, subpressao='linear', topo=('N_max', 'M_max')):
         consoles['talao'] = dict(x0=xt, x1=B, face=xt, cargas=cg)
     return dict(B=B, consoles=consoles, grupos=grupos, U=sp['U'], M_U=sp['U'] * sp['x_ap'],
                 subpressao=sp, empuxo=emp, empuxo_sem_sobrecarga=emp0, forcas=forcas,
-                tipologia=tip, natureza=natureza)
+                tipologia=tip, topo=dict(entradas=entradas, x_c=a + sec['t_top'] / 2.) if entradas else None)
 
 
 def _reacao_console(dist, sp, f_w, x0, x1, face):
@@ -590,17 +635,19 @@ def resultantes_caso(grupos, U, M_U, fatores):
     return N, M, H
 
 
-def base_caso(dados, fatores):
-    """Um caso de carga da base com fatores {grupo: γ} (grupos ausentes = 0).
+def base_caso(dados, fatores, topo=(0., 0.)):
+    """Um caso de carga da base com fatores {grupo: γ} (grupos ausentes = 0) e a resultante de cálculo das peças no topo
+    `topo` = (V, Mv), somada a N e a M.
     N = Σ γ·V − γw·U; M (em torno de x = 0) = Σ γ·(Mv − Mt) − γw·M_U; e = B/2 − M/N (Das,
     cap. 8); distribuição de `estabilidade.distribuicao_tensoes`. Para cada console:
     M = Σ F_cima·braço − Σ F_baixo·braço (> 0 traciona a face inferior), V = Σ F_cima − Σ F_baixo.
     Devolve {fatores, N, M, e, regime, dist, ponta?: {M, V, F_reacao, M_reacao, F_cargas,
     M_cargas}, talao?: {...}}."""
     B = dados['B']
-    f = {g: fatores.get(g, 0.) for g in dados.get('natureza', NATUREZA)}
+    f = {g: fatores.get(g, 0.) for g in NATUREZA}
     fw = f[G_AGUA]
     N, M, _ = resultantes_caso(dados['grupos'], dados['U'], dados['M_U'], f)
+    N, M = N + topo[0], M + topo[1]
     e = B / 2. - M / N if N > 0 else math.inf
     dist = _S.distribuicao_tensoes(N, B, e)
     out = dict(fatores=f, N=N, M=M, e=e, regime=dist['regime'], dist=dist)
@@ -621,15 +668,17 @@ def _grupos_presentes(dados):
         pres.add(G_AGUA)
     for c in dados['consoles'].values():
         pres.update(k['grupo'] for k in c['cargas'] if abs(k['F']) > 1e-12)
-    return [g for g in dados.get('natureza', NATUREZA) if g in pres]
+    return [g for g in NATUREZA if g in pres]
 
 
 def casos_base(dados, criteria, combinacao):
-    """Todos os casos da combinação: produto dos fatores possíveis de cada grupo presente."""
+    """Todos os casos da combinação: produto dos fatores possíveis de cada grupo presente e, com peças no topo do fuste,
+    das resultantes extremas delas (`topo_resultantes`)."""
     fp = fatores_possiveis(criteria, combinacao)
     gs = _grupos_presentes(dados)
-    return [base_caso(dados, dict(zip(gs, fs)))
-            for fs in itertools.product(*(fp[dados.get('natureza', NATUREZA)[g]] for g in gs))]
+    topo = topo_resultantes(dados.get('topo'), fp)
+    return [base_caso(dados, dict(zip(gs, fs)), t)
+            for fs in itertools.product(*(fp[NATUREZA[g]] for g in gs)) for t in topo]
 
 
 def _envoltoria(casos, nome):
@@ -686,16 +735,9 @@ def esforcos_base(segment, subpressao='linear'):
                     d_ponta=d_ponta, d_talao=d_talao, bloco=bl, rigido=cls['rigido'],
                     avisos=avisos, hipoteses=hip)
     dados = preparar_base(segment, subpressao)
-    # P.6c9c3: com peças no topo, o maior e o menor N e M por metro (D-381), sem concomitância, na mesma envoltória
-    variantes = [dados] + ([preparar_base(segment, subpressao, v) for v in
-                            (('N_max', 'M_min'), ('N_min', 'M_max'), ('N_min', 'M_min'))]
-                           if topo_entradas(segment) else [])
     combs, avisos = {}, []
-    if any(e['N_min'] < -_TOL for e in topo_entradas(segment)):
-        avisos.append('Peças apoiadas no topo com tração (N < 0) em algum ponto: o fuste em flexão simples não '
-                      'considera a tração; confira a flexotração à mão (P.6c9c3).')
     for nome in COMBINACOES:
-        cs = [c for dv in variantes for c in casos_base(dv, segment['criteria'], nome)]
+        cs = casos_base(dados, segment['criteria'], nome)
         combs[nome] = dict(casos=cs, ponta=_envoltoria(cs, 'ponta'),
                            talao=_envoltoria(cs, 'talao'))
         if any(c['regime'] == 'fora' for c in cs):

@@ -214,6 +214,32 @@ def flexao_simples(Md, b, d, fck, fyk, gamma_c, gamma_s):
                 ok=x / d <= lim + 1e-12)
 
 
+def flexotracao(Md, Nd, b, h, d, d_oposta, fck, fyk, gamma_c, gamma_s):
+    """Armadura da face com altura útil `d` sob Md (kN·m, > 0 traciona esta face; pode ser < 0) e a tração Nd > 0 (kN) no
+    centro da seção b × h; `d_oposta` é a altura útil da armadura da outra face (P.6c9d, D-2720). Equilíbrio com o
+    diagrama da 17.2.2 (NBR 6118:2023), ys = d − h/2:
+      - resultante fora das armaduras: Msd = Md − Nd·ys > 0 → As = As,flexão(Msd) + Nd/fyd;
+      - resultante entre elas (seção toda tracionada, concreto fora): alavanca, F = (Nd·ys' + Md)/(ys + ys'), As = F/fyd;
+        F <= 0: a face está comprimida, As = 0.
+    A tração é um extremo ao longo do muro, então a face também resiste ao Md sozinho: a maior das duas As, e o x/d do
+    Md sozinho (o maior). Mesmo formato de `flexao_simples`."""
+    so_m = flexao_simples(max(Md, 0.), b, d, fck, fyk, gamma_c, gamma_s)
+    if so_m['As'] is None:
+        return so_m
+    ys, ys2, fyd = d - h / 2., d_oposta - h / 2., so_m['fyd']
+    Ms = Md - Nd * ys
+    if Ms > 0.:
+        fl = flexao_simples(Ms, b, d, fck, fyk, gamma_c, gamma_s)
+        if fl['As'] is None:                                     # armadura no lado comprimido do centro: Msd > Md
+            return fl
+        As, ok = fl['As'] + Nd / fyd, fl['ok'] and so_m['ok']
+    elif ys + ys2 <= _TOL:                                       # as duas camadas não formam binário
+        return dict(so_m, As=None, ok=False)
+    else:
+        As, ok = max((Nd * ys2 + Md) / (ys + ys2), 0.) / fyd, so_m['ok']
+    return dict(so_m, As=max(As, so_m['As']), ok=ok)
+
+
 # ============================================================================= cortante
 def vrd1_laje(d, As1, fck, gamma_c, bw=1., armadura_no_apoio=True, sigma_cp=0.):
     """NBR 6118:2026, 19.4.1 (lajes e elementos lineares com bw ≥ 5d, sem armadura transversal):
@@ -240,6 +266,26 @@ def estadio_ii(M, b, d, As, alpha_e=ALPHA_E_FISSURACAO):
     x = (-a + math.sqrt(a * a + 2. * b * a * d)) / b
     I = b * x ** 3 / 3. + a * (d - x) ** 2
     return dict(x=x, I=I, sigma_s=alpha_e * M * (d - x) / I)
+
+
+def tensao_flexotracao(M, N, b, h, d, d_oposta, As, alpha_e=ALPHA_E_FISSURACAO):
+    """σs (kPa) da armadura As da face com altura útil d, em serviço, sob M (> 0 traciona esta face) e a tração N > 0 no
+    centro (P.6c9d, D-2720). Resultante entre as armaduras: alavanca, σs = (N·ys' + M)/((ys + ys')·As) (0 se comprimida).
+    Fora: estádio II com a armadura desta face, Ms = M − N·ys = (b·x·σc/2)·(d − x/3), σs = αe·σc·(d − x)/x e
+    As·σs − b·x·σc/2 = N; x por bisseção (N = 0 dá o x do `estadio_ii`)."""
+    ys, ys2 = d - h / 2., d_oposta - h / 2.
+    Ms = M - N * ys
+    if Ms <= 0.:
+        return max((N * ys2 + M) / ((ys + ys2) * As), 0.) if ys + ys2 > _TOL else math.inf
+    lo, hi = 0., d
+    for _ in range(80):
+        x = (lo + hi) / 2.
+        Rc = Ms / (d - x / 3.)
+        if As * alpha_e * 2. * Rc / (b * x) * (d - x) / x - Rc > N:
+            lo = x
+        else:
+            hi = x
+    return (Ms / (d - lo / 3.) + N) / As
 
 
 def abertura_fissuras(phi_mm, sigma_s_mpa, rho_r, eta_1, fctm_mpa, Es=ES_MPA):
@@ -273,11 +319,13 @@ def tabela_17_2(sigma_s_mpa):
     return dict(sigma_tab=None, phi_max=None, s_max=None)
 
 
-def _fissuracao(M, b, d, h, bar, materials):
+def _fissuracao(M, b, d, h, bar, materials, N=0., d_oposta=None):
     """wk e Tab. 17.2 da face tracionada com M (kN·m/m, frequente) > 0 e a barra {diameter,
-    spacing}."""
+    spacing}. Com a tração N > 0 (P.6c9d), a σs da `tensao_flexotracao`, nunca abaixo da do M sozinho."""
     As = area_por_metro(bar['diameter'], bar['spacing']) / 1e4
-    e2 = estadio_ii(M, b, d, As)
+    e2 = estadio_ii(max(M, 0.), b, d, As) if N > 0. else estadio_ii(M, b, d, As)
+    if N > 0.:
+        e2['sigma_s'] = max(e2['sigma_s'], tensao_flexotracao(M, N, b, h, d, d_oposta, As))
     sig = e2['sigma_s'] / 1000.
     acri = area_critica(bar['diameter'], bar['spacing'], h, d)
     rho_r = math.pi * (bar['diameter'] / 1000.) ** 2 / 4. / acri
@@ -341,6 +389,10 @@ def _d_livre(segment, t):
 AVISO_ENGASTE_INVERTIDO = 'Momento no engaste invertido: ancoragem e nó não verificados para este caso; confira à mão.'
 
 
+AVISO_TRACAO_NO_TOPO = ('Peças apoiadas no topo com tração: o fuste foi dimensionado à flexotração (D-2720); a ligação da peça com o '
+                        'topo do muro e a suspensão da carga no nó do fuste com a base não são verificadas.')
+
+
 def _fuste(segment, es, checks, avisos):
     m, r, sec = segment['materials'], segment['reinforcement'], segment['section']
     fck, fyk, gc, gs = m['fck'], m['fyk'], m['gamma_c'], m['gamma_s']
@@ -356,44 +408,66 @@ def _fuste(segment, es, checks, avisos):
     am = []
     n_balanco = (len(fu['combinacoes']['ELU']['amostras'])
                  if fu['combinacoes']['ELU'].get('amostras_2') and fu.get('cargas_travado') else None)
+    nt_elu, nt_frq = (fu['combinacoes'][k].get('N_tracao', 0.) for k in ('ELU', 'FREQUENTE'))     # P.6c9d
     for i_am, (a, f, g) in enumerate(zip(elu, frq, geo)):
         t = g['t']
         gn = gamma_n_balanco(t)
         if t < .10 - 1e-9:
             avisos.append(f"Fuste com t = {_n(t * 100, 1)} cm < 10 cm (mínimo da NBR 6118:2026, "
                           "13.2.4.1, para lajes em balanço).")
-        Md, Vd = gn * a['M'], gn * abs(a['V'])
-        # face tracionada: aterro (M > 0) ou livre (M < 0)
-        if Md >= 0:
-            d, bar, As_f_ = g['d'], bar_s, As_s
-        else:
-            d, bar, As_f_ = _d_livre(segment, t), bar_f, As_f
-        fl = flexao_simples(abs(Md), 1., d, fck, fyk, gc, gs)
-        As_min = rho * t
-        As_calc = fl['As']
-        As_nec = None if As_calc is None else max(As_calc, As_min)
-        cort = vrd1_laje(d, As_f_, fck, gc)
-        fis = (_fissuracao(f['M'], 1., d, t, bar_s, m) if f['M'] > _TOL else
-               _fissuracao(-f['M'], 1., _d_livre(segment, t), t, bar_f, m) if f['M'] < -_TOL
-               else None)
-        am.append(dict(y=a['y'], t=t, d=d, gamma_n=gn, M=a['M'], V=a['V'], Md=Md, Vd=Vd,
-                       face='aterro' if Md >= 0 else 'livre', As_calc=As_calc, As_min=As_min,
-                       As_nec=As_nec, As_fornecida=As_f_, x_d=fl['x_d'], x_d_lim=fl['x_d_lim'],
-                       dominio=fl['dominio'], ok_xd=fl['ok'], VRd1=cort['VRd1'], k=cort['k'],
-                       rho1=cort['rho1'], tau_rd=cort['tau_rd'],
-                       M_freq=f['M'], sigma_s=fis['sigma_s'] if fis else 0.,
-                       wk=fis['wk'] if fis else 0., wk_fct=fis['wk_fct'] if fis else 0.,
-                       wk_rho=fis['wk_rho'] if fis else 0., fissuracao=fis))
-        if n_balanco is not None:
-            am[-1]['fase'] = 'balanço' if i_am < n_balanco else 'apoiada'
+        Vd, Nd = gn * abs(a['V']), gn * nt_elu
+        d_faces = dict(aterro=g['d'], livre=_d_livre(segment, t))
+        # face tracionada: aterro (M > 0) ou livre (M < 0); com tração no topo (P.6c9d), as duas, cada uma com o M que
+        # mais a traciona, e a cortante na do M
+        do_m = 'aterro' if gn * a['M'] >= 0 else 'livre'
+        for face in ('aterro', 'livre') if Nd > 0. else (do_m,):
+            bar, As_f_ = (bar_s, As_s) if face == 'aterro' else (bar_f, As_f)
+            d, d_op = d_faces[face], d_faces['livre' if face == 'aterro' else 'aterro']
+            if Nd > 0. or nt_frq > 0.:
+                M_, Mf = ((a['M'], f['M']) if face == 'aterro' else
+                          (a.get('M_menor', a['M']), f.get('M_menor', f['M'])))
+            else:
+                M_, Mf = a['M'], f['M']
+            sinal = 1. if face == 'aterro' else -1.
+            Md = gn * M_
+            if Nd > 0.:
+                fl = flexotracao(sinal * Md, Nd, 1., t, d, d_op, fck, fyk, gc, gs)
+                if fl['As'] is not None and fl['As'] <= _TOL and face != do_m:
+                    continue                                 # face comprimida, sem a cortante
+                fis = _fissuracao(sinal * Mf, 1., d, t, bar, m, nt_frq, d_op) if nt_frq > 0. or sinal * Mf > _TOL else None
+                if fis is not None and fis['sigma_s'] <= _TOL:
+                    fis = None
+            else:
+                fl = flexao_simples(abs(Md), 1., d, fck, fyk, gc, gs)
+                fis = (_fissuracao(f['M'], 1., d, t, bar_s, m) if f['M'] > _TOL else
+                       _fissuracao(-f['M'], 1., d_faces['livre'], t, bar_f, m) if f['M'] < -_TOL
+                       else None)
+            As_min = rho * t
+            As_calc = fl['As']
+            As_nec = None if As_calc is None else max(As_calc, As_min)
+            cort = vrd1_laje(d, As_f_, fck, gc, sigma_cp=-Nd / t)      # 19.4.1: σcp < 0 com a tração
+            am.append(dict(y=a['y'], t=t, d=d, gamma_n=gn, M=M_, V=a['V'], Md=Md, Vd=Vd if face == do_m else 0.,
+                           face=face, As_calc=As_calc, As_min=As_min,
+                           As_nec=As_nec, As_fornecida=As_f_, x_d=fl['x_d'], x_d_lim=fl['x_d_lim'],
+                           dominio=fl['dominio'], ok_xd=fl['ok'], VRd1=max(cort['VRd1'], _TOL), k=cort['k'],
+                           rho1=cort['rho1'], tau_rd=cort['tau_rd'],
+                           M_freq=Mf, sigma_s=fis['sigma_s'] if fis else 0.,
+                           wk=fis['wk'] if fis else 0., wk_fct=fis['wk_fct'] if fis else 0.,
+                           wk_rho=fis['wk_rho'] if fis else 0., fissuracao=fis))
+            if Nd > 0.:
+                am[-1]['Nd'] = Nd
+            if n_balanco is not None:
+                am[-1]['fase'] = 'balanço' if i_am < n_balanco else 'apoiada'
     # item 8.50: apoio baixo: a flexão da face livre está nas amostras, mas a ancoragem na base e o nó consideram só a face do aterro
     if any(abs(a['y'] - sec['base_height']) < 1e-6 and a['Md'] < -_TOL for a in am):
         avisos.append(AVISO_ENGASTE_INVERTIDO)
+    if nt_elu > 0.:
+        avisos.append(AVISO_TRACAO_NO_TOPO)
 
     # ---- flexão: todas as amostras (D-34 item 10), por face
     for face, nome, bar, As_forn in (('aterro', 'Flexão — face do aterro', bar_s, As_s),
                                      ('livre', 'Flexão — face livre', bar_f, As_f)):
-        sel = [a for a in am if a['face'] == face and (face == 'aterro' or a['Md'] < -_TOL)]
+        sel = [a for a in am if a['face'] == face and (face == 'aterro' or a['Md'] < -_TOL or a.get('Nd'))]
         if not sel:
             continue
 
@@ -407,13 +481,17 @@ def _fuste(segment, es, checks, avisos):
                f"Seção crítica y = {_n(crit['y'])} m: t = {_n(crit['t'] * 100, 1)} cm, "
                f"d = {_n(crit['d'] * 100, 2)} cm, γn = {_n(crit['gamma_n'])}, "
                f"Md = {_n(_U.vt(abs(crit['Md']), 'momento_m'), _U.ct(2))} {_U.ut('momento_m')}"]
+        if crit.get('Nd'):
+            mem.append(f"Tração das peças no topo Nd = {_n(_U.vt(crit['Nd'], 'forca_m'), _U.ct(2))} {_U.ut('forca_m')}: flexotração, "
+                       'Msd = Md − Nd·(d − t/2), As = As(Msd) + Nd/fyd; com a resultante entre as duas armaduras, a '
+                       'parcela da face pela alavanca (D-2720)')
         if crit['As_calc'] is None:
             mem.append('Md acima do momento máximo do bloco comprimido: seção insuficiente '
                        '(aumentar a espessura)')
         else:
             mem.append(f"x/d = {_n(crit['x_d'], 3)} (limite {_n(crit['x_d_lim'])}, domínio "
-                       f"{crit['dominio']}); As = Md/(fyd·(d − λx/2)) = {_cm2(crit['As_calc'])} "
-                       f"cm²/m")
+                       f"{crit['dominio']}); As {'' if crit.get('Nd') else '= Md/(fyd·(d − λx/2)) '}= "
+                       f"{_cm2(crit['As_calc'])} cm²/m")
             mem.append(f"As,mín = ρmín·b·t = {_n(rho * 100, 3)} %·100·{_n(crit['t'] * 100, 1)} = "
                        f"{_cm2(crit['As_min'])} cm²/m; As,nec = {_cm2(crit['As_nec'])} cm²/m")
         mem.append(f"As,ef = {_bar_txt(bar)} = {_cm2(As_forn)} cm²/m")
@@ -440,7 +518,7 @@ def _fuste(segment, es, checks, avisos):
            '(cortante na face, sem redução — D-34)',
            f"τRd = 0,25·fctd = {_n(crit['tau_rd'] / 1000, 4)} MPa; k = |1,6 − d| = "
            f"{_n(crit['k'], 3)}; ρ1 = {_n(crit['rho1'], 5)}",
-           f"VRd1 = τRd·k·(1,2 + 40ρ1)·b·d = {_n(_U.vt(crit['VRd1'], 'forca_m'), _U.ct(2))} {_U.ut('forca_m')}"]
+           f"VRd1 = {'[' if crit.get('Nd') else ''}τRd·k·(1,2 + 40ρ1){' − 0,15·Nd/t]' if crit.get('Nd') else ''}·b·d = {_n(_U.vt(crit['VRd1'], 'forca_m'), _U.ct(2))} {_U.ut('forca_m')}"]
     if not ok:
         mem.append('VSd > VRd1: muros não levam estribos (D-35) — aumentar a espessura ou a '
                    'armadura longitudinal')

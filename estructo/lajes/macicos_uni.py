@@ -16,7 +16,8 @@ Capitel de canto, encostado na viga em que as nervuras apoiam e na viga paralela
 - longitudinais em cada nervura e em cada meio de fileira dentro do capitel, b = largura do capitel / (n − 1), metade nas
   duas de fora, da viga ao fim da última coluna de peças que cabe inteira nele;
 - na transversal, a faixa da ponta e uma linha no meio de cada coluna sem peça. Dentro do capitel a largura é a média das
-  larguras da faixa da ponta e das colunas inteiras; fora dele, e na coluna que ele só corta, a da própria coluna.
+  larguras da faixa da ponta e das colunas inteiras; fora dele, e na coluna que ele só corta, a da própria coluna;
+- as barras do capitel têm os divisores de rigidez do capitel (flexão 1,6 e torção 6 no .GRE); as outras, a torção ÷ 100.
 """
 from __future__ import annotations
 
@@ -29,18 +30,18 @@ TOL = 1e-3
 @dataclass
 class MalhaMacica:
     """O que muda na malha: `novas` {(eixo, coordenada): [(de, até)]} (eixo "s" = barra ao longo da nervura), `larguras`
-    {(eixo, coordenada): [(de, até, b)]}, `cortadas` {t da nervura: [(de, até) sem barra]}, `nos` {(eixo, coordenada):
+    {(eixo, coordenada): [(de, até, b, no capitel)]}, `cortadas` {t da nervura: [(de, até) sem barra]}, `nos` {(eixo, coordenada):
     [posição]} (nó sem linha cruzada, onde a seção muda)."""
     novas: dict = field(default_factory=dict)
     larguras: dict = field(default_factory=dict)
     cortadas: dict = field(default_factory=dict)
     nos: dict = field(default_factory=dict)
 
-    def linha(self, eixo: str, c: float, de: float, ate: float, b: float, nova: bool = True) -> None:
+    def linha(self, eixo: str, c: float, de: float, ate: float, b: float, nova: bool = True, capitel: bool = False) -> None:
         chave = (eixo, round(c, 6))
         if nova:
             self.novas.setdefault(chave, []).append((de, ate))
-        self.larguras.setdefault(chave, []).append((de, ate, b))
+        self.larguras.setdefault(chave, []).append((de, ate, b, capitel))
 
 
 def _faixas(pares) -> list | None:
@@ -212,16 +213,16 @@ def _do_capitel(m: MalhaMacica, regiao: set, colunas, fileiras, meia: float, cap
         return False
     b = (d1 - d0) / (len(linhas) - 1)
 
-    def poe(eixo, c, de, ate, w, nova):
+    def poe(eixo, c, de, ate, w, nova, capitel):
         va, vb = (vt, vs) if eixo == "s" else (vs, vt)
-        m.linha(eixo, c * va, *vira(de, ate, vb), w, nova)
+        m.linha(eixo, c * va, *vira(de, ate, vb), w, nova, capitel)
 
     def no(eixo, c, onde):
         va, vb = (vt, vs) if eixo == "s" else (vs, vt)
         m.nos.setdefault((eixo, round(c * va, 6)), []).append(onde * vb)
     centros = {round((p + q) / 2, 6) for p, q in fils}
     for k, t in enumerate(linhas):
-        poe("s", t, -math.inf, s_fim, b / 2 if k in (0, len(linhas) - 1) else b, t in centros)
+        poe("s", t, -math.inf, s_fim, b / 2 if k in (0, len(linhas) - 1) else b, t in centros, True)
         if t not in centros:
             no("s", t, s_fim)
     ponta = inteiras[0][0] - face
@@ -229,15 +230,16 @@ def _do_capitel(m: MalhaMacica, regiao: set, colunas, fileiras, meia: float, cap
     if ponta > 0.01:                                             # a faixa da ponta: a linha dela já existe na malha
         ate = parcial[1] if parcial else nervura_fora
         c = face + ponta / 2
-        poe("t", c, -math.inf, ate, media, False)
+        poe("t", c, -math.inf, ate, media, False, True)
         if parcial:
             no("t", c, ate)
     for p, q in inteiras:
         ate = parcial[0] if parcial else nervura_fora
-        poe("t", (p + q) / 2, -math.inf, nervura_fora, q - p, True)
-        m.larguras[("t", round((p + q) / 2 * vs, 6))] = [(*vira(-math.inf, ate, vt), media), (*vira(ate, math.inf, vt), q - p)]
+        poe("t", (p + q) / 2, -math.inf, nervura_fora, q - p, True, False)
+        m.larguras[("t", round((p + q) / 2 * vs, 6))] = [(*vira(-math.inf, ate, vt), media, True),
+                                                             (*vira(ate, math.inf, vt), q - p, False)]
         if parcial:
             no("t", (p + q) / 2, ate)
     for p, q in cols[len(inteiras):]:
-        poe("t", (p + q) / 2, -math.inf, nervura_fora, q - p, True)
+        poe("t", (p + q) / 2, -math.inf, nervura_fora, q - p, True, False)
     return True

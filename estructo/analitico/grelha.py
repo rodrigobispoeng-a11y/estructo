@@ -1759,9 +1759,12 @@ class _Gerador:
                 sec_l = self.secao(bl, r.espessura)
                 self.__dict__.setdefault("_secoes_centro", set()).add(sec_l)
                 macico = (sec_l, 1.0 / self.p("grelha_divisor_torcao_nervuras"), 1.0, None)
-            b_uni = self.largura_no_macico_uni(direcao, c, m[0] if direcao == "x" else m[1])
-            if b_uni is not None:                         # D-2556 e D-2557: região maciça da unidirecional
-                macico = (self.secao(b_uni, r.espessura), 1.0 / self.p("grelha_divisor_torcao_nervuras"), 1.0, b_uni)
+            uni = self.no_macico_uni(direcao, c, m[0] if direcao == "x" else m[1])
+            if uni is not None:                           # D-2556 e D-2557: região maciça da unidirecional
+                b_uni, no_capitel = uni
+                macico = (self.secao(b_uni, r.espessura),
+                          1.0 / self.p("grelha_capitel_divisor_torcao" if no_capitel else "grelha_divisor_torcao_nervuras"),
+                          1.0 / self.p("grelha_capitel_divisor_flexao") if no_capitel else 1.0, b_uni)
             rigidez = None
             if macico is not None:
                 secao, fj_barra, fi_barra, b_macico = macico
@@ -2422,9 +2425,12 @@ class _Gerador:
         n, contorno = r.nervura, [tuple(map(float, q)) for q in r.contorno]
         if not n.forma.comprimento > 0.0 or self.p("grelha_nervurada_uni_faixas_tqs") < 0.5:
             return None
-        vigas, pilares, aberturas = en.obstaculos_da_planta(self.ed, self.pav.id)
+        vigas, pilares, _shafts = en.obstaculos_da_planta(self.ed, self.pav.id)
+        # todas as aberturas da planta: o furo importado do TQS volta como abertura do tipo "Furo em laje"
+        aberturas = [pt.ler(a, self.pav.id, self.k).contorno for a in self.pav.aberturas]
         vazados = [[tuple(map(float, q)) for q in f] for f in r.furos if len(f) >= 3] + \
-            [a for a in ([tuple(map(float, q)) for q in a] for a in aberturas) if pg.se_sobrepoem(a, contorno)]
+            [a for a in ([tuple(map(float, q)) for q in a] for a in aberturas)
+             if len(a) >= 3 and pg.area_comum(a, contorno) > 1e-6]
         capiteis = [[tuple(map(float, q)) for q in c] for c in n.capiteis if len(c) >= 3]
         if (vazados or capiteis) and self.p("grelha_nervurada_uni_macicos_tqs") < 0.5:
             return None
@@ -2512,11 +2518,12 @@ class _Gerador:
             dados["cortadas"][(dv, na_malha(dv, t))] = trechos
         self._nerv["macicos_uni"] = dados
 
-    def largura_no_macico_uni(self, direcao, c, t) -> float | None:
-        """b do retângulo da barra da linha `c` com o meio em `t`, nas regiões maciças da unidirecional; None fora."""
-        for a, z, b in (self._nerv or {}).get("macicos_uni", {}).get("larguras", {}).get((direcao, c), ()):
+    def no_macico_uni(self, direcao, c, t) -> tuple[float, bool] | None:
+        """(b do retângulo, é do capitel?) da barra da linha `c` com o meio em `t`, nas regiões maciças da unidirecional;
+        None fora."""
+        for a, z, b, no_capitel in (self._nerv or {}).get("macicos_uni", {}).get("larguras", {}).get((direcao, c), ()):
             if a < t < z:
-                return b
+                return b, no_capitel
         return None
 
     def secao_da_laje(self, r, m, direcao, largura, fj) -> tuple[str, float, float]:
@@ -2534,7 +2541,7 @@ class _Gerador:
                 b = cap["b"] if self.p("grelha_largura_secao_malha") >= 0.5 else largura
                 return self.secao(b, cap["h"]), fj, 1.0 / self.p("grelha_capitel_macica_divisor_flexao")
             return self.secao(largura, r.espessura), fj, 1.0
-        # D-2557: na unidirecional o capitel já entrou pelas barras da região maciça (`largura_no_macico_uni`)
+        # D-2557: na unidirecional o capitel já entrou pelas barras da região maciça (`no_macico_uni`)
         if not nv.get("macicos_uni") and any(pg.ponto_no_poligono(m, c) != pg.FORA for c in nv["capiteis"]):
             return (self.secao(largura, r.espessura), 1.0 / self.p("grelha_capitel_divisor_torcao"),
                     1.0 / self.p("grelha_capitel_divisor_flexao"))

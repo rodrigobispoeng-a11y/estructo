@@ -268,6 +268,12 @@ class ParametrosArmacao:
     # `vigas_positivo_apoio_interno`; aqui 10φ, para os cálculos avulsos e os oráculos à mão
     positivo_apoio_interno: str = "10φ além da face (18.3.2.4.1)"
 
+    # VI.11d2s7 (D-2621, 23/12/2026): as barras de baixo que chegam a um apoio cujo negativo pede armadura dupla cobrem a
+    # As′ dele (17.2.2 e 14.6.4.3), ancoradas por ℓb,nec além da face (9.4.2.5), como o TQS, que arma o vão com a maior
+    # entre a As do M+ e a As′ das pontas (D-2443). Critério `vigas_comprimida_do_apoio_embaixo`; aqui desligado (só o
+    # aviso), para os cálculos avulsos e os oráculos à mão
+    comprimida_do_apoio: bool = False
+
     def fina_demais(self, phi: float, n: int) -> bool:
         """D-1825: n barras de φ fina passam do limite `max_barras_finas`."""
         return bool(self.max_barras_finas) and phi < PHI_FINA - 1e-9 and n > self.max_barras_finas
@@ -373,6 +379,14 @@ def emendar(b: BarraViga, l0: float, pontos: list[float]) -> list[BarraViga]:
         sa, ge = e - l0 / 2, 0.0
     pecas.append(dataclasses.replace(b, s0=round(sa, 4), gancho_e=ge))
     return pecas
+
+
+def area_de_baixo_no_ponto(barras: list[BarraViga], x: float, lb) -> float:
+    """D-2621: área (cm²) das barras de baixo que trabalham na abscissa x, cada uma pela fração da ancoragem reta que
+    tem até a ponta mais próxima (9.4.2.5: ℓ/ℓb, no máximo 1; gancho não conta na barra comprimida, 9.4.2.1). `lb(φ)`:
+    ℓb (m) embaixo."""
+    return sum(b.qtd * pm.area_barra(b.phi) * min(1.0, max(0.0, min(x - b.s0, b.s1 - x)) / lb(b.phi))
+               for b in barras if b.face == INFERIOR)
 
 
 def _juntar_iguais(barras: list[BarraViga]) -> list[BarraViga]:
@@ -1823,14 +1837,46 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
 
     automaticas: dict[str, float] = {}               # D-1030: rótulo da seção → φ escolhida (`bitolas_flexao`)
 
-    def armadura(sf: SecaoFlexao, positivo: bool, bh: tuple[float, float] | None = None, ramos: int = 2
-                 ) -> tuple[int, dt.Arranjo, float, float]:
+    def as_comp_do_apoio(apoio: ApoioViga | None) -> float:
+        """D-2621: As′ (cm²) que o negativo do apoio pede embaixo: a maior entre a do dimensionamento e a da conta do vão
+        do TQS (D-2569); 0 sem armadura dupla ou com o critério desligado."""
+        s = flex.get(f"Apoio {apoio.nome}") if apoio is not None and par.comprimida_do_apoio else None
+        if s is None or not s.resultado.armadura_dupla:
+            return 0.0
+        return max(s.resultado.as_comp, s.as_comp_vao or 0.0)
+
+    def alem_da_face(apoio: ApoioViga, qtd: int, phi_: float, h_: float) -> float:
+        """Quanto (m) as barras de baixo passam da face do apoio interno: 10φ (18.3.2.4 c) e, com As′ a cobrir, o
+        ℓb,nec = ℓb·As′/As,ef da barra reta comprimida (9.4.2.5), no mínimo 0,3·ℓb, 10φ e 10 cm (D-2621)."""
+        dez, comp = 10 * phi_ / 1000.0, as_comp_do_apoio(apoio)
+        if comp <= 0.0:
+            return dez
+        l_b = lb(phi_, False, h_)
+        return max(dez, 0.10, 0.3 * l_b, l_b * min(1.0, comp / (qtd * pm.area_barra(phi_))))
+
+    def porta_de_baixo(v: VaoViga, bh: tuple[float, float]) -> tuple[int, float, str]:
+        """(n, φ, complemento da descrição) do porta-estribos de baixo do vão sem positivo ou do balanço; com As′ num
+        dos apoios dele, as barras que a cobrem (φ `phi_comp`), se couberem na largura (D-2621)."""
+        comp = max(as_comp_do_apoio(v.apoio_esq), as_comp_do_apoio(v.apoio_dir))
+        if comp > n_porta * pm.area_barra(par.phi_porta) + 1e-9:
+            phi_ = max(par.phi_porta, par.phi_comp)
+            n = max(n_porta, dt.barras_para_area(comp, phi_))
+            try:
+                if max(b.prof for b in arranjo(n, phi_, bh[0]).barras) < bh[1] / 2:
+                    return n, phi_, " e As′"
+            except dt.ErroDetalhamento:
+                pass
+        return n_porta, par.phi_porta, ""
+
+    def armadura(sf: SecaoFlexao, positivo: bool, bh: tuple[float, float] | None = None, ramos: int = 2,
+                 as_minima: float = 0.0) -> tuple[int, dt.Arranjo, float, float]:
         """(n, arranjo, MRd, φ): n barras pela As do V.5 e, se o arranjo real (camadas a mais baixam o d) não resiste a
         |Md|, mais uma barra até resistir (17.2.2), no máximo o dobro; com As′ o MRd só das tracionadas fica para o
         aviso de cobertura. Com estribo de 4 ou 6 ramos (D-412), n ≥ ramos com todas na 1ª camada (uma por vértice):
-        entre φ `phi_long` e as bitolas menores até `phi_min_vertices`, a de menor área de aço (empate: a maior φ)."""
+        entre φ `phi_long` e as bitolas menores até `phi_min_vertices`, a de menor área de aço (empate: a maior φ).
+        `as_minima` (cm²): área que as barras têm de cobrir de todo modo (a As′ dos apoios, D-2621)."""
         bw_ = None if bh is None else bh[0]
-        as_total = sf.resultado.as_adotada + delta_torcao(sf)            # D-408: ΔAsl somado à flexão, como no TQS
+        as_total = max(sf.resultado.as_adotada + delta_torcao(sf), as_minima)     # D-408: ΔAsl somado à flexão (TQS)
 
         def com(phi_: float, n_min: int):
             nb = max(n_min, dt.barras_para_area(as_total, phi_))
@@ -1840,9 +1886,10 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
             while not sf.resultado.armadura_dupla and m_rd < abs(sf.md) * (1 - 1e-9) and nb < limite:
                 try:
                     novo = arranjo(nb + 1, phi_, bw_, positivo)
-                except dt.ErroDetalhamento:
+                    m_novo = mrd(novo, positivo, bh, sf.resultado.sec)
+                except (dt.ErroDetalhamento, fx.ErroEntrada):    # D-2622: camadas até sair da seção (fina demais)
                     break
-                nb, arr, m_rd = nb + 1, novo, mrd(novo, positivo, bh, sf.resultado.sec)
+                nb, arr, m_rd = nb + 1, novo, m_novo
             return nb, arr, m_rd, phi_
 
         imposta = dict(par.bitolas_impostas).get(sf.rotulo)
@@ -1858,7 +1905,7 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
             for phi_ in sorted(x for x in par.bitolas_flexao if any(abs(x - y) < 1e-9 for y in par.bitolas)):
                 try:
                     nb, arr, m_rd, _f = com(phi_, ramos if vertices else 2)
-                except dt.ErroDetalhamento:
+                except (dt.ErroDetalhamento, fx.ErroEntrada):    # D-2622: essa bitola não cabe; tenta a seguinte
                     continue
                 if vertices and not (arr.por_camada and arr.por_camada[0] >= ramos):
                     continue
@@ -1883,7 +1930,7 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
         for phi_ in [x for x in par.bitolas if par.phi_min_vertices - 1e-9 <= x <= phi + 1e-9]:
             try:
                 nb, arr, m_rd, _f = com(phi_, ramos)
-            except dt.ErroDetalhamento:
+            except (dt.ErroDetalhamento, fx.ErroEntrada):        # D-2622
                 continue
             if arr.por_camada and arr.por_camada[0] >= ramos:
                 opcoes.append((nb * pm.area_barra(phi_), -phi_, (nb, arr, m_rd, phi_)))
@@ -1921,24 +1968,38 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
     for v in vaos:
         if v.balanco:
             raiz = v.apoio_dir if v.apoio_esq is None else v.apoio_esq
-            p10 = 10 * par.phi_porta / 1000.0
+            bh_ = tuple(x * CM for x in ent.secao_vao(v))
+            n_b, phi_b, mais = porta_de_baixo(v, bh_)
+            p10 = 10 * phi_b / 1000.0                 # passa da outra face do apoio: com a As′, ao menos ℓb,nec da raiz
+            if as_comp_do_apoio(raiz) > 0.0:
+                p10 = max(p10, alem_da_face(raiz, n_b, phi_b, bh_[1]) - raiz.largura)
+            pm_b = perna_minima(phi_b, pv.fyk)
             if v.apoio_esq is None:
-                barra(INFERIOR, n_porta, par.phi_porta, ini, raiz.s1 + p10, pm_porta, 0.0, "porta-estribos do balanço",
+                barra(INFERIOR, n_b, phi_b, ini, raiz.s1 + p10, pm_b, 0.0, f"porta-estribos{mais} do balanço",
                       papel=PORTA)
             else:
-                barra(INFERIOR, n_porta, par.phi_porta, raiz.s0 - p10, fim, 0.0, pm_porta, "porta-estribos do balanço",
+                barra(INFERIOR, n_b, phi_b, raiz.s0 - p10, fim, 0.0, pm_b, f"porta-estribos{mais} do balanço",
                       papel=PORTA)
             continue
         sf: SecaoFlexao | None = flex.get(f"Vão {v.indice}")
-        p10 = 10 * par.phi_porta / 1000.0
+        bwv, hv = (x * CM for x in ent.secao_vao(v))                    # D-411: a seção do vão
         if sf is None:
-            positivos_aos_apoios[v.indice] = barra(INFERIOR, n_porta, par.phi_porta, v.s0 - p10, v.s1 + p10, 0.0, 0.0,
-                                                   "porta-estribos (sem positivo)", papel=PORTA)
+            n_b, phi_b, mais = porta_de_baixo(v, (bwv, hv))
+            positivos_aos_apoios[v.indice] = barra(
+                INFERIOR, n_b, phi_b, v.s0 - alem_da_face(v.apoio_esq, n_b, phi_b, hv),
+                v.s1 + alem_da_face(v.apoio_dir, n_b, phi_b, hv), 0.0, 0.0,
+                f"porta-estribos{mais} (sem positivo)", papel=PORTA)
             continue
         r = sf.resultado
-        bwv, hv = (x * CM for x in ent.secao_vao(v))                    # D-411: a seção do vão
         ramos_v = cortantes[v.indice].estribos.ramos
-        nb, arr, m_rd, phi_v = armadura(sf, True, (bwv, hv), ramos_v)
+        comp_v = max(as_comp_do_apoio(v.apoio_esq), as_comp_do_apoio(v.apoio_dir))
+        try:
+            nb, arr, m_rd, phi_v = armadura(sf, True, (bwv, hv), ramos_v, comp_v)
+        except (dt.ErroDetalhamento, fx.ErroEntrada):  # a As′ não cabe embaixo: o positivo de antes, com o aviso do apoio
+            if comp_v <= 0.0:
+                raise
+            comp_v = 0.0
+            nb, arr, m_rd, phi_v = armadura(sf, True, (bwv, hv), ramos_v)
         frac = 1 / 3                                  # 18.3.2.4 a
         for apoio in (v.apoio_esq, v.apoio_dir):
             if abs(min(m_apoio(apoio), 0.0)) > 0.5 * sf.md:
@@ -1947,6 +2008,8 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
         if r.as_min >= r.as_calc - 1e-12:             # armadura mínima governa: todas vão aos apoios
             n_corr = nb
         n_corr = max(n_corr, min(nb, ramos_v))        # D-412: uma barra em cada vértice do estribo até os apoios
+        if comp_v > 0.0:                              # D-2621: as que cobrem a As′ das pontas vão aos apoios
+            n_corr = max(n_corr, min(nb, dt.barras_para_area(comp_v, phi_v)))
         t = None
         if nb > n_corr:                               # corte: onde Md passa da capacidade das que vão aos apoios
             cap = m_rd * n_corr / nb
@@ -2019,7 +2082,8 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
                                   "apoio ou use barras mais finas.")
             else:                                     # apoio interno: 10φ além da face (18.3.2.4 c)
                 ganchos.append(0.0)
-                pontas.append(apoio.s0 + 10 * phi_v / 1000.0 if direita else apoio.s1 - 10 * phi_v / 1000.0)
+                alem = alem_da_face(apoio, n_corr, phi_v, hv)               # D-2621: ℓb,nec onde há As′ a cobrir
+                pontas.append(apoio.s0 + alem if direita else apoio.s1 - alem)
         positivos_aos_apoios[v.indice] = barra(INFERIOR, n_corr, phi_v, pontas[0], pontas[1], ganchos[0], ganchos[1],
                                                f"positivo do vão {v.indice} (até os apoios)", m_rd / nb)
         if t is not None:
@@ -2187,8 +2251,20 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
                                  f"{crit_txt} de {_n(t[0], 3)} a {_n(t[1], 3)} m; + aℓ = {_al_lados(a_ls)} + ℓb = "
                                  f"{_n(l_b * CM, 1)} cm"))
         if r.armadura_dupla:
-            avisos.append(f"{apoio.nome}: o negativo pede armadura dupla (As′ = {_n(r.as_comp)} cm²); confira se as "
-                          "barras positivas que chegam ao apoio cobrem As′.")
+            comp = as_comp_do_apoio(apoio)
+            # D-2621: a menor área ancorada embaixo nas faces do apoio que têm vão
+            tem = min((area_de_baixo_no_ponto(barras, x, lambda f: lb(f, False, hv))
+                       for x, v in ((apoio.s0, lados[0]), (apoio.s1, lados[1])) if v is not None), default=0.0)
+            if comp > 0.0 and tem >= comp - 0.005:
+                comprimentos.append((f"As′ embaixo em {apoio.nome}", f"{_n(tem)} cm² ≥ {_n(comp)} cm²",
+                                     "barras de baixo ancoradas nas faces do apoio pela fração de ℓb (17.2.2, 9.4.2.5; "
+                                     "D-2621)"))
+            elif comp > 0.0:
+                avisos.append(f"{apoio.nome}: o negativo pede armadura dupla (As′ = {_n(comp)} cm²) e as barras de "
+                              f"baixo ancoradas no apoio somam {_n(tem)} cm². Aumente a seção ou o apoio.")
+            else:
+                avisos.append(f"{apoio.nome}: o negativo pede armadura dupla (As′ = {_n(r.as_comp)} cm²); confira se "
+                              "as barras positivas que chegam ao apoio cobrem As′.")
         if arr.ah < arr.ah_min - 1e-9:
             avisos.append(f"{apoio.nome}: espaçamento livre de {_n(arr.ah)} cm menor que ah,mín = "
                           f"{_n(arr.ah_min)} cm (18.3.2.2).")

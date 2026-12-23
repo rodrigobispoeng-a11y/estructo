@@ -4173,6 +4173,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     if face == CISALHAMENTO:                  # sem barras de flexão: nada para o 3D nem para a conferência das barras
         for chave in ("lajes_3d", "distribuicao_3d", "papeis"):
             del doc.aplicacao[chave]
+        doc.aplicacao["estribos"] = resumo_dos_estribos(processadas)      # a planta se refaz quando o cálculo deles muda
     if _TEXTOS_RAPIDOS:
         doc.aplicacao[TEXTOS_RAPIDOS] = True
     return doc
@@ -4357,6 +4358,27 @@ def encomendadas(encomendas: dict):
         yield
     finally:
         _ENCOMENDAS = anterior
+
+
+def resumo_dos_estribos(processadas) -> list:
+    """D-2615: o cálculo dos estribos de cada faixa, na `aplicacao` da planta de cisalhamento. É por ele que o detalhamento
+    sabe que a planta otimizada tem de ser refeita e que a editada ou verificada ficou desatualizada."""
+    saida = []
+    for lp in processadas:
+        for fe in (lp.nervurada.faixas_estribos if getattr(lp, "nervurada", None) is not None else ()):
+            e = fe.estribo
+            if e.quantidade > 0:
+                saida.append([lp.laje_id, fe.direcao, [round(float(c), 4) for c in fe.coords], round(float(fe.faixa or 0.0), 4),
+                              int(fe.nervuras), e.lado, round(float(e.inicio), 4), float(e.phi), int(e.ramos), int(e.linhas),
+                              round(float(e.s), 4), int(e.quantidade), e.largura_cm, e.altura_cm, e.comprimento_cm])
+    return saida
+
+
+def leva_estribos(doc) -> bool:
+    """O documento é uma planta positiva de lajes de antes da D-2615, com os estribos junto das barras de flexão?"""
+    a = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
+    return a.get("tipo") == TIPO and a.get("face") == dm.INFERIOR and any(
+        o.ferro is not None and o.ferro.tipo == "estribo" for o in doc.objetos)
 
 
 def tem_estribos(processadas) -> bool:

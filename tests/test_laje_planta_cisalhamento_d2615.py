@@ -125,3 +125,93 @@ def test_sem_estribo_nao_ha_planta_nem_folha():
         docs, _avisos = ld.documentos(proj, ed, pavimentos={ed.pavimentos[1].id})
     assert not any(d.aplicacao.get("face") == ld.CISALHAMENTO for d in docs)
     assert {d.aplicacao["folha_lajes"] for d in docs} == {"positiva", "negativa"}
+
+
+# --- atualização pelo «Detalhar elementos» --------------------------------------------------------------------------------
+@pytest.fixture()
+def detalhado(caso):
+    """O Piso 1 já detalhado: as plantas no edifício, geradas e com os textos otimizados."""
+    proj, ed0, docs = caso
+    ed = copy.copy(ed0)
+    ed.documentos = copy.deepcopy(list(docs))
+    for d in ed.documentos:
+        d.aplicacao.pop(ld.TEXTOS_RAPIDOS, None)
+    return proj, ed, copy.deepcopy(list(docs))
+
+
+def _detalhar(proj, ed, docs):
+    from estructo.aplicacoes import detalhar as dt
+    return dt.detalhar(proj, ed, ("lajes",), docs=docs, avisos=[], pavimentos=frozenset({ed.pavimentos[1].id}))
+
+
+def _com_outro_calculo(docs):
+    """Como se a carga tivesse mudado: um estribo a mais na primeira faixa, no desenho e no resumo do cálculo."""
+    cis = _da_face(docs, ld.CISALHAMENTO)
+    f = _ferros(cis)[0]
+    f.faixa = [*f.faixa[:3], f.faixa[3] + 1]
+    cis.aplicacao["estribos"][0][11] += 1
+    return cis.nome
+
+
+def test_planta_otimizada_se_refaz_quando_os_estribos_mudam(detalhado):
+    proj, ed, novos = detalhado
+    nome = _da_face(novos, ld.CISALHAMENTO).nome
+    assert nome in _detalhar(proj, ed, novos).iguais
+    _com_outro_calculo(novos)
+    assert nome in _detalhar(proj, ed, novos).refeitos
+
+
+def test_planta_verificada_fica_desatualizada_quando_os_estribos_mudam(detalhado):
+    from estructo.desenho import verificacao as vf
+    proj, ed, novos = detalhado
+    _da_face(ed.documentos, ld.CISALHAMENTO).verificacao = vf.VERIFICADA
+    for d in novos:
+        d.aplicacao.pop(ld.TEXTOS_RAPIDOS, None)
+    nome = _da_face(novos, ld.CISALHAMENTO).nome
+    assert nome not in _detalhar(proj, ed, novos).desatualizados
+    _com_outro_calculo(novos)
+    assert nome in _detalhar(proj, ed, novos).desatualizados
+
+
+def test_resumo_muda_com_a_carga(caso):
+    """O resumo vem do dimensionamento: cada campo que muda o desenho muda o resumo."""
+    from estructo.lajes import processamento as lpr
+    proj, ed, docs = caso
+    res = lpr.processar_pavimento(proj, ed, ed.pavimentos[1].id)
+    lajes = sorted(res.lajes.values(), key=lambda lp: lp.nome)
+    antes = ld.resumo_dos_estribos(lajes)
+    assert antes == _da_face(docs, ld.CISALHAMENTO).aplicacao["estribos"]
+    e = next(fe.estribo for lp in lajes for fe in lp.nervurada.faixas_estribos if fe.estribo.quantidade > 0)
+    for campo in ("s", "phi", "inicio"):
+        valor = getattr(e, campo)
+        setattr(e, campo, valor + 1)
+        assert ld.resumo_dos_estribos(lajes) != antes, campo
+        setattr(e, campo, valor)
+
+
+@pytest.mark.parametrize("verificada", [False, True])
+def test_projeto_antigo_com_os_estribos_na_positiva(detalhado, verificada):
+    """A positiva antiga, mesmo otimizada, perde os estribos; a verificada fica como está, com aviso."""
+    from estructo.desenho import verificacao as vf
+    proj, ed, novos = detalhado
+    cis, pos = _da_face(ed.documentos, ld.CISALHAMENTO), _da_face(ed.documentos, dm.INFERIOR)
+    pos.objetos += [o for o in cis.objetos if o.ferro is not None]
+    ed.documentos.remove(cis)
+    if verificada:
+        pos.verificacao = vf.VERIFICADA
+    r = _detalhar(proj, ed, novos)
+    assert r.novos == [cis.nome]
+    assert (pos.nome in r.refeitos) is not verificada
+    assert any("duas vezes" in a for a in r.avisos) is verificada
+
+
+@pytest.mark.parametrize("verificada", [False, True])
+def test_sem_estribo_a_planta_gerada_sai_do_projeto(detalhado, verificada):
+    from estructo.desenho import verificacao as vf
+    proj, ed, novos = detalhado
+    cis = _da_face(ed.documentos, ld.CISALHAMENTO)
+    if verificada:
+        cis.verificacao = vf.VERIFICADA
+    r = _detalhar(proj, ed, [d for d in novos if d.aplicacao.get("face") != ld.CISALHAMENTO])
+    assert (cis.id in {e.id for e in r.diferenca.apagados}) is not verificada
+    assert (cis.nome in r.sem_elemento) is verificada

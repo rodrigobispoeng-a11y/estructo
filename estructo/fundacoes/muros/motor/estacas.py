@@ -386,7 +386,7 @@ def acoes_trecho(segment, subpressao='linear'):
             sp['V'] += f['V']
             sp['Mv'] += f['M']
     grupos[G_SOLO_PONTA] = sp
-    return dict(grupos=grupos, U=dados['U'], M_U=dados['M_U'], dados=dados)
+    return dict(grupos=grupos, U=dados['U'], M_U=dados['M_U'], dados=dados, topo=dados['topo'])
 
 
 def recorte_cunha(segment):
@@ -470,10 +470,12 @@ def casos_binario(acoes, est, criteria, combinacao, variante=VARIANTE_BLOCO):
     fp = _F.fatores_possiveis(criteria, _FATORES_DE[combinacao])
     gs = _presentes(acoes)
     casos = []
-    for fs in itertools.product(*(fp[_NATUREZA[g]] for g in gs)):
+    # P.6c9d (D-2721): e as resultantes extremas das peças no topo do fuste
+    for fs, topo in itertools.product(itertools.product(*(fp[_NATUREZA[g]] for g in gs)), _F.topo_resultantes(acoes.get('topo'), fp)):
         fat = dict(zip(gs, fs))
         # N = Σγ·V − γw·U; M_O = Σγ·(Mv − Mt) − γw·M_U; H = Σγ·H (mesma conta da base direta)
         N, M, H = _F.resultantes_caso(acoes['grupos'], acoes['U'], acoes['M_U'], fat)
+        N, M = N + topo[0], M + topo[1]
         r = reacoes_binario(N, M, est['x_front'], est['x_back'], est['s_front'], est['s_back'],
                             H=H)
         r.update(fatores=fat, N=N, M_O=M, variante=variante)
@@ -542,6 +544,9 @@ def binario_trecho(segment, subpressao='linear'):
            'informada (D-53, D-54)',
            'Combinação característica = fatores da rara (ψ = 1); ELU com cada grupo favorável ou '
            'desfavorável, envoltória (NBR 8681:2003; NBR 6118:2026, Tab. 11.1; D-34)']
+    if acoes.get('topo'):
+        hip.append('Peças apoiadas no topo do fuste nas estacas e no bloco com o maior e o menor N e M por metro ao longo do '
+                   'muro (espraiamento a 45° até o engaste, D-381), sem a média do muro inteiro (hipótese conservadora, D-2721)')
     if cunha is not None:
         hip.append(f"Envoltória com uma segunda variante das ações (D-203, item 8.72): solo "
                    f"estabilizante só da cunha do talão (plano do fim do talão a θ = 45° − φ'/2 = "

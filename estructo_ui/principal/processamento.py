@@ -69,6 +69,7 @@ class ProcessamentoMixin:
         # RR.12: as da análise (sem os cabos em planta, que o Gerar acrescenta e a grelha não lê)
         self.assinaturas_global = {**(getattr(self, "assinaturas_global", None) or {}),
                                    e.id: prc.assinaturas_da_analise(e, self.projeto.criterios)}
+        self._registrar_global(e, r, grupos, self.assinaturas_global[e.id])
         # GD.5 (14/12/2026): o último global guardado antes da janela dos relatórios (que também o guarda): o «Gerar
         # detalhamento» reaproveita as grelhas dele mesmo sem a janela (emissão sem tela, `tools/emitir_obra`)
         self.resultado_global = (e.id, r, titulo, duracao)
@@ -81,6 +82,17 @@ class ProcessamentoMixin:
         coleta_lixo.congelar_resultados()   # VE.14: o resultado guardado sai das coletas de ciclos depois da completa
         self.mostrar_relatorio_global(e, r, titulo, duracao)
         return r
+
+    def _registrar_global(self, e, r, grupos, da_analise) -> None:
+        """SF.7: o edifício guarda que o global foi processado, para o plano do Processar (PRC-03); vai com o projeto
+        salvo, então o registro que mudou pede salvar."""
+        from estructo import execucao_global as eg
+        mudou = eg.registrar(self.projeto, e, grupos, r, da_analise)
+        if mudou:
+            self._alteracoes_fora_das_pilhas = True
+        elif mudou is None and not r.cancelado and (eg.PORTICO in r.erros or eg.VIGAS in r.erros or r.erros_vigas):
+            self.lista_processamento.addItem("Global não registrado como processado: há erro no pórtico ou nas "
+                                             "grelhas; corrija e processe de novo")
 
     def _conferir_tabela_de_cargas(self, e) -> None:
         """SF.5: as reações do global contra as da tabela geral de cargas na prancha de locação; se mudaram, a folha
@@ -537,6 +549,7 @@ class ProcessamentoMixin:
                                            "marcado ⚠."):
                 res = dtl.sem_refazer(res, list(res.refeitos_emitidos))
         if not res.diferenca.vazia and not self._executar_dominio(res.diferenca):
+            r.detalhes_aplicados = False              # SF.7: os grupos não ficam em dia
             return "Detalhamento: não aplicado ao projeto"
         from estructo.modelo.invalidacao import detalhes_refeitos
         detalhes_refeitos(e, r.detalhes)          # SF.6: as folhas de armação que esperavam este global
@@ -1676,6 +1689,13 @@ class ProcessamentoMixin:
         self._calculadora_estaca = _mostrar_e_calcular(vigiar_verificacao(CalculadoraEstaca(calcular_ao_abrir=False)))
         return self._calculadora_estaca
 
+    def abrir_calculadora_molas(self):
+        """P.12e4: calculadora de molas de fundação (sapata ou bloco até 4 estacas), em janela própria. Nada entra no
+        projeto."""
+        from estructo_ui.janelas.calculadora_molas import CalculadoraMolas
+        self._calculadora_molas = _mostrar_e_calcular(vigiar_verificacao(CalculadoraMolas(calcular_ao_abrir=False)))
+        return self._calculadora_molas
+
     def abrir_calculadora_laje(self):
         """P.12c-laje: calculadora de laje maciça isolada (grelha e dimensionamento das lajes do modelo)."""
         from estructo_ui.janelas.calculadora_laje import CalculadoraLaje
@@ -1693,6 +1713,17 @@ class ProcessamentoMixin:
         from estructo_ui.janelas.calculadora_chumbamento import CalculadoraChumbamento
         self._calculadora_chumbamento = _mostrar_e_calcular(vigiar_verificacao(CalculadoraChumbamento(calcular_ao_abrir=False)))
         return self._calculadora_chumbamento
+
+    def abrir_calculadora_furo_viga(self):
+        """P.12e2: calculadora de furo em viga (motor das vigas do edifício, V.6c4), com os critérios de furo do edifício
+        aberto, ou os padrões. Nada entra no projeto."""
+        from estructo.vigas.calculadora_furo import criterios_do_projeto
+        from estructo_ui.janelas.calculadora_furo_viga import CalculadoraFuroViga
+        e = self._edificio_de_trabalho() if self.projeto else None
+        criterios = criterios_do_projeto(self.projeto, e) if e is not None else None
+        self._calculadora_furo_viga = _mostrar_e_calcular(vigiar_verificacao(
+            CalculadoraFuroViga(calcular_ao_abrir=False, criterios=criterios)))
+        return self._calculadora_furo_viga
 
     def abrir_calculadora_alavanca(self):
         """P.12b2: calculadora de viga alavanca isolada. Ainda não há motor de dimensionamento da viga alavanca (os

@@ -30,7 +30,7 @@ def test_vrd1_da_borda_a_mao(lajes):
 
 
 def test_sem_estribo_como_o_fat_do_tqs(lajes):
-    assert len(lajes) == 5
+    assert len(lajes) == 6                                             # a L5, com furo, desde a D-2616
     for lp, _n in lajes.values():
         assert not [e for d in "xy" for n in lp.nervurada.nervuras[d] for e in n.estribos], lp.nome
 

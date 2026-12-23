@@ -116,6 +116,7 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         materiais_kgf_tqs=bool(_crit(projeto, edificio, "lajes_materiais_kgf_tqs", pavimento.id)),   # D-2430
         camadas_tqs=bool(_crit(projeto, edificio, "lajes_altura_util_camadas_tqs", pavimento.id)),   # D-2463
         uni_minima_alma=bool(_crit(projeto, edificio, "lajes_nervurada_uni_minima_alma", pavimento.id)),     # D-2555
+        nervura_minima_media=bool(_crit(projeto, edificio, "lajes_nervurada_minima_bw_medio", pavimento.id)),    # D-2617
         minima_md_min_tqs=bool(_crit(projeto, edificio, "lajes_minima_md_min_tqs", pavimento.id)))     # D-2463
 
 
@@ -705,13 +706,15 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
     try:
         # L.10n5 (D-504): laje lisa nervurada (com capitel) pode ter borda livre, sem viga de contorno
         uni = n.forma.tipo != "bidirecional"
-        furos = _furos_da_macica(edificio, pav, lida, ocorrencia, pela_area=True) if uni else []
-        lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam,
-                              cobrimento_borda=par.cobrimento if getattr(n, "capiteis", None) else None,
-                              furos=furos or None)
+        furos = _furos_da_macica(edificio, pav, lida, ocorrencia, pela_area=True)
+
+        def painel_com(rets):
+            return pn.painel(edificio, pav, lida, cob_viga, lam,
+                             cobrimento_borda=par.cobrimento if getattr(n, "capiteis", None) else None, furos=rets)
+        lp.painel = painel_com(furos or None) if uni else _painel_da_bidirecional(lp, painel_com, furos)
         lp.momentos = es.momentos(proc, lp.painel, malha, *agrupamento)
         trechos = _trechos_uni(lp, lida, proc) if uni and (furos or getattr(n, "capiteis", None)) else None
-        if furos and trechos is None:
+        if uni and furos and trechos is None:
             raise ValueError(f"{lp.nome}: nervurada unidirecional com furo fora dos casos lidos no TQS (retangular, longe "
                              "da primeira e da última peça de cada fileira; D-2556)")
         continuas = {d: sum(1 for lado in lp.painel.lados_da_direcao(d) if lp.painel.apoios[lado].vizinha_id)
@@ -725,11 +728,12 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
             return nv.largura_macica_na_borda(n, lp.painel, d, coord, en.obstaculos_da_planta(edificio, pav.id)[0], vazados,
                                               largura, intereixo)
         lp.cubetas = en.cubetas_da_laje(lida)
+        do_furo = _furos_da_bidirecional(lp, n, proc, furos) if furos and not uni else None
         lp.nervurada = nv.dimensionar(lp.painel, lp.momentos, n, par, proc, continuas, nervuradas[0], nervuradas[1],
                                       *nervuradas[4:8], estribo_trecho=nervuradas[9], largura_borda=largura_borda, aberturas=vazados,
                                       pilares=_pilares_sem_viga(edificio, pav, laje),
                                       larguras_faixas=_larguras_das_faixas_uni(lp, lida, proc) if uni else None,
-                                      trechos=trechos)
+                                      trechos=trechos, furos=do_furo)
         lado = max(s.intereixo for s in lp.nervurada.secoes.values())
         lp.nervurada.mesa = uni or lado > nervuradas[2] + 1e-9       # D-2552: na unidirecional a capa sempre com tela
         if lp.nervurada.mesa and nervuradas[3] == "Nenhuma":
@@ -772,6 +776,49 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
             lp.erro += " ou faça uma faixa maciça na borda livre (Lajes › Capitéis; L.10n5, D-504)"
         return
     lp.avisos += lp.nervurada.avisos + lp.armacao.avisos
+
+
+def _painel_da_bidirecional(lp, painel_com, furos: list):
+    """D-2616: o painel da nervurada bidirecional com os furos que as barras de cima desviam. O furo que não é retângulo entra pela
+    caixa dele; o que encosta na viga ou sai da laje fica fora do painel, com aviso: as nervuras param nele, mas a barra de cima
+    não é cortada."""
+    from estructo.lajes import macicos_bi as mb
+    lp.painel = painel_com([])
+    rets = []
+    for c in furos:
+        x0, x1, y0, y1 = mb.caixa(c)
+        ret = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        try:
+            painel_com([ret])
+        except pn.ErroPainel:
+            lp.avisos.append(f"furo em x = {_br2((x0 + x1) / 2)} e y = {_br2((y0 + y1) / 2)} m encostado na viga ou fora da laje: as "
+                             "barras de cima não são cortadas nele; conferir (D-2616)")
+        else:
+            rets.append(ret)
+    return painel_com(rets) if rets else lp.painel
+
+
+def _furos_da_bidirecional(lp, nervura, proc, furos: list):
+    """D-2616: o que os furos mudam nas nervuras e as tiras maciças em volta deles, lidos na grelha."""
+    from estructo.lajes import macicos_bi as mb
+    from estructo.lajes import trechos_uni as tu
+    p = lp.painel
+    saida = mb.ler(tu.ler(proc, p), furos, [(x0, x1, y0, y1) for x0, y0, x1, y1 in nv.caixas_das_cubetas(nervura)],
+                   tu.B_MINIMA,
+                   [mb.caixa(c) for c in (getattr(nervura, "capiteis", None) or ()) if len(c) >= 3])
+    for c in saida.fora:
+        x0, x1, y0, y1 = mb.caixa(c)
+        lp.avisos.append(f"furo em x = {_br2((x0 + x1) / 2)} e y = {_br2((y0 + y1) / 2)} m sem nervura inteira ou faixa maciça nos quatro "
+                         "lados: calculado com o concreto que há em volta, sem caso conferido (D-2616)")
+    for t in saida.perdidas:
+        if max(t.md, t.md_neg) > nv.MD_NEG_DESPREZIVEL:
+            raise ValueError(f"{lp.nome}: concreto junto do furo em {'y' if t.direcao == 'x' else 'x'} = {_br2(t.coord)} m sem barra que "
+                             "leve o momento dele (contorno do furo reentrante; D-2616)")
+    for t, q in saida.finas:
+        if t.md_neg > nv.MD_NEG_DESPREZIVEL:
+            lp.avisos.append(f"tira de {t.b * 100:.0f} cm junto do furo em {'y' if t.direcao == 'x' else 'x'} = {_br2(t.coord)} m com tração "
+                             f"em cima (Md = {_br2(t.md_neg)} kN·m), sem barra: conferir a linha em {_br2(q.coord)} m (D-2616)")
+    return saida
 
 
 def _trechos_uni(lp, lida, proc) -> list | None:

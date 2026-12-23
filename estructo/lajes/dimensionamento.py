@@ -89,6 +89,9 @@ class ParametrosLaje:
     # VI.11e3g (D-2555, critério `lajes_nervurada_uni_minima_alma`): negativo da nervurada unidirecional com a mínima da
     # nervura bw × h, sem a capa, como as faixas FAN do TQS
     uni_minima_alma: bool = True
+    # VI.11e3n (D-2617, critério `lajes_nervurada_minima_bw_medio`): mínima do positivo da nervura da bidirecional com a
+    # largura média da alma inclinada, como as faixas FAP do TQS; desligado: a menor largura
+    nervura_minima_media: bool = False
 
     def altura_util(self, h: float, phi_mm: float, direcao: str, cobrimento: float | None = None) -> float:
         """m: d de uma camada pela regra do TQS (`camadas_tqs`, D-2463): em y desce a folga da outra camada."""

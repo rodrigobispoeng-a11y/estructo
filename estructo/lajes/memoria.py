@@ -278,12 +278,15 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
         f"({'direção das nervuras' if nd.unidirecional else 'menor vão'})",
         *[f"nervuras em {d}: retângulo bw × h, sem a mesa (D-2552), {_n(s.bw * 100, 1)} × {_n(s.h * 100, 0)} cm, "
           f"intereixo {_n(s.intereixo * 100, 1)} cm" if nd.unidirecional else
-          f"nervuras em {d}: seção T (NBR 6118:2023 14.6.2.2) bw = {_n(s.bw * 100, 1)} cm (a menor), "
+          f"nervuras em {d}: seção T (NBR 6118:2023 14.6.2.2) bw = {_n(s.bw * 100, 1)} cm (a menor"
+          + (f"; As,mín com a média, {_n(s.bw_minima * 100, 1)} cm, D-2617" if s.bw_minima > s.bw else "") + "), "
           f"bf = {_n(s.bf * 100, 1)} cm, hf = {_n(s.hf * 100, 0)} cm, h = {_n(s.h * 100, 0)} cm, intereixo "
           f"{_n(s.intereixo * 100, 1)} cm" for d, s in sorted(nd.secoes.items())],
         f"esforços: grelha do pavimento com as linhas nas nervuras (K.3d8b); Md da nervura = m·b da linha "
         f"(b = largura tributária); "
-        + ("cada nervura com o momento dela" if nd.unidirecional else "agrupamento %M1/%M2 (D-444)")
+        + ("cada nervura com o momento dela" if nd.unidirecional else
+           "cada nervura com o momento dela, sem redistribuir (laje com furo, D-2616)" if nd.com_furo else
+           "agrupamento %M1/%M2 (D-444)")
         + f"; {mom.barras} barras"])]
     for d in nd.ordem:
         outra = "y" if d == "x" else "x"

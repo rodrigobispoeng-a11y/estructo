@@ -1271,6 +1271,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "linhas da capa a cada `grelha_espacamento_trelicada`)", "Modelo de grelha", 1.0, 0.0, 1.0,
                       "adimensional", "critério de modelo (VI.11e3h, D-2556 e D-2557)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # VI.11e3n (D-2616): a moldura maciça do furo da bidirecional, como o FOR0003M.GRE do TQS V25
+    DefinicaoCriterio("grelha_nervurada_bi_furo_tqs", "Grelha: na nervurada bidirecional com furo, uma barra maciça em cada "
+                      "lado dele, da nervura inteira à borda do furo, e a nervura cortada para nela (1 = como o TQS, "
+                      "padrão; 0 = linhas no centro das células sem cubeta)", "Modelo de grelha", 1.0, 0.0, 1.0,
+                      "adimensional", "critério de modelo (VI.11e3n, D-2616)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_espacamento_trelicada", "Grelha: espaçamento das linhas transversais da treliçada (capa)",
                       "Modelo de grelha", 0.35, 0.10, 1.00, "comprimento",
                       "critério de modelo (hipótese: o da malha da maciça, a conferir no CT-D4; D-190)",
@@ -1845,6 +1851,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_trelicada_transversal_borda": ("Análise", "Lajes"),
     "grelha_nervurada_uni_faixas_tqs": ("Análise", "Lajes"),
     "grelha_nervurada_uni_macicos_tqs": ("Análise", "Lajes"),
+    "grelha_nervurada_bi_furo_tqs": ("Análise", "Lajes"),
     "grelha_trelicada_reducao_transversal_borda": ("Análise", "Lajes"),
     "grelha_trelicada_travamentos": ("Análise", "Lajes"),
     "grelha_trelicada_macico_do_buraco": ("Análise", "Lajes"),

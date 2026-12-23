@@ -48,6 +48,8 @@ def _gerar(modelo: str, modo: float | None):
     ed.pavimentos[1].vigas.append(el.Viga("VA", b=0.30, h=0.50, pontos=[(0.0, 0.0), (6.0, 0.0)]))
     crit = [Criterio(k, v, "edifício", ed.id) for k, v in (("portico_lepmol", 1.5), ("portico_redmol", 1.0),
                                                            ("portico_fator_modulo", 1.1),
+                                                           # OBRA-9 no V22: Eci no pórtico e no superelemento (D-2597)
+                                                           ("portico_vi_p1_modulo_tangente", 0.0),
                                                            ("portico_p1_fator_inercia", 0.75),
                                                            ("portico_flexibilizar_ligacoes", 1.0))]
     if modo is not None:

@@ -78,7 +78,7 @@ def gravar_ultima(janela, caminho: str) -> str:
          f"ftk = {numero(a.ftk, 0)} MPa, εuk = {numero(1000 * a.eps_uk, 1)} ‰.</p>",
          f"<p><b>Carga última = {numero(r.fator, 2)} × {html.escape(r.combinacao)}.</b> "
          + ("A peça resiste à combinação." if r.fator >= 0.999 else "A peça não resiste à combinação.")
-         + f" O cálculo parou porque {html.escape(r.motivo)}.</p>", figura("figura:ultima"),
+         + f" Fim do cálculo: {html.escape(r.motivo)}.</p>", figura("figura:ultima"),
          f"<p align='center'>{html.escape(janela.pg_ultima.grandeza.currentText())}, com {numero(r.fatores[k], 2)} da combinação</p>"]
     for titulo, cab, linhas in ar.tabelas(r, k):
         p += [f"<h3>{html.escape(titulo)}</h3>", tabela(cab, linhas[:400])]

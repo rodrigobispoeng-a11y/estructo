@@ -275,7 +275,7 @@ class PaginaUltima(Pagina):
         ok = r.fator >= 0.999
         self.resumo.setText(f"<b>Carga última = {numero(r.fator, 2)} × {r.combinacao}</b><br>"
                             + ("A peça resiste à combinação." if ok else "A peça <b>não</b> resiste à combinação.")
-                            + f"<br>Parou porque {r.motivo}.")
+                            + f"<br>Fim do cálculo: {r.motivo}.")
 
 
 def tabelas(r: csfm.ResultadoArmado, k: int) -> list[tuple[str, tuple, list]]:

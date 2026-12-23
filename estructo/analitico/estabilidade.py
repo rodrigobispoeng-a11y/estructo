@@ -90,6 +90,7 @@ class Alfa:
     valor: float
     alfa1: float
     n: int
+    rigidez: str = "inércia bruta, 1,1·Ecs, 15.5.1"      # a do pórtico do ΔP (D-2602)
 
     @property
     def nos_fixos(self) -> bool:
@@ -172,10 +173,13 @@ def _forcas_do_caso(snap, caso, d):
 
 def alfa_do_caso(snap: ct.AnalysisSnapshot, caso: str, direcao: tuple[float, float], nk: float, z0: float,
                  ztopo: float, n: int, contraventamento: str = "usual (0,6)",
-                 resultado_els: ss.ResultadoSnapshot | None = None) -> Alfa:
+                 resultado_els: ss.ResultadoSnapshot | None = None, resultado_elu: ss.ResultadoSnapshot | None = None) -> Alfa:
     """α do caso horizontal (nodal) com o pórtico de rigidez bruta (conjunto ELS). `resultado_els`: o caso já resolvido
-    no ELS; sem ele, resolve aqui uma cópia do snapshot com o caso no conjunto ELS."""
-    if resultado_els is None:
+    no ELS; sem ele, resolve aqui uma cópia do snapshot com o caso no conjunto ELS. `resultado_elu` (D-2602, critério
+    `alfa_rigidez_reduzida`): o caso com a rigidez de ELU (15.7.3) no lugar da bruta, com o módulo da D-2600."""
+    if resultado_elu is not None:
+        resultado_els = resultado_elu
+    elif resultado_els is None:
         casos = tuple(replace(k, conjunto_id="ELS") if k.id == caso else k for k in snap.casos)
         resultado_els = ss.resolver_snapshot(replace(snap, casos=casos), caso)
     forcas = _forcas_do_caso(snap, caso, direcao)
@@ -191,10 +195,13 @@ def alfa_do_caso(snap: ct.AnalysisSnapshot, caso: str, direcao: tuple[float, flo
     if not topo:
         raise ValueError(f"α: nenhum nó com deslocamento no nível do topo (z = {ztopo:g} m)")
     dp_ = max(topo) - (sum(base) / len(base) if base else 0.0)       # D-369: o maior do topo
+    if resultado_elu is not None:
+        dp_ *= dp.fator_modulo_tf_tqs(snap)
     if not dp_ > 0.0:
         raise ValueError(f"α: deslocamento do topo não positivo no caso {caso!r}")
     ei = db / dp_
-    return Alfa(caso, htot, nk, dp_, db, ei, alfa(htot, nk, ei), alfa1(n, contraventamento), n)
+    return Alfa(caso, htot, nk, dp_, db, ei, alfa(htot, nk, ei), alfa1(n, contraventamento), n,
+                *(("rigidez reduzida de ELU, 15.7.3, como o γz",) if resultado_elu is not None else ()))
 
 
 def relatorio(projeto, edificio, snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot],
@@ -205,6 +212,8 @@ def relatorio(projeto, edificio, snap: ct.AnalysisSnapshot, resultados: dict[str
         from estructo import criterios as cr
         contraventamento = cr.valor_efetivo("alfa1_contraventamento", projeto.criterios, edificio.norma,
                                             edificio=edificio.id).valor
+    from estructo import criterios as crit
+    reduzida = crit.valor_efetivo("alfa_rigidez_reduzida", projeto.criterios, edificio.norma, edificio=edificio.id).valor >= 0.5
     z0, ztopo = base_e_topo(snap, edificio)
     n = niveis_acima(edificio)
     verticais = [c for c in casos_verticais(snap) if c in resultados]
@@ -224,7 +233,8 @@ def relatorio(projeto, edificio, snap: ct.AnalysisSnapshot, resultados: dict[str
         angulo = math.degrees(math.atan2(d[1], d[0])) % 360.0
         g, gz, avisos = gama_z_do_caso(snap, resultados, k.id, verticais)
         try:
-            a = alfa_do_caso(snap, k.id, d, nk, z0, ztopo, n, contraventamento)
+            a = alfa_do_caso(snap, k.id, d, nk, z0, ztopo, n, contraventamento,
+                             resultado_elu=resultados[k.id] if reduzida else None)
         except ValueError as erro:
             a, avisos = None, avisos + [f"S11-ALFA: {erro}"]
         linhas.append(LinhaEstabilidade(k.id, angulo, nk, h, g.m1, g.delta_m, gz, a, tuple(avisos),
@@ -685,7 +695,7 @@ def explicar_alfa(a: Alfa, forca: tuple[float, str] = (1.0, "kN")) -> NoExplicac
                    f"ΔB = Σ F·a²·(3·H − a)/6 = {_v(a.delta_unitario, k, u + '·m³')} (barra em balanço de EI = 1)",
                    f"ΔP = {_g(a.delta_portico)} m (maior deslocamento do topo menos o médio da base, D-369, "
                    "conservador)",
-                   f"(EI)eq = {_v(a.ei_eq, k, u + '·m²')} (inércia bruta, 1,1·Ecs, 15.5.1)"),
+                   f"(EI)eq = {_v(a.ei_eq, k, u + '·m²')} ({a.rigidez})"),
                _no(f"α1 = {_n(a.alfa1, 2)} (15.5.2)",
                    f"n = {a.n} nível(is) acima da base" + (": α1 = 0,2 + 0,1·n" if a.n <= 3 else
                                                            ": α1 pelo tipo de contraventamento (critério)")))

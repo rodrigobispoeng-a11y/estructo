@@ -95,6 +95,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Análise global", "usual (0,6)", 0.0, 0.0, "adimensional", "15.5.2",
                       ("escritório", "edifício"), ("estabilidade global (γz)",),
                       tipo="escolha", opcoes=("usual (0,6)", "só pórticos (0,5)", "só pilares-parede (0,7)")),
+    # D-2602 (EST-OP-CARGAS-16B): o α do PORALF do TQS sai do deslocamento com a rigidez de ELU, o mesmo do γz; só informa
+    DefinicaoCriterio("alfa_rigidez_reduzida", "Estabilidade: parâmetro α com a rigidez reduzida de ELU, a do γz (1 sim, como o TQS; 0 "
+                      "inércia bruta, 15.5.2)", "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-2602)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # S.11c2: FAVt do relatório de estabilidade (indicador como o do TQS, D-370): fração dos deslocamentos horizontais
     # das cargas verticais que entra no M2 de cada combinação (padrões do TQS para PP e permanentes; variável 1)
     DefinicaoCriterio("favt_deslocamento_pp", "Estabilidade (FAVt): fração do deslocamento horizontal pelo peso próprio",
@@ -1633,6 +1637,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "analise_acoes_horizontais": ("Análise",),
     "vento_cota_s2": ("Análise",),
     "alfa1_contraventamento": ("Análise",),
+    "alfa_rigidez_reduzida": ("Análise",),                                           # D-2602
     "favt_deslocamento_pp": ("Análise",),
     "favt_deslocamento_permanente": ("Análise",),
     "favt_deslocamento_variavel": ("Análise",),

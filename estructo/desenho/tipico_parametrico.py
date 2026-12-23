@@ -148,7 +148,7 @@ def de_regiao_dxf(origem, caixa, nome: str, categoria: str, escala: int, unidade
     (`_estacas_em_planta`). `alturas`: [{"caixa", "altura_mm"}]: os textos com a inserção na caixa passam a essa
     altura de papel, cada linha mantendo o centro (pedido de 28/11/2026: cabeçalho da tabela do item 4 com 3 mm)."""
     import ezdxf
-    from ezdxf import bbox
+    from estructo.desenho.caixa_ezdxf import bbox
 
     from estructo.desenho import importar_dxf_detalhe as imp
     doc = origem if hasattr(origem, "modelspace") else ezdxf.readfile(str(origem))

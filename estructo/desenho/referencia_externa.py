@@ -232,7 +232,7 @@ def terreno_do_documento(documento, f: float) -> list:
     lote = _quadrilatero_do_lote(documento, f)
     if lote:
         return lote
-    from ezdxf import bbox
+    from estructo.desenho.caixa_ezdxf import bbox
     ents = [e for e in documento.modelspace()
             if any(c in (e.dxf.layer or "").lower() for c in LAYERS_DE_TERRENO)]
     if not ents:

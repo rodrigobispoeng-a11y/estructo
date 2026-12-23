@@ -111,7 +111,7 @@ TITULO_TABELA = "CONSUMO PREVISTO DE MATERIAIS"       # `quantitativos_planta.tr
 def _regiao_da_tabela(dxf):
     """A caixa (mm do modelo) da tabela de consumo: o retângulo da camada das notas logo abaixo do título dela, com o
     título. As outras notas da planta (nas mesmas camadas) ficam na planta (07/12/2026, folha do Tipo)."""
-    from ezdxf import bbox
+    from estructo.desenho.caixa_ezdxf import bbox
     camadas = {c.upper() for c in CAMADAS_TABELA}
     msp = dxf.modelspace()
     titulo = next((e for e in msp.query("TEXT") if e.dxf.text.strip().upper() == TITULO_TABELA
@@ -140,7 +140,7 @@ def _regiao_da_tabela(dxf):
 
 
 def _na_tabela(e, regiao) -> bool:
-    from ezdxf import bbox
+    from estructo.desenho.caixa_ezdxf import bbox
     if e.dxf.layer.upper() not in {c.upper() for c in CAMADAS_TABELA}:
         return False
     c = bbox.extents([e], fast=True)
@@ -248,7 +248,7 @@ def _caixa_das_linhas(tabela) -> tuple[float, float, float, float]:
     """D-1745 (Eng. Rodrigo, 11/12/2026: «Tabela de consumo de materiais deve ocupar a largura do carimbo»): a largura
     da tabela é a das linhas dela. Numa tabela de poucas colunas (a da fundação: blocos e total) o título passa das
     linhas, e esticar pela caixa com o título deixava as linhas mais curtas que o carimbo."""
-    from ezdxf import bbox
+    from estructo.desenho.caixa_ezdxf import bbox
     linhas = [e for e in tabela.modelspace() if e.dxftype() in ("LINE", "LWPOLYLINE")]
     e = bbox.extents(linhas, fast=True) if linhas else None
     if e is None or not e.has_data or e.extmax.x - e.extmin.x <= 1e-9:
@@ -280,7 +280,7 @@ def _que_dao_a_caixa(entidades) -> list:
 
 
 def _caixa_mm(dxf) -> tuple[float, float, float, float]:
-    from ezdxf import bbox
+    from estructo.desenho.caixa_ezdxf import bbox
     fixa = dxf.header.custom_vars.get(CAIXA_FIXA)
     if fixa:
         try:

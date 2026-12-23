@@ -88,6 +88,8 @@ def _secao_fx(s: ct.SecaoAnalitica) -> tuple[fx.Secao, float] | None:
     if s.forma == "T_nervura":
         bw = (d["bw_inferior"] + d["bw_superior"]) / 2
         return fx.Secao(bw * 100, d["h"] * 100, d["intereixo"] * 100, d["capa"] * 100), d["largura"] / d["intereixo"]
+    if s.forma == "T_justaposta":                          # VI.11e5 (D-2632): a T da própria vigota, já na largura dela
+        return fx.Secao(d["bw"] * 100, d["h"] * 100, d["mesa"] * 100, d["capa"] * 100), 1.0
     return None
 
 

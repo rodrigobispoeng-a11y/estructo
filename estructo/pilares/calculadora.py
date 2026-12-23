@@ -176,11 +176,28 @@ METODOS_2A_ORDEM = {"curvatura": "Pilar-padrão com curvatura aproximada (15.8.3
                     METODO_GERAL: "Método geral (15.8.3.2)"}
 
 
+def _raios_principais(secao) -> tuple[float, float] | None:
+    """(menor, maior) raio de giração principal central, em m; None se os eixos da seção já são os principais."""
+    a, sx, sy, ixx, iyy, ixy = secao.momentos_de_area()
+    xc, yc = sy / a, sx / a
+    ix, iy, p = ixx - a * yc * yc, iyy - a * xc * xc, ixy - a * xc * yc
+    if abs(p) <= 1e-6 * (ix + iy):
+        return None
+    c, r = (ix + iy) / 2.0, math.hypot((ix - iy) / 2.0, p)
+    return math.sqrt((c - r) / a), math.sqrt((c + r) / a)
+
+
 def esbeltez_do_lance(lance) -> tuple[float, float]:
     """(λx, λy) = (ℓe,x/ix, ℓe,y/iy), i = √(I/A) da seção bruta (NBR 6118:2023, 15.8.2), com os pares da análise do
-    lance (`secoes_lance.analisar_lance_pilar_padrao`: ℓe,x com Ixx, ℓe,y com Iyy)."""
+    lance (`secoes_lance.analisar_lance_pilar_padrao`: ℓe,x com Ixx, ℓe,y com Iyy). PL.12: na seção com produto de
+    inércia (L, poligonal girado), pelos eixos principais, como o TQS e como a 2ª ordem do método geral
+    (`lance_metodo_geral.esbeltez_minima`): λx pelo menor raio de giração, com o maior dos dois ℓe."""
     from estructo.pilares.secoes_lance import _propriedades
     a, ixx, iyy, _hy, _hx = _propriedades(lance.secao)
+    principais = _raios_principais(lance.secao)
+    if principais is not None:
+        le = max(lance.le_x, lance.le_y)
+        return le / principais[0], le / principais[1]
     return lance.le_x / math.sqrt(ixx / a), lance.le_y / math.sqrt(iyy / a)
 
 

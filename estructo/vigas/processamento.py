@@ -127,7 +127,8 @@ def parametros_da_viga(projeto, edificio, pavimento, viga, entrada=None) -> dm.P
                                wk_maior=bool(valor("vigas_wk_maior")),                                  # D-2250
                                mesa_apoio_extremo_tqs=bool(valor("vigas_mesa_apoio_extremo")),         # D-2305
                                mesa_extremo_eixo_efetivo=bool(valor("vigas_mesa_extremo_eixo_efetivo")),  # D-2323
-                               mesa_extremo_a_eixo_efetivo=bool(valor("vigas_mesa_extremo_a_eixo_efetivo"))))
+                               mesa_extremo_a_eixo_efetivo=bool(valor("vigas_mesa_extremo_a_eixo_efetivo")),
+                               mesa_extremo_pelo_momento=bool(valor("vigas_mesa_extremo_pelo_momento"))))     # D-2620
     if bool(valor("vigas_d_pelo_arranjo")):                                             # VI.11q (D-2311)
         menor = str(valor("vigas_bitola_flexao_modo")).startswith("Menor")
         par = replace(par, bitolas_d=tuple(float(b) for b in valor("vigas_bitolas_flexao")) if menor else (par.phi_long,),
@@ -867,7 +868,7 @@ def flechas_da_viga(snapshot, combinacoes, projeto, edificio, viga_id, armacao, 
     from estructo.analitico import els_grelha as eg
     from estructo.vigas import servico as sv
     from estructo.lajes import hiperestatico as hp   # LP.4c: flecha com as forças de alívio
-    qp = hp.qp_de_flecha(combinacoes)
+    qp = hp.qp_de_flecha(combinacoes, projeto, edificio)
     if qp is None:
         raise ValueError("sem combinação quase permanente")
     arm = sv.armaduras_da_grelha(snapshot, viga_id, armacao, dimensionamento, ocorrencia=ocorrencia)
@@ -882,7 +883,15 @@ def flechas_da_viga(snapshot, combinacoes, projeto, edificio, viga_id, armacao, 
     fl = sv.flechas(sv.deformada_da_viga(nl, viga_id), entrada, t0=t0 if t0 > 0 else None)
     if longo is not None:
         fl = _diferida_da_grelha(fl, sv.flechas(deformada_longa(longo, viga_id), entrada), phi)
-    return fl
+    return _com_fator_do_modulo(fl, projeto, edificio)
+
+
+def _com_fator_do_modulo(flechas, projeto, edificio) -> list:
+    """D-2603: guarda em cada flecha o fator do módulo já embutido nas cargas de `qp_de_flecha` (só para a memória)."""
+    import dataclasses
+    from estructo.lajes.hiperestatico import fator_modulo_servico
+    k = fator_modulo_servico(projeto, edificio)
+    return list(flechas) if k == 1.0 else [dataclasses.replace(f, fator_modulo=k) for f in flechas]
 
 
 # --- L.6g (frente «Flechas por grelha não linear», 28/11/2026, D-825): uma grelha não linear por pavimento ---------
@@ -939,7 +948,7 @@ def flechas_do_pavimento(snapshot, combinacoes, projeto, edificio, vigas: list, 
     from estructo.analitico import els_grelha as eg
     from estructo.vigas import servico as sv
     from estructo.lajes import hiperestatico as hp   # LP.4c: flecha com as forças de alívio
-    qp = hp.qp_de_flecha(combinacoes)
+    qp = hp.qp_de_flecha(combinacoes, projeto, edificio)
     if qp is None:
         return {v[0]: ValueError("sem combinação quase permanente") for v in vigas}
     arm = dict(armaduras_extra or {})
@@ -964,7 +973,7 @@ def flechas_do_pavimento(snapshot, combinacoes, projeto, edificio, vigas: list, 
             fl = sv.flechas(sv.deformada_da_viga(nl, viga_id), entrada, t0=t0 if t0 > 0 else None)
             if longo is not None:
                 fl = _diferida_da_grelha(fl, sv.flechas(deformada_longa(longo, viga_id), entrada), phi)
-            saida[viga_id] = tuple(fl)
+            saida[viga_id] = tuple(_com_fator_do_modulo(fl, projeto, edificio))
         except (ValueError, KeyError, RuntimeError) as erro:
             saida[viga_id] = erro
     return saida

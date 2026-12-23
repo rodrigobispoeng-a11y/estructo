@@ -40,6 +40,20 @@ def test_positivo_nos_13_pontos():
     assert sec.md == pytest.approx(27.7778, abs=1e-3)
 
 
+def test_ponta_com_salto_de_momento_le_o_lado_de_dentro():
+    """VI.11d2s6 (EST-OP-TRANS-5, Piso 2, V5 no P20, que nasce na viga): o momento salta no eixo do pilar. RELDTFPS, em
+    tf·cm: o vão da esquerda acaba em 311 e o da direita começa em 269; cada vão fica com o seu."""
+    ap = (ApoioViga("P9", PILAR, -0.1, 0.1), ApoioViga("P20", PILAR, 2.9, 3.1), ApoioViga("P10", PILAR, 5.9, 6.1))
+    ent = VigaEntrada("V5", "V5", 0.15, 0.50, 6.0, ap,
+                      (VaoViga(1, 0.1, 2.9, ap[0], ap[1]), VaoViga(2, 3.1, 5.9, ap[1], ap[2])))
+    xs, ms = (0.0, 3.0, 3.0, 6.0), (0.0, 31.1, 26.9, 0.0)
+    esf = EsforcoViga("V5", DIGITADO, (DiagramaViga("ELU1", ELU, xs, ms, tuple(0.0 for _ in xs)),))
+    par = replace(dm.ParametrosViga(fck=30.0, fyk=500.0), positivo_pontos_leitura=13)
+    md = {s.rotulo: (s.s, s.md) for s in dm.dimensionar_viga(ent, esf, par).flexao if s.rotulo.startswith("Vão")}
+    assert md["Vão 1"] == (pytest.approx(3.0), pytest.approx(31.1, abs=1e-3))
+    assert md["Vão 2"] == (pytest.approx(3.0), pytest.approx(26.9, abs=1e-3))
+
+
 def test_sem_o_criterio_o_pico():
     sec = _positivo(0)
     assert sec.s == pytest.approx(2.7)

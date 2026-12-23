@@ -24,14 +24,20 @@ if os.environ.get("LINHA_DO_TEMPO"):
         "estructo.analitico.transferencia": ("transferir_edificio",),      # RR.21
         "estructo.aplicacoes.pilares_do_modelo": ("portico_resolvido",),   # RR.24: as partes do pórtico
         "estructo.lajes.hiperestatico": ("portico_com_hiperestatico",),
+        # EM.26: a emissão das folhas
+        "estructo.desenho.emitir": ("emitir", "_iniciar_processo", "_gravar_no_processo", "_gravar_aqui",
+                                    "_refazer_aqui", "_conferir"),
+        "estructo.desenho.saida_folha": ("dxf_da_folha", "exportar_dxf", "exportar_pdf"),
     }
 
     def _linha(sinal, nome, args):
         a = next((x for x in args[1:2] if isinstance(x, str)), "")
         if not a and len(args) > 1 and hasattr(args[1], "barras"):     # a grelha (flechas): o tamanho dela
             a = f"barras={len(args[1].barras)}"
+        if not a and len(args) > 1 and hasattr(args[1], "titulo"):     # a folha (emissão)
+            a = str(args[1].titulo).replace(" ", "_")
         with open(_ARQ, "a", encoding="utf-8") as f:
-            f.write(f"{time.time() - _T0:9.1f} {os.getpid()} {sinal} {nome} {a[:12]}\n")
+            f.write(f"{time.time() - _T0:9.2f} {os.getpid()} {sinal} {nome} {a[:12]}\n")
 
     def _envolver(mod, nome):
         original = getattr(mod, nome)
@@ -69,3 +75,4 @@ if os.environ.get("LINHA_DO_TEMPO"):
             return spec
 
     sys.meta_path.insert(0, _Gancho())
+    _linha("+", "python", ())                    # o processo começou (o fim dele não aparece)

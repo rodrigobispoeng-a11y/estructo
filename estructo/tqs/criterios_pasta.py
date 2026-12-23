@@ -225,7 +225,22 @@ def ler_criterios_modelo(pasta: str | Path) -> CriteriosModeloPasta:
     _ler_grefor(raiz, r)
     _ler_gama_concreto(raiz, r)
     _ler_ins_vigas(raiz, r)
+    _ler_modulo_do_portico(raiz, r)
     return r
+
+
+# D-2597 (23/12/2026): «Módulo de elasticidade considerado» do ESPACIAL/PORFOR.LST: «Secante+10%» (V26) ou «Tangente» (OBRA-9,
+# V22). Com o tangente, a ligação P1 do superelemento sai igual à do pórtico
+_RE_MODULO_PORTICO = re.compile(r"dulo de elasticidade considerado\.*\s+(\S+)")
+
+
+def _ler_modulo_do_portico(raiz: Path, r: CriteriosModeloPasta) -> None:
+    for linha in _linhas(_filho(_filho(raiz, "ESPACIAL"), "PORFOR.LST")):
+        m = _RE_MODULO_PORTICO.search(linha)
+        if m:
+            if m.group(1).lower().startswith("tangente"):
+                r.valores["portico_vi_p1_modulo_tangente"] = (0.0, "ESPACIAL/PORFOR.LST")
+            return
 
 
 # VI.11z35 (D-2321, 19/12/2026): o espaçamento mínimo dos estribos do CAD/Vigas (eepmin, VIGAS.XML ID 139, «Espaçamento

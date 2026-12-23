@@ -56,6 +56,10 @@ class Criterios:
     # VI.11z36 (D-2323): o «a» pelo vão do eixo efetivo do apoio extremo ao eixo do outro apoio (RELGER do TQS);
     # False = de eixo a eixo. Critério `vigas_mesa_extremo_a_eixo_efetivo`
     mesa_extremo_a_eixo_efetivo: bool = False
+    # VI.11d2s6 (D-2620): a mesa do vão extremo com a = 0,60·ℓ (momentos nas duas pontas, 14.6.2.2) quando o negativo do
+    # apoio extremo passa de b·h²/180 (tf, cm) em todas as combinações, como o CAD/Vigas do TQS
+    # (`dimensionamento.mesas_pelo_momento_do_extremo`); False = sempre 0,75·ℓ. Critério `vigas_mesa_extremo_pelo_momento`
+    mesa_extremo_pelo_momento: bool = False
 
 
 PADRAO = Criterios()

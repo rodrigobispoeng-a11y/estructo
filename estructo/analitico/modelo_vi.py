@@ -868,6 +868,7 @@ def _medidas_laje_lisa(projeto, edificio, m, g, pav, oc, pilar_no: str, pilar, f
     não vale e as faces ficam presas ao nó do pilar por elo rígido: viga do pórtico no pilar, vínculo da grelha sem a
     mola do pilar inteiro (`Grelha.mola_g11_desligado`) ou seção que não é um retângulo nos eixos x e y (sem medida no
     TQS). `faces`: [(nó da grelha, nó do pórtico, origem do elo)]."""
+    from estructo.analitico.portico import fator_p1_superelemento
     from estructo.geometria import poligonos as pg
     from estructo.geometria.solidos import contorno_do_pilar
     from estructo.modelo import pavimento_tipo as pt
@@ -903,7 +904,8 @@ def _medidas_laje_lisa(projeto, edificio, m, g, pav, oc, pilar_no: str, pilar, f
     fck_pilar = min(m.materiais[b.material_id].fck for b in no_pilar)
     # P1 com Leqv = Lapo: o corte por LEPMOV·bw da viga não tem par na laje (hipótese, D-2593)
     inercia = (criterio("portico_p1_fator_inercia") * giro_y / 4.0 / criterio("portico_redmol") / fator
-               * m6118.modulo_secante(fck_pilar) / m6118.modulo_secante(material.fck))              # D-183 e D-1661
+               * m6118.modulo_secante(fck_pilar) / m6118.modulo_secante(material.fck)               # D-183 e D-1661
+               * fator_p1_superelemento(fck_pilar, criterio))                                       # D-2597
     comp = 0.10
     xf, yf = max(linhas_y)                             # última linha y, face de cima
     c = m.nos[pilar_no]

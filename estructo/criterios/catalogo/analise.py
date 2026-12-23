@@ -147,11 +147,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Estabilidade: γz, FAVt e P-Δ com o módulo do concreto em tf/m² a 10 kN por tf, 1,9 % menor (1 sim, como o TQS; 0 o módulo da 8.2.8)",
                       "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-2600; 8.2.8)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",)),
+    # D-2603 (EST-OP-CARGAS-16B, PORTELS.POR, PORALF.LST e GRELHANL.DAT do TQS): o mesmo módulo em tf/m² a 10 kN por tf nos
+    # deslocamentos de serviço do vento e nas flechas da grelha (na não linear, também o fct e o Es)
+    DefinicaoCriterio("servico_modulo_tf_tqs",
+                      "Serviço: deslocamentos do vento e flechas com o módulo do concreto em tf/m² a 10 kN por tf, 1,9 % menor (1 sim, como o TQS; 0 o módulo da 8.2.8)",
+                      "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-2603; 8.2.8)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)", "verificação de flechas")),
     # S.11d: deslocamentos horizontais de serviço pelo vento (13.3): E = fator·Ecs no pórtico de inércia bruta;
-    # padrão 1 (Ecs, IBRACON 12.7.7), hipótese conservadora da D-371 diante do 1,1·Ecs do pórtico de ELU (D-261)
+    # padrão 1,1 («Secante+10%» no PORALF.LST do TQS e E do PORTELS.POR, D-2603, fecha a D-371); 1,0 = Ecs (IBRACON 12.7.7)
     DefinicaoCriterio("els_fator_modulo",
-                      "Deslocamentos de serviço (vento): multiplicador do módulo secante Ecs no pórtico",
-                      "Análise global", 1.0, 0.5, 2.0, "adimensional", "13.3 (critério de modelo, D-371, conservador)",
+                      "Deslocamentos de serviço (vento): multiplicador do módulo secante Ecs no pórtico (1,1 como o TQS; 1,0 o Ecs)",
+                      "Análise global", 1.1, 0.5, 2.0, "adimensional", "13.3 (critério de modelo, D-371 e D-2603)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # Espaçamento da malha da grelha nas lajes maciças: 35 cm por padrão, como no TQS (Eng. Rodrigo, 08/11/2026,
     # DUVIDAS D-18; GRE_ESPACHORJP/GRE_ESPACVERJP no mapa de calibração). Cada tipo de laje terá o seu padrão;
@@ -473,6 +479,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2593: FOR0003MSE.GRE do TQS V26, Tipos do EST-OP-PROTENDIDAS-5VI, P6 e P7, "
                       "nós 1255 e 2357 e ligações 6751 e 6752)", ("escritório", "edifício"), _GLOBAL),
+    # D-2597 (VI.11b2c7, 23/12/2026): a ligação P1 do superelemento do TQS é mais rígida que a do pórtico
+    DefinicaoCriterio("portico_vi_p1_modulo_tangente",
+                      "Pórtico (Modelo VI): ligação viga–pilar e laje lisa–pilar com o módulo tangente do pilar, Eci, como no "
+                      "superelemento do TQS (1 sim; 0 o módulo do pórtico, como no Modelo IV)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2597: FOR000nMSE.GRE do TQS, EST-OP-PROTENDIDAS-5VI e EST-OP-TRANS-5 no V26 e "
+                      "OBRA-9 no V22)", ("escritório", "edifício"), _GLOBAL),
     # D-2407 (VI.11d2d, 20/12/2026): pé do pilar que nasce em laje sem malha pela seção, como o superelemento do TQS
     DefinicaoCriterio("portico_vi_nasce_laje_no_mais_perto",
                       "Pórtico (Modelo VI): o pé do pilar que nasce em laje sem linha da malha pela seção liga só ao nó "
@@ -1238,6 +1251,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "carga pela largura da seção (1 = como o TQS, padrão; 0 = linhas da capa a cada "
                       "`grelha_espacamento_trelicada`)", "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.11e3e4, D-2550)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # VI.11e3h (D-2556 e D-2557): as regiões maciças do furo e do capitel de canto, como o FOR0003M.GRE do TQS V26
+    DefinicaoCriterio("grelha_nervurada_uni_macicos_tqs", "Grelha: na nervurada unidirecional com furo ou com capitel no "
+                      "canto de duas vigas, as peças que faltam viram região maciça de altura inteira, com barras nas "
+                      "duas direções, e a nervura cortada para na primeira transversal (1 = como o TQS, padrão; 0 = "
+                      "linhas da capa a cada `grelha_espacamento_trelicada`)", "Modelo de grelha", 1.0, 0.0, 1.0,
+                      "adimensional", "critério de modelo (VI.11e3h, D-2556 e D-2557)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_espacamento_trelicada", "Grelha: espaçamento das linhas transversais da treliçada (capa)",
                       "Modelo de grelha", 0.35, 0.10, 1.00, "comprimento",
                       "critério de modelo (hipótese: o da malha da maciça, a conferir no CT-D4; D-190)",
@@ -1651,6 +1671,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "favt_deslocamento_empuxo": ("Análise",),
     "gama_z_favt": ("Análise",),
     "els_fator_modulo": ("Análise",),
+    "servico_modulo_tf_tqs": ("Análise", "Vigas", "Lajes"),                         # D-2603
     "p_delta_aplicar": ("Análise",),
     "p_delta_matriz_consistente": ("Análise",),
     "p_delta_gama_f3": ("Análise",),
@@ -1718,6 +1739,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_vi_p1_central_pela_face": ("Análise", "Lajes", "Pilares"),
     "portico_vi_transicao_no_do_superelemento": ("Análise", "Lajes", "Pilares"),
     "portico_vi_laje_lisa_no_central": ("Análise", "Lajes", "Pilares"),
+    "portico_vi_p1_modulo_tangente": ("Análise", "Vigas", "Lajes", "Pilares"),
     "portico_vi_nasce_laje_no_mais_perto": ("Análise", "Lajes", "Pilares"),
     "portico_p1_fator_inercia": ("Análise", "Vigas", "Pilares"),
     "portico_p1_fator_torcao": ("Análise", "Vigas", "Pilares"),
@@ -1805,6 +1827,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_nervurada_faixa_borda_vazio_medio": ("Análise", "Lajes"),
     "grelha_trelicada_transversal_borda": ("Análise", "Lajes"),
     "grelha_nervurada_uni_faixas_tqs": ("Análise", "Lajes"),
+    "grelha_nervurada_uni_macicos_tqs": ("Análise", "Lajes"),
     "grelha_trelicada_reducao_transversal_borda": ("Análise", "Lajes"),
     "grelha_trelicada_travamentos": ("Análise", "Lajes"),
     "grelha_trelicada_macico_do_buraco": ("Análise", "Lajes"),

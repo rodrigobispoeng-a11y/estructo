@@ -784,10 +784,48 @@ def macicos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] = ()
     return saida
 
 
+def nervuras_da_calha(travamentos, macicos, nervuras_aberturas, direcao: str, largura: float,
+                      vigotas: Sequence[float] = (), tol: float = 0.005) -> tuple[list, list]:
+    """CT.6 (D-2544): as nervuras transversais dos blocos com calha (`largura` = 2 · calha) seguem inteiras quando um
+    buraco da distribuição (o entorno do shaft, D-1413) cai na linha delas em alguma fileira: fora dele os blocos estão
+    lá e a nervura existe. Dentro do maciço ela continua, no lugar da transversal dele que ocuparia a mesma faixa (as
+    duas lado a lado, a menos de 10 cm, trocariam momento em binário pelas vigotas e dariam nelas cortantes que não
+    existem: 23 kN no edifício de teste); só para onde corre dentro da nervura transversal do shaft (`nervuras_aberturas`), nas vigotas dos dois lados dela.
+
+    Devolve (travamentos, transversais do maciço), no formato de `travamentos_dos_enchimentos`; `travamentos` traz só as
+    nervuras da calha. Muda o «limite» dos `macicos`, que vai da primeira à última transversal."""
+    k = 0 if direcao == "x" else 1
+    caixas = [(min(q[k] for q in r), max(q[k] for q in r), min(q[1 - k] for q in r), max(q[1 - k] for q in r))
+              for r in nervuras_aberturas]
+    nervuras = []
+    for c, b, lim in travamentos:
+        if abs(b - largura) > tol:
+            continue
+        trechos = [(-math.inf, math.inf) if lim is None else lim]
+        for s0, s1, t0, t1 in caixas:
+            if s0 >= c + b / 2 - 1e-6 or s1 <= c - b / 2 + 1e-6:
+                continue
+            antes = max((v for v in vigotas if v <= t0 + 1e-6), default=t0)
+            depois = min((v for v in vigotas if v >= t1 - 1e-6), default=t1)
+            trechos = [q for a, f in trechos for q in ((a, min(f, antes)), (max(a, depois), f)) if q[1] - q[0] > 1e-6]
+        nervuras += [(c, b, None if t == (-math.inf, math.inf) else t) for t in trechos]
+    transversais = []
+    for m in macicos:
+        linhas = []
+        for c, b, lim in m["transversais"]:
+            na_faixa = [cn for cn, bn, ln in nervuras if abs(cn - c) < (b + bn) / 2 - 1e-6
+                        and (ln is None or (ln[0] <= lim[0] + 1e-6 and ln[1] >= lim[1] - 1e-6))]
+            linhas += na_faixa or [c]
+            if not na_faixa:
+                transversais.append((c, b, lim))
+        m["limite"] = (min(linhas), max(linhas))
+    return nervuras, transversais
+
+
 def pontas_nos_furos(cubetas, direcao: str, furos, tol: float = 0.01) -> list:
-    """D-2553 (VI.11e3f): os blocos cortados na borda de um furo. Devolve [(s_borda, sentido, s_meio, t0, t1, vao)]:
+    """D-2553 (VI.11e3f): os blocos cortados na borda de um furo. Devolve [(s_borda, sentido, s_meio, t0, t1, vao, largura)]:
     s_borda = borda do furo onde o bloco termina, sentido = +1 se o furo vem depois dele (s crescente) e −1 se vem antes,
-    s_meio = meio do bloco ao longo da vigota, (t0, t1) = largura da fileira, vao = (s0, s1) do furo."""
+    s_meio = meio do bloco ao longo da vigota, (t0, t1) = largura da fileira, vao = (s0, s1) e largura = (t0, t1) do furo."""
     k = 0 if direcao == "x" else 1                 # coordenada ao longo da vigota
     caixas = [(min(q[k] for q in f), max(q[k] for q in f), min(q[1 - k] for q in f), max(q[1 - k] for q in f))
               for f in furos if len(f) >= 3]
@@ -799,19 +837,25 @@ def pontas_nos_furos(cubetas, direcao: str, furos, tol: float = 0.01) -> list:
             if ft0 >= t1 - 1e-6 or ft1 <= t0 + 1e-6:
                 continue                           # o furo não alcança a fileira deste bloco
             if abs(s1 - f0) <= tol:
-                saida.append((f0, 1, (s0 + s1) / 2, t0, t1, (f0, f1)))
+                saida.append((f0, 1, (s0 + s1) / 2, t0, t1, (f0, f1), (ft0, ft1)))
             if abs(s0 - f1) <= tol:
-                saida.append((f1, -1, (s0 + s1) / 2, t0, t1, (f0, f1)))
+                saida.append((f1, -1, (s0 + s1) / 2, t0, t1, (f0, f1), (ft0, ft1)))
     return saida
 
 
 def recuar_ate_o_bloco(c: float, trechos, pontas, tol: float = 0.01) -> list:
     """D-2553: a ponta da vigota `c` que chega à borda do furo recua até o meio do último bloco, quando os blocos dos
-    dois lados dela terminam nessa borda com o mesmo meio (o caso medido no .GRE do TQS); senão fica na borda."""
+    dois lados dela terminam nessa borda com o mesmo meio (o caso medido no .GRE do TQS); senão fica na borda. D-2559: também
+    quando a borda lateral do furo cai dentro da vigota, e só os blocos do lado dele são cortados."""
     def recuo(s, sentido):
         do_lado = [p for p in pontas if p[1] == sentido and abs(p[0] - s) <= tol]
         antes = max((p for p in do_lado if p[4] <= c + 1e-6), key=lambda p: p[4], default=None)
         depois = min((p for p in do_lado if p[3] >= c - 1e-6), key=lambda p: p[3], default=None)
+        if (antes is None) != (depois is None):               # D-2559: a borda lateral do furo dentro da vigota
+            p = antes or depois
+            meia = c - p[4] if depois is None else p[3] - c
+            alem = p[6][1] - c if depois is None else c - p[6][0]
+            return p[2] if 0 < alem < meia - 1e-6 else s
         if antes is None or depois is None or abs(antes[2] - depois[2]) > tol \
                 or depois[3] - antes[4] > max(antes[4] - antes[3], depois[4] - depois[3]):
             return s
@@ -829,7 +873,7 @@ def travamentos_fora_dos_furos(travamentos, pontas, tol: float = 0.01) -> list:
         if lim is None:
             return False
         lados: dict = {}
-        for _s, sentido, _meio, t0, t1, vao in pontas:
+        for _s, sentido, _meio, t0, t1, vao, _l in pontas:
             if t0 < lim[1] - 1e-6 and t1 > lim[0] + 1e-6 and c - b / 2 >= vao[0] - tol and c + b / 2 <= vao[1] + tol:
                 lados.setdefault(vao, {}).setdefault((round(t0, 3), round(t1, 3)), set()).add(sentido)
         for fileiras in lados.values():

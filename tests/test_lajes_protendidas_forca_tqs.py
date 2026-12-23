@@ -72,7 +72,8 @@ def test_m1_usa_a_forca_do_ponto_do_tqs():
     rpu.forca_tqs = {"p": 110.0, "x": [0.0, 10.0], "pinf": [100.0, 120.0]}
     rpu.forca_tqs["assinatura"] = pl.assinatura_da_forca(rpu)
     ev = SimpleNamespace(estacoes=[0.0, 5.0, 10.0], n_adotado=2, largura=0.30, p_por_metro=700.0,
-                         excentricidade=lambda s: -0.10)
+                         excentricidade=lambda s: -0.10,
+                         cabo=SimpleNamespace(z=lambda x: 25.0 - 15.0 * (1.0 - abs(x - 500.0) / 500.0)))   # as retas do perfil
     s, m1 = momento_isostatico(ev, rpu)
     assert m1 == pytest.approx([-2 / 0.3 * 100 * 0.1, -73.3333, -80.0], abs=1e-3)
     _, m1b = momento_isostatico(ev, replace(rpu, numero_cabos=3))
@@ -111,3 +112,23 @@ def test_trecho_de_viga_diferente_da_laje_entra_mesmo_com_outra_altura():
     rpu = _rpu()
     altura_da_rpu(rpu, _R(), pav)
     assert rpu.alturas == [(0.0, 5.27, 0.5), (5.27, 10.0, 0.3)]
+
+
+def test_m1_da_rpu_importada_usa_retas_entre_os_pontos_do_cabo():
+    """D-2595 («ENGAST» do FOR0003M.GRE do EST-OP-PROTENDIDAS-19V, TQS V26): e(x) em retas entre os pontos da tabela.
+    CG a 10 cm do fundo, 3 cabos em 1,50 m, P∞ = 200 kN; pontos (0; 10), (4; 6), (6; 14), (10; 10) cm e curva do cabo 1 cm fora da
+    reta nos meios. Em s = 2 m a reta dá z = 8 → e = −0,02 → m1 = 3/1,5 × 200 × (−0,02) = −8; em s = 5, z = 10 → 0; no
+    ponto s = 6, fora das estações da elevação, e = +0,04 → +16. RPU mudada: a curva, p·e = 400 × (−0,03) = −12 em s = 2."""
+    from estructo.lajes.hiperestatico import momento_isostatico
+    rpu = _rpu(largura=1.5, numero_cabos=3, perfil=[(0.0, 10.0, 0.0), (400.0, 6.0, 0.0), (600.0, 14.0, 0.0), (1000.0, 10.0, 0.0)])
+    rpu.forca_tqs = {"p": 200.0, "x": [0.0, 10.0], "pinf": [200.0, 200.0]}
+    rpu.forca_tqs["assinatura"] = pl.assinatura_da_forca(rpu)
+    curva = {0.0: 10.0, 2.0: 7.0, 5.0: 11.0, 6.0: 14.0, 10.0: 10.0}                # cm
+    ev = SimpleNamespace(estacoes=[0.0, 2.0, 5.0, 10.0], n_adotado=3, largura=1.5, p_por_metro=400.0,
+                         excentricidade=lambda s: (curva[s] - 10.0) / 100.0 if s in curva else (6.0 - 10.0) / 100.0,
+                         cabo=SimpleNamespace(z=lambda x: curva.get(x / 100.0, 6.0)))
+    s, m1 = momento_isostatico(ev, rpu)
+    assert s == [0.0, 2.0, 4.0, 5.0, 6.0, 10.0]
+    assert m1 == pytest.approx([0.0, -8.0, -16.0, 0.0, 16.0, 0.0], abs=1e-9)
+    _, da_curva = momento_isostatico(ev, replace(rpu, numero_cabos=4))
+    assert da_curva[1] == pytest.approx(-12.0)

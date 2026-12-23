@@ -95,7 +95,8 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         diag += avisos
         uni_tqs = nervurada_uni_tqs(snap, r, barras)
         if uni_tqs:                                            # D-2550: PP e demais casos pela largura da seção
-            partes = pp = _faixas_da_nervurada_uni_tqs(projeto, edificio, snap, laje, partes)
+            partes = pp = _partes_com_macicos_uni(projeto, edificio, snap, geo, laje, r, barras) or \
+                _faixas_da_nervurada_uni_tqs(projeto, edificio, snap, laje, partes)
         else:
             pp = _sem_o_peso_dos_vazios(projeto, edificio, geo, laje, r, barras, partes, s, totais, diag)
         if _como_o_tqs(projeto, edificio, laje, r):           # D-1076: só nas rodadas de validação
@@ -2310,6 +2311,70 @@ def _faixas_da_nervurada_uni_tqs(projeto, edificio, snap, laje, partes):
         return partes
     k = (fator - (1.0 - nervuras) / fator) / nervuras
     return [(i, f * k if formas[secao[i]] == "T_nervura" else f / fator) for i, f in partes]
+
+
+def _partes_com_macicos_uni(projeto, edificio, snap, geo, laje, r, barras):
+    """VI.11e3h (D-2558): cargas da nervurada unidirecional com regiões maciças de furo ou capitel, como o FOR0003M.GRE do TQS V26.
+    Cada trecho seguido de uma linha (a mesma seção) leva q ∝ b·(1 − Σb_cruz/(2L)): na área em que ele cruza as barras da
+    outra direção, a carga se divide ao meio entre as duas, e nunca fica abaixo da metade. As longitudinais do capitel levam
+    metade da largura das internas (também as de fora, D-2417) e não contam como cruzamento. Total: `fator` · p · A.
+    Devolve [(barra, fração do total do caso)], ou None na laje sem barra curta de região maciça."""
+    secoes = {s.id: (s.forma, dict(s.dimensoes)) for s in snap.secoes}
+    linhas = defaultdict(list)
+    for b in barras:
+        forma, d = secoes[b.secao_id]
+        nervura = forma == "T_nervura"
+        w = (d["bw_inferior"] + d["bw_superior"]) / 2 if nervura else d["b"]
+        (xa, ya, _), (xb, yb, _), comp = geo.trecho(b.id)
+        if abs(ya - yb) > 1e-6 and abs(xa - xb) > 1e-6:
+            return None
+        k = 0 if abs(ya - yb) <= 1e-6 else 1
+        u0, u1 = sorted(((xa, xb), (ya, yb))[k])
+        linhas[(k, round((ya, xa)[k], 3))].append((u0, u1, w, nervura, b.id, comp))
+    ks = {k for (k, _c), q in linhas.items() if any(x[3] for x in q)}
+    if len(ks) != 1:
+        return None
+    ao_longo = ks.pop()
+    trechos = []                                       # [direção, coordenada, u0, u1, b, nervura, [(barra, comprimento)]]
+    for (k, c), q in sorted(linhas.items()):
+        novo = True
+        for u0, u1, w, nervura, i, comp in sorted(q):
+            t = trechos[-1] if trechos and not novo else None
+            if t and t[5] == nervura and abs(t[4] - w) < 1e-6 and u0 - t[3] < 1e-3:
+                t[3] = max(t[3], u1)
+                t[6].append((i, comp))
+            else:
+                trechos.append([k, c, u0, u1, w, nervura, [(i, comp)]])
+            novo = False
+    macicas = [t for t in trechos if t[0] == ao_longo and not t[5]]
+    if not macicas and not any(sum(t[0] == q[0] and t[1] == q[1] for t in trechos) > 1 for q in trechos):
+        return None                                    # sem furo nem capitel: a D-2550
+    caixas = [(min(x for x, _y in c), min(y for _x, y in c), max(x for x, _y in c), max(y for _x, y in c))
+              for c in (getattr(r.nervura, "capiteis", None) or ()) if len(c) >= 3]
+
+    def do_capitel(t):
+        """O índice do capitel em que a longitudinal maciça está (o meio dela dentro da caixa)."""
+        if t[0] != ao_longo or t[5]:
+            return None
+        u, c = (t[2] + t[3]) / 2, t[1]
+        x, y = (u, c) if ao_longo == 0 else (c, u)
+        return next((j for j, (x0, y0, x1, y1) in enumerate(caixas)
+                     if x0 - 1e-3 <= x <= x1 + 1e-3 and y0 - 1e-3 <= y <= y1 + 1e-3), None)
+    no_capitel = [do_capitel(t) for t in trechos]
+    pesos = {}
+    for t, j in zip(trechos, no_capitel):
+        k, c, u0, u1, w = t[:5]
+        if j is not None:
+            largura = max(q[4] for q, jq in zip(trechos, no_capitel) if jq == j) / 2
+        else:
+            cruza = sum(q[4] for q, jq in zip(trechos, no_capitel) if q[0] != k and jq is None
+                        and u0 - 1e-3 <= q[1] <= u1 + 1e-3 and q[2] - 1e-3 <= c <= q[3] + 1e-3)
+            largura = w * max(1.0 - cruza / (2.0 * (u1 - u0)), 0.5)
+        for i, comp in t[6]:
+            pesos[i] = largura * comp
+    soma = sum(pesos.values())
+    fator = _fator_total_nervurada(projeto, edificio, laje)
+    return [(b.id, fator * pesos[b.id] / soma) for b in barras]
 
 
 def _bordas_da_trelicada_tqs(projeto, edificio, snap, geo, laje, r, partes, s):

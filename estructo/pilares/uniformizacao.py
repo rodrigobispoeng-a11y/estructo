@@ -3,7 +3,8 @@
 Critérios (Central de critérios, categoria Pilares; `OpcoesPilar`):
 - regra do Eng. Rodrigo (15/11/2026), `pilares_lance_superior_nao_excede`, ligada por padrão: o lance de cima nunca
   tem bitola maior nem mais barras que o lance de baixo. Vale em qualquer modo e é aplicada por último, de cima para
-  baixo, aumentando a armadura do lance de baixo quando preciso (nunca reduz armadura: a favor da segurança);
+  baixo, aumentando a armadura do lance de baixo quando preciso (nunca reduz armadura: a favor da segurança). Se um lance
+  fica sem arranjo por causa da bitola trocada entre lances, a regra recomeça da pré-seleção (D-2604);
 - modo de seleção das bitolas entre lances, `pilares_selecao_bitolas_lances`, nos três modos do critério K39 do TQS
   (documentação do TQS Pilar, "Seleção das bitolas"; leitura parafraseada em D-228):
   - "Por lance" (K39 = 0): de baixo para cima, cada lance fica com a bitola do lance de baixo quando o arranjo mais
@@ -132,6 +133,33 @@ def _fmt(v: float) -> str:
     return f"{v:g}".replace(".", ",")
 
 
+def _regra_de_cima(chaves, lances, criterio_de, redimensionar) -> list:
+    """A regra do lance de cima (Eng. Rodrigo, 15/11/2026), de cima para baixo, a partir dos arranjos de `lances`."""
+    final = list(lances)
+    for i in range(1, len(chaves)):
+        crit = criterio_de(chaves[i])
+        if not (crit.superior_nao_excede or crit.crescente):
+            continue
+        cima, atual = final[i - 1], final[i]
+        if crit.atravessa_recusado and not _ok(cima):        # D-2063: o dimensionado mais próximo acima
+            cima = next((final[j] for j in range(i - 2, -1, -1) if _ok(final[j])), cima)
+        if not (_ok(cima) and _ok(atual)):
+            continue
+        s = _arr(cima)
+        regra = _Regra(s, crit.crescente)
+        if regra(_arr(atual)) is None:
+            continue
+        r = redimensionar(chaves[i], regra)
+        final[i] = r if _ok(r) else UniformizacaoImpossivel(
+            f"nenhum arranjo do lance atende ao lance de cima ({s.descricao()}): bitola e número de barras do lance "
+            f"de cima não maiores que os de baixo (critério pilares_lance_superior_nao_excede; {r})")
+    return final
+
+
+def _impossiveis(lances) -> int:
+    return sum(isinstance(r, UniformizacaoImpossivel) for r in lances)
+
+
 def uniformizar(lances, criterio_de, redimensionar) -> dict:
     """`lances`: [(chave, resultado ou exceção)] de UM pilar, de cima para baixo. `criterio_de(chave)` →
     `CriterioLances` (o do lance de baixo de cada par). `redimensionar(chave, aceita)` → resultado ou exceção do lance
@@ -173,23 +201,14 @@ def uniformizar(lances, criterio_de, redimensionar) -> dict:
             if _ok(forcado):                          # sem arranjo que atenda, fica o atual (a regra decide depois)
                 final[i] = forcado
     # --- regra do Eng. Rodrigo: de cima para baixo, por último ------------------------------------------------------
-    for i in range(1, len(chaves)):
-        crit = criterio_de(chaves[i])
-        if not (crit.superior_nao_excede or crit.crescente):
-            continue
-        cima, atual = final[i - 1], final[i]
-        if crit.atravessa_recusado and not _ok(cima):        # D-2063: o dimensionado mais próximo acima
-            cima = next((final[j] for j in range(i - 2, -1, -1) if _ok(final[j])), cima)
-        if not (_ok(cima) and _ok(atual)):
-            continue
-        s = _arr(cima)
-        regra = _Regra(s, crit.crescente)
-        if regra(_arr(atual)) is None:
-            continue
-        r = redimensionar(chaves[i], regra)
-        final[i] = r if _ok(r) else UniformizacaoImpossivel(
-            f"nenhum arranjo do lance atende ao lance de cima ({s.descricao()}): bitola e número de barras do lance "
-            f"de cima não maiores que os de baixo (critério pilares_lance_superior_nao_excede; {r})")
+    com_regra = _regra_de_cima(chaves, final, criterio_de, redimensionar)
+    if _impossiveis(com_regra) and any(x is not y for x, y in zip(final, pre)):
+        # D-2604: a escolha da bitola entre lances pode trocar poucas barras grossas por muitas finas (6 φ 25 por 36 φ 10)
+        # e deixar um lance de baixo sem arranjo; aí a regra recomeça da pré-seleção de cada lance
+        da_pre = _regra_de_cima(chaves, pre, criterio_de, redimensionar)
+        if _impossiveis(da_pre) < _impossiveis(com_regra):
+            com_regra = da_pre
+    final = com_regra
     # --- mesma distribuição das barras nas faces (D-419): de cima para baixo, por último -----------------------------
     for i in range(1, len(chaves)):
         if not criterio_de(chaves[i]).mesma_distribuicao:

@@ -736,14 +736,23 @@ def _as_vao_com_comprimida_dos_apoios(e: float, ne, nd) -> tuple[float, str]:
     """D-2443 (VI.11d2h, 22/12/2026): o «As» do meio do vão no RELGER é a armadura de baixo do vão, a maior entre a do
     M+ e a comprimida (AsL) dos negativos com armadura dupla nas duas pontas (RELDTFPS.LST: «As,max no vão após
     comparação com Asl nos extremos»; EST-OP-TRANS-16, Tipo 1, V6 15 × 50: As do M+ 6,30, Asl do P7 15,24 → 15,24).
-    O Estructo põe o As′ do apoio em «Apoio …» (17.2.4.1); aqui ele entra no As de baixo do vão, como no TQS."""
-    linha = [(s.resultado.as_comp, s.rotulo) for s in (ne, nd)
-             if s is not None and getattr(s.resultado, "armadura_dupla", False) and s.resultado.as_comp > 0.0]
+    O Estructo põe o As′ do apoio em «Apoio …» (17.2.4.1); aqui ele entra no As de baixo do vão, como no TQS.
+    D-2569 (VI.11d2s6): o RELDTFPS refaz a conta do negativo à parte do RELDTFNG; a As′ comparada é a dessa conta
+    (`SecaoFlexao.as_comp_vao`), quando existe."""
+    linha = []
+    for s in (ne, nd):
+        if s is None:
+            continue
+        a = getattr(s, "as_comp_vao", None)                 # D-2569: a As′ da conta própria do vão
+        if a is None:
+            a = s.resultado.as_comp if getattr(s.resultado, "armadura_dupla", False) else 0.0
+        if a > 0.0:
+            linha.append((a, s.rotulo))
     if not linha or max(linha)[0] <= e:
         return e, ""
     a, rot = max(linha)
     return a, (f"As′ de {rot} ({a:.2f} cm²) maior que o As do M+ ({e:.2f} cm²), como o TQS (RELDTFPS «As,max no "
-               f"vão após comparação com Asl nos extremos», D-2443)").replace(".", ",")
+               f"vão após comparação com Asl nos extremos», D-2443/D-2569)").replace(".", ",")
 
 
 def _barras_nao_cabem(st) -> str:

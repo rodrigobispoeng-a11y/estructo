@@ -76,32 +76,6 @@ def test_memoria_dos_textos_do_hash_limitada_em_bytes(monkeypatch):
 
 
 @pytest.mark.usefixtures("viga_apoiada_rotula_antes_d2302", "ponta_equivalente_antes_d2303")
-def test_grelhas_esperam_a_segunda_volta_no_arquivo_e_dao_o_mesmo_portico(monkeypatch, tmp_path):
-    """D-2335 em duas voltas com as grelhas gravadas durante a 1ª. Oráculo: o pórtico com elas na memória."""
-    from tests.test_grelha_cobertura_obra2_vi10b3l import _transicao
-
-    from estructo.analitico import grelha
-    from estructo.analitico.solver import nucleo
-    from estructo.aplicacoes import pilares_do_modelo as pm
-    proj, ed, *_ = _transicao()
-    assert pm._normal_na_transferencia(proj, ed)
-    idas = []
-    original = grelha.grelhas_no_arquivo
-    monkeypatch.setattr(grelha, "grelhas_no_arquivo", lambda *a: idas.append(original(*a)) or idas[-1])
-    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
-
-    def rodar():
-        with grelha.mesas_guardadas():
-            return pm.portico_resolvido(proj, ed, soltar_grelhas=True)
-    na_memoria = rodar()
-    assert idas == []                                        # pórtico pequeno: sem arquivo
-    monkeypatch.setattr(nucleo, "FATOR_GRANDE", 1)
-    no_arquivo = rodar()
-    assert idas == [True] and not list(tmp_path.iterdir())
-    assert no_arquivo[0].hash == na_memoria[0].hash
-    assert no_arquivo[1] == na_memoria[1] and repr(no_arquivo[2:]) == repr(na_memoria[2:])
-
-
 def test_grelhas_voltam_do_arquivo_sem_resolver_de_novo(tmp_path):
     from test_pilar_nascendo_normal_s13c import _caso
 

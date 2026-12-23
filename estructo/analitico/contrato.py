@@ -656,7 +656,10 @@ def _texto_canonico_original(snapshot: AnalysisSnapshot) -> str:
     return json.dumps(_canonico(dados), sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
-def com_hash(snapshot: AnalysisSnapshot) -> AnalysisSnapshot:
+def com_hash(snapshot: AnalysisSnapshot, conhecido: str | None = None) -> AnalysisSnapshot:
+    """O snapshot com o hash do conteúdo; `conhecido` (PG.58): o hash dele, já calculado em outro processo."""
+    if conhecido:
+        return replace(snapshot, hash=conhecido)
     # PG.57: pedaço a pedaço, o mesmo hash do texto inteiro sem juntá-lo (pórtico da OBRA-7: centenas de MB)
     h = hashlib.sha256()
     for parte in _partes_do_texto(snapshot):

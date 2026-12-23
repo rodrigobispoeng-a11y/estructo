@@ -313,7 +313,7 @@ def _distancia_ao_eixo(pontos, c) -> float:
 
 
 def portico_enrijecido(snap: ct.AnalysisSnapshot, transicao, fator: float,
-                       conjunto: str = "ELU_vertical") -> ct.AnalysisSnapshot | None:
+                       conjunto: str = "ELU_vertical", hash_: str | None = None) -> ct.AnalysisSnapshot | None:
     """O pórtico com a inércia à flexão (Iy e Iz) das barras das vigas de transição multiplicada por `fator` no
     conjunto das cargas verticais; None se não há viga de transição ou o fator é 1 (desligado)."""
     if fator <= 1.0 + 1e-12 or not transicao:
@@ -334,7 +334,7 @@ def portico_enrijecido(snap: ct.AnalysisSnapshot, transicao, fator: float,
     parametros = tuple(snap.parametros) + (ct.Parametro(
         "transicao_enrijecida", ct.arred(fator), "D-996: inércia à flexão das vigas de transição multiplicada (envoltória "
         "elástica × enrijecida, como o TQS)"),)
-    return ct.com_hash(replace(snap, barras=tuple(barras), parametros=parametros))
+    return ct.com_hash(replace(snap, barras=tuple(barras), parametros=parametros), hash_)
 
 
 # D-1848 (VI.10b4g, OBRA-3 R02): o caso «Hiperestático de protensão» não é resolvido de novo no pórtico enrijecido. No
@@ -345,12 +345,17 @@ def portico_enrijecido(snap: ct.AnalysisSnapshot, transicao, fator: float,
 CASOS_SEM_ENRIJECER = frozenset({"Hiperestático de protensão", "Hiperestático de protensão no ato"})
 
 
+def casos_do_enrijecido(snap: ct.AnalysisSnapshot, conjunto: str = "ELU_vertical") -> list[str]:
+    """Os casos que o pórtico enrijecido resolve de novo (D-996, D-1848)."""
+    return [c.id for c in snap.casos if c.conjunto_id == conjunto and c.id not in CASOS_SEM_ENRIJECER]
+
+
 def resolver_enrijecido(snap: ct.AnalysisSnapshot, resultados: dict, enrijecido: ct.AnalysisSnapshot,
                         resolver_caso, conjunto: str = "ELU_vertical") -> dict:
     """Os casos do pórtico enrijecido: os do `conjunto` resolvidos de novo; os outros (horizontais) e o hiperestático
     de protensão (D-1848, como o TQS) são os mesmos do pórtico normal, com o hash do enrijecido para a superposição."""
     saida = {}
-    verticais = {c.id for c in snap.casos if c.conjunto_id == conjunto} - CASOS_SEM_ENRIJECER
+    verticais = set(casos_do_enrijecido(snap, conjunto))
     for caso, r in resultados.items():
         saida[caso] = resolver_caso(enrijecido, caso) if caso in verticais else replace(r, hash_snapshot=enrijecido.hash)
     return saida

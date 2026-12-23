@@ -1114,20 +1114,16 @@ def _portico_no_processo(edificio_id, prontas=(), extras: bool = True, arquivo: 
                         hp.guardar_novos(projeto, edificio, pav, novos)
                         grelha.guardar_resolvidas(resolvidas)       # a descida dos pilares (RR.24 na transferência)
                 feitos = novos = resolvidas = None
-        from estructo.analitico.solver import resolver_fora
-        with resolver_fora.ligado():             # PG.58: o pórtico grande se resolve num processo só dele
+        antes = receber if (grelhas_em or hiperestatico_em) else None
+        if arquivo is None:
             portico = pm.portico_resolvido(projeto, edificio, "processamento global", extras=extras,
-                                           soltar_grelhas=True,
-                                           antes_das_grelhas=receber if (grelhas_em or hiperestatico_em) else None)
-    if vigas:
-        _pt.soltar_memorias_de_conta()
-        _segunda_ordem_das_vigas(projeto, edificio, portico)
-    if arquivo is None:
-        return portico
-    import pickle
-    _pt.soltar_memorias_de_conta()
-    with open(arquivo, "wb") as f:
-        pickle.dump(portico, f, pickle.HIGHEST_PROTOCOL)
+                                           soltar_grelhas=True, antes_das_grelhas=antes)
+            if vigas:
+                _segunda_ordem_das_vigas(projeto, edificio, portico)
+            return portico
+        from estructo.aplicacoes import portico_em_etapas
+        portico_em_etapas.resolvido(projeto, edificio, "processamento global", extras, antes, arquivo,
+                                    _segunda_ordem_das_vigas if vigas else None)
     return PorticoEmArquivo(arquivo)
 
 

@@ -164,13 +164,13 @@ def test_enchimento_3d_para_na_faixa_macica(piso):
     assert peças and all(p.origem[0] == pytest.approx(0.40) for p in peças)      # face da viga 0,075 + 0,325
 
 
-def test_capitel_na_unidirecional_continua_recusado():
+def test_capitel_no_meio_da_unidirecional_continua_recusado():
     proj = projeto_lajes(True)
     ed = proj.edificios[0]
     laje = next(x for x in ed.pavimentos[1].lajes if x.nome == "L1")
     laje.nervura.capiteis = [[(1.0, 1.0), (2.0, 1.0), (2.0, 2.0), (1.0, 2.0)]]
     proc = pl.processar_pavimento(proj, ed, ed.pavimentos[1].id, lajes=[laje.id])
-    assert "D-2552" in proc.lajes[laje.id].erro
+    assert "D-2557" in proc.lajes[laje.id].erro
 
 
 def test_malha_comum_nao_vira_faixa_macica():

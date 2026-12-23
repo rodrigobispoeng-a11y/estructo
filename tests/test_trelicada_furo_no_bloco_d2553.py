@@ -175,3 +175,35 @@ def _carga_pp(s):
 def test_criterios_no_catalogo(chave, padrao):
     from estructo import criterios as cr
     assert cr.valor_efetivo(chave, [], "NBR 6118:2023").valor == padrao
+
+
+# D-2559 (VI.11e3h, 23/12/2026): a borda lateral do furo dentro da vigota. Vigota de y 0,635 (0,59 a 0,68), furo a partir de y 0,605:
+# sobra 1,5 cm dela. Só a fileira 2 tem o bloco cortado; a fileira 1 passa inteira ao lado do furo.
+FURO_DE_UM_LADO = [(0.70, 0.605), (1.30, 0.605), (1.30, 1.43), (0.70, 1.43)]
+
+
+@pytest.mark.parametrize("espelho", [False, True])
+def test_vigota_cortada_de_um_lado_so_para_no_meio_do_bloco(espelho):
+    def v(y):
+        return 2.11 - y if espelho else y                            # espelha a planta: o bloco cortado fica do outro lado
+    blocos = [C(q.contorno[0][0], q.contorno[1][0], *sorted((v(q.contorno[0][1]), v(q.contorno[2][1])))) for q in _blocos()]
+    pontas = tl.pontas_nos_furos(blocos, "x", [[(x, v(y)) for x, y in FURO_DE_UM_LADO]])
+    novos = tl.recuar_ate_o_bloco(v(0.635), [(0.0, 0.70), (1.30, 3.0)], pontas)
+    assert [q for t in novos for q in t] == pytest.approx([0.0, 0.40, 1.60, 3.0])
+
+
+def test_vigota_inteira_no_furo_com_um_bloco_so_fica_na_borda():
+    """O furo que passa da vigota e entra na fileira 1 sem encostar num bloco dela (maciço ao lado): caso não medido."""
+    furo = [(0.70, 0.45), (1.30, 0.45), (1.30, 1.43), (0.70, 1.43)]
+    sem_o_bloco_1 = [c for c in _blocos() if c.contorno[0][1] > 0.6]
+    pontas = tl.pontas_nos_furos(sem_o_bloco_1, "x", [furo])
+    assert tl.recuar_ate_o_bloco(0.635, [(0.0, 0.70)], pontas) == [(0.0, 0.70)]
+
+
+def test_grelha_com_a_vigota_cortada_de_um_lado_so():
+    proj, ed, cob, laje = _laje_com_furo()
+    laje.furos = [FURO_DE_UM_LADO]
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    (_a, fim), (ini, _b) = _pontas(s, 0.635)
+    assert (fim, ini) == pytest.approx((0.40, 1.60))

@@ -15,6 +15,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
+def _faixa_do_tqs(linhas, lp, d: str, n):
+    """A faixa do TQS na linha da nervura `n`; na linha cortada por furo, a do mesmo trecho."""
+    k = "xy".index(d)
+    g0, g1 = lp.painel.faces(d)
+    u0, u1 = (g0 if n.pontas[0] is None else n.pontas[0]), (g1 if n.pontas[1] is None else n.pontas[1])
+    achadas = [q for q in linhas if q["lajes"] == lp.nome and q["dir"] == d.upper() and q["tipo"] != "macica"
+               and abs(float(q["xy"[1 - k] + "_meio"]) / 100 - n.coord) < 0.02
+               and u0 - 0.05 < float(q["xy"[k] + "_meio"]) / 100 < u1 + 0.05]
+    return max(achadas, key=lambda q: float(q["As_gravado"]) / float(q["b"]), default=None)
+
+
 def main(argv=None) -> int:
     pasta, faixas, planta = (argv or sys.argv[1:])[:3]
     from PySide6.QtWidgets import QApplication
@@ -46,16 +57,23 @@ def main(argv=None) -> int:
             continue
         for d in lp.nervurada.ordem:
             for n in lp.nervurada.nervuras[d]:
-                t = next((q for q in linhas if q["lajes"] == lp.nome and q["dir"] == d.upper()
-                          and abs(float(q["y_meio" if d == "x" else "x_meio"]) / 100 - n.coord) < 0.02), None)
+                t = _faixa_do_tqs(linhas, lp, d, n)
                 if t is None:
                     print(f"{lp.nome} {d} {n.coord:.3f} sem faixa no TQS")
                     continue
-                md = 1.4 * float(t["Mk"]) * float(t["b"]) / 100 * 9.80665
-                as_t = float(t["As_gravado"])
+                b = n.faixa or float(t["b"]) / 100                    # as tiras juntas do furo (D-2558): por largura
+                md = 1.4 * float(t["Mk"]) * b * 9.80665
+                as_t = float(t["As_gravado"]) * b / (float(t["b"]) / 100)
                 difs.append(100 * (n.as_necessaria / as_t - 1))
-                print(f"{lp.nome:4} {d} {n.coord:7.3f} {float(t['b']):5.1f} {n.md:8.3f} {md:8.3f} "
+                print(f"{lp.nome:4} {d} {n.coord:7.3f} {b * 100:5.1f} {n.md:8.3f} {md:8.3f} "
                       f"{n.as_necessaria:8.4f} {as_t:8.4f} {difs[-1]:+6.2f} %")
+        for reg in lp.nervurada.regioes:                              # capitel (D-2558): cm²/m
+            for d, r in reg.direcoes.items():
+                do_tqs = [q for q in linhas if q["lajes"] == lp.nome and q["dir"] == d.upper() and q["tipo"] == "macica"]
+                if do_tqs:
+                    as_t = max(float(q["As_gravado"]) for q in do_tqs)
+                    difs.append(100 * (r.as_necessaria / as_t - 1))
+                    print(f"{lp.nome:4} {d} capitel, por metro: As {r.as_necessaria:.3f} × {as_t:.3f} cm²/m {difs[-1]:+6.2f} %")
     if difs:
         print(f"{len(difs)} faixas; diferença de {min(difs):+.2f} a {max(difs):+.2f} %")
     return 0

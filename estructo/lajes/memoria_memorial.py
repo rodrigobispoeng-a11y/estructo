@@ -112,9 +112,10 @@ COLUNAS_NERVURAS = ("Nervura", "Md (tf·m)", "As,calc (cm²)", "As,mín (cm²)",
 def _nervurada(lp, itens) -> list[me.Secao]:
     nd = lp.nervurada
     saida = []
-    for d in nd.ordem:
+    # D-2558: na unidirecional com furo ou capitel há faixas maciças também na direção das nervuras: uma tabela à parte
+    grupos = [(d, [n for n in nd.nervuras[d] if bool(n.faixa) is faixa]) for d in nd.ordem for faixa in (False, True)]
+    for d, ns in grupos:
         outra = "y" if d == "x" else "x"
-        ns = list(nd.nervuras[d])
         if not ns:
             continue
 
@@ -127,7 +128,7 @@ def _nervurada(lp, itens) -> list[me.Secao]:
             a = n.arranjo
             ok_a = a.area >= n.as_necessaria - 1e-9
             ok_v = n.v <= n.vrd1 + 1e-9
-            nome = f"{outra} = {_br(n.coord)} m"
+            nome = f"{outra} = {_br(n.coord)} m" + (f", {n.trecho}" if n.trecho else "")
             blocos.append(me.Verificacao(
                 f"{n.rotulo} {nome}: armadura", n.as_necessaria, a.area, "cm²", f"{NORMA}, 17.2.2 e 17.3.5.2.1",
                 _situacao(ok_a), combinacao=n.combinacao, expressao="As,ef ≥ máx(As,calc; As,mín)",
@@ -144,15 +145,22 @@ def _nervurada(lp, itens) -> list[me.Secao]:
                            _br(a.area, 3), _tf(n.v), _tf(n.vrd1)])
         blocos.append(me.Tabela(COLUNAS_NERVURAS, linhas, completo=True))
         blocos += [me.Aviso(me.limpar(str(x))) for n in ns for x in n.avisos]
+        blocos += [me.Paragrafo(f"{n.rotulo} {outra} = {_br(n.coord)} m: barras de cima junto do furo, Md = {_tf(n.md_neg)} tf·m, "
+                                f"{n.negativo.n} Ø{_phi(n.negativo.phi)} = {_br(n.negativo.area, 3)} cm²", completo=True)
+                   for n in ns if n.negativo is not None]
         s = nd.secoes.get(d)
-        titulo = f"Faixas maciças em {d} (b = {_br(ns[0].faixa * 100, 1)} cm, h = {_br(lp.painel.h * 100, 0)} cm)" \
-            if s is None else (f"Nervuras em {d} ({'retângulo' if nd.unidirecional else 'seção T'}: "
-                               f"bw = {_br(s.bw * 100, 1)} cm, h = {_br(s.h * 100, 0)} cm)")
+        larguras = sorted({round(n.faixa * 100, 1) for n in ns})
+        titulo = (f"Faixas maciças em {d} (b = {' / '.join(_br(b, 1) for b in larguras)} cm, "
+                  f"h = {_br(lp.painel.h * 100, 0)} cm)") if ns[0].faixa else (
+            f"Nervuras em {d} ({'retângulo' if nd.unidirecional else 'seção T'}: "
+            f"bw = {_br(s.bw * 100, 1)} cm, h = {_br(s.h * 100, 0)} cm)")
         saida.append(me.Secao(titulo, blocos))
     n_nerv = sum(len(nd.nervuras[d]) for d in nd.ordem)
     capa = [it for it in itens[1 + n_nerv:] if it.papel != "mesa"]
     saida += [me.Secao(it.titulo, _camada(cam, _origem(it)))
               for it, cam in zip(capa, lp.dimensionamento.camadas, strict=False)]
+    saida += [me.Secao(it.titulo, [me.Aviso(me.limpar(x[7:])) if x.startswith("aviso: ") else me.Paragrafo(x, completo=True)
+                                   for x in it.linhas]) for it in itens if it.papel == "região maciça"]
     md = getattr(nd, "mesa_dim", None)
     if md is not None:
         mesa = next((it for it in itens if it.papel == "mesa"), None)

@@ -9,6 +9,9 @@ obra-padrão (`tools/obra_padrao_tqs.py`, uma treliçada e uma nervurada no Piso
 - Piso 1: NERVURADAS bidirecionais com as vigas da malha (15 × 50), na fôrma Atex 610 N125 H 25 do catálogo de
   fábrica (capa 5); um furo de 1,00 × 1,00 na L5, com as fôrmas que caem nele fora. A nervurada
   UNIDIRECIONAL fica num modelo próprio (`--uni`, EST-OP-LAJES-UNI: Piso 1 e Cobertura), com a peça de 60 cm.
+  Com `--uni-furo` (VI.11e3h, EST-OP-LAJES-UNF), o Piso 1 é a unidirecional com furos na L2 (nervuras em y) e na L5
+  (em x) e um capitel no canto do P7 em L3 (x) e L6 (y); L1 e L4 ficam lisas, para comparar com o `--uni`. O Piso 2 é a
+  treliçada com furos que cortam a vigota com bloco cortado de um lado só (o caso que a D-2553 não mediu).
 - Piso 2: TRELIÇADAS com as vigas da malha (TR12 com blocos de EPS de 1,20 m, capa 4, h 16, a mesma da rodada S.5d da
   ponte), vigotas alternando em x e em y; um furo de 0,60 × 0,60 na L5.
 - Tipo: MACIÇA LISA de 16 cm só com as vigas de borda, apoiada direto nos pilares internos, com CAPITÉIS de
@@ -21,7 +24,7 @@ obra-padrão (`tools/obra_padrao_tqs.py`, uma treliçada e uma nervurada no Piso
 
 Valores redondos em tf. Nada aqui é projeto: são dados de entrada de validação, iguais nos dois programas.
 
-Uso: python -m tools.obra_padrao_lajes_tqs [--uni] [destino.estr]
+Uso: python -m tools.obra_padrao_lajes_tqs [--uni | --uni-furo] [destino.estr]
 """
 from __future__ import annotations
 
@@ -61,6 +64,13 @@ NOME_UNI = "OP Lajes UNI"                     # no TQS: EST-OP-LAJES-UNI
 DESTINO_UNI = DESTINO.with_name("Obra-padrao-lajes-uni-TQS" + arquivo.EXTENSAO)
 FORMA_UNI = FormaNervura("EPS 48 x 60 H 25", "EPS", "unidirecional", 0.25, 0.60, 0.48, 0.48, comprimento=0.60)
 CAPA_UNI = 0.05
+# VI.11e3h: a unidirecional com furo e com capitel, e a treliçada com o furo entre o eixo da vigota e uma fileira só
+NOME_UNF = "OP Lajes UNF"                     # no TQS: EST-OP-LAJES-UNF
+DESTINO_UNF = DESTINO.with_name("Obra-padrao-lajes-uni-furo-TQS" + arquivo.EXTENSAO)
+FUROS_UNI = {(5.0, 0.0): _retangulo(7.2, 2.2, 7.8, 2.8), (5.0, 5.0): _retangulo(7.0, 7.0, 8.0, 8.0)}      # L2 e L5
+CAPITEIS_UNI = {(10.0, 0.0): _retangulo(10.0, 3.8, 11.2, 5.0), (10.0, 5.0): _retangulo(10.0, 5.0, 11.2, 6.2)}  # L3, L6
+# vigota no eixo 7,71 (alma de 7,665 a 7,755); fileira de 7,335 a 7,665 inteira e a de 7,755 a 8,085 cortada
+FUROS_TRELICADA_UM_LADO = {(5.0, 0.0): _retangulo(7.68, 2.2, 8.08, 2.8), (5.0, 5.0): _retangulo(7.2, 7.68, 7.8, 8.08)}
 
 
 def _pilares(e: Edificio, fund: Pavimento, cob: Pavimento) -> None:
@@ -134,26 +144,31 @@ def _nervuradas(e: Edificio, pav: Pavimento) -> None:
         pav.lajes.append(_cargas(laje, "Piso 1"))
 
 
-def _nervuradas_uni(e: Edificio, pav: Pavimento) -> None:
-    """As mesmas direções das vigotas do Piso 2 (nervuras alternando em x e em y), sem furo."""
+def _nervuradas_uni(e: Edificio, pav: Pavimento, furos=None, capiteis=None) -> None:
+    """As mesmas direções das vigotas do Piso 2 (nervuras alternando em x e em y); `furos` e `capiteis`: painel → contorno
+    (a peça que cai neles sai)."""
+    furos, capiteis = furos or {}, capiteis or {}
     vigas, pilares = _obstaculos(e, pav)
     for k, (x0, y0, x1, y1) in enumerate(_paineis(), start=1):
         ang, contorno = TRELICADAS[(x0, y0)], _retangulo(x0, y0, x1, y1)
-        vazios = distribuir(contorno, FORMA_UNI, ang, CriteriosDistribuicao(afastamento_borda=0.05), vigas=vigas,
-                            pilares=pilares)
-        laje = Laje(f"L{k}", contorno=contorno, espessura=CAPA_UNI + FORMA_UNI.altura)
+        f = [furos[(x0, y0)]] if (x0, y0) in furos else []
+        cap = [capiteis[(x0, y0)]] if (x0, y0) in capiteis else []
+        vazios = distribuir(contorno, FORMA_UNI, ang, CriteriosDistribuicao(afastamento_borda=0.05), furos=f,
+                            vigas=vigas, pilares=pilares + cap)
+        laje = Laje(f"L{k}", contorno=contorno, espessura=CAPA_UNI + FORMA_UNI.altura, furos=f)
         laje.tipo = "Nervurada"
-        laje.nervura = NervuraLaje(replace(FORMA_UNI), CAPA_UNI, ang, 0.0, vazios)
+        laje.nervura = NervuraLaje(replace(FORMA_UNI), CAPA_UNI, ang, 0.0, vazios, cap)
         pav.lajes.append(_cargas(laje, "Piso 1"))
 
 
-def _trelicadas(e: Edificio, pav: Pavimento) -> None:
+def _trelicadas(e: Edificio, pav: Pavimento, com_furo=None) -> None:
+    com_furo = dict([FURO_TRELICADA]) if com_furo is None else com_furo
     vigas, pilares = _obstaculos(e, pav)
     forma = FormaNervura_trelicada()
     for k, (x0, y0, x1, y1) in enumerate(_paineis(), start=1):
         ang = TRELICADAS[(x0, y0)]
         contorno = _retangulo(x0, y0, x1, y1)
-        furos = [FURO_TRELICADA[1]] if (x0, y0) == FURO_TRELICADA[0] else []
+        furos = [com_furo[(x0, y0)]] if (x0, y0) in com_furo else []
         # os blocos que caem no furo são recortados como no pilar (a ida faz o mesmo; `--roteiro` da parte 3)
         vazios = _blocos_como_ponte(contorno, forma, ang, vigas, pilares + furos)
         laje = Laje(f"L{k}", contorno=contorno, espessura=CAPA_TRELICADA + FORMA_TRELICADA.altura, furos=furos)
@@ -223,8 +238,27 @@ def obra_lajes_uni() -> Edificio:
     return e
 
 
-def projeto_lajes(uni: bool = False) -> Projeto:
-    e = obra_lajes_uni() if uni else obra_lajes()
+def obra_lajes_uni_furo() -> Edificio:
+    """VI.11e3h: Piso 1 unidirecional com furos e capitéis, Piso 2 treliçada com o furo de um lado só da vigota."""
+    fund = Pavimento("Fundação", 0.0, 0.0, "Fundação")
+    piso1 = Pavimento("Piso 1", 3.0, 3.0, "Tipo")
+    piso2 = Pavimento("Piso 2", 6.0, 3.0, "Tipo")
+    cob = Pavimento("Cobertura", 9.0, 3.0, "Cobertura")
+    e = Edificio(NOME_UNF, "Residencial", pavimentos=[fund, piso1, piso2, cob])
+    _pilares(e, fund, cob)
+    _vigas(piso1, so_borda=False, alvenaria=True)
+    _nervuradas_uni(e, piso1, FUROS_UNI, CAPITEIS_UNI)
+    _vigas(piso2, so_borda=False, alvenaria=True)
+    _trelicadas(e, piso2, FUROS_TRELICADA_UM_LADO)
+    _vigas(cob, so_borda=False, alvenaria=False)
+    _cobertura(cob)
+    _fundacoes(e, fund)
+    vento_padrao(e)
+    return e
+
+
+def projeto_lajes(uni: bool = False, uni_furo: bool = False) -> Projeto:
+    e = obra_lajes_uni_furo() if uni_furo else obra_lajes_uni() if uni else obra_lajes()
     proj = Projeto(obra=Obra("Obra-padrão de lajes especiais (validação TQS)"), edificios=[e])
     proj.criterios.append(Criterio("analise_acoes_horizontais", 1.0, "edifício", e.id))
     return proj
@@ -232,12 +266,12 @@ def projeto_lajes(uni: bool = False) -> Projeto:
 
 def main(argv: list[str]) -> int:
     args = [a for a in argv[1:] if not a.startswith("--")]
-    uni = "--uni" in argv
-    destino = Path(args[0]) if args else DESTINO_UNI if uni else DESTINO
+    uni, uni_furo = "--uni" in argv, "--uni-furo" in argv
+    destino = Path(args[0]) if args else DESTINO_UNF if uni_furo else DESTINO_UNI if uni else DESTINO
     destino.parent.mkdir(parents=True, exist_ok=True)
     if destino.exists():
         destino.unlink()
-    print(f"Gravado: {arquivo.salvar(projeto_lajes(uni), destino)}")
+    print(f"Gravado: {arquivo.salvar(projeto_lajes(uni, uni_furo), destino)}")
     return 0
 
 

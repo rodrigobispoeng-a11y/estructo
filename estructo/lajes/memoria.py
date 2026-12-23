@@ -290,7 +290,7 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
         for n in nd.nervuras[d]:
             a = n.arranjo
             det = n.arranjo_detalhado
-            it = ItemMemoria(f"{n.rotulo} em {d}, {outra} = {_n(n.coord)} m", ok=n.ok, papel="nervura", direcao=d)
+            it = ItemMemoria(f"{n.rotulo} em {d}, {outra} = {_n(n.coord)} m{f', {n.trecho}' if n.trecho else ''}", ok=n.ok, papel="nervura", direcao=d)
             it.linhas += [
                 f"Md = {fmt.m(n.md, False)} (b = {_n(n.largura)} m, {n.combinacao})",
                 f"d = {_n(n.d * 100, 2)} cm",
@@ -302,6 +302,9 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
                 + (f"; detalhado {det.n} ø{det.phi:g} com a faixa vizinha (D-500)" if det is not None else ""),
                 f"cortante (13.2.4.2 e 19.4.1): VSd = {_n(n.v)} kN ≤ VRd1 = {_n(n.vrd1)} kN "
                 + ("OK" if n.v <= n.vrd1 + 1e-9 else "NÃO ATENDE: estribos (19.4.2)")]
+            if n.negativo is not None:
+                it.linhas.append(f"barras de cima junto do furo (D-2558): Md⁻ = {fmt.m(n.md_neg, False)}; {n.negativo.n} "
+                                 f"ø{n.negativo.phi:g} = {_n(n.negativo.area, 3)} cm²")
             for e in n.estribos:
                 it.linhas += _estribo_txt(e, pa, d)
             it.linhas += [f"aviso: {x}" for x in n.avisos]
@@ -360,7 +363,7 @@ def _regiao_txt(reg, fmt: _Fmt, par) -> ItemMemoria:
     for d, r in sorted(reg.direcoes.items()):
         it.linhas += [
             f"barras em {d}: m+ = {fmt.m(r.m_pos)} ({r.combinacao or '—'}), d = {_n(r.d * 100, 1)} cm; "
-            f"As,calc = {_n(r.as_calc)} cm²/m (17.2), As,mín = {_n(r.as_min)} cm²/m (Tabela 19.1: ρs ≥ 0,67·ρmín)",
+            f"As,calc = {_n(r.as_calc)} cm²/m (17.2), As,mín = {_n(r.as_min)} cm²/m (Tabela 19.1: ρs ≥ {_n(r.fator_minimo)}·ρmín)",
             f"barras das nervuras que atravessam: {_n(r.as_nervuras)} cm²/m"
             + (f"; complementar ø{r.complementar.bitola:g} c/{round(r.complementar.espacamento * 100)} = "
                f"{_n(r.complementar.as_efetiva)} cm²/m (falta {_n(r.complementar.as_calc)} cm²/m), "

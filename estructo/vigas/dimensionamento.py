@@ -1167,6 +1167,7 @@ def mesas_pelo_momento_do_extremo(entrada: VigaEntrada, env: Envoltoria, gama_f:
     """VI.11d2s6 (D-2620): a viga com a mesa do vão extremo limitada a 0,1·0,60·ℓ por lado (14.6.2.2, momentos nas duas
     pontas) quando o momento MÁXIMO da envoltória característica no apoio extremo (o menos negativo) passa de b·h²/180,
     como o CAD/Vigas do TQS; ℓ entre os eixos efetivos (D-2315). O modelo monta a mesa antes dos esforços, com 0,75·ℓ.
+    O 180 é HIPÓTESE ajustada às listagens (15 × 50 e 20 × 60). Na protendida não atua: o diagrama da passiva não tem negativo.
     Viga de um vão só fica como está: o TQS mantém ℓ nela, mesmo com negativo alto nas duas pontas."""
     if not entrada.mesas or len(entrada.vaos) < 2:
         return entrada

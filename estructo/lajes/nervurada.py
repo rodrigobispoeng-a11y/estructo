@@ -418,6 +418,14 @@ class NervuraDim:
         return "Faixa maciça" if self.faixa else "Nervura"
 
     @property
+    def trecho(self) -> str:
+        """D-2558: até onde vai a linha que não chega aos dois apoios; vazio na de apoio a apoio."""
+        if self.pontas == (None, None):
+            return ""
+        a, b = (None if p is None else f"{p:.2f} m".replace(".", ",") for p in self.pontas)
+        return f"do apoio a {b}" if a is None else f"de {a} ao apoio" if b is None else f"de {a} a {b}"
+
+    @property
     def as_necessaria(self) -> float:
         return max(self.as_calc, self.as_min)
 
@@ -722,6 +730,7 @@ class DirecaoMacico:
     as_nervura_face: float = 0.0  # cm²/m que a nervura pede na face da região
     # L.10n5 (D-504): região com vários pilares (faixa maciça da borda livre): um negativo por pilar
     negativos_pilar: list = field(default_factory=list)       # NegativoPilar
+    fator_minimo: float = 0.67    # parcela da ρmín da Tabela 19.1 (1,00 na unidirecional, D-2558)
 
     @property
     def as_necessaria(self) -> float:
@@ -790,7 +799,8 @@ def dimensionar_direcao_macico(direcao: str, m_pos: float, m_neg: float, v: floa
     phi_max = h * 1000 / 8                                     # 20.1
     s_max = min(2 * h, 0.20)                                   # 20.1
     r = DirecaoMacico(direcao, m_pos, combinacao, m_neg, v, d, dm.as_flexao(m_pos, h, d, par.fck_flexao, par.fyk_flexao),
-                      fator_minimo * rho * ac, as_nervuras, encosta=encosta, sobre_pilar=sobre_pilar)
+                      fator_minimo * rho * ac, as_nervuras, encosta=encosta, sobre_pilar=sobre_pilar,
+                      fator_minimo=fator_minimo)
     falta = r.as_necessaria - as_nervuras
     if falta > 1e-9:
         c = dm.Camada(PAPEL_MACICO, direcao, dm.INFERIOR, md=m_pos, d=d, as_calc=falta, as_min=0.0,
@@ -1674,7 +1684,7 @@ def negativo_das_faixas(painel, lado: str, direcao: str, mom, par: dm.Parametros
     m = mom.negativo.get(lado, 0.0) if m is None else m
     s_max = min(2 * h, S_MAX_FAIXA)
     fator = par.minima_borda if borda else 1.0
-    regra = f"Tabela 19.1: faixa maciça, ρs ≥ {fator:.2f}·ρmín".replace(".", ",")
+    regra = "Tabela 19.1: faixa maciça, ρs ≥ " + f"{fator:.2f}".replace(".", ",") + "·ρmín"
     if existente > 0.0:
         regra += f"; descontados {existente:.2f} cm²/m do negativo que cruza a viga".replace(".", ",")
     phi = min(par.bitolas)
@@ -1730,11 +1740,25 @@ def _grupos(nervuras: list) -> list[list]:
 
 
 def _grupos_por_ponta(nervuras: list) -> list[list]:
-    """D-2558: `_grupos` das nervuras de apoio a apoio e, à parte, os das que param no furo, por posição das pontas."""
+    """D-2558: `_grupos` das nervuras de apoio a apoio e, à parte, os das que param no furo. A nervura cortada divide o grupo: a
+    distribuição é em passos iguais, e uma faixa por cima dela poria barra dentro do furo."""
+    if all(n.pontas == (None, None) for n in nervuras):
+        return _grupos(nervuras)
+    posicoes = sorted({round(n.coord, 4) for n in nervuras})
     por_ponta: dict = {}
     for n in nervuras:
         por_ponta.setdefault(n.pontas, []).append(n)
-    return [g for _p, ns in sorted(por_ponta.items(), key=lambda q: str(q[0])) for g in _grupos(ns)]
+    saida = []
+    for _p, ns in sorted(por_ponta.items(), key=lambda q: str(q[0])):
+        seguidas: list = []
+        for n in sorted(ns, key=lambda x: x.coord):
+            i = posicoes.index(round(n.coord, 4))
+            if not seguidas or i != seguidas[-1][0] + 1:
+                seguidas.append([i, []])
+            seguidas[-1][0] = i
+            seguidas[-1][1].append(n)
+        saida += [g for _i, trecho in seguidas for g in _grupos(trecho)]
+    return saida
 
 
 def _reta_da_barra(n: NervuraDim, a: float, b: float, trechos: list, alto: int) -> tuple[float, float, list]:

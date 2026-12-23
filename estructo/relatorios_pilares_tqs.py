@@ -444,6 +444,8 @@ def pagina_pilar(ctx, pilar_id: str, pavimento_id: str = "") -> str:
     corpo = ["<h2>Flexão</h2>", _tabela(cab, _linhas(long_, da_ultima=True)),
              _notas("λ<sub>x</sub>: Índice de esbeltez em relação ao eixo x",
                     "λ<sub>y</sub>: Índice de esbeltez em relação ao eixo y",
+                    "Em L e nas seções sem eixo de simetria paralelo aos lados, x e y são os eixos principais (x, o de "
+                    "menor inércia)." if forma in ("Em L", "Poligonal", "Perfil") else "",
                     "A: Área bruta da seção transversal",
                     "c: Cobrimento utilizado no lance",
                     "f<sub>ck</sub>: Resistência característica do concreto à compressão",

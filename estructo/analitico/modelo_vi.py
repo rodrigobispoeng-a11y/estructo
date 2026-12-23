@@ -171,7 +171,8 @@ class _Montagem:
             self.nos[meio] = replace(f, id=meio, x=xf[0] + rx, y=xf[1] + ry)
         self.elo(face, meio, v.origem[0], "vi_laje_pilar")
         comprimento = 0.10
-        if corda_unica and t[0] + t[1] > 0.0:
+        s = t[0] + t[1]                                 # malha a −45° (s ≈ 0): desempata pelo x
+        if corda_unica and (s > 1e-6 or (abs(s) <= 1e-6 and t[0] > 0.0)):
             t = (-t[0], -t[1])
         w = (t[1], -t[0], 0.0)                          # a perpendicular do .GRE (P101: barra em +x, ligação em −y)
         xm, xp = self.xyz(meio), self.xyz(pilar_no)

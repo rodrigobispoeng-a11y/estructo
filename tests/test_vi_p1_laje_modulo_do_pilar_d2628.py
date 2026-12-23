@@ -54,7 +54,7 @@ def test_sem_o_modulo_tangente_fica_a_razao_dos_secantes():
 
 def test_razao_lida_no_tqs():
     e_laje = 2.952e6                                          # tf/m², CONCR do .GRE
-    k_calculado = e_laje * 1.10742e-4                         # tf·m/rad, a G11 da linha y = 6,30 e vizinhas no Estructo
+    k_calculado = e_laje * 0.35 * 0.225 ** 3 / 36.0           # tf·m/rad, a G11 à mão: d = 1,5 × 0,15 = 0,225, L = 3,0
     assert 392.2 / k_calculado == pytest.approx(5600 * math.sqrt(40) / (1.1 * 0.875 * 5600 * math.sqrt(30)), rel=1e-3)
 
 

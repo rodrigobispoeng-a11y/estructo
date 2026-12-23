@@ -36,7 +36,7 @@ def _pilar(ed, nome, x, y, nasce, morre):
     return p
 
 
-def _modelo():
+def _modelo(excentricidade=0.0):
     proj, ed, tipo, _laje = _caso()
     ed.pavimentos.append(Pavimento("Ático", 6.0, 3.0, "Cobertura"))
     atico = ed.pavimentos[2]
@@ -50,20 +50,20 @@ def _modelo():
                       "V3": [(0.0, 0.0), (0.0, 2.5)], "V4": [(2.0, 0.0), (2.0, 2.5)]}.items():
         atico.vigas.append(el.Viga(nome, id=f"A{nome}", b=0.20, h=0.50, pontos=pts))
     ed.vento.v0, ed.vento.categoria, ed.vento.classe = 40.0, "II", "A"
-    ed.vento.excentricidade = 0.0
+    ed.vento.excentricidade = excentricidade
     ed.vento.casos = [CasoVento(math.pi / 2, ca=1.3)]
     return proj, ed
 
 
-def _cargas(ligado):
-    proj, ed = _modelo()
+def _cargas(ligado, excentricidade=0.0, caso=CASO, base=False):
+    proj, ed = _modelo(excentricidade)
     snap = portico.gerar(proj, ed)
     casos, _ = vt.casos_do_edificio(proj, ed)
-    s, avisos = vt.com_vento(snap, ed, casos, base_no_primeiro_piso=False, faixa_de_cima_no_pe=ligado)
+    s, avisos = vt.com_vento(snap, ed, casos, base_no_primeiro_piso=base, faixa_de_cima_no_pe=ligado)
     assert avisos == []
     nos = {n.id: n for n in s.nos}
     return {(round(nos[c.no].x, 3), round(nos[c.no].y, 3), round(nos[c.no].z, 3)): c for c in s.cargas_nodais
-            if c.caso == CASO}
+            if c.caso == caso}
 
 
 def test_meia_faixa_de_cima_no_pe_dos_lances_do_atico():
@@ -78,6 +78,20 @@ def test_meia_faixa_de_cima_no_pe_dos_lances_do_atico():
     # o topo não muda: F2/2 nos 4 pilares do Ático
     topo = {(x, y): c.forca[1] for (x, y, z), c in cargas.items() if z == 6.0}
     assert len(topo) == 4 and all(f == pytest.approx(f2 / 8, rel=1e-6) for f in topo.values())
+
+
+def test_excentricidade_pela_largura_de_cada_planta_e_base_no_primeiro_piso():
+    """À mão, e = 7,5 % de cada fachada: centros 2,0 + 0,315 = 2,315 m e 1,0 + 0,165 = 1,165 m. Com a base no 1º piso, a
+    planta de baixo recebe a faixa inteira F1 (as duas metades) e a de cima, F2/2."""
+    f1, f2 = _q() * 1.3 * 4.2 * 3.0, _q() * 1.3 * 2.2 * 3.0
+    for base, parte in ((False, f1 / 2), (True, f1)):
+        for sinal, nome in ((-1, "Vento 90° +e"), (1, "Vento 90° -e")):
+            piso = [(k[0], c.forca[1]) for k, c in _cargas(True, 7.5, nome, base).items() if k[2] == 3.0]
+            total = sum(f for _x, f in piso)
+            assert total == pytest.approx(parte + f2 / 2, rel=1e-6)
+            # vento a 90°: a transversal aponta para −x, então +e desloca a resultante para −x
+            esperado = (parte * (2.0 + sinal * 0.315) + f2 / 2 * (1.0 + sinal * 0.165)) / total
+            assert sum(x * f for x, f in piso) / total == pytest.approx(esperado, rel=1e-5)
 
 
 def test_criterio_desligado_volta_a_forca_inteira_no_centro_do_piso():

@@ -115,7 +115,7 @@ def test_cargas_iguais_nas_duas_direcoes(grelha_l2):
     assert len(vistas) == 6
 
 
-def test_armadura_da_transversal_e_aviso(caso):
+def test_armadura_da_transversal(caso):
     from estructo.lajes import processamento as pl
     proj, ed, pav, l2 = caso
     lp = pl.processar_pavimento(proj, ed, pav.id, lajes=[l2.id]).lajes[l2.id]
@@ -126,7 +126,7 @@ def test_armadura_da_transversal_e_aviso(caso):
     fcd, fyd = ed.fck_do_pavimento(pav) / 1.4 * 1000, 500 / 1.15 * 0.1
     x = d / 0.8 * (1 - (1 - 2 * a.md_pos / (0.85 * fcd * 0.09 * d * d)) ** 0.5)
     assert a.md_pos > 1.0 and a.as_inf == pytest.approx(a.md_pos / ((d - 0.4 * x) * fyd), rel=0.01)
-    assert any("9 × 13 cm a cada 58 cm" in t and "acrescentar na prancha" in t for t in lp.avisos)
+    assert not any("acrescentar na prancha" in t for t in lp.avisos)      # CT.4: as barras saem nas plantas
 
 
 def pl_cobrimento(proj, ed, pav, laje):

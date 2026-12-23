@@ -237,6 +237,7 @@ class SecaoVigota:
     bf: float              # largura colaborante
     intereixo: float
     area_por_metro: float  # m²/m, seção T com a mesa do intereixo
+    minima_alma: bool = False   # D-2555: mínima do negativo com bw × h por nervura, sem a mesa (nervurada unidirecional)
 
 
 @dataclass
@@ -972,6 +973,9 @@ def negativo(painel, lado: str, direcao: str, m: float, sec: SecaoVigota, par: d
     fator = 0.67 if borda else 1.0
     regra = ("Tabela 19.1: borda sem continuidade, ρs ≥ 0,67·ρmín (Ac da seção T por metro)" if borda
              else "Tabela 19.1: armadura negativa, ρs ≥ ρmín (Ac da seção T por metro)")
+    if sec.minima_alma:
+        ac, fator = sec.bw * h / sec.intereixo * 1e4, 1.0
+        regra = "D-2555: ρs ≥ ρmín·bw·h por nervura, sem a mesa (como o TQS)"
     phi_max = h * 1000 / 8
     s_max = min(2 * h, 0.20)
     phi = min(par.bitolas)

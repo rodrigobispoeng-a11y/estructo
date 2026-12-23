@@ -105,6 +105,10 @@ class ParametrosViga:
     # (a «Abcis.» é sempre um dos 13 pontos da VGESFS: 208, 250, 291 cm num vão de 5 m). Critério
     # `vigas_positivo_pontos_leitura`; aqui 0 = o pico da envoltória entre as faces (antes; do lado da segurança)
     positivo_pontos_leitura: int = 0
+    # VI.11d2s8 (D-2624): na viga que termina em outra viga, os esforços se leem no eixo da que recebe (o nó do pórtico), como
+    # o CAD/Vigas do TQS, e não no eixo efetivo da 14.6.2.4; só muda com t/2 > 0,3·h (viga larga). Critério
+    # `vigas_extremo_em_viga_no_eixo`; aqui desligado
+    extremo_em_viga_no_eixo: bool = False
     # VI.11s (D-2313, escolha do Eng. Rodrigo em 15/12/2026): o negativo de cada LADO do apoio com o momento do eixo
     # efetivo daquele lado (14.6.2.4: a = mín(t/2; 0,3·h) da face, h do vão do lado), como o RELGER do TQS (M[-] à
     # esquerda e à direita de cada vão = pontos 0 e 12 da VGESFS); o apoio fica com o maior dos lados (a barra sobre o
@@ -459,12 +463,23 @@ def pontas_de_leitura(v, h: float | None = None) -> tuple[float, float]:
         # VI.11r (D-2312): eixo efetivo do apoio a mín(t/2; 0,3·h) da face (NBR 6118 14.6.2.4), como as pontas da
         # VGESFS (V3 do Piso 2 da obra-padrão no P6 de 2,0 m: depev 0,85, eixo efetivo 0,15 dentro da face)
         if v.apoio_esq is not None:
-            t = v.apoio_esq.s1 - v.apoio_esq.s0
-            a = v.apoio_esq.s1 - min(0.5 * t, 0.3 * h)
+            a = v.apoio_esq.s1 - v.apoio_esq.recuo(h)
         if v.apoio_dir is not None:
-            t = v.apoio_dir.s1 - v.apoio_dir.s0
-            b = v.apoio_dir.s0 + min(0.5 * t, 0.3 * h)
+            b = v.apoio_dir.s0 + v.apoio_dir.recuo(h)
     return a, b
+
+
+def com_extremos_no_eixo(entrada: VigaEntrada) -> VigaEntrada:
+    """D-2624: a entrada com os apoios EXTREMOS em viga lidos no eixo (`ApoioViga.no_eixo`). A viga entra na outra sem
+    trecho rígido no pórtico: a barra vai até o nó no eixo, e é nele que o TQS lê o momento (EST-OP-TRANS-16, Transição, V6 e
+    V8 na V1 de 60 cm: −9,54 tf·m no ponto 0 da VGESFS da V8; no eixo −9,53, a 12 cm dele −8,49)."""
+    novos = {id(ap): replace(ap, no_eixo=True) for ap in entrada.apoios
+             if ap.tipo == VIGA and not ap.no_eixo and entrada.vao_extremo(ap) is not None}
+    if not novos:
+        return entrada
+    return replace(entrada, apoios=type(entrada.apoios)(novos.get(id(ap), ap) for ap in entrada.apoios),
+                   vaos=type(entrada.vaos)(replace(v, apoio_esq=novos.get(id(v.apoio_esq), v.apoio_esq),
+                                                   apoio_dir=novos.get(id(v.apoio_dir), v.apoio_dir)) for v in entrada.vaos))
 
 
 def positivo_nos_pontos(env, v, pontos: int, h: float | None = None) -> tuple[float, float]:
@@ -582,8 +597,8 @@ def leituras_torcao_tqs(env, v, h: float, extras: tuple[float, ...] = ()) -> lis
     nas faces, nos `extras` entre as faces (divisas dos trechos de estribos) e nos pontos que caem entre as faces: o
     maior deles é o TSd (máximo de uma poligonal). Piso 2 da obra-padrão, V5 vão 1: pontos 0,109 e 0,045 tf·m (×1,4) a
     0 e L/12 = 0,417 m do eixo efetivo; na face do P6 (0,10 m) 0,109 − 0,064·0,10/0,417 = 0,094 → «Tsd 0.09» do RELGER."""
-    a = v.s0 if v.apoio_esq is None else v.apoio_esq.s1 - min(0.5 * (v.apoio_esq.s1 - v.apoio_esq.s0), 0.3 * h)
-    b = v.s1 if v.apoio_dir is None else v.apoio_dir.s0 + min(0.5 * (v.apoio_dir.s1 - v.apoio_dir.s0), 0.3 * h)
+    a = v.s0 if v.apoio_esq is None else v.apoio_esq.s1 - v.apoio_esq.recuo(h)
+    b = v.s1 if v.apoio_dir is None else v.apoio_dir.s0 + v.apoio_dir.recuo(h)
     xs = [a + (b - a) * i / 12.0 for i in range(13)]
     ts = []
     for i, x in enumerate(xs):
@@ -947,9 +962,7 @@ def negativos_por_lado(entrada: VigaEntrada, env: Envoltoria,
         if pontas is not None:
             # trecho rígido da viga no pilar (o modelo já tem os eixos efetivos): as pontas dele, como o DEPEV
             return pontas[1] if nome_lado == "dir." else pontas[0]
-        t = apoio.s1 - apoio.s0
-        h = entrada.secao_vao(v)[1]
-        a = min(0.5 * t, 0.3 * h)
+        a = apoio.recuo(entrada.secao_vao(v)[1])
         return apoio.s1 - a if nome_lado == "dir." else apoio.s0 + a
 
     for v in _vaos(entrada):
@@ -1140,13 +1153,12 @@ def zona_negativa_extremo(entrada: VigaEntrada, env, apoio, pontos: int = 13,
     sentido = 1.0 if e1 > e0 else -1.0
     p0, p1 = e0, e1
 
-    def _ef(ap, para_dir, h):
-        a = min(0.5 * (ap.s1 - ap.s0), 0.3 * h)
+    def _ef(ap, para_dir, a):
         return ap.s1 - a if para_dir else ap.s0 + a
     if h_efetivo is not None:
-        p0, p1 = _ef(apoio, sentido > 0, h_efetivo), _ef(outro, sentido < 0, h_efetivo)
+        p0, p1 = _ef(apoio, sentido > 0, apoio.recuo(h_efetivo)), _ef(outro, sentido < 0, outro.recuo(h_efetivo))
     if h_a_efetivo is not None:
-        L = abs(e1 - _ef(apoio, sentido > 0, h_a_efetivo))
+        L = abs(e1 - _ef(apoio, sentido > 0, min(0.5 * apoio.largura, 0.3 * h_a_efetivo)))
     for k in range(1, n + 1):
         s = p0 + k * (p1 - p0) / n
         if k == n:
@@ -1607,6 +1619,8 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
     esf = redistribuir_esforco(esforco, entrada, par.delta)
     env = esf.envoltoria(ELU)
     crit = par.crit
+    if par.extremo_em_viga_no_eixo:
+        entrada = com_extremos_no_eixo(entrada)
     if crit.mesa_extremo_pelo_momento:
         entrada = mesas_pelo_momento_do_extremo(entrada, env, crit.gama_f)
     conc = fx.concreto(par.fck, crit)

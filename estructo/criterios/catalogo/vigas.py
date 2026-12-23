@@ -466,6 +466,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "13 pontos da VGESFS (Piso 2 V5 vão 5 da obra-padrão: pico de 24,4 kN·m entre os pontos, TQS "
                       "23,7) (D-2492; ligado com o d′ mínimo do positivo, D-2495)",
                       ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras")),
+    # VI.11d2s8 (23/12/2026, D-2624): ponta da viga em outra viga lida no eixo da que recebe, como o CAD/Vigas do TQS
+    DefinicaoCriterio("vigas_extremo_em_viga_no_eixo",
+                      "Vigas do edifício: na ponta que termina em outra viga, esforços lidos no eixo dela (sim, como o "
+                      "CAD/Vigas do TQS; não, no eixo efetivo, a no máximo 0,3·h da face); só muda em viga de apoio larga",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "VGESFS e RELGER do TQS V26: V6 e V8 da Transição na V1 de 60 cm, momento do ponto 0 igual ao do "
+                      "eixo da V1 (D-2624)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
     # VI.11c3b (22/12/2026, D-2438): TSd pela poligonal dos 13 pontos entre os eixos efetivos, como o CAD/Vigas do TQS
     DefinicaoCriterio("vigas_torcao_leitura_tqs",
                       "Vigas: torção: TSd como o CAD/Vigas do TQS, em linha reta entre os 13 pontos dos eixos efetivos "
@@ -732,6 +741,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_d_cg_minimo_positivo": ("Vigas",),
     "vigas_d_escolha_direta": ("Vigas",),
     "vigas_positivo_pontos_leitura": ("Vigas",),
+    "vigas_extremo_em_viga_no_eixo": ("Vigas",),                                     # D-2624
     "vigas_d_comprimida_fixa": ("Vigas",),
     "vigas_torcao_leitura_tqs": ("Vigas",),
     "vigas_materiais_kgf_tqs": ("Vigas",),

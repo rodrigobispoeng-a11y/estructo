@@ -18,8 +18,8 @@ Regra das vigas (este módulo):
   vale lá, 15.7.2; o TQS faz o mesmo). Hipótese registrada na D-1850: os pilares, nesse caso, vão ao P-Δ ou recusam;
   as vigas não param o dimensionamento do edifício por isso;
 - γz não aplicável (ΔM ≥ M1): fator 1 com aviso; sem tombamento: fator 1.
-O mesmo fator vale nos três pórticos das vigas (principal, transição enrijecida e VTN): os horizontais são os mesmos
-casos, como no mapa de 2ª ordem dos pilares do VTN (D-1054).
+Os horizontais são os mesmos casos nos três pórticos das vigas (principal, transição enrijecida e VTN), mas o FAVt é o de
+cada um (D-2623, `dos_auxiliares`): o deslocamento das verticais muda. As combinações sem FAVt levam o fator do principal.
 """
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ from estructo.analitico import desaprumo as dp
 from estructo.fundacoes.blocos import cargas as cb
 
 ATRIBUTO = "segunda_ordem_das_vigas"      # cache no `PorticoResolvido` (o pórtico é resolvido uma vez por global)
+ATRIBUTO_AUXILIARES = "segunda_ordem_das_vigas_auxiliares"
 
 
 @dataclass(frozen=True)
@@ -94,13 +95,54 @@ def do_projeto(projeto, edificio, portico) -> dict[str, FatorViga]:
     if cr.valor_efetivo("vigas_segunda_ordem_global", projeto.criterios, edificio.norma,
                         edificio=edificio.id).valor >= 0.5:
         snap, resultados, combs, _av = portico
-        favt = es.favt_do_projeto(projeto, edificio, snap, resultados)
+        favt = es.favt_do_projeto(projeto, edificio, snap, resultados, cache=es.cache_do_portico(portico))
         saida = fatores(snap, resultados, combs, dp.limite_do_projeto(projeto, edificio), favt=favt)
     try:
         setattr(portico, ATRIBUTO, saida)
     except AttributeError:                              # tupla simples (testes): sem cache
         pass
     return saida
+
+
+def dos_auxiliares(projeto, edificio, portico) -> dict[str, dict[str, FatorViga]]:
+    """D-2623: {"enrijecido" | "vtn": fatores} com o FAVt do próprio pórtico nas combinações de um caso de vento e o fator
+    do principal nas outras e onde o do próprio pórtico não se aplica (com aviso). Vazio sem 2ª ordem ou com o critério `favt_por_portico` desligado."""
+    from estructo.analitico import estabilidade as es
+    principal = do_projeto(projeto, edificio, portico)
+    if not principal:
+        return {}
+    guardado = getattr(portico, ATRIBUTO_AUXILIARES, None)
+    if guardado is not None:
+        return guardado
+    limite = dp.limite_do_projeto(projeto, edificio)
+    saida = {}
+    for qual in ("enrijecido", "vtn"):
+        favt = es.favt_do_auxiliar(projeto, edificio, portico, qual)
+        if favt is None:
+            continue
+        mapa = dict(principal)
+        for c in portico[2]:
+            f = favt(c) if c.nome in principal else None
+            if f is None:
+                continue
+            if f[0] is None:                # o pórtico instável não pode levar menos vento que o principal
+                mapa[c.nome] = replace(principal[c.nome], aviso="FAVt não aplicável neste pórtico (ΔM ≥ M1): fica o do "
+                                                                "principal (D-2623)")
+                continue
+            x, aviso = fator(f[0], limite)
+            mapa[c.nome] = FatorViga(c.nome, x, f[0], aviso)
+        saida[qual] = mapa
+    try:
+        setattr(portico, ATRIBUTO_AUXILIARES, saida)
+    except AttributeError:
+        pass
+    return saida
+
+
+def avisos_dos_auxiliares(auxiliares: dict[str, dict[str, FatorViga]] | None) -> tuple[str, ...]:
+    """Os avisos de fora do 0,95·γz até 1,3 da transição enrijecida e do VTN (D-2623), com o nome do pórtico."""
+    nomes = {"enrijecido": "transição enrijecida", "vtn": "VTN"}
+    return tuple(f"{nomes[q]}: {avisos(m)[-1]}" for q, m in (auxiliares or {}).items() if any(x.aviso for x in m.values()))
 
 
 def avisos(mapa: dict[str, FatorViga]) -> tuple[str, ...]:
@@ -119,4 +161,4 @@ def avisos(mapa: dict[str, FatorViga]) -> tuple[str, ...]:
     return tuple(saida)
 
 
-__all__ = ["ATRIBUTO", "FatorViga", "avisos", "do_projeto", "fator", "fatores", "majorar"]
+__all__ = ["ATRIBUTO", "FatorViga", "avisos", "avisos_dos_auxiliares", "do_projeto", "dos_auxiliares", "fator", "fatores", "majorar"]

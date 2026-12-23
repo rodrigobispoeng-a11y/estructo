@@ -457,6 +457,12 @@ class ReferenciasExternasMixin:
         self._emitindo = True                   # e não recomeça no meio (as plantas refeitas pedem outra passada)
         # EM.19 (14/12/2026): a marca do modelo, uma vez; o desenho já refeito do mesmo modelo não é refeito
         entrada = self._entrada_do_modelo(e)
+        nao_refeitas: dict[str, list[str]] = {}         # SF.6: o que saiu como estava, para avisar e manter a marca
+
+        def refazer(excluir=frozenset(), folhas=None):
+            self.refazer_plantas_das_folhas(e, folha_ids if folhas is None else folhas, excluir, entrada)
+            for f_id, textos in self._folhas_nao_refeitas.items():
+                nao_refeitas.setdefault(f_id, []).extend(textos)
         try:
             with andamento(self, "Emitir", "Refazendo as plantas e os cortes das folhas…", total=2) as a:  # 04/12/2026
                 a.avisar(0, 2, "Refazendo as plantas e os cortes das folhas…")
@@ -467,8 +473,7 @@ class ReferenciasExternasMixin:
                                subpasta, self._processamentos_do_memorial(e), aviso=a.avisar,
                                # os prontos já ocupam memória: a conta da memória livre é a de antes deles
                                processos=self._processos_da_emissao() if prontos is None else prontos.n,
-                               prontos=prontos, refazer=lambda excluir=frozenset(), folhas=None: self.refazer_plantas_das_folhas(
-                                   e, folha_ids if folhas is None else folhas, excluir, entrada),
+                               prontos=prontos, refazer=refazer,
                                desenho_no_processo=self._desenho_no_processo(), entrada=entrada)
             if r.trocas:
                 # EM.16: as plantas, cortes e notas refeitos nos processos entram no modelo numa ação só, antes da
@@ -484,8 +489,15 @@ class ReferenciasExternasMixin:
         # SF.1: a emissão refez as plantas, os cortes e as notas e otimizou os textos das lajes das folhas escolhidas:
         # elas ficam em dia (a lista da emissão é uma cópia: marcar nela e na do edifício)
         from estructo.modelo.invalidacao import marcar_refeitas
-        marcar_refeitas(self.projeto, e, set(folha_ids or ()), r.folhas)
-        marcar_refeitas(self.projeto, e, set(folha_ids or ()))
+        for f_id, textos in r.nao_refeitas.items():
+            nao_refeitas.setdefault(f_id, []).extend(textos)
+        travadas = {f.id for f in e.folhas if any(a.startswith(f"{f.titulo}: emissão travada") for a in r.avisos)}
+        titulos = {f.id: f.titulo for f in e.folhas}
+        r.avisos += [f"{titulos[i]}: saiu com o desenho guardado, não foi possível refazer "
+                     + "; ".join(dict.fromkeys(textos)) + "." for i, textos in nao_refeitas.items() if i not in travadas]
+        em_dia = set(folha_ids or ()) - nao_refeitas.keys()
+        marcar_refeitas(self.projeto, e, em_dia, r.folhas)
+        marcar_refeitas(self.projeto, e, em_dia)
         if r.emitidas:
             self._configurar(SubstituirFolhas(self.projeto, e, r.folhas, f"Emitir {len(r.emitidas)} folha(s)"))
         from estructo import resultados_grupos as rgp
@@ -737,6 +749,7 @@ class ReferenciasExternasMixin:
                                                aviso=lambda t, i, k: a.avisar(i - 1, k, t))
             if n:
                 partes.append(f"{n} perspectiva(s) renderizada(s)")
+        self._conferir_tabela_de_cargas(e)       # SF.5: a tabela guardada que acabou de entrar na folha pode ser antiga
         if janela.atualizar_desatualizadas.isChecked():
             # SF.1: as folhas desatualizadas das etapas e as que esta geração marcou (cotas automáticas, textos e
             # cabos refeitos agora) ficam em dia com o modelo de agora
@@ -794,7 +807,7 @@ class ReferenciasExternasMixin:
             if falta_global:
                 partes.append("processe o edifício para refazer os detalhes de: " + ", ".join(falta_global))
             if nao_refeitas:
-                partes.append("não foi possível refazer: " + "; ".join(nao_refeitas.values()))
+                partes.append("não foi possível refazer: " + "; ".join(t for ts in nao_refeitas.values() for t in ts))
             if conflitos:
                 partes.append("confira a disposição (desenho sobreposto ou fora da área): " + ", ".join(conflitos))
             self.statusBar().showMessage("Atualizar folhas: " + "; ".join(partes), 12000)
@@ -827,8 +840,12 @@ class ReferenciasExternasMixin:
                  if campo_do_item(d, "tipo") in (plf.TIPO_PLANTA, plf.TIPO_CORTE, plf.TIPO_NOTAS,
                                                 *plf.TIPOS_DO_EDIFICIO)}
         difs = []
-        self._folhas_nao_refeitas = {}          # SF.3: {id da folha: o que não deu para refazer}
+        self._folhas_nao_refeitas = {}          # SF.3: {id da folha: [o que não deu para refazer]}
         folhas = {f.id: f for f in edificio.folhas}
+
+        def falhou(folha_id, doc, erro):           # o desenho guardado fica, e a folha segue desatualizada
+            self._folhas_nao_refeitas.setdefault(folha_id, []).append(f"{doc.nome}: {erro}")
+            self.statusBar().showMessage(f"{doc.nome}: não foi possível refazer ({erro})", 6000)
 
         def trocar(doc, dxf, chave):
             if not plf.mesmo_desenho(doc, dxf):
@@ -856,9 +873,8 @@ class ReferenciasExternasMixin:
                 from estructo_ui.principal import desenhos_da_folha as ddf
                 try:
                     dxf = ddf.refeito(self.projeto, edificio, folha, v, doc)
-                except (ValueError, KeyError) as erro:       # o desenho guardado fica, e a folha segue desatualizada
-                    self._folhas_nao_refeitas[v.folha_id] = f"{doc.nome}: {erro}"
-                    self.statusBar().showMessage(f"{doc.nome}: não foi possível refazer ({erro})", 6000)
+                except (ValueError, KeyError) as erro:
+                    falhou(v.folha_id, doc, erro)
                     continue
                 if dxf is not None:
                     trocar(doc, dxf, chave)
@@ -870,15 +886,27 @@ class ReferenciasExternasMixin:
                                               getattr(folha, "locacao", ""))[0] if plf.e_planta(doc)
                        else self.corte_para_folha(edificio, doc.pavimento_id, v.escala, plf.fator_largura(doc)))
             except (ValueError, KeyError) as erro:
-                self.statusBar().showMessage(f"{doc.nome}: não foi possível refazer ({erro})", 6000)
+                falhou(v.folha_id, doc, erro)
                 continue
             # EM.15 (14/12/2026): a planta igual à guardada é conferida sem separar a tabela; separa só quem troca
             trocar(doc, dxf, chave)
+        # SF.5: a tabela geral de cargas, pelas reações do último global (com as opções guardadas no edifício)
+        from estructo.desenho import tabela_cargas_folha as tcf
+        for doc, folha_id in tcf.tabelas_nas_folhas(edificio, set(folha_ids or ())):
+            try:
+                dif = tcf.refeita(self.projeto, edificio, doc)
+            except Exception as erro:  # noqa: BLE001 (global pendente ou pórtico que não monta: a tabela fica)
+                falhou(folha_id, doc, erro)
+                continue
+            if dif is not None:
+                difs.append(dif)
         if not difs:
             return 0
         dif = difs[0] if len(difs) == 1 else cm.Diferenca(
             "Refazer plantas e cortes das folhas", edificio.id,
-            alterados=tuple(a for d in difs for a in d.alterados))
+            criados=tuple(a for d in difs for a in d.criados),
+            alterados=tuple(a for d in difs for a in d.alterados),
+            apagados=tuple(a for d in difs for a in d.apagados))
         return len(difs) if self._executar_dominio(dif) else 0
 
     def _grelhas_do_global(self, edificio) -> dict | None:

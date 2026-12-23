@@ -104,8 +104,13 @@ def test_onde_ha_cubetas_metade_para_cada_vizinha(monkeypatch):
     monkeypatch.setattr(nv, "trechos_sem_cubeta", lambda *a: [])
     negativo = nv.tl.negativo
     monkeypatch.setattr(nv.tl, "negativo", lambda p, l, d, m, *a, **k: negativo(p, l, d, min(m, 1.0), *a, **k))
-    barras, perfil, somas = {}, nv.perfil_cortante, []
-    monkeypatch.setattr(nv, "perfil_cortante", lambda proc, p, d: barras.setdefault(d, perfil(proc, p, d)))
+    barras, das_barras, somas = {}, nv.cortantes_das_barras, []
+
+    def cortantes_das_barras(proc, p, d):
+        lidas = das_barras(proc, p, d)
+        barras.setdefault(d, nv.perfil_cortante(lidas))
+        return lidas
+    monkeypatch.setattr(nv, "cortantes_das_barras", cortantes_das_barras)
     somar = nv.somar_perfis
     monkeypatch.setattr(nv, "somar_perfis", lambda ps, *a: somas.append((ps, somar(ps, *a))) or somas[-1][1])
     ed = (proj := projeto_geometria()).edificios[0]
@@ -117,7 +122,7 @@ def test_onde_ha_cubetas_metade_para_cada_vizinha(monkeypatch):
         p = next(p for t, p in barras["x"].items() if abs(t - coord) < 1e-3)
         return float(nv.np.interp(u, [q[0] for q in p], [q[1] for q in p]))
     assert (v(5.0857, 7.02), v(5.3905, 7.02)) == (pytest.approx(16.2, abs=0.1), pytest.approx(31.8, abs=0.1))
-    total = next(r for ps, r in somas if len(ps) == 2 and ps[0][1] is next(p for t, p in barras["x"].items() if abs(t - 5.0857) < 1e-3))
+    total = next(r for ps, r in somas if len(ps) == 2 and ps[0][1] == next(p for t, p in barras["x"].items() if abs(t - 5.0857) < 1e-3))
     assert float(nv.np.interp(7.02, [q[0] for q in total], [q[1] for q in total])) == pytest.approx(16.2 + 31.8 / 2, abs=0.15)
     n = next(n for n in nd.nervuras["x"] if abs(n.coord - 5.086) < 0.01)
     assert any(min(e.inicio, e.fim) <= 7.02 <= max(e.inicio, e.fim) and e.vsd >= 32.0 for e in n.estribos)

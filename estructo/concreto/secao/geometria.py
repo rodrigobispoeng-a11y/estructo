@@ -56,12 +56,15 @@ class SecaoConcreto:
     """Seção de concreto armado qualquer.
 
     `descontar_concreto_nas_barras`: a área das barras é tirada do concreto (σ líquida = σs − σc no ponto da barra).
+    `divisoes_malha` (D-2626): n > 0 põe os limites de encurtamento do ELU (pivôs B e C) no centro do quadro extremo de
+    uma malha de n × n quadros, como o TQS Pilar, em vez da borda; 0 = na borda (17.2.2). Só na seção retangular.
     """
     concreto: Concreto
     contornos: list[np.ndarray] = field(default_factory=list)   # externos, anti-horários
     furos: list[np.ndarray] = field(default_factory=list)       # horários
     barras: list[Barra] = field(default_factory=list)
     descontar_concreto_nas_barras: bool = True
+    divisoes_malha: int = 0
 
     def __post_init__(self) -> None:
         self.contornos = [_orientado(c, True) for c in self.contornos]
@@ -125,6 +128,22 @@ class SecaoConcreto:
     def extremos(self) -> np.ndarray:
         """Todos os vértices de concreto (para limites de deformação nas fibras extremas)."""
         return np.vstack(self.contornos)
+
+    def fibras_do_limite(self) -> np.ndarray:
+        """Pontos em que valem os limites de encurtamento do ELU: os vértices (17.2.2) ou, com `divisoes_malha` na
+        seção retangular, os centros dos quadros de canto da malha: vértice − (vértice − centro)/n (D-2626)."""
+        v = self.extremos()
+        if self.divisoes_malha <= 0 or not self._retangular():
+            return v
+        c = v.mean(axis=0)
+        return c + (v - c) * (1.0 - 1.0 / self.divisoes_malha)
+
+    def _retangular(self) -> bool:
+        if len(self.contornos) != 1 or self.furos or len(self.contornos[0]) != 4:
+            return False
+        lados = np.roll(self.contornos[0], -1, axis=0) - self.contornos[0]
+        tol = 1e-9 * float(np.sum(lados * lados))
+        return bool(np.all(np.abs(np.sum(lados * np.roll(lados, -1, axis=0), axis=1)) <= tol))
 
     def contem(self, x, y) -> np.ndarray:
         """Ponto dentro do concreto (regra par-ímpar sobre todos os anéis)."""

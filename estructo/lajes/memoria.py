@@ -288,6 +288,12 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
            "cada nervura com o momento dela, sem redistribuir (laje com furo, D-2616)" if nd.com_furo else
            "agrupamento %M1/%M2 (D-444)")
         + f"; {mom.barras} barras"])]
+    # D-2618: a linha do pilar onde faltam cubetas; a que não atende aparece também entre as nervuras, com os estribos
+    saida[0].linhas += [
+        f"tira maciça entre nervuras em {t.direcao}, {'y' if t.direcao == 'x' else 'x'} = {_n(t.coord)} m, b = {_n(t.b * 100, 1)} cm "
+        f"(19.4.1, ρ1 = 0): VSd = {_n(t.v)} kN " + (f"≤ VRd1 = {_n(t.vrd1)} kN OK" if t.ok else
+                                                     f"> VRd1 = {_n(t.vrd1)} kN: estribos (19.4.2)")
+        for t in nd.tiras if t.v > 0.0]
     for d in nd.ordem:
         outra = "y" if d == "x" else "x"
         for n in nd.nervuras[d]:

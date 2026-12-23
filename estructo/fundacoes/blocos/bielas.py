@@ -538,9 +538,9 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
             from estructo.pilares.contrato import SemEquilibrioNaBase
             try:
                 arr_p = arr_p.com_esforcos(carga.nome, e.N, Mx, My)
-            except SemEquilibrioNaBase as erro:
+            except SemEquilibrioNaBase as recusa:           # nunca `erro`: é o momento da mudança de cota, usado no próximo pilar
                 avisos.append(f"pilar {pid}: a seção dimensionada não equilibra os esforços do bloco em {carga.nome} "
-                              f"({erro}); tensão linear provisória")
+                              f"({recusa}); tensão linear provisória")
                 arr_p = None
         if arr_p is not None and carga.nome not in arr_p.forcas:
             avisos.append(f"pilar {pid}: o arranque não tem a combinação {carga.nome}; tensão linear provisória")

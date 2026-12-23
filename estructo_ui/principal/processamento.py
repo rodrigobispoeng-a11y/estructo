@@ -1703,6 +1703,13 @@ class ProcessamentoMixin:
         self._calculadora_estaca = _mostrar_e_calcular(vigiar_verificacao(CalculadoraEstaca(calcular_ao_abrir=False)))
         return self._calculadora_estaca
 
+    def abrir_calculadora_molas(self):
+        """P.12e4: calculadora de molas de fundação (sapata ou bloco até 4 estacas), em janela própria. Nada entra no
+        projeto."""
+        from estructo_ui.janelas.calculadora_molas import CalculadoraMolas
+        self._calculadora_molas = _mostrar_e_calcular(vigiar_verificacao(CalculadoraMolas(calcular_ao_abrir=False)))
+        return self._calculadora_molas
+
     def abrir_calculadora_laje(self):
         """P.12c-laje: calculadora de laje maciça isolada (grelha e dimensionamento das lajes do modelo)."""
         from estructo_ui.janelas.calculadora_laje import CalculadoraLaje
@@ -1720,6 +1727,17 @@ class ProcessamentoMixin:
         from estructo_ui.janelas.calculadora_chumbamento import CalculadoraChumbamento
         self._calculadora_chumbamento = _mostrar_e_calcular(vigiar_verificacao(CalculadoraChumbamento(calcular_ao_abrir=False)))
         return self._calculadora_chumbamento
+
+    def abrir_calculadora_furo_viga(self):
+        """P.12e2: calculadora de furo em viga (motor das vigas do edifício, V.6c4), com os critérios de furo do edifício
+        aberto, ou os padrões. Nada entra no projeto."""
+        from estructo.vigas.calculadora_furo import criterios_do_projeto
+        from estructo_ui.janelas.calculadora_furo_viga import CalculadoraFuroViga
+        e = self._edificio_de_trabalho() if self.projeto else None
+        criterios = criterios_do_projeto(self.projeto, e) if e is not None else None
+        self._calculadora_furo_viga = _mostrar_e_calcular(vigiar_verificacao(
+            CalculadoraFuroViga(calcular_ao_abrir=False, criterios=criterios)))
+        return self._calculadora_furo_viga
 
     def abrir_calculadora_alavanca(self):
         """P.12b2: calculadora de viga alavanca isolada. Ainda não há motor de dimensionamento da viga alavanca (os

@@ -51,15 +51,16 @@ def lisa(nervuras_sem_faixas_antes_d2641_modulo):  # os VRd1 dos oráculos são 
 
     def negativo(painel, lado, d, m, *a, **k):
         return original(painel, lado, d, min(m, 1.0), *a, **k)
-    barras, perfil = {}, nv.perfil_cortante
+    barras, das_barras = {}, nv.cortantes_das_barras
 
-    def perfil_cortante(proc, painel, d):
-        barras[d] = perfil(proc, painel, d)
-        return barras[d]
+    def cortantes_das_barras(proc, painel, d):
+        lidas = das_barras(proc, painel, d)
+        barras[d] = nv.perfil_cortante(lidas)
+        return lidas
     ed = (proj := projeto_geometria()).edificios[0]
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(nv.tl, "negativo", negativo)
-        mp.setattr(nv, "perfil_cortante", perfil_cortante)
+        mp.setattr(nv, "cortantes_das_barras", cortantes_das_barras)
         (lp,) = pl.processar_pavimento(proj, ed, ed.pavimentos[1].id).lajes.values()
     assert lp.erro is None
     return lp.nervurada, ed.pavimentos[1].lajes[0].nervura, barras

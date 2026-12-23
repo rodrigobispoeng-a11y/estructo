@@ -29,6 +29,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Iterable
 
+from estructo.bim.volumetria_ifc import gravar as gravar_volumetria, objetos_por_id
 from estructo.modelo.ids import ordem_estavel
 
 # tipo do Estructo → (classe IFC, PredefinedType, Pset comum)
@@ -155,10 +156,11 @@ def _anel(pontos) -> list[tuple[float, float]]:
 def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = "Estructo", edificio_id: str = "ed",
                  nome_edificio: str = "Edifício", pavimentos: Iterable = (), nomes: dict[str, str] | None = None,
                  georreferencia: Georreferencia | None = None, fck: Callable | None = None, caa: str = "",
-                 barras: Iterable[BarraIFC] = (), cabos=None) -> int:
+                 barras: Iterable[BarraIFC] = (), cabos=None, volumetria: dict | None = None) -> int:
     """Grava os prismas em IFC4. `cabos`: os cabos das lajes protendidas (`lajes.cabos_3d.Cabos3D`, LP.8), com
     `mu` e `acomodacao` (m) opcionais como atributos, em IfcTendon e IfcTendonAnchor. `pavimentos`: objetos com id, nome e cota; `nomes`: id do elemento → nome (P1, V3…);
     `fck(prisma)` → MPa (BIM.3: material «Concreto C<fck>» e Pset); `caa`: classe de agressividade (NBR 6118, 6.4).
+    `volumetria`: id → ObjetoVolumetria (N.6), para o sólido sair com a primitiva exata, a classe e os atributos dele.
     Devolve o nº de elementos gravados."""
     import ifcopenshell
     import ifcopenshell.guid  # noqa: F401  (garante o módulo carregado)
@@ -169,7 +171,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
     org = f.createIfcOrganization(None, "Estructo")
     app = f.createIfcApplication(org, "0.1", "Estructo", "Estructo")
     pessoa = f.createIfcPerson(None, None, "Estructo")
-    dono = f.createIfcOwnerHistory(f.createIfcPersonAndOrganization(pessoa, org), app, None, "ADDED", None, None,
+    dono = f.createIfcOwnerHistory(f.createIfcPersonAndOrganization(pessoa, org), app, None, "NOCHANGE", None, None,
                                    None, int(time.time()))
 
     def ponto(x, y, z=None):
@@ -232,6 +234,19 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         if len(contorno) < 3 or altura <= 0:
             continue
         st, cota, nome_pav = andares.get(p.pavimento_id, (None, 0.0, ""))
+        obj = (volumetria or {}).get(p.elemento_id)
+        if obj is not None:                       # N.6: nem concreto nem quantitativo estrutural
+            el = gravar_volumetria(f, obj, p, dono=dono, corpo=corpo, cota_andar=cota, nome_andar=nome_pav, guid=guid,
+                                   lugar_do_andar=st.ObjectPlacement if st else lp_edif,
+                                   estilo=_estilo_malha(f, tuple(p.cor), p.opacidade, estilos_malha))
+            chave_mat = "volumetria:" + obj.material
+            if chave_mat not in materiais:
+                materiais[chave_mat] = f.createIfcMaterial(f"{obj.material} (volumetria)", None, None)
+                por_material[materiais[chave_mat]] = []
+            por_material[materiais[chave_mat]].append(el)
+            elementos.append(el)
+            (filhos[st] if st else sem_andar).append(el)
+            continue
         if getattr(p, "vertices", ()) and getattr(p, "triangulos", ()):
             # CA3D (11/12/2026): o sólido em malha (tirante inclinado, cabeça, sapata chanfrada, muro, escada, pilar
             # inclinado) vai como é, em IfcTriangulatedFaceSet (IFC4 8.8.3.43), não como a extrusão da silhueta
@@ -322,6 +337,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             estilos_bitola[k] = f.createIfcSurfaceStyle(f"Aço ø{k:g}", "BOTH", [f.createIfcSurfaceStyleShading(
                 f.createIfcColourRgb(None, float(r), float(g), float(bl)), 0.0)])
         return estilos_bitola[k]
+    repetidas: dict[str, int] = {}                # barras de mesma chave no elemento: o GlobalId leva a ordem entre elas
     por_elemento: dict[str, list] = {}
     for el in elementos:
         por_elemento.setdefault(el.Tag, []).append(el)
@@ -369,7 +385,9 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             corpo, "Body", "MappedRepresentation", [f.createIfcMappedItem(mapa, operador)])])
         lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, lugar0)
         nome_host = nomes.get(b.elemento_id) or b.elemento_id
-        barra = f.createIfcReinforcingBar(guid(f"barra:{b.elemento_id}:{b.chave or b.posicao}:{len(elementos)}"),
+        semente = f"barra:{b.elemento_id}:{b.pavimento_id}:{b.chave or b.posicao}"
+        repetidas[semente] = repetidas.get(semente, 0) + 1
+        barra = f.createIfcReinforcingBar(guid(f"{semente}:{repetidas[semente]}"),
                                           dono, f"{nome_host} {b.posicao} ø{b.bitola:g}", "Armadura", None, lp,
                                           forma, b.elemento_id, None, b.bitola / 1000.0, math.pi * raio ** 2,
                                           comprimento(pts), "MAIN", "TEXTURED")
@@ -542,7 +560,7 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
                         nome_edificio=edificio.nome, pavimentos=andares,
                         nomes=nomes_dos_elementos(edificio), georreferencia=Georreferencia.do_projeto(projeto),
                         fck=fck, caa=str(getattr(edificio, "caa_projeto", "") or getattr(edificio, "caa", "")),
-                        barras=barras, cabos=cabos)
+                        barras=barras, cabos=cabos, volumetria=objetos_por_id(edificio))
 
 
 def cabos_do_edificio(edificio, projeto=None, pavimentos=None, elementos=None):

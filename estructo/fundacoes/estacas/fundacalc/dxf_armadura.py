@@ -804,6 +804,8 @@ def tarja(f: "_Folha", caixa: tuple) -> None:
     x0, y0, x1, y1 = caixa
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
     linhas = TARJA.split(" ", 1)
+    from estructo.desenho.fonte_romans import registrar_no_ezdxf
+    registrar_no_ezdxf()
     fonte = fonts.make_font(desenho_pdf.FONTE_TELA, 1.0)   # a mesma fonte do desenho na tela
 
     def largura(alt: float) -> float:

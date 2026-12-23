@@ -322,6 +322,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes nervuradas: menor espaçamento dos estribos das nervuras", "Lajes: dimensionamento",
                       0.07, 0.05, 0.15, "comprimento", "hipótese de execução (D-501)",
                       ("escritório", "edifício"), ("dimensionamento de lajes",)),
+    # VI.11e3g (23/12/2026, D-2555): FOR0003.FAN do TQS V26: 0,54 cm² em toda nervura 12 × 30 = 0,15 % · bw · h
+    DefinicaoCriterio("lajes_nervurada_uni_minima_alma",
+                      "Lajes nervuradas unidirecionais: armadura mínima do negativo só com a alma da nervura, sem a "
+                      "capa (sim, como o TQS; não, a seção T inteira da Tabela 19.1)",
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "FAN do TQS V26; NBR 6118:2023 17.3.5.2.1 e Tabela 19.1 (D-2555)", _TODOS,
+                      ("dimensionamento de lajes",), tipo="sim/não"),
     # fatia 8 (28/11/2026, D-502): negativo da região maciça da nervurada só acima deste momento por metro (o «Momento
     # lim para excluir negativos» do TQS, 0,04 tf·m/m); kN·m/m tem a dimensão de força (kN), por isso a grandeza
     DefinicaoCriterio("lajes_nervurada_macico_m_neg_lim",
@@ -918,7 +925,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_tela_cobrimento_aceito_3d", "lajes_nervurada_bitolas", "lajes_nervurada_barras_por_nervura",
                                "lajes_nervurada_mesa_intereixo", "lajes_nervurada_tela",
                                "lajes_nervurada_estribo_ramos", "lajes_nervurada_estribo_bitolas",
-                               "lajes_nervurada_estribo_s_min", "lajes_nervurada_macico_m_neg_lim", "lajes_borda_livre_retorno",
+                               "lajes_nervurada_estribo_s_min", "lajes_nervurada_uni_minima_alma", "lajes_nervurada_macico_m_neg_lim", "lajes_borda_livre_retorno",
                                "lajes_trelicada_reforco_bitola_minima", "lajes_trelicada_reforco_alem_da_face",
                                "lajes_trelicada_tolerancia_ln",
                                "lajes_furo_reforco_alem_da_face", "lajes_furo_faces_borda_livre", "lajes_furo_zona_pico",

@@ -244,7 +244,7 @@ def _titulos_do_arquivo(des: df.DesenhoDXF):
 
 def _maior_que(e, largura: float, altura: float) -> bool:
     try:
-        from ezdxf import bbox
+        from estructo.desenho.caixa_ezdxf import bbox
         b = bbox.extents([e], fast=True)
         if not b.has_data:
             return False

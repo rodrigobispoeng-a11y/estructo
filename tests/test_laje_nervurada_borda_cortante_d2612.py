@@ -5,6 +5,9 @@ import pytest
 
 from estructo.lajes import nervurada as nv
 from estructo.lajes import processamento as pl
+from estructo.lajes.painel import Apoio, Painel
+from estructo.modelo.elementos import NervuraLaje, VazioLaje
+from estructo.modelo.formas_nervura import FormaNervura
 from tools.obra_padrao_lajes_tqs import projeto_lajes
 
 
@@ -32,14 +35,47 @@ def test_sem_estribo_como_o_fat_do_tqs(lajes):
         assert not [e for d in "xy" for n in lp.nervurada.nervuras[d] for e in n.estribos], lp.nome
 
 
-def test_so_a_borda_tem_a_largura_macica_e_o_furo_desconta(lajes):
+def test_so_a_borda_tem_a_largura_macica(lajes):
     lp, n = lajes["L1"]
-    p = lp.painel
     eixos = [x.coord for x in lp.nervurada.nervuras["x"]]
-    larg = [nv.largura_macica_na_borda(n, p, "x", c) for c in eixos]
-    assert larg[0] == pytest.approx(0.35425, abs=1e-4) == pytest.approx(larg[-1], abs=1e-4) and not any(larg[1:-1])
-    # furo de y = 0,10 a 0,30: a nervura de borda (0,367) fica entre ele e a cubeta, sem faixa maciça até a viga
-    assert nv.largura_macica_na_borda(n, p, "x", eixos[0], [[(1, 0.1), (2, 0.1), (2, 0.3), (1, 0.3)]]) == 0.0
+    larg = [nv.largura_macica_na_borda(n, lp.painel, "x", c) for c in eixos]
+    assert larg[0] == pytest.approx(0.35425, abs=1e-4) and larg[-1] == pytest.approx(0.35425, abs=1e-4) and not any(larg[1:-1])
+
+
+# laje de 5 × 5 m entre eixos, vigas de 15 cm (faces em 0,075 e 4,925)
+PAINEL = Painel("l", "L", 0, 0, 5, 5, 0.30, {q: Apoio(q, "v", "V", 0.15, 0.03) for q in ("x0", "x1", "y0", "y1")})
+# vazio entre as nervuras que correm em x: 48 cm (medido em y); entre as que correm em y: 78 cm (medido em x)
+RETANGULAR = FormaNervura("r", "", "bidirecional", 0.25, 0.60, 0.48, 0.42, 0.90, 0.78, 0.72)
+UNI = FormaNervura("u", "", "unidirecional", 0.25, 0.60, 0.48, 0.48, comprimento=0.6)
+
+
+def _nervura(forma, angulo, px, py, x0, y0):
+    return NervuraLaje(forma, 0.05, angulo, 0.0, [VazioLaje((x0 + i * px, y0 + j * py)) for i in range(4) for j in range(4)])
+
+
+@pytest.mark.parametrize("angulo,passo,centro,em_x,em_y", [
+    (0, (0.9, 0.6), (0.8, 0.7), 0.7 - 0.24 - 0.075, 0.8 - 0.39 - 0.075),
+    (90, (0.6, 0.9), (0.7, 0.8), 0.8 - 0.39 - 0.075, 0.7 - 0.24 - 0.075)])
+def test_cubeta_retangular_nas_duas_posicoes(angulo, passo, centro, em_x, em_y):
+    n = _nervura(RETANGULAR, angulo, *passo, *centro)
+    assert nv.largura_macica_na_borda(n, PAINEL, "x", 0.30) == pytest.approx(em_x)
+    assert nv.largura_macica_na_borda(n, PAINEL, "y", 0.30) == pytest.approx(em_y)
+
+
+def test_unidirecional_fica_com_a_nervura():
+    n = _nervura(UNI, 0, 0.6, 0.6, 0.7, 0.7)
+    assert nv.largura_macica_na_borda(n, PAINEL, "x", 0.30) == nv.largura_macica_na_borda(n, PAINEL, "y", 0.30) == 0.0
+
+
+def test_face_real_da_viga_e_aberturas_descontam():
+    """V de baixo com a face em 0,175 (excêntrica): 0,46 − 0,175 = 0,285. A viga perpendicular da ponta não conta. Furo de y = 0,10 a
+    0,20: sobra de 0,20 a 0,46, mas a borda já não chega à viga: 0 (fica a nervura)."""
+    n = _nervura(RETANGULAR, 0, 0.9, 0.6, 0.8, 0.7)
+    baixo = [(-0.1, 0.025), (5.1, 0.025), (5.1, 0.175), (-0.1, 0.175)]
+    ponta = [(-0.075, -0.1), (0.075, -0.1), (0.075, 5.1), (-0.075, 5.1)]
+    assert nv.largura_macica_na_borda(n, PAINEL, "x", 0.30, [baixo, ponta]) == pytest.approx(0.285)
+    furo = [(1, 0.1), (2, 0.1), (2, 0.2), (1, 0.2)]
+    assert nv.largura_macica_na_borda(n, PAINEL, "x", 0.30, [ponta], [furo]) == 0.0
 
 
 def test_v_acima_da_faixa_continua_com_os_estribos_da_nervura():

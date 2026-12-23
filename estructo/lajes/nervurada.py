@@ -1472,30 +1472,33 @@ def alinhamento_em_cubeta(nervura, direcao: str, coord: float) -> bool:
     return False
 
 
-def largura_macica_na_borda(nervura, painel, direcao: str, coord: float, furos=()) -> float:
-    """D-2612: m, a menor largura de concreto da nervura de borda em `coord` (as que correm na `direcao`), da face da viga à face de
-    baixo da primeira fileira de cubetas (a do vazio mais largo); furo no caminho conta como cubeta. 0 sem cubeta ou fôrma inclinada."""
+def largura_macica_na_borda(nervura, painel, direcao: str, coord: float, vigas=(), aberturas=()) -> float:
+    """D-2612: m, a menor largura maciça em volta da nervura de borda em `coord` (as que correm na `direcao`), da face da viga à face
+    de baixo da primeira fileira de cubetas (a do vazio mais largo). `vigas`: contornos delas na planta (a face real, com a
+    excentricidade); `aberturas`: contornos de furos e shafts, que contam como cubeta. 0: não é borda, ou não é bidirecional."""
+    from estructo.modelo.enchimentos import contorno_da_cubeta
+    if nervura.forma.tipo != "bidirecional" or not nervura.vazios:
+        return 0.0
     if abs(nervura.angulo / 90.0 - round(nervura.angulo / 90.0)) > 1e-6:
         return 0.0
-    outra = "y" if direcao == "x" else "x"
-    fa = direcao_da_forma(nervura, outra)
-    k = 1 if direcao == "x" else 0
-    base = nervura.forma.vazio_inferior_x if fa == "x" else nervura.forma.vazio_inferior_y
-    lados = [(v.centro[k] - m / 2.0, v.centro[k] + m / 2.0) for v in getattr(nervura, "vazios", None) or ()
-             for m in [(v.medida_x if fa == "x" else v.medida_y) or base]]
-    if not lados:
-        return 0.0
-    lados += [(min(p[k] for p in f), max(p[k] for p in f)) for f in furos]
+    outra, k = ("y", 1) if direcao == "x" else ("x", 0)
     f0, f1 = painel.faces(outra)
+    g0, g1 = painel.faces(direcao)
+    for c in vigas:
+        for p, q in zip(c, [*c[1:], c[0]]):
+            # aresta paralela à nervura e ao lado dela: a face da viga nesse trecho
+            if abs(p[k] - q[k]) > 1e-6 or min(max(p[1 - k], q[1 - k]), g1) - max(min(p[1 - k], q[1 - k]), g0) <= 1e-3:
+                continue
+            f0, f1 = (max(f0, p[k]), f1) if p[k] <= coord else (f0, min(f1, p[k]))
+    lados = [(min(q[k] for q in c), max(q[k] for q in c)) for c in
+             [*(contorno_da_cubeta(nervura.forma, nervura.angulo, v, "inferior") for v in nervura.vazios), *aberturas]]
     if any(a - 1e-6 < coord < b + 1e-6 for a, b in lados):
         return 0.0
     abaixo = [b for _a, b in lados if b <= coord]
     acima = [a for a, _b in lados if a >= coord]
-    if not abaixo and acima:
-        return min(acima) - f0
-    if not acima and abaixo:
-        return f1 - max(abaixo)
-    return 0.0
+    if bool(abaixo) == bool(acima):
+        return 0.0
+    return min([f1, *acima]) - max([f0, *abaixo])
 
 
 def eixos_das_nervuras(nervura, direcao: str, intereixo: float) -> list[float]:
@@ -1563,11 +1566,12 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
                 estribo_bitolas=ESTRIBO_BITOLAS, estribo_s_min: float = ESTRIBO_S_MIN,
                 macico_m_neg_lim: float = MACICO_M_NEG_LIM, pilares=(),
                 larguras_faixas: dict | None = None, trechos: list | None = None,
-                estribo_trecho: str = TRECHO_V, furos=()) -> DimensionamentoNervurada:
+                estribo_trecho: str = TRECHO_V, largura_borda=None) -> DimensionamentoNervurada:
     """Nervuras das duas direções e negativos de borda. `mom`: `esforcos.momentos` da laje; `proc`: a grelha resolvida
     (cortante; None: sem verificação, com aviso). `continuas`: direção → pontas contínuas (largura colaborante).
     `larguras_faixas` (unidirecional, D-2552): coordenada da linha da grelha → largura da faixa maciça das pontas.
-    `trechos` (unidirecional com furo ou capitel, D-2558): os `trechos_uni.Trecho` da malha, cada um com o esforço dele."""
+    `trechos` (unidirecional com furo ou capitel, D-2558): os `trechos_uni.Trecho` da malha, cada um com o esforço dele.
+    `largura_borda(direção, coordenada)` (D-2612): a largura maciça em volta da nervura junto da viga, m."""
     if nervura is None:
         raise ErroNervurada("laje nervurada sem a fôrma")
     uni = nervura.forma.tipo != "bidirecional"
@@ -1685,9 +1689,10 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
                 v = max((vv for _u, vv in perfil), default=0.0)
             n = NervuraDim(d, coord, f.largura + extra_larg.get(id(f), 0.0), md, f.combinacao, v, dd, as_c, as_m, arr)
             n.vrd1 = tl.vrd1(sec.bw, dd, arr.area, par.fck)
-            if n.v > n.vrd1 + 1e-9 and t is None and not macicos:
+            if n.v > n.vrd1 + 1e-9 and t is None and not macicos and largura_borda is not None:
                 # D-2612: junto da viga a seção é maciça até a 1ª cubeta; se ela atende sem estribo, a nervura não o leva
-                b_ = largura_macica_na_borda(nervura, painel, d, coord, furos)
+                # (nunca mais que a largura cujo cortante a nervura recebe)
+                b_ = min(largura_borda(d, coord), n.largura)
                 vb = tl.vrd1(b_, dd, arr.area, par.fck) if b_ > sec.bw else 0.0
                 if n.v <= vb + 1e-9:
                     n.vrd1, n.b_cortante = vb, b_

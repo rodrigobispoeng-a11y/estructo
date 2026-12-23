@@ -17,8 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 def _faixa_do_tqs(linhas, lp, d: str, n):
     """A faixa do TQS na linha da nervura `n`; na linha cortada por furo, a do mesmo trecho. Na bidirecional a faixa do TQS cobre
-    várias nervuras: a que passa pela nervura, com a seção do mesmo tipo (tira maciça ou T); a nervura da borda, que o TQS calcula
-    como faixa retangular até a viga, fica sem par."""
+    várias nervuras: a que passa pela nervura, com a seção do mesmo tipo (tira maciça, faixa junto da viga ou T)."""
     uni = lp.nervurada.unidirecional
 
     def na_linha(q):

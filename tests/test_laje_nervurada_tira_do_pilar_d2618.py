@@ -79,13 +79,13 @@ def test_tiras_como_o_tqs(lisa):  # noqa: F811
     # RSX do TQS, fora do capitel: 65,4 em x = 7,171; 59,3 em 10,829; 59,7 em 12,047; 32,5 em y = 6,609
     for chave, tqs in {("y", 7.17): 65.4, ("y", 10.83): 59.3, ("y", 12.05): 59.7, ("x", 6.61): 32.5}.items():
         assert v[chave] == pytest.approx(tqs, rel=0.015)
-    (n,) = [n for d in "xy" for n in nd.nervuras[d] if n.faixa]
+    (n,) = [n for d in "xy" for n in nd.nervuras[d] if n.so_cortante]    # as outras faixas são as junto da viga (D-2640)
     (e,) = n.estribos
     assert (n.direcao, round(n.coord, 3)) == ("y", 5.952) and e.vsd == pytest.approx(74.49, rel=0.015)
     assert (e.inicio, e.fim) == (pytest.approx(0.182, abs=0.01), pytest.approx(0.514, abs=0.01)) and e.ok and n.ok
     assert n.pontas == (None, pytest.approx(0.882 - 0.025, abs=2e-3)) and n.arranjo.area >= n.as_min
     # a faixa dela não separa a das nervuras vizinhas nem entra como nervura nas regiões maciças
-    assert [f.faixa > 0 for f in nd.faixas_estribos].count(True) == 1
+    assert [f.faixa > 0 and f.coords == [n.coord] for f in nd.faixas_estribos].count(True) == 1
 
 
 def test_limites_da_tira():
@@ -116,7 +116,7 @@ def test_onde_ha_cubetas_metade_para_cada_vizinha(monkeypatch):
     ed = (proj := projeto_geometria()).edificios[0]
     (lp,) = pl.processar_pavimento(proj, ed, ed.pavimentos[1].id).lajes.values()
     nd = lp.nervurada
-    assert not nd.tiras and not any(n.faixa for d in "xy" for n in nd.nervuras[d])
+    assert not nd.tiras and not any(n.so_cortante for d in "xy" for n in nd.nervuras[d])
 
     def v(coord, u):
         p = next(p for t, p in barras["x"].items() if abs(t - coord) < 1e-3)
@@ -131,8 +131,8 @@ def test_onde_ha_cubetas_metade_para_cada_vizinha(monkeypatch):
 def test_tira_nao_leva_negativo_de_faixa_da_unidirecional(lisa):  # noqa: F811
     """A tira em x = 5,952 encosta na viga de y = 0; o negativo ali é o das nervuras."""
     nd = lisa[0]
-    (n,) = nd.faixas_macicas("y")
-    assert n.pontas[0] is None and nd.faixas_no_apoio("y0") == []
+    (n,) = [n for n in nd.faixas_macicas("y") if n.so_cortante]
+    assert n.pontas[0] is None and n not in nd.faixas_no_apoio("y0")
 
 
 def test_tira_sem_armadura_possivel_avisa(monkeypatch):

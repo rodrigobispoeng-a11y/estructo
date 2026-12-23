@@ -347,7 +347,7 @@ class ProcessosProntos:
         e = self._executor
         if e is None or getattr(e, "_broken", False) or getattr(e, "_shutdown_thread", False):
             return None
-        # o executor demora um instante a se marcar quebrado depois que o processo morre: olha os processos também
+        # o `_broken` só aparece quando a linha de controle do executor vê o processo morto: olha os processos também
         return e if all(p.is_alive() for p in list((getattr(e, "_processes", None) or {}).values())) else None
 
     def fechar(self) -> None:

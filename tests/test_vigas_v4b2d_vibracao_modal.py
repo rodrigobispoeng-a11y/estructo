@@ -66,6 +66,7 @@ def test_sem_modo_ou_caso_desconhecido():
         sv.vibracao_modal(_modal(E), "boate")
 
 
+@pytest.mark.usefixtures("grelha_nl_incremental_antes_d2605")
 def test_rigidez_fissurada_decisao_d365():
     """D-365 (Eng. Rodrigo, 15/11/2026): a vibração usa a inércia fissurada. Na grelha do S.4c com q = 50 kN/m e a
     armadura real da viga, a modal sai do snapshot com os fatores de Branson. Oráculo pelo quociente de Rayleigh

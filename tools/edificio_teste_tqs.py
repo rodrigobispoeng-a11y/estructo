@@ -366,6 +366,7 @@ def projeto_teste(p_delta: str = "nunca", l_u: bool = False, d991: bool = False,
         _sem_perda(e)
     proj = Projeto(obra=Obra("Rodadas de validação TQS"), edificios=[e])
     proj.criterios.append(Criterio("analise_acoes_horizontais", 1.0 if horizontais else 0.0, "edifício", e.id))
+    proj.criterios.append(Criterio("els_fator_modulo", 1.1, "edifício", e.id))          # como o TQS (D-2603)
     proj.criterios.append(Criterio("p_delta_aplicar", p_delta, "edifício", e.id))
     return proj
 

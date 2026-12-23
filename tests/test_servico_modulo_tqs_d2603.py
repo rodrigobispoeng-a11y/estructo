@@ -52,7 +52,7 @@ def test_padroes_e_opcao_desligada():
     from estructo.modelo import Edificio, Obra, Projeto
     e = Edificio("E")
     p = Projeto(obra=Obra("X"), edificios=[e])
-    assert cr.POR_CHAVE["els_fator_modulo"].padrao == 1.1
+    assert cr.POR_CHAVE["els_fator_modulo"].padrao == 1.0          # o Ecs da 14.5.2 (decisão de 23/12/2026)
     assert hp.fator_modulo_servico(p, e) == pytest.approx(K, abs=1e-12)
     p.criterios.append(Criterio("servico_modulo_tf_tqs", 0.0, "edifício", e.id))
     assert hp.fator_modulo_servico(p, e) == 1.0
@@ -73,11 +73,30 @@ def test_balanco_a_mao_e_memoria():
 def test_relatorio_do_edificio_usa_os_dois_criterios():
     from test_estabilidade_alfa import _balanco
     proj, ed = _balanco()
+    [ecs] = es.do_edificio(proj, ed).deslocamentos
+    assert (ecs.fator_modulo, ecs.fator_u) == (pytest.approx(1.0), pytest.approx(K))      # padrão: o Ecs (14.5.2)
+    proj.criterios.append(Criterio("els_fator_modulo", 1.1, "edifício", ed.id))
     [d] = es.do_edificio(proj, ed).deslocamentos
     assert (d.fator_modulo, d.fator_u) == (pytest.approx(1.1), pytest.approx(K))
+    assert abs(d.verificacao.topo) < abs(ecs.verificacao.topo)
     proj.criterios.append(Criterio("servico_modulo_tf_tqs", 0.0, "edifício", ed.id))
     [n] = es.do_edificio(proj, ed).deslocamentos
     assert n.fator_u == 1.0 and d.verificacao.topo == pytest.approx(K * n.verificacao.topo, rel=1e-9)
+
+
+def _fator_els(proj, ed):
+    return cr.valor_efetivo("els_fator_modulo", proj.criterios, ed.norma, edificio=ed.id).valor
+
+
+def test_importado_do_tqs_e_modelo_de_validacao_ficam_com_1_1(tmp_path):
+    from types import SimpleNamespace
+
+    from estructo.tqs.edificio_pasta import criterios_do_tqs
+    from tools.obra_padrao_cargas_tqs import projeto_cargas
+    lidos = criterios_do_tqs(SimpleNamespace(pasta=tmp_path, criterios_modelo=None), SimpleNamespace(id="e"))
+    assert [(c.valor, c.escopo, c.alvo) for c in lidos if c.chave == "els_fator_modulo"] == [(1.1, "edifício", "e")]
+    proj = projeto_cargas(1)
+    assert _fator_els(proj, proj.edificios[0]) == 1.1
 
 
 @pytest.mark.parametrize("metodo", [fd.ALFA_TQS, fd.FLUENCIA_NA_GRELHA])

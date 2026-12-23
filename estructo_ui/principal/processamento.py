@@ -1663,6 +1663,13 @@ class ProcessamentoMixin:
         self._calculadora_muro = _mostrar_e_calcular(vigiar_verificacao(CalculadoraMuro(criterios, calcular_ao_abrir=False)))
         return self._calculadora_muro
 
+    def abrir_calculadora_mef(self):
+        """MF.3: calculadora de elementos finitos 2D e 3D isolada, em janela própria. Nada entra no projeto."""
+        from estructo_ui.mef.janela import CalculadoraMEF
+        self._calculadora_mef = vigiar_verificacao(CalculadoraMEF())
+        self._calculadora_mef.show()
+        return self._calculadora_mef
+
     def abrir_calculadora_puncao(self):
         """P.12b4: calculadora de punção isolada (motor do CalcPunc, o mesmo da punção do modelo), em janela própria.
         Nada entra no projeto."""

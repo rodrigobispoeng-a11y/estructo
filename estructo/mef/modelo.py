@@ -15,7 +15,7 @@ Uma área com `abertura = True` recorta as áreas do mesmo plano que a contêm (
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, replace
 
 from estructo.geometria import secoes as gs
 from estructo.normas import materiais_6118 as mt
@@ -271,6 +271,35 @@ class Modelo:
         self.cargas_linha = [c for c in self.cargas_linha if not {c.a, c.b} & fora]
         self.cargas_barra = [c for c in self.cargas_barra if c.barra not in barras]
         self.cargas_area = [c for c in self.cargas_area if c.area not in areas]
+
+    def replicar(self, barras, areas, passo, vezes: int = 1, cargas: bool = True, apoios: bool = False) -> None:
+        """Copia barras e áreas (ids) `vezes` vezes com o passo (m), com as cargas e os apoios quando pedido."""
+        bs, ar = [b for b in self.barras if b.id in barras], [a for a in self.areas if a.id in areas]
+        pts = list(dict.fromkeys([p for b in bs for p in (b.i, b.j)] + [p for a in ar for p in a.pontos]))
+        cp, cb = [c for c in self.cargas_ponto if c.ponto in pts], [c for c in self.cargas_barra if c.barra in barras]
+        ca, cl = [c for c in self.cargas_area if c.area in areas], [c for c in self.cargas_linha if {c.a, c.b} <= set(pts)]
+        vl = [v for v in self.vinculos_linha if {v.a, v.b} <= set(pts)]
+        for k in range(1, vezes + 1):
+            novo = {p: self.ponto_em([x + k * d for x, d in zip(self.ponto(p).xyz, passo)]) for p in pts}
+            for b in bs:
+                n = self.nova_barra(self.ponto(novo[b.i]).xyz, self.ponto(novo[b.j]).xyz, b.secao)
+                if n is not None:
+                    n.rotula_i, n.rotula_j = b.rotula_i, b.rotula_j
+                    if cargas:
+                        self.cargas_barra += [replace(c, barra=n.id) for c in cb if c.barra == b.id]
+            for a in ar:
+                n = self.nova_area([self.ponto(novo[p]).xyz for p in a.pontos], a.espessura, a.abertura)
+                if n is not None:
+                    n.mola = a.mola if apoios else 0.0
+                    if cargas:
+                        self.cargas_area += [replace(c, area=n.id) for c in ca if c.area == a.id]
+            if cargas:
+                self.cargas_ponto += [replace(c, ponto=novo[c.ponto]) for c in cp]
+                self.cargas_linha += [replace(c, a=novo[c.a], b=novo[c.b]) for c in cl]
+            if apoios:
+                for p, q in novo.items():
+                    self.ponto(q).vinculo, self.ponto(q).molas = self.ponto(p).vinculo, self.ponto(p).molas
+                self.vinculos_linha += [VinculoLinha(novo[v.a], novo[v.b], v.gl) for v in vl]
 
     def apagar_caso(self, nome: str) -> None:
         self.casos = [c for c in self.casos if c.nome != nome]

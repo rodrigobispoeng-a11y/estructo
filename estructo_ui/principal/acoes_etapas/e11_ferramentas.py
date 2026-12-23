@@ -8,6 +8,7 @@ from __future__ import annotations
 ACOES = (
     ("janela.restaurar_layout", "restaurar_layout_padrao"),
     ("ver.tema", "trocar_tema"),  # D.2M
+    ("calculadora.mef", "abrir_calculadora_mef"),  # MF.3
     ("calculadora.bloco", "abrir_calculadora_bloco"),  # P.12c
     ("calculadora.sapata", "abrir_calculadora_sapata"),  # P.12b1
     ("calculadora.alavanca", "abrir_calculadora_alavanca"),  # P.12b2

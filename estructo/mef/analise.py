@@ -39,8 +39,8 @@ ESFORCOS_BARRA = ("N", "Vy", "Vz", "T", "My", "Mz")
 
 # grandezas das áreas: nome → (rótulo, unidade interna, precisa da face)
 GRANDEZAS = {
-    "s1": ("Tensão σ1 (eixo 1)", "kN/m²", True), "s2": ("Tensão σ2 (eixo 2)", "kN/m²", True),
-    "s12": ("Tensão τ12", "kN/m²", True), "smax": ("Tensão principal máxima", "kN/m²", True),
+    "s1": ("Tensão S11 (eixo 1)", "kN/m²", True), "s2": ("Tensão S22 (eixo 2)", "kN/m²", True),
+    "s12": ("Tensão S12 (cisalhamento)", "kN/m²", True), "smax": ("Tensão principal máxima", "kN/m²", True),
     "smin": ("Tensão principal mínima", "kN/m²", True), "vm": ("Tensão de von Mises", "kN/m²", True),
     "n1": ("Força N1", "kN/m", False), "n2": ("Força N2", "kN/m", False), "n12": ("Força N12", "kN/m", False),
     "m1": ("Momento M1", "kN·m/m", False), "m2": ("Momento M2", "kN·m/m", False),
@@ -72,6 +72,7 @@ class Resultado:
     # barras: forças nas seções do trecho
     trecho_f: np.ndarray                                     # (trechos, 12, casos), forças locais nas pontas
     trecho_q: np.ndarray                                     # (trechos, 3, casos), carga local, kN/m
+    eixos_barra: np.ndarray                                  # (trechos, 3, 3): x, y e z locais
     equilibrio: np.ndarray                                   # (6, casos): soma das cargas e das reações (deve ser 0)
     carga_total: np.ndarray                                  # (6, casos)
     avisos: list[str] = field(default_factory=list)
@@ -136,31 +137,26 @@ class Resultado:
         return c + r, c - r, d1, d2
 
     # ------------------------------------------------------------------ barras
+    def secoes(self, nome: str) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+        """Esforços em ESTACOES seções de cada trecho: (x (trechos, seções) em m do início do trecho, esforço → valores
+        (2, trechos, seções), o mínimo e o máximo da envoltória; iguais num caso ou combinação)."""
+        L = np.array([t.s1 - t.s0 for t in self.malha.trechos])
+        x = L[:, None] * np.linspace(0.0, 1.0, ESTACOES)
+        fat = np.column_stack([self.fatores(n) for n in self.envoltoria(nome)])
+        f, q = (v @ fat for v in (self.trecho_f, self.trecho_q))
+        f, q, xx = f[:, :, None], q[:, :, None], x[:, :, None]
+        v = {"N": -f[:, 0] - q[:, 0] * xx, "Vy": f[:, 1] + q[:, 1] * xx, "Vz": f[:, 2] + q[:, 2] * xx,
+             "T": -f[:, 3] + 0.0 * xx, "My": f[:, 4] + f[:, 2] * xx + q[:, 2] * xx ** 2 / 2,
+             "Mz": -f[:, 5] + f[:, 1] * xx + q[:, 1] * xx ** 2 / 2}
+        return x, {e: np.stack([y.min(axis=2), y.max(axis=2)]) for e, y in v.items()}
+
     def diagrama(self, barra: int, nome: str) -> tuple[np.ndarray, dict[str, np.ndarray]]:
         """(posições s em m, esforço → valores) ao longo da barra; na envoltória, (2, n): o mínimo e o máximo."""
         ks = [k for k, t in enumerate(self.malha.trechos) if t.barra == barra]
-        casos = self.envoltoria(nome)
-        partes = [self._secoes(ks, self.fatores(n)) for n in casos]
-        s = partes[0][0]
-        if len(casos) == 1:
-            return s, partes[0][1]
-        return s, {e: np.array([np.min([p[1][e] for p in partes], axis=0), np.max([p[1][e] for p in partes], axis=0)])
-                   for e in ESFORCOS_BARRA}
-
-    def _secoes(self, ks, fat):
-        ss, saida = [], {e: [] for e in ESFORCOS_BARRA}
-        for k in ks:
-            t = self.malha.trechos[k]
-            x = np.linspace(0.0, t.s1 - t.s0, ESTACOES)
-            f, q = self.trecho_f[k] @ fat, self.trecho_q[k] @ fat
-            ss.append(t.s0 + x)
-            saida["N"].append(-f[0] - q[0] * x)
-            saida["Vy"].append(f[1] + q[1] * x)
-            saida["Vz"].append(f[2] + q[2] * x)
-            saida["T"].append(np.full_like(x, -f[3]))
-            saida["My"].append(f[4] + f[2] * x + q[2] * x * x / 2)
-            saida["Mz"].append(-f[5] + f[1] * x + q[1] * x * x / 2)
-        return np.concatenate(ss), {e: np.concatenate(v) for e, v in saida.items()}
+        x, v = self.secoes(nome)
+        s = (np.array([self.malha.trechos[k].s0 for k in ks])[:, None] + x[ks]).ravel()
+        um_so = len(self.envoltoria(nome)) == 1
+        return s, {e: y[0, ks].ravel() if um_so else y[:, ks].reshape(2, -1) for e, y in v.items()}
 
 
 def _tensoes(e: np.ndarray, t: np.ndarray, face: float):
@@ -243,6 +239,7 @@ def calcular(m: Modelo, malha: mm.MalhaGerada | None = None) -> Resultado:
     return Resultado(m, g, casos, u.reshape(n, 6, -1), R.reshape(n, 6, -1), apoiados,
                      **_esforcos_areas(m, g, lote, eixos, u, grupo),
                      trecho_f=_forcas_trechos(barras, pontas, trecho_q, u), trecho_q=trecho_q,
+                     eixos_barra=barras.r if barras is not None else np.zeros((0, 3, 3)),
                      equilibrio=total + reacoes + solo, carga_total=total, avisos=avisos + _barras_na_area(m, g))
 
 

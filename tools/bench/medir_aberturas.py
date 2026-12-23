@@ -279,7 +279,7 @@ if __name__ == "__main__":
         for ident in ("calculadora.viga", "calculadora.pilar", "calculadora.secao_obliqua", "calculadora.viga_protendida",
                       "calculadora.laje", "calculadora.laje_protendida", "calculadora.muro", "calculadora.estaca",
                       "calculadora.escada", "calculadora.puncao", "calculadora.chumbamento", "calculadora.sapata",
-                      "calculadora.alavanca", "calculadora.bloco"):
+                      "calculadora.alavanca", "calculadora.bloco", "calculadora.mef"):
             if os.environ.get("CALC") and ident.split(".", 1)[1] not in os.environ["CALC"].split(","):
                 continue                                    # CALC=pilar,laje: só essas
             abertura("calculadoras", ident, cmd(ident))

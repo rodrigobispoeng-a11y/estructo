@@ -51,6 +51,9 @@ ETAPA = Etapa(11, "Ferramentas", "ferramentas", (
     # do modelo, como os apps da família. Cada frente liga a sua com `definir_acao`; até lá o botão fica bloqueado
     # (P.10).
     AbaRibbon("Calculadora", (
+        # MF (pedido do Eng. Rodrigo, 23/12/2026): análise por elementos finitos 2D e 3D, isolada como as demais
+        GrupoRibbon("Análise", (_g("calculadora.mef", "Elementos finitos", "mef",
+                                   palavras=("MEF", "tensões", "SAP2000", "casca", "pórtico", "viga-parede")),)),
         GrupoRibbon("Concreto armado", (_g("calculadora.viga", "Viga", "viga", palavras=("VigaCalc", "isolada")),
                                         _g("calculadora.pilar", "Pilar", "pilar", palavras=("isolado", "flexão")),
                                         _p("calculadora.secao_obliqua", "Seção oblíqua", "verificar_secao",

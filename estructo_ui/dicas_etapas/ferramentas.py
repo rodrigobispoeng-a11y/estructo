@@ -15,6 +15,8 @@ DICAS = {
     "ferramentas.limpar_edificio": 'Apaga do edifício os resultados do processamento, os desenhos de armação e, se marcadas, as folhas emitidas. A janela mostra quanto há de cada e confirma.',
     "ferramentas.estilos_planta": "Estilos da planta: cores, espessuras e textos de cada elemento na tela.",
     "ferramentas.blocos": "Biblioteca de blocos de detalhes (símbolos e desenhos padrão) do escritório.",
+    "calculadora.mef": "Análise por elementos finitos 2D e 3D, fora do modelo: desenhe barras, paredes e lajes, vincule, "
+                       "carregue e veja esforços e tensões.",
     "calculadora.viga": "Calculadora de seção de viga: flexão, cisalhamento e fissuração, fora do modelo.",
     "calculadora.viga_protendida": "Calculadora de viga protendida (monocordoalha engraxada): com a viga protendida "
                                    "escolhida na planta, puxa geometria e esforços do modelo; sem ela, viga avulsa "

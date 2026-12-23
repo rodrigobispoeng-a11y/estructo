@@ -305,7 +305,8 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     os.close(descritor)
                 portico_futuro = _portico_com_grelhas_em_paralelo(executor(), edificio, ex_portico=paralelo_portico,
                                                                   arquivo=arquivo_portico,
-                                                                  cedo=_portico_cedo(processos))
+                                                                  cedo=_portico_cedo(processos),
+                                                                  vigas=VIGAS in passos)
                 continue
             if passo == PORTICO:
                 avisar(passo, 0, 0, "Montando e resolvendo o pórtico espacial (casos e combinações)")
@@ -943,11 +944,35 @@ def _apagar_se_der(caminho: str) -> None:
 
 def _com_portico_no_arquivo(executor, projeto, edificio, portico, refazer, trocar, procs, grelhas_prontas, checar,
                             caminho: str) -> dict:
-    """O corpo de `_vigas_com_portico_em_paralelo`, com o pórtico em `caminho`."""
-    from concurrent.futures import FIRST_COMPLETED, wait
-    if not _portico_cabe_nos_processos(os.path.getsize(caminho),
-                                       min(len(refazer) + len(trocar), _processos_do(executor))):
+    """O corpo de `_vigas_com_portico_em_paralelo`, com o pórtico em `caminho`. Com memória para menos cópias do que os
+    processos do `executor` (PG.57), as plantas vão a um grupo menor, só desta etapa (processos novos e limpos: no
+    `executor` cada processo acabaria com a cópia dele); sem memória para duas, ficam no processo principal."""
+    processos = min(len(refazer) + len(trocar), _processos_do(executor))
+    cabem = _copias_do_portico(os.path.getsize(caminho), processos)
+    args = (projeto, edificio, refazer, trocar, procs, grelhas_prontas, checar, caminho)
+    if cabem >= processos:
+        return _mandar_com_portico(executor, *args)
+    if cabem < 2:
         return _vigas_com_portico_aqui(projeto, edificio, portico, refazer, trocar, procs, grelhas_prontas, checar)
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+
+    from estructo.vigas import processamento as pv
+    menor = ProcessPoolExecutor(cabem, mp_context=multiprocessing.get_context("spawn"),
+                                initializer=pv.iniciar_processo, initargs=(projeto,))
+    try:
+        futuros = _mandar_com_portico(menor, *args)
+    except BaseException:
+        _pt.encerrar_processos(menor)
+        raise
+    menor.shutdown(wait=True)
+    return futuros
+
+
+def _mandar_com_portico(executor, projeto, edificio, refazer, trocar, procs, grelhas_prontas, checar,
+                        caminho: str) -> dict:
+    """As tarefas `_refazer_no_processo` e `_trocar_no_processo` nos processos do `executor`; volta quando terminam."""
+    from concurrent.futures import FIRST_COMPLETED, wait
     _CONTADOR_PORTICO[0] += 1
     chave = (os.getpid(), _CONTADOR_PORTICO[0])
     futuros = {}
@@ -975,21 +1000,23 @@ def _com_portico_no_arquivo(executor, projeto, edificio, portico, refazer, troca
 
 
 # PG.55 (13/12/2026, item 13 do 3º ranking de desempenho): cada processo que recebe o pórtico (PG.53) guarda uma cópia
-# viva dele. Quando a conta não fecha na memória livre, as plantas usam o pórtico no processo principal, uma a uma, com
-# as mesmas chamadas de antes da PG.53 (mesmo resultado). PG.57 (23/12/2026): com os números em matriz (`Tabela`), o da
-# OBRA-7 (principal, enrijecido e VTN) tem 938 MB empacotado e 1.731 MB vivo; em dicionários eram ~15 vezes.
-PORTICO_VIVO_POR_EMPACOTADO = 2
+# viva dele. PG.57 (23/12/2026): vão tantas cópias quantas cabem na memória livre; sem lugar para duas, as plantas usam
+# o pórtico no processo principal, uma a uma, com as mesmas chamadas de antes da PG.53 (mesmo resultado). Com os números
+# em matriz (`Tabela`), o da OBRA-7 (principal, enrijecido e VTN) tem 0,94 GB empacotado e 1,7 a 2,3 GB vivo, mais o que
+# a planta usa; em dicionários eram ~15 vezes.
+PORTICO_VIVO_POR_EMPACOTADO = 3
 
 
 def _processos_do(executor) -> int:
     return int(getattr(executor, "_max_workers", 1) or 1)
 
 
-def _portico_cabe_nos_processos(empacotado: int, copias: int) -> bool:
+def _copias_do_portico(empacotado: int, processos: int) -> int:
+    """Quantos dos `processos` podem ter uma cópia viva do pórtico (`empacotado` bytes no arquivo) na memória livre."""
     livre = _pt.memoria_livre_mb()
-    if livre is None or copias <= 0:
-        return True
-    return copias * empacotado * PORTICO_VIVO_POR_EMPACOTADO / 2**20 <= livre * _pt.FRACAO_DA_MEMORIA_LIVRE
+    if livre is None or empacotado <= 0:
+        return processos
+    return min(processos, int(livre * _pt.FRACAO_DA_MEMORIA_LIVRE * 2**20 // (empacotado * PORTICO_VIVO_POR_EMPACOTADO)))
 
 
 def _vigas_com_portico_aqui(projeto, edificio, portico, refazer, trocar, procs, grelhas_prontas, checar) -> dict:
@@ -1033,7 +1060,7 @@ def _vigas_com_portico_aqui(projeto, edificio, portico, refazer, trocar, procs, 
 
 @_pt.soltando_memorias
 def _portico_no_processo(edificio_id, prontas=(), extras: bool = True, arquivo: str | None = None,
-                         grelhas_em: str | None = None, hiperestatico_em: str | None = None):
+                         grelhas_em: str | None = None, hiperestatico_em: str | None = None, vigas: bool = False):
     """O pórtico resolvido num processo de trabalho (iniciado com `vigas.processamento.iniciar_processo`). `prontas`
     (PG.16): [((planta, ocorrência, nível), (grelha carregada, {caso: resultado}))] calculadas em outros processos.
     `arquivo` (PG.55): o pórtico vai para esse arquivo e volta `PorticoEmArquivo` (o processo principal fecha este
@@ -1041,7 +1068,8 @@ def _portico_no_processo(edificio_id, prontas=(), extras: bool = True, arquivo: 
     `grelhas_em` (RR.25): as `prontas` chegam depois, nesse arquivo (`_esperar_grelhas`): o pórtico se monta e se
     carrega enquanto as grelhas rodam nos outros processos.
     `hiperestatico_em` (RR.26): o hiperestático das RPUs de cada planta, feito nos processos das grelhas
-    (`_hiperestatico_no_processo`), chega nesse arquivo depois das grelhas e entra no contexto antes do pórtico pedir."""
+    (`_hiperestatico_no_processo`), chega nesse arquivo depois das grelhas e entra no contexto antes do pórtico pedir.
+    `vigas` (PG.57): o global faz as vigas depois; a 2ª ordem delas vai pronta (`_segunda_ordem_das_vigas`)."""
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.vigas import processamento as pv
     from estructo.analitico import grelha
@@ -1070,6 +1098,9 @@ def _portico_no_processo(edificio_id, prontas=(), extras: bool = True, arquivo: 
                 feitos = novos = resolvidas = None
         portico = pm.portico_resolvido(projeto, edificio, "processamento global", extras=extras, soltar_grelhas=True,
                                        antes_das_grelhas=receber if (grelhas_em or hiperestatico_em) else None)
+    if vigas:
+        _pt.soltar_memorias_de_conta()
+        _segunda_ordem_das_vigas(projeto, edificio, portico)
     if arquivo is None:
         return portico
     import pickle
@@ -1077,6 +1108,24 @@ def _portico_no_processo(edificio_id, prontas=(), extras: bool = True, arquivo: 
     with open(arquivo, "wb") as f:
         pickle.dump(portico, f, pickle.HIGHEST_PROTOCOL)
     return PorticoEmArquivo(arquivo)
+
+
+def _segunda_ordem_das_vigas(projeto, edificio, portico) -> None:
+    """PG.57 (23/12/2026): os fatores de 2ª ordem das vigas (`segunda_ordem.do_projeto` e `dos_auxiliares`) ficam no
+    pórtico antes de ele ir ao arquivo. Cada processo das vigas os calculava de novo, com a memória de milhões de
+    estações (OBRA-7: ~2 GB e alguns minutos em cada um). Os mesmos números; se falham, falham lá como antes."""
+    from estructo.analitico import estabilidade as es
+    from estructo.vigas import processamento as pv
+    from estructo.vigas import segunda_ordem as so
+    if not pv.esforcos_do_portico(projeto, edificio):
+        return
+    try:
+        so.do_projeto(projeto, edificio, portico)
+        so.dos_auxiliares(projeto, edificio, portico)
+    except Exception:                            # noqa: BLE001 (a planta refaz a conta e o erro sobe nela)
+        pass
+    if hasattr(portico, es.CACHE_FAVT):          # memória da conta: não vai ao arquivo
+        delattr(portico, es.CACHE_FAVT)
 
 
 ESPERA_DAS_GRELHAS = 0.1               # RR.25: s entre as olhadas do processo do pórtico ao arquivo das grelhas
@@ -1285,7 +1334,7 @@ def _portico_cedo(processos: int) -> bool:
 
 
 def _portico_com_grelhas_em_paralelo(ex, edificio, extras: bool = True, ex_portico=None, arquivo: str | None = None,
-                                     cedo: bool = False):
+                                     cedo: bool = False, vigas: bool = False):
     """PG.16 (29/11/2026): as grelhas da transferência ao pórtico, cada uma num processo de trabalho, e depois o pórtico
     num processo com elas prontas (antes, o processo do pórtico gerava e resolvia todas as grelhas uma a uma: no
     edifício de teste do TQS, 80 % do tempo dele). As mesmas chamadas, só distribuídas; o resultado é o do serial.
@@ -1318,7 +1367,7 @@ def _portico_com_grelhas_em_paralelo(ex, edificio, extras: bool = True, ex_porti
     if ex_portico is not None and cedo:
         caminho = _nome_livre("estructo-grelhas-")
         futuro_portico = ex_portico.submit(_portico_no_processo, edificio.id, (), extras, arquivo, caminho,
-                                           caminho_hp)
+                                           caminho_hp, vigas)
 
     def seguir():
         try:
@@ -1348,7 +1397,7 @@ def _portico_com_grelhas_em_paralelo(ex, edificio, extras: bool = True, ex_porti
                 resultados = [f.result() for f in futs]
                 prontas = pickle.dumps(list(zip(lista, resultados)), pickle.HIGHEST_PROTOCOL)
                 futuro = (ex_portico or ex).submit(_portico_no_processo, edificio.id, prontas, extras, arquivo,
-                                                   None, caminho_hp)
+                                                   None, caminho_hp, vigas)
                 feitos = {}
                 try:
                     if caminho_hp:

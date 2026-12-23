@@ -128,7 +128,7 @@ def test_troca_pelo_portico_no_processo_principal_igual(monkeypatch):
     nos_processos = eg.executar(proj, ed, eg.DIMENSIONAR["vigas"], processos=3)
     aqui = []
     original = eg._vigas_com_portico_aqui
-    monkeypatch.setattr(eg, "_portico_cabe_nos_processos", lambda empacotado, copias: False)
+    monkeypatch.setattr(eg, "_copias_do_portico", lambda empacotado, processos: 1)
     monkeypatch.setattr(eg, "_vigas_com_portico_aqui", lambda *a, **k: aqui.append(1) or original(*a, **k))
     no_principal = eg.executar(proj, ed, eg.DIMENSIONAR["vigas"], processos=3)
     assert nos_processos.ok and no_principal.ok, (no_principal.erros, no_principal.erros_vigas)
@@ -137,14 +137,39 @@ def test_troca_pelo_portico_no_processo_principal_igual(monkeypatch):
     _vigas_iguais(eg.executar(proj, ed, eg.DIMENSIONAR["vigas"]), no_principal)
 
 
+def test_menos_copias_do_portico_que_processos_igual(monkeypatch):
+    """PG.57: memória para duas cópias com 3 processos: um grupo de dois processos novos faz as plantas. Oráculo: o
+    serial. A 2ª ordem das vigas chega pronta no pórtico."""
+    from test_global_rapido_pg23 import _vigas_iguais
+    from test_pilar_nascendo_normal_s13c import _caso as _caso_transicao
+
+    from estructo import execucao_global as eg
+    from estructo.modelo import elementos as el
+    from estructo.vigas import segunda_ordem as so
+    proj, ed, _piso, _p3 = _caso_transicao()
+    ed.pavimentos[0].vigas.append(el.Viga("VF", b=0.20, h=0.50, pontos=[(0.0, 0.0), (6.0, 0.0)]))   # 3 plantas
+    grupos = []
+    original = eg._mandar_com_portico
+    monkeypatch.setattr(eg, "_copias_do_portico", lambda empacotado, processos: 2)
+    monkeypatch.setattr(eg, "_mandar_com_portico", lambda ex, *a: grupos.append(ex._max_workers) or original(ex, *a))
+    lidos = []
+    ler = eg._portico_do_arquivo
+    monkeypatch.setattr(eg, "_portico_do_arquivo", lambda *a, **k: lidos.append(ler(*a, **k)) or lidos[-1])
+    r = eg.executar(proj, ed, eg.DIMENSIONAR["vigas"], processos=3)
+    assert r.ok and grupos == [2], (r.erros, r.erros_vigas, grupos)
+    assert hasattr(lidos[0], so.ATRIBUTO)
+    _vigas_iguais(eg.executar(proj, ed, eg.DIMENSIONAR["vigas"]), r)
+
+
 def test_conta_da_memoria_para_as_copias(monkeypatch):
     from estructo import execucao_global as eg
     from estructo import processos_trabalho as pt
     monkeypatch.setattr(pt, "memoria_livre_mb", lambda: 10000.0)        # 6 GB usáveis
-    assert eg._portico_cabe_nos_processos(100 * 2**20, 3)                # 3 × 200 MB
-    assert not eg._portico_cabe_nos_processos(1400 * 2**20, 3)           # 3 × 2,8 GB
+    assert eg._copias_do_portico(100 * 2**20, 3) == 3                    # 3 × 300 MB
+    assert eg._copias_do_portico(900 * 2**20, 3) == 2                    # 2 × 2,7 GB
+    assert eg._copias_do_portico(1400 * 2**20, 3) == 1                   # 4,2 GB: uma só, a do processo principal
     monkeypatch.setattr(pt, "memoria_livre_mb", lambda: None)
-    assert eg._portico_cabe_nos_processos(1400 * 2**20, 3)               # sem saber a memória: como antes
+    assert eg._copias_do_portico(1400 * 2**20, 3) == 3               # sem saber a memória: como antes
 
 
 def _executores_registrados() -> int:

@@ -1219,7 +1219,11 @@ def ferros_das_nervuras(lp, face: str, proxima: int, escala: int) -> tuple[list,
                       largura_do_texto(f"C={a.c_barra_cm}", alt))) * mm
         fora = c + sg * a.b / 2                    # a chamada fica do lado de fora (oposto ao shaft)
         ub = no_vao(z_barra)
-        if barra.chamada_so_marca:
+        if face == dm.INFERIOR and getattr(lp, "transversais", ()):
+            # CT.6: ao longo da barra, no meio dela e do lado do shaft; do outro lado passam as transversais dos blocos,
+            # cada uma com a chamada dela, e os nomes das vigotas
+            barra.lado_chamada_laje = sg if a.direcao == "y" else -sg
+        elif barra.chamada_so_marca:
             # na negativa, a posição «N3» paralela à barra, junto dela (pedido de 22/11/2026 13h39 Cuiabá)
             barra.meio_chamada = list(pt(ub, c))
         elif a.direcao == "y":
@@ -1247,15 +1251,18 @@ def ferros_das_nervuras(lp, face: str, proxima: int, escala: int) -> tuple[list,
     return objetos, proxima
 
 
-def ferros_das_transversais(lp, proxima: int, escala: int, marcas: dict, textos: list) -> tuple[list, int, dict]:
+def ferros_das_transversais(lp, proxima: int, escala: int, marcas: dict, textos: list,
+                            vizinhas=()) -> tuple[list, int, dict]:
     """CT.4 (D-2543): as barras de baixo das nervuras transversais dos blocos com calha na planta de montagem, como as da
     nervurada (D-500): a barra de uma nervura e a faixa da primeira à última. A chamada corre ao longo do
     ferro (pedido do Eng. Rodrigo, 22/12/2026), na nervura e do lado em que não encosta nos `textos` já postos (caixas em
     m, que ganham as novas) nem em outra barra; centrada nele, com a medida do trecho reto do outro lado; a linha da
     faixa fica no meio de uma fileira de blocos. As barras com menos fileiras à disposição (as cortadas pelo shaft) escolhem primeiro. `marcas`: as já dadas na planta (barras iguais de outra laje dividem a marca). Devolve os objetos, a última
-    marca e {objeto: 1ª e última barra} (3D)."""
+    marca e {objeto: 1ª e última barra} (3D). `vizinhas`: os ferros das transversais das outras lajes já desenhados; a barra
+    não fica na mesma linha de uma delas (as duas em sequência parecem um ferro só, CT.5)."""
     from estructo.desenho import ferro_desenho as fd
     from estructo.desenho.fonte_romans import largura_do_texto
+    from estructo.lajes.nervurada import DESLOCAMENTO_VIZINHA
     mm = escala / 1000.0
     alt = fd._altura("texto.corrente")
     objetos, distribuicao, a_por = [], {}, []
@@ -1295,7 +1302,8 @@ def ferros_das_transversais(lp, proxima: int, escala: int, marcas: dict, textos:
     a_por.sort(key=lambda q: (len(q[5]), q[1].quantidade))
     for q in a_por:
         barras = [_limites(o.ferro.pontos) for o in objetos if o.ferro is not q[0]]
-        _textos_da_transversal(*q[:5], alt, mm, largura_do_texto, textos, barras)
+        _textos_da_transversal(*q[:5], alt, mm, largura_do_texto, textos, barras, [_reta(g) for g in vizinhas],
+                               DESLOCAMENTO_VIZINHA * lp.nervura_do_bloco.b)
         textos += caixas_dos_textos([o for o in objetos if o.ferro is q[0]], escala)
     return objetos, proxima, distribuicao
 
@@ -1337,10 +1345,12 @@ def _linha_da_faixa(f, faixa, k: int, a: float, b: float, meios, mm: float, text
 
 
 def _textos_da_transversal(f, faixa, k: int, a: float, b: float, alt: float, mm: float, largura, textos,
-                         barras=()) -> None:
+                         barras=(), vizinhas=(), desvio: float = 0.0) -> None:
     """Põe no ferro `f` (nervura transversal, ao longo do eixo `k`) a chamada paralela a ele e, do outro lado, a medida do
     trecho reto, as duas centradas na barra (Eng. Rodrigo, 22/12/2026). Escolhe a nervura da barra desenhada e o lado da
-    chamada: o lugar que menos encosta nos `textos` e, depois, nas outras `barras`."""
+    chamada: o lugar que menos encosta nos `textos` e, depois, nas outras `barras`. Antes de tudo, fora da linha das retas
+    `vizinhas` que chegam à ponta dela; sem nervura livre, a barra se desloca `desvio` dentro da nervura (Eng. Rodrigo,
+    22/11/2026, na nervurada)."""
     from estructo.desenho import ferro_desenho as fd
 
     def pt(u, t):
@@ -1362,7 +1372,12 @@ def _textos_da_transversal(f, faixa, k: int, a: float, b: float, alt: float, mm:
     normal = -1.0 if len(f.pontos) > 2 else 1.0    # o lado oposto às dobras, como nas outras barras da planta
     u, w = (a + b) / 2, largura(str(round((b - a) * 100)), alt) * mm / 2
     melhor = None
-    for t in nervuras:
+
+    def em_sequencia(t) -> bool:
+        return any(abs(p[1 - k] - t) < desvio / 2 and abs(q[1 - k] - t) < desvio / 2 and
+                   max(a, min(p[k], q[k])) - min(b, max(p[k], q[k])) < FOLGA_PONTAS_ALINHADAS_MM * mm for p, q in vizinhas)
+    livres = [t for t in nervuras if not em_sequencia(t)] or [t + desvio for t in nervuras]
+    for t in livres:
         for lado in (normal, -normal):
             cx, med = caixa(u, meia, t, lado, fim), caixa(u, w, t, -lado, af + alt)
             custo = (_sobrepostas(cx, textos) + (len(f.pontos) > 2 and _sobrepostas(med, textos)),

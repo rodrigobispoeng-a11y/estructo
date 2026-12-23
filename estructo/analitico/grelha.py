@@ -1194,9 +1194,12 @@ class _Gerador:
                 d_tr = "y" if self._nerv["trelicada"] == "x" else "x"
                 self._nerv["trav"] = {d_tr: {}}
                 k_tr = 0 if d_tr == "y" else 1
-                ja = [(min(q[k_tr] for q in rr), max(q[k_tr] for q in rr)) for rr in self._nerv.get("nervuras", ())]
+                ja = [(min(q[k_tr] for q in rr), max(q[k_tr] for q in rr),
+                       min(q[1 - k_tr] for q in rr), max(q[1 - k_tr] for q in rr)) for rr in self._nerv.get("nervuras", ())]
                 for c, b, lim in self._nerv["travamentos"]:
-                    if any(a - pg.TOL <= c <= z + pg.TOL for a, z in ja):
+                    if any(a - pg.TOL <= c <= z + pg.TOL and (lim is None or (lim[0] < t1 and lim[1] > t0)
+                                                              or self._nerv.get("transversal_bloco") is None)
+                           for a, z, t0, t1 in ja):
                         continue                           # a faixa é a nervura da abertura (P.14f), já na grelha
                     linhas[d_tr] = sorted(set(linhas[d_tr]) | {c})
                     self._nerv["trav"][d_tr][c] = max(b, self._nerv["trav"][d_tr].get(c, 0.0))
@@ -2387,6 +2390,7 @@ class _Gerador:
                     degraus=self.p("grelha_trelicada_travamento_degraus") >= 0.5,              # D-2334
                     pontas=self.p("grelha_trelicada_travamento_degrau_ponta") >= 0.5,          # D-2359
                     ate_a_viga=self.p("grelha_trelicada_travamento_ate_a_viga") >= 0.5)        # D-2359
+            macicos = []
             if self.p("grelha_trelicada_macico_do_buraco") >= 0.5 and cubetas:
                 # VI.3d (D-1413): bloco que falta no meio da coluna de blocos = região maciça, como o .GRE do TQS
                 _v, pils, _a = en.obstaculos_da_planta(self.ed, self.pav.id)
@@ -2394,11 +2398,20 @@ class _Gerador:
                                                      self.p("lajes_trelicada_largura_vigota"), pils)
                 if macicos:
                     dados["macicos"] = macicos
-                    trav = [t for t in dados.get("travamentos", ())         # o travamento do buraco sai: as
-                            if not any(m["buraco"][0] - 1e-6 <= t[0] <= m["buraco"][1] + 1e-6 and   # transversais
-                                       (t[2] is None or (t[2][0] < m["buraco"][3] and t[2][1] > m["buraco"][2]))
-                                       for m in macicos)]                                         # do maciço ficam
-                    dados["travamentos"] = trav + [t for m in macicos for t in m["transversais"]]
+            todos, da_calha = dados.get("travamentos", ()), []
+            do_macico = [t for m in macicos for t in m["transversais"]]
+            if dados.get("transversal_bloco") is not None and todos:
+                # CT.6 (D-2544): a nervura da calha existe fora do buraco (com ou sem maciço) e segue inteira
+                da_calha, do_macico = tl.nervuras_da_calha(
+                    todos, macicos, en.nervuras_das_aberturas_da_laje(r, *self._obstaculos_da_laje(r)), dv,
+                    2 * n.forma.calha, posicoes or ())
+                todos = [t for t in todos if abs(t[1] - 2 * n.forma.calha) > 0.005]
+            if macicos or da_calha:
+                trav = [t for t in todos                                    # o travamento do buraco sai: as
+                        if not any(m["buraco"][0] - 1e-6 <= t[0] <= m["buraco"][1] + 1e-6 and   # transversais
+                                   (t[2] is None or (t[2][0] < m["buraco"][3] and t[2][1] > m["buraco"][2]))
+                                   for m in macicos)]                                         # do maciço ficam
+                dados["travamentos"] = [*da_calha, *trav, *do_macico]
             if self.p("grelha_trelicada_furo_no_bloco") >= 0.5 and cubetas:
                 # D-2553: o bloco cortado no furo não deixa barra transversal no vão dele, e a vigota para no meio do bloco
                 dados["pontas_no_bloco"] = pontas = tl.pontas_nos_furos(
@@ -2411,11 +2424,16 @@ class _Gerador:
                                      max(q[k] for c in cubetas for q in c.contorno),
                                      min(q[1 - k] for c in cubetas for q in c.contorno),
                                      max(q[1 - k] for c in cubetas for q in c.contorno))
-            vigas, pilares, aberturas = en.obstaculos_da_planta(self.ed, self.pav.id)
-            aberturas = [a for a in aberturas if pg.se_sobrepoem([tuple(q) for q in a], [tuple(q) for q in r.contorno])]
             dados["nervuras"] = [[tuple(map(float, q)) for q in rr]
-                                 for rr in en.nervuras_das_aberturas_da_laje(r, vigas, pilares, aberturas)]
+                                 for rr in en.nervuras_das_aberturas_da_laje(r, *self._obstaculos_da_laje(r))]
         return dados
+
+    def _obstaculos_da_laje(self, r) -> tuple:
+        """(vigas, pilares, aberturas) da planta, com só as aberturas que tocam a laje `r`."""
+        from estructo.modelo import enchimentos as en
+        vigas, pilares, aberturas = en.obstaculos_da_planta(self.ed, self.pav.id)
+        return vigas, pilares, [a for a in aberturas
+                                if pg.se_sobrepoem([tuple(q) for q in a], [tuple(q) for q in r.contorno])]
 
     def pontas_da_unidirecional(self, r, dv: str) -> tuple[float, float, float, float] | None:
         """VI.11e3e4 (D-2550): caixa das peças da nervurada unidirecional (perpendicular mín/máx dos centros, ao longo

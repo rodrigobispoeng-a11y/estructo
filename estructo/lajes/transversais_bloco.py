@@ -1,8 +1,9 @@
 """CT.4 (D-2543): barras das nervuras transversais que os blocos com calha da laje treliçada formam (CT.3, D-2541). Sem
 Qt; m na planta, cm nos trechos.
 
-A seção e as bitolas são as da CT.3 (`aberturas.armar_transversal_do_bloco`: 2 barras embaixo e 2 em cima, uma armadura
-para todas as da laje). Aqui saem as posições, uma por nervura, com as regras das outras lajes:
+A seção é a da CT.3 e cada nervura tem a armadura dela, 2 barras embaixo e 2 em cima (CT.6, D-2544:
+`aberturas.armar_transversais_do_bloco`). Aqui saem as posições, com as regras das outras lajes; nervuras seguidas com a
+mesma barra formam uma faixa:
 - embaixo: de viga a viga, como o positivo da maciça (`armacao.armar`): até a face externa menos o cobrimento da viga,
   com dobra no apoio extremo, ou até depois da ancoragem na viga comum com a vizinha (D-552); cortadas no shaft;
 - em cima: só onde há momento negativo, não de viga a viga. Sobre a viga comum, a barra do negativo de continuidade
@@ -61,16 +62,19 @@ def _seguidas(coords, passo: float) -> list[list[float]]:
     return grupos
 
 
-def _posicoes(modelo, coords, passo: float, a: float, b: float, trechos, n: int, frac: float) -> list:
+def _posicoes(modelo, coords, passo: float, a: float, b: float, trechos, n: int, frac: float,
+              meio: float | None = None) -> list:
     """A posição `modelo` nas nervuras `coords`, reta de `a` a `b`, com `n` barras em cada uma. A barra desenhada fica na
-    nervura mais perto de `frac` do grupo."""
+    nervura mais perto de `frac` do grupo; no grupo antes do `meio` da laje, de 1 − `frac` (do lado de dentro, longe da
+    viga ao lado, onde passa a linha da distribuição do negativo da outra direção)."""
     d = modelo.direcao
     saida = []
 
     def pt(u, v):
         return (u, v) if d == "x" else (v, u)
     for g in _seguidas(coords, passo):
-        rep = min(g, key=lambda c: abs(c - (g[0] + frac * (g[-1] - g[0]))))
+        fr = 1 - frac if meio is not None and (g[0] + g[-1]) / 2 < meio - TOL else frac
+        rep = min(g, key=lambda c: abs(c - (g[0] + fr * (g[-1] - g[0]))))
         f0 = modelo.faixas[0]
         faixa = am.Faixa([pt(a, rep), pt(b, rep)], pt((a + b) / 2, g[0]), pt((a + b) / 2, g[-1]), len(g), f0.lado, d,
                          f0.chave)
@@ -95,54 +99,91 @@ def _armar(painel, par, cam, dobras: dict, avisos: list):
     return p, pa[k], pb[k]
 
 
+def _cortes(lp, k: int, c: float, b: float, cobrimento: float = 0.0) -> list[tuple[float, float]]:
+    """[(início, fim)] ao longo da nervura `c` (largura `b`) dos shafts, com o `cobrimento` de cada lado, e das nervuras
+    transversais deles."""
+    todos = [(v, cobrimento) for v in lp.vazios_laje] + [(r, 0.0) for r in lp.nervuras_aberturas]
+    return [(min(q[k] for q in v) - folga, max(q[k] for q in v) + folga) for v, folga in todos
+            if min(q[1 - k] for q in v) - b / 2 < c < max(q[1 - k] for q in v) + b / 2]
+
+
+def trechos(lp, direcao: str, b: float) -> list[tuple[float, float, float, bool, bool]]:
+    """[(coordenada, início, fim, início em viga, fim em viga)] de cada nervura transversal da laje, de eixo a eixo das
+    vigas, cortada nos shafts; só os trechos com bloco dos dois lados (a sobra entre a viga e o shaft é maciça)."""
+    k = 0 if direcao == "x" else 1
+    saida = []
+    for painel in lp.paineis_transversais:
+        e0, e1 = painel.eixos(direcao)
+        em_viga = [not painel.apoios[lado].livre for lado in painel.lados_da_direcao(direcao)]
+        saida += [(c, i, f, i <= e0 + TOL and em_viga[0], f >= e1 - TOL and em_viga[1])
+                  for c in _do_painel(lp, painel, direcao) for i, f in _livres(e0, e1, _cortes(lp, k, c, b))
+                  if any(cc == c and i < (t0 + t1) / 2 < f for cc, t0, t1 in lp.transversais_do_bloco)]
+    return saida
+
+
 def positivas(lp, par, dobras: dict) -> list:
     """As barras de baixo de cada nervura transversal da laje processada `lp`."""
     a = lp.nervura_do_bloco
     k = 0 if a.direcao == "x" else 1
     c_b = par.cobrimento
-    cortes = [(v, True) for v in lp.vazios_laje] + [(r, False) for r in lp.nervuras_aberturas]
     saida: list = []
     for painel in lp.paineis_transversais:
+        coords = _do_painel(lp, painel, a.direcao)
+        e0, e1 = painel.eixos(a.direcao)
+        nervuras = [n for n in lp.nervuras_do_bloco if n.coord in coords and n.inicio >= e0 - TOL and n.fim <= e1 + TOL]
         # a perna da dobra pela altura da nervura (a da laje menos a base da vigota)
         alto = dataclasses.replace(painel, h=a.h)
-        modelo, r0, r1 = _armar(alto, par, _camada(dm.INFERIOR, dm.INFERIOR, "", a, a.phi_inf), dobras,
-                                lp.trelicada.avisos)
         la, lb = painel.lados_da_direcao(a.direcao)
-        e0, e1 = painel.eixos(a.direcao)
-        if painel.apoios[la].livre:                 # recortada, lado sem viga: um cobrimento para dentro
-            r0, modelo.trechos[0] = e0 + c_b, 0
-        if painel.apoios[lb].livre:
-            r1, modelo.trechos[2] = e1 - c_b, 0
-        por_trecho: dict = {}
-        for c in _do_painel(lp, painel):
-            vaos = _livres(r0, r1, [(min(q[k] for q in v) - (c_b if vazio else 0.0),
-                                     max(q[k] for q in v) + (c_b if vazio else 0.0))
-                                    for v, vazio in cortes
-                                    if min(q[1 - k] for q in v) - a.b / 2 < c < max(q[1 - k] for q in v) + a.b / 2])
-            for i, f in vaos:
-                if any(i < (t0 + t1) / 2 < f for cc, t0, t1 in lp.transversais_do_bloco if cc == c):
-                    por_trecho.setdefault((round(i, 4), round(f, 4)), []).append(c)
-        for (i, f), cs in sorted(por_trecho.items()):
-            pernas = (modelo.trechos[0] if i <= r0 + TOL else 0, modelo.trechos[2] if f >= r1 - TOL else 0)
-            # a reta em cm inteiros: cresce para dentro da viga comum (folga até a face de fora) ou, sem ela, encolhe
-            reta = am._cm(f - i)
-            if f >= r1 - TOL and painel.apoios[lb].vizinha_id:
-                f = i + reta / 100
-            elif i <= r0 + TOL and painel.apoios[la].vizinha_id:
-                i = f - reta / 100
-            else:
-                reta = int((f - i) * 100 + 1e-6)
-                i, f = (i + f) / 2 - reta / 200, (i + f) / 2 + reta / 200
-            saida += _posicoes(modelo, cs, lp.passo_transversais, i, f, [pernas[0], reta, pernas[1]], a.n_inf,
-                               0.3 if painel.apoios[la].vizinha_id else 0.6)
+        for phi in sorted({n.armadura.phi_inf for n in nervuras}):
+            modelo, r0, r1 = _armar(alto, par, _camada(dm.INFERIOR, dm.INFERIOR, "", a, phi), dobras,
+                                    lp.trelicada.avisos)
+            if painel.apoios[la].livre:             # recortada, lado sem viga: um cobrimento para dentro
+                r0, modelo.trechos[0] = e0 + c_b, 0
+            if painel.apoios[lb].livre:
+                r1, modelo.trechos[2] = e1 - c_b, 0
+            por_trecho: dict = {}
+            for c in sorted({n.coord for n in nervuras if n.armadura.phi_inf == phi}):
+                for i, f in _livres(r0, r1, _cortes(lp, k, c, a.b, c_b)):
+                    if any(n.coord == c and n.armadura.phi_inf == phi and n.inicio < (i + f) / 2 < n.fim
+                           for n in nervuras) and \
+                            any(i < (t0 + t1) / 2 < f for cc, t0, t1 in lp.transversais_do_bloco if cc == c):
+                        por_trecho.setdefault((round(i, 4), round(f, 4)), []).append(c)
+            for (i, f), cs in sorted(por_trecho.items()):
+                pernas = (modelo.trechos[0] if i <= r0 + TOL else 0, modelo.trechos[2] if f >= r1 - TOL else 0)
+                # a reta em cm inteiros: cresce para dentro da viga comum (folga até a face de fora) ou, sem ela, encolhe
+                reta = am._cm(f - i)
+                if f >= r1 - TOL and painel.apoios[lb].vizinha_id:
+                    f = i + reta / 100
+                elif i <= r0 + TOL and painel.apoios[la].vizinha_id:
+                    i = f - reta / 100
+                else:
+                    reta = int((f - i) * 100 + 1e-6)
+                    i, f = (i + f) / 2 - reta / 200, (i + f) / 2 + reta / 200
+                saida += _posicoes(modelo, cs, lp.passo_transversais, i, f, [pernas[0], reta, pernas[1]], a.n_inf,
+                                   0.3 if painel.apoios[la].vizinha_id else 0.6)
     return saida
 
 
-def _do_painel(lp, painel) -> list[float]:
-    """As coordenadas das nervuras transversais que passam no `painel`."""
-    f0, f1 = painel.faces("y" if lp.nervura_do_bloco.direcao == "x" else "x")
-    e0, e1 = painel.eixos(lp.nervura_do_bloco.direcao)
+def _do_painel(lp, painel, direcao: str) -> list[float]:
+    """As coordenadas das nervuras transversais (na `direcao`) que passam no `painel`."""
+    f0, f1 = painel.faces("y" if direcao == "x" else "x")
+    e0, e1 = painel.eixos(direcao)
     return sorted({c for c, t0, t1 in lp.transversais_do_bloco if f0 < c < f1 and e0 < (t0 + t1) / 2 < e1})
+
+
+def _phi_no_apoio(lp, c: float, eixo: float, sentido: int, largura: float) -> float:
+    """A bitola de cima do trecho da nervura `c` que chega à viga do `eixo` pelo lado `sentido` (+1: a laje está depois
+    dela); 0 sem nervura ali."""
+    return max((n.phi_inicio if sentido > 0 else n.phi_fim for n in lp.nervuras_do_bloco if abs(n.coord - c) < largura / 2
+                and abs((n.inicio if sentido > 0 else n.fim) - eixo) < TOL), default=0.0)
+
+
+def _por_bitola(coords, phi) -> list[tuple[float, list[float]]]:
+    """[(bitola, coordenadas)] das nervuras `coords`, pela bitola que `phi(c)` dá a cada uma."""
+    grupos: dict = {}
+    for c in coords:
+        grupos.setdefault(phi(c), []).append(c)
+    return sorted(grupos.items())
 
 
 JUNTO_DA_VIGA = 0.30                # m: vazio a menos disto da face da viga: ali não há laje para o negativo
@@ -194,6 +235,7 @@ def negativas(res, par, dobras: dict, fracao: float) -> None:
         k, c_b = 0 if a.direcao == "x" else 1, par.cobrimento
         for painel in lp.paineis_transversais:
             faces = painel.faces(a.direcao)
+            meio = sum(painel.faces("y" if a.direcao == "x" else "x")) / 2
             for n_lado, lado in enumerate(painel.lados_da_direcao(a.direcao)):
                 ap = painel.apoios[lado]
                 if ap.livre:
@@ -207,7 +249,7 @@ def negativas(res, par, dobras: dict, fracao: float) -> None:
 
                 def sem_laje(b, f_):
                     return b is not None and abs(b - f_) < JUNTO_DA_VIGA
-                coords = [c for c in _do_painel(lp, painel) if not sem_laje(limite(c), face)]
+                coords = [c for c in _do_painel(lp, painel, a.direcao) if not sem_laje(limite(c), face)]
                 if not coords:
                     continue
                 de_borda = [] if ap.vizinha_id else coords
@@ -226,23 +268,30 @@ def negativas(res, par, dobras: dict, fracao: float) -> None:
                     mesma = b is not None and b.direcao == a.direcao
                     prontas = feitas.setdefault(frozenset((lp.laje_id, viz.laje_id)), [])
                     comuns = [c for c in coords if c not in de_borda and not any(abs(c - q) < a.b / 2 for q in prontas)]
-                    if comuns:
-                        prontas += comuns
-                        cam = _camada(dm.NEGATIVA_CONTINUIDADE, dm.SUPERIOR, lado, a,
-                                      max(a.phi_sup, b.phi_sup) if mesma else a.phi_sup)
+                    prontas += comuns
+
+                    def da_viga(c):
+                        return max(_phi_no_apoio(lp, c, eixo, para_dentro, a.b),
+                                   _phi_no_apoio(viz, c, eixo, -para_dentro, a.b) if mesma else 0.0) or a.phi_sup
+                    for phi, cs in _por_bitola(comuns, da_viga):
+                        cam = _camada(dm.NEGATIVA_CONTINUIDADE, dm.SUPERIOR, lado, a, phi)
                         p = am.armar_continuidade(painel, lado, viz.painel, cam, c_b, dobras["negativo_submultiplo"],
                                                   dobras["negativo_minimo_cm"], fracao, dobra_no_vao=False)
-                        lp.transversais += _cortadas(lp, p, comuns, k, para_dentro, limite, limite_v, c_b, a.n_sup, 0.3)
+                        lp.transversais += _cortadas(lp, p, cs, k, para_dentro, limite, limite_v, c_b, a.n_sup, 0.3,
+                                                    meio)
                 if de_borda and par.negativo_de_borda:
                     so = dataclasses.replace(ap, vizinha_id=None, vizinha=None)
                     alvo = dataclasses.replace(painel, apoios={**painel.apoios, lado: so}) if ap.vizinha_id else painel
-                    cam = _camada(dm.NEGATIVA_BORDA, dm.SUPERIOR, lado, a, a.phi_sup)
-                    p, _i, _f = _armar(alvo, par, cam, dobras, lp.avisos)
-                    lp.transversais += _cortadas(lp, p, de_borda, k, para_dentro, limite, lambda _c: None, c_b, a.n_sup,
-                                                 0.5)
+                    for phi, cs in _por_bitola(de_borda, lambda c: _phi_no_apoio(lp, c, eixo, para_dentro, a.b)
+                                               or a.phi_sup):
+                        p, _i, _f = _armar(alvo, par, _camada(dm.NEGATIVA_BORDA, dm.SUPERIOR, lado, a, phi), dobras,
+                                           lp.avisos)
+                        lp.transversais += _cortadas(lp, p, cs, k, para_dentro, limite, lambda _c: None, c_b, a.n_sup,
+                                                     0.5, meio)
 
 
-def _cortadas(lp, p, coords, k: int, para_dentro: int, dentro, fora, cobrimento: float, n: int, frac: float) -> list:
+def _cortadas(lp, p, coords, k: int, para_dentro: int, dentro, fora, cobrimento: float, n: int, frac: float,
+              meio: float) -> list:
     """A posição `p` nas nervuras `coords`, cortada nos vazios da laje (`dentro`) e da vizinha (`fora`)."""
     (pa, pb) = p.faixas[0].eixo
     grupos: dict = {}                               # reta e dobras → nervuras (o vazio longe da barra não divide a faixa)
@@ -251,4 +300,4 @@ def _cortadas(lp, p, coords, k: int, para_dentro: int, dentro, fora, cobrimento:
         i, f, trechos = _cortar(pa[k], pb[k], p.trechos, antes, depois, cobrimento)
         grupos.setdefault((i, f, tuple(trechos)), []).append(c)
     return [q for (i, f, trechos), cs in grupos.items()
-            for q in _posicoes(p, cs, lp.passo_transversais, i, f, trechos, n, frac)]
+            for q in _posicoes(p, cs, lp.passo_transversais, i, f, trechos, n, frac, meio)]

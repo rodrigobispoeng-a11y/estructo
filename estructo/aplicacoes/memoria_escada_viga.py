@@ -96,6 +96,28 @@ def _longitudinal(r) -> me.Secao:
     return me.Secao("Armadura longitudinal total (17.5.1.6 b e 17.3.5.2.3)", blocos)
 
 
+HIPOTESE_LIGACAO = ("Ligação do degrau: força de 2,5 kN na ponta do degrau ou a acidental em metade da largura, sem descontar o "
+                    "peso que alivia; junta lisa, sem coesão nem compressão (D-2722, HIPÓTESES CONSERVADORAS).")
+
+
+def ligacao(g: dict) -> me.Secao:
+    """K.10k2 (D-2722): a ligação do degrau com a viga, do `geo["ligacao"]` do arranjo."""
+    r, ef = g["calculo"], g["as_ef_ramo"]
+    ok, ok_a = r.as_ramo <= ef + 1e-9, g["ancorado"] >= g["lb_nec"] - 1e-9
+    return me.Secao("Ligação do degrau com a viga (D-2722)", [
+        me.Verificacao(
+            "Armadura de ligação por ramo", r.as_ramo, ef, "cm²", f"NBR 6120; {NORMA}, 17.4.1.1.1 e 18.3.7", _sit(ok),
+            expressao="As,ramo = máx(Md/(z·fyd) + Vd/(2·μ·fyd); As,mín/2)",
+            calculo=(f"Md = {_tf(r.md, 3)} tf·m; z = {_br(r.z * 100, 1)} cm; Vd = {_tf(r.vd, 3)} tf; μ = 0,6 → "
+                     f"{_br(r.as_calc_ramo)} cm²; As,mín/2 = {_br(r.as_min / 2)} cm² → {_br(r.as_ramo)} cm² "
+                     f"{'≤' if ok else '>'} {g['n_u']} U ø{_br(g['bitola'], 1)} = {_br(ef)} cm² por ramo")),
+        me.Verificacao(
+            "Ancoragem da ligação na viga", g["lb_nec"] * 100, g["ancorado"] * 100, "cm", f"{NORMA}, 9.4.2.5", _sit(ok_a),
+            expressao="ℓb,nec = máx(ℓb·As,calc/As,ef; 0,3·ℓb; 10ø; 10 cm)",
+            calculo=(f"ℓb,nec = {_br(g['lb_nec'] * 100, 1)} cm {'≤' if ok_a else '>'} "
+                     f"{_br(g['ancorado'] * 100, 1)} cm dentro da viga"))])
+
+
 def memoria_da_escada_viga(elemento_id: str, nome: str, pavimento_id: str, escada, r) -> me.Memoria:
     """A memória da viga da escada pelo `ResultadoVigaEscada` `r`; as hipóteses da D-575 vão nas hipóteses."""
     m = me.Memoria(elemento_id, nome, CATEGORIA, pavimento_id)

@@ -16,6 +16,8 @@ Regras (hipóteses da D-543, a validar):
   limitada à altura da viga (balanço); a distribuição embaixo dela, máx(1, ⌊(b − 2c)/s⌋) barras retas de p − 2c por
   degrau (a regra dos círculos da rotina);
 - comprimentos: soma dos trechos arredondados para cima (esc:compr-tqs); degraus e estribos agrupados «n×q».
+- espinha sem espelho: cada degrau preso à viga por U no plano perpendicular ao eixo dela, por fora das barras da viga e no
+  alinhamento dos estribos, do topo da placa até ℓb dentro da viga (`_ligacao`, D-2722).
 Sem patamar, sem piso de ajuste e sem desnível manual da viga (fora do arranjo, como na lisa).
 """
 from __future__ import annotations
@@ -200,6 +202,8 @@ def armar(escada, cobrimento: float, par: el.ParametrosEscada, apoios, fck: floa
     arm.geo["calculo"] = calc["res"] if calc is not None else None
     if calc is not None:
         _pele(arm, calc["res"], par, pe_pts[1:-1], a)
+    if es.tem_triangulos_de_ligacao(escada):
+        _ligacao(arm, escada, par, fck)
     return arm
 
 
@@ -290,6 +294,112 @@ def _pele(arm, res, par, linha_topo, a: float) -> None:
     g["pele"] = {"linhas": linhas, "profs": profs, "n_face": n, "area_face": area}
     arm.pecas.append(PosicaoPlissada(len(arm.pecas) + 1, "viga pele", fp, 0.0, 2 * len(profs),
                                      max(_trechos_cm(x) for x in linhas), linhas[0], 1))
+
+
+U_POR_DEGRAU = 3           # além disso a ligação do degrau sobe de bitola (D-2722)
+LIVRE = 0.02               # m, espaço livre mínimo entre barras paralelas (NBR 6118:2023, 18.3.2.2)
+
+
+def _dist_segmentos(a0, a1, b0, b1) -> float:
+    """Distância entre dois segmentos do plano (0 se eles se cruzam)."""
+    def lado(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+    def ponto(p, q, r):
+        dx, dz = r[0] - q[0], r[1] - q[1]
+        f = max(0.0, min(1.0, ((p[0] - q[0]) * dx + (p[1] - q[1]) * dz) / (dx * dx + dz * dz)))
+        return math.dist(p, (q[0] + f * dx, q[1] + f * dz))
+    if lado(a0, a1, b0) * lado(a0, a1, b1) < 0 and lado(b0, b1, a0) * lado(b0, b1, a1) < 0:
+        return 0.0
+    return min(ponto(a0, b0, b1), ponto(a1, b0, b1), ponto(b0, a0, a1), ponto(b1, a0, a1))
+
+
+def _ligacao(arm, escada, par, fck: float) -> None:
+    """K.10k2 (D-2722): os U que ligam o degrau à viga na espinha sem espelho. O U fica no plano perpendicular ao eixo da
+    viga (paralelo aos estribos dela, sem os cruzar), abraça as barras da viga por fora, com a largura do estribo
+    (b_v − 2c), e o ramo de cima, no topo da placa, corre entre as negativas do degrau. As pernas, iguais em todos os
+    U, entram ℓb na viga a partir do U mais alto, limitadas ao cobrimento do fundo dela.
+
+    Grava em `geo["ligacao"]` o cálculo, a situação e `posicoes`, uma lista por degrau de (alto, baixo) em (s, z) do corte A-A."""
+    from estructo.vigas import parametros as pm
+    g = arm.geo
+    c, placa, hv, bv, tg, u, dl = float(arm.cobrimento), arm.espessura, g["hv"], g["bv"], g["tg"], g["u"], g["delta"]
+    sen, cos_, s_k, e = tg / u, 1.0 / u, g["s_k"], g["e"]
+    fn = arm.peca("degrau negativa").bitola / 1000.0
+    ft = arm.peca("estribo viga").bitola / 1000.0
+
+    pernas = [(b_, (b_[0] + hv * d_[0], b_[1] + hv * d_[1])) for t_ in g["estribos"] for b_, d_ in t_["posicoes"]]
+    q_d = g["q_degrau"]
+
+    def fora(s_, z_):                                   # do ramo de cima ao topo da viga, na perpendicular
+        return (z_ - dl - s_ * tg) * cos_
+
+    def posicoes(fl, n_u, livre_neg):
+        """(s, z) do eixo do ramo de cima dos U de cada degrau; None se não cabem."""
+        ad = c + fl / 2.0
+        degraus = []
+        for k in range(g["n"] - 1):
+            z_ = (k + 1) * e - ad
+            s0 = s_k[k] + c + fl / 2.0
+            s1 = s_k[k + 1] - c - fl * u / 2.0 - (placa - ad) * tg     # a perna ainda dentro da placa no fundo dela
+            n0, n1 = s_k[k] + c + fn / 2.0, s_k[k + 1] - c - fn / 2.0
+            negs = [n0 + (n1 - n0) * (i / (q_d - 1) if q_d > 1 else 0.5) for i in range(q_d)]
+            postos: list[float] = []
+
+            def livre(s_):
+                alto = (s_, z_)
+                fundo = fora(s_, z_) + hv - c
+                baixo = (s_ + fundo * sen, z_ - fundo * cos_)
+                return (all(abs(s_ - x) >= (fn + fl) / 2.0 + livre_neg for x in negs)
+                        and all(abs(s_ - x) * cos_ >= fl + LIVRE for x in postos)
+                        and all(_dist_segmentos(alto, baixo, *q_) >= (ft + fl) / 2.0 + FOLGA for q_ in pernas))
+
+            grade = [s0 + i * PASSO_BUSCA for i in range(int((s1 - s0) / PASSO_BUSCA + 1e-9) + 1)] if s1 >= s0 else []
+            grade = [s_ for s_ in grade if livre(s_)]
+            for i in range(n_u):
+                alvo = s0 + (s1 - s0) * i / (n_u - 1)
+                livres = [s_ for s_ in grade if livre(s_)]
+                if not livres:
+                    return None
+                postos.append(min(livres, key=lambda s_: abs(s_ - alvo)))
+            degraus.append([(s_, z_) for s_ in sorted(postos)])
+        return degraus
+
+    def tentar(phi, n_u):
+        fl = phi / 1000.0
+        # entre as negativas com 2 cm livres; se não dá, encostado numa delas (amarrado)
+        degraus = posicoes(fl, n_u, LIVRE) or posicoes(fl, n_u, 2.0 * FOLGA)
+        if degraus is None:
+            return None
+        res = cv.ligacao(escada, c, fck, phi)
+        lb = el.lb_cm(fck, phi) / 100.0
+        altos = [fora(s_, z_) for d_ in degraus for s_, z_ in d_]
+        cabe = min(altos) + hv - c                          # até o cobrimento do fundo da viga, no U mais baixo
+        perna = min(math.ceil((max(altos) + lb) * 100.0 - 1e-6), math.floor(cabe * 100.0 + 1e-6)) / 100.0
+        ancorado = perna - max(altos)
+        as_ef = n_u * pm.area_barra(phi)
+        lb_nec = max(lb * res.as_calc_ramo / as_ef, 0.3 * lb, 10.0 * fl, 0.10)      # NBR 6118:2023, 9.4.2.5
+        return {"calculo": res, "n_u": n_u, "bitola": phi, "as_ef_ramo": as_ef, "perna": perna, "ancorado": ancorado,
+                "lb_nec": lb_nec, "atende": res.as_ramo <= as_ef + 1e-9 and ancorado >= lb_nec - 1e-9,
+                "posicoes": [[((s_, z_), (s_ + perna * sen, z_ - perna * cos_)) for s_, z_ in d_] for d_ in degraus]}
+
+    # a menor bitola e o menor número de U que atendem à área e à ancoragem; sem nenhum, o mais forte que cabe, e a
+    # memória acusa que não atende
+    lig = None
+    for phi in dict.fromkeys([par.bitola_ligacao, *(x for x in BITOLAS if par.bitola_ligacao < x <= ESTRIBO_MAX)]):
+        for n_u in range(2, U_POR_DEGRAU + 1):              # 2 no mínimo: um em cada lado do piso
+            nova = tentar(phi, n_u) if lig is None or not lig["atende"] else None
+            lig = nova or lig
+    if lig is None:
+        raise el.ForaDoArranjo(f"{arm.nome}: a ligação do degrau com a viga não cabe no piso de {g['p'] * 100:g} cm "
+                               "entre as negativas do degrau e os estribos da viga (D-2722)")
+    n_u, phi, perna = lig["n_u"], lig["bitola"], lig["perna"]
+    larg = bv - 2 * c
+    pts = [(0.0, 0.0), (0.0, perna), (larg, perna), (larg, 0.0)]
+    n_deg = g["n"] - 1
+    g["ligacao"] = lig
+    arm.pecas.append(PosicaoPlissada(len(arm.pecas) + 1, "degrau ligação", phi, 0.0, n_u * n_deg, _trechos_cm(pts),
+                                     tuple(pts), n_deg))
 
 
 def _dentro(p, pol, tol: float = 1e-7) -> bool:
@@ -454,7 +564,12 @@ def ys_distribuicao(arm, y0: float, y1: float) -> list[float]:
         fd = float(arm.peca("degrau distribuição").bitola) / 1000.0
         yv0, yv1 = g["faixa"]
         return faixa(y0, yv0 - fd / 2.0, g["k_lados"][0]) + faixa(yv1 + fd / 2.0, y1, g["k_lados"][1])
-    return faixa(y0, y1, k)
+    ys = faixa(y0, y1, k)
+    if g.get("ligacao"):                                   # D-2722: não cruza a perna dos U, encosta nela por fora
+        yl = g["bv"] / 2.0 - arm.cobrimento
+        folga = (g["ligacao"]["bitola"] + float(arm.peca("degrau distribuição").bitola)) / 2000.0 + FOLGA
+        ys = [math.copysign(yl + folga, y) if abs(abs(y) - yl) < folga else y for y in ys]
+    return ys
 
 
 def _cruzamentos(polis, s):

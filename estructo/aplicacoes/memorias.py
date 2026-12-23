@@ -163,6 +163,11 @@ def _memoria_escada_viga(doc) -> me.Memoria | None:
         return None
     m = mev.memoria_da_escada_viga((doc.aplicacao or {}).get("escada_id") or doc.id, f"Escada {doc.nome}",
                                    doc.pavimento_id, d.escada, calc["res"])
+    if es.tem_triangulos_de_ligacao(d.escada):                # K.10k2
+        from estructo.aplicacoes import escada_lisa as el
+        arm = el.armar(d.escada, d.cobrimento, d.parametros, d.apoios, 20.0 if d.fck is None else float(d.fck))
+        m.secoes.append(mev.ligacao(arm.geo["ligacao"]))
+        m.hipoteses.append(mev.HIPOTESE_LIGACAO)
     m.secoes.append(memoria_escada(doc).secoes[0])           # o arranjo do detalhe, por último
     return m
 

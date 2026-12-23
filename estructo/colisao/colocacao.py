@@ -2551,6 +2551,7 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
                     if abs(ys[m][jj - 1] + yv0 - y) <= (fp + phis[m]) / 2.0 + FOLGA_FAMILIAS_ESCADA + 1e-6:
                         contatos |= {frozenset((bid, x)) for x in ids_}
     ids_viga = [x.id for x in barras]
+    lig, ids_lig = P.get("degrau ligação"), []
     # estribos da viga, perpendiculares ao eixo inclinado, por fora das barras (D-554 item 10)
     est = P.get("estribo viga")
     if est is not None:
@@ -2571,6 +2572,19 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
             barras.append(b3.Barra3D(bid, pts, bitola=float(est.bitola), aco="50A" if est.bitola > 5 else "60A",
                                      marca=est.marca, elemento=arm.nome, uso="estribo", fechada=True, papel="estribo",
                                      pino=phi_v * 1000.0, cobrimento_aceito=COBRIMENTO_ACEITO_LAJE, sem_c2=True))
+            contatos |= {frozenset((bid, x)) for x in ids_viga}
+    # K.10k2 (D-2722): os U da ligação do degrau, no alinhamento dos estribos e por fora das barras da viga
+    if lig is not None:
+        fl = float(lig.bitola) / 1000.0
+        dn = c - fl / 2.0 - b3.ERRO_CORDA
+        for i, (alto, baixo) in enumerate(q_ for d_ in g["ligacao"]["posicoes"] for q_ in d_):
+            bid = f"N{lig.marca}#{i + 1}"
+            ya, yb = yv0 + dn, yv1 - dn
+            barras.append(b3.Barra3D(bid, ((baixo[0], ya, baixo[1]), (alto[0], ya, alto[1]), (alto[0], yb, alto[1]),
+                                           (baixo[0], yb, baixo[1])), bitola=float(lig.bitola), aco="50A",
+                                     marca=lig.marca, elemento=arm.nome, uso="longitudinal", papel="longitudinal",
+                                     cobrimento_aceito=COBRIMENTO_ACEITO_LAJE, sem_c2=True))
+            ids_lig.append(bid)
             contatos |= {frozenset((bid, x)) for x in ids_viga}
     # D-575: os trechos não horizontais das barras longitudinais da viga (pernas e diagonais da negativa, da chegada e do
     # reforço, e as barras laterais no lance) também desviam a negativa do degrau, como as pernas dos estribos

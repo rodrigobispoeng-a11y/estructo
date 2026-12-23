@@ -19,6 +19,7 @@ from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, Q
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from estructo_ui import tema
+from estructo_ui.janelas.esquema_3d import ComEsquema3D
 
 COR_ACO = "#C0392B"          # barras: vermelho do aço, igual nos dois temas (como no editor de armaduras)
 
@@ -28,7 +29,7 @@ def _f(v: float, casas: int = 0) -> str:
     return texto
 
 
-class Croqui(QWidget):
+class Croqui(ComEsquema3D, QWidget):
     """Base: área de desenho com enquadramento automático e as ferramentas de desenho (concreto, cota, texto)."""
 
     margem = 46.0             # px nos quatro lados
@@ -263,14 +264,16 @@ class CroquiLaje(Croqui):
         self.setMinimumHeight(300)
         self.margem = self.margem_direita = 34.0
         self.lx = self.ly = 0.0
-        self.b_viga = 0.0
+        self.b_viga = self.h_viga = 0.0
         self.h = 0.0
         self.lados: dict[str, str] = {}
         self.nome = ""
 
-    def definir(self, nome: str, lx: float, ly: float, h: float, b_viga: float, lados: dict[str, str]) -> None:
+    def definir(self, nome: str, lx: float, ly: float, h: float, b_viga: float, lados: dict[str, str],
+                h_viga: float = 0.0) -> None:
         self.nome, self.lx, self.ly, self.h, self.b_viga, self.lados = nome, lx * 100, ly * 100, h * 100, \
             b_viga * 100, dict(lados)
+        self.h_viga = h_viga * 100                # só no esquema em 3D
         self.update()
 
     def caixa(self) -> QRectF | None:
@@ -390,7 +393,8 @@ class CroquiEscada(Croqui):
         x1 = L + (lp if lp > 0 and d.lado_patamar == "topo" else 0.0)
         return QRectF(x0 - 10, -t - 10, x1 - x0 + 20, H + t + 20)
 
-    def desenhar(self, p: QPainter) -> None:
+    def perfil(self) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+        """As linhas de cima e de baixo do perfil do lance (cm), a de baixo do topo para o pé."""
         d = self.dados
         L, H, n, alfa, t, lp, h = self._geometria()
         tana = math.tan(alfa)
@@ -414,6 +418,14 @@ class CroquiEscada(Croqui):
             baixo += [(max(xi, -lp), -h), (-lp, -h)]
         else:
             baixo.append((0.0, -t))
+        return cima, baixo
+
+    def desenhar(self, p: QPainter) -> None:
+        d = self.dados
+        L, H, _n, _alfa, t, lp, h = self._geometria()
+        pe = lp > 0 and d.lado_patamar == "pé"
+        topo = lp > 0 and d.lado_patamar == "topo"
+        cima, baixo = self.perfil()
         self.concreto(p, cima + baixo)
         # armadura principal na face inferior (com o cálculo em dia)
         c = d.cobrimento * 100

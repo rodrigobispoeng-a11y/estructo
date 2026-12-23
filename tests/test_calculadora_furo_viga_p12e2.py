@@ -11,6 +11,7 @@ aqui com os esforços digitados. Viga 20 × 50, C25, CA-50, c = 2,5 cm, φt 5, �
 """
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 
 import pytest
@@ -87,6 +88,17 @@ def test_sinal_menor_tambem_reprova():
     assert r.armadura.ok and r.armadura.sigma_comprimido == pytest.approx(7.871, abs=0.001)
     assert r.oposto.armadura.sigma_comprimido == pytest.approx(15.385, abs=0.001)
     assert not r.oposto.ok and not r.ok and r.reforco is None
+
+
+def test_furo_pequeno_em_zona_alterna_nao_dispensa_o_outro_sinal():
+    """ø10 no meio de 20 × 50, +90/−85 kN·m: cada sinal sozinho dispensaria (zona tracionada, ø ≤ 12,5 cm), mas a zona é
+    alterna. Banzos de 20 cm, z = 30 cm, N = 85/0,30 = 283,3 kN: só a parcela direta na camada junto ao furo é
+    283,3/43,48/2 = 3,26 cm² em cima (o construtivo 2 φ8 tem 1,0)."""
+    r = cf.calcular(cf.DadosFuro(circular=True, largura=0.10, topo=0.20, dist_apoio=2.0, md_max=90.0, md_min=-85.0,
+                                 vd=60.0))
+    assert r.ok and not r.oposto.dispensa and r.oposto.armadura.n == pytest.approx(283.3, abs=0.1)
+    sup = r.reforco.peca("sup", "barra")
+    assert sup.qtd * math.pi * (sup.phi / 10) ** 2 / 4 >= 3.26
 
 
 def test_criterio_de_ancoragem_50phi_vale_na_calculadora():

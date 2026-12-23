@@ -232,7 +232,9 @@ class CalculadoraFuroViga(QWidget):
         """A seção da viga (m, MPa) que o editor de armaduras manda; o resto fica como está e o furo vai ao meio da altura."""
         self.bw.setValue(bw * 100)
         self.h.setValue(h * 100)
-        if fck is not None and self.fck.findData(float(fck)) >= 0:
+        if fck is not None:
+            if self.fck.findData(float(fck)) < 0:             # classe fora da lista: entra, para não calcular com outra
+                self.fck.addItem(f"C{fck:g}", float(fck))
             self.fck.setCurrentIndex(self.fck.findData(float(fck)))
         if cobrimento is not None:
             self.cobrimento.setValue(cobrimento * 100)

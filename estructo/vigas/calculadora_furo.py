@@ -118,6 +118,12 @@ def validar(d: DadosFuro) -> None:
 
 def calcular(d: DadosFuro, criterios: dict | None = None) -> ResultadoFuro:
     """Verifica o furo e, se a seção atende, monta as peças do reforço."""
+    return _calcular(d, criterios)
+
+
+def _calcular(d: DadosFuro, criterios: dict | None, sinal_oposto: bool = False) -> ResultadoFuro:
+    """`sinal_oposto`: a segunda verificação do trecho em que o momento alterna. Sozinho, esse sinal deixaria o furo
+    na «zona tracionada» e um furo pequeno seria dispensado; como a zona é alterna, ele vai sempre aos dois banzos."""
     validar(d)
     cr = {**criterios_padrao(), **(criterios or {})}
     a, hf = d.largura, d.altura_efetiva
@@ -135,19 +141,22 @@ def calcular(d: DadosFuro, criterios: dict | None = None) -> ResultadoFuro:
     v = abs(d.vd)
     env = Envoltoria((0.0, fim), (d.md_max,) * 2, (d.md_min,) * 2, (v,) * 2, (-v,) * 2, (0.0,) * 2)
     r = ResultadoFuro(d, ent, par, env)
-    r.furos = fur.armar(r, fur.verificar(r)[:1])
+    verif = fur.verificar(r)[:1]
+    if sinal_oposto:
+        verif = (replace(verif[0], zona=fur.ALTERNA),)
+    r.furos = fur.armar(r, verif)
     vf = r.verificacao
     aviso = vf.aviso()
     if aviso:
         r.avisos.append(aviso)
     if r.armadura is not None:
         r.avisos += r.armadura.avisos
-    if vf.zona == fur.ALTERNA and r.armadura is not None:
+    if not sinal_oposto and vf.zona == fur.ALTERNA and r.armadura is not None:
         # o motor dimensiona para o maior |Md|; com o outro sinal o banzo tracionado é o outro (e o comprimido também)
-        r.oposto = calcular(replace(d, **({"md_max": 0.0} if r.armadura.tracionado_embaixo else {"md_min": 0.0})),
-                            criterios)
-        r.avisos.append("O momento muda de sinal no trecho do furo: a seção foi verificada com os dois sinais e o "
-                        "reforço cobre os dois.")
+        r.oposto = _calcular(replace(d, **({"md_max": 0.0} if r.armadura.tracionado_embaixo else {"md_min": 0.0})),
+                             criterios, sinal_oposto=True)
+        r.avisos.append("O momento muda de sinal no trecho do furo: a seção foi verificada com os dois sinais"
+                        + (" e o reforço cobre os dois." if r.ok else "."))
         if not r.oposto.ok:
             r.avisos.append("Com o momento do outro sinal a seção com o furo não resiste: "
                             + " ".join(r.oposto.armadura.avisos if r.oposto.armadura else ()))

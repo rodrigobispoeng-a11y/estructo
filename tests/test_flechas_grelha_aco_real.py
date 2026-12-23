@@ -29,7 +29,8 @@ from test_fatia_laje import caso
 
 # D-1396: oráculos escritos com o %M1/%M2 antigo (0,90/0,05)
 # AT.2 (D-2241): oráculos do αf da norma (17.3.2.1.2), o padrão de antes da troca ao método do TQS
-pytestmark = pytest.mark.usefixtures("faixas_d444", "padroes_antes_da_d2240", "lajes_materiais_classe_antes_d2430", "servico_modulo_norma_antes_d2603")
+pytestmark = pytest.mark.usefixtures("faixas_d444", "padroes_antes_da_d2240", "lajes_materiais_classe_antes_d2430", "servico_modulo_norma_antes_d2603",
+                                     "grelha_nl_incremental_antes_d2605")
 
 
 XI_1_MES = 0.68 * 0.996 ** 1 * 1 ** 0.32           # Tabela 17.1, à mão

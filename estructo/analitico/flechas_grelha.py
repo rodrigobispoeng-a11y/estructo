@@ -378,7 +378,7 @@ def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=Non
         else:
             avisos.append(f"{vp.nome}: não dimensionada; flecha com a taxa mínima da grelha")
     # D-729: o motor do #728 (L.6c/L.6j): o aço real das lajes ao lado do das vigas e o método do critério
-    # `grelha_nl_metodo` (incremental com relaxação, D-821); laje que não processa fica na taxa mínima (aviso no proc)
+    # `grelha_nl_metodo` (o do TQS, D-2605); laje que não processa fica na taxa mínima (aviso no proc)
     armaduras = {**pr.armaduras_das_lajes(proc, projeto, edificio, ocorrencia), **armaduras}
     dif = fd.diferida_pelos_criterios(projeto, edificio)
     longo, texto_phi = pr._longo_prazo(proc.snapshot, qp, projeto, edificio, armaduras)
@@ -386,7 +386,7 @@ def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=Non
     nl = longo.final if isinstance(longo, pr.LongoPorParcelas) else \
         eg.resolver_pelo_criterio(proc.snapshot, qp, projeto, edificio, armaduras)
     if isinstance(longo, pr.LongoPorParcelas):
-        avisos.append(f"flecha diferida com {texto_phi}: visual = imediata + α das parcelas; alvenaria = visual − "
+        avisos.append(f"flecha diferida com {texto_phi}: visual = imediata + parte diferida; alvenaria = visual − "
                       "peso próprio imediato")
     elif longo is not None:
         avisos.append(f"flecha diferida pela fluência na grelha (módulo efetivo, {texto_phi.replace('.', ',')}, "
@@ -431,6 +431,10 @@ def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=Non
         sk = replace(sk, barras=snap.barras)          # a rigidez de Branson da quase permanente, fixa
         if longo is not None and chave == "visual":
             sk, res = longo.snapshot, longo.resultado
+        elif longo is not None and chave == "alvenaria" and comb.parcelas and eg.como_o_tqs(projeto, edificio):
+            # D-2605: o peso próprio só, pelos incrementos dele. Com a rigidez do fim da quase permanente ele sairia maior do
+            # que a flecha que havia quando a parede foi feita, e a das alvenarias menor
+            res = eg.resolver_incrementos_tqs(proc.snapshot, comb, projeto, edificio, armaduras)[-1].resultado
         else:
             res = ss.resolver_snapshot(sk, comb.nome)
         if longo is not None and chave == "alvenaria":     # o peso próprio já agiu quando a parede foi feita

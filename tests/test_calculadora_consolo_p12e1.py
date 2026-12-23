@@ -79,10 +79,10 @@ def test_esquema_3d_cota_as_medidas_digitadas(qtbot):
 
 
 def test_costura_e_estribos_dentro_do_consolo():
-    """Costura nos 2/3·d junto do tirante; nenhum laço ou estribo sai pela mísula."""
+    """Costura do tirante à base; nenhum laço ou estribo sai pela mísula."""
     r = cs.calcular(cs.DadosConsolo())
     d = r.dados
-    assert all(r.d / 3 < y < r.d for y in r.y_costura)
+    assert all(0 < y < r.d for y in r.y_costura)
     for y in r.y_costura:
         x = r.fim_costura(y)
         assert 0 < x <= d.comprimento - d.cobrimento + 1e-9
@@ -111,6 +111,33 @@ def test_comprimentos_dos_exemplos_publicados(caso):
     assert por["costura"][0].comprimento == laco
     assert [i.comprimento for i in por["estribo"]] == estribos
     assert por["construtiva"][0].medidas[1] == ponta and por["construtiva"][0].n == 2
+
+
+def test_consolo_gerado_pela_versao_atual_da_referencia():
+    """Consolo C1 de 40/50 com mísula de 30 (C50, c = 2,5) gerado na V26 em 23/12/2026: posições lidas do desenho. A conta à
+    mão: tirante com 80 − 5 − 1,6 = 73,4 → 74 e dobra lb = 1,6/4 · 434,8/4,581 = 37,97 → 38;
+    laços de 278, 278, 262, 240 e 218 a cada (46,07 − 3,8)/5 = 8,454 cm; construtiva 50 + 0,7 · 14,95 = 60,5 → 60."""
+    d = cs.DadosConsolo("C1", 0.40, 0.40, 0.20, 0.30, 0.20, 0.40, 0.025, fck=50.0)
+    r = cs.calcular(d)
+    r = replace(r, n=4, phi=16.0, phi_cost=10.0, camadas_cost=5, n_transv=5, phi_transv=6.3, d=0.4607, s_cost=0.08454)
+    assert [(i.n, i.phi, i.comprimento) for i in cd.itens(r)] == [
+        (4, 16.0, 112), (1, 16.0, 35), (2, 10.0, 278), (1, 10.0, 262), (1, 10.0, 240), (1, 10.0, 218), (1, 6.3, 164),
+        (1, 6.3, 152), (1, 6.3, 140), (1, 6.3, 128), (1, 6.3, 116), (2, 6.3, 76)]
+    assert cd.itens(r)[0].medidas == (74, 38) and cd.itens(r)[-1].medidas == (60, 16)
+    assert [100 * y for y in r.y_costura] == pytest.approx([42.27, 33.816, 25.362, 16.908, 8.454], abs=1e-3)
+    assert [100 * r.fim_costura(y) for y in r.y_costura[2:]] == pytest.approx([29.649, 18.377, 7.105], abs=1e-3)
+    # vértices da construtiva no desenho: 10,815 cm para dentro do pilar, 37,185 cm da face
+    assert [(100 * x, 100 * y) for x, y in cd.construtiva(r)] == [
+        pytest.approx(q, abs=0.01) for q in ((-10.815, -4.592), (37.185, 31.408), (37.185, 47.5))]
+
+
+def test_costura_dividida_ate_a_base():
+    """d da V26 = h − c − estribo − φ/2; o 1º laço fica c + (φ + φ da costura)/2 abaixo do tirante."""
+    r = cs.calcular(cs.DadosConsolo())
+    d = r.dados
+    primeiro = r.d - d.cobrimento - (r.phi + r.phi_cost) / 2000.0
+    assert r.y_costura[0] == pytest.approx(primeiro)
+    assert r.y_costura[-1] == pytest.approx(primeiro / r.camadas_cost) and r.s_cost == pytest.approx(r.y_costura[-1])
 
 
 def _textos(doc) -> list[str]:

@@ -145,6 +145,7 @@ class ResultadoConsolo:
     s_transv: float               # m
     lb_nec: float                 # m, do tirante no pilar, com gancho
     lb_disp: float                # m
+    lb_tir: float                 # m, ancoragem básica do tirante: o trecho dobrado para baixo no pilar
     verificacoes: tuple[Verificacao, ...]
     almofada: ResultadoAlmofada | None
     avisos: tuple[str, ...]
@@ -176,8 +177,9 @@ class ResultadoConsolo:
 
     @property
     def y_costura(self) -> tuple[float, ...]:
-        """Alturas dos laços da costura (m, da base da face), nos 2/3·d abaixo do tirante."""
-        return tuple(self.d - self.s_cost * (k + 0.5) for k in range(self.camadas_cost))
+        """Alturas dos laços da costura (m, da base da face): o primeiro logo abaixo do tirante e os demais em partes iguais
+        até a base, como a referência distribui (D-2252; a NBR 9062, 7.3, concentra nos 2/3·d junto do tirante)."""
+        return tuple(self.s_cost * (self.camadas_cost - k) for k in range(self.camadas_cost))
 
     def fim_costura(self, y: float) -> float:
         """Onde o laço da costura na altura `y` para (m da face): na ponta ou na mísula, com o cobrimento."""
@@ -198,6 +200,11 @@ class ResultadoConsolo:
     @property
     def ok(self) -> bool:
         return all(v.ok for v in self.verificacoes) and (self.almofada is None or self.almofada.ok)
+
+
+def lb_detalhe(fck: float, phi: float) -> float:
+    """Ancoragem básica do detalhe (m; NBR 6118, 9.4.2.4) sem o piso de 25φ, que a referência não aplica (D-2252)."""
+    return phi / 4.0 * anc.FYK["CA-50"] / anc.GAMA_S / anc.fbd(fck, phi, "CA-50") / 1000.0
 
 
 def _area(phi: float) -> float:
@@ -318,11 +325,13 @@ def calcular(d: DadosConsolo) -> ResultadoConsolo:
     faixa = 2 * util / 3
     as_cost = max((0.4 if tipo == CURTO else 0.5) * as_v * (d.h - d.cobrimento) / util, 0.0015 * d.b * faixa * 1e4)
     bitolas = tuple(b for b in BITOLAS_COSTURA if b >= d.phi_costura_min - 1e-9) or BITOLAS_COSTURA[-1:]
-    camadas, phi_c, s_c = _camadas(as_cost, faixa, d.s_costura, bitolas, 0.05)
+    camadas, phi_c, _s = _camadas(as_cost, faixa, d.s_costura, bitolas, 0.05)
+    s_c = (util - d.cobrimento - (phi + phi_c) / 2000.0) / camadas               # o que sobra abaixo do 1º laço (D-2252)
     as_t = 0.0015 * d.b * d.h * 1e4
     n_t, phi_t, s_t = _camadas(as_t, d.comprimento, S_TRANSVERSAL, BITOLAS_TRANSVERSAL, 0.05)
     lb_nec = anc.lb_nec(d.fck, phi, min(as_tir / (n * _area(phi)), 1.0), 0.7, boa_aderencia=False) / 1000.0
     lb_disp = d.pilar - d.cobrimento
+    lb_tir = lb_detalhe(d.fck, phi)
     verificacoes = [
         Verificacao("Biela comprimida", tau_wd, tau_wu, "MPa"),
         Verificacao("Altura na ponta (metade da altura na face)", 100 * d.h_ponta, 50 * d.h, "cm", minimo=True)]
@@ -351,5 +360,5 @@ def calcular(d: DadosConsolo) -> ResultadoConsolo:
         if d.a - p.a / 2 < 0:
             avisos.append("A almofada passa da face do pilar: aumente a distância a ou diminua a almofada.")
     return ResultadoConsolo(d, tipo, util, vd, hd, tau_wd, tau_wu, as_v, as_h, as_min, as_tir, n, phi, as_cost, camadas,
-                            phi_c, s_c, as_t, n_t, phi_t, s_t, lb_nec, lb_disp, tuple(verificacoes), almofada,
+                            phi_c, s_c, as_t, n_t, phi_t, s_t, lb_nec, lb_disp, lb_tir, tuple(verificacoes), almofada,
                             tuple(avisos))

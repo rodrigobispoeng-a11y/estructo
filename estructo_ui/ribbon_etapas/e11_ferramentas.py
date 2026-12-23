@@ -78,5 +78,7 @@ ETAPA = Etapa(11, "Ferramentas", "ferramentas", (
                                      palavras=("FNSvigas", "cabos")),
                                   _g("calculadora.laje_protendida", "Laje protendida", "laje_protendida",
                                      palavras=("cordoalhas", "cabos")))),
+        GrupoRibbon("Unidades", (_g("calculadora.unidades", "Conversor", "unidades",
+                                    palavras=("converter unidades", "tf", "kN", "kgf", "MPa", "pressão", "força")),)),
     )),
 ))

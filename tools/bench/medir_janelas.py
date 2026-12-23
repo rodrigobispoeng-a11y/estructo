@@ -21,7 +21,7 @@ METODOS = [
     ("editar_precos_materiais", ()), ("editar_funcionalidades", ()),
     ("abrir_calculadora_laje", ()), ("abrir_calculadora_viga", ()), ("abrir_calculadora_pilar", ()),
     ("abrir_calculadora_sapata", ()), ("abrir_calculadora_bloco", ()), ("abrir_calculadora_estaca", ()),
-    ("abrir_calculadora_puncao", ()), ("abrir_calculadora_escada", ()), ("abrir_calculadora_muro", ()),
+    ("abrir_conversor_unidades", ()), ("abrir_calculadora_puncao", ()), ("abrir_calculadora_escada", ()), ("abrir_calculadora_muro", ()),
     ("abrir_calculadora_alavanca", ()), ("abrir_calculadora_chumbamento", ()), ("abrir_calculadora_vpro", ()),
     ("abrir_calculadora_furo_viga", ()),
     ("mostrar_somatorio_cargas", ()), ("mostrar_janela_consistencia", ()),

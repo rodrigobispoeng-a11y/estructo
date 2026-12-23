@@ -29,6 +29,11 @@ def criar(nome: str):
             tela.topo.setValue(2.0)
         tela.calcular()
         return tela
+    if nome == "conversor_unidades":             # P.12e3: ESTRUCTO_CASO = índice da grandeza
+        from estructo_ui.janelas.conversor_unidades import ConversorUnidades
+        tela = ConversorUnidades()
+        tela.mostrar(int(os.environ.get("ESTRUCTO_CASO", "2")))
+        return tela
     if nome == "pilar_interacao":              # U.12a: superfície e curvas de interação do pilar (dados de exemplo)
         from estructo_ui.pilares.visualizador import exemplo as exemplo_pilar
         tela = exemplo_pilar()

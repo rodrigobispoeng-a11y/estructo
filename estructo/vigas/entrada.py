@@ -41,6 +41,13 @@ class ApoioViga:
     # pilar que continua no pavimento de cima com a mesma seção (condição do K144 do TQS para grampos no negativo do
     # apoio extremo, docs.tqs.com.br id 2037714091; D-414)
     continua: bool = False
+    # D-2624: a viga termina nesta viga e os esforços se leem no eixo dela, onde fica o nó do pórtico (`com_extremos_no_eixo`)
+    no_eixo: bool = False
+
+    def recuo(self, h: float) -> float:
+        """Distância (m) da face ao ponto de leitura dos esforços: o eixo efetivo, mín(t/2; 0,3·h) (NBR 6118:2023,
+        14.6.2.4); com `no_eixo`, o eixo do apoio, t/2."""
+        return 0.5 * self.largura if self.no_eixo else min(0.5 * self.largura, 0.3 * h)
 
     @property
     def largura(self) -> float:

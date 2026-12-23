@@ -35,6 +35,7 @@ from estructo.analitico import estabilidade as es
 from estructo.fundacoes.blocos import cargas as cb
 from test_estabilidade_alfa import _balanco
 
+pytestmark = pytest.mark.usefixtures("servico_modulo_norma_antes_d2603")          # D-2603
 COTAS = (2.7, 5.4, 8.1, 10.8)
 
 

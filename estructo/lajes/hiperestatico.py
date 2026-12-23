@@ -76,14 +76,24 @@ def momento_isostatico(ev, rpu=None) -> tuple[list[float], list[float]]:
     """(s em m, m1 em kN·m/m) nas estações da elevação: m1 = p·e com p = n·P∞/b (kN/m) e e do CG local (positiva
     acima). Variação de altura: e medida do CG de cada trecho, então o salto P·ΔCG já está em m1.
     VI.10b3e (D-1664): RPU importada do TQS sem mudança (`protensao_lajes.forca_do_tqs`): P∞(x) ponto a ponto, a força
-    que o EAGLPRO gravou no RPU-DAT, como o «ENGAST» do TQS (OBRA-3: My = P∞(x)·e(x) nas barras da V901)."""
+    que o EAGLPRO gravou no RPU-DAT, como o «ENGAST» do TQS (OBRA-3: My = P∞(x)·e(x) nas barras da V901).
+    D-2595: nela, e(x) vem de retas entre os pontos da tabela do cabo, também como o «ENGAST» do TQS, e não da curva suave
+    da elevação."""
     p = ev.p_por_metro
     estacoes = [float(s) for s in ev.estacoes]
     from estructo.modelo import protensao_lajes as pl
     tqs = pl.forca_do_tqs(rpu) if rpu is not None else None
     if tqs is not None and len(tqs.get("x") or ()) >= 2 and len(tqs.get("pinf") or ()) == len(tqs["x"]):
         n_b = ev.n_adotado / ev.largura
-        return estacoes, [n_b * _interpolar_dentro(tqs["x"], tqs["pinf"], s) * ev.excentricidade(s) for s in estacoes]
+        pontos = [(float(q[0]) / 100.0, float(q[1]) / 100.0) for q in rpu.perfil]      # (s, z do cabo) em m
+        xs, zs = [q[0] for q in pontos], [q[1] for q in pontos]
+
+        def e(s):
+            reta = _interpolar_dentro(xs, zs, s) - ev.cabo.z(s * 100.0) / 100.0 if len(xs) >= 2 else 0.0
+            return ev.excentricidade(s) + reta
+        # os pontos da tabela entram como estações: a reta quebra neles
+        estacoes = sorted(set(estacoes) | {round(x, 4) for x in xs if estacoes[0] < x < estacoes[-1]})
+        return estacoes, [n_b * _interpolar_dentro(tqs["x"], tqs["pinf"], s) * e(s) for s in estacoes]
     return estacoes, [p * ev.excentricidade(s) for s in estacoes]
 
 
@@ -351,6 +361,18 @@ def _retangulo_da_faixa(eixo: list[Ponto], largura: float) -> tuple[float, float
             min(p[1] for p in eixo) - folga, max(p[1] for p in eixo) + folga)
 
 
+def _sem_pe_como_tqs(rpu, a: Ponto, c: Ponto) -> bool:
+    """D-2596: a RPU importada do TQS sem mudança não dá P·e à barra de até 1 cm paralela a X (a mola da face do pilar,
+    G11). No «ENGAST» do FOR000nM.GRE (PROTENDIDAS-19V e 5VI) essa barra está zerada ou não conforme x_f − x_i em dupla
+    precisão, a partir das coordenadas em m: 7,75 − 7,74 = 0,0099999… → zero; 16,26 − 16,25 = 0,0100000…2 → P·e. A
+    comparação é exata de propósito. As paralelas a Y sempre levam o P·e. A mola tem 0,025·I, ou seja, 1 cm dela gira
+    como 40 cm de laje: o P·e nela muda a reação do pilar."""
+    from estructo.modelo import protensao_lajes as pl
+    if abs(a[1] - c[1]) > 1e-6 or abs(a[0] - c[0]) > 0.0101 or pl.forca_do_tqs(rpu) is None:
+        return False
+    return abs(round(c[0], 4) - round(a[0], 4)) <= 0.01
+
+
 def _repartir_pela_inercia(snap, rpus, chave, lajes, vigas, nos, offsets, acumulado) -> None:
     """D-1231 (rodada no TQS em 13/12/2026, EST-LAJE-PROT, «Detalhar todas» + «Calcular hiperestático»): o EAGLPRO
     reparte o P·e da RPU inteira (m1 × largura da RPU) entre as LINHAS de barras paralelas ao cabo dentro da faixa
@@ -406,6 +428,8 @@ def _repartir_pela_inercia(snap, rpus, chave, lajes, vigas, nos, offsets, acumul
             continue
         na_faixa = _elos_na_faixa(eixo, B, elos)
         for b, pa, pc, a_, c_, linha in itens:
+            if b.tipo == "grelha_laje" and _sem_pe_como_tqs(r, pa, pc):       # D-2596
+                continue
             fi = fj = linhas[linha] / total
             if na_faixa:
                 pi, pj = _projetar(eixo, pa[:2]), _projetar(eixo, pc[:2])
@@ -818,10 +842,25 @@ def de_flecha(c):
     return replace(c, parcelas=tuple((CASO_ALIVIO if caso == CASO else caso, f) for caso, f in c.parcelas))
 
 
-def qp_de_flecha(combinacoes):
-    """A quase permanente da grelha para as flechas (`de_flecha`), ou None."""
+def qp_de_flecha(combinacoes, projeto=None, edificio=None):
+    """A quase permanente da grelha para as flechas (`de_flecha`), ou None. D-2603: com o critério
+    `servico_modulo_tf_tqs`, as cargas × `fator_modulo_servico`, que é o mesmo que E, fct e Es divididos por ele (a
+    rigidez de Branson só depende de Mr/Ma e de Es/Ecs); serve só para deslocamentos, não para esforços.
+    Sem o projeto, o módulo da norma."""
     from estructo.fundacoes.blocos import cargas as cb
-    return de_flecha(next((c for c in combinacoes if c.finalidade == cb.QUASE_PERMANENTE), None))
+    c = de_flecha(next((c for c in combinacoes if c.finalidade == cb.QUASE_PERMANENTE), None))
+    k = 1.0 if projeto is None else fator_modulo_servico(projeto, edificio)
+    return c if c is None or k == 1.0 else replace(c, parcelas=tuple((caso, k * f) for caso, f in c.parcelas))
+
+
+def fator_modulo_servico(projeto, edificio) -> float:
+    """D-2603: o que multiplica os deslocamentos de serviço e as flechas com o módulo do concreto como o TQS (tf/m² com
+    1 tf = 10 kN e cargas em tf de 9,80665 kN): 10/9,80665 = 1,0197 com o critério `servico_modulo_tf_tqs`; senão 1."""
+    from estructo import criterios as cr
+    from estructo.normas.materiais_6118 import FATOR_KGF_TQS
+    v = cr.valor_efetivo("servico_modulo_tf_tqs", getattr(projeto, "criterios", ()) or (),
+                         getattr(edificio, "norma", ""), edificio=getattr(edificio, "id", None)).valor
+    return 1.0 / FATOR_KGF_TQS if float(v) >= 0.5 else 1.0
 
 
 def combinacao_hiper():

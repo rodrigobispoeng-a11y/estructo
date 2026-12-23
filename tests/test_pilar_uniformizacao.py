@@ -428,3 +428,37 @@ def test_aco_crescente_area_com_bitolas_mistas_d2064():
 def test_criterio_d2064_padrao_desligado():
     from estructo.pilares.opcoes import opcoes_dos_criterios
     assert opcoes_dos_criterios().criterio_lances().crescente is False
+
+
+# --- D-2604: a bitola trocada entre lances não deixa um lance de baixo sem arranjo -------------------------------------
+def _com_limites(as_nec, maximo):
+    """`_falso` com o número máximo de barras de cada bitola que cabe em cada lance."""
+    livre = _falso(as_nec)
+
+    def redim(chave, aceita=None):
+        return livre(chave, lambda a: "não cabe" if a.n_barras > maximo[chave].get(a.bitola_mm, 12)
+                     else (aceita(a) if aceita else None))
+    return redim
+
+
+def test_troca_de_bitola_nao_trava_o_lance_de_baixo_d2604():
+    """T3 12,0 → 6 φ16 (12,06); T2 4,8 → 4 φ12,5 (4,91); T1 22,0, onde cabem até 8 barras → 8 φ20 (25,13), p = 10 %.
+    «Por lance»: T2 com φ20 seria 4 φ20 = 12,57 > 1,1 × 4,91, fica; T3 com φ12,5 é 10 φ12,5 = 12,27 ≤ 1,1 × 12,06, troca.
+    Pela regra o T2 vai a 10 φ12,5 e o T1 precisaria de 10 barras: sem arranjo. Da pré-seleção: T3 6 φ16; T2 com φ ≥ 16
+    e n ≥ 6 → 6 φ16 (12,06); T1 8 φ20 já atende."""
+    oito = {10.0: 8, 12.5: 8, 16.0: 8, 20.0: 8}
+    redim = _com_limites({"T3": 12.0, "T2": 4.8, "T1": 22.0}, {"T3": {}, "T2": {}, "T1": oito})
+    pre = [(k, redim(k)) for k in ("T3", "T2", "T1")]
+    assert [r.escolha.arranjo for _k, r in pre] == [Arr(6, 16.0), Arr(4, 12.5), Arr(8, 20.0)]
+    s = un.uniformizar(pre, lambda _k: un.CriterioLances(porcentagem=10.0), redim)
+    assert [s[k].escolha.arranjo for k in ("T3", "T2", "T1")] == [Arr(6, 16.0), Arr(6, 16.0), Arr(8, 20.0)]
+
+
+def test_sem_saida_pela_pre_selecao_continua_impossivel_d2604():
+    """O mesmo pilar com até 4 barras no T1 (4 φ20 = 12,57 para 12,5): nem os 6 φ16 da pré-seleção do T3 cabem embaixo.
+    O T1 sai recusado e os de cima ficam com a escolha de antes (10 φ12,5)."""
+    quatro = {10.0: 4, 12.5: 4, 16.0: 4, 20.0: 4}
+    redim = _com_limites({"T3": 12.0, "T2": 4.8, "T1": 12.5}, {"T3": {}, "T2": {}, "T1": quatro})
+    s = un.uniformizar([(k, redim(k)) for k in ("T3", "T2", "T1")], lambda _k: un.CriterioLances(porcentagem=10.0), redim)
+    assert isinstance(s["T1"], un.UniformizacaoImpossivel)
+    assert [s[k].escolha.arranjo for k in ("T3", "T2")] == [Arr(10, 12.5), Arr(10, 12.5)]

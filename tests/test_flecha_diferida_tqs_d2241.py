@@ -25,7 +25,7 @@ from estructo.vigas import processamento as vp
 from test_fatia_laje import caso
 from test_flechas_grelha_nl import _flecha_relativa, _oraculo, _pos
 
-pytestmark = pytest.mark.usefixtures("faixas_d444")
+pytestmark = pytest.mark.usefixtures("faixas_d444", "servico_modulo_norma_antes_d2603")
 
 
 @pytest.fixture(scope="module")

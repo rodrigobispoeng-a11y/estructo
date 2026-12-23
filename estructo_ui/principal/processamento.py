@@ -65,6 +65,8 @@ class ProcessamentoMixin:
         if r is None:
             return None
         self._aplicar_global(e, r)
+        if pavimento and r.cancelado:
+            return r                   # G.9: os Relatórios e as grelhas guardadas continuam os do último global
         assinaturas_antes = (getattr(self, "assinaturas_global", None) or {}).get(e.id)
         # GD.2 (D-1990): as assinaturas do modelo ao fim do global; o Gerar detalhamento avisa a RPU mudada depois
         from estructo import processamento as prc
@@ -74,7 +76,7 @@ class ProcessamentoMixin:
         if pavimento:                  # G.9: os grupos com detalhamento não são do edifício inteiro; só os esforços
             self._registrar_global(e, r, prc.SOMENTE_ESFORCOS, self.assinaturas_global[e.id])
             anterior = getattr(self, "resultado_global", None)
-            if (anterior is not None and anterior[0] == e.id and not anterior[1].cancelado and not r.cancelado
+            if (anterior is not None and anterior[0] == e.id and not anterior[1].cancelado
                     and assinaturas_antes == self.assinaturas_global[e.id]):
                 eg.completar(e, r, anterior[1])
         else:

@@ -4322,6 +4322,19 @@ def documento_forma(edificio, pavimento, escala: int = E) -> dd.DocumentoDesenho
     return doc
 
 
+# G.9: a armadura que o cálculo deu, na `aplicacao` da planta de lajes, que não a trazia: sem ela, a planta otimizada,
+# editada ou verificada não acusava a mudança só de bitola ou de espaçamento. A edição do desenho não a muda
+ARMADURA_CALCULADA = "armadura_calculada"
+
+
+def _armadura_do_desenho(doc) -> list:
+    """As barras do documento em qualquer ordem, sem a posição (a otimização dos textos desloca as faixas)."""
+    return sorted([float(f.bitola), str(f.aco), int(f.quantidade or 0), int(f.grupos or 0),
+                   round(float(f.comprimento_cm or 0.0), 1),
+                   *((round(float(f.faixa[2]), 4), int(f.faixa[3])) if f.faixa else (0.0, 0))]
+                  for f in (o.ferro for o in doc.objetos) if f is not None)
+
+
 def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None) -> tuple[list, list[str]]:
     """As plantas positiva, negativa e de cisalhamento (D-2615) de cada pavimento com lajes maciças processadas. `grelhas`: {id do pavimento:
     grelha resolvida} do processamento global; a que falta é resolvida aqui e guardada no dicionário. `calculadas`:
@@ -4358,6 +4371,9 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
             _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos)
         except Exception as erro:          # noqa: BLE001 — 08/12/2026: um pavimento não derruba as lajes da obra
             avisos.append(f"{pav.nome}: plantas de lajes não geradas ({str(erro)[:160]})")
+    for d in docs:
+        if (d.aplicacao or {}).get("tipo") == TIPO:
+            d.aplicacao[ARMADURA_CALCULADA] = _armadura_do_desenho(d)
     return docs, avisos
 
 # D-1478 (10/12/2026, OBRA-2 × entrega): a planta de lajes que não cabe na A1 na escala dos critérios vai à escala

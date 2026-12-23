@@ -6,6 +6,7 @@ Cobertura e P5 e P6 morrem no Térreo; o lance da planta é o que chega nela (D-
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 
 import pytest
@@ -117,6 +118,38 @@ def test_aplicar_o_isolado_nao_mexe_nas_outras_plantas(rodadas):
     assert [d.pavimento_id for d in ed.documentos if d.nome == "V2"] == [cob.id]
 
 
+@pytest.mark.parametrize("estado", ["verificada", "otimizada", "sem a armadura gravada"])
+def test_mudanca_so_de_bitola_na_planta_de_lajes_aparece(estado):
+    """A carga maior muda φ6,3 c/12 para φ8,0 c/12 no mesmo lugar: a planta verificada fica ⚠ e a otimizada é refeita."""
+    from estructo.aplicacoes import laje_desenho as ld
+    proj, ed = _caso()
+    ter = ed.pavimentos[1]
+
+    def gerar(carga):
+        for laje in ter.lajes:
+            laje.cargas[0].valor = carga
+        return dt.gerar(proj, ed, ("lajes",), grelhas={}, pavimentos=frozenset({ter.id}))[0]
+    ed.documentos += gerar(8.0)
+    doc = next(d for d in ed.documentos if "positiva" in d.nome)
+    if estado != "otimizada":
+        doc.verificacao = vf.VERIFICADA
+    if estado == "sem a armadura gravada":            # projeto de antes do G.9: não dá para saber, fica ⚠
+        del doc.aplicacao[ld.ARMADURA_CALCULADA]
+    with ld.textos_rapidos() if estado == "otimizada" else contextlib.nullcontext():
+        mesma, outra = gerar(8.0), gerar(14.0)
+
+    def bitolas(docs):
+        return {o.ferro.bitola for d in docs if d.nome == doc.nome for o in d.objetos if o.ferro is not None}
+    assert bitolas(mesma) != bitolas(outra)
+    antes = dt.detalhar(proj, ed, ("lajes",), docs=mesma)
+    depois = dt.detalhar(proj, ed, ("lajes",), docs=outra)
+    if estado == "sem a armadura gravada":
+        assert doc.nome in antes.desatualizados
+    else:
+        assert doc.nome in antes.iguais
+    assert doc.nome in (depois.refeitos if estado == "otimizada" else depois.desatualizados)
+
+
 def test_pilares_do_pavimento_com_os_do_mesmo_detalhe(rodadas):
     proj, ed, _h = _com_detalhes(rodadas)
     _fund, ter, cob = ed.pavimentos
@@ -175,3 +208,9 @@ def test_tela_processa_so_o_pavimento(qtbot, monkeypatch):
     assert ed.processamento.grupos == registro
     _id, r, titulo, _d = j.resultado_global
     assert titulo == "Processamento do pavimento Cobertura" and set(r.lajes) == {ter.id, cob.id}
+    # o isolado cancelado não troca o resultado do edifício
+    guardado = j.resultado_global
+    monkeypatch.setattr(eg, "executar", lambda *a, pavimento="", **k: eg.ResultadoGlobal((), cancelado=True,
+                                                                                         pavimento=pavimento))
+    j.processar(so_pavimento=True)
+    assert j.resultado_global is guardado

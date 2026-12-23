@@ -185,7 +185,8 @@ def completar(edificio, r: ResultadoGlobal, anterior: ResultadoGlobal) -> None:
             return not pilares.isdisjoint(resto.split(":")[0].split("="))
         planta = max((n for n in nomes.values() if re.match(re.escape(n) + "[ :]", resto)), key=len, default="")
         return planta == nomes.get(r.pavimento)
-    r.avisos_detalhes = [a for a in anterior.avisos_detalhes if not refeito(a)] + list(r.avisos_detalhes)
+    r.avisos_detalhes = [a for a in anterior.avisos_detalhes if not refeito(a) and a not in r.avisos_detalhes] \
+        + list(r.avisos_detalhes)
     r.tipos_detalhados = (*anterior.tipos_detalhados,
                           *(t for t in r.tipos_detalhados if t not in anterior.tipos_detalhados))
 

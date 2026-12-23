@@ -37,6 +37,13 @@ def test_ate_a_cubeta_so_perto():
     assert nv.macico_ate_as_cubetas([], 0.27, "x", 0.0, 0.7, (0.2, 3.0), (0.1, 6.0)) == (0.1, 3.0)       # viga a 0,10 m
 
 
+def test_linha_vizinha_com_estacoes_desencontradas():
+    """Metade da vizinha, 30 kN em 1,5 (40 em 1,0, 20 em 2,0), sobre 16 da nervura (interpolado entre 1 e 2): 16 + 15 = 31. Em 2,0:
+    20 + 10. Em 3, onde a vizinha já acabou: 24. No ponto pedido 1,25: 14 + 17,5."""
+    s = dict(nv.somar_perfis([(1.0, [(1.0, 12.0), (2.0, 20.0), (3.0, 24.0)]), (0.5, [(1.0, 40.0), (1.5, 30.0), (2.0, 20.0)])], [1.25]))
+    assert s == {1.0: 32.0, 1.25: pytest.approx(31.5), 1.5: pytest.approx(31.0), 2.0: 30.0, 3.0: 24.0}
+
+
 @pytest.fixture(scope="module")
 def lisa():
     """O Piso 1. O negativo das bordas não cabe nas nervuras com os critérios padrão; aqui só interessa o cortante."""
@@ -44,16 +51,22 @@ def lisa():
 
     def negativo(painel, lado, d, m, *a, **k):
         return original(painel, lado, d, min(m, 1.0), *a, **k)
+    barras, perfil = {}, nv.perfil_cortante
+
+    def perfil_cortante(proc, painel, d):
+        barras[d] = perfil(proc, painel, d)
+        return barras[d]
     ed = (proj := projeto_geometria()).edificios[0]
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(nv.tl, "negativo", negativo)
+        mp.setattr(nv, "perfil_cortante", perfil_cortante)
         (lp,) = pl.processar_pavimento(proj, ed, ed.pavimentos[1].id).lajes.values()
     assert lp.erro is None
-    return lp.nervurada, ed.pavimentos[1].lajes[0].nervura
+    return lp.nervurada, ed.pavimentos[1].lajes[0].nervura, barras
 
 
 def test_nenhum_estribo_dentro_do_capitel(lisa):
-    nd, nervura = lisa
+    nd, nervura, _barras = lisa
     vistos = 0
     for d in "xy":
         for n in nd.nervuras[d]:
@@ -69,6 +82,7 @@ def test_nenhum_estribo_dentro_do_capitel(lisa):
 
 
 # FOR0003.FAT do TQS: (direção, linha, de, até, VSd) junto dos capitéis (5,10 a 6,90 em y; também 11,10 a 12,90 em x) e das vigas, m e kN
+# Na y 6,867 o Estructo começa 16 cm depois na ponta de longe: com 3 barras maiores o VRd1 dela é 25,3 kN, e o V, de 23,7 a 26,2, só passa ali
 FAT = [("x", 5.695, 4.429, 5.038, 29.1), ("x", 6.305, 4.429, 5.038, 30.0), ("y", 5.648, 4.476, 5.086, 25.8),
        ("y", 6.867, 4.476, 5.086, 26.3), ("y", 11.743, 4.476, 5.086, 30.6), ("y", 12.352, 4.476, 5.086, 29.2),
        ("y", 12.352, 6.914, 7.524, 26.2), ("x", 5.695, 0.0, 0.159, 25.6), ("x", 6.305, 0.0, 0.159, 25.5),
@@ -77,13 +91,18 @@ FAT = [("x", 5.695, 4.429, 5.038, 29.1), ("x", 6.305, 4.429, 5.038, 30.0), ("y",
 
 @pytest.mark.parametrize("d,linha,de,ate,vsd", FAT)
 def test_como_o_fat_do_tqs(lisa, d, linha, de, ate, vsd):
-    """O TQS vai de nó a nó da malha; o Estructo interpola e para na face da cubeta, até 7 cm antes do nó. VSd a até 1,5 %."""
+    """O TQS vai de nó a nó da malha; o Estructo interpola e para na face da cubeta, até 7 cm antes do nó. O V da barra fica a até 1,5 %.
+    O VSd dos estribos nunca é menor; é maior onde a nervura leva metade da linha do pilar que passa pelas cubetas (D-503), que o TQS não
+    soma."""
     n = next(n for n in lisa[0].nervuras[d] if abs(n.coord - linha) < 0.01)
     e = next(e for e in n.estribos if min(e.inicio, e.fim) < ate and max(e.inicio, e.fim) > de)
     a, b = sorted((e.inicio, e.fim))
     # junto do apoio o TQS conta do eixo da viga; o Estructo, da face (7,5 cm)
     assert a <= max(de, 0.075) + (0.17 if (d, linha) == ("y", 6.867) else 0.07) and b >= min(ate, 17.925 if d == "x" else 11.925) - 0.07
-    assert e.vsd == pytest.approx(vsd, rel=0.015) and e.ok
+    # sem os nós das pontas, onde também chega a barra vizinha
+    barra = next(p for t, p in lisa[2][d].items() if abs(t - linha) < 0.01)
+    assert max(v for u, v in barra if de + 5e-3 < u < ate - 5e-3) == pytest.approx(vsd, rel=0.015)
+    assert e.vsd >= vsd * 0.985 and e.ok
 
 
 def test_borda_com_fileira_retirada_desconta_a_cubeta():
@@ -96,3 +115,10 @@ def test_borda_com_fileira_retirada_desconta_a_cubeta():
     assert larg(longe, PAINEL, "x", 1.00) == pytest.approx(0.985)
     assert larg(longe, PAINEL, "x", 1.00, largura=0.60, intereixo=0.60) == pytest.approx(0.36)
     assert larg(longe, PAINEL, "x", 0.50, largura=0.60, intereixo=0.60) == pytest.approx(0.60)
+
+
+@pytest.mark.parametrize("d,linha,u", [("x", 5.086, 7.02), ("x", 6.914, 7.02), ("y", 12.352, 11.59)])
+def test_parcela_da_linha_do_pilar_nao_se_perde(lisa, d, linha, u):
+    """Achado da revisão: V próprio 16,2 + metade de 31,8 da linha vizinha = 32,1 kN > VRd1 = 23,1 em (7,02; 5,086), sem estribo."""
+    n = next(n for n in lisa[0].nervuras[d] if abs(n.coord - linha) < 0.01)
+    assert any(min(e.inicio, e.fim) <= u <= max(e.inicio, e.fim) for e in n.estribos)

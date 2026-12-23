@@ -103,6 +103,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field, replace
 
+import numpy as np
+
 from estructo.lajes import armacao as am
 from estructo.lajes import dimensionamento as dm
 from estructo.lajes import trechos_uni as tu
@@ -724,6 +726,16 @@ def trechos_macicos(caixas, direcao: str, coord: float) -> list[tuple[float, flo
         if t0 - 1e-6 <= coord <= t1 + 1e-6:
             saida.append((u0, u1))
     return sorted(saida)
+
+
+def somar_perfis(parcelas: list, pontos=()) -> list[tuple[float, float]]:
+    """D-2614: a soma de fator × V das linhas `parcelas` [(fator, [(u, V)])], cada uma interpolada nas estações de todas e nos `pontos`: as
+    estações de linhas vizinhas não coincidem onde a malha muda. Fora das barras dela, a linha não entra."""
+    parcelas = [(k, [q[0] for q in p], [q[1] for q in p]) for k, p in parcelas if p]
+    if not parcelas:
+        return []
+    us = np.array(sorted({u for _k, x, _y in parcelas for u in x} | set(pontos)))
+    return [(float(u), float(v)) for u, v in zip(us, sum(k * np.interp(us, x, y, left=0.0, right=0.0) for k, x, y in parcelas))]
 
 
 def trechos_livres(perfil: list, macicos: list, g0: float, g1: float) -> list[tuple[float, float, list]]:
@@ -1683,10 +1695,7 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
                     extra_md[id(dona)] = extra_md.get(id(dona), 0.0) + m_da(f) * f.largura
                     extra_v[id(dona)] = extra_v.get(id(dona), 0.0) + vs.get(round(f.coord, 4), 0.0)
                     extra_larg[id(dona)] = extra_larg.get(id(dona), 0.0) + f.largura
-                    for u, vv in perfis.get(round(f.coord, 4), []):
-                        k_ = round(u, 3)
-                        extra_perfil.setdefault(id(dona), {})[k_] = \
-                            extra_perfil.get(id(dona), {}).get(k_, 0.0) + vv
+                    extra_perfil.setdefault(id(dona), []).append((1.0, perfis.get(round(f.coord, 4), [])))
             faixas = [f for f in faixas if id(f) not in fora]
         # L.10n4 (D-503): o alinhamento da grelha que passa por dentro das cubetas (a linha do pilar sem viga) não é
         # nervura: o momento e o cortante da faixa dele vão metade para cada nervura vizinha
@@ -1703,10 +1712,7 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
                 for r in lados:
                     extra_md[id(r)] = extra_md.get(id(r), 0.0) + parte * m_da(f) * f.largura
                     extra_v[id(r)] = extra_v.get(id(r), 0.0) + parte * v_f
-                    for u, vv in perfis.get(round(f.coord, 4), []):
-                        k_ = round(u, 3)
-                        extra_perfil.setdefault(id(r), {})[k_] = \
-                            extra_perfil.get(id(r), {}).get(k_, 0.0) + parte * vv
+                    extra_perfil.setdefault(id(r), []).append((parte, perfis.get(round(f.coord, 4), [])))
             faixas = reais
         lista = []
         for f in faixas:
@@ -1715,8 +1721,7 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
             arr, as_c, as_m, dd = escolher_arranjo(md, sec, par.fck_flexao, par.cobrimento, phi_abaixo, bitolas, maximo,
                                                    par.fyk_flexao)
             v = vs.get(round(f.coord, 4), 0.0) + extra_v.get(id(f), 0.0)
-            ex = extra_perfil.get(id(f), {})
-            perfil = [(u, vv + ex.get(round(u, 3), 0.0)) for u, vv in perfis.get(round(f.coord, 4), [])]
+            perfil = somar_perfis([(1.0, perfis.get(round(f.coord, 4), [])), *extra_perfil.get(id(f), ())])
             coord = coord_de.get(id(f), f.coord)
             macicos = trechos_macicos(caixas[d], d, coord)
             t = do_trecho.get(id(f))
@@ -1726,13 +1731,15 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
                 # D-502: dentro da região maciça o cortante é da região; a nervura conta da face dela para fora
                 meia = sec.intereixo / 2.0
                 macicos = [macico_ate_as_cubetas(vazios, dd, d, coord - meia, coord + meia, q, (g0, g1)) for q in macicos]
+                # o V nas faces da região, interpolado entre as estações
+                perfil = somar_perfis([(1.0, perfil)], [u for q in macicos for u in q if g0 <= u <= g1])
                 perfil = [(u, vv) for u, vv in perfil if not _dentro(u, macicos)]
                 v = max((vv for _u, vv in perfil), default=0.0)
             n = NervuraDim(d, coord, f.largura + extra_larg.get(id(f), 0.0), md, f.combinacao, v, dd, as_c, as_m, arr)
             n.vrd1 = tl.vrd1(sec.bw, dd, arr.area, par.fck)
             if n.v > n.vrd1 + 1e-9 and t is None and not macicos and largura_borda is not None:
                 # D-2612: junto da viga a seção é maciça até a 1ª cubeta; se ela atende sem estribo, a nervura não o leva
-                # (nunca mais que a largura cujo cortante a nervura recebe)
+                # (nunca mais que a largura tributária dela)
                 b_ = largura_borda(d, coord, n.largura, sec.intereixo)
                 vb = tl.vrd1(b_, dd, arr.area, par.fck) if b_ > sec.bw else 0.0
                 if n.v <= vb + 1e-9:

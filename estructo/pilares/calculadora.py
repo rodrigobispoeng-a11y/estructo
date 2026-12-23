@@ -145,7 +145,8 @@ def lance_e_esforcos(d: DadosPilar):
     from estructo.pilares.contrato import EsforcoPilar, LancePilar
 
     if d.forma == "retangular":
-        secao = SecaoConcreto.retangular(Concreto(d.fck), d.b, d.h)
+        secao = SecaoConcreto.retangular(Concreto(d.fck), d.b, d.h,
+                                         divisoes_malha=d.opcoes.divisoes_malha)            # D-2626
     elif d.forma == "circular":
         secao = SecaoConcreto(Concreto(d.fck), [contorno_circular(d.b)], [])
     else:

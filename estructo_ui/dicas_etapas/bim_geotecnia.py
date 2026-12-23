@@ -12,9 +12,9 @@ DICAS = {
     "bim.interferencias": "Confere a estrutura contra os IFC das outras disciplinas (tubos, dutos, eletrocalhas, "
                           "paredes) e cria uma anotação de compatibilização para cada interferência nova, com a "
                           "marcação no ponto, na disciplina do IFC.",
-    "bim.exportar_ifc": "Grava a estrutura em IFC4 (pilares, vigas, lajes, sapatas, blocos e estacas como sólidos "
-                        "cortados na face, um andar por pavimento e a origem compartilhada) para federar com a "
-                        "arquitetura e as instalações no Revit, Navisworks, Solibri ou Trimble Connect.",
+    "bim.exportar_ifc": "Grava a estrutura em IFC4, em sólidos com os encontros cortados, e os objetos de volumetria com "
+                        "a classe e os atributos deles: um andar por pavimento e origem compartilhada, para o Revit, o "
+                        "Navisworks, o Solibri ou o Trimble Connect.",
     "documentacao.gerar_viewer": "Grava um arquivo HTML com o 3D da estrutura e as folhas em PDF da mesma pasta, "
                                  "para o cliente e a obra abrirem no navegador ou no celular, sem o Estructo e sem "
                                  "internet.",

@@ -347,6 +347,7 @@ def test_trelicada_banzo_e_adicional_por_vigota():
     assert nl.iteracoes <= 30
 
 
+@pytest.mark.usefixtures("borda_da_nervurada_em_t_antes_d2640")
 def test_nervurada_barras_por_nervura():
     from test_fatia_laje_nervurada import caso as caso_nervurada
     proj, ed, pav = caso_nervurada()

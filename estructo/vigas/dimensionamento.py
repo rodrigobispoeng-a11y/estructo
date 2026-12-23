@@ -1338,7 +1338,8 @@ def barras_do_arranjo(as_cm2: float, bw: float, par: ParametrosViga) -> tuple[in
     """D-2311: (n, φ mm) da face com `as_cm2`, entre as `bitolas_d`: n = máx(2, ⌈As/A1⌉) por bitola; a de menor área,
     preferindo as de até `max_barras_d` barras; entre as de área até `folga_d` acima da menor, a de menos barras (como a
     escolha da D-1030 no detalhamento). None sem bitola que caiba na largura. D-2435: com `tabela_barras_d`, a primeira
-    da tabela com área ≥ (1 − `tolerancia_barras_d`)·As (acima da última, a escolha de antes). D-2436: com `bitola_d`, essa
+    da tabela com área ≥ (1 − `tolerancia_barras_d`)·As; acima da última, a maior bitola da tabela e o menor n que cobre
+    (D-2629: a escolha de antes trocava de bitola com 0,01 % no momento). D-2436: com `bitola_d`, essa
     bitola e o menor n ≥ 2 com área ≥ (1 − `tolerancia_barras_d`)·As."""
     alvo = as_cm2 * (1.0 - par.tolerancia_barras_d) - 1e-9
     if par.bitola_d > 0.0:                    # D-2436: a bitola do apoio, só o número de barras
@@ -1346,6 +1347,9 @@ def barras_do_arranjo(as_cm2: float, bw: float, par: ParametrosViga) -> tuple[in
     for n, phi in par.tabela_barras_d:
         if n * pm.area_barra(phi) >= alvo:
             return n, phi
+    if par.tabela_barras_d:                   # D-2629: 27 ø25 na V1 da Transição do EST-OP-TRANS-16 (RELDTFNG)
+        phi = max(p for _n, p in par.tabela_barras_d)
+        return math.ceil(alvo / pm.area_barra(phi)), phi
     escolhas = []
     for phi in sorted(par.bitolas_d):
         a1 = pm.area_barra(phi)

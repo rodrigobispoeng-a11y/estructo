@@ -90,4 +90,5 @@ def test_padrao_continua_o_do_adr_0015():
 
 def test_pasta_sem_espacial_nao_falha(tmp_path):
     from estructo.tqs.edificio_pasta import criterios_do_tqs
-    assert criterios_do_tqs(SimpleNamespace(pasta=tmp_path, criterios_modelo=None), SimpleNamespace(id="e")) == []
+    lidos = criterios_do_tqs(SimpleNamespace(pasta=tmp_path, criterios_modelo=None), SimpleNamespace(id="e"))
+    assert [c.chave for c in lidos] == ["els_fator_modulo"]          # sempre 1,1 no importado (D-2603)

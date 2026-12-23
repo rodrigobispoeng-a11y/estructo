@@ -14,3 +14,8 @@ B = barras, A = apoios (3207, 5616 e 74).
     9 por barra (Mx, My, Fz da ponta i, depois da f, e 3 zeros); mais 9 por barra, não decifrados.
   - O último incremento é igual ao .RSX. O que vem depois dos incrementos não foi decifrado.
 - Conferência: deslocamento do último incremento = .RSX, exato; esforços das barras = .RSX em 5 casas.
+- **Outras combinações (EST-OP-PROTENDIDAS-5V e EST-OP-LAJES, 23/12/2026):** os .R<cc> seguem a ordem das combinações de serviço que a
+  grelha não linear processa, e a ordem muda por edifício: no 5V, R01 = CQPERM, R02 = CFREQ, R03 a R07 = as LAJEPRO (ATOPRO, PRMFAL,
+  CFREQ, DIFER e LENTA). Conferir pelo máximo contra o .RSX antes de usar.
+- **Laje com RPU:** as linhas das BARRAS de laje no .GRE têm só 6 colunas, sem ângulos nem As; as das vigas seguem com o aço.
+- **Rodar só a grelha não linear no TQS:** `tools/tqs_ponte/grelha_nl_no_tqs.py` (só em edifícios EST-; devolve o GRELHANL.DAT).

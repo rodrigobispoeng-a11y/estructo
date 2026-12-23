@@ -167,6 +167,7 @@ def projeto_geometria() -> Projeto:
     e = obra_geometria()
     proj = Projeto(obra=Obra("Obra-padrão de geometria especial (validação TQS)"), edificios=[e])
     proj.criterios.append(Criterio("analise_acoes_horizontais", 1.0, "edifício", e.id))
+    proj.criterios.append(Criterio("els_fator_modulo", 1.1, "edifício", e.id))          # como o TQS (D-2603)
     return proj
 
 

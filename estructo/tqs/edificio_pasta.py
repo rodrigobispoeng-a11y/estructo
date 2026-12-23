@@ -321,6 +321,9 @@ def ler_pasta(pasta: str | Path) -> EdificioPasta:
     return ed
 
 
+ELS_FATOR_MODULO_TQS = 1.1          # D-2603: «Secante+10%» também no pórtico de serviço
+
+
 def criterios_do_tqs(ed: EdificioPasta, edificio, data: str = "") -> list:
     """C3 (D-1660): as sobrescritas de escopo «edifício» com os critérios do modelo lidos da pasta do TQS
     (`ler_criterios_modelo`), para a obra importada calcular com a mesma ligação viga–pilar que o TQS usou. Quem cria o
@@ -335,6 +338,9 @@ def criterios_do_tqs(ed: EdificioPasta, edificio, data: str = "") -> list:
     ja = {c.chave for c in saida}
     saida += [Criterio(k, v, "edifício", edificio.id, "TQS: ESPACIAL/CARRPOR.DAT", data)
               for k, v in criterios_do_carrpor(ed.pasta).items() if k not in ja]
+    # D-2603: o pórtico de serviço do TQS (PORTELS.POR) usa 1,1·Ecs no deslocamento do vento; o padrão do Estructo é o Ecs
+    saida.append(Criterio("els_fator_modulo", ELS_FATOR_MODULO_TQS, "edifício", edificio.id,
+                          "TQS: Secante+10% no pórtico de serviço (D-2603)", data))
     # D-2537: sem P-Δ o TQS majora os horizontais por MultH = 0,95·FAVt também acima de 1,3
     from estructo.tqs.comparar_estabilidade import multh_nas_combinacoes
     espacial = Path(ed.pasta) / "ESPACIAL"

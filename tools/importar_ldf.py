@@ -18,7 +18,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from estructo.modelo import Obra, Projeto, arquivo
+from estructo.modelo import Criterio, Obra, Projeto, arquivo
+from estructo.tqs.edificio_pasta import ELS_FATOR_MODULO_TQS
 from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
 from estructo.tqs.ldf import ler_ldf
 from estructo.unidades import KN_POR_TF
@@ -58,10 +59,12 @@ def main(argv: list[str]) -> int:
             raise SystemExit(f"--pax: planta {nome!r} não está entre as plantas")
         planta.niveis_auxiliares[n] = desnivel
     edificio, avisos = edificio_de_ldf(a.nome, plantas, a.fck)
+    projeto = Projeto(obra=Obra(a.nome), edificios=[edificio])
+    projeto.criterios.append(Criterio("els_fator_modulo", ELS_FATOR_MODULO_TQS, "edifício", edificio.id, "TQS (D-2603)"))
     destino = Path(a.saida)
     if destino.exists():
         destino.unlink()
-    print(f"Gravado: {arquivo.salvar(Projeto(obra=Obra(a.nome), edificios=[edificio]), destino)}")
+    print(f"Gravado: {arquivo.salvar(projeto, destino)}")
     for aviso in avisos:
         print(f"aviso: {aviso}")
     return 0

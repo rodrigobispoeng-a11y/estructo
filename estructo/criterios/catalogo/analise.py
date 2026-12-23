@@ -485,7 +485,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "superelemento do TQS (1 sim; 0 o módulo do pórtico, como no Modelo IV)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2597: FOR000nMSE.GRE do TQS, EST-OP-PROTENDIDAS-5VI e EST-OP-TRANS-5 no V26 e "
-                      "OBRA-9 no V22, pilares C30)", ("escritório", "edifício"), _GLOBAL),
+                      "OBRA-9 no V22)", ("escritório", "edifício"), _GLOBAL),
     # D-2407 (VI.11d2d, 20/12/2026): pé do pilar que nasce em laje sem malha pela seção, como o superelemento do TQS
     DefinicaoCriterio("portico_vi_nasce_laje_no_mais_perto",
                       "Pórtico (Modelo VI): o pé do pilar que nasce em laje sem linha da malha pela seção liga só ao nó "

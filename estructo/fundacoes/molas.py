@@ -1,6 +1,6 @@
 """P.12e4: molas de uma fundação isolada (sapata ou bloco sobre 1 a 4 estacas) a partir da sondagem. Sem Qt.
 
-Cinco molas na base do pilar: vertical Kz, horizontais Khx e Khy e de rotação Krx (gira em torno de x) e Kry. Cada
+Cinco molas na base da fundação (base da sapata ou arrasamento das estacas): vertical Kz, horizontais Khx e Khy e de rotação Krx (gira em torno de x) e Kry. Cada
 fundação sai por dois modelos, lado a lado, e a escolha é do engenheiro.
 
 Sapata (B ao longo de x, L ao longo de y, rígida):
@@ -8,7 +8,8 @@ Sapata (B ao longo de x, L ao longo de y, rígida):
   (`settlement.rigidez_base_rigida`), E = α·K·N de Teixeira & Godoy (1996) metro a metro da sondagem;
 - Winkler: kv pela tensão admissível do NSPT médio no bulbo (`kv_nspt`), Kz = kv·B·L, Kr = kv·I da base;
 - horizontal: nenhum dos dois modelos a dá. Kh = Kz × (Kh/Kz) da base rígida retangular no semiespaço elástico, Gazetas,
-  *Foundation Engineering Handbook*, 2.ª ed., 1991, cap. 15, tabela 15.1 (sem o embutimento): D-2690.
+  *Foundation Engineering Handbook*, 2.ª ed., 1991, cap. 15, tabela 15.1 (sem o embutimento), corrigida para a camada de
+  espessura finita (Kausel, 1974): D-2690.
 
 Bloco rígido sobre estacas verticais iguais:
 - vertical: matriz de flexibilidade das estacas pelo recalque de Aoki & Lopes (1975, Mindlin) com a parcela de cada
@@ -100,6 +101,15 @@ def validar(d: DadosMolas) -> None:
         raise ValueError("Informe as camadas da sondagem.")
     if not d.spt:
         raise ValueError("Informe as leituras do SPT.")
+    zs = [z for z, _n in d.spt]
+    if any(b - a < 1e-6 for a, b in zip([0.0, *zs], zs)):
+        raise ValueError("As leituras do SPT vão da mais rasa à mais funda, sem repetir a profundidade.")
+    if any(n < 0 for _z, n in d.spt):
+        raise ValueError("O NSPT não pode ser negativo.")
+    if any(c.base <= c.topo for c in d.camadas):
+        raise ValueError("Cada camada precisa da base abaixo do topo.")
+    if any(abs(b.topo - a.base) > 1e-6 for a, b in zip(d.camadas, d.camadas[1:])):
+        raise ValueError("Cada camada começa onde a anterior termina: há lacuna ou sobreposição na sondagem.")
     if max(z for z, _n in d.spt) <= d.cota_apoio:
         raise ValueError("A sondagem precisa passar da profundidade de apoio.")
 
@@ -110,20 +120,20 @@ def calcular(d: DadosMolas) -> ResultadoMolas:
 
 
 # ------------------------------------------------------------------------------------------------ sapata
-def perfil_elastico(d: DadosMolas) -> list[settlement.CamadaSolo]:
-    """Uma camada por leitura do SPT (a leitura a z representa o trecho acima dela, como no FundaCalc), dividida nas
+def perfil_elastico(d: DadosMolas) -> tuple[list[settlement.CamadaSolo], bool]:
+    """(camadas, chegou à rocha). A rocha não tem módulo pelo SPT: o perfil para no topo dela, que é o indeslocável. Uma camada por leitura do SPT (a leitura a z representa o trecho acima dela, como no FundaCalc), dividida nas
     mudanças de solo, com E = α·K·N e ν de Teixeira & Godoy (1996)."""
     saida, topo = [], 0.0
     for z, n in sorted(d.spt):
         divisas = sorted({topo, z, *(c for x in d.camadas for c in (x.topo, x.base) if topo < c < z)})
         for a, b in zip(divisas, divisas[1:]):
             solo = _solo_em((a + b) / 2.0, d.camadas)
+            if solo in pm.ROCHAS:
+                return saida, True
             p = correlacoes.propriedades(solo, max(N_MIN, min(n, N_MAX)))
-            if p.E is None:
-                raise ValueError(f"{solo}: o módulo não sai do SPT; termine a sondagem no topo da rocha.")
             saida.append(settlement.CamadaSolo(a, b, p.E, p.nu, solo))
         topo = z
-    return saida
+    return saida, False
 
 
 def _solo_em(z: float, camadas) -> str:
@@ -142,16 +152,26 @@ def razao_horizontal(bx: float, by: float, nu: float) -> tuple[float, float]:
     return (menor / kz, maior / kz) if bx <= by else (maior / kz, menor / kz)
 
 
+def correcao_da_camada(bx: float, by: float, espessura: float) -> float:
+    """Quanto a relação Kh/Kz cai na camada de espessura finita H: (1 + R/(2H))/(1 + 1,28·R/H), R do círculo de mesma
+    área (Kausel, 1974, apud Gazetas, 1991): a base indeslocável enrijece a vertical mais que a horizontal."""
+    r = math.sqrt(bx * by / math.pi) / espessura
+    return (1.0 + r / 2.0) / (1.0 + 1.28 * r)
+
+
 def _sapata(d: DadosMolas) -> ResultadoMolas:
-    camadas = perfil_elastico(d)
-    fundo = camadas[-1].base
-    limite = min(fundo, d.cota_apoio + settlement.fator_profundidade_efetivo(FATOR_PROFUNDIDADE, d.b, d.l) * min(d.b, d.l))
+    camadas, rocha = perfil_elastico(d)
+    fundo = camadas[-1].base if camadas else 0.0
+    if fundo <= d.cota_apoio + 1e-6:
+        raise ValueError("A base fica na rocha: não há mola de solo a calcular.")
+    regra = d.cota_apoio + settlement.fator_profundidade_efetivo(FATOR_PROFUNDIDADE, d.b, d.l) * min(d.b, d.l)
+    limite = min(fundo, regra)
     k = settlement.rigidez_base_rigida(d.b, d.l, camadas, d.cota_apoio, limite)
     abaixo = [(min(c.base, limite) - max(c.topo, d.cota_apoio), c) for c in camadas
               if c.base > d.cota_apoio and c.topo < limite]
     esp = sum(h for h, _c in abaixo)
     nu = sum(h * c.nu for h, c in abaixo) / esp
-    rx, ry = razao_horizontal(d.b, d.l, nu)
+    rx, ry = (v * correcao_da_camada(d.b, d.l, limite - d.cota_apoio) for v in razao_horizontal(d.b, d.l, nu))
     bulbo = BULBO * min(d.b, d.l)
     n, lidas = kv_nspt.n_medio([(z, max(N_MIN, min(v, N_MAX))) for z, v in d.spt], d.cota_apoio, d.cota_apoio + bulbo)
     sigma = kv_nspt.tensao_admissivel_nspt(n)
@@ -166,9 +186,12 @@ def _sapata(d: DadosMolas) -> ResultadoMolas:
          ("Tensão admissível N/5", f"{_n(sigma / kv_nspt.KGF_CM2, 2)} kgf/cm²", ""),
          ("kv do solo", f"{_n(kv / kv_nspt.KGF_CM3, 2)} kgf/cm³", ""),
          ("Kh/Kz em x e em y", f"{_n(rx, 2)} e {_n(ry, 2)}", "")])
-    if fundo < limite + 1e-9 and fundo < d.cota_apoio + BULBO * min(d.b, d.l) - 1e-9:
-        r.avisos.append("A sondagem termina dentro do bulbo da sapata: abaixo dela o solo entra como indeslocável e a mola "
-                        "do meio elástico sai mais rígida que a real.")
+    if fundo < regra - 1e-6 and not rocha:
+        r.avisos.append(f"A sondagem termina a {_n(fundo, 2)} m e o solo influi até {_n(regra, 2)} m: abaixo dela entra como "
+                        "indeslocável e a mola do meio elástico sai mais rígida que a real.")
+    if kzw > 3.0 * k["Kv"]:
+        r.avisos.append("O kv do NSPT não diminui com o tamanho da base: nesta sapata o Winkler dá mais de 3 vezes o meio "
+                        "elástico. Prefira o modelo 1.")
     if sigma > kv_nspt.SIGMA_MAX_TABELA * kv_nspt.KGF_CM2:
         r.avisos.append("Tensão admissível acima da última linha da tabela de kv: valor extrapolado.")
     r.avisos.append("Mola horizontal pela relação da base rígida apoiada na superfície, sem contar o embutimento nem o atrito "
@@ -251,6 +274,8 @@ def _bloco(d: DadosMolas) -> ResultadoMolas:
     estaca = ce.DadosEstacaIsolada(nome=d.nome, tipo=d.tipo_estaca, diametro=d.diametro, ponta=d.ponta, topo=d.cota_apoio,
                                    fck=d.fck, camadas=d.camadas, spt=d.spt)
     res = ce.calcular(estaca, par)
+    if rec.transferencia(res)[2] <= 0:
+        raise ValueError("O NSPT é zero em toda a estaca: sem resistência não há como repartir a carga no solo.")
     camadas = [calc.Camada(float(c.topo), float(c.base), c.solo) for c in d.camadas]
     g = res.geometria
     pos = posicoes(d.n_estacas, d.espacamento)
@@ -285,6 +310,12 @@ def _bloco(d: DadosMolas) -> ResultadoMolas:
                         "8 diâmetros na direção da força, a real pode ser menor.")
     if len(pos) == 2:
         r.avisos.append("Bloco de duas estacas: o giro em torno do eixo que passa por elas só tem a rigidez à flexão das cabeças.")
+    fim, preciso = leituras[-1][0], d.ponta + 5.0 * d.diametro
+    if fim < preciso - 1e-6:
+        r.avisos.append(f"A sondagem termina a {_n(fim, 2)} m, perto da ponta (o ideal é passar de {_n(preciso, 2)} m): o solo "
+                        "abaixo quase não entra e a mola vertical sai mais rígida que a real.")
+    r.avisos.append("As molas são independentes: com força e momento juntos no mesmo sentido, o deslocamento real é maior que o "
+                    "das molas somadas.")
     r.avisos.append("As molas de giro supõem as estacas sempre comprimidas; se alguma for tracionada, o bloco gira mais.")
     return r
 

@@ -31,7 +31,7 @@ def test_meio_elastico_da_sapata_quadrada_como_gazetas():
     N = 10: E = 3·0,90·10 = 27 MPa, ν = 0,35, G = 10 MPa. A própria referência fica a ±10 %."""
     d = replace(SAPATA, b=2.0, l=2.0, cota_apoio=1.0, camadas=[CamadaSolo(0.0, 30.0, "Areia")],
                 spt=[(float(z), 10.0) for z in range(1, 31)])
-    assert {round(c.es, 6) for c in mo.perfil_elastico(d)} == {27.0}
+    assert {round(c.es, 6) for c in mo.perfil_elastico(d)[0]} == {27.0}
     m = mo.calcular(d).molas[0]
     assert m.kz == pytest.approx(4.54 * 10_000.0 / 0.65 * (1 + 1.28 * 1.128 / 8), rel=0.10)
     assert m.kr_x == pytest.approx(3.6 * 10_000.0 / 0.65 * (1 + 1.128 / 48), rel=0.10)
@@ -79,7 +79,8 @@ def test_estaca_com_a_ponta_presa_a_mao():
     k = 26_838e3 * math.pi * 0.16 / 4.0 / 8.5
     uma, quatro = (mo.calcular(replace(BLOCO, n_estacas=n)).molas[1] for n in (1, 4))
     assert uma.kz == pytest.approx(k, rel=1e-3) and quatro.kz == pytest.approx(4 * k, rel=1e-3)
-    assert quatro.kr_x == pytest.approx(quatro.kr_y) and quatro.kr_x > k
+    # giro com o deslocamento livre: Σk·x² + 4 × a mola de giro da cabeça livre (a da estaca isolada)
+    assert quatro.kr_x == pytest.approx(quatro.kr_y) and quatro.kr_x == pytest.approx(k + 4 * uma.kr_x, rel=1e-3)
     assert uma.kh_x == pytest.approx(uma.kh_y)
 
 
@@ -100,10 +101,39 @@ def test_bloco_de_duas_soma_o_recalque_da_vizinha():
 
 def test_sondagem_curta_avisa_e_dado_ruim_para():
     curta = replace(SAPATA, spt=SAPATA.spt[:3])
-    assert any("termina dentro do bulbo" in a for a in mo.calcular(curta).avisos)
-    assert not any("termina dentro do bulbo" in a for a in mo.calcular(SAPATA).avisos)
+    assert any("A sondagem termina" in a for a in mo.calcular(curta).avisos)
+    assert not any("A sondagem termina" in a for a in mo.calcular(SAPATA).avisos)
+    assert any("A sondagem termina" in a for a in mo.calcular(replace(BLOCO, ponta=14.5)).avisos)
+    assert not any("A sondagem termina" in a for a in mo.calcular(BLOCO).avisos)
     for errado, msg in ((replace(SAPATA, b=0.0), "lados"), (replace(BLOCO, n_estacas=5), "1 a 4"),
                         (replace(BLOCO, espacamento=0.3), "sobrepõem"), (replace(SAPATA, cota_apoio=20.0), "passar"),
-                        (replace(SAPATA, camadas=[CamadaSolo(0.0, 15.0, "Rocha sã")]), "rocha")):
+                        (replace(SAPATA, camadas=[CamadaSolo(0.0, 15.0, "Rocha sã")]), "rocha"),
+                        (replace(SAPATA, spt=[(1.0, 4.0), (2.0, 6.0), (2.0, 40.0), (5.0, 9.0)]), "sem repetir"),
+                        (replace(SAPATA, spt=[(1.0, 4.0), (5.0, -1.0)]), "negativo"),
+                        (replace(SAPATA, camadas=[CamadaSolo(0.0, 4.0, "Argila"), CamadaSolo(6.0, 15.0, "Areia")]), "lacuna"),
+                        (replace(SAPATA, camadas=[CamadaSolo(4.0, 0.0, "Argila")]), "abaixo do topo"),
+                        (replace(BLOCO, spt=[(float(z), 0.0) for z in range(1, 16)]), "zero em toda")):
         with pytest.raises(ValueError, match=msg):
             mo.calcular(errado)
+
+
+def test_horizontal_na_camada_finita():
+    """2 × 2 com H = 2 m: R = 1,1284, R/H = 0,5642: (1 + 0,2821)/(1 + 0,7222) = 0,7445 (Kausel, 1974)."""
+    assert mo.correcao_da_camada(2.0, 2.0, 2.0) == pytest.approx(0.7445, abs=1e-4)
+    m = mo.calcular(replace(SAPATA, b=2.0, l=2.0, cota_apoio=1.0, camadas=[CamadaSolo(0.0, 3.0, "Areia")],
+                            spt=[(1.0, 10.0), (2.0, 10.0), (3.0, 10.0)])).molas[0]
+    assert m.kh_x / m.kz == pytest.approx((9 / 1.65) / (4.54 / 0.65) * 0.7445, abs=1e-3)
+
+
+def test_rocha_e_o_indeslocavel():
+    """Rocha a 9 m, abaixo da influência (7,72 m): não muda nada. A 4 m: o perfil para nela, sem aviso de sondagem curta."""
+    funda = replace(SAPATA, camadas=[*SAPATA.camadas[:1], CamadaSolo(4.0, 9.0, "Areia argilosa"),
+                                     CamadaSolo(9.0, 15.0, "Rocha sã")])
+    assert mo.calcular(funda).molas[0].kz == pytest.approx(mo.calcular(SAPATA).molas[0].kz, rel=1e-9)
+    rasa = mo.calcular(replace(SAPATA, camadas=[SAPATA.camadas[0], CamadaSolo(4.0, 15.0, "Rocha sã")]))
+    assert rasa.molas[0].kz > mo.calcular(SAPATA).molas[0].kz
+    assert not any("A sondagem termina" in a for a in rasa.avisos)
+
+
+def test_base_grande_avisa_que_o_kv_nao_cai_com_o_tamanho():
+    assert any("Prefira o modelo 1" in a for a in mo.calcular(replace(SAPATA, b=6.0, l=6.0)).avisos)

@@ -6,5 +6,7 @@
   Winkler.
 - Tela `calculadora_molas.py` no grupo «Fundações», com o perfil da sondagem e a planta vivos e o Memorial PDF.
 - Hipóteses: D-2690 (horizontal da sapata) e D-2691 (grupo e acoplamento do bloco).
+- Revisão independente: reprovou a 1ª versão. Corrigidos: horizontal na camada finita, sondagem repetida, negativa ou com lacuna,
+  NSPT todo zero, rocha como indeslocável, avisos de sondagem curta, de base grande e do acoplamento.
 - Testes: `test_molas_fundacao_p12e4.py` (conta à mão, Gazetas, Hetényi, Matlock e Reese) e `test_calculadora_molas_janela.py`.
 - Próximo: P.12e6, as molas dos blocos no pórtico. Falta o ok visual do Eng. Rodrigo.

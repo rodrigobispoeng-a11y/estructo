@@ -148,7 +148,7 @@ class CalculadoraMolas(QWidget):
         lm.addWidget(self.tabela, 1)
         lm.addWidget(self.modelos)
         linha = QHBoxLayout()
-        linha.addWidget(cartao(molas, "Molas na base do pilar"), 1)
+        linha.addWidget(cartao(molas, "Molas na base da fundação"), 1)
         linha.addWidget(cartao(self.memoria, "Memória"), 1)
         direita = QWidget()
         ld = QVBoxLayout(direita)

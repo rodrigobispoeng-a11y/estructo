@@ -818,10 +818,25 @@ def de_flecha(c):
     return replace(c, parcelas=tuple((CASO_ALIVIO if caso == CASO else caso, f) for caso, f in c.parcelas))
 
 
-def qp_de_flecha(combinacoes):
-    """A quase permanente da grelha para as flechas (`de_flecha`), ou None."""
+def qp_de_flecha(combinacoes, projeto=None, edificio=None):
+    """A quase permanente da grelha para as flechas (`de_flecha`), ou None. D-2603: com o critério
+    `servico_modulo_tf_tqs`, as cargas × `fator_modulo_servico`, que é o mesmo que E, fct e Es divididos por ele (a
+    rigidez de Branson só depende de Mr/Ma e de Es/Ecs); serve só para deslocamentos, não para esforços.
+    Sem o projeto, o módulo da norma."""
     from estructo.fundacoes.blocos import cargas as cb
-    return de_flecha(next((c for c in combinacoes if c.finalidade == cb.QUASE_PERMANENTE), None))
+    c = de_flecha(next((c for c in combinacoes if c.finalidade == cb.QUASE_PERMANENTE), None))
+    k = 1.0 if projeto is None else fator_modulo_servico(projeto, edificio)
+    return c if c is None or k == 1.0 else replace(c, parcelas=tuple((caso, k * f) for caso, f in c.parcelas))
+
+
+def fator_modulo_servico(projeto, edificio) -> float:
+    """D-2603: o que multiplica os deslocamentos de serviço e as flechas com o módulo do concreto como o TQS (tf/m² com
+    1 tf = 10 kN e cargas em tf de 9,80665 kN): 10/9,80665 = 1,0197 com o critério `servico_modulo_tf_tqs`; senão 1."""
+    from estructo import criterios as cr
+    from estructo.normas.materiais_6118 import FATOR_KGF_TQS
+    v = cr.valor_efetivo("servico_modulo_tf_tqs", getattr(projeto, "criterios", ()) or (),
+                         getattr(edificio, "norma", ""), edificio=getattr(edificio, "id", None)).valor
+    return 1.0 / FATOR_KGF_TQS if float(v) >= 0.5 else 1.0
 
 
 def combinacao_hiper():

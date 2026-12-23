@@ -313,21 +313,22 @@ def _combinacao(nome: str, finalidade: str, parcelas) -> object:
                                 "flechas da grelha (D-724)")
 
 
-def combinacoes_das_verificacoes(combinacoes, tipos: dict, t0: float | None = None) -> dict:
+def combinacoes_das_verificacoes(combinacoes, tipos: dict, t0: float | None = None, projeto=None, edificio=None) -> dict:
     """{chave: combinação} das verificações (D-724), pelas combinações de serviço da grelha (`tipos`: caso → tipo):
     visual = (1 + αf)·QP; vibração = só as parcelas variáveis da frequente (ψ1·Q); alvenaria = (1 + αf)·QP menos o
-    peso próprio (caso «PP»), que já agiu quando a parede foi feita."""
+    peso próprio (caso «PP»), que já agiu quando a parede foi feita. Todas as cargas × `hp.fator_modulo_servico` (D-2603)."""
     from estructo.lajes import hiperestatico as hp   # LP.4c: flecha com as forças de alívio
-    qp = hp.qp_de_flecha(combinacoes)
+    qp = hp.qp_de_flecha(combinacoes, projeto, edificio)
+    fe = 1.0 if projeto is None else hp.fator_modulo_servico(projeto, edificio)
     if qp is None:
         raise ValueError("a grelha não tem combinação quase permanente para a flecha")
     freq = next((c for c in combinacoes if c.finalidade == cb.FREQUENTE), qp)
     k = 1.0 + alpha_f(t0)
     saida = {"visual": _combinacao(f"(1+αf)·{qp.nome}", cb.QUASE_PERMANENTE, [(c, k * f) for c, f in qp.parcelas]),
              "vibracao": _combinacao(f"ψ1·Q de {freq.nome}", cb.QUASE_PERMANENTE,
-                                     [(c, f) for c, f in freq.parcelas if tipos.get(c) == cb.VARIAVEL]),
+                                     [(c, fe * f) for c, f in freq.parcelas if tipos.get(c) == cb.VARIAVEL]),
              "alvenaria": _combinacao(f"(1+αf)·{qp.nome} − PP", cb.QUASE_PERMANENTE,
-                                      [(c, k * f - (1.0 if c == "PP" else 0.0)) for c, f in qp.parcelas])}
+                                      [(c, k * f - (fe if c == "PP" else 0.0)) for c, f in qp.parcelas])}
     return saida
 
 
@@ -359,10 +360,14 @@ def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=Non
     if proc is None:
         proc = pr.processar_pavimento(projeto, edificio, pavimento_id, ocorrencia, servico=False)
     from estructo.lajes import hiperestatico as hp   # LP.4c: flecha com as forças de alívio
-    qp = hp.qp_de_flecha(proc.combinacoes)
+    qp = hp.qp_de_flecha(proc.combinacoes, projeto, edificio)
     if qp is None:
         raise ValueError("a grelha não tem combinação quase permanente para a flecha")
     armaduras, avisos = {}, []
+    fe = hp.fator_modulo_servico(projeto, edificio)
+    if fe != 1.0:
+        avisos.append("flechas com o módulo do concreto em tf/m² a 10 kN por tf, 1,9 % menor que o da 8.2.8 (critério "
+                      "«servico_modulo_tf_tqs», D-2603)")
     for vp in proc.vigas.values():
         if vp.ok and vp.armacao is not None:
             try:
@@ -415,11 +420,11 @@ def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=Non
             except (ValueError, KeyError, RuntimeError) as erro:
                 avisos.append(f"{vp.nome}: flecha não calculada ({erro})")
     fl = FlechasGrelha(pavimento_id, nos, barras, avisos=avisos + list(nl.avisos), processamento=proc)
-    combs = combinacoes_das_verificacoes(proc.combinacoes, tipos, t0=dif.t0_meses)
+    combs = combinacoes_das_verificacoes(proc.combinacoes, tipos, t0=dif.t0_meses, projeto=projeto, edificio=edificio)
     if longo is not None:                         # D-729: sem o (1 + αf); a visual é a grelha do longo prazo
         combs["visual"] = replace(qp, nome=f"{qp.nome} (fluência)")
         combs["alvenaria"] = _combinacao(f"{qp.nome} (fluência) − PP", cb.QUASE_PERMANENTE,
-                                         [("PP", 1.0)] if any(c == "PP" for c, _f in qp.parcelas) else [])
+                                         [("PP", fe)] if any(c == "PP" for c, _f in qp.parcelas) else [])
     for chave, comb in combs.items():
         titulo, den, descricao = VERIFICACOES[chave]
         sk = eg._caso_da_combinacao(proc.snapshot, comb)

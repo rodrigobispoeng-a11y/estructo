@@ -323,17 +323,19 @@ class DeslocamentosEls:
     fator_modulo: float
     verificacao: VerificacaoDeslocamentos
     avisos: tuple[str, ...] = ()
+    fator_u: float = 1.0                # D-2603: o que multiplica os deslocamentos (`hiperestatico.fator_modulo_servico`)
 
 
 def deslocamentos_els(snap: ct.AnalysisSnapshot, caso: str, direcao: tuple[float, float], z0: float,
-                      psi1: float = PSI1_VENTO, fator_modulo: float = 1.0) -> DeslocamentosEls:
+                      psi1: float = PSI1_VENTO, fator_modulo: float = 1.0,
+                      fator_u: float = 1.0) -> DeslocamentosEls:
     """Deslocamentos horizontais do caso de vento `caso` (nodal, S.11a) no ELS, 13.3: o caso resolvido no conjunto ELS
     (inércia bruta, sem os redutores de 15.7.3) com o módulo E = fator_modulo·Ecs em todos os materiais (critério
-    `els_fator_modulo`, padrão 1: Ecs, como o IBRACON 12.7.7; hipótese D-371, conservadora diante do 1,1·Ecs do pórtico
-    de ELU) e multiplicado por ψ1 (combinação frequente, só o vento). Pisos: as cotas das forças nodais do caso. O
-    deslocamento do piso é o maior, na direção do vento, entre os nós do nível (como o ΔP do α, D-369); o relativo é o
-    maior em módulo entre os nós da mesma prumada (x, y a 1 cm) do piso e do de baixo (z0: a base); sem prumada
-    comum, a diferença dos deslocamentos dos pisos."""
+    `els_fator_modulo`, padrão 1,1 como o PORTELS do TQS, D-2603; 1 = Ecs, como o IBRACON 12.7.7) e multiplicado por ψ1
+    (combinação frequente, só o vento) e por `fator_u` (o módulo em tf/m² a 10 kN por tf, D-2603).
+    Pisos: as cotas das forças nodais do caso. O deslocamento do piso é o maior, na direção do vento, entre os nós do
+    nível (como o ΔP do α, D-369); o relativo é o maior em módulo entre os nós da mesma prumada (x, y a 1 cm) do piso e
+    do de baixo (z0: a base); sem prumada comum, a diferença dos deslocamentos dos pisos."""
     materiais = tuple(replace(m, fator_e=float(fator_modulo)) for m in snap.materiais)
     casos = tuple(replace(k, conjunto_id="ELS") for k in snap.casos if k.id == caso)
     if not casos:
@@ -346,7 +348,8 @@ def deslocamentos_els(snap: ct.AnalysisSnapshot, caso: str, direcao: tuple[float
         raise ValueError(f"deslocamentos de ELS: o caso {caso!r} não tem forças nodais acima da base")
 
     def nivel(z):
-        return {(round(n.x / TOL_COLUNA), round(n.y / TOL_COLUNA)): psi1 * (u[n.id][0] * direcao[0] + u[n.id][1] * direcao[1])
+        k = fator_u * psi1
+        return {(round(n.x / TOL_COLUNA), round(n.y / TOL_COLUNA)): k * (u[n.id][0] * direcao[0] + u[n.id][1] * direcao[1])
                 for n in snap.nos if abs(n.z - z) < TOL_NIVEL and n.id in u}
     avisos, ds, rels = [], [], []
     baixo = nivel(z0)
@@ -364,7 +367,7 @@ def deslocamentos_els(snap: ct.AnalysisSnapshot, caso: str, direcao: tuple[float
         ds.append(d)
         baixo = aqui
     return DeslocamentosEls(caso, direcao, float(psi1), float(fator_modulo),
-                            verificar_deslocamentos(cotas, ds, z0, rels), tuple(avisos))
+                            verificar_deslocamentos(cotas, ds, z0, rels), tuple(avisos), float(fator_u))
 
 
 # D-370 (critérios favt_deslocamento_*); D-2458: o empuxo de terra inteiro, como no M2 das combinações do PORALF
@@ -602,13 +605,16 @@ def do_edificio(projeto, edificio, transferido=None) -> RelatorioEstabilidade:
     comb = com_p_delta(snap, resultados, comb, {c.nome: c for c in combs}, modo)
     desl = []
     fator = float(cr.valor_efetivo("els_fator_modulo", projeto.criterios, edificio.norma, edificio=edificio.id).valor)
+    from estructo.lajes.hiperestatico import fator_modulo_servico
+    fator_u = fator_modulo_servico(projeto, edificio)
     z0, _ztopo = base_e_topo(snap, edificio)
     for ln in linhas:
         if ln.chor <= 0.0:
             continue
         a = math.radians(ln.angulo)
         try:
-            desl.append(deslocamentos_els(snap, ln.caso, (math.cos(a), math.sin(a)), z0, fator_modulo=fator))
+            desl.append(deslocamentos_els(snap, ln.caso, (math.cos(a), math.sin(a)), z0, fator_modulo=fator,
+                                          fator_u=fator_u))
         except ValueError as erro:
             avisos.append(f"S11-ELS: {ln.caso}: {erro}")
     return RelatorioEstabilidade(tuple(linhas), tuple(comb), vt.ligado(projeto, edificio), limite,
@@ -727,6 +733,13 @@ def _cm(v: float) -> str:
     return f"{100.0 * v:.3f}".replace(".", ",")
 
 
+def _modulo_no_servico(fator_u: float) -> list[NoExplicacao]:
+    """D-2603: a linha da memória que diz que os deslocamentos de serviço levam o módulo do concreto como o TQS."""
+    return [] if fator_u == 1.0 else [
+        _no(f"Deslocamentos × {_n(fator_u, 4)}: E do concreto em tf/m² com 1 tf = 10 kN e cargas em tf de 9,80665 kN, 1,9 % "
+            "menor que o da 8.2.8 (critério «servico_modulo_tf_tqs»)")]
+
+
 def explicar_deslocamentos(d: DeslocamentosEls) -> NoExplicacao:
     """Árvore do deslocamento de serviço de um caso de vento (S.11d), em cm."""
     v = d.verificacao
@@ -737,7 +750,8 @@ def explicar_deslocamentos(d: DeslocamentosEls) -> NoExplicacao:
     return _no(f"Deslocamentos de serviço do {d.caso} (13.3, Tabela 13.3): {'atende' if v.ok else 'NÃO atende'}",
                _no(f"Ação: vento × ψ1 = {_g(d.psi1)} (combinação frequente, Tabela 11.2), sem as cargas verticais"),
                _no(f"Modelo: pórtico com a inércia bruta (conjunto ELS, sem os redutores de 15.7.3) e E = "
-                   f"{_g(d.fator_modulo)}·Ecs (critério «els_fator_modulo», hipótese D-371)"),
+                   f"{_g(d.fator_modulo)}·Ecs (critério «els_fator_modulo», D-371)"),
+               *_modulo_no_servico(d.fator_u),
                _no(f"Topo: d = {_cm(v.topo)} cm ({razao}); limite H/1700 = {_g(v.htot)}/1700 = {_cm(v.limite_topo)} cm "
                    f"→ {'ok' if v.ok_topo else 'EXCEDE'}",
                    "d: o maior deslocamento entre os pisos (na direção do vento, entre os nós de cada nível), com a "

@@ -215,6 +215,9 @@ def _flecha(f) -> me.Secao:
              ("Fluência", (f"ξ(t0 = {_br(f.t0 or 0.0, 1)} meses) = {_br(f.xi_t0, 3)}; ρ′ = {_br(f.rho_c * 100, 3)} %; "
                            f"αf = Δξ/(1 + 50·ρ′) = {_br(f.alpha_f, 3)}")),
              ("Flecha total", f"at = ai·(1 + αf) = {_br(f.at * cm)} cm")]
+    if f.fator_modulo != 1.0:
+        pares.insert(1, ("Módulo do concreto", f"8.2.8 ÷ {_br(f.fator_modulo, 4)} (tf/m² com 1 tf = 10 kN; critério "
+                                               "«servico_modulo_tf_tqs», D-2603)"))
     if f.a0 and f.compensavel:
         pares.append(("Contraflecha", f"a0 = {_br(f.a0 * cm)} cm (descontada: limite de aceitabilidade visual)"))
     ok = f.ok

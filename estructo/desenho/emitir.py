@@ -87,7 +87,7 @@ def plantas_de_lajes_rapidas_na_folha(edificio, folha_id: str) -> list[str]:
 def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, sem_revisao: bool = False,
            criterios=None, gravar_planta=None, subpasta: bool = False, processamentos=None,
            aviso=None, processos: int = 1, refazer=None, desenho_no_processo=None,
-           entrada: str | None = None) -> ResultadoEmissao:
+           entrada: str | None = None, prontos: ProcessosProntos | None = None) -> ResultadoEmissao:
     """Grava os arquivos das folhas `folha_ids` em `pasta` e devolve a lista de folhas com as revisões novas. Com
     `subpasta` (P.7p), o pacote DXF + PDF vai para uma pasta própria da emissão (`pasta_da_emissao`).
     `processamentos` (M.1): os resultados do último processamento global que o memorial usa ({"pilares": …}).
@@ -104,7 +104,8 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
     processo grava as últimas folhas da fila que nenhum processo começou; as que refazem desenhos, pelo
     `refazer(excluir, folhas=[id])` da tela.
     `entrada` (EM.19): a marca do modelo (`planta_folha.entrada_do_modelo`); o processo não refaz o desenho que já foi
-    refeito do mesmo modelo, e grava a marca no que refaz."""
+    refeito do mesmo modelo, e grava a marca no que refaz.
+    `prontos` (EM.26): os processos já abertos e aquecidos, no lugar de abrir outros; quem os abriu os fecha."""
     from pathlib import Path
     formatos = [f for f in formatos if f in FORMATOS]
     folhas = copy.deepcopy(edificio.folhas)
@@ -124,7 +125,7 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
     escolhidas = [f for f in folhas if f.id in folha_ids]
     feitas = 0
     paralelo = _Paralelo(projeto, processos, sum(1 for f in escolhidas if _vai_ao_processo(f, edificio)),
-                         desenho_no_processo, entrada)
+                         desenho_no_processo, entrada, prontos)
     no_processo = (_refeitos_no_processo(edificio, escolhidas)
                    if desenho_no_processo is not None and paralelo.n >= 2 else {})
     excluir = frozenset(i for ids in no_processo.values() for i in ids)
@@ -310,11 +311,71 @@ def _sem_documentos(projeto):
     return leve
 
 
+class ProcessosProntos:
+    """EM.26 (23/12/2026): os processos da emissão abertos e aquecidos (`_aquecer`) enquanto a janela «Emitir» está na
+    tela. No notebook, a 1ª folha de cada processo levava ~5 s e as outras ~1,5 s: módulos, template, carimbo e fontes
+    lidos do zero em cada um. Abrem numa linha à parte (cada `spawn` prende quem o pede por ~0,2 s). Servem a uma
+    emissão; quem os abriu chama `fechar`, com ou sem ela."""
+
+    def __init__(self, n: int) -> None:
+        import tempfile
+        import threading
+        self.n, self._executor, self._parar = int(n), None, threading.Event()
+        # criada aqui e apagada no `fechar`: o processo encerrado no meio do aquecimento não apagaria a dele
+        self._pasta = tempfile.mkdtemp(prefix="estructo-aquecer-")
+        self._linha = threading.Thread(target=self._abrir, name="processos-da-emissao", daemon=True)
+        self._linha.start()
+
+    def _abrir(self) -> None:
+        from concurrent.futures import ProcessPoolExecutor
+
+        from estructo import processos_trabalho as pt
+        pt.limitar_fios_de_algebra()
+        try:
+            executor = self._executor = ProcessPoolExecutor(self.n, initializer=_iniciar_aquecido,
+                                                            initargs=(self._pasta,))
+            for _ in range(self.n):                 # um pedido por processo: cada um abre o seu
+                if self._parar.is_set():
+                    break
+                executor.submit(int)
+        except (OSError, RuntimeError):             # sem memória ou programa fechando: ficam os que abriram
+            pass
+
+    def executor(self):
+        """O executor aberto, ou None se um processo caiu ou não abriu."""
+        self._linha.join()
+        e = self._executor
+        return None if e is None or getattr(e, "_broken", False) or getattr(e, "_shutdown_thread", False) else e
+
+    def fechar(self) -> None:
+        import shutil
+
+        from estructo import processos_trabalho as pt
+        self._parar.set()
+        self._linha.join()
+        if self._executor is not None:
+            processos = list((getattr(self._executor, "_processes", None) or {}).values())
+            pt.encerrar_processos(self._executor)
+            for p in processos:
+                p.join(2)                           # o arquivo aberto por ele prenderia a pasta no Windows
+            self._executor = None
+        shutil.rmtree(self._pasta, ignore_errors=True)
+
+
+def processos_prontos(edificio, processos: int) -> ProcessosProntos | None:
+    """Os `ProcessosProntos` para emitir as folhas do edifício, ou None quando a emissão não abriria nenhum."""
+    n = min(int(processos or 1), sum(1 for f in edificio.folhas if _vai_ao_processo(f, edificio))
+            // MINIMO_DE_FOLHAS_POR_PROCESSO)
+    return ProcessosProntos(n) if n >= 2 else None
+
+
 class _Paralelo:
-    def __init__(self, projeto, processos: int, folhas: int, desenho=None, entrada=None) -> None:
+    def __init__(self, projeto, processos: int, folhas: int, desenho=None, entrada=None, prontos=None) -> None:
         self.n = min(int(processos or 1), int(folhas // MINIMO_DE_FOLHAS_POR_PROCESSO))
         self.projeto, self.executor, self.enviadas, self.desenho = projeto, None, 0, desenho
-        self.entrada = entrada
+        self.entrada, self.prontos, self.carga = entrada, prontos, None
+        if self.n < 2 and prontos is not None:
+            prontos.fechar()        # poucas folhas escolhidas: os processos abertos não serão usados
         self.tarefas = []           # EM.16: (futuro, argumentos) na ordem de envio, para o principal pegar as últimas
 
     def enviar(self, *args):
@@ -333,10 +394,15 @@ class _Paralelo:
             fd, self.arquivo = tempfile.mkstemp(prefix="estructo-emissao-", suffix=".pickle")
             with os.fdopen(fd, "wb") as saida:
                 pickle.dump(_sem_documentos(self.projeto), saida, protocol=pickle.HIGHEST_PROTOCOL)
-            self.executor = ProcessPoolExecutor(self.n, initializer=_iniciar_processo,
-                                                initargs=(self.arquivo, self.desenho, self.entrada))
+            carga = (self.arquivo, self.desenho, self.entrada)
+            self.executor = self.prontos.executor() if self.prontos is not None else None
+            if self.executor is not None:
+                self.carga = carga                  # EM.26: já abertos: cada um lê o projeto na 1ª folha dele
+            else:
+                self.executor = ProcessPoolExecutor(self.n, initializer=_iniciar_processo, initargs=carga)
         self.enviadas += 1
-        futuro = self.executor.submit(_gravar_no_processo, *args)
+        futuro = (self.executor.submit(_gravar_no_processo, *args) if self.carga is None
+                  else self.executor.submit(_gravar_no_aquecido, self.carga, *args))
         self.tarefas.append((futuro, args))
         return futuro
 
@@ -361,10 +427,57 @@ class _Paralelo:
 
 
 def _iniciar_processo(arquivo, desenho=None, entrada=None) -> None:
-    global _PROJETO_DO_PROCESSO, _DESENHO_DO_PROCESSO, _ENTRADA_DO_PROCESSO
-    _DESENHO_DO_PROCESSO, _ENTRADA_DO_PROCESSO = desenho, entrada
     from estructo.processos_trabalho import preparar_processo_de_trabalho
     preparar_processo_de_trabalho()
+    _ler_a_obra(arquivo, desenho, entrada)
+
+
+def _iniciar_aquecido(pasta) -> None:
+    from estructo.processos_trabalho import preparar_processo_de_trabalho
+    preparar_processo_de_trabalho()
+    import contextlib
+    with contextlib.suppress(Exception):    # aquecer só adianta: sem ele, a 1ª folha lê o que faltar
+        _aquecer(pasta)
+
+
+def _aquecer(pasta) -> None:
+    """Confere e grava, na `pasta` temporária, uma folha de mentira com uma barra e o carimbo: carrega o que toda folha
+    usa (módulos, template, fontes)."""
+    import os
+    from pathlib import Path
+
+    from estructo.desenho import documento as dd
+    from estructo.desenho import folha as fl
+    from estructo.desenho.ferro_desenho import Ferro
+    from estructo.modelo import Edificio, Projeto
+    from estructo.modelo import comandos as cm
+    edificio = Edificio("E")
+    projeto = Projeto(edificios=[edificio])
+    folha = em.Folha("Aquecer", "Armação de vigas", "A1")
+    edificio.folhas.append(folha)
+    doc = dd.DocumentoDesenho(nome="V1", escala=50, objetos=[
+        dd.ObjetoDesenho(1, ferro=Ferro(pontos=[(0.0, 0.0), (2.0, 0.0)]))])
+    cm.aplicar(edificio, fl.documento_no_projeto(edificio, doc))
+    cm.aplicar(edificio, fl.inserir_vista(edificio, folha.id, doc.id, criterios=projeto.criterios_pranchas))
+    _conferir(edificio, folha, projeto.criterios_pranchas)
+    _gravar_folha(projeto, edificio, folha, [(f, Path(pasta) / f"{os.getpid()}.{f}") for f in FORMATOS],
+                  projeto.criterios_pranchas, folha.titulo)
+
+
+_OBRA_LIDA = None                       # EM.26: o arquivo da obra que este processo aquecido já leu
+
+
+def _gravar_no_aquecido(carga, *args):
+    global _OBRA_LIDA
+    if _OBRA_LIDA != carga[0]:
+        _ler_a_obra(*carga)
+        _OBRA_LIDA = carga[0]
+    return _gravar_no_processo(*args)
+
+
+def _ler_a_obra(arquivo, desenho, entrada) -> None:
+    global _PROJETO_DO_PROCESSO, _DESENHO_DO_PROCESSO, _ENTRADA_DO_PROCESSO
+    _DESENHO_DO_PROCESSO, _ENTRADA_DO_PROCESSO = desenho, entrada
     import pickle
     with open(arquivo, "rb") as lido:
         _PROJETO_DO_PROCESSO = pickle.load(lido)

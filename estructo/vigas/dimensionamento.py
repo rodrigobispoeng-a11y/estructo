@@ -105,6 +105,10 @@ class ParametrosViga:
     # (a «Abcis.» é sempre um dos 13 pontos da VGESFS: 208, 250, 291 cm num vão de 5 m). Critério
     # `vigas_positivo_pontos_leitura`; aqui 0 = o pico da envoltória entre as faces (antes; do lado da segurança)
     positivo_pontos_leitura: int = 0
+    # VI.11d2s8 (D-2624): na viga que termina em outra viga, os esforços se leem no eixo da que recebe (o nó do pórtico), como
+    # o CAD/Vigas do TQS, e não no eixo efetivo da 14.6.2.4; só muda com t/2 > 0,3·h (viga larga). Critério
+    # `vigas_extremo_em_viga_no_eixo`; aqui desligado
+    extremo_em_viga_no_eixo: bool = False
     # VI.11s (D-2313, escolha do Eng. Rodrigo em 15/12/2026): o negativo de cada LADO do apoio com o momento do eixo
     # efetivo daquele lado (14.6.2.4: a = mín(t/2; 0,3·h) da face, h do vão do lado), como o RELGER do TQS (M[-] à
     # esquerda e à direita de cada vão = pontos 0 e 12 da VGESFS); o apoio fica com o maior dos lados (a barra sobre o
@@ -219,6 +223,9 @@ class ParametrosViga:
     # cálculo voltava ao d′ fixo: P7 da V6 do Tipo 1 da EST-OP-TRANS-16, 17,9 × 23,16 cm² do TQS). Critério
     # `vigas_d_comprimida_fixa`; aqui não (o d′ das tracionadas também na comprimida, como antes)
     comprimida_fixa_d: bool = False
+    # VI.11d3c18 (D-2607): bitola (mm) da armadura comprimida nesse d′ fixo = c + máx(φt; 6 mm) + φ/2, como o CAD/Vigas do
+    # TQS (φ10); 0 = o d′ fixo da seção (`d_linha`, com `phi_long`). Critério `vigas_d_comprimida_bitola`; aqui 0
+    phi_comprimida_d: float = 0.0
 
     @property
     def d_linha(self) -> float:
@@ -459,12 +466,23 @@ def pontas_de_leitura(v, h: float | None = None) -> tuple[float, float]:
         # VI.11r (D-2312): eixo efetivo do apoio a mín(t/2; 0,3·h) da face (NBR 6118 14.6.2.4), como as pontas da
         # VGESFS (V3 do Piso 2 da obra-padrão no P6 de 2,0 m: depev 0,85, eixo efetivo 0,15 dentro da face)
         if v.apoio_esq is not None:
-            t = v.apoio_esq.s1 - v.apoio_esq.s0
-            a = v.apoio_esq.s1 - min(0.5 * t, 0.3 * h)
+            a = v.apoio_esq.s1 - v.apoio_esq.recuo(h)
         if v.apoio_dir is not None:
-            t = v.apoio_dir.s1 - v.apoio_dir.s0
-            b = v.apoio_dir.s0 + min(0.5 * t, 0.3 * h)
+            b = v.apoio_dir.s0 + v.apoio_dir.recuo(h)
     return a, b
+
+
+def com_extremos_no_eixo(entrada: VigaEntrada) -> VigaEntrada:
+    """D-2624: a entrada com os apoios EXTREMOS em viga lidos no eixo (`ApoioViga.no_eixo`). A viga entra na outra sem
+    trecho rígido no pórtico: a barra vai até o nó no eixo, e é nele que o TQS lê o momento (EST-OP-TRANS-16, Transição, V6 e
+    V8 na V1 de 60 cm: −9,54 tf·m no ponto 0 da VGESFS da V8; no eixo −9,53, a 12 cm dele −8,49)."""
+    novos = {id(ap): replace(ap, no_eixo=True) for ap in entrada.apoios
+             if ap.tipo == VIGA and not ap.no_eixo and entrada.vao_extremo(ap) is not None}
+    if not novos:
+        return entrada
+    return replace(entrada, apoios=type(entrada.apoios)(novos.get(id(ap), ap) for ap in entrada.apoios),
+                   vaos=type(entrada.vaos)(replace(v, apoio_esq=novos.get(id(v.apoio_esq), v.apoio_esq),
+                                                   apoio_dir=novos.get(id(v.apoio_dir), v.apoio_dir)) for v in entrada.vaos))
 
 
 def positivo_nos_pontos(env, v, pontos: int, h: float | None = None) -> tuple[float, float]:
@@ -582,8 +600,8 @@ def leituras_torcao_tqs(env, v, h: float, extras: tuple[float, ...] = ()) -> lis
     nas faces, nos `extras` entre as faces (divisas dos trechos de estribos) e nos pontos que caem entre as faces: o
     maior deles é o TSd (máximo de uma poligonal). Piso 2 da obra-padrão, V5 vão 1: pontos 0,109 e 0,045 tf·m (×1,4) a
     0 e L/12 = 0,417 m do eixo efetivo; na face do P6 (0,10 m) 0,109 − 0,064·0,10/0,417 = 0,094 → «Tsd 0.09» do RELGER."""
-    a = v.s0 if v.apoio_esq is None else v.apoio_esq.s1 - min(0.5 * (v.apoio_esq.s1 - v.apoio_esq.s0), 0.3 * h)
-    b = v.s1 if v.apoio_dir is None else v.apoio_dir.s0 + min(0.5 * (v.apoio_dir.s1 - v.apoio_dir.s0), 0.3 * h)
+    a = v.s0 if v.apoio_esq is None else v.apoio_esq.s1 - v.apoio_esq.recuo(h)
+    b = v.s1 if v.apoio_dir is None else v.apoio_dir.s0 + v.apoio_dir.recuo(h)
     xs = [a + (b - a) * i / 12.0 for i in range(13)]
     ts = []
     for i, x in enumerate(xs):
@@ -947,9 +965,7 @@ def negativos_por_lado(entrada: VigaEntrada, env: Envoltoria,
         if pontas is not None:
             # trecho rígido da viga no pilar (o modelo já tem os eixos efetivos): as pontas dele, como o DEPEV
             return pontas[1] if nome_lado == "dir." else pontas[0]
-        t = apoio.s1 - apoio.s0
-        h = entrada.secao_vao(v)[1]
-        a = min(0.5 * t, 0.3 * h)
+        a = apoio.recuo(entrada.secao_vao(v)[1])
         return apoio.s1 - a if nome_lado == "dir." else apoio.s0 + a
 
     for v in _vaos(entrada):
@@ -1140,13 +1156,12 @@ def zona_negativa_extremo(entrada: VigaEntrada, env, apoio, pontos: int = 13,
     sentido = 1.0 if e1 > e0 else -1.0
     p0, p1 = e0, e1
 
-    def _ef(ap, para_dir, h):
-        a = min(0.5 * (ap.s1 - ap.s0), 0.3 * h)
+    def _ef(ap, para_dir, a):
         return ap.s1 - a if para_dir else ap.s0 + a
     if h_efetivo is not None:
-        p0, p1 = _ef(apoio, sentido > 0, h_efetivo), _ef(outro, sentido < 0, h_efetivo)
+        p0, p1 = _ef(apoio, sentido > 0, apoio.recuo(h_efetivo)), _ef(outro, sentido < 0, outro.recuo(h_efetivo))
     if h_a_efetivo is not None:
-        L = abs(e1 - _ef(apoio, sentido > 0, h_a_efetivo))
+        L = abs(e1 - _ef(apoio, sentido > 0, min(0.5 * apoio.largura, 0.3 * h_a_efetivo)))
     for k in range(1, n + 1):
         s = p0 + k * (p1 - p0) / n
         if k == n:
@@ -1408,6 +1423,17 @@ AH_MINIMO_TQS = 2.0               # cm
 ADICIONAL_SUPERIOR_TQS = 2.0      # cm
 
 
+def barras_por_camada_tqs(phi: float, bw: float, c: float, phi_t: float, adicional: float) -> int:
+    """D-2424: barras φ (mm) que cabem numa camada (cm) com os espaçamentos do CAD/Vigas do TQS (ver `cg_camadas_tqs`)."""
+    d = phi / 10.0
+    ah = max(AH_MINIMO_TQS, d)
+    livre = bw - 2.0 * (c + phi_t / 10.0)
+    k = 1
+    while (k + 1) * d + k * ah + adicional < livre - 1e-9:
+        k += 1
+    return k
+
+
 def cg_camadas_tqs(n: int, phi: float, bw: float, c: float, phi_t: float, brita: float, adicional: float) -> float:
     """D-2424: profundidade (cm) do CG de n barras φ (mm) em camadas, como o «CG» do RELGER do TQS V26: ah = máx(2 cm;
     φ) (critério do TQS, sem o 1,2·dmáx da 18.3.2.2); cada camada leva o maior k com k·φ + (k − 1)·ah + `adicional`
@@ -1416,12 +1442,8 @@ def cg_camadas_tqs(n: int, phi: float, bw: float, c: float, phi_t: float, brita:
     de cima para baixo, a última com o resto (pode ter uma barra); camada i a c + φt + φ/2 + i·(φ + av), av = máx(2 cm;
     φ; 0,5·dmáx) (18.3.2.2)."""
     d = phi / 10.0
-    ah = max(AH_MINIMO_TQS, d)
     av = max(2.0, d, 0.05 * brita)
-    livre = bw - 2.0 * (c + phi_t / 10.0)
-    k = 1
-    while (k + 1) * d + k * ah + adicional < livre - 1e-9:
-        k += 1
+    k = barras_por_camada_tqs(phi, bw, c, phi_t, adicional)
     soma, resto, i = 0.0, n, 0
     while resto:
         m = min(k, resto)
@@ -1465,7 +1487,14 @@ def _d_comprimida(dl: float, d_tracionada: float, par: ParametrosViga) -> float:
     """D-2443: d′ (m) da armadura comprimida da armadura dupla (17.2.4.1): o d′ fixo da face oposta com
     `comprimida_fixa_d`, senão o mesmo d′ das tracionadas (antes). RELDTFPS do TQS V25 (EST-OP-TRANS-16, Tipo 1, V6
     15 × 50, Mk 21,69 tf·m, CG 14,9): As 23,16 e Asl 15,24; com o d′ fixo de 5 cm na comprimida, 23,10 e 15,16."""
-    return dl if par.comprimida_fixa_d else d_tracionada
+    if not par.comprimida_fixa_d:
+        return d_tracionada
+    return _d_comprimida_da_bitola(par.phi_comprimida_d, par) if par.phi_comprimida_d > 0.0 else dl
+
+
+def _d_comprimida_da_bitola(phi: float, par: ParametrosViga) -> float:
+    """D-2607: d′ (m) da comprimida = c + máx(φt; 6 mm) + φ/2."""
+    return par.cobrimento + (max(par.phi_estribo, ESTRIBO_MINIMO_CG_TQS) + phi / 2.0) / 1000.0
 
 
 def _escolha_direta(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
@@ -1523,33 +1552,50 @@ def _escolha_direta(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
             return None
 
 
+# D-2607 (VI.11d3c18): constantes da conta das pontas do vão no RELDTFPS do TQS. As 22 primeiras passadas lidas (15 × 50, c = 3,
+# estribos ø5, ø6,3 e ø8) saem na segunda casa com d′ = 4,75 cm = c + 0,5 + 1,25 e x = 0,448·d; o «ycg» das barras é o
+# mesmo com ø5, ø6,3 e ø8 (estribo de 6 mm); a tolerância das barras fica entre 2,99 e 3,05 % (13 edifícios); com mais
+# de 6 camadas o TQS desiste do CG e a conta para
+D_INICIAL_CONTA_VAO_TQS = 0.0175                # m, além do cobrimento
+XD_LIMITE_CONTA_VAO_TQS = 0.448
+TOLERANCIA_CONTA_VAO_TQS = 0.03
+CAMADAS_CONTA_VAO_TQS = 6
+PHI_COMPRIMIDA_TQS = 10.0                       # mm
+
+
 def comprimida_na_conta_do_vao(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim) -> float | None:
     """D-2569 (VI.11d2s6): a As′ (cm²) do negativo de armadura dupla na conta que o TQS refaz para a armadura de baixo
-    do vão (RELDTFPS, «ESQUERDA/DIREITA DO VÃO»), à parte da do negativo (RELDTFNG, `_escolha_direta`). A 1.ª passada
-    usa o piso do d′ (D-2437); cada passada escolhe na tabela a primeira linha que cobre a As e a seguinte usa o CG
-    dela; para quando o CG não aumenta, e vale a As′ da última conta feita (o maior CG). Sem a bitola única do apoio
-    (D-2436): só o lado do vão. Conferido nas 113 pontas com armadura dupla dos TRANS-5 e TRANS-16. None fora do caso
-    (sem a escolha direta da D-2490, positivo, seção sem solução ou tabela sem linha que cubra)."""
+    do vão (RELDTFPS, «ESQUERDA/DIREITA DO VÃO»), à parte da do negativo (RELDTFNG, `_escolha_direta`). Cada passada
+    escolhe na tabela a primeira linha que cobre a As e a seguinte usa o CG dela; para quando o CG não aumenta, e vale a
+    As′ da última conta feita (o maior CG). Sem a bitola única do apoio (D-2436): só o lado do vão.
+    D-2607 (VI.11d3c18): d′ inicial, limite x/d, tolerância e estribo do CG próprios desta conta (constantes acima), a
+    comprimida em c + máx(φt; 6 mm) + 5 mm, sem parar nos 4 % de Ac da 17.3.5.2.4 (o TQS segue) e parando quando as
+    barras passam de 6 camadas ou da tabela. Não entra na As do dimensionamento. None fora do caso
+    (sem a escolha direta da D-2490, positivo ou seção sem solução)."""
     if not (par.escolha_direta_d and par.tabela_barras_d and par.espacamentos_tqs_d and par.bitolas_d) or md >= 0.0:
         return None
-    d_l = min(max(dl, _d_minimo_do_calculo(h, par)) if par.cg_minimo_d > 0.0 else dl, 0.5 * h)
+    d_l = min(max(dl, par.cobrimento + D_INICIAL_CONTA_VAO_TQS), 0.5 * h)
+    xd = XD_LIMITE_CONTA_VAO_TQS if lim is None else min(lim, XD_LIMITE_CONTA_VAO_TQS)
     while True:
         try:
-            r = fx.dimensionar_md(bw, h, d_l, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim,
-                                  d_linha_comp=_d_comprimida(dl, d_l, par))
+            r = fx.dimensionar_md(bw, h, d_l, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=xd,
+                                  d_linha_comp=_d_comprimida_da_bitola(PHI_COMPRIMIDA_TQS, par))
         except (ValueError, ArithmeticError):
             return None
-        if not math.isfinite(r.as_adotada) or r.excede_as_max:
+        if not math.isfinite(r.as_adotada):
             return None
-        alvo = (1.0 - par.tolerancia_barras_d) * r.as_adotada - 1e-9
+        alvo = (1.0 - TOLERANCIA_CONTA_VAO_TQS) * r.as_adotada - 1e-9
         linha = next(((n, phi) for n, phi in par.tabela_barras_d if n * pm.area_barra(phi) >= alvo), None)
         if linha is None:
-            return None
-        cg = cg_camadas_tqs(*linha, bw * 100.0, par.cobrimento * 100.0, par.phi_estribo, par.brita_d,
-                            ADICIONAL_SUPERIOR_TQS) / 100.0
-        if min(cg, 0.5 * h) <= d_l + 1e-9:
             return r.as_comp
-        d_l = min(cg, 0.5 * h)
+        cabem = barras_por_camada_tqs(linha[1], bw * 100.0, par.cobrimento * 100.0, par.phi_estribo, ADICIONAL_SUPERIOR_TQS)
+        if math.ceil(linha[0] / cabem) > CAMADAS_CONTA_VAO_TQS:
+            return r.as_comp
+        cg = cg_camadas_tqs(*linha, bw * 100.0, par.cobrimento * 100.0, par.phi_estribo, par.brita_d, ADICIONAL_SUPERIOR_TQS)
+        cg = min((cg + (ESTRIBO_MINIMO_CG_TQS - par.phi_estribo) / 10.0) / 100.0, 0.5 * h)
+        if cg <= d_l + 1e-9:
+            return r.as_comp
+        d_l = cg
 
 
 def _flexao_pelo_arranjo_cg(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim, piso: float = 0.0):
@@ -1607,6 +1653,8 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
     esf = redistribuir_esforco(esforco, entrada, par.delta)
     env = esf.envoltoria(ELU)
     crit = par.crit
+    if par.extremo_em_viga_no_eixo:
+        entrada = com_extremos_no_eixo(entrada)
     if crit.mesa_extremo_pelo_momento:
         entrada = mesas_pelo_momento_do_extremo(entrada, env, crit.gama_f)
     conc = fx.concreto(par.fck, crit)

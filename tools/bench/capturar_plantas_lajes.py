@@ -1,7 +1,7 @@
 """Plantas de armação positiva e negativa das lajes de um pavimento do modelo-padrão de lajes (VI.11e3h, D-2558), em DXF e PNG,
 para a aprovação visual. Não precisa da pasta do TQS.
 
-Uso: QT_QPA_PLATFORM=offscreen python tools/bench/capturar_plantas_lajes.py <saída> [--uni | --uni-furo] [--pavimento 1]
+Uso: QT_QPA_PLATFORM=offscreen python tools/bench/capturar_plantas_lajes.py <saída> [--uni | --uni-furo | --geometria] [--pavimento 1]
      [--shaft: a treliçada com shaft da CT.8, EST-OP-TRE-SHAFT]
      [--recorte x0,x1,y0,y1]     (em m da planta; amplia só esse trecho, num segundo PNG)
 """
@@ -20,6 +20,7 @@ def main(argv=None) -> int:
     ap.add_argument("--uni", action="store_true")
     ap.add_argument("--uni-furo", action="store_true")
     ap.add_argument("--shaft", action="store_true")
+    ap.add_argument("--geometria", action="store_true", help="o modelo-padrão de geometria especial, laje lisa com capitéis")
     ap.add_argument("--pavimento", type=int, default=1)
     ap.add_argument("--recorte")
     a = ap.parse_args(argv)
@@ -41,6 +42,12 @@ def main(argv=None) -> int:
     if a.shaft:
         from tools.sonda_trelicada_shaft_tqs import projeto
         proj = projeto()
+    elif a.geometria:
+        from estructo.lajes import trelicada as tl
+        from tools.obra_padrao_geo_tqs import projeto_geometria
+        proj, negativo = projeto_geometria(), tl.negativo
+        # o negativo das bordas não cabe com os critérios padrão e pararia a laje; aqui interessa o cortante
+        tl.negativo = lambda painel, lado, d, m, *r, **k: negativo(painel, lado, d, min(m, 1.0), *r, **k)
     else:
         proj = projeto_lajes(a.uni, uni_furo=a.uni_furo)
     ed = proj.edificios[0]

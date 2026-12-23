@@ -331,7 +331,7 @@ def deslocamentos_els(snap: ct.AnalysisSnapshot, caso: str, direcao: tuple[float
                       fator_u: float = 1.0) -> DeslocamentosEls:
     """Deslocamentos horizontais do caso de vento `caso` (nodal, S.11a) no ELS, 13.3: o caso resolvido no conjunto ELS
     (inércia bruta, sem os redutores de 15.7.3) com o módulo E = fator_modulo·Ecs em todos os materiais (critério
-    `els_fator_modulo`, padrão 1,1 como o PORTELS do TQS, D-2603; 1 = Ecs, como o IBRACON 12.7.7) e multiplicado por ψ1
+    `els_fator_modulo`, padrão 1 = Ecs, 14.5.2 e IBRACON 12.7.7; 1,1 nos importados do TQS, D-2603) e multiplicado por ψ1
     (combinação frequente, só o vento) e por `fator_u` (o módulo em tf/m² a 10 kN por tf, D-2603).
     Pisos: as cotas das forças nodais do caso. O deslocamento do piso é o maior, na direção do vento, entre os nós do
     nível (como o ΔP do α, D-369); o relativo é o maior em módulo entre os nós da mesma prumada (x, y a 1 cm) do piso e
@@ -497,7 +497,11 @@ def favt_da_combinacao(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Resul
     chave = (caso, round(psi, 9), tuple(vert), fr)
     gk = cache.get(chave)
     if gk is None:
-        gk = cache[chave] = dp.gama_z(snap, resultados, cargas, deslocamentos=desl)
+        if caso in dp.horizontais(snap, [caso]):
+            gk = _favt_por_partes(snap, resultados, caso, psi, todas, tuple(vert), fr, cache)
+        else:                               # vento com carga vertical: a conta inteira
+            gk = dp.gama_z(snap, resultados, cargas, deslocamentos=desl)
+        cache[chave] = gk
     gk = replace(gk, combinacao=cargas.nome)
     avisos = list(av_caso)
     favt = None
@@ -510,20 +514,91 @@ def favt_da_combinacao(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Resul
     return caso, psi, fv, vert, fr, gk, gz_caso, favt, avisos
 
 
-def favt_do_projeto(projeto, edificio, snap, resultados):
+def _favt_por_partes(snap, resultados, caso, psi, todas, vert, fr, cache) -> dp.GamaZ:
+    """O γz característico do FAVt por superposição (D-2623): M1 = ψ·M1 do vento e M2 = ψ·M2 do deslocamento do vento +
+    M2 do deslocamento das verticais (frações `fr`), com as verticais × 1 nos dois. O deslocamento é linear nos casos e
+    o M2 das verticais, linear na direção: duas direções de vento bastam para todas (as outras saem por projeção)."""
+    if vert == tuple(todas):
+        gv = cache[caso][0]                                # o caso simples: as mesmas verticais × 1
+    else:
+        gv = cache.get(("vento", caso, vert))
+        if gv is None:
+            gv = cache[("vento", caso, vert)] = gama_z_do_caso(snap, resultados, caso, vert)[0]
+    if gv.direcao == (0.0, 0.0):                           # vento sem resultante: nada tomba
+        return gv
+    base = cache.setdefault(("verticais", vert, fr), [])   # [(direção, M2)] já calculados
+    d = gv.direcao
+    m2 = _projetado(base, d)
+    if m2 is None:
+        c = cm.CombinacaoAnalise("FAVt verticais", cb.ELU, tuple((n, 1.0) for n in vert) + ((caso, 1.0),))
+        m2 = dp.gama_z(snap, resultados, c, deslocamentos=replace(c, parcelas=fr)).delta_m if fr else 0.0
+        base.append((d, m2))
+    m1, dm = psi * gv.m1, psi * gv.delta_m + m2
+    return replace(gv, m1=m1, delta_m=dm, valor=1.0 / (1.0 - dm / m1) if m1 > dp.M1_MINIMO and dm < m1 else None)
+
+
+def _projetado(base, d) -> float | None:
+    """M2 na direção `d` pelos já calculados: na mesma reta, ±; com duas direções independentes, a combinação linear."""
+    for (x, y), m in base:
+        if abs(x * d[1] - y * d[0]) < 1e-9:
+            return m if x * d[0] + y * d[1] > 0.0 else -m
+    if len(base) < 2:
+        return None
+    ((x1, y1), m1), ((x2, y2), m2) = base[:2]
+    det = x1 * y2 - y1 * x2
+    if abs(det) < 0.1:
+        return None                                        # quase paralelas: calcula a direção pedida
+    return (m1 * (d[0] * y2 - d[1] * x2) + m2 * (d[1] * x1 - d[0] * y1)) / det
+
+
+def favt_do_projeto(projeto, edificio, snap, resultados, cache: dict | None = None):
     """D-1711: a função {combinação → FAVt} que a 2ª ordem global do dimensionamento usa (`desaprumo.segunda_ordem_global`,
-    parâmetro `favt`), com o γf das variáveis e as frações dos critérios; None com o critério `gama_z_favt` desligado."""
+    parâmetro `favt`), com o γf das variáveis e as frações dos critérios; None com o critério `gama_z_favt` desligado.
+    `cache`: o de `cache_do_portico`, para vigas, pilares e fundações do mesmo pórtico não repetirem a conta."""
     from estructo import criterios as cr
     if cr.valor_efetivo("gama_z_favt", projeto.criterios, edificio.norma, edificio=edificio.id).valor < 0.5:
         return None
     coef, _psi = cm.coeficientes_do_projeto(projeto, edificio)
     fracoes = fracoes_do_projeto(projeto, edificio)
-    cache: dict = {}
+    cache = {} if cache is None else cache
 
     def favt(c):
         f = favt_da_combinacao(snap, resultados, c, coef.gama_q, fracoes, cache)
         return None if f is None else (f[7], tuple(f[8]))
     return favt
+
+
+CACHE_FAVT = "favt_dos_porticos"       # no `PorticoResolvido`: {pórtico: cache do FAVt}
+
+
+def cache_do_portico(portico, qual: str = "") -> dict | None:
+    """O cache do FAVt do pórtico resolvido (`qual`: "" o principal, "enrijecido" ou "vtn"), guardado nele. O dos outros
+    dois começa com o que é do vento (os horizontais são os mesmos casos nos três). None na tupla simples (testes)."""
+    todos = getattr(portico, CACHE_FAVT, None)
+    if todos is None:
+        todos = {}
+        try:
+            setattr(portico, CACHE_FAVT, todos)
+        except AttributeError:
+            return None
+    if qual not in todos:
+        do_vento = {k: v for k, v in todos.get("", {}).items()
+                    if not isinstance(k, tuple) or k[0] == "vento"} if qual else {}
+        todos[qual] = do_vento
+    return todos[qual]
+
+
+def favt_do_auxiliar(projeto, edificio, portico, qual: str):
+    """D-2623: a função {combinação → FAVt} do pórtico `qual` ("enrijecido" ou "vtn") do pórtico resolvido, com o
+    deslocamento das verticais dele, como o PORALF do TQS, que dá um FAVt por combinação dos casos principais (transição ×
+    MULETR) e outro por combinação do VTN. None sem o pórtico, sem o FAVt (`gama_z_favt`) ou com o critério
+    `favt_por_portico` desligado (o do principal nos três)."""
+    from estructo import criterios as cr
+    par = getattr(portico, qual, None)
+    if par is None or cr.valor_efetivo("favt_por_portico", projeto.criterios, edificio.norma,
+                                       edificio=edificio.id).valor < 0.5:
+        return None
+    return favt_do_projeto(projeto, edificio, par[0], par[1], cache=cache_do_portico(portico, qual))
 
 
 def _pior(gz: float | None) -> float:

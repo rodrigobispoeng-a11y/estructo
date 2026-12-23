@@ -72,6 +72,8 @@ class ProcessamentoMixin:
         # GD.5 (14/12/2026): o último global guardado antes da janela dos relatórios (que também o guarda): o «Gerar
         # detalhamento» reaproveita as grelhas dele mesmo sem a janela (emissão sem tela, `tools/emitir_obra`)
         self.resultado_global = (e.id, r, titulo, duracao)
+        if not r.cancelado:
+            self._conferir_tabela_de_cargas(e)
         # GD.9: e em disco, fora do projeto, para o «Gerar detalhamento» do projeto aberto de novo
         from estructo.analitico import memoria_grelhas as mg
         mg.guardar(e, self.assinaturas_global[e.id], dict(getattr(r, "vigas", None) or {}))
@@ -79,6 +81,22 @@ class ProcessamentoMixin:
         coleta_lixo.congelar_resultados()   # VE.14: o resultado guardado sai das coletas de ciclos depois da completa
         self.mostrar_relatorio_global(e, r, titulo, duracao)
         return r
+
+    def _conferir_tabela_de_cargas(self, e) -> None:
+        """SF.5: as reações do global contra as da tabela geral de cargas na prancha de locação; se mudaram, a folha
+        fica desatualizada."""
+        from estructo.desenho import tabela_cargas_folha as tcf
+        try:
+            titulos = tcf.conferir(self.projeto, e)
+        except Exception as erro:                 # noqa: BLE001 (a conferência não derruba o processamento)
+            self.lista_processamento.addItem(f"Tabela geral de cargas: não conferida ({erro})")
+            return
+        if titulos:
+            self.projeto.registrar_alteracao()
+            self.lista_processamento.addItem("Tabela geral de cargas: as reações mudaram; atualize a folha "
+                                             + ", ".join(titulos))
+            if hasattr(self, "_atualizar_no_edificios"):
+                self._atualizar_no_edificios()
 
     def mostrar_relatorio_global(self, e, r, titulo: str = "Processamento global", duracao: float | None = None):
         """Pedido do Eng. Rodrigo (22/11/2026): ao fim do global, a janela com a lista de erros, elementos sem
@@ -520,6 +538,8 @@ class ProcessamentoMixin:
                 res = dtl.sem_refazer(res, list(res.refeitos_emitidos))
         if not res.diferenca.vazia and not self._executar_dominio(res.diferenca):
             return "Detalhamento: não aplicado ao projeto"
+        from estructo.modelo.invalidacao import detalhes_refeitos
+        detalhes_refeitos(e, r.detalhes)          # SF.6: as folhas de armação que esperavam este global
         for aviso in res.avisos:
             self.lista_processamento.addItem(f"Detalhamento: {aviso}")
         self.atualizar_pasta()

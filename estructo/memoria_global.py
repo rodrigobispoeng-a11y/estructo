@@ -93,7 +93,8 @@ def conteudo_do_modelo(projeto, edificio) -> bytes | None:
     """O pickle do conteúdo exato que o global lê: o edifício sem a documentação (`FORA_DA_ASSINATURA`, menos os perfis
     de cabo) e sem os campos de desenho e as revisões dos elementos e pavimentos, mais os demais dados do projeto (sem os
     outros edifícios). None quando não se converte (então nada é lido nem guardado)."""
-    from estructo.processamento import FORA_DA_ASSINATURA
+    from estructo.processamento import FORA_DA_ASSINATURA, sem_opcoes_de_desenho
+    edificio = sem_opcoes_de_desenho(edificio)
     try:
         fora = set(FORA_DA_ASSINATURA) - {"perfis_cabos"}
         classe, campos = _puro(edificio)

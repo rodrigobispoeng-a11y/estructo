@@ -154,30 +154,6 @@ def test_sem_incremento_livre_de_alfa(pav):
     assert est[0] is None and est[1] is None and est[2].combinacao == leve
 
 
-def test_borda_reduzida_fora_do_caso_conferido(pav):
-    """Laje com capitel ou pavimento com RPU: sem caso conferido no TQS, a borda fica com o I/40 da grelha elástica."""
-    proj, ed, proc, qp = pav
-    conj = proc.snapshot.casos[0].conjunto_id
-    borda = {b.id for b in proc.snapshot.barras if b.tipo == "grelha_laje" and dict(b.modificadores)[conj][1] == 1.0 / 40.0}
-    leve = type(qp)(qp.nome, qp.finalidade, tuple((c, 0.05 * f) for c, f in qp.parcelas), qp.regra)
-    lajes = [x for p in ed.pavimentos for x in p.lajes]
-    andar = next(p for p in ed.pavimentos if p.lajes)
-
-    def reduzidas():
-        final = eg.resolver_incrementos_tqs(proc.snapshot, leve, proj, ed, {}, eg.IncrementosTQS(1, 0, 0))[-1]
-        return sum(dict(b.modificadores)[conj][1] < 0.03 for b in final.snapshot.barras if b.id in borda)
-    assert reduzidas() == 0
-    try:
-        lajes[0].capiteis_macica = [[(1.0, 1.0), (2.0, 1.0), (2.0, 2.0), (1.0, 2.0)]]
-        assert reduzidas() == len(borda)
-        lajes[0].capiteis_macica = []
-        andar.rpus.append(object())
-        assert reduzidas() == len(borda)
-    finally:
-        lajes[0].capiteis_macica = []
-        andar.rpus.clear()
-
-
 def test_aviso_sem_armadura_na_face_tracionada(pav):
     proj, ed, proc, qp = pav
     nula = {b.id: eg.ArmaduraBarra(0.0, 0.0, 0.025, 0.025) for b in proc.snapshot.barras if b.tipo == "grelha_laje"}

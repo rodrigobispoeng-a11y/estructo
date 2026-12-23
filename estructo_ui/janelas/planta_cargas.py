@@ -296,6 +296,8 @@ def abrir(janela) -> None:
         casos, escolhidos, linhas, _av = pc.processar(projeto, e, portico, opcoes)
         pav = pcd.pavimento_da_fundacao(e)
         doc = pcd.documento(e, pav.id, casos, escolhidos, linhas, opcoes)
+        from estructo.desenho import tabela_cargas_folha as tcf
+        doc.aplicacao["reacoes"] = tcf.marca(projeto, e, opcoes)          # SF.5: o modelo de onde vieram as reações
         dif, folha = gf.tabela_de_cargas_na_locacao(e, doc, projeto.criterios_pranchas)
     from estructo_ui.desfazer import AlterarValor
     pilha = janela.pilha_desfazer
@@ -311,6 +313,8 @@ def abrir(janela) -> None:
     pilha.endMacro()
     if not feito:
         return
+    if folha is not None:
+        tcf.em_dia(e, folha.id)
     onde = f"na folha {folha.titulo}" if folha is not None else "no projeto (sem prancha de locação; " \
         "o «Gerar detalhamento» a põe na locação)"
     janela.statusBar().showMessage(f"Planta de cargas: tabela com {len(linhas)} elemento(s) e {len(escolhidos)} "

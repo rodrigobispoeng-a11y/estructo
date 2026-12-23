@@ -1926,6 +1926,7 @@ def _larguras_do_resto(projeto, edificio, laje, snap, geo, r, outras: dict) -> d
         largura[bid] = w
         direcao[bid] = "x" if abs(xb - xa) >= abs(yb - ya) else "y"
     celulas = {i for i in outras if celula.get(direcao[i]) and abs(largura[i] - celula[direcao[i]]) < 1e-4}
+    _dividir_nos_cruzamentos_da_moldura(snap, secoes, nos, por_id, largura, direcao, celulas)      # D-2616
     if not celulas:
         return largura
     # as barras de célula de uma direção, emendadas nos nós onde não chega nervura, formam o trecho de uma célula
@@ -1964,6 +1965,42 @@ def _larguras_do_resto(projeto, edificio, laje, snap, geo, r, outras: dict) -> d
             for i in ids:
                 largura[i] = max(largura[i] - largura[i] ** 2 / (2.0 * comp), 0.0)
     return largura
+
+
+def _dividir_nos_cruzamentos_da_moldura(snap, secoes, nos, por_id, largura: dict, direcao: dict, celulas: set) -> None:
+    """D-2616: na nervurada com a moldura do furo (`lajes.macicos_bi`), as tiras dela e as faixas de borda levam o resto
+    proporcional a a = b·(1 − Σb_cruz/(2L)): no quadrado em que duas barras maciças se cruzam cada uma tira a metade, como as
+    células da D-2421 e as barras da unidirecional (D-2558). Medido no FOR0003M.GRE do TQS V25 (EST-OP-LAJES, L5; PP,
+    permanente e variável, tf/m): faixa de borda (b 0,372, L 5,00) 0,199, 0,024 e 0,035; tira (b 0,334, L 1,83) 0,157, 0,019 e
+    0,028. Muda `largura` no lugar; sem a moldura não muda nada."""
+    linhas: dict = defaultdict(list)
+    for i in largura:
+        if i in celulas:
+            continue
+        k = 0 if direcao[i] == "x" else 1
+        a, b = nos[por_id[i].no_i], nos[por_id[i].no_j]
+        linhas[(k, round(a[1 - k], 3), round(largura[i], 6))].append((min(a[k], b[k]), max(a[k], b[k]), i))
+    trechos = []                                       # [direção, coordenada, u0, u1, b, barras]
+    for (k, c, w), q in sorted(linhas.items()):
+        novo = True
+        for u0, u1, i in sorted(q):
+            if not novo and u0 - trechos[-1][3] < 1e-3:
+                trechos[-1][3] = max(trechos[-1][3], u1)
+                trechos[-1][5].append(i)
+            else:
+                trechos.append([k, c, u0, u1, w, [i]])
+            novo = False
+    pontas = {(round(nos[n][0], 3), round(nos[n][1], 3)) for b in snap.barras for n in (b.no_i, b.no_j)
+              if b.secao_id in secoes and secoes[b.secao_id].forma == "T_nervura"}
+
+    def na_nervura(k, c, u):
+        return (round(u, 3), round(c, 3)) in pontas if k == 0 else (round(c, 3), round(u, 3)) in pontas
+    if not any(na_nervura(k, c, u0) and na_nervura(k, c, u1) for k, c, u0, u1, _w, _ids in trechos):
+        return
+    for k, c, u0, u1, w, ids in trechos:
+        cruza = sum(q[4] for q in trechos if q[0] != k and u0 - 1e-3 <= q[1] <= u1 + 1e-3 and q[2] - 1e-3 <= c <= q[3] + 1e-3)
+        for i in ids:
+            largura[i] = w * max(1.0 - cruza / (2.0 * (u1 - u0)), 0.5)
 
 
 def _nervurada_tqs_aplica(projeto, edificio, laje, r, barras, chave: str) -> bool:

@@ -82,6 +82,19 @@ def test_processo_pronto_que_caiu_nao_derruba_a_emissao(tmp_path, em_spawn):
         prontos.fechar()
 
 
+def test_processo_morto_conta_antes_de_o_executor_perceber():
+    """O executor só se marca quebrado quando a linha de controle dele vê o processo morto; antes disso a emissão recebia
+    um executor sem processos e caía com BrokenProcessPool."""
+    from types import SimpleNamespace
+    morto, vivo = SimpleNamespace(is_alive=lambda: False), SimpleNamespace(is_alive=lambda: True)
+    prontos = object.__new__(emt.ProcessosProntos)
+    prontos._linha = SimpleNamespace(join=lambda: None)
+    prontos._executor = SimpleNamespace(_broken=False, _shutdown_thread=False, _processes={1: vivo, 2: morto})
+    assert prontos.executor() is None
+    prontos._executor._processes = {1: vivo}
+    assert prontos.executor() is prontos._executor
+
+
 def test_fechar_em_qualquer_hora_nao_deixa_nada_na_pasta_temporaria(tmp_path, em_spawn, monkeypatch):
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
     _projeto, e = _obra()

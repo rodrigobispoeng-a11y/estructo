@@ -361,8 +361,11 @@ class _Gerador:
             # D1-4 do CT-D1 (D-183): a grelha do pavimento repetido é uma só, a da repetição típica: o TQS V26 usa o
             # pé-direito do tipo dos dois lados (Σ = 2/h), em qualquer ocorrência, e o pavimento acima da última não
             # entra. O lance de baixo da primeira ocorrência também vira h (o .LST só lista um pé-direito; hipótese)
+            # D-2591 (VI.11b2c4): vale também para o pilar que morre na última ocorrência (P6 e P7 da
+            # EST-OP-PROTENDIDAS-19V): na repetição típica ele continua, e a grelha é a mesma
             h = float(self.pav.pe_direito)
-            return (h if abaixo else None), (h if acima else None)
+            continua = acima or (abaixo and self.abaixo is not None and self.abaixo.pavimento_id == self.pav.id)
+            return (h if abaixo else None), (h if continua else None)
         mais_baixa = min((i.cota for i in self.ed.instancias()), default=self.z)
         if (fundacao and abaixo is None and abs(self.z - mais_baixa) > pg.TOL and not self.nivel
                 and getattr(pilar, "nasce_em", "") == APOIOS_PILAR[0]):

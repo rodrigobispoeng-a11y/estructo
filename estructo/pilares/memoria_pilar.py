@@ -194,6 +194,12 @@ def _solicitacoes(la, res) -> me.Secao:
 def _flexao(la, res) -> me.Secao:
     blocos = [me.Paragrafo("Aproveitamento η na superfície de interação da seção armada (domínios de deformação da "
                            "17.2.2), com Nd constante: η ≤ 1 atende.")]
+    n = getattr(res.escolha.secao, "divisoes_malha", 0)
+    if n:                                                                 # D-2626: hipótese marcada na memória
+        blocos.append(me.Paragrafo(
+            f"Hipótese (critério «pilares_secao_malha_tqs»): os encurtamentos limites do concreto valem no centro do quadro "
+            f"extremo de uma malha de {n} × {n} da seção, a 1/{2 * n} do lado para dentro da face, e não na borda. "
+            "A armadura fica até cerca de 4 % menor que com o limite na borda."))
     for estacao, v in res.escolha.resultado.por_estacao().items():
         s = v.secao
         blocos.append(me.Verificacao(

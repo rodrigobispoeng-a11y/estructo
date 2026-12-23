@@ -132,3 +132,33 @@ def test_nervura_com_aco_homogeneizada(modelo):
     for bid in aco:
         _b, s, i = barras[bid]
         assert i == pytest.approx(i1 * dict(s.dimensoes)["largura"] / 0.61, rel=2e-3)
+
+
+def test_laje_com_rpu_nao_fissura(modelo):
+    """Laje atravessada por uma RPU: o TQS não leva o aço dela à grelha não linear (as 6 516 barras saem sem As no FOR0003N.GRE do
+    modelo-padrão de protendidas) e a inércia fica a da seção de concreto em todos os incrementos, com Ma até 9 × Mr. A laje
+    vizinha, sem RPU, fissura; com o critério em «Fissurar com a armadura passiva», as duas fissuram."""
+    from estructo.modelo import Criterio
+    from estructo.modelo.protensao_lajes import RegiaoProtensaoUniforme
+    proj, ed, _pav = modelo
+    pav = next(p for p in ed.pavimentos if p.nome == "Piso 1")
+    com, sem = pav.lajes[:2]
+    xs, ys = [p[0] for p in com.contorno], [p[1] for p in com.contorno]
+    y = min(ys) + 0.4 * (max(ys) - min(ys))
+    criterios = list(proj.criterios)
+    pav.rpus.append(RegiaoProtensaoUniforme(pontos=[(min(xs), y), (max(xs), y)]))
+    try:
+        integra, final = _inercias(modelo, "Piso 1", 4.0, incrementos=(4, 1, 1))
+        proj.criterios.append(Criterio("grelha_nl_laje_protendida", "Fissurar com a armadura passiva", "edifício", ed.id))
+        fissurada, _ = _inercias(modelo, "Piso 1", 4.0, incrementos=(4, 1, 1))
+    finally:
+        pav.rpus.clear()
+        proj.criterios[:] = criterios
+    esperado = _inercia_t(16.05, 30.0, 61.0, 5.0)
+
+    def menor(barras, laje):
+        return min(i / (esperado * dict(s.dimensoes)["largura"] / 0.61) for b, s, i in barras.values()
+                   if s.forma == "T_nervura" and b.origem[0].elemento_id == laje.id)
+    assert menor(integra, com) == pytest.approx(1.0, rel=2e-3)
+    assert menor(integra, sem) < 0.6 and menor(fissurada, com) < 0.6
+    assert any(a.startswith("S4C-PROTENDIDA-INTEGRA") for a in final.avisos)

@@ -692,6 +692,18 @@ def _secao_da_rigidez(sec: fx.Secao, escala: float, analitica: ct.SecaoAnalitica
     return sec, escala
 
 
+INTEGRA, FISSURA = "Sem fissurar, como o TQS", "Fissurar com a armadura passiva"
+
+
+def _lajes_protendidas_integras(projeto, edificio) -> frozenset[str]:
+    """D-2630: as lajes atravessadas por uma RPU. O TQS não passa a armadura delas à grelha não linear (as barras saem sem As
+    no FOR<n>N.GRE) e elas ficam com a inércia bruta em todos os incrementos, também acima do Mr."""
+    if cr.valor_efetivo("grelha_nl_laje_protendida", projeto.criterios, edificio.norma, edificio=edificio.id).valor != INTEGRA:
+        return frozenset()
+    from estructo.lajes.pavplus import lajes_sob_a_rpu
+    return frozenset(la.id for p in edificio.pavimentos for r in p.rpus for la in lajes_sob_a_rpu(p, r, p.lajes))
+
+
 def resolver_incrementos_tqs(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edificio,
                              armaduras: dict[str, ArmaduraBarra] | None = None,
                              inc: IncrementosTQS | None = None) -> tuple[ResultadoNaoLinear | None, ...]:
@@ -720,6 +732,9 @@ def resolver_incrementos_tqs(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise,
     rc = ss.ResolucaoComTrocas(pr.s0, c.nome, guardadas=(nu.MontagemGuardada(), nu.MontagemGuardada()))
     guardado: dict = {}
     sem_tracao: set[str] = set()
+    protendidas = _lajes_protendidas_integras(projeto, edificio)
+    integras = {bid for bid, b in barras.items() if b.tipo == "grelha_laje" and b.origem and b.origem[0].elemento_id in protendidas}
+    acima_do_mr: set[str] = set()
 
     def fator(bid: str, my: float, res) -> float:
         sec, escala = alvo[bid]
@@ -732,7 +747,10 @@ def resolver_incrementos_tqs(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise,
             ae = m6118.ES_ACO_PASSIVO / (res.modulos[b.material_id][0] / 1.0e3)
             fct = m6118.resistencia_tracao_media(mat.fck, edificio.norma)
             a = armaduras.get(bid)
-            if a is None:
+            if bid in integras:
+                i1 = i2 = sec.inercia
+                mr = propriedades_tqs(sec, positivo, ae, 0.0, 0.0, dl, fct)[1]
+            elif a is None:
                 i1, mr, _i2 = propriedades_tqs(sec, positivo, ae, 0.0, 0.0, dl, fct)
                 i2 = propriedades_tqs(sec, positivo, ae, (taxa_laje if laje else taxa) * sec.area, 0.0, dl, fct)[2]
             else:
@@ -742,6 +760,8 @@ def resolver_incrementos_tqs(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise,
         ma = abs(my) / escala * 100.0
         if p[2] <= 0.0 and ma > p[1]:
             sem_tracao.add(bid)
+        if bid in integras and ma > p[1]:
+            acima_do_mr.add(bid)
         return rigidez_tqs(p[0], p[1], p[2], ma) / p[3]
 
     res = rc.resolver({}).completo()                                  # só os eixos e os módulos: a rigidez é a da bruta
@@ -762,6 +782,9 @@ def resolver_incrementos_tqs(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise,
             ck = replace(c, parcelas=tuple((caso, f * k / inc.total) for caso, f in c.parcelas))
             sk = _com_fatores(_caso_da_combinacao(snap, ck, hash_=False), base, pr.conjunto, fatores, hash_=k == inc.total)
             avisos = pr.avisos + ([_aviso_sem_tracao(sem_tracao)] if sem_tracao else [])
+            if acima_do_mr:
+                avisos.append(f"S4C-PROTENDIDA-INTEGRA: {len(acima_do_mr)} barra(s) de laje protendida passam do momento de "
+                              "fissuração e seguem com a inércia bruta, como no TQS (critério grelha_nl_laje_protendida, D-2630)")
             marcados[k] = ResultadoNaoLinear(c if k == inc.total else ck, sk, replace(soma, hash_snapshot=sk.hash),
                                              dict(fatores), k, tuple(avisos), tuple(historia))
         if k < inc.total:

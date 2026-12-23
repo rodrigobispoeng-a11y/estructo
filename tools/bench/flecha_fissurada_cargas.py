@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import math
+from dataclasses import replace
 from pathlib import Path
 
 from estructo.tqs import texto_de_bytes
@@ -53,6 +54,7 @@ def main(argv=None) -> None:
     ap.add_argument("--proprio", action="store_true")
     ap.add_argument("--vao", type=float, default=6.0, help="lado do painel para o resumo (m)")
     ap.add_argument("--pasta-tqs", default="", help="pasta do edifício no TQS (outro modelo que não o de cargas)")
+    ap.add_argument("--parcelas", default="", help="«caso=fator;…» no lugar da quase permanente do Estructo (a mesma do TQS)")
     a = ap.parse_args(argv)
     from estructo.analitico import els_grelha as eg
     from estructo.fundacoes.blocos.processamento import tipos_dos_casos
@@ -98,6 +100,10 @@ def main(argv=None) -> None:
                 else:
                     sem += 1
     qp = hp.qp_de_flecha(proc.combinacoes, proj, e)
+    if a.parcelas:
+        k = hp.fator_modulo_servico(proj, e)
+        pares = (x.rsplit("=", 1) for x in a.parcelas.split(";"))
+        qp = replace(qp, parcelas=tuple((caso, k * float(f)) for caso, f in pares))
     estagios = eg.resolver_incrementos_tqs(snap, qp, proj, e, arm) if a.metodo == "tqs" else eg.resolver_por_parcelas(
         snap, qp, proj, e, arm, eg.grupos_da_flecha(qp, tipos_dos_casos(snap)), 1)
     longo = pr.LongoPorParcelas(estagios, (1.5, 1.3, 0.0), "")

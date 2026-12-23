@@ -50,12 +50,12 @@ def main(argv=None) -> int:
         Frontend(RenderContext(d), MatplotlibBackend(ax), config=cfg).draw_layout(d.modelspace())
         ax.margins(0)
         ax.set_axis_off()
-        fig.savefig(out / f"{nome}.png", dpi=150, bbox_inches="tight")
+        fig.set_size_inches(18, 13)                   # o desenho encolhe a figura para a proporção dele
+        fig.savefig(out / f"{nome}.png", dpi=170, bbox_inches="tight")
         if a.recorte:
-            x0, x1, y0, y1 = (float(v) for v in a.recorte.split(","))
-            k = 1000.0 / getattr(doc, "escala", 1000.0) if ax.get_xlim()[1] - ax.get_xlim()[0] > 60 else 1.0
-            ax.set_xlim(x0 * k, x1 * k)
-            ax.set_ylim(y0 * k, y1 * k)
+            x0, x1, y0, y1 = (float(v) * 100 for v in a.recorte.split(","))       # o DXF das plantas sai em cm
+            ax.set_xlim(x0, x1)
+            ax.set_ylim(y0, y1)
             fig.savefig(out / f"{nome}-recorte.png", dpi=150, bbox_inches="tight")
         plt.close(fig)
     return 0

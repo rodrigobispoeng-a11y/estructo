@@ -139,7 +139,6 @@ def test_v_acima_do_limite_no_meio_e_um_trecho_so():
 
 def test_planta_e_memoria_com_o_estribo_da_tira(lajes):
     from estructo.aplicacoes import laje_desenho as ld
-    from estructo.lajes import dimensionamento as dm
     from estructo.lajes import memoria as me
     texto = me.texto(me.memoria_laje(lajes["L5"]))
     assert "Faixa maciça em x, y = 6,96 m" in texto and "pede armadura transversal" not in texto
@@ -147,7 +146,7 @@ def test_planta_e_memoria_com_o_estribo_da_tira(lajes):
     ed = proj.edificios[0]
     docs, avisos = ld.documentos(proj, ed, pavimentos={ed.pavimentos[1].id})
     assert not any("armadura transversal" in a for a in avisos)
-    pos = next(d for d in docs if d.aplicacao.get("face") == dm.INFERIOR)
+    pos = next(d for d in docs if d.aplicacao.get("face") == ld.CISALHAMENTO)      # D-2615
     na_tira = [o.ferro for o in pos.objetos if o.ferro is not None and o.ferro.tipo == "estribo"
                and 6.925 < o.ferro.faixa[0][1] < 7.0]
     assert [f.faixa[3] for f in na_tira] == [3, 3]

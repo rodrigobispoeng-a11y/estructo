@@ -11,6 +11,8 @@ resumo em `docs/desenho/LAJES-REFERENCIA.md` 2 e 3), com as regras já firmadas 
 - a chamada paralela ao trecho reto e centrada nele, do lado oposto às dobras, numa linha «35 N1 ø 8 C/19 C=324»
   quando cabe no trecho reto e em duas («15 N1 ø 5» / «C/19 C=72») quando o ferro é curto (ponto decimal), com o comprimento do trecho reto do outro lado e o de cada dobra junto da ponta
   (L_3_14/L_3_15; pedido do Eng. Rodrigo, 21/11/2026: o texto alinhado com o ferro);
+- os estribos numa planta própria, «Armadura de cisalhamento», separada das de flexão (pedido do Eng. Rodrigo, 23/12/2026,
+  D-2615), só no pavimento que os tem;
 - título «<pavimento> - Armadura positiva» em cima e «(ESCALA 1:50)» em linha própria logo abaixo;
 - sem tabela, resumo ou notas no detalhe: só na prancha (regra de 16/11/2026);
 - cantos vivos nas dobras das barras de bitola menor que 12.5 mm; arco do pino só a partir de 12.5 (21/11/2026);
@@ -62,7 +64,8 @@ DIMENSAO_MM = DIM_MM              # dimensão de viga e pilar, igual à da laje 
 AFASTA_TITULO_VIGA_MM = 1.0      # do título da viga até a linha da face
 ROTULO_MM = NOME_MM                # título de vigas e pilares, igual ao da laje (3 mm; pedido de 22/11/2026)
 ESPACO_TITULO_MM = 6.0           # livre entre o topo do desenho e a base da escala do título (22/11/2026)
-ROTULOS = {dm.INFERIOR: "Armadura positiva", dm.SUPERIOR: "Armadura negativa"}
+CISALHAMENTO = "cisalhamento"      # D-2615: a «face» da planta só com os estribos (não é inferior nem superior)
+ROTULOS = {dm.INFERIOR: "Armadura positiva", dm.SUPERIOR: "Armadura negativa", CISALHAMENTO: "Armadura de cisalhamento"}
 
 
 def titulo_da_planta(pavimento, nome: str) -> str:
@@ -77,7 +80,7 @@ def titulo_da_planta(pavimento, nome: str) -> str:
     pav = f"PAV. {curto}"                  # «PAV.» em todos, cobertura e ático também (Rodrigo, 09/12/2026)
     resto = nome[len(pavimento.nome):] if nome.startswith(pavimento.nome) else f" - {nome}"
     for r in ROTULOS.values():
-        resto = resto.replace(r, r.title())
+        resto = resto.replace(r, r.title().replace(" De ", " de "))
     return f"{pav}{resto}"
 TIPO = "laje"
 BITOLA_COM_ARCO = 12.5           # mm: abaixo dela os cantos das dobras ficam vivos na planta (Eng. Rodrigo, 21/11/2026)
@@ -386,29 +389,19 @@ def _chave_estribo(e) -> tuple:
 
 
 def ferros_dos_estribos(processadas, proxima: int, escala: int) -> tuple[list, int, dict, set]:
-    """Fatia 7 de lajes (28/11/2026, D-501): a faixa de estribos de cada grupo de nervuras na planta positiva, como a
-    faixa de cisalhamento do TQS (docs id 3896): ao longo da nervura do meio do grupo, da 1ª à última peça (o 1º estribo
+    """Fatia 7 de lajes (28/11/2026, D-501): a faixa de estribos de cada grupo de nervuras na planta de cisalhamento
+    (D-2615), como a faixa de cisalhamento do TQS (docs id 3896): ao longo da nervura do meio do grupo, da 1ª à última peça (o 1º estribo
     a s/2 da face do apoio), ou ao longo do trecho da faixa maciça que pede estribo (D-2610). Na planta, a faixa leva um hexágono com o número do detalhe (pedido do Eng. Rodrigo,
     28/11/2026); o detalhe abaixo da planta (`detalhes_dos_estribos`) desenha o estribo com a descrição «7x9 N5 ø 5.0
     C/12 C=34» (7 nervuras com 9 estribos). Faixas com a mesma descrição têm o mesmo número. Devolve os objetos, a
     última marca, {número: (estribo, descrição, {na faixa maciça?})} e os ids dos ferros afastados do apoio (D-2611)."""
     from estructo.desenho import ferro_desenho as fd
-    from estructo.lajes import nervurada as nvm
-
-    def nv_desloc(nd, fe):
-        return nvm.DESLOCAMENTO_VIZINHA * (fe.faixa or nd.secoes[fe.direcao].bw)
     objetos, marcas, croquis, numeros = [], {}, {}, {}
     afastados: set = set()
     com = [lp for lp in processadas if getattr(lp, "nervurada", None) is not None]
     # as faixas maciças por último: não mudam a numeração dos detalhes das nervuras (D-2610)
     for lp, macica in [(lp, False) for lp in com] + [(lp, True) for lp in com]:
         nd = lp.nervurada
-        p = lp.painel
-        barras = {}
-        for pos in lp.armacao.da_face(dm.INFERIOR):           # alinhamentos das barras representativas
-            for fx in pos.faixas:
-                k = 1 if (fx.direcao or pos.direcao) == "x" else 0
-                barras.setdefault(fx.direcao or pos.direcao, set()).add(round(fx.eixo[0][k], 3))
         for fe in nd.faixas_estribos:
             e = fe.estribo
             if e.quantidade <= 0 or bool(fe.faixa) != macica:
@@ -418,17 +411,8 @@ def ferros_dos_estribos(processadas, proxima: int, escala: int) -> tuple[list, i
                 proxima += 1
                 marcas[chave] = proxima
             cs = sorted(fe.coords)
-            usados = barras.get(fe.direcao, set())
-            livres = [c for c in cs if round(c, 3) not in usados]
             meio = 0.5 * (cs[0] + cs[-1])
-            t = min(livres or cs, key=lambda c: abs(c - meio))
-            outra = "y" if fe.direcao == "x" else "x"
-            c0, c1 = p.eixos(outra)
-            centro = 0.5 * (c0 + c1)
-            if not livres:
-                # a nervura é a da barra representativa: a faixa fica dentro dela, levemente deslocada para o lado do
-                # meio da laje, para não parecer a mesma linha (como as barras vizinhas, D-500)
-                t += (1.0 if t < centro else -1.0) * nv_desloc(nd, fe)
+            t = min(cs, key=lambda c: abs(c - meio))      # a nervura do meio do grupo, no eixo dela
             sg = 1.0 if e.lado == "a" else -1.0
             u0 = e.inicio + sg * e.s / 2
             u1 = u0 + sg * (e.quantidade - 1) * e.s
@@ -462,6 +446,39 @@ def ferros_dos_estribos(processadas, proxima: int, escala: int) -> tuple[list, i
             if e.afastado:
                 afastados.add(id(f))
     return objetos, proxima, croquis, afastados
+
+
+def _afastar_titulos_dos_pilares(objetos, estribos, nomes, mm: float) -> None:
+    """D-2615: na planta de cisalhamento, o título do pilar com uma faixa de estribos por cima (a da nervura ao lado do
+    pilar) vai para outro canto do pilar, sem faixa nem texto por baixo. Sem canto livre, fica onde estava."""
+    folga = 1.2 * mm                   # meia largura da seta da faixa
+    pilares = [[tuple(q) for q in o.primitiva.pontos] for o in objetos
+               if o.nivel == N_PILAR and o.primitiva is not None and o.primitiva.fechada]
+    faixas = [(tuple(o.ferro.faixa[0]), tuple(o.ferro.faixa[1])) for o in estribos]
+    textos = [o for o in objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
+    for o in textos:
+        a = o.anotacao
+        if o.nivel != N_ROTULO or a.texto not in nomes or not pilares:
+            continue
+        x0, y0, x1, y1 = _caixa_da_anotacao(a, mm)
+        outros = [_caixa_da_anotacao(t.anotacao, mm) for t in textos if t is not o]
+
+        def livre(c, outros=outros):
+            c = (c[0] - folga, c[1] - folga, c[2] + folga, c[3] + folga)
+            return not any(_segmento_corta_caixa(p, q, c) for p, q in faixas) and not any(
+                _caixas_se_tocam(c, t) for t in outros)
+        if not any(_segmento_corta_caixa(p, q, (x0 - folga, y0 - folga, x1 + folga, y1 + folga)) for p, q in faixas):
+            continue
+        # o pilar do título: o de vértice mais perto da caixa dele
+        pts = min(pilares, key=lambda c: min(math.hypot(q[0] - x0, q[1] - y1) for q in c))
+        px0, px1 = min(q[0] for q in pts), max(q[0] for q in pts)
+        py0, py1 = min(q[1] for q in pts), max(q[1] for q in pts)
+        gap = AFASTA_TITULO_VIGA_MM * mm
+        esq, dir_, baixo, cima = px0 - gap - x1, px1 + gap - x0, py0 - gap - y1, py1 + gap - y0
+        for dx, dy in ((esq, baixo), (dir_, cima), (esq, cima), (dir_, baixo)):
+            if livre((x0 + dx, y0 + dy, x1 + dx, y1 + dy)):
+                a.pontos = [(q[0] + dx, q[1] + dy) for q in a.pontos]
+                break
 
 
 def _seg_no_retangulo(a, b, r) -> bool:
@@ -1039,7 +1056,7 @@ def _posicao_livre_mais_perto(bx, ocupado, lin, af, bate, passo=0.05):
 
 
 def detalhes_dos_estribos(objetos, croquis: dict, escala: int, y_topo: float, x0: float) -> None:
-    """O croqui de cada posição de estribo das nervuras abaixo da planta positiva, na escala 1:25 (como o reforço do
+    """O croqui de cada posição de estribo das nervuras abaixo da planta de cisalhamento, na escala 1:25 (como o reforço do
     shaft): 1 ramo = grampo vertical com os ganchos de 135° (9.4.6.1); 2 ramos = estribo fechado; a medida externa
     ao lado, o hexágono com o número do desenho (o mesmo da planta, pedido do Eng. Rodrigo de 28/11/2026) em cima e a
     descrição do ferro «4x2 N6 ø 5.0 C/13 C=34» embaixo; o título «ESTRIBOS DAS NERVURAS» (ou das faixas maciças, D-2610) com a escala. Só desenho: os
@@ -3962,7 +3979,8 @@ def _recortar(objetos, rotulos_viga, janela) -> None:
 
 def documento(edificio, pavimento, processadas: list, face: str, escala: int = E,
               titulos_forma: bool = True, janela=None) -> dd.DocumentoDesenho:
-    """Documento «armadura_laje» da planta `face` (inferior = positiva, superior = negativa) do `pavimento`, com as
+    """Documento «armadura_laje» da planta `face` (inferior = positiva, superior = negativa, `CISALHAMENTO` = só os
+    estribos, D-2615) do `pavimento`, com as
     lajes processadas (`lajes.processamento.LajeProcessada` com armação). `janela`: só essa região da fôrma
     (`janela_das_lajes`)."""
     mm = escala / 1000.0
@@ -4052,19 +4070,21 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
                 # 3D (P.4e3d2c): a primeira e a última barra da faixa, na linha da distribuição
                 distribuicao[ob.id] = [list(map(float, faixa.inicio)), list(map(float, faixa.fim))]
         titulos_pendentes.append(_nome_da_laje)
+    croquis_estribos: dict = {}
+    estribos_afastados: set = set()           # D-2611
+    estribos_das_faixas: list = []            # D-2610: entram no fim, sem mudar o lugar dos outros textos
+    if face == CISALHAMENTO:                  # fatia 7 (D-501) e D-2615: estribos das nervuras onde V > VRd1
+        novos, proxima, croquis_estribos, estribos_afastados = ferros_dos_estribos(processadas, proxima, escala)
+        estribos_das_faixas = [o for o in novos if o.ferro.simbolo_com_linha]
+        objetos += [o for o in novos if not o.ferro.simbolo_com_linha]
+        barras_todas += [(tuple(o.ferro.faixa[0]), tuple(o.ferro.faixa[1])) for o in novos]
+        _afastar_titulos_dos_pilares(objetos, novos, {p.nome for p in edificio.pilares}, mm)
     for nome_da_laje in titulos_pendentes:
         nome_da_laje(barras_todas)
     if tqs_face:                              # T.5N3c: armação importada do TQS (ARP/ARN da planta)
         from estructo.tqs.armadura_lajes import ferros_da_planta
         objetos += [dd.ObjetoDesenho(nivel=N_FERRO, ferro=f) for f in ferros_da_planta(tqs_face, face)]
         proxima = max([proxima] + [int(f["n"]) for f in tqs_face.get("ferros", [])])
-    croquis_estribos: dict = {}
-    estribos_afastados: set = set()           # D-2611
-    estribos_das_faixas: list = []            # D-2610: entram no fim, sem mudar o lugar dos outros textos
-    if face == dm.INFERIOR and not tqs_face:  # fatia 7 (D-501): estribos das nervuras onde V > VRd1
-        novos, proxima, croquis_estribos, estribos_afastados = ferros_dos_estribos(processadas, proxima, escala)
-        estribos_das_faixas = [o for o in novos if o.ferro.simbolo_com_linha]
-        objetos += [o for o in novos if not o.ferro.simbolo_com_linha]
     for lp in processadas:                    # S.5: nervuras dos shafts e reforço das aberturas (treliçada)
         if face == dm.SUPERIOR and getattr(lp, "trelicada", None) is not None:
             novos, proxima = ferros_das_nervuras(lp, face, proxima, escala)
@@ -4150,6 +4170,9 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
                      "lajes": [lp.laje_id for lp in processadas], "objetos": [o.id for o in doc.objetos],
                      "lajes_3d": [_laje_3d(lp, edificio) for lp in processadas], "distribuicao_3d": distribuicao,
                      "papeis": papeis}
+    if face == CISALHAMENTO:                  # sem barras de flexão: nada para o 3D nem para a conferência das barras
+        for chave in ("lajes_3d", "distribuicao_3d", "papeis"):
+            del doc.aplicacao[chave]
     if _TEXTOS_RAPIDOS:
         doc.aplicacao[TEXTOS_RAPIDOS] = True
     return doc
@@ -4190,7 +4213,7 @@ def documento_forma(edificio, pavimento, escala: int = E) -> dd.DocumentoDesenho
 
 
 def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None) -> tuple[list, list[str]]:
-    """As plantas positiva e negativa de cada pavimento com lajes maciças processadas. `grelhas`: {id do pavimento:
+    """As plantas positiva, negativa e de cisalhamento (D-2615) de cada pavimento com lajes maciças processadas. `grelhas`: {id do pavimento:
     grelha resolvida} do processamento global; a que falta é resolvida aqui e guardada no dicionário. `calculadas`:
     {id do pavimento: `lajes.processamento.ProcessamentoLajes`}, preenchido para os Relatórios (R.4, 29/11/2026)."""
     from estructo.lajes import processamento as lpr
@@ -4336,16 +4359,23 @@ def encomendadas(encomendas: dict):
         _ENCOMENDAS = anterior
 
 
+def tem_estribos(processadas) -> bool:
+    """Alguma laje processada leva estribos (nas nervuras ou nas faixas maciças)?"""
+    return any(fe.estribo.quantidade > 0 for lp in processadas if getattr(lp, "nervurada", None) is not None
+               for fe in lp.nervurada.faixas_estribos)
+
+
 def separar_positiva_e_negativa(docs: list) -> None:
-    """D-1548: marca para a folha positiva ou a negativa (`trelicada_desenho.marcar_folha`) os documentos de lajes
+    """D-1548: marca para a folha positiva, a negativa ou a de cisalhamento (D-2615) (`trelicada_desenho.marcar_folha`) os documentos de lajes
     que ainda não têm folha: a planta da face inferior vai à positiva e o resto (planta negativa, tela da mesa) à
-    negativa, depois dos que já estão nela. Sem as duas faces, nada muda (uma folha só)."""
+    negativa, depois dos que já estão nela. Com uma planta só, nada muda (uma folha só)."""
     from estructo.aplicacoes import trelicada_desenho as td
     folha = {id(d): (d.aplicacao or {}).get(td.FOLHA_LAJES) or
-             (td.POSITIVA if (d.aplicacao or {}).get("face") == dm.INFERIOR else td.NEGATIVA) for d in docs}
+             {dm.INFERIOR: td.POSITIVA, CISALHAMENTO: td.CISALHAMENTO}.get((d.aplicacao or {}).get("face"), td.NEGATIVA)
+             for d in docs}
     if len(set(folha.values())) < 2:
         return
-    for chave in (td.POSITIVA, td.NEGATIVA):
+    for chave in (td.POSITIVA, td.NEGATIVA, td.CISALHAMENTO):
         da_folha = [d for d in docs if folha[id(d)] == chave]
         ja = [d for d in da_folha if (d.aplicacao or {}).get(td.FOLHA_LAJES)]
         marcados = {id(d) for d in ja}
@@ -4382,6 +4412,12 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
     if pequena:
         escala = min(escala, ESCALA_AMPLIADA_LAJES)
 
+    # a face inferior vinda do TQS traz a armação dele inteira: os estribos do Estructo não entram, como antes
+    com_estribos = tem_estribos(boas) and not (getattr(pav, "armadura_lajes_tqs", None) or {}).get(dm.INFERIOR)
+
+    def cabem(docs_):
+        return all(_cabe_na_folha(d) for k, d in enumerate(docs_) if k == 0 or d.aplicacao["face"] == CISALHAMENTO)
+
     def plantas(n):
         feitas = [documento(edificio, pav, boas, face, n, titulos, janela)       # positiva primeiro, como no TQS
                   for face in (dm.INFERIOR, dm.SUPERIOR)
@@ -4390,10 +4426,12 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
                   or face == dm.SUPERIOR and any(p.face == face for lp in boas for p in lp.transversais)]
         if ruins and not feitas:        # só lajes recusadas: a planta positiva com a fôrma, sem ferro
             feitas.append(documento(edificio, pav, [], dm.INFERIOR, n, titulos, janela))
+        if com_estribos:                # D-2615: a planta só com os estribos, separada das de flexão
+            feitas.append(documento(edificio, pav, boas, CISALHAMENTO, n, titulos, janela))
         return feitas
     do_pav = plantas(escala)
     pedida = escala
-    while do_pav and not _cabe_na_folha(do_pav[0]):     # D-1478
+    while do_pav and not cabem(do_pav):     # D-1478
         maiores = [x for x in ESCALAS_PLANTA_LAJES if x > escala]
         if not maiores:
             do_pav, escala = plantas(pedida), pedida
@@ -4424,7 +4462,8 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
         tela = str(cr.valor_efetivo("lajes_trelicada_tela", crit, edificio.norma, edificio=edificio.id,
                                     pavimento=pav.id).valor)
         negativas = [d for d in do_pav if d.aplicacao.get("face") == dm.SUPERIOR]
-        positivas = [d for d in do_pav if d not in negativas]
+        estribos = [d for d in do_pav if d.aplicacao.get("face") == CISALHAMENTO]
+        positivas = [d for d in do_pav if d not in negativas and d not in estribos]
         # o detalhe de parede sobre laje (027/028) embaixo da coluna de quadros de cada folha
         # (EO.4) o detalhe da tela e o de parede sobre laje pelos critérios do pavimento, como a entrega real
         def _crit(chave):
@@ -4443,11 +4482,13 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
         tqs_pos = bool(tqs_pos)
         for d in positivas:         # a armação do TQS já está inteira na montagem: dela vêm só nomes e tarjas
             td.juntar_positivas(pos_t[0], d, trel, com_ferros=not tqs_pos)
-        do_pav = pos_t + negativas + neg_t
+        do_pav = pos_t + negativas + neg_t + estribos
         for k, d in enumerate(pos_t):
             td.marcar_folha(d, td.POSITIVA, k)
         for k, d in enumerate(negativas + neg_t):
             td.marcar_folha(d, td.NEGATIVA, k)
+        for k, d in enumerate(estribos):
+            td.marcar_folha(d, td.CISALHAMENTO, k)
     # fatia 6 (Eng. Rodrigo, 22/11/2026 19h01 Cuiabá): cubeta acima de 60 cm leva armadura de mesa em tela soldada,
     # com o detalhe e o resumo da tela da treliçada (prancha 016) só para essas lajes
     mesa = [lp for lp in boas if getattr(lp, "nervurada", None) is not None and lp.nervurada.mesa]
@@ -4470,7 +4511,7 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
             do_pav.append(td.documento_tela(pav, lajes_t, tela_n, escala, nome, onde))
     # D-1548 (Eng. Rodrigo, 10/12/2026 12h04 UTC): «Cada laje fica em uma folha separada. Uma para a positiva e outra
     # para a negativa», «a não ser que a laje seja muito pequena» (a da planta ampliada a 1:25, que pode dividir a
-    # folha). Vale para todo pavimento, não só os de treliçadas (EO.4); a tela da mesa vai com a negativa, como a tela
+    # folha). D-2615: a de cisalhamento também na folha dela. Vale para todo pavimento, não só os de treliçadas (EO.4); a tela da mesa vai com a negativa, como a tela
     # da treliçada. Pavimentos diferentes nunca se juntam (a folha é sempre do pavimento, em `gerar_folhas`)
     if not pequena:
         separar_positiva_e_negativa(do_pav)

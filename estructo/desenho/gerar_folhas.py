@@ -532,18 +532,20 @@ def _com_campos(detalhe, campos: dict):
 
 # EO.4 (Eng. Rodrigo, 07/12/2026): o pavimento com lajes treliçadas sai em duas folhas de lajes, positiva e negativa,
 # como as 027 e 028 da entrega real da OBRA-3; o documento diz a folha e a ordem nela (`trelicada_desenho.marcar_folha`)
-SUFIXOS_FOLHA = {"positiva": " - arm. positiva", "negativa": " - arm. negativa"}
+# D-2615 (Eng. Rodrigo, 23/12/2026): os estribos das lajes numa planta separada das de flexão, na folha dela
+SUFIXOS_FOLHA = {"positiva": " - arm. positiva", "negativa": " - arm. negativa",
+                 "cisalhamento": " - arm. de cisalhamento"}
 
 
 def _grupos_de_folha(docs: list) -> list[tuple[str, list]]:
     """[(sufixo do título, documentos)]: um grupo só (sem sufixo) quando nenhum documento pede folha própria; senão um
-    por folha pedida, na ordem positiva, negativa e o resto, cada um na ordem pedida (`ordem_na_folha`)."""
+    por folha pedida, na ordem positiva, negativa, cisalhamento e o resto, cada um na ordem pedida (`ordem_na_folha`)."""
     from estructo.aplicacoes import trelicada_desenho as td
     pedida = {d.id: (d.aplicacao or {}).get(td.FOLHA_LAJES) for d in docs}
     if not any(pedida.values()):
         return [("", docs)]
     saida = []
-    for chave in (td.POSITIVA, td.NEGATIVA, None):
+    for chave in (td.POSITIVA, td.NEGATIVA, td.CISALHAMENTO, None):
         grupo = [d for d in docs if pedida[d.id] == chave or (chave is None and pedida[d.id] not in SUFIXOS_FOLHA)]
         grupo.sort(key=lambda d: (d.aplicacao or {}).get(td.ORDEM_NA_FOLHA, 99))
         if grupo:

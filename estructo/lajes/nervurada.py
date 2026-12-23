@@ -31,10 +31,11 @@ Estribos nas nervuras (fatia 7 de lajes, 28/11/2026, D-501; Eng. Rodrigo: «Auto
   interpolado entre os dois (19.4.2); mínima ρsw = 0,2·fctm/fywk (17.4.1.1.1: a nervura que pede estribo é tratada como
   viga); s ≤ smáx da 18.3.3.2 (0,6·d ≤ 30 cm, ou 0,3·d ≤ 20 cm com VSd > 0,67·VRd2); bw = a menor largura da nervura;
 - ramos (TQS docs id 3770, «Alojamento imposto de estribos»; critério `lajes_nervurada_estribo_ramos`): «Automático»
-  = 2 ramos (estribo fechado) quando a nervura tem 2 ou mais barras lado a lado, senão 1 ramo (grampo vertical com
-  ganchos de 135° nas duas pontas, abraçando a barra de baixo e ancorado na capa);
-- medidas externas: altura h − 2c, largura (2 ramos) bw de baixo − 2c, cm para baixo; ganchos de 135° com ponta
-  máx(5φ; 5 cm) (9.4.6.1), C pela regra das vigas (`vigas.armacao.gancho_estribo`);
+  = 2 ramos quando a nervura tem 2 ou mais barras lado a lado, senão 1 ramo;
+- forma (D-2547, critério `lajes_nervurada_estribo_forma`): aberta, como os desenhos do TQS: abas de 15 cm na capa (gancho a
+  90°, 9.4.6.1: ≥ 10φ e ≥ 7 cm) e, embaixo, a base (2 ramos) ou o U de 5 cm que abraça a barra (1 ramo); C = soma dos lados.
+  Opção: ganchos de 135° com ponta máx(5φ; 5 cm), C pela regra das vigas (`vigas.armacao.gancho_estribo`);
+- medidas externas: altura h − 2c, largura (2 ramos) bw de baixo − 2c, cm para baixo;
 - bitola e espaçamento: a primeira bitola do critério `lajes_nervurada_estribo_bitolas` (ø 5.0 CA-60, ø 6.3 CA-50) com
   s ≥ `lajes_nervurada_estribo_s_min`, s em cm inteiros para baixo; o 1º estribo a s/2 da face, n = teto(L/s) + 1;
 - faixa maciça da unidirecional (D-2610): só nos trechos em que V > VRd1, como o TQS (.FAT), com b × h da faixa; larga
@@ -133,6 +134,9 @@ FYK_TELA = 600.0                  # MPa, CA-60
 ESTRIBO_BITOLAS = (5.0, 6.3)
 RAMOS_AUTOMATICO, RAMOS_1, RAMOS_2 = "Automático (TQS)", "1 ramo", "2 ramos"
 TRECHO_V, TRECHO_APOIO = "Só onde V > VRd1", "Do apoio até o último ponto com V > VRd1"      # D-2611
+# D-2547: a forma do estribo, medida nos desenhos ES?R####I da biblioteca do TQS (docs/inventario/TQS-ESTRIBO-LAJE.md)
+FORMA_ABERTA, FORMA_GANCHOS = "Aberto com abas na capa (TQS)", "Ganchos de 135°"
+ABA_CM, GANCHO_U_CM, BASE_U_CM, BASE_MIN_CM = 15, 5, 5, 3
 ESTRIBO_S_MIN = 0.07              # m (padrão do critério `lajes_nervurada_estribo_s_min`)
 ESTRIBO_PADRAO = (RAMOS_AUTOMATICO, ESTRIBO_BITOLAS, ESTRIBO_S_MIN)
 FYWD_LAJE_FINA, FYWD_LAJE_ESPESSA = 250.0, 435.0      # MPa, 19.4.2 (h ≤ 15 cm e h > 35 cm)
@@ -182,6 +186,8 @@ class EstriboNervura:
     avisos: list = field(default_factory=list)
     linhas: int = 1        # linhas paralelas de estribos na largura da faixa maciça (D-2610)
     pecas: int = 0         # quantidade ajustada para o último estribo não passar do fim da faixa maciça (D-2610)
+    base_cm: int = BASE_U_CM    # 1 ramo aberto: o lado de baixo do U que abraça a barra (D-2547)
+    forma: str = FORMA_ABERTA
     afastado: bool = False  # o trecho da nervura não começa na face do apoio: junto de um furo, por exemplo (D-2611)
 
     @property
@@ -205,8 +211,25 @@ class EstriboNervura:
         return gancho_estribo(self.phi)
 
     @property
+    def pontos_cm(self) -> list[tuple[int, int]]:
+        """D-2547: o estribo aberto, cm por fora, com a base em y = 0. 1 ramo: gancho em U embaixo, perna e aba para o mesmo lado.
+        2 ramos: base, duas pernas e as abas cruzadas, cada uma para o lado da outra perna."""
+        h, b = self.altura_cm, self.base_cm if self.ramos == 1 else self.largura_cm
+        if self.ramos == 1:
+            return [(b, GANCHO_U_CM), (b, 0), (0, 0), (0, h), (ABA_CM, h)]
+        return [(b - ABA_CM, h), (b, h), (b, 0), (0, 0), (0, h), (ABA_CM, h)]
+
+    @property
+    def lados_cm(self) -> list[int]:
+        p = self.pontos_cm
+        return [abs(c[0] - a[0]) + abs(c[1] - a[1]) for a, c in zip(p, p[1:])]
+
+    @property
     def comprimento_cm(self) -> int:
-        """1 ramo: perna + 2 ganchos; 2 ramos: 2·(b + h) + 2 ganchos (como `vigas.armacao.EstriboViga`)."""
+        """Aberto (D-2547): a soma dos lados, por fora. Com ganchos de 135°: 1 ramo, perna + 2 ganchos; 2 ramos,
+        2·(b + h) + 2 ganchos (como `vigas.armacao.EstriboViga`)."""
+        if self.forma == FORMA_ABERTA:
+            return sum(self.lados_cm)
         if self.ramos == 1:
             return math.ceil(self.altura_cm + 2 * self.gancho_cm - 1e-6)
         return math.ceil(2 * (self.largura_cm + self.altura_cm) + 2 * self.gancho_cm - 1e-6)
@@ -268,6 +291,7 @@ def dimensionar_estribos(vsd: float, sec: "SecaoNervura", d: float, fck: float, 
                            "a seção da nervura ou faça região maciça"))
     e.altura_cm = int(math.floor((sec.h - 2 * cobrimento) * 100.0 + 1e-6))
     e.largura_cm = int(math.floor((sec.bw_inferior - 2 * cobrimento) * 100.0 + 1e-6)) if ramos == 2 else 0
+    e.base_cm = max(BASE_MIN_CM, min(BASE_U_CM, int(math.floor((sec.bw_inferior - 2 * cobrimento) * 100.0 + 1e-6))))
     return e
 
 
@@ -369,7 +393,7 @@ def caber_na_faixa(e: EstriboNervura, limite: float) -> None:
 def estribos_da_faixa(n: "NervuraDim", h: float, perfil: list, limites: tuple, cobrimento: float, fck: float,
                       escolha: str = RAMOS_AUTOMATICO, bitolas=ESTRIBO_BITOLAS, s_min: float = ESTRIBO_S_MIN) -> None:
     """D-2610: os estribos da faixa maciça `n` nos trechos em que V > VRd1, no máximo um conjunto por metade dela (os da mesma metade
-    juntam-se num só). Uma barra embaixo: grampo de 1 ramo. Mais barras: estribo fechado, se os dois ramos ficam à distância da
+    juntam-se num só). Uma barra embaixo: grampo de 1 ramo. Mais barras: estribo de 2 ramos, se os dois ramos ficam à distância da
     18.3.3.2; senão linhas de grampos, cada uma numa barra de baixo. `limites`: (de, até) em que cabe estribo, m."""
     b, sec = n.faixa, SecaoNervura(n.direcao, n.faixa, n.faixa, h, h / 2, n.faixa, n.faixa, h)
     if not perfil:                                   # sem as estações: a faixa inteira não é conhecida, só avisa
@@ -407,7 +431,7 @@ def estribos_da_faixa(n: "NervuraDim", h: float, perfil: list, limites: tuple, c
         if escolha == RAMOS_2 and e.ramos != 2:
             causa = ("há uma barra só embaixo" if barras < 2 else "ele não basta para o cortante" if fechado else
                      "os ramos ficam mais longe que o limite da 18.3.3.2")
-            e.avisos.append(f"estribo fechado de 2 ramos não serve nesta faixa ({causa}); ficou com grampos de 1 ramo")
+            e.avisos.append(f"estribo de 2 ramos não serve nesta faixa ({causa}); ficou com grampos de 1 ramo")
         s_antes = e.s
         caber_na_faixa(e, limites[1] if lado == "a" else limites[0])
         if e.s < s_min - 1e-9 <= s_antes:

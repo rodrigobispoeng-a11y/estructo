@@ -253,32 +253,69 @@ def test_criterio_escolhe_onde_armar():
     assert any("pede estribo" in a for a in lajes["L5"].avisos) and any("cortante V = " in a for a in lajes["L5"].avisos)
 
 
-def test_planta_e_detalhe_de_cada_shaft(piso):
-    from estructo.aplicacoes import estribos_shaft_desenho as es_
+def test_planta_com_o_simbolo_de_cada_trecho_e_os_detalhes(piso):
+    """D-2547: como a planta de cisalhamento do TQS: 1:50, um hexágono com «x3» por trecho e os detalhes embaixo em 1:20."""
     from estructo.aplicacoes import laje_desenho as ld
     ed, pav, _res, lajes = piso
     lps = [lajes[n] for n in sorted(lajes)]
     planta = ld.documento(ed, pav, lps, ld.CISALHAMENTO)
-    assert planta.aplicacao["estribos"] and not any(o.ferro is not None for o in planta.objetos)
-    no_lugar = [o for o in planta.objetos if o.nivel == ld.N_FERRO and o.primitiva is not None]
-    assert len(no_lugar) == sum(f.estribo.quantidade for lp in lps for f in lp.estribos_do_shaft)
-    docs = es_.documentos(pav, lps)
-    assert [d.aplicacao["detalhe_shaft"] for d in docs] == ["A2", "A3", "A4", "A5", "A6"]
-    for d, lp in zip(docs, lps[1:]):
-        ferros = [o.ferro for o in d.objetos if o.ferro is not None]
-        assert sum(f.faixa[3] * f.grupos for f in ferros) == sum(f.quantidade for f in lp.estribos_do_shaft)
-        textos = [o.anotacao for o in d.objetos if o.anotacao is not None]
-        titulos = [t for t in textos if t.texto.startswith(("ESTRIBOS DO SHAFT", "POSIÇÕES"))]
-        assert len(titulos) == 2 and all(t.altura_texto == 4.0 for t in titulos)
-        # nenhuma chamada em cima de outra nem de estribo
-        mm = d.escala / 1000
-        chamadas = [ld._caixa_da_anotacao(t, mm) for t in textos if " C/" in t.texto]
-        assert len(chamadas) == len(lp.estribos_do_shaft)
-        assert not any(ld._caixas_se_tocam(a, b) for i, a in enumerate(chamadas) for b in chamadas[i + 1:])
-        riscos = [o.primitiva.pontos for o in d.objetos if o.nivel == ld.N_FERRO and o.primitiva is not None
-                  and o.primitiva.tipo == "Linha"]
-        assert not any(ld._segmento_corta_caixa(p, q, c) for p, q in riscos for c in chamadas)
-        assert not any("TQS" in t.texto for t in textos)
+    faixas = [f for lp in lps for f in lp.estribos_do_shaft]
+    assert planta.escala == 50 and ld.ESCALA_DETALHE_ESTRIBO == 20
+    riscos = [o.primitiva.pontos for o in planta.objetos if o.nivel == ld.N_FERRO and o.primitiva is not None
+              and o.primitiva.tipo == "Linha"]
+    assert len(riscos) == sum(f.estribo.quantidade for f in faixas)
+    ferros = [o.ferro for o in planta.objetos if o.ferro is not None]
+    assert sum(f.faixa[3] * f.grupos for f in ferros) == sum(f.quantidade for f in faixas)
+    textos = [o.anotacao for o in planta.objetos if o.anotacao is not None]
+    detalhes = [t.texto for t in textos if " C/" in t.texto and " C=" in t.texto]
+    assert len(detalhes) == len({(ld._chave_estribo(f.estribo), round(f.estribo.s, 3)) for f in faixas})
+    assert sum(int(t.split()[0]) for t in detalhes) == sum(f.quantidade for f in faixas)
+    hexagonos = [o.primitiva.pontos for o in planta.objetos if o.nivel == ld.N_NUMERO and o.primitiva is not None and o.primitiva.fechada]
+    assert len(hexagonos) == len(faixas) + len(detalhes)
+    # nenhum «x3» nem hexágono em cima de outro, de estribo ou de shaft
+    mm = planta.escala / 1000
+    vezes = [t for t in textos if t.texto.lstrip("0123456789").startswith("x")]
+    assert len(vezes) == len(faixas)
+    caixas = [ld._caixa_da_anotacao(t, mm) for t in vezes] + [
+        (min(q[0] for q in h), min(q[1] for q in h), max(q[0] for q in h), max(q[1] for q in h)) for h in hexagonos]
+    assert not any(ld._caixas_se_tocam(a, b) for i, a in enumerate(caixas) for b in caixas[i + 1:])
+    assert not any(ld._segmento_corta_caixa(p, q, c) for p, q in riscos for c in caixas)
+    vazios = [v for lp in lps for v in lp.vazios_laje]
+    furos = [(min(q[0] for q in v), min(q[1] for q in v), max(q[0] for q in v), max(q[1] for q in v)) for v in vazios]
+    assert len(furos) == 5 and not any(ld._caixas_se_tocam(a, b) for a in furos for b in caixas)
+    assert not any("TQS" in t.texto for t in textos)
+
+
+def test_forma_aberta_como_nos_desenhos_do_tqs():
+    """D-2547: medidas dos desenhos do TQS para 8 × 16 (perna 16, base 5): 1 ramo 5 + 5 + 16 + 15 = 41; 2 ramos 15 + 16 + 5 + 16 + 15 = 67."""
+    e = nv.EstriboNervura("a", 0.0, 1.0, 0, 0, 0, 0, 0, 0, 0, phi=5.0, altura_cm=16)
+    assert e.pontos_cm == [(5, 5), (5, 0), (0, 0), (0, 16), (15, 16)] and e.comprimento_cm == 41
+    e.ramos, e.largura_cm = 2, 5
+    assert e.pontos_cm == [(-10, 16), (5, 16), (5, 0), (0, 0), (0, 16), (15, 16)] and e.comprimento_cm == 67
+
+
+def test_criterio_da_forma_volta_aos_ganchos():
+    _ed, _pav, res, _lajes = _processar(("lajes_nervurada_estribo_forma", nv.FORMA_GANCHOS))
+    es = [f.estribo for lp in res.lajes.values() for f in lp.estribos_do_shaft]
+    assert es and all(e.forma == nv.FORMA_GANCHOS for e in es)
+    assert {e.comprimento_cm for e in es if e.ramos == 1 and e.phi == 5.0} == {math.ceil(h + 12.5) for h in {
+        e.altura_cm for e in es if e.ramos == 1 and e.phi == 5.0}}
+
+
+def test_estribo_igual_ao_das_nervuras_tem_a_mesma_posicao(piso):
+    """Nervurada e treliçada no mesmo pavimento: a mesma forma é uma posição só na tabela de aço."""
+    from estructo.aplicacoes import estribos_shaft_desenho as esd
+    from estructo.aplicacoes import laje_desenho as ld
+    laje = piso[3]["L5"]
+    igual = laje.estribos_do_shaft[0].estribo
+    marcas = {ld._chave_estribo(igual): 4}
+    objetos, ultima, _caixas = esd.na_planta([laje], 50, 4, {}, marcas)
+    por_forma = {}
+    for o in objetos:
+        if o.ferro is not None:
+            por_forma.setdefault((o.ferro.bitola, o.ferro.comprimento_cm), set()).add(o.ferro.marca)
+    assert 4 in por_forma[(igual.phi, igual.comprimento_cm)]
+    assert ultima == 3 + len(marcas) and sorted(marcas.values()) == list(range(4, ultima + 1))
 
 
 def test_memoria_traz_os_estribos(piso):

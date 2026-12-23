@@ -320,6 +320,13 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     if bool(_crit(projeto, edificio, "puncao_colapso_barras", pav.id)):
         _colapso(res, projeto, edificio, pav, proc, _bitolas(projeto, edificio, "puncao_colapso_bitolas", pav.id),
                  int(round(float(_crit(projeto, edificio, "puncao_colapso_max_barras", pav.id)))))
+    forma = str(_crit(projeto, edificio, "lajes_nervurada_estribo_forma", pav.id))      # D-2547: só muda o desenho e o comprimento
+    for lp in res.lajes.values():
+        nd = lp.nervurada
+        estribos = [] if nd is None else [e for ns in nd.nervuras.values() for n in ns for e in n.estribos] + [
+            fe.estribo for fe in nd.faixas_estribos]
+        for e in (*estribos, *(fe.estribo for fe in lp.estribos_do_shaft)):
+            e.forma = forma
     return res
 
 

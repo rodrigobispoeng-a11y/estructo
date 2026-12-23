@@ -313,6 +313,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "TQS docs id 3770 (alojamento imposto de estribos: 1 ramo por padrão, 2 ramos com 2 barras); "
                       "Eng. Rodrigo, 28/11/2026 (D-501)", ("escritório", "edifício"), ("dimensionamento de lajes",),
                       tipo="escolha", opcoes=("Automático (TQS)", "1 ramo", "2 ramos")),
+    # CT.10 (23/12/2026, D-2547): forma lida nos desenhos de estribo de laje do TQS
+    DefinicaoCriterio("lajes_nervurada_estribo_forma",
+                      "Lajes nervuradas e treliçadas: forma dos estribos", "Lajes: dimensionamento",
+                      "Aberto com abas na capa (TQS)", 0.0, 0.0, "adimensional",
+                      "desenhos de estribo de laje do TQS V26 (abas de 15 cm); NBR 6118 9.4.6.1 (D-2547)",
+                      ("escritório", "edifício"), ("detalhamento de armaduras",),
+                      tipo="escolha", opcoes=("Aberto com abas na capa (TQS)", "Ganchos de 135°")),
     # VI.11e3j (23/12/2026, D-2611): FOR####.FAT do TQS V26, faixa de cisalhamento só no trecho com V > VRd1
     DefinicaoCriterio("lajes_nervurada_estribo_trecho",
                       "Lajes nervuradas: trecho da nervura com estribos", "Lajes: dimensionamento",
@@ -938,7 +945,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_cobrimento_aceito_3d",
                                "lajes_tela_cobrimento_aceito_3d", "lajes_nervurada_bitolas", "lajes_nervurada_barras_por_nervura",
                                "lajes_nervurada_mesa_intereixo", "lajes_nervurada_tela",
-                               "lajes_nervurada_estribo_ramos", "lajes_nervurada_estribo_trecho", "lajes_nervurada_estribo_bitolas",
+                               "lajes_nervurada_estribo_ramos", "lajes_nervurada_estribo_forma", "lajes_nervurada_estribo_trecho", "lajes_nervurada_estribo_bitolas",
                                "lajes_nervurada_estribo_s_min", "lajes_nervurada_uni_minima_alma", "lajes_nervurada_macico_m_neg_lim", "lajes_borda_livre_retorno",
                                "lajes_trelicada_reforco_bitola_minima", "lajes_trelicada_reforco_alem_da_face",
                                "lajes_trelicada_tolerancia_ln", "lajes_trelicada_estribo_shaft",

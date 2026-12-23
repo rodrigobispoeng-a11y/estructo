@@ -424,7 +424,10 @@ def _estribo_txt(e, painel, d: str, na_faixa: bool = False) -> list[str]:
     k = 0 if e.lado == "a" else 1
     onde = ("estribos na faixa" if na_faixa else f"estribos junto de {painel.lados_da_direcao(d)[k]}"
             if not e.afastado else "estribos no trecho afastado do apoio")
-    forma = "1 ramo (grampo)" if e.ramos == 1 else f"{e.ramos} ramos (fechado)"
+    from estructo.lajes import nervurada as nv_
+    aberta = e.forma == nv_.FORMA_ABERTA
+    forma = (f"1 ramo ({'gancho em U e aba' if aberta else 'grampo'})" if e.ramos == 1
+             else f"{e.ramos} ramos ({'aberto, com abas' if aberta else 'fechado'})")
     if e.linhas > 1:
         forma = f"{e.linhas} linhas de {forma}, nas barras de baixo (18.3.3.2),"
     return [
@@ -434,7 +437,8 @@ def _estribo_txt(e, painel, d: str, na_faixa: bool = False) -> list[str]:
         f"fywd = {_n(e.fywd, 0)} MPa (19.4.2: 250 MPa até h = 15 cm, 435 MPa acima de 35 cm); "
         f"Asw/s = {_n(e.asw_calc, 2)} cm²/m, mínima {_n(e.asw_min, 2)} cm²/m (17.4.1.1.1)",
         f"adotado {forma} ø {e.phi:g} C/{_n(e.s * 100, 0)} = {_n(e.asw_adotada, 2)} cm²/m "
-        f"(smáx = {_n(e.s_max * 100, 0)} cm, 18.3.3.2); {e.linhas * e.quantidade} estribos; C = {e.comprimento_cm} cm "
+        f"(smáx = {_n(e.s_max * 100, 0)} cm, 18.3.3.2); {e.linhas * e.quantidade} estribos; C = "
+        + (f"{' + '.join(map(str, e.lados_cm))} = " if aberta else "") + f"{e.comprimento_cm} cm "
         + ("OK" if e.ok else "NÃO ATENDE")]
 
 

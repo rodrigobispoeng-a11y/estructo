@@ -415,17 +415,18 @@ def _dobras_e_medidas(objetos, a, b, trechos, fora: bool, amp: float, alt: float
         texto(c, u + lado * (af + largura_do_texto(str(c), alt) * mm / 2), t + y / 2)
 
 
-ESCALA_DETALHE_ESTRIBO = 25          # croqui dos estribos das nervuras (como o reforço do shaft)
+ESCALA_DETALHE_ESTRIBO = 20          # croqui dos estribos: na planta 1:50 o TQS amplia o estribo 2,5 vezes (D-2547)
 TITULO_ESTRIBOS = "ESTRIBOS DAS NERVURAS"
 TITULO_ESTRIBOS_FAIXAS = "ESTRIBOS DAS FAIXAS MACIÇAS"                # D-2610
+TITULO_ESTRIBOS_SHAFT, TITULO_ESTRIBOS_TODOS = "ESTRIBOS JUNTO DOS SHAFTS", "ESTRIBOS DA LAJE"      # CT.10
 TITULO_ESTRIBOS_AMBOS = "ESTRIBOS DAS NERVURAS E DAS FAIXAS MACIÇAS"
 
 
 def _chave_estribo(e) -> tuple:
-    return ("estribo", e.phi, e.ramos, e.largura_cm, e.altura_cm)
+    return ("estribo", e.phi, e.ramos, e.largura_cm, e.altura_cm, e.comprimento_cm)
 
 
-def ferros_dos_estribos(processadas, proxima: int, escala: int) -> tuple[list, int, dict, set]:
+def ferros_dos_estribos(processadas, proxima: int, escala: int, marcas: dict | None = None) -> tuple[list, int, dict, set]:
     """Fatia 7 de lajes (28/11/2026, D-501): a faixa de estribos de cada grupo de nervuras na planta de cisalhamento
     (D-2615), como a faixa de cisalhamento do TQS (docs id 3896): ao longo da nervura do meio do grupo, da 1ª à última peça (o 1º estribo
     a s/2 da face do apoio), ou ao longo do trecho da faixa maciça que pede estribo (D-2610). Na planta, a faixa leva um hexágono com o número do detalhe (pedido do Eng. Rodrigo,
@@ -433,7 +434,8 @@ def ferros_dos_estribos(processadas, proxima: int, escala: int) -> tuple[list, i
     C/12 C=34» (7 nervuras com 9 estribos). Faixas com a mesma descrição têm o mesmo número. Devolve os objetos, a
     última marca, {número: (estribo, descrição, {na faixa maciça?})} e os ids dos ferros afastados do apoio (D-2611)."""
     from estructo.desenho import ferro_desenho as fd
-    objetos, marcas, croquis, numeros = [], {}, {}, {}
+    objetos, croquis, numeros = [], {}, {}
+    marcas = {} if marcas is None else marcas             # {forma: posição}, a mesma dos estribos dos shafts
     afastados: set = set()
     com = [lp for lp in processadas if getattr(lp, "nervurada", None) is not None]
     # as faixas maciças por último: não mudam a numeração dos detalhes das nervuras (D-2610)
@@ -1092,25 +1094,56 @@ def _posicao_livre_mais_perto(bx, ocupado, lin, af, bate, passo=0.05):
     return None
 
 
-def detalhes_dos_estribos(objetos, croquis: dict, escala: int, y_topo: float, x0: float, titulo: str | None = None,
-                          escala_croqui: int = ESCALA_DETALHE_ESTRIBO) -> None:
-    """O croqui de cada posição de estribo das nervuras abaixo da planta de cisalhamento, na escala 1:25 (como o reforço do
-    shaft): 1 ramo = grampo vertical com os ganchos de 135° (9.4.6.1); 2 ramos = estribo fechado; a medida externa
-    ao lado, o hexágono com o número do desenho (o mesmo da planta, pedido do Eng. Rodrigo de 28/11/2026) em cima e a
-    descrição do ferro «4x2 N6 ø 5.0 C/13 C=34» embaixo; o título «ESTRIBOS DAS NERVURAS» (ou das faixas maciças, D-2610) com a escala. Com `titulo` (CT.10, junto do
-    shaft), sem o hexágono: a chamada já leva a marca. Só desenho: os
+def _cotas_do_estribo_aberto(objetos, e, T, alt: float, af: float, mm: float) -> float:
+    """D-2547: a medida de cada lado do estribo aberto, junto dele e do lado livre. Devolve o y de baixo do croqui com os textos."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    lados, h = e.lados_cm, alt * mm
+    ys = [q[1] for q in T]
+
+    def deitado(k, acima, x=None):
+        w = largura_do_texto(str(lados[k]), alt) * mm
+        xm = (T[k][0] + T[k + 1][0]) / 2 if x is None else x
+        objetos.append(_texto(N_FERRO, str(lados[k]), (xm - w / 2, T[k][1] + af if acima else T[k][1] - af - h), alt))
+
+    def em_pe(k, direita):
+        w = largura_do_texto(str(lados[k]), alt) * mm
+        x = T[k][0] + af + h if direita else T[k][0] - af
+        objetos.append(_texto(N_FERRO, str(lados[k]), (x, (T[k][1] + T[k + 1][1]) / 2 - w / 2), alt, math.pi / 2))
+    if e.ramos == 1:                    # ponta do U, base, perna e aba
+        em_pe(0, True)
+        deitado(1, False)
+        em_pe(2, False)
+        deitado(3, True)
+    else:                               # aba, perna, base, perna e aba: as abas se cruzam, o texto fica no trecho de fora
+        x = [q[0] for q in T]
+        deitado(0, True, (x[0] + x[4]) / 2 if x[0] < x[4] else None)
+        em_pe(1, True)
+        deitado(2, False)
+        em_pe(3, False)
+        deitado(4, True, (x[1] + x[5]) / 2 if x[5] > x[1] else None)
+    return min(ys) - af - h
+
+
+def detalhes_dos_estribos(objetos, croquis: dict, escala: int, y_topo: float, x0: float,
+                          x1: float | None = None) -> None:
+    """O croqui de cada posição de estribo das nervuras abaixo da planta de cisalhamento, na escala 1:20: o
+    estribo aberto da D-2547 com a medida de cada lado, ou o de ganchos de 135° (1 ramo =
+    grampo vertical; 2 ramos = fechado) com a medida externa ao lado; o hexágono com o número do desenho (o mesmo da planta, pedido do Eng. Rodrigo de 28/11/2026) em cima e a
+    descrição do ferro «4x2 N6 ø 5.0 C/13 C=34» embaixo; o título «ESTRIBOS DAS NERVURAS» (ou das faixas maciças, D-2610) com a escala. Só desenho: os
     ferros da relação são as faixas da planta."""
     from estructo.desenho import ferro_desenho as fd
     from estructo.desenho import tipos_ferro as tf
     from estructo.desenho.fonte_romans import largura_do_texto
+    from estructo.lajes import nervurada as nv_
     if not croquis:
         return
     mm = escala / 1000.0
+    escala_croqui = ESCALA_DETALHE_ESTRIBO
     amp = escala / escala_croqui
     alt = fd._altura("texto.corrente")
-    onde, numerar = set().union(*(c[2] for c in croquis.values())), titulo is None
-    titulo = titulo or (TITULO_ESTRIBOS if onde == {False} else TITULO_ESTRIBOS_FAIXAS if onde == {True} else
-                        TITULO_ESTRIBOS_AMBOS)
+    onde = set().union(*(c[2] for c in croquis.values()))
+    titulo = (TITULO_ESTRIBOS if onde == {False} else TITULO_ESTRIBOS_FAIXAS if onde == {True} else
+              TITULO_ESTRIBOS_AMBOS if onde <= {False, True} else TITULO_ESTRIBOS_SHAFT if len(onde) == 1 else TITULO_ESTRIBOS_TODOS)
     objetos.append(_texto(N_TITULO, titulo, (x0, y_topo - TITULO_MM * mm), TITULO_MM))
     objetos.append(_texto(N_ESCALA, f"(ESCALA 1:{escala_croqui})",
                           (x0, y_topo - (TITULO_MM + 2.2 * ESCALA_MM) * mm), ESCALA_MM))
@@ -1118,11 +1151,14 @@ def detalhes_dos_estribos(objetos, croquis: dict, escala: int, y_topo: float, x0
     alto_h = math.sqrt(3.0) * r_h
     topo_hex = y_topo - (TITULO_MM + 2.2 * ESCALA_MM + 4.0) * mm
     topo = topo_hex - alto_h - 2.0 * fd.AFASTAMENTO_TEXTO_MM * mm
-    x = x0 + 4.0 * mm
+    x, fundo = x0 + 4.0 * mm, topo
     for num, (e, desc, _onde) in sorted(croquis.items()):
         h = e.altura_cm / 100.0
         aco = "60A" if e.phi <= 5.0 else "50A"
-        if e.ramos == 1:
+        aberto = e.forma == nv_.FORMA_ABERTA
+        if aberto:                                           # D-2547
+            pts = [(q[0] / 100.0, q[1] / 100.0) for q in e.pontos_cm]
+        elif e.ramos == 1:
             barra = tf.grampo(h, e.phi, aco)                 # horizontal, ganchos para +y: gira para ficar em pé
             pts = [(-q[1], q[0]) for q in barra.pontos]
         else:
@@ -1131,29 +1167,35 @@ def detalhes_dos_estribos(objetos, croquis: dict, escala: int, y_topo: float, x0
         xs, ys = [q[0] for q in pts], [q[1] for q in pts]
         w_desc = largura_do_texto(desc, alt) * mm
         meia = max((max(xs) - min(xs)) * amp / 2, w_desc / 2, r_h)
+        if x1 is not None and x > x0 + 4.0 * mm + 1e-9 and x + 2 * meia > x1:      # não cabe na largura da planta: outra fileira
+            topo_hex = fundo - AFASTA_DETALHE_MM * mm
+            topo, x = topo_hex - alto_h - 2.0 * fd.AFASTAMENTO_TEXTO_MM * mm, x0 + 4.0 * mm
         ox = x + meia - (min(xs) + max(xs)) / 2 * amp           # centro do croqui = centro da descrição
         # o estribo de 2 ramos leva a largura em cima do croqui: o croqui desce o texto e o afastamento, para a largura
         # não encostar no hexágono (P.12d6f, 07/12/2026)
-        oy = topo - max(ys) * amp - ((alt + fd.AFASTAMENTO_TEXTO_MM) * mm if e.ramos == 2 else 0.0)
+        oy = topo - max(ys) * amp - ((alt + fd.AFASTAMENTO_TEXTO_MM) * mm if e.ramos == 2 or aberto else 0.0)
         T = [(ox + q[0] * amp, oy + q[1] * amp) for q in pts]
         objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, primitiva=Primitiva("Polilinha", T)))
         cx0, cx1 = ox + min(xs) * amp, ox + max(xs) * amp
         cy0, cy1 = oy + min(ys) * amp, oy + max(ys) * amp
         af = fd.AFASTAMENTO_TEXTO_MM * mm
+        if aberto:
+            cy0 = _cotas_do_estribo_aberto(objetos, e, T, alt, af, mm)
         txt = f"{e.altura_cm}"          # a altura externa, em pé, do lado sem ganchos (à direita)
         w = largura_do_texto(txt, alt) * mm
-        objetos.append(_texto(N_FERRO, txt, (cx1 + af + alt * mm, (cy0 + cy1) / 2 - w / 2), alt, math.pi / 2))
-        if e.ramos == 2:
+        if not aberto:
+            objetos.append(_texto(N_FERRO, txt, (cx1 + af + alt * mm, (cy0 + cy1) / 2 - w / 2), alt, math.pi / 2))
+        if e.ramos == 2 and not aberto:
             txt = f"{e.largura_cm}"
             w = largura_do_texto(txt, alt) * mm
             objetos.append(_texto(N_FERRO, txt, ((cx0 + cx1) / 2 - w / 2, cy1 + af), alt))
         xm = (cx0 + cx1) / 2
-        if numerar:
-            objetos.append(dd.ObjetoDesenho(nivel=N_NUMERO, primitiva=fd.simbolo_hexagono(xm, topo_hex, mm)))
-            txt = str(num)
-            w = largura_do_texto(txt, alt) * mm
-            objetos.append(_texto(N_NUMERO, txt, (xm - w / 2, topo_hex - alto_h / 2 - alt * mm / 2), alt))
+        objetos.append(dd.ObjetoDesenho(nivel=N_NUMERO, primitiva=fd.simbolo_hexagono(xm, topo_hex, mm)))
+        txt = str(num)
+        w = largura_do_texto(txt, alt) * mm
+        objetos.append(_texto(N_NUMERO, txt, (xm - w / 2, topo_hex - alto_h / 2 - alt * mm / 2), alt))
         objetos.append(_texto(N_FERRO, desc, (xm - w_desc / 2, cy0 - af - alt * mm), alt))
+        fundo = min(fundo, cy0 - af - alt * mm)
         x = xm + meia + AFASTA_DETALHE_MM * mm
 
 
@@ -4174,8 +4216,11 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     estribos_das_faixas: list = []            # D-2610: entram no fim, sem mudar o lugar dos outros textos
     if face == CISALHAMENTO:                  # fatia 7 (D-501) e D-2615: estribos das nervuras onde V > VRd1
         from estructo.aplicacoes import estribos_shaft_desenho as es_
-        novos, proxima, croquis_estribos, estribos_afastados = ferros_dos_estribos(processadas, proxima, escala)
-        objetos += es_.na_planta(processadas)                       # CT.10: junto dos shafts da treliçada
+        marcas_e: dict = {}
+        novos, proxima, croquis_estribos, estribos_afastados = ferros_dos_estribos(processadas, proxima, escala, marcas_e)
+        dos_shafts, proxima, simbolos = es_.na_planta(processadas, escala, proxima, croquis_estribos, marcas_e)      # CT.10: na treliçada
+        objetos += dos_shafts
+        barras_todas += [s for x0, y0, x1, y1 in simbolos for s in (((x0, y0), (x1, y1)), ((x0, y1), (x1, y0)))]
         estribos_das_faixas = [o for o in novos if o.ferro.simbolo_com_linha]
         objetos += [o for o in novos if not o.ferro.simbolo_com_linha]
         barras_todas += [(tuple(o.ferro.faixa[0]), tuple(o.ferro.faixa[1])) for o in novos]
@@ -4202,7 +4247,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     if face == dm.SUPERIOR and xs and any(getattr(lp, "vazios_laje", None) for lp in processadas):
         detalhes_dos_shafts(objetos, pavimento, processadas, escala, min(ys) - 2 * AFASTA_DETALHE_MM * mm, min(xs))
     if croquis_estribos and xs:
-        detalhes_dos_estribos(objetos, croquis_estribos, escala, min(ys) - 2 * AFASTA_DETALHE_MM * mm, min(xs))
+        detalhes_dos_estribos(objetos, croquis_estribos, escala, min(ys) - 2 * AFASTA_DETALHE_MM * mm, min(xs), max(xs))
     if croquis_borda and xs:
         # L.7c4b (D-1141): as faces do furo fora da dispensa também são bordas livres (o U só na relação e aqui)
         do_furo = any(getattr(fx, "face_do_furo", False) for lp in processadas if lp.armacao is not None
@@ -4615,11 +4660,6 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
             td.marcar_folha(d, td.POSITIVA, k)
         for k, d in enumerate(negativas + neg_t):
             td.marcar_folha(d, td.NEGATIVA, k)
-        if estribos:                    # CT.10: o detalhe ampliado dos estribos de cada shaft, na folha da planta deles
-            from estructo.aplicacoes import estribos_shaft_desenho as es_
-            dos_shafts = es_.documentos(pav, trel)
-            do_pav += dos_shafts
-            estribos = estribos + dos_shafts
         for k, d in enumerate(estribos):
             td.marcar_folha(d, td.CISALHAMENTO, k)
     # fatia 6 (Eng. Rodrigo, 22/11/2026 19h01 Cuiabá): cubeta acima de 60 cm leva armadura de mesa em tela soldada,

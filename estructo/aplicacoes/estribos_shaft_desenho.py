@@ -1,9 +1,9 @@
-"""CT.10 (D-2546): os estribos junto dos shafts da laje treliçada na planta de cisalhamento (D-2615). Sem Qt.
+"""CT.10 (D-2546, D-2547): os estribos junto dos shafts da laje treliçada na planta de cisalhamento (D-2615). Sem Qt.
 
-Os trechos têm de 6 a 40 cm e ficam uns ao lado dos outros em volta do shaft: na planta sai cada estribo no lugar dele, e as
-informações ficam no detalhe ampliado de cada shaft, um documento em 1:25 com os blocos, os estribos e a chamada de cada trecho («3
-N1 C/7»; com mais de uma linha de grampos na largura, «2x3 N1 C/7»), e o croqui de cada posição com o total dela. Os ferros da
-relação são os do detalhe (`so_relacao`).
+Como o desenho de cisalhamento de lajes do TQS (ART####.DWG): tudo na planta, na escala dela. Cada trecho leva o hexágono com o número do
+detalhe e «x3», a quantidade de estribos dele («2x3» com duas linhas na largura); embaixo da planta, cada detalhe com o estribo e
+«17 N1 ø 5.0 C/18 C=45», o total do pavimento. Os trechos têm de 6 a 40 cm e ficam uns ao lado dos outros em volta do shaft: o símbolo vai
+para o lugar livre mais perto, com linha de chamada. Os ferros da relação são os da planta (`so_relacao`).
 """
 from __future__ import annotations
 
@@ -14,10 +14,8 @@ from estructo.desenho import documento as dd
 from estructo.desenho.ferro_desenho import Ferro
 from estructo.desenho.detalhes_tipicos import Primitiva
 
-ESCALA_DETALHE = 25                 # no máximo 1:25 (Eng. Rodrigo, 23/12/2026), como o reforço do shaft
-MARGEM = 0.12                       # m de laje em volta dos estribos no detalhe
-TITULO = "ESTRIBOS DO SHAFT"
-TITULO_CROQUIS = "POSIÇÕES DOS ESTRIBOS"
+RAIO_LIVRE_MM = 14.0                # até esta distância o símbolo procura lugar sem linha de bloco por baixo
+RAIO_MAX_MM = 22.0                  # além dela, a linha de chamada pode cruzar outra
 
 
 def estribos_no_lugar(fe, cobrimento: float) -> list[tuple]:
@@ -33,52 +31,32 @@ def _das_lajes(processadas):
     return [(lp, fe) for lp in processadas for fe in getattr(lp, "estribos_do_shaft", ()) or () if fe.estribo.quantidade > 0]
 
 
-def na_planta(processadas) -> list:
-    """Os estribos desenhados no lugar deles, sem texto: as chamadas e os ferros são do detalhe de cada shaft."""
-    return [dd.ObjetoDesenho(nivel=ld.N_FERRO, primitiva=Primitiva("Linha", [a, b])) for lp, fe in _das_lajes(processadas)
-            for a, b in estribos_no_lugar(fe, lp.dimensionamento.parametros.cobrimento)]
-
-
-def _do_shaft(fe, vazios) -> int:
-    """O shaft mais perto do meio da faixa."""
-    e, c = fe.estribo, fe.coords[0]
-    u = (e.inicio + e.fim) / 2
-    x, y = (u, c) if fe.direcao == "x" else (c, u)
-
-    def longe(v):
-        (x0, x1), (y0, y1) = ((min(q[k] for q in v), max(q[k] for q in v)) for k in (0, 1))
-        return math.hypot(max(x0 - x, x - x1, 0.0), max(y0 - y, y - y1, 0.0))
-    return min(range(len(vazios)), key=lambda i: longe(vazios[i]))
-
-
-def _blocos(lp, janela) -> list:
-    """Os contornos dos blocos da laje, cortados na `janela`."""
-    from shapely.geometry import Polygon, box
-    caixa, saida = box(*janela), []
-    for c in getattr(lp, "cubetas", ()) or ():
-        corte = Polygon([tuple(q) for q in c.contorno]).intersection(caixa)
-        if corte.geom_type == "Polygon" and corte.area > 1e-6:
-            saida.append([tuple(map(float, q)) for q in list(corte.exterior.coords)[:-1]])
-    return saida
-
-
 def _corta(a, b, caixa) -> bool:
     return ld._seg_no_retangulo(a, b, caixa)
 
 
-def _por_chamadas(chamadas, linhas, fundo, objetos, alt: float, mm: float, janela) -> None:
-    """Cada chamada no lugar livre mais perto do trecho dela: fora dos estribos, das outras chamadas e das linhas do
-    `fundo` (blocos e shaft). Longe do trecho, ou perto
-    de outro também, com linha de chamada até a ponta do estribo do meio. As com menos lugar em volta primeiro."""
+def _cruzam(a, b, c, d) -> bool:
+    def lado(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    return lado(a, b, c) * lado(a, b, d) < 0 and lado(c, d, a) * lado(c, d, b) < 0
+
+
+def _simbolos(itens, linhas, fundo, vazios, objetos, alt: float, mm: float) -> list:
+    """O hexágono e o «x3» de cada trecho no lugar livre mais perto dele: fora dos estribos, dos shafts, dos outros símbolos e,
+    se houver perto, das linhas do `fundo` (os blocos). Devolve as caixas dos símbolos. Longe do trecho, ou perto de outro também, com linha de chamada até o meio dele. Os com menos lugar em
+    volta primeiro."""
+    from estructo.desenho import ferro_desenho as fd
     from estructo.desenho.fonte_romans import largura_do_texto
-    postas: list = []
+    postas: list = [(min(q[0] for q in v), min(q[1] for q in v), max(q[0] for q in v), max(q[1] for q in v)) for v in vazios]
+    n_vazios = len(postas)
     guias: list = []
-    folga = 0.7 * mm
+    folga, r_h = 0.6 * mm, fd.raio_hexagono_mm() * mm
+    alto = math.sqrt(3.0) * r_h
 
     def candidatos(c, w, h):
         (x0, y0, x1, y1) = c["caixa"]
         cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-        for raio in [0.0, *(0.5 * i * mm for i in range(1, 60))]:
+        for raio in [0.0, *(0.5 * i * mm for i in range(1, 80))]:
             r = raio + folga
             passo = max(1, int(raio / (2.0 * mm)))
             for j in range(-passo, passo + 1):
@@ -91,101 +69,87 @@ def _por_chamadas(chamadas, linhas, fundo, objetos, alt: float, mm: float, janel
     def entre(a, b):                             # distância entre duas caixas
         return math.hypot(max(a[0] - b[2], b[0] - a[2], 0.0), max(a[1] - b[3], b[1] - a[3], 0.0))
 
-    def livre(q, w, h):
+    def livre(q, w, h, com_fundo, cruzando=False):
         caixa = (q[0] - folga, q[1] - folga, q[0] + w + folga, q[1] + h + folga)
-        return (not any(_corta(a, b, caixa) for a, b in linhas) and not any(_corta(a, b, caixa) for a, b in fundo)
-                and not any(_corta(a, b, caixa) for a, b in guias)
+        return (not any(_corta(a, b, caixa) for a, b in linhas) and (cruzando or not any(_corta(a, b, caixa) for a, b in guias))
+                and not (com_fundo and any(_corta(a, b, caixa) for a, b in fundo))
                 and not any(caixa[0] < p[2] and p[0] < caixa[2] and caixa[1] < p[3] and p[1] < caixa[3] for p in postas))
-    for c in sorted(chamadas, key=lambda c: -sum(1 for o in chamadas if math.dist(o["meio"], c["meio"]) < 20 * mm)):
-        w, h = largura_do_texto(c["texto"], alt) * mm, alt * mm
-        escolhido = None
+
+    def lugar(c, w, h, com_fundo, cruzando=False):
         for q, raio in candidatos(c, w, h):
-            if not livre(q, w, h):
+            if raio > (RAIO_LIVRE_MM if com_fundo else RAIO_MAX_MM if not cruzando else math.inf) * mm:
+                return None
+            if not livre(q, w, h, com_fundo, cruzando):
                 continue
-            guia = None
             caixa = (q[0], q[1], q[0] + w, q[1] + h)
             minha = entre(caixa, c["caixa"])
-            if raio > 1.0 * mm or any(entre(caixa, o["caixa"]) < minha + 0.8 * mm for o in chamadas if o is not c):
-                alvo = (min(max(c["meio"][0], caixa[0]), caixa[2]), min(max(c["meio"][1], caixa[1]), caixa[3]))
-                guia = (c["meio"], alvo)
-                if any(_corta(*guia, p) for p in postas):
-                    continue
-            escolhido = (q, guia)
-            break
-        if escolhido is None:
-            escolhido = ((c["caixa"][2] + folga, c["meio"][1]), None)
-        q, guia = escolhido
+            if raio <= 1.0 * mm and not any(entre(caixa, o["caixa"]) < minha + 0.8 * mm for o in itens if o is not c):
+                return q, None
+            centro = (q[0] + r_h, q[1] + alto / 2)
+            dist = math.dist(centro, c["meio"])
+            if dist <= r_h:
+                continue
+            guia = (c["meio"], tuple(o + (m - o) * r_h / dist for o, m in zip(centro, c["meio"])))
+            texto = (q[0] + 2 * r_h, q[1], q[0] + w, q[1] + h)
+            if not any(_corta(*guia, p) for p in (*postas[n_vazios:], texto)) and (
+                    cruzando or not any(_cruzam(*guia, *g) for g in guias)):
+                return q, guia
+        return None
+    for c in sorted(itens, key=lambda c: -sum(1 for o in itens if math.dist(o["meio"], c["meio"]) < 20 * mm)):
+        w, h = 2 * r_h + folga + largura_do_texto(c["texto"], alt) * mm, alto
+        q, guia = (lugar(c, w, h, True) or lugar(c, w, h, False) or lugar(c, w, h, False, True)
+                   or ((c["caixa"][2] + folga, c["meio"][1]), None))
         postas.append((q[0], q[1], q[0] + w, q[1] + h))
         if guia is not None:
             guias.append(guia)
             objetos.append(dd.ObjetoDesenho(nivel=ld.N_NUMERO, primitiva=Primitiva("Linha", list(guia))))
-        objetos.append(ld._texto(ld.N_FERRO, c["texto"], q, alt))
-    janela[:] = [min([janela[0]] + [p[0] for p in postas]), min([janela[1]] + [p[1] for p in postas]),
-                 max([janela[2]] + [p[2] for p in postas]), max([janela[3]] + [p[3] for p in postas])]
+        cx = q[0] + r_h
+        objetos.append(dd.ObjetoDesenho(nivel=ld.N_NUMERO, primitiva=fd.simbolo_hexagono(cx, q[1] + h, mm)))
+        n = str(c["numero"])
+        y = q[1] + h / 2 - alt * mm / 2
+        objetos.append(ld._texto(ld.N_NUMERO, n, (cx - largura_do_texto(n, alt) * mm / 2, y), alt))
+        objetos.append(ld._texto(ld.N_NUMERO, c["texto"], (q[0] + 2 * r_h + folga, y), alt))
+    return postas[n_vazios:]
 
 
-def documentos(pavimento, processadas) -> list:
-    """Um documento por shaft com estribos, em 1:25: a laje em volta dele com os blocos, cada estribo no lugar e a chamada de cada
-    trecho; embaixo, o croqui de cada posição com o total dela. As posições são numeradas em cada detalhe."""
+def na_planta(processadas, escala: int, proxima: int = 0, croquis: dict | None = None,
+              marcas: dict | None = None) -> tuple[list, int, list]:
+    """(objetos, última marca, caixas dos símbolos): os blocos, os estribos no lugar, o símbolo de cada trecho e os ferros da relação. Os detalhes entram em `croquis`
+    ({número: (estribo, descrição, onde)}, os de `laje_desenho.detalhes_dos_estribos`): um por forma, bitola e espaçamento, como no TQS."""
     from estructo.desenho import ferro_desenho as fd
-    mm = ESCALA_DETALHE / 1000.0
-    alt = fd._altura("texto.corrente")
-    nomes = {tuple(map(tuple, a.contorno)): a.nome for a in getattr(pavimento, "aberturas", ())}
-    saida: list = []
-    for lp in processadas:
-        vazios = [v for v in getattr(lp, "vazios_laje", ()) or () if len(v) >= 3]
-        grupos: dict = {}
-        for _lp, fe in _das_lajes([lp]):
-            if vazios:
-                grupos.setdefault(_do_shaft(fe, vazios), []).append(fe)
-        for i, faixas in sorted(grupos.items()):
-            v = [tuple(q) for q in vazios[i]]
-            linhas = [(fe, estribos_no_lugar(fe, lp.dimensionamento.parametros.cobrimento)) for fe in faixas]
-            pts = [q for _fe, ls in linhas for s in ls for q in s] + v
-            caixa = [f(q[k] for q in pts) + m for f, m in ((min, -MARGEM), (max, MARGEM)) for k in (0, 1)]
-            objetos: list = []
+    mm, alt = escala / 1000.0, fd._altura("texto.corrente")
+    croquis = {} if croquis is None else croquis
+    marcas = {} if marcas is None else marcas             # {forma: posição} dos estribos já desenhados no pavimento
+    objetos, itens, linhas, numeros, totais = [], [], [], {}, {}
+    caixas: list = []
+    for lp, fe in _das_lajes(processadas):
+        e = fe.estribo
+        ls = estribos_no_lugar(fe, lp.dimensionamento.parametros.cobrimento)
+        objetos += [dd.ObjetoDesenho(nivel=ld.N_FERRO, primitiva=Primitiva("Linha", [a, b])) for a, b in ls]
+        linhas += ls
+        forma = ld._chave_estribo(e)
+        if forma not in marcas:
+            proxima += 1
+            marcas[forma] = proxima
+        num = numeros.setdefault((forma, round(e.s, 3)), len(croquis) + 1)
+        totais[num] = totais.get(num, 0) + fe.quantidade
+        croquis[num] = (e, f"{totais[num]} N{marcas[forma]} ø {e.phi:.1f} C/{e.s * 100:.0f} C={e.comprimento_cm}", {ONDE})
+        p = [q for s in ls for q in s]
+        meios = [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in ls]
+        itens.append({"numero": num, "texto": f"{e.linhas if e.linhas > 1 else ''}x{e.quantidade}", "meio": meios[len(ls) // 2],
+                      "caixa": (min(q[0] for q in p), min(q[1] for q in p), max(q[0] for q in p), max(q[1] for q in p))})
+        objetos.append(dd.ObjetoDesenho(nivel=ld.N_FERRO, ferro=Ferro(
+            pontos=[meios[0], meios[-1]], bitola=e.phi, aco="60A" if e.phi <= 5.0 else "50A", uso="estribo", marca=marcas[forma],
+            faixa=[meios[0], meios[-1], e.s, e.quantidade], tipo="estribo", comprimento_cm=e.comprimento_cm, arcos=[],
+            grupos=fe.nervuras * e.linhas, forma_desenhada=False, esquematico=True, so_relacao=True)))
+    if itens:
+        blocos = [[tuple(map(float, q)) for q in c.contorno] for lp in processadas
+                  if getattr(lp, "trelicada", None) is not None for c in getattr(lp, "cubetas", ()) or ()]
+        objetos[:0] = [dd.ObjetoDesenho(nivel=ld.N_ENCHIMENTO, primitiva=Primitiva("Polilinha", b, fechada=True)) for b in blocos]
+        fundo = [(a, b) for q in blocos for a, b in zip(q, [*q[1:], q[0]])]
+        vazios = [v for lp in processadas for v in getattr(lp, "vazios_laje", ()) or () if len(v) >= 3]
+        caixas = _simbolos(itens, linhas, fundo, vazios, objetos, alt, mm)
+    return objetos, proxima, caixas
 
-            def poli(q, nivel, objetos=objetos):
-                objetos.append(dd.ObjetoDesenho(nivel=nivel, primitiva=Primitiva("Polilinha" if len(q) > 2 else "Linha", list(q),
-                                                                                 fechada=len(q) > 2)))
-            for b in _blocos(lp, caixa):
-                poli(b, ld.N_ENCHIMENTO)
-            (vx0, vx1), (vy0, vy1) = ((min(q[k] for q in v), max(q[k] for q in v)) for k in (0, 1))
-            poli(v, ld.N_FORMA)
-            poli([(vx0, vy0), (vx1, vy1)], ld.N_FORMA)
-            poli([(vx0, vy1), (vx1, vy0)], ld.N_FORMA)
-            fundo = [(p, q) for o in objetos for p, q in zip(
-                o.primitiva.pontos, [*o.primitiva.pontos[1:], *(o.primitiva.pontos[:1] if o.primitiva.fechada else ())])]
-            marcas, totais, croquis, chamadas, ferros = {}, {}, {}, [], []
-            for fe, ls in linhas:
-                e = fe.estribo
-                n = marcas.setdefault(ld._chave_estribo(e), len(marcas) + 1)
-                totais[n], croquis[n] = totais.get(n, 0) + fe.quantidade, e
-                for a, b in ls:
-                    poli((a, b), ld.N_FERRO)
-                p = [q for s in ls for q in s]
-                meios = [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in ls]
-                chamadas.append({"texto": f"{f'{e.linhas}x' if e.linhas > 1 else ''}{e.quantidade} N{n} C/{e.s * 100:.0f}",
-                                 "caixa": (min(q[0] for q in p), min(q[1] for q in p), max(q[0] for q in p), max(q[1] for q in p)),
-                                 "meio": meios[len(ls) // 2]})
-                ferros.append(dd.ObjetoDesenho(nivel=ld.N_FERRO, ferro=Ferro(
-                    pontos=[meios[0], meios[-1]], bitola=e.phi, aco="60A" if e.phi <= 5.0 else "50A", uso="estribo", marca=n,
-                    faixa=[meios[0], meios[-1], e.s, e.quantidade], tipo="estribo", comprimento_cm=e.comprimento_cm, arcos=[],
-                    grupos=fe.nervuras * e.linhas, forma_desenhada=False, esquematico=True, so_relacao=True)))
-            _por_chamadas(chamadas, [s for _fe, ls in linhas for s in ls], fundo, objetos, alt, mm, caixa)
-            nome = nomes.get(tuple(map(tuple, vazios[i])), "FURO")
-            x, y = caixa[0], caixa[3] + ld.ESPACO_TITULO_MM * mm
-            objetos.append(ld._texto(ld.N_ESCALA, f"(ESCALA 1:{ESCALA_DETALHE})", (x, y), ld.ESCALA_MM))
-            objetos.append(ld._texto(ld.N_TITULO, f"{TITULO} {nome} ({lp.nome})", (x, y + 2.2 * ld.ESCALA_MM * mm), ld.TITULO_MM))
-            ld.detalhes_dos_estribos(objetos, {n: (e, f"{totais[n]} N{n} ø {e.phi:.1f} C={e.comprimento_cm}", set())
-                                               for n, e in croquis.items()},
-                                     ESCALA_DETALHE, caixa[1] - ld.AFASTA_DETALHE_MM * mm, x, TITULO_CROQUIS, ESCALA_DETALHE)
-            objetos += ferros
-            doc = dd.DocumentoDesenho(
-                tipo="armadura_laje", nome=f"{pavimento.nome} - Estribos do shaft {nome} ({lp.nome})", escala=ESCALA_DETALHE,
-                niveis=[dd.NivelDesenho(n, t) for n, t in ld.NIVEIS] + [dd.NivelDesenho(ld.N_ENCHIMENTO, "Enchimentos")], objetos=objetos)
-            doc.aplicacao = {"tipo": ld.TIPO, "formato": ld.FORMATO_LAJE, "escala": ESCALA_DETALHE, "face": ld.CISALHAMENTO,
-                             "lajes": [lp.laje_id], "objetos": [o.id for o in objetos], "detalhe_shaft": nome,
-                             "estribos": ld.resumo_dos_estribos([lp])}
-            saida.append(doc)
-    return saida
+
+ONDE = "shaft"                      # em `croquis`: os detalhes de junto dos shafts

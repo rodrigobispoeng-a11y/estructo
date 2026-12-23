@@ -19,7 +19,7 @@ import pytest
 from estructo.tqs import comparar_vigas as cv
 from estructo.tqs import placar as pl
 from estructo.tqs import resultados_vigas as rv
-from tests.test_tqs_resultados_vigas import _vgesfs, _viga_estructo
+from tests.test_tqs_resultados_vigas import KN_POR_TF, _serie, _vgesfs, _viga_estructo
 
 MAX, MIN = (f"Mk {x}: maior diferença nos 13 pontos" for x in ("máx", "mín"))
 ESCALAS = ((MAX, 1600.0), (MIN, 100.0))
@@ -55,18 +55,23 @@ def _linha_pior(desvio: dict[int, float]):
     m_max = tuple(v + desvio.get(round(12 * i / n), 0.0) for i, v in enumerate(env.m_max))
     res = SimpleNamespace(**{**vars(viga.dimensionamento), "envoltoria": dataclasses.replace(env, m_max=m_max)})
     viga.dimensionamento = res
-    vigas, _ = rv.ler_vgesfs(_vgesfs())
+    texto = _vgesfs()
+    zeros = f"M MN. VAO= 1  {_serie(lambda x: 0.0)}"
+    assert zeros in texto
+    # mínimo do TQS: −1,000 tf·m no apoio esquerdo (−9,807 kN·m) e zero no resto
+    minimo = _serie(lambda x: -KN_POR_TF if x == 0 else 0.0)
+    vigas, _ = rv.ler_vgesfs(texto.replace(zeros, f"M MN. VAO= 1  {minimo}"))
     c = cv.comparar_viga(vigas["V1"], viga)
-    return next(x for x in c.linhas if "13 pontos" in x.grandeza), c.series[0]
+    return next(x for x in c.linhas if "13 pontos" in x.grandeza)
 
 
 def test_comparador_grava_o_maior_dos_13_pontos_do_tqs():
-    meio, serie = _linha_pior({6: 5.0})
-    apoio, _s = _linha_pior({0: 5.0})
+    meio = _linha_pior({6: 15.0})
+    apoio = _linha_pior({0: 15.0})
     assert "(ponto 6/12)" in meio.criterio and "(ponto 0/12)" in apoio.criterio
     assert meio.escalas == apoio.escalas
     esc = dict(meio.escalas)
     assert esc[MAX] == pytest.approx(20.0, abs=0.01)            # qL²/8 da viga do VGESFS de teste
-    assert esc[MIN] == pytest.approx(max(abs(v) for v in serie.m_min_tqs))
+    assert esc[MIN] == pytest.approx(9.80665, abs=0.01)
     # o ponto pior no apoio tem T = 0: era isso que derrubava a escala
     assert abs(apoio.tqs) < 0.01 and pl.escalas_da_linha(apoio) == apoio.escalas

@@ -451,7 +451,9 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
             novos, proxima = ld.ferros_das_nervuras(lp, ld.dm.INFERIOR, proxima, escala)
             objetos += novos
             textos += ld.caixas_dos_textos(novos, escala)
-            novos, proxima, dist = ld.ferros_das_transversais(lp, proxima, escala, marcas, textos)     # CT.4
+            novos, proxima, dist = ld.ferros_das_transversais(                                         # CT.4
+                lp, proxima, escala, marcas, textos,
+                [o.ferro for o in objetos if o.ferro is not None and o.ferro.por_nervura])
             objetos += novos
             distribuicao.update(dist)
     _afastar_nomes_dos_ferros(objetos, nomes_tqs, mm)

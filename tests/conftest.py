@@ -909,6 +909,14 @@ def carga_laje_tributaria_no_teste_d2324(monkeypatch):
 
 
 @pytest.fixture
+def borda_da_nervurada_em_t_antes_d2640(monkeypatch):
+    """VI.11e3o1 (D-2640): os oráculos escritos com a nervura junto da viga em T e as barras no eixo dela usam esta fixture, sem mudar o
+    oráculo. A regra do TQS tem o próprio teste (test_laje_nervurada_borda_retangular_d2640)."""
+    _padrao_antigo("lajes_nervurada_borda_retangular", False, monkeypatch)
+    yield
+
+
+@pytest.fixture
 def faixa_nervurada_na_base_antes_d2333(monkeypatch):
     """VI.11z9 (D-2333, 15/12/2026): os oráculos escritos com a faixa de borda da nervurada medida até a base do vazio
     (embaixo) usam esta fixture no teste marcado, sem mudar o oráculo: o padrão de

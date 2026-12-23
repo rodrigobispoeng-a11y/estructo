@@ -3780,11 +3780,11 @@ def _nervuras_3d(lp, edificio, tipo: str) -> dict:
                     c = float(lp.dimensionamento.parametros.cobrimento)
                     u0, u1 = (a if n.pontas[0] is None else float(n.pontas[0]) - c,
                               b if n.pontas[1] is None else float(n.pontas[1]) + c)
-                    if n.faixa:
+                    if n.faixa and n.eixo is None:
                         t0, t1 = float(n.coord - n.faixa / 2), float(n.coord + n.faixa / 2)
                         do_furo.append([u0, t0, u1, t1] if d == "x" else [t0, u0, t1, u1])
                         continue
-                linhas.append({"d": d, "coord": float(n.coord), "a": u0, "b": u1, "inf": sec.bw_inferior,
+                linhas.append({"d": d, "coord": float(n.coord if n.eixo is None else n.eixo), "a": u0, "b": u1, "inf": sec.bw_inferior,
                                "sup": sec.bw_superior})
     # faixas maciças: das faces das vigas até os enchimentos (a caixa das cubetas), na altura toda
     macicas = do_furo

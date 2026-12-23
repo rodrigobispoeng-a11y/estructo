@@ -277,9 +277,9 @@ if __name__ == "__main__":
 
     if "calculadoras" in GRUPOS:
         for ident in ("calculadora.viga", "calculadora.pilar", "calculadora.secao_obliqua", "calculadora.viga_protendida",
-                      "calculadora.unidades", "calculadora.laje", "calculadora.laje_protendida", "calculadora.muro", "calculadora.estaca",
+                      "calculadora.laje", "calculadora.laje_protendida", "calculadora.muro", "calculadora.estaca",
                       "calculadora.escada", "calculadora.puncao", "calculadora.chumbamento", "calculadora.sapata",
-                      "calculadora.alavanca", "calculadora.bloco", "calculadora.furo_viga"):
+                      "calculadora.alavanca", "calculadora.bloco", "calculadora.furo_viga", "calculadora.unidades"):
             if os.environ.get("CALC") and ident.split(".", 1)[1] not in os.environ["CALC"].split(","):
                 continue                                    # CALC=pilar,laje: só essas
             abertura("calculadoras", ident, cmd(ident))

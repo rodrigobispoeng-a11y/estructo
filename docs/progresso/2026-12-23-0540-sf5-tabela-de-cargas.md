@@ -17,4 +17,4 @@
 - **Medida (edifício-exemplo, `tools/bench/capturar_sf5.py`):** conferir a tabela ao fim do global 0,2 a 0,4 s; atualizar a
   folha de locação 1,1 s. Laje do Reservatório 10 cm mais grossa: Fz máx. da S3 de 184,13 para 187,29 tf.
 - Testes: `tests/test_folhas_tabela_cargas_sf5.py` (reações escritas à mão).
-- Pendências: ok visual do SF.5; SF.7 (registrar o global no edifício).
+- Aprovado pelo Eng. Rodrigo em 23/12/2026. Pendências: SF.7 (registrar o global no edifício).

@@ -387,6 +387,12 @@ class AnalysisSnapshot:
     def bloqueado(self) -> bool:
         return bool(self.erros)
 
+    def __getstate__(self):
+        """PG.58: só os campos vão no pickle. Os índices e as contas guardados na instância (`_indice_nos`,
+        `_indice_combinacoes`, `_geometria_gz`...) quem recebe refaz quando precisa; no pórtico da OBRA-7 eram perto
+        da metade da memória de cada cópia."""
+        return {c: self.__dict__[c] for c in self.__dataclass_fields__}
+
     def no(self, ident: str) -> NoAnalitico:
         # índice por id guardado na própria instância, fora dos campos (não entra no hash, no asdict nem na igualdade);
         # 22/11/2026, travamento ao dimensionar: a busca linear em cada estação de cada barra custava minutos

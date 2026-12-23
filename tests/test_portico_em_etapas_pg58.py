@@ -232,3 +232,27 @@ def _vivo(pid: int) -> bool:
             return f.read().rsplit(")", 1)[1].split()[0] != "Z"
     except OSError:
         return False
+
+
+def test_portico_viaja_sem_os_indices_guardados():
+    """PG.58: os índices e as contas guardados no snapshot ficam em quem os fez; quem o recebe tem os mesmos campos,
+    refaz os índices e chega aos mesmos esforços e ao mesmo γz."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.analitico import desaprumo as de
+
+    from test_pilar_nascendo_normal_s13c import _caso
+    proj, ed, *_ = _caso()
+    p = pm.portico_resolvido(proj, ed, extras=False)
+    snap, resultados, combinacoes = p[0], p[1], p[2]
+
+    def contas(snap, resultados):
+        c = combinacoes[0]
+        r = next(iter(resultados.values()))
+        estacoes = [cm.Estacao(b.id, x, "esq") for b in snap.barras for x in (0.0, 0.1)]
+        return repr(([cm.esforcos_na_estacao(snap, r, e) for e in estacoes], de.gama_z(snap, resultados, c)))
+    antes = contas(snap, resultados)
+    assert {"_indice_nos", "_indice_combinacoes", "_geometria_gz"} <= set(snap.__dict__)
+    s2, r2 = pickle.loads(pickle.dumps((snap, resultados), pickle.HIGHEST_PROTOCOL))
+    assert set(s2.__dict__) == set(snap.__dataclass_fields__)
+    assert s2 == snap and s2.hash == snap.hash
+    assert contas(s2, r2) == antes

@@ -1020,9 +1020,9 @@ def _mandar_com_portico(executor, projeto, edificio, refazer, trocar, procs, gre
 # PG.55 (13/12/2026, item 13 do 3º ranking de desempenho): cada processo que recebe o pórtico (PG.53) guarda uma cópia
 # viva dele. PG.57 (23/12/2026): vão tantas cópias quantas cabem na memória livre; sem lugar para duas, as plantas usam
 # o pórtico no processo principal, uma a uma, com as mesmas chamadas de antes da PG.53 (mesmo resultado). Com os números
-# em matriz (`Tabela`), o da OBRA-7 (principal, enrijecido e VTN) tem 0,94 GB empacotado e 1,7 a 2,3 GB vivo, mais o que
-# a planta usa; em dicionários eram ~15 vezes.
-PORTICO_VIVO_POR_EMPACOTADO = 3
+# em matriz (`Tabela`), o da OBRA-7 (principal, enrijecido e VTN) tem 1,05 GB empacotado e 3 GB vivo, mais o que a
+# planta usa (PG.58, medido no processo de trabalho); em dicionários eram ~15 vezes.
+PORTICO_VIVO_POR_EMPACOTADO = 4
 
 
 def _processos_do(executor) -> int:

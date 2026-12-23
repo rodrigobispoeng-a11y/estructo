@@ -166,9 +166,9 @@ def test_conta_da_memoria_para_as_copias(monkeypatch):
     from estructo import execucao_global as eg
     from estructo import processos_trabalho as pt
     monkeypatch.setattr(pt, "memoria_livre_mb", lambda: 10000.0)        # 6 GB usáveis
-    assert eg._copias_do_portico(100 * 2**20, 3) == 3                    # 3 × 300 MB
-    assert eg._copias_do_portico(900 * 2**20, 3) == 2                    # 2 × 2,7 GB
-    assert eg._copias_do_portico(1400 * 2**20, 3) == 1                   # 4,2 GB: uma só, a do processo principal
+    assert eg._copias_do_portico(100 * 2**20, 3) == 3                    # 3 × 400 MB
+    assert eg._copias_do_portico(700 * 2**20, 3) == 2                    # 2 × 2,8 GB
+    assert eg._copias_do_portico(1400 * 2**20, 3) == 1                   # 5,6 GB: uma só, a do processo principal
     monkeypatch.setattr(pt, "memoria_livre_mb", lambda: None)
     assert eg._copias_do_portico(1400 * 2**20, 3) == 3               # sem saber a memória: como antes
 

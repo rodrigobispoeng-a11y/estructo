@@ -28,7 +28,7 @@ from estructo.analitico.solver import nucleo as nu
 from estructo.mef import barras_lote as bl
 from estructo.mef import cascas_lote as cl
 from estructo.mef import malha as mm
-from estructo.mef.modelo import ATIVOS, ELS, ELU, GL, PLANO, Modelo, ModeloInvalido
+from estructo.mef.modelo import ATIVOS, ELS, ELU, GL, PLACA, PLANO, Modelo, ModeloInvalido
 
 ESTACOES = 5                    # seções por trecho de barra nos diagramas
 NULO = 1e-10                    # autovalor do bloco de rotação do nó, sobre o maior, tomado como nulo
@@ -71,7 +71,8 @@ class Resultado:
     normal: np.ndarray                                       # (g, 3)
     # barras: forças nas seções do trecho
     trecho_f: np.ndarray                                     # (trechos, 12, casos), forças locais nas pontas
-    trecho_q: np.ndarray                                     # (trechos, 3, casos), carga local, kN/m
+    trecho_q: np.ndarray                                     # (trechos, 3, casos), carga local na ponta i, kN/m
+    trecho_dq: np.ndarray                                    # (trechos, 3, casos), quanto ela varia até a ponta j
     eixos_barra: np.ndarray                                  # (trechos, 3, 3): x, y e z locais
     equilibrio: np.ndarray                                   # (6, casos): soma das cargas e das reações (deve ser 0)
     carga_total: np.ndarray                                  # (6, casos)
@@ -143,11 +144,13 @@ class Resultado:
         L = np.array([t.s1 - t.s0 for t in self.malha.trechos])
         x = L[:, None] * np.linspace(0.0, 1.0, ESTACOES)
         fat = np.column_stack([self.fatores(n) for n in self.envoltoria(nome)])
-        f, q = (v @ fat for v in (self.trecho_f, self.trecho_q))
-        f, q, xx = f[:, :, None], q[:, :, None], x[:, :, None]
-        v = {"N": -f[:, 0] - q[:, 0] * xx, "Vy": f[:, 1] + q[:, 1] * xx, "Vz": f[:, 2] + q[:, 2] * xx,
-             "T": -f[:, 3] + 0.0 * xx, "My": f[:, 4] + f[:, 2] * xx + q[:, 2] * xx ** 2 / 2,
-             "Mz": -f[:, 5] + f[:, 1] * xx + q[:, 1] * xx ** 2 / 2}
+        f, q, dq = ((v @ fat)[:, :, None] for v in (self.trecho_f, self.trecho_q, self.trecho_dq))
+        xx = x[:, :, None]
+        k = dq / L[:, None, None, None]
+        Q = q * xx[:, None] + k * xx[:, None] ** 2 / 2       # resultante da carga até a seção e o momento dela
+        M = q * xx[:, None] ** 2 / 2 + k * xx[:, None] ** 3 / 6
+        v = {"N": -f[:, 0] - Q[:, 0], "Vy": f[:, 1] + Q[:, 1], "Vz": f[:, 2] + Q[:, 2], "T": -f[:, 3] + 0.0 * xx,
+             "My": f[:, 4] + f[:, 2] * xx + M[:, 2], "Mz": -f[:, 5] + f[:, 1] * xx + M[:, 1]}
         return x, {e: np.stack([y.min(axis=2), y.max(axis=2)]) for e, y in v.items()}
 
     def diagrama(self, barra: int, nome: str) -> tuple[np.ndarray, dict[str, np.ndarray]]:
@@ -209,7 +212,7 @@ def calcular(m: Modelo, malha: mm.MalhaGerada | None = None) -> Resultado:
         raise ModeloInvalido("desenhe ao menos uma barra ou uma área")
     K = sp.coo_matrix((np.concatenate(val), (np.concatenate(lin), np.concatenate(colu))), shape=(6 * n, 6 * n)).tocsr()
 
-    trecho_q = _cargas(m, g, col, F, lote, gama, barras, pontas)
+    trecho_q, trecho_dq = _cargas(m, g, col, F, lote, gama, barras, pontas)
     preso, mola = _apoios(m, g, n)
     preso &= ativo
     K_apoiada = K + sp.diags(np.where(ativo, mola, 0.0))
@@ -226,7 +229,7 @@ def calcular(m: Modelo, malha: mm.MalhaGerada | None = None) -> Resultado:
         for c in range(len(casos)):
             if np.any(F[il, c]):
                 u[il, c] = nu._resolver_sistema(kl, F[il, c], "auto")[0]
-        if not np.any(F[il]):
+        if len(il) and not np.any(F[il]):
             nu._resolver_sistema(kl, np.ones(len(il)), "auto")           # sem carga nenhuma: ao menos confere os apoios
     except nu.Mecanismo as erro:
         raise ModeloInvalido(_mecanismo(erro, kl, il, g)) from erro
@@ -238,7 +241,8 @@ def calcular(m: Modelo, malha: mm.MalhaGerada | None = None) -> Resultado:
     total, reacoes = _resultante(F, g.nos), _resultante(R, g.nos)
     return Resultado(m, g, casos, u.reshape(n, 6, -1), R.reshape(n, 6, -1), apoiados,
                      **_esforcos_areas(m, g, lote, eixos, u, grupo),
-                     trecho_f=_forcas_trechos(barras, pontas, trecho_q, u), trecho_q=trecho_q,
+                     trecho_f=_forcas_trechos(barras, pontas, trecho_q, trecho_dq, u),
+                     trecho_q=trecho_q, trecho_dq=trecho_dq,
                      eixos_barra=barras.r if barras is not None else np.zeros((0, 3, 3)),
                      equilibrio=total + reacoes + solo, carga_total=total, avisos=avisos + _barras_na_area(m, g))
 
@@ -267,6 +271,13 @@ def conferir(m: Modelo) -> None:
     nomes = {c.nome for c in m.casos}
     if len(nomes) < len(m.casos):
         raise ModeloInvalido("há dois casos de carga com o mesmo nome")
+    comb = [c.nome for c in m.combinacoes]
+    if len(set(comb)) < len(comb) or nomes & set(comb):
+        raise ModeloInvalido("cada combinação precisa de um nome próprio, diferente do nome dos casos")
+    usados = {p for b in m.barras for p in (b.i, b.j)} | {p for a in m.areas for p in a.pontos}
+    fora = {PLANO: ("y", "no plano X × Z", "Y"), PLACA: ("z", "de uma laje em planta", "Z")}.get(m.tipo)
+    if fora and np.ptp([getattr(p, fora[0]) for p in m.pontos if p.id in usados]) > 1e-6:
+        raise ModeloInvalido(f"a análise é {fora[1]}, mas há pontos da estrutura com {fora[2]} diferente; use a análise 3D")
     for lista in (m.cargas_ponto, m.cargas_barra, m.cargas_area, m.cargas_linha):
         for c in lista:
             if c.caso not in nomes:
@@ -353,7 +364,8 @@ def _fins(g: mm.MalhaGerada) -> dict[int, float]:
     return f
 
 
-def _cargas(m: Modelo, g: mm.MalhaGerada, col, F, lote, gama, barras, pontas) -> np.ndarray:
+def _cargas(m: Modelo, g: mm.MalhaGerada, col, F, lote, gama, barras, pontas) -> tuple[np.ndarray, np.ndarray]:
+    """Soma as cargas em F; devolve a carga distribuída local dos trechos de barra, na ponta i e a variação até a j."""
     def somar(nos, gl, c, v):
         np.add.at(F, (6 * np.asarray(nos).ravel() + gl, c), np.asarray(v, float).ravel())
 
@@ -371,19 +383,10 @@ def _cargas(m: Modelo, g: mm.MalhaGerada, col, F, lote, gama, barras, pontas) ->
         if q.ponto in g.no_do_ponto:
             for d in range(6):
                 F[6 * g.no_do_ponto[q.ponto] + d, col[q.caso]] += q.f[d]
-    for q in m.cargas_linha:
-        a, b = np.array(m.ponto(q.a).xyz), np.array(m.ponto(q.b).xyz)
-        nos = g.nos_no_segmento(a, b)
-        if len(nos) < 2:
-            raise ModeloInvalido(f"a carga linear entre os pontos {q.a} e {q.b} não está sobre uma barra ou área")
-        s = np.linalg.norm(g.nos[nos] - a, axis=1) / np.linalg.norm(b - a)
-        v = np.asarray(q.qa, float) + s[:, None] * (np.asarray(q.qb, float) - np.asarray(q.qa, float))
-        L = np.diff(s)[:, None] * np.linalg.norm(b - a)
-        for d in range(3):                                   # carga linear entre dois nós, consistente (∫N·q ds)
-            somar(nos[:-1], d, col[q.caso], (L * (2 * v[:-1] + v[1:]) / 6)[:, d])
-            somar(nos[1:], d, col[q.caso], (L * (v[:-1] + 2 * v[1:]) / 6)[:, d])
-
     q_global = np.zeros((len(pontas), 3, len(col)))
+    dq_global = np.zeros_like(q_global)
+    for q in m.cargas_linha:
+        _carga_linha(m, g, q, col[q.caso], pontas, q_global, dq_global, somar)
     peso = {s.nome: s.propriedades().area * m.material(s.material).gama for s in m.secoes}
     secao = {b.id: b.secao for b in m.barras}
     dono = np.array([t.barra for t in g.trechos], int)
@@ -393,19 +396,55 @@ def _cargas(m: Modelo, g: mm.MalhaGerada, col, F, lote, gama, barras, pontas) ->
     for q in m.cargas_barra:
         q_global[dono == q.barra, :, col[q.caso]] += q.q
     if barras is None:
-        return q_global
-    q_local = np.einsum("nij,njc->nic", barras.r, q_global)
-    f = barras.engastamento(q_local)
+        return q_global, dq_global
+    q_local, dq_local = (np.einsum("nij,njc->nic", barras.r, x) for x in (q_global, dq_global))
+    f = barras.engastamento(q_local, dq_local)
     fg = np.einsum("nji,nbjc->nbic", barras.r, f.reshape(len(f), 4, 3, -1)).reshape(f.shape)
     np.add.at(F, _gls(pontas), fg)
-    return q_local
+    return q_local, dq_local
 
 
-def _forcas_trechos(barras, pontas, q_local, u) -> np.ndarray:
+def _carga_linha(m: Modelo, g: mm.MalhaGerada, q, c: int, pontas, q_global, dq_global, somar) -> None:
+    """Carga linear entre dois pontos. No trecho em que há barra, ela é carga da barra; no resto, força consistente nos
+    nós da borda ou linha da área. Trecho sem estrutura embaixo é erro do modelo, nunca carga perdida."""
+    a, b = np.array(m.ponto(q.a).xyz), np.array(m.ponto(q.b).xyz)
+    comp = float(np.linalg.norm(b - a))
+    onde = f"a carga linear entre os pontos {q.a} e {q.b}"
+    if comp <= mm.TOL:
+        raise ModeloInvalido(f"{onde} não tem comprimento")
+    nos = g.nos_no_segmento(a, b)
+    s = np.linalg.norm(g.nos[nos] - a, axis=1)
+    qa, qb = np.asarray(q.qa, float), np.asarray(q.qb, float)
+    v = qa + s[:, None] / comp * (qb - qa)
+    pos = np.full(len(g.nos), -1)
+    pos[nos] = np.arange(len(nos))
+    coberto = np.zeros(max(len(nos) - 1, 0), bool)
+    for k in np.flatnonzero((pos[pontas] >= 0).all(axis=1)) if len(pontas) else ():
+        i, j = pos[pontas[k]]
+        if abs(i - j) == 1 and not coberto[min(i, j)]:
+            coberto[min(i, j)] = True
+            q_global[k, :, c] += v[i]
+            dq_global[k, :, c] += v[j] - v[i]
+    if len(g.quads) and len(nos) > 1:
+        n = len(g.nos)
+        par = np.sort(np.column_stack([nos[:-1], nos[1:]]), axis=1) @ (n, 1)
+        area = ~coberto & np.isin(par, g.arestas @ (n, 1))
+        L = np.diff(s)[area, None]
+        va, vb = v[:-1][area], v[1:][area]
+        for d in range(3):                                   # consistente com a borda reta do elemento (∫N·q ds)
+            somar(nos[:-1][area], d, c, (L * (2 * va + vb) / 6)[:, d])
+            somar(nos[1:][area], d, c, (L * (va + 2 * vb) / 6)[:, d])
+        coberto |= area
+    if np.diff(s)[coberto].sum() < comp - 2 * mm.TOL:
+        raise ModeloInvalido(f"{onde} passa por fora da estrutura (ou por uma abertura); termine-a na borda")
+
+
+def _forcas_trechos(barras, pontas, q_local, dq_local, u) -> np.ndarray:
     if barras is None:
         return np.zeros((0, 12, u.shape[1]))
     ug = u[_gls(pontas)].reshape(len(pontas), 4, 3, -1)
-    return barras.forcas(np.einsum("nij,nbjc->nbic", barras.r, ug).reshape(len(pontas), 12, -1), q_local)
+    return barras.forcas(np.einsum("nij,nbjc->nbic", barras.r, ug).reshape(len(pontas), 12, -1), q_local,
+                         dq_local)
 
 
 def _apoios(m: Modelo, g: mm.MalhaGerada, n: int) -> tuple[np.ndarray, np.ndarray]:
@@ -416,7 +455,10 @@ def _apoios(m: Modelo, g: mm.MalhaGerada, n: int) -> tuple[np.ndarray, np.ndarra
             preso[k] |= p.vinculo
             mola[k] += p.molas
     for v in m.vinculos_linha:
-        preso[g.nos_no_segmento(m.ponto(v.a).xyz, m.ponto(v.b).xyz)] |= np.array(v.gl)
+        nos = g.nos_no_segmento(m.ponto(v.a).xyz, m.ponto(v.b).xyz)
+        if not len(nos):
+            raise ModeloInvalido(f"o apoio em linha entre os pontos {v.a} e {v.b} não toca nenhuma barra nem área")
+        preso[nos] |= np.array(v.gl)
     return preso.ravel(), np.where(preso, 0.0, mola).ravel()
 
 

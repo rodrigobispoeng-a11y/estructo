@@ -19,6 +19,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from dataclasses import dataclass, field
+from functools import cached_property
 
 import numpy as np
 
@@ -47,6 +48,16 @@ class MalhaGerada:
     eixos: dict[int, np.ndarray] = field(default_factory=dict)  # id da área → linhas e1, e2, e3
     avisos: list[str] = field(default_factory=list)
 
+    @cached_property
+    def arestas(self) -> np.ndarray:
+        """Lados dos elementos, sem repetir (n, 2)."""
+        if not len(self.quads):
+            return np.zeros((0, 2), int)
+        a, b = self.quads.ravel(), np.roll(self.quads, -1, axis=1).ravel()
+        n = len(self.nos)
+        chave = np.unique(np.minimum(a, b).astype(np.int64) * n + np.maximum(a, b))
+        return np.column_stack([chave // n, chave % n])
+
     def nos_no_segmento(self, a, b, tol: float = TOL) -> np.ndarray:
         """Nós sobre o segmento, do início para o fim."""
         a, b = np.asarray(a, float), np.asarray(b, float)
@@ -61,7 +72,8 @@ class MalhaGerada:
 
 def eixos_da_area(pts: np.ndarray, nome: str = "área") -> np.ndarray:
     """Eixos locais 1, 2 e 3 (linhas) da área de contorno `pts`, os do SAP2000: o eixo 2 sobe (projeção de Z no plano)
-    ou, na área horizontal, é o +Y; o eixo 1 aponta para +X (ou +Y); 3 = 1 × 2. Contorno fora de um plano é recusado."""
+    ou, na área horizontal, é o +Y; o eixo 1 é horizontal; 3 = 1 × 2. O 3 da área inclinada aponta para cima, para a face
+    +3 ser sempre a de cima; na vertical, o eixo 1 aponta para +X (ou +Y). Contorno fora de um plano é recusado."""
     n = np.zeros(3)
     for a, b in zip(pts, np.roll(pts, -1, axis=0)):              # normal de Newell, serve a contorno não convexo
         n += np.cross(a - pts[0], b - pts[0])
@@ -77,7 +89,7 @@ def eixos_da_area(pts: np.ndarray, nome: str = "área") -> np.ndarray:
     e2 /= np.linalg.norm(e2)
     e1 = np.cross(e2, n)
     k = 0 if abs(e1[0]) > 1e-9 else 1
-    if e1[k] < 0:
+    if (n[2] < 0) if abs(n[2]) > 1e-6 else (e1[k] < 0):
         e1 = -e1
     return np.vstack([e1, e2, np.cross(e1, e2)])
 

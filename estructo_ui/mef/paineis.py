@@ -53,6 +53,9 @@ def nota(texto: str) -> QLabel:
     return r
 
 
+ORIGEM = Qt.ItemDataRole.UserRole
+
+
 class Tabela(QTableWidget):
     """Tabela editável: `colunas` de (título, tipo) com tipo "texto", "numero", "sim" ou uma lista de escolhas."""
 
@@ -76,6 +79,7 @@ class Tabela(QTableWidget):
         self.setRowCount(0)
         for linha in linhas:
             self._por(linha)
+            self.item(self.rowCount() - 1, 0).setData(ORIGEM, linha[0])
         self._enchendo = False
 
     def _por(self, linha) -> None:
@@ -96,6 +100,10 @@ class Tabela(QTableWidget):
             elif tipo == "numero":
                 it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.setItem(r, c, it)
+
+    def origens(self) -> list[tuple[str | None, str]]:
+        """(nome com que a linha entrou na tabela, None na linha nova; nome atual)."""
+        return [(self.item(r, 0).data(ORIGEM), self.item(r, 0).text().strip()) for r in range(self.rowCount())]
 
     def acrescentar(self, linha) -> None:
         self._enchendo = True
@@ -135,6 +143,7 @@ class DialogoPropriedades(QDialog):
 
     def __init__(self, m: mo.Modelo, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.modelo = m
         self.setWindowTitle("Materiais, seções e espessuras")
         self.resize(860, 640)
         self.u_peso, self.u_dim = unidade("peso_especifico"), unidade("dimensao_secao")
@@ -203,17 +212,41 @@ class DialogoPropriedades(QDialog):
         self.materiais.acrescentar([c.nome, c.e, c.nu, un.de_interna(c.gama, "peso_especifico", self.u_peso), c.fck])
 
     def _nomes_mudaram(self) -> None:
+        """Material renomeado acompanha nas seções e espessuras; o removido fica escrito nelas, e o OK recusa."""
         nomes = self._nomes()
+        trocas = {}
+        for r in range(self.materiais.rowCount()):
+            it = self.materiais.item(r, 0)
+            if it.data(ORIGEM) not in (None, nomes[r]):
+                trocas[it.data(ORIGEM)] = nomes[r]
+            self.materiais.blockSignals(True)
+            it.setData(ORIGEM, nomes[r])
+            self.materiais.blockSignals(False)
         for t in (self.secoes, self.espessuras):
             t.colunas = tuple((c, nomes if c == "Material" else k) for c, k in t.colunas)
             for r in range(t.rowCount()):
                 cb = t.cellWidget(r, 1)
-                atual = cb.currentText()
+                atual = trocas.get(cb.currentText(), cb.currentText())
                 cb.blockSignals(True)
                 cb.clear()
-                cb.addItems(nomes)
-                cb.setCurrentText(atual if atual in nomes else nomes[0])
+                cb.addItems(nomes if atual in nomes else [*nomes, atual])
+                cb.setCurrentText(atual)
                 cb.blockSignals(False)
+
+    def trocas(self) -> tuple[dict[str, str], dict[str, str]]:
+        """Nome antigo → atual das seções e das espessuras que continuam na tabela."""
+        return tuple({a: b for a, b in t.origens() if a is not None} for t in (self.secoes, self.espessuras))
+
+    def _conferir_uso(self, mats, secs, esps) -> None:
+        nomes = {x.nome for x in mats}
+        for x in (*secs, *esps):
+            if x.material not in nomes:
+                raise ValueError(f"«{x.nome}» usa o material «{x.material}», que foi removido; escolha outro")
+        for troca, usos, nome in zip(self.trocas(), ({b.secao for b in self.modelo.barras},
+                                                     {a.espessura for a in self.modelo.areas if not a.abertura}),
+                                     ("seção", "espessura")):
+            for u in sorted(usos - set(troca)):
+                raise ValueError(f"a {nome} «{u}» está em uso no modelo e não pode ser removida; cancele e troque-a antes")
 
     def _confirmar(self) -> None:
         try:
@@ -246,6 +279,7 @@ class DialogoPropriedades(QDialog):
         for x in esps:
             if not x.t > 0:
                 raise ValueError(f"«{x.nome}»: a espessura deve ser positiva")
+        self._conferir_uso(mats, secs, esps)
         return mats, secs, esps
 
 
@@ -564,14 +598,15 @@ class PaginaCargas(Pagina):
         try:
             linhas = self.casos.linhas()
         except ValueError as erro:
-            self.j.avisar(str(erro))
+            self._desfazer_celula(str(erro))
             return
         nomes = [x[0] for x in linhas]
-        if not nomes or not all(nomes) or len(set(nomes)) < len(nomes):
-            self.j.avisar("Cada caso de carga precisa de um nome próprio.")
-            self.atualizar()
+        proibidos = {c.nome for c in self.j.modelo.combinacoes} | {an.ENVOLTORIA_ELU, an.ENVOLTORIA_ELS}
+        if not nomes or not all(nomes) or len(set(nomes)) < len(nomes) or set(nomes) & proibidos:
+            self._desfazer_celula("Cada caso de carga precisa de um nome próprio, diferente do nome das combinações.")
             return
         antigos = [c.nome for c in self.j.modelo.casos]
+        da_norma = self.j.modelo.combinacoes == mo.combinacoes_nbr8681(self.j.modelo.casos)
 
         def f(m):
             if len(nomes) == len(antigos):
@@ -581,7 +616,18 @@ class PaginaCargas(Pagina):
                 for a in set(antigos) - set(nomes):
                     m.apagar_caso(a)
             m.casos = [mo.Caso(n, t, pp, (a, b, c)) for n, t, pp, a, b, c in linhas]
+            if da_norma and m.combinacoes:                    # as geradas acompanham os casos; as do usuário, não
+                m.combinacoes = mo.combinacoes_nbr8681(m.casos)
         self.j.editar(f)
+        if self.j.modelo.combinacoes and not da_norma:
+            self.j.avisar("As combinações foram mantidas; confira os fatores ou gere de novo pela NBR 8681.")
+
+    def _desfazer_celula(self, erro: str) -> None:
+        self._encher_casos()
+        self.j.avisar(erro)
+
+    def _encher_casos(self) -> None:
+        self.casos.encher([[c.nome, c.tipo, c.peso_proprio, *c.psi] for c in self.j.modelo.casos])
 
     def atualizar(self) -> None:
         m = self.j.modelo
@@ -594,7 +640,7 @@ class PaginaCargas(Pagina):
             self.caso.setCurrentIndex(k if 0 <= k < len(nomes) else min(1, len(nomes) - 1))
             self.caso.blockSignals(False)
         if not self.casos.hasFocus() or self.casos.rowCount() != len(m.casos):
-            self.casos.encher([[c.nome, c.tipo, c.peso_proprio, *c.psi] for c in m.casos])
+            self._encher_casos()
         for sec, ws in ((self.sec_pontual, self.f), (self.sec_linear, self.q), (self.sec_area, self.p)):
             f = sec.layout_conteudo.itemAt(0).layout()
             for k, w in enumerate(ws):
@@ -637,7 +683,7 @@ class PaginaCombinacoes(Pagina):
         self.tabela.editada.connect(self._editada)
         self.coluna.addWidget(secao_formulario("Combinações", "Σ", (
             (None, botao("Gerar pela NBR 8681", "combinacoes",
-                         "Últimas normais e as de serviço, com os ψ dos casos (substitui as atuais)", janela.gerar_combinacoes)),
+                         "Últimas normais e as de serviço, com e sem cada variável, e os ψ dos casos (substitui as atuais)", janela.gerar_combinacoes)),
             (None, self.tabela), (None, botao("Nova combinação", "novo", acao=self._nova)),
             (None, botao("Remover a escolhida", "apagar", acao=self.tabela.remover_atual)))))
         self.coluna.addWidget(nota("Cada coluna é o fator do caso. As combinações saem por superposição dos casos: mudar um "
@@ -645,18 +691,21 @@ class PaginaCombinacoes(Pagina):
         self.fim()
 
     def _nova(self) -> None:
-        n = self.tabela.rowCount() + 1
+        nomes = {c.nome for c in self.j.modelo.combinacoes}
+        n = next(k for k in range(len(nomes) + 1, 9999) if f"Combinação {k}" not in nomes)
         self.tabela.acrescentar([f"Combinação {n}", mo.ELU, *(1.0 for _ in self.j.modelo.casos)])
 
     def _editada(self) -> None:
         try:
             linhas = self.tabela.linhas()
         except ValueError as erro:
+            self._encher()
             self.j.avisar(str(erro))
             return
         nomes = [x[0] for x in linhas]
         proibidos = {c.nome for c in self.j.modelo.casos} | {an.ENVOLTORIA_ELU, an.ENVOLTORIA_ELS}
         if not all(nomes) or len(set(nomes)) < len(nomes) or set(nomes) & proibidos:
+            self._encher()
             self.j.avisar("Cada combinação precisa de um nome próprio, diferente do nome dos casos.")
             return
         casos = [c.nome for c in self.j.modelo.casos]
@@ -671,7 +720,11 @@ class PaginaCombinacoes(Pagina):
             self.tabela.setColumnCount(len(cols))
             self.tabela.setHorizontalHeaderLabels([c[0] for c in cols])
         if not self.tabela.hasFocus() or self.tabela.rowCount() != len(m.combinacoes):
-            self.tabela.encher([[c.nome, c.tipo, *(c.fatores.get(k.nome, 0.0) for k in m.casos)] for c in m.combinacoes])
+            self._encher()
+
+    def _encher(self) -> None:
+        m = self.j.modelo
+        self.tabela.encher([[c.nome, c.tipo, *(c.fatores.get(k.nome, 0.0) for k in m.casos)] for c in m.combinacoes])
 
 
 # grandeza do domínio → unidade da tela: (grandeza de `unidades`, sufixo por metro)

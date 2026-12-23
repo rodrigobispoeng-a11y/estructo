@@ -198,3 +198,57 @@ def test_movimento_do_mouse_junta_os_desenhos(j, qapp):
     v.soltar(500, 300)
     qapp.processEvents()
     assert v.desenhos - n <= 2
+
+
+def test_renomear_propriedades_nao_troca_de_ninguem(j):
+    j.abrir_modelo(ex.portico_plano())
+    d = jn.pn.DialogoPropriedades(j.modelo)
+    antes = {b.id: j.modelo.secao(b.secao).medidas for b in j.modelo.barras}
+    mat = j.modelo.secoes[0].material
+    linha = next(r for r in range(d.materiais.rowCount()) if d.materiais.item(r, 0).text() == mat)
+    d.materiais.item(linha, 0).setText("Outro")
+    d.materiais.item(linha, 0).setText("Outro 2")
+    d.secoes.item(0, 0).setText("Renomeada")
+    d.secoes.acrescentar(["Nova", "Outro 2", "retangular", 20.0, 40.0, 0.0, 0.0])
+    j.aplicar_propriedades(*d.ler(), d.trocas())
+    assert {b.id: j.modelo.secao(b.secao).medidas for b in j.modelo.barras} == antes
+    assert j.modelo.secoes[0].material == "Outro 2" and j.modelo.secoes[0].nome == "Renomeada"
+    d = jn.pn.DialogoPropriedades(j.modelo)
+    d.secoes.selectRow(0)
+    d.secoes.setCurrentCell(0, 0)
+    d.secoes.remover_atual()
+    with pytest.raises(ValueError, match="em uso"):
+        d.ler()
+
+
+def test_leitura_acompanha_a_combinacao_e_some_no_recalculo(j):
+    j.abrir_modelo(ex.viga_parede())
+    j.calcular()
+    j._ler({"no": 40, "elemento": 0, "area": 1, "xyz": (0.0, 0.0, 0.0)})
+    antes = j.pg_resultados.leitura.text()
+    j.pg_resultados.nome.setCurrentText("Permanente")
+    assert "Permanente" in j.pg_resultados.leitura.text() and j.pg_resultados.leitura.text() != antes
+    j.calcular()
+    assert "Clique numa área" in j.pg_resultados.leitura.text()
+
+
+def test_resultado_velho_nao_se_exporta_nem_se_recombina(j, tmp_path):
+    j.abrir_modelo(ex.viga_biapoiada())
+    j.calcular()
+    fatores = j.resultado.fatores("ELU 1").tolist()
+    t = j.pg_cargas.casos
+    t.item(1, 0).setText("G")                                  # as combinações da norma acompanham o caso
+    assert j.modelo.casos[1].nome == "G" and j.modelo.combinacoes[0].fatores["G"] == 1.4
+    j.pg_combinacoes._nova()
+    assert j.estado.estado == DESATUALIZADO and j.resultado.fatores("ELU 1").tolist() == fatores
+    assert j.exportar_csv(str(tmp_path / "x.csv")) is None and not (tmp_path / "x.csv").exists()
+    t.item(1, 0).setText("ELU 1")                              # nome de combinação: volta ao que era
+    assert t.item(1, 0).text() == "G" and j.modelo.casos[1].nome == "G"
+    t.item(1, 3).setText("1,x")
+    assert t.item(1, 3).text() != "1,x"
+
+
+def test_calcular_usa_o_tamanho_ainda_em_edicao(j):
+    j.abrir_modelo(ex.viga_parede())
+    j.pg_malha.tamanho.setValue(0.5)
+    assert j.calcular() and j.resultado.modelo.malha.tamanho == 0.5 and j.estado.estado == ATUALIZADO

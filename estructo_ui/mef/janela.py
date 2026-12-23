@@ -16,8 +16,8 @@ import numpy as np
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView, QButtonGroup, QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout,
-    QHeaderView, QLabel, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSplitter, QStackedWidget,
+    QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QFrame,
+    QHBoxLayout, QHeaderView, QLabel, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSplitter, QStackedWidget,
     QTableWidget, QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
@@ -53,6 +53,7 @@ class CalculadoraMEF(QWidget):
         self.modelo = mo.Modelo()
         self.resultado: an.Resultado | None = None
         self.resultado_a_vista = False
+        self._leitura: dict | None = None                     # último nó lido no resultado
         self.selecao: set[tuple[str, int]] = set()
         self.arquivo: str | None = None
         self._desfazer: list[bytes] = []
@@ -308,7 +309,7 @@ class CalculadoraMEF(QWidget):
         m = self.modelo
         existe = {("ponto", p.id) for p in m.pontos} | {("barra", b.id) for b in m.barras} | {("area", a.id) for a in m.areas}
         self.selecao &= existe
-        if so_combinacoes and self.resultado is not None:
+        if so_combinacoes and self.resultado is not None and self.estado.estado == ATUALIZADO:
             self.resultado.modelo.combinacoes = pickle.loads(pickle.dumps(m.combinacoes))
         elif self.resultado is not None and self.estado.estado != DESATUALIZADO:
             self.estado.definir(DESATUALIZADO, "o modelo mudou depois do último cálculo; clique em Calcular (F5)")
@@ -488,18 +489,14 @@ class CalculadoraMEF(QWidget):
     def editar_propriedades(self) -> None:
         d = pn.DialogoPropriedades(self.modelo, self)
         if d.exec() == QDialog.DialogCode.Accepted:
-            self.aplicar_propriedades(*d.saida)
+            self.aplicar_propriedades(*d.saida, d.trocas())
 
-    def aplicar_propriedades(self, materiais, secoes, espessuras) -> None:
+    def aplicar_propriedades(self, materiais, secoes, espessuras, trocas=({}, {})) -> None:
+        """`trocas`: nome antigo → novo das seções e das espessuras renomeadas."""
         def f(m):
-            for lista, novos, donos, campo in ((m.secoes, secoes, m.barras, "secao"),
-                                               (m.espessuras, espessuras, m.areas, "espessura")):
-                nomes = [x.nome for x in novos]
-                troca = {a.nome: b.nome for a, b in zip(lista, novos)} if len(lista) == len(novos) else {}
+            for troca, donos, campo in ((trocas[0], m.barras, "secao"), (trocas[1], m.areas, "espessura")):
                 for d in donos:
-                    v = getattr(d, campo)
-                    if v and v not in nomes:
-                        setattr(d, campo, troca.get(v, nomes[0]))
+                    setattr(d, campo, troca.get(getattr(d, campo), getattr(d, campo)))
             m.materiais, m.secoes, m.espessuras = materiais, secoes, espessuras
         self.editar(f)
 
@@ -556,6 +553,7 @@ class CalculadoraMEF(QWidget):
         for v in self.vistas:
             if not v.isHidden():
                 v.mostrar_resultado(r, self.pg_resultados.nome.currentText(), op, self.texto_valor)
+        self._ler(self._leitura)
         if not self.abas_tabelas.isHidden():
             self._encher_tabelas()
 
@@ -599,6 +597,7 @@ class CalculadoraMEF(QWidget):
 
     def _ler(self, lt: dict | None) -> None:
         pg, r = self.pg_resultados, self.resultado
+        self._leitura = lt
         for v in self.vistas:
             if not v.isHidden():
                 v.marcar_leitura(lt)
@@ -636,6 +635,10 @@ class CalculadoraMEF(QWidget):
 
     def calcular(self) -> bool:
         from estructo_ui.janelas import em_segundo_plano
+        campo = QApplication.focusWidget()
+        if campo is not None and self.isAncestorOf(campo):
+            campo.clearFocus()                                # o campo ainda em edição entra no cálculo
+        self.pg_malha._mudou()
         copia = pickle.loads(pickle.dumps(self.modelo))
         try:
             r = em_segundo_plano.executar(lambda: an.calcular(copia), "Resolvendo a estrutura…", self,
@@ -643,7 +646,7 @@ class CalculadoraMEF(QWidget):
         except mo.ModeloInvalido as erro:
             self.estado.definir(FALHA, str(erro))
             return False
-        self.resultado = r
+        self.resultado, self._leitura = r, None
         self.estado.definir(ATUALIZADO, " ".join([
             f"{len(r.malha.nos)} nós, {len(r.quads)} elementos de área, {len(r.malha.trechos)} trechos de barra, "
             f"{len(r.casos)} casos e {len(copia.combinacoes)} combinações.", *r.avisos]))
@@ -671,7 +674,7 @@ class CalculadoraMEF(QWidget):
                 linhas.append([*(num(v, 2) for v in r.malha.nos[n]),
                                *(num(un.em_apresentacao(f[n, k], "forca" if k < 3 else "momento"), 3) for k in gl)])
             total = f[r.apoiados].sum(axis=0)
-            linhas.append(["Soma", "", "", *(num(un.em_apresentacao(total[k], "forca"), 3) if k < 3 else "" for k in gl)])
+            linhas.append(["Soma" + (" (sem o apoio elástico)" if any(a.mola > 0 for a in m.areas) else ""), "", "", *(num(un.em_apresentacao(total[k], "forca"), 3) if k < 3 else "" for k in gl)])
             saida.append(("Reações", ("X (m)", "Y (m)", "Z (m)", *(f"{'FM'[k // 3]}{'XYZ'[k % 3]} ({uf if k < 3 else um})"
                                                                   for k in gl)), linhas))
             u = r.deslocamentos(nome)
@@ -753,7 +756,7 @@ class CalculadoraMEF(QWidget):
     def abrir_modelo(self, m: mo.Modelo, arquivo: str | None = None) -> bool:
         if not self._pode_largar():
             return False
-        self.modelo, self.arquivo, self.resultado = m, arquivo, None
+        self.modelo, self.arquivo, self.resultado, self._leitura = m, arquivo, None, None
         self._desfazer, self._refazer, self.selecao = [], [], set()
         self._salvo = pickle.dumps(m)
         self.estado.definir(SEM_RESULTADO, "clique em Calcular (F5)")
@@ -827,8 +830,8 @@ class CalculadoraMEF(QWidget):
             return None
 
     def exportar_csv(self, caminho: str | None = None) -> str | None:
-        if self.resultado is None:
-            self.avisar("Clique em Calcular (F5) primeiro.")
+        if self.resultado is None or self.estado.estado != ATUALIZADO:
+            self.avisar("Clique em Calcular (F5) primeiro: as tabelas são as do último cálculo.")
             return None
         caminho = caminho or QFileDialog.getSaveFileName(self, "Exportar tabelas", f"{self.modelo.nome}.csv", "CSV (*.csv)")[0]
         if not caminho:

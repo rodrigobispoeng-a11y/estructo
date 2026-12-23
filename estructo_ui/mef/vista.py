@@ -51,6 +51,14 @@ def _letra(tp, tamanho: int = 13, cor=COR_TEXTO) -> None:
     tp.ShadowOff()
 
 
+def _grandeza(t: str) -> float:
+    """Valor absoluto do número de um texto (0 se não houver), para escolher o que fica quando não cabem todos."""
+    try:
+        return abs(float(t.split()[-1].replace(".", "").replace(",", ".")))
+    except (ValueError, IndexError):
+        return 0.0
+
+
 class VistaMEF(QWidget):
     pontosDefinidos = Signal(str, object)          # ferramenta, lista de pontos (x, y, z)
     selecaoPedida = Signal(object, bool)           # {("ponto" | "barra" | "area", id)}, somar à seleção
@@ -101,6 +109,12 @@ class VistaMEF(QWidget):
         self._ocultas: frozenset[int] = frozenset()
         self._gesto: tuple | None = None                      # (botão, x, y iniciais, x, y últimos, arrastou)
         self._cursor: np.ndarray | None = None
+        self._escritos: dict[str, tuple[np.ndarray, list[str]]] = {}      # todos os textos de cada camada
+        self._arrumado: np.ndarray | None = None              # câmera da última escolha dos textos que cabem
+        self._descanso = QTimer(self)
+        self._descanso.setSingleShot(True)
+        self._descanso.setInterval(120)
+        self._descanso.timeout.connect(self._arrumar_e_desenhar)
         self.desenhos = 0                                     # contagem, para medir e testar
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -131,7 +145,42 @@ class VistaMEF(QWidget):
             cam = self.ren.GetActiveCamera()
             d = abs(cam.GetPosition()[self.eixo_plano] - self.cota)
             cam.SetClippingRange(max(d - e, 1e-3), d + e)
+        if self._arrumado is None:
+            self._arrumar_textos()
+        elif self._escritos and not np.array_equal(self._arrumado, self._matriz()):
+            self._descanso.start()                            # a câmera anda: os textos se rearrumam quando ela para
         self.janela.Render()
+
+    ORDEM_TEXTOS = ("eixos_t", "extremos_t", "diagrama_t", "reacoes_t", "cargas_t", "rotulos")
+
+    def _arrumar_e_desenhar(self) -> None:
+        self._arrumado = None
+        self.pedir_desenho()
+
+    def _arrumar_textos(self) -> None:
+        """Só ficam os textos que não caem em cima de outro, os maiores valores primeiro; aproximando, aparecem os
+        demais."""
+        self._arrumado = self._matriz()
+        w, h = self.janela.GetSize()
+        q = 4                                                 # pixels por célula do mapa de ocupação
+        mapa = np.zeros((h // q + 2, w // q + 2), bool)
+        for nome in self.ORDEM_TEXTOS:
+            a = self._atores.get(nome)
+            if a is None or nome not in self._escritos or not a.GetVisibility():
+                continue
+            p, t = self._escritos[nome]
+            x = (self.na_janela(p) / q).astype(int)
+            alto = math.ceil(a.GetMapper().GetLabelTextProperty().GetFontSize() / q)
+            fica = []
+            for k in sorted(range(len(t)), key=lambda k: -_grandeza(t[k])):
+                i, j = x[k, 1], x[k, 0]
+                if i < 0 or j < 0 or i >= mapa.shape[0] or j >= mapa.shape[1]:
+                    continue
+                caixa = mapa[i:i + alto, j:j + math.ceil(7.2 * len(t[k]) / q)]
+                if not caixa.any():
+                    caixa[:] = True
+                    fica.append(k)
+            a.GetMapper().SetInputData(cena.poli_textos(p[fica], [t[k] for k in fica]))
 
     def _fatia(self) -> float:
         """Meia espessura da fatia que a vista do plano mostra no modelo 3D (0 = tudo): como nas vistas planas do SAP2000,
@@ -169,6 +218,8 @@ class VistaMEF(QWidget):
                 m.SetRelativeCoincidentTopologyPointOffsetParameter(-8.0)
             self._atores[nome] = a
             self.ren.AddViewProp(a)
+        if frente and self.modo == PLANO:                     # de frente, 1 cm à frente das faces basta e não pisca
+            a.SetPosition(*{0: (0.01, 0, 0), 1: (0, -0.01, 0), 2: (0, 0, 0.01)}[self.eixo_plano])
         a.GetMapper().SetInputData(pd)
         a.GetProperty().SetColor(*cor)
         a.GetProperty().SetLineWidth(largura)
@@ -194,11 +245,14 @@ class VistaMEF(QWidget):
             self.ren.AddViewProp(a)
         a.GetMapper().SetInputData(pd)
         a.SetVisibility(pd.GetNumberOfPoints() > 0)
+        self._escritos[nome] = (np.asarray(p, float).reshape(-1, 3), list(t))
+        self._arrumado = None
         return a
 
     def ocultar(self, *nomes: str) -> None:
         for n in nomes:
             if n in self._atores:
+                self._arrumado = None
                 self._atores[n].VisibilityOff()
 
     # ------------------------------------------------------------------ modelo
@@ -411,7 +465,8 @@ class VistaMEF(QWidget):
         self._ator("extremos", cena.poli(xyz[r.no[ks]], vertices=True), (1, 1, 1), frente=True, ponto=8)
         self._textos("extremos_t", cena.com_textos(xyz[r.no[ks]], [f"  {t} {formatar_numero(v[k], casas)}"
                                                                    for t, k in zip(("máx.", "mín."), ks)]), (1, 1, 1), 14)
-        self._legenda(lo, hi, op["titulo"], casas)
+        if self.modo == LIVRE or r.modelo.tipo != mo.ESPACIAL:            # com duas vistas, uma escala só
+            self._legenda(lo, hi, op["titulo"], casas)
 
     def _tirar_legenda(self) -> None:
         for a in self._legenda_atores:

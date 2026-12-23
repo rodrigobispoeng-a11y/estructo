@@ -168,7 +168,120 @@ def test_combinacao_e_envoltoria():
     r = an.calcular(m)
     assert r.diagrama(b.id, "ELU 1")[1]["My"].max() == pytest.approx((1.4 * 10 - 1.4 * 5) * 2)
     env = r.diagrama(b.id, an.ENVOLTORIA_ELU)[1]["My"]
-    assert env[0].max() == pytest.approx((10 - 7) * 2) and env[1].max() == pytest.approx((14 - 7) * 2)
+    # a variável que alivia não entra (NBR 8681:2003, 5.1.3.1): o máximo é o da permanente sozinha, 1,4·10·4²/8
+    assert env[0].max() == pytest.approx((10 - 7) * 2) and env[1].max() == pytest.approx(14 * 2)
+
+
+def test_combinacoes_com_e_sem_cada_variavel():
+    """Viga contínua de 2 × 6 m, G = 10 e uma variável de 20 kN/m em cada vão. Equação dos três momentos:
+    MB = (q1 + q2)·L²/16; R = q1·L/2 − MB/L; M⁺ = R²/(2·q1), com q1 = 1,4·(10 + 20) e q2 = 1,4·10."""
+    m = _modelo(mo.PLANO, cortante_barras=False)
+    m.casos = [mo.Caso("G"), mo.Caso("Q1", mo.VARIAVEL), mo.Caso("Q2", mo.VARIAVEL)]
+    b1, b2 = m.nova_barra((0, 0, 0), (6, 0, 0)), m.nova_barra((6, 0, 0), (12, 0, 0))
+    for p in m.pontos:
+        p.vinculo = mo.ARTICULADO if p.x == 0 else (False, False, True, False, False, False)
+    m.cargas_barra = [mo.CargaBarra("G", b1.id, (0, 0, -10.0)), mo.CargaBarra("G", b2.id, (0, 0, -10.0)),
+                      mo.CargaBarra("Q1", b1.id, (0, 0, -20.0)), mo.CargaBarra("Q2", b2.id, (0, 0, -20.0))]
+    m.malha.divisoes_barra = 40
+    m.combinacoes = mo.combinacoes_nbr8681(m.casos)
+    q1, q2 = 42.0, 14.0
+    reacao = q1 * 3 - (q1 + q2) * 36 / 16 / 6
+    env = an.calcular(m).diagrama(b1.id, an.ENVOLTORIA_ELU)[1]["My"]
+    assert env[1].max() == pytest.approx(reacao ** 2 / (2 * q1), rel=1e-4)              # 131,25
+    um = mo.combinacoes_nbr8681(m.casos[:2])
+    assert [c.fatores for c in um if c.tipo == mo.ELU] == [{"G": 1.4, "Q1": 1.4}, {"G": 1.4}, {"G": 1.0, "Q1": 1.4}, {"G": 1.0}]
+    assert [c.nome for c in um if c.tipo == mo.ELS] == ["ELS quase permanente", "ELS frequente (Q1)", "ELS rara (Q1)",
+                                                        "ELS só permanentes"]
+
+
+@pytest.mark.parametrize("divisoes", (1, 8))
+def test_carga_linear_sobre_barra(divisoes):
+    """Triângulo de 0 a q numa viga biengastada: q·L²/30 e q·L²/20, reações 3·q·L/20 e 7·q·L/20 (Timoshenko e Gere); na
+    biapoiada, q·L/6 e q·L/3 e M = q·L²/(9·√3). Um trecho só já dá o valor exato."""
+    q, L = 20.0, 6.0
+    m = _modelo(mo.PLANO, cortante_barras=False)
+    b = m.nova_barra((0, 0, 0), (L, 0, 0))
+    m.cargas_linha = [mo.CargaLinha("Q", b.i, b.j, (0, 0, 0), (0, 0, -q))]
+    m.malha.divisoes_barra = divisoes
+    for p in m.pontos:
+        p.vinculo = mo.ENGASTE
+    r = an.calcular(m)
+    v = r.diagrama(b.id, "Q")[1]
+    assert v["My"][[0, -1]] == pytest.approx([-q * L ** 2 / 30, -q * L ** 2 / 20])
+    assert [r.reacao("Q")[r.malha.no_do_ponto[k], 2] for k in (b.i, b.j)] == pytest.approx([0.15 * q * L, 0.35 * q * L])
+    _equilibrado(r)
+    m.cortante_barras = True
+    m.pontos[0].vinculo = m.pontos[1].vinculo = mo.ARTICULADO
+    r = an.calcular(m)
+    s, v = r.diagrama(b.id, "Q")
+    assert v["Vz"][[0, -1]] == pytest.approx([q * L / 6, -q * L / 3])
+    if divisoes > 1:                                          # com 5 seções na barra o pico cai entre duas delas
+        assert v["My"].max() == pytest.approx(q * L ** 2 / (9 * math.sqrt(3)), rel=0.01)
+    assert np.allclose(v["My"], q * L * s / 6 - q * s ** 3 / (6 * L), atol=1e-9)
+
+
+def test_carga_linear_com_cortante_nao_depende_dos_trechos():
+    """Engastamento de Timoshenko da carga trapezoidal, com a rótula numa ponta: um trecho = vinte e quatro trechos."""
+    saida = []
+    for n in (1, 24):
+        m = _modelo(mo.ESPACIAL, h=1.2)
+        b = m.nova_barra((0, 0, 0), (2, 1, 1.5))
+        b.rotula_j = True
+        for p in m.pontos:
+            p.vinculo = mo.ENGASTE
+        m.cargas_linha = [mo.CargaLinha("Q", b.j, b.i, (3, -4, -20.0), (0, 9, -5.0))]
+        m.malha.divisoes_barra = n
+        r = an.calcular(m)
+        _equilibrado(r)
+        saida.append(r.reacao("Q")[[r.malha.no_do_ponto[k] for k in (b.i, b.j)]])
+    assert np.allclose(*saida, atol=1e-6)
+
+
+def test_carga_e_apoio_fora_da_estrutura_sao_recusados():
+    m = _modelo(mo.PLACA)
+    m.nova_area([(0, 0, 0), (4, 0, 0), (4, 4, 0), (0, 4, 0)])
+    for p in m.pontos:
+        p.vinculo = mo.ARTICULADO
+    a, b, c, d = (m.ponto_em(x) for x in ((-1, 2, 0), (6, 2, 0), (0, 2, 0), (4, 2, 0)))
+    m.cargas_linha = [mo.CargaLinha("Q", a, b, (0, 0, -10.0), (0, 0, -10.0))]
+    with pytest.raises(mo.ModeloInvalido, match="por fora da estrutura"):
+        an.calcular(m)
+    m.cargas_linha = [mo.CargaLinha("Q", c, d, (0, 0, -10.0), (0, 0, -10.0))]
+    assert an.calcular(m).carga_total[2, 0] == pytest.approx(-40.0)
+    m.nova_area([(1, 1, 0), (3, 1, 0), (3, 3, 0), (1, 3, 0)]).abertura = True
+    with pytest.raises(mo.ModeloInvalido, match="abertura"):
+        an.calcular(m)
+    m.areas[-1:] = []
+    e = m.ponto_em((8, 8, 0))
+    m.vinculos_linha = [mo.VinculoLinha(b, e, mo.ENGASTE)]
+    with pytest.raises(mo.ModeloInvalido, match="apoio em linha"):
+        an.calcular(m)
+
+
+def test_estrutura_fora_do_plano_2d_e_recusada():
+    m = _modelo(mo.PLANO)
+    m.nova_barra((0, 0, 0), (0, 0, 3))
+    m.nova_barra((0, 0, 3), (4, 2, 3))
+    with pytest.raises(mo.ModeloInvalido, match="análise 3D"):
+        an.calcular(m)
+
+
+@pytest.mark.parametrize("fim", ((4, 0, 3), (-4, 0, 3), (0, 4, 3), (0, -4, 3)))
+def test_face_superior_da_rampa_e_a_de_cima(fim):
+    """Rampa biapoiada com carga para baixo: no meio do vão, a face de cima fica comprimida, qualquer que seja o rumo e a
+    ordem dos pontos. σ = 6·M/t², M = q·cos²(α)·L²/8 (carga por área inclinada, com L inclinado e cos α = 0,8)."""
+    f = np.array(fim, float)
+    lado = np.array([0, 2, 0]) if f[0] else np.array([2, 0, 0])
+    m = _modelo(mo.ESPACIAL, nu_=0.0)
+    m.nova_area([(0, 0, 0), tuple(f), tuple(f + lado), tuple(lado)])
+    p = [m.ponto_em(tuple(x)) for x in (np.zeros(3), lado, f, f + lado)]
+    m.vinculos_linha = [mo.VinculoLinha(p[0], p[1], mo.ARTICULADO), mo.VinculoLinha(p[2], p[3], (False, True, True, False, False, False)
+                                                                                 if f[0] else (True, False, True, False, False, False))]
+    m.cargas_area = [mo.CargaArea("Q", 1, (0, 0, -8.0))]
+    r = an.calcular(m)
+    meio = int(np.linalg.norm(r.malha.nos[r.no] - (f + lado) / 2, axis=1).argmin())
+    sup, inf = (r.campo("s2", "Q", k)[meio] for k in (an.SUPERIOR, an.INFERIOR))
+    assert (inf - sup) / 2 == pytest.approx(6 * 8.0 * 0.8 * 25 / 8 / 0.2 ** 2, rel=0.01)
 
 
 # ---------------------------------------------------------------------------------------------- áreas

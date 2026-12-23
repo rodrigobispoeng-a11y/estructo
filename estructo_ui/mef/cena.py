@@ -397,11 +397,7 @@ def superficie(r: an.Resultado, xyz: np.ndarray) -> vtkPolyData:
 
 
 def arestas(r: an.Resultado, xyz: np.ndarray) -> vtkPolyData:
-    q = r.malha.quads
-    if not len(q):
-        return poli(np.zeros((0, 3)))
-    ar = np.unique(np.sort(np.concatenate([q[:, [k, (k + 1) % 4]] for k in range(4)]), axis=1), axis=0)
-    return poli(xyz, ar)
+    return poli(xyz if len(r.malha.quads) else np.zeros((0, 3)), r.malha.arestas)
 
 
 def barras_malha(r: an.Resultado, xyz: np.ndarray) -> vtkPolyData:

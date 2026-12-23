@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass, field, fields, replace
+from itertools import combinations
 
 from estructo.geometria import secoes as gs
 from estructo.normas import materiais_6118 as mt
@@ -366,27 +367,42 @@ def _proximo(lista) -> int:
 
 def combinacoes_nbr8681(casos: list[Caso], gama_g: float = 1.4, gama_q: float = 1.4,
                         gama_g_favoravel: float = 1.0) -> list[Combinacao]:
-    """Combinações últimas normais (NBR 8681:2003, 5.1.3.1), com a permanente desfavorável e a favorável e cada
-    variável como principal, e as de serviço quase permanente, frequentes e raras (5.1.5)."""
+    """Combinações últimas normais (NBR 8681:2003, 5.1.3.1) e as de serviço quase permanentes, frequentes e raras (5.1.5).
+    A permanente entra desfavorável e favorável; cada variável, como principal e como secundária; e, como a variável
+    só entra onde é desfavorável, há uma combinação para cada grupo de variáveis (com todas, sem uma, sem nenhuma)."""
     perm = [c.nome for c in casos if c.tipo == PERMANENTE]
     var = [c for c in casos if c.tipo == VARIAVEL]
+    grupos = [g for k in range(len(var), 0, -1) for g in combinations(var, k)]
     saida: list[Combinacao] = []
+    vistos: set = set()
 
-    def soma(gg: float, principal: Caso | None, fp: float, k: int, gq: float = 1.0) -> dict[str, float]:
+    def por(nome: str, tipo: str, gg: float, grupo=(), principal: Caso | None = None, fp: float = 0.0, k: int = 0,
+            gq: float = 1.0) -> None:
         f = {n: gg for n in perm}
-        for c in var:
+        for c in grupo:
             f[c.nome] = round(gq * (fp if c is principal else c.psi[k]), 6)
-        return f
+        f = {n: v for n, v in f.items() if v}
+        chave = (tipo, frozenset(f.items()))
+        if f and chave not in vistos:
+            vistos.add(chave)
+            saida.append(Combinacao(nome or f"ELU {len(saida) + 1}", tipo, f))
+
+    def sem(grupo) -> str:
+        fora = [c.nome for c in var if c not in grupo]
+        return f" sem {', '.join(fora)}" if fora else ""
 
     for gg in dict.fromkeys((gama_g, gama_g_favoravel)):
-        if perm and not var:
-            saida.append(Combinacao(f"ELU {len(saida) + 1}", ELU, {n: gg for n in perm}))
-        for c in var:
-            saida.append(Combinacao(f"ELU {len(saida) + 1}", ELU, soma(gg, c, 1.0, 0, gama_q)))
-    if perm or var:
-        saida.append(Combinacao("ELS quase permanente", ELS, soma(1.0, None, 0.0, 2)))
-    for c in var:
-        saida.append(Combinacao(f"ELS frequente ({c.nome})", ELS, soma(1.0, c, c.psi[1], 2)))
-    for c in var:
-        saida.append(Combinacao(f"ELS rara ({c.nome})", ELS, soma(1.0, c, 1.0, 1)))
+        for g in grupos:
+            for c in g:
+                por("", ELU, gg, g, c, 1.0, 0, gama_q)
+        por("", ELU, gg)
+    for g in grupos:
+        por("ELS quase permanente" + sem(g), ELS, 1.0, g, None, 0.0, 2)
+    for g in grupos:
+        for c in g:
+            por(f"ELS frequente ({c.nome})" + sem(g), ELS, 1.0, g, c, c.psi[1], 2)
+    for g in grupos:
+        for c in g:
+            por(f"ELS rara ({c.nome})" + sem(g), ELS, 1.0, g, c, 1.0, 1)
+    por("ELS só permanentes" if var else "ELS quase permanente", ELS, 1.0)
     return saida

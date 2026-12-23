@@ -147,11 +147,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Estabilidade: γz, FAVt e P-Δ com o módulo do concreto em tf/m² a 10 kN por tf, 1,9 % menor (1 sim, como o TQS; 0 o módulo da 8.2.8)",
                       "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-2600; 8.2.8)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",)),
+    # D-2603 (EST-OP-CARGAS-16B, PORTELS.POR, PORALF.LST e GRELHANL.DAT do TQS): o mesmo módulo em tf/m² a 10 kN por tf nos
+    # deslocamentos de serviço do vento e nas flechas da grelha (na não linear, também o fct e o Es)
+    DefinicaoCriterio("servico_modulo_tf_tqs",
+                      "Serviço: deslocamentos do vento e flechas com o módulo do concreto em tf/m² a 10 kN por tf, 1,9 % menor (1 sim, como o TQS; 0 o módulo da 8.2.8)",
+                      "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-2603; 8.2.8)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)", "verificação de flechas")),
     # S.11d: deslocamentos horizontais de serviço pelo vento (13.3): E = fator·Ecs no pórtico de inércia bruta;
-    # padrão 1 (Ecs, IBRACON 12.7.7), hipótese conservadora da D-371 diante do 1,1·Ecs do pórtico de ELU (D-261)
+    # padrão 1,1 («Secante+10%» no PORALF.LST do TQS e E do PORTELS.POR, D-2603, fecha a D-371); 1,0 = Ecs (IBRACON 12.7.7)
     DefinicaoCriterio("els_fator_modulo",
-                      "Deslocamentos de serviço (vento): multiplicador do módulo secante Ecs no pórtico",
-                      "Análise global", 1.0, 0.5, 2.0, "adimensional", "13.3 (critério de modelo, D-371, conservador)",
+                      "Deslocamentos de serviço (vento): multiplicador do módulo secante Ecs no pórtico (1,1 como o TQS; 1,0 o Ecs)",
+                      "Análise global", 1.1, 0.5, 2.0, "adimensional", "13.3 (critério de modelo, D-371 e D-2603)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # Espaçamento da malha da grelha nas lajes maciças: 35 cm por padrão, como no TQS (Eng. Rodrigo, 08/11/2026,
     # DUVIDAS D-18; GRE_ESPACHORJP/GRE_ESPACVERJP no mapa de calibração). Cada tipo de laje terá o seu padrão;
@@ -1658,6 +1664,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "favt_deslocamento_empuxo": ("Análise",),
     "gama_z_favt": ("Análise",),
     "els_fator_modulo": ("Análise",),
+    "servico_modulo_tf_tqs": ("Análise", "Vigas", "Lajes"),                         # D-2603
     "p_delta_aplicar": ("Análise",),
     "p_delta_matriz_consistente": ("Análise",),
     "p_delta_gama_f3": ("Análise",),

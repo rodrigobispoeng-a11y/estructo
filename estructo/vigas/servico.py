@@ -96,6 +96,7 @@ class FlechaVao:
     lim: float                    # m
     a0: float = 0.0               # m, contraflecha
     avisos: tuple[str, ...] = field(default_factory=tuple)
+    fator_modulo: float = 1.0           # D-2603: o fator do módulo já embutido nas cargas (só para a memória)
 
     @property
     def ai(self) -> float:

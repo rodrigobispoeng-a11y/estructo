@@ -96,8 +96,10 @@ def test_atualizar_refaz_a_tabela_no_lugar(tabela):
     v = next(x for x in c.e.vistas_folha if x.id == c.vista.id)
     assert (v.documento_id, v.posicao) == (c.tab.id, (300.0, 400.0))     # o mesmo desenho, no mesmo lugar
     assert _refazer(c)[0] == 0                                           # já em dia
+    inv.marcar_refeitas(c.projeto, c.e, {c.f.terreo.id})
+    assert "Formas — Térreo" not in _marcadas(c.e)
     c.h.desfazer()
-    assert "20.40" in _textos(c)
+    assert "20.40" in _textos(c) and "Formas — Térreo" in _marcadas(c.e)       # as cargas antigas voltam com a marca
 
 
 def test_tabela_com_mais_linhas_mantem_o_canto_superior_direito(tabela):
@@ -191,6 +193,7 @@ def test_emissao_avisa_o_desenho_guardado_e_a_folha_segue_marcada(qtbot, ctx, tm
     qtbot.addWidget(j)
     j.definir_projeto(c.projeto)
     assert j._editar_corte(c.corte.id, (100.0, 100.0), (110.0, 100.0), 2.0)
+    c.e.vistas_folha[0].posicao = (150.0, 150.0)                       # dentro da folha: a emissão não trava
     r = j.emitir_folhas(str(tmp_path), [c.f.cortes.id], ["dxf"], False, "23/12/2026", edificio=c.e)
     assert any(a.startswith("Cortes: saiu com o desenho guardado, não foi possível refazer") for a in r.avisos)
     assert "Cortes" in _marcadas(c.e)
@@ -222,3 +225,105 @@ def test_folha_de_armacao_deixa_de_esperar_depois_do_global(ctx):  # noqa: F811
     docs[1].desatualizado = True
     assert inv.detalhes_refeitos(c.e, gerados) == ["Vigas V1"]
     assert [bool(f.desatualizada) for f in folhas] == [False, True]
+
+
+def test_tabela_maior_fica_na_folha_e_na_escala_do_usuario_e_as_observacoes_descem(tabela):
+    """Tabela a 1:75 numa folha «Cargas»; uma linha a mais (4 mm a 1:50) desce 4 · 50/75 = 2,67 mm."""
+    from estructo.desenho import gerar_folhas as gf
+    from estructo.modelo.emissao import Folha
+    c = tabela
+    f = Folha("Cargas", "Cargas", pavimento_id=c.terreo.id)
+    c.e.folhas.append(f)
+    cx = dd.caixa(c.tab)
+    c.vista.folha_id, c.vista.escala, c.vista.origem = f.id, 75, (cx[0], cx[1])
+    obs = dd.DocumentoDesenho("detalhe_tipico", "OBS", pavimento_id=c.terreo.id,
+                              aplicacao={"tipo": gf.TIPO_OBS_TABELA_CARGAS, "tabela": c.tab.id})
+    c.e.documentos.append(obs)
+    c.e.vistas_folha.append(VistaFolha(f.id, obs.id, 50, posicao=(300.0, 350.0)))
+    _engrossar(c)
+    c.fz["P2"] = 15.0
+    ReferenciasExternasMixin.refazer_plantas_das_folhas(_janela(c), c.e, [f.id])
+    v = next(x for x in c.e.vistas_folha if x.documento_id == c.tab.id)
+    o = next(x for x in c.e.vistas_folha if x.documento_id == obs.id)
+    assert (v.folha_id, v.escala, v.posicao) == (f.id, 75, pytest.approx((300.0, 400.0), abs=0.05))
+    assert o.posicao == pytest.approx((300.0, 350.0 - 4.0 * 50 / 75), abs=0.05)
+    assert "15.00" in _textos(c)
+
+
+def test_opcoes_da_tabela_nao_pedem_outro_global(ctx):  # noqa: F811
+    """Trocar os casos na janela: a marca é a das opções novas, e o pórtico guardado continua o do modelo."""
+    from estructo import memoria_global as mg
+    from estructo import processamento as prc
+    c = ctx
+
+    def chaves():
+        return (eg.chave_do_portico(c.projeto, c.e), prc.assinatura_edificio(c.e), mg.conteudo_do_modelo(c.projeto, c.e))
+    antes, op = chaves(), pc.OpcoesPlantaCargas(selecao={"TODAS": ["FZ"]})
+    marca = tcf.marca(c.projeto, c.e, op)
+    c.e.planta_cargas = op.como_dict()
+    assert chaves() == antes and tcf.marca(c.projeto, c.e) == marca
+    c.projeto.norma = "NBR 6118:2014"
+    assert tcf.marca(c.projeto, c.e) != marca
+
+
+def test_corte_na_folha_de_armacao_nao_espera_o_global(ctx):  # noqa: F811
+    """A folha da V1 leva o corte A; a V2 muda: o global não tira a marca do corte, e atualizar a folha tira."""
+    import copy
+
+    from estructo.modelo.emissao import Folha
+    c = ctx
+    v1, v2 = (next(v for v in c.tipo.vigas if v.nome == n) for n in ("V1", "V2"))
+    d = dd.DocumentoDesenho("armadura_viga", "V1", pavimento_id=c.tipo.id,
+                            aplicacao={"tipo": "viga", "viga_id": v1.id, "objetos": []})
+    f = Folha("Armação V1", "Armação de vigas", pavimento_id=c.tipo.id)
+    c.e.documentos.append(d)
+    c.e.folhas.append(f)
+    c.e.vistas_folha.append(VistaFolha(f.id, d.id))
+    c.e.vistas_folha[0].folha_id = f.id
+    c.h.executar(cmd.alterar(c.e, v2.id, h=0.60))
+    inv.detalhes_refeitos(c.e, [copy.deepcopy(d)])
+    assert f.desatualizada == [[em.DETALHAMENTO, plf.TIPO_CORTE_EDIFICIO, ""]]
+    assert inv.marcar_refeitas(c.projeto, c.e, {f.id}) == (["Armação V1"], [])
+
+
+@pytest.mark.parametrize("processos", [1, 2])
+def test_emissao_em_processos_leva_a_tabela_que_cresceu(qtbot, tabela, tmp_path, monkeypatch, processos):
+    """A folha gravada noutro processo sai com a tabela nova, no lugar novo da vista (o projeto foi antes para ele)."""
+    import copy
+
+    import ezdxf
+
+    from estructo.desenho import emitir as emt
+    from estructo.modelo.emissao import Folha
+    from estructo_ui.janela_principal import JanelaPrincipal
+    c = tabela
+    plantas = {d.id for d in c.e.documentos if d.tipo == plf.TIPO_PLANTA}
+    c.e.vistas_folha = [v for v in c.e.vistas_folha if v.documento_id not in plantas]
+    c.e.documentos[:] = [d for d in c.e.documentos if d.id not in plantas]
+    cx = dd.caixa(c.tab)
+    c.vista.origem = (cx[0], cx[1])
+    extras = []
+    for i in range(4):
+        d = copy.deepcopy(c.doc)
+        d.id, d.nome, d.tipo, d.aplicacao = f"x{i}", f"D{i}", "detalhe_tipico", {}
+        f = Folha(f"Extra {i}", "Detalhes")
+        c.e.documentos.append(d)
+        c.e.folhas.append(f)
+        c.e.vistas_folha.append(VistaFolha(f.id, d.id, 50, posicao=(100.0, 100.0)))
+        extras.append(f.id)
+    _engrossar(c)
+    c.fz.update({"P1": 21.10, "P2-NOME-COMPRIDO-DE-BLOCO-DE-ESTACAS-DA-DIVISA": 15.0})          # mais uma linha e a coluna Elem mais larga
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.definir_projeto(c.projeto)
+    monkeypatch.setattr(j, "_processos_da_emissao", lambda: processos)
+    monkeypatch.setattr(emt._Paralelo, "pegar", lambda *a: None)
+    r = j.emitir_folhas(str(tmp_path), [c.f.terreo.id, *extras], ["dxf"], False, "23/12/2026", edificio=c.e)
+    arquivo = next(a for a in r.arquivos if "Extra" not in a)
+    doc = ezdxf.readfile(arquivo)
+    textos = [t.dxf.text for b in (doc.modelspace(), *doc.blocks) for t in b.query("TEXT")]
+    assert {"21.10", "15.00", "TABELA GERAL DE CARGAS"} <= set(textos) and "20.40" not in textos
+    v = next(x for x in c.e.vistas_folha if x.id == c.vista.id)
+    assert v.posicao[0] < 300.0                                         # alargou para a esquerda
+    insercoes = {round(i.dxf.insert.x, 2) for i in doc.modelspace().query("INSERT")}
+    assert round(v.posicao[0], 2) in insercoes                          # o processo recebeu a vista no lugar novo

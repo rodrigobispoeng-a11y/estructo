@@ -478,9 +478,10 @@ class ReferenciasExternasMixin:
         from estructo.modelo.invalidacao import marcar_refeitas
         for f_id, textos in r.nao_refeitas.items():
             nao_refeitas.setdefault(f_id, []).extend(textos)
+        travadas = {f.id for f in e.folhas if any(a.startswith(f"{f.titulo}: emissão travada") for a in r.avisos)}
         titulos = {f.id: f.titulo for f in e.folhas}
         r.avisos += [f"{titulos[i]}: saiu com o desenho guardado, não foi possível refazer "
-                     + "; ".join(dict.fromkeys(textos)) + "." for i, textos in nao_refeitas.items()]
+                     + "; ".join(dict.fromkeys(textos)) + "." for i, textos in nao_refeitas.items() if i not in travadas]
         em_dia = set(folha_ids or ()) - nao_refeitas.keys()
         marcar_refeitas(self.projeto, e, em_dia, r.folhas)
         marcar_refeitas(self.projeto, e, em_dia)

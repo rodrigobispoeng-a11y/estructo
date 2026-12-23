@@ -160,7 +160,7 @@ def _marcar_desatualizadas(edificio, dif, plantas, alteracoes) -> list[str]:
     if not edificio.folhas:
         return []
     from estructo.desenho.folha import e_armadura
-    from estructo.desenho.planta_folha import e_desenho_da_tela
+    from estructo.desenho.planta_folha import TIPO_PLANTA_CARGAS, e_desenho_da_tela
     from estructo.desenho.verificacao import so_verificacao
     folhas = {f.id: f for f in edificio.folhas}
     novas: list[str] = []
@@ -174,7 +174,8 @@ def _marcar_desatualizadas(edificio, dif, plantas, alteracoes) -> list[str]:
         if entrada.tipo != "DocumentoDesenho":
             continue
         doc = _objetos(entrada)[-1]
-        if e_desenho_da_tela(doc) or so_verificacao(entrada.antes, entrada.depois):
+        cargas = doc.tipo == TIPO_PLANTA_CARGAS      # SF.5: desfazer a atualização traz as cargas antigas de volta
+        if (e_desenho_da_tela(doc) and not cargas) or so_verificacao(entrada.antes, entrada.depois):
             continue
         if por_documento is None:          # uma passada pelas vistas (o processamento muda centenas de detalhes)
             por_documento = {}
@@ -182,7 +183,7 @@ def _marcar_desatualizadas(edificio, dif, plantas, alteracoes) -> list[str]:
                 if v.folha_id in folhas:
                     por_documento.setdefault(v.documento_id, []).append(v.folha_id)
         for f_id in por_documento.get(entrada.id, ()):
-            marcar(folhas[f_id], em.DETALHAMENTO, doc.tipo, doc.nome)
+            marcar(folhas[f_id], em.DETALHAMENTO, doc.tipo, "" if cargas else doc.nome)
     if plantas:
         mostradas, do_edificio = _desenhos_nas_folhas(edificio)
         armacao = {f.id for f in edificio.folhas if e_armadura(f.conteudo)}
@@ -247,8 +248,9 @@ def _mudancas_na_folha(folha, plantas, alteracoes, mostradas, do_edificio) -> li
     from estructo.desenho.planta_folha import TIPO_CORTE_EDIFICIO
     if _depende_das_plantas(folha, plantas, mostradas):
         return _que_a_folha_mostra(folha, alteracoes, mostradas)
-    if TIPO_CORTE_EDIFICIO in do_edificio.get(folha.id, ()):
-        return _com_solido(alteracoes) if alteracoes else [[em.DADOS, "", ""]]
+    if TIPO_CORTE_EDIFICIO in do_edificio.get(folha.id, ()) and (not alteracoes or _com_solido(alteracoes)):
+        # não a fôrma do elemento: na folha de armação ela quer dizer «o detalhe espera o global»
+        return [[em.DETALHAMENTO, TIPO_CORTE_EDIFICIO, ""]]
     return []
 
 
@@ -420,6 +422,7 @@ def detalhes_refeitos(edificio, gerados) -> list[str]:
     processamento grava: a folha ficava «Desatualizada» para sempre."""
     from estructo.aplicacoes.detalhar import chave
     from estructo.desenho.folha import e_armadura
+    from estructo.desenho.planta_folha import e_desenho_da_tela
     esperando = {f.id: f for f in edificio.folhas
                  if e_armadura(f.conteudo) and any(n == em.FORMA for n, _t, _n in f.desatualizada)}
     if not esperando:
@@ -430,7 +433,7 @@ def detalhes_refeitos(edificio, gerados) -> list[str]:
     para_tras = set()
     for v in edificio.vistas_folha:
         d = docs.get(v.documento_id) if v.folha_id in esperando else None
-        if d is not None and (d.tipo.startswith("armadura_") or d.tipo == "puncao") and (
+        if d is not None and not e_desenho_da_tela(d) and d.tipo != "detalhe_tipico" and (
                 d.desatualizado or chave(d) not in calculados):
             para_tras.add(v.folha_id)
     livres = [f for i, f in esperando.items() if i not in para_tras]

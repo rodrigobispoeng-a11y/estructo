@@ -36,7 +36,10 @@ def marca(projeto, edificio, opcoes=None) -> str:
     from estructo.fundacoes import planta_cargas as pc
     opcoes = opcoes or pc.opcoes_do_edificio(edificio)
     linhas = [(nome, [p.id for p in ps]) for nome, _f, ps in pc.elementos(edificio, [p.id for p in edificio.pilares])]
-    partes = (sorted(prc.assinaturas_da_analise(edificio, projeto.criterios).items()), opcoes.como_dict(), linhas)
+    # a norma e os cadastros do projeto não estão nas assinaturas do edifício, e o pórtico os lê
+    projeto_ = [getattr(projeto, c) for c in ("norma", "materiais", "secoes", "regioes", "incendio", "funcionalidades")]
+    partes = (sorted(prc.assinaturas_da_analise(edificio, projeto.criterios).items()), projeto_, opcoes.como_dict(),
+              linhas)
     return hashlib.sha1(repr(partes).encode("utf-8")).hexdigest()
 
 
@@ -80,7 +83,7 @@ def conferir(projeto, edificio) -> list[str]:
             try:
                 if _igual(doc, _nova(projeto, edificio, doc, portico)):
                     continue
-            except ValueError:                      # o caso escolhido sumiu: a tabela está para trás
+            except Exception:                       # noqa: BLE001 (não deu para comparar: a favor da segurança, marca)
                 pass
         em.marcar_desatualizada(folhas[folha_id], em.DETALHAMENTO, DESENHO, "")
         em.registrar_alteracao(folhas[folha_id], em.DETALHAMENTO, DESENHO, "")
@@ -88,13 +91,14 @@ def conferir(projeto, edificio) -> list[str]:
     return titulos
 
 
-def refeita(projeto, edificio, doc):
-    """A diferença que põe a tabela `doc` em dia com as reações de agora; None se já está. ValueError sem o
-    pórtico do modelo de agora. O mesmo tamanho troca só o desenho (a posição na folha fica); outro tamanho repõe a tabela com as
-    observações embaixo, com o canto superior direito onde estava (`gerar_folhas.tabela_de_cargas_na_locacao`)."""
+def refeita(projeto, edificio, doc, criterios=None):
+    """A diferença que põe a tabela `doc` em dia com as reações de agora; None se já está. ValueError sem o pórtico do
+    modelo de agora. Troca o desenho no mesmo documento e nas mesmas vistas (folha, escala e recorte ficam), com o canto
+    superior direito onde estava; as observações postas abaixo dela descem o que ela cresceu."""
+    import dataclasses
+
     from estructo.desenho import documento as dd
     from estructo.desenho import gerar_folhas as gf
-    from estructo.desenho import planta_folha as plf
     from estructo.modelo import comandos as cm
     agora = marca(projeto, edificio)
     if (doc.aplicacao or {}).get("reacoes") == agora:
@@ -103,14 +107,30 @@ def refeita(projeto, edificio, doc):
     if portico is None:
         raise ValueError(ESPERA_O_GLOBAL)
     nova = _nova(projeto, edificio, doc, portico)
-    nova.aplicacao["reacoes"] = agora
     if _igual(doc, nova):
         return cm.alterar(edificio, doc.id, aplicacao={**(doc.aplicacao or {}), "reacoes": agora})
+    alterados = list(cm.alterar(edificio, doc.id, objetos=nova.objetos, escala=nova.escala,
+                                aplicacao={**nova.aplicacao, "reacoes": agora}).alterados)
     a, b = dd.caixa(doc), dd.caixa(nova)
-    mesmo_tamanho = doc.escala == nova.escala and all(abs(x - y) < 1e-6 for x, y in zip(a, b))
-    if mesmo_tamanho and (doc.aplicacao or {}).get("series") == nova.aplicacao.get("series"):
-        return cm.alterar(edificio, doc.id, objetos=nova.objetos, aplicacao=nova.aplicacao)
-    return gf.tabela_de_cargas_na_locacao(edificio, nova, projeto.criterios_pranchas)[0]
+    alargou, desceu = b[2] - a[2], a[1] - b[1]              # m do desenho; o canto superior esquerdo é o (0, 0) dele
+    obs = [d for d in edificio.documentos if (d.aplicacao or {}).get("tipo") == gf.TIPO_OBS_TABELA_CARGAS
+           and d.aplicacao.get("tabela") == doc.id]
+    if obs and (doc.aplicacao or {}).get("series") != nova.aplicacao.get("series"):      # o texto diz quantas séries
+        textos = {d.nome: d for d in gf.observacoes_da_tabela_de_cargas(nova, criterios or projeto.criterios_pranchas)}
+        for d in obs:
+            if d.nome in textos:
+                alterados += cm.alterar(edificio, d.id, objetos=textos[d.nome].objetos).alterados
+    ids_obs = {d.id for d in obs}
+    for v in [x for x in edificio.vistas_folha if x.documento_id == doc.id]:
+        k = 1000.0 / v.escala
+        dx, dy = -alargou * k, -desceu * k
+        if abs(dx) > 1e-6:
+            alterados += cm.alterar(edificio, v.id, posicao=(v.posicao[0] + dx, v.posicao[1])).alterados
+        for o in edificio.vistas_folha:
+            if o.folha_id == v.folha_id and o.documento_id in ids_obs and (abs(dx) > 1e-6 or abs(dy) > 1e-6) \
+                    and o.posicao[1] < v.posicao[1] + (a[1] - v.origem[1]) * k:
+                alterados += cm.alterar(edificio, o.id, posicao=(o.posicao[0] + dx, o.posicao[1] + dy)).alterados
+    return dataclasses.replace(cm.Diferenca("Tabela geral de cargas", edificio.id), alterados=tuple(alterados))
 
 
 def em_dia(edificio, folha_id: str) -> None:

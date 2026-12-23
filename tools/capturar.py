@@ -37,6 +37,15 @@ def criar(nome: str):
         if mapa:
             tela.mapa_cores.setCurrentIndex(int(mapa))
         return tela
+    if nome == "calculadora_molas":              # P.12e4: ESTRUCTO_CASO = número de estacas do bloco; vazio = sapata
+        from estructo_ui.janelas.calculadora_molas import CalculadoraMolas
+        tela = CalculadoraMolas()
+        if os.environ.get("ESTRUCTO_CASO"):
+            tela.tipo.definir_valor("bloco")
+            tela.n_estacas.definir_valor(int(os.environ["ESTRUCTO_CASO"]))
+            tela._entrada_mudou()
+            tela.calcular()
+        return tela
     if nome == "calculadora_pilar":             # U.12e: calculadora de pilar isolado (aba Calculadora)
         from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
         tela = JanelaCalculadoraPilar(perfil="TQS")

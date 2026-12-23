@@ -249,6 +249,20 @@ def folga_vigas_tres_casas(pasta_tqs, lido, fck_v, fck_p, projeto, comps_vigas, 
     return saida
 
 
+def criterio_tipado(chave: str, valor: float):
+    """O 1/0 da linha de comando no tipo do critério: como número, a sobrescrita de «sim/não» (VI.11b) e de «escolha»
+    (D-2599) era ignorada em silêncio."""
+    from estructo import criterios as cr
+    d = cr.POR_CHAVE.get(chave)
+    if d is None:
+        raise SystemExit(f"critério desconhecido: {chave}")
+    if d.tipo == "escolha":
+        if set(d.opcoes) != {"Sim", "Não"}:
+            raise SystemExit(f"{chave}: critério de escolha, sem valor numérico ({', '.join(d.opcoes)})")
+        return "Sim" if valor else "Não"
+    return bool(valor) if d.tipo == "sim/não" else valor
+
+
 def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, processos: int = 0,
             lajes_tqs: str = "", criterios_extra: dict[str, float] | None = None,
             folga_tres_casas: bool = True, folga_tres_casas_aco: bool = True) -> dict:
@@ -260,6 +274,7 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
     from estructo.tqs import conferencia as cfr
     from estructo.tqs import edificio_pasta as ep
     from estructo.tqs import obra_real as ob
+    from estructo.tqs.importar_rpus import criterios_sem_hiperestatico
 
     destino = Path(saida)
     (destino / "historico").mkdir(parents=True, exist_ok=True)
@@ -280,22 +295,16 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
         edificio.fck_pilares = fck_p
     tempos["importar"] = time.perf_counter() - t
     # C3 (D-1660): a ligação viga–pilar com os critérios do pórtico e da grelha do TQS (CRITPOR/CRITGRE)
+    sem_hiper = criterios_sem_hiperestatico(lido, edificio)
     projeto = Projeto(obra=Obra(f"VI.10: {rotulo or edificio.nome}", autores=["Eng. Rodrigo"]), edificios=[edificio],
-                      criterios=ep.criterios_do_tqs(lido, edificio))
+                      criterios=[*ep.criterios_do_tqs(lido, edificio), *sem_hiper])
     if criterios_extra:
         # obra-padrão (13/12/2026): critérios ligados na rodada enquanto a troca de padrão não mescla (thread
         # «Alinhar os padrões de cálculo às escolhas do TQS»); ficam no relatório
         from estructo.modelo import Criterio
         nomes = set(criterios_extra)
         projeto.criterios = [c for c in projeto.criterios if c.chave not in nomes]
-        # VI.11b: critério sim/não vem como 0/1 na linha de comando; como número a sobrescrita era ignorada em silêncio
-        from estructo import criterios as cr
-        def _tipado(k, v):
-            d = cr.POR_CHAVE.get(k)
-            if d is None:
-                raise SystemExit(f"critério desconhecido: {k}")
-            return bool(v) if d.tipo == "sim/não" else v
-        projeto.criterios += [Criterio(k, _tipado(k, v), "edifício", edificio.id) for k, v in criterios_extra.items()]
+        projeto.criterios += [Criterio(k, criterio_tipado(k, v), "edifício", edificio.id) for k, v in criterios_extra.items()]
         _log("critérios da rodada: " + ", ".join(f"{k}={v:g}" for k, v in criterios_extra.items()))
 
     _log("processamento global")
@@ -333,6 +342,8 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
     erros += [f"Grelha {k}: {v}" for k, v in r.erros_vigas.items()]
     medidas = {"Máquina": f"{platform.node()} ({os.cpu_count()} processadores lógicos, {n} processos)",
                "fck adotado": _fck_adotado(lido, fck_v, edificio),
+               **({"Hiperestático das RPUs": "fora da comparação, o TQS não o calculou nesta obra (D-2599)"}
+                  if any(c in projeto.criterios for c in sem_hiper) else {}),
                "Tempos": ", ".join(f"{k} {v:.0f} s" for k, v in tempos.items())}
     rel = ob.consolidar(rotulo or edificio.nome, areas, estab, [*erros, *avisos, *(f"Importação: {a}" for a in
                                                                                   avisos_imp)],

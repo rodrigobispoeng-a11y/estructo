@@ -505,7 +505,8 @@ class ReferenciasExternasMixin:
         from estructo_ui.principal import desenhos_da_folha as ddf
         from PySide6.QtWidgets import QApplication
         return functools.partial(ddf.refeito, tabela=pref.ler_tabelas_camadas(self.configuracoes).get("formas"),
-                                 fonte=QApplication.font().toString())
+                                 fonte=QApplication.font().toString(),
+                                 pasta_fontes=getattr(self.preferencias, "pasta_fontes_shx", ""))
 
     def _entrada_do_modelo(self, edificio, so_estrutura: bool = False) -> str:
         """EM.19: a marca do modelo de onde as plantas, cortes e notas das folhas são refeitos, com a tabela de camadas

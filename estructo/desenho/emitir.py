@@ -397,7 +397,7 @@ class _Paralelo:
             fd, self.arquivo = tempfile.mkstemp(prefix="estructo-emissao-", suffix=".pickle")
             with os.fdopen(fd, "wb") as saida:
                 pickle.dump(_sem_documentos(self.projeto), saida, protocol=pickle.HIGHEST_PROTOCOL)
-            carga = (self.arquivo, self.desenho, self.entrada)
+            carga = (self.arquivo, self.desenho, self.entrada, _estado_da_janela(self.projeto))
             self.executor = self.prontos.executor() if self.prontos is not None else None
             if self.executor is not None:
                 self.carga = carga                  # EM.26: já abertos: cada um lê o projeto na 1ª folha dele
@@ -429,10 +429,20 @@ class _Paralelo:
             self.arquivo = None
 
 
-def _iniciar_processo(arquivo, desenho=None, entrada=None) -> None:
+def _estado_da_janela(projeto) -> tuple:
+    """EM.27: (o que a janela liga em variáveis de módulo, a legenda dos detalhes típicos ou None se a obra não tem
+    nenhum), para os processos."""
+    from estructo.desenho import detalhes_tipicos as dt
+    from estructo.desenho import formas_em_processos as fp
+    from estructo.modelo.documentos_sob_demanda import campo_do_item, itens_crus
+    tem = any(campo_do_item(x, "tipo") == "detalhe_tipico" for e in projeto.edificios for x in itens_crus(e.documentos))
+    return fp._estado_da_janela(), dt.legenda_do_escritorio() if tem else None
+
+
+def _iniciar_processo(arquivo, desenho=None, entrada=None, estado=None) -> None:
     from estructo.processos_trabalho import preparar_processo_de_trabalho
     preparar_processo_de_trabalho()
-    _ler_a_obra(arquivo, desenho, entrada)
+    _ler_a_obra(arquivo, desenho, entrada, estado)
 
 
 def _iniciar_aquecido(pasta) -> None:
@@ -478,9 +488,18 @@ def _gravar_no_aquecido(carga, *args):
     return _gravar_no_processo(*args)
 
 
-def _ler_a_obra(arquivo, desenho, entrada) -> None:
+def _ler_a_obra(arquivo, desenho, entrada, estado=None) -> None:
     global _PROJETO_DO_PROCESSO, _DESENHO_DO_PROCESSO, _ENTRADA_DO_PROCESSO
     _DESENHO_DO_PROCESSO, _ENTRADA_DO_PROCESSO = desenho, entrada
+    if estado is not None:
+        # EM.27: a biblioteca de detalhes típicos e as unidades que a janela liga. Sem elas o detalhe típico gravado num
+        # processo saía sem o tipo de linha e a camada da legenda (e certo quando era o principal que gravava a folha)
+        from estructo.desenho import detalhes_tipicos as dt
+        from estructo.desenho.formas_em_processos import _por_estado
+        da_janela, legenda = estado
+        _por_estado(da_janela)
+        if legenda is not None:
+            dt.receber_legenda(legenda)
     import pickle
     with open(arquivo, "rb") as lido:
         _PROJETO_DO_PROCESSO = pickle.load(lido)

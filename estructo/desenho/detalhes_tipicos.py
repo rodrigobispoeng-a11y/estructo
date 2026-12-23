@@ -703,6 +703,38 @@ def biblioteca_do_escritorio() -> BibliotecaDetalhes | None:
     return _ESCRITORIO["lida"]
 
 
+# EM.27 (23/12/2026): a legenda (camada, cor e tipo de linha de cada nível) é tudo o que a prancha lê da biblioteca.
+# Montar os 80 detalhes para ela custava 3 s e 260 MB; ler só o JSON, 0,5 s. Os processos da emissão a recebem do
+# principal (`receber_legenda`), com a biblioteca dele.
+_LEGENDA: dict = {"chave": None, "camadas": None}
+_RECEBIDA = "recebida"
+
+
+def receber_legenda(camadas: dict) -> None:
+    """A legenda da biblioteca já definida neste processo (`definir_biblioteca_do_escritorio`), sem a ler."""
+    _LEGENDA.update(chave=(_ESCRITORIO["caminho"], _RECEBIDA), camadas=camadas)
+
+
+def legenda_do_escritorio() -> dict:
+    """As camadas da biblioteca do escritório por nível; vazia sem biblioteca, ou com ela inválida."""
+    caminho = _ESCRITORIO["caminho"]
+    if _LEGENDA["chave"] == (caminho, _RECEBIDA):
+        return _LEGENDA["camadas"]
+    if caminho is None or not caminho.exists():
+        return {}
+    mtime = caminho.stat().st_mtime
+    if _ESCRITORIO["lida"] is not None and _ESCRITORIO["mtime"] == mtime:
+        return _ESCRITORIO["lida"].camadas
+    if _LEGENDA["chave"] != (caminho, mtime):
+        try:
+            dados = json.loads(caminho.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        camadas = dados.get("camadas", {}) if isinstance(dados, dict) and dados.get("formato") == FORMATO else {}
+        _LEGENDA.update(chave=(caminho, mtime), camadas={} if validar_camadas(camadas) else camadas)
+    return _LEGENDA["camadas"]
+
+
 def procurar(biblioteca: BibliotecaDetalhes | None, nome: str, categoria: str | None = None) -> DetalheTipico | None:
     if biblioteca is None:
         return None

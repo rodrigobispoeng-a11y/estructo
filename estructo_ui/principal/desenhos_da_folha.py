@@ -129,11 +129,15 @@ def do_gerar(projeto, edificio, tabela=None, pasta_fontes="", fonte=""):
     return da_planta, do_corte
 
 
-def refeito(projeto, edificio, folha, vista, doc, tabela=None, fonte=""):
+def refeito(projeto, edificio, folha, vista, doc, tabela=None, fonte="", pasta_fontes=""):
     """O desenho do documento `doc` da `vista` da `folha` refeito pelo modelo atual (o que o refazer das folhas faz
     antes de emitir): as notas do template, a planta ou o corte; None se o documento não é refeito. ValueError ou
-    KeyError quando não dá para refazer (o desenho guardado fica). `fonte`: a do aplicativo, como em `do_gerar`."""
+    KeyError quando não dá para refazer (o desenho guardado fica). `fonte` e `pasta_fontes`: como em `do_gerar`."""
     from estructo.desenho import planta_folha as plf
+    if pasta_fontes:
+        _aplicacao()
+        from estructo_ui.tema.qt import registrar_fontes
+        registrar_fontes(pasta_fontes)
     if fonte:
         _com_a_fonte(_aplicacao(), fonte)
     if doc.tipo == plf.TIPO_NOTAS:

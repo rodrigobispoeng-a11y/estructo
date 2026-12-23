@@ -58,7 +58,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
-                  "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
+                  "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_vi_p1_modulo_tangente", "portico_j_pilar_poligonal",
                   "portico_inercia_do_trecho", "portico_apoio_ponta_no_centro", "portico_excentricidade_trechos",
                   "portico_eixo_fora_no_cruzamento", "portico_viga_apoiada_continua", "portico_trecho_rigido_ponta_dentro_retangular", "portico_p1_corda_circular",
                   "portico_faixa_laje_pilar_solto", "portico_viga_area_da_alma", "portico_faixa_ilha_max_pilares", "portico_p1_lance_inteiro", "portico_trecho_rigido_face_retangular", "portico_p1_inclinada_corda_eixo", "portico_engaste_parcial", "articulacao_trecho_viga", "portico_rampa_cota_real", "portico_laje_rampa_so_inclinadas", "portico_faixa_espera_uma_rodada", "portico_faixa_ilha_fora_da_laje", "portico_faixa_caminho_pelos_pilares", "portico_rampa_area_da_alma",
@@ -104,6 +104,17 @@ class _Estacao:
 def ml_raio(pilar) -> float:
     from estructo.analitico import mola_laje as ml
     return ml.raio_do_pilar(pilar)
+
+
+def fator_p1_superelemento(fck_pilar: float, criterio) -> float:
+    """D-2597 (VI.11b2c7; FOR000nMSE.GRE do TQS em Modelo VI): o superelemento calcula a ligação P1 com o Eci do pilar, e o
+    pórtico (.POR), com o módulo dele, fator·Ecs: razão Eci/(fator·Ecs) = 1/(fator·αi) (NBR 6118:2023 8.2.8). Medido com
+    pilares C30: 1,039 no V26 (Secante+10 %). Na OBRA-9 (V22), com Eci no pórtico, as duas são iguais: a importação da pasta
+    do TQS desliga o critério (`tqs/criterios_pasta`)."""
+    if criterio("portico_vi_p1_modulo_tangente") < 0.5 or fck_pilar <= 0.0:
+        return 1.0
+    from estructo.normas import materiais_6118 as m6118
+    return 1.0 / (criterio("portico_fator_modulo") * m6118.alfa_i(fck_pilar))
 
 
 class _Gerador:
@@ -2152,6 +2163,10 @@ class _Gerador:
         # trecho de 0,10 m fica com o material da viga, então a inércia leva Ecs(pilar)/Ecs(viga). As 232 ligações da
         # OBRA-3 saem do .POR com 0,842 = Ecs(C30)/Ecs(C40) (NBR 6118:2023 8.2.8) da fórmula; na OBRA-2 (tudo C30), 1
         inercia *= self.razao_modulos(lances_mat, material_viga)
+        if getattr(self.ed, "modelo_estrutural", "IV") == "VI":
+            # D-2597: no Modelo VI as vigas ligam ao pilar pela P1 do superelemento, com o Eci do pilar
+            inercia *= fator_p1_superelemento(min((self.materiais[m].fck for m in lances_mat if m in self.materiais),
+                                                  default=0.0), self.p)
         return ct.MolaLigacao(texto, lepmov, redmol, True, comprimento=self.p("portico_p1_comprimento"), inercia=inercia,
                               fator_torcao=self.p("portico_p1_fator_torcao"))         # D-188, 29/11/2026
 

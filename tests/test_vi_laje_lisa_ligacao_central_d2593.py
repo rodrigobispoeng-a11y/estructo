@@ -22,7 +22,7 @@ SOMA = 2.0 / 3.0
 E30, E35 = (0.8 + 0.2 * 30 / 80) * 5600 * math.sqrt(30), (0.8 + 0.2 * 35 / 80) * 5600 * math.sqrt(35)
 
 
-def _vi(ligado=1.0, viga_no_pilar=False, giro=0.0, lados=(0.40, 0.65)):
+def _vi(ligado=1.0, viga_no_pilar=False, giro=0.0, lados=(0.40, 0.65), tangente=0.0):   # 0: a P1 com o módulo do pórtico
     ed = Edificio("D-2593", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                       Pavimento("Piso 1", 3.0, 3.0, "Tipo"),
                                                       Pavimento("Piso 2", 6.0, 3.0, "Cobertura")])
@@ -49,7 +49,8 @@ def _vi(ligado=1.0, viga_no_pilar=False, giro=0.0, lados=(0.40, 0.65)):
         pav.lajes.append(el.Laje("L1", contorno=[(0.0, 0.0), (8.0, 0.0), (8.0, 8.0), (0.0, 8.0)], espessura=0.18))
     proj = Projeto(edificios=[ed])
     proj.criterios = [Criterio("portico_vi_laje_lisa_no_central", ligado, "edifício", ed.id),
-                      Criterio("G11_apoio_elastico_continuo", 0.0, "edifício", ed.id)]
+                      Criterio("G11_apoio_elastico_continuo", 0.0, "edifício", ed.id),
+                      Criterio("portico_vi_p1_modulo_tangente", tangente, "edifício", ed.id)]
     vi = modelo_vi.incorporar_lajes(proj, ed, portico.gerar(proj, ed))
     return vi, {n.id: n for n in vi.nos}
 

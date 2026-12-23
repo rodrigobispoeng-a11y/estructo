@@ -108,6 +108,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Estabilidade (FAVt): fração do deslocamento horizontal pelas cargas variáveis",
                       "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-370, conservador)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",)),
+    # D-2458 (VI.11d3c10): o empuxo de terra inteiro no M2 da combinação, como o PORALF do TQS (medido no CARGAS-16B)
+    DefinicaoCriterio("favt_deslocamento_empuxo",
+                      "Estabilidade (FAVt): fração do deslocamento horizontal pelo empuxo de terra",
+                      "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-2458)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # D-1711 (11/12/2026, decisão do Eng. Rodrigo): a 2ª ordem global do dimensionamento nas combinações com um caso de
     # vento pelo FAVt, como o TQS (mínimo = γz do caso simples; deslocamento das verticais pelas frações acima)
     DefinicaoCriterio("gama_z_favt", "Estabilidade: 2ª ordem global das combinações com vento pelo FAVt, como o TQS "
@@ -1599,6 +1604,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "favt_deslocamento_pp": ("Análise",),
     "favt_deslocamento_permanente": ("Análise",),
     "favt_deslocamento_variavel": ("Análise",),
+    "favt_deslocamento_empuxo": ("Análise",),
     "gama_z_favt": ("Análise",),
     "els_fator_modulo": ("Análise",),
     "p_delta_aplicar": ("Análise",),

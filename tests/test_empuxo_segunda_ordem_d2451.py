@@ -39,9 +39,12 @@ def _com_empuxo(H, nome="Empuxo", origem=()):
     return s, cm.resolver_casos(s)
 
 
+FRACAO_D2451 = {"Empuxo": 0.75}      # a hipótese da D-2451, em que se fez a conta à mão; o padrão é 1 desde a D-2458
+
+
 def _favt(s, r):
     def f(c):
-        x = es.favt_da_combinacao(s, r, c, 1.4)
+        x = es.favt_da_combinacao(s, r, c, 1.4, FRACAO_D2451)
         return None if x is None else (x[7], tuple(x[8]))
     return f
 
@@ -56,7 +59,7 @@ def test_empuxo_fora_do_m1_e_da_majoracao(H):
     u_h = H * L ** 3 / (3 * EI)
     m2c = 400.0 * (0.6 * u_f + 0.75 * u_m + 0.75 * u_h)
     favt = max(gz_caso, 1 / (1 - G * m2c / m1c))
-    x = es.favt_da_combinacao(s, r, COMB, 1.4)
+    x = es.favt_da_combinacao(s, r, COMB, 1.4, FRACAO_D2451)
     assert x is not None                                   # antes: None (o empuxo era «outra horizontal»)
     gk = x[5]
     assert gk.m1 == pytest.approx(m1c, rel=1e-9)           # só o vento no M1
@@ -94,3 +97,29 @@ def test_caso_de_empuxo_pela_origem_da_carga():
     assert dp.horizontais(s, [k.id for k in s.casos]) == {"Vento 0°"}
     s2, _r = _com_empuxo(5.0, "Frenagem")                    # outro caso só horizontal continua horizontal
     assert dp.horizontais(s2, [k.id for k in s2.casos]) == {"Vento 0°", "Frenagem"}
+
+
+@pytest.mark.norma("NBR 6118", "15.5.3")
+@pytest.mark.parametrize("nome,origem", [("Empuxo", ()),
+                                         ("Empuxo 2", (ct.OrigemAnalitica("C1", 0, "carga", None, 0, 1, "empuxo"),))])
+def test_deslocamento_do_empuxo_entra_inteiro_no_favt(nome, origem):
+    """D-2458: com H = +2 kN, u_H = 2·27/(3·EI) = 0,00190534 m; M2c = 400·(0,6·0,0095267 − 0,75·0,0023817 + 0,00190534)
+    = 2,33403 kN·m; M1c = 18; 1,27273·2,33403/18 = 0,165031; FAVt = 1/0,834969 = 1,19765 (> 1,1928, o γz do caso)."""
+    s, r = _com_empuxo(2.0, nome, origem)
+    comb = cm.CombinacaoAnalise("ELU1", cb.ELU, (("Permanente", 1.4), (nome, 1.4), ("Vento 0°", 0.84)))
+    x = es.favt_da_combinacao(s, r, comb, 1.4)
+    assert x[5].m1 == pytest.approx(18.0, rel=1e-9)
+    assert x[5].delta_m == pytest.approx(2.33403, rel=1e-4)
+    assert x[7] == pytest.approx(1.19765, abs=1e-4)
+
+
+def test_fracao_do_empuxo_reproduz_o_poralf_do_tqs():
+    """Oráculo do TQS (PORALF do EST-OP-CARGAS-16B, tf·m, 22/12/2026): vento a 90° e 270° com M2 = 805,60 no caso
+    simples (M1 = 7230,2). O que passa do vento na combinação é o mesmo com ψ = 1 e 0,6 e troca de sinal com o vento:
+    só o deslocamento de um caso permanente explica. O empuxo inteiro dá 406,22 kN·m no pórtico do Estructo; com 0,75,
+    304,7 (31,1 tf·m), fora das quatro leituras."""
+    alem = [847.66 - 805.60, 525.33 - 0.6 * 805.60, 805.60 - 763.53, 0.6 * 805.60 - 441.39]
+    inteiro = 406.22 / 9.80665
+    fr = es.FRACOES_PADRAO["Empuxo"]
+    assert fr == 1.0
+    assert all(fr * inteiro == pytest.approx(v, rel=0.02) for v in alem)

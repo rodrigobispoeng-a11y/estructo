@@ -24,6 +24,7 @@ import pytest
 
 from estructo.desenho import colisao_textos as ct
 from estructo.desenho import documento as dd
+from estructo.desenho.ferro_desenho import e_estribo as fd_e_estribo
 from estructo.desenho.fonte_romans import largura_do_texto
 from estructo.desenho.tarja_igualado import N_TARJA_IMPOSSIVEL, TEXTO_IMPOSSIVEL
 from estructo.modelo.elementos import DesenhoPlanta
@@ -92,6 +93,28 @@ def test_plantas_de_lajes_do_edificio_modelo_sem_texto_encostado(modelo, largura
                                               sobre_vigas_e_pilares=True) if c.split(" (")[0] not in aceitas(d)]
               for d in docs}
     assert {nome: c for nome, c in sobras.items() if c} == {}
+
+
+def test_barras_em_sequencia_nao_parecem_um_ferro_so(modelo):
+    """Eng. Rodrigo (22/12/2026, Cobertura negativa, N5 e N7): «os ferros estão alinhados dando a impressão que é um único
+    ferro com dois textos diferentes». Duas barras paralelas com as pontas a menos de 5 mm de papel (ou sobrepostas)
+    ficam a pelo menos 8 mm uma da outra."""
+    pares = 0
+    for d in modelo["lajes"]:
+        mm = d.escala / 1000.0
+        retas = []
+        for f in (o.ferro for o in d.objetos if getattr(o.ferro, "chamada_centrada", False)):
+            if getattr(f, "por_nervura", False) or fd_e_estribo(f) or f.chamada_abaixo_mm is not None:   # reforço do furo
+                continue
+            a, b = max(zip(f.pontos, f.pontos[1:]), key=lambda s: abs(s[0][0] - s[1][0]) + abs(s[0][1] - s[1][1]))
+            k = 0 if abs(a[0] - b[0]) > abs(a[1] - b[1]) else 1
+            retas.append((k, a[1 - k], *sorted((a[k], b[k])), f.marca))
+        for i, (k, v, lo, hi, m) in enumerate(retas):
+            for k2, v2, lo2, hi2, m2 in retas[i + 1:]:
+                if k == k2 and max(lo, lo2) - min(hi, hi2) < 5.0 * mm:
+                    pares += 1
+                    assert abs(v - v2) > 8.0 * mm - 1e-6, f"{d.nome}: N{m} e N{m2} na mesma linha"
+    assert pares > 10
 
 
 def test_so_vigas_e_pilares_ficam_fora(modelo):

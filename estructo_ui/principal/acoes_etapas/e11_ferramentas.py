@@ -23,6 +23,7 @@ ACOES = (
     ("calculadora.viga_protendida", lambda j: j.abrir_calculadora_protendida("viga")),  # W.10
     ("calculadora.laje_protendida", lambda j: j.abrir_calculadora_protendida("laje")),  # W.10
     ("calculadora.pilar", "abrir_calculadora_pilar"),  # U.12e
+    ("calculadora.unidades", "abrir_conversor_unidades"),  # P.12e3
     ("calculadora.secao_obliqua", "abrir_secao_obliqua"),  # U.12f1
     ("janela.paineis", "_mostrar_menu_paineis"),
     ("ferramentas.medir", "medir_distancia"),

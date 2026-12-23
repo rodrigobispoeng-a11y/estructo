@@ -26,7 +26,7 @@ obra-padrão (`tools/obra_padrao_tqs.py`, uma treliçada e uma nervurada no Piso
 
 Valores redondos em tf. Nada aqui é projeto: são dados de entrada de validação, iguais nos dois programas.
 
-Uso: python -m tools.obra_padrao_lajes_tqs [--uni | --uni-furo | --justapostas] [destino.estr]
+Uso: python -m tools.obra_padrao_lajes_tqs [--uni | --uni-furo | --justapostas | --justapostas-sonda] [destino.estr]
 """
 from __future__ import annotations
 
@@ -82,6 +82,11 @@ NOME_JUS = "OP Lajes JUS"                     # no TQS: EST-OP-LAJES-JUS
 DESTINO_JUS = DESTINO.with_name("Obra-padrao-lajes-justapostas-TQS" + arquivo.EXTENSAO)
 JUSTAPOSTAS = {(0.0, 0.0): {4: 0.26}, (5.0, 0.0): {4: 0.35}, (10.0, 0.0): {1: 0.26}, (0.0, 5.0): {1: 0.35},
                (10.0, 5.0): {2: 0.26, 6: 0.35}}
+# sonda dos vãos maciços (D-2632): dois vãos por laje (cm) em dois pisos, para ler a seção de cada barra no .GRE do TQS
+NOME_JUS_SONDA = "OP Lajes JUSS"              # no TQS: EST-OP-LAJES-JUSS
+DESTINO_JUS_SONDA = DESTINO.with_name("Obra-padrao-lajes-justapostas-sonda-TQS" + arquivo.EXTENSAO)
+VAOS_SONDA = {"Piso 1": ((12, 33), (15, 36), (18, 38), (20, 39), (22, 40), (24, 42)),
+              "Piso 2": ((19, 34), (25, 45), (26, 46), (28, 48), (30, 52), (32, 55))}
 
 
 def _pilares(e: Edificio, fund: Pavimento, cob: Pavimento) -> None:
@@ -188,14 +193,14 @@ def _trelicadas(e: Edificio, pav: Pavimento, com_furo=None) -> None:
         pav.lajes.append(_cargas(laje, "Piso 2"))
 
 
-def _trelicadas_justapostas(e: Edificio, pav: Pavimento) -> None:
-    """VI.11e5: as treliçadas do Piso 2 sem furo e com os grupos de `JUSTAPOSTAS`."""
+def _trelicadas_justapostas(e: Edificio, pav: Pavimento, vaos_da_laje: dict) -> None:
+    """VI.11e5: as treliçadas do Piso 2 sem furo e com os grupos de `vaos_da_laje`."""
     vigas, pilares = _obstaculos(e, pav)
     forma = FormaNervura_trelicada()
     larg = max(forma.vazio_inferior_x, forma.vazio_superior_x)
     for k, (x0, y0, x1, y1) in enumerate(_paineis(), start=1):
         ang, contorno = TRELICADAS[(x0, y0)], _retangulo(x0, y0, x1, y1)
-        vaos = JUSTAPOSTAS.get((x0, y0), {})
+        vaos = vaos_da_laje.get((x0, y0), {})
         vazios = _blocos_como_ponte(contorno, forma, ang, vigas, pilares, vaos)
         laje = Laje(f"L{k}", contorno=contorno, espessura=CAPA_TRELICADA + FORMA_TRELICADA.altura)
         laje.tipo = "Treliçada"
@@ -205,7 +210,8 @@ def _trelicadas_justapostas(e: Edificio, pav: Pavimento) -> None:
         for i, vao in sorted(vaos.items()):
             c = round(fileiras[i] + (larg + vao) / 2, 6)
             pontas = ((x0, c), (x1, c)) if t else ((c, y0), (c, y1))
-            laje.nervura.justapostas.append(VigotasJustapostas(*pontas, round(vao / LARGURA_VIGOTA)))
+            if round(vao / LARGURA_VIGOTA) >= 2:
+                laje.nervura.justapostas.append(VigotasJustapostas(*pontas, round(vao / LARGURA_VIGOTA)))
         pav.lajes.append(_cargas(laje, "Justapostas"))
 
 
@@ -289,15 +295,20 @@ def obra_lajes_uni_furo() -> Edificio:
     return e
 
 
-def obra_lajes_justapostas() -> Edificio:
-    """VI.11e5: um piso treliçado com vigotas justapostas e a Cobertura maciça."""
+def obra_lajes_justapostas(sonda: bool = False) -> Edificio:
+    """VI.11e5: um piso treliçado com vigotas justapostas e a Cobertura maciça; `sonda`, dois pisos com os `VAOS_SONDA`."""
     fund = Pavimento("Fundação", 0.0, 0.0, "Fundação")
     piso1 = Pavimento("Piso 1", 3.0, 3.0, "Tipo")
-    cob = Pavimento("Cobertura", 6.0, 3.0, "Cobertura")
-    e = Edificio(NOME_JUS, "Residencial", pavimentos=[fund, piso1, cob])
+    pisos = [(piso1, JUSTAPOSTAS)]
+    if sonda:
+        pisos = [(pav, {(x0, y0): {1: a / 100, 6: b / 100} for (x0, y0, _x1, _y1), (a, b) in zip(_paineis(), VAOS_SONDA[pav.nome])})
+                 for pav in (piso1, Pavimento("Piso 2", 6.0, 3.0, "Tipo"))]
+    cob = Pavimento("Cobertura", 3.0 * (len(pisos) + 1), 3.0, "Cobertura")
+    e = Edificio(NOME_JUS_SONDA if sonda else NOME_JUS, "Residencial", pavimentos=[fund, *(p for p, _v in pisos), cob])
     _pilares(e, fund, cob)
-    _vigas(piso1, so_borda=False, alvenaria=True)
-    _trelicadas_justapostas(e, piso1)
+    for pav, vaos in pisos:
+        _vigas(pav, so_borda=False, alvenaria=True)
+        _trelicadas_justapostas(e, pav, vaos)
     _vigas(cob, so_borda=False, alvenaria=False)
     _cobertura(cob)
     _fundacoes(e, fund)
@@ -305,8 +316,8 @@ def obra_lajes_justapostas() -> Edificio:
     return e
 
 
-def projeto_lajes(uni: bool = False, uni_furo: bool = False, justapostas: bool = False) -> Projeto:
-    e = obra_lajes_justapostas() if justapostas else obra_lajes_uni_furo() if uni_furo else obra_lajes_uni() if uni else obra_lajes()
+def projeto_lajes(uni: bool = False, uni_furo: bool = False, justapostas: bool = False, sonda: bool = False) -> Projeto:
+    e = obra_lajes_justapostas(sonda) if justapostas or sonda else obra_lajes_uni_furo() if uni_furo else obra_lajes_uni() if uni else obra_lajes()
     proj = Projeto(obra=Obra("Obra-padrão de lajes especiais (validação TQS)"), edificios=[e])
     proj.criterios.append(Criterio("analise_acoes_horizontais", 1.0, "edifício", e.id))
     proj.criterios.append(Criterio("els_fator_modulo", 1.1, "edifício", e.id))          # como o TQS (D-2603)
@@ -316,11 +327,12 @@ def projeto_lajes(uni: bool = False, uni_furo: bool = False, justapostas: bool =
 def main(argv: list[str]) -> int:
     args = [a for a in argv[1:] if not a.startswith("--")]
     uni, uni_furo, jus = "--uni" in argv, "--uni-furo" in argv, "--justapostas" in argv
-    destino = Path(args[0]) if args else DESTINO_JUS if jus else DESTINO_UNF if uni_furo else DESTINO_UNI if uni else DESTINO
+    sonda = "--justapostas-sonda" in argv
+    destino = Path(args[0]) if args else DESTINO_JUS_SONDA if sonda else DESTINO_JUS if jus else DESTINO_UNF if uni_furo else DESTINO_UNI if uni else DESTINO
     destino.parent.mkdir(parents=True, exist_ok=True)
     if destino.exists():
         destino.unlink()
-    print(f"Gravado: {arquivo.salvar(projeto_lajes(uni, uni_furo, jus), destino)}")
+    print(f"Gravado: {arquivo.salvar(projeto_lajes(uni, uni_furo, jus, sonda), destino)}")
     return 0
 
 

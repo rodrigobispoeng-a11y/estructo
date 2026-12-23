@@ -2790,7 +2790,8 @@ def _furos_armados(res: ResultadoViga, par: ParametrosArmacao, estribos: list, a
     """V.6c4b2: as peças do reforço de cada furo que não dispensa a verificação (13.2.5.1), pelo modelo de dois banzos
     da V.6c4b1 (`furos.ArmaduraFuro`), no formato do exemplo V5 do escritório (18/11/2026). HIPÓTESES da D-416:
     - barras horizontais acima e abaixo do furo, φ `phi_furo`: no banzo tracionado n ≥ As,long/A1 (a camada junto à
-      abertura), no comprimido 2 (construtivas); cada uma passa ℓb,nec (9.4.2.5, As,calc/As,ef, α = 1) além das bordas;
+      abertura), no comprimido 2 (construtivas); com o momento dos dois sinais os dois são tracionados, cada um na sua
+      vez (P.12e5); cada barra passa ℓb,nec (9.4.2.5, As,calc/As,ef, α = 1) além das bordas;
     - estribos dos banzos, φ `phi_banzo_furo`, b × (h do banzo − 2c), n = máx(⌊a/s⌋ + 1; Asw·a/(2·A1)) com s ≤
       `s_banzo_furo`; furo com a < `banzo_furo_min` não leva (como o F11 do V5);
     - estribos de suspensão iguais aos da viga, n por lado = máx(1; Asw,susp/(2·A1)), numa faixa = `trecho_suspensao`

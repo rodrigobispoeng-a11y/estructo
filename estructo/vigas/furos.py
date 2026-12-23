@@ -436,8 +436,8 @@ def relatorio(v: VerifFuro) -> tuple[bool, list[str]]:
         linhas.append("NÃO ATENDE: seção com o furo não verificada.")
         return False, linhas
     if v.oposta is not None:
-        linhas.append("O momento muda de sinal no trecho do furo: a seção é verificada com os dois sinais e o reforço "
-                      "cobre os dois.")
+        linhas.append("O momento muda de sinal no trecho do furo: a seção é verificada com os dois sinais"
+                      + (" e o reforço cobre os dois." if v.resiste else "."))
     for a in v.armaduras:
         linhas += _linhas_da_armadura(a)
     linhas += list(dict.fromkeys(t for a in v.armaduras for t in a.avisos))

@@ -11,4 +11,5 @@ O que mudou:
 
 Muda o detalhe só das vigas com furo não dispensado em trecho de momento alternado: mais barras no banzo que antes era construtivo.
 
-Testes: `test_vigas_p12e5_furo_dois_sinais.py`, com oráculo à mão. Empilhado no PR do V.6c4b2. Pendências: nenhuma.
+Testes: `test_vigas_p12e5_furo_dois_sinais.py`, com oráculo à mão; 1.267 testes de vigas e relatórios passaram. Revisão independente aprovada (5.184
+casos da calculadora iguais antes e depois). Captura: `docs/capturas/P.12e5-furo-dois-sinais.png`. Empilhado no PR do V.6c4b2.

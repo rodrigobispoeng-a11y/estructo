@@ -163,6 +163,8 @@ def gerar(d: DadosReservatorio, pavimento, origem: tuple[float, float] = (0.0, 0
     X, Y, c = x0 + d.comprimento, y0 + d.largura, d.aba
     laje = Laje(nome=proximo_nome(pavimento.lajes, "LR"), espessura=d.fundo, rebaixo=dfs + d.altura - d.fundo,
                 contorno=[(x0 - c, y0 - c), (X + c, y0 - c), (X + c, Y + c), (x0 - c, Y + c)])
+    if len(xs) > 2 or len(ys) > 2:                   # o centro do fundo cai na divisória: o título vai ao meio da 1.ª célula
+        laje.deslocamento_titulo = ((xs[1] - xs[-1]) / 2, (ys[1] - ys[-1]) / 2)
     aberturas = []
     if d.tampa > 0 and d.abertura > 0:
         for y, x in itertools.product(range(len(d.vaos_y)), range(len(d.vaos_x))):

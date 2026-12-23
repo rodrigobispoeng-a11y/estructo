@@ -209,6 +209,14 @@ def test_vao_da_viga_parede_nas_divisorias_que_se_cruzam():
     assert [vp.vao_da_parede(ent, p) for p in ent.paredes] == pytest.approx([3.20] * 6)
 
 
+def test_titulo_do_fundo_no_meio_da_primeira_celula():
+    """2 células de 3,00 × 3,60 com paredes de 0,20: o fundo tem o centro em 3,30; o meio da 1.ª célula é 0,20 + 1,50."""
+    _e, pav, _pis = lancar(mr.modelo("Enterrado, 2 células"))
+    assert pav.lajes[0].deslocamento_titulo == pytest.approx((1.70 - 3.30, 0.0))
+    _e, pav, _pis = lancar(mr.modelo("Enterrado, 1 célula"))
+    assert pav.lajes[0].deslocamento_titulo is None
+
+
 def test_reservatorio_no_solo_com_andar_embaixo_avisa():
     from estructo.modelo.elementos import Laje
     from estructo.piscinas.cargas_edificio import no_solo_sobre_andar

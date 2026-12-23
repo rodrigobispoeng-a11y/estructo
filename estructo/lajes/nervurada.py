@@ -525,7 +525,7 @@ class SecaoNervura:
     area_por_metro: float
     minima_alma: bool = False      # D-2555: o negativo com a mínima de bw × h (unidirecional)
     bw_minima: float = 0.0         # m, D-2617: a largura da mínima do positivo (a média da nervura inclinada); 0: a `bw`
-    md_min_negativo: float = 0.0   # kN·m por nervura, D-2691: Md,mín com a mesa tracionada; 0: a mínima da Tabela 19.1
+    md_min_negativo: float = 0.0   # kN·m por nervura, D-2642: Md,mín com a mesa tracionada; 0: a mínima da Tabela 19.1
 
     def como_vigota(self) -> tl.SecaoVigota:
         """Para os negativos pelo mesmo motor da treliçada (D-448)."""
@@ -561,8 +561,8 @@ class NervuraDim:
     b_barras: float = 0.0
     eixo: float | None = None
     so_cortante: bool = False             # D-2618: a tira maciça da linha do pilar; a flexão dela está nas nervuras vizinhas
-    grupo: fxs.Agrupamento | None = None  # D-2690: a faixa de nervuras iguais que deu o Md (kN·m por nervura)
-    md_proprio: float = 0.0               # kN·m, D-2690: o momento da nervura sozinha
+    grupo: fxs.Agrupamento | None = None  # D-2641: a faixa de nervuras iguais que deu o Md (kN·m por nervura)
+    md_proprio: float = 0.0               # kN·m, D-2641: o momento da nervura sozinha
 
     @property
     def rotulo(self) -> str:
@@ -1716,14 +1716,14 @@ def _as_para(md: float, sec: SecaoNervura, d_linha: float, fck: float, fyk: floa
 
 def md_minimo(sec: SecaoNervura, fck: float, fyk: float = 500.0, negativo: bool = False) -> float:
     """kN·m na nervura: Md,mín = 0,8·W0·fctk,sup da seção T (NBR 6118:2023, 17.3.5.2.1), com a largura da mínima (D-2617). `negativo`: W0 da
-    fibra de cima, a mesa tracionada (D-2691)."""
+    fibra de cima, a mesa tracionada (D-2642)."""
     md = -1e-3 if negativo else 0.0
     return float(fx.dimensionar_md(max(sec.bw_minima, sec.bw), sec.h, 0.1 * sec.h, fck, md, fyk, sec.bf, sec.hf).md_min) / 100.0
 
 
 def agrupar_nervuras(linhas: list, direcao: str, intereixo: float, pm1: float, pm2: float, regra_demais: str,
                      piso: float) -> list[tuple[list, fxs.Agrupamento]]:
-    """D-2690: as faixas de nervuras iguais, como as FAP do TQS. `linhas`: (id, coordenada, Md da nervura, chave), a chave com o trecho e
+    """D-2641: as faixas de nervuras iguais, como as FAP do TQS. `linhas`: (id, coordenada, Md da nervura, chave), a chave com o trecho e
     a passagem pelo capitel. As nervuras vizinhas (até 1,5 intereixo) de mesma chave formam uma faixa, todas com o mesmo peso e cada
     uma com pelo menos `piso` (Md,mín) na média. Devolve [(ids, agrupamento)]."""
     abertas: dict = {}
@@ -1831,7 +1831,7 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
         f0, f1 = painel.faces("y" if d == "x" else "x")
         faixas = [f for f in faixas if f0 - 1e-6 < f.coord < f1 + 1e-6]
         # D-2552 e D-2616: na unidirecional e na laje com furo, cada nervura com o Md dela
-        # D-2690: na bidirecional o agrupamento é o das nervuras, depois de separar as faixas junto das vigas
+        # D-2641: na bidirecional o agrupamento é o das nervuras, depois de separar as faixas junto das vigas
         agrupadas = par.nervuras_agrupadas_tqs and not uni
         g = None if uni or furos is not None or agrupadas else mom.agrupamentos.get(d)
         zona = {id(f) for f in g.zona_max} if g is not None and g.faixas else None
@@ -1923,7 +1923,7 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
             return m_da(f) * f.largura + extra_md.get(id(f), 0.0) + do_furo(f)[0]
         bordas = {id(f): borda_macica(d, coord_de.get(id(f), f.coord), id(f) in do_trecho)
                   if borda_macica is not None and not trechos_macicos(caixas[d], d, coord_de.get(id(f), f.coord)) else None for f in faixas}
-        md_grupo: dict = {}                                   # D-2690: nervura → (Md da faixa dela, a faixa)
+        md_grupo: dict = {}                                   # D-2641: nervura → (Md da faixa dela, a faixa)
         if agrupadas:
             meio = sec.intereixo / 2
             linhas = []

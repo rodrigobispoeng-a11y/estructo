@@ -192,7 +192,7 @@ def test_puncao_nos_pilares_de_borda_e_canto(processada):
     assert pos["P5"][1] == frozenset()
 
 
-@pytest.mark.usefixtures("nervuras_sem_faixas_antes_d2690")
+@pytest.mark.usefixtures("nervuras_sem_faixas_antes_d2641")
 def test_sem_faixa_na_borda_o_erro_sugere_a_faixa():
     proj, ed, cob = sem_viga(faixa=0.0, cap=0.8)
     lp = lpr.processar_pavimento(proj, ed, cob.id).lajes[cob.lajes[0].id]

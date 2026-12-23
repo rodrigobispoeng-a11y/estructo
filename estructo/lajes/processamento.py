@@ -119,8 +119,8 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         uni_minima_alma=bool(_crit(projeto, edificio, "lajes_nervurada_uni_minima_alma", pavimento.id)),     # D-2555
         nervura_minima_media=bool(_crit(projeto, edificio, "lajes_nervurada_minima_bw_medio", pavimento.id)),    # D-2617
         borda_retangular=bool(_crit(projeto, edificio, "lajes_nervurada_borda_retangular", pavimento.id)),       # D-2640
-        nervuras_agrupadas_tqs=bool(_crit(projeto, edificio, "lajes_nervurada_faixas_tqs", pavimento.id)),       # D-2690
-        nervura_md_min_negativo=bool(_crit(projeto, edificio, "lajes_nervurada_md_min_negativo", pavimento.id)),   # D-2691
+        nervuras_agrupadas_tqs=bool(_crit(projeto, edificio, "lajes_nervurada_faixas_tqs", pavimento.id)),       # D-2641
+        nervura_md_min_negativo=bool(_crit(projeto, edificio, "lajes_nervurada_md_min_negativo", pavimento.id)),   # D-2642
         minima_md_min_tqs=bool(_crit(projeto, edificio, "lajes_minima_md_min_tqs", pavimento.id)))     # D-2463
 
 

@@ -80,7 +80,7 @@ def test_barras_de_lajes_vizinhas_nao_ficam_na_mesma_linha(lajes):
     assert abs(y1 - y2) == pytest.approx(s1) and (y1 - t1) / s1 == pytest.approx(round((y1 - t1) / s1))
 
 
-@pytest.mark.usefixtures("nervuras_sem_faixas_antes_d2690")
+@pytest.mark.usefixtures("nervuras_sem_faixas_antes_d2641")
 def test_so_a_nervura_da_borda_muda():
     com, sem = (_lajes(p)["L1"] for p in (op.projeto_lajes(), _sem_a_regra(op.projeto_lajes())))
     assert not _bordas(sem)

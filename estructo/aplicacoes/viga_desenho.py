@@ -1536,13 +1536,15 @@ class _Viga:
             if p is None:                                               # o furo do TQS sem barras (T.10e2)
                 continue
             with d.no_conjunto(f"N{self.arm.marca(p)}"):                # as barras cortadas e a chamada delas
-                for px in (x0 + sec(ce) + r, x1 - sec(ce) - r):
+                xe, xd = x0 + sec(ce) + r, x1 - sec(ce) - r
+                for i in range(p.qtd):                                  # todas as barras, iguais entre os cantos
+                    px = xe + i * (xd - xe) / (p.qtd - 1) if p.qtd > 1 else (xe + xd) / 2
                     d.circulo(N_PONTOS, (px, yp), R_PONTO)
                     ang = [math.radians(t) for t in range(0, 360, 45)]
                     d._add(N_PONTOS, anotacao=DesenhoPlanta(
                         tipo="Hachura", pontos=[d.pt((px + R_PONTO * math.cos(t), yp + R_PONTO * math.sin(t)))
                                                 for t in ang], padrao_hachura="Sólida"))
-                px = x0 + sec(ce) + r
+                px = xe if p.qtd > 1 else (xe + xd) / 2
                 d.linha(N_COTA_PONTA, (px, yp), (x0 - 0.2, yp))
                 txt = [str(p.qtd), f"ø {texto_bitola(p.phi)}"]
                 d.palavras(N_TEXTOS_ARMACAO, txt, (x0 - 0.25 - pd.comprimento_linha(txt, T_ROT_CORTE),

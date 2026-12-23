@@ -864,6 +864,9 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
     _avisar_estribos_nas_duas_plantas(existentes, docs, alterados, res)
     pedidos = set().union(*(DETALHES_DO_TIPO[t] for t in tipos))
     criaveis = [d for d in docs if id(d) not in pendentes]      # T.9: o grupo antigo fica enquanto o novo está pendente
+    from estructo.modelo.invalidacao import folhas_esperando_detalhe
+    folhas = {f.id for f in folhas_esperando_detalhe(edificio)}
+    esperando = {v.documento_id for v in edificio.vistas_folha if v.folha_id in folhas}
     apagados = []
     for k, d in existentes.items():
         if k in travados and k not in vistos:      # T.9: o grupo antigo de um pendente fica, marcado ⚠
@@ -888,7 +891,12 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                 apagados += _entradas_apagar(edificio, d)
             else:
                 res.sem_elemento.append(d.nome)
-    res.diferenca = cm.Diferenca("Detalhar elementos", edificio.id, criados=tuple(criados), alterados=tuple(alterados),
+                if d.id in esperando and not d.desatualizado:
+                    # SF.7: a fôrma mudou e o cálculo não deu o detalhe novo: o da folha é da fôrma antiga, marcado ⚠
+                    depois = copy.deepcopy(d)
+                    depois.desatualizado = True
+                    alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=copy.deepcopy(d), depois=depois))
+    res.diferenca = cm.Diferenca(cm.DETALHAR_ELEMENTOS, edificio.id, criados=tuple(criados), alterados=tuple(alterados),
                                  apagados=tuple(apagados))
     return res
 

@@ -3,7 +3,8 @@ maciças ao lado deles, nas vigotas que eles cortam ou que passam ao lado e nas 
 dos blocos com calha mais perto). Sem Qt; kN, m.
 
 Como nas faixas de cisalhamento do TQS (.FAT), o trecho é o da barra da grelha com V > VRd1. O cálculo do estribo é o das nervuradas
-(`nervurada.estribos_da_faixa`: 19.4.2 e 17.4.2.2, modelo I; mínimo 17.4.1.1.1; smáx e distância entre ramos 18.3.3.2). Hipóteses:
+(`nervurada.estribos_da_faixa`: 19.4.2 e 17.4.2.2, modelo I; mínimo 17.4.1.1.1). O espaçamento e os ramos são os
+do TQS, 10 a 20 cm (D-2548, contra a 18.3.3.2 nestas peças baixas); pelo critério, os da 18.3.3.2. Hipóteses:
 - trechos a menos de d um do outro viram um só: uma fissura a 45° passaria entre os dois sem cruzar estribo;
 - junto de viga vale o V a d da face (19.4.1), como nas vigotas; junto do shaft não há essa redução;
 - a vigota (9 cm) leva grampos de 1 ramo, que abraçam a barra de baixo dela e são postos na fabricação;
@@ -18,9 +19,11 @@ from types import SimpleNamespace
 from estructo.lajes import nervurada as nv
 
 TUDO, SEM_TRANSVERSAIS, SO_AVISO = ("Tiras, vigotas e nervuras transversais (TQS)", "Só tiras e vigotas", "Só o aviso")
+COMO_TQS, PELA_NORMA = ESPACAMENTOS = ("Como o TQS (10 a 20 cm)", "Pelo limite da norma (0,6·d)")      # D-2548
 OPCOES = (TUDO, SEM_TRANSVERSAIS, SO_AVISO)
 EPS = 1e-6                          # m: a estação da ponta da barra, para dentro dela (o V tem salto no nó)
 VIZINHO = 0.10                      # m: folga (cabe uma nervura da calha) até a qual o maciço solto é da nervura ao lado
+FOLGA_ENTRE_JOGOS = 0.05            # m: do último estribo de um trecho ao primeiro do seguinte (D-2548)
 ENCOSTA = 2e-3                      # m: folga entre duas faixas que se tocam
 
 
@@ -31,6 +34,11 @@ class Opcoes:
     ramos: str = nv.RAMOS_AUTOMATICO
     bitolas: tuple = nv.ESTRIBO_BITOLAS
     s_min: float = nv.ESTRIBO_S_MIN
+    espacamento: str = COMO_TQS          # D-2548
+
+    @property
+    def como_tqs(self) -> bool:
+        return self.espacamento == COMO_TQS
 
 
 @dataclass
@@ -213,6 +221,29 @@ def barras_para_os_ramos(n: int, b: float, d: float, vd: float, fck: float, cobr
     return n if livre <= entre + 1e-9 else max(n, math.ceil(livre / entre - 1e-9) + 1)
 
 
+def barras_dos_estribos(n: int, b: float, h: float, vd: float, par, phi: float, como_tqs: bool) -> int:
+    """Barras de baixo da faixa que leva estribos: `n`, se a lista do TQS basta para o cortante (D-2548); senão as que os ramos pedem
+    pela norma (`barras_para_os_ramos`)."""
+    d = h - par.cobrimento - 0.005
+    if como_tqs:
+        p = _Peca("x", b, d, 0.0, vd, SimpleNamespace(n=n, phi=phi))
+        nv.estribos_da_faixa(p, h, [(0.0, vd), (1.0, vd)], (0.0, math.inf), par.cobrimento, par.fck, como_tqs=True)
+        if all(e.ok for e in p.estribos):
+            return n
+    return barras_para_os_ramos(n, b, d, vd, par.fck, par.cobrimento, phi)
+
+
+def _centrar(e, livre: float, lim: float) -> None:
+    """D-2548: teto(L/s) estribos (nos trechos curtos, um, como o TQS, que chega a pôr zero), centrados no trecho e dentro de
+    `livre`–`lim`. A área por metro do trecho não fica abaixo da calculada; só sem lugar para todos o espaçamento aperta."""
+    e.pecas = n = max(1, math.ceil(e.comprimento_regiao / e.s - 1e-3))
+    if (n - 1) * e.s > lim - livre + 1e-9:
+        e.s = math.floor((lim - livre) / (n - 1) * 100.0 + 1e-6) / 100.0
+    meio, vao = 0.5 * (e.inicio + e.fim), (n - 1) * e.s
+    primeiro = max(min(meio - vao / 2, lim - vao), livre)
+    e.inicio, e.fim = primeiro - e.s / 2, primeiro + vao + e.s / 2
+
+
 def estribar(direcao: str, coord: float, b: float, h: float, d: float, vrd1: float, barras: tuple, perfil: list, limites: tuple,
              par, opcoes: Opcoes, uma_barra: bool = False) -> tuple[list, list]:
     """([FaixaEstribos], avisos) da peça b × h no eixo `coord`, um jogo por trecho com V > VRd1. `barras`: (n, φ mm) de baixo;
@@ -229,13 +260,23 @@ def estribar(direcao: str, coord: float, b: float, h: float, d: float, vrd1: flo
     livre = limites[0]                   # até onde vão os estribos já postos
     for i, (de, ate, v) in enumerate(zonas):
         lim = zonas[i + 1][0] if i + 1 < len(zonas) else limites[1]
-        p = _Peca(direcao, b, d, vrd1, v, SimpleNamespace(n=1 if uma_barra else barras[0], phi=barras[1]))
-        nv.estribos_da_faixa(p, h, [(de, v), (max(ate, de + EPS), v)], (de, math.inf), par.cobrimento, par.fck,
-                             nv.RAMOS_1 if uma_barra else opcoes.ramos, opcoes.bitolas, s_min)
+        # sem escolha do TQS que baste para o cortante, o trecho fica com o cálculo da norma (D-2548)
+        for como_tqs in (True, False) if opcoes.como_tqs else (False,):
+            p = _Peca(direcao, b, d, vrd1, v, SimpleNamespace(n=1 if uma_barra else barras[0], phi=barras[1]))
+            nv.estribos_da_faixa(p, h, [(de, v), (max(ate, de + EPS), v)], (de, math.inf), par.cobrimento, par.fck,
+                                 nv.RAMOS_1 if uma_barra else opcoes.ramos, opcoes.bitolas, s_min, como_tqs)
+            if all(e.ok for e in p.estribos):
+                break
         for e in p.estribos:
             if uma_barra or barras[0] < 2:
                 e.avisos = [a for a in e.avisos if "2 ramos não serve" not in a]
             e.afastado = True
+            if e.como_tqs:
+                _centrar(e, livre, lim)
+                livre = e.inicio + (e.quantidade - 0.5) * e.s + FOLGA_ENTRE_JOGOS
+                saida.append(nv.FaixaEstribos(direcao, e.lado, [coord], e, b))
+                avisos += e.avisos
+                continue
             # o último não passa do fim da peça (nem entra no trecho seguinte): o jogo recua, e só sem espaço atrás aperta
             recuo = min(max(e.inicio + (e.quantidade - 0.5) * e.s - lim, 0.0), max(e.inicio - livre, 0.0))
             e.inicio, e.fim = e.inicio - recuo, e.fim - recuo

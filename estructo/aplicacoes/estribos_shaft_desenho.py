@@ -138,9 +138,10 @@ def na_planta(processadas, escala: int, proxima: int = 0, croquis: dict | None =
         meios = [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in ls]
         itens.append({"numero": num, "texto": f"{e.linhas if e.linhas > 1 else ''}x{e.quantidade}", "meio": meios[len(ls) // 2],
                       "caixa": (min(q[0] for q in p), min(q[1] for q in p), max(q[0] for q in p), max(q[1] for q in p))})
+        ao_longo = [meios[0], meios[-1]] if len(ls) > 1 else list(ls[0])        # um só: o próprio estribo (a faixa pede dois pontos)
         objetos.append(dd.ObjetoDesenho(nivel=ld.N_FERRO, ferro=Ferro(
-            pontos=[meios[0], meios[-1]], bitola=e.phi, aco="60A" if e.phi <= 5.0 else "50A", uso="estribo", marca=marcas[forma],
-            faixa=[meios[0], meios[-1], e.s, e.quantidade], tipo="estribo", comprimento_cm=e.comprimento_cm, arcos=[],
+            pontos=ao_longo, bitola=e.phi, aco="60A" if e.phi <= 5.0 else "50A", uso="estribo", marca=marcas[forma],
+            faixa=[*ao_longo, e.s, e.quantidade], tipo="estribo", comprimento_cm=e.comprimento_cm, arcos=[],
             grupos=fe.nervuras * e.linhas, forma_desenhada=False, esquematico=True, so_relacao=True)))
     if itens:
         blocos = [[tuple(map(float, q)) for q in c.contorno] for lp in processadas

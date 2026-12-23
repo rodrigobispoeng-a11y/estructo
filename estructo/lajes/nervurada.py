@@ -139,6 +139,9 @@ FORMA_ABERTA, FORMA_GANCHOS = "Aberto com abas na capa (TQS)", "Ganchos de 135°
 ABA_CM, GANCHO_U_CM, BASE_U_CM, BASE_MIN_CM = 15, 5, 5, 3
 ESTRIBO_S_MIN = 0.07              # m (padrão do critério `lajes_nervurada_estribo_s_min`)
 ESTRIBO_PADRAO = (RAMOS_AUTOMATICO, ESTRIBO_BITOLAS, ESTRIBO_S_MIN)
+# D-2548: o que o TQS adota nas faixas de cisalhamento (FOR####.FET do EST-OP-TRE-SHAFT, 109 dos 112 trechos): a menor área entre estas
+# bitolas e estes espaçamentos (cm), com a mínima de fywk ≤ 500 MPa e um ramo até 11 cm de largura (há 1 em 10 e 2 em 12,25)
+TQS_BITOLAS, TQS_ESPACAMENTOS_CM, TQS_UM_RAMO = (5.0, 6.3, 8.0), (10, 12, 14, 16, 18, 20), 0.11
 FYWD_LAJE_FINA, FYWD_LAJE_ESPESSA = 250.0, 435.0      # MPa, 19.4.2 (h ≤ 15 cm e h > 35 cm)
 
 
@@ -188,6 +191,7 @@ class EstriboNervura:
     pecas: int = 0         # quantidade ajustada para o último estribo não passar do fim da faixa maciça (D-2610)
     base_cm: int = BASE_U_CM    # 1 ramo aberto: o lado de baixo do U que abraça a barra (D-2547)
     forma: str = FORMA_ABERTA
+    como_tqs: bool = False  # espaçamento de 10 a 20 cm, além do smáx da 18.3.3.2 (D-2548)
     afastado: bool = False  # o trecho da nervura não começa na face do apoio: junto de um furo, por exemplo (D-2611)
 
     @property
@@ -256,17 +260,22 @@ def ramos_do_estribo(arranjo: "Arranjo", escolha: str = RAMOS_AUTOMATICO) -> tup
     return (2 if lado_a_lado else 1), []
 
 
+def _basta(e: EstriboNervura) -> bool:
+    return e.asw_adotada >= max(e.asw_calc, e.asw_min) - 1e-9
+
+
 def dimensionar_estribos(vsd: float, sec: "SecaoNervura", d: float, fck: float, cobrimento: float, ramos: int,
                          bitolas=ESTRIBO_BITOLAS, s_min: float = ESTRIBO_S_MIN, vrd1: float = 0.0,
                          lado: str = "a", inicio: float = 0.0, fim: float = 0.0, linhas: int = 1,
-                         na_faixa: bool = False) -> EstriboNervura:
+                         na_faixa: bool = False, como_tqs: bool = False) -> EstriboNervura:
     """Estribos da nervura para VSd (kN por nervura), hipóteses no cabeçalho (19.4.2 → 17.4.2.2, modelo I). `linhas`:
-    linhas paralelas na faixa maciça larga (D-2610)."""
+    linhas paralelas na faixa maciça larga (D-2610). `como_tqs`: a bitola e o espaçamento de menor área da lista do TQS, sem o smáx da
+    18.3.3.2 (D-2548)."""
     conc = fx.concreto(fck)
     bw_cm, d_cm = sec.bw * 100.0, d * 100.0
     melhor = None
-    for phi in sorted(bitolas):
-        fywk = aco_estribo(phi)
+    for phi in sorted(TQS_BITOLAS if como_tqs else bitolas):
+        fywk = min(aco_estribo(phi), 500.0) if como_tqs else aco_estribo(phi)
         r = ct.dimensionar(bw_cm, d_cm, conc, vsd, fywk=fywk)
         fyw = min(fywk / 1.15, fywd_laje(sec.h))                       # MPa
         asw_calc = r.vsw / (0.9 * d_cm * fyw / 10.0) * 100.0           # cm²/cm → cm²/m
@@ -274,13 +283,24 @@ def dimensionar_estribos(vsd: float, sec: "SecaoNervura", d: float, fck: float, 
         need = max(asw_calc, asw_min)
         s = min(linhas * ramos * dm.area_barra(phi) / need if need > 0 else float("inf"), r.s_max / 100.0)
         s = math.floor(s * 100.0 + 1e-6) / 100.0
+        if como_tqs:
+            serve = [q / 100.0 for q in TQS_ESPACAMENTOS_CM if linhas * ramos * dm.area_barra(phi) / (q / 100.0) >= need - 1e-9]
+            s = max(serve, default=TQS_ESPACAMENTOS_CM[0] / 100.0)
         e = EstriboNervura(lado, inicio, fim, vsd, vrd1, r.vrd2, r.vc, fyw, asw_calc, asw_min, phi, ramos, s,
-                           r.s_max / 100.0, linhas=linhas)
+                           r.s_max / 100.0, linhas=linhas, como_tqs=como_tqs)
+        if como_tqs:                    # a menor área que basta; sem nenhuma, a maior
+            if melhor is None or (e.asw_adotada < melhor.asw_adotada if serve and _basta(melhor) else
+                                  bool(serve) or e.asw_adotada > melhor.asw_adotada):
+                melhor = e
+            continue
         melhor = e                      # sem bitola que atenda o s mínimo, fica a maior (o maior s)
         if s >= s_min - 1e-9:
             break
     e = melhor
-    if e.s < s_min - 1e-9:
+    if como_tqs and not _basta(e):
+        e.avisos.append(f"estribos de ø {e.phi:g} a cada {e.s * 100:.0f} cm não bastam para VSd = {vsd:.2f} kN (17.4.2.2): aumente a altura "
+                        "ou a largura da peça")
+    elif not como_tqs and e.s < s_min - 1e-9:
         e.avisos.append(f"estribos de ø {e.phi:g} com {linhas * ramos} ramo(s) pedem s = {e.s * 100:.0f} cm, abaixo de "
                         f"{s_min * 100:g} cm: aumente a altura "
                         + ("da laje ou a largura da faixa maciça" if na_faixa else "ou a largura das nervuras"))
@@ -391,10 +411,12 @@ def caber_na_faixa(e: EstriboNervura, limite: float) -> None:
 
 
 def estribos_da_faixa(n: "NervuraDim", h: float, perfil: list, limites: tuple, cobrimento: float, fck: float,
-                      escolha: str = RAMOS_AUTOMATICO, bitolas=ESTRIBO_BITOLAS, s_min: float = ESTRIBO_S_MIN) -> None:
+                      escolha: str = RAMOS_AUTOMATICO, bitolas=ESTRIBO_BITOLAS, s_min: float = ESTRIBO_S_MIN,
+                      como_tqs: bool = False) -> None:
     """D-2610: os estribos da faixa maciça `n` nos trechos em que V > VRd1, no máximo um conjunto por metade dela (os da mesma metade
     juntam-se num só). Uma barra embaixo: grampo de 1 ramo. Mais barras: estribo de 2 ramos, se os dois ramos ficam à distância da
-    18.3.3.2; senão linhas de grampos, cada uma numa barra de baixo. `limites`: (de, até) em que cabe estribo, m."""
+    18.3.3.2; senão linhas de grampos, cada uma numa barra de baixo. `limites`: (de, até) em que cabe estribo, m. `como_tqs`: 2 ramos em toda
+    faixa de mais de 11 cm, sem a distância entre ramos da 18.3.3.2 (D-2548)."""
     b, sec = n.faixa, SecaoNervura(n.direcao, n.faixa, n.faixa, h, h / 2, n.faixa, n.faixa, h)
     if not perfil:                                   # sem as estações: a faixa inteira não é conhecida, só avisa
         n.avisos.append(f"VSd = {n.v:.2f} kN > VRd1 = {n.vrd1:.2f} kN (19.4.1) sem o cortante ao longo da faixa: "
@@ -411,22 +433,22 @@ def estribos_da_faixa(n: "NervuraDim", h: float, perfil: list, limites: tuple, c
 
         def estribo(ramos, linhas=1):
             return dimensionar_estribos(vmax, sec, n.d, fck, cobrimento, ramos, bitolas, s_min, n.vrd1, lado, ini, fim,
-                                        linhas, na_faixa=True)
+                                        linhas, na_faixa=True, como_tqs=como_tqs)
         e = estribo(1)
-        entre = espacamento_dos_ramos(vmax, e.vrd2, n.d)
-        barras = n.arranjo.n
+        entre = math.inf if como_tqs else espacamento_dos_ramos(vmax, e.vrd2, n.d)
+        barras = 1 if como_tqs and b <= TQS_UM_RAMO else n.arranjo.n
         fechado = barras >= 2 and escolha != RAMOS_1 and b - 2 * cobrimento <= entre + 1e-9
         if fechado:
             e = estribo(2)
         if barras >= 2 and (not fechado or (barras > 2 and (not e.ok or e.avisos))):
             # as linhas ficam nas barras de baixo: no mínimo as que respeitam a distância entre ramos
             livre = b - 2 * cobrimento - n.arranjo.phi / 1000.0
-            passo = max(1, math.floor(entre / (livre / (barras - 1)) + 1e-6))
+            passo = barras - 1 if como_tqs else max(1, math.floor(entre / (livre / (barras - 1)) + 1e-6))
             # o fechado que não basta só dá lugar a mais de dois ramos
             for linhas in range(max(3 if fechado else 1, min(barras, math.ceil((barras - 1) / passo) + 1)), barras + 1):
                 e = estribo(1, linhas)
                 # a primeira que atende com o smáx (menos estribos); senão, todas as barras
-                if e.ok and not e.avisos and e.s >= math.floor(e.s_max * 100.0 + 1e-6) / 100.0 - 1e-9:
+                if e.ok and not e.avisos and como_tqs or e.ok and not e.avisos and e.s >= math.floor(e.s_max * 100.0 + 1e-6) / 100.0 - 1e-9:
                     break
         if escolha == RAMOS_2 and e.ramos != 2:
             causa = ("há uma barra só embaixo" if barras < 2 else "ele não basta para o cortante" if fechado else

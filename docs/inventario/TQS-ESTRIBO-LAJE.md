@@ -21,3 +21,8 @@ Ferro genérico, comprimento pela soma das faces externas. Vértices, cm:
 | 10 × 23 (T) | 1 | 5, 4, 23, 15 |
 
 A altura pedida no nome já vem sem os cobrimentos: 10 na laje de 16 e 7 na nervura de 13 (6 cm a menos, com cobrimento de 2,5 no modelo).
+
+## Armadura de cada trecho (FOR####.FET)
+Um registro de 712 bytes por trecho, na ordem do .FAT. Contado do início do nome do desenho (ES…I) para trás, float32: −96 bitola (mm), −92
+espaçamento (cm), −88 e −84 x e y (cm), −80 ângulo (°), −40 ramos, −36 largura e −32 altura (cm). A quantidade é o int16 em −108. Leitor:
+`tools/bench/cisalhamento_lajes_tqs.py` (`ler_fet`). Regra da escolha na D-2548.

@@ -182,7 +182,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                   float(_crit(projeto, edificio, "lajes_nervurada_macico_m_neg_lim", pav.id)),
                   float(_crit(projeto, edificio, "lajes_borda_livre_retorno", pav.id)),
                   str(_crit(projeto, edificio, "lajes_nervurada_estribo_trecho", pav.id)))
-    estribos_shaft = eds.Opcoes(str(_crit(projeto, edificio, "lajes_trelicada_estribo_shaft", pav.id)), *nervuradas[4:7])
+    estribos_shaft = eds.Opcoes(str(_crit(projeto, edificio, "lajes_trelicada_estribo_shaft", pav.id)), *nervuradas[4:7],
+                                str(_crit(projeto, edificio, "lajes_trelicada_estribo_espacamento", pav.id)))
     reforco = (float(_crit(projeto, edificio, "lajes_trelicada_reforco_bitola_minima", pav.id)),
                float(_crit(projeto, edificio, "lajes_trelicada_reforco_alem_da_face", pav.id)))
 
@@ -597,7 +598,7 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
             from estructo.lajes import aberturas as ab
             alcance = tl.JUNTO_DO_SHAFT * lp.trelicada.secao.intereixo
             lp.nervuras_armadas = ab.armar_nervuras(lp, proc, par, en.base_da_vigota(lida.nervura.forma),
-                                                    estribos.onde == eds.TUDO)
+                                                    estribos.onde == eds.TUDO, estribos.como_tqs)
             eds.das_vigotas(lp, proc, par, estribos, shafts, alcance)
             eds.das_nervuras(lp, proc, par, estribos)
             phi_t, s_t, _kg = TELAS.get(tela, TELAS["Q61"])
@@ -612,7 +613,7 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
             if largura_vigota:
                 from estructo.lajes import tiras_do_shaft as ts
                 lp.tiras_do_shaft = ts.armar(proc, subs or [lp.painel], dv, lp.cubetas, shafts, par, largura_vigota,
-                                             estribos.onde != eds.SO_AVISO)
+                                             estribos.onde != eds.SO_AVISO, estribos.como_tqs)
                 eds.das_tiras(lp, proc, par, estribos)
                 lp.trelicada.avisos += ts.avisos(lp.tiras_do_shaft)
         if lida.nervura.forma.calha > 0:

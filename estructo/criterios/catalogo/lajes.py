@@ -384,6 +384,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "faixas de cisalhamento do TQS V26 (.FAT); NBR 6118 19.4.1 e 19.4.2 (D-2546)",
                       ("escritório", "edifício"), ("dimensionamento de lajes",), tipo="escolha",
                       opcoes=("Tiras, vigotas e nervuras transversais (TQS)", "Só tiras e vigotas", "Só o aviso")),
+    # CT.10 (23/12/2026, D-2548): FOR0003.FET do EST-OP-TRE-SHAFT; regra do Eng. Rodrigo de 23/12/2026, padrão igual ao do TQS
+    DefinicaoCriterio("lajes_trelicada_estribo_espacamento",
+                      "Lajes treliçadas: espaçamento e ramos dos estribos junto do shaft", "Lajes: dimensionamento",
+                      "Como o TQS (10 a 20 cm)", 0.0, 0.0, "adimensional",
+                      "TQS V26 (.FET): ø 5, 6.3 ou 8 a cada 10 a 20 cm, a menor área; passa do limite de 0,6·d da NBR 6118 18.3.3.2 (D-2548)",
+                      ("escritório", "edifício"), ("dimensionamento de lajes",), tipo="escolha",
+                      opcoes=("Como o TQS (10 a 20 cm)", "Pelo limite da norma (0,6·d)")),
     # L.7c4 (05/12/2026, D-508): furo na laje maciça, o reforço que repõe as barras interrompidas passa além da face do
     # furo no mínimo isto (padrão = o do escritório para a treliçada, D-447)
     # L.7c4b (D-1141): faces do furo fora da dispensa da 13.2.5.2 como borda livre (U e 2 barras por face)
@@ -948,7 +955,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_nervurada_estribo_ramos", "lajes_nervurada_estribo_forma", "lajes_nervurada_estribo_trecho", "lajes_nervurada_estribo_bitolas",
                                "lajes_nervurada_estribo_s_min", "lajes_nervurada_uni_minima_alma", "lajes_nervurada_macico_m_neg_lim", "lajes_borda_livre_retorno",
                                "lajes_trelicada_reforco_bitola_minima", "lajes_trelicada_reforco_alem_da_face",
-                               "lajes_trelicada_tolerancia_ln", "lajes_trelicada_estribo_shaft",
+                               "lajes_trelicada_tolerancia_ln", "lajes_trelicada_estribo_shaft", "lajes_trelicada_estribo_espacamento",
                                "lajes_furo_reforco_alem_da_face", "lajes_furo_faces_borda_livre", "lajes_furo_zona_pico",
                                "puncao_armadura", "puncao_bitola", "puncao_bitola_flexao", "puncao_rho_flexao",
                                "puncao_rho_pelas_barras", "puncao_protensao", "puncao_colapso_barras", "puncao_colapso_bitolas", "puncao_colapso_max_barras",

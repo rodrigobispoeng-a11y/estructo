@@ -8,6 +8,7 @@ não traz o Asw. As coordenadas do .FAT são as do modelo, em cm.
 from __future__ import annotations
 
 import argparse
+import re
 import struct
 import sys
 from pathlib import Path
@@ -29,6 +30,18 @@ def ler_fat(dados: bytes) -> list[dict]:
             o += 24
         else:
             o += 1
+    return saida
+
+
+def ler_fet(dados: bytes) -> list[dict]:
+    """[{x, y (cm), bitola (mm), s (cm), ramos, largura, altura (cm), quantidade}] do FOR####.FET, na ordem do .FAT (D-2548)."""
+    saida = []
+    for m in re.finditer(rb"ES[AB][RT]\d{4}I", dados):
+        o = m.start()
+        phi, s, x, y = struct.unpack_from("<4f", dados, o - 96)
+        ramos, b, h = struct.unpack_from("<3f", dados, o - 40)
+        saida.append({"x": x, "y": y, "bitola": round(phi, 1), "s": s, "ramos": int(ramos), "largura": b, "altura": h,
+                      "quantidade": struct.unpack_from("<h", dados, o - 108)[0]})
     return saida
 
 

@@ -220,7 +220,7 @@ def armar_transversais_do_bloco(proc, laje_id: str, forma, direcao_vigota: str, 
     return pior, saida
 
 
-def armar_nervuras(lp, proc, par, base_vigota: float, estribos: bool = False) -> list[ArmaduraNervura]:
+def armar_nervuras(lp, proc, par, base_vigota: float, estribos: bool = False, como_tqs: bool = False) -> list[ArmaduraNervura]:
     """As armaduras das nervuras transversais da laje processada `lp` (com `nervuras_aberturas`). CT.10 (D-2546): cada uma com a
     soma dos esforços das linhas da grelha da faixa dela, na seção dessa faixa: o maciço encostado trabalha junto."""
     from estructo.lajes import estribos_do_shaft as eds
@@ -251,7 +251,7 @@ def armar_nervuras(lp, proc, par, base_vigota: float, estribos: bool = False) ->
                                  fyk=par.fyk, n=n)
         a = armar(n)
         if estribos and vd > a.vrd1 + 1e-9:
-            mais = eds.barras_para_os_ramos(n, b, h - par.cobrimento - 0.005, vd, par.fck, par.cobrimento, a.phi_inf)
+            mais = eds.barras_dos_estribos(n, b, h, vd, par, a.phi_inf, como_tqs)
             a = armar(mais) if mais > n else a
         a.retangulo, a.direcao = [tuple(q) for q in rr], dn
         saida.append(a)

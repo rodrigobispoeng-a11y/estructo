@@ -415,6 +415,7 @@ def _dobras_e_medidas(objetos, a, b, trechos, fora: bool, amp: float, alt: float
         texto(c, u + lado * (af + largura_do_texto(str(c), alt) * mm / 2), t + y / 2)
 
 
+ENTRE_ESTRIBOS_MM = 7.0              # mm de papel entre os detalhes dos estribos, na fileira e entre fileiras
 ESCALA_DETALHE_ESTRIBO = 20          # croqui dos estribos: na planta 1:50 o TQS amplia o estribo 2,5 vezes (D-2547)
 TITULO_ESTRIBOS = "ESTRIBOS DAS NERVURAS"
 TITULO_ESTRIBOS_FAIXAS = "ESTRIBOS DAS FAIXAS MACIÇAS"                # D-2610
@@ -1116,11 +1117,12 @@ def _cotas_do_estribo_aberto(objetos, e, T, alt: float, af: float, mm: float) ->
         deitado(3, True)
     else:                               # aba, perna, base, perna e aba: as abas se cruzam, o texto fica no trecho de fora
         x = [q[0] for q in T]
-        deitado(0, True, (x[0] + x[4]) / 2 if x[0] < x[4] else None)
+        # base de 15 cm ou mais: as abas não passam da outra perna; o texto fica junto da perna de cada uma
+        deitado(0, True, (x[0] + x[4]) / 2 if x[0] < x[4] else x[1] - (x[1] - x[0]) / 4)
         em_pe(1, True)
         deitado(2, False)
         em_pe(3, False)
-        deitado(4, True, (x[1] + x[5]) / 2 if x[5] > x[1] else None)
+        deitado(4, True, (x[1] + x[5]) / 2 if x[5] > x[1] else x[4] + (x[5] - x[4]) / 4)
     return min(ys) - af - h
 
 
@@ -1168,7 +1170,7 @@ def detalhes_dos_estribos(objetos, croquis: dict, escala: int, y_topo: float, x0
         w_desc = largura_do_texto(desc, alt) * mm
         meia = max((max(xs) - min(xs)) * amp / 2, w_desc / 2, r_h)
         if x1 is not None and x > x0 + 4.0 * mm + 1e-9 and x + 2 * meia > x1:      # não cabe na largura da planta: outra fileira
-            topo_hex = fundo - AFASTA_DETALHE_MM * mm
+            topo_hex = fundo - ENTRE_ESTRIBOS_MM * mm
             topo, x = topo_hex - alto_h - 2.0 * fd.AFASTAMENTO_TEXTO_MM * mm, x0 + 4.0 * mm
         ox = x + meia - (min(xs) + max(xs)) / 2 * amp           # centro do croqui = centro da descrição
         # o estribo de 2 ramos leva a largura em cima do croqui: o croqui desce o texto e o afastamento, para a largura
@@ -1196,7 +1198,7 @@ def detalhes_dos_estribos(objetos, croquis: dict, escala: int, y_topo: float, x0
         objetos.append(_texto(N_NUMERO, txt, (xm - w / 2, topo_hex - alto_h / 2 - alt * mm / 2), alt))
         objetos.append(_texto(N_FERRO, desc, (xm - w_desc / 2, cy0 - af - alt * mm), alt))
         fundo = min(fundo, cy0 - af - alt * mm)
-        x = xm + meia + AFASTA_DETALHE_MM * mm
+        x = xm + meia + ENTRE_ESTRIBOS_MM * mm
 
 
 TITULO_BORDA_LIVRE = "BORDA LIVRE"

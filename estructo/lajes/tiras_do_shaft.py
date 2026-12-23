@@ -37,7 +37,7 @@ def _quantas(b: float) -> int:
     return 1 if b < LARGURA_UMA_BARRA else max(2, math.ceil(b / ENTRE_BARRAS_MAX - 1e-9))
 
 
-def _dimensionar(b: float, h: float, comprimento: float, esforcos, par, estribos: bool = False) -> ab.ArmaduraNervura:
+def _dimensionar(b: float, h: float, comprimento: float, esforcos, par, estribos: bool = False, como_tqs: bool = False) -> ab.ArmaduraNervura:
     """A tira b × h com os esforços dela: a menor quantidade de barras com bitola até `BITOLA_FOLGADA`, se couber mais uma. Com
     `estribos` (CT.10), a tira que passa de VRd1 leva barras que bastem para os grampos na distância entre ramos."""
     n = _quantas(b)
@@ -46,7 +46,7 @@ def _dimensionar(b: float, h: float, comprimento: float, esforcos, par, estribos
         n += 1
         a = ab.armar_nervura(b, h, comprimento, *esforcos, par.fck, par.cobrimento, fyk=par.fyk, n=n)
     if estribos and a.vd > a.vrd1 + 1e-9:
-        mais = eds.barras_para_os_ramos(n, b, h - par.cobrimento - 0.005, a.vd, par.fck, par.cobrimento, a.phi_inf)
+        mais = eds.barras_dos_estribos(n, b, h, a.vd, par, a.phi_inf, como_tqs)
         if mais > n:
             a = ab.armar_nervura(b, h, comprimento, *esforcos, par.fck, par.cobrimento, fyk=par.fyk, n=mais)
     return a
@@ -60,7 +60,8 @@ def _painel_da_tira(paineis, k: int, centro: float, meio: float):
     return min(paineis, key=fora)
 
 
-def armar(proc, paineis, direcao: str, cubetas, furos, par, largura: float, estribos: bool = False) -> list[TiraDoShaft]:
+def armar(proc, paineis, direcao: str, cubetas, furos, par, largura: float, estribos: bool = False,
+          como_tqs: bool = False) -> list[TiraDoShaft]:
     """As tiras da laje dos `paineis` (os retângulos dela, na recortada) que têm barra na grelha `proc`, armadas. `furos`: os contornos que a grelha viu; `largura`:
     a da vigota (critério `lajes_trelicada_largura_vigota`), que divide as tiras em barras."""
     k = 0 if direcao == "x" else 1
@@ -100,7 +101,7 @@ def armar(proc, paineis, direcao: str, cubetas, furos, par, largura: float, estr
             neg = ab.envoltoria(ab.esforcos_das_barras(proc, laje_id, direcao, ids,
                                                        lambda q, u0=a0, u1=a1: u0 - 1e-6 <= q[k] <= u1 + 1e-6).values())[1]
             pior = (pior[0], neg, pior[2])
-        a = _dimensionar(t1 - t0, painel.h, s1 - s0, [n * v for v in pior], par, estribos)
+        a = _dimensionar(t1 - t0, painel.h, s1 - s0, [n * v for v in pior], par, estribos, como_tqs)
         a.direcao = direcao
         a.retangulo = [(s0, t0), (s1, t0), (s1, t1), (s0, t1)] if k == 0 else [(t0, s0), (t1, s0), (t1, s1), (t0, s1)]
         reta = int((f - i) * 100 + 1e-6)

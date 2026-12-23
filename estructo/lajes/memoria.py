@@ -429,7 +429,7 @@ def _estribo_txt(e, painel, d: str, na_faixa: bool = False) -> list[str]:
     forma = (f"1 ramo ({'gancho em U e aba' if aberta else 'grampo'})" if e.ramos == 1
              else f"{e.ramos} ramos ({'aberto, com abas' if aberta else 'fechado'})")
     if e.linhas > 1:
-        forma = f"{e.linhas} linhas de {forma}, nas barras de baixo (18.3.3.2),"
+        forma = f"{e.linhas} linhas de {forma}, nas barras de baixo{'' if e.como_tqs else ' (18.3.3.2)'},"
     return [
         f"{onde}: V > VRd1 de {_n(u0)} a {_n(u1)} m (L = {_n(e.comprimento_regiao)} m); "
         f"VSd = {_n(e.vsd)} kN; modelo I (19.4.2 → 17.4.2.2): VRd2 = {_n(e.vrd2)} kN "
@@ -437,7 +437,10 @@ def _estribo_txt(e, painel, d: str, na_faixa: bool = False) -> list[str]:
         f"fywd = {_n(e.fywd, 0)} MPa (19.4.2: 250 MPa até h = 15 cm, 435 MPa acima de 35 cm); "
         f"Asw/s = {_n(e.asw_calc, 2)} cm²/m, mínima {_n(e.asw_min, 2)} cm²/m (17.4.1.1.1)",
         f"adotado {forma} ø {e.phi:g} C/{_n(e.s * 100, 0)} = {_n(e.asw_adotada, 2)} cm²/m "
-        f"(smáx = {_n(e.s_max * 100, 0)} cm, 18.3.3.2); {e.linhas * e.quantidade} estribos; C = "
+        + (f"(D-2548, como o TQS: acima de smáx = {_n(e.s_max * 100, 0)} cm da 18.3.3.2"
+           + (", e a distância entre ramos não segue o item" if e.ramos * e.linhas > 1 else "") + "; rever pela norma); " if e.como_tqs and e.s > e.s_max + 1e-9 else
+           f"(smáx = {_n(e.s_max * 100, 0)} cm, 18.3.3.2); ")
+        + f"{e.linhas * e.quantidade} estribos; C = "
         + (f"{' + '.join(map(str, e.lados_cm))} = " if aberta else "") + f"{e.comprimento_cm} cm "
         + ("OK" if e.ok else "NÃO ATENDE")]
 

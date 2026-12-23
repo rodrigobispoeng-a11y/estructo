@@ -275,14 +275,15 @@ def trechos_com_estribo(perfil: list, vrd1: float, f0: float, f1: float, junta: 
     disso da face começa nela: uma fissura a 45° passaria entre os dois sem cruzar estribo."""
     pts = sorted((u, v) for u, v in perfil if f0 - 1e-6 <= u <= f1 + 1e-6)
     meio = 0.5 * (f0 + f1)
+    antes, depois = [p for p in pts if p[0] <= meio], [p for p in pts if p[0] > meio]
+    if antes and depois:                 # o V no meio do vão, interpolado: o trecho que passa dele segue até ele dos dois lados
+        (ua, va), (ub, vb) = antes[-1], depois[0]
+        pts = sorted(set(pts) | {(meio, va + (vb - va) * (meio - ua) / (ub - ua))})
     saida = []
     for lado, seq, face, sg in (("a", [p for p in pts if p[0] <= meio + 1e-9], f0, 1.0),
                                 ("b", [p for p in pts if p[0] >= meio - 1e-9], f1, -1.0)):
         if not seq:
             continue
-        # o que passa do meio do vão segue até ele, como em `regioes_com_estribo`
-        dentro = seq[-1] if lado == "a" else seq[0]
-        seq = sorted(seq + ([(meio, dentro[1])] if abs(dentro[0] - meio) > 1e-9 else []))
         trechos = [(a, b, v) if lado == "a" else (b, a, v) for a, b, v in trechos_acima(seq, vrd1)]
         juntos: list = []
         for ini, fim, v in sorted(trechos, key=lambda t: sg * t[0]):
@@ -1425,6 +1426,13 @@ def _faixas_de_estribos(dim: "DimensionamentoNervurada") -> list:
                 """D-2611: o trecho `e` da nervura `n` entra na faixa do `grupo`: começa a até um espaçamento do vizinho e os dois
                 se cobrem. D-2558: a nervura que para no furo não divide a faixa com a inteira (a região dela acaba antes)."""
                 m, q = grupo[-1]
+                todos = grupo + [(n, e)]
+                u0 = min(min(x.inicio, x.fim) for _m, x in todos)
+                u1 = max(max(x.inicio, x.fim) for _m, x in todos)
+                # a envoltória não pode passar por cima de outro trecho de uma nervura do grupo: seriam dois jogos no mesmo lugar
+                if any(x is not proprio and x.lado == lado and min(x.inicio, x.fim) < u1 and max(x.inicio, x.fim) > u0
+                       for m_, proprio in todos for x in m_.estribos):
+                    return False
                 return (not n.faixa and not m.faixa and n.pontas == m.pontas and (q.phi, q.ramos) == (e.phi, e.ramos)
                         and abs(q.inicio - e.inicio) <= max(q.s, e.s) + 1e-9
                         and min(max(q.inicio, q.fim), max(e.inicio, e.fim)) > max(min(q.inicio, q.fim), min(e.inicio, e.fim)))
@@ -1670,6 +1678,11 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
                             ini = u1
                         elif lado == "b" and u1 >= ini - 1e-3 and u0 < ini:
                             ini = u0
+                        # D-2611: o perfil só tem as estações fora da região; o trecho junto dela começa na face
+                        elif estribo_trecho == TRECHO_V and lado == "a" and 0 < ini - u1 < dd:
+                            ini = u1
+                        elif estribo_trecho == TRECHO_V and lado == "b" and 0 < u0 - ini < dd:
+                            ini = u0
                     if (fim - ini) * (1 if lado == "a" else -1) <= 1e-6:
                         continue
                     e = dimensionar_estribos(max(vmax, 0.0), sec, dd, par.fck, par.cobrimento, ramos,
@@ -1677,7 +1690,11 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
                     e.afastado = afastado
                     ponta = n.pontas[1 if lado == "a" else 0]
                     if ponta is not None:            # nervura que para no furo: o último estribo fica nela
+                        s_antes = e.s
                         caber_na_faixa(e, ponta)
+                        if e.s < estribo_s_min - 1e-9 <= s_antes:
+                            e.avisos.append(f"estribos a cada {e.s * 100:.0f} cm para caber antes do furo, abaixo de "
+                                            f"{estribo_s_min * 100:g} cm")
                     n.estribos.append(e)
                     n.avisos += e.avisos
             lista.append(n)

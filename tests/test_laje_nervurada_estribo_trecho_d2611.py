@@ -40,6 +40,35 @@ def test_trecho_que_passa_do_meio_vai_ate_ele_nos_dois_lados():
     assert a == ("a", pytest.approx(1.05), 2.5, 25.0) and b == ("b", pytest.approx(3.95), 2.5, 25.0)
 
 
+def test_v_cruza_vrd1_entre_a_ultima_estacao_e_o_meio():
+    """V(2,5) = 8 + 32·0,3/0,4 = 32 > 15: o lado a vai de 2,2 + 0,4·7/32 = 2,2875 ao meio."""
+    p = [(0.1, 5.0), (2.2, 8.0), (2.6, 40.0), (3.0, 5.0), (4.9, 5.0)]
+    a, b = nv.trechos_com_estribo(p, 15.0, 0.1, 4.9, 0.27)
+    assert a == ("a", pytest.approx(2.2875), 2.5, pytest.approx(32.0))
+    assert (b[0], b[2], b[3]) == ("b", 2.5, 40.0) and b[1] == pytest.approx(2.6 + 0.4 * 25 / 35)
+
+
+@pytest.mark.parametrize("carga", [5.0, 6.0])
+def test_nervura_com_capitel_nao_fica_em_duas_faixas_sobrepostas(carga):
+    """Região maciça: nervuras vizinhas com um e com dois trechos no mesmo lado. Na mesma nervura as faixas não se sobrepõem, cada
+    estribo está coberto por uma delas, e o trecho junto da região começa na face dela (2,0 e 4,0 m em x; 1,5 e 3,5 m em y)."""
+    from tests.test_laje_nervurada_macico import _com_capitel
+    nd = _com_capitel(carga, (2, 1.5, 4, 3.5)).nervurada
+    faces = {"x": (2.0, 4.0), "y": (1.5, 3.5)}
+    vistos = 0
+    for d in ("x", "y"):
+        for n in nd.nervuras[d]:
+            fs = sorted(sorted((f.estribo.inicio, f.estribo.fim)) for f in nd.faixas_estribos if f.direcao == d and n.coord in f.coords)
+            assert all(p[1] <= q[0] + 1e-9 for p, q in zip(fs, fs[1:])), (d, n.coord, fs)
+            for e in n.estribos:
+                u0, u1 = sorted((e.inicio, e.fim))
+                if (faces["y" if d == "x" else "x"][0] < n.coord < faces["y" if d == "x" else "x"][1]):
+                    assert not any(1e-6 < (e.inicio - f if e.lado == "a" else f - e.inicio) < 0.2 for f in faces[d])
+                assert any(a <= u0 + 1e-9 and u1 <= b + 1e-9 for a, b in fs)
+                vistos += 1
+    assert vistos
+
+
 def test_perto_da_face_comeca_nela():
     """Sobe por 15 em 0,2: a 0,10 m da face, menos que d = 0,27 m."""
     p = [(0.1, 14.0), (0.3, 16.0), (0.7, 10.0), (2.5, 0.0), (4.9, 0.0)]

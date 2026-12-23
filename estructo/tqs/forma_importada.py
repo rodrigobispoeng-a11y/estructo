@@ -216,8 +216,12 @@ def forma_mudou(edificio, doc) -> bool:
 
 def detalhes_com_forma_alterada(edificio, documento_ids=None) -> list:
     """Os documentos (na ordem do edifício) com armadura do TQS cuja fôrma mudou depois da importação."""
-    ids = None if documento_ids is None else set(documento_ids)
-    return [d for d in edificio.documentos if (ids is None or d.id in ids) and forma_mudou(edificio, d)]
+    if documento_ids is None:
+        docs = edificio.documentos
+    else:                                         # EM.25: monta só os pedidos (a emissão pergunta folha a folha)
+        from estructo.modelo.documentos_sob_demanda import documentos_onde
+        docs = documentos_onde(edificio.documentos, "id", set(documento_ids).__contains__)
+    return [d for d in docs if forma_mudou(edificio, d)]
 
 
 def detalhes_alterados_nas_folhas(edificio, folha_ids) -> list:

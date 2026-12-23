@@ -110,6 +110,7 @@ def do_gerar(projeto, edificio, tabela=None, pasta_fontes="", fonte=""):
     def da_planta(pavimento_id, escala=None, locacao=""):
         return planta(projeto, edificio, pavimento_id, escala, locacao, tabela)
     da_planta.marca = lambda: plf.entrada_do_modelo(projeto, edificio, tabela)
+    da_planta.marca_da_estrutura = lambda: plf.entrada_da_estrutura(projeto, edificio, tabela)
 
     def do_corte(pavimento_id, escala=None):
         return corte(projeto, edificio, pavimento_id, escala)

@@ -412,9 +412,9 @@ def dimensionar_vigota(md: float, v: float, sec: SecaoVigota, tr: Trelica, fck: 
 
 def larguras_das_linhas(snap, laje_id: str, direcao: str, vigotas: dict) -> dict:
     """D-2545: {barra: divisor (m) do esforço por metro} das linhas da grelha em que correm as `vigotas` ({coordenada: largura
-    que ela leva}, `larguras_das_vigotas`). Ao lado do shaft e do maciço dele a tributária da barra encolhe ou cresce, mas a
-    seção continua uma vigota: vale em toda a linha a tributária dela que é a da vigota (a menos de 2 %), e Md e V saem os da
-    barra. A linha sem nenhuma barra dessa largura (a da borda, com o maciço junto da viga) fica com a tributária."""
+    que ela leva}, `larguras_das_vigotas`). O divisor é a largura da própria vigota, a mesma que depois multiplica: Md e V
+    saem os da barra, também ao lado do shaft e na vigota da borda, onde a tributária muda por causa do maciço (o TQS dá a
+    cada nervura o momento da barra dela). A linha de duas vigotas fica com a tributária, para não contar a barra duas vezes."""
     from collections import defaultdict
     from estructo.lajes import esforcos as es
     k = 1 if direcao == "x" else 0
@@ -423,16 +423,12 @@ def larguras_das_linhas(snap, laje_id: str, direcao: str, vigotas: dict) -> dict
     for b in snap.barras:
         if b.tipo == "grelha_laje" and b.origem[0].elemento_id == laje_id and (b.largura_tributaria or 0) > 0 \
                 and es._direcao(b) == direcao:
-            linhas[round((nos[b.no_i][k] + nos[b.no_j][k]) / 2, 3)].append((b.id, float(b.largura_tributaria)))
-    saida = {}
+            linhas[round((nos[b.no_i][k] + nos[b.no_j][k]) / 2, 3)].append(b.id)
+    da_linha = defaultdict(list)
     for c, w in vigotas.items():
-        t = min(linhas, key=lambda x: abs(x - c), default=None)
-        if t is None:
-            continue
-        base = min((larg for _id, larg in linhas[t]), key=lambda larg: abs(larg - w))
-        if abs(base - w) <= 0.02 * w:
-            saida.update({i: base for i, _larg in linhas[t]})
-    return saida
+        if linhas:
+            da_linha[min(linhas, key=lambda x: abs(x - c))].append(w)
+    return {i: ws[0] for t, ws in da_linha.items() if len(ws) == 1 for i in linhas[t]}
 
 
 def cortantes(proc, painel, direcao: str) -> dict:

@@ -73,8 +73,7 @@ def test_nenhuma_vigota_com_menos_cortante_que_a_barra(no_meio):
     face (19.4.1), d = 16 − 2,5 − 0,25 cm ou mais."""
     res, lp = no_meio
     for vig in lp.trelicada.vigotas:
-        if 1.0 < vig.coord < 4.0:
-            assert vig.v == pytest.approx(_maximos(res, lp, vig.linha_grelha, 0.13)[1], rel=1e-3), vig.coord
+        assert vig.v == pytest.approx(_maximos(res, lp, vig.linha_grelha, 0.13)[1], rel=1e-3), vig.coord
 
 
 def test_linhas_do_macico_levam_quase_nada(no_meio):
@@ -85,9 +84,9 @@ def test_linhas_do_macico_levam_quase_nada(no_meio):
     assert ys and all(_maximos(res, lp, y)[0] < 0.2 for y in ys)
 
 
-def test_divisor_da_linha_e_a_tributaria_da_vigota():
-    """A mão: a linha com 1 m a 0,49 e 3 m a 0,70 (shaft comprido) → 0,49 em todas; a justaposta fica com 0,09; a linha da
-    borda, sem barra com os 0,49 m da vigota, não entra."""
+def test_divisor_da_linha_e_a_largura_da_vigota():
+    """A mão: a linha com 1 m a 0,49 e 3 m a 0,70 (shaft comprido) → 0,49 em todas; a justaposta fica com 0,09; a da borda,
+    com 0,62 m por causa do maciço junto da viga, também leva a barra inteira; duas vigotas na mesma linha: a tributária."""
     from types import SimpleNamespace as N
     nos = [N(id=k, x=x, y=y) for k, (x, y) in enumerate([(0, 1), (1, 1), (4, 1), (0, 2), (4, 2), (0, 3), (4, 3)])]
     origem = [N(elemento_id="L", motivo="malha_x")]
@@ -96,7 +95,9 @@ def test_divisor_da_linha_e_a_tributaria_da_vigota():
         return N(id=i, tipo="grelha_laje", origem=origem, no_i=a, no_j=b, largura_tributaria=w)
     snap = N(nos=nos, no=lambda i: nos[i], barras=[barra("a", 0, 1, 0.49), barra("b", 1, 2, 0.70), barra("c", 3, 4, 0.09),
                                                    barra("d", 5, 6, 0.62)])
-    assert tl.larguras_das_linhas(snap, "L", "x", {1.0: 0.49, 2.0: 0.09, 3.0: 0.49}) == {"a": 0.49, "b": 0.49, "c": 0.09}
+    assert tl.larguras_das_linhas(snap, "L", "x", {1.0: 0.49, 2.0: 0.09, 3.0: 0.49}) == {
+        "a": 0.49, "b": 0.49, "c": 0.09, "d": 0.49}
+    assert tl.larguras_das_linhas(snap, "L", "x", {0.95: 0.3, 1.05: 0.3, 2.0: 0.09}) == {"c": 0.09}
 
 
 @pytest.mark.parametrize("shaft, angulo", [((1.0, 2.0, 3.6, 3.0), 0.0), ((1.5, 1.0, 2.9, 4.0), 90.0)])
@@ -104,9 +105,8 @@ def test_shaft_comprido_nao_deixa_a_vigota_com_menos_que_a_barra(shaft, angulo):
     """Com o shaft comprido a tributária de 0,70 m vale na maior parte da linha: a vigota ao lado não sai com V/0,70 · 0,49. O V da
     vigota é o do apoio que governa (V/VRd1, D-1452), então vale o máximo de uma das metades do vão, e o aviso sai se passa."""
     res, lp = _processar(shaft[0], shaft[2], shaft[1], shaft[3], angulo)
-    perto = [v for v in lp.trelicada.vigotas if 0.9 < v.coord < 4.1]
-    assert perto
-    for vig in perto:
+    assert len({v.linha_grelha for v in lp.trelicada.vigotas}) >= 9
+    for vig in lp.trelicada.vigotas:
         metades = [_maximos(res, lp, vig.linha_grelha, 0.13, int(angulo == 90.0), t)[1] for t in ((0.0, 2.5), (2.5, 5.0))]
         assert min(abs(vig.v - v) for v in metades) <= 2e-3 * vig.v, (vig.coord, vig.v, metades)
         assert vig.v >= min(metades) * 0.998

@@ -306,7 +306,7 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
                 it.linhas.append(f"barras de cima junto do furo (D-2558): Md⁻ = {fmt.m(n.md_neg, False)}; {n.negativo.n} "
                                  f"ø{n.negativo.phi:g} = {_n(n.negativo.area, 3)} cm²")
             for e in n.estribos:
-                it.linhas += _estribo_txt(e, pa, d)
+                it.linhas += _estribo_txt(e, pa, d, bool(n.faixa))
             it.linhas += [f"aviso: {x}" for x in n.avisos]
             saida.append(it)
     for cam in lp.dimensionamento.camadas:
@@ -408,18 +408,21 @@ def _regiao_txt(reg, fmt: _Fmt, par) -> ItemMemoria:
     return it
 
 
-def _estribo_txt(e, painel, d: str) -> list[str]:
-    """Fatia 7 (D-501): a memória dos estribos de uma nervura junto de um apoio."""
-    lado = painel.lados_da_direcao(d)[0 if e.lado == "a" else 1]
+def _estribo_txt(e, painel, d: str, na_faixa: bool = False) -> list[str]:
+    """Fatia 7 (D-501): a memória dos estribos de uma nervura junto de um apoio, ou de um trecho da faixa maciça (D-2610)."""
+    u0, u1 = sorted((e.inicio, e.fim)) if na_faixa else (e.inicio, e.fim)
+    onde = "estribos na faixa" if na_faixa else f"estribos junto de {painel.lados_da_direcao(d)[0 if e.lado == 'a' else 1]}"
     forma = "1 ramo (grampo)" if e.ramos == 1 else f"{e.ramos} ramos (fechado)"
+    if e.linhas > 1:
+        forma = f"{e.linhas} linhas de {forma}, nas barras de baixo (18.3.3.2),"
     return [
-        f"estribos junto de {lado}: V > VRd1 de {_n(e.inicio)} a {_n(e.fim)} m (L = {_n(e.comprimento_regiao)} m); "
+        f"{onde}: V > VRd1 de {_n(u0)} a {_n(u1)} m (L = {_n(e.comprimento_regiao)} m); "
         f"VSd = {_n(e.vsd)} kN; modelo I (19.4.2 → 17.4.2.2): VRd2 = {_n(e.vrd2)} kN "
         + ("OK" if e.vsd <= e.vrd2 + 1e-9 else "NÃO ATENDE") + f", Vc = {_n(e.vc)} kN",
         f"fywd = {_n(e.fywd, 0)} MPa (19.4.2: 250 MPa até h = 15 cm, 435 MPa acima de 35 cm); "
         f"Asw/s = {_n(e.asw_calc, 2)} cm²/m, mínima {_n(e.asw_min, 2)} cm²/m (17.4.1.1.1)",
         f"adotado {forma} ø {e.phi:g} C/{_n(e.s * 100, 0)} = {_n(e.asw_adotada, 2)} cm²/m "
-        f"(smáx = {_n(e.s_max * 100, 0)} cm, 18.3.3.2); {e.quantidade} estribos; C = {e.comprimento_cm} cm "
+        f"(smáx = {_n(e.s_max * 100, 0)} cm, 18.3.3.2); {e.linhas * e.quantidade} estribos; C = {e.comprimento_cm} cm "
         + ("OK" if e.ok else "NÃO ATENDE")]
 
 

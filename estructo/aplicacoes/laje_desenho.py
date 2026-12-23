@@ -377,6 +377,8 @@ def detalhes_dos_shafts(objetos, pavimento, processadas, escala: int, y_topo: fl
 
 ESCALA_DETALHE_ESTRIBO = 25          # croqui dos estribos das nervuras (como o reforço do shaft)
 TITULO_ESTRIBOS = "ESTRIBOS DAS NERVURAS"
+TITULO_ESTRIBOS_FAIXAS = "ESTRIBOS DAS FAIXAS MACIÇAS"                # D-2610
+TITULO_ESTRIBOS_AMBOS = "ESTRIBOS DAS NERVURAS E DAS FAIXAS MACIÇAS"
 
 
 def _chave_estribo(e) -> tuple:
@@ -386,20 +388,20 @@ def _chave_estribo(e) -> tuple:
 def ferros_dos_estribos(processadas, proxima: int, escala: int) -> tuple[list, int, dict]:
     """Fatia 7 de lajes (28/11/2026, D-501): a faixa de estribos de cada grupo de nervuras na planta positiva, como a
     faixa de cisalhamento do TQS (docs id 3896): ao longo da nervura do meio do grupo, da 1ª à última peça (o 1º estribo
-    a s/2 da face do apoio). Na planta, a faixa leva um hexágono com o número do detalhe (pedido do Eng. Rodrigo,
+    a s/2 da face do apoio), ou ao longo do trecho da faixa maciça que pede estribo (D-2610). Na planta, a faixa leva um hexágono com o número do detalhe (pedido do Eng. Rodrigo,
     28/11/2026); o detalhe abaixo da planta (`detalhes_dos_estribos`) desenha o estribo com a descrição «7x9 N5 ø 5.0
     C/12 C=34» (7 nervuras com 9 estribos). Faixas com a mesma descrição têm o mesmo número. Devolve os objetos, a
-    última marca e {número: (estribo, descrição)}."""
+    última marca e {número: (estribo, descrição, {na faixa maciça?})}."""
     from estructo.desenho import ferro_desenho as fd
     from estructo.lajes import nervurada as nvm
 
-    def nv_desloc(nd, d):
-        return nvm.DESLOCAMENTO_VIZINHA * nd.secoes[d].bw
+    def nv_desloc(nd, fe):
+        return nvm.DESLOCAMENTO_VIZINHA * (fe.faixa or nd.secoes[fe.direcao].bw)
     objetos, marcas, croquis, numeros = [], {}, {}, {}
-    for lp in processadas:
-        nd = getattr(lp, "nervurada", None)
-        if nd is None:
-            continue
+    com = [lp for lp in processadas if getattr(lp, "nervurada", None) is not None]
+    # as faixas maciças por último: não mudam a numeração dos detalhes das nervuras (D-2610)
+    for lp, macica in [(lp, False) for lp in com] + [(lp, True) for lp in com]:
+        nd = lp.nervurada
         p = lp.painel
         barras = {}
         for pos in lp.armacao.da_face(dm.INFERIOR):           # alinhamentos das barras representativas
@@ -408,7 +410,7 @@ def ferros_dos_estribos(processadas, proxima: int, escala: int) -> tuple[list, i
                 barras.setdefault(fx.direcao or pos.direcao, set()).add(round(fx.eixo[0][k], 3))
         for fe in nd.faixas_estribos:
             e = fe.estribo
-            if e.quantidade <= 0:
+            if e.quantidade <= 0 or bool(fe.faixa) != macica:
                 continue
             chave = _chave_estribo(e)
             if chave not in marcas:
@@ -425,7 +427,7 @@ def ferros_dos_estribos(processadas, proxima: int, escala: int) -> tuple[list, i
             if not livres:
                 # a nervura é a da barra representativa: a faixa fica dentro dela, levemente deslocada para o lado do
                 # meio da laje, para não parecer a mesma linha (como as barras vizinhas, D-500)
-                t += (1.0 if t < centro else -1.0) * nv_desloc(nd, fe.direcao)
+                t += (1.0 if t < centro else -1.0) * nv_desloc(nd, fe)
             sg = 1.0 if e.lado == "a" else -1.0
             u0 = e.inicio + sg * e.s / 2
             u1 = u0 + sg * (e.quantidade - 1) * e.s
@@ -436,14 +438,15 @@ def ferros_dos_estribos(processadas, proxima: int, escala: int) -> tuple[list, i
             a, b = (a, b) if (a[0], a[1]) <= (b[0], b[1]) else (b, a)
             f = Ferro(pontos=[a, b], bitola=e.phi, aco="60A" if e.phi <= 5.0 else "50A", uso="estribo",
                       marca=marcas[chave], faixa=[a, b, e.s, e.quantidade], tipo="estribo",
-                      comprimento_cm=e.comprimento_cm, arcos=[], grupos=fe.nervuras, forma_desenhada=False,
-                      esquematico=True)
+                      comprimento_cm=e.comprimento_cm, arcos=[], grupos=fe.nervuras * e.linhas, forma_desenhada=False,
+                      esquematico=True, simbolo_com_linha=bool(fe.faixa))
             # o hexágono do detalhe, do lado da faixa voltado para o meio da laje e do lado oposto ao texto da largura
             mm = escala / 1000.0
             cham = fd.texto_chamada(f, formato=fd.FORMATO_LAJE)
             if cham not in numeros:
                 numeros[cham] = len(numeros) + 1
-                croquis[numeros[cham]] = (e, cham)
+                croquis[numeros[cham]] = (e, cham, set())
+            croquis[numeros[cham]][2].add(bool(fe.faixa))
             f.simbolo_detalhe = numeros[cham]
             r_h = fd.raio_hexagono_mm()
             larg = 2.0 * r_h * mm
@@ -562,6 +565,56 @@ def _posicionar_chamadas_dos_estribos(objetos, escala: int, processadas=()) -> N
         # sem colisão, de preferência junto da linha da faixa (no prolongamento dela antes de afastar)
         f.chamada = min(cand, key=lambda nc: (colisoes(nc[1]), nc[0],
                                               math.dist((nc[1][0], nc[1][1] - alto / 2), meio_f)))[1]
+
+
+SIMBOLO_FAIXA_ALCANCE_MM = 20.0      # papel: até onde o hexágono do estribo da faixa maciça procura lugar (D-2610)
+
+
+def _posicionar_simbolos_das_faixas_macicas(objetos, novos, mm) -> None:
+    """D-2610: o hexágono do estribo da faixa maciça vai para o lugar livre mais perto do meio da faixa, sem tocar texto nem
+    linha, com linha de chamada que não cruza texto. Ao lado do furo quase não há lugar: por isso é o último a ser posto."""
+    import numpy as np
+
+    from estructo.desenho import ferro_desenho as fd
+    escala = mm * 1000.0
+    segs, caixas = [], []
+
+    def soma(ferro):
+        s_, c_ = _geometria_desenhada(fd.representacao(ferro, escala, formato=fd.FORMATO_LAJE), mm)
+        segs.extend((*a, *b) for a, b in s_)
+        caixas.extend(c_)
+    for o in objetos:
+        if o.ferro is not None:
+            soma(o.ferro)
+        elif o.anotacao is not None and o.anotacao.tipo == "Texto":
+            caixas.append(_caixa_da_anotacao(o.anotacao, mm))
+        elif o.primitiva is not None and o.nivel != N_ENCHIMENTO and o.primitiva.tipo in ("Linha", "Polilinha"):
+            pts = list(o.primitiva.pontos) + ([o.primitiva.pontos[0]] if o.primitiva.fechada else [])
+            segs.extend((*a[:2], *b[:2]) for a, b in zip(pts, pts[1:]))
+    segs.extend((*o.ferro.faixa[0], *o.ferro.faixa[1]) for o in novos)
+    r = fd.raio_hexagono_mm() * mm
+    meio_alto, folga = math.sqrt(3.0) / 2.0 * r, 0.5 * mm
+    passos = [k * 0.5 * mm for k in range(-int(2 * SIMBOLO_FAIXA_ALCANCE_MM), int(2 * SIMBOLO_FAIXA_ALCANCE_MM) + 1)]
+    for o in novos:
+        f = o.ferro
+        alvo = fd.meio_da_faixa(f)
+        linhas, textos = np.array(segs, dtype=float).reshape(-1, 4), np.array(caixas, dtype=float).reshape(-1, 4)
+        melhor = None
+        for dist, dx, dy in sorted((math.hypot(dx, dy), dx, dy) for dx in passos for dy in passos):
+            if not r + folga < dist <= SIMBOLO_FAIXA_ALCANCE_MM * mm:
+                continue
+            c = (alvo[0] + dx, alvo[1] + dy)
+            cx = (c[0] - r - folga, c[1] - meio_alto - folga, c[0] + r + folga, c[1] + meio_alto + folga)
+            if _toques(textos, cx) or _segmento_em_caixas((c, alvo), textos):
+                continue
+            cortes = _cortes(linhas, cx)
+            if melhor is None or cortes < melhor[0]:
+                melhor = (cortes, c)
+            if cortes == 0:
+                break
+        if melhor is not None:
+            f.chamada = [melhor[1][0], melhor[1][1] + meio_alto]
+        soma(f)
 
 
 # pontos do trecho reto (fração) tentados para a chamada das barras das regiões: do meio para as pontas e, sem lugar
@@ -975,7 +1028,7 @@ def detalhes_dos_estribos(objetos, croquis: dict, escala: int, y_topo: float, x0
     """O croqui de cada posição de estribo das nervuras abaixo da planta positiva, na escala 1:25 (como o reforço do
     shaft): 1 ramo = grampo vertical com os ganchos de 135° (9.4.6.1); 2 ramos = estribo fechado; a medida externa
     ao lado, o hexágono com o número do desenho (o mesmo da planta, pedido do Eng. Rodrigo de 28/11/2026) em cima e a
-    descrição do ferro «4x2 N6 ø 5.0 C/13 C=34» embaixo; o título «ESTRIBOS DAS NERVURAS» com a escala. Só desenho: os
+    descrição do ferro «4x2 N6 ø 5.0 C/13 C=34» embaixo; o título «ESTRIBOS DAS NERVURAS» (ou das faixas maciças, D-2610) com a escala. Só desenho: os
     ferros da relação são as faixas da planta."""
     from estructo.desenho import ferro_desenho as fd
     from estructo.desenho import tipos_ferro as tf
@@ -985,7 +1038,9 @@ def detalhes_dos_estribos(objetos, croquis: dict, escala: int, y_topo: float, x0
     mm = escala / 1000.0
     amp = escala / ESCALA_DETALHE_ESTRIBO
     alt = fd._altura("texto.corrente")
-    objetos.append(_texto(N_TITULO, TITULO_ESTRIBOS, (x0, y_topo - TITULO_MM * mm), TITULO_MM))
+    onde = set().union(*(c[2] for c in croquis.values()))
+    titulo = TITULO_ESTRIBOS if onde == {False} else TITULO_ESTRIBOS_FAIXAS if onde == {True} else TITULO_ESTRIBOS_AMBOS
+    objetos.append(_texto(N_TITULO, titulo, (x0, y_topo - TITULO_MM * mm), TITULO_MM))
     objetos.append(_texto(N_ESCALA, f"(ESCALA 1:{ESCALA_DETALHE_ESTRIBO})",
                           (x0, y_topo - (TITULO_MM + 2.2 * ESCALA_MM) * mm), ESCALA_MM))
     r_h = fd.raio_hexagono_mm() * mm
@@ -993,7 +1048,7 @@ def detalhes_dos_estribos(objetos, croquis: dict, escala: int, y_topo: float, x0
     topo_hex = y_topo - (TITULO_MM + 2.2 * ESCALA_MM + 4.0) * mm
     topo = topo_hex - alto_h - 2.0 * fd.AFASTAMENTO_TEXTO_MM * mm
     x = x0 + 4.0 * mm
-    for num, (e, desc) in sorted(croquis.items()):
+    for num, (e, desc, _onde) in sorted(croquis.items()):
         h = e.altura_cm / 100.0
         aco = "60A" if e.phi <= 5.0 else "50A"
         if e.ramos == 1:
@@ -3908,9 +3963,11 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         objetos += [dd.ObjetoDesenho(nivel=N_FERRO, ferro=f) for f in ferros_da_planta(tqs_face, face)]
         proxima = max([proxima] + [int(f["n"]) for f in tqs_face.get("ferros", [])])
     croquis_estribos: dict = {}
+    estribos_das_faixas: list = []            # D-2610: entram no fim, sem mudar o lugar dos outros textos
     if face == dm.INFERIOR and not tqs_face:  # fatia 7 (D-501): estribos das nervuras onde V > VRd1
         novos, proxima, croquis_estribos = ferros_dos_estribos(processadas, proxima, escala)
-        objetos += novos
+        estribos_das_faixas = [o for o in novos if o.ferro.simbolo_com_linha]
+        objetos += [o for o in novos if not o.ferro.simbolo_com_linha]
     for lp in processadas:                    # S.5: nervuras dos shafts e reforço das aberturas (treliçada)
         if face == dm.SUPERIOR and getattr(lp, "trelicada", None) is not None:
             novos, proxima = ferros_das_nervuras(lp, face, proxima, escala)
@@ -3955,6 +4012,9 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         _resolver_choques_finais(objetos, mm)
         _afastar_textos_das_linhas(objetos, mm)
         _afastar_faixas_das_barras(objetos, mm)
+    if estribos_das_faixas:
+        _posicionar_simbolos_das_faixas_macicas(objetos, estribos_das_faixas, mm)
+        objetos += estribos_das_faixas
     # pedido de 22/11/2026 13h01 Cuiabá: os blocos de EPS por baixo de todos os demais elementos (ordem de desenho)
     objetos.sort(key=lambda o: o.nivel != N_ENCHIMENTO)
     nome = f"{pavimento.nome} - {ROTULOS[face]}"

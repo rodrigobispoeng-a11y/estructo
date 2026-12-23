@@ -145,7 +145,51 @@ def dente_gerber() -> mo.Modelo:
     return m
 
 
+# corpo de prova: (barras do tirante, Ø, segunda camada, ramos Ø 4 por nível, passo dos níveis, placa, fc, fy, fu)
+PIER_CAPS = {"S1": (9, 10.0, 0, 4, .075, .130, 31.2, 620.0, 670.0), "S2": (13, 8.0, 0, 6, .058, .145, 35.7, 631.0, 681.0),
+             "S3": (13, 8.0, 13, 6, .058, .145, 30.1, 631.0, 681.0), "S4": (13, 8.0, 13, 4, .058, .145, 34.9, 631.0, 681.0),
+             "S5": (13, 8.0, 13, 6, .058, .170, 34.1, 631.0, 681.0)}
+
+
+def consolo_duplo(corpo: str = "S1") -> mo.Modelo:
+    """Seção 6.5: consolos duplos em topo de pilar S1 a S5 de Geevar e Menon (2018), ensaiados de cabeça para baixo e assim
+    modelados no livro: placas no chão presas nas duas direções e a carga na seção do pilar. Largura de cálculo igual à soma das
+    duas placas. Média das quatro reações no ensaio: 556, 767, 859, 902 e 866 kN; no CSFM do livro (M0): 629, 840, 763, 828 e
+    1 085 kN. As barras do pilar e a altura da segunda camada não constam do livro: são hipóteses. O aço dos níveis Ø 4 tem
+    605 MPa e aqui leva o das barras principais. Este modelo dá 525, 697, 640, 677 e 901 kN: de 16 a 18 % abaixo do livro, que passa
+    de 1,1 a 1,2 vezes da compressão fc na área das placas (lb²·fc = 527 kN no S1), limite que aqui se mantém; sobre os
+    ensaios, −6 % no S1, −9 % no S2, −25 % no S3 e no S4 e +4 % no S5. Referência: 100 kN por placa, 400 kN no total."""
+    n, phi, n2, ramos, passo, placa, fc, fy, fu = PIER_CAPS[corpo]
+    m = _modelo(f"Consolo duplo {corpo}", fc, 27000.0, {"Duas placas": 2 * placa, "Chapa": 2 * placa},
+                mo.ConcretoArmado(1.0, 1.0, 1.0, fy, fu, 0.05))
+    m.nova_area([(0, 0, 0), (1.2, 0, 0), (1.2, 0, .16), (.92, 0, .48), (.92, 0, .98), (.28, 0, .98), (.28, 0, .48), (0, 0, .16)],
+                "Duas placas")
+    for x in (.144, 1.056):                              # 136 mm da face do pilar ao eixo da placa
+        a, b = (m.ponto_em((v, 0, 0)) for v in (x - placa / 2, x + placa / 2))
+        m.vinculos_linha.append(mo.VinculoLinha(a, b, XZ))
+    _carga(m, .36, .84, .98, 400.0, .05)
+
+    def borda(z):                                         # eixo das barras a 3 cm da face
+        return .03 if z <= .16 else .03 + (z - .16) * .28 / .32
+    _barra(m, .03, .03, 1.17, .03, phi, n)
+    for s in (0, 1):
+        def x(v, s=s):
+            return 1.2 - v if s else v
+        _barra(m, x(.03), .03, x(.03), .16, phi, n)
+        _barra(m, x(.03), .16, x(.40), .16 + .37 * .32 / .28, phi, n)
+        _barra(m, x(.31), .045, x(.31), .97, 10.0, 5)
+    if n2:
+        _barra(m, .03, .055, 1.17, .055, phi, n2)
+    z = .03 + passo
+    while z < .48:
+        _barra(m, borda(z), z, 1.2 - borda(z), z, 4.0, ramos)
+        z += passo
+    m.malha.tamanho = .044                                # ~10 elementos na seção A-A
+    return m
+
+
 EXEMPLOS = (("Viga-parede com abertura (livro do CSFM, 5.2)", viga_parede_schlaich),
             ("Viga T biapoiada (livro do CSFM, 5.3)", viga_t_eurocode),
             ("Viga T ensaiada TA9 (livro do CSFM, 6.2)", viga_t_ensaiada),
+            ("Consolo duplo ensaiado S1 (livro do CSFM, 6.5)", consolo_duplo),
             ("Dente Gerber ensaiado", dente_gerber))

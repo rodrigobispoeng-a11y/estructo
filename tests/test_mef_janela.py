@@ -252,3 +252,52 @@ def test_calcular_usa_o_tamanho_ainda_em_edicao(j):
     j.abrir_modelo(ex.viga_parede())
     j.pg_malha.tamanho.setValue(0.5)
     assert j.calcular() and j.resultado.modelo.malha.tamanho == 0.5 and j.estado.estado == ATUALIZADO
+
+
+def test_armaduras_e_carga_ultima(j, tmp_path):
+    """Desenhar o aço, armar a área pela lateral, editar na tabela e calcular a carga última na aba dela."""
+    from estructo.mef import exemplos_csfm as xc
+    m = xc.consolo_duplo("S1")
+    n = len(m.armaduras)
+    j.abrir_modelo(m)
+    j.faixa.setCurrentIndex(jn.ARMADURAS)
+    j.usar("armadura")
+    _clicar(j.vista_plano, (0.3, 0, 0.5))
+    _clicar(j.vista_plano, (0.9, 0, 0.5))
+    a = j.modelo.armaduras[-1]
+    assert len(j.modelo.armaduras) == n + 1 and a.phi == 16.0 and a.n == 2
+    pg = j.pg_armaduras
+    pg.tabela.item(n, 1).setText("12,5")
+    assert j.modelo.armaduras[-1].phi == 12.5
+    pg.tabela.item(n, 1).setText("-3")                         # recusada: volta o que estava
+    assert j.modelo.armaduras[-1].phi == 12.5
+    pg.tabela.selectRow(n)
+    pg.remover()
+    assert len(j.modelo.armaduras) == n
+    j.usar("selecionar")
+    pg.armar_areas()
+    assert len(j.modelo.armaduras) > n
+    j.desfazer()
+    assert len(j.modelo.armaduras) == n
+
+    j.faixa.setCurrentIndex(jn.ULTIMA)
+    assert j.calcular() and j.estado_ultima.estado == ATUALIZADO and j.resultado is None
+    u = j.pg_ultima
+    assert j.armado.fator > 4 and u.passo.value() == u.passo.maximum() == len(j.armado.fatores) - 1
+    for g in ("sc3", "aco", "uso", "e1", "bielas"):
+        j._modo_ultima(g)
+    u.na_combinacao()
+    assert j._passo.k == j.armado.estado_da_combinacao()
+    j._ler(j.vista_plano.ler(*j.vista_plano.na_janela(np.array([(0.6, 0, 0.3)]))[0]))
+    assert "kc2" in u.leitura.text()
+    assert j.exportar_csv(str(tmp_path / "u.csv")) and "Armaduras" in (tmp_path / "u.csv").read_text("utf-8-sig")
+    assert j.exportar_pdf(str(tmp_path / "u.pdf")) and (tmp_path / "u.pdf").stat().st_size > 5000
+    j.editar(lambda m: m.armaduras.pop())
+    assert j.estado_ultima.estado == DESATUALIZADO
+
+
+def test_carga_ultima_pede_armaduras_e_some_fora_do_plano(j):
+    j.abrir_modelo(ex.consolo())
+    assert not j.calcular_ultima() and j.estado_ultima.estado == FALHA
+    j.abrir_modelo(ex.laje())
+    assert not j.faixa.isTabVisible(jn.ARMADURAS) and not j.faixa.isTabVisible(jn.ULTIMA)

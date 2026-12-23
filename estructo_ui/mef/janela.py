@@ -54,6 +54,7 @@ class CalculadoraMEF(QWidget):
         aplicar_estilo(self, so_folha=True)
         self.modelo = mo.Modelo()
         self.resultado: an.Resultado | None = None
+        self.fechada = False                                  # as vistas não voltam depois de encerradas
         self.armado: csfm.ResultadoArmado | None = None       # último cálculo da carga última
         self._passo: csfm.EstadoArmado | None = None
         self.resultado_a_vista = False
@@ -963,7 +964,7 @@ class CalculadoraMEF(QWidget):
         if not caminho:
             return None
         try:
-            return memorial.gravar(self, caminho)
+            return (memorial.gravar_ultima if self.faixa.currentIndex() == ULTIMA else memorial.gravar)(self, caminho)
         except OSError as erro:
             QMessageBox.warning(self, "Elementos finitos", f"Não foi possível gravar o PDF: {erro}")
             return None
@@ -991,6 +992,7 @@ class CalculadoraMEF(QWidget):
         if not self._pode_largar():
             evento.ignore()
             return
+        self.fechada = True
         for v in self.vistas:
             v.encerrar()
         super().closeEvent(evento)

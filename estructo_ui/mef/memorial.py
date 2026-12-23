@@ -20,7 +20,7 @@ def _g(v: float, grandeza: str, casas: int = 2) -> str:
 
 
 def _entrada(m: mo.Modelo, figura: str) -> str:
-    p = [f"<h1>{html.escape(m.nome)}</h1><p>Análise linear pelo método dos elementos finitos, fora do modelo do edifício. "
+    p = [f"<h1>{html.escape(m.nome)}</h1><p>Análise pelo método dos elementos finitos, fora do modelo do edifício. "
          f"Tipo: {html.escape(mo.TIPOS[m.tipo])}{', estado plano de deformação' if m.deformacao_plana else ''}.</p>",
          "<p>Barras de pórtico com " + ("" if m.cortante_barras else "a deformação por cortante desprezada" if m.barras else "")
          + ("deformação por cortante (Timoshenko)" if m.cortante_barras else "")
@@ -50,6 +50,40 @@ def _entrada(m: mo.Modelo, figura: str) -> str:
         p.append(tabela(("Combinação", "Tipo", *(c.nome for c in m.casos)),
                         [(c.nome, c.tipo, *(numero(c.fatores.get(k.nome, 0.0), 2) for k in m.casos)) for c in m.combinacoes]))
     return "".join(p)
+
+
+def gravar_ultima(janela, caminho: str) -> str:
+    """Memorial da carga última: o modelo, as armaduras e o passo à vista."""
+    from estructo_ui.exportar_calculadora import gravar_pdf
+    from estructo_ui.mef import armado as ar
+    r = janela.armado
+    m, a, vista = r.modelo, r.modelo.armado, janela.vista_plano
+    imagens = {}
+
+    def figura(chave: str) -> str:
+        imagens[chave] = vista.imagem()
+        return f"<p align='center'><img src='{chave}' width='600'></p>"
+
+    vista.mostrar_modelo(m, None, {"vinculos", "armaduras"}, janela.texto_valor)
+    entrada = _entrada(m, figura("figura:modelo"))
+    janela.redesenhar()
+    k = min(janela.pg_ultima.passo.value(), len(r.fatores) - 1)
+    p = [f"<h2>3 Carga última: {html.escape(r.combinacao)}</h2>",
+         "<p>Campos de tensão compatíveis (Kaufmann et al., 2020): concreto sem resistência à tração, com a compressão reduzida pela "
+         "fissuração, e barras com "
+         + ("o enrijecimento do concreto entre fissuras" if a.enrijecimento else "a rigidez só do aço")
+         + ". As ações da combinação crescem juntas até a peça não resistir mais. Barras ancoradas nas pontas.</p>",
+         f"<p>γc = {numero(a.gama_c, 2)}, γs = {numero(a.gama_s, 2)}, αc = {numero(a.alfa_c, 2)}, fyk = {numero(a.fyk, 0)} MPa, "
+         f"ftk = {numero(a.ftk, 0)} MPa, εuk = {numero(1000 * a.eps_uk, 1)} ‰.</p>",
+         f"<p><b>Carga última = {numero(r.fator, 2)} × {html.escape(r.combinacao)}.</b> "
+         + ("A peça resiste à combinação." if r.fator >= 0.999 else "A peça não resiste à combinação.")
+         + f" O cálculo parou porque {html.escape(r.motivo)}.</p>", figura("figura:ultima"),
+         f"<p align='center'>{html.escape(janela.pg_ultima.grandeza.currentText())}, com {numero(r.fatores[k], 2)} da combinação</p>"]
+    for titulo, cab, linhas in ar.tabelas(r, k):
+        p += [f"<h3>{html.escape(titulo)}</h3>", tabela(cab, linhas[:400])]
+    p += [f"<p><b>Aviso:</b> {html.escape(x)}</p>" for x in r.avisos]
+    pags = [("Modelo", f"<html><body>{entrada}</body></html>"), ("Carga última", f"<html><body>{''.join(p)}</body></html>")]
+    return gravar_pdf(pags, imagens, caminho, "Análise por elementos finitos", m.nome)
 
 
 def gravar(janela, caminho: str) -> str:

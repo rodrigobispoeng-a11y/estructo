@@ -162,3 +162,19 @@ def test_textos_do_detalhe_nao_se_sobrepoem(dados):
         caixas.append((t.texto, Polygon(q)))
     ruins = [(a, b) for k, (a, p) in enumerate(caixas) for b, q in caixas[k + 1:] if p.intersection(q).area > 1e-6]
     assert not ruins
+
+
+def test_ver_tensoes_abre_o_consolo_no_mef(qtbot):
+    """MF.8: o botão calcula o que faltar e abre o MEF na carga última, com a armadura do detalhe."""
+    from estructo_ui.ferramenta_isolada import ATUALIZADO
+    from estructo_ui.mef import janela as jn
+    w = _janela(qtbot)
+    w.fq.setValue(w.fq.value() * 1.1)                           # desatualiza: o botão recalcula antes
+    j = w.ver_tensoes()
+    assert w.estado.estado == ATUALIZADO and j.modelo.casos[1].nome == "Variável"
+    assert j.faixa.currentIndex() == jn.ULTIMA and j.armado.fator >= 1.0 and j.resultado is not None
+    assert w.ver_tensoes() is j
+    j._salvo = b""
+    j.hide()
+    j.close()
+    j.deleteLater()

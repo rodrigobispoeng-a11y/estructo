@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import QCheckBox, QComboBox, QLabel, QSlider, QSpinBox, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QHeaderView, QLabel, QSlider, QSpinBox, QWidget
 
 from estructo import unidades as un
 from estructo.mef import armar, csfm
@@ -52,6 +52,7 @@ class PaginaArmaduras(Pagina):
         self.tabela = Tabela((("Nº", "texto"), ("Ø mm", "numero"), ("n", "numero"), ("X1", "numero"), ("Z1", "numero"),
                               ("X2", "numero"), ("Z2", "numero"), ("Rep.", "numero"), ("dX", "numero"), ("dZ", "numero")))
         self.tabela.setMinimumHeight(230)
+        self.tabela.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         self.tabela.editada.connect(self._editada)
         self.tabela.itemSelectionChanged.connect(self._realcar)
         self.coluna.addWidget(secao_formulario("Barras do modelo", "≡", (

@@ -467,8 +467,10 @@ class MarcaDoModelo(str):
     """EM.21: a marca do modelo inteiro (o texto) e, em `por_pavimento`, a de cada pavimento para a planta dele: o
     modelo sem os desenhos (cotas, textos) dos outros pavimentos e sem os registros da cotagem automática deles. A
     planta de um pavimento só desenha os desenhos dele (`VistaPlanta._desenhos_do_pavimento`); o «Gerar detalhamento»
-    lança as cotas automáticas pavimento a pavimento depois de desenhar as plantas dos anteriores."""
+    lança as cotas automáticas pavimento a pavimento depois de desenhar as plantas dos anteriores. EM.25: `estrutura`, a
+    marca sem os desenhos de nenhum pavimento, para o corte esquemático e as notas, que não os leem."""
     por_pavimento: dict
+    estrutura: str
 
 
 _COTA_AUTO = __import__("re").compile(r'"cota_auto": "[^"]*"(?:, )?')
@@ -484,12 +486,41 @@ def _texto(obj) -> str:
     return _COTA_AUTO.sub("", _REVISAO.sub("", texto))
 
 
+def _sha(*textos) -> str:
+    import hashlib
+    h = hashlib.sha1()
+    for t in textos:
+        h.update(t.encode("utf-8"))
+        h.update(b"\0")
+    return h.hexdigest()
+
+
+def entrada_da_estrutura(projeto, edificio, extra=None) -> MarcaDoModelo:
+    """EM.25 (23/12/2026): só a marca do corte e das notas (`MarcaDoModelo.estrutura`), sem ler os desenhos dos
+    pavimentos: o «Gerar detalhamento» marca o corte a cada formato que a folha tenta."""
+    base, _desenhos, _cotagens = _texto_da_estrutura(projeto, edificio, extra)
+    marca = MarcaDoModelo(_sha(base))
+    marca.por_pavimento, marca.estrutura = {}, str(marca)
+    return marca
+
+
 def entrada_do_modelo(projeto, edificio, extra=None) -> MarcaDoModelo:
     """A marca do modelo de onde a tela refaz as plantas, cortes e notas das folhas: o projeto (critérios, estilos) e
     o edifício sem os desenhos das folhas, a versão do programa e `extra` (a tabela de camadas das Configurações).
     Conta uma vez por emissão (OBRA-7: ~0,4 s). Ver `MarcaDoModelo` para a marca de cada pavimento."""
+    base, desenhos, cotagens = _texto_da_estrutura(projeto, edificio, extra)
+    partes = {pid: _texto(ds) + _texto([c for c in cotagens if c.pavimento_id == pid])
+              for pid, ds in desenhos.items()}
+    resto = _texto([c for c in cotagens if c.pavimento_id not in partes])
+    marca = MarcaDoModelo(_sha(base, resto, *partes.values()))
+    marca.por_pavimento = {pid: _sha(base, resto, parte) for pid, parte in partes.items()}
+    marca.estrutura = _sha(base)
+    return marca
+
+
+def _texto_da_estrutura(projeto, edificio, extra) -> tuple[str, dict, list]:
+    """(o texto do modelo sem os desenhos, {id do pavimento: os desenhos dele}, as cotagens automáticas)."""
     import copy
-    import hashlib
 
     import estructo
     leve = copy.copy(edificio)
@@ -522,21 +553,7 @@ def entrada_do_modelo(projeto, edificio, extra=None) -> MarcaDoModelo:
     from estructo.desenho.folha import da_estrutura
     textos = da_estrutura("marca", edificio, lambda: (_texto(sem), _texto(leve)), id(projeto),
                           repr(getattr(leve, "cortes", None)))
-    base = repr([versao, *textos, repr(extra)])
-    partes = {pav.id: _texto(desenhos[pav.id]) + _texto([c for c in cotagens if c.pavimento_id == pav.id])
-              for pav in pavimentos}
-    resto = _texto([c for c in cotagens if c.pavimento_id not in partes])
-
-    def sha(*textos) -> str:
-        h = hashlib.sha1()
-        for t in textos:
-            h.update(t.encode("utf-8"))
-            h.update(b"\0")
-        return h.hexdigest()
-
-    marca = MarcaDoModelo(sha(base, resto, *partes.values()))
-    marca.por_pavimento = {pid: sha(base, resto, parte) for pid, parte in partes.items()}
-    return marca
+    return repr([versao, *textos, repr(extra)]), desenhos, cotagens
 
 
 def chave_de_entrada(entrada: str | None, doc, vista, folha) -> str | None:
@@ -546,8 +563,14 @@ def chave_de_entrada(entrada: str | None, doc, vista, folha) -> str | None:
     import hashlib
     if doc.tipo == TIPO_PLANTA and doc.pavimento_id:                    # EM.21: a planta pela marca do pavimento
         entrada = (getattr(entrada, "por_pavimento", None) or {}).get(doc.pavimento_id, entrada)
+    elif doc.tipo in (TIPO_CORTE, TIPO_NOTAS):              # EM.25: não leem os desenhos de nenhum pavimento
+        entrada = getattr(entrada, "estrutura", None) or entrada
     partes = (str(entrada), doc.tipo, doc.pavimento_id or "", int(vista.escala or 0), getattr(folha, "locacao", "") or "",
               round(fator_largura(doc), 9) if e_corte(doc) else 1.0)
+    if doc.tipo == TIPO_NOTAS:                      # EM.25: as notas também vêm do arquivo do template
+        from estructo.desenho import template_escritorio as te
+        c = te.caminho()
+        partes += (c.stat().st_mtime_ns, c.stat().st_size) if c is not None else (None,)
     return hashlib.sha1(repr(partes).encode("utf-8")).hexdigest()
 
 

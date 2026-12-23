@@ -1240,6 +1240,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "0 = a vigota vai até a borda do furo)", "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.11e3f, D-2553: FOR0004M.GRE do Piso 2 do modelo de lajes especiais)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_sobra_no_furo", "Grelha: vigota com a borda lateral do furo dentro dela partida em "
+                      "duas barras, a que o furo corta e a sobra que passa ao lado dele, e a vigota do outro lado com a mesa "
+                      "inteira (1 = sim, como o TQS; 0 = só a vigota cortada e a mesa até o furo)", "Modelo de grelha", 1.0,
+                      0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11e4b, D-2631: FOR0004M.GRE do Piso 2 do EST-OP-LAJES-UNF)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_travamento_degraus", "Grelha: nervura de travamento da treliçada partida nos "
                       "degraus do início e do fim dos blocos das outras colunas, cada degrau seguindo onde está livre "
                       "(1 = como o TQS, padrão; 0 = uma faixa por grupo de colunas, D-1280)", "Modelo de grelha", 1.0,
@@ -1860,6 +1866,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_trelicada_travamentos": ("Análise", "Lajes"),
     "grelha_trelicada_macico_do_buraco": ("Análise", "Lajes"),
     "grelha_trelicada_furo_no_bloco": ("Análise", "Lajes"),
+    "grelha_trelicada_sobra_no_furo": ("Análise", "Lajes"),
     "grelha_base_elastica_prof_nspt": ("Análise", "Lajes"),
     "grelha_base_elastica_correlacao_kv": ("Análise", "Lajes"),
     "grelha_base_elastica_faixa_nspt": ("Análise", "Lajes"),

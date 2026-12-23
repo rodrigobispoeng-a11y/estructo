@@ -1168,7 +1168,9 @@ def _trelicada(edificio, pav, laje, avisos: list[str]) -> dict[str, Any] | None:
         # retangular, os distribuídos no Estructo), um VNERV por bloco pelo centro, com a medida ao longo da vigota
         # (`medida_x`; 0 = o comprimento do bloco) e a largura (`medida_y`; 0 = a da fôrma)
         comp_f = _cm(f.comprimento) if f.comprimento > 0 else comp_cm
-        larg_f = _cm(larg if f.calha > 0 else (f.vazio_inferior_x + f.vazio_superior_x) / 2)
+        # VI.11e5 (D-2632): a largura do bloco é a do enchimento escolhido acima, a de cima (33 no TR12 30/33). Com a média
+        # (31,5) o TQS não reconhece o bloco e faz da vigota um retângulo de 10,5 cm sem mesa (rodada EST-OP-LAJES-JUS)
+        larg_f = _cm(larg)
         angulos = lido.get("ang_vazios") or {}
         base["vazios"] = [{"centro": _xy(v.centro), "dx": round(_cm(v.medida_x) if v.medida_x else comp_f, 4),
                            "dy": round(_cm(v.medida_y) if v.medida_y else larg_f, 4),

@@ -71,6 +71,7 @@ def test_ida_leva_os_vaos_macicos(modelo):
     assert pacote["avisos"] == []
     planta = next(p for p in pacote["plantas"] if p["nome"] == "Piso 1")
     laje = next(x for x in planta["lajes"] if x["nome"] == "L1")
+    assert {v["dy"] for v in laje["nervura"]["vazios"]} == {33.0}          # a do ENCHTRE.DAT, não a média 30/33
     ys = sorted({round(v["centro"][1], 3) for v in laje["nervura"]["vazios"]})
     vaos = [round(b - a - 33.0, 3) for a, b in zip(ys, ys[1:])]
     assert vaos.count(26.0) == 1 and set(vaos) == {9.0, 26.0}

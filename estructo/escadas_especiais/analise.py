@@ -222,9 +222,11 @@ def _malha_com_viga(e: EscadaEspecial, m: Malha, tamanho: float) -> Malha:
 
 # --------------------------------------------------------------------------------------------------------- resolução
 def tamanho_da_malha(e: EscadaEspecial) -> float:
-    """15 cm, ou o que deixa a escada grande com cerca de `ELEMENTOS_ALVO` elementos."""
-    planta = e.largura * e.piso * (e.degraus + e.degraus_2) + (e.patamar * (2 * e.largura + e.vao_central))
-    return max(0.15, math.sqrt(planta * math.hypot(e.piso, e.espelho) / e.piso / ELEMENTOS_ALVO))
+    """15 cm, ou o primeiro tamanho maior que deixa a escada com até `ELEMENTOS_ALVO` elementos (no máximo 60 cm)."""
+    tamanho = 0.15
+    while tamanho < 0.60 and len(gerar_malha(e, tamanho).cascas) > ELEMENTOS_ALVO:
+        tamanho = min(0.60, tamanho * 1.1)
+    return tamanho
 
 
 def modulo(e: EscadaEspecial) -> float:

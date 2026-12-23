@@ -38,7 +38,7 @@ if __name__ == "__main__":
         assert j.calcular(), j.erro.text()
         girar()
         if nome == "helicoidal-M11":
-            x, y = (int(v) for v in j.vista.pixel_do_ponto(j.vista._centro(len(j.malha.cascas) // 2 + 3)))
+            x, y = (int(v) for v in j.vista.pixel_do_ponto(j.vista._centro(len(j.malha.cascas) // 3)))
             print(repr(j.vista.preselecionar_no_pixel(x, y)))
         j.vista.desenhar_agora()
         girar()

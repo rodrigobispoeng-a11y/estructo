@@ -300,6 +300,8 @@ class JanelaEscadasEspeciais(QWidget):
             f.setRowVisible(w, visivel)
         i = self.combinacao.findData(vi.SO_VIGA_CENTRAL)
         if tipo != "Viga central" and i >= 0:
+            if self.combinacao.currentIndex() == i:         # senão o Qt passaria para a ELS, sem o 1,4
+                self.combinacao.setCurrentIndex(self.combinacao.findData("elu"))
             self.combinacao.removeItem(i)
         elif tipo == "Viga central" and i < 0:
             self.combinacao.insertItem(1, vi.COMBINACOES[vi.SO_VIGA_CENTRAL][0], vi.SO_VIGA_CENTRAL)
@@ -362,6 +364,7 @@ class JanelaEscadasEspeciais(QWidget):
                   f"desnível {n((e.degraus + e.degraus_2) * e.espelho, 2)} m"]
         if e.tipo == "Helicoidal":
             partes.append(f"giro {n(math.degrees(e.degraus * e.piso / e.raio), 0)}°")
+        partes.append(f"malha de {n(100 * an.tamanho_da_malha(e), 0)} cm")
         self.resumo.setText(", ".join(partes) + ".")
 
     # --- cálculo e resultado ----------------------------------------------------------------------------------------
@@ -423,8 +426,15 @@ class JanelaEscadasEspeciais(QWidget):
             if self.combinacao.currentData().startswith("elu"):
                 texto += " Para deslocamentos, use a combinação ELS."
         else:
-            texto += " Valores no centro dos elementos: na borda engastada o esforço é maior, veja " + (
-                "as linhas da raiz do degrau na tabela." if m.viga else "a tabela «Seções dos lances».")
+            if m.viga:
+                texto += " Valores no centro dos elementos: na raiz do degrau o esforço é maior, veja a tabela."
+            else:
+                texto += (" Valores no centro dos elementos: os picos nos cantos e nos engastes crescem com a malha mais fina. "
+                          "O total de cada seção está em «Seções dos lances».")
+        if self.combinacao.currentData() != "g":
+            texto += (" Confira também a acidental de um lado, que torce a viga." if self.combinacao.findData("elu1") >= 0
+                      and self.combinacao.currentData() != "elu1" else
+                      " Acidental em toda a escada; só em parte dela pode dar mais momento positivo." if not m.viga else "")
         if o.eixos:
             nomes = ("1 na subida", "2 para a esquerda de quem sobe", "n para cima")
             texto += " Eixos: " + ", ".join(
@@ -474,7 +484,7 @@ class JanelaEscadasEspeciais(QWidget):
             for nome, (m22, q2) in linhas_raiz.items():
                 ext[nome] = ["—", f(m22, "momento", True), *["—"] * 5, f(q2, "forca", True)]
         esforcos = [g for g in vi.GRANDEZAS.values() if g.tipo != "deslocamento"]
-        self._preencher("Extremos por metro", ["mín / máx", *(com_unidade(g.nome, g.tipo, True) for g in esforcos)],
+        self._preencher("Extremos por metro", ["Mín. / máx.", *(com_unidade(g.nome, g.tipo, True) for g in esforcos)],
                         [[k, *v] for k, v in ext.items()])
         lugares = ("no pé", "no meio", "no topo", "maior módulo")
         self._preencher("Seções dos lances", ["Seção", *(com_unidade(n, t) for n, t in vi.ESFORCOS_SECAO.values())],
@@ -500,11 +510,11 @@ class JanelaEscadasEspeciais(QWidget):
                   "esquerda de quem sobe, M > 0 traciona a face de baixo, M lateral > 0 no plano da laje, em torno da normal, "
                   "e T > 0 em torno do sentido da subida")
         self.tabelas["Seções dos lances"].setToolTip(sinais)
-        self.tabelas["Viga"].setToolTip(sinais.split(", V lateral")[0] + ", M > 0 traciona a face de baixo e T > 0 em torno "
-                                        "do sentido da subida")
+        self.tabelas["Viga"].setToolTip(sinais)
         self.tabelas["Extremos por metro"].setToolTip(
             "Valores no centro dos elementos. Raiz do degrau: na face da viga, média no piso. A carga concentrada fica na "
-            "ponta de um degrau, que resiste sozinho, sem somar com a acidental distribuída" if m.viga else
+            "ponta de um degrau, que resiste sozinho, sem somar com a acidental distribuída. Na raiz, "
+            "Q2 em módulo e sem o coeficiente adicional das lajes em balanço (γn), que entra no dimensionamento" if m.viga else
             "Valores no centro dos elementos, em cada trecho")
         com_viga = bool(m.viga)
         self.abas.setTabVisible(self.abas.indexOf(self.tabelas["Viga"]), com_viga)

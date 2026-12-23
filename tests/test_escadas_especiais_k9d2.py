@@ -119,10 +119,22 @@ def test_acidental_de_um_lado_torce_a_viga():
     assert set(an.analisar(an.EscadaEspecial("Balanço", 1.2, 0.12, 0.28, 0.17, 4, viga_b=0.2, viga_h=0.4))[1]) == {"G", "Q"}
 
 
+def test_esforcos_laterais_da_viga_a_mao():
+    """Balanço apoiado, ELU: momento em torno de x no apoio R = 1,4·7·1,2·(1,2 + 0,2)/2·4,48/2 (o braço vai do eixo da viga ao
+    meio do degrau). Na viga inclinada, T = R·cos α e M lateral = R·sen α; com os degraus à direita, T > 0 no pé e M lateral
+    < 0. Sem carga lateral, os dois se anulam no meio."""
+    e = an.EscadaEspecial("Balanço", 1.2, 0.12, 0.28, 0.17, 16, viga_b=0.2, viga_h=0.4, apoio_pe="Apoiado", apoio_topo="Apoiado")
+    m, casos = an.analisar(e)
+    v = vi.esforcos_da_viga(m, an.combinar(casos, {"G": 1.4, "Q": 1.4}))
+    r, alfa = 1.4 * 7 * 1.2 * 0.7 * 4.48 / 2, math.atan2(0.17, 0.28)
+    assert v[0]["t"] == pytest.approx(r * math.cos(alfa), rel=0.01) and v[-1]["t"] == pytest.approx(-v[0]["t"], rel=0.02)
+    assert max(abs(s["m_lat"]) for s in v) == pytest.approx(r * math.sin(alfa), rel=0.01) and v[0]["m_lat"] < 0
+
+
 def test_escada_grande_engrossa_a_malha():
     assert an.tamanho_da_malha(an.EscadaEspecial("Helicoidal", 1.2, 0.18, 0.28, 0.17, 18, raio=2.0)) == 0.15
     e = an.EscadaEspecial("Helicoidal", 5.0, 0.3, 0.4, 0.17, 60, raio=6.0)
-    assert len(an.gerar_malha(e, an.tamanho_da_malha(e)).cascas) < 2500
+    assert len(an.gerar_malha(e, an.tamanho_da_malha(e)).cascas) <= an.ELEMENTOS_ALVO
 
 
 def test_suavizar_nao_mistura_o_lance_com_o_patamar(em_l):
@@ -193,7 +205,7 @@ def test_janela_calcula_os_cinco_tipos(janela):
     assert j.tabelas["Extremos por metro"].rowCount() == 2                 # sem acidental, sem a carga na ponta
     j.combinacao.setCurrentIndex(j.combinacao.findData("elu1"))
     j.escolher_tipo("Em L")
-    assert j.combinacao.findData("elu1") < 0
+    assert j.combinacao.findData("elu1") < 0 and j.combinacao.currentData() == "elu"
     j.patamar_apoiado.setChecked(True)
     assert j.calcular() and j.tabelas["Reações"].rowCount() == 3
 

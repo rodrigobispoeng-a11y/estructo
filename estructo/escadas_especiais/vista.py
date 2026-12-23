@@ -200,7 +200,7 @@ def esforcos_dos_lances(m: an.Malha, r: an.ResultadoCaso) -> list[tuple[str, dic
     return saida
 
 
-ESFORCOS_VIGA = {"n": ("N", "forca"), "v": ("V", "forca"), "m": ("M", "momento"), "t": ("T", "momento")}
+ESFORCOS_VIGA = ESFORCOS_SECAO
 
 
 def esforcos_da_viga(m: an.Malha, r: an.ResultadoCaso) -> list[dict[str, float]]:
@@ -208,7 +208,8 @@ def esforcos_da_viga(m: an.Malha, r: an.ResultadoCaso) -> list[dict[str, float]]
     ações da parte de cima sobre a de baixo, `n` > 0 traciona e `m` > 0 traciona a face de baixo."""
     saida = []
     for f in r.viga:
-        saida += [{"n": -f[0], "v": -f[2], "m": f[4], "t": -f[3]}, {"n": f[6], "v": f[8], "m": -f[10], "t": f[9]}]
+        saida += [{"n": -f[0], "v": -f[2], "v_lat": -f[1], "m": f[4], "m_lat": -f[5], "t": -f[3]},
+                  {"n": f[6], "v": f[8], "v_lat": f[7], "m": -f[10], "m_lat": f[11], "t": f[9]}]
     return [{k: float(v) for k, v in s.items()} for s in saida]
 
 

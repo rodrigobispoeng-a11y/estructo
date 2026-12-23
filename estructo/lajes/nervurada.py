@@ -543,6 +543,7 @@ class NervuraDim:
     faixa: float = 0.0     # m: largura da faixa maciça na ponta das nervuras da unidirecional (0 = nervura; D-2552)
     # D-2558: onde a barra termina em cada ponta (m, já com o cobrimento) quando não é no apoio; None: vai ao apoio
     pontas: tuple = (None, None)
+    b_cortante: float = 0.0          # m, D-2612: a largura maciça da borda usada no VRd1 (0: a da nervura)
     no_furo: tuple = (False, False)       # a ponta fica na face do furo: a barra dobra ali
     negativo: Arranjo | None = None       # barras de cima da linha maciça junto do furo
     md_neg: float = 0.0
@@ -1471,6 +1472,32 @@ def alinhamento_em_cubeta(nervura, direcao: str, coord: float) -> bool:
     return False
 
 
+def largura_macica_na_borda(nervura, painel, direcao: str, coord: float, furos=()) -> float:
+    """D-2612: m, a menor largura de concreto da nervura de borda em `coord` (as que correm na `direcao`), da face da viga à face de
+    baixo da primeira fileira de cubetas (a do vazio mais largo); furo no caminho conta como cubeta. 0 sem cubeta ou fôrma inclinada."""
+    if abs(nervura.angulo / 90.0 - round(nervura.angulo / 90.0)) > 1e-6:
+        return 0.0
+    outra = "y" if direcao == "x" else "x"
+    fa = direcao_da_forma(nervura, outra)
+    k = 1 if direcao == "x" else 0
+    base = nervura.forma.vazio_inferior_x if fa == "x" else nervura.forma.vazio_inferior_y
+    lados = [(v.centro[k] - m / 2.0, v.centro[k] + m / 2.0) for v in getattr(nervura, "vazios", None) or ()
+             for m in [(v.medida_x if fa == "x" else v.medida_y) or base]]
+    if not lados:
+        return 0.0
+    lados += [(min(p[k] for p in f), max(p[k] for p in f)) for f in furos]
+    f0, f1 = painel.faces(outra)
+    if any(a - 1e-6 < coord < b + 1e-6 for a, b in lados):
+        return 0.0
+    abaixo = [b for _a, b in lados if b <= coord]
+    acima = [a for a, _b in lados if a >= coord]
+    if not abaixo and acima:
+        return min(acima) - f0
+    if not acima and abaixo:
+        return f1 - max(abaixo)
+    return 0.0
+
+
 def eixos_das_nervuras(nervura, direcao: str, intereixo: float) -> list[float]:
     """K.3d5m (D-1079): as coordenadas transversais dos eixos das nervuras que correm na `direcao`, tiradas da fôrma
     (o centro de cada vazio ± meio intereixo), e não das linhas da grelha."""
@@ -1536,7 +1563,7 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
                 estribo_bitolas=ESTRIBO_BITOLAS, estribo_s_min: float = ESTRIBO_S_MIN,
                 macico_m_neg_lim: float = MACICO_M_NEG_LIM, pilares=(),
                 larguras_faixas: dict | None = None, trechos: list | None = None,
-                estribo_trecho: str = TRECHO_V) -> DimensionamentoNervurada:
+                estribo_trecho: str = TRECHO_V, furos=()) -> DimensionamentoNervurada:
     """Nervuras das duas direções e negativos de borda. `mom`: `esforcos.momentos` da laje; `proc`: a grelha resolvida
     (cortante; None: sem verificação, com aviso). `continuas`: direção → pontas contínuas (largura colaborante).
     `larguras_faixas` (unidirecional, D-2552): coordenada da linha da grelha → largura da faixa maciça das pontas.
@@ -1658,6 +1685,12 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
                 v = max((vv for _u, vv in perfil), default=0.0)
             n = NervuraDim(d, coord, f.largura + extra_larg.get(id(f), 0.0), md, f.combinacao, v, dd, as_c, as_m, arr)
             n.vrd1 = tl.vrd1(sec.bw, dd, arr.area, par.fck)
+            if n.v > n.vrd1 + 1e-9 and t is None and not macicos:
+                # D-2612: junto da viga a seção é maciça até a 1ª cubeta; se ela atende sem estribo, a nervura não o leva
+                b_ = largura_macica_na_borda(nervura, painel, d, coord, furos)
+                vb = tl.vrd1(b_, dd, arr.area, par.fck) if b_ > sec.bw else 0.0
+                if n.v <= vb + 1e-9:
+                    n.vrd1, n.b_cortante = vb, b_
             if t is not None:
                 n.pontas, n.no_furo = tu.pontas(t, trechos, painel, par.cobrimento)
             if n.v > n.vrd1 + 1e-9:

@@ -301,6 +301,7 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
                 + f" = {_n(a.area, 3)} cm² " + ("OK" if a.area >= n.as_necessaria - 1e-9 else "INSUFICIENTE")
                 + (f"; detalhado {det.n} ø{det.phi:g} com a faixa vizinha (D-500)" if det is not None else ""),
                 f"cortante (13.2.4.2 e 19.4.1): VSd = {_n(n.v)} kN ≤ VRd1 = {_n(n.vrd1)} kN "
+                + (f"(faixa maciça de {_n(n.b_cortante * 100, 1)} cm junto da viga) " if n.b_cortante else "")
                 + ("OK" if n.v <= n.vrd1 + 1e-9 else "NÃO ATENDE: estribos (19.4.2)")]
             if n.negativo is not None:
                 it.linhas.append(f"barras de cima junto do furo (D-2558): Md⁻ = {fmt.m(n.md_neg, False)}; {n.negativo.n} "

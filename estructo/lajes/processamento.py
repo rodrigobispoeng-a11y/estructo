@@ -707,9 +707,13 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
                              "da primeira e da última peça de cada fileira; D-2556)")
         continuas = {d: sum(1 for lado in lp.painel.lados_da_direcao(d) if lp.painel.apoios[lado].vizinha_id)
                      for d in ("x", "y")}
+        # D-2612: furos e aberturas da laje descontam da faixa maciça junto da viga
+        vazados = [v for v in (*lida.furos, *(a.contorno for a in getattr(pav, "aberturas", ())))
+                   if len(v) >= 3 and _no_painel(v, lp.painel)]
         lp.cubetas = en.cubetas_da_laje(lida)
         lp.nervurada = nv.dimensionar(lp.painel, lp.momentos, n, par, proc, continuas, nervuradas[0], nervuradas[1],
-                                      *nervuradas[4:8], estribo_trecho=nervuradas[9], pilares=_pilares_sem_viga(edificio, pav, laje),
+                                      *nervuradas[4:8], estribo_trecho=nervuradas[9], furos=vazados,
+                                      pilares=_pilares_sem_viga(edificio, pav, laje),
                                       larguras_faixas=_larguras_das_faixas_uni(lp, lida, proc) if uni else None,
                                       trechos=trechos)
         lado = max(s.intereixo for s in lp.nervurada.secoes.values())

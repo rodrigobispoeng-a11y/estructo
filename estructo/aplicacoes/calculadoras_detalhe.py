@@ -146,6 +146,40 @@ def _mesa(d, x0: float, y_topo: float, bw: float, h: float, bf: float, hf: float
             break
 
 
+# ------------------------------------------------------------------------------------------------ furo em viga
+class _FuroViga(vd._Viga):
+    """O `_Viga` do detalhe das vigas só com o que «Det. Fk» e «Corte Fk» leem (sem elevação, sem cortes da viga)."""
+
+    def __init__(self, res, arm: am.ArmacaoViga):
+        from estructo.aplicacoes import pilar_detalhe as pd
+        self.res, self.arm = res, arm
+        self.ent, self.par = res.entrada, res.parametros
+        self.d = pd._Det(vd.E, vd.S, pd.ESTILOS[pd.MODELO_LANCE])
+
+
+def documento_furo_viga(r) -> dd.DocumentoDesenho:
+    """Detalhe da calculadora de furo em viga (P.12e2, `vigas.calculadora_furo`): o «Det. Fk» e o «Corte Fk» do
+    detalhamento das vigas (V.6c4b2), lado a lado, com o título de 4 mm."""
+    from estructo.aplicacoes import pilar_detalhe as pd
+    from estructo.vigas import calculadora_furo as cf
+    if r.reforco is None:
+        raise SemDetalhe("A seção com o furo não atende: mova ou reduza o furo antes de detalhar.")
+    arm = cf.armacao(r)
+    v, fa = _FuroViga(r, arm), arm.furos[0]
+    d, y_topo = v.d, r.dados.h * 100.0 / vd.S
+    xr, _yb = v.detalhe_furo(fa, 0.0, y_topo)
+    v.corte_furo(fa, xr + 3.0, y_topo)
+    titulo = f"Furo {fa.nome}"
+    d.texto(vd.N_TITULO, titulo, (0.0, y_topo + 1.6), vd.T_TITULO)
+    d.texto(vd.N_TEXTOS, f"viga {_cm(r.dados.bw * 100)}/{_cm(r.dados.h * 100)}",
+            (pd.largura(titulo, vd.T_TITULO) + 0.8, y_topo + 1.6), vd.T_SECAO)
+    doc = dd.DocumentoDesenho(tipo="armadura_viga", nome=titulo, escala=vd.E,
+                              niveis=[dd.NivelDesenho(n, t) for n, t in vd.NIVEIS], objetos=d.objetos)
+    doc.aplicacao = {"tipo": "calculadora_furo_viga", "formato": vd.FORMATO_TQS, "escala": vd.E, "escala_corte": vd.S,
+                     "posicoes": [p.__dict__ for p in arm.posicoes()]}
+    return doc
+
+
 # ------------------------------------------------------------------------------------------------ pilar
 NIVEL_BASE, NIVEL_TOPO = "Base", "Topo"
 

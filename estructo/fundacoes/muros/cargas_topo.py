@@ -159,7 +159,8 @@ def cargas_no_topo(projeto, edificio, muro) -> dict[str, CargaTopo]:
                              max(velha.n_max, nova.n_max), max(velha.m_max, nova.m_max), min(velha.m_min, nova.m_min),
                              min(velha.n_min, nova.n_min))
         por_caso[caso] = nova
-    return {k: v for k, v in por_caso.items() if abs(v.n_max) > 1e-12 or abs(v.m_max) > 1e-12 or abs(v.m_min) > 1e-12}
+    # os quatro extremos: a tração localizada no eixo do fuste tem n_max = 0 e M = 0, e só aparece no n_min (P.6c9d)
+    return {k: v for k, v in por_caso.items() if any(abs(x) > 1e-12 for x in (v.n_max, v.n_min, v.m_max, v.m_min))}
 
 
 def para_o_motor(cargas: dict[str, CargaTopo]) -> list[dict]:

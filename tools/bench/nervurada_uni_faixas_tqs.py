@@ -1,4 +1,4 @@
-"""Nervurada unidirecional × TQS (VI.11e3e3, D-2552): As necessário de cada nervura e de cada faixa maciça das pontas do
+"""Nervurada × TQS (VI.11e3e3, D-2552; bidirecional desde a D-2616): As necessário de cada nervura e de cada faixa maciça das pontas do
 Estructo ao lado das faixas positivas do TQS (FAP), pela posição. Monta o projeto como o `tools/validar_obra.py`, só
 com os passos das vigas (a grelha), e dimensiona as lajes da planta. O CSV é o `faixas.csv` do leitor do PLACAR3
 (separado por vírgula ou ponto e vírgula).
@@ -16,12 +16,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 def _faixa_do_tqs(linhas, lp, d: str, n):
-    """A faixa do TQS na linha da nervura `n`; na linha cortada por furo, a do mesmo trecho."""
+    """A faixa do TQS na linha da nervura `n`; na linha cortada por furo, a do mesmo trecho. Na bidirecional a faixa do TQS cobre
+    várias nervuras: a que passa pela nervura, com a seção do mesmo tipo (tira maciça ou T); a nervura da borda, que o TQS calcula
+    como faixa retangular até a viga, fica sem par."""
+    uni = lp.nervurada.unidirecional
+
+    def na_linha(q):
+        x = float(q["xy"[1 - k] + "_meio"]) / 100
+        if uni:
+            return abs(x - n.coord) < 0.02
+        if n.faixa:
+            return abs(x - n.coord) < 0.02 and abs(float(q["b"]) / 100 - n.faixa) < 0.002
+        return abs(x - n.coord) < float(q["largura"]) / 200 + 0.01 and q["tipo"] == "nervura_T"
     k = "xy".index(d)
     g0, g1 = lp.painel.faces(d)
     u0, u1 = (g0 if n.pontas[0] is None else n.pontas[0]), (g1 if n.pontas[1] is None else n.pontas[1])
     achadas = [q for q in linhas if q["lajes"] == lp.nome and q["dir"] == d.upper() and q["tipo"] != "macica"
-               and abs(float(q["xy"[1 - k] + "_meio"]) / 100 - n.coord) < 0.02
+               and na_linha(q)
                and u0 - 0.05 < float(q["xy"[k] + "_meio"]) / 100 < u1 + 0.05]
     return max(achadas, key=lambda q: float(q["As_gravado"]) / float(q["b"]), default=None)
 
@@ -52,8 +63,8 @@ def main(argv=None) -> int:
     difs = []
     print("laje dir coord  b(cm)  Md Estructo × TQS (kN·m)   As nec. Estructo × TQS (cm²)   dif.")
     for lp in sorted(proc.lajes.values(), key=lambda x: x.nome):
-        if lp.nervurada is None or not lp.nervurada.unidirecional:
-            print(lp.nome, lp.erro or "não é nervurada unidirecional")
+        if lp.nervurada is None:
+            print(lp.nome, lp.erro or "não é nervurada")
             continue
         for d in lp.nervurada.ordem:
             for n in lp.nervurada.nervuras[d]:

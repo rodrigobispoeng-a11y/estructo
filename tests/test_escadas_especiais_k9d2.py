@@ -131,6 +131,20 @@ def test_esforcos_laterais_da_viga_a_mao():
     assert max(abs(s["m_lat"]) for s in v) == pytest.approx(r * math.sin(alfa), rel=0.01) and v[0]["m_lat"] < 0
 
 
+def test_esforcos_laterais_da_viga_pela_reacao():
+    """Viga engastada: o último esforço é a reação do topo e o primeiro, a do pé com o sinal trocado, nos eixos da viga (esquerda
+    e normal). Sem carga lateral, V lateral é o mesmo nas duas pontas."""
+    e = an.EscadaEspecial("Balanço", 1.2, 0.12, 0.28, 0.17, 16, viga_b=0.2, viga_h=0.4)
+    m, casos = an.analisar(e)
+    r = casos["G"]
+    v, alfa = vi.esforcos_da_viga(m, r), math.atan2(0.17, 0.28)
+    for s, apoio, lado in ((v[0], "pe", -1), (v[-1], "topo", 1)):
+        forca, momento = r.reacoes[apoio]
+        assert s["v_lat"] == pytest.approx(lado * forca[1], abs=1e-6)
+        assert s["m_lat"] == pytest.approx(lado * (momento[2] * math.cos(alfa) - momento[0] * math.sin(alfa)), abs=1e-6)
+    assert abs(v[0]["v_lat"]) > 1 and v[0]["v_lat"] == pytest.approx(v[-1]["v_lat"], abs=1e-6)
+
+
 def test_escada_grande_engrossa_a_malha():
     assert an.tamanho_da_malha(an.EscadaEspecial("Helicoidal", 1.2, 0.18, 0.28, 0.17, 18, raio=2.0)) == 0.15
     e = an.EscadaEspecial("Helicoidal", 5.0, 0.3, 0.4, 0.17, 60, raio=6.0)

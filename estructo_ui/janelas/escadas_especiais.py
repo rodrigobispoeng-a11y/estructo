@@ -431,10 +431,10 @@ class JanelaEscadasEspeciais(QWidget):
             else:
                 texto += (" Valores no centro dos elementos: os picos nos cantos e nos engastes crescem com a malha mais fina. "
                           "O total de cada seção está em «Seções dos lances».")
-        if self.combinacao.currentData() != "g":
+        if self.combinacao.currentData() != "g" and g.tipo != "deslocamento":
             texto += (" Confira também a acidental de um lado, que torce a viga." if self.combinacao.findData("elu1") >= 0
                       and self.combinacao.currentData() != "elu1" else
-                      " Acidental em toda a escada; só em parte dela pode dar mais momento positivo." if not m.viga else "")
+                      " Acidental em toda a escada; só em parte dela pode dar mais momento e mais torção." if not m.viga else "")
         if o.eixos:
             nomes = ("1 na subida", "2 para a esquerda de quem sobe", "n para cima")
             texto += " Eixos: " + ", ".join(
@@ -510,7 +510,7 @@ class JanelaEscadasEspeciais(QWidget):
                   "esquerda de quem sobe, M > 0 traciona a face de baixo, M lateral > 0 no plano da laje, em torno da normal, "
                   "e T > 0 em torno do sentido da subida")
         self.tabelas["Seções dos lances"].setToolTip(sinais)
-        self.tabelas["Viga"].setToolTip(sinais)
+        self.tabelas["Viga"].setToolTip(sinais.replace("no plano da laje, em torno da normal", "em torno da normal à viga"))
         self.tabelas["Extremos por metro"].setToolTip(
             "Valores no centro dos elementos. Raiz do degrau: na face da viga, média no piso. A carga concentrada fica na "
             "ponta de um degrau, que resiste sozinho, sem somar com a acidental distribuída. Na raiz, "

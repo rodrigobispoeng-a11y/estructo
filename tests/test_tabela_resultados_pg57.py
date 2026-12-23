@@ -132,3 +132,26 @@ def test_grelha_pronta_abre_no_mesmo_par():
 
 class _Falso:
     barras = (1, 2, 3)
+
+
+def test_casos_horizontais_varrem_as_cargas_uma_vez(monkeypatch):
+    """Oráculo: a conta direta, caso a caso; snapshot novo não aproveita a resposta do outro."""
+    from dataclasses import replace
+
+    from test_pilar_nascendo_normal_s13c import _caso
+
+    from estructo.analitico import desaprumo as dp
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    proj, ed, _piso, _p3 = _caso()
+    snap = pm.portico_resolvido(proj, ed, extras=False)[0]
+    casos = [c.id for c in snap.casos]
+    direto = dp._horizontais_do_snapshot(snap, casos)
+    contas = []
+    original = dp._horizontais_do_snapshot
+    monkeypatch.setattr(dp, "_horizontais_do_snapshot", lambda s, c: contas.append(list(c)) or original(s, c))
+    assert dp.horizontais(snap, casos[:1]) == direto & set(casos[:1])
+    assert dp.horizontais(snap, casos) == direto == dp.horizontais(snap, casos)
+    assert contas == [casos[:1], casos[1:]] or contas == [casos[:1]]
+    deitado = replace(snap, cargas=tuple(replace(x, q=(1.0, 0.0, 0.0)) for x in snap.cargas), cargas_concentradas=(),
+                      cargas_nodais=())
+    assert dp.horizontais(deitado, casos) == original(deitado, casos) != direto

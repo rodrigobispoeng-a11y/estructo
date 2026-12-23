@@ -3855,6 +3855,8 @@ def _nervuras_3d(lp, edificio, tipo: str) -> dict:
         else:
             a, b = p.eixos(d)
             for n in (getattr(lp, "nervurada", None).nervuras.get(d, ()) if getattr(lp, "nervurada", None) else ()):
+                if n.so_cortante:                       # tira maciça da linha do pilar (D-2618): não há nervura ali
+                    continue
                 u0, u1 = a, b
                 if not lp.nervurada.unidirecional and n.pontas != (None, None):
                     # D-2616: a nervura cortada vai até a face do furo; a tira maciça em volta dele é um bloco

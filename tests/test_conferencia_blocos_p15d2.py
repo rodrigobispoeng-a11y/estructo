@@ -280,6 +280,18 @@ def test_uma_estaca_por_ramo():
     assert f.as_nec / 2 == pytest.approx(0.25 * 400 * (1 - 0.2) / (50 / 1.15) / 2, abs=1e-3)      # 80 kN; 0,920 cm²
 
 
+def test_gerar_de_novo_sem_mudar_o_calculo_e_o_mesmo():
+    """Os ids dos ferros são sorteados a cada geração: o detalhe não pode sair como mudado nem o editado como desatualizado;
+    exigência diferente, sim."""
+    from estructo.aplicacoes import detalhar as dtl
+    b, arm = _modelo_14_11()
+    a, c = _doc(b, arm), _doc(b, arm)
+    assert a.aplicacao["exigido"] != c.aplicacao["exigido"]
+    assert dtl.mesmo_desenho(a, c) and dtl.mesmo_calculo(a, c)
+    next(iter(c.aplicacao["exigido"]["N3"]["ferros"].values()))["lotes"][0] += 0.5
+    assert not dtl.mesmo_calculo(a, c)
+
+
 def test_do_processamento_a_central():
     """O detalhe do processamento leva a exigência; sem processamento não. Ferro do tirante apagado: ARM-01 no bloco."""
     from estructo import avisos as av

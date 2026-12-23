@@ -8,6 +8,7 @@
   necessário 412/412 na meta de 5 %. A reação da V4 no P8 do Tipo 1, que diferia 1,4 kN, saiu da lista.
 - Placar da curta no modelo VI: 2 fora da meta, as mesmas do P7; esforços na meta apertada de 94 para 96 %, reações de 64 para 62 em
   64 (V3 e V4 da Cobertura, reação mínima a 2,0 %).
+- Placar da curta no modelo IV: 2 fora da meta → 0; aço necessário 168/168.
 - Testes: os 65 arquivos de hiperestático, RPU e Modelo VI e os novos passaram. Dos 84 arquivos da ligação P1 e do solver, rodados com
   a primeira versão da D-2594, só o equilíbrio do Modelo VI falhou, por precisão; a versão final corrige isso e só ele e os do item
   foram repetidos. Não rodei a suíte completa.

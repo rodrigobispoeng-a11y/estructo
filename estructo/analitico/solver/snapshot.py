@@ -402,20 +402,28 @@ def _propriedades_ligacao_p1(mola: ct.MolaLigacao, base: dict) -> dict:
 # simétrico do teste da fatia de pilar ganhava 10⁻⁴ kN·m fora do plano; com × 100, 10⁻⁵), e × 1000 sobre a inércia
 # lateral de 10 m⁴ deu pivô quase nulo na OBRA-2
 RIGIDEZ_P1_PERPENDICULAR = 100.0
+# D-2594 (VI.11b2c6, FOR0001.POR/.RSX do TQS V26, EST-OP-PROTENDIDAS-19V): a flexão da ligação no plano do piso (eixo vertical)
+# é a da seção 1 × 1 m do material RIGID (E × 10): I = 10 × 1/12 m⁴ com o E da viga. Pelos giros dos nós, 0,08333 m⁴ em
+# mediana e quartis das barras RIGID com |M| ≥ 1 tf·m. Com 100 × Iy da viga (≈ 0,25) o piso girava a mais no plano
+INERCIA_P1_NO_PLANO = 10.0 / 12.0
 
 
 def _propriedades_ligacao_p1_perpendicular(mola: ct.MolaLigacao, base: dict, iy_viga: float, n: tuple) -> dict:
     """VI.10b3n (D-1935; FOR0001.POR/.RSX do TQS V26, OBRA-2 Modelo IV): a ligação P1 do TQS é um trecho de
     `comprimento` m PERPENDICULAR à viga, na horizontal (barras 508 do P19 e 542 do P23, material RIGID, seção do tipo
     7), e a rotação vertical da viga passa pela TORÇÃO dele. A mesma rigidez da `_propriedades_ligacao_p1`
-    (k = E·I_ef/L) entra como G·J/L, J = I_ef·E/G; flexão, corte e axial do trecho são rígidos. Ao longo da viga
+    (k = E·I_ef/L) entra como G·J/L, J = I_ef·E/G; flexão vertical, corte e axial do trecho são
+    rígidos; no plano do piso, a seção do TQS (D-2594). Ao longo da viga
     (D-997), o cortante da viga (a reação no pilar) também fletia o trecho P1: giro extra R·L²/(2·E·I_ef) do nó da viga
     sempre para o lado da barra que cria a ligação, momento espúrio nos pilares e deriva sob cargas verticais (Cobertura
     da OBRA-2: leste uy 0,06 × TQS 0,52 mm). O trecho sai para o lado e a viga volta ao ponto da ligação pelo offset
     rígido: a reação não ganha excentricidade."""
     ief = _propriedades_ligacao_p1(mola, base)["iy"]
     rigida = RIGIDEZ_P1_PERPENDICULAR * max(iy_viga, ief)
-    return dict(base, a=RIGIDEZ_P1_PERPENDICULAR * max(base["a"], 1e-3), iy=rigida, iz=rigida,
+    # só importa junto da viga com a inércia de diafragma (10 m⁴); na viga só com a alma (Modelo VI, viga sem laje) os dois
+    # valores já são rígidos, e o maior só tira precisão da solução
+    no_plano = INERCIA_P1_NO_PLANO if base["iz"] > INERCIA_P1_NO_PLANO else rigida
+    return dict(base, a=RIGIDEZ_P1_PERPENDICULAR * max(base["a"], 1e-3), iy=rigida, iz=no_plano,
                 jt=ief * base["e"] / base["g"], v_ref=(0.0, 0.0, 1.0) if abs(n[2]) < 0.9 else (1.0, 0.0, 0.0),
                 q=(0.0, 0.0, 0.0))
 

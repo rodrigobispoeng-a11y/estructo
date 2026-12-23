@@ -42,7 +42,8 @@ from estructo.fundacoes.muros.motor.armadura import area_por_metro
 from estructo.piscinas import analise as an
 
 BITOLAS = (8.0, 10.0, 12.5, 16.0, 20.0)
-BITOLAS_RESERVATORIO = (6.3, *BITOLAS)      # RS.1: a malha horizontal mínima das paredes do reservatório
+BITOLAS_RESERVATORIO = (5.0, 6.3, *BITOLAS)      # RS.1: a malha mínima da tampa e das paredes do reservatório (D-2688)
+ESPACAMENTOS_RESERVATORIO = (0.075, 0.10, 0.15, 0.20)     # m, D-2688
 PASSO = 0.025
 S_MIN = 0.10
 
@@ -62,6 +63,8 @@ class CriteriosDimensionamento:
     fct_ef: float = 3.0            # MPa: 17.3.5.2.2, mínimo sem a idade da fissuração definida; usa máx(fctm, este)
     sigma_s_retracao: float | None = None   # MPa; None = fyk (D-818)
     bitolas: tuple[float, ...] = BITOLAS
+    espacamentos: tuple[float, ...] = ()    # m: só estes espaçamentos (D-2688); vazio = todos, a cada `PASSO`
+    momento_no_eixo: bool = False  # momento dos encontros levado ao eixo da peça que chega (D-2689)
 
 
 @dataclass
@@ -209,11 +212,16 @@ def wk_por_sigma(sigma_mpa: float, h: float, d: float, barra: Barra, fck: float,
     return dm.abertura_fissuras(barra.diametro, sigma_mpa, rho_r, dm.eta1(fyk), dm.fctm(fck))["wk"]
 
 
-def barras_candidatas(h: float, bitolas=BITOLAS):
+def barras_candidatas(h: float, bitolas=BITOLAS, espacamentos=()):
+    """As barras possíveis na espessura `h`, da menor para a maior área. `espacamentos` (m): só estes, como a tabela de
+    alojamento do programa de referência (D-2688); vazio = todos, a cada `PASSO`."""
     smax = min(0.20, 2.0 * h)
     out = []
     for phi in bitolas:
         if phi / 1000.0 > h / 8.0 + 1e-9:          # 20.1: Ø ≤ h/8
+            continue
+        if espacamentos:
+            out += [Barra(phi, s) for s in espacamentos if s <= smax + 1e-9]
             continue
         s = S_MIN
         while s <= smax + 1e-9:
@@ -253,6 +261,47 @@ def _wood_armer(el: np.ndarray, direcao: str, sinal: float) -> tuple[np.ndarray,
     return m, n
 
 
+def extrapolacao_ao_eixo(malha: an.Malha, sup: an.Superficie) -> list[tuple[int, np.ndarray, np.ndarray, np.ndarray]]:
+    """D-2689: nos encontros (parede com parede, fundo ou tampa), o esforço de casca é o do centro do elemento, a meia malha
+    do eixo; o programa de referência dimensiona com o momento no eixo. Devolve, por direção (coluna 0 = ma, 1 = mb), os
+    elementos do encontro, o vizinho de dentro e o fator: m no eixo = m + fator·(m − m do vizinho), reta pelos dois
+    centros."""
+    de_quem: dict[tuple[int, int], list[int]] = {}
+    for k, nos in enumerate(malha.cascas):
+        for i, j in zip(nos, (*nos[1:], nos[0])):
+            de_quem.setdefault((min(i, j), max(i, j)), []).append(k)
+    xyz = np.array(malha.nos, dtype=float)
+    aqui = set(sup.elementos)
+    saida = []
+    for coluna, eixo in enumerate((np.array(sup.direcao_a), np.array(sup.direcao_b))):
+        ks, vs, fs = [], [], []
+        for k in sup.elementos:
+            nos = malha.cascas[k]
+            c = float(xyz[list(nos)].mean(axis=0) @ eixo)
+            lados = [(n, (min(n), max(n))) for n in zip(nos, (*nos[1:], nos[0]))
+                     if abs(float((xyz[n[1]] - xyz[n[0]]) @ eixo)) < 1e-6]          # os dois lados normais ao eixo
+            for (i, _j), chave in lados:
+                if all(q in aqui for q in de_quem[chave]):
+                    continue                                       # borda livre ou meio da peça: nada a levar
+                viz = next((q for _n, o in lados if o != chave for q in de_quem[o] if q != k and q in aqui), None)
+                if viz is None:
+                    continue
+                cv = float(xyz[list(malha.cascas[viz])].mean(axis=0) @ eixo)
+                ks.append(k)
+                vs.append(viz)
+                fs.append(abs(float(xyz[i] @ eixo) - c) / abs(c - cv))
+        saida.append((coluna, np.array(ks, dtype=int), np.array(vs, dtype=int), np.array(fs)))
+    return saida
+
+
+def _no_eixo(el: np.ndarray, extrapolacao) -> np.ndarray:
+    novo = el.copy()
+    for coluna, ks, vs, fs in extrapolacao:
+        if ks.size:
+            novo[ks, coluna] = el[ks, coluna] + fs * (el[ks, coluna] - el[vs, coluna])
+    return novo
+
+
 def pareto(pares: list[tuple]) -> list[tuple]:
     """Pares (M, N, ...) não dominados: As e σs crescem com M e com N (propriedade conferida no teste), então o pior
     caso está sempre nesta frente (revisão PS.2, A10: sem cortar nos 40 primeiros)."""
@@ -271,7 +320,7 @@ def escolher_barra(h: float, c: float, phi_t: float, frente_elu, frente_els, fck
     Devolve (barra, wk frequente, pico ELS, as_elu cm²/m) ou (None, …)."""
     as_min = dm.rho_min(fck, crit.fyk, crit.gama_c, crit.gama_s) * h * 1e4
     ultimo_as = 0.0
-    for b in (candidatas or barras_candidatas(h, crit.bitolas)):
+    for b in (candidatas or barras_candidatas(h, crit.bitolas, crit.espacamentos)):
         d = h - c - phi_t / 1000.0 - b.diametro / 2000.0
         as_elu = 0.0
         for M, N, *_ in frente_elu:
@@ -383,11 +432,15 @@ def dimensionar(r: an.ResultadoPiscina, crit: CriteriosDimensionamento | None = 
             crit_sup = crit
         rot_mais = sup.face_mais if sup.face_mais != "+n" else "+"
         rot_menos = {"interna": "externa", "externa": "interna", "superior": "inferior"}.get(sup.face_mais, "−")
-        if not barras_candidatas(h, crit.bitolas):
+        if not barras_candidatas(h, crit.bitolas, crit.espacamentos):
             raise an.PiscinaInvalida(f"{sup.nome}: espessura pequena demais para Ø{min(crit.bitolas):g} (20.1)")
         as_min = dm.rho_min(fck, crit.fyk, crit.gama_c, crit.gama_s) * h * 1e4
         as_ret = as_retracao(h, crit, fck) * 1e4 if crit.retracao else 0.0
         faces = (("+", 1.0, rot_mais), ("−", -1.0, rot_menos))
+        if crit.momento_no_eixo:                   # o do centro do elemento continua na frente, ao lado do levado ao eixo
+            ex = extrapolacao_ao_eixo(r.malha, sup)
+            elu = [*elu, *((c, _no_eixo(el, ex)) for c, el in elu)]
+            els = [*els, *((c, _no_eixo(el, ex)) for c, el in els)]
         frentes = {}
         for direcao in ("a", "b"):
             for face, sinal, rot in faces:
@@ -416,13 +469,15 @@ def dimensionar(r: an.ResultadoPiscina, crit: CriteriosDimensionamento | None = 
         phi_t = {(d_, f): 8.0 for d_ in ("a", "b") for f, _s, _r in faces}
         escolha = {}
         mudou = False
-        for _ in range(6):
+        for volta in range(12):
             mudou = False
             for chave, (fe, fs, _rot) in frentes.items():
                 escolha[chave] = escolher(chave, fe, fs, phi_t)
             for (d_, f), (b, *_r) in escolha.items():
                 outra = ("b" if d_ == "a" else "a", f)
                 novo = escolha[outra][0].diametro if escolha[outra][0] else phi_max
+                if volta >= 3:        # as duas direções trocando de bitola sem parar: fica a maior já usada (RS.5)
+                    novo = max(novo, phi_t[(d_, f)])
                 if novo != phi_t[(d_, f)]:
                     phi_t[(d_, f)] = novo
                     mudou = True
@@ -433,6 +488,15 @@ def dimensionar(r: an.ResultadoPiscina, crit: CriteriosDimensionamento | None = 
                 phi_t[chave] = phi_max
             for chave, (fe, fs, _rot) in frentes.items():
                 escolha[chave] = escolher(chave, fe, fs, phi_t)
+        if r.entrada.reservatorio and sup.tipo == "parede":       # a mesma vertical nas duas faces, a maior (D-2686)
+            f1, f2 = (("b", f) for f, _s, _r in faces)
+            b1, b2 = escolha[f1][0], escolha[f2][0]
+            if fixas[f1] is None and fixas[f2] is None and None not in (b1, b2) and str(b1) != str(b2):
+                menor, maior = (f1, b2) if (b2.area, b2.diametro) > (b1.area, b1.diametro) else (f2, b1)
+                fe, fs, _rot = frentes[menor]
+                *esc, ok = conferir_adotada(h, cob[menor[1]], phi_t[menor], fe, fs, fck, crit_sup, maior)
+                if ok:
+                    escolha[menor] = tuple(esc)
         for (direcao, face), (fe, _fs, rot) in frentes.items():
             b, wk, pico_els, as_elu = escolha[(direcao, face)]
             pico = {}

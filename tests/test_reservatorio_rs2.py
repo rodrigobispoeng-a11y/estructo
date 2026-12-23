@@ -82,7 +82,7 @@ def test_processamento_global_gera_uma_folha_por_parede_a_forma_e_as_lajes(desen
     assert not avisos
     from estructo.aplicacoes import detalhar as dt
     assert len({dt.chave(d) for d in docs.values()}) == len(docs)
-    assert [n for n, d in docs.items() if d.aplicacao.get("memoria")] == ["RES1 PAR.1"]
+    assert [n for n, d in docs.items() if d.aplicacao.get("memoria")] == ["RES1 - Fôrma"]
 
 
 def test_forma_cotada_a_mao(desenhos):
@@ -94,8 +94,12 @@ def test_forma_cotada_a_mao(desenhos):
 
 
 def test_fundo_e_tampa_contados_a_mao(calculado):
-    """Fundo 8,00 × 4,00 com cobrimento de 4,5 cm: barras em x de 791 com dobras de 20 − 9 = 11; em y de 391. Na tampa de
-    12, a dobra de 3 cm não cabe: barras retas. n = ⌊(largura − 9)/s⌋ + 1."""
+    """Externo 8,00 × 4,00, paredes de 0,20 (a divisória no eixo x = 3,30), cobrimento de 4,5 cm.
+
+    Malha de face a face das paredes: as barras em x se repetem em 3,60 e as em y em 3,00 + 4,40. Fundo: retas de 791 e
+    391 com dobras de 20 − 9 = 11. Tampa de 12: a dobra de 3 cm não cabe, barras retas; aberturas de 60 × 60 em
+    (1,20; 1,20) e (6,80; 1,20). Em x, as barras da faixa de 0,60 são cortadas em 90 − 9 = 81, 650 − 150 − 9 = 491 e
+    81; em y, em 81 e 400 − 150 − 9 = 241. Inteiras em x: 0,70 + 2,30 de faixa; em y: (0,70 + 1,70) + (3,10 + 0,70)."""
     import math
 
     from estructo.piscinas import processamento as pp
@@ -103,24 +107,83 @@ def test_fundo_e_tampa_contados_a_mao(calculado):
     calc = pp.calcular(p, e, pav, pis)
     fundo, tampa = ar.armar_lajes(calc)
     por = {(a.superficie, a.direcao, a.rotulo): a.barra for a in calc.dimensionamento.armaduras}
-    for arm, dobra in ((fundo, 11), (tampa, 0)):
-        for direcao, reta, largo in (("a", 791, 3.91), ("b", 391, 7.91)):
-            for face in ("inferior", "superior"):
-                pos = arm.armacao.posicao(arm.laje.nome, direcao, face)
-                b = por[arm.laje.nome, direcao, face]
-                assert pos.pernas == ((dobra, reta, dobra) if dobra else (reta,)) and pos.diametro == b.diametro
-                tr = next(t for t in pos.trechos if (t.direcao, t.rotulo) == (direcao, face)
-                          and t.superficie == arm.laje.nome)
-                assert tr.quantidade == math.floor(largo / b.espacamento + 1e-6) + 1
-    # abertura de 60 × 60 na tampa: a cada lado, metade das barras que ela corta
-    b = por["Tampa", "b", "inferior"]
-    r = next(r for r in tampa.reforcos if (r.face, r.direcao) == ("inferior", "b"))
-    assert len(r.linhas) == 2 * max(2, math.ceil((math.floor(0.60 / b.espacamento + 1e-6) + 1) / 2))
+
+    def linhas(arm, direcao, face):
+        n = {}
+        for q in arm.armacao.posicoes:
+            for t in q.trechos:
+                if (t.superficie, t.direcao, t.rotulo) == (arm.laje.nome, direcao, face):
+                    assert q.diametro == por[arm.laje.nome, direcao, face].diametro
+                    n[q.pernas] = n.get(q.pernas, 0) + t.quantidade
+        return n
+    conta = lambda b, *faixas: sum(math.ceil(v / b.espacamento - 1e-6) for v in faixas)
+    for face in ("inferior", "superior"):
+        a, b = por["LR1", "a", face], por["LR1", "b", face]
+        assert linhas(fundo, "a", face) == {(11, 791, 11): conta(a, 3.60)}
+        assert linhas(fundo, "b", face) == {(11, 391, 11): conta(b, 3.00, 4.40)}
+        a, b = por["Tampa", "a", face], por["Tampa", "b", face]
+        assert linhas(tampa, "a", face) == {(791,): conta(a, 0.70, 2.30), (81,): 2 * conta(a, 0.60),
+                                            (491,): conta(a, 0.60)}
+        assert linhas(tampa, "b", face) == {(391,): conta(b, 0.70, 1.70, 3.10, 0.70), (81,): 2 * conta(b, 0.60),
+                                            (241,): 2 * conta(b, 0.60)}
+
+
+def test_reforco_da_abertura_a_mao(calculado):
+    """ø10 com a área cortada, metade de cada lado: 6 ø5 cortadas = 1,178 cm² → 0,589 ≤ 0,785 → 1 por lado. Comprimento:
+    60 + 2·(ℓb + 2h). ℓb de má aderência, C30: fbd = 2,25·0,7·0,7·0,3·30^(2/3)/1,4 = 2,281 MPa; ℓb = 10/4·434,8/2,281 =
+    476,5 mm; 60 + 2·(47,65 + 24) = 203,3 → 204 cm, o mesmo do programa de referência (D-2687)."""
+    from estructo.piscinas import processamento as pp
+    p, e, pav, pis = calculado
+    calc = pp.calcular(p, e, pav, pis)
+    tampa = ar.armar_lajes(calc)[1]
+    r = next(r for r in tampa.reforcos if (r.face, r.direcao) == ("inferior", "a"))
+    barra = next(a.barra for a in calc.dimensionamento.armaduras if (a.superficie, a.direcao, a.rotulo) == (
+        "Tampa", "a", "inferior"))
+    assert (barra.diametro, barra.espacamento) == (5.0, 0.10)
+    pos = next(q for q in tampa.armacao.posicoes if q.nome == r.posicao)
+    assert (pos.diametro, pos.pernas, len(r.linhas)) == (10.0, (204,), 2)
+
+
+def test_planta_da_tampa_fecha_com_a_lista(desenhos, calculado):
+    """A soma das chamadas de cada posição nas duas plantas da tampa é a quantidade dela: as barras cortadas e o reforço
+    (um detalhe para as duas aberturas iguais, «2x...») contam uma vez só."""
+    from estructo.piscinas import processamento as pp
+    p, e, pav, pis = calculado
+    tampa = ar.armar_lajes(pp.calcular(p, e, pav, pis))[1]
+    soma = {}
+    for lado in ("positiva", "negativa"):
+        doc = desenhos[0][f"RES1 Tampa - Armadura {lado}"]
+        for o in doc.objetos:
+            if o.ferro is not None:
+                soma[o.ferro.marca] = soma.get(o.ferro.marca, 0) + (
+                    o.ferro.faixa[3] if o.ferro.faixa else o.ferro.quantidade)
+        assert sum(o.anotacao is not None and o.anotacao.texto == "DETALHE DE REFORÇO DA ABERTURA"
+                   for o in doc.objetos) == 1
+    assert soma == {int(q.nome[1:]): q.quantidade for q in tampa.armacao.posicoes}
+
+
+def test_formas_das_rodadas_de_23_12():
+    """Paredes de 20, H = 265, C30, c = 4,5 (2.º oráculo de formas, lido nas folhas do programa de referência): viga-parede
+    ø16 com ganchos de 21; horizontal interna 30/391/30; vertical 212/11; arranque de 74,5 (75 em cm inteiro) e 11;
+    cantos de 212 e 70; mísula do fundo na bitola do fundo (ø8, pontas de 24) e laço na da vertical."""
+    enc = [ar.Encontro("PAR.1", 0.10, 0.20, True, False), ar.Encontro("PAR.2", 3.90, 0.20, True, False)]
+    g = ar.GeometriaParede("PAR.3", True, True, 4.00, 0.20, 2.65, 0.20, 0.15, 2.50, 0.20, enc)
+    h = dp.Barra(6.3, 0.10)
+    pos = {p.papel: p for p in ar.armar_parede(g, ar.BarrasParede(h, h, h, h, dp.Barra(8.0, 0.10), 16.0, 2, 2), 0.045,
+                                               30.0).posicoes}
+    interna = [p.pernas for p in ar.armar_parede(g, ar.BarrasParede(h, h, h, h, h, 16.0, 2, 2), 0.045, 30.0).posicoes
+               if p.papel == "horizontal"]
+    assert pos["viga"].pernas == (21, 391, 21) and interna == [(10, 391, 10), (30, 391, 30)]
+    assert pos["vertical"].pernas == (212, 11) and pos["arranque"].pernas == (75, 11)
+    assert pos["canto"].pernas == (212,) and pos["arranque_canto"].pernas == (70,)
+    assert (pos["misula_fundo"].diametro, pos["misula_fundo"].pernas) == (8.0, (24, 64, 24))
+    assert pos["laco"].diametro == 6.3 and pos["laco"].pernas[0] == 11
+    assert [pos[k].quantidade for k in ("horizontal", "misula_fundo", "laco", "vertical", "arranque")] == [23, 36, 36, 72, 36]
 
 
 def test_memoria_do_reservatorio(desenhos):
     from estructo.aplicacoes import memorias as mm
-    m = mm.memoria_do_documento(desenhos[0]["RES1 PAR.1"])
+    m = mm.memoria_do_documento(desenhos[0]["RES1 - Fôrma"])
     assert m.elemento == "Reservatório RES1"
     assert {"Células", "Tampa e fundo", "Paredes no próprio plano (viga-parede)"} <= {s.titulo for s in m.secoes}
     assert "piscina" not in str(m.para_dict()).lower()

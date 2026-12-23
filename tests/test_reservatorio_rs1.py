@@ -189,13 +189,14 @@ def test_separar_membrana_a_mao():
 
 
 def test_viga_parede_minima_como_a_da_viga():
-    """b = 0,20, h = 2,45 (até o topo da tampa), C30: As,mín = 0,15 %·20·245 = 7,35 cm² → 3 camadas de 2 ø12,5
-    (6·1,227 = 7,36 cm²). Braço: l = 4,60 (eixo a eixo), l/h = 1,88: 0,15·(4,60 + 3·2,45) = 1,793 m."""
+    """Altura de eixo a eixo (D-2688): 2,45 (fundo da laje ao topo da tampa) − 0,20/2 − 0,12/2 = 2,29. b = 0,20, C30:
+    As,mín = 0,15 %·20·229 = 6,87 cm² → 3 camadas de 2 ø12,5 (6·1,227 = 7,36 cm²; 2 camadas de 2 ø16 dariam 8,04).
+    Braço: l = 4,60 (eixo a eixo), l/h = 2,009 ≥ 2, limite de 0,8·h = 1,832; 0,15·(4,60 + 3·2,29) = 1,7205 governa."""
     e, pav, pis = lancar(mr.modelo("Apoiado, 2 células desiguais"))
     c = pp.calcular(None, e, pav, pis)
     v = next(v for v in c.dimensionamento.vigas_parede if v.superficie == "PAR.2")
-    assert (v.vao, v.altura, v.braco) == pytest.approx((4.60, 2.45, 1.7925))
-    assert v.as_min == pytest.approx(7.35)
+    assert (v.vao, v.altura, v.braco) == pytest.approx((4.60, 2.29, 1.7205))
+    assert v.as_min == pytest.approx(6.87)
     assert (v.diametro, v.camadas_base) == (12.5, 3)
     assert v.texto(3) == "3x2 ø12,5 c/5"
 

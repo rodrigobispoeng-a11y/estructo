@@ -264,3 +264,92 @@ def test_comando_recusado_nao_deixa_parede_nem_piscina_no_modelo():
     with pytest.raises(cm.ComandoRecusado):
         h.executar(dif)
     assert not pav.paredes and not pav.piscinas and not pav.lajes
+
+
+# --- modelo: fora da grelha, tampa no 3D, painel ---------------------------------------------------------------------------
+@pytest.mark.parametrize("modelo", ["Enterrado, 1 célula", "Suspenso, 1 célula"])
+def test_fundo_fora_da_grelha_e_do_somatorio(modelo):
+    """O fundo no solo descarrega no terreno: a grelha e a carga do pavimento ficam iguais às de antes. O suspenso
+    chega ao edifício pelas reações das cascas, não pela laje de fundo."""
+    from estructo.analitico import grelha
+    from estructo.cargas import somatorios as som
+    from tests.test_cargas_k4a import _caso
+    proj, ed, tipo, _laje = _caso()
+    antes = grelha.gerar(proj, ed, tipo.id, 1)
+    cm.aplicar(ed, cr.lancar(ed, tipo.id, mr.modelo(modelo), (20.0, 0.0)))
+    fundo = tipo.piscinas[0].lajes[0]
+    depois = grelha.gerar(proj, ed, tipo.id, 1)
+    assert len(depois.barras) == len(antes.barras)
+    codigos = {d.codigo for d in depois.diagnosticos}
+    assert ("K3-PISCINA-ELEVADA" if modelo.startswith("Suspenso") else "K3-PISCINA-NO-SOLO") in codigos
+    assert "K6-DESCONEXO" not in codigos - {d.codigo for d in antes.diagnosticos}
+    assert not any(p.elemento_id == fundo for p in som.somar(proj, ed, tipo.id).parcelas)
+
+
+def test_tampa_no_3d_segue_as_paredes():
+    """Volume à mão, 2 células de 3,00 × 3,60 m por dentro, tampa de 15 cm, uma inspeção de 60 × 60 cm em cada:
+    2 × (3,00 × 3,60 − 0,36) × 0,15 = 3,132 m³ (o encontro com as paredes é delas)."""
+    from estructo.cena3d import Cena3D
+    from estructo.geometria import solidos as sl
+    e, pav = _edificio()
+    d = mr.modelo("Enterrado, 2 células")
+    d.vaos_x, d.vaos_y = [3.0, 3.0], [3.6]
+    cm.aplicar(e, cr.lancar(e, pav.id, d, (0.0, 0.0)))
+    pis = pav.piscinas[0]
+    tampa = sl.solidos_do_edificio(e)[pis.id]
+    assert len(tampa) == 2 and all(len(p.furos) == 1 for p in tampa)
+    assert sum(p.volume for p in tampa) == pytest.approx(3.132, abs=1e-6)
+    cena = Cena3D()
+    cena.carregar(e)
+    h = cm.alterar(e, pav.paredes[0].id, espessura=0.30)
+    cm.aplicar(e, h)
+    assert pis.id in cena.aplicar(h)                       # mudar a parede refaz a tampa
+    cm.aplicar(e, cm.alterar(e, pis.id, tampa_espessura=0.0))
+    assert sl.solidos_do_elemento(e, pis.id) == []
+
+
+def test_painel_do_reservatorio(janela_planta):  # noqa: F811
+    janela, _planta, ed, tipo = janela_planta
+    assert janela._executar_dominio(cr.lancar(ed, tipo.id, mr.modelo("Semienterrado, 1 célula"), (40.0, 40.0)))
+    pis = tipo.piscinas[0]
+    from estructo_ui.janelas import elementos as jel
+    a = jel.AtributosPiscina(pis, tipo, ed)
+    assert a.get("situacao") == "Semienterrado"
+    assert jel.descricao_da_piscina([pis]) is jel.DESCRICAO_RESERVATORIO
+    janela._selecionar_do_3d(frozenset({pis.id}))
+    assert janela.inspector.descricao is jel.DESCRICAO_RESERVATORIO
+
+
+def test_processamento_detalha_e_preserva_a_edicao():
+    """O detalhe sai no processamento, o editado à mão fica como o engenheiro deixou e ganha a marca de desatualizado
+    quando o reservatório muda; o que não foi editado é refeito."""
+    from estructo.aplicacoes import detalhar as dtl
+    from estructo.modelo import Projeto
+    from estructo.desenho import verificacao as vf
+    e, pav = _edificio()
+    proj = Projeto(edificios=[e])
+    cm.aplicar(e, cr.lancar(e, pav.id, mr.modelo("Enterrado, 1 célula"), (0.0, 0.0)))
+    r = dtl.detalhar(proj, e, ("piscinas",))
+    cm.aplicar(e, r.diferenca)
+    docs = [d for d in e.documentos if d.pavimento_id == pav.id]
+    assert docs and len(docs) == len(r.novos)
+    assert not dtl.detalhar(proj, e, ("piscinas",)).diferenca.alterados          # sem mudança, nada é refeito
+    folha = next(d for d in docs if (d.aplicacao or {}).get("barras"))
+    folha.verificacao = vf.EDITADA
+    folha.objetos.pop()
+    n = len(folha.objetos)
+    # a barra trocada no editor vira adotada: as outras folhas seguem, e a editada não fica desatualizada por isso
+    chave = next(iter(folha.aplicacao["barras"].values()))[0]
+    cm.aplicar(e, cm.alterar(e, pav.piscinas[0].id, barras_adotadas={chave: [10.0, 0.10]}))
+    r = dtl.detalhar(proj, e, ("piscinas",))
+    cm.aplicar(e, r.diferenca)
+    atual = next(d for d in e.documentos if d.id == folha.id)
+    assert len(atual.objetos) == n and not atual.desatualizado
+    memoria = next(d for d in e.documentos if (d.aplicacao or {}).get("memoria"))
+    assert memoria.nome in r.refeitos and "10" in str(memoria.aplicacao["memoria"])
+    cm.aplicar(e, cm.alterar(e, pav.piscinas[0].id, sobrecarga=40.0))
+    r = dtl.detalhar(proj, e, ("piscinas",))
+    cm.aplicar(e, r.diferenca)
+    atual = next(d for d in e.documentos if d.id == folha.id)
+    assert len(atual.objetos) == n and atual.desatualizado and atual.nome in r.desatualizados
+    assert r.refeitos

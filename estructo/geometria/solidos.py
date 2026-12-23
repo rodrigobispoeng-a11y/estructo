@@ -781,6 +781,36 @@ def solidos_da_parede(edificio, parede, pavimento_id: str) -> list[Prisma]:
     return saida
 
 
+def solidos_da_tampa(edificio, piscina, pavimento_id: str) -> list[Prisma]:
+    """RS.4: a laje de tampa do reservatório, com as aberturas de inspeção como furos, entre as faces das paredes que
+    chegam a ela (o encontro é da parede, sem volume repetido): um prisma por célula. É do próprio reservatório (não há
+    laje no pavimento para ela): o sólido leva o ID dele, e escolher a tampa no 3D escolhe o reservatório."""
+    from estructo.modelo import piscinas as ps
+    if not ps.eh_reservatorio(piscina) or float(piscina.tampa_espessura) <= 0:
+        return []
+    from estructo.piscinas import analise as an
+    from estructo.piscinas.modelo import entrada_da_piscina
+    pav = next((q for q in edificio.pavimentos if q.id == pavimento_id), None)
+    try:
+        entrada = entrada_da_piscina(edificio, pav, piscina)
+    except (an.PiscinaInvalida, AttributeError, TypeError, ValueError, ZeroDivisionError, IndexError, KeyError):
+        return []                                # dados incompletos: a conferência do reservatório já avisa
+    saida: list[Prisma] = []
+    for inst in _instancias(edificio, pavimento_id):
+        dz = inst.cota - float(pav.cota)
+        for t in entrada.tampas:
+            furos = [((x - lx / 2, y - ly / 2), (x + lx / 2, y - ly / 2), (x + lx / 2, y + ly / 2),
+                      (x - lx / 2, y + ly / 2)) for x, y, lx, ly in t.aberturas]
+            paredes = [ps.retangulo_do_trecho(p.p0, p.p1, p.espessura) for p in entrada.paredes
+                       if p.z_topo > t.z_fundo + 1e-6]
+            for contorno, vazios in _uniao_menos(t.contorno, (), [*paredes, *furos]):
+                saida.append(Prisma(f"{piscina.id}:{pavimento_id}:{inst.indice}:tampa{len(saida) + 1}", piscina.id,
+                                    "Laje", pavimento_id, inst.indice, _anti_horario(contorno),
+                                    tuple(_anti_horario(f) for f in vazios), t.z_fundo + dz, t.z_topo + dz,
+                                    nome=f"{piscina.nome} tampa"))
+    return saida
+
+
 def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
     """Prismas de um elemento pelo ID (abertura: os da laje que a hospeda)."""
     for pilar in edificio.pilares:
@@ -814,6 +844,9 @@ def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
         for par in getattr(pav, "paredes", ()):             # PS.3b
             if par.id == ident:
                 return solidos_da_parede(edificio, par, pav.id)
+        for pis in getattr(pav, "piscinas", ()):            # RS.4
+            if pis.id == ident:
+                return solidos_da_tampa(edificio, pis, pav.id)
     return []
 
 
@@ -917,4 +950,7 @@ def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
             saida[c.id] = solidos_da_cortina(edificio, c, pav.id)
         for par in getattr(pav, "paredes", ()):          # PS.3b
             saida[par.id] = solidos_da_parede(edificio, par, pav.id)
+        for pis in getattr(pav, "piscinas", ()):         # RS.4: a tampa do reservatório
+            if tampa := solidos_da_tampa(edificio, pis, pav.id):
+                saida[pis.id] = tampa
     return saida

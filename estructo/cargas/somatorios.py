@@ -161,10 +161,10 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
         ra = pt.ler(a, pavimento_id, ocorrencia)
         aberturas.setdefault(ra.laje_id, []).append([tuple(q) for q in ra.contorno])
     entre_faces = area_entre_faces(projeto, edificio)
-    from estructo.piscinas.cargas_edificio import lajes_das_piscinas_elevadas
-    elevadas = lajes_das_piscinas_elevadas(pav)           # D-834: chegam pelas reações da piscina (`_piscinas`)
+    from estructo.piscinas.cargas_edificio import lajes_das_piscinas
+    das_piscinas = lajes_das_piscinas(pav)           # D-834: chegam pelas reações (`_piscinas`) ou vão ao solo
     for laje in sorted(pav.lajes, key=ordem_estavel):
-        if laje.id in elevadas:
+        if laje.id in das_piscinas:
             continue
         r = pt.ler(laje, pavimento_id, ocorrencia)
         area = area_da_laje(r, aberturas.get(laje.id, []))

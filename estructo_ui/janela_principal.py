@@ -1239,7 +1239,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         elif self._tipo_da_selecao(itens) == "piscina":                    # PS.3b
             objetos = [o for o in (self._elemento_fora_da_arvore(i.data()[-1]) for i in itens) if o is not None]
             if objetos:
-                self.inspector.mostrar(jel.DESCRICAO_PISCINA,
+                self.inspector.mostrar(jel.descricao_da_piscina(objetos),
                                        [jel.AtributosPiscina(o, self._pavimento_do_objeto(o)) for o in objetos],
                                        objetos[0].nome)
         elif self._tipo_da_selecao(itens) == "referencia_externa":        # P.17g
@@ -2809,6 +2809,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         for classe, descricao, atributos in ((Parede, jel.DESCRICAO_PAREDE, jel.AtributosParede),        # PS.3b
                                              (Piscina, jel.DESCRICAO_PISCINA, jel.AtributosPiscina)):
             if objetos and all(isinstance(o, classe) for o in objetos):
+                if classe is Piscina:
+                    descricao = jel.descricao_da_piscina(objetos)       # RS.4
                 self.inspector.mostrar(descricao, [atributos(o, pav, self._edificio_do_pavimento(pav)) for o, pav in
                                                    ((o, self._pavimento_do_objeto(o)) for o in objetos)],
                                        objetos[0].nome)

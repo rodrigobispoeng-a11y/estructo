@@ -199,6 +199,8 @@ class EntradaPiscina:
     celulas: tuple[tuple[int, ...], ...] = ()    # índices de `regioes_agua` de cada célula; vazio = uma célula só
     sobrecarga_fundo: float = 0.0                # kPa
     misula: float = 0.0                          # m: cateto das mísulas; só no detalhamento (D-2680)
+    # RS.5: rigidez à torção das placas (fração da elástica); < 1 = modelo de grelha, sem torção nem Poisson (D-2689)
+    fator_torcao: float = 1.0
 
     @property
     def n_celulas(self) -> int:
@@ -625,22 +627,23 @@ def _pressao_na_tampa(e: EntradaPiscina, t: TampaCalc, caso: str) -> float:
     """kPa, > 0 para cima. O terreno acima da tampa pesa sobre ela; a sobrecarga do terreno só no que passar da
     sobrecarga de utilização da tampa, para não somar as duas (D-2682)."""
     s = e.solo
-    coberta = not e.elevada and s.cota_terreno > t.z_topo + TOL
     if caso == "SC":
         return -t.sobrecarga
+    if caso == "Q":
+        return -max(0.0, s.sobrecarga - t.sobrecarga) if not e.elevada and s.cota_terreno >= t.z_topo - TOL else 0.0
+    coberta = not e.elevada and s.cota_terreno > t.z_topo + TOL
     if not coberta:
         return 0.0
     if caso in ("SOLO", "SOLO_NA"):
         return -tensao_efetiva(s, s.cota_terreno, t.z_topo, caso == "SOLO_NA")
     if caso == "AGUA_EXT":
         return -_u(s, t.z_topo)
-    if caso == "Q":
-        return -max(0.0, s.sobrecarga - t.sobrecarga)
     return 0.0
 
 
 def _cascas_do_caso(e: EntradaPiscina, m: Malha, caso: str) -> list[cs.Casca]:
     E = e.e_concreto
+    nu_c = NU_CONCRETO if e.fator_torcao >= 1.0 else 0.0     # grelha: sem o efeito de Poisson (D-2689)
     s = e.solo
     celula = None                                            # AGUA_k: só a água da célula k (RS.1)
     if caso.startswith("AGUA_") and caso != "AGUA_EXT":
@@ -696,7 +699,8 @@ def _cascas_do_caso(e: EntradaPiscina, m: Malha, caso: str) -> list[cs.Casca]:
                     - (pressao_lado(e, caso, lp, jp, z, acima_p, zwp) if m.celula_lado[k][1] == celula else 0.0))
                 pres[i] = p_mais                             # na direção +n; e3 = −n (ordem dos nós)
             pres = [-p for p in pres]
-        out.append(cs.Casca(q, E, NU_CONCRETO, t, pressao=tuple(pres), carga=carga, kh=kh_el, kv=kv_el))
+        out.append(cs.Casca(q, E, nu_c, t, pressao=tuple(pres), carga=carga, kh=kh_el, kv=kv_el,
+                            f_torcao=e.fator_torcao))
     return out
 
 

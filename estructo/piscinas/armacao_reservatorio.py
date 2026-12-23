@@ -1,16 +1,17 @@
 """RS.2: as posições de armadura do reservatório, parede por parede, das barras do dimensionamento. Sem Qt.
 
 Pedido do Eng. Rodrigo (23/12/2026): «Adote o mesmo estilo de detalhamento» do programa de referência, «até obtermos o
-mesmo resultado». As formas e os comprimentos foram conferidos com o desenho-exemplo dele, barra a barra (D-2686). Cada
+mesmo resultado». As formas e os comprimentos foram conferidos, barra a barra, com o desenho-exemplo dele e com cinco
+reservatórios rodados nele (D-2686). Cada
 parede tem a sua folha e a sua numeração:
 
 - viga-parede: camadas de 2 barras a cada 5 cm no topo e na base, de face a face, com ganchos de 90°;
-- horizontais: as da face externa com ganchos dentro da malha das verticais; as da internas dobradas sobre a face externa da
-  parede do canto, ℓb além da face interna dela;
-- mísula do fundo: a diagonal de face a face, com pontas retas de 30ø;
+- horizontais: as da face externa com ganchos dentro da malha das verticais; as internas dobradas sobre a face externa da
+  parede do canto, com dobra de ℓb da vertical;
+- mísula do fundo: a diagonal de face a face, com pontas retas de 30ø, da maior armadura do fundo na direção dela;
 - laço da ligação com o fundo: abraça a parede e o fundo, 3/4 do traspasse além da mísula;
 - verticais: do traspasse dos arranques ao topo, com gancho de face a face;
-- arranques da face externa: ℓ0 = 1,1·ℓb além da mísula;
+- arranques da face externa: ℓb + 2c além da mísula (traspasse de ℓb com as verticais);
 - cantos: 4 verticais em cada encontro de paredes, com os arranques delas;
 - mísulas verticais: a diagonal de cada canto de célula. Contadas na parede paralela a x, para não entrar duas vezes.
 
@@ -86,7 +87,7 @@ class BarrasParede:
     h_interna: dp.Barra
     v_externa: dp.Barra
     v_interna: dp.Barra
-    fundo: dp.Barra                   # face superior do fundo, na direção transversal à parede
+    fundo: dp.Barra                   # a maior das duas faces do fundo, na direção transversal à parede
     viga: float                       # mm
     camadas_base: int
     camadas_topo: int
@@ -179,11 +180,19 @@ def _maior(*barras) -> dp.Barra:
     return max((b for b in barras if b is not None), key=lambda b: (b.area, b.diametro))
 
 
+def _aco(aco: str, phi: float) -> str:
+    """ø5 é CA-60 (NBR 7480, Tabela B.1): ancoragem com o η1 dele."""
+    return "CA-60" if phi < 6.0 else aco
+
+
 def armar_parede(g: GeometriaParede, b: BarrasParede, c: float, fck: float, aco: str = "CA-50", gama_c: float = 1.4,
                  gama_s: float = 1.15) -> ArmacaoParede:
     """As posições da parede com o cobrimento `c` (m)."""
     def lb(phi: float) -> float:
-        return anc.lb(fck, phi, aco, False, gama_c, gama_s) / 1000.0
+        return anc.lb(fck, phi, _aco(aco, phi), False, gama_c, gama_s) / 1000.0
+
+    def lb_cm(phi: float) -> int:
+        return round(lb(phi) * 100.0)
 
     pos: list[PosicaoParede] = []
 
@@ -193,7 +202,7 @@ def armar_parede(g: GeometriaParede, b: BarrasParede, c: float, fck: float, aco:
     reta = round((g.L - 2 * c) * 100)
     dobra = cm(g.t - 2 * c)
     # viga-parede
-    gancho = max(dobra, math.ceil(1.25 * b.viga - 1e-9))
+    gancho = max(dobra, math.floor(1.25 * b.viga + 1e-9) + 1)
     nova("viga", b.viga, (gancho, reta, gancho), b.camadas_base, 2, PASSO_CAMADAS,
          total=2 * (b.camadas_base + b.camadas_topo))
     # horizontais: entre as camadas da viga-parede de cima e de baixo, a primeira a um espaçamento delas
@@ -205,40 +214,41 @@ def armar_parede(g: GeometriaParede, b: BarrasParede, c: float, fck: float, aco:
 
     curto = max(cm(g.t - 2 * c - 2 * pv), 5)
     h_ext, h_int = b.h_externa, b.h_interna
-    longo_i, longo_e = (cm(lb(x.diametro) + _transversal(g)) for x in (h_int, h_ext))
+    longo = lb_cm(max(b.v_externa.diametro, b.v_interna.diametro))
     if g.contorno:
         nova("horizontal", h_ext.diametro, (curto, reta, curto), 1, linhas(h_ext.espacamento), h_ext.espacamento, "externa")
-        nova("horizontal", h_int.diametro, (longo_i, reta, longo_i), 1, linhas(h_int.espacamento), h_int.espacamento,
+        nova("horizontal", h_int.diametro, (longo, reta, longo), 1, linhas(h_int.espacamento), h_int.espacamento,
              "interna")
     elif str(h_ext) == str(h_int):
-        nova("horizontal", h_int.diametro, (longo_i, reta, longo_i), 2, linhas(h_int.espacamento), h_int.espacamento)
+        nova("horizontal", h_int.diametro, (longo, reta, longo), 2, linhas(h_int.espacamento), h_int.espacamento)
     else:
-        nova("horizontal", h_ext.diametro, (longo_e, reta, longo_e), 1, linhas(h_ext.espacamento), h_ext.espacamento,
+        nova("horizontal", h_ext.diametro, (longo, reta, longo), 1, linhas(h_ext.espacamento), h_ext.espacamento,
              "externa")
-        nova("horizontal", h_int.diametro, (longo_i, reta, longo_i), 1, linhas(h_int.espacamento), h_int.espacamento,
+        nova("horizontal", h_int.diametro, (longo, reta, longo), 1, linhas(h_int.espacamento), h_int.espacamento,
              "interna")
     # verticais e ligação com o fundo
     lados = 1 if g.contorno else 2
-    v_lig = _maior(b.v_interna, b.fundo) if g.contorno else _maior(b.v_interna, b.v_externa, b.fundo)
+    v_lig = _maior(b.v_interna, b.v_externa)
     livre = [y - x for x, y in g.vaos]
 
     def ao_longo(s: float) -> int:
         return sum(_n(v, s) for v in livre)
 
     if g.misula > 0:
-        ponta = cm(30 * v_lig.diametro / 1000.0)
-        nova("misula_fundo", v_lig.diametro, (ponta, _diagonal(g.t, g.fundo, g.misula, c), ponta), lados,
-             ao_longo(v_lig.espacamento), v_lig.espacamento)
-    l0 = {b_.diametro: cm(1.1 * lb(b_.diametro)) / 100.0 for b_ in (b.v_externa, b.v_interna, v_lig)}
+        ponta = cm(30 * b.fundo.diametro / 1000.0)
+        nova("misula_fundo", b.fundo.diametro, (ponta, _diagonal(g.t, g.fundo, g.misula, c), ponta), lados,
+             ao_longo(b.fundo.espacamento), b.fundo.espacamento)
+    l0 = {b_.diametro: lb_cm(b_.diametro) / 100.0 + 2 * c for b_ in (b.v_externa, b.v_interna, v_lig)}
     curta = cm(g.fundo + g.misula + 0.75 * l0[v_lig.diametro] - c)
     curta_h = cm(g.t + g.misula + 0.75 * l0[v_lig.diametro] - c)
-    lt, lf = dobra + 1, cm(g.fundo - 2 * c) + 1
+    folga = math.floor(v_lig.diametro / 10.0 + 1e-9)        # o laço passa por fora da barra da outra peça
+    lt, lf = dobra + folga, cm(g.fundo - 2 * c) + folga
     nova("laco", v_lig.diametro, (lt, curta, lt, lf, curta_h, lf), lados, ao_longo(v_lig.espacamento), v_lig.espacamento)
     arr = {d: g.fundo + g.misula + v for d, v in l0.items()}
 
     def vertical(bar) -> tuple[int, int]:
-        z0 = arr[bar.diametro] - lb(bar.diametro)
-        return cm(g.H - c - z0), dobra
+        z0 = arr[bar.diametro] - lb_cm(bar.diametro) / 100.0
+        return round(round((g.H - c - z0) * 100.0, 6)), dobra
 
     if str(b.v_externa) == str(b.v_interna):
         nova("vertical", b.v_interna.diametro, vertical(b.v_interna), 2, ao_longo(b.v_interna.espacamento),
@@ -294,9 +304,9 @@ def barras_da_parede(calc, p: an.ParedeCalc, g: GeometriaParede) -> BarrasParede
     lj = min(calc.entrada.lajes, key=lambda q: abs(q.z_media - p.z_base))
     v = next(x for x in calc.dimensionamento.vigas_parede if x.superficie == p.nome)
     canto = [_barra(calc, e.nome, "a", *r) for e in g.encontros for r in (("externa", "−"), ("interna", "+"))]
+    fundo = [_barra(calc, lj.nome, "b" if g.paralela_a_x else "a", r) for r in ("superior", "inferior")]
     b = BarrasParede(_barra(calc, p.nome, "a", *ext), _barra(calc, p.nome, "a", *inte), _barra(calc, p.nome, "b", *ext),
-                     _barra(calc, p.nome, "b", *inte), _barra(calc, lj.nome, "b" if g.paralela_a_x else "a", "superior"),
-                     v.diametro, v.camadas_base, v.camadas_topo, _maior(*canto) if any(canto) else None)
+                     _barra(calc, p.nome, "b", *inte), _maior(*fundo) if all(fundo) else None, v.diametro, v.camadas_base, v.camadas_topo, _maior(*canto) if any(canto) else None)
     if None in (b.h_externa, b.h_interna, b.v_externa, b.v_interna, b.fundo):
         raise ValueError(f"{p.nome}: parede com face sem barra no dimensionamento")
     return b
@@ -318,7 +328,7 @@ def armar_paredes(calc, crit: dp.CriteriosDimensionamento | None = None) -> list
 
 DOBRA_MINIMA = 0.05            # m: a tampa fina não dobra (o gancho não caberia entre as malhas)
 AFASTA_REFORCO = 0.05          # m: da borda da abertura à 1.ª barra de reforço, e entre elas
-PHI_DIAGONAL = 10.0            # mm
+PHI_DIAGONAL = PHI_REFORCO = 10.0            # mm
 
 
 @dataclass
@@ -339,11 +349,41 @@ class ArmacaoLaje:
     reforcos: list[ReforcoAbertura] = field(default_factory=list)
 
 
+def _linhas_da_malha(ent, laje, direcao: str, c: float) -> dict[tuple[float, float], list[tuple[float, float]]]:
+    """{(início, fim) da barra: faixas em que ela se repete} (m), na direção «a» (x) ou «b» (y). As faixas vão de face a
+    face das paredes paralelas às barras (sobre elas ficam as barras da viga-parede); a barra que chega a uma abertura
+    para a `c` da borda e continua do outro lado (D-2687)."""
+    i = 0 if direcao == "a" else 1
+    caixa = _caixa(laje.contorno)
+    ini, fim = caixa[i] + c, caixa[i + 2] - c
+    livres = [(caixa[1 - i], caixa[3 - i])]
+    for p in ent.paredes:
+        if abs(p.p0[1 - i] - p.p1[1 - i]) > TOL:                 # só as paralelas às barras
+            continue
+        v, e = p.p0[1 - i], p.espessura / 2
+        livres = [q for a, b in livres for q in ((a, min(b, v - e)), (max(a, v + e), b)) if q[1] - q[0] > TOL]
+    abert = [((x, y)[i], (lx, ly)[i] / 2, (x, y)[1 - i], (lx, ly)[1 - i] / 2)
+             for x, y, lx, ly in getattr(laje, "aberturas", ())]
+    saida: dict[tuple[float, float], list[tuple[float, float]]] = {}
+    for a, b in livres:
+        cotas = sorted({a, b, *(q for _s, _m, t, mt in abert for q in (t - mt, t + mt) if a + TOL < q < b - TOL)})
+        for v0, v1 in zip(cotas, cotas[1:]):
+            meio, trechos, s = (v0 + v1) / 2, [], ini
+            for u, mu, t, mt in sorted(abert):
+                if abs(meio - t) < mt:
+                    trechos.append((s, u - mu - c))
+                    s = u + mu + c
+            for q in (*trechos, (s, fim)):
+                if q[1] - q[0] > DOBRA_MINIMA:
+                    saida.setdefault((round(q[0], 4), round(q[1], 4)), []).append((v0, v1))
+    return saida
+
+
 def _reforcos(laje, malhas: dict, lb, c: float) -> list:
     """(diâmetro, comprimento em cm, face, direção, abertura, linhas) do reforço de cada abertura.
 
-    Paralelas às bordas, a área cortada: metade de cada lado, no mínimo 2 barras (NBR 6118:2023, 13.2.5 e 20.2), com ℓb
-    além da abertura; nos cantos, uma diagonal por face. Limitadas pelo cobrimento da borda da laje (D-2687)."""
+    Paralelas às bordas, ø10 com a área cortada, metade de cada lado (NBR 6118:2023, 13.2.5 e 20.2), com ℓb + 2h além da
+    abertura; nos cantos, uma diagonal por face. Limitadas pelo cobrimento da borda da laje (D-2687)."""
     xs, ys = [p[0] for p in laje.contorno], [p[1] for p in laje.contorno]
     lim = (min(xs) + c, min(ys) + c, max(xs) - c, max(ys) - c)
     saida = []
@@ -353,16 +393,18 @@ def _reforcos(laje, malhas: dict, lb, c: float) -> list:
             i = 0 if direcao == "a" else 1
             centro, vao, transversal = (x, y)[i], (lx, ly)[i], (lx, ly)[1 - i]
             outro = (x, y)[1 - i]
-            n = max(2, math.ceil((math.floor(transversal / barra.espacamento + TOL) + 1) / 2))
-            a = max(lim[i], centro - vao / 2 - lb(barra.diametro))
-            b = min(lim[i + 2], centro + vao / 2 + lb(barra.diametro))
+            cortada = _n(transversal, barra.espacamento) * dp.area_por_metro(barra.diametro, 1.0)
+            n = max(1, math.ceil(cortada / 2 / dp.area_por_metro(PHI_REFORCO, 1.0) - TOL))
+            alem = lb(PHI_REFORCO, False) + 2 * laje.espessura
+            a = max(lim[i], centro - vao / 2 - alem)
+            b = min(lim[i + 2], centro + vao / 2 + alem)
             linhas = []
             for sg in (-1.0, 1.0):
                 for k in range(n):
                     v = outro + sg * (transversal / 2 + AFASTA_REFORCO * (k + 1))
                     if lim[1 - i] <= v <= lim[3 - i]:
                         linhas.append(((a, v), (b, v)) if i == 0 else ((v, a), (v, b)))
-            saida.append((barra.diametro, cm(b - a), face, direcao, ab, linhas))
+            saida.append((PHI_REFORCO, cm(b - a), face, direcao, ab, linhas))
         for face in sorted({f for _d, f in malhas}):
             meio = lb(PHI_DIAGONAL) * math.sqrt(0.5)
             linhas = []
@@ -381,9 +423,9 @@ def armar_lajes(calc, crit: dp.CriteriosDimensionamento | None = None) -> list[A
     c = crit.cobrimento if ent.elevada else max(crit.cobrimento, crit.cobrimento_solo)
     aco = ACO.get(round(crit.fyk, 0), "CA-50")
 
-    def lb(phi: float) -> float:
+    def lb(phi: float, boa: bool = True) -> float:
         # laje com menos de 60 cm: as duas malhas com menos de 30 cm de concreto embaixo, boa aderência (9.3.1)
-        return anc.lb(ent.fck, phi, aco, True, crit.gama_c, crit.gama_s) / 1000.0
+        return anc.lb(ent.fck, phi, _aco(aco, phi), boa, crit.gama_c, crit.gama_s) / 1000.0
     saida = []
     for lj in (*ent.lajes, *ent.tampas):
         x0, y0, x1, y1 = _caixa(lj.contorno)
@@ -402,12 +444,15 @@ def armar_lajes(calc, crit: dp.CriteriosDimensionamento | None = None) -> list[A
             if a.barra is None:
                 avisos.append(f"{lj.nome} {a.direcao} {a.rotulo}: sem barra no dimensionamento; não detalhada.")
                 continue
-            longo, largo = (x1 - x0, y1 - y0) if a.direcao == "a" else (y1 - y0, x1 - x0)
-            reta = cm(longo - 2 * c)
             u = dobra >= DOBRA_MINIMA - TOL
-            n = math.floor((largo - 2 * c) / a.barra.espacamento + TOL) + 1
-            posicao(a.barra.diametro, "U" if u else "reta", (cm(dobra), reta, cm(dobra)) if u else (reta,),
-                    Trecho(lj.nome, a.direcao, a.rotulo, n, str(a.barra)))
+            for (ini, fim), faixas in _linhas_da_malha(ent, lj, a.direcao, c).items():
+                reta = cm(fim - ini)
+                inteira = abs(fim - ini - ((x1 - x0) if a.direcao == "a" else (y1 - y0)) + 2 * c) < TOL
+                partes = [(faixas, None)] if inteira else [([q], (ini, fim, *q)) for q in faixas]
+                for parte, corte in partes:
+                    n = sum(_n(q[1] - q[0], a.barra.espacamento) for q in parte)
+                    posicao(a.barra.diametro, "U" if u else "reta", (cm(dobra), reta, cm(dobra)) if u else (reta,),
+                            Trecho(lj.nome, a.direcao, a.rotulo, n, str(a.barra), corte=corte))
             malhas[a.direcao, a.rotulo] = a.barra
         reforcos = []
         if getattr(lj, "aberturas", ()):

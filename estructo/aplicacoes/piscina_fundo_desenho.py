@@ -40,6 +40,7 @@ from estructo.desenho import ferro_desenho as fd
 from estructo.desenho.cotas import largura_do_texto_mm
 from estructo.desenho.detalhes_tipicos import Primitiva
 from estructo.desenho.ferro_desenho import Ferro
+from estructo.desenho.ferros import aco_da_bitola
 from estructo.piscinas import armacao as ar
 
 ESCALA_PADRAO = 25            # todo o detalhamento da piscina em 1:25 (pedido de 28/11/2026 17h11 Cuiabá)
@@ -85,7 +86,8 @@ def _ferro(arm: ar.ArmacaoPiscina, pos: ar.PosicaoPiscina, tr: ar.Trecho, caixa:
         ini, fim = (x0 + cs, u), (x1 - cs, u)
     if dobra == 0.0:
         pts = pts[1:3]
-    return Ferro(pontos=pts, bitola=pos.diametro, aco=ACOS.get(arm.aco, "50A"), marca=int(pos.nome[1:]),
+    return Ferro(pontos=pts, bitola=pos.diametro,
+                 aco=aco_da_bitola(pos.diametro, ACOS.get(arm.aco, "50A")), marca=int(pos.nome[1:]),
                  faixa=[ini, fim, _espacamento(tr), tr.quantidade], tipo="generico", comprimento_cm=pos.comprimento,
                  arcos=None if pos.diametro >= ld.BITOLA_COM_ARCO else [])
 
@@ -326,7 +328,7 @@ def documento(calc, face: str, escala: int = ESCALA_PADRAO, arm: ar.ArmacaoPisci
     caixa = ar._caixa(lj.contorno)
     apoios = ar.caixa_de_armacao(calc.entrada, lj)
     trechos = [(pos, tr) for pos in arm.posicoes if pos.parte == "fundo" for tr in pos.trechos
-               if tr.superficie == lj.nome and tr.rotulo == face]
+               if tr.superficie == lj.nome and tr.rotulo == face and tr.corte is None]
     if not trechos:
         return None
     x0, y0, x1, y1 = caixa

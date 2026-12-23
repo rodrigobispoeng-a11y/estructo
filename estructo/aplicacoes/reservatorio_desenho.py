@@ -34,6 +34,7 @@ from estructo.desenho import documento as dd
 from estructo.desenho import ferro_desenho as fd
 from estructo.desenho.detalhes_tipicos import Primitiva
 from estructo.desenho.ferro_desenho import Ferro
+from estructo.desenho.ferros import aco_da_bitola
 from estructo.desenho.fonte_romans import largura_do_texto
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.piscinas import armacao_reservatorio as ar
@@ -42,6 +43,10 @@ ESCALA = 50
 AMPLIACAO = 2.0                    # corte e mísulas em 1:25 dentro da folha em 1:50
 FORMATO = fd.FORMATO_ESCRITORIO
 AFASTA_MEDIDA = 1.05               # t: do eixo da barra ao centro do texto da medida
+AFASTA_CORTADAS_MM = 14.0          # papel, da planta à 1.ª fileira das barras cortadas pela abertura (o título da parede cabe)
+PASSO_CORTADAS_MM = 9.0            # e entre as fileiras
+AFASTA_FAIXA = 0.45                # m: da borda da tampa à faixa das barras cortadas
+AFASTA_DETALHE_MM = 6.0            # e da última fileira ao detalhe do reforço da abertura
 ABAIXO_MM = 3.2                    # base da chamada embaixo da barra (1,2 mm livres + 2 mm de texto)
 
 
@@ -62,7 +67,8 @@ def _ferro(f: sd._Folha, arm: ar.ArmacaoParede, pos: ar.PosicaoParede, pts, trec
                     f"C={pos.comprimento}"
             fracao = max(0.5, (largura_do_texto(texto, sd.TEXTO_MM) / 2 + 1.0) * f.mm / math.dist(a, b))
     f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
-        pontos=[tuple(p) for p in pts], bitola=pos.diametro, aco=ACOS[arm.aco], marca=int(pos.nome[1:]),
+        pontos=[tuple(p) for p in pts], bitola=pos.diametro,
+        aco=aco_da_bitola(pos.diametro, ACOS[arm.aco]), marca=int(pos.nome[1:]),
         quantidade=quantidade, grupos=grupos, tipo="generico", comprimento_cm=pos.comprimento,
         espacamento_chamada=pos.espacamento, ampliacao=ampliacao, arcos=[],
         chamada=list(chamada) if chamada else None, chamada_uma_linha=chamada is not None,
@@ -520,50 +526,133 @@ def documentos_das_paredes(calc) -> list[dd.DocumentoDesenho]:
     return [documento_da_parede(a, calc.nome) for a in ar.armar_paredes(calc)]
 
 
-def _objetos_da_abertura(arm: ar.ArmacaoLaje, face: str) -> list[dd.ObjetoDesenho]:
-    """As aberturas (contorno e X) e o reforço da face. A chamada fica numa barra de cada direção; as outras barras
-    da mesma posição saem só no traço."""
+def _linha(pts, nivel, fechada=False) -> dd.ObjetoDesenho:
+    return dd.ObjetoDesenho(nivel=nivel, primitiva=Primitiva("Polilinha", [tuple(p) for p in pts], fechada=fechada))
+
+
+def _contorno_da_abertura(x: float, y: float, lx: float, ly: float) -> list[dd.ObjetoDesenho]:
+    """O contorno e o X da abertura."""
+    c = [(x - lx / 2, y - ly / 2), (x + lx / 2, y - ly / 2), (x + lx / 2, y + ly / 2), (x - lx / 2, y + ly / 2)]
+    return [_linha(c, pf.N_FORMA, True), _linha((c[0], c[2]), pf.N_FORMA), _linha((c[1], c[3]), pf.N_FORMA)]
+
+
+def _reforco_da_face(arm: ar.ArmacaoLaje, reforcos: list, vezes: int) -> list[dd.ObjetoDesenho]:
+    """O reforço de uma abertura numa face, com as chamadas fora de todas as barras. A chamada fica numa barra de cada
+    posição; as outras saem só no traço. `vezes`: quantas aberturas têm este mesmo reforço."""
     objetos = []
-    linha = lambda pts, nivel, fechada=False: objetos.append(
-        dd.ObjetoDesenho(nivel=nivel, primitiva=Primitiva("Polilinha", [tuple(p) for p in pts], fechada=fechada)))
-    for x, y, lx, ly in getattr(arm.laje, "aberturas", ()):
-        c = [(x - lx / 2, y - ly / 2), (x + lx / 2, y - ly / 2), (x + lx / 2, y + ly / 2), (x - lx / 2, y + ly / 2)]
-        linha(c, pf.N_FORMA, True)
-        linha((c[0], c[2]), pf.N_FORMA)
-        linha((c[1], c[3]), pf.N_FORMA)
     posicoes = {p.nome: p for p in arm.armacao.posicoes}
-    for rf in arm.reforcos:
-        if rf.face != face:
-            continue
+    todos = [q for o in reforcos for ln in o.linhas for q in ln]
+    for rf in reforcos:
         p, n = posicoes[rf.posicao], len(rf.linhas)
         # a mesma barra nas duas direções: uma chamada só, com as barras dos quatro lados
-        iguais = [o for o in arm.reforcos if (o.face, o.abertura, o.posicao) == (face, rf.abertura, rf.posicao)]
+        iguais = [o for o in reforcos if o.posicao == rf.posicao]
         if len(iguais) > 1 and rf.direcao == "b":
-            for ln in rf.linhas:
-                linha(ln, pf.N_FERRO)
+            objetos += [_linha(ln, pf.N_FERRO) for ln in rf.linhas]
             continue
         # a barra de fora do lado de baixo (direção x) ou da esquerda (y); a diagonal de cima à direita
         k = 0 if rf.direcao == "diagonal" else n // 2 - 1
-        for i, ln in enumerate(rf.linhas):
-            if i != k:
-                linha(ln, pf.N_FERRO)
-        # a chamada da barra paralela sai para fora de todo o reforço da abertura (não cruza as outras barras)
-        pts = [q for o in arm.reforcos if (o.face, o.abertura) == (rf.face, rf.abertura) for ln in o.linhas for q in ln]
+        objetos += [_linha(ln, pf.N_FERRO) for i, ln in enumerate(rf.linhas) if i != k]
         i = 1 if rf.direcao == "a" else 0
         if rf.direcao == "diagonal":                     # a de cima à direita: para fora, na direção (1, 1)
-            fora = max(0.0, max(sum(q) for q in pts) - sum(rf.linhas[k][0])) * math.sqrt(0.5)
+            fora = max(0.0, max(sum(q) for q in todos) - sum(rf.linhas[k][0])) * math.sqrt(0.5)
         else:
-            fora = rf.linhas[k][0][i] - min(q[i] for q in pts)
+            fora = rf.linhas[k][0][i] - min(q[i] for q in todos)
         fora *= 1000.0 / ESCALA
-        f = Ferro(pontos=[tuple(q) for q in rf.linhas[k]], bitola=p.diametro, aco=ACOS[arm.armacao.aco],
-                  marca=int(p.nome[1:]), quantidade=sum(len(o.linhas) for o in iguais),
-                  grupos=1 if rf.direcao == "diagonal" else 2 * len(iguais), tipo="generico",
+        f = Ferro(pontos=[tuple(q) for q in rf.linhas[k]], bitola=p.diametro,
+                  aco=aco_da_bitola(p.diametro, ACOS[arm.armacao.aco]), marca=int(p.nome[1:]),
+                  quantidade=vezes * sum(len(o.linhas) for o in iguais), grupos=vezes, tipo="generico",
                   comprimento_cm=p.comprimento, arcos=[],
                   chamada_abaixo_mm=fora + ABAIXO_MM if rf.direcao == "a" else -fora - fd.AFASTAMENTO_TEXTO_MM)
-        if rf.direcao == "b":                            # sobe, para não encostar na chamada da outra direção
-            f.chamada_fracao = 0.5 + 6.0 * ESCALA / 1000.0 / math.dist(*rf.linhas[k])
         objetos.append(dd.ObjetoDesenho(nivel=pf.N_FERRO, ferro=f))
     return objetos
+
+
+def _objetos_da_abertura(arm: ar.ArmacaoLaje, face: str) -> list[dd.ObjetoDesenho]:
+    """As aberturas na planta e, à direita dela, o detalhe do reforço de cada tipo de abertura (como o desenho de
+    referência): aberturas com as mesmas barras saem num detalhe só, com o número de vezes na chamada."""
+    aberturas = getattr(arm.laje, "aberturas", ())
+    if not aberturas:
+        return []
+    objetos = [o for ab in aberturas for o in _contorno_da_abertura(*ab)]
+    tipos: dict[tuple, list] = {}
+    for ab in aberturas:
+        do_furo = [r for r in arm.reforcos if (r.face, r.abertura) == (face, ab)]
+        chave = (ab[2:], *((r.posicao, r.direcao, *(round(q[i] - ab[i], 2) for ln in r.linhas for q in ln for i in (0, 1)))
+                           for r in do_furo))
+        tipos.setdefault(chave, []).append((ab, do_furo))
+    mm = ESCALA / 1000.0
+    _x0, _y0, x, topo = ar._caixa(arm.laje.contorno)
+    fileiras = len(_fileiras_cortadas(arm, face, "b"))
+    x += (AFASTA_CORTADAS_MM + fileiras * PASSO_CORTADAS_MM + AFASTA_DETALHE_MM) * mm
+    for grupo in tipos.values():
+        ab, do_furo = grupo[0]
+        pts = [q for r in do_furo for ln in r.linhas for q in ln]
+        if not pts:
+            continue
+        titulo = "DETALHE DE REFORÇO DA ABERTURA"
+        dx, dy = x - min(q[0] for q in pts), topo - 8.0 * mm - max(q[1] for q in pts)
+        movidos = [ar.ReforcoAbertura(r.posicao, r.face, r.direcao, r.abertura,
+                                      [tuple((q[0] + dx, q[1] + dy) for q in ln) for ln in r.linhas]) for r in do_furo]
+        objetos += _contorno_da_abertura(ab[0] + dx, ab[1] + dy, *ab[2:])
+        objetos += _reforco_da_face(arm, movidos, len(grupo))
+        objetos.append(pf._texto(pf.N_ROTULO, titulo, (x, topo), sd.TEXTO_MM * 1.25))
+        x += max(max(q[0] for q in pts) - min(q[0] for q in pts) + 14.0 * mm,
+                 largura_do_texto(titulo, sd.TEXTO_MM * 1.25) * mm + 4.0 * mm)
+    return objetos
+
+
+def _fileiras_cortadas(arm: ar.ArmacaoLaje, face: str, direcao: str) -> dict[tuple, list]:
+    """{((início, fim, posição), ...) das barras de uma fileira: faixas}: aberturas alinhadas que cortam as mesmas barras no
+    mesmo lugar saem numa fileira só."""
+    por_faixa: dict[tuple, list] = {}
+    for p in arm.armacao.posicoes:
+        for t in p.trechos:
+            if t.corte is not None and (t.direcao, t.rotulo) == (direcao, face):
+                por_faixa.setdefault(t.corte[2:], []).append((*t.corte[:2], p.nome, t.quantidade, pf._espacamento(t)))
+    fileiras: dict[tuple, list] = {}
+    for faixa, partes in sorted(por_faixa.items()):
+        fileiras.setdefault(tuple(sorted(partes)), []).append(faixa)
+    return fileiras
+
+
+def _objetos_cortados(arm: ar.ArmacaoLaje, face: str) -> list[dd.ObjetoDesenho]:
+    """As barras que a abertura corta, fora da planta e na projeção delas: as paralelas a x embaixo, as paralelas a y à
+    direita (como o desenho de referência). Uma linha para cada fileira de barras, com a faixa dela na planta."""
+    f = sd._Folha(ESCALA)
+    x0, y0, x1, _y1 = ar._caixa(arm.laje.contorno)
+    posicoes = {p.nome: p for p in arm.armacao.posicoes}
+    objetos = []
+    sg = 1.0 if face == "inferior" else -1.0                 # as dobras para dentro da laje, rebatidas
+    for direcao in ("a", "b"):
+        for k, (partes, faixas) in enumerate(_fileiras_cortadas(arm, face, direcao).items()):
+            afasta = (AFASTA_CORTADAS_MM + k * PASSO_CORTADAS_MM) * f.mm
+            for ini, fim, nome, quantidade, espacamento in partes:
+                p = posicoes[nome]
+                dobra = p.pernas[0] / 100.0 if len(p.pernas) > 1 else 0.0
+                if direcao == "a":
+                    y = y0 - afasta
+                    pts = [(ini, y + sg * dobra), (ini, y), (fim, y), (fim, y + sg * dobra)]
+                else:
+                    x = x1 + afasta
+                    pts = [(x - sg * dobra, ini), (x, ini), (x, fim), (x - sg * dobra, fim)]
+                pts = pts if dobra else pts[1:3]
+                objetos.append(dd.ObjetoDesenho(nivel=pf.N_FERRO, ferro=Ferro(
+                    pontos=pts, bitola=p.diametro, aco=aco_da_bitola(p.diametro, ACOS[arm.armacao.aco]),
+                    marca=int(nome[1:]), quantidade=quantidade * len(faixas), tipo="generico",
+                    comprimento_cm=p.comprimento, espacamento_chamada=espacamento, arcos=[],
+                    chamada_abaixo_mm=ABAIXO_MM if sg > 0 or not dobra else -fd.AFASTAMENTO_TEXTO_MM,
+                    chamada_trecho=1 if dobra else 0)))
+                if dobra:
+                    _medida(f, pts[1], pts[2], p.pernas[1], sg)     # do lado das dobras; a chamada, do outro
+                    _medida(f, pts[0], pts[1], p.pernas[0], -sg)
+                    _medida(f, pts[2], pts[3], p.pernas[0], -sg)
+            nomes = " ".join(dict.fromkeys(q[2] for q in partes))
+            livre = (x0 if direcao == "a" else y0) + AFASTA_FAIXA
+            for a, b in faixas:
+                _faixa(f, *(((livre, a), (livre, b)) if direcao == "a" else ((a, livre), (b, livre))), nomes)
+    for o in f.objetos:                              # nos níveis da planta de lajes
+        o.nivel = pf.N_FERRO if o.anotacao is None else pf.N_ROTULO
+    return [*objetos, *f.objetos]
 
 
 def documentos_das_lajes(calc) -> list[dd.DocumentoDesenho]:
@@ -575,7 +664,7 @@ def documentos_das_lajes(calc) -> list[dd.DocumentoDesenho]:
                        for x, y, lx, ly in getattr(arm.laje, "aberturas", ()))
         for face, _rotulo in pf.FACES:
             doc = pf.documento(calc, face, ESCALA, arm.armacao, arm.laje.nome, lj=arm.laje,
-                               extras=_objetos_da_abertura(arm, face), evitar=evitar, tipo="RESERVATÓRIO")
+                               extras=[*_objetos_da_abertura(arm, face), *_objetos_cortados(arm, face)], evitar=evitar, tipo="RESERVATÓRIO")
             if doc is not None:
                 doc.aplicacao["barras"] = {p.nome[1:]: [f"{t.superficie}|{t.direcao}|{t.rotulo}" for t in p.trechos]
                                            for p in arm.armacao.posicoes
@@ -584,12 +673,22 @@ def documentos_das_lajes(calc) -> list[dd.DocumentoDesenho]:
     return saida
 
 
+def _calculo_da_peca(calc, superficie: str) -> dict[str, list[float]]:
+    """{"direção|face": [Md, Nd] do pico no ELU, kN·m/m e kN/m}: muda quando o reservatório muda, e não quando só a barra é
+    trocada. É por ele que a folha editada à mão ganha a marca de desatualizada (`detalhar.mesmo_calculo`)."""
+    return {f"{a.direcao}|{a.rotulo}": [round(float(a.pico_elu.get(k, 0.0)), 1) + 0.0 for k in ("Md", "Nd")]
+            for a in calc.dimensionamento.armaduras if a.superficie == superficie}
+
+
 def documentos(calc) -> list[dd.DocumentoDesenho]:
     """Todo o detalhamento do reservatório: a fôrma, uma folha por parede e as plantas do fundo e da tampa. A memória de
-    cálculo vai gravada na folha da primeira parede, para o memorial ler sem refazer a análise em cascas."""
+    cálculo vai gravada na fôrma, que não tem barras a editar: o memorial a lê sem refazer a análise em cascas, e ela
+    acompanha o cálculo mesmo com as folhas de armadura editadas."""
     from estructo.aplicacoes import reservatorio_forma_desenho as rf
     from estructo.piscinas import memoria_piscina as mpi
-    paredes = documentos_das_paredes(calc)
-    if paredes:
-        paredes[0].aplicacao["memoria"] = mpi.memoria(calc).para_dict()
-    return [rf.documento(calc), *paredes, *documentos_das_lajes(calc)]
+    paredes, lajes = documentos_das_paredes(calc), documentos_das_lajes(calc)
+    for doc in (*paredes, *lajes):
+        doc.aplicacao["calculo"] = _calculo_da_peca(calc, doc.aplicacao.get("parede") or doc.aplicacao.get("fundo", ""))
+    forma = rf.documento(calc)
+    forma.aplicacao["memoria"] = mpi.memoria(calc).para_dict()
+    return [forma, *paredes, *lajes]

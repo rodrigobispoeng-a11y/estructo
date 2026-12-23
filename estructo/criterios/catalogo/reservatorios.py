@@ -37,6 +37,18 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("reservatorios_retracao", "Reservatórios: armadura mínima de deformação imposta", _G, False, 0.0,
                       0.0, "adimensional", "NBR 6118:2023, 17.3.5.2.2; desligado, D-2684", _B_ESC, _AFETA,
                       tipo="sim/não"),
+    DefinicaoCriterio("reservatorios_espacamentos_padrao", "Reservatórios: só espaçamentos de 7,5, 10, 15 e 20 cm", _G,
+                      True, 0.0, 0.0, "adimensional", "Tabela de alojamento usual; NBR 6118:2023, 20.1; D-2688", _B_ESC,
+                      _AFETA, tipo="sim/não"),
+    DefinicaoCriterio("reservatorios_momento_no_eixo", "Reservatórios: momento dos encontros no eixo das peças", _G, True,
+                      0.0, 0.0, "adimensional", "NBR 6118:2023, 14.6.2.4, sem o arredondamento; D-2689", _B_ESC, _AFETA,
+                      tipo="sim/não"),
+    DefinicaoCriterio("reservatorios_fator_torcao", "Reservatórios: rigidez à torção das placas (fração da elástica)",
+                      _G, 0.01, 0.001, 1.0, "adimensional", "NBR 6118:2023, 14.6.6.2 (grelha sem torção); D-2689",
+                      _B_ESC, _AFETA),
+    DefinicaoCriterio("reservatorios_solo_horizontal", "Reservatórios: reação horizontal do solo sob o fundo (fração da "
+                      "vertical)", _G, 0.001, 0.0001, 1.0, "adimensional",
+                      "Hipótese: base sem atrito, a tração do fundo fica no fundo; D-2689", _B_ESC, _AFETA),
 )
 
 ELEMENTOS: dict[str, tuple[str, ...]] = {c.chave: ("Reservatórios",) for c in CRITERIOS}

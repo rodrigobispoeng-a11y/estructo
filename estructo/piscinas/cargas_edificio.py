@@ -21,9 +21,11 @@ def piscinas_elevadas(pavimento) -> list:
     return [p for p in getattr(pavimento, "piscinas", ()) or () if getattr(p, "elevada", False)]
 
 
-def lajes_das_piscinas_elevadas(pavimento) -> set[str]:
-    """IDs das lajes de fundo das piscinas elevadas do pavimento (fora da grelha e do somatório)."""
-    return {i for p in piscinas_elevadas(pavimento) for i in p.lajes}
+def lajes_das_piscinas(pavimento) -> set[str]:
+    """IDs das lajes de fundo das piscinas e dos reservatórios do pavimento, fora da grelha e do somatório: a elevada chega
+    ao edifício pelas reações; a que está no solo descarrega direto no terreno (RS.4: na grelha, sem apoio, era um
+    mecanismo)."""
+    return {i for p in getattr(pavimento, "piscinas", ()) or () for i in p.lajes}
 
 
 def reacoes(projeto, edificio, pavimento, piscina) -> list[tuple[tuple[float, float], float, float]]:

@@ -25,6 +25,7 @@ from estructo.piscinas import analise as an
 
 BITOLAS_VIGA = (10.0, 12.5, 16.0, 20.0, 25.0)
 CAMADAS_MAX = 5
+CAMADAS_FINA = 3                  # até ø12,5: a partir daí passa para a bitola maior, como a tabela de referência (D-2688)
 PASSO_CAMADAS = 0.05       # m: as camadas a cada 5 cm
 
 
@@ -100,13 +101,27 @@ def vao_da_parede(e: an.EntradaPiscina, p: an.ParedeCalc) -> float:
     return max(b - a for a, b in itertools.pairwise(s))
 
 
+def escolher_barras(nec_base: float, nec_topo: float) -> tuple[float, int, int] | None:
+    """(ø, camadas na base, camadas no topo) de menor área para as áreas necessárias (cm²): camadas de 2 barras, a mesma
+    bitola em cima e embaixo; None se nenhuma cabe (D-2688)."""
+    melhor = None
+    for phi in BITOLAS_VIGA:
+        a = 2.0 * math.pi * (phi / 20.0) ** 2
+        nb, nt = (max(1, math.ceil(x / a - 1e-9)) for x in (nec_base, nec_topo))
+        if max(nb, nt) > (CAMADAS_FINA if phi < 16.0 else CAMADAS_MAX):
+            continue
+        chave = (round((nb + nt) * a, 6), nb + nt)
+        if melhor is None or chave < melhor[0]:
+            melhor = (chave, (phi, nb, nt))
+    return melhor[1] if melhor else None
+
+
 def dimensionar_viga_parede(r: an.ResultadoPiscina, sup: an.Superficie, p: an.ParedeCalc, elu, crit) -> VigaParede:
     """`elu`: [(combinação, esforços de toda a malha)]."""
     e = r.entrada
     idx = np.array(sup.elementos, dtype=int)
-    base = max(0.0, max((lj.espessura for lj in e.lajes if abs(lj.z_media - p.z_base) < 1e-6), default=0.0) / 2)
-    topo = min([p.z_topo] + [t.z_topo for t in e.tampas])
-    h = topo - (p.z_base - base)
+    topo = min([p.z_topo] + [t.z_media for t in e.tampas])
+    h = topo - p.z_base          # do eixo do fundo ao da tampa (ou ao topo livre), como o programa de referência (D-2688)
     vao = vao_da_parede(e, p)
     zi = braco_viga_parede(vao, h)
     mb = mt = 0.0
@@ -120,16 +135,7 @@ def dimensionar_viga_parede(r: an.ResultadoPiscina, sup: an.Superficie, p: an.Pa
     fyd = crit.fyk / crit.gama_s * 1000.0
     as_min = dm.rho_min(e.fck, crit.fyk, crit.gama_c, crit.gama_s) * p.espessura * h * 1e4
     as_b, as_t = mb / (zi * fyd) * 1e4, mt / (zi * fyd) * 1e4
-    nec = (max(as_b, as_min), max(as_t, as_min))
-    melhor = None
-    for phi in BITOLAS_VIGA:
-        a = 2.0 * math.pi * (phi / 20.0) ** 2
-        nb, nt = (max(2, math.ceil(x / a - 1e-9)) for x in nec)
-        if max(nb, nt) > CAMADAS_MAX:
-            continue
-        chave = ((nb + nt) * a, nb + nt)
-        if melhor is None or chave < melhor[0]:
-            melhor = (chave, phi, nb, nt)
-    atende = melhor is not None
-    phi, nb, nt = melhor[1:] if atende else (BITOLAS_VIGA[-1], CAMADAS_MAX, CAMADAS_MAX)
+    barras = escolher_barras(max(as_b, as_min), max(as_t, as_min))
+    atende = barras is not None
+    phi, nb, nt = barras or (BITOLAS_VIGA[-1], CAMADAS_MAX, CAMADAS_MAX)
     return VigaParede(sup.nome, vao, h, zi, mb, mt, as_b, as_t, as_min, phi, nb, nt, pico, atende)

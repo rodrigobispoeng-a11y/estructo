@@ -122,7 +122,9 @@ def criterios_de_dimensionamento(projeto, edificio, piscina):
         return dp.CriteriosDimensionamento(
             cobrimento=float(c("reservatorios_cobrimento")), cobrimento_solo=float(c("reservatorios_cobrimento_solo")),
             wk_limite=float(c("reservatorios_wk_limite")), wk_pela_altura=bool(c("reservatorios_wk_pela_altura")),
-            retracao=bool(c("reservatorios_retracao")), bitolas=dp.BITOLAS_RESERVATORIO)
+            retracao=bool(c("reservatorios_retracao")), bitolas=dp.BITOLAS_RESERVATORIO,
+            espacamentos=dp.ESPACAMENTOS_RESERVATORIO if c("reservatorios_espacamentos_padrao") else (),
+            momento_no_eixo=bool(c("reservatorios_momento_no_eixo")))
     return dp.CriteriosDimensionamento(cobrimento=float(c("piscinas_cobrimento")),
                                        cobrimento_solo=float(c("piscinas_cobrimento_solo")),
                                        wk_limite=float(c("piscinas_wk_limite")),
@@ -365,6 +367,10 @@ def entrada_da_piscina(edificio, pavimento, piscina, *, projeto=None, malha: flo
     solo = an.SoloCalc(cota_terreno=cota - float(piscina.desnivel_terreno), kv=kv, gama=float(herda("gama")),
                        gama_sat=float(gama_sat), phi=float(herda("phi")), sobrecarga=float(herda("sobrecarga")),
                        nivel_agua=na)
+    torcao = 1.0
+    if reservatorio:
+        solo = replace(solo, kh=kv * float(criterio(projeto, edificio, "reservatorios_solo_horizontal", piscina.id)))
+        torcao = float(criterio(projeto, edificio, "reservatorios_fator_torcao", piscina.id))
     base = piscina.fck or getattr(pavimento, "fck", None) or edificio.fck
     # fck diferenciado de parede ou laje: o menor governa (a favor da segurança, sem fck por superfície; revisão PS.3b)
     proprios = [float(x.fck) for x in (*(paredes_m[i] for i in piscina.paredes), *(lajes_m[i] for i in piscina.lajes))
@@ -374,7 +380,7 @@ def entrada_da_piscina(edificio, pavimento, piscina, *, projeto=None, malha: flo
                              fatores=fatores, cargas_area=tuple(cargas), niveis_agua=niveis, apoios=apoios,
                              reservatorio=reservatorio, tampas=tampas, celulas=celulas,
                              sobrecarga_fundo=float(piscina.sobrecarga_fundo) if reservatorio else 0.0,
-                             misula=float(piscina.misula) if reservatorio else 0.0)
+                             misula=float(piscina.misula) if reservatorio else 0.0, fator_torcao=torcao)
 
 
 def apoios_da_piscina(edificio, pavimento, lajes) -> tuple:

@@ -25,6 +25,7 @@ Formulação, no plano médio do elemento (eixos locais abaixo):
 - S.7b1: carga uniforme por área em vetor global (peso próprio), nodal consistente ∫N·q dA; modificadores do conjunto
   de rigidez: f_membrana multiplica a membrana e o drilling, f_flexao a flexão e o cortante transversal (hipótese:
   o cortante segue a flexão, como na placa de Reissner-Mindlin em que os dois vêm do mesmo campo de rotações; D-194).
+- RS.5: f_torcao multiplica só a rigidez à torção da placa (D66), para o modelo sem torção dos reservatórios (D-2689).
 
 Eixos locais: e3 = normal pela regra da mão direita na ordem dos nós (1-2-3-4), e1 = direção média dos lados 1→2 e
 4→3 projetada no plano, e2 = e3 × e1. Quadrilátero empenado acima de EMPENAMENTO_MAXIMO (fração da maior diagonal) é
@@ -60,6 +61,7 @@ class Casca:
     f_flexao: float = 1.0                   # flexão e cortante transversal
     kh: float = 0.0                         # S.7b2: apoio elástico (Winkler) no plano, kN/m³, em u e v locais
     kv: float = 0.0                         # S.7b2: apoio elástico normal, kN/m³, em w local
+    f_torcao: float = 1.0                   # RS.5: só a rigidez à torção da placa (D66 da flexão); D-2689
 
 
 def eixos(x: np.ndarray) -> np.ndarray:
@@ -106,6 +108,10 @@ class _Local:
         base = np.array([[1, nu, 0], [nu, 1, 0], [0, 0, (1 - nu) / 2]]) / (1 - nu ** 2)
         self.dm = fm * e * t * base
         self.db = ff * e * t ** 3 / 12 * base
+        ft = float(c.f_torcao)
+        if not 0.0 < ft <= 1.0:
+            raise ValueError("casca com fator de torção fora de (0, 1]")
+        self.db[2, 2] *= ft
         self.ds = ff * KAPPA * g * t * np.eye(2)
         self.kd = fm * FATOR_DRILLING * g * t
         self.j0 = self._jac(0.0, 0.0)
@@ -222,7 +228,7 @@ MEMORIA_LOCAIS_MAX = 4000
 def local(c: Casca, nos) -> _Local:
     """`_Local(c, nos)` guardado pelo conteúdo (mesma conta, mesmo resultado)."""
     import pickle
-    chave = pickle.dumps((c.nos, c.e, c.nu, c.t, c.pressao, c.carga, c.f_membrana, c.f_flexao, c.kh, c.kv,
+    chave = pickle.dumps((c.nos, c.e, c.nu, c.t, c.pressao, c.carga, c.f_membrana, c.f_flexao, c.f_torcao, c.kh, c.kv,
                           tuple(tuple(nos[k]) for k in c.nos)), protocol=pickle.HIGHEST_PROTOCOL)
     loc = _MEMORIA_LOCAIS.get(chave)
     if loc is None:

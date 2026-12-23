@@ -22,7 +22,7 @@ from pathlib import Path
 LIGADO, DESLIGADO = b" 1  ISIMPLIFYPROCGLO", b" 0  ISIMPLIFYPROCGLO"
 ETAPAS = ("floorPlan floorDraw slabs beams columnsData columns columnsReport gridModel gridDraw gridExtr gridAnalysis "
           "gridBeamsTrnsf gridSlabsTrnsf frameModel frameAnalysis frameBeamsTrnsf frameColumnsTrnsf foundations").split()
-EXTENSOES = {".GRE", ".RSX", ".DET", ".LST", ".R01", ".R02"}
+EXTENSOES = {".GRE", ".RSX", ".DET", ".LST"}            # e os .R<cc>, um por combinação de serviço
 
 
 def sem_simplificado(original: bytes) -> bytes:
@@ -30,6 +30,10 @@ def sem_simplificado(original: bytes) -> bytes:
     if original.count(LIGADO) != 1:
         raise SystemExit("GRELHANL.DAT sem o ISIMPLIFYPROCGLO 1 esperado (rodada interrompida?): nada foi alterado")
     return original.replace(LIGADO, DESLIGADO)
+
+
+def _do_lote(sufixo: str) -> bool:
+    return sufixo in EXTENSOES or (sufixo[:2] == ".R" and sufixo[2:].isdigit())
 
 
 def rodar(nome: str, raiz: Path, copias: Path, destino: Path) -> None:
@@ -60,7 +64,7 @@ def rodar(nome: str, raiz: Path, copias: Path, destino: Path) -> None:
     destino.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(destino / f"{nome}-grelha-nl.zip", "w", zipfile.ZIP_DEFLATED) as z:
         for a in sorted(pasta.rglob("FOR*N.*")):
-            if a.stem.upper().endswith("N") and a.suffix.upper() in EXTENSOES and a.stat().st_mtime > t0 - 2:
+            if a.stem.upper().endswith("N") and _do_lote(a.suffix.upper()) and a.stat().st_mtime > t0 - 2:
                 z.write(a, a.relative_to(raiz).as_posix())
                 print(f"  {a.relative_to(pasta)} {a.stat().st_size}", flush=True)
 

@@ -683,6 +683,15 @@ def rigidez_tqs(i1: float, mr: float, i2: float, ma: float) -> float:
     return r4 * i1 + (1.0 - r4) * i2
 
 
+def _secao_da_rigidez(sec: fx.Secao, escala: float, analitica: ct.SecaoAnalitica) -> tuple[fx.Secao, float]:
+    """D-2630: a seção que a grelha usou na rigidez. A viga ao lado da treliçada ou da unidirecional tem a T nas medidas (para
+    a flexão no ELU) e a inércia só da alma bw × h: sem a mesa também em Mr, no estádio I e no II, como no .GRE do TQS."""
+    alma = sec.bw * sec.h ** 3 / 12.0
+    if sec.hf > 0.0 and abs(analitica.iy / escala * 1.0e8 - alma) < 1.0e-3 * alma:
+        return fx.Secao(sec.bw, sec.h, sec.bw, 0.0), escala
+    return sec, escala
+
+
 def resolver_incrementos_tqs(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edificio,
                              armaduras: dict[str, ArmaduraBarra] | None = None,
                              inc: IncrementosTQS | None = None) -> tuple[ResultadoNaoLinear | None, ...]:
@@ -703,19 +712,17 @@ def resolver_incrementos_tqs(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise,
     taxa, taxa_laje = pr.calc_args[3], pr.calc_args[4]
     materiais = pr.calc_args[1]
     barras = {b.id: b for b in pr.s0.barras if b.id in pr.alvo}
-    # a barra de laje maciça «plastificada» na borda (I ÷ 40, CRITGRE) fica com a inércia da seção cheia, como no TQS: a grelha
-    # não linear recalcula a rigidez pela geometria e pelo aço, e a borda deixa de ser rótula. Sem caso conferido (nervuradas,
-    # treliçadas, com capitel e as do pavimento com RPU), a redução da elástica continua (hipótese conservadora: mais flecha)
-    div = float(cr.valor_efetivo("grelha_divisor_plastificacao", projeto.criterios, edificio.norma, edificio=edificio.id).valor)
-    cheias = _macicas_conferidas(edificio)
-    base = {bid: 1.0 if barras[bid].tipo == "grelha_laje" and div > 1.0 and abs(v * div - 1.0) < 1e-9
-            and any(o.elemento_id in cheias for o in barras[bid].origem) else v for bid, v in pr.base.items()}
+    # D-2605/D-2630: as reduções da grelha elástica nas barras de laje (borda plastificada, capitel, treliçada: CRITGRE e
+    # LAJEPLAN) não valem aqui: a grelha não linear do TQS recalcula a rigidez pela geometria e pelo aço
+    base = {bid: 1.0 if barras[bid].tipo == "grelha_laje" else v for bid, v in pr.base.items()}
+    secoes = {x.id: x for x in pr.s0.secoes}
+    alvo = {bid: _secao_da_rigidez(sec, escala, secoes[barras[bid].secao_id]) for bid, (sec, escala) in pr.alvo.items()}
     rc = ss.ResolucaoComTrocas(pr.s0, c.nome, guardadas=(nu.MontagemGuardada(), nu.MontagemGuardada()))
     guardado: dict = {}
     sem_tracao: set[str] = set()
 
     def fator(bid: str, my: float, res) -> float:
-        sec, escala = pr.alvo[bid]
+        sec, escala = alvo[bid]
         b, mat = barras[bid], materiais[barras[bid].material_id]
         positivo = (my < 0.0) == (res.eixos[bid][2][2] > 0.0)
         p = guardado.get((bid, positivo))
@@ -731,7 +738,7 @@ def resolver_incrementos_tqs(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise,
             else:
                 inf, sup = a.as_inf / escala * 1.0e4, a.as_sup / escala * 1.0e4
                 i1, mr, i2 = propriedades_tqs(sec, positivo, ae, *((inf, sup) if positivo else (sup, inf)), dl, fct)
-            p = guardado[(bid, positivo)] = (i1, mr, i2, sec.inercia)
+            p = guardado[(bid, positivo)] = (i1, mr, i2, secoes[b.secao_id].iy / escala * 1.0e8)
         ma = abs(my) / escala * 100.0
         if p[2] <= 0.0 and ma > p[1]:
             sem_tracao.add(bid)
@@ -763,12 +770,6 @@ def resolver_incrementos_tqs(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise,
                 fatores[bid] = fator(bid, max(-f[4], f[10], key=abs), res)    # My interno nas pontas i e j
     # o último é sempre a combinação inteira, também quando não sobra incremento sem α (imediata + permanentes = total)
     return tuple(marcados[k] if k > a else None for a, k in zip((0,) + marcas[:2], marcas[:2])) + (marcados[inc.total],)
-
-
-def _macicas_conferidas(edificio) -> set[str]:
-    """As lajes maciças comuns (sem nervura, capitel nem RPU no pavimento), as do caso conferido no TQS (D-2605)."""
-    return {x.id for p in edificio.pavimentos if not p.rpus for x in p.lajes
-            if x.tipo == "Maciça" and x.nervura is None and not x.capiteis_macica}
 
 
 def incrementos_do_criterio(projeto, edificio) -> IncrementosTQS:

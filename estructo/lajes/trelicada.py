@@ -238,7 +238,7 @@ class SecaoVigota:
     intereixo: float
     area_por_metro: float  # m²/m, seção T com a mesa do intereixo
     minima_alma: bool = False   # D-2555: mínima do negativo com bw × h por nervura, sem a mesa (nervurada unidirecional)
-    md_min_negativo: float = 0.0  # kN·m por nervura, D-2691: Md,mín com a mesa tracionada (nervurada bidirecional); 0: a Tabela 19.1
+    md_min_negativo: float = 0.0  # kN·m por nervura, D-2642: Md,mín com a mesa tracionada (nervurada bidirecional); 0: a Tabela 19.1
 
 
 @dataclass
@@ -592,6 +592,9 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
     # agrupamento e levam o próprio pico: o m por metro delas (faixa de 9 cm) fazia o Mmáx da laje e, pelo %M1, punha
     # 0,9 desse pico em todas as vigotas correntes (OBRA-3 L304: 18,4 kN·m em todas contra 15,7 no pico da grelha do TQS)
     justas = {id(f) for f in faixas if f.largura < 0.75 * sec.intereixo - 1e-9}
+    # D-2631: as duas partes da vigota no furo também: a cortada, em balanço, puxaria para baixo a média das correntes
+    partidas = vigotas_partidas(posicoes or (), pontas_nos_furos(cubetas or (), direcao, shafts))
+    justas |= {id(f) for f in faixas for p in partidas.values() for e, _b in (p.cortada, p.sobra) if abs(f.coord - e) <= 1e-3}
     if justas and g is not None and g.faixas:
         g = fxs.agrupar([f for f in faixas if f.m > 0 and id(f) not in justas], g.pm1, g.pm2, g.regra_demais)
     zona = {id(f) for f in g.zona_max} if g is not None and g.faixas else None
@@ -615,13 +618,14 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
     larguras = larguras_das_vigotas(coords, sec.intereixo, vizinhas)
     vs = cortantes_e_momentos(proc, painel, direcao, d_vigota, larguras_das_linhas(
         proc.snapshot, painel.laje_id, direcao, larguras)) if proc is not None else {}
+    das_sobras = momentos_das_sobras(faixas, coords, partidas)
     for c in sorted(coords):
         f = linha[c]
         # D-1391 (08/12/2026): a vigota leva o esforço da faixa que é dela: o intereixo, ou menos nas justapostas
         # (vizinhas mais perto que o intereixo, ≈ 9 cm). Com m·intereixo nas justapostas o esforço saía 5,6 vezes maior
         # e dava V > VRd1 e negativo «não cabe na nervura» falsos (OBRA-10 L203, OBRA-3 L101/L103/L110)
         w = larguras[c]
-        md = max(m_da_faixa(f), f.m if junto_do_shaft(c) else 0.0) * w
+        md = max(m_da_faixa(f), f.m if junto_do_shaft(c) else 0.0) * w + das_sobras.get(c, 0.0)
         # TR.5c (D-1452): cada apoio com o VSd a d da face (19.4.1) e o V na face; fica o apoio que governa
         apoios = vs.get(round(f.coord, 4)) or [(0.0, 0.0, 0.0, 0.0)]
         for trecho in (trechos or {}).get(round(c, 4), [None]):
@@ -1029,6 +1033,79 @@ def recuar_ate_o_bloco(c: float, trechos, pontas, tol: float = 0.01) -> list:
     return [(a, b) for a, b in novos if b - a > 1e-6]
 
 
+@dataclass(frozen=True)
+class VigotaPartida:
+    """D-2631: a vigota com a borda lateral do furo dentro dela, na grelha, como o TQS: duas barras retangulares."""
+    eixo: float                        # m, o eixo da vigota inteira
+    cortada: tuple[float, float]       # (eixo, largura) da parte que o furo corta, que para no meio do último bloco
+    sobra: tuple[float, float]         # (eixo, largura) da parte que passa ao lado do furo, de apoio a apoio
+    furos: tuple[tuple[float, float], ...]     # (início, fim) de cada furo ao longo da vigota
+
+
+def vigotas_partidas(posicoes, pontas) -> dict[float, VigotaPartida]:
+    """D-2631: {eixo: `VigotaPartida`} das vigotas (o vão entre os blocos, simétrico no eixo) em que a borda lateral de um furo
+    (`pontas`, `pontas_nos_furos`) passa do eixo e não chega à outra face, o caso da D-2559. Furos do mesmo lado e na mesma
+    borda contam juntos; dois furos que deixam sobras diferentes na mesma vigota não foram medidos: ela segue como na D-2559."""
+    posicoes, saida = list(posicoes), {}
+    cortes: dict = {}
+    for _s, _sentido, _meio, t0, t1, vao, (f0, f1) in pontas:
+        for lado, face, borda in ((1, t0, f0), (-1, t1, f1)):       # a vigota antes (+1: o furo vem depois dela) e a depois do bloco
+            c = max((x for x in posicoes if x <= face + 1e-6), default=None) if lado > 0 else \
+                min((x for x in posicoes if x >= face - 1e-6), default=None)
+            if c is None:
+                continue
+            meia, alem = lado * (face - c), lado * (c - borda)
+            if 1e-6 < alem < meia - 1e-6:
+                cortes.setdefault(c, {}).setdefault((lado, round(borda, 4), round(meia, 4)), set()).add(vao)
+    for c, casos in cortes.items():
+        if len(casos) != 1:
+            continue
+        ((lado, borda, meia), vaos), = casos.items()
+        corta, resta = c + lado * meia, c - lado * meia
+        saida[c] = VigotaPartida(c, (round((corta + borda) / 2, 6), round(abs(corta - borda), 6)),
+                                 (round((resta + borda) / 2, 6), round(abs(borda - resta), 6)), tuple(sorted(vaos)))
+    return saida
+
+
+def partir_vigota(partida: VigotaPartida, trechos, pontas, tol: float = 0.01) -> tuple[list, list]:
+    """D-2631: (trechos da parte cortada, trechos da sobra) a partir dos `trechos` da vigota, que param nas bordas do furo. A
+    sobra junta os dois lados dos furos que a deixam passar; em outro furo, que corta a vigota inteira, ela também para."""
+    inteiros: list = []
+    for a, b in sorted(trechos):
+        if inteiros and any(abs(inteiros[-1][1] - f0) <= tol and abs(a - f1) <= tol for f0, f1 in partida.furos):
+            inteiros[-1] = (inteiros[-1][0], b)
+        else:
+            inteiros.append((a, b))
+    return recuar_ate_o_bloco(partida.eixo, trechos, pontas, tol), recuar_ate_o_bloco(partida.eixo, inteiros, pontas, tol)
+
+
+def momentos_das_sobras(faixas, coords, partidas: dict, tol: float = 1e-3) -> dict[float, float]:
+    """D-2631: {vigota: Md (kN·m) a somar} do momento positivo que a grelha dá à sobra da vigota partida. O TQS arma a própria
+    sobra (0,15 cm² em 1,5 cm); aqui não há treliça nela, e a vigota inteira do lado da sobra leva o momento."""
+    saida: dict = {}
+    for c, p in partidas.items():
+        f = next((f for f in faixas if abs(f.coord - p.sobra[0]) <= tol), None)
+        if f is None or f.m <= 0.0:
+            continue                               # sem o critério (`grelha_trelicada_sobra_no_furo`) a grelha não tem a sobra
+        lado = p.sobra[0] - p.cortada[0]
+        vizinha = min((x for x in coords if (x - c) * lado > 1e-6), key=lambda x: abs(x - c), default=c)
+        saida[vizinha] = saida.get(vizinha, 0.0) + f.m * (f.base or f.largura)
+    return saida
+
+
+def travamentos_nas_partidas(travamentos, partidas: dict, tol: float = 1e-3) -> list:
+    """D-2631: a barra transversal que acaba no eixo de uma vigota partida vai até a barra que existe ali: a que vem do lado do
+    furo até a sobra (cruza a parte cortada); a do outro lado, até a parte cortada ou, no vão do furo, até a sobra."""
+    def ponta(c, t, outra):
+        p = next((q for e, q in partidas.items() if abs(e - t) <= tol), None)
+        if p is None:
+            return t
+        do_lado_do_furo = (outra - t) * (p.cortada[0] - p.eixo) > 0.0
+        no_furo = any(f0 - 1e-6 < c < f1 + 1e-6 for f0, f1 in p.furos)
+        return p.sobra[0] if do_lado_do_furo or no_furo else p.cortada[0]
+    return [(c, b, lim if lim is None else (ponta(c, lim[0], lim[1]), ponta(c, lim[1], lim[0]))) for c, b, lim in travamentos]
+
+
 def travamentos_fora_dos_furos(travamentos, pontas, tol: float = 0.01) -> list:
     """D-2553: sem a barra transversal da faixa sem bloco que é só o vão do furo (os blocos dos dois lados terminam nas
     bordas dele, em todas as fileiras que a barra atravessa); ficam a faixa de viga a viga, a que passa do vão do furo e a
@@ -1180,11 +1257,13 @@ def as_do_md_min_negativo(sec: SecaoVigota, d: float, par: dm.ParametrosLaje) ->
 
 
 def negativo(painel, lado: str, direcao: str, m: float, sec: SecaoVigota, par: dm.ParametrosLaje,
-             borda: bool = True, papel: str = dm.NEGATIVA_BORDA, faixas=None, minimas: Sequence[SecaoVigota] = ()) -> dm.Camada:
+             borda: bool = True, papel: str = dm.NEGATIVA_BORDA, faixas=None, minimas: Sequence[SecaoVigota] = (),
+             materiais: tuple | None = None) -> dm.Camada:
     """Negativo na capa sobre a viga do `lado`, por metro (D-448). `faixas` (D-1390/D-1391): [(m, b)] por linha da
     grelha na face do apoio; cada nervura confere com o momento da barra dela, Md = m·b (b ≤ intereixo), e a capa leva
-    o maior As/b das linhas. Sem `faixas`, uma nervura com m·intereixo. `minimas` (D-2691): as seções das nervuradas bidirecionais que chegam ao
-    apoio, cada uma com o Md,mín dela por metro (sem elas, a `sec`); vale a maior mínima, nunca menos que a da Tabela 19.1."""
+    o maior As/b das linhas. Sem `faixas`, uma nervura com m·intereixo. `minimas` (D-2642): as seções das nervuradas bidirecionais que chegam ao
+    apoio, cada uma com o Md,mín dela por metro (sem elas, a `sec`); vale a maior mínima, nunca menos que a da Tabela 19.1.
+    `materiais`: (fck, fyk) do cálculo do momento, os da flexão do TQS (D-2430, D-2643); sem eles, os nominais."""
     h, c = sec.h, par.cobrimento
     rho = rho_min_tabela(par.fck)
     ac = sec.area_por_metro * 1e4                    # cm² por metro
@@ -1215,7 +1294,8 @@ def negativo(painel, lado: str, direcao: str, m: float, sec: SecaoVigota, par: d
             md_v = mi * bi
             if md_v <= 1e-9:
                 continue
-            r = fx.dimensionar_md(bw, h, h - d, par.fck, -md_v, par.fyk)
+            fck, fyk = materiais or (par.fck, par.fyk)
+            r = fx.dimensionar_md(bw, h, h - d, fck, -md_v, fyk)
             if r.armadura_dupla or not math.isfinite(r.as_calc):
                 raise ErroTrelicada(f"negativo {lado}: Md = {md_v:.2f} kN·m por nervura não cabe na nervura "
                                     f"(compressão embaixo, bw = {bw * 100:g} cm)")
@@ -1226,7 +1306,7 @@ def negativo(painel, lado: str, direcao: str, m: float, sec: SecaoVigota, par: d
             do_md_min = as_do_md_min_negativo(s, s.h - (h - d), par) / s.intereixo
             if do_md_min > as_min:
                 as_min = do_md_min
-                regra_min = f"D-2691: As do Md,mín = {s.md_min_negativo:.2f} kN·m por nervura, com a mesa tracionada (como o TQS)"
+                regra_min = f"D-2642: As do Md,mín = {s.md_min_negativo:.2f} kN·m por nervura, com a mesa tracionada (como o TQS)"
         cam = dm.Camada(papel, direcao, dm.SUPERIOR, lado, m, d, as_calc, as_min, regra_min, s_max=s_max)
         cam.bitola, cam.espacamento, cam.avisos = dm.escolher(cam.as_necessaria, s_max, phi_max, par, dm.SUPERIOR)
         if cam.bitola == phi:

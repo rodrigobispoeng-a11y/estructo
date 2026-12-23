@@ -95,12 +95,16 @@ class ParametrosLaje:
     # VI.11e3o1 (D-2640, critério `lajes_nervurada_borda_retangular`): a nervura da bidirecional junto da viga dimensionada como a faixa
     # maciça b × h que vai da viga à primeira cubeta, como as faixas FAP do TQS; desligado: a seção T da nervura
     borda_retangular: bool = False
-    # VI.11e3o (D-2690, critério `lajes_nervurada_faixas_tqs`): positivo das nervuras da bidirecional igualado por faixa de
+    # VI.11e3o (D-2641, critério `lajes_nervurada_faixas_tqs`): positivo das nervuras da bidirecional igualado por faixa de
     # nervuras, sem as faixas junto das vigas, como as faixas FAP do TQS; desligado: o agrupamento de todas as linhas da grelha
     nervuras_agrupadas_tqs: bool = False
-    # VI.11e3o (D-2691, critério `lajes_nervurada_md_min_negativo`): mínima do negativo da nervura da bidirecional pelo Md,mín com a mesa
+    # VI.11e3o (D-2642, critério `lajes_nervurada_md_min_negativo`): mínima do negativo da nervura da bidirecional pelo Md,mín com a mesa
     # tracionada, na borda e na continuidade, como as faixas FAN do TQS; desligado: a Tabela 19.1 com a seção T por metro
     nervura_md_min_negativo: bool = False
+    # VI.11e3r (D-2643, critério `lajes_nervurada_negativo_faixas_tqs`): negativo da bidirecional por faixa (nervuras agrupadas, cada faixa
+    # maciça com o momento dela), como as faixas FAN do TQS; desligado: o maior momento por metro no lado inteiro
+    nervura_negativo_faixas: bool = False
+    negativo_percentuais: tuple | None = None    # (%M1, %M2, %C1, %C2) das faixas negativas; None: o maior momento
 
     def altura_util(self, h: float, phi_mm: float, direcao: str, cobrimento: float | None = None) -> float:
         """m: d de uma camada pela regra do TQS (`camadas_tqs`, D-2463): em y desce a folga da outra camada."""
@@ -145,6 +149,7 @@ class Camada:
     espacamento: float = 0.0     # m
     s_max: float = 0.0           # m
     avisos: list = field(default_factory=list)
+    regioes: tuple = ()          # D-2643: ((t0, t1, n), ...), m: só nestas larguras do lado; n = 0: barras pelo espaçamento
 
     @property
     def as_necessaria(self) -> float:

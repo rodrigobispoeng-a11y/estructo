@@ -38,11 +38,8 @@ def main(argv=None) -> int:
     from tools.obra_padrao_lajes_tqs import projeto_lajes
 
     if a.geometria:
-        from estructo.lajes import trelicada as tl
         from tools.obra_padrao_geo_tqs import projeto_geometria
-        proj, negativo = projeto_geometria(), tl.negativo
-        # o negativo das bordas não cabe com os critérios padrão e pararia a laje; aqui interessa o cortante
-        tl.negativo = lambda painel, lado, d, m, *r, **k: negativo(painel, lado, d, min(m, 1.0), *r, **k)
+        proj = projeto_geometria()
     else:
         proj = projeto_lajes(a.uni, uni_furo=a.uni_furo)
     ed = proj.edificios[0]

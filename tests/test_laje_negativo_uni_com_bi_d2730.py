@@ -44,7 +44,10 @@ def piso():
 
 
 def _continuidade(lp, lado):
-    return [c for c in lp.dimensionamento.camadas if c.papel == dm.NEGATIVA_CONTINUIDADE and c.lado == lado]
+    """(camada que cruza o apoio inteiro, camadas só nas faixas junto das vigas)."""
+    cams = [c for c in lp.dimensionamento.camadas if c.papel == dm.NEGATIVA_CONTINUIDADE and c.lado == lado]
+    corrida, = [c for c in cams if not c.regioes]
+    return corrida, [c for c in cams if c is not corrida]
 
 
 @pytest.mark.parametrize("apoio", sorted(MOMENTOS))
@@ -59,7 +62,7 @@ def test_momento_de_cada_nervura_como_o_fan(piso, apoio):
 
 @pytest.mark.parametrize("apoio", sorted(APOIOS))
 def test_aco_do_apoio_como_o_fan(piso, apoio):
-    cam, = _continuidade(piso[apoio[0]], apoio[1])
+    cam, _junto = _continuidade(piso[apoio[0]], apoio[1])
     assert cam.as_necessaria == pytest.approx(APOIOS[apoio], rel=0.02)
     assert cam.as_efetiva >= APOIOS[apoio]
 
@@ -71,3 +74,16 @@ def test_a_ordem_dos_nomes_nao_muda_o_aco(piso):
         ida = pl._negativo_uni_com_bi(piso[a], la, piso[b], lb, d, par)
         volta = pl._negativo_uni_com_bi(piso[b], lb, piso[a], la, d, par)
         assert dataclasses.replace(ida, lado="") == dataclasses.replace(volta, lado="")
+
+
+@pytest.mark.parametrize("nome, lado", [("L1", "y1"), ("L2", "x1"), ("L2", "y1")])
+def test_faixas_das_duas_lajes_no_mesmo_lugar_nao_se_somam(piso, nome, lado):
+    """FAN, lado paralelo às nervuras da unidirecional: 1,4625 cm² em 32,5 cm de um lado do apoio e 1,674 em 37,2 do outro, no mesmo lugar.
+    A barra cruza a viga: valem 1,674 cm² por ponta, e não a soma."""
+    corrida, junto = _continuidade(piso[nome], lado)
+    regioes = sorted(r for c in junto for r in c.regioes)
+    assert len(regioes) == 2 and all(c.regioes for c in junto)
+    for c in junto:
+        for t0, t1, _n in c.regioes:
+            assert t1 - t0 == pytest.approx(0.372, abs=0.001)
+            assert (corrida.as_efetiva + c.as_necessaria) * (t1 - t0) == pytest.approx(1.674, rel=0.01)

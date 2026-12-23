@@ -1,4 +1,4 @@
-"""VI.11e3o (D-2690, D-2691): positivo das nervuras da bidirecional igualado por faixa de nervuras e mínima do negativo, como o TQS V25.
+"""VI.11e3o (D-2641, D-2642): positivo das nervuras da bidirecional igualado por faixa de nervuras e mínima do negativo, como o TQS V25.
 
 Oráculo: FOR0003.FAP e FOR0003.FAN (Piso 1) dos modelos-padrão EST-OP-LAJES e EST-OP-GEOMETRIA-2. O FAP guarda o momento de cada nervura e
 o da faixa que as iguala; aqui em kN·m por nervura = Mk (tf·m/m) × 0,1605 m × 1,4 × 9,80665. À mão, com %M1 = 0,80 e o menor valor da
@@ -122,10 +122,10 @@ def test_laje_lisa_as_que_cruzam_o_capitel(monkeypatch):
 
 def test_memoria_explica_a_faixa(lajes):
     texto = "\n".join(q for it in me.memoria_laje(lajes["L1"]) for q in it.linhas)
-    assert "faixa de 6 nervuras" in texto and "D-2690" in texto and "agrupamento %M1/%M2 (D-444)" not in texto
+    assert "faixa de 6 nervuras" in texto and "D-2641" in texto and "agrupamento %M1/%M2 (D-444)" not in texto
 
 
-# --- D-2691: a mínima do negativo ------------------------------------------------------------------------------------------------------
+# --- D-2642: a mínima do negativo ------------------------------------------------------------------------------------------------------
 # FOR0003.FAN, nas quatro bordas de viga e nas continuidades: cm² por nervura, com d = 27,18 e 26,18 cm (ø6,3)
 AS_FAN = {"x": 1.4763, "y": 1.5400}
 
@@ -148,7 +148,9 @@ def _de_cima(lajes, papel):
     return [c for lp in lajes.values() for c in lp.dimensionamento.camadas if c.papel == papel]
 
 
-def test_minima_do_negativo_como_o_fan(lajes):
+@pytest.mark.usefixtures("negativo_do_lado_antes_d2643")
+def test_minima_do_negativo_como_o_fan():
+    lajes = _lajes(op.projeto_lajes(), lajes_altura_util_camadas_tqs=True)
     bordas = _de_cima(lajes, dm.NEGATIVA_BORDA)
     assert len(bordas) == 10
     for c in bordas:

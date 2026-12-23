@@ -21,6 +21,7 @@ from estructo.lajes import faixas_apoio as fap
 from estructo.lajes import lisa as ls
 from estructo.lajes import painel as pn
 from estructo.lajes import recorte as rc
+from estructo.lajes import negativos_bi as nb
 from estructo.lajes import nervurada as nv
 from estructo.lajes import trelicada as tl
 from estructo.lajes import wood_armer as wa
@@ -119,8 +120,12 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         uni_minima_alma=bool(_crit(projeto, edificio, "lajes_nervurada_uni_minima_alma", pavimento.id)),     # D-2555
         nervura_minima_media=bool(_crit(projeto, edificio, "lajes_nervurada_minima_bw_medio", pavimento.id)),    # D-2617
         borda_retangular=bool(_crit(projeto, edificio, "lajes_nervurada_borda_retangular", pavimento.id)),       # D-2640
-        nervuras_agrupadas_tqs=bool(_crit(projeto, edificio, "lajes_nervurada_faixas_tqs", pavimento.id)),       # D-2690
-        nervura_md_min_negativo=bool(_crit(projeto, edificio, "lajes_nervurada_md_min_negativo", pavimento.id)),   # D-2691
+        nervuras_agrupadas_tqs=bool(_crit(projeto, edificio, "lajes_nervurada_faixas_tqs", pavimento.id)),       # D-2641
+        nervura_md_min_negativo=bool(_crit(projeto, edificio, "lajes_nervurada_md_min_negativo", pavimento.id)),   # D-2642
+        nervura_negativo_faixas=bool(_crit(projeto, edificio, "lajes_nervurada_negativo_faixas_tqs", pavimento.id)),     # D-2643
+        negativo_percentuais=tuple(float(_crit(projeto, edificio, f"lajes_faixas_negativas_{k}", pavimento.id))
+                                   for k in ("pm1", "pm2", "pc1", "pc2"))
+        if bool(_crit(projeto, edificio, "lajes_faixas_negativas_tqs", pavimento.id)) else None,
         minima_md_min_tqs=bool(_crit(projeto, edificio, "lajes_minima_md_min_tqs", pavimento.id)))     # D-2463
 
 
@@ -297,9 +302,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                    float(_crit(projeto, edificio, "lajes_desnivel_negativo_minimo", pav.id)) if separa else None,
                    dobra_viga, {v.id: (float(v.h), desnivel_do_nivel(pav, getattr(v, "nivel_auxiliar", 0))
                                        + float(getattr(v, "dfs", 0.0) or 0.0)) for v in pav.vigas},
-                   fap.Percentuais(*(float(_crit(projeto, edificio, f"lajes_faixas_negativas_{k}", pav.id))
-                                    for k in ("pm1", "pm2", "pc1", "pc2")))
-                   if bool(_crit(projeto, edificio, "lajes_faixas_negativas_tqs", pav.id)) else None)
+                   fap.Percentuais(*par.negativo_percentuais) if par.negativo_percentuais is not None else None)
     from estructo.lajes import transversais_bloco as tb
     tb.negativas(res, par, {"negativo_submultiplo": submultiplo, "negativo_minimo_cm": minimo,
                             "negativo_dobra_viga_cm": dobra_viga, "negativo_dobra_no_vao": False},
@@ -633,7 +636,7 @@ def _trelicada_recortada(lp, lida, subs, dv, coords, trechos, proc, par, malha, 
         mom = es.momentos(proc, sp, malha, *agrupamento, bases=bases, bases_em_cima=False)
         parte = tl.dimensionar(sp, mom, lida.nervura, par, proc, trelicas, adicionais, continuas, cs,
                                {round(c, 4): trechos[round(c, 4)] for c in cs}, negativos_de_borda=False, apoio=apoio,
-                               vizinhas=vizinhas, shafts=shafts)
+                               cubetas=lp.cubetas, vizinhas=vizinhas, shafts=shafts)
         res.vigotas += parte.vigotas
         res.avisos += [a for a in parte.avisos if a not in res.avisos]
     res.vigotas.sort(key=lambda v: (v.coord, (v.trecho or (0,))[0]))
@@ -935,6 +938,51 @@ def _negativo_uni_com_bi(lp, lado, lb, lado_b, d, par):
                                regra_min=minima.regra_min)
 
 
+def _negativo_por_faixa(lp, lado, lb, lado_b, par) -> list | None:
+    """D-2643: as camadas do negativo de continuidade por faixa, na laje bidirecional de menor altura do apoio, com o maior momento das duas;
+    None fora do critério ou quando a outra não é bidirecional nem maciça (a regra delas continua)."""
+    lados = ((lp, lado), (lb, lado_b))
+    if not par.nervura_negativo_faixas or any(q.trelicada is not None or (q.nervurada is not None and q.nervurada.unidirecional)
+                                              for q, _la in lados):
+        return None
+    bi = [(q, la) for q, la in lados if q.nervurada is not None]
+    dona, la_dona = min(bi, key=lambda c: c[0].painel.h)
+    linhas = [q.momentos.faixas.get(la) for q, la in sorted(lados, key=lambda c: c[0] is not dona)]
+    cams = nb.camadas(dona.nervurada, la_dona, linhas, par, dm.NEGATIVA_CONTINUIDADE,
+                      [q.nervurada.secoes[lado[0]].como_vigota() for q, _la in bi])
+    for c in cams or ():
+        c.lado = lado                                      # a camada fica guardada em `lp`
+    if cams:
+        lp_nd = lp.nervurada or lb.nervurada
+        lp_nd.negativos_faixas[lado if lp_nd is lp.nervurada else lado_b] = dona.nervurada.negativos_faixas[la_dona]
+    return cams
+
+
+def _falta_junto_da_viga(lp, lado, lb, lado_b, par, existente: float) -> list:
+    """D-2643: no apoio de bidirecional com unidirecional (ou treliçada), as camadas do que falta nas faixas maciças da
+    bidirecional junto das vigas além do negativo que cruza o apoio inteiro (`existente`, cm²/m)."""
+    if not par.nervura_negativo_faixas:
+        return []
+    saida, linhas = [], [q.momentos.faixas.get(la) for q, la in ((lp, lado), (lb, lado_b))]
+    for q, la in ((lp, lado), (lb, lado_b)):
+        if q.nervurada is None or q.nervurada.unidirecional:
+            continue
+        for cam in nb.faltam_nas_macicas(q.nervurada, la, linhas, par, dm.NEGATIVA_CONTINUIDADE, existente):
+            cam.lado = lado
+            saida.append(cam)
+    return saida
+
+
+def _fora_das_regioes(falta, junto):
+    """D-2730: `falta` (camada, faixas) sem as faixas da unidirecional que caem na faixa da bidirecional junto da viga (`junto`), no mesmo
+    lugar do outro lado do apoio: a dela já leva o maior momento das duas lajes, e somar as duas dobraria a barra."""
+    if falta is None:
+        return None
+    regioes = [r for c in junto for r in c.regioes]
+    faixas = [f for f in falta[1] if not any(r[0] - 0.01 <= f.coord - f.faixa / 2 and f.coord + f.faixa / 2 <= r[1] + 0.01 for r in regioes)]
+    return (falta[0], faixas) if faixas else None
+
+
 def _negativos_dos_capiteis(lados, d, par, existente: float) -> list:
     """D-2558: [(camada, [faixa])] do negativo dos capitéis da unidirecional num apoio; `lados`: [(laje processada, lado)] das
     lajes dele. Por metro na largura do capitel, com o maior momento das duas lajes, menos o `existente` (cm²/m)."""
@@ -1009,6 +1057,7 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                 continue
             lado_b = pn.oposto(lado)
             so_nas_faixas = None                   # D-2552: faixas maciças em que o negativo fica
+            por_faixa = None                       # D-2643: as camadas do apoio da bidirecional, cada uma com as regiões dela
             if lp.trelicada is not None:
                 # fatia 5: treliçada com treliçada, só nas vigas onde as vigotas das duas se apoiam (D-448)
                 ta, tb = lp.trelicada, lb.trelicada
@@ -1035,7 +1084,10 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                 secs = [q.nervurada.secoes[d] for q in (lp, lb) if q.nervurada is not None
                         and d in q.nervurada.secoes]
                 try:
-                    if _uni_com_bi(lp, lb, d):
+                    por_faixa = _negativo_por_faixa(lp, lado, lb, lado_b, par)
+                    if por_faixa:
+                        cam = por_faixa[0]
+                    elif _uni_com_bi(lp, lb, d):
                         cam = _negativo_uni_com_bi(lp, lado, lb, lado_b, d, par)
                     elif secs:
                         sec = min(secs, key=lambda q: q.h)
@@ -1070,7 +1122,7 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                     cam = dimensionar(apoio.md)
                     fap.homogeneizar(apoio, cam, dimensionar, par.faixas_largura_minima, par.faixas_economia_minima)
                     lp.momentos.apoios[lado] = apoio
-            lp.dimensionamento.camadas.append(cam)
+            lp.dimensionamento.camadas += por_faixa or [cam]
             # treliçada e nervurada: pontas retas, sem dobra na laje (D-553 item 2)
             capa = any(q.trelicada is not None or q.nervurada is not None for q in (lp, lb))
             anc_m = 0.0
@@ -1106,19 +1158,26 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                             lp.avisos.append(f"{lado}: a dobra de {dobra * 100:.0f} cm do negativo de {nome} na viga {ap.viga} "
                                              f"passa do fundo dela ({livre * 100:.0f} cm livres); rever a ancoragem")
             else:
-                novas = [am.armar_continuidade(lp.painel, lado, lb.painel, cam, par.cobrimento, submultiplo, minimo,
-                                               fracao, dobra_no_vao=dobra_vao and not capa, ancoragem=anc_m)]
+                novas = [am.armar_continuidade(lp.painel, lado, lb.painel, c, par.cobrimento, submultiplo, minimo,
+                                               fracao, dobra_no_vao=dobra_vao and not capa, ancoragem=anc_m) for c in por_faixa or [cam]]
                 if so_nas_faixas is not None:
                     nv.restringir_as_faixas(novas[0], so_nas_faixas[1])
-                elif capa:
-                    # D-2552: o que falta nas faixas maciças da unidirecional além do negativo que cruza a viga
+                elif capa and not por_faixa:
+                    # D-2643: a faixa da bidirecional junto da viga; D-2552: o que falta nas faixas maciças da unidirecional
+                    # além do negativo que cruza a viga
+                    junto, falta = [], None
                     try:
-                        falta = _negativo_nas_faixas(lp, lado, lb, lado_b, cam.direcao, par, existente=cam.as_efetiva)
+                        junto = _falta_junto_da_viga(lp, lado, lb, lado_b, par, cam.as_efetiva)
+                        falta = _fora_das_regioes(
+                            _negativo_nas_faixas(lp, lado, lb, lado_b, cam.direcao, par, existente=cam.as_efetiva), junto)
                     except ValueError as erro:
-                        lp.erro, falta = f"{lado}: continuidade com {ap.vizinha}: {erro}", None
+                        lp.erro = f"{lado}: continuidade com {ap.vizinha}: {erro}"
+                    lp.dimensionamento.camadas += junto
+                    novas += [am.armar_continuidade(lp.painel, lado, lb.painel, c, par.cobrimento, submultiplo, minimo, fracao,
+                                                    dobra_no_vao=False) for c in junto]
                     novas += _so_nas_faixas_da_continuidade(lp, lado, lb, [falta] if falta is not None else [], par,
                                                             submultiplo, minimo, fracao)
-                if capa:                                   # D-2558: o capitel da unidirecional, por metro
+                if capa and not por_faixa:                 # D-2558: o capitel da unidirecional, por metro
                     existente = 0.0 if so_nas_faixas is not None else cam.as_efetiva
                     try:
                         faltam = _negativos_dos_capiteis(((lp, lado), (lb, lado_b)), cam.direcao, par, existente)
@@ -1128,7 +1187,7 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
             for pos in novas:
                 pos.marca = len(lp.armacao.posicoes) + 1
                 lp.armacao.posicoes.append(pos)
-            novos = [f"{cam.papel} {lado}: {a}" for a in cam.avisos] + am.avisos_corte_dobra(novas)
+            novos = [f"{c.papel} {lado}: {a}" for c in por_faixa or [cam] for a in c.avisos] + am.avisos_corte_dobra(novas)
             lp.avisos += novos
 
 

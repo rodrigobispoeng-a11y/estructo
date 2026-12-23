@@ -35,7 +35,7 @@ from estructo.vigas import parametros as pm
 from estructo.vigas import furos as fur
 from estructo.vigas import torcao as tc
 from estructo.vigas import yg_tqs as yt
-from estructo.vigas.entrada import VIGA, ApoioViga, VaoViga, VigaEntrada, chave_do_apoio
+from estructo.vigas.entrada import FATOR_A, VIGA, ApoioViga, VaoViga, VigaEntrada, chave_do_apoio
 from estructo.vigas.esforcos import ELU, SOLVER, TOL, DiagramaViga, Envoltoria, EsforcoViga
 
 CM = 100.0
@@ -470,11 +470,13 @@ def pontas_de_leitura(v, h: float | None = None) -> tuple[float, float]:
 def positivo_nos_pontos(env, v, pontos: int, h: float | None = None) -> tuple[float, float]:
     """VI.11c3e (D-2492): (s, Md) do positivo do vão `v` como o «M.[+] Max» do RELGER do TQS: o maior da envoltória
     `m_max` em `pontos` seções igualmente espaçadas entre as pontas de leitura (`pontas_de_leitura`), as duas incluídas.
-    O pico entre dois pontos (carga concentrada de uma viga que apoia) fica de fora, como no TQS."""
+    O pico entre dois pontos (carga concentrada de uma viga que apoia) fica de fora, como no TQS. VI.11d2s6: nas duas
+    pontas vale o lado de dentro do vão. No pilar que nasce na viga o momento salta e o lado de fora é do vão vizinho."""
     a, b = pontas_de_leitura(v, h)
     n = max(1, pontos - 1)
-    xs = [a + (b - a) * i / n for i in range(n + 1)]
-    return max(((x, _interp_x(env.x, env.m_max, x)) for x in xs), key=lambda p: p[1])
+    dentro = 1e-6 if b - a > 1e-3 else 0.0
+    pontos_s = [(a + (b - a) * i / n, dentro * ((i == 0) - (i == n))) for i in range(n + 1)]
+    return max(((x, _interp_x(env.x, env.m_max, x + dx)) for x, dx in pontos_s), key=lambda p: p[1])
 
 
 def vsd_nos_pontos(env, v, pontos: int, h: float | None = None, internos: tuple[bool, bool] = (False, False)) -> float:
@@ -759,6 +761,8 @@ class SecaoFlexao:
     resultado: fx.ResultadoFlexao
     # VT.1 (D-1530/D-1632): ligação mesa-alma do positivo com mesa (18.3.7); None na seção retangular e no negativo
     ligacao: ct.LigacaoMesaAlma | None = None
+    # D-2569: As′ (cm²) deste negativo na conta própria do vão (`comprimida_na_conta_do_vao`); None fora do caso
+    as_comp_vao: float | None = None
 
 
 @dataclass(frozen=True)
@@ -1155,6 +1159,34 @@ def zona_negativa_extremo(entrada: VigaEntrada, env, apoio, pontos: int = 13,
     return None
 
 
+# D-2620: b·h²/180 em tf·cm (tensão de 6/180 tf/cm² = 33,3 kgf/cm² na seção retangular), em kN/m² sobre b·h²
+TENSAO_MOMENTO_EXTREMO_TQS = yt.TF_CM * CM ** 3 / 180.0
+
+
+def mesas_pelo_momento_do_extremo(entrada: VigaEntrada, env: Envoltoria, gama_f: float) -> VigaEntrada:
+    """VI.11d2s6 (D-2620): a viga com a mesa do vão extremo limitada a 0,1·0,60·ℓ por lado (14.6.2.2, momentos nas duas
+    pontas) quando o momento MÁXIMO da envoltória característica no apoio extremo (o menos negativo) passa de b·h²/180,
+    como o CAD/Vigas do TQS; ℓ entre os eixos efetivos (D-2315). O modelo monta a mesa antes dos esforços, com 0,75·ℓ.
+    O 180 é HIPÓTESE ajustada às listagens (15 × 50 e 20 × 60). Na protendida não atua: o diagrama da passiva não tem negativo.
+    Viga de um vão só fica como está: o TQS mantém ℓ nela, mesmo com negativo alto nas duas pontas."""
+    if not entrada.mesas or len(entrada.vaos) < 2:
+        return entrada
+    mesas = list(entrada.mesas)
+    for v in entrada.vaos:
+        for ap in (v.apoio_esq, v.apoio_dir):
+            if ap is None or v.apoio_esq is None or v.apoio_dir is None or entrada.vao_extremo(ap) is not v:
+                continue
+            b, h = entrada.secao_vao(v)
+            ini, fim = pontas_de_leitura(v, h)
+            s = ini + 1e-6 if ap is v.apoio_esq else fim - 1e-6
+            if _interp(env.x, env.m_max, s) / gama_f > -TENSAO_MOMENTO_EXTREMO_TQS * b * h * h:
+                continue
+            aba = 0.1 * FATOR_A["duas_extremidades"] * (fim - ini)
+            mesas = [(m[0], m[1], min(m[2], aba), m[3], min(m[4], aba), *m[5:])
+                     if m[1] > v.s0 + 1e-6 and m[0] < v.s1 - 1e-6 else m for m in mesas]
+    return entrada if mesas == list(entrada.mesas) else replace(entrada, mesas=tuple(mesas))
+
+
 AVISO_NEGATIVO_T = "Momento negativo: a mesa fica tracionada"
 
 
@@ -1491,6 +1523,35 @@ def _escolha_direta(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
             return None
 
 
+def comprimida_na_conta_do_vao(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim) -> float | None:
+    """D-2569 (VI.11d2s6): a As′ (cm²) do negativo de armadura dupla na conta que o TQS refaz para a armadura de baixo
+    do vão (RELDTFPS, «ESQUERDA/DIREITA DO VÃO»), à parte da do negativo (RELDTFNG, `_escolha_direta`). A 1.ª passada
+    usa o piso do d′ (D-2437); cada passada escolhe na tabela a primeira linha que cobre a As e a seguinte usa o CG
+    dela; para quando o CG não aumenta, e vale a As′ da última conta feita (o maior CG). Sem a bitola única do apoio
+    (D-2436): só o lado do vão. Conferido nas 113 pontas com armadura dupla dos TRANS-5 e TRANS-16. None fora do caso
+    (sem a escolha direta da D-2490, positivo, seção sem solução ou tabela sem linha que cubra)."""
+    if not (par.escolha_direta_d and par.tabela_barras_d and par.espacamentos_tqs_d and par.bitolas_d) or md >= 0.0:
+        return None
+    d_l = min(max(dl, _d_minimo_do_calculo(h, par)) if par.cg_minimo_d > 0.0 else dl, 0.5 * h)
+    while True:
+        try:
+            r = fx.dimensionar_md(bw, h, d_l, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim,
+                                  d_linha_comp=_d_comprimida(dl, d_l, par))
+        except (ValueError, ArithmeticError):
+            return None
+        if not math.isfinite(r.as_adotada) or r.excede_as_max:
+            return None
+        alvo = (1.0 - par.tolerancia_barras_d) * r.as_adotada - 1e-9
+        linha = next(((n, phi) for n, phi in par.tabela_barras_d if n * pm.area_barra(phi) >= alvo), None)
+        if linha is None:
+            return None
+        cg = cg_camadas_tqs(*linha, bw * 100.0, par.cobrimento * 100.0, par.phi_estribo, par.brita_d,
+                            ADICIONAL_SUPERIOR_TQS) / 100.0
+        if min(cg, 0.5 * h) <= d_l + 1e-9:
+            return r.as_comp
+        d_l = min(cg, 0.5 * h)
+
+
 def _flexao_pelo_arranjo_cg(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim, piso: float = 0.0):
     """D-2311: o laço do d′ pelo CG do arranjo (ver `_flexao_pelo_arranjo`); com `piso`, o d′ (m) parte
     dele e não desce dele (D-2495)."""
@@ -1546,6 +1607,8 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
     esf = redistribuir_esforco(esforco, entrada, par.delta)
     env = esf.envoltoria(ELU)
     crit = par.crit
+    if crit.mesa_extremo_pelo_momento:
+        entrada = mesas_pelo_momento_do_extremo(entrada, env, crit.gama_f)
     conc = fx.concreto(par.fck, crit)
     if par_nominal.fck != par.fck:            # D-2434: o αv2 com o fck nominal da classe (TQS), o fcd convertido
         conc = replace(conc, fck_alpha_v2=par_nominal.fck)
@@ -1742,10 +1805,13 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
                 avisos.append(f"{rotulo}: ligação mesa-alma pede {_virg(lig.asf * CM)} cm²/m de armadura "
                               f"transversal na mesa, acima da mínima de {_virg(lig.asf_min * CM)} cm²/m (18.3.7); a "
                               "armadura da laje no plano de ligação conta, se ancorada.")
+        do_vao = (comprimida_na_conta_do_vao(bw, h, dl, md, par_d, bf, hf, crit, lim)              # D-2569
+                  if apoio is not None and md < 0.0 else None)
+        sec = SecaoFlexao(rotulo, s, md, lim, r, lig, do_vao)
         if do_lado:
-            lados.append(SecaoFlexao(rotulo, s, md, lim, r, lig))
+            lados.append(sec)
             continue
-        flexao.append(SecaoFlexao(rotulo, s, md, lim, r, lig))
+        flexao.append(sec)
         avisos += [f"{rotulo}: {a}" for a in r.avisos if not a.startswith(AVISO_NEGATIVO_T)]
 
     avisos += avisos_cortante

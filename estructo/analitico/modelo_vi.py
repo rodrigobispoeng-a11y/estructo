@@ -910,8 +910,17 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
         alem_da_p1 = {}
         # D-1976: o centroide do pilar na grelha é o nó de apoio (`pilar|…`), à parte do nó da viga no mesmo ponto
         viga_no_ponto = {(round(no_g[k].x, 3), round(no_g[k].y, 3)): v_id for k, v_id in sorted(viga_do_no.items())}
+        faces_g11 = {v.no for v in g.vinculos if v.no in mapa and v.mola_regra is not None}
         for b in g.barras:
             if b.tipo == "elo_rigido" and b.origem:
+                # D-2567: o elo entre as duas faces de uma corda curta, com uma mola G11 só (D-186), não é ligação ao pilar
+                par = (ligacao_p1 and b.origem[0].motivo == "apoio_laje_grelha" and b.no_i in faces_g11
+                       and b.no_j in mapa and mapa[b.no_i] != mapa[b.no_j])
+                if par:
+                    m.elo(mapa[b.no_i], mapa[b.no_j], b.origem[0], "vi_laje_pilar")
+                    parceiro.setdefault(b.no_i, b.no_j)
+                    parceiro.setdefault(b.no_j, b.no_i)
+                    continue
                 for no, outro in ((b.no_i, b.no_j), (b.no_j, b.no_i)):
                     if no in mapa:
                         presos.setdefault(no, b.origem[0])

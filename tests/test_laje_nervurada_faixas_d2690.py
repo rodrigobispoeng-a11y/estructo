@@ -148,7 +148,9 @@ def _de_cima(lajes, papel):
     return [c for lp in lajes.values() for c in lp.dimensionamento.camadas if c.papel == papel]
 
 
-def test_minima_do_negativo_como_o_fan(lajes):
+@pytest.mark.usefixtures("negativo_do_lado_antes_d2692")
+def test_minima_do_negativo_como_o_fan():
+    lajes = _lajes(op.projeto_lajes(), lajes_altura_util_camadas_tqs=True)
     bordas = _de_cima(lajes, dm.NEGATIVA_BORDA)
     assert len(bordas) == 10
     for c in bordas:

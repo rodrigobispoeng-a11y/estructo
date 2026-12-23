@@ -119,6 +119,8 @@ def _rotulo_camada(cam, painel) -> str:
         return f"Positivo {cam.direcao}"
     ap = (getattr(painel, "apoios", None) or {}).get(cam.lado)
     sobre = f" sobre {ap.viga}" if ap is not None and getattr(ap, "viga", "") else ""
+    if any(n for _t0, _t1, n in getattr(cam, "regioes", ())):              # D-2692: uma linha por faixa do mesmo apoio
+        sobre += ", faixa sem cubetas"
     if cam.papel == dm.NEGATIVA_CONTINUIDADE:
         viz = f" (com {ap.vizinha})" if ap is not None and getattr(ap, "vizinha", "") else ""
         return f"Negativo de continuidade{sobre}{viz}"

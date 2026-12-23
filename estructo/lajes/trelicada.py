@@ -1180,11 +1180,13 @@ def as_do_md_min_negativo(sec: SecaoVigota, d: float, par: dm.ParametrosLaje) ->
 
 
 def negativo(painel, lado: str, direcao: str, m: float, sec: SecaoVigota, par: dm.ParametrosLaje,
-             borda: bool = True, papel: str = dm.NEGATIVA_BORDA, faixas=None, minimas: Sequence[SecaoVigota] = ()) -> dm.Camada:
+             borda: bool = True, papel: str = dm.NEGATIVA_BORDA, faixas=None, minimas: Sequence[SecaoVigota] = (),
+             materiais: tuple | None = None) -> dm.Camada:
     """Negativo na capa sobre a viga do `lado`, por metro (D-448). `faixas` (D-1390/D-1391): [(m, b)] por linha da
     grelha na face do apoio; cada nervura confere com o momento da barra dela, Md = m·b (b ≤ intereixo), e a capa leva
     o maior As/b das linhas. Sem `faixas`, uma nervura com m·intereixo. `minimas` (D-2691): as seções das nervuradas bidirecionais que chegam ao
-    apoio, cada uma com o Md,mín dela por metro (sem elas, a `sec`); vale a maior mínima, nunca menos que a da Tabela 19.1."""
+    apoio, cada uma com o Md,mín dela por metro (sem elas, a `sec`); vale a maior mínima, nunca menos que a da Tabela 19.1.
+    `materiais`: (fck, fyk) do cálculo do momento, os da flexão do TQS (D-2430, D-2692); sem eles, os nominais."""
     h, c = sec.h, par.cobrimento
     rho = rho_min_tabela(par.fck)
     ac = sec.area_por_metro * 1e4                    # cm² por metro
@@ -1215,7 +1217,8 @@ def negativo(painel, lado: str, direcao: str, m: float, sec: SecaoVigota, par: d
             md_v = mi * bi
             if md_v <= 1e-9:
                 continue
-            r = fx.dimensionar_md(bw, h, h - d, par.fck, -md_v, par.fyk)
+            fck, fyk = materiais or (par.fck, par.fyk)
+            r = fx.dimensionar_md(bw, h, h - d, fck, -md_v, fyk)
             if r.armadura_dupla or not math.isfinite(r.as_calc):
                 raise ErroTrelicada(f"negativo {lado}: Md = {md_v:.2f} kN·m por nervura não cabe na nervura "
                                     f"(compressão embaixo, bw = {bw * 100:g} cm)")

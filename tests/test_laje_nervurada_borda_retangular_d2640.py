@@ -91,12 +91,13 @@ def test_so_a_nervura_da_borda_muda():
             assert (n.md, n.v, n.largura) == (a.md, a.v, a.largura) and n.eixo == a.coord
 
 
-def test_negativo_nao_muda(lajes):
+@pytest.mark.usefixtures("negativo_do_lado_antes_d2692")
+def test_negativo_nao_muda():
     """A faixa junto da viga só troca o aço de baixo: as posições de cima são as mesmas sem a regra, sem barras a mais nela."""
     def de_cima(lps):
         return [(nome, p.papel, p.direcao, p.bitola, p.espacamento, len(p.faixas)) for nome, lp in sorted(lps.items()) if lp.armacao
                 for p in lp.armacao.posicoes if p.papel.startswith("negativo")]
-    assert de_cima(lajes) == de_cima(_lajes(_sem_a_regra(op.projeto_lajes())))
+    assert de_cima(_lajes(op.projeto_lajes())) == de_cima(_lajes(_sem_a_regra(op.projeto_lajes())))
 
 
 def _sem_a_regra(proj):

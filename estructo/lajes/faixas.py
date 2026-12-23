@@ -400,6 +400,15 @@ def _automaticas(lp, malha: float = 0.0, vizinhas: dict | None = None, emprestar
                                    round(dentro * 100, 1)),
                                   ((min(eixo, eixo - para_dentro * fora), max(eixo, eixo - para_dentro * fora)),
                                    round(fora * 100, 1)))))
+            if cam.regioes:                                # D-2692: a nervurada bidirecional, só nas larguras da camada
+                for t0, t1, _n in cam.regioes:
+                    dentro_ = [f for f in fs if t0 - 1e-6 <= f.coord <= t1 + 1e-6]
+                    pk = max(dentro_, key=lambda f: f.m, default=None)
+                    saida.append(FaixaDesenho(cam.lado, "negativo", _ret(d, (a, b), (t0, t1)), d, cam.md, cam.as_necessaria, t1 - t0,
+                                              cam.d, tuple(f.coord for f in dentro_), lajes, as_calc=cam.as_calc, bitola=cam.bitola,
+                                              espacamento=cam.espacamento, combinacao=pk.combinacao if pk else "", pico=pk, cotas=cotas,
+                                              **comum(cam)))
+                continue
             agrupado = mom.apoios.get(cam.lado) if cam.papel == dm.NEGATIVA_CONTINUIDADE else None
             if agrupado is not None:                       # D-2468: a faixa central e os lados separados
                 trechos = agrupado.trechos()

@@ -337,10 +337,21 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
         s = nd.secoes.get(cam.direcao)
         it = ItemMemoria(f"{cam.papel.capitalize()} {cam.lado}: barras em {cam.direcao}, na capa", ok=cam.ok,
                          papel=cam.papel, direcao=cam.direcao, lado=cam.lado)
-        if s is None or "faixa maciça" in cam.regra_min:
+        if cam.regioes:
+            outra = "y" if cam.direcao == "x" else "x"
+            it.linhas.append(f"só em {outra} = " + "; ".join(f"{_n(t0)} a {_n(t1)}" + (f" ({q} barra{'s' if q > 1 else ''})" if q else "")
+                                                             for t0, t1, q in cam.regioes) + " m (negativo por faixa, D-2692)")
+        if cam.regioes and "faixa maciça" in cam.regra_min:
+            b = cam.regioes[0][1] - cam.regioes[0][0]
+            it.linhas.append(f"seção resistente: faixa maciça {_n(b * 100, 1)} × {_n(pa.h * 100, 0)} cm, com Md = {fmt.m(cam.md * b, False)} "
+                             "da linha da grelha dela; As por metro de faixa")
+        elif s is None or "faixa maciça" in cam.regra_min:
             it.linhas.append("seção resistente: faixa maciça da ponta das nervuras, altura "
                              f"{_n(pa.h * 100, 0)} cm; As por metro de faixa, só na largura dela (D-2552)")
         else:
+            na = nd.negativos_faixas.get(cam.lado)
+            if cam.regioes and na is not None:
+                it.linhas += _apoio_txt(na.nervuras, fmt, outra)
             it.linhas.append(f"seção resistente: nervura com a mesa tracionada, {_n(s.bw_inferior * 100, 1)} × "
                              f"{_n(s.h * 100, 0)} cm por intereixo (D-500); As por metro = As da nervura / intereixo")
         it.linhas += _armadura(cam, fmt, pa.h if s is None else s.h, par.cobrimento, "barra na capa")

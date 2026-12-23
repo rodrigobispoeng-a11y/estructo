@@ -1063,3 +1063,11 @@ def nervuras_sem_faixas_antes_d2690_modulo():
     mp = _padrao_antigo("lajes_nervurada_faixas_tqs", False)
     yield
     mp.undo()
+
+
+@pytest.fixture
+def negativo_do_lado_antes_d2692(monkeypatch):
+    """VI.11e3r (D-2692): os oráculos escritos com um negativo só em todo o lado da bidirecional usam esta fixture, sem mudar o oráculo. A
+    regra do TQS, por faixa, tem o próprio teste (test_laje_nervurada_negativo_faixas_d2692)."""
+    _padrao_antigo("lajes_nervurada_negativo_faixas_tqs", False, monkeypatch)
+    yield

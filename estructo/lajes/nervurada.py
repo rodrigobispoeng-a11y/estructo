@@ -108,6 +108,7 @@ import numpy as np
 from estructo.lajes import armacao as am
 from estructo.lajes import dimensionamento as dm
 from estructo.lajes import faixas as fxs
+from estructo.lajes import negativos_bi as nb
 from estructo.lajes import trechos_uni as tu
 from estructo.lajes import trelicada as tl
 from estructo.vigas import cortante as ct
@@ -611,6 +612,7 @@ class DimensionamentoNervurada:
     com_furo: bool = False           # D-2616: bidirecional com furo, cada nervura com o momento dela
     # D-2558: {lado: [(t0, t1, m)]} do negativo do capitel que encosta no apoio (m, kN·m/m); as faixas das pontas dele não entram
     negativos_capitel: dict = field(default_factory=dict)
+    negativos_faixas: dict = field(default_factory=dict)      # D-2692: {lado: negativos_bi.NegativoApoio}
 
     def faixas_macicas(self, direcao: str) -> list:
         """As faixas maciças da unidirecional com barras na `direcao` (D-2552)."""
@@ -2096,8 +2098,9 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
                     if res.nervuras[d]:
                         res.negativos.append(negativo_das_faixas(painel, lado, d, mom, par, borda=True))
                     continue
-                res.negativos.append(tl.negativo(painel, lado, d, mom.negativo.get(lado, 0.0),
-                                                 secoes[d].como_vigota(), par, borda=True))
+                por_faixa = nb.camadas(res, lado, [mom.faixas.get(lado)], par) if par.nervura_negativo_faixas and not uni else None
+                res.negativos += por_faixa or [tl.negativo(painel, lado, d, mom.negativo.get(lado, 0.0), secoes[d].como_vigota(), par,
+                                                           borda=True)]
     for c in res.negativos:
         res.avisos += [f"{c.papel} {c.lado}: {a}" for a in c.avisos]
     return res

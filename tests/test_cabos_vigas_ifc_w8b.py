@@ -7,6 +7,7 @@ Cordoalha Ø 12,7 mm CP 190 RB, 98,7 mm² (NBR 7483).
 """
 from __future__ import annotations
 
+import math
 from types import SimpleNamespace
 
 import numpy as np
@@ -23,7 +24,7 @@ from estructo.protensao import desenho as pdes  # noqa: E402
 from estructo.protensao import processamento as pp  # noqa: E402
 from estructo.vigas import processamento as pr  # noqa: E402
 
-from test_protensao_w1_processamento import _caso  # noqa: E402
+from test_protensao_w1_processamento import _caso, _pilar  # noqa: E402
 
 
 def _vertices(el):
@@ -121,3 +122,44 @@ def test_detalhe_antigo_sem_os_dados_do_calculo(tmp_path):
     assert exportar_ifc([], caminho, pavimentos=[SimpleNamespace(id="t", nome="T", cota=0.0)], barras=[b]) == 3
     t, = ifcopenshell.open(str(caminho)).by_type("IfcTendon")
     assert (t.TensionForce, t.PreStress, t.FrictionCoefficient, t.AnchorageSlip) == (None,) * 4
+
+
+@pytest.mark.parametrize("invertida, giro", [(False, 0), (True, 0), (False, -90), (False, 30)])
+def test_sentido_do_lancamento_em_viga_assimetrica(tmp_path, invertida, giro):
+    """Pilares em 0, 3 e 10 m ao longo da viga: o ponto alto do cabo fica no apoio interno, a 3,0 m do pilar P1,
+    qualquer que seja o sentido do lançamento ou a direção em planta; as placas do início ficam na ponta do 1º ponto."""
+    proj, ed, ter, v = _caso()
+    v.b = 0.35
+    fund = ed.pavimentos[0]
+    _pilar(ed, "P3", 3.0, 0.0, fund, fund, b=0.30, h=0.30)
+    a = math.radians(giro)
+
+    def girar(x, y):
+        return x * math.cos(a) - y * math.sin(a), x * math.sin(a) + y * math.cos(a)
+    for p in ed.pilares:
+        p.x, p.y = girar(p.x, p.y)
+        p.angulo = a
+    v.pontos = [girar(*q) for q in v.pontos][::-1 if invertida else 1]
+    proc = pr.resolver_grelha(proj, ed, ter.id)
+    pp.processar_protendidas(proj, ed, proc)
+    doc = pdes.documento(proc.vigas[v.id], v)
+    doc.aplicacao["viga_id"] = v.id
+    ed.documentos.append(doc)
+    caminho = tmp_path / "s.ifc"
+    exportar_edificio(ed, caminho, proj, armaduras=True)
+    f = ifcopenshell.open(str(caminho))
+    tendoes = f.by_type("IfcTendon")
+    assert tendoes
+    ux, uy = girar(1.0, 0.0)
+    for t in tendoes:
+        w = _vertices(t)                                       # todas viram sólido no OpenCascade
+        s = w[:, 0] * ux + w[:, 1] * uy
+        meio = (s > 1.0) & (s < 9.0)                           # longe das placas
+        assert s[meio][np.argmax(w[meio][:, 2])] == pytest.approx(3.0, abs=0.35)
+        assert s.min() == pytest.approx(-0.15, abs=0.03) and s.max() == pytest.approx(10.15, abs=0.03)
+    modelo = doc.aplicacao["protensao"]["modelo_3d"]
+    ativas_no_inicio = sum(1 for q in modelo["ancoragens"] if q["s"] > 0 and q["tipo"] == "A")
+    inicio = 10.15 if invertida else -0.15
+    lidas = [float((_vertices(q)[:, :2] @ [ux, uy]).mean()) for q in f.by_type("IfcTendonAnchor")
+             if q.PredefinedType == "TENSIONING_END"]
+    assert sum(1 for q in lidas if abs(q - inicio) < 0.3) == ativas_no_inicio

@@ -628,10 +628,12 @@ def _caixa_hospedeiros(hospedeiros) -> tuple | None:
     return m.min(axis=0), m.max(axis=0)
 
 
-def transformacao_por_caixas(local, mundo, tolerancia: float = 0.02, folga_comprimento: float = 0.0) -> tuple | None:
+def transformacao_por_caixas(local, mundo, tolerancia: float = 0.02, folga_comprimento: float = 0.0,
+                             sentido: tuple | None = None) -> tuple | None:
     """(ângulo, origem) que leva a caixa `local` à `mundo` (mín, máx): o giro de 0°/90°/180°/270° em z cujas larguras em
     planta batem (± `tolerancia` m) e a translação que encosta os mínimos. Hipótese conservadora D-930: sem giro
-    arbitrário; se nada bate, None (a peça sai sem barras e vai para o aviso)."""
+    arbitrário; se nada bate, None (a peça sai sem barras e vai para o aviso). `sentido` (W.8b, viga): o vetor em planta
+    do começo ao fim do lançamento; a caixa não distingue 0° de 180°, e o x do detalhe anda nesse sentido."""
     import numpy as np
     (lmin, lmax), (wmin, wmax) = (tuple(np.asarray(x, float) for x in c) for c in (local, mundo))
     if abs((lmax[2] - lmin[2]) - (wmax[2] - wmin[2])) > tolerancia:
@@ -640,6 +642,8 @@ def transformacao_por_caixas(local, mundo, tolerancia: float = 0.02, folga_compr
     for k in range(4):
         ang = k * math.pi / 2
         c, s = round(math.cos(ang)), round(math.sin(ang))
+        if sentido is not None and c * sentido[0] + s * sentido[1] <= 0:
+            continue
         gir = [(c * x - s * y, s * x + c * y) for x, y in cantos]
         gx0, gy0 = min(p[0] for p in gir), min(p[1] for p in gir)
         gx1, gy1 = max(p[0] for p in gir), max(p[1] for p in gir)
@@ -739,12 +743,16 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
                 # último degrau fica um espelho abaixo da chegada, então a caixa muda de lance para lance)
                 caixa = (np.array([caixa[0][0], caixa[0][1], pe]),
                          np.array([caixa[1][0], caixa[1][1], pe + float(local[1][2] - local[0][2])]))
-            t = transformacao_por_caixas(local, caixa, tolerancia=tol, folga_comprimento=folga) if local else None
+            eixo = _eixo_da_viga(edificio, pav, eid) if tipo_doc == "viga" else None
+            sentido = (eixo[-1][0] - eixo[0][0], eixo[-1][1] - eixo[0][1]) if eixo is not None and len(eixo) >= 2 else None
+            if sentido is not None and math.hypot(*sentido) < 1e-6:      # anel fechado em planta: sem sentido
+                sentido = None
+            t = transformacao_por_caixas(local, caixa, tolerancia=tol, folga_comprimento=folga,
+                                         sentido=sentido) if local else None
             if t is None and proprios and len(c.hospedeiros) > 1:
                 t = _por_ancora(c.hospedeiros, proprios[0], caixa, solidos, por_nome)
             if t is None and tipo_doc == "viga" and local is not None:
                 # G14V.8: também a viga reta cujo detalhe passa do sólido mais que a folga (pilares largos nas pontas)
-                eixo = _eixo_da_viga(edificio, pav, eid)
                 if eixo is not None and len(eixo) >= 2:
                     dobradas = _barras_no_eixo(c.barras, local, eixo, float(caixa[0][2]), pav)
                     if dobradas:
@@ -781,6 +789,18 @@ def _dados_das_cordoalhas(doc) -> dict[str, dict]:
             for k, c in enumerate(m.get("cordoalhas", ()), start=1)}
 
 
+TRECHO_MINIMO_CABO = 0.05     # m: trecho menor que uns raios da capa (7,5 mm) faz o IfcSweptDiskSolid falhar no OpenCascade
+
+
+def _sem_trechos_curtos(pts: list) -> list:
+    """O eixo sem os pontos internos a menos de `TRECHO_MINIMO_CABO` do anterior ou do fim; as pontas ficam."""
+    saida = [pts[0]]
+    for q in pts[1:-1]:
+        if math.dist(q, saida[-1]) >= TRECHO_MINIMO_CABO and math.dist(q, pts[-1]) >= TRECHO_MINIMO_CABO:
+            saida.append(q)
+    return saida + [pts[-1]]
+
+
 def cabos_das_vigas(barras, nomes: dict[str, str]):
     """W.8b: as cordoalhas das vigas protendidas, já no lugar, como `lajes.cabos_3d.Cabos3D` (o mesmo caminho dos cabos
     das lajes no IFC). A placa fica na face da viga: na ativa a cordoalha termina nela; na passiva, na cunha,
@@ -796,7 +816,7 @@ def cabos_das_vigas(barras, nomes: dict[str, str]):
         cid = f"{b.elemento_id}:{b.chave}"
         enc = dados.get("encunhamento")
         saida.cordoalhas.append(c3.Cordoalha3D(
-            cid, b.elemento_id, nome, 1, k, tuple(pts), float(b.bitola), float(dados.get("p0") or 0.0), b.pavimento_id, 1,
+            cid, b.elemento_id, nome, 1, k, tuple(_sem_trechos_curtos(pts)), float(b.bitola), float(dados.get("p0") or 0.0), b.pavimento_id, 1,
             b.elemento_id, "Cabo de protensão de viga", dados.get("mu"), None if enc is None else float(enc) / 1000.0))
         for i, (ponta, a, viz) in enumerate((("inicio", pts[0], pts[1]), ("fim", pts[-1], pts[-2]))):
             tipo = dados.get("tipos", ("", ""))[i]

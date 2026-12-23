@@ -129,6 +129,7 @@ def test_troca_pelo_portico_no_processo_principal_igual(monkeypatch):
     aqui = []
     original = eg._vigas_com_portico_aqui
     monkeypatch.setattr(eg, "_copias_do_portico", lambda empacotado, processos: 1)
+    monkeypatch.setattr(eg, "_soltar_portico", lambda *_a: False)        # PG.58: com memória para ele ficar
     monkeypatch.setattr(eg, "_vigas_com_portico_aqui", lambda *a, **k: aqui.append(1) or original(*a, **k))
     no_principal = eg.executar(proj, ed, eg.DIMENSIONAR["vigas"], processos=3)
     assert nos_processos.ok and no_principal.ok, (no_principal.erros, no_principal.erros_vigas)
@@ -165,9 +166,9 @@ def test_conta_da_memoria_para_as_copias(monkeypatch):
     from estructo import execucao_global as eg
     from estructo import processos_trabalho as pt
     monkeypatch.setattr(pt, "memoria_livre_mb", lambda: 10000.0)        # 6 GB usáveis
-    assert eg._copias_do_portico(100 * 2**20, 3) == 3                    # 3 × 300 MB
-    assert eg._copias_do_portico(900 * 2**20, 3) == 2                    # 2 × 2,7 GB
-    assert eg._copias_do_portico(1400 * 2**20, 3) == 1                   # 4,2 GB: uma só, a do processo principal
+    assert eg._copias_do_portico(100 * 2**20, 3) == 3                    # 3 × 400 MB
+    assert eg._copias_do_portico(700 * 2**20, 3) == 2                    # 2 × 2,8 GB
+    assert eg._copias_do_portico(1400 * 2**20, 3) == 1                   # 5,6 GB: uma só, a do processo principal
     monkeypatch.setattr(pt, "memoria_livre_mb", lambda: None)
     assert eg._copias_do_portico(1400 * 2**20, 3) == 3               # sem saber a memória: como antes
 
@@ -221,12 +222,17 @@ def test_portico_sai_da_memoria_nas_flechas_so_sem_memoria_e_com_arquivo(tmp_pat
     arquivo = tmp_path / "p.pk"
     arquivo.write_bytes(b"x")
     monkeypatch.setattr(pt, "memoria_livre_mb", lambda: eg.MEMORIA_PARA_FLECHAS_MB - 1.0)
-    assert eg._soltar_portico_para_as_flechas(object(), str(arquivo))
-    assert not eg._soltar_portico_para_as_flechas(None, str(arquivo))
-    assert not eg._soltar_portico_para_as_flechas(object(), str(tmp_path / "nao.pk"))
-    assert not eg._soltar_portico_para_as_flechas(object(), None)
+    assert eg._soltar_portico(object(), str(arquivo))
+    assert not eg._soltar_portico(None, str(arquivo))
+    assert not eg._soltar_portico(object(), str(tmp_path / "nao.pk"))
+    assert not eg._soltar_portico(object(), None)
     monkeypatch.setattr(pt, "memoria_livre_mb", lambda: eg.MEMORIA_PARA_FLECHAS_MB + 1.0)
-    assert not eg._soltar_portico_para_as_flechas(object(), str(arquivo))
+    assert not eg._soltar_portico(object(), str(arquivo))
+    monkeypatch.setattr(eg.os.path, "getsize", lambda _a: 1200 * 2**20)          # PG.58: 12 × 1,2 GB
+    monkeypatch.setattr(pt, "memoria_livre_mb", lambda: 14000.0)
+    assert eg._soltar_portico(object(), str(arquivo))
+    monkeypatch.setattr(pt, "memoria_livre_mb", lambda: 15000.0)
+    assert not eg._soltar_portico(object(), str(arquivo))
 
 
 def test_global_com_pouca_memoria_solta_o_portico_nas_flechas_e_da_o_mesmo(monkeypatch):
@@ -238,9 +244,9 @@ def test_global_com_pouca_memoria_solta_o_portico_nas_flechas_e_da_o_mesmo(monke
     grupos = eg.DIMENSIONAR["vigas"]
     normal = eg.executar(proj, ed, grupos, processos=3)
     soltou = []
-    original = eg._soltar_portico_para_as_flechas
-    monkeypatch.setattr(eg, "_soltar_portico_para_as_flechas",
+    original = eg._soltar_portico
+    monkeypatch.setattr(eg, "_soltar_portico",
                         lambda p, a: soltou.append(original.__name__) or (p is not None and bool(a)))
     pouca = eg.executar(proj, ed, grupos, processos=3)
-    assert soltou and normal.ok and pouca.ok
+    assert len(soltou) == 2 and normal.ok and pouca.ok           # nas vigas com o pórtico (PG.58) e nas flechas
     _vigas_iguais(normal, pouca)

@@ -387,6 +387,12 @@ class AnalysisSnapshot:
     def bloqueado(self) -> bool:
         return bool(self.erros)
 
+    def __getstate__(self):
+        """PG.58: só os campos vão no pickle. Os índices e as contas guardados na instância (`_indice_nos`,
+        `_indice_combinacoes`, `_geometria_gz`...) quem recebe refaz quando precisa; no pórtico da OBRA-7 eram perto
+        da metade da memória de cada cópia."""
+        return {c: self.__dict__[c] for c in self.__dataclass_fields__}
+
     def no(self, ident: str) -> NoAnalitico:
         # índice por id guardado na própria instância, fora dos campos (não entra no hash, no asdict nem na igualdade);
         # 22/11/2026, travamento ao dimensionar: a busca linear em cada estação de cada barra custava minutos
@@ -656,7 +662,10 @@ def _texto_canonico_original(snapshot: AnalysisSnapshot) -> str:
     return json.dumps(_canonico(dados), sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
-def com_hash(snapshot: AnalysisSnapshot) -> AnalysisSnapshot:
+def com_hash(snapshot: AnalysisSnapshot, conhecido: str | None = None) -> AnalysisSnapshot:
+    """O snapshot com o hash do conteúdo; `conhecido` (PG.58): o hash dele, já calculado em outro processo."""
+    if conhecido:
+        return replace(snapshot, hash=conhecido)
     # PG.57: pedaço a pedaço, o mesmo hash do texto inteiro sem juntá-lo (pórtico da OBRA-7: centenas de MB)
     h = hashlib.sha256()
     for parte in _partes_do_texto(snapshot):

@@ -80,7 +80,7 @@ if __name__ == "__main__":
         setattr(mod, nome, envolvida)
     for mod, nome in ((cargas, "carregar_portico"), (hp, "portico_com_hiperestatico"),
                       (transferencia, "transferir_edificio"), (cm, "resolver_casos"), (pm, "_enrijecido"), (pm, "_vtn"),
-                      (pm, "_portico_resolvido")):
+                      (pm, "montar_volta"), (pm, "resolver_volta")):
         medir(mod, nome)
     original = nucleo._fatorar
 

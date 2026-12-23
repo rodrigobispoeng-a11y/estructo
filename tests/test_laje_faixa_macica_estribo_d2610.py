@@ -62,7 +62,7 @@ def _faixa(b, n, v):
     """Faixa maciça de h = 30 cm e d = 27,1 cm com n barras em b, V constante de 6,8 a 8,2 m."""
     f = nv.NervuraDim("x", 7.0, b, 0.0, "", v, 0.271, 0.0, 0.0, nv.Arranjo(n, 8.0), faixa=b)
     f.vrd1 = v - 1.0
-    nv.estribos_da_faixa(f, 0.30, [(6.8, v), (7.5, v), (8.2, v)], 0.025, 30.0)
+    nv.estribos_da_faixa(f, 0.30, [(6.8, v), (7.5, v), (8.2, v)], (6.6, 8.4), 0.025, 30.0)
     return f
 
 
@@ -79,6 +79,43 @@ def test_faixa_larga_leva_linhas_de_grampos():
     (e,) = _faixa(0.60, 6, 100.0).estribos
     assert (e.ramos, e.linhas, e.phi) == (1, 5, 5.0) and e.ok
     assert e.asw_adotada == pytest.approx(5 * math.pi * 0.25 ** 2 / e.s, rel=1e-3) and e.asw_adotada >= 5.79
+
+
+def test_ultimo_estribo_nao_passa_do_fim_da_faixa():
+    """Trecho de 0,70 m até o fim da faixa, C/16: teto((0,70 − 0,08)/0,16) + 1 = 5 peças, a última a 0,72 m, fora. Com 5 peças,
+    0,70/4,5 = 15,6 → C/15: a última fica a 0,675 m. Com o fim da faixa a 0,80 m, nada muda."""
+    def e():
+        return nv.EstriboNervura("a", 1.0, 1.7, 10, 9, 90, 17, 388, 0, 0.7, 5.0, 1, 0.16)
+    curta, folgada = e(), e()
+    nv.caber_na_faixa(curta, 1.70)
+    nv.caber_na_faixa(folgada, 1.80)
+    assert (curta.quantidade, curta.s) == (5, pytest.approx(0.15))
+    assert (folgada.quantidade, folgada.s) == (5, pytest.approx(0.16))
+
+
+@pytest.mark.parametrize("fator", [1.8, 2.0, 2.5])
+def test_carga_maior_nao_poe_estribo_no_furo_nem_na_cubeta(fator):
+    """Cargas × fator: a faixa entre a nervura e o furo pede estribo em todo o comprimento; todas as peças ficam entre as pontas da
+    barra (no furo, a 2,5 cm da face)."""
+    proj = projeto_lajes(uni_furo=True)
+    ed = proj.edificios[0]
+    for laje in ed.pavimentos[1].lajes:
+        for c in laje.cargas:
+            c.valor *= fator
+    lajes = pl.processar_pavimento(proj, ed, ed.pavimentos[1].id).lajes.values()
+    vistas = 0
+    for lp in lajes:
+        for d in ("x", "y"):
+            for n in (lp.nervurada.faixas_macicas(d) if lp.nervurada else ()):
+                faces = lp.painel.faces(d)
+                de, ate = (f if p is None else p for p, f in zip(n.pontas, faces))
+                for e in n.estribos:
+                    sg = 1 if e.lado == "a" else -1
+                    ultima = e.inicio + sg * (e.quantidade - 0.5) * e.s
+                    assert de - 1e-6 <= ultima <= ate + 1e-6, (lp.nome, d, n.coord, e)
+                    assert e.ok and e.s >= 0.05
+                    vistas += 1
+    assert vistas > 4
 
 
 def test_v_acima_do_limite_no_meio_e_um_trecho_so():

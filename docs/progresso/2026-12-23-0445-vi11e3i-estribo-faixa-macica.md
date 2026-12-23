@@ -7,6 +7,8 @@ A faixa maciça da nervurada unidirecional com VSd > VRd1 só avisava. Agora tem
 - L5: 3 grampos ø 5 C/16 em cada canto do furo (a mínima governa). Faixa mais larga: estribo fechado ou linhas de grampos.
 - Planta: hexágono com linha de chamada; os outros textos não mudam de lugar. O detalhe entra no quadro de estribos.
 - `tools/bench/cisalhamento_lajes_tqs.py` compara o .FAT com o Estructo, trecho a trecho.
+- Revisão independente: com carga 1,8 a 2,5 vezes maior o último estribo passava do fim da faixa. Agora o espaçamento diminui até ele
+  caber; os avisos falam da faixa, e o critério de 2 ramos avisa quando não cabe.
 
 Capturas: `docs/capturas/VI.11e3i-*.png`. Testes: `test_laje_faixa_macica_estribo_d2610.py`.
 

@@ -178,6 +178,7 @@ class EstriboNervura:
     altura_cm: int = 0
     avisos: list = field(default_factory=list)
     linhas: int = 1        # linhas paralelas de estribos na largura da faixa maciça (D-2610)
+    pecas: int = 0         # quantidade ajustada para o último estribo não passar do fim da faixa maciça (D-2610)
 
     @property
     def comprimento_regiao(self) -> float:
@@ -189,6 +190,8 @@ class EstriboNervura:
         região curta, de menos de um espaçamento, ainda leva 2 estribos, o que é construtivo e a favor da segurança)."""
         if self.s <= 0:
             return 0
+        if self.pecas:
+            return self.pecas
         from estructo.desenho import distribuicao as ds
         return max(2, ds.quantidade(max(self.comprimento_regiao - self.s / 2, 0.0), self.s))
 
@@ -228,7 +231,8 @@ def ramos_do_estribo(arranjo: "Arranjo", escolha: str = RAMOS_AUTOMATICO) -> tup
 
 def dimensionar_estribos(vsd: float, sec: "SecaoNervura", d: float, fck: float, cobrimento: float, ramos: int,
                          bitolas=ESTRIBO_BITOLAS, s_min: float = ESTRIBO_S_MIN, vrd1: float = 0.0,
-                         lado: str = "a", inicio: float = 0.0, fim: float = 0.0, linhas: int = 1) -> EstriboNervura:
+                         lado: str = "a", inicio: float = 0.0, fim: float = 0.0, linhas: int = 1,
+                         na_faixa: bool = False) -> EstriboNervura:
     """Estribos da nervura para VSd (kN por nervura), hipóteses no cabeçalho (19.4.2 → 17.4.2.2, modelo I). `linhas`:
     linhas paralelas na faixa maciça larga (D-2610)."""
     conc = fx.concreto(fck)
@@ -250,11 +254,14 @@ def dimensionar_estribos(vsd: float, sec: "SecaoNervura", d: float, fck: float, 
             break
     e = melhor
     if e.s < s_min - 1e-9:
-        e.avisos.append(f"estribos de ø {e.phi:g} com {ramos} ramo(s) pedem s = {e.s * 100:.0f} cm, abaixo de "
-                        f"{s_min * 100:g} cm: aumente a altura ou a largura das nervuras")
+        e.avisos.append(f"estribos de ø {e.phi:g} com {linhas * ramos} ramo(s) pedem s = {e.s * 100:.0f} cm, abaixo de "
+                        f"{s_min * 100:g} cm: aumente a altura "
+                        + ("da laje ou a largura da faixa maciça" if na_faixa else "ou a largura das nervuras"))
     if vsd > e.vrd2 + 1e-9:
-        e.avisos.append(f"VSd = {vsd:.2f} kN > VRd2 = {e.vrd2:.2f} kN na nervura (17.4.2.2): as bielas esmagam; "
-                        "aumente a seção da nervura ou faça região maciça")
+        e.avisos.append(f"VSd = {vsd:.2f} kN > VRd2 = {e.vrd2:.2f} kN na {'faixa' if na_faixa else 'nervura'} "
+                        "(17.4.2.2): as bielas esmagam; aumente "
+                        + ("a altura da laje ou a largura da faixa maciça" if na_faixa else
+                           "a seção da nervura ou faça região maciça"))
     e.altura_cm = int(math.floor((sec.h - 2 * cobrimento) * 100.0 + 1e-6))
     e.largura_cm = int(math.floor((sec.bw_inferior - 2 * cobrimento) * 100.0 + 1e-6)) if ramos == 2 else 0
     return e
@@ -311,11 +318,27 @@ def espacamento_dos_ramos(vsd: float, vrd2: float, d: float) -> float:
     return min(d, 0.80) if vsd <= 0.20 * vrd2 else min(0.6 * d, 0.35)
 
 
-def estribos_da_faixa(n: "NervuraDim", h: float, perfil: list, cobrimento: float, fck: float,
+def caber_na_faixa(e: EstriboNervura, limite: float) -> None:
+    """D-2610: o 1º estribo a s/2 do começo do trecho; se o último passaria do `limite` (m, onde a faixa maciça acaba), o
+    espaçamento diminui até ele caber, em cm inteiros."""
+    livre = abs(limite - e.inicio)
+    if e.s <= 0 or (e.quantidade - 0.5) * e.s <= livre + 1e-9:
+        return
+    n = max(2, e.quantidade - 1)
+    while True:
+        s = math.floor(livre / (n - 0.5) * 100.0 + 1e-6) / 100.0
+        if s <= e.s + 1e-9:
+            break
+        n += 1
+    if s > 0:
+        e.s, e.pecas = s, n
+
+
+def estribos_da_faixa(n: "NervuraDim", h: float, perfil: list, limites: tuple, cobrimento: float, fck: float,
                       escolha: str = RAMOS_AUTOMATICO, bitolas=ESTRIBO_BITOLAS, s_min: float = ESTRIBO_S_MIN) -> None:
     """D-2610: os estribos da faixa maciça `n` nos trechos em que V > VRd1, no máximo um conjunto por metade dela (os da mesma metade
     juntam-se num só). Uma barra embaixo: grampo de 1 ramo. Mais barras: estribo fechado, se os dois ramos ficam à distância da
-    18.3.3.2; senão linhas de grampos, cada uma numa barra de baixo."""
+    18.3.3.2; senão linhas de grampos, cada uma numa barra de baixo. `limites`: (de, até) em que cabe estribo, m."""
     b, sec = n.faixa, SecaoNervura(n.direcao, n.faixa, n.faixa, h, h / 2, n.faixa, n.faixa, h)
     if not perfil:                                   # sem as estações: a faixa inteira não é conhecida, só avisa
         n.avisos.append(f"VSd = {n.v:.2f} kN > VRd1 = {n.vrd1:.2f} kN (19.4.1) sem o cortante ao longo da faixa: "
@@ -332,22 +355,27 @@ def estribos_da_faixa(n: "NervuraDim", h: float, perfil: list, cobrimento: float
 
         def estribo(ramos, linhas=1):
             return dimensionar_estribos(vmax, sec, n.d, fck, cobrimento, ramos, bitolas, s_min, n.vrd1, lado, ini, fim,
-                                        linhas)
+                                        linhas, na_faixa=True)
         e = estribo(1)
         entre = espacamento_dos_ramos(vmax, e.vrd2, n.d)
         barras = n.arranjo.n
         fechado = barras >= 2 and escolha != RAMOS_1 and b - 2 * cobrimento <= entre + 1e-9
         if fechado:
             e = estribo(2)
-        if barras >= 2 and (not fechado or not e.ok or e.avisos):
+        if barras >= 2 and (not fechado or (barras > 2 and (not e.ok or e.avisos))):
             # as linhas ficam nas barras de baixo: no mínimo as que respeitam a distância entre ramos
             livre = b - 2 * cobrimento - n.arranjo.phi / 1000.0
             passo = max(1, math.floor(entre / (livre / (barras - 1)) + 1e-6))
-            for linhas in range(min(barras, math.ceil((barras - 1) / passo) + 1), barras + 1):
+            # o fechado que não basta só dá lugar a mais de dois ramos
+            for linhas in range(max(3 if fechado else 1, min(barras, math.ceil((barras - 1) / passo) + 1)), barras + 1):
                 e = estribo(1, linhas)
                 # a primeira que atende com o smáx (menos estribos); senão, todas as barras
                 if e.ok and not e.avisos and e.s >= math.floor(e.s_max * 100.0 + 1e-6) / 100.0 - 1e-9:
                     break
+        if escolha == RAMOS_2 and not fechado:
+            e.avisos.append("estribo fechado de 2 ramos não cabe nesta faixa (uma barra só, ou ramos mais longe que o limite da "
+                            "18.3.3.2); ficou com grampos de 1 ramo")
+        caber_na_faixa(e, limites[1] if lado == "a" else limites[0])
         n.estribos.append(e)
         n.avisos += e.avisos
 
@@ -1694,13 +1722,14 @@ def _arranjo_da_faixa(painel, direcao: str, b: float, md: float, par: dm.Paramet
 
 def _faixa_macica(painel, direcao: str, coord: float, b: float, largura: float, md: float, combinacao: str, v: float,
                   par: dm.ParametrosLaje, bitolas, phi_abaixo: float, cortantes: list = (),
-                  estribo: tuple = ESTRIBO_PADRAO) -> NervuraDim:
-    """`cortantes`: [(u, |V|)] em kN ao longo da faixa; `estribo`: (ramos, bitolas, s mínimo) dos critérios das nervuras."""
+                  estribo: tuple = ESTRIBO_PADRAO, pontas: tuple = (None, None)) -> NervuraDim:
+    """`pontas`: onde a faixa acaba (m), None no apoio. `cortantes`: [(u, |V|)] em kN ao longo da faixa; `estribo`: (ramos, bitolas, s mínimo) dos critérios das nervuras."""
     arr, as_c, as_m, d = _arranjo_da_faixa(painel, direcao, b, md, par, bitolas, phi_abaixo)
     r = NervuraDim(direcao, coord, largura, md, combinacao, v, d, as_c, as_m, arr, faixa=b)
     r.vrd1 = tl.vrd1(b, d, arr.area, par.fck)
     if v > r.vrd1 + 1e-9:
-        estribos_da_faixa(r, painel.h, list(cortantes), par.cobrimento, par.fck, *estribo)
+        limites = tuple(face if p is None else p for p, face in zip(pontas, painel.faces(direcao)))
+        estribos_da_faixa(r, painel.h, list(cortantes), limites, par.cobrimento, par.fck, *estribo)
     return r
 
 
@@ -1715,9 +1744,10 @@ def _macicos_dos_trechos(res: DimensionamentoNervurada, trechos: list, nervura, 
     painel, (baixo, outra) = res.painel, res.ordem
     res.nervuras.setdefault(outra, [])
     for t in tu.juntar_encostadas(trechos):
+        pontas, no_furo = tu.pontas(t, trechos, painel, par.cobrimento)
         n = _faixa_macica(painel, t.direcao, t.coord, t.b, t.b, t.md, t.combinacao, t.v, par, bitolas,
-                          phi_abaixo if t.direcao == outra else 0.0, t.cortantes, estribo)
-        n.pontas, n.no_furo = tu.pontas(t, trechos, painel, par.cobrimento)
+                          phi_abaixo if t.direcao == outra else 0.0, t.cortantes, estribo, pontas)
+        n.pontas, n.no_furo = pontas, no_furo
         if None not in n.pontas and t.md_neg > MD_NEG_DESPREZIVEL:
             n.md_neg = t.md_neg
             n.negativo = _arranjo_da_faixa(painel, t.direcao, t.b, t.md_neg, par, bitolas, 0.0)[0]

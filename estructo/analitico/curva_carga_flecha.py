@@ -1,17 +1,17 @@
 """Curva carga × flecha da grelha não linear (frente «Flechas por grelha não linear», 28/11/2026, L.6k). Sem Qt; m.
 
 Para o painel «linear × não linear» do botão «Flechas» (tela da thread TQS × Estructo): a quase permanente do
-pavimento aplicada em etapas (`els_grelha.resolver_incremental`, D-821) com o aço real das vigas e das lajes
-(L.6g/L.6j, D-825/D-827), e o deslocamento de um nó em cada etapa, ao lado da reta linear (Ecs·Ic) da mesma carga.
+pavimento aplicada em etapas (os incrementos do TQS, D-2605, ou `els_grelha.resolver_incremental`, D-821) com o aço
+real das vigas e das lajes (L.6g/L.6j, D-825/D-827), e o deslocamento de um nó em cada etapa, ao lado da reta linear (Ecs·Ic) da mesma carga.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from estructo.analitico import els_grelha as eg
 from estructo.analitico.solver import snapshot as ss
 
-ETAPAS_MINIMAS = 10          # pontos da curva (o critério `grelha_nl_etapas` pode pedir mais)
+ETAPAS_MINIMAS = 10          # pontos da curva (no método da D-821; `grelha_nl_etapas` pode pedir mais)
 
 
 @dataclass(frozen=True)
@@ -51,10 +51,17 @@ def curva_carga_flecha(proc, projeto, edificio, no_id: str | None = None, ocorre
     arm = vp.armaduras_das_lajes(proc, projeto, edificio, ocorrencia)
     for viga_id, armacao, dimensionamento, _ent in vp._dados_das_vigas(proc):
         arm.update(sv.armaduras_da_grelha(proc.snapshot, viga_id, armacao, dimensionamento, ocorrencia=ocorrencia))
+    pedidas = etapas is not None
     if etapas is None:
         etapas = max(ETAPAS_MINIMAS, int(round(float(cr.valor_efetivo(
             "grelha_nl_etapas", projeto.criterios, edificio.norma, edificio=edificio.id).valor))))
-    nl = eg.resolver_incremental(proc.snapshot, qp, projeto, edificio, arm, etapas=etapas)
+    if eg.como_o_tqs(projeto, edificio):              # D-2605: os incrementos do critério são os pontos da curva
+        inc = eg.incrementos_do_criterio(projeto, edificio)
+        if pedidas:
+            inc = replace(inc, total=etapas, imediata=0, permanentes=0)
+        nl = eg.resolver_incrementos_tqs(proc.snapshot, qp, projeto, edificio, arm, inc)[-1]
+    else:
+        nl = eg.resolver_incremental(proc.snapshot, qp, projeto, edificio, arm, etapas=etapas)
     lin = ss.resolver_snapshot(eg._caso_da_combinacao(proc.snapshot, qp), qp.nome)
     no = no_id or nl.etapas[-1].no
     if no not in lin.deslocamentos:

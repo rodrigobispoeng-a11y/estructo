@@ -24,7 +24,7 @@ def trechos(barras) -> dict:
     """{(direção, coordenada): [[início, fim, seção]]} de [(ponto i, ponto j, seção)]; a barra inclinada fica de fora."""
     linhas = defaultdict(list)
     for a, b, sec in barras:
-        k = 0 if abs(a[1] - b[1]) < 1e-6 else 1 if abs(a[0] - b[0]) < 1e-6 else None
+        k = 0 if abs(a[1] - b[1]) < 2e-4 else 1 if abs(a[0] - b[0]) < 2e-4 else None      # o .GRE arredonda a 0,1 mm
         if k is not None:
             linhas["xy"[k], round(a[1 - k], 3)].append([*sorted((a[k], b[k])), sec])
     saida = {}

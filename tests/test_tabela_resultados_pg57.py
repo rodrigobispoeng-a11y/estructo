@@ -76,24 +76,6 @@ def test_memoria_dos_textos_do_hash_limitada_em_bytes(monkeypatch):
 
 
 @pytest.mark.usefixtures("viga_apoiada_rotula_antes_d2302", "ponta_equivalente_antes_d2303")
-def test_grelhas_voltam_do_arquivo_sem_resolver_de_novo(tmp_path):
-    from test_pilar_nascendo_normal_s13c import _caso
-
-    from estructo.analitico import grelha
-    proj, ed, piso, _p3 = _caso()
-    with grelha.mesas_guardadas():
-        s = grelha.carregada(proj, ed, piso.id)
-        r = {c.id: grelha.resolvido(s, c.id) for c in s.casos}
-        assert grelha.grelhas_no_arquivo(ed, str(tmp_path / "g.pk"))
-        assert not [k for k in grelha._MESAS.guardados if grelha._da_grelha(k)]
-        grelha.grelhas_do_arquivo(ed, str(tmp_path / "g.pk"))
-        n = len(grelha._MESAS.guardados)
-        s2 = grelha.carregada(proj, ed, piso.id)
-        assert s2 is not s and s2.hash == s.hash
-        assert {c.id: grelha.resolvido(s2, c.id) for c in s2.casos} == r
-        assert len(grelha._MESAS.guardados) == n              # tudo veio do contexto
-
-
 def test_grelha_pronta_abre_no_mesmo_par():
     import pickle
 

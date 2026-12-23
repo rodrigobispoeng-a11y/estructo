@@ -2,6 +2,7 @@
 só (`pilares_do_modelo.portico_resolvido`)."""
 import multiprocessing
 import os
+import pickle
 import subprocess
 import sys
 import textwrap
@@ -97,6 +98,42 @@ def test_sem_normal_a_primeira_volta_fica(monkeypatch, tmp_path, temporarios):
 
 def _sem_segunda(*_a):
     return False
+
+
+def test_segunda_volta_em_outro_processo_nao_refaz_a_primeira(monkeypatch, tmp_path):
+    """O contexto lido do arquivo, para uma cópia do modelo (como a do outro processo), vale o mesmo que o da memória: a 2ª
+    volta gera, carrega e resolve as mesmas grelhas que geraria aqui. Oráculo: a contagem no próprio processo."""
+    from tests.test_grelha_cobertura_obra2_vi10b3l import _transicao
+
+    from estructo.analitico import cargas, portico, transferencia
+    from estructo.analitico.solver import snapshot as ss
+    from estructo.modelo import revisoes
+    contas = []
+    for mod, nome in ((grelha, "gerar"), (cargas, "carregar_grelha"), (ss, "resolver_snapshot"), (portico, "gerar"),
+                      (revisoes, "calcular_hash"), (transferencia, "_com_hiperestatico"), (transferencia, "_giros_da_laje"),
+                      (transferencia, "_transferir_grelha")):
+        monkeypatch.setattr(mod, nome, lambda *a, f=getattr(mod, nome), nome=nome, **k: contas.append(nome) or f(*a, **k))
+
+    modelo = _transicao()
+
+    def segunda(em_arquivo):
+        proj, ed = modelo[:2]
+        with grelha.mesas_guardadas():
+            carregado = {}
+            montado = pm.montar_volta(proj, ed, "pilares", False, None, None, carregado)
+            normais = pm.normais_da_volta(proj, ed, pm.resolver_volta(proj, ed, montado, False))[0]
+            if em_arquivo:
+                grelha.contexto_no_arquivo(ed, str(tmp_path / "c"))
+                assert grelha._MESAS.guardados == {}
+                proj, carregado = pickle.loads(pickle.dumps((proj, carregado)))
+                ed = proj.edificios[0]
+                grelha._MESAS_DO_PROCESSO.clear()
+                grelha.contexto_do_arquivo(ed, str(tmp_path / "c"))
+            contas.clear()
+            return pm.montar_volta(proj, ed, "pilares", True, normais, carregado=carregado)[0].hash, list(contas)
+    aqui = segunda(False)
+    assert "_transferir_grelha" in aqui[1] and "_giros_da_laje" not in aqui[1]
+    assert segunda(True) == aqui
 
 
 def test_erro_do_solver_chega_igual(monkeypatch, tmp_path, temporarios):

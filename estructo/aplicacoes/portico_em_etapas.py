@@ -43,7 +43,8 @@ def resolvido(projeto, edificio, quem, extras, antes_das_grelhas, arquivo: str, 
             return os.path.join(pasta, nome)
         duas_voltas = carregado is not None and montado[1][1] is None
         _gravar(em("volta1"), (montado, carregado if duas_voltas else None))
-        com_grelhas = duas_voltas and grelha.grelhas_no_arquivo(edificio, em("grelhas"))
+        if duas_voltas:
+            grelha.contexto_no_arquivo(edificio, em("contexto"))
         del montado, carregado
         grelha.esquecer_grelhas()
         pt.soltar_memorias_de_conta()
@@ -51,8 +52,8 @@ def resolvido(projeto, edificio, quem, extras, antes_das_grelhas, arquivo: str, 
         volta, partes = em("volta1"), {}
         if duas_voltas:
             fazer.partes(volta, partes, (PRINCIPAL, ENRIJECIDO), em("volta1-"))
-            if fazer(_montar_segunda, volta, dict(partes), em("grelhas") if com_grelhas else None, quem, em("volta2")):
-                for caminho in (volta, *partes.values()):
+            if fazer(_montar_segunda, volta, partes, em("contexto"), quem, em("volta2")):
+                for caminho in (volta, em("contexto"), *partes.values()):
                     os.remove(caminho)
                 volta, partes = em("volta2"), {}
         fazer.partes(volta, partes, (PRINCIPAL, ENRIJECIDO, VTN) if extras else (PRINCIPAL,), em("parte-"))
@@ -162,7 +163,7 @@ def _prontos(partes: dict) -> dict:
     return {n: p for n, p in prontos.items() if p is not None}
 
 
-def _montar_segunda(edificio_id, volta: str, partes: dict, grelhas: str | None, quem: str, saida: str) -> bool:
+def _montar_segunda(edificio_id, volta: str, partes: dict, contexto: str, quem: str, saida: str) -> bool:
     """D-2335: a normal do enrijecido da 1ª volta e, com ela, a 2ª volta montada em `saida`. Falso: não há normal a levar
     e a 1ª volta fica."""
     from estructo.analitico import grelha
@@ -176,8 +177,7 @@ def _montar_segunda(edificio_id, volta: str, partes: dict, grelhas: str | None, 
         return False
     pt.soltar_memorias_de_conta()
     with grelha.mesas_guardadas():
-        if grelhas is not None:
-            grelha.grelhas_do_arquivo(edificio, grelhas)
+        grelha.contexto_do_arquivo(edificio, contexto)
         montado = pm.montar_volta(projeto, edificio, quem, True, normais, carregado=carregado)
     del carregado
     pt.soltar_memorias_de_conta()

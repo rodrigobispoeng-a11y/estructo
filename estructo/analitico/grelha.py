@@ -5887,29 +5887,37 @@ def esquecer_grelhas() -> None:
             del guardados[chave]
 
 
-def grelhas_no_arquivo(edificio, caminho: str) -> bool:
-    """PG.57 (23/12/2026): passa do contexto para `caminho` o que `esquecer_grelhas` esquece; `grelhas_do_arquivo` traz
-    de volta. Entre as duas voltas do pórtico (D-2335) as grelhas esperavam na memória as fatorações dele (OBRA-7:
-    1,2 GB + 0,7 GB do hiperestático). Falso, sem mexer no contexto: nada a guardar, ou não se grava (disco cheio, um
-    item que não se empacota)."""
+_EDIFICIO = "<edifício>"                  # no arquivo, no lugar do edifício e do id() dele
+
+
+def _trocar_na_chave(chave, de, para):
+    """A chave do contexto com `para` no lugar de cada `de`, também nas tuplas de dentro."""
+    if type(chave) is tuple:
+        return tuple(_trocar_na_chave(x, de, para) for x in chave)
+    return para if type(chave) is type(de) and chave == de else chave
+
+
+def contexto_no_arquivo(edificio, caminho: str) -> None:
+    """PG.58 (23/12/2026): o contexto de `mesas_guardadas()` (grelhas carregadas e resolvidas, transferência, pórtico das
+    mesas, hash do modelo, hiperestático das RPUs) gravado em `caminho`, para a 2ª volta do pórtico (D-2335) seguir em
+    outro processo sem refazer o que a 1ª já fez (OBRA-7: 8 min). O que é de outro edifício não vai. Depois sai daqui."""
     import pickle
     guardados = getattr(_MESAS, "guardados", None) or {}
-    itens = [(k, v[1:] if k[0] == "grelha" else v) for k, v in guardados.items() if _da_grelha(k)]
-    if not itens or any(k[0] == "grelha" and guardados[k][0] is not edificio for k, _v in itens):
-        return False
-    try:
-        with open(caminho, "wb") as f:
-            pickle.dump(itens, f, pickle.HIGHEST_PROTOCOL)
-    except Exception:                        # noqa: BLE001 (sem o arquivo, ficam na memória, como antes)
-        return False
-    del itens
-    esquecer_grelhas()
-    return True
+    itens, eu = [], id(edificio)
+    for k, v in guardados.items():
+        if type(v) is tuple and v and type(v[0]) is type(edificio):
+            if v[0] is not edificio:
+                continue
+            v = (_EDIFICIO, *v[1:])
+        itens.append((_trocar_na_chave(k, eu, _EDIFICIO), v))
+    with open(caminho, "wb") as f:
+        pickle.dump(itens, f, pickle.HIGHEST_PROTOCOL)
+    guardados.clear()
 
 
-def grelhas_do_arquivo(edificio, caminho: str) -> None:
-    """PG.57: devolve ao contexto o que `grelhas_no_arquivo` gravou. As chaves pela identidade do snapshot mudam para a
-    do relido; as outras (conteúdo, edifício) são as mesmas."""
+def contexto_do_arquivo(edificio, caminho: str) -> None:
+    """PG.58: põe no contexto o que `contexto_no_arquivo` gravou, para este `edificio` (o mesmo modelo). As chaves pela
+    identidade do edifício e do snapshot mudam para a dos relidos; as outras (conteúdo) são as mesmas."""
     import pickle
     guardados = getattr(_MESAS, "guardados", None)
     if guardados is None:
@@ -5917,11 +5925,11 @@ def grelhas_do_arquivo(edificio, caminho: str) -> None:
     with open(caminho, "rb") as f:
         itens = pickle.load(f)
     for k, v in itens:
-        if k[0] == "grelha":
-            v = (edificio, *v)
-        elif k[0] in ("resolvido", "sem_avisos"):
+        if type(v) is tuple and v and type(v[0]) is str and v[0] == _EDIFICIO:
+            v = (edificio, *v[1:])
+        if k[0] in ("resolvido", "sem_avisos"):
             k = (k[0], id(v[0]), *k[2:])
-        guardados.setdefault(k, v)
+        guardados.setdefault(_trocar_na_chave(k, _EDIFICIO, id(edificio)), v)
 
 
 def herdar_resolvidos(de, para) -> None:

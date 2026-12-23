@@ -42,7 +42,7 @@ class Faixa:
     parcial: bool = False      # L.7c1 (D-1031): distribuída só de `inicio` a `fim`, não de face a face
     regiao: tuple = ()         # D-2468: (t0, t1) da faixa de esforços na outra direção, quando não é de face a face
     obliqua: bool = False      # TR.2b (D-1397): barra perpendicular a um lado inclinado (eixo e distribuição girados)
-    junto_da_viga: bool = False   # D-2692: a faixa maciça junto da viga, com as barras contadas (4 φ 8), não uma largura
+    junto_da_viga: bool = False   # D-2643: a faixa maciça junto da viga, com as barras contadas (4 φ 8), não uma largura
 
 
 @dataclass
@@ -112,7 +112,7 @@ def _faixa_reta(painel, direcao: str, s: float, coord: float, a: float, b: float
 
 
 def _nas_regioes(painel, faixa: Faixa, cam) -> list[Faixa]:
-    """D-2692: a faixa do lado inteiro repartida nas regiões da camada (`Camada.regioes`); sem elas, a própria."""
+    """D-2643: a faixa do lado inteiro repartida nas regiões da camada (`Camada.regioes`); sem elas, a própria."""
     if not cam.regioes:
         return [faixa]
     d, s, k = faixa.direcao, cam.espacamento, 0 if faixa.direcao == "x" else 1

@@ -1,10 +1,10 @@
-"""Negativo da nervurada bidirecional por faixa, como as FAN do TQS (VI.11e3r, 23/12/2026; D-2692). Sem Qt; kN·m, m, cm².
+"""Negativo da nervurada bidirecional por faixa, como as FAN do TQS (VI.11e3r, 23/12/2026; D-2643). Sem Qt; kN·m, m, cm².
 
 Sobre um apoio (borda ou viga comum a duas lajes) o TQS separa:
 - as faixas maciças: a que fica entre a viga paralela e a 1ª fileira de cubetas, a que contorna um furo e a da linha do pilar onde faltam
   cubetas. Cada uma é um retângulo b × h com o momento da linha da grelha dela e a mínima ρmín·b·h;
 - as nervuras, cada uma com o momento dela, a mesa tracionada e a compressão embaixo, na largura da nervura. Agrupam-se por comprimento e
-  por momento com os percentuais das faixas negativas (`faixas_apoio`, D-2468), cada uma com pelo menos o Md,mín (D-2691) na média.
+  por momento com os percentuais das faixas negativas (`faixas_apoio`, D-2468), cada uma com pelo menos o Md,mín (D-2642) na média.
 
 O Estructo usava o maior momento por metro do lado, quase sempre o da faixa junto da viga, na nervura e no lado inteiro: sobrava aço nas
 nervuras e, com a largura tributária no lugar da largura da faixa, faltava nela."""

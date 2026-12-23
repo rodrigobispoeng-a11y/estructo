@@ -400,7 +400,7 @@ def _automaticas(lp, malha: float = 0.0, vizinhas: dict | None = None, emprestar
                                    round(dentro * 100, 1)),
                                   ((min(eixo, eixo - para_dentro * fora), max(eixo, eixo - para_dentro * fora)),
                                    round(fora * 100, 1)))))
-            if cam.regioes:                                # D-2692: a nervurada bidirecional, só nas larguras da camada
+            if cam.regioes:                                # D-2643: a nervurada bidirecional, só nas larguras da camada
                 for t0, t1, _n in cam.regioes:
                     dentro_ = [f for f in fs if t0 - 1e-6 <= f.coord <= t1 + 1e-6]
                     pk = max(dentro_, key=lambda f: f.m, default=None)

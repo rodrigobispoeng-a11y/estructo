@@ -1,4 +1,4 @@
-"""Confere o negativo das bidirecionais por faixa (D-2692) com o FAN do TQS: em cada apoio dos modelos-padrão, o aço necessário do Estructo
+"""Confere o negativo das bidirecionais por faixa (D-2643) com o FAN do TQS: em cada apoio dos modelos-padrão, o aço necessário do Estructo
 nas faixas maciças (cm² na faixa) e nas nervuras (cm² por nervura) ao lado do As da faixa do TQS que cobre a mesma linha. Só leitura.
 
 Uso: python tools/bench/negativo_faixas_tqs.py <FOR0003.FAN> [--geometria]      (sem a opção, o modelo-padrão de lajes)

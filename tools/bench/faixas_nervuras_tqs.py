@@ -1,4 +1,4 @@
-"""Confere a regra das faixas positivas das nervuras em T da bidirecional do TQS (D-2690): em cada faixa do FAP, o momento de cada nervura
+"""Confere a regra das faixas positivas das nervuras em T da bidirecional do TQS (D-2641): em cada faixa do FAP, o momento de cada nervura
 dela, gravado no próprio arquivo, e M̄ = maior(%M1·Mmáx; média com o menor valor `piso`), ao lado do Mk da faixa. Só leitura.
 
 Uso: python tools/bench/faixas_nervuras_tqs.py <FOR####.FAP> [--pm1 0.80] [--piso-x 7.611] [--piso-y 7.603] [--registros]

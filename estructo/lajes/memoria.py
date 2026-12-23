@@ -267,11 +267,11 @@ def memoria_trelicada(lp) -> list[ItemMemoria]:
 
 
 def _grupo_txt(n, fmt: _Fmt, eixo: str) -> list[str]:
-    """D-2690: de onde sai o Md da nervura igualada com as vizinhas."""
+    """D-2641: de onde sai o Md da nervura igualada com as vizinhas."""
     g = n.grupo
     if g is None or len(g.faixas) < 2:
         return []
-    return [f"faixa de {len(g.faixas)} nervuras, {eixo} = {_n(g.faixas[0].coord)} a {_n(g.faixas[-1].coord)} m (D-2690): momento desta "
+    return [f"faixa de {len(g.faixas)} nervuras, {eixo} = {_n(g.faixas[0].coord)} a {_n(g.faixas[-1].coord)} m (D-2641): momento desta "
             f"nervura {fmt.m(n.md_proprio, False)}; Mmáx = {fmt.m(g.m_max, False)}; média com cada uma ≥ Md,mín ({fmt.m(g.piso, False)}) = "
             f"{fmt.m(g.media, False)}; M̄ = maior({_n(g.pm1)}·Mmáx; média) = {fmt.m(g.m_barra_media, False)}, até Mmáx"
             + ("" if g.unica else f"; acima de {fmt.m(g.m_lim, False)}, Md = Mmáx")]
@@ -296,7 +296,7 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
         f"esforços: grelha do pavimento com as linhas nas nervuras (K.3d8b); Md da nervura = m·b da linha "
         f"(b = largura tributária); "
         + ("cada nervura com o momento dela" if nd.unidirecional else
-           "nervuras vizinhas igualadas por faixa, como o TQS (D-2690)" if any(
+           "nervuras vizinhas igualadas por faixa, como o TQS (D-2641)" if any(
                n.grupo is not None for ns in nd.nervuras.values() for n in ns) else
            "cada nervura com o momento dela, sem redistribuir (laje com furo, D-2616)" if nd.com_furo else
            "agrupamento %M1/%M2 (D-444)")
@@ -340,7 +340,7 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
         if cam.regioes:
             outra = "y" if cam.direcao == "x" else "x"
             it.linhas.append(f"só em {outra} = " + "; ".join(f"{_n(t0)} a {_n(t1)}" + (f" ({q} barra{'s' if q > 1 else ''})" if q else "")
-                                                             for t0, t1, q in cam.regioes) + " m (negativo por faixa, D-2692)")
+                                                             for t0, t1, q in cam.regioes) + " m (negativo por faixa, D-2643)")
         if cam.regioes and "faixa maciça" in cam.regra_min:
             b = cam.regioes[0][1] - cam.regioes[0][0]
             it.linhas.append(f"seção resistente: faixa maciça {_n(b * 100, 1)} × {_n(pa.h * 100, 0)} cm, com Md = {fmt.m(cam.md * b, False)} "

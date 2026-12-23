@@ -1,4 +1,4 @@
-"""VI.11e3r (D-2692): negativo da nervurada bidirecional por faixa, como o TQS V25: a faixa maciça junto da viga, as nervuras e a linha do
+"""VI.11e3r (D-2643): negativo da nervurada bidirecional por faixa, como o TQS V25: a faixa maciça junto da viga, as nervuras e a linha do
 pilar da laje lisa, cada uma com o momento e a mínima dela.
 
 Oráculo: FOR0003.FAN (Piso 1) dos modelos-padrão EST-OP-LAJES e EST-OP-GEOMETRIA-2: Mk em tf·m/m na largura da faixa e As em cm² na faixa

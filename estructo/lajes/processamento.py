@@ -120,9 +120,9 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         uni_minima_alma=bool(_crit(projeto, edificio, "lajes_nervurada_uni_minima_alma", pavimento.id)),     # D-2555
         nervura_minima_media=bool(_crit(projeto, edificio, "lajes_nervurada_minima_bw_medio", pavimento.id)),    # D-2617
         borda_retangular=bool(_crit(projeto, edificio, "lajes_nervurada_borda_retangular", pavimento.id)),       # D-2640
-        nervuras_agrupadas_tqs=bool(_crit(projeto, edificio, "lajes_nervurada_faixas_tqs", pavimento.id)),       # D-2690
-        nervura_md_min_negativo=bool(_crit(projeto, edificio, "lajes_nervurada_md_min_negativo", pavimento.id)),   # D-2691
-        nervura_negativo_faixas=bool(_crit(projeto, edificio, "lajes_nervurada_negativo_faixas_tqs", pavimento.id)),     # D-2692
+        nervuras_agrupadas_tqs=bool(_crit(projeto, edificio, "lajes_nervurada_faixas_tqs", pavimento.id)),       # D-2641
+        nervura_md_min_negativo=bool(_crit(projeto, edificio, "lajes_nervurada_md_min_negativo", pavimento.id)),   # D-2642
+        nervura_negativo_faixas=bool(_crit(projeto, edificio, "lajes_nervurada_negativo_faixas_tqs", pavimento.id)),     # D-2643
         negativo_percentuais=tuple(float(_crit(projeto, edificio, f"lajes_faixas_negativas_{k}", pavimento.id))
                                    for k in ("pm1", "pm2", "pc1", "pc2"))
         if bool(_crit(projeto, edificio, "lajes_faixas_negativas_tqs", pavimento.id)) else None,
@@ -918,7 +918,7 @@ def _negativo_nas_faixas(lp, lado, lb, lado_b, d, par, existente: float = 0.0):
 
 
 def _negativo_por_faixa(lp, lado, lb, lado_b, par) -> list | None:
-    """D-2692: as camadas do negativo de continuidade por faixa, na laje bidirecional de menor altura do apoio, com o maior momento das duas;
+    """D-2643: as camadas do negativo de continuidade por faixa, na laje bidirecional de menor altura do apoio, com o maior momento das duas;
     None fora do critério ou quando a outra não é bidirecional nem maciça (a regra delas continua)."""
     lados = ((lp, lado), (lb, lado_b))
     if not par.nervura_negativo_faixas or any(q.trelicada is not None or (q.nervurada is not None and q.nervurada.unidirecional)
@@ -938,7 +938,7 @@ def _negativo_por_faixa(lp, lado, lb, lado_b, par) -> list | None:
 
 
 def _falta_junto_da_viga(lp, lado, lb, lado_b, par, existente: float) -> list:
-    """D-2692: no apoio de bidirecional com unidirecional (ou treliçada), as camadas do que falta nas faixas maciças da
+    """D-2643: no apoio de bidirecional com unidirecional (ou treliçada), as camadas do que falta nas faixas maciças da
     bidirecional junto das vigas além do negativo que cruza o apoio inteiro (`existente`, cm²/m)."""
     if not par.nervura_negativo_faixas:
         return []
@@ -1026,7 +1026,7 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                 continue
             lado_b = pn.oposto(lado)
             so_nas_faixas = None                   # D-2552: faixas maciças em que o negativo fica
-            por_faixa = None                       # D-2692: as camadas do apoio da bidirecional, cada uma com as regiões dela
+            por_faixa = None                       # D-2643: as camadas do apoio da bidirecional, cada uma com as regiões dela
             if lp.trelicada is not None:
                 # fatia 5: treliçada com treliçada, só nas vigas onde as vigotas das duas se apoiam (D-448)
                 ta, tb = lp.trelicada, lb.trelicada
@@ -1137,7 +1137,7 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                         lp.erro, falta = f"{lado}: continuidade com {ap.vizinha}: {erro}", None
                     novas += _so_nas_faixas_da_continuidade(lp, lado, lb, [falta] if falta is not None else [], par,
                                                             submultiplo, minimo, fracao)
-                if capa and not por_faixa:                 # D-2692: a faixa da bidirecional junto da viga
+                if capa and not por_faixa:                 # D-2643: a faixa da bidirecional junto da viga
                     existente = 0.0 if so_nas_faixas is not None else cam.as_efetiva
                     try:
                         junto = _falta_junto_da_viga(lp, lado, lb, lado_b, par, existente)

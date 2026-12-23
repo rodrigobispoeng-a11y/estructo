@@ -164,21 +164,23 @@ def escolhas_tqs(projeto, edificio, sapata=None) -> tuple[bool, bool, bool, bool
 
 
 def combinacoes_das_sapatas(edificio, snap, resultados, combs, segunda_ordem: dict | None = None, vtn=None,
-                            avisos: list | None = None, enrijecido=None, projeto=None) -> dict[str, list]:
+                            avisos: list | None = None, enrijecido=None, projeto=None, cache_favt=None) -> dict[str, list]:
     """{id da sapata: [CombinacaoSapata]} com as reações das bases dos pilares que nascem em cada sapata, nas
     combinações ELU e característica (as que o motor verifica). `segunda_ordem`: o mapa da 2ª ordem global (S.11e4,
     D-374), as de ELU com γz ou P-Δ; `resultados` com os casos do P-Δ. `vtn` (S.11e3g2, D-1054): (snapshot, resultados)
     do VTN, cujas combinações entram também, marcadas «(VTN)», para a envoltória como o TQS. `enrijecido` (D-2022):
     (snapshot, resultados) do pórtico com a transição enrijecida, que entra marcado «(transição enrijecida)» e, com o
     critério `fundacoes_envoltoria_elastico_com_transicao` desligado (`projeto` dá os critérios), tira do elástico as
-    combinações que ele monta (`pilares_do_modelo.acoes_das_fundacoes`)."""
+    combinações que ele monta (`pilares_do_modelo.acoes_das_fundacoes`). `cache_favt` (D-2623): as contas do FAVt já
+    guardadas no pórtico resolvido (`estabilidade.CACHE_FAVT`)."""
     from types import SimpleNamespace
 
     from estructo.analitico import combinacoes as cm
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.fundacoes.sapatas import cargas as sc
     uteis = [c for c in combs if c.finalidade in sc.NATUREZA]
-    extras = SimpleNamespace(vtn=vtn, enrijecido=enrijecido if projeto is not None else None)
+    extras = SimpleNamespace(vtn=vtn, enrijecido=enrijecido if projeto is not None else None,
+                             favt_dos_porticos=cache_favt)
     uteis, acoes = pm.acoes_das_fundacoes(projeto, edificio, extras, snap, resultados, uteis, segunda_ordem, avisos)
     tipos = {**cm.TIPO_DO_CASO, **{c.id: getattr(c, "tipo", None) for c in snap.casos if getattr(c, "tipo", None)}}
     saida = {}
@@ -344,11 +346,13 @@ def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1)
     avisos = list(avisos)
     from estructo.analitico import sobrecarga_reduzida as sr
     combs = sr.combinacoes_de_pilares(snap, combs)          # D-2079: a variável reduzida, como o ELU2 do TQS
-    mapa, resultados, av = pm.segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs)   # S.11e4, D-374
+    mapa, resultados, av = pm.segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs,
+                                                       portico=portico)                          # S.11e4, D-374
     avisos += av
     por_sapata = combinacoes_das_sapatas(edificio, snap, resultados, combs, mapa,
                                          vtn=getattr(portico, "vtn", None), avisos=avisos,
-                                         enrijecido=getattr(portico, "enrijecido", None), projeto=projeto)   # D-2022
+                                         enrijecido=getattr(portico, "enrijecido", None), projeto=projeto,   # D-2022
+                                         cache_favt=getattr(portico, "favt_dos_porticos", None))
     from estructo.desenho import ferros
     from estructo.fundacoes.sapatas import motor_alavanca as ma
     from estructo.fundacoes.sapatas.sapatacalc import rules

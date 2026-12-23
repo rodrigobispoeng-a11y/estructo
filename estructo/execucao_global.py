@@ -92,6 +92,8 @@ class ResultadoGlobal:
     detalhes: list | None = None                         # documentos do passo de detalhamento (None: não rodou)
     tipos_detalhados: tuple = ()                         # tipos do Detalhar elementos que geraram `detalhes`
     avisos_detalhes: list = field(default_factory=list)
+    tipos_com_falha: tuple = ()                          # SF.7: tipos cujo detalhamento não foi gerado
+    detalhes_aplicados: bool = True                      # SF.7: falso se o projeto recusou os detalhes
     muros: dict = field(default_factory=dict)            # id do muro → ResultadoMuro (calculado no detalhamento)
     cortinas: dict = field(default_factory=dict)         # id da cortina → ResultadoCortina (P.6h3, idem)
     lajes: dict = field(default_factory=dict)            # id do pavimento → ProcessamentoLajes (R.4, idem)
@@ -130,6 +132,31 @@ def passos_do_plano(edificio, grupos, detalhar: bool = False) -> tuple[str, ...]
     if detalhar and tipos_a_detalhar(grupos):
         passos.append(DETALHAR)
     return tuple(passos)
+
+
+def registrar(projeto, edificio, grupos, r: ResultadoGlobal, da_analise: dict | None = None) -> bool | None:
+    """SF.7: grava no edifício que o global foi processado (`processamento.registrar_global`), depois de os resultados
+    entrarem no modelo. Só o global que resolveu o pórtico e as grelhas de todas as plantas conta; o cancelado, o com
+    erro neles ou o que não os rodou deixa o registro como estava (None). O grupo com detalhamento só fica em dia
+    quando os detalhes dele saíram: o Dimensionar de uma aba registra os esforços, não o grupo. Devolve se o registro
+    mudou."""
+    import datetime
+
+    from estructo import processamento as prc
+    esforcos = set(passos_do_plano(edificio, ("grelhas", "portico")))
+    if r.cancelado or not esforcos or not esforcos <= set(r.passos) or esforcos & set(r.erros) or r.erros_vigas:
+        return None
+    detalhou = r.detalhes is not None and r.detalhes_aplicados and DETALHAR not in r.erros
+    feitos, falharam = {"formas", "grelhas", "portico"}, set()
+    for g in set(grupos) - feitos - set(prc.SEM_EXECUCAO):
+        tipos = set(DETALHES_DO_GRUPO.get(g, ()))
+        if set(DO_GRUPO.get(g, ())) & set(r.erros) or tipos & set(r.tipos_com_falha):
+            falharam.add(g)
+        elif detalhou and tipos <= set(r.tipos_detalhados):
+            feitos.add(g)
+    return prc.registrar_global(edificio, edificio.processamento, projeto.revisao,
+                                datetime.datetime.now().strftime("%d/%m/%Y %H:%M"), projeto.criterios,
+                                grupos=sorted(feitos), refazer=falharam, da_analise=da_analise)
 
 
 def processos_disponiveis(fixo: int = 0) -> int:
@@ -1312,7 +1339,7 @@ def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar, pro
     falha vira aviso e não para os outros (como o Detalhar elementos)."""
     from estructo.aplicacoes import detalhar as dt
     tipos = tipos_a_detalhar(grupos)
-    docs, avisos = [], []
+    docs, avisos, falhas = [], [], []
     grelhas = dict(r.vigas)
     from contextlib import ExitStack
 
@@ -1351,8 +1378,9 @@ def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar, pro
                                 grelhas=grelhas, muros=r.muros, cortinas=r.cortinas, lajes=r.lajes)
             except Exception as erro:                # noqa: BLE001 (um tipo que falha não derruba os outros)
                 avisos.append(f"{dt.ROTULOS[tipo]}: detalhamento não gerado ({erro})")
+                falhas.append(tipo)
                 continue
             docs += d
             avisos += a
-    r.detalhes, r.tipos_detalhados, r.avisos_detalhes = docs, tipos, avisos
+    r.detalhes, r.tipos_detalhados, r.avisos_detalhes, r.tipos_com_falha = docs, tipos, avisos, tuple(falhas)
     avisar(DETALHAR, len(tipos), len(tipos), f"{len(docs)} detalhe(s) gerado(s)")

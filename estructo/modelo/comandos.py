@@ -1268,6 +1268,9 @@ def _pontos_atuais_da_cota(edificio, pav_id: str, cota) -> list:
     return pontos_da_cota(cota, mapa_de_ancoras(edificio, pav))[0]
 
 
+DETALHAR_ELEMENTOS = "Detalhar elementos"          # a diferença que põe os detalhes do cálculo no edifício
+
+
 def _mover_ponto_da_cota(edificio, pav_id: str, cota, depois, indice: int, ponto) -> None:
     """J.15g2 (pedido de 11/11/2026 01h56): grip da cota. Os pontos medidos e a posição da linha se arrastam; na cota
     paramétrica (cadeado fechado) o ponto medido só cai num vértice de pilar ou viga, e a âncora passa a ele (o
@@ -2886,6 +2889,9 @@ class Historico:
         chaves_destino.append(c)
         if not self._simulando:
             self.projeto.registrar_alteracao()
+            if desfazendo and dif.descricao == DETALHAR_ELEMENTOS:      # SF.7: os detalhes de antes voltaram
+                from estructo.processamento import esquecer_detalhamento
+                esquecer_detalhamento(edificio.processamento)
             if not fora_de_ordem:
                 self._validacao_da_acao(dif, desfazendo)
         self._invalidar(dif)

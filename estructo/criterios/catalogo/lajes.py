@@ -350,6 +350,20 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
                       "FAP do TQS V25; NBR 6118:2023 17.3.5.2.1 (D-2640)", _TODOS,
                       ("dimensionamento de lajes",), tipo="sim/não"),
+    # VI.11e3o (D-2690): FOR0003.FAP e FOR0004.FAP do TQS V25: 26 faixas de nervuras de três modelos, M̄ exato
+    DefinicaoCriterio("lajes_nervurada_faixas_tqs",
+                      "Lajes nervuradas bidirecionais: positivo igualado entre as nervuras de cada faixa, sem contar as faixas "
+                      "junto das vigas (sim, como o TQS; não, com todas as linhas da grelha na mesma média)",
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "FAP do TQS V25; %M1 e %M2 das faixas positivas (D-2690)", _TODOS,
+                      ("dimensionamento de lajes",), tipo="sim/não"),
+    # VI.11e3o (D-2691): FOR0003.FAN do TQS V25: 1,476 cm² (x) e 1,540 (y) na nervura 12,5/19,6 × 30, mesa 61 × 5, na borda e no apoio
+    DefinicaoCriterio("lajes_nervurada_md_min_negativo",
+                      "Lajes nervuradas bidirecionais: armadura mínima do negativo pelo momento mínimo com a capa tracionada (sim, "
+                      "como o TQS; não, a taxa da Tabela 19.1 na seção T)",
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "FAN do TQS V25; NBR 6118:2023 17.3.5.2.1 (D-2691)", _TODOS,
+                      ("dimensionamento de lajes",), tipo="sim/não"),
     # fatia 8 (28/11/2026, D-502): negativo da região maciça da nervurada só acima deste momento por metro (o «Momento
     # lim para excluir negativos» do TQS, 0,04 tf·m/m); kN·m/m tem a dimensão de força (kN), por isso a grandeza
     DefinicaoCriterio("lajes_nervurada_macico_m_neg_lim",
@@ -947,7 +961,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_nervurada_mesa_intereixo", "lajes_nervurada_tela",
                                "lajes_nervurada_estribo_ramos", "lajes_nervurada_estribo_trecho", "lajes_nervurada_estribo_bitolas",
                                "lajes_nervurada_estribo_s_min", "lajes_nervurada_uni_minima_alma", "lajes_nervurada_minima_bw_medio",
-                               "lajes_nervurada_borda_retangular",
+                               "lajes_nervurada_borda_retangular", "lajes_nervurada_faixas_tqs", "lajes_nervurada_md_min_negativo",
                                "lajes_nervurada_macico_m_neg_lim", "lajes_borda_livre_retorno",
                                "lajes_trelicada_reforco_bitola_minima", "lajes_trelicada_reforco_alem_da_face",
                                "lajes_trelicada_tolerancia_ln",

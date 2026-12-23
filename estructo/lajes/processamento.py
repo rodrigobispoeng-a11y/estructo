@@ -119,6 +119,8 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         uni_minima_alma=bool(_crit(projeto, edificio, "lajes_nervurada_uni_minima_alma", pavimento.id)),     # D-2555
         nervura_minima_media=bool(_crit(projeto, edificio, "lajes_nervurada_minima_bw_medio", pavimento.id)),    # D-2617
         borda_retangular=bool(_crit(projeto, edificio, "lajes_nervurada_borda_retangular", pavimento.id)),       # D-2640
+        nervuras_agrupadas_tqs=bool(_crit(projeto, edificio, "lajes_nervurada_faixas_tqs", pavimento.id)),       # D-2690
+        nervura_md_min_negativo=bool(_crit(projeto, edificio, "lajes_nervurada_md_min_negativo", pavimento.id)),   # D-2691
         minima_md_min_tqs=bool(_crit(projeto, edificio, "lajes_minima_md_min_tqs", pavimento.id)))     # D-2463
 
 
@@ -1014,6 +1016,8 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                 try:
                     if secs:
                         sec = min(secs, key=lambda q: q.h)
+                        # D-2691: a maior mínima da bidirecional, também quando a outra é unidirecional
+                        sec = dataclasses.replace(sec, md_min_negativo=max(q.md_min_negativo for q in secs))
                         if not all(q.nervurada is not None and q.nervurada.unidirecional for q in (lp, lb)):
                             sec = dataclasses.replace(sec, minima_alma=False)      # D-2555: só entre duas unidirecionais
                         sec = sec.como_vigota()

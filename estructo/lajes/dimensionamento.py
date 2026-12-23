@@ -95,6 +95,12 @@ class ParametrosLaje:
     # VI.11e3o1 (D-2640, critério `lajes_nervurada_borda_retangular`): a nervura da bidirecional junto da viga dimensionada como a faixa
     # maciça b × h que vai da viga à primeira cubeta, como as faixas FAP do TQS; desligado: a seção T da nervura
     borda_retangular: bool = False
+    # VI.11e3o (D-2690, critério `lajes_nervurada_faixas_tqs`): positivo das nervuras da bidirecional igualado por faixa de
+    # nervuras, sem as faixas junto das vigas, como as faixas FAP do TQS; desligado: o agrupamento de todas as linhas da grelha
+    nervuras_agrupadas_tqs: bool = False
+    # VI.11e3o (D-2691, critério `lajes_nervurada_md_min_negativo`): mínima do negativo da nervura da bidirecional pelo Md,mín com a mesa
+    # tracionada, na borda e na continuidade, como as faixas FAN do TQS; desligado: a Tabela 19.1 com a seção T por metro
+    nervura_md_min_negativo: bool = False
 
     def altura_util(self, h: float, phi_mm: float, direcao: str, cobrimento: float | None = None) -> float:
         """m: d de uma camada pela regra do TQS (`camadas_tqs`, D-2463): em y desce a folga da outra camada."""

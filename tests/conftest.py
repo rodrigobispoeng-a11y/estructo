@@ -1047,3 +1047,19 @@ def resto_uniforme_antes_d2421(monkeypatch):
     tem o próprio teste (test_grelha_resto_nervurada_d2421)."""
     _padrao_antigo("grelha_resto_nervurada_pela_largura_tqs", False, monkeypatch)
     yield
+
+
+@pytest.fixture
+def nervuras_sem_faixas_antes_d2690(monkeypatch):
+    """VI.11e3o (D-2690): os oráculos escritos com o momento das nervuras agrupado pelas linhas da grelha (a junto da viga na mesma média)
+    usam esta fixture, sem mudar o oráculo. A regra do TQS tem o próprio teste (test_laje_nervurada_faixas_d2690)."""
+    _padrao_antigo("lajes_nervurada_faixas_tqs", False, monkeypatch)
+    yield
+
+
+@pytest.fixture(scope="module")
+def nervuras_sem_faixas_antes_d2690_modulo():
+    """Como `nervuras_sem_faixas_antes_d2690`, para as lajes processadas uma vez por arquivo."""
+    mp = _padrao_antigo("lajes_nervurada_faixas_tqs", False)
+    yield
+    mp.undo()

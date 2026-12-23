@@ -266,6 +266,17 @@ def memoria_trelicada(lp) -> list[ItemMemoria]:
     return saida
 
 
+def _grupo_txt(n, fmt: _Fmt, eixo: str) -> list[str]:
+    """D-2690: de onde sai o Md da nervura igualada com as vizinhas."""
+    g = n.grupo
+    if g is None or len(g.faixas) < 2:
+        return []
+    return [f"faixa de {len(g.faixas)} nervuras, {eixo} = {_n(g.faixas[0].coord)} a {_n(g.faixas[-1].coord)} m (D-2690): momento desta "
+            f"nervura {fmt.m(n.md_proprio, False)}; Mmáx = {fmt.m(g.m_max, False)}; média com cada uma ≥ Md,mín ({fmt.m(g.piso, False)}) = "
+            f"{fmt.m(g.media, False)}; M̄ = maior({_n(g.pm1)}·Mmáx; média) = {fmt.m(g.m_barra_media, False)}, até Mmáx"
+            + ("" if g.unica else f"; acima de {fmt.m(g.m_lim, False)}, Md = Mmáx")]
+
+
 def memoria_nervurada(lp) -> list[ItemMemoria]:
     """Fatia 6 (22/11/2026, D-500): memória da nervurada: seção T de cada direção, cada nervura com o pico da grelha, o
     Md da nervura, As calculada e mínima, o arranjo adotado e o cortante; os negativos da capa como na treliçada."""
@@ -285,6 +296,8 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
         f"esforços: grelha do pavimento com as linhas nas nervuras (K.3d8b); Md da nervura = m·b da linha "
         f"(b = largura tributária); "
         + ("cada nervura com o momento dela" if nd.unidirecional else
+           "nervuras vizinhas igualadas por faixa, como o TQS (D-2690)" if any(
+               n.grupo is not None for ns in nd.nervuras.values() for n in ns) else
            "cada nervura com o momento dela, sem redistribuir (laje com furo, D-2616)" if nd.com_furo else
            "agrupamento %M1/%M2 (D-444)")
         + f"; {mom.barras} barras"])]
@@ -302,6 +315,7 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
             it = ItemMemoria(f"{n.rotulo} em {d}, {outra} = {_n(n.coord)} m{f', {n.trecho}' if n.trecho else ''}", ok=n.ok, papel="nervura", direcao=d)
             it.linhas += [
                 f"Md = {fmt.m(n.md, False)} (b = {_n(n.largura)} m, {n.combinacao})",
+                *_grupo_txt(n, fmt, outra),
                 f"d = {_n(n.d * 100, 2)} cm",
                 f"As,calc = {_n(n.as_calc, 3)} cm² (17.2, "
                 + (f"retângulo {_n(n.faixa * 100, 1)} × {_n(pa.h * 100, 0)} cm" if n.faixa else

@@ -258,6 +258,8 @@ def test_minima_pela_alma_so_entre_unidirecionais():
     """Revisão: L2 trocada por bidirecional de mesma altura. O negativo L1–L2 em x fica com a mínima da seção T da L1
     (1,50 cm²/m), não com a da alma (0,90); a borda da L1 em x = 0, só da unidirecional, segue com 0,90."""
     import dataclasses
+
+    from estructo.modelo import Criterio
     proj = projeto_lajes(True)
     ed = proj.edificios[0]
     laje = next(q for q in ed.pavimentos[1].lajes if q.nome == "L2")
@@ -267,9 +269,17 @@ def test_minima_pela_alma_so_entre_unidirecionais():
     laje.nervura = dataclasses.replace(laje.nervura, forma=dataclasses.replace(
         f, tipo="bidirecional", intereixo_x=p, intereixo_y=p, vazio_inferior_x=vi, vazio_inferior_y=vi,
         vazio_superior_x=vs, vazio_superior_y=vs))
+    antes = Criterio("lajes_nervurada_md_min_negativo", False, "edifício", ed.id)      # oráculo de antes da D-2691
+    proj.criterios.append(antes)
     proc = pl.processar_pavimento(proj, ed, ed.pavimentos[1].id)
     lajes = {lp.nome: lp for lp in proc.lajes.values()}
     assert not lajes["L1"].erro and not lajes["L2"].erro and not lajes["L2"].nervurada.unidirecional
     neg = _negativos_das_nervuras({"L1": lajes["L1"]})
     assert neg[("L1", "x1")].as_min == pytest.approx(1.50)
+    assert neg[("L1", "x0")].as_min == pytest.approx(0.90)
+    # com a D-2691, a continuidade leva a mínima da nervura da bidirecional, e a borda da unidirecional não muda
+    proj.criterios.remove(antes)
+    lajes = {lp.nome: lp for lp in pl.processar_pavimento(proj, ed, ed.pavimentos[1].id).lajes.values()}
+    neg = _negativos_das_nervuras({"L1": lajes["L1"]})
+    assert "D-2691" in neg[("L1", "x1")].regra_min and neg[("L1", "x1")].as_min > 1.50
     assert neg[("L1", "x0")].as_min == pytest.approx(0.90)

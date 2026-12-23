@@ -109,12 +109,11 @@ def test_aquecer_grava_a_folha_e_so_abre_com_folhas_bastantes(tmp_path):
     assert emt.processos_prontos(e, 4) is None                        # poucas folhas para dividir
 
 
-def test_cancelar_a_janela_fecha_os_processos(em_spawn, monkeypatch):
-    from PySide6.QtWidgets import QApplication
-    QApplication.instance() or QApplication([])
+def test_cancelar_a_janela_fecha_os_processos(em_spawn, monkeypatch, qtbot):
     from estructo_ui.janela_principal import JanelaPrincipal
     projeto, e = _obra()
     j = JanelaPrincipal()
+    qtbot.addWidget(j)                  # sem isto a janela fica viva e toma o Esc dos testes seguintes
     j.definir_projeto(projeto)
     monkeypatch.setattr(j, "_processos_da_emissao", lambda: 2)
     abertos = []
@@ -129,4 +128,3 @@ def test_cancelar_a_janela_fecha_os_processos(em_spawn, monkeypatch):
     monkeypatch.setattr(j, "executar_janela_emitir", cancelar)
     assert j.emitir_folhas() is None
     assert len(processos) == 2 and all(not p.is_alive() for p in processos)
-    j.close()

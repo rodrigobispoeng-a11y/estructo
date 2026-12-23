@@ -624,7 +624,7 @@ def _trocar_dxf_simples(edificio, doc, dxf, escala, fator, entrada=None):
     caixa = _caixa_objeto(_caixa_mm(dxf))
     campos = {"objetos": [caixa], "aplicacao": {**{k: v for k, v in (doc.aplicacao or {}).items()
                                                    if k in ("planta", "coluna_das_notas", "largura_mm",
-                                                            "corte_id", "corte")},
+                                                            "corte_id", "corte", "series", "reacoes")},
                                                 "tipo": APLICACAO, "objetos": [caixa.id],
                                                 **_texto_e_assinatura(dxf)}}
     fator = fator_largura(doc) if fator is None else float(fator)

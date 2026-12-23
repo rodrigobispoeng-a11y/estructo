@@ -3,6 +3,7 @@
 
 Uso: python tools/bench/medir_emissao.py <raiz do repo> <arq.estr> <pasta de saída>
 Variáveis: PROC=n fixa os processos; SEM_TRAVA=1 anula os conflitos das folhas (para emitir as travadas);
+JANELA=s simula a janela «Emitir» aberta s segundos (EM.26);
 DUAS=1 emite duas vezes (a 2ª em <saída>_2, com as marcas gravadas na 1ª); CRONOS=1 soma o tempo das funções
 principais (`embrulhar` abaixo, só a chamada mais externa); PERFIL=arquivo liga o cProfile no principal (infla ~3×).
 Comparar duas saídas: `comparar_saida.py`. A obra e as saídas ficam só no material privado."""
@@ -161,16 +162,25 @@ if __name__ == "__main__":
     if PERFIL:
         import cProfile; pr = cProfile.Profile(); pr.enable()
     if os.environ.get('EM_LOG'): open(os.environ['EM_LOG'],'a').write(f'inicio 0 {time.time():.2f}\n')
-    t = time.perf_counter()
-    r = j.emitir_folhas(SAIDA, ids, None, True)
-    dt = time.perf_counter() - t
+    def emitir(pasta):
+        """JANELA=s (EM.26): a janela «Emitir» aberta s segundos, com os processos abrindo e aquecendo; fora do tempo."""
+        espera = float(os.environ.get("JANELA") or 0)
+        prontos = em.processos_prontos(ed, j._processos_da_emissao()) if espera else None
+        time.sleep(espera)
+        t = time.perf_counter()
+        try:
+            r = (j._emitir_folhas(ed, pasta, ids, None, True, None, None, prontos) if prontos is not None
+                 else j.emitir_folhas(pasta, ids, None, True))
+        finally:
+            if prontos is not None:
+                prontos.fechar()
+        return r, time.perf_counter() - t
+    r, dt = emitir(SAIDA)
     if os.environ.get("DUAS"):              # EM.19: a 2ª emissão, com o modelo igual (as marcas gravadas na 1ª)
         print(json.dumps({"primeira_s": round(dt, 2), "pico_mb": pico[0], "rss_inicio_mb": rss0, **{k: round(v, 2) for k, v in tt.items()}}), flush=True)
         tt.clear(); pico[0] = 0
         os.makedirs(SAIDA.rstrip("/") + "_2", exist_ok=True)
-        t = time.perf_counter()
-        r = j.emitir_folhas(SAIDA.rstrip("/") + "_2", ids, None, True)
-        dt = time.perf_counter() - t
+        r, dt = emitir(SAIDA.rstrip("/") + "_2")
     if os.environ.get('EM_LOG'): open(os.environ['EM_LOG'],'a').write(f'fim 0 {time.time():.2f}\n')
     if PERFIL:
         pr.disable(); pr.dump_stats(PERFIL)

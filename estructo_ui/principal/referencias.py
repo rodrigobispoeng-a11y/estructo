@@ -406,14 +406,26 @@ class ReferenciasExternasMixin:
         """P.7l (DOC-19, DOC-23): Emitir as folhas do edifício em DXF e PDF numa pasta; as emitidas ganham a revisão
         (numa alteração da lista de emissão), a não ser que «Emitir sem gerar revisão» esteja marcado. Os argumentos
         pulam a janela (testes e MCP). Devolve o `ResultadoEmissao` (None se cancelado)."""
-        import datetime
-
         from estructo.desenho import emitir as emt
-        from estructo_ui.janelas.emissao import SubstituirFolhas
         e = edificio or (self._edificio_selecionado() if self.projeto else None)
         if e is None or not e.folhas:
             self.statusBar().showMessage("Crie as folhas na lista de emissão antes de emitir", 5000)
             return None
+        # EM.26: os processos abrem e aquecem enquanto o engenheiro escolhe as folhas
+        prontos = None
+        try:
+            if folha_ids is None or pedido_ia is not None:
+                prontos = emt.processos_prontos(e, self._processos_da_emissao())
+            return self._emitir_folhas(e, pasta, folha_ids, formatos, sem_revisao, data, pedido_ia, prontos)
+        finally:
+            if prontos is not None:
+                prontos.fechar()
+
+    def _emitir_folhas(self, e, pasta, folha_ids, formatos, sem_revisao, data, pedido_ia, prontos):
+        import datetime
+
+        from estructo.desenho import emitir as emt
+        from estructo_ui.janelas.emissao import SubstituirFolhas
         pela_janela = folha_ids is None or pedido_ia is not None
         if pela_janela:
             from estructo_ui.janelas.emitir import JanelaEmitir
@@ -453,8 +465,9 @@ class ReferenciasExternasMixin:
                                self.projeto.criterios_pranchas,
                                lambda pav, caminho, e=e: self._gravar_planta(e, pav, caminho),
                                subpasta, self._processamentos_do_memorial(e), aviso=a.avisar,
-                               processos=self._processos_da_emissao(),
-                               refazer=lambda excluir=frozenset(), folhas=None: self.refazer_plantas_das_folhas(
+                               # os prontos já ocupam memória: a conta da memória livre é a de antes deles
+                               processos=self._processos_da_emissao() if prontos is None else prontos.n,
+                               prontos=prontos, refazer=lambda excluir=frozenset(), folhas=None: self.refazer_plantas_das_folhas(
                                    e, folha_ids if folhas is None else folhas, excluir, entrada),
                                desenho_no_processo=self._desenho_no_processo(), entrada=entrada)
             if r.trocas:

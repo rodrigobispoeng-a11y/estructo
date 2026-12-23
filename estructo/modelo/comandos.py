@@ -346,7 +346,7 @@ FORA_DA_COPIA = {
     "Muro": {"pontos", "lado_aterro"},                  # P.6c1: o lugar e o lado do aterro são da planta
     "CortinaEstacas": {"pontos", "lado_contido"},       # P.6h1: como o muro
     "Parede": {"pontos"},                               # PS.3: o lugar da parede é da planta
-    "Piscina": {"paredes", "lajes", "escadas", "enchimentos"},   # PS.3: os elementos são do lugar
+    "Piscina": {"paredes", "lajes", "escadas", "enchimentos", "aberturas", "barras_adotadas"},   # PS.3: os elementos são do lugar
     "Sondagem": {"x", "y", "nspt", "camadas", "nivel_agua", "seco", "fonte", "cota_boca"},   # P.17f: o furo é do lugar
 }
 

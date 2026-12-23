@@ -42,6 +42,7 @@ from estructo.fundacoes.muros.motor.armadura import area_por_metro
 from estructo.piscinas import analise as an
 
 BITOLAS = (8.0, 10.0, 12.5, 16.0, 20.0)
+BITOLAS_RESERVATORIO = (6.3, *BITOLAS)      # RS.1: a malha horizontal mínima das paredes do reservatório
 PASSO = 0.025
 S_MIN = 0.10
 
@@ -60,6 +61,7 @@ class CriteriosDimensionamento:
     kc_retracao: float = 1.0       # tração pura (17.3.5.2.2)
     fct_ef: float = 3.0            # MPa: 17.3.5.2.2, mínimo sem a idade da fissuração definida; usa máx(fctm, este)
     sigma_s_retracao: float | None = None   # MPa; None = fyk (D-818)
+    bitolas: tuple[float, ...] = BITOLAS
 
 
 @dataclass
@@ -91,6 +93,8 @@ class ArmaduraFace:
     pico_els: dict = field(default_factory=dict)
     avisos: list[str] = field(default_factory=list)
     wk_limite: float = 0.10     # mm, o da superfície
+    adotada: bool = False       # barra escolhida pelo usuário (RS.1), conferida aqui
+    atende: bool = True         # falso só quando a barra adotada não basta
 
     @property
     def as_nec(self) -> float:
@@ -114,10 +118,12 @@ class CortanteSuperficie:
 class DimensionamentoPiscina:
     armaduras: list[ArmaduraFace]
     cortantes: list[CortanteSuperficie]
+    vigas_parede: list = field(default_factory=list)     # `viga_parede.VigaParede`, uma por parede do reservatório
 
     @property
     def atende(self) -> bool:
-        return all(a.barra is not None for a in self.armaduras) and all(c.atende for c in self.cortantes)
+        return (all(a.barra is not None and a.atende for a in self.armaduras) and all(c.atende for c in self.cortantes)
+                and all(v.atende for v in self.vigas_parede))
 
 
 # ------------------------------------------------------------------------------------------------- seção
@@ -130,10 +136,14 @@ def as_flexo_tracao(Md: float, Nd: float, b: float, h: float, d: float, fck: flo
     Md = max(Md, 0.0)
     Nd = max(Nd, 0.0)
     fyd = fyk / gama_s * 1000.0
-    ys = d - h / 2.0
+    # laje fina de cobrimento grande (tampa): a barra passa do meio da seção e não há binário entre as duas malhas;
+    # a tração inteira fica com a face, somada à flexão (RS.1, a favor da segurança)
+    ys = max(d - h / 2.0, 0.0)
     if Md <= Nd * ys + 1e-12:
         if Nd <= 0:
             return 0.0
+        if ys <= 0.0:
+            return Nd / 2.0 / fyd
         return (Nd / 2.0 + Md / (2.0 * ys)) / fyd
     r = dm.flexao_simples(Md - Nd * ys, b, d, fck, fyk, gama_c, gama_s)
     if r["As"] is None or not r["ok"]:
@@ -146,8 +156,10 @@ def sigma_s_servico(M: float, N: float, h: float, d: float, As: float) -> float:
     M, N = max(M, 0.0), max(N, 0.0)
     if As <= 0:
         return math.inf
-    ys = d - h / 2.0
+    ys = max(d - h / 2.0, 0.0)
     if M <= N * ys + 1e-12:
+        if ys <= 0.0:
+            return N / 2.0 / As
         return (N / 2.0 + M / (2.0 * ys)) / As if N > 0 else 0.0
     x = dm.estadio_ii(M - N * ys, 1.0, d, As)["x"]
     return (M - N * ys) / (As * (d - x / 3.0)) + N / As
@@ -197,10 +209,10 @@ def wk_por_sigma(sigma_mpa: float, h: float, d: float, barra: Barra, fck: float,
     return dm.abertura_fissuras(barra.diametro, sigma_mpa, rho_r, dm.eta1(fyk), dm.fctm(fck))["wk"]
 
 
-def barras_candidatas(h: float):
+def barras_candidatas(h: float, bitolas=BITOLAS):
     smax = min(0.20, 2.0 * h)
     out = []
-    for phi in BITOLAS:
+    for phi in bitolas:
         if phi / 1000.0 > h / 8.0 + 1e-9:          # 20.1: Ø ≤ h/8
             continue
         s = S_MIN
@@ -253,13 +265,13 @@ def pareto(pares: list[tuple]) -> list[tuple]:
 
 
 def escolher_barra(h: float, c: float, phi_t: float, frente_elu, frente_els, fck: float,
-                   crit: CriteriosDimensionamento):
+                   crit: CriteriosDimensionamento, candidatas=None):
     """A barra de menor área por metro que atende: ELU na frente (M, N) com o d da própria bitola; ρmín·h; a
     deformação imposta com σs ≤ fyk e wk ≤ limite (17.3.5.2.2 e 17.3.3.2); wk ≤ limite em toda a frente frequente.
     Devolve (barra, wk frequente, pico ELS, as_elu cm²/m) ou (None, …)."""
     as_min = dm.rho_min(fck, crit.fyk, crit.gama_c, crit.gama_s) * h * 1e4
     ultimo_as = 0.0
-    for b in barras_candidatas(h):
+    for b in (candidatas or barras_candidatas(h, crit.bitolas)):
         d = h - c - phi_t / 1000.0 - b.diametro / 2000.0
         as_elu = 0.0
         for M, N, *_ in frente_elu:
@@ -282,17 +294,88 @@ def escolher_barra(h: float, c: float, phi_t: float, frente_elu, frente_els, fck
     return None, 0.0, {}, ultimo_as
 
 
-def dimensionar(r: an.ResultadoPiscina, crit: CriteriosDimensionamento | None = None) -> DimensionamentoPiscina:
+def _cobrimentos(r: an.ResultadoPiscina, sup: an.Superficie, faces, crit: CriteriosDimensionamento) -> dict:
+    """Cobrimento de cada face: solo (externa da parede, inferior do fundo) ou água (D-817, revisão PS.2 A3)."""
+    e = r.entrada
+    solo = {"externa", "inferior"}
+    if e.reservatorio:                       # RS.1: suspenso não toca o solo; a tampa só por cima, se enterrada
+        if e.elevada:
+            solo = set()
+        elif sup.tipo == "tampa":
+            t = next(t for t in e.tampas if t.nome == sup.nome)
+            solo = {"superior"} if e.solo.cota_terreno > t.z_topo + 1e-6 else set()
+    cob = {f: (crit.cobrimento_solo if rot in solo else crit.cobrimento) for f, _s, rot in faces}
+    # revisão PS.3b, B6: a face superior do fundo com abas sob o aterro toca o solo nas abas; a face tem um
+    # cobrimento só, o maior (d menor, a favor da segurança; NBR 6118, tab. 7.2, contato com o solo)
+    if sup.tipo == "laje" and any(r.malha.lado[k][1] == "exterior" for k in sup.elementos):
+        cob = {f: (max(c_, crit.cobrimento_solo) if rot == "superior" else c_)
+               for (f, _s, rot), c_ in zip(faces, cob.values())}
+    return cob
+
+
+def longe_dos_apoios(r: an.ResultadoPiscina, sup: an.Superficie, idx, d: float):
+    """RS.1: os elementos em que o cortante do reservatório é conferido, com o centro a mais de d da face do elemento
+    de apoio (NBR 6118:2023, 17.4.1.2.1 a): entre a face e a seção a d dela vale o cortante dessa seção). Sob a parede
+    e no apoio pontual do suspenso, o esforço da casca é do nó, não da laje. Sem elemento que sobre, todos."""
+    e, m = r.entrada, r.malha
+    nos = np.array(m.nos)
+    c = nos[np.array([m.cascas[k] for k in idx])].mean(axis=1)
+    ok = np.ones(len(idx), dtype=bool)
+    if sup.tipo == "parede":
+        for lj in (*e.lajes, *e.tampas):
+            ok &= (c[:, 2] >= lj.z_topo + d - 1e-9) | (c[:, 2] <= lj.z_fundo - d + 1e-9)
+    for p in e.paredes:
+        if p.nome == sup.nome:
+            continue
+        (xa, xb), (ya, yb) = sorted((p.p0[0], p.p1[0])), sorted((p.p0[1], p.p1[1]))
+        f = p.espessura / 2 + d - 1e-9
+        ok &= (c[:, 0] <= xa - f) | (c[:, 0] >= xb + f) | (c[:, 1] <= ya - f) | (c[:, 1] >= yb + f)
+    return idx[ok] if ok.any() else idx
+
+
+def conferir_adotada(h, c, phi_t, frente_elu, frente_els, fck, crit, barra: Barra):
+    """(barra, wk, pico ELS, As ELU, atende) da barra que o usuário escolheu: a mesma conta de `escolher_barra`, sem
+    trocar a barra quando ela não basta (RS.1)."""
+    livre = replace(crit, wk_limite=math.inf, retracao=False)
+    _b, wk, pico, as_elu = escolher_barra(h, c, phi_t, frente_elu, frente_els, fck, livre, [barra])
+    ok = escolher_barra(h, c, phi_t, frente_elu, frente_els, fck, crit, [barra])[0] is not None
+    if _b is None:                           # nem a área basta: o wk com ela mesma, para o usuário ver
+        d = h - c - phi_t / 1000.0 - barra.diametro / 2000.0
+        wk = max((wk_face(M, N, h, d, barra, fck, crit.fyk) for M, N, *_ in frente_els), default=0.0)
+    return barra, wk, pico, as_elu, ok
+
+
+def dimensionar(r: an.ResultadoPiscina, crit: CriteriosDimensionamento | None = None,
+                adotadas: dict[str, Barra] | None = None) -> DimensionamentoPiscina:
+    """`adotadas`: barras escolhidas pelo usuário, {"superfície|direção|rótulo da face": Barra} (RS.1)."""
     crit = crit or CriteriosDimensionamento()
+    adotadas = adotadas or {}
+    phi_max = max(crit.bitolas)
     fck = r.entrada.fck
     elu = [(c, r.combinar(c).elementos) for c in r.combinacoes if c.tipo == "ELU"]
     els = [(c, r.combinar(c).elementos) for c in r.combinacoes if c.tipo == "ELS-FREQ"]
-    armaduras, cortantes = [], []
+    armaduras, cortantes, vigas = [], [], []
+    elu_total, els_total = elu, els
+    por_nome = {p.nome: p for p in r.entrada.paredes}
     for sup in r.malha.superficies:
         idx = np.array(sup.elementos, dtype=int)
         if idx.size == 0:
             continue
         h = sup.espessura
+        elu, els = elu_total, els_total
+        if r.entrada.reservatorio and sup.tipo == "parede":
+            # o momento no plano da parede vai para as barras da viga-parede; na malha fica a tração média (D-2685)
+            from estructo.piscinas import viga_parede as vp
+            vigas.append(vp.dimensionar_viga_parede(r, sup, por_nome[sup.nome], elu_total, crit))
+
+            def malha_sem_flexao(pares, idx=idx, sup=sup):
+                out = []
+                for c, el in pares:
+                    novo = el.copy()
+                    novo[idx] = vp.separar_membrana(r.malha, sup, idx, el[idx])[0]
+                    out.append((c, novo))
+                return out
+            elu, els = malha_sem_flexao(elu_total), malha_sem_flexao(els_total)
         if crit.wk_pela_altura:
             zs = [r.malha.nos[i][2] for k in sup.elementos for i in r.malha.cascas[k]]
             crit_sup = replace(crit, wk_limite=wk_estanqueidade(r.entrada.nivel_agua - min(zs), h))
@@ -300,8 +383,8 @@ def dimensionar(r: an.ResultadoPiscina, crit: CriteriosDimensionamento | None = 
             crit_sup = crit
         rot_mais = sup.face_mais if sup.face_mais != "+n" else "+"
         rot_menos = {"interna": "externa", "externa": "interna", "superior": "inferior"}.get(sup.face_mais, "−")
-        if not barras_candidatas(h):
-            raise an.PiscinaInvalida(f"{sup.nome}: espessura pequena demais para Ø8 (20.1)")
+        if not barras_candidatas(h, crit.bitolas):
+            raise an.PiscinaInvalida(f"{sup.nome}: espessura pequena demais para Ø{min(crit.bitolas):g} (20.1)")
         as_min = dm.rho_min(fck, crit.fyk, crit.gama_c, crit.gama_s) * h * 1e4
         as_ret = as_retracao(h, crit, fck) * 1e4 if crit.retracao else 0.0
         faces = (("+", 1.0, rot_mais), ("−", -1.0, rot_menos))
@@ -318,13 +401,17 @@ def dimensionar(r: an.ResultadoPiscina, crit: CriteriosDimensionamento | None = 
                     ps += [(float(m[j]), float(n[j]), comb.nome, int(idx[j])) for j in range(len(idx))
                            if m[j] > 0 or n[j] > 0]
                 frentes[(direcao, face)] = (pareto(pe), pareto(ps), rot)
-        # cobrimento por face: solo (externa, inferior) ou água (D-817, revisão PS.2 A3)
-        cob = {f: (crit.cobrimento_solo if rot in ("externa", "inferior") else crit.cobrimento) for f, _s, rot in faces}
-        # revisão PS.3b, B6: a face superior do fundo com abas sob o aterro toca o solo nas abas; a face tem um
-        # cobrimento só, o maior (d menor, a favor da segurança; NBR 6118, tab. 7.2, contato com o solo)
-        if sup.tipo == "laje" and any(r.malha.lado[k][1] == "exterior" for k in sup.elementos):
-            cob = {f: (max(c_, crit.cobrimento_solo) if rot == "superior" else c_)
-                   for (f, _s, rot), c_ in zip(faces, cob.values())}
+        cob = _cobrimentos(r, sup, faces, crit)
+        fixas = {(d_, f): adotadas.get(f"{sup.nome}|{d_}|{rot}") for d_ in ("a", "b") for f, _s, rot in faces}
+        insuficiente: set = set()
+
+        def escolher(chave, fe, fs, phi_t, h=h, cob=cob, crit_sup=crit_sup, fixas=fixas, insuf=insuficiente):
+            fixa = fixas[chave]
+            if fixa is None:
+                return escolher_barra(h, cob[chave[1]], phi_t[chave], fe, fs, fck, crit_sup)
+            *esc, ok = conferir_adotada(h, cob[chave[1]], phi_t[chave], fe, fs, fck, crit_sup, fixa)
+            (insuf.discard if ok else insuf.add)(chave)
+            return tuple(esc)
         # d com a barra real da outra direção na mesma face (revisão PS.2, A6): até estabilizar
         phi_t = {(d_, f): 8.0 for d_ in ("a", "b") for f, _s, _r in faces}
         escolha = {}
@@ -332,10 +419,10 @@ def dimensionar(r: an.ResultadoPiscina, crit: CriteriosDimensionamento | None = 
         for _ in range(6):
             mudou = False
             for chave, (fe, fs, _rot) in frentes.items():
-                escolha[chave] = escolher_barra(h, cob[chave[1]], phi_t[chave], fe, fs, fck, crit_sup)
+                escolha[chave] = escolher(chave, fe, fs, phi_t)
             for (d_, f), (b, *_r) in escolha.items():
                 outra = ("b" if d_ == "a" else "a", f)
-                novo = escolha[outra][0].diametro if escolha[outra][0] else max(BITOLAS)
+                novo = escolha[outra][0].diametro if escolha[outra][0] else phi_max
                 if novo != phi_t[(d_, f)]:
                     phi_t[(d_, f)] = novo
                     mudou = True
@@ -343,9 +430,9 @@ def dimensionar(r: an.ResultadoPiscina, crit: CriteriosDimensionamento | None = 
                 break
         if mudou:      # revisão B4: sem convergir, a escolha final com o maior φt de cada face (d a favor da segurança)
             for chave in phi_t:
-                phi_t[chave] = max(BITOLAS)
+                phi_t[chave] = phi_max
             for chave, (fe, fs, _rot) in frentes.items():
-                escolha[chave] = escolher_barra(h, cob[chave[1]], phi_t[chave], fe, fs, fck, crit_sup)
+                escolha[chave] = escolher(chave, fe, fs, phi_t)
         for (direcao, face), (fe, _fs, rot) in frentes.items():
             b, wk, pico_els, as_elu = escolha[(direcao, face)]
             pico = {}
@@ -356,8 +443,14 @@ def dimensionar(r: an.ResultadoPiscina, crit: CriteriosDimensionamento | None = 
             if b is None:
                 avisos.append(f"{sup.nome}: nenhuma barra atende ELU, mínimos e wk ≤ {crit_sup.wk_limite:g} mm "
                               f"(aumentar a espessura)")
+            if (direcao, face) in insuficiente:
+                avisos.append(f"{sup.nome} {direcao} {rot}: a barra adotada {b} não atende "
+                              f"(As = {b.area:.2f} cm²/m, necessário {max(as_elu, as_min, as_ret):.2f}; "
+                              f"wk = {wk:.3f} mm, limite {crit_sup.wk_limite:g})".replace(".", ","))
             armaduras.append(ArmaduraFace(sup.nome, direcao, face, rot, as_elu, as_min, as_ret, b, wk, pico,
-                                          pico_els, avisos, crit_sup.wk_limite))
+                                          pico_els, avisos, crit_sup.wk_limite, fixas[(direcao, face)] is not None,
+                                          (direcao, face) not in insuficiente))
+        idx_sup = idx
         # cortante elemento a elemento, com o Nd do próprio elemento e da própria combinação (revisão PS.2, A5)
         for direcao in ("a", "b"):
             iq, i_n = (6, 3) if direcao == "a" else (7, 4)
@@ -366,10 +459,11 @@ def dimensionar(r: an.ResultadoPiscina, crit: CriteriosDimensionamento | None = 
             c_max = max(cob.values())
             phi = max(phi_t[(direcao, f)] for f, _s, _r in faces)            # a outra direção, por fora
             phi_p = max((escolha[(direcao, f)][0].diametro for f, _s, _r in faces if escolha[(direcao, f)][0]),
-                        default=max(BITOLAS))                             # a própria (revisão B5)
+                        default=phi_max)                             # a própria (revisão B5)
             d = h - c_max - phi / 1000.0 - phi_p / 2000.0
             base = dm.vrd1_laje(d, as1, fck, crit.gama_c)["VRd1"]
             pior, vsd, vrd, pico = -1.0, 0.0, base, {}
+            idx = longe_dos_apoios(r, sup, idx_sup, d) if r.entrada.reservatorio else idx_sup
             for comb, el in elu:
                 q = np.abs(el[idx, iq])
                 nd = np.maximum(el[idx, i_n] + np.abs(el[idx, 5]), 0.0)
@@ -380,4 +474,4 @@ def dimensionar(r: an.ResultadoPiscina, crit: CriteriosDimensionamento | None = 
                     pior, vsd, vrd = float(razao[j]), float(q[j]), float(v[j])
                     pico = {"elemento": int(idx[j]), "combinacao": comb.nome, "Nd": float(nd[j])}
             cortantes.append(CortanteSuperficie(sup.nome, direcao, vsd, vrd, pico))
-    return DimensionamentoPiscina(armaduras, cortantes)
+    return DimensionamentoPiscina(armaduras, cortantes, vigas)

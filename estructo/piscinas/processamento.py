@@ -148,9 +148,19 @@ def calcular(projeto, edificio, pavimento, piscina) -> CalculoPiscina:
     ent = pm.entrada_da_piscina(edificio, pavimento, piscina, projeto=projeto)
     r = an.analisar(ent)
     crit = pm.criterios_de_dimensionamento(projeto, edificio, piscina)
-    d = dp.dimensionar(r, crit)
+    adotadas = {k: dp.Barra(float(v[0]), float(v[1])) for k, v in (getattr(piscina, "barras_adotadas", None) or {}).items()}
+    d = dp.dimensionar(r, crit, adotadas)
+    if ent.reservatorio and ent.elevada and all(a.tipo == "canto" for a in ent.apoios):
+        apoio_nos_cantos = (f"{piscina.nome}: sem viga ou pilar sob o fundo; apoiado nos {len(ent.apoios)} encontros das "
+                            "paredes (D-2683).")
+    else:
+        apoio_nos_cantos = ""
     flu = an.flutuacao(ent, r.malha, pm.fs_flutuacao(projeto, edificio, piscina))
     avisos = [a for x in d.armaduras for a in x.avisos]
+    if apoio_nos_cantos:
+        avisos.append(apoio_nos_cantos)
+    avisos += [f"{v.superficie}: viga-parede sem barras que caibam em {v.camadas_base} camadas (aumentar a parede)."
+               for v in d.vigas_parede if not v.atende]
     if r.tracoes_no_solo():
         avisos.append(f"{piscina.nome}: tração no solo em combinações características (mola bilateral, D-816).")
     from estructo.modelo.piscinas import eixo_do_corte

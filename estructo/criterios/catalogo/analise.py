@@ -94,6 +94,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "o TQS; não, no pé dos pilares, direto à reação)",
                       "Análise global", True, 0.0, 0.0, "adimensional", "NBR 6123:2023; D-2351 (padrão como o TQS)",
                       ("escritório", "edifício"), ("análise global (esforços)", "estabilidade global (γz)"), tipo="sim/não"),
+    # VI.11d2s10 (D-2627): no FOR0001.POR do TQS a meia faixa acima de cada piso entra nos nós dos pilares do lance de cima
+    # (Cobertura sob um Ático recuado: a parte do Ático só nos 4 pilares dele), com o centro na fachada da planta de cima
+    DefinicaoCriterio("vento_faixa_de_cima_no_pe", "Vento: a meia faixa acima do piso entra no pé dos pilares que nascem "
+                      "nele, no centro da fachada de cima (sim, como o TQS; não, nos pilares que chegam ao piso)",
+                      "Análise global", True, 0.0, 0.0, "adimensional", "NBR 6123:2023; D-2627 (padrão como o TQS)",
+                      ("escritório", "edifício"), ("análise global (esforços)", "estabilidade global (γz)"), tipo="sim/não"),
     DefinicaoCriterio("desaprumo_regra_30", "Desaprumo: regra de 30 % entre o vento e o desaprumo por direção (1 sim, 0 não)",
                       "Análise global", 1.0, 0.0, 1.0, "adimensional", "11.3.3.4.1 (D-376)", ("escritório", "edifício"),
                       ("estabilidade global (γz)", "efeitos de 2ª ordem")),
@@ -1699,6 +1705,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "analise_desaprumo_reducao_prumadas": ("Análise",),
     "desaprumo_no_portico": ("Análise",),
     "vento_base_no_primeiro_piso": ("Análise",),
+    "vento_faixa_de_cima_no_pe": ("Análise",),
     "desaprumo_regra_30": ("Análise",),
     "cargas_viga_sem_carga_no_rigido": ("Análise", "Vigas"),
     "cargas_trecho_viga_no_pilar_na_viga": ("Análise", "Vigas"),

@@ -257,14 +257,14 @@ def _inercia(g: calc.Geometria) -> float:
 GLS_BLOCO = ("UX", "UY", "UZ", "RX", "RY")
 
 
-def rigidez_do_bloco(flex: np.ndarray, cabeca: np.ndarray, pos, dz: float = 0.0) -> np.ndarray:
-    """Rigidez 5 × 5 (`GLS_BLOCO`, eixos de `pos`, z para cima) do bloco rígido no ponto (0; 0), a partir das cabeças em
-    `pos` a `dz` (m) dele na vertical (negativo: abaixo). Vertical pela flexibilidade `flex` das estacas (m/kN), cabeças
+def rigidez_do_bloco(flex: np.ndarray, cabeca: np.ndarray, pos) -> np.ndarray:
+    """Rigidez 5 × 5 (`GLS_BLOCO`, eixos de `pos`, z para cima) do bloco rígido no ponto (0; 0) do plano das cabeças, que
+    estão em `pos`. Vertical pela flexibilidade `flex` das estacas (m/kN), cabeças
     engastadas no bloco com `cabeca` (`rigidez_cabeca`, giro du/dz com z para baixo). Cinemática do corpo rígido:
     u = U + θ × r (Beer e Johnston, *Vector Mechanics for Engineers*, 15.2)."""
     # colunas: UX, UY, UZ, RX, RY; o giro du/dz (z para baixo) no plano xz é −RY e no plano yz é +RX
-    plano_x = np.array([[1.0, 0.0, 0.0, 0.0, dz], [0.0, 0.0, 0.0, 0.0, -1.0]])
-    plano_y = np.array([[0.0, 1.0, 0.0, -dz, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0]])
+    plano_x = np.array([[1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, -1.0]])
+    plano_y = np.array([[0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0]])
     vertical = np.array([[0.0, 0.0, 1.0, y, -x] for x, y in pos])
     k = len(pos) * (plano_x.T @ cabeca @ plano_x + plano_y.T @ cabeca @ plano_y)
     return k + vertical.T @ np.linalg.inv(flex) @ vertical
@@ -307,6 +307,15 @@ def grupo_de_estacas(estaca: ce.DadosEstacaIsolada, pos, par: pm.Parametros | No
     return GrupoEstacas(res, flex, np.eye(len(pos)) * g.comprimento / (ecs * g.ac), cabeca, ecs)
 
 
+def aviso_sondagem_curta(fim: float, ponta: float, diametro: float) -> str:
+    """Sondagem que termina a menos de 5 diâmetros da ponta ("" quando passa). Profundidades em m."""
+    preciso = ponta + 5.0 * diametro
+    if fim >= preciso - 1e-6:
+        return ""
+    return (f"A sondagem termina a {_n(fim, 2)} m, perto da ponta (o ideal é passar de {_n(preciso, 2)} m): o solo "
+            "abaixo quase não entra e a mola vertical sai mais rígida que a real.")
+
+
 def _bloco(d: DadosMolas) -> ResultadoMolas:
     estaca = ce.DadosEstacaIsolada(nome=d.nome, tipo=d.tipo_estaca, diametro=d.diametro, ponta=d.ponta, topo=d.cota_apoio,
                                    fck=d.fck, camadas=d.camadas, spt=d.spt)
@@ -330,10 +339,9 @@ def _bloco(d: DadosMolas) -> ResultadoMolas:
                         "8 diâmetros na direção da força, a real pode ser menor.")
     if len(pos) == 2:
         r.avisos.append("Bloco de duas estacas: o giro em torno do eixo que passa por elas só tem a rigidez à flexão das cabeças.")
-    fim, preciso = leituras[-1][0], d.ponta + 5.0 * d.diametro
-    if fim < preciso - 1e-6:
-        r.avisos.append(f"A sondagem termina a {_n(fim, 2)} m, perto da ponta (o ideal é passar de {_n(preciso, 2)} m): o solo "
-                        "abaixo quase não entra e a mola vertical sai mais rígida que a real.")
+    curta = aviso_sondagem_curta(leituras[-1][0], d.ponta, d.diametro)
+    if curta:
+        r.avisos.append(curta)
     r.avisos.append("As molas são independentes: com força e momento juntos no mesmo sentido, o deslocamento real é maior que o "
                     "das molas somadas.")
     r.avisos.append("As molas de giro supõem as estacas sempre comprimidas; se alguma for tracionada, o bloco gira mais.")

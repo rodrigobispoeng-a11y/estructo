@@ -145,3 +145,22 @@ def test_o_que_o_engenheiro_informou_no_pilar_nao_muda():
     (v,) = portico.gerar(projeto, ed).vinculos
     m = dict(v.molas)
     assert m["UX"] == m["UY"] == 777.0 and "RX" not in m and not v.restricoes[3] and m["UZ"] == pytest.approx(4 * K, rel=1e-3)
+
+
+def test_cotas_do_bloco_comprimento_do_criterio_e_sondagem_curta():
+    """Desnível 0,20 e embutimento 0,05: a cabeça fica a −0,75 m, 1,65 m da boca. Ponta a 14,65 m com o critério de 13 m, e
+    o SPT acaba a 15 m, antes dos 14,65 + 5·0,40 = 16,65 m."""
+    estaca = [Estaca("E1", 0.0, 0.0, 0.40)]
+    ed, _p, projeto = _edificio([], modelo=1, estacas=estaca, desnivel_topo=0.20, embutimento=0.05)
+    projeto.criterios.append(Criterio("estacas_comprimento", 13.0, "edifício", ed.id))
+    r = mbl.rigidez(projeto, ed, ed.pavimentos[0], ed.pavimentos[0].blocos[0], 1)
+    esperado = fm.calcular(replace(D, tipo=fm.BLOCO, n_estacas=1, cota_apoio=1.65, ponta=14.65)).molas[0]
+    assert r.z == pytest.approx(-0.75) and fm.molas_da_rigidez("", r.k).kz == pytest.approx(esperado.kz)
+    assert "13,0 m" in r.avisos[0] and "16,65 m" in r.avisos[1]
+
+
+def test_rigidez_axial_informada_vence_a_ponta_presa():
+    """1e5 kN/m por estaca: 4e5 no bloco de quatro."""
+    _s, _v, m = _vinculo([], estacas=[Estaca(f"E{i}", x, y, 0.40, comprimento=8.5, rigidez_axial=1e5)
+                                      for i, (x, y) in enumerate(QUATRO)])
+    assert m["UZ"] == pytest.approx(4e5)

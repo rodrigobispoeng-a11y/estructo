@@ -10,7 +10,8 @@ Hipóteses (D-2740): sondagem mais próxima em planta (D-750); tipo e compriment
 `estacas_tipo` e `estacas_comprimento` quando a estaca não o tem (D-255); sem efeito de grupo na horizontal, sem o contato
 do bloco com o solo e sem interação entre blocos (D-2691); a torção (RZ) fica com o critério da base dos pilares.
 
-Vale o que o engenheiro informou: mola do pilar ou do bloco e base articulada não são trocadas. O bloco sem sondagem, com
+Vale o que o engenheiro informou: mola do pilar ou do bloco e base articulada não são trocadas
+(com vários pilares no bloco, as do primeiro, a regra do apoio único da D-1964). O bloco sem sondagem, com
 estacas diferentes ou inclinadas, ou com a ponta abaixo do fim do furo, fica com a base dos critérios, com aviso.
 """
 from __future__ import annotations
@@ -51,6 +52,10 @@ def rigidez(projeto, edificio, pavimento, bloco, modelo: int, memoria: dict | No
         raise ValueError("estacas inclinadas")
     if len({(round(e.diametro, 4), e.comprimento) for e in estacas}) > 1:
         raise ValueError("estacas de diâmetros ou comprimentos diferentes")
+    axiais = {e.k_axial() for e in estacas}                # kN/m; None = não informada (E·A/L da estaca do critério)
+    if len(axiais) > 1:
+        raise ValueError("estacas de rigidez axial diferente")
+    axial = axiais.pop() if modelo == PONTA_PRESA else None
 
     def criterio(chave):
         return valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id, elemento=bloco.id).valor
@@ -74,8 +79,11 @@ def rigidez(projeto, edificio, pavimento, bloco, modelo: int, memoria: dict | No
         comprimento = float(criterio("estacas_comprimento"))
         avisos.append(f"comprimento das estacas pelo critério ({_n(comprimento, 1)} m)")
     tipo = de.TIPO_DO_NOME[str(criterio("estacas_tipo"))]
+    curta = fm.aviso_sondagem_curta(leituras[-1][0], topo + float(comprimento), float(estacas[0].diametro))
+    if curta and modelo == SOLO:
+        avisos.append(curta[0].lower() + curta[1:].rstrip("."))
     pos = [(e.x - centro[0], e.y - centro[1]) for e in estacas]
-    chave = (sond.id, modelo, tipo, round(estacas[0].diametro, 6), round(topo, 6), round(float(comprimento), 6),
+    chave = (sond.id, modelo, axial, tipo, round(estacas[0].diametro, 6), round(topo, 6), round(float(comprimento), 6),
              tuple((round(x, 6), round(y, 6)) for x, y in pos))
     memoria = {} if memoria is None else memoria
     if chave not in memoria:
@@ -83,6 +91,8 @@ def rigidez(projeto, edificio, pavimento, bloco, modelo: int, memoria: dict | No
             nome=bloco.nome, tipo=tipo, diametro=float(estacas[0].diametro), topo=topo, ponta=topo + float(comprimento),
             nivel_agua=sond.nivel_agua, camadas=camadas, spt=leituras), pos)
         flex = grupo.flex_solo if modelo == SOLO else grupo.flex_ponta_presa
+        if axial:
+            flex = np.eye(len(pos)) / axial
         memoria[chave] = fm.rigidez_do_bloco(flex, grupo.cabeca, pos)
     return RigidezBloco(memoria[chave], centro, z, sond.nome, math.dist(planta, (sond.x, sond.y)), tuple(avisos))
 

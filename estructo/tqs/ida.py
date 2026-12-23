@@ -1125,8 +1125,9 @@ def _trelicada(edificio, pav, laje, avisos: list[str]) -> dict[str, Any] | None:
     retangulo = abs(abs(pg.area(laje.contorno)) - caixa) <= max(1e-4, 1e-5 * caixa)
     lido = getattr(n, "dados_tqs", None) or {}
     # PB.8d (D-1255): a treliçada lida do TQS volta com os blocos dela (VNERV) e o enchimento do ENCHTRE.DAT da obra; a
-    # do Estructo, retangular e sem blocos lidos, com as fileiras do S.5d
-    proprios = bool(n.vazios) and (bool(lido.get("trelicada")) or not retangulo)
+    # do Estructo, retangular e sem blocos lidos, com as fileiras do S.5d. VI.11e5: com vigotas justapostas vão os da
+    # laje, que as fileiras do S.5d não têm o vão maciço delas
+    proprios = bool(n.vazios) and (bool(lido.get("trelicada")) or not retangulo or bool(n.justapostas))
     if not retangulo and not n.vazios:
         avisos.append(f"{pav.nome}, {laje.nome}: treliçada de contorno não retangular sem os blocos de enchimento "
                       f"lançados (distribua os enchimentos na laje)")

@@ -313,6 +313,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "TQS docs id 3770 (alojamento imposto de estribos: 1 ramo por padrão, 2 ramos com 2 barras); "
                       "Eng. Rodrigo, 28/11/2026 (D-501)", ("escritório", "edifício"), ("dimensionamento de lajes",),
                       tipo="escolha", opcoes=("Automático (TQS)", "1 ramo", "2 ramos")),
+    # VI.11e3j (23/12/2026, D-2611): FOR####.FAT do TQS V26, faixa de cisalhamento só no trecho com V > VRd1
+    DefinicaoCriterio("lajes_nervurada_estribo_trecho",
+                      "Lajes nervuradas: trecho da nervura com estribos", "Lajes: dimensionamento",
+                      "Só onde V > VRd1", 0.0, 0.0, "adimensional",
+                      "faixas de cisalhamento do TQS V26 (.FAT); NBR 6118 19.4.1 (D-501, D-2611)",
+                      ("escritório", "edifício"), ("dimensionamento de lajes",),
+                      tipo="escolha", opcoes=("Só onde V > VRd1", "Do apoio até o último ponto com V > VRd1")),
     DefinicaoCriterio("lajes_nervurada_estribo_bitolas",
                       "Lajes nervuradas: bitolas dos estribos das nervuras (mm)", "Lajes: dimensionamento",
                       (5.0, 6.3), 0.0, 0.0, "adimensional", "NBR 7480; NBR 6118 18.3.3.2 (D-501)",
@@ -924,7 +931,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_cobrimento_aceito_3d",
                                "lajes_tela_cobrimento_aceito_3d", "lajes_nervurada_bitolas", "lajes_nervurada_barras_por_nervura",
                                "lajes_nervurada_mesa_intereixo", "lajes_nervurada_tela",
-                               "lajes_nervurada_estribo_ramos", "lajes_nervurada_estribo_bitolas",
+                               "lajes_nervurada_estribo_ramos", "lajes_nervurada_estribo_trecho", "lajes_nervurada_estribo_bitolas",
                                "lajes_nervurada_estribo_s_min", "lajes_nervurada_uni_minima_alma", "lajes_nervurada_macico_m_neg_lim", "lajes_borda_livre_retorno",
                                "lajes_trelicada_reforco_bitola_minima", "lajes_trelicada_reforco_alem_da_face",
                                "lajes_trelicada_tolerancia_ln",

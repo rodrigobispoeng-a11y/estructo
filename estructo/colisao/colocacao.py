@@ -2028,6 +2028,8 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
     Hospedeiros: cada laje do eixo das vigas até a face de fora delas (largura da viga/2 além do eixo), na espessura."""
     app = doc.aplicacao or {}
     lajes = [l for l in app.get("lajes_3d") or () if l.get("tipo") == "maciça" or l.get("capa")]
+    if app.get("face") == "cisalhamento":              # D-2615
+        raise ValueError("a planta de cisalhamento não tem 3D: ela traz só os estribos das nervuras e das faixas maciças")
     if not lajes and app.get("formato"):
         # tabela ou detalhe genérico (tela, fabricação, enchimento): os ferros estão nas plantas de armação
         raise ValueError("este detalhe não tem planta de armação: a tela e os ferros aparecem no 3D da armadura "

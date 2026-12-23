@@ -969,6 +969,7 @@ def ao_lado(esquerda, direita, escala: int, espaco_mm: float = ENTRE_QUADROS_MM)
 # (`FOLHA_LAJES`) e a ordem dentro dela (`ORDEM_NA_FOLHA`), que o «Gerar detalhamento» segue
 FOLHA_LAJES, ORDEM_NA_FOLHA = "folha_lajes", "ordem_na_folha"
 POSITIVA, NEGATIVA = "positiva", "negativa"
+CISALHAMENTO = "cisalhamento"          # D-2615: a folha da planta dos estribos
 
 
 def marcar_folha(doc, folha: str, ordem: int) -> None:

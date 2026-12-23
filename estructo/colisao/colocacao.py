@@ -2619,12 +2619,12 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
                 contatos |= {frozenset((bid, x)) for x in ids_viga if x.startswith("N")}
     if ds is not None and ng is not None:
         fd, fn = float(ds.bitola) / 1000.0, float(ng.bitola) / 1000.0
-        zrel = max(z for _y, z in ng.pontos) - (fn + fd) / 2.0 - 1e-6
+        from estructo.aplicacoes import escada_viga as ev
+        zrel = max(z for _y, z in ng.pontos) - (fn + fd) / 2.0 - 1e-6 - ev.folga_da_distribuicao(arm)
         # entre os ganchos da negativa (eixo a c da face, rotina) e, no balanço, até a face da viga − c
         ys_ng = [y for y, _z in ng.pontos]
         y0 = -b / 2.0 + c + (fn + fd) / 2.0 + 1e-6 if min(ys_ng) <= -b / 2.0 + c + 1e-9 else -b / 2.0 + c + fd / 2.0
         y1 = b / 2.0 - c - (fn + fd) / 2.0 - 1e-6 if max(ys_ng) >= b / 2.0 - c - 1e-9 else b / 2.0 - c - fd / 2.0
-        from estructo.aplicacoes import escada_viga as ev
         ys_d = ev.ys_distribuicao(arm, y0, y1)
         j = 0
         for k in range(n - 1):
@@ -2636,7 +2636,7 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
                                          bitola=float(ds.bitola), aco="50A" if ds.bitola > 5 else "60A",
                                          marca=ds.marca, elemento=arm.nome, uso="longitudinal", papel="longitudinal",
                                          cobrimento_aceito=COBRIMENTO_ACEITO_LAJE, sem_c2=True))
-                contatos |= {frozenset((bid, x)) for x in neg_por_degrau.get(k, [])}
+                contatos |= {frozenset((bid, x)) for x in neg_por_degrau.get(k, []) + ids_lig}
     # concreto
     faixa = evd._faixa_da_viga(arm, apoios)
     apo = [list(a.retangulo()) for a in apoios]

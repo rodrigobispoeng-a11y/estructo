@@ -341,7 +341,9 @@ def _ligacao(arm, escada, par, fck: float) -> None:
         for k in range(g["n"] - 1):
             z_ = (k + 1) * e - ad
             s0 = s_k[k] + c + fl / 2.0
-            s1 = s_k[k + 1] - c - fl * u / 2.0 - (placa - ad) * tg     # a perna ainda dentro da placa no fundo dela
+            s1 = s_k[k + 1] - c - fl / 2.0
+            if k == g["n"] - 2:                             # no último, sem degrau à frente, a perna desce dentro da placa
+                s1 = s_k[k + 1] - (c + fl / 2.0) * u - (placa - ad) * tg
             n0, n1 = s_k[k] + c + fn / 2.0, s_k[k + 1] - c - fn / 2.0
             negs = [n0 + (n1 - n0) * (i / (q_d - 1) if q_d > 1 else 0.5) for i in range(q_d)]
             postos: list[float] = []
@@ -350,7 +352,9 @@ def _ligacao(arm, escada, par, fck: float) -> None:
                 alto = (s_, z_)
                 fundo = fora(s_, z_) + hv - c
                 baixo = (s_ + fundo * sen, z_ - fundo * cos_)
-                return (all(abs(s_ - x) >= (fn + fl) / 2.0 + livre_neg for x in negs)
+                # a perna desce para a frente: a distância à negativa que está adiante é na perpendicular a ela
+                desce = (fn - fl) / 2.0 * sen
+                return (all((s_ - x if x < s_ else (x - s_) * cos_ - desce) >= (fn + fl) / 2.0 + livre_neg for x in negs)
                         and all(abs(s_ - x) * cos_ >= fl + LIVRE for x in postos)
                         and all(_dist_segmentos(alto, baixo, *q_) >= (ft + fl) / 2.0 + FOLGA for q_ in pernas))
 
@@ -390,9 +394,11 @@ def _ligacao(arm, escada, par, fck: float) -> None:
         for n_u in range(2, U_POR_DEGRAU + 1):              # 2 no mínimo: um em cada lado do piso
             nova = tentar(phi, n_u) if lig is None or not lig["atende"] else None
             lig = nova or lig
-    if lig is None:
-        raise el.ForaDoArranjo(f"{arm.nome}: a ligação do degrau com a viga não cabe no piso de {g['p'] * 100:g} cm "
-                               "entre as negativas do degrau e os estribos da viga (D-2722)")
+    if lig is None:                                         # nenhum U cabe: o detalhe sai sem eles e a memória acusa
+        g["ligacao"] = {"calculo": cv.ligacao(escada, c, fck, par.bitola_ligacao), "n_u": 0,
+                        "bitola": par.bitola_ligacao, "as_ef_ramo": 0.0, "perna": 0.0, "ancorado": 0.0, "lb_nec": 0.0,
+                        "atende": False, "posicoes": []}
+        return
     n_u, phi, perna = lig["n_u"], lig["bitola"], lig["perna"]
     larg = bv - 2 * c
     pts = [(0.0, 0.0), (0.0, perna), (larg, perna), (larg, 0.0)]
@@ -550,6 +556,13 @@ def estribos_da_viga(arm, apoios) -> list[dict]:
     return saida
 
 
+def folga_da_distribuicao(arm) -> float:
+    """D-2722: quanto a distribuição do degrau desce a mais (m), quando o ramo de cima dos U da ligação é mais grosso que
+    a negativa e as duas têm a mesma face de cima."""
+    lig = next((p for p in arm.pecas if p.familia == "degrau ligação"), None)
+    return max(0.0, lig.bitola - arm.peca("degrau negativa").bitola) / 1000.0 if lig is not None else 0.0
+
+
 def ys_distribuicao(arm, y0: float, y1: float) -> list[float]:
     """Posições (y) da distribuição dos degraus entre `y0` e `y1`, iguais no 2D (seção B-B) e no 3D: igualmente
     espaçadas; na espinha com degrau maciço, só fora da largura da viga, `k_lados` de cada lado, até a face dela
@@ -565,7 +578,7 @@ def ys_distribuicao(arm, y0: float, y1: float) -> list[float]:
         yv0, yv1 = g["faixa"]
         return faixa(y0, yv0 - fd / 2.0, g["k_lados"][0]) + faixa(yv1 + fd / 2.0, y1, g["k_lados"][1])
     ys = faixa(y0, y1, k)
-    if g.get("ligacao"):                                   # D-2722: não cruza a perna dos U, encosta nela por fora
+    if g.get("ligacao", {}).get("n_u"):                    # D-2722: não cruza a perna dos U, encosta nela por fora
         yl = g["bv"] / 2.0 - arm.cobrimento
         folga = (g["ligacao"]["bitola"] + float(arm.peca("degrau distribuição").bitola)) / 2000.0 + FOLGA
         ys = [math.copysign(yl + folga, y) if abs(abs(y) - yl) < folga else y for y in ys]

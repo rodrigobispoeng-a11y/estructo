@@ -70,6 +70,34 @@ def test_3d_sem_conflito(cs, b, viga):
     assert [o for o in oc.verificar(barras, hosp, cont) if any(i.startswith(m) for i in o.ids)] == []
 
 
+def test_placa_grossa_e_piso_curto():
+    """Placa de 15 e piso de 25: nos degraus com outro à frente a perna segue no concreto dele e cabem os 2 U."""
+    esc, ap, par, c = _caso({"ai": 0, "as": 0, "p": 25}, espessura=0.15)
+    g = el.armar(esc, c, par, ap, 25.0).geo["ligacao"]
+    assert g["atende"] and all(len(d) == g["n_u"] for d in g["posicoes"]) and len(g["posicoes"]) == 8
+
+
+def test_sem_espaco_o_detalhe_sai_e_a_memoria_acusa(monkeypatch):
+    monkeypatch.setattr(ev, "_dist_segmentos", lambda *a: 0.0)
+    esc, ap, par, c = _caso()
+    doc = ea.novo(ea.DadosEscada(esc, c, par, 1, ap, 25.0))
+    v = {x.nome: x for x in memorias.memoria_do_documento(doc).verificacoes()}
+    assert v["Armadura de ligação por ramo"].situacao == me.NAO_ATENDE
+    arm = el.armar(esc, c, par, ap, 25.0)
+    assert not [p for p in arm.pecas if p.familia == "degrau ligação"]
+    assert cl.barras_escada_viga(arm, ap)[0]
+
+
+@pytest.mark.parametrize("neg,lig", [(6.3, 6.3), (6.3, 8.0), (10.0, 6.3)])
+def test_3d_outras_bitolas(neg, lig):
+    esc, ap, par, c = _caso()
+    par = dataclasses.replace(par, bitola_negativa=neg, bitola_ligacao=lig)
+    arm = el.armar(esc, c, par, ap, 25.0)
+    barras, hosp, cont = cl.barras_escada_viga(arm, ap)
+    m = f"N{arm.peca('degrau ligação').marca}#"
+    assert [o for o in oc.verificar(barras, hosp, cont) if any(i.startswith(m) for i in o.ids)] == []
+
+
 def test_distribuicao_do_degrau_nao_cruza_a_perna():
     esc, ap, par, c = _caso()
     arm = el.armar(esc, c, par, ap, 25.0)
@@ -80,7 +108,7 @@ def test_distribuicao_do_degrau_nao_cruza_a_perna():
 
 
 def test_viga_baixa_sobe_a_ligacao_ou_acusa():
-    """Viga de 14 × 22: não cabe a ancoragem com 2 U ø6,3; o arranjo reforça e, sem saída, a memória diz «Não atende»."""
+    """Viga de 12 × 20: não cabe a ancoragem com 2 U ø6,3; o arranjo reforça e, sem saída, a memória diz «Não atende»."""
     from estructo.aplicacoes import memoria_escada_viga as mev
     esc, ap, par, c = _caso(largura=1.6, viga_b=0.12, viga_h=0.20)
     g = el.armar(esc, c, par, ap, 25.0).geo["ligacao"]

@@ -86,6 +86,7 @@ def _faixa_da_viga(arm, apoios=()):
 
 
 def corte_aa(d, arm, apoios) -> None:
+    from estructo.aplicacoes import escada_viga as ev
     f, t, g = d.f, d.t, arm.geo
     n0 = len(f.objetos)
     d.ocupacao_desde(n0)
@@ -129,11 +130,11 @@ def corte_aa(d, arm, apoios) -> None:
             for j in range(q):
                 d._ponto(a + (b - a) * j / max(1, q - 1), T - g["ad"], ng.bitola)
         if arm.tipo == "Espinha de peixe":
-            z = T - g["ad"] - (ng.bitola + ds.bitola) / 2000
+            z = T - g["ad"] - (ng.bitola + ds.bitola) / 2000 - ev.folga_da_distribuicao(arm)
             with f.no_conjunto(f"N{ds.marca}"):
                 f.prim(ed.N_FERRO, "Linha", [(s_k[k] + c, z), (s_k[k + 1] - c, z)])
     # os U da ligação do degrau, de lado (D-2722)
-    if g.get("ligacao"):
+    if "degrau ligação" in P:
         with f.no_conjunto(f"N{P['degrau ligação'].marca}"):
             for alto, baixo in (q_ for d_ in g["ligacao"]["posicoes"] for q_ in d_):
                 f.prim(ed.N_FERRO, "Linha", [alto, baixo])
@@ -167,6 +168,7 @@ def corte_aa(d, arm, apoios) -> None:
 
 def corte_bb(d, arm) -> list:
     """Olhando no sentido da subida: x = −y (y na largura, + à esquerda da subida) e z do corte A-A."""
+    from estructo.aplicacoes import escada_viga as ev
     f, t, g = d.f, d.t, arm.geo
     n0 = len(f.objetos)
     d.ocupacao_desde(n0)
@@ -205,13 +207,12 @@ def corte_bb(d, arm) -> list:
     pts_ng = [(-y, zz) for y, zz in ng.pontos]
     with f.no_conjunto(f"N{ng.marca}"):
         f.prim(ed.N_FERRO, "Polilinha", pts_ng)
-    from estructo.aplicacoes import escada_viga as ev
-    z = T - g["ad"] - (ng.bitola + ds.bitola) / 2000
+    z = T - g["ad"] - (ng.bitola + ds.bitola) / 2000 - ev.folga_da_distribuicao(arm)
     a, bb = -b / 2 + c + ds.bitola / 2000, b / 2 - c - ds.bitola / 2000
     with f.no_conjunto(f"N{ds.marca}"):
         for y in ev.ys_distribuicao(arm, a, bb):
             d._ponto(-y, z, ds.bitola)
-    if g.get("ligacao"):                                # o U do degrau do meio, de frente (D-2722)
+    if "degrau ligação" in P:                                # o U do degrau do meio, de frente (D-2722)
         lig = P["degrau ligação"]
         (_s, z_alto), (_s2, z_baixo) = g["ligacao"]["posicoes"][g["km"]][0]
         with f.no_conjunto(f"N{lig.marca}"):

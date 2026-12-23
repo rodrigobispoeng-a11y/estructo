@@ -104,6 +104,10 @@ def ligacao(g: dict) -> me.Secao:
     """K.10k2 (D-2722): a ligação do degrau com a viga, do `geo["ligacao"]` do arranjo."""
     r, ef = g["calculo"], g["as_ef_ramo"]
     ok, ok_a = r.as_ramo <= ef + 1e-9, g["ancorado"] >= g["lb_nec"] - 1e-9
+    if not g["n_u"]:
+        return me.Secao("Ligação do degrau com a viga (D-2722)", [me.Verificacao(
+            "Armadura de ligação por ramo", r.as_ramo, 0.0, "cm²", f"NBR 6120; {NORMA}, 17.4.1.1.1 e 18.3.7", me.NAO_ATENDE,
+            observacao="os U não cabem no piso entre as negativas do degrau e os estribos da viga; o detalhe sai sem eles")])
     return me.Secao("Ligação do degrau com a viga (D-2722)", [
         me.Verificacao(
             "Armadura de ligação por ramo", r.as_ramo, ef, "cm²", f"NBR 6120; {NORMA}, 17.4.1.1.1 e 18.3.7", _sit(ok),

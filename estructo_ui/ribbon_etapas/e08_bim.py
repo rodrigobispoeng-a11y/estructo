@@ -89,5 +89,13 @@ ETAPA = Etapa(8, "BIM", "vista3d", (
                                    palavras=("grupo", "objeto paramétrico", "selecionar")),
                                 _p("volumetria.desagrupar", "Desagrupar", "dividir",
                                    palavras=("grupo", "desagrupar", "explodir")))),
+        GrupoRibbon("Operações", (_g("volumetria.uniao", "União", "vol_uniao",                       # N.5
+                                     palavras=("volumetria", "booleana", "somar sólidos", "unir")),
+                                  _g("volumetria.diferenca", "Diferença", "vol_diferenca",
+                                     palavras=("volumetria", "booleana", "subtrair", "furo", "recortar")),
+                                  _g("volumetria.intersecao", "Interseção", "vol_intersecao",
+                                     palavras=("volumetria", "booleana", "parte comum")),
+                                  _p("volumetria.separar", "Separar", "vol_separar",
+                                     palavras=("volumetria", "desfazer operação", "sólidos de origem")))),
         _grupo_editar_elementos())),
 ))

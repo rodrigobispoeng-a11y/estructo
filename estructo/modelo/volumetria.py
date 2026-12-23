@@ -18,6 +18,9 @@ Convenções (hipóteses DUVIDAS D-100, até a conferência com o EAG do TQS):
 - Varredura (extrusão ao longo de caminho, N.2c, D-106): `secao` em pares (u, v) andando pelo `caminho`, polilinha
   aberta em planta no sistema local; u fica à esquerda do sentido do caminho e v para cima a partir da base. Nas dobras
   a seção é cortada no plano da bissetriz (meia-esquadria); nas pontas, no plano perpendicular ao trecho.
+- Composto (N.5, ADR-0020): `operacao` (união, diferença ou interseção) entre os `operandos`, sólidos guardados inteiros
+  no sistema local do composto. A diferença é o primeiro menos os demais. Um operando pode ser outro composto. Nasce de
+  `combinar_volumetria` e volta a ser os sólidos de origem com `separar_volumetria`.
 - Pavimento-tipo: o objeto repete em cada ocorrência da planta, como os elementos dela.
 
 Classe IFC (PLANEJAMENTO 15.4, D-09 do PLANEJAMENTO em proposta): `IfcBuildingElementProxy` por padrão, com escolha
@@ -41,6 +44,9 @@ def _novo_id() -> str:
 
 
 TIPOS_VOLUMETRIA = ("Caixa", "Cilindro", "Cone", "Extrusão", "Revolução", "Varredura")
+COMPOSTO = "Composto"                      # N.5: nasce de outros sólidos, não de cliques; por isso fora da lista acima
+OPERACOES = ("União", "Diferença", "Interseção")
+MAXIMO_NIVEIS = 20                         # composto dentro de composto
 
 # Material de aparência → cor padrão (#RRGGBB). Só aparência: nenhum peso, nenhuma propriedade mecânica.
 MATERIAIS_APARENCIA = {
@@ -79,6 +85,8 @@ class ObjetoVolumetria:
     angulo_revolucao: float = ANGULO_COMPLETO                           # Revolução
     caminho: list[tuple[float, float]] = field(default_factory=list)    # Varredura, local (polilinha aberta)
     secao: list[tuple[float, float]] = field(default_factory=list)      # Varredura, (u, v)
+    operacao: str = ""                    # Composto: uma de OPERACOES
+    operandos: list["ObjetoVolumetria"] = field(default_factory=list)   # Composto, em coordenadas locais
     material: str = "Genérico"
     cor: str = ""                         # "" = a cor do material
     opacidade: float = 1.0                # 0 transparente a 1 opaco
@@ -108,6 +116,8 @@ class ObjetoVolumetria:
         if self.tipo == "Varredura":
             comprimento = pg.comprimento(self.caminho) if _pares(self.caminho) else 0.0
             return f"Varredura {cm(comprimento)} ({len(self.secao)} vértices)"
+        if self.tipo == COMPOSTO:
+            return f"{self.operacao} de {len(self.operandos)} sólidos"
         return f"Revolução {math.degrees(self.angulo_revolucao):.0f}°"
 
 
@@ -125,6 +135,8 @@ def construir_volumetria(dados: dict[str, Any], construir) -> ObjetoVolumetria:
                 bruto[campo] = pg.normalizar(bruto[campo])
             except (TypeError, ValueError, IndexError):
                 pass                                # a validação acusa
+    if isinstance(bruto.get("operandos"), list):        # N.5
+        bruto["operandos"] = [construir_volumetria(o, construir) for o in bruto["operandos"]]
     return construir(ObjetoVolumetria, bruto, "volumetria")
 
 
@@ -153,6 +165,7 @@ CAMPOS_POR_TIPO = {
     "Extrusão": ("altura",),
     "Revolução": (),
     "Varredura": (),
+    COMPOSTO: (),
 }
 DOBRA_MAXIMA = math.radians(179.0)    # Varredura: dobra maior que isto é volta (a esquadria iria ao infinito, D-106)
 
@@ -199,6 +212,29 @@ def dobras_do_caminho(caminho) -> list[float]:
     return saida
 
 
+def _niveis(obj: ObjetoVolumetria) -> int:
+    return 1 + max((_niveis(o) for o in obj.operandos if isinstance(o, ObjetoVolumetria)), default=0)
+
+
+def _problemas_composto(obj: ObjetoVolumetria) -> list[tuple[str, str]]:
+    if obj.operacao not in OPERACOES:
+        return [("operacao", f"operação desconhecida ({obj.operacao or 'vazia'}): união, diferença ou interseção.")]
+    ops = obj.operandos
+    if not (isinstance(ops, list) and len(ops) >= 2 and all(isinstance(o, ObjetoVolumetria) for o in ops)):
+        return [("operandos", "o composto precisa de dois sólidos ou mais (nasce de `combinar_volumetria`).")]
+    if _niveis(obj) > MAXIMO_NIVEIS:
+        return [("operandos", f"operações demais uma dentro da outra (máximo {MAXIMO_NIVEIS}).")]
+    p = [("operandos", f"{o.nome}: {m}") for o in ops for _, m in problemas_volumetria(o)]
+    if p:
+        return p
+    from estructo.geometria import booleanas
+    try:
+        booleanas.malha_local(obj)
+    except ValueError as erro:
+        return [("operacao", f"{erro}.")]
+    return []
+
+
 def problemas_volumetria(obj: ObjetoVolumetria) -> list[tuple[str, str]]:
     """(campo, mensagem) de cada problema; vazio = válido."""
     p: list[tuple[str, str]] = []
@@ -209,7 +245,7 @@ def problemas_volumetria(obj: ObjetoVolumetria) -> list[tuple[str, str]]:
             p.append((campo, f"{campo} deve ser texto."))
     if not (_finito(obj.peso_especifico) and obj.peso_especifico >= 0):      # PS.3
         p.append(("peso_especifico", "peso específico deve ser zero (sem peso) ou positivo."))
-    if obj.tipo not in TIPOS_VOLUMETRIA:
+    if obj.tipo not in CAMPOS_POR_TIPO:
         return p + [("tipo", f"tipo de sólido desconhecido ({obj.tipo}).")]
     if not (isinstance(obj.origem, tuple) and len(obj.origem) == 2 and all(_finito(c) for c in obj.origem)):
         p.append(("origem", "ponto de inserção inválido."))
@@ -237,6 +273,8 @@ def problemas_volumetria(obj: ObjetoVolumetria) -> list[tuple[str, str]]:
             p.append(("angulo_revolucao", "o ângulo de revolução deve ficar entre 0 e 360°."))
     if obj.tipo == "Varredura":
         p.extend(problemas_varredura(obj.caminho, obj.secao))
+    if obj.tipo == COMPOSTO:
+        p.extend(_problemas_composto(obj))
     if obj.material not in MATERIAIS_APARENCIA:
         p.append(("material", f"material de aparência desconhecido ({obj.material})."))
     if not (obj.cor == "" or _cor_valida(obj.cor)):
@@ -493,5 +531,113 @@ def desagrupar_volumetria(edificio, ids):
     return Diferenca(f"Desagrupar {len(alterados)} sólidos", edificio.id, alterados=tuple(alterados))
 
 
+# --- operações entre sólidos (N.5, ADR-0020) ---------------------------------------------------
+def _solidos_pedidos(edificio, ids) -> list[tuple[Any, int, ObjetoVolumetria]]:
+    """(pavimento, posição na lista, sólido) de cada id, na ordem pedida e sem repetir."""
+    from estructo.modelo.comandos import ComandoRecusado, localizar
+    saida = []
+    for ident in dict.fromkeys([ids] if isinstance(ids, str) else ids):
+        tipo, pav_id, k, obj = localizar(edificio, ident)
+        if tipo != "ObjetoVolumetria":
+            raise ComandoRecusado(f"{getattr(obj, 'nome', ident)} não é objeto de volumetria")
+        saida.append((next(p for p in edificio.pavimentos if p.id == pav_id), k, obj))
+    return saida
+
+
+def _recusar_enchimento_de_piscina(pavimento, objetos) -> None:
+    """O enchimento vira carga no fundo da piscina pela forma dele: some com o sólido sem avisar se virar outro."""
+    from estructo.modelo.comandos import ComandoRecusado
+    ids = {o.id for o in objetos}
+    for pis in getattr(pavimento, "piscinas", None) or ():
+        if ids & set(pis.enchimentos):
+            raise ComandoRecusado(f"há enchimento da piscina {pis.nome} na seleção; tire-o da piscina antes")
+
+
+def combinar_volumetria(edificio, ids, operacao: str, nome: str = ""):
+    """Comando `combinar_volumetria`: os sólidos viram um só, pela `operacao` ("União", "Diferença" ou "Interseção"),
+    num só desfazer. A diferença é o primeiro de `ids` menos os demais. O resultado fica com o nome (ou `nome`), a
+    aparência, a classe IFC, os atributos, o ponto de inserção e a cota da base do primeiro; os originais ficam
+    guardados nele (`separar_volumetria` devolve)."""
+    import copy
+
+    from estructo.modelo.comandos import ComandoRecusado, Diferenca, Entrada
+    achados = _solidos_pedidos(edificio, ids)
+    if len(achados) < 2:
+        raise ComandoRecusado("escolha dois sólidos de volumetria ou mais")
+    pav = achados[0][0]
+    if any(p.id != pav.id for p, _, _ in achados):
+        raise ComandoRecusado("os sólidos precisam estar na mesma planta")
+    objetos = [o for _, _, o in achados]
+    _recusar_enchimento_de_piscina(pav, objetos)
+    base = objetos[0]
+    operandos = []
+    for o in objetos:
+        novo = copy.deepcopy(o)
+        novo.origem = (o.origem[0] - base.origem[0], o.origem[1] - base.origem[1])
+        novo.cota_base = o.cota_base - base.cota_base
+        operandos.append(novo)
+    obj = ObjetoVolumetria(
+        nome=nome.strip() or base.nome, tipo=COMPOSTO, origem=base.origem, cota_base=base.cota_base, operacao=operacao,
+        operandos=operandos, material=base.material, cor=base.cor, opacidade=base.opacidade, classe_ifc=base.classe_ifc,
+        atributos=dict(base.atributos), peso_especifico=base.peso_especifico)
+    problemas = problemas_volumetria(obj)
+    if problemas:
+        raise ComandoRecusado("; ".join(m for _, m in problemas))
+    if operacao == "Diferença":
+        from estructo.geometria import booleanas
+        dentro = copy.copy(obj)
+        dentro.operacao, corta = "Interseção", False
+        for o in operandos[1:]:
+            dentro.operandos = [operandos[0], o]
+            try:
+                booleanas.malha_local(dentro)
+                corta = True
+            except ValueError:
+                continue
+        if not corta:
+            raise ComandoRecusado(f"nenhum dos sólidos corta {base.nome}")
+    apagados = tuple(Entrada(o.id, "ObjetoVolumetria", pav.id, k, o) for _, k, o in achados)
+    criado = Entrada(obj.id, "ObjetoVolumetria", pav.id, len(pav.volumetria) - len(achados), obj)
+    return Diferenca(f"{operacao} de {len(achados)} sólidos", edificio.id, criados=(criado,), apagados=apagados)
+
+
+def separar_volumetria(edificio, ids):
+    """Comando `separar_volumetria`: cada composto de `ids` volta a ser os sólidos de que nasceu, na posição em que
+    ele está agora (movido, girado, espelhado ou escalado junto). Um operando composto continua composto. O nome do
+    sólido volta se ainda está livre na planta; senão, o próximo VOLn."""
+    import copy
+
+    from estructo.modelo.comandos import ComandoRecusado, Diferenca, Entrada
+    achados = [a for a in _solidos_pedidos(edificio, ids) if a[2].tipo == COMPOSTO]
+    if not achados:
+        raise ComandoRecusado("nenhum sólido composto na seleção (união, diferença ou interseção)")
+    for pav, _, o in achados:
+        _recusar_enchimento_de_piscina(pav, [o])
+    saem = {o.id for _, _, o in achados}
+    ids_em_uso = {o.id for p in edificio.pavimentos for o in p.volumetria} - saem
+    nomes = {p.id: {o.nome for o in p.volumetria if o.id not in saem} for p in edificio.pavimentos}
+    criados, contagem = [], {p.id: sum(o.id not in saem for o in p.volumetria) for p in edificio.pavimentos}
+    for pav, _, comp in achados:
+        c, s = math.cos(comp.angulo), math.sin(comp.angulo)
+        for op in comp.operandos:
+            novo = copy.deepcopy(op)
+            u, v = op.origem
+            novo.origem = (comp.origem[0] + c * u - s * v, comp.origem[1] + s * u + c * v)
+            novo.angulo = op.angulo + comp.angulo
+            novo.cota_base = op.cota_base + comp.cota_base
+            if novo.id in ids_em_uso:                 # cópia de um composto já separado
+                novo.id = _novo_id()
+            k = 1
+            while novo.nome in nomes[pav.id]:
+                novo.nome, k = f"{PREFIXO_NOME}{k}", k + 1
+            ids_em_uso.add(novo.id)
+            nomes[pav.id].add(novo.nome)
+            criados.append(Entrada(novo.id, "ObjetoVolumetria", pav.id, contagem[pav.id], novo))
+            contagem[pav.id] += 1
+    apagados = tuple(Entrada(o.id, "ObjetoVolumetria", p.id, k, o) for p, k, o in achados)
+    return Diferenca(f"Separar em {len(criados)} sólidos", edificio.id, criados=tuple(criados), apagados=apagados)
+
+
 COMANDOS = {"criar_volumetria": criar_volumetria, "alterar_volumetria": alterar_volumetria,
-            "apagar_volumetria": apagar_volumetria, "desagrupar_volumetria": desagrupar_volumetria}
+            "apagar_volumetria": apagar_volumetria, "desagrupar_volumetria": desagrupar_volumetria,
+            "combinar_volumetria": combinar_volumetria, "separar_volumetria": separar_volumetria}

@@ -74,6 +74,8 @@ DESCRICAO_VOLUMETRIA = DescricaoObjeto("Volumetria", "vol_caixa", (
     Propriedade("caminho_texto", "Caminho (x;y em cm, | entre pontos)", "Geometria", TEXTO, obrigatorio=False),   # N.2c
     Propriedade("secao_texto", "Seção (u;v em cm: u à esquerda do caminho, v para cima)", "Geometria", TEXTO,
                 obrigatorio=False),
+    Propriedade("operacao", "Operação", "Geometria", ESCOLHA, opcoes=_opcoes(vol.OPERACOES)),           # N.5
+    Propriedade("solidos", "Sólidos de origem", "Geometria", CALCULADO, calcular=lambda o: o.get("solidos")),
     Propriedade("angulo_revolucao_graus", "Ângulo de revolução (°)", "Geometria", NUMERO, grandeza="adimensional",
                 minimo=0.0, maximo=360.0, minimo_inclusivo=False, casas=1),
     Propriedade("x", "Inserção x", "Posição", NUMERO, grandeza="comprimento", casas=3),
@@ -99,9 +101,10 @@ CAMPOS_DO_TIPO = {
     "Extrusão": {"altura", "contorno_texto"},
     "Revolução": {"perfil_texto", "angulo_revolucao_graus"},
     "Varredura": {"caminho_texto", "secao_texto"},
+    vol.COMPOSTO: {"operacao", "solidos"},
 }
 _TEXTOS = ("contorno_texto", "perfil_texto", "caminho_texto", "secao_texto")
-_GEOMETRIA = set(_NOMES_GEOMETRIA) | set(_TEXTOS) | {"angulo_revolucao_graus"}
+_GEOMETRIA = set(_NOMES_GEOMETRIA) | set(_TEXTOS) | {"angulo_revolucao_graus", "operacao", "solidos"}
 
 
 def descricao_para(objetos) -> DescricaoObjeto:
@@ -114,7 +117,8 @@ def descricao_para(objetos) -> DescricaoObjeto:
 
 
 ICONES = {"Caixa": "vol_caixa", "Cilindro": "vol_cilindro", "Cone": "vol_cone", "Extrusão": "vol_extrusao",
-          "Revolução": "vol_revolucao", "Varredura": "vol_varredura", vol.PARAMETRICO: "vol_parametrico"}
+          "Revolução": "vol_revolucao", "Varredura": "vol_varredura", vol.PARAMETRICO: "vol_parametrico",
+          vol.COMPOSTO: "vol_uniao"}
 
 
 class AtributosVolumetria:
@@ -139,6 +143,9 @@ class AtributosVolumetria:
                 return f"{volume(o):.3f} m³".replace(".", ",")
             except (TypeError, ValueError, ZeroDivisionError):
                 return "—"
+        if chave == "solidos":
+            return " − ".join(q.nome for q in o.operandos) if o.operacao == "Diferença" else \
+                ", ".join(q.nome for q in o.operandos)
         if chave in ("x", "y"):
             return o.origem[0 if chave == "x" else 1]
         if chave == "angulo_graus":
@@ -182,7 +189,7 @@ class AtributosVolumetria:
                     k, v = parte.split("=", 1)
                     atributos[k.strip()] = v.strip()
                 campos["atributos"] = atributos
-            elif chave in ("tipo", "tamanho", "volume", "objeto_parametrico"):
+            elif chave in ("tipo", "tamanho", "volume", "objeto_parametrico", "solidos"):
                 continue
             else:
                 campos[chave] = valor
@@ -259,5 +266,63 @@ def desagrupar(janela) -> bool:
     return janela._executar_dominio(dif)
 
 
-ACOES = {"volumetria.selecionar_grupo": selecionar_grupo, "volumetria.desagrupar": desagrupar}
+# --- operações entre sólidos (N.5) ---------------------------------------------------------------------
+def _solidos_escolhidos(janela) -> list[vol.ObjetoVolumetria]:
+    e = janela._edificio_de_trabalho()
+    return [o for p in e.pavimentos for o in p.volumetria if o.id in janela._selecao_3d] if e is not None else []
 
+
+def perguntar_base(janela, objetos) -> vol.ObjetoVolumetria | None:
+    """Diferença: de qual sólido os outros são tirados (a seleção não guarda a ordem dos cliques). Sugere o maior."""
+    from PySide6.QtWidgets import QInputDialog
+
+    from estructo.geometria.volumetria import volume
+    ordem = sorted(objetos, key=volume, reverse=True)
+    rotulos = [f"{o.nome}: {o.descricao()}" for o in ordem]
+    escolha, ok = QInputDialog.getItem(janela, "Diferença", "Sólido que fica (os outros são tirados dele):", rotulos, 0,
+                                       False)
+    return ordem[rotulos.index(escolha)] if ok else None
+
+
+def _executar_operacao(janela, rotulo: str, montar) -> bool:
+    """Monta e executa o comando de domínio e deixa os sólidos que nasceram selecionados."""
+    from estructo.modelo.comandos import ComandoRecusado
+    try:
+        dif = montar()
+        feito = janela._executar_dominio(dif)
+    except ComandoRecusado as recusa:
+        janela.statusBar().showMessage(f"{rotulo}: {recusa}", 6000)
+        return False
+    if feito:
+        janela._selecionar_do_3d(frozenset(x.id for x in dif.criados))
+    return feito
+
+
+def combinar(janela, operacao: str) -> bool:
+    """Volumetria › União, Diferença e Interseção: os sólidos da seleção viram um só (`combinar_volumetria`)."""
+    objetos = _solidos_escolhidos(janela)
+    if len(objetos) < 2:
+        janela.statusBar().showMessage(f"{operacao}: selecione dois sólidos de volumetria ou mais, da mesma planta", 5000)
+        return False
+    if operacao == "Diferença":
+        base = perguntar_base(janela, objetos)
+        if base is None:
+            return False
+        objetos.sort(key=lambda o: o.id != base.id)
+    return _executar_operacao(janela, operacao, lambda: vol.combinar_volumetria(
+        janela._edificio_de_trabalho(), [o.id for o in objetos], operacao))
+
+
+def separar(janela) -> bool:
+    """Volumetria › Separar: o sólido da operação volta a ser os sólidos de origem (`separar_volumetria`)."""
+    objetos = _solidos_escolhidos(janela)
+    if not objetos:
+        janela.statusBar().showMessage("Separar: selecione um sólido de união, diferença ou interseção", 5000)
+        return False
+    return _executar_operacao(janela, "Separar", lambda: vol.separar_volumetria(
+        janela._edificio_de_trabalho(), [o.id for o in objetos]))
+
+
+ACOES = {"volumetria.selecionar_grupo": selecionar_grupo, "volumetria.desagrupar": desagrupar,
+         "volumetria.uniao": lambda j: combinar(j, "União"), "volumetria.diferenca": lambda j: combinar(j, "Diferença"),
+         "volumetria.intersecao": lambda j: combinar(j, "Interseção"), "volumetria.separar": separar}

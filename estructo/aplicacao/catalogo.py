@@ -178,6 +178,8 @@ def _resumo(tipo: str, obj, pavimento_id: str) -> dict:
                  espelho=_cm(obj.espelho), piso=_cm(obj.piso), modelo=obj.tipo)
     elif tipo == "ObjetoVolumetria":
         r.update(forma=obj.tipo, origem=list(obj.origem), angulo=_graus(obj.angulo), cota_base=obj.cota_base)
+        if obj.operacao:                                 # N.5
+            r.update(operacao=obj.operacao, solidos=[o.nome for o in obj.operandos])
     elif tipo == "BlocoEstacas":
         r.update(origem=list(obj.origem), angulo=_graus(obj.angulo), altura=obj.altura, estacas=len(obj.estacas),
                  pilares=list(obj.pilares))
@@ -1144,6 +1146,23 @@ def unir_vigas(edificio, id_a: str, id_b: str):
 def desagrupar_volumetria(edificio, ids: list[str]):
     from estructo.modelo import volumetria as vol
     return vol.desagrupar_volumetria(edificio, ids)
+
+
+@registrar("combinar_volumetria", MODELAGEM,
+           "Operação booleana entre sólidos de volumetria da mesma planta: `operacao` é «União», «Diferença» (o primeiro "
+           "de `ids` menos os demais) ou «Interseção». Fica um sólido só, com o nome do primeiro (ou `nome`); "
+           "`separar_volumetria` devolve os originais.")
+def combinar_volumetria(edificio, ids: list[str], operacao: str, nome: str = ""):
+    from estructo.modelo import volumetria as vol
+    return vol.combinar_volumetria(edificio, ids, operacao, nome)
+
+
+@registrar("separar_volumetria", MODELAGEM,
+           "Desfaz a operação booleana: cada sólido composto de `ids` volta a ser os sólidos de que nasceu, na posição "
+           "atual dele.")
+def separar_volumetria(edificio, ids: list[str]):
+    from estructo.modelo import volumetria as vol
+    return vol.separar_volumetria(edificio, ids)
 
 
 @registrar("inserir_parametrico", MODELAGEM,

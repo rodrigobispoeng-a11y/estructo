@@ -351,15 +351,9 @@ class _Viga:
 
     def _barra_na_elevacao(self, b: am.BarraViga, c: float) -> None:
         if b.face == am.PELE:                # as linhas da pele na elevação, como no exemplo V256
-            n = b.qtd // 2
             hb = self.ent.secao(0.5 * (b.s0 + b.s1))[1] * 100           # D-411: a altura do trecho da pele
             y0 = self.yb(0.5 * (b.s0 + b.s1))
-            if b.s_acima > 0 and b.s_abaixo > 0:   # armadura lateral do editor: a partir do CG (D-515)
-                from estructo.vigas.juncao import posicoes_lateral
-                alturas = posicoes_lateral(hb, c, b.s_acima, b.s_abaixo)
-            else:
-                alturas = [c + (hb - 2 * c) * (i + 1) / (n + 1) for i in range(n)]
-            for a in alturas:
+            for a in am.alturas_da_pele(b, hb, c):
                 yp = y0 + a / E
                 self.d.linha(N_ELEVACAO, (self.X(b.s0), yp), (self.X(b.s1), yp))
             return
@@ -520,7 +514,21 @@ class _Viga:
                     linhas.append([b])
             pele = [b for b in self.arm.barras if b.face == am.PELE]
             if face == am.INFERIOR and pele:     # armadura de pele (17.3.5.2.3): sempre entre a viga e os positivos
-                linhas.append(pele)              # (pedido do Eng. Rodrigo, 18/11/2026); a última linha é a mais perto
+                filas: list[list] = []           # (pedido do Eng. Rodrigo, 18/11/2026); a última linha é a mais perto
+                for b in sorted(pele, key=lambda b: (b.s0 - b.s1, b.s0)):
+                    # os níveis cortados num furo (D-2701) ficam noutra fila que os inteiros do mesmo trecho; as peças
+                    # que só se emendam nos apoios (traspasse) seguem na mesma
+                    fila = next((ln for ln in filas if not any(
+                        max(b.s0, o.s0) < min(b.s1, o.s1) - 1e-6
+                        and (o.s0 <= b.s0 + 1e-6 and b.s1 <= o.s1 + 1e-6 or b.s0 <= o.s0 + 1e-6 and o.s1 <= b.s1 + 1e-6)
+                        for o in ln)), None)
+                    if fila is None:
+                        filas.append([b])
+                    else:
+                        fila.append(b)
+                linhas += filas[::-1]
+                # a tracejada da costela só na fila junto da viga: na de fora ela cortaria a chamada da fila de dentro
+                self._sem_tracejada = {id(b) for ln in filas[1:] for b in ln}
             n = len(linhas)
             ys = [y0] * n
             for k in range(n - 2, -1, -1):          # de dentro para fora
@@ -900,8 +908,11 @@ class _Viga:
         if b.face == am.PELE:                    # «(costela)» sobre a barra e a costela tracejada acima (V256)
             t = "(costela)"
             d.texto(N_TEXTOS_ARMACAO, t, ((x0 + x1) / 2 - pd.largura(t) / 2, y + 0.05))
-            d.linha(N_COSTELA, (x0, y + 0.6), (x1, y + 0.6))
-            self.ocupado.append((x0, x1, y + 0.05, y + 0.7, "costela"))
+            if id(b) in getattr(self, "_sem_tracejada", ()):
+                self.ocupado.append((x0, x1, y + 0.05, y + 0.05 + T, "costela"))
+            else:
+                d.linha(N_COSTELA, (x0, y + 0.6), (x1, y + 0.6))
+                self.ocupado.append((x0, x1, y + 0.05, y + 0.7, "costela"))
         elif not reta:
             reto = _cm(b.reto)
             xm = (x0 + x1) / 2
@@ -1085,12 +1096,20 @@ class _Viga:
             grupos.setdefault(chave, []).append((px, py, p.phi, p.marca))
         a_dir = self.sec(ABA_CORTE) if abas["dir"] else 0.0
         xr = x0 + bw + a_dir + ROT_CORTE_DX if x_chamadas is None else x_chamadas
-        pele = next((b for b in self.arm.barras if b.face == am.PELE and b.s0 <= corte.s <= b.s1), None)
+        peles = [b for b in self.arm.barras if b.face == am.PELE and b.s0 <= corte.s <= b.s1]
+        if not any(b.alturas for b in peles):
+            peles = peles[:1]                    # no traspasse sobre o apoio passam duas iguais: uma só no corte
+        pele = peles[0] if peles else None
         if pele is not None:                     # pele nas duas faces, igualmente espaçada entre as camadas extremas
-            d.conjunto = chave_conjunto(*self.chave(pele))
-            n = pele.qtd // 2
+            d.conjunto = chave_conjunto(*self.chave(*peles))
+            n = sum(b.qtd // 2 for b in peles)
             ya, yb_ = y_e0 + r, y_e1 - r
-            if pele.s_acima > 0 and pele.s_abaixo > 0:     # armadura lateral do editor: a partir do CG (D-515)
+            if any(b.alturas for b in peles):              # separada em níveis por um furo (D-2701)
+                hc = self.ent.secao(corte.s)[1] * 100
+                alturas_pele = sorted({round(yb + self.sec(a), 6) for b in peles
+                                       for a in am.alturas_da_pele(b, hc, self.par.cobrimento * 100)})
+                n = len(alturas_pele)
+            elif pele.s_acima > 0 and pele.s_abaixo > 0:   # armadura lateral do editor: a partir do CG (D-515)
                 from estructo.vigas.juncao import posicoes_lateral
                 hc = self.ent.secao(corte.s)[1] * 100
                 cc = self.par.cobrimento * 100 + self.par.phi_estribo / 10

@@ -638,6 +638,9 @@ class BarraViga:
     # (na ponta livre), como o reforço que ela substitui; ali o porta-estribo conta inteiro no MRd (`_fracao_porta`)
     ancorada_e: bool = False
     ancorada_d: bool = False
+    # V.6c4b2 (D-2701): alturas próprias (cm, da face de baixo da seção) das barras de uma face lateral, quando um furo
+    # separa os níveis da pele; vazia = igualmente espaçadas entre as camadas extremas
+    alturas: tuple[float, ...] = ()
 
     @property
     def reto(self) -> float:
@@ -653,6 +656,53 @@ class BarraViga:
         pontas = (round(self.ponta_e), round(self.ponta_d))
         return (self.face, self.phi, self.comprimento, round(self.reto),
                 tuple(sorted((round(self.gancho_e), round(self.gancho_d))))) + ((pontas,) if any(pontas) else ())
+
+
+def alturas_da_pele(b: BarraViga, h: float, c: float) -> list[float]:
+    """Alturas (cm, da face de baixo) das barras de pele de uma face, como na elevação do detalhe: as próprias, as da
+    armadura lateral do editor (D-515) ou igualmente espaçadas entre os cobrimentos."""
+    if b.alturas:
+        return list(b.alturas)
+    if b.s_acima > 0 and b.s_abaixo > 0:
+        from estructo.vigas.juncao import posicoes_lateral
+        return posicoes_lateral(h, c, b.s_acima, b.s_abaixo)
+    n = b.qtd // 2
+    return [c + (h - 2.0 * c) * (i + 1) / (n + 1) for i in range(n)]
+
+
+PELE_CURTA = 0.20                     # m: pedaço de pele menor que isso, ao lado do furo, não sai (HIPÓTESE, D-2701)
+
+
+def interromper_pele(barras: list[BarraViga], ent, c: float) -> tuple[list[BarraViga], dict[str, float]]:
+    """V.6c4b2 (D-2701): a pele que passaria pelo furo, ou a menos do cobrimento `c` (cm) dele, para a `c` das bordas;
+    os outros níveis seguem inteiros. Devolve as barras e, por furo, a área cortada (cm², as duas faces)."""
+    cortada: dict[str, float] = {}
+    for f in ent.furos:
+        h = ent.secao(f.s)[1] * CM
+        z1 = h - f.topo * CM
+        z0 = z1 - f.altura * CM
+        a, b_ = f.s - f.largura / 2.0 - c / CM, f.s + f.largura / 2.0 + c / CM
+        novas = []
+        for b in barras:
+            if b.face != PELE or b.s1 <= a or b.s0 >= b_:
+                novas.append(b)
+                continue
+            alturas = alturas_da_pele(b, h, c)
+            folga = c + b.phi / 20.0
+            fere = [y for y in alturas if z0 - folga + 1e-6 < y < z1 + folga - 1e-6]
+            if not fere:
+                novas.append(b)
+                continue
+            cortada[f.nome] = cortada.get(f.nome, 0.0) + 2 * len(fere) * pm.area_barra(b.phi)
+            ficam = tuple(y for y in alturas if y not in fere)
+            if ficam:
+                novas.append(replace(b, qtd=2 * len(ficam), alturas=ficam))
+            if a - b.s0 >= PELE_CURTA:
+                novas.append(replace(b, qtd=2 * len(fere), alturas=tuple(fere), s1=a, gancho_d=0.0))
+            if b.s1 - b_ >= PELE_CURTA:
+                novas.append(replace(b, qtd=2 * len(fere), alturas=tuple(fere), s0=b_, gancho_e=0.0))
+        barras = novas
+    return barras, cortada
 
 
 @dataclass(frozen=True)
@@ -2580,11 +2630,16 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
                       f"emendada em {len(pecas)} peças com traspasse de {_n(l0 * CM, 0)} cm (máximo "
                       f"{COMPRIMENTO_MAXIMO_CM} cm; D-519).")
     barras = longas
+    # V.6c4b2: a pele para no furo, e as barras acima e abaixo dele repõem a área cortada (D-2701)
+    barras, pele_cortada = interromper_pele(barras, ent, c) if ent.furos else (barras, {})
+    if area_lateral > 0.0:
+        avisos += [f"Furo {nome}: interrompe a armadura lateral de torção; reposta nas barras acima e abaixo do furo, "
+                   "confira a torção no trecho." for nome in pele_cortada]
     aco_est = par.aco_estribo or ("50A" if phit in ferros.BITOLAS["50A"] else "60A")
     arm = ArmacaoViga(ent.nome or ent.viga_id, barras, estribos, ancoragens, comprimentos, avisos,
                       ACO_TABELA[pv.fyk], aco_est, dobradas_cortante=dob_cortante)
     arm.grampos_ancoragem = grampos_anc
-    arm.furos = _furos_armados(res, par, estribos, avisos)
+    arm.furos = _furos_armados(conferir_furos(res, arm, par), par, estribos, avisos, pele_cortada)
     arm.estribos = _interromper_estribos(arm.estribos, arm.furos)
     arm.numerar()
     return arm
@@ -2604,7 +2659,66 @@ class _Construtivo:
     construtivo: bool = True
 
 
-def _furos_armados(res: ResultadoViga, par: ParametrosArmacao, estribos: list, avisos: list) -> list[FuroArmado]:
+def _folga_da_dobrada(pontos, x0: float, x1: float, z0: float, z1: float, r: float) -> float:
+    """cm, da polilinha (s em m, y em cm da face inferior) de uma barra dobrada ao retângulo do furo (z da face
+    inferior), descontado o raio; negativa quando atravessa. Amostrada a cada 0,5 cm."""
+    menor = math.inf
+    for (sa, ya), (sb, yb) in zip(pontos, pontos[1:]):
+        n = max(1, math.ceil(math.hypot((sb - sa) * CM, yb - ya) / 0.5))
+        for i in range(n + 1):
+            x, y = (sa + (sb - sa) * i / n) * CM, ya + (yb - ya) * i / n
+            dx, dy = max(x0 - x, 0.0, x - x1), max(z0 - y, 0.0, y - z1)
+            dentro = min(x - x0, x1 - x, y - z0, z1 - y)
+            menor = min(menor, math.hypot(dx, dy) if dentro <= 0.0 else -dentro)
+    return menor - r
+
+
+def folgas_dos_furos(res: ResultadoViga, arm: ArmacaoViga, par: ParametrosArmacao) -> dict[str, float | None]:
+    """V.6c4b2 (D-2700): cm, de cada furo à barra longitudinal mais próxima da armação (negativa: o furo corta a barra;
+    inf: nenhuma barra passa ali), nas posições dos cortes da viga (`cortes`) nas bordas, no centro e onde uma barra
+    começa ou termina dentro do furo. A pele fica fora (não tem posição própria: entra entre as camadas extremas). None
+    quando as barras não formam arranjo."""
+    ent = res.entrada
+    if not arm.marcas:
+        arm.numerar()
+    saida: dict[str, float | None] = {}
+    for f in ent.furos:
+        s0, s1 = f.s - f.largura / 2.0, f.s + f.largura / 2.0
+        xs = {s0, f.s, s1} | {x for b in arm.barras if b.face != PELE for x in (b.s0, b.s1) if s0 < x < s1}
+        xs = [min(max(x, ent.s_inicio), ent.s_fim) for x in xs]
+        so_furo = replace(res, entrada=replace(ent, cortes_extras=tuple((x, "F") for x in sorted(set(xs)))))
+        aqui = [k for k in cortes(arm, so_furo, par) if k.secao == CORTE_PEDIDO]
+        if any(k.avisos for k in aqui):
+            saida[f.nome] = None
+            continue
+        folga = math.inf
+        for k in aqui:
+            z1 = k.h - f.topo * CM
+            z0 = z1 - f.altura * CM
+            for b in k.barras:
+                r = b.phi / 20.0
+                folga = min(folga, z0 - b.y - r if b.y < (z0 + z1) / 2.0 else b.y - r - z1)
+        h = ent.secao(f.s)[1] * CM
+        z1 = h - f.topo * CM
+        for d in [*arm.dobradas_cortante, *arm.dobradas]:
+            folga = min(folga, _folga_da_dobrada(d.pontos(), s0 * CM, s1 * CM, z1 - f.altura * CM, z1, d.phi / 20.0))
+        saida[f.nome] = folga
+    return saida
+
+
+def conferir_furos(res: ResultadoViga, arm: ArmacaoViga, par: ParametrosArmacao) -> ResultadoViga:
+    """V.6c4b2: o resultado com a alínea d) de 13.2.5.1 medida nas barras da armação (`furos.conferir`) e os avisos dos
+    furos refeitos. Sem furos, o próprio `res`."""
+    if not getattr(res, "furos", ()):
+        return res
+    verif = fur.conferir(res, folgas_dos_furos(res, arm, par))
+    velhos = set(fur.avisos_dos_furos(res.furos))
+    return replace(res, furos=verif,
+                   avisos=tuple(a for a in res.avisos if a not in velhos) + fur.avisos_dos_furos(verif))
+
+
+def _furos_armados(res: ResultadoViga, par: ParametrosArmacao, estribos: list, avisos: list,
+                   pele_cortada: dict[str, float] | None = None) -> list[FuroArmado]:
     """V.6c4b2: as peças do reforço de cada furo que não dispensa a verificação (13.2.5.1), pelo modelo de dois banzos
     da V.6c4b1 (`furos.ArmaduraFuro`), no formato do exemplo V5 do escritório (18/11/2026). HIPÓTESES da D-416:
     - barras horizontais acima e abaixo do furo, φ `phi_furo`: no banzo tracionado n ≥ As,long/A1 (a camada junto à
@@ -2612,7 +2726,8 @@ def _furos_armados(res: ResultadoViga, par: ParametrosArmacao, estribos: list, a
     - estribos dos banzos, φ `phi_banzo_furo`, b × (h do banzo − 2c), n = máx(⌊a/s⌋ + 1; Asw·a/(2·A1)) com s ≤
       `s_banzo_furo`; furo com a < `banzo_furo_min` não leva (como o F11 do V5);
     - estribos de suspensão iguais aos da viga, n por lado = máx(1; Asw,susp/(2·A1)), numa faixa = `trecho_suspensao`
-      de cada lado do furo; os estribos da viga ficam interrompidos no furo e nas faixas."""
+      de cada lado do furo; os estribos da viga ficam interrompidos no furo e nas faixas;
+    - `pele_cortada` (cm² por furo, D-2701): a pele interrompida no furo soma metade em cada banzo."""
     ent, pv = res.entrada, res.parametros
     c = pv.cobrimento * CM
     saida = []
@@ -2631,18 +2746,20 @@ def _furos_armados(res: ResultadoViga, par: ParametrosArmacao, estribos: list, a
         est_viga = next((e for e in estribos if not e.suspensao and e.s0 - 1e-6 <= f.s <= e.s1 + 1e-6), None)
         phit = est_viga.phi if est_viga else pv.phi_estribo
         pecas = []
+        reposta = (pele_cortada or {}).get(f.nome, 0.0) / 2.0          # cm², em cada banzo
         for papel, y_barra, tracionado in (("sup", h - hs, not arm_f.tracionado_embaixo),
                                            ("inf", hi, arm_f.tracionado_embaixo)):
             phi = par.phi_furo
             a1 = pm.area_barra(phi)
-            n = max(2, math.ceil(arm_f.as_long / a1 - 1e-9)) if tracionado else 2
+            as_nec = (arm_f.as_long if tracionado else 0.0) + reposta
+            n = max(2, math.ceil(as_nec / a1 - 1e-9))
             # D-554 item 20: mais que `max_barras_banzo_furo` barras sobem para a bitola seguinte da lista, até caber
             maiores = sorted(x for x in par.bitolas if x > phi)
             while n > par.max_barras_banzo_furo and maiores:
                 phi = maiores.pop(0)
                 a1 = pm.area_barra(phi)
-                n = max(2, math.ceil(arm_f.as_long / a1 - 1e-9))
-            as_calc = arm_f.as_long if tracionado and not getattr(arm_f, "construtivo", False) else n * a1
+                n = max(2, math.ceil(as_nec / a1 - 1e-9))
+            as_calc = as_nec if tracionado and not getattr(arm_f, "construtivo", False) else n * a1
             boa = boa_aderencia(y_barra, h)
             lbn = anc.lb_nec(pv.fck, phi, min(1.0, as_calc / (n * a1)), 1.0, ACO_ANCORAGEM[pv.fyk], boa,
                              pv.crit.gama_c, pv.crit.gama_s) / 10.0

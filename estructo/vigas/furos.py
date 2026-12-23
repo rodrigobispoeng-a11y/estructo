@@ -14,7 +14,8 @@ zona alterna e não serve) e pela linha neutra da seção dimensionada para o ma
 ficar do lado tracionado da linha neutra. Sem momento (|Md| desprezível) não há zona tracionada definida: fica como
 não dispensada, a favor da segurança. d) HIPÓTESE CONSERVADORA PROVISÓRIA: a armação sai depois do dimensionamento,
 então a folga é medida até o lado de dentro de DUAS camadas da bitola estimada `phi_long`, c + φt + φ + av + φ, com
-av = máx(2 cm; φ; 0,5·dmáx da brita 1) (18.3.2.2); a V.6c4b confere de novo contra as barras e camadas da armação.
+av = máx(2 cm; φ; 0,5·dmáx da brita 1) (18.3.2.2). Depois da armação, `conferir` mede de novo contra as barras e camadas
+reais que passam no furo (V.6c4b2): a folga real tem de ser de pelo menos o cobrimento c (D-2700).
 
 Medidas: s em m ao longo do eixo; alturas, folgas e distâncias em cm (como no VigaCalc e no desenho).
 """
@@ -32,6 +33,7 @@ TRACIONADA, COMPRIMIDA, ALTERNA, SEM_MOMENTO = "tracionada", "comprimida", "alte
 CM = 100.0
 B_RET = 12.0                          # cm, 13.2.5.1 b) com a Emenda 1: retangular até 12 cm × 12 cm
 B_CIRC = 12.5                         # cm, circular até 12,5 cm
+FOLGA_TOL = 1e-3                      # cm, as posições do corte vêm arredondadas a 0,001 cm
 M_DESPREZIVEL = 1e-3                  # kN·m
 BRITA_1 = 1.9                         # cm, dmáx da brita 1 (o padrão da armação)
 
@@ -54,6 +56,9 @@ class VerifFuro:
     md: float                         # kN·m, maior |Md| do furo, com sinal (+ traciona embaixo)
     x_ln: float                       # cm, linha neutra a partir da fibra comprimida (inf se não dimensiona)
     armadura: "ArmaduraFuro | None" = None      # V.6c4b1: só nos que não dispensam e respeitam as faces
+    # V.6c4b2 (D-2700): folga até a barra real mais próxima (None: armação ainda não conferida) e a que ela tem de ter
+    folga_real: float | None = None
+    cobrimento: float = 0.0           # cm
 
     @property
     def dimensao(self) -> float:
@@ -88,7 +93,14 @@ class VerifFuro:
 
     @property
     def d_ok(self) -> bool:
+        if self.folga_real is not None:
+            return self.folga_real >= self.cobrimento - FOLGA_TOL
         return self.folga_armadura >= -1e-9
+
+    @property
+    def corta_barra(self) -> bool:
+        """O furo atravessa uma barra da armação (só depois de `conferir`)."""
+        return self.folga_real is not None and self.folga_real < -FOLGA_TOL
 
     @property
     def dispensa(self) -> bool:
@@ -108,7 +120,10 @@ class VerifFuro:
              f"{_n(self.dimensao)} ≤ {_n(self.b_lim)} cm", self.b_ok),
             ("c) entre faces de furos do vão ≥ 2h", f"{vizinho} ≥ {_n(2 * h, 0)} cm", self.c_ok),
             ("d) sem cortar as armaduras longitudinais (estimadas em duas camadas)",
-             f"folga {_n(self.folga_armadura)} cm", self.d_ok),
+             f"folga {_n(self.folga_armadura)} cm", self.d_ok) if self.folga_real is None else
+            ("d) folga até as barras da armação ≥ cobrimento",
+             ("sem barra no furo" if math.isinf(self.folga_real) else f"{_n(self.folga_real)}")
+             + f" ≥ {_n(self.cobrimento)} cm", self.d_ok),
         ]
 
     def aviso(self) -> str | None:
@@ -119,6 +134,9 @@ class VerifFuro:
         if not self.ok_borda:
             return (f"Furo {nome}: a {_n(self.borda)} cm da face da viga, menos que máx(5 cm; 2c) = "
                     f"{_n(self.borda_min)} cm (13.2.5.1); mova o furo.")
+        if self.corta_barra:
+            return (f"Furo {nome}: corta a armadura longitudinal da viga em {_n(-self.folga_real)} cm "
+                    "(13.2.5.1 d); mova o furo.")
         falhas = "; ".join(f"{c} ({v})" for c, v, ok in self.condicoes()[1:] if not ok)
         return (f"Furo {nome}: não dispensa a verificação da seção com o furo (13.2.5.1): {falhas}. Seção "
                 "verificada pelo modelo de dois banzos (armadura da região do furo na memória); confira a concretagem.")
@@ -186,8 +204,22 @@ def verificar(res) -> tuple[VerifFuro, ...]:
             prof = z_top if md > 0 else z_bot
             zona = TRACIONADA if math.isfinite(x_ln) and prof >= x_ln - 1e-9 else COMPRIMIDA
         saida.append(VerifFuro(f, vao, h, borda, max(5.0, 2.0 * c), min(dist, default=math.inf), zona,
-                               min(vizinhos, default=math.inf), min(z_top, z_bot) - cob, md, x_ln))
+                               min(vizinhos, default=math.inf), min(z_top, z_bot) - cob, md, x_ln, cobrimento=c))
     return tuple(saida)
+
+
+def conferir(res, folgas: dict[str, float | None]) -> tuple[VerifFuro, ...]:
+    """V.6c4b2 (D-2700): a alínea d) contra as barras reais. `folgas`: nome do furo → folga (cm) até a barra mais
+    próxima (`armacao.folgas_dos_furos`; None quando as barras não formam arranjo: fica a estimativa). O furo que muda
+    de situação ganha ou perde a armadura do modelo de dois banzos."""
+    from dataclasses import replace
+    return armar(res, tuple(replace(v, folga_real=folgas.get(v.furo.nome), armadura=None) for v in res.furos))
+
+
+def avisos_dos_furos(verif) -> tuple[str, ...]:
+    """Os avisos dos furos no dimensionamento: a condição que falha e o que não fecha no modelo de dois banzos."""
+    return (tuple(a for a in (v.aviso() for v in verif) if a)
+            + tuple(a for v in verif if v.armadura is not None for a in v.armadura.avisos))
 
 
 # ---------------------------------------------------------------- V.6c4b1: armadura do furo que não dispensa
@@ -370,6 +402,9 @@ def relatorio(v: VerifFuro) -> tuple[bool, list[str]]:
         linhas.append("Atenção: furo na zona comprimida da seção; prefira a zona tracionada.")
     if not v.d_ok:
         linhas.append("Atenção: o furo interrompe ou fica junto da armadura longitudinal; mova o furo.")
+    if v.corta_barra:
+        linhas.append(f"NÃO ATENDE: o furo corta a armadura longitudinal da viga em {_n(-v.folga_real)} cm.")
+        return False, linhas
     if v.dispensa:
         linhas.append("Dispensa a verificação da seção com o furo (13.2.5.1): ATENDE.")
         return True, linhas

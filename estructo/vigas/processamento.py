@@ -538,7 +538,14 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         if getattr(v, "edicoes_armadura", None) and not getattr(v, "armadura_tqs", None):           # «Juntar ferros»/«Agrupar» do editor (23/11/2026)
             from estructo.vigas import juncao
             vp.armacao, avisos_juncao = juncao.aplicar(vp.armacao, vp.dimensionamento, v.edicoes_armadura)
+            if vp.entrada.furos:                          # a pele editada também para nos furos (D-2701)
+                vp.armacao.barras, _cortada = am.interromper_pele(
+                    vp.armacao.barras, vp.entrada, vp.dimensionamento.parametros.cobrimento * am.CM)
+                vp.armacao.numerar()
             vp.avisos += avisos_juncao
+        if vp.erro_calculo is None:                       # V.6c4b2: a alínea d) de 13.2.5.1 nas barras da armação
+            vp.dimensionamento = am.conferir_furos(vp.dimensionamento, vp.armacao,
+                                                   parametros_armacao(projeto, edificio, v))
     except (en.ErroEntradaViga, lt.ErroLeitura, dm.ErroDimensionamento, ValueError) as erro:
         vp.erro = str(erro)
         return

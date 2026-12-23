@@ -176,7 +176,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                   _bitolas(projeto, edificio, "lajes_nervurada_estribo_bitolas", pav.id),
                   float(_crit(projeto, edificio, "lajes_nervurada_estribo_s_min", pav.id)),
                   float(_crit(projeto, edificio, "lajes_nervurada_macico_m_neg_lim", pav.id)),
-                  float(_crit(projeto, edificio, "lajes_borda_livre_retorno", pav.id)))
+                  float(_crit(projeto, edificio, "lajes_borda_livre_retorno", pav.id)),
+                  str(_crit(projeto, edificio, "lajes_nervurada_estribo_trecho", pav.id)))
     reforco = (float(_crit(projeto, edificio, "lajes_trelicada_reforco_bitola_minima", pav.id)),
                float(_crit(projeto, edificio, "lajes_trelicada_reforco_alem_da_face", pav.id)))
 
@@ -708,7 +709,7 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
                      for d in ("x", "y")}
         lp.cubetas = en.cubetas_da_laje(lida)
         lp.nervurada = nv.dimensionar(lp.painel, lp.momentos, n, par, proc, continuas, nervuradas[0], nervuradas[1],
-                                      *nervuradas[4:8], pilares=_pilares_sem_viga(edificio, pav, laje),
+                                      *nervuradas[4:8], estribo_trecho=nervuradas[9], pilares=_pilares_sem_viga(edificio, pav, laje),
                                       larguras_faixas=_larguras_das_faixas_uni(lp, lida, proc) if uni else None,
                                       trechos=trechos)
         lado = max(s.intereixo for s in lp.nervurada.secoes.values())

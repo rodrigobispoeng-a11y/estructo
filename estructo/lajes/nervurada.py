@@ -130,6 +130,7 @@ FYK_TELA = 600.0                  # MPa, CA-60
 # estribos nas nervuras (fatia 7, D-501)
 ESTRIBO_BITOLAS = (5.0, 6.3)
 RAMOS_AUTOMATICO, RAMOS_1, RAMOS_2 = "Automático (TQS)", "1 ramo", "2 ramos"
+TRECHO_V, TRECHO_APOIO = "Só onde V > VRd1", "Do apoio até o último ponto com V > VRd1"      # D-2611
 ESTRIBO_S_MIN = 0.07              # m (padrão do critério `lajes_nervurada_estribo_s_min`)
 ESTRIBO_PADRAO = (RAMOS_AUTOMATICO, ESTRIBO_BITOLAS, ESTRIBO_S_MIN)
 FYWD_LAJE_FINA, FYWD_LAJE_ESPESSA = 250.0, 435.0      # MPa, 19.4.2 (h ≤ 15 cm e h > 35 cm)
@@ -179,6 +180,7 @@ class EstriboNervura:
     avisos: list = field(default_factory=list)
     linhas: int = 1        # linhas paralelas de estribos na largura da faixa maciça (D-2610)
     pecas: int = 0         # quantidade ajustada para o último estribo não passar do fim da faixa maciça (D-2610)
+    afastado: bool = False  # o trecho da nervura não começa na face do apoio: junto de um furo, por exemplo (D-2611)
 
     @property
     def comprimento_regiao(self) -> float:
@@ -265,6 +267,33 @@ def dimensionar_estribos(vsd: float, sec: "SecaoNervura", d: float, fck: float, 
     e.altura_cm = int(math.floor((sec.h - 2 * cobrimento) * 100.0 + 1e-6))
     e.largura_cm = int(math.floor((sec.bw_inferior - 2 * cobrimento) * 100.0 + 1e-6)) if ramos == 2 else 0
     return e
+
+
+def trechos_com_estribo(perfil: list, vrd1: float, f0: float, f1: float, junta: float) -> list[tuple[str, float, float, float]]:
+    """D-2611: [(lado, início, fim, VSd máx)] só dos trechos em que V passa de VRd1, em cada metade do vão, como as faixas de
+    cisalhamento do TQS (.FAT). Trechos a menos de `junta` (m, o d da nervura) um do outro viram um só, e o que começa a menos
+    disso da face começa nela: uma fissura a 45° passaria entre os dois sem cruzar estribo."""
+    pts = sorted((u, v) for u, v in perfil if f0 - 1e-6 <= u <= f1 + 1e-6)
+    meio = 0.5 * (f0 + f1)
+    saida = []
+    for lado, seq, face, sg in (("a", [p for p in pts if p[0] <= meio + 1e-9], f0, 1.0),
+                                ("b", [p for p in pts if p[0] >= meio - 1e-9], f1, -1.0)):
+        if not seq:
+            continue
+        # o que passa do meio do vão segue até ele, como em `regioes_com_estribo`
+        dentro = seq[-1] if lado == "a" else seq[0]
+        seq = sorted(seq + ([(meio, dentro[1])] if abs(dentro[0] - meio) > 1e-9 else []))
+        trechos = [(a, b, v) if lado == "a" else (b, a, v) for a, b, v in trechos_acima(seq, vrd1)]
+        juntos: list = []
+        for ini, fim, v in sorted(trechos, key=lambda t: sg * t[0]):
+            if not juntos and sg * (ini - face) < junta:
+                ini = face
+            if juntos and sg * (ini - juntos[-1][2]) < junta:
+                _l, a, _f, va = juntos.pop()
+                ini, v = a, max(v, va)
+            juntos.append((lado, ini, fim, v))
+        saida += juntos
+    return saida
 
 
 def regioes_com_estribo(perfil: list, vrd1: float, f0: float, f1: float) -> list[tuple[str, float, float, float]]:
@@ -1375,35 +1404,47 @@ def _faixas_de_estribos(dim: "DimensionamentoNervurada") -> list:
     for d in dim.ordem:
         ns = sorted(dim.nervuras[d], key=lambda n: n.coord)
         for lado in ("a", "b"):
-            grupo: list = []
+            grupos: list = []        # [[(nervura, estribo)]] abertos: um por trecho da nervura (D-2611)
 
-            def do_lado(n):
-                return next((e for e in n.estribos if e.lado == lado), None)
-
-            def fecha():
-                if not grupo:
-                    return
-                es_ = [do_lado(n) for n in grupo]
+            def fecha(grupo):
+                es_ = [e for _n, e in grupo]
                 base = max(es_, key=lambda e: (e.asw_adotada, e.phi, -e.s))
-                fim = max(e.fim for e in es_) if lado == "a" else min(e.fim for e in es_)
-                env = replace(base, fim=fim, vsd=max(e.vsd for e in es_), vrd1=min(e.vrd1 for e in es_),
+                perto, longe = (min, max) if lado == "a" else (max, min)
+                inicio, fim = perto(e.inicio for e in es_), longe(e.fim for e in es_)
+                env = replace(base, inicio=inicio, fim=fim, pecas=0, vsd=max(e.vsd for e in es_), vrd1=min(e.vrd1 for e in es_),
                               asw_calc=max(e.asw_calc for e in es_), asw_min=max(e.asw_min for e in es_),
                               avisos=sorted({a for e in es_ for a in e.avisos}))
-                saida.append(FaixaEstribos(d, lado, [n.coord for n in grupo], env, grupo[0].faixa))
-                grupo.clear()
+                n0 = grupo[0][0]
+                if n0.faixa:
+                    env.pecas = base.pecas
+                elif n0.pontas[0 if lado == "b" else 1] is not None:
+                    caber_na_faixa(env, n0.pontas[0 if lado == "b" else 1])
+                saida.append(FaixaEstribos(d, lado, [n.coord for n, _e in grupo], env, n0.faixa))
+
+            def cabe(n, e, grupo):
+                """D-2611: o trecho `e` da nervura `n` entra na faixa do `grupo`: começa a até um espaçamento do vizinho e os dois
+                se cobrem. D-2558: a nervura que para no furo não divide a faixa com a inteira (a região dela acaba antes)."""
+                m, q = grupo[-1]
+                return (not n.faixa and not m.faixa and n.pontas == m.pontas and (q.phi, q.ramos) == (e.phi, e.ramos)
+                        and abs(q.inicio - e.inicio) <= max(q.s, e.s) + 1e-9
+                        and min(max(q.inicio, q.fim), max(e.inicio, e.fim)) > max(min(q.inicio, q.fim), min(e.inicio, e.fim)))
             # nervuras vizinhas com estribo no mesmo apoio, a mesma bitola e o mesmo número de ramos (sem igualar
             # «pelo maior»: a nervura da borda com outra bitola fica com faixa própria; lição 37 do HANDOFF)
             for n in ns:
-                e = do_lado(n)
-                # D-2558: a nervura que para no furo não divide a faixa com a inteira (a região dela acaba antes)
-                if e is not None and grupo and not n.faixa and not grupo[-1].faixa and n.pontas == grupo[-1].pontas and (
-                        do_lado(grupo[-1]).phi, do_lado(grupo[-1]).ramos) == (e.phi, e.ramos):
-                    grupo.append(n)
-                    continue
-                fecha()
-                if e is not None:
-                    grupo.append(n)
-            fecha()
+                seguem = []
+                for e in (e for e in n.estribos if e.lado == lado):
+                    g = next((g for g in grupos if cabe(n, e, g)), None)
+                    if g is None:
+                        g = []
+                    else:
+                        grupos.remove(g)
+                    g.append((n, e))
+                    seguem.append(g)
+                for g in grupos:
+                    fecha(g)
+                grupos = seguem
+            for g in grupos:
+                fecha(g)
     return saida
 
 
@@ -1486,7 +1527,8 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
                 bitolas=BITOLAS_PADRAO, maximo: int = 2, estribo_ramos: str = RAMOS_AUTOMATICO,
                 estribo_bitolas=ESTRIBO_BITOLAS, estribo_s_min: float = ESTRIBO_S_MIN,
                 macico_m_neg_lim: float = MACICO_M_NEG_LIM, pilares=(),
-                larguras_faixas: dict | None = None, trechos: list | None = None) -> DimensionamentoNervurada:
+                larguras_faixas: dict | None = None, trechos: list | None = None,
+                estribo_trecho: str = TRECHO_V) -> DimensionamentoNervurada:
     """Nervuras das duas direções e negativos de borda. `mom`: `esforcos.momentos` da laje; `proc`: a grelha resolvida
     (cortante; None: sem verificação, com aviso). `continuas`: direção → pontas contínuas (largura colaborante).
     `larguras_faixas` (unidirecional, D-2552): coordenada da linha da grelha → largura da faixa maciça das pontas.
@@ -1611,15 +1653,17 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
             if t is not None:
                 n.pontas, n.no_furo = tu.pontas(t, trechos, painel, par.cobrimento)
             if n.v > n.vrd1 + 1e-9:
-                # fatia 7 (D-501): estribos de cada face até onde V volta a VRd1
+                # D-2611: estribos só onde V > VRd1; pelo critério, de cada face até onde V volta a VRd1 (D-501)
                 ramos, av = ramos_do_estribo(arr, estribo_ramos)
                 n.avisos += av
                 # sem o perfil (grelha sem estações na nervura): o vão inteiro, conservador
                 meio = 0.5 * (g0 + g1)
                 t0, t1 = (g0, g1) if t is None else (max(g0, t.u0), min(g1, t.u1))
-                regioes = (regioes_com_estribo(perfil, n.vrd1, t0, t1) if perfil else
+                regioes = ((trechos_com_estribo(perfil, n.vrd1, t0, t1, dd) if estribo_trecho == TRECHO_V else
+                            regioes_com_estribo(perfil, n.vrd1, t0, t1)) if perfil else
                            [("a", g0, meio, n.v), ("b", g1, meio, n.v)])
                 for lado, ini, fim, vmax in regioes:
+                    afastado = abs(ini - (g0 if lado == "a" else g1)) > 1e-3
                     # D-502: a região maciça que encosta no apoio empurra o começo dos estribos para a face dela
                     for u0, u1 in macicos:
                         if lado == "a" and u0 <= ini + 1e-3 and u1 > ini:
@@ -1630,6 +1674,10 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
                         continue
                     e = dimensionar_estribos(max(vmax, 0.0), sec, dd, par.fck, par.cobrimento, ramos,
                                              estribo_bitolas, estribo_s_min, n.vrd1, lado, ini, fim)
+                    e.afastado = afastado
+                    ponta = n.pontas[1 if lado == "a" else 0]
+                    if ponta is not None:            # nervura que para no furo: o último estribo fica nela
+                        caber_na_faixa(e, ponta)
                     n.estribos.append(e)
                     n.avisos += e.avisos
             lista.append(n)

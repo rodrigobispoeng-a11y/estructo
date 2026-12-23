@@ -411,7 +411,9 @@ def _regiao_txt(reg, fmt: _Fmt, par) -> ItemMemoria:
 def _estribo_txt(e, painel, d: str, na_faixa: bool = False) -> list[str]:
     """Fatia 7 (D-501): a memória dos estribos de uma nervura junto de um apoio, ou de um trecho da faixa maciça (D-2610)."""
     u0, u1 = sorted((e.inicio, e.fim)) if na_faixa else (e.inicio, e.fim)
-    onde = "estribos na faixa" if na_faixa else f"estribos junto de {painel.lados_da_direcao(d)[0 if e.lado == 'a' else 1]}"
+    k = 0 if e.lado == "a" else 1
+    onde = ("estribos na faixa" if na_faixa else f"estribos junto de {painel.lados_da_direcao(d)[k]}"
+            if not e.afastado else "estribos no trecho afastado do apoio")
     forma = "1 ramo (grampo)" if e.ramos == 1 else f"{e.ramos} ramos (fechado)"
     if e.linhas > 1:
         forma = f"{e.linhas} linhas de {forma}, nas barras de baixo (18.3.3.2),"

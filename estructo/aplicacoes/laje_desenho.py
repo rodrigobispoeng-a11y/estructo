@@ -385,19 +385,20 @@ def _chave_estribo(e) -> tuple:
     return ("estribo", e.phi, e.ramos, e.largura_cm, e.altura_cm)
 
 
-def ferros_dos_estribos(processadas, proxima: int, escala: int) -> tuple[list, int, dict]:
+def ferros_dos_estribos(processadas, proxima: int, escala: int) -> tuple[list, int, dict, set]:
     """Fatia 7 de lajes (28/11/2026, D-501): a faixa de estribos de cada grupo de nervuras na planta positiva, como a
     faixa de cisalhamento do TQS (docs id 3896): ao longo da nervura do meio do grupo, da 1ª à última peça (o 1º estribo
     a s/2 da face do apoio), ou ao longo do trecho da faixa maciça que pede estribo (D-2610). Na planta, a faixa leva um hexágono com o número do detalhe (pedido do Eng. Rodrigo,
     28/11/2026); o detalhe abaixo da planta (`detalhes_dos_estribos`) desenha o estribo com a descrição «7x9 N5 ø 5.0
     C/12 C=34» (7 nervuras com 9 estribos). Faixas com a mesma descrição têm o mesmo número. Devolve os objetos, a
-    última marca e {número: (estribo, descrição, {na faixa maciça?})}."""
+    última marca, {número: (estribo, descrição, {na faixa maciça?})} e os ids dos ferros afastados do apoio (D-2611)."""
     from estructo.desenho import ferro_desenho as fd
     from estructo.lajes import nervurada as nvm
 
     def nv_desloc(nd, fe):
         return nvm.DESLOCAMENTO_VIZINHA * (fe.faixa or nd.secoes[fe.direcao].bw)
     objetos, marcas, croquis, numeros = [], {}, {}, {}
+    afastados: set = set()
     com = [lp for lp in processadas if getattr(lp, "nervurada", None) is not None]
     # as faixas maciças por último: não mudam a numeração dos detalhes das nervuras (D-2610)
     for lp, macica in [(lp, False) for lp in com] + [(lp, True) for lp in com]:
@@ -458,7 +459,9 @@ def ferros_dos_estribos(processadas, proxima: int, escala: int) -> tuple[list, i
             else:                            # faixa vertical: o texto da largura fica à esquerda; a chamada à direita
                 f.chamada = [m[0] + af + larg / 2, m[1] + alto / 2]
             objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=f))
-    return objetos, proxima, croquis
+            if e.afastado:
+                afastados.add(id(f))
+    return objetos, proxima, croquis, afastados
 
 
 def _seg_no_retangulo(a, b, r) -> bool:
@@ -567,6 +570,13 @@ def _posicionar_chamadas_dos_estribos(objetos, escala: int, processadas=()) -> N
                                               math.dist((nc[1][0], nc[1][1] - alto / 2), meio_f)))[1]
 
 
+def _cruzam(a, b, c, d) -> bool:
+    """Os segmentos ab e cd se cruzam?"""
+    def lado(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    return lado(a, b, c) * lado(a, b, d) < 0 and lado(c, d, a) * lado(c, d, b) < 0
+
+
 SIMBOLO_FAIXA_ALCANCE_MM = 20.0      # papel: até onde o hexágono do estribo da faixa maciça procura lugar (D-2610)
 
 
@@ -595,6 +605,7 @@ def _posicionar_simbolos_das_faixas_macicas(objetos, novos, mm) -> None:
     r = fd.raio_hexagono_mm() * mm
     meio_alto, folga = math.sqrt(3.0) / 2.0 * r, 0.5 * mm
     passos = [k * 0.5 * mm for k in range(-int(2 * SIMBOLO_FAIXA_ALCANCE_MM), int(2 * SIMBOLO_FAIXA_ALCANCE_MM) + 1)]
+    postas: list = []            # as linhas de chamada já postas: nenhuma cruza outra
     for o in novos:
         f = o.ferro
         alvo = fd.meio_da_faixa(f)
@@ -605,7 +616,7 @@ def _posicionar_simbolos_das_faixas_macicas(objetos, novos, mm) -> None:
                 continue
             c = (alvo[0] + dx, alvo[1] + dy)
             cx = (c[0] - r - folga, c[1] - meio_alto - folga, c[0] + r + folga, c[1] + meio_alto + folga)
-            if _toques(textos, cx) or _segmento_em_caixas((c, alvo), textos):
+            if _toques(textos, cx) or _segmento_em_caixas((c, alvo), textos) or any(_cruzam(c, alvo, *q) for q in postas):
                 continue
             cortes = _cortes(linhas, cx)
             if melhor is None or cortes < melhor[0]:
@@ -614,6 +625,9 @@ def _posicionar_simbolos_das_faixas_macicas(objetos, novos, mm) -> None:
                 break
         if melhor is not None:
             f.chamada = [melhor[1][0], melhor[1][1] + meio_alto]
+            postas.append((melhor[1], alvo))
+            x, y = melhor[1]             # a linha de chamada dos próximos não passa por dentro deste hexágono
+            caixas.append((x - r, y - meio_alto, x + r, y + meio_alto))
         soma(f)
 
 
@@ -3963,9 +3977,10 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         objetos += [dd.ObjetoDesenho(nivel=N_FERRO, ferro=f) for f in ferros_da_planta(tqs_face, face)]
         proxima = max([proxima] + [int(f["n"]) for f in tqs_face.get("ferros", [])])
     croquis_estribos: dict = {}
+    estribos_afastados: set = set()           # D-2611
     estribos_das_faixas: list = []            # D-2610: entram no fim, sem mudar o lugar dos outros textos
     if face == dm.INFERIOR and not tqs_face:  # fatia 7 (D-501): estribos das nervuras onde V > VRd1
-        novos, proxima, croquis_estribos = ferros_dos_estribos(processadas, proxima, escala)
+        novos, proxima, croquis_estribos, estribos_afastados = ferros_dos_estribos(processadas, proxima, escala)
         estribos_das_faixas = [o for o in novos if o.ferro.simbolo_com_linha]
         objetos += [o for o in novos if not o.ferro.simbolo_com_linha]
     for lp in processadas:                    # S.5: nervuras dos shafts e reforço das aberturas (treliçada)
@@ -4012,8 +4027,13 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         _resolver_choques_finais(objetos, mm)
         _afastar_textos_das_linhas(objetos, mm)
         _afastar_faixas_das_barras(objetos, mm)
-    if estribos_das_faixas:
-        _posicionar_simbolos_das_faixas_macicas(objetos, estribos_das_faixas, mm)
+    # D-2611: a faixa curta da nervura afastada do apoio fica no lugar, e só o hexágono dela é posto de novo, com linha de chamada
+    afastados = [o for o in objetos if o.ferro is not None and id(o.ferro) in estribos_afastados]
+    if estribos_das_faixas or afastados:
+        for o in afastados:
+            o.ferro.simbolo_com_linha = True
+        _posicionar_simbolos_das_faixas_macicas([o for o in objetos if o.ferro is None or id(o.ferro) not in estribos_afastados],
+                                                estribos_das_faixas + afastados, mm)
         objetos += estribos_das_faixas
     # pedido de 22/11/2026 13h01 Cuiabá: os blocos de EPS por baixo de todos os demais elementos (ordem de desenho)
     objetos.sort(key=lambda o: o.nivel != N_ENCHIMENTO)

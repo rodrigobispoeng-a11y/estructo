@@ -68,7 +68,7 @@ def test_viga_de_borda_e_lajes_repartem_pela_inercia():
     def inercia(b):
         d = dict(secoes[b.secao_id].dimensoes)
         return d.get("b", d.get("bw")) * d["h"] ** 3 / 12.0
-    # a linha de laje inteira dentro da faixa (a de borda da faixa leva só a parte de dentro)
+    # a linha de laje inteira dentro da faixa (a de borda da faixa também entra inteira, D-2538)
     m_laje, b_laje = max(lajes, key=lambda t: t[0])
     m_viga, b_viga = vigas[0]
     assert m_viga / m_laje == pytest.approx(inercia(b_viga) / inercia(b_laje), rel=1e-6)

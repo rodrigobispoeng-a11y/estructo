@@ -45,6 +45,8 @@ def _modelo(criterios=None):
     piso.lajes.append(el.Laje("L1", contorno=[(-1.0, -1.0), (19.0, -1.0), (19.0, 13.0), (-1.0, 13.0)],
                               espessura=0.12))
     proj = Projeto(edificios=[ed])
+    # D-2539: estes testes são da regra da D-2428 em pilares não girados; desde a D-2539 ela só vale no pilar girado
+    proj.criterios.append(Criterio("portico_faixa_desempate_so_girado", 0.0, "edifício", ed.id))
     for chave, valor in (criterios or {}).items():
         proj.criterios.append(Criterio(chave, valor, "edifício", ed.id))
     return proj, ed

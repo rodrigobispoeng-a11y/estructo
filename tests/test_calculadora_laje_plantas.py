@@ -83,7 +83,10 @@ def _caixa(t, mm):
 
 
 @pytest.mark.parametrize("caso", CASOS)
-def test_chamada_nunca_cruzada_por_barra_ou_faixa(plantas, caso):
+def test_chamada_no_meio_e_barra_so_cruza_sem_outro_lugar(plantas, caso):
+    """Eng. Rodrigo (22/12/2026): «texto do ferro centralizado em relação ao ferro, mesmo que cause sobreposição». Antes
+    (22/11/2026) a chamada saía do meio para não ser cruzada; agora quem sai de cima dela é a outra barra, e só fica a
+    que não tem lugar: a faixa de menos de 5 barras, ou a que cabe inteira sob a chamada."""
     _r, docs = plantas[caso]
     for d in docs:
         mm = d.escala / 1000.0
@@ -104,7 +107,22 @@ def test_chamada_nunca_cruzada_por_barra_ou_faixa(plantas, caso):
                     if g is not f:
                         return False
                     return (tipo == "barra" and _paralela(ln, t)) or (tipo == "faixa" and curto)
-                cruzam = [g.marca for g, tipo, ln in linhas if ln.intersects(caixa) and not ignora(g, tipo, ln)]
+
+                def sem_lugar(g, tipo):
+                    if g is f or tipo != "barra":
+                        return False
+                    p, q = map(tuple, g.faixa[:2])
+                    k = 0 if abs(p[0] - q[0]) > abs(p[1] - q[1]) else 1
+                    t0, t1 = sorted((p[k], q[k]))
+                    passo = (t1 - t0) / (g.faixa[3] - 1) if g.faixa[3] > 1 else 0.0
+                    lo, hi = caixa.bounds[k], caixa.bounds[k + 2]
+                    return g.faixa[3] < 5 or (t0 + passo > lo and t1 - passo < hi)
+                if getattr(f, "chamada_centrada", False):
+                    a, b = max(zip(f.pontos, f.pontos[1:]), key=lambda s: LineString(s).length)
+                    k = 0 if abs(a[0] - b[0]) > abs(a[1] - b[1]) else 1
+                    assert t.pontos[0][k] == pytest.approx((a[k] + b[k]) / 2, abs=1e-6), f"{d.nome}: «{t.texto}»"
+                cruzam = [g.marca for g, tipo, ln in linhas if ln.intersects(caixa) and not ignora(g, tipo, ln)
+                          and not sem_lugar(g, tipo)]
                 assert not cruzam, f"{d.nome}: «{t.texto}» cruzada por N{cruzam}"
 
 

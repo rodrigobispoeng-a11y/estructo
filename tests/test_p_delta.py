@@ -40,6 +40,8 @@ from estructo.analitico.solver import nucleo as nu
 from estructo.fundacoes.blocos import cargas as cb
 from test_estabilidade_favt import COMB, EI, L, _a_mao, _modelo
 
+pytestmark = pytest.mark.usefixtures("segunda_ordem_modulo_norma_antes_d2600")          # D-2600
+
 
 def _balanco(P, H, consistente=False, direcao=0):
     e, i = 30e6, 4e-4

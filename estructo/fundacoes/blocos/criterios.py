@@ -54,6 +54,7 @@ class ParametrosBlocos:
 
     tirante_7_24: str = "CEB-FIP do TQS"    # D-2444: 7 a 24 estacas, «CEB-FIP do TQS» ou «treliça do Estructo»
     ceb_mult: float = 1.25              # D-2444: multiplicador da principal de 7 a 24 estacas (padrão do TQS)
+    bielas_rasas: bool = False          # D-2590: treliça sem solução aceita bielas até 25°, com aviso (obra do TQS)
 
     def reacoes(self):
         """Função de reações do critério (assinatura `f(bloco, carga)`)."""
@@ -155,7 +156,8 @@ _CAMPOS = {"espacamento_min_d": "blocos_espacamento_min_d", "folga_borda": "bloc
            "tirante_principal": "blocos_tirante_principal", "coef_altura_util": "blocos_coef_altura_util",
            "largura_no": "blocos_largura_no_superior",
            "quadrado_tolerancia": "blocos_quadrado_tolerancia",
-           "tirante_7_24": "blocos_tirante_7_24", "ceb_mult": "blocos_ceb_mult"}
+           "tirante_7_24": "blocos_tirante_7_24", "ceb_mult": "blocos_ceb_mult",
+           "bielas_rasas": "blocos_bielas_rasas"}
 
 
 def parametros(sobrescritas=(), norma: str = "NBR 6118:2023", edificio: str | None = None,

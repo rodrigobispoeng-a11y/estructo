@@ -1716,9 +1716,6 @@ def _ferro(faixa, pos, painel, h_dobra, marca, escala: int = E) -> Ferro:
         def ponto(c):
             return [c, ya] if d == "x" else [xa, c]
         f.meio_chamada, f.meio_reta, f.vao_chamada = ponto(m0), ponto(m0), (e - b / 2) - lo
-        # a posição em duas linhas fica guardada: se a chamada centrada numa linha for cruzada por uma faixa e não couber
-        # em nenhum pedaço livre do trecho, ela volta para cá (`_afastar_chamadas_das_barras`; P.12c-laje4, 29/11/2026)
-        f.chamada_duas_linhas = (f.meio_chamada, f.meio_reta, f.vao_chamada)
     return f
 
 
@@ -1944,6 +1941,19 @@ TENTATIVAS_EMPURRAR = 12                              # opções do ferro sem lu
 CHAMADA_CHANFRO_M = 0.25      # TR.2b: a chamada do negativo do chanfro além da ponta de dentro da barra (m)
 
 
+def _fracoes_da_faixa(f, fracoes, mm):
+    """Onde a linha da faixa pode cruzar o ferro: com a chamada centrada, fora do meio (22/12/2026: na continuidade, o
+    meio é a viga comum, e a linha sumia entre as faces dela)."""
+    if not getattr(f, "chamada_centrada", False):
+        return fracoes
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho.fonte_romans import largura_do_texto
+    uma_linha = largura_do_texto(fd.texto_chamada(f, formato=fd.FORMATO_LAJE), fd._altura("texto.corrente")) * mm \
+        <= math.dist(*_reta(f))
+    # e junto da ponta, fora da chamada; no ferro curto de borda a ponta está sobre a viga
+    return tuple(x for x in fracoes if abs(x - 0.5) > 0.1) + ((0.05, 0.95) if uma_linha else ())
+
+
 def _faixa_cruzando_em(f, k: int, u: float) -> tuple[list, list]:
     """As pontas da linha da faixa de `f` levada a cruzar a barra na coordenada `u` (índice `k`, ao longo dela). Na
     faixa oblíqua (TR.2b, barra perpendicular ao chanfro) a linha anda ao longo da barra, paralela a si mesma."""
@@ -2138,7 +2148,7 @@ def _resolver_choques_finais(objetos, mm) -> None:
             t0, t1 = sorted((i0[1 - k], i1[1 - k]))
             esp = f.faixa[2] if len(f.faixa) >= 3 else None
             n = int(esp[1]) if isinstance(esp, (list, tuple)) and len(esp) > 1 else 0
-            if barras_tambem and n >= 5 and not getattr(f, "faixa_obliqua", False):
+            if barras_tambem and n >= 5 and not getattr(f, "barra_fixa", False) and not getattr(f, "faixa_obliqua", False):
                 # as barras de dentro da faixa (a primeira e a última, junto da viga ou do furo, ficam de fora)
                 js = sorted({round(1 + j * (n - 3) / (BARRAS_FINAL - 1)) for j in range(BARRAS_FINAL)})
 
@@ -2158,7 +2168,7 @@ def _resolver_choques_finais(objetos, mm) -> None:
                     q0, q1 = _faixa_cruzando_em(f, k, u)
                     f.faixa = [q0, q1] + list(f.faixa[2:])
                 return aplicar
-            faixas = [faixa_em(fr) for fr in FRACOES_FAIXA_FINAL]
+            faixas = [faixa_em(fr) for fr in _fracoes_da_faixa(f, FRACOES_FAIXA_FINAL, mm)]
             base_recuo = float(f.recuo_texto_faixa_mm or 0.0)
             lados_faixa = [lambda f, v=v, r=r: (setattr(f, "lado_texto_faixa", v),
                                                 setattr(f, "recuo_texto_faixa_mm", base_recuo + r))
@@ -2647,7 +2657,8 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
                     f.faixa = [q0, q1] + list(f.faixa[2:])
                     f.lado_texto_faixa, f.recuo_texto_faixa_mm = lado, base_recuo + r
                 return aplicar
-            grupos.append([faixa(fr, lado, r) for fr in FRACOES_FAIXA_LINHAS for lado in (1.0, -1.0)
+            grupos.append([faixa(fr, lado, r) for fr in _fracoes_da_faixa(f, FRACOES_FAIXA_LINHAS, mm)
+                           for lado in (1.0, -1.0)
                            for r in RECUOS_LARGURA_FINAL_MM])
             # a barra representativa entre as de dentro da faixa (a primeira e a última, junto da viga ou do furo, ficam
             # de fora): a barra que passa sobre o título do pilar ou da viga vai para a vizinha
@@ -2679,7 +2690,10 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
                 # no toco do furo as barras da ponta também valem: a de fora fica junto da face lateral do furo, que
                 # não continua (o reforço do furo cabe entre ela e o reforço da outra direção)
                 pontas = 0 if getattr(f, "toco_do_furo", None) else 1
-                alvos = sorted({t0 + j * passo for j in range(pontas, n - pontas)}, key=lambda t: abs(t - atual_t))
+                alvos = sorted({t0 + j * passo for j in range(pontas, n - pontas)
+                                if not getattr(f, "chamada_centrada", False)
+                                or not any(_alinhadas(f, g, mm, t0 + j * passo) for g in moveis)},
+                               key=lambda t: abs(t - atual_t))
                 # no toco, a barra, o lado e o ponto da chamada juntos (a barra que abre lugar ao reforço leva a
                 # chamada dela para longe do reforço)
                 fracoes = (None,) + (FRACOES_CHAMADA_TOCO if getattr(f, "toco_do_furo", None) else ())
@@ -2770,6 +2784,14 @@ def _afastar_textos_das_linhas(objetos, mm) -> None:
             total = a_f[:, None] + a_g[None, :] + 2 * interacoes(op_f, op_g)
             i_f, i_g = np.unravel_index(int(np.argmin(total)), total.shape)
             if total[i_f, i_g] < total[0, 0]:
+                antes = guardar(f), guardar(g)
+                for h, (est, _gh) in ((f, op_f[i_f]), (g, op_g[i_g])):
+                    if est is not None:
+                        repor(h, est)
+                if _alinhadas(f, g, mm) and getattr(f, "chamada_centrada", False):     # as duas viraram um ferro só
+                    repor(f, antes[0])
+                    repor(g, antes[1])
+                    continue
                 for h, (est, gh) in ((f, op_f[i_f]), (g, op_g[i_g])):
                     if est is not None:
                         repor(h, est)
@@ -3007,7 +3029,7 @@ def _afastar_faixas_das_barras(objetos, mm) -> None:
     from estructo.desenho.fonte_romans import largura_do_texto
     escala = mm * 1000.0
     ferros = [o.ferro for o in objetos if o.ferro is not None and not o.ferro.so_relacao and o.ferro.pontos]
-    alvo = [f for f in ferros if getattr(f, "faixa_da_regiao", False) and f.faixa
+    alvo = [f for f in ferros if (getattr(f, "faixa_da_regiao", False) or getattr(f, "chamada_centrada", False)) and f.faixa
             and math.dist(f.faixa[0], f.faixa[1]) > 1e-9]
     if not alvo:
         return
@@ -3123,75 +3145,135 @@ def _faixas_fora_das_chamadas(ferros, mm) -> bool:
     return moveu
 
 
-def _afastar_chamadas_das_barras(ferros, mm) -> None:
-    """A chamada fica centrada no trecho reto; se a barra da outra direção ou uma linha de faixa cruza no meio dela,
-    a chamada vai para o meio do maior pedaço livre do trecho (22/11/2026: duas direções, as barras se cruzam perto do centro).
-    Só sai do centro se a linha cruzar o próprio texto (folga FOLGA_CHAMADA_CRUZAMENTO_MM): pedido de 22/11/2026 19h13
-    Cuiabá, «mantenha o texto centralizado em relação ao ferro» (negativo de continuidade da nervurada)."""
+SEPARA_ALINHADAS_MM = 8.0            # papel entre duas barras em sequência: cabe a chamada de uma ao lado da outra
+FOLGA_PONTAS_ALINHADAS_MM = 5.0      # pontas mais perto que isto, na mesma linha, parecem um ferro só
+PESO_ALINHADAS = 100
+BARRAS_FORA_DA_CHAMADA = 24          # posições tentadas para a barra que cruza a chamada de outra (e para as faixas)
+
+
+def _alinhadas(f, g, mm, t=None) -> bool:
+    """As barras `f` (na posição transversal `t`, ou onde está) e `g`, na mesma linha e com as pontas encostadas ou
+    sobrepostas: no papel, um ferro só. O reforço do furo, a armadura de canto e as faixas estreitas têm arranjo
+    próprio e não contam."""
+    if g is f or not g.faixa or g.chamada_abaixo_mm is not None or getattr(g, "chamada_de_canto", False) \
+            or getattr(g, "faixa_estreita", False):
+        return False
+    (a, b), (c, d) = _reta(f), _reta(g)
+    k = 0 if abs(a[1] - b[1]) < 1e-9 else 1
+    if (0 if abs(c[1] - d[1]) < 1e-9 else 1) != k:
+        return False
+    return abs((a[1 - k] if t is None else t) - c[1 - k]) < SEPARA_ALINHADAS_MM * mm - 1e-9 and \
+        max(min(a[k], b[k]), min(c[k], d[k])) - min(max(a[k], b[k]), max(c[k], d[k])) < FOLGA_PONTAS_ALINHADAS_MM * mm
+
+
+def _barras_fora_das_chamadas(ferros, mm, titulos=()) -> None:
+    """A chamada fica no meio do ferro (Eng. Rodrigo, 22/12/2026); quem sai de cima dela é a linha que a cruza. A barra
+    representativa pode ser qualquer uma da faixa dela, e a linha da faixa cruza o ferro em qualquer ponto: a barra ou a
+    faixa que passa sobre uma chamada centrada vai para a posição livre mais próxima. Sem posição livre, fica onde está
+    (o texto pode ser cruzado). Duas barras em sequência na mesma linha, com as pontas encostadas ou sobrepostas, parecem
+    um ferro só com dois textos (Eng. Rodrigo, 22/12/2026, 23h23): uma delas vai para o lado, antes de tudo o mais, e as
+    passadas finais não as juntam de novo. `titulos`: caixas (x0, y0, x1, y1) dos textos da fôrma, que a barra não
+    cobre."""
     from estructo.desenho import ferro_desenho as fd
     from estructo.desenho.fonte_romans import largura_do_texto
     alt = fd._altura("texto.corrente")
-    banda = (fd.AFASTAMENTO_TEXTO_LAJE_MM + 2.6 * alt) * mm       # duas linhas de texto e o afastamento
-    for f in ferros:
-        if f.meio_chamada is not None or f.meio_reta is not None:   # continuidade em duas linhas: posição própria
-            continue
-        (a, b) = _reta(f)
-        horizontal = abs(a[1] - b[1]) < 1e-9
-        k = 0 if horizontal else 1
-        lo, hi = sorted((a[k], b[k]))
-        cruz = []
-        # obstáculos: o trecho reto das outras barras e as linhas de faixa (a da própria barra também)
-        segs = [_reta(g) for g in ferros if g is not f] + [(tuple(g.faixa[0]), tuple(g.faixa[1])) for g in ferros
-                                                            if g.faixa]
-        for (c, d) in segs:
-            if (abs(c[1] - d[1]) < 1e-9) == horizontal:
-                continue
-            c_lo, c_hi = sorted((c[1 - k], d[1 - k]))
-            # L.7c3 (30/11/2026): também a barra que termina perto, dentro da faixa do texto (a barra contra colapso
-            # sobre o pilar chega a 8 cm do positivo vizinho e passava por cima da chamada dele)
-            if c_lo - banda <= a[1 - k] <= c_hi + banda and lo < c[k] < hi:
-                cruz.append(c[k])
-        if not cruz:
-            continue
+    banda = (fd.AFASTAMENTO_TEXTO_LAJE_MM + 1.2 * alt) * mm
+    folga = FOLGA_CHAMADA_CRUZAMENTO_MM * mm
+
+    def eixo(f):
+        a, b = _reta(f)
+        return 0 if abs(a[1] - b[1]) < 1e-9 else 1
+
+    def caixa(f):
+        """A faixa de papel da chamada, dos dois lados do ferro (o lado é escolhido depois)."""
+        a, b = _reta(f)
+        k, L = eixo(f), math.dist(a, b)
         cham = fd.texto_chamada(f, formato=fd.FORMATO_LAJE)
-        meia = largura_do_texto(cham, alt) / 2 * mm + FOLGA_CHAMADA_CRUZAMENTO_MM * mm
-        meio = (lo + hi) / 2
-        if all(abs(x - meio) > meia for x in cruz):
+        w = largura_do_texto(cham, alt) * mm
+        q = cham.find(" C/") if " C/" in cham else cham.find(" C=")
+        if w > L and q > 0:                    # ferro curto: em duas linhas
+            w = max(largura_do_texto(cham[:q], alt), largura_do_texto(cham[q + 1:], alt)) * mm
+        m, v = (a[k] + b[k]) / 2, a[1 - k]
+        c = [0.0] * 4
+        c[k], c[k + 2], c[1 - k], c[3 - k] = m - w / 2 - folga, m + w / 2 + folga, v - banda, v + banda
+        return c
+
+    def linhas(f):
+        saida = [_reta(f)]
+        if f.faixa and len(f.faixa) >= 2:
+            saida.append((tuple(f.faixa[0]), tuple(f.faixa[1])))
+        return saida
+
+    centradas = [f for f in ferros if getattr(f, "chamada_centrada", False)]
+
+    def choques(f) -> int:
+        """Linhas transversais sobre a chamada de `f` e chamadas (e títulos) sob as linhas de `f`."""
+        def sobre(ls, c, k):
+            return sum(1 for p, q in ls if abs(p[1 - k] - q[1 - k]) > 1e-9 and _segmento_corta_caixa(p, q, c))
+        n = 0
+        if f in centradas:
+            n += sum(sobre(linhas(g), caixa(f), eixo(f)) for g in ferros if g is not f) + sobre(linhas(f)[1:], caixa(f), eixo(f))
+        n += sum(sobre(linhas(f), caixa(g), eixo(g)) for g in centradas if g is not f)
+        n += sum(1 for c in titulos for p, q in linhas(f)[:1] if _segmento_corta_caixa(p, q, c))
+        if f in centradas:                     # nem texto sobre texto
+            c = caixa(f)
+            n += sum(1 for o in [caixa(g) for g in centradas if g is not f] + list(titulos) if _caixas_se_tocam(c, o))
+        return n + PESO_ALINHADAS * sum(1 for g in ferros if _alinhadas(f, g, mm))
+
+    def menor(f, aplicar, valores, atual) -> None:
+        base, melhor = choques(f), None
+        if not base:
+            return
+        for u in sorted(valores, key=lambda x: abs(x - atual)):
+            aplicar(u)
+            n = choques(f)
+            if n < base:
+                base, melhor = n, u
+                if not n:
+                    break
+        aplicar(atual if melhor is None else melhor)
+
+    for f in ferros:
+        fx = f.faixa
+        if not fx or len(fx) < 4 or getattr(f, "faixa_estreita", False) or getattr(f, "toco_do_furo", None) \
+                or getattr(f, "chamada_de_canto", False) or fd.e_estribo(f) or f.so_relacao or f not in centradas:
             continue
-        cortes = [lo] + sorted(cruz) + [hi]
-        i, j = max(zip(cortes, cortes[1:]), key=lambda s: s[1] - s[0])
-        if j - i < 2 * meia:                   # nenhum pedaço livre cabe a chamada numa linha
-            # negativo de continuidade: volta às duas linhas fora da viga comum, de onde a centralização o tirou (a faixa
-            # da própria barra, a 0,8 do trecho reto, cruzava o texto; regra de 22/11/2026: texto nunca sob uma linha).
-            duas = getattr(f, "chamada_duas_linhas", None)
-            if duas is not None:
-                f.meio_chamada, f.meio_reta, f.vao_chamada = duas
-                continue
-            # as demais: em duas linhas («15 N1 ø 5» / «C/19 C=72», a regra do ferro curto) no maior pedaço livre, se
-            # couber; senão ficam no meio (P.12c-laje4, 29/11/2026: barras da outra direção cruzando a chamada)
-            q = cham.find(" C/") if " C/" in cham else cham.find(" C=")
-            if q <= 0:
-                continue
-            meia2 = max(largura_do_texto(cham[:q], alt), largura_do_texto(cham[q + 1:], alt)) / 2 * mm \
-                + FOLGA_CHAMADA_CRUZAMENTO_MM * mm
-            if j - i >= 2 * meia2:
-                novo = (i + j) / 2
-                f.meio_chamada = [novo, a[1]] if horizontal else [a[0], novo]
-                f.vao_chamada = j - i
+        k, a, b = eixo(f), *_reta(f)
+        if abs(fx[0][k] - fx[1][k]) > 1e-9:
             continue
-        novo = (i + j) / 2
-        f.meio_chamada = [novo, a[1]] if horizontal else [a[0], novo]
+        lo, hi = sorted((a[k], b[k]))
+
+        def faixa(u, f=f, k=k):
+            f.faixa[0], f.faixa[1] = _faixa_cruzando_em(f, k, u)
+
+        def barra(t, f=f, k=k):
+            dv = t - _reta(f)[0][1 - k]
+            f.pontos = [[q[0], q[1] + dv] if k == 0 else [q[0] + dv, q[1]] for q in f.pontos]
+        menor(f, faixa, [lo + (hi - lo) * i / BARRAS_FORA_DA_CHAMADA for i in range(1, BARRAS_FORA_DA_CHAMADA)], fx[0][k])
+        t0, t1 = sorted((fx[0][1 - k], fx[1][1 - k]))
+        n = int(fx[3] or 0)
+        if n >= 5 and f.chamada is None and not getattr(f, "por_nervura", False):
+            passo = max(1, (n - 2) // BARRAS_FORA_DA_CHAMADA)     # as pontas da faixa, junto da viga, ficam de fora
+            fila = [g for g in ferros if _alinhadas(f, g, mm)]
+            menor(f, barra, [t0 + (t1 - t0) * j / (n - 1) for j in range(1, n - 1, passo)], a[1 - k])
+            for g in fila:
+                if not _alinhadas(f, g, mm):
+                    f.barra_fixa = g.barra_fixa = True
 
 
-def _centrar_chamadas_no_ferro(ferros, mm) -> None:
-    """Plantas com laje treliçada: a chamada fica sempre centrada no trecho reto, mesmo que outra barra ou linha a cruze
-    (Eng. Rodrigo, 22/12/2026: «texto do ferro centralizado em relação ao ferro, mesmo que cause sobreposição»). Só a
-    linha da faixa da própria barra sai de baixo dela."""
-    if _faixas_fora_das_chamadas(ferros, mm):
-        _afastar_textos_das_faixas(ferros, mm)
+def _centrar_chamadas_no_ferro(ferros, mm, titulos=()) -> None:
+    """Todas as plantas de lajes: a chamada fica centrada no trecho reto, mesmo que outra barra ou linha a cruze
+    (Eng. Rodrigo, 22/12/2026: «texto do ferro centralizado em relação ao ferro, mesmo que cause sobreposição»). A
+    linha da faixa da própria barra e as barras que podem mudar de lugar saem de baixo dela."""
+    for f in ferros:                           # a continuidade curta, em duas linhas numa das metades: também no meio
+        if f.meio_chamada is not None and f.vao_chamada:
+            f.meio_chamada = f.meio_reta = f.vao_chamada = None
     for f in ferros:                           # as passadas finais (`_resolver_choques_finais` e a seguinte) a mantêm no meio
         f.chamada_centrada = f.meio_chamada is None and not getattr(f, "chamada_de_canto", False) \
             and not getattr(f, "toco_do_furo", None)
+    _faixas_fora_das_chamadas(ferros, mm)
+    _barras_fora_das_chamadas(ferros, mm, titulos)
+    _afastar_textos_das_faixas(ferros, mm)
 
 
 def _caixa_do_texto(t, mm):
@@ -4013,10 +4095,11 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     _afastar_textos_das_faixas_dos_titulos(retos,
                                            [o.anotacao for o in objetos if o.nivel == N_ROTULO and o.anotacao], mm)
     _faixa_de_uma_barra_no_ponto(objetos)
-    if any(getattr(lp, "trelicada", None) is not None for lp in processadas):
-        _centrar_chamadas_no_ferro(retos, mm)
-    else:
-        _afastar_chamadas_das_barras(retos, mm)
+
+    def titulos():
+        return [_caixa_da_anotacao(o.anotacao, mm) for o in objetos if o.anotacao is not None
+                and o.anotacao.tipo == "Texto" and o.anotacao.pontos and o.anotacao.texto]
+    _centrar_chamadas_no_ferro(retos, mm, titulos())
     _posicionar_chamadas_das_faixas_estreitas(objetos, mm)
     _deslocar_titulos_das_vigas(objetos, rotulos_viga, [o.ferro for o in objetos if o.ferro is not None], escala, mm)
     _posicionar_chamadas_dos_estribos(objetos, escala, processadas)

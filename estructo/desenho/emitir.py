@@ -271,7 +271,7 @@ def _refeitos_no_processo(edificio, folhas) -> dict:
             continue
         ids = []
         for d in _leves_da_folha(edificio, f):
-            if d.tipo == plf.TIPO_NOTAS:
+            if d.tipo == plf.TIPO_NOTAS or d.tipo in plf.TIPOS_DO_EDIFICIO:        # SF.3: e os cortes do edifício
                 ids.append(d.id)
             elif (plf.e_planta(d) or plf.e_corte(d)) and d.pavimento_id:
                 t = tabelas_de.get(d.id) if plf.e_planta(d) else None

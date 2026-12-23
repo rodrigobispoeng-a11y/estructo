@@ -123,7 +123,8 @@ class _Portico:
         self.pilar_nos = defaultdict(list)
         for n in snap.nos:
             for o in n.origem:
-                self.pilar_nos[o.elemento_id].append(n)
+                if o.motivo != "vi_no_laje_lisa":        # D-2593: nó da laje no centro do pilar, sem lance
+                    self.pilar_nos[o.elemento_id].append(n)
         # S.7d: nós do topo do fuste de cada muro, por ocorrência
         por_muro = defaultdict(set)
         for c in snap.cascas:

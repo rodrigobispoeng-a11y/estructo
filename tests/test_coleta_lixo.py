@@ -175,3 +175,29 @@ def test_completa_so_quando_os_novos_passam_de_um_quarto_dos_antigos(automatica_
             assert coleta_lixo._longas == len(gc.get_objects(2))
         finally:
             gc.set_threshold(*limiares)
+
+
+def test_contagem_nao_quebra_a_tupla_que_outra_linha_monta():
+    """23/12/2026: `len(gc.get_objects(k))` na linha da interface dava SystemError (tupleobject.c) no `tuple(...)` de um
+    cálculo noutra linha: em 25 s, 855 erros na forma antiga e nenhum nesta."""
+    import threading
+    import time
+    from estructo_ui import coleta_lixo
+    erros, parar = [], threading.Event()
+
+    def calculo():
+        while not parar.is_set():
+            try:
+                tuple(k * 1.0 for k in range(12))
+            except SystemError as erro:
+                erros.append(erro)
+    linha = threading.Thread(target=calculo)
+    linha.start()
+    fim = time.monotonic() + 3.0
+    try:
+        while time.monotonic() < fim:
+            assert coleta_lixo._objetos(range(3)) > 0
+    finally:
+        parar.set()
+        linha.join()
+    assert not erros

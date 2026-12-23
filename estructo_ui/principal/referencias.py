@@ -710,6 +710,10 @@ class ReferenciasExternasMixin:
             self.pilha_desfazer.push(AlterarValor(f"Cortes do edifício {', '.join(c.titulo for c in r.cortes)}",
                                                   f"cortes:{e.id}", lambda e=e: list(e.cortes), escrever,
                                                   list(e.cortes) + list(r.cortes)))
+            # SF.3: as plantas que já estavam em folha passam a ter as linhas novas (as desta geração já as têm)
+            from estructo.modelo.invalidacao import marcar_cortes
+            marcar_cortes(e, e, [c for c in e.cortes if c.id not in {x.id for x in r.cortes}], e.cortes,
+                          exceto={f.id for f in r.novas})
         partes = r.resumo or ["nada novo a pôr em folha"]
         if gf.PERSPECTIVAS in janela.categorias():
             # GD.4 (Eng. Rodrigo, 11/12/2026): os renders das perspectivas ficam prontos aqui, não ao abrir/emitir
@@ -757,7 +761,8 @@ class ReferenciasExternasMixin:
                 a.avisar(2, 3, "Renderizando as perspectivas…")
                 from estructo.desenho import etapas_detalhamento as ed
                 ed.renderizar_perspectivas(edificio, self.projeto.criterios_pranchas)
-        em_dia, falta_global = marcar_refeitas(self.projeto, edificio, set(ids))
+        nao_refeitas = self._folhas_nao_refeitas
+        em_dia, falta_global = marcar_refeitas(self.projeto, edificio, set(ids) - nao_refeitas.keys())
         conflitos = []
         with fl.memoria():
             for f in edificio.folhas:
@@ -774,10 +779,22 @@ class ReferenciasExternasMixin:
             partes = [f"{len(em_dia)} folha(s) atualizada(s)"]
             if falta_global:
                 partes.append("processe o edifício para refazer os detalhes de: " + ", ".join(falta_global))
+            if nao_refeitas:
+                partes.append("não foi possível refazer: " + "; ".join(nao_refeitas.values()))
             if conflitos:
                 partes.append("confira a disposição (desenho sobreposto ou fora da área): " + ", ".join(conflitos))
             self.statusBar().showMessage("Atualizar folhas: " + "; ".join(partes), 12000)
         return em_dia
+
+    def confirmar_atualizar_folhas_ia(self, titulos: list[str], cliente: str) -> bool:
+        """SF.4: a IA pediu para atualizar as folhas no nível Proposta (gancho dos testes)."""
+        r = QMessageBox.question(self, "Pedido da IA", f"A IA ({cliente}) pede para atualizar {len(titulos)} folha(s) "
+                                 "pelo modelo de agora:\n\n" + "\n".join(titulos[:15])
+                                 + (f"\n… e mais {len(titulos) - 15}" if len(titulos) > 15 else "")
+                                 + "\n\nAtualizar?",
+                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                 QMessageBox.StandardButton.Yes)
+        return r == QMessageBox.StandardButton.Yes
 
     def refazer_plantas_das_folhas(self, edificio, folha_ids, excluir=frozenset(), entrada=None) -> int:
         """27/11/2026: antes de emitir, a planta de fôrmas e o corte esquemático das folhas escolhidas são refeitos
@@ -793,8 +810,10 @@ class ReferenciasExternasMixin:
         # EM.25: monta só os desenhos que se refazem (montar os 517 documentos da OBRA-7 custava 2 s da emissão)
         docs = por_id(edificio.documentos)
         refaz = {id_do_item(d) for d in itens_crus(edificio.documentos)
-                 if campo_do_item(d, "tipo") in (plf.TIPO_PLANTA, plf.TIPO_CORTE, plf.TIPO_NOTAS)}
+                 if campo_do_item(d, "tipo") in (plf.TIPO_PLANTA, plf.TIPO_CORTE, plf.TIPO_NOTAS,
+                                                *plf.TIPOS_DO_EDIFICIO)}
         difs = []
+        self._folhas_nao_refeitas = {}          # SF.3: {id da folha: o que não deu para refazer}
         folhas = {f.id: f for f in edificio.folhas}
 
         def trocar(doc, dxf, chave):
@@ -814,6 +833,19 @@ class ReferenciasExternasMixin:
                 # 07/12/2026: as notas do template do escritório com os campos do projeto de agora (fck, cobrimentos)
                 from estructo.desenho import template_escritorio as te
                 dxf = te.notas(edificio, v.escala)
+                if dxf is not None:
+                    trocar(doc, dxf, chave)
+                continue
+            if doc is not None and doc.tipo in plf.TIPOS_DO_EDIFICIO:
+                # SF.3 (23/12/2026): os cortes do edifício e a locação geral também seguem o modelo (só a planta e o
+                # corte esquemático eram refeitos, e a folha «Cortes» saía com o desenho do «Gerar detalhamento»)
+                from estructo_ui.principal import desenhos_da_folha as ddf
+                try:
+                    dxf = ddf.refeito(self.projeto, edificio, folha, v, doc)
+                except (ValueError, KeyError) as erro:       # o desenho guardado fica, e a folha segue desatualizada
+                    self._folhas_nao_refeitas[v.folha_id] = f"{doc.nome}: {erro}"
+                    self.statusBar().showMessage(f"{doc.nome}: não foi possível refazer ({erro})", 6000)
+                    continue
                 if dxf is not None:
                     trocar(doc, dxf, chave)
                 continue

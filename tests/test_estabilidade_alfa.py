@@ -81,6 +81,7 @@ def _balanco():
 @pytest.mark.norma("NBR 6118", "15.5.2")
 def test_pilar_em_balanco_alfa_a_mao():
     proj, ed = _balanco()
+    proj.criterios.append(Criterio("alfa_rigidez_reduzida", 0.0, "edifício", ed.id))      # D-2602: a conta à mão é a da inércia bruta
     snap = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
     s, _avisos = vt.acoes_horizontais(proj, ed, snap)
     r = cm.resolver_casos(s)
@@ -111,3 +112,16 @@ def test_relatorio_sem_vento_e_criterio_do_contraventamento():
     s, _ = vt.acoes_horizontais(proj, ed, snap)
     linhas = es.relatorio(proj, ed, s, cm.resolver_casos(s))
     assert linhas[0].alfa.alfa1 == pytest.approx(0.4)                    # n = 2 ≤ 3: o tipo não muda
+
+
+@pytest.mark.norma("NBR 6118", "15.5.2")
+def test_alfa_com_a_rigidez_do_gama_z_d2602():
+    """D-2602: como o PORALF do TQS (EST-OP-CARGAS-16B: α 0,871 e 0,837, com o deslocamento de ELU), o α sai da rigidez do γz.
+    À mão no mesmo balanço: EI·0,8 (15.7.3) e deslocamento × 10/9,80665 (D-2600) → (EI)eq = 7872,60·0,8/1,019716 = 6176,31;
+    α = 6·√(12/6176,31) = 0,2645."""
+    proj, ed = _balanco()
+    s, _ = vt.acoes_horizontais(proj, ed, cargas.carregar_portico(proj, ed, portico.gerar(proj, ed)))
+    [ln] = es.relatorio(proj, ed, s, cm.resolver_casos(s))
+    assert ln.alfa.ei_eq == pytest.approx(6176.31, rel=1e-5)
+    assert ln.alfa.valor == pytest.approx(0.2645, abs=1e-4)
+    assert "rigidez reduzida" in ln.alfa.rigidez

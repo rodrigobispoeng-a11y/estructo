@@ -26,6 +26,10 @@ detalhamento», «Atualizar folha» ou a emissão, que refazem os desenhos do mo
 
 Hipótese conservadora (DUVIDAS D-21): desfazer também marca as folhas e nunca devolve uma folha de
 "Atualizar" para "Emitida", porque a emissão registrada não guarda o conteúdo para comparar.
+SF.3 (23/12/2026): a folha de cortes do edifício e a de perspectivas não mostram cotas, textos, eixos nem cargas, e
+não são marcadas por eles; a folha com um pavimento encartado é marcada quando ele muda; mudar a linha de um corte
+marca as plantas que a desenham e a folha do corte do edifício (`marcar_cortes`; as linhas não passam pelo `Historico`).
+
 `invalidar_edificio` faz o mesmo para a janela Dados do edifício, que não passa pelo `Historico`.
 """
 from __future__ import annotations
@@ -177,12 +181,13 @@ def _marcar_desatualizadas(edificio, dif, plantas, alteracoes) -> list[str]:
         for f_id in por_documento.get(entrada.id, ()):
             marcar(folhas[f_id], em.DETALHAMENTO, doc.tipo, doc.nome)
     if plantas:
+        mostradas = _plantas_mostradas(edificio)
         armacao = {f.id for f in edificio.folhas if e_armadura(f.conteudo)}
         mudados = {entrada.id: entrada for entrada in (*dif.criados, *dif.alterados, *dif.apagados)
                    if entrada.tipo not in _DOCUMENTACAO and entrada.tipo not in _ANOTACOES}
         for f in edificio.folhas:
-            if f.id not in armacao and _depende_das_plantas(f, plantas):
-                for natureza, tipo, nome in alteracoes or ([em.DADOS, "", ""],):
+            if f.id not in armacao and _depende_das_plantas(f, plantas, mostradas):
+                for natureza, tipo, nome in _que_a_folha_mostra(f, alteracoes, mostradas):
                     marcar(f, natureza, tipo, nome)
         if mudados and armacao:
             nomes = {i: next((str(o.nome) for o in _objetos(x) if getattr(o, "nome", "")), "")
@@ -214,27 +219,88 @@ def invalidar(projeto, dif) -> Invalidacao:
     return Invalidacao(e.id, plantas, global_obrigatorio(projeto, e), tuple(marcadas), len(e.folhas))
 
 
-def _depende_das_plantas(folha, plantas) -> bool:
+# SF.3: o que não tem sólido no modelo não aparece nos cortes do edifício nem nas perspectivas
+_SO_COM_SOLIDOS = ("Cortes", "Perspectivas")
+_SEM_SOLIDO = ("CargaPontual", "CargaCobertura", "CargaReservatorio", "CargaEmpuxo", "ImpactoPilar",
+               "AlinhamentoAlvenaria")
+
+
+def _que_a_folha_mostra(folha, alteracoes, mostradas) -> list:
+    """As alterações do modelador que mudam o desenho da folha (sem nenhuma conhecida, os dados do edifício)."""
+    if not alteracoes:
+        return [[em.DADOS, "", ""]]
+    if folha.conteudo not in _SO_COM_SOLIDOS or folha.id in mostradas:         # com uma planta posta nela, tudo
+        return list(alteracoes)
+    return [a for a in alteracoes if a[0] != em.ANOTACAO and a[1] not in _SEM_SOLIDO]
+
+
+def _plantas_mostradas(edificio) -> dict[str, set[str]]:
+    """{id da folha: ids dos pavimentos das plantas de fôrmas nela} (o próprio e os encartados), sem montar os
+    documentos pendentes (M10)."""
+    from estructo.desenho.planta_folha import TIPO_PLANTA
+    from estructo.modelo.documentos_sob_demanda import campo_do_item, id_do_item, itens_crus
+    pavimento = {id_do_item(d): campo_do_item(d, "pavimento_id", "") for d in itens_crus(edificio.documentos)
+                 if campo_do_item(d, "tipo") == TIPO_PLANTA}
+    saida: dict[str, set[str]] = {}
+    for v in edificio.vistas_folha:
+        if pavimento.get(v.documento_id):
+            saida.setdefault(v.folha_id, set()).add(pavimento[v.documento_id])
+    return saida
+
+
+def marcar_cortes(edificio, dono, antes, depois, exceto=frozenset()) -> list[str]:
+    """SF.3: as linhas de corte do `dono` (o edifício ou um pavimento) passaram de `antes` a `depois`: ficam para trás as
+    plantas que as desenham (todas, no corte do edifício) e a folha com o desenho do corte do edifício mudado. O corte
+    apagado não marca a folha dele: não há de onde refazer o desenho. `exceto`: ids de folhas
+    já desenhadas com as linhas novas. Devolve os ids das folhas marcadas."""
+    from estructo.desenho.planta_folha import TIPO_CORTE_EDIFICIO
+    from estructo.modelo.documentos_sob_demanda import campo_do_item, id_do_item, itens_crus
+    velhos, novos = {c.id: c for c in antes}, {c.id: c for c in depois}
+    mudados = {i for i in velhos.keys() | novos.keys() if velhos.get(i) != novos.get(i)}
+    if not mudados or not edificio.folhas:
+        return []
+    alvo = {f_id: [em.ANOTACAO, "CortePlanta", ""] for f_id, pavs in _plantas_mostradas(edificio).items()
+            if dono is edificio or dono.id in pavs}
+    corte_do_doc = {id_do_item(d): (campo_do_item(d, "aplicacao") or {}).get("corte_id")
+                    for d in itens_crus(edificio.documentos) if campo_do_item(d, "tipo") == TIPO_CORTE_EDIFICIO}
+    itens = [(f_id, item) for f_id, item in alvo.items()]
+    itens += [(v.folha_id, [em.DETALHAMENTO, TIPO_CORTE_EDIFICIO, novos[corte_do_doc[v.documento_id]].titulo])
+              for v in edificio.vistas_folha if corte_do_doc.get(v.documento_id) in mudados & novos.keys()]
+    folhas = {f.id: f for f in edificio.folhas}
+    marcadas = []
+    for f_id, item in itens:
+        if f_id in folhas and f_id not in exceto:
+            em.marcar_desatualizada(folhas[f_id], *item)
+            em.registrar_alteracao(folhas[f_id], *item)
+            if f_id not in marcadas:
+                marcadas.append(f_id)
+    return marcadas
+
+
+def _depende_das_plantas(folha, plantas, mostradas) -> bool:
     """D-345 (Eng. Rodrigo, 14/11/2026: marcar só as folhas em que houve alteração): a folha de fôrmas, locação ou
     cargas do pavimento alterado, ou do edifício todo, muda com o modelador; a folha de armação muda quando os
     detalhes dela mudam (o redimensionamento refaz o documento, que marca as folhas que o mostram)."""
     from estructo.desenho.folha import e_armadura
     if e_armadura(folha.conteudo):
         return False
-    return not folha.pavimento_id or folha.pavimento_id in plantas
+    return (not folha.pavimento_id or folha.pavimento_id in plantas
+            or not mostradas.get(folha.id, set()).isdisjoint(plantas))         # SF.3: o pavimento encartado nela
 
 
 def _marcar_folhas(edificio, alteracoes=(), plantas=()) -> list[str]:
     """Mudança no modelador: as folhas emitidas que dependem das plantas alteradas (D-345), com o que mudou."""
     marcadas = []
+    mostradas = _plantas_mostradas(edificio)
     for folha in edificio.folhas:
         if folha.status not in (em.EMITIDA, ATUALIZAR):
             continue
-        if not _depende_das_plantas(folha, plantas):
+        if not _depende_das_plantas(folha, plantas, mostradas):
             continue
-        for natureza, tipo, nome in alteracoes or ([em.DADOS, "", ""],):
+        mudancas = _que_a_folha_mostra(folha, alteracoes, mostradas)
+        for natureza, tipo, nome in mudancas:
             em.registrar_alteracao(folha, natureza, tipo, nome)
-        if folha.status == ATUALIZAR:
+        if mudancas and folha.status == ATUALIZAR:
             marcadas.append(folha.id)
     return marcadas
 
@@ -255,8 +321,9 @@ def invalidar_edificio(projeto, edificio, referencia) -> Invalidacao:
     if not plantas:
         return Invalidacao(edificio.id, (), False, (), 0)
     from estructo.desenho.folha import e_armadura
+    mostradas = _plantas_mostradas(edificio)
     for f in edificio.folhas:                     # SF.1: as folhas do pavimento mudado ficam desatualizadas
-        if not e_armadura(f.conteudo) and _depende_das_plantas(f, plantas):
+        if not e_armadura(f.conteudo) and _depende_das_plantas(f, plantas, mostradas):
             em.marcar_desatualizada(f, em.DADOS, "", "")
     return Invalidacao(edificio.id, plantas, global_obrigatorio(projeto, edificio),
                        tuple(_marcar_folhas(edificio, plantas=plantas)), len(edificio.folhas))

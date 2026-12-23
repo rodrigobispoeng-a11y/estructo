@@ -265,7 +265,7 @@ class ProcessamentoMixin:
 
             from estructo_ui.pilares.visualizador import VisualizadorInteracao
             v = VisualizadorInteracao(la.resultado.escolha.secao, la.resultado.solicitacoes,
-                                      titulo=f"Pilar {p.nome} — lance {n} — curvas de interação", parent=self)
+                                      titulo=f"Pilar {p.nome} — lance {ctx.numero_do_lance(pilar_id, int(n))} — curvas de interação", parent=self)
             v.setWindowFlag(Qt.WindowType.Window, True)
             v.resize(1200, 760)
             v.show()

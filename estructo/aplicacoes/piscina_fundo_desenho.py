@@ -240,7 +240,7 @@ def documento(calc, face: str, escala: int = ESCALA_PADRAO, arm: ar.ArmacaoPisci
         ferros = [o.ferro for o in objetos if o.ferro is not None]
         ld._centrar_chamadas_longas(ferros, mm)
         ld._afastar_textos_das_faixas(ferros, mm)
-        ld._afastar_chamadas_das_barras(ferros, mm)
+        ld._centrar_chamadas_no_ferro(ferros, mm)
         return objetos
 
     # o arranjo padrão (barras a 30 % e 70 %, faixas a 20 % e 80 %, nome no centro); num fundo pequeno (prainha), em

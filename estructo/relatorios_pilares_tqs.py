@@ -23,13 +23,14 @@ desenhadas pela janela.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from html import escape
 
 from estructo import resultados_grupos as rgp
 from estructo.desenho.montagem import chave_natural
 from estructo.normas import materiais_6118 as pm6118
 from estructo.relatorios_resultados import COR as COR_ESTRUCTO
+from estructo.relatorios_resultados import faixa_de_lances
 
 G = 9.80665                       # kN por tf (1 tf = 9,80665 kN); 1 kgf/cm² = 98,0665 kPa
 KPA_POR_KGF_CM2 = 98.0665
@@ -367,7 +368,6 @@ def pagina_pilares(ctx, pavimento_id: str = "") -> str:
         if not lances:
             continue
         ok = [la for la in lances if la.rho is not None]
-        nums = [la.numero for la in lances]
         forma = getattr(_pilar_do_modelo(ctx, el.elemento_id), "forma", "")
         lam = [v for la in ok for v in la.esbeltez]
         lam_txt = (_faixa(lam, lambda v: f"{v:.0f}") + " " + icone_lambda(max(lam))) if lam else "-"
@@ -378,7 +378,7 @@ def pagina_pilares(ctx, pavimento_id: str = "") -> str:
             rho = _faixa(rhos, lambda v: _num(v, 2)) + " " + barra_rho(max(rhos) / 100)
         linhas.append([
             f'<a href="estructo:tqs/pilar/{el.elemento_id}{_sufixo(pavimento_id)}">{escape(el.nome)}</a>',
-            f"{min(nums)} a {max(nums)}" if len(nums) > 1 else str(nums[0]),
+            faixa_de_lances(ctx, el.elemento_id, lances),
             formato_do_pilar(lances, forma),
             "Sim" if any(_parede(la) for la in lances) else "-",
             _faixa([_kgf_cm2(sigma_e_nu(ctx, el.elemento_id, la)[0]) for la in ok], lambda v: _num(v, 1)),
@@ -406,7 +406,8 @@ def pagina_pilar(ctx, pilar_id: str, pavimento_id: str = "") -> str:
     forma = getattr(_pilar_do_modelo(ctx, pilar_id), "forma", "")
     long_, transv = [], []
     for la in reversed(lances):                    # do topo para a base, como o TQS
-        lk = f'<a href="estructo:tqs/lance/{pilar_id}/{la.numero}{_sufixo(pavimento_id)}">{la.numero}</a>'
+        num = ctx.numero_do_lance(pilar_id, la.numero)
+        lk = f'<a href="estructo:tqs/lance/{pilar_id}/{la.numero}{_sufixo(pavimento_id)}">{num}</a>'
         fck, cob = _fck_e_cobrimento(ctx, pilar_id, la.numero)
         formato = formato_do_pilar([la], forma)
         if la.rho is None:
@@ -427,7 +428,7 @@ def pagina_pilar(ctx, pilar_id: str, pavimento_id: str = "") -> str:
         s = ""
         if la.estribo and "c/" in la.estribo:
             s = la.estribo.split("c/")[1].replace(",", ".")
-        lk_corte = f'<a href="estructo:tqs/corte/{pilar_id}/{la.numero}{_sufixo(pavimento_id)}">{la.numero}</a>'
+        lk_corte = f'<a href="estructo:tqs/corte/{pilar_id}/{la.numero}{_sufixo(pavimento_id)}">{num}</a>'
         transv.append([lk_corte, escape(la.nivel), f"{la.phi_t:g}" if la.phi_t else "-", s or "-",
                        f"{vx * 100:.0f}" if vx is not None else "-", f"{vy * 100:.0f}" if vy is not None else "-"])
     cab = ("<tr>" + _th("Lance", rowspan=2) + _th("Pavimento", rowspan=2) + _th("Seção", 2)
@@ -739,20 +740,21 @@ def trilha(partes: list[str], ctx) -> list[tuple[str, str | None]]:
         return [(TITULOS_LISTAGENS[partes[0]], None)]
     t = [("Pilares", f"tqs/pilares{_sufixo(pav)}")]
     if partes and partes[0] in ("pilar", "lance", "comb", "corte") and len(partes) > 1:
+        num = ctx.numero_do_lance(partes[1], int(partes[2])) if partes[0] != "pilar" and len(partes) > 2 else ""
         p = ctx.pilar(partes[1])
         nome = p.nome if p is not None else partes[1]
         t.append((f"Pilar {nome}", f"tqs/pilar/{partes[1]}{_sufixo(pav)}"))
         if partes[0] in ("lance", "comb") and len(partes) > 2:
-            t.append((f"Lance {partes[2]}" + (" (Flexão)" if partes[0] == "lance" else ""),
+            t.append((f"Lance {num}" + (" (Flexão)" if partes[0] == "lance" else ""),
                       f"tqs/lance/{partes[1]}/{partes[2]}{_sufixo(pav)}"))
         if partes[0] == "corte" and len(partes) > 2:              # PL.9
-            t.append((f"Lance {partes[2]} (Cisalhamento)", None))
+            t.append((f"Lance {num} (Cisalhamento)", None))
         if partes[0] == "comb" and len(partes) > 3:
             la = next((x for x in ctx.lances(partes[1]) if str(x.numero) == partes[2]), None)
             nomes = list(_secoes_por_combinacao(la)) if la is not None else []
             k = int(partes[3])
-            num = _rotulo_da_combinacao(ctx, nomes[k - 1])[0] if 1 <= k <= len(nomes) else ""
-            t.append((f"Combinação {num or k}", None))
+            comb = _rotulo_da_combinacao(ctx, nomes[k - 1])[0] if 1 <= k <= len(nomes) else ""
+            t.append((f"Combinação {comb or k}", None))
     return t[:-1] + [(t[-1][0], None)]
 
 
@@ -876,21 +878,22 @@ def listagem_selec(ctx, pavimento_id: str = "", agora=None) -> str:
         if not lances:
             continue
         forma = getattr(_pilar_do_modelo(ctx, el.elemento_id), "forma", "")
-        nums = [la.numero for la in lances]
+        nums = [ctx.numero_do_lance(el.elemento_id, la.numero) for la in lances]
         linhas += [sep, f"{'PILAR:' + el.nome:<106}num:{k:>3} Lances:{min(nums):>3} à{max(nums):>4}", sep,
                    "Lance  Título         Seção         Área   NFer  Bitola PDD      As   Taxa  Estr   C/  PP  fck   "
                    "Cobr    T  Lbd    Ni  2OrdM",
                    "                       [cm]         [cm2]         [mm]  x y    [cm2]   [%]  [mm]  [cm]    (MPa)  "
                    "(cm)"]
         for la in reversed(lances):
+            num = ctx.numero_do_lance(el.elemento_id, la.numero)
             if la.rho is None:
-                linhas.append(f"{la.numero:>4} {la.nivel[:10]:>10}  {la.secao}  NÃO DIMENSIONADO")
+                linhas.append(f"{num:>4} {la.nivel[:10]:>10}  {la.secao}  NÃO DIMENSIONADO")
                 continue
             fck, cob = _fck_e_cobrimento(ctx, el.elemento_id, la.numero)
             sigma, nu = sigma_e_nu(ctx, el.elemento_id, la)
             # larguras medidas na SELEC.LST do TQS (a linha montada aqui é igual, caractere a caractere, à de referência)
             linhas.append(
-                f"{la.numero:>4} {la.nivel[:10]:>10}{coluna_secao(la, forma)}{la.area * 1e4:>10.1f}{la.n_barras:>5}"
+                f"{num:>4} {la.nivel[:10]:>10}{coluna_secao(la, forma)}{la.area * 1e4:>10.1f}{la.n_barras:>5}"
                 f"{la.bitola:>8.1f}  N N{la.as_ * 1e4:>9.1f}{la.rho * 100:>6.2f}{la.phi_t or 0:>6.1f}{_passo_do_estribo(la):>6.1f}"
                 f" {marca_parede(la):<2}{fck or 0:>5.1f}{cob or 0:>7.1f}{_kgf_cm2(sigma):>6.1f}"
                 f"{max(la.esbeltez) if la.esbeltez else 0:>4.0f}. {nu:.4f} "
@@ -1264,7 +1267,7 @@ def paginas_para_exportar(pagina: str, ctx) -> list[tuple[str, str]]:
             continue
         corpo = _corpo(pagina_pilar(ctx, el.elemento_id, pav))
         for la in reversed(lances):
-            corpo += (f"<h2>Análise Local - Lance {la.numero}</h2>"
+            corpo += (f"<h2>Análise Local - Lance {ctx.numero_do_lance(el.elemento_id, la.numero)}</h2>"
                       + _corpo(pagina_lance(ctx, el.elemento_id, la.numero, pav)).replace("<h2>Análise Local</h2>", ""))
         saida.append((f"Pilar {el.nome}", _pagina(corpo)))
     return saida
@@ -1434,8 +1437,8 @@ class OpcaoBitola:
     bitola: float              # mm
     estribo: float             # mm
     nb: int
-    nb_h: int                  # barras na face de comprimento H (cantos incluídos)
-    nb_b: int                  # barras intermediárias na face de comprimento B
+    nb_h: int | None           # barras na face de comprimento H (cantos incluídos); None fora do retângulo (D-2573)
+    nb_b: int | None           # barras intermediárias na face de comprimento B; idem
     as_cm2: float
     rho: float                 # %
 
@@ -1478,27 +1481,42 @@ def estribo_da_bitola(phi_l: float, op) -> float:
 
 
 def arranjo_equivalente(secao, b: float, h: float, as_nec: float, bitola: float, op, cobrimento: float,
-                        nd: float, restricao=None) -> OpcaoBitola | None:
+                        nd: float, restricao=None, adotado=None) -> OpcaoBitola | None:
     """O arranjo equivalente da bitola (a linha da LISPIL): o mais leve do catálogo de arranjos retangulares que cabem
     (espaçamento livre mínimo, 18.4.2.2) com As ≥ As,nec e que passa nas regras de detalhamento do arranjo
     (`verificacao.verificar_arranjo` sem as seções: nº mínimo de barras, barra em cada vértice, espaçamento máximo,
     As,mín e As,máx; 17.3.5.3 e 18.4.2). Sem dimensionar de novo: o As,nec é o do lance processado. b, h e cobrimento
-    em m, as_nec em m². `restricao`: (seção armada) → motivo ou None, as faixas do pilar-parede (15.9.3; PL.7)."""
-    from dataclasses import replace
-
+    em m, as_nec em m². `restricao`: (seção armada) → motivo ou None, as faixas do pilar-parede (15.9.3; PL.7).
+    `adotado`: o arranjo do lance processado; o poligonal (L, U, T, contorno livre) e o circular usam o catálogo do
+    dimensionamento deles e ρ = As/Ac com a área da seção (PL.10)."""
+    from estructo.pilares.arranjo_poligonal import (
+        ArranjoCircular,
+        ArranjoPoligonal,
+        catalogo_circular,
+        catalogo_poligonal,
+    )
     from estructo.pilares.arranjos import catalogo_retangular
     from estructo.pilares.verificacao import verificar_arranjo
     phi_t = estribo_da_bitola(bitola, op)
-    for arr in catalogo_retangular(b, h, bitolas=(bitola,), cobrimento=cobrimento, estribo_mm=phi_t):
+    kw = {"cobrimento": cobrimento, "estribo_mm": phi_t}
+    circular, retangular = isinstance(adotado, ArranjoCircular), False
+    if circular:
+        catalogo = catalogo_circular(adotado.diametro, bitolas=(bitola,), **kw)
+    elif isinstance(adotado, ArranjoPoligonal):
+        catalogo = catalogo_poligonal(replace(secao, barras=[]), bitolas=(bitola,), **kw)
+    else:
+        catalogo, retangular = catalogo_retangular(b, h, bitolas=(bitola,), **kw), True
+    ac = b * h if retangular else secao.momentos_de_area()[0]
+    for arr in catalogo:
         if arr.area < as_nec - 1e-12:
             continue
-        sec = replace(secao, barras=arr.barras(b, h, cobrimento=cobrimento, estribo_mm=phi_t))
+        sec = replace(secao, barras=arr.barras(b, h, **kw) if retangular else arr.barras(secao, **kw))
         det = verificar_arranjo(sec, [("Nd", nd, 0.0, 0.0)], emenda_traspasse=op.emenda_traspasse,
                                 cobrimento=cobrimento, estribo_mm=phi_t, aproveitamento=False,
-                                fator_vertice=op.fator_vertice, taxa_maxima=op.taxa_maxima)
+                                fator_vertice=op.fator_vertice, taxa_maxima=op.taxa_maxima, circular=circular)
         if all(v.ok for v in det) and (restricao is None or restricao(sec) is None):
-            return OpcaoBitola(bitola, phi_t, arr.n_barras, arr.ny, arr.nx - 2, arr.area * 1e4,
-                               arr.area / (b * h) * 100.0)
+            return OpcaoBitola(bitola, phi_t, arr.n_barras, arr.ny if retangular else None,
+                               arr.nx - 2 if retangular else None, arr.area * 1e4, arr.area / ac * 100.0)
     return None
 
 
@@ -1586,7 +1604,7 @@ def dados_lispil_todos(ctx, pavimento_id: str = "", processos: int | None = None
         for bit in sorted(op.bitolas):
             try:
                 o = arranjo_equivalente(secao, bx, hy, as_nec / 1e4, bit, op, (cob or 3.0) / 100.0, nd,
-                                        restricao=filtro)
+                                        restricao=filtro, adotado=arr0)
             except (ValueError, ArithmeticError):
                 o = None
             if o is None:
@@ -1633,6 +1651,10 @@ def dados_lispil(ctx, pilar_id: str, pavimento_id: str = "") -> tuple[list[Lance
     return dados_lispil_todos(ctx, pavimento_id).get(pilar_id, ([], None))
 
 
+def _ou_traco(n: int | None) -> str:
+    return "-" if n is None else str(n)
+
+
 def linhas_lance_lispil(la: LanceLispil) -> list[str]:
     """As linhas de um lance: uma por bitola que passa; a do arranjo adotado leva «L.», o número, B, H, ROS e SEL; a
     primeira leva LBDALM, LAMBDA e os esforços; a segunda, a combinação; a terceira, a chamada da nota. Larguras medidas
@@ -1650,7 +1672,7 @@ def linhas_lance_lispil(la: LanceLispil) -> list[str]:
             ini = f"L.{la.numero:>3}{la.b:>6.1f}{la.h:>6.1f}{ros:>4.1f}{n_sel:>4}"
         else:
             ini = " " * 25
-        meio = (f"{o.bitola:>5.1f}{o.estribo:>5.1f}{o.nb:>4}{o.nb_h:>4}{o.nb_b:>4}{o.as_cm2:>7.2f}{o.rho:>4.1f}"
+        meio = (f"{o.bitola:>5.1f}{o.estribo:>5.1f}{o.nb:>4}{_ou_traco(o.nb_h):>4}{_ou_traco(o.nb_b):>4}{o.as_cm2:>7.2f}{o.rho:>4.1f}"
                 + (f"{'':7}" if la.localizados else f"{la.as_nec:>7.2f}")) if o is not None else f"{'SEM ARRANJO':^40}"
         lado = direita[k] if k < len(direita) else f"{'':17}|{'':42}|"
         linhas.append(f"|{ini}{meio}|{lado}")
@@ -1704,7 +1726,7 @@ def listagem_lispil(ctx, pavimento_id: str = "", agora=None) -> str:
               LINHA_LISPIL, CAB_LISPIL, TRACO_LISPIL]
         for la in lances:
             t.append(f"|{la.nivel[:10]:>10} ....." + PONTOS_LISPIL)
-            t += linhas_lance_lispil(la)
+            t += linhas_lance_lispil(replace(la, numero=ctx.numero_do_lance(el.elemento_id, la.numero)))
             t += _valores_criterios(op, fck or 0.0, cob or 0.0)
         t += [f"| {'Fundacao':<{LARGURA_LISPIL - 3}}|", TRACO_LISPIL, ""]
     t += ["=" * 126] + list(NOTA_LISPIL) + ["=" * 126]

@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable
 
-from estructo.aplicacao.catalogo import CATALOGO, EMISSAO, LEITURA, MODELAGEM, PROCESSAMENTO, com_emissor, com_processador, como_json, edificio_do_projeto, no_projeto
+from estructo.aplicacao.catalogo import CATALOGO, EMISSAO, LEITURA, MODELAGEM, PROCESSAMENTO, com_atualizador, com_emissor, com_processador, como_json, edificio_do_projeto, no_projeto
 from estructo.modelo.comandos import ComandoRecusado, Diferenca, Historico
 
 NIVEL_LEITURA, NIVEL_PROPOSTA, NIVEL_EXECUCAO = "Leitura", "Proposta", "Execução"
@@ -108,7 +108,7 @@ class Sessao:
                  cliente: str = "cliente MCP", executor: Callable | None = None,
                  relogio: Callable[[], datetime] = datetime.now, desfazer_da_ia: bool = True,
                  processador: Callable | None = None, ao_chamar: Callable | None = None,
-                 emissor: Callable | None = None) -> None:
+                 emissor: Callable | None = None, atualizador: Callable | None = None) -> None:
         if nivel not in NIVEIS:
             raise ValueError(f"nível desconhecido: {nivel}")
         self.projeto = projeto
@@ -126,6 +126,7 @@ class Sessao:
         # M.4b (D-872): `emissor(projeto, edificio, folha_ids, formatos, pasta)`; None = sem tela (só Execução); a borda
         # Qt abre a janela Emitir com o pedido, e o engenheiro emite
         self.emissor = emissor
+        self.atualizador = atualizador        # SF.4: `atualizador(projeto, edificio, folha_ids)`; None = sem tela
         self.propostas: dict[str, Proposta] = {}
         self._contador = itertools.count(1)
 
@@ -171,10 +172,10 @@ class Sessao:
         if entrada.nivel == EMISSAO:
             if self.nivel == NIVEL_LEITURA or (self.emissor is None and self.nivel != NIVEL_EXECUCAO):
                 self._registrar(nome, params, NEGADA_NIVEL)
-                raise PermissaoNegada(f"{nome}: sem o Estructo aberto, a emissão só vale no nível Execução" if
+                raise PermissaoNegada(f"{nome}: sem o Estructo aberto, só vale no nível Execução" if
                                       self.nivel != NIVEL_LEITURA else f"{nome}: a sessão está no nível Leitura")
             try:
-                with no_projeto(self.projeto), com_emissor(self.emissor):
+                with no_projeto(self.projeto), com_emissor(self.emissor), com_atualizador(self.atualizador):
                     resultado = entrada.funcao(self.projeto, **params)
             except ComandoRecusado as recusa:
                 self._registrar(nome, params, RECUSADA_VALIDACAO, motivo=str(recusa))

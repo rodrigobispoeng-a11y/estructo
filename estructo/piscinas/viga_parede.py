@@ -8,8 +8,8 @@ A força horizontal de membrana na(z) de cada seção vertical da parede tem dua
 As duas partes somadas equilibram na(z) por inteiro (solução estaticamente admissível, teorema do limite inferior).
 
 Braço de alavanca zi (Leonhardt e Mönnig, *Construções de Concreto*, v. 2, viga-parede biapoiada; NBR 6118:2023, 22.4):
-zi = 0,6·l para l/h ≤ 1; 0,15·(l + 3h) para 1 < l/h < 2; limitado a 0,8·h nas vigas mais esbeltas. h: do fundo da laje de
-fundo ao topo da tampa (a borda saliente não conta); l: maior vão livre entre paredes transversais ou apoios.
+zi = 0,6·l para l/h ≤ 1; 0,15·(l + 3h) para 1 < l/h < 2; limitado a 0,8·h nas vigas mais esbeltas. h: do eixo da laje de
+fundo ao da tampa (D-2688; a borda saliente não conta); l: maior vão livre entre paredes transversais ou apoios.
 Mínimo na base e no topo: ρmín·b·h (Tab. 17.3), o da viga de mesma seção.
 """
 from __future__ import annotations
@@ -84,7 +84,7 @@ def separar_membrana(m: an.Malha, sup: an.Superficie, idx, el: np.ndarray) -> tu
 
 
 def vao_da_parede(e: an.EntradaPiscina, p: an.ParedeCalc) -> float:
-    """Maior distância entre as paredes transversais que chegam em `p` (eixos), com as pontas dela."""
+    """Maior distância entre as paredes transversais que chegam em `p` ou a cruzam (eixos), com as pontas dela."""
     ux, uy = p.p1[0] - p.p0[0], p.p1[1] - p.p0[1]
     L = math.hypot(ux, uy)
     ux, uy = ux / L, uy / L
@@ -92,11 +92,13 @@ def vao_da_parede(e: an.EntradaPiscina, p: an.ParedeCalc) -> float:
     for w in e.paredes:
         if w is p:
             continue
-        for q in (w.p0, w.p1):
-            t = (q[0] - p.p0[0]) * ux + (q[1] - p.p0[1]) * uy
-            d = abs(-(q[0] - p.p0[0]) * uy + (q[1] - p.p0[1]) * ux)
-            if d < 1e-4 and 1e-4 < t < L - 1e-4:
-                s.add(t)
+        (t0, d0), (t1, d1) = (((q[0] - p.p0[0]) * ux + (q[1] - p.p0[1]) * uy,
+                               (q[1] - p.p0[1]) * ux - (q[0] - p.p0[0]) * uy) for q in (w.p0, w.p1))
+        if abs(d1 - d0) < 1e-4 or min(d0, d1) > 1e-4 or max(d0, d1) < -1e-4:
+            continue                                      # paralela, ou toda de um lado só
+        t = t0 - d0 * (t1 - t0) / (d1 - d0)
+        if 1e-4 < t < L - 1e-4:
+            s.add(t)
     s = sorted(s)
     return max(b - a for a, b in itertools.pairwise(s))
 

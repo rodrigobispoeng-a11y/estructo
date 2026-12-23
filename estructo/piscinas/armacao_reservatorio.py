@@ -37,6 +37,7 @@ from estructo.piscinas.armacao import (
 from estructo.piscinas.viga_parede import PASSO_CAMADAS
 
 TOL = 1e-6
+S_MAX_HORIZONTAL = 0.20        # m, NBR 6118:2023, 20.1
 
 
 @dataclass
@@ -210,7 +211,11 @@ def armar_parede(g: GeometriaParede, b: BarrasParede, c: float, fck: float, aco:
     pv = max(b.v_externa.diametro, b.v_interna.diametro) / 1000.0
 
     def linhas(s: float) -> int:
-        return max(1, math.floor((faixa - 2 * s) / s + 1e-6) + 1)
+        n = max(1, math.floor((faixa - 2 * s) / s + 1e-6) + 1)
+        # o que sobra embaixo da camada de cima da viga-parede não passa do espaçamento máximo (D-2686)
+        while faixa - n * s > S_MAX_HORIZONTAL + 1e-6:
+            n += 1
+        return n
 
     curto = max(cm(g.t - 2 * c - 2 * pv), 5)
     h_ext, h_int = b.h_externa, b.h_interna

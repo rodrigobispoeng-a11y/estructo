@@ -14,6 +14,7 @@ edifício:
 """
 from __future__ import annotations
 
+from estructo.geometria import poligonos as pg
 from estructo.modelo.elementos import CargaPontual
 
 
@@ -26,6 +27,27 @@ def lajes_das_piscinas(pavimento) -> set[str]:
     ao edifício pelas reações; a que está no solo descarrega direto no terreno (RS.4: na grelha, sem apoio, era um
     mecanismo)."""
     return {i for p in getattr(pavimento, "piscinas", ()) or () for i in p.lajes}
+
+
+def no_solo_sobre_andar(edificio, pavimento) -> list[str]:
+    """Avisos do reservatório ou da piscina no solo que tem laje de um pavimento mais baixo na projeção dele: o peso
+    vai ao terreno e não entra no edifício, o que só vale se ali não houver andar embaixo."""
+    lajes = {lj.id: lj for lj in pavimento.lajes}
+    saida = []
+    for p in getattr(pavimento, "piscinas", ()) or ():
+        if p.elevada:
+            continue
+        fundos = [lajes[i] for i in p.lajes if i in lajes]
+        if not fundos:
+            continue
+        cota = min(pavimento.cota - lj.rebaixo - lj.espessura for lj in fundos)
+        baixo = next((q for q in edificio.pavimentos if q is not pavimento and any(
+            q.cota - lj.rebaixo < cota - 0.05 and pg.se_sobrepoem(lj.contorno, f.contorno)
+            for lj in q.lajes for f in fundos)), None)
+        if baixo is not None:
+            saida.append(f"{p.nome}: apoiado no terreno, mas há laje da planta {baixo.nome} embaixo; o peso dele não "
+                         "entrou nas cargas do edifício. Se ele se apoia na estrutura, mude a situação para suspenso")
+    return saida
 
 
 def reacoes(projeto, edificio, pavimento, piscina) -> list[tuple[tuple[float, float], float, float]]:

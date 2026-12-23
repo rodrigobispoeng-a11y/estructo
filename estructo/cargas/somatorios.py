@@ -272,7 +272,9 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
 def _piscinas(projeto, edificio, pav, s: Somatorio) -> None:
     """D-834: a piscina elevada pesa no pavimento pelas reações das cascas dela (características): o peso próprio do
     fundo e das paredes no caso padrão Permanente e a água no Variável (decisão do Eng. Rodrigo, 29/11/2026)."""
-    from estructo.piscinas.cargas_edificio import parcelas, piscinas_elevadas
+    from estructo.piscinas.cargas_edificio import no_solo_sobre_andar, parcelas, piscinas_elevadas
+    if edificio is not None:
+        s.avisos.extend(no_solo_sobre_andar(edificio, pav))
     for pis in piscinas_elevadas(pav):
         cargas = [c for c in parcelas(projeto, edificio, pav, s.avisos) if c.id == pis.id]
         for k, natureza, texto in ((0, "permanente", "peso próprio"), (1, "variavel", "água")):

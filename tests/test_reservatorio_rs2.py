@@ -181,6 +181,18 @@ def test_formas_das_rodadas_de_23_12():
     assert [pos[k].quantidade for k in ("horizontal", "misula_fundo", "laco", "vertical", "arranque")] == [23, 36, 36, 72, 36]
 
 
+@pytest.mark.parametrize("s, n", [(0.10, 23), (0.15, 15), (0.20, 12)])
+def test_horizontais_ate_o_topo_da_parede(s, n):
+    """H = 2,65, c = 4,5, 2 + 2 camadas de ø16 a cada 5 cm: entre a camada de baixo e a de cima ficam
+    265 − 9 − 2·5 − 1,6 = 244,4 cm. c/10: 23 barras e 14,4 cm no topo. c/15: 15 barras deixariam 19,4 cm (< 20);
+    c/20: 11 barras deixariam 24,4 cm, acima dos 20 cm da NBR 6118:2023, 20.1; com 12 ficam 4,4 cm."""
+    enc = [ar.Encontro("PAR.1", 0.10, 0.20, True, False), ar.Encontro("PAR.2", 3.90, 0.20, True, False)]
+    g = ar.GeometriaParede("PAR.3", True, True, 4.00, 0.20, 2.65, 0.20, 0.15, 2.50, 0.20, enc)
+    v, h = dp.Barra(6.3, 0.10), dp.Barra(10.0, s)
+    pos = ar.armar_parede(g, ar.BarrasParede(h, h, v, v, v, 16.0, 2, 2), 0.045, 30.0).posicoes
+    assert {p.por_grupo for p in pos if p.papel == "horizontal"} == {n}
+
+
 def test_memoria_do_reservatorio(desenhos):
     from estructo.aplicacoes import memorias as mm
     m = mm.memoria_do_documento(desenhos[0]["RES1 - Fôrma"])

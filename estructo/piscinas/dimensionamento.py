@@ -139,10 +139,10 @@ def as_flexo_tracao(Md: float, Nd: float, b: float, h: float, d: float, fck: flo
     Md = max(Md, 0.0)
     Nd = max(Nd, 0.0)
     fyd = fyk / gama_s * 1000.0
-    # laje fina de cobrimento grande (tampa): a barra passa do meio da seção e não há binário entre as duas malhas;
-    # a tração inteira fica com a face, somada à flexão (RS.1, a favor da segurança)
-    ys = max(d - h / 2.0, 0.0)
-    if Md <= Nd * ys + 1e-12:
+    # laje fina de cobrimento grande (tampa): a barra passa do meio da seção (ys < 0), não há binário entre as duas
+    # malhas e a face leva a tração inteira, com o momento em torno da barra, Md + Nd·|ys| (RS.1)
+    ys = d - h / 2.0
+    if Md <= Nd * max(ys, 0.0) + 1e-12:
         if Nd <= 0:
             return 0.0
         if ys <= 0.0:
@@ -159,8 +159,8 @@ def sigma_s_servico(M: float, N: float, h: float, d: float, As: float) -> float:
     M, N = max(M, 0.0), max(N, 0.0)
     if As <= 0:
         return math.inf
-    ys = max(d - h / 2.0, 0.0)
-    if M <= N * ys + 1e-12:
+    ys = d - h / 2.0
+    if M <= N * max(ys, 0.0) + 1e-12:
         if ys <= 0.0:
             return N / 2.0 / As
         return (N / 2.0 + M / (2.0 * ys)) / As if N > 0 else 0.0
@@ -354,6 +354,8 @@ def _cobrimentos(r: an.ResultadoPiscina, sup: an.Superficie, faces, crit: Criter
             t = next(t for t in e.tampas if t.nome == sup.nome)
             solo = {"superior"} if e.solo.cota_terreno > t.z_topo + 1e-6 else set()
     cob = {f: (crit.cobrimento_solo if rot in solo else crit.cobrimento) for f, _s, rot in faces}
+    if e.reservatorio and not e.elevada:     # as formas das barras usam um cobrimento só nas duas faces, o maior
+        cob = dict.fromkeys(cob, max(crit.cobrimento, crit.cobrimento_solo))
     # revisão PS.3b, B6: a face superior do fundo com abas sob o aterro toca o solo nas abas; a face tem um
     # cobrimento só, o maior (d menor, a favor da segurança; NBR 6118, tab. 7.2, contato com o solo)
     if sup.tipo == "laje" and any(r.malha.lado[k][1] == "exterior" for k in sup.elementos):

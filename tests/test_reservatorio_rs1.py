@@ -201,6 +201,28 @@ def test_viga_parede_minima_como_a_da_viga():
     assert v.texto(3) == "3x2 ø12,5 c/5"
 
 
+def test_vao_da_viga_parede_nas_divisorias_que_se_cruzam():
+    """4 células (2 × 2) de 3,00 com paredes de 0,20: os vãos entre eixos valem 3,20, e não 6,40 da parede inteira."""
+    e, pav, pis = lancar(mr.modelo(next(n for n in mr.MODELOS if n.startswith("Enterrado") and "2 × 2" in n)))
+    ent = pm.entrada_da_piscina(e, pav, pis)
+    assert len(ent.paredes) == 6
+    assert [vp.vao_da_parede(ent, p) for p in ent.paredes] == pytest.approx([3.20] * 6)
+
+
+def test_reservatorio_no_solo_com_andar_embaixo_avisa():
+    from estructo.modelo.elementos import Laje
+    from estructo.piscinas.cargas_edificio import no_solo_sobre_andar
+    e, pav, pis = lancar(mr.modelo("Apoiado, 1 célula"))
+    assert no_solo_sobre_andar(e, pav) == []
+    baixo = Pavimento(nome="Garagem", cota=pav.cota - 3.0)
+    fundo = next(lj for lj in pav.lajes if lj.id in pis.lajes)
+    baixo.lajes.append(Laje(nome="L1", contorno=[[x + 50.0, y] for x, y in fundo.contorno]))
+    e.pavimentos.append(baixo)
+    assert no_solo_sobre_andar(e, pav) == []                         # ao lado não conta
+    baixo.lajes[0].contorno = [list(q) for q in fundo.contorno]
+    assert "Garagem" in no_solo_sobre_andar(e, pav)[0]
+
+
 @pytest.mark.parametrize("nome", [n if "4" not in n and "3" not in n else pytest.param(n, marks=pytest.mark.lento)
                                   for n in mr.MODELOS])
 def test_modelos_prontos_calculam_e_voltam(nome):
@@ -226,8 +248,9 @@ def test_barra_adotada_e_conferida():
 
 
 def test_tampa_fina_sem_binario_entre_as_malhas():
-    """h = 0,10, d = 0,043 < h/2: a tração entra inteira na face, N/2 sem momento e N com ele (a favor da segurança)."""
+    """h = 0,10, d = 0,043 < h/2: N/2 em cada malha sem momento; com ele, o equilíbrio em
+    torno da barra: As = As(M + N·(h/2 − d)) + N/fyd, com M + N·e = 3 + 20·0,007 = 3,14 kN·m/m."""
     fyd = 500 / 1.15 * 1000
     assert dp.as_flexo_tracao(0.0, 20.0, 1.0, 0.10, 0.043, 30, 500, 1.4, 1.15) == pytest.approx(10.0 / fyd)
-    a0 = dp.as_flexo_tracao(3.0, 0.0, 1.0, 0.10, 0.043, 30, 500, 1.4, 1.15)
+    a0 = dp.as_flexo_tracao(3.14, 0.0, 1.0, 0.10, 0.043, 30, 500, 1.4, 1.15)
     assert dp.as_flexo_tracao(3.0, 20.0, 1.0, 0.10, 0.043, 30, 500, 1.4, 1.15) == pytest.approx(a0 + 20.0 / fyd)

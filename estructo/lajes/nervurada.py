@@ -635,11 +635,10 @@ class FaixaEstribos:
         return self.nervuras * self.estribo.linhas * self.estribo.quantidade
 
 
-def perfil_cortante(proc, painel, direcao: str) -> dict:
-    """{coordenada da nervura: [(u, |V| em kN)]}: envoltória de ELU ao longo das barras da `direcao`, com a posição u na direção da
+def cortantes_das_barras(proc, painel, direcao: str) -> dict:
+    """{coordenada da nervura: [[(u, |V| em kN)] de cada barra]}: envoltória de ELU das barras da `direcao`, com a posição u na direção da
     nervura, entre as faces das vigas. D-2614: o V da própria barra, e não o por metro vezes uma largura só da linha: junto de pilar e
-    capitel a malha tem mais linhas, e a largura tributária muda ao longo dela. D-2618: onde a linha não tem barra (a do pilar, entre um
-    pilar e outro) o V é zero, e não o interpolado entre as duas pontas."""
+    capitel a malha tem mais linhas, e a largura tributária muda ao longo dela."""
     from estructo.analitico import combinacoes as cm
     from estructo.fundacoes.blocos import cargas as cb
     from estructo.lajes import esforcos as es
@@ -650,32 +649,59 @@ def perfil_cortante(proc, painel, direcao: str) -> dict:
     casos = sorted({caso for c in elu for caso, _f in c.parcelas})
     f0, f1 = painel.faces(direcao)
     k = 0 if direcao == "x" else 1
-    env: dict = {}
-    extensoes: dict = {}
+    out: dict = {}
     for b in barras:
-        t = es._alinhamento(snap, b, direcao, painel)
-        us = []
+        pts = []
         for e in cm.estacoes(snap, b.id):
             u = cm.ponto_da_estacao(snap, e)[k]
             if not f0 - 1e-6 <= u <= f1 + 1e-6:
                 continue
             vz = {caso: float(cm.esforcos_na_estacao(snap, proc.resultados[caso], e)[2]) for caso in casos}
-            v = max((abs(sum(f * vz[caso] for caso, f in c.parcelas)) for c in elu), default=0.0)
-            chave = (t, round(u, 4))
-            env[chave] = max(env.get(chave, 0.0), v)
-            us.append(chave[1])
-        if us:
-            extensoes.setdefault(t, []).append((min(us), max(us)))
-    for t, trechos in extensoes.items():
-        fim = None
-        for a, b_ in sorted(trechos):
-            if fim is not None and a - fim > 1e-3:
-                env[(t, round(fim + 1e-4, 4))] = env[(t, round(a - 1e-4, 4))] = 0.0
-            fim = b_ if fim is None else max(fim, b_)
+            pts.append((round(u, 4), max((abs(sum(f * vz[caso] for caso, f in c.parcelas)) for c in elu), default=0.0)))
+        if pts:
+            out.setdefault(es._alinhamento(snap, b, direcao, painel), []).append(sorted(pts))
+    return out
+
+
+def perfil_cortante(barras: dict) -> dict:
+    """{coordenada da nervura: [(u, |V| em kN)]} de `cortantes_das_barras`: no nó, o maior das barras que chegam nele. D-2618: onde a linha
+    não tem barra (a do pilar, entre um pilar e outro) o V é zero, e não o interpolado entre as duas pontas."""
     out: dict = {}
-    for (t, u), v in env.items():
-        out.setdefault(t, []).append((u, v))
-    return {t: sorted(lst) for t, lst in out.items()}
+    for t, trechos in barras.items():
+        env: dict = {}
+        for pts in trechos:
+            for u, v in pts:
+                env[u] = max(env.get(u, 0.0), v)
+        fim = None
+        for a, b in sorted((pts[0][0], pts[-1][0]) for pts in trechos):
+            if fim is not None and a - fim > 1e-3:
+                env[round(fim + 1e-4, 4)] = env[round(a - 1e-4, 4)] = 0.0
+            fim = b if fim is None else max(fim, b)
+        out[t] = sorted(env.items())
+    return out
+
+
+def cortantes_na_face(barras: list, capitel: tuple, macico: tuple) -> tuple[float, float]:
+    """D-2619: o maior |V| (kN), de cada lado, entre a face do `capitel` (u0, u1) e a da primeira cubeta, o fim do `macico` (D-2613), nas
+    `barras` [[(u, V)]] da nervura que ficam fora do capitel (o meio delas). O TQS começa ali a faixa de cisalhamento, e o cortante pode
+    mudar no nó antes da cubeta. Lado em que o maciço é o próprio capitel: zero, o perfil da nervura já tem essas barras."""
+    meios = [(0.5 * (pts[0][0] + pts[-1][0]), pts) for pts in barras]
+    antes = [v for w, pts in meios if w <= capitel[0] for u, v in pts if u >= macico[0] - 1e-6]
+    depois = [v for w, pts in meios if w >= capitel[1] for u, v in pts if u <= macico[1] + 1e-6]
+    return (max(antes, default=0.0) if macico[0] < capitel[0] - 1e-6 else 0.0,
+            max(depois, default=0.0) if macico[1] > capitel[1] + 1e-6 else 0.0)
+
+
+def elevar_nas_faces(perfil: list, proprio: list, faces: list) -> list:
+    """D-2619: o `perfil` [(u, V)] da nervura com o V das `faces` [(u, V)] no lugar do `proprio` dela, se maior: o que as linhas vizinhas
+    e o furo somam ao perfil continua somado."""
+    if not proprio or not faces:
+        return perfil
+    us, vs = [p[0] for p in proprio], [p[1] for p in proprio]
+    acrescimo: dict = {}
+    for u, v in faces:
+        acrescimo[u] = max(acrescimo.get(u, 0.0), v - float(np.interp(u, us, vs)))
+    return [(u, v + acrescimo.get(u, 0.0)) for u, v in perfil]
 
 
 def caixa_do_capitel(contorno) -> tuple[float, float, float, float]:
@@ -1731,7 +1757,8 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
     phi_abaixo = 0.0
     for d in res.ordem[:1] if uni else res.ordem:
         sec = secoes[d]
-        perfis = perfil_cortante(proc, painel, d) if proc is not None else {}
+        barras_v = cortantes_das_barras(proc, painel, d) if proc is not None else {}
+        perfis = perfil_cortante(barras_v)
         vs = {t: max(v for _u, v in pts) for t, pts in perfis.items()}                # kN
         g0, g1 = painel.faces(d)
         faixas = sorted(mom.faixas.get(d, []), key=lambda f: f.coord)
@@ -1840,10 +1867,16 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
             if macicos and proc is not None:
                 # D-502: dentro da região maciça o cortante é da região; a nervura conta da face dela para fora
                 meia = sec.intereixo / 2.0
-                macicos = [macico_ate_as_cubetas(vazios, dd, d, coord - meia, coord + meia, q, (g0, g1)) for q in macicos]
+                do_capitel, macicos = macicos, [macico_ate_as_cubetas(vazios, dd, d, coord - meia, coord + meia, q, (g0, g1))
+                                                for q in macicos]
                 # o V nas faces da região, interpolado entre as estações
                 perfil = somar_perfis([(1.0, perfil)], [u for q in macicos for u in q if g0 <= u <= g1])
                 perfil = [(u, vv) for u, vv in perfil if not _dentro(u, macicos)]
+                # D-2619: na face da região, o V da barra que sai do capitel, como o TQS; só nas faces do próprio trecho
+                da_linha = barras_v.get(round(f.coord, 4), [])
+                nas_faces = [(u, vv) for q, m_ in zip(do_capitel, macicos) for u, vv in zip(m_, cortantes_na_face(da_linha, q, m_))
+                             if t is None or t.u0 - 1e-6 <= u <= t.u1 + 1e-6]
+                perfil = elevar_nas_faces(perfil, perfis.get(round(f.coord, 4), []), nas_faces)
                 v = max((vv for _u, vv in perfil), default=0.0)
             n = NervuraDim(d, coord, f.largura + extra_larg.get(id(f), 0.0), md, f.combinacao, v, dd, as_c, as_m, arr)
             n.vrd1 = tl.vrd1(sec.bw, dd, arr.area, par.fck)
@@ -1984,7 +2017,7 @@ def dimensionar_faixas_macicas(painel, mom, direcao: str, larguras: dict, par: d
                                bitolas, phi_abaixo: float, estribo: tuple = ESTRIBO_PADRAO) -> list:
     """D-2552: as faixas maciças das pontas das nervuras (retângulo b × h com barras na `direcao`), apoiadas nas barras
     das nervuras (`phi_abaixo`, mm). As barras ficam distribuídas em b: o arranjo de menor área com 8 ≤ s ≤ 20 cm."""
-    perfis = perfil_cortante(proc, painel, direcao) if proc is not None else {}
+    perfis = perfil_cortante(cortantes_das_barras(proc, painel, direcao)) if proc is not None else {}
     saida = []
     for f in sorted(mom.faixas.get(direcao, []), key=lambda q: q.coord):
         b = next((v for c, v in larguras.items() if abs(c - f.coord) < 1e-3), 0.0)

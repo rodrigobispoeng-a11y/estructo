@@ -1,7 +1,7 @@
 """CT.10 (D-2546): os estribos junto dos shafts da laje treliçada na planta de cisalhamento (D-2615). Sem Qt.
 
 Os trechos têm de 6 a 40 cm e ficam uns ao lado dos outros em volta do shaft: na planta sai cada estribo no lugar dele, e as
-informações ficam no detalhe ampliado de cada shaft, um documento em 1:10 com os blocos, os estribos e a chamada de cada trecho («3
+informações ficam no detalhe ampliado de cada shaft, um documento em 1:25 com os blocos, os estribos e a chamada de cada trecho («3
 N1 C/7»; com mais de uma linha de grampos na largura, «2x3 N1 C/7»), e o croqui de cada posição com o total dela. Os ferros da
 relação são os do detalhe (`so_relacao`).
 """
@@ -14,7 +14,7 @@ from estructo.desenho import documento as dd
 from estructo.desenho.ferro_desenho import Ferro
 from estructo.desenho.detalhes_tipicos import Primitiva
 
-ESCALA_DETALHE = 10
+ESCALA_DETALHE = 25                 # no máximo 1:25 (Eng. Rodrigo, 23/12/2026), como o reforço do shaft
 MARGEM = 0.12                       # m de laje em volta dos estribos no detalhe
 TITULO = "ESTRIBOS DO SHAFT"
 TITULO_CROQUIS = "POSIÇÕES DOS ESTRIBOS"
@@ -125,7 +125,7 @@ def _por_chamadas(chamadas, linhas, fundo, objetos, alt: float, mm: float, janel
 
 
 def documentos(pavimento, processadas) -> list:
-    """Um documento por shaft com estribos, em 1:10: a laje em volta dele com os blocos, cada estribo no lugar e a chamada de cada
+    """Um documento por shaft com estribos, em 1:25: a laje em volta dele com os blocos, cada estribo no lugar e a chamada de cada
     trecho; embaixo, o croqui de cada posição com o total dela. As posições são numeradas em cada detalhe."""
     from estructo.desenho import ferro_desenho as fd
     mm = ESCALA_DETALHE / 1000.0

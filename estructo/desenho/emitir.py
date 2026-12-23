@@ -345,7 +345,10 @@ class ProcessosProntos:
         """O executor aberto, ou None se um processo caiu ou não abriu."""
         self._linha.join()
         e = self._executor
-        return None if e is None or getattr(e, "_broken", False) or getattr(e, "_shutdown_thread", False) else e
+        if e is None or getattr(e, "_broken", False) or getattr(e, "_shutdown_thread", False):
+            return None
+        # o executor demora um instante a se marcar quebrado depois que o processo morre: olha os processos também
+        return e if all(p.is_alive() for p in list((getattr(e, "_processes", None) or {}).values())) else None
 
     def fechar(self) -> None:
         import shutil

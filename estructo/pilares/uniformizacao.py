@@ -4,7 +4,7 @@ Critérios (Central de critérios, categoria Pilares; `OpcoesPilar`):
 - regra do Eng. Rodrigo (15/11/2026), `pilares_lance_superior_nao_excede`, ligada por padrão: o lance de cima nunca
   tem bitola maior nem mais barras que o lance de baixo. Vale em qualquer modo e é aplicada por último, de cima para
   baixo, aumentando a armadura do lance de baixo quando preciso (nunca reduz armadura: a favor da segurança). Se um lance
-  fica sem arranjo por causa da bitola trocada entre lances, a regra recomeça da pré-seleção (D-2603);
+  fica sem arranjo por causa da bitola trocada entre lances, a regra recomeça da pré-seleção (D-2604);
 - modo de seleção das bitolas entre lances, `pilares_selecao_bitolas_lances`, nos três modos do critério K39 do TQS
   (documentação do TQS Pilar, "Seleção das bitolas"; leitura parafraseada em D-228):
   - "Por lance" (K39 = 0): de baixo para cima, cada lance fica com a bitola do lance de baixo quando o arranjo mais
@@ -203,7 +203,7 @@ def uniformizar(lances, criterio_de, redimensionar) -> dict:
     # --- regra do Eng. Rodrigo: de cima para baixo, por último ------------------------------------------------------
     com_regra = _regra_de_cima(chaves, final, criterio_de, redimensionar)
     if _impossiveis(com_regra) and any(x is not y for x, y in zip(final, pre)):
-        # D-2603: a escolha da bitola entre lances pode trocar poucas barras grossas por muitas finas (6 φ 25 por 36 φ 10)
+        # D-2604: a escolha da bitola entre lances pode trocar poucas barras grossas por muitas finas (6 φ 25 por 36 φ 10)
         # e deixar um lance de baixo sem arranjo; aí a regra recomeça da pré-seleção de cada lance
         da_pre = _regra_de_cima(chaves, pre, criterio_de, redimensionar)
         if _impossiveis(da_pre) < _impossiveis(com_regra):

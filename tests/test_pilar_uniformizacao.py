@@ -430,7 +430,7 @@ def test_criterio_d2064_padrao_desligado():
     assert opcoes_dos_criterios().criterio_lances().crescente is False
 
 
-# --- D-2603: a bitola trocada entre lances não deixa um lance de baixo sem arranjo -------------------------------------
+# --- D-2604: a bitola trocada entre lances não deixa um lance de baixo sem arranjo -------------------------------------
 def _com_limites(as_nec, maximo):
     """`_falso` com o número máximo de barras de cada bitola que cabe em cada lance."""
     livre = _falso(as_nec)
@@ -441,7 +441,7 @@ def _com_limites(as_nec, maximo):
     return redim
 
 
-def test_troca_de_bitola_nao_trava_o_lance_de_baixo_d2603():
+def test_troca_de_bitola_nao_trava_o_lance_de_baixo_d2604():
     """T3 12,0 → 6 φ16 (12,06); T2 4,8 → 4 φ12,5 (4,91); T1 22,0, onde cabem até 8 barras → 8 φ20 (25,13), p = 10 %.
     «Por lance»: T2 com φ20 seria 4 φ20 = 12,57 > 1,1 × 4,91, fica; T3 com φ12,5 é 10 φ12,5 = 12,27 ≤ 1,1 × 12,06, troca.
     Pela regra o T2 vai a 10 φ12,5 e o T1 precisaria de 10 barras: sem arranjo. Da pré-seleção: T3 6 φ16; T2 com φ ≥ 16
@@ -454,7 +454,7 @@ def test_troca_de_bitola_nao_trava_o_lance_de_baixo_d2603():
     assert [s[k].escolha.arranjo for k in ("T3", "T2", "T1")] == [Arr(6, 16.0), Arr(6, 16.0), Arr(8, 20.0)]
 
 
-def test_sem_saida_pela_pre_selecao_continua_impossivel_d2603():
+def test_sem_saida_pela_pre_selecao_continua_impossivel_d2604():
     """O mesmo pilar com até 4 barras no T1 (4 φ20 = 12,57 para 12,5): nem os 6 φ16 da pré-seleção do T3 cabem embaixo.
     O T1 sai recusado e os de cima ficam com a escolha de antes (10 φ12,5)."""
     quatro = {10.0: 4, 12.5: 4, 16.0: 4, 20.0: 4}

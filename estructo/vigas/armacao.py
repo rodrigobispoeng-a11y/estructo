@@ -2762,6 +2762,29 @@ def refazer_furos(res: ResultadoViga, arm: ArmacaoViga, par: ParametrosArmacao) 
     return res
 
 
+def _barras_do_banzo(par: ParametrosArmacao, pv, arm_f, tracionado: bool, reposta: float, boa: bool
+                     ) -> tuple[int, float, int]:
+    """(n, φ, ancoragem em cm) das barras junto ao furo num banzo, por uma verificação (um sinal do momento). `reposta`:
+    cm² de pele cortada a repor; `boa`: aderência da posição."""
+    phi = par.phi_furo
+    a1 = pm.area_barra(phi)
+    as_nec = (arm_f.as_long if tracionado else 0.0) + reposta
+    n = max(2, math.ceil(as_nec / a1 - 1e-9))
+    # D-554 item 20: mais que `max_barras_banzo_furo` barras sobem para a bitola seguinte da lista, até caber
+    maiores = sorted(x for x in par.bitolas if x > phi)
+    while n > par.max_barras_banzo_furo and maiores:
+        phi = maiores.pop(0)
+        a1 = pm.area_barra(phi)
+        n = max(2, math.ceil(as_nec / a1 - 1e-9))
+    as_calc = as_nec if tracionado and not getattr(arm_f, "construtivo", False) else n * a1
+    lbn = anc.lb_nec(pv.fck, phi, min(1.0, as_calc / (n * a1)), 1.0, ACO_ANCORAGEM[pv.fyk], boa,
+                     pv.crit.gama_c, pv.crit.gama_s) / 10.0
+    lbn = math.ceil(lbn - 1e-6)
+    if par.ancoragem_furo_50phi:          # FR.6b: 50φ em múltiplo de 5 cm, ≥ 40 cm, nunca abaixo do ℓb,nec
+        lbn = max(lbn, 5 * math.ceil(50.0 * phi / 10.0 / 5.0 - 1e-6), 40)
+    return n, phi, lbn
+
+
 def _furos_armados(res: ResultadoViga, par: ParametrosArmacao, estribos: list, avisos: list,
                    pele_cortada: dict[str, float] | None = None) -> list[FuroArmado]:
     """V.6c4b2: as peças do reforço de cada furo que não dispensa a verificação (13.2.5.1), pelo modelo de dois banzos
@@ -2794,30 +2817,21 @@ def _furos_armados(res: ResultadoViga, par: ParametrosArmacao, estribos: list, a
         phit = est_viga.phi if est_viga else pv.phi_estribo
         pecas = []
         reposta = (pele_cortada or {}).get(f.nome, 0.0) / 2.0          # cm², em cada banzo
-        for papel, y_barra, tracionado in (("sup", h - hs, not arm_f.tracionado_embaixo),
-                                           ("inf", hi, arm_f.tracionado_embaixo)):
-            phi = par.phi_furo
-            a1 = pm.area_barra(phi)
-            as_nec = (arm_f.as_long if tracionado else 0.0) + reposta
-            n = max(2, math.ceil(as_nec / a1 - 1e-9))
-            # D-554 item 20: mais que `max_barras_banzo_furo` barras sobem para a bitola seguinte da lista, até caber
-            maiores = sorted(x for x in par.bitolas if x > phi)
-            while n > par.max_barras_banzo_furo and maiores:
-                phi = maiores.pop(0)
-                a1 = pm.area_barra(phi)
-                n = max(2, math.ceil(as_nec / a1 - 1e-9))
-            as_calc = as_nec if tracionado and not getattr(arm_f, "construtivo", False) else n * a1
-            boa = boa_aderencia(y_barra, h)
-            lbn = anc.lb_nec(pv.fck, phi, min(1.0, as_calc / (n * a1)), 1.0, ACO_ANCORAGEM[pv.fyk], boa,
-                             pv.crit.gama_c, pv.crit.gama_s) / 10.0
-            lbn = math.ceil(lbn - 1e-6)
-            if par.ancoragem_furo_50phi:          # FR.6b: 50φ em múltiplo de 5 cm, ≥ 40 cm, nunca abaixo do ℓb,nec
-                lbn = max(lbn, 5 * math.ceil(50.0 * phi / 10.0 / 5.0 - 1e-6), 40)
+        # P.12e5: com o momento dos dois sinais, cada banzo leva as barras da verificação que pede mais área, com a maior
+        # das ancoragens; os estribos, os da que pede mais
+        verificacoes = vf.armaduras or (arm_f,)
+        for papel, y_barra in (("sup", h - hs), ("inf", hi)):
+            opcoes = [_barras_do_banzo(par, pv, v, v.tracionado_embaixo == (papel == "inf"), reposta,
+                                       boa_aderencia(y_barra, h)) for v in verificacoes]
+            n, phi, _lbn = max(opcoes, key=lambda o: o[0] * pm.area_barra(o[1]))
+            lbn = max(o[2] for o in opcoes)
             pecas.append(PecaFuro(f.nome, papel, "barra", n, phi, reto=a + 2 * lbn, ancoragem=lbn))
         a1b = pm.area_barra(par.phi_banzo_furo)
         for papel, hb, asw, calc, cabe in (
-                ("sup", hs, arm_f.asw_sup, getattr(arm_f, "asw_sup_calc", 0.0), getattr(arm_f, "estribo_sup", True)),
-                ("inf", hi, arm_f.asw_inf, getattr(arm_f, "asw_inf_calc", 0.0), getattr(arm_f, "estribo_inf", True))):
+                ("sup", hs, max(v.asw_sup for v in verificacoes),
+                 max(getattr(v, "asw_sup_calc", 0.0) for v in verificacoes), getattr(arm_f, "estribo_sup", True)),
+                ("inf", hi, max(v.asw_inf for v in verificacoes),
+                 max(getattr(v, "asw_inf_calc", 0.0) for v in verificacoes), getattr(arm_f, "estribo_inf", True))):
             # FR.6a: o furo calculado segue só a marca do dimensionamento (a cortante dele já foi para o outro banzo); o
             # reforço construtivo do furo que dispensa usa o limite dos parâmetros da armação
             if not cabe if not getattr(arm_f, "construtivo", False) else not fur.cabe_estribo(

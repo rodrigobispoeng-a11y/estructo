@@ -842,7 +842,7 @@ class ResultadoViga:
     def ok(self) -> bool:
         return all(s.resultado.ok and (s.ligacao is None or s.ligacao.ok) for s in self.flexao) and all(
             t.cortante.ok and (t.torcao is None or t.torcao.ok) for t in self.cortante) and all(
-            f.ok_borda and not f.corta_barra and (f.armadura is None or f.armadura.ok) for f in self.furos)
+            f.ok_borda and not f.corta_barra and f.resiste for f in self.furos)
 
 
 def _validar(entrada: VigaEntrada, esforco: EsforcoViga, par: ParametrosViga) -> None:

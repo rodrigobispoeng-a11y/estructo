@@ -73,7 +73,7 @@ def test_momento_que_muda_de_sinal_cobre_os_dois_lados():
     """+55,275 e −55,275 kN·m com os banzos iguais: a camada tracionada pede os mesmos 2,343 cm² em cima e embaixo; em
     cima a aderência é má (32,5 cm do fundo): 3 φ10, ℓb,nec = 37,46/0,7 = 53,5 → 54 cm, C = 30 + 108 = 138."""
     r = cf.calcular(replace(BASE, md_min=-55.275))
-    assert r.verificacao.zona == fur.ALTERNA and r.oposto is not None and r.ok
+    assert r.verificacao.zona == fur.ALTERNA and r.oposta is not None and r.ok
     sup, inf = r.reforco.peca("sup", "barra"), r.reforco.peca("inf", "barra")
     assert (sup.qtd, sup.phi, sup.comprimento) == (3, 10.0, 138)
     assert (inf.qtd, inf.phi) == (3, 10.0) and inf.comprimento >= 106
@@ -86,8 +86,8 @@ def test_sinal_menor_tambem_reprova():
     menor, comprime o de baixo: σ = 307,69/200 = 1,5385 kN/cm² = 15,385 MPa > 15,18 (não passa)."""
     r = cf.calcular(replace(BASE, topo=0.25, altura=0.15, md_max=101.0, md_min=-100.0))
     assert r.armadura.ok and r.armadura.sigma_comprimido == pytest.approx(7.871, abs=0.001)
-    assert r.oposto.armadura.sigma_comprimido == pytest.approx(15.385, abs=0.001)
-    assert not r.oposto.ok and not r.ok and r.reforco is None
+    assert r.oposta.sigma_comprimido == pytest.approx(15.385, abs=0.001)
+    assert not r.oposta.ok and not r.ok and r.reforco is None
 
 
 def test_furo_pequeno_em_zona_alterna_nao_dispensa_o_outro_sinal():
@@ -96,7 +96,7 @@ def test_furo_pequeno_em_zona_alterna_nao_dispensa_o_outro_sinal():
     283,3/43,48/2 = 3,26 cm² em cima (o construtivo 2 φ8 tem 1,0)."""
     r = cf.calcular(cf.DadosFuro(circular=True, largura=0.10, topo=0.20, dist_apoio=2.0, md_max=90.0, md_min=-85.0,
                                  vd=60.0))
-    assert r.ok and not r.oposto.dispensa and r.oposto.armadura.n == pytest.approx(283.3, abs=0.1)
+    assert r.ok and not r.dispensa and r.oposta.n == pytest.approx(283.3, abs=0.1)
     sup = r.reforco.peca("sup", "barra")
     assert sup.qtd * math.pi * (sup.phi / 10) ** 2 / 4 >= 3.26
 

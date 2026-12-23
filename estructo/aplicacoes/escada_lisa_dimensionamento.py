@@ -198,3 +198,26 @@ def dimensionar(escada, apoios, cobrimento: float, fck: float | None,
     _vf, tf, _lf = el._apoios_da_ponta(tuple(apoios), "Fim")
     arm = el.armar(escada, cobrimento, par, tuple(apoios), fck) if ti is not None and tf is not None else None
     return Dimensionamento(d, r, par, _avisos(escada, r, par, _cargas(escada)[2], arm))
+
+
+def com_as_barras(r: ec.ResultadoEscadaLisa, principal: tuple, negativa: tuple,
+                  negativa_topo: tuple | None) -> ec.ResultadoEscadaLisa:
+    """R.9: o resultado do motor conferido com as barras (bitola mm, espaçamento m) que estão no detalhe, também as ajustadas
+    à mão: d = h − c − φ/2 e As de cada camada, VRd1 (19.4.1) e flecha (17.3.2.1) refeitos com elas. `negativa_topo`:
+    None = sem barra em cima no topo (As,ef = 0; a ponta engastada fica sem ρ1 no VRd1). ValueError: o Md não cabe."""
+    from estructo.lajes import dimensionamento as dm
+    from estructo.lajes.trelicada import vrd1
+    d = r.dados
+
+    def camada(c, barra):
+        fi, s = barra if barra is not None else (c.bitola, 0.0)
+        alt = d.h - d.cobrimento - fi / 2000.0
+        return replace(c, bitola=fi, espacamento=s, d=alt, as_calc=dm.as_flexao(c.md, d.h, alt, d.fck, d.fyk), avisos=[])
+    pr = camada(r.principal, principal)
+    negativos = {ponta: replace(n, camada=camada(n.camada, negativa if ponta == "pé" else negativa_topo))
+                 for ponta, n in r.negativos.items()}
+    v1 = min([vrd1(1.0, pr.d, pr.as_efetiva, d.fck)]
+             + [vrd1(1.0, n.camada.d, n.camada.as_efetiva, d.fck) for n in negativos.values() if n.vinculo == "engastado"])
+    alivio = (1.0 - d.psi2) * d.acidental                          # combinação quase permanente (item 7 do motor)
+    tr_qp = ec.trechos(d, r.carga - alivio, r.carga_patamar - alivio if d.patamar > 0 else 0.0)
+    return replace(r, principal=pr, negativos=negativos, vrd1=v1, flecha=ec._flecha(d, tr_qp, pr))

@@ -251,7 +251,10 @@ def _leva_desenho_da_tela(edificio, folha, excluir=frozenset(), tabelas_de=None)
     """A folha tem planta, corte, tabela ou notas desenhados pela tela (`planta_folha`), que o refazer daqui pode
     trocar (fora os de `excluir`, refeitos no processo, e a tabela da planta refeita no processo)."""
     from estructo.desenho import planta_folha as plf
-    docs = _leves_da_folha(edificio, folha)
+    # EM.28 (23/12/2026): a simbologia e a planta de cargas são da tela, mas o refazer da emissão não as troca: por causa
+    # da simbologia, as folhas de fôrmas (as mais demoradas) entravam na fila por último e a emissão esperava por elas
+    docs = [d for d in _leves_da_folha(edificio, folha)
+            if d.tipo not in (plf.TIPO_SIMBOLOGIA, plf.TIPO_PLANTA_CARGAS)]
     if not any(plf.e_desenho_da_tela(d) for d in docs):
         return False
     tabelas_de = _tabelas_das_plantas(edificio) if tabelas_de is None else tabelas_de
@@ -317,10 +320,11 @@ class ProcessosProntos:
     lidos do zero em cada um. Abrem numa linha à parte (cada `spawn` prende quem o pede por ~0,2 s). Servem a uma
     emissão; quem os abriu chama `fechar`, com ou sem ela."""
 
-    def __init__(self, n: int) -> None:
+    def __init__(self, n: int, com_legenda: bool = False) -> None:
         import tempfile
         import threading
         self.n, self._executor, self._parar = int(n), None, threading.Event()
+        self._com_legenda = com_legenda
         # criada aqui e apagada no `fechar`: o processo encerrado no meio do aquecimento não apagaria a dele
         self._pasta = tempfile.mkdtemp(prefix="estructo-aquecer-")
         self._linha = threading.Thread(target=self._abrir, name="processos-da-emissao", daemon=True)
@@ -340,6 +344,10 @@ class ProcessosProntos:
                 executor.submit(int)
         except (OSError, RuntimeError):             # sem memória ou programa fechando: ficam os que abriram
             pass
+        if self._com_legenda and not self._parar.is_set():
+            # EM.28: a legenda dos detalhes típicos (~0,5 s de leitura) também fica pronta antes do clique
+            from estructo.desenho import detalhes_tipicos as dt
+            dt.legenda_do_escritorio()
 
     def executor(self):
         """O executor aberto, ou None se um processo caiu ou não abriu."""
@@ -369,7 +377,12 @@ def processos_prontos(edificio, processos: int) -> ProcessosProntos | None:
     """Os `ProcessosProntos` para emitir as folhas do edifício, ou None quando a emissão não abriria nenhum."""
     n = min(int(processos or 1), sum(1 for f in edificio.folhas if _vai_ao_processo(f, edificio))
             // MINIMO_DE_FOLHAS_POR_PROCESSO)
-    return ProcessosProntos(n) if n >= 2 else None
+    return ProcessosProntos(n, _tem_tipico(edificio)) if n >= 2 else None
+
+
+def _tem_tipico(edificio) -> bool:
+    from estructo.modelo.documentos_sob_demanda import campo_do_item, itens_crus
+    return any(campo_do_item(x, "tipo") == "detalhe_tipico" for x in itens_crus(edificio.documentos))
 
 
 class _Paralelo:
@@ -434,8 +447,7 @@ def _estado_da_janela(projeto) -> tuple:
     nenhum), para os processos."""
     from estructo.desenho import detalhes_tipicos as dt
     from estructo.desenho import formas_em_processos as fp
-    from estructo.modelo.documentos_sob_demanda import campo_do_item, itens_crus
-    tem = any(campo_do_item(x, "tipo") == "detalhe_tipico" for e in projeto.edificios for x in itens_crus(e.documentos))
+    tem = any(_tem_tipico(e) for e in projeto.edificios)
     return fp._estado_da_janela(), dt.legenda_do_escritorio() if tem else None
 
 

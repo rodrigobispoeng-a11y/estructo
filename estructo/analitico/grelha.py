@@ -122,7 +122,8 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_trelicada_transversais", "grelha_trelicada_faixa_borda", "grelha_trelicada_largura_faixa_borda",
               "grelha_divisor_plastificacao_borda_trelicada", "grelha_nervurada_faixa_borda",
               "grelha_nervurada_faixa_borda_vazio_medio",
-              "grelha_nervurada_uni_faixas_tqs", "grelha_trelicada_transversal_borda", "grelha_trelicada_reducao_transversal_borda",
+              "grelha_nervurada_uni_faixas_tqs", "grelha_nervurada_uni_macicos_tqs",
+              "grelha_trelicada_transversal_borda", "grelha_trelicada_reducao_transversal_borda",
               "grelha_capitel_malha_tqs", "grelha_nervurada_celulas_tqs", "grelha_laje_no_g7_da_viga",
               "grelha_largura_faixa_malha", "grelha_largura_secao_malha", "grelha_g11_faixa_nervurada_secao",
               "grelha_mola_secao_varia_tqs", "grelha_nervura_ate_a_face", "grelha_desnivel_engaste",
@@ -1168,6 +1169,8 @@ class _Gerador:
                 self._laje_atual = laje
                 self.faixas_de_borda(linhas, regiao)
             limites = {}                     # S.5: nervura transversal da abertura, linha só no comprimento dela
+            if (self._nerv or {}).get("pontas_uni") and self._uni_pedido:
+                self.macicos_da_unidirecional(linhas, limites)             # D-2556 e D-2557
             for rr in (self._nerv or {}).get("nervuras", ()):
                 d_nerv = "y" if (self._nerv["trelicada"] == "x") else "x"
                 k0, k1 = (0, 1) if d_nerv == "y" else (1, 0)
@@ -1260,6 +1263,9 @@ class _Gerador:
                 d_v = self._nerv["trelicada"]
                 trechos[d_v] = {c: tl.recuar_ate_o_bloco(c, tr, self._nerv["pontas_no_bloco"])
                                 for c, tr in trechos[d_v].items()}
+            macicos_uni = (self._nerv or {}).get("macicos_uni")
+            for (d_c, c_c), vaos in (macicos_uni or {}).get("cortadas", {}).items():          # D-2556
+                trechos[d_c][c_c] = [q for a, b in trechos[d_c][c_c] for q in _sem_os_vaos(a, b, vaos)]
             antes = len(self.barras)
             # D-2308: com o critério, a regra vale também nos pilares com viga (o TQS não cria o nó a até 5 cm da
             # ponta da linha que chega à face, «Dist min para intersec prox a ponta de barra» do CRITGRE.DAT)
@@ -1294,6 +1300,10 @@ class _Gerador:
                         dentro_viga = bool(self.viga_ao_longo_da_celula(direcao, c))
                         cruzam = [c2 for c2 in cruzam if dentro_viga or (outra, c2) not in self._macico["fixas"] or
                                   any(a - pg.TOL <= c <= b + pg.TOL for a, b in trechos[outra][c2])]
+                    if macicos_uni:       # D-2556: a barra curta da região maciça só dá nó onde existe
+                        cruzam = [c2 for c2 in cruzam if (outra, c2) not in limites or
+                                  any(a - pg.TOL <= c <= b + pg.TOL for a, b in trechos[outra][c2])]
+                        cruzam += [q for q in macicos_uni["nos"].get((direcao, c), ()) if q not in cruzam]
                     na_viga = self.viga_ao_longo_da_celula(direcao, c)
                     reg_l = (regiao_largura[0], [o for o in regiao_largura[1] if id(o) not in na_viga]) \
                         if na_viga else regiao_largura
@@ -1749,6 +1759,9 @@ class _Gerador:
                 sec_l = self.secao(bl, r.espessura)
                 self.__dict__.setdefault("_secoes_centro", set()).add(sec_l)
                 macico = (sec_l, 1.0 / self.p("grelha_divisor_torcao_nervuras"), 1.0, None)
+            b_uni = self.largura_no_macico_uni(direcao, c, m[0] if direcao == "x" else m[1])
+            if b_uni is not None:                         # D-2556 e D-2557: região maciça da unidirecional
+                macico = (self.secao(b_uni, r.espessura), 1.0 / self.p("grelha_divisor_torcao_nervuras"), 1.0, b_uni)
             rigidez = None
             if macico is not None:
                 secao, fj_barra, fi_barra, b_macico = macico
@@ -2401,14 +2414,19 @@ class _Gerador:
     def pontas_da_unidirecional(self, r, dv: str) -> tuple[float, float, float, float] | None:
         """VI.11e3e4 (D-2550): caixa das peças da nervurada unidirecional (perpendicular mín/máx dos centros, ao longo
         mín/máx das faces) quando vale a malha do TQS V26: sem transversais no vão e, da face da viga à primeira peça,
-        uma faixa maciça com a espessura da laje (`faixas_de_borda`). Só no caso medido: laje retangular, sem furo nem
-        capitel, malha de peças completa e nada dentro dela. Fora dele, None: a malha com as linhas da capa (D-792),
-        que segura as nervuras cortadas."""
+        uma faixa maciça com a espessura da laje (`faixas_de_borda`). Só no caso medido: laje retangular, malha de peças
+        completa (ou com as regiões maciças de um furo ou de um capitel de canto, `lajes.macicos_uni`, D-2556 e D-2557)
+        e nada mais dentro dela. Fora dele, None: a malha com as linhas da capa (D-792), que segura as nervuras cortadas."""
         from estructo.modelo import enchimentos as en
         from estructo.modelo import formas_nervura as fn
         n, contorno = r.nervura, [tuple(map(float, q)) for q in r.contorno]
-        if not n.forma.comprimento > 0.0 or n.capiteis or any(len(f) >= 3 for f in r.furos) \
-                or self.p("grelha_nervurada_uni_faixas_tqs") < 0.5:
+        if not n.forma.comprimento > 0.0 or self.p("grelha_nervurada_uni_faixas_tqs") < 0.5:
+            return None
+        vigas, pilares, aberturas = en.obstaculos_da_planta(self.ed, self.pav.id)
+        vazados = [[tuple(map(float, q)) for q in f] for f in r.furos if len(f) >= 3] + \
+            [a for a in ([tuple(map(float, q)) for q in a] for a in aberturas) if pg.se_sobrepoem(a, contorno)]
+        capiteis = [[tuple(map(float, q)) for q in c] for c in n.capiteis if len(c) >= 3]
+        if (vazados or capiteis) and self.p("grelha_nervurada_uni_macicos_tqs") < 0.5:
             return None
         k = 1 if dv == "x" else 0
         perp = [float(v.centro[k]) for v in n.vazios]
@@ -2416,7 +2434,7 @@ class _Gerador:
         meias = [max(fn.extensoes_do_vazio(n.forma, v.medida_x, v.medida_y)[0]) / 2 for v in n.vazios]
         lo, hi = min(m - h for m, h in zip(meios, meias)), max(m + h for m, h in zip(meios, meias))
         fileiras, colunas = {round(p, 3) for p in perp}, {round(m, 3) for m in meios}
-        if len(n.vazios) != len(fileiras) * len(colunas):
+        if len(n.vazios) != len(fileiras) * len(colunas) and not (vazados or capiteis):
             return None                                            # peça que falta: região maciça ou recorte
         xs, ys = [q[0] for q in contorno], [q[1] for q in contorno]
         if abs(pg.area(contorno)) < 0.99 * (max(xs) - min(xs)) * (max(ys) - min(ys)):
@@ -2429,12 +2447,77 @@ class _Gerador:
         (x0, x1), (y0, y1) = ((lo, hi), (min(perp), max(perp))) if dv == "x" else ((min(perp), max(perp)), (lo, hi))
         x0, x1, y0, y1 = x0 + folga, x1 - folga, y0 - folga, y1 + folga
         caixa = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-        vigas, pilares, aberturas = en.obstaculos_da_planta(self.ed, self.pav.id)
-        if any(pg.se_sobrepoem([tuple(q) for q in a], contorno) for a in aberturas) or \
-                any(pg.se_sobrepoem([tuple(q) for q in v], caixa) for v in vigas) or \
+        if any(pg.se_sobrepoem([tuple(q) for q in v], caixa) for v in vigas) or \
                 any(pg.ponto_no_poligono(pg.centroide([tuple(q) for q in p]), caixa) != pg.FORA for p in pilares):
             return None
+        if vazados or capiteis:
+            if self._macicos_uni(n, dv, vazados, capiteis, (None, None), (lo, hi)) is None:
+                return None
+            self._uni_pedido = (n, dv, vazados, capiteis)
+        else:
+            self._uni_pedido = None
         return min(perp), max(perp), lo, hi
+
+    @staticmethod
+    def _macicos_uni(n, dv: str, vazados, capiteis, faces, pontas):
+        """`lajes.macicos_uni.malha` com as caixas nas coordenadas da nervura (s ao longo dela, t na transversal). Sem as
+        `faces` (só para saber se o caso é dos lidos), a ponta da malha de peças. None: polígono que não é retângulo
+        nos eixos, ou caso não lido."""
+        from estructo.lajes import macicos_uni as mu
+        from estructo.modelo import formas_nervura as fn
+        k = 0 if dv == "x" else 1
+
+        def caixa(poli):
+            xs, ys = [q[k] for q in poli], [q[1 - k] for q in poli]
+            c = (min(xs), max(xs), min(ys), max(ys))
+            return c if abs(abs(pg.area(poli)) - (c[1] - c[0]) * (c[3] - c[2])) < 1e-6 else None
+        furos, caps = [caixa(p) for p in vazados], [caixa(p) for p in capiteis]
+        if None in furos or None in caps:
+            return None
+        pecas = []
+        for v in n.vazios:
+            (ls, _ls), (lt, lt_s) = fn.extensoes_do_vazio(n.forma, v.medida_x, v.medida_y)
+            s, t, lt = float(v.centro[k]), float(v.centro[1 - k]), (lt + lt_s) / 2
+            pecas.append((s - ls / 2, s + ls / 2, t - lt / 2, t + lt / 2))
+        return mu.malha(pecas, n.forma.intereixo_x, furos, caps,
+                        tuple(p if f is None else f for f, p in zip(faces, pontas)))
+
+    def macicos_da_unidirecional(self, linhas, limites) -> None:
+        """VI.11e3h (D-2556 e D-2557): põe na malha as barras das regiões maciças do furo e do capitel da nervurada
+        unidirecional. As faixas das pontas (`faixas_de_borda`) já estão nas linhas e dão as faces das vigas."""
+        n, dv, vazados, capiteis = self._uni_pedido
+        outra = "y" if dv == "x" else "x"
+        lo, hi = self._nerv["pontas_uni"][2:]
+        transv = self._nerv.get("transversais_borda", {}).get(outra, {})
+        faces = tuple(next((c + k * b / 2 for c, b in transv.items() if (c < lo) == (k < 0)), p)
+                      for k, p in ((-1, lo), (1, hi)))
+        m = self._macicos_uni(n, dv, vazados, capiteis, faces, (lo, hi))
+        eixo = {"s": dv, "t": outra}
+
+        def na_malha(d, c):
+            return min(linhas[d], key=lambda v: abs(v - c), default=None)
+        dados = {"larguras": {}, "nos": {}, "cortadas": {}}
+        for (e, c), trechos in m.larguras.items():
+            d = eixo[e]
+            perto = na_malha(d, c)
+            if perto is None or abs(perto - c) > 1e-3:
+                linhas[d] = sorted(linhas[d] + [c])
+                perto = c
+            dados["larguras"][(d, perto)] = trechos
+            if (e, c) in m.novas:
+                limites.setdefault((d, perto), []).extend(m.novas[(e, c)])
+            if (e, c) in m.nos:
+                dados["nos"][(d, perto)] = m.nos[(e, c)]
+        for t, trechos in m.cortadas.items():
+            dados["cortadas"][(dv, na_malha(dv, t))] = trechos
+        self._nerv["macicos_uni"] = dados
+
+    def largura_no_macico_uni(self, direcao, c, t) -> float | None:
+        """b do retângulo da barra da linha `c` com o meio em `t`, nas regiões maciças da unidirecional; None fora."""
+        for a, z, b in (self._nerv or {}).get("macicos_uni", {}).get("larguras", {}).get((direcao, c), ()):
+            if a < t < z:
+                return b
+        return None
 
     def secao_da_laje(self, r, m, direcao, largura, fj) -> tuple[str, float, float]:
         """Seção, fator de torção e fator de flexão da barra de laje com o meio em m: na nervurada, a T da nervura
@@ -2451,7 +2534,8 @@ class _Gerador:
                 b = cap["b"] if self.p("grelha_largura_secao_malha") >= 0.5 else largura
                 return self.secao(b, cap["h"]), fj, 1.0 / self.p("grelha_capitel_macica_divisor_flexao")
             return self.secao(largura, r.espessura), fj, 1.0
-        if any(pg.ponto_no_poligono(m, c) != pg.FORA for c in nv["capiteis"]):
+        # D-2557: na unidirecional o capitel já entrou pelas barras da região maciça (`largura_no_macico_uni`)
+        if not nv.get("macicos_uni") and any(pg.ponto_no_poligono(m, c) != pg.FORA for c in nv["capiteis"]):
             return (self.secao(largura, r.espessura), 1.0 / self.p("grelha_capitel_divisor_torcao"),
                     1.0 / self.p("grelha_capitel_divisor_flexao"))
         dv = nv.get("trelicada")
@@ -5363,6 +5447,14 @@ def _intervalos(p0, d, regiao, colados=()) -> list[tuple[float, float]]:
             else:
                 saida.append([a, b])
     return [(a, b) for a, b in saida if b - a > pg.TOL]
+
+
+def _sem_os_vaos(a: float, b: float, vaos) -> list[tuple[float, float]]:
+    """O trecho (a, b) sem os `vaos` [(de, até)] (D-2556: a nervura cortada para na transversal da região maciça)."""
+    saida = [(a, b)]
+    for v0, v1 in vaos:
+        saida = [q for p, z in saida for q in ((p, min(z, v0)), (max(p, v1), z)) if q[1] - q[0] > pg.TOL]
+    return saida
 
 
 def _longe_dos_lados(p0, d, trechos, polis, dmin, so_inclinados=(), faces_que_tiram=()) -> tuple[

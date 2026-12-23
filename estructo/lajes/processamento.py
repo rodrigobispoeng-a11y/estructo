@@ -914,6 +914,27 @@ def _negativo_nas_faixas(lp, lado, lb, lado_b, d, par, existente: float = 0.0):
     return cam, faixas
 
 
+def _uni_com_bi(lp, lb, d) -> bool:
+    """Unidirecional e bidirecional de mesma altura, as duas com nervuras na direção `d` do negativo?"""
+    na, nb = lp.nervurada, lb.nervurada
+    return (na is not None and nb is not None and na.unidirecional != nb.unidirecional and d in na.secoes and d in nb.secoes
+            and abs(na.secoes[d].h - nb.secoes[d].h) < 1e-3)
+
+
+def _negativo_uni_com_bi(lp, lado, lb, lado_b, d, par):
+    """D-2730: cada laje com a seção, o momento, a altura útil e a mínima dela, como o TQS; a barra que cruza a viga leva o maior."""
+    camadas = []
+    for q, la in ((lp, lado), (lb, lado_b)):
+        sec = q.nervurada.secoes[d].como_vigota()
+        camadas.append(tl.negativo(q.painel, la, d, q.momentos.negativo.get(la, 0.0), sec, par, borda=False,
+                                   papel=dm.NEGATIVA_CONTINUIDADE))
+    cam = max(camadas, key=lambda c: c.as_necessaria)
+    calc, minima = max(camadas, key=lambda c: c.as_calc), max(camadas, key=lambda c: c.as_min)
+    # a memória mostra o maior momento calculado e a maior mínima do apoio; a posição fica na `lp`
+    return dataclasses.replace(cam, lado=lado, md=calc.md, d=calc.d, as_calc=calc.as_calc, as_min=minima.as_min,
+                               regra_min=minima.regra_min)
+
+
 def _negativos_dos_capiteis(lados, d, par, existente: float) -> list:
     """D-2558: [(camada, [faixa])] do negativo dos capitéis da unidirecional num apoio; `lados`: [(laje processada, lado)] das
     lajes dele. Por metro na largura do capitel, com o maior momento das duas lajes, menos o `existente` (cm²/m)."""
@@ -1014,7 +1035,9 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                 secs = [q.nervurada.secoes[d] for q in (lp, lb) if q.nervurada is not None
                         and d in q.nervurada.secoes]
                 try:
-                    if secs:
+                    if _uni_com_bi(lp, lb, d):
+                        cam = _negativo_uni_com_bi(lp, lado, lb, lado_b, d, par)
+                    elif secs:
                         sec = min(secs, key=lambda q: q.h)
                         if not all(q.nervurada is not None and q.nervurada.unidirecional for q in (lp, lb)):
                             sec = dataclasses.replace(sec, minima_alma=False)      # D-2555: só entre duas unidirecionais

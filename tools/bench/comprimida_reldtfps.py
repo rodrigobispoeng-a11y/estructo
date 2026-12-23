@@ -1,4 +1,4 @@
-"""d′ da armadura comprimida e tolerância das barras nas contas de armadura dupla das vigas do TQS (D-2607, VI.11d3c17).
+"""d′ da armadura comprimida e tolerância das barras nas contas de armadura dupla das vigas do TQS (D-2607, VI.11d3c18).
 
 Lê os passos «Dimensionamento - As= … Asl = …» do RELDTFNG.LST (negativo) e do RELDTFPS.LST (pontas do vão) e tira, de
 cada passo com Asl ≥ 3 cm², o d′ da armadura comprimida que o TQS usou (NBR 6118 17.2.2 e 17.2.4.1, em tf e cm):

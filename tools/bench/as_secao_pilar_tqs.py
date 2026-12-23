@@ -1,5 +1,5 @@
 """Aço necessário de uma seção de pilar com os esforços e as barras da LISPIL do TQS, pela conta de seção do Estructo
-(VI.11d3c17): separa a diferença de esforços da diferença da conta da seção, sem processar o edifício.
+(VI.11d3c18): separa a diferença de esforços da diferença da conta da seção, sem processar o edifício.
 
 Uso (na pasta do repositório; cm, mm, tf e tf·cm; nx barras em cada face paralela a x, ny em cada face paralela a y):
     python tools/bench/as_secao_pilar_tqs.py --fck 40 --secao 30x50 --barras 3,5,16 --estribo 6.3 --esforcos 207.3,-3071.6,293.6

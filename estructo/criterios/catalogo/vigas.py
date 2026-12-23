@@ -151,7 +151,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "NBR 6118 17.2.4.1; RELDTFPS do TQS V25 da EST-OP-TRANS-16 (Tipo 1, V6 15 × 50 no P7: As 23,16 e "
                       "Asl 15,24 cm² com CG 14,9 cm) (D-2443)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
-    # VI.11d3c17 (23/12/2026, D-2607): a bitola da comprimida nesse d′ fixo
+    # VI.11d3c18 (23/12/2026, D-2607): a bitola da comprimida nesse d′ fixo
     DefinicaoCriterio("vigas_d_comprimida_bitola", "Vigas do edifício: na armadura dupla, bitola da armadura comprimida "
                       "no d′ da face oposta, cobrimento + máx(estribo; 6 mm) + metade dela (0 = o d′ fixo da seção, com a "
                       "bitola longitudinal dos critérios), mm", "Vigas: dimensionamento", 10.0, 0.0, 40.0,

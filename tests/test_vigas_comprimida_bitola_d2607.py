@@ -1,4 +1,4 @@
-"""D-2607 (VI.11d3c17, 23/12/2026): na armadura dupla do negativo, a comprimida fica em c + máx(φt; 6 mm) + 5 mm (barra ø10),
+"""D-2607 (VI.11d3c18, 23/12/2026): na armadura dupla do negativo, a comprimida fica em c + máx(φt; 6 mm) + 5 mm (barra ø10),
 e a conta das pontas do vão segue até as barras passarem de 6 camadas.
 
 Viga 15 × 50, c = 3 cm, C30 e CA-50 em kgf/cm² (D-2429). Contas à mão (NBR 6118:2023, 17.2.2 e 17.2.4.1) em tf e cm:

@@ -219,7 +219,7 @@ class ParametrosViga:
     # cálculo voltava ao d′ fixo: P7 da V6 do Tipo 1 da EST-OP-TRANS-16, 17,9 × 23,16 cm² do TQS). Critério
     # `vigas_d_comprimida_fixa`; aqui não (o d′ das tracionadas também na comprimida, como antes)
     comprimida_fixa_d: bool = False
-    # VI.11d3c17 (D-2607): bitola (mm) da armadura comprimida nesse d′ fixo = c + máx(φt; 6 mm) + φ/2, como o CAD/Vigas do
+    # VI.11d3c18 (D-2607): bitola (mm) da armadura comprimida nesse d′ fixo = c + máx(φt; 6 mm) + φ/2, como o CAD/Vigas do
     # TQS (φ10); 0 = o d′ fixo da seção (`d_linha`, com `phi_long`). Critério `vigas_d_comprimida_bitola`; aqui 0
     phi_comprimida_d: float = 0.0
 
@@ -1540,7 +1540,7 @@ def _escolha_direta(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
             return None
 
 
-# D-2607 (VI.11d3c17): constantes da conta das pontas do vão no RELDTFPS do TQS. As 22 primeiras passadas lidas (15 × 50, c = 3,
+# D-2607 (VI.11d3c18): constantes da conta das pontas do vão no RELDTFPS do TQS. As 22 primeiras passadas lidas (15 × 50, c = 3,
 # estribos ø5, ø6,3 e ø8) saem na segunda casa com d′ = 4,75 cm = c + 0,5 + 1,25 e x = 0,448·d; o «ycg» das barras é o
 # mesmo com ø5, ø6,3 e ø8 (estribo de 6 mm); a tolerância das barras fica entre 2,99 e 3,05 % (13 edifícios); com mais
 # de 6 camadas o TQS desiste do CG e a conta para
@@ -1556,9 +1556,9 @@ def comprimida_na_conta_do_vao(bw, h, dl, md, par: ParametrosViga, bf, hf, crit,
     do vão (RELDTFPS, «ESQUERDA/DIREITA DO VÃO»), à parte da do negativo (RELDTFNG, `_escolha_direta`). Cada passada
     escolhe na tabela a primeira linha que cobre a As e a seguinte usa o CG dela; para quando o CG não aumenta, e vale a
     As′ da última conta feita (o maior CG). Sem a bitola única do apoio (D-2436): só o lado do vão.
-    D-2607 (VI.11d3c17): d′ inicial, limite x/d, tolerância e estribo do CG próprios desta conta (constantes acima), a
+    D-2607 (VI.11d3c18): d′ inicial, limite x/d, tolerância e estribo do CG próprios desta conta (constantes acima), a
     comprimida em c + máx(φt; 6 mm) + 5 mm, sem parar nos 4 % de Ac da 17.3.5.2.4 (o TQS segue) e parando quando as
-    barras passam de 6 camadas ou da tabela. Só para comparar com o TQS: não dimensiona nem detalha. None fora do caso
+    barras passam de 6 camadas ou da tabela. Não entra na As do dimensionamento. None fora do caso
     (sem a escolha direta da D-2490, positivo ou seção sem solução)."""
     if not (par.escolha_direta_d and par.tabela_barras_d and par.espacamentos_tqs_d and par.bitolas_d) or md >= 0.0:
         return None

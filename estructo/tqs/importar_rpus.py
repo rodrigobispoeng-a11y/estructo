@@ -11,6 +11,7 @@ Unidades: o TQS grava cm; o modelo usa m (o perfil da RPU fica em cm, como o edi
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 
 from estructo.geometria.poligonos import ponto_no_poligono
@@ -206,6 +207,30 @@ def rtes_do_tqs(indice, rpus_por_numero: dict[int, RegiaoProtensaoUniforme]
     return rtes, avisos
 
 
+def hiperestatico_na_grelha(pasta: str | Path) -> bool | None:
+    """D-2599: a grelha da planta no TQS (FOR<nnnn>[M].GRE) tem o caso «Hiperestático de protensão» (o bloco «ENGAST»)?
+    None sem a grelha na pasta."""
+    grelhas = [f for f in Path(pasta).iterdir() if f.is_file() and f.name.upper().startswith("FOR")
+               and f.suffix.upper() == ".GRE"]
+    if not grelhas:
+        return None
+    return any(re.search(rb"^ENGAST", f.read_bytes(), re.M) is not None for f in grelhas)
+
+
+def criterios_sem_hiperestatico(ed, edificio) -> list:
+    """D-2599: os critérios que tiram o hiperestático das RPUs do cálculo, só para COMPARAR com um TQS que não o calculou
+    em nenhuma planta com RPU (OBRA-10, V22: nem as grelhas nem o pórtico têm o caso). Vazio nos outros casos. A importação do
+    programa não usa isto: lá o hiperestático fica, e `importar_rpus` avisa."""
+    from estructo.lajes.hiperestatico import CRITERIO_GRELHA, CRITERIO_PORTICO
+    from estructo.modelo import Criterio
+    com_rpu = {p.nome for p in edificio.pavimentos if getattr(p, "rpus", None)}
+    tem = [hiperestatico_na_grelha(p.ldf.parent) for p in ed.plantas if p.nome in com_rpu and p.ldf is not None]
+    if not tem or any(t is not False for t in tem):
+        return []
+    return [Criterio(c, "Não", "edifício", edificio.id, "TQS: grelhas sem o caso do hiperestático (D-2599)")
+            for c in (CRITERIO_PORTICO, CRITERIO_GRELHA)]
+
+
 def importar_rpus(edificio, pastas: dict[str, Path]) -> list[str]:
     """Na importação pela pasta do TQS: as RPUs vivas de cada planta (`pastas`: id do pavimento → pasta da planta)
     entram em `pavimento.rpus` e as RTE em `pavimento.rtes` (o pavimento não é marcado protendido: ver abaixo). Os cabos em planta NÃO vêm: como no TQS,
@@ -243,4 +268,7 @@ def importar_rpus(edificio, pastas: dict[str, Path]) -> list[str]:
             # (`Edificio.fck_protendidos`); quem decide é o engenheiro (a consistência do editor avisa)
             avisos.append(f"{pav.nome}: {len(novas)} RPU(s) e {len(rtes)} RTE(s) do TQS trazidas para o editor de lajes "
                           f"protendidas ({dats[0].name}; cabos pelo «Gerar todos» do editor)")
+            if hiperestatico_na_grelha(pasta) is False:
+                avisos.append(f"{pav.nome}: o TQS processou a grelha sem o hiperestático de protensão das RPUs; o Estructo o "
+                              "calcula, e os esforços mudam em relação aos do TQS (D-2599)")
     return avisos

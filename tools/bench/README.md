@@ -70,6 +70,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `medir_janelas.py` | do clique até a 1ª pintura de critérios, configurações, estilos, calculadoras etc. (xvfb; `ESTRUCTO_PREPARO_FOLHAS=0` para não medir o preparo das folhas junto) | `xvfb-run -a python medir_janelas.py <raiz> <obra.estr> <saida.json> [n] [filtro]` |
 | `medir_visualizador_esforcos.py` | visualizador de esforços (pórtico e grelhas): abrir, trocar combinação/grandeza/modelo, girar e zoom com e sem o Modelo 3D (transparência), deslizantes, clicar numa barra; o cálculo fica fora (GUARDAR=/LER= um pickle; SO= filtra; PORTICO=0) | `xvfb-run -a -s "-screen 0 1920x1080x24" python medir_visualizador_esforcos.py <raiz> <obra.estr> <saida.json> [pav1,pav2\|-] [n_giros]` |
 | `igual_diagramas.py` | hash dos atores e das cenas do visualizador de esforços em 360 casos, para comparar dois ramos (VE.1–VE.3) | `python igual_diagramas.py <raiz> <obra.estr> <modelos.pk> <saida.json>` |
+| `pe_barra_1cm_tqs.py` | P·e das RPUs nas barras de 1 cm da face do pilar: «ENGAST» do TQS × regra da D-2596 | `python tools/bench/pe_barra_1cm_tqs.py <pasta do edifício TQS>` |
 
 ## Cuidados que já custaram medidas erradas
 

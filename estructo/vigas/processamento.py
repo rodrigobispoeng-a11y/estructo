@@ -143,6 +143,7 @@ def parametros_da_viga(projeto, edificio, pavimento, viga, entrada=None) -> dm.P
                       cg_minimo_positivo_d=bool(valor("vigas_d_cg_minimo_positivo")),  # VI.11c3h (D-2495)
                       escolha_direta_d=bool(valor("vigas_d_escolha_direta")),         # VI.11c3d (D-2490)
                       comprimida_fixa_d=bool(valor("vigas_d_comprimida_fixa")),       # VI.11d2h (D-2443)
+                      phi_comprimida_d=float(valor("vigas_d_comprimida_bitola")),     # VI.11d3c18 (D-2607)
                       estribo_do_vao_d=bool(valor("vigas_d_estribo_do_vao")),           # VI.11y (D-2320)
                       s_minimo_estribo_d=float(valor("vigas_d_estribo_s_minimo")))        # D-2321
     if com_acao:
@@ -194,6 +195,8 @@ def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
                                 juntar_parte_positivos=bool(v("vigas_juntar_parte_positivos")),
                                 # D-2001: ponta das barras de baixo nos apoios internos sem continuidade (CAL.10)
                                 positivo_apoio_interno=str(v("vigas_positivo_apoio_interno")),
+                                # D-2621: barras de baixo até a As′ do negativo com armadura dupla (VI.11d2s7)
+                                comprimida_do_apoio=bool(v("vigas_comprimida_do_apoio_embaixo")),
                                 # D-2003: trecho reto no apoio extremo até o ℓb,nec, o resto em grampos (CAL.12)
                                 ancoragem_reta_no_apoio=bool(v("vigas_ancoragem_reta_no_apoio")),
                                 # D-2110: força a ancorar com a cortante do próprio apoio extremo (CAL.13)

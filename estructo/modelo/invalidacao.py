@@ -29,6 +29,9 @@ Hipótese conservadora (DUVIDAS D-21): desfazer também marca as folhas e nunca 
 SF.3 (23/12/2026): a folha de cortes do edifício e a de perspectivas não mostram cotas, textos, eixos nem cargas, e
 não são marcadas por eles; a folha com um pavimento encartado é marcada quando ele muda; mudar a linha de um corte
 marca as plantas que a desenham e a folha do corte do edifício (`marcar_cortes`; as linhas não passam pelo `Historico`).
+SF.6: criar ou mudar um eixo marca todas as folhas com planta de fôrmas e a da locação geral; o terreno ligado em
+qualquer pavimento, a da locação geral; e o corte do edifício posto noutra folha a marca com qualquer planta.
+SF.5: a tabela geral de cargas muda com as reações, conferidas depois do global (`desenho.tabela_cargas_folha`).
 
 `invalidar_edificio` faz o mesmo para a janela Dados do edifício, que não passa pelo `Historico`.
 """
@@ -157,7 +160,7 @@ def _marcar_desatualizadas(edificio, dif, plantas, alteracoes) -> list[str]:
     if not edificio.folhas:
         return []
     from estructo.desenho.folha import e_armadura
-    from estructo.desenho.planta_folha import e_desenho_da_tela
+    from estructo.desenho.planta_folha import TIPO_PLANTA_CARGAS, e_desenho_da_tela
     from estructo.desenho.verificacao import so_verificacao
     folhas = {f.id: f for f in edificio.folhas}
     novas: list[str] = []
@@ -171,7 +174,8 @@ def _marcar_desatualizadas(edificio, dif, plantas, alteracoes) -> list[str]:
         if entrada.tipo != "DocumentoDesenho":
             continue
         doc = _objetos(entrada)[-1]
-        if e_desenho_da_tela(doc) or so_verificacao(entrada.antes, entrada.depois):
+        cargas = doc.tipo == TIPO_PLANTA_CARGAS      # SF.5: desfazer a atualização traz as cargas antigas de volta
+        if (e_desenho_da_tela(doc) and not cargas) or so_verificacao(entrada.antes, entrada.depois):
             continue
         if por_documento is None:          # uma passada pelas vistas (o processamento muda centenas de detalhes)
             por_documento = {}
@@ -179,16 +183,15 @@ def _marcar_desatualizadas(edificio, dif, plantas, alteracoes) -> list[str]:
                 if v.folha_id in folhas:
                     por_documento.setdefault(v.documento_id, []).append(v.folha_id)
         for f_id in por_documento.get(entrada.id, ()):
-            marcar(folhas[f_id], em.DETALHAMENTO, doc.tipo, doc.nome)
+            marcar(folhas[f_id], em.DETALHAMENTO, doc.tipo, "" if cargas else doc.nome)
     if plantas:
-        mostradas = _plantas_mostradas(edificio)
+        mostradas, do_edificio = _desenhos_nas_folhas(edificio)
         armacao = {f.id for f in edificio.folhas if e_armadura(f.conteudo)}
         mudados = {entrada.id: entrada for entrada in (*dif.criados, *dif.alterados, *dif.apagados)
                    if entrada.tipo not in _DOCUMENTACAO and entrada.tipo not in _ANOTACOES}
         for f in edificio.folhas:
-            if f.id not in armacao and _depende_das_plantas(f, plantas, mostradas):
-                for natureza, tipo, nome in _que_a_folha_mostra(f, alteracoes, mostradas):
-                    marcar(f, natureza, tipo, nome)
+            for natureza, tipo, nome in _mudancas_na_folha(f, plantas, alteracoes, mostradas, do_edificio):
+                marcar(f, natureza, tipo, nome)
         if mudados and armacao:
             nomes = {i: next((str(o.nome) for o in _objetos(x) if getattr(o, "nome", "")), "")
                      for i, x in mudados.items()}
@@ -211,6 +214,7 @@ def invalidar(projeto, dif) -> Invalidacao:
         return Invalidacao(dif.edificio_id, (), False, (), 0)
     _marcar_desatualizadas(e, dif, plantas, _alteracoes_do_modelador(dif) if plantas else ())
     marcadas = _marcar_documentacao(e, dif)
+    marcadas += [i for i in _marcar_eixos_e_terreno(e, dif) if i not in marcadas]
     if not plantas:
         return Invalidacao(e.id, (), False, tuple(marcadas), len(marcadas))
     for f_id in _marcar_folhas(e, _alteracoes_do_modelador(dif), plantas):
@@ -231,21 +235,77 @@ def _que_a_folha_mostra(folha, alteracoes, mostradas) -> list:
         return [[em.DADOS, "", ""]]
     if folha.conteudo not in _SO_COM_SOLIDOS or folha.id in mostradas:         # com uma planta posta nela, tudo
         return list(alteracoes)
+    return _com_solido(alteracoes)
+
+
+def _com_solido(alteracoes) -> list:
     return [a for a in alteracoes if a[0] != em.ANOTACAO and a[1] not in _SEM_SOLIDO]
 
 
-def _plantas_mostradas(edificio) -> dict[str, set[str]]:
-    """{id da folha: ids dos pavimentos das plantas de fôrmas nela} (o próprio e os encartados), sem montar os
-    documentos pendentes (M10)."""
-    from estructo.desenho.planta_folha import TIPO_PLANTA
+def _mudancas_na_folha(folha, plantas, alteracoes, mostradas, do_edificio) -> list:
+    """O que mudou no desenho da folha com as `plantas` alteradas; [] = nada. SF.6: o corte do edifício posto na folha de
+    um pavimento (ou de armação) muda com o sólido de qualquer planta."""
+    from estructo.desenho.planta_folha import TIPO_CORTE_EDIFICIO
+    if _depende_das_plantas(folha, plantas, mostradas):
+        return _que_a_folha_mostra(folha, alteracoes, mostradas)
+    if TIPO_CORTE_EDIFICIO in do_edificio.get(folha.id, ()) and (not alteracoes or _com_solido(alteracoes)):
+        # não a fôrma do elemento: na folha de armação ela quer dizer «o detalhe espera o global»
+        return [[em.DETALHAMENTO, TIPO_CORTE_EDIFICIO, ""]]
+    return []
+
+
+def _desenhos_nas_folhas(edificio) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    """({id da folha: ids dos pavimentos das plantas de fôrmas nela, o próprio e os encartados}, {id da folha: tipos dos
+    desenhos do edifício inteiro nela, `planta_folha.TIPOS_DO_EDIFICIO`}), sem montar os documentos pendentes (M10)."""
+    from estructo.desenho.planta_folha import TIPO_PLANTA, TIPOS_DO_EDIFICIO
     from estructo.modelo.documentos_sob_demanda import campo_do_item, id_do_item, itens_crus
-    pavimento = {id_do_item(d): campo_do_item(d, "pavimento_id", "") for d in itens_crus(edificio.documentos)
-                 if campo_do_item(d, "tipo") == TIPO_PLANTA}
-    saida: dict[str, set[str]] = {}
+    pavimento, tipos = {}, {}
+    for d in itens_crus(edificio.documentos):
+        tipo = campo_do_item(d, "tipo")
+        if tipo == TIPO_PLANTA:
+            pavimento[id_do_item(d)] = campo_do_item(d, "pavimento_id", "")
+        elif tipo in TIPOS_DO_EDIFICIO:
+            tipos[id_do_item(d)] = tipo
+    mostradas: dict[str, set[str]] = {}
+    do_edificio: dict[str, set[str]] = {}
     for v in edificio.vistas_folha:
         if pavimento.get(v.documento_id):
-            saida.setdefault(v.folha_id, set()).add(pavimento[v.documento_id])
-    return saida
+            mostradas.setdefault(v.folha_id, set()).add(pavimento[v.documento_id])
+        elif v.documento_id in tipos:
+            do_edificio.setdefault(v.folha_id, set()).add(tipos[v.documento_id])
+    return mostradas, do_edificio
+
+
+def _plantas_mostradas(edificio) -> dict[str, set[str]]:
+    return _desenhos_nas_folhas(edificio)[0]
+
+
+def _marcar_eixos_e_terreno(edificio, dif) -> list[str]:
+    """SF.6: os eixos são do edifício (a entrada não tem pavimento) e aparecem em todas as plantas de fôrmas e na locação
+    geral; a locação geral também mostra o terreno, da referência externa de qualquer pavimento. Devolve os ids das
+    folhas emitidas que passaram a «Atualizar»."""
+    entradas = (*dif.criados, *dif.alterados, *dif.apagados)
+    eixos = any(x.tipo == "Eixo" for x in entradas)
+    terreno = any(x.tipo == "DesenhoPlanta" and _leva_terreno(o) for x in entradas for o in _objetos(x))
+    if not (eixos or terreno) or not edificio.folhas:
+        return []
+    from estructo.desenho.planta_folha import TIPO_LOCACAO_GERAL
+    mostradas, do_edificio = _desenhos_nas_folhas(edificio)
+    marcadas = []
+    for f in edificio.folhas:
+        geral = TIPO_LOCACAO_GERAL in do_edificio.get(f.id, ())
+        itens = [[em.ANOTACAO, "Eixo", ""]] if eixos and (geral or f.id in mostradas) else []
+        itens += [[em.ANOTACAO, "DesenhoPlanta", ""]] if terreno and geral else []
+        for item in itens:
+            em.marcar_desatualizada(f, *item)
+            if em.registrar_alteracao(f, *item) and f.id not in marcadas:
+                marcadas.append(f.id)
+    return marcadas
+
+
+def _leva_terreno(desenho) -> bool:
+    from estructo.desenho import referencia_externa as rx
+    return rx.e_referencia(desenho) and bool(rx.config(desenho).get("terreno"))
 
 
 def marcar_cortes(edificio, dono, antes, depois, exceto=frozenset()) -> list[str]:
@@ -291,13 +351,11 @@ def _depende_das_plantas(folha, plantas, mostradas) -> bool:
 def _marcar_folhas(edificio, alteracoes=(), plantas=()) -> list[str]:
     """Mudança no modelador: as folhas emitidas que dependem das plantas alteradas (D-345), com o que mudou."""
     marcadas = []
-    mostradas = _plantas_mostradas(edificio)
+    mostradas, do_edificio = _desenhos_nas_folhas(edificio)
     for folha in edificio.folhas:
         if folha.status not in (em.EMITIDA, ATUALIZAR):
             continue
-        if not _depende_das_plantas(folha, plantas, mostradas):
-            continue
-        mudancas = _que_a_folha_mostra(folha, alteracoes, mostradas)
+        mudancas = _mudancas_na_folha(folha, plantas, alteracoes, mostradas, do_edificio)
         for natureza, tipo, nome in mudancas:
             em.registrar_alteracao(folha, natureza, tipo, nome)
         if mudancas and folha.status == ATUALIZAR:
@@ -320,10 +378,9 @@ def invalidar_edificio(projeto, edificio, referencia) -> Invalidacao:
     plantas = tuple(sorted(k for k in set(antes) | set(agora) if antes.get(k) != agora.get(k)))
     if not plantas:
         return Invalidacao(edificio.id, (), False, (), 0)
-    from estructo.desenho.folha import e_armadura
-    mostradas = _plantas_mostradas(edificio)
+    mostradas, do_edificio = _desenhos_nas_folhas(edificio)
     for f in edificio.folhas:                     # SF.1: as folhas do pavimento mudado ficam desatualizadas
-        if not e_armadura(f.conteudo) and _depende_das_plantas(f, plantas, mostradas):
+        if _mudancas_na_folha(f, plantas, (), mostradas, do_edificio):
             em.marcar_desatualizada(f, em.DADOS, "", "")
     return Invalidacao(edificio.id, plantas, global_obrigatorio(projeto, edificio),
                        tuple(_marcar_folhas(edificio, plantas=plantas)), len(edificio.folhas))
@@ -353,6 +410,36 @@ def marcar_refeitas(projeto, edificio, ids, folhas=None) -> tuple[list[str], lis
         em.marcar_em_dia(f)
         em_dia.append(f.titulo)
     return em_dia, falta_global
+
+
+def detalhes_refeitos(edificio, gerados) -> list[str]:
+    """SF.6: o global acabou de detalhar o edifício (`gerados`: os documentos que ele calculou, já aplicados): a folha de
+    armação deixa de esperar por ele quando todos os detalhes dela saíram deste cálculo e nenhum ficou para trás
+    (editado, verificado ou do TQS, marcados ⚠). O detalhe que mudou já marcou a folha pelo próprio nome. Devolve os
+    títulos das folhas que deixaram de esperar.
+
+    Antes, a espera só acabava com o registro do global no edifício (`processamento.registrar_global`), que nenhum
+    processamento grava: a folha ficava «Desatualizada» para sempre."""
+    from estructo.aplicacoes.detalhar import chave
+    from estructo.desenho.folha import e_armadura
+    from estructo.desenho.planta_folha import e_desenho_da_tela
+    esperando = {f.id: f for f in edificio.folhas
+                 if e_armadura(f.conteudo) and any(n == em.FORMA for n, _t, _n in f.desatualizada)}
+    if not esperando:
+        return []
+    from estructo.modelo.documentos_sob_demanda import por_id
+    calculados = {chave(d) for d in gerados}
+    docs = por_id(edificio.documentos)
+    para_tras = set()
+    for v in edificio.vistas_folha:
+        d = docs.get(v.documento_id) if v.folha_id in esperando else None
+        if d is not None and not e_desenho_da_tela(d) and d.tipo != "detalhe_tipico" and (
+                d.desatualizado or chave(d) not in calculados):
+            para_tras.add(v.folha_id)
+    livres = [f for i, f in esperando.items() if i not in para_tras]
+    for f in livres:
+        f.desatualizada = [x for x in f.desatualizada if x[0] != em.FORMA]
+    return [f.titulo for f in livres]
 
 
 def folhas_desatualizadas(edificio) -> list[str]:

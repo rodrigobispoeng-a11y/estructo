@@ -98,6 +98,7 @@ class VistaMEF(QWidget):
         # plano de trabalho: eixo fixo (0 = X, 1 = Y, 2 = Z) e a cota dele
         self.eixo_plano, self.cota = 1, 0.0
         self.passo = 0.5                                      # m, grade de captura (0 = sem grade)
+        self.fechada = False
         self.ferramenta = "selecionar"
         self.pontos: list[np.ndarray] = []                    # cliques da ferramenta em curso
         self.modelo: mo.Modelo | None = None
@@ -139,6 +140,8 @@ class VistaMEF(QWidget):
 
     def desenhar(self) -> None:
         self._timer.stop()
+        if self.fechada:
+            return
         self.desenhos += 1
         self.ren.ResetCameraClippingRange()
         e = self._fatia()
@@ -992,8 +995,15 @@ class VistaMEF(QWidget):
         return QImage(a.data, w, h, 3 * w, QImage.Format.Format_RGB888).copy()
 
     def encerrar(self) -> None:
+        """Libera o contexto OpenGL, uma vez só; um desenho ainda na fila não pode refazê-lo (`vista3d.widget`, J.7)."""
         self._timer.stop()
+        self._descanso.stop()
+        if self.fechada:
+            return
+        self.fechada = True
         if self.interator is not None:
+            self.interator.setUpdatesEnabled(False)
+            self.interator.hide()
             self.interator.Finalize()
         else:
             self.janela.Finalize()

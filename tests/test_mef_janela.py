@@ -174,7 +174,7 @@ def test_salvar_abrir_csv_e_memorial(j, tmp_path):
 
 
 def test_propriedades(j):
-    d = jn.pn.DialogoPropriedades(j.modelo)
+    d = jn.pn.DialogoPropriedades(j.modelo, j)
     d._novo_material()
     d.secoes.acrescentar(["T", "C35", "T", 12.0, 50.0, 60.0, 10.0])
     mats, secs, esps = d.ler()
@@ -202,7 +202,7 @@ def test_movimento_do_mouse_junta_os_desenhos(j, qapp):
 
 def test_renomear_propriedades_nao_troca_de_ninguem(j):
     j.abrir_modelo(ex.portico_plano())
-    d = jn.pn.DialogoPropriedades(j.modelo)
+    d = jn.pn.DialogoPropriedades(j.modelo, j)
     antes = {b.id: j.modelo.secao(b.secao).medidas for b in j.modelo.barras}
     mat = j.modelo.secoes[0].material
     linha = next(r for r in range(d.materiais.rowCount()) if d.materiais.item(r, 0).text() == mat)
@@ -213,7 +213,7 @@ def test_renomear_propriedades_nao_troca_de_ninguem(j):
     j.aplicar_propriedades(*d.ler(), d.trocas())
     assert {b.id: j.modelo.secao(b.secao).medidas for b in j.modelo.barras} == antes
     assert j.modelo.secoes[0].material == "Outro 2" and j.modelo.secoes[0].nome == "Renomeada"
-    d = jn.pn.DialogoPropriedades(j.modelo)
+    d = jn.pn.DialogoPropriedades(j.modelo, j)
     d.secoes.selectRow(0)
     d.secoes.setCurrentCell(0, 0)
     d.secoes.remover_atual()

@@ -156,7 +156,7 @@ def consolo_duplo(corpo: str = "S1") -> mo.Modelo:
     modelados no livro: placas no chão presas nas duas direções e a carga na seção do pilar. Largura de cálculo igual à soma das
     duas placas. Média das quatro reações no ensaio: 556, 767, 859, 902 e 866 kN; no CSFM do livro (M0): 629, 840, 763, 828 e
     1 085 kN. As barras do pilar e a altura da segunda camada não constam do livro: são hipóteses. O aço dos níveis Ø 4 tem
-    605 MPa e aqui leva o das barras principais. Este modelo dá 525, 697, 640, 677 e 901 kN: de 16 a 18 % abaixo do livro, que passa
+    605 MPa e aqui leva o das barras principais. Este modelo dá 521, 697, 640, 677 e 901 kN: de 16 a 18 % abaixo do livro, que passa
     de 1,1 a 1,2 vezes da compressão fc na área das placas (lb²·fc = 527 kN no S1), limite que aqui se mantém; sobre os
     ensaios, −6 % no S1, −9 % no S2, −25 % no S3 e no S4 e +4 % no S5. Referência: 100 kN por placa, 400 kN no total."""
     n, phi, n2, ramos, passo, placa, fc, fy, fu = PIER_CAPS[corpo]

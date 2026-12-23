@@ -518,6 +518,7 @@ class CalculadoraMEF(QWidget):
         f.addRow(bs)
         if d.exec() == QDialog.DialogCode.Accepted:
             self.copiar_selecao([w.value() for w in passo], vezes.value(), cargas.isChecked(), apoios.isChecked())
+        d.deleteLater()
 
     def copiar_selecao(self, passo, vezes: int, cargas: bool = True, apoios: bool = False) -> None:
         barras = {i for t, i in self.selecao if t == "barra"}
@@ -528,6 +529,7 @@ class CalculadoraMEF(QWidget):
         d = pn.DialogoPropriedades(self.modelo, self)
         if d.exec() == QDialog.DialogCode.Accepted:
             self.aplicar_propriedades(*d.saida, d.trocas())
+        d.deleteLater()                                       # senão fica preso à janela até o programa fechar
 
     def aplicar_propriedades(self, materiais, secoes, espessuras, trocas=({}, {})) -> None:
         """`trocas`: nome antigo → novo das seções e das espessuras renomeadas."""

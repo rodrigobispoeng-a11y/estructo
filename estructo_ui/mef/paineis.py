@@ -75,31 +75,41 @@ class Tabela(QTableWidget):
         self.itemChanged.connect(lambda *_: None if self._enchendo else self.editada.emit())
 
     def encher(self, linhas) -> None:
+        """Reescreve a tabela aproveitando as células: quem chama pode estar dentro do sinal de uma delas, e apagá-la ali
+        derruba o programa."""
+        linhas = list(linhas)
         self._enchendo = True
-        self.setRowCount(0)
-        for linha in linhas:
-            self._por(linha)
-            self.item(self.rowCount() - 1, 0).setData(ORIGEM, linha[0])
+        self.setRowCount(len(linhas))
+        for r, linha in enumerate(linhas):
+            self._por(r, linha)
+            self.item(r, 0).setData(ORIGEM, linha[0])
         self._enchendo = False
 
-    def _por(self, linha) -> None:
-        r = self.rowCount()
-        self.insertRow(r)
+    def _por(self, r: int, linha) -> None:
         for c, (v, (_t, tipo)) in enumerate(zip(linha, self.colunas)):
+            w = self.cellWidget(r, c)
             if isinstance(tipo, (list, tuple)):
-                cb = QComboBox()
-                cb.addItems(list(tipo))
-                cb.setCurrentText(str(v))
-                cb.currentTextChanged.connect(lambda *_: None if self._enchendo else self.editada.emit())
-                self.setCellWidget(r, c, cb)
+                if w is None:
+                    w = QComboBox()
+                    w.currentTextChanged.connect(lambda *_: None if self._enchendo else self.editada.emit())
+                    self.setCellWidget(r, c, w)
+                if [w.itemText(k) for k in range(w.count())] != list(tipo):
+                    w.clear()
+                    w.addItems(list(tipo))
+                w.setCurrentText(str(v))
                 continue
-            it = QTableWidgetItem("" if tipo == "sim" else v if isinstance(v, str) else f"{v:.6g}".replace(".", ","))
+            if w is not None:
+                self.removeCellWidget(r, c)
+            it = self.item(r, c)
+            if it is None:
+                it = QTableWidgetItem()
+                self.setItem(r, c, it)
+            it.setText("" if tipo == "sim" else v if isinstance(v, str) else f"{v:.6g}".replace(".", ","))
             if tipo == "sim":
                 it.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
                 it.setCheckState(Qt.CheckState.Checked if v else Qt.CheckState.Unchecked)
             elif tipo == "numero":
                 it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            self.setItem(r, c, it)
 
     def origens(self) -> list[tuple[str | None, str]]:
         """(nome com que a linha entrou na tabela, None na linha nova; nome atual)."""
@@ -107,7 +117,8 @@ class Tabela(QTableWidget):
 
     def acrescentar(self, linha) -> None:
         self._enchendo = True
-        self._por(linha)
+        self.insertRow(self.rowCount())
+        self._por(self.rowCount() - 1, linha)
         self._enchendo = False
         self.editada.emit()
 

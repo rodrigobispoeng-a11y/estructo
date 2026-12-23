@@ -1,4 +1,4 @@
-# 23/12/2026 — MF.5 a MF.8: concreto armado, exemplos do livro, SAP2000 e consolo
+## 23/12/2026 — MF.5 a MF.8: concreto armado, exemplos do livro, SAP2000 e consolo
 
 - MF.7: a casca fina passou à formulação do SAP2000; elemento a elemento a diferença é 1e-12 e nos oito modelos prontos, 0,000 % em
   deslocamentos, reações e esforços. Com a troca, os testes da análise mudaram de sinal dos momentos (o do SAP2000), de malha
@@ -12,3 +12,6 @@
 - MF.8: botão «Ver tensões» na calculadora de consolos. O consolo padrão resiste a 1,41 vez o ELU, de 1,37 a 1,43 com a malha
   de 2,5 a 5 cm. D-2653.
 - Pendências: ok visual do Eng. Rodrigo; MF.9. A carga última perde a convergência com malha fina demais em zona sem armadura: a tela avisa.
+- Revisão independente: reprovada na 1ª rodada; os 13 pontos foram corrigidos, com teste nos de cálculo e de tela (aço CA-60 sem encruamento, texto de resultado antigo na
+  lateral, combinação ao reabrir o consolo, passos com carga de referência pequena, malha de aço na divisa de áreas, aviso de estribo
+  abaixo da taxa crítica). Junto, dois erros de memória da janela: a tabela apagava a célula em edição e o diálogo de materiais não era liberado.

@@ -23,39 +23,56 @@ from estructo.mef import exemplos as ex  # noqa: E402
 from estructo.mef import modelo as mo  # noqa: E402
 
 SAP = r"C:\Program Files\Computers and Structures\SAP2000 24\SAP2000.exe"
-KN_M_C = 6
-GRUPO = 2                                                     # eItemTypeElm.GroupElm
 
 
 class Sap:
+    """O SAP2000 pela biblioteca .NET dele (pythonnet): não precisa do registro da API no Windows."""
+
     def __init__(self) -> None:
-        import comtypes.client
-        ajuda = comtypes.client.CreateObject("SAP2000v1.Helper")
-        ajuda = ajuda.QueryInterface(comtypes.gen.SAP2000v1.cHelper)
-        self.app = ajuda.CreateObject(SAP)
-        self.app.ApplicationStart(KN_M_C, False)
-        self.m = self.app.SapModel
+        import clr
+        clr.AddReference(str(Path(SAP).with_name("SAP2000v1.dll")))
+        import SAP2000v1
+        self.app = SAP2000v1.cOAPI(SAP2000v1.cHelper(SAP2000v1.Helper()).CreateObject(SAP))
+        self.app.ApplicationStart(SAP2000v1.eUnits.kN_m_C, False, "")
+        self.m = SAP2000v1.cSapModel(self.app.SapModel)
+        self.v1 = SAP2000v1
+        global V1
+        V1 = SAP2000v1
 
     def fechar(self) -> None:
         self.app.ApplicationExit(False)
 
 
+V1 = None
+
+
+def vetor(tipo: str, v) -> object:
+    import System
+    t = getattr(System, tipo)
+    return System.Array[t]([{"Double": float, "Boolean": bool, "String": str}[tipo](x) for x in v])
+
+
+def nada(tipos: str) -> list:
+    """Argumentos por referência das leituras: i = inteiro, s = textos, d = números."""
+    return [0 if t == "i" else vetor("String" if t == "s" else "Double", []) for t in tipos]
+
+
 def certo(ret, o_que: str):
-    """A API devolve 0 (ou uma lista que termina em 0) quando deu certo."""
-    r = ret[-1] if isinstance(ret, (list, tuple)) else ret
+    """A API devolve 0, ou uma sequência que começa em 0 e traz os argumentos por referência."""
+    r = ret[0] if isinstance(ret, (list, tuple)) else ret
     if r != 0:
-        raise RuntimeError(f"SAP2000: {o_que} devolveu {ret}")
-    return ret
+        raise RuntimeError(f"SAP2000: {o_que} devolveu {r}")
+    return ret[1:] if isinstance(ret, (list, tuple)) else ()
 
 
 def montar(s, m: mo.Modelo, r: an.Resultado, caso: str, F: np.ndarray) -> None:
     """Um caso só, «DEAD» sem peso próprio."""
-    certo(s.InitializeNewModel(KN_M_C), "modelo novo")
+    certo(s.InitializeNewModel(V1.eUnits.kN_m_C), "modelo novo")
     certo(s.File.NewBlank(), "arquivo novo")
     certo(s.LoadPatterns.SetSelfWTMultiplier("DEAD", 0.0), "peso próprio")
     g = r.malha
     for x in m.materiais:
-        s.PropMaterial.SetMaterial(x.nome, 1 if x.fck == 0 else 2)
+        s.PropMaterial.SetMaterial(x.nome, V1.eMatType.Concrete)
         certo(s.PropMaterial.SetMPIsotropic(x.nome, x.e * 1000.0, x.nu, 0.0), "material")
         certo(s.PropMaterial.SetWeightAndMass(x.nome, 1, 0.0), "peso do material")
     for x in m.espessuras:
@@ -63,7 +80,7 @@ def montar(s, m: mo.Modelo, r: an.Resultado, caso: str, F: np.ndarray) -> None:
         nome = x.material
         if m.tipo == mo.PLANO and m.deformacao_plana:         # E e ν do estado plano de deformação
             nome = f"{x.material}-EPD"
-            s.PropMaterial.SetMaterial(nome, 2)
+            s.PropMaterial.SetMaterial(nome, V1.eMatType.Concrete)
             certo(s.PropMaterial.SetMPIsotropic(nome, e.e * 1000.0 / (1 - e.nu ** 2), e.nu / (1 - e.nu), 0.0), "material")
             certo(s.PropMaterial.SetWeightAndMass(nome, 1, 0.0), "peso do material")
         certo(s.PropArea.SetShell_1(x.nome, 2 if x.espessa else 1, True, nome, 0.0, x.t, x.t), "espessura")
@@ -74,16 +91,16 @@ def montar(s, m: mo.Modelo, r: an.Resultado, caso: str, F: np.ndarray) -> None:
     preso, mola = an._apoios(m, g, len(g.nos))
     for k, (pr, ml) in enumerate(zip(preso.reshape(-1, 6), mola.reshape(-1, 6))):
         if pr.any():
-            certo(s.PointObj.SetRestraint(f"n{k}", [bool(v) for v in pr]), "apoio")
+            certo(s.PointObj.SetRestraint(f"n{k}", vetor("Boolean", pr)), "apoio")
         if (ml > 0).any():
-            certo(s.PointObj.SetSpring(f"n{k}", [float(v) for v in ml]), "mola")
+            certo(s.PointObj.SetSpring(f"n{k}", vetor("Double", ml)), "mola")
         if np.abs(F[k]).max() > 0:
-            certo(s.PointObj.SetLoadForce(f"n{k}", "DEAD", [float(v) for v in F[k]]), "carga")
+            certo(s.PointObj.SetLoadForce(f"n{k}", "DEAD", vetor("Double", F[k])), "carga")
     for k, (q, a) in enumerate(zip(g.quads.tolist(), g.area.tolist())):
-        certo(s.AreaObj.AddByPoint(4, [f"n{i}" for i in q], "", m.area(a).espessura, f"a{k}"), "área")
+        certo(s.AreaObj.AddByPoint(4, vetor("String", [f"n{i}" for i in q]), "", m.area(a).espessura, f"a{k}"), "área")
         kv = m.area(a).mola
         if kv > 0:
-            certo(s.AreaObj.SetSpring(f"a{k}", 1, kv, 1, "", -1, 1, 3, [0.0, 0.0, 0.0], 0.0, False, "Local"), "apoio elástico")
+            certo(s.AreaObj.SetSpring(f"a{k}", 1, kv, 1, "", -1, 1, 3, vetor("Double", [0, 0, 0]), 0.0, False, "Local"), "apoio elástico")
     fat = r.fatores(caso)
     q0, dq = r.trecho_q @ fat, r.trecho_dq @ fat
     for k, t in enumerate(g.trechos):
@@ -93,13 +110,14 @@ def montar(s, m: mo.Modelo, r: an.Resultado, caso: str, F: np.ndarray) -> None:
         comp = max(x.s1 for x in g.trechos if x.barra == t.barra)
         sol_i, sol_j = b.rotula_i and t.s0 < 1e-9, b.rotula_j and abs(t.s1 - comp) < 1e-9
         if sol_i or sol_j:
-            certo(s.FrameObj.SetReleases(f"b{k}", [False] * 4 + [sol_i] * 2, [False] * 4 + [sol_j] * 2, [0.0] * 6, [0.0] * 6), "rótula")
+            certo(s.FrameObj.SetReleases(f"b{k}", vetor("Boolean", [False] * 4 + [sol_i] * 2),
+                                         vetor("Boolean", [False] * 4 + [sol_j] * 2), vetor("Double", [0] * 6), vetor("Double", [0] * 6)), "rótula")
         # eixos locais do SAP2000: 1 ao longo da barra, 2 para cima (o nosso z), 3 = 1 × 2 (o nosso −y)
         for nosso, dele, sinal in ((0, 1, 1.0), (2, 2, 1.0), (1, 3, -1.0)):
             a, c = sinal * q0[k, nosso], sinal * (q0[k, nosso] + dq[k, nosso])
             if max(abs(a), abs(c)) > 1e-12:
                 certo(s.FrameObj.SetLoadDistributed(f"b{k}", "DEAD", 1, dele, 0.0, L, a, c, "Local", False, False), "carga na barra")
-    certo(s.Analyze.SetActiveDOF([bool(v) for v in mo.ATIVOS[m.tipo]]), "graus de liberdade")
+    certo(s.Analyze.SetActiveDOF(vetor("Boolean", mo.ATIVOS[m.tipo])), "graus de liberdade")
 
 
 def secao(m: mo.Modelo, x: mo.SecaoBarra) -> tuple:
@@ -118,13 +136,13 @@ def ler(s, r: an.Resultado) -> dict[str, np.ndarray]:
     s.Results.Setup.DeselectAllCasesAndCombosForOutput()
     certo(s.Results.Setup.SetCaseSelectedForOutput("DEAD"), "caso de saída")
     saida = {"desloc": np.zeros((n, 6)), "reacao": np.zeros((n, 6))}
-    x = certo(s.Results.JointDispl("ALL", GRUPO), "deslocamentos")
+    x = certo(s.Results.JointDispl("ALL", V1.eItemTypeElm.GroupElm, *nada("issss" + 7 * "d")), "deslocamentos")
     saida["desloc"][nomes(x[1])] = np.array(x[6:12]).T
-    x = certo(s.Results.JointReact("ALL", GRUPO), "reações")
+    x = certo(s.Results.JointReact("ALL", V1.eItemTypeElm.GroupElm, *nada("issss" + 7 * "d")), "reações")
     if x[0]:
         saida["reacao"][nomes(x[1])] = np.array(x[6:12]).T
     if len(r.quads):
-        x = certo(s.Results.AreaForceShell("ALL", GRUPO), "esforços das áreas")
+        x = certo(s.Results.AreaForceShell("ALL", V1.eItemTypeElm.GroupElm, *nada("isssss" + 18 * "d")), "esforços das áreas")
         # F11, F22, F12, FMax, FMin, FAngle, FVM, M11, M22, M12, MMax, MMin, MAngle, V13, V23, VMax, VAngle
         v = np.array([x[7 + k] for k in (0, 1, 2, 7, 8, 9, 13, 14)]).T
         no = {(e, i): r.quads[e, k] for e, q in enumerate(r.malha.quads.tolist()) for k, i in enumerate(q)}
@@ -134,7 +152,7 @@ def ler(s, r: an.Resultado) -> dict[str, np.ndarray]:
         np.add.at(cont, alvo, 1.0)
         saida["areas"] = soma / cont[:, None]
     if r.malha.trechos:
-        x = certo(s.Results.FrameForce("ALL", GRUPO), "esforços das barras")
+        x = certo(s.Results.FrameForce("ALL", V1.eItemTypeElm.GroupElm, *nada("isdsdss" + 7 * "d")), "esforços das barras")
         saida["barra"], saida["x"] = np.array(nomes(x[1])), np.array(x[2])
         saida["barras"] = np.array(x[8:14]).T                 # P, V2, V3, T, M2, M3
     return saida

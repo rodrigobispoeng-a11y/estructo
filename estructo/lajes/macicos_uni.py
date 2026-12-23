@@ -85,7 +85,7 @@ def _seguidos(indices) -> list[list[int]]:
 def malha(pecas, intereixo: float, furos=(), capiteis=(), faces=(None, None)) -> MalhaMacica | None:
     """A malha das regiões sem peça. `pecas`, `furos` e `capiteis`: caixas (s0, s1, t0, t1); `faces`: s das faces das vigas
     em que as nervuras apoiam (None: sem a face). None fora dos casos lidos no TQS: peça que falta sem furo nem capitel,
-    região na primeira ou na última fileira ou coluna sem capitel, capitel que não é de canto, furo e capitel juntos."""
+    região na primeira ou na última fileira ou coluna sem capitel, capitel que não é de canto, furo e capitel juntos, furo de junta a junta."""
     colunas, fileiras = _faixas((p[0], p[1]) for p in pecas), _faixas((p[2], p[3]) for p in pecas)
     if not colunas or not fileiras:
         return None
@@ -121,13 +121,16 @@ def malha(pecas, intereixo: float, furos=(), capiteis=(), faces=(None, None)) ->
             f = fs[0]
             if na_ponta or na_borda or f[0] < s0 - TOL or f[1] > s1 + TOL or f[2] < t0 - TOL or f[3] > t1 + TOL:
                 return None
-            _do_furo(saida, regiao, colunas, fileiras, meia, f)
+            if not _do_furo(saida, regiao, colunas, fileiras, meia, f):
+                return None
         elif not (na_ponta and na_borda and _do_capitel(saida, regiao, colunas, fileiras, meia, cs[0], faces)):
             return None
     return saida if usados == len(furos) + len(capiteis) else None
 
 
-def _do_furo(m: MalhaMacica, regiao: set, colunas, fileiras, meia: float, furo) -> None:
+def _do_furo(m: MalhaMacica, regiao: set, colunas, fileiras, meia: float, furo) -> bool:
+    """False se o furo vai de junta a junta das peças: sem faixa maciça antes ou depois dele não há transversal, e a nervura
+    cortada ficaria solta."""
     fs0, fs1, ft0, ft1 = furo
     jj = sorted({j for _i, j in regiao})
     cortes: list = []
@@ -173,9 +176,12 @@ def _do_furo(m: MalhaMacica, regiao: set, colunas, fileiras, meia: float, furo) 
                     m.linha("s", meio(q), meio(aqui[0]), meio(aqui[-1]), q[1] - q[0])
     antes = [meio((a, b)) for a, b, _j in faixas if b <= fs0 + 1e-6]
     depois = [meio((a, b)) for a, b, _j in faixas if a >= fs1 - 1e-6]
+    if not antes or not depois:
+        return False
     for t in sorted({round(v, 6) for i, _j in regiao for v in (fileiras[i][0] - meia, fileiras[i][1] + meia)}):
         if ft0 < t < ft1:
-            m.cortadas.setdefault(t, []).append((max(antes) if antes else fs0, min(depois) if depois else fs1))
+            m.cortadas.setdefault(t, []).append((max(antes), min(depois)))
+    return True
 
 
 def _do_capitel(m: MalhaMacica, regiao: set, colunas, fileiras, meia: float, cap, faces) -> bool:

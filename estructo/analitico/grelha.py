@@ -2457,9 +2457,15 @@ class _Gerador:
                 any(pg.ponto_no_poligono(pg.centroide([tuple(q) for q in p]), caixa) != pg.FORA for p in pilares):
             return None
         if vazados or capiteis:
-            if self._macicos_uni(n, dv, vazados, capiteis, (None, None), (lo, hi)) is None:
+            # a face de cada viga em que as nervuras apoiam: a borda dela mais perto das peças, na largura das fileiras
+            def bordas(lado):
+                return [f(q[1 - k] for q in v) for v in vigas for f in [max if lado == 0 else min]
+                        if min(q[k] for q in v) < max(perp) and max(q[k] for q in v) > min(perp)]
+            faces = (max((b for b in bordas(0) if b <= lo + folga), default=None),
+                     min((b for b in bordas(1) if b >= hi - folga), default=None))
+            if self._macicos_uni(n, dv, vazados, capiteis, faces, (lo, hi)) is None:
                 return None
-            self._uni_pedido = (n, dv, vazados, capiteis)
+            self._uni_pedido = (n, dv, vazados, capiteis, faces)
         else:
             self._uni_pedido = None
         return min(perp), max(perp), lo, hi
@@ -2467,7 +2473,7 @@ class _Gerador:
     @staticmethod
     def _macicos_uni(n, dv: str, vazados, capiteis, faces, pontas):
         """`lajes.macicos_uni.malha` com as caixas nas coordenadas da nervura (s ao longo dela, t na transversal). Sem as
-        `faces` (só para saber se o caso é dos lidos), a ponta da malha de peças. None: polígono que não é retângulo
+        `faces` (lado sem viga), a ponta da malha de peças. None: polígono que não é retângulo
         nos eixos, ou caso não lido."""
         from estructo.lajes import macicos_uni as mu
         from estructo.modelo import formas_nervura as fn
@@ -2490,14 +2496,10 @@ class _Gerador:
 
     def macicos_da_unidirecional(self, linhas, limites) -> None:
         """VI.11e3h (D-2556 e D-2557): põe na malha as barras das regiões maciças do furo e do capitel da nervurada
-        unidirecional. As faixas das pontas (`faixas_de_borda`) já estão nas linhas e dão as faces das vigas."""
-        n, dv, vazados, capiteis = self._uni_pedido
+        unidirecional. As faixas das pontas (`faixas_de_borda`) já estão nas linhas."""
+        n, dv, vazados, capiteis, faces = self._uni_pedido         # as mesmas faces do aceite: não volta None aqui
         outra = "y" if dv == "x" else "x"
-        lo, hi = self._nerv["pontas_uni"][2:]
-        transv = self._nerv.get("transversais_borda", {}).get(outra, {})
-        faces = tuple(next((c + k * b / 2 for c, b in transv.items() if (c < lo) == (k < 0)), p)
-                      for k, p in ((-1, lo), (1, hi)))
-        m = self._macicos_uni(n, dv, vazados, capiteis, faces, (lo, hi))
+        m = self._macicos_uni(n, dv, vazados, capiteis, faces, self._nerv["pontas_uni"][2:])
         eixo = {"s": dv, "t": outra}
 
         def na_malha(d, c):

@@ -316,14 +316,16 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     return res
 
 
-def _furos_da_macica(edificio, pav, lida, ocorrencia) -> list:
-    """L.7c4 (D-508): os furos da laje maciça e as aberturas do pavimento hospedadas nela (contornos, m)."""
+def _furos_da_macica(edificio, pav, lida, ocorrencia, pela_area: bool = False) -> list:
+    """L.7c4 (D-508): os furos da laje maciça e as aberturas do pavimento hospedadas nela (contornos, m). `pela_area`: também
+    a abertura sem a laje gravada que cai nela, como a malha da unidirecional a acha (D-2558)."""
+    from estructo.geometria import poligonos as pg
     from estructo.modelo import pavimento_tipo as pt
     furos = [list(f) for f in lida.furos if len(f) >= 3]
     for a in getattr(pav, "aberturas", ()):
-        if a.laje_id == lida.id:
+        if a.laje_id == lida.id or pela_area:
             c = pt.ler(a, pav.id, ocorrencia).contorno
-            if len(c) >= 3:
+            if len(c) >= 3 and (not pela_area or pg.area_comum(c, lida.contorno) > 1e-6):
                 furos.append(list(c))
     return furos
 
@@ -693,7 +695,7 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
     try:
         # L.10n5 (D-504): laje lisa nervurada (com capitel) pode ter borda livre, sem viga de contorno
         uni = n.forma.tipo != "bidirecional"
-        furos = _furos_da_macica(edificio, pav, lida, ocorrencia) if uni else []
+        furos = _furos_da_macica(edificio, pav, lida, ocorrencia, pela_area=True) if uni else []
         lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam,
                               cobrimento_borda=par.cobrimento if getattr(n, "capiteis", None) else None,
                               furos=furos or None)
@@ -735,6 +737,8 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
             for p in lp.armacao.posicoes:
                 if p.direcao == transversal:
                     nv.restringir_as_faixas(p, lp.nervurada.faixas_no_apoio(p.faixas[0].chave))
+            _capiteis_na_borda(lp, par, dobra_extremo=dobra, negativo_submultiplo=submultiplo, negativo_minimo_cm=minimo,
+                               negativo_dobra_viga_cm=dobra_viga, negativo_dobra_no_vao=False)
         # os positivos por nervura primeiro (N1, N2...), depois os negativos
         positivos = nv.armar_positivos(lp.nervurada, par.cobrimento, dobra)
         # fatia 8 (D-502): complementares e negativos das regiões maciças
@@ -822,6 +826,26 @@ def _negativos_dos_capiteis(lados, d, par, existente: float) -> list:
         if cam.as_necessaria > 1e-9:
             saida.append((cam, [nv.FaixaDoApoio((t0 + t1) / 2, t1 - t0)]))
     return saida
+
+
+def _capiteis_na_borda(lp, par, **como_armar) -> None:
+    """D-2558: o negativo de borda do capitel da unidirecional junto da viga sem laje do outro lado, por metro na largura dele: a
+    mínima de borda da seção cheia, menos o negativo geral do apoio que já passa ali (só na direção das nervuras)."""
+    d_nerv = lp.nervurada.ordem[0]
+    gerais = {c.lado: c.as_efetiva for c in lp.dimensionamento.camadas if c.papel == dm.NEGATIVA_BORDA and c.direcao == d_nerv}
+    for lado, partes in lp.nervurada.negativos_capitel.items():
+        ap = lp.painel.apoios[lado]
+        if ap.vizinha_id or ap.livre or not par.negativo_de_borda:
+            continue
+        for t0, t1, m in partes:
+            cam = nv.negativo_das_faixas(lp.painel, lado, lado[0], None, par, borda=True, existente=gerais.get(lado, 0.0), m=m)
+            if cam.as_necessaria <= 1e-9:
+                continue
+            for p in am.armar(dm.DimensionamentoLaje(lp.painel, lp.momentos, par, [cam]), **como_armar).posicoes:
+                nv.restringir_as_faixas(p, [nv.FaixaDoApoio((t0 + t1) / 2, t1 - t0)])
+                lp.armacao.posicoes.append(p)
+            lp.dimensionamento.camadas.append(cam)
+            lp.avisos += [f"{cam.papel} {lado}: {a}" for a in cam.avisos]
 
 
 def _no_painel(contorno, painel) -> bool:

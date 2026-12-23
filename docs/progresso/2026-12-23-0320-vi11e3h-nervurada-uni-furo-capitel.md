@@ -14,5 +14,10 @@ rodaram no TQS V26.8 do notebook, e a malha, as cargas, a rigidez e o aço foram
 Capturas: `docs/capturas/VI.11e3h-*.png` (`tools/bench/capturar_plantas_lajes.py`). Testes: `test_grelha_nervurada_uni_cargas_d2558.py`,
 `test_laje_nervurada_uni_furo_aco_d2558.py` e `test_trelicada_furo_no_bloco_d2553.py`.
 
+Revisão independente: reprovou na 1ª rodada por casos fora do modelo medido, corrigidos com teste em
+`test_laje_nervurada_uni_fora_do_medido_d2558.py`: capitel afastado da viga e furo de junta a junta derrubavam o pavimento (agora só a
+laje é recusada); capitel junto de viga de borda sem a mínima negativa; estribo da nervura cortada invadindo o furo com carga maior;
+barras do capitel sobre as da faixa da ponta.
+
 Pendências: capitel fora do canto e furo junto da borda seguem na malha antiga e recusados no dimensionamento; estribo da faixa maciça
 estreita só com aviso.

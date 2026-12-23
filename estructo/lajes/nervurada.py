@@ -1290,7 +1290,9 @@ def _faixas_de_estribos(dim: "DimensionamentoNervurada") -> list:
             # «pelo maior»: a nervura da borda com outra bitola fica com faixa própria; lição 37 do HANDOFF)
             for n in ns:
                 e = do_lado(n)
-                if e is not None and grupo and (do_lado(grupo[-1]).phi, do_lado(grupo[-1]).ramos) == (e.phi, e.ramos):
+                # D-2558: a nervura que para no furo não divide a faixa com a inteira (a região dela acaba antes)
+                if e is not None and grupo and n.pontas == grupo[-1].pontas and (
+                        do_lado(grupo[-1]).phi, do_lado(grupo[-1]).ramos) == (e.phi, e.ramos):
                     grupo.append(n)
                     continue
                 fecha()
@@ -1650,6 +1652,9 @@ def _macicos_dos_trechos(res: DimensionamentoNervurada, trechos: list, nervura, 
             ts = [t for t in trechos if t.capitel == k and t.direcao == d]
             x0, y0, x1, y1 = reg.caixa_macica
             t0, t1 = (y0, y1) if d == "x" else (x0, x1)
+            # a caixa começa no eixo da viga, e a faixa da ponta na face dela
+            g0, g1 = (painel.faces("y" if d == "x" else "x"))
+            t0, t1 = max(t0, g0), min(t1, g1)
             for n in res.faixas_macicas(d):                  # a faixa da ponta já tem as barras dela, de apoio a apoio
                 a, b = n.coord - n.faixa / 2, n.coord + n.faixa / 2
                 if a <= t0 + 1e-3 < b < t1:

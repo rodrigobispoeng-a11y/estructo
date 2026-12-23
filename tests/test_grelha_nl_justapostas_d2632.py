@@ -11,7 +11,8 @@ from tools.obra_padrao_lajes_tqs import projeto_lajes
 
 AE = 210000.0 / 26838.0            # Es/Ecs do C30 (8.2.8, αE = 1,0)
 FCT = 0.2896                       # kN/cm²
-H, HF, BF, DL = 16.0, 4.0, 25.0, 2.5            # cm: h 16, capa 4, mesa de 25 e armadura a 2,5 cm da face
+H, HF, DL = 16.0, 4.0, 2.5                       # cm: h 16, capa 4 e armadura a 2,5 cm da face
+MESA = {13.0: 13.0, 11.67: 68.0 / 3.0}          # cm, no FOR0003M.GRE do TQS V26: retângulo com 13; (35 + 33)/3 com 11,67
 AS = 0.69                          # cm² embaixo em cada vigota
 
 
@@ -26,15 +27,16 @@ def modelo():
 
 def _propriedades_a_mao(bw):
     """(I homogeneizada no estádio I, Mr, III) no momento positivo (cm⁴ e kN·cm), y a partir da face de cima."""
-    a1, a2, at = bw * H, (BF - bw) * HF, (AE - 1.0) * AS
+    bf = MESA[round(bw, 2)]
+    a1, a2, at = bw * H, (bf - bw) * HF, (AE - 1.0) * AS
     d = H - DL
     y = (a1 * H / 2 + a2 * HF / 2 + at * d) / (a1 + a2 + at)
-    i1 = (bw * H ** 3 / 12 + a1 * (H / 2 - y) ** 2 + (BF - bw) * HF ** 3 / 12 + a2 * (y - HF / 2) ** 2 + at * (d - y) ** 2)
-    mr = 1.2 * FCT * i1 / (H - y)
-    n = AE * AS                                                          # linha neutra na mesa: BF·x²/2 = n·(d − x)
-    x = (-n + (n * n + 2.0 * BF * n * d) ** 0.5) / BF
+    i1 = (bw * H ** 3 / 12 + a1 * (H / 2 - y) ** 2 + (bf - bw) * HF ** 3 / 12 + a2 * (y - HF / 2) ** 2 + at * (d - y) ** 2)
+    mr = (1.5 if bf == bw else 1.2) * FCT * i1 / (H - y)                 # 17.3.1: retângulo 1,5; T 1,2
+    n = AE * AS                                                          # linha neutra na mesa: bf·x²/2 = n·(d − x)
+    x = (-n + (n * n + 2.0 * bf * n * d) ** 0.5) / bf
     assert x < HF
-    return i1, mr, BF * x ** 3 / 3 + n * (d - x) ** 2
+    return i1, mr, bf * x ** 3 / 3 + n * (d - x) ** 2
 
 
 def test_justaposta_fissura(modelo):

@@ -732,26 +732,45 @@ def largura_comprimida(cubetas, direcao: str, coord: float, largura: float) -> f
     return max(largura - ocupado, 0.0)
 
 
-def vigotas_dos_enchimentos(cubetas, direcao: str, faces: tuple, base: float, largura: float | None = None) -> list:
-    """Coordenadas transversais das vigotas entre as fileiras de enchimentos (D-447): uma no meio de cada intervalo
-    entre duas fileiras vizinhas (n lado a lado onde o intervalo é de n bases: vigotas justapostas) e uma encostada por fora em cada fileira das pontas, quando o centro dela cai entre as
-    faces das vigas laterais. `faces`: (início, fim) do vão livre na transversal; `base`: largura da vigota (m).
-    `largura` (D-1395, critério `lajes_trelicada_largura_vigota`): a largura da base da vigota de fábrica que conta as
-    justapostas, n = arredondado(vão / largura); o TQS conta com 13 cm (vão de 35 cm entre blocos → 3 justapostas a
-    11,67 cm, OBRA-3 e OBRA-10; com a base de 9 cm do intereixo − bloco saíam 4). None: a `base`."""
+def barras_do_macico(vao: float, largura: float) -> int:
+    """Em quantas barras o TQS V26 divide um vão maciço de largura `vao` (m), com vigotas de `largura` (13 cm): inteiro(vão /
+    largura + 1/3), no mínimo 1. Mede: 1 até 20,5 cm, 2 de 22 a 34,5, 3 de 35 a 46 e 4 de 48 a 55 (tiras de shaft, D-2545; vãos
+    entre blocos do EST-OP-LAJES-JUSS, D-2632)."""
+    return max(1, int(vao / largura + 1.0 / 3.0 + 1e-9)) if largura > 0 else 1
+
+
+def vaos_entre_fileiras(cubetas, direcao: str) -> list:
+    """[(início, fim)] na transversal dos vãos maciços entre duas fileiras vizinhas de enchimentos."""
     k = 1 if direcao == "x" else 0
+    fileiras = _fileiras(cubetas, k)
+    return [(b0, a1) for (_a0, b0), (a1, _b1) in zip(fileiras, fileiras[1:])]
+
+
+def _fileiras(cubetas, k: int) -> list:
+    """[(início, fim)] das fileiras de enchimentos na coordenada `k`, as sobrepostas juntas."""
     faixas = []
     for c in cubetas:
         t = [q[k] for q in c.contorno]
         faixas.append((min(t), max(t)))
-    if not faixas:
-        return []
     fileiras: list = []
     for a, b in sorted(faixas):
         if fileiras and a < fileiras[-1][1] - 1e-3:          # a mesma fileira (ou sobreposta)
             fileiras[-1] = (min(fileiras[-1][0], a), max(fileiras[-1][1], b))
         else:
             fileiras.append((a, b))
+    return fileiras
+
+
+def vigotas_dos_enchimentos(cubetas, direcao: str, faces: tuple, base: float, largura: float | None = None) -> list:
+    """Coordenadas transversais das vigotas entre as fileiras de enchimentos (D-447): uma no meio de cada intervalo
+    entre duas fileiras vizinhas (n lado a lado onde o intervalo é de n bases: vigotas justapostas) e uma encostada por fora em cada fileira das pontas, quando o centro dela cai entre as
+    faces das vigas laterais. `faces`: (início, fim) do vão livre na transversal; `base`: largura da vigota (m).
+    `largura` (D-1395, critério `lajes_trelicada_largura_vigota`): a largura da base da vigota de fábrica que conta as
+    justapostas (`barras_do_macico`, D-2632); o TQS conta com 13 cm (vão de 35 cm entre blocos → 3 justapostas a
+    11,67 cm, OBRA-3 e OBRA-10; com a base de 9 cm do intereixo − bloco saíam 4). None: a `base`."""
+    fileiras = _fileiras(cubetas, 1 if direcao == "x" else 0)
+    if not fileiras:
+        return []
     # entre duas fileiras: uma vigota por base que cabe no intervalo (vigotas justapostas sob alvenaria, P.14e: o grupo de
     # 2 ou 3 ocupa quantidade · base e os blocos encostam nele; pedido de 22/11/2026), lado a lado e centradas
     saida = []
@@ -759,7 +778,7 @@ def vigotas_dos_enchimentos(cubetas, direcao: str, faces: tuple, base: float, la
         vao = a1 - b0
         conta = largura if largura and largura > 0 else base
         if vao > 0.25 * base:
-            n = max(1, int(round(vao / conta))) if conta > 0 else 1
+            n = barras_do_macico(vao, conta)
             saida += [b0 + (i + 0.5) * vao / n for i in range(n)]
     f0, f1 = faces
     primeira, ultima = fileiras[0][0] - base / 2, fileiras[-1][1] + base / 2
@@ -774,7 +793,7 @@ def macicos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] = ()
                             pilares: Sequence = ()) -> list:
     """VI.3d (D-1413, hipótese pelo .GRE do TQS V26, OBRA-10 Cobertura L305 junto dos P305–P307 que nascem nela): o
     bloco que falta no meio de uma coluna de blocos (os blocos das duas colunas vizinhas cobrem o buraco) é região
-    maciça, e o TQS a discretiza como as justapostas: n = arredondado(largura do vão / `largura`) barras retangulares
+    maciça, e o TQS a discretiza como as justapostas: n = `barras_do_macico` barras retangulares
     ao longo da vigota (vão / n × h, seção 25 do FOR0007M.GRE: 3 × 13,33 cm no vão de 40 cm), e na transversal uma
     barra no meio de cada faixa do buraco (largura = a faixa), com as faces do pilar que cai no buraco dividindo as
     faixas (no TQS, 22,115 e 22,2268 de cada lado da face 22,144 do P305) e uma faixa de 4/3 · `largura` em cada ponta
@@ -822,7 +841,7 @@ def macicos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] = ()
                 continue
             if any(coberto(colunas[j][2], a, b) < 0.5 * (b - a) for j in (i - 1, i + 1)):
                 continue                           # a faixa atravessa as colunas: travamento (D-1280)
-            n = max(1, int(round(w / largura))) if largura > 0 else 1
+            n = barras_do_macico(w, largura)
             cortes, lo_t, hi_t = {a, b}, t0, t1
             for poli in pilares:
                 ps = [q[k] for q in poli]
@@ -856,7 +875,7 @@ def tiras_dos_shafts(cubetas, direcao: str, furos, largura: float = 0.13, junto:
     inteira dentro do shaft não tem tira (as vigotas e o travamento bastam ali). Sem bloco inteiro de um lado, vai à viga.
 
     A tira larga se divide em barras: 1 até 20,5 cm, 2 de 23,5 a 34,5 e 3 em 40 (as justapostas de 35 cm da OBRA-3 dão 3):
-    n = inteiro(tira / `largura` + 1/3), que reproduz as seis medidas.
+    `barras_do_macico`, que reproduz as seis medidas.
 
     Devolve [{"eixo": t, "b": largura da barra, "vao": (s0, s1), "tira": (t0, t1), "ao_lado": passa ao lado do shaft}], com
     ±inf no `vao` que vai até a viga."""
@@ -892,7 +911,7 @@ def tiras_dos_shafts(cubetas, direcao: str, furos, largura: float = 0.13, junto:
                     cortes.append(v)
             cortes.append(t1)
             for a, z in zip(cortes, cortes[1:]):
-                n = max(1, int((z - a) / largura + 1.0 / 3.0)) if largura > 0 else 1
+                n = barras_do_macico(z - a, largura)
                 livres, ini = [], s0
                 for q in sorted(q for q in barreiras if q[2] < (a + z) / 2 < q[3]):
                     if q[0] - ini > tol:

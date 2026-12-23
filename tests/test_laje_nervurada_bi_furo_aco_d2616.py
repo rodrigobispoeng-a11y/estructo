@@ -73,7 +73,7 @@ def test_tiras_do_furo_como_o_fap(lajes, d, coord):
 
 def test_nervuras_da_l5_como_o_fap(lajes):
     for d, (_du, as_) in NERVURAS_FAP.items():
-        dentro = [n for n in lajes["L5"].nervurada.nervuras[d] if not n.faixa][1:-1]    # sem as duas da borda
+        dentro = [n for n in lajes["L5"].nervurada.nervuras[d] if not n.faixa]    # as duas da borda são faixas (D-2640)
         assert len(dentro) == 8                                        # quatro inteiras e duas cortadas, dois trechos cada
         for n in dentro:
             assert n.as_necessaria == pytest.approx(as_, rel=0.05), (d, n.coord)
@@ -128,13 +128,14 @@ def _ret(x0, y0, x1, y1):
     return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 
 
-CASOS = {"interrompe a faixa junto da viga": _ret(5.1, 7, 5.9, 8), "encosta na viga": _ret(5.0, 7, 5.8, 8),
+CASOS = {"interrompe a faixa junto da viga": _ret(5.1, 7, 5.9, 8), "entre a faixa e a nervura": _ret(5.45, 7, 6.0, 7.6),
+         "encosta na viga": _ret(5.0, 7, 5.8, 8),
          "estreita a faixa junto da viga": _ret(5.3, 7, 6.0, 8), "triangular": [(7, 7), (8, 7), (7, 8)],
          "em L": [(7, 7), (8, 7), (8, 7.4), (7.4, 7.4), (7.4, 8), (7, 8)]}
 
 
 def _malha_e_barras(monkeypatch, furo):
-    """(laje, trechos maciços da malha com esforço de projeto fora da faixa da viga)."""
+    """(laje, trechos maciços da malha com esforço de projeto, com a faixa junto da viga)."""
     monkeypatch.setattr(op, "FURO_NERVURADA", (op.FURO_NERVURADA[0], furo))
     lidos: dict = {}
     original = tu.ler
@@ -144,7 +145,7 @@ def _malha_e_barras(monkeypatch, furo):
         return [replace(t) for t in lidos[painel.nome]]
     monkeypatch.setattr(tu, "ler", ler)
     lp = _lajes(op.projeto_lajes())["L5"]
-    return lp, [t for t in lidos["L5"] if not t.nervura and 5.6 < t.coord < 9.4
+    return lp, [t for t in lidos["L5"] if not t.nervura
                 and t.u1 > 5.075 + 0.10 and t.u0 < 9.925 - 0.10]       # sem a aba de menos de 10 cm entre a viga e o furo
 
 
@@ -185,7 +186,7 @@ def test_furo_a_poucos_centimetros_da_nervura(monkeypatch):
     lp, trechos = _malha_e_barras(monkeypatch, furo)
     assert not lp.erro and _barras_no_furo(lp, furo) == []
     _conferir_que_nada_se_perde(lp, trechos)
-    em_volta = sorted({round(t.coord, 3) for t in trechos if t.direcao == "x" and t.u0 < 7.5 < t.u1})
+    em_volta = sorted({round(t.coord, 3) for t in trechos if t.direcao == "x" and t.u0 < 7.5 < t.u1 and 5.6 < t.coord < 9.4})
     assert em_volta == [6.833, 8.167]                                  # nada em 6,891 nem em 8,110 dentro da moldura
     assert any(abs(t.b - 0.034) < 1e-3 and t.v > 1 for t in trechos)   # a tira fina existe e tem cortante
     assert all(n.faixa == 0 or n.faixa >= 0.06 for ns in lp.nervurada.nervuras.values() for n in ns)

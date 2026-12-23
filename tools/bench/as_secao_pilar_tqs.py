@@ -30,7 +30,7 @@ def as_necessario(fck: float, b: float, h: float, nx: int, ny: int, phi: float, 
     x, y = b / 200.0, h / 200.0
     sec = SecaoConcreto(concreto=Concreto(fck=fck * 0.980665), contornos=[np.array([[-x, -y], [x, -y], [x, y], [-x, y]])],
                         barras=barras, descontar_concreto_nas_barras=desconto)
-    q = [SimpleNamespace(estacao="", n=n * TF, mx=mx * TF / 100.0, my=my * TF / 100.0)]
+    q = [SimpleNamespace(combinacao="", estacao="", n=n * TF, mx=mx * TF / 100.0, my=my * TF / 100.0)]
     lo, hi = (5.05 / phi) ** 2, (49.9 / phi) ** 2
     if not _passa(secao_escalada(sec, hi), q):
         return None

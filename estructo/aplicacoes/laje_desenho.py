@@ -3037,7 +3037,6 @@ def _afastar_chamadas_das_barras(ferros, mm) -> None:
     from estructo.desenho.fonte_romans import largura_do_texto
     alt = fd._altura("texto.corrente")
     banda = (fd.AFASTAMENTO_TEXTO_LAJE_MM + 2.6 * alt) * mm       # duas linhas de texto e o afastamento
-    movidas = False
     for f in ferros:
         if f.meio_chamada is not None or f.meio_reta is not None:   # continuidade em duas linhas: posição própria
             continue
@@ -3066,24 +3065,6 @@ def _afastar_chamadas_das_barras(ferros, mm) -> None:
             continue
         cortes = [lo] + sorted(cruz) + [hi]
         i, j = max(zip(cortes, cortes[1:]), key=lambda s: s[1] - s[0])
-        if j - i < 2 * meia and 2 * (meia - FOLGA_CHAMADA_CRUZAMENTO_MM * mm) <= hi - lo:
-            # ferro mais comprido que o texto: a chamada fica SEMPRE numa linha (Eng. Rodrigo, 22/12/2026). A linha da
-            # faixa da própria barra, se é ela que atrapalha, anda para perto da ponta
-            novo = (i + j) / 2
-            if f.faixa:
-                propria = f.faixa[0][k]
-                cortes = [lo] + sorted(x for x in cruz if abs(x - propria) > 1e-9) + [hi]
-                i, j = max(zip(cortes, cortes[1:]), key=lambda s: s[1] - s[0])
-                if j - i > 2 * meia:
-                    acima = propria > (i + j) / 2
-                    u = (i + 2 * meia + j) / 2 if acima else (i + j - 2 * meia) / 2
-                    f.faixa[0], f.faixa[1] = _faixa_cruzando_em(f, k, u)
-                    novo = (i + u) / 2 if acima else (u + j) / 2
-                    movidas = True
-            sobra = meia - FOLGA_CHAMADA_CRUZAMENTO_MM * mm
-            novo = min(max(novo, lo + sobra), hi - sobra)
-            f.meio_chamada = [novo, a[1]] if horizontal else [a[0], novo]
-            continue
         if j - i < 2 * meia:                   # nenhum pedaço livre cabe a chamada numa linha
             # negativo de continuidade: volta às duas linhas fora da viga comum, de onde a centralização o tirou (a faixa
             # da própria barra, a 0,8 do trecho reto, cruzava o texto; regra de 22/11/2026: texto nunca sob uma linha).
@@ -3105,8 +3086,6 @@ def _afastar_chamadas_das_barras(ferros, mm) -> None:
             continue
         novo = (i + j) / 2
         f.meio_chamada = [novo, a[1]] if horizontal else [a[0], novo]
-    if movidas:
-        _afastar_textos_das_faixas(ferros, mm)
 
 
 def _centrar_chamadas_no_ferro(ferros, mm) -> None:

@@ -114,6 +114,7 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         trelicada_tolerancia_ln=float(_crit(projeto, edificio, "lajes_trelicada_tolerancia_ln", pavimento.id)) / 100.0,
         materiais_kgf_tqs=bool(_crit(projeto, edificio, "lajes_materiais_kgf_tqs", pavimento.id)),   # D-2430
         camadas_tqs=bool(_crit(projeto, edificio, "lajes_altura_util_camadas_tqs", pavimento.id)),   # D-2463
+        uni_minima_alma=bool(_crit(projeto, edificio, "lajes_nervurada_uni_minima_alma", pavimento.id)),     # D-2555
         minima_md_min_tqs=bool(_crit(projeto, edificio, "lajes_minima_md_min_tqs", pavimento.id)))     # D-2463
 
 
@@ -812,7 +813,10 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                         and d in q.nervurada.secoes]
                 try:
                     if secs:
-                        sec = min(secs, key=lambda q: q.h).como_vigota()
+                        sec = min(secs, key=lambda q: q.h)
+                        if not all(q.nervurada is not None and q.nervurada.unidirecional for q in (lp, lb)):
+                            sec = dataclasses.replace(sec, minima_alma=False)      # D-2555: só entre duas unidirecionais
+                        sec = sec.como_vigota()
                         # D-2552: o momento da faixa maciça da unidirecional fica nela, não na nervura da vizinha
                         m = max(q.momentos.negativo.get(la, 0.0) for q, la in ((lp, lado), (lb, lado_b))
                                 if q.nervurada is None or d in q.nervurada.secoes)

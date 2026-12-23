@@ -196,3 +196,80 @@ def test_faixa_estreita_com_uma_barra():
     (n,) = nv.dimensionar_faixas_macicas(N(h=0.30), mom, "y", {1.0: 0.08}, par, None, (8.0, 10.0), 8.0)
     assert n.arranjo.n == 1
     assert nv.espacamento_na_faixa(0.325, 3, 8.0, 0.025) == pytest.approx(0.13)
+
+
+# ---- D-2555 (VI.11e3g): negativos × FOR0003.FAN
+# (laje, lado): {coordenada: Mk tf·m por metro de largura da seção}; toda nervura 12 × 30 leva 0,54 cm² no TQS
+NEGATIVOS = {
+    ("L1", "x1"): {0.665: 0.7497, 4.265: 0.1536, 4.865: 2.8887},
+    ("L2", "y1"): {5.735: 0.1622, 5.135: 2.8494},
+    ("L5", "x0"): {9.265: 0.5363, 9.865: 1.8729},
+}
+
+
+@pytest.mark.parametrize("chave", sorted(NEGATIVOS))
+def test_momentos_negativos_como_o_fan(piso, chave):
+    nome, lado = chave
+    feitas = {round(f.coord, 3): f.m * f.largura for f in piso[3][nome].momentos.faixas[lado]}
+    for coord, mk in NEGATIVOS[chave].items():
+        # kN·m na nervura; meta de 2 % dos esforços: este modelo usa γ = 25 kN/m³, o TQS 2,5 tf/m³ = 24,5 (com o modelo
+        # importado do TQS a diferença é de até 0,4 %, `tools/bench/nervurada_uni_negativos_tqs.py`)
+        assert feitas[coord] == pytest.approx(1.4 * mk * 0.12 * 9.80665, rel=0.02)
+
+
+def _negativos_das_nervuras(lajes):
+    """A primeira camada negativa de cada lado na direção das nervuras (a segunda é a das faixas maciças da vizinha)."""
+    saida = {}
+    for lp in lajes.values():
+        for c in lp.dimensionamento.camadas:
+            if c.papel in (dm.NEGATIVA_BORDA, dm.NEGATIVA_CONTINUIDADE) and c.direcao in lp.nervurada.secoes:
+                saida.setdefault((lp.nome, c.lado), c)
+    return saida
+
+
+def test_minima_do_negativo_pela_alma(piso):
+    """0,15 % · 12 · 30 = 0,54 cm² por nervura (o As gravado no FAN), 0,54 / 0,60 = 0,90 cm²/m, na borda e na
+    continuidade. O maior momento, 4,76 kN·m na nervura de L1 (4,865), pede 0,41 cm²: a mínima governa, como no TQS."""
+    k = 476.0 / (0.85 * 3.0 / 1.4 * 12 * 27.185 ** 2)                      # Md em kN·cm; fcd em kN/cm²
+    as_calc = 476.0 / (27.185 * (1 - (1 - math.sqrt(1 - 2 * k)) / 2) * 50 / 1.15)
+    assert as_calc == pytest.approx(0.409, abs=2e-3) and as_calc < 0.54
+    neg = _negativos_das_nervuras(piso[3])
+    assert {c.papel for c in neg.values()} == {dm.NEGATIVA_BORDA, dm.NEGATIVA_CONTINUIDADE}
+    assert all(c.as_min == pytest.approx(0.54 / 0.60) for c in neg.values())
+
+
+def test_criterio_desligado_volta_a_secao_t(piso):
+    """Seção T: 0,60 · 0,05 + 0,12 · 0,25 = 0,06 m² por nervura, 0,10 m²/m; 0,15 % = 1,50 cm²/m na continuidade e
+    0,67 · 1,50 = 1,005 na borda. As barras são as mesmas: o espaçamento máximo de 20 cm governa (ø6,3 = 1,56 cm²/m)."""
+    from estructo.modelo import Criterio
+    proj = projeto_lajes(True)
+    ed = proj.edificios[0]
+    proj.criterios.append(Criterio("lajes_nervurada_uni_minima_alma", False, "edifício", ed.id))
+    proc = pl.processar_pavimento(proj, ed, ed.pavimentos[1].id)
+    antes = _negativos_das_nervuras({lp.nome: lp for lp in proc.lajes.values()})
+    for c in antes.values():
+        assert c.as_min == pytest.approx(1.50 if c.papel == dm.NEGATIVA_CONTINUIDADE else 1.005)
+    depois = _negativos_das_nervuras(piso[3])
+    assert {k: (c.bitola, c.espacamento) for k, c in antes.items()} == \
+        {k: (c.bitola, c.espacamento) for k, c in depois.items()}
+
+
+def test_minima_pela_alma_so_entre_unidirecionais():
+    """Revisão: L2 trocada por bidirecional de mesma altura. O negativo L1–L2 em x fica com a mínima da seção T da L1
+    (1,50 cm²/m), não com a da alma (0,90); a borda da L1 em x = 0, só da unidirecional, segue com 0,90."""
+    import dataclasses
+    proj = projeto_lajes(True)
+    ed = proj.edificios[0]
+    laje = next(q for q in ed.pavimentos[1].lajes if q.nome == "L2")
+    f = laje.nervura.forma
+    k = "x" if f.intereixo_x else "y"
+    p, vi, vs = (getattr(f, f"{c}_{k}") for c in ("intereixo", "vazio_inferior", "vazio_superior"))
+    laje.nervura = dataclasses.replace(laje.nervura, forma=dataclasses.replace(
+        f, tipo="bidirecional", intereixo_x=p, intereixo_y=p, vazio_inferior_x=vi, vazio_inferior_y=vi,
+        vazio_superior_x=vs, vazio_superior_y=vs))
+    proc = pl.processar_pavimento(proj, ed, ed.pavimentos[1].id)
+    lajes = {lp.nome: lp for lp in proc.lajes.values()}
+    assert not lajes["L1"].erro and not lajes["L2"].erro and not lajes["L2"].nervurada.unidirecional
+    neg = _negativos_das_nervuras({"L1": lajes["L1"]})
+    assert neg[("L1", "x1")].as_min == pytest.approx(1.50)
+    assert neg[("L1", "x0")].as_min == pytest.approx(0.90)

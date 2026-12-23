@@ -6,7 +6,8 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 
-from estructo_ui.janelas.esquema_3d import Cena, Cota3D, Linha3D, P2, Ponto3D, Texto3D, circulo, prisma, redondo, tronco
+from estructo_ui.janelas.esquema_3d import (Cena, Cota3D, Face, Linha3D, P2, Ponto3D, Texto3D, circulo, prisma, redondo,
+                                            tronco)
 
 ACO = "#C0392B"                   # o vermelho do aço das figuras planas
 ATRAS, ESQUERDA, FRENTE, DIREITA = (0, -1, 0), (-1, 0, 0), (0, 1, 0), (1, 0, 0)
@@ -64,22 +65,153 @@ def _cotas_da_secao(c: Sequence[P2], z: float, nomes: tuple[str, str] = ("", "")
 
 def viga(f) -> Cena | None:
     """Um trecho da viga com a seção de frente: retangular ou T."""
-    if f.dados is None:
-        return None
-    bw, h, bf, hf = f._dim()
+    return None if f.dados is None else _trecho_de_viga(*f._dim())
+
+
+def _contorno_da_viga(bw: float, h: float, bf: float, hf: float) -> list[P2]:
+    """Seção retangular ou T com o fundo em z = 0 e o eixo em 0."""
+    a, m = bw / 2, bf / 2
+    return [(-a, 0), (a, 0), (a, h - hf), (m, h - hf), (m, h), (-m, h), (-m, h - hf), (-a, h - hf)] \
+        if hf > 0 and bf > bw else [(-a, 0), (a, 0), (a, h), (-a, h)]
+
+
+def _trecho_de_viga(bw: float, h: float, bf: float, hf: float) -> Cena | None:
     if min(bw, h) <= 0 or hf >= h:
         return None
-    a, m = bw / 2, bf / 2
-    c = [(-a, 0), (a, 0), (a, h - hf), (m, h - hf), (m, h), (-m, h), (-m, h - hf), (-a, h - hf)] if hf > 0 and bf > bw \
-        else [(-a, 0), (a, 0), (a, h), (-a, h)]
+    c = _contorno_da_viga(bw, h, bf, hf)
     fundo = -1.8 * max(h, 0.6 * bf)
     cena = Cena(prisma(c, fundo, 0, "y"))
-    cena.cotas = [Cota3D(f"bw {_n(bw)}", (-a, 0, 0), (a, 0, 0), FRENTE)]
     m = max(x for x, _z in c)
-    cena.cotas.append(Cota3D(f"h {_n(h)}", (-m, 0, 0), (-m, 0, h), CANTO_ESQ))
+    cena.cotas = [Cota3D(f"bw {_n(bw)}", (-bw / 2, 0, 0), (bw / 2, 0, 0), FRENTE),
+                  Cota3D(f"h {_n(h)}", (-m, 0, 0), (-m, 0, h), CANTO_ESQ)]
     if len(c) > 4:
         cena.cotas += [Cota3D(f"bf {_n(bf)}", (-m, fundo, h), (m, fundo, h), ATRAS),
                        Cota3D(f"hf {_n(hf)}", (m, fundo, h - hf), (m, fundo, h), CANTO_DIR)]
+    return cena
+
+
+def viga_protendida(d) -> Cena | None:
+    """O trecho da viga com o cabo médio, visto por dentro, e a altura dele na seção (`DadosProtendida`, m)."""
+    if d is None:
+        return None
+    bw, h, y = d.bw * 100, d.h * 100, d.y_cabo * 100
+    cena = _trecho_de_viga(bw, h, (d.bf or 0.0) * 100, (d.hf or 0.0) * 100)
+    if cena is None or not 0 < y < h:
+        return cena
+    fundo = min(p[1] for p in cena.pontos())
+    cena.pecas += [Linha3D((0, fundo, y), (0, 0, y), ACO, tracejada=True), Ponto3D((0, 0, y), 0.0, ACO)]
+    cena.cotas.append(Cota3D(f"cabo {_n(y)}", (bw / 2, fundo, 0), (bw / 2, fundo, y), CANTO_DIR))
+    return cena
+
+
+def laje_protendida(d, espacamento: float | None) -> Cena | None:
+    """A faixa de 1 m da laje com os feixes no espaçamento informado; a figura alarga quando o espaçamento não cabe."""
+    if d is None or not espacamento or min(d.h, espacamento) <= 0:
+        return None
+    h, y, s = d.h * 100, d.y_cabo * 100, espacamento * 100
+    largura = 100.0 if s <= 80.0 else 1.3 * s
+    m, fundo = largura / 2, -100.0
+    cena = Cena(prisma(_retangulo(-m, m, 0, h), fundo, 0, "y"))
+    if largura > 100.0:
+        cena.pecas += [Linha3D((x, fundo, h), (x, 0, h), "texto_secundario", tracejada=True) for x in (-50.0, 50.0)]
+    n = int((largura - 10.0) / s) + 1
+    feixes = [(k - (n - 1) / 2) * s for k in range(n)]
+    cena.cotas = [Cota3D("faixa 100", (-50, fundo, h), (50, fundo, h), ATRAS),
+                  Cota3D(f"h {_n(h)}", (-m, 0, 0), (-m, 0, h), CANTO_ESQ)]
+    if 0 < y < h:
+        for x in feixes:
+            cena.pecas += [Linha3D((x, fundo, y), (x, 0, y), ACO, tracejada=True), Ponto3D((x, 0, y), 0.0, ACO)]
+        cena.cotas += [Cota3D(f"feixes a cada {_n(s)}", (feixes[-2], 0, 0), (feixes[-1], 0, 0), FRENTE),
+                       Cota3D(f"cabo {_n(y)}", (m, fundo, 0), (m, fundo, y), CANTO_DIR)]
+    return cena
+
+
+def viga_vpro(v) -> Cena | None:
+    """A viga protendida inteira em escala, com os apoios e os cabos vistos por dentro (`vpro.VigaVPro`, cm)."""
+    if v is None:
+        return None
+    s = v.secao
+    c = _contorno_da_viga(s.bw, s.h, s.bf, s.hf)
+    L, m, toco = v.comprimento, max(x for x, _z in c), 0.8 * s.h
+    cena = Cena()
+    for a, b in v.apoios:
+        cena.pecas += prisma(_retangulo(a, b, -s.bw / 2, s.bw / 2), -toco, 0, cor="bloco_pilar")
+    cena.pecas += prisma(c, 0, L, "x")
+    for cabo in v.cabos:
+        xs = [cabo.x0 + (cabo.x1 - cabo.x0) * k / 60 for k in range(61)]
+        cena.pecas += [Linha3D((p, 0, cabo.z(p)), (q, 0, cabo.z(q)), ACO) for p, q in zip(xs, xs[1:])]
+        cena.pecas += [Ponto3D((x, 0, cabo.z(x)), 0.0, ACO) for x in (cabo.x0, cabo.x1)]
+    y = s.bw / 2
+    for (_a, a), (b, _b) in zip(v.apoios, v.apoios[1:]):
+        cena.cotas.append(Cota3D(_n(b - a), (a, y, -toco), (b, y, -toco), FRENTE))
+    cena.cotas += [Cota3D(f"{_n(b - a)}", (a, y, -toco), (b, y, -toco), FRENTE) for a, b in v.apoios]
+    cena.cotas += [Cota3D(f"total {_n(L)}", (0, y, -toco), (L, y, -toco), FRENTE, 2),
+                   Cota3D(f"h {_n(s.h)}", (0, m, 0), (0, m, s.h), CANTO_ESQ),
+                   Cota3D(f"bw {_n(s.bw)}", (L, s.bw / 2, -toco), (L, -s.bw / 2, -toco), DIREITA)]
+    if len(c) > 4:
+        cena.cotas += [Cota3D(f"bf {_n(s.bf)}", (0, m, s.h), (0, -m, s.h), ESQUERDA),
+                       Cota3D(f"hf {_n(s.hf)}", (L, -m, s.h - s.hf), (L, -m, s.h), CANTO_DIR)]
+    return cena
+
+
+def alavanca(d, s2) -> Cena | None:
+    """A viga alavanca sobre a sapata de divisa e, se houver, a do P2, com as bases no mesmo nível (m → cm)."""
+    if d is None or min(d.z, d.B1, d.A1, d.h1, d.h0, d.bw, d.hv) <= 0 or d.h0 > d.h1 or d.hv < d.h1:
+        return None
+    f, B, A, h1, h0, bw, hv = (v * 100 for v in (d.f, d.B1, d.A1, d.h1, d.h0, d.bw, d.hv))
+    p1, p2, fim, b = d.x_p1 * 100, d.x_p2 * 100, d.xend * 100, bw / 2
+    borda = B if s2 is None else p2 - s2.B * 50
+    if fim <= B or borda < B or bw > A:
+        return None
+    perfil = [(-A / 2, 0), (A / 2, 0), (A / 2, h0), (b, h1), (-b, h1), (-A / 2, h0)] if h0 < h1 - TOL else \
+        [(-A / 2, 0), (A / 2, 0), (A / 2, h1), (-A / 2, h1)]
+    cena = Cena(prisma(perfil, 0, B, "x"))
+    # a viga por cima da sapata de divisa; na do P2, primeiro a sapata esconde o fundo da viga e depois sai o que passa
+    # do topo dela, sem emenda
+    cena.pecas += prisma([(0, h1), (B, h1), (B, 0), (fim, 0), (fim, hv), (0, hv)], -b, b, "y")
+    toco = max(0.5 * hv, 40.0)
+    topo2 = hv
+    if s2 is not None:
+        L2, h2 = s2.L * 100, s2.h * 100
+        x0, x1 = borda, p2 + s2.B * 50
+        cena.pecas += prisma(_retangulo(x0, x1, -L2 / 2, L2 / 2), 0, h2)
+        topo2 = max(hv, h2)
+        if hv > h2 + TOL:
+            faces = prisma([(x0, h2), (fim, h2), (fim, hv), (x0, hv)], -b, b, "y")
+            cena.pecas += [Face(q.contornos, q.cor, q.claro, borda=False) for q in faces]
+            cantos = [(x0, b, h2), (fim, b, h2), (fim, b, hv), (x0, b, hv)]
+            atras = [(fim, -b, h2), (fim, -b, hv), (x0, -b, hv)]
+            cena.pecas += [Linha3D(p, q, "texto", grossura=1.4) for p, q in (
+                *zip(cantos, cantos[1:]), (cantos[1], atras[0]), (atras[0], atras[1]), (cantos[2], atras[1]),
+                (atras[1], atras[2]))]
+        cena.cotas += [Cota3D(f"B {_n(x1 - x0)}", (x0, -L2 / 2, h2), (x1, -L2 / 2, h2), ATRAS),
+                       Cota3D(f"L {_n(L2)}", (x1, L2 / 2, 0), (x1, -L2 / 2, 0), DIREITA),
+                       Cota3D(f"h {_n(h2)}", (x1, -L2 / 2, 0), (x1, -L2 / 2, h2), CANTO_DIR)]
+    for eixo, p, base in ((p1, d.p1, hv), (p2, d.p2, topo2)):
+        bx, by = p.bx * 100, p.by * 100
+        cena.pecas += prisma(_retangulo(eixo - bx / 2, eixo + bx / 2, -by / 2, by / 2), base, base + toco,
+                             cor="bloco_pilar")
+        divisa = f", a {_n(f)} da divisa" if p is d.p1 and f > TOL else ""
+        cena.textos.append(Texto3D((eixo - 0.08 * fim, -0.08 * fim, base + toco), f"{p.id} {_n(bx)} × {_n(by)}{divisa}"))
+    cena.textos.append(Texto3D(((B + min(borda, fim)) / 2, b + 0.05 * fim, 0), f"viga {_n(bw)} × {_n(hv)}", -1))
+    cena.cotas += [Cota3D(f"z {_n(p2 - p1)}", (p1, A / 2, 0), (p2, A / 2, 0), FRENTE, 2),
+                   Cota3D(f"B1 {_n(B)}", (0, A / 2, 0), (B, A / 2, 0), FRENTE),
+                   Cota3D(f"A1 {_n(A)}", (0, A / 2, h0), (0, -A / 2, h0), ESQUERDA),
+                   Cota3D(f"h1 {_n(h1)}", (0, A / 2, 0), (0, A / 2, h1), CANTO_ESQ)]
+    if h0 < h1 - TOL:
+        cena.cotas.append(Cota3D(f"h0 {_n(h0)}", (B, -A / 2, 0), (B, -A / 2, h0), CANTO_DIR))
+    return cena
+
+
+def secao_avulsa(secao) -> Cena | None:
+    """Um trecho com a seção em cima e as barras; o comprimento é só ilustrativo e não leva cota."""
+    if secao is None:
+        return None
+    x0, x1, y0, y1 = _caixa(secao.contornos[0])
+    alto = 1.5 * max(x1 - x0, y1 - y0)
+    cena = pilar(secao, float(alto))
+    cena.cotas.pop()                                  # a do comprimento
+    cena.pecas += [Ponto3D((b.x * 100, -b.y * 100, alto * 100), b.bitola_mm / 10, ACO) for b in secao.barras]
     return cena
 
 

@@ -11,4 +11,4 @@
   ganha uma largura mínima; o comprimento do trecho de viga e de muro é só ilustrativo e não leva cota.
 - **Testes:** `tests/test_esquema_3d_calculadoras_p12f.py`: cada cota da cena mede o que o texto diz; faces à vista e ordem do prisma.
 - **Capturas:** `docs/capturas/P.12f1-*.png`.
-- **Pendências:** P.12f2 (seção oblíqua, protendidas e alavanca). No pilar em U a espessura da alma e a da aba menor não levam cota no 3D (estão na seção).
+- **Pendências:** No pilar em U a espessura da alma e a da aba menor não levam cota no 3D (estão na seção).

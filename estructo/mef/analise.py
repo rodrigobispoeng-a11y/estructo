@@ -1,20 +1,20 @@
 """MF.2: análise linear do modelo da calculadora de elementos finitos. Sem Qt.
 
 K·u = F com barras de pórtico espacial com deformação por cortante (`barras_lote`) e cascas planas de quatro nós
-(`cascas_lote`), as formulações padrão do SAP2000; o sistema é o do solver do Estructo (`analitico.solver.nucleo`). A matriz é fatorada uma vez e cada caso de carga só faz a
-substituição; as combinações saem por superposição dos casos.
+(`cascas_lote`), as formulações padrão do SAP2000; o sistema é o do solver do Estructo (`analitico.solver.nucleo`). A
+matriz é fatorada uma vez e cada caso de carga só faz a substituição; as combinações saem por superposição dos casos.
 
 Convenções dos resultados:
 - barras, nos eixos locais (x do início para o fim; z local para cima, ou para +X na barra vertical; y = z × x): N > 0
   é tração; My > 0 traciona a face −z (a de baixo, na viga); Vz = dMy/dx; Mz e Vy no outro plano, com a mesma regra;
-- áreas, nos eixos 1 e 2 da área (`malha.eixos_da_area`): n > 0 tração, m > 0 traciona a face +3, σ = n/t ± 6·m/t²;
+- áreas, nos eixos 1 e 2 da área (`malha.eixos_da_area`): n > 0 tração, m > 0 traciona a face −3, σ = n/t ∓ 6·m/t²;
 - reações: a força do apoio na estrutura, nos eixos globais.
 
 Estado plano de deformação (`Modelo.deformacao_plana`): membrana com E′ = E/(1 − ν²) e ν′ = ν/(1 − ν) (Timoshenko e
 Goodier, *Theory of Elasticity*, 3.ª ed., seção 16); a tensão fora do plano, ν·(σ1 + σ2), entra em von Mises.
 
-D-2650: a rotação no plano da área não recebe momento de barra (a barra que chega na parede no plano dela trabalha como
-articulada); a análise avisa. Para engastar, prolongue a barra para dentro da área.
+D-2650: a barra que chega na parede no plano dela só passa parte do momento, pela rotação dos nós da membrana, em valor que
+depende da malha (como no SAP2000); a análise avisa. Para engastar, prolongue a barra para dentro da área.
 """
 from __future__ import annotations
 
@@ -164,7 +164,7 @@ class Resultado:
 
 def _tensoes(e: np.ndarray, t: np.ndarray, face: float):
     n, m = e[:, 0:3] / t[:, None], 6.0 * e[:, 3:6] / t[:, None] ** 2
-    s = n + face * m
+    s = n - face * m
     return s[:, 0], s[:, 1], s[:, 2]
 
 
@@ -585,10 +585,12 @@ def _esforcos_areas(m: Modelo, g: mm.MalhaGerada, lote, eixos, u, grupo) -> dict
     def nos_nos(v):
         return (media @ v.reshape(len(inv), -1)).reshape(len(unicos), v.shape[2], nc)
 
-    esf = nos_nos(np.einsum("ng,mgec->mnec", cl.EXTRAPOLAR, gp))
-    cort = lote.cortantes(esf[quads][:, :, 3:6])
+    cantos = np.einsum("ng,mgec->mnec", cl.EXTRAPOLAR, gp)
+    esf = nos_nos(cantos)
+    # como o SAP2000, dos momentos de cada elemento; ou dos momentos já médios nos nós, que acerta a borda apoiada (D-2652)
+    cort = lote.cortantes((esf[quads] if m.cortante_dos_medios else cantos)[:, :, 3:6])
     el = primeiro // 4
-    return dict(no=unicos % len(g.nos), quads=quads, esf=np.concatenate([esf, nos_nos(cort)], axis=1),
+    return dict(no=unicos % len(g.nos), quads=quads, esf=np.concatenate([esf, nos_nos(np.einsum("ng,mgec->mnec", cl.EXTRAPOLAR, cort))], axis=1),
                 esf_centro=np.concatenate([gp.mean(axis=1), cort.mean(axis=1)], axis=1), t=lote.t[el], nu=lote.nu[el], kv=lote.kv[el], normal=eixos[el, 2])
 
 
@@ -614,5 +616,5 @@ def _barras_na_area(m: Modelo, g: mm.MalhaGerada) -> list[str]:
     if not achadas:
         return []
     ids = ", ".join(str(b) for b in dict.fromkeys(achadas))
-    return [f"Barra {ids}: chega na área no plano dela e a ligação trabalha como articulada. Para engastar, prolongue a "
-            "barra para dentro da área."]
+    return [f"Barra {ids}: chega na área no plano dela e a ligação passa só parte do momento, conforme a malha. Para "
+            "engastar, prolongue a barra para dentro da área."]

@@ -193,6 +193,7 @@ def main() -> None:
     p.add_argument("modelo", nargs="?")
     p.add_argument("--pasta", default=str(Path(tempfile.gettempdir()) / "sap-mef"))
     p.add_argument("--espessa", action="store_true", help="todas as áreas como placa espessa")
+    p.add_argument("--malha", type=float, default=1.0, help="multiplica o tamanho do elemento de área")
     a = p.parse_args()
     pasta = Path(a.pasta)
     pasta.mkdir(parents=True, exist_ok=True)
@@ -204,6 +205,7 @@ def main() -> None:
             m = f()
             for e in m.espessuras:
                 e.espessa = e.espessa or a.espessa
+            m.malha.tamanho *= a.malha
             r = an.calcular(m)
             caso = next(c.nome for c in m.combinacoes if c.tipo == mo.ELU)
             F = an.cargas_nodais(m, r.malha, caso)

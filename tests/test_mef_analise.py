@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -42,30 +43,51 @@ def _equilibrado(r: an.Resultado) -> None:
 
 # ---------------------------------------------------------------------------------------------- elementos em lote
 
-def test_membrana_em_lote_igual_a_do_solver():
-    """Membrana, rotação no plano e apoio elástico da `casca._Local`, com o elemento girado nos eixos da área."""
+SAP = np.load(Path(__file__).parent / "dados" / "sap2000_elemento.npz")
+
+
+@pytest.mark.parametrize("k", range(len(SAP["nu"])), ids=[f"{f}-{v}" for f, v in zip(SAP["forma"], SAP["nu"])])
+def test_elemento_igual_ao_do_sap2000(k):
+    """Um elemento «Shell-Thin» do SAP2000 v24 com o nó 0 engastado e uma força unitária em cada um dos outros 18 graus de
+    liberdade (`tools/bench/sap2000_elemento.py`): os mesmos deslocamentos, esforços e cortantes nos cantos."""
+    um = np.ones(1)
+    e, nu_, t, u = SAP["e"][k], SAP["nu"][k], SAP["t"][k], SAP["u"][k]
+    lote = cl.Lote(SAP["xy"][k][None], um * e, um * nu_, um * t, um * 0, um * e, um * nu_, np.array([True]))
+    meu = np.linalg.inv(lote.rigidez()[0][6:, 6:])
+    assert np.abs(meu - u[6:]).max() <= 1e-9 * np.abs(u).max()
+    s = np.einsum("ng,mgcs->mncs", cl.EXTRAPOLAR, lote.esforcos(u[None]))
+    q = np.einsum("ng,mgcs->mncs", cl.EXTRAPOLAR, lote.cortantes(s[:, :, 3:]))
+    assert np.abs(np.concatenate([s, q], axis=2)[0] - SAP["esf"][k]).max() <= 1e-9 * np.abs(SAP["esf"][k]).max()
+
+
+def test_apoio_elastico_em_lote_igual_ao_do_solver():
     x = np.array([[0, 0, 0], [1.1, 0.1, 0], [1.3, 0.9, 0], [-0.1, 1.0, 0]], float)
-    a = math.radians(33.0)
-    r = np.array([[math.cos(a), math.sin(a), 0], [-math.sin(a), math.cos(a), 0], [0, 0, 1]])
     um = np.ones(1)
 
     def k(kv):
-        lote = cl.Lote(((x - x.mean(axis=0)) @ r[:2].T)[None], um * 3e7, um * 0.2, um * 0.15, um * kv, um * 3e7, um * 0.2,
-                       np.array([False]))
+        lote = cl.Lote(x[None, :, :2], um * 3e7, um * 0.2, um * 0.15, um * kv, um * 3e7, um * 0.2, np.array([False]))
         loc = ca._Local(ca.Casca((0, 1, 2, 3), 3e7, 0.2, 0.15, kv=kv), x)
-        return an._girar(lote.rigidez(), r[None])[0], loc.t.T @ loc.k @ loc.t, lote, loc
-    meu, kc, lote, loc = k(0.0)
-    mem = np.array([6 * n + g for n in range(4) for g in (0, 1, 5)])
-    ix = np.ix_(mem, mem)
-    assert np.allclose(meu[ix], kc[ix], rtol=0, atol=1e-9 * np.abs(kc).max())
-    com, ck, *_ = k(5e6)
+        return lote.rigidez()[0], loc.t.T @ loc.k @ loc.t
+    (meu, kc), (com, ck) = k(0.0), k(5e6)
     assert np.allclose(com - meu, ck - kc, rtol=0, atol=1e-7 * np.abs(kc).max())
-    u = np.random.default_rng(1).normal(size=24)
-    s = lote.esforcos((np.kron(np.eye(8), r) @ u)[None, :, None])[0, :, :, 0]
-    for g, (xi, eta) in enumerate(ca.GAUSS):
-        e = loc.esforcos(loc.t @ u, xi, eta)
-        assert s[g, 0] + s[g, 1] == pytest.approx(e["nx"] + e["ny"], rel=1e-8)
-        assert s[g, 0] * s[g, 1] - s[g, 2] ** 2 == pytest.approx(e["nx"] * e["ny"] - e["nxy"] ** 2, rel=1e-8)
+
+
+@pytest.mark.parametrize("fina", (True, False))
+def test_remendo_de_membrana(fina):
+    """MacNeal e Harder, remendo de membrana: ε = 1e-3·(1, 1, 1) dá σ = 1333, 1333 e 400 com qualquer forma de elemento."""
+    p = np.array([[0, 0], [.24, 0], [.24, .12], [0, .12], [.04, .02], [.18, .03], [.16, .08], [.08, .08]])
+    q = np.array([[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6, 7]])
+    um = np.ones(5)
+    lote = cl.Lote(p[q], um * 1e6, um * .25, um * .001, um * 0, um * 1e6, um * .25, np.full(5, fina))
+    K, U, gl = np.zeros((48, 48)), np.zeros(48), an._gls(q)
+    for e, k in enumerate(lote.rigidez()):
+        K[np.ix_(gl[e], gl[e])] += k
+    U[0::6], U[1::6] = 1e-3 * (p[:, 0] + p[:, 1] / 2), 1e-3 * (p[:, 1] + p[:, 0] / 2)
+    dentro = np.array([6 * n + g for n in range(8) for g in ((5,) if n < 4 else (0, 1, 5))])
+    fora = np.array([6 * n + g for n in range(4) for g in (0, 1)])
+    U[dentro] = np.linalg.solve(K[np.ix_(dentro, dentro)], -K[np.ix_(dentro, fora)] @ U[fora])
+    s = lote.esforcos(U[gl][:, :, None])[..., 0] / .001
+    assert np.allclose(s[:, :, :2], 4000 / 3, rtol=1e-6) and np.allclose(s[:, :, 2], 400, rtol=1e-6)
 
 
 def test_barra_em_lote_igual_a_do_solver_sem_cortante():
@@ -101,7 +123,7 @@ def test_remendo_de_flexao(fina):
     fora = np.array([6 * n + g for n in range(4) for g in (2, 3, 4)])
     U[dentro] = np.linalg.solve(K[np.ix_(dentro, dentro)], -K[np.ix_(dentro, fora)] @ U[fora])
     s = lote.esforcos(U[gl][:, :, None])[..., 0]
-    assert np.allclose(s[:, :, 3:5], -1.1111e-7, rtol=1e-4) and np.allclose(s[:, :, 5], -3.3333e-8, rtol=1e-4)
+    assert np.allclose(s[:, :, 3:5], 1.1111e-7, rtol=1e-4) and np.allclose(s[:, :, 5], 3.3333e-8, rtol=1e-4)
 
 
 # ---------------------------------------------------------------------------------------------- barras
@@ -292,7 +314,7 @@ def test_viga_parede_em_balanco():
     p = [m.ponto_em(x) for x in ((0, 0, 0), (0, 0, 0.2), (6, 0, 0), (6, 0, 0.2))]
     m.vinculos_linha = [mo.VinculoLinha(p[0], p[1], mo.ENGASTE)]
     m.cargas_linha = [mo.CargaLinha("Q", p[2], p[3], (0, 0, 5.0), (0, 0, 5.0))]
-    m.malha.tamanho = 0.05
+    m.malha.tamanho = 0.01
     r = an.calcular(m)
     assert r.deslocamentos("Q")[r.malha.no_do_ponto[p[2]], 2] == pytest.approx(0.1081, rel=0.005)
     # σ = 6·M/(t·h²) a 1 m do engaste: M = 1·5
@@ -323,11 +345,14 @@ def test_placa_quadrada(engastada, w, mc, mb, espessa):
     def em(x, y, qual):
         k = np.flatnonzero((np.abs(r.malha.nos[r.no] - (x, y, 0)) < 1e-6).all(axis=1))[0]
         return r.campo(qual, "Q")[k]
-    # carga para baixo traciona a face de baixo: M negativo na face +3
-    assert em(a / 2, a / 2, "m1") == pytest.approx(-mc * q * a * a, rel=0.01)
-    assert em(a / 2, 0, "m2") == pytest.approx(-mb * q * a * a, rel=0.03, abs=0.002 * q * a * a)
-    if not engastada:
-        assert abs(em(0, a / 2, "q1")) == pytest.approx(0.338 * q * a, rel=0.05)
+    # carga para baixo traciona a face de baixo: M positivo, como no SAP2000
+    assert em(a / 2, a / 2, "m1") == pytest.approx(mc * q * a * a, rel=0.01)
+    assert em(a / 2, 0, "m2") == pytest.approx(mb * q * a * a, rel=0.03, abs=0.002 * q * a * a)
+    if not engastada:                                        # D-2652: o do SAP2000 dá 0,28 a 0,29 na borda
+        sap = abs(em(0, a / 2, "q1"))
+        m.cortante_dos_medios = True
+        r = an.calcular(m)
+        assert abs(em(0, a / 2, "q1")) == pytest.approx(0.338 * q * a, rel=0.05) and sap < 0.32 * q * a
     _equilibrado(r)
 
 
@@ -377,7 +402,7 @@ def test_furo_de_kirsch():
 
 
 def test_tubo_de_lame_em_deformacao_plana():
-    a, b, p, n = 1.0, 2.0, 1000.0, 24
+    a, b, p, n = 1.0, 2.0, 1000.0, 48
     m = _modelo(mo.PLANO, nu_=0.3, t=1.0, deformacao_plana=True)
     ang = [math.pi / 2 * k / n for k in range(n + 1)]
     for t0, t1 in zip(ang, ang[1:]):
@@ -389,7 +414,7 @@ def test_tubo_de_lame_em_deformacao_plana():
     m.vinculos_linha = [mo.VinculoLinha(m.ponto_em((a, 0, 0)), m.ponto_em((b, 0, 0)), (False, False, True) + (False,) * 3),
                         mo.VinculoLinha(m.ponto_em((a * math.cos(ang[-1]), 0, a)), m.ponto_em((b * math.cos(ang[-1]), 0, b)),
                                         (True,) + (False,) * 5)]
-    m.malha.tamanho = 0.07
+    m.malha.tamanho = 0.035
     r = an.calcular(m)
     k = r.malha.no_do_ponto[m.ponto_em((a, 0, 0))]
     e, v = 3e7, 0.3
@@ -462,7 +487,7 @@ def test_aviso_de_barra_no_plano_da_parede():
     m.nova_barra((2, 0, 2), (5, 0, 2))
     m.pontos[-1].vinculo = mo.ENGASTE
     m.cargas_barra = [mo.CargaBarra("Q", 1, (0, 0, -1.0))]
-    assert "articulada" in an.calcular(m).avisos[-1]
+    assert "só parte do momento" in an.calcular(m).avisos[-1]
 
 
 def test_arquivo_ida_e_volta():

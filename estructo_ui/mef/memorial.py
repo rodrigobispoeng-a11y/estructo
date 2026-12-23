@@ -24,8 +24,8 @@ def _entrada(m: mo.Modelo, figura: str) -> str:
          f"Tipo: {html.escape(mo.TIPOS[m.tipo])}{', estado plano de deformação' if m.deformacao_plana else ''}.</p>",
          "<p>Barras de pórtico com " + ("" if m.cortante_barras else "a deformação por cortante desprezada" if m.barras else "")
          + ("deformação por cortante (Timoshenko)" if m.cortante_barras else "")
-         + "; cascas planas de quatro nós, com membrana de modos incompatíveis (Taylor, Beresford e Wilson, 1976) e placa de "
-         "Kirchhoff-Mindlin discreto (Batoz e Ben Tahar, 1982; Katili, 1993).</p>",
+         + "; cascas planas de quatro nós, com membrana de rotação no plano (Wilson, 2002, cap. 9) e placa de "
+         "Kirchhoff-Mindlin discreto (Batoz e Ben Tahar, 1982; Katili, 1993), as formulações do SAP2000.</p>",
          "<h2>1 Modelo</h2>", figura, "<h3>Materiais</h3>",
          tabela(("Material", "E (MPa)", "ν", "γ", "fck (MPa)"),
                 [(x.nome, numero(x.e, 0), numero(x.nu, 2), _g(x.gama, "peso_especifico"), numero(x.fck, 0) if x.fck else "")

@@ -311,6 +311,9 @@ class PaginaModelagem(Pagina):
         self.deformacao = QCheckBox("Estado plano de deformação")
         self.deformacao.setToolTip("Peça longa com seção e carga constantes (galeria, túnel, barragem, muro)")
         self.cortante = QCheckBox("Deformação por cortante nas barras")
+        self.medios = QCheckBox("Cortante das placas pelos momentos médios")
+        self.medios.setToolTip("Desligado: V13 e V23 por elemento, como no SAP2000. Ligado: mais perto do valor exato junto da borda "
+                               "apoiada, onde o do SAP2000 fica até 12 % abaixo")
         self.plano = QComboBox()
         for t, k in self.PLANOS:
             self.plano.addItem(t, k)
@@ -323,7 +326,7 @@ class PaginaModelagem(Pagina):
                               "No plano, bastam as duas coordenadas dele.")
         self.secao, self.espessura = QComboBox(), QComboBox()
         self.sec_analise = secao_formulario("Tipo de análise", "◱", ((None, self.tipo), (None, self.deformacao),
-                                                                    (None, self.cortante)))
+                                                                    (None, self.cortante), (None, self.medios)))
         self.sec_plano = secao_formulario("Plano de trabalho", "▦", (("Plano", self.plano), ("Cota", self.cota),
                                                                     ("Grade", self.passo), ("Coordenada", self.coord)))
         self.coluna.addWidget(self.sec_analise)
@@ -340,6 +343,7 @@ class PaginaModelagem(Pagina):
         self.tipo.currentIndexChanged.connect(lambda *_: janela.mudar_tipo(self.tipo.currentData()))
         self.deformacao.toggled.connect(lambda v: janela.editar(lambda m: setattr(m, "deformacao_plana", v)))
         self.cortante.toggled.connect(lambda v: janela.editar(lambda m: setattr(m, "cortante_barras", v)))
+        self.medios.toggled.connect(lambda v: janela.editar(lambda m: setattr(m, "cortante_dos_medios", v)))
         self.plano.currentIndexChanged.connect(lambda *_: janela.mudar_plano())
         self.cota.valueChanged.connect(lambda *_: janela.mudar_plano())
         self.passo.valueChanged.connect(lambda *_: janela.mudar_plano())
@@ -353,11 +357,13 @@ class PaginaModelagem(Pagina):
         m = self.j.modelo
         for w, f in ((self.tipo, lambda: self.tipo.setCurrentIndex(self.tipo.findData(m.tipo))),
                      (self.deformacao, lambda: self.deformacao.setChecked(m.deformacao_plana)),
-                     (self.cortante, lambda: self.cortante.setChecked(m.cortante_barras))):
+                     (self.cortante, lambda: self.cortante.setChecked(m.cortante_barras)),
+                     (self.medios, lambda: self.medios.setChecked(m.cortante_dos_medios))):
             w.blockSignals(True)
             f()
             w.blockSignals(False)
         self.deformacao.setVisible(m.tipo == mo.PLANO)
+        self.medios.setVisible(m.tipo != mo.PLANO)
         for w, nomes in ((self.secao, [s.nome for s in m.secoes]), (self.espessura, [e.nome for e in m.espessuras])):
             if [w.itemText(k) for k in range(w.count())] != nomes:
                 atual = w.currentText()

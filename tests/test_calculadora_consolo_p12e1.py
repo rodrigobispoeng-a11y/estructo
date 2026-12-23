@@ -59,6 +59,22 @@ def test_balanco_e_recusado_com_o_motivo(qtbot):
     assert "balanço" in j.erro.text() and j.tabela.rowCount() == 0 and j.documentos_do_detalhe() == []
 
 
+def test_almofada_fretada_na_janela(qtbot):
+    j = _janela(qtbot)
+    assert not j.camadas.isEnabled() and j.dados().almofada == cs.DadosAlmofada()
+    j.fretada.definir_valor(True)
+    assert j.camadas.isEnabled() and j.chapa.isEnabled()
+    for campo, valor in ((j.pa, 25), (j.pb, 30), (j.ph, 8), (j.a, 22)):
+        campo.setValue(valor)
+    p = j.dados().almofada
+    assert p.fretada and (p.camadas, p.altura) == (3, pytest.approx(0.041))
+    assert j.calcular() and j.tabela_almofada.rowCount() == 12
+    textos = _textos(j.documentos_do_detalhe()[0])
+    assert {"1xElastômero fretado", "25.0x30.0 (cm)", "Espessura: 4.1 (cm)", "Camadas: 3x8 (mm)", "Chapas: 4x3 (mm)"} <= set(textos)
+    j.usar_almofada.setChecked(False)
+    assert not j.camadas.isEnabled() and not j.fretada.isEnabled()
+
+
 def test_esquema_3d_cota_as_medidas_digitadas(qtbot):
     j = _janela(qtbot)
     for campo, valor in ((j.b, 45), (j.comprimento, 50), (j.h_ponta, 30), (j.h_misula, 25), (j.a, 22), (j.pilar, 60)):

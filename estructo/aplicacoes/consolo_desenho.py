@@ -215,7 +215,7 @@ def _elevacao(f: _Folha, r) -> float:
     with f.no_conjunto(marca("construtiva")):
         f.poli(vd.N_ELEVACAO, [P(*q) for q in construtiva(r)])
     if d.almofada is not None:
-        a, esp = d.almofada.a / 2, max(_e(d.almofada.h), 0.06)
+        a, esp = d.almofada.a / 2, max(_e(d.almofada.altura), 0.06)
         x0, y0 = P(d.a - a, d.h)
         f.poli(vd.N_TEXTOS, [(x0, y0), (x0 + _e(2 * a), y0), (x0 + _e(2 * a), y0 + esp), (x0, y0 + esp)], fechada=True)
         f.marca_deitada(p * 0.35, _e(d.h) + 1.35, "B", False)
@@ -395,8 +395,13 @@ def _corte_b(f: _Folha, r, x0: float) -> None:
     almofada(xs, ys)
     f.cota_em((xs, ys + lb), (xs + la, ys + lb), (0.0, 1.0), texto_bitola(100 * a.a), 0.5)
     f.cota_em((xs, ys), (xs, ys + lb), (-1.0, 0.0), texto_bitola(100 * a.b), 0.5)
-    for k, t in enumerate(("1xElastômero", f"{100 * a.a:.1f}x{100 * a.b:.1f} (cm)", f"Espessura: {100 * a.h:.1f} (cm)",
-                           f"Dureza Shore: {a.dureza}")):
+    linhas = ["1xElastômero", f"{100 * a.a:.1f}x{100 * a.b:.1f} (cm)", f"Espessura: {100 * a.altura:.1f} (cm)",
+              f"Dureza Shore: {a.dureza}"]
+    if a.fretada:
+        linhas[0] += " fretado"
+        linhas += [f"Camadas: {a.camadas}x{texto_bitola(1000 * a.h)} (mm)",
+                   f"Chapas: {a.camadas + 1}x{texto_bitola(1000 * a.chapa)} (mm)"]
+    for k, t in enumerate(linhas):
         f.texto(vd.N_TEXTOS, t, (xs, ys - 0.55 - 0.375 * k), T_ELASTOMERO)
 
 

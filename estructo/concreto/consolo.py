@@ -1,4 +1,4 @@
-"""P.12e1: consolo de concreto armado com almofada de elastômero simples (NBR 9062:2017, 7.3 e 7.2.1; NBR 6118:2023, 22.5).
+"""P.12e1: consolo de concreto armado com almofada de elastômero simples ou fretada (NBR 9062:2017, 7.3 e 7.2.1; NBR 6118:2023, 22.5).
 Sem Qt. O consolo sai da face do pilar; a reação Fk (e a horizontal Hk) da viga chega pela almofada, à distância `a` da face.
 
 Unidades: kN e m na entrada e na saída (ADR-0001); φ em mm, tensões em MPa, áreas em cm².
@@ -21,6 +21,12 @@ Almofada simples (a × b em planta, altura h; σ = N/A', A' = (a − u)·b, u = 
   sem deslizar: H ≤ (0,1 + 0,6/σ)·N, com σ = N/(a·b)
   τn + τh + τθ ≤ 5·G, com τn = 1,5·N/(β·a·b), τh = H/(a·b) e τθ = G·a²·θ/(2·h²)
   ações variáveis: 1,5·Nq, 0,5·Hq e 1,5·θq em τ e θ
+
+Almofada fretada (n camadas de elastômero ti entre n + 1 chapas ts; a' = a − 2·cL, b' = b − 2·cL; h = n·ti + (n + 1)·ts + 2·cV):
+  como a simples, com β = a'·b'/[2·ti·(a' + b')] e A' = (a' − u)·b' na tensão média; o que muda (D-2252):
+  σadm pelo lado a: 8 (a < 15 cm), 11 (< 20), 12,5 (< 30) ou 15 MPa
+  sem levantar a borda: θ ≤ n·(6·ti/a')·σg/(4·G·β² + 3·σg)
+  deslocamento da força horizontal, H·h/(2·G·a·b) ≤ 5 mm; h ≤ 0,2·a
 """
 from __future__ import annotations
 
@@ -35,6 +41,8 @@ BITOLAS_COSTURA = (6.3, 8.0, 10.0, 12.5)
 BITOLAS_TRANSVERSAL = (6.3, 8.0, 10.0)
 MU = {"Monolítica": 1.4, "Junta rugosa": 1.0, "Junta lisa": 0.6}
 G_POR_DUREZA = {50: 0.8, 60: 1.0, 70: 1.2}          # MPa, NBR 9062:2017, tabela 11
+SIGMA_SIMPLES = 7.0                                  # MPa, almofada simples (D-2252)
+SIGMA_FRETADA = ((0.15, 8.0), (0.20, 11.0), (0.30, 12.5), (math.inf, 15.0))     # MPa, lado a menor que (m)
 FYD_MAX = 435.0                                     # MPa
 FOLGA_ACO = 0.01                                    # a área comercial pode ficar até 1 % abaixo da calculada (D-2252)
 BARRAS_PREFERIDAS = 4                               # tirante com até 4 barras, se couber
@@ -46,13 +54,34 @@ S_TRANSVERSAL = 0.15                                # m, maior espaçamento dos 
 class DadosAlmofada:
     a: float = 0.20               # m, na direção do consolo (a que gira)
     b: float = 0.30               # m, na largura do consolo
-    h: float = 0.010              # m
+    h: float = 0.010              # m; na fretada, a espessura de cada camada de elastômero
     dureza: int = 60              # Shore A
     ug: float = 0.0005            # m, deslocamento horizontal imposto permanente
     uq: float = 0.0005            # m, variável
     theta_g: float = 0.001        # rad
     theta_q: float = 0.0005       # rad
-    sigma_adm: float = 7.0        # MPa (D-2252)
+    sigma_adm: float = 0.0        # MPa; 0 = automática (D-2252)
+    camadas: int = 0              # camadas de elastômero da fretada; 0 = almofada simples
+    chapa: float = 0.003          # m, espessura de cada chapa de aço
+    cob_v: float = 0.0025         # m, elastômero acima e abaixo das chapas de fora
+    cob_l: float = 0.005          # m, elastômero além da borda das chapas
+
+    @property
+    def fretada(self) -> bool:
+        return self.camadas > 0
+
+    @property
+    def altura(self) -> float:
+        """A espessura total (m)."""
+        if not self.fretada:
+            return self.h
+        return self.camadas * self.h + (self.camadas + 1) * self.chapa + 2 * self.cob_v
+
+    @property
+    def sigma_limite(self) -> float:
+        if self.sigma_adm > 0:
+            return self.sigma_adm
+        return next(s for a, s in SIGMA_FRETADA if self.a < a - 1e-9) if self.fretada else SIGMA_SIMPLES
 
 
 @dataclass(frozen=True)
@@ -272,39 +301,49 @@ def _camadas(area: float, faixa: float, s_max: float, bitolas, s_min: float) -> 
 
 
 def calcular_almofada(p: DadosAlmofada, ng: float, nq: float, hg: float, hq: float) -> ResultadoAlmofada:
-    """Almofada simples com as reações características (kN)."""
+    """Almofada simples ou fretada com as reações características (kN)."""
     if min(p.a, p.b, p.h) <= 0 or ng <= 0 or p.dureza not in G_POR_DUREZA:
         raise ValueError("informe as dimensões da almofada, a dureza e a reação permanente")
     g = G_POR_DUREZA[p.dureza] * 1000.0                                         # kN/m²
-    area = p.a * p.b
-    beta = area / (2 * p.h * (p.a + p.b))
-    ug = p.ug + hg * p.h / (g * area)                                           # ação lenta: G inteiro
-    u = ug + p.uq + hq * p.h / (2 * g * area)
-    if u >= p.a:
+    area, alt = p.a * p.b, p.altura
+    borda = p.cob_l if p.fretada else 0.0
+    la, lb = p.a - 2 * borda, p.b - 2 * borda                                   # a área das chapas
+    if min(la, lb) <= 0 or (p.fretada and min(p.chapa, p.cob_v) <= 0):
+        raise ValueError("as chapas da almofada fretada não cabem no cobrimento informado")
+    beta = la * lb / (2 * p.h * (la + lb))
+    ug = p.ug + hg * alt / (g * area)                                           # ação lenta: G inteiro
+    u = ug + p.uq + hq * alt / (2 * g * area)
+    if u >= la:
         raise ValueError("o deslocamento horizontal passa do comprimento da almofada")
     n = ng + nq
-    sg, s = ng / ((p.a - ug) * p.b), n / ((p.a - u) * p.b)                      # kN/m²
+    sg, s = ng / ((la - ug) * lb), n / ((la - u) * lb)                         # kN/m²
     tg, t = p.theta_g, p.theta_g + 1.5 * p.theta_q
 
     def atrito(forca: float) -> float:
         return (0.1 + 0.6 / (forca / area / 1000.0)) * forca
 
     def cisalhamento(forca: float, h: float, theta: float) -> float:
-        return (1.5 * forca / (beta * area) + h / area + g * p.a ** 2 * theta / (2 * p.h ** 2)) / 1000.0
+        return (1.5 * forca / (beta * area) + h / area + g * p.a ** 2 * theta / (2 * alt ** 2)) / 1000.0
     mm = 1000.0
-    levanta = 2 * p.h / p.a * sg / (10 * g * beta + 2 * sg)
+    if p.fretada:
+        levanta = p.camadas * 6 * p.h / la * sg / (4 * g * beta ** 2 + 3 * sg)
+    else:
+        levanta = 2 * p.h / p.a * sg / (10 * g * beta + 2 * sg)
     lista = (
-        Verificacao("Tensão de compressão", s / 1000.0, p.sigma_adm, "MPa"),
+        Verificacao("Tensão de compressão", s / 1000.0, p.sigma_limite, "MPa"),
         Verificacao("Tensão mínima permanente (não deslizar)", sg / 1000.0, 1.0 + p.a / p.b, "MPa", minimo=True),
-        Verificacao("Afundamento", s * p.h / (4 * g * beta + 3 * s) * mm, 0.15 * p.h * mm, "mm"),
-        Verificacao("Deslocamento horizontal permanente", ug * mm, 0.5 * p.h * mm, "mm"),
-        Verificacao("Deslocamento horizontal total", u * mm, 0.7 * p.h * mm, "mm"),
+        Verificacao("Afundamento", s * alt / (4 * g * beta + 3 * s) * mm, 0.15 * alt * mm, "mm"),
+        Verificacao("Deslocamento horizontal permanente", ug * mm, 0.5 * alt * mm, "mm"),
+        Verificacao("Deslocamento horizontal total", u * mm, 0.7 * alt * mm, "mm"),
         Verificacao("Rotação sem levantar a borda", 1000 * t, 1000 * levanta, "‰ rad"),
         Verificacao("Deslizamento com a carga permanente", hg, atrito(ng), "kN"),
         Verificacao("Deslizamento com a carga total", hg + hq, atrito(n), "kN"),
         Verificacao("Cisalhamento permanente", cisalhamento(ng, hg, tg), 5 * g / 1000.0, "MPa"),
         Verificacao("Cisalhamento total", cisalhamento(ng + 1.5 * nq, hg + 0.5 * hq, t), 5 * g / 1000.0, "MPa"),
-        Verificacao("Espessura", p.h * mm, min(0.2 * min(p.a, p.b), 0.05) * mm, "mm"))
+        Verificacao("Espessura total", alt * mm, 0.2 * p.a * mm, "mm") if p.fretada else
+        Verificacao("Espessura", alt * mm, min(0.2 * min(p.a, p.b), 0.05) * mm, "mm"))
+    if p.fretada:
+        lista += (Verificacao("Deslocamento só da força horizontal", (hg + hq) * alt / (2 * g * area) * mm, 5.0, "mm"),)
     return ResultadoAlmofada(beta, sg / 1000.0, s / 1000.0, lista)
 
 

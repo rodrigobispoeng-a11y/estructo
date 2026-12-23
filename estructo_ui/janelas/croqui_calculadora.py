@@ -849,7 +849,7 @@ class CroquiConsolo(Croqui):
         self.concreto(p, [(-lado, y0), (0, y0), (0, 0), (comp, h - hp), (comp, h), (0, h), (0, y1), (-lado, y1)])
         topo = h
         if d.almofada is not None:
-            pa, topo = d.almofada.a * 50, h + max(d.almofada.h * 100, 4.0 / self.esc)       # visível em qualquer escala
+            pa, topo = d.almofada.a * 50, h + max(d.almofada.altura * 100, 4.0 / self.esc)       # visível em qualquer escala
             p.setPen(QPen(self.cor("texto"), 1.2))
             p.setBrush(QBrush(self.cor("texto_secundario")))
             p.drawRect(QRectF(self.tela(a - pa, topo), self.tela(a + pa, h)))

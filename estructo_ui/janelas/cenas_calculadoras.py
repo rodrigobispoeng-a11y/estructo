@@ -450,10 +450,11 @@ def consolo(f) -> Cena | None:
                            Linha3D((fim, q, alt * 100), (fim, -q, alt * 100), "ambar", True, 1.2)]
     if d.almofada is not None:
         p = d.almofada
-        cena.pecas += prisma(_retangulo(a - p.a * 50, a + p.a * 50, -p.b * 50, p.b * 50), h, h + max(p.h * 100, 0.02 * h),
+        cena.pecas += prisma(_retangulo(a - p.a * 50, a + p.a * 50, -p.b * 50, p.b * 50), h, h + max(p.altura * 100, 0.02 * h),
                              cor="texto_secundario")
         cena.textos.append(Texto3D((comp, m, h - hp - 0.45 * h),
-                                   f"almofada {_n(p.a * 100)} × {_n(p.b * 100)} × {_n(p.h * 100)}"))
+                                   f"almofada {'fretada ' if p.fretada else ''}{_n(p.a * 100)} × {_n(p.b * 100)} × "
+                                   f"{_n(p.altura * 100)}"))
     cena.cotas = [Cota3D(_n(comp), (0, -m, h), (comp, -m, h), ATRAS, 2),
                   Cota3D(f"a {_n(a)}", (0, -m, h), (a, -m, h), ATRAS),
                   Cota3D(f"b {_n(b)}", (-lado, m, acima), (-lado, -m, acima), ESQUERDA),

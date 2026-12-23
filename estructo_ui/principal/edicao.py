@@ -1321,6 +1321,7 @@ class EdicaoPlantaMixin:
                                 "impacto_pilar": "cargas.impacto", "empuxo": "cargas.empuxo", "parede_laje": "cargas.parede_laje",
                                 "carga_viga": "cargas.linear_viga", "carga_regiao": "cargas.area_regiao",
                                 "adicional_laje": "cargas.adicional_laje", "reservatorio": "cargas.reservatorio",
+                                "reservatorio_concreto": "piscinas.reservatorio",
                  "ajustar_face": "vigas.ajustar_face", "viga_viga": "vigas.viga_viga", **vol_ui.COMANDOS}.get(anotacao,
                                                                                          f"desenho.{anotacao}")
         nome, dica = ANOTACOES_DESENHO[anotacao]
@@ -1566,6 +1567,8 @@ class EdicaoPlantaMixin:
             return self.criar_adicional_laje(planta, tuple(pontos[0]))
         if tipo == "CargaReservatorio" and e is not None:        # D-470
             return self.criar_reservatorio(planta, tuple(pontos[0]))
+        if tipo == "ReservatorioConcreto" and e is not None:     # RS.4
+            return self.criar_reservatorio_concreto(planta, tuple(pontos[0]))
         if tipo == "ImpactoPilar" and e is not None:             # D-465
             return self.criar_impacto(planta, tuple(pontos[0]))
         if tipo == "CargaEmpuxo" and e is not None:              # EMP.3 (D-2274)

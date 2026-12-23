@@ -9,7 +9,8 @@ edifício:
 - cada nó de apoio vira uma carga concentrada vertical no ponto dele, com a reação característica (γ = 1) do peso
   próprio mais a da água; quem recebe se acha pela posição, como a carga pontual (D-461): no eixo da viga, a viga; no
   centro do pilar, o pilar. O peso próprio na parcela Permanente e a água na Variável, cada uma no caso padrão da
-  natureza (decisão do Eng. Rodrigo, 29/11/2026 09h25 Cuiabá, D-834).
+  natureza (decisão do Eng. Rodrigo, 29/11/2026 09h25 Cuiabá, D-834). No reservatório suspenso, as sobrecargas da tampa
+  e do fundo vão com a água, com todas as células cheias (RS.4).
 """
 from __future__ import annotations
 
@@ -26,11 +27,14 @@ def lajes_das_piscinas_elevadas(pavimento) -> set[str]:
 
 
 def reacoes(projeto, edificio, pavimento, piscina) -> list[tuple[tuple[float, float], float, float]]:
-    """(ponto em planta, reação do PP, reação da água), kN, > 0 para baixo no apoio, de cada nó de apoio."""
+    """(ponto em planta, reação do PP, reação da água e das sobrecargas), kN, > 0 para baixo no apoio, de cada nó de apoio."""
     from estructo.piscinas import processamento as pp
     calc = pp.calcular(projeto, edificio, pavimento, piscina)
     m = calc.resultado.malha
-    rpp, ragua = calc.resultado.casos["PP"].reacoes, calc.resultado.casos["AGUA"].reacoes
+    casos = calc.resultado.casos
+    rpp, ragua = casos["PP"].reacoes, casos["AGUA"].reacoes
+    if "SC" in casos:                                 # RS.4: sobrecargas da tampa e do fundo do reservatório
+        ragua = ragua + casos["SC"].reacoes
     return [((m.nos[i][0], m.nos[i][1]), float(rpp[k][2]), float(ragua[k][2]))
             for k, (i, _nomes) in enumerate(m.nos_apoio)]
 

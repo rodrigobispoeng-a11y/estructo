@@ -3557,6 +3557,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage("Selecione a piscina (na árvore) ou uma parede dela para calcular", 5000)
             return None
         pav, pis = achado
+        if ps.eh_reservatorio(pis):                  # RS.4: o reservatório lançado abre na calculadora, com o vínculo
+            janela = self.abrir_reservatorio_na_calculadora(e, pav, pis)
+            if janela is not None:
+                return janela
         janela = JanelaCalculoPiscina(self.projeto, e, pav, pis)
         self._janela_calculo_piscina = janela
         janela.show()
@@ -6148,7 +6152,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             r.definir_acao(f"desenho.{forma}", lambda f=forma: self.iniciar_forma(f))
         for anotacao in ANOTACOES_DESENHO:
             if anotacao not in ("nivel_laje", "tipo_vazio", "furo_viga", "dividir_viga", "ajustar_face", "viga_viga", "carga_pontual", "cobertura", "impacto_pilar", "empuxo",
-                                "parede_laje", "carga_viga", "carga_regiao", "adicional_laje", "reservatorio",
+                                "parede_laje", "carga_viga", "carga_regiao", "adicional_laje", "reservatorio", "reservatorio_concreto",
                                 "detalhes_tipicos",         # J.20: o detalhe abre a biblioteca antes do clique
                                 *vol_ui.COMANDOS):                       # esses são das abas Lajes e Vigas
                 r.definir_acao(f"desenho.{anotacao}", lambda a=anotacao: self.iniciar_anotacao(a))

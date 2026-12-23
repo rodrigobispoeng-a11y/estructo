@@ -2931,13 +2931,15 @@ def diferenca_entre(antes, depois, descricao: str) -> Diferenca:
                      apagados=tuple(apagados))
 
 
+_LISTAS_DA_PLANTA = tuple(lista for t, lista in LISTAS.items() if t not in DO_EDIFICIO)
+
+
 def _containers(edificio) -> list[list]:
     listas = [getattr(edificio, LISTAS[t]) for t in DO_EDIFICIO]      # pilares, eixos, documentos e vistas (P.7a)
+    # RS.4 (23/12/2026): todas as listas de `LISTAS`; a enumeração à mão deixava de fora paredes, piscinas, alinhamentos e
+    # os tipos da laje protendida, e o comando recusado os deixava no modelo
     for pav in edificio.pavimentos:
-        listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
-                   pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca, pav.cortinas, pav.sondagens,
-                   pav.cargas_pontuais,
-                   pav.cargas_cobertura, pav.impactos_pilar, pav.cargas_reservatorio, pav.cargas_empuxo]
+        listas += [getattr(pav, lista) for lista in _LISTAS_DA_PLANTA]
     return listas
 
 

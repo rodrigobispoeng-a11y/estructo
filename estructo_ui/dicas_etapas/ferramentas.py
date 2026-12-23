@@ -26,6 +26,8 @@ DICAS = {
     "calculadora.sapata": "Calculadora de sapata isolada (motor do SapataCalc), fora do modelo.",
     "calculadora.alavanca": "Calculadora de viga alavanca com a sapata de divisa, fora do modelo.",
     "calculadora.bloco": "Calculadora de bloco sobre estacas, fora do modelo.",
+    "calculadora.reservatorio": "Calculadora de reservatório enterrado, semienterrado, apoiado ou suspenso, de 1 a várias "
+                                "células, com modelos prontos; lança no modelador.",
     "calculadora.muro": "Calculadora de muro de arrimo em L (motor do MuroCalc): estabilidade e armação, fora do modelo.",
     "calculadora.puncao": "Calculadora de punção em laje lisa (motor do PunçãoCalc), fora do modelo.",
     "calculadora.estaca": "Calculadora de estaca isolada pela sondagem SPT (motor do FundaCalc), fora do modelo.",

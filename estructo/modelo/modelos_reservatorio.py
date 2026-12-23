@@ -153,11 +153,12 @@ def gerar(d: DadosReservatorio, pavimento, origem: tuple[float, float] = (0.0, 0
     linhas += [((xs[0], y), (xs[-1], y)) for y in ys[1:-1]]
     paredes = []
     usados = {p.nome for p in getattr(pavimento, "paredes", [])}
-    prefixo = "PAR." if not any(n.startswith("PAR.") for n in usados) else f"{d.nome}.PAR."
+    # a numeração segue a das paredes já lançadas no pavimento: o 2.º reservatório começa depois do último
+    base = max((int(n[4:]) for n in usados if n.startswith("PAR.") and n[4:].isdigit()), default=0)
     for k, (a, b) in enumerate(linhas):
         interna = 0 < _indice(a, b, xs, ys)
         baixa = d.defasagem_tampa if interna and d.tampa > 0 else 0.0
-        paredes.append(Parede(nome=f"{prefixo}{k + 1}", pontos=[a, b], espessura=t, altura=d.altura - baixa,
+        paredes.append(Parede(nome=f"PAR.{base + k + 1}", pontos=[a, b], espessura=t, altura=d.altura - baixa,
                               dfs=dfs + baixa))
     X, Y, c = x0 + d.comprimento, y0 + d.largura, d.aba
     laje = Laje(nome=proximo_nome(pavimento.lajes, "LR"), espessura=d.fundo, rebaixo=dfs + d.altura - d.fundo,
@@ -225,6 +226,9 @@ def dados_do_modelo(edificio, pavimento, pis: Piscina) -> DadosReservatorio:
         fck=float(pis.fck or edificio.fck), tensao_admissivel=float(pis.tensao_admissivel))
     if pis.kv is not None:
         d.kv = float(pis.kv)
+    else:                                                   # o que o cálculo usa sem o kv informado (D-816)
+        from estructo.analitico.muro_casca import kv_de_bowles
+        d.kv = float(kv_de_bowles(pis.tensao_admissivel))
     emp = edificio.empuxo
     d.gama = float(emp.gama if pis.gama is None else pis.gama)
     d.phi = float(emp.phi if pis.phi is None else pis.phi)

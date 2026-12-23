@@ -457,6 +457,44 @@ def _caixa(f: sd._Folha) -> tuple:
     return f.caixa(list(f.objetos) + extras)
 
 
+def _chaves_da_parede(arm: ar.ArmacaoParede) -> dict[str, list[str]]:
+    """{marca: faces do dimensionamento} das horizontais e verticais: a bitola ou o espaçamento mudado no editor de armaduras
+    volta ao reservatório por aqui (`barras_do_editor`)."""
+    g, saida = arm.geometria, {}
+    faces = {"externa": "externa", "interna": "interna"} if g.contorno else {"externa": "−", "interna": "+"}
+    for p in arm.posicoes:
+        d = {"horizontal": "a", "vertical": "b"}.get(p.papel)
+        if d:
+            saida[p.nome[1:]] = [f"{g.nome}|{d}|{faces[x]}" for x in ((p.face,) if p.face else ("externa", "interna"))]
+    return saida
+
+
+def barras_do_editor(antes: dd.DocumentoDesenho, objetos: list) -> dict[str, list[float]]:
+    """As barras mudadas na edição do detalhe, {"PAR.1|a|externa": [ø mm, espaçamento m]}: a malha da parede, do fundo ou da
+    tampa cuja bitola ou cujo espaçamento não é mais o do documento `antes`. Vazio quando a edição foi só de desenho."""
+    ap = antes.aplicacao if isinstance(antes.aplicacao, dict) else {}
+    mapa, laje = ap.get("barras", {}), ap.get("fundo", "")
+
+    def lidas(objs) -> dict:
+        saida: dict = {}
+        for o in objs:
+            r = o.ferro
+            if r is None or str(r.marca) not in mapa:
+                continue
+            if laje:                                     # na planta, a mesma posição serve às duas direções e faces
+                s = r.faixa[2] if r.faixa else None
+                a, b = r.pontos[0], r.pontos[-1]
+                sentido = "a" if abs(a[0] - b[0]) >= abs(a[1] - b[1]) else "b"
+                chaves = [f"{laje}|{sentido}|{ap.get('face', '')}"]
+            else:
+                s, chaves = r.espacamento_chamada, mapa[str(r.marca)]
+            for c in chaves if s else ():
+                saida.setdefault(c, []).append((float(r.bitola), float(s)))
+        return saida
+    a, b = lidas(antes.objetos), lidas(objetos)
+    return {c: list(novas[0]) for c in a if (novas := [x for x in b.get(c, []) if x not in a[c]])}
+
+
 def documento_da_parede(arm: ar.ArmacaoParede, nome: str) -> dd.DocumentoDesenho:
     """A folha da parede do reservatório `nome`."""
     if arm.aco not in ACOS:
@@ -474,7 +512,7 @@ def documento_da_parede(arm: ar.ArmacaoParede, nome: str) -> dd.DocumentoDesenho
     doc = dd.DocumentoDesenho(tipo="armadura_piscina", nome=f"{nome} {g.nome}", escala=ESCALA,
                               niveis=[dd.NivelDesenho(n, rot) for n, rot in NIVEIS], objetos=list(f.objetos))
     doc.aplicacao = {"tipo": "piscina", "piscina": nome, "parede": g.nome, "formato": FORMATO, "escala": ESCALA,
-                     "objetos": [o.id for o in doc.objetos]}
+                     "barras": _chaves_da_parede(arm), "objetos": [o.id for o in doc.objetos]}
     return doc
 
 
@@ -539,6 +577,9 @@ def documentos_das_lajes(calc) -> list[dd.DocumentoDesenho]:
             doc = pf.documento(calc, face, ESCALA, arm.armacao, arm.laje.nome, lj=arm.laje,
                                extras=_objetos_da_abertura(arm, face), evitar=evitar, tipo="RESERVATÓRIO")
             if doc is not None:
+                doc.aplicacao["barras"] = {p.nome[1:]: [f"{t.superficie}|{t.direcao}|{t.rotulo}" for t in p.trechos]
+                                           for p in arm.armacao.posicoes
+                                           if all(t.superficie == arm.laje.nome for t in p.trechos)}
                 saida.append(doc)
     return saida
 

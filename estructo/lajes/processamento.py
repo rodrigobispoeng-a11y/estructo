@@ -301,6 +301,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     _pelas_faixas(res, malha)
     _furos(res, par, float(_crit(projeto, edificio, "lajes_furo_reforco_alem_da_face", pav.id)), nervuradas[8],
            bool(_crit(projeto, edificio, "lajes_furo_faces_borda_livre", pav.id)))
+    _shafts_da_trelicada(res, par, tela, reforco, dobra_viga)
     apoiados = bool(_crit(projeto, edificio, "lajes_canto_armadura", pav.id))
     volvente = bool(_crit(projeto, edificio, "lajes_volvente_cortina", pav.id))
     if apoiados or volvente:
@@ -363,6 +364,17 @@ def _furos(res, par, alem_da_face: float, retorno_h: float = 2.0, faces_borda: b
                 reforcos, avisos = fu.reforcar(cortadas, lp.painel, furo, par.cobrimento, par.fck, par.fyk, alem_da_face)
                 lp.armacao.posicoes = fu.remarcar(lp.armacao.posicoes + reforcos)
                 lp.avisos += avisos
+
+
+def _shafts_da_trelicada(res, par, tela: str, reforco: tuple, dobra_viga: int) -> None:
+    """D-2545: os negativos que atravessam os shafts das treliçadas, delas e das vizinhas, cortados e repostos."""
+    from estructo.aplicacoes.trelicada_desenho import TELAS
+    from estructo.lajes import aberturas as ab
+    phi_t, s_t, _kg = TELAS.get(tela, TELAS["Q61"])
+    alvos = [lp for lp in res.lajes.values() if lp.erro is None and lp.armacao is not None and lp.painel is not None]
+    for lp in alvos:
+        for v in (lp.vazios_laje if lp.trelicada is not None else ()):
+            lp.avisos += ab.cortar_negativos(lp, v, alvos, par, dobra_viga, ab.area_tela(phi_t, s_t), *reforco)
 
 
 def _br2(v: float) -> str:
@@ -474,13 +486,15 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
                 chanfros = rc.chanfros_com_pilares(chanfros, _pilares_da_planta(edificio, pav))
             lp.painel = rc.painel_da_caixa(pav, lida, pts, cob_viga, lam)
             subs = []
-        lp.momentos = es.momentos(proc, lp.painel, malha, *agrupamento)
         continuas = sum(1 for lado in lp.painel.lados_da_direcao(dv) if lp.painel.apoios[lado].vizinha_id)
         lp.cubetas = en.cubetas_da_laje(lida)
         outra = "y" if dv == "x" else "x"
         posicoes = tl.vigotas_dos_enchimentos(lp.cubetas, dv, lp.painel.faces(outra),
                                               en.base_da_vigota(lida.nervura.forma),
                                               largura_vigota) if lp.cubetas else None
+        bases = tl.larguras_das_linhas(proc.snapshot, laje.id, dv, tl.larguras_das_vigotas(
+            posicoes, tl.secao_da_vigota(lida.nervura, lp.painel, dv, continuas).intereixo)) if posicoes else None    # D-2545
+        lp.momentos = es.momentos(proc, lp.painel, malha, *agrupamento, bases=bases, bases_em_cima=False)
         trechos, avisos_trechos = None, []
         if posicoes:
             # S.5 (22/11/2026): vigotas cortadas pelos shafts apoiam nas nervuras transversais das faces (P.14f)
@@ -598,10 +612,12 @@ def _trelicada_recortada(lp, lida, subs, dv, coords, trechos, proc, par, malha, 
         cs = [c for c in coords if rc.retangulo_da_vigota(subs, dv, c) is sp]
         if not cs:
             continue
-        mom = es.momentos(proc, sp, malha, *agrupamento)
+        vizinhas = _vizinhas_de_outro_retangulo(cs, coords, trechos)
+        bases = tl.larguras_das_linhas(proc.snapshot, lp.laje_id, dv, tl.larguras_das_vigotas(cs, sec.intereixo, vizinhas))
+        mom = es.momentos(proc, sp, malha, *agrupamento, bases=bases, bases_em_cima=False)
         parte = tl.dimensionar(sp, mom, lida.nervura, par, proc, trelicas, adicionais, continuas, cs,
                                {round(c, 4): trechos[round(c, 4)] for c in cs}, negativos_de_borda=False, apoio=apoio,
-                               vizinhas=_vizinhas_de_outro_retangulo(cs, coords, trechos))
+                               vizinhas=vizinhas)
         res.vigotas += parte.vigotas
         res.avisos += [a for a in parte.avisos if a not in res.avisos]
     res.vigotas.sort(key=lambda v: (v.coord, (v.trecho or (0,))[0]))

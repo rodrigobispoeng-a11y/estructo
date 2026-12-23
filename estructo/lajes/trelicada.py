@@ -410,6 +410,31 @@ def dimensionar_vigota(md: float, v: float, sec: SecaoVigota, tr: Trelica, fck: 
     return vig
 
 
+def larguras_das_linhas(snap, laje_id: str, direcao: str, vigotas: dict) -> dict:
+    """D-2545: {barra: divisor (m) do esforço por metro} das linhas da grelha em que correm as `vigotas` ({coordenada: largura
+    que ela leva}, `larguras_das_vigotas`). Ao lado do shaft e do maciço dele a tributária da barra encolhe ou cresce, mas a
+    seção continua uma vigota: vale em toda a linha a tributária dela que é a da vigota (a menos de 2 %), e Md e V saem os da
+    barra. A linha sem nenhuma barra dessa largura (a da borda, com o maciço junto da viga) fica com a tributária."""
+    from collections import defaultdict
+    from estructo.lajes import esforcos as es
+    k = 1 if direcao == "x" else 0
+    nos = {n.id: (n.x, n.y) for n in snap.nos}
+    linhas = defaultdict(list)
+    for b in snap.barras:
+        if b.tipo == "grelha_laje" and b.origem[0].elemento_id == laje_id and (b.largura_tributaria or 0) > 0 \
+                and es._direcao(b) == direcao:
+            linhas[round((nos[b.no_i][k] + nos[b.no_j][k]) / 2, 3)].append((b.id, float(b.largura_tributaria)))
+    saida = {}
+    for c, w in vigotas.items():
+        t = min(linhas, key=lambda x: abs(x - c), default=None)
+        if t is None:
+            continue
+        base = min((larg for _id, larg in linhas[t]), key=lambda larg: abs(larg - w))
+        if abs(base - w) <= 0.02 * w:
+            saida.update({i: base for i, _larg in linhas[t]})
+    return saida
+
+
 def cortantes(proc, painel, direcao: str) -> dict:
     """Maior |V| por metro (kN/m) de ELU por alinhamento das barras da `direcao` da laje na grelha (V = −Vz,
     `vigas.leitura`), entre as faces das vigas de apoio (o trecho dentro da viga fica de fora: VSd na face)."""
@@ -434,7 +459,7 @@ def _faces_e_vigas_da_linha(snap, barras, k: int) -> tuple[list, list]:
     return faces, dentro
 
 
-def cortantes_e_momentos(proc, painel, direcao: str, d: float = 0.0) -> dict:
+def cortantes_e_momentos(proc, painel, direcao: str, d: float = 0.0, bases: dict | None = None) -> dict:
     """TR.5b (D-1451): {alinhamento: [(|V| por metro na face, m por metro na mesma estação e combinação, |V| por metro a
     `d` da face, |V| por metro a d/2 da face), …], um por apoio}; m = −My (positivo = tração embaixo, como em
     `esforcos`). O sinal de m diz se a treliça pode colaborar no cortante ali.
@@ -445,7 +470,8 @@ def cortantes_e_momentos(proc, painel, direcao: str, d: float = 0.0) -> dict:
       tomada constante da face até d/2: o V a d/2. Se outra barra chega à linha entre a face e d/2 (carga concentrada
       perto do apoio, como o travamento a 3 cm da face na OBRA-10 L202), fica o V na face, sem a redução a/(2d) da
       17.4.1.2.1 b (conservador). O VRd2 continua com o V na face (as reduções não valem para a biela).
-    Apoio sem estação a d (ou d/2) da face (vão curto): o V na face (conservador)."""
+    Apoio sem estação a d (ou d/2) da face (vão curto): o V na face (conservador).
+    `bases` (`larguras_das_linhas`): o divisor de cada barra, no lugar da largura tributária (D-2545)."""
     from collections import defaultdict
     from estructo.analitico import combinacoes as cm
     from estructo.fundacoes.blocos import cargas as cb
@@ -486,7 +512,7 @@ def cortantes_e_momentos(proc, painel, direcao: str, d: float = 0.0) -> dict:
                      and not any(a - 1e-6 <= uu(n) <= c + 1e-6 for a, c in dentro)] for f in faces}
         ponta: dict = {}                    # (barra, nó) → |V| por metro (envoltória do ELU) na ponta
         for b in linha:
-            larg = float(b.largura_tributaria)
+            larg = float((bases or {}).get(b.id, b.largura_tributaria))
             for e in cm.estacoes(snap, b.id):
                 u = cm.ponto_da_estacao(snap, e)[k]
                 if not f0 - 1e-6 <= u <= f1 + 1e-6:     # VSd na face do apoio
@@ -556,7 +582,6 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
     tr = escolher_trelica(trelicas, nervura.forma.altura)
     res = DimensionamentoTrelicada(painel, direcao, sec, tr)
     d_vigota = sec.h - (par.cobrimento + tr.phi_inferior / 2000.0)
-    vs = cortantes_e_momentos(proc, painel, direcao, d_vigota) if proc is not None else {}
     if proc is None:
         res.avisos.append("cortante das nervuras não verificado (sem a grelha)")
     faixas = sorted(mom.faixas.get(direcao, []), key=lambda f: f.coord)
@@ -578,6 +603,8 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, trelica
     coords = list(posicoes) if posicoes else [f.coord for f in faixas]
     linha = {c: min(faixas, key=lambda x: abs(x.coord - c)) for c in coords}    # a linha da grelha mais próxima (D-447)
     larguras = larguras_das_vigotas(coords, sec.intereixo, vizinhas)
+    vs = cortantes_e_momentos(proc, painel, direcao, d_vigota, larguras_das_linhas(
+        proc.snapshot, painel.laje_id, direcao, larguras)) if proc is not None else {}
     for c in sorted(coords):
         f = linha[c]
         # D-1391 (08/12/2026): a vigota leva o esforço da faixa que é dela: o intereixo, ou menos nas justapostas

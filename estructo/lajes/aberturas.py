@@ -243,11 +243,13 @@ def area_tela(phi_mm: float, espacamento_cm: float) -> float:
 
 def reforcar_abertura(contorno, painel, as_tela: float, fck: float, cobrimento: float, fyk: float = 500.0,
                       afastamento: float = 0.04, bitola_min: float = BITOLA_MIN_REFORCO,
-                      alem_da_face: float = ALEM_DA_FACE_MIN) -> list[ReforcoAbertura]:
+                      alem_da_face: float = ALEM_DA_FACE_MIN, cortadas: dict | None = None) -> list[ReforcoAbertura]:
     """Barras de reforço nas 4 faces da abertura retangular `contorno` (m), na capa: As por face = as_tela (cm²/m) ×
     dimensão da abertura na outra direção / 2, no mínimo 2 φ6,3; a barra passa ℓb além de cada canto (limitada às faces
     do painel menos o cobrimento) e fica a `afastamento` da face. `bitola_min` e `alem_da_face`: os critérios do
-    escritório (no mínimo φ12,5 e 50 cm além da face da abertura)."""
+    escritório (no mínimo φ12,5 e 50 cm além da face da abertura). `cortadas` {direção: (cm², início, fim)}: as
+    barras de cima que a abertura interrompe, repostas metade de cada lado (D-2545); o reforço cobre de `início` a `fim`
+    delas (a continuidade sobre a viga), quando dados."""
     from estructo.vigas import armacao as va
     from estructo.vigas import parametros as pm
     x0, x1 = min(q[0] for q in contorno), max(q[0] for q in contorno)
@@ -255,7 +257,7 @@ def reforcar_abertura(contorno, painel, as_tela: float, fck: float, cobrimento: 
     saida = []
     for face, direcao, dim_outra, pos in (("y0", "x", y1 - y0, y0 - afastamento), ("y1", "x", y1 - y0, y1 + afastamento),
                                           ("x0", "y", x1 - x0, x0 - afastamento), ("x1", "y", x1 - x0, x1 + afastamento)):
-        as_nec = as_tela * dim_outra / 2.0
+        as_nec = as_tela * dim_outra / 2.0 + (cortadas or {}).get(direcao, (0.0,))[0] / 2.0
         phi = next((p for p in BITOLAS_REFORCO if p >= bitola_min - 1e-9 and 2 * dm.area_barra(p) >= as_nec - 1e-9),
                    BITOLAS_REFORCO[-1])
         lb = va.lb_cm(fck, phi, fyk, True, pm.PADRAO) / 100.0
@@ -267,9 +269,89 @@ def reforcar_abertura(contorno, painel, as_tela: float, fck: float, cobrimento: 
         a, b = max(meio - nominal / 200.0, l0 + cobrimento), min(meio + nominal / 200.0, l1 - cobrimento)
         # sem espaço no painel: a barra termina no cobrimento da face da viga e o comprimento desce a 5 cm
         c = nominal if b - a >= nominal / 100.0 - 1e-9 else int(math.floor((b - a) * 100 / 5.0 + 1e-9) * 5)
+        _as, ini, fim = (cortadas or {}).get(direcao, (0.0, None, None))
+        if ini is not None and (ini < a or fim > b):
+            a, b = min(a, ini), max(b, fim)
+            c = _ceil5((b - a) * 100)
         eixo = ((a, pos), (b, pos)) if direcao == "x" else ((pos, a), (pos, b))
         saida.append(ReforcoAbertura(face, direcao, eixo, 2, phi, as_nec, c))
     return saida
+
+
+JUNTO_DA_VIGA = 0.30                # m: vazio a menos disto da face da viga: ali não há laje para o negativo
+
+
+def cortar_negativos(lp, contorno, alvos, par, dobra_viga_cm: int, as_tela: float, bitola_min: float,
+                     alem_da_face: float) -> list:
+    """D-2545: as barras de cima das lajes `alvos` (a do shaft e as vizinhas) que atravessam a abertura `contorno` da treliçada `lp`
+    param um cobrimento antes dela (`furos.interromper`, a regra da maciça) e são repostas nos reforços das faces. Fica só
+    o lado da barra que passa pelo apoio; o que sobra no vão não tem função.
+    Com a abertura encostada na viga (`JUNTO_DA_VIGA`) não há laje entre as duas: a barra que vinha da vizinha acaba na
+    viga, com a dobra do negativo de borda, e a da própria laje sai (D-2543). Devolve os avisos."""
+    import dataclasses
+    from estructo.lajes import furos as fu
+    furo = (min(q[0] for q in contorno), min(q[1] for q in contorno),
+            max(q[0] for q in contorno), max(q[1] for q in contorno))
+    cortadas: dict = {}
+    for alvo in alvos:
+        de_cima = [p for p in alvo.armacao.posicoes if p.papel in (dm.NEGATIVA_BORDA, dm.NEGATIVA_CONTINUIDADE)]
+        novas, c, _tocos_curtos = fu.interromper(de_cima, alvo.painel, furo, par.cobrimento)
+        if not c:
+            continue
+        novas = [p for p in novas if _ponta_na_viga(p, lp.painel, furo, dobra_viga_cm)]
+        alvo.armacao.posicoes = fu.remarcar([p for p in alvo.armacao.posicoes if all(p is not q for q in de_cima)]
+                                            + novas)
+        for (_face, d), barras in c.items():
+            soma, ini, fim = cortadas.get(d, (0.0, None, None))
+            e0, e1 = lp.painel.eixos(d)
+            for n, phi, a, b in barras:
+                soma += n * dm.area_barra(phi)
+                if a < e0 - 0.5 or b > e1 + 0.5:           # passa para a laje vizinha: o reforço também passa
+                    ini, fim = min(a, a if ini is None else ini), max(b, b if fim is None else fim)
+            cortadas[d] = (soma, ini, fim)
+    if not cortadas:
+        return []
+    comuns = (contorno, lp.painel, as_tela, par.fck, par.cobrimento, par.fyk)
+    antes = reforcar_abertura(*comuns, bitola_min=bitola_min, alem_da_face=alem_da_face)
+    depois = reforcar_abertura(*comuns, bitola_min=bitola_min, alem_da_face=alem_da_face, cortadas=cortadas)
+    avisos = []
+    for a, b in zip(antes, depois):
+        if a in lp.reforcos_aberturas:
+            lp.reforcos_aberturas[lp.reforcos_aberturas.index(a)] = b
+            area = b.n * dm.area_barra(b.phi)
+        else:                               # a face com nervura: o reforço está nas barras de cima dela
+            juntar_reforcos_nas_nervuras(lp.nervuras_armadas, [dataclasses.replace(b, as_nec=b.as_nec - a.as_nec)])
+            continue
+        if area < b.as_nec - 1e-9:
+            avisos.append(f"abertura: o reforço da face {b.face} pede {b.as_nec:.2f} cm² e 2 φ{b.phi:g} têm {area:.2f} cm²")
+    return avisos
+
+
+def _ponta_na_viga(p, painel, furo, dobra_viga_cm: int) -> bool:
+    """False: o toco `p` sai (não passa por nenhum apoio do `painel`, ou é o negativo de borda entre a viga e o `furo`
+    encostado nela). Com o furo encostado, a barra que vem da vizinha acaba na viga, com a dobra."""
+    from estructo.lajes import armacao as am
+    if not getattr(p, "_toco", False):
+        return True
+    f = p.faixas[0]
+    d = f.direcao
+    k = 0 if d == "x" else 1
+    lado = painel.lados_da_direcao(d)[0 if f.ponta_lo else 1]
+    face = painel.faces(d)[0 if f.ponta_lo else 1]
+    vao = furo[k] - face if f.ponta_lo else face - furo[k + 2]
+    ponta, corte = f.eixo if f.ponta_lo else f.eixo[::-1]
+    if vao >= JUNTO_DA_VIGA or painel.apoios[lado].livre:
+        return any(f.eixo[0][k] < e < f.eixo[1][k] for e in painel.eixos(d))
+    e = painel.eixos(d)[0 if f.ponta_lo else 1]
+    if p.papel == dm.NEGATIVA_BORDA or (ponta[k] >= e if f.ponta_lo else ponta[k] <= e):
+        return False
+    cob = painel.apoios[lado].cobrimento
+    fim = face - cob if f.ponta_lo else face + cob        # atravessa a viga, até o cobrimento da face do lado do furo
+    corte = (fim, corte[1]) if k == 0 else (corte[0], fim)
+    f.eixo = [ponta, corte] if f.ponta_lo else [corte, ponta]
+    reta = am._cm(abs(fim - ponta[k]))
+    p.trechos = [p.trechos[0], reta, dobra_viga_cm] if f.ponta_lo else [dobra_viga_cm, reta, p.trechos[2]]
+    return True
 
 
 def juntar_reforcos_nas_nervuras(nervuras: list[ArmaduraNervura], reforcos: list[ReforcoAbertura]) -> list:

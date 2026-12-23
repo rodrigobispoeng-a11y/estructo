@@ -279,6 +279,6 @@ class CalculadoraConsolo(QWidget):
         return True
 
     def documentos_do_detalhe(self) -> list:
-        """A seção na face do pilar e a elevação com o tirante, a costura e os estribos."""
-        from estructo.aplicacoes import calculadoras_detalhe as cdet
-        return [cdet.documento_consolo(self.resultado)] if self.resultado is not None else []
+        """A elevação, os cortes, as formas das barras e a tabela de ferros."""
+        from estructo.aplicacoes import consolo_desenho
+        return [consolo_desenho.documento(self.resultado)] if self.resultado is not None else []

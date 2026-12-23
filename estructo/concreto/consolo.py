@@ -169,23 +169,31 @@ class ResultadoConsolo:
                 f"estribos {self.n_transv} ø{texto(self.phi_transv)}")
 
     @property
+    def _inclinacao(self) -> tuple[float, float]:
+        """(tangente, cosseno) da face de baixo do consolo."""
+        t = self.dados.h_misula / self.dados.comprimento
+        return t, 1.0 / math.hypot(1.0, t)
+
+    @property
     def y_costura(self) -> tuple[float, ...]:
         """Alturas dos laços da costura (m, da base da face), nos 2/3·d abaixo do tirante."""
         return tuple(self.d - self.s_cost * (k + 0.5) for k in range(self.camadas_cost))
 
+    def fim_costura(self, y: float) -> float:
+        """Onde o laço da costura na altura `y` para (m da face): na ponta ou na mísula, com o cobrimento."""
+        d, (tang, cos) = self.dados, self._inclinacao
+        reto = d.comprimento - d.cobrimento
+        return min(reto, (y - d.cobrimento / cos) / tang) if tang > 0 else reto
+
     @property
     def x_estribos(self) -> tuple[float, ...]:
-        """Distâncias dos estribos verticais à face do pilar (m)."""
-        return tuple(self.dados.cobrimento + self.s_transv * (k + 0.5) for k in range(self.n_transv))
+        """Distâncias dos estribos verticais à face do pilar (m): no meio de cada parte igual do comprimento."""
+        return tuple(self.dados.comprimento * (k + 0.5) / self.n_transv for k in range(self.n_transv))
 
-    def fim_costura(self, y: float) -> float:
-        """Onde o laço da costura na altura `y` para (m da face): a ponta ou a mísula, com o cobrimento."""
-        d = self.dados
-        fim = d.comprimento
-        if d.h_misula > 0:
-            fim = min(fim, (y - d.cobrimento) / d.h_misula * d.comprimento)
-            return min(max(fim, 0.0), d.comprimento - d.cobrimento)
-        return fim - d.cobrimento
+    def altura_estribo(self, x: float) -> float:
+        """Altura externa do estribo a `x` da face (m), dentro dos cobrimentos de cima e da mísula."""
+        d, (tang, cos) = self.dados, self._inclinacao
+        return d.h - tang * x - d.cobrimento - d.cobrimento / cos
 
     @property
     def ok(self) -> bool:
@@ -312,7 +320,7 @@ def calcular(d: DadosConsolo) -> ResultadoConsolo:
     bitolas = tuple(b for b in BITOLAS_COSTURA if b >= d.phi_costura_min - 1e-9) or BITOLAS_COSTURA[-1:]
     camadas, phi_c, s_c = _camadas(as_cost, faixa, d.s_costura, bitolas, 0.05)
     as_t = 0.0015 * d.b * d.h * 1e4
-    n_t, phi_t, s_t = _camadas(as_t, d.comprimento - 2 * d.cobrimento, S_TRANSVERSAL, BITOLAS_TRANSVERSAL, 0.05)
+    n_t, phi_t, s_t = _camadas(as_t, d.comprimento, S_TRANSVERSAL, BITOLAS_TRANSVERSAL, 0.05)
     lb_nec = anc.lb_nec(d.fck, phi, min(as_tir / (n * _area(phi)), 1.0), 0.7, boa_aderencia=False) / 1000.0
     lb_disp = d.pilar - d.cobrimento
     verificacoes = [

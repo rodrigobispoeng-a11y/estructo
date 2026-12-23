@@ -606,20 +606,22 @@ def do_edificio(projeto, edificio, transferido=None) -> RelatorioEstabilidade:
                                  tuple(desl))
 
 
-P_DELTA_MODOS = ("γz > 1,3", "sempre", "nunca")          # os mesmos de `p_delta.MODOS`
+P_DELTA_MODOS = ("γz > 1,3", "sempre", "nunca", "0,95·γz sem limite")   # os mesmos de `p_delta.MODOS`
 
 
 def com_p_delta(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot], linhas, combs: dict,
                 modo: str = "γz > 1,3") -> list[LinhaCombinacao]:
     """S.11e: o RM2M1 do P-Δ em dois passos (ADR-0015, `p_delta`) nas linhas de combinação, pelo critério
     `p_delta_aplicar`: «γz > 1,3» (padrão: só onde a majoração por 0,95·γz não vale, 15.7.2, ou o γz não se aplica),
-    «sempre» ou «nunca». Combinação instável na 2ª ordem: RM2M1 None e o aviso S11-PDELTA-INSTAVEL."""
+    «sempre», «nunca» ou «0,95·γz sem limite» (D-2537: só onde o γz não se aplica). Combinação instável na
+    2ª ordem: RM2M1 None e o aviso S11-PDELTA-INSTAVEL."""
     if modo not in P_DELTA_MODOS:
         raise ValueError(f"P-Δ: modo desconhecido {modo!r}")
     from estructo.analitico import p_delta as pd
     saida = []
     for ln in linhas:
         if modo == "nunca" or (modo == "γz > 1,3" and ln.gama_z is not None and ln.gama_z <= dp.GAMA_Z_LIMITE) \
+                or (modo == pd.SEM_LIMITE and ln.gama_z is not None) \
                 or ln.combinacao not in combs:
             saida.append(ln)
             continue

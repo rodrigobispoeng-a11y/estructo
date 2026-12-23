@@ -373,7 +373,8 @@ def _modelo(ctx, c) -> str:
     pares = [("Modelo espacial global", escape(DESCRICAO_MODELO.get(e.modelo_estrutural, e.modelo_estrutural)))]
     if ctx.projeto is not None:
         p_delta = str(_cr(ctx, "p_delta_aplicar"))
-        metodo = {"nunca": "γz", "sempre": "P-Δ"}.get(p_delta, "γz; P-Δ quando γz > 1,3")
+        metodo = {"nunca": "γz", "sempre": "P-Δ", "0,95·γz sem limite": "γz, também acima de 1,3"}.get(
+            p_delta, "γz; P-Δ quando γz > 1,3")
         pares += [("Flexibilização das ligações viga/pilar", _sim(float(_cr(ctx, "portico_flexibilizar_ligacoes")) >= 0.5)),
                   ("Modelo enrijecido para viga de transição",
                    _sim(float(_cr(ctx, "portico_transicao_multiplicador")) > 1.0)),

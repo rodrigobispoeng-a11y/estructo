@@ -458,6 +458,17 @@ def majorada(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, g: GamaZ,
                    regra=f"{c.regra}; horizontais × 0,95·γz = {k:.4f} (15.7.2)")
 
 
+def majorada_acima_do_limite(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, g: GamaZ) -> cm.CombinacaoAnalise:
+    """D-2537: a combinação com os horizontais × 0,95·γz também com γz acima de 1,3, como o MultH do TQS sem P-Δ. Fora do
+    processo simplificado da 15.7.2; quem chama avisa. γz não aplicável (ΔM ≥ M1): ValueError."""
+    if g.valor is None:
+        raise ValueError(f"S6-GAMA-Z-INSTAVEL: {c.nome}: 0,95·γz não se aplica com γz não aplicável")
+    k = max(1.0, 0.95 * g.valor)
+    hor = horizontais(snap, [n for n, _f in c.parcelas])
+    return replace(c, parcelas=tuple((n, f * k if n in hor else f) for n, f in c.parcelas),
+                   regra=f"{c.regra}; horizontais × 0,95·γz = {k:.4f} (acima de 1,3, fora da 15.7.2, D-2537)")
+
+
 def limite_do_projeto(projeto, edificio) -> float:
     """Limite de γz para nós fixos pelo critério `gama_z_nos_fixos` (15.5.3); quem chama `segunda_ordem_global` lê aqui."""
     from estructo import criterios as cr
@@ -500,5 +511,5 @@ def segunda_ordem_global(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Res
 
 
 __all__ = ["empuxos", "theta_do_projeto", "limite_do_projeto", "segunda_ordem_global", "theta1", "theta_a", "parametros_do_edificio", "nome_do_caso", "com_desaprumo", "GamaZ", "gama_z",
-           "horizontais", "fator_global", "majorada", "DIRECOES", "GAMA_Z_LIMITE", "FRACAO_VENTO_DESAPRUMO",
+           "horizontais", "fator_global", "majorada", "majorada_acima_do_limite", "DIRECOES", "GAMA_Z_LIMITE", "FRACAO_VENTO_DESAPRUMO",
            "regime_vento_desaprumo", "momento_de_tombamento", "com_desaprumo_pelo_vento"]

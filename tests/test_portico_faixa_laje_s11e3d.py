@@ -49,6 +49,8 @@ def _modelo(pontos, vigas=(), aberturas=(), criterio=None, mestre=None):
     proj = Projeto(edificios=[ed])
     # D-2018: estes testes são da regra da D-1050 (ordem de x e y, segunda a mais de 45°); a ordem do TQS tem os seus
     proj.criterios.append(Criterio("portico_faixa_ordem_tqs", 0.0, "edifício", ed.id))
+    # D-2539: e com a seção da D-1050 (painel da laje); a da barra de diafragma do TQS tem o teste dela
+    proj.criterios.append(Criterio("portico_faixa_secao_tqs", 0.0, "edifício", ed.id))
     if criterio is not None:
         proj.criterios.append(Criterio("portico_faixa_laje_pilar_solto", criterio, "edifício", ed.id))
     if mestre is not None:

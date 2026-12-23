@@ -42,6 +42,7 @@ class MomentosLaje:
     # (OBRA-3 L103: na face 4,55 kN·m por vigota → φ6,3 c/15, o da entrega; no eixo 6,46 → φ8)
     negativo_face: dict = field(default_factory=dict)
     faixas_face: dict = field(default_factory=dict)
+    tiras: list = field(default_factory=list)       # CT.9: (t0, t1) das tiras maciças ao lado dos shafts, que juntam linhas
     # D-2468: lado → faixas_apoio.ApoioAgrupado do negativo de continuidade entre maciças, em faixas como o TQS
     apoios: dict = field(default_factory=dict)
 
@@ -64,11 +65,13 @@ def larguras_das_secoes(snap) -> dict:
 
 
 def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
-             regra_demais: str = fx.DEMAIS_MEDIA, torcao=None, bases: dict | None = None) -> MomentosLaje:
+             regra_demais: str = fx.DEMAIS_MEDIA, torcao=None, bases: dict | None = None,
+             bases_em_cima: bool = True) -> MomentosLaje:
     """Envoltória de ELU dos momentos por metro do `painel` na grelha resolvida `proc`
     (`vigas.processamento.ProcessamentoGrelha`). `malha`: espaçamento da malha (critério da grelha), m. `torcao`:
     `wood_armer.TorcaoDaGrelha`, soma o |Mxy| da grelha ao momento das duas faces (D-2466; None: só a flexão).
-    `bases` (`larguras_das_secoes`): o b que divide o momento de cada barra, no lugar da largura tributária (D-2467)."""
+    `bases` (`larguras_das_secoes`): o b que divide o momento de cada barra, no lugar da largura tributária (D-2467);
+    com `bases_em_cima` falso, só o dos positivos (as vigotas, D-2545: a capa em cima segue a tributária)."""
     snap = proc.snapshot
     barras = [b for b in snap.barras if b.tipo == "grelha_laje" and b.origem[0].elemento_id == painel.laje_id
               and _direcao(b) is not None and (b.largura_tributaria or 0) > 0]
@@ -84,11 +87,13 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
     casos = sorted({caso for c in elu for caso, _f in c.parcelas})
     picos: dict = {}                                   # (chave, alinhamento) → Faixa
     compr: dict = {}                                   # (direção, alinhamento) → m de barras (D-2465)
+    na_face: dict = {}                                 # (lado, alinhamento) → maior M− de barra na face (CT.9)
     em_cima: dict = {}                                 # (lado, alinhamento) → {distância ao eixo: maior m em cima}
     for b in barras:
         d = _direcao(b)
         largura = float(b.largura_tributaria)
         base = (bases or {}).get(b.id, largura)
+        em_cima_b = base if bases_em_cima else largura
         transversal = _alinhamento(snap, b, d, painel)
         lim = (painel.y0, painel.y1) if d == "x" else (painel.x0, painel.x1)
         if not lim[0] - 1e-3 <= transversal <= lim[1] + 1e-3:
@@ -107,7 +112,7 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
                 mb = -sum(f * my[caso] for caso, f in c.parcelas)
                 m = mb / base
                 t = mxy[k_c][k_e] if torcao is not None else 0.0
-                pos, neg = (mb + t) / base, (t - mb) / base      # face de baixo e de cima (D-2466)
+                pos, neg = (mb + t) / base, (t - mb) / em_cima_b      # face de baixo e de cima (D-2466)
                 _pico(picos, d, d, transversal, largura, pos, c.nome, b.id, p, mb, t, base)
                 if pos > res.positivo[d]:
                     res.positivo[d] = pos
@@ -134,17 +139,18 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
                         coord = p[0] if d == "x" else p[1]
                         dist_eixo = abs(coord - eixo)
                         if ap.b / 2 - 1e-6 <= dist_eixo <= ap.b / 2 + malha + 1e-6:      # na face (D-1390)
-                            _pico(picos, ("face", lado), d, transversal, largura, neg, c.nome, b.id, p, mb, t, base)
+                            _pico(picos, ("face", lado), d, transversal, largura, neg, c.nome, b.id, p, mb, t, em_cima_b)
+                            na_face[(lado, transversal)] = max(na_face.get((lado, transversal), 0.0), t - mb)
                             if neg > res.negativo_face.get(lado, 0.0):
                                 res.negativo_face[lado] = neg
                         if dist_eixo <= ap.b / 2 + malha + 1e-6:
-                            _pico(picos, lado, d, transversal, largura, neg, c.nome, b.id, p, mb, t, base)
+                            _pico(picos, lado, d, transversal, largura, neg, c.nome, b.id, p, mb, t, em_cima_b)
                             if neg > res.negativo[lado]:
                                 res.negativo[lado] = neg
                                 res.origem[lado] = c.nome
     for (chave, _t), f in sorted(picos.items(), key=lambda kv: (str(kv[0][0]), kv[0][1])):
         if isinstance(chave, tuple):              # ("face", lado): D-1390
-            res.faixas_face.setdefault(chave[1], []).append(f)
+            res.faixas_face.setdefault(chave[1], []).append(dataclasses.replace(f, m_barra_max=na_face[(chave[1], _t)]))
             continue
         if chave in ("x", "y"):
             f = dataclasses.replace(f, comprimento=compr[(chave, _t)])

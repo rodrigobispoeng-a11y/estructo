@@ -1067,7 +1067,8 @@ class LongoPorParcelas:
     imediatas pelos coeficientes α», docs.tqs.com.br, «Grelha Não-linear»): as parcelas entram em ordem (peso próprio,
     demais permanentes, variáveis) e a flecha imediata que cada uma acrescenta é multiplicada por (1 + α) dela
     (α1 = 1,5, α2 = 1,3, variável sem fluência): w∞ = w + Σ αg·(Sg − Sg−1), Sg a grelha acumulada no fim da parcela g.
-    `estagios`: os resultados acumulados por parcela (None na parcela sem casos); `final` = a combinação inteira."""
+    No padrão (D-2605) as parcelas são os incrementos iguais da carga toda: α1 nos primeiros, α2 nos seguintes, os últimos
+    sem α. `estagios`: os resultados acumulados por parcela (None na parcela sem casos); `final` = a combinação inteira."""
     estagios: tuple
     alfas: tuple
     descricao: str
@@ -1106,8 +1107,13 @@ def _longo_por_parcelas(snapshot, qp, projeto, edificio, arm, dif):
     etapas = int(round(float(cr.valor_efetivo("grelha_nl_etapas", projeto.criterios, edificio.norma,
                                               edificio=edificio.id).valor)))
     grupos = eg.grupos_da_flecha(qp, tipos_dos_casos(snapshot))
-    estagios = eg.resolver_por_parcelas(snapshot, qp, projeto, edificio, arm, grupos, etapas=etapas)
     alfas = (dif.alfa_peso_proprio, dif.alfa_permanentes, 0.0)
+    if eg.como_o_tqs(projeto, edificio):              # D-2605: incrementos iguais da carga toda, α por incremento
+        i = eg.incrementos_do_criterio(projeto, edificio)
+        texto = (f"αf por incremento como o TQS: {alfas[0]:.2f} em {i.imediata}, {alfas[1]:.2f} em {i.permanentes} e 0 em "
+                 f"{i.total - i.imediata - i.permanentes} dos {i.total} incrementos iguais da carga (D-2605)").replace(".", ",")
+        return LongoPorParcelas(eg.resolver_incrementos_tqs(snapshot, qp, projeto, edificio, arm, i), alfas, texto), texto
+    estagios = eg.resolver_por_parcelas(snapshot, qp, projeto, edificio, arm, grupos, etapas=etapas)
     texto = (f"αf por parcela como o TQS: {alfas[0]:.2f} no peso próprio, {alfas[1]:.2f} nas demais permanentes, "
              "0 nas variáveis (D-2241)").replace(".", ",")
     return LongoPorParcelas(estagios, alfas, texto), texto

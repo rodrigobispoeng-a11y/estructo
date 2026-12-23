@@ -63,6 +63,7 @@ MEMORIA_BANDA = 2.0e9        # bytes; acima disso o "auto" usa a SuperLU (hardwa
 # LU esparsa já com poucas centenas de GL. Acima desta meia banda o "auto" usa a SuperLU.
 BANDA_LARGA = 64
 RESIDUO_RELATIVO = 1e-6      # resíduo escalado ‖D^-½(K·x − f)‖ / ‖D^-½f‖ acima disso: mecanismo (D-1443)
+PASSOS_REFINO = 3            # D-2606: correções da solução com o resíduo exato antes de acusar o mecanismo
 PIVO_RELATIVO = 1e-10        # pivô / diagonal original abaixo disso: GL sem rigidez própria (mecanismo)
 
 
@@ -1362,16 +1363,22 @@ def _resolver_sistema(kl, f, metodo: str, positiva: bool = False):
             while len(_MEMORIA_FATORES) >= MEMORIA_FATORES_MAX:
                 _MEMORIA_FATORES.pop(next(iter(_MEMORIA_FATORES)))
             _MEMORIA_FATORES[chave] = fator
-    if fator[0] == "banda":
+
+    def substituir(b):
+        if fator[0] == "superlu":
+            return fator[1].solve(b)
         _tipo, cho, perm = fator
-        x = sla.cho_solve_banded((cho, False), f[perm], check_finite=False)
-        saida = np.empty_like(x)
-        saida[perm] = x
-        _conferir(kl, saida, f)
-        return saida, "banda"
-    x = fator[1].solve(f)
-    _conferir(kl, x, f)
-    return x, "superlu"
+        y = sla.cho_solve_banded((cho, False), b[perm], check_finite=False)
+        saida = np.empty_like(y)
+        saida[perm] = y
+        return saida
+
+    x = substituir(f)
+    try:
+        _conferir(kl, x, f)
+    except ResiduoAlto:
+        x = _refinar(kl, x, f, substituir)          # D-2606
+    return x, fator[0]
 
 
 def _fatorar(kl, metodo: str, positiva: bool) -> tuple:
@@ -1425,6 +1432,43 @@ def _conferir_pivos(pivo, diag_original) -> None:
         raise Mecanismo("pivô quase nulo na fatoração: grau de liberdade sem rigidez (mecanismo)")
 
 
+class ResiduoAlto(Mecanismo):
+    """O resíduo escalado passou de RESIDUO_RELATIVO (`_conferir`)."""
+
+
+def _residuo_exato(kl, x, dx, f):
+    """f − K·(x + dx) por linha, com o produto K·x sem arredondamento (separação de Dekker: a·b = p + e exatos) e a soma da
+    linha arredondada uma vez só (`math.fsum`). Não usa `longdouble`, que no Windows tem as mesmas casas do `float`."""
+    a, b = kl.data, x[kl.indices]
+    p = a * b
+    ca, cb = 134217729.0 * a, 134217729.0 * b                    # 2^27 + 1
+    a1, b1 = ca - (ca - a), cb - (cb - b)
+    a2, b2 = a - a1, b - b1
+    e = ((a1 * b1 - p) + a1 * b2 + a2 * b1) + a2 * b2
+    q = a * dx[kl.indices]
+    p, e, q, ini = (-p).tolist(), (-e).tolist(), (-q).tolist(), kl.indptr.tolist()
+    return np.array([math.fsum([fi, *p[i:j], *e[i:j], *q[i:j]]) for fi, i, j in zip(f.tolist(), ini, ini[1:])])
+
+
+def _refinar(kl, x, f, substituir):
+    """D-2606: resíduo acima do limite só pelo arredondamento da solução. Com barras muito rígidas, meia unidade da última
+    casa de x já dá um resíduo de ε·K·x maior que 1e-6 da carga, mesmo com a solução certa. Refinamento iterativo com o mesmo
+    fator (Higham, Accuracy and Stability of Numerical Algorithms, 2ª ed., cap. 12): a solução fica em duas partes, x + dx,
+    e o resíduo é o exato delas. A medida e o limite são os da D-1443; se não fecha em PASSOS_REFINO, é o mecanismo de antes."""
+    s = 1.0 / np.sqrt(np.abs(kl.diagonal()))
+    escala = max(np.linalg.norm(s * f), 1e-300)
+    dx = np.zeros_like(x)
+    r = _residuo_exato(kl, x, dx, f)
+    for _ in range(PASSOS_REFINO):
+        dx = dx + substituir(r)
+        novo = x + dx
+        dx, x = dx - (novo - x), novo                             # |dx| < |x|: a sobra da soma é exata
+        r = _residuo_exato(kl, x, dx, f)
+        if np.all(np.isfinite(x)) and np.linalg.norm(s * r) <= RESIDUO_RELATIVO * escala:
+            return x
+    raise ResiduoAlto("resíduo alto: sistema quase singular (mecanismo)")
+
+
 def _conferir(kl, x, f) -> None:
     """Resíduo relativo: solução sem sentido vira mecanismo, nunca resultado.
 
@@ -1440,4 +1484,4 @@ def _conferir(kl, x, f) -> None:
     np.divide(1.0, np.sqrt(d), out=s, where=d > 0.0)
     escala = max(np.linalg.norm(s * f), 1e-300)
     if np.linalg.norm(s * (kl @ x - f)) > RESIDUO_RELATIVO * escala:
-        raise Mecanismo("resíduo alto: sistema quase singular (mecanismo)")
+        raise ResiduoAlto("resíduo alto: sistema quase singular (mecanismo)")

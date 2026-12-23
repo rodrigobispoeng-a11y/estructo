@@ -124,13 +124,13 @@ def test_processamento_com_estribos_e_memoria():
     assert not any("ficam para a próxima fatia" in a for a in lp.avisos)
 
 
-def test_estribos_na_planta_positiva_sem_sobreposicao():
+def test_estribos_na_planta_de_cisalhamento_sem_sobreposicao():
     from estructo.aplicacoes import laje_desenho as ld
     from estructo.desenho import ferro_desenho as fd
     for carga in (12.0, 15.0):
         proj, ed, cob = caso(carga=carga)
         docs, _avisos = ld.documentos(proj, ed)
-        pos = next(d for d in docs if d.aplicacao.get("face") == dm.INFERIOR)
+        pos = next(d for d in docs if d.aplicacao.get("face") == ld.CISALHAMENTO)      # D-2615
         neg = next(d for d in docs if d.aplicacao.get("face") == dm.SUPERIOR)
         est = [o.ferro for o in pos.objetos if o.ferro is not None and o.ferro.tipo == "estribo"]
         assert est and not any(o.ferro is not None and o.ferro.tipo == "estribo" for o in neg.objetos)

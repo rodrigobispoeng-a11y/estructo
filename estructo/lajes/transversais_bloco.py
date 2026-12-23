@@ -16,6 +16,7 @@ import dataclasses
 
 from estructo.lajes import armacao as am
 from estructo.lajes import dimensionamento as dm
+from estructo.lajes.aberturas import JUNTO_DA_VIGA
 
 TOL = 0.005                        # m: vão entre dois blocos igual a 2 · calha
 
@@ -184,9 +185,6 @@ def _por_bitola(coords, phi) -> list[tuple[float, list[float]]]:
     for c in coords:
         grupos.setdefault(phi(c), []).append(c)
     return sorted(grupos.items())
-
-
-JUNTO_DA_VIGA = 0.30                # m: vazio a menos disto da face da viga: ali não há laje para o negativo
 
 
 def _vazios(lp) -> list:

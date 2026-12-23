@@ -70,6 +70,8 @@ class Linha:
     # TOLERANCIAS v1, seção 1: meia unidade da última casa que a listagem do TQS imprime (o «arredondamento da fonte»
     # do atol); o julgamento já o usava, o placar passa a descontá-lo também (D-2354)
     arredondamento: float = 0.0
+    # D-2598: (grandeza, |T|) que entram no «maior |T| da grandeza na obra» do placar no lugar de |tqs|; vazio = |tqs|
+    escalas: tuple[tuple[str, float], ...] = ()
 
     @property
     def diferenca(self) -> float | None:
@@ -391,7 +393,7 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
 
     outra = relger.outra_rodada if relger is not None else ""
 
-    def lin(vao, grupo, grandeza, un, t, e, tol=None, arred=0.0, chave="", txt_t="", txt_e="", crit="", info=""):
+    def lin(vao, grupo, grandeza, un, t, e, tol=None, arred=0.0, chave="", txt_t="", txt_e="", crit="", info="", escalas=()):
         if t is None or e is None:
             sit = SEM_PAR if tol is not None else INFO
         elif tol is None:
@@ -406,7 +408,7 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
             elif info:
                 sit, crit = INFO, f"{info} · {crit}"
         c.linhas.append(Linha(tqs.nome, vao, grupo, grandeza, un, t, e, txt_t, txt_e, sit, crit,
-                              arredondamento=arred if tol is not None else 0.0))
+                              arredondamento=arred if tol is not None else 0.0, escalas=escalas))
 
     for k, (vt, ve) in enumerate(zip(vaos_tqs, vaos_est), start=1):
         a, b = _trecho_eixo(ve, list(env.x) if env is not None else ())
@@ -479,8 +481,13 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
                                                                     ("mín", serie.m_min_tqs, serie.m_min_est))
                    for i, (t, e) in enumerate(zip(ts, es))]
             _d, i, nome, t, e = max(dif)
-            lin(k, "Esforços", f"Mk {nome}: maior diferença nos 13 pontos", "kN·m", t, e, TOL_ESFORCO, arred_f, "M",
-                crit=f"TOLERÂNCIAS v1 item 8 (ponto {i}/12)")
+            # D-2598 (Eng. Rodrigo, 23/12/2026): a escala do placar é o maior |M| dos 13 pontos no TQS, nas duas
+            # envoltórias, e não o do ponto pior, que muda com o Estructo
+            pior = "Mk {}: maior diferença nos 13 pontos"
+            lin(k, "Esforços", pior.format(nome), "kN·m", t, e, TOL_ESFORCO, arred_f, "M",
+                crit=f"TOLERÂNCIAS v1 item 8 (ponto {i}/12)",
+                escalas=tuple((pior.format(n_), max(abs(v) for v in s_))
+                              for n_, s_ in (("máx", serie.m_max_tqs), ("mín", serie.m_min_tqs))))
         # flexão e cisalhamento (RELGER)
         vr = None
         if rg is not None:

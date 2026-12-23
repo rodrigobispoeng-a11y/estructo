@@ -142,6 +142,8 @@ class Ferro:
     # pedido do Eng. Rodrigo (28/11/2026): na planta, o estribo da nervura fica indicado por um hexágono com o número
     # do detalhe dentro (o `chamada` é o topo do meio dele); a descrição do ferro vai no detalhe abaixo da planta
     simbolo_detalhe: int = 0
+    # D-2610: linha de chamada do hexágono até o meio da faixa, quando ele fica afastado dela (estribo da faixa maciça)
+    simbolo_com_linha: bool = False
     # T.7 (29/11/2026): de onde veio o ferro; "tqs" = posição importada do TQS, conferida com a tabela de ferros dele e
     # levada ao editor (`tqs.editor.levar_ao_editor`); "" = desenhada no Estructo (pelo cálculo ou à mão)
     origem: str = ""
@@ -690,6 +692,9 @@ def raio_hexagono_mm() -> float:
     return 2.0 * _altura("texto.corrente") / math.sqrt(3.0)
 
 
+SIMBOLO_LINHA_MIN_MM = 1.5       # mais perto que isto da faixa, o hexágono dispensa a linha de chamada
+
+
 def simbolo_hexagono(cx: float, topo: float, mm: float):
     """Hexágono de lados em cima e embaixo, com o topo no ponto (cx, topo) (m, escala `mm` m por mm de papel)."""
     from estructo.desenho.detalhes_tipicos import Primitiva
@@ -1169,6 +1174,14 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         faixa.append(simbolo_hexagono(cx, cy, mm))
         r = raio_hexagono_mm() * mm
         textos[-1].pontos = [(cx, cy - math.sqrt(3.0) / 2.0 * r - _altura("texto.corrente") * mm / 2.0)]
+        if f.simbolo_com_linha and f.faixa is not None:
+            alvo, centro = meio_da_faixa(f), (cx, cy - math.sqrt(3.0) / 2.0 * r)
+            dist = math.dist(alvo, centro)
+            if dist > r + SIMBOLO_LINHA_MIN_MM * mm:
+                # a linha sai da borda do hexágono (apótema sobre o cosseno do desvio até o meio do lado)
+                desvio = math.atan2(alvo[1] - centro[1], alvo[0] - centro[0]) % (math.pi / 3) - math.pi / 6
+                borda = math.sqrt(3.0) / 2.0 * r / math.cos(desvio)
+                faixa.append(Primitiva("Linha", [tuple(c + (a - c) * borda / dist for a, c in zip(alvo, centro)), alvo]))
     elif f.chamada is not None:
         altura = _altura("texto.corrente")
         cham = texto_chamada(f, formato=formato)

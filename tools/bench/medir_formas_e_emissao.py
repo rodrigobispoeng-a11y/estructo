@@ -28,7 +28,10 @@ def resumo_da_linha(arquivo) -> None:
     """Por emissão: quando cada processo começou, ficou pronto e acabou a última folha, e o tempo somado por função."""
     abertas, emissoes = {}, []
     for texto in open(arquivo, encoding="utf-8"):
-        t, pid, sinal, nome, *resto = texto.split()
+        partes = texto.split()
+        if len(partes) < 4 or partes[2] not in "+-":    # dois processos escreveram ao mesmo tempo (Windows)
+            continue
+        t, pid, sinal, nome, *resto = partes
         t = float(t)
         if nome == "emitir":
             if sinal == "+":

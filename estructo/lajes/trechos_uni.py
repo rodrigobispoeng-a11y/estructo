@@ -117,8 +117,12 @@ def juntar_encostadas(trechos: list) -> list:
                     key=lambda t: (t.direcao, t.u0, t.u1, t.coord)):
         q = saida[-1] if saida else None
         if q and (q.direcao, q.u0, q.u1) == (t.direcao, t.u0, t.u1) and abs(t.coord - q.coord - (t.b + q.b) / 2) < 2e-3:
-            b = q.b + t.b
+            b, cortantes = q.b + t.b, {}
+            for r in (q, t):                          # o maior V por metro em cada ponto vezes a largura junta
+                for u, v in r.cortantes:
+                    cortantes[u] = max(cortantes.get(u, 0.0), v / r.b * b)
             q = saida[-1] = replace(q, coord=round(q.coord - q.b / 2 + b / 2, 4), b=b, v=max(q.v / q.b, t.v / t.b) * b,
+                                    cortantes=sorted(cortantes.items()),
                                     md=max(q.md / q.b, t.md / t.b) * b, md_neg=max(q.md_neg / q.b, t.md_neg / t.b) * b,
                                     combinacao=q.combinacao if q.md / q.b >= t.md / t.b else t.combinacao)
         else:

@@ -161,3 +161,38 @@ def test_pavimento_so_com_pilares_roda(qtbot, monkeypatch):
     monkeypatch.setattr(JanelaProcessamento, "exec", aceitar)
     j.processar(so_pavimento=True)
     assert pedidos == [("formas", "grelhas", "portico", "pilares")]
+
+
+def test_detalhe_que_o_calculo_nao_deu_fica_marcado_e_segura_a_folha(ctx):  # noqa: F811
+    """V1 muda de fôrma e o detalhamento sai sem ela (falha de um elemento, que vira aviso): o detalhe antigo fica ⚠ e a
+    folha continua desatualizada, mesmo com o grupo processado. O da V2, sem mudança de fôrma, não é marcado."""
+    from estructo.aplicacoes import detalhar as dt
+    proj, e, h, tipo = ctx
+    for d, v in zip(e.documentos, tipo.vigas):
+        d.aplicacao = {"tipo": "viga", "viga_id": v.id, "objetos": []}
+    h.executar(cmd.alterar(e, tipo.vigas[0].id, h=0.6))
+    res = dt.detalhar(proj, e, ("vigas",), docs=[], avisos=["V1: não detalhada"])
+    h.executar(res.diferenca)
+    assert [d.desatualizado for d in e.documentos] == [True, False]
+    prc.registrar_global(e, e.processamento, 1, "", proj.criterios)
+    assert inv.marcar_refeitas(proj, e, {f.id for f in e.folhas}) == (["Formas — Tipo"], ["Vigas — Tipo"])
+
+
+def test_desfazer_o_detalhamento_deixa_so_os_esforcos_em_dia(ctx):  # noqa: F811
+    proj, e, h, tipo = ctx
+    d = e.documentos[0]
+    h.executar(cmd.alterar(e, d.id, escala=25))
+    prc.registrar_global(e, e.processamento, 1, "", proj.criterios)
+    h.desfazer()                                         # a edição de um detalhe não é o detalhamento do global
+    assert _em_dia(proj, e) == set(CHAVES)
+    dif = cmd.alterar(e, d.id, escala=20)
+    h.executar(cmd.Diferenca(cmd.DETALHAR_ELEMENTOS, e.id, alterados=dif.alterados))
+    h.desfazer()
+    assert _em_dia(proj, e) == ESFORCOS and prc.plantas_alteradas(e, e.processamento, proj.criterios) == []
+
+
+def test_limpar_os_desenhos_deixa_so_os_esforcos_em_dia():
+    proj, ed = _caso()
+    eg.registrar(proj, ed, ESFORCOS_E_ARMADURAS, _resultado(ed, ESFORCOS_E_ARMADURAS))
+    assert prc.esquecer_detalhamento(ed.processamento) and not prc.esquecer_detalhamento(ed.processamento)
+    assert _em_dia(proj, ed) == ESFORCOS

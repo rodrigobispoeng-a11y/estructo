@@ -7182,6 +7182,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             if not self._executar_dominio(dif):
                 return None
             resumo["desenhos"] = sum(1 for x in dif.apagados if x.tipo == "DocumentoDesenho")
+            from estructo.processamento import esquecer_detalhamento
+            if resumo["desenhos"] and esquecer_detalhamento(e.processamento):       # SF.7
+                self._alteracoes_fora_das_pilhas = True
         if folhas_fora:                                          # pedido de 22/11/2026 19h37: folhas já emitidas
             from estructo_ui.janelas.emissao import SubstituirFolhas
             # LE.1: as folhas não emitidas que ficam sem desenho saem junto (as emitidas, só marcadas)

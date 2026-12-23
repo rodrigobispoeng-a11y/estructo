@@ -166,13 +166,14 @@ def assinaturas_da_analise(edificio, criterios=()) -> dict[str, str]:
             **{p.id: assinatura_formas(edificio, p, FORA_DA_ANALISE) for p in edificio.pavimentos}}
 
 
-def plantas_alteradas(edificio, registro: RegistroProcessamento, criterios=()) -> list[str]:
+def plantas_alteradas(edificio, registro: RegistroProcessamento, criterios=(),
+                      da_analise: dict | None = None) -> list[str]:
     """Ids das plantas cuja forma mudou depois do último global (inclui plantas novas e removidas) e EDIFICIO
     quando mudaram os dados do edifício ou os critérios. RR.12: pelas assinaturas da análise (os cabos em planta que o
     «Gerar detalhamento» gera não pedem o global de novo nem bloqueiam o processamento do pavimento: os esforços não
     mudam com eles; a punção do pavimento, que os lê, se refaz no processamento dele). O registro gravado antes do
     RR.12 tem as assinaturas completas, iguais às da análise nas plantas que ainda não tinham cabos."""
-    atuais = assinaturas_da_analise(edificio, criterios)
+    atuais = da_analise or assinaturas_da_analise(edificio, criterios)
     diferentes = [k for k in set(atuais) | set(registro.formas) if atuais.get(k) != registro.formas.get(k)]
     if diferentes:
         # FA.3: o registro gravado antes de um campo entrar em FORA_DA_ANALISE (o furo em viga) tem a assinatura
@@ -207,11 +208,18 @@ def registrar_global(edificio, registro: RegistroProcessamento, revisao: int, da
     return mudou
 
 
-def grupos_em_dia(edificio, registro: RegistroProcessamento, criterios=()) -> set[str]:
+def esquecer_detalhamento(registro: RegistroProcessamento) -> bool:
+    """SF.7: os detalhes do global saíram ou voltaram atrás (limpeza, Ctrl+Z): só os esforços continuam em dia."""
+    antes = registro.grupos
+    registro.grupos = {c: s for c, s in antes.items() if c in SOMENTE_ESFORCOS}
+    return registro.grupos != antes
+
+
+def grupos_em_dia(edificio, registro: RegistroProcessamento, criterios=(), da_analise: dict | None = None) -> set[str]:
     """SF.7: os grupos processados por inteiro com o modelo de agora."""
     if not registro.existe or not registro.grupos:
         return set()
-    atual = assinatura_do_detalhamento(edificio, criterios)
+    atual = assinatura_do_detalhamento(edificio, criterios, da_analise)
     return {c for c, s in registro.grupos.items() if s == atual}
 
 
@@ -246,14 +254,17 @@ class Plano:
 
 
 def montar_plano(edificio, registro: RegistroProcessamento, escopo: str = GLOBAL, grupos=CHAVES,
-                 pavimento_id: str = "", criterios=()) -> Plano:
-    alteradas = tuple(plantas_alteradas(edificio, registro, criterios)) if registro.existe else ()
+                 pavimento_id: str = "", criterios=(), da_analise: dict | None = None) -> Plano:
+    """`da_analise`: as `assinaturas_da_analise` do modelo de agora já calculadas (a janela, modal, as faz uma vez)."""
+    if registro.existe and da_analise is None:
+        da_analise = assinaturas_da_analise(edificio, criterios)
+    alteradas = tuple(plantas_alteradas(edificio, registro, criterios, da_analise)) if registro.existe else ()
     folhas = len(edificio.folhas) if alteradas else 0
     # emitidas que passam (ou já passaram, pela invalidação do H.4b) a "Atualizar"
     emitidas = sum(1 for f in edificio.folhas if f.status in (EMITIDA, ATUALIZAR)) if alteradas else 0
     nomes = {p.id: p.nome for p in edificio.pavimentos}
     rotulos = {**nomes, EDIFICIO: "dados do edifício"}
-    em_dia = grupos_em_dia(edificio, registro, criterios) if escopo == GLOBAL and not alteradas else set()
+    em_dia = grupos_em_dia(edificio, registro, criterios, da_analise) if escopo == GLOBAL and not alteradas else set()
     if not registro.existe:
         motivo_global = "nunca processado"
     elif alteradas:

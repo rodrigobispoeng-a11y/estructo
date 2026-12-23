@@ -16,7 +16,7 @@ from estructo.modelo import Edificio
 from estructo.modelo.emissao import ATUALIZAR, EMITIDA
 from estructo.processamento import (
     ATALHOS, BLOQUEADO, CHAVES, DO_PAVIMENTO, ESFORCOS_E_ARMADURAS, GLOBAL, GRUPOS, PAVIMENTO, RODA, TITULO, Plano,
-    montar_plano,
+    assinaturas_da_analise, montar_plano,
 )
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
@@ -34,6 +34,8 @@ class JanelaProcessamento(QDialog):
         self.resize(900, 700)
         self.edificio = edificio
         self.criterios = tuple(criterios)      # critérios do projeto entram na comparação (D-16)
+        # uma vez só: a janela é modal, o modelo não muda com ela aberta (obra grande: 0,2 s por conta)
+        self._da_analise = assinaturas_da_analise(edificio, self.criterios)
         coluna = QVBoxLayout(self)
 
         topo = QHBoxLayout()
@@ -118,7 +120,7 @@ class JanelaProcessamento(QDialog):
 
     def plano(self) -> Plano:
         return montar_plano(self.edificio, self.edificio.processamento, self.escopo(), self.grupos(),
-                            self.planta.currentData() or "", self.criterios)
+                            self.planta.currentData() or "", self.criterios, self._da_analise)
 
     def descricao(self) -> str:
         """Linha do painel Processamento ao confirmar."""

@@ -374,8 +374,12 @@ def _detalhamento_pendente(projeto, edificio) -> bool:
     resolve os esforços, mas o detalhe na folha continua o da fôrma antiga)."""
     from estructo import processamento as prc
     from estructo.execucao_global import DETALHES_DO_GRUPO
-    return global_obrigatorio(projeto, edificio) or not set(DETALHES_DO_GRUPO) <= prc.grupos_em_dia(
-        edificio, edificio.processamento, projeto.criterios)
+    registro = edificio.processamento
+    if not registro.existe:
+        return True
+    atuais = prc.assinaturas_da_analise(edificio, projeto.criterios)
+    return bool(prc.plantas_alteradas(edificio, registro, projeto.criterios, atuais)) or not (
+        set(DETALHES_DO_GRUPO) <= prc.grupos_em_dia(edificio, registro, projeto.criterios, atuais))
 
 
 def _detalhe_para_tras(edificio, folha) -> bool:
@@ -428,16 +432,21 @@ def marcar_refeitas(projeto, edificio, ids, folhas=None) -> tuple[list[str], lis
     return em_dia, falta_global
 
 
+def folhas_esperando_detalhe(edificio) -> list:
+    """SF.6: as folhas de armação com fôrma de elemento mudada depois do detalhe que mostram."""
+    from estructo.desenho.folha import e_armadura
+    return [f for f in edificio.folhas
+            if e_armadura(f.conteudo) and any(n == em.FORMA for n, _t, _n in f.desatualizada)]
+
+
 def detalhes_refeitos(edificio, gerados) -> list[str]:
     """SF.6: o global acabou de detalhar o edifício (`gerados`: os documentos que ele calculou, já aplicados): a folha de
     armação deixa de esperar por ele quando todos os detalhes dela saíram deste cálculo e nenhum ficou para trás
     (editado, verificado ou do TQS, marcados ⚠). O detalhe que mudou já marcou a folha pelo próprio nome. Devolve os
     títulos das folhas que deixaram de esperar."""
     from estructo.aplicacoes.detalhar import chave
-    from estructo.desenho.folha import e_armadura
     from estructo.desenho.planta_folha import e_desenho_da_tela
-    esperando = {f.id: f for f in edificio.folhas
-                 if e_armadura(f.conteudo) and any(n == em.FORMA for n, _t, _n in f.desatualizada)}
+    esperando = {f.id: f for f in folhas_esperando_detalhe(edificio)}
     if not esperando:
         return []
     from estructo.modelo.documentos_sob_demanda import por_id

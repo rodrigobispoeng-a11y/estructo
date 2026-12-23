@@ -143,3 +143,29 @@ def test_conferir_uma_folha_monta_so_os_desenhos_dela(monkeypatch):
     assert detalhes_alterados_nas_folhas(e, [folha.id]) == []
     assert emt.plantas_de_lajes_rapidas_na_folha(e, folha.id) == []
     assert antes - e.documentos.pendentes() <= len(dela)
+
+
+def test_a_fonte_do_aplicativo_entra_na_marca_e_vai_ao_processo():
+    """O corte mede os textos com a fonte do aplicativo (Configurações › Tamanho do texto): outra fonte, outra marca, e o
+    processo da emissão refaz com a da janela."""
+    from PySide6.QtGui import QFont
+    from PySide6.QtWidgets import QApplication
+
+    from estructo_ui.principal import desenhos_da_folha as ddf
+    app = QApplication.instance() or QApplication([])
+    projeto, e = _gerar(_com_escala)
+    (doc, v, folha), = _os(e, plf.TIPO_CORTE)
+    antes = QFont(app.font())
+    grande = QFont(antes)
+    grande.setPointSizeF(antes.pointSizeF() * 1.5)
+    try:
+        do_gerar = ddf.do_gerar(projeto, e, None, "", antes.toString())[0]
+        marca = plf.entrada_da_estrutura(projeto, e, ddf.extra_da_marca(None))
+        assert do_gerar.marca_da_estrutura() == marca == do_gerar.marca().estrutura
+        com_a_media = ddf.refeito(projeto, e, folha, v, doc)
+        com_a_grande = ddf.refeito(projeto, e, folha, v, doc, fonte=grande.toString())
+        assert app.font().toString() == grande.toString()
+        assert plf.entrada_da_estrutura(projeto, e, ddf.extra_da_marca(None)) != marca
+        assert com_a_media is not None and com_a_grande is not None
+    finally:
+        app.setFont(antes)

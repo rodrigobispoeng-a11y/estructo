@@ -490,14 +490,18 @@ class ReferenciasExternasMixin:
         import functools
 
         from estructo_ui.principal import desenhos_da_folha as ddf
-        return functools.partial(ddf.refeito, tabela=pref.ler_tabelas_camadas(self.configuracoes).get("formas"))
+        from PySide6.QtWidgets import QApplication
+        return functools.partial(ddf.refeito, tabela=pref.ler_tabelas_camadas(self.configuracoes).get("formas"),
+                                 fonte=QApplication.font().toString())
 
     def _entrada_do_modelo(self, edificio, so_estrutura: bool = False) -> str:
         """EM.19: a marca do modelo de onde as plantas, cortes e notas das folhas são refeitos, com a tabela de camadas
-        das Configurações (`planta_folha.entrada_do_modelo`)."""
+        das Configurações e a fonte do aplicativo (`desenhos_da_folha.extra_da_marca`)."""
         from estructo.desenho import planta_folha as plf
+        from estructo_ui.principal import desenhos_da_folha as ddf
         conta = plf.entrada_da_estrutura if so_estrutura else plf.entrada_do_modelo
-        return conta(self.projeto, edificio, pref.ler_tabelas_camadas(self.configuracoes).get("formas"))
+        return conta(self.projeto, edificio,
+                     ddf.extra_da_marca(pref.ler_tabelas_camadas(self.configuracoes).get("formas")))
 
     def _processos_da_emissao(self) -> int:
         """EM.14: as folhas com vistas em processos de trabalho, quantos o processamento global usaria (Configurações ›

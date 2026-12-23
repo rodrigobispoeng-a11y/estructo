@@ -414,10 +414,17 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         resultado_portico()
                     # PG.53 (13/12/2026): as plantas refeitas e as trocadas pelo pórtico nos processos de trabalho, uma
                     # tarefa por planta (antes, em série no processo principal com os processos parados: OBRA-3, 20 s)
-                    feitas = _vigas_com_portico_em_paralelo(
-                        executor(), projeto, edificio, portico, refazer,
-                        [pid for pid in r.vigas if pid not in refazer] if trocar and portico is not None else [],
-                        r.vigas, grelhas_prontas, checar, arquivo_portico or portico_da_memoria)
+                    a_trocar = [pid for pid in r.vigas if pid not in refazer] if trocar and portico is not None else []
+                    # PG.58: o pórtico grande sai do processo principal enquanto os outros trabalham com a cópia deles
+                    reler = arquivo_portico or portico_da_memoria
+                    fora = bool(refazer or a_trocar) and _soltar_portico(portico, reler)
+                    if fora:
+                        portico = None
+                        _pt.soltar_memorias_de_conta()
+                    feitas = _vigas_com_portico_em_paralelo(executor(), projeto, edificio, portico, refazer, a_trocar,
+                                                            r.vigas, grelhas_prontas, checar, reler)
+                    if fora:
+                        portico = _portico_do_arquivo(reler, apagar=False)
                     falhas = []
                     for pid in refazer:
                         _receber_grelha(projeto, edificio, pid, grelhas_prontas.get((pid, 1, 0)))
@@ -469,7 +476,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     # PG.55: sem memória para as flechas, o pórtico sai do processo principal enquanto elas rodam e
                     # volta do arquivo dele depois (OBRA-7: 9,4 GB no principal, as flechas estouravam a máquina)
                     reler = arquivo_portico or portico_da_memoria
-                    fora = _soltar_portico_para_as_flechas(portico, reler)
+                    fora = _soltar_portico(portico, reler)
                     if fora:
                         portico = None
                         _pt.soltar_memorias_de_conta()
@@ -866,7 +873,7 @@ def _pavimento_no_processo(edificio_id, pavimento_id, pronta=None, de_cima=()):
             grelha.guardar_grelha(projeto, edificio, pavimento_id, 1, 0, *pronta)
         for pid, k, nivel, de_uma in de_cima:
             grelha.guardar_grelha(projeto, edificio, pid, k, nivel, *de_uma)
-        return pv.processar_pavimento(projeto, edificio, pavimento_id, servico=False)
+        return _compacto(pv.processar_pavimento(projeto, edificio, pavimento_id, servico=False))
 
 
 _PORTICO_DO_PROCESSO: tuple = (None, None)     # PG.53: (chave, pórtico) desempacotado uma vez por processo
@@ -892,7 +899,7 @@ def _refazer_no_processo(edificio_id, pavimento_id, pronta, chave, caminho):
     with grelha.mesas_guardadas():
         if pronta is not None:
             grelha.guardar_grelha(projeto, edificio, pavimento_id, 1, 0, *pronta)
-        return pv.processar_pavimento(projeto, edificio, pavimento_id, servico=False, portico=portico)
+        return _compacto(pv.processar_pavimento(projeto, edificio, pavimento_id, servico=False, portico=portico))
 
 
 @_pt.soltando_memorias
@@ -906,7 +913,16 @@ def _trocar_no_processo(edificio_id, proc, chave, caminho):
     portico = _portico_do_processo(chave, caminho)
     with grelha.mesas_guardadas():
         pv.trocar_pelo_portico(proc, projeto, edificio, portico)
-    return proc.vigas
+    return _compacto(proc).vigas
+
+
+def _compacto(proc):
+    """PG.58: os diagramas das vigas da planta em matriz (`vigas.esforcos.DiagramaViga.compactar`), para a volta ao
+    processo principal e para o tempo em que ficam guardados nele (OBRA-7: 0,86 → 0,22 GB)."""
+    for vp in proc.vigas.values():
+        for d in vp.esforco.diagramas if vp.esforco is not None else ():
+            d.compactar()
+    return proc
 
 
 _CONTADOR_PORTICO = [0]
@@ -952,7 +968,9 @@ def _com_portico_no_arquivo(executor, projeto, edificio, portico, refazer, troca
     args = (projeto, edificio, refazer, trocar, procs, grelhas_prontas, checar, caminho)
     if cabem >= processos:
         return _mandar_com_portico(executor, *args)
-    if cabem < 2:
+    if portico is None:                          # PG.58: já saiu do processo principal: pelo menos um, limpo
+        cabem = max(1, cabem)
+    elif cabem < 2:
         return _vigas_com_portico_aqui(projeto, edificio, portico, refazer, trocar, procs, grelhas_prontas, checar)
     import multiprocessing
     from concurrent.futures import ProcessPoolExecutor
@@ -1047,12 +1065,12 @@ def _vigas_com_portico_aqui(projeto, edificio, portico, refazer, trocar, procs, 
         def refeita(pid=pid, pronta=pronta):
             if pronta is not None:
                 grelha.guardar_grelha(projeto, edificio, pid, 1, 0, *pronta)
-            return pv.processar_pavimento(projeto, edificio, pid, servico=False, portico=portico)
+            return _compacto(pv.processar_pavimento(projeto, edificio, pid, servico=False, portico=portico))
         rodar(pid, refeita)
     for pid in trocar:
         def trocada(pid=pid):
             pv.trocar_pelo_portico(procs[pid], projeto, edificio, portico)
-            return procs[pid].vigas
+            return _compacto(procs[pid]).vigas
         rodar(pid, trocada)
     _pt.soltar_memorias_de_conta()           # as memórias de conta da troca não servem ao que vem depois
     return futuros
@@ -1096,8 +1114,11 @@ def _portico_no_processo(edificio_id, prontas=(), extras: bool = True, arquivo: 
                         hp.guardar_novos(projeto, edificio, pav, novos)
                         grelha.guardar_resolvidas(resolvidas)       # a descida dos pilares (RR.24 na transferência)
                 feitos = novos = resolvidas = None
-        portico = pm.portico_resolvido(projeto, edificio, "processamento global", extras=extras, soltar_grelhas=True,
-                                       antes_das_grelhas=receber if (grelhas_em or hiperestatico_em) else None)
+        from estructo.analitico.solver import resolver_fora
+        with resolver_fora.ligado():             # PG.58: o pórtico grande se resolve num processo só dele
+            portico = pm.portico_resolvido(projeto, edificio, "processamento global", extras=extras,
+                                           soltar_grelhas=True,
+                                           antes_das_grelhas=receber if (grelhas_em or hiperestatico_em) else None)
     if vigas:
         _pt.soltar_memorias_de_conta()
         _segunda_ordem_das_vigas(projeto, edificio, portico)
@@ -1202,17 +1223,19 @@ def _portico_do_arquivo(caminho: str, apagar: bool = True):
                 pass
 
 
+VEZES_O_PORTICO = 12
 MEMORIA_PARA_FLECHAS_MB = 6000         # PG.55: abaixo disso livre, o pórtico sai do processo principal nas flechas
 
 
-def _soltar_portico_para_as_flechas(portico, arquivo) -> bool:
-    """PG.55: o pórtico pode sair da memória durante as flechas: há o arquivo dele para voltar e falta memória livre
-    (`MEMORIA_PARA_FLECHAS_MB`). Verdadeiro: quem chama solta a referência e o relê depois; o pórtico relido é o mesmo
-    arquivo de onde veio o que estava na memória."""
+def _soltar_portico(portico, arquivo) -> bool:
+    """PG.55 (flechas) e PG.58 (vigas com o pórtico): o pórtico pode sair do processo principal enquanto os outros
+    trabalham: há o arquivo dele para voltar e falta memória livre (`MEMORIA_PARA_FLECHAS_MB`, ou `VEZES_O_PORTICO` o
+    arquivo dele: o da OBRA-7, de 1,2 GB, sai com menos de 14 GB livres; reler leva ~8 s). Verdadeiro: quem chama solta a
+    referência e o relê depois; o pórtico relido é o mesmo arquivo de onde veio o que estava na memória."""
     if portico is None or not arquivo or not os.path.exists(arquivo):
         return False
     livre = _pt.memoria_livre_mb()
-    return livre is not None and livre < MEMORIA_PARA_FLECHAS_MB
+    return livre is not None and livre < max(MEMORIA_PARA_FLECHAS_MB, VEZES_O_PORTICO * os.path.getsize(arquivo) / 2**20)
 
 
 class GrelhaPronta:

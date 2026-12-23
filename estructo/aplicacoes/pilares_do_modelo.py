@@ -714,7 +714,8 @@ def _portico_resolvido(projeto, edificio, quem, extras, soltar_grelhas, normais,
     snap = sr.com_variavel_reduzida(projeto, edificio, snap)      # D-2079: ACID_R do TQS (pilares e fundações)
     if antes_de_resolver is not None:
         antes_de_resolver(snap)
-    resultados = cm.resolver_casos(snap)
+    from estructo.analitico.solver import resolver_fora
+    resultados = resolver_fora.casos_do_portico(snap)
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
     combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio),
                                 pares_que_somam=cm.pares_do_projeto(projeto, edificio),
@@ -758,13 +759,13 @@ def _vtn(snap, resultados):
     """D-1054: o VTN do TQS (verticais com a área dos pilares × MULAXI) resolvido; None com o critério `portico_vtn`
     desligado ou sem diferença entre os fatores."""
     from estructo.analitico import vtn as vt
-    from estructo.analitico.solver import snapshot as ss
+    from estructo.analitico.solver import resolver_fora
     s2 = vt.portico_vtn(snap)
     if s2 is None:
         return None
     from estructo.analitico.solver import nucleo
     nucleo.esquecer_fatores()              # PG.57: o VTN tem outra rigidez; as fatorações do pórtico já serviram
-    return s2, vt.resolver_vtn(snap, resultados, s2, ss.resolver_snapshot)
+    return s2, resolver_fora.casos_de(s2, lambda resolver: vt.resolver_vtn(snap, resultados, s2, resolver))
 
 
 def _enrijecido(projeto, edificio, snap, resultados):
@@ -772,7 +773,7 @@ def _enrijecido(projeto, edificio, snap, resultados):
     e os casos verticais resolvidos nele; None sem transição ou com o critério em 1."""
     from estructo import criterios as cr
     from estructo.analitico import pilares_nascendo as pn
-    from estructo.analitico.solver import snapshot as ss
+    from estructo.analitico.solver import resolver_fora
     fator = float(cr.valor_efetivo("portico_transicao_multiplicador", projeto.criterios, edificio.norma,
                                    edificio=edificio.id).valor)
     enr = pn.portico_enrijecido(snap, pn.vigas_de_transicao(edificio), fator)
@@ -780,7 +781,7 @@ def _enrijecido(projeto, edificio, snap, resultados):
         return None
     from estructo.analitico.solver import nucleo
     nucleo.esquecer_fatores()              # PG.57: o enrijecido tem outra rigidez
-    return enr, pn.resolver_enrijecido(snap, resultados, enr, ss.resolver_snapshot)
+    return enr, resolver_fora.casos_de(enr, lambda resolver: pn.resolver_enrijecido(snap, resultados, enr, resolver))
 
 
 def dimensionar(projeto, edificio, processos: int = 1, portico=None, andamento=None) -> tuple[dict, list, list[str]]:

@@ -187,3 +187,4 @@ def test_memoria_do_reservatorio(desenhos):
     assert m.elemento == "Reservatório RES1"
     assert {"Células", "Tampa e fundo", "Paredes no próprio plano (viga-parede)"} <= {s.titulo for s in m.secoes}
     assert "piscina" not in str(m.para_dict()).lower()
+    assert "1,0 % da rigidez à torção" in str(m.para_dict()) and "levados ao eixo" in str(m.para_dict())

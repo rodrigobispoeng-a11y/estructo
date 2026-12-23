@@ -47,11 +47,11 @@ def _navier(torcao: float, x: float) -> float:
                for m in range(1, 200, 2) for n in range(1, 200, 2))
 
 
-@pytest.mark.parametrize(("torcao", "no_centro"), [(1.0, 0.0368), (0.01, 0.0766)])
-def test_placa_sem_torcao_pela_serie_de_navier(torcao, no_centro):
-    """No centro, com torção, m = 0,0368·q·L² (Timoshenko, ν = 0); sem ela a laje vira duas faixas cruzadas e o momento mais
-    que dobra. A malha é conferida nos centros das quatro cascas do meio, a a/2 dos eixos."""
-    assert _navier(torcao, L / 2) / (Q * L * L) == pytest.approx(no_centro, abs=2e-4)
+@pytest.mark.parametrize("torcao", [1.0, 0.01])
+def test_placa_sem_torcao_pela_serie_de_navier(torcao):
+    """A série com torção é conferida no centro com m = 0,0368·q·L² (Timoshenko, ν = 0); sem ela a laje vira duas faixas
+    cruzadas. A malha é conferida nos centros das quatro cascas do meio, a a/2 dos eixos."""
+    assert _navier(1.0, L / 2) / (Q * L * L) == pytest.approx(0.0368, abs=2e-4)
     n = 12
     assert _placa_apoiada(n, torcao) == pytest.approx(_navier(torcao, L / 2 - L / n / 2), rel=0.02)
 

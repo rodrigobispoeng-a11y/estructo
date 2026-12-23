@@ -65,7 +65,7 @@ def memoria(calc, arm: ar.ArmacaoPiscina | None = None, elemento_id: str = "", p
         m.secoes.append(me.Secao("Modelo e combinações", [
             me.Paragrafo(f"Cascas MITC4 com malha de {_br(100 * e.malha, 0)} cm ({len(calc.resultado.malha.cascas)} "
                          "cascas); empuxo em repouso nas faces com solo; água interna até o extravasor; subpressão do "
-                         "lençol na face inferior; enchimentos e escadas como carga no fundo, sem rigidez."),
+                         "lençol na face inferior; enchimentos e escadas como carga no fundo, sem rigidez." + _hipotese_de_grelha(calc)),
             me.Tabela(["Combinação", "Tipo", "Fatores"],
                       [[c.nome, c.tipo, "; ".join(f"{k} {_br(v)}" for k, v in c.fatores.items())]
                        for c in calc.resultado.combinacoes])]))
@@ -190,6 +190,18 @@ def _secoes_do_reservatorio(m, calc) -> None:
         m.secoes.append(me.Secao("Paredes no próprio plano (viga-parede)", blocos))
 
 
+def _hipotese_de_grelha(calc) -> str:
+    """D-2689: as hipóteses do reservatório, quando ligadas nos critérios."""
+    e = calc.entrada
+    texto = ""
+    if e.fator_torcao < 1.0:
+        texto += (f" Placas como grelha: {_br(100 * e.fator_torcao, 1)} % da rigidez à torção e sem o efeito de Poisson; a flexão "
+                  "nas duas direções equilibra toda a carga.")
+    if calc.criterios is not None and getattr(calc.criterios, "momento_no_eixo", False):
+        texto += " Os momentos dos encontros são levados ao eixo das peças."
+    return texto
+
+
 def _secoes_elevada(m, calc, arm) -> None:
     """Piscina elevada (D-834): os dados sem solo, o modelo sobre vigas e pilares e as reações nos apoios."""
     e = calc.entrada
@@ -210,7 +222,7 @@ def _secoes_elevada(m, calc, arm) -> None:
                      + ("cascas); o fundo com apoio vertical nos eixos das vigas, nos centros dos pilares ou nos encontros das "
                         "paredes; água interna até o extravasor." if e.reservatorio else
                         "cascas); o fundo articulado nos eixos das vigas e nos centros dos pilares (deslocamentos "
-                        "impedidos, rotações livres); água interna até o extravasor.")),
+                        "impedidos, rotações livres); água interna até o extravasor.") + _hipotese_de_grelha(calc)),
         me.Tabela(["Combinação", "Tipo", "Fatores"],
                   [[c.nome, c.tipo, "; ".join(f"{k} {_br(v)}" for k, v in c.fatores.items())]
                    for c in calc.resultado.combinacoes])]))

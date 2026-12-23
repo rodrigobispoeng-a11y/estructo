@@ -62,8 +62,10 @@ ETAPA = Etapa(11, "Ferramentas", "ferramentas", (
         # FR.8 (procedimento França 9406, D-1243): grupo próprio (o Concreto armado já tem 3 botões grandes)
         GrupoRibbon("Ligações", (_g("calculadora.chumbamento", "Chumbamento", "chumbamento",
                                     palavras=("concreto existente", "resina", "barra colada", "França")),)),
-        GrupoRibbon("Lajes", (_g("calculadora.puncao", "Punção", "laje_ponto_interno",
-                                 palavras=("CalcPunc", "pilar", "laje lisa")),)),
+        # Escada junto da punção: a aba tem no máximo 8 grupos
+        GrupoRibbon("Lajes e escadas", (_g("calculadora.puncao", "Punção", "laje_ponto_interno",
+                                           palavras=("CalcPunc", "pilar", "laje lisa")),
+                                        _g("calculadora.escada", "Escada", "escada", palavras=("lance",)))),
         GrupoRibbon("Fundações", (_g("calculadora.sapata", "Sapata", "sapata", palavras=("SapataCalc",)),
                                   _g("calculadora.alavanca", "Viga alavanca", "viga_alavanca",
                                      palavras=("divisa", "SapataCalc")),
@@ -73,7 +75,6 @@ ETAPA = Etapa(11, "Ferramentas", "ferramentas", (
                                      palavras=("FundaCalc", "SPT", "Aoki", "Décourt", "capacidade de carga")))),
         GrupoRibbon("Contenções", (_g("calculadora.muro", "Muro de arrimo", "muro_arrimo",
                                       palavras=("MuroCalc", "empuxo")),)),
-        GrupoRibbon("Escadas", (_g("calculadora.escada", "Escada", "escada", palavras=("lance",)),)),
         GrupoRibbon("Protensão", (_g("calculadora.viga_protendida", "Viga protendida", "cabos",
                                      palavras=("FNSvigas", "cabos")),
                                   _g("calculadora.laje_protendida", "Laje protendida", "laje_protendida",

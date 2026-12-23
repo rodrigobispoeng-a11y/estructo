@@ -65,6 +65,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Blévot (β = 1) e Montoya (β = 0,85); D-202", _B_ESC, _BLOCOS),
     DefinicaoCriterio("blocos_tg_min", "Blocos: tg θ mínima das bielas", "Blocos sobre estacas", 0.57, 0.57, 1.0,
                       "adimensional", "NBR 6118:2023, 22.3.1", _B_ESC, _BLOCOS),
+    # D-2590 (VI.11b2c4): o bloco do TQS baixo para a carga é armado com o aviso de ângulo; aqui a recusa da D-247 e a subida da
+    # altura automática (D-428) continuam o padrão, e o importador do TQS liga na obra importada
+    DefinicaoCriterio("blocos_bielas_rasas", "Blocos: treliça sem solução, aceitar bielas abaixo da tg θ mínima, até 25°, "
+                      "com aviso", "Blocos sobre estacas", False, 0.0, 0.0, "adimensional",
+                      "ACI 318-19, 23.2.7 (25°); fora da faixa da NBR 6118:2023, 22.3.1; D-2590", _B_ESC, _BLOCOS,
+                      tipo="sim/não"),
     DefinicaoCriterio("blocos_tg_altura", "Blocos: tg θ alvo das bielas na altura automática", "Blocos sobre estacas",
                       0.57, 0.57, 2.0, "adimensional",
                       "D-247 (provisório até a rodada de testes): 0,57 é o limite da 22.3.1; 0,675 (34°, usual) "
@@ -239,6 +245,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     **{k: ("Fundações",) for k in ("blocos_espacamento_min_d", "blocos_folga_borda", "blocos_embutimento_min",
                                    "blocos_altura_min", "blocos_eficiencia_grupo",
                                    "blocos_fator_horizontal", "blocos_beta_bielas", "blocos_tg_min", "blocos_tg_altura",
+                                   "blocos_bielas_rasas",
                                    "blocos_fracao_distribuicao", "blocos_consumo_cimento", "blocos_wk_pele",
                                    "blocos_phi_pele", "blocos_phi_tirante", "blocos_phi_d_linha",
                                    "blocos_metodo_reacoes", "blocos_estacas_sem_tracao", "blocos_solucao_trelica",

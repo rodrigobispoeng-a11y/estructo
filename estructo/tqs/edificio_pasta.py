@@ -342,6 +342,9 @@ def criterios_do_tqs(ed: EdificioPasta, edificio, data: str = "") -> list:
     if poralf is not None and multh_nas_combinacoes(poralf.read_bytes()):
         saida.append(Criterio("p_delta_aplicar", "0,95·γz sem limite", "edifício", edificio.id,
                               "TQS: ESPACIAL/PORALF.LST", data))
+    # D-2590: o TQS arma o bloco baixo para a carga com o aviso do ângulo da biela, em vez de recusar
+    if any(pav.blocos for pav in getattr(edificio, "pavimentos", ())):
+        saida.append(Criterio("blocos_bielas_rasas", True, "edifício", edificio.id, "TQS: bloco armado com aviso", data))
     return saida
 
 

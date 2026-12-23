@@ -378,7 +378,9 @@ def pilares_materiais_classe_antes_d2431():
     antes de `pilares_materiais_kgf_tqs` («não»), sem mudar o oráculo; a conversão tem o próprio teste
     (test_pilares_materiais_kgf_tqs_d2431)."""
     mp = _padrao_antigo("pilares_materiais_kgf_tqs", False)
+    mp2 = _padrao_antigo("pilares_secao_malha_tqs", False)          # D-2626: a malha tem o próprio teste
     yield
+    mp2.undo()
     mp.undo()
 
 

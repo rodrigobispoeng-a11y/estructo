@@ -196,7 +196,7 @@ def escala_no_memorial(largura_mm: float, altura_mm: float, menor_texto_mm, esca
 def _desenho(b, est, largura) -> list:
     """U.15e: o desenho da prancha (o corte esquemático) com o desenho do PDF da folha (`saida_folha`), na escala da
     folha quando cabe; a legenda diz a escala."""
-    from ezdxf import bbox
+    from estructo.desenho.caixa_ezdxf import bbox
     from reportlab.platypus import Flowable, Paragraph, Spacer
 
     from estructo.desenho import planta_folha as plf

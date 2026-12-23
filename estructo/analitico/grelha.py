@@ -3107,11 +3107,18 @@ class _Gerador:
         return False
 
     def _corre_sobre_a_face(self, q, corte, poli) -> bool:
-        """D-2568: de q ao ponto `corte` a linha da malha corre sobre a face do pilar, com laje do lado de fora dela."""
+        """D-2568: de q ao ponto `corte` a linha da malha corre sobre a face do pilar, com laje do lado de fora dela. Não
+        vale na linha que corre também dentro ou sobre a face de uma viga paralela, que o TQS nem gera (D-2304)."""
         n = math.dist(q, corte)
         if n <= pg.TOL or self.p("grelha_linha_na_face_atravessa_pilar") < 0.5:
             return False
         meio = (0.5 * (q[0] + corte[0]), 0.5 * (q[1] + corte[1]))
+        for _v, r, eixo in self.vigas:
+            for a, b in zip(eixo, eixo[1:]):
+                L = math.dist(a, b)
+                if L > pg.TOL and pg.distancia_ponto_segmento(meio, a, b) <= r.b / 2 + pg.TOL and \
+                        abs((b[0] - a[0]) * (corte[1] - q[1]) - (b[1] - a[1]) * (corte[0] - q[0])) / (L * n) < SENO_MINIMO:
+                    return False
         if any(_distancia_poligono(p, poli) > 1e-6 for p in (meio, corte)) or \
                 any(pg.ponto_no_poligono(p, poli) == pg.DENTRO for p in (meio, corte)):
             return False

@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidget, QTab
 from estructo_ui.tema import CORES, CORES_ESCURO, tema_atual
 
 ALTURA_COMPACTA = 380          # px
+POSICAO_NUMA_LINHA = 16        # letras na coluna da posição da barra lateral
 COLUNAS = ("Posição", "Adotada", "As adot.\n(cm²)", "As calc.\n(cm²)", "Adot./calc.")
 
 
@@ -53,7 +54,10 @@ class TabelaConferencia(QTableWidget):
             simbolo = "✓ " if atende else ("✗ " if atende is False else "")
             situacao = (simbolo + _br(ln.razao)) if ln.razao is not None else ("✗ sem barras" if atende is False
                                                                                  else "sem cálculo")
-            valores = (posicao_curta(ln.descricao), ln.arranjo.split(" c/")[0],      # o espaçamento está na grade
+            posicao = posicao_curta(ln.descricao)
+            if self.compacta and len(posicao) > POSICAO_NUMA_LINHA:       # «Cobertura, estribos/m»: o Qt corta em vez de quebrar
+                posicao = posicao.replace(", ", ",\n", 1)
+            valores = (posicao, ln.arranjo.split(" c/")[0],      # o espaçamento está na grade
                        _br(ln.adotada), _br(ln.requerida), situacao)
             dica = (f"{ln.descricao}: As adotada {_br(ln.adotada)} cm², calculada {_br(ln.requerida)} cm²"
                     + (f" ({ln.combinacao})" if ln.combinacao else ""))
@@ -88,4 +92,4 @@ def posicao_curta(descricao: str) -> str:
     """«Malha inferior, barras paralelas a x» → «inferior ∥ x»; «Faixa transversal sob P1» → «faixa sob P1»."""
     return (descricao.replace("Malha ", "").replace(", barras paralelas a", " ∥")
             .replace("Faixa transversal sob", "faixa sob").replace(", malha ", ", ").replace(" (por ramo)", "")
-            .replace(" (cm²/m por ramo)", "/m").removeprefix("Apoio "))
+            .replace(" (cm²/m por ramo)", "/m").removeprefix("Apoio ").removeprefix("Lance "))

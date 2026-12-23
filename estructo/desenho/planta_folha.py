@@ -459,6 +459,8 @@ def fator_largura(doc) -> float:
 # mesmo desenho. O desenho refeito guarda a marca do que o fez (o modelo, a escala, a locação, o programa); a emissão
 # seguinte com a mesma marca não refaz. Qualquer mudança no modelo muda a marca de todos (conservador: a planta de um
 # pavimento mostra os pilares que nascem e morrem nele e as cotas do edifício).
+# SF.3 (23/12/2026): os desenhos do edifício inteiro, refeitos do modelo com a folha (atualizar e emitir), sem a tela
+TIPOS_DO_EDIFICIO = (TIPO_CORTE_EDIFICIO, TIPO_LOCACAO_GERAL)
 FORA_DA_ENTRADA = ("documentos", "folhas", "vistas_folha", "vistas_salvas")     # o que o refazer não lê
 _REVISAO = __import__("re").compile(r'"revisao": -?\d+(?:, )?')
 
@@ -563,7 +565,7 @@ def chave_de_entrada(entrada: str | None, doc, vista, folha) -> str | None:
     import hashlib
     if doc.tipo == TIPO_PLANTA and doc.pavimento_id:                    # EM.21: a planta pela marca do pavimento
         entrada = (getattr(entrada, "por_pavimento", None) or {}).get(doc.pavimento_id, entrada)
-    elif doc.tipo in (TIPO_CORTE, TIPO_NOTAS):              # EM.25: não leem os desenhos de nenhum pavimento
+    elif doc.tipo in (TIPO_CORTE, TIPO_NOTAS, *TIPOS_DO_EDIFICIO):              # EM.25: não leem os desenhos de nenhum pavimento
         entrada = getattr(entrada, "estrutura", None) or entrada
     partes = (str(entrada), doc.tipo, doc.pavimento_id or "", int(vista.escala or 0), getattr(folha, "locacao", "") or "",
               round(fator_largura(doc), 9) if e_corte(doc) else 1.0)
@@ -620,7 +622,8 @@ def _trocar_dxf_simples(edificio, doc, dxf, escala, fator, entrada=None):
     from estructo.modelo import comandos as cm
     caixa = _caixa_objeto(_caixa_mm(dxf))
     campos = {"objetos": [caixa], "aplicacao": {**{k: v for k, v in (doc.aplicacao or {}).items()
-                                                   if k in ("planta", "coluna_das_notas", "largura_mm")},
+                                                   if k in ("planta", "coluna_das_notas", "largura_mm",
+                                                            "corte_id", "corte")},
                                                 "tipo": APLICACAO, "objetos": [caixa.id],
                                                 **_texto_e_assinatura(dxf)}}
     fator = fator_largura(doc) if fator is None else float(fator)

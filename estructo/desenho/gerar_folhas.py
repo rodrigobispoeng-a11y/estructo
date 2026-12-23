@@ -348,7 +348,7 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                     _tipicos_nas_folhas_das_protendidas(edificio, usadas, criterios, criados, r)
         if CORTES in categorias:
             passo(ROTULOS[CORTES])
-            criados += _folhas_de_cortes(edificio, escritorio, criterios, r, novas, cortes_prontos)
+            criados += _folhas_de_cortes(edificio, escritorio, criterios, r, novas, cortes_prontos, planta)
     finally:
         edificio.cortes = cortes_antes          # os automáticos voltam em `r.cortes`; a tela os grava no desfazer
         for dif in reversed(criados):
@@ -929,7 +929,7 @@ def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criter
         if usada is not None:
             _tabela_de_cargas_na_folha(edificio, folha, pavimento, doc, c, so_a_vista, r, info, difs)
         if usada is not None:
-            _locacao_geral_na_folha(edificio, folha, pavimento, doc, c, por, r)
+            _locacao_geral_na_folha(edificio, folha, pavimento, doc, planta, c, por, r)
         if usada is not None:
             # OBRA-3 R02 (folha 012 da entrega): o pavimento encartado (a Cob. Hall) vai no alto, logo ao lado da
             # planta, antes dos detalhes típicos, que ocupam o que sobra junto das notas
@@ -1391,15 +1391,28 @@ def _tabela_de_cargas_aplicada(edificio, doc, criterios=None):
     return difs, folha
 
 
-def _locacao_geral_na_folha(edificio, folha, pavimento, planta_doc, c, por, r) -> None:
-    """EO.3 (D-1325): na folha da planta de locação, a locação geral dos eixos em relação ao terreno (1:200), no
-    alto da faixa entre a planta e as notas, como na entrega (002)."""
+def dxf_da_locacao_geral(edificio, pavimento):
+    """O DXF da locação geral dos eixos (1:`ESCALA_LOCACAO_GERAL`) pelo modelo de agora; None sem o que desenhar."""
     from estructo.desenho import config_dwg as cd
-    from estructo.desenho import documento as dd
     from estructo.desenho import esquema_plotagem as ep
-    from estructo.desenho import folha as fl
     from estructo.desenho import formas_entrega as fe
     from estructo.desenho import planta_dxf as pd
+    tracos = fe.tracos_da_locacao_geral(edificio, pavimento)
+    if not tracos:
+        return None
+    try:
+        config = cd.do_edificio(edificio.config_dwg, ep.do_edificio(edificio.esquema_plotagem))
+    except Exception:  # noqa: BLE001 (configuração inválida: a de fábrica)
+        config = cd.padrao()
+    return pd.gravar(tracos, config, None, "mm", fe.ESCALA_LOCACAO_GERAL)[0]
+
+
+def _locacao_geral_na_folha(edificio, folha, pavimento, planta_doc, planta, c, por, r) -> None:
+    """EO.3 (D-1325): na folha da planta de locação, a locação geral dos eixos em relação ao terreno (1:200), no
+    alto da faixa entre a planta e as notas, como na entrega (002)."""
+    from estructo.desenho import documento as dd
+    from estructo.desenho import folha as fl
+    from estructo.desenho import formas_entrega as fe
     from estructo.desenho import planta_folha as plf
     from estructo.modelo.emissao import TIPO_FUNDACAO
     if getattr(pavimento, "tipo", "") != TIPO_FUNDACAO:
@@ -1408,16 +1421,12 @@ def _locacao_geral_na_folha(edificio, folha, pavimento, planta_doc, c, por, r) -
     if any(docs.get(v.documento_id) is not None and docs[v.documento_id].tipo == plf.TIPO_LOCACAO_GERAL
            for v in fl.vistas_da_folha(edificio, folha.id)):
         return
-    tracos = fe.tracos_da_locacao_geral(edificio, pavimento)
-    if not tracos:
+    dxf = dxf_da_locacao_geral(edificio, pavimento)
+    if dxf is None:
         return
-    try:
-        config = cd.do_edificio(edificio.config_dwg, ep.do_edificio(edificio.esquema_plotagem))
-    except Exception:  # noqa: BLE001 (configuração inválida: a de fábrica)
-        config = cd.padrao()
     n = fe.ESCALA_LOCACAO_GERAL
-    dxf, _rel = pd.gravar(tracos, config, None, "mm", n)
     doc = plf.documento(plf.TIPO_LOCACAO_GERAL, "Locação geral dos eixos", dxf, n, pavimento.id)
+    _marcar_da_estrutura(doc, planta, folha, n)          # SF.3
     cx = dd.caixa(doc)
     w, h = (cx[2] - cx[0]) * 1000.0 / n, (cx[3] - cx[1]) * 1000.0 / n
     pos = _lugar_na_zona(edificio, folha, w, h, _zona_ao_lado(edificio, folha, planta_doc, c), c) or \
@@ -1509,7 +1518,7 @@ def _cortes_sem_folha(edificio) -> list:
     return [c for c in edificio.cortes if getattr(c, "tipo", "") == "edificio" and c.id not in ja]
 
 
-def _folhas_de_cortes(edificio, escritorio, criterios, r, novas, prontos=None) -> list:
+def _folhas_de_cortes(edificio, escritorio, criterios, r, novas, prontos=None, planta=None) -> list:
     """EO.2: um desenho por corte do edifício (`Edificio.cortes` do tipo «edificio»; sem nenhum, os automáticos que
     `gerar` pôs no modelo, que voltam em `r.cortes` para a tela gravar) que ainda não está em folha, nas folhas «Cortes» do edifício (dois por
     folha A1 na escala que couber, com as folhas de continuação). Devolve as diferenças já aplicadas. `prontos` (GD.23): {id do corte: documento já feito}."""
@@ -1534,6 +1543,8 @@ def _folhas_de_cortes(edificio, escritorio, criterios, r, novas, prontos=None) -
                          ce.CONTEUDO, em.formatos_preferidos(ce.CONTEUDO, criterios)[0], "")
         edificio.folhas.append(folha)
         novas.append(folha)
+    for d in docs:                      # SF.3: a 1ª emissão não refaz o corte se o modelo não mudou
+        _marcar_da_estrutura(d, planta, folha, d.escala)
     p = ad.puxar_com_continuacao(edificio, folha.id, [d.id for d in docs], criterios)
     cm.aplicar(edificio, p.diferenca)
     difs.append(p.diferenca)

@@ -606,6 +606,14 @@ def documento(edificio, corte, escala: int | None = None, criterios=None):
     return doc
 
 
+def refeito(edificio, doc, escala: int, criterios=None):
+    """SF.3 (23/12/2026): o desenho do corte do documento `doc` refeito do modelo de agora, na escala da vista; None se
+    o corte não está mais no edifício (o desenho guardado fica)."""
+    corte_id = (doc.aplicacao or {}).get("corte_id")
+    corte = next((c for c in edificio.cortes if c.id == corte_id), None)
+    return None if corte is None else dxf_do_corte(edificio, corte, int(escala), criterios=criterios)
+
+
 def e_corte_do_edificio(doc) -> bool:
     from estructo.desenho import planta_folha as plf
     return plf.e_desenho_da_tela(doc) and doc.tipo == TIPO

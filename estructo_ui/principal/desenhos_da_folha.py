@@ -140,6 +140,13 @@ def refeito(projeto, edificio, folha, vista, doc, tabela=None, fonte=""):
         # 07/12/2026: as notas do template do escritório com os campos do projeto de agora (fck, cobrimentos)
         from estructo.desenho import template_escritorio as te
         return te.notas(edificio, vista.escala)
+    if doc.tipo == plf.TIPO_CORTE_EDIFICIO:             # SF.3: ficava como no «Gerar detalhamento», mesmo ao emitir
+        from estructo.desenho import cortes_edificio as ce
+        return ce.refeito(edificio, doc, vista.escala, getattr(projeto, "criterios_pranchas", None))
+    if doc.tipo == plf.TIPO_LOCACAO_GERAL:
+        from estructo.desenho import gerar_folhas as gf
+        pav = next((p for p in edificio.pavimentos if p.id == doc.pavimento_id), None)
+        return None if pav is None else gf.dxf_da_locacao_geral(edificio, pav)
     if not (plf.e_planta(doc) or plf.e_corte(doc)) or not doc.pavimento_id:
         return None
     if plf.e_planta(doc):

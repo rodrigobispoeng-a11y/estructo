@@ -78,6 +78,20 @@ def com_emissor(emissor):
         _EMISSOR.reset(marca)
 
 
+# SF.4: quem atualiza as folhas; só com tela (as plantas são desenhadas por ela). Assinatura: (projeto, edificio,
+# folha_ids) → títulos das folhas em dia, ou None quando o engenheiro não aceitou
+_ATUALIZADOR: contextvars.ContextVar[Callable | None] = contextvars.ContextVar("atualizador", default=None)
+
+
+@contextlib.contextmanager
+def com_atualizador(atualizador):
+    marca = _ATUALIZADOR.set(atualizador)
+    try:
+        yield
+    finally:
+        _ATUALIZADOR.reset(marca)
+
+
 @contextlib.contextmanager
 def no_projeto(projeto):
     marca = _PADROES_TITULO.set(tuple(getattr(projeto, "padroes_titulo", None) or ()))
@@ -1375,13 +1389,15 @@ def listar_detalhes(projeto, edificio_id: str = "") -> list[dict]:
 
 
 @registrar("listar_folhas", LEITURA,
-           "Folhas (pranchas) do edifício: id, título, conteúdo, formato, pavimento, estado, revisão e fase.")
+           "Folhas (pranchas) do edifício: id, título, conteúdo, formato, pavimento, estado, revisão, fase e o que mudou "
+           "desde que os desenhos dela foram montados (`desatualizada`; vazio = em dia).")
 def listar_folhas(projeto, edificio_id: str = "") -> list[dict]:
+    from estructo.modelo.emissao import descricao_desatualizada
     e = edificio_do_projeto(projeto, edificio_id)
     nomes = {p.id: p.nome for p in e.pavimentos}
     return [{"id": f.id, "titulo": f.titulo, "conteudo": f.conteudo, "formato": f.formato,
              "pavimento": nomes.get(f.pavimento_id, ""), "status": f.status, "revisao": f.rotulo_revisao,
-             "fase": f.fase, "detalhes": sum(1 for v in e.vistas_folha if v.folha_id == f.id)} for f in e.folhas]
+             "fase": f.fase, "desatualizada": descricao_desatualizada(f), "detalhes": sum(1 for v in e.vistas_folha if v.folha_id == f.id)} for f in e.folhas]
 
 
 def _processamentos_validos(projeto, edificio) -> dict:
@@ -1502,6 +1518,32 @@ def emitir_folhas(projeto, folha_ids: list[str], formatos: list[str] | None = No
     titulos = {f.id: f.titulo for f in e.folhas}
     return {"pasta": r.pasta, "arquivos": list(r.arquivos), "avisos": list(r.avisos),
             "emitidas": [titulos.get(i, i) for i in r.emitidas]}
+
+
+# --- SF.4: atualizar as folhas desatualizadas -----------------------------------------------------------------------
+@registrar("atualizar_folhas", EMISSAO,
+           "Refaz pelo modelo de agora os desenhos das folhas desatualizadas (as de `folha_ids`; vazio = todas), como o "
+           "«Atualizar folhas» da lista de emissão: a disposição, a escala e as anotações ficam, e a revisão não muda. "
+           "Só com o Estructo aberto; no nível Proposta o engenheiro confirma na tela. As que ficam em "
+           "`esperam_processamento` precisam do processamento global antes.")
+def atualizar_folhas(projeto, folha_ids: list[str] | None = None, edificio_id: str = "") -> dict:
+    from estructo.modelo.comandos import ComandoRecusado
+    e = edificio_do_projeto(projeto, edificio_id)
+    existentes = {f.id for f in e.folhas}
+    faltam = [i for i in folha_ids or [] if i not in existentes]
+    if faltam:
+        raise ComandoRecusado(f"folha_ids: não existem {', '.join(faltam)}")
+    ids = [f.id for f in e.folhas if f.desatualizada and (not folha_ids or f.id in folha_ids)]
+    if not ids:
+        return {"atualizadas": [], "esperam_processamento": []}
+    atualizador = _ATUALIZADOR.get()
+    if atualizador is None:
+        raise ComandoRecusado("as folhas só se atualizam com o Estructo aberto (a tela desenha as plantas)")
+    em_dia = atualizador(projeto, e, ids)
+    if em_dia is None:
+        raise ComandoRecusado("o engenheiro não aceitou atualizar as folhas")
+    return {"atualizadas": list(em_dia),
+            "esperam_processamento": [f.titulo for f in e.folhas if f.id in ids and f.desatualizada]}
 
 
 @registrar("refazer_detalhe", MODELAGEM,

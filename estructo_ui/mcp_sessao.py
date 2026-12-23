@@ -17,7 +17,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QPushButton,
                                QRadioButton, QToolButton, QVBoxLayout, QWidget)
 
-from estructo.mcp.sessao import NIVEIS, NIVEL_PROPOSTA, Sessao
+from estructo.mcp.sessao import NIVEIS, NIVEL_EXECUCAO, NIVEL_PROPOSTA, Sessao
 from estructo.modelo.comandos import ComandoRecusado
 
 CLIENTE_HTTP = "cliente MCP local"
@@ -171,7 +171,7 @@ class SessaoIA(QObject):
             self.sessao = Sessao(projeto, nivel=self.nivel, historico=self.janela.historico, cliente=CLIENTE_HTTP,
                                  executor=self._executor, desfazer_da_ia=False,
                                  processador=self._processar_com_tela, ao_chamar=self._ao_chamar,
-                                 emissor=self._emitir_com_tela)
+                                 emissor=self._emitir_com_tela, atualizador=self._atualizar_folhas_com_tela)
         self.sessao.historico = self.janela.historico      # a janela pode recriar o histórico do mesmo projeto
         return self.sessao
 
@@ -195,6 +195,17 @@ class SessaoIA(QObject):
             raise ComandoRecusado("o projeto aberto mudou; nada foi emitido")
         return self.janela.emitir_folhas(pasta or None, edificio=edificio,
                                          pedido_ia=(folha_ids, formatos, CLIENTE_HTTP))
+
+    def _atualizar_folhas_com_tela(self, projeto, edificio, folha_ids):
+        """SF.4: o «Atualizar folhas» da tela, com a janela de andamento; no nível Proposta o engenheiro confirma antes.
+        None = não aceitou."""
+        if projeto is not self.janela.projeto:
+            raise ComandoRecusado("o projeto aberto mudou; nada foi atualizado")
+        if self.nivel != NIVEL_EXECUCAO:
+            titulos = [f.titulo for f in edificio.folhas if f.id in folha_ids]
+            if not self.janela.confirmar_atualizar_folhas_ia(titulos, CLIENTE_HTTP):
+                return None
+        return self.janela.atualizar_folhas(edificio, folha_ids)
 
     def _capturar_png(self, vista: str) -> bytes:
         """M.2d: o PNG do que o engenheiro vê (no thread da interface). Planta e 3D: as do modelador ativo, senão a

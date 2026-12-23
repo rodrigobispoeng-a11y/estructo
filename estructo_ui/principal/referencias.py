@@ -779,6 +779,16 @@ class ReferenciasExternasMixin:
             self.statusBar().showMessage("Atualizar folhas: " + "; ".join(partes), 12000)
         return em_dia
 
+    def confirmar_atualizar_folhas_ia(self, titulos: list[str], cliente: str) -> bool:
+        """SF.4: a IA pediu para atualizar as folhas no nível Proposta (gancho dos testes)."""
+        r = QMessageBox.question(self, "Pedido da IA", f"A IA ({cliente}) pede para atualizar {len(titulos)} folha(s) "
+                                 "pelo modelo de agora:\n\n" + "\n".join(titulos[:15])
+                                 + (f"\n… e mais {len(titulos) - 15}" if len(titulos) > 15 else "")
+                                 + "\n\nAtualizar?",
+                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                 QMessageBox.StandardButton.Yes)
+        return r == QMessageBox.StandardButton.Yes
+
     def refazer_plantas_das_folhas(self, edificio, folha_ids, excluir=frozenset(), entrada=None) -> int:
         """27/11/2026: antes de emitir, a planta de fôrmas e o corte esquemático das folhas escolhidas são refeitos
         pelo modelo atual (o desenho guardado pode ser de antes da última alteração); só o que mudou entra no
@@ -793,7 +803,8 @@ class ReferenciasExternasMixin:
         # EM.25: monta só os desenhos que se refazem (montar os 517 documentos da OBRA-7 custava 2 s da emissão)
         docs = por_id(edificio.documentos)
         refaz = {id_do_item(d) for d in itens_crus(edificio.documentos)
-                 if campo_do_item(d, "tipo") in (plf.TIPO_PLANTA, plf.TIPO_CORTE, plf.TIPO_NOTAS)}
+                 if campo_do_item(d, "tipo") in (plf.TIPO_PLANTA, plf.TIPO_CORTE, plf.TIPO_NOTAS,
+                                                *plf.TIPOS_DO_EDIFICIO)}
         difs = []
         folhas = {f.id: f for f in edificio.folhas}
 
@@ -814,6 +825,14 @@ class ReferenciasExternasMixin:
                 # 07/12/2026: as notas do template do escritório com os campos do projeto de agora (fck, cobrimentos)
                 from estructo.desenho import template_escritorio as te
                 dxf = te.notas(edificio, v.escala)
+                if dxf is not None:
+                    trocar(doc, dxf, chave)
+                continue
+            if doc is not None and doc.tipo in plf.TIPOS_DO_EDIFICIO:
+                # SF.3 (23/12/2026): os cortes do edifício e a locação geral também seguem o modelo (só a planta e o
+                # corte esquemático eram refeitos, e a folha «Cortes» saía com o desenho do «Gerar detalhamento»)
+                from estructo_ui.principal import desenhos_da_folha as ddf
+                dxf = ddf.refeito(self.projeto, edificio, folha, v, doc)
                 if dxf is not None:
                     trocar(doc, dxf, chave)
                 continue

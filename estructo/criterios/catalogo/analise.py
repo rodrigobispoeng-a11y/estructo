@@ -140,6 +140,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("gama_z_favt", "Estabilidade: 2ª ordem global das combinações com vento pelo FAVt, como o TQS "
                       "(1 sim, 0 γz da combinação de cálculo)", "Análise global", 1.0, 0.0, 1.0, "adimensional",
                       "15.7.2 (D-1711)", ("escritório", "edifício"), ("estabilidade global (γz)",)),
+    # D-2623 (23/12/2026, PORALF e .RSX da EST-OP-TRANS-16): o TQS calcula um FAVt por combinação dos casos principais (vigas
+    # de transição × MULETR) e outro por combinação do VTN; com o do pórtico elástico nos três, o vento saía 1,3 % maior
+    DefinicaoCriterio("favt_por_portico", "Estabilidade: FAVt de cada pórtico (transição enrijecida e VTN), como o TQS "
+                      "(1 sim, 0 o do pórtico principal nos três)", "Análise global", 1.0, 0.0, 1.0, "adimensional",
+                      "15.7.2 (D-2623)", ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # S.11e (ADR-0015): quando usar o P-Δ em dois passos, no relatório e no dimensionamento (no lugar do 0,95·γz)
     # D-2537: «0,95·γz sem limite» = o MultH do TQS sem P-Δ, também acima de 1,3 (fora da 15.7.2, com aviso); o importador
     # do TQS o põe na obra importada, e o padrão das obras novas continua o do ADR-0015
@@ -1288,6 +1293,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "linhas da capa a cada `grelha_espacamento_trelicada`)", "Modelo de grelha", 1.0, 0.0, 1.0,
                       "adimensional", "critério de modelo (VI.11e3h, D-2556 e D-2557)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # VI.11e3n (D-2616): a moldura maciça do furo da bidirecional, como o FOR0003M.GRE do TQS V25
+    DefinicaoCriterio("grelha_nervurada_bi_furo_tqs", "Grelha: na nervurada bidirecional com furo, uma barra maciça em cada "
+                      "lado dele, da nervura inteira à borda do furo, e a nervura cortada para nela (1 = como o TQS, "
+                      "padrão; 0 = linhas no centro das células sem cubeta)", "Modelo de grelha", 1.0, 0.0, 1.0,
+                      "adimensional", "critério de modelo (VI.11e3n, D-2616)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_espacamento_trelicada", "Grelha: espaçamento das linhas transversais da treliçada (capa)",
                       "Modelo de grelha", 0.35, 0.10, 1.00, "comprimento",
                       "critério de modelo (hipótese: o da malha da maciça, a conferir no CT-D4; D-190)",
@@ -1705,6 +1716,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "favt_deslocamento_variavel": ("Análise",),
     "favt_deslocamento_empuxo": ("Análise",),
     "gama_z_favt": ("Análise",),
+    "favt_por_portico": ("Análise",),                                               # D-2623
     "els_fator_modulo": ("Análise",),
     "servico_modulo_tf_tqs": ("Análise", "Vigas", "Lajes"),                         # D-2603
     "p_delta_aplicar": ("Análise",),
@@ -1863,6 +1875,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_trelicada_transversal_borda": ("Análise", "Lajes"),
     "grelha_nervurada_uni_faixas_tqs": ("Análise", "Lajes"),
     "grelha_nervurada_uni_macicos_tqs": ("Análise", "Lajes"),
+    "grelha_nervurada_bi_furo_tqs": ("Análise", "Lajes"),
     "grelha_trelicada_reducao_transversal_borda": ("Análise", "Lajes"),
     "grelha_trelicada_travamentos": ("Análise", "Lajes"),
     "grelha_trelicada_macico_do_buraco": ("Análise", "Lajes"),

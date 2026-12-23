@@ -167,7 +167,7 @@ def resumo_da_laje(lp, pavimento_id: str = "") -> ResumoLaje:
             for n in nv.nervuras[direcao]:
                 a = n.arranjo
                 arm.append(ArmaduraLajeRel(
-                    f"Nervura {direcao}, {outra} = {n.coord:.2f} m".replace(".", ","), "inferior", direcao,
+                    f"{n.rotulo} {direcao}, {outra} = {n.coord:.2f} m".replace(".", ","), "inferior", direcao,
                     float(n.md), float(n.as_calc), float(n.as_min), float(a.area), f"{a.n} ø{_mm(a.phi)}",
                     bool(n.ok), por_metro=False, d=float(n.d), vsd=float(n.v), vrd1=float(n.vrd1),
                     estribos=bool(n.estribos)))

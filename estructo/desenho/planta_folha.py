@@ -54,35 +54,55 @@ def e_tabela(doc) -> bool:
     return e_desenho_da_tela(doc) and doc.tipo == TIPO_TABELA
 
 
+class PlantaSemTabela:
+    """GD.19 (22/12/2026): a planta da tela sem as entidades da tabela de consumo, só para ler e gravar: o mesmo
+    documento, sem copiá-lo. Antes a planta inteira era gravada e lida de volta duas vezes (~1/6 do «Gerar
+    detalhamento» da OBRA-3) só para apagar a tabela de uma cópia e a planta da outra. O `dxf` não pode mudar até a gravação, nem ser gravado por duas
+    linhas ao mesmo tempo."""
+
+    def __init__(self, dxf, fora) -> None:
+        self._dxf, ids = dxf, {id(e) for e in fora}
+        self._ficam = [e for e in dxf.modelspace() if id(e) not in ids]
+
+    @property
+    def header(self):
+        return self._dxf.header
+
+    def modelspace(self):
+        from ezdxf.query import EntityQuery
+        return EntityQuery(self._ficam)
+
+    def write(self, fluxo) -> None:
+        _gravar_so(self._dxf, self._ficam, fluxo)
+
+
+def _gravar_so(dxf, entidades, fluxo) -> None:
+    """O DXF gravado no `fluxo` só com as `entidades` no espaço do modelo; o documento volta como estava."""
+    espaco = dxf.modelspace().entity_space
+    todas = espaco.entities
+    espaco.entities = list(entidades)
+    try:
+        dxf.write(fluxo)
+    finally:
+        espaco.entities = todas
+
+
 def separar_tabela(dxf):
     """Pedido do Eng. Rodrigo (07/12/2026 12h53 Cuiabá: «deixe a tabela de quantitativos alinhada sobre o carimbo»):
     a planta da tela traz a tabela de consumo à direita do desenho; na folha ela vira um desenho à parte. Devolve
-    (planta sem a tabela, tabela) em documentos novos; sem tabela (ou só tabela), (o mesmo `dxf`, None)."""
+    (planta sem a tabela, para ler e gravar; tabela, num documento novo); sem tabela (ou só tabela), (o mesmo `dxf`,
+    None)."""
     regiao = _regiao_da_tabela(dxf)
     if regiao is None:
         return dxf, None
-    # EM.15 (14/12/2026): as duas cópias lidas do texto sem comprimir (antes, comprimido e descomprimido de novo)
     import ezdxf
-    s = io.StringIO()
-    dxf.write(s)
-    texto = s.getvalue()
-    planta, tabela = ezdxf.read(io.StringIO(texto)), ezdxf.read(io.StringIO(texto))
-    copias = list(planta.modelspace())
-    na_tabela = [_na_tabela(e, regiao) for e in copias]
-    if all(na_tabela):
+    da_tabela = [e for e in dxf.modelspace() if _na_tabela(e, regiao)]
+    planta = PlantaSemTabela(dxf, da_tabela)
+    if not len(planta.modelspace()):
         return dxf, None
-    msp = planta.modelspace()
-    for e, sai in zip(copias, na_tabela):
-        if sai:
-            msp.delete_entity(e)
-    msp = tabela.modelspace()
-    outras = list(msp)
-    if len(outras) != len(copias):               # as duas leituras do mesmo texto têm as mesmas entidades
-        na_tabela = [_na_tabela(e, regiao) for e in outras]
-    for e, fica in zip(outras, na_tabela):
-        if not fica:
-            msp.delete_entity(e)
-    return planta, tabela
+    s = io.StringIO()
+    _gravar_so(dxf, da_tabela, s)
+    return planta, ezdxf.read(io.StringIO(s.getvalue()))
 
 
 TITULO_TABELA = "CONSUMO PREVISTO DE MATERIAIS"       # `quantitativos_planta.tracos_da_tabela`
@@ -91,7 +111,7 @@ TITULO_TABELA = "CONSUMO PREVISTO DE MATERIAIS"       # `quantitativos_planta.tr
 def _regiao_da_tabela(dxf):
     """A caixa (mm do modelo) da tabela de consumo: o retângulo da camada das notas logo abaixo do título dela, com o
     título. As outras notas da planta (nas mesmas camadas) ficam na planta (07/12/2026, folha do Tipo)."""
-    from ezdxf import bbox
+    from estructo.desenho.caixa_ezdxf import bbox
     camadas = {c.upper() for c in CAMADAS_TABELA}
     msp = dxf.modelspace()
     titulo = next((e for e in msp.query("TEXT") if e.dxf.text.strip().upper() == TITULO_TABELA
@@ -120,7 +140,7 @@ def _regiao_da_tabela(dxf):
 
 
 def _na_tabela(e, regiao) -> bool:
-    from ezdxf import bbox
+    from estructo.desenho.caixa_ezdxf import bbox
     if e.dxf.layer.upper() not in {c.upper() for c in CAMADAS_TABELA}:
         return False
     c = bbox.extents([e], fast=True)
@@ -183,7 +203,7 @@ def posicao_da_tabela(folha, largura_mm: float, altura_mm: float, criterios=None
 def _texto_dxf(dxf) -> str:
     s = io.StringIO()
     dxf.write(s)
-    return base64.b64encode(zlib.compress(s.getvalue().encode("utf-8"), 9)).decode("ascii")
+    return base64.b64encode(zlib.compress(s.getvalue().encode("utf-8"), 6)).decode("ascii")
 
 
 texto_do_dxf = _texto_dxf              # U.15e: o mesmo texto guardado, para o desenho da prancha no memorial
@@ -228,7 +248,7 @@ def _caixa_das_linhas(tabela) -> tuple[float, float, float, float]:
     """D-1745 (Eng. Rodrigo, 11/12/2026: «Tabela de consumo de materiais deve ocupar a largura do carimbo»): a largura
     da tabela é a das linhas dela. Numa tabela de poucas colunas (a da fundação: blocos e total) o título passa das
     linhas, e esticar pela caixa com o título deixava as linhas mais curtas que o carimbo."""
-    from ezdxf import bbox
+    from estructo.desenho.caixa_ezdxf import bbox
     linhas = [e for e in tabela.modelspace() if e.dxftype() in ("LINE", "LWPOLYLINE")]
     e = bbox.extents(linhas, fast=True) if linhas else None
     if e is None or not e.has_data or e.extmax.x - e.extmin.x <= 1e-9:
@@ -260,7 +280,7 @@ def _que_dao_a_caixa(entidades) -> list:
 
 
 def _caixa_mm(dxf) -> tuple[float, float, float, float]:
-    from ezdxf import bbox
+    from estructo.desenho.caixa_ezdxf import bbox
     fixa = dxf.header.custom_vars.get(CAIXA_FIXA)
     if fixa:
         try:

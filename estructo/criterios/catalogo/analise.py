@@ -108,6 +108,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Estabilidade (FAVt): fração do deslocamento horizontal pelas cargas variáveis",
                       "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-370, conservador)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",)),
+    # D-2458 (VI.11d3c10): o empuxo de terra inteiro no M2 da combinação, como o PORALF do TQS (medido no CARGAS-16B)
+    DefinicaoCriterio("favt_deslocamento_empuxo",
+                      "Estabilidade (FAVt): fração do deslocamento horizontal pelo empuxo de terra",
+                      "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-2458)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # D-1711 (11/12/2026, decisão do Eng. Rodrigo): a 2ª ordem global do dimensionamento nas combinações com um caso de
     # vento pelo FAVt, como o TQS (mínimo = γz do caso simples; deslocamento das verticais pelas frações acima)
     DefinicaoCriterio("gama_z_favt", "Estabilidade: 2ª ordem global das combinações com vento pelo FAVt, como o TQS "
@@ -1163,6 +1168,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.3d, D-1413: FOR0007M.GRE da OBRA-10, junto dos P305–P307)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_furo_no_bloco", "Grelha: vigota cortada por furo termina no meio do último "
+                      "bloco quando os blocos vão até a borda do furo, sem barra transversal ali (1 = sim, como o TQS; "
+                      "0 = a vigota vai até a borda do furo)", "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11e3f, D-2553: FOR0004M.GRE do Piso 2 do modelo de lajes especiais)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_travamento_degraus", "Grelha: nervura de travamento da treliçada partida nos "
                       "degraus do início e do fim dos blocos das outras colunas, cada degrau seguindo onde está livre "
                       "(1 = como o TQS, padrão; 0 = uma faixa por grupo de colunas, D-1280)", "Modelo de grelha", 1.0,
@@ -1250,6 +1260,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", True, 0.0, 0.0, "adimensional",
                       "critério de modelo (D-2331; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
                       tipo="sim/não"),
+    DefinicaoCriterio("grelha_pp_trelicada_total_tqs",
+                      "Peso próprio da laje treliçada na grelha com o total do volume da laje (blocos e furos "
+                      "descontados) vezes o fator do total da nervurada (sim, como o TQS; não, só a soma das seções das "
+                      "barras)", "Modelo de grelha", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2554; GREFOR.LST do TQS V25)",
+                      ("escritório", "edifício", "elemento"), _GRELHA, tipo="sim/não"),
     # VI.11z26 (D-2355, 16/12/2026): na grelha do TQS V26 o PP da nervurada bidirecional é fixo por seção: a nervura
     # leva γ·(eₓ·e_y·h − V)/(eₓ·e_y)·b/2 com V o volume do vazio da tabela (FABNER.DAT) e a faixa maciça de borda o
     # resto de um total 1,01 × γ·(A·h − n·V) (10 sondas e a L9 do Piso 2 da obra-padrão: 0,126 e 0,206 tf/m). O
@@ -1587,6 +1603,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_cargas_tres_casas_tqs": ("Análise", "Lajes"),
     "cargas_viga_pp_pela_secao": ("Análise", "Vigas"),
     "grelha_pp_trelicada_pela_secao": ("Análise", "Lajes"),
+    "grelha_pp_trelicada_total_tqs": ("Análise", "Lajes"),
     "grelha_pp_nervurada_tqs": ("Análise", "Lajes"),
     "grelha_cargas_nervurada_tqs": ("Análise", "Lajes"),
     "grelha_cargas_nervurada_capitel_tqs": ("Análise", "Lajes"),
@@ -1599,6 +1616,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "favt_deslocamento_pp": ("Análise",),
     "favt_deslocamento_permanente": ("Análise",),
     "favt_deslocamento_variavel": ("Análise",),
+    "favt_deslocamento_empuxo": ("Análise",),
     "gama_z_favt": ("Análise",),
     "els_fator_modulo": ("Análise",),
     "p_delta_aplicar": ("Análise",),
@@ -1754,6 +1772,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_trelicada_reducao_transversal_borda": ("Análise", "Lajes"),
     "grelha_trelicada_travamentos": ("Análise", "Lajes"),
     "grelha_trelicada_macico_do_buraco": ("Análise", "Lajes"),
+    "grelha_trelicada_furo_no_bloco": ("Análise", "Lajes"),
     "grelha_base_elastica_prof_nspt": ("Análise", "Lajes"),
     "grelha_base_elastica_correlacao_kv": ("Análise", "Lajes"),
     "grelha_base_elastica_faixa_nspt": ("Análise", "Lajes"),

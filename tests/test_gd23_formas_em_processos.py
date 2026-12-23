@@ -154,8 +154,8 @@ def test_duas_fundacoes_sem_repetir_o_documento_livre():
 
 
 def _desenhos_do_estado(projeto, edificio):
-    """A planta de `_desenhos` com o que muda com o estado da janela: um texto na romans.shx na borda (a largura dele é
-    a da fonte achada pelo ezdxf) e um retângulo maior quando a biblioteca do escritório é conhecida."""
+    """A planta de `_desenhos` com o que muda com o estado da janela: um traço mais longe quando a biblioteca do
+    escritório é conhecida e com as casas da apresentação; e um texto na romans.shx na borda."""
     from estructo import unidades as un
     from estructo.desenho import detalhes_tipicos as dt
     planta, corte = _desenhos(projeto, edificio)
@@ -173,14 +173,12 @@ def _desenhos_do_estado(projeto, edificio):
 
 
 def test_no_inicio_do_windows_o_processo_recebe_o_estado_da_janela(monkeypatch, tmp_path):
-    """Por «spawn» o processo começa do zero: sem a biblioteca do escritório, a apresentação e as fontes ligadas no
-    principal, a caixa da planta sai outra."""
+    """Por «spawn» o processo começa do zero: sem a biblioteca do escritório e a apresentação ligadas no principal,
+    a caixa da planta sai outra."""
     import multiprocessing
 
     from estructo import unidades as un
     from estructo.desenho import detalhes_tipicos as dt
-    from estructo.desenho import fonte_romans as fr
-    fr.registrar_no_ezdxf()
     arquivo = tmp_path / ("tipicos" + dt.EXTENSAO)
     linha = dt.Primitiva("Linha", [(0.0, 0.0), (1.0, 0.0)])
     dt.gravar(dt.BibliotecaDetalhes(detalhes=[dt.DetalheTipico(nome="Um", primitivas=[linha])]), arquivo)
@@ -198,9 +196,8 @@ def test_no_inicio_do_windows_o_processo_recebe_o_estado_da_janela(monkeypatch, 
         esperado = gerar()
         multiprocessing.set_start_method("spawn", force=True)
         assert gerar(fp.Processos(projeto, _desenhos_do_estado, 2)) == esperado
-        biblioteca, unidades, casas, fontes = fp._estado_da_janela()
-        # o teste vê a falta de cada um; a das fontes depende do que a sessão já leu: `_sessao_nova`, num processo do zero
-        for sem in ((None, unidades, casas, fontes), (biblioteca, unidades, {}, fontes)):
+        biblioteca, unidades, casas = fp._estado_da_janela()
+        for sem in ((None, unidades, casas), (biblioteca, unidades, {})):        # o teste vê a falta de cada um
             monkeypatch.setattr(fp, "_estado_da_janela", lambda sem=sem: sem)
             assert gerar(fp.Processos(projeto, _desenhos_do_estado, 2)) != esperado
     finally:
@@ -216,14 +213,12 @@ def _ler_a_txt():
 
 
 def _sessao_nova(caso):
-    """Uma sessão do programa, num processo do zero: o tema e o tamanho do texto trocados nas Configurações e as fontes
-    do programa registradas, em «ja medida» só depois de gerar um pavimento (os textos dele ficam lidos de antes).
-    Devolve se as folhas dos processos saem iguais às da linha e se saem iguais sem a fonte da janela ou sem as fontes
-    lidas. «processo usado»: nos processos de outra conta, que já leu fontes."""
+    """Uma sessão do programa, num processo do zero, com o tema e o tamanho do texto trocados nas Configurações.
+    Devolve se as folhas dos processos saem iguais às da linha e se saem iguais sem a fonte da janela. «processo usado»:
+    nos processos de outra conta, que já leu fontes."""
     import functools
     import multiprocessing
 
-    from estructo.desenho import fonte_romans as fr
     from estructo_ui.principal import desenhos_da_folha as ddf
     from estructo_ui.tema.qt import aplicar_tema
     from tests.test_eo2_emissao_obra_real import _edificio_com_cortes
@@ -233,12 +228,9 @@ def _sessao_nova(caso):
     projeto, ed, _hist = _edificio_com_cortes()
     planta, corte = ddf.do_gerar(projeto, ed)
 
-    def gerar(processos=None, so=None):
-        return _retrato(ed, gf.gerar(ed, {"formas"}, so, CriteriosPranchas(), planta=planta, corte=corte,
+    def gerar(processos=None):
+        return _retrato(ed, gf.gerar(ed, {"formas"}, None, CriteriosPranchas(), planta=planta, corte=corte,
                                      processos=processos))
-    if caso == "ja medida":
-        gerar(so=[ed.pavimentos[-1].id])
-    fr.registrar_no_ezdxf()
     esperado = gerar()
     do_gerar = functools.partial(ddf.do_gerar, fonte=app.font().toString())
     if caso == "processo usado":
@@ -250,14 +242,10 @@ def _sessao_nova(caso):
             executor.submit(_ler_a_txt).result()
             return gerar(fp.Processos(projeto, do_gerar, executor=executor)) == esperado, False
     igual = gerar(fp.Processos(projeto, do_gerar, 2)) == esperado
-    if caso == "ja medida":
-        fr._lidas_antes = ()
-    else:
-        do_gerar = ddf.do_gerar
-    return igual, gerar(fp.Processos(projeto, do_gerar, 2)) == esperado
+    return igual, gerar(fp.Processos(projeto, ddf.do_gerar, 2)) == esperado
 
 
-@pytest.mark.parametrize("caso", ["nova", "ja medida", "processo usado"])
+@pytest.mark.parametrize("caso", ["nova", "processo usado"])
 def test_plantas_e_cortes_de_verdade_no_inicio_do_windows(caso):
     """As plantas e os cortes da janela em processos que começam do zero."""
     import multiprocessing

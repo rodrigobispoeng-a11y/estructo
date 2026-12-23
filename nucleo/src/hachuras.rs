@@ -13,7 +13,7 @@ use pyo3::prelude::*;
 
 use crate::paralelo::repartir2;
 
-fn ler<'a, T: Element>(b: &'a PyBuffer<T>, nome: &str) -> PyResult<&'a [T]> {
+pub(crate) fn ler<'a, T: Element>(b: &'a PyBuffer<T>, nome: &str) -> PyResult<&'a [T]> {
     if !b.is_c_contiguous() {
         return Err(PyValueError::new_err(format!("{nome}: esperado array contíguo")));
     }
@@ -22,7 +22,7 @@ fn ler<'a, T: Element>(b: &'a PyBuffer<T>, nome: &str) -> PyResult<&'a [T]> {
     Ok(unsafe { std::slice::from_raw_parts(b.buf_ptr() as *const T, b.item_count()) })
 }
 
-fn gravar<'a, T: Element>(b: &'a PyBuffer<T>, nome: &str) -> PyResult<&'a mut [T]> {
+pub(crate) fn gravar<'a, T: Element>(b: &'a PyBuffer<T>, nome: &str) -> PyResult<&'a mut [T]> {
     if b.readonly() || !b.is_c_contiguous() {
         return Err(PyValueError::new_err(format!("{nome}: esperado array gravável e contíguo")));
     }
@@ -174,4 +174,22 @@ pub fn extremos_barras(
         b[i] = jb as i64;
     }
     Ok(())
+}
+
+/// VE.28: o menor e o maior x, y e z de `xyz` (n × 3, float32, n > 0, sem NaN): os limites dos pontos dos diagramas.
+#[pyfunction]
+pub fn limites_pontos(xyz: &Bound<'_, PyAny>) -> PyResult<([f32; 3], [f32; 3])> {
+    let b = PyBuffer::<f32>::get(xyz)?;
+    let p = ler(&b, "xyz")?;
+    if p.is_empty() || p.len() % 3 != 0 {
+        return Err(PyValueError::new_err("esperado n × 3, n > 0"));
+    }
+    let (mut menor, mut maior) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+    for q in p.chunks_exact(3) {
+        for k in 0..3 {
+            menor[k] = if q[k] < menor[k] { q[k] } else { menor[k] };
+            maior[k] = if q[k] > maior[k] { q[k] } else { maior[k] };
+        }
+    }
+    Ok((menor, maior))
 }

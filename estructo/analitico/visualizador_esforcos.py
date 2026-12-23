@@ -527,6 +527,9 @@ class _Avaliador(vg._Avaliador):
         if isinstance(c, vg.Envoltoria):
             if not c.combinacoes:
                 return None
+            r = self._translacoes_no_nucleo(c, chave, trechos)
+            if r is not None:
+                return r
             melhor = tipo = chaves = None
             for x in c.combinacoes:
                 r = self.translacoes(x, chave, trechos)
@@ -541,38 +544,96 @@ class _Avaliador(vg._Avaliador):
                 melhor[troca], tipo[troca], chaves[troca] = v[troca], t[troca], k[troca]
             return melhor, tipo
         self._valida(c)
-        vetores = self.__dict__.setdefault("_vetores", {})
-        n = sum(len(t[4]) for t in trechos)
+        r = self._translacoes_no_nucleo(c, chave, trechos)
+        if r is not None:
+            return r
+        n = self._n_estacoes(chave, trechos)
         tot = np.zeros((n, 3), dtype=np.float64)
         tipo = np.zeros(n, dtype=bool)
         for caso, f in c.parcelas:
-            u = vetores.get((chave, caso, "g"))
-            if u is None:
-                casos_est = self._translacoes
-                pedacos, tipos_ = [], []
-                novos = self._encher_translacoes(caso, trechos)
-                for b, _t, _e, _x, ests, _p in trechos:
-                    gs = novos.get(b.id)
-                    if gs is not None and len(gs[0]) == len(ests):
-                        pedacos.append(gs[0])
-                        tipos_.append(np.full(len(ests), gs[1], dtype=bool))
-                        continue
-                    lista = []
-                    for est in ests:
-                        casos = casos_est.get(est)
-                        if casos is None:
-                            casos = casos_est[est] = {}
-                        g = casos.get(caso)
-                        if g is None:
-                            g = casos[caso] = self._global(caso, est)
-                        lista.append(g)
-                    pedacos.append(np.asarray(lista, dtype=np.float64).reshape(-1, 3))
-                    tipos_.append(np.fromiter((type(g[0]) is not float for g in lista), dtype=bool, count=len(lista)))
-                u = vetores[(chave, caso, "g")] = (np.concatenate(pedacos) if pedacos else np.zeros((0, 3)))
-                vetores[(chave, caso, "g-numpy")] = (np.concatenate(tipos_) if tipos_ else np.zeros(0, dtype=bool))
+            u, numpy_ = self._translacoes_do_caso(chave, trechos, caso)
             tot = tot + f * u
-            tipo = tipo | vetores[(chave, caso, "g-numpy")] | (type(f) not in (float, int))
+            tipo = tipo | numpy_ | (type(f) not in (float, int))
         return tot, tipo
+
+    def _n_estacoes(self, chave, trechos) -> int:
+        """VE.30: as estações dos trechos, contadas uma vez."""
+        vetores = self.__dict__.setdefault("_vetores", {})
+        n = vetores.get((chave, "n"))
+        if n is None:
+            n = vetores[(chave, "n")] = sum(len(t[4]) for t in trechos)
+        return n
+
+    def _translacoes_do_caso(self, chave, trechos, caso):
+        """As translações globais do caso em todas as estações (n × 3) e onde eram números do numpy, guardadas."""
+        import numpy as np
+        vetores = self.__dict__.setdefault("_vetores", {})
+        u = vetores.get((chave, caso, "g"))
+        if u is None:
+            casos_est = self._translacoes
+            pedacos, tipos_ = [], []
+            novos = self._encher_translacoes(caso, trechos)
+            for b, _t, _e, _x, ests, _p in trechos:
+                gs = novos.get(b.id)
+                if gs is not None and len(gs[0]) == len(ests):
+                    pedacos.append(gs[0])
+                    tipos_.append(np.full(len(ests), gs[1], dtype=bool))
+                    continue
+                lista = []
+                for est in ests:
+                    casos = casos_est.get(est)
+                    if casos is None:
+                        casos = casos_est[est] = {}
+                    g = casos.get(caso)
+                    if g is None:
+                        g = casos[caso] = self._global(caso, est)
+                    lista.append(g)
+                pedacos.append(np.asarray(lista, dtype=np.float64).reshape(-1, 3))
+                tipos_.append(np.fromiter((type(g[0]) is not float for g in lista), dtype=bool, count=len(lista)))
+            u = vetores[(chave, caso, "g")] = (np.concatenate(pedacos) if pedacos else np.zeros((0, 3)))
+            vetores[(chave, caso, "g-numpy")] = (np.concatenate(tipos_) if tipos_ else np.zeros(0, dtype=bool))
+        return u, vetores[(chave, caso, "g-numpy")]
+
+    def _translacoes_no_nucleo(self, c, chave, trechos):
+        """VE.31 (22/12/2026): `translacoes` pelo núcleo compilado, com as mesmas contas. Na envoltória, a combinação que
+        vale em cada estação (a de maior ou menor módulo, que não muda) fica guardada, e só as parcelas dela são
+        somadas. None: pelo numpy (sem o núcleo, envoltória de envoltórias, ou fator que não é float nem inteiro do Python)."""
+        import numpy as np
+        rs = _nucleo_deslocamentos()[0]
+        combs = c.combinacoes if isinstance(c, vg.Envoltoria) else (c,)
+        if rs is None or len(combs) > 255 or any(isinstance(x, vg.Envoltoria) for x in combs):
+            return None
+        if not all(type(f) in (float, int) for x in combs for _caso, f in x.parcelas):
+            return None
+        n = self._n_estacoes(chave, trechos)
+        casos, vetores_u, tipos = {}, [], []
+        for x in combs:
+            self._valida(x)
+            tipo = np.zeros(n, dtype=bool)
+            for caso, _f in x.parcelas:
+                u, numpy_ = self._translacoes_do_caso(chave, trechos, caso)
+                if caso not in casos:
+                    casos[caso] = len(vetores_u)
+                    vetores_u.append(np.ascontiguousarray(u, dtype=np.float64))
+                tipo |= numpy_
+            tipos.append(tipo)
+        escolha, tipo = None, tipos[0]
+        if isinstance(c, vg.Envoltoria):
+            guardadas = self.__dict__.setdefault("_escolhas", {})
+            k = (chave, c.modo, tuple(id(x) for x in combs))
+            g = guardadas.get(k)
+            if g is None:
+                escolha, tipo = np.zeros(n, dtype=np.uint8), tipos[0].copy()
+                melhor = self.modulos(combs[0], chave, trechos).copy()
+                for i, x in enumerate(combs[1:], 1):
+                    m = self.modulos(x, chave, trechos)
+                    troca = m > melhor if c.modo == vg.MAXIMOS else m < melhor
+                    escolha[troca], tipo[troca], melhor[troca] = i, tipos[i][troca], m[troca]
+                g = guardadas[k] = (combs, escolha, tipo)          # (as combinações vivas: os `id` valem)
+            _c, escolha, tipo = g
+        saida = np.empty((n, 3), dtype=np.float64)
+        rs(vetores_u, [[(casos[caso], float(f)) for caso, f in x.parcelas] for x in combs], escolha, saida)
+        return saida, tipo
 
     def modulos(self, c, chave, trechos):
         """`math.hypot` da translação da combinação `c` em cada estação (vetor), guardado: a chave do `max` da
@@ -714,17 +775,22 @@ def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int 
         # quadrados pelo `sum()` do Python (compensada, Neumaier, quando os números são float do Python; soma simples
         # quando são do numpy, que o `sum()` não compensa) e a direção u/|u| (0, 0, 1 no nulo)
         u_todos, numpy_ = r_todos
-        q = u_todos * u_todos
-        f_res, c_res = 0.0 + q[:, 0], np.zeros(len(q))
-        for j in (1, 2):
-            x = q[:, j]
-            t = f_res + x
-            c_res = c_res + np.where(np.abs(f_res) >= np.abs(x), (f_res - t) + x, (x - t) + f_res)
-            f_res = t
-        soma = np.where((c_res != 0.0) & np.isfinite(c_res) & ~numpy_, f_res + c_res, f_res)
-        modulo = np.sqrt(soma)
-        nulo = modulo == 0.0
-        direcao_ = np.where(nulo[:, None], np.array([[0.0, 0.0, 1.0]]), u_todos / np.where(nulo, 1.0, modulo)[:, None])
+        rs = _nucleo_deslocamentos()[1]
+        if rs is not None:                     # VE.31: as mesmas contas, numa passada, pelo núcleo compilado
+            modulo, direcao_ = np.empty(len(u_todos), dtype=np.float64), np.empty((len(u_todos), 3), dtype=np.float64)
+            rs(u_todos, numpy_.view(np.uint8), modulo, direcao_)
+        else:
+            q = u_todos * u_todos
+            f_res, c_res = 0.0 + q[:, 0], np.zeros(len(q))
+            for j in (1, 2):
+                x = q[:, j]
+                t = f_res + x
+                c_res = c_res + np.where(np.abs(f_res) >= np.abs(x), (f_res - t) + x, (x - t) + f_res)
+                f_res = t
+            soma = np.where((c_res != 0.0) & np.isfinite(c_res) & ~numpy_, f_res + c_res, f_res)
+            modulo = np.sqrt(soma)
+            nulo = modulo == 0.0
+            direcao_ = np.where(nulo[:, None], np.array([[0.0, 0.0, 1.0]]), u_todos / np.where(nulo, 1.0, modulo)[:, None])
         desl_todos = av.translacoes(forma, chave, estrutura)[0] if forma is not None else None
         geo = av.geometria(chave, estrutura, None)
         fila = av.fila(chave, estrutura)
@@ -912,7 +978,7 @@ def cor_tqs(valor: float, minimo: float, maximo: float, legenda: LegendaTQS | No
 
 
 def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None = None, laje=False,
-              fator: float | None = None, repetir: int = 1, em_bytes: bool = False):
+              fator: float | None = None, repetir: int = 1, em_bytes: bool = False, saida_rgba=None):
     """VE.1 (16/12/2026): `cor_tqs` de muitos valores de uma vez (matriz n × 3, numpy), com as mesmas contas na mesma
     ordem, valor a valor: o resultado é IDÊNTICO ao de `cor_tqs` (teste `test_cores_tqs_igual_a_cor_tqs`). `laje`:
     um bool para todos ou um vetor de bools, um por valor. No visualizador, a grelha de um pavimento tem dezenas de
@@ -930,7 +996,12 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
     tests/test_cores_tqs_nucleo_ve19.py); sem ele, as contas em numpy abaixo.
 
     VE.21 (22/12/2026): `em_bytes` devolve as cores já nos bytes (uint8) que o VTK faria delas ao desenhar
-    (`bytes_do_vtk`); o núcleo grava os bytes direto, na mesma passada (tests/test_cores_bytes_ve21.py)."""
+    (`bytes_do_vtk`); o núcleo grava os bytes direto, na mesma passada (tests/test_cores_bytes_ve21.py).
+
+    VE.28 (22/12/2026): `saida_rgba` (n·repetir × 4, uint8, contíguo) recebe os mesmos bytes com a opacidade 255 na 4ª
+    coluna, o formato em que o VTK usa o vetor como está, e é devolvido (tests/test_ve28_dados_na_placa.py)."""
+    if saida_rgba is not None:
+        em_bytes = True
     import numpy as np
     v = np.asarray(valores, dtype=np.float64).reshape(-1)
     lajes = np.broadcast_to(np.asarray(laje, dtype=bool), v.shape)
@@ -940,7 +1011,7 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
         saida[:] = acender(leg.cores[0])
         saida[lajes] = COR_ZERO_LAJE
         saida = _fator_repetir(saida, fator, repetir)
-        return bytes_do_vtk(saida) if em_bytes else saida
+        return _em_rgba(bytes_do_vtk(saida) if em_bytes else saida, saida_rgba)
     passo = (leg.maximo - leg.minimo) / N_FAIXAS
     base = [(float(k), acender(c)) for k, c in enumerate(leg.cores)]
     escalas = [base]
@@ -969,16 +1040,22 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
         args = (np.ascontiguousarray(v), lj, bool(laje) if um else False, float(leg.maximo), float(passo), len(base),
                 com_zero, float(z) if com_zero else 0.0, pontas[0], e, xa_t, div_t, pos_t, np.ascontiguousarray(ca_t),
                 np.ascontiguousarray(dc_t), None if fator is None else float(fator), repetir)
+        if saida_rgba is not None:
+            try:
+                rs(*args, saida_rgba)
+                return saida_rgba
+            except (BufferError, TypeError, ValueError):     # núcleo anterior ao VE.28: só RGB
+                pass
         if em_bytes:
             saida = np.empty((v.size * repetir, 3), dtype=np.uint8)
             try:
                 rs(*args, saida)
-                return saida
+                return _em_rgba(saida, saida_rgba)
             except (BufferError, TypeError, ValueError):     # núcleo anterior ao VE.21: só float64
                 pass
         saida = np.empty((v.size * repetir, 3), dtype=np.float64)
         rs(*args, saida)
-        return bytes_do_vtk(saida) if em_bytes else saida
+        return _em_rgba(bytes_do_vtk(saida) if em_bytes else saida, saida_rgba)
     x = (leg.maximo - v) / passo - 0.5
     # nº de âncoras das barras < x. VE.18 (21/12/2026): as âncoras das barras são os inteiros 0..N−1, então a
     # contagem é ceil(x) limitado a [0, N] (o searchsorted de antes, sem a busca); NaN vai para N, como lá
@@ -1016,7 +1093,7 @@ def cores_tqs(valores, minimo: float, maximo: float, legenda: LegendaTQS | None 
     saida *= f[:, None]
     saida += np.take(ca_t, seg, axis=0)
     saida = _fator_repetir(saida, fator, repetir)
-    return bytes_do_vtk(saida) if em_bytes else saida
+    return _em_rgba(bytes_do_vtk(saida) if em_bytes else saida, saida_rgba)
 
 
 def bytes_do_vtk(cores):
@@ -1029,6 +1106,15 @@ def bytes_do_vtk(cores):
     return c.astype(np.uint8)
 
 
+def _em_rgba(cores, rgba):
+    """VE.28: as cores (n × 3, bytes) em `rgba` (n × 4, opacas), ou como estão sem ele."""
+    if rgba is None:
+        return cores
+    rgba[:, :3] = cores
+    rgba[:, 3] = 255
+    return rgba
+
+
 def _fator_repetir(saida, fator, repetir):
     """VE.19: `saida * fator` (no lugar: `saida` é nova) e cada linha `repetir` vezes, como na hachura antes."""
     import numpy as np
@@ -1039,6 +1125,16 @@ def _fator_repetir(saida, fator, repetir):
 
 _NUCLEO_CORES: list = []
 _NUCLEO_SOMA: list = []
+_NUCLEO_DESLOCAMENTOS: list = []
+
+
+def _nucleo_deslocamentos() -> tuple:
+    """VE.31: (`soma_deslocamentos`, `modulo_direcao`) do núcleo compilado; None no lugar da que faltar."""
+    if not _NUCLEO_DESLOCAMENTOS:
+        from estructo.geometria import nucleo
+        m = nucleo.modulo()
+        _NUCLEO_DESLOCAMENTOS.append((getattr(m, "soma_deslocamentos", None), getattr(m, "modulo_direcao", None)))
+    return _NUCLEO_DESLOCAMENTOS[0]
 
 
 def _nucleo_soma():

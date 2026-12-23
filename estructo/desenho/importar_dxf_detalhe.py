@@ -310,6 +310,9 @@ def _linhas_do_mtext(e) -> list[tuple[str, tuple[float, float], float, float]]:
     import uuid as _uuid
 
     from ezdxf.addons import MTextExplode
+
+    from estructo.desenho.fonte_romans import registrar_no_ezdxf
+    registrar_no_ezdxf()                    # GD.24: a mesma largura das palavras em toda sessão
     doc = e.doc
     if doc is None:
         return []

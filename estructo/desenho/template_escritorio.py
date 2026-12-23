@@ -112,7 +112,7 @@ def desenho():
 
 
 def _centro_y(e) -> float | None:
-    from ezdxf import bbox
+    from estructo.desenho.caixa_ezdxf import bbox
     try:
         caixa = bbox.extents([e])
     except Exception:  # noqa: BLE001 (entidade sem caixa: fica de fora)
@@ -138,7 +138,9 @@ def recorte(y0: float, y1: float, base: float | None = None, escala: float = 1.0
     from ezdxf.math import Matrix44
     novo = ezdxf.new("R2018")
     novo.header["$INSUNITS"] = 4
-    escolhidas = [e for e in origem.modelspace() if (cy := _centro_y(e)) is not None and y0 <= cy <= y1]
+    if "centros" not in _CACHE:          # GD.19: as caixas medidas uma vez por template, não a cada recorte
+        _CACHE["centros"] = [(e, cy) for e in origem.modelspace() if (cy := _centro_y(e)) is not None]
+    escolhidas = [e for e, cy in _CACHE["centros"] if y0 <= cy <= y1]
     imp = Importer(origem, novo)
     imp.import_entities(escolhidas, novo.modelspace())
     imp.finalize()
@@ -320,7 +322,7 @@ def link_da_localizacao() -> str:
 def qr_da_localizacao(dxf, link: str | None = None) -> bool:
     """Desenha no carimbo (mm de papel, antes da escala) o QR do `link` centrado sobre o texto «Localização».
     Devolve False sem link ou sem o texto."""
-    from ezdxf import bbox
+    from estructo.desenho.caixa_ezdxf import bbox
 
     from estructo.desenho.perspectivas_folha import modulos_do_qr
     link = link_da_localizacao() if link is None else link
@@ -506,7 +508,7 @@ def notas(edificio, escala: float = 1.0):
     for t in textos:
         t.dxf.text = t.dxf.text.replace("\t", "")     # a tabulação do DXF do escritório vira «?» na fonte
         t.dxf.text = re.sub(r"NBR 6118\.(19|20)\d\d", f"NBR 6118.{ano}", t.dxf.text)
-    from ezdxf import bbox
+    from estructo.desenho.caixa_ezdxf import bbox
     caber_nas_linhas(dxf, LARGURA)
     topo = bbox.extents(dxf.modelspace()).extmax.y
     if escala != 1.0:
@@ -637,7 +639,7 @@ def _fundos_brancos(dxf) -> None:
     """Os textos marcados em `recorte` (nomes dos pavimentos do escoramento, que o template põe sobre as escoras)
     ganham um SOLID branco logo atrás: o desenho segue a ordem das alças, então o fundo é criado e o texto é copiado
     depois dele. Medido com as fontes da emissão (chamado de `caber_nas_linhas`)."""
-    from ezdxf import bbox
+    from estructo.desenho.caixa_ezdxf import bbox
     msp = dxf.modelspace()
     marcados = [v for k, v in dxf.header.custom_vars if k == COM_FUNDO]
     while dxf.header.custom_vars.has_tag(COM_FUNDO):
@@ -663,7 +665,7 @@ def caber_nas_linhas(dxf, largura: float) -> int:
     com que o Estructo desenha (`fontes_substitutas`), passaria da coluna (`largura`), de uma linha vertical à direita
     dele ou do texto seguinte na mesma linha é comprimido (fator de largura) até caber com `FOLGA_TEXTO`. As fontes do
     DXF não mudam. Devolve quantos textos foram comprimidos."""
-    from ezdxf import bbox
+    from estructo.desenho.caixa_ezdxf import bbox
     fontes = {e.dxf.name: (e.dxf.get("font", ""), e.dxf.get("width", 1.0)) for e in dxf.styles}
     fontes_substitutas(dxf)
     try:

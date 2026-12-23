@@ -783,6 +783,67 @@ def macicos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] = ()
     return saida
 
 
+def pontas_nos_furos(cubetas, direcao: str, furos, tol: float = 0.01) -> list:
+    """D-2553 (VI.11e3f): os blocos cortados na borda de um furo. Devolve [(s_borda, sentido, s_meio, t0, t1, vao)]:
+    s_borda = borda do furo onde o bloco termina, sentido = +1 se o furo vem depois dele (s crescente) e −1 se vem antes,
+    s_meio = meio do bloco ao longo da vigota, (t0, t1) = largura da fileira, vao = (s0, s1) do furo."""
+    k = 0 if direcao == "x" else 1                 # coordenada ao longo da vigota
+    caixas = [(min(q[k] for q in f), max(q[k] for q in f), min(q[1 - k] for q in f), max(q[1 - k] for q in f))
+              for f in furos if len(f) >= 3]
+    saida = []
+    for c in cubetas if caixas else ():
+        s, t = [q[k] for q in c.contorno], [q[1 - k] for q in c.contorno]
+        s0, s1, t0, t1 = min(s), max(s), min(t), max(t)
+        for f0, f1, ft0, ft1 in caixas:
+            if ft0 >= t1 - 1e-6 or ft1 <= t0 + 1e-6:
+                continue                           # o furo não alcança a fileira deste bloco
+            if abs(s1 - f0) <= tol:
+                saida.append((f0, 1, (s0 + s1) / 2, t0, t1, (f0, f1)))
+            if abs(s0 - f1) <= tol:
+                saida.append((f1, -1, (s0 + s1) / 2, t0, t1, (f0, f1)))
+    return saida
+
+
+def recuar_ate_o_bloco(c: float, trechos, pontas, tol: float = 0.01) -> list:
+    """D-2553: a ponta da vigota `c` que chega à borda do furo recua até o meio do último bloco, quando os blocos dos
+    dois lados dela terminam nessa borda com o mesmo meio (o caso medido no .GRE do TQS); senão fica na borda."""
+    def recuo(s, sentido):
+        do_lado = [p for p in pontas if p[1] == sentido and abs(p[0] - s) <= tol]
+        antes = max((p for p in do_lado if p[4] <= c + 1e-6), key=lambda p: p[4], default=None)
+        depois = min((p for p in do_lado if p[3] >= c - 1e-6), key=lambda p: p[3], default=None)
+        if antes is None or depois is None or abs(antes[2] - depois[2]) > tol \
+                or depois[3] - antes[4] > max(antes[4] - antes[3], depois[4] - depois[3]):
+            return s
+        return antes[2]
+
+    novos = [(recuo(a, -1), recuo(b, 1)) for a, b in trechos]
+    return [(a, b) for a, b in novos if b - a > 1e-6]
+
+
+def travamentos_fora_dos_furos(travamentos, pontas, tol: float = 0.01) -> list:
+    """D-2553: sem a barra transversal da faixa sem bloco que é só o vão do furo (os blocos dos dois lados terminam nas
+    bordas dele, em todas as fileiras que a barra atravessa); ficam a faixa de viga a viga, a que passa do vão do furo e a
+    que alcança uma fileira não cortada por ele."""
+    def no_vao(c, b, lim):
+        if lim is None:
+            return False
+        lados: dict = {}
+        for _s, sentido, _meio, t0, t1, vao in pontas:
+            if t0 < lim[1] - 1e-6 and t1 > lim[0] + 1e-6 and c - b / 2 >= vao[0] - tol and c + b / 2 <= vao[1] + tol:
+                lados.setdefault(vao, {}).setdefault((round(t0, 3), round(t1, 3)), set()).add(sentido)
+        for fileiras in lados.values():
+            cortadas = sorted(f for f, s in fileiras.items() if len(s) == 2)
+            if not cortadas:
+                continue
+            # o que sobra entre as fileiras cortadas e as pontas da barra é só a largura das vigotas
+            cortes = [lim[0], *(v for f in cortadas for v in f), lim[1]]
+            if max(cortes[i + 1] - cortes[i] for i in range(0, len(cortes), 2)) < min(f[1] - f[0] for f in cortadas) / 2:
+                return True
+        return False
+
+    return [t for t in travamentos if not no_vao(*t)]
+
+
 def numero_da_laje(nome: str) -> str:
     m = re.search(r"\d+", nome)
     return m.group(0) if m else nome

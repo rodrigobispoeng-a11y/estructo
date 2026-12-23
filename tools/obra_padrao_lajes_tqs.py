@@ -26,6 +26,7 @@ Uso: python -m tools.obra_padrao_lajes_tqs [--uni] [destino.estr]
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from estructo.geometria.solidos import contorno_do_pilar, faixa_viga
@@ -120,6 +121,7 @@ def _obstaculos(e: Edificio, pav: Pavimento):
 
 
 def _nervuradas(e: Edificio, pav: Pavimento) -> None:
+    # cada laje com a sua cópia da fôrma: quem edita a fôrma de uma laje não muda as outras nem a constante do módulo
     vigas, pilares = _obstaculos(e, pav)
     for k, (x0, y0, x1, y1) in enumerate(_paineis(), start=1):
         contorno = _retangulo(x0, y0, x1, y1)
@@ -128,7 +130,7 @@ def _nervuradas(e: Edificio, pav: Pavimento) -> None:
                             vigas=vigas, pilares=pilares)
         laje = Laje(f"L{k}", contorno=contorno, espessura=CAPA_ATEX + FORMA_ATEX.altura, furos=furos)
         laje.tipo = "Nervurada"
-        laje.nervura = NervuraLaje(FORMA_ATEX, CAPA_ATEX, 0.0, 0.0, vazios)
+        laje.nervura = NervuraLaje(replace(FORMA_ATEX), CAPA_ATEX, 0.0, 0.0, vazios)
         pav.lajes.append(_cargas(laje, "Piso 1"))
 
 
@@ -141,7 +143,7 @@ def _nervuradas_uni(e: Edificio, pav: Pavimento) -> None:
                             pilares=pilares)
         laje = Laje(f"L{k}", contorno=contorno, espessura=CAPA_UNI + FORMA_UNI.altura)
         laje.tipo = "Nervurada"
-        laje.nervura = NervuraLaje(FORMA_UNI, CAPA_UNI, ang, 0.0, vazios)
+        laje.nervura = NervuraLaje(replace(FORMA_UNI), CAPA_UNI, ang, 0.0, vazios)
         pav.lajes.append(_cargas(laje, "Piso 1"))
 
 

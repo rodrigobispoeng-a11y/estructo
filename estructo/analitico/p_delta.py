@@ -83,7 +83,10 @@ def resolver_combinacao(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Resu
     # D-1961 (NBR 6118, 15.3.1): na análise não linear as ações entram com γf/γf3 e os efeitos saem × γf3. O caso
     # horizontal é linear com o N fixo, então só a rigidez geométrica muda: KG com N/γf3; deslocamentos e esforços
     # (passo 2 × fator) já ficam × γf3, e o ΔM é Σ (P/γf3)·u (abaixo). Como o TQS (fator 1,4/1,1 = 1,2727 nas cargas do P-Δ, RSX).
-    normais_kg = normais if gf3 == 1.0 else {b: n / gf3 for b, n in normais.items()}
+    # D-2600: com o módulo do concreto como o TQS (E ÷ 1,0197), KG/K cresce 1,0197; os esforços só dependem dessa razão, e
+    # o ΔM (`desaprumo.gama_z`) leva o mesmo fator nos deslocamentos
+    f_kg = dp.fator_modulo_tf_tqs(snap) / gf3
+    normais_kg = normais if f_kg == 1.0 else {b: n * f_kg for b, n in normais.items()}
     avisos: list[str] = []
     desl: dict = {}
     esf: dict = {}

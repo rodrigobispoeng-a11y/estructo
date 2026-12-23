@@ -33,6 +33,14 @@ ADIAR_ATE_OBJETOS = 1_500_000    # objetos novos ainda não coletados (contador 
 ADIAR_ATE_S = 20.0
 
 
+def _objetos(geracoes) -> int:
+    """Quantos objetos há nas `geracoes`. A lista do `gc.get_objects` segura também a tupla que outra linha está montando
+    (`tuple(... for ...)`), e o Python levanta nela «SystemError: tupleobject.c: bad argument to internal function» (um
+    cálculo em segundo plano caía por acaso, 23/12/2026). Com os `map`, cada lista nasce, é contada e some sem voltar
+    ao interpretador, sem que outra linha rode com ela viva; num laço ou em `len(gc.get_objects(k))` pode rodar."""
+    return sum(map(len, map(gc.get_objects, geracoes)))
+
+
 def coletar_se_preciso() -> int:
     """Coleta, NESTA linha, a geração mais velha cujo contador passou do limiar (como o automático faria). Devolve a
     geração coletada ou −1. Fora da linha principal não faz nada (é justamente o que se quer evitar)."""
@@ -56,7 +64,7 @@ def coletar_se_preciso() -> int:
         # completa logo depois de novo; assim é uma parada só, e o que sobra vai direto para o congelado
         geracao = ultima
     if geracao >= 0:
-        jovens = sum(len(gc.get_objects(k)) for k in range(geracao + 1)) if 0 < geracao < ultima else 0
+        jovens = _objetos(range(geracao + 1)) if 0 < geracao < ultima else 0
         achados = gc.collect(geracao)
         if _recongelar and geracao == ultima:
             # M11: coleta completa feita depois da troca de projeto; o atual sai das próximas. VE.14: idem para os
@@ -82,7 +90,7 @@ _pendentes = 0
 def _contar_longas(geracao: int, ultima: int, jovens: int, achados: int) -> None:
     global _longas, _pendentes
     if geracao == ultima:
-        _longas = len(gc.get_objects(ultima))
+        _longas = _objetos((ultima,))
         _pendentes = 0
     elif geracao > 0 and geracao == ultima - 1:
         _pendentes += max(0, jovens - achados)

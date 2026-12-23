@@ -22,6 +22,8 @@ from estructo.analitico import desaprumo as dp
 from estructo.fundacoes.blocos import cargas as cb
 from test_solver_snapshot import E_POR, _pilar_isolado
 
+pytestmark = pytest.mark.usefixtures("segunda_ordem_modulo_norma_antes_d2600")          # D-2600
+
 I_X = 0.60 * 0.20 ** 3 / 12
 EI = E_POR * 0.8 * I_X
 

@@ -2310,12 +2310,23 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _escrever_cortes(self, dono):
         def escrever(cortes, dono=dono):
+            antes = list(dono.cortes)
             dono.cortes = list(cortes)
+            self._folhas_com_o_corte_mudado(dono, antes)
             if self.projeto is not None:
                 self.projeto.registrar_alteracao()
             for p in self._plantas():
                 p.redesenhar()
         return escrever
+
+    def _folhas_com_o_corte_mudado(self, dono, antes) -> None:
+        """SF.3: as folhas que desenham as linhas de corte mudadas ficam desatualizadas."""
+        from estructo.modelo.invalidacao import marcar_cortes
+        e = next((x for x in (self.projeto.edificios if self.projeto is not None else ())
+                  if x is dono or any(p is dono for p in x.pavimentos)), None)
+        if e is not None and marcar_cortes(e, dono, antes, dono.cortes):
+            self._atualizar_no_edificios()
+            self.redesenhar_folhas()
 
     def _editar_corte(self, ident: str, a, b, profundidade: float) -> bool:
         if self._sem_edicao_nas_formas(anotacao=True):

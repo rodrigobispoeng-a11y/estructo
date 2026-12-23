@@ -220,6 +220,7 @@ class Contexto:
         self.registro = registro if registro is not None else getattr(edificio, "processamento", None)
         self.grupos = rgp.grupos(edificio, resultado, central) if resultado is not None else []
         self._lances: dict[str, list] = {}
+        self._pisos_abaixo: dict[str, int] | None = None    # PL.10: pilar → pisos abaixo do primeiro lance dele
         self.comparacao: list = []
         self.caminho_base = ""               # base de índices do escritório (faixa típica); vazio = sem base          # IndicesEdificio escolhidos na «Comparar edifícios» (o 1º é a referência)
         self._vigas: dict[str, object] = {}
@@ -254,6 +255,21 @@ class Contexto:
             return None
         ordenados = sorted(p.lances, key=lambda la: la.cota_base)
         return ordenados[numero - 1] if 1 <= numero <= len(ordenados) else None
+
+    def numero_do_lance(self, pilar_id: str, numero: int) -> int:
+        """PL.10: o número que os relatórios mostram para o lance `numero` do pilar (1 = o mais baixo dele, a chave das
+        páginas): o do piso do topo, contado do primeiro lance do edifício, como o TQS. O pilar que nasce no piso 1 vai
+        de 2 em diante (obra-padrão: P16, lances 2 a 8 na SELEC, na LISPIL e na CARPIL)."""
+        if self._pisos_abaixo is None:
+            from estructo.modelo.elementos import trechos_do_pilar
+            primeira: dict[str, int] = {}
+            for k, i in enumerate(getattr(self.edificio, "instancias", list)()):
+                primeira.setdefault(i.pavimento_id, k)
+            nasce = {p.id: primeira[p.nasce_pavimento_id] for p in getattr(self.edificio, "pilares", ())
+                     if p.nasce_pavimento_id in primeira and trechos_do_pilar(self.edificio, p)}
+            base = min(nasce.values(), default=0)
+            self._pisos_abaixo = {pid: k - base for pid, k in nasce.items()}
+        return numero + self._pisos_abaixo.get(pilar_id, 0)
 
     def memoria_do_lance(self, pilar_id: str, numero: int):
         """R.1c: a memória do lance pela `pilares.memoria_pilar` (fonte única com o memorial em PDF), com os mesmos
@@ -310,7 +326,7 @@ def trilha(endereco: str, ctx: Contexto) -> list[tuple[str, str | None]]:
         t.append(("Pilares", "grupo/pilares"))
         t.append((f"Pilar {p.nome if p else partes[1]}", f"pilar/{partes[1]}"))
         if len(partes) > 2:
-            t.append((f"Lance {partes[2]}", endereco))
+            t.append((f"Lance {ctx.numero_do_lance(partes[1], int(partes[2]))}", endereco))
     elif partes[0] == "viga" and len(partes) > 1:
         r = ctx.resumo_viga(partes[1])
         t.append(("Vigas", "grupo/vigas"))
@@ -494,6 +510,12 @@ def pagina_grupo(ctx: Contexto, chave: str) -> str:
 
 
 # --------------------------------------------------------------------------------------------- pilares
+def faixa_de_lances(ctx, pilar_id: str, lances) -> str:
+    """«1 a 8», ou «3» com um lance só, na numeração de `Contexto.numero_do_lance`; vazio sem lances."""
+    nums = [ctx.numero_do_lance(pilar_id, la.numero) for la in lances]
+    return f"{min(nums)} a {max(nums)}" if len(nums) > 1 else "".join(map(str, nums))
+
+
 def _secoes_do_pilar(lances) -> str:
     s = []
     for la in lances:
@@ -519,7 +541,7 @@ def pagina_pilares(ctx: Contexto) -> str:
         rho_txt = _faixa(rho, lambda v: _n(v * 100, 2))
         linhas.append([
             f'<a href="estructo:pilar/{el.elemento_id}">{escape(el.nome)}</a>',
-            f"1 a {len(lances)}" if len(lances) > 1 else ("1" if lances else "—"),
+            faixa_de_lances(ctx, el.elemento_id, lances) or "—",
             _secoes_do_pilar(lances) or "—",
             _faixa(sig, lambda v: _g(v, "pressao", 0)),
             _faixa(nu, lambda v: _n(v, 2)),
@@ -552,7 +574,7 @@ def pagina_pilar(ctx: Contexto, pilar_id: str) -> str:
     up = _u("pressao")
     longitudinal, transversal = [], []
     for la in reversed(lances):                   # de cima para baixo, como o TQS
-        lk = f'<a href="estructo:pilar/{pilar_id}/{la.numero}">{la.numero}</a>'
+        lk = f'<a href="estructo:pilar/{pilar_id}/{la.numero}">{ctx.numero_do_lance(pilar_id, la.numero)}</a>'
         if la.rho is None:
             longitudinal.append([lk, escape(la.nivel), la.secao] + ["—"] * 8 + [selo(la.situacao)])
             transversal.append([lk, escape(la.nivel), "—", "—", "—"])
@@ -585,7 +607,8 @@ def pagina_pilar(ctx: Contexto, pilar_id: str) -> str:
              _tabela([("Lance", 1, 2), ("Pavimento", 1, 2), ("Estribo", 1, 2), ("VSd/VRd2", 2, 1)], transversal,
                      ["center", "left", "center", "left", "left"], cab2=["x", "y"])]
     corpo.append(_notas(
-        "Lance 1 é o da fundação; a tabela vai do topo para a base, como o pilar na planta.",
+        "O número do lance é o do piso do topo (1 = o que sai da fundação; o pilar que nasce em viga ou laje "
+        "começa no piso seguinte); a tabela vai do topo para a base, como o pilar na planta.",
         "2ª ordem local (PP = pilar-padrão): " + "; ".join(escape(METODOS_2A_ORDEM.get(m, m)) for m in metodos) + "."
         if metodos else "",
         "λ = ℓe/i de cada direção (15.8.2); ρ = As/Ac (17.3.5.3); VSd/VRd2: biela comprimida (17.4.2.2).",
@@ -650,7 +673,7 @@ def pagina_lance(ctx: Contexto, pilar_id: str, numero: int) -> str:
             linhas.append([escape(comb) if k == 0 else "",
                            escape(ESTACOES_LEGIVEIS.get(estacao, estacao)), _g(s[2], "forca"), _g(s[3], "momento"),
                            _g(s[4], "momento"), barra(s[5], f"<b>{ap}</b>" if negrito else ap)])
-    corpo = [f"<h1>Pilar {escape(p.nome)} — lance {numero}</h1>",
+    corpo = [f"<h1>Pilar {escape(p.nome)} — lance {ctx.numero_do_lance(pilar_id, numero)}</h1>",
              f"<p class='sub'>{escape(la.nivel)} · {la.secao} cm · {selo(la.situacao)}"
              + (f" · {escape(la.motivo)}" if la.motivo else "") + "</p>",
              barra_de_acoes(*((("interacao", f"{pilar_id}/{numero}", "Curvas de interação deste lance"),)

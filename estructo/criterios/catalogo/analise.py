@@ -95,6 +95,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Análise global", "usual (0,6)", 0.0, 0.0, "adimensional", "15.5.2",
                       ("escritório", "edifício"), ("estabilidade global (γz)",),
                       tipo="escolha", opcoes=("usual (0,6)", "só pórticos (0,5)", "só pilares-parede (0,7)")),
+    # D-2602 (EST-OP-CARGAS-16B): o α do PORALF do TQS sai do deslocamento com a rigidez de ELU, o mesmo do γz; só informa
+    DefinicaoCriterio("alfa_rigidez_reduzida", "Estabilidade: parâmetro α com a rigidez reduzida de ELU, a do γz (1 sim, como o TQS; 0 "
+                      "inércia bruta, 15.5.2)", "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-2602)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # S.11c2: FAVt do relatório de estabilidade (indicador como o do TQS, D-370): fração dos deslocamentos horizontais
     # das cargas verticais que entra no M2 de cada combinação (padrões do TQS para PP e permanentes; variável 1)
     DefinicaoCriterio("favt_deslocamento_pp", "Estabilidade (FAVt): fração do deslocamento horizontal pelo peso próprio",
@@ -136,6 +140,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("p_delta_gama_f3",
                       "Estabilidade: γf3 que divide a força normal na rigidez geométrica do P-Δ (1,1 como a 15.3.1 e o TQS; 1,0 N cheio)",
                       "Análise global", 1.1, 1.0, 1.2, "adimensional", "15.3.1 (D-1961)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",)),
+    # D-2600 (EST-OP-CARGAS-16B, FOR0001.POR/.RSX e PORALF do TQS): o TQS guarda E em tf/m² com 1 tf = 10 kN (C30 com
+    # Secante+10%: 29 522 MPa → 2,952E6) e as cargas em tf de 9,80665 kN; os deslocamentos dele são 1,0197 × os do E da 8.2.8
+    DefinicaoCriterio("segunda_ordem_modulo_tf_tqs",
+                      "Estabilidade: γz, FAVt e P-Δ com o módulo do concreto em tf/m² a 10 kN por tf, 1,9 % menor (1 sim, como o TQS; 0 o módulo da 8.2.8)",
+                      "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-2600; 8.2.8)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # S.11d: deslocamentos horizontais de serviço pelo vento (13.3): E = fator·Ecs no pórtico de inércia bruta;
     # padrão 1 (Ecs, IBRACON 12.7.7), hipótese conservadora da D-371 diante do 1,1·Ecs do pórtico de ELU (D-261)
@@ -456,6 +466,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2561: FOR0006MSE.GRE do TQS V26, Cobertura do EST-OP-TRANS-5, ligação "
                       "5728 perpendicular ao RIGID 2991)", ("escritório", "edifício"), _GLOBAL),
+    # D-2593 (VI.11b2c5, 23/12/2026): laje lisa no pilar sem viga, pelo nó da laje no centro, como o superelemento do TQS
+    DefinicaoCriterio("portico_vi_laje_lisa_no_central",
+                      "Pórtico (Modelo VI): no pilar sem viga, a laje sem mola G11 liga a um nó próprio no centro, que vai "
+                      "ao pilar por uma ligação com a rigidez dele (1 sim; 0 elo rígido de cada face ao pilar)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2593: FOR0003MSE.GRE do TQS V26, Tipos do EST-OP-PROTENDIDAS-5VI, P6 e P7, "
+                      "nós 1255 e 2357 e ligações 6751 e 6752)", ("escritório", "edifício"), _GLOBAL),
     # D-2407 (VI.11d2d, 20/12/2026): pé do pilar que nasce em laje sem malha pela seção, como o superelemento do TQS
     DefinicaoCriterio("portico_vi_nasce_laje_no_mais_perto",
                       "Pórtico (Modelo VI): o pé do pilar que nasce em laje sem linha da malha pela seção liga só ao nó "
@@ -1634,6 +1651,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "analise_acoes_horizontais": ("Análise",),
     "vento_cota_s2": ("Análise",),
     "alfa1_contraventamento": ("Análise",),
+    "alfa_rigidez_reduzida": ("Análise",),                                           # D-2602
     "favt_deslocamento_pp": ("Análise",),
     "favt_deslocamento_permanente": ("Análise",),
     "favt_deslocamento_variavel": ("Análise",),
@@ -1643,6 +1661,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "p_delta_aplicar": ("Análise",),
     "p_delta_matriz_consistente": ("Análise",),
     "p_delta_gama_f3": ("Análise",),
+    "segunda_ordem_modulo_tf_tqs": ("Análise",),                                     # D-2600
     "grelha_espacamento_macica": ("Análise", "Lajes"),
     "portico_flexibilizar_ligacoes": ("Análise", "Vigas", "Pilares"),
     "portico_base_na_altura_fundacao": ("Análise", "Pilares"),
@@ -1705,6 +1724,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_vi_corda_curta_no_central": ("Análise", "Lajes", "Pilares"),
     "portico_vi_p1_central_pela_face": ("Análise", "Lajes", "Pilares"),
     "portico_vi_transicao_no_do_superelemento": ("Análise", "Lajes", "Pilares"),
+    "portico_vi_laje_lisa_no_central": ("Análise", "Lajes", "Pilares"),
     "portico_vi_nasce_laje_no_mais_perto": ("Análise", "Lajes", "Pilares"),
     "portico_p1_fator_inercia": ("Análise", "Vigas", "Pilares"),
     "portico_p1_fator_torcao": ("Análise", "Vigas", "Pilares"),

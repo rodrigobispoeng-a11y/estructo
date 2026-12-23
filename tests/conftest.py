@@ -383,6 +383,16 @@ def pilares_materiais_classe_antes_d2431():
 
 
 @pytest.fixture(scope="module")
+def segunda_ordem_modulo_norma_antes_d2600():
+    """VI.11d3c11 (D-2600, 23/12/2026): os oráculos à mão do γz, do FAVt e do P-Δ escritos com o módulo da 8.2.8 rodam
+    com o padrão de antes de `segunda_ordem_modulo_tf_tqs` («não»), sem mudar o oráculo; o módulo do TQS tem o próprio
+    teste (test_segunda_ordem_modulo_tqs_d2600)."""
+    mp = _padrao_antigo("segunda_ordem_modulo_tf_tqs", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
 def pilares_le_piso_a_piso_antes_d2449():
     """VI.11d2n (D-2449, 22/12/2026): os testes escritos com ℓe = altura do lance como mínimo (λ = 3,00·√12/h) rodam com
     o padrão de antes de `pilares_le_entre_eixos` («não»), sem mudar o oráculo; a regra nova tem o próprio teste

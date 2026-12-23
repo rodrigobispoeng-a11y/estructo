@@ -76,6 +76,7 @@ CATEGORIAS = {
     "muro": ("muros", "muro", "o"), "armadura_escada": ("escadas", "escada", "a"),
     "armadura_piscina": ("piscinas", "piscina", "a"), "forma_piscina": ("fôrmas de piscina", "fôrma de piscina", "a"), "piscina": ("piscinas", "piscina", "a"),
     "detalhe_tipico": ("detalhes típicos", "detalhe típico", "o"), "planta_formas": ("plantas de fôrmas", "planta de fôrmas", "a"),
+    "corte_edificio": ("cortes", "corte", "o"),
 }
 
 

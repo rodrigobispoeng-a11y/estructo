@@ -82,4 +82,4 @@ def test_sigma_so_com_as_permanentes(transicao):  # noqa: F811
     assert "18.9" in html and "só as permanentes na ELU" in html
     assert f"estructo:tqs/corte/{p3.id}/1" in html
     assert "Carga Vertical" in rpt.listagem_selec(transicao)
-    assert rpt.trilha(["corte", p3.id, "1"], transicao)[-1] == ("Lance 1 (Cisalhamento)", None)
+    assert rpt.trilha(["corte", p3.id, "1"], transicao)[-1] == ("Lance 2 (Cisalhamento)", None)  # PL.10: nasce no Piso 1

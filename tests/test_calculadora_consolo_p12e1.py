@@ -173,7 +173,8 @@ def test_ver_tensoes_abre_o_consolo_no_mef(qtbot):
     j = w.ver_tensoes()
     assert w.estado.estado == ATUALIZADO and j.modelo.casos[1].nome == "Variável"
     assert j.faixa.currentIndex() == jn.ULTIMA and j.armado.fator >= 1.0 and j.resultado is not None
-    assert w.ver_tensoes() is j
+    j.pg_ultima.escolher("Permanente")
+    assert w.ver_tensoes() is j and j.armado.combinacao == "ELU do consolo"
     j._salvo = b""
     j.hide()
     j.close()

@@ -8,12 +8,12 @@ from estructo.mef.modelo import Armadura, Modelo, ModeloInvalido
 MENOR = 0.10                                          # m: pedaço de barra mais curto que isso não entra
 
 
-def malha_na_area(m: Modelo, area: int, phi: float, passo: float, cobrimento: float, n: int = 2) -> list[Armadura]:
-    """Põe na área barras horizontais e verticais Ø `phi` (mm) a cada `passo` (m), `n` na espessura, até `cobrimento` (m,
-    ao eixo) das bordas e das aberturas. Linhas iguais e seguidas ficam numa armadura só, com repetições."""
+def malha_nas_areas(m: Modelo, areas, phi: float, passo: float, cobrimento: float, n: int = 2) -> list[Armadura]:
+    """Põe nas áreas (ids) barras horizontais e verticais Ø `phi` (mm) a cada `passo` (m), `n` na espessura, até `cobrimento` (m,
+    ao eixo) das bordas e das aberturas. Na divisa com outra área as barras seguem: a borda é a do conjunto. Linhas iguais e seguidas ficam numa armadura só, com repetições."""
     from shapely import LineString, Polygon, union_all
-    a = m.area(area)
-    if a.abertura:
+    escolhidas = [m.area(k) for k in areas]
+    if not escolhidas or any(a.abertura for a in escolhidas):
         raise ModeloInvalido("escolha uma área de concreto, não uma abertura")
     if passo < 0.02 or phi <= 0 or cobrimento < 0:
         raise ModeloInvalido("a malha pede bitola positiva, espaçamento de 2 cm ou mais e cobrimento não negativo")
@@ -21,7 +21,10 @@ def malha_na_area(m: Modelo, area: int, phi: float, passo: float, cobrimento: fl
     def pol(x):
         return Polygon([(m.ponto(k).x, m.ponto(k).z) for k in x.pontos])
 
-    dentro = pol(a).buffer(-cobrimento, join_style="mitre")
+    # as chapas de aço não contam: a barra para no cobrimento do concreto
+    concreto = [x for x in m.areas if not x.abertura and m.material(m.espessura(x.espessura).material).fck]
+    todas = union_all([pol(x) for x in concreto]).buffer(1e-6, join_style="mitre")          # fecha a divisa
+    dentro = todas.buffer(-cobrimento - 1e-6, join_style="mitre").intersection(union_all([pol(x) for x in escolhidas]))
     furos = [pol(x) for x in m.areas if x.abertura]
     if furos:
         dentro = dentro - union_all([f.buffer(cobrimento, join_style="mitre") for f in furos])

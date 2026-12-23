@@ -309,6 +309,7 @@ class Modelo:
         cp, cb = [c for c in self.cargas_ponto if c.ponto in pts], [c for c in self.cargas_barra if c.barra in barras]
         ca, cl = [c for c in self.cargas_area if c.area in areas], [c for c in self.cargas_linha if {c.a, c.b} <= set(pts)]
         vl = [v for v in self.vinculos_linha if {v.a, v.b} <= set(pts)]
+        aco = self._armaduras_das_areas(ar)
         for k in range(1, vezes + 1):
             novo = {p: self.ponto_em([x + k * d for x, d in zip(self.ponto(p).xyz, passo)]) for p in pts}
             for b in bs:
@@ -323,6 +324,8 @@ class Modelo:
                     n.mola = a.mola if apoios else 0.0
                     if cargas:
                         self.cargas_area += [replace(c, area=n.id) for c in ca if c.area == a.id]
+            for a in aco:
+                self.nova_armadura(*([x + k * d for x, d in zip(v, passo)] for v in (a.p, a.q)), a.phi, a.n, a.vezes, a.passo)
             if cargas:
                 self.cargas_ponto += [replace(c, ponto=novo[c.ponto]) for c in cp]
                 self.cargas_linha += [replace(c, a=novo[c.a], b=novo[c.b]) for c in cl]
@@ -330,6 +333,15 @@ class Modelo:
                 for p, q in novo.items():
                     self.ponto(q).vinculo, self.ponto(q).molas = self.ponto(p).vinculo, self.ponto(p).molas
                 self.vinculos_linha += [VinculoLinha(novo[v.a], novo[v.b], v.gl) for v in vl]
+
+    def _armaduras_das_areas(self, areas) -> list[Armadura]:
+        """As armaduras do modelo 2D cuja primeira linha está toda dentro das áreas."""
+        if not self.armaduras or not areas:
+            return []
+        from shapely import LineString, Polygon, union_all
+        u = union_all([Polygon([(self.ponto(k).x, self.ponto(k).z) for k in a.pontos]) for a in areas if not a.abertura])
+        u = u.buffer(0.001)
+        return [a for a in self.armaduras if u.covers(LineString([(a.p[0], a.p[2]), (a.q[0], a.q[2])]))]
 
     def nova_armadura(self, p, q, phi: float, n: int = 2, vezes: int = 0, passo=(0.0, 0.0, 0.0)) -> Armadura | None:
         p, q = (tuple(float(v) for v in x) for x in (p, q))

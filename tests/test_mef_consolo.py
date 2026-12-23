@@ -20,7 +20,7 @@ def test_malha_na_area_desvia_da_abertura():
     m = mo.Modelo(tipo=mo.PLANO)
     a = m.nova_area([(0, 0, 0), (3, 0, 0), (3, 0, 2), (0, 0, 2)])
     m.nova_area([(1, 0, .5), (2, 0, .5), (2, 0, 1.5), (1, 0, 1.5)], abertura=True)
-    novas = armar.malha_na_area(m, a.id, 8.0, 0.19, 0.05)
+    novas = armar.malha_nas_areas(m, [a.id], 8.0, 0.19, 0.05)
     retas = [r for x in novas for r in csfm.linhas(x)]
     horizontais = [(p, q) for p, q in retas if p[1] == q[1]]
     assert sum(q[0] - p[0] for p, q in horizontais) == pytest.approx(26.4, abs=1e-3)
@@ -30,7 +30,26 @@ def test_malha_na_area_desvia_da_abertura():
             x, z = p + t * (q - p)
             assert not (0.951 < x < 2.049 and 0.451 < z < 1.549)
     with pytest.raises(mo.ModeloInvalido):
-        armar.malha_na_area(m, a.id, 8.0, 0.19, 1.2)
+        armar.malha_nas_areas(m, [a.id], 8.0, 0.19, 1.2)
+
+
+def test_malha_atravessa_a_divisa_entre_areas():
+    """Duas áreas de 1,5 × 1 m coladas levam as mesmas barras de uma de 3 × 1 m."""
+    def retas(*cortes):
+        m = mo.Modelo(tipo=mo.PLANO)
+        ids = [m.nova_area([(a, 0, 0), (b, 0, 0), (b, 0, 1), (a, 0, 1)]).id for a, b in zip(cortes, cortes[1:])]
+        armar.malha_nas_areas(m, ids, 10.0, 0.20, 0.05)
+        return sorted(tuple(np.round([*p, *q], 4)) for x in m.armaduras for p, q in csfm.linhas(x))
+    assert retas(0, 3) == retas(0, 1.5, 3) and retas(0, 3)[0][2] == pytest.approx(0.05)
+
+
+def test_replicar_leva_as_armaduras_da_area():
+    m = mo.Modelo(tipo=mo.PLANO)
+    a = m.nova_area([(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)])
+    m.nova_armadura((.05, 0, .05), (.95, 0, .05), 10.0, 2, 3, (0, 0, .2))
+    m.nova_armadura((3, 0, .05), (4, 0, .05), 10.0)                 # fora da área: fica
+    m.replicar(set(), {a.id}, (0, 0, 2.0), 2)
+    assert [(x.p[2], x.vezes) for x in m.armaduras[2:]] == [(2.05, 3), (4.05, 3)]
 
 
 @pytest.mark.parametrize("dados", [cs.DadosConsolo(), cs.DadosConsolo(h_misula=0.0, h_ponta=0.5, almofada=None, hg=20.0)])

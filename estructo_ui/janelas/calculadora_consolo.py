@@ -304,6 +304,7 @@ class CalculadoraConsolo(QWidget):
         j.raise_()
         j.activateWindow()
         j.calcular()
+        j.pg_ultima.escolher(mc.ULTIMA)                      # a da janela já aberta pode ser outra
         j.faixa.setCurrentIndex(ULTIMA)
         j.calcular_ultima()
         j.avisar("O pilar é suposto: um trecho acima e outro abaixo, com aço de folga. Ajuste-o na aba Armaduras se quiser.")

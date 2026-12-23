@@ -63,8 +63,12 @@ def test_prisma_comprimido():
 def _ultima(m: mo.Modelo) -> cm.ResultadoArmado:
     r = cm.calcular(m, "Referência")
     assert r.fatores == sorted(r.fatores) and r.fatores[-1] == r.fator
-    assert not r.avisos
-    # equilíbrio de cada estado: a resultante das forças internas é a carga
+    assert r.motivo != cm.DIVERGIU
+    # equilíbrio de cada estado: as forças internas nos nós livres são as cargas
+    pl, _g, (F, _rho) = cm.montar(m, "Referência")
+    s = cm.Solucao(pl, F)
+    for P, u in zip(r.fatores, r.u):
+        assert np.abs(s.estado(u.ravel(), None)[0] - P * s.f).max() < 0.01 * P * np.abs(s.f).sum()
     assert abs(r.fatores[r.estado_da_combinacao()] - 1) < 0.01
     return r
 
@@ -113,3 +117,27 @@ def test_arquivo_guarda_as_armaduras():
     m = ec.dente_gerber()
     volta = mo.Modelo.de_texto(m.para_texto())
     assert volta == m
+
+
+def test_carga_ultima_nao_depende_da_carga_de_referencia():
+    """A TA9 com a carga de referência de 100 kN e de 3 kN: a mesma carga última."""
+    m = ec.viga_t_ensaiada(12.0)
+    P = 100 * cm.calcular(m, "Referência").fator
+    m.combinacoes[0].fatores = {ec.CASO: 0.03}
+    assert 3 * cm.calcular(m, "Referência").fator == pytest.approx(P, rel=0.02)
+
+
+def test_aco_sem_encruamento_e_dados_do_aco_recusados():
+    """CA-60 com ftk = fyk calcula (patamar); εuk menor que a de escoamento e ftk < fyk são recusados."""
+    m = ec.consolo_duplo("S1")
+    m.armado = mo.ConcretoArmado(1.4, 1.15, 0.85, 600.0, 600.0)
+    assert cm.calcular(m, "Referência").fator > 1
+    for troca in ({"eps_uk": 0.002}, {"ftk": 500.0}):
+        m.armado = mo.ConcretoArmado(**{"fyk": 600.0, "ftk": 600.0, **troca})
+        with pytest.raises(mo.ModeloInvalido):
+            cm.calcular(m, "Referência")
+
+
+def test_estribo_fraco_avisa_que_falta_o_arrancamento():
+    """TA12 (Ø 6 c/ 11,3): taxa de 0,42 % abaixo da crítica de 0,70 % (livro, 6.4.3)."""
+    assert any("6.4.3" in a for a in cm.calcular(ec.viga_t_ensaiada(6.0), "Referência").avisos)

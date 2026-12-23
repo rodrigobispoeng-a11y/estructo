@@ -293,7 +293,21 @@ def test_armaduras_e_carga_ultima(j, tmp_path):
     assert j.exportar_csv(str(tmp_path / "u.csv")) and "Armaduras" in (tmp_path / "u.csv").read_text("utf-8-sig")
     assert j.exportar_pdf(str(tmp_path / "u.pdf")) and (tmp_path / "u.pdf").stat().st_size > 5000
     j.editar(lambda m: m.armaduras.pop())
-    assert j.estado_ultima.estado == DESATUALIZADO
+    assert j.estado_ultima.estado == DESATUALIZADO and "resiste" not in u.resumo.text()
+    # Delete com a linha da tabela escolhida tira a barra, não a área da seleção
+    j.faixa.setCurrentIndex(jn.ARMADURAS)
+    j._selecionar({("area", 1)}, False)
+    pg.tabela.selectRow(0)
+    areas, barras = len(j.modelo.areas), len(j.modelo.armaduras)
+    j.apagar()
+    assert (len(j.modelo.areas), len(j.modelo.armaduras)) == (areas, barras - 1)
+    # outro modelo: nada do resultado anterior fica à vista
+    j._salvo = b""
+    j.abrir_modelo(ex.viga_parede())
+    j.calcular()
+    j.alternar_tabelas()
+    j.faixa.setCurrentIndex(jn.ULTIMA)
+    assert j.armado is None and "resiste" not in u.resumo.text() and not u.curva.x and j.abas_tabelas.isHidden()
 
 
 def test_carga_ultima_pede_armaduras_e_some_fora_do_plano(j):

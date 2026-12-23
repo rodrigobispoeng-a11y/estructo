@@ -19,10 +19,10 @@ def _g(v: float, grandeza: str, casas: int = 2) -> str:
     return un.formatar_grandeza(v, grandeza, casas, com_unidade=True)
 
 
-def _entrada(m: mo.Modelo, figura: str) -> str:
+def _entrada(m: mo.Modelo, figura: str, elementos: str = "") -> str:
     p = [f"<h1>{html.escape(m.nome)}</h1><p>Análise pelo método dos elementos finitos, fora do modelo do edifício. "
          f"Tipo: {html.escape(mo.TIPOS[m.tipo])}{', estado plano de deformação' if m.deformacao_plana else ''}.</p>",
-         "<p>Barras de pórtico com " + ("" if m.cortante_barras else "a deformação por cortante desprezada" if m.barras else "")
+         elementos or "<p>Barras de pórtico com " + ("" if m.cortante_barras else "a deformação por cortante desprezada" if m.barras else "")
          + ("deformação por cortante (Timoshenko)" if m.cortante_barras else "")
          + "; cascas planas de quatro nós, com membrana de rotação no plano (Wilson, 2002, cap. 9) e placa de "
          "Kirchhoff-Mindlin discreto (Batoz e Ben Tahar, 1982; Katili, 1993), as formulações do SAP2000.</p>",
@@ -65,7 +65,8 @@ def gravar_ultima(janela, caminho: str) -> str:
         return f"<p align='center'><img src='{chave}' width='600'></p>"
 
     vista.mostrar_modelo(m, None, {"vinculos", "armaduras"}, janela.texto_valor)
-    entrada = _entrada(m, figura("figura:modelo"))
+    entrada = _entrada(m, figura("figura:modelo"), "<p>Quadriláteros bilineares em estado plano de tensão para o concreto e "
+                       "as chapas de aço, e barras de aço ligadas a eles.</p>")
     janela.redesenhar()
     k = min(janela.pg_ultima.passo.value(), len(r.fatores) - 1)
     p = [f"<h2>3 Carga última: {html.escape(r.combinacao)}</h2>",

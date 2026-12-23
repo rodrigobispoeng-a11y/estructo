@@ -484,6 +484,9 @@ class CalculadoraMEF(QWidget):
         self.nos_pontos(f)
 
     def apagar(self) -> None:
+        if self.faixa.currentIndex() == ARMADURAS and self.pg_armaduras.tabela.selectedIndexes():
+            self.pg_armaduras.remover()                       # o que está realçado é a barra da tabela
+            return
         if self.selecao and not self.resultado_a_vista:
             por = {t: [i for q, i in self.selecao if q == t] for t in ("ponto", "barra", "area")}
             # apagar uma barra ou área pela janela de seleção leva os pontos dela só se nada mais os usa
@@ -561,6 +564,8 @@ class CalculadoraMEF(QWidget):
         self.estado.setVisible(k != ULTIMA)
         self.estado_ultima.setVisible(k == ULTIMA)
         self._leitura = None
+        if not self._tem_resultado():
+            self.abas_tabelas.hide()
         self.usar("selecionar")
         self.redesenhar()
 
@@ -660,8 +665,13 @@ class CalculadoraMEF(QWidget):
         if r is not None and self.estado_ultima.estado == ATUALIZADO and self.pg_ultima.combinacao.currentText() != r.combinacao:
             self._ultima_velha(f"o resultado à vista é o da {r.combinacao}; clique em Calcular (F5)")
 
+    def _largar_ultima(self) -> None:
+        self.armado = self._passo = None
+        self.pg_ultima.novo_resultado()
+
     def _ultima_velha(self, porque: str) -> None:
         self.estado_ultima.definir(DESATUALIZADO, porque)
+        self.pg_ultima.resumir(False)
 
     def _modo(self, qual: str) -> None:
         """Os botões da aba Análise: cada um deixa a vista pronta para um tipo de leitura."""
@@ -747,6 +757,8 @@ class CalculadoraMEF(QWidget):
                 "Aumentando a carga até o limite da peça…", self, titulo="Carga última", com_aviso=True)
         except mo.ModeloInvalido as erro:
             self.estado_ultima.definir(FALHA, str(erro))
+            self._largar_ultima()
+            self.redesenhar()
             return False
         self.armado, self._leitura = r, None
         self.estado_ultima.definir(ATUALIZADO, " ".join([
@@ -895,7 +907,7 @@ class CalculadoraMEF(QWidget):
         if not self._pode_largar():
             return False
         self.modelo, self.arquivo, self.resultado, self._leitura = m, arquivo, None, None
-        self.armado = self._passo = None
+        self._largar_ultima()
         self._desfazer, self._refazer, self.selecao = [], [], set()
         self._salvo = pickle.dumps(m)
         for e in (self.estado, self.estado_ultima):

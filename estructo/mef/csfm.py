@@ -435,7 +435,8 @@ class Solucao:
             quedas = quedas + 1 if novo[1] < max(e[0] for e in estados) else 0
             if quedas >= 2 or novo[1] < 0.97 * max(e[0] for e in estados):
                 break
-            dd = min(1.5 * dd, 4 * passo * ref) if not fim else dd
+            # passo de até 4 vezes o primeiro; com a carga de referência pequena, de até um décimo do já andado
+            dd = min(1.5 * dd, max(4 * passo * ref, d / 10)) if not fim else dd
         return estados, motivo
 
     def no_fator_um(self, estados: list) -> list:
@@ -565,7 +566,12 @@ def _conferir(m: Modelo, g: mm.MalhaGerada) -> cs.Concreto:
     if not m.armaduras:
         raise ModeloInvalido("desenhe as armaduras antes de calcular a carga última")
     a = m.armado
-    return cs.Concreto(next(iter(fcks)), a.gama_c, a.alfa_c)
+    if a.eps_uk <= 1.05 * a.fyk / a.gama_s / 200000.0:
+        raise ModeloInvalido("a deformação última do aço εuk é menor que a de escoamento")
+    if a.ftk < a.fyk:
+        raise ModeloInvalido("a resistência do aço ftk é menor que o escoamento fyk")
+    fck, material = next(iter(fcks.items()))
+    return cs.Concreto(fck, a.gama_c, a.alfa_c, material.e)
 
 
 def montar(m: Modelo, combinacao: str, malha: mm.MalhaGerada | None = None) -> tuple[MalhaPlana, mm.MalhaGerada, list]:
@@ -574,7 +580,8 @@ def montar(m: Modelo, combinacao: str, malha: mm.MalhaGerada | None = None) -> t
     g = malha or mm.gerar(m)
     concreto = _conferir(m, g)
     a = m.armado
-    aco = cs.Aco(a.fyk, a.ftk, a.eps_uk, gama_s=a.gama_s)
+    # aço sem encruamento (ftk = fyk): 0,1 % de subida até a ruptura, para a lei continuar crescente
+    aco = cs.Aco(a.fyk, max(a.ftk, 1.001 * a.fyk), a.eps_uk, gama_s=a.gama_s)
     esp = {x.id: m.espessura(x.espessura) for x in m.areas if not x.abertura}
     mat = {k: m.material(e.material) for k, e in esp.items()}
     t = np.array([esp[k].t for k in g.area.tolist()])
@@ -631,6 +638,14 @@ def calcular(m: Modelo, combinacao: str, malha: mm.MalhaGerada | None = None, av
     sig = np.take_along_axis(sig, np.abs(sig).argmax(axis=2)[..., None], axis=2)[..., 0] if sig.size else sig.reshape(len(us), 0)
     cq = g.quads[~pl.placa]
     no, pos = np.unique(cq, return_inverse=True)
+    if m.armado.enrijecimento:
+        critica = cs.rho_cr(pl.concreto.fct, pl.aco.fyd, pl.aco.Es / pl.concreto.E)
+        poucas = sorted({b.dono for (b, _p, _q), v in zip(pl.segmentos, np.abs(sig[-1])) if (b.rho_ef or 0.0) < critica
+                         and v > 0.5 * pl.aco.fyd})
+        if poucas:
+            avisos.append(f"Armadura {', '.join(map(str, poucas[:8]))}{'…' if len(poucas) > 8 else ''} com menos aço que o preciso para "
+                          "distribuir as fissuras: entra sem o concreto entre elas e sem o arrancamento da barra (livro do CSFM, 6.4.3), e "
+                          "a carga última pode sair de 15 a 20 % acima da real.")
     P = [float(e[0]) for e in estados]
     return ResultadoArmado(m, g, combinacao, P[-1], motivo, P, us.reshape(len(us), -1, 2), pl, no, pos.reshape(cq.shape), rho, sig,
                            avisos, s.B)

@@ -82,8 +82,8 @@ class PaginaArmaduras(Pagina):
             self.j.avisar("Desenhe antes uma área de concreto.")
             return
         try:
-            self.j.editar(lambda m: [armar.malha_na_area(m, k, self.phi_m.currentData(), self.passo_m.value(), self.cob_m.value(),
-                                                         self.n_m.value()) for k in escolhidas])
+            self.j.editar(lambda m: armar.malha_nas_areas(m, escolhidas, self.phi_m.currentData(), self.passo_m.value(),
+                                                          self.cob_m.value(), self.n_m.value()))
         except mo.ModeloInvalido as erro:
             self.j.avisar(str(erro).capitalize())
 
@@ -243,12 +243,35 @@ class PaginaUltima(Pagina):
             self.combinacao.setCurrentIndex(nomes.index(atual) if atual in nomes else 0)
             self.combinacao.blockSignals(False)
 
+    def escolher(self, combinacao: str) -> None:
+        self.combinacao.setCurrentText(combinacao)
+
     def novo_resultado(self) -> None:
+        """Os controles do resultado que a janela acabou de guardar, ou de largar."""
         r = self.j.armado
+        if r is None:
+            self.curva.definir([], [], 0)
+            self.passo.blockSignals(True)
+            self.passo.setRange(0, 0)
+            self.passo.blockSignals(False)
+            self.passo_lb.setText("–")
+            self.fator_lb.setText("")
+            self.leitura.setText("")
+            self.resumo.setText("Desenhe as armaduras e clique em Calcular carga última.")
+            return
         self.passo.blockSignals(True)
         self.passo.setRange(0, len(r.fatores) - 1)
         self.passo.setValue(len(r.fatores) - 1)
         self.passo.blockSignals(False)
+        self.resumir(True)
+
+    def resumir(self, atual: bool) -> None:
+        """O veredito só vale para o modelo como está."""
+        r = self.j.armado
+        if not atual:
+            self.resumo.setText(f"Cálculo anterior: {numero(r.fator, 2)} × {r.combinacao}. Clique em Calcular carga última para "
+                                "atualizar.")
+            return
         ok = r.fator >= 0.999
         self.resumo.setText(f"<b>Carga última = {numero(r.fator, 2)} × {r.combinacao}</b><br>"
                             + ("A peça resiste à combinação." if ok else "A peça <b>não</b> resiste à combinação.")

@@ -531,6 +531,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "NBR 6118 18.3.2.3.1 e 18.3.2.4; calibração do detalhamento contra o TQS (D-1739)",
                       ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
                       tipo="sim/não"),
+    # VI.11d2s7 (D-2621): barras de baixo até a As′ do negativo com armadura dupla
+    DefinicaoCriterio("vigas_comprimida_do_apoio_embaixo",
+                      "Vigas: as barras de baixo que chegam ao apoio cobrem a As′ do negativo com armadura dupla, "
+                      "ancoradas além da face (sim, como o CAD/Vigas do TQS; não, só o aviso para conferir)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118:2023, 17.2.2, 14.6.4.3 e 9.4.2.5; RELDTFPS do TQS (D-2443, D-2569, D-2621)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras"),
+                      tipo="sim/não"),
     # CAL.7 (D-1828): positivos iguais de vãos vizinhos corridos pelos apoios internos
     DefinicaoCriterio("vigas_juntar_positivos_apoios",
                       "Vigas: positivos que vão aos apoios em vãos vizinhos, de mesma quantidade e bitola, correm numa "

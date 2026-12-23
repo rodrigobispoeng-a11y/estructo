@@ -108,8 +108,8 @@ def ml_raio(pilar) -> float:
 
 def fator_p1_superelemento(fck_pilar: float, criterio) -> float:
     """D-2597 (VI.11b2c7; FOR000nMSE.GRE do TQS em Modelo VI): o superelemento calcula a ligação P1 com o Eci do pilar, e o
-    pórtico (.POR), com o módulo dele, fator·Ecs: razão Eci/(fator·Ecs) = 1/(fator·αi) (NBR 6118:2023 8.2.8). Medido com
-    pilares C30: 1,039 no V26 (Secante+10 %). Na OBRA-9 (V22), com Eci no pórtico, as duas são iguais: a importação da pasta
+    pórtico (.POR), com o módulo dele, fator·Ecs: razão Eci/(fator·Ecs) = 1/(fator·αi) (NBR 6118:2023 8.2.8). Medido no
+    V26 (Secante+10 %): 1,039 com pilares C30 e 1,010 com C40. Na OBRA-9 (V22), com Eci no pórtico, as duas são iguais: a importação da pasta
     do TQS desliga o critério (`tqs/criterios_pasta`)."""
     if criterio("portico_vi_p1_modulo_tangente") < 0.5 or fck_pilar <= 0.0:
         return 1.0

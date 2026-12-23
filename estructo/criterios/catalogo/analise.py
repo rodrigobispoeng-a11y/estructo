@@ -1180,8 +1180,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (S.5d4, D-1057)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_largura_faixa_borda", "Grelha: largura máxima de cada linha da faixa maciça de "
-                      "borda da treliçada, em fração do intereixo", "Modelo de grelha", 0.4, 0.05, 5.0, "adimensional",
-                      "critério de modelo (S.5d4/S.5d5, D-1057: hipótese que reproduz as três rodadas do TQS V26)",
+                      "borda da treliçada, em fração do intereixo (0: dividida como as vigotas de um vão maciço)",
+                      "Modelo de grelha", 0.0, 0.0, 5.0, "adimensional",
+                      "critério de modelo (D-2632, antes D-1057: 12 larguras de borda do .GRE do TQS V26)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # VI.11z32 (D-2360, 19/12/2026): o .GRE do TQS V26 dá à ponta da faixa I/200, o divisor especial da treliçada do
     # NERVURA.DAT (obra-padrão, Piso 2: seção 13, 2,731e-7 = 0,16 · 0,16³/12/200, nas 8 pontas; as duas rodadas da

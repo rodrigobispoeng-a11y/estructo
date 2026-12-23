@@ -41,8 +41,9 @@ def main(argv=None) -> int:
                 for c in comps:
                     for li in getattr(c, "linhas", ()):
                         if li.tqs is not None and pl.grandeza(area, li.grupo, li.grandeza):
-                            chave = (area, li.grupo, li.grandeza)
-                            maiores[chave] = max(maiores.get(chave, 0.0), abs(li.tqs))
+                            for nome_g, v in pl.escalas_da_linha(li):
+                                chave = (area, li.grupo, nome_g)
+                                maiores[chave] = max(maiores.get(chave, 0.0), v)
             for area, comps in areas.items():
                 for c in comps:
                     for li in getattr(c, "linhas", ()):

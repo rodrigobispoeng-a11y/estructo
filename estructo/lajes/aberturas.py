@@ -70,12 +70,12 @@ class ReforcoAbertura:
 
 
 def armar_nervura(b: float, h: float, comprimento: float, md_pos: float, md_neg: float, vd: float, fck: float,
-                  cobrimento: float, apoio: float = 0.0, fyk: float = 500.0, mesa: tuple | None = None) -> ArmaduraNervura:
+                  cobrimento: float, apoio: float = 0.0, fyk: float = 500.0, mesa: tuple | None = None, n: int = 2) -> ArmaduraNervura:
     """Armadura da nervura b × h (m) de `comprimento` (m) com os esforços de cálculo; `apoio`: quanto as barras entram
     em cada vigota de apoio (m). `mesa`: (bf, hf) da capa, m: com ela, o M+ que pediria armadura dupla no retângulo b × h
-    é resolvido na seção T (14.6.2.2; CT.6, D-2544)."""
+    é resolvido na seção T (14.6.2.2; CT.6, D-2544). `n`: barras em cada face (CT.9: a tira maciça larga leva mais de 2)."""
     from estructo.vigas import flexao as vf
-    a = ArmaduraNervura([], "", b, h, comprimento, md_pos, md_neg, vd)
+    a = ArmaduraNervura([], "", b, h, comprimento, md_pos, md_neg, vd, n_inf=n, n_sup=n)
     # d' = c + φ/2 com φ = 10 mm (hipótese da D-447; a bitola sai depois e só pode reduzir d')
     d_linha = cobrimento + 0.005
     r_inf = vf.dimensionar_md(b, h, d_linha, fck, max(md_pos, 0.0), fyk)
@@ -85,14 +85,14 @@ def armar_nervura(b: float, h: float, comprimento: float, md_pos: float, md_neg:
     if r_inf.armadura_dupla or not r_inf.ok:
         a.avisos.append(f"nervura {b * 100:.0f}×{h * 100:.0f}: M+ = {md_pos:.2f} kN·m pede armadura dupla ou excede "
                         "As,máx; aumentar a nervura")
-    a.phi_inf = next((p for p in BITOLAS_NERVURA if 2 * dm.area_barra(p) >= a.as_inf - 1e-9), BITOLAS_NERVURA[-1])
-    if 2 * dm.area_barra(a.phi_inf) < a.as_inf - 1e-9:
-        a.avisos.append(f"nervura: As = {a.as_inf:.2f} cm² não cabe em 2 φ{BITOLAS_NERVURA[-1]:g}")
+    a.phi_inf = next((p for p in BITOLAS_NERVURA if n * dm.area_barra(p) >= a.as_inf - 1e-9), BITOLAS_NERVURA[-1])
+    if n * dm.area_barra(a.phi_inf) < a.as_inf - 1e-9:
+        a.avisos.append(f"nervura: As = {a.as_inf:.2f} cm² não cabe em {n} φ{BITOLAS_NERVURA[-1]:g}")
     a.as_sup = 0.0
     if md_neg > 1e-9:
         r_sup = vf.dimensionar_md(b, h, d_linha, fck, -md_neg, fyk)
         a.as_sup = r_sup.as_adotada
-    a.phi_sup = next((p for p in (PORTA_ESTRIBO, *BITOLAS_NERVURA) if 2 * dm.area_barra(p) >= a.as_sup - 1e-9),
+    a.phi_sup = next((p for p in (PORTA_ESTRIBO, *BITOLAS_NERVURA) if n * dm.area_barra(p) >= a.as_sup - 1e-9),
                      BITOLAS_NERVURA[-1])
     # cortante sem estribos (19.4.1): τRd = 0,25·fctd, fctd = 0,7·0,3·fck^(2/3)/γc (8.2.5), k = |1,6 − d| ≥ 1 (barras
     # de baixo de apoio a apoio), ρ1 = As1/(bw·d) ≤ 0,02, VRd1 = τRd·k·(1,2 + 40ρ1)·bw·d
@@ -241,6 +241,15 @@ def area_tela(phi_mm: float, espacamento_cm: float) -> float:
     return dm.area_barra(phi_mm) * 100.0 / espacamento_cm
 
 
+def barras_do_reforco(as_nec: float, bitola_min: float) -> tuple[int, float]:
+    """(n, φ) do reforço de uma face: 2 barras; se nem φ16 basta, 3 ou 4 (CT.9)."""
+    for n in (2, 3, 4):
+        phi = next((p for p in BITOLAS_REFORCO if p >= bitola_min - 1e-9 and n * dm.area_barra(p) >= as_nec - 1e-9), None)
+        if phi is not None:
+            return n, phi
+    return 4, BITOLAS_REFORCO[-1]
+
+
 def reforcar_abertura(contorno, painel, as_tela: float, fck: float, cobrimento: float, fyk: float = 500.0,
                       afastamento: float = 0.04, bitola_min: float = BITOLA_MIN_REFORCO,
                       alem_da_face: float = ALEM_DA_FACE_MIN, cortadas: dict | None = None) -> list[ReforcoAbertura]:
@@ -258,8 +267,7 @@ def reforcar_abertura(contorno, painel, as_tela: float, fck: float, cobrimento: 
     for face, direcao, dim_outra, pos in (("y0", "x", y1 - y0, y0 - afastamento), ("y1", "x", y1 - y0, y1 + afastamento),
                                           ("x0", "y", x1 - x0, x0 - afastamento), ("x1", "y", x1 - x0, x1 + afastamento)):
         as_nec = as_tela * dim_outra / 2.0 + (cortadas or {}).get(direcao, (0.0,))[0] / 2.0
-        phi = next((p for p in BITOLAS_REFORCO if p >= bitola_min - 1e-9 and 2 * dm.area_barra(p) >= as_nec - 1e-9),
-                   BITOLAS_REFORCO[-1])
+        n, phi = barras_do_reforco(as_nec, bitola_min)
         lb = va.lb_cm(fck, phi, fyk, True, pm.PADRAO) / 100.0
         # pedido do Eng. Rodrigo (22/11/2026 13h13 Cuiabá): no negativo, no mínimo 50 cm a partir da face da abertura
         lb = max(lb, alem_da_face)
@@ -274,7 +282,7 @@ def reforcar_abertura(contorno, painel, as_tela: float, fck: float, cobrimento: 
             a, b = min(a, ini), max(b, fim)
             c = _ceil5((b - a) * 100)
         eixo = ((a, pos), (b, pos)) if direcao == "x" else ((pos, a), (pos, b))
-        saida.append(ReforcoAbertura(face, direcao, eixo, 2, phi, as_nec, c))
+        saida.append(ReforcoAbertura(face, direcao, eixo, n, phi, as_nec, c))
     return saida
 
 
@@ -323,7 +331,7 @@ def cortar_negativos(lp, contorno, alvos, par, dobra_viga_cm: int, as_tela: floa
             juntar_reforcos_nas_nervuras(lp.nervuras_armadas, [dataclasses.replace(b, as_nec=b.as_nec - a.as_nec)])
             continue
         if area < b.as_nec - 1e-9:
-            avisos.append(f"abertura: o reforço da face {b.face} pede {b.as_nec:.2f} cm² e 2 φ{b.phi:g} têm {area:.2f} cm²")
+            avisos.append(f"abertura: o reforço da face {b.face} pede {b.as_nec:.2f} cm² e {b.n} φ{b.phi:g} têm {area:.2f} cm²")
     return avisos
 
 

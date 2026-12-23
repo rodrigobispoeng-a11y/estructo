@@ -58,14 +58,14 @@ def _maximos(res, lp, y, d=0.0, eixo=0, metade=(0.0, 5.0)):
 
 def test_vigota_ao_lado_do_shaft_com_o_esforco_da_barra_dela(no_meio):
     """A largura tributária da barra cai de 0,49 para 0,26 m ao lado do shaft: M/0,26 · 0,49 dava Md 17,0 e V 16,3 kN onde
-    a barra tem 8,9 kN·m e 10,0 kN."""
+    a barra tinha 8,9 kN·m e 10,0 kN (com a tira maciça na grelha, CT.9, 6,0 e 8,5)."""
     res, lp = no_meio
     vig = next(v for v in lp.trelicada.vigotas if abs(v.coord - 1.99) < 0.01)
     m, v = _maximos(res, lp, vig.linha_grelha)
     assert vig.md == pytest.approx(m, rel=1e-3)
     assert vig.v_face == pytest.approx(v, rel=1e-3)
     assert vig.v <= v * 1.001 and vig.cortante_ok
-    assert not any("cortante" in a for a in lp.avisos)
+    assert not any("vigota em 1.99 m: cortante" in a for a in lp.avisos)
 
 
 def test_nenhuma_vigota_com_menos_cortante_que_a_barra(no_meio):
@@ -76,12 +76,16 @@ def test_nenhuma_vigota_com_menos_cortante_que_a_barra(no_meio):
         assert vig.v == pytest.approx(_maximos(res, lp, vig.linha_grelha, 0.13)[1], rel=1e-3), vig.coord
 
 
-def test_linhas_do_macico_levam_quase_nada(no_meio):
-    """O esforço que saiu das vigotas não fica sem armadura: as linhas do maciço ao lado têm menos de 0,2 kN·m."""
+def test_linhas_do_macico_tem_armadura(no_meio):
+    """O esforço que saiu das vigotas não fica sem armadura: cada linha do maciço ao lado é de uma tira armada (CT.9), com pelo
+    menos o momento dela."""
     res, lp = no_meio
     ys = {round(f.coord, 3) for f in lp.momentos.faixas["x"]} - {round(v.linha_grelha, 3) for v in lp.trelicada.vigotas}
     ys = {y for y in ys if 1.5 < y < 3.5}
-    assert ys and all(_maximos(res, lp, y)[0] < 0.2 for y in ys)
+    assert ys
+    for y in ys:
+        tiras = [t for t in lp.tiras_do_shaft if t.tira[0] < y < t.tira[1]]
+        assert tiras and max(t.armadura.md_pos for t in tiras) >= _maximos(res, lp, y)[0] - 1e-6
 
 
 def test_divisor_da_linha_e_a_largura_da_vigota():
@@ -113,7 +117,7 @@ def test_shaft_comprido_nao_deixa_a_vigota_com_menos_que_a_barra(shaft, angulo):
 
 
 def test_negativo_na_face_com_o_momento_da_barra():
-    """Shaft encostado na viga: cada nervura leva na face o Md da barra dela (m · tributária local)."""
+    """Shaft encostado na viga: a nervura leva na face o Md da barra dela, junto com o da tira maciça encostada (CT.9)."""
     _res, lp = _processar(4.0, 4.85)
     snap = _res.grelha.snapshot
     elu = [c for c in _res.grelha.combinacoes if c.finalidade == cb.ELU]
@@ -128,7 +132,10 @@ def test_negativo_na_face_com_o_momento_da_barra():
                 if cm.ponto_da_estacao(snap, e)[0] <= 4.925 + 1e-6 and cm.ponto_da_estacao(snap, e)[0] >= 4.0:
                     maior = max([maior] + [sum(k * float(cm.esforcos_na_estacao(snap, _res.grelha.resultados[c0], e)[4])
                                                for c0, k in c.parcelas) for c in elu])
-    assert f.m * f.largura == pytest.approx(maior, rel=1e-3)
+    assert f.m_barra_max == pytest.approx(maior, rel=1e-3)
+    juntas = tl._juntar_na_tira(lp.momentos.faixas_face["x1"], lp.momentos.tiras)
+    dela = min(juntas, key=lambda q: abs(q.coord - 1.93))
+    assert dela.m * dela.largura > maior and all(abs(q.coord - 1.99) > 0.01 for q in juntas)
 
 
 def _negativos(lp, papel):

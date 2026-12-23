@@ -913,7 +913,7 @@ def _quadro_de_nota(doc, linhas: tuple[str, ...], h: float,
                     ancora: tuple[float, float] | None = None) -> None:
     """EO.1/OBRA-3 R02 (08/12/2026): o quadro de nota à esquerda do corte (entrega 002), com o topo na altura do
     topo do desenho menos um terço da altura dele (a entrega o põe à altura dos pavimentos de cima)."""
-    from ezdxf import bbox
+    from estructo.desenho.caixa_ezdxf import bbox
 
     from estructo.desenho.fonte_romans import largura_do_texto
     msp = doc.modelspace()

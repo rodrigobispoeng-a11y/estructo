@@ -108,16 +108,23 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Estabilidade (FAVt): fração do deslocamento horizontal pelas cargas variáveis",
                       "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-370, conservador)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",)),
+    # D-2458 (VI.11d3c10): o empuxo de terra inteiro no M2 da combinação, como o PORALF do TQS (medido no CARGAS-16B)
+    DefinicaoCriterio("favt_deslocamento_empuxo",
+                      "Estabilidade (FAVt): fração do deslocamento horizontal pelo empuxo de terra",
+                      "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-2458)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # D-1711 (11/12/2026, decisão do Eng. Rodrigo): a 2ª ordem global do dimensionamento nas combinações com um caso de
     # vento pelo FAVt, como o TQS (mínimo = γz do caso simples; deslocamento das verticais pelas frações acima)
     DefinicaoCriterio("gama_z_favt", "Estabilidade: 2ª ordem global das combinações com vento pelo FAVt, como o TQS "
                       "(1 sim, 0 γz da combinação de cálculo)", "Análise global", 1.0, 0.0, 1.0, "adimensional",
                       "15.7.2 (D-1711)", ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # S.11e (ADR-0015): quando usar o P-Δ em dois passos, no relatório e no dimensionamento (no lugar do 0,95·γz)
+    # D-2537: «0,95·γz sem limite» = o MultH do TQS sem P-Δ, também acima de 1,3 (fora da 15.7.2, com aviso); o importador
+    # do TQS o põe na obra importada, e o padrão das obras novas continua o do ADR-0015
     DefinicaoCriterio("p_delta_aplicar", "Estabilidade: P-Δ em dois passos (RM2M1 e 2ª ordem global dos pilares) nas combinações de ELU",
                       "Análise global", "γz > 1,3", 0.0, 0.0, "adimensional", "15.7.2 e 15.7.3 (ADR-0015)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",),
-                      tipo="escolha", opcoes=("γz > 1,3", "sempre", "nunca")),
+                      tipo="escolha", opcoes=("γz > 1,3", "sempre", "nunca", "0,95·γz sem limite")),
     # S.11e3f (D-1053): matriz geométrica do P-Δ: consistente (como o TQS, R2 da ponte) ou só a «corda» do ADR-0015
     DefinicaoCriterio("p_delta_matriz_consistente",
                       "Estabilidade: matriz geométrica consistente no P-Δ (1 sim, como o TQS; 0 só a «corda» N/L)",
@@ -302,6 +309,18 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: empate na distância das faixas de laje: preso por viga e face mais perto (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2428, .POR do TQS V25)", ("escritório", "edifício"), _GLOBAL),
+    # D-2539 (VI.11b2c3, FOR0001.POR do TQS de quatro malhas regulares): o desempate da D-2428 só no pilar de seção girada
+    # em planta; nos outros, por y e x (P7 da EST-OP-PROTENDIDAS-19V ao P3 e ao P6). 1 = como o TQS; 0 = em todos.
+    DefinicaoCriterio("portico_faixa_desempate_so_girado",
+                      "Pórtico: desempate das faixas de laje pela viga e pela face só no pilar girado (1 sim, 0 em todos)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2539, .POR do TQS V25/V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-2539: a seção da faixa de laje do pilar solto. 1 = a barra de diafragma do TQS (rígida na força normal, 10 m × 0,01 m,
+    # inércia no plano 0,8333 m⁴, igual em toda obra); 0 = o painel da laje (L × espessura, D-1050).
+    DefinicaoCriterio("portico_faixa_secao_tqs",
+                      "Pórtico: faixa de laje do pilar solto com a seção da barra de diafragma do TQS (1 sim, 0 painel da laje)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2539, .POR do TQS V25/V26)", ("escritório", "edifício"), _GLOBAL),
     # D-2210 (OBRA-4, FOR0001.POR do TQS V26): o pilar solto espera o vizinho ainda solto só na primeira rodada; na
     # seguinte prende-se nos dois mais perto já presos. 1 = como o TQS; 0 = espera enquanto houver vizinho (D-2018).
     DefinicaoCriterio("portico_faixa_espera_uma_rodada",
@@ -1618,6 +1637,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "favt_deslocamento_pp": ("Análise",),
     "favt_deslocamento_permanente": ("Análise",),
     "favt_deslocamento_variavel": ("Análise",),
+    "favt_deslocamento_empuxo": ("Análise",),
     "gama_z_favt": ("Análise",),
     "els_fator_modulo": ("Análise",),
     "p_delta_aplicar": ("Análise",),
@@ -1652,6 +1672,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_faixa_angulo_oposto": ("Análise", "Lajes"),
     "portico_faixa_espera_uma_rodada": ("Análise", "Lajes"),
     "portico_faixa_desempate_tqs": ("Análise", "Lajes"),
+    "portico_faixa_desempate_so_girado": ("Análise", "Lajes"),
+    "portico_faixa_secao_tqs": ("Análise", "Lajes"),
     "portico_faixa_ilha_fora_da_laje": ("Análise", "Lajes"),
     "portico_faixa_caminho_pelos_pilares": ("Análise", "Lajes"),
     "portico_largura_fora_de_pilar_cruzado": ("Análise", "Vigas", "Pilares"),

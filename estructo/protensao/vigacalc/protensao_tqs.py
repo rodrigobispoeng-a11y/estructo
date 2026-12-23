@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import ezdxf
-from ezdxf import bbox
+from estructo.desenho.caixa_ezdxf import bbox
 from ezdxf.addons import Importer
 from ezdxf.math import Matrix44
 

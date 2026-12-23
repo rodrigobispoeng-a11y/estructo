@@ -56,6 +56,32 @@ def ler_poralf(conteudo: bytes | str) -> list[GamaZTQS]:
     return saida
 
 
+_FAVT_PILARES = re.compile(r"\(FAVt\s*\)\s+para combina\S+ de ELU - pilares")
+
+
+def multh_nas_combinacoes(conteudo: bytes | str) -> dict[int, tuple[float, float]]:
+    """D-2537: {caso: (MultH, FAVt)} da tabela «(FAVt ) para combinações de ELU - pilares e fundações» do PORALF.LST.
+    Vazio sem vento ou com o edifício processado por P-Δ no TQS (a tabela é então a do RM2M1)."""
+    saida: dict[int, tuple[float, float]] = {}
+    dentro = False
+    for ln in texto_de_bytes(conteudo).split("\n"):
+        if _FAVT_PILARES.search(ln):
+            dentro = True
+            continue
+        if not dentro:
+            continue
+        p = ln.split()
+        if not p or set(ln.strip()) == {"="} or p[0] == "Caso":
+            if saida and not p:
+                break
+            continue
+        try:
+            saida[int(p[0])] = (float(p[6]), float(p[7]))
+        except (IndexError, ValueError):
+            break
+    return saida
+
+
 def angulo_do_caso(snap, caso: str) -> float | None:
     """Direção (graus, 0–360) da resultante horizontal das forças nodais do caso."""
     fs = [c.forca for c in snap.cargas_nodais if c.caso == caso]

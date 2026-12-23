@@ -47,6 +47,8 @@ FONTE_TELA = "arial.ttf"     # sem ela vale a txt.shx → txt_____.ttf, de letra
 def _ler(dxf: bytes):
     """O DXF com os textos numa fonte cheia: a fonte "txt" do AutoCAD vira, no Windows com o
     AutoCAD instalado, a txt_____.ttf, de traço duplo, que reduzida some."""
+    from estructo.desenho.fonte_romans import registrar_no_ezdxf
+    registrar_no_ezdxf()
     doc = ezdxf.read(io.StringIO(dxf.decode("utf8")))
     for estilo in doc.styles:
         if fonts.is_shx_font_name(estilo.dxf.font):

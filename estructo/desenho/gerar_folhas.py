@@ -675,6 +675,10 @@ def _planta_das_estacas(planta):
 
     def planta_estacas(pav, escala=None):
         return planta(pav, escala, locacao=le.LOCACAO_ESTACAS)
+    if getattr(planta, "marca_da_estrutura", None) is not None:
+        planta_estacas.marca_da_estrutura = planta.marca_da_estrutura       # EM.25
+    if getattr(planta, "marca", None) is not None:
+        planta_estacas.marca, planta_estacas.locacao = planta.marca, le.LOCACAO_ESTACAS
     return planta_estacas
 
 
@@ -703,6 +707,9 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         return feitas[chave]
     if getattr(planta, "marca", None) is not None:
         planta_lembrada.marca = planta.marca          # EM.21
+        planta_lembrada.locacao = getattr(planta, "locacao", "")
+    if getattr(planta, "marca_da_estrutura", None) is not None:
+        planta_lembrada.marca_da_estrutura = planta.marca_da_estrutura          # EM.25
     # GD.21 (22/12/2026): também uma vez só, e não a cada formato: o corte de cada escala, a caixa de cada desenho e as
     # cotas automáticas da planta (a mesma diferença entra e sai)
     caixas, cotas, corte_lembrado = {}, {}, corte
@@ -840,6 +847,7 @@ def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criter
                             f"{folha.area_corte[0]:g} × {folha.area_corte[1]:g} mm, em 1:{n}")
         doc = plf.documento(plf.TIPO_CORTE, f"Corte esquemático — {pavimento.nome}", dxf, n, pavimento.id,
                             caixa_mm_de(dxf))
+        _marcar_da_estrutura(doc, planta, folha, n)
         # centrado na largura e assentado no pé da área (08/12/2026, folha 002 da OBRA-3: como na entrega, o corte junto
         # do pé da folha deixa acima dele a altura do detalhe típico da sapata)
         pos = (area[0] + a + (lw - w_mm / n) / 2, area[1] + a)
@@ -911,7 +919,7 @@ def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criter
                 if usada is not None:
                     break
         if usada is not None and tabela is not None:
-            _tabela_sobre_o_carimbo(edificio, folha, doc, tabela, usada, c, por)
+            _tabela_sobre_o_carimbo(edificio, folha, doc, tabela, usada, c, por, planta)
         if info is not None:
             info.update(usada=usada, vista=n, nome=nome)
         if usada is None:
@@ -936,10 +944,10 @@ def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criter
 def _marcar_entrada(doc, planta, folha, escala: int) -> None:
     """EM.21 (14/12/2026): a planta desenhada aqui guarda a marca do modelo de agora (`planta.marca()`, da tela; a
     mesma do refazer da emissão, `planta_folha.chave_de_entrada`), e a 1ª emissão depois do «Gerar detalhamento» não
-    a refaz se o modelo não mudou (OBRA-7: ~90 s de processador). Só a planta sem locação: aqui a tela a desenha sem
-    a locação da folha, e a marca diria o contrário."""
+    a refaz se o modelo não mudou (OBRA-7: ~90 s de processador). Só a planta desenhada com a locação da folha
+    (`planta.locacao`, EM.25: a das estacas): sem ela, a marca diria o contrário."""
     marca = getattr(planta, "marca", None)
-    if marca is None or getattr(folha, "locacao", ""):
+    if marca is None or getattr(folha, "locacao", "") != getattr(planta, "locacao", ""):
         return
     from types import SimpleNamespace
 
@@ -947,6 +955,19 @@ def _marcar_entrada(doc, planta, folha, escala: int) -> None:
     chave = plf.chave_de_entrada(marca(), doc, SimpleNamespace(escala=int(escala)), folha)
     if chave is not None:
         doc.aplicacao["entrada"] = chave
+
+
+def _marcar_da_estrutura(doc, planta, folha, escala: int) -> None:
+    """EM.25 (23/12/2026): o corte esquemático e as notas de fôrmas desenhados aqui também guardam a marca da emissão
+    (`planta.marca_da_estrutura()`, da tela): a 1ª emissão depois do «Gerar detalhamento» refazia todos para achar o
+    mesmo desenho."""
+    marca = getattr(planta, "marca_da_estrutura", None)
+    if marca is None:
+        return
+    from types import SimpleNamespace
+
+    from estructo.desenho import planta_folha as plf
+    doc.aplicacao["entrada"] = plf.chave_de_entrada(marca(), doc, SimpleNamespace(escala=int(escala)), folha)
 
 
 def _cotar_planta(edificio, pavimento, escala: int, difs, feitas: dict | None = None) -> bool:
@@ -1423,6 +1444,7 @@ def _encartes_na_folha(edificio, folha, pavimento, planta_doc, planta, c, por, r
         dxf_planta, _tabela = plf.separar_tabela(dxf)
         nome = f"Planta de fôrmas — {enc.nome}"
         doc = plf.documento(plf.TIPO_PLANTA, nome, dxf_planta, n, enc.id)
+        _marcar_entrada(doc, planta, folha, n)          # EM.25
         cx = dd.caixa(doc)
         w, h = (cx[2] - cx[0]) * 1000.0 / n, (cx[3] - cx[1]) * 1000.0 / n
         pos = _lugar_na_zona(edificio, folha, w, h, _zona_ao_lado(edificio, folha, planta_doc, c), c,
@@ -1545,7 +1567,7 @@ def _pe_livre(edificio, folha, c) -> bool:
     return True
 
 
-def _tabela_sobre_o_carimbo(edificio, folha, planta_doc, tabela, escala: int, c, por) -> None:
+def _tabela_sobre_o_carimbo(edificio, folha, planta_doc, tabela, escala: int, c, por, planta=None) -> None:
     """Pedido do Eng. Rodrigo (07/12/2026 12h53 Cuiabá): «deixe a tabela de quantitativos alinhada sobre o carimbo».
     A tabela de consumo da planta vira um desenho da folha, na escala da planta (o tamanho impresso não muda), com o
     canto inferior direito logo acima do carimbo, alinhado pela direita dele. Mora na coluna das notas."""
@@ -1566,13 +1588,13 @@ def _tabela_sobre_o_carimbo(edificio, folha, planta_doc, tabela, escala: int, c,
     pos = plf.posicao_da_tabela(folha, (cx[2] - cx[0]) * 1000.0 / escala, altura, c, edificio)
     if pos is not None:
         por(doc, [(escala, pos)])
-        _notas_do_template(edificio, folha, planta_doc.pavimento_id, pos[1] + altura, c, por)
+        _notas_do_template(edificio, folha, planta_doc.pavimento_id, pos[1] + altura, c, por, planta)
 
 
 ESCALA_NOTAS = 50          # a escala dos desenhos das notas e da simbologia (o tamanho impresso é o do template)
 
 
-def _notas_do_template(edificio, folha, pavimento_id: str, topo_tabela: float, c, por) -> None:
+def _notas_do_template(edificio, folha, pavimento_id: str, topo_tabela: float, c, por, planta=None) -> None:
     """Pedido do Eng. Rodrigo (07/12/2026 13h40): as notas padrão de fôrmas do template do escritório, exatamente como
     nele, com os campos do projeto; a simbologia logo acima do carimbo (sob a tabela de consumo) e as notas logo acima
     da tabela, na largura do carimbo. Só com o template particular (fora do repositório) e nas folhas de fôrmas."""
@@ -1592,6 +1614,8 @@ def _notas_do_template(edificio, folha, pavimento_id: str, topo_tabela: float, c
             continue
         doc = plf.documento(tipo, nome, dxf, n, pavimento_id)
         doc.aplicacao["coluna_das_notas"] = True
+        if tipo == plf.TIPO_NOTAS:
+            _marcar_da_estrutura(doc, planta, folha, n)
         from estructo.desenho import documento as dd
         cx = dd.caixa(doc)
         x = carimbo[0] + cx[0] * 1000.0 / n

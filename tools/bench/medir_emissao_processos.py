@@ -14,7 +14,26 @@ import multiprocessing; multiprocessing.set_start_method("spawn", force=True)
 import random; random.seed(0)
 
 
+SEM_PROC = not os.path.isdir("/proc")          # Windows: a memória pelo psutil, se instalado (sem ele, zeros)
+
+
+def _rss_psutil():
+    """(MB do principal, MB da árvore, MB do maior filho)."""
+    try:
+        import psutil
+        eu = psutil.Process()
+        filhos = [f.memory_info().rss // 2**20 for f in eu.children(recursive=True)]
+        meu = eu.memory_info().rss // 2**20
+        return meu, meu + sum(filhos), max(filhos, default=0)
+    except ImportError:
+        return 0, 0, 0
+    except psutil.Error:                      # um processo fechou no meio da leitura
+        return 0, 0, 0
+
+
 def rss_arvore():
+    if SEM_PROC:
+        return _rss_psutil()[1]
     def filhos(pid):
         out = []
         for d in os.listdir("/proc"):
@@ -82,6 +101,11 @@ def rss_filho_max():
     return m
 def vigia():
     while pico[1]:
+        if SEM_PROC:
+            principal, arvore, filho = _rss_psutil()
+            pico[0], pico[2], pico[3] = max(pico[0], arvore), max(pico[2], filho), max(pico[3], principal)
+            time.sleep(0.5)
+            continue
         pico[0] = max(pico[0], rss_arvore()); pico[2] = max(pico[2], rss_filho_max()); pico[3] = max(pico[3], int(open("/proc/self/statm").read().split()[1]) * 4096 // 2**20); time.sleep(0.2)
 
 

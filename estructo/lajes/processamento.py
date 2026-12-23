@@ -44,6 +44,11 @@ class LajeProcessada:
     nervuras_armadas: list = field(default_factory=list)     # S.5: `aberturas.ArmaduraNervura` de cada nervura
     reforcos_aberturas: list = field(default_factory=list)   # S.5: `aberturas.ReforcoAbertura` (capa, 4 faces)
     nervura_do_bloco: object = None                          # CT.3: `aberturas.ArmaduraNervura` dos blocos com calha
+    # CT.4 (`transversais_bloco`): onde passam essas nervuras, os painéis de apoio a apoio delas e as barras
+    transversais_do_bloco: list = field(default_factory=list)
+    passo_transversais: float = 0.0
+    paineis_transversais: list = field(default_factory=list)
+    transversais: list = field(default_factory=list)         # `armacao.PosicaoLaje`, fora de `armacao`
     vazios_laje: list = field(default_factory=list)          # S.5: contornos dos shafts e furos dentro da laje
     nervurada: nv.DimensionamentoNervurada | None = None     # fatia 6: nervuras da nervurada bidirecional
     faixas_pilar: list = field(default_factory=list)         # L.7c1 (D-1031): `lisa.FaixaPilar` da laje lisa maciça
@@ -288,6 +293,10 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                    fap.Percentuais(*(float(_crit(projeto, edificio, f"lajes_faixas_negativas_{k}", pav.id))
                                     for k in ("pm1", "pm2", "pc1", "pc2")))
                    if bool(_crit(projeto, edificio, "lajes_faixas_negativas_tqs", pav.id)) else None)
+    from estructo.lajes import transversais_bloco as tb
+    tb.negativas(res, par, {"negativo_submultiplo": submultiplo, "negativo_minimo_cm": minimo,
+                            "negativo_dobra_viga_cm": dobra_viga, "negativo_dobra_no_vao": False},
+                 float(_crit(projeto, edificio, "lajes_negativo_continuidade_fracao", pav.id)))
     _pelas_faixas(res, malha)
     _furos(res, par, float(_crit(projeto, edificio, "lajes_furo_reforco_alem_da_face", pav.id)), nervuradas[8],
            bool(_crit(projeto, edificio, "lajes_furo_faces_borda_livre", pav.id)))
@@ -391,23 +400,23 @@ def _colapso(res, projeto, edificio, pav, proc, bitolas, max_barras: int = 0) ->
             lp.armacao.posicoes.append(pos)
 
 
-def _nervura_do_bloco(lp, forma, altura, dv, proc, par) -> None:
-    """CT.3 (D-2541): armadura das nervuras transversais que os blocos com calha formam. O detalhe ainda não as desenha:
-    o aviso diz as barras."""
+def _nervura_do_bloco(lp, forma, altura, dv, proc, par, dobras: dict, paineis) -> None:
+    """CT.3 (D-2541) e CT.4 (D-2543): armadura das nervuras transversais que os blocos com calha formam e as barras de
+    baixo delas; as de cima dependem das vizinhas e saem no fim do pavimento (`transversais_bloco.negativas`)."""
     from estructo.lajes import aberturas as ab
+    from estructo.lajes import transversais_bloco as tb
     from estructo.modelo import enchimentos as en
     f0, f1 = lp.painel.faces("y" if dv == "x" else "x")
     a = ab.armar_transversal_do_bloco(proc, lp.laje_id, forma, dv, altura, par, en.base_da_vigota(forma), f1 - f0)
     if a is None:
         return
     lp.nervura_do_bloco = a
-    b, h, passo, inf, sup = (f"{v:.4g}".replace(".", ",") for v in (
-        a.b * 100, a.h * 100, (forma.comprimento + 2 * forma.calha) * 100, a.phi_inf, a.phi_sup))
-    lp.trelicada.avisos.append(
-        f"nervuras transversais dos blocos ({b} × {h} cm a cada {passo} cm): {a.n_inf} ø{inf} embaixo "
-        f"(As = {_br2(a.as_inf)} cm²) e {a.n_sup} ø{sup} em cima em cada uma, de viga a viga; ainda não saem no desenho, "
-        "acrescentar na prancha")
     lp.trelicada.avisos += a.avisos
+    lp.transversais_do_bloco = tb.coordenadas(lp.cubetas, dv, forma.calha)
+    lp.passo_transversais = forma.comprimento + 2 * forma.calha
+    lp.paineis_transversais = paineis
+    lp.transversais = tb.positivas(lp, par, dobras)
+    lp.trelicada.avisos += am.avisos_corte_dobra(lp.transversais)
 
 
 def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, lam, trelicas, adicionais, dobra,
@@ -532,7 +541,15 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
             for a in lp.nervuras_armadas:
                 lp.trelicada.avisos += a.avisos
         if lida.nervura.forma.calha > 0:
-            _nervura_do_bloco(lp, lida.nervura.forma, lida.espessura, dv, proc, par)
+            paineis = [lp.painel]
+            if subs is not None:                # recortada: a nervura vai de apoio a apoio na transversal
+                paineis = [rc.painel_do_retangulo(pav, lida, r, outra, cob_viga, lam, lp.painel.lx, exige=(),
+                                                  chanfros=chanfros)
+                           for r in rc.retangulos(lp.contorno_recortado, outra)]
+            _nervura_do_bloco(lp, lida.nervura.forma, lida.espessura, dv, proc, par,
+                              {"dobra_extremo": dobra, "negativo_submultiplo": submultiplo,
+                               "negativo_minimo_cm": minimo, "negativo_dobra_viga_cm": dobra_viga,
+                               "negativo_dobra_no_vao": False}, paineis)
     except (pn.ErroPainel, ValueError) as erro:
         lp.erro = str(erro)
         return

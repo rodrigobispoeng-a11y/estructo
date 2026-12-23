@@ -192,7 +192,7 @@ def organizar_cortes(doc, det, aj, a: dict) -> list[dict] | None:
     separadas = bool(a.get("vistas_pontas"))
     if not aj.secoes and not separadas:
         return None
-    from ezdxf import bbox
+    from estructo.desenho.caixa_ezdxf import bbox
     k = aj.escala / 50.0
     L = det.comprimento
     msp = doc.modelspace()

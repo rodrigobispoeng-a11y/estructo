@@ -78,8 +78,8 @@ def plantas_de_lajes_rapidas_na_folha(edificio, folha_id: str) -> list[str]:
     docs = por_id(edificio.documentos)     # EM.15: monta só os documentos pedidos
     nomes = []
     for v in edificio.vistas_folha:
-        d = docs.get(v.documento_id)
-        if v.folha_id == folha_id and d is not None and ld.tem_textos_rapidos(d) and d.nome not in nomes:
+        d = docs.get(v.documento_id) if v.folha_id == folha_id else None       # EM.25: os das outras não se montam
+        if d is not None and ld.tem_textos_rapidos(d) and d.nome not in nomes:
             nomes.append(d.nome)
     return nomes
 

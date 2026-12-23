@@ -354,7 +354,8 @@ def deslocamentos_els(snap: ct.AnalysisSnapshot, caso: str, direcao: tuple[float
                             verificar_deslocamentos(cotas, ds, z0, rels), tuple(avisos))
 
 
-FRACOES_PADRAO = {"PP": 0.5, "Permanente": 0.75, "Variável": 1.0}       # D-370 (critérios favt_deslocamento_*)
+# D-370 (critérios favt_deslocamento_*); D-2458: o empuxo de terra inteiro, como no M2 das combinações do PORALF
+FRACOES_PADRAO = {"PP": 0.5, "Permanente": 0.75, "Variável": 1.0, "Empuxo": 1.0}
 
 
 @dataclass(frozen=True)
@@ -384,7 +385,10 @@ class LinhaCombinacao:
     rm2m1: float | None = None          # S.11e: P-Δ em dois passos (ADR-0015), quando o critério manda calcular
 
 
-def _fracao(snap, caso, fracoes) -> float:
+def _fracao(snap, caso, fracoes, empuxos=frozenset()) -> float:
+    """Fração do deslocamento horizontal do caso vertical no M2; `empuxos`: os casos de `desaprumo.empuxos` (D-2458)."""
+    if caso in empuxos:                     # «Empuxo», «Empuxo 2»… (pela origem das cargas)
+        return fracoes["Empuxo"]
     if caso in fracoes:
         return fracoes[caso]
     k = next((x for x in snap.casos if x.id == caso), None)
@@ -450,8 +454,9 @@ def favt_da_combinacao(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Resul
     if "" not in cache:                     # os conjuntos de casos do snapshot, uma vez por cache
         ventos = {k.id for k in snap.casos if k.tipo == cb.VENTO}
         outras = dp.horizontais(snap, [k.id for k in snap.casos]) - ventos
-        cache[""] = (ventos, outras, [x for x in casos_verticais(snap) if x in resultados])
-    ventos, outras, todas = cache[""]
+        cache[""] = (ventos, outras, [x for x in casos_verticais(snap) if x in resultados],
+                     frozenset(dp.empuxos(snap, [k.id for k in snap.casos])))
+    ventos, outras, todas, emp = cache[""]
     if any(n in outras and f for n, f in c.parcelas):
         return None
     vs = [(n, f) for n, f in c.parcelas if n in ventos and f > 0.0]
@@ -465,7 +470,7 @@ def favt_da_combinacao(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Resul
         cache[caso] = gama_z_do_caso(snap, resultados, caso, todas)      # o mesmo do relatório por caso
     _g0, gz_caso, av_caso = cache[caso]
     cargas = cm.CombinacaoAnalise(f"FAVt {c.nome}", cb.ELU, tuple((n, 1.0) for n in vert) + ((caso, psi),))
-    fr = tuple((n, _fracao(snap, n, fracoes)) for n in vert)
+    fr = tuple((n, _fracao(snap, n, fracoes, emp)) for n in vert)
     desl = replace(cargas, parcelas=fr + ((caso, psi),))
     # o FAVt só depende do caso, do ψ, das verticais e das frações (γg favorável ou desfavorável dão o mesmo): uma conta
     chave = (caso, round(psi, 9), tuple(vert), fr)
@@ -522,7 +527,7 @@ def fracoes_do_projeto(projeto, edificio) -> dict[str, float]:
     def v(chave):
         return float(cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor)
     return {"PP": v("favt_deslocamento_pp"), "Permanente": v("favt_deslocamento_permanente"),
-            "Variável": v("favt_deslocamento_variavel")}
+            "Variável": v("favt_deslocamento_variavel"), "Empuxo": v("favt_deslocamento_empuxo")}
 
 
 def do_edificio(projeto, edificio, transferido=None) -> RelatorioEstabilidade:
@@ -593,20 +598,22 @@ def do_edificio(projeto, edificio, transferido=None) -> RelatorioEstabilidade:
                                  tuple(desl))
 
 
-P_DELTA_MODOS = ("γz > 1,3", "sempre", "nunca")          # os mesmos de `p_delta.MODOS`
+P_DELTA_MODOS = ("γz > 1,3", "sempre", "nunca", "0,95·γz sem limite")   # os mesmos de `p_delta.MODOS`
 
 
 def com_p_delta(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot], linhas, combs: dict,
                 modo: str = "γz > 1,3") -> list[LinhaCombinacao]:
     """S.11e: o RM2M1 do P-Δ em dois passos (ADR-0015, `p_delta`) nas linhas de combinação, pelo critério
     `p_delta_aplicar`: «γz > 1,3» (padrão: só onde a majoração por 0,95·γz não vale, 15.7.2, ou o γz não se aplica),
-    «sempre» ou «nunca». Combinação instável na 2ª ordem: RM2M1 None e o aviso S11-PDELTA-INSTAVEL."""
+    «sempre», «nunca» ou «0,95·γz sem limite» (D-2537: só onde o γz não se aplica). Combinação instável na
+    2ª ordem: RM2M1 None e o aviso S11-PDELTA-INSTAVEL."""
     if modo not in P_DELTA_MODOS:
         raise ValueError(f"P-Δ: modo desconhecido {modo!r}")
     from estructo.analitico import p_delta as pd
     saida = []
     for ln in linhas:
         if modo == "nunca" or (modo == "γz > 1,3" and ln.gama_z is not None and ln.gama_z <= dp.GAMA_Z_LIMITE) \
+                or (modo == pd.SEM_LIMITE and ln.gama_z is not None) \
                 or ln.combinacao not in combs:
             saida.append(ln)
             continue

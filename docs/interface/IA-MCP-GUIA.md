@@ -61,7 +61,8 @@ Unidades da borda (fixas, perfil TQS): comprimentos e coordenadas em m, seções
 momentos em tf·m.
 
 - **Consulta:** `listar_edificios`, `listar_pavimentos`, `listar_elementos`, `ler_elemento`, `consistencia`,
-  `capturar_vista` (planta em SVG), `listar_detalhes`, `listar_folhas`, `listar_detalhes_tipicos`; recursos `estructo://catalogo` e
+  `capturar_vista` (planta em SVG), `listar_detalhes`, `listar_folhas`, `listar_detalhes_tipicos`, `listar_objetos_parametricos`
+  (os do projeto e os exemplos); recursos `estructo://catalogo` e
   `estructo://projeto/...`.
 - **Modelagem:** `criar_pilar`, `criar_viga`, `criar_laje`, `criar_eixo`, `mover`, `copiar`, `girar`, `espelhar`,
   `matriz`, `matriz_polar`, `apagar`, `dividir_viga`, `unir_vigas`, volumetria (`criar_volumetria`,

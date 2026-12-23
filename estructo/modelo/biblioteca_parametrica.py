@@ -2,8 +2,8 @@
 
 Um arquivo JSON (`*.estructo-parametricos.json`) com categorias e definições (`DefinicaoParametrica`), no mesmo molde da
 biblioteca de detalhes típicos (J.20): fica na pasta de bibliotecas do escritório (Preferências) ou onde o usuário
-quiser. O projeto não depende da biblioteca para abrir: inserir um objeto cria sólidos comuns (N.4a). Hipóteses em
-D-105.
+quiser. O projeto não depende da biblioteca para abrir: inserir um objeto cria sólidos comuns (N.4a). O projeto também
+guarda os seus objetos (`Projeto.objetos_parametricos`, N.4e), que vão junto com o arquivo dele. Hipóteses em D-105.
 """
 from __future__ import annotations
 
@@ -48,6 +48,27 @@ def problemas_definicao(definicao: pm.DefinicaoParametrica) -> list[str]:
     return []
 
 
+def dados_dos_itens(biblioteca: BibliotecaParametrica) -> list[dict]:
+    return [{"categoria": i.categoria, "definicao": pm.para_json(i.definicao)} for i in biblioteca.itens]
+
+
+def para_dados(biblioteca: BibliotecaParametrica) -> dict:
+    return {"formato": FORMATO, "versao_formato": VERSAO_FORMATO, "categorias": list(biblioteca.categorias),
+            "itens": dados_dos_itens(biblioteca)}
+
+
+def copia(biblioteca: BibliotecaParametrica) -> BibliotecaParametrica:
+    return de_dados(json.loads(json.dumps(para_dados(biblioteca))))
+
+
+# --- projeto (N.4e) -------------------------------------------------------------------------------------------------
+def do_projeto(projeto) -> BibliotecaParametrica:
+    """Os objetos guardados no projeto. `ArquivoInvalido` se um deles não lê (o projeto abre assim mesmo)."""
+    return de_dados(json.loads(json.dumps({"formato": FORMATO, "versao_formato": VERSAO_FORMATO,
+                                           "categorias": list(CATEGORIAS_PADRAO),
+                                           "itens": projeto.objetos_parametricos})), "objetos do projeto")
+
+
 # --- arquivo ------------------------------------------------------------------------------------------------------
 def gravar(biblioteca: BibliotecaParametrica, caminho: str | Path) -> None:
     """Grava de forma atômica (arquivo temporário e troca). Definição que não monta é recusada (ValueError)."""
@@ -55,8 +76,7 @@ def gravar(biblioteca: BibliotecaParametrica, caminho: str | Path) -> None:
     if erros:
         raise ValueError("; ".join(erros))
     caminho = Path(caminho)
-    conteudo = {"formato": FORMATO, "versao_formato": VERSAO_FORMATO, "categorias": list(biblioteca.categorias),
-                "itens": [{"categoria": i.categoria, "definicao": pm.para_json(i.definicao)} for i in biblioteca.itens]}
+    conteudo = para_dados(biblioteca)
     caminho.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=caminho.parent, suffix=".tmp")
     try:

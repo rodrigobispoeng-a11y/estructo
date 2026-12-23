@@ -557,7 +557,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
 # dimensionamento usa. Os números mostrados são os mesmos (teste bit a bit no edifício-modelo).
 _PORTICOS: dict = {}                 # chave → PorticoResolvido, do mais antigo ao mais novo
 _PORTICOS_MAXIMO = 2                 # um pórtico do edifício-modelo ocupa algumas centenas de MB
-_FORA_DA_CHAVE = ("edificios", "registro_ia", "revisao")
+_FORA_DA_CHAVE = ("edificios", "registro_ia", "revisao", "objetos_parametricos")      # N.4e: volumetria não calcula
 
 
 def chave_do_portico(projeto, edificio) -> str | None:

@@ -1596,6 +1596,20 @@ def _biblioteca_do_escritorio():
     return bib
 
 
+@registrar("listar_objetos_parametricos", LEITURA,
+           "Objetos paramétricos de volumetria guardados no projeto e os exemplos de fábrica, com a definição que o "
+           "`inserir_parametrico` recebe (parâmetros em m ou graus, com os limites).")
+def listar_objetos_parametricos(projeto) -> list[dict]:
+    from estructo.modelo import biblioteca_parametrica as bp
+    try:
+        do_projeto = bp.do_projeto(projeto)
+    except bp.ArquivoInvalido:                # objeto que não lê no arquivo: a janela avisa; aqui ficam os exemplos
+        do_projeto = bp.BibliotecaParametrica()
+    bibliotecas = (("projeto", do_projeto), ("exemplo", bp.exemplos()))
+    return [{"nome": i["definicao"]["nome"], "origem": origem, **i} for origem, b in bibliotecas
+            for i in bp.dados_dos_itens(b)]
+
+
 @registrar("listar_detalhes_tipicos", LEITURA,
            "Detalhes típicos da biblioteca do escritório (id, nome, categoria), com quantos estão inseridos no edifício "
            "e quantos desses mudariam com `redefinir_detalhes` (conteúdo ou nome diferente do da biblioteca).")

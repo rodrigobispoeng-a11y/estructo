@@ -1,17 +1,18 @@
 """Janela dos objetos paramétricos de volumetria (N.4c2, PLANEJAMENTO 15.4).
 
-Escolhe o objeto na biblioteca (os exemplos de fábrica e a biblioteca do escritório, na pasta das bibliotecas das
-Preferências), mostra os parâmetros com os limites, aceita os valores e o ângulo e devolve a `Insercao` que o clique na
+Escolhe o objeto na biblioteca (os do projeto, que vão junto com o arquivo dele, N.4e; os do escritório, na pasta das
+bibliotecas das Preferências; e os exemplos de fábrica), mostra os parâmetros com os limites, aceita os valores e o ângulo e devolve a `Insercao` que o clique na
 planta ou no 3D insere pelo comando de domínio `inserir_parametrico`. "Importar…" junta outra biblioteca à do
 escritório e grava (estructo.modelo.biblioteca_parametrica). Os valores aceitam vírgula decimal e expressões simples.
 """
 from __future__ import annotations
 
-import json
+import copy
 import math
 from pathlib import Path
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QUndoCommand
 from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
                                QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 
@@ -20,7 +21,8 @@ from estructo.modelo import biblioteca_parametrica as bp
 from estructo.modelo import parametricos as pm
 
 NOME_ARQUIVO = "objetos-parametricos" + bp.EXTENSAO
-ORIGEM_EXEMPLO, ORIGEM_ESCRITORIO = "Exemplo", "Escritório"
+ORIGEM_EXEMPLO, ORIGEM_ESCRITORIO, ORIGEM_PROJETO = "Exemplo", "Escritório", "Projeto"
+TITULOS_ORIGEM = {ORIGEM_PROJETO: "Neste projeto", ORIGEM_ESCRITORIO: "Escritório", ORIGEM_EXEMPLO: "Exemplos de fábrica"}
 
 
 def _num(v: float) -> str:
@@ -33,9 +35,32 @@ def caminho_da_biblioteca(preferencias) -> Path:
     pasta = getattr(preferencias, "pasta_bibliotecas", "") or preferencias.pasta_recuperacao_efetiva()
     return Path(pasta) / NOME_ARQUIVO
 
+PAPEL_ORIGEM = Qt.UserRole + 1            # a biblioteca de cada linha da árvore, também dos títulos e das categorias
+
+
+class SubstituirObjetosDoProjeto(QUndoCommand):
+    """N.4e: troca os objetos paramétricos guardados no projeto (configuração do projeto, como os títulos)."""
+
+    def __init__(self, projeto, objetos: list[dict]) -> None:
+        super().__init__("Objetos paramétricos do projeto")
+        self.projeto = projeto
+        self.antes, self.depois = copy.deepcopy(projeto.objetos_parametricos), copy.deepcopy(objetos)
+
+    def _aplicar(self, objetos) -> None:
+        self.projeto.objetos_parametricos = copy.deepcopy(objetos)
+        self.projeto.registrar_alteracao()
+
+    def redo(self) -> None:
+        self._aplicar(self.depois)
+
+    def undo(self) -> None:
+        self._aplicar(self.antes)
+
 
 class JanelaParametricos(QDialog):
-    def __init__(self, caminho: str | Path, parent=None) -> None:
+    """`projeto` e `executar` (recebe o `QUndoCommand`) ligam os objetos do projeto; sem eles, só escritório e exemplos."""
+
+    def __init__(self, caminho: str | Path, parent=None, projeto=None, executar=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Objetos paramétricos")
         self.setObjectName("janelaParametricos")
@@ -49,6 +74,13 @@ class JanelaParametricos(QDialog):
         except (bp.ArquivoInvalido, OSError) as erro:          # não grava por cima de um arquivo que não abriu
             self.escritorio = bp.BibliotecaParametrica()
             self.erro_escritorio = f"A biblioteca do escritório não abriu ({erro}); só os exemplos estão na lista."
+        self.projeto, self.executar = projeto, executar
+        self.do_projeto, self.erro_projeto = bp.BibliotecaParametrica(), ""
+        if projeto is not None:
+            try:
+                self.do_projeto = bp.do_projeto(projeto)
+            except bp.ArquivoInvalido as erro:                 # idem: não troca o que não leu
+                self.erro_projeto = f"Os objetos do projeto não abriram ({erro})."
         coluna = QVBoxLayout(self)
         linha = QHBoxLayout()
         coluna.addLayout(linha, 1)
@@ -70,10 +102,10 @@ class JanelaParametricos(QDialog):
         edicao = QHBoxLayout()                  # N.4c3: a biblioteca do escritório se edita aqui
         self.botoes_edicao = {}
         for texto, nome, acao, dica in (
-                ("Novo", "novoParametrico", self.novo, "Cria um objeto na biblioteca do escritório"),
+                ("Novo", "novoParametrico", self.novo, "Cria um objeto na biblioteca do objeto escolhido: a do projeto ou a do escritório"),
                 ("Editar", "editarParametrico", self.editar,
-                 "Edita o objeto do escritório; o exemplo de fábrica é copiado para o escritório e editado"),
-                ("Apagar", "apagarParametrico", self.apagar, "Apaga o objeto da biblioteca do escritório")):
+                 "Edita o objeto do projeto ou do escritório; o exemplo de fábrica é copiado para o escritório e editado"),
+                ("Apagar", "apagarParametrico", self.apagar, "Apaga o objeto da biblioteca do projeto ou do escritório")):
             b = QPushButton(texto)
             b.setObjectName(nome)
             b.setToolTip(dica)
@@ -82,6 +114,17 @@ class JanelaParametricos(QDialog):
             self.botoes_edicao[texto] = b
             edicao.addWidget(b)
         esq.addLayout(edicao)
+        self.botao_projeto = QPushButton("Guardar no projeto")                   # N.4e
+        self.botao_projeto.setObjectName("guardarParametricoNoProjeto")
+        self.botao_projeto.setToolTip("Copia o objeto para dentro do projeto: vai junto com o arquivo para outro computador")
+        self.botao_projeto.clicked.connect(lambda: self.copiar_para(ORIGEM_PROJETO))
+        self.botao_escritorio = QPushButton("Levar ao escritório")
+        self.botao_escritorio.setObjectName("levarParametricoAoEscritorio")
+        self.botao_escritorio.setToolTip("Copia o objeto do projeto para a biblioteca do escritório")
+        self.botao_escritorio.clicked.connect(lambda: self.copiar_para(ORIGEM_ESCRITORIO))
+        if projeto is not None:
+            esq.addWidget(self.botao_projeto)                 # um por vez, conforme a origem do objeto escolhido
+            esq.addWidget(self.botao_escritorio)
         esq.addWidget(importar)
         linha.addLayout(esq, 2)
 
@@ -107,10 +150,10 @@ class JanelaParametricos(QDialog):
         angulo.addWidget(self.angulo)
         angulo.addStretch(1)
         dir_.addLayout(angulo)
-        self.aviso = QLabel(self.erro_escritorio)
+        self.aviso = QLabel(" ".join(t for t in (self.erro_projeto, self.erro_escritorio) if t))
         self.aviso.setObjectName("avisoParametricos")
         self.aviso.setWordWrap(True)
-        self.aviso.setVisible(bool(self.erro_escritorio))
+        self.aviso.setVisible(bool(self.erro_escritorio or self.erro_projeto))
         dir_.addWidget(self.aviso)
         self.resumo = QLabel("")
         self.resumo.setObjectName("resumoParametrico")
@@ -132,26 +175,39 @@ class JanelaParametricos(QDialog):
         self._listar()
 
     # --- lista ---------------------------------------------------------------------------------------------------
-    def _listar(self, escolher: str = "") -> None:
+    def _biblioteca(self, origem: str) -> bp.BibliotecaParametrica:
+        return {ORIGEM_PROJETO: self.do_projeto, ORIGEM_ESCRITORIO: self.escritorio}.get(origem, self.exemplos)
+
+    def _erro(self, origem: str) -> str:
+        """Motivo para a biblioteca da origem não se editar ("" = edita)."""
+        if origem == ORIGEM_PROJETO:
+            return self.erro_projeto if self.projeto is not None else "sem projeto"
+        return self.erro_escritorio
+
+    def _listar(self, escolher: str = "", na_origem: str = "") -> None:
         self.arvore.clear()
         primeiro = alvo = None
-        for origem, bib in ((ORIGEM_ESCRITORIO, self.escritorio), (ORIGEM_EXEMPLO, self.exemplos)):
-            if not bib.itens:
-                continue
-            raiz = QTreeWidgetItem([f"{origem}" if origem == ORIGEM_ESCRITORIO else "Exemplos de fábrica"])
+        for origem in TITULOS_ORIGEM:
+            bib = self._biblioteca(origem)
+            if not bib.itens and (origem != ORIGEM_PROJETO or self._erro(origem)):
+                continue                        # o do projeto aparece vazio: é onde o Novo cria direto nele
+            raiz = QTreeWidgetItem([TITULOS_ORIGEM[origem]])
+            raiz.setData(0, PAPEL_ORIGEM, origem)
             self.arvore.addTopLevelItem(raiz)
             for categoria in bib.categorias:
                 defs = bp.da_categoria(bib, categoria)
                 if not defs:
                     continue
                 pasta = QTreeWidgetItem([categoria])
+                pasta.setData(0, PAPEL_ORIGEM, origem)
                 raiz.addChild(pasta)
                 for d in defs:
                     item = QTreeWidgetItem([d.nome])
                     item.setData(0, Qt.UserRole, (origem, d.nome))
+                    item.setData(0, PAPEL_ORIGEM, origem)
                     pasta.addChild(item)
                     primeiro = primeiro or item
-                    if alvo is None and escolher and d.nome == escolher:
+                    if alvo is None and escolher and d.nome == escolher and na_origem in ("", origem):
                         alvo = item
             raiz.setExpanded(True)
             for k in range(raiz.childCount()):
@@ -166,12 +222,12 @@ class JanelaParametricos(QDialog):
         if not dado:
             return None
         origem, nome = dado
-        return bp.procurar(self.escritorio if origem == ORIGEM_ESCRITORIO else self.exemplos, nome)
+        return bp.procurar(self._biblioteca(origem), nome)
 
-    def selecionar(self, nome: str) -> bool:
+    def selecionar(self, nome: str, origem: str = "") -> bool:
         """Escolhe o objeto pelo nome (gancho dos testes e da busca)."""
         for item in self._itens():
-            if item.data(0, Qt.UserRole)[1] == nome:
+            if item.data(0, Qt.UserRole)[1] == nome and origem in ("", item.data(0, Qt.UserRole)[0]):
                 self.arvore.setCurrentItem(item)
                 return True
         return False
@@ -203,9 +259,15 @@ class JanelaParametricos(QDialog):
                     self.tabela.setItem(r, c, cel)
         self.tabela.blockSignals(False)
         if hasattr(self, "botoes_edicao"):
-            livre = not self.erro_escritorio
+            origem = self._origem_atual()
+            livre = not self._erro(origem)
+            self.botoes_edicao["Novo"].setEnabled(livre)
             self.botoes_edicao["Editar"].setEnabled(livre and d is not None)
-            self.botoes_edicao["Apagar"].setEnabled(livre and self._origem_atual() == ORIGEM_ESCRITORIO)
+            self.botoes_edicao["Apagar"].setEnabled(livre and d is not None and origem != ORIGEM_EXEMPLO)
+            self.botao_projeto.setEnabled(d is not None and origem != ORIGEM_PROJETO and not self._erro(ORIGEM_PROJETO))
+            self.botao_projeto.setVisible(self.projeto is not None and origem != ORIGEM_PROJETO)
+            self.botao_escritorio.setVisible(origem == ORIGEM_PROJETO)
+            self.botao_escritorio.setEnabled(d is not None and origem == ORIGEM_PROJETO and not self.erro_escritorio)
         self._conferir()
 
     # --- valores ---------------------------------------------------------------------------------------------------
@@ -246,70 +308,93 @@ class JanelaParametricos(QDialog):
         self.accept()
         return True
 
-    # --- importar --------------------------------------------------------------------------------------------------
-    # --- editar (N.4c3) ----------------------------------------------------------------------------------------------
-    def _gravar(self, nova: bp.BibliotecaParametrica, escolher: str = "") -> bool:
-        """Grava a biblioteca nova do escritório e só então troca a da janela."""
-        try:
-            bp.gravar(nova, self.caminho)
-        except (ValueError, OSError) as erro:
-            QMessageBox.warning(self, "Objetos paramétricos", f"Não foi possível gravar: {erro}")
-            return False
-        self.escritorio = nova
-        self._listar(escolher)
+    # --- editar (N.4c3, N.4e) ----------------------------------------------------------------------------------------
+    def _gravar(self, nova: bp.BibliotecaParametrica, escolher: str = "", origem: str = ORIGEM_ESCRITORIO) -> bool:
+        """Grava a biblioteca nova (arquivo do escritório, ou o projeto) e só então troca a da janela."""
+        if origem == ORIGEM_PROJETO:
+            self.executar(SubstituirObjetosDoProjeto(self.projeto, bp.dados_dos_itens(nova)))
+            self.do_projeto = bp.do_projeto(self.projeto)      # o que ficou (a licença só de leitura não muda)
+            if bp.dados_dos_itens(self.do_projeto) != bp.dados_dos_itens(nova):
+                QMessageBox.warning(self, "Objetos paramétricos", "O projeto não mudou: a licença atual é só de leitura.")
+                return False
+        else:
+            try:
+                bp.gravar(nova, self.caminho)
+            except (ValueError, OSError) as erro:
+                QMessageBox.warning(self, "Objetos paramétricos", f"Não foi possível gravar: {erro}")
+                return False
+            self.escritorio = nova
+        self._listar(escolher, origem if escolher else "")
         return True
-
-    def _copia_do_escritorio(self) -> bp.BibliotecaParametrica:
-        return bp.de_dados(json.loads(json.dumps(_dados(self.escritorio))))
 
     def _origem_atual(self) -> str:
         item = self.arvore.currentItem()
-        dado = item.data(0, Qt.UserRole) if item is not None else None
-        return dado[0] if dado else ""
+        return (item.data(0, PAPEL_ORIGEM) or "") if item is not None else ""
+
+    def _destino(self) -> str:
+        """A biblioteca que se edita: a do objeto escolhido; o exemplo de fábrica vai para a do escritório."""
+        return ORIGEM_PROJETO if self._origem_atual() == ORIGEM_PROJETO else ORIGEM_ESCRITORIO
 
     def _categoria_atual(self) -> str:
         d = self.definicao_atual()
-        bib = self.escritorio if self._origem_atual() == ORIGEM_ESCRITORIO else self.exemplos
-        return next((i.categoria for i in bib.itens if d is not None and i.definicao.nome == d.nome), "Gerais")
+        return next((i.categoria for i in self._biblioteca(self._origem_atual()).itens
+                     if d is not None and i.definicao.nome == d.nome), "Gerais")
 
     def novo(self) -> bool:
-        if self.erro_escritorio:
+        destino = self._destino()
+        if self._erro(destino):
             return False
         from estructo_ui import volumetria_editor as ve
-        resultado = ve.editar(None, "Gerais", self.escritorio.categorias, self)
+        resultado = ve.editar(None, "Gerais", self._biblioteca(destino).categorias, self)
         if resultado is None:
             return False
-        nova = self._copia_do_escritorio()
+        nova = bp.copia(self._biblioteca(destino))
         item = bp.adicionar(nova, *resultado)
-        return self._gravar(nova, item.definicao.nome)
+        return self._gravar(nova, item.definicao.nome, destino)
 
     def editar(self) -> bool:
-        """Objeto do escritório: troca no lugar (mesmo nome ou nome novo livre). Exemplo de fábrica: vira um objeto
-        novo do escritório (os exemplos não mudam)."""
-        d = self.definicao_atual()
-        if d is None or self.erro_escritorio:
+        """Objeto do projeto ou do escritório: troca no lugar (mesmo nome ou nome novo livre). Exemplo de fábrica: vira
+        um objeto novo do escritório (os exemplos não mudam)."""
+        d, destino = self.definicao_atual(), self._destino()
+        if d is None or self._erro(destino):
             return False
         from estructo_ui import volumetria_editor as ve
-        resultado = ve.editar(d, self._categoria_atual(), self.escritorio.categorias or bp.CATEGORIAS_PADRAO, self)
+        resultado = ve.editar(d, self._categoria_atual(), self._biblioteca(destino).categorias or bp.CATEGORIAS_PADRAO,
+                              self)
         if resultado is None:
             return False
-        nova = self._copia_do_escritorio()
-        if self._origem_atual() == ORIGEM_ESCRITORIO:
+        nova = bp.copia(self._biblioteca(destino))
+        if self._origem_atual() == destino:
             bp.remover(nova, d.nome)
         item = bp.adicionar(nova, *resultado)
-        return self._gravar(nova, item.definicao.nome)
+        return self._gravar(nova, item.definicao.nome, destino)
 
     def apagar(self, confirmar: bool = True) -> bool:
-        d = self.definicao_atual()
-        if d is None or self._origem_atual() != ORIGEM_ESCRITORIO or self.erro_escritorio:
+        d, origem = self.definicao_atual(), self._origem_atual()
+        if d is None or origem == ORIGEM_EXEMPLO or self._erro(origem):
             return False
-        if confirmar and QMessageBox.question(self, "Apagar", f"Apagar {d.nome} da biblioteca do escritório?") \
+        de_onde = "do projeto" if origem == ORIGEM_PROJETO else "da biblioteca do escritório"
+        if confirmar and QMessageBox.question(self, "Apagar", f"Apagar {d.nome} {de_onde}?") \
                 != QMessageBox.StandardButton.Yes:
             return False
-        nova = self._copia_do_escritorio()
+        nova = bp.copia(self._biblioteca(origem))
         bp.remover(nova, d.nome)
-        return self._gravar(nova)
+        return self._gravar(nova, origem=origem)
 
+    def copiar_para(self, destino: str) -> bool:
+        """N.4e: copia o objeto escolhido para o projeto ou para o escritório. Se lá já existe um igual com o mesmo nome,
+        só o escolhe; se é diferente, a cópia ganha sufixo."""
+        d = self.definicao_atual()
+        if d is None or destino == self._origem_atual() or self._erro(destino):
+            return False
+        existente = bp.procurar(self._biblioteca(destino), d.nome)
+        if existente is not None and pm.para_json(existente) == pm.para_json(d):
+            return self.selecionar(d.nome, destino)
+        nova = bp.copia(self._biblioteca(destino))
+        item = bp.adicionar(nova, d, self._categoria_atual())
+        return self._gravar(nova, item.definicao.nome, destino)
+
+    # --- importar --------------------------------------------------------------------------------------------------
     def importar(self, caminho: str | Path | None = None) -> list[str]:
         """Junta a biblioteca do arquivo à do escritório e grava; devolve os nomes como ficaram."""
         if not caminho:
@@ -322,7 +407,7 @@ class JanelaParametricos(QDialog):
         try:
             if not Path(caminho).is_file():
                 raise ValueError(f"{caminho} não existe")
-            nova = bp.de_dados(json.loads(json.dumps(_dados(self.escritorio))))   # cópia: só troca se gravar
+            nova = bp.copia(self.escritorio)   # cópia: só troca se gravar
             nomes = bp.importar(nova, bp.abrir(caminho))
             bp.gravar(nova, self.caminho)
         except (ValueError, OSError) as erro:
@@ -333,13 +418,8 @@ class JanelaParametricos(QDialog):
         return nomes
 
 
-def _dados(bib: bp.BibliotecaParametrica) -> dict:
-    return {"formato": bp.FORMATO, "versao_formato": bp.VERSAO_FORMATO, "categorias": list(bib.categorias),
-            "itens": [{"categoria": i.categoria, "definicao": pm.para_json(i.definicao)} for i in bib.itens]}
-
-
 def perguntar_parametrico(janela) -> pm.Insercao | None:
     """Abre a janela (gancho dos testes) e devolve o objeto escolhido com os valores e o ângulo, ou None."""
-    dialogo = JanelaParametricos(caminho_da_biblioteca(janela.preferencias), janela)
+    dialogo = JanelaParametricos(caminho_da_biblioteca(janela.preferencias), janela, janela.projeto, janela._configurar)
     dialogo.exec()
     return dialogo.escolhido

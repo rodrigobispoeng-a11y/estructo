@@ -223,15 +223,11 @@ def _acumulado(atrito: list[tuple[float, float, float]], z: float) -> float:
 
 
 # ---------------------------------------------------------------- acrescentado no Estructo (28/11/2026)
-def recalques_do_bloco(res: calc.Resultado, camadas: list[calc.Camada], par: pm.Parametros,
-                       estacas: list[tuple[float, float, float]], n2: int = 40,
-                       passo: float = 0.02) -> list[tuple[float, float]]:
-    """(ws, wp) em m de cada estaca do bloco real, dada como (x, y, carga em kN): a mesma superposição de Mindlin do
-    `recalque` com efeito de grupo, mas com as posições reais e a carga de cada estaca (a do FundaCalc supõe a mesma
-    carga em todas, no arranjo típico). Mindlin é linear na carga: a resposta de uma carga unitária a cada distância
-    entre eixos é calculada uma vez. Indeslocável: o do `profundidade_indeslocavel`, e no grupo ao menos
-    `par.indeslocavel_grupo` × a menor largura do bloco envolvente das estacas (como o FundaCalc). Estaca tracionada ou
-    sem carga: não recalca e não carrega as vizinhas (o método é de compressão)."""
+def resposta_do_grupo(res: calc.Resultado, camadas: list[calc.Camada], par: pm.Parametros,
+                      estacas: list[tuple[float, float]], n2: int = 40, passo: float = 0.02):
+    """(g, wp) para 1 kN: g(dist) = recalque do solo (m) sob a estaca pela carga na estaca a `dist` (None: a própria),
+    com a memória das distâncias já calculadas; wp = encurtamento do fuste (m). As posições (x, y) só fixam o
+    indeslocável do grupo (ver `recalques_do_bloco`)."""
     e, geo = res.estaca, res.geometria
     atrito, rp, r_total = transferencia(res)
     fator = 1.0 / r_total
@@ -275,6 +271,28 @@ def recalques_do_bloco(res: calc.Resultado, camadas: list[calc.Camada], par: pm.
     for a, b in zip(zs_fuste, zs_fuste[1:]):
         integral += (2 - (_acumulado(atrito, a) + _acumulado(atrito, b)) / r_total) / 2 * (b - a)
     wp_unit = integral / (geo.ac * ecs)
+    return g, wp_unit
+
+
+def flexibilidade_do_grupo(res: calc.Resultado, camadas: list[calc.Camada], par: pm.Parametros,
+                           estacas: list[tuple[float, float]]) -> list[list[float]]:
+    """P.12e6: matriz de flexibilidade (m/kN) das cabeças das estacas iguais nas posições dadas: linha i, coluna j, o
+    recalque da estaca i com 1 kN só na j (com o encurtamento do fuste na diagonal)."""
+    g, wp = resposta_do_grupo(res, camadas, par, estacas)
+    return [[g(None) + wp if i == j else g(round(math.dist(a, b), 6)) for j, b in enumerate(estacas)]
+            for i, a in enumerate(estacas)]
+
+
+def recalques_do_bloco(res: calc.Resultado, camadas: list[calc.Camada], par: pm.Parametros,
+                       estacas: list[tuple[float, float, float]], n2: int = 40,
+                       passo: float = 0.02) -> list[tuple[float, float]]:
+    """(ws, wp) em m de cada estaca do bloco real, dada como (x, y, carga em kN): a mesma superposição de Mindlin do
+    `recalque` com efeito de grupo, mas com as posições reais e a carga de cada estaca (a do FundaCalc supõe a mesma
+    carga em todas, no arranjo típico). Mindlin é linear na carga: a resposta de uma carga unitária a cada distância
+    entre eixos é calculada uma vez. Indeslocável: o do `profundidade_indeslocavel`, e no grupo ao menos
+    `par.indeslocavel_grupo` × a menor largura do bloco envolvente das estacas (como o FundaCalc). Estaca tracionada ou
+    sem carga: não recalca e não carrega as vizinhas (o método é de compressão)."""
+    g, wp_unit = resposta_do_grupo(res, camadas, par, [e[:2] for e in estacas], n2, passo)
     saida = []
     for i, (xi, yi, ci) in enumerate(estacas):
         ws = 0.0

@@ -14,6 +14,7 @@ ACOES = (
     ("calculadora.muro", "abrir_calculadora_muro"),  # P.12b3
     ("calculadora.puncao", "abrir_calculadora_puncao"),  # P.12b4
     ("calculadora.estaca", "abrir_calculadora_estaca"),  # P.12c-estaca
+    ("calculadora.molas", "abrir_calculadora_molas"),  # P.12e4
     ("calculadora.laje", "abrir_calculadora_laje"),  # P.12c-laje
     ("calculadora.escada", "abrir_calculadora_escada"),  # P.12c-escada
     ("calculadora.chumbamento", "abrir_calculadora_chumbamento"),  # FR.8

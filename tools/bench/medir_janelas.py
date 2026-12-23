@@ -19,7 +19,7 @@ METODOS = [
     ("editar_esquema_plotagem", ()), ("editar_estilo_perspectivas", ()), ("editar_parametros_visualizacao", ()),
     ("editar_nomenclatura_folhas", ()), ("editar_lista_emissao", ()), ("editar_config_dwg", ()),
     ("editar_precos_materiais", ()), ("editar_funcionalidades", ()),
-    ("abrir_calculadora_laje", ()), ("abrir_calculadora_viga", ()), ("abrir_calculadora_pilar", ()),
+    ("abrir_calculadora_molas", ()), ("abrir_calculadora_laje", ()), ("abrir_calculadora_viga", ()), ("abrir_calculadora_pilar", ()),
     ("abrir_calculadora_sapata", ()), ("abrir_calculadora_bloco", ()), ("abrir_calculadora_estaca", ()),
     ("abrir_conversor_unidades", ()), ("abrir_calculadora_puncao", ()), ("abrir_calculadora_escada", ()), ("abrir_calculadora_muro", ()),
     ("abrir_calculadora_alavanca", ()), ("abrir_calculadora_chumbamento", ()), ("abrir_calculadora_vpro", ()),

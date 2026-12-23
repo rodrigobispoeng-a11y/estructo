@@ -276,7 +276,7 @@ if __name__ == "__main__":
         abertura("propriedades", "edifício", lambda: janela.editar_edificio(ed.id))
 
     if "calculadoras" in GRUPOS:
-        for ident in ("calculadora.viga", "calculadora.pilar", "calculadora.secao_obliqua", "calculadora.viga_protendida",
+        for ident in ("calculadora.molas", "calculadora.viga", "calculadora.pilar", "calculadora.secao_obliqua", "calculadora.viga_protendida",
                       "calculadora.laje", "calculadora.laje_protendida", "calculadora.muro", "calculadora.estaca",
                       "calculadora.escada", "calculadora.puncao", "calculadora.chumbamento", "calculadora.sapata",
                       "calculadora.alavanca", "calculadora.bloco", "calculadora.furo_viga", "calculadora.unidades"):

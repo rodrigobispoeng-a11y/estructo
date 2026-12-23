@@ -333,8 +333,7 @@ def _no_padrao_de_formas(origem, doc, tabelas=None) -> bool:
     from estructo.desenho import padrao_tipicos as pt
     if not pt.e_padronizado(doc):
         return False
-    bib = dt.biblioteca_do_escritorio()
-    camadas = bib.camadas if bib is not None else {}
+    camadas = dt.legenda_do_escritorio()
     de_para = {}
     for n in doc.niveis:
         nome, cor, tipo_linha = pt.camada_do_nivel(n.numero, camadas, tabelas)

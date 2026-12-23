@@ -17,6 +17,7 @@ O resultado do cálculo não muda (as mesmas chamadas, em outro processo).
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
 from concurrent.futures import InvalidStateError
@@ -225,6 +226,23 @@ def congelar_herdados() -> None:
     import multiprocessing
     if multiprocessing.parent_process() is not None:
         gc.freeze()
+
+
+@contextlib.contextmanager
+def sem_copiar_o_principal():
+    """PG.59: enquanto os filhos (fork) usam a memória do principal, o coletor de lixo dele também não a percorre: a
+    primeira passada completa copiava ~1,5 GB na OBRA-7. No fim volta tudo ao coletor. Só no Linux; no Windows os
+    filhos não partilham memória com o principal."""
+    import gc
+    if not sys.platform.startswith("linux"):
+        yield
+        return
+    gc.collect()
+    gc.freeze()
+    try:
+        yield
+    finally:
+        gc.unfreeze()
 
 
 def preparar_processo_de_trabalho() -> None:

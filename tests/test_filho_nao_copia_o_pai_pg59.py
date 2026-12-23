@@ -44,3 +44,12 @@ def test_no_processo_principal_nao_congela():
     from estructo.processos_trabalho import congelar_herdados
     congelar_herdados()
     assert gc.get_freeze_count() == antes
+
+
+def test_principal_congelado_so_enquanto_os_filhos_trabalham():
+    from estructo.processos_trabalho import sem_copiar_o_principal
+    antes = gc.get_freeze_count()
+    with pytest.raises(ValueError), sem_copiar_o_principal():
+        assert (gc.get_freeze_count() > antes) == sys.platform.startswith("linux")
+        raise ValueError
+    assert gc.get_freeze_count() == 0

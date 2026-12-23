@@ -27,6 +27,8 @@ from estructo.analitico import desaprumo as dp
 from estructo.analitico import estabilidade as es
 from estructo.fundacoes.blocos import cargas as cb
 
+pytestmark = pytest.mark.usefixtures("segunda_ordem_modulo_norma_antes_d2600")          # D-2600
+
 COMB = cm.CombinacaoAnalise("ELU1", cb.ELU, (("Permanente", 1.4), ("Empuxo", 1.4), ("Vento 0°", 0.84)))
 
 

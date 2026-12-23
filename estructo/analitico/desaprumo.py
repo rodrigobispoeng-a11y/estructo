@@ -23,7 +23,8 @@ direção (0°, 90°, 180° e 270°, 0° = +X), no conjunto ELU_horizontal do p�
   de 3 pontos sobre o deslocamento ao longo da barra (`combinacoes.deslocamento_combinado`, S.4b: Hermite mais a
   parcela do vão, exato no elemento de Euler-Bernoulli), com os intervalos cortados nas cargas concentradas e nas
   pontas das parciais; na barra que o S.4b recusa (P1, Iyz), u linear entre as pontas, com aviso;
-- z0 é a cota mais baixa dos nós vinculados.
+- z0 é a cota mais baixa dos nós vinculados;
+- com o critério `segunda_ordem_modulo_tf_tqs` (padrão), ΔM × 10/9,80665: o módulo do concreto como o TQS (D-2600).
 A rigidez é a do conjunto de cada caso: os verticais com o MULAXI (ELU_vertical) e os horizontais sem (ELU_horizontal),
 os dois com os redutores de 15.7.3, como a combinação do Modelo IV (D-191).
 
@@ -40,6 +41,7 @@ from estructo.analitico import combinacoes as cm
 from estructo.analitico import contrato as ct
 from estructo.analitico.solver import snapshot as ss
 from estructo.fundacoes.blocos import cargas as cb
+from estructo.normas.materiais_6118 import FATOR_KGF_TQS
 
 THETA1_MIN, THETA1_MAX = 1.0 / 300.0, 1.0 / 200.0      # 11.3.3.4.1
 DIRECOES = (0.0, 90.0, 180.0, 270.0)
@@ -266,6 +268,14 @@ def _geometria_gz(snap) -> tuple[dict, dict]:
     return g
 
 
+def fator_modulo_tf_tqs(snap: ct.AnalysisSnapshot) -> float:
+    """D-2600: o que multiplica os deslocamentos na 2ª ordem global com o módulo do concreto como o TQS (E em tf/m² com
+    1 tf = 10 kN e cargas em tf de 9,80665 kN): 10/9,80665 = 1,0197 com o critério `segunda_ordem_modulo_tf_tqs`,
+    levado no snapshot como o `p_delta_gama_f3`. 1,0 com ele desligado ou sem o parâmetro (snapshot antigo ou à mão)."""
+    ligado = any(x.chave == "segunda_ordem_modulo_tf_tqs" and float(x.valor) >= 0.5 for x in snap.parametros)
+    return 1.0 / FATOR_KGF_TQS if ligado else 1.0
+
+
 def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot], c: cm.CombinacaoAnalise,
            pavimentos: int | None = None, deslocamentos: cm.CombinacaoAnalise | None = None) -> GamaZ:
     """γz da combinação de ELU (ver o cabeçalho). `deslocamentos`: outra combinação dos casos só para os deslocamentos
@@ -383,6 +393,7 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
     if lineares:
         avisos.append(f"S6-GAMA-Z-LINEAR: {len(lineares)} barra(s) com o deslocamento linear entre as pontas no ΔM "
                       "(trecho P1 ou Iyz, fora do S.4b)")
+    dm *= fator_modulo_tf_tqs(snap)          # D-2600
     if m1 <= M1_MINIMO:
         return GamaZ(c.nome, d, m1, dm, None,
                      tuple(avisos + ["S6-GAMA-Z-M1: momento de tombamento quase nulo; γz não aplicável"]))

@@ -40,6 +40,7 @@ from dataclasses import dataclass, replace
 from estructo.analitico import combinacoes as cm
 from estructo.analitico import contrato as ct
 from estructo.analitico import desaprumo as dp
+from estructo.analitico import sobrecarga_reduzida as sr
 from estructo.analitico.solver import snapshot as ss
 from estructo.fundacoes.blocos import cargas as cb
 
@@ -89,6 +90,7 @@ class Alfa:
     valor: float
     alfa1: float
     n: int
+    rigidez: str = "inércia bruta, 1,1·Ecs, 15.5.1"      # a do pórtico do ΔP (D-2602)
 
     @property
     def nos_fixos(self) -> bool:
@@ -107,6 +109,7 @@ class LinhaEstabilidade:
     gama_z: float | None
     alfa: Alfa | None
     avisos: tuple[str, ...]
+    fator_u: float = 1.0     # D-2600: o que multiplica os deslocamentos no M2 (`desaprumo.fator_modulo_tf_tqs`)
 
 
 def base_e_topo(snap: ct.AnalysisSnapshot, edificio=None) -> tuple[float, float]:
@@ -170,10 +173,13 @@ def _forcas_do_caso(snap, caso, d):
 
 def alfa_do_caso(snap: ct.AnalysisSnapshot, caso: str, direcao: tuple[float, float], nk: float, z0: float,
                  ztopo: float, n: int, contraventamento: str = "usual (0,6)",
-                 resultado_els: ss.ResultadoSnapshot | None = None) -> Alfa:
+                 resultado_els: ss.ResultadoSnapshot | None = None, resultado_elu: ss.ResultadoSnapshot | None = None) -> Alfa:
     """α do caso horizontal (nodal) com o pórtico de rigidez bruta (conjunto ELS). `resultado_els`: o caso já resolvido
-    no ELS; sem ele, resolve aqui uma cópia do snapshot com o caso no conjunto ELS."""
-    if resultado_els is None:
+    no ELS; sem ele, resolve aqui uma cópia do snapshot com o caso no conjunto ELS. `resultado_elu` (D-2602, critério
+    `alfa_rigidez_reduzida`): o caso com a rigidez de ELU (15.7.3) no lugar da bruta, com o módulo da D-2600."""
+    if resultado_elu is not None:
+        resultado_els = resultado_elu
+    elif resultado_els is None:
         casos = tuple(replace(k, conjunto_id="ELS") if k.id == caso else k for k in snap.casos)
         resultado_els = ss.resolver_snapshot(replace(snap, casos=casos), caso)
     forcas = _forcas_do_caso(snap, caso, direcao)
@@ -189,10 +195,13 @@ def alfa_do_caso(snap: ct.AnalysisSnapshot, caso: str, direcao: tuple[float, flo
     if not topo:
         raise ValueError(f"α: nenhum nó com deslocamento no nível do topo (z = {ztopo:g} m)")
     dp_ = max(topo) - (sum(base) / len(base) if base else 0.0)       # D-369: o maior do topo
+    if resultado_elu is not None:
+        dp_ *= dp.fator_modulo_tf_tqs(snap)
     if not dp_ > 0.0:
         raise ValueError(f"α: deslocamento do topo não positivo no caso {caso!r}")
     ei = db / dp_
-    return Alfa(caso, htot, nk, dp_, db, ei, alfa(htot, nk, ei), alfa1(n, contraventamento), n)
+    return Alfa(caso, htot, nk, dp_, db, ei, alfa(htot, nk, ei), alfa1(n, contraventamento), n,
+                *(("rigidez reduzida de ELU, 15.7.3, como o γz",) if resultado_elu is not None else ()))
 
 
 def relatorio(projeto, edificio, snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot],
@@ -203,6 +212,8 @@ def relatorio(projeto, edificio, snap: ct.AnalysisSnapshot, resultados: dict[str
         from estructo import criterios as cr
         contraventamento = cr.valor_efetivo("alfa1_contraventamento", projeto.criterios, edificio.norma,
                                             edificio=edificio.id).valor
+    from estructo import criterios as crit
+    reduzida = crit.valor_efetivo("alfa_rigidez_reduzida", projeto.criterios, edificio.norma, edificio=edificio.id).valor >= 0.5
     z0, ztopo = base_e_topo(snap, edificio)
     n = niveis_acima(edificio)
     verticais = [c for c in casos_verticais(snap) if c in resultados]
@@ -222,10 +233,12 @@ def relatorio(projeto, edificio, snap: ct.AnalysisSnapshot, resultados: dict[str
         angulo = math.degrees(math.atan2(d[1], d[0])) % 360.0
         g, gz, avisos = gama_z_do_caso(snap, resultados, k.id, verticais)
         try:
-            a = alfa_do_caso(snap, k.id, d, nk, z0, ztopo, n, contraventamento)
+            a = alfa_do_caso(snap, k.id, d, nk, z0, ztopo, n, contraventamento,
+                             resultado_elu=resultados[k.id] if reduzida else None)
         except ValueError as erro:
             a, avisos = None, avisos + [f"S11-ALFA: {erro}"]
-        linhas.append(LinhaEstabilidade(k.id, angulo, nk, h, g.m1, g.delta_m, gz, a, tuple(avisos)))
+        linhas.append(LinhaEstabilidade(k.id, angulo, nk, h, g.m1, g.delta_m, gz, a, tuple(avisos),
+                                        dp.fator_modulo_tf_tqs(snap)))
     return linhas
 
 
@@ -383,6 +396,7 @@ class LinhaCombinacao:
     alfa: Alfa | None
     avisos: tuple[str, ...]
     rm2m1: float | None = None          # S.11e: P-Δ em dois passos (ADR-0015), quando o critério manda calcular
+    fator_u: float = 1.0                # D-2600: o que multiplica os deslocamentos no M2 e no ΔM
 
 
 def _fracao(snap, caso, fracoes, empuxos=frozenset()) -> float:
@@ -426,7 +440,8 @@ def relatorio_combinacoes(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Re
         ln = LinhaCombinacao(
             c.nome, cm.explicar(c), caso, angulo, psi, fv, gama_q, carga_vertical(resultados, vert),
             psi * math.hypot(hx, hy), gk.m1, gk.delta_m, fr, gz_caso, favt, gd.valor, gd.m1, gd.delta_m,
-            dp.fator_global(gd, limite_nos_fixos), limite_nos_fixos, (alfas or {}).get(caso), tuple(avisos))
+            dp.fator_global(gd, limite_nos_fixos), limite_nos_fixos, (alfas or {}).get(caso), tuple(avisos),
+            fator_u=dp.fator_modulo_tf_tqs(snap))
         if not agrupar:
             linhas.append(ln)
             continue
@@ -465,7 +480,10 @@ def favt_da_combinacao(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Resul
     verticais = set(todas)
     caso, fv = vs[0]
     psi = fv / gama_q
-    vert = [n for n, f in c.parcelas if n in verticais and f > 0.0 and n in resultados]
+    # D-2601: nas combinações de pilares e fundações a «Variável reduzida» (D-2079) está no lugar da «Variável»; o M2 leva
+    # a carga inteira, como o PORALF do TQS (CTot igual em todas as combinações). Sem isto a variável sumia do M2
+    inteira = {sr.CASO: sr.ORIGINAL}
+    vert = [n for n, f in ((inteira.get(n, n), f) for n, f in c.parcelas) if n in verticais and f > 0.0 and n in resultados]
     if caso not in cache:
         cache[caso] = gama_z_do_caso(snap, resultados, caso, todas)      # o mesmo do relatório por caso
     _g0, gz_caso, av_caso = cache[caso]
@@ -677,10 +695,17 @@ def explicar_alfa(a: Alfa, forca: tuple[float, str] = (1.0, "kN")) -> NoExplicac
                    f"ΔB = Σ F·a²·(3·H − a)/6 = {_v(a.delta_unitario, k, u + '·m³')} (barra em balanço de EI = 1)",
                    f"ΔP = {_g(a.delta_portico)} m (maior deslocamento do topo menos o médio da base, D-369, "
                    "conservador)",
-                   f"(EI)eq = {_v(a.ei_eq, k, u + '·m²')} (inércia bruta, 1,1·Ecs, 15.5.1)"),
+                   f"(EI)eq = {_v(a.ei_eq, k, u + '·m²')} ({a.rigidez})"),
                _no(f"α1 = {_n(a.alfa1, 2)} (15.5.2)",
                    f"n = {a.n} nível(is) acima da base" + (": α1 = 0,2 + 0,1·n" if a.n <= 3 else
                                                            ": α1 pelo tipo de contraventamento (critério)")))
+
+
+def _modulo_no_m2(fator_u: float) -> list[NoExplicacao]:
+    """D-2600: a linha da memória do γz com o módulo do concreto menor na 2ª ordem; nada com o módulo da 8.2.8."""
+    return [] if fator_u == 1.0 else [
+        _no(f"Deslocamentos do M2 e do ΔM × {_n(fator_u, 4)}: E em tf/m² com 1 tf = 10 kN, {_n(100.0 * (1.0 - 1.0 / fator_u), 1)} % "
+            "menor que o da 8.2.8 (critério «segunda_ordem_modulo_tf_tqs»)")]
 
 
 def explicar_caso(ln: LinhaEstabilidade, forca: tuple[float, str] = (1.0, "kN")) -> NoExplicacao:
@@ -691,7 +716,7 @@ def explicar_caso(ln: LinhaEstabilidade, forca: tuple[float, str] = (1.0, "kN"))
               _no("Fórmula (NBR 6118, 15.5.3 e 15.3.1): γz = 1/(1 − (γf/γf3)·M2/M1), γf/γf3 = 1,4/1,1",
                   f"M1 = Σ F·(z − z0) = {_v(ln.m1, k, u + '·m')}",
                   f"M2 = Σ P·u_vento (verticais × 1, deslocamento só do vento) = {_v(ln.m2, k, u + '·m')}",
-                  f"γz = {_n(ln.gama_z)}")]
+                  f"γz = {_n(ln.gama_z)}"), *_modulo_no_m2(ln.fator_u)]
     if ln.alfa is not None:
         filhos.append(explicar_alfa(ln.alfa, forca))
     filhos += [_no(a) for a in ln.avisos]
@@ -740,7 +765,7 @@ def explicar_combinacao(ln: LinhaCombinacao, forca: tuple[float, str] = (1.0, "k
                   f"FAVt = {_n(ln.favt)}"),
               _no("γz de dimensionamento (NBR 6118, 15.5.3): γz = 1/(1 − ΔMtot,d/M1,tot,d)",
                   f"M1,tot,d = {_v(ln.m1_d, k, u + '·m')}", f"ΔMtot,d = {_v(ln.delta_m_d, k, u + '·m')} (deslocamentos da combinação "
-                  "de cálculo)", f"γz = {_n(ln.gama_z)}", f"Situação (15.7.2): {situacao}")]
+                  "de cálculo)", f"γz = {_n(ln.gama_z)}", f"Situação (15.7.2): {situacao}"), *_modulo_no_m2(ln.fator_u)]
     if ln.rm2m1 is not None:
         filhos.append(_no(f"P-Δ em dois passos (ADR-0015): RM2M1 = 1 + ΔM/M1 = {_n(ln.rm2m1)}",
                           "passo 1: as verticais da combinação, lineares, dão a força normal de cada barra",

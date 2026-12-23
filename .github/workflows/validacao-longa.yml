@@ -46,11 +46,11 @@ jobs:
       - run: .venv-ci\Scripts\python -m pip install -r requirements-dev.txt
       # D-2750: faulthandler_timeout. O limite de 10 min por teste do pytest.ini encerrava o processo no meio das
       # propriedades de pilares (20 000 exemplos passam de 10 min): dele vinham o «access violation» e a rodada parada
-      # até as 4 h. Aqui o limite é de 1 h por teste. -v: o log diz o nome de cada teste que falhou mesmo se a rodada
+      # até as 4 h. Aqui o limite é de 1 h por teste. -vv (o pytest.ini tem -q): o log diz o nome de cada teste que falhou mesmo se a rodada
       # for cancelada. worksteal: processo livre pega os testes ainda não iniciados.
       - name: propriedades (perfil longa)
         timeout-minutes: 130
-        run: .venv-ci\Scripts\python -m pytest -v -n 3 --dist worksteal --durations=10 -o faulthandler_timeout=3600 -m propriedade --hypothesis-profile=longa --hypothesis-seed=%SEMENTE% --basetemp="%RUNNER_TEMP%\pytest"
+        run: .venv-ci\Scripts\python -m pytest -vv -n 3 --dist worksteal --durations=10 -o faulthandler_timeout=3600 -m propriedade --hypothesis-profile=longa --hypothesis-seed=%SEMENTE% --basetemp="%RUNNER_TEMP%\pytest"
       - name: relatório de cobertura normativa
         if: always()
         run: .venv-ci\Scripts\python -m tools.validacao.cobertura_normativa --saida "logs\cobertura-normativa.md"

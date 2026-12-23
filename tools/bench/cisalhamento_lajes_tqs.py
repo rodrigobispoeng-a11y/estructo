@@ -1,6 +1,6 @@
 """Faixas de cisalhamento das lajes: FOR####.FAT do TQS × estribos do Estructo, no modelo-padrão de lajes (D-2610).
 
-Uso: python tools/bench/cisalhamento_lajes_tqs.py <FOR0003.FAT> [--uni | --uni-furo] [--pavimento 1]
+Uso: python tools/bench/cisalhamento_lajes_tqs.py <FOR0003.FAT> [--uni | --uni-furo | --geometria] [--pavimento 1]
 
 Formato em `docs/inventario/TQS-LAJES-FAT.md`. O TQS lista os trechos em que V > VRd1, um por barra da grelha; o arquivo do lote
 não traz o Asw. As coordenadas do .FAT são as do modelo, em cm.
@@ -37,11 +37,19 @@ def main(argv=None) -> int:
     ap.add_argument("fat")
     ap.add_argument("--uni", action="store_true")
     ap.add_argument("--uni-furo", action="store_true")
+    ap.add_argument("--geometria", action="store_true", help="o modelo-padrão de geometria especial, com capitéis (D-2613)")
     ap.add_argument("--pavimento", type=int, default=1)
     a = ap.parse_args(argv)
     from estructo.lajes import processamento as pl
     from tools.obra_padrao_lajes_tqs import projeto_lajes
-    proj = projeto_lajes(a.uni, uni_furo=a.uni_furo)
+    if a.geometria:
+        from estructo.lajes import trelicada as tl
+        from tools.obra_padrao_geo_tqs import projeto_geometria
+        proj, negativo = projeto_geometria(), tl.negativo
+        # o negativo das bordas não cabe com os critérios padrão e pararia a laje; aqui só interessa o cortante
+        tl.negativo = lambda painel, lado, d, m, *r, **k: negativo(painel, lado, d, min(m, 1.0), *r, **k)
+    else:
+        proj = projeto_lajes(a.uni, uni_furo=a.uni_furo)
     ed = proj.edificios[0]
     lajes = pl.processar_pavimento(proj, ed, ed.pavimentos[a.pavimento].id).lajes.values()
     nossos = [(lp.nome, d, n, e) for lp in lajes if lp.nervurada is not None for d in ("x", "y")

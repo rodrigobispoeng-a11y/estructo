@@ -90,6 +90,7 @@ Nervurada unidirecional (VI.11e3e3, 22/12/2026, D-2552), como as faixas FAP/FAN 
   nas duas orientações da laje; mínima ρmín·bw·h (17.3.5.2.1);
 - faixa maciça da ponta das nervuras (D-2550): retângulo b × h na outra direção, apoiado nas barras das nervuras;
   barras distribuídas na largura dela, s ≤ 20 cm (20.1);
+- negativo das nervuras: mínima ρmín·bw·h por nervura, sem a capa (D-2555, `lajes_nervurada_uni_minima_alma`);
 - negativo no lado paralelo às nervuras: só nas faixas (`negativo_das_faixas`), por metro de faixa;
 - capa: tela sempre, a única armadura transversal entre as faixas. Mesa em uma direção sobre as nervuras,
   m = pd·l²/8 com l = intereixo (sem a continuidade: conservador), As ≥ 0,9 cm²/m, ≥ 20 % da armadura das nervuras e
@@ -379,11 +380,12 @@ class SecaoNervura:
     bf: float
     intereixo: float
     area_por_metro: float
+    minima_alma: bool = False      # D-2555: o negativo com a mínima de bw × h (unidirecional)
 
     def como_vigota(self) -> tl.SecaoVigota:
         """Para os negativos pelo mesmo motor da treliçada (D-448)."""
         return tl.SecaoVigota(self.bw, self.bw_inferior, self.h, self.hf, self.bf, self.intereixo,
-                              self.area_por_metro)
+                              self.area_por_metro, self.minima_alma)
 
 
 @dataclass
@@ -1357,7 +1359,7 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
             raise ErroNervurada("nervurada unidirecional com capitel ou nervuras justapostas fica para a L.10 (D-2552)")
         baixo = "x" if direcao_da_forma(nervura, "x") == "x" else "y"
         s = secao(nervura, painel, baixo)
-        secoes = {baixo: replace(s, bf=s.bw)}               # como o TQS: retângulo bw × h, sem a mesa
+        secoes = {baixo: replace(s, bf=s.bw, minima_alma=par.uni_minima_alma)}               # como o TQS: retângulo bw × h, sem a mesa
     else:
         secoes = {d: secao(nervura, painel, d, continuas.get(d, 0)) for d in ("x", "y")}
         baixo = painel.direcao_principal

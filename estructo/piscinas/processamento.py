@@ -115,7 +115,7 @@ class CalculoPiscina:
             topo = [Verificacao("Reações nos apoios (cheia, característica)",
                                 f"{n(total)} kN; maior {maior} {n(r[maior])} kN", f"carga {n(-soma)} kN",
                                 abs(total + soma) <= 1e-3 * max(1.0, abs(soma)),
-                                "Equilíbrio: a soma das reações das vigas e pilares é a carga da piscina (D-834)")]
+                                "Equilíbrio: a soma das reações dos apoios é a carga total (D-834)")]
         else:
             topo = [
                 Verificacao("Tensão no solo (máxima, característica)", f"{n(smax)} kPa ({cmax})",
@@ -128,11 +128,23 @@ class CalculoPiscina:
                             f"≥ {n(f.fs_minimo, 2)}", f.atende,
                             "Peso da estrutura e do solo sobre as abas / subpressão"),
             ]
-        return topo + [
+        # RS.1: as barras escolhidas pelo usuário que não bastam e as paredes no próprio plano
+        curtas = [a for a in d.armaduras if a.barra is not None and not a.atende]
+        extra = [Verificacao("Barras adotadas", f"{len(curtas)} abaixo do necessário", "As e wk atendidos", False,
+                             "\n".join(f"{a.superficie} {a.direcao} {a.rotulo}: {a.barra}" for a in curtas))] if curtas else []
+        if d.vigas_parede:
+            pior = max(d.vigas_parede, key=lambda q: (not q.atende, max(q.as_base, q.as_topo, q.as_min)))
+            extra.append(Verificacao("Viga-parede (pior parede)",
+                                     f"As = {n(max(pior.as_base, pior.as_topo, pior.as_min), 2)} cm² ({pior.superficie})",
+                                     f"{pior.texto(max(pior.camadas_base, pior.camadas_topo))} = "
+                                     f"{n(max(pior.camadas_base, pior.camadas_topo) * pior.area_da_camada, 2)} cm²",
+                                     all(q.atende for q in d.vigas_parede), "NBR 6118:2023, 22.4 (D-2685)"))
+        return topo + extra + [
             Verificacao("Armadura de flexão", f"{len(d.armaduras) - len(sem_barra)} de {len(d.armaduras)} faces",
                         "todas com barra", not sem_barra, "\n".join(x for a in sem_barra for x in a.avisos)),
             Verificacao("Abertura de fissuras (pior face)", f"{n(wk.wk, 3)} mm ({wk.superficie}, {wk.rotulo})",
-                        f"{n(wk.wk_limite, 3)} mm", wk.wk <= wk.wk_limite + 1e-9, "D-817 (EN 1992-3, tab. 7.105)"),
+                        f"{n(wk.wk_limite, 3)} mm", wk.wk <= wk.wk_limite + 1e-9,
+                        "Limite dos critérios (D-2684)" if self.entrada.reservatorio else "D-817 (EN 1992-3, tab. 7.105)"),
             Verificacao("Cortante sem armadura (pior superfície)",
                         f"{n(pior_v.vsd)} kN/m ({pior_v.superficie} {pior_v.direcao})", f"VRd1 = {n(pior_v.vrd1)} kN/m",
                         pior_v.atende, "NBR 6118:2023, 19.4.1"),
@@ -151,7 +163,7 @@ def calcular(projeto, edificio, pavimento, piscina) -> CalculoPiscina:
     adotadas = {k: dp.Barra(float(v[0]), float(v[1])) for k, v in (getattr(piscina, "barras_adotadas", None) or {}).items()}
     d = dp.dimensionar(r, crit, adotadas)
     if ent.reservatorio and ent.elevada and all(a.tipo == "canto" for a in ent.apoios):
-        apoio_nos_cantos = (f"{piscina.nome}: sem viga ou pilar sob o fundo; apoiado nos {len(ent.apoios)} encontros das "
+        apoio_nos_cantos = (f"Sem viga ou pilar sob o fundo; apoiado nos {len(ent.apoios)} encontros das "
                             "paredes (D-2683).")
     else:
         apoio_nos_cantos = ""
@@ -174,7 +186,7 @@ def memoria(c: CalculoPiscina) -> list[str]:
     resultados. A memória em PDF da família usa estas linhas (PS.5)."""
     n = lambda v, k=2: f"{v:.{k}f}".replace(".", ",")
     e, s, f = c.entrada, c.entrada.solo, c.flutuacao
-    linhas = [f"PISCINA {c.nome}", "", "1. DADOS",
+    linhas = [f"{'RESERVATÓRIO' if e.reservatorio else 'PISCINA'} {c.nome}", "", "1. DADOS",
               f"Concreto: fck = {n(e.fck, 0)} MPa, γc = {n(e.gama_concreto, 0)} kN/m³; aço CA-50.",
               f"Nível d'água interno: {n(e.nivel_agua)} m (topo da parede do contorno menos a folga do extravasor).",
               f"Solo: γ = {n(s.gama, 1)} kN/m³, γsat = {n(s.gama_sat, 1)} kN/m³, φ' = {n(np.degrees(s.phi), 1)}°, "
@@ -193,6 +205,15 @@ def memoria(c: CalculoPiscina) -> list[str]:
               ("Abertura de fissuras pela razão altura d'água/espessura (EN 1992-3, tab. 7.105; D-817); armadura de "
                "deformação imposta pela NBR 6118, 17.3.5.2.2 (D-818)."),
               "", "3. COMBINAÇÕES (fatores por caso)"]
+    if e.reservatorio:                       # RS.1: as hipóteses do reservatório (D-2680 a D-2685)
+        i, j = linhas.index("2. MODELO E HIPÓTESES") + 2, linhas.index("3. COMBINAÇÕES (fatores por caso)") - 1
+        linhas[i:j] = [
+            (f"Empuxo em repouso nas faces com solo; água até {n(e.nivel_agua)} m em cada célula, cheias ou vazias em "
+             "todas as combinações; subpressão do lençol na face inferior (D-2681)." if not e.elevada else
+             "Fundo com apoio só vertical; água em cada célula, cheias ou vazias em todas as combinações (D-2681, D-2683)."),
+            "Mísulas e aberturas fora da rigidez, só no detalhamento (D-2680).",
+            "Cada parede no próprio plano é uma viga-parede: o momento vai para a base e o topo (D-2685).",
+            "Abertura de fissuras e armadura mínima pelos critérios do reservatório (D-2684)."]
     for comb in c.resultado.combinacoes:
         fat = ", ".join(f"{k} {n(v, 2)}" for k, v in comb.fatores.items())
         linhas.append(f"{comb.tipo} {comb.nome}: {fat}")

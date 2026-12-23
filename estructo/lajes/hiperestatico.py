@@ -358,14 +358,15 @@ def _repartir_pela_inercia(snap, rpus, chave, lajes, vigas, nos, offsets, acumul
     da RPU (a viga conta mesmo onde a linha dela não tem barra). Leitura do GREELSM.GRE: RPU 5 (23,85 m, 67 linhas
     de laje e a viga de borda 30×70) com 0,6456 do P·e nas lajes (67·I_l/(67·I_l + I_v) = 0,6458); RPU 4 (7,65 m, 22
     linhas, sem viga) com 1/22 em cada linha. Linha = barras com o mesmo afastamento do eixo da faixa (1 cm); a
-    inércia da linha é a maior das barras dela, a de laje × a fração da faixa tributária dentro da RPU."""
+    inércia da linha é a maior das barras dela. D-2538: conta a linha com o eixo dentro da faixa, borda inclusive, com a
+    parte inteira, mesmo que a faixa tributária dela passe da borda da RPU."""
     secoes = {s.id: s for s in snap.secoes}
     for r in rpus:
         B = float(r.largura)
         itens, linhas = [], {}
         # RR.23 (15/12/2026): o eixo da faixa uma vez por RPU e, antes das contas, a barra com o meio fora do retângulo
         # que envolve o eixo com folga maior que meia faixa fica de fora: a distância dela ao eixo passa da meia faixa,
-        # e as contas abaixo a descartariam do mesmo jeito (laje com |d| ≥ B/2 − 1 mm; viga com |d| > B/2, M1 = 0)
+        # e as contas abaixo a descartariam do mesmo jeito (laje com |d| > B/2 + 1 mm; viga com |d| > B/2, M1 = 0)
         eixo = eixo_da_rpu(r)
         x0, x1, y0, y1 = _retangulo_da_faixa(eixo, B)
         for b in snap.barras:
@@ -376,24 +377,17 @@ def _repartir_pela_inercia(snap, rpus, chave, lajes, vigas, nos, offsets, acumul
                 if not (x0 <= (pa[0] + pc[0]) / 2.0 <= x1 and y0 <= (pa[1] + pc[1]) / 2.0 <= y1):
                     continue
                 a_, c_ = momentos_na_viga(r, pa[:2], pc[:2], chave, eixo)
-                fr = 1.0
             elif b.tipo == "grelha_laje" and b.origem and str(b.origem[0].elemento_id) in lajes \
                     and (b.largura_tributaria or 0) > 0:
                 pa, pc = _pontas(b, nos, offsets)
                 if not (x0 <= (pa[0] + pc[0]) / 2.0 <= x1 and y0 <= (pa[1] + pc[1]) / 2.0 <= y1):
                     continue
-                lt = float(b.largura_tributaria)
                 pr = _m1_nas_pontas(r, pa[:2], pc[:2], chave, eixo)
-                a_, c_ = momentos_nas_pontas(r, pa[:2], pc[:2], lt, chave, pr)
-                if pr is None:
+                # D-2538: a linha com o eixo dentro da faixa, borda inclusive, leva a parte inteira (o TQS não desconta
+                # a faixa tributária que passa da borda); fora da faixa não conta
+                if pr is None or abs(pr[2]) > B / 2.0 + 1e-3:
                     continue
-                d, meia = pr[2], B / 2.0
-                if abs(d) >= meia - 1e-3:               # linha de laje com o eixo fora da faixa (ou na borda) não conta
-                    continue
-                dentro = max(0.0, min(d + lt / 2.0, meia) - max(d - lt / 2.0, -meia))
-                fr = dentro / lt
-                if dentro > 1e-9:                       # de volta ao P·e inteiro: m1 × B (a fração vem da inércia)
-                    a_, c_ = a_ / dentro * B, c_ / dentro * B
+                a_, c_ = pr[0] * B * pr[3], pr[1] * B * pr[3]      # o P·e inteiro (a fração vem da inércia)
             else:
                 continue
             if abs(a_) < 1e-9 and abs(c_) < 1e-9:
@@ -401,7 +395,7 @@ def _repartir_pela_inercia(snap, rpus, chave, lajes, vigas, nos, offsets, acumul
             if b.tipo != "grelha_laje":                 # na laje, o `pr` de cima (as mesmas contas)
                 pr = _m1_nas_pontas(r, pa[:2], pc[:2], chave, eixo)
             linha = round(pr[2], 2) if pr is not None else 0.0
-            inercia = inercia_da_barra(secoes.get(b.secao_id)) * fr
+            inercia = inercia_da_barra(secoes.get(b.secao_id))
             linhas[linha] = max(linhas.get(linha, 0.0), inercia)
             itens.append((b, pa, pc, a_, c_, linha))
         total = sum(linhas.values())

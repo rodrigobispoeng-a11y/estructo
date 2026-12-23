@@ -358,14 +358,18 @@ def _repartir_pela_inercia(snap, rpus, chave, lajes, vigas, nos, offsets, acumul
     da RPU (a viga conta mesmo onde a linha dela não tem barra). Leitura do GREELSM.GRE: RPU 5 (23,85 m, 67 linhas
     de laje e a viga de borda 30×70) com 0,6456 do P·e nas lajes (67·I_l/(67·I_l + I_v) = 0,6458); RPU 4 (7,65 m, 22
     linhas, sem viga) com 1/22 em cada linha. Linha = barras com o mesmo afastamento do eixo da faixa (1 cm); a
-    inércia da linha é a maior das barras dela, a de laje × a fração da faixa tributária dentro da RPU."""
+    inércia da linha é a maior das barras dela. D-2538: conta a linha com o eixo dentro da faixa, borda inclusive, com a
+    parte inteira, mesmo que a faixa tributária dela passe da borda da RPU. D-2592: na grelha, na ponta de barra em que
+    um elo rígido do pilar atravessa a faixa, a inércia dele entra na soma (`_elos_na_faixa`)."""
     secoes = {s.id: s for s in snap.secoes}
+    elos = [(*(q[:2] for q in _pontas(b, nos, offsets)), inercia_da_barra(secoes.get(b.secao_id)))
+            for b in snap.barras if b.tipo == "elo_rigido"] if any(b.tipo == "grelha_laje" for b in snap.barras) else []
     for r in rpus:
         B = float(r.largura)
         itens, linhas = [], {}
         # RR.23 (15/12/2026): o eixo da faixa uma vez por RPU e, antes das contas, a barra com o meio fora do retângulo
         # que envolve o eixo com folga maior que meia faixa fica de fora: a distância dela ao eixo passa da meia faixa,
-        # e as contas abaixo a descartariam do mesmo jeito (laje com |d| ≥ B/2 − 1 mm; viga com |d| > B/2, M1 = 0)
+        # e as contas abaixo a descartariam do mesmo jeito (laje com |d| > B/2 + 1 mm; viga com |d| > B/2, M1 = 0)
         eixo = eixo_da_rpu(r)
         x0, x1, y0, y1 = _retangulo_da_faixa(eixo, B)
         for b in snap.barras:
@@ -376,24 +380,17 @@ def _repartir_pela_inercia(snap, rpus, chave, lajes, vigas, nos, offsets, acumul
                 if not (x0 <= (pa[0] + pc[0]) / 2.0 <= x1 and y0 <= (pa[1] + pc[1]) / 2.0 <= y1):
                     continue
                 a_, c_ = momentos_na_viga(r, pa[:2], pc[:2], chave, eixo)
-                fr = 1.0
             elif b.tipo == "grelha_laje" and b.origem and str(b.origem[0].elemento_id) in lajes \
                     and (b.largura_tributaria or 0) > 0:
                 pa, pc = _pontas(b, nos, offsets)
                 if not (x0 <= (pa[0] + pc[0]) / 2.0 <= x1 and y0 <= (pa[1] + pc[1]) / 2.0 <= y1):
                     continue
-                lt = float(b.largura_tributaria)
                 pr = _m1_nas_pontas(r, pa[:2], pc[:2], chave, eixo)
-                a_, c_ = momentos_nas_pontas(r, pa[:2], pc[:2], lt, chave, pr)
-                if pr is None:
+                # D-2538: a linha com o eixo dentro da faixa, borda inclusive, leva a parte inteira (o TQS não desconta
+                # a faixa tributária que passa da borda); fora da faixa não conta
+                if pr is None or abs(pr[2]) > B / 2.0 + 1e-3:
                     continue
-                d, meia = pr[2], B / 2.0
-                if abs(d) >= meia - 1e-3:               # linha de laje com o eixo fora da faixa (ou na borda) não conta
-                    continue
-                dentro = max(0.0, min(d + lt / 2.0, meia) - max(d - lt / 2.0, -meia))
-                fr = dentro / lt
-                if dentro > 1e-9:                       # de volta ao P·e inteiro: m1 × B (a fração vem da inércia)
-                    a_, c_ = a_ / dentro * B, c_ / dentro * B
+                a_, c_ = pr[0] * B * pr[3], pr[1] * B * pr[3]      # o P·e inteiro (a fração vem da inércia)
             else:
                 continue
             if abs(a_) < 1e-9 and abs(c_) < 1e-9:
@@ -401,17 +398,49 @@ def _repartir_pela_inercia(snap, rpus, chave, lajes, vigas, nos, offsets, acumul
             if b.tipo != "grelha_laje":                 # na laje, o `pr` de cima (as mesmas contas)
                 pr = _m1_nas_pontas(r, pa[:2], pc[:2], chave, eixo)
             linha = round(pr[2], 2) if pr is not None else 0.0
-            inercia = inercia_da_barra(secoes.get(b.secao_id)) * fr
+            inercia = inercia_da_barra(secoes.get(b.secao_id))
             linhas[linha] = max(linhas.get(linha, 0.0), inercia)
             itens.append((b, pa, pc, a_, c_, linha))
         total = sum(linhas.values())
         if total <= 1e-18:
             continue
+        na_faixa = _elos_na_faixa(eixo, B, elos)
         for b, pa, pc, a_, c_, linha in itens:
-            f = linhas[linha] / total
+            fi = fj = linhas[linha] / total
+            if na_faixa:
+                pi, pj = _projetar(eixo, pa[:2]), _projetar(eixo, pc[:2])
+                if pi is not None and pj is not None:
+                    fi = linhas[linha] / (total + _inercia_dos_elos(na_faixa, B, pi[0], pj[0]))
+                    fj = linhas[linha] / (total + _inercia_dos_elos(na_faixa, B, pj[0], pi[0]))
             v = acumulado.setdefault(b.id, [0.0, 0.0, pa, pc, b])
-            v[0] += a_ * f
-            v[1] += c_ * f
+            v[0] += a_ * fi
+            v[1] += c_ * fj
+
+
+def _elos_na_faixa(eixo, B: float, elos) -> list[tuple[float, float, float, float, float]]:
+    """D-2592: os elos rígidos (face do pilar → centro) que passam pela faixa da RPU: (s0, d0, s1, d1, inércia), com s ao
+    longo do eixo e d o afastamento dele. Fora da faixa inteiros, ou perpendiculares ao cabo (s0 = s1), não entram."""
+    saida = []
+    for a, c, inercia in elos:
+        p, q = _projetar(eixo, a), _projetar(eixo, c)
+        if p is None or q is None or abs(p[0] - q[0]) < 1e-6:
+            continue
+        if min(abs(p[1]), abs(q[1])) > B / 2.0 + 1e-3 and p[1] * q[1] > 0.0:
+            continue
+        saida.append((p[0], p[1], q[0], q[1], inercia))
+    return saida
+
+
+def _inercia_dos_elos(elos, B: float, s: float, s_outra: float) -> float:
+    """D-2592: a soma das inércias dos elos cortados pela seção da faixa logo dentro da barra, na ponta em `s` (a outra
+    ponta em `s_outra`). O TQS («ENGAST» do FOR0003M.GRE da PROTENDIDAS-19V) reparte o P·e da seção entre todas as barras
+    que ela corta, RIGID inclusive: 1/19 nas 19 linhas da faixa, e 0,05/19 onde um RIGID do pilar vizinho entra nela."""
+    x = s + math.copysign(1e-4, s_outra - s)
+    soma = 0.0
+    for s0, d0, s1, d1, inercia in elos:
+        if min(s0, s1) < x < max(s0, s1) and abs(d0 + (d1 - d0) * (x - s0) / (s1 - s0)) <= B / 2.0 + 1e-3:
+            soma += inercia
+    return soma
 
 
 def engastamentos(snap, pavimento, ato: bool = False) -> list:

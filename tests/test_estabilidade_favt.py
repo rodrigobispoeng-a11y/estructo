@@ -23,6 +23,8 @@ from estructo.analitico import estabilidade as es
 from estructo.fundacoes.blocos import cargas as cb
 from test_solver_snapshot import E_POR, _pilar_isolado
 
+pytestmark = pytest.mark.usefixtures("segunda_ordem_modulo_norma_antes_d2600")          # D-2600
+
 L = 3.0
 EI = E_POR * 0.8 * (0.60 * 0.20 ** 3 / 12)
 G = 1.4 / 1.1
@@ -204,3 +206,27 @@ def test_combinacao_sem_vento_fica_com_o_gama_z_d1711():
                                       favt=lambda c: (lambda x: None if x is None else (x[7], ()))(
                                           es.favt_da_combinacao(s, r, c, 1.4)))
     assert g1 == g0
+
+
+@pytest.mark.norma("NBR 6118", "15.5.3")
+def test_variavel_reduzida_conta_inteira_no_m2_d2601():
+    """D-2601: na combinação de pilares e fundações com a «Variável reduzida» (D-2079) o M2 do FAVt leva a «Variável»
+    inteira, como o PORALF do TQS (EST-OP-CARGAS-16B: CTot 4441,7 tf nas combinações com 0,8·ACID_R = PP 2511,6 +
+    permanentes 1085,1 + acidentais inteiras 842,7; com as reduzidas, 476,1, seriam 4072,8).
+    À mão, no balanço: Q = 200 kN no topo (100 reduzida); M2c = (P + Q)·ψ·u_F + (P + Q)·0,75·u_M."""
+    s, _r = _modelo(M=5.0)
+    topo = max(s.nos, key=lambda n: n.z).id
+    casos = s.casos + (ct.CasoAnalise("Variável", "ELU_vertical", "teste", tipo=cb.VARIAVEL),
+                       ct.CasoAnalise("Variável reduzida", "ELU_vertical", "teste", tipo="variável reduzida"))
+    nodais = s.cargas_nodais + tuple(ct.CargaNodal(n, n, topo, (0.0, 0.0, -q), (0.0, 0.0, 0.0), ())
+                                     for n, q in (("Variável", 200.0), ("Variável reduzida", 100.0)))
+    s = ct.com_hash(replace(s, casos=casos, cargas_nodais=nodais))
+    r = cm.resolver_casos(s)
+    u_f, u_m = 10.0 * L ** 3 / (3 * EI), 5.0 * L ** 2 / (2 * EI)
+    m2 = 600.0 * (0.6 * u_f + 0.75 * u_m)
+    favt = max(1 / (1 - G * 600.0 * u_f / (10.0 * L)), 1 / (1 - G * m2 / (0.6 * 10.0 * L)))
+    for caso in ("Variável", "Variável reduzida"):
+        c = cm.CombinacaoAnalise("ELU", cb.ELU, (("Permanente", 1.4), (caso, 1.12), ("Vento 0°", 0.84)))
+        x = es.favt_da_combinacao(s, r, c, 1.4)
+        assert x[5].delta_m == pytest.approx(m2, rel=1e-9)
+        assert x[7] == pytest.approx(favt, rel=1e-9)

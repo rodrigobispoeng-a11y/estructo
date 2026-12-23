@@ -77,8 +77,10 @@ def main() -> None:
     if a.vigas:
         with open(a.vigas, "rb") as fh:
             eixo = pickle.load(fh)[planta.strip().upper()][nome.strip()].entrada.eixo
-    esf = lt.esforco_do_solver(snap, res, combs, viga_id, tipo=lt.PORTICO, ocorrencia=a.ocorrencia, eixo=eixo)
     barras = lt.barras_da_viga(snap, viga_id, lt.PORTICO, a.ocorrencia)
+    if eixo is None and any(b.offset_i or b.offset_j for b in barras):       # VI.11b2c3: viga reta, pelos nós das pontas
+        eixo = tuple((n.x, n.y) for n in (snap.no(barras[0].no_i), snap.no(barras[-1].no_j)))
+    esf = lt.esforco_do_solver(snap, res, combs, viga_id, tipo=lt.PORTICO, ocorrencia=a.ocorrencia, eixo=eixo)
     p_ini = snap.no(barras[0].no_i)
     p_fim = snap.no(barras[-1].no_j)
     z = p_ini.z

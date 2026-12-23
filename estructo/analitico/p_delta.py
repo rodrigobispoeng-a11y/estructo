@@ -83,7 +83,10 @@ def resolver_combinacao(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Resu
     # D-1961 (NBR 6118, 15.3.1): na análise não linear as ações entram com γf/γf3 e os efeitos saem × γf3. O caso
     # horizontal é linear com o N fixo, então só a rigidez geométrica muda: KG com N/γf3; deslocamentos e esforços
     # (passo 2 × fator) já ficam × γf3, e o ΔM é Σ (P/γf3)·u (abaixo). Como o TQS (fator 1,4/1,1 = 1,2727 nas cargas do P-Δ, RSX).
-    normais_kg = normais if gf3 == 1.0 else {b: n / gf3 for b, n in normais.items()}
+    # D-2600: com o módulo do concreto como o TQS (E ÷ 1,0197), KG/K cresce 1,0197; os esforços só dependem dessa razão, e
+    # o ΔM (`desaprumo.gama_z`) leva o mesmo fator nos deslocamentos
+    f_kg = dp.fator_modulo_tf_tqs(snap) / gf3
+    normais_kg = normais if f_kg == 1.0 else {b: n * f_kg for b, n in normais.items()}
     avisos: list[str] = []
     desl: dict = {}
     esf: dict = {}
@@ -134,7 +137,8 @@ def chave(combinacao: str, caso: str) -> str:
     return f"{PREFIXO}{combinacao} | {caso}"
 
 
-MODOS = ("γz > 1,3", "sempre", "nunca")
+SEM_LIMITE = "0,95·γz sem limite"           # D-2537: MultH do TQS sem P-Δ, também acima de 1,3
+MODOS = ("γz > 1,3", "sempre", "nunca", SEM_LIMITE)
 
 
 def segunda_ordem(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot], combs,
@@ -147,6 +151,8 @@ def segunda_ordem(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoS
     - «γz > 1,3» (padrão): onde o 0,95·γz não vale (γz acima de 1,3 ou ΔM ≥ M1), a combinação do P-Δ; o resto pelo γz.
     - «sempre»: toda combinação de ELU com tombamento pelo P-Δ, sem o 0,95·γz (PLANEJAMENTO 6.5: γz não se aplica
       sobre esforços já tratados por P-Δ).
+    - «0,95·γz sem limite» (D-2537): 0,95·γz também acima de 1,3, como o TQS sem P-Δ, com o aviso S11-GAMA-Z-SEM-LIMITE;
+      γz não aplicável (ΔM ≥ M1) continua indo ao P-Δ.
     O valor no lugar do γz é o RM2M1 (marca a 2ª ordem global no `EsforcoPilar`). P-Δ instável: a combinação fica
     recusada (None), como o γz acima de 1,3."""
     if modo not in MODOS:
@@ -158,8 +164,17 @@ def segunda_ordem(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoS
     sem_tombamento = {g.combinacao for g in gamas if g.valor is None and any(
         a.startswith(("S6-GAMA-Z-SEM-HORIZONTAL", "S6-GAMA-Z-M1")) for a in g.avisos)}
     por_nome = {c.nome: c for c in combs}
+    if modo == SEM_LIMITE:
+        acima = [g for g in gamas if g.valor is not None and mapa[g.combinacao][0] is None]
+        for g in acima:
+            mapa[g.combinacao] = (dp.majorada_acima_do_limite(snap, por_nome[g.combinacao], g), g.valor)
+        if acima:
+            pior = max(acima, key=lambda g: g.valor)
+            avisos.append(f"S11-GAMA-Z-SEM-LIMITE: {len(acima)} combinação(ões) com γz acima de {dp.GAMA_Z_LIMITE:g} (até "
+                          f"{pior.valor:.3f}, {pior.combinacao}) com os horizontais × 0,95·γz; a 15.7.2 pede outro "
+                          "processo (P-Δ) nesse caso")
     for nome, (cc, gz) in list(mapa.items()):
-        if nome in sem_tombamento or (modo == "γz > 1,3" and cc is not None):
+        if nome in sem_tombamento or (modo in ("γz > 1,3", SEM_LIMITE) and cc is not None):
             continue
         try:
             r = resolver_combinacao(snap, resultados, por_nome[nome])
@@ -175,5 +190,5 @@ def segunda_ordem(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoS
 
 
 
-__all__ = ["Instavel", "MODOS", "PREFIXO", "ResultadoPDelta", "chave", "gama_f3", "normais_da_combinacao", "resolver_combinacao",
+__all__ = ["Instavel", "MODOS", "PREFIXO", "SEM_LIMITE", "ResultadoPDelta", "chave", "gama_f3", "normais_da_combinacao", "resolver_combinacao",
            "segunda_ordem"]

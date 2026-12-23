@@ -490,13 +490,18 @@ class ReferenciasExternasMixin:
         import functools
 
         from estructo_ui.principal import desenhos_da_folha as ddf
-        return functools.partial(ddf.refeito, tabela=pref.ler_tabelas_camadas(self.configuracoes).get("formas"))
+        from PySide6.QtWidgets import QApplication
+        return functools.partial(ddf.refeito, tabela=pref.ler_tabelas_camadas(self.configuracoes).get("formas"),
+                                 fonte=QApplication.font().toString())
 
-    def _entrada_do_modelo(self, edificio) -> str:
+    def _entrada_do_modelo(self, edificio, so_estrutura: bool = False) -> str:
         """EM.19: a marca do modelo de onde as plantas, cortes e notas das folhas são refeitos, com a tabela de camadas
-        das Configurações (`planta_folha.entrada_do_modelo`)."""
+        das Configurações e a fonte do aplicativo (`desenhos_da_folha.extra_da_marca`)."""
         from estructo.desenho import planta_folha as plf
-        return plf.entrada_do_modelo(self.projeto, edificio, pref.ler_tabelas_camadas(self.configuracoes).get("formas"))
+        from estructo_ui.principal import desenhos_da_folha as ddf
+        conta = plf.entrada_da_estrutura if so_estrutura else plf.entrada_do_modelo
+        return conta(self.projeto, edificio,
+                     ddf.extra_da_marca(pref.ler_tabelas_camadas(self.configuracoes).get("formas")))
 
     def _processos_da_emissao(self) -> int:
         """EM.14: as folhas com vistas em processos de trabalho, quantos o processamento global usaria (Configurações ›
@@ -622,6 +627,7 @@ class ReferenciasExternasMixin:
         def planta(pav, escala=None, locacao="", e=e):
             return self.planta_para_folha(e, pav, escala, locacao)
         planta.marca = lambda e=e: self._entrada_do_modelo(e)      # EM.21: a marca do refazer da emissão
+        planta.marca_da_estrutura = lambda e=e: self._entrada_do_modelo(e, so_estrutura=True)       # EM.25
         corte = (lambda pav, escala=None, e=e: self.corte_para_folha(e, pav, escala))
         def processos(executor=None):
             """GD.23: as folhas de fôrmas nos processos dos textos das lajes, se abertos, ou em novos."""
@@ -783,7 +789,11 @@ class ReferenciasExternasMixin:
         ao guardado ganha só a marca."""
         from estructo.desenho import planta_folha as plf
         from estructo.modelo import comandos as cm
-        docs = {d.id: d for d in edificio.documentos}
+        from estructo.modelo.documentos_sob_demanda import campo_do_item, id_do_item, itens_crus, por_id
+        # EM.25: monta só os desenhos que se refazem (montar os 517 documentos da OBRA-7 custava 2 s da emissão)
+        docs = por_id(edificio.documentos)
+        refaz = {id_do_item(d) for d in itens_crus(edificio.documentos)
+                 if campo_do_item(d, "tipo") in (plf.TIPO_PLANTA, plf.TIPO_CORTE, plf.TIPO_NOTAS)}
         difs = []
         folhas = {f.id: f for f in edificio.folhas}
 
@@ -793,9 +803,9 @@ class ReferenciasExternasMixin:
             elif chave is not None:
                 difs.append(plf.marcar_entrada(edificio, doc.id, chave))
         for v in [x for x in edificio.vistas_folha if x.folha_id in set(folha_ids or ())]:
-            doc = docs.get(v.documento_id)
-            if v.documento_id in excluir:
+            if v.documento_id in excluir or v.documento_id not in refaz:
                 continue
+            doc = docs.get(v.documento_id)
             folha = folhas.get(v.folha_id)
             chave = plf.chave_de_entrada(entrada, doc, v, folha) if doc is not None else None
             if plf.refeito_com_a_marca(doc, chave):

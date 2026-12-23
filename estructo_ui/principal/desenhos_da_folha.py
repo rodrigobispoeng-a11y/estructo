@@ -92,6 +92,21 @@ def corte(projeto, edificio, pavimento_id: str | None, escala: int | None = None
                                   como_entrega=bool(pavimento_id)), 1000.0)
 
 
+def extra_da_marca(tabela, fonte: str = "") -> tuple:
+    """EM.25: o que muda os desenhos e não está no modelo, para a marca deles (`planta_folha.entrada_do_modelo`): a tabela
+    de camadas das fôrmas e a fonte do aplicativo, com que o corte mede os textos (Configurações › Tamanho do texto)."""
+    return tabela, fonte or _aplicacao().font().toString()
+
+
+def _com_a_fonte(app, fonte: str) -> None:
+    """A fonte da janela (`QFont.toString`) no aplicativo do processo de trabalho."""
+    if fonte and app.font().toString() != fonte:
+        from PySide6.QtGui import QFont
+        do_app = QFont()
+        do_app.fromString(fonte)
+        app.setFont(do_app)
+
+
 def do_gerar(projeto, edificio, tabela=None, pasta_fontes="", fonte=""):
     """GD.23: (planta, corte) do «Gerar detalhamento» (`gerar_folhas.gerar`) num processo de trabalho, como os da
     janela; `tabela`: a tabela de camadas das fôrmas das Configurações; `pasta_fontes`: as fontes do usuário, que a
@@ -101,26 +116,26 @@ def do_gerar(projeto, edificio, tabela=None, pasta_fontes="", fonte=""):
     if pasta_fontes:
         from estructo_ui.tema.qt import registrar_fontes
         registrar_fontes(pasta_fontes)
-    if fonte and app.font().toString() != fonte:
-        from PySide6.QtGui import QFont
-        do_app = QFont()
-        do_app.fromString(fonte)
-        app.setFont(do_app)
+    _com_a_fonte(app, fonte)
+    extra = extra_da_marca(tabela, fonte)
 
     def da_planta(pavimento_id, escala=None, locacao=""):
         return planta(projeto, edificio, pavimento_id, escala, locacao, tabela)
-    da_planta.marca = lambda: plf.entrada_do_modelo(projeto, edificio, tabela)
+    da_planta.marca = lambda: plf.entrada_do_modelo(projeto, edificio, extra)
+    da_planta.marca_da_estrutura = lambda: plf.entrada_da_estrutura(projeto, edificio, extra)
 
     def do_corte(pavimento_id, escala=None):
         return corte(projeto, edificio, pavimento_id, escala)
     return da_planta, do_corte
 
 
-def refeito(projeto, edificio, folha, vista, doc, tabela=None):
+def refeito(projeto, edificio, folha, vista, doc, tabela=None, fonte=""):
     """O desenho do documento `doc` da `vista` da `folha` refeito pelo modelo atual (o que o refazer das folhas faz
     antes de emitir): as notas do template, a planta ou o corte; None se o documento não é refeito. ValueError ou
-    KeyError quando não dá para refazer (o desenho guardado fica)."""
+    KeyError quando não dá para refazer (o desenho guardado fica). `fonte`: a do aplicativo, como em `do_gerar`."""
     from estructo.desenho import planta_folha as plf
+    if fonte:
+        _com_a_fonte(_aplicacao(), fonte)
     if doc.tipo == plf.TIPO_NOTAS:
         # 07/12/2026: as notas do template do escritório com os campos do projeto de agora (fck, cobrimentos)
         from estructo.desenho import template_escritorio as te

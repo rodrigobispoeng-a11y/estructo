@@ -361,8 +361,11 @@ class _Gerador:
             # D1-4 do CT-D1 (D-183): a grelha do pavimento repetido é uma só, a da repetição típica: o TQS V26 usa o
             # pé-direito do tipo dos dois lados (Σ = 2/h), em qualquer ocorrência, e o pavimento acima da última não
             # entra. O lance de baixo da primeira ocorrência também vira h (o .LST só lista um pé-direito; hipótese)
+            # D-2591 (VI.11b2c4): vale também para o pilar que morre na última ocorrência (P6 e P7 da
+            # EST-OP-PROTENDIDAS-19V): na repetição típica ele continua, e a grelha é a mesma
             h = float(self.pav.pe_direito)
-            return (h if abaixo else None), (h if acima else None)
+            continua = acima or (abaixo and self.abaixo is not None and self.abaixo.pavimento_id == self.pav.id)
+            return (h if abaixo else None), (h if continua else None)
         mais_baixa = min((i.cota for i in self.ed.instancias()), default=self.z)
         if (fundacao and abaixo is None and abs(self.z - mais_baixa) > pg.TOL and not self.nivel
                 and getattr(pilar, "nasce_em", "") == APOIOS_PILAR[0]):
@@ -3093,11 +3096,40 @@ class _Gerador:
         até o nó G7 da viga, «a conferir»). D-1937 (VI.10b3o): o .GRE do TQS V26 confirma a regra na OBRA-2 (Cobertura:
         34 dos 37 apoios novos têm a mola de laje do TQS ao lado, RIGID da face ao nó restrito, como as barras 3139 e
         3140 do P19) e na OBRA-1 (Superior: 13 de 15); o critério `grelha_laje_no_pilar_antes_da_viga` passou a 1 por
-        padrão (0 volta à viga, D-91)."""
+        padrão (0 volta à viga, D-91).
+        D-2568 (VI.11d2s4; FOR0003MSE.GRE da Transição do EST-OP-TRANS-16): vale também para a linha que corre
+        exatamente SOBRE a face do pilar (x = 23,80 no P5 e no P10, 40 × 60, com a V1 e a V5 de 60 cm): o eixo da viga a
+        corta na borda do pilar, e no TQS ela para nos cantos com a P1 própria (RIGID 4269, 4288 e 4879). É a D-2534 no
+        caminho da viga, com o mesmo critério e só com laje do lado de fora da face."""
         if self.p("grelha_laje_no_pilar_antes_da_viga") < 0.5:
             return False
         for _pilar, poli, _c in self.pilares:
-            if _distancia_poligono(q, poli) <= 1e-6 and pg.ponto_no_poligono(corte, poli) == pg.DENTRO:
+            if _distancia_poligono(q, poli) <= 1e-6 and (pg.ponto_no_poligono(corte, poli) == pg.DENTRO or
+                                                         self._corre_sobre_a_face(q, corte, poli)):
+                return True
+        return False
+
+    def _corre_sobre_a_face(self, q, corte, poli) -> bool:
+        """D-2568: de q ao ponto `corte` a linha da malha corre sobre a face do pilar, com laje do lado de fora dela. Não
+        vale na linha que corre também dentro ou sobre a face de uma viga paralela, que o TQS nem gera (D-2304)."""
+        n = math.dist(q, corte)
+        if n <= pg.TOL or self.p("grelha_linha_na_face_atravessa_pilar") < 0.5:
+            return False
+        meio = (0.5 * (q[0] + corte[0]), 0.5 * (q[1] + corte[1]))
+        for _v, r, eixo in self.vigas:
+            for a, b in zip(eixo, eixo[1:]):
+                L = math.dist(a, b)
+                if L > pg.TOL and pg.distancia_ponto_segmento(meio, a, b) <= r.b / 2 + pg.TOL and \
+                        abs((b[0] - a[0]) * (corte[1] - q[1]) - (b[1] - a[1]) * (corte[0] - q[0])) / (L * n) < SENO_MINIMO:
+                    return False
+        if any(_distancia_poligono(p, poli) > 1e-6 for p in (meio, corte)) or \
+                any(pg.ponto_no_poligono(p, poli) == pg.DENTRO for p in (meio, corte)):
+            return False
+        u = ((corte[0] - q[0]) / n, (corte[1] - q[1]) / n)
+        for w in ((-u[1], u[0]), (u[1], -u[0])):           # do lado de fora: ao meio da face e, com o contorno da laje na
+            fora = (meio[0] + 0.05 * w[0], meio[1] + 0.05 * w[1])       # face da viga, logo antes do canto
+            antes = (q[0] + 0.05 * (w[0] - u[0]), q[1] + 0.05 * (w[1] - u[1]))
+            if pg.ponto_no_poligono(fora, poli) == pg.FORA and (self._laje_no_ponto(fora) or self._laje_no_ponto(antes)):
                 return True
         return False
 

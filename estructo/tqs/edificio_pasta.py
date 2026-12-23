@@ -339,7 +339,8 @@ def criterios_do_tqs(ed: EdificioPasta, edificio, data: str = "") -> list:
     saida += [Criterio(k, v, "edifício", edificio.id, "TQS: ESPACIAL/CARRPOR.DAT", data)
               for k, v in criterios_do_carrpor(ed.pasta).items() if k not in ja]
     # D-2603: o pórtico de serviço do TQS (PORTELS.POR) usa 1,1·Ecs no deslocamento do vento; o padrão do Estructo é o Ecs
-    saida.append(Criterio("els_fator_modulo", ELS_FATOR_MODULO_TQS, "edifício", edificio.id, "TQS: ESPACIAL/PORTELS.POR", data))
+    saida.append(Criterio("els_fator_modulo", ELS_FATOR_MODULO_TQS, "edifício", edificio.id,
+                          "TQS: Secante+10% no pórtico de serviço (D-2603)", data))
     # D-2537: sem P-Δ o TQS majora os horizontais por MultH = 0,95·FAVt também acima de 1,3
     from estructo.tqs.comparar_estabilidade import multh_nas_combinacoes
     espacial = Path(ed.pasta) / "ESPACIAL"

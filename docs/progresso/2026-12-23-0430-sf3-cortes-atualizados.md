@@ -17,4 +17,4 @@
   5 a 6 ms com a marca.
 - Testes: `tests/test_folhas_cortes_sf3.py` (oráculo à mão: fundo da V2 no corte de 2,60 para 2,40 m) e
   `tests/test_mcp_atualizar_folhas_sf4.py`.
-- Pendências: ok visual do SF.3; SF.5 (tabela geral de cargas da locação) e SF.6 (sobras da revisão).
+- Aprovado pelo Eng. Rodrigo em 23/12/2026. Pendências: SF.5 (tabela geral de cargas da locação) e SF.6 (sobras da revisão).

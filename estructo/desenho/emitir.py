@@ -254,10 +254,9 @@ def _leva_desenho_da_tela(edificio, folha, excluir=frozenset(), tabelas_de=None)
     """A folha tem planta, corte, tabela ou notas desenhados pela tela (`planta_folha`), que o refazer daqui pode
     trocar (fora os de `excluir`, refeitos no processo, e a tabela da planta refeita no processo)."""
     from estructo.desenho import planta_folha as plf
-    # EM.28 (23/12/2026): a simbologia e a planta de cargas são da tela, mas o refazer da emissão não as troca: por causa
-    # da simbologia, as folhas de fôrmas (as mais demoradas) entravam na fila por último e a emissão esperava por elas
-    docs = [d for d in _leves_da_folha(edificio, folha)
-            if d.tipo not in (plf.TIPO_SIMBOLOGIA, plf.TIPO_PLANTA_CARGAS)]
+    # EM.28 (23/12/2026): a simbologia é da tela, mas o refazer da emissão não a troca: por causa dela, as folhas de
+    # fôrmas (as mais demoradas) entravam na fila por último e a emissão esperava por elas
+    docs = [d for d in _leves_da_folha(edificio, folha) if d.tipo != plf.TIPO_SIMBOLOGIA]
     if not any(plf.e_desenho_da_tela(d) for d in docs):
         return False
     tabelas_de = _tabelas_das_plantas(edificio) if tabelas_de is None else tabelas_de

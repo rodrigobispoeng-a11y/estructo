@@ -19,7 +19,7 @@ def _doc(ident, tipo):
     return SimpleNamespace(id=ident, tipo=tipo, aplicacao={"tipo": plf.APLICACAO}, pavimento_id="p")
 
 
-@pytest.mark.parametrize("tipo, espera", [(plf.TIPO_SIMBOLOGIA, False), (plf.TIPO_PLANTA_CARGAS, False),
+@pytest.mark.parametrize("tipo, espera", [(plf.TIPO_SIMBOLOGIA, False), (plf.TIPO_PLANTA_CARGAS, True),
                                           (plf.TIPO_NOTAS, True), (plf.TIPO_CORTE, True)])
 def test_so_espera_o_refazer_daqui_o_que_ele_troca(monkeypatch, tipo, espera):
     docs = [_doc("planta", plf.TIPO_PLANTA), _doc("outro", tipo)]

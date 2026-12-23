@@ -122,7 +122,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_trelicada_transversais", "grelha_trelicada_faixa_borda", "grelha_trelicada_largura_faixa_borda",
               "grelha_divisor_plastificacao_borda_trelicada", "grelha_nervurada_faixa_borda",
               "grelha_nervurada_faixa_borda_vazio_medio",
-              "grelha_nervurada_uni_faixas_tqs", "grelha_nervurada_uni_macicos_tqs",
+              "grelha_nervurada_uni_faixas_tqs", "grelha_nervurada_uni_macicos_tqs", "grelha_nervurada_bi_furo_tqs",
               "grelha_trelicada_transversal_borda", "grelha_trelicada_reducao_transversal_borda",
               "grelha_capitel_malha_tqs", "grelha_nervurada_celulas_tqs", "grelha_laje_no_g7_da_viga",
               "grelha_largura_faixa_malha", "grelha_largura_secao_malha", "grelha_g11_faixa_nervurada_secao",
@@ -1174,6 +1174,9 @@ class _Gerador:
             limites = {}                     # S.5: nervura transversal da abertura, linha só no comprimento dela
             if (self._nerv or {}).get("pontas_uni") and self._uni_pedido:
                 self.macicos_da_unidirecional(linhas, limites)             # D-2556 e D-2557
+            if vazios and (self._nerv or {}).get("bases") and not self._nerv.get("trelicada") and \
+                    self.p("grelha_nervurada_bi_furo_tqs") >= 0.5:
+                self.molduras_da_bidirecional(linhas, limites, vazios)     # D-2616
             for rr in (self._nerv or {}).get("nervuras", ()):
                 d_nerv = "y" if (self._nerv["trelicada"] == "x") else "x"
                 k0, k1 = (0, 1) if d_nerv == "y" else (1, 0)
@@ -1269,7 +1272,7 @@ class _Gerador:
                 d_v = self._nerv["trelicada"]
                 trechos[d_v] = {c: tl.recuar_ate_o_bloco(c, tr, self._nerv["pontas_no_bloco"])
                                 for c, tr in trechos[d_v].items()}
-            macicos_uni = (self._nerv or {}).get("macicos_uni")
+            macicos_uni = (self._nerv or {}).get("macicos_uni") or (self._nerv or {}).get("molduras")
             for (d_c, c_c), vaos in (macicos_uni or {}).get("cortadas", {}).items():          # D-2556
                 trechos[d_c][c_c] = [q for a, b in trechos[d_c][c_c] for q in _sem_os_vaos(a, b, vaos)]
             antes = len(self.barras)
@@ -2039,6 +2042,8 @@ class _Gerador:
                     if pg.ponto_no_poligono((cx, cy), contorno) == pg.FORA or \
                             any(pg.ponto_no_poligono((cx, cy), f) != pg.FORA for f in furos):
                         continue
+                    if any(a < cx < b and c < cy < d for a, b, c, d in nv.get("molduras", {}).get("caixas", ())):
+                        continue                          # D-2616: a moldura do furo já tem as tiras dela
                     if todas and any(abs(c0 - t) < b / 2 for dd, t in (("y", cx), ("x", cy))
                                      for c0, b in nv.get("largas", {}).get(dd, {}).items()):
                         continue                          # D-1941: célula da nervura larga
@@ -2081,6 +2086,8 @@ class _Gerador:
                             q = (c, t) if d == "y" else (t, c)
                             if any(a_ < q[0] < b_ and c_ < q[1] < d_ for a_, b_, c_, d_ in cheias):
                                 return t - passo / 2 if n_ > 1 else None
+                            if any(a_ < q[0] < b_ and c_ < q[1] < d_ for a_, b_, c_, d_ in nv.get("molduras", {}).get("caixas", ())):
+                                return t - passo / 2 if n_ > 1 else None         # D-2616: a moldura do furo tem as tiras dela
                             larga = next((c0 for c0, b in nv.get("largas", {}).get(outra, {}).items()
                                           if abs(c0 - t) < b / 2), None)
                             if larga is not None:
@@ -2571,10 +2578,34 @@ class _Gerador:
             dados["cortadas"][(dv, na_malha(dv, t))] = trechos
         self._nerv["macicos_uni"] = dados
 
+    def molduras_da_bidirecional(self, linhas, limites, vazios) -> None:
+        """VI.11e3n (D-2616): em volta do furo da nervurada bidirecional, as tiras maciças entre ele e as nervuras inteiras mais
+        perto (`lajes.macicos_bi`); a nervura cortada para na tira. O furo fora do caso lido segue com as linhas das
+        células sem cubeta (D-1941)."""
+        from estructo.lajes import macicos_bi as mb
+        nv = self._nerv
+        nervuras = {d: [c for c in linhas[d] if self.larga(d, c) is None and self.faixa_de_borda(d, c) is None
+                        and abs((c - nv["origem"][d]) / nv["intereixo"][d]
+                                - round((c - nv["origem"][d]) / nv["intereixo"][d])) < 1e-6] for d in ("y", "x")}
+        boas, _fora = mb.molduras(vazios, nervuras, {d: nv["secoes"][d].bw_medio for d in ("y", "x")}, nv["bases"],
+                                  [mb.caixa(c) for c in nv["capiteis"]])
+        if not boas:
+            return
+        dados = nv["molduras"] = {"larguras": {}, "nos": {}, "cortadas": {}, "caixas": [m.caixa for m in boas]}
+        for m in boas:
+            for d, c, de, ate, b in m.tiras:
+                c = next((v for v in linhas[d] if abs(v - c) < 1e-6), c)
+                linhas[d] = sorted(set(linhas[d]) | {c})
+                limites.setdefault((d, c), []).append((de, ate))
+                dados["larguras"].setdefault((d, c), []).append((de, ate, b, False))
+            for d, c, de, ate in m.cortadas:
+                dados["cortadas"].setdefault((d, c), []).append((de, ate))
+
     def no_macico_uni(self, direcao, c, t) -> tuple[float, bool] | None:
-        """(b do retângulo, é do capitel?) da barra da linha `c` com o meio em `t`, nas regiões maciças da unidirecional;
-        None fora."""
-        for a, z, b, no_capitel in (self._nerv or {}).get("macicos_uni", {}).get("larguras", {}).get((direcao, c), ()):
+        """(b do retângulo, é do capitel?) da barra da linha `c` com o meio em `t`, nas regiões maciças da unidirecional e na
+        moldura do furo da bidirecional; None fora."""
+        nv = self._nerv or {}
+        for a, z, b, no_capitel in (nv.get("macicos_uni") or nv.get("molduras") or {}).get("larguras", {}).get((direcao, c), ()):
             if a < t < z:
                 return b, no_capitel
         return None

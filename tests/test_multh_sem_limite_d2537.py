@@ -18,6 +18,8 @@ from estructo.analitico import p_delta as pd
 from estructo.tqs.comparar_estabilidade import multh_nas_combinacoes
 from test_estabilidade_favt import COMB, _modelo
 
+pytestmark = pytest.mark.usefixtures("segunda_ordem_modulo_norma_antes_d2600")          # D-2600
+
 PORALF = """Parâmetro de estabilidade (FAVt ) para combinações de ELU - vigas e lajes
 =====
 Caso   Ang     CTot       M2     CHor       M1    MultH   FAVt   Alfa  Obs

@@ -633,8 +633,13 @@ def fechar_primeira_volta(projeto, edificio, saida, extras, enrijecido=_POR_FAZE
 def _normal_na_transferencia(projeto, edificio) -> bool:
     """D-2335: critério `grelha_transferencia_normal_portico` (1, como o TQS) com algum pilar que nasce em viga e a
     carga dele na grelha da transferência (`grelha_transferencia_pilar_nascendo_viga`, D-1934) pela normal do pórtico
-    (`grelha_transicao_normal_portico`, D-1055)."""
+    (`grelha_transicao_normal_portico`, D-1055).
+    PG.60 (24/12/2026): falso no Modelo VI, em que não há grelha de transferência a refazer: as lajes estão no pórtico,
+    com o pilar nelas (`modelo_vi.transferir_vi` não usa `normais`), e a 2ª volta montava e resolvia o mesmo pórtico
+    (mesmo hash na OBRA-7, ~800 s)."""
     from estructo import criterios as cr
+    if getattr(edificio, "modelo_estrutural", "IV") == "VI":
+        return False
     if not any(getattr(p, "nasce_em", "") == "Viga" for p in edificio.pilares):
         return False
 
@@ -685,10 +690,14 @@ def montar_volta(projeto, edificio, quem, soltar_grelhas, normais, antes_das_gre
         from estructo.analitico import grelha as _grelha
         _grelha.esquecer_grelhas()
     from estructo.analitico import vento
-    snap, av_h = vento.acoes_horizontais(projeto, edificio, snap)      # D-368: só com o critério ligado
+    # D-368: só com o critério ligado; PG.60: sem o hash do pórtico só com o vento (sai o do pórtico pronto, abaixo)
+    snap, av_h = vento.acoes_horizontais(projeto, edificio, snap, _hash=False)
     avisos += av_h
     from estructo.analitico import sobrecarga_reduzida as sr
     snap = sr.com_variavel_reduzida(projeto, edificio, snap)      # D-2079: ACID_R do TQS (pilares e fundações)
+    if not snap.hash:                      # sem a «Variável reduzida»
+        from estructo.analitico import contrato as ct
+        snap = ct.com_hash(snap)
     return snap, transferido, avisos
 
 
@@ -743,7 +752,7 @@ def _vtn(snap, resultados, pronto: tuple | None = None):
     """D-1054: o VTN do TQS (verticais com a área dos pilares × MULAXI) resolvido; None com o critério `portico_vtn`
     desligado ou sem diferença entre os fatores."""
     from estructo.analitico import vtn as vt
-    from estructo.analitico.solver import snapshot as ss
+    from estructo.analitico.solver.casos import ResolvedorDeCasos
     s2 = vt.portico_vtn(snap, pronto and pronto[0])
     if s2 is None:
         return None
@@ -751,14 +760,14 @@ def _vtn(snap, resultados, pronto: tuple | None = None):
         return s2, vt.resolver_vtn(snap, resultados, s2, lambda _s, caso: pronto[1][caso])
     from estructo.analitico.solver import nucleo
     nucleo.esquecer_fatores()              # PG.57: o VTN tem outra rigidez; as fatorações do pórtico já serviram
-    return s2, vt.resolver_vtn(snap, resultados, s2, ss.resolver_snapshot)
+    return s2, vt.resolver_vtn(snap, resultados, s2, ResolvedorDeCasos())
 
 
 def _enrijecido(projeto, edificio, snap, resultados, pronto: tuple | None = None):
     """D-996: o pórtico com a inércia das vigas de transição multiplicada (critério `portico_transicao_multiplicador`)
     e os casos verticais resolvidos nele; None sem transição ou com o critério em 1."""
     from estructo.analitico import pilares_nascendo as pn
-    from estructo.analitico.solver import snapshot as ss
+    from estructo.analitico.solver.casos import ResolvedorDeCasos
     enr = snapshot_enrijecido(projeto, edificio, snap, pronto and pronto[0])
     if enr is None:
         return None
@@ -766,7 +775,7 @@ def _enrijecido(projeto, edificio, snap, resultados, pronto: tuple | None = None
         return enr, pn.resolver_enrijecido(snap, resultados, enr, lambda _s, caso: pronto[1][caso])
     from estructo.analitico.solver import nucleo
     nucleo.esquecer_fatores()              # PG.57: o enrijecido tem outra rigidez
-    return enr, pn.resolver_enrijecido(snap, resultados, enr, ss.resolver_snapshot)
+    return enr, pn.resolver_enrijecido(snap, resultados, enr, ResolvedorDeCasos())
 
 
 def snapshot_enrijecido(projeto, edificio, snap, hash_: str | None = None):
@@ -1137,6 +1146,8 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
             for d in docs_:
                 if (d.aplicacao or {}).get("dados") is not None:
                     d.aplicacao["dados"]["fundacoes"] = funds
+        if resultados is not None:                   # P.15d3b: o As pedido pelo cálculo, para a conferência
+            _guardar_exigido(docs_, lances, arm, [por_nome[n] for n in nome.split("=") if n in por_nome], resultados)
         # as ferramentas de seção do editor gravadas no pilar voltam ao desenho (22/11/2026)
         dono = por_nome.get(nome.split("=")[0])
         if dono is not None and getattr(dono, "inclinado", False) and getattr(dono, "estiramento", None):
@@ -1194,6 +1205,24 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
                 avisos.append(f"{p.nome}: {erro}")
     docs.sort(key=lambda d: chave_natural(d.nome))
     return docs, avisos
+
+
+def _guardar_exigido(docs, lances, arm, pilares, resultados: dict) -> None:
+    """P.15d3b: `aplicacao["exigido"]` dos detalhes do pilar (ou do grupo de iguais) com a armadura do cálculo."""
+    from estructo.aplicacoes import conferencia_pilar as cp
+    if any(getattr(p, "armadura_tqs", None) or getattr(p, "inclinado", False) for p in pilares):
+        return
+    membros = []
+    for p in pilares:
+        do_pilar = [resultados.get((p.id, la.lance_id)) for la in lances]
+        if any(getattr(r, "escolha", None) is None for r in do_pilar):
+            return
+        membros.append(do_pilar)
+    fracoes: dict = {}
+    for doc in docs:
+        exigido = cp.exigencias(doc, lances, arm, membros, fracoes)
+        if exigido:
+            doc.aplicacao["exigido"] = exigido
 
 
 def _armados(edificio, resultados=None, esforcos=None, estribos_traspasse: str = TRASPASSE_CONSTANTE,

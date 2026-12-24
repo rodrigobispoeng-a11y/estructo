@@ -307,6 +307,8 @@ class Resultado:
     rocha: Camada | None = None
     # ponta informada, quando limitada ao topo da rocha sã (tipo que não penetra rocha sã)
     ponta_informada: float | None = None
+    # o método escolhido em `Parametros.criterio_final`; "" quando vale o menor ou a média
+    metodo_unico: str = ""
 
     @property
     def ponta_calculo(self) -> float:
@@ -685,7 +687,9 @@ def metodos_de(res: "Resultado") -> dict:
 
 
 def combinar(valores: dict[str, float], par: pm.Parametros) -> tuple[float, str]:
-    """Composição dos métodos ativos: o menor valor (e o método) ou a média."""
+    """Composição dos métodos ativos: o menor valor (e o método), a média ou só o método escolhido."""
+    if par.criterio_final in valores:
+        return valores[par.criterio_final], par.criterio_final
     if par.criterio_final == pm.MEDIA:
         return sum(valores.values()) / len(valores), "média dos métodos"
     metodo = min(valores, key=valores.get)
@@ -1225,7 +1229,8 @@ def calcular(estaca: Estaca, camadas: list[Camada], leituras: list[LeituraSPT],
     if grupo is not None:
         tracao_grupo(grupo, tr, geo, par)
     return Resultado(estaca, geo, trechos, ao, dq, es, tx, geot, final, governante, taxa,
-                     ruptura, tr, avisos, grupo, rocha, ponta_informada)
+                     ruptura, tr, avisos, grupo, rocha, ponta_informada,
+                     par.criterio_final if par.criterio_final in metodos else "")
 
 
 def tracao(ao: ResultadoAoki, dq: ResultadoDecourt, geo: Geometria, par: pm.Parametros,

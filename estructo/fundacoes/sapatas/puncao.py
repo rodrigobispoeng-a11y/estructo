@@ -28,19 +28,13 @@ import numpy as np
 
 from estructo.fundacoes.sapatas import contato as ct
 from estructo.fundacoes.sapatas import flexao as fx
+from estructo.fundacoes.sapatas.sapatacalc.rules import coef_k
+from estructo.fundacoes.sapatas.sapatacalc.design import _no_contorno_da_base as _na_borda
+from estructo.fundacoes.sapatas.sapatacalc.design import _int_abs
 
 TABELA_K = ((0.5, 0.45), (1.0, 0.60), (2.0, 0.70), (3.0, 0.80))    # NBR 6118:2023, Tabela 19.2 (C1/C2, K)
 TOL_BORDA = 1e-3                 # m: face do pilar a menos disso da borda conta como "na borda"
 PASSOS = 16                      # cordas por quarto de volta nos cantos do contorno
-
-
-def coef_k(razao: float) -> float:
-    if razao <= TABELA_K[0][0]:
-        return TABELA_K[0][1]
-    for (r0, k0), (r1, k1) in zip(TABELA_K, TABELA_K[1:]):
-        if razao <= r1:
-            return k0 + (k1 - k0) * (razao - r0) / (r1 - r0)
-    return TABELA_K[-1][1]
 
 
 def tau_rd1(d: float, rho: float, mat: fx.Materiais) -> float:
@@ -77,13 +71,6 @@ def offset_convexo(poligono, r: float, passos: int = PASSOS):
     return pts
 
 
-def _na_borda(a, b, B, L) -> bool:
-    for i, lim in ((0, B / 2), (1, L / 2)):
-        if abs(abs(a[i]) - lim) < 1e-7 and abs(abs(b[i]) - lim) < 1e-7 and abs(a[i] - b[i]) < 1e-7:
-            return True
-    return False
-
-
 def _recorte_segmento(a, b, B, L):
     """Trecho do segmento dentro da base (Liang e Barsky)."""
     t0, t1 = 0.0, 1.0
@@ -101,14 +88,6 @@ def _recorte_segmento(a, b, B, L):
     if t1 <= t0 + 1e-12:
         return None
     return (a[0] + t0 * dx, a[1] + t0 * dy), (a[0] + t1 * dx, a[1] + t1 * dy)
-
-
-def _int_abs(e0, e1, comp):
-    """∫|e| dℓ num segmento em que e varia linearmente de e0 a e1."""
-    if e0 * e1 >= 0:
-        return abs(e0 + e1) / 2 * comp
-    t = e0 / (e0 - e1)
-    return (abs(e0) * t + abs(e1) * (1 - t)) / 2 * comp
 
 
 def _segmentos(poligono, B, L, semiplanos=()):

@@ -31,6 +31,7 @@ from dataclasses import dataclass
 
 from estructo.geometria import solidos
 from estructo.modelo import escadas as es
+from estructo.geometria.basicas import ponto_no_poligono as _dentro
 
 ALTURA_PILAR = 0.80             # m mostrados do pilar abaixo do piso da ponta (D-354)
 ALEM_DO_APOIO = 0.30            # m de laje além da face de fora do apoio mais afastado (D-354)
@@ -77,15 +78,6 @@ def intervalos_na_reta(poligono, origem, direcao) -> list[tuple[float, float]]:
         if b - a > TOL and _dentro((ox + ux * m, oy + uy * m), pts):
             trechos.append((a, b))
     return trechos
-
-
-def _dentro(p, pts) -> bool:
-    x, y = p
-    dentro = False
-    for (ax, ay), (bx, by) in zip(pts, pts[1:] + pts[:1]):
-        if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
-            dentro = not dentro
-    return dentro
 
 
 def _mais_perto(trechos, s_alvo: float):

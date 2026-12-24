@@ -241,7 +241,8 @@ def _area(phi: float) -> float:
 
 
 def texto(v: float, casas: int = 1) -> str:
-    return f"{v:.{casas}f}".rstrip("0").rstrip(".").replace(".", ",")
+    t = f"{v:.{casas}f}"
+    return (t.rstrip("0").rstrip(".") if casas else t).replace(".", ",")   # sem casas, o zero final é do inteiro (30)
 
 
 def _validar(d: DadosConsolo) -> None:

@@ -3,7 +3,7 @@ Sem Qt.
 
 Estaca: Aoki e Velloso (padrão) ou Décourt e Quaresma, um só método por vez, com o coeficiente global 2,0 (NBR 6122:2022, 8.2.1.2);
 F1 e F2 por tipo de estaca, os do padrão do programa de referência (em parte de Monteiro, 1997; D-2792). Valem a menor entre a carga do solo, a do concreto e a do catálogo, quando informada.
-Base: σadm = N/5 kgf/cm², Teixeira (1996) ou equação geral da capacidade de carga com FS = 3,0 (`sapatacalc.admissivel`).
+Base: σadm = N/5 kgf/cm² (no tubulão, também N/4), Teixeira (1996) ou equação geral da capacidade de carga com FS = 3,0 (`sapatacalc.admissivel`).
 Vento como ação variável principal: +15 % na tensão da base (NBR 6122:2022, 6.3.2, com FS ≥ 1,6); nas estacas, sem majoração por
 padrão (D-201), com o fator como parâmetro.
 """
@@ -24,7 +24,7 @@ from estructo.fundacoes.sapatas.sapatacalc import admissivel
 FATOR_VENTO_BASE, FATOR_VENTO_ESTACA = 1.15, 1.0
 RECALQUE_LIMITE = 0.020                  # m, o do FundaCalc para estacas
 EQUACAO_GERAL = "equação geral (FS 3)"
-REGRAS_DA_BASE = (kv_nspt.N5, kv_nspt.TEIXEIRA, EQUACAO_GERAL)
+REGRAS_DA_BASE = (kv_nspt.N5, kv_nspt.N4, kv_nspt.TEIXEIRA, EQUACAO_GERAL)
 
 
 @dataclass(frozen=True)
@@ -111,6 +111,8 @@ def base(perfil: Perfil, b: float, l: float, prof: float, regra: str = kv_nspt.N
         avisos.append(f"a {perfil.nome} termina a {fm._n(fim, 2)} m e o bulbo da base vai até {fm._n(bulbo, 2)} m")
     if regra == kv_nspt.TEIXEIRA and not kv_nspt.N_MIN_TEIXEIRA <= n <= kv_nspt.N_MAX_TEIXEIRA:
         avisos.append("N médio fora da faixa de Teixeira (5 a 20): correlação extrapolada")
+    if regra == kv_nspt.N4 and not kv_nspt.N_MIN_TEIXEIRA <= n <= kv_nspt.N_MAX_TEIXEIRA:
+        avisos.append("N médio fora de 5 a 20: confira a tensão N/4 com outro método")
     return CapacidadeBase(kv_nspt.tensao_admissivel_nspt(n, regra), regra, f"N médio = {fm._n(n, 1)}, {solo}", tuple(avisos))
 
 

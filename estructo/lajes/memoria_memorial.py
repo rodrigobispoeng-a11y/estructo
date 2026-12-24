@@ -84,6 +84,10 @@ def _trelicada(lp, itens) -> list[me.Secao]:
         ef = pior.as_resistente
         ok_a = ef >= pior.as_necessaria - 1e-9
         ok_v = vmax.v <= vmax.vrd1 + 1e-9
+        com_estribo = [v for v in vs if v.estribada and v.v > v.vrd1 + 1e-9]         # CT.10
+        if com_estribo:                          # as demais do tipo continuam sem estribo
+            vmax = max((v for v in vs if v not in com_estribo), key=lambda v: v.v / max(v.vrd1, 1e-9), default=None)
+            ok_v = vmax is None or vmax.v <= vmax.vrd1 + 1e-9
         adic = f" + {n} Ø{_phi(phi)} = {_br(pior.as_adicional, 3)} cm²" if n else ""
         blocos = [
             me.Verificacao(
@@ -92,16 +96,31 @@ def _trelicada(lp, itens) -> list[me.Secao]:
                 calculo=(f"Md = {_tf(pior.md)} tf·m por vigota (seção T, bf = {_br(s.bf * 100, 1)} cm); As,calc = "
                          f"{_br(pior.as_calc, 3)} cm²; As,mín = {_br(pior.as_min, 3)} cm²; treliça "
                          f"{_br(pior.as_trelica, 3)} cm² de CA-60 = {_br(pior.as_trelica_ca50, 3)} cm² de CA-50{adic}: {_br(ef, 3)} cm² {'≥' if ok_a else '<'} "
-                         f"{_br(pior.as_necessaria, 3)} cm²")),
-            me.Verificacao(
+                         f"{_br(pior.as_necessaria, 3)} cm²"))]
+        if vmax is not None:
+            blocos.append(me.Verificacao(
                 "Cortante na vigota (sem estribos)", vmax.v / KN_POR_TF, vmax.vrd1 / KN_POR_TF, "tf",
                 f"{NORMA}, 19.4.1 e 13.2.4.2", _situacao(ok_v), combinacao=vmax.combinacao, expressao="VSd ≤ VRd1",
-                calculo=f"VSd = {_tf(vmax.v)} tf {'≤' if ok_v else '>'} VRd1 = {_tf(vmax.vrd1)} tf por vigota")]
+                calculo=f"VSd = {_tf(vmax.v)} tf {'≤' if ok_v else '>'} VRd1 = {_tf(vmax.vrd1)} tf por vigota"))
         blocos += [me.Aviso(me.limpar(str(a))) for v in vs for a in v.avisos]
         saida.append(me.Secao(it.titulo, blocos))
     capa = itens[1 + len(tr.tipos):]
     saida += [me.Secao(it.titulo, _camada(cam, _origem(it)))
               for it, cam in zip(capa, lp.dimensionamento.camadas, strict=False)]
+    if lp.estribos_do_shaft:                     # CT.10 (D-2546)
+        pior = max(lp.estribos_do_shaft, key=lambda f: max(f.estribo.asw_calc, f.estribo.asw_min) / f.estribo.asw_adotada)
+        blocos = []
+        for f in lp.estribos_do_shaft:
+            e, eixo = f.estribo, "y" if f.direcao == "x" else "x"
+            u0, u1 = sorted((e.inicio, e.fim))
+            nec = max(e.asw_calc, e.asw_min)
+            blocos.append(me.Verificacao(
+                f"{eixo} = {_br(f.coords[0])} m, de {_br(u0)} a {_br(u1)} m", nec, e.asw_adotada, "cm²/m",
+                f"{NORMA}, 19.4.2, 17.4.2.2 e 17.4.1.1.1", _situacao(e.ok), expressao="Asw,ef/s ≥ máx(Asw,calc/s; Asw,mín/s)",
+                calculo=(f"VSd = {_tf(e.vsd)} tf > VRd1 = {_tf(e.vrd1)} tf; VRd2 = {_tf(e.vrd2)} tf; Vc = {_tf(e.vc)} tf; fywd = "
+                         f"{_br(e.fywd, 0)} MPa; {e.linhas * e.ramos} ramo(s) Ø{_phi(e.phi)} c/{_br(e.s * 100, 0)} = "
+                         f"{_br(e.asw_adotada)} cm²/m"), detalhe=e.ok and f is not pior))
+        saida.append(me.Secao(f"{lp.nome}: estribos junto do shaft", blocos))
     return saida
 
 

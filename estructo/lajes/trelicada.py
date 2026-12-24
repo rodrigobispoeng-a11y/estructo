@@ -267,6 +267,7 @@ class Vigota:
     # S.5 (22/11/2026): trecho da vigota cortada por abertura, (início, fim) do vão livre ao longo dela (m) e os apoios
     # (cm) de cada ponta; None = de face a face das vigas, apoios de b/2 nelas
     trecho: tuple | None = None
+    estribada: bool = False     # CT.10 (D-2546): junto do shaft, com estribos onde V > VRd1 (`estribos_do_shaft`)
 
     @property
     def as_necessaria(self) -> float:
@@ -295,7 +296,7 @@ class Vigota:
     def cortante_ok(self) -> bool:
         """19.4.1: VSd a d da face ≤ VRd1; senão, com a treliça colaborando (D-1451), V a d/2 ≤ VRd3 e V na face ≤
         VRd2 (17.4.1.2.1)."""
-        if self.v <= self.vrd1 + 1e-9:
+        if self.v <= self.vrd1 + 1e-9 or self.estribada:
             return True
         if self.vrd_trelica <= 0.0:
             return False
@@ -969,6 +970,53 @@ def trecho_da_laje(contorno, k: int, transversal: float, vao: tuple) -> tuple:
     if finito is not None:
         dentro = [(a, b) for a, b in dentro if a - 0.05 <= finito <= b + 0.05] or dentro
     return dentro[0] if dentro else (min(p[k] for p in contorno), max(p[k] for p in contorno))
+
+
+def nervuras_do_shaft_na_malha(nervuras_aberturas, calhas, direcao: str, vigotas: Sequence[float] = (), alcance: float = 0.12,
+                               minimo: float = 0.005) -> list:
+    """CT.10 (D-2546): as nervuras transversais dos shafts como o .GRE do TQS as põe: de eixo a eixo das vigotas que as recebem (a
+    ponta na face do bloco não se liga à vigota, e a nervura ficava solta na grelha) e, onde a nervura da calha (`calhas`: [(eixo,
+    largura, limite)]) pega parte da faixa dela, só com o que sobra (L3: 10 → 9,5 cm; L2: 10 → 3,5 cm), ao lado da nervura da
+    calha, que segue inteira. Fica o pedaço maior; com menos de `minimo` (m) ela sai, porque a da calha está no lugar."""
+    k = 0 if direcao == "x" else 1
+    saida = []
+    for r in nervuras_aberturas:
+        s0, s1 = min(q[k] for q in r), max(q[k] for q in r)
+        t0, t1 = min(q[1 - k] for q in r), max(q[1 - k] for q in r)
+        t0 = max((v for v in vigotas if t0 - alcance <= v <= t0 + 1e-6), default=t0)
+        t1 = min((v for v in vigotas if t1 - 1e-6 <= v <= t1 + alcance), default=t1)
+        for c, b, lim in calhas:
+            a, z = c - b / 2, c + b / 2
+            if z <= s0 + 1e-6 or a >= s1 - 1e-6 or (lim is not None and (lim[0] > t0 + 1e-6 or lim[1] < t1 - 1e-6)):
+                continue
+            s0, s1 = max([(s0, min(a, s1)), (max(z, s0), s1)], key=lambda q: q[1] - q[0])
+        if s1 - s0 >= minimo:
+            saida.append([(s, t) if k == 0 else (t, s) for s, t in ((s0, t0), (s1, t0), (s1, t1), (s0, t1))])
+    return saida
+
+
+def faixas_na_nervura_do_shaft(nervuras_aberturas, travamentos, furos, direcao: str, tol: float = 1e-3) -> tuple[list, list]:
+    """CT.10 (D-2546): o maciço encostado na nervura transversal do shaft é uma barra só com ela, como no .GRE do TQS (L4: 10 cm da
+    nervura e 9,5 de maciço ao lado, b = 19,5 cm). A faixa de `travamentos` que passa da face do shaft se divide nela: fica
+    com a nervura o pedaço do lado dela (49 → 37,5 cm) e o outro (11,5 cm) segue como faixa. Devolve (nervuras, travamentos)."""
+    k = 0 if direcao == "x" else 1
+    faces = {round(f(q[k] for q in v), 6) for v in furos if len(v) >= 3 for f in (min, max)}
+    restam, saida = list(travamentos), []
+    for r in nervuras_aberturas:
+        s0, s1 = min(q[k] for q in r), max(q[k] for q in r)
+        t0, t1 = min(q[1 - k] for q in r), max(q[1 - k] for q in r)
+        for faixa in list(restam):
+            c, b, lim = faixa
+            a, z = c - b / 2, c + b / 2
+            if lim is None or not (a <= s0 + tol and z >= s1 - tol and lim[0] <= t0 + tol and lim[1] >= t1 - tol) or b <= s1 - s0 + tol:
+                continue
+            restam.remove(faixa)
+            antes = max((f for f in faces if a + tol < f <= s0 + tol), default=a)
+            depois = min((f for f in faces if s1 - tol <= f < z - tol), default=z)
+            restam += [(round((p + q) / 2, 9), q - p, lim) for p, q in ((a, antes), (depois, z)) if q - p > 5 * tol]
+            s0, s1 = antes, depois
+        saida.append([(s, t) if k == 0 else (t, s) for s, t in ((s0, t0), (s1, t0), (s1, t1), (s0, t1))])
+    return saida, restam
 
 
 def nervuras_da_calha(travamentos, macicos, nervuras_aberturas, direcao: str, largura: float,

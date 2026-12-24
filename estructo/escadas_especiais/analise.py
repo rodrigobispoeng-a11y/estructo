@@ -10,7 +10,8 @@ Modelo:
   da segurança nos deslocamentos). Elemento `casca.Casca` (MITC4 e membrana); no helicoide, `empenada=True`;
 - viga: barra de Euler-Bernoulli no eixo da seção; os nós da raiz de cada degrau seguem o nó da viga (corpo rígido);
 - pé e topo «Engastado» (6 GL) ou «Apoiado» (3 translações, giros livres; na viga, a torção travada);
-- casos «G» (peso próprio, degraus e revestimento) e «Q» (acidental), por m² em planta; análise elástica linear, módulo
+- casos «G» (peso próprio, degraus e revestimento) e «Q» (acidental), por m² em planta, e, na Viga central, «Q1» (a
+  acidental só de um lado); análise elástica linear, módulo
   secante e seção bruta.
 
 Resultados por elemento, por metro, nos eixos da escada: 1 no sentido da subida, 2 transversal (para a esquerda de quem
@@ -33,6 +34,9 @@ TIPOS = ("Helicoidal", "Em L", "Em U", "Balanço", "Viga central")
 COM_VIGA = ("Balanço", "Viga central")
 APOIOS = ("Engastado", "Apoiado")
 CASOS = ("G", "Q")
+CASO_UM_LADO = "Q1"               # Viga central: a acidental só nos degraus da esquerda de quem sobe (torção da viga)
+DRILLING = 1.0                    # γ/G do giro no plano da casca: o helicoide precisa dele inteiro (D-2725)
+ELEMENTOS_ALVO = 1200             # a malha engrossa acima disto, para a tela não esperar mais que alguns segundos
 SECIONAVEIS = ("Lance", "Lance 1", "Lance 2")
 GRANDEZAS = ("n11", "n22", "n12", "m11", "m22", "m12", "q1", "q2")
 NU = 0.2                         # NBR 6118:2023, 8.2.9
@@ -150,6 +154,7 @@ def gerar_malha(e: EscadaEspecial, tamanho: float = 0.15) -> Malha:
     b, p, h = e.largura, e.piso, e.espelho
     nt = max(2, _div(b, tamanho))
     if e.tipo == "Helicoidal":
+        nt += nt % 2                           # par: a acidental em meia largura (`partes_da_acidental`)
         R, ang, H = e.raio, e.degraus * p / e.raio, e.degraus * h
         # o arco também pela borda de fora e a no máximo 5° por elemento
         ns = max(_div((R + b / 2) * ang, tamanho), _div(ang, math.radians(5.0)))
@@ -218,6 +223,13 @@ def _malha_com_viga(e: EscadaEspecial, m: Malha, tamanho: float) -> Malha:
 
 
 # --------------------------------------------------------------------------------------------------------- resolução
+def tamanho_da_malha(e: EscadaEspecial, tamanho: float = 0.15, alvo: int = ELEMENTOS_ALVO) -> float:
+    """`tamanho`, ou o primeiro maior que deixa a escada com até `alvo` elementos (no máximo 60 cm)."""
+    while tamanho < 0.60 and len(gerar_malha(e, tamanho).cascas) > alvo:
+        tamanho = min(0.60, tamanho * 1.1)
+    return tamanho
+
+
 def modulo(e: EscadaEspecial) -> float:
     if e.modulo is not None:
         return e.modulo
@@ -225,22 +237,50 @@ def modulo(e: EscadaEspecial) -> float:
     return modulos(e.fck)[0]
 
 
+def _parte_do_degrau(e: EscadaEspecial) -> float:
+    vao = (e.largura - e.viga_b) / 2
+    return e.largura ** 2 / 8 / (vao * (e.viga_b + vao) / 2)
+
+
 def _cargas_por_area(e: EscadaEspecial, caso: str, patamar: bool) -> tuple[float, float]:
     """(por m² da superfície média, por m² em planta), kN/m², para baixo."""
     if caso == "Q":
         return 0.0, e.acidental
+    if caso == CASO_UM_LADO:
+        # meia largura carregada, q·b/2 no braço b/4; o degrau (vão l, a partir da face da viga) leva a parte que dá o
+        # mesmo momento de torção no eixo da viga, e a viga o resto da carga, sem excentricidade (`_barras`)
+        return 0.0, e.acidental * _parte_do_degrau(e)
     degraus = 0.0 if patamar or e.tipo in COM_VIGA else GAMA * e.espelho / 2       # triângulo e·p/2 por piso p
     return GAMA * e.espessura, e.revestimento + degraus
 
 
+def partes_da_acidental(e: EscadaEspecial, m: Malha) -> dict[str, set[int]]:
+    """{caso: elementos carregados} das partes em que a acidental pode atuar sozinha nas escadas em laje (K.9d3, D-2726);
+    a soma das partes é o caso «Q». Em L e Em U: cada lance e o patamar. Helicoidal: a metade de fora e a de dentro da
+    largura, na metade de baixo e na de cima da escada. Com viga não há partes: o apoio da viga tem a linha de influência de um sinal só."""
+    if m.viga:
+        return {}
+    if e.tipo != "Helicoidal":
+        return {f"Q {nome}": {k for fila in filas for k in fila} for nome, filas in zip(m.nomes, m.faixas)}
+    filas, saida = m.faixas[0], {}
+    for lance, trecho in (("em baixo", filas[:len(filas) // 2]), ("em cima", filas[len(filas) // 2:])):
+        meio = len(filas[0]) // 2                          # j cresce para a esquerda, que é o lado de dentro da curva
+        saida[f"Q fora, {lance}"] = {k for fila in trecho for k in fila[:meio]}
+        saida[f"Q dentro, {lance}"] = {k for fila in trecho for k in fila[meio:]}
+    return {c: ks for c, ks in saida.items() if ks}
+
+
 def _cascas(e: EscadaEspecial, m: Malha, caso: str, mod: float) -> list:
     saida = []
+    parte = partes_da_acidental(e, m).get(caso)
     for nome, filas in zip(m.nomes, m.faixas):
-        propria, planta = _cargas_por_area(e, caso, nome == "Patamar")
+        propria, planta = _cargas_por_area(e, "Q" if parte is not None else caso, nome == "Patamar")
         for k in (k for fila in filas for k in fila):
             nz = float(cs.eixos(np.array([m.nos[i] for i in m.cascas[k]]))[2][2])        # área em planta / área
-            saida.append(cs.Casca(m.cascas[k], mod, NU, e.espessura, carga=(0.0, 0.0, -(propria + planta * abs(nz))),
-                                  empenada=e.tipo == "Helicoidal"))
+            fora = k not in parte if parte is not None else caso == CASO_UM_LADO and m.nos[m.cascas[k][0]][1] < 0
+            q = 0.0 if fora else planta
+            saida.append(cs.Casca(m.cascas[k], mod, NU, e.espessura, carga=(0.0, 0.0, -(propria + q * abs(nz))),
+                                  empenada=e.tipo == "Helicoidal", drilling=DRILLING))
     return saida
 
 
@@ -252,7 +292,9 @@ def _barras(e: EscadaEspecial, m: Malha, caso: str, mod: float) -> list:
     cos = p / math.hypot(p, h)
     q = GAMA * bv * hv if caso == "G" else 0.0             # por metro do eixo da viga
     if e.tipo == "Viga central":                           # a faixa do degrau em cima da viga, que não tem casca
-        q += cos * bv * (e.acidental if caso == "Q" else GAMA * (e.espessura + h / 2) + e.revestimento)
+        q += cos * (bv * e.acidental if caso == "Q" else
+                    e.acidental * (e.largura - _parte_do_degrau(e) * (e.largura - bv)) / 2 if caso == CASO_UM_LADO else
+                    bv * (GAMA * (e.espessura + h / 2) + e.revestimento))
     return [nu.Elemento(i, j, mod, mod / (2 * (1 + NU)), bv * hv, bv * hv ** 3 / 12, hv * bv ** 3 / 12,
                         j_retangulo(bv, hv), q=(0.0, 0.0, -q)) for i, j in zip(m.viga, m.viga[1:])]
 
@@ -270,11 +312,12 @@ def _problema(e: EscadaEspecial, m: Malha, caso: str) -> nu.Problema:
     return p
 
 
-def analisar(e: EscadaEspecial, malha: Malha | None = None, tamanho: float = 0.15) -> tuple[Malha, dict]:
-    """(malha, {caso: ResultadoCaso}) dos casos G e Q, elásticos lineares; as combinações somam os casos (`combinar`)."""
+def analisar(e: EscadaEspecial, malha: Malha | None = None, tamanho: float = 0.15, casos=None) -> tuple[Malha, dict]:
+    """(malha, {caso: ResultadoCaso}) dos casos G, Q e, na Viga central, Q1, elásticos lineares; as combinações somam os casos
+    (`combinar`). `casos`: só estes, entre eles os de `partes_da_acidental`."""
     m = malha or gerar_malha(e, tamanho)
     saida = {}
-    for caso in CASOS:
+    for caso in casos or ((*CASOS, CASO_UM_LADO) if e.tipo == "Viga central" else CASOS):
         p = _problema(e, m, caso)
         r = nu.resolver(p)
         u = np.array(r.deslocamentos, float)
@@ -313,6 +356,29 @@ def combinar(casos: dict, fatores: dict[str, float]) -> ResultadoCaso:
                          [soma(lambda r, i=i: r.forcas[i]) for i in range(len(a.forcas))])
 
 
+def esforcos_na_raiz(m: Malha, r: ResultadoCaso) -> tuple[float, float]:
+    """(M22, Q) de maior módulo na raiz dos degraus (Balanço e Viga central), na face da viga, em kN·m/m e kN/m: a média
+    no piso pelas forças nodais, em equilíbrio exato. Os esforços de `elementos` são os do centro, a meio elemento da raiz,
+    e ficam abaixo destes. M22 < 0 traciona a face de cima; Q em módulo."""
+    raiz = {n for _v, n in m.ligacoes}
+    momentos, cortantes = [], []
+    for filas in m.faixas:
+        mx = fz = 0.0
+        xs = []
+        for k in (k for fila in filas for k in fila):
+            for a, n in enumerate(m.cascas[k]):
+                if n in raiz:
+                    f = r.forcas[k][6 * a:6 * a + 6]
+                    mx, fz = mx + f[3], fz + f[2]
+                    xs.append(m.nos[n][0])
+        piso = max(xs) - min(xs)
+        y = [m.nos[n][1] for fila in filas for k in fila for n in m.cascas[k]]
+        lado = 1.0 if sum(y) > 0 else -1.0                 # o degrau sai da viga para +y ou para −y
+        momentos.append(float(-lado * mx / piso))
+        cortantes.append(float(abs(fz) / piso))
+    return max(momentos, key=abs), max(cortantes)
+
+
 def _centro_da_fila(m: Malha, fila, lado: int) -> np.ndarray:
     """O meio da largura no começo (0) ou no fim (1) da fila de elementos."""
     a, b = m.cascas[fila[0]][lado], m.cascas[fila[-1]][3 - lado]
@@ -320,8 +386,8 @@ def _centro_da_fila(m: Malha, fila, lado: int) -> np.ndarray:
 
 
 def esforcos_na_secao(m: Malha, r: ResultadoCaso, trecho: str, i: int) -> dict[str, float]:
-    """Esforços na seção transversal de um lance entre as filas i − 1 e i (i = 0 no começo dele), em kN e kN·m, no centro
-    da seção, em equilíbrio exato com as cargas acima dela. São as ações da parte de cima sobre a de baixo: `n` (> 0
+    """Esforços na seção transversal de um lance entre as filas i − 1 e i (i = 0 no começo dele e i = número de filas no
+    fim), em kN e kN·m, no centro da seção, em equilíbrio exato com as cargas acima dela. São as ações da parte de cima sobre a de baixo: `n` (> 0
     traciona), `v` (> 0 na normal, para cima), `v_lat` (> 0 para a esquerda de quem sobe), `m` (> 0 traciona a face de
     baixo), `m_lat` (> 0 em torno da normal para cima, mão direita) e `t` (> 0 em torno do sentido da subida).
     O patamar não tem seção que separe a escada em duas partes (os lances se prendem na borda dele): lá valem os esforços
@@ -329,23 +395,27 @@ def esforcos_na_secao(m: Malha, r: ResultadoCaso, trecho: str, i: int) -> dict[s
     if trecho not in SECIONAVEIS:
         raise ErroEscada(f"sem esforços de seção em «{trecho}»: use os esforços por metro")
     filas = m.faixas[m.nomes.index(trecho)]
-    if not 0 <= i < len(filas):
+    if not 0 <= i <= len(filas):
         raise IndexError("seção fora do trecho")
-    fila = filas[i]
-    ini = [m.cascas[k][0] for k in fila] + [m.cascas[fila[-1]][3]]
+    fim = i == len(filas)                                  # a seção do fim: os nós de cima da última fila
+    fila = filas[-1 if fim else i]
+    nos_fila = (1, 2) if fim else (0, 3)
+    ini = [m.cascas[k][nos_fila[0]] for k in fila] + [m.cascas[fila[-1]][nos_fila[1]]]
     x0 = np.array([m.nos[n] for n in ini], float)
     centro = (x0[0] + x0[-1]) / 2
     esq = (x0[-1] - x0[0]) / np.linalg.norm(x0[-1] - x0[0])
     F, M = np.zeros(3), np.zeros(3)
     for k in fila:
-        for loc_no in (0, 3):                              # os nós da seção em cada elemento da fila
+        for loc_no in nos_fila:                             # os nós da seção em cada elemento da fila
             f = r.forcas[k][6 * loc_no:6 * loc_no + 6]
             F += f[:3]
             M += f[3:] + np.cross(np.array(m.nos[m.cascas[k][loc_no]]) - centro, f[:3])
     # a tangente do eixo, pela linha do meio (não a média na largura: na helicoidal a inclinação muda do bordo de dentro
     # para o de fora e o momento no plano da laje entraria na torção)
     meio = [_centro_da_fila(m, f, 0) for f in filas] + [_centro_da_fila(m, filas[-1], 1)]
-    if i > 0:
+    if fim and len(filas) > 1:                             # extrapolada das duas últimas cordas
+        tang = 1.5 * (meio[-1] - meio[-2]) - 0.5 * (meio[-2] - meio[-3])
+    elif 0 < i < len(filas):
         tang = meio[i + 1] - meio[i - 1]
     elif len(filas) > 1:                                   # extrapolada das duas primeiras cordas
         tang = 1.5 * (meio[1] - meio[0]) - 0.5 * (meio[2] - meio[1])
@@ -354,7 +424,9 @@ def esforcos_na_secao(m: Malha, r: ResultadoCaso, trecho: str, i: int) -> dict[s
     tang = tang - (tang @ esq) * esq
     tang /= np.linalg.norm(tang)
     normal = np.cross(tang, esq)
-    # F e M agem sobre a parte de cima; na face voltada para a subida (parte de baixo) agem com o sinal trocado
-    F, M = -F, -M
+    # F e M agem sobre a parte de cima; na face voltada para a subida (parte de baixo) agem com o sinal trocado. No fim
+    # do lance, as forças dos nós de cima já são as da parte de cima sobre a de baixo
+    if not fim:
+        F, M = -F, -M
     return {"n": float(F @ tang), "v": float(F @ normal), "v_lat": float(F @ esq), "m": float(-(M @ esq)),
             "m_lat": float(M @ normal), "t": float(M @ tang)}

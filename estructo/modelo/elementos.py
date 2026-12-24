@@ -63,7 +63,9 @@ TIPOS_LAJE = ("Maciça", "Nervurada", "Treliçada")
 # K.9b5 (D-116): modelo estrutural da escada. Lisa: laje inclinada com os degraus por cima; plissada: laje dobrada de
 # espessura constante (espelhos e pisos); espinha de peixe: viga central inclinada e degraus em balanço dos dois lados;
 # em balanço: viga lateral inclinada e degraus em balanço de um lado.
-TIPOS_ESCADA = ("Lisa", "Plissada", "Espinha de peixe", "Balanço")
+TIPOS_ESCADA_GIRO = ("Em L", "Em U", "Helicoidal")    # K.9d4 (D-2800): mudam de direção; geometria em `escadas_giro`
+TIPOS_ESCADA = ("Lisa", "Plissada", "Espinha de peixe", "Balanço", *TIPOS_ESCADA_GIRO)
+GIROS_ESCADA = ("Esquerda", "Direita")         # olhando do pé
 # K.10b (pedido de 13/11/2026 12h02; contrato com a frente de Análise): apoios da escada
 TIPOS_APOIO_ESCADA = ("Viga", "Pilar", "Laje", "Muro", "Bloco")   # K.10f: a escada também nasce num bloco
 
@@ -1011,6 +1013,13 @@ class Escada:
     patamar_altura: float | None = None
     patamar_comprimento: float = 1.20
     patamar_espessura: float = 0.12
+    # K.9d4 (D-2800): escadas em L, em U e helicoidal (`escadas_giro`). `pontos[1]` só dá a direção em que ela parte; o
+    # lado para onde gira, os degraus do primeiro lance (0 = metade), o raio no eixo (helicoidal) e o vão entre os lances
+    # (em U, com o patamar de `patamar_comprimento`), em m
+    giro: str = "Esquerda"
+    degraus_lance1: int = 0
+    raio: float = 1.50
+    vao_central: float = 0.20
     # K.10a (pedido de 13/11/2026 12h02): níveis onde a escada nasce (pé) e morre (topo), vinculados a um pavimento
     # (`estructo.modelo.niveis`); definidos, `desnivel_inicio` e `desnivel_fim` são derivados. None = os desníveis
     # continuam dados do usuário, como antes
@@ -3334,6 +3343,10 @@ def validar_escada(e: Escada, base: str) -> list:
                                                          "maior que o do topo)."))
     elif getattr(e, "tipo", "Lisa") not in TIPOS_ESCADA:
         p.append(Problema(ERRO, f"{base}.tipo", f"{nome}: tipo de escada desconhecido ({e.tipo})."))
+    elif e.tipo in TIPOS_ESCADA_GIRO:                      # K.9d4
+        from estructo.modelo import escadas_giro
+        if not p:
+            p.extend(Problema(ERRO, f"{base}.{campo}", f"{nome}: {texto}.") for campo, texto in escadas_giro.problemas(e))
     elif e.tipo in ("Espinha de peixe", "Balanço") and not (_positivo(e.viga_b) and _positivo(e.viga_h)):
         p.append(Problema(ERRO, f"{base}.viga_b", f"{nome}: a viga da escada precisa de b e h positivos."))
     elif e.tipo == "Plissada" and _positivo(e.espessura) and e.espessura < ESPESSURA_MINIMA_PLISSADA - 1e-9:

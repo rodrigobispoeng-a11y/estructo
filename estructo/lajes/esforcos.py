@@ -87,6 +87,7 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
     casos = sorted({caso for c in elu for caso, _f in c.parcelas})
     picos: dict = {}                                   # (chave, alinhamento) → Faixa
     compr: dict = {}                                   # (direção, alinhamento) → m de barras (D-2465)
+    da_linha: dict = {}                                # (direção, alinhamento) → maior M+ de barra, kN·m (D-2644)
     na_face: dict = {}                                 # (lado, alinhamento) → maior M− de barra na face (CT.9)
     em_cima: dict = {}                                 # (lado, alinhamento) → {distância ao eixo: maior m em cima}
     for b in barras:
@@ -114,6 +115,7 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
                 t = mxy[k_c][k_e] if torcao is not None else 0.0
                 pos, neg = (mb + t) / base, (t - mb) / em_cima_b      # face de baixo e de cima (D-2466)
                 _pico(picos, d, d, transversal, largura, pos, c.nome, b.id, p, mb, t, base)
+                da_linha[(d, transversal)] = max(da_linha.get((d, transversal), 0.0), mb + t)
                 if pos > res.positivo[d]:
                     res.positivo[d] = pos
                     res.origem[d] = c.nome
@@ -153,7 +155,7 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
             res.faixas_face.setdefault(chave[1], []).append(dataclasses.replace(f, m_barra_max=na_face[(chave[1], _t)]))
             continue
         if chave in ("x", "y"):
-            f = dataclasses.replace(f, comprimento=compr[(chave, _t)])
+            f = dataclasses.replace(f, comprimento=compr[(chave, _t)], m_linha=da_linha[(chave, _t)])
         else:
             f = dataclasses.replace(f, comprimento=_trecho_negativo(em_cima.get((chave, _t), {})))
         res.faixas.setdefault(chave, []).append(f)

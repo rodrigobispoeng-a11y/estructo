@@ -83,6 +83,9 @@ def test_sapata_solo_e_flexao_contra_a_conta_a_mao(sapatas):
         assert a.solicitante == pytest.approx(0.0015 * 120 * 60, abs=1e-6)
         assert a.resistente == pytest.approx(9 * math.pi * 1.25 ** 2 / 4, rel=1e-6)
         assert "9 Ø12,5" in a.calculo and a.situacao == me.ATENDE
+    # D-2499: o Md listado é o verdadeiro; a memória avisa que a As,calc sai dele a 10 kN/tf
+    flexao = next(x for x in m.secoes if x.titulo.startswith("Flexão"))
+    assert any("10 kN/tf" in b.texto for b in flexao.blocos if isinstance(b, me.Paragrafo))
 
 
 def test_sapata_verificacoes_do_motor_e_pendencia(sapatas):

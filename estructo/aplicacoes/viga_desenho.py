@@ -957,6 +957,11 @@ class _Viga:
         duas = (cima and not reta) or self._chamada_em_duas(b)
         meio = self._meio_da_chamada(b, y, cima, x0, x1, max(pd.comprimento_linha(q), pd.largura(c)) if duas
                                      else pd.comprimento_linha(q + [c]))
+        if cima and bool(b.gancho_e) != bool(b.gancho_d):
+            # D-2745: na barra curta com um gancho só, a chamada mais larga que a barra não cai sobre a perna: encosta
+            # do lado de dentro dela e passa da ponta reta (V8 do edifício-modelo)
+            meia = max(pd.comprimento_linha(q), pd.largura(c)) / 2 + 0.1
+            meio = max(meio, x0 + meia) if b.gancho_e else min(meio, x1 - meia)
         if duas:
             # embaixo da barra curta, também em duas linhas (U de suspensão N6 da V204; pedido do Eng. Rodrigo,
             # 29/11/2026: «quebre em duas linhas»)
@@ -1690,6 +1695,10 @@ def _referencia_estribo(res, e) -> dict:
     est = tr.estribos
     meio = (e.s0 + e.s1) / 2.0
     for a, b, _vsd, es in getattr(tr, "faixas", ()):        # CAL.4 (D-1821): a faixa de cortante do trecho
+        if a - 1e-6 <= meio <= b + 1e-6:
+            est = es
+            break
+    for a, b, _bw, _h, es in getattr(tr, "subtrechos", ()):        # seção que muda no meio do vão: os estribos do trecho
         if a - 1e-6 <= meio <= b + 1e-6:
             est = es
             break

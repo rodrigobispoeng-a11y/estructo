@@ -364,7 +364,7 @@ class Parametros:
                                      # bloco abaixo da ponta (bulbo de tensões do grupo)
     coef_rusch: float = 0.85
     sigma_s_max: float = 420.0       # MPa: tensão no aço para εc = 2 ‰ (NBR 6118)
-    criterio_final: str = MINIMO
+    criterio_final: str = MINIMO     # MINIMO, MEDIA ou o nome de um método (AOKI, DECOURT, TEIXEIRA)
     # ponta em rocha: solo equivalente de cada classe de rocha (N = Nmáx na ponta)
     rocha_equivalente: dict = field(default_factory=lambda: dict(ROCHA_EQUIVALENTE_PADRAO))
 

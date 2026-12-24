@@ -136,7 +136,7 @@ def _vigas(edificio, r, nomes) -> tuple[list, list]:
                     a.piorar(NAO_ATENDE, "cortante")
                 if not all(t.torcao is None or t.torcao.ok for t in d.cortante):
                     a.piorar(NAO_ATENDE, "torção")
-                if not all(f.ok_borda and not f.corta_barra and (f.armadura is None or f.armadura.ok) for f in d.furos):
+                if not all(f.ok_borda and not f.corta_barra and f.resiste for f in d.furos):
                     a.piorar(NAO_ATENDE, "furos")
                 for f in vp.flechas:
                     if not f.ok:

@@ -764,7 +764,7 @@ def _exigido_sem_ids(v):
     ordem do desenho."""
     if not isinstance(v, dict):
         return v
-    return {k: ([_exigido_sem_ids(r) for r in x.values()] if k in ("ferros", "barras", "estribos") and isinstance(x, dict)
+    return {k: ([_exigido_sem_ids(r) for r in x.values()] if k in ("ferros", "estribos") and isinstance(x, dict)
                 else _exigido_sem_ids(x)) for k, x in v.items() if k not in ("desenhados", "outros")}
 
 

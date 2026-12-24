@@ -8,19 +8,21 @@ import pytest
 
 from estructo.modelo import Edificio, Pavimento
 from estructo.modelo import elementos as el
+from estructo.modelo.pre_moldado import PRE_MOLDADA
 from estructo.vigas import entrada as en
 
 
-def _edificio(com_cantos=True):
+def _edificio(cantos=(("V2", 0.0), ("V3", 6.0)), com_laje=True):
     pav = Pavimento("Cobertura", 3.0, 3.0, "Cobertura")
     ed = Edificio("T", pavimentos=[pav])
     v1 = el.Viga("V1", b=0.14, h=0.35, pontos=[(0.0, 0.0), (6.0, 0.0)])
     pav.vigas.append(v1)
-    if com_cantos:
-        for nome, x in (("V2", 0.0), ("V3", 6.0)):
-            v = el.Viga(nome, b=0.14, h=0.35, pontos=[(x, 3.0), (x, 0.0)])
-            v.apoios = [v1.id]
-            pav.vigas.append(v)
+    for nome, x in cantos:
+        v = el.Viga(nome, b=0.14, h=0.35, pontos=[(x, 3.0), (x, 0.0)])
+        v.apoios = [v1.id]
+        pav.vigas.append(v)
+    if com_laje:
+        pav.lajes.append(el.Laje("L1", contorno=[(0.0, 0.0), (6.0, 0.0), (6.0, 3.0), (0.0, 3.0)]))
     return ed, pav, v1
 
 
@@ -40,7 +42,41 @@ def test_viga_que_se_apoia_nela_nao_muda():
     assert not any("só na laje" in a for a in e.avisos)
 
 
-def test_viga_solta_sem_nada_nas_pontas_continua_recusada():
-    ed, pav, v1 = _edificio(com_cantos=False)
+def _recusada(ed, pav, v1):
     with pytest.raises(en.ErroEntradaViga, match="não tem apoio"):
         en.entrada_da_viga(ed, pav.id, v1.id)
+
+
+@pytest.mark.parametrize("cantos", [(), (("V2", 0.0),)])
+def test_sem_viga_nas_duas_pontas_continua_recusada(cantos):
+    """Com uma ponta só, a viga sairia como balanço, sem dimensionar o negativo do vão."""
+    _recusada(*_edificio(cantos))
+
+
+def test_viga_em_prolongamento_nao_define_o_canto():
+    ed, pav, v1 = _edificio((("V2", 0.0),))
+    pav.vigas.append(el.Viga("V4", b=0.14, h=0.35, pontos=[(6.0, 0.0), (9.0, 0.0)], apoios=[v1.id]))
+    _recusada(ed, pav, v1)
+
+
+def test_sem_laje_protendida_ou_pre_moldada_continua_recusada():
+    _recusada(*_edificio(com_laje=False))
+    ed, pav, v1 = _edificio()
+    v1.protendida = True
+    _recusada(ed, pav, v1)
+    ed, pav, v1 = _edificio()
+    ed.tipo_estrutura = PRE_MOLDADA
+    _recusada(ed, pav, v1)
+
+
+def test_pilar_no_corpo_fora_do_eixo_continua_recusada():
+    """Viga de 40 cm com o P1 (20 × 20) a 14 cm do eixo: a face entra 16 cm no corpo da viga (D-286)."""
+    ed, pav, v1 = _edificio()
+    terreo = Pavimento("Térreo", 0.0, 3.0, "Térreo")
+    ed.pavimentos.insert(0, terreo)
+    v1.b = 0.40
+    p = el.Pilar("P1", x=3.0, y=0.14, nasce_pavimento_id=terreo.id, morre_pavimento_id=pav.id)
+    el.sincronizar_lances(ed, p)
+    p.lances[0].b = p.lances[0].h = 0.20
+    ed.pilares.append(p)
+    _recusada(ed, pav, v1)

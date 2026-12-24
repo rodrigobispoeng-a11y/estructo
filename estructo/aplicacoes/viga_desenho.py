@@ -571,8 +571,9 @@ class _Viga:
                     for b in filter(self._chamada_acima, linhas[k + 1]):
                         c0, c1 = self._faixa_da_chamada_de_cima(b, ys[k + 1])
                         for o in linhas[k]:
-                            desce = [g / E for g, x in ((o.gancho_e, self.X(o.s0)), (o.gancho_d, self.X(o.s1)))
-                                     if g and c0 - 0.35 < x < c1 + 0.35]          # a perna e o valor dela
+                            # a perna e o valor dela, com o da 2ª dobra embaixo
+                            desce = [g / E + (AFASTA_COTA + T if dobra else 0.0) for g, dobra, x in
+                                     ((o.gancho_e, o.ponta_e, self.X(o.s0)), (o.gancho_d, o.ponta_d, self.X(o.s1))) if g and c0 - 0.35 < x < c1 + 0.35]
                             if not self._chamada_acima(o):
                                 desce.append(CHAMADA_SUP_2 if o.gancho_e or o.gancho_d else CHAMADA_INF)
                             if self.X(o.s0) - 0.35 < c1 and c0 < self.X(o.s1) + 0.35:

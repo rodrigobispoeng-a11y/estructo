@@ -629,6 +629,9 @@ class DetalhesTipicosMixin:
         if type(obj).__name__ == "Sapata":
             self.editar_sapata(ident)                    # P.6i3b: a janela do lançamento, preenchida
             return
+        if type(obj).__name__ == "Tubulao":
+            self.editar_tubulao(ident)                   # SE.6b1
+            return
         if type(obj).__name__ == "VigaAlavanca":
             self.editar_viga_alavanca(ident)             # P.6i3b
             return

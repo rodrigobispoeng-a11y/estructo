@@ -60,7 +60,7 @@ def tem_estacas(edificio) -> bool:
 
 
 def outras_fundacoes(edificio, pavimento) -> list:
-    """Os outros pavimentos com blocos ou sapatas que entram na planta de locação do pavimento Fundação (OBRA-7:
+    """Os outros pavimentos com blocos, sapatas ou tubulões que entram na planta de locação do pavimento Fundação (OBRA-7:
     os blocos da torre no 03-TOPO-FUND2, topo −0,38, e os da periferia no 01-TOPO-FUND1, topo −3,82, na mesma locação
     da entrega, 002 e 003; hipótese D-1494). Outro pavimento que não é Fundação: nenhum."""
     from estructo.modelo.emissao import TIPO_FUNDACAO
@@ -68,7 +68,8 @@ def outras_fundacoes(edificio, pavimento) -> list:
         return []
     return [p for p in sorted(edificio.pavimentos, key=lambda x: x.cota)
             if p is not pavimento and getattr(p, "tipo", "") != TIPO_FUNDACAO
-            and (getattr(p, "blocos", None) or getattr(p, "sapatas", None) or any(lj.estacas for lj in p.lajes))]
+            and (getattr(p, "blocos", None) or getattr(p, "sapatas", None) or getattr(p, "tubuloes", None)
+                 or any(lj.estacas for lj in p.lajes))]
 
 
 def so_na_locacao(edificio, pavimento) -> bool:
@@ -95,7 +96,7 @@ def figuras_da_forma(edificio, pavimento, figuras: list) -> list:
         a = _caixa(f, 0.0)
         return any(a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3] for b in caixas)
 
-    return [f for f in figuras if f.tipo not in ("Sapata", "Bloco") and (f.tipo != "Pilar" or toca(f))]
+    return [f for f in figuras if f.tipo not in ("Sapata", "Bloco", "Tubulão") and (f.tipo != "Pilar" or toca(f))]
 
 
 def _caixa(figura, folga: float) -> tuple[float, float, float, float]:

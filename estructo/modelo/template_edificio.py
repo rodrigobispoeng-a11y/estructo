@@ -59,6 +59,7 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
         pav.blocos = []
         pav.muros = []
         pav.sapatas, pav.vigas_alavanca = [], []         # P.6i1
+        pav.tubuloes = []                                # SE.6b1
         pav.cortinas = []                                # P.6h1
         pav.consolos = []                                # P.12e1c
         pav.paredes = []                                 # PS.3
@@ -117,7 +118,7 @@ def ler(caminho: str | os.PathLike) -> TemplateEdificio:
     bruto["empuxo"] = _construir(Empuxo, bruto.get("empuxo", {}), "empuxo")   # P.6c7
     bruto["pre_moldado"] = _construir(PreMoldado, bruto.get("pre_moldado", {}), "pre_moldado")   # PRE.3
     bruto.pop("processamento", None)    # D.2P: edifício do template nunca foi processado
-    bruto["pavimentos"] = [_construir(Pavimento, {**p, "vigas": [], "lajes": [], "aberturas": [], "bordos": [], "desenhos": [], "furos_viga": [], "volumetria": [], "escadas": [], "blocos": [], "muros": [], "sapatas": [], "vigas_alavanca": [], "cortinas": [], "consolos": [], "paredes": [], "piscinas": [], "sondagens": [], "cargas_pontuais": [], "cargas_cobertura": [], "impactos_pilar": [], "cargas_reservatorio": [], "cargas_empuxo": [], "alinhamentos_alvenaria": [], "rpus": [], "rtes": [], "cabos_laje": [], "linhas_cotagem_cabos": []} if isinstance(p, dict) else p, f"pavimentos[{k}]")
+    bruto["pavimentos"] = [_construir(Pavimento, {**p, "vigas": [], "lajes": [], "aberturas": [], "bordos": [], "desenhos": [], "furos_viga": [], "volumetria": [], "escadas": [], "blocos": [], "muros": [], "sapatas": [], "tubuloes": [], "vigas_alavanca": [], "cortinas": [], "consolos": [], "paredes": [], "piscinas": [], "sondagens": [], "cargas_pontuais": [], "cargas_cobertura": [], "impactos_pilar": [], "cargas_reservatorio": [], "cargas_empuxo": [], "alinhamentos_alvenaria": [], "rpus": [], "rtes": [], "cabos_laje": [], "linhas_cotagem_cabos": []} if isinstance(p, dict) else p, f"pavimentos[{k}]")
                            for k, p in enumerate(converter_altura_antiga(bruto.get("pavimentos", [])))]
     bruto["corpos"] = [_construir(Corpo, c, f"corpos[{k}]") for k, c in enumerate(bruto.get("corpos", []))]
     bruto["juntas"] = [_construir(Junta, j, f"juntas[{k}]") for k, j in enumerate(bruto.get("juntas", []))]

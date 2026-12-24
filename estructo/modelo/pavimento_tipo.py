@@ -132,7 +132,8 @@ def listar_excecoes(edificio) -> list[Excecao]:
     todos = (*edificio.pilares, *(x for pv in edificio.pavimentos
                                   for x in (*pv.vigas, *pv.lajes, *pv.aberturas, *pv.bordos, *getattr(pv, "escadas", ()),
                                                       *getattr(pv, "blocos", ()), *getattr(pv, "muros", ()),
-                                                      *getattr(pv, "sapatas", ()), *getattr(pv, "vigas_alavanca", ()),
+                                                      *getattr(pv, "sapatas", ()), *getattr(pv, "tubuloes", ()),
+                                                      *getattr(pv, "vigas_alavanca", ()),
                                                       *getattr(pv, "cortinas", ()), *getattr(pv, "sondagens", ()))))
     for x in todos:
         for k, valores in (x.excecoes.items() if isinstance(x.excecoes, dict) else ()):
@@ -259,7 +260,7 @@ def validar_excecoes(edificio, base: str) -> list:
     grupos = [("pilares", None, edificio.pilares)]
     grupos += [(f"pavimentos[{k}].{nome}", pv, getattr(pv, nome))
                for k, pv in enumerate(edificio.pavimentos) for nome in ("vigas", "lajes", "aberturas", "bordos", "escadas",
-                                                                                    "blocos", "muros", "sapatas",
+                                                                                    "blocos", "muros", "sapatas", "tubuloes",
                                                                                     "vigas_alavanca", "cortinas", "sondagens")
                if hasattr(pv, nome)]
     for caminho_lista, pav_dono, lista in grupos:
@@ -303,6 +304,9 @@ def validar_excecoes(edificio, base: str) -> list:
                 elif isinstance(r, el.Sapata):                 # P.6i1: geometria da sapata da ocorrência
                     from estructo.modelo.sapatas import validar_sapata
                     erros = validar_sapata(r, b)
+                elif isinstance(r, el.Tubulao):                # SE.6b1
+                    from estructo.modelo.tubuloes import validar_tubulao
+                    erros = validar_tubulao(r, b)
                 elif isinstance(r, el.VigaAlavanca):
                     from estructo.modelo.sapatas import validar_viga_alavanca
                     erros = validar_viga_alavanca(r, b)

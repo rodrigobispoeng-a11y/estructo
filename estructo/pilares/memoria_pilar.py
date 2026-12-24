@@ -25,6 +25,7 @@ Seções da memória de cada lance (a numeração do PDF aponta o passo exato qu
 from __future__ import annotations
 
 from estructo import memoria as me
+from estructo.modelo.pre_moldado import fck_do_pilar
 from estructo.unidades import KN_POR_TF
 from estructo.memoria import numero_br as _br
 
@@ -429,7 +430,7 @@ def memorias_do_processamento(edificio, proc, opcoes_de=None, gama_c: float = 1.
 
         def fck(la, p=p):
             pav = pavs.get(la.lance_id.partition("#")[0])
-            return p.fck or (edificio.fck_do_pavimento(pav, pilares=True) if pav is not None else edificio.fck_pilares)
+            return fck_do_pilar(edificio, p, pav) if pav is not None else p.fck or edificio.fck_pilares
         saida.append(memoria_do_pilar(pp, fck=fck, cobrimento=cobrimento_do_pilar(edificio, p),
                                       opcoes=((lambda la, pid=pp.pilar_id: opcoes_de(pid, la.lance_id.partition("#")[0]))
                                               if opcoes_de else None),

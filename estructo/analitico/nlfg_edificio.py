@@ -135,7 +135,7 @@ def secoes_da_viga(vp, barras) -> dict[str, nlfg.SecaoArmada]:
     pedidos = tuple((s, "") for s in sorted({s for v in s_de.values() for _x, s in v}))
     cortes = am.cortes(vp.armacao, replace(vp.dimensionamento, entrada=replace(ent, cortes_extras=pedidos)))
     por_s = {round(c.s, 6): c for c in cortes if c.secao == am.CORTE_PEDIDO}
-    concreto, aco, lb = Concreto(par.fck), Aco(fyk=par.fyk), am._lb_porta(vp.dimensionamento)
+    concreto, aco, lb = Concreto(am.fck_das_barras(ent, par, True)), Aco(fyk=par.fyk), am._lb_porta(vp.dimensionamento)
     memo: dict = {}
 
     def secao(s: float, ancorada: bool):
@@ -144,7 +144,7 @@ def secoes_da_viga(vp, barras) -> dict[str, nlfg.SecaoArmada]:
             return None
         if (s, ancorada) not in memo:
             fracoes = _fracoes_ancoradas(vp.armacao, s, lb) if ancorada else {}
-            memo[s, ancorada] = _secao_do_corte(c, ent.mesa_em(s), concreto, aco, fracoes)
+            memo[s, ancorada] = _secao_do_corte(c, ent.mesa_em(s), concreto, aco, fracoes, ent)
         return memo[s, ancorada]
 
     saida = {}
@@ -156,12 +156,15 @@ def secoes_da_viga(vp, barras) -> dict[str, nlfg.SecaoArmada]:
     return saida
 
 
-def _secao_do_corte(c, mesa, concreto, aco, fracoes: dict[int, list[float]]):
+def _secao_do_corte(c, mesa, concreto, aco, fracoes: dict[int, list[float]], ent=None):
     """`fracoes`: por marca, a fração ancorada de cada barra dela que passa no corte (sem a marca: inteira)."""
     from estructo.concreto.secao import SecaoConcreto
     from estructo.concreto.secao.geometria import Barra
     bw, h = c.bw * CM, c.h * CM
-    contorno = _contorno(bw, h, mesa)
+    alma, base = bw, None
+    if ent is not None and ent.peca is not None and ent.peca.bw is not None:         # PRE.6d: a alma e a mesa de baixo da peça
+        alma, base = ent.alma(bw), (ent.peca.b_fundo, ent.peca.mesa_fundo)
+    contorno = _contorno(alma, h, mesa, base)
     yg = SecaoConcreto(concreto, [contorno]).centroide[1]
     barras, vez = [], {}
     for q in c.barras:
@@ -192,13 +195,20 @@ def _fracoes_ancoradas(armacao, s: float, lb) -> dict[int, list[float]]:
     return saida
 
 
-def _contorno(bw: float, h: float, mesa) -> list[tuple[float, float]]:
-    """Retângulo ou T de mesa simétrica, com x = 0 no meio da alma e y = 0 na face de baixo."""
+def _contorno(bw: float, h: float, mesa, base=None) -> list[tuple[float, float]]:
+    """Retângulo ou T de mesa simétrica, com x = 0 no meio da alma e y = 0 na face de baixo. `base`: (largura, espessura) da
+    mesa de baixo da peça pré-moldada."""
     a = bw / 2.0
+    direita = [(a, 0.0)]
+    if base is not None and base[0] > bw + 1e-9 and base[1] > 1e-9:
+        direita = [(base[0] / 2.0, 0.0), (base[0] / 2.0, base[1]), (a, base[1])]
     if mesa is None or mesa[1] >= h - 1e-9:
-        return [(-a, 0.0), (a, 0.0), (a, h), (-a, h)]
-    b, y = a + mesa[0] / 2.0, h - mesa[1]
-    return [(-a, 0.0), (a, 0.0), (a, y), (b, y), (b, h), (-b, h), (-b, y), (-a, y)]
+        direita.append((a, h))
+    else:
+        b, y = a + mesa[0] / 2.0, h - mesa[1]
+        direita += [(a, y), (b, y), (b, h)]
+    esquerda = [(-x, y) for x, y in reversed(direita)]
+    return [esquerda[-1], *direita, *esquerda[:-1]]
 
 
 __all__ = ["SUFIXO_VTN", "SecoesDoEdificio", "analisar", "criterios", "secoes_da_viga"]

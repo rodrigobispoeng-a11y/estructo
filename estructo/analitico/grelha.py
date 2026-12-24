@@ -41,6 +41,7 @@ import numpy as np
 from estructo import criterios as cr
 from estructo.analitico import articulacao, checagem
 from estructo.analitico import contrato as ct
+from estructo.analitico import secao_peca as peca
 from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
 from estructo.analitico.portico import (_SOBREPOSICAO_MINIMA, ROTULA_Y, _abscissa, _acumulados, _deslocamento_lateral,
                                         _eixo_analitico, _encontros_de_vigas, _ponto_em)
@@ -55,6 +56,7 @@ from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.elementos import (APOIOS_PILAR, excentricidade_do_trecho, recebe_no_x, secao_em, secoes_ao_longo,
                                        trechos_do_pilar)
 from estructo.modelo.ids import ordem_estavel
+from estructo.modelo.pre_moldado import fck_final_da_peca
 
 _LOG_GRELHA = logging.getLogger(__name__)
 
@@ -4575,6 +4577,8 @@ class _Gerador:
             # sem isso a V904 cedia 2,1 mm na quina (TQS 0,17 mm) e a V106 se pendurava na vigota da borda da L111
             fi = 1.0 / r.divisor_flexao if getattr(r, "divisor_flexao", None) else 1.0
             k0 = len(self.barras)
+            fck_peca = fck_final_da_peca(self.ed, r, "Viga")                                 # PRE.6d (D-2920)
+            material = self.material if fck_peca is None else f"C{fck_peca:g}"
             abscissas: dict[str, float] = {no: s_no for s_no, no, _r in pontos}
             cadeias = self.cadeias_da_peca(v, eixo, pontos, da_planta.get(v.id))
             for (sa, na, ra), (sb, nb, rb) in (par for cadeia in cadeias for par in zip(cadeia, cadeia[1:])):
@@ -4598,7 +4602,7 @@ class _Gerador:
                     abscissas.setdefault(n_c, s_c)
                 for i, (s0, s1) in enumerate(zip(cortes, cortes[1:])):
                     secao = self.secao_da_viga(r, mesas.get(v.id, ()), (s0 + s1) / 2)
-                    self.barra("grelha_viga", nos_c[i], nos_c[i + 1], secao, self.material,
+                    self.barra("grelha_viga", nos_c[i], nos_c[i + 1], secao, material,
                                [ct.OrigemAnalitica(v.id, v.revisao, "barra", (ct.arred(s0), ct.arred(s1)), self.k, 1,
                                                    "trecho_viga")], fj,
                                lib_i=ROTULA_Y if ra and i == 0 else LIVRE,
@@ -5030,6 +5034,8 @@ class _Gerador:
         dentro do pilar), com a inércia à torção da alma retangular, como a barra de viga da grelha do TQS; sem mesa,
         a retangular."""
         b, h = secao_em(secoes_ao_longo(r), s)                      # D-411: seção do trecho
+        if peca.trabalha_como_peca(self.ed, r):
+            return self.secao_da_peca(r, b, h, mesas, s)
         if not mesas:
             return self.secao(b, h)
         s0, s1, t = min(mesas, key=lambda m: 0.0 if m[0] <= s <= m[1] else min(abs(s - m[0]), abs(s - m[1])))
@@ -5040,6 +5046,16 @@ class _Gerador:
             alma = sec.propriedades("retangular", {"b": b, "h": h})
             self.secoes[ident] = replace(t, id=ident, j=alma.j, j_aproximado=alma.j_aproximado)
         return ident
+
+    def secao_da_peca(self, r, b, h, mesas, s) -> str:
+        """PRE.6d (D-2920): a seção da peça pré-moldada, a mesma do pórtico, com a mesa da laje que ele achou."""
+        t = min(mesas, key=lambda m: 0.0 if m[0] <= s <= m[1] else min(abs(s - m[0]), abs(s - m[1])))[2] if mesas else None
+        abas, so_alma = peca.abas_da_laje(t)
+        achada = peca.secao(self.ed, self.pav, r, b, h, abas, self.projeto.criterios, so_alma)
+        if achada is None:
+            return self.secao(b, h)
+        self.secoes.setdefault(achada[0].id, achada[0])
+        return achada[0].id
 
     def elos_de_encontro(self) -> None:
         for nos in self.pares_elo:
@@ -5466,6 +5482,8 @@ class _Gerador:
             rigid = self.material_rigido(materiais[0])
         if rigid is not None:
             materiais.append(rigid)
+        pecas = {f"C{f:g}": f for _v, r, _e in self.vigas if (f := fck_final_da_peca(self.ed, r, "Viga")) is not None}
+        materiais += [ct.MaterialAnalitico(m, f) for m, f in sorted(pecas.items()) if m != self.material]
         soltos = self.giros_sem_rigidez()
         nos = tuple(sorted((ct.NoAnalitico(i, *d["xyz"], soltos.get(i, GL_GRELHA), CORPO, self.pav.id, self.k,
                                            tuple(sorted(d["origem"], key=_chave_origem)))

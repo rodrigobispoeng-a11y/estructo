@@ -222,9 +222,9 @@ def test_dente_mais_alto_que_o_trecho_seguinte_fica_de_fora():
 
 def test_secao_so_numa_repeticao_tambem_leva_a_tarja():
     _p, e, v = viga(b=0.40, h=0.80)
-    assert not pc.secao_nao_calculada(e, v)
+    assert not pc.detalhe_nao_executivo(e, v)
     v.excecoes = {"x": {"secao_peca": "I"}}
-    assert pc.secao_nao_calculada(e, v)
+    assert pc.detalhe_nao_executivo(e, v)
 
 
 # --- desenho ------------------------------------------------------------------------------------------
@@ -270,10 +270,10 @@ def test_relatorio_e_aviso_dizem_a_secao():
     from estructo import relatorios_resultados as rr
     p, e, v = viga("I", 0.40, 0.80, **DENTES)
     html = rr.pagina("pecas", rr.Contexto(e, None, projeto=p))
-    assert "I 40 × 80" in html and "PRE-11" in html
-    assert pc.secao_nao_calculada(e, v)
+    assert "I 40 × 80" in html and "PRE-11" not in html
+    assert pc.detalhe_nao_executivo(e, v)
     v.moldada_no_local = True
-    assert not pc.secao_nao_calculada(e, v)
+    assert not pc.detalhe_nao_executivo(e, v)
 
 
 def test_detalhe_de_armadura_leva_a_tarja():

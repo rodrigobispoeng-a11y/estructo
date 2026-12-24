@@ -165,6 +165,11 @@ def _interp(xs, ys, x: float) -> float:
     return ys[-1]
 
 
+def _fck(ent, pv) -> float:
+    """PRE.6d: com capa, o menos resistente dos dois concretos."""
+    return min(pv.fck, ent.peca.fck_capa) if ent.peca is not None and ent.peca.fck_capa else pv.fck
+
+
 def verificar(res) -> tuple[VerifFuro, ...]:
     """Condições de 13.2.5.1 de cada furo da viga (`ResultadoViga` do V.5, sem os furos ainda)."""
     ent, pv, env = res.entrada, res.parametros, res.envoltoria
@@ -211,7 +216,7 @@ def verificar(res) -> tuple[VerifFuro, ...]:
         elif mx > M_DESPREZIVEL and mn < -M_DESPREZIVEL:
             zona = ALTERNA
         else:
-            r = fx.dimensionar_md(ent.b, ent.h, pv.d_linha, pv.fck, md, pv.fyk, crit=pv.crit)
+            r = fx.dimensionar_md(ent.alma(ent.b), ent.h, pv.d_linha, _fck(ent, pv), md, pv.fyk, crit=pv.crit)
             x_ln = r.x
             # md > 0 traciona embaixo: a fibra comprimida é a de cima, e o furo tem de começar abaixo da LN
             prof = z_top if md > 0 else z_bot
@@ -400,8 +405,8 @@ def armar(res, verif: tuple[VerifFuro, ...]) -> tuple[VerifFuro, ...]:
         if v.ok_borda and not v.dispensa:
             md, outro, vd = esforcos_no_furo(res, v.furo)
             hs, hi = v.furo.topo * CM, (ent.h - v.furo.topo - v.furo.altura) * CM
-            arm, oposta = (dimensionar(v.furo.nome, hs, hi, v.furo.largura * CM, ent.h * CM, ent.b * CM,
-                                       pv.cobrimento * CM, pv.fck, pv.fyk, pv.fywk, m * CM, vd, pv.phi_estribo,
+            arm, oposta = (dimensionar(v.furo.nome, hs, hi, v.furo.largura * CM, ent.h * CM, ent.alma(ent.b) * CM,
+                                       pv.cobrimento * CM, _fck(ent, pv), pv.fyk, pv.fywk, m * CM, vd, pv.phi_estribo,
                                        pv.phi_long, pv.crit, getattr(pv, "furo_estribo_banzo_min", 0.0) * CM)
                            if m is not None else None for m in (md, outro or None))
             v = replace(v, armadura=arm, oposta=oposta)

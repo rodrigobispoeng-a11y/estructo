@@ -215,8 +215,10 @@ def verificar_fissuracao(res: ResultadoViga, arm: am.ArmacaoViga, esforco: Esfor
     if not diags:
         return FissuracaoViga(nome, [], ["Sem combinação frequente (ELS-FREQ): a abertura de fissuras não foi "
                                          "verificada."])
-    bw, h = am.secao_minima(ent)                                  # D-411: com variação, a menor (conservadora)
+    caixa, h = am.secao_minima(ent)                               # D-411: com variação, a menor (conservadora)
+    bw = ent.alma(caixa / CM) * CM
     conc = fx.concreto(pv.fck, pv.crit)
+    conc_topo = fx.concreto(am.fck_das_barras(ent, pv, True), pv.crit)       # PRE.6d: o negativo na capa
     secoes_t: dict[tuple, fx.Secao] = {}
 
     def secao(x: float, positivo: bool) -> fx.Secao:
@@ -240,8 +242,8 @@ def verificar_fissuracao(res: ResultadoViga, arm: am.ArmacaoViga, esforco: Esfor
         chave = (phis, outros, face)
         if chave not in armaduras:
             try:
-                _, princ = am.arranjo_misto(len(phis), max(phis), outros, bw, pv.cobrimento * CM, phi_t, par.brita,
-                                            par.vibrador_na(face))
+                _, princ = am.arranjo_misto(len(phis), max(phis), outros, ent.largura_das_barras(caixa / CM, face == am.INFERIOR) * CM,
+                                            pv.cobrimento * CM, phi_t, par.brita, par.vibrador_na(face))
                 armaduras[chave] = armadura_de_bitolas(phis, princ, h)
             except dt.ErroDetalhamento:
                 armaduras[chave] = None
@@ -264,7 +266,8 @@ def verificar_fissuracao(res: ResultadoViga, arm: am.ArmacaoViga, esforco: Esfor
                     continue                     # VT.2c: entre a ponta da barra do TQS e o cobrimento, não há barra
                 phi_x = max(phis, default=phi)
                 sec = secao(x, positivo)
-                mr = els.momento_fissuracao(sec, positivo, 0.7 * conc.fctm) / CM
+                conc_x = conc if positivo else conc_topo
+                mr = els.momento_fissuracao(sec, positivo, 0.7 * conc_x.fctm) / CM
                 rotulo = _trecho(res, face, x)
                 if n < 2:
                     if abs(m) > mr + TOL and (rotulo, face) not in sem_barra:
@@ -275,8 +278,8 @@ def verificar_fissuracao(res: ResultadoViga, arm: am.ArmacaoViga, esforco: Esfor
                     continue
                 outros = (0, 0.0) if importada else am.outros_na_face(arm.barras, face, x)
                 a = armadura(phis, outros, face)
-                r = None if a is None else els.fissuracao(sec, positivo, a, m * CM, conc, ae, es, eta1, wk_lim,
-                                                                pv.crit.wk_maior)
+                r = None if a is None else els.fissuracao(sec, positivo, a, m * CM, conc_x, ae, es, eta1, wk_lim, pv.crit.wk_maior,
+                                                          tuple(x * CM for x in ent.envolvimento(caixa / CM, positivo)))
                 if r is None and (rotulo, face, n) not in sem_barra:
                     sem_barra.add((rotulo, face, n))
                     avisos.append(f"{n} Ø{am._b(phi_x)} {face} em {rotulo}, s = {_n(x)} m, não cabem na seção: fissuração "

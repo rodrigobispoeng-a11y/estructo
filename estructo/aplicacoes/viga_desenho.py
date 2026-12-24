@@ -1846,7 +1846,9 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
         _inclinar(d, ent.inclinacao, verticais, x_dir + 1.2)
     doc = dd.DocumentoDesenho(tipo="armadura_viga", nome=nome, escala=E,
                               niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=d.objetos)
+    capa = getattr(ent, "peca", None).acima if getattr(ent, "peca", None) is not None else 0.0
     doc.aplicacao = {"tipo": "viga", "formato": FORMATO_TQS, "escala": E, "escala_corte": S,
+                     **({"capa_acima": capa} if capa > 0.0 else {}),        # PRE.6d: o furo se mede do topo da peça
                      "viga_id": ent.viga_id, "posicoes": [asdict(p) for p in arm.posicoes()],
                      "objetos": [o.id for o in doc.objetos],
                      # inserir ferro pela face (pedido do Eng. Rodrigo, 22/11/2026): o contorno, o cobrimento e o estribo
@@ -1921,6 +1923,7 @@ def furo_do_retangulo(doc, viga, furos_existentes, a, b, circular: bool = False)
     topo = ap.get("elevacao_topo")
     if topo is None:
         raise ValueError("o detalhe não é a elevação de uma viga do modelo")
+    topo -= ap.get("capa_acima", 0.0)
     x0, x1 = sorted((a[0], b[0]))
     y0, y1 = sorted((a[1], b[1]))
     larg, alt = x1 - x0, y1 - y0
@@ -1953,7 +1956,8 @@ def furo_do_retangulo(doc, viga, furos_existentes, a, b, circular: bool = False)
 
 def retangulo_do_furo(doc, viga, furo) -> tuple[float, float, float, float]:
     """(x0, y0, x1, y1) do furo na elevação do detalhe (m do documento), como o `furo_do_retangulo` o leu."""
-    topo = (doc.aplicacao or {}).get("elevacao_topo", viga.h)
+    ap = doc.aplicacao or {}
+    topo = ap.get("elevacao_topo", viga.h) - ap.get("capa_acima", 0.0)
     a = furo.altura_efetiva()
     y1 = topo - furo.profundidade_topo(viga.h)
     return furo.posicao - furo.largura / 2, y1 - a, furo.posicao + furo.largura / 2, y1

@@ -1282,6 +1282,10 @@ class _Viga:
                 # 25/70 de 4 ramos da calculadora de viga, «13»)
                 _p, _wi, dx = formas[-1]
                 yt, xt = y_base - 0.06 - T, xt + dx
+            elif interno is not None and e.ramos == 4:
+                # D-1768: o interno desce no meio do externo e a largura caía entre as pernas dele, como se fosse a do
+                # interno; vai à esquerda da primeira perna, como no TQS
+                xt = min(xt, x0 + formas[1][2] - 0.06 - lw)
             d.texto(N_TEXTOS_ARMACAO, ww, (xt, yt))
         else:
             # largura paralela ao gancho inclinado, por cima dele (pedido do Eng. Rodrigo, 17/11/2026)
@@ -1775,21 +1779,26 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
     # T.10b: viga sem corte (armadura do TQS sem esforços, grelha não resolvida): todas as formas ao lado da elevação
     marcas = {arm.marca(e) for e in desenhados if e is not None}
     for e in arm.estribos:
-        if e.suspensao or e.papel or arm.marca(e) in marcas or (vaos and not desenhados):
+        # o interno (D-406, D-1768) sai com o externo dele
+        if e.suspensao or e.papel == "interno" or arm.marca(e) in marcas or (vaos and not desenhados):
             continue
-        marcas.add(arm.marca(e))
+        interno = v.interno_de(e)
+        marcas.update(arm.marca(x) for x in (e, interno) if x is not None)
         # mesma forma de um croqui já desenhado (Eng. Rodrigo, 22/11/2026: «como o estribo mantém a mesma
         # dimensão, apenas adicione o texto da nova faixa abaixo do existente»): só a chamada, embaixo da dele
         igual = next((c for c in chamadas if _mesma_forma(c[0], e)), None)
         if igual is not None:
-            total = sum(x.qtd for x in arm.estribos if arm.marca(x) == arm.marca(e))
-            linha = [str(total), f"N{arm.marca(e)}", f"ø {texto_bitola(e.phi)}", f"C={e.comprimento}"]
-            igual[2] -= 0.3
-            with d.no_conjunto(f"N{arm.marca(e)}"):
-                d.palavras(N_TEXTOS_ARMACAO, linha, (igual[1] - pd.comprimento_linha(linha) / 2, igual[2]))
+            for x in (p for p in (e, interno) if p is not None):
+                total = sum(q.qtd for q in arm.estribos if arm.marca(q) == arm.marca(x))
+                linha = [str(total), f"N{arm.marca(x)}", f"ø {texto_bitola(x.phi)}", f"C={x.comprimento}"]
+                igual[2] -= 0.3
+                with d.no_conjunto(f"N{arm.marca(x)}"):
+                    d.palavras(N_TEXTOS_ARMACAO, linha, (igual[1] - pd.comprimento_linha(linha) / 2, igual[2]))
             continue
-        v.forma_estribo(e, x_c, _yb)
+        y_ch, _y = v.forma_estribo(e, x_c, _yb)
         centro, wl = v.chamada_estribo
+        if interno is not None:                    # outra bitola do mesmo conjunto: só as chamadas, embaixo destas
+            chamadas.append([e, centro, y_ch])
         desenhados += getattr(v, "formas_desenhadas", [e])
         # a chamada fica centrada embaixo da forma: a seguinte começa depois dela inteira (V109 do aceite, T.10b)
         x_c = max(x_c + DX_CORTE, centro + wl + 0.8, v.forma_direita + DX_CORTE)

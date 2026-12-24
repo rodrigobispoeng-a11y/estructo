@@ -76,3 +76,22 @@ def test_detalhe_e_3d_com_o_externo_e_o_interno():
     assert v3._ramos(ext, 2.0, t, 50.0) == [(pytest.approx(ya), pytest.approx(yb))]
     p = (yb - ya) / 3
     assert v3._ramos(inn, 2.0, t, 50.0) == [(pytest.approx(ya + p), pytest.approx(ya + 2 * p))]
+
+
+def test_viga_com_dois_tipos_de_estribo_mostra_os_dois_croquis():
+    """VPROT202: N10 (dois iguais) num trecho e N11/N12 (externo e interno) no outro; o TQS desenha os dois croquis. Com
+    outra bitola do mesmo conjunto (VPROT207: N6/N7 ø6,3 e N8/N9 ø8), só as chamadas a mais."""
+    comum = _f(1, "estribo", 5, 6.3, b=50.0, h=30.0, cobrimento=2.0, ramos=4, faixas=[[290.0, 365.0, 15.0]])
+    outra = _f(9, "estribo", 5, 8.0, b=50.0, h=30.0, cobrimento=2.0, fechado=True, ramos=4,
+               faixas=[[370.0, 445.0, 15.0]])
+    comum["n"] = 20
+    vp = _viga(True, [comum, outra])
+    arm = vp.armacao
+    doc = vd.documento(vp.dimensionamento, arm, "V1")
+    croquis = {o.ferro.marca for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "estribo"
+               and o.ferro.forma_desenhada}
+    textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
+    assert 20 in croquis and ({7, 8} <= croquis or {9, 10} <= croquis)
+    for n in ("N7", "N8", "N9", "N10", "N20"):         # todas as posições chamadas embaixo de um croqui
+        assert n in textos
+    assert textos.count("46") == 1                      # o conjunto uma vez só

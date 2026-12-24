@@ -247,8 +247,8 @@ def memoria_do_documento(doc) -> me.Memoria | None:
     from estructo.aplicacoes import sapata as sp
     app = doc.aplicacao or {}
     tipo = app.get("tipo")
-    if tipo == "piscina":                                    # PS.5f: gravada no detalhe das paredes (só nele)
-        if doc.tipo != "armadura_piscina" or not app.get("memoria"):
+    if tipo == "piscina":                                    # PS.5f: gravada no detalhe das paredes (só nele); RS.4: na fôrma do reservatório
+        if doc.tipo not in ("armadura_piscina", "forma_piscina") or not app.get("memoria"):
             return None
         m = me.Memoria.de_dict(app["memoria"])
         m.elemento_id = doc.id

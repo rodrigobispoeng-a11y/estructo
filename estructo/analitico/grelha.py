@@ -1093,13 +1093,13 @@ class _Gerador:
             if len(ra.contorno) >= 3:
                 aberturas[ra.laje_id].append([tuple(map(float, q)) for q in ra.contorno])
         self._aberturas = aberturas
-        from estructo.piscinas.cargas_edificio import lajes_das_piscinas_elevadas
-        elevadas = lajes_das_piscinas_elevadas(self.pav)
+        from estructo.piscinas.cargas_edificio import lajes_das_piscinas
+        das_piscinas = lajes_das_piscinas(self.pav)
         # FR.4a (D-1065, D-1164): rebaixo e contorno das lajes deste nível, para achar a laje do outro lado da viga
         self._lajes_do_nivel = []
         for lj in self.pav.lajes:
             rl = pt.ler(lj, self.pav.id, self.k)
-            if getattr(rl, "nivel_auxiliar", 0) == self.nivel and len(rl.contorno) >= 3 and lj.id not in elevadas \
+            if getattr(rl, "nivel_auxiliar", 0) == self.nivel and len(rl.contorno) >= 3 and lj.id not in das_piscinas \
                     and lj.id not in self._patamares_soltos:
                 self._lajes_do_nivel.append((lj.id, float(getattr(rl, "rebaixo", 0.0) or 0.0),
                                              [tuple(map(float, q)) for q in rl.contorno],
@@ -1114,9 +1114,13 @@ class _Gerador:
                            "nível; fica fora da grelha e o peso e as cargas dele vão com os lances que chegam nele às "
                            "pontas de fora (escada em viga quebrada, hipótese D-1428)", laje.id)
                 continue
-            if laje.id in elevadas:                       # D-834: o fundo da piscina elevada chega pelas reações
-                self.aviso("K3-PISCINA-ELEVADA", f"{laje.nome}: fundo de piscina elevada fora da grelha; entram as "
-                           "reações das cascas da piscina nas vigas e nos pilares (D-834)", laje.id)
+            if laje.id in das_piscinas:                       # D-834: o fundo da piscina elevada chega pelas reações
+                if any(p.elevada and laje.id in p.lajes for p in self.pav.piscinas):
+                    self.aviso("K3-PISCINA-ELEVADA", f"{laje.nome}: fundo de piscina elevada fora da grelha; entram as "
+                               "reações das cascas da piscina nas vigas e nos pilares (D-834)", laje.id)
+                else:
+                    self.aviso("K3-PISCINA-NO-SOLO", f"{laje.nome}: fundo de piscina ou reservatório no solo fora da "
+                               "grelha; descarrega no terreno", laje.id)
                 continue
             if len(r.contorno) < 3:
                 self.aviso("K3-SEM-ORIGEM", f"{laje.nome}: laje sem contorno, fora da grelha", laje.id)
@@ -5246,7 +5250,7 @@ def bordas_livres(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, niv
     só tira do lado o trecho paralelo (até 2°) dentro da faixa dela (meia largura + 1 cm, o lado na face ou no eixo);
     o lado que a atravessa sai inteiro. O topo de um muro em que a laje apoia conta como viga (o APO do TQS).
     Devolve [((x0, y0), (x1, y1))] na ordem do contorno de cada laje."""
-    from estructo.piscinas.cargas_edificio import lajes_das_piscinas_elevadas
+    from estructo.piscinas.cargas_edificio import lajes_das_piscinas
     g = _Gerador(projeto, edificio, pavimento_id, ocorrencia, nivel)
     g.ler_vigas()
     g.ler_muros()
@@ -5258,10 +5262,10 @@ def bordas_livres(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, niv
             if L <= pg.TOL:
                 continue
             faixas_viga.append((((b[0] - a[0]) / L, (b[1] - a[1]) / L), _faixa(a, b, larg)))   # até a ponta do eixo
-    elevadas = lajes_das_piscinas_elevadas(g.pav)
+    das_piscinas = lajes_das_piscinas(g.pav)
     saida = []
     for laje in sorted(g.pav.lajes, key=ordem_estavel):
-        if laje.id in elevadas or laje.id in g._patamares_soltos:
+        if laje.id in das_piscinas or laje.id in g._patamares_soltos:
             continue
         r = pt.ler(laje, g.pav.id, g.k)
         if getattr(r, "nivel_auxiliar", 0) != nivel or len(r.contorno) < 3:

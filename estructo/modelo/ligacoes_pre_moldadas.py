@@ -14,6 +14,7 @@ de apoio (`APOIO`), e a análise vai do eixo até ele por barra rígida, em toda
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from types import SimpleNamespace
 
 from estructo.modelo.elementos import NA_MONTAGEM, PELA_CAPA, SOLTA
@@ -52,37 +53,75 @@ def _informado(viga, s: float, face: float, lado: str, comprimento: float, apoio
     return achado
 
 
+@dataclass(frozen=True)
+class PecaApoiada:
+    """Uma peça de viga na planta e o que a apoia. `p` e `q`: as pontas; `giros`: a abscissa em que cada uma assenta; `meio`: os apoios sobre os
+    quais ela passa inteira."""
+    viga: object
+    entrada: object
+    peca: object
+    p: object
+    q: object
+    x0: float
+    x1: float
+    giros: tuple[float | None, float | None]
+    meio: tuple
+
+
+def pecas_apoiadas(edificio, pavimento_id: str, ocorrencia: int, criterios=(), com_peca: bool = False) -> list[PecaApoiada]:
+    """As peças das vigas pré-moldadas na repetição `ocorrencia` da planta, na ordem do eixo de cada viga. `com_peca`: com a
+    `pecas_pre_moldadas.Peca` de cada uma, que a análise não usa."""
+    from estructo.modelo import pecas_pre_moldadas as pc
+    from estructo.modelo.pre_moldado import e_pre_moldado
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    if pav is None or not e_pre_moldado(edificio) or not any(pc._pre_moldada(v) for v in pav.vigas):
+        return []
+    folga, fracao = (pc._criterio(f"pre_moldados_{c}", edificio, criterios) for c in ("folga_viga", "ponto_de_apoio"))
+    achada = next(((vista, planta, terminam) for vista, planta, terminam, indices in pc.leituras(edificio, pav)
+                   if ocorrencia in indices), None)
+    if achada is None:
+        return []
+    vista, planta, _terminam = achada
+    familias = {f.id: f for f in edificio.familias_consolo}
+    consolos = tuple((c, familias[c.familia_id]) for c in planta.consolos if c.familia_id in familias)
+    ids = {v.nome: v.id for v in planta.vigas} | {q.nome: q.id for q in vista.pilares if not q.ficticio}
+    saida = []
+    for viga, entrada, recebem, auxiliar in pc.entradas_da_planta(*achada):
+        com_apoios = pc.com_as_vigas_de_apoio(viga, entrada, recebem, auxiliar)
+        vaos = pc.vaos_da_viga(viga, com_apoios, recebem, folga, auxiliar)
+        pecas = (pc._cortar(viga, planta.id, entrada, recebem, folga, auxiliar, pc._consolos_da_viga(vista, planta, viga)) if com_peca
+                 else [None] * len(vaos))
+        for peca, (p, q, x0, x1, *_dentes) in zip(pecas, vaos, strict=True):
+            de, ate = p.apoio.centro if p.apoio else -math.inf, q.apoio.centro if q.apoio else math.inf        # ponta livre
+            giros = tuple(None if ponta.apoio is None else _ponto_de_apoio(
+                vista, planta, viga, com_apoios, recebem, ponta, lado, (x0, x1), consolos, ids.get(ponta.apoio.nome, ""), folga, fracao)
+                for ponta, lado in ((p, "inicio"), (q, "fim")))
+            meio = tuple(sorted((x for x in com_apoios.apoios if de < x.centro < ate), key=lambda x: x.centro))
+            saida.append(PecaApoiada(viga, com_apoios, peca, p, q, x0, x1, giros, meio))
+    return saida
+
+
 def ligacoes(edificio, pavimento_id: str, ocorrencia: int, criterios=()) -> dict[str, list[dict]]:
     """{id da viga pré-moldada: ligações}, na repetição `ocorrencia` da planta. Cada ligação é uma articulação no formato de
     `Viga.articulacoes`, com a marca `ROTULA_NO_PESO`. A viga moldada no local não aparece."""
     from estructo.modelo import pecas_pre_moldadas as pc
-    from estructo.modelo.pre_moldado import e_pre_moldado
     from estructo.vigas.entrada import PILAR
-    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
-    if pav is None or not e_pre_moldado(edificio) or not any(pc._pre_moldada(v) for v in pav.vigas):
+    lista = pecas_apoiadas(edificio, pavimento_id, ocorrencia, criterios)
+    if not lista:
         return {}
-    vertical, lateral, folga = (pc._criterio(f"pre_moldados_{c}", edificio, criterios)
-                                for c in ("engaste_vigas", "engaste_lateral_vigas", "folga_viga"))
-    fracao = pc._criterio("pre_moldados_ponto_de_apoio", edificio, criterios)
-    achada = next(((vista, planta, terminam) for vista, planta, terminam, indices in pc.leituras(edificio, pav)
-                   if ocorrencia in indices), None)
-    if achada is None:
-        return {}
-    vista, planta, _terminam = achada
-    familias = {f.id: f for f in edificio.familias_consolo}
-    consolos = tuple((c, familias[c.familia_id]) for c in planta.consolos if c.familia_id in familias)
-    vigas = {v.nome: v.id for v in planta.vigas}
-    ids = vigas | {q.nome: q.id for q in vista.pilares if not q.ficticio}
+    vertical, lateral = (pc._criterio(f"pre_moldados_{c}", edificio, criterios) for c in ("engaste_vigas", "engaste_lateral_vigas"))
+    vigas = {v.nome: v.id for p in edificio.pavimentos if p.id == pavimento_id for v in p.vigas}
+    das_vigas: dict[str, list[PecaApoiada]] = {}
+    for x in lista:
+        das_vigas.setdefault(x.viga.id, []).append(x)
     saida: dict[str, list[dict]] = {}
-    for viga, entrada, recebem, auxiliar in pc.entradas_da_planta(*achada):
-        entrada = pc.com_as_vigas_de_apoio(viga, entrada, recebem, auxiliar)
+    for pecas in das_vigas.values():
+        viga, entrada = pecas[0].viga, pecas[0].entrada
         no_plano = math.cos(entrada.inclinacao) if entrada.inclinacao else 1.0
         achadas = []
-        for p, q, x0, x1, *_dentes in pc.vaos_da_viga(viga, entrada, recebem, folga, auxiliar):
-            balanco = pc._em_balanco(entrada, p, q)
-            de, ate = p.apoio.centro if p.apoio else -math.inf, q.apoio.centro if q.apoio else math.inf        # ponta livre
-            meio = sorted(x.centro for x in entrada.apoios if de < x.centro < ate)
-            for ponta, lado, de_la in ((p, "inicio", pc.DEPOIS), (q, "fim", pc.ANTES)):
+        for x in pecas:
+            balanco = pc._em_balanco(entrada, x.p, x.q)
+            for ponta, lado, de_la, giro in ((x.p, "inicio", pc.DEPOIS, x.giros[0]), (x.q, "fim", pc.ANTES, x.giros[1])):
                 if ponta.apoio is None:
                     continue
                 if pc._na_ponta(entrada, ponta.k, de_la):
@@ -90,10 +129,8 @@ def ligacoes(edificio, pavimento_id: str, ocorrencia: int, criterios=()) -> dict
                 else:
                     s = ponta.apoio.centro
                 face = max(s, ponta.apoio.s1) if lado == "inicio" else min(s, ponta.apoio.s0)
-                giro = _ponto_de_apoio(
-                    vista, planta, viga, entrada, recebem, ponta, lado, (x0, x1), consolos, ids.get(ponta.apoio.nome, ""), folga, fracao)
                 assenta = None if entrada.inclinacao else giro
-                seguinte = (meio[0] if lado == "inicio" else meio[-1]) * no_plano if meio else None
+                seguinte = (x.meio[0] if lado == "inicio" else x.meio[-1]).centro * no_plano if x.meio else None
                 na_viga = ponta.apoio.tipo != PILAR and assenta is not None and abs(assenta - s) > JUNTO
                 achadas.append((s * no_plano, face * no_plano, lado, balanco, {APOIO: assenta, VIGA_DE_APOIO:
                                 vigas.get(ponta.apoio.nome, "") if na_viga else "", PILAR_DO_APOIO:

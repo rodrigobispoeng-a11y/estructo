@@ -81,6 +81,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       25.0, 5.0, 100.0, "adimensional", "D-2820", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_forma_com_armadura", "Pré-moldados: fôrma da peça ao lado da armadura", _G,
                       True, 0.0, 0.0, "adimensional", "D-2820", _ESC, _DIM, tipo="sim/não"),
+    # PRE.13 (D-2971): armadura mínima, estribos por região e o pilar sozinho na montagem
+    DefinicaoCriterio("pre_moldados_taxa_minima_pilar", "Pré-moldados: taxa mínima de armadura longitudinal do pilar", _G,
+                      0.01, 0.0, 0.04, "adimensional", "D-2971", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_estribo_pilar", "Pré-moldados: espaçamento máximo dos estribos do pilar", _G,
+                      0.15, 0.05, 0.30, "dimensao_secao", "D-2971", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_estribo_consolo", "Pré-moldados: espaçamento dos estribos do pilar abaixo do consolo", _G,
+                      0.05, 0.03, 0.30, "dimensao_secao", "D-2971", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_estribo_embutimento", "Pré-moldados: espaçamento dos estribos do pilar no trecho dentro do cálice", _G,
+                      0.10, 0.03, 0.30, "dimensao_secao", "D-2971", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_pilar_montagem", "Pré-moldados: pilar sozinho na montagem, com as vigas de um lado só, na armadura dele", _G,
+                      True, 0.0, 0.0, "adimensional", "D-2971 (NBR 9062:2017, 5.1.2.3 e 5.2.3)", _ESC, _DIM, tipo="sim/não"),
     # PRE.16c (D-2821): pontas da viga
     DefinicaoCriterio("pre_moldados_hd_apoio", "Pré-moldados: força horizontal no apoio da viga, fração da reação vertical", _G,
                       0.20, 0.08, 1.0, "adimensional", "D-2823 (NBR 9062:2017, 7.3.9)", _ESC, _DIM),

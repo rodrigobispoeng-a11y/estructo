@@ -168,7 +168,7 @@ def test_a_pendencia_volta_ao_apagar_o_consolo():
 
 
 def test_peso_do_pilar_com_o_consolo():
-    """Consolo 40 × 40 × 20/40: 0,40 · 0,40 · (0,20 + 0,20 / 2) = 0,048 m³ → 1,2 kN a mais no pilar, e o aviso PRE-15."""
+    """Consolo 40 × 40 × 20/40: 0,40 · 0,40 · (0,20 + 0,20 / 2) = 0,048 m³ → 1,2 kN a mais no pilar."""
     p, e, _v = com_consolos()
     com = next(x for x in pc.pecas(e) if x.nome == "P1")
     e.pavimentos[1].consolos.clear()
@@ -179,11 +179,15 @@ def test_peso_do_pilar_com_o_consolo():
     assert com.consolos[0][0] == pytest.approx(0.60 + 4.00 - 0.61)
 
 
-def test_aviso_do_consolo_so_quando_ha():
+def test_aviso_do_consolo_so_na_viga():
+    """PRE.13: o do pilar está no desenho e no cálculo; o aviso fica para o consolo na lateral da viga, que a fôrma dela não mostra."""
+    from dataclasses import replace
     _p, e, _v = com_consolos()
-    assert "PRE-15" in dict(pc.avisos(e))
-    e.pavimentos[1].consolos.clear()
     assert "PRE-15" not in dict(pc.avisos(e))
+    lista = pc.pecas(e)
+    do_pilar = next(x.consolos for x in lista if x.consolos)
+    na_viga = [replace(x, consolos=do_pilar) if x.elemento == pc.VIGA else x for x in lista]
+    assert "V1" in dict(pc.avisos(e, lista=na_viga))["PRE-15"]
 
 
 def test_consolo_novo_cabe_na_viga_de_apoio_em_todas_as_repeticoes():

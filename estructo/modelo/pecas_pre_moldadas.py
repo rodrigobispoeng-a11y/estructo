@@ -859,10 +859,10 @@ def avisos(edificio, criterios=(), lista=None) -> list[tuple[str, str]]:
     if alcas:
         saida.append(("PRE-20", f"a distância digitada da alça à ponta passa de {ALCA_MAXIMA * 100:.0f} % do comprimento; as alças ficaram nesse limite: "
                                 f"{_nomes(alcas)}."))
-    com_consolo = list(dict.fromkeys(p.nome for p in lista if p.consolos))
+    com_consolo = list(dict.fromkeys(p.nome for p in lista if p.consolos and p.elemento == VIGA))
     if com_consolo:
-        saida.append(("PRE-15", "o cálculo do pilar não conta a excentricidade da carga nos consolos, e o consolo na lateral da "
-                                f"viga conta no peso mas não sai no desenho de fôrma dela: {_nomes(com_consolo)}."))
+        saida.append(("PRE-15", "o consolo na lateral da viga conta no peso dela, mas não sai no desenho de fôrma: "
+                                f"{_nomes(com_consolo)}."))
     soltos_da_peca = [p.nome for p in lista if p.elemento == PILAR and any(
         s > p.comprimento + TOL or s - h_ponta - h_misula < -TOL for s, *_onde, h_ponta, h_misula in p.consolos)]
     if soltos_da_peca:

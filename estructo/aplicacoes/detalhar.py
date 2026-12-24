@@ -242,7 +242,7 @@ def _interacao_agregada(projeto, edificio, com_blocos):
     try:
         m = mc.calcular(projeto, edificio)
         return m, [f"Interação solo-estrutura, pórtico: {a}" for a in m.avisos] + [
-            f"{e.nome}: na interação solo-estrutura, {e.situacao[0].lower()}{e.situacao[1:]}" for e in m.elementos if e.situacao != mc.ATENDE]
+            f"{e.nome}: na interação solo-estrutura, {e.situacao[0].lower()}{e.situacao[1:]}" for e in (*m.elementos, *m.tubuloes) if e.situacao != mc.ATENDE]
     except Exception as erro:            # noqa: BLE001 (o pórtico que não resolve não tira os outros detalhes)
         return None, [f"Estacas sem os esforços da interação solo-estrutura, armadas pela carga admissível: {erro}"]
 

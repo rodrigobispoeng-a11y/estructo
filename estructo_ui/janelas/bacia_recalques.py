@@ -109,7 +109,7 @@ class PainelBacia(QWidget):
 
     def mostrar(self, modelo, combinacao: str | None, molas: str | None) -> None:
         if modelo is None or not modelo.elementos:
-            self.texto.setText("")
+            self.texto.setText("A bacia de recalques é a das estacas. O recalque de cada tubulão está na tabela acima." if modelo is not None and modelo.tubuloes else "")
             self.mapa.limpar()
             for t in (self.pilares, self.distorcoes):
                 self._preencher(t, (), [])
@@ -118,8 +118,10 @@ class PainelBacia(QWidget):
         self.mapa.mostrar(b, modelo)
         n, varios = un.formatar_numero, len(modelo.modelos) > 1
         fora = [f"{modelo.sapatas} " + ("sapata" if modelo.sapatas == 1 else "sapatas")] if modelo.sapatas else []
+        if modelo.tubuloes:
+            fora.append(f"{len(modelo.tubuloes)} " + ("tubulão" if len(modelo.tubuloes) == 1 else "tubulões"))
         if modelo.fora:
-            fora.append(f"{len(modelo.fora)} " + ("bloco" if len(modelo.fora) == 1 else "blocos") + " sem as molas do solo")
+            fora.append(f"{len(modelo.fora)} " + ("fundação" if len(modelo.fora) == 1 else "fundações") + " sem as molas do solo")
         self.texto.setText((f"Na {combinacao}" if combinacao else "Na envoltória de serviço (característica)")
                            + f": o mapa é o recalque do terreno na cota {n(b.cota, 2)} m, a média das pontas, em mm, pelas cargas de todas as estacas; no "
                            "pilar, o do bloco, com o encurtamento da estaca e os fatores das molas." + (f" Fora da bacia: {' e '.join(fora)}." if fora else ""))

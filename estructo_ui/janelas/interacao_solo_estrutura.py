@@ -1,7 +1,8 @@
 """SE.7: janela «Interação solo-estrutura» (Análise › Modelos › Fundação e solo).
 
 O fluxo é o do programa de referência: os critérios (sondagens, voltas das reações e fatores das molas), o processamento do modelo conjunto
-e os resultados de cada bloco sobre estacas (cargas, capacidade, recalque, molas do solo, esforços com envoltória e diagramas em elevação). A
+e os resultados de cada bloco sobre estacas e de cada tubulão (cargas, capacidade ou tensão na base, recalque, molas do solo, esforços com
+envoltória, armadura e diagramas em elevação). A
 fundação só entra no pórtico do edifício quando o engenheiro a agrega. Forças na unidade do projeto (tf no perfil TQS). O cálculo é
 `estructo.fundacoes.interacao.modelo_conjunto`, fora da linha da interface. Não é modal.
 """
@@ -42,6 +43,7 @@ from estructo.fundacoes.blocos import cargas as cb
 from estructo.fundacoes.interacao import capacidade
 from estructo.fundacoes.interacao import modelo_conjunto as mc
 from estructo.fundacoes.interacao import tensoes as te
+from estructo.fundacoes.interacao import tubuloes_do_conjunto as tuc
 from estructo_ui.janelas.bacia_recalques import PainelBacia
 from estructo_ui.janelas.figura_fuste import DIAGRAMAS, FiguraFuste
 from estructo_ui.janelas import esforcos_fundacao as ef
@@ -70,6 +72,14 @@ def _n(v: float, casas: int) -> str:
 
 def _forca(v: float, casas: int = 1) -> str:
     return _n(un.em_apresentacao(v, "forca"), casas)
+
+
+def _pressao(v: float) -> str:
+    return _n(un.em_apresentacao(v, "pressao"), 2)
+
+
+def _e_tubulao(e) -> bool:
+    return isinstance(e, tuc.ElementoTubulao)
 
 
 def criterios_com(projeto, edificio, valores: dict[str, float]) -> list:
@@ -126,7 +136,7 @@ class JanelaInteracao(QDialog):
         col.setContentsMargins(0, 0, 0, 0)
         botoes = QHBoxLayout()
         self.botao_processar = self._botao("processarInteracao", "processar_global", "Processar\no conjunto",
-                                           "Aplica os critérios e resolve o edifício com as estacas e as molas do solo")
+                                           "Aplica os critérios e resolve o edifício com as estacas, os tubulões e as molas do solo")
         self.botao_processar.clicked.connect(self.processar)
         self.botao_agregar = self._botao("agregarInteracao", "interacao_solo", "Agregar\nao pórtico",
                                          "Ligado: o pórtico do edifício passa a usar estas fundações, com as molas do solo a cada metro, em "
@@ -154,7 +164,7 @@ class JanelaInteracao(QDialog):
 
         solo = QGroupBox("Molas do solo")
         g = QVBoxLayout(solo)
-        g.addWidget(QLabel("Sondagens de cada bloco"))
+        g.addWidget(QLabel("Sondagens de cada fundação"))
         self.sondagens = QComboBox()
         self.sondagens.setObjectName("sondagensInteracao")
         self.sondagens.addItems(OPCOES_SONDAGENS)
@@ -185,7 +195,7 @@ class JanelaInteracao(QDialog):
                 campo.setDecimals(2)
                 self.fatores[f"portico_molas_{lado}_{m}"] = campo
                 g.addWidget(campo, ln + 1, c + 1)
-        texto = QLabel("As molas mínimas e máximas dão a envoltória das estacas; as do pórtico entram no edifício quando a fundação é agregada.")
+        texto = QLabel("As molas mínimas e máximas dão a envoltória da fundação; as do pórtico entram no edifício quando a fundação é agregada.")
         texto.setWordWrap(True)
         pintar(texto, lambda: f"color:{CORES.texto_secundario};")
         g.addWidget(texto, len(MODELOS) + 1, 0, 1, 3)
@@ -239,14 +249,20 @@ class JanelaInteracao(QDialog):
         cima = QSplitter(Qt.Orientation.Horizontal)
         self.tabela_blocos, self.tabela_estacas = self._tabela("blocosInteracao"), self._tabela("estacasInteracao")
         self.titulo_estacas = QLabel("Estacas")
-        for titulo, tabela in ((QLabel("Blocos sobre estacas"), self.tabela_blocos), (self.titulo_estacas, self.tabela_estacas)):
-            titulo.setStyleSheet("font-weight:600;")
-            w = QWidget()
-            c = QVBoxLayout(w)
-            c.setContentsMargins(0, 0, 0, 0)
-            c.addWidget(titulo)
-            c.addWidget(tabela, 1)
-            cima.addWidget(w)
+        self.tabela_tubuloes = self._tabela("tubuloesInteracao")
+        self.fundacoes = QTabWidget()
+        self.fundacoes.setObjectName("fundacoesInteracao")
+        self.fundacoes.addTab(self.tabela_blocos, "Blocos sobre estacas")
+        self.fundacoes.addTab(self.tabela_tubuloes, "Tubulões")
+        self.fundacoes.setTabVisible(1, False)
+        cima.addWidget(self.fundacoes)
+        self.titulo_estacas.setStyleSheet("font-weight:600;")
+        w = QWidget()
+        c = QVBoxLayout(w)
+        c.setContentsMargins(0, 6, 0, 0)
+        c.addWidget(self.titulo_estacas)
+        c.addWidget(self.tabela_estacas, 1)
+        cima.addWidget(w)
         cima.setSizes([700, 450])
         divisor.addWidget(cima)
 
@@ -296,8 +312,10 @@ class JanelaInteracao(QDialog):
         col.addWidget(self.abas, 1)
         divisor.addWidget(baixo)
         divisor.setSizes([230, 580])
-        self.tabela_blocos.itemSelectionChanged.connect(self._trocou_bloco)
-        self.tabela_blocos.itemDoubleClicked.connect(self._na_planta)
+        self.fundacoes.currentChanged.connect(self._trocou_bloco)
+        for tabela in (self.tabela_blocos, self.tabela_tubuloes):
+            tabela.itemSelectionChanged.connect(self._trocou_bloco)
+            tabela.itemDoubleClicked.connect(self._na_planta)
         self.tabela_estacas.itemSelectionChanged.connect(self._detalhe)
         self.tabela_estacas.itemSelectionChanged.connect(self._da_aba)
         for campo in (self.combinacao, self.molas):
@@ -374,24 +392,26 @@ class JanelaInteracao(QDialog):
 
     def _estado(self, texto: str = "", cor: str = "") -> None:
         if not texto and self.modelo is not None:
-            n, fora = sum(e.situacao != mc.ATENDE for e in self.modelo.elementos), len(self.modelo.fora)
-            total = len(self.modelo.elementos)
+            m = self.modelo
+            todos = (*m.elementos, *m.tubuloes)
+            n, fora, total = sum(e.situacao != mc.ATENDE for e in todos), len(m.fora), len(todos)
+            um, varios, limite = (("O bloco", "blocos", "à carga admissível") if not m.tubuloes else
+                                  ("O tubulão", "tubulões", "à tensão admissível") if not m.elementos else ("", "blocos e tubulões", "ao solo"))
             if not total:
-                texto, cor = "Nenhum bloco ficou com as molas do solo: veja os avisos.", "ambar"
+                texto, cor = "Nenhuma fundação ficou com as molas do solo: veja os avisos.", "ambar"
             elif n:
-                texto, cor = f"{n} de {total} blocos não " + ("atende." if n == 1 else "atendem."), "vermelho"
+                texto, cor = (f"{n} de {total} {varios} não " + ("atende." if n == 1 else "atendem.")) if total > 1 else f"{um or 'A fundação'} não atende.", "vermelho"
             else:
-                texto, cor = (f"Os {total} blocos atendem à carga admissível e ao recalque." if total > 1 else
-                              "O bloco atende à carga admissível e ao recalque."), "verde_ok"
+                texto, cor = (f"Os {total} {varios} atendem {limite} e ao recalque." if total > 1 else f"{um} atende {limite} e ao recalque."), "verde_ok"
                 if fora or self.modelo.avisos:
                     cor = "ambar"
                     texto += " Falta conferir: " + " e ".join(
-                        ([f"{fora} " + ("bloco fora" if fora == 1 else "blocos fora") + " do cálculo"] if fora else [])
+                        ([f"{fora} " + ("fundação fora" if fora == 1 else "fundações fora") + " do cálculo"] if fora else [])
                         + (["os avisos do pórtico"] if self.modelo.avisos else [])) + "."
         elif not texto:
             texto = "Confira os critérios e clique em Processar o conjunto."
-        self.botao_relatorio.setEnabled(self.modelo is not None and bool(self.modelo.elementos) and not self.valores() and not self._vencido)
-        self.botao_portico.setEnabled(self.modelo is not None and bool(self.modelo.elementos) and not self.valores() and not self._vencido)
+        self.botao_relatorio.setEnabled(self.modelo is not None and bool(self.modelo.elementos or self.modelo.tubuloes) and not self.valores() and not self._vencido)
+        self.botao_portico.setEnabled(self.modelo is not None and bool(self.modelo.elementos or self.modelo.tubuloes) and not self.valores() and not self._vencido)
         self.estado.setText(texto)
         # a função não guarda a janela: um ciclo rótulo-janela faria a coleta de lixo destruir a janela fora de ordem
         pintar(self.estado, lambda nome=cor or "ambar": f"font-weight:600; color:{getattr(CORES, nome)};")
@@ -429,7 +449,8 @@ class JanelaInteracao(QDialog):
         partes = ["Fundações agregadas ao pórtico: processe o edifício (F5) para levar o efeito às armaduras." if agregado else
                   "Fundações fora do pórtico do edifício: a base dos pilares segue os critérios."]
         if self.modelo is not None:
-            partes.append("Os esforços incluem o peso do bloco; não incluem o peso das estacas nem a majoração da 2ª ordem global.")
+            partes.append("Os esforços incluem o peso do bloco" + (" e o do tubulão" if self.modelo.tubuloes else "")
+                          + "; não incluem o peso das estacas nem a majoração da 2ª ordem global.")
             if self.modelo.sapatas:
                 partes.append(f"{self.modelo.sapatas} " + ("sapata fica" if self.modelo.sapatas == 1 else "sapatas ficam")
                               + " com a base dos critérios.")
@@ -440,7 +461,7 @@ class JanelaInteracao(QDialog):
         for campo in (self.combinacao, self.molas):
             campo.blockSignals(True)
             campo.clear()
-        linhas, avisos, por_aviso = [], [], {}
+        linhas, tubuloes, avisos, por_aviso = [], [], [], {}
         if m is not None:
             for e in m.elementos:
                 linhas.append(((e.nome, ", ".join(e.pilares),
@@ -452,9 +473,17 @@ class JanelaInteracao(QDialog):
                                "estaca, a carga " + ("da reação do pórtico" if e.da_reacao else "admissível do solo") + ". Dois cliques mostram o bloco na planta."))
                 for a in e.avisos:
                     por_aviso.setdefault(a, []).append(e.nome)
+            for e in m.tubuloes:
+                tubuloes.append(self._linha_do_tubulao(e))
+                for a in (*(f"{x.texto} ({x.referencia})" for x in e.faltas), *e.avisos):
+                    por_aviso.setdefault(a, []).append(e.nome)
             nomes = {b.id: b.nome for pav in self.edificio.pavimentos for b in getattr(pav, "blocos", ()) or ()}
+            dos_tubuloes = {t.id: t.nome for pav in self.edificio.pavimentos for t in getattr(pav, "tubuloes", ()) or ()}
             for ident, texto in m.fora:
-                linhas.append(((nomes.get(ident, "—"), *["—"] * 7, "Base dos critérios"), "", CORES.ambar, texto))
+                if ident in dos_tubuloes:
+                    tubuloes.append(((dos_tubuloes[ident], *["—"] * 7, "Base dos critérios"), "", CORES.ambar, texto))
+                else:
+                    linhas.append(((nomes.get(ident, "—"), *["—"] * 7, "Base dos critérios"), "", CORES.ambar, texto))
                 avisos.append(texto)
             avisos += [f"Pórtico: {a}" for a in m.avisos]
             avisos += [f"{', '.join(blocos)}: {a}" for a, blocos in por_aviso.items()]
@@ -469,6 +498,17 @@ class JanelaInteracao(QDialog):
             campo.blockSignals(False)
         self._preencher(self.tabela_blocos, ("Bloco", "Pilares", "Estacas", "Sondagens", f"Nk máx.\n({f})",
                                              f"Admissível\n({f})", "Nk/Adm.", "Recalque\n(mm)", "Situação"), linhas, (0, 1, 2, 3, 8))
+        u = un.unidade_de_apresentacao("pressao")
+        self._preencher(self.tabela_tubuloes, ("Tubulão", "Pilares", "Fuste / base (cm)\n× comprimento", f"σ máx.\n({u})", f"σ adm.\n({u})", "σ/σadm", "Base\ncomprimida", "Recalque\n(mm)", "Situação"),
+                        tubuloes, (0, 1, 2, 8))
+        self.fundacoes.blockSignals(True)
+        self.fundacoes.setTabVisible(1, bool(tubuloes))
+        self.fundacoes.setTabVisible(0, bool(linhas) or not tubuloes)
+        if tubuloes and not linhas:
+            self.fundacoes.setCurrentIndex(1)
+        elif not tubuloes:
+            self.fundacoes.setCurrentIndex(0)
+        self.fundacoes.blockSignals(False)
         self.avisos.setText("\n\n".join(f"{a[0].upper()}{a[1:]}" for a in avisos))
         self.titulo_avisos.setVisible(bool(avisos))
         self._estado()
@@ -480,8 +520,42 @@ class JanelaInteracao(QDialog):
         dado = tabela.item(i, 0).data(DADO) if i >= 0 and tabela.item(i, 0) is not None else None
         return None if dado == "" else dado
 
-    def _trocou_bloco(self) -> None:
-        e, f = self._escolhido(self.tabela_blocos), un.unidade_de_apresentacao("forca")
+    def _fundacao(self):
+        """O bloco ou o tubulão escolhido na aba à vista."""
+        return self._escolhido(self.tabela_tubuloes if self.fundacoes.currentIndex() == 1 else self.tabela_blocos)
+
+    @staticmethod
+    def _linha_do_tubulao(e) -> tuple:
+        g, pior, f, u = e.geometria, e.pior, un.unidade_de_apresentacao("forca"), un.unidade_de_apresentacao("pressao")
+        t = pior.verificacao.tensoes
+        return ((e.nome, ", ".join(e.pilares), f"ø{_n(100 * g.fuste, 0)} / ø{_n(100 * g.base, 0)} × {_n(g.comprimento, 1)} m",
+                 _pressao(t.maxima) if t else "—", _pressao(pior.verificacao.admissivel), _n(pior.aproveitamento, 2) if t else "—",
+                 f"{_n(100 * e.comprimida, 0)} %", _n(1000 * e.recalque, 1), e.situacao), e, CORES.verde_ok if e.situacao == mc.ATENDE else CORES.vermelho,
+                f"Pavimento {e.pavimento}. Solo: {e.sondagem}. N no fundo até {_forca(e.nk_max)} {f}, com o peso próprio de {_forca(e.peso)} {f}. Tensão admissível {_pressao(e.solo.tensao)} {u} "
+                f"por {e.solo.regra}, 15 % maior nas combinações com vento. CRV {_n(un.em_apresentacao(e.solo.kv, 'forca'), 0)} {f}/m³. Dois cliques mostram o "
+                "tubulão na planta." + (f" {e.sem_armadura}" if e.sem_armadura else ""))
+
+    def _bases_do_tubulao(self, e) -> None:
+        f, mom, u = (un.unidade_de_apresentacao(k) for k in ("forca", "momento", "pressao"))
+        varios, linhas = len(self.modelo.modelos) > 1, []
+        for c in e.casos:
+            t = c.verificacao.tensoes
+            linhas.append(((c.combinacao, *([NOME_MODELO[c.modelo].capitalize()] if varios else []), _forca(c.n), _n(un.em_apresentacao(c.m, "momento"), 2),
+                            *((_pressao(t.maxima), _pressao(t.minima)) if t else ("—", "—")), _pressao(c.verificacao.admissivel),
+                            f"{_n(100 * t.comprimida, 0)} %" if t else "0 %", _n(1000 * c.verificacao.recalque, 1),
+                            "Atende" if c.verificacao.atende else "Não atende"), 0, CORES.verde_ok if c.verificacao.atende else CORES.vermelho,
+                           "" if t else "A base não se equilibra: tração ou resultante fora dela."))
+        self.titulo_estacas.setText(f"Base do tubulão {e.nome} nas combinações características")
+        self._preencher(self.tabela_estacas, ("Combinação", *(["Molas"] if varios else []), f"N no fundo\n({f})", f"M no fundo\n({mom})", f"σ máx.\n({u})",
+                                              f"σ mín.\n({u})", f"σ adm.\n({u})", "Base\ncomprimida", "Recalque\n(mm)", "Situação"), linhas)
+
+    def _trocou_bloco(self, *_a) -> None:
+        e, f = self._fundacao(), un.unidade_de_apresentacao("forca")
+        if _e_tubulao(e):
+            self._bases_do_tubulao(e)
+            self._detalhe()
+            self._da_aba()
+            return
         linhas = []
         for i, s in enumerate(e.estacas if e is not None else ()):
             razao = max(capacidade.verificar_estaca(e.capacidade, q).carga for q in (s.nk_max, s.nk_min))
@@ -507,10 +581,13 @@ class JanelaInteracao(QDialog):
             self.bacia.mostrar(self.modelo, self.combinacao.currentData(), self.molas.currentData())
 
     def _tensoes(self) -> None:
-        e, i = self._escolhido(self.tabela_blocos), self._escolhido(self.tabela_estacas)
+        e, i = self._fundacao(), self._escolhido(self.tabela_estacas)
         if e is None or i is None:
             self.texto_tensoes.setText("")
             self._preencher(self.tabela_tensoes, (), [])
+            return
+        if _e_tubulao(e):
+            self._tensoes_do_tubulao(e)
             return
         nome = self.combinacao.currentData()
         t, u = te.da_estaca(self.modelo, e.id, i, nome, self.molas.currentData()), un.unidade_de_apresentacao("pressao")
@@ -538,17 +615,33 @@ class JanelaInteracao(QDialog):
         self._preencher(self.tabela_tensoes, ("Trecho (cotas em m)", "Solo", f"Tensão ({u})", f"Na ruptura ({u})", "Mobilizado", "Combinação",
                                               *(["Molas"] if varios else [])), linhas, (0, 1, 5, 6))
 
+    def _tensoes_do_tubulao(self, e) -> None:
+        c, u = e.pior, un.unidade_de_apresentacao("pressao")
+        t = c.verificacao.tensoes
+        self.texto_tensoes.setText(
+            f"<b>Base do tubulão {e.nome}</b>, ø{_n(100 * e.geometria.base, 0)} cm na cota {_n(e.base.cota, 2)} m. "
+            + (f"Tensão no solo de {_pressao(t.minima)} a {_pressao(t.maxima)} {u} na {c.combinacao}, a que governa" if t else
+               f"Na {c.combinacao} a base não se equilibra: tração ou resultante fora dela")
+            + f". Admissível: {_pressao(e.solo.tensao)} {u}, por {e.solo.regra}. O atrito do fuste não conta.")
+        self._preencher(self.tabela_tensoes, ("Memória do CRV e da tensão admissível",), [((m,), None, None, "") for m in e.solo.memoria], (0,))
+
     def _armadura(self) -> None:
-        e, i = self._escolhido(self.tabela_blocos), self._escolhido(self.tabela_estacas)
+        e, i = self._fundacao(), self._escolhido(self.tabela_estacas)
         if e is None or i is None:
             self.texto_armadura.setText("")
             self._preencher(self.tabela_armadura, (), [])
             return
+        tubulao = _e_tubulao(e)
+        if tubulao and e.id in self.modelo.sem_armadura:
+            self.texto_armadura.setText(f"Fuste do tubulão {e.nome}: {self.modelo.sem_armadura[e.id]}")
+            self._preencher(self.tabela_armadura, (), [])
+            return
         a = self.modelo.armadura(e.id, i)
         r = a.resultado
-        self.texto_armadura.setText(f"Estaca {e.estacas[i].nome} do bloco {e.nome}: {a.texto}. Aproveitamento {_n(r.uso_flexao, 2)} na flexão e "
+        quem = f"Fuste do tubulão {e.nome}" if tubulao else f"Estaca {e.estacas[i].nome} do bloco {e.nome}"
+        self.texto_armadura.setText(f"{quem}: {a.texto}. Aproveitamento {_n(r.uso_flexao, 2)} na flexão e "
                                     f"{_n(r.uso_cisalhamento, 2)} no cisalhamento, em todas as combinações de ELU (z: profundidade da boca do furo)." if a.adotada else
-                                    f"Estaca {e.estacas[i].nome} do bloco {e.nome}: nenhum arranjo de barras atende. Aumente o diâmetro ou o número de estacas.")
+                                    f"{quem}: nenhum arranjo de barras atende. Aumente o diâmetro" + (" do fuste." if tubulao else " ou o número de estacas."))
         self._preencher(self.tabela_armadura, ("Verificação", "Calculado", "Limite", "Referência", "Situação"),
                         [((v.item, v.calculado, v.limite, v.referencia, "Atende" if v.ok else "Não atende"), None,
                           CORES.verde_ok if v.ok else CORES.vermelho, "") for v in a.verificacoes], (0, 1, 2, 3, 4))
@@ -574,7 +667,7 @@ class JanelaInteracao(QDialog):
         return ENVOLTORIAS[i][1] if 0 <= i < len(ENVOLTORIAS) else None
 
     def _detalhe(self, *_a) -> None:
-        e, i = self._escolhido(self.tabela_blocos), self._escolhido(self.tabela_estacas)
+        e, i = self._fundacao(), self._escolhido(self.tabela_estacas)
         if e is None or i is None or self.combinacao.currentIndex() < 0:
             self.figura.limpar()
             for t in (self.tabela_extremos, self.tabela_molas):
@@ -616,7 +709,7 @@ class JanelaInteracao(QDialog):
                                             *(f"CRH{n} ({u})" for n in nomes)), linhas, (2,))
 
     def _na_planta(self, *_a) -> None:
-        e = self._escolhido(self.tabela_blocos)
+        e = self._fundacao()
         if e is not None and self.ir_para is not None:
             self.ir_para(e)
 
@@ -641,7 +734,7 @@ def abrir(principal, edificio, calcular=None) -> JanelaInteracao:
         if principal.projeto is projeto:
             principal.abrir_visualizador_esforcos(ef.PREFIXO + mbl.MINIMO, "N")
 
-    planta = {b.id: pav.id for pav in edificio.pavimentos for b in getattr(pav, "blocos", ()) or ()}
+    planta = {b.id: pav.id for pav in edificio.pavimentos for lista in ("blocos", "tubuloes") for b in getattr(pav, lista, ()) or ()}
     ir = getattr(principal, "ir_para_aviso", None)
     janela = JanelaInteracao(projeto, edificio, principal, configurar=configurar, calcular=calcular or processar,
                              ir_para=(lambda e: ir(planta[e.id], e.id)) if ir else None, no_portico=no_portico)

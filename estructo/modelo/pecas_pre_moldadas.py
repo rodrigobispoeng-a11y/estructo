@@ -71,6 +71,7 @@ class Peca:
     eixo_quebrado: bool = False     # pilar inclinado com um desvio por lance: o comprimento sai pelo eixo reto
     dentes: tuple = (None, None)    # viga: (comprimento, altura desde o topo) do dente em cada ponta
     dentes_de_fora: bool = False    # dente pedido que não cabe na peça e ficou de fora
+    cota_base: float | None = None  # pilar em pé: nível da ponta de baixo
     com_capa: bool = False          # viga com concreto moldado no local por cima (fora do volume e do peso da peça)
     consolos: tuple = ()            # (s do topo ou do eixo, direção, afastamento, medidas da família), fundidos com a peça
     dobras: tuple = ()              # viga que não é reta em planta: (s, giro em graus) de cada dobra do eixo
@@ -740,7 +741,8 @@ def _do_pilar(edificio, pilar) -> Peca | None:
                 consolos += [((s.z1 - z0) * k, float(c.direcao), float(c.afastamento), f.b, f.comprimento, f.h_ponta, f.h_misula)
                              for s in solidos_do_consolo(edificio, c, pav.id)]
     return Peca(PILAR, pilar.id, pilar.nasce_pavimento_id, nome_exibido(pilar), _no_canto(trechos), embutimento=embutimento,
-                consolos=tuple(sorted(consolos)), sem_embutimento=na_fundacao and embutimento <= TOL,
+                cota_base=None if k != 1.0 else z0, consolos=tuple(sorted(consolos)),
+                sem_embutimento=na_fundacao and embutimento <= TOL,
                 eixo_quebrado=k != 1.0 and bool(getattr(pilar, "eixo_por_lance", False)))
 
 
@@ -755,6 +757,22 @@ def _na_forma(pilar, prisma, inclinado: bool) -> tuple:
         contorno = _contorno_vertical(p, p.lance(prisma.pavimento_id))
     c, s = math.cos(pilar.angulo), math.sin(pilar.angulo)
     return tuple(((x - pilar.x) * c + (y - pilar.y) * s, -(x - pilar.x) * s + (y - pilar.y) * c) for x, y in contorno)
+
+
+FURO_DA_ALCA = 0.20             # afastamento mínimo entre o furo de levantamento e a alça, m (D-2820)
+
+
+def pontos_do_pilar(edificio, comprimento: float, criterios=()) -> tuple[float, float]:
+    """(distância das alças às pontas, distância do furo de levantamento ao topo), m, pelos critérios (D-2820). O furo fica
+    sempre na metade de cima e, na peça curta, abaixo da alça, a `FURO_DA_ALCA` dela. As duas de 5 em 5 cm."""
+    def v(chave):
+        return _criterio("pre_moldados_" + chave, edificio, criterios)
+    furo = min(max(v("furo_pilar") * comprimento, v("furo_pilar_min")), v("furo_pilar_max"))
+    alca = round(v("alca_pilar") * comprimento / 0.05) * 0.05
+    furo = round(min(furo, 0.45 * comprimento) / 0.05) * 0.05
+    if abs(furo - alca) < FURO_DA_ALCA - 1e-9:
+        furo = alca + FURO_DA_ALCA
+    return round(alca, 3), round(furo, 3)
 
 
 # --- grupos e avisos --------------------------------------------------------------------------------

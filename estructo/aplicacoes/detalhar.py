@@ -194,10 +194,18 @@ def _pilares(projeto, edificio, proc=None, so_do_detalhe=None, pavimentos=None):
     # com o processamento (fatia de pilares): a armação dimensionada e os critérios do detalhamento (modelo, posição
     # do estribo, escalas); sem ele, a armação de partida (D-353)
     res, esf = (proc.resultados, proc.esforcos) if proc is not None else (None, None)
+    arranque = pm.opcoes_de_arranque(projeto, edificio)                 # U.13e3f (D-317)
+    # PRE.16b: o pilar pré-moldado sai por peça inteira, com a armadura única
+    from estructo.aplicacoes import peca_pre_moldada_armadura as pa
+    pecas, avisos_pecas, feitos = pa.documentos(edificio, esf, getattr(projeto, "criterios", ()) or (), arranque,
+                                                so_do_detalhe, res, traspasse)
+    so_pilares = None if pavimentos is None else pilares_do_pavimento(edificio, pavimentos)
     docs, avisos = pm.documentos(edificio, res, esf, traspasse, detalhe=pm.opcoes_de_detalhamento(projeto, edificio),
-                                 arranque=pm.opcoes_de_arranque(projeto, edificio),     # U.13e3f (D-317)
-                                 so_do_detalhe=so_do_detalhe,
-                                 so_pilares=None if pavimentos is None else pilares_do_pavimento(edificio, pavimentos))
+                                 arranque=arranque, so_do_detalhe=so_do_detalhe, fora=feitos,
+                                 so_pilares=so_pilares)
+    if so_pilares is not None:                       # G.9: do pavimento isolado, só as peças dos pilares dele
+        pecas = [d for d in pecas if _nomes(chave(d)) & so_pilares]
+    docs, avisos = pecas + docs, avisos_pecas + avisos
     for d in docs:
         d.pavimento_id = ""                                          # folha do edifício
     return docs, avisos

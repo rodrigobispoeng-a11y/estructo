@@ -387,9 +387,10 @@ def _sem_par(baixo, cima, n: int) -> list[int]:
 
 
 def _secao_deitada(la, arranjo):
-    """(B, H, nx, ny, girada) da seção retangular com a maior dimensão na horizontal (pedido de 15/11/2026)."""
+    """(B, H, nx, ny, girada) da seção retangular com a maior dimensão na horizontal (pedido de 15/11/2026); a da peça
+    pré-moldada fica como na planta e na fôrma ao lado (`como_na_planta`, PRE.16b)."""
     nx, ny = arranjo
-    if la.h > la.b + 1e-12:
+    if not getattr(la, "como_na_planta", False) and la.h > la.b + 1e-12:
         return la.h, la.b, ny, nx, True
     return la.b, la.h, nx, ny, False
 

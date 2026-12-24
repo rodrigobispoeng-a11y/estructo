@@ -72,7 +72,8 @@ def gravar_ultima(janela, caminho: str) -> str:
     p = [f"<h2>3 Carga última: {html.escape(r.combinacao)}</h2>",
          "<p>Campos de tensão compatíveis (Kaufmann et al., 2020): concreto sem resistência à tração, com a compressão reduzida pela "
          "fissuração, e barras com "
-         + ("o enrijecimento do concreto entre fissuras" if a.enrijecimento else "a rigidez só do aço")
+         + ("o enrijecimento do concreto entre fissuras" + (" e o arrancamento da barra onde a taxa não distribui as fissuras"
+                                                              if a.arrancamento else "") if a.enrijecimento else "a rigidez só do aço")
          + ". As ações da combinação crescem juntas até a peça não resistir mais. Barras ancoradas nas pontas.</p>",
          f"<p>γc = {numero(a.gama_c, 2)}, γs = {numero(a.gama_s, 2)}, αc = {numero(a.alfa_c, 2)}, fyk = {numero(a.fyk, 0)} MPa, "
          f"ftk = {numero(a.ftk, 0)} MPa, εuk = {numero(1000 * a.eps_uk, 1)} ‰.</p>",

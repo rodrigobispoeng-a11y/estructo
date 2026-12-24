@@ -195,6 +195,7 @@ class ConcretoArmado:
     ftk: float = 540.0
     eps_uk: float = 0.05
     enrijecimento: bool = True                 # enrijecimento à tração entre fissuras (TCM)
+    arrancamento: bool = True                  # nas barras de taxa abaixo da crítica, o modelo de arrancamento (POM)
 
 
 @dataclass

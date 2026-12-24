@@ -71,12 +71,18 @@ class MalhaPlana:
     fixos: dict[int, float]
     cargas: np.ndarray
     molas: np.ndarray
+    arrancamento: bool = True                     # barras de taxa abaixo da crítica pela eq. 3.6; senão, sem o concreto
     ndim: int = 2
     segmentos: list = field(default_factory=list)      # (barra, p0, p1) de cada trecho, na ordem dos segmentos
 
     @property
     def n_nos(self) -> int:
         return len(self.nos)
+
+    @property
+    def rho_critica(self) -> float:
+        """Taxa que distribui as fissuras (eq. 3.5)."""
+        return cs.rho_cr(self.concreto.fct, self.aco.fyd, self.aco.Es / self.concreto.E)
 
     def montar(self):
         elems = []
@@ -197,14 +203,29 @@ def taxas_efetivas(barras: list, espessura: float, contorno: np.ndarray, ft: flo
 
 
 # ------------------------------------------------------------------------------------------------ solução
+TB1_TB0 = 0.5                                     # aderência depois e antes do escoamento (τb1 = fct, τb0 = 2·fct; livro, 3.3.4)
+
+
+def eps_m_arrancamento(s: np.ndarray, aco: cs.Aco) -> np.ndarray:
+    """εm(σsr) da barra que atravessa uma fissura isolada, com taxa abaixo da crítica (modelo de arrancamento, eq. 3.6): a barra
+    escorrega dos dois lados da fissura até onde a aderência a ancora, e a abertura se reparte no comprimento que a ancora na
+    ruptura, l = Ø/(2·τb1)·[ft − fy·(1 − τb1/τb0)]. Nem a bitola nem a taxa ficam na expressão."""
+    fy, k = aco.fyd, TB1_TB0
+    base = aco.ftd - fy * (1 - k)
+    d = np.maximum(s - fy, 0.0)
+    return (np.minimum(s, fy) ** 2 * k / (2 * aco.Es) + d * fy / aco.Es + d * d / (2 * aco.Esh)) / base
+
+
 class _Aco:
     """σsr(εm) das barras em tabela: a eq. 3.3 (`cs._eps_m_tcm_vet`) dá εm(σ); os pontos são os cantos da lei e mais alguns
-    no ramo curvo, então a interpolação linear é a própria lei nos ramos retos e o módulo tangente sai junto."""
+    no ramo curvo, então a interpolação linear é a própria lei nos ramos retos e o módulo tangente sai junto. Nas barras de
+    `pom`, a lei do arrancamento; o começo dela é uma reta até a deformação de fissuração, como no enrijecimento (D-708 b)."""
     CURVO = 40
 
-    def __init__(self, phi, rho, tcm, aco: cs.Aco, fct: float, Ec: float) -> None:
+    def __init__(self, phi, rho, tcm, aco: cs.Aco, fct: float, Ec: float, pom=False) -> None:
         self.aco = aco
-        chaves, self.grupo = np.unique(np.column_stack([phi, np.where(tcm, rho, 0.0)]), axis=0, return_inverse=True)
+        lei = np.where(tcm, rho, np.where(pom, -1.0, 0.0))
+        chaves, self.grupo = np.unique(np.column_stack([np.where(lei > 0, phi, 0.0), lei]), axis=0, return_inverse=True)
         self.grupo = self.grupo.ravel()
         ey, eu = aco.fyd / aco.Es, aco.fyd / aco.Es + (aco.ftd - aco.fyd) / aco.Esh
         self.tab = []
@@ -217,6 +238,10 @@ class _Aco:
                 s2 = min(aco.fyd + 2 * fct * sr / ph, aco.ftd)
                 s = np.unique(np.concatenate([[0.0, min(s1, aco.fyd)], np.linspace(aco.fyd, s2, self.CURVO), [aco.ftd]]))
                 e = np.maximum.accumulate(cs._eps_m_tcm_vet(s, aco, fct, ph, rh, Ec)) + 1e-12 * np.arange(len(s))
+            elif rh < 0:
+                s1 = min(math.sqrt(2 * aco.Es / TB1_TB0 * (aco.ftd - aco.fyd * (1 - TB1_TB0)) * fct / Ec), aco.fyd)
+                s = np.unique(np.concatenate([[0.0], np.linspace(s1, aco.fyd, self.CURVO), np.linspace(aco.fyd, aco.ftd, self.CURVO)]))
+                e = eps_m_arrancamento(s, aco)
             self.tab.append((e, s))
         self.nua = (np.array([0.0, ey, eu]), np.array([0.0, aco.fyd, aco.ftd]))
 
@@ -305,7 +330,8 @@ class Solucao:
         self.glb = np.repeat(np.array([s.gl for s in segs], int).reshape(-1, 8), 2, axis=0)
         phi = np.array([s.barra.phi for s in segs for _ in s.b])
         rho = np.array([s.barra.rho_ef or 0.0 for s in segs for _ in s.b])
-        self.lei = _Aco(phi, rho, rho >= cs.rho_cr(self.c.fct, self.aco.fyd, self.aco.Es / self.Ec), self.aco, self.c.fct, self.Ec)
+        tcm = rho >= pl.rho_critica
+        self.lei = _Aco(phi, rho, tcm, self.aco, self.c.fct, self.Ec, pl.arrancamento & (rho > 0) & ~tcm)
         usados = np.zeros(nd, bool)
         usados[pl.quads.ravel() * 2] = usados[pl.quads.ravel() * 2 + 1] = True
         usados[list(pl.fixos)] = False
@@ -444,8 +470,9 @@ class Solucao:
         for k in range(1, len(estados)):
             (Pa, ua, da), (Pb, ub, db) = estados[k - 1], estados[k]
             if Pa < 1.0 < Pb and min(1 - Pa, Pb - 1) > 0.002:
-                for _ in range(4):
-                    a = (1.0 - Pa) / (Pb - Pa)
+                for it in range(12):
+                    # corda; a cada três passos, a metade: com a curva dobrada no intervalo, a corda anda pouco
+                    a = 0.5 if it % 3 == 2 else (1.0 - Pa) / (Pb - Pa)
                     d = da + a * (db - da)
                     novo = self.equilibrar(ua + a * (ub - ua), 1.0, d, inicio=k == 1)
                     if novo is None:
@@ -607,7 +634,7 @@ def montar(m: Modelo, combinacao: str, malha: mm.MalhaGerada | None = None) -> t
         raise ModeloInvalido(f"não há carga em «{combinacao}»")
     fixos = {2 * n + d: 0.0 for d, gl in enumerate((0, 2)) for n in np.flatnonzero(preso[:, gl]).tolist()}
     pl = MalhaPlana(nos, g.quads, t, placa, concreto, aco, E_placa.pop() if E_placa else 210000.0, barras, fixos,
-                    np.zeros(2 * len(nos)), mola[:, [0, 2]].ravel())
+                    np.zeros(2 * len(nos)), mola[:, [0, 2]].ravel(), a.arrancamento)
     return pl, g, [F[:, [0, 2]].ravel(), rho]
 
 
@@ -638,14 +665,13 @@ def calcular(m: Modelo, combinacao: str, malha: mm.MalhaGerada | None = None, av
     sig = np.take_along_axis(sig, np.abs(sig).argmax(axis=2)[..., None], axis=2)[..., 0] if sig.size else sig.reshape(len(us), 0)
     cq = g.quads[~pl.placa]
     no, pos = np.unique(cq, return_inverse=True)
-    if m.armado.enrijecimento:
-        critica = cs.rho_cr(pl.concreto.fct, pl.aco.fyd, pl.aco.Es / pl.concreto.E)
-        poucas = sorted({b.dono for (b, _p, _q), v in zip(pl.segmentos, np.abs(sig[-1])) if (b.rho_ef or 0.0) < critica
+    if m.armado.enrijecimento and not m.armado.arrancamento:
+        poucas = sorted({b.dono for (b, _p, _q), v in zip(pl.segmentos, np.abs(sig[-1])) if (b.rho_ef or 0.0) < pl.rho_critica
                          and v > 0.5 * pl.aco.fyd})
         if poucas:
             avisos.append(f"Armadura {', '.join(map(str, poucas[:8]))}{'…' if len(poucas) > 8 else ''} com menos aço que o preciso para "
-                          "distribuir as fissuras: entra sem o concreto entre elas e sem o arrancamento da barra (livro do CSFM, 6.4.3), e "
-                          "a carga última pode sair de 15 a 20 % acima da real.")
+                          "distribuir as fissuras: sem o arrancamento da barra (livro do CSFM, 6.4.3), a carga última pode sair de 15 a "
+                          "20 % acima da real. Ligue essa opção em Armaduras.")
     P = [float(e[0]) for e in estados]
     return ResultadoArmado(m, g, combinacao, P[-1], motivo, P, us.reshape(len(us), -1, 2), pl, no, pos.reshape(cq.shape), rho, sig,
                            avisos, s.B)

@@ -25,9 +25,9 @@ def cota_do_topo(sapata, cota_da_planta: float) -> float:
 
 
 def fundacao_do_pilar(pav, pilar_id: str):
-    """(combinado com Blocos, 13/11 16h49) A fundação da planta em que o pilar nasce: o `BlocoEstacas` ou a `Sapata`
-    que o lista em `pilares`, ou None."""
-    for f in (*getattr(pav, "blocos", ()), *getattr(pav, "sapatas", ())):
+    """(combinado com Blocos, 13/11 16h49) A fundação da planta em que o pilar nasce: o `BlocoEstacas`, a `Sapata` ou o
+    `Tubulao` que o lista em `pilares`, ou None."""
+    for f in (*getattr(pav, "blocos", ()), *getattr(pav, "sapatas", ()), *getattr(pav, "tubuloes", ())):
         if isinstance(f.pilares, list) and pilar_id in f.pilares:
             return f
     return None

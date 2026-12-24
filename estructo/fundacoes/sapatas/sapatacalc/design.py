@@ -352,10 +352,10 @@ class CargaPilar:
         pressão linear sobre a seção do pilar que reproduz N e o momento na direção do eixo."""
         p = self.pilar
         if eixo == 0:
-            c, dim, outro = p.x, p.bx, p.by
+            c, dim = p.x, p.bx
             m = self.My          # ex = My/N
         else:
-            c, dim, outro = p.y, p.by, p.bx
+            c, dim = p.y, p.by
             m = -self.Mx         # ey = −Mx/N
         u0, u1 = c-dim/2, c+dim/2
         if lado > 0:
@@ -1000,7 +1000,6 @@ def linhas_retangulares(p, dist, mx, my):
     malha de cantos põe 2k − 1 ramos por canto no contorno k. Devolve [[(contorno, (x, y))]], os
     ramos de cada linha na ordem ao longo dela."""
     ax, ay = p.bx/2, p.by/2
-    n = len(dist)
 
     def igual(m, a):
         return [0.] if m == 1 else [-a+2*a*k/(m-1) for k in range(m)]

@@ -89,7 +89,7 @@ def alongamentos(dimensionamento, ext_ini: float = 0.0, ext_fim: float = 0.0) ->
 
 
 def linha_do_cabo(prot, det, aj, nome: str = "C1", quantidade: int = 1, ponta: float = PONTA_PROTENSAO,
-                  massa_linear: float = MASSA_LINEAR[12.7]) -> LinhaCabo:
+                  massa_linear: float = MASSA_LINEAR[12.7], cabos: int = 1) -> LinhaCabo:
     """A linha da tabela do cabo médio dimensionado e detalhado (`det`, com os ajustes `aj` do editor)."""
     r = prot.dimensionamento
     a, p = ancoragens(det, aj)
@@ -97,7 +97,12 @@ def linha_do_cabo(prot, det, aj, nome: str = "C1", quantidade: int = 1, ponta: f
     total = sum(c.cordoalhas * _comprimento(c.pontos) for c in det.camadas) + ponta * a
     ext = max(det.comprimento / 100.0 - float(r.x[-1] - r.x[0]), 0.0) / 2.0
     ini, fim = alongamentos(r, ext, ext)
-    return LinhaCabo(nome, n, 12.7, int(quantidade), round(total / n, 1), round(total * quantidade, 1),
+    # «cabos»: as n cordoalhas em cabos iguais de n/cabos cordoalhas (Eng. Rodrigo, 19/12/2026, OBRA-15 VPROT303:
+    # «2 de 2», como o C3 do TQS); comprimento unitário, total e ancoragens não mudam
+    k = int(cabos or 1)
+    por = n // k if k > 1 and n % k == 0 else n
+    k = n // por
+    return LinhaCabo(nome, por, 12.7, int(quantidade) * k, round(total / n, 1), round(total * quantidade, 1),
                      a * quantidade, p * quantidade, 0, round(ini), round(fim), float(massa_linear))
 
 

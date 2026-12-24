@@ -55,8 +55,24 @@ def dados_da_viga(desenho: DesenhoTQS, arquivo: str = "") -> dict:
     furos = _furos_da_elevacao(desenho, faixas_da_elevacao)
     if furos:
         _ferros_dos_furos(desenho, lista, furos)
+    iguais = iguais_do_titulo(desenho)
     return {"origem": ORIGEM, "arquivo": arquivo, "ferros": lista, "avisos": list(desenho.avisos), "faces": faces,
-            **({"furos": furos} if furos else {})}
+            **({"furos": furos} if furos else {}), **({"iguais": iguais} if iguais else {})}
+
+
+# D-1762 (OBRA-15, 17/12/2026): vigas igualadas no TQS têm o desenho do grupo com o título «VPROT304=VPROT305» (o
+# primeiro nome é o da viga detalhada); os outros ficam com «detalhamento fora do projeto»
+TITULO_IGUAIS = re.compile(r"^\s*([A-Z]+\d+[A-Z]?(?:\s*=\s*[A-Z]+\d+[A-Z]?)+)\s*(?:\(\s*X?\s*\d+\s*X?\s*\))?\s*$",
+                           re.IGNORECASE)
+
+
+def iguais_do_titulo(desenho: DesenhoTQS) -> list[str]:
+    """Os nomes do título «Va=Vb=Vc» do desenho do TQS, na ordem; vazio se o desenho é de uma viga só."""
+    for t in desenho.textos:
+        m = TITULO_IGUAIS.match(t.texto)
+        if m:
+            return [n.strip().upper() for n in m.group(1).split("=")]
+    return []
 
 
 FURO_MIN_CM = 3.0          # X menor que isso não é furo (setas, marcas)

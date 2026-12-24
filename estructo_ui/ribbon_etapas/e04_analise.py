@@ -28,6 +28,14 @@ ETAPA = Etapa(4, "Análise", "resultados", (
     )),
     AbaRibbon("Estabilidade", (
         GrupoRibbon("Estabilidade", (_g("analise.estabilidade", "Estabilidade global", "estabilidade",
-                                        palavras=("gama z", "γz", "alfa")),), ("gama_z_nos_fixos",) + RIGIDEZ),
+                                        palavras=("gama z", "γz", "alfa")),
+                                     # NLFG.2 (VI.12): o pórtico com a rigidez da armadura detalhada
+                                     _g("analise.nlfg", "Pórtico não linear", "portico_nao_linear",
+                                        palavras=("NLFG", "NLF", "NLG", "não linearidade física", "2ª ordem",
+                                                  "rigidez secante", "N-M-1/r"))),
+                    ("gama_z_nos_fixos", "nlfg_compr_viga", "nlfg_compr_pilar", "nlfg_curva_obliqua",
+                     "nlfg_momento_por_gama_f3", "nlfg_voltas_rigidez", "nlfg_fluencia", "nlfg_desaprumo_x",
+                     "nlfg_desaprumo_y", "nlfg_momento_minimo", "nlfg_multiplicador_vigas",
+                     "nlfg_multiplicador_pilares") + RIGIDEZ),
     )),
 ))

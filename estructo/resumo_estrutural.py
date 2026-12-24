@@ -505,6 +505,76 @@ def _estabilidade(ctx, c) -> str:
     return "".join(corpo) + ("" if ok else _verifique())
 
 
+def _vento_sintetico(d) -> str:
+    """DIN.4: a tabela do vento sintético, com o critério dele ligado."""
+    from estructo import relatorios_resultados as rr
+    casos, n = [r for r in d.casos if r.sintetico is not None], rr._n
+    if not casos:
+        return ""
+    linhas = []
+    for r in casos:
+        s = r.sintetico
+        a = math.hypot(*s.aceleracao)
+        linhas.append([escape(r.caso), n(s.centro, 2), n(s.aceleracao[0], 3), n(s.aceleracao[1], 3), n(r.limite, 3),
+                       n(100.0 * math.hypot(*s.deslocamento), 2), n(a / r.aceleracao if r.aceleracao > 0.0 else None, 2)])
+    return ("<h3>Vento sintético</h3>"
+            + rr._tabela(["Caso", "Centro da rajada (m)", "Acel. X (m/s²)", "Acel. Y (m/s²)", "Limite (m/s²)",
+                          "Desloc. flutuante (cm)", "Sintético/norma"], linhas, ["left"] + ["right"] * 6)
+            + rr._notas("Resposta no tempo com 11 harmônicos de fases aleatórias (Franco) e o vento de um ano; valor característico de "
+                        "20 sorteios (95\u00a0%). Estudo de conforto: a verificação é a da tabela anterior."))
+
+
+def conforto_ao_vento(ctx, d) -> str:
+    """Acelerações por caso de vento (NBR 6123:2023, 9.6) e, embaixo, os modos do edifício e o vento com resposta dinâmica.
+    `d`: a `dinamica_vento.DinamicaDoVento` da estabilidade guardada; None: não calculada."""
+    from estructo import relatorios_resultados as rr
+    from estructo.analitico import dinamica_vento as dv
+    from estructo.analitico.vento import nome_do_caso
+    e, n, uf = ctx.edificio, rr._n, rr._u("forca")
+    escala = "Escala de percepção humana: imperceptível, perceptível, incômoda, muito incômoda, intolerável."
+    if not e.vento.informado:
+        return "<p>Sem casos de vento.</p>"
+    if d is None or not d.casos:
+        return (rr._tabela(["Caso", "Aceleração X (m/s²)", "Aceleração Y (m/s²)", "Percepção humana"],
+                           [[escape(nome_do_caso(k.angulo, 0)), "—", "—", "—"] for k in e.vento.casos],
+                           ["left", "center", "center", "center"])
+                + rr._notas("Acelerações máximas nas direções globais em cada caso de vento. Não calculadas: ligue a "
+                            "análise dinâmica do vento nos critérios do edifício (Análise global) e calcule a "
+                            "estabilidade global.", escala, *(f"Atenção: {escape(a.split(': ', 1)[-1])}." for a in getattr(d, "avisos", ()))))
+    ok = all(r.ok for r in d.casos)
+    corpo = [rr._tabela(
+        ["Caso", "Modo", "Freq. (Hz)", "Acel. X (m/s²)", "Acel. Y (m/s²)", "Limite (m/s²)", "Percepção", "Situação"],
+        [[escape(r.caso), str(r.modo), n(r.frequencia, 3), n(r.aceleracao_x, 3), n(r.aceleracao_y, 3), n(r.limite, 3),
+          r.percepcao, _situacao(r.ok)] for r in d.casos],
+        ["left", "center", "right", "right", "right", "right", "center", "center"]), "" if ok else _verifique(),
+        rr._notas("Acelerações máximas dos pisos (no centro de massa) nas direções globais, com o vento de um ano, e limite "
+                  f"para uso {d.uso} (NBR 6123, 9.6).", escala),
+        _vento_sintetico(d),
+        "<h3>Modos de vibração do edifício</h3>",
+        rr._tabela(["Modo", "Frequência (Hz)", "Período (s)", "Tipo", "Massa em X (%)", "Massa em Y (%)", "Torção (%)"],
+                   [[str(m.numero), n(m.frequencia, 3), n(1.0 / m.frequencia, 2), m.tipo[0].upper() + m.tipo[1:],
+                     *(n(100.0 * q, 1) for q in m.participacao)] for m in d.modos.modos],
+                   ["center", "right", "right", "center", "right", "right", "right"]),
+        rr._notas(f"Massa total {n(d.modos.massa_total, 0)} t. Participação: massa efetiva do modo sobre a total."),
+        "<h3>Vento com resposta dinâmica</h3>",
+        rr._tabela(["Caso", "Vp (m/s)", "Vp/(f·L)", "Fator ξ", f"Média ({uf})", f"Flutuante ({uf})", f"Total ({uf})",
+                    f"Estático ({uf})", "Dinâmico/estático"],
+                   [[escape(r.caso), n(r.projeto.vp, 1), n(r.projeto.vp_fl, 3), n(r.projeto.xi, 2),
+                     rr._g(sum(r.projeto.medias), "forca", 1), rr._g(sum(r.projeto.flutuantes), "forca", 1),
+                     rr._g(sum(r.projeto.forcas), "forca", 1), rr._g(r.estatica, "forca", 1),
+                     n(sum(r.projeto.forcas) / r.estatica if r.estatica > 0.0 else None, 2)] for r in d.casos],
+                   ["left"] + ["right"] * 8)]
+    no_portico = ctx.projeto is not None and dv.nivel_de_analise(ctx.projeto, e) == dv.FORCAS
+    avisos = list(d.avisos)
+    for r in d.casos:
+        avisos += [a for a in r.avisos if a not in avisos]
+    corpo.append(rr._notas(
+        f"Modelo discreto da NBR 6123, 9.4, no modo de flexão de cada direção; amortecimento {n(100 * d.amortecimento, 1)} %. "
+        + ("Estas forças substituem as estáticas no pórtico." if no_portico else
+           "O pórtico usa as forças estáticas (critério da análise dinâmica do vento)."), *(f"Atenção: {escape(a.split(': ', 1)[-1])}." for a in avisos)))
+    return "".join(corpo)
+
+
 def _els(ctx, c) -> str:
     from estructo import relatorios_resultados as rr
     e, n, rel = ctx.edificio, rr._n, estabilidade_do(ctx)
@@ -536,17 +606,7 @@ def _els(ctx, c) -> str:
         if falhou:
             corpo.append(_verifique())
     corpo.append("<h3>Conforto perante o vento</h3>")
-    if e.vento.informado:
-        from estructo.analitico.vento import nome_do_caso
-        corpo.append(rr._tabela(["Caso", "Aceleração X (m/s²)", "Aceleração Y (m/s²)", "Percepção humana"],
-                                [[escape(nome_do_caso(k.angulo, 0)), "—", "—", "—"] for k in e.vento.casos],
-                                ["left", "center", "center", "center"]))
-        corpo.append(rr._notas("Acelerações máximas nas direções globais em cada caso de vento. Não calculadas: a "
-                               "análise dinâmica do vento não foi executada.",
-                               "Escala de percepção humana: imperceptível, perceptível, incômoda, muito incômoda, "
-                               "intolerável."))
-    else:
-        corpo.append("<p>Sem casos de vento.</p>")
+    corpo.append(conforto_ao_vento(ctx, getattr(rel, "dinamica", None)))
     corpo.append("<h3>Flechas nos pavimentos</h3>")
     linhas, fora = [], False
     for p in pavimentos_de_cima(e):

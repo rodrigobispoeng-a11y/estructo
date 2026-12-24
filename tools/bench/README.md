@@ -24,6 +24,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `comparar_estr.py` | duas obras com o detalhamento gerado: folhas, documentos (com os DXF guardados) e vistas, sem os ids sorteados | `comparar_estr.py <raiz> <a.estr> <b.estr>` |
 | `gama_z_cargas.py` | γz, FAVt, α e deslocamentos por piso do modelo de cargas especiais, para comparar com o PORALF e o .RSX do TQS (D-2600) | `python -m tools.bench.gama_z_cargas [--tipos 16] [--pasta-tqs PASTA]` |
 | `deslocamentos_servico_cargas.py` | deslocamentos de serviço do vento e da grelha elástica do modelo de cargas × PORALF e .RSX do TQS (D-2603) | `python -m tools.bench.deslocamentos_servico_cargas --portico` ou `--grelha "Tipo 1" --gre G --rsx R` |
+| `dinamica_tqs.py` | DIN.5: massa, modos, ξ e acelerações de pico que a análise dinâmica do TQS gravou (D-2761) | `python -m tools.bench.dinamica_tqs PASTA_DO_EDIFICIO` |
 | `lajes_linha_a_linha_tqs.py` | seções, cargas e flecha fissurada linha a linha nos modelos de seis lajes (EST-OP-LAJES…) × TQS (D-2632) | `python -m tools.bench.lajes_linha_a_linha_tqs PASTA "Piso 1" --nl PASTA/FOR0003N` |
 | `flecha_fissurada_cargas.py` | flecha final da grelha não linear × FOR<n>N.GRE/.RSX do TQS, com o aço que o TQS usou (D-2605); outro edifício com `--pasta-tqs`, outra combinação com `--combinacao` e `--parcelas` (D-2630) | `python -m tools.bench.flecha_fissurada_cargas "Tipo 1" --tqs PASTA/FOR0005N` |
 | `rigidez_grelha_nl_tqs.py` | rigidez de cada barra em cada incremento da grelha não linear do TQS × a fórmula do Estructo, sem montar a nossa grelha (D-2630; não serve para laje com RPU, que sai sem aço) | `python -m tools.bench.rigidez_grelha_nl_tqs PASTA/FOR0004N` |
@@ -31,7 +32,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `gd11.py` | renders de cada «Gerar detalhamento» (1ª, 2ª na sessão, `REABRIR=1` depois de gravar e reabrir); com xvfb | `gd11.py <raiz> <.estr> <saída>` |
 | `folhas_it.py` | monta as folhas a partir do projeto gravado antes delas, com assinatura de cada uma | `folhas_it.py <raiz> <.estr> <saída.json>` |
 | `sig_estr.py` | assinatura das folhas, lajes, cabos, RPUs e vigas de um .estr (resultado igual) | `sig_estr.py <raiz> <.estr> <saída.json>` |
-| `abrir_folhas.py` | abrir folha (frente GD), com `COLETA_APP=1`, `HACHURA_FIXA=1` (comparar telas), `GRAB=1`/`GRAB_PASTA`, `PYSPY=<arq>` | `abrir_folhas.py <raiz> <.estr> <saída.json> [n]` |
+| `abrir_folhas.py` | abrir folha (frente GD), com `COLETA_APP=1`, `HACHURA_FIXA=1` (comparar telas), `GRAB=1`/`GRAB_PASTA`, `PYSPY=<arq>`; `PREPARO_ESPERAR=1 PREPARO_SO=1 TIPOS='locação\|fôrmas'` prepara e mede só essas folhas (~1 min) | `abrir_folhas.py <raiz> <.estr> <saída.json> [n]` |
 | `cmd_perfil.py` | comando da folha (mover detalhe) por tipo, P50/P95; com xvfb (no offscreen a Vista3D escondida renderiza a cada comando) | `cmd_perfil.py <raiz> <.estr> <saída.json> [n]` |
 | `cmp_saida.py` | dois DXF pelas entidades | `cmp_saida.py <a.dxf> <b.dxf>` |
 | `global_gd.py` | global e «Gerar detalhamento» de um .estr gravado, com os passos do global (`PERFIL=1`, `SEM_GERAR=1`, `DE_NOVO=1`) | `PYTHONHASHSEED=0 ESTRUCTO_MEMORIA_LANCES=<pasta vazia> xvfb-run -a python global_gd.py <raiz> <.estr> <saída>` |

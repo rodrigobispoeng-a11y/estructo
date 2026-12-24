@@ -1021,17 +1021,17 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str, registro: dict 
         ks = [0.0] * 6
         for gl, valor in v.molas:
             ks[ct.GLS.index(gl)] += float(valor)
+        termos = [(ct.GLS.index(a), ct.GLS.index(b), float(valor)) for a, b, valor in v.acopladas]      # SE.3b
         if v.mola_regra is not None and v.mola_regra.coeficientes:     # D-183: k = E × coeficiente
             e_mola = mods[v.mola_regra.material_id][0]
-            termos = []
             for a, b, coef in v.mola_regra.coeficientes:
                 ia, ib = ct.GLS.index(a), ct.GLS.index(b)
                 if ia == ib:
                     ks[ia] += e_mola * coef
                 else:
                     termos.append((ia, ib, e_mola * coef))
-            if termos:
-                acopladas[k] = tuple(termos)
+        if termos:
+            acopladas[k] = tuple(termos)
         if any(ks):
             molas[k] = tuple(ks)
     ativos = {indice[n.id]: tuple(n.gl_ativos) for n in nos_ordem if not all(n.gl_ativos)}
@@ -1358,24 +1358,31 @@ class ResultadoModal:
     formas: tuple[dict[str, tuple[float, ...]], ...]       # por modo: nó → 6 GL globais, normalizadas pela massa
     massa: float                                           # t, |Fz|/g de todas as cargas do caso
     avisos: tuple = ()
+    # DIN.1, só com a massa concentrada nos nós: (id, (x, y, z), massa em t) de cada nó do núcleo; o interno do trecho P1,
+    # que o snapshot não tem, entra como "#k", também nas formas
+    massas: tuple[tuple[str, tuple[float, float, float], float], ...] | None = None
 
 
 def modos_snapshot(snap: ct.AnalysisSnapshot, caso: str, n_modos: int, *, agregado: str = m6118.AGREGADO_PADRAO,
-                   denso_ate: int = nu.LIMITE_MODOS) -> ResultadoModal:
+                   denso_ate: int = nu.LIMITE_MODOS, concentrada: bool = False) -> ResultadoModal:
     """S.10: modos de vibração de um caso do snapshot, com a rigidez do conjunto do caso e a massa das cargas dele
-    (`nucleo.modos`). `Bloqueado` como o `resolver_snapshot`; `MecanismoLocalizado` com estrutura hipostática."""
+    (`nucleo.modos`; `concentrada`: nos nós, para os modos do edifício). `Bloqueado` como o `resolver_snapshot`; `MecanismoLocalizado` com estrutura hipostática."""
     m = _montar(snap, caso, agregado)
-    if m.problema.cascas:
+    if m.problema.cascas and not concentrada:
         raise Bloqueado([_erro("S10-MODAL-CASCA", "análise modal ainda sem massa de casca (S.10)")])
     try:
-        r = nu.modos(m.problema, n_modos, denso_ate)
+        r = nu.modos(m.problema, n_modos, denso_ate, concentrada)
     except nu.Mecanismo as erro:
         raise MecanismoLocalizado(snap, erro) from erro
     avisos = tuple(m.avisos)
     if not r.frequencias:
         avisos += (ct.Diagnostico("aviso", "S10-SEM-MASSA",
                                   f"caso {caso}: sem carga vertical nos GL livres, nenhum modo com massa", ""),)
-    formas = tuple({n.id: tuple(float(x) for x in f[6 * k:6 * k + 6]) for k, n in enumerate(m.nos)}
-                   for f in r.formas)
-    return ResultadoModal(snap.hash, caso, m.conjunto, r.metodo, r.frequencias, formas, r.massa, avisos)
+    ids = [n.id for n in m.nos]
+    massas = None
+    if r.massas is not None:
+        ids += [f"#{k}" for k in range(len(ids), len(m.problema.nos))]
+        massas = tuple((i, tuple(m.problema.nos[k]), float(r.massas[k])) for k, i in enumerate(ids))
+    formas = tuple({i: tuple(float(x) for x in f[6 * k:6 * k + 6]) for k, i in enumerate(ids)} for f in r.formas)
+    return ResultadoModal(snap.hash, caso, m.conjunto, r.metodo, r.frequencias, formas, r.massa, avisos, massas)
 

@@ -3419,10 +3419,22 @@ def _barras_fora_das_chamadas(ferros, mm, titulos=()) -> None:
     banda = (fd.AFASTAMENTO_TEXTO_LAJE_MM + 1.2 * alt) * mm
     folga = FOLGA_CHAMADA_CRUZAMENTO_MM * mm
 
+    guardados: dict = {}                       # id do ferro → {conta: valor}; só `menor` muda um ferro, e tira o dele
+
+    def guardar(conta):
+        def valor(f):
+            do_ferro = guardados.setdefault(id(f), {})
+            if conta not in do_ferro:
+                do_ferro[conta] = conta(f)
+            return do_ferro[conta]
+        return valor
+
+    @guardar
     def eixo(f):
         a, b = _reta(f)
         return 0 if abs(a[1] - b[1]) < 1e-9 else 1
 
+    @guardar
     def caixa(f):
         """A faixa de papel da chamada, dos dois lados do ferro (o lado é escolhido depois)."""
         a, b = _reta(f)
@@ -3437,6 +3449,7 @@ def _barras_fora_das_chamadas(ferros, mm, titulos=()) -> None:
         c[k], c[k + 2], c[1 - k], c[3 - k] = m - w / 2 - folga, m + w / 2 + folga, v - banda, v + banda
         return c
 
+    @guardar
     def linhas(f):
         saida = [_reta(f)]
         if f.faixa and len(f.faixa) >= 2:
@@ -3460,17 +3473,20 @@ def _barras_fora_das_chamadas(ferros, mm, titulos=()) -> None:
         return n + PESO_ALINHADAS * sum(1 for g in ferros if _alinhadas(f, g, mm))
 
     def menor(f, aplicar, valores, atual) -> None:
+        def por(u):
+            aplicar(u)
+            guardados.pop(id(f), None)
         base, melhor = choques(f), None
         if not base:
             return
         for u in sorted(valores, key=lambda x: abs(x - atual)):
-            aplicar(u)
+            por(u)
             n = choques(f)
             if n < base:
                 base, melhor = n, u
                 if not n:
                     break
-        aplicar(atual if melhor is None else melhor)
+        por(atual if melhor is None else melhor)
 
     for f in ferros:
         fx = f.faixa

@@ -1167,6 +1167,8 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
             for d in docs_:
                 if (d.aplicacao or {}).get("dados") is not None:
                     d.aplicacao["dados"]["fundacoes"] = funds
+        if resultados is not None:                   # P.15d3b: o As pedido pelo cálculo, para a conferência
+            _guardar_exigido(docs_, lances, arm, [por_nome[n] for n in nome.split("=") if n in por_nome], resultados)
         # as ferramentas de seção do editor gravadas no pilar voltam ao desenho (22/11/2026)
         dono = por_nome.get(nome.split("=")[0])
         if dono is not None and getattr(dono, "inclinado", False) and getattr(dono, "estiramento", None):
@@ -1224,6 +1226,24 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
                 avisos.append(f"{p.nome}: {erro}")
     docs.sort(key=lambda d: chave_natural(d.nome))
     return docs, avisos
+
+
+def _guardar_exigido(docs, lances, arm, pilares, resultados: dict) -> None:
+    """P.15d3b: `aplicacao["exigido"]` dos detalhes do pilar (ou do grupo de iguais) com a armadura do cálculo."""
+    from estructo.aplicacoes import conferencia_pilar as cp
+    if any(getattr(p, "armadura_tqs", None) or getattr(p, "inclinado", False) for p in pilares):
+        return
+    membros = []
+    for p in pilares:
+        do_pilar = [resultados.get((p.id, la.lance_id)) for la in lances]
+        if any(getattr(r, "escolha", None) is None for r in do_pilar):
+            return
+        membros.append(do_pilar)
+    fracoes: dict = {}
+    for doc in docs:
+        exigido = cp.exigencias(doc, lances, arm, membros, fracoes)
+        if exigido:
+            doc.aplicacao["exigido"] = exigido
 
 
 def _armados(edificio, resultados=None, esforcos=None, estribos_traspasse: str = TRASPASSE_CONSTANTE,

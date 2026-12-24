@@ -158,6 +158,7 @@ class Modos:
     formas: list[np.ndarray]                   # por modo, 6 GL globais por nó, normalizadas pela massa (φᵀ·M·φ = 1)
     massa: float                               # t, soma de |Fz|/g de todas as cargas, inclusive em nós presos
     metodo: str                                # "denso" ou "esparso"
+    massas: np.ndarray | None = None           # DIN.1: massa de cada nó (t), só com `concentrada`
 
 
 # RR.30 (16/12/2026): os índices dos dois planos de flexão, feitos uma vez (a grelha não linear das flechas remonta
@@ -1355,26 +1356,36 @@ def _pilhas(dados: list, lote: list) -> tuple:
     return pilhas
 
 
-def modos(p: Problema, n_modos: int, denso_ate: int = LIMITE_MODOS) -> Modos:
+def modos(p: Problema, n_modos: int, denso_ate: int = LIMITE_MODOS, concentrada: bool = False) -> Modos:
     """S.10: os `n_modos` modos de menor frequência (ver o cabeçalho), com a massa das cargas do problema. Resolve
     M·φ = μ·K·φ (μ = 1/ω²; K positiva definida depois dos apoios, M só semidefinida porque rotações não têm massa):
     `scipy.linalg.eigh` denso até `denso_ate` GL livres, `scipy.sparse.linalg.eigsh` acima. Os modos de GL sem massa
-    (μ = 0) ficam de fora, então podem vir menos modos que os pedidos. `Mecanismo` com estrutura hipostática."""
-    if p.cascas:
+    (μ = 0) ficam de fora, então podem vir menos modos que os pedidos. `Mecanismo` com estrutura hipostática.
+
+    `concentrada` (DIN.1, modos do edifício): a massa fica nos nós, igual nas três translações, tirada da carga nodal
+    equivalente −Fz/g com o sinal (`massas_nodais`). A reação da grelha que alivia um nó desconta, em vez de somar em módulo,
+    e as cascas e os superelementos entram pela carga deles."""
+    if p.cascas and not concentrada:
         raise ValueError("análise modal ainda sem massa de casca (S.10)")
     if n_modos < 1:
         raise ValueError("peça ao menos um modo")
-    n, dados, _cascas, _F, _mola, _acop, _preso, _inativo, T, ind, Kr, _Fr, livre = _montar(p)
+    n, dados, _cascas, F, _mola, _acop, _preso, _inativo, T, ind, Kr, _Fr, livre = _montar(p)
     linhas, colunas, valores = [], [], []
-    massa = 0.0
-    for el, d in zip(p.elementos, dados):
+    massa, massas = 0.0, None
+    if concentrada:
+        massas = massas_nodais(F)
+        massa = float(massas.sum())
+        linhas.append((6 * np.arange(n)[:, None] + np.arange(3)).ravel())
+        colunas.append(linhas[0])
+        valores.append(np.repeat(massas, 3))
+    for el, d in () if concentrada else zip(p.elementos, dados):
         mg = d.t.T @ massa_local(el, d) @ d.t
         linhas.append(np.repeat(d.gl, 12))
         colunas.append(np.tile(d.gl, 12))
         valores.append(mg.ravel())
         massa += abs(float(el.q[2])) / G_PADRAO * d.L
         massa += sum(abs(float(f[2])) / G_PADRAO for _a, f, _m in el.pontuais)
-    for no, f in p.cargas.items():
+    for no, f in () if concentrada else p.cargas.items():
         mn = abs(float(f[2])) / G_PADRAO
         if mn:
             idx = np.arange(6 * no, 6 * no + 3)
@@ -1385,8 +1396,8 @@ def modos(p: Problema, n_modos: int, denso_ate: int = LIMITE_MODOS) -> Modos:
     M = sp.coo_matrix((np.concatenate(valores), (np.concatenate(linhas), np.concatenate(colunas))),
                       shape=(6 * n, 6 * n)).tocsr()
     Mr = (T.T @ M @ T).tocsr()
-    if not livre.any():
-        return Modos((), [], massa, "denso")
+    if not livre.any() or (concentrada and massa <= 0.0):
+        return Modos((), [], massa, "denso", massas)
     kl = Kr[livre][:, livre].tocsr()
     ml = Mr[livre][:, livre].tocsr()
     try:
@@ -1414,7 +1425,16 @@ def modos(p: Problema, n_modos: int, denso_ate: int = LIMITE_MODOS) -> Modos:
         ur[livre] = phi
         freqs.append(w / (2 * math.pi))
         formas.append(T @ ur)
-    return Modos(tuple(freqs), formas, massa, metodo)
+    return Modos(tuple(freqs), formas, massa, metodo, massas)
+
+
+def massas_nodais(F: np.ndarray) -> np.ndarray:
+    """Massa de cada nó (t) da carga vertical equivalente (kN, para baixo): −Fz/g. O nó que fica para cima não tem massa
+    negativa: vale zero e os outros descem na mesma proporção, para o total continuar o peso sobre g."""
+    m = -np.asarray(F, float).reshape(-1, 6)[:, 2] / G_PADRAO
+    positiva = np.maximum(m, 0.0)
+    total = positiva.sum()
+    return positiva * (max(float(m.sum()), 0.0) / total) if total > 0.0 else positiva
 
 
 def _transformacao(p: Problema, n: int, inativo: np.ndarray):

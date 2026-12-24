@@ -119,9 +119,16 @@ def rss():
     return int([l for l in open('/proc/self/status') if l.startswith('VmRSS')][0].split()[1])//1024
 print('rss antes do preparo', rss(), 'MB', flush=True)
 if os.environ.get('PREPARO_ESPERAR'):
+    if os.environ.get('PREPARO_SO') and os.environ.get('TIPOS'):    # GD.28: só as folhas medidas (a OBRA-7
+        # inteira leva 3 min); as perspectivas sempre: `_caixas_em_fatias` espera 1 min por cada uma que faltar
+        from estructo_ui.folha import preparo_folhas as _pso
+        _dfo = _pso._documentos_da_folha
+        _pso._documentos_da_folha = lambda e, f: _dfo(e, f) if re.search(os.environ['TIPOS'] + '|^Perspectiva', f.titulo or '') else []
+    from PySide6.QtCore import QEventLoop, QTimer
     t0p = time.perf_counter()
     while True:
-        app.processEvents(); time.sleep(0.02)
+        # o laço de verdade (GD.28): processEvents a cada 20 ms parecia tela ocupada e a linha de fundo cedia a vez à toa
+        _laco = QEventLoop(); QTimer.singleShot(300, _laco.quit); _laco.exec()
         pr = getattr(janela, '_preparo_folhas', None)
         if pr is not None and not pr.ocupado() and getattr(janela, '_caixas_gerador', None) is None and time.perf_counter() - t0p > 3: break
         if time.perf_counter() - t0p > 900: break
@@ -226,12 +233,14 @@ for t, fs in grupos.items():
             print(f"   itens {len(its)} items() {1000*(t2-t1):.0f} ms, boundingRect {1000*(t4-t3):.0f} ms, sceneBR {1000*(t5-t4):.0f} ms", dict(tipos.most_common(6)), flush=True)
             ta = time.perf_counter()
         app.processEvents()
-        tb = time.perf_counter()
+        tb = time.perf_counter(); cb = time.thread_time()
         if aba is not None:
             aba.vista.canvas.viewport().repaint()
         app.processEvents()
+        tc = time.perf_counter()
         if pr: pr.disable()
-        dt = time.perf_counter() - t0; cpu = time.thread_time() - c0
+        # GD.28: o tempo é até a folha pintada; a repintura forçada acima sai à parte («repintar»), pois ninguém a pede
+        dt = tb - t0; cpu = cb - c0
         if os.environ.get('GRAB') and aba is not None:
             import hashlib
             img = aba.vista.canvas.viewport().grab().toImage()
@@ -244,7 +253,7 @@ for t, fs in grupos.items():
             s = io.StringIO(); pstats.Stats(pr, stream=s).sort_stats("cumulative").print_stats(70)
             s2 = io.StringIO(); pstats.Stats(pr, stream=s2).sort_stats("tottime").print_stats(25)
             RES.setdefault("perfis", {})[f"{t} | {f.titulo}"] = s.getvalue() + s2.getvalue()
-        print(f"{t} | {f.titulo}: {dt*1000:.0f} ms pinturas {PINT} (cpu da tela {cpu*1000:.0f}; abrir {1000*(ta-t0):.0f}, eventos {1000*(tb-ta):.0f}, pintar {1000*(t0+dt-tb):.0f}) {len(vivas)} linhas prontos/copias {LEVADOS} gc {GCT[0]*1000:.0f} ms ger {GCT[1]}", flush=True); LEVADOS[:] = [0, 0]
+        print(f"{t} | {f.titulo}: {dt*1000:.0f} ms pinturas {PINT} (cpu da tela {cpu*1000:.0f}; abrir {1000*(ta-t0):.0f}, eventos {1000*(tb-ta):.0f}, repintar {1000*(tc-tb):.0f}) {len(vivas)} linhas prontos/copias {LEVADOS} gc {GCT[0]*1000:.0f} ms ger {GCT[1]}", flush=True); LEVADOS[:] = [0, 0]
         print('   ', cronos.relatorio(), flush=True)
         fechar_abas()
         cronos.relatorio()

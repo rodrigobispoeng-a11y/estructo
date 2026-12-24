@@ -281,7 +281,8 @@ def reforcar(cortadas: dict, painel, furo, cobrimento: float, fck: float, fyk: f
              alem_da_face: float = ALEM_DA_FACE, extra: dict | None = None,
              dobra_viga_cm: int = DOBRA_VIGA_CM) -> tuple[list, list]:
     """Itens 2 e 3: as posições de reforço dos dois lados do `furo` para cada (face, direção) de `cortadas`
-    (`interromper`). `extra`: (face, direção, lado −1/+1) → cm² a somar em cada lado (D-1142, `deficit`).
+    (`interromper`; n = 0: nenhuma cortada, só o `extra`). `extra`: (face, direção, lado −1/+1) → cm² a somar em cada
+    lado (D-1142, `deficit`).
     Devolve (posições, avisos)."""
     from estructo.vigas import armacao as va
     from estructo.vigas import parametros as pm
@@ -342,8 +343,8 @@ def reforcar(cortadas: dict, painel, furo, cobrimento: float, fck: float, fyk: f
         mais = sum(m for _n, m in ns)
         avisos.append(f"furo {_br(furo[2] - furo[0])} × {_br(furo[3] - furo[1])} m: reforço em {d} "
                       f"({'embaixo' if face == dm.INFERIOR else 'em cima'}) de {lados} ø {phi:g} C={c + sum(pernas)} {onde}, "
-                      f"para os {_br(as_int)} cm² interrompidos (13.2.5.2, 20.2; D-508)"
-                      + (f" e {_br(mais)} cm² do pico junto do furo (D-1142)" if mais > 1e-9 else ""))
+                      "para " + " e ".join([f"os {_br(as_int)} cm² interrompidos (13.2.5.2, 20.2; D-508)"] * (as_int > 0)
+                                           + [f"{_br(mais)} cm² do pico junto do furo (D-1142)"] * (mais > 1e-9)))
     return saida, avisos
 
 
@@ -548,6 +549,11 @@ def armar(lp, cobrimento: float, fck: float, fyk: float = 500.0, alem_da_face: f
             res.interrompidas.setdefault(k, []).extend((n, phi) for n, phi, _a, _b in v)
         mom, dim = getattr(lp, "momentos", None), getattr(lp, "dimensionamento", None)
         extra = deficit(mom, dim, furo) if mom is not None and dim is not None else {}
+        for (face, d, _lado), falta in extra.items():
+            # o furo que cabe entre duas barras não corta nenhuma, mas o pico junto dele já saiu da camada
+            if falta > 1e-9 and (face, d) not in cortadas_tudo:
+                cam = next(c for c in dim.camadas if (c.face, c.direcao) == (face, d))
+                cortadas_tudo[(face, d)] = [(0, cam.bitola, *pa.faces(d))]
         reforcos, avisos = reforcar(cortadas_tudo, pa, furo, cobrimento, fck, fyk, alem_da_face, extra, dobra_viga_cm)
         res.reforcos += reforcos
         res.avisos += avisos

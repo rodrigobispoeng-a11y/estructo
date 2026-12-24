@@ -88,6 +88,7 @@ class ProcessamentoGrelha:
     vigas: dict[str, VigaProcessada] = field(default_factory=dict)
     avisos: list[str] = field(default_factory=list)
     ligacoes: dict | None = None                   # PRE.6c: `ligacoes_pre_moldadas.ligacoes` da planta, lidas uma vez
+    deslocamentos_absurdos: tuple = ()        # D-2911: diagnósticos para a Central
 
     def combinacao(self, nome: str):
         return next(c for c in self.combinacoes if c.nome == nome)
@@ -300,7 +301,9 @@ def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, p
             combs = hp.combinacoes_com_hiperestatico(combs, *hp.gamas(projeto, edificio, pav))
         avisos = [*avisos, *hp.avisos(pav)]
     resultados = {c.id: grelha.resolvido(snap, c.id) for c in snap.casos}      # = cm.resolver_casos(snap)
-    return ProcessamentoGrelha(pavimento_id, snap, resultados, list(combs), avisos=list(avisos))
+    from estructo.analitico import deslocamento_absurdo as da
+    return ProcessamentoGrelha(pavimento_id, snap, resultados, list(combs), avisos=list(avisos),
+                               deslocamentos_absurdos=da.diagnosticos(projeto, edificio, snap, resultados))
 
 
 # D-379 (29/11/2026, rodada R1 da ponte TQS × Estructo): o TQS dimensiona as vigas pelos esforços do pórtico espacial
@@ -433,10 +436,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         vp = VigaProcessada(v.id, v.nome)
         proc.vigas[v.id] = vp
         _dimensionar(proc, projeto, edificio, pav, v, vp, ocorrencia, portico, figuras)
-        if el.protendida_detalhada_como_armada(v):
-            vp.avisos.append("protendida no TQS sem cabos do TQS: detalhada como concreto armado, com a armadura "
-                             "do TQS (D-1542)")
-    _suspensoes(proc)
+        _avisar_detalhada_como_armada(v, vp)
+    suspensoes(proc, projeto, edificio)
     _pilares_nascendo(proc, edificio, pavimento_id)
     if servico and not flechas_ligadas(projeto, edificio):
         _avisar_sem_flechas(proc)
@@ -448,6 +449,12 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             feitos += n
         _flechas_da_planta(proc, projeto, edificio, ocorrencia, por_flecha)
     return proc
+
+
+def _avisar_detalhada_como_armada(v, vp: VigaProcessada) -> None:
+    if el.protendida_detalhada_como_armada(v):
+        vp.avisos.append("protendida no TQS sem cabos do TQS: detalhada como concreto armado, com a armadura "
+                         "do TQS (D-1542)")
 
 
 def trocar_pelo_portico(proc: ProcessamentoGrelha, projeto, edificio, portico, ocorrencia: int = 1) -> None:
@@ -466,8 +473,9 @@ def trocar_pelo_portico(proc: ProcessamentoGrelha, projeto, edificio, portico, o
             figuras = en.figuras_ativas(edificio, pav.id)                          # PG.23: uma vez por planta
         novo = VigaProcessada(v.id, v.nome, protensao=vp.protensao)
         _dimensionar(proc, projeto, edificio, pav, v, novo, ocorrencia, portico, figuras)
+        _avisar_detalhada_como_armada(v, novo)
         proc.vigas[v.id] = novo
-    _suspensoes(proc)
+    suspensoes(proc, projeto, edificio)
     _pilares_nascendo(proc, edificio, proc.pavimento_id)
 
 
@@ -858,21 +866,32 @@ def cargas_indiretas(proc: ProcessamentoGrelha) -> dict[str, list[am.CargaIndire
     return saida
 
 
-def _suspensoes(proc: ProcessamentoGrelha) -> None:
+def suspensoes(proc: ProcessamentoGrelha, projeto, edificio) -> None:
     """Passo 5b: armadura de suspensão (`armacao.suspender`) na viga que recebe outra. A viga com a armadura importada
     do TQS fica com a do desenho dele (a suspensão já está nas posições do TQS): `suspender` acrescentaria estribos e
-    renumeraria as posições, trocando as marcas do TQS no detalhe (T.5N2d, V202/V204/V216/V219 da OBRA-5)."""
+    renumeraria as posições, trocando as marcas do TQS no detalhe (T.5N2d, V202/V204/V216/V219 da OBRA-5).
+
+    Chamada de novo depois das protendidas (`protensao.processamento.processar_protendidas`), que entram na planta depois
+    das outras: só acrescenta a suspensão das vigas apoiadas que a armação ainda não tem (`ArmacaoViga.apoiadas`)."""
+    vigas = {v.id: v for p in edificio.pavimentos if p.id == proc.pavimento_id for v in p.vigas}
     for vid, cargas_ in cargas_indiretas(proc).items():
         vp = proc.vigas[vid]
         if getattr(vp.armacao, "origem", "") == "TQS":
-            vp.avisos.append("suspensão: a do desenho do TQS, sem estribos acrescentados ("
-                             + ", ".join(c.nome for c in cargas_) + ")")
+            inicio = "suspensão: a do desenho do TQS, sem estribos acrescentados ("
+            vp.avisos = [a for a in vp.avisos if not a.startswith(inicio)]
+            vp.avisos.append(inicio + ", ".join(c.nome for c in cargas_) + ")")
             continue
         if vp.armacao is None:                        # viga recusada (sem armação): nunca derruba o edifício
             continue
-        antes = len(vp.armacao.avisos)
-        am.suspender(vp.armacao, vp.dimensionamento, cargas_)
-        vp.avisos += list(vp.armacao.avisos[antes:])
+        feitas = {(c.nome, round(c.s, 3)) for c in vp.armacao.apoiadas}
+        cargas_ = [c for c in cargas_ if (c.nome, round(c.s, 3)) not in feitas]
+        if not cargas_:
+            continue
+        antes = list(vp.armacao.avisos)
+        am.suspender(vp.armacao, vp.dimensionamento, cargas_, parametros_armacao(projeto, edificio, vigas[vid]))
+        novos = [a for a in vp.armacao.avisos[len(antes):] if a not in antes]
+        vp.armacao.avisos[len(antes):] = novos
+        vp.avisos += novos
 
 
 def pilares_nascendo(edificio, pavimento_id: str, entrada) -> list[am.PilarNascendo]:

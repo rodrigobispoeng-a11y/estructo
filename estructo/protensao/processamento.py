@@ -449,6 +449,8 @@ def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=No
             continue
         vp.avisos += list(vp.protensao.avisos) + list(vp.dimensionamento.avisos)
         vp.avisos += list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
+    # 18.3.6: a protendida que recebe outra viga e a viga armada que recebe uma protendida também levam a suspensão
+    pv.suspensoes(proc, projeto, edificio)
 
 
 def passiva_do_tqs(projeto, edificio, pavimento=None, viga=None) -> bool:

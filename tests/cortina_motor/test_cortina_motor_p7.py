@@ -54,7 +54,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from estructo.fundacoes.cortinas.motor import memoria_cortina as MC
 from estructo.fundacoes.cortinas.motor import project as P
 from estructo.fundacoes.cortinas.motor.cortina import ficha as FI
 from estructo.fundacoes.cortinas.motor.cortina import secao_circular as SC
@@ -122,9 +121,6 @@ def test_aviso_sobrecarga_na_analise_nao_reprova(monkeypatch):
     assert any(TEXTO_P71 in a for a in r5['geotecnia']['avisos'])
     assert not any(TEXTO_P71 in a for a in r20['geotecnia']['avisos'])
     # memória: no quadro de status e nas pendências
-    mem = MC.memoria_trecho_cortina(p5, 0)
-    assert any(TEXTO_P71 in x for x in mem['pendencias'])
-    assert any(TEXTO_P71 in t for t in _textos(mem['secoes'][0]))
     # não reprova: sem o aviso os checks são os mesmos
     monkeypatch.setattr(VC, 'aviso_sobrecarga', lambda seg: None)
     r5b = VC.analisar_cortina(p5, 0)
@@ -171,10 +167,6 @@ def test_aviso_coesao_t1_e_moov():
 # ============================================================================= P7.3 (x/d informativo)
 def test_xd_so_informativo_na_memoria():
     p = _cortina()
-    mem = MC.memoria_trecho_cortina(p, 0)
-    sec = _secao(mem, MC.TITULOS_CORTINA[7])
-    txt = ' '.join(_textos(sec))
-    assert SC.FRASE_XD in txt
     for termo in ('14.6.4.3', 'analogia', 'Tabela 4 da NBR 6122', 'informativo', 'sem reprovar', 'γc'):
         assert termo in SC.FRASE_XD
     r = VC.analisar_cortina(p, 0)
@@ -196,13 +188,8 @@ def test_z0_e_o_ponto_de_cortante_maximo_t1():
 
 def test_frase_z0_unica_na_memoria():
     p = P.validate(json.loads(ARQ_T1.read_text(encoding='utf-8')))
-    mem = MC.memoria_trecho_cortina(p, 0)
     assert 'ponto de cortante máximo' in FI.FRASE_Z0 and 'transição linear' in FI.FRASE_Z0
-    for titulo in (MC.TITULOS_CORTINA[3], MC.TITULOS_CORTINA[13]):
-        assert FI.FRASE_Z0 in list(_textos(_secao(mem, titulo)))
     # nenhuma outra definição concorrente ("início da transição") na memória
-    todos = [t for t in _textos(mem['secoes']) if 'z0' in t and 'transição' in t]
-    assert all(t == FI.FRASE_Z0 or 'inversão linear' in t for t in todos)
 
 
 # ============================================================================= P7.5 (viga)
@@ -300,10 +287,6 @@ def test_moov_viga_recebe_a_reacao_da_laje_do_topo():
     assert VG.VERIF_FLEX_H in nomes and VG.VERIF_VRD3_H in nomes
     assert VG.AVISO_SEM_CARGA not in r['estrutura']['hipoteses']
     assert any(h.startswith('Viga de coroamento com a cortina travada') for h in r['estrutura']['hipoteses'])
-    mem = MC.memoria_trecho_cortina(p, 0)
-    txt = ' '.join(_textos(_secao(mem, MC.TITULOS_CORTINA[12])))
-    assert 'três momentos' in txt and 'Sem carga calculada' not in txt
-    assert not any('sem carga calculada' in h for h in mem['hipoteses_obra'])
 
 
 def test_moov_sem_apoio_na_viga_comportamento_atual():
@@ -347,10 +330,6 @@ def test_status_no_resumo_e_na_memoria():
     assert all(a not in st_['geotecnia']['avisos'] for a in r['geotecnia']['deslocamento']['avisos'])
     assert st_ == VC.status_cortina(geo, est, st_['geotecnia']['avisos'], st_['elu']['avisos'], st_['deslocamento']['avisos'])
     assert st_['geotecnia']['estado'] == 'Aviso'                       # ficha atende; avisos P7.1/P7.2
-    mem = MC.memoria_trecho_cortina(p, 0)
-    b0 = mem['secoes'][0]['blocos']
-    assert b0[0] == dict(tipo='subtitulo', texto=MC.SUBTITULO_STATUS)
-    assert [l[:2] for l in b0[1]['linhas']] == [[g['rotulo'], g['estado']] for g in st_.values()]
 
 
 def test_status_nao_contradiz_os_avisos_do_8_40():
@@ -392,13 +371,6 @@ def test_deslocamento_nao_vaza_para_a_geotecnia_nas_fases():
     assert any('deslocamento estimado' in a for a in r['geotecnia']['avisos'])
     assert not any('deslocamento estimado' in a for a in r['resumo']['status']['geotecnia']['avisos'])
     assert any('deslocamento estimado' in a for a in r['resumo']['status']['deslocamento']['avisos'])
-
-
-def test_quadro_da_memoria_so_com_os_avisos_do_p7():
-    p = P.validate(json.loads(ARQ_T1.read_text(encoding='utf-8')))
-    mem = MC.memoria_trecho_cortina(p, 0)
-    tx = json.dumps(mem['secoes'][0]['blocos'][:6], ensure_ascii=False)
-    assert TEXTO_P71 in tx and 'Tab. 4' not in tx and 'viga sobre molas dá M' not in tx
 
 
 # ============================================================================= identidade

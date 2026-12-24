@@ -159,7 +159,41 @@ class ProcessamentoMixin:
         except Exception as erro:                 # noqa: BLE001 (o relatório não derruba o processamento)
             self.lista_processamento.addItem(f"Relatórios: não montados ({erro})")
             contexto = None
+        self._contexto_do_painel = (r, contexto, self._marca_do_calculo())
+        self.mostrar_resultado_da_selecao()
         return self._abrir_relatorios(rg.ocorrencias(e, r), titulo, duracao, contexto)
+
+    def _marca_do_calculo(self) -> tuple:
+        """A `_marca_do_modelo` sem as alterações fora das pilhas (o aceite de um grupo não muda o modelo)."""
+        return self._marca_do_modelo()[:-1]
+
+    def mostrar_resultado_da_selecao(self, itens=None) -> None:
+        """R.11: o resultado do elemento selecionado (um só) no alto do painel Propriedades, se ele entrou no último
+        processamento desta sessão; com o modelo mudado depois, o cartão avisa."""
+        guardado = getattr(self, "resultado_global", None)
+        if guardado is None or self.projeto is None:
+            self._contexto_do_painel = None
+            self.inspector.cartao.mostrar(None)
+            return
+        if self.inspector.painel_externo is not None:            # as propriedades da folha
+            return
+        if itens is None:
+            itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
+        dados = [i.data() for i in itens] or [("fora", i) for i in self._fora_da_arvore]
+        resultado = None
+        if len(dados) == 1 and isinstance(dados[0], tuple) and isinstance(dados[0][-1], str):
+            from estructo import relatorios_resultados as rr
+            from estructo import resultado_do_elemento as rde
+            contexto = getattr(self, "_contexto_do_painel", None)
+            if contexto is None or contexto[0] is not guardado[1]:
+                e = next((x for x in self.projeto.edificios if x.id == guardado[0]), None)
+                contexto = self._contexto_do_painel = (
+                    guardado[1], rr.Contexto(e, guardado[1], getattr(self, "central", None), None, self.projeto)
+                    if e is not None else None, self._marca_do_calculo())
+            if contexto[1] is not None:
+                resultado = rde.do_elemento(contexto[1], dados[0][-1])
+        self.inspector.cartao.mostrar(resultado, resultado is not None
+                                      and self._contexto_do_painel[2] != self._marca_do_calculo())
 
     def _abrir_relatorios(self, ocorrencias, titulo, duracao, contexto, inicio: str = "inicio"):
         from estructo_ui.janelas.relatorio_global import JanelaRelatorioGlobal
@@ -422,6 +456,7 @@ class ProcessamentoMixin:
         «Detalhar elementos», listas da Central, alturas de bloco pelos comandos (D-428) e o painel Processamento."""
         from estructo import avisos as av
         from estructo import execucao_global as eg
+        from estructo.analitico import central as ca
         from estructo.fundacoes.blocos import processamento as pb
         from estructo.vigas import central as vc
         nomes = {p.id: p.nome for p in e.pavimentos}
@@ -450,6 +485,13 @@ class ProcessamentoMixin:
             vc.registrar(self.central, self.projeto, e, [vp.resultado_central(pid)
                                                          for pid, pp in self.processamentos_vigas.items()
                                                          for vp in pp.vigas.values()])
+            grelhas = {p.nome: (*self.processamentos_vigas[p.id].snapshot.diagnosticos,
+                                *self.processamentos_vigas[p.id].deslocamentos_absurdos)
+                       for p in e.pavimentos if p.id in self.processamentos_vigas}
+            resolvido = getattr(r.pilares, "portico", None)
+            portico = () if resolvido is None else (*resolvido[0].diagnosticos, *getattr(resolvido, "deslocamentos_absurdos", ()))
+            av.montar_central(self.projeto, e, {av.ANALISE: ca.diagnosticos_do_global(grelhas, portico)}, self.central,
+                              modelo=False)
         if r.pilares is not None:
             self.processamentos_pilares[e.id] = r.pilares
             # RR.5: as frentes do modelo acabaram de ser refeitas (atualizar_central acima) e o modelo não mudou

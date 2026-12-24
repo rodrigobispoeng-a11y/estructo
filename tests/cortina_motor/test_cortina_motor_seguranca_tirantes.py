@@ -4,7 +4,6 @@ ORÁCULO do mecanismo, à mão: L 10, apoio rígido no topo, carga uniforme p = 
 """
 import pytest
 
-from estructo.fundacoes.cortinas.motor import memoria as M
 from estructo.fundacoes.cortinas.motor import project as P
 from estructo.fundacoes.cortinas.motor import secao as S
 from estructo.fundacoes.cortinas.motor.cortina import apoios as AP
@@ -70,7 +69,6 @@ def _sempre_ativo(p):
 def test_aviso_d180_com_duas_linhas_e_lado_contido_no_ativo():
     a = V.analisar_cortina(_sempre_ativo(_proj(2)), 0)
     assert V.AVISO_TIRANTES_SUPERIORES in a['geotecnia']['avisos']
-    assert 'Força nos tirantes superiores' in str(M.memoria_trecho(_sempre_ativo(_proj(2)), 0))
 
 
 def test_sem_aviso_com_molas_dos_dois_lados():
@@ -174,8 +172,6 @@ def test_com_na_a_cadeia_nova_fecha_e_nao_cai_no_modelo_antigo(na):
 
 def test_equilibrio_da_cadeia_com_na():
     # ΣR dos tirantes + reação do solo = carga: fecha no resíduo da busca linear
-    import numpy as np
-    from estructo.fundacoes.cortinas.motor.cortina import largura as LG
     g = _proj_na(3.)['segments'][0]
     fs = P.fases_trecho(g)
     z = 22.

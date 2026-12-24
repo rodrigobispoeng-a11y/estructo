@@ -640,3 +640,45 @@ def test_vigas_desalinhadas_no_pilar_do_meio():
         pav.vigas.append(outra)
     r = {x.consolo.nome: x.reacao for x in cdm.calcular(p, e, {})}
     assert min(r[c] for c in ("C2", "C3", "C2B", "C3B")) >= 0.9 * 98.0
+
+
+@pytest.mark.parametrize("balanco, criterio, trecho", ((0.0, 1.0, None), (0.24, 1.0, None), (0.26, 1.0, "passa da face"),
+                                                       (1.5, 1.0, "passa da face"), (0.0, 0.0, "critério")))
+def test_grelha_avisa_quando_a_laje_segue_apoiada_no_pilar(balanco, criterio, trecho):
+    """Pilar de 0,40, meia largura 0,20: a laje até 0,24 m do centro passa 4 cm da face e apoia só na peça; a 0,26 m, mais de 5 cm, ou com o
+    critério desligado, ela segue apoiada no pilar, e a grelha avisa em cada um dos quatro."""
+    p, e = _um_vao(balanco=balanco)
+    _criterio(p, e, "pre_moldados_consolo_laje_no_pilar", criterio)
+    avisos = [d for d in _processada(p, e).snapshot.diagnosticos if d.codigo == "K3-LAJE-NO-PILAR-DA-PECA"]
+    assert sorted(d.elemento_id for d in avisos) == (sorted(q.id for q in e.pilares) if trecho else [])
+    assert all(trecho in d.mensagem and "momento" in d.mensagem for d in avisos)
+
+
+def test_aviso_da_laje_no_pilar_chega_a_central_pelo_processamento(qtbot, monkeypatch):
+    """O processamento global da janela leva o aviso à Central, um por pilar, com o pavimento; refeito sem a laje além da face, ele sai."""
+    from estructo import avisos as av
+    from estructo import execucao_global as eg
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.janelas import andamento as ja
+    monkeypatch.setattr(ja.JanelaAndamento, "exec", ja.JanelaAndamento.executar_aqui)
+    for balanco, esperados in ((0.30, 4), (0.0, 0)):
+        p, e = _um_vao(balanco=balanco)
+        janela = JanelaPrincipal() if balanco else janela
+        if balanco:
+            qtbot.addWidget(janela)
+        janela.definir_projeto(p)
+        if not balanco:         # o aviso do processamento anterior não pode ficar
+            janela.central.registrar(av.ANALISE, [av.Aviso("ANA-K3-LAJE-NO-PILAR-DA-PECA", av.AVISO, "Antigo.", None, av.ANALISE)])
+        janela.processar_global(eg.DIMENSIONAR["vigas"], "Dimensionar vigas", e)
+        avisos = janela.central.por_origem.get(av.ANALISE, [])
+        assert len(avisos) == esperados and {a.codigo for a in avisos} <= {"ANA-K3-LAJE-NO-PILAR-DA-PECA"}
+        assert all(e.pavimentos[1].nome in a.mensagem for a in avisos)
+
+
+def test_aviso_do_mesmo_pilar_em_dois_pavimentos_sai_numa_linha_so():
+    from estructo.analitico import central
+    from estructo.analitico import contrato as ct
+    d = ct.Diagnostico("aviso", "K3-LAJE-NO-PILAR-DA-PECA", "P1: a laje apoia no pilar", "p1")
+    outro = ct.Diagnostico("aviso", "K3-SECAO-T", "V1: seção retangular", "v1")
+    lista = central.diagnosticos_do_global({"Tipo 1": (d, outro), "Tipo 2": (d,), "Cobertura": ()})
+    assert [(x.codigo, x.elemento_id, x.mensagem) for x in lista] == [(d.codigo, "p1", "P1: a laje apoia no pilar. Pavimentos: Tipo 1, Tipo 2")]

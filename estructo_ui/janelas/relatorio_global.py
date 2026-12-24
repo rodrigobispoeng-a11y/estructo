@@ -489,6 +489,9 @@ def imagem_do_recurso(texto: str, ctx) -> QImage | None:
     return None
 
 
+FOLGA_HORIZONTAL = 8           # px
+
+
 class NavegadorRelatorios(QTextBrowser):
     """As páginas dos relatórios com o croqui dos lances como recurso `croqui:<pilar>/<lance>`."""
 
@@ -500,6 +503,14 @@ class NavegadorRelatorios(QTextBrowser):
         # Eng. Rodrigo (22/12/2026): a página fica clara também no tema escuro (as cores dela são as do PDF); a folha
         # própria vale sobre a do tema e não muda na troca. As barras de rolagem seguem o tema.
         self.setStyleSheet(f"QTextBrowser {{ background: #FFFFFF; color: {rr.COR['texto']}; }}")
+        # R.10: o arredondamento das tabelas de 100 % passa 1 ou 2 px da largura e punha uma barra horizontal em toda página
+        self.horizontalScrollBar().rangeChanged.connect(self._barra_horizontal)
+
+    def _barra_horizontal(self, _minimo: int, maximo: int) -> None:
+        politica = (Qt.ScrollBarPolicy.ScrollBarAlwaysOff if maximo <= FOLGA_HORIZONTAL
+                    else Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        if self.horizontalScrollBarPolicy() != politica:
+            self.setHorizontalScrollBarPolicy(politica)
 
     def loadResource(self, tipo, url: QUrl):  # noqa: N802 (nome do Qt)
         if tipo == QTextDocument.ResourceType.ImageResource:

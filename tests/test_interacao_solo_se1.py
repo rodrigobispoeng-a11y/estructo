@@ -65,12 +65,11 @@ def test_valores_padronizados():
     assert rasas.calcular(furo(), 2.0, 2.0, 1.0, rasas.TENSAO, tensao=0.5 * 98.0665).kv == pytest.approx(1.3 * KGF)
 
 
-def test_recalque_estimado_no_semiespaco(monkeypatch):
-    """Quadrado flexível no semiespaço: recalque médio 0,95·q·B·(1 − ν²)/E (Timoshenko e Goodier, *Theory of Elasticity*,
-    3.ª ed., item 139). Areia, N = 10: E = 3·0,9·10 = 27 MPa, ν = 0,35. A malha de 8 × 8 pontos dá a média com 1 %."""
-    monkeypatch.setattr(rasas, "FATOR_PROFUNDIDADE", 1000.0)
+def test_recalque_estimado_no_semiespaco():
+    """Quadrado flexível no semiespaço: recalque do centro 1,12·q·B·(1 − ν²)/E (Timoshenko e Goodier, *Theory of Elasticity*,
+    3.ª ed., item 139). Areia, N = 10: E = 3·0,9·10 = 27 MPa, ν = 0,35. Até a SE.9c valia o recalque médio (0,95); o centro é o do TQS."""
     solo = Perfil("S", (CamadaSolo(0.0, 5000.0, "Areia"),), ((5000.0, 10.0),))
-    esperado = 27000.0 / (0.95 * 2.0 * (1.0 - 0.35 ** 2))
+    esperado = 27000.0 / (1.12 * 2.0 * (1.0 - 0.35 ** 2))
     assert rasas.calcular(solo, 2.0, 2.0, 0.0, rasas.RECALQUE).kv == pytest.approx(esperado, rel=0.01)
     # argila siltosa: Teixeira e Godoy E = 7·K·N; Schmertmann 3·K·N
     argila = Perfil("S", (CamadaSolo(0.0, 5000.0, "Argila siltosa"),), ((5000.0, 10.0),))

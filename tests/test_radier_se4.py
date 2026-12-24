@@ -185,6 +185,28 @@ def test_laje_avisa_o_que_falta_no_radier():
     assert not _e_radier(ed, fund, fund.lajes[0], 1)
 
 
+def test_pilar_tracionado_em_uma_combinacao_fica_registrado(quadrado):
+    """Comprimido numa combinação e tracionado noutra (vento): a punção sai pela primeira, e o arrancamento fica entre o que não foi verificado.
+    Antes a combinação de tração sumia sem aviso."""
+    from dataclasses import replace
+
+    from estructo.lajes import processamento as lp
+    proj, ed = _edificio("IV", [(-3.0, -2.5), (3.0, -2.5), (3.0, 2.5), (-3.0, 2.5)], [(0.0, 0.0)], [], 0.40, 20000.0)
+    pav, pilar = ed.pavimentos[0], ed.pilares[0]
+    par = replace(lp.parametros(proj, ed, pav), bitolas=ra.BITOLAS, cobrimento=quadrado.cobrimento)
+    pilares = [(pilar, pilar.lances[0], [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)])]
+
+    def puncao(*normais):
+        elu = {pilar.id: [(f"ELU{i}", n, 0.0, 0.0) for i, n in enumerate(normais)]}
+        return ra.verificar_puncao(proj, ed, pav, pav.lajes[0], pilares, elu, quadrado.malhas, quadrado.reforcos, par)
+
+    feitas, faltam = puncao(400.0, -60.0)
+    assert [e.f for e in feitas[0].esforcos] == [400.0]
+    assert faltam == ["P1: pilar tracionado em combinação de ELU: arrancamento não verificado"]
+    assert puncao(400.0)[1] == []
+    assert puncao(-60.0) == ([], ["P1: sem compressão nas combinações de ELU: arrancamento não verificado"])
+
+
 def test_puncao_sem_verificacao_nao_aprova(faixa):
     assert not faixa.puncao and faixa.nao_verificado and not faixa.ok
 

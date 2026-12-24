@@ -169,6 +169,7 @@ class Radier:
     posicoes: list = field(default_factory=list)                  # `lajes.armacao.PosicaoLaje`, as barras da prancha
     estacas: list = field(default_factory=list)                   # `radier_estacas.EstacaResultado`; vazio: radier só no solo
     parcela_estacas: dict = field(default_factory=dict)           # combinação característica → fração da carga nas estacas
+    inercia: float | None = None                  # D-2851: a redução no pórtico, com estacas pela sondagem; None: a das lajes
 
     @property
     def ok(self) -> bool:
@@ -592,6 +593,8 @@ def verificar_puncao(projeto, edificio, pav, laje, pilares, esforcos: dict, malh
             es = [dm.EsforcoPilar(nome, n, my, -mx) for nome, n, mx, my in esforcos.get(pilar.id, ()) if n > 0.0]
             if not es:
                 raise dm.ErroPuncao(f"{pilar.nome}: sem compressão nas combinações de ELU: arrancamento não verificado")
+            if face == INFERIOR and any(n < 0.0 for _c, n, _mx, _my in esforcos.get(pilar.id, ())):   # a estaca avisa em _puncao_das_estacas
+                faltam.append(f"{pilar.nome}: pilar tracionado em combinação de ELU: arrancamento não verificado")
             es = dm.girar_esforcos(es, ang)
             caixa_g = dm._caixa(poli)
             local = [dm._girar(q, -ang, centro) for q in poli] if ang else poli
@@ -738,7 +741,8 @@ def dimensionar(projeto, edificio, pav, laje, proc, esforcos: dict, kv: float, a
     posicoes, av = rar.posicoes(malhas, reforcos, contornos, h, par, [poli for *_r, poli in pilares])
     return Radier(laje.id, laje.nome, solo, trechos, malhas, reforcos, max(pontos, key=lambda p: p.taxa, default=None), puncao,
                   rar.peso(posicoes), area * h, avisos + av, faltam, pav.id, h, par.cobrimento, par.fck, kv, wk_lim, contornos,
-                  [(p.id, p.nome, poli) for p, _l, poli in pilares], posicoes, estacas, res.parcela_das_estacas(estacas, solo) if estacas else {})
+                  [(p.id, p.nome, poli) for p, _l, poli in pilares], posicoes, estacas, res.parcela_das_estacas(estacas, solo) if estacas else {},
+                  res.inercias(projeto, edificio, pav.id, 1).get(laje.id))
 
 
 def _primeiro_trecho(edificio, pilar):

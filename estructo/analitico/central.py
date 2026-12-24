@@ -25,6 +25,8 @@ e mensagem, de snapshots diferentes) entram uma vez.
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 from estructo import avisos as av
 
 PREFIXO = "ANA-"
@@ -39,11 +41,41 @@ GRAVES = frozenset({
 MECANISMO = "MECANISMO"
 
 
+# avisos da grelha e do pórtico que o processamento global leva à Central: só os que apontam resultado contra a segurança.
+# Os outros (hipóteses do modelo, medidas aproximadas) seguem no snapshot
+CARGA_FORA = frozenset({          # parte da carga lançada não entra na análise
+    "K4-SEM-BARRA", "K4-PONTUAL-SEM-APOIO", "K4-PONTUAL-PILAR-SEM-BARRA", "K4-COBERTURA-SEM-APOIO",
+    "K4-RESERVATORIO-SEM-APOIO", "K4-NASCENDO-SEM-VIGA", "K4-NASCENDO-SEM-LAJE", "K4-NASCENDO-CASO",
+    "K9-ESCADA-SEM-APOIO", "EMP-SEM-PILAR",
+})
+LANCAMENTO_FORA = frozenset({     # apoio, articulação, mola ou junta do lançamento que o modelo não tem
+    "K2-VIGA-SEM-APOIO", "K2-ARTICULACAO-SEM-TRECHO", "K3-ARTICULACAO-SEM-TRECHO", "K3-BASE-ELASTICA-SEM-NO", "K3-RAMPA-SEM-APOIO", "K3-RAMPA-SOLTA",
+    "K2-CORPOS", "K3-CORPOS",
+})
+RESULTADO_ABSURDO = frozenset({"K2-DESLOCAMENTO", "K3-DESLOCAMENTO"})       # `deslocamento_absurdo` (D-2911)
+DO_GLOBAL = frozenset({"K3-LAJE-NO-PILAR-DA-PECA"}) | CARGA_FORA | LANCAMENTO_FORA | RESULTADO_ABSURDO
+
+
+def diagnosticos_do_global(por_pavimento, portico=()) -> list:
+    """Os diagnósticos `DO_GLOBAL` de {nome do pavimento: diagnósticos da grelha}: o mesmo aviso em vários pavimentos sai
+    uma vez, com os nomes deles no fim. `portico`: os do pórtico, sem os do elemento que a grelha já acusou igual."""
+    onde: dict = {}
+    for nome, diagnosticos in por_pavimento.items():
+        for d in diagnosticos:
+            if d.codigo in DO_GLOBAL:
+                onde.setdefault(d, []).append(nome)
+    return [replace(d, mensagem=f"{d.mensagem}. Pavimento{'s' if len(nomes) > 1 else ''}: {', '.join(nomes)}")
+            for d, nomes in onde.items()] + \
+        [d for d in dict.fromkeys(portico) if d.codigo in DO_GLOBAL
+         and not any(g.codigo[3:] == d.codigo[3:] and g.elemento_id == d.elemento_id for g in onde)]
+
+
 def _indice(edificio) -> tuple[dict[str, tuple[str, str | None]], set[str]]:
     """{id do elemento: (nome, id da planta ou None)} e os ids das plantas."""
     elementos: dict[str, tuple[str, str | None]] = {}
     for pav in edificio.pavimentos:
-        for nome_lista in ("vigas", "lajes", "muros", "escadas", "aberturas", "blocos"):
+        for nome_lista in ("vigas", "lajes", "muros", "escadas", "aberturas", "blocos", "cargas_pontuais",
+                           "cargas_cobertura", "cargas_reservatorio", "cargas_empuxo"):
             for el in getattr(pav, nome_lista, ()) or ():
                 elementos[el.id] = (getattr(el, "nome", el.id), pav.id)
     for p in getattr(edificio, "pilares", ()) or ():
@@ -117,4 +149,4 @@ def avisos_de_analise(projeto, edificio, resultados) -> list[av.Aviso]:
     return sorted(saida, key=lambda a: (av.GRAVIDADES.index(a.gravidade), a.codigo, a.elemento_id or "", a.mensagem))
 
 
-__all__ = ["avisos_de_analise", "gravidade", "GRAVES", "PREFIXO"]
+__all__ = ["avisos_de_analise", "diagnosticos_do_global", "gravidade", "CARGA_FORA", "DO_GLOBAL", "GRAVES", "PREFIXO", "RESULTADO_ABSURDO"]

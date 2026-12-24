@@ -536,6 +536,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.inspector.barra.aplicar.connect(self._devolver_propriedades)     # 18h43: o OK devolve à lateral
         self.inspector.barra.cancelar.connect(self._devolver_propriedades)
         self.inspector.acaoCampo.connect(self._acao_campo)
+        self.inspector.cartao.abrirRelatorio.connect(self.mostrar_relatorios)      # R.11
         self.pilha_configuracoes.indexChanged.connect(self._apos_alteracao)
         self.pilha_configuracoes.indexChanged.connect(lambda *_: self._referencial_nas_plantas())   # J.19c
         self.pilha_configuracoes.indexChanged.connect(self._recarregar_3d)
@@ -1289,6 +1290,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.inspector.limpar(itens[0].text(), "Clique duas vezes para abrir os dados deste item.")
         else:
             self.inspector.limpar(f"{len(itens)} itens selecionados", "Seleção de tipos diferentes.")
+        self.mostrar_resultado_da_selecao(itens)
 
     # --- seleção cruzada com as vistas 3D (I.4) ------------------------------------------------
     def _vistas_3d(self) -> list:
@@ -7169,7 +7171,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         # pedido da frente de Análise (14/11/2026): os erros graves da análise (mecanismo, nó solto) são do
         # processamento anterior e o novo os refaz; mantidos, um grave já corrigido travaria o Processar para sempre
         if av.ANALISE in self.central.por_origem:
-            self.central.limpar(av.ANALISE)
+            # os avisos ficam: valem enquanto os resultados valem, também com o Processar cancelado (PRE.6b)
+            ficam = [a for a in self.central.por_origem[av.ANALISE] if a.gravidade != av.ERRO_GRAVE]
+            if ficam:
+                self.central.registrar(av.ANALISE, ficam)
+            else:
+                self.central.limpar(av.ANALISE)
             self.central_avisos.mostrar(self.central, {p.id: p.nome for p in (self._edificio_selecionado() or
                                                                                self.projeto.edificios[0]).pavimentos})
         graves = self.central.avisos(gravidade=av.ERRO_GRAVE)

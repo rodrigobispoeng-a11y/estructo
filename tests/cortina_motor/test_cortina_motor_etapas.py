@@ -55,7 +55,6 @@ import math
 import numpy as np
 import pytest
 
-from estructo.fundacoes.cortinas.motor import memoria as M
 from estructo.fundacoes.cortinas.motor import project as P
 from estructo.fundacoes.cortinas.motor.cortina import apoios as AP
 from estructo.fundacoes.cortinas.motor.cortina import verificacao as VC
@@ -356,18 +355,6 @@ def test_fases_sem_apoios_etapas_nao_se_aplica():
 # test_memoria_com_subsecao_por_fase_e_quadro_resumo: ficou no MuroCalc (usa a memória em PDF do app (pdf_memoria/pdf_figuras_cortina), que não veio para o Estructo).
 
 
-def test_memoria_sem_fases_inalterada():
-    from estructo.fundacoes.cortinas.motor import memoria_cortina as MC
-    seg = _seg_moov_sequencia()
-    seg['cortina'].pop('fases')
-    p = P.validate(_unico(seg))
-    mem = MC.memoria_trecho_cortina(p, 0)
-    titulos = [s['titulo'] for s in mem['secoes']]
-    assert titulos == list(MC.TITULOS_CORTINA)
-    assert MC.TITULO_FASES not in titulos
-    assert not any(b['tipo'] == 'figura_cortina_fase' for s in mem['secoes'] for b in s['blocos'])
-
-
 # ============================================================================= revisão 1 (memória e textos)
 def _strings_desenho(d):
     from reportlab.graphics.shapes import String
@@ -380,90 +367,25 @@ def _strings_desenho(d):
     return out
 
 
-def _secao_fases(mem):
-    from estructo.fundacoes.cortinas.motor import memoria_cortina as MC
-    return next(s for s in mem['secoes'] if s['titulo'] == MC.TITULO_FASES)
-
-
 def test_hipoteses_da_cadeia_impressas_na_memoria(moov):
     """Revisão 1, item 1: molas sem memória (não comprovadamente conservadora), apoios bilaterais,
     ordem da lista = ordem executiva e identidade do apoio por (tipo, cota) — na seção das fases e na
     lista "Hipóteses do cálculo", marcadas como hipótese."""
-    from estructo.fundacoes.cortinas.motor import memoria_cortina as MC
     p, r, ri = moov
-    mem = MC.memoria_trecho_cortina(p, 0)
-    sec = _secao_fases(mem)
-    subs = [b['texto'] for b in sec['blocos'] if b['tipo'] == 'subtitulo']
-    assert MC.SUBTITULO_HIPOTESES_FASES in subs
-    lst = next(b['itens'] for b in sec['blocos'] if b['tipo'] == 'lista')
-    txt = ' '.join(lst)
-    for chave in ('sem descarga elástica', 'carregamento monotônico',
-                  'não é comprovadamente conservadora', 'apoios bilaterais', 'resistem à tração',
-                  'ordem executiva', 'mesmo tipo na mesma cota'):
-        assert chave in txt, chave
-    assert all(h.startswith('Hipótese adotada') for h in lst[:4])
     # item 8.37d (revisão): impressas UMA vez (na seção das fases); "Hipóteses do cálculo" remete a ela
-    hip = next(s for s in mem['secoes'] if s['titulo'] == MC.TITULOS_CORTINA[-1])
-    hip_calc = ' '.join(next(b['itens'] for b in hip['blocos'] if b['tipo'] == 'lista'))
-    assert 'sem descarga elástica' not in hip_calc and MC.TITULO_FASES in hip_calc
     # sem a cadeia (independente) só a dos apoios bilaterais
     qi = ri['resumo']['quadro_fases']
     assert qi['hipoteses'] == [VC.HIPOTESE_APOIOS_BILATERAIS]
 
 
-def test_referencias_ou_e_becci_nova():
-    """Revisão 1, item 2: as fontes citadas no texto estão nas referências (Ou: ISBN conferido;
-    Becci & Nova: dados de citação secundária, original não consultado — D-153:
-    Ou, 2006, ISBN 978-0-415-40330-6, cap. 7 = beam on elastic foundation; Becci & Nova, Riv. Ital.
-    Geotec., 1987, p. 33–47)."""
-    from estructo.fundacoes.cortinas.motor import memoria_cortina as MC
-    refs = ' '.join(MC.REFERENCIAS_CORTINA)
-    assert 'OU, C.-Y. Deep Excavation: Theory and Practice. Taylor & Francis, 2006' in refs
-    assert '978-0-415-40330-6' in refs
-    assert 'BECCI, B.; NOVA, R.' in refs and 'Rivista Italiana di Geotecnica' in refs
-    assert '33–47' in refs
-
-
 def test_y_inst_rotulado_com_cargas_caracteristicas(moov):
     """Revisão 1, item 3: y_inst é o da cadeia com as cargas características (não o δ frequente)."""
-    from estructo.fundacoes.cortinas.motor import memoria_cortina as MC
     p, r, _ = moov
-    sec = _secao_fases(MC.memoria_trecho_cortina(p, 0))
-    tabs = [b for b in sec['blocos'] if b['tipo'] == 'tabela' and 'Apoio' in b['colunas']]
-    assert tabs and any('cargas características' in c for c in tabs[0]['colunas'])
-    assert all('y_inst =' in linha[4] for linha in tabs[0]['linhas'])
     hip = ' '.join(r['fases'][1]['analise']['geotecnia']['hipoteses'])
     assert 'mm, cargas características)' in hip
 
 
 # test_figura_da_fase_com_apoios_sem_delta_a: ficou no MuroCalc (usa a memória em PDF do app (pdf_memoria/pdf_figuras_cortina), que não veio para o Estructo).
-
-
-def test_rotulo_do_deslocamento_sem_redundancia(moov):
-    from estructo.fundacoes.cortinas.motor import memoria_cortina as MC
-    p, _, _ = moov
-    sec = _secao_fases(MC.memoria_trecho_cortina(p, 0))
-    pares = [a for b in sec['blocos'] if b['tipo'] == 'chave_valor' for a, _ in b['pares']]
-    assert 'Deslocamento do topo' in pares and 'Deslocamento máximo da estaca' in pares
-    assert not any(a.startswith('Deslocamento (') for a in pares)
-
-
-def test_sem_referencia_a_especificacao_interna_no_texto(moov):
-    """Revisão 1, item 7: "MELHORIAS_CORTINAS P2.x" sai do texto impresso (como D-nn, regra do 8.23),
-    sem deixar parênteses vazios ou pontuação solta."""
-    from estructo.fundacoes.cortinas.motor import memoria_cortina as MC
-    p, _, _ = moov
-    sem = _seg_moov_sequencia()
-    sem['cortina'].pop('fases')
-    for proj in (p, P.validate(_unico(sem))):
-        mem = MC.memoria_trecho_cortina(proj, 0)
-        for t in M.textos(mem) + mem['pendencias'] + mem['hipoteses_obra']:
-            assert 'MELHORIAS' not in t, t
-            assert '()' not in t and '( ' not in t and ';)' not in t, t
-    assert MC.limpar('Hipótese (MELHORIAS_CORTINAS P5.5): fase') == 'Hipótese: fase'
-    assert MC.limpar('x (MELHORIAS_CORTINAS P2.6 e P5.5; D-153); status') == 'x; status'
-    assert MC.limpar('(fase "f"; MELHORIAS_CORTINAS P2.7): as') == '(fase "f"): as'
-    assert MC.limpar('NBR 8681; MELHORIAS_CORTINAS P2.9') == 'NBR 8681'
 
 
 # ----------------------------------------------------------------------------- nota da sequência

@@ -21,7 +21,7 @@ ID = re.compile(r"[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f-]{27}|\b[0-9a-f]{12}\b")
 def _gerada(monkeypatch, largura, altura, refazer: bool):
     """(retrato da folha e dos desenhos, chamadas de cada conta) da planta de `largura` × `altura` mm em 1:50."""
     projeto, ed, pav, hist = _edificio()
-    chamadas = {"planta": [], "corte": [], "cotar": 0, "documento": 0}
+    chamadas = {"planta": [], "corte": [], "cotar": 0, "documento": 0, "texto": 0}
 
     def planta(pid, escala=None):
         chamadas["planta"].append((escala, len(pav.desenhos)))
@@ -41,11 +41,12 @@ def _gerada(monkeypatch, largura, altura, refazer: bool):
     with monkeypatch.context() as m:
         contar(ca, "cotar", "cotar")
         contar(plf, "documento", "documento", lambda tipo, *a: tipo == plf.TIPO_PLANTA)
+        contar(plf, "_texto_e_assinatura", "texto")
         if refazer:
             original = gf._planta_e_corte_no_formato
 
             def sem_memoria(*a):
-                for k in ("caixas", "cotas"):
+                for k in ("caixas", "cotas", "textos", "separadas"):
                     a[-1].pop(k)
                 return original(*a)
             m.setattr(gf, "_planta_e_corte_no_formato", sem_memoria)
@@ -73,6 +74,7 @@ def test_mesma_folha_sem_refazer_a_cada_formato(monkeypatch, largura, altura):
     assert contas["cotar"] == 1
     # só o desenho que achou lugar vira documento: um, ou dois se a planta cai de escala e volta ao menor formato
     assert contas["documento"] == (2 if largura == 90000 else 1) <= contas_antes["documento"]
+    assert contas["texto"] == 2                         # GD.32: o da planta e o do corte, uma vez cada
     assert len(contas["corte"]) == len(set(contas["corte"])) and len(contas["planta"]) == len(set(contas["planta"]))
     if largura >= 62000:                                # vários formatos tentados
         assert formato.startswith("A0") and contas_antes["cotar"] > 1

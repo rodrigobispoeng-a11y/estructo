@@ -837,8 +837,11 @@ def protendida_detalhada_como_armada(viga) -> bool:
     """D-1542 (OBRA-2, 10/12/2026, hipótese): a viga «PROTENDIDA» no TQS com o desenho de armadura do TQS
     (`armadura_tqs`) e sem cabos do TQS (`protensao_tqs`, sem PRO####E.DXF) foi detalhada pelo TQS como concreto
     armado: a entrega a põe na folha das vigas comuns, sem cabos (V123 da Cobertura, folha 020). O detalhe sai como
-    o das vigas comuns, com a armadura do TQS; a marca de protendida do modelo fica (ponte sem perda)."""
-    return (viga_protendida(viga) and bool(getattr(viga, "armadura_tqs", None))
+    o das vigas comuns, com a armadura do TQS; a marca de protendida do modelo fica (ponte sem perda). D-1766: a viga
+    com RPU do TQS por cima tem cabos, mesmo que o PRO####E ainda não traga o dela (`armadura_tqs["cabos_por_rpu"]`,
+    gravado na importação): continua no detalhe das protendidas, com o cabo calculado."""
+    armadura = getattr(viga, "armadura_tqs", None)
+    return (viga_protendida(viga) and bool(armadura) and not armadura.get("cabos_por_rpu")
             and not getattr(viga, "protensao_tqs", None))
 
 

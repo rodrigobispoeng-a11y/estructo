@@ -235,6 +235,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Vigas: protensão", 0.90, 0.0, 3.0, "comprimento",
                       "critério do escritório (Eng. Rodrigo, 23/11/2026; D-533)", ("escritório", "edifício"),
                       ("detalhamento de armaduras",)),
+    # D-1764 (Eng. Rodrigo, 18/12/2026, OBRA-14: «manter as armaduras passivas detalhadas do TQS»; «deixe isso como
+    # opção»): a protendida com desenho do TQS sai com a passiva desse desenho; desligado, com a passiva calculada
+    DefinicaoCriterio("protensao_passiva_do_tqs",
+                      "Protensão: passiva das vigas protendidas pelo desenho do TQS, quando houver (desligado: pelo "
+                      "cálculo do Estructo)", "Vigas: protensão", True, 0.0, 0.0, "adimensional",
+                      "critério do escritório (Eng. Rodrigo, 18/12/2026; D-1764)", _TODOS,
+                      ("detalhamento de armaduras",), tipo="sim/não"),
     DefinicaoCriterio("protensao_massa_cordoalha", "Protensão: massa linear da monocordoalha Ø12,7 (kgf/m)",
                       "Vigas: protensão", 0.890, 0.5, 2.0, "adimensional",
                       "critério do escritório (Eng. Rodrigo, 23/11/2026; D-533): engraxada e plastificada",
@@ -790,6 +797,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                                "ativa", "nivel", "frac_fptk",
                                                "fretagem_phi", "fretagem_gama_p", "fretagem_min")},
     "protensao_massa_cordoalha": ("Vigas", "Armações"),
+    "protensao_passiva_do_tqs": ("Vigas", "Armações"),
     "vigas_diametro_vibrador": ("Vigas",),
     "vigas_vibrador_todas_as_faces": ("Vigas",),
     "vigas_bitolas_flexao": ("Vigas", "Armações"),

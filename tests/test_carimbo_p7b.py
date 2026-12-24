@@ -127,3 +127,16 @@ def test_carimbo_leva_varios_clientes_com_documento_e_o_crea_dos_autores():
     assert dados["documento_cliente"] == "529.982.247-25 / 11.222.333/0001-81"
     assert dados["autores"] == "Eng. Rodrigo"
     assert cb._autor(dados["autores_lista"][0]) == ("Eng. Rodrigo", "CREA 1234567/D-MT")
+
+
+def test_numeracao_a_partir_da_primeira_folha():
+    """17/12/2026 (OBRA-14: pranchas a partir da 037): com a primeira folha 37, a 1.ª da lista é 037 e a 2.ª 038, no
+    carimbo («37/38») e no código; a chamada de detalhe usa o mesmo número."""
+    from estructo.desenho import chamada_detalhe as chd
+    projeto, ed, _hist = _projeto()
+    ed.primeira_folha = 37
+    f1, f2 = ed.folhas
+    d1, d2 = cb.dados_do_carimbo(projeto, ed, f1), cb.dados_do_carimbo(projeto, ed, f2)
+    assert (d1["folha"], d2["folha"]) == ("37/38", "38/38")
+    assert d1["codigo"].startswith("037-") and d2["codigo"].startswith("038-")
+    assert chd.numero_da_folha(ed, f2.id) == "038"

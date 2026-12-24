@@ -642,9 +642,38 @@ def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
             v.armadura_tqs = dados
             lidas += 1
             avisos += criar_furos(edificio, pav, v)
+        avisos += igualar_protendidas_do_tqs(pav)
         sem = sorted(v.nome for v in pav.vigas if v.nome not in mapa)
         avisos.append(f"{p.nome}: armadura de {lidas} viga(s) importada dos desenhos do TQS"
                       + (f"; sem desenho: {', '.join(sem)}" if sem else ""))
+    return avisos
+
+
+def igualar_protendidas_do_tqs(pav) -> list[str]:
+    """D-1762 (OBRA-14, 17/12/2026): as vigas PROTENDIDAS igualadas no TQS (título «VPROT304=VPROT305» do desenho do
+    grupo) saem num detalhe só no Estructo, como o «Igualar elementos similares» (`igualado` = id da primeira); as
+    outras ficam com a tarja de igualada. Os nomes do título valem pelo título do TQS da viga ou pelo nome. As vigas
+    comuns não mudam (hipótese: só onde o Eng. Rodrigo pediu)."""
+    from estructo.modelo.elementos import viga_protendida
+    por_nome = {}
+    for v in pav.vigas:
+        for n in {v.nome.upper(), (getattr(v, "titulo_tqs", "") or "").upper()} - {""}:
+            por_nome.setdefault(n, v)
+    avisos: list[str] = []
+    feitos: set[str] = set()
+    # o desenho mais novo do grupo manda (um desenho velho de uma secundária pode não ter o título do grupo)
+    grupos = sorted(((v.armadura_tqs or {}).get("iguais") or [] for v in pav.vigas), key=len, reverse=True)
+    for nomes in grupos:
+        membros = [por_nome.get(n) for n in nomes]
+        if len(nomes) < 2 or any(m is None for m in membros) or not all(viga_protendida(m) for m in membros):
+            continue
+        if any(m.id in feitos for m in membros):
+            continue
+        cabeca = membros[0]
+        for m in membros:
+            m.igualado = cabeca.id
+            feitos.add(m.id)
+        avisos.append(f"{pav.nome}: vigas protendidas igualadas como no TQS: {'='.join(nomes)}")
     return avisos
 
 

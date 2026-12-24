@@ -41,8 +41,13 @@ class Espacamentos:
     horizontal: float = ESPACO_EM_PE[0]
     vertical: float = ESPACO_EM_PE[1]
     folga: float = FOLGA
+    # colunas de placas na face (placas por camada), no máximo; 0 = as que couberem (D52). Pedido do Eng. Rodrigo
+    # (19/12/2026, OBRA-14: VPROT204=VPROT205 «2x2», 2 colunas de 2 placas, que saía 4x1)
+    colunas: int = 0
 
     def __post_init__(self):
+        if self.colunas < 0:
+            raise ValueError("O número de colunas de placas não pode ser negativo.")
         if self.horizontal <= 0 or self.vertical <= 0 or self.folga < 0:
             raise ValueError("Espaçamentos entre placas precisam ser positivos e a folga, ≥ 0.")
 
@@ -113,7 +118,7 @@ def _monta(bw: float, h: float, n: int, ordenada: float, deitada: bool,
     por, _ = _capacidade(bw, h, deitada, esp)
     if por < 1:
         return None
-    por = min(por, n)
+    por = min(por, n, esp.colunas or por)
     ncam = math.ceil(n / por)
     omin, omax = esp.folga + alt / 2, h - esp.folga - alt / 2
     altura_grupo = (ncam - 1) * sv

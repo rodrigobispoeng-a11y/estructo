@@ -321,6 +321,9 @@ class Edificio:
     pilares: list[Pilar] = field(default_factory=list)   # pilares do edifício, com seção por planta (D.2K)
     anotacoes: list[Anotacao] = field(default_factory=list)   # anotações e compatibilização (D.2O, ANO-01/04)
     folhas: list[Folha] = field(default_factory=list)    # folhas e lista de emissão (D.2O.2, DOC-02/13)
+    # número da primeira folha da lista de emissão (pedido do Eng. Rodrigo, 17/12/2026: as pranchas da OBRA-14 a partir
+    # da 037, continuando a entrega); as demais seguem em sequência
+    primeira_folha: int = 1
     # IFC das outras disciplinas para a compatibilização (27/11/2026): caminho e estilo de cada um, mesma origem
     modelos_ifc: list[ModeloIFC] = field(default_factory=list)
     # Vistas salvas da vista 3D (28/11/2026, como as do Trimble Connect): câmera, corte, visibilidade e marcações

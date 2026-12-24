@@ -9,7 +9,8 @@ Faz o caminho que o engenheiro faria no programa, na janela principal fora da te
 
 Uso (na pasta do repositório; a pasta do TQS só é lida):
     python tools/emitir_obra.py <pasta do edifício no TQS> <pasta de saída> [--rotulo OBRA-3] [--processos N]
-                                [--obra obra.json] [--arquitetura planta.dxf]
+                                [--obra obra.json] [--arquitetura planta.dxf] [--primeira-folha 37]
+                                [--conteudo "Armação de vigas protendidas"]
                                 [--arquitetura-pav 01-TERREO=planta-terreo.dxf ...]
 Com um .estr de uma rodada anterior no lugar da pasta do TQS, só gera e emite as folhas (sem importar nem processar).
 Os arquivos têm dados da obra: só no material privado, nunca no repositório (CLAUDE.md).
@@ -127,9 +128,96 @@ def ligar_arquitetura_do_pavimento(edificio, nome: str, caminho: str) -> None:
     cm.aplicar(edificio, rx.inserir_referencia(edificio, pav.id, caminho, "m"))
 
 
+def aplicar_ajustes_protensao(edificio, ajustes: dict) -> list[str]:
+    """Ajustes do detalhe dos cabos (os do editor da elevação, `protensao_editor.ajustes_padrao`) por viga, sobre a obra
+    importada: {pavimento: {viga: {chave: valor}}}. O pavimento pelo nome (sem caixa, contido); a viga pelo nome ou
+    pelo título do TQS. Ex. (Eng. Rodrigo, 19/12/2026, OBRA-14): encontro dos cabos a 5 m das ancoragens na
+    VPROT304=VPROT305: {"COBERTURA": {"VPROT304": {"desvio_ini": 500, "desvio_fim": 500}}}. Pelo comando de domínio
+    `comandos.alterar`. Devolve o que foi aplicado (e o que não achou)."""
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.elementos import PROTENSAO_VIGA
+    feitos = []
+    ajustes = dict(ajustes)
+    if "igualar" in ajustes:
+        feitos += igualar_protendidas(edificio, ajustes.pop("igualar"))
+    for nome_pav, vigas in ajustes.items():
+        pavs = [p for p in edificio.pavimentos if nome_pav.upper() in p.nome.upper()]
+        for nome_viga, valores in vigas.items():
+            alvo = [(p, v) for p in pavs for v in p.vigas
+                    if nome_viga.upper() in {v.nome.upper(), (getattr(v, "titulo_tqs", "") or "").upper()}]
+            if not alvo:
+                feitos.append(f"{nome_pav} {nome_viga}: viga não encontrada")
+                continue
+            for p, v in alvo:
+                valores_ = dict(valores)
+                # «protendida»: false tira a marca de protendida que veio do TQS (Eng. Rodrigo, 19/12/2026, OBRA-14:
+                # «V212 não é mais protendida, foi armada em concreto armado»; o DIMENSOES ainda diz PROTENDIDA)
+                if valores_.pop("protendida", True) is False:
+                    cm.aplicar(edificio, cm.alterar(edificio, v.id, protensao=PROTENSAO_VIGA[0], protendida=False))
+                    feitos.append(f"{p.nome} {v.nome}: deixa de ser protendida")
+                    if not valores_:
+                        continue
+                # «cabo_de»: a elevação dos cabos (o cabo do TQS e os ajustes) de outra viga do pavimento (Eng. Rodrigo,
+                # 19/12/2026: «iguale a elevação dos cabos da VPROT209=VPROT210» à da VPROT208); a passiva não muda
+                origem = _viga_por_nome(p, valores_.pop("cabo_de")) if "cabo_de" in valores_ else None
+                if "cabo_de" in valores and origem is None:
+                    feitos.append(f"{p.nome} {nome_viga}: viga do cabo «{valores['cabo_de']}» não encontrada")
+                    continue
+                # a viga e as igualadas a ela (o grupo sai no detalhe da primeira)
+                for x in [v] + [x for x in p.vigas if x is not v and getattr(x, "igualado", "") == v.id]:
+                    base = (getattr(origem, "protensao_ajustes", None) if origem is not None
+                            else getattr(x, "protensao_ajustes", None)) or {}
+                    campos = {"protensao_ajustes": {**base, **valores_}}
+                    if origem is not None:
+                        campos["protensao_tqs"] = getattr(origem, "protensao_tqs", None) or {}
+                    cm.aplicar(edificio, cm.alterar(edificio, x.id, **campos))
+                feitos.append(f"{p.nome} {v.nome}: {valores}")
+    return feitos
+
+
+def _viga_por_nome(pav, nome: str):
+    return next((v for v in pav.vigas
+                 if nome.upper() in {v.nome.upper(), (getattr(v, "titulo_tqs", "") or "").upper()}), None)
+
+
+def igualar_protendidas(edificio, grupos: dict) -> list[str]:
+    """Grupos de vigas protendidas igualados à primeira, como a igualação do TQS (D-1762, D-1764): {pavimento: [[Va, Vb,
+    ...]]}. Todas ficam com o desenho da passiva do TQS da primeira (o título do grupo vai no `armadura_tqs["iguais"]`
+    dela), o cabo do TQS da primeira (`protensao_tqs`) e os ajustes do detalhe dos cabos dela; saem num detalhe só
+    («Va=Vb=Vc»). Pedido do Eng. Rodrigo (19/12/2026, OBRA-14): «faça a VPROT208=VPROT209=VPROT210 todas com o mesmo
+    traçado, mesma passiva e mesma quantidade de cabos». Os ajustes por viga (`desvio_ini`, `ativas`) que vierem
+    depois, para a primeira, valem para o grupo: dê-os na primeira."""
+    from estructo.modelo import comandos as cm
+    feitos = []
+    for nome_pav, lista in grupos.items():
+        pavs = [p for p in edificio.pavimentos if nome_pav.upper() in p.nome.upper()]
+        for nomes in lista:
+            for p in pavs:
+                membros = [_viga_por_nome(p, n) for n in nomes]
+                if any(m is None for m in membros):
+                    feitos.append(f"{p.nome} {'='.join(nomes)}: viga não encontrada")
+                    continue
+                cabeca = membros[0]
+                titulos = [(getattr(m, "titulo_tqs", "") or m.nome) for m in membros]
+                arm = dict(getattr(cabeca, "armadura_tqs", None) or {})
+                if arm:
+                    arm["iguais"] = titulos
+                    cm.aplicar(edificio, cm.alterar(edificio, cabeca.id, armadura_tqs=arm))
+                for m in membros:
+                    campos = {"igualado": cabeca.id}
+                    if m is not cabeca:
+                        campos["protensao_tqs"] = getattr(cabeca, "protensao_tqs", None) or {}
+                        campos["protensao_ajustes"] = getattr(cabeca, "protensao_ajustes", None) or {}
+                    cm.aplicar(edificio, cm.alterar(edificio, m.id, **campos))
+                feitos.append(f"{p.nome}: {'='.join(titulos)} igualadas à {cabeca.nome}"
+                              + ("" if arm else " (a primeira sem desenho do TQS: passiva calculada)"))
+    return feitos
+
+
 def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, formatos=("dxf", "pdf"),
                 obra: str | None = None, arquitetura: str | None = None,
-                arquitetura_pav: dict[str, str] | None = None) -> dict:
+                arquitetura_pav: dict[str, str] | None = None, primeira_folha: int | None = None,
+                conteudo: str | None = None, ajustes_protensao: dict | None = None) -> dict:
     from estructo import processamento as pr
     from estructo.modelo import arquivo as arq
     destino = Path(saida)
@@ -146,6 +234,8 @@ def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, forma
         projeto, edificio, avisos = importar(pasta_tqs, rotulo, obra)
         resumo["avisos"] += [f"Importação: {a}" for a in avisos]
     resumo["tempos"]["importar"] = round(time.perf_counter() - t)
+    if ajustes_protensao:
+        resumo["ajustes_protensao"] = aplicar_ajustes_protensao(edificio, ajustes_protensao)
     j = janela_sem_dialogos(projeto, edificio)
 
     t = time.perf_counter()
@@ -179,6 +269,16 @@ def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, forma
         resumo["erro_gerar"] = traceback.format_exc()
     resumo["tempos"]["gerar"] = round(time.perf_counter() - t)
 
+    # 17/12/2026 (Eng. Rodrigo, OBRA-14: «emissão das pranchas com numeração sequencial a partir da folha 037»): só as
+    # folhas de um conteúdo (ex.: «Armação de vigas protendidas»), na ordem da lista, numeradas a partir de N
+    if conteudo:
+        from estructo.desenho.folha import vistas_impressas
+        # a folha sem nenhuma vista não é emitida e não pode tomar um número da sequência (OBRA-14, 17/12/2026)
+        edificio.folhas = [f for f in edificio.folhas if f.conteudo == conteudo and vistas_impressas(edificio, f)]
+        resumo["conteudo"] = conteudo
+    if primeira_folha:
+        edificio.primeira_folha = int(primeira_folha)
+        resumo["primeira_folha"] = int(primeira_folha)
     t = time.perf_counter()
     _log(f"emitindo {len(edificio.folhas)} folha(s)")
     pasta_folhas = destino / "folhas"
@@ -225,6 +325,10 @@ def main(argv=None) -> int:
     ap.add_argument("pasta_tqs")
     ap.add_argument("saida")
     ap.add_argument("--rotulo", default="")
+    ap.add_argument("--primeira-folha", type=int, default=None, help="número da primeira folha (padrão 1)")
+    ap.add_argument("--ajustes-protensao", default=None,
+                    help='JSON {pavimento: {viga: {"desvio_ini": 500, "desvio_fim": 500}}} (detalhe dos cabos)')
+    ap.add_argument("--conteudo", default=None, help="só as folhas deste conteúdo, ex.: «Armação de vigas protendidas»")
     ap.add_argument("--obra", default=None, help="JSON com os dados da obra (privado): nome, clientes, endereco, "
                                                  "cidade, uf, autores")
     ap.add_argument("--arquitetura", default=None, help="DXF da planta da arquitetura (em m) para o limite do terreno "
@@ -233,7 +337,11 @@ def main(argv=None) -> int:
                     help="planta da arquitetura (DXF em m) de um pavimento, ao fundo da planta de fôrmas dele")
     a = ap.parse_args(argv)
     arq_pav = dict(x.split("=", 1) for x in a.arquitetura_pav)
-    emitir_obra(a.pasta_tqs, a.saida, a.rotulo, obra=a.obra, arquitetura=a.arquitetura, arquitetura_pav=arq_pav)
+    emitir_obra(a.pasta_tqs, a.saida, a.rotulo, obra=a.obra, arquitetura=a.arquitetura, arquitetura_pav=arq_pav,
+                primeira_folha=a.primeira_folha, conteudo=a.conteudo,
+                ajustes_protensao=json.loads(Path(a.ajustes_protensao).read_text(encoding="utf-8")
+                                             if Path(a.ajustes_protensao).is_file() else a.ajustes_protensao)
+                if a.ajustes_protensao else None)
     return 0
 
 

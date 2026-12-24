@@ -76,6 +76,23 @@ def test_balanco():
     assert [x.reacao for x in cm.calcular(p, e, {})] == [pytest.approx(v, rel=0.01) for v in (8.4, 16.8, 16.8, 8.4)]
 
 
+@pytest.mark.parametrize("x", (7.7, 7.5, 7.0))
+def test_carga_concentrada_junto_do_pilar_dos_dois_lados(x):
+    """100 kN permanentes (140 de cálculo) em x e, na viga espelhada, em 16 − x: articulada, R = 16,8 + 140·x/8 no apoio do
+    meio, do lado carregado. A leitura não pode ficar abaixo dela nem depender do lado."""
+    from estructo.modelo import elementos as el
+    consolos = ((0, 0), (1, 180), (1, 0), (2, 180))
+    lidas = []
+    for s in (x, 16.0 - x):
+        p, e = pre_moldado_continuo((0.0, 8.0, 16.0), 16.0, consolos)
+        e.pavimentos[1].cargas_pontuais.append(el.CargaPontual(pontos=[(s, 0.0)], permanente=[0.0, 0.0, 100.0, 0.0, 0.0]))
+        lidas.append([c.reacao for c in cm.calcular(p, e, {})])
+    antes, depois = lidas
+    assert antes == pytest.approx(depois[::-1], rel=1e-3)
+    assert 16.8 + 140.0 * x / 8.0 <= antes[1] < 16.8 * 1.25 + 140.0
+    assert antes[0] == pytest.approx(16.8 + 140.0 * (8.0 - x) / 8.0, rel=0.01)
+
+
 def test_salto_espalhado_dentro_do_pilar_nao_entra():
     """w = 10, dois vãos de 8 m, 5wL/8 = 50 dos dois lados do meio, com o salto entre 7,9 e 8,1 (estações dentro do pilar)."""
     from estructo.vigas.diagramas import Apoio as A
@@ -100,9 +117,29 @@ def test_aco_do_consolo_no_consumo_e_repeticoes_uma_vez_so():
     Historico(p).executar(r.diferenca)
     doc = next(d for d in e.documentos if d.tipo == "armadura_consolo")
     assert doc.multiplicador == 2
-    # à mão: Σ n · C · φ²/4 · π · 7850, sem as perdas, para um consolo
-    um = sum(n * c / 100 * math.pi * (phi / 1000) ** 2 / 4 * 7850 for _a, phi, n, c in doc.aplicacao["aco"])
-    assert consumo._peso_do_documento(doc) == pytest.approx(2 * um, rel=0.15) and consumo._peso_do_documento(doc) >= 2 * um * 0.97
+    # à mão: Σ n · C · πφ²/4 · 7850 de um consolo, com 7,5 % de perdas; dois consolos, três pavimentos
+    um = 1.075 * sum(n * c / 100 * math.pi * (phi / 1000) ** 2 / 4 * 7850 for _a, phi, n, c in doc.aplicacao["aco"])
+    total = consumo.consumo_do_edificio(e)
+    assert total.aco_por_grupo["Pilares"] == pytest.approx(6 * um, rel=0.01) and not total.detalhes_fora
+    # por peça, o concreto e o aço do consolo na mesma linha: 0,4 · 0,4 · (0,2 + 0,4)/2 = 0,048 m³ por pavimento
+    c1, = [x for x in consumo.consumo_por_elemento(e) if x.nome == "C1"]
+    assert (c1.concreto, c1.aco, c1.pavimento) == (pytest.approx(3 * 0.048), pytest.approx(3 * um, rel=0.01), e.pavimentos[1].nome)
+
+
+@pytest.mark.parametrize("alvo", (0, 1))
+def test_mudar_qualquer_consolo_do_grupo_desatualiza_a_folha(alvo):
+    from estructo.desenho import gerar_folhas as gf
+    from estructo.modelo import comandos as cmd
+    p, e, _v = com_consolos()
+    h = cmd.Historico(p)
+    h.executar(dt.detalhar(p, e, ("consolos",)).diferenca)
+    r = gf.gerar(e, (gf.PRE_MOLDADOS,), None, p.criterios_pranchas)
+    e.folhas.extend(r.novas)
+    cmd.aplicar(e, r.diferenca)
+    folha, = e.folhas
+    assert not folha.desatualizada
+    h.executar(cmd.alterar(e, e.pavimentos[1].consolos[alvo].id, rebaixo=0.8))
+    assert e.folhas[0].desatualizada
 
 
 def test_so_as_combinacoes_do_elu():

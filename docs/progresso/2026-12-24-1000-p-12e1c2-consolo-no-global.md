@@ -18,3 +18,6 @@
 **Revisão (1ª rodada, reprovado):** no apoio do meio e no balanço a reação era lida em cima do eixo, onde o diagrama salta, e saía quase zero. Agora vale a das estações fora do
 pilar, prolongada até o eixo, com testes à mão de dois vãos, vãos desiguais, balanço e salto espalhado. O aço do consolo passou a somar no consumo do edifício, as repetições do pavimento
 deixaram de contar em dobro, a falha da grelha sai com o motivo e a folha fica desatualizada quando muda qualquer consolo do grupo.
+
+**Revisão (2ª rodada, reprovado):** com carga concentrada entre a última estação e o pilar, a leitura pegava o valor do outro lado da carga. Agora pega o do lado do pilar, com teste nos dois
+lados da viga espelhada. No consumo por peça, o concreto e o aço do consolo ficam na mesma linha.

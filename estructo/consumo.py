@@ -401,8 +401,9 @@ def consumo_por_elemento(edificio) -> list[ConsumoElemento]:
         pav = pavs[q.pavimento_id]
         n = int(getattr(pav, "repeticoes", 1) or 1)
         nome = nomes.get(q.elemento_id, q.elemento_id)
-        chave = (g, "", nome) if g == "Pilares" else (g, q.pavimento_id, nome)
-        el = linhas.setdefault(chave, ConsumoElemento(g, nome, "Prumada" if g == "Pilares" else pav.nome))
+        prumada = q.tipo == "Pilar"                         # o consolo conta com os pilares, mas é da planta dele
+        chave = (g, "", nome) if prumada else (g, q.pavimento_id, nome)
+        el = linhas.setdefault(chave, ConsumoElemento(g, nome, "Prumada" if prumada else pav.nome))
         el.concreto += q.concreto * n
         el.forma += q.forma * n
     for doc in getattr(edificio, "documentos", ()):

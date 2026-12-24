@@ -30,21 +30,28 @@ class ConsoloCalculado:
     aviso: str = ""                             # por que não foi calculado
 
 
+def _fora_da_face(curva, face: float, sentido: float) -> list[tuple[float, float]]:
+    """(s, valor) das estações do lado `sentido` da face, da mais perto do pilar para a mais longe. A estação repetida (carga
+    concentrada) fica com os dois valores, primeiro o do lado do pilar."""
+    pares = [(s, x) for s, x in zip(curva.s, curva.valores) if sentido * (s - face) > 1e-4]
+    return pares if sentido > 0 else pares[::-1]
+
+
 def _no_eixo(v, m, apoio, sentido: float, c: float) -> tuple[float, float]:
     """(V, M) da combinação no eixo `c` do apoio, vindos do vão do lado `sentido` (−1 antes, +1 depois). No eixo o diagrama
-    salta, e o salto se espalha por estações dentro do pilar: a leitura é a das estações fora da face, prolongada até o eixo
-    com a carga por metro do trecho (V reto, M pela área do cortante)."""
+    salta, e o salto se espalha por estações dentro do pilar: a leitura é a da estação mais perto fora da face, do lado do
+    pilar, prolongada até o eixo com a carga por metro do trecho (V reto, M pela área do cortante)."""
     face = apoio.s1 if sentido > 0 else apoio.s0
-    fora = sorted({round(x, 6) for x in v.s if sentido * (x - face) > 1e-4}, key=lambda x: sentido * x)
+    fora = _fora_da_face(v, face, sentido)
     if not fora:
         x = c + sentido * EPS * 10
         return v.valor(x), m.valor(x) if m is not None else 0.0
-    inclinacoes = sorted((v.valor(b) - v.valor(a)) / (b - a) for a, b in zip(fora[:3], fora[1:4]))
-    q = inclinacoes[len(inclinacoes) // 2] if inclinacoes else 0.0      # a do meio: uma carga concentrada ali não conta
-    x = fora[0]
-    vx = v.valor(x)
+    inclinacoes = [(b[1] - a[1]) / (b[0] - a[0]) for a, b in zip(fora, fora[1:]) if abs(b[0] - a[0]) > 1e-6][:3]
+    q = sorted(inclinacoes)[len(inclinacoes) // 2] if inclinacoes else 0.0   # a do meio: um salto espalhado não conta
+    x, vx = fora[0]
     vc = vx - q * (x - c)
-    return vc, (m.valor(x) if m is not None else 0.0) - (vx + vc) / 2.0 * (x - c)
+    momentos = _fora_da_face(m, face, sentido) if m is not None else []
+    return vc, (momentos[0][1] if momentos else 0.0) - (vx + vc) / 2.0 * (x - c)
 
 
 def reacao_da_peca(diagramas, apoio, lado: str) -> float:

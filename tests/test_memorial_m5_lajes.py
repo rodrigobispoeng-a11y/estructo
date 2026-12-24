@@ -155,3 +155,30 @@ def test_escada_por_arranjo_fica_nao_verificada():
     tab = next(b for b in m.secoes[0].blocos if isinstance(b, me.Tabela))
     assert tab.linhas[0][:2] == ["N1", "longitudinal inferior"] and tab.linhas[1][3] == "c/20"
     assert any("sem esforços" in p for p in m.pendencias)
+
+
+def test_nervura_com_estribos_nao_sai_como_nao_atende():
+    """AUD (24/12/2026): com VSd > VRd1 e estribos que atendem (19.4.2), o memorial dizia «NÃO ATENDE» no cortante da nervura, embora o
+    dimensionamento e a planta a aprovassem."""
+    from test_fatia_laje_nervurada import caso as caso_nerv
+    proj, ed, cob = caso_nerv(carga=12.0)
+    res = lp.processar_pavimento(proj, ed, cob.id)
+    lpj = res.lajes[cob.lajes[0].id]
+    armadas = [n for ns in lpj.nervurada.nervuras.values() for n in ns if n.estribos]
+    assert armadas and all(n.ok and n.v > n.vrd1 for n in armadas)
+
+    def do_cortante():
+        m = mm.memoria_da_laje(lpj, cob.id, cob.nome, res.lajes)
+        return [b for s in m.secoes if s.titulo.startswith("Nervuras em") for b in s.blocos
+                if isinstance(b, me.Verificacao) and not b.nome.endswith("armadura")]
+    vs = do_cortante()
+    assert all(v.situacao == me.ATENDE for v in vs)
+    dos_estribos = [v for v in vs if "estribos" in v.nome]
+    assert len(dos_estribos) == sum(len(n.estribos) for n in armadas)
+    e = armadas[0].estribos[0]
+    v = next(v for v in dos_estribos if v.resistente == pytest.approx(e.asw_adotada))
+    assert v.unidade == "cm²/m" and "19.4.2" in v.referencia
+    # sem os estribos, volta a reprovar
+    for n in armadas:
+        n.estribos = []
+    assert sum(v.situacao == me.NAO_ATENDE for v in do_cortante()) == len(armadas)

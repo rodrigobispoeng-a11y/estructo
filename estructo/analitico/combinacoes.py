@@ -1307,18 +1307,8 @@ def esforcos_de_laminas(snap, resultados, combs: list[CombinacaoAnalise],
     return saida
 
 
-def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
-                      segunda_ordem: dict | None = None) -> dict[str, dict[str, Esforcos]]:
-    """Combinação → {pilar → `Esforcos`}: a ação do pilar no apoio da base (D-215 item 3: o sinal da reação trocado,
-    N positivo de compressão). É a reação do nó do apoio: sem barra de ajuste da base, esse nó também recebe as vigas
-    baldrame, e a reação inclui a parte delas, como a planta de cargas do TQS; o `EsforcoPilar` da base é só o do
-    pilar.
-    S.11e4 (D-374): `segunda_ordem` = o mapa do `p_delta.segunda_ordem` ({nome: (combinação, γz ou RM2M1)}); as
-    combinações dele (as de ELU com tombamento) saem com a 2ª ordem global, 0,95·γz (15.7.2) ou P-Δ (15.7.2 e ADR-0015),
-    com o nome da original; as outras (característica, frequente) de 1ª ordem (HIPÓTESE da D-374, aberta: o γz e o P-Δ
-    do dimensionamento são de ELU; conferir no TQS). Sem 2ª ordem válida: recusada, como no
-    `esforcos_de_pilares`."""
-    segunda_ordem = _segunda_ordem_valida(segunda_ordem, combs)
+def _nos_das_bases(snap) -> tuple[dict[str, str], dict[str, str]]:
+    """({pilar: nó do apoio da base}, {pilar: nó da base ligado ao apoio único do bloco, D-1964})."""
     bases = {}
     bloco = {}                                   # D-1964: pilar → nó da base ligado ao apoio único do bloco
     for v in snap.vinculos:
@@ -1335,6 +1325,29 @@ def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
             # o pilar com a base no centro do bloco não tem trecho rígido: o nó dele é o do apoio
             if o.motivo == "base_bloco" and o.elemento_id not in bloco:
                 bloco[o.elemento_id] = v.no
+    return bases, bloco
+
+
+def posicoes_das_bases(snap) -> dict[str, tuple[float, float]]:
+    """Pilar → (x, y) em m do nó em que a `acoes_na_fundacao` dá os momentos dele (o centroide da seção na base)."""
+    bases, bloco = _nos_das_bases(snap)
+    nos = {n.id: (float(n.x), float(n.y)) for n in snap.nos}
+    return {p: nos[no] for p, no in {**bases, **bloco}.items() if no in nos}
+
+
+def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
+                      segunda_ordem: dict | None = None) -> dict[str, dict[str, Esforcos]]:
+    """Combinação → {pilar → `Esforcos`}: a ação do pilar no apoio da base (D-215 item 3: o sinal da reação trocado,
+    N positivo de compressão). É a reação do nó do apoio: sem barra de ajuste da base, esse nó também recebe as vigas
+    baldrame, e a reação inclui a parte delas, como a planta de cargas do TQS; o `EsforcoPilar` da base é só o do
+    pilar.
+    S.11e4 (D-374): `segunda_ordem` = o mapa do `p_delta.segunda_ordem` ({nome: (combinação, γz ou RM2M1)}); as
+    combinações dele (as de ELU com tombamento) saem com a 2ª ordem global, 0,95·γz (15.7.2) ou P-Δ (15.7.2 e ADR-0015),
+    com o nome da original; as outras (característica, frequente) de 1ª ordem (HIPÓTESE da D-374, aberta: o γz e o P-Δ
+    do dimensionamento são de ELU; conferir no TQS). Sem 2ª ordem válida: recusada, como no
+    `esforcos_de_pilares`."""
+    segunda_ordem = _segunda_ordem_valida(segunda_ordem, combs)
+    bases, bloco = _nos_das_bases(snap)
     saida = {}
     eixos = {}
     for r_ in resultados.values():

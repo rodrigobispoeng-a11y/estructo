@@ -40,6 +40,7 @@ GRUPOS = {"ELU1": "Verificações de estado limite último - Vigas e lajes",
           "COMBFLU": "Cálculo de fluência (método geral)"}
 CASO_TODAS = "TODAS"
 SUFIXO_VTN = "_V"
+SUFIXO_ELU2 = "@ELU2"             # combinação do ELU1 calculada no pórtico das fundações (D-2022)
 TITULO_VTN = " - VTN"
 # casos do Estructo → nome curto e título do TQS
 CURTOS = {"PP": ("PP", "Peso Próprio"), "Permanente": ("PERM", "Cargas permanentes"),
@@ -65,12 +66,17 @@ class CasoPlanta:
     componente: str = ""
     extremo: str = ""
     vtn: bool = False
+    gama_f: float = 1.0      # PC.4: o γf das séries da planta NBR 6122 (nota da tabela)
 
 
 @dataclass
 class OpcoesPlantaCargas:
     """O diálogo «Planta de cargas» do TQS (PORLID2.DAT), com os padrões do TQS e a seleção das entregas do escritório
     (OBRA-1, OBRA-4: envoltória ELU2 de FZ, MX e MY, máximos e mínimos, com Fz, Mx e My = «6 séries»)."""
+    # PC.4: «geral» (PORLID, casos à escolha) ou «nbr6122» (PORLID2, estrutura fixa: `planta_cargas_6122`)
+    modelo: str = "geral"
+    valores: str = "calculo"          # nbr6122: calculo (× γf, padrão do TQS) | caracteristico
+    els: list = field(default_factory=list)      # nbr6122: planta ELS junto (rara, frequente, quase permanente)
     # {chave do caso: componentes ligadas}; a chave é o nome curto (estável entre processamentos)
     selecao: dict = field(default_factory=lambda: {f"ELU2-{c} {e}": ["FZ", "MX", "MY"]
                                                    for e in EXTREMOS for c in ("FZ", "MX", "MY")})
@@ -127,6 +133,9 @@ def _curtos(casos) -> dict[str, tuple[str, str]]:
             saida[cid] = (f"DESA{nd}", f"Desaprumo ({nd}) {cid[10:]}")
         else:
             curto = re.sub(r"[^A-Z0-9_]", "", cid.upper().replace(" ", "_"))[:8] or f"CASO{len(saida) + 1}"
+            usados = {c for c, _t in saida.values()}
+            if curto in usados:              # «Empuxo solo A» e «Empuxo solo B»: um nome para cada, senão se sobrepõem
+                curto = next(f"{curto[:7]}{n}" for n in range(2, 100) if f"{curto[:7]}{n}" not in usados)
             saida[cid] = (curto, cid)
     return saida
 
@@ -221,7 +230,7 @@ def casos_da_planta(snap, combs, gama_f: float, psi2_padrao: float, com_vtn: boo
     if reduzida:
         from estructo.analitico import sobrecarga_reduzida as sr
         elu2 = combinacoes_caracteristicas(sr.combinacoes_de_pilares(snap, combs), gama_f)
-        elu2 = [c for c in elu2 if any(k == sr.CASO for k, _f in c.parcelas)]
+        # todas, também as sem a sobrecarga (ELU2/PERM do TQS: é ela que dá o FZ mínimo, D-2265)
     else:
         elu2 = []
     fogo = _situacao_quase_permanente(snap, tipos, psi2, "FOGO")
@@ -258,6 +267,7 @@ class LinhaPlanta:
     elemento: str
     pilar_id: str
     valores: dict            # chave do caso (curto) → (FX, FY, FZ, MX, MY, MZ) em tf/tfm
+    combinacoes: dict = field(default_factory=dict)      # PC.4: chave → `CasoPlanta` da combinação do extremo
 
 
 def _vetor(e) -> tuple[float, ...]:
@@ -265,12 +275,11 @@ def _vetor(e) -> tuple[float, ...]:
     return tuple(float(v) / KN_POR_TF for v in (e.Vx, e.Vy, e.N, e.Mx, e.My, e.T))
 
 
-def reacoes_por_caso(snap, resultados, casos: list[CasoPlanta], vtn=None, elu2=None, agrupar=None
-                     ) -> dict[str, dict]:
-    """{curto do caso: {pilar: vetor}} dos casos simples e combinações (`acoes_na_fundacao`, 1ª ordem, D-2261) e das
-    envoltórias (extremo do grupo, com os concomitantes). `vtn` e `elu2`: (snapshot, resultados) do pórtico VTN e do
-    pórtico das fundações (transição enrijecida, D-2022), quando existem. `agrupar`: {pilar: vetor} → {elemento:
-    vetor} (`agrupador`), aplicado antes das envoltórias: o extremo é o do bloco, não o de cada pilar dele."""
+def reacoes_e_grupos(snap, resultados, casos: list[CasoPlanta], vtn=None, elu2=None, agrupar=None
+                     ) -> tuple[dict[str, dict], dict[str, list[str]]]:
+    """As reações dos casos simples e das combinações (`reacoes_por_caso`, sem as envoltórias) e as combinações de cada
+    grupo: ({curto: {pilar: vetor}}, {grupo: [curtos]}). O ELU2 sem a sobrecarga reduzida é o ELU1; no pórtico das
+    fundações (`elu2`) o curto dele leva o sufixo `SUFIXO_ELU2`."""
     from estructo.analitico import combinacoes as cm
     por_pilar: dict[str, dict] = {}
     pedidos = [c for c in casos if c.tipo != "envoltória"]
@@ -296,11 +305,21 @@ def reacoes_por_caso(snap, resultados, casos: list[CasoPlanta], vtn=None, elu2=N
             antes = {c.curto: por_pilar.get(c.curto) for c in lst}
             calcular(lst, *elu2)
             for c in lst:
-                por_pilar[c.curto + "@ELU2"] = por_pilar.pop(c.curto)
+                por_pilar[c.curto + SUFIXO_ELU2] = por_pilar.pop(c.curto)
                 if antes[c.curto] is not None:
                     por_pilar[c.curto] = antes[c.curto]
-            membros["ELU2"] = [c.curto + "@ELU2" for c in lst] + \
+            membros["ELU2"] = [c.curto + SUFIXO_ELU2 for c in lst] + \
                 [c.curto for c in pedidos if c.grupo == "ELU1" and c.vtn and c.curto in por_pilar]
+    return por_pilar, membros
+
+
+def reacoes_por_caso(snap, resultados, casos: list[CasoPlanta], vtn=None, elu2=None, agrupar=None
+                     ) -> dict[str, dict]:
+    """{curto do caso: {pilar: vetor}} dos casos simples e combinações (`acoes_na_fundacao`, 1ª ordem, D-2261) e das
+    envoltórias (extremo do grupo, com os concomitantes). `vtn` e `elu2`: (snapshot, resultados) do pórtico VTN e do
+    pórtico das fundações (transição enrijecida, D-2022), quando existem. `agrupar`: {pilar: vetor} → {elemento:
+    vetor} (`agrupador`), aplicado antes das envoltórias: o extremo é o do bloco, não o de cada pilar dele."""
+    por_pilar, membros = reacoes_e_grupos(snap, resultados, casos, vtn, elu2, agrupar)
     for c in casos:
         if c.tipo != "envoltória":
             continue
@@ -324,14 +343,16 @@ def _local(v, angulo: float) -> tuple[float, ...]:
 
 
 def _centro_da_fundacao(f) -> tuple[float, float] | None:
-    """Centro (m, planta) do contorno do bloco ou da sapata (média dos vértices no sistema global)."""
+    """Centro (m, planta) do contorno do bloco ou da sapata: o centroide da área, como o nó do apoio no pórtico
+    (`pg.centroide`)."""
+    from estructo.geometria import poligonos as pg
     cont = getattr(f, "contorno", None)
     if not cont:
         return None
     (ox, oy), a = getattr(f, "origem", (0.0, 0.0)), float(getattr(f, "angulo", 0.0) or 0.0)
     ca, sa = math.cos(a), math.sin(a)
     pts = [(ox + u * ca - v * sa, oy + u * sa + v * ca) for u, v in cont]
-    return sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
+    return tuple(pg.centroide(pts))
 
 
 def _no_centro(vals, posicoes, centro) -> tuple[float, ...]:
@@ -371,12 +392,16 @@ def nome_do_elemento(edificio, pilar) -> str:
     return (getattr(f, "nome", "") or pilar.nome) if f is not None else pilar.nome
 
 
-def agrupador(edificio, ids):
-    """(função {pilar: vetor} → {elemento: vetor}, {elemento: primeiro pilar}) das linhas da tabela (`elementos`)."""
+def agrupador(edificio, ids, bases: dict | None = None):
+    """(função {pilar: vetor} → {elemento: vetor}, {elemento: primeiro pilar}) das linhas da tabela (`elementos`).
+    `bases`: {pilar: (x, y)} do ponto em que os momentos vêm (`combinacoes.posicoes_das_bases`). D-2263: também com um
+    pilar só os momentos saem no centro do bloco ou da sapata, onde o TQS põe o apoio (na obra-padrão, o pilar em L tem o
+    nó dos pisos no centroide da seção e o da base no centro da sapata, a 6,8 cm)."""
+    bases = bases or {}
     grupos = []
     for nome, f, ps in elementos(edificio, ids):
-        centro = _centro_da_fundacao(f) if len(ps) > 1 else None
-        grupos.append((nome, [(p.id, (float(p.x), float(p.y))) for p in ps], centro))
+        centro = _centro_da_fundacao(f) if len(ps) > 1 or ps[0].id in bases else None
+        grupos.append((nome, [(p.id, bases.get(p.id) or (float(p.x), float(p.y))) for p in ps], centro))
 
     def agrupar(por_pilar: dict) -> dict:
         saida = {}
@@ -384,7 +409,7 @@ def agrupador(edificio, ids):
             dos = [(por_pilar[pid], pos) for pid, pos in ps if pid in por_pilar]
             if not dos:
                 continue
-            if len(dos) == 1:
+            if len(dos) == 1 and centro is None:
                 saida[nome] = dos[0][0]
                 continue
             c = centro or (sum(x for _v, (x, _y) in dos) / len(dos), sum(y for _v, (_x, y) in dos) / len(dos))
@@ -435,8 +460,11 @@ def processar(projeto, edificio, portico=None, opcoes: OpcoesPlantaCargas | None
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
     vtn = getattr(portico, "vtn", None)
     casos = casos_da_planta(snap, combs, coef.gama_q, psi[2], com_vtn=vtn is not None)
+    if opcoes.modelo == "nbr6122":
+        from estructo.fundacoes import planta_cargas_6122 as p6
+        return (*p6.processar(edificio, portico, opcoes, casos, combs, coef.gama_q), list(avisos))
     ids = [p.id for p in edificio.pilares]
-    agrupar, primeiros = agrupador(edificio, ids)
+    agrupar, primeiros = agrupador(edificio, ids, cm.posicoes_das_bases(snap))
     reacoes = reacoes_por_caso(snap, resultados, casos, vtn=vtn, elu2=getattr(portico, "enrijecido", None),
                                agrupar=agrupar)
     escolhidos, linhas = linhas_da_tabela(edificio, reacoes, opcoes, casos, primeiros)

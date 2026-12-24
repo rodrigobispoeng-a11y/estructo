@@ -965,11 +965,12 @@ def _fator_g11(projeto, edificio, m, g, pilar_no: str, v) -> float:
             * fator_p1_superelemento(fck, lambda nome: _criterio(projeto, edificio, nome)))
 
 
-def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None, mapas=None) -> ct.AnalysisSnapshot:
+def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None, mapas=None,
+                     _hash: bool = True) -> ct.AnalysisSnapshot:
     """O pórtico `snap` com as barras de laje de todas as grelhas da transferência (ou das `grelhas` dadas, lista de
     (planta, ocorrência, nível, snapshot da grelha)) dentro dele (Modelo VI). As cargas do pórtico nas vigas divididas
     passam aos pedaços. `mapas` (dict, opcional) recebe, por (planta, ocorrência, nível), o nó do pórtico de cada nó da
-    grelha que entrou."""
+    grelha que entrou. `_hash=False` (PG.60, uso interno): sem o hash, para um snapshot intermediário."""
     f_laje = _criterio(projeto, edificio, "inercia_lajes")
     m = _Montagem(snap, f_laje)
     m.ponta_face = _criterio(projeto, edificio, "grelha_comprimento_plastificado_trelicada")
@@ -1194,7 +1195,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
                    vinculos=tuple(m.vinculos), diagnosticos=tuple(m.diagnosticos),
                    estrategia=f"{snap.estrategia} + lajes no pórtico (Modelo VI, ADR-0016)", hash="",
                    **_cargas_nos_pedacos(snap, m.pedacos))
-    return ct.com_hash(novo)
+    return ct.com_hash(novo) if _hash else novo
 
 
 def _com_hiperestatico_das_rpus(projeto, edificio, vi: ct.AnalysisSnapshot) -> ct.AnalysisSnapshot:
@@ -1228,7 +1229,7 @@ def transferir_vi(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list
         pav, k = tr._parametro(g, "planta")
         entradas.append((pav, k, tr._parametro(g, "nivel_auxiliar", 0), g))
     mapas: dict = {}
-    vi = incorporar_lajes(projeto, edificio, portico, grelhas=entradas, mapas=mapas)
+    vi = incorporar_lajes(projeto, edificio, portico, grelhas=entradas, mapas=mapas, _hash=False)
     casos = {c.id for c in vi.casos}
     q, cc, nod, eng = list(vi.cargas), list(vi.cargas_concentradas), list(vi.cargas_nodais), list(vi.engastamentos)
     imp = list(vi.deformacoes_impostas)
@@ -1267,7 +1268,8 @@ def transferir_vi(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list
         vi = replace(vi, **{k: tuple(sorted(v, key=lambda c: c.id))
                             for k, v in _cargas_nos_pedacos(vi, pedacos).items()})
     vi = _com_hiperestatico_das_rpus(projeto, edificio, vi)
-    t = tr.transferir(ct.com_hash(vi), grelhas, agregado=agregado, metodo=metodo, isolar=isolar, so_vigas=True)
+    # PG.60: os passos intermediários sem o hash (`hash=""` desde `incorporar_lajes`); sai um só, o do pórtico pronto
+    t = tr.transferir(vi, grelhas, agregado=agregado, metodo=metodo, isolar=isolar, so_vigas=True)
     aviso = ct.Diagnostico("aviso", "VI-LAJES-NO-PORTICO", "Modelo VI: as lajes de todas as plantas estão dentro do "
                            "pórtico com as cargas delas (ADR-0016); parede ou escada sobre a viga chega à viga do "
                            "pórtico como carga distribuída no trecho exato (D-184)")

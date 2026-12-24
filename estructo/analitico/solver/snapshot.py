@@ -857,6 +857,31 @@ def _cargas_uniformes(snap: ct.AnalysisSnapshot, caso: str, com_parciais: bool =
     return (q, parciais) if com_parciais else q
 
 
+def cargas_das_barras(snap: ct.AnalysisSnapshot, caso: str) -> tuple:
+    """As cargas das barras no caso, por barra: (uniformes, parciais, concentradas, curvatura livre, a da ponta j)."""
+    q, parciais = _cargas_uniformes(snap, caso, com_parciais=True)
+    pontuais: dict[str, list] = {}
+    for c in sorted((c for c in snap.cargas_concentradas if c.caso == caso), key=ct.chave_de_carga):
+        pontuais.setdefault(c.barra_id, []).append((c.posicao, tuple(c.forca), tuple(c.momento)))
+    engastes: dict[str, list[float]] = {}               # LP.4: curvatura livre (hiperestático de protensão)
+    engastes_j: dict[str, list[float]] = {}             # LP.4c: a ponta j quando varia linear ao longo da barra
+    for c in sorted((c for c in snap.engastamentos if c.caso == caso), key=ct.chave_de_carga):
+        acc = engastes.setdefault(c.barra_id, [0.0, 0.0, 0.0])
+        acc_j = engastes_j.setdefault(c.barra_id, [0.0, 0.0, 0.0])
+        mj = c.momento if getattr(c, "momento_j", None) is None else c.momento_j
+        for k in range(3):
+            acc[k] += c.momento[k]
+            acc_j[k] += mj[k]
+    return q, parciais, pontuais, engastes, engastes_j
+
+
+def cargas_da_barra(bid: str, parciais: dict, pontuais: dict, engastes: dict, engastes_j: dict) -> tuple:
+    """(concentradas, com as parciais nos pontos de Gauss; curvatura livre; a da ponta j ou None) do elemento da barra."""
+    engaste = tuple(engastes.get(bid, (0.0, 0.0, 0.0)))
+    engaste_j = tuple(engastes_j[bid]) if bid in engastes_j and engastes_j[bid] != engastes[bid] else None
+    return tuple(pontuais.get(bid, ())) + _gauss(parciais.get(bid, ()), 0.0, math.inf), engaste, engaste_j
+
+
 def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str, registro: dict | None = None) -> _Montado:
     """O `nucleo.Problema` de um caso do snapshot (rigidez do conjunto do caso e as cargas dele), com o que a leitura
     dos resultados precisa. `Bloqueado` se a tabela de capacidades não permite. `registro` (FL.1): recebe, por barra,
@@ -871,20 +896,8 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str, registro: dict 
     secoes = {s.id: s for s in snap.secoes}
     mods = {m.id: tuple(m.fator_e * x for x in modulos(m.fck, agregado)) for m in snap.materiais}   # D-261
     offsets = {o.id: o.vetor for o in snap.offsets}
-    q, parciais = _cargas_uniformes(snap, caso, com_parciais=True)
+    q, parciais, pontuais, engastes, engastes_j = cargas_das_barras(snap, caso)
     impostas = _impostas(snap, caso)
-    pontuais: dict[str, list] = {}
-    for c in sorted((c for c in snap.cargas_concentradas if c.caso == caso), key=ct.chave_de_carga):
-        pontuais.setdefault(c.barra_id, []).append((c.posicao, tuple(c.forca), tuple(c.momento)))
-    engastes: dict[str, list[float]] = {}               # LP.4: curvatura livre (hiperestático de protensão)
-    engastes_j: dict[str, list[float]] = {}             # LP.4c: a ponta j quando varia linear ao longo da barra
-    for c in sorted((c for c in snap.engastamentos if c.caso == caso), key=ct.chave_de_carga):
-        acc = engastes.setdefault(c.barra_id, [0.0, 0.0, 0.0])
-        acc_j = engastes_j.setdefault(c.barra_id, [0.0, 0.0, 0.0])
-        mj = c.momento if getattr(c, "momento_j", None) is None else c.momento_j
-        for k in range(3):
-            acc[k] += c.momento[k]
-            acc_j[k] += mj[k]
     elementos, eixos, girados, partes = [], {}, {}, {}
     nos_por_id = {n.id: n for n in snap.nos}
     # VI.10b5 (achado C9, D-1226): as barras na ordem da geometria, não na do id (que leva o UUID do elemento e muda a
@@ -923,9 +936,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str, registro: dict 
                                                   impostas)
         if girado is not None:
             girados[b.id] = girado
-        engaste = tuple(engastes.get(b.id, (0.0, 0.0, 0.0)))
-        engaste_j = tuple(engastes_j[b.id]) if b.id in engastes_j and engastes_j[b.id] != engastes[b.id] else None
-        pont = tuple(pontuais.get(b.id, ())) + _gauss(parciais.get(b.id, ()), 0.0, math.inf)
+        pont, engaste, engaste_j = cargas_da_barra(b.id, parciais, pontuais, engastes, engastes_j)
         li = b.mola_i.comprimento if b.mola_i is not None else 0.0
         lj = b.mola_j.comprimento if b.mola_j is not None else 0.0
         if not li and not lj:

@@ -363,13 +363,9 @@ def validate_boring(b):
 
 
 def validate_batch(b):
-    """Verificação em lote com os esforços do TQS (sapcalc.lote); None se não há."""
-    if b is None:
-        return
-    if not isinstance(b, dict):
-        raise ValueError('batch: objeto ou null.')
-    from .lote import validate_batch as validar
-    validar(b)
+    """A verificação em lote do SapataCalc (sapcalc.lote) não veio para o Estructo: só o projeto sem lote (None) vale."""
+    if b is not None:
+        raise ValueError('batch: a verificação em lote do SapataCalc não existe no Estructo; use null.')
 
 
 def validate_lever(lv):

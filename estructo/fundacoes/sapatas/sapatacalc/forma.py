@@ -16,6 +16,14 @@ from math import copysign
 
 import numpy as np
 
+from estructo.geometria import nucleo
+
+# PG.77 (24/12/2026): a área da seção e o peso próprio variável no núcleo compilado (nucleo/src/sapata.rs), iguais bit a
+# bit; None sem ele: as contas em numpy abaixo, que são a referência
+_AREA_RS = getattr(nucleo.modulo(), "sapata_area_secao", None)
+_PESO_RETANGULO_RS = getattr(nucleo.modulo(), "sapata_peso_retangulo", None)
+_PESO_POLIGONO_RS = getattr(nucleo.modulo(), "sapata_peso_poligono", None)
+
 RETANGULAR, TRAPEZOIDAL = 'Retangular', 'Trapezoidal'
 
 # IU.F15 (05/12/2026, desempenho): contas puras da forma guardadas pelo conteúdo. Na sapata associada S3 do
@@ -127,6 +135,12 @@ class Forma:
     def _area_secao(self, eixo, s, n, trecho):
         meia = (self.L, self.B)[eixo]/2
         u0, u1 = trecho if trecho is not None else (-meia, meia)
+        if _AREA_RS is not None:
+            em_x, em_y = (self.px0, self.px1, self.B/2), (self.py0, self.py1, self.L/2)
+            fixo, ao_longo = (em_y, em_x) if eixo else (em_x, em_y)
+            area = _AREA_RS(self.h, self.h0, (s, *fixo), ao_longo, max(u0, -meia), min(u1, meia), n)
+            if area is not None:
+                return area
         u = np.linspace(max(u0, -meia), min(u1, meia), n)
         if eixo == 0:
             t = self.espessura(np.full(n, s), u)
@@ -226,6 +240,7 @@ class PesoVariavel:
         self.forma, self.gamma = forma, peso_especifico
         xs, ys, gx, gy, t = forma.grade()
         self.xs, self.ys, self.gx, self.gy = xs, ys, gx, gy
+        self.cx, self.cy = gx[0].copy(), gy[:, 0].copy()         # centros das colunas e das linhas da grade (PG.77)
         self.q = peso_especifico*t                               # kPa por célula
         self.g = peso_especifico*forma.volume/(forma.B*forma.L)  # média (informativo)
 
@@ -234,6 +249,10 @@ class PesoVariavel:
                          lambda: self._retangulo(x0, x1, y0, y1))
 
     def _retangulo(self, x0, x1, y0, y1):
+        if _PESO_RETANGULO_RS is not None:
+            r = _PESO_RETANGULO_RS(self.xs, self.ys, self.q, x0, x1, y0, y1)
+            if r is not None:
+                return r
         lx = np.clip(np.minimum(self.xs[1:], x1)-np.maximum(self.xs[:-1], x0), 0., None)
         ly = np.clip(np.minimum(self.ys[1:], y1)-np.maximum(self.ys[:-1], y0), 0., None)
         cx = (np.clip(self.xs[:-1], x0, x1)+np.clip(self.xs[1:], x0, x1))/2
@@ -247,6 +266,10 @@ class PesoVariavel:
                          lambda: self._poligono(convexo))
 
     def _poligono(self, convexo):
+        if _PESO_POLIGONO_RS is not None:
+            r = _PESO_POLIGONO_RS(self.xs, self.ys, self.cx, self.cy, self.q, convexo)
+            if r is not None:
+                return r
         # só as células da caixa envolvente do polígono entram na conta (os contornos de punção
         # são pequenos diante da base: a grade inteira custava 240² testes por aresta). O teste de
         # cada aresta separa em um termo por linha e outro por coluna da grade (os mesmos números

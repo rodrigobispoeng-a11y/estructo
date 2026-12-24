@@ -23,3 +23,6 @@ dividir e unir vigas; ela saiu desta fatia, os dois comandos ficaram como eram e
 
 Ao trazer a main (24/12/2026): os casos resolvidos com a estrutura montada uma vez, o envio por grupos ao solver, o texto rápido do hash e a NLFG do pórtico passaram a distinguir o peso
 próprio articulado, com um teste para cada um. Sem viga pré-moldada nada muda.
+
+Consolo no global (P.12e1c2): dois testes supunham a viga contínua no peso próprio. Os oráculos ficaram; o modelo passou a pedir a ligação na montagem com o fator 1 (viga contínua) e no balanço, e um teste
+novo confere os quatro consolos com wL/2 quando o peso próprio é articulado.

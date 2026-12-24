@@ -743,7 +743,7 @@ def _vtn(snap, resultados, pronto: tuple | None = None):
     """D-1054: o VTN do TQS (verticais com a área dos pilares × MULAXI) resolvido; None com o critério `portico_vtn`
     desligado ou sem diferença entre os fatores."""
     from estructo.analitico import vtn as vt
-    from estructo.analitico.solver import snapshot as ss
+    from estructo.analitico.solver.casos import ResolvedorDeCasos
     s2 = vt.portico_vtn(snap, pronto and pronto[0])
     if s2 is None:
         return None
@@ -751,14 +751,14 @@ def _vtn(snap, resultados, pronto: tuple | None = None):
         return s2, vt.resolver_vtn(snap, resultados, s2, lambda _s, caso: pronto[1][caso])
     from estructo.analitico.solver import nucleo
     nucleo.esquecer_fatores()              # PG.57: o VTN tem outra rigidez; as fatorações do pórtico já serviram
-    return s2, vt.resolver_vtn(snap, resultados, s2, ss.resolver_snapshot)
+    return s2, vt.resolver_vtn(snap, resultados, s2, ResolvedorDeCasos())
 
 
 def _enrijecido(projeto, edificio, snap, resultados, pronto: tuple | None = None):
     """D-996: o pórtico com a inércia das vigas de transição multiplicada (critério `portico_transicao_multiplicador`)
     e os casos verticais resolvidos nele; None sem transição ou com o critério em 1."""
     from estructo.analitico import pilares_nascendo as pn
-    from estructo.analitico.solver import snapshot as ss
+    from estructo.analitico.solver.casos import ResolvedorDeCasos
     enr = snapshot_enrijecido(projeto, edificio, snap, pronto and pronto[0])
     if enr is None:
         return None
@@ -766,7 +766,7 @@ def _enrijecido(projeto, edificio, snap, resultados, pronto: tuple | None = None
         return enr, pn.resolver_enrijecido(snap, resultados, enr, lambda _s, caso: pronto[1][caso])
     from estructo.analitico.solver import nucleo
     nucleo.esquecer_fatores()              # PG.57: o enrijecido tem outra rigidez
-    return enr, pn.resolver_enrijecido(snap, resultados, enr, ss.resolver_snapshot)
+    return enr, pn.resolver_enrijecido(snap, resultados, enr, ResolvedorDeCasos())
 
 
 def snapshot_enrijecido(projeto, edificio, snap, hash_: str | None = None):

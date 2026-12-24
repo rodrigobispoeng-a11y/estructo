@@ -80,9 +80,10 @@ CASOS_SEM_MULAXI = frozenset({"Hiperestático de protensão", "Hiperestático de
 CRITERIO_HIPERESTATICO = "portico_hiperestatico_sem_mulaxi"
 
 
-def portico_sem_mulaxi(snap: ct.AnalysisSnapshot) -> ct.AnalysisSnapshot | None:
+def portico_sem_mulaxi(snap: ct.AnalysisSnapshot, hash_: str | None = None) -> ct.AnalysisSnapshot | None:
     """D-2023: o snapshot com a área dos pilares (lances e lâminas) × 1 no conjunto das verticais, para o hiperestático
-    de protensão; None com o critério desligado ou sem pilar com o MULAXI (nada muda)."""
+    de protensão; None com o critério desligado ou sem pilar com o MULAXI (nada muda). `hash_` (PG.59): o nome dele, no
+    lugar do hash do conteúdo."""
     if _par(snap, CRITERIO_HIPERESTATICO, 0.0) < 0.5:
         return None
     barras, mudou = [], False
@@ -97,25 +98,25 @@ def portico_sem_mulaxi(snap: ct.AnalysisSnapshot) -> ct.AnalysisSnapshot | None:
         return None
     parametros = tuple(snap.parametros) + (ct.Parametro(
         "hiperestatico_sem_mulaxi", 1.0, "D-2023: hiperestático de protensão com a área dos pilares × 1 (TQS)"),)
-    return ct.com_hash(replace(snap, barras=tuple(barras), parametros=parametros))
+    return ct.com_hash(replace(snap, barras=tuple(barras), parametros=parametros), hash_)
 
 
 def resolver_casos(snap: ct.AnalysisSnapshot, resolver_caso, casos=None) -> dict:
     """Os casos do snapshot (todos ou `casos`) por `resolver_caso(snap, caso)`; o hiperestático de protensão das
-    verticais no `portico_sem_mulaxi` (D-2023), com o hash do snapshot para a superposição."""
-    sem = None
+    verticais no `portico_sem_mulaxi` (D-2023), com o hash do snapshot para a superposição. PG.59: os casos da mesma
+    rigidez vão em sequência a `resolver_caso` (que guarda o que eles dividem); a saída fica na ordem do snapshot."""
+    pedidos = [c for c in snap.casos if casos is None or c.id in casos]
+    grupos: dict = {}
+    for c in pedidos:
+        grupos.setdefault((c.id in CASOS_SEM_MULAXI and c.conjunto_id == CONJUNTO, c.conjunto_id), []).append(c.id)
     saida = {}
-    for c in snap.casos:
-        if casos is not None and c.id not in casos:
-            continue
-        if c.id in CASOS_SEM_MULAXI and c.conjunto_id == CONJUNTO:
-            if sem is None:
-                sem = portico_sem_mulaxi(snap) or snap
-            if sem is not snap:
-                saida[c.id] = replace(resolver_caso(sem, c.id), hash_snapshot=snap.hash)
-                continue
-        saida[c.id] = resolver_caso(snap, c.id)
-    return saida
+    for (sem_mulaxi, _conjunto), ids in grupos.items():
+        # o nome no lugar do hash do conteúdo (PG.59: 20 s na OBRA-7), que ninguém lê: o do resultado é o do snapshot
+        sem = portico_sem_mulaxi(snap, f"{snap.hash}-sem-mulaxi") if sem_mulaxi else None
+        for caso in ids:
+            r = resolver_caso(snap if sem is None else sem, caso)
+            saida[caso] = r if sem is None else replace(r, hash_snapshot=snap.hash)
+    return {c.id: saida[c.id] for c in pedidos}
 
 
 def casos_do_vtn(snap: ct.AnalysisSnapshot) -> list[str]:

@@ -143,7 +143,7 @@ def _resolver(edificio_id, volta: str, nome: str, saida: str) -> None:
     from estructo.analitico import combinacoes as cm
     from estructo.analitico import pilares_nascendo as pn
     from estructo.analitico import vtn as vt
-    from estructo.analitico.solver import snapshot as ss
+    from estructo.analitico.solver.casos import ResolvedorDeCasos
     projeto, edificio = _do_processo(edificio_id)
     snap = _ler(volta)[0][0]
     if nome == PRINCIPAL:
@@ -155,7 +155,8 @@ def _resolver(edificio_id, volta: str, nome: str, saida: str) -> None:
         outro, casos = vt.portico_vtn(snap), vt.casos_do_vtn(snap)
     del snap
     pt.soltar_memorias_de_conta()                # os textos do hash
-    _gravar(saida, None if outro is None else (outro.hash, {c: ss.resolver_snapshot(outro, c) for c in casos}))
+    resolver = ResolvedorDeCasos()
+    _gravar(saida, None if outro is None else (outro.hash, {c: resolver(outro, c) for c in casos}))
 
 
 def _prontos(partes: dict) -> dict:

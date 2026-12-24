@@ -29,6 +29,7 @@ from estructo.fundacoes.blocos import cargas as cb
 from estructo.vigas import armacao as am
 from estructo.vigas import detalhamento as dt
 from estructo.vigas import els
+from estructo.vigas import fissuracao as fs
 from estructo.vigas import parametros as pm
 from estructo.vigas import leitura as lt
 from estructo.vigas.entrada import VaoViga, VigaEntrada
@@ -189,35 +190,38 @@ def armadura_no_trecho(arm: am.ArmacaoViga, res, sa: float, sb: float,
                        par: am.ParametrosArmacao | None = None) -> eg.ArmaduraBarra:
     """Armadura da barra da grelha que cobre o trecho [sa, sb] do eixo (m), a partir da armação do V.6.
 
-    Em cada face, a menor das armaduras principais (as que entram no MRd, `mrd_barra > 0`) presentes no trecho, nas
-    pontas, nas pontas das barras da face que caem dentro dele e no meio de cada par vizinho desses pontos (n é constante
-    por partes, então um vazio entre duas barras não escapa) (a favor da segurança: menos aço, menos
+    Em cada face, a menor área das armaduras principais (`fissuracao.bitolas_tracionadas`: as que entram no MRd; na
+    armação importada do TQS, todas as longitudinais da face) presentes no trecho, nas
+    pontas, nas pontas das barras da face que caem dentro dele e no meio de cada par vizinho desses pontos (a armadura é
+    constante por partes, então um vazio entre duas barras não escapa) (a favor da segurança: menos aço, menos
     rigidez de Branson e mais flecha); zero só quando a face não tem barra principal no trecho. Porta-estribos, As′
     e pele ficam de fora (também a favor da segurança). c (m) é a distância do CG das barras à face no arranjo real
-    em camadas (`detalhamento.arranjar`), com a bitola `phi_long` do V.5."""
+    em camadas (`detalhamento.arranjar`), cada barra com a bitola dela (D-1030) e, com bitolas diferentes, as mais
+    grossas mais perto da linha neutra (`fissuracao.armadura_de_bitolas`, D-1790)."""
     par = par or am.ParametrosArmacao()
     ent, pv = res.entrada, res.parametros
     c = pv.cobrimento
     lo, hi = max(sa, ent.s_inicio + c), min(sb, ent.s_fim - c)
+    phi_t = fs.bitola_do_estribo(arm, pv)
+    b_cm, h_cm = (x * 100.0 for x in ent.secao((lo + hi) / 2.0))                            # D-411: a seção do trecho
     saida = {}
     for face in (am.INFERIOR, am.SUPERIOR):
         pontos = {lo, hi, (lo + hi) / 2.0}
-        pontos |= {p for b in arm.barras if b.face == face and b.mrd_barra > 0 for p in (b.s0, b.s1)
-                   if lo - TOL <= p <= hi + TOL}
-        # n é constante por partes entre as pontas: com o ponto médio de cada par vizinho, nenhum vazio escapa
+        pontos |= {p for b in arm.barras if b.face == face for p in (b.s0, b.s1) if lo - TOL <= p <= hi + TOL}
+        # a armadura é constante por partes entre as pontas: com o ponto médio de cada par vizinho, nenhum vazio escapa
         ordem = sorted(pontos)
         pontos |= {(p + q) / 2.0 for p, q in zip(ordem, ordem[1:])}
-        ns = [n for n in (am._n_barras(arm.barras, face, x) for x in pontos) if n > 0]
-        n = min(ns) if ns else 0
-        if n == 0:
+        grupos = {g for g in (fs.bitolas_tracionadas(arm, face, x) for x in pontos) if g}
+        if not grupos:
             saida[face] = (0.0, 0.0)
             continue
-        if n == 1:                                     # uma barra não forma arranjo: no canto, na 1ª camada
-            saida[face] = (pm.area_barra(pv.phi_long) / 1e4, c + (pv.phi_estribo + pv.phi_long / 2.0) / 1000.0)
+        phis = min(grupos, key=lambda g: (sum(pm.area_barra(p) for p in g), g))
+        if len(phis) == 1:                             # uma barra não forma arranjo: no canto, na 1ª camada
+            saida[face] = (pm.area_barra(phis[0]) / 1e4, c + (phi_t + phis[0] / 2.0) / 1000.0)
             continue
-        arr = dt.arranjar(n, pv.phi_long, ent.secao((lo + hi) / 2.0)[0] * 100.0, c * 100.0, pv.phi_estribo,
-                          par.brita, par.vibrador_na(face))                                   # D-411: a largura do trecho
-        saida[face] = (arr.area / 1e4, arr.prof_cg / 100.0)
+        arr = dt.arranjar(len(phis), phis[0], b_cm, c * 100.0, phi_t, par.brita, par.vibrador_na(face))
+        a = fs.armadura_de_bitolas(phis, arr.barras, h_cm)
+        saida[face] = (a.as_t / 1e4, (h_cm - a.d) / 100.0)
     (ai, ci), (as_, cs) = saida[am.INFERIOR], saida[am.SUPERIOR]
     return eg.ArmaduraBarra(ai, as_, ci, cs)
 

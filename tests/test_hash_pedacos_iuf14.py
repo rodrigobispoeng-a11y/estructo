@@ -54,7 +54,7 @@ def test_casca_guardada_mesma_matriz():
 
     from estructo.analitico.solver import casca as cs
     assert [f.name for f in dataclasses.fields(cs.Casca)] == ["nos", "e", "nu", "t", "pressao", "carga", "f_membrana",
-                                                              "f_flexao", "kh", "kv", "empenada", "drilling"]
+                                                              "f_flexao", "kh", "kv", "f_torcao", "empenada", "drilling"]
     cs._MEMORIA_LOCAIS.clear()
     nos = [(0.0, 0.0, 0.0), (2.0, 0.1, 0.0), (2.2, 1.5, 0.0), (-0.1, 1.4, 0.0)]
     c = cs.Casca((0, 1, 2, 3), 2.5e7, 0.2, 0.12, pressao=(1.0, 2.0, 3.0, 4.0), carga=(0.0, 0.0, -3.0), kv=1e4)
@@ -66,4 +66,5 @@ def test_casca_guardada_mesma_matriz():
     assert cs.local(dataclasses.replace(c, t=0.15), nos) is not a  # outro dado, outra conta
     assert cs.local(dataclasses.replace(c, empenada=True), nos) is not a
     assert cs.local(dataclasses.replace(c, drilling=1.0), nos) is not a
+    assert cs.local(dataclasses.replace(c, f_torcao=0.01), nos) is not a
     assert cs.local(c, [nos[0], nos[1], (2.2, 1.6, 0.0), nos[3]]) is not a

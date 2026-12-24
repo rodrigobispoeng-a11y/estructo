@@ -81,6 +81,7 @@ class JanelaEscadasEspeciais(QWidget):
         self.combinado: an.ResultadoCaso | None = None
         self.dimensionado: di.Resultado | None = None
         self.documento = None
+        self.do_modelo = None
         self._montando = True
 
         entrada = self._entrada()
@@ -383,9 +384,10 @@ class JanelaEscadasEspeciais(QWidget):
             apoio_topo="Engastado" if heli else self.apoio_topo.currentText(),
             patamar_apoiado=tipo in ("Em L", "Em U") and self.patamar_apoiado.isChecked())
 
-    def definir_dados(self, e: an.EscadaEspecial, nome: str = "", inclinada: bool = False) -> None:
+    def definir_dados(self, e: an.EscadaEspecial, nome: str = "", inclinada: bool = False, armar=None) -> None:
         """K.9d4: abre com a escada `nome` do modelo. É uma cópia: o que mudar aqui não volta para o modelo. `inclinada`: as
-        cargas do modelo valem na área inclinada dos lances (D-1676) e aqui já vêm por m² em planta."""
+        cargas do modelo valem na área inclinada dos lances (D-1676) e aqui já vêm por m² em planta.
+        `armar`: (parâmetros, apoio do pé, apoio do topo, giro) do modelo (K.9d5); os apoios valem até um deles mudar na tela."""
         self.escolher_tipo(e.tipo)
         self._montando = True
         for campo, valor in ((self.largura, e.largura), (self.espessura, e.espessura), (self.piso, e.piso),
@@ -400,6 +402,14 @@ class JanelaEscadasEspeciais(QWidget):
         self.apoio_pe.setCurrentText(e.apoio_pe)
         self.apoio_topo.setCurrentText(e.apoio_topo)
         self.patamar_apoiado.setChecked(e.patamar_apoiado)
+        self.do_modelo = None
+        if armar is not None:
+            par, pe, topo, giro = armar
+            self.cobrimento.setValue(par.cobrimento)
+            self.wk.setValue(par.wk_limite)
+            self.apoio_b.setValue(pe.largura)
+            self.apoio_h.setValue(pe.altura)
+            self.do_modelo = (self._chave_dos_apoios(), pe, topo, giro == "Direita", nome)
         self._montando = False
         if nome:
             self.setWindowTitle(f"Escadas especiais: {nome} (do modelo)")
@@ -408,6 +418,9 @@ class JanelaEscadasEspeciais(QWidget):
                                     + (" · revestimento e acidental da área inclinada dos lances, já por m² em planta"
                                        if inclinada else ""))
         self._entrada_mudou(enquadrar=True)
+
+    def _chave_dos_apoios(self) -> tuple:
+        return self.tipo.currentData(), self.apoio_b.value(), self.apoio_h.value()
 
     def _entrada_mudou(self, *_a, enquadrar: bool = False) -> None:
         """A geometria acompanha os campos em cinza; os resultados saem da tela até o Calcular."""
@@ -532,13 +545,27 @@ class JanelaEscadasEspeciais(QWidget):
             return False
         from estructo.aplicacoes import escada_especial_desenho as des
         from estructo_ui.janelas import em_segundo_plano
-        e, par, apoio = self.dados(), self.parametros(), ea.Apoio(self.apoio_b.value(), self.apoio_h.value())
+        e, par, apoio, topo = self.dados(), self.parametros(), ea.Apoio(self.apoio_b.value(), self.apoio_h.value()), None
+        direita, nome, do_modelo = False, "", False
+        if self.do_modelo is not None:
+            chave, *apoios, direita, nome = self.do_modelo
+            if chave == self._chave_dos_apoios():
+                (apoio, topo), do_modelo = apoios, True
+            direita = direita and chave[0] == e.tipo
 
         def tudo():
+            if do_modelo:                                  # o mesmo do «Gerar detalhamento», até a bitola que ancora (K.9d5)
+                from estructo.aplicacoes import escada_especial_modelo as em
+                r, arm, falta = em.armar(em.dimensionar(e, par), apoio, topo)
+                if arm is None:
+                    return r, None, None, falta
+                arm.direita = direita
+                return r, arm, des.documento(arm, nome=nome), ""
             r = di.dimensionar(e, par)
             try:
-                arm = ea.armar(r, apoio)
-                return r, arm, des.documento(arm), ""
+                arm = ea.armar(r, apoio, topo)
+                arm.direita = direita
+                return r, arm, des.documento(arm, nome=nome), ""
             except ea.SemArranjo as erro:
                 return r, None, None, str(erro)
         try:

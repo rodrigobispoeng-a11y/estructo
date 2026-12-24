@@ -62,6 +62,8 @@ DICAS = {
                       "(o conjunto que se calcula junto: água, empuxo do solo e base sobre solo elástico).",
     "piscinas.corte": "Traça um corte da piscina na posição desejada em planta: dois cliques dão a linha (paralela a x "
                       "ou a y). O detalhe da piscina sai com os cortes traçados, no lugar dos A-A e B-B automáticos.",
+    "piscinas.reservatorio": "Abre a calculadora de reservatórios; «Lançar no modelador» leva o reservatório à planta, no "
+                             "ponto clicado.",
     "piscinas.calcular": "Calcula a piscina selecionada (ou a única do pavimento): água e empuxo com ela vazia e "
                          "cheia, tensões no solo na base sobre laje elástica, flutuação e armaduras.",
     "geotecnia.muro_arrimo": "Lança o muro como uma viga: cada clique é um vértice da linha de lançamento. Enter "

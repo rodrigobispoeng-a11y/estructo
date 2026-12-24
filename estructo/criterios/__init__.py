@@ -87,6 +87,7 @@ ETAPA_DO_RESULTADO = {
     "combinações de ações": 3,
     "análise global (esforços)": 4,
     "estabilidade global (γz)": 4,
+    "NLFG do pórtico": 5,              # depois do detalhamento: não invalida a análise
     "efeitos de 2ª ordem": 4,
     "dimensionamento de vigas": 5,
     "dimensionamento de pilares": 5,

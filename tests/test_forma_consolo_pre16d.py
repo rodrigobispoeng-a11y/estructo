@@ -212,3 +212,11 @@ def test_cota_do_consolo_de_lado_fica_embaixo_do_titulo():
     das_cotas = [p[1] for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Cota alinhada"
                  for p in o.anotacao.pontos if p[0] > titulo.pontos[0][0]]
     assert max(das_cotas) < titulo.pontos[0][1] - 0.05
+
+
+def test_linha_encoberta_curta_tem_vao():
+    """14 cm em 1:50 são 2,8 mm de papel, menos que um traço: dois traços e um vão, de ponta a ponta."""
+    f = pd.sd._Folha(50)
+    pd._linha(f, (0.0, 0.0), (0.14, 0.0), False)
+    a, b = (o.primitiva.pontos for o in f.objetos)
+    assert a[0] == pytest.approx((0.0, 0.0)) and b[1] == pytest.approx((0.14, 0.0)) and b[0][0] - a[1][0] > 0.02

@@ -588,12 +588,12 @@ def _linha(f, p, q, visivel: bool) -> None:
         f.prim(N_SECAO, "Polilinha", [p, q])
         return
     comprimento = math.dist(p, q)
-    u = ((q[0] - p[0]) / comprimento, (q[1] - p[1]) / comprimento)
-    s = 0.0
-    while s < comprimento - 1e-9:
-        fim = min(s + TRACO * f.mm, comprimento)
-        f.prim(N_AUXILIAR, "Polilinha", [(p[0] + u[0] * s, p[1] + u[1] * s), (p[0] + u[0] * fim, p[1] + u[1] * fim)])
-        s = fim + VAO_TRACO * f.mm
+    # traço nas duas pontas e pelo menos um vão, para a linha curta não parecer cheia
+    n = max(2, round((comprimento / f.mm + VAO_TRACO) / (TRACO + VAO_TRACO)))
+    passo = comprimento / (n * TRACO + (n - 1) * VAO_TRACO)
+    for k in range(n):
+        a, b = (k * (TRACO + VAO_TRACO) * passo / comprimento, ((k + 1) * TRACO + k * VAO_TRACO) * passo / comprimento)
+        f.prim(N_AUXILIAR, "Polilinha", [(p[0] + (q[0] - p[0]) * x, p[1] + (q[1] - p[1]) * x) for x in (a, b)])
 
 
 def _sem_alinhados(pontos: list) -> list:

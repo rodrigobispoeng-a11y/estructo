@@ -457,7 +457,8 @@ def pagina_cortina(ctx, cortina_id: str) -> str:
         corpo += [f"<h2>Verificações do trecho {escape(t.nome)}</h2>", _verificacoes(t.verificacoes, "Elemento")]
     corpo.append(_notas(
         "η pelo sentido da comparação do motor: solicitação/resistência nos «≤», mínimo/obtido nos «≥»; acima de "
-        "100 % não atende. Verificações sem limite numérico mostram só o estado."))
+        "100 % não atende. Verificações sem limite numérico mostram só o estado.",
+        "A estaca de canto, comum a dois trechos, conta em um só: o mais solicitado."))
     corpo.append(_hipoteses(r.hipoteses))
     corpo.append(rr._lista_de_avisos(el.motivos))
     return _pagina("".join(corpo))

@@ -125,3 +125,15 @@ def test_processar_nao_trava_com_grave_antigo_da_analise(janela_planta, monkeypa
     janela.central.registrar(av.ANALISE, [av.Aviso("ANA-01", av.ERRO_GRAVE, "Mecanismo.", None, av.ANALISE)])
     janela.processar()
     assert abertas and av.ANALISE not in janela.central.por_origem
+
+
+def test_processar_cancelado_mantem_os_avisos_da_analise(janela_planta, monkeypatch):
+    """Revisão da PRE.6b (24/12/2026): só o erro grave antigo sai; o aviso da análise vale enquanto os resultados valem."""
+    janela, planta, ed, tipo = janela_planta
+    from estructo_ui.janelas import processamento as jp
+    monkeypatch.setattr(jp.JanelaProcessamento, "exec", lambda self: 0)
+    janela.atualizar_central()
+    janela.central.registrar(av.ANALISE, [av.Aviso("ANA-01", av.ERRO_GRAVE, "Mecanismo.", None, av.ANALISE),
+                                          av.Aviso("ANA-02", av.AVISO, "Laje no pilar.", None, av.ANALISE)])
+    janela.processar()
+    assert [a.codigo for a in janela.central.por_origem[av.ANALISE]] == ["ANA-02"]

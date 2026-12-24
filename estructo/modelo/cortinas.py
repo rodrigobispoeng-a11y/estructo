@@ -140,6 +140,12 @@ def _trechos(pontos) -> list[tuple[tuple[float, float], tuple[float, float]]]:
     return [(a, b) for a, b in zip(pontos, pontos[1:]) if math.hypot(b[0] - a[0], b[1] - a[1]) > TOL]
 
 
+def fechada(pontos) -> bool:
+    """A linha volta ao primeiro ponto (contorno do subsolo): a estaca do fechamento é um canto como os outros."""
+    trechos = _trechos(pontos)
+    return len(trechos) >= 3 and math.dist(trechos[0][0], trechos[-1][1]) <= 1e-6
+
+
 def comprimento(c: CortinaEstacas) -> float:
     return sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in _trechos(c.pontos))
 
@@ -184,13 +190,17 @@ def estacas_em_planta(c: CortinaEstacas) -> list[dict[str, Any]]:
     e primária (Ø Dp), com secundária nas pontas de cada trecho (D-85 do MuroCalc)."""
     d, dp = diametros(c)
     saida: list[dict[str, Any]] = []
-    for i, (a, b) in enumerate(_trechos(c.pontos)):
+    trechos = _trechos(c.pontos)
+    anel = fechada(c.pontos)
+    for i, (a, b) in enumerate(trechos):
         L = math.hypot(b[0] - a[0], b[1] - a[1])
         dist = distribuir(L, c.espacamento, c.tipologia)
         ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
         for k, t in enumerate(dist["estacoes"]):
             if i > 0 and k == 0:
                 continue                                   # o canto já entrou como o fim do trecho anterior
+            if anel and i == len(trechos) - 1 and k == len(dist["estacoes"]) - 1:
+                continue                                   # na linha fechada, a última é a primeira
             primaria = c.tipologia == "Secante" and k % 2 == 1
             x, y = (b if k == len(dist["estacoes"]) - 1 else (a[0] + t * ux, a[1] + t * uy))
             saida.append({"x": float(x), "y": float(y), "diametro": dp if primaria else d, "armada": not primaria})

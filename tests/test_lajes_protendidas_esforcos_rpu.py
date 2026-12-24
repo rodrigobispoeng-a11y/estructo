@@ -177,3 +177,39 @@ def test_na_grelha_resolvida_igual_a_soma_das_barras():
             esperado[k] += -my                                # m·b = −Σ f·My
     assert any(abs(v) > 0.1 for v in esperado)                # caso com momento de fato
     assert env.total[i] == pytest.approx(esperado, rel=1e-9, abs=1e-9)
+
+
+def _trechos(x0: float, x1: float, faixas, m: float, ao_contrario: bool = False) -> list[er.CampoBarra]:
+    """Barras de x0 a x1 nas `faixas` (y, largura), com o momento por metro `m` constante."""
+    a, b = (x1, x0) if ao_contrario else (x0, x1)
+    return [er.CampoBarra((a, y), (b, y), w, [0.0, abs(x1 - x0)], [[m], [m]]) for y, w in faixas]
+
+
+@pytest.mark.parametrize("depois, ao_contrario", [
+    ([(-1.5, 1.0), (-0.5, 1.0), (1.0, 2.0)], False),                    # a largura e a linha mudam no nó
+    ([(-1.0, 2.0), (1.0, 2.0)], False),
+    ([(-1.5, 1.0), (-0.5, 1.0), (0.5, 1.0), (1.5, 1.0)], True),         # as mesmas faixas, barra lançada ao contrário
+])
+def test_corte_no_no_em_que_a_malha_muda_nao_soma_os_dois_lados(depois, ao_contrario):
+    """Momento uniforme m = 10 kN·m/m numa faixa de 4 m: 10 × 4 = 40 kN·m em qualquer corte, também no que passa no nó em
+    que a malha muda (x = 2). No corte do nó com 10 de um lado e 14 do outro, a média: 12 × 4 = 48 kN·m, pico 12."""
+    regiao = [(0.0, -2.0), (4.0, -2.0), (4.0, 2.0), (0.0, 2.0)]
+    antes = [(-1.5, 1.0), (-0.5, 1.0), (0.5, 1.0), (1.5, 1.0)]
+    campos = _trechos(0.0, 2.0, antes, 10.0) + _trechos(2.0, 4.0, depois, 10.0, ao_contrario)
+    for x in (1.9, 2.0, 2.1):
+        for normal in ((1.0, 0.0), (-1.0, 0.0)):
+            total, pmax, pmin = er.momento_no_corte(campos, (x, 0.0), normal, regiao, 1)
+            assert total[0] == pytest.approx(40.0, rel=1e-9)
+            assert (pmax[0], pmin[0]) == pytest.approx((10.0, 10.0), rel=1e-9)
+    campos = _trechos(0.0, 2.0, antes, 10.0) + _trechos(2.0, 4.0, depois, 14.0, ao_contrario)
+    total, pmax, pmin = er.momento_no_corte(campos, (2.0, 0.0), (1.0, 0.0), regiao, 1)
+    assert total[0] == pytest.approx(48.0, rel=1e-9) and pmax[0] == pytest.approx(12.0) == pmin[0]
+
+
+def test_corte_no_no_com_barras_so_de_um_lado():
+    """Furo de 1 m depois do nó (só três das quatro faixas seguem): onde falta barra de um lado vale a do outro,
+    10 × 4 = 40 kN·m."""
+    regiao = [(0.0, -2.0), (4.0, -2.0), (4.0, 2.0), (0.0, 2.0)]
+    faixas = [(-1.5, 1.0), (-0.5, 1.0), (0.5, 1.0), (1.5, 1.0)]
+    campos = _trechos(0.0, 2.0, faixas, 10.0) + _trechos(2.0, 4.0, faixas[:3], 10.0)
+    assert er.momento_no_corte(campos, (2.0, 0.0), (1.0, 0.0), regiao, 1)[0][0] == pytest.approx(40.0, rel=1e-9)

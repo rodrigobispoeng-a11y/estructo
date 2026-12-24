@@ -132,6 +132,14 @@ def test_desenho_das_faixas(duas):
                                                                 if c.face == dm.SUPERIOR}
 
 
+def test_faixas_separadas_nao_deixam_vao_sem_barra():
+    """Faces em 0,10 e 5,90; a zona do máximo de 2,00 a 3,00 e as outras de 0,50 a 1,60 e de 3,00 a 5,20: as linhas que faltam não têm tração
+    embaixo. As das pontas vão até as faces e o vão de 1,60 a 2,00 se divide no meio, 1,80."""
+    assert fx._sem_vao([(2.0, 3.0), (0.5, 1.6), (3.0, 5.2)], (0.10, 5.90)) == [
+        pytest.approx((1.8, 3.0)), pytest.approx((0.10, 1.8)), pytest.approx((3.0, 5.90))]
+    assert fx._sem_vao([(0.5, 5.2)], (0.10, 5.90)) == [(0.5, 5.2)]
+
+
 def test_esforco_resistente_contra_calculo_manual():
     linhas = fx.esforcos_resistentes(0.10, 0.077, 30.0, 500.0, (6.3,), espacamentos=(0.20,))
     (b, s, a, mrd), = linhas

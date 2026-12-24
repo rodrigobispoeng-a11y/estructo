@@ -340,21 +340,48 @@ def _clone(item):
     return novo
 
 
+def _chave_da_caneta(c) -> tuple:
+    return c.color().rgba(), c.widthF(), c.style()
+
+
+def _chave_do_pincel(b) -> tuple:
+    return b.color().rgba(), b.style()
+
+
+class _Iguais:
+    """GD.27 (24/12/2026): uma caneta (ou pincel) só para todos os traços iguais do desenho: na OBRA-7, 333 mil traços
+    com 29 canetas e 11 pincéis diferentes. A chave só separa; quem decide é o `==` do Qt."""
+
+    def __init__(self, chave) -> None:
+        self._chave, self._achados = chave, {}
+
+    def __call__(self, obj):
+        lista = self._achados.setdefault(self._chave(obj), [])
+        for igual in lista:
+            if igual == obj:
+                return igual
+        lista.append(obj)
+        return obj
+
+
 class Molde:
     """EM.9 (13/12/2026, Eng. Rodrigo: «abrir uma planta no editor leva alguns segundos»): o desenho de um documento
     já convertido do DXF para o Qt, guardado fora de cena. Cada aba recebe cópias (`grupo`), sem ler o DXF de novo nem
     passar pelo ezdxf: o mesmo desenho, item a item, na mesma ordem."""
-    __slots__ = ("itens", "peso", "_receita", "_caixa", "_pronto")
+    __slots__ = ("itens", "peso", "_receita", "_caixa", "_prontos", "vazio", "reserva")
 
     def __init__(self, itens: list) -> None:
         self.itens = itens
-        self._receita = self._caixa = self._pronto = None
-        # memória estimada (bytes): ~600 por item do Qt com o embrulho do Python e ~28 por ponto dos caminhos (os
-        # textos viram contornos de letras: a maior parte); medido na OBRA-7, 190 mil itens e 8,4 mi de pontos ≈ 0,4 GB.
-        # GD.16: mais ~600 por item da cópia pronta (`aprontar`; a geometria é dividida com o molde)
+        self.vazio = not itens
+        self._receita = self._caixa = None
+        self._prontos: list = []        # GD.16: as cópias prontas, até `reserva` (GD.27: o carimbo e a tarja, duas)
+        self.reserva = 1
+        # memória estimada (bytes): por item, a receita e a cópia pronta (`aprontar`; a geometria é dividida); por ponto,
+        # os caminhos (os textos viram contornos de letras). GD.27, medido na OBRA-7: 333 mil itens e 6,3 mi de pontos,
+        # 0,57 GB (a conta dá 0,55); antes de soltar os itens do molde e dividir canetas e pincéis eram 1,08 GB
         self.peso = 1200 * len(itens) + 28 * sum(i.path().elementCount() for i in itens if hasattr(i, "path"))
 
-    def _montar_receita(self) -> list:
+    def _montar_receita(self, itens) -> list:
         """GD.13 (14/12/2026): o que cada cópia precisa (modo, geometria, pincel, caneta, transformação), lido uma vez
         do molde; o resto (o ponto e a imagem) pelo `_clone` de sempre. Os objetos do Qt guardados aqui dividem os
         dados com os do molde (cópia implícita), sem memória a mais.
@@ -365,22 +392,23 @@ class Molde:
         from PySide6.QtGui import QBrush, QPainterPath
         from PySide6.QtWidgets import QGraphicsLineItem, QGraphicsPolygonItem
         sem_padrao = (Qt.BrushStyle.NoBrush, Qt.BrushStyle.SolidPattern)
+        sem_pincel, caneta, pincel = QBrush(), _Iguais(_chave_da_caneta), _Iguais(_chave_do_pincel)
         receita = []
-        for item in self.itens:
+        for item in itens:
             tipo = type(item)
             tr = None if item.transform().isIdentity() else item.transform()
             if isinstance(item, QGraphicsLineItem):
                 linha = item.line()
                 caminho = QPainterPath(linha.p1())
                 caminho.lineTo(linha.p2())
-                receita.append(("c", caminho, QBrush(), item.pen(), tr, None))
+                receita.append(("c", caminho, sem_pincel, caneta(item.pen()), tr, None))
             elif tipo is QGraphicsPathItem or (tipo is _CosmeticPath and item.brush().style() in sem_padrao):
-                receita.append(("c", item.path(), item.brush(), item.pen(), tr, None))
+                receita.append(("c", item.path(), pincel(item.brush()), caneta(item.pen()), tr, None))
             elif tipo is QGraphicsPolygonItem or (tipo is _CosmeticPolygon and item.brush().style() in sem_padrao):
-                receita.append(("p", item.polygon(), item.brush(), item.pen(), tr, None))
+                receita.append(("p", item.polygon(), pincel(item.brush()), caneta(item.pen()), tr, None))
             elif isinstance(item, (QGraphicsPathItem, QGraphicsPolygonItem)):
                 geo = item.path() if isinstance(item, QGraphicsPathItem) else item.polygon()
-                receita.append((tipo, geo, item.brush(), item.pen(), tr, None))
+                receita.append((tipo, geo, pincel(item.brush()), caneta(item.pen()), tr, None))
             else:
                 receita.append((None, None, None, None, None, item))
         return receita
@@ -389,13 +417,15 @@ class Molde:
         """GD.14 (14/12/2026): a receita e a caixa do grupo contadas antes (o preparo das folhas, na linha de fundo,
         chama ao guardar o molde); a aba só copia. A caixa é a união das caixas de cada item levadas pela transformação
         dele, a mesma conta do `childrenBoundingRect` do grupo com as cópias (mesmas posições e transformações)."""
+        itens = self.itens                  # lidos antes da receita: outra linha pode soltá-los aqui no meio
         if self._receita is None:
-            self._receita = self._montar_receita()
-        if self._caixa is None:
+            receita = self._montar_receita(itens)
             caixa = QRectF()
-            for item in self.itens:
+            for item in itens:
                 caixa |= item.mapRectToParent(item.boundingRect())
             self._caixa = caixa
+            self._receita = receita         # por último: com ela, a caixa já vale
+            self.itens = ()                 # GD.27: a receita basta para as cópias
 
     def aprontar(self, ceder=None) -> bool:
         """GD.16 (14/12/2026): uma cópia feita antes de a aba pedir (na linha de fundo), já com a caixa de cada item
@@ -404,7 +434,7 @@ class Molde:
         pintura da aba (planta de fôrmas da OBRA-3, 10–14 mil itens: 120–170 ms). A cópia pronta é a mesma de `grupo`
         (mesmos itens, ordem, canetas, pincéis); a aba só a leva. `ceder` (a linha de fundo) entre um bloco e outro.
         True se fez uma cópia agora."""
-        if not self.itens or self._pronto is not None:
+        if self.vazio or len(self._prontos) >= self.reserva:
             return False
         grupo = self._copias(ceder, nativos=True)
         for k, filho in enumerate(grupo.childItems()):
@@ -412,23 +442,23 @@ class Molde:
             if ceder is not None and k % ITENS_POR_CEDER_COPIA == 0:
                 ceder()
         with _TRAVA_MOLDES:
-            if self._pronto is not None:
+            if len(self._prontos) >= self.reserva:
                 return False
-            self._pronto = grupo
+            self._prontos.append(grupo)
         return True
 
     def tem_pronto(self) -> bool:
-        return self._pronto is not None
+        return bool(self._prontos)
 
     def grupo(self) -> QGraphicsItemGroup | None:
         """As cópias nascem filhas do grupo (`tipo(geometria, grupo)`), na mesma ordem; a caixa do grupo é a união das
         caixas delas, a mesma que o `addToGroup` de cada uma daria (GD.13: 2/3 do tempo de antes). GD.16: a cópia
         pronta (`aprontar`), se houver; a linha de fundo é avisada para fazer outra (`_AO_LEVAR_PRONTO`) para a próxima
         aba."""
-        if not self.itens:
+        if self.vazio:
             return None
         with _TRAVA_MOLDES:
-            pronto, self._pronto = self._pronto, None
+            pronto = self._prontos.pop() if self._prontos else None
         aviso = _AO_LEVAR_PRONTO
         if aviso is not None:           # sem cópia pronta (molde feito pela aba, ou a de antes já levada): também
             aviso(self)
@@ -570,7 +600,8 @@ def _molde_do_dxf(dxf, criterios=None, traco: QColor | None = PRETO, estilo=None
 
 _AO_LEVAR_PRONTO = None      # GD.16: chamado com o molde cuja cópia pronta uma aba levou (`preparo_folhas`)
 _MOLDES: dict = {}            # EM.9: chave do documento → Molde (os usados há mais tempo saem acima do orçamento)
-ORCAMENTO_BYTES = 600 * 2**20  # memória dos moldes (`Molde.peso`); as 90 folhas da OBRA-7 (14 pavimentos) cabem
+ORCAMENTO_BYTES = 900 * 2**20  # memória dos moldes (`Molde.peso`); as 90 folhas da OBRA-7 (14 pavimentos) cabem. GD.27:
+                               # era 600, com a memória de verdade no dobro da conta; hoje ela é a da conta
 FRACAO_PREPARO = 0.8          # a linha de fundo para de preparar nesta fração (o resto fica para as abas)
 _peso_guardado = 0
 _TRAVA_MOLDES = threading.Lock()   # a tela e a linha de fundo (`preparo_folhas`) mexem nos moldes
@@ -747,13 +778,16 @@ def _grupo_fixo(nome: str, chave, fazer_dxf, config, so_molde: bool = False) -> 
         if dxf is None:
             return None
         guardado = (chave, _molde(dxf, _gravador()(), config), dxf)
+        if guardado[1] is not None:
+            guardado[1].reserva = 2     # GD.27: vão em toda folha; duas folhas abertas em seguida sem copiar na hora
         _MOLDES_FIXOS[nome] = guardado
     if so_molde:
         from estructo.prioridade import de_baixa_prioridade
         # GD.16: a 1ª cópia também (o carimbo e a tarja vão em toda folha), só na linha de fundo (a aba pede o molde a
         # cada redesenho: na linha da tela a cópia pronta sairia no tempo do comando)
         if guardado[1] is not None and de_baixa_prioridade():
-            guardado[1].aprontar(_ceder_se_fundo)
+            while guardado[1].aprontar(_ceder_se_fundo):
+                pass
         return None
     _, molde, dxf = guardado
     if molde is None:                   # item que o molde não copia: o desenho do ezdxf, como antes

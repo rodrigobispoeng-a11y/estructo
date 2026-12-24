@@ -26,7 +26,9 @@ from estructo_ui.ferramenta_isolada import (
     botao_calcular, marcar_desatualizado,
     ATUALIZADO, FALHA, CabecalhoFerramenta, CartaoIndicador, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel,
     aplicar_estilo, cartao)
+from estructo_ui.janelas import cenas_calculadoras as cenas
 from estructo_ui.janelas.croqui_calculadora import CroquiSecaoViga
+from estructo_ui.janelas.esquema_3d import QuadroEsquema
 from estructo_ui.tema import CORES
 from estructo_ui.exportar_calculadora import Exportador
 
@@ -159,7 +161,8 @@ class JanelaCalculadoraViga(QDialog):
         # AB.3 (06/12/2026): a seção dimensionada desenhada ao lado da memória, redesenhada a cada recálculo
         self.croqui = CroquiSecaoViga()
         meio = QSplitter()
-        meio.addWidget(cartao(self.croqui, "Seção"))
+        meio.addWidget(cartao(QuadroEsquema(self.croqui, lambda: cenas.viga(self.croqui), "Seção", juntos=True),
+                                "Esquema e seção"))
         meio.addWidget(cartao(self.saida, "Memória de cálculo"))
         meio.setStretchFactor(0, 1)
         meio.setStretchFactor(1, 1)

@@ -713,7 +713,15 @@ def _cargas_nos_pedacos(snap: ct.AnalysisSnapshot, pedacos: dict) -> dict:
             mb = tuple(ct.arred(e.momento[k] + tb * (mj[k] - e.momento[k])) for k in range(3))
             engastes.append(replace(e, id=ct.id_curto("E", e.id, nova), barra_id=nova, momento=ma,
                                     momento_j=None if e.momento_j is None else mb))
-    return {"cargas": tuple(cargas), "cargas_concentradas": tuple(concentradas), "engastamentos": tuple(engastes)}
+    impostas = []                                       # TR.1: a mesma deformação livre em cada pedaço
+    for d in snap.deformacoes_impostas:
+        if d.barra_id not in pedacos:
+            impostas.append(d)
+            continue
+        impostas += [replace(d, id=ct.id_curto("DI", d.id, nova), barra_id=nova)
+                     for _ta, _tb, nova in pedacos[d.barra_id][1]]
+    return {"cargas": tuple(cargas), "cargas_concentradas": tuple(concentradas), "engastamentos": tuple(engastes),
+            "deformacoes_impostas": tuple(impostas)}
 
 
 def _viga_da_linha(g: ct.AnalysisSnapshot, no: str, viga_do_no: dict) -> tuple | None:
@@ -1248,7 +1256,8 @@ def transferir_vi(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list
                  engastamentos=tuple(sorted(eng, key=lambda c: c.id)))
     pedacos = mapas.get("_pedacos_laje") or {}
     for _ in range(8):                                  # VI.3b: barras de laje divididas na seção (pedaço de pedaço)
-        if not any(c.barra_id in pedacos for c in (*vi.cargas, *vi.cargas_concentradas, *vi.engastamentos)):
+        if not any(c.barra_id in pedacos for c in (*vi.cargas, *vi.cargas_concentradas, *vi.engastamentos,
+                                                *vi.deformacoes_impostas)):
             break
         vi = replace(vi, **{k: tuple(sorted(v, key=lambda c: c.id))
                             for k, v in _cargas_nos_pedacos(vi, pedacos).items()})

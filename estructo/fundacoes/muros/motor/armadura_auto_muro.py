@@ -157,13 +157,9 @@ def escolher(grupos: list[dict]) -> dict:
                 peso_min=peso_min, sem_opcao=sem, configs=sorted({(c[0], c[1]) for c in esc.values()}))
 
 
-def _comprimento_trecho(project: dict, i: int) -> float:
-    """Comprimento do trecho na planta (m); sem alinhamento (cálculo de um trecho só), 1 m."""
-    try:
-        from estructo.fundacoes.muros.motor.trecho import comprimento_trecho
-        return float(comprimento_trecho(project, i))
-    except Exception:
-        return 1.
+# m: comprimento de cada trecho no peso da escolha. O Estructo calcula um trecho por vez, sem o alinhamento em planta
+# do MuroCalc, então o peso é por metro de muro.
+COMPRIMENTO_TRECHO = 1.0
 
 
 _MEMO: dict = {}          # (trecho em JSON, posição, candidata) → atende? (o mesmo trecho não é recalculado entre edições)
@@ -213,7 +209,7 @@ def _grupos(project: dict, idx: list[int], posicoes: tuple) -> tuple[list[dict],
     out, sem = [], {}
     for i in idx:
         seg = project['segments'][i]
-        Lt = _comprimento_trecho(project, i)
+        Lt = COMPRIMENTO_TRECHO
         auto = estados(seg)
         nec = _necessarias(seg)
         for p in posicoes:
@@ -302,7 +298,7 @@ def _grupos_estribo(project: dict, idx: list[int]) -> tuple[list[dict], dict, di
         # Estructo P.6c10 (17/11/2026): o bloco sobre estacas veio do app
         from estructo.fundacoes.muros.motor import bloco_estacas as BE
         vigas = _vigas(seg)
-        Lt = _comprimento_trecho(project, i)
+        Lt = COMPRIMENTO_TRECHO
         d_ = seg['reinforcement']['distribution']
         fe0 = BE.estribo_bloco(seg['reinforcement'])['diameter'] / 1000.
         if all(v.get('rigido_longitudinal') or v['V'] <= _vrd1(seg, v, v['d'] + fe0 - d_['diameter'] / 1000.) + 1e-9

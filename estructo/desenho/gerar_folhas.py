@@ -1236,6 +1236,20 @@ def _tamanho_no_papel(doc) -> tuple[float, float]:
     return (cx[2] - cx[0]) * 1000.0 / doc.escala, (cx[3] - cx[1]) * 1000.0 / doc.escala
 
 
+def _com_valores(detalhe, valores: str | None):
+    """PC.4: na planta NBR 6122 as cargas podem ser de cálculo; o «(VALORES CARACTERÍSTICOS)» fixo do detalhe típico da
+    biblioteca dá lugar a `valores`. Sem ele (tabela geral), o detalhe como está."""
+    import copy
+    fixo = "(VALORES CARACTERÍSTICOS)"
+    if not valores or not any(fixo in (a.texto or "") for a in detalhe.anotacoes):
+        return detalhe
+    novo = copy.deepcopy(detalhe)
+    for a in novo.anotacoes:
+        if a.texto:
+            a.texto = a.texto.replace(fixo, f"({valores})")
+    return novo
+
+
 def observacoes_da_tabela_de_cargas(tabela_doc, criterios=None) -> list:
     """13/12/2026 (Eng. Rodrigo: as observações e a figura dos eixos «entram como detalhe típico»): os documentos dos
     detalhes típicos da biblioteca nomeados em `CriteriosPranchas.tipicos_tabela_cargas`, com o campo
@@ -1257,8 +1271,8 @@ def observacoes_da_tabela_de_cargas(tabela_doc, criterios=None) -> list:
     for nome in nomes:
         if nome not in por_nome:
             continue
-        doc = dataclasses.replace(dd.de_detalhe(_com_campos(por_nome[nome], campos)), id=_novo_id(),
-                                  pavimento_id=tabela_doc.pavimento_id)
+        detalhe = _com_valores(_com_campos(por_nome[nome], campos), (tabela_doc.aplicacao or {}).get("valores"))
+        doc = dataclasses.replace(dd.de_detalhe(detalhe), id=_novo_id(), pavimento_id=tabela_doc.pavimento_id)
         doc.aplicacao = {"tipo": TIPO_OBS_TABELA_CARGAS, "tabela": tabela_doc.id}
         saida.append(doc)
     return saida

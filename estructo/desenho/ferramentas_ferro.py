@@ -24,6 +24,8 @@ from estructo.desenho import insercao_face as ifc
 from estructo.desenho import tipos_ferro as tf
 from estructo.desenho.detalhes_tipicos import Primitiva
 from estructo.desenho.ferramentas_documento import FERRAMENTAS, Ferramenta, _Edicao, _ponto
+from estructo.geometria.basicas import distancia_ao_trecho as _dist_segmento
+from estructo.geometria.basicas import trecho_mais_longo as _trecho_mais_longo
 
 
 def proxima_marca(doc: dd.DocumentoDesenho) -> int:
@@ -608,13 +610,6 @@ class _ResumoAco(_TabelaFerros):
     pedidos = ("Canto de cima à esquerda do resumo",)
 
 
-def _dist_segmento(p, a, b) -> float:
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    m2 = dx * dx + dy * dy
-    t = 0.0 if m2 <= 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / m2))
-    return math.dist(p, (a[0] + t * dx, a[1] + t * dy))
-
-
 def ferro_perto(doc, ponto, raio: float, fora=(), por_texto: bool = True) -> dd.ObjetoDesenho | None:
     """O ferro cujo eixo passa a até `raio` do ponto (o mais perto), fora os de `fora` (ids); sem linha perto, o ferro
     cujo texto está sob o ponto (como no TQS)."""
@@ -809,11 +804,6 @@ def categoria_do_ferro(doc, ferro) -> str:
         i = _trecho_mais_longo(pts)
         cat += "|negativo" if (pts[i][1] + pts[i + 1][1]) / 2 > float(topo) else "|positivo"
     return cat
-
-
-def _trecho_mais_longo(pts) -> int:
-    comp = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
-    return max(range(len(comp)), key=lambda k: (comp[k], -abs(k - (len(comp) - 1) / 2)))
 
 
 def juntar_formas(fa, fb):

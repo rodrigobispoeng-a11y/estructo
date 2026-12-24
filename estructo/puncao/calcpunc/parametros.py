@@ -15,7 +15,6 @@ from dataclasses import asdict, dataclass, fields, replace
 
 VERSAO = "1.0.1"
 NOME_APP = "PunçãoCalc"                 # nome do produto em tudo que o usuário vê
-ARQUIVO_APP = "puncaocalc"              # prefixo dos arquivos baixados (sem acento)
 
 # ---------------------------------------------------------------- posições do pilar
 

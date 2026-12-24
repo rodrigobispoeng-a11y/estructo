@@ -90,11 +90,6 @@ RESERVADOS = ("PP", "Permanente", "Variável", "Empuxo", "Peso do aterro", "Sobr
               "Impacto Y")
 
 
-def id_na_analise(edificio, carga) -> str:
-    """D-469: o caso da análise da carga: o nome do caso do usuário, ou o padrão da natureza."""
-    return caso_da_carga(edificio, carga).nome if getattr(carga, "caso", "") else carga.natureza
-
-
 def nome_do_caso(edificio, caso_id: str, natureza: str) -> str:
     """D-469: o caso da análise pelo id do caso do edifício (vazio = o padrão da natureza)."""
     if caso_id:

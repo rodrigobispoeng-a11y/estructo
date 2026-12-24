@@ -211,6 +211,7 @@ class FusteParaArmar:
     estrutural: calc.ResultadoEstrutural
     tracao: calc.ResultadoTracao
     padm_final: float                    # kN
+    tubulao: Tubulao | None = None       # o detalhe da armadura desenha a base e tira o arranque
 
 
 def parametros_do_fuste() -> pm.Parametros:
@@ -231,7 +232,7 @@ def fuste_para_armar(t: Tubulao, par: pm.Parametros, n_max: float, *, cabeca: fl
     e.sigma = max(n_max, 0.0) / geo.ac / 1000.0
     e.precisa_armar = e.sigma > e.sigma_lim + TOL
     sem_tracao = calc.ResultadoTracao(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, "")      # o tubulão não conta com atrito
-    return FusteParaArmar(estaca, geo, e, sem_tracao, e.padm)
+    return FusteParaArmar(estaca, geo, e, sem_tracao, e.padm, t)
 
 
 __all__ = [

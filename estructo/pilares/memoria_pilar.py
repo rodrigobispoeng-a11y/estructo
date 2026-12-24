@@ -26,16 +26,10 @@ from __future__ import annotations
 
 from estructo import memoria as me
 from estructo.unidades import KN_POR_TF
+from estructo.memoria import numero_br as _br
 
 NORMA = "NBR 6118:2023"
 CATEGORIA = "Pilares"
-
-
-def _br(v: float, casas: int = 2) -> str:
-    t = f"{v:.{casas}f}"
-    if t.lstrip("-").strip("0.") == "":          # «-0,00» → «0,00»
-        t = t.lstrip("-")
-    return t.replace(".", ",")
 
 
 def _tf(v_kn: float, casas: int = 2) -> str:

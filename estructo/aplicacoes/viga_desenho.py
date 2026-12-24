@@ -437,7 +437,7 @@ class _Viga:
         return (e, a, b, y)
 
     def interno_de(self, e: am.EstriboViga) -> am.EstriboViga | None:
-        """D-406: o estribo interno do conjunto de 6 ramos do externo `e` (mesmo trecho), ou None."""
+        """D-406 e D-1768: o estribo interno do conjunto de 6 (ou 4) ramos do externo `e` (mesmo trecho), ou None."""
         if e.papel != "externo":
             return None
         return next((x for x in self.arm.estribos if x.papel == "interno" and x.vao == e.vao
@@ -1061,15 +1061,16 @@ class _Viga:
         k = (1 if est.em_c else est.por_posicao) if est is not None else 1        # D-413: as 2 peças em C fazem 1
         if est is not None:                    # o estribo na seção é do conjunto do estribo (23/11/2026)
             d.conjunto = chave_conjunto(*self.chave(est, self.interno_de(est)))
-        if est is not None and est.papel == "externo":   # 6 ramos: externo (1–6) + internos (2–4, 3–5) (D-406)
-            k = 3
-            passo = (e1 - e0) / 5
+        if est is not None and est.papel == "externo":   # 6 ramos: externo (1–6) + internos (2–4, 3–5) (D-406);
+            k = est.ramos // 2                           # 4 ramos: externo (1–4) + interno (2–3) (D-1768)
+            passo = (e1 - e0) / (est.ramos - 1)
+            casas = am.passo_interno(est.ramos)
             if est.aberto:
                 d.poli(N_NA_SECAO, _u_arredondado(e0, yb + self.sec(ce), e1, y_topo - self.sec(ce), rc, GANCHO_U))
             else:
                 d.poli(N_NA_SECAO, _retangulo_arredondado(e0, yb + self.sec(ce), e1, y_topo - self.sec(ce), rc))
-            for i in (1, 2):
-                d.poli(N_NA_SECAO, _retangulo_arredondado(e0 + i * passo, yb + self.sec(ce), e0 + (i + 2) * passo,
+            for i in range(1, k):
+                d.poli(N_NA_SECAO, _retangulo_arredondado(e0 + i * passo, yb + self.sec(ce), e0 + (i + casas) * passo,
                                                          y_topo - self.sec(ce), rc))
         elif est is not None and est.aberto:       # U aberto em cima com os ganchos para dentro (D-407)
             d.poli(N_NA_SECAO, _u_arredondado(e0, yb + self.sec(ce), e1, y_topo - self.sec(ce), rc, GANCHO_U))
@@ -1254,7 +1255,8 @@ class _Viga:
         w, h = self.sec(e.b), self.sec(e.h)
         interno = self.interno_de(e)
         if interno is not None:
-            formas = [(e, w, 0.0)] + [(interno, self.sec(interno.b), (i + 1) * w / 5) for i in range(2)]
+            formas = [(e, w, 0.0)] + [(interno, self.sec(interno.b), (i + 1) * w / (e.ramos - 1))
+                                      for i in range(interno.por_posicao)]
         else:
             k = 1 if e.aberto or e.em_c else max(1, e.por_posicao)
             formas = [(e, w, i * 0.5 * w) for i in range(k)]
@@ -1297,6 +1299,10 @@ class _Viga:
                 # 25/70 de 4 ramos da calculadora de viga, «13»)
                 _p, _wi, dx = formas[-1]
                 yt, xt = y_base - 0.06 - T, xt + dx
+            elif interno is not None and e.ramos == 4:
+                # D-1768: o interno desce no meio do externo e a largura caía entre as pernas dele, como se fosse a do
+                # interno; vai à esquerda da primeira perna, como no TQS
+                xt = min(xt, x0 + formas[1][2] - 0.06 - lw)
             d.texto(N_TEXTOS_ARMACAO, ww, (xt, yt))
         else:
             # largura paralela ao gancho inclinado, por cima dele (pedido do Eng. Rodrigo, 17/11/2026)
@@ -1790,21 +1796,26 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
     # T.10b: viga sem corte (armadura do TQS sem esforços, grelha não resolvida): todas as formas ao lado da elevação
     marcas = {arm.marca(e) for e in desenhados if e is not None}
     for e in arm.estribos:
-        if e.suspensao or e.papel or arm.marca(e) in marcas or (vaos and not desenhados):
+        # o interno (D-406, D-1768) sai com o externo dele
+        if e.suspensao or e.papel == "interno" or arm.marca(e) in marcas or (vaos and not desenhados):
             continue
-        marcas.add(arm.marca(e))
+        interno = v.interno_de(e)
+        marcas.update(arm.marca(x) for x in (e, interno) if x is not None)
         # mesma forma de um croqui já desenhado (Eng. Rodrigo, 22/11/2026: «como o estribo mantém a mesma
         # dimensão, apenas adicione o texto da nova faixa abaixo do existente»): só a chamada, embaixo da dele
         igual = next((c for c in chamadas if _mesma_forma(c[0], e)), None)
         if igual is not None:
-            total = sum(x.qtd for x in arm.estribos if arm.marca(x) == arm.marca(e))
-            linha = [str(total), f"N{arm.marca(e)}", f"ø {texto_bitola(e.phi)}", f"C={e.comprimento}"]
-            igual[2] -= 0.3
-            with d.no_conjunto(f"N{arm.marca(e)}"):
-                d.palavras(N_TEXTOS_ARMACAO, linha, (igual[1] - pd.comprimento_linha(linha) / 2, igual[2]))
+            for x in (p for p in (e, interno) if p is not None):
+                total = sum(q.qtd for q in arm.estribos if arm.marca(q) == arm.marca(x))
+                linha = [str(total), f"N{arm.marca(x)}", f"ø {texto_bitola(x.phi)}", f"C={x.comprimento}"]
+                igual[2] -= 0.3
+                with d.no_conjunto(f"N{arm.marca(x)}"):
+                    d.palavras(N_TEXTOS_ARMACAO, linha, (igual[1] - pd.comprimento_linha(linha) / 2, igual[2]))
             continue
-        v.forma_estribo(e, x_c, _yb)
+        y_ch, _y = v.forma_estribo(e, x_c, _yb)
         centro, wl = v.chamada_estribo
+        if interno is not None:                    # outra bitola do mesmo conjunto: só as chamadas, embaixo destas
+            chamadas.append([e, centro, y_ch])
         desenhados += getattr(v, "formas_desenhadas", [e])
         # a chamada fica centrada embaixo da forma: a seguinte começa depois dela inteira (V109 do aceite, T.10b)
         x_c = max(x_c + DX_CORTE, centro + wl + 0.8, v.forma_direita + DX_CORTE)

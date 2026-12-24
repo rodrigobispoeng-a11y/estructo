@@ -225,12 +225,6 @@ class Armacao:
     def secao(self) -> list[tuple[float, float, float, bool]]:
         return self.cortes[0].barras if self.cortes else []
 
-    def x_desenho(self, x: float, k: int = 0) -> float:
-        """Abscissa x (m) do modelo de cargas, no tramo k, em cm no desenho (x = 0 na face
-        externa esquerda)."""
-        x_no, x_d = self.origens[k] if k < len(self.origens) else (0.0, 0.0)
-        return x_d + (x - x_no) * 100.0
-
     def posicao(self, face: str) -> Posicao | None:
         return next((p for p in self.posicoes if p.face == face), None)
 

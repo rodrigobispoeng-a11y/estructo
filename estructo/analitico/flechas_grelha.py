@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.vigas import els
+from estructo.geometria.basicas import ponto_no_poligono as dentro
 
 LIMITE_LAJE = 250                      # ℓ/250, NBR 6118:2023 Tabela 13.3 (aceitabilidade sensorial, visual)
 PASSO_CAMPO = 0.10                     # m, malha do campo de cores dentro da laje
@@ -184,18 +185,6 @@ def largura_minima(contorno) -> float:
         proj = [(x - x0) * nx + (y - y0) * ny for x, y in pts]
         melhor = min(melhor, max(proj) - min(proj))
     return 0.0 if melhor is math.inf else melhor
-
-
-def dentro(p, poligono) -> bool:
-    """Ponto no polígono (paridade de cruzamentos)."""
-    x, y = p
-    c = False
-    n = len(poligono)
-    for k in range(n):
-        (x0, y0), (x1, y1) = poligono[k], poligono[(k + 1) % n]
-        if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
-            c = not c
-    return c
 
 
 def campo_da_laje(contorno, nos_w: list[tuple[float, float, float]], passo: float = PASSO_CAMPO) -> tuple:

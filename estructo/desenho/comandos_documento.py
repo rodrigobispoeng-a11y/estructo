@@ -33,6 +33,9 @@ from typing import Any
 
 from estructo.desenho import documento as dd
 from estructo.desenho.detalhes_tipicos import Primitiva
+from estructo.geometria.basicas import distancia_ao_trecho as _dist_ao_trecho
+from estructo.geometria.basicas import ponto_no_poligono as _dentro
+from estructo.geometria.basicas import trecho_mais_longo as _trecho_mais_longo
 
 DOIS_PI = 2 * math.pi
 FATOR_ESCALA_MINIMO = 1e-3      # o mesmo piso do Escalar da planta (estructo.modelo.comandos)
@@ -251,16 +254,6 @@ def niveis_de_tarja() -> tuple[int, ...]:
     from estructo.desenho.tarja_igualado import (N_TARJA, N_TARJA_IMPOSSIVEL, N_TARJA_NAO_DETALHADA,
                                                  N_TARJA_SECAO, N_TARJA_SEM_CABOS)
     return (N_TARJA, N_TARJA_IMPOSSIVEL, N_TARJA_NAO_DETALHADA, N_TARJA_SEM_CABOS, N_TARJA_SECAO)
-
-
-def _dentro(p, poligono) -> bool:
-    """Ponto dentro do polígono (paridade dos cruzamentos)."""
-    x, y = p
-    dentro = False
-    for (x0, y0), (x1, y1) in zip(poligono, poligono[1:] + poligono[:1]):
-        if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
-            dentro = not dentro
-    return dentro
 
 
 def _meio_do_texto(o: dd.ObjetoDesenho, escala: float):
@@ -866,11 +859,6 @@ def _mover_vertice_so(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto, 
 CENTRO_TEXTO_MM = 1.5          # mm de papel: o texto estava centrado no meio do trecho
 PERTO_TEXTO_MM = 25.0          # mm de papel: até onde, na perpendicular, o texto é do ferro
 ESPACO_PALAVRAS_MM = 5.0       # mm de papel: palavras seguidas na mesma base são uma linha só
-
-
-def _trecho_mais_longo(pts) -> int:
-    comp = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
-    return max(range(len(comp)), key=lambda k: (comp[k], -abs(k - (len(comp) - 1) / 2)))
 
 
 def _mapa_do_trecho(antes, depois):
@@ -1873,13 +1861,6 @@ def selecionavel_no_editor(doc: dd.DocumentoDesenho, o: dd.ObjetoDesenho) -> boo
                 if _dist_ao_trecho(p, a, b) <= tol:
                     return True
     return False
-
-
-def _dist_ao_trecho(p, a, b) -> float:
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    m2 = dx * dx + dy * dy
-    t = 0.0 if m2 <= 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / m2))
-    return math.dist(p, (a[0] + t * dx, a[1] + t * dy))
 
 
 NOME_NIVEL_USUARIO = "Desenho do usuário"      # o que se desenha à mão no editor (resposta de 23/11/2026: «ok»)

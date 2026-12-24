@@ -331,7 +331,6 @@ def _juntar_em_u(rets: list) -> list:
 
 
 NOME_PILAR_ABAIXO = 0.65   # m: o nome do pilar abaixo do topo do lance (laje e viga em cima), como na 031
-NERVURA_MAX = 0.30          # m: a nervura cortada mais larga que se pinta de cinza
 
 
 def com_hachura(r, cortados) -> bool:

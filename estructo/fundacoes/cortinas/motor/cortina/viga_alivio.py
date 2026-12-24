@@ -39,8 +39,6 @@ S_LATERAL_MAX = VG.S_PELE_MAX       # 20 cm entre as barras da face lateral (NBR
 S_LATERAL_MIN = .10                 # m entre eixos: mínimo PRÁTICO da pele dimensionada (não normativo; D-224, a confirmar)
 TOL = 1e-9
 
-FONTE_K = ('K = 384·EI/(5·L⁴) biapoiada; K = 384·EI/L⁴ engastada (flecha no meio do vão sob carga uniforme — Timoshenko, '
-           'Strength of Materials, v. 1); EI = fator·Ecs·Ib, Ib = h·b³/12; Ecs da NBR 6118:2026, 8.2.8 (D-224)')
 FONTE_ESF = ('Biapoiada: M_vão = q·L²/8, V = q·L/2; biengastada: M_apoio = q·L²/12, M_vão = q·L²/24, V = q·L/2 '
              '(Süssekind, Curso de Análise Estrutural, v. 1); q = máx|Rd/m| da mola da viga entre as etapas (D-224)')
 AVISO_ENGASTADA = ('Viga de coroamento engastada nos cantos: as barras laterais precisam ser ancoradas através do canto na '
@@ -191,41 +189,3 @@ def apoio_mola(segment, K):
 
 def eh_viga(a):
     return (a or {}).get('tipo') == TIPO
-
-
-def momentos_ao_longo(q, L, vinculo='biapoiada', n=41):
-    """Diagrama de M da viga (para as figuras): [(x, M)] com M > 0 tracionando a face do lado da escavação (vão) —
-    biapoiada M = q·x·(L − x)/2; biengastada M = q·(6·L·x − 6·x² − L²)/12 (Süssekind, v. 1)."""
-    q, L = abs(float(q)), float(L)
-    out = []
-    for j in range(n):
-        x = L * j / (n - 1)
-        M = q * x * (L - x) / 2. if vinculo == 'biapoiada' else q * (6. * L * x - 6. * x * x - L * L) / 12.
-        out.append((x, M))
-    return out
-
-
-def precisa_lateral(seg):
-    """Trecho CORTINA com a contribuição ligada e a armadura lateral automática."""
-    a = opcoes(seg) if seg.get('typology') == 'CORTINA' else None
-    return bool(a and a.get('lateral_auto', True))
-
-
-def aplicar_lateral(project):
-    """Projeto com a pele da viga dimensionada pela contribuição gravada em `cortina.viga.pele` nos trechos com a armadura
-    lateral automática (para o detalhamento, o quantitativo, o DXF e o IFC saírem com ela). O mesmo objeto se nada muda."""
-    from estructo.fundacoes.cortinas.motor.cortina import verificacao as VC
-    q = project
-    for i, s in enumerate(project['segments']):
-        if not precisa_lateral(s):
-            continue
-        va = VC.analisar_cortina(q, i)['resumo'].get('viga_alivio') or {}
-        if not va.get('calculada'):
-            continue
-        pele = dict(va['pele'])
-        if dict(s['cortina']['viga'].get('pele') or {}) != pele:
-            if q is project:
-                q = dict(project, segments=list(project['segments']))
-            s2 = dict(s, cortina=dict(s['cortina'], viga=dict(s['cortina']['viga'], pele=pele)))
-            q['segments'][i] = s2
-    return q if q is project else P.validate(q)

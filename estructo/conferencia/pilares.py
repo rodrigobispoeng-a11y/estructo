@@ -26,7 +26,6 @@ from itertools import pairwise
 
 from estructo.conferencia import NAO_VERIFICAVEL, ItemConferencia, Ocorrencia, item
 
-_FR2 = "regra ainda não conferida pelo programa; conferir à mão"     # entra como critério na FR.2
 TOL = 5e-4                                   # m: medidas iguais até meio milímetro
 RESERVATORIO = "Reservatório"                                    # `modelo.TIPOS_PAVIMENTO`
 TRASPASSE_RESERVATORIO_CM = 100              # procedimento França 9300: barras 100 cm acima do fundo da caixa

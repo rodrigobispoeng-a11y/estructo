@@ -473,7 +473,8 @@ def apoio_do_pilar(edificio, pilar) -> bool:
         # TQS) nasce no solo também numa planta intermediária (sapata no subsolo); a fundação é lançada depois
         return base or pilar.altura_fundacao is not None
     if pilar.nasce_em == apoio_abaixo and any(isinstance(f.pilares, list) and pilar.id in f.pilares
-                                              for f in (*getattr(pav, "blocos", ()), *getattr(pav, "sapatas", ()))):
+                                              for f in (*getattr(pav, "blocos", ()), *getattr(pav, "sapatas", ()),
+                                                        *getattr(pav, "tubuloes", ()))):
         return True
     centro = _centro_da_secao(edificio, pilar, pav)
     if centro is None:
@@ -700,6 +701,7 @@ def _chave_da_planta(edificio, pav, indices: dict) -> tuple:
     return (getattr(edificio, "modelo_estrutural", "IV"), escalares_das_plantas(edificio),
             assinaturas(pav.vigas), assinaturas(pav.lajes), assinaturas(pav.aberturas),
             assinaturas(getattr(pav, "blocos", ())), assinaturas(getattr(pav, "sapatas", ())),
+            assinaturas(getattr(pav, "tubuloes", ())),
             assinaturas(getattr(pav, "muros", ())), assinaturas(pav.niveis_auxiliares),
             assinaturas(_pilares_da_planta(edificio, pav, indices)))
 

@@ -1597,9 +1597,10 @@ def _fatorar(kl, metodo: str, positiva: bool) -> tuple:
             fator.setflags(write=False)
             return "banda", fator, perm
     lu = _lu_simetrica(kl)
-    if positiva and np.any(lu.U.diagonal() <= 0.0):
+    pivos = pivos_da_lu(lu)
+    if positiva and np.any(pivos <= 0.0):
         raise Mecanismo("matriz de rigidez com a geométrica não positiva definida (instabilidade na 2ª ordem)")
-    _conferir_pivos(lu.U.diagonal(), diag[np.argsort(lu.perm_c)])
+    _conferir_pivos(pivos, diag[np.argsort(lu.perm_c)])
     return "superlu", lu
 
 
@@ -1611,6 +1612,16 @@ def _lu_simetrica(kl):
                         options={"SymmetricMode": True})
     except RuntimeError as erro:
         raise Mecanismo("matriz de rigidez singular (mecanismo)") from erro
+
+
+def pivos_da_lu(lu) -> np.ndarray:
+    """A diagonal de U. PG.67 (24/12/2026): `lu.U` copia L e U inteiras em duas matrizes esparsas que a `SuperLU` guarda
+    enquanto viver (pórtico da OBRA-7: 0,5 GB a mais por fator, sem uso: a `solve` lê os fatores dela). As duas se
+    esvaziam aqui; `lu.L` e `lu.U` deste fator não se leem mais."""
+    pivos = lu.U.diagonal()
+    for m in (lu.L, lu.U):
+        m.data, m.indices, m.indptr = np.empty(0), np.empty(0, dtype=np.int32), np.zeros(m.shape[1] + 1, dtype=np.int32)
+    return pivos
 
 
 def _conferir_pivos(pivo, diag_original) -> None:

@@ -38,6 +38,15 @@ def test_bordo_na_face_da_viga_e_junto_ao_pilar_e_apoiado():
     assert p["lajes"][0]["bordos_livres"] == [[[400, 300], [0, 300]]]
 
 
+def test_pilar_faceado_no_meio_do_bordo_nao_prende_o_lado_inteiro():
+    """VI.11e6: laje lisa com o pilar 30 × 60 faceado no meio do lado x = 400 (sobram 2,40 m de bordo livre): o lado vai inteiro ao TQS.
+    Antes o meio dele, na face do pilar, o tirava, e a laje não fechava."""
+    p = _planta([[0, 0], [400, 0], [400, 300], [0, 300]])
+    pil = [{"lances": [{"planta": "Tipo", "secao": "R", "b": 30.0, "h": 60.0, "angulo": 0.0, "centro": [385, 150]}]}]
+    ida._bordos_livres([p], pil, [])
+    assert p["lajes"][0]["bordos_livres"] == [[[400, 0], [400, 300]], [[400, 300], [0, 300]]]
+
+
 def test_chanfro_dentro_do_pilar_fecha_pelo_pilar_sem_contorno():
     """Rodada 8: o contorno dentro do pilar derruba o FXEXTME, e deixar a laje fora pegava lajes boas (L103, L111):
     o bordo inteiro dentro do pilar é apoiado; só o bordo de fato livre leva contorno."""

@@ -26,7 +26,7 @@ from estructo.modelo.vento import Vento, validar_vento
 from estructo.modelo.empuxo import Empuxo, validar_empuxo
 from estructo.modelo.pre_moldado import TIPOS_ESTRUTURA, PreMoldado, ligar_funcionalidade  # noqa: F401
 from estructo.modelo.volumetria import ObjetoVolumetria   # noqa: F401 (reexportado)
-from estructo.modelo.elementos import Sapata, VigaAlavanca   # noqa: F401 (reexportados; P.6i1)
+from estructo.modelo.elementos import Sapata, Tubulao, VigaAlavanca   # noqa: F401 (reexportados; P.6i1)
 from estructo.modelo.elementos import AlinhamentoAlvenaria  # noqa: F401 (reexportado; D-724)
 from estructo.modelo.elementos import Abertura, BlocoEstacas, CargaCobertura, CargaEmpuxo, CargaPontual, CargaReservatorio, ImpactoPilar, CotagemPlanta, DesenhoPlanta, Eixo, Escada, GrupoTitulosPlanta, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.muros import Muro   # noqa: F401 (reexportado; P.6c1)
@@ -217,6 +217,7 @@ class Pavimento:
     blocos: list[BlocoEstacas] = field(default_factory=list)   # Q.2b: blocos sobre estacas desta planta (ADR-0010)
     muros: list[Muro] = field(default_factory=list)   # P.6c1: muros de arrimo em L desta planta (D-158)
     sapatas: list[Sapata] = field(default_factory=list)   # P.6i1: sapatas desta planta
+    tubuloes: list[Tubulao] = field(default_factory=list)   # SE.6b1: tubulões desta planta
     vigas_alavanca: list[VigaAlavanca] = field(default_factory=list)   # P.6i1: vigas alavanca das sapatas de divisa
     cortinas: list[CortinaEstacas] = field(default_factory=list)   # P.6h1: cortinas de estacas desta planta
     consolos: list[Consolo] = field(default_factory=list)   # P.12e1c: consolos hospedados em pilares e vigas
@@ -813,7 +814,7 @@ class Projeto:
             ids.extend(x.id for x in (*e.perfis_cabos, *e.familias_consolo) if isinstance(x.id, str))
             for p in e.pavimentos:   # ID que não é texto é acusado em validar_relacoes
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
-                                         *p.volumetria, *p.escadas, *p.blocos, *p.muros, *p.sapatas,
+                                         *p.volumetria, *p.escadas, *p.blocos, *p.muros, *p.sapatas, *p.tubuloes,
                                          *p.vigas_alavanca, *p.cortinas, *p.consolos, *p.sondagens, *p.cargas_pontuais,
                                          *p.cargas_cobertura, *p.impactos_pilar, *p.cargas_reservatorio, *p.cargas_empuxo,
                                          *p.alinhamentos_alvenaria, *p.rpus, *p.rtes, *p.cabos_laje,
@@ -1193,7 +1194,8 @@ def _cargas_sem_pilares(e, pav) -> list:
     if _MEMO_CARGAS is None:
         _MEMO_CARGAS = MemoPeloValor()
     chave = (assinaturas(pav.cargas_pontuais), assinaturas(getattr(pav, "aberturas", ())), assinaturas(pav.lajes),
-             assinaturas(pav.vigas), assinaturas(getattr(pav, "sapatas", ())), assinaturas(getattr(pav, "blocos", ())))
+             assinaturas(pav.vigas), assinaturas(getattr(pav, "sapatas", ())), assinaturas(getattr(pav, "blocos", ())),
+             assinaturas(getattr(pav, "tubuloes", ())))
     achou, saida = _MEMO_CARGAS.achar(pav.id, chave)
     if achou:
         return saida
@@ -1521,6 +1523,17 @@ def _validar_em_passos(projeto: Projeto, documentos: bool = True, memo_documento
                     if [i for i in dict.fromkeys(sapata.pilares) if i in pilares_em_blocos]:
                         p.append(Problema(ERRO, f"{bs}.pilares", f"{sapata.nome}: pilar já ligado a outra fundação."))
                     pilares_em_blocos += [i for i in dict.fromkeys(sapata.pilares) if isinstance(i, str)]
+            from estructo.modelo.tubuloes import validar_tubulao
+            nomes_tubuloes = _Contagem([x.nome for x in pav.tubuloes])
+            for j, tubulao in enumerate(pav.tubuloes):           # SE.6b1
+                bt = f"{base}.pavimentos[{k}].tubuloes[{j}]"
+                p.extend(validar_tubulao(tubulao, bt, e, pav))
+                if tubulao.nome and nomes_tubuloes.count(tubulao.nome) > 1:
+                    p.append(Problema(ERRO, f"{bt}.nome", f"{pav.nome}: nome de tubulão repetido ({tubulao.nome})."))
+                if isinstance(tubulao.pilares, list):
+                    if any(i in pilares_em_blocos for i in tubulao.pilares):
+                        p.append(Problema(ERRO, f"{bt}.pilares", f"{tubulao.nome}: pilar já ligado a outra fundação."))
+                    pilares_em_blocos += [i for i in dict.fromkeys(tubulao.pilares) if isinstance(i, str)]
             nomes_va = _Contagem([x.nome for x in pav.vigas_alavanca])
             for j, va in enumerate(pav.vigas_alavanca):
                 bv = f"{base}.pavimentos[{k}].vigas_alavanca[{j}]"

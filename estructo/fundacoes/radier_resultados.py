@@ -224,7 +224,7 @@ def memoria(r) -> me.Memoria:
     if r.estacas:
         m.secoes.append(me.Secao("Estacas (NBR 6122:2022)", [
             me.Paragrafo("Molas das estacas somadas às do solo sob o radier. A carga de cada estaca sai do deslocamento da cabeça dela nas combinações "
-                         "características."), *do_grupo.get("Estacas", []), _tabela_parcelas(r), _tabela_estacas(r)]))
+                         "características."), *_molas_pela_sondagem(r), *do_grupo.get("Estacas", []), _tabela_parcelas(r), _tabela_estacas(r)]))
     m.secoes.append(me.Secao("Flexão e armaduras (17.2.2 e 17.3.5.2.1)", [
         me.Paragrafo("Momentos na face dos pilares, com a torção pela regra de Wood e Armer. Malha corrida pela armadura mínima nas duas faces e nas duas "
                      "direções; reforços intercalados só onde o momento passa do que a malha resiste."),
@@ -269,6 +269,18 @@ def _dados_da_estaca(bloco, r, p):
             chave = "Radier acima da cabeça"
         pares.append((chave, texto.replace("Pilar", "Estaca").replace("Estaca interno", "Estaca interna")))
     return replace(bloco, pares=pares)
+
+
+def _molas_pela_sondagem(r) -> list:
+    """SE.5d (D-2850): a carga com que saíram as molas e quanto a carga final se afasta dela."""
+    com = [e for e in r.estacas if e.mola.carga_da_mola]
+    if not com:
+        return []
+    cargas = [e.mola.carga_da_mola / KN_POR_TF for e in com]
+    longe = max(com, key=lambda e: abs(e.fora_da_mola))
+    return [me.Paragrafo(f"Molas pela sondagem ({', '.join(dict.fromkeys(e.mola.sondagens for e in com))}), com o efeito de grupo das estacas do radier e "
+                         f"a carga de cada uma, de {_br(min(cargas), 1)} a {_br(max(cargas), 1)} tf. A carga vertical final difere dela até "
+                         f"{_br(abs(longe.fora_da_mola) * 100.0, 1)}% ({longe.nome}).")]
 
 
 def _tabela_parcelas(r) -> me.Tabela:

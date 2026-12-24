@@ -103,6 +103,10 @@ def test_janela_de_analise(qtbot, caso):
     assert j.grandeza == "M" and j.cena.minimo == pytest.approx(-73.94022415359444)
     # a legenda e a tabela na unidade da tela (tf·m)
     assert j.atores_diagramas["legenda"][0].GetTitle() == "Mk/estaca (tf·m)"
+    barra = j.atores_diagramas["legenda"][0]
+    ren = j.vista.ren
+    ren.GetRenderWindow().Render()              # VE.32: a legenda desta tela segue a altura da área gráfica
+    assert barra.GetMaximumHeightInPixels() == ren.GetSize()[1] and barra.GetMaximumWidthInPixels() == round(0.24 * ren.GetSize()[1])
     assert j.tabela_apoios.rowCount() == 4
     assert j.tabela_apoios.item(1, 0).text() == "laje" and j.tabela_apoios.item(1, 2).text() == "6,95"
     assert j.tabela_apoios.item(3, 0).text() == "tirante T2"

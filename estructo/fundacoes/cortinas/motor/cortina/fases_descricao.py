@@ -33,7 +33,6 @@ def _alvo(fases, k, lts, H, prof):
     """Para o que se escava na fase k: o fundo; ou o que entra nela ou na seguinte, no nível escavado."""
     if prof >= H - 1e-6:
         return 'fundo'
-    ant = fases[k - 1] if k else {}
     for j in (k, k + 1):
         if j >= len(fases):
             break

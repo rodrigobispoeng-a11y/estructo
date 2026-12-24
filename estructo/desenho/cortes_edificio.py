@@ -160,6 +160,7 @@ def _meio_livre(edificio, valor: float, eixo: str) -> float:
 def geometria(edificio, corte, solidos=None, interromper: bool = True) -> GeometriaCorte:
     """O que o corte corta e o que ele vê (m: u ao longo de a → b, z cota absoluta). Profundidade 0 = até a borda do
     edifício."""
+    from estructo.desenho.folha import da_estrutura
     from estructo.geometria.cortina_3d import TIPOS_TIRANTE
     from estructo.geometria.solidos import solidos_do_edificio
     a, b = tuple(corte.a), tuple(corte.b)
@@ -174,12 +175,15 @@ def geometria(edificio, corte, solidos=None, interromper: bool = True) -> Geomet
         n = (-d[1], d[0])
         prof = max([(p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1] for p in pts] + [0.0]) + 0.5
     d, n, faixa = cr._faixa_da_vista(a, b, prof)
-    solidos = solidos if solidos is not None else solidos_do_edificio(edificio)
+    if solidos is None:                     # GD.31: os mesmos nos vários cortes e nos quantitativos de uma operação
+        solidos = da_estrutura("solidos", edificio, lambda: solidos_do_edificio(edificio))
     for ident, prismas in solidos.items():
         for pr in prismas:
             if pr.tipo in TIPOS_TIRANTE:          # CA3D: os tirantes inclinados não entram no corte do edifício
                 continue
             contorno = tuple(getattr(pr, "contorno", ()) or ())
+            if pr.tipo == "Tubulão":              # SE.6b1: o corte mostra só o fuste (o alto do tubulão), não a base alargada
+                contorno = tuple((x, y) for x, y, z in pr.vertices if abs(z - pr.z1) < 1e-6)
             if len(contorno) < 3 or pr.z1 - pr.z0 <= 1e-6:
                 continue
             furos = tuple(getattr(pr, "furos", ()) or ())
@@ -210,9 +214,9 @@ def geometria(edificio, corte, solidos=None, interromper: bool = True) -> Geomet
 
 
 def _encurtar_estacas(rets: list) -> list:
-    """D-1479: a estaca fica com `ESTACA_NO_CORTE` abaixo do topo dela (o resto não entra no corte)."""
+    """D-1479: a estaca (e o fuste do tubulão, SE.6b1) fica com `ESTACA_NO_CORTE` abaixo do topo dela (o resto não entra no corte)."""
     for r in rets:
-        if r.tipo == "Estaca" and r.z1 - r.z0 > ESTACA_NO_CORTE:
+        if r.tipo in ("Estaca", "Tubulão") and r.z1 - r.z0 > ESTACA_NO_CORTE:
             r.z0 = r.z1 - ESTACA_NO_CORTE
     return rets
 
@@ -404,7 +408,7 @@ def _nomes(edificio) -> dict[str, str]:
     # o título do TQS quando há (VP101 da V901, PB4 do P904; cartão do Eng. Rodrigo, 09/12/2026)
     nomes = {p.id: nome_exibido(p) for p in edificio.pilares}
     for pav in edificio.pavimentos:
-        for chave in ("vigas", "lajes", "escadas", "blocos", "sapatas", "muros", "vigas_alavanca", "cortinas",
+        for chave in ("vigas", "lajes", "escadas", "blocos", "sapatas", "tubuloes", "muros", "vigas_alavanca", "cortinas",
                       "paredes"):
             for x in getattr(pav, chave, ()) or ():
                 nomes[x.id] = (nome_exibido(x) if getattr(x, "nome", "") else "") or ""

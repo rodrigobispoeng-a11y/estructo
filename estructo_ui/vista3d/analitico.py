@@ -39,6 +39,8 @@ CAMADAS: dict[str, tuple[str, tuple[float, float, float]]] = {
     "diafragma": ("Diafragma", (0.55, 0.75, 0.55)),
     "muros": ("Cascas do muro", (0.40, 0.78, 0.74)),
 }
+# SE.7c: do pórtico com a fundação, que só o visualizador de esforços mostra (ficam fora da lista de camadas)
+CORES_FUNDACAO = {"estaca": (0.80, 0.62, 0.42), "bloco": (0.62, 0.64, 0.67)}
 LIGADAS_PADRAO = frozenset({"laje", "viga", "pilar", "rigido", "elo", "apoios", "cargas", "diafragma", "muros"})
 # cubo dos apoios elásticos no visualizador de esforços, como no TQS V26 (cor medida nos pilares da grelha, captura
 # 01: ~(205, 158, 100); pedido do Eng. Rodrigo, 28/11/2026 10h17: «cubos com transparência como no TQS»)
@@ -148,12 +150,13 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
             faces = ator_de(poly, CAMADAS["muros"][1], iluminado=True)
             faces.GetProperty().SetOpacity(OPACIDADE_MURO)
             saida["muros"] = [faces, linhas(arestas, CAMADAS["muros"][1], 1.0)]
-    for tipo in ("laje", "viga", "pilar", "rigido", "elo"):
+    for tipo in ("laje", "viga", "pilar", "rigido", "elo", *CORES_FUNDACAO):
         if tipo in opcoes.camadas:
             seg = [(t.a, t.b) for t in cena.tracos if t.tipo == tipo and t.elemento_id not in ocultos
                    and (opcoes.direcoes is None or direcao(t.a, t.b) in opcoes.direcoes)]
             if seg:
-                saida[tipo] = [linhas(seg, CAMADAS[tipo][1], 2.5 if tipo in ("viga", "pilar") else 1.5)]
+                cor = CORES_FUNDACAO[tipo] if tipo in CORES_FUNDACAO else CAMADAS[tipo][1]
+                saida[tipo] = [linhas(seg, cor, 2.5 if tipo in ("viga", "pilar", "estaca", "bloco") else 1.5)]
     if "nos" in opcoes.camadas and cena.marcas:
         pts, cel = vtkPoints(), vtkCellArray()
         for m in cena.marcas:
@@ -180,7 +183,7 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
             elif ap.tipo == "mola" and opcoes.molas_em_cubo:
                 f = vtkCubeSource()
                 for setar in (f.SetXLength, f.SetYLength, f.SetZLength):
-                    setar(lado * 1.3)
+                    setar(lado * (0.6 if ":estaca:" in ap.elemento_id else 1.3))      # SE.7c: uma mola por metro, sem cobrir a estaca
                 f.SetCenter(*ap.p)
                 esferas.append(f)
             elif ap.tipo == "mola":
@@ -232,7 +235,7 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
         a.GetProperty().SetOpacity(0.6)
         saida["diafragma"] = [a]
     if nomes and opcoes.nomes:
-        saida.update(atores_de_nomes(va.rotulos(cena, nomes, tuple(t for t, _r in NOMES if t in opcoes.nomes),
+        saida.update(atores_de_nomes(va.rotulos(cena, nomes, tuple(t for t in (*dict(NOMES), "estaca") if t in opcoes.nomes),
                                                 frozenset(ocultos)), opcoes.texto, cores_nomes))
     for lista in saida.values():
         for a in lista:
@@ -249,7 +252,7 @@ def atores_de_nomes(rotulos, tamanho: int, cores: dict[str, tuple] | None = None
     from vtkmodules.vtkRenderingLabel import vtkLabelPlacementMapper, vtkPointSetToLabelHierarchy
 
     saida = {}
-    for tipo, _r in NOMES:
+    for tipo in (*dict(NOMES), "estaca"):
         do_tipo = [r for r in rotulos if r.tipo == tipo]
         if not do_tipo:
             continue
@@ -268,7 +271,7 @@ def atores_de_nomes(rotulos, tamanho: int, cores: dict[str, tuple] | None = None
         hier.SetLabelArrayName("nome")
         tp = hier.GetTextProperty()
         tp.SetFontSize(int(tamanho))
-        tp.SetColor(*(cores or {}).get(tipo, CAMADAS[tipo][1]))
+        tp.SetColor(*(cores or {}).get(tipo) or (CORES_FUNDACAO.get(tipo) or CAMADAS[tipo][1]))
         tp.BoldOn()
         tp.ShadowOn()
         tp.SetJustificationToCentered()
@@ -347,7 +350,7 @@ class VistaAnalitica3D(Vista3D):
         if self.cena_analitica is None:
             return None
         import numpy as np
-        tipos = {t for t in ("laje", "viga", "pilar") if t in self.opcoes.camadas}
+        tipos = {t for t in ("laje", "viga", "pilar", "estaca") if t in self.opcoes.camadas}
         tracos = [t for t in self.cena_analitica.tracos if t.tipo in tipos and t.elemento_id not in self.opcoes.ocultos]
         if not tracos:
             return None
@@ -383,7 +386,7 @@ class VistaAnalitica3D(Vista3D):
         """O caminho de antes do VE.6 (um `pixel_do_ponto` por ponta): oráculo do teste."""
         if self.cena_analitica is None:
             return None
-        tipos = {t for t in ("laje", "viga", "pilar") if t in self.opcoes.camadas}
+        tipos = {t for t in ("laje", "viga", "pilar", "estaca") if t in self.opcoes.camadas}
         melhor = None
         for t in self.cena_analitica.tracos:
             if t.tipo not in tipos or t.elemento_id in self.opcoes.ocultos:

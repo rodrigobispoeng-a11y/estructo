@@ -63,6 +63,7 @@ PRIMEIRA_EMISSAO = "Emissão inicial da prancha"      # pedido de 07/11/2026
 CATEGORIAS = {
     "Viga": ("vigas", "viga", "a"), "Pilar": ("pilares", "pilar", "o"), "Laje": ("lajes", "laje", "a"),
     "Escada": ("escadas", "escada", "a"), "BlocoEstacas": ("blocos", "bloco", "o"), "Sapata": ("sapatas", "sapata", "a"),
+    "Tubulao": ("tubulões", "tubulão", "o"),
     "VigaAlavanca": ("vigas alavanca", "viga alavanca", "a"), "Muro": ("muros", "muro", "o"),
     "Abertura": ("aberturas", "abertura", "a"), "FechamentoBordo": ("bordos", "bordo", "o"),
     "Consolo": ("consolos", "consolo", "o"), "FamiliaConsolo": ("famílias de consolo", "família de consolo", "a"),

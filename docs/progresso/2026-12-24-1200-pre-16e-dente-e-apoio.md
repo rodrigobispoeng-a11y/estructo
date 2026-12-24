@@ -1,4 +1,4 @@
-# PRE.16e — Dente e apoio da viga pré-moldada como no TQS (24/12/2026)
+## 24/12/2026 — PRE.16e — Dente e apoio da viga pré-moldada como no TQS
 
 - **O que mudou:** tirante, costura, grampos, suspensão, estribos e comprimentos dos laços das pontas seguem a regra tirada de 399 pontas detalhadas no TQS. A conta anterior, pela
   NBR 9062, fica no critério «pontas da viga pela NBR 9062».

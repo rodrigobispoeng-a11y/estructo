@@ -100,6 +100,8 @@ class ResultadoGlobal:
     cortinas: dict = field(default_factory=dict)         # id da cortina → ResultadoCortina (P.6h3, idem)
     lajes: dict = field(default_factory=dict)            # id do pavimento → ProcessamentoLajes (R.4, idem)
     incendio: object = None                              # incendio.verificacao.ResultadoIncendio (INC.3; None: não rodou)
+    piscinas: dict = field(default_factory=dict)         # id da piscina → ResumoPiscina (R.9, idem)
+    escadas: dict = field(default_factory=dict)          # id da escada → ResumoEscada (R.9, idem)
     erros: dict = field(default_factory=dict)            # passo → mensagem
     duracao: dict = field(default_factory=dict)          # passo → segundos
     cancelado: bool = False
@@ -1513,7 +1515,8 @@ def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar, pro
                 if tipo == "pilares" and getattr(r.pilares, "resultados", None):
                     am.guardar_tracionadas(list(r.pilares.resultados.values()), processos, executor=ex)
                 d, a = dt.gerar(projeto, edificio, (tipo,), pilares=r.pilares, sapatas=r.sapatas, blocos=r.blocos,
-                                grelhas=grelhas, muros=r.muros, cortinas=r.cortinas, lajes=r.lajes)
+                                grelhas=grelhas, muros=r.muros, cortinas=r.cortinas, lajes=r.lajes,
+                                piscinas=r.piscinas, escadas=r.escadas)
             except Exception as erro:                # noqa: BLE001 (um tipo que falha não derruba os outros)
                 avisos.append(f"{dt.ROTULOS[tipo]}: detalhamento não gerado ({erro})")
                 falhas.append(tipo)

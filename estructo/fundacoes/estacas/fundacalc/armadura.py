@@ -59,6 +59,7 @@ class Armadura:
     cobrimento_cm: float = COBRIMENTO_PADRAO_CM
     dmax_mm: float = 19.0
     comprimento_m: float | None = None  # None: usa o comprimento mínimo
+    barras_min: int = 6                 # NBR 6118, 18.4.2.1; menos, só por critério do projeto (D-2798)
 
     @property
     def as_cm2(self) -> float:
@@ -561,8 +562,8 @@ def verificar(res: calc.Resultado, a: Armadura, par: pm.Parametros,
     v.append(Verificacao("Comprimento da armadura longitudinal", f"{_n(r.comp_adotado)} m",
                          f"≥ {_n(r.comp_min)} m", r.comp_adotado >= r.comp_min - 1e-9,
                          "NBR 6122, Tabela 4"))
-    v.append(Verificacao("Número de barras", f"{a.n_barras}", "≥ 6",
-                         a.n_barras >= 6, "NBR 6118, 18.4.2.1"))
+    v.append(Verificacao("Número de barras", f"{a.n_barras}", f"≥ {a.barras_min}",
+                         a.n_barras >= a.barras_min, "NBR 6118, 18.4.2.1" if a.barras_min >= 6 else "critério do projeto"))
     v.append(Verificacao("Diâmetro das barras longitudinais", f"{_n(a.phi_l_mm, 1)} mm",
                          f"10 mm ≤ φl ≤ {_n(d_cm * 10 / 8, 1)} mm (b/8)",
                          10.0 <= a.phi_l_mm <= d_cm * 10 / 8, "NBR 6118, 18.4.2.1"))
@@ -592,7 +593,7 @@ N_BARRAS_MAX = 40
 
 def armadura_minima(res: calc.Resultado, base: Armadura, par: pm.Parametros,
                     cargas: Cargas | None = None, wk=None, bitolas=None) -> Armadura | None:
-    """O arranjo com menos barras (a partir de 6) que atende às verificações que dependem das
+    """O arranjo com menos barras (a partir de `base.barras_min`) que atende às verificações que dependem das
     barras e, com esse número, a menor bitola, até a armadura máxima de 4 % Ac; prefere-se
     6 φ 20 a 17 φ 10, mais trabalhoso de montar. Cobrimento, agregado e comprimento vêm de
     `base`. None: nenhum arranjo atende.
@@ -614,7 +615,7 @@ def armadura_minima(res: calc.Resultado, base: Armadura, par: pm.Parametros,
     def resiste(a: Armadura) -> bool:
         return all(v.ok for v in itens(a) if not v.item.startswith(_DE_DETALHAMENTO))
 
-    for n in range(6, N_BARRAS_MAX + 1):
+    for n in range(base.barras_min, N_BARRAS_MAX + 1):
         candidatos = []
         for phi in sorted(bitolas if bitolas is not None else BITOLAS_LONGITUDINAIS):
             phi_t, s = ESTRIBOS[phi]

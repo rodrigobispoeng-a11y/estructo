@@ -95,3 +95,24 @@ def test_erro_ao_montar_nao_deixa_a_janela_sem_pintar(janela, monkeypatch):
     with pytest.raises(RuntimeError):
         janela.abrir_folha(janela.ed.id, janela.ed.folhas[0].id)
     assert janela.abas_centrais.updatesEnabled()
+
+
+def test_a_pintura_volta_na_proxima_volta_do_laco(janela):
+    """GD.30: no Windows, religada na hora, a folha pintava antes e depois de o sistema devolver os tamanhos."""
+    abas = janela.abas_centrais
+    aba = janela.abrir_folha(janela.ed.id, janela.ed.folhas[0].id)
+    assert not abas.updatesEnabled()
+    _app().processEvents()
+    assert abas.updatesEnabled() and aba.vista.canvas.viewport().updatesEnabled()
+
+
+def test_duas_folhas_seguidas_e_fechar_antes_de_pintar(janela):
+    from estructo.modelo.emissao import Folha
+    janela.ed.folhas.append(Folha("Fundações", "Outra", "A1"))
+    for f in janela.ed.folhas:
+        janela.abrir_folha(janela.ed.id, f.id)
+    assert janela.abas_centrais.count() == 3
+    for i in (2, 1):
+        janela._remover_aba(i)
+    _app().processEvents()
+    assert janela.abas_centrais.updatesEnabled()

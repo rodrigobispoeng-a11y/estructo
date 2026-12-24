@@ -31,6 +31,7 @@ from PySide6.QtWidgets import QGraphicsTextItem
 from estructo import planta as pl
 from estructo_ui.planta.passos import esgotar
 from estructo_ui.planta import cubetas_juntas
+from estructo.desenho.fonte_romans import tracos_do_texto
 from estructo.geometria.poligonos import FORA as pg_FORA
 from estructo.geometria.poligonos import centroide as pg_centroide
 from estructo.geometria.poligonos import ponto_no_poligono as pg_ponto_no_poligono
@@ -92,6 +93,7 @@ def _caminho_da_rampa(f: pl.Figura) -> QPainterPath:
 
 
 # IU.F123: bits de cada dicionário da figura na contagem do segmento (`_marcar_segmento`)
+ALTURA_NOME_ESTACA_MM = 2.0             # no papel, como na planta de locação
 _BITS_CONTAGEM = 32
 _SEXTO = itemgetter(5)
 
@@ -1796,6 +1798,21 @@ class DesenhoPlantaMixin:
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_sapata" if f.arestas_continuas else "linhas_bloco")   # P.6i3b: o chanfro
             itens.append(linhas)
+        if f.tipo == "Laje" and f.nomes_estacas:       # SE.5b: estacas do radier, como as dos blocos, e o nome de cada uma
+            caminho = QPainterPath()
+            for a, b in f.arestas:
+                caminho.moveTo(*a)
+                caminho.lineTo(*b)
+            if not getattr(self, "locacao", ""):       # a planta de locação escreve os nomes dela
+                h = pl.altura_no_modelo(ALTURA_NOME_ESTACA_MM, self.escala_vista)
+                for nome, (x, y), r in f.nomes_estacas:
+                    for traco in tracos_do_texto(nome, h)[0]:
+                        caminho.moveTo(x + 0.75 * r + 0.5 * h + traco[0][0], y - 0.75 * r - 1.5 * h + traco[0][1])
+                        for q in traco[1:]:
+                            caminho.lineTo(x + 0.75 * r + 0.5 * h + q[0], y - 0.75 * r - 1.5 * h + q[1])
+            linhas = QGraphicsPathItem(caminho, item)
+            linhas.setData(1, "estacas_radier")
+            itens.append(linhas)
         if f.tipo == "Sondagem" and f.arestas:         # P.17f: a cruz do furo, com a caneta do contorno
             caminho = QPainterPath()
             for a, b in f.arestas:
@@ -2747,7 +2764,7 @@ class DesenhoPlantaMixin:
                 if filho.data(1) == "linhas_sapata":        # P.6i3b: o chanfro da sapata, com a caneta do contorno
                     filho.setPen(caneta if selecionado else self.caneta_parte("Bloco", "contorno"))
                     continue
-                if filho.data(1) == "linhas_bloco":         # Q.2b2: estacas com a caneta da parte
+                if filho.data(1) in ("linhas_bloco", "estacas_radier"):         # Q.2b2: estacas com a caneta da parte
                     filho.setPen(caneta if selecionado else self.caneta_parte("Bloco", "estacas"))
                     continue
                 if filho.data(1) == "linhas_sondagem":      # P.17f: a cruz com a caneta do contorno

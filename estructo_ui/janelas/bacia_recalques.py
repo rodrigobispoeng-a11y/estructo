@@ -41,6 +41,7 @@ class MapaBacia(MapaRadier):
         lugares = [modelo.lugares[e.id] for e in modelo.elementos]
         self.radier = SimpleNamespace(
             contornos=[lugar.contorno for lugar in lugares],
+            estacas=[],
             pilares=[(i, f"{nome}: {un.formatar_numero(recalque[i], 1)}", secao or [(x, y)]) for lugar in lugares
                      for (i, nome, x, y), secao in zip(lugar.pilares, lugar.secoes)])
         self.curvas, self.casas = ba.curvas(bacia)

@@ -169,7 +169,28 @@ def girar(sap: Sap, m: an.Malha, k: int, v: np.ndarray) -> np.ndarray:
     return np.array([n[0, 0], n[1, 1], n[0, 1], mm[0, 0], mm[1, 1], mm[0, 1], q[0], q[1]])
 
 
-def comparar(m: an.Malha, nosso: an.ResultadoCaso, dele: an.ResultadoCaso) -> list[tuple[str, float, float, float]]:
+def miolo(e: E, m: an.Malha) -> np.ndarray:
+    """Os elementos longe dos picos: centro a mais de 30 cm dos apoios, das raízes e dos encontros com o patamar, onde o esforço
+    cresce com o refino, e a mais de uma espessura das bordas livres."""
+    nos = np.array(m.nos, float)
+    centro = nos[np.array(m.cascas)].mean(axis=1)
+    dono: dict[int, set] = {}
+    lados: dict[tuple, int] = {}
+    for t, filas in enumerate(m.faixas):
+        for k in (k for fila in filas for k in fila):
+            q = m.cascas[k]
+            for a, b in zip(q, q[1:] + q[:1]):
+                dono.setdefault(a, set()).add(t)
+                lados[min(a, b), max(a, b)] = lados.get((min(a, b), max(a, b)), 0) + 1
+    duros = {*m.pe, *m.topo, *m.patamar, *(n for _v, n in m.ligacoes), *(n for n, t in dono.items() if len(t) > 1)}
+    livres = {n for lado, vezes in lados.items() if vezes == 1 for n in lado} - duros
+
+    def longe(quais, d):
+        return np.linalg.norm(centro[:, None] - nos[sorted(quais)][None], axis=2).min(axis=1) > d
+    return longe(duros, 0.30) & longe(livres, e.espessura)
+
+
+def comparar(e: E, m: an.Malha, nosso: an.ResultadoCaso, dele: an.ResultadoCaso) -> list[tuple[str, float, float, float]]:
     """(grandeza, maior módulo no Estructo, no SAP2000, maior diferença ponto a ponto), em kN, m e rad."""
     linhas = []
 
@@ -198,6 +219,8 @@ def comparar(m: an.Malha, nosso: an.ResultadoCaso, dele: an.ResultadoCaso) -> li
     trechos = {}
     for nome, filas in zip(m.nomes, m.faixas):
         trechos.setdefault("Degraus" if m.viga else nome, []).extend(k for fila in filas for k in fila)
+    dentro = miolo(e, m)
+    trechos.update({f"{nome}, miolo": [k for k in ks if dentro[k]] for nome, ks in list(trechos.items())})
     for nome, ks in trechos.items():
         for k, g in enumerate(an.GRANDEZAS):
             por(f"{nome} {g.upper()} por metro", nosso.elementos[ks, k], dele.elementos[ks, k])
@@ -229,7 +252,7 @@ def main() -> None:
             if an.CASO_UM_LADO in casos:
                 conjuntos["Q1"] = (casos[an.CASO_UM_LADO], dele[an.CASO_UM_LADO])
             for c, (x, y) in conjuntos.items():
-                saida[f"{nome} · {c}"] = linhas = comparar(m, x, y)
+                saida[f"{nome} · {c}"] = linhas = comparar(e, m, x, y)
                 print(f"\n{nome} · {c} ({marca}): {len(m.nos)} nós, {len(m.cascas)} áreas")
                 for g, v, w, d in linhas:
                     print(f"  {g:32s} Estructo {v:11.5g}  SAP2000 {w:11.5g}  dif. {d:9.3g} ({100 * d / max(w, 1e-12):.2f} %)")

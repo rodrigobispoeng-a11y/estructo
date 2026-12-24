@@ -944,6 +944,7 @@ def detalhar_passiva(res: ResultadoVPro, entrada=None, esforco=None, par=None, e
     arm = am.armar_viga(dim, par_arm)
     if e.get("edicoes_armadura"):
         arm, _avisos = juncao.aplicar(arm, dim, e["edicoes_armadura"])
+        dim = am.refazer_furos(dim, arm, par_arm)
     return dim, arm
 
 

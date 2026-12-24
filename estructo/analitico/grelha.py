@@ -36,6 +36,8 @@ import math
 from collections import Counter, defaultdict
 from dataclasses import replace
 
+import numpy as np
+
 from estructo import criterios as cr
 from estructo.analitico import articulacao, checagem
 from estructo.analitico import contrato as ct
@@ -83,17 +85,35 @@ def lados_ate_a_borda(lados, na_borda, grau) -> list[tuple[float, float, float]]
     return [(ux, uy, 2.0 * c if na_borda[outro] and max(grau[outro].values()) < 3 else c) for ux, uy, c, outro in lados]
 
 
+def matriz_das_molas(molas, acopladas=()) -> np.ndarray:
+    """A rigidez 6 × 6 do vínculo (GLS), com os termos cruzados dos dois lados."""
+    k = np.zeros((6, 6))
+    for g, v in molas:
+        k[ct.GLS.index(g), ct.GLS.index(g)] += v
+    for a, b, v in acopladas:
+        i, j = ct.GLS.index(a), ct.GLS.index(b)
+        k[i, j] += v
+        k[j, i] += v
+    return k
+
+
+def molas_da_matriz(k: np.ndarray, gls=ct.GLS) -> tuple[tuple, tuple]:
+    """(molas, acopladas) do vínculo com a rigidez `k` (6 × 6), só nos graus `gls`."""
+    ids = [ct.GLS.index(g) for g in gls]
+    return (tuple((ct.GLS[i], float(k[i, i])) for i in ids if k[i, i] > 1e-9),
+            tuple((ct.GLS[i], ct.GLS[j], float(k[i, j])) for n, i in enumerate(ids) for j in ids[n + 1:] if abs(k[i, j]) > 1e-9))
+
+
 def solo_no_mestre(molas, ponto) -> tuple[tuple, tuple]:
-    """SE.4a2 (D-2817): (molas, acopladas) no nó mestre, em `ponto`, das molas verticais do solo dos nós ligados a ele por elo rígido.
-    `molas` = [(x, y, k)]. Pequenos giros: w = UZ + RX·dy − RY·dx; K = Σ k·aᵀa com a = (1, dy, −dx)."""
-    gls, soma = ("UZ", "RX", "RY"), defaultdict(float)
+    """SE.4a2 (D-2817): (molas, acopladas) no nó mestre, em `ponto`, das molas dos nós ligados a ele por elo rígido, na mesma cota.
+    `molas` = [(x, y, k)], k a mola vertical do solo ou a matriz 6 × 6 do nó (SE.5). Pequenos giros: K = Σ Tᵀ·k·T, com u = U + θ × d."""
+    soma = np.zeros((6, 6))
     for x, y, k in molas:
-        a = (1.0, y - ponto[1], ponto[0] - x)
-        for i in range(3):
-            for j in range(i, 3):
-                soma[gls[i], gls[j]] += k * a[i] * a[j]
-    return (tuple((g, soma[g, g]) for g in gls if soma[g, g] > 1e-9),
-            tuple((*par, v) for par, v in soma.items() if par[0] != par[1] and abs(v) > 1e-9))
+        dx, dy = x - ponto[0], y - ponto[1]
+        t = np.eye(6)
+        t[0, 5], t[1, 5], t[2, 3], t[2, 4] = -dy, dx, dy, -dx
+        soma += t.T @ (k if isinstance(k, np.ndarray) else matriz_das_molas((("UZ", k),))) @ t
+    return molas_da_matriz(soma)
 
 
 LIVRE = (False,) * 6
@@ -5097,6 +5117,7 @@ class _Gerador:
             self.vinculos[ident] = ct.Vinculo(ident, no, (False,) * 6, (("UZ", k),), "kN/m", False, (origem,))
             com_mola.add(dono)
             no_solo.add(no)
+        self._estacas_do_radier(com_bel, com_mola, grau)
         # SE.4a2 (D-2817): sem barra ao longo do bordo livre, como o TQS; os cruzamentos do bordo ficam, na ponta das linhas que chegam
         presos = de_outro | {v.no for v in self.vinculos.values()} - no_solo
         self.barras = [b for b in self.barras if not (
@@ -5119,6 +5140,31 @@ class _Gerador:
             else:
                 self.aviso("K3-BASE-ELASTICA-SEM-NO", f"{laje.nome}: laje sobre base elástica sem nó de malha livre; "
                            "molas não aplicadas (D-2090)", laje.id)
+
+    def _estacas_do_radier(self, com_bel: dict, com_mola: set, grau: dict) -> None:
+        """SE.5 (D-2819): cada estaca no cruzamento da malha mais perto dela, somada à mola do solo dele. A excentricidade até o nó entra nos
+        termos cruzados (braço rígido), então a posição da estaca é a lançada."""
+        from estructo.fundacoes import radier_estacas as res
+        for dono in sorted(com_mola):
+            laje, _k, _c = com_bel[dono]
+            r = pt.ler(laje, self.pav.id, self.k)
+            if not r.estacas:
+                continue
+            try:
+                estacas = res.do_radier(self.projeto, self.ed, self.pav, r, self.z)
+            except ValueError as erro:
+                self.erro("SE5-ESTACAS", f"{laje.nome}: estacas do radier sem as molas ({erro})", laje.id)
+                continue
+            nos = [(n, self.nos[n]["xyz"]) for n in sorted(grau) if dono in grau[n] and ct.id_curto("V", n) in self.vinculos
+                   and self.vinculos[ct.id_curto("V", n)].origem[0].motivo == MOTIVO_BASE_ELASTICA]
+            for e in estacas:
+                n, xyz = min(nos, key=lambda q: (round(math.dist(q[1][:2], (e.x, e.y)), 6), q[1]))
+                v = self.vinculos[ct.id_curto("V", n)]
+                molas, acopladas = molas_da_matriz(matriz_das_molas(v.molas, v.acopladas) + e.rigidez(xyz), ("UZ", "RX", "RY"))
+                origem = ct.OrigemAnalitica(laje.id, laje.revisao, "apoio", None, self.k, 1, res.motivo(e.id))
+                self.vinculos[v.id] = replace(v, molas=molas, acopladas=acopladas, origem=(*v.origem, origem), unidade_molas="kN/m e kN·m/rad")
+            for texto in dict.fromkeys(a for e in estacas for a in e.avisos):
+                self.aviso("SE5-ESTACAS", f"{laje.nome}: {texto}", laje.id)
 
     def _no_bordo(self, barra, contorno) -> bool:
         """A barra corre ao longo de um lado do contorno."""

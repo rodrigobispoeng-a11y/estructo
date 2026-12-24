@@ -666,6 +666,11 @@ class RendererVTK:
                       bool(c.GetParallelProjection()), float(np.radians(c.GetViewAngle())),
                       2 * float(c.GetParallelScale()))
 
+    def proporcao(self) -> float | None:
+        """Largura / altura da vista, para o Enquadrar; None sem janela ou antes de ela ter tamanho."""
+        largura, altura = self.ren.GetSize() if self.janela is not None else (0, 0)
+        return largura / altura if largura > 1 and altura > 1 else None
+
     def ponto_na_superficie(self, x: int, y: int):
         """Medição 3D (10/11/2026): (ponto, normal da face, vértices do triângulo) sob o pixel, nas faces dos
         elementos e das seções cortadas; None no vazio."""

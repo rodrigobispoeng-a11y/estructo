@@ -202,8 +202,38 @@ class Camera:
     posicao: Vetor = (10.0, -10.0, 10.0)
     cima: Vetor = (0.0, 0.0, 1.0)
     ortogonal: bool = False
-    campo_visao: float = math.radians(45.0)   # perspectiva; o enquadrar supõe ≥ 39° (distância = 3 × raio)
+    campo_visao: float = math.radians(45.0)   # perspectiva, na vertical da vista
     escala_ortogonal: float = 10.0            # m, altura visível na projeção ortogonal
+
+
+FOLGA_DO_ENQUADRAR = 1.2             # 8 % livres em cada borda: a barra flutuante de baixo não cobre o pé da peça
+
+
+def recuo_que_cabe(caixa: tuple[float, ...], direcao, cima, campo_visao: float,
+                   proporcao: float | None, folga: float = 1.0) -> tuple[float, float]:
+    """(distância da câmera ao centro na perspectiva, altura visível na ortogonal) mínimas para os 8 cantos da caixa
+    caberem na vista. `direcao`: unitário do centro para a câmera; `proporcao`: largura / altura da vista, ou None
+    para só a altura limitar. O canto a `p` do centro na direção da câmera e a `v` do eixo cabe quando
+    v ≤ (distância − p)·tan(campo/2)."""
+    def vetorial(a, b):
+        return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+    direita = vetorial(cima, direcao)
+    n = math.hypot(*direita)
+    if n < 1e-6:                                                    # olhando ao longo do «cima»: outro eixo qualquer
+        direita = vetorial((0.0, 1.0, 0.0) if abs(direcao[1]) < 0.9 else (1.0, 0.0, 0.0), direcao)
+        n = math.hypot(*direita)
+    direita = tuple(k / n for k in direita)
+    vertical = vetorial(direcao, direita)
+    tangente = math.tan(campo_visao / 2)
+    meios = [(caixa[i + 3] - caixa[i]) / 2 for i in range(3)]
+    distancia = escala = 0.0
+    for sinais in ((a, b, c) for a in (-1, 1) for b in (-1, 1) for c in (-1, 1)):
+        canto = [s * m for s, m in zip(sinais, meios)]
+        p, v, h = (sum(x * y for x, y in zip(canto, eixo)) for eixo in (direcao, vertical, direita))
+        v = folga * max(abs(v), abs(h) / proporcao if proporcao else 0.0)
+        distancia, escala = max(distancia, p + v / tangente), max(escala, 2 * v)
+    return distancia, escala
 
 
 # Modos do 3D ao lado da planta (PLANEJAMENTO 5.1). "vizinhos": o pavimento de baixo e o de cima esmaecidos e o
@@ -972,8 +1002,9 @@ class Cena3D:
 
     def enquadrar(self, ids: Iterable[str] | None = None, caixa: tuple[float, ...] | None = None) -> Camera:
         """Alvo no centro da caixa (do modelo, dos elementos dados ou a `caixa` (x0, y0, z0, x1, y1, z1) dada, como a
-        de escopo); a câmera recua na direção atual até 1,5 diagonal (3 × o raio da esfera envolvente), que cabe na
-        vista com campo de visão ≥ 39°; na ortogonal, a escala passa a 1,1 diagonal."""
+        de escopo); a câmera recua na direção atual até 1,5 diagonal, ou mais quando os cantos da caixa não couberem
+        com o campo de visão e a proporção da vista (peça esbelta em pé, vista estreita); na ortogonal, a escala passa
+        a 1,1 diagonal, ou mais pelo mesmo motivo."""
         if caixa is None:
             prismas = self.mostrados() if ids is None else [p for i in ids for p in self.prismas_de(i)]
             caixa = self.caixa(prismas)
@@ -986,9 +1017,15 @@ class Cena3D:
         n = math.sqrt(sum(c * c for c in d))
         if n <= 1e-12:                                   # câmera sobre o alvo: volta à direção isométrica
             d, n = [1.0, -1.0, 1.0], math.sqrt(3.0)
-        posicao = tuple(alvo[i] + d[i] / n * 1.5 * diagonal for i in range(3))
         c = self.camera
-        self.camera = Camera(alvo, posicao, c.cima, c.ortogonal, c.campo_visao, 1.1 * diagonal)
+        d = [k / n for k in d]
+        proporcao = getattr(self.renderer, "proporcao", None)             # largura / altura; sem imagem, não limita
+        vista = (caixa, d, c.cima, c.campo_visao, proporcao() if proporcao else None)
+        justo, com_folga = recuo_que_cabe(*vista), recuo_que_cabe(*vista, FOLGA_DO_ENQUADRAR)
+        distancia, escala = (minimo if j <= minimo else f                 # o que já cabe fica no recuo de sempre
+                             for minimo, j, f in zip((1.5 * diagonal, 1.1 * diagonal), justo, com_folga))
+        posicao = tuple(alvo[i] + d[i] * distancia for i in range(3))
+        self.camera = Camera(alvo, posicao, c.cima, c.ortogonal, c.campo_visao, escala)
         self.renderer.definir_camera(self.camera)
         return self.camera
 

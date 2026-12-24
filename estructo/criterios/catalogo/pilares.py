@@ -412,6 +412,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "g = 9,80665 (sim, como o TQS: 300 kgf/cm² = 29,42 MPa; não, os valores da classe)",
                       "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
                       "ASFOCS/LISPIL do TQS (D-2431)", _TODOS, ("dimensionamento de pilares",), tipo="sim/não"),
+    # VI.11d2s9 (23/12/2026, D-2626): o As dos lances retangulares saía 1 a 4 % acima do TQS com os mesmos esforços
+    DefinicaoCriterio("pilares_secao_malha_tqs", "Pilares retangulares: encurtamento limite do concreto no centro do "
+                      "quadro extremo de uma malha de 20 × 20 e, em todas as formas, Es = 2100 tf/cm² (sim, como o TQS; "
+                      "não, na borda da seção, com Es = 210 GPa, até 4 % mais aço)",
+                      "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
+                      "17.2.2 e LISPIL do TQS (D-2626)", _TODOS, ("dimensionamento de pilares",), tipo="sim/não"),
     DefinicaoCriterio("pilares_passo_espacamento_estribos",
                       "Pilares: passo de arredondamento do espaçamento dos estribos (para baixo)",
                       "Pilares: armadura transversal", 0.01, 0.005, 0.05, "comprimento",
@@ -434,6 +440,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "pilares_folga_bitola_maior": ("Pilares",),
     "pilares_estribo_por_bitola": ("Pilares",),
     "pilares_materiais_kgf_tqs": ("Pilares",),                                       # D-2431
+    "pilares_secao_malha_tqs": ("Pilares",),                                         # D-2626
     "pilares_lance_superior_nao_excede": ("Pilares",),
     "pilares_regra_atravessa_recusado": ("Pilares",),
     "pilares_aco_crescente_prumada": ("Pilares",),

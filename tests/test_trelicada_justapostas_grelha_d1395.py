@@ -38,8 +38,8 @@ def test_tres_justapostas_num_vao_de_35_cm():
 def test_secao_da_justaposta_igual_ao_gre_do_tqs():
     g = object.__new__(gr._Gerador)
     g.secoes = {}
-    g._nerv = {"capa": 0.04}
-    s = g.secoes[g.secao_justaposta(0.35 / 3, 0.20)]
+    g._nerv = {"capa": 0.04, "bloco": 0.40}
+    s = g.secoes[g.secao_justaposta(0.35 / 3, 3, 0.20)]
     # à mão: alma 0,1167 × 0,16 (centro a 0,08) e mesa 0,25 × 0,04 (centro a 0,18)
     bw, a1, a2 = 0.35 / 3, 0.35 / 3 * 0.16, 0.25 * 0.04
     y = (a1 * 0.08 + a2 * 0.18) / (a1 + a2)
@@ -49,10 +49,43 @@ def test_secao_da_justaposta_igual_ao_gre_do_tqs():
     assert s.iy == pytest.approx(1.063e-4, rel=2e-3)                  # .GRE do TQS, seção 23 da OBRA-3
 
 
-def test_linha_justaposta_e_corrente():
+def _gerador(vaos, intereixo=0.49, bloco=0.40):
     g = object.__new__(gr._Gerador)
-    g._nerv = {"posicoes": {"x": [4.031, 4.534, 4.651, 4.767, 5.271]}, "intereixo": {"x": 0.49}}
-    assert g.justaposta("x", 4.031) is None                             # vizinha a 50 cm: corrente
-    assert g.justaposta("x", 4.651) == pytest.approx(0.116)
-    assert g.justaposta("x", 4.534) == pytest.approx(0.117)
-    assert g.justaposta("x", 4.4) is None                               # fora das linhas
+    g.secoes = {}
+    g._nerv = {"capa": 0.04, "bloco": bloco, "intereixo": {"x": intereixo}, "vaos": {"x": vaos}, "largura_vigota": 0.13}
+    return g
+
+
+def test_linha_justaposta_e_corrente():
+    g = _gerador([(3.986, 4.076), (4.476, 4.826), (5.226, 5.316)])
+    assert g.justaposta("x", 4.031) is None                             # nervura de 9 cm: corrente
+    for c in (4.534, 4.651, 4.767):
+        assert g.justaposta("x", c) == (pytest.approx(0.35 / 3), 3)
+    assert g.justaposta("x", 4.4) is None                               # no bloco
+
+
+# D-2632: vão maciço (cm) entre blocos de 33 (intereixo 42, h 16, capa 4) e as seções do FOR*M.GRE do TQS V26 nele
+# (EST-OP-LAJES-JUSS e JUS2): quantidade, alma e mesa em cm (0 = retângulo)
+SONDA = [(12, 1, 12.0, 0), (15, 1, 15.0, 0), (18, 1, 18.0, 0), (19, 1, 19.0, 0), (20, 1, 20.0, 0), (22, 2, 11.0, 27.5),
+         (24, 2, 12.0, 0), (25, 2, 12.5, 0), (26, 2, 13.0, 0), (28, 2, 14.0, 0), (30, 2, 15.0, 0), (32, 2, 16.0, 0),
+         (33, 2, 16.5, 0), (34, 2, 17.0, 0), (35, 3, 11.67, 22.67), (36, 3, 12.0, 0), (38, 3, 12.67, 0), (39, 3, 13.0, 0),
+         (40, 3, 13.33, 0), (42, 3, 14.0, 0), (45, 3, 15.0, 0), (46, 3, 15.33, 0), (52, 4, 13.0, 0), (55, 4, 13.75, 0)]
+
+
+@pytest.mark.parametrize("vao,n,bw,mesa", SONDA)
+def test_secoes_dos_vaos_da_sonda_do_tqs(vao, n, bw, mesa):
+    cub = [_Cubeta(1.0, 1.33), _Cubeta(1.33 + vao / 100, 1.66 + vao / 100)]
+    entre = [c for c in tl.vigotas_dos_enchimentos(cub, "x", (0.0, 9.0), 0.09, 0.13) if 1.33 < c < 1.33 + vao / 100]
+    assert len(entre) == n
+    g = _gerador(tl.vaos_entre_fileiras(cub, "x"), 0.42, 0.33)
+    for c in entre:
+        d = dict(g.secoes[g.secao_justaposta(*g.justaposta("x", c), 0.16)].dimensoes)
+        assert 100 * d["bw"] == pytest.approx(bw, abs=0.01)
+        assert 100 * d["mesa"] == pytest.approx(mesa or bw, abs=0.01)
+
+
+def test_retangulo_da_justaposta_a_mao():
+    g = _gerador([], 0.42, 0.33)
+    s = g.secoes[g.secao_justaposta(0.13, 2, 0.16)]
+    assert s.area == pytest.approx(0.13 * 0.16) and s.iy == pytest.approx(0.13 * 0.16 ** 3 / 12)
+    assert s.iz == pytest.approx(0.16 * 0.13 ** 3 / 12)

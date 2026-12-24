@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
-                               QPushButton, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+                               QPushButton, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
+                               QWidget)
 
 from estructo import unidades as un
 from estructo.concreto import consolo as cs
@@ -206,6 +207,14 @@ class CalculadoraConsolo(QWidget):
         self.botao_3d.setIconSize(QSize(20, 20))
         self.botao_3d.clicked.connect(lambda *_: self.abrir_3d())
         cabecalho.adicionar_acao(self.botao_3d)
+        self.mef_bt = QPushButton("Ver tensões")
+        self.mef_bt.setIcon(icone_claro("mef_campo"))
+        self.mef_bt.setIconSize(QSize(20, 20))
+        self.mef_bt.setMinimumHeight(40)
+        self.mef_bt.setToolTip("Abre o consolo, com esta armadura e estas cargas, na calculadora de elementos finitos: "
+                               "tensões no concreto e no aço e a carga última")
+        self.mef_bt.clicked.connect(lambda *_: self.ver_tensoes())
+        cabecalho.adicionar_acao(self.mef_bt)
         cabecalho.adicionar_acao(self.calcular_bt)
         self.exportador = Exportador(self, "Calculadora de consolo",
                                      documentos=self.documentos_do_detalhe).no_cabecalho(cabecalho)
@@ -316,6 +325,27 @@ class CalculadoraConsolo(QWidget):
         self.estado.definir(ATUALIZADO, "todas as verificações atendem" if r.ok else "há verificação que não atende",
                             nao_atende=not r.ok)
         return True
+
+    def ver_tensoes(self):
+        """O consolo como está na tela, no MEF: calcula o que faltar e abre na carga última. Devolve a janela."""
+        if self.estado.estado != ATUALIZADO and not self.calcular():
+            return None
+        from estructo.mef import consolo as mc
+        from estructo_ui.mef.janela import ULTIMA, CalculadoraMEF
+        j = getattr(self, "_mef", None)
+        if j is None or j.fechada:
+            j = self._mef = CalculadoraMEF()
+        if not j.abrir_modelo(mc.modelo(self.resultado)):
+            return None
+        j.show()
+        j.raise_()
+        j.activateWindow()
+        j.calcular()
+        j.pg_ultima.escolher(mc.ULTIMA)                      # a da janela já aberta pode ser outra
+        j.faixa.setCurrentIndex(ULTIMA)
+        j.calcular_ultima()
+        j.avisar("O pilar é suposto: um trecho acima e outro abaixo, com aço de folga. Ajuste-o na aba Armaduras se quiser.")
+        return j
 
     def documentos_do_detalhe(self) -> list:
         """A elevação, os cortes, as formas das barras e a tabela de ferros."""

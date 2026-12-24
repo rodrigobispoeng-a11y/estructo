@@ -1773,11 +1773,22 @@ def _pp_da_trelicada_pela_secao(projeto, edificio, snap, laje, r, barras, ocorre
             q = gama * sec.area + gama_ench * (d["intereixo"] - bw) * alma * d["largura"] / d["intereixo"]
         elif d.get("b", 0.0) > 0.0 and d.get("h", 0.0) > 0.0:
             q = gama * d["b"] * d["h"]
+        elif sec is not None and sec.forma == "T_justaposta":
+            # D-2632: a T leva a carga por metro quadrado da vigota corrente (bloco incluído) na mesa dela; o retângulo, γ·b·h
+            q = _q_da_vigota_corrente(r, gama, gama_ench) * d["mesa"] if d["mesa"] > d["bw"] + 1e-6 \
+                else gama * d["bw"] * d["h"]
         else:
             return None                      # seção sem as medidas: o somatório espalhado, como antes
         saida.append(ct.CargaBarra(ct.id_curto("C", "PP", b.id, laje.id, ocorrencia), "PP", b.id, (0.0, 0.0, -q),
                                    origem))
     return saida
+
+
+def _q_da_vigota_corrente(r, gama: float, gama_ench: float) -> float:
+    """D-2632: PP (kN/m²) da vigota corrente da treliçada pela seção da D-2331, com o enchimento, no intereixo dela."""
+    f, capa = r.nervura.forma, float(r.nervura.capa)
+    bloco = f.vazio_superior_x
+    return gama * capa + f.altura * (gama * (f.intereixo_x - bloco) + gama_ench * bloco) / f.intereixo_x
 
 
 def _pp_da_trelicada_com_o_total(projeto, edificio, geo, laje, r, pp, totais, s):
@@ -1926,6 +1937,7 @@ def _larguras_do_resto(projeto, edificio, laje, snap, geo, r, outras: dict) -> d
         largura[bid] = w
         direcao[bid] = "x" if abs(xb - xa) >= abs(yb - ya) else "y"
     celulas = {i for i in outras if celula.get(direcao[i]) and abs(largura[i] - celula[direcao[i]]) < 1e-4}
+    _dividir_nos_cruzamentos_da_moldura(snap, secoes, nos, por_id, largura, direcao, celulas)      # D-2616
     if not celulas:
         return largura
     # as barras de célula de uma direção, emendadas nos nós onde não chega nervura, formam o trecho de uma célula
@@ -1964,6 +1976,42 @@ def _larguras_do_resto(projeto, edificio, laje, snap, geo, r, outras: dict) -> d
             for i in ids:
                 largura[i] = max(largura[i] - largura[i] ** 2 / (2.0 * comp), 0.0)
     return largura
+
+
+def _dividir_nos_cruzamentos_da_moldura(snap, secoes, nos, por_id, largura: dict, direcao: dict, celulas: set) -> None:
+    """D-2616: na nervurada com a moldura do furo (`lajes.macicos_bi`), as tiras dela e as faixas de borda levam o resto
+    proporcional a a = b·(1 − Σb_cruz/(2L)): no quadrado em que duas barras maciças se cruzam cada uma tira a metade, como as
+    células da D-2421 e as barras da unidirecional (D-2558). Medido no FOR0003M.GRE do TQS V25 (EST-OP-LAJES, L5; PP,
+    permanente e variável, tf/m): faixa de borda (b 0,372, L 5,00) 0,199, 0,024 e 0,035; tira (b 0,334, L 1,83) 0,157, 0,019 e
+    0,028. Muda `largura` no lugar; sem a moldura não muda nada."""
+    linhas: dict = defaultdict(list)
+    for i in largura:
+        if i in celulas:
+            continue
+        k = 0 if direcao[i] == "x" else 1
+        a, b = nos[por_id[i].no_i], nos[por_id[i].no_j]
+        linhas[(k, round(a[1 - k], 3), round(largura[i], 6))].append((min(a[k], b[k]), max(a[k], b[k]), i))
+    trechos = []                                       # [direção, coordenada, u0, u1, b, barras]
+    for (k, c, w), q in sorted(linhas.items()):
+        novo = True
+        for u0, u1, i in sorted(q):
+            if not novo and u0 - trechos[-1][3] < 1e-3:
+                trechos[-1][3] = max(trechos[-1][3], u1)
+                trechos[-1][5].append(i)
+            else:
+                trechos.append([k, c, u0, u1, w, [i]])
+            novo = False
+    pontas = {(round(nos[n][0], 3), round(nos[n][1], 3)) for b in snap.barras for n in (b.no_i, b.no_j)
+              if b.secao_id in secoes and secoes[b.secao_id].forma == "T_nervura"}
+
+    def na_nervura(k, c, u):
+        return (round(u, 3), round(c, 3)) in pontas if k == 0 else (round(c, 3), round(u, 3)) in pontas
+    if not any(na_nervura(k, c, u0) and na_nervura(k, c, u1) for k, c, u0, u1, _w, _ids in trechos):
+        return
+    for k, c, u0, u1, w, ids in trechos:
+        cruza = sum(q[4] for q in trechos if q[0] != k and u0 - 1e-3 <= q[1] <= u1 + 1e-3 and q[2] - 1e-3 <= c <= q[3] + 1e-3)
+        for i in ids:
+            largura[i] = w * max(1.0 - cruza / (2.0 * (u1 - u0)), 0.5)
 
 
 def _nervurada_tqs_aplica(projeto, edificio, laje, r, barras, chave: str) -> bool:
@@ -2262,6 +2310,8 @@ def _larguras_da_malha_trelicada(projeto, edificio, snap, barras, r=None) -> dic
             larguras[b.id] = dims["largura"]
         elif dims.get("b", 0.0) > 0.0 and "bw" not in dims:
             larguras[b.id] = dims["b"]
+        elif forma == "T_justaposta":
+            larguras[b.id] = dims["mesa"]     # D-2632: a mesa da T, ou a largura do retângulo (mesa = bw)
         else:
             return None                       # seção sem a largura: fica a regra da D-59
     return larguras
@@ -2403,6 +2453,10 @@ def _bordas_da_trelicada_tqs(projeto, edificio, snap, geo, laje, r, partes, s):
     fator = _fator_total_nervurada(projeto, edificio, laje)
     secoes = {x.id: (x.forma, dict(x.dimensoes)) for x in snap.secoes}
     barras = {b.id: b for b in snap.barras}
+    if any(secoes.get(barras[i].secao_id, ("",))[0] == "T_justaposta" for i, _f in partes):
+        # D-2632: com vigotas justapostas todas as barras levam a mesma carga por largura (EST-OP-LAJES-JUS2, seis lajes)
+        soma = sum(f for _i, f in partes)
+        return [(i, f * fator / soma) for i, f in partes]
     bordas, vigotas = {}, {}
     for i, f in partes:
         forma, d = secoes.get(barras[i].secao_id, ("", {}))

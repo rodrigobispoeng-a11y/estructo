@@ -37,7 +37,8 @@ def _vi(ligacao=1.0):
     for nome, y0 in (("L1", 0.0), ("L2", 3.0)):
         piso.lajes.append(el.Laje(nome, contorno=[(0.0, y0), (6.0, y0), (6.0, y0 + 3.0), (0.0, y0 + 3.0)], espessura=0.12))
     proj = Projeto(edificios=[ed])
-    proj.criterios = [Criterio("portico_vi_laje_pilar_p1", ligacao, "edifício", ed.id)]
+    proj.criterios = [Criterio("portico_vi_laje_pilar_p1", ligacao, "edifício", ed.id),
+                      Criterio("portico_vi_p1_modulo_tangente", 0.0, "edifício", ed.id)]    # D-2628 tem o próprio teste
     vi = modelo_vi.incorporar_lajes(proj, ed, portico.gerar(proj, ed))
     return vi, {n.id: n for n in vi.nos}
 

@@ -469,7 +469,8 @@ def processar(projeto, edificio, portico=None, pilares=None) -> ProcessamentoBlo
     combs = sr.combinacoes_de_pilares(snap, combs)          # D-2079: a variável reduzida, como o ELU2 do TQS
     uteis = [c for c in combs if c.finalidade in ("ELU", "característica")]
     freq = [c for c in combs if c.finalidade == "frequente"]
-    mapa, resultados, av = pm.segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs)   # S.11e4, D-374
+    mapa, resultados, av = pm.segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs,
+                                                       portico=portico)                          # S.11e4, D-374
     avisos += av
     # S.11e3g2 (D-1054) e D-2022: a envoltória com o VTN (área dos pilares × MULAXI nas verticais) e com a transição
     # enrijecida (D-996), como o grupo ELU2 «Pilares e fundações» do TQS

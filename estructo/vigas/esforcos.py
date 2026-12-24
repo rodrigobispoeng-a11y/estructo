@@ -14,6 +14,7 @@ de quem lê o arquivo.
 from __future__ import annotations
 
 import bisect
+from array import array
 from dataclasses import dataclass, field
 
 from estructo.unidades import KN_POR_TF
@@ -41,7 +42,8 @@ def reacao_dentro_do_apoio(x, v, s0: float, s1: float, tol: float = 1e-6) -> flo
     leitura V(c⁺) − V(c⁻) interpolava através dele e dava zero (achado C1b das obras reais). Aqui, com V = 0 do lado
     de fora das pontas da viga, somam-se os ΔV dos pares de estações consecutivas com as duas dentro de [s0, s1]
     que tenham |ΔV| ≥ `FRACAO_SALTO_APOIO` do maior deles (os menores são carga distribuída no trecho); com dois
-    saltos (nó intermediário e ponta da viga dentro do pilar) a soma dá o salto líquido."""
+    saltos (nó intermediário e ponta da viga dentro do pilar) a soma dá o salto líquido. O trecho reto do cortante (carga
+    distribuída) fica de fora também quando o salto é pequeno (`_trechos_de_carga`, D-2625)."""
     xs, vs = list(x), list(v)
     if not xs or not vs:
         return None
@@ -49,12 +51,35 @@ def reacao_dentro_do_apoio(x, v, s0: float, s1: float, tol: float = 1e-6) -> flo
     if len(dentro) < 2:
         return None
     pts = [(xs[0], 0.0), *zip(xs, vs), (xs[-1], 0.0)]
-    saltos = [b[1] - a[1] for a, b in zip(pts, pts[1:])
-              if s0 - tol <= a[0] <= s1 + tol and s0 - tol <= b[0] <= s1 + tol]
+    pares = list(zip(pts, pts[1:]))
+    retos = _trechos_de_carga(pares, s0 - tol, s1 + tol, tol)
+    saltos = [b[1] - a[1] for k, (a, b) in enumerate(pares)
+              if s0 - tol <= a[0] <= s1 + tol and s0 - tol <= b[0] <= s1 + tol and k not in retos]
     maior = max((abs(d) for d in saltos), default=0.0)
     if maior <= 0.0:
         return 0.0
     return sum(d for d in saltos if abs(d) >= FRACAO_SALTO_APOIO * maior)
+
+
+def _trechos_de_carga(pares, s0: float, s1: float, tol: float) -> set[int]:
+    """D-2625: os índices dos pares de estações que estão num trecho reto do cortante (a mesma inclinação, a carga por metro),
+    com três pares ou mais ou que continua fora do apoio [s0, s1]: é carga distribuída, não salto. Sem isto, com a reação quase
+    nula (vento contra o peso), a carga do trecho dentro do pilar passava de `FRACAO_SALTO_APOIO` do salto da ponta e entrava na
+    soma (EST-OP-TRANS-16, Tipo 1, V4 no P15: −0,30 em vez de +0,59). Dois saltos iguais seguidos dentro do apoio contam."""
+    q = [(b[1] - a[1]) / (b[0] - a[0]) if b[0] - a[0] > tol else None for a, b in pares]
+    saida: set[int] = set()
+    i = 0
+    while i < len(q):
+        j = i
+        while q[i] is not None and j + 1 < len(q) and q[j + 1] is not None and abs(q[j + 1] - q[i]) <= 1e-3 * abs(q[i]):
+            j += 1
+        if j > i and (j - i >= 2 or pares[i][0][0] < s0 or pares[j][1][0] > s1):
+            saida.update(range(i, j + 1))
+        i = j + 1
+    return saida
+
+
+_SERIES = ("x", "m", "v", "t")
 
 
 @dataclass(frozen=True)
@@ -65,8 +90,39 @@ class DiagramaViga:
     tipo: str
     x: tuple[float, ...]
     m: tuple[float, ...]
-    v: tuple[float, ...] = ()
-    t: tuple[float, ...] = ()
+    v: tuple[float, ...] = field(default_factory=tuple)      # `= ()` ficaria na classe e taparia o `__getattr__`
+    t: tuple[float, ...] = field(default_factory=tuple)
+
+    def compactar(self) -> None:
+        """PG.58 (23/12/2026): x, m, v e t numa matriz (8 bytes por número; em tuplas, 32 ou mais) até a próxima
+        leitura de qualquer um deles, que traz as tuplas de volta com os mesmos números e tipo. Só com séries do
+        tamanho de x (ou vazias) e todos os números `float`; senão fica como está."""
+        d = self.__dict__
+        if "x" not in d:
+            return
+        series = [d[c] for c in _SERIES]
+        n = len(series[0])
+        if n and all(type(s) is tuple and len(s) in (0, n) for s in series) \
+                and all(type(a) is float for s in series for a in s):
+            numeros = array("d")
+            for s in series:
+                numeros.extend(s)
+            d["_compacto"] = (numeros, tuple(len(s) for s in series))
+            for c in _SERIES:
+                del d[c]
+
+    def __getattr__(self, nome: str):
+        # só chega aqui o atributo que falta: a série guardada em `_compacto`
+        compacto = self.__dict__.get("_compacto") if nome in _SERIES else None
+        if compacto is None:
+            raise AttributeError(nome)
+        numeros, tamanhos = compacto
+        a = 0
+        for c, n in zip(_SERIES, tamanhos):
+            self.__dict__[c] = tuple(numeros[a:a + n])
+            a += n
+        self.__dict__.pop("_compacto", None)
+        return self.__dict__[nome]
 
     def _serie(self, nome: str) -> tuple[float, ...]:
         serie = getattr(self, nome)

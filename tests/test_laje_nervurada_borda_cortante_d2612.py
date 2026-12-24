@@ -6,6 +6,7 @@ import pytest
 from estructo.lajes import nervurada as nv
 from estructo.lajes import processamento as pl
 from estructo.lajes.painel import Apoio, Painel
+from estructo.modelo import Criterio
 from estructo.modelo.elementos import NervuraLaje, VazioLaje
 from estructo.modelo.formas_nervura import FormaNervura
 from tools.obra_padrao_lajes_tqs import projeto_lajes
@@ -15,6 +16,8 @@ from tools.obra_padrao_lajes_tqs import projeto_lajes
 def lajes():
     proj = projeto_lajes()
     ed = proj.edificios[0]
+    # D-2640: a conta à mão é a da nervura junto da viga em T, com 2 ø 8
+    proj.criterios.append(Criterio("lajes_nervurada_borda_retangular", False, "edifício", ed.id))
     r = pl.processar_pavimento(proj, ed, ed.pavimentos[1].id).lajes.values()
     nervuras = {x.nome: x.nervura for x in ed.pavimentos[1].lajes}
     return {lp.nome: (lp, nervuras[lp.nome]) for lp in r if lp.nervurada is not None}
@@ -30,7 +33,7 @@ def test_vrd1_da_borda_a_mao(lajes):
 
 
 def test_sem_estribo_como_o_fat_do_tqs(lajes):
-    assert len(lajes) == 5
+    assert len(lajes) == 6                                             # a L5, com furo, desde a D-2616
     for lp, _n in lajes.values():
         assert not [e for d in "xy" for n in lp.nervurada.nervuras[d] for e in n.estribos], lp.nome
 

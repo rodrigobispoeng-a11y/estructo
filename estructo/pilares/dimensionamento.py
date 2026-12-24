@@ -551,12 +551,18 @@ def processar_pilares(projeto, edificio, snap, resultados, combinacoes, segunda_
     2ª ordem global recusada, S6-SEGUNDA-ORDEM-RECUSADA) sobe para quem processa."""
     from estructo.analitico.combinacoes import esforcos_de_pilares
     from estructo.fundacoes.blocos.cargas import ELU
-    from estructo.pilares.opcoes import opcoes_dos_criterios
     elu = [c for c in combinacoes if c.finalidade == ELU]
     # D-996: `extras` são esforços de outro modelo (o pórtico com a viga de transição enrijecida) que entram na
     # envoltória do dimensionamento junto com os deste
     esforcos = esforcos_de_pilares(snap, resultados, elu, segunda_ordem) + list(extras)
     esforcos = unir_lances_sem_travamento(projeto, edificio, esforcos)      # EO.5, D-1360
+    return processar_esforcos(projeto, edificio, esforcos, metodo=metodo, processos=processos, andamento=andamento)
+
+
+def processar_esforcos(projeto, edificio, esforcos: list, *, metodo: str | None = None, processos: int = 1,
+                       andamento=None) -> dict:
+    """`dimensionar_pilares` com as opções da Central de critérios no ponto de cada pilar; não lê o pórtico (PG.63)."""
+    from estructo.pilares.opcoes import opcoes_dos_criterios
     criterios = getattr(projeto, "criterios", ()) or ()
 
     def opcoes(pilar, planta):

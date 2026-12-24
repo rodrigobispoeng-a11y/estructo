@@ -213,6 +213,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
     from estructo.fundacoes.blocos import processamento as pb
     from estructo.fundacoes.sapatas import processamento as ps
     from estructo.pilares import processamento as pp
+    from estructo.pilares.dimensionamento import processar_esforcos
     from estructo.vigas import processamento as pv
 
     from estructo import processos_trabalho as pt
@@ -548,9 +549,23 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     checar()
                     avisar(passo, feitos, total, f"Dimensionando os lances de pilar ({feitos} de {total})")
                 avisar(passo, 0, 0, "Segunda ordem global e esforços dos lances")
+                fora, contas = False, None
                 try:
-                    r.pilares = pp.processar(projeto, edificio, processos=processos, portico=portico,
-                                             andamento=por_lance)
+                    esforcos, av_pilares, p_delta = pm.esforcos_do_dimensionamento(projeto, edificio, portico)
+                    # PG.63: o pórtico (5 GB na OBRA-7 depois da 2ª ordem) sai do processo principal enquanto os lances e a
+                    # LISPIL são calculados, e volta do arquivo para as fundações. Com o P-Δ fica: os casos dele não
+                    # estão no arquivo, e as fundações os reaproveitam
+                    reler = arquivo_portico or portico_da_memoria
+                    so_combinacoes = (None, None, *portico[2:4])      # o que a LISPIL lê do pórtico
+                    fora = not p_delta and _soltar_portico(portico, reler)
+                    if fora:
+                        contas = pm.soltar_contas_do_portico(portico)
+                        portico = None
+                        _pt.soltar_memorias_de_conta()
+                    r.pilares = pp.montar(edificio, processar_esforcos(projeto, edificio, esforcos, processos=processos,
+                                                                       andamento=por_lance),
+                                          esforcos, av_pilares, so_combinacoes if fora else portico)
+                    del esforcos
                 except Cancelado:
                     raise
                 except Exception as erro:            # noqa: BLE001
@@ -565,6 +580,11 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         raise
                     except Exception:                # noqa: BLE001 (a página monta o que faltar ao abrir)
                         r.lispil.clear()
+                if fora:
+                    portico = _portico_do_arquivo(reler, apagar=False)
+                    pm.retomar_contas_do_portico(portico, contas)
+                    if r.pilares is not None:
+                        r.pilares.portico = portico
             elif passo == SAPATAS:
                 avisar(passo, 0, 0, "Ações na fundação e cálculo das sapatas")
                 try:

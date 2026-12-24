@@ -273,7 +273,7 @@ def transferir(portico: ct.AnalysisSnapshot, grelhas, *, agregado: str = m6118.A
                                novas_n, nos_muros, so_vigas)
             continue
         # VI.10d3a: a grelha entra inteira ou não entra; as listas próprias dela só se somam se tudo deu certo
-        guardados = getattr(grelha._MESAS, "guardados", None)
+        guardados = getattr(grelha._MESAS, "guardados", None) if portico.hash else None
         # RR.27 (16/12/2026): a mesma grelha no mesmo pórtico dá as mesmas cargas (a 2ª volta do D-2335 refaz só as
         # grelhas que a normal do pórtico muda)
         chave = ("transferencia", "grelha", portico.hash, g.hash, pav, k, nivel, agregado, metodo, so_vigas)
@@ -312,8 +312,10 @@ def transferir(portico: ct.AnalysisSnapshot, grelhas, *, agregado: str = m6118.A
     concentradas = tuple(sorted((*portico.cargas_concentradas, *novas), key=ordem))
     distribuidas = tuple(sorted((*portico.cargas, *novas_q), key=ordem))
     nodais = tuple(sorted((*portico.cargas_nodais, *novas_n), key=ordem))
-    novo = ct.com_hash(replace(portico, cargas_concentradas=concentradas, cargas=distribuidas, diagnosticos=diagnosticos,
-                               parametros=parametros, cargas_nodais=nodais))
+    novo = replace(portico, cargas_concentradas=concentradas, cargas=distribuidas, diagnosticos=diagnosticos,
+                   parametros=parametros, cargas_nodais=nodais)
+    if portico.hash:                                    # PG.59: pórtico intermediário sem hash sai sem hash
+        novo = ct.com_hash(novo)
     return Transferencia(novo, balanco, tuple(diag), tuple(sorted(nos_muros, key=lambda c: c.id)), tuple(fora))
 
 

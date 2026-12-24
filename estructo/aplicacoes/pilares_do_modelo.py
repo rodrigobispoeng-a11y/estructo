@@ -690,10 +690,14 @@ def montar_volta(projeto, edificio, quem, soltar_grelhas, normais, antes_das_gre
         from estructo.analitico import grelha as _grelha
         _grelha.esquecer_grelhas()
     from estructo.analitico import vento
-    snap, av_h = vento.acoes_horizontais(projeto, edificio, snap)      # D-368: só com o critério ligado
+    # D-368: só com o critério ligado; PG.59: sem o hash do pórtico só com o vento (sai o do pórtico pronto, abaixo)
+    snap, av_h = vento.acoes_horizontais(projeto, edificio, snap, _hash=False)
     avisos += av_h
     from estructo.analitico import sobrecarga_reduzida as sr
     snap = sr.com_variavel_reduzida(projeto, edificio, snap)      # D-2079: ACID_R do TQS (pilares e fundações)
+    if not snap.hash:                      # sem a «Variável reduzida»
+        from estructo.analitico import contrato as ct
+        snap = ct.com_hash(snap)
     return snap, transferido, avisos
 
 

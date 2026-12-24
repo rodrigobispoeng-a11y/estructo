@@ -13,12 +13,13 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QUndoCommand
-from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
+from PySide6.QtWidgets import (QComboBox, QCompleter, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
                                QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 
 from estructo.geometria import volumetria as gv
 from estructo.modelo import biblioteca_parametrica as bp
 from estructo.modelo import parametricos as pm
+from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo import trelicas_cobertura as tc
 from estructo_ui.volumetria_previa import PreviaParametrico
 
@@ -37,6 +38,7 @@ def caminho_da_biblioteca(preferencias) -> Path:
     pasta = getattr(preferencias, "pasta_bibliotecas", "") or preferencias.pasta_recuperacao_efetiva()
     return Path(pasta) / NOME_ARQUIVO
 
+LARGURA_DA_LISTA = 190                     # px: cabe o nome mais comprido do catálogo
 PAPEL_ORIGEM = Qt.UserRole + 1            # a biblioteca de cada linha da árvore, também dos títulos e das categorias
 
 
@@ -69,7 +71,7 @@ class JanelaParametricos(QDialog):
         self.pontos = pontos
         self._ultima = pm.ultima_trelica() if pontos else None
         self.setObjectName("janelaParametricos")
-        self.resize(980, 700)
+        self.resize(1040, 800)
         self.caminho = Path(caminho)
         self.escolhido: pm.Insercao | None = None
         self.exemplos = bp.exemplos()
@@ -147,7 +149,7 @@ class JanelaParametricos(QDialog):
         self.tabela.setHorizontalHeaderLabels(["Parâmetro", "Valor", "Limites", "Descrição"])
         self.tabela.horizontalHeader().setStretchLastSection(True)
         self.tabela.verticalHeader().setVisible(False)
-        self.tabela.itemChanged.connect(lambda _i: self._conferir())
+        self.tabela.itemChanged.connect(self._mudou)
         dir_.addWidget(self.tabela, 1)
         angulo = QHBoxLayout()
         angulo.addWidget(QLabel("Ângulo (°)"))
@@ -279,13 +281,17 @@ class JanelaParametricos(QDialog):
                     valor = pm.vao_e_angulo(*self.pontos)[0]
                 elif self._ultima is not None and self._ultima.definicao["nome"] == d.nome:      # repete a anterior
                     valor = self._ultima.valores.get(p.nome, p.valor)
-                for c, texto in enumerate((p.nome, _num(valor), limites.strip(" a"), p.descricao)):
+                for c, texto in enumerate((p.nome, valor if p.lista else _num(valor), limites.strip(" a"), p.descricao)):
                     cel = QTableWidgetItem(texto)
                     if c != 1 or do_vao:
                         cel.setFlags(cel.flags() & ~Qt.ItemIsEditable)
                     self.tabela.setItem(r, c, cel)
+                if p.lista:
+                    self.tabela.setCellWidget(r, 1, self._lista(p, valor, r))
         self.tabela.blockSignals(False)
         self.tabela.resizeColumnsToContents()
+        if d is not None and any(p.lista for p in d.parametros):
+            self.tabela.setColumnWidth(1, max(self.tabela.columnWidth(1), LARGURA_DA_LISTA))
         if hasattr(self, "botoes_edicao"):
             origem = self._origem_atual()
             livre = not self._erro(origem)
@@ -298,12 +304,54 @@ class JanelaParametricos(QDialog):
             self.botao_escritorio.setEnabled(d is not None and origem == ORIGEM_PROJETO and not self.erro_escritorio)
         self._conferir()
 
+    def _lista(self, p: pm.Parametro, valor: str, r: int) -> QComboBox:
+        """N.8: a escolha numa lista. O texto da célula continua sendo o valor; digitar procura por qualquer pedaço do nome."""
+        lista = QComboBox()
+        lista.setObjectName(f"lista_{p.nome}")
+        opcoes = pf.opcoes(p.lista)
+        lista.addItems(opcoes)
+        lista.setCurrentText(valor)
+        if len(opcoes) > 10:
+            lista.setEditable(True)
+            lista.setInsertPolicy(QComboBox.NoInsert)
+            lista.completer().setCompletionMode(QCompleter.PopupCompletion)
+            lista.completer().setFilterMode(Qt.MatchContains)
+
+            def fechar() -> None:                       # texto que não é um perfil volta ao que estava
+                k = lista.findText(lista.currentText())
+                lista.setCurrentIndex(k if k >= 0 else lista.currentIndex())
+                lista.setEditText(lista.itemText(lista.currentIndex()))
+            lista.lineEdit().editingFinished.connect(fechar)
+        lista.currentIndexChanged.connect(lambda k: k >= 0 and self.tabela.item(r, 1).setText(lista.itemText(k)))
+        return lista
+
+    def _mudou(self, item) -> None:
+        lista = self.tabela.cellWidget(item.row(), 1)
+        if item.column() == 1 and lista is not None and lista.currentText() != item.text():
+            lista.setCurrentIndex(lista.findText(item.text()))
+        self._conferir()
+
+    def _so_os_que_valem(self, d: pm.DefinicaoParametrica) -> None:
+        """N.8: na treliça, os lados do perfil quadrado ou os perfis do catálogo, conforme a geometria escolhida."""
+        geometria = {p.nome: self.tabela.item(r, 1).text() for r, p in enumerate(d.parametros)}
+        fora: set[str] = set()
+        for parte in d.partes:
+            escolha = geometria.get(str(parte.dimensoes.get("geometria", "")).strip())
+            if parte.forma == pm.TRELICA and escolha is not None:
+                fora |= {str(v).strip() for k, v in parte.dimensoes.items()
+                         if k.startswith("lado_" if escolha == pf.REAIS else "perfil_")}
+        for r, p in enumerate(d.parametros):
+            self.tabela.setRowHidden(r, p.nome in fora)
+
     # --- valores ---------------------------------------------------------------------------------------------------
-    def valores(self) -> dict[str, float]:
+    def valores(self) -> dict[str, float | str]:
         """Os valores da tabela (ValueError com o parâmetro se um não lê)."""
         saida = {}
         for r in range(self.tabela.rowCount()):
             nome, texto = self.tabela.item(r, 0).text(), self.tabela.item(r, 1).text()
+            if self.tabela.cellWidget(r, 1) is not None:
+                saida[nome] = texto
+                continue
             try:
                 saida[nome] = pm.avaliar(texto, {})
             except ValueError as erro:
@@ -323,18 +371,31 @@ class JanelaParametricos(QDialog):
         if d is None:
             texto = ""
         else:
+            self._so_os_que_valem(d)
             try:
                 angulo = self._angulo_rad()
                 objetos = pm.instanciar(d, self.valores(), angulo=angulo, cota_base=pm.avaliar(self.altura_base.text(), {}))
                 volume = sum(gv.volume(o) for o in objetos)
                 texto = f"{len(objetos)} sólidos, volume {_num(round(volume, 4))} m³ (não estrutural)" + self._inclinacao(d)
+                massa = pm.massa_de_aco(objetos)
+                texto += f"; aço {_num(round(massa, 1))} kg" if massa else ""
             except ValueError as erro:
                 texto = f"Não monta: {erro}"
         self.resumo.setText(texto)
         if objetos is not None or d is None:             # valor que não monta: fica o último desenho, com o motivo embaixo
-            self.previa.mostrar(objetos, d is not None and any(p.forma == pm.TRELICA for p in d.partes))
+            self.previa.mostrar(objetos, d is not None and any(p.forma == pm.TRELICA for p in d.partes),
+                                self._cortes(d) if d is not None else ())
         self.botao_inserir.setEnabled(objetos is not None)
         return objetos
+
+    def _cortes(self, d: pm.DefinicaoParametrica) -> list:
+        """N.8: os cortes do banzo com o que entra nele, na treliça de perfis reais."""
+        parte = next((p for p in d.partes if p.forma == pm.TRELICA), None)
+        if parte is None:
+            return []
+        vals = pm.valores_da_definicao(d, self.valores())
+        dims = {k: pm.medida(v, vals) for k, v in parte.dimensoes.items()}
+        return tc.secoes_do_no(dims) if dims.get("geometria") == pf.REAIS else []
 
     def _inclinacao(self, d: pm.DefinicaoParametrica) -> str:
         """N.7: a inclinação do banzo superior, que sai das alturas digitadas."""
@@ -342,7 +403,7 @@ class JanelaParametricos(QDialog):
         if parte is None:
             return ""
         vals = pm.valores_da_definicao(d, self.valores())
-        i = tc.inclinacao(parte.secao, {k: pm.avaliar(v, vals) for k, v in parte.dimensoes.items()})
+        i = tc.inclinacao(parte.secao, {k: pm.medida(v, vals) for k, v in parte.dimensoes.items()})
         return "" if i is None else f"; inclinação {_num(round(100 * i, 2))} % ({_num(round(math.degrees(math.atan(i)), 1))}°)"
 
     def inserir(self) -> bool:

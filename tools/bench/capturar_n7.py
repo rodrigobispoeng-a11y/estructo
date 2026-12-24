@@ -1,7 +1,8 @@
 """N.7: captura da janela dos objetos paramétricos com uma treliça de cobertura e quadro com todas as tipologias.
 
-capturar_n7.py <raiz do repo> <arquivo .png de saída> [nome da treliça] [vão]
-Sem o nome, desenha o quadro das tipologias. Com o vão, a janela é a que abre depois dos dois apoios clicados."""
+capturar_n7.py <raiz do repo> <arquivo .png de saída> [nome da treliça] [vão] [reais]
+Sem o nome, desenha o quadro das tipologias. Com o vão, a janela é a que abre depois dos dois apoios clicados;
+com "reais" no fim, usa os perfis do catálogo (N.8)."""
 import os
 import sys
 import tempfile
@@ -12,7 +13,7 @@ if __name__ == "__main__":
     saida = os.path.abspath(saida)
     os.chdir(raiz)
     from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QApplication, QGridLayout, QLabel, QWidget
+    from PySide6.QtWidgets import QApplication, QComboBox, QGridLayout, QLabel, QWidget
     app = QApplication.instance() or QApplication([])
     from estructo.modelo import parametricos as pm
     from estructo.modelo import trelicas_cobertura as tc
@@ -23,6 +24,8 @@ if __name__ == "__main__":
         j = vp.JanelaParametricos(os.path.join(tempfile.mkdtemp(), vp.NOME_ARQUIVO),
                                   pontos=((0.0, 0.0), (float(sys.argv[4]), 0.0)) if len(sys.argv) > 4 else None)
         assert j.selecionar(sys.argv[3])
+        if sys.argv[-1] == "reais":
+            j.findChild(QComboBox, "lista_geometria").setCurrentText("Perfis reais")
     else:
         j = QWidget()
         grade = QGridLayout(j)

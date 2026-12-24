@@ -14,7 +14,7 @@ from estructo.geometria.volumetria import SEGMENTOS_PADRAO, malha, volume_da_mal
 SEGMENTOS_VOLUME = 384        # lados do círculo na conta do volume: erro de 1 − sen(2π/n)/(2π/n) = 0,0045 %
 VOLUME_MINIMO = 1e-9          # m³ (1 mm³): menos que isto é resultado vazio
 _CASAS = 9                    # m: vértices que coincidem até 1e-9 m são o mesmo ponto (costura da malha)
-_LIMITE = 256                 # resultados guardados
+_LIMITE = 2048                # resultados guardados (uma treliça de perfis reais tem dezenas)
 
 _memoria: OrderedDict[tuple, tuple] = OrderedDict()
 

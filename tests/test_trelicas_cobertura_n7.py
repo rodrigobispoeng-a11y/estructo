@@ -29,7 +29,7 @@ BASE = {"vao": 12.0, "altura_inicial": 1.0, "altura_final": 2.0, "montantes": 7,
 
 def _medidas(d, valores=None):
     v = pm.valores_da_definicao(d, valores)
-    return d.partes[0].secao, {k: pm.avaliar(x, v) for k, x in d.partes[0].dimensoes.items()}
+    return d.partes[0].secao, {k: pm.medida(x, v) for k, x in d.partes[0].dimensoes.items()}
 
 
 def _equilibrio(t):

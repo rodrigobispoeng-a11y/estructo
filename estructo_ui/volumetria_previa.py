@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QPointF, QRectF
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
@@ -12,6 +12,8 @@ from estructo.geometria import volumetria as gv
 from estructo.geometria.booleanas import _forma
 
 MARGEM = 14
+COR_DO_BANZO, COR_DO_PAR = QColor("#5b6b7a"), QColor("#c0762b")
+ALTURA_DOS_CORTES = 0.45           # N.8: parte do desenho que fica com os cortes do banzo
 LADOS_DO_CIRCULO = 24
 _C30, _S30 = math.cos(math.radians(30)), math.sin(math.radians(30))
 
@@ -31,9 +33,11 @@ class PreviaParametrico(QWidget):
         self.setMinimumHeight(150)
         self.faces: list[tuple[float, QColor, list[tuple[float, float]]]] = []
         self.arestas: list[tuple[tuple[float, float], tuple[float, float]]] = []
+        self.cortes: list = []
 
-    def mostrar(self, objetos, de_frente: bool = False) -> None:
-        self.faces, self.arestas = [], []
+    def mostrar(self, objetos, de_frente: bool = False, cortes=()) -> None:
+        """`cortes` (N.8): (título, chapas do banzo, chapas do par), cada chapa (x0, x1, y0, y1) em m, desenhados embaixo."""
+        self.faces, self.arestas, self.cortes = [], [], list(cortes)
         frente: dict[tuple, object] = {}
         for o in objetos or ():                     # de frente, as treliças iguais ficam uma atrás da outra: basta uma
             chave = (_forma(o), round(o.origem[0], 6), round(o.cota_base, 6), o.angulo, o.cor_efetiva()) if de_frente else o.id
@@ -71,6 +75,11 @@ class PreviaParametrico(QWidget):
         xs = [q[0] for _, _, f in self.faces for q in f]
         ys = [q[1] for _, _, f in self.faces for q in f]
         area = QRectF(self.rect()).adjusted(MARGEM, MARGEM, -MARGEM, -MARGEM)
+        if self.cortes:
+            baixo = QRectF(area.left(), area.bottom() - ALTURA_DOS_CORTES * area.height(), area.width(),
+                           ALTURA_DOS_CORTES * area.height())
+            area.setBottom(baixo.top() - MARGEM / 2)
+            self._desenhar_cortes(p, baixo)
         escala = min(area.width() / max(max(xs) - min(xs), 1e-9), area.height() / max(max(ys) - min(ys), 1e-9))
         cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
         ponto = lambda q: QPointF(area.center().x() + (q[0] - cx) * escala,      # noqa: E731
@@ -82,3 +91,20 @@ class PreviaParametrico(QWidget):
         p.setPen(QPen(self.palette().windowText().color(), 0.7))
         for a, b in self.arestas:
             p.drawLine(ponto(a), ponto(b))
+
+    def _desenhar_cortes(self, p: QPainter, area: QRectF) -> None:
+        """Os cortes lado a lado, na mesma escala, com o título embaixo de cada um."""
+        texto = p.fontMetrics().height() + 4
+        coluna = area.width() / len(self.cortes)
+        todas = [c for _, banzo, par in self.cortes for c in (*banzo, *par)]
+        x0, x1 = min(c[0] for c in todas), max(c[1] for c in todas)
+        y0, y1 = min(c[2] for c in todas), max(c[3] for c in todas)
+        escala = min((coluna - 2 * MARGEM) / (x1 - x0), (area.height() - texto) / (y1 - y0))
+        for k, (titulo, banzo, par) in enumerate(self.cortes):
+            centro = area.left() + (k + 0.5) * coluna
+            for chapas, cor in ((banzo, COR_DO_BANZO), (par, COR_DO_PAR)):
+                for ax, bx, ay, by in chapas:
+                    p.fillRect(QRectF(centro + (ax - (x0 + x1) / 2) * escala, area.bottom() - texto - (by - y0) * escala,
+                                      max(1.0, (bx - ax) * escala), max(1.0, (by - ay) * escala)), cor)
+            p.setPen(self.palette().windowText().color())
+            p.drawText(QRectF(centro - coluna / 2, area.bottom() - texto, coluna, texto), Qt.AlignCenter, titulo)

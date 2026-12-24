@@ -188,8 +188,8 @@ def importar(destino: BibliotecaParametrica, origem: BibliotecaParametrica) -> l
 
 # --- exemplos de fábrica -------------------------------------------------------------------------------------------
 def exemplos() -> BibliotecaParametrica:
-    """Quatro objetos de exemplo (volumes conferidos à mão em tests/test_biblioteca_parametrica.py) e as treliças de
-    cobertura (N.7)."""
+    """Quatro objetos de exemplo (volumes conferidos à mão em tests/test_biblioteca_parametrica.py), a viga e o pilar dos
+    perfis de catálogo (N.8) e as treliças de cobertura (N.7)."""
     P, Parte, D = pm.Parametro, pm.ParteParametrica, pm.DefinicaoParametrica
     mesa = D("Mesa", descricao="Tampo e quatro pernas", parametros=[
         P("L", 1.2, 0.3, 4.0, "comprimento"), P("B", 0.8, 0.3, 2.0, "largura"), P("H", 0.75, 0.4, 1.2, "altura"),
@@ -221,9 +221,18 @@ def exemplos() -> BibliotecaParametrica:
               material="Metal"),
         Parte("Corrimão", "Caixa", dimensoes={"largura": "(n - 1)*s + d", "profundidade": "d", "altura": "d"},
               posicao=("(n - 1)*s/2", "0", "H - d"), material="Metal")])
+    perfil = P("perfil", "W 200 × 15,0", descricao="perfil do catálogo", lista="perfis")          # N.8
+    viga = D("Viga de perfil do catálogo", descricao="U, Ue, W, HP ou cantoneira, com a alma em pé. O ponto de inserção é o "
+             "começo da viga, embaixo", parametros=[perfil, P("comprimento", 5.0, 0.1, 100.0, "comprimento (m)")], partes=[
+        Parte("Viga", "Varredura", secao=pm.CATALOGO, dimensoes={"perfil": "perfil"},
+              caminho=[("0", "0"), ("comprimento", "0")], material="Metal")])
+    pilar = D("Pilar de perfil do catálogo", descricao="U, Ue, W, HP ou cantoneira. O ponto de inserção é o centro da "
+              "seção, embaixo", parametros=[perfil, P("altura", 3.0, 0.1, 100.0, "altura (m)")], partes=[
+        Parte("Pilar", "Seção", secao=pm.CATALOGO, dimensoes={"perfil": "perfil", "altura": "altura"}, material="Metal")])
     bib = BibliotecaParametrica()
     for definicao, categoria in ((mesa, "Mobiliário"), (reservatorio, "Reservatórios"),
-                                 (pilar_i, "Perfis metálicos"), (guarda_corpo, "Gerais")):
+                                 (pilar_i, "Perfis metálicos"), (guarda_corpo, "Gerais"),
+                                 (viga, "Perfis metálicos"), (pilar, "Perfis metálicos")):
         adicionar(bib, definicao, categoria)
     from estructo.modelo.trelicas_cobertura import definicoes
     for definicao in definicoes():

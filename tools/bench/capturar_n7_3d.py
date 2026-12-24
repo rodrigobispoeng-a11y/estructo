@@ -1,6 +1,7 @@
 """N.7: treliças de cobertura inseridas no edifício-exemplo, planta e 3D lado a lado.
 
-capturar_n7_3d.py <raiz do repo> <arquivo .png de saída>
+capturar_n7_3d.py <raiz do repo> <arquivo .png de saída> [reais]
+Com "reais", uma treliça só, de perfis do catálogo (N.8), vista de perto junto do apoio.
 
 Rodar com janela real: `xvfb-run -s "-screen 0 1920x1080x24" python ...` com QT_QPA_PLATFORM=xcb (o 3D é VTK)."""
 import os
@@ -37,13 +38,15 @@ if __name__ == "__main__":
             app.processEvents()
             time.sleep(0.02)
     modelos = {d.nome: pm.para_json(d) for d in tc.definicoes()}
-    for x0, nome in ((0.0, "Treliça Pratt, duas águas"), (18.0, "Treliça Warren com montantes em arco")):
+    reais = sys.argv[-1] == "reais"
+    valores = {"geometria": "Perfis reais"} if reais else {"quantidade": 4, "espacamento": 5}
+    for x0, nome in ((0.0, "Treliça Pratt, duas águas"), (18.0, "Treliça Warren com montantes em arco"))[:1 if reais else 2]:
         t0 = time.perf_counter()
         j._executar_dominio(pm.inserir_parametrico(ed, pav.id, modelos[nome], (x0, 0.0), 0.0, 5.0,
-                                                   {"quantidade": 4, "espacamento": 5}))
+                                                   valores))
         print(nome, len(pav.volumetria), "sólidos,", round(time.perf_counter() - t0, 2), "s")
         for x in (x0, x0 + 15):
-            for k in range(4):
+            for k in range(0 if reais else 4):
                 j._executar_dominio(vol.criar_volumetria(ed, pav.id, tipo="Caixa", origem=(x, 5.0 * k), largura=0.3,
                                                          profundidade=0.3, altura=5.0, material="Concreto"))
     editor = j.abas_centrais.currentWidget()
@@ -57,6 +60,11 @@ if __name__ == "__main__":
         v.orientar((0.5, -1, 0.45))
         esperar(0.3)
         v.enquadrar(None)
+        if reais:
+            from dataclasses import replace
+            v.cena.camera = replace(v.cena.camera, alvo=(0.8, 0.0, 5.35), posicao=(-0.5, -2.4, 6.7),
+                                     ortogonal=False)
+            v.renderer.definir_camera(v.cena.camera)
     for p in editor.plantas.values():
         p.enquadrar(margem=0.3)
     j.ribbon.mostrar_etapa(8)

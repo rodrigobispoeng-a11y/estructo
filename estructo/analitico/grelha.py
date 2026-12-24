@@ -4828,6 +4828,30 @@ class _Gerador:
                     campos["momento_imposto_j" if ponta else "momento_imposto_i"] = (ct.arred(fp),)
             if campos:
                 self.barras[k] = replace(self.barras[k], **campos)
+        self.fator_no_pilar_largo(v, k0, apoios, explicitos)
+
+    def fator_no_pilar_largo(self, v, k0: int, apoios, explicitos) -> None:
+        """PRE.6e (D-2836, D-2927): no pilar largo na direção da viga, a barra começa entre o centro dele e a face, no fim do
+        trecho rígido, e não no apoio; o fator dado pelo usuário vai a essa ponta, na regra da AT.2c."""
+        intervalos = self._barras_da_viga(v, k0)
+        for (x, lado), f in explicitos.items():
+            j = lado == "fim"
+            if f >= 1.0 or any(abs((s1 if j else s0) - x) <= TOL_PONTA_PILAR for _k, s0, s1 in intervalos):
+                continue
+            face = next(((z0 if j else z1) for z0, z1, s, _no in self.zonas.get(v.id, ()) if abs(min(max(s, z0), z1) - x) <= pg.TOL), x)
+            de, ate = min(x, face) - lig.NO_APOIO, max(x, face) + lig.NO_APOIO
+            achadas = [(abs((s1 if j else s0) - x), k) for k, s0, s1 in intervalos if de <= (s1 if j else s0) <= ate]
+            if not achadas:
+                self.aviso("K3-ARTICULACAO-SEM-TRECHO", f"{v.nome}: articulação em s = {x:.2f} m sem trecho de viga nessa ponta; "
+                           "ignorada (D-2290)", v.id)
+                continue
+            k, p = min(achadas)[1], "j" if j else "i"
+            if f <= 0.0:
+                campos = {f"liberacoes_{p}": tuple(livre or gl == 4 for gl, livre in enumerate(getattr(self.barras[k], f"liberacoes_{p}")))}
+            else:
+                campos = {f"momento_imposto_{p}": (ct.arred(f),)}
+            if not getattr(self.barras[k], f"liberacoes_{p}")[4]:
+                self.barras[k] = replace(self.barras[k], **campos)
 
     def articulacoes_em_trecho(self, v, eixo, k0: int) -> None:
         """AT.1 (D-2290, «Articular um trecho» do TQS, docs.tqs.com.br doc. 3778: a articulação vai à grelha e ao

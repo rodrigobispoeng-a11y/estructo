@@ -107,15 +107,20 @@ def _trelicada(lp, itens) -> list[me.Secao]:
         for f in lp.estribos_do_shaft:
             e, eixo = f.estribo, "y" if f.direcao == "x" else "x"
             u0, u1 = sorted((e.inicio, e.fim))
-            nec = max(e.asw_calc, e.asw_min)
-            blocos.append(me.Verificacao(
-                f"{eixo} = {_br(f.coords[0])} m, de {_br(u0)} a {_br(u1)} m", nec, e.asw_adotada, "cm²/m",
-                f"{NORMA}, 19.4.2, 17.4.2.2 e 17.4.1.1.1", _situacao(e.ok), expressao="Asw,ef/s ≥ máx(Asw,calc/s; Asw,mín/s)",
-                calculo=(f"VSd = {_tf(e.vsd)} tf > VRd1 = {_tf(e.vrd1)} tf; VRd2 = {_tf(e.vrd2)} tf; Vc = {_tf(e.vc)} tf; fywd = "
-                         f"{_br(e.fywd, 0)} MPa; {e.linhas * e.ramos} ramo(s) Ø{_phi(e.phi)} c/{_br(e.s * 100, 0)} = "
-                         f"{_br(e.asw_adotada)} cm²/m"), detalhe=e.ok and f is not pior))
+            blocos.append(_verificacao_do_estribo(f"{eixo} = {_br(f.coords[0])} m, de {_br(u0)} a {_br(u1)} m", e,
+                                                  detalhe=e.ok and f is not pior))
         saida.append(me.Secao(f"{lp.nome}: estribos junto do shaft", blocos))
     return saida
+
+
+def _verificacao_do_estribo(nome: str, e, combinacao: str = "", detalhe: bool = False) -> me.Verificacao:
+    """O trecho com VSd > VRd1 armado com o estribo `e` (`nervurada.EstriboNervura`): a armadura transversal necessária × a adotada."""
+    return me.Verificacao(
+        nome, max(e.asw_calc, e.asw_min), e.asw_adotada, "cm²/m", f"{NORMA}, 19.4.2, 17.4.2.2 e 17.4.1.1.1", _situacao(e.ok),
+        combinacao=combinacao, expressao="Asw,ef/s ≥ máx(Asw,calc/s; Asw,mín/s)",
+        calculo=(f"VSd = {_tf(e.vsd)} tf > VRd1 = {_tf(e.vrd1)} tf; VRd2 = {_tf(e.vrd2)} tf; Vc = {_tf(e.vc)} tf; fywd = "
+                 f"{_br(e.fywd, 0)} MPa; {e.linhas * e.ramos} ramo(s) Ø{_phi(e.phi)} c/{_br(e.s * 100, 0)} = "
+                 f"{_br(e.asw_adotada)} cm²/m"), detalhe=detalhe)
 
 
 COLUNAS_NERVURAS = ("Nervura", "Md (tf·m)", "As,calc (cm²)", "As,mín (cm²)", "Arranjo", "As,ef (cm²)",
@@ -132,15 +137,20 @@ def _nervurada(lp, itens) -> list[me.Secao]:
         if not ns:
             continue
 
+        def armada(n):                 # VSd > VRd1 com estribos: vale a verificação deles (19.4.2), não a da 19.4.1
+            return n.estribos if n.v > n.vrd1 + 1e-9 else []
+
         def taxa(n):
-            return max(n.as_necessaria / max(n.arranjo.area, 1e-9), n.v / max(n.vrd1, 1e-9))
+            cortante = max((max(e.asw_calc, e.asw_min) / max(e.asw_adotada, 1e-9) for e in armada(n)),
+                           default=n.v / max(n.vrd1, 1e-9))
+            return max(n.as_necessaria / max(n.arranjo.area, 1e-9), cortante)
         pior = max(ns, key=taxa)
         blocos: list = []
         linhas = []
         for n in ns:
             a = n.arranjo
             ok_a = a.area >= n.as_necessaria - 1e-9
-            ok_v = n.v <= n.vrd1 + 1e-9
+            ok_v = n.v <= n.vrd1 + 1e-9 or (bool(armada(n)) and all(e.ok for e in armada(n)))
             nome = f"{outra} = {_br(n.coord)} m" + (f", {n.trecho}" if n.trecho else "")
             blocos.append(me.Verificacao(
                 f"{n.rotulo} {nome}: armadura", n.as_necessaria, a.area, "cm²", f"{NORMA}, 17.2.2 e 17.3.5.2.1",
@@ -149,11 +159,16 @@ def _nervurada(lp, itens) -> list[me.Secao]:
                          f"{_br(n.as_calc, 3)} cm²; As,mín = {_br(n.as_min, 3)} cm²; {a.n} Ø{_phi(a.phi)} = "
                          f"{_br(a.area, 3)} cm² {'≥' if ok_a else '<'} {_br(n.as_necessaria, 3)} cm²"),
                 detalhe=ok_a and ok_v and n is not pior))
-            blocos.append(me.Verificacao(
-                f"{n.rotulo} {nome}: cortante", n.v / KN_POR_TF, n.vrd1 / KN_POR_TF, "tf", f"{NORMA}, 19.4.1 e 13.2.4.2",
-                _situacao(ok_v), combinacao=n.combinacao, expressao="VSd ≤ VRd1",
-                calculo=f"VSd = {_tf(n.v)} tf {'≤' if ok_v else '>'} VRd1 = {_tf(n.vrd1)} tf",
-                detalhe=ok_a and ok_v and n is not pior))
+            for e in armada(n):
+                u0, u1 = sorted((e.inicio, e.fim))
+                blocos.append(_verificacao_do_estribo(f"{n.rotulo} {nome}: estribos de {_br(u0)} a {_br(u1)} m", e, n.combinacao,
+                                                      detalhe=ok_a and ok_v and n is not pior))
+            if not armada(n):
+                blocos.append(me.Verificacao(
+                    f"{n.rotulo} {nome}: cortante", n.v / KN_POR_TF, n.vrd1 / KN_POR_TF, "tf", f"{NORMA}, 19.4.1 e 13.2.4.2",
+                    _situacao(ok_v), combinacao=n.combinacao, expressao="VSd ≤ VRd1",
+                    calculo=f"VSd = {_tf(n.v)} tf {'≤' if ok_v else '>'} VRd1 = {_tf(n.vrd1)} tf",
+                    detalhe=ok_a and ok_v and n is not pior))
             linhas.append([nome, _tf(n.md), _br(n.as_calc, 3), _br(n.as_min, 3), f"{a.n} Ø{_phi(a.phi)}",
                            _br(a.area, 3), _tf(n.v), _tf(n.vrd1)])
         blocos.append(me.Tabela(COLUNAS_NERVURAS, linhas, completo=True))

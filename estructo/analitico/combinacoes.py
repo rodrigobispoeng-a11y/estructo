@@ -1393,17 +1393,40 @@ def _lamina_da_barra(b) -> str | None:
     return next((o.motivo[len("lamina:"):] for o in b.origem if o.motivo.startswith("lamina:")), None)
 
 
+def _intervalo_da_lamina(b) -> tuple | None:
+    """D-2930: o trecho inteiro do lance da faixa dividida em pedaços (o intervalo da origem «lamina:»); None nas outras."""
+    return next((o.intervalo for o in b.origem if o.motivo.startswith("lamina:")), None)
+
+
+def _bracos_das_laminas(snap, areas_secao, grupo, lado) -> dict[str, tuple[float, float, float]]:
+    """Barra → r da lâmina ao centroide da seção: o offset ao nó do centroide (U.11d) ou, com a faixa em nó próprio
+    (D-2930), a distância ao centro de área das faixas do grupo."""
+    offs = {b.id: snap.offset(b.offset_i if lado == "i" else b.offset_j) for b in grupo}
+    if len(grupo) < 2 or any(offs.values()) or not all(_lamina_da_barra(b) for b in grupo):
+        return {k: (o.vetor if o else (0.0, 0.0, 0.0)) for k, o in offs.items()}
+    areas = {b.id: areas_secao[b.secao_id] for b in grupo}
+    pontos = {b.id: _ponta(snap, b, lado) for b in grupo}
+    total = sum(areas.values())
+    cx, cy = (sum(areas[k] * pontos[k][c] for k in areas) / total for c in (0, 1))
+    return {k: (p[0] - cx, p[1] - cy, 0.0) for k, p in pontos.items()}
+
+
 def _estacoes_de_pilar(snap, resultados, combs, segunda_ordem):
     """(pilar, lance, estação, cota, combinação, γz, [(lâmina, r, (N, Vx, Vy, Mx, My, T) no eixo da barra, barra)]) na base e
     no topo de cada lance e nos nós internos; sem lâminas, uma parte só com lâmina None e r = 0."""
+    areas_secao = {s.id: s.area for s in snap.secoes}
     for (pilar, lance), bs in sorted(_barras_de_pilar(snap).items()):
         trechos: dict = {}
         for b in bs:                                   # as barras das lâminas de um trecho têm o mesmo intervalo
             trechos.setdefault(b.origem[0].intervalo, []).append(b)
         grupos = [sorted(g, key=lambda b: _lamina_da_barra(b) or "") for _iv, g in sorted(trechos.items())]
-        pontos = [("base", grupos[0], "i")] + [("intermediaria", g, "j") for g in grupos[:-1]] + \
+        # D-2930: os nós que só dividem as faixas do lance (barras horizontais) não são estação
+        pontos = [("base", grupos[0], "i")] + \
+                 [("intermediaria", g, "j") for g, acima in zip(grupos, grupos[1:])
+                  if _intervalo_da_lamina(g[0]) is None or _intervalo_da_lamina(g[0]) != _intervalo_da_lamina(acima[0])] + \
                  [("topo", grupos[-1], "j")]
         for estacao, grupo, lado in pontos:
+            bracos = _bracos_das_laminas(snap, areas_secao, grupo, lado)
             memo: dict = {}                        # IU.F17: o caso na estação, uma vez para todas as combinações
             for c in combs:
                 cc, gz = segunda_ordem.get(c.nome, (c, None))
@@ -1414,8 +1437,7 @@ def _estacoes_de_pilar(snap, resultados, combs, segunda_ordem):
                     # transferência põe em x = L, a do próprio piso, fica em cima e entra no esforço)
                     est = Estacao(b.id, 0.0 if lado == "i" else L, "dir" if lado == "i" else "esq")
                     cota = _ponta(snap, b, lado)[2]
-                    off = snap.offset(b.offset_i if lado == "i" else b.offset_j)
-                    r = off.vetor if off else (0.0, 0.0, 0.0)
+                    r = bracos[b.id]
                     # o pilar é vertical: a ação do trecho de cima no de baixo é S(x) com x crescendo para cima
                     eixos = next(iter(resultados.values())).eixos[b.id]
                     partes.append((_lamina_da_barra(b), r,
@@ -1492,17 +1514,23 @@ def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
         eixos.update(r_.eixos)
     # PG.64 (24/12/2026): só as reações e as barras que chegam aos nós dos blocos, na mesma ordem de soma de `combinar`
     # (antes, cada combinação somava os deslocamentos e os esforços do pórtico inteiro)
-    nos = frozenset(bloco.values())
-    barras: dict = {no: [] for no in nos}
-    for b in snap.barras if nos else ():
+    corpo = {no: no for no in bloco.values()}     # D-2930: os pés das faixas do pilar-parede são do nó da base (elos)
+    for b in snap.barras if corpo else ():
+        if b.tipo == "elo_rigido" and b.origem and b.origem[0].motivo == "vi_faixa_pilar":
+            for no, pe in ((b.no_i, b.no_j), (b.no_j, b.no_i)):
+                if corpo.get(no) == no:
+                    corpo.setdefault(pe, no)
+    barras: dict = {no: [] for no in corpo.values()}
+    for b in snap.barras if corpo else ():
         if b.tipo != "elo_rigido":
-            for no in {b.no_i, b.no_j} & nos:
-                barras[no].append(b)
-    nodais: dict = {no: [] for no in nos}
-    for q in snap.cargas_nodais if nos else ():
-        if q.no in nos:
-            nodais[q.no].append(q)
-    ids = {b.id for bs in barras.values() for b in bs}
+            for lado, no in (("i", b.no_i), ("j", b.no_j)):
+                if no in corpo:
+                    barras[corpo[no]].append((b, lado))
+    nodais: dict = {no: [] for no in corpo.values()}
+    for q in snap.cargas_nodais if corpo else ():
+        if q.no in corpo:
+            nodais[corpo[q.no]].append(q)
+    ids = {b.id for bs in barras.values() for b, _lado in bs}
     todas = {**bases, **bloco}
     for c in combs:
         cc = segunda_ordem[c.nome][0] if c.nome in segunda_ordem else c
@@ -1523,13 +1551,13 @@ def _forca_do_elo(snap, esforcos: dict, eixos_barras: dict, no: str, c: Combinac
     equilíbrio do nó: F = Σ(força da ponta de cada barra sobre o nó, trocada de sinal) − cargas nodais, com o momento da
     ponta deslocada pelo offset levado ao nó (M + o × F; Beer e Johnston, *Vector Mechanics for Engineers*, 3.17). É o
     que a reação do apoio seria se o pilar tivesse apoio próprio (mesma convenção de `reacoes`). `barras` e `nodais`: as
-    barras (sem os elos) e as cargas nodais do nó, na ordem do snapshot; `esforcos`: os combinados dessas barras."""
+    pontas de barra (barra, lado; sem os elos) e as cargas nodais do nó e dos nós presos a ele (faixas do pilar-parede,
+    D-2930), na ordem do snapshot; `esforcos`: os combinados dessas barras."""
     nd = snap.no(no)
     f = [0.0] * 6
-    for b in barras:
+    for b, lado in barras:
         if b.id not in esforcos:
             continue
-        lado = "i" if b.no_i == no else "j"
         e = esforcos[b.id][0:6] if lado == "i" else esforcos[b.id][6:12]
         eixos = eixos_barras[b.id]
         fg, mg = _global(e[0:3], eixos), _global(e[3:6], eixos)
@@ -1542,9 +1570,12 @@ def _forca_do_elo(snap, esforcos: dict, eixos_barras: dict, no: str, c: Combinac
     fatores = dict(c.parcelas)
     for q in nodais:
         if q.caso in fatores:
+            n, g = snap.no(q.no), q.forca
+            o = (n.x - nd.x, n.y - nd.y, n.z - nd.z)
+            m = (o[1] * g[2] - o[2] * g[1], o[2] * g[0] - o[0] * g[2], o[0] * g[1] - o[1] * g[0])
             for k in range(3):
-                f[k] -= fatores[q.caso] * q.forca[k]
-                f[3 + k] -= fatores[q.caso] * q.momento[k]
+                f[k] -= fatores[q.caso] * g[k]
+                f[3 + k] -= fatores[q.caso] * (q.momento[k] + m[k])
     return tuple(f)
 
 

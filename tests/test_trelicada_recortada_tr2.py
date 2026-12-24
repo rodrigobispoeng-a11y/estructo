@@ -147,3 +147,66 @@ def test_vigota_da_faixa_estreita_do_degrau_de_eixo_a_eixo():
     assert tr[3.5] == [(0.1, 3.9, 10, 10)]                # faixa de 1 m: larga, 10 cm
     tr = rc.trechos_do_contorno(subs, "x", [3.5], 0.10, 1.20)
     assert tr[3.5] == [(0.1, 3.9, 10, 10)]                # b/2 das vigas de 20 = 10 também (eixo a eixo)
+
+
+def _u_trelicada(carga=1.0):
+    """Treliçada em U (vigotas em x), vigas rígidas de 20 cm: y 0..2 com vão 0..9 e, em y 2..5, duas pernas, x 0..3 e x 5..9."""
+    from estructo.modelo import Edificio, Pavimento, Projeto
+    from estructo.modelo.formas_nervura import FormaNervura
+    from test_grelha_pavimento import _pilar
+    ed = Edificio("Recortada", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                           Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund, tipo = ed.pavimentos
+    pts = [(0.0, 0.0), (9.0, 0.0), (9.0, 5.0), (5.0, 5.0), (5.0, 2.0), (3.0, 2.0), (3.0, 5.0), (0.0, 5.0)]
+    for i, p in enumerate(pts, start=1):
+        _pilar(ed, f"P{i}", *p, fund, fund)
+    for i, par in enumerate(zip(pts, pts[1:] + pts[:1]), start=1):
+        tipo.vigas.append(el.Viga(f"V{i}", b=0.20, h=3.0, pontos=sorted(par), sem_peso_proprio=True))
+    forma = FormaNervura("TR12", "Teste", "unidirecional", 0.12, 0.42, 0.30, 0.33)
+    laje = el.Laje("L1", tipo="Treliçada", contorno=pts, espessura=0.16, nervura=el.NervuraLaje(forma, 0.04, 0.0, 0.0))
+    laje.cargas.append(el.CargaAplicada(valor=carga, descricao="revestimento"))
+    tipo.lajes.append(laje)
+    return Projeto(edificios=[ed]), ed, tipo, laje
+
+
+def test_trechos_da_laje_em_u_tem_as_duas_pernas():
+    _proj, _ed, tipo, laje = _u_trelicada()
+    subs = [rc.painel_do_retangulo(tipo, laje, r, "x", lambda v: 0.03, 2.0, exige=("x0", "x1"))
+            for r in rc.retangulos(rc.contorno_ortogonal(laje.contorno), "x")]
+    tr = rc.trechos_do_contorno(subs, "x", [1.0, 2.0, 4.0])
+    assert tr[1.0] == [(0.1, 8.9, 10, 10)]
+    assert tr[2.0] == [(0.1, 8.9, 10, 10)]                          # na divisa, só o primeiro retângulo
+    assert sorted(tr[4.0]) == [(0.1, 2.9, 10, 10), (5.1, 8.9, 10, 10)]
+
+
+def test_trelicada_em_u_tem_vigota_nas_duas_pernas():
+    """AUD (24/12/2026): a perna da direita ficava sem vigota nem aviso. Oráculo: vigota biapoiada, M = q·i·l²/8 com l entre
+    eixos (3 e 4 m), cada perna com o momento do próprio vão."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.fundacoes.blocos import cargas as cb
+    from estructo.lajes import esforcos as es
+    from estructo.lajes import processamento as lpr
+    from estructo.vigas import processamento as vp
+    q, i = 1.0, 0.42
+    proj, ed, tipo, laje = _u_trelicada(q)
+    proc = vp.resolver_grelha(proj, ed, tipo.id)
+    proc.combinacoes = [cm.CombinacaoAnalise("PERM", cb.ELU, (("Permanente", 1.0),), "teste")]
+    lp = lpr.processar_pavimento(proj, ed, tipo.id, proc=proc).lajes[laje.id]
+    assert lp.ok, lp.erro
+    vs = lp.trelicada.vigotas
+    acima = sorted({v.coord for v in vs if v.coord > 2.0})
+    assert acima
+    for c in acima:
+        assert sorted(v.trecho[:2] for v in vs if v.coord == c) == [(0.1, 2.9), (5.1, 8.9)]
+    assert all(v.trecho[:2] == (0.1, 8.9) for v in vs if v.coord < 2.0)
+    # a linha a uma distância das vigotas de 9 m, que carregam as vizinhas pela capa: a barra da grelha sozinha
+    subs = [rc.painel_do_retangulo(tipo, laje, r, "x", lambda v: 0.03, 2.0, exige=("x0", "x1"))
+            for r in rc.retangulos(rc.contorno_ortogonal(laje.contorno), "x")]
+    for perna in subs[1:]:
+        linhas = {round(f.coord, 2): f.m_linha for f in es.momentos(proc, perna, 0.40).faixas["x"]}
+        vao = perna.x1 - perna.x0
+        assert linhas[4.41] == pytest.approx(q * i * vao ** 2 / 8, rel=0.10)
+    # o Md agrupado também é só da própria perna: a de 4 m pede mais que a de 3 m
+    esq, dir_ = sorted((v for v in vs if v.coord == acima[-2]), key=lambda v: v.trecho[0])
+    assert esq.md < 0.95 * dir_.md
+    assert sum(t.quantidade for t in lp.trelicada.tipos) == len(vs)

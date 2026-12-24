@@ -96,9 +96,11 @@ def secoes_do_memorial(projeto, edificio) -> list:
                            "VERIFICÁVEL fica para a conferência manual."),
               me.Tabela(["Código", "Item conferido", "Situação", "Observação"], linhas,
                         larguras=[0.15, 0.39, 0.17, 0.29])]
-    alertas = [[it.codigo, oc.elemento, me.limpar(oc.mensagem)] for it in itens if it.situacao == ALERTA
-               for oc in it.ocorrencias]
+    from estructo.memoria_enxuta import juntar_por_texto
+    juntos = juntar_por_texto((oc.elemento, (it.codigo, me.limpar(oc.mensagem))) for it in itens if it.situacao == ALERTA
+                              for oc in it.ocorrencias)                   # RE.1: a mesma ocorrência numa linha só
+    alertas = [[codigo, ", ".join(quais), texto] for quais, (codigo, texto) in juntos]
     if alertas:
         blocos += [me.Paragrafo("Elementos com alerta:"),
-                   me.Tabela(["Código", "Elemento", "Ocorrência"], alertas, larguras=[0.15, 0.16, 0.69])]
+                   me.Tabela(["Código", "Elemento", "Ocorrência"], alertas, larguras=[0.15, 0.42, 0.43])]
     return [me.Secao("Conferência do projeto", blocos)]

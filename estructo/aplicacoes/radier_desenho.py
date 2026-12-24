@@ -204,12 +204,15 @@ def _puncoes(r) -> list:
 
 
 def _pilares_iguais(r) -> list[list]:
-    """Os pilares e as estacas com armadura de punção, juntos os do mesmo detalhe (a pior solicitação não muda o desenho)."""
+    """Os pilares e as estacas com armadura de punção, juntos os do mesmo detalhe (a pior solicitação não muda o desenho). O que não atende
+    fica sozinho: sai sem armadura, com a tarja «IMPOSSÍVEL DIMENSIONAR»."""
     from estructo.aplicacoes import puncao_desenho as pd
     grupos: dict = {}
     diametros = {e.mola.id: e.mola.diametro for e in r.estacas}
     for p in _puncoes(r):
-        if p.detalhamento is not None:
+        if not p.ok:
+            grupos[id(p)] = [p]
+        elif p.detalhamento is not None:
             grupos.setdefault(repr((pd.dados(p), round(p.angulo or 0.0, 4), diametros.get(p.pilar_id))), []).append(p)
     return list(grupos.values())
 
@@ -218,7 +221,7 @@ def _escala_da_puncao(proc, escala: int) -> int:
     """Uma escala só para os detalhes de punção dos radiers (pedido de 22/11/2026): a do critério, ou a primeira menor em que nenhum toma a folha
     inteira (no radier alto as linhas de estribos vão longe)."""
     from estructo.aplicacoes import puncao_desenho as pd
-    armados = [p for r in proc.radiers.values() for p in _puncoes(r) if p.detalhamento is not None]
+    armados = [p for r in proc.radiers.values() for p in _puncoes(r) if p.ok and p.detalhamento is not None]
 
     def cabe(p, e: int) -> bool:
         x0, y0, x1, y1 = dd.caixa(pd.documento(p, e, p.nome))
@@ -245,7 +248,8 @@ def documentos(projeto, edificio, proc) -> tuple[list, list[str]]:
         inferiores = [plantas[0], corte(pav, r, {d.aplicacao["face"]: d.aplicacao["malhas"] for d in plantas})]
         for grupo in _pilares_iguais(r):
             nomes = ", ".join(p.nome for p in grupo)
-            doc = pd.documento(replace(grupo[0], nome=nomes), escala_puncao, f"{r.nome} - Punção {nomes}")
+            desenhar = pd.documento if grupo[0].ok else pd.documento_recusado
+            doc = desenhar(replace(grupo[0], nome=nomes), escala_puncao, f"{r.nome} - Punção {nomes}")
             estaca = next((e.mola for e in r.estacas if e.mola.id == grupo[0].pilar_id), None)
             if estaca is not None:
                 _estaca_no_detalhe(doc, estaca.diametro)

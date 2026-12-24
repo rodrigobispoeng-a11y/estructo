@@ -35,6 +35,22 @@ def test_trechos_pelo_sinal_com_zero_interpolado():
     assert lv.trechos_por_sinal([(0, 0), (1, 0)], [1.0, 3.0]) == [([(0, 0), (1, 0)], 1)]
 
 
+@pytest.mark.parametrize("ms, trechos, faixas", [
+    # ponta livre: o zero do começo é do trecho negativo, sem voltar para antes da ponta
+    ([0.0, -3.0, -5.0], [([0, 1, 2], -1)], [(0, 2)]),
+    # zero numa estação do meio: a cor troca nela, e cada lado tem o seu valor escrito
+    ([5.0, 3.0, 0.0, -3.0, -5.0], [([0, 1, 2], 1), ([2, 3, 4], -1)], [(0, 2), (3, 4)]),
+    # o nó repetido de duas barras, com zero nas duas
+    ([2.0, 0.0, 0.0, -2.0], [([0, 1, 2], 1), ([2, 3], -1)], [(0, 2), (3, 3)]),
+    ([0.0, 0.0], [([0, 1], 1)], [(0, 1)]),
+])
+def test_momento_nulo_numa_estacao(ms, trechos, faixas):
+    """AUD (24/12/2026): com zero exato numa estação, a linha voltava para trás e o valor do trecho seguinte sumia."""
+    pts = [(float(i), 0.0) for i in range(len(ms))]
+    assert lv.trechos_por_sinal(pts, ms) == [([(float(i), 0.0) for i in xs], sg) for xs, sg in trechos]
+    assert lv._faixas_de_sinal(ms) == faixas
+
+
 def test_diagramas_valor_e_cor_de_cada_barra(caso):
     from estructo.analitico import combinacoes as cm
     _proj, _ed, ter, g, _res = caso

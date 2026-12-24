@@ -28,10 +28,8 @@ def test_rankine_ativo_pelo_caminho_da_cortina():
 def test_contrafortes_pelo_modulo_unico():
     """O ramo dos contrafortes (item 8.51) que a cópia do muro tinha cortado volta a funcionar pelo módulo único: o
     peso médio por metro entra nas forças verticais com o grupo dos contrafortes."""
-    import copy
-
-    from estructo.fundacoes.cortinas.motor import estabilidade, exemplos, project
-    seg = copy.deepcopy(exemplos.projeto_exemplo("lint")["segments"][0])
+    from estructo.fundacoes.cortinas.motor import estabilidade, project
+    seg = project.new_segment("T1")
     seg["section"]["contrafortes"] = dict(project.new_contrafortes(), enabled=True)
     grupos = [f["grupo"] for f in estabilidade.forcas_verticais(seg)]
     assert "concreto_contrafortes" in grupos

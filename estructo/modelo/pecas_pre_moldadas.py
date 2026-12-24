@@ -245,7 +245,7 @@ def entradas_da_planta(edificio, pav, terminam: frozenset[str], somente=None) ->
 
 
 def _topo(viga, entrada, s: float) -> float:
-    """m, topo da peça em `s` abaixo do nível da planta (convenção do `dfs`); a capa fica entre os dois (D-2788)."""
+    """m, topo da peça em `s` abaixo do nível da planta (convenção do `dfs`); a capa fica entre os dois (D-2789)."""
     from estructo.geometria.secoes_pecas import altura_da_capa
     capa = altura_da_capa(viga)
     if entrada.desniveis:

@@ -717,7 +717,7 @@ class Viga:
     dente_fim_c: float = 0.0
     dente_fim_h: float = 0.0
     dente_so_nas_pontas: bool = False
-    # PRE.4c (D-2788): concreto moldado no local sobre a peça, em m. `capa_h` e `capa_b`: espessura e largura da mesa;
+    # PRE.4c (D-2789): concreto moldado no local sobre a peça, em m. `capa_h` e `capa_b`: espessura e largura da mesa;
     # `capa_alma_h`: da face de cima da peça ao topo da mesa; `capa_alma_b`: a largura abaixo da mesa. None: a altura
     # é a da mesa e as larguras, a da face de cima da peça. O topo da capa fica no nível da viga e a peça desce
     capa_h: float = 0.0

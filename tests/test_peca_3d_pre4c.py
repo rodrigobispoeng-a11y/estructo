@@ -1,4 +1,4 @@
-"""PRE.4c (24/12/2026, D-2788): a peça pré-moldada real, a capa e a mesa no 3D.
+"""PRE.4c (24/12/2026, D-2789): a peça pré-moldada real, a capa e a mesa no 3D.
 
 Oráculo à mão, no pórtico da PRE.4a (pilares 40 × 40 em x = 0 e 8 m, topo no nível 4,00, folga de 2 cm): peça de x = 0,22 a
 7,78 m (7,56 m); seções da PRE.4b (I 40 × 80 = 0,166 m²). Capa de 5 cm com mesa de 100 e 20 × 25 no total (o exemplo da

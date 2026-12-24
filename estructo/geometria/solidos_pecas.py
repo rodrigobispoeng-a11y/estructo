@@ -1,4 +1,4 @@
-"""As vigas pré-moldadas como a vista 3D as mostra (PRE.4c, D-2788): a peça com o comprimento, a seção e o dente reais, e o
+"""As vigas pré-moldadas como a vista 3D as mostra (PRE.4c, D-2789): a peça com o comprimento, a seção e o dente reais, e o
 concreto moldado no local por cima (capa e mesa). Sem Qt.
 
 Só a vista (3D, perspectivas, IFC e viewer) usa estes sólidos: cargas, quantitativos e cortes continuam nos prismas b × h de

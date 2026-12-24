@@ -29,7 +29,7 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 - [x] PRE.4b Seções de catálogo I, T, L e calha, e o rebaixo na ponta, na peça, no peso e na prancha
   Feito em 24/12/2026: campos no painel da viga, avisos PRE-11 e PRE-12, tarja no detalhe de armadura; D-2787
 - [x] PRE.4c Capa e mesa de solidarização; peça (com a seção e o dente reais) e capa em cores diferentes no 3D
-  Feito em 24/12/2026: quatro campos no painel da viga, laje recortada pela peça e pela capa, IFC e viewer; D-2788
+  Feito em 24/12/2026: quatro campos no painel da viga, laje recortada pela peça e pela capa, IFC e viewer; D-2789
 - [ ] PRE.5 Consolo e dente Gerber no lançamento: usa o consolo da P.12e1c (outra frente; não refazer aqui). Viga sobre consolo na
   cota certa; a consistência oferece «criar consolo», «mover a viga» ou «criar dente Gerber»
 - [ ] PRE.6 Ligação no pórtico e na grelha: peso próprio com a viga articulada e o resto com o engaste da ligação, somados; apoio

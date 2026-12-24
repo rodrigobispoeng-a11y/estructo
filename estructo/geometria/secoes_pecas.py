@@ -115,7 +115,7 @@ def validar(sec: SecaoPeca, b: float, h: float) -> None:
 
 
 def altura_da_capa(viga) -> float:
-    """m, do concreto moldado no local sobre a peça: da face de cima dela ao topo da mesa (D-2788)."""
+    """m, do concreto moldado no local sobre a peça: da face de cima dela ao topo da mesa (D-2789)."""
     return max(float(getattr(viga, "capa_alma_h", None) or 0.0), float(getattr(viga, "capa_h", 0.0)))
 
 

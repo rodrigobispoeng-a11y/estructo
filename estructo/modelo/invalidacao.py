@@ -129,7 +129,7 @@ def _marcar_documentacao(edificio, dif) -> list[str]:
 _CHAVES_DO_ELEMENTO = ("viga_id", "pilar_id", "laje_id", "bloco_id", "escada_id", "cortina_id", "elemento_id")
 # o detalhe que se liga ao elemento pelo nome («P1», «P1 Lance 2», «B1=B3»): pilares e fundações
 _TIPOS_PELO_NOME = {"armadura_pilar": ("Pilar",), "armadura_fundacao": ("BlocoEstacas", "Sapata", "VigaAlavanca"),
-                    "armadura_muro": ("Muro",), "armadura_escada": ("Escada",)}
+                    "armadura_muro": ("Muro",), "armadura_consolo": ("Consolo",), "armadura_escada": ("Escada",)}
 
 
 def _nomes_do_detalhe(nome: str) -> set[str]:

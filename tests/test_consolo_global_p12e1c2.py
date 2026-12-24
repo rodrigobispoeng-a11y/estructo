@@ -3,6 +3,8 @@
 Oráculos à mão. Viga de um vão L com carga w e momentos M0 e M1 nas pontas: V0 = wL/2 + (M1 − M0)/L; articulada, wL/2. No pórtico da
 PRE.5b, a viga 20 × 60 pesa 3 kN/m; no vão de 8 m entre eixos, a reação de cálculo é 1,4 · 3 · 4 = 16,8 kN.
 """
+import math
+
 import pytest
 
 from estructo.aplicacoes import consolos_do_modelo as cm
@@ -33,6 +35,74 @@ def test_reacao_e_a_maior_entre_o_diagrama_e_a_articulada(m0, m1, esq, dir_):
     d = diagramas(m0, m1)
     assert cm.reacao_da_peca(d, d.apoios[0], "depois") == pytest.approx(esq, abs=0.01)
     assert cm.reacao_da_peca(d, d.apoios[1], "antes") == pytest.approx(dir_, abs=0.01)
+
+
+def pre_moldado_continuo(xs, comprimento, consolos, repeticoes=1, largura=0.4):
+    """Pilares nos `xs`, viga pré-moldada 20 x 60 contínua de 0 a `comprimento`; `consolos`: (pilar, direção em graus)."""
+    from estructo.modelo import consolos as cs
+    from tests.test_apoio_viga_pre5b import continuar
+    from tests.test_peca_pre_moldada_pre4 import portico
+    p, e = portico(pontos=((0.0, 0.0), (comprimento, 0.0)), xs=xs, repeticoes=repeticoes)
+    continuar(e)
+    f = cs.FamiliaConsolo("CS1", b=0.4, comprimento=0.4, h_ponta=0.2, h_misula=0.2)
+    e.familias_consolo.append(f)
+    for n, (i, graus) in enumerate(consolos, 1):
+        e.pavimentos[1].consolos.append(cs.Consolo(f"C{n}", familia_id=f.id, hospedeiro_id=e.pilares[i].id, rebaixo=0.61,
+                                                   direcao=math.radians(graus)))
+    return p, e
+
+
+def test_apoio_do_meio_dois_vaos_iguais():
+    """w = 1,4 · 3 = 4,2 kN/m. A viga engastada nos três pilares por simetria não gira no do meio: V no meio fica entre a
+    articulada, wL/2 = 16,8, e a do vão com a ponta de fora solta, 5wL/8 = 21,0. O consolo não pode sair abaixo de 16,8."""
+    p, e = pre_moldado_continuo((0.0, 8.0, 16.0), 16.0, ((0, 0), (1, 180), (1, 0), (2, 180)))
+    c1, c2, c3, c4 = cm.calcular(p, e, {})
+    assert c1.reacao == pytest.approx(16.8, rel=0.01) and c4.reacao == pytest.approx(16.8, rel=0.01)
+    assert c2.reacao == pytest.approx(c3.reacao, rel=0.01) and 16.8 < c2.reacao <= 21.0
+
+
+def test_vaos_desiguais_nenhum_consolo_abaixo_da_articulada():
+    p, e = pre_moldado_continuo((0.0, 4.0, 12.0, 15.0), 15.0, ((0, 0), (1, 180), (1, 0), (2, 180), (2, 0), (3, 180)))
+    r = cm.calcular(p, e, {})
+    for x, vao in zip(r, (4.0, 4.0, 8.0, 8.0, 3.0, 3.0)):
+        assert not x.aviso and x.reacao >= 4.2 * vao / 2 * 0.99
+    # equilíbrio de cada vão: as duas reações do diagrama somam wL, então a maior delas não passa de wL + ΔM/L
+    assert r[1].reacao < 4.2 * 4.0 and r[2].reacao < 4.2 * 8.0
+
+
+def test_balanco():
+    """Balanço de 2 m: estático, V = 4,2 · 2 = 8,4 kN no eixo; no vão de 8 m com os dois lados iguais, 16,8."""
+    p, e = pre_moldado_continuo((2.0, 10.0), 12.0, ((0, 180), (0, 0), (1, 180), (1, 0)))
+    assert [x.reacao for x in cm.calcular(p, e, {})] == [pytest.approx(v, rel=0.01) for v in (8.4, 16.8, 16.8, 8.4)]
+
+
+def test_salto_espalhado_dentro_do_pilar_nao_entra():
+    """w = 10, dois vãos de 8 m, 5wL/8 = 50 dos dois lados do meio, com o salto entre 7,9 e 8,1 (estações dentro do pilar)."""
+    from estructo.vigas.diagramas import Apoio as A
+    xs = [0.1 * k for k in range(161)]
+    v = [30.0 - 10.0 * x if x < 7.95 else 0.0 if x < 8.05 else 50.0 - 10.0 * (x - 8.0) for x in xs]
+    m = [30.0 * x - 5.0 * x * x if x <= 8.0 else 30.0 * (16.0 - x) - 5.0 * (16.0 - x) ** 2 for x in xs]
+    g = {"V": Grandeza("V"), "M": Grandeza("M")}
+    g["V"].curvas.append(Curva("C1", "ELU", tuple(xs), tuple(v)))
+    g["M"].curvas.append(Curva("C1", "ELU", tuple(xs), tuple(m)))
+    apoios = [A("P1", "PILAR", -0.2, 0.2), A("P2", "PILAR", 7.8, 8.2), A("P3", "PILAR", 15.8, 16.2)]
+    d = DiagramasViga("v", "V1", 16.0, 0.2, 0.6, apoios, [("C1", "ELU")], g)
+    assert cm.reacao_da_peca(d, apoios[1], "antes") == pytest.approx(50.0) == cm.reacao_da_peca(d, apoios[1], "depois")
+    assert cm.reacao_da_peca(d, apoios[0], "depois") == pytest.approx(40.0)          # diagrama 30, articulada 40
+
+
+def test_aco_do_consolo_no_consumo_e_repeticoes_uma_vez_so():
+    from estructo import consumo
+    from estructo.modelo.comandos import Historico
+    p, e, _v = com_consolos()
+    e.pavimentos[1].repeticoes = 3
+    r = dt.detalhar(p, e, ("consolos",))
+    Historico(p).executar(r.diferenca)
+    doc = next(d for d in e.documentos if d.tipo == "armadura_consolo")
+    assert doc.multiplicador == 2
+    # à mão: Σ n · C · φ²/4 · π · 7850, sem as perdas, para um consolo
+    um = sum(n * c / 100 * math.pi * (phi / 1000) ** 2 / 4 * 7850 for _a, phi, n, c in doc.aplicacao["aco"])
+    assert consumo._peso_do_documento(doc) == pytest.approx(2 * um, rel=0.15) and consumo._peso_do_documento(doc) >= 2 * um * 0.97
 
 
 def test_so_as_combinacoes_do_elu():

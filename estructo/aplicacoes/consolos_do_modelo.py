@@ -30,6 +30,23 @@ class ConsoloCalculado:
     aviso: str = ""                             # por que não foi calculado
 
 
+def _no_eixo(v, m, apoio, sentido: float, c: float) -> tuple[float, float]:
+    """(V, M) da combinação no eixo `c` do apoio, vindos do vão do lado `sentido` (−1 antes, +1 depois). No eixo o diagrama
+    salta, e o salto se espalha por estações dentro do pilar: a leitura é a das estações fora da face, prolongada até o eixo
+    com a carga por metro do trecho (V reto, M pela área do cortante)."""
+    face = apoio.s1 if sentido > 0 else apoio.s0
+    fora = sorted({round(x, 6) for x in v.s if sentido * (x - face) > 1e-4}, key=lambda x: sentido * x)
+    if not fora:
+        x = c + sentido * EPS * 10
+        return v.valor(x), m.valor(x) if m is not None else 0.0
+    inclinacoes = sorted((v.valor(b) - v.valor(a)) / (b - a) for a, b in zip(fora[:3], fora[1:4]))
+    q = inclinacoes[len(inclinacoes) // 2] if inclinacoes else 0.0      # a do meio: uma carga concentrada ali não conta
+    x = fora[0]
+    vx = v.valor(x)
+    vc = vx - q * (x - c)
+    return vc, (m.valor(x) if m is not None else 0.0) - (vx + vc) / 2.0 * (x - c)
+
+
 def reacao_da_peca(diagramas, apoio, lado: str) -> float:
     """kN, a maior reação de cálculo (para cima) da peça que chega («antes») ou sai («depois») do apoio: a do diagrama e a
     da peça articulada nas duas pontas. Entre dois apoios, V = V_articulada + ΔM/L (equilíbrio do vão)."""
@@ -43,15 +60,15 @@ def reacao_da_peca(diagramas, apoio, lado: str) -> float:
     for v in diagramas.grandezas["V"].curvas:
         if v.tipo != "ELU":
             continue
-        r = sinal * v.valor(c + sinal * EPS * 10)
-        maior = max(maior, r)
         m = momentos.get(v.combinacao)
+        vc, mc = _no_eixo(v, m, apoio, sinal, c)
+        r = sinal * vc
+        maior = max(maior, r)
         if m is not None and 0 <= outro < len(apoios):
             o = min(max(apoios[outro].centro, 0.0), diagramas.comprimento)
             vao = abs(o - c)
             if vao > 1e-3:
-                delta = m.valor(o - sinal * EPS * 10) - m.valor(c + sinal * EPS * 10)
-                maior = max(maior, r - delta / vao)
+                maior = max(maior, r - (_no_eixo(v, m, apoios[outro], -sinal, o)[1] - mc) / vao)
     return maior
 
 
@@ -100,8 +117,7 @@ def calcular(projeto, edificio, grelhas=None, pavimentos=None) -> list[ConsoloCa
         return []
     grelhas = {} if grelhas is None else grelhas
     faltam = {p.id for p in plantas if not getattr(grelhas.get(p.id), "vigas", None)}
-    if faltam:
-        vm._dimensionadas(projeto, edificio, grelhas, faltam)
+    falhas_da_grelha = vm._dimensionadas(projeto, edificio, grelhas, faltam)[1] if faltam else []
     sobre: dict[str, dict[tuple[str, str], ap.Assento]] = {}
     for a in ap.assentos(edificio, projeto.criterios):
         if a.consolo_id:
@@ -119,6 +135,10 @@ def calcular(projeto, edificio, grelhas=None, pavimentos=None) -> list[ConsoloCa
             familia = familias.get(c.familia_id)
             if familia is None or not dele:
                 item.aviso = "nenhuma viga pré-moldada assenta nele"
+                continue
+            if not getattr(proc, "vigas", None):
+                item.aviso = "sem a reação da viga; " + (next((x for x in falhas_da_grelha if x.startswith(pav.nome)), "")
+                                                        or "o pavimento não tem vigas processadas")
                 continue
             for (viga_id, lado), a in dele.items():
                 try:
@@ -185,7 +205,7 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None) -> tuple[list, 
     for membros in grupos.values():
         maior = max(membros, key=lambda x: x.reacao)
         nome = "=".join(x.consolo.nome for x in membros)
-        vezes = len(membros) * max(1, int(nomes[maior.pavimento_id].repeticoes or 1))
+        vezes = len(membros)                   # como nas vigas: as repetições do pavimento entram no consumo
         if maior.motivo:
             doc = imp.de_consolo(maior.dados, nome, maior.motivo, maior.consolo.id, maior.pavimento_id)
         else:
@@ -193,7 +213,8 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None) -> tuple[list, 
             doc.tipo = TIPO
             doc.aplicacao = {**doc.aplicacao, "tipo": "consolo", "elemento_id": maior.consolo.id,
                              "consolos": [x.consolo.nome for x in membros], "vigas": sorted({v for x in membros for v in x.vigas}),
-                             "reacao_calculo": round(maior.reacao, 2), "objetos": [o.id for o in doc.objetos]}
+                             "reacao_calculo": round(maior.reacao, 2),
+                             "aco": [["50A", i.phi, i.n, i.comprimento] for i in cd.itens(maior.resultado)], "objetos": [o.id for o in doc.objetos]}
         doc.pavimento_id, doc.pasta = maior.pavimento_id, PASTA
         doc.multiplicador = vezes
         marcar_multiplicador(doc)

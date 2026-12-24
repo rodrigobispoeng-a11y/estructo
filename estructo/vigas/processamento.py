@@ -83,7 +83,7 @@ class ProcessamentoGrelha:
     combinacoes: list
     vigas: dict[str, VigaProcessada] = field(default_factory=dict)
     avisos: list[str] = field(default_factory=list)
-    deslocamentos_absurdos: tuple = ()        # D-2881: diagnósticos para a Central
+    deslocamentos_absurdos: tuple = ()        # D-2911: diagnósticos para a Central
 
     def combinacao(self, nome: str):
         return next(c for c in self.combinacoes if c.nome == nome)

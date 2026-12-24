@@ -1162,7 +1162,7 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                    dobra_viga: int = 15, vigas: dict | None = None, percentuais=None, juntas=frozenset()) -> None:
     """Fatia 3 (22/11/2026): um negativo por viga comum a duas lajes processadas, na laje de nome menor; a outra só
     deixa de ter o negativo de borda daquele lado. Vizinha sem processamento: aviso (o lado fica sem negativo).
-    `juntas`: pares {rampa, patamar} que se encontram na mesma cota (D-2880). `percentuais` (`faixas_apoio.Percentuais`): entre maciças, as faixas do apoio como o TQS (D-2468; None: o pico)."""
+    `juntas`: pares {rampa, patamar} que se encontram na mesma cota (D-2910). `percentuais` (`faixas_apoio.Percentuais`): entre maciças, as faixas do apoio como o TQS (D-2468; None: o pico)."""
     feitas = set()
     for lp in sorted(res.lajes.values(), key=lambda x: x.nome):
         if lp.armacao is None:

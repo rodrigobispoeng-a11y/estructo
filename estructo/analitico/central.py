@@ -49,10 +49,10 @@ CARGA_FORA = frozenset({          # parte da carga lançada não entra na análi
     "K9-ESCADA-SEM-APOIO", "EMP-SEM-PILAR",
 })
 LANCAMENTO_FORA = frozenset({     # apoio, articulação, mola ou junta do lançamento que o modelo não tem
-    "K2-VIGA-SEM-APOIO", "K2-ARTICULACAO-SEM-TRECHO", "K3-ARTICULACAO-SEM-TRECHO", "K3-BASE-ELASTICA-SEM-NO", "K3-RAMPA-SEM-APOIO",
+    "K2-VIGA-SEM-APOIO", "K2-ARTICULACAO-SEM-TRECHO", "K3-ARTICULACAO-SEM-TRECHO", "K3-BASE-ELASTICA-SEM-NO", "K3-RAMPA-SEM-APOIO", "K3-RAMPA-SOLTA",
     "K2-CORPOS", "K3-CORPOS",
 })
-RESULTADO_ABSURDO = frozenset({"K2-DESLOCAMENTO", "K3-DESLOCAMENTO"})       # `deslocamento_absurdo` (D-2881)
+RESULTADO_ABSURDO = frozenset({"K2-DESLOCAMENTO", "K3-DESLOCAMENTO"})       # `deslocamento_absurdo` (D-2911)
 DO_GLOBAL = frozenset({"K3-LAJE-NO-PILAR-DA-PECA"}) | CARGA_FORA | LANCAMENTO_FORA | RESULTADO_ABSURDO
 
 

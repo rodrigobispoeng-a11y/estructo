@@ -1072,7 +1072,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
         for mat in g.materiais:
             m.materiais.setdefault(mat.id, mat)
         no_g = {n.id: n for n in g.nos}
-        for gid, zr in ({} if nv else rampas.cotas(edificio, pav, oc, g)).items():      # D-2880: a rampa inclinada até o patamar
+        for gid, zr in ({} if nv else rampas.cotas(edificio, pav, oc, g)).items():      # D-2910: a rampa inclinada até o patamar
             no_g[gid] = replace(no_g[gid], z=ct.arred(zr))
         viga_do_no: dict[str, str] = {}
         for b in g.barras:
@@ -1208,6 +1208,9 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
             if v.no not in mapa or any(o.motivo == "apoio_viga_grelha" for o in v.origem):
                 continue
             n = m.nos[mapa[v.no]]
+            if any(o.motivo == rampas.MOTIVO_APOIO_RAMPA for o in v.origem):      # D-2910: fica no nó, nunca num pilar perto
+                m.vinculos.append(replace(v, id=ct.id_curto("V", "vi", chave, v.id), no=n.id))
+                continue
             if any(o.motivo == gr.MOTIVO_BASE_ELASTICA for o in v.origem) or res.tem_estaca(v):
                 # BE.1 (D-2090): a mola do solo sob a laje sobre base elástica fica no nó da laje, nunca num pilar perto
                 base = next((b for b, secao in secoes.items() if _dentro(secao, n.x, n.y)), None)
@@ -1305,7 +1308,7 @@ def _com_hiperestatico_das_rpus(projeto, edificio, vi: ct.AnalysisSnapshot) -> c
 
 
 def _projecao_das_rampas(edificio, pavimento_id: str, ocorrencia: int, g) -> dict[str, float]:
-    """D-2880: {barra de laje da grelha: comprimento em planta / comprimento inclinado} das barras de rampa."""
+    """D-2910: {barra de laje da grelha: comprimento em planta / comprimento inclinado} das barras de rampa."""
     zs = rampas.cotas(edificio, pavimento_id, ocorrencia, g)
     if not zs:
         return {}
@@ -1350,7 +1353,7 @@ def transferir_vi(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list
             return ct.id_curto("B", "vi", chave, bid)
 
         def na_rampa(c):
-            """D-2880: a carga da grelha é por metro em planta; na barra inclinada, por metro dela, com o mesmo total."""
+            """D-2910: a carga da grelha é por metro em planta; na barra inclinada, por metro dela, com o mesmo total."""
             f = inclinadas.get(c.barra_id)
             if f is None:
                 return c

@@ -1,4 +1,4 @@
-"""D-2880 (OBRA-7, L8001 e L8003): rampa de escada sem vigas inclinadas, ligada ao patamar de nível auxiliar.
+"""D-2910 (OBRA-7, L8001 e L8003): rampa de escada sem vigas inclinadas, ligada ao patamar de nível auxiliar.
 
 Caso à mão (planta Tipo na cota 3,00 sobre a Fundação na 0,00), faixa de 1,00 m de largura (y de 0 a 1), 12 cm:
 - rampa R1: pé em x = 0 (desnível 2,40, sobre viga fictícia) e topo em x = 4,00 (desnível 1,20), lados livres;
@@ -17,7 +17,7 @@ import math
 import pytest
 
 from estructo.analitico import cargas as cg
-from estructo.analitico import grelha, modelo_vi, portico, rampas
+from estructo.analitico import grelha, portico, rampas
 from estructo.analitico import transferencia as tr
 from estructo.analitico.solver import snapshot as ss
 from estructo.modelo import Edificio, NivelAuxiliar, Pavimento, Projeto
@@ -117,7 +117,7 @@ def test_sem_rampa_nada_muda():
 
 
 def test_rampa_solta_vira_aviso_na_central():
-    """D-2881: a rampa sem os dados da inclinação, só com um pilar na quina do topo, pende em balanço de 4 m. À mão, a faixa
+    """D-2911: a rampa sem os dados da inclinação, só com um pilar na quina do topo, pende em balanço de 4 m. À mão, a faixa
     engastada na ponta desce q·L⁴/(8·E·I) = 3,00 × 4⁴ / (8 × 3.065) = 31 mm; com o pilar só na quina, gira e desce mais.
     Com o limite em 20 mm sai um aviso preso à laje; com a rampa ligada, que desce menos de 8 mm, nenhum."""
     from estructo.analitico import central
@@ -188,7 +188,7 @@ def test_importa_a_rampa_de_lados_livres():
     assert r.rampa == pytest.approx([2.40, 1.20, 1.20, 2.40]) and r.rampa_apoiada == [True, False]
     assert rampas.extremos(r) == [((0.0, 0.5), 2.40), ((4.0, 0.5), 1.20)]
     assert [ed.pavimentos[0].lajes[k].nivel_auxiliar for k in (0, 1)] == [0, 1]
-    assert any("R1: rampa" in a and "pé sobre viga fictícia" in a and "D-2880" in a for a in avisos)
+    assert any("R1: rampa" in a and "pé sobre viga fictícia" in a and "D-2910" in a for a in avisos)
     # lado que desce sobre viga (sem LIV): a rampa entre vigas inclinadas da OBRA-4 segue plana (D-1673)
     _ed, r, avisos = importar(LDF.replace("1 LIV DFS 240.00", "1 DFS 240.00"))
     assert r.rampa == [] and any("como laje plana na grelha" in a for a in avisos)
@@ -212,3 +212,158 @@ def test_vertice_a_mais_no_contorno_avisa():
     tipo.lajes[0].contorno.insert(1, (2.0, 0.0))
     assert rampas.extremos(tipo.lajes[0]) == []
     assert any(p.caminho.endswith(".rampa") for p in validar(proj))
+
+
+# --- vizinhança da rampa (revisão de 24/12/2026) ----------------------------------------------------------------------
+def _da_escada(snap):
+    nos = {n.id: n for n in snap.nos}
+    barras = {b.id: b for b in snap.barras}
+    soma = 0.0
+    for c in snap.cargas:
+        if c.origem[0].elemento_id == "E1" and c.caso == "PP":
+            b = barras[c.barra_id]
+            comp = c.trecho[1] - c.trecho[0] if c.trecho else math.dist(
+                (nos[b.no_i].x, nos[b.no_i].y), (nos[b.no_j].x, nos[b.no_j].y))
+            soma -= c.q[2] * comp
+    return soma
+
+
+@pytest.mark.parametrize("y", [1.5, 1.7])           # largura 1,00: a ponta encosta no patamar ou fica a 0,20 m dele
+def test_carga_da_escada_que_chega_ao_patamar_nao_se_perde(y):
+    """O nível do patamar passa à grelha da planta, e a metade do lance que chegava nele vai junto: a mesma força."""
+    somas = []
+    for com_rampa in (False, True):
+        proj, ed, tipo = _caso(com_rampa=com_rampa)
+        tipo.escadas.append(el.Escada("E1", id="E1", pontos=[(4.5, y + 3.0), (4.5, y - 0.5)], largura=1.0, espessura=0.10,
+                                      espelho=0.175, piso=0.28, desnivel_inicio=2.60, desnivel_fim=1.20))
+        niveis = grelha.niveis_da_planta(ed, tipo.id)
+        somas.append(sum(_da_escada(grelha.carregada(proj, ed, tipo.id, 1, n)) for n in niveis))
+    assert somas[0] > 1.0 and somas[1] == pytest.approx(somas[0], rel=1e-9)
+
+
+@pytest.mark.parametrize("eixo", [[(5.0, -0.5), (5.0, 1.5)], [(4.5, -0.5), (4.5, 1.5)]])
+def test_viga_da_planta_sobre_o_patamar_nao_se_funde_com_ele(eixo):
+    """V1 da planta, 1,20 m acima da VP ou do meio do patamar: numa grelha só, as duas dividiriam os nós e a carga."""
+    from estructo.analitico import central
+    proj, ed, tipo = _caso()
+    tipo.vigas.append(el.Viga("V1", id="V1", b=0.20, h=0.40, pontos=eixo))
+    assert rampas.grupo(ed, tipo.id, 1) == {} and grelha.niveis_da_planta(ed, tipo.id) == [0, 1]
+    (aviso,) = [d for d in grelha.gerar(proj, ed, tipo.id).diagnosticos if d.codigo == "K3-RAMPA-SOLTA"]
+    assert aviso.elemento_id == "R1" and "V1" in aviso.mensagem and aviso.codigo in central.DO_GLOBAL
+
+
+def test_viga_da_planta_no_pilar_do_patamar_nao_atrapalha():
+    """A V1 que só encontra a VP no pilar P2 não impede a ligação."""
+    _proj, ed, tipo = _caso()
+    tipo.vigas.append(el.Viga("V1", id="V1", b=0.20, h=0.40, pontos=[(5.0, 1.5), (8.0, 1.5)]))
+    assert rampas.grupo(ed, tipo.id, 1) == {"VP": 1, "L1": 1}
+
+
+def test_viga_da_planta_que_cruza_a_rampa_avisa():
+    proj, ed, tipo = _caso()
+    tipo.vigas.append(el.Viga("V2", id="V2", b=0.20, h=0.40, pontos=[(2.0, -0.5), (2.0, 1.5)]))
+    assert "V2" in rampas.ligacoes_perdidas(ed, tipo.id)["R1"]
+
+
+def _pilar(ed, nome, x, y):
+    p = el.Pilar(nome, id=nome, x=x, y=y, nasce_pavimento_id=ed.pavimentos[0].id, morre_pavimento_id=ed.pavimentos[0].id)
+    el.converter_pilar_antigo(ed, p)
+    el.sincronizar_lances(ed, p)
+    for lc in p.lances:
+        lc.b, lc.h = 0.20, 0.20
+    ed.pilares.append(p)
+
+
+def _resolve_nos_dois(proj, ed, tipo):
+    g = grelha.carregada(proj, ed, tipo.id)
+    vi = tr.transferir_edificio(proj, ed, cg.carregar_portico(proj, ed, portico.gerar(proj, ed)), isolar=False).portico
+    return [(s, ss.resolver_snapshot(s, "PP")) for s in (g, vi)]
+
+
+def test_rampa_que_chega_na_viga_do_patamar_se_liga():
+    """Viga VT na borda do patamar, onde a rampa chega: o contorno vai ao eixo e ocupa meia largura da viga, na cota dela.
+    À mão: apoiada no pé e na VT, a rampa de 4,00 m dá ao pé q·L/2 = 6,00 kN, ou 3·q·L/8 = 4,50 kN com a VT engastando."""
+    proj, ed, tipo = _caso()
+    tipo.vigas.append(el.Viga("VT", id="VT", b=0.20, h=0.40, pontos=[(4.0, -0.5), (4.0, 1.5)], nivel_auxiliar=1))
+    _pilar(ed, "P4", 4.0, -0.5)
+    _pilar(ed, "P5", 4.0, 1.5)
+    assert rampas.grupo(ed, tipo.id, 1) == {"VP": 1, "L1": 1, "VT": 1} and rampas.ligacoes_perdidas(ed, tipo.id) == {}
+    for s, r in _resolve_nos_dois(proj, ed, tipo):
+        assert 4.50 * 0.97 <= _do_pe(s, r) <= 6.00 * 1.01
+
+
+def test_segunda_rampa_que_sai_do_patamar_se_liga():
+    """R2 sobe da VP, no eixo dela, a uma viga da planta: carga total = PP das duas rampas, do patamar e das vigas."""
+    proj, ed, tipo = _caso()
+    tipo.lajes.append(el.Laje("R2", id="R2", contorno=[(5.0, 0.0), (9.0, 0.0), (9.0, 1.0), (5.0, 1.0)], espessura=0.12,
+                              rampa=[1.20, 0.0, 0.0, 1.20], rampa_apoiada=[False, True]))
+    assert rampas.grupo(ed, tipo.id, 1) == {"VP": 1, "L1": 1} and rampas.ligacoes_perdidas(ed, tipo.id) == {}
+    s, r = _resolve_nos_dois(proj, ed, tipo)[0]
+    nos = {n.id: n for n in s.nos}
+    do_topo = sum(v[2] for n, v in r.reacoes.items() if abs(nos[n].x - 9.0) < 1e-6)
+    assert 4.50 * 0.97 <= do_topo <= 6.00 * 1.01             # vão de 4,00 m entre a VP e a viga fictícia do topo
+    assert min(d[2] for d in r.deslocamentos.values()) >= -7.97e-3 * 1.15
+
+
+def test_rampa_que_passa_por_baixo_do_patamar_nao_se_liga():
+    """R2 cruza por baixo da VP e do patamar, 1,00 m ou mais abaixo: não é chegada."""
+    _proj, ed, tipo = _caso()
+    tipo.lajes.append(el.Laje("R2", id="R2", contorno=[(4.2, -2.0), (4.8, -2.0), (4.8, 3.0), (4.2, 3.0)], espessura=0.12,
+                              rampa=[3.40, 3.40, 2.20, 2.20], rampa_apoiada=[True, True]))
+    assert rampas.grupo(ed, tipo.id, 1) == {} and "R2" in rampas.ligacoes_perdidas(ed, tipo.id)["R1"]
+
+
+def test_pe_da_rampa_nao_se_prende_ao_pilar_perto():
+    """Modelo VI com um pilar a 0,42 m do canto do pé: o apoio fica nos nós do pé, com as mesmas reações sem o pilar."""
+    reacoes = []
+    for com_pilar in (False, True):
+        proj, ed, _tipo = _caso()
+        if com_pilar:
+            p = el.Pilar("P3", id="P3", x=-0.3, y=-0.3, nasce_pavimento_id=ed.pavimentos[0].id, morre_pavimento_id=ed.pavimentos[0].id)
+            el.converter_pilar_antigo(ed, p)
+            el.sincronizar_lances(ed, p)
+            for lc in p.lances:
+                lc.b, lc.h = 0.20, 0.20
+            ed.pilares.append(p)
+        s = tr.transferir_edificio(proj, ed, cg.carregar_portico(proj, ed, portico.gerar(proj, ed)), isolar=False).portico
+        nos = {n.id: n for n in s.nos}
+        r = ss.resolver_snapshot(s, "PP")
+        reacoes.append([v[2] for _y, v in sorted((nos[n].y, v) for n, v in r.reacoes.items() if abs(nos[n].x) < 1e-6)])
+    assert reacoes[1] == pytest.approx(reacoes[0], rel=1e-6)
+
+
+def test_modelo_iv_leva_ao_portico_o_que_nao_vai_ao_pe():
+    """Equilíbrio: a carga da rampa e do patamar chega à VP menos a reação do pé, que fica no apoio fora do pórtico."""
+    proj, ed, tipo = _caso()
+    ed.modelo_estrutural = "IV"
+    g = grelha.carregada(proj, ed, tipo.id)
+    rg = ss.resolver_snapshot(g, "PP")
+    s0 = cg.carregar_portico(proj, ed, portico.gerar(proj, ed))
+    s = tr.transferir_edificio(proj, ed, s0, isolar=False).portico
+    antes, depois = (_soma_z(x, ss.resolver_snapshot(x, "PP")) for x in (s0, s))
+    nos = {n.id: n for n in g.nos}
+    comp = {b.id: math.hypot(nos[b.no_i].x - nos[b.no_j].x, nos[b.no_i].y - nos[b.no_j].y) for b in g.barras if b.tipo == "grelha_laje"}
+    lajes = -sum(c.q[2] * comp[c.barra_id] for c in g.cargas if c.caso == "PP" and c.barra_id in comp)
+    assert depois - antes == pytest.approx(lajes - _do_pe(g, rg), rel=1e-6)
+
+
+def test_pavimento_repetido():
+    """As duas ocorrências levam a rampa, cada uma com a grelha na cota dela."""
+    proj, ed, tipo = _caso()
+    tipo.repeticoes = 2
+    for k in (1, 2):
+        assert rampas.grupo(ed, tipo.id, k) == {"VP": 1, "L1": 1}
+    assert [x for x in grelha.grelhas_da_transferencia(ed) if x[0] == tipo.id] == [(tipo.id, 1, 0), (tipo.id, 2, 0)]
+
+
+def test_limite_do_portico_pela_rigidez_reduzida():
+    """No pórtico a laje tem 0,3 da inércia: 5 cm na grelha são 16,7 cm ali."""
+    from estructo.analitico import deslocamento_absurdo as da
+    proj, ed, tipo = _caso()
+    snap = grelha.carregada(proj, ed, tipo.id)
+
+    def com(desce):
+        class R:
+            deslocamentos = {n.id: (0.0, 0.0, -desce if n.x < 0.01 else 0.0, 0.0, 0.0, 0.0) for n in snap.nos}
+        return [d.codigo for d in da.diagnosticos(proj, ed, snap, {"PP": R}, da.PORTICO)]
+    assert com(0.16) == [] and com(0.17) == ["K2-DESLOCAMENTO"]

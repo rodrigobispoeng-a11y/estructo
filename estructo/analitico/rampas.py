@@ -1,6 +1,6 @@
 """Rampa de escada sem vigas inclinadas (laje «INC» sem «LANCE» do TQS) ligada aos patamares dela. Sem Qt.
 
-D-2880 (24/12/2026, OBRA-7, L8001 'R1' e L8003 'R3' do 03-TOPO-FUND2). A D-1673 pôs a rampa como laje plana na grelha da
+D-2910 (24/12/2026, OBRA-7, L8001 'R1' e L8003 'R3' do 03-TOPO-FUND2). A D-1673 pôs a rampa como laje plana na grelha da
 planta, o que vale quando ela tem vigas inclinadas nos lados (OBRA-4). Com os lados livres, a rampa do TQS desce do
 patamar ao pé: no FOR0003M.GRE as barras dela são inclinadas e chegam aos mesmos nós dos patamares («PAX» 3 e 1), e o
 pé apoia na viga fictícia. No Estructo os patamares são níveis auxiliares, cada um com a sua grelha (K.9a2), e a rampa
@@ -88,26 +88,59 @@ def _perto(partes_a, partes_b) -> bool:
     return any(_dist_poligono(p, [*q, q[0]]) <= TOL_PLANTA or _dist_poligono(q, [p[0]]) <= 0.0 for p in partes_a for q in partes_b)
 
 
-def grupo(edificio, pavimento_id: str, ocorrencia: int = 1) -> dict[str, int]:
-    """{id: nível auxiliar} das lajes e vigas de nível auxiliar que entram na grelha da planta com as rampas dela. O
-    grupo que fica por cima ou por baixo de outra laje da planta não entra (uma grelha só não separa as duas cotas)."""
+def _partes(r) -> list[list[tuple[float, float]]]:
+    """Os polígonos da laje ou da viga em planta."""
+    return [_contorno(r)] if hasattr(r, "contorno") else _faixa([tuple(map(float, q[:2])) for q in r.pontos], float(r.b))
+
+
+def _pilares_na_planta(edificio, pavimento_id: str) -> list:
+    from estructo.geometria.solidos import contorno_do_pilar
+    return [list(contorno_do_pilar(p, lance)) for p in edificio.pilares if (lance := p.lance(pavimento_id)) is not None]
+
+
+def _cruza(partes, outras, pilares, chega=None) -> bool:
+    """As duas peças ocupam a mesma área em planta fora dos pilares (vigas de cotas diferentes se encontram no pilar).
+    `chega(área em comum)` verdadeiro tira da conta a área em que as duas estão na mesma cota."""
+    juntas_ = [(p, q) for p in partes for q in outras if pg.area_comum(p, q) > AREA_COMUM]
+    if not juntas_:
+        return False
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    secoes = unary_union([Polygon(s) for s in pilares if len(s) >= 3])
+    areas = (Polygon(p).intersection(Polygon(q)).difference(secoes) for p, q in juntas_)
+    return any(a.area > AREA_COMUM and not (chega and chega(a)) for a in areas)
+
+
+def _na_cota(r, desnivel: float):
+    """Teste da área em comum com a rampa `r`: ela passa pela cota ali dentro. É a rampa que chega na viga da borda do
+    patamar (o contorno vai ao eixo da viga) ou que sai dela, e não a que passa por cima ou por baixo."""
+    if not extremos(r):
+        return None
+
+    def chega(area) -> bool:
+        d = [desnivel_no_ponto(r, *q[:2]) - desnivel for q in area.convex_hull.exterior.coords]
+        return min(d) <= TOL_COTA and max(d) >= -TOL_COTA
+    return chega
+
+
+def _ler_grupo(edificio, pavimento_id: str, ocorrencia: int) -> tuple[dict[str, int], dict[str, str]]:
+    """({id: nível} do grupo, {id da rampa: por que o patamar dela não se junta})."""
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     if not any(getattr(x, "rampa", None) for x in pav.lajes) or not pav.niveis_auxiliares:
-        return {}
+        return {}, {}
     from estructo.analitico import escadas as ae
     soltos = ae.patamares_soltos(edificio, pavimento_id, ocorrencia)
     lajes = [r for r in (pt.ler(x, pavimento_id, ocorrencia) for x in pav.lajes) if len(r.contorno) >= 3 and r.id not in soltos]
-    da_planta = [_contorno(r) for r in lajes if not _nivel(r)]
+    vigas = [r for r in (pt.ler(x, pavimento_id, ocorrencia) for x in pav.vigas) if len(r.pontos) >= 2]
     partes: dict[int, dict[str, list]] = {}
-    for r in lajes:
-        if _nivel(r):
-            partes.setdefault(_nivel(r), {})[r.id] = [_contorno(r)]
-    patamares = {n: set(d) for n, d in partes.items()}
-    for v in pav.vigas:
-        r = pt.ler(v, pavimento_id, ocorrencia)
-        if _nivel(r) and len(r.pontos) >= 2:
-            partes.setdefault(_nivel(r), {})[r.id] = _faixa([tuple(map(float, q[:2])) for q in r.pontos], float(r.b))
+    for r in (*lajes, *vigas):
+        partes.setdefault(_nivel(r), {})[r.id] = _partes(r)
+    nomes, da_planta = {r.id: r.nome for r in (*lajes, *vigas)}, partes.pop(0, {})
+    rampas_ = {r.id: r for r in lajes if extremos(r)}
+    patamares = {n: {r.id for r in lajes if r.id in d} for n, d in partes.items()}
+    pilares = _pilares_na_planta(edificio, pavimento_id)
     saida: dict[str, int] = {}
+    recusadas: dict[str, str] = {}
     for r in lajes:
         for ponto, desnivel in extremos(r):
             for n in sorted(patamares):
@@ -118,9 +151,41 @@ def grupo(edificio, pavimento_id: str, ocorrencia: int = 1) -> dict[str, int]:
                 while novos:
                     novos = {i for i, p in partes[n].items() if i not in ligados and any(_perto(p, partes[n][j]) for j in novos)}
                     ligados |= novos
-                if any(pg.area_comum(p, q) > AREA_COMUM for i in ligados & patamares[n] for p in partes[n][i] for q in da_planta):
+                chega = {j: _na_cota(x, desnivel_do_nivel(pav, n)) for j, x in rampas_.items()}
+                cruzam = sorted((nomes[i], nomes[j]) for i in ligados for j, q in da_planta.items()
+                                if _cruza(partes[n][i], q, pilares, chega.get(j)))
+                if cruzam:
+                    recusadas[r.id] = f"{cruzam[0][1]}, da planta, passa por cima ou por baixo de {cruzam[0][0]}"
                     continue
                 saida.update(dict.fromkeys(ligados, n))
+    return saida, recusadas
+
+
+def grupo(edificio, pavimento_id: str, ocorrencia: int = 1) -> dict[str, int]:
+    """{id: nível auxiliar} das lajes e vigas de nível auxiliar que entram na grelha da planta com as rampas dela. O
+    grupo que fica por cima ou por baixo de uma laje ou viga da planta não entra (uma grelha só não separa as duas cotas)."""
+    return _ler_grupo(edificio, pavimento_id, ocorrencia)[0]
+
+
+def ligacoes_perdidas(edificio, pavimento_id: str, ocorrencia: int = 1) -> dict[str, str]:
+    """{id da rampa: motivo} da rampa que a grelha não representa: o patamar que não se junta ou a viga da planta que cruza a
+    rampa noutra cota (na grelha plana a rampa apoia nela)."""
+    saida = _ler_grupo(edificio, pavimento_id, ocorrencia)[1]
+    pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
+    for x in pav.lajes:
+        r = pt.ler(x, pavimento_id, ocorrencia)
+        if not extremos(r):
+            continue
+        for v in (pt.ler(y, pavimento_id, ocorrencia) for y in pav.vigas):
+            if _nivel(v) or len(v.pontos) < 2:
+                continue
+            for q in _partes(v):
+                if pg.area_comum(_contorno(r), q) <= AREA_COMUM:
+                    continue
+                from shapely.geometry import Polygon
+                c = Polygon(_contorno(r)).intersection(Polygon(q)).centroid
+                if abs(desnivel_no_ponto(r, c.x, c.y) - float(getattr(v, "dfs", 0.0) or 0.0)) > float(v.h):
+                    saida.setdefault(r.id, f"{v.nome} cruza a rampa noutra cota e, na grelha, a rampa apoia nela")
     return saida
 
 
@@ -142,23 +207,29 @@ def nivel_na_grelha(r, do_grupo: dict[str, int]) -> int:
     return 0 if r.id in do_grupo else getattr(r, "nivel_auxiliar", 0)
 
 
-def grelha_da_ponta(edificio, alvo, linha):
-    """A grelha (planta, ocorrência, nível) da ponta de escada: a da planta quando ela chega num elemento do grupo."""
+def grelha_da_ponta(edificio, ponta):
+    """A grelha (planta, ocorrência, nível) que leva a carga da ponta de escada (`escadas.PontaEscada`): a da planta quando
+    ela chega num elemento do grupo ou quando o nível dela passou inteiro à planta. `ponta.grelha` segue com o nível de
+    verdade, que o empuxo da escada especial usa."""
+    alvo = ponta.grelha
     if alvo is None or not alvo[2]:
         return alvo
     do_grupo = grupo(edificio, alvo[0], alvo[1])
     if alvo[2] not in do_grupo.values():
         return alvo
-    from estructo.analitico.escadas import _dist_poligono
+    from estructo.analitico.escadas import _dist_poligono, patamares_soltos
     pav = next(p for p in edificio.pavimentos if p.id == alvo[0])
+    soltos = patamares_soltos(edificio, alvo[0], alvo[1])
+    sobra = False
     for x in (*pav.lajes, *pav.vigas):
-        if do_grupo.get(x.id) != alvo[2]:
-            continue
         r = pt.ler(x, alvo[0], alvo[1])
-        partes = [_contorno(r)] if hasattr(r, "contorno") else _faixa([tuple(map(float, q[:2])) for q in r.pontos], float(r.b))
-        if any(_dist_poligono(p, list(linha)) <= TOL_PLANTA for p in partes):
+        if _nivel(r) != alvo[2] or x.id in soltos:
+            continue
+        if x.id not in do_grupo:
+            sobra = True
+        elif any(_dist_poligono(p, list(ponta.pontos)) <= TOL_PLANTA for p in _partes(r)):
             return (alvo[0], alvo[1], 0)
-    return alvo
+    return alvo if sobra else (alvo[0], alvo[1], 0)
 
 
 def pontas_apoiadas(r) -> list[tuple[tuple[float, float], tuple[float, float]]]:

@@ -721,7 +721,7 @@ def _apoios_das_escadas(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]
 
 
 def _rampa(laje, pt: PlantaTQS) -> tuple[list[float], list[bool]] | None:
-    """D-2880 (OBRA-7, L8001 'R1' e L8003 'R3'): (DFS dos vértices, [pé, topo] sobre viga fictícia) da
+    """D-2910 (OBRA-7, L8001 'R1' e L8003 'R3'): (DFS dos vértices, [pé, topo] sobre viga fictícia) da
     rampa com os lados livres; None quando um lado que desce tem apoio (as vigas inclinadas da OBRA-4, D-1673) ou quando
     os DFS dos vértices não formam uma ponta de cada lado."""
     planta, vs = pt.planta, laje.vertices
@@ -754,7 +754,7 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                 onde = " e ".join(nome for nome, apoiada in zip(("pé", "topo"), inclinada[1]) if apoiada)
                 avisos.append(f"{pt.nome} {laje.nome}: rampa (INC sem LANCE) sem vigas inclinadas, ligada aos patamares nas "
                               "pontas dela, como o TQS" + (f"; {onde} sobre viga fictícia: apoio rígido, e a carga dele não vai "
-                              "ao pavimento de baixo" if onde else "") + " (D-2880)")
+                              "ao pavimento de baixo" if onde else "") + " (D-2910)")
         elif laje.escada:
             escada = _escada(laje, planta)
             if isinstance(escada, str):

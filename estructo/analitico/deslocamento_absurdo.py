@@ -1,4 +1,4 @@
-"""Deslocamento vertical absurdo só com o peso próprio (D-2881, 24/12/2026). Sem Qt.
+"""Deslocamento vertical absurdo só com o peso próprio (D-2911, 24/12/2026). Sem Qt.
 
 Na OBRA-7 duas rampas soltas dos patamares desciam 1,79 m com o peso próprio e nada avisava: o solver resolve (não é
 mecanismo, a laje pende da quina de um pilar) e a flecha se confere só no elemento dimensionado. Um deslocamento assim é

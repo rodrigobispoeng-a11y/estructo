@@ -31,6 +31,7 @@ import os
 from dataclasses import fields, is_dataclass, replace
 
 from estructo.analitico import contrato as ct
+from estructo.analitico import rampas
 from estructo.modelo import pavimento_tipo as pt
 
 # assinaturas já calculadas neste processo de trabalho: cada tarefa do global abre o seu contexto, e o modelo do processo
@@ -95,7 +96,7 @@ def _escadas(projeto, edificio, g, somar) -> tuple | None:
     from estructo.analitico import escadas as ae
     saida = []
     for p in ae.pontas(edificio):
-        if p.grelha != (g.pav.id, g.k, 0):
+        if rampas.grelha_da_ponta(edificio, p) != (g.pav.id, g.k, 0):
             if p.grelha is None and (p.pavimento_id, p.ocorrencia) == (g.pav.id, g.k):
                 return None
             continue

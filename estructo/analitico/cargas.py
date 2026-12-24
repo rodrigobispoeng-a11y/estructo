@@ -67,7 +67,7 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     nivel = next((p.valor for p in snap.parametros if p.chave == "nivel_auxiliar"), 0)
 
-    das_rampas = rampas.grupo(edificio, pavimento_id, ocorrencia)          # D-2880
+    das_rampas = rampas.grupo(edificio, pavimento_id, ocorrencia)          # D-2910
 
     def do_nivel(x) -> bool:
         return rampas.nivel_na_grelha(pt.ler(x, pavimento_id, ocorrencia), das_rampas) == nivel
@@ -492,7 +492,7 @@ def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag,
                                            f"auxiliar na cota {p.z:.3f} m do {p.ponta}; a metade do lance que iria a "
                                            "ele fica fora do modelo", p.escada_id))
             continue
-        if p.grelha != grelha or (p.fator == 0.0 and not p.patamares):
+        if rampas.grelha_da_ponta(edificio, p) != grelha or (p.fator == 0.0 and not p.patamares):
             continue                   # BOT.4 (D-1428): a ponta sobre o patamar solto não leva nada
         chave = (p.pavimento_id, p.ocorrencia)
         if chave not in somas:

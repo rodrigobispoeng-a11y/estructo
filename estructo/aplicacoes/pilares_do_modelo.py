@@ -747,7 +747,7 @@ class PorticoResolvido(tuple):
     vtn = None
     transferido = None
     com_extras = False
-    deslocamentos_absurdos = ()            # D-2881: diagnósticos para a Central
+    deslocamentos_absurdos = ()            # D-2911: diagnósticos para a Central
 
     def __getstate__(self):
         """Sem as contas parciais do FAVt (D-2623), que não interessam a quem recebe o pickle do pórtico (processos e

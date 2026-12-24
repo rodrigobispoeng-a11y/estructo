@@ -237,7 +237,7 @@ class _Gerador:
         self.projeto, self.ed = projeto, edificio
         self.pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
         self.nivel = nivel                    # K.9a2 (D-112): 0 = a planta; n = só os elementos do nível auxiliar n
-        self._das_rampas = rampas.grupo(edificio, pavimento_id, ocorrencia)      # D-2880: do nível auxiliar para a planta
+        self._das_rampas = rampas.grupo(edificio, pavimento_id, ocorrencia)      # D-2910: do nível auxiliar para a planta
         insts = edificio.instancias()
         idx = next(i for i, x in enumerate(insts) if x.pavimento_id == pavimento_id and x.indice == ocorrencia)
         self.inst, self.abaixo = insts[idx], (insts[idx - 1] if idx > 0 else None)
@@ -5226,11 +5226,15 @@ class _Gerador:
 
     # --- conferências ------------------------------------------------------------------------------------------------
     def apoiar_rampas(self) -> None:
-        """D-2880 (FOR0003M.GRE do 03-TOPO-FUND2 da OBRA-7): a ponta da rampa sobre a viga fictícia apoia em Z em cada nó
+        """D-2910 (FOR0003M.GRE do 03-TOPO-FUND2 da OBRA-7): a ponta da rampa sobre a viga fictícia apoia em Z em cada nó
         dela na linha da ponta, com giro livre; a carga vai ao apoio, não às vigas nem aos pilares da planta."""
-        if self.nivel:
+        if self.nivel or not any(x.rampa for x in self.pav.lajes):
             return
+        perdidas = rampas.ligacoes_perdidas(self.ed, self.pav.id, self.k)
         for laje in sorted(self.pav.lajes, key=ordem_estavel):
+            if laje.id in perdidas:
+                self.aviso("K3-RAMPA-SOLTA", f"{laje.nome}: a grelha não liga a rampa como ela é: {perdidas[laje.id]}; confira os "
+                           "apoios, os esforços e a armadura (D-2910)", laje.id)
             r = pt.ler(laje, self.pav.id, self.k)
             pontas = rampas.pontas_apoiadas(r)
             if not pontas:

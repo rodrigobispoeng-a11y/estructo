@@ -1969,7 +1969,38 @@ DESCRICAO_PISCINA = DescricaoObjeto("Piscina", "piscina", (
     Propriedade("fck", "fck diferenciado", "Detalhamento", NUMERO, grandeza="resistencia", minimo=20.0,
                 obrigatorio=False),
 ))
-CALCULADOS_PISCINA = ("composicao",)
+CALCULADOS_PISCINA = ("composicao", "situacao")
+AJUDA_RESERVATORIO = ("Reservatório de concreto do edifício. As medidas em planta, as células e as barras se mudam na "
+                      "<b>calculadora de reservatórios</b> (Geotecnia › Piscinas › Calcular), que grava aqui; as paredes "
+                      "e a laje de fundo também são elementos da planta. O detalhamento sai no processamento global.")
+AJUDA_TAMPA = ("Espessura da laje de tampa; zero deixa o reservatório aberto. A defasagem é a borda das paredes que "
+               "passa acima da tampa.")
+_DA_PISCINA = {p.chave: p for p in DESCRICAO_PISCINA.propriedades}
+DESCRICAO_RESERVATORIO = DescricaoObjeto("Reservatório", "piscina", (
+    _DA_PISCINA["nome"],
+    Propriedade("situacao", "Situação (pelas cotas)", "Identificação", CALCULADO,
+                calcular=lambda o: o.get("situacao"), ajuda=AJUDA_RESERVATORIO),
+    Propriedade("composicao", "Elementos", "Identificação", CALCULADO, calcular=lambda o: o.get("composicao"),
+                ajuda=AJUDA_RESERVATORIO),
+    Propriedade("elevada", "Suspenso (sobre vigas e pilares)", "Identificação", ESCOLHA, opcoes=SIM_NAO,
+                ajuda=AJUDA_ELEVADA),
+    Propriedade("tampa_espessura", "Espessura da tampa (0 = aberto)", "Tampa e fundo", NUMERO,
+                grandeza="dimensao_secao", minimo=0.0, casas=1, ajuda=AJUDA_TAMPA),
+    Propriedade("tampa_defasagem", "Tampa abaixo do topo das paredes", "Tampa e fundo", NUMERO,
+                grandeza="dimensao_secao", minimo=0.0, casas=1, ajuda=AJUDA_TAMPA),
+    Propriedade("misula", "Mísulas (cateto; 0 = sem)", "Tampa e fundo", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                casas=1),
+    Propriedade("sobrecarga_tampa", "Sobrecarga na tampa", "Tampa e fundo", NUMERO, grandeza="pressao", minimo=0.0),
+    Propriedade("sobrecarga_fundo", "Sobrecarga no fundo (vazio)", "Tampa e fundo", NUMERO, grandeza="pressao",
+                minimo=0.0),
+    *(p for p in DESCRICAO_PISCINA.propriedades if p.chave not in ("nome", "composicao", "elevada")),
+))
+
+
+def descricao_da_piscina(objetos) -> DescricaoObjeto:
+    """RS.4: o painel do reservatório quando todos os escolhidos são reservatórios; senão, o da piscina."""
+    from estructo.modelo.piscinas import eh_reservatorio
+    return DESCRICAO_RESERVATORIO if objetos and all(map(eh_reservatorio, objetos)) else DESCRICAO_PISCINA
 
 
 class AtributosPiscina:
@@ -1986,6 +2017,9 @@ class AtributosPiscina:
 
     def get(self, chave: str, padrao: Any = None) -> Any:
         p = self.obj
+        if chave == "situacao":
+            from estructo.modelo.piscinas import situacao
+            return situacao(p, self.pavimento) if self.pavimento else ""
         if chave == "composicao":
             return (f"{len(p.paredes)} parede(s), {len(p.lajes)} laje(s), {len(p.escadas)} escada(s), "
                     f"{len(p.enchimentos)} enchimento(s)")

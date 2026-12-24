@@ -477,12 +477,15 @@ def _escadas(projeto, edificio, resumos=None):
 def _piscinas(projeto, edificio, resumos=None):
     """PS.5b: a armação de cada piscina do modelo (cortes, croquis e tabela), pelo cálculo com os critérios da Central;
     PS.5d: e as plantas positiva e negativa do fundo, detalhado como laje; PS.5i: a planta de fôrmas cotada, com níveis;
-    tudo em 1:25 (28/11/2026 17h11). `resumos`: {id: ResumoPiscina} preenchido para os Relatórios (R.9)."""
+    tudo em 1:25 (28/11/2026 17h11). RS.2: o reservatório tem o detalhamento dele (uma folha por parede, a fôrma do
+    fundo e da tampa e as plantas dos dois). `resumos`: {id: ResumoPiscina} preenchido para os Relatórios (R.9)."""
     from estructo import resumos_piscinas_escadas as rpe
     from estructo.aplicacoes import impossivel_dimensionar as imp
     from estructo.aplicacoes import piscina_desenho as pd
     from estructo.aplicacoes import piscina_fundo_desenho as pf
     from estructo.aplicacoes import piscina_forma_desenho as pfo
+    from estructo.aplicacoes import reservatorio_desenho as rd
+    from estructo.aplicacoes import reservatorio_forma_desenho as rfo
     from estructo.piscinas import analise as an
     from estructo.piscinas import processamento as pp
     docs, avisos = [], []
@@ -496,12 +499,21 @@ def _piscinas(projeto, edificio, resumos=None):
                 if motivo is not None:
                     # «IMPOSSÍVEL DIMENSIONAR» (ID.2, D-1291): a planta de fôrmas (só geometria) e os cortes com a
                     # tarja no lugar do detalhe armado; sem as plantas de armação do fundo
-                    forma = pfo.documento(calc)
+                    forma = rfo.documento(calc) if calc.entrada.reservatorio else pfo.documento(calc)
                     doc = imp.de_piscina(calc, motivo, pav.id, pis.id)
                     for d in (forma, doc):
                         d.pavimento_id = pav.id
                         docs.append(d)
                     avisos.append(f"{pis.nome}: impossível dimensionar ({motivo})")
+                    avisos += [f"{pis.nome}: {a}" for a in calc.avisos]
+                    continue
+                if calc.entrada.reservatorio:
+                    feitos = rd.documentos(calc)
+                    for d in feitos:
+                        d.pavimento_id = pav.id
+                    docs += feitos
+                    if not calc.atende:
+                        avisos.append(f"{pis.nome}: não atende (detalhe gerado; ver as verificações do reservatório)")
                     avisos += [f"{pis.nome}: {a}" for a in calc.avisos]
                     continue
                 doc = pd.documento(calc)
@@ -705,7 +717,7 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
          lambda c: _cortinas(c.projeto, c.edificio, _guardar(c, "cortinas"))),
     _det("escadas", "Escadas", {("armadura_escada", "escada"), ("armadura_escada", "escada_especial")},
          lambda c: _escadas(c.projeto, c.edificio, c.escadas)),
-    _det("piscinas", "Piscinas (paredes e fundo)", {("armadura_piscina", "piscina"), ("armadura_laje", "piscina"), ("forma_piscina", "piscina")},
+    _det("piscinas", "Piscinas e reservatórios", {("armadura_piscina", "piscina"), ("armadura_laje", "piscina"), ("forma_piscina", "piscina")},
          lambda c: _piscinas(c.projeto, c.edificio, c.piscinas)),
     _det("vigas", "Vigas (esforços da grelha do pavimento)", {("armadura_viga", "viga"), ("armadura_viga", "reserva_tqs_viga"),
                                                                 ("detalhe_tipico", "tipico_furo_viga")},

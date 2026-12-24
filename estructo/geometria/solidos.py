@@ -994,9 +994,9 @@ def solidos_dos_enchimentos(edificio, laje, pavimento_id: str) -> list[Prisma]:
         if z1 - z0 <= 1e-6:
             continue
         tipo = tipo_do_enchimento(lj)
-        for c in en.cubetas_da_laje(lj):
-            saida.append(Prisma(f"{c.ident}:{pavimento_id}:{inst.indice}", c.ident, tipo, pavimento_id, inst.indice,
-                                _anti_horario(c.contorno), (), z0, z1, topo_coberto=True))
+        for ident, contorno in en.pegadas_da_laje(lj):
+            saida.append(Prisma(f"{ident}:{pavimento_id}:{inst.indice}", ident, tipo, pavimento_id, inst.indice,
+                                _anti_horario(contorno), (), z0, z1, topo_coberto=True))
     return saida
 
 

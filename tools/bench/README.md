@@ -20,6 +20,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `gerar_sem_protensao.py` | «Gerar detalhamento» sem a Protensão (SEM_PLANTAS=1: sem as folhas de fôrmas, para medir a 1ª emissão; SO_FORMAS=1: só as fôrmas e os cortes; UM_PROCESSO=1: uma folha de cada vez) | `gerar_sem_protensao.py <raiz> <obra.estr> <saida.estr>` |
 | `quantitativos_iguais_gd31.py` | quantitativos das plantas de fôrmas com o recorte só do pavimento × do edifício inteiro, peça a peça, e o tempo | `quantitativos_iguais_gd31.py <obra.estr> [...]` |
 | `linha_do_tempo_formas.py` | o que cada processo faz, e quando, nas fôrmas do «Gerar detalhamento»; muda o código do worktree dado | `linha_do_tempo_formas.py <worktree à parte> <obra.estr> <saida.estr>` |
+| `refazer_por_desenho.py` | EM.31: desenhar, conferir e trocar cada planta, corte e nota da emissão, num processo só (SO=texto, SALVAR=obra.estr, PERFIL=arquivo) | `PYTHONHASHSEED=0 QT_QPA_PLATFORM=offscreen python refazer_por_desenho.py <raiz> <obra.estr> [pasta]` |
 | `pdf_por_folha.py` | EM.30: montar, DXF e PDF de cada planta, uma a uma num processo só (SO=texto, TODAS=1, SEM_DXF=1, PERFIL=arquivo) | `PYTHONHASHSEED=0 python pdf_por_folha.py <raiz> <obra.estr> <pasta> [voltas]` |
 | `comparar_saida.py` | duas pastas de emissão: DXF por entidades e tabelas (layers, linhas, estilos), PDF sem datas | `comparar_saida.py <pasta_a> <pasta_b>` |
 | `medir_interface.py` | operações da interface numa obra grande, cada uma com cProfile próprio | `medir_interface.py <obra.estr> <saida>` |

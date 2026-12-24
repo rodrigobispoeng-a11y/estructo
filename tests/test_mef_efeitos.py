@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from estructo.mef import analise as an
+from estructo.mef import modal as md
 from estructo.mef import modelo as mo
 
 SO_Z = (False, False, True, False, False, False)
@@ -250,3 +251,82 @@ def test_combinacao_nova_pede_novo_calculo():
     m.combinacoes.append(mo.Combinacao("D", mo.ELU, {"Q": 3.0}))
     with pytest.raises(mo.ModeloInvalido, match="calcule de novo"):
         r.deslocamentos("D")
+
+
+# ---------------------------------------------------------------------------------------------- modos de vibração
+G = 9.80665
+
+
+@pytest.mark.parametrize("apoio", ("biapoiada", "balanço"))
+def test_frequencias_de_viga(apoio):
+    """Viga de massa m por metro: ω = (βL)²·√(EI/(m·L⁴)), com βL = π, 2π, 3π na biapoiada e 1,8751, 4,6941, 7,8548 no balanço
+    (Clough e Penzien, 2.ª ed., 18-3). Massa do peso próprio: 25 kN/m³ · 0,1 m²/g."""
+    L = 6.0
+    m = _modelo(mo.PLANO, cortante_barras=False)
+    m.casos = [mo.Caso("PP", mo.PERMANENTE, 1.0), mo.Caso("Q", mo.VARIAVEL)]
+    m.nova_barra((0, 0, 0), (L, 0, 0))
+    if apoio == "balanço":
+        m.ponto(1).vinculo, bl = mo.ENGASTE, (1.875104, 4.694091, 7.854757)
+    else:
+        m.ponto(1).vinculo, m.ponto(2).vinculo = (True, True, True, False, False, False), SO_Z
+        bl = (math.pi, 2 * math.pi, 3 * math.pi)
+    m.malha.divisoes_barra = 40
+    r = md.calcular(m, 8)
+    livro = [b * b * math.sqrt(EI / (2.5 / G * L ** 4)) / (2 * math.pi) for b in bl]
+    flexao = r.frequencias[r.participacao[:, 0] < 1e-9][:3]
+    assert flexao == pytest.approx(livro, rel=3e-3)
+    if apoio == "balanço":                      # 61,3 %, 18,8 % e 6,5 % da massa (Chopra, 16.4: h = 0,613·m·L, …)
+        # a participação é sobre a massa que se move; a do meio trecho do engaste fica de fora
+        total = 2.5 / G * L
+        assert r.massa[2] == pytest.approx(total * (1 - 1 / 80))
+        assert r.participacao[r.participacao[:, 0] < 1e-9][:3, 2] * r.massa[2] / total == pytest.approx([0.613, 0.188, 0.065], abs=0.003)
+
+
+def test_dois_graus_de_liberdade():
+    """Cadeia de duas molas k e duas massas M: ω² = (3 ∓ √5)/2 · k/M; participações 94,7 % e 5,3 % (Chopra, cap. 12 e 13, prédio de dois
+    andares iguais)."""
+    m = _modelo(mo.PLANO)
+    m.casos = [mo.Caso("Massa"), mo.Caso("Q", mo.VARIAVEL)]
+    m.nova_barra((0, 0, 0), (0, 0, 3))
+    m.nova_barra((0, 0, 3), (0, 0, 6))
+    m.ponto(1).vinculo = mo.ENGASTE
+    for p in (2, 3):
+        m.ponto(p).vinculo = (True, False, False, False, True, False)
+        m.cargas_ponto.append(mo.CargaPonto("Massa", p, (0, 0, -100.0, 0, 0, 0)))
+    r = md.calcular(m)
+    k = 3e7 * 0.1 / 3
+    assert (2 * math.pi * r.frequencias) ** 2 == pytest.approx([(3 - math.sqrt(5)) / 2 * k / (100 / G), (3 + math.sqrt(5)) / 2 * k / (100 / G)])
+    assert r.participacao[:, 2] == pytest.approx([0.9472, 0.0528], abs=1e-4)
+    assert r.massa[2] == pytest.approx(200 / G)
+    assert r.u[r.malha.no_do_ponto[2], 2, 0] == pytest.approx((math.sqrt(5) - 1) / 2) and r.u[r.malha.no_do_ponto[3], 2, 0] == 1
+
+
+def test_frequencias_de_placa():
+    """Placa quadrada apoiada: ω = π²·(i² + j²)/a²·√(D/(ρ·t)) (Timoshenko, *Vibration Problems in Engineering*, 3.ª ed., art. 68). O
+    par (1, 2) e (2, 1) tem a mesma frequência. São 841 GL com massa: o caminho esparso."""
+    a, t = 4.0, 0.1
+    m = _modelo(mo.PLACA, nu_=0.3, t=t)
+    m.casos = [mo.Caso("PP", mo.PERMANENTE, 1.0)]
+    m.nova_area([(0, 0, 0), (a, 0, 0), (a, a, 0), (0, a, 0)])
+    m.vinculos_linha = [mo.VinculoLinha(i, j, SO_Z) for i, j in ((1, 2), (2, 3), (3, 4), (4, 1))]
+    m.malha.tamanho = a / 30
+    r = md.calcular(m, 4)
+    c = math.pi / 2 / a ** 2 * math.sqrt(3e7 * t ** 3 / 12 / 0.91 / (25 / G * t))
+    assert r.frequencias == pytest.approx([2 * c, 5 * c, 5 * c, 8 * c], rel=5e-3)
+    assert r.participacao[0, 2] * r.massa[2] == pytest.approx((8 / math.pi ** 2) ** 2 * 25 / G * t * a * a, rel=0.005)
+    m.malha.tamanho = a / 20                                   # 361 GL com massa: o caminho denso
+    assert md.calcular(m, 4).frequencias == pytest.approx(r.frequencias, rel=0.01)
+
+
+def test_recusas_dos_modos():
+    m = _modelo(mo.PLANO)
+    m.nova_barra((0, 0, 0), (0, 0, 3))
+    m.ponto(1).vinculo = mo.ENGASTE
+    with pytest.raises(mo.ModeloInvalido, match="não há carga vertical"):
+        md.calcular(m)
+    m.cargas_ponto = [mo.CargaPonto("Q", 2, (0, 0, 5.0, 0, 0, 0))]
+    with pytest.raises(mo.ModeloInvalido, match="para cima"):
+        md.calcular(m)
+    m.massa = {"X": 1.0}
+    with pytest.raises(mo.ModeloInvalido, match="não existe"):
+        md.calcular(m)

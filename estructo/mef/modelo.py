@@ -255,6 +255,7 @@ class Modelo:
     cargas_linha: list[CargaLinha] = field(default_factory=list)
     hidrostaticas: list[Hidrostatica] = field(default_factory=list)
     combinacoes: list[Combinacao] = field(default_factory=list)
+    massa: dict[str, float] = field(default_factory=dict)       # caso → fator, para os modos; vazio = permanentes inteiros
     armaduras: list[Armadura] = field(default_factory=list)
     armado: ConcretoArmado = field(default_factory=ConcretoArmado)
     malha: Malha = field(default_factory=Malha)
@@ -385,6 +386,7 @@ class Modelo:
             setattr(self, lista, [c for c in getattr(self, lista) if c.caso != nome])
         for c in self.combinacoes:
             c.fatores.pop(nome, None)
+        self.massa.pop(nome, None)
 
     def renomear_caso(self, antigo: str, novo: str) -> None:
         if antigo == novo:
@@ -400,6 +402,7 @@ class Modelo:
                     c.caso = novo
         for c in self.combinacoes:
             c.fatores = {novo if k == antigo else k: v for k, v in c.fatores.items()}
+        self.massa = {novo if k == antigo else k: v for k, v in self.massa.items()}
 
     # ------------------------------------------------------------------ arquivo
     def para_texto(self) -> str:

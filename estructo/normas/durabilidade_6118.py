@@ -148,5 +148,5 @@ def classe_minima(caa: str, protendido: bool = False) -> float:
 
 # NBR 14432 (TRRF) e NBR 15200 (projeto em situação de incêndio)
 TRRF_PADRAO = (30, 60, 90, 120, 180)   # minutos
-METODOS_INCENDIO = ("Tabular (NBR 15200) — verificação ainda não implementada",
-                    "Não verificar (declarar no memorial)")
+VERIFICAR_INCENDIO, NAO_VERIFICAR_INCENDIO = "Verificar (NBR 15200)", "Não verificar (declarar no memorial)"
+METODOS_INCENDIO = (VERIFICAR_INCENDIO, NAO_VERIFICAR_INCENDIO)

@@ -155,30 +155,15 @@ class _EstacasDoBloco:
 def _estacas(projeto, edificio, pavimento, bloco) -> _EstacasDoBloco:
     from estructo.criterios import valor_efetivo
     from estructo.fundacoes.interacao import capacidade, padrao, perfis
-    from estructo.fundacoes.interacao.fonte import Fonte, na_mesma_boca
+    from estructo.fundacoes.interacao.fonte import fonte_no_ponto
     from estructo.modelo import blocos as mb
     dd = dados_do_bloco(projeto, edificio, pavimento, bloco)
     criterio = valor_efetivo("portico_molas_sondagens", projeto.criterios, edificio.norma, edificio=edificio.id).valor
-    par, todos, avisos = padrao.parametros(dd.diametro), perfis.do_edificio(edificio), list(dd.avisos)
-    while True:                          # a mais próxima tem de servir; outra que não chega à ponta sai da média, com aviso
-        furos = perfis.pesos(todos, dd.planta, SONDAGENS[round(float(criterio))])
-        boca = furos[0][0].cota_boca
-        topo, ruins = max(boca - dd.z, 0.0), []
-        for p, _w in furos[1:]:
-            try:
-                Fonte(na_mesma_boca(p, boca), dd.tipo, dd.diametro, topo, dd.comprimento, par=par)
-            except ValueError as erro:
-                ruins.append(p)
-                avisos.append(f"{p.nome} fora da média ({erro})")
-        if not ruins:
-            break
-        todos = [p for p in todos if not any(p is r for r in ruins)]
-    f = Fonte(furos, dd.tipo, dd.diametro, topo, dd.comprimento, par=par)
-    if f.resistencia <= 0.0:
-        raise ValueError("NSPT zero em toda a estaca")
-    if f.comprimento < dd.comprimento - 1e-6:
-        avisos.append(f"as estacas param na rocha sã, com {_n(f.comprimento, 2)} m")
-    carga = sum(w * capacidade.estaca(p, dd.tipo, dd.diametro, topo, f.comprimento, par=par).solo for p, w in f.perfis)
+    par = padrao.parametros(dd.diametro)
+    f, novos = fonte_no_ponto(perfis.do_edificio(edificio), dd.planta, SONDAGENS[round(float(criterio))], dd.z, dd.tipo, dd.diametro,
+                              dd.comprimento, par=par)
+    avisos = [*dd.avisos, *novos]
+    carga = sum(w * capacidade.estaca(p, dd.tipo, dd.diametro, f.topo, f.comprimento, par=par).solo for p, w in f.perfis)
     return _EstacasDoBloco(replace(dd, avisos=tuple(avisos)), f, tuple(mb.para_planta(bloco, (e.x, e.y)) for e in bloco.estacas), carga)
 
 

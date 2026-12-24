@@ -21,6 +21,7 @@ from estructo.lajes import memoria_memorial as mm
 from estructo.lajes import nervurada as nv
 from estructo.lajes import processamento as pl
 from estructo.lajes import trelicada as tl
+from estructo.modelo import Criterio
 from estructo.vigas import processamento as vp
 from tests.test_fatia_laje_nervurada import caso
 
@@ -162,9 +163,12 @@ def _x_das_barras_em_y(lp, y):
 @pytest.mark.parametrize("x0, x1, y1, de, ate, md", [(5.1, 5.9, 8.0, 8.025, None, 10.16), (5.45, 6.0, 7.6, None, None, 14.33)])
 def test_furo_junto_da_viga_nao_perde_a_faixa(monkeypatch, x0, x1, y1, de, ate, md):
     """Furo que tira também a cubeta ao lado: a linha maciça entre a faixa e a 1ª nervura (x = 5,67) é outra barra, e a faixa junto da viga
-    guarda o comprimento e o momento dela (antes ficava uma barra de 45 cm)."""
+    guarda o comprimento e o momento dela (antes ficava uma barra de 45 cm). Momentos com a mesa da viga pelo meio da barra: a D-2734, que a
+    corta no furo a 2,5 cm da face, muda a rigidez da viga e não é o que se confere aqui."""
     monkeypatch.setattr(op, "FURO_NERVURADA", (op.FURO_NERVURADA[0], [(x0, 7.0), (x1, 7.0), (x1, y1), (x0, y1)]))
-    lp = _lajes(op.projeto_lajes())["L5"]
+    proj = op.projeto_lajes()
+    proj.criterios.append(Criterio("portico_mesa_ate_o_furo", 0.0, "edifício", proj.edificios[0].id))
+    lp = _lajes(proj)["L5"]
     borda = [n for d, n in _bordas(lp) if d == "y" and n.coord < 6]
     assert any(n.pontas == (de and pytest.approx(de), ate) and n.md == pytest.approx(md, rel=0.01) for n in borda)
     assert any(n.faixa and abs(n.coord - 5.6715) < 0.002 for n in lp.nervurada.nervuras["y"])

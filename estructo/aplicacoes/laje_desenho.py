@@ -1837,7 +1837,34 @@ def _ferro(faixa, pos, painel, h_dobra, marca, escala: int = E) -> Ferro:
         f.trecho_na_viga = (0.0, fr) if ponta == 0 else (fr, 1.0)
     if getattr(faixa, "junto_da_viga", False):
         _ferro_junto_da_viga(f, faixa, pos, painel, d, escala)
+    if getattr(faixa, "linha_do_pilar", False):
+        _ferro_da_linha_do_pilar(f, faixa, painel, d, escala)
     return f
+
+
+def _ferro_da_linha_do_pilar(f, faixa, painel, d: str, escala: int) -> None:
+    """D-2644: as barras curtas das duas direções cruzam-se no espaço de uma cubeta, e as chamadas ao longo delas ficariam uma sobre a outra.
+    Cada chamada vai numa linha, horizontal, para o lado do meio da laje, com linha de chamada até a ponta da barra: a da barra em x no
+    nível dela, a da barra em y além da ponta de dentro. As barras são contadas, sem a largura «(L)»."""
+    from estructo.desenho import ferro_desenho as fd
+    mm, alt = escala / 1000.0, fd._altura("texto.corrente")
+    (x0, x1), (y0, y1) = painel.faces("x"), painel.faces("y")
+    xs, ys = [q[0] for q in faixa.eixo], [q[1] for q in faixa.eixo]
+    direita, acima = (xs[0] + xs[-1]) / 2 < (x0 + x1) / 2, (ys[0] + ys[-1]) / 2 < (y0 + y1) / 2
+    x = max(xs) if direita else min(xs)
+    if d == "x":
+        y = ys[0] - alt / 2 * mm
+        # a linha da distribuição na ponta oposta à chamada, longe do comprimento escrito ao longo da barra em y
+        u = min(xs) + (0.1 if direita else 0.9) * (max(xs) - min(xs))
+        f.faixa = [[u, f.faixa[0][1]], [u, f.faixa[1][1]]] + list(f.faixa[2:])
+    else:
+        y = max(ys) + LINHA_DO_PILAR_CHAMADA_MM * mm if acima else min(ys) - (LINHA_DO_PILAR_CHAMADA_MM + alt) * mm
+    f.chamada_externa = [x + (1 if direita else -1) * LINHA_DO_PILAR_CHAMADA_MM * mm, y]
+    f.alinhamento_chamada_externa, f.angulo_chamada_externa = 0.0 if direita else 1.0, 0.0
+    f.faixa_estreita, f.largura_da_faixa_na_planta = True, False           # as passadas dos textos a mantêm no lugar
+
+
+LINHA_DO_PILAR_CHAMADA_MM = 4.0    # papel, da ponta da barra à chamada
 
 
 JUNTO_DA_VIGA_FAIXA_M = 0.05       # da face da viga transversal à linha da distribuição da faixa junto da viga
@@ -3912,7 +3939,7 @@ def _nervuras_3d(lp, edificio, tipo: str) -> dict:
         else:
             a, b = p.eixos(d)
             for n in (getattr(lp, "nervurada", None).nervuras.get(d, ()) if getattr(lp, "nervurada", None) else ()):
-                if n.so_cortante:                       # tira maciça da linha do pilar (D-2618): não há nervura ali
+                if n.tira_do_pilar:                       # tira maciça da linha do pilar (D-2618): não há nervura ali
                     continue
                 u0, u1 = a, b
                 if not lp.nervurada.unidirecional and n.pontas != (None, None):

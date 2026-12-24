@@ -333,6 +333,15 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
         if r.pilares is not None:
             r.pilares.portico = portico
 
+    def esforcos_da_puncao():
+        """D-2739: no Modelo VI, os esforços da punção das lajes saem do pórtico assim que ele está à mão, antes das
+        flechas (as lajes delas passam pelo colapso progressivo) e dos processos do detalhamento."""
+        from estructo.puncao import do_portico as dp
+        if not dp.vale_no_edificio(projeto, edificio):
+            return
+        resultado_portico()
+        _guardar_esforcos_da_puncao(projeto, edificio, portico, falhou=PORTICO in r.erros)
+
     def portico_da_fundacao(passo):
         """O pórtico para o passo da fundação, ou None se o que ela lê dele já está em `acoes`."""
         if passo in acoes:
@@ -409,6 +418,8 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     r.erros[passo] = str(erro)
             elif passo == VIGAS:
                 grelhas_prontas = getattr(portico_futuro, "grelhas", None) or {}     # PG.23
+                if processos <= 1:
+                    esforcos_da_puncao()
                 pavs = [p for p in edificio.pavimentos if p.vigas]
                 n_pavs = len(pavs)
                 # PG.8 (28/11/2026): com 3 processos ou mais, a grelha e as vigas de cada planta vão aos processos de
@@ -564,6 +575,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         checar()
                         avisar(VIGAS, n_pavs, n_pavs, f"Flechas em paralelo ({processos} processos): {texto} "
                                f"({feitos} de {total})", fracao=feitos / max(total, 1))
+                    esforcos_da_puncao()
                     avisar(passo, 0, 0, f"Flechas das vigas em paralelo ({processos} processos)")
                     # PG.55: sem memória para as flechas, o pórtico sai do processo principal enquanto elas rodam e
                     # volta do arquivo dele depois (OBRA-7: 9,4 GB no principal, as flechas estouravam a máquina)
@@ -593,6 +605,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 if gravando_vigas is not None:        # PG.56: o detalhamento pode mexer nas vigas
                     gravando_vigas.join()
                 voltar_portico()
+                esforcos_da_puncao()
                 _detalhar(projeto, edificio, grupos, r, avisar, checar, processos)
             elif passo == INCENDIO:
                 avisar(passo, 0, 0, "Vigas, lajes e pilares em situação de incêndio")
@@ -1681,6 +1694,22 @@ def _textos_das_lajes_no_global(projeto, edificio) -> bool:
     from estructo import criterios as cr
     return bool(cr.valor_efetivo("lajes_textos_otimizados_no_global", getattr(projeto, "criterios", ()) or (),
                                  edificio.norma, edificio=edificio.id).valor)
+
+
+def _guardar_esforcos_da_puncao(projeto, edificio, portico, falhou: bool = False) -> None:
+    """D-2739: os esforços da punção pelo pórtico do global, guardados no projeto (os processos de trabalho recebem o
+    projeto, não o pórtico). Sem o pórtico à mão e sem erro nele (planta isolada pela memória do global), o guardado em
+    disco. O que falha fica com a grelha, com aviso."""
+    from estructo.puncao import do_portico as dp
+    if dp.em_dia(projeto, edificio):
+        return
+    try:
+        if portico is None and not falhou:
+            dp.garantir(projeto, edificio)
+        else:
+            dp.guardar(projeto, edificio, None if falhou else portico)
+    except Exception:                                # noqa: BLE001 (a planta de lajes sai com a grelha, avisada)
+        dp.guardar(projeto, edificio, None)
 
 
 def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar, processos: int = 1) -> None:

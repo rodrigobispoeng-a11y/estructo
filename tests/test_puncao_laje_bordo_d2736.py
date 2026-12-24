@@ -211,3 +211,79 @@ def test_circular_perto_do_bordo_pelo_modelo():
         assert r.resultado.c.verificacoes == []
         assert r.resultado.c1.u_completo < 3.1416 * (50.0 + 4 * r.resultado.d) - 1.0
         assert r.posicao == posicao
+
+
+def _circular(contorno, x, y):
+    """ø 50 em (x; y) m, no Piso 1 com outro contorno."""
+    proj = obra.projeto_puncao()
+    ed = proj.edificios[0]
+    pav = next(p for p in ed.pavimentos if p.nome == "Piso 1")
+    pav.lajes[0].contorno = contorno
+    pilar = next(p for p in ed.pilares if p.nome == "P3")
+    pilar.x, pilar.y = x, y
+    return proj, ed, pav, pilar
+
+
+@pytest.mark.parametrize("contorno, y", [
+    ([(0, 0), (18, 0), (18, 10), (0, 10)], 0.10),                                       # 15 cm do círculo fora da laje
+    ([(0, 0), (18, 0), (18, 10), (0, 10)], 0.0),                                        # o eixo no bordo
+    ([(0, 0), (11.95, 0), (11.95, .30), (12.15, .30), (12.15, 0), (18, 0), (18, 10), (0, 10)], 0.25)])     # o centro fora
+def test_circular_com_parte_fora_da_laje_e_recusado_sem_derrubar_o_pavimento(contorno, y, monkeypatch):
+    """Revisão de 24/12: com parte do círculo fora da laje o C ficava inteiro e as pernas saíam do concreto; com o centro
+    fora, o erro do motor derrubava o pavimento. O pilar é recusado com o motivo, e os outros seguem."""
+    from estructo.puncao import do_modelo as dm
+    from estructo.puncao import do_portico as dp
+    monkeypatch.setattr(dp, "vale", lambda *_a, **_k: False)
+    proj, ed, pav, _p3 = _circular([(float(a), float(b)) for a, b in contorno], 12.0, y)
+    feitos, avisos = dm.processar_pavimento(proj, ed, pav.id)
+    assert "P3" not in {r.nome for r in feitos} and len(feitos) >= 8
+    assert any("P3" in a and "D-2738" in a for a in avisos)
+
+
+def test_circular_faceado_no_bordo_e_aceito():
+    from estructo.puncao import do_modelo as dm
+    quadrado = tuple((float(a), float(b)) for a, b in ((-300, -25), (300, -25), (300, 300), (-300, 300)))
+    dm.conferir_circular_no_bordo("P", 50.0, quadrado)
+    with pytest.raises(dm.ErroPuncao, match="viga"):
+        dm.conferir_circular_no_bordo("P", 50.0, quadrado, com_viga=True)
+    with pytest.raises(dm.ErroPuncao, match="fora da laje"):
+        dm.conferir_circular_no_bordo("P", 51.0, quadrado)
+
+
+def _alinhamentos(posicao, contorno, vazios=()):
+    e = _entrada("Piso 1", "P3")
+    e.pilar.posicao, e.laje.cobrimento = posicao, 2.5
+    e.carregamentos[0].fk = 45.0
+    e.contorno_laje, e.vazios_laje = contorno, vazios
+    return dt.detalhar(calc.calcular(e))
+
+
+def test_circular_longe_do_bordo_tem_o_leque_do_interno():
+    """Revisão de 24/12: com o contorno da laje longe, nada muda (o múltiplo de 4 é só para quando o bordo tira ou corta)."""
+    longe = tuple((float(a), float(b)) for a, b in ((-900, -900), (900, -900), (900, 900), (-900, 900)))
+    com, sem = _alinhamentos("interno", longe), _alinhamentos("interno", None)
+    assert len(com.alinhamentos) == len(sem.alinhamentos) > 0
+    assert [len(a.pernas) for a in com.alinhamentos] == [len(a.pernas) for a in sem.alinhamentos]
+
+
+def test_as_pernas_param_na_primeira_que_o_bordo_tira():
+    """Revisão de 24/12: um vazio de 4 × 5 cm ao lado do alinhamento de 0°, a menos do cobrimento da 2ª perna, tirava só ela,
+    e a 3ª passava a contar como 2ª linha. As pernas param na primeira que não cabe."""
+    longe = tuple((float(a), float(b)) for a, b in ((-900, -900), (900, -900), (900, 900), (-900, 900)))
+    dist = [math.hypot(q.x, q.y) for q in _alinhamentos("interno", longe).alinhamentos[0].pernas]
+    assert len(dist) >= 3
+    x = dist[1]
+    vazio = tuple((float(a), float(b)) for a, b in ((x - 2, 1), (x + 2, 1), (x + 2, 6), (x - 2, 6)))
+    det = _alinhamentos("interno", longe, (vazio,))
+    zero = next(a for a in det.alinhamentos if abs(a.uy) < 1e-9 and a.ux > 0.0)
+    assert [math.hypot(q.x, q.y) for q in zero.pernas] == pytest.approx(dist[:1])
+    assert all(a.pernas for a in det.alinhamentos)
+
+
+def test_a_memoria_diz_que_o_contorno_c_esta_sem_o_momento():
+    from types import SimpleNamespace as NS
+
+    from estructo.puncao import memoria_puncao as mp
+    esforcos = [NS(m_dir_x=3.0, m_dir_y=0.0)]
+    textos = [mp._sem_momento_em_c(NS(entrada=NS(criterios=NS(momento_em_C=c)), esforcos=esforcos)) for c in (False, True)]
+    assert "D-2737" in textos[0][0].texto and textos[1] == []

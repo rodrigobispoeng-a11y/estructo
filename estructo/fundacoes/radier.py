@@ -604,12 +604,12 @@ def verificar_puncao(projeto, edificio, pav, laje, pilares, esforcos: dict, malh
             if ang:
                 rho = [min(rho)] * 2                 # barras globais num pilar girado (D-506)
             cp.posicao = dm.posicao(pav, caixa, d, ang, centro)
-            if cp.circular and cp.posicao != "interno" and not aberto:
-                raise dm.ErroPuncao(f"{pilar.nome}: pilar circular só interno no CalcPunc")
             borda = None
             if aberto:
                 pontos = [dm._girar(q, -ang, centro) if ang else q for q in ((float(z[0]), float(z[1])) for z in laje.contorno)]
                 borda = tuple(((x - centro[0]) * 100.0, (y - centro[1]) * 100.0) for x, y in pontos)
+            if cp.circular and cp.posicao != "interno":
+                dm.conferir_circular_no_bordo(pilar.nome, cp.diametro, borda)
             entrada = calc.Entrada(cp, calc.Laje(h=laje.espessura * 100.0, dx=dx, dy=dy, fck=par.fck, rho_x=rho[0], rho_y=rho[1],
                                                  cobrimento=par.cobrimento * 100.0),
                                    dm.carregamentos(es, frozenset() if borda is not None else cp.livres), calc.ArmaduraPuncao(tipo, phi),

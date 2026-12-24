@@ -494,6 +494,9 @@ def _colapso(res, projeto, edificio, pav, proc, bitolas, max_barras: int = 0) ->
     adicionais completam só essa falta (`lajes.colapso`)."""
     from estructo.lajes import colapso as cl
     from estructo.puncao import do_modelo as pdm
+    do_portico = pdm.esforcos_do_portico(projeto, edificio, pav, [
+        p for p in edificio.pilares if any(p.nome == f.pilar and f.camada.papel == dm.NEGATIVA_PILAR
+                                           for lp in res.lajes.values() for f in lp.faixas_pilar)])
     for lp in res.lajes.values():
         if lp.erro is not None or lp.armacao is None:
             continue
@@ -504,7 +507,7 @@ def _colapso(res, projeto, edificio, pav, proc, bitolas, max_barras: int = 0) ->
             if pilar is None:
                 continue
             try:
-                pp = pdm.puncao_do_pilar(projeto, edificio, pav.id, pilar, proc, lajes=res)
+                pp = pdm.puncao_do_pilar(projeto, edificio, pav.id, pilar, proc, lajes=res, do_portico=do_portico)
             except pdm.ErroPuncao:
                 continue
             if pp.laje_id != lp.laje_id:

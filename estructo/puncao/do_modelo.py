@@ -86,6 +86,7 @@ class PuncaoPilar:
     aci: object | None = None            # FR.7b (D-1242): conferencia_aci.ConferenciaACI, com o critério ligado
     protensao: object | None = None      # LP.7a (D-1236): puncao.protensao.ProtensaoNoPilar, laje protendida
     as_ativa: float | None = None        # cm², cabos dentro do pilar como armadura contra o colapso (20.3.2.6)
+    esforcos_de: str = "grelha do pavimento"      # VI.11e6c (D-2739): "pórtico espacial" no Modelo VI
 
     @property
     def erros(self) -> list[str]:
@@ -376,6 +377,23 @@ def contorno_da_laje(pavimento, laje, centro, angulo: float = 0.0) -> tuple[tupl
     return anel(parte.exterior), tuple(anel(v) for v in parte.interiors)
 
 
+def conferir_circular_no_bordo(nome: str, diametro: float, borda, vazios=(), com_viga: bool = False) -> None:
+    """D-2738: o pilar circular perto do bordo só se verifica com o contorno da laje e com o círculo inteiro dentro dela
+    (cm, no sistema do pilar). Com parte do pilar fora da laje, o contorno C na face e as pernas do leque cairiam fora
+    do concreto: recusado, porque o contorno inteiro ficaria contra a segurança."""
+    if com_viga:
+        raise ErroPuncao(f"{nome}: pilar circular perto do bordo com viga chegando não está implementado (D-2738)")
+    if borda is None:
+        raise ErroPuncao(f"{nome}: pilar circular perto do bordo só com o critério do contorno aberto "
+                         "ligado e o centro sobre a laje (D-2738)")
+    from shapely.geometry import LinearRing, Point, Polygon
+    centro = Point(0.0, 0.0)
+    if not Polygon(borda).covers(centro) or any(LinearRing(a).distance(centro) < diametro / 2.0 - 0.01
+                                                for a in (borda, *vazios)):
+        raise ErroPuncao(f"{nome}: pilar circular com parte da seção fora da laje; aumente a laje até a face do pilar ou "
+                         "verifique à parte (D-2738)")
+
+
 def furos_dos_vazios(vazios: tuple, b: float, h: float, d: float) -> list[geo.Furo]:
     """D-2736: o vazio cercado por lajes vizinhas, a menos de 10d do pilar b × h (cm), também sombreia o contorno como a abertura (19.5.2.6), pelo
     retângulo envolvente. O que envolve parte do pilar fica só com o corte no bordo."""
@@ -571,6 +589,35 @@ def esforcos_do_pilar(proc, pilar_id: str, centro, vigas: frozenset[str] | set[s
                     f -= sum(fb[k + i] * ez[i][2] for i in range(3))
         saida.append(EsforcoPilar(c.nome, f, -my, mx))
     return saida
+
+
+def esforcos_da_puncao(projeto, edificio, pavimento_id: str, proc, pilar, centro, vigas=frozenset(), avisos=None,
+                       do_portico=None) -> tuple[list[EsforcoPilar], str]:
+    """(esforços, de onde vêm). VI.11e6c (D-2739): no Modelo VI, o pilar sem viga toma os esforços do pórtico espacial, como o TQS
+    (`puncao.do_portico`); nos outros casos, os da grelha do pavimento (`esforcos_do_pilar`). `do_portico`: os da planta
+    já lidos por quem calcula a planta inteira."""
+    from estructo.puncao import do_portico as dp
+    if not vigas and dp.vale(projeto, edificio, pavimento_id):
+        if do_portico is None:
+            do_portico = dp.da_planta(projeto, edificio, pavimento_id)
+        lidos = (do_portico or {}).get(pilar.id)
+        if lidos:
+            return [EsforcoPilar(nome, f, -my, mx) for nome, f, mx, my in lidos], "pórtico espacial"
+        if avisos is not None:
+            avisos.append(f"{pilar.nome}: {dp.SEM_PORTICO}")
+    return esforcos_do_pilar(proc, pilar.id, centro, vigas), "grelha do pavimento"
+
+
+def esforcos_do_portico(projeto, edificio, pavimento, pilares) -> dict | None:
+    """Os esforços da planta pelo pórtico para `esforcos_da_puncao`, lidos uma vez ({}: o pórtico não resolveu); None
+    quando a planta não os usa (Modelo IV, critério desligado ou nenhum dos `pilares` sem viga)."""
+    from estructo.puncao import do_portico as dp
+    if not dp.vale(projeto, edificio, pavimento.id):
+        return None
+    secoes = [secao_do_pilar(edificio, pavimento, p) for p in pilares]
+    if not any(s is not None and not vigas_no_pilar(pavimento, s[0]) for s in secoes):
+        return None
+    return dp.da_planta(projeto, edificio, pavimento.id) or {}
 
 
 def girar_esforcos(esforcos: list[EsforcoPilar], angulo: float) -> list[EsforcoPilar]:
@@ -815,8 +862,9 @@ def _taxas_pelas_barras(projeto, edificio, pav, laje, poli, lajes, proc, h, c, p
                              rho_min), origem, lp)
 
 
-def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=None) -> PuncaoPilar:
-    """Monta a entrada, calcula e detalha. ErroPuncao quando o pilar não entra nesta fatia."""
+def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=None, do_portico=None) -> PuncaoPilar:
+    """Monta a entrada, calcula e detalha. ErroPuncao quando o pilar não entra nesta fatia. `do_portico`: os esforços da
+    planta pelo pórtico já lidos (`esforcos_da_puncao`)."""
     from estructo.lajes.processamento import cobrimento_da_laje
     from estructo.vigas.parametros import rho_min_tabela
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
@@ -891,11 +939,10 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=Non
             avisos.append(f"{pilar.nome}: face {f} com viga não cabe como borda livre na posição; o C′ passa por ela "
                           "(CalcPunc D43)")
     aberto = trat.regra == "sem viga" and _sim(_crit(projeto, edificio, "puncao_laje_contorno_aberto", pav.id))
-    if cp_pilar.circular and pos != "interno" and not aberto:
-        raise ErroPuncao(f"{pilar.nome}: pilar circular perto do bordo só com o contorno aberto e sem viga (D-2738)")
     cp_pilar.posicao = pos
     ids_vigas = frozenset(v.id for v in vigas_no_pilar(pav, poli))
-    esf = girar_esforcos(esforcos_do_pilar(proc, pilar.id, centro, ids_vigas), ang)
+    esf, esforcos_de = esforcos_da_puncao(projeto, edificio, pav.id, proc, pilar, centro, ids_vigas, avisos, do_portico)
+    esf = girar_esforcos(esf, ang)
     if not esf:
         raise ErroPuncao("o processamento não tem combinação de ELU")
     minima = str(_crit(projeto, edificio, "puncao_armadura_minima", pav.id))
@@ -925,6 +972,8 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=Non
     borda, vazios = None, ()
     if aberto:
         borda, vazios = contorno_da_laje(pav, laje, centro, ang) or (None, ())
+    if cp_pilar.circular and pos != "interno":
+        conferir_circular_no_bordo(pilar.nome, cp_pilar.diametro, borda, vazios, trat.regra != "sem viga")
     if borda is not None:
         avisos.append(f"{pilar.nome}: contorno em volta do pilar, aberto perto do bordo da laje a meia dimensão do pilar e no máximo a 1,5d (hipótese "
                       "lida nos desenhos do TQS), com o momento M − FSd·e* no centro do contorno aberto (D-2736)")
@@ -934,7 +983,7 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=Non
                            sem_puncao=trat.sem_puncao, direcao_armadura=trat.direcao, faces_viga=trat.faces_viga,
                            contorno_laje=borda, vazios_laje=vazios)
     res = PuncaoPilar(pilar.id, pilar.nome, pav.id, laje.id, pos, centro, entrada, esf, avisos=avisos, angulo=ang,
-                      taxas=taxas, origem_taxas=origem, protensao=prot)
+                      taxas=taxas, origem_taxas=origem, protensao=prot, esforcos_de=esforcos_de)
     res.resultado = calc.calcular(entrada)
     col = res.resultado.colapso
     if prot is not None and col is not None and not col.dispensada:
@@ -1039,9 +1088,10 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, proc=None) -> tupl
         if ids:
             from estructo.lajes import processamento as lpr
             lajes = lpr.processar_pavimento(projeto, edificio, pavimento_id, proc=proc, lajes=ids)
+    do_portico = esforcos_do_portico(projeto, edificio, pav, candidatos)
     for p in candidatos:
         try:
-            saida.append(puncao_do_pilar(projeto, edificio, pavimento_id, p, proc, lajes))
+            saida.append(puncao_do_pilar(projeto, edificio, pavimento_id, p, proc, lajes, do_portico))
         except ErroPuncao as erro:
             avisos.append(f"{pav.nome}: {erro}")
     return saida, avisos

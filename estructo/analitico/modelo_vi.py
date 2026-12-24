@@ -209,33 +209,32 @@ class _Montagem:
           giro em torno da ligação passa pela torção dela, G·J com J = fator·I (D-188);
         - 78 950 tf·m/rad (1 tf = 10 kN) nos dois giros transversais: 4·E·I·Σ(1/Lᵢ), a rotação de barra biengastada, com
           I = x·y³/12 e o E da laje no pórtico, SEM o divisor de rotação da G11.
-        Os dois giros transversais ficam concentrados na ponta do pilar (trecho de 2 mm); o resto da ligação é rígido.
+        A mola transversal está nas DUAS pontas da ligação (VI.11e6c, medido em 24/12/2026 no FOR000xM.RSX e no FOR0001.RSX
+        do EST-OP-LAJES-PUN: o giro relativo entre o nó da laje e o do pilar é (M_i + M_j)/k, e M_j = M_i + V·0,10, porque
+        a ligação sai do centro e só a ponta do pilar volta a ele). Uma barra uniforme de 0,10 m com E·I = k·0,10/2 dá o
+        mesmo giro relativo.
         `faces`: [(nó da face, origem do elo)]; `medidas`: (J, I transversal, material, direção (x, y) da ligação)."""
         j_01, i_01, material, w = medidas
-        comp, curto = 0.10, 0.002
+        comp = 0.10
         c_id = ct.id_curto("N", "vi_laje_lisa", chave, pilar_no)
         p = self.nos[pilar_no]
         # origem própria: o nó da laje não é «pilar» (o nó do pilar da planta de cima ou da P1 da G11 é o do lance)
         self.nos[c_id] = replace(p, id=c_id, origem=tuple(replace(o, motivo="vi_no_laje_lisa") for o in p.origem))
         for face, origem in faces:
             self.elo(c_id, face, origem, "vi_laje_pilar")
-        # rigidez do trecho curto = a da ligação de 0,10 m (G·J/L e E·I/L): seção reduzida na razão dos comprimentos
-        j, i = j_01 * curto / comp, i_01 * curto / comp
+        j, i = j_01, i_01 / 2.0                             # E·i_01/0,10 = k de cada ponta
         sec = ct.id_curto("S", "vi_laje_lisa", ct.arred(j_01), ct.arred(i_01))
         self.secoes.setdefault(sec, ct.SecaoAnalitica(
             sec, "Ligação da laje lisa no pilar (Modelo VI)", 100.0, i, i, 0.0, 0.0, j, False,
             (("J_010", ct.arred(j_01)), ("I_010", ct.arred(i_01))), "tqs_vi_laje_lisa"))
-        offs = []
-        for no, d in ((c_id, comp - curto), (pilar_no, comp)):
-            vet = (ct.arred(d * w[0]), ct.arred(d * w[1]), 0.0)
-            off = ct.id_curto("O", no, vet, "vi_laje_lisa_p1")
-            self.offsets[off] = ct.Offset(off, no, vet, "eixo_pilar",
-                                          (ct.arred(p.x + vet[0]), ct.arred(p.y + vet[1]), p.z), "vi_laje_lisa_p1")
-            offs.append(off)
+        vet = (ct.arred(comp * w[0]), ct.arred(comp * w[1]), 0.0)
+        off = ct.id_curto("O", pilar_no, vet, "vi_laje_lisa_p1")
+        self.offsets[off] = ct.Offset(off, pilar_no, vet, "eixo_pilar",
+                                      (ct.arred(p.x + vet[0]), ct.arred(p.y + vet[1]), p.z), "vi_laje_lisa_p1")
         o = replace(faces[0][1], papel="barra", motivo="vi_laje_lisa_p1", intervalo=None)
         self.novas.append(ct.BarraAnalitica(
             ct.id_curto("B", "vi_laje_lisa", chave, pilar_no), "portico", c_id, pilar_no, (0.0, 0.0, 1.0), sec, material,
-            self.barras[0].formulacao if self.barras else "", (False,) * 6, (False,) * 6, None, None, offs[0], offs[1],
+            self.barras[0].formulacao if self.barras else "", (False,) * 6, (False,) * 6, None, None, None, off,
             tuple((c, (1.0, 1.0, 1.0, 1.0)) for c in CONJUNTOS), "", (o,)))
 
     def sem_elos_da_face(self, face: str) -> None:
@@ -951,12 +950,16 @@ def _medidas_laje_lisa(projeto, edificio, m, g, pav, oc, pilar_no: str, pilar, f
         return None
     poli = contorno_do_pilar(p, lance, topo=True)
     lado_x, lado_y = (max(q[e] for q in poli) - min(q[e] for q in poli) for e in (0, 1))
-    if len(poli) != 4 or abs(abs(pg.area(poli)) - lado_x * lado_y) > 1e-6:
+    circular = getattr(p, "forma", "") == "Circular"      # VI.11e6c: a mesma regra, com o I do círculo (P3 e P11, D-2593)
+    if not circular and (len(poli) != 4 or abs(abs(pg.area(poli)) - lado_x * lado_y) > 1e-6):
         return None
     linhas_y = [(m.nos[no].x, m.nos[no].y) for _g, no, org in faces if org.motivo.startswith("malha_y_")]
+    if circular:                                          # a linha tangente ao círculo não conta (P3: x = 12,25)
+        linhas_y = [q for q in linhas_y if abs(q[1] - m.nos[pilar_no].y) > 0.02]
+    linhas_x = [(m.nos[no].y, m.nos[no].x) for _g, no, org in faces if org.motivo.startswith("malha_x_")]
     material = next((m.materiais[b.material_id] for b in g.barras if b.tipo == "grelha_laje"
                      and faces[0][0] in (b.no_i, b.no_j)), None)
-    if not linhas_y or material is None:
+    if not (linhas_y or linhas_x) or material is None:
         return None
     fator = criterio("portico_fator_modulo")
     ajuste = fator / material.fator_e                  # rigidez com o E do pórtico, seja qual for o do material
@@ -968,16 +971,13 @@ def _medidas_laje_lisa(projeto, edificio, m, g, pav, oc, pilar_no: str, pilar, f
                * m6118.modulo_secante(fck_pilar) / m6118.modulo_secante(material.fck)               # D-183 e D-1661
                * fator_p1_superelemento(fck_pilar, criterio))                                       # D-2597
     comp = 0.10
-    xf, yf = max(linhas_y)                             # última linha y, face de cima
+    # última linha y, face de cima; sem linha y (pilar no bordo da laje), a última linha x, face da direita (VI.11e6c)
+    xf, yf = max(linhas_y) if linhas_y else max(linhas_x)[::-1]
     c = m.nos[pilar_no]
     r = math.hypot(c.x - xf, c.y - yf)
     if r <= 1e-6:
         return None
     w = ((c.y - yf) / r, -(c.x - xf) / r)              # como na ligação da G11 (D-1972): t da face ao centro, w = (t1, −t0)
-    if lado_x > lado_y + 1e-6:
-        m.aviso("VI-LAJE-LISA-HIPOTESE", f"{pilar.nome}: ligação da laje lisa no pilar com o lado maior em x; a regra do TQS "
-                "foi medida só com o lado maior em y (hipótese, D-2593; critério `portico_vi_laje_lisa_no_central`)",
-                pilar.id)
     fator_t = criterio("portico_p1_fator_torcao") or 2.4
     return fator_t * inercia * ajuste, giro_x * comp * ajuste, material.id, w
 
@@ -1151,7 +1151,9 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
             n = m.nos[mapa[gid]]
             perto = min(nos_pilar, key=lambda q: math.hypot(m.nos[q[0]].x - n.x, m.nos[q[0]].y - n.y), default=None)
             if perto is not None and perto[0] != n.id and math.hypot(m.nos[perto[0]].x - n.x,
-                                                                     m.nos[perto[0]].y - n.y) <= _raio_do_pilar(perto[1]):
+                                                                     m.nos[perto[0]].y - n.y) <= _raio_do_pilar(perto[1]) + TOL:
+                # + TOL (24/12/2026): a face no canto exato do pilar (P5 40 × 80 do EST-OP-LAJES-PUN, linha x = 0,70 sobre a
+                # face) ficava solta no arredondamento, e a laje perdia a ligação com o pilar ali
                 if laje_lisa and not nv and org.motivo in ("malha_x_pilar", "malha_y_pilar"):
                     lisas.setdefault(perto[0], (perto[1], []))[1].append((gid, n.id, org))
                     continue

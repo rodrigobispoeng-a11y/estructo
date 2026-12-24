@@ -285,6 +285,7 @@ def test_cota_mudada_de_lugar_reprova(pilares, tmp_path):
 @pytest.mark.usefixtures("secao_laje_antes_d2337")      # D-2337: entrada gravada com a seção cortada no pilar
 @pytest.mark.usefixtures("malha_no_pilar_antes_d2367")  # D-2367: entrada gravada com o G11 nas faces do pilar
 @pytest.mark.usefixtures("elo_rigido_antes_d2419")     # D-2419: entrada gravada com os elos de corpo rígido
+@pytest.mark.usefixtures("bordo_livre_antes_d2739")  # D-2739: entrada gravada com a malha anterior no bordo livre
 def test_modelo_ainda_monta_a_entrada_gravada():
     """M1 a M3: a laje lisa do modelo, processada hoje, monta a mesma `Entrada` que foi ao app (seção, posição, laje,
     d, ρ, armadura e critérios iguais; forças e momentos a 1e-6, em tf e tf·m: a ordem de montagem da grelha muda os

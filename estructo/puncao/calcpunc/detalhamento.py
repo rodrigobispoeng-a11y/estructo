@@ -21,6 +21,7 @@ from estructo.desenho.titulos import TITULO_DETALHE_MM
 import math
 import unicodedata
 from dataclasses import dataclass, field, replace
+from itertools import takewhile
 
 from . import calculo as calc
 from . import geometria as geo
@@ -546,8 +547,8 @@ def alinhamentos_radiais(dados: DadosDetalhe) -> tuple[list[Alinhamento], int, f
     - Faces que não são borda livre: s = mín(se; (π/2)·2d/n_c), o espaçamento do leque medido
       no contorno C′; alinhamentos nas extremidades e igualmente espaçados, com vãos ≤ s.
     - Enquanto o total for menor que as barras do cálculo, n_c aumenta de 1 em todos os cantos.
-    - Pilar circular: N = máx(n; ⌈2π·(D/2 + r)/se⌉) alinhamentos igualmente espaçados. Perto do bordo (VI.11e6b, D-2738), N é múltiplo de 4,
-      saem os que têm o bordo a menos de 2d da face, como as faces voltadas para o bordo do retangular, e N cresce até sobrarem n inteiros; as pernas dos
+    - Pilar circular: N = máx(n; ⌈2π·(D/2 + r)/se⌉) alinhamentos igualmente espaçados. Quando o bordo tira ou corta algum
+      alinhamento (VI.11e6b, D-2738), N é múltiplo de 4, saem os que têm o bordo a menos de 2d da face, como as faces voltadas para o bordo do retangular, e N cresce até sobrarem n inteiros; as pernas dos
       outros param no cobrimento."""
     dist = dados.distancias
     r_ult, n, se = dist[-1], dados.n, dados.se
@@ -555,8 +556,6 @@ def alinhamentos_radiais(dados: DadosDetalhe) -> tuple[list[Alinhamento], int, f
         raio = dados.diametro / 2.0
         total = max(n, math.ceil(2.0 * math.pi * (raio + r_ult) / se - 1e-9))
         while True:
-            if dados.bordos:
-                total = 4 * math.ceil(total / 4)
             als = []
             for i in range(total):
                 a = 2.0 * math.pi * i / total
@@ -564,8 +563,16 @@ def alinhamentos_radiais(dados: DadosDetalhe) -> tuple[list[Alinhamento], int, f
                 x0, y0 = raio * ux, raio * uy
                 livre = _distancia_ao_bordo_na_direcao(dados.bordos, ux, uy) - raio
                 if livre >= 2.0 * dados.d - TOL:
-                    cabem = [r for r in dist if r < livre and _afastado_do_bordo(dados.bordos, x0 + r * ux, y0 + r * uy, dados.delta)]
-                    als.append(Alinhamento(x0, y0, ux, uy, FACE, None, _pernas(x0, y0, ux, uy, cabem)))
+                    # até a primeira que não cabe: as linhas são contadas a partir da face
+                    cabem = list(takewhile(lambda r: r < livre and _afastado_do_bordo(
+                        dados.bordos, x0 + r * ux, y0 + r * uy, dados.delta), dist))
+                    if cabem:
+                        als.append(Alinhamento(x0, y0, ux, uy, FACE, None, _pernas(x0, y0, ux, uy, cabem)))
+            if len(als) == total and all(len(a.pernas) == len(dist) for a in als):
+                return als, 0, None                  # o bordo não tira nem corta nenhum: como o interno
+            if total % 4:
+                total = 4 * math.ceil(total / 4)
+                continue
             if sum(len(a.pernas) == len(dist) for a in als) >= n or not als or total > 40 * n:
                 return als, 0, None
             total += 4

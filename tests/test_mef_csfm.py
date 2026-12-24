@@ -83,16 +83,36 @@ def test_viga_t_do_livro():
     assert r.motivo.startswith("armadura na resistência")                       # «failure of the flexural reinforcement»
 
 
-@pytest.mark.parametrize("estribo,livro", ((12.0, 762), (10.0, 719), (8.0, 636), (6.0, 531)))
-def test_vigas_de_leonhardt_e_walther(estribo, livro):
-    r = _ultima(ec.viga_t_ensaiada(estribo))
+@pytest.mark.parametrize("arrancamento,estribo,livro", ((False, 12.0, 762), (False, 10.0, 719), (False, 8.0, 636), (False, 6.0, 531),
+                                                        (True, 12.0, 762), (True, 10.0, 719), (True, 8.0, 642), (True, 6.0, 487)))
+def test_vigas_de_leonhardt_e_walther(arrancamento, estribo, livro):
+    """Tabela 6.5: modelos M4 (sem o arrancamento) e M1 (com ele). Os estribos da TA11 e da TA12 têm taxa abaixo da crítica."""
+    m = ec.viga_t_ensaiada(estribo)
+    m.armado.arrancamento = arrancamento
+    r = _ultima(m)
     assert r.fator * 100 == pytest.approx(livro, rel=0.07)
-    # as de estribo fino rompem por cisalhamento, sem escoamento pleno da flexão
     flexao = np.array([b.phi == 0.024 for b, *_ in r.plana.segmentos])
-    assert (np.abs(r.sigma_s[-1][flexao]).max() > 450) == (estribo >= 10)
+    if not arrancamento:                              # as de estribo fino param sem escoamento pleno da flexão
+        assert (np.abs(r.sigma_s[-1][flexao]).max() > 450) == (estribo >= 10)
+        return
+    # ruína do modelo M1 no livro (6.2.3): flexão na TA9 e na TA10, ruptura dos estribos na TA11 e na TA12
+    no_estribo = np.abs(r.sigma_s[-1][np.array([b.phi == estribo / 1000 for b, *_ in r.plana.segmentos])]).max()
+    assert (no_estribo > 0.99 * 536) == (estribo < 10)
+
+
+@pytest.mark.parametrize("corpo,malha,livro", (("R500m351", 0.1, 109), ("R500m351", 0.05, 98), ("R500m351", 0.025, 97),
+                                               ("R500m352", 0.1, 116), ("R500m352", 0.05, 103), ("R500m352", 0.025, 101)))
+def test_vigas_de_huber_com_pouco_estribo(corpo, malha, livro):
+    """Tabela 6.13, modelos M0, M1 e M2 (5, 10 e 20 elementos na altura): cortante último e ruptura dos estribos."""
+    m = ec.viga_pouco_estribo(corpo)
+    m.malha.tamanho = malha
+    r = _ultima(m)
+    assert r.fator * 50 == pytest.approx(livro, rel=0.05)
+    assert r.motivo.startswith("armadura na resistência")
 
 
 def test_dente_gerber_ensaiado():
+    """Sem o arrancamento, como o exemplo vem. Com ele dá 636 kN, 21 % acima do ensaio (D-2654)."""
     r = _ultima(ec.dente_gerber())
     assert r.fator * 100 == pytest.approx(524, rel=0.15)
 
@@ -138,6 +158,29 @@ def test_aco_sem_encruamento_e_dados_do_aco_recusados():
             cm.calcular(m, "Referência")
 
 
-def test_estribo_fraco_avisa_que_falta_o_arrancamento():
+def test_estribo_fraco_sem_o_arrancamento_avisa():
     """TA12 (Ø 6 c/ 11,3): taxa de 0,42 % abaixo da crítica de 0,70 % (livro, 6.4.3)."""
-    assert any("6.4.3" in a for a in cm.calcular(ec.viga_t_ensaiada(6.0), "Referência").avisos)
+    m = ec.viga_t_ensaiada(6.0)
+    assert not any("6.4.3" in a for a in cm.calcular(m, "Referência").avisos)
+    m.armado.arrancamento = False
+    assert any("6.4.3" in a for a in cm.calcular(m, "Referência").avisos)
+
+
+def test_lei_do_arrancamento_pelo_equilibrio_da_barra():
+    """Eq. 3.6 contra a integração, ponto a ponto, da barra ancorada dos dois lados de uma fissura: a tensão cai 4·τb/Ø por
+    metro, com τb = 2·fct no trecho elástico e fct no escoado; εm é o alongamento da barra sobre o comprimento que a ancora na
+    ruptura. B500B: fy = 500, ft = 540 MPa, εu = 5 %."""
+    aco, fct, phi = cm.cs.Aco(500.0, 540.0, 0.05, gama_s=1.0), 2.6, 0.010
+
+    def alongamento(s_fissura):
+        total, x, s, dx = 0.0, 0.0, s_fissura, 2e-6
+        while s > 0:
+            total += dx * (s / 200000 if s <= 500 else 500 / 200000 + (s - 500) / aco.Esh)
+            s -= dx * 4 * (fct if s > 500 else 2 * fct) / phi
+            x += dx
+        return total, x
+    _, comprimento = alongamento(540.0)
+    for s in (200.0, 450.0, 500.0, 520.0, 540.0):
+        assert float(cm.eps_m_arrancamento(np.array([s]), aco)[0]) == pytest.approx(alongamento(s)[0] / comprimento, rel=0.002)
+    # na ruptura, a fração da deformação da barra nua que sobra (livro, Fig. 3.2 d: a barra perde a maior parte da ductilidade)
+    assert float(cm.eps_m_arrancamento(np.array([540.0]), aco)[0]) < 0.2 * 0.05

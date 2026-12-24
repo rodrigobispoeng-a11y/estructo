@@ -6,6 +6,7 @@ As hipóteses de comportamento sem referência explícita do Eng. Rodrigo estão
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from typing import Iterable
 
 from estructo.geometria import poligonos as pg
@@ -635,6 +636,79 @@ def lancar_radier(edificio, pavimento_id: str, canto_a: Ponto, canto_b: Ponto, e
         if len(outra.contorno) >= 3 and area_comum(contorno, outra.contorno) > AREA_MINIMA_INTERFERENCIA:
             raise ComandoRecusado(f"o radier ficaria sobre a {outra.nome}")
     return criar(edificio, Laje(nome, contorno=contorno, espessura=float(espessura)), pavimento_id)
+
+
+# --- radier estaqueado (SE.5b) -------------------------------------------------------------------------------------------
+def nomes_de_estacas(edificio, quantos: int) -> list[str]:
+    """Os próximos «En» livres no edifício: os números das estacas dos blocos e os nomes das dos radiers já estão tomados, para a planta de locação
+    e os resultados falarem da mesma estaca."""
+    from estructo.desenho import locacao_estacas as le
+    usados = {f"E{n}" for n in le.numeros_das_estacas(edificio).values()} | le.nomes_nos_radiers(edificio)
+    saida, k = [], 1
+    while len(saida) < quantos:
+        if f"E{k}" not in usados:
+            saida.append(f"E{k}")
+        k += 1
+    return saida
+
+
+def com_aberturas(edificio, laje):
+    """A laje com os shafts dela somados aos furos, para a posição das estacas."""
+    outros = [[tuple(q) for q in a.contorno] for p in edificio.pavimentos for a in p.aberturas if a.laje_id == laje.id]
+    return replace(laje, furos=[*laje.furos, *outros]) if outros else laje
+
+
+def malha_de_estacas(laje, nx: int, ny: int, borda: float, diametro: float) -> list[Ponto]:
+    """Os centros de `nx` × `ny` estacas igualmente espaçadas na caixa do radier, com as de fora a `borda` (m) dele, do eixo à face; uma só numa
+    direção fica no meio. As que não cabem inteiras no concreto (radier em L, furo) saem."""
+    if min(nx, ny) < 1:
+        raise ComandoRecusado("informe ao menos uma estaca em cada direção")
+    xs, ys = [p[0] for p in laje.contorno], [p[1] for p in laje.contorno]
+
+    def linha(a: float, b: float, n: int) -> list[float]:
+        if n == 1:
+            return [(a + b) / 2.0]
+        if b - a - 2.0 * borda <= 0.0:
+            raise ComandoRecusado("a distância à borda não cabe no radier")
+        return [a + borda + k * (b - a - 2.0 * borda) / (n - 1) for k in range(n)]
+    pontos = [(round(x, 4), round(y, 4)) for y in reversed(linha(min(ys), max(ys), ny)) for x in linha(min(xs), max(xs), nx)]
+    aneis = [laje.contorno, *(f for f in laje.furos if len(f) > 2)]
+
+    def cabe(p) -> bool:
+        return (pg.ponto_no_poligono(p, laje.contorno) == pg.DENTRO and all(pg.ponto_no_poligono(p, f) == pg.FORA for f in aneis[1:])
+                and min(pg.distancia_ponto_segmento(p, a, b) for c in aneis for a, b in zip(c, c[1:] + c[:1])) >= diametro / 2.0 - pg.TOL)
+    return [p for p in pontos if cabe(p)]
+
+
+def definir_estacas_radier(edificio, laje_id: str, estacas: list) -> Diferenca:
+    """As estacas do radier passam a ser `estacas` (`EstacaRadier`). Recusa a que sai do concreto, encosta em outra ou repete o nome."""
+    from estructo.modelo.elementos import EstacaRadier, problemas_das_estacas
+    tipo, _p, _i, laje = localizar(edificio, laje_id)
+    if tipo != "Laje":
+        raise ComandoRecusado("escolha a laje do radier")
+    estacas = [EstacaRadier(**e) if isinstance(e, dict) else e for e in estacas]
+    nomes = [e.nome.strip() for e in estacas]
+    repetido = next((n for n in nomes if not n or nomes.count(n) > 1), None)
+    if repetido is not None:
+        raise ComandoRecusado(f"há mais de uma estaca {repetido}" if repetido else "há estaca sem nome")
+    from estructo.modelo import ERRO
+    erro = next((p.mensagem for p in problemas_das_estacas(replace(com_aberturas(edificio, laje), estacas=estacas), "", laje.nome) if p.severidade == ERRO), None)
+    if erro:
+        raise ComandoRecusado(erro.rstrip("."))
+    return Diferenca(f"Estacas do radier {laje.nome}: {len(estacas)}", edificio.id, alterados=alterar(edificio, laje_id, estacas=estacas).alterados)
+
+
+def inserir_estaca_radier(edificio, laje_id: str, ponto: Ponto, modelo=None) -> Diferenca:
+    """Uma estaca no ponto clicado, com os dados de `modelo` (`EstacaRadier`), da última do radier ou, na primeira, os padrões."""
+    from estructo.modelo.elementos import EstacaRadier, _novo_id
+    tipo, _p, _i, laje = localizar(edificio, laje_id)
+    if tipo != "Laje":
+        raise ComandoRecusado("clique dentro de um radier")
+    base = modelo or (laje.estacas[-1] if laje.estacas else EstacaRadier())
+    [nome] = nomes_de_estacas(edificio, 1)
+    nova = replace(base, id=_novo_id(), nome=nome, x=round(float(ponto[0]), 4), y=round(float(ponto[1]), 4))
+    d = definir_estacas_radier(edificio, laje_id, [*laje.estacas, nova])
+    return Diferenca(f"Inserir estaca {nome} no radier {laje.nome}", edificio.id, alterados=d.alterados)
 
 
 # --- Modelo (lote 5) ---------------------------------------------------------------------------------------------------

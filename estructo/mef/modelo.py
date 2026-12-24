@@ -10,6 +10,8 @@ Tipos de análise (graus de liberdade ativos em todos os nós):
 - "placa": laje ou grelha no plano XY (UZ, RX, RY);
 - "espacial": os seis graus de liberdade.
 
+Sólidos (`Solido`) são prismas extrudados de um contorno, só no modelo espacial e sem áreas junto (`malha_solidos`).
+
 Uma área com `abertura = True` recorta as áreas do mesmo plano que a contêm (como no SAP2000).
 """
 from __future__ import annotations
@@ -17,6 +19,8 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass, field, fields, replace
 from itertools import combinations
+
+import numpy as np
 
 from estructo.geometria import secoes as gs
 from estructo.normas import materiais_6118 as mt
@@ -124,6 +128,29 @@ class Area:
     mola: float = 0.0                          # kN/m³, apoio elástico na normal da área (Winkler)
 
 
+BASE, TOPO, LADO = 0, 1, 2                     # faces do sólido: a do contorno desenhado, a oposta e, de 2 em diante, os lados
+
+
+@dataclass
+class Solido:
+    """Prisma reto: o contorno (e os vazios que o atravessam) mais a altura, medida no eixo 3 do contorno (negativa = para o
+    outro lado). O lado `LADO + k` sai do ponto k do contorno para o seguinte; depois deles, os lados dos vazios."""
+    id: int
+    pontos: list[int]
+    altura: float                              # m
+    material: str
+    furos: list[list[int]] = field(default_factory=list)
+
+
+@dataclass
+class VinculoFace:
+    """Os nós da face do sólido (só a parte à vista) presos nas translações marcadas; `mola` é apoio elástico normal."""
+    solido: int
+    face: int
+    gl: tuple[bool, bool, bool] = (False, False, False)
+    mola: float = 0.0                          # kN/m³
+
+
 @dataclass
 class VinculoLinha:
     """Todos os nós da malha no segmento entre dois pontos ficam presos nos GL marcados."""
@@ -162,6 +189,15 @@ class CargaArea:
 
 
 @dataclass
+class CargaFace:
+    """Carga uniforme na parte à vista de uma face de sólido."""
+    caso: str
+    solido: int
+    face: int
+    q: tuple[float, float, float]              # kN/m², global
+
+
+@dataclass
 class CargaLinha:
     """Carga linear no segmento entre dois pontos (borda ou linha de uma área), variando de `qa` a `qb`."""
     caso: str
@@ -169,6 +205,27 @@ class CargaLinha:
     b: int
     qa: tuple[float, float, float]             # kN/m, global
     qb: tuple[float, float, float]
+
+
+@dataclass
+class Hidrostatica:
+    """Pressão γ·(nível − Z) abaixo do nível, zero acima. No 3D e na placa, sobre a área `area`, no sentido do eixo 3 dela, ou
+    sobre a face `face` do sólido `solido`, para dentro dele; no plano X × Z, sobre a linha dos pontos `a` a `b`, com a largura de
+    influência, empurrando para a direita de quem vai de `a` para `b`. `inverter` troca o sentido. Com `gama` = γ·K, é o empuxo de um solo."""
+    caso: str
+    nivel: float                               # m, cota Z
+    gama: float = 10.0                         # kN/m³ (água, NBR 6120:2019)
+    area: int = 0
+    a: int = 0
+    b: int = 0
+    inverter: bool = False
+    largura: float = 1.0                       # m, só na linha
+    solido: int = 0
+    face: int = LADO
+
+    def pressao(self, z):
+        """kN/m² na cota `z`."""
+        return self.gama * np.maximum(self.nivel - np.asarray(z, float), 0.0)
 
 
 @dataclass
@@ -195,6 +252,7 @@ class ConcretoArmado:
     ftk: float = 540.0
     eps_uk: float = 0.05
     enrijecimento: bool = True                 # enrijecimento à tração entre fissuras (TCM)
+    arrancamento: bool = True                  # nas barras de taxa abaixo da crítica, o modelo de arrancamento (POM)
 
 
 @dataclass
@@ -207,7 +265,7 @@ class Combinacao:
 @dataclass
 class Malha:
     tamanho: float = 0.25                      # m, lado máximo do elemento de área
-    divisoes_barra: int = 8                    # trechos mínimos por barra (só para a deformada e os diagramas)
+    divisoes_barra: int = 8                    # trechos mínimos por barra (deformada, diagramas e massa dos modos; com o P-Δ, ao menos 8)
 
 
 @dataclass
@@ -216,6 +274,7 @@ class Modelo:
     tipo: str = PLANO
     deformacao_plana: bool = False
     cortante_barras: bool = True                # deformação por cortante das barras (Timoshenko)
+    p_delta: bool = False                       # cada combinação em segunda ordem geométrica
     cortante_dos_medios: bool = False           # Q das placas pelos momentos médios nos nós, não por elemento (D-2652)
     materiais: list[Material] = field(default_factory=lambda: [concreto(30), aco()])
     secoes: list[SecaoBarra] = field(default_factory=lambda: [SecaoBarra("20 × 50", "C30")])
@@ -223,14 +282,19 @@ class Modelo:
     pontos: list[Ponto] = field(default_factory=list)
     barras: list[Barra] = field(default_factory=list)
     areas: list[Area] = field(default_factory=list)
+    solidos: list[Solido] = field(default_factory=list)
     vinculos_linha: list[VinculoLinha] = field(default_factory=list)
+    vinculos_face: list[VinculoFace] = field(default_factory=list)
     casos: list[Caso] = field(default_factory=lambda: [Caso("Peso próprio", PERMANENTE, 1.0),
                                                         Caso("Permanente"), Caso("Variável", VARIAVEL)])
     cargas_ponto: list[CargaPonto] = field(default_factory=list)
     cargas_barra: list[CargaBarra] = field(default_factory=list)
     cargas_area: list[CargaArea] = field(default_factory=list)
     cargas_linha: list[CargaLinha] = field(default_factory=list)
+    cargas_face: list[CargaFace] = field(default_factory=list)
+    hidrostaticas: list[Hidrostatica] = field(default_factory=list)
     combinacoes: list[Combinacao] = field(default_factory=list)
+    massa: dict[str, float] = field(default_factory=dict)       # caso → fator, para os modos; vazio = permanentes inteiros
     armaduras: list[Armadura] = field(default_factory=list)
     armado: ConcretoArmado = field(default_factory=ConcretoArmado)
     malha: Malha = field(default_factory=Malha)
@@ -244,6 +308,24 @@ class Modelo:
 
     def area(self, k: int) -> Area:
         return _por(self.areas, "id", k, "área")
+
+    def solido(self, k: int) -> Solido:
+        return _por(self.solidos, "id", k, "sólido")
+
+    def prisma(self, s: Solido) -> tuple[np.ndarray, list[np.ndarray], np.ndarray]:
+        """(contorno (n, 3), vazios, vetor da base ao topo) do sólido."""
+        from estructo.mef.malha import eixos_da_area
+        base, *furos = (np.array([self.ponto(k).xyz for k in c], float) for c in (s.pontos, *s.furos))
+        return base, furos, s.altura * eixos_da_area(base, f"Sólido {s.id}", "")[2]
+
+    def pontos_do_topo(self, s: Solido) -> list[int]:
+        """Ids dos pontos do modelo sobre os vértices do topo (os que existem; nenhum se o contorno não fecha uma base plana)."""
+        try:
+            base, furos, d = self.prisma(s)
+        except ModeloInvalido:
+            return []
+        alvo = np.concatenate([base, *furos]) + d
+        return [p.id for p in self.pontos if np.abs(alvo - p.xyz).max(axis=1).min() <= 1e-4]
 
     def material(self, nome: str) -> Material:
         return _por(self.materiais, "nome", nome, "material")
@@ -264,6 +346,43 @@ class Modelo:
         self.pontos.append(Ponto(_proximo(self.pontos), x, y, z))
         return self.pontos[-1].id
 
+    def mover_ponto(self, k: int, xyz) -> None:
+        """Muda a posição do ponto; o topo dos sólidos que têm nele um vértice da base vai junto. Recusa, sem mudar nada, o ponto do topo e
+        a posição que tira a base do plano."""
+        antes = {p.id: p.xyz for p in self.pontos}
+        topos = {}
+        for s in self.solidos:
+            try:
+                base, furos, d = self.prisma(s)
+            except ModeloInvalido:                               # já estava torto no arquivo: não impede a mudança, que pode consertá-lo
+                continue
+            topos[s.id] = [next((p.id for p in self.pontos if max(abs(np.array(p.xyz) - v)) <= 1e-4), None)
+                           for v in np.concatenate([base, *furos]) + d]
+            if k in topos[s.id]:
+                raise ModeloInvalido(f"o ponto {k} é do topo do sólido {s.id}: mova o ponto da base, que leva o do topo junto")
+
+        def por(i, v) -> None:
+            p = self.ponto(i)
+            p.x, p.y, p.z = (float(c) for c in v)
+        try:
+            por(k, xyz)
+            if any(max(abs(a - b) for a, b in zip(self.ponto(i).xyz, xyz)) <= 1e-4 for s in self.solidos
+                   for c in (s.pontos, *s.furos) if k in c for i in c if i != k):
+                raise ModeloInvalido(f"o ponto {k} cairia em cima de outro do mesmo sólido")
+            bons = [s for s in self.solidos if s.id in topos]
+            for _ in bons:                                       # um sólido em cima do outro: a mudança sobe por eles
+                for s in bons:
+                    base, furos, d = self.prisma(s)
+                    for i, v in zip(topos[s.id], np.concatenate([base, *furos]) + d):
+                        if i is not None:
+                            por(i, v)
+            for s in bons:
+                self.prisma(s)
+        except ModeloInvalido:
+            for i, v in antes.items():
+                por(i, v)
+            raise
+
     def nova_barra(self, a, b, secao: str | None = None) -> Barra | None:
         i, j = self.ponto_em(a), self.ponto_em(b)
         if i == j or any({i, j} == {q.i, q.j} for q in self.barras):
@@ -279,10 +398,52 @@ class Modelo:
                                abertura))
         return self.areas[-1]
 
-    def apagar(self, pontos=(), barras=(), areas=()) -> None:
+    def novo_solido(self, contorno, altura: float, material: str | None = None, furos=()) -> Solido | None:
+        """O prisma e os pontos do topo dele, para apoiar, carregar e desenhar em cima."""
+        ids, *vazios = ([*dict.fromkeys(self.ponto_em(p) for p in c)] for c in (contorno, *furos))
+        if len(ids) < 3 or any(len(v) < 3 for v in vazios) or abs(altura) < 1e-3:
+            return None
+        s = Solido(_proximo(self.solidos), ids, float(altura), material or self.materiais[0].nome, vazios)
+        base, vaz, d = self.prisma(s)
+        for p in np.concatenate([base, *vaz]) + d:
+            self.ponto_em(p)
+        self.solidos.append(s)
+        return s
+
+    def extrudar(self, areas, altura: float) -> list[Solido]:
+        """Troca cada área pelo prisma dela, com as aberturas que estão dentro dela e o material da espessura."""
+        from estructo.mef import malha as mm
+        novos, usadas = [], set()
+        for a in [a for a in self.areas if a.id in set(areas) and not a.abertura]:
+            f = mm._Face(a, np.array([self.ponto(k).xyz for k in a.pontos], float))
+            furos = []
+            for v in self.areas:
+                if v.abertura:
+                    c = np.array([self.ponto(k).xyz for k in v.pontos], float)
+                    if f.no_plano(c).all() and f.dentro(f.local(c.mean(axis=0)))[0]:
+                        furos.append(c)
+                        usadas.add(v.id)
+            s = self.novo_solido([self.ponto(k).xyz for k in a.pontos], altura, self.espessura(a.espessura).material, furos)
+            if s is not None:
+                novos.append(s)
+                usadas.add(a.id)
+        fica = {p for s in novos for c in (s.pontos, *s.furos) for p in c}
+        guardados = [p for p in self.pontos if p.id in fica]
+        self.apagar(areas=usadas)
+        ja = {p.id for p in self.pontos}
+        self.pontos = sorted(self.pontos + [p for p in guardados if p.id not in ja], key=lambda p: p.id)
+        return novos
+
+    def apagar(self, pontos=(), barras=(), areas=(), solidos=()) -> None:
         """Apaga os elementos, o que se apoia neles e os pontos que ficaram soltos por causa disso."""
-        pontos, barras, areas = set(pontos), set(barras), set(areas)
+        pontos, barras, areas, solidos = set(pontos), set(barras), set(areas), set(solidos)
         tocados = set(pontos)
+        topos = {s.id: self.pontos_do_topo(s) for s in self.solidos}
+        do_solido = {s.id: {p for c in (s.pontos, *s.furos) for p in c} for s in self.solidos}
+        for k, base in do_solido.items():
+            if k in solidos or base & pontos:
+                solidos.add(k)
+                tocados |= base | set(topos[k])
         for b in self.barras:
             if b.id in barras or {b.i, b.j} & pontos:
                 barras.add(b.id)
@@ -293,7 +454,9 @@ class Modelo:
                 tocados |= set(a.pontos)
         self.barras = [b for b in self.barras if b.id not in barras]
         self.areas = [a for a in self.areas if a.id not in areas]
+        self.solidos = [s for s in self.solidos if s.id not in solidos]
         usados = {p for b in self.barras for p in (b.i, b.j)} | {p for a in self.areas for p in a.pontos}
+        usados |= {p for s in self.solidos for p in do_solido[s.id] | set(topos[s.id])}
         fora = {p for p in tocados if p in pontos or p not in usados}
         self.pontos = [p for p in self.pontos if p.id not in fora]
         self.vinculos_linha = [v for v in self.vinculos_linha if not {v.a, v.b} & fora]
@@ -301,13 +464,23 @@ class Modelo:
         self.cargas_linha = [c for c in self.cargas_linha if not {c.a, c.b} & fora]
         self.cargas_barra = [c for c in self.cargas_barra if c.barra not in barras]
         self.cargas_area = [c for c in self.cargas_area if c.area not in areas]
+        self.hidrostaticas = [c for c in self.hidrostaticas if c.area not in areas and c.solido not in solidos
+                              and not {c.a, c.b} & fora]
+        self.cargas_face = [c for c in self.cargas_face if c.solido not in solidos]
+        self.vinculos_face = [v for v in self.vinculos_face if v.solido not in solidos]
 
-    def replicar(self, barras, areas, passo, vezes: int = 1, cargas: bool = True, apoios: bool = False) -> None:
-        """Copia barras e áreas (ids) `vezes` vezes com o passo (m), com as cargas e os apoios quando pedido."""
+    def replicar(self, barras, areas, passo, vezes: int = 1, cargas: bool = True, apoios: bool = False,
+                 solidos=()) -> None:
+        """Copia barras, áreas e sólidos (ids) `vezes` vezes com o passo (m), com as cargas e os apoios quando pedido."""
         bs, ar = [b for b in self.barras if b.id in barras], [a for a in self.areas if a.id in areas]
-        pts = list(dict.fromkeys([p for b in bs for p in (b.i, b.j)] + [p for a in ar for p in a.pontos]))
+        so = [s for s in self.solidos if s.id in solidos]
+        pts = list(dict.fromkeys([p for b in bs for p in (b.i, b.j)] + [p for a in ar for p in a.pontos]
+                                 + [p for s in so for c in (s.pontos, *s.furos, self.pontos_do_topo(s)) for p in c]))
         cp, cb = [c for c in self.cargas_ponto if c.ponto in pts], [c for c in self.cargas_barra if c.barra in barras]
         ca, cl = [c for c in self.cargas_area if c.area in areas], [c for c in self.cargas_linha if {c.a, c.b} <= set(pts)]
+        ha = [c for c in self.hidrostaticas if c.area in areas]
+        cf, hs, vf = ([x for x in lista if x.solido in solidos] for lista in (self.cargas_face, self.hidrostaticas, self.vinculos_face))
+        hl = [c for c in self.hidrostaticas if c.a and {c.a, c.b} <= set(pts)]
         vl = [v for v in self.vinculos_linha if {v.a, v.b} <= set(pts)]
         aco = self._armaduras_das_areas(ar)
         for k in range(1, vezes + 1):
@@ -324,11 +497,21 @@ class Modelo:
                     n.mola = a.mola if apoios else 0.0
                     if cargas:
                         self.cargas_area += [replace(c, area=n.id) for c in ca if c.area == a.id]
+                        self.hidrostaticas += [replace(c, area=n.id) for c in ha if c.area == a.id]
+            for s in so:
+                n = Solido(_proximo(self.solidos), [novo[p] for p in s.pontos], s.altura, s.material, [[novo[p] for p in c] for c in s.furos])
+                self.solidos.append(n)
+                if cargas:
+                    self.cargas_face += [replace(c, solido=n.id) for c in cf if c.solido == s.id]
+                    self.hidrostaticas += [replace(c, solido=n.id) for c in hs if c.solido == s.id]
+                if apoios:
+                    self.vinculos_face += [replace(v, solido=n.id) for v in vf if v.solido == s.id]
             for a in aco:
                 self.nova_armadura(*([x + k * d for x, d in zip(v, passo)] for v in (a.p, a.q)), a.phi, a.n, a.vezes, a.passo)
             if cargas:
                 self.cargas_ponto += [replace(c, ponto=novo[c.ponto]) for c in cp]
                 self.cargas_linha += [replace(c, a=novo[c.a], b=novo[c.b]) for c in cl]
+                self.hidrostaticas += [replace(c, a=novo[c.a], b=novo[c.b]) for c in hl]
             if apoios:
                 for p, q in novo.items():
                     self.ponto(q).vinculo, self.ponto(q).molas = self.ponto(p).vinculo, self.ponto(p).molas
@@ -352,10 +535,11 @@ class Modelo:
 
     def apagar_caso(self, nome: str) -> None:
         self.casos = [c for c in self.casos if c.nome != nome]
-        for lista in ("cargas_ponto", "cargas_barra", "cargas_area", "cargas_linha"):
+        for lista in CARGAS:
             setattr(self, lista, [c for c in getattr(self, lista) if c.caso != nome])
         for c in self.combinacoes:
             c.fatores.pop(nome, None)
+        self.massa.pop(nome, None)
 
     def renomear_caso(self, antigo: str, novo: str) -> None:
         if antigo == novo:
@@ -365,12 +549,13 @@ class Modelo:
         for c in self.casos:
             if c.nome == antigo:
                 c.nome = novo
-        for lista in (self.cargas_ponto, self.cargas_barra, self.cargas_area, self.cargas_linha):
-            for c in lista:
+        for lista in CARGAS:
+            for c in getattr(self, lista):
                 if c.caso == antigo:
                     c.caso = novo
         for c in self.combinacoes:
             c.fatores = {novo if k == antigo else k: v for k, v in c.fatores.items()}
+        self.massa = {novo if k == antigo else k: v for k, v in self.massa.items()}
 
     # ------------------------------------------------------------------ arquivo
     def para_texto(self) -> str:
@@ -386,15 +571,19 @@ class Modelo:
             for nome, tipo in _LISTAS.items():
                 d[nome] = [_objeto(tipo, item) for item in d.get(nome, [])]
             d["malha"] = _objeto(Malha, d.get("malha", {}))
-            d["armado"] = _objeto(ConcretoArmado, d.get("armado", {}))
+            # o arquivo de antes do arrancamento abre como foi calculado, sem ele
+            d["armado"] = _objeto(ConcretoArmado, {"arrancamento": False, **d["armado"]} if d.get("armado") else {})
             return _objeto(cls, d)
         except (KeyError, TypeError, AttributeError, json.JSONDecodeError) as erro:
             raise ModeloInvalido("o arquivo não é um modelo de elementos finitos do Estructo") from erro
 
 
+CARGAS = ("cargas_ponto", "cargas_barra", "cargas_area", "cargas_linha", "cargas_face", "hidrostaticas")
 _LISTAS = {"materiais": Material, "secoes": SecaoBarra, "espessuras": Espessura, "pontos": Ponto, "barras": Barra,
            "areas": Area, "vinculos_linha": VinculoLinha, "casos": Caso, "cargas_ponto": CargaPonto,
-           "cargas_barra": CargaBarra, "cargas_area": CargaArea, "cargas_linha": CargaLinha, "combinacoes": Combinacao,
+           "cargas_barra": CargaBarra, "cargas_area": CargaArea, "cargas_linha": CargaLinha,
+           "cargas_face": CargaFace, "hidrostaticas": Hidrostatica, "solidos": Solido, "vinculos_face": VinculoFace,
+           "combinacoes": Combinacao,
            "armaduras": Armadura}
 _TUPLAS = ("vinculo", "molas", "gl", "psi", "f", "p", "q", "qa", "qb", "passo")
 

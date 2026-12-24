@@ -59,6 +59,19 @@ class VerifFuro:
     # V.6c4b2 (D-2700): folga até a barra real mais próxima (None: armação ainda não conferida) e a que ela tem de ter
     folga_real: float | None = None
     cobrimento: float = 0.0           # cm
+    # P.12e5: momento que muda de sinal no trecho: a mesma verificação com o maior |Md| do outro sinal, em que o banzo
+    # tracionado e o comprimido trocam de lugar
+    oposta: "ArmaduraFuro | None" = None
+
+    @property
+    def armaduras(self) -> "tuple[ArmaduraFuro, ...]":
+        """As verificações pelo modelo de dois banzos: a do maior |Md| e, se o momento muda de sinal, a do outro."""
+        return tuple(a for a in (self.armadura, self.oposta) if a is not None)
+
+    @property
+    def resiste(self) -> bool:
+        """A seção com o furo resiste com os dois sinais do momento (verdadeiro também sem armadura calculada)."""
+        return all(a.ok for a in self.armaduras)
 
     @property
     def dimensao(self) -> float:
@@ -213,13 +226,14 @@ def conferir(res, folgas: dict[str, float | None]) -> tuple[VerifFuro, ...]:
     próxima (`armacao.folgas_dos_furos`; None quando as barras não formam arranjo: fica a estimativa). O furo que muda
     de situação ganha ou perde a armadura do modelo de dois banzos."""
     from dataclasses import replace
-    return armar(res, tuple(replace(v, folga_real=folgas.get(v.furo.nome), armadura=None) for v in res.furos))
+    return armar(res, tuple(replace(v, folga_real=folgas.get(v.furo.nome), armadura=None, oposta=None)
+                            for v in res.furos))
 
 
 def avisos_dos_furos(verif) -> tuple[str, ...]:
     """Os avisos dos furos no dimensionamento: a condição que falha e o que não fecha no modelo de dois banzos."""
     return (tuple(a for a in (v.aviso() for v in verif) if a)
-            + tuple(a for v in verif if v.armadura is not None for a in v.armadura.avisos))
+            + tuple(a for v in verif for a in dict.fromkeys(a for arm in v.armaduras for a in arm.avisos)))
 
 
 # ---------------------------------------------------------------- V.6c4b1: armadura do furo que não dispensa
@@ -236,6 +250,8 @@ def avisos_dos_furos(verif) -> tuple[str, ...]:
 #   - cortante de cada banzo pelo Modelo I (17.4.2.2), Vc só no banzo comprimido, com a mínima de 17.4.1.1.1;
 #   - estribos de suspensão de cada lado da abertura para toda a cortante: Asw = Vd/fywd, numa faixa igual ao menor
 #     banzo (≥ 10 cm);
+#   - momento que muda de sinal no trecho (P.12e5): cada sinal é verificado à parte, com o maior |Md| dele e a mesma
+#     cortante, e o reforço de cada banzo cobre os dois;
 #   - barras horizontais acima e abaixo da abertura, ancoradas ℓb além das bordas; só barras horizontais e verticais,
 #     dentro do gabarito (Eng. Rodrigo, 05/11/2026: sem barras a 45°).
 
@@ -360,31 +376,35 @@ def dimensionar(nome: str, hs: float, hi: float, a: float, h: float, bw: float, 
                         est_s, est_i, calc_s, calc_i)
 
 
-def esforcos_no_furo(res, f: FuroNaViga) -> tuple[float, float]:
-    """Md (kN·m, + traciona embaixo) e Vd (kN) no trecho do furo: o maior |M| e o maior |V| das bordas e do centro
-    (envoltória de ELU), a favor da segurança."""
+def esforcos_no_furo(res, f: FuroNaViga) -> tuple[float, float, float]:
+    """Md, Md do outro sinal (kN·m, + traciona embaixo) e Vd (kN) no trecho do furo: o maior |M|, o maior |M| de sinal
+    contrário (0 quando o momento não muda de sinal) e o maior |V| das bordas e do centro (envoltória de ELU), a favor da
+    segurança."""
     env = res.envoltoria
     rx = f.largura / 2.0
     xs = [min(max(x, env.x[0]), env.x[-1]) for x in (f.s - rx, f.s, f.s + rx)]
     mx = max(_interp(env.x, env.m_max, x) for x in xs)
     mn = min(_interp(env.x, env.m_min, x) for x in xs)
     vv = max(max(abs(_interp(env.x, env.v_max, x)), abs(_interp(env.x, env.v_min, x))) for x in xs)
-    return (mx if abs(mx) >= abs(mn) else mn), vv
+    md, outro = (mx, mn) if abs(mx) >= abs(mn) else (mn, mx)
+    return md, (outro if mx > M_DESPREZIVEL and mn < -M_DESPREZIVEL else 0.0), vv
 
 
 def armar(res, verif: tuple[VerifFuro, ...]) -> tuple[VerifFuro, ...]:
-    """Dimensiona os furos que respeitam a distância às faces e não dispensam a verificação."""
+    """Dimensiona os furos que respeitam a distância às faces e não dispensam a verificação, com o maior |Md| do trecho
+    e, se o momento muda de sinal, também com o do outro sinal (P.12e5)."""
     from dataclasses import replace
     pv, ent = res.parametros, res.entrada
     saida = []
     for v in verif:
         if v.ok_borda and not v.dispensa:
-            md, vd = esforcos_no_furo(res, v.furo)
+            md, outro, vd = esforcos_no_furo(res, v.furo)
             hs, hi = v.furo.topo * CM, (ent.h - v.furo.topo - v.furo.altura) * CM
-            arm = dimensionar(v.furo.nome, hs, hi, v.furo.largura * CM, ent.h * CM, ent.b * CM,
-                              pv.cobrimento * CM, pv.fck, pv.fyk, pv.fywk, md * CM, vd, pv.phi_estribo, pv.phi_long,
-                              pv.crit, getattr(pv, "furo_estribo_banzo_min", 0.0) * CM)
-            v = replace(v, armadura=arm)
+            arm, oposta = (dimensionar(v.furo.nome, hs, hi, v.furo.largura * CM, ent.h * CM, ent.b * CM,
+                                       pv.cobrimento * CM, pv.fck, pv.fyk, pv.fywk, m * CM, vd, pv.phi_estribo,
+                                       pv.phi_long, pv.crit, getattr(pv, "furo_estribo_banzo_min", 0.0) * CM)
+                           if m is not None else None for m in (md, outro or None))
+            v = replace(v, armadura=arm, oposta=oposta)
         saida.append(v)
     return tuple(saida)
 
@@ -415,7 +435,20 @@ def relatorio(v: VerifFuro) -> tuple[bool, list[str]]:
     if a is None:
         linhas.append("NÃO ATENDE: seção com o furo não verificada.")
         return False, linhas
-    linhas += [
+    if v.oposta is not None:
+        linhas.append("O momento muda de sinal no trecho do furo: a seção é verificada com os dois sinais"
+                      + (" e o reforço cobre os dois." if v.resiste else "."))
+    for a in v.armaduras:
+        linhas += _linhas_da_armadura(a)
+    linhas += list(dict.fromkeys(t for a in v.armaduras for t in a.avisos))
+    linhas.append("Seção remanescente: ATENDE aos esforços solicitantes." if v.resiste else
+                  "Seção remanescente: NÃO ATENDE aos esforços solicitantes; mova ou reduza o furo.")
+    return v.resiste, linhas
+
+
+def _linhas_da_armadura(a: ArmaduraFuro) -> list[str]:
+    """As linhas do `relatorio` de uma verificação pelo modelo de dois banzos (um sinal do momento)."""
+    return [
         f"Esforços no trecho do furo (ELU): Md = {_n(a.md / CM, 2)} kN·m, Vd = {_n(a.vd, 1)} kN",
         f"Banzos: superior {_n(a.hs)} cm, inferior {_n(a.hi)} cm, braço z = {_n(a.z)} cm, N = {_n(a.n, 1)} kN",
         f"{'✓' if a.sigma_comprimido <= a.sigma_lim + 1e-9 else '✗'} banzo comprimido: σ = "
@@ -427,8 +460,4 @@ def relatorio(v: VerifFuro) -> tuple[bool, list[str]]:
         f"Armadura do banzo tracionado: As = {_n(a.as_tracionado, 2)} cm²; estribos: {_n(a.asw_sup, 2)} cm²/m em "
         f"cima e {_n(a.asw_inf, 2)} cm²/m embaixo; suspensão {_n(a.asw_suspensao, 2)} cm² de cada lado",
         *([f"Banzo de {'cima' if not a.estribo_sup else 'baixo'} sem altura para estribo: a cortante vai toda para o "
-           "outro banzo (procedimento França 9452)"] if a.estribo_sup != a.estribo_inf else []),
-        *a.avisos,
-        "Seção remanescente: ATENDE aos esforços solicitantes." if a.ok else
-        "Seção remanescente: NÃO ATENDE aos esforços solicitantes; mova ou reduza o furo."]
-    return a.ok, linhas
+           "outro banzo (procedimento França 9452)"] if a.estribo_sup != a.estribo_inf else [])]

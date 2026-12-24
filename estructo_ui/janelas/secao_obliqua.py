@@ -44,6 +44,8 @@ from estructo_ui.ferramenta_isolada import (
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
 from estructo_ui.exportar_calculadora import Exportador
+from estructo_ui.janelas.cenas_calculadoras import secao_avulsa
+from estructo_ui.janelas.esquema_3d import ComEsquema3D, QuadroEsquema
 
 CLASSES = (20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90)
 BITOLAS_L = (10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0)
@@ -69,7 +71,7 @@ def _combo(nome, opcoes, atual, rotulos=None) -> QComboBox:
     return c
 
 
-class DesenhoSecao(QWidget):
+class DesenhoSecao(ComEsquema3D, QWidget):
     """Contorno da seção com as barras numeradas (na ordem da tabela) e a cota da largura; fundo do tema."""
 
     def __init__(self, parent=None) -> None:
@@ -289,7 +291,8 @@ class JanelaSecaoObliqua(QDialog):
         caixa_secao = QWidget()
         cs_ = QVBoxLayout(caixa_secao)
         cs_.setContentsMargins(0, 0, 0, 0)
-        cs_.addWidget(self.desenho)
+        # P.12f2: abre na seção, que numera as barras da tabela; o 3D cotado fica no outro botão
+        cs_.addWidget(QuadroEsquema(self.desenho, lambda: secao_avulsa(self.desenho.secao), "Seção", abrir_3d=False))
         cs_.addWidget(self.saida)
         for w in (g_mat, g_sec, g_sol, cartao(caixa_secao, "Seção e resultado")):
             coluna.addWidget(w)

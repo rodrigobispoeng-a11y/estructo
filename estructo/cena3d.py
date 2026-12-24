@@ -523,6 +523,7 @@ class Cena3D:
                 self.cores, self.cores_grupos = {}, {}
                 self.renderer.definir_cores({})
             self.ocultos_grupos = frozenset()
+            self.definir_mapa(None)                # R.12: o mapa é do resultado do outro edifício
         self.edificio = edificio
         if self.recorte_em_segundo_plano:
             self.por_elemento = {}
@@ -646,7 +647,7 @@ class Cena3D:
         isolamento_saiu = self.isolados is not None and not any(self.existe(i) for i in self.isolados)
         if isolamento_saiu:
             self.isolados = None                 # o último isolado foi apagado: a vista não fica vazia
-        if (isolamento_saiu or self.ocultos or self.isolados is not None or self.transparentes
+        if (isolamento_saiu or self.ocultos or self.isolados is not None or self.transparentes or self.mapa_cores is not None
                 or self.solido != SOLIDO_NORMAL):     # K.5: elemento novo também sai desligado ou transparente
             self._avisar_visibilidade()     # elemento que voltou pelo desfazer volta oculto ou transparente
         return afetados
@@ -823,6 +824,9 @@ class Cena3D:
         return frozenset(i for i in fora if self.existe(i))
 
     def _avisar_visibilidade(self) -> None:
+        definir_apagados = getattr(self.renderer, "definir_apagados", None)
+        if definir_apagados is not None:
+            definir_apagados(self.apagados())
         transparentes = frozenset(i for i in self.transparentes if self.existe(i))
         opacidades = {i: self.opacidade(i) for i in transparentes}
         escondidos_render = self.escondidos()
@@ -883,9 +887,36 @@ class Cena3D:
         self.renderer.definir_cores(self.cores_efetivas())
         return self.cores
 
+    mapa_cores: dict[str, Cor] | None = None        # R.12: cor por resultado (elemento ou peça); None = desligado
+
+    def definir_mapa(self, cores: dict[str, Cor] | None) -> None:
+        """R.12: com o mapa ligado só valem as cores dele, e quem não está nele vira um vulto fora do clique. As cores,
+        o ocultar e a transparência do usuário ficam guardados e voltam ao desligar."""
+        if cores == self.mapa_cores:
+            return
+        self.mapa_cores = cores
+        self.renderer.definir_cores(self.cores_efetivas())
+        self._avisar_visibilidade()
+
+    def apagados(self) -> frozenset[str]:
+        """R.12: os elementos e peças sem cor no mapa ligado."""
+        mapa = self.mapa_cores
+        if mapa is None:
+            return frozenset()
+        saida = set()
+        for e in self.por_elemento:
+            if e in mapa:
+                continue
+            pecas = self.pecas_de(e)
+            fora = [k for k in pecas if k not in mapa]
+            saida.update([e] if len(fora) == len(pecas) else fora)
+        return frozenset(saida)
+
     def cores_efetivas(self) -> dict[str, Cor]:
         """As cores dos grupos do organizador com as cores próprias por cima: a cor dada a um elemento vence a do grupo
         das peças dele (a peça vence o elemento na busca, por isso as peças do grupo pintadas pelo usuário saem)."""
+        if self.mapa_cores is not None:
+            return dict(self.mapa_cores)
         grupos = {c: v for c, v in self.cores_grupos.items()
                   if c not in self.cores and elemento_da_chave(c) not in self.cores}
         return grupos | dict(self.cores)

@@ -79,6 +79,7 @@ from estructo_ui.principal.comum import (  # noqa: F401 — reexportados (testes
 )
 from estructo_ui.principal.detalhes_tipicos import DetalhesTipicosMixin
 from estructo_ui.principal.edicao import EdicaoPlantaMixin
+from estructo_ui.principal.mapa import MapaAproveitamentoMixin
 from estructo_ui.principal.processamento import ProcessamentoMixin
 from estructo_ui.principal.referencias import ReferenciasExternasMixin
 from estructo_ui.principal.tela_inicial import TelaInicialMixin
@@ -321,7 +322,7 @@ class _RotuloUmaLinha(QLabel):
 # Item 10 da revisão de otimização (24/11/2026): seções da janela em módulos de `estructo_ui.principal`, cada uma um
 # mixin herdado aqui (antes de QMainWindow, como os métodos estavam na própria classe)
 class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipicosMixin, TelaInicialMixin,
-                      ProcessamentoMixin, RecuperacaoMixin, LicencaMixin, QMainWindow):
+                      ProcessamentoMixin, MapaAproveitamentoMixin, RecuperacaoMixin, LicencaMixin, QMainWindow):
     def __init__(self, configuracoes: QSettings | None = None) -> None:
         super().__init__()
         # IU.F73 (13/12/2026): o shapely carregado na linha da interface antes de qualquer linha de fundo (miniatura,
@@ -1349,6 +1350,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.anexoPedido.connect(lambda e=edificio, j=janela: self.anexar_do_3d(e, j))
         self.janelas_3d.append(janela)
         janela.show()
+        self.atualizar_mapa()                                # R.12
         return janela
 
     def pasta_anexos(self):
@@ -2284,6 +2286,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if getattr(self, "estado_plotagem", "modelador") != "modelador":   # planta nova segue o Ctrl+P / Ctrl+Shift+V
             planta.definir_estado_plotagem(self.estado_plotagem)
         QTimer.singleShot(0, self._atualizar_marcadores)   # J.6: o 3D do mesmo arranjo nasce logo depois da planta
+        QTimer.singleShot(0, self.atualizar_mapa)          # R.12: idem
         planta.raio_snap_px = self.raio_de_captura()
         self._referencial_na_planta(planta)                 # J.19c
         planta.origemEscolhida.connect(lambda x, y: self._origem_pelo_ponto((x, y)))
@@ -4684,6 +4687,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             if isinstance(aba, EditorEmConstrucao):
                 aba.recarregar_3d()
         self._atualizar_marcadores()
+        if self.mapa_ligado:
+            self.atualizar_mapa()                            # R.12
 
     def _so_configuracao_sem_3d(self, indice) -> bool:
         """11/12/2026 (modelador sem travar): os comandos de configuração que andaram desde a última vez (executar,
@@ -6840,6 +6845,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             combo.setEnabled(combo.count() > 0)
             combo.blockSignals(False)
         self._seletores_planta = vivos
+        if self.mapa_ligado:
+            self.atualizar_mapa()                            # R.12: a contagem da legenda é a do pavimento da planta
 
     def _ao_trocar_pavimento(self, _indice: int) -> None:
         self.pavimento_atual = self.barra_topo.pavimento.currentData()
@@ -7387,6 +7394,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         guardado = getattr(self, "resultado_global", None)
         if guardado and guardado[0] == e.id:
             self.resultado_global = None
+            self.atualizar_mapa()                            # R.12: sem resultado, sem cores
         elementos = {x.id for p in e.pavimentos for campo in ("muros", "cortinas", "sapatas")
                      for x in getattr(p, campo, None) or ()}
         for nome in ("_calculos_muro", "_calculos_cortina", "_calculos_sapata"):

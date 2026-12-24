@@ -82,6 +82,8 @@ class TelaInicialMixin:
         pav = self.pavimento_atual if edificio is not None and any(p.id == self.pavimento_atual
                                                                     for p in edificio.pavimentos) else None
         self.vista_principal.definir_modelo(edificio, pav)
+        if edificio is not None:
+            self.vista_3d_do_inicio_no_mapa()                # R.12
         if alvo.origem and alvo.origem[0] == "pavimento":   # 29/11/2026: a planta viva, como no modelador
             e = next((x for x in self.projeto.edificios if x.id == alvo.origem[1]), None)
             self.vista_principal.definir_planta(e, alvo.origem[2], self.projeto.modelos_vista)

@@ -1194,6 +1194,8 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
         if isinstance(novo, (el.Eixo, ObjetoVolumetria)) and novo.grupo:   # as cópias de um grupo formam um grupo novo
             # (N.4c3: também o objeto paramétrico inserido)
             novo.grupo = grupos_novos.setdefault(novo.grupo, el._novo_id())
+        if isinstance(novo, ObjetoVolumetria):
+            _grupos_novos_nos_operandos(novo, grupos_novos)
         if isinstance(novo, el.DesenhoPlanta) and any(novo.ancoras):
             novo.pontos = _pontos_atuais_da_cota(edificio, pav_id, novo)
         _transladar(novo, dx, dy)
@@ -1845,6 +1847,8 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         if obj.tipo == "Varredura":                      # N.2c: o caminho leva o diag; a esquerda vira direita (u → −u)
             obj.caminho = [(x + 0.0, -y + 0.0) for x, y in obj.caminho]
             obj.secao = [(-u + 0.0, v) for u, v in obj.secao]
+        for op in obj.operandos:                         # N.5: o diag(1, −1) nos operandos é o espelho pelo x local
+            _espelhar_objeto(op, (0.0, 0.0), (1.0, 0.0))
     elif isinstance(obj, el.DesenhoPlanta):              # J.3h: o texto continua legível (não espelha as letras)
         obj.pontos = [ponto(p) for p in obj.pontos]
         if obj.tipo == "Cota linear":                    # a reflexão leva a direção 0° para 2θ
@@ -2197,10 +2201,20 @@ def _escalar_desenho(edificio, pav_id: str, obj: el.DesenhoPlanta, centro, fator
         obj.margem *= fator
 
 
+def _grupos_novos_nos_operandos(obj: ObjetoVolumetria, grupos_novos: dict[str, str]) -> None:
+    """N.5: os sólidos guardados num composto copiado também mudam de grupo, para não voltarem no grupo original."""
+    for op in obj.operandos:
+        if op.grupo:
+            op.grupo = grupos_novos.setdefault(op.grupo, el._novo_id())
+        _grupos_novos_nos_operandos(op, grupos_novos)
+
+
 def _escalar_volumetria(obj: ObjetoVolumetria, centro, fator: float) -> None:
     """N.3: homotetia de razão `fator` em volta do ponto base, em planta e na altura; a base fica na mesma cota
     (`cota_base` não muda, hipótese D-101; na revolução, o z do perfil escala em volta do seu ponto mais baixo).
-    O ângulo e o ângulo de revolução não mudam."""
+    O ângulo e o ângulo de revolução não mudam. Perfil de catálogo escalado deixa de ser do catálogo (N.8)."""
+    if "Massa (kg)" in obj.atributos:
+        obj.atributos = {k: v for k, v in obj.atributos.items() if k not in ("Perfil", "Massa (kg)")}
     cx, cy = float(centro[0]), float(centro[1])
     obj.origem = (cx + fator * (obj.origem[0] - cx), cy + fator * (obj.origem[1] - cy))
     for campo in ("largura", "profundidade", "altura", "raio", "raio_topo"):
@@ -2211,19 +2225,37 @@ def _escalar_volumetria(obj: ObjetoVolumetria, centro, fator: float) -> None:
     obj.caminho = [(x * fator, y * fator) for x, y in obj.caminho]            # N.2c: a varredura, como a revolução,
     v0 = min((v for _, v in obj.secao), default=0.0)                          # escala o v em volta do mais baixo
     obj.secao = [(u * fator, v0 + (v - v0) * fator) for u, v in obj.secao]
+    if obj.operandos:                     # N.5: dentro do composto a homotetia é em volta da origem local, também no z,
+        from estructo.geometria.volumetria import cotas        # e o conjunto desce ou sobe para o fundo dele não sair
+        obj.cota_base += (1.0 - fator) * (cotas(obj)[0] - obj.cota_base)       # do lugar (D-101)
+        for op in obj.operandos:
+            # o fundo f do operando (z local) não sai do lugar ao escalar: cota′ + f = fator·(cota + f)
+            op.cota_base = fator * op.cota_base + (fator - 1.0) * (cotas(op)[0] - op.cota_base)
+            _escalar_volumetria(op, (0.0, 0.0), fator)
 
 
 def escalar(edificio, ids: Iterable[str], centro, fator: float) -> Diferenca:
     """Escalar objeto (J.13): textos, desenhos e anotações da seleção mudam de tamanho em volta do ponto base, pelo
     fator. Pilares, vigas, lajes, aberturas, bordos e eixos ficam (não escalam); seleção só com eles é recusada.
-    Objetos de volumetria (N.3) escalam por inteiro, em planta e na altura."""
+    Objetos de volumetria (N.3) escalam por inteiro, em planta e na altura; os do mesmo grupo sobem ou descem juntos, em
+    volta do ponto mais baixo do grupo (N.7), para o objeto paramétrico não se desmontar."""
     if not (isinstance(fator, (int, float)) and math.isfinite(fator) and fator >= FATOR_ESCALA_MINIMO):
         raise ComandoRecusado(f"o fator de escala deve ser positivo (pelo menos {FATOR_ESCALA_MINIMO:g})")
+    from estructo.geometria.volumetria import cotas as cotas_volumetria
+    ids, fundos = list(dict.fromkeys(ids)), {}
+    for ident in ids:
+        _t, pav_id, _, obj = localizar(edificio, ident)
+        if isinstance(obj, ObjetoVolumetria) and obj.grupo:
+            chave = (pav_id, obj.grupo)
+            fundos[chave] = min(fundos.get(chave, math.inf), cotas_volumetria(obj)[0])
     alterados = []
-    for ident in dict.fromkeys(ids):
+    for ident in ids:
         tipo, pav_id, _, obj = localizar(edificio, ident)
         if isinstance(obj, ObjetoVolumetria):            # N.3: o sólido de volumetria escala (não é estrutural)
             depois = copy.deepcopy(obj)
+            if obj.grupo:
+                fundo = cotas_volumetria(obj)[0]
+                depois.cota_base += (float(fator) - 1.0) * (fundo - fundos[pav_id, obj.grupo])
             _escalar_volumetria(depois, centro, float(fator))
             alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
             continue

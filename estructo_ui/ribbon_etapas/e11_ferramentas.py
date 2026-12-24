@@ -70,7 +70,10 @@ ETAPA = Etapa(11, "Ferramentas", "ferramentas", (
         # Escada junto da punção: a aba tem no máximo 8 grupos
         GrupoRibbon("Lajes e escadas", (_g("calculadora.puncao", "Punção", "laje_ponto_interno",
                                            palavras=("CalcPunc", "pilar", "laje lisa")),
-                                        _g("calculadora.escada", "Escada", "escada", palavras=("lance",)))),
+                                        _g("calculadora.escada", "Escada", "escada", palavras=("lance",)),
+                                        _g("calculadora.escada_especial", "Escada especial", "escada_especial",
+                                           palavras=("helicoidal", "caracol", "patamar", "balanço", "viga central",
+                                                     "cascas")))),
         GrupoRibbon("Fundações", (_g("calculadora.sapata", "Sapata", "sapata", palavras=("SapataCalc",)),
                                   _g("calculadora.alavanca", "Viga alavanca", "viga_alavanca",
                                      palavras=("divisa", "SapataCalc")),

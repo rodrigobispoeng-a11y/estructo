@@ -46,8 +46,16 @@ DICAS = {
                              "pilares, vigas, lajes, sapatas e cotas. Dois cliques numa diferença levam até ela. Não grava nada.",
     "bim.comparar_tqs": "Calcular no TQS: compara os resultados do TQS (listagens da pasta do edifício) com os do Estructo, vigas por "
                        "vão e pilares por lance, com as tolerâncias (o «Trazer resultados» já abre esta janela).",
+    "volumetria.trelica": "Clique os dois apoios, como numa viga, na planta ou no 3D. Depois a janela abre com o vão e a "
+                          "direção já preenchidos, para escolher a tipologia, os montantes e as alturas. " + CTRL_Z,
     "volumetria.selecionar_grupo": "Seleciona todos os objetos do grupo de volumetria do objeto escolhido.",
     "volumetria.desagrupar": "Desfaz o grupo de volumetria escolhido; os objetos ficam soltos. " + CTRL_Z,
+    "volumetria.uniao": "Junta os sólidos selecionados num só. Os originais ficam guardados: Separar os devolve. " + CTRL_Z,
+    "volumetria.diferenca": "Tira de um sólido os outros selecionados (furos, rebaixos). Pergunta qual fica; Separar "
+                            "devolve os originais. " + CTRL_Z,
+    "volumetria.intersecao": "Deixa só a parte comum aos sólidos selecionados. Separar devolve os originais. " + CTRL_Z,
+    "volumetria.separar": "Desfaz a união, a diferença ou a interseção selecionada: os sólidos de origem voltam, na "
+                          "posição atual do conjunto. " + CTRL_Z,
     "piscinas.parede": "Lança a parede de concreto da piscina como uma viga: cada clique é um vértice da linha média. "
                        "Enter ou botão direito concluem, U desfaz o ponto. Espessura, altura e desnível no painel.",
     "piscinas.criar": "Junta numa piscina as paredes, as lajes de fundo, as escadas e os enchimentos selecionados "

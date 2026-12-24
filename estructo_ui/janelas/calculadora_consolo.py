@@ -7,7 +7,7 @@ critérios. À direita, as armaduras, as verificações do consolo e as da almof
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QSize
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
                                QPushButton, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
                                QWidget)
@@ -22,8 +22,10 @@ from estructo_ui.ferramenta_isolada import (ATUALIZADO, DESATUALIZADO, FALHA, Ca
 from estructo_ui.janelas import cenas_calculadoras as cenas
 from estructo_ui.janelas.croqui_calculadora import CroquiConsolo
 from estructo_ui.janelas.esquema_3d import QuadroEsquema
-from estructo_ui.textos_tela import nas_unidades_da_tela
 from estructo_ui.tema.qt import icone_claro
+from estructo_ui.textos_tela import nas_unidades_da_tela
+
+VISTA_3D = (0.9, -1.0, 0.55)             # «Ferros em 3D» abre de frente para a ponta, um pouco de cima
 
 
 def _tabela(nome: str) -> QTableWidget:
@@ -43,6 +45,7 @@ class CalculadoraConsolo(QWidget):
         self.setWindowTitle("Calculadora de consolo")
         self.resize(1400, 880)
         self.resultado: cs.ResultadoConsolo | None = None
+        self.janela_3d = None
         self.u_forca = un.unidade_de_apresentacao("forca")
         d = cs.DadosConsolo()
         p = d.almofada
@@ -80,17 +83,29 @@ class CalculadoraConsolo(QWidget):
 
         self.usar_almofada = QCheckBox("Verificar a almofada")
         self.usar_almofada.setChecked(True)
+        self.fretada = CampoSegmentado((("Simples", False), ("Fretada", True)), p.fretada)
+        self.fretada.setToolTip("Fretada: camadas de elastômero coladas entre chapas de aço, para reações maiores")
+        self.camadas = campo_numero(1, 10, 3, 0)
+        self.camadas.setToolTip("Camadas de elastômero entre as chapas; as chapas são uma a mais")
+        self.chapa = campo_numero(1, 10, 1000 * p.chapa, 1, "mm")
+        self.cob_v = campo_numero(2.5, 20, 1000 * p.cob_v, 1, "mm")
+        self.cob_v.setToolTip("Elastômero acima e abaixo das chapas de fora")
+        self.cob_l = campo_numero(4, 30, 1000 * p.cob_l, 1, "mm")
+        self.cob_l.setToolTip("Elastômero além da borda das chapas")
         self.pa, self.pb = cm(p.a, 5, 100), cm(p.b, 5, 100)
         self.pa.setToolTip("Lado da almofada na direção do consolo, a que gira com a viga")
         self.ph = campo_numero(5, 50, 1000 * p.h, 0, "mm")
+        self.ph.setToolTip("Simples: a espessura da almofada. Fretada: a de cada camada de elastômero")
         self.dureza = QComboBox()
         for dureza, g in cs.G_POR_DUREZA.items():
             self.dureza.addItem(f"{dureza} (G = {cs.texto(g)} MPa)", dureza)
         self.dureza.setCurrentIndex(self.dureza.findData(p.dureza))
         self.ug, self.uq = (campo_numero(0, 50, 1000 * v, 2, "mm") for v in (p.ug, p.uq))
         self.tg, self.tq = (campo_numero(0, 50, 1000 * v, 2, "‰ rad") for v in (p.theta_g, p.theta_q))
-        self.sigma_adm = campo_numero(1, 20, p.sigma_adm, 1, "MPa")
-        self.sigma_adm.setToolTip("Tensão admissível da almofada simples: 7 MPa; confira o catálogo do fabricante")
+        self.sigma_adm = campo_numero(0, 20, p.sigma_adm, 1, "MPa")
+        self.sigma_adm.setSpecialValueText("Automática")
+        self.sigma_adm.setToolTip("Automática: 7 MPa na simples; 8 a 15 MPa na fretada, pelo lado a. Confira o catálogo do "
+                                  "fabricante")
 
         self.gama_f = campo_numero(1, 2, d.gama_f, 2)
         self.gama_n = campo_numero(1, 2, d.gama_n, 2)
@@ -112,9 +127,12 @@ class CalculadoraConsolo(QWidget):
                 ("Altura da mísula", self.h_misula), ("Distância a da carga", self.a), ("Lado do pilar", self.pilar),
                 ("Cobrimento do tirante", self.cobrimento), ("fck", self.fck), ("Concretagem", self.concretagem),
                 ("Carga", self.direta))),
-            "Almofada": secao_formulario("Almofada de elastômero simples", "▬", (
-                (None, self.usar_almofada), ("Lado a (no consolo)", self.pa), ("Lado b (na largura)", self.pb),
-                ("Espessura", self.ph), ("Dureza Shore A", self.dureza), ("Desloc. permanente", self.ug),
+            "Almofada": secao_formulario("Almofada de elastômero", "▬", (
+                (None, self.usar_almofada), ("Tipo", self.fretada), ("Lado a (no consolo)", self.pa),
+                ("Lado b (na largura)", self.pb),
+                ("Espessura (da camada)", self.ph), ("Camadas de elastômero", self.camadas), ("Chapa de aço", self.chapa),
+                ("Cobrimento vertical", self.cob_v), ("Cobrimento lateral", self.cob_l),
+                ("Dureza Shore A", self.dureza), ("Desloc. permanente", self.ug),
                 ("Desloc. variável", self.uq), ("Rotação permanente", self.tg), ("Rotação variável", self.tq),
                 ("Tensão admissível", self.sigma_adm))),
             "Critérios": secao_formulario("Critérios", "⚙", (
@@ -179,6 +197,16 @@ class CalculadoraConsolo(QWidget):
         divisor.setSizes([450, 950])
 
         cabecalho = CabecalhoFerramenta("Calculadora de consolo")
+        self.botao_3d = QPushButton("Ferros em 3D")
+        self.botao_3d.setObjectName("botaoFerros3d")
+        self.botao_3d.setIcon(icone_claro("vista3d"))
+        self.botao_3d.setToolTip("Abre as armaduras do último cálculo no visualizador 3D, com o concreto translúcido, a almofada "
+                                 "e os avisos de colisão")
+        self.botao_3d.setProperty("papel", "secundario")
+        self.botao_3d.setMinimumHeight(40)
+        self.botao_3d.setIconSize(QSize(20, 20))
+        self.botao_3d.clicked.connect(lambda *_: self.abrir_3d())
+        cabecalho.adicionar_acao(self.botao_3d)
         self.mef_bt = QPushButton("Ver tensões")
         self.mef_bt.setIcon(icone_claro("mef_campo"))
         self.mef_bt.setIconSize(QSize(20, 20))
@@ -207,16 +235,24 @@ class CalculadoraConsolo(QWidget):
             w.currentIndexChanged.connect(self._entrada_mudou)
         self.nome.textChanged.connect(self._entrada_mudou)
         self.direta.escolhaAlterada.connect(self._entrada_mudou)
-        self.usar_almofada.toggled.connect(self._ao_usar_almofada)
+        self.usar_almofada.toggled.connect(self._ao_mudar_almofada)
+        self.fretada.currentIndexChanged.connect(self._ao_mudar_almofada)
+        self._ligar_campos_da_almofada()
         if calcular_ao_abrir:                       # JA.6: o programa abre a janela e calcula logo depois
             self.calcular()
         else:
             self.croqui.definir(self.dados())
         aplicar_estilo(self)
 
-    def _ao_usar_almofada(self, usar: bool) -> None:
-        for w in (self.pa, self.pb, self.ph, self.dureza, self.ug, self.uq, self.tg, self.tq, self.sigma_adm):
+    def _ligar_campos_da_almofada(self) -> None:
+        usar = self.usar_almofada.isChecked()
+        for w in (self.fretada, self.pa, self.pb, self.ph, self.dureza, self.ug, self.uq, self.tg, self.tq, self.sigma_adm):
             w.setEnabled(usar)
+        for w in (self.camadas, self.chapa, self.cob_v, self.cob_l):
+            w.setEnabled(usar and bool(self.fretada.valor()))
+
+    def _ao_mudar_almofada(self, *_args) -> None:
+        self._ligar_campos_da_almofada()
         self._entrada_mudou()
 
     def _entrada_mudou(self, *_args) -> None:
@@ -229,7 +265,8 @@ class CalculadoraConsolo(QWidget):
         almofada = cs.DadosAlmofada(
             self.pa.value() / 100, self.pb.value() / 100, self.ph.value() / 1000, self.dureza.currentData(),
             self.ug.value() / 1000, self.uq.value() / 1000, self.tg.value() / 1000, self.tq.value() / 1000,
-            self.sigma_adm.value()) if self.usar_almofada.isChecked() else None
+            self.sigma_adm.value(), int(self.camadas.value()) if self.fretada.valor() else 0, self.chapa.value() / 1000,
+            self.cob_v.value() / 1000, self.cob_l.value() / 1000) if self.usar_almofada.isChecked() else None
         return cs.DadosConsolo(
             self.nome.text().strip() or "CS1", self.b.value() / 100, self.comprimento.value() / 100,
             self.h_ponta.value() / 100, self.h_misula.value() / 100, self.a.value() / 100, self.pilar.value() / 100,
@@ -314,3 +351,30 @@ class CalculadoraConsolo(QWidget):
         """A elevação, os cortes, as formas das barras e a tabela de ferros."""
         from estructo.aplicacoes import consolo_desenho
         return [consolo_desenho.documento(self.resultado)] if self.resultado is not None else []
+
+    def abrir_3d(self):
+        """As armaduras do último cálculo em «Ferros em 3D» (P.12e1d), a mesma janela das vigas e dos pilares."""
+        if self.resultado is None or self.estado.estado != ATUALIZADO:
+            self.erro.setText("⚠ Clique em Calcular antes de abrir os ferros em 3D.")
+            return None
+        from estructo.colisao import consolo_3d
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        if self.janela_3d is not None:
+            self.janela_3d.close()
+        r = self.resultado
+        barras, hospedeiros, contatos = consolo_3d.barras_consolo(r)
+        j = JanelaArmaduras3D(barras, hospedeiros, titulo=r.dados.nome, parent=self, contatos=contatos,
+                              pecas=consolo_3d.almofada(r))
+        j.motivo_sem_aceitar = "As barras vêm do cálculo: corrija nos dados da calculadora"
+        j.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        j.destroyed.connect(lambda *_, j=j: self._fechou_3d(j))
+        self.janela_3d = j
+        j.show()
+        j.vista.orientar(VISTA_3D)
+        j.raise_()
+        j.activateWindow()
+        return j
+
+    def _fechou_3d(self, j) -> None:
+        if self.janela_3d is j:
+            self.janela_3d = None

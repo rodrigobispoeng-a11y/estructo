@@ -121,6 +121,54 @@ def test_afundamento_do_tcc_da_ufpe():
     assert (q.solicitante, q.limite) == (pytest.approx(1.4, abs=0.05), pytest.approx(1.5))
 
 
+# Almofada fretada, 14 casos da calculadora da referência (V26, 23/12/2026), uma medida por vez a partir do F00.
+F00 = cs.DadosAlmofada(0.30, 0.40, 0.008, 60, 0.003, 0.002, 0.002, 0.001, 0.0, 3, 0.003, 0.0025, 0.005)
+# mudanças na almofada, (Ngk, Nqk, Hqk) em kN | σg, σg+q, Δh (cm), giro máximo (rad), τg, τg+q, o que não passa
+FRETADA = {
+    "F00": ({}, (400, 200, 20), 3.57, 5.46, 0.4, 4.006014e-3, 0.53, 1.02, set()),
+    "Ng 80": ({}, (800, 200, 20), 7.15, 9.11, 0.5, 7.822813e-3, 1.02, 1.50, set()),
+    "Nq 60": ({}, (400, 600, 20), 3.57, 9.11, 0.5, 4.006014e-3, 0.53, 1.74, set()),
+    "ti 12": ({"h": 0.012}, (400, 200, 20), 3.57, 5.48, 0.7, 1.312395e-2, 0.75, 1.40, set()),
+    "5 camadas": ({"camadas": 5}, (400, 200, 20), 3.57, 5.50, 0.6, 6.676753e-3, 0.50, 0.96, {"desloca", "espessura"}),
+    "1 camada": ({"camadas": 1}, (400, 200, 20), 3.57, 5.43, 0.2, 1.335332e-3, 0.73, 1.36, {"giro"}),
+    "chapa 6": ({"chapa": 0.006}, (400, 200, 20), 3.57, 5.48, 0.5, 4.006014e-3, 0.51, 0.98, set()),
+    "cV 5": ({"cob_v": 0.005}, (400, 200, 20), 3.57, 5.47, 0.4, 4.006014e-3, 0.52, 1.00, set()),
+    "cL 10": ({"cob_l": 0.010}, (400, 200, 20), 3.80, 5.81, 0.4, 4.681279e-3, 0.55, 1.05, set()),
+    "a 40": ({"a": 0.40}, (400, 200, 20), 2.65, 4.02, 0.3, 1.625251e-3, 0.40, 0.77, {"giro"}),
+    "b 60": ({"b": 0.60}, (400, 200, 20), 2.36, 3.60, 0.2, 1.962262e-3, 0.33, 0.63, {"giro"}),
+    "u 0": ({"ug": 0.0, "uq": 0.0}, (400, 200, 20), 3.54, 5.37, 0.4, 3.965565e-3, 0.53, 1.02, set()),
+    "Hq 10": ({}, (400, 200, 100), 3.57, 5.74, 0.4, 4.006014e-3, 0.53, 1.35, {"desloca"}),
+    "20 x 30": ({"a": 0.20, "b": 0.30, "h": 0.010, "camadas": 2}, (250, 100, 20), 4.61, 6.73, 0.5, 1.999958e-2, 1.12, 1.97,
+                {"desloca", "afunda"})}
+
+
+@pytest.mark.parametrize("caso", FRETADA)
+def test_almofada_fretada(caso):
+    muda, (ng, nq, hq), sg, s, dh, giro, tau_g, tau, falhas = FRETADA[caso]
+    p = replace(F00, **muda)
+    r = cs.calcular_almofada(p, ng, nq, 0, hq)
+    v = _valores(r)
+    assert (r.sigma_g, r.sigma) == (pytest.approx(sg, abs=0.0051), pytest.approx(s, abs=0.0051))
+    assert v["Tensão de compressão"].limite == (12.5 if caso == "20 x 30" else 15.0)
+    assert v["Afundamento"].solicitante / 10 == pytest.approx(dh, abs=0.0501)
+    assert v["Rotação sem levantar a borda"].limite == pytest.approx(1000 * giro, rel=2e-4)
+    assert v["Cisalhamento permanente"].solicitante == pytest.approx(tau_g, abs=0.0101)
+    assert v["Cisalhamento total"].solicitante == pytest.approx(tau, abs=0.0101)
+    nomes = {"desloca": "Deslocamento só da força horizontal", "espessura": "Espessura total", "afunda": "Afundamento",
+             "giro": "Rotação sem levantar a borda"}
+    assert {q.nome for q in r.verificacoes if not q.ok} == {nomes[f] for f in falhas}
+
+
+def test_almofada_fretada_medidas_e_entrada_impossivel():
+    """F00: 3 × 8 + 4 × 3 + 2 × 2,5 = 41 mm; β = 29 · 39/(2 · 0,8 · 68) = 10,40."""
+    assert F00.altura == pytest.approx(0.041)
+    assert cs.calcular_almofada(F00, 400, 200, 0, 20).beta == pytest.approx(10.395, abs=0.001)
+    assert [replace(F00, a=a).sigma_limite for a in (0.10, 0.15, 0.20, 0.30)] == [8.0, 11.0, 12.5, 15.0]
+    assert cs.DadosAlmofada().sigma_limite == 7.0 and replace(F00, sigma_adm=9.0).sigma_limite == 9.0
+    with pytest.raises(ValueError, match="chapas"):
+        cs.calcular_almofada(replace(F00, cob_l=0.20), 400, 200, 0, 20)
+
+
 def test_almofada_tem_de_caber_no_consolo():
     r = cs.calcular(cs.DadosConsolo())
     assert r.ok and r.almofada is not None

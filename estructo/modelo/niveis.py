@@ -20,7 +20,7 @@ O vínculo é vivo: `dfs` e `altura` do muro (`nivel_topo`, `nivel_base`) e `des
 pés-direitos dos pavimentos e roda: nos comandos de domínio que criam ou alteram o elemento e em `comandos.aplicar`
 (também no desfazer e refazer); na troca dos dados do edifício (a janela que muda cotas e pés-direitos,
 `SubstituirEdificio`); na abertura do arquivo (`arquivo_provisorio.de_dicionario`, por onde passa também o SQLite).
-Na laje em rampa (VI.10e6, D-2915) os dois níveis mandam na lista `rampa`, que se remapeia em proporção entre o pé e o topo.
+Na laje em rampa (VI.10e7, D-2917) os dois níveis mandam na lista `rampa`, que se remapeia em proporção entre o pé e o topo.
 Nível None: o campo continua dado do usuário, como antes (arquivo antigo sem os campos abre igual).
 
 Pavimento que se repete (H.3): o valor da ocorrência 1 fica no próprio elemento; a ocorrência em que o valor derivado é
@@ -53,7 +53,7 @@ NIVEIS_DO_TIPO = {
     "Escada": (("nivel_inicio", "desnivel_inicio"), ("nivel_fim", "desnivel_fim")),
     # P.6h1: cortina de estacas (topo da viga de coroamento = topo do terreno contido; fundo da escavação)
     "CortinaEstacas": (("nivel_topo", "dfs"), ("nivel_escavacao", "altura_escavacao")),
-    # VI.10e6 (D-2915): pé e topo da rampa; os dois mandam na lista de desníveis por vértice
+    # VI.10e7 (D-2917): pé e topo da rampa; os dois mandam na lista de desníveis por vértice
     "Laje": (("nivel_inicio", "rampa"), ("nivel_fim", "rampa")),
 }
 # campos do par topo/fundo dos elementos «de contenção» (muro e cortina): (nível do fundo, campo da altura)

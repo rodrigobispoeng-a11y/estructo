@@ -1,6 +1,6 @@
-"""VI.10e6: capturas do comando Rampa numa escada de dois lances com patamar em nível auxiliar, lançada pelos cliques, e os tempos.
+"""VI.10e7: capturas do comando Rampa numa escada de dois lances com patamar em nível auxiliar, lançada pelos cliques, e os tempos.
 
-xvfb-run -s "-screen 0 1760x1000x24" python tools/bench/capturar_vi10e6.py <pasta de saída>"""
+xvfb-run -s "-screen 0 1760x1000x24" python tools/bench/capturar_vi10e7.py <pasta de saída>"""
 import os
 import sys
 import time
@@ -50,7 +50,7 @@ if __name__ == "__main__":
 
     def foto(w, nome):
         girar()
-        w.screen().grabWindow(w.winId()).save(os.path.join(saida, f"VI10e6-{nome}.png"))
+        w.screen().grabWindow(w.winId()).save(os.path.join(saida, f"VI10e7-{nome}.png"))
     j.selecionar_na_arvore(j.nos["Edifícios"].child(0).data())
     j.abrir_editor(j.vista_principal.alvo)
     j.definir_arranjo("Planta e 3D")

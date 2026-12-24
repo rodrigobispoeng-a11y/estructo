@@ -2891,7 +2891,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                    [vol_ui.AtributosVolumetria(o, self._pavimento_do_objeto(o)) for o in objetos],
                                    objetos[0].nome)
             return
-        if objetos and all(isinstance(o, Laje) and jel.e_rampa(o) for o in objetos):      # VI.10e6
+        if objetos and all(isinstance(o, Laje) and jel.e_rampa(o) for o in objetos):      # VI.10e7
             pares = [(o, self._pavimento_do_objeto(o)) for o in objetos]
             self.inspector.mostrar(jel.com_pavimentos(jel.DESCRICAO_RAMPA, self._edificio_do_pavimento(pares[0][1])),
                                    [jel.AtributosRampa(o, pav, self._edificio_do_pavimento(pav)) for o, pav in pares],
@@ -3861,7 +3861,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             planta.ativar_selecionar()
 
     def iniciar_rampa(self) -> bool:
-        """VI.10e6 (pedido de 24/12/2026): a janela pede os níveis do pé e do topo, o contorno, a espessura e as cargas;
+        """VI.10e7 (pedido de 24/12/2026): a janela pede os níveis do pé e do topo, o contorno, a espessura e as cargas;
         Aplicar segue para os cliques (`comecar_rampa`)."""
         planta = self._planta_de_trabalho()
         if planta is None or planta.edificio is None or not planta.pavimento_ativo:
@@ -3880,7 +3880,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         return True
 
     def comecar_rampa(self, dados) -> bool:
-        """VI.10e6: vai à planta do pé e conduz os cliques (`_passo_rampa`)."""
+        """VI.10e7: vai à planta do pé e conduz os cliques (`_passo_rampa`)."""
         planta = self._planta_de_trabalho()
         if planta is None:
             return False
@@ -3907,7 +3907,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         return [*pontos, cursor]
 
     def _passo_rampa(self, evento: str, ponto) -> None:
-        """VI.10e6: os dois cliques do pé, na planta dele; depois, na planta do topo, um ponto do topo (retangular) ou os
+        """VI.10e7: os dois cliques do pé, na planta dele; depois, na planta do topo, um ponto do topo (retangular) ou os
         outros vértices até Enter ou o botão direito (poligonal). U tira o último clique."""
         f, planta = getattr(self, "_fluxo_rampa", None), self._planta_de_trabalho()
         if f is None or planta is None:

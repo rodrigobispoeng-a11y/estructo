@@ -1476,7 +1476,7 @@ def _validar_em_passos(projeto: Projeto, documentos: bool = True, memo_documento
             for j, laje in enumerate(pav.lajes):
                 bl = f"{base}.pavimentos[{k}].lajes[{j}]"
                 p.extend(_pelo_valor(validar_laje, laje, bl))
-                if laje.rampa and (laje.nivel_inicio is not None or laje.nivel_fim is not None):       # VI.10e6
+                if laje.rampa and (laje.nivel_inicio is not None or laje.nivel_fim is not None):       # VI.10e7
                     from estructo.modelo.niveis import validar_niveis
                     p.extend(validar_niveis(e, laje, pav.id, bl))
                 if laje.nome and nomes_lajes.count(laje.nome) > 1:

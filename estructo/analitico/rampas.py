@@ -186,7 +186,7 @@ def grupo(edificio, pavimento_id: str, ocorrencia: int = 1) -> dict[str, int]:
 
 def ligacoes_perdidas(edificio, pavimento_id: str, ocorrencia: int = 1) -> dict[str, str]:
     """{id da rampa: motivo} da rampa que a grelha não representa: o patamar que não se junta ou a viga da planta que cruza a
-    rampa noutra cota (na grelha plana a rampa apoia nela), e da que tem uma ponta no ar (VI.10e6)."""
+    rampa noutra cota (na grelha plana a rampa apoia nela), e da que tem uma ponta no ar (VI.10e7)."""
     do_grupo, saida = _ler_grupo(edificio, pavimento_id, ocorrencia)
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     for x in pav.lajes:

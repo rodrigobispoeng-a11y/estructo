@@ -1,15 +1,15 @@
-"""VI.10e6 (pedido do Eng. Rodrigo, 24/12/2026): a rampa lançada no modelador e os níveis dela. Sem Qt.
+"""VI.10e7 (pedido do Eng. Rodrigo, 24/12/2026): a rampa lançada no modelador e os níveis dela. Sem Qt.
 
 A rampa é uma laje com desnível por vértice (`Laje.rampa`, D-2910) e lados livres. Ela pertence à planta onde o topo
 chega, como a escada (K.10h); o primeiro lado do contorno é o pé. A ponta cujo nível é da própria planta (a planta ou
 um nível auxiliar dela) liga-se ao patamar ou à viga de lá; a que fica noutro pavimento é apoio em linha
 (`rampa_apoiada`), e a carga dela vai ao pavimento de baixo pela D-2912.
 
-- D-2914: a ponta a até b/2 + 5 cm do eixo de uma viga do nível dela, ou a até 20 cm da borda de uma laje do nível dela,
+- D-2916: a ponta a até b/2 + 5 cm do eixo de uma viga do nível dela, ou a até 20 cm da borda de uma laje do nível dela,
   corre pelos lados da rampa até esse eixo ou essa borda; sem isso a rampa desenhada até a face da viga ficava solta.
-- D-2915: os níveis do pé e do topo ficam vinculados (`Laje.nivel_inicio` e `nivel_fim`, K.10a): mudou a cota do
+- D-2917: os níveis do pé e do topo ficam vinculados (`Laje.nivel_inicio` e `nivel_fim`, K.10a): mudou a cota do
   pavimento ou do nível auxiliar, os desníveis dos vértices acompanham, na mesma proporção entre as duas pontas.
-- D-2916: a rampa é dona do contorno dela: as vigas vizinhas não a abrem, não a dividem e não a prendem."""
+- D-2918: a rampa é dona do contorno dela: as vigas vizinhas não a abrem, não a dividem e não a prendem."""
 from __future__ import annotations
 
 import math
@@ -17,8 +17,8 @@ from dataclasses import replace
 
 from estructo.geometria import poligonos as pg
 
-FOLGA_VIGA = 0.05         # m, além da face da viga (D-2914)
-ALCANCE_LAJE = 0.20       # m, da ponta à borda da laje do nível dela (D-2914)
+FOLGA_VIGA = 0.05         # m, além da face da viga (D-2916)
+ALCANCE_LAJE = 0.20       # m, da ponta à borda da laje do nível dela (D-2916)
 SENO_PARALELO = math.sin(math.radians(5.0))
 AREA_SOBREPOSTA = 0.01    # m², a mesma folga de `analitico.rampas.AREA_COMUM`
 CASAS = 9
@@ -83,7 +83,7 @@ def desniveis(contorno, d_pe: float, d_topo: float) -> list[float]:
 
 
 def novos_desniveis(laje, d_pe: float, d_topo: float) -> list[float]:
-    """Os desníveis da rampa com as pontas em `d_pe` e `d_topo`, na mesma proporção de antes (D-2915)."""
+    """Os desníveis da rampa com as pontas em `d_pe` e `d_topo`, na mesma proporção de antes (D-2917)."""
     baixo, alto = max(laje.rampa), min(laje.rampa)
     if d_pe <= d_topo + 1e-3:
         raise ValueError("o pé da rampa tem de ficar abaixo do topo")
@@ -146,7 +146,7 @@ def _retas_do_nivel(pav, desnivel: float):
 
 
 def ligar_pontas(pav, contorno, d_pe: float | None, d_topo: float | None):
-    """D-2914: (contorno com as pontas levadas à viga ou à laje do nível delas, [nome do elemento do pé, do topo]). A ponta
+    """D-2916: (contorno com as pontas levadas à viga ou à laje do nível delas, [nome do elemento do pé, do topo]). A ponta
     com desnível None (apoiada noutro pavimento) não corre. A laje de contorno já na linha conta como ligada; a viga tem
     preferência, porque a laje do patamar vai ao eixo dela."""
     contorno = [tuple(map(float, q[:2])) for q in contorno]

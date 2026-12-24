@@ -465,7 +465,7 @@ class VistaPlanta(RedesenhoAdiadoMixin, EnchimentosMixin, LinhasTemporariasMixin
         self.pontos_viga: list[tuple[float, float]] = []
         # K.10h: lançamento da escada pela janela inicial; a janela principal conduz os passos (clique, direito)
         self.fluxo_escada = None
-        self.forma_da_rampa = lambda pontos, cursor: [*pontos, cursor]     # VI.10e6: a janela troca no lançamento
+        self.forma_da_rampa = lambda pontos, cursor: [*pontos, cursor]     # VI.10e7: a janela troca no lançamento
         self.vazio_escolhido = None                   # J.2e: painel vazio escolhido para a laje
         self.fase_laje = "vazio"                      # J.2e: "vazio" (escolher) ou "titulo" (posicionar o título)
         # P.16a: modo da aba «Colocar laje»: "auto" (clique no vazio escolhe, fora começa o contorno), "ponto" (só o

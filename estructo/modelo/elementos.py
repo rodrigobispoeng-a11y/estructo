@@ -978,7 +978,7 @@ class Laje:
     # positivo para baixo); [] = laje plana. O contorno e as cargas são em projeção
     rampa: list[float] = field(default_factory=list)
     rampa_apoiada: list[bool] = field(default_factory=lambda: [False, False])    # pé, topo: ponta apoiada em linha (Z)
-    # VI.10e6 (D-2915): níveis vinculados do pé e do topo da rampa (`modelo.niveis`); None = o desnível digitado
+    # VI.10e7 (D-2917): níveis vinculados do pé e do topo da rampa (`modelo.niveis`); None = o desnível digitado
     nivel_inicio: NivelVinculado | None = None
     nivel_fim: NivelVinculado | None = None
     revisao: int = 0
@@ -2269,7 +2269,7 @@ def construir_laje(dados: dict[str, Any], construir) -> Laje:
         bruto["marcas_nivel"] = _pontos_do_arquivo(bruto["marcas_nivel"])
     if isinstance(bruto, dict) and isinstance(bruto.get("nervura"), dict):        # K.3d8a
         bruto["nervura"] = nervura_do_dicionario(bruto["nervura"], construir)
-    if isinstance(bruto, dict) and (bruto.get("nivel_inicio") or bruto.get("nivel_fim")):       # VI.10e6
+    if isinstance(bruto, dict) and (bruto.get("nivel_inicio") or bruto.get("nivel_fim")):       # VI.10e7
         from estructo.modelo.niveis import nivel_do_dicionario
         for campo in ("nivel_inicio", "nivel_fim"):
             bruto[campo] = nivel_do_dicionario(bruto.get(campo), construir, campo)
@@ -3096,7 +3096,7 @@ def validar_laje(laje: Laje, base: str) -> list:
     if laje.rampa and len(laje.rampa) != len(laje.contorno):                         # D-2910
         p.append(Problema(AVISO, f"{base}.rampa", f"{nome}: a rampa tem {len(laje.rampa)} desníveis para {len(laje.contorno)} "
                                                   "vértices do contorno; entra na análise como laje plana, solta dos patamares."))
-    elif laje.rampa and not erros:                                                   # VI.10e6
+    elif laje.rampa and not erros:                                                   # VI.10e7
         from estructo.analitico.rampas import pontas
         if not pontas([tuple(q[:2]) for q in laje.contorno], laje.rampa):
             p.append(Problema(AVISO, f"{base}.rampa", f"{nome}: os desníveis da rampa não formam um plano com o pé de um lado e o "

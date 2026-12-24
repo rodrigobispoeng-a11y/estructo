@@ -1,4 +1,4 @@
-"""VI.10e6: a rampa lançada no modelador (contorno, espessura e níveis do pé e do topo), ligada aos patamares.
+"""VI.10e7: a rampa lançada no modelador (contorno, espessura e níveis do pé e do topo), ligada aos patamares.
 
 Caso à mão: Fundação na cota 0,00 e Tipo na 3,00 com o patamar L1 no nível auxiliar 1 (desnível 1,20: cota 1,80), de
 x = 4,00 a 5,00 e y = 0 a 1, e a viga VP 20 × 40 do mesmo nível em x = 5,00. Rampa de 1,00 m de largura do pé (x = 0,
@@ -82,7 +82,7 @@ def test_rampa_da_planta_de_baixo_ao_patamar():
 
 
 def test_ponta_na_face_da_viga_vai_ao_eixo():
-    """D-2914: VX 20 × 40 no nível da planta, eixo em x = 4,00; a rampa desenhada até a face (3,90) termina no eixo. A 3,80
+    """D-2916: VX 20 × 40 no nível da planta, eixo em x = 4,00; a rampa desenhada até a face (3,90) termina no eixo. A 3,80
     (20 cm do eixo, mais que b/2 + 5 cm) ela fica onde foi desenhada e a Central avisa."""
     proj, ed, _fund, tipo = _caso()
     tipo.vigas.append(el.Viga("VX", id="VX", b=0.20, h=0.40, pontos=[(4.0, 3.0), (4.0, 6.0)]))
@@ -105,7 +105,7 @@ def test_lado_que_chega_enviesado_corre_por_ele():
 
 
 def test_nivel_vinculado_acompanha_o_patamar_e_a_cota():
-    """D-2915: patamar de 1,20 para 1,50 e o Tipo de 3,00 para 3,20, com o pé vinculado à Fundação (cota 0,00)."""
+    """D-2917: patamar de 1,20 para 1,50 e o Tipo de 3,00 para 3,20, com o pé vinculado à Fundação (cota 0,00)."""
     proj, ed, fund, tipo = _caso()
     _h, r, _l = _lancar(proj, NivelVinculado(fund.id), NivelVinculado(tipo.id, 0.0, 1),
                         [(0, 0), (0, 1), (3, 1), (4, 0.5), (4, 0)])
@@ -191,7 +191,7 @@ def test_rampa_no_vao_aberto_da_laje():
 
 
 def test_vigas_vizinhas_nao_mexem_no_contorno():
-    """D-2916: apagar a viga do topo não abre a rampa; a viga nova que a cruza não a divide."""
+    """D-2918: apagar a viga do topo não abre a rampa; a viga nova que a cruza não a divide."""
     from estructo.modelo.contorno_lajes import ajustar_lajes
     proj, ed, _fund, tipo = _caso()
     tipo.vigas.append(el.Viga("VX", id="VX", b=0.20, h=0.40, pontos=[(4.0, 3.0), (4.0, 6.0)]))

@@ -1,4 +1,4 @@
-"""VI.10e6: a rampa pela tela: a janela, os cliques nas duas plantas, a prévia, o U, o painel e a repetição do comando.
+"""VI.10e7: a rampa pela tela: a janela, os cliques nas duas plantas, a prévia, o U, o painel e a repetição do comando.
 
 Fora do edifício do exemplo (x de 60 a 65 m): pé em x = 60,00 na Fundação (−1,00) e patamar LP no nível auxiliar 9 do Térreo,
 desnível 0,40, com a borda em x = 63,00: a rampa sobe 0,60 m em 3,00 m = 20 %."""

@@ -1,4 +1,4 @@
-"""Lançamento da rampa (VI.10e6, pedido do Eng. Rodrigo de 24/12/2026): a janela inicial do comando Rampa.
+"""Lançamento da rampa (VI.10e7, pedido do Eng. Rodrigo de 24/12/2026): a janela inicial do comando Rampa.
 
 Como na escada (K.10h), a janela pede antes dos cliques os níveis do pé e do topo (pavimento ou nível auxiliar, o patamar);
 aqui também a espessura, a forma do contorno e as cargas. Aplicar leva à planta do pé: dois cliques marcam o lado do pé, a

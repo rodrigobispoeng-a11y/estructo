@@ -377,7 +377,7 @@ def lajes_sem_apoio(edificio, pav) -> list[str]:
             continue
         if isinstance(sobre_viga, Exception):
             raise sobre_viga
-        if sobre_viga or lj.rampa and tem_apoio(pav, lj):     # VI.10e6: a rampa apoia nas pontas, na cota de cada uma
+        if sobre_viga or lj.rampa and tem_apoio(pav, lj):     # VI.10e7: a rampa apoia nas pontas, na cota de cada uma
             continue
         saida.append(lj.id)
     return saida
@@ -543,7 +543,7 @@ def titulos_sobre_vazio(pav) -> list[tuple[str, tuple[float, float]]]:
             continue
         ponto = tuple(posicao_do_titulo(lj))
         furos = [list(map(tuple, f)) for f in lj.furos if len(f) >= 3]
-        # VI.10e6: a rampa passa pelo vão aberto noutra laje
+        # VI.10e7: a rampa passa pelo vão aberto noutra laje
         vazios = [v for dona, v in vazios_da_planta if not lj.rampa or dona == lj.id]
         if any(pg.ponto_no_poligono(ponto, v) != pg.FORA for v in furos + vazios):
             saida.append((lj.id, ponto))

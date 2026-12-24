@@ -1615,7 +1615,7 @@ class JanelaEdificio(QDialog):
                 for campo in _campos_nao_editados(Pavimento, EDITADOS_PAVIMENTO):
                     valor = getattr(origem, campo)
                     # na montagem só para ler, o que `sincronizar_niveis` recalcula é copiado (o original não muda)
-                    if leve and campo == "lajes":      # VI.10e6: das lajes, só a rampa vinculada é recalculada
+                    if leve and campo == "lajes":      # VI.10e7: das lajes, só a rampa vinculada é recalculada
                         valor = [copy.copy(x) if x.rampa else x for x in valor]
                     setattr(pav, campo, copy.deepcopy(valor) if leve and campo in RECALCULADOS_NA_PLANTA
                             else copiar(valor))

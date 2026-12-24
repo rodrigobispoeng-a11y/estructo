@@ -260,7 +260,7 @@ def criar(edificio, objeto: Any, pavimento_id: str = "") -> Diferenca:
     if tipo == "Pilar":
         el.sincronizar_lances(edificio, objeto)
     if tipo in ("Muro", "Escada", "CortinaEstacas") or tipo == "Laje" and objeto.rampa:    # P.6c7d e K.10: níveis
-        _preparar_niveis_e_apoios(edificio, objeto, pavimento_id, [])                      # e apoios (P.6h1; VI.10e6)
+        _preparar_niveis_e_apoios(edificio, objeto, pavimento_id, [])                      # e apoios (P.6h1; VI.10e7)
     if tipo == "VistaFolha" and any(v.documento_id == objeto.documento_id for v in edificio.vistas_folha):
         # pedido do Eng. Rodrigo (04/12/2026 18h56 Cuiabá): o mesmo desenho duas vezes nas folhas duplicaria o detalhe
         raise ComandoRecusado(f"{objeto.nome or 'o desenho'} já está numa folha: o mesmo desenho não entra duas vezes")
@@ -289,7 +289,7 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
         el.sincronizar_lances(edificio, depois)
     if tipo in ("CargaPontual", "CargaReservatorio") and "pontos" in campos:   # D-466, D-470
         _conferir_posicao_da_carga(edificio, pav_id, depois)
-    if tipo in ("Muro", "Escada", "CortinaEstacas") or tipo == "Laje" and depois.rampa:    # P.6c7d, K.10 e VI.10e6
+    if tipo in ("Muro", "Escada", "CortinaEstacas") or tipo == "Laje" and depois.rampa:    # P.6c7d, K.10 e VI.10e7
         _preparar_niveis_e_apoios(edificio, depois, pav_id, getattr(obj, "apoios", []))
     if tipo == "Laje" and campos.get("tipo") == "Maciça" and "nervura" not in campos and depois.nervura is not None:
         depois.nervura = None                           # pedido de 13/11/2026 14h45: maciça perde fôrma e blocos
@@ -719,7 +719,7 @@ def lajes_presas(edificio, ids: Iterable[str]) -> list[str]:
         tipo, pav_id, _, obj = localizar(edificio, ident)
         if tipo != "Laje":
             continue
-        if obj.rampa:                                    # D-2916: a rampa é dona do contorno dela
+        if obj.rampa:                                    # D-2918: a rampa é dona do contorno dela
             continue
         # 07/12/2026: a laje sem a lista (importada ou lançada sem ela) fica presa às vigas e bordos que a apoiam
         pav = next((p for p in edificio.pavimentos if p.id == pav_id), None)
@@ -780,7 +780,7 @@ def mover_titulo_da_laje(edificio, ident: str, deslocamento) -> Diferenca:
     entre vigas e bordos leva a laje para ele (contorno das vigas do painel, título automático). Largado na própria
     laje ou fora de um painel vazio, só o deslocamento do título muda (como antes)."""
     tipo, pav_id, _, obj = localizar(edificio, ident)
-    if tipo == "Laje" and deslocamento is not None and len(obj.contorno) >= 3 and not obj.rampa:       # D-2916
+    if tipo == "Laje" and deslocamento is not None and len(obj.contorno) >= 3 and not obj.rampa:       # D-2918
         c = pg.centroide(obj.contorno)
         ponto = (c[0] + float(deslocamento[0]), c[1] + float(deslocamento[1]))
         if pg.ponto_no_poligono(ponto, obj.contorno) == pg.FORA:
@@ -1158,7 +1158,7 @@ def _sem_lajes_soltas(edificio, alterados: list) -> tuple[list, list[str]]:
     saida, soltas = [], []
     for e in alterados:
         if not isinstance(e.antes, el.Laje) or len(e.antes.contorno) < 3 or e.antes.contorno == e.depois.contorno \
-                or e.antes.rampa:                       # D-2916: a rampa se estica sozinha
+                or e.antes.rampa:                       # D-2918: a rampa se estica sozinha
             saida.append(e)
             continue
         pav = next((p for p in edificio.pavimentos if p.id == e.pavimento_id), None)
@@ -3291,7 +3291,7 @@ def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str], destino_id
             novo.apoios = apoios_da_copia(novo.apoios, mapa, pilares_no_destino)
         elif isinstance(novo, el.Laje):
             novo.vigas_contorno = [mapa.get(i, i) for i in novo.vigas_contorno]
-            if novo.rampa:                             # VI.10e6: fica o nível da própria planta que o destino também tem
+            if novo.rampa:                             # VI.10e7: fica o nível da própria planta que o destino também tem
                 numeros = {None, *(a.numero for a in destino.niveis_auxiliares)}
                 for campo in ("nivel_inicio", "nivel_fim"):
                     nivel = getattr(novo, campo)

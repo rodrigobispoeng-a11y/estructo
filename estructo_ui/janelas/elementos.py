@@ -905,7 +905,7 @@ class AtributosEscada(_ComNiveis):
         return campos
 
 
-# VI.10e6 (24/12/2026): a rampa (laje com desnível por vértice). Os níveis são os da escada; o painel vale também para a rampa
+# VI.10e7 (24/12/2026): a rampa (laje com desnível por vértice). Os níveis são os da escada; o painel vale também para a rampa
 # importada, que chega sem nível vinculado
 AJUDA_DESNIVEL_RAMPA = ("Desnível em relação à cota da planta, <b>positivo para baixo</b>. Mudar o pé ou o topo inclina a rampa "
                         "inteira; o contorno em planta não muda.")
@@ -935,7 +935,7 @@ def e_rampa(laje: el.Laje) -> bool:
 
 
 class AtributosRampa(_ComNiveis):
-    """VI.10e6: adaptador do painel da rampa; aplica pelo comando de domínio, como a escada."""
+    """VI.10e7: adaptador do painel da rampa; aplica pelo comando de domínio, como a escada."""
     tipo_titulo = "Laje"
     dominio = True
     lista = "lajes"

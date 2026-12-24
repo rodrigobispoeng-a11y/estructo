@@ -1,5 +1,5 @@
-"""SE.8b: a aba «Bacia de recalques» da interação solo-estrutura: o mapa em cores com as curvas de igual recalque e os blocos, o recalque de cada
-pilar e a distorção angular entre vizinhos. Só mostra: o cálculo é `estructo.fundacoes.interacao.bacia`."""
+"""SE.8b e SE.10: a aba «Bacia de recalques» da interação solo-estrutura: o mapa em cores com as curvas de igual recalque e as fundações do
+edifício, o recalque de cada pilar e a distorção angular entre vizinhos. Só mostra: o cálculo é `estructo.fundacoes.interacao.bacia`."""
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -16,6 +16,7 @@ from estructo_ui.janelas.resultados_radier import MapaRadier
 from estructo_ui.tema import CORES
 
 COLUNAS_DA_IMAGEM = 240
+VERMELHO = "#C62828"                      # sobre o mapa, que é claro nos dois temas
 NOME_MODELO = {mbl.MINIMO: "Mínimas", mbl.MAXIMO: "Máximas"}
 
 
@@ -38,13 +39,14 @@ class MapaBacia(MapaRadier):
         self.minimo, self.maximo = float(w.min()), float(w.max())
         self._colorir()
         recalque = {p.ponto.pilar_id: 1000.0 * p.ponto.w for p in bacia.pilares}
-        lugares = [modelo.lugares[e.id] for e in modelo.elementos]
         self.radier = SimpleNamespace(
-            contornos=[lugar.contorno for lugar in lugares],
-            estacas=[],
-            pilares=[(i, f"{nome}: {un.formatar_numero(recalque[i], 1)}", secao or [(x, y)]) for lugar in lugares
-                     for (i, nome, x, y), secao in zip(lugar.pilares, lugar.secoes)])
+            contornos=ba.contornos(modelo), estacas=(),
+            pilares=[(i, f"{nome}: {un.formatar_numero(recalque[i], 1)}", secao or [(x, y)])
+                     for i, nome, x, y, secao, _contorno in ba.pilares_das_fundacoes(modelo)])
         self.curvas, self.casas = ba.curvas(bacia)
+        lugar = {p.ponto.pilar_id: (p.ponto.x, p.ponto.y) for p in bacia.pilares}
+        self.pares = [(lugar[d.distorcao.a], lugar[d.distorcao.b], f"1/{un.formatar_numero(d.distorcao.um_sobre, 0)}")
+                      for d in bacia.distorcoes if not d.ok] if bacia.servico else []
         self.update()
 
     def limpar(self) -> None:
@@ -72,12 +74,31 @@ class MapaBacia(MapaRadier):
                     p.drawText(caixa, Qt.AlignmentFlag.AlignCenter, texto)
                     break
 
-    def _sobre_pilar(self, caixa: QRectF) -> bool:
-        """Se a caixa encosta num bloco ou no nome do pilar, embaixo dele."""
+        self._pares_que_nao_atendem(p, dentro, ocupados)
+
+    def _pares_que_nao_atendem(self, p: QPainter, dentro: QRectF, ocupados: list) -> None:
+        """A linha entre os vizinhos que passam do limite, com a distorção no meio, onde cabe."""
+        for a, b, texto in self.pares:
+            p.setPen(QPen(QColor(VERMELHO), 1.4, Qt.PenStyle.DashLine))
+            p.drawLine(self._tela(*a), self._tela(*b))
+        w, h = p.fontMetrics().horizontalAdvance("1/999") + 4, p.fontMetrics().height() - 2
+        for a, b, texto in self.pares:
+            for t in (0.5, 0.4, 0.6, 0.32, 0.68):
+                meio = self._tela(*a) * (1.0 - t) + self._tela(*b) * t
+                caixa = QRectF(meio - QPointF(w / 2, h / 2), meio + QPointF(w / 2, h / 2))
+                if dentro.contains(caixa) and not any(caixa.intersects(o) for o in ocupados) and not self._sobre_pilar(caixa, 0):
+                    ocupados.append(caixa)
+                    p.fillRect(caixa, QColor(255, 255, 255, 230))
+                    p.setPen(QColor(VERMELHO))
+                    p.drawText(caixa, Qt.AlignmentFlag.AlignCenter, texto)
+                    break
+
+    def _sobre_pilar(self, caixa: QRectF, folga: int = 24) -> bool:
+        """Se a caixa encosta numa fundação ou no nome do pilar, embaixo dele."""
         for contorno in self.radier.contornos:
             pts = [self._tela(*q) for q in contorno]
             xs, ys = [q.x() for q in pts], [q.y() for q in pts]
-            if caixa.intersects(QRectF(min(xs) - 24, min(ys) - 4, max(xs) - min(xs) + 48, max(ys) - min(ys) + 26)):
+            if caixa.intersects(QRectF(min(xs) - folga, min(ys) - 4, max(xs) - min(xs) + 2 * folga, max(ys) - min(ys) + 26)):
                 return True
         return False
 
@@ -108,38 +129,50 @@ class PainelBacia(QWidget):
         col.addWidget(divisor, 1)
 
     def mostrar(self, modelo, combinacao: str | None, molas: str | None) -> None:
-        if modelo is None or not modelo.elementos:
-            self.texto.setText("A bacia de recalques é a das estacas. O recalque de cada tubulão está na tabela acima." if modelo is not None and modelo.tubuloes else "")
+        if modelo is None or not (modelo.elementos or modelo.rasas):
+            self.texto.setText("Os tubulões não entram na bacia de recalques. O recalque de cada um está na tabela acima." if modelo is not None and modelo.tubuloes else "")
             self.mapa.limpar()
             for t in (self.pilares, self.distorcoes):
                 self._preencher(t, (), [])
             return
-        b = ba.calcular(modelo, combinacao, molas)
+        try:
+            b = ba.calcular(modelo, combinacao, molas)
+        except ValueError as erro:                                # sem combinação característica
+            self.mostrar(None, None, None)
+            self.texto.setText(str(erro))
+            return
         self.mapa.mostrar(b, modelo)
         n, varios = un.formatar_numero, len(modelo.modelos) > 1
-        fora = [f"{modelo.sapatas} " + ("sapata" if modelo.sapatas == 1 else "sapatas")] if modelo.sapatas else []
-        if modelo.tubuloes:
-            fora.append(f"{len(modelo.tubuloes)} " + ("tubulão" if len(modelo.tubuloes) == 1 else "tubulões"))
-        if modelo.fora:
-            fora.append(f"{len(modelo.fora)} " + ("fundação" if len(modelo.fora) == 1 else "fundações") + " sem as molas do solo")
-        self.texto.setText((f"Na {combinacao}" if combinacao else "Na envoltória de serviço (característica)")
-                           + f": o mapa é o recalque do terreno na cota {n(b.cota, 2)} m, a média das pontas, em mm, pelas cargas de todas as estacas; no "
-                           "pilar, o do bloco, com o encurtamento da estaca e os fatores das molas." + (f" Fora da bacia: {' e '.join(fora)}." if fora else ""))
+        fora = len(modelo.fora) + len(modelo.rasas.fora)
+        self.texto.setText((f"<b>{ba.resumo(b)}</b><br>" if b.conjunto else "") + (f"Na {combinacao}" if combinacao else "Na envoltória de serviço (característica)")
+                           + f": {ba.explicacao(modelo, b)}" + (f" Fora da bacia, com o motivo nos avisos: {fora} " + ("fundação." if fora == 1 else "fundações.")
+                                                            if fora else "")
+                           + (" Os tubulões não entram na bacia: o recalque de cada um está na tabela acima." if modelo.tubuloes else ""))
 
         def molas_(m):
             return [NOME_MODELO[m]] if varios else []
-        self._preencher(self.pilares, ("Pilar", "Bloco", "Recalque\n(mm)", "Combinação", *(["Molas"] if varios else [])),
-                        [((p.ponto.nome, p.ponto.elemento, n(1000.0 * p.ponto.w, 1), p.combinacao, *molas_(p.modelo)), None, None, "")
-                         for p in sorted(b.pilares, key=lambda p: -p.ponto.w)], (0, 1, 3, 4))
-        self.titulo_distorcoes.setText(f"Distorção angular entre pilares vizinhos (limite 1/{n(1.0 / b.limite, 0)})")
+        self._preencher(self.pilares, ("Pilar", "Fundação", "Recalque\n(mm)", "Limite\n(mm)", "Combinação", *(["Molas"] if varios else [])),
+                        [((p.ponto.nome, f"{p.ponto.elemento} ({p.ponto.tipo})", n(1000.0 * p.ponto.w, 1), "—" if p.limite is None else n(1000.0 * p.limite, 0),
+                           p.combinacao, *molas_(p.modelo)), None, None, "") for p in sorted(b.pilares, key=lambda p: -p.ponto.w)], (0, 1, 4, 5))
+        if b.servico:
+            for i, p in enumerate(sorted(b.pilares, key=lambda p: -p.ponto.w)):
+                if not p.ok:
+                    self.pilares.item(i, 2).setForeground(QColor(CORES.vermelho))
+                    self.pilares.item(i, 2).setToolTip("Recalque acima do limite")
+        self.titulo_distorcoes.setText(f"Distorção angular entre pilares vizinhos (limites: 1/{n(1.0 / b.limite, 0)} e "
+                                       f"{n(1000.0 * b.diferencial_limite, 0)} mm de diferença)")
         self._preencher(self.distorcoes, ("Pilares", "Distância\n(m)", "Diferença\n(mm)", "Distorção", "Combinação",
                                           *(["Molas"] if varios else []), "Situação"),
                         [((f"{d.a} e {d.b}", n(d.distorcao.distancia, 2), n(1000.0 * d.distorcao.dw, 1),
                            "zero" if d.distorcao.um_sobre is None else f"1/{n(d.distorcao.um_sobre, 0)}", d.combinacao,
-                           *molas_(d.modelo), ("Atende" if d.distorcao.ok else "Não atende") if b.servico else "—"), None,
-                          (CORES.verde_ok if d.distorcao.ok else CORES.vermelho) if b.servico else None,
-                          "" if b.servico else "O limite é de serviço: não se compara com uma combinação de ELU")
+                           *molas_(d.modelo), ("Atende" if d.ok else "Não atende") if b.servico else "—"), None,
+                          (CORES.verde_ok if d.ok else CORES.vermelho) if b.servico else None,
+                          d.situacao if b.servico else "Os limites são de serviço: não se comparam com uma combinação de ELU")
                          for d in b.distorcoes], (0, 4, 5, 6))
+        for i, d in enumerate(b.distorcoes if b.servico else ()):    # em vermelho, o valor que passa do limite
+            for c, ok in ((2, d.ok_diferencial), (3, d.distorcao.ok)):
+                if not ok:
+                    self.distorcoes.item(i, c).setForeground(QColor(CORES.vermelho))
 
 
 __all__ = ["MapaBacia", "PainelBacia"]

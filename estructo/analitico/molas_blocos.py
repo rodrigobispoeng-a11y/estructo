@@ -349,6 +349,19 @@ def com_reacoes(projeto, edificio, snap):
     return ct.com_hash(novo) if snap.hash else novo
 
 
+def refeitas(projeto, edificio, snap, quem: str) -> tuple[object, list[str]]:
+    """(o pórtico com as molas dos blocos, SE.3e, e as das estacas do radier, SE.5d, refeitas com as reações dele, avisos). O que falha fica com a
+    carga admissível, sem levar o outro junto."""
+    from estructo.fundacoes import radier_estacas
+    avisos = []
+    for nome, conta in (("das estacas", com_reacoes), ("das estacas do radier", radier_estacas.com_reacoes)):
+        try:
+            snap = conta(projeto, edificio, snap)
+        except (ValueError, KeyError, ZeroDivisionError, IndexError) as erro:
+            avisos.append(f"{quem} com as molas {nome} pela carga admissível, sem as reações do pórtico ({str(erro)[:120]})")
+    return snap, avisos
+
+
 def modelo_com_fatores(projeto, edificio, snapshot, modelo: str):
     """(o pórtico com as fundações nos fatores do `modelo`, {id do bloco: (índice do vínculo, fundação)}). Fatores iguais aos do pórtico do
     edifício: o próprio `snapshot`."""

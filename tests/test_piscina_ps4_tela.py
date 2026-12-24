@@ -79,3 +79,24 @@ def test_abas_esforcos_e_memoria(qtbot):
     assert j.legenda_esf.vmax == pytest.approx(max(abs(v) for v in esperado))
     assert j.memoria.toPlainText().startswith(f"PISCINA {pis.nome}")
     assert "5. ARMADURAS" in j.memoria.toPlainText()
+
+
+def test_corte_da_piscina_pelo_botao(qtbot):
+    """Auditoria de 24/12/2026: o corte traçado em planta (Geotecnia › Piscinas) entra na piscina, na horizontal pela
+    maior diferença, com a letra livre A e depois B; antes o comando caía com TypeError."""
+    from estructo.modelo import Obra, Projeto
+    from estructo_ui.janela_principal import JanelaPrincipal
+    e, pav, pis = _edificio()
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.definir_projeto(Projeto(obra=Obra("X", autores=["A"]), edificios=[e]))
+    fundo = next(lj for lj in pav.lajes if lj.id in pis.lajes)
+    xs, ys = [p[0] for p in fundo.contorno], [p[1] for p in fundo.contorno]
+    meio = (min(ys) + max(ys)) / 2
+    j.abrir_modelador(("pavimento", e.id, pav.id))
+    planta = j._planta_de_trabalho()
+    cortes = lambda: next(p for pv in planta.edificio.pavimentos for p in pv.piscinas if p.id == pis.id).cortes
+    assert j._lancar_corte_piscina([(min(xs) - 1.0, meio), (max(xs) + 1.0, meio + 0.1)])
+    assert cortes() == [{"nome": "A", "p0": [min(xs) - 1.0, meio], "p1": [max(xs) + 1.0, meio]}]
+    assert j._lancar_corte_piscina([(min(xs) - 1.0, meio), (max(xs) + 1.0, meio)])
+    assert [c["nome"] for c in cortes()] == ["A", "B"]

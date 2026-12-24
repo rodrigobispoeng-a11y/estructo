@@ -492,6 +492,11 @@ class ProcessamentoMixin:
             mensagens.append(mensagem)
             if n_ok < total and estado == "ok":
                 estado = "aviso"
+        if getattr(r, "recalques", None) is not None:            # SE.10
+            av.montar_central(self.projeto, e, {av.RECALQUES: r.recalques}, self.central, modelo=modelo_mudou)
+            self._marcar_recalques(e)
+        elif av.RECALQUES in self.central.por_origem and not self._recalques_valem(e):
+            self.central.registrar(av.RECALQUES, [])              # a lista é da interação solo-estrutura de um modelo que mudou
         if getattr(r, "brocas", None) is not None and r.brocas.brocas:
             # BR.3: a broca pela reação e pela sondagem (FundaCalc); os avisos vão à Central (origem «estacas broca»)
             av.montar_central(self.projeto, e, {av.BROCAS: r.brocas.brocas}, self.central, modelo=modelo_mudou)
@@ -530,6 +535,26 @@ class ProcessamentoMixin:
             self._estado(estado, mensagens[-1] if len(mensagens) == 1 else f"Processamento {'do pavimento' if r.pavimento else 'global'} concluído")
         if not r.cancelado:
             self._gravar_resultados(e)
+
+    def registrar_recalques(self, e, modelo) -> None:
+        """SE.10: os avisos da bacia de recalques, da janela da interação solo-estrutura para a Central do edifício dela."""
+        from estructo import avisos as av
+        self._marcar_recalques(e)
+        if self.central_edificio_id != e.id:
+            return
+        av.montar_central(self.projeto, e, {av.RECALQUES: modelo}, self.central, modelo=False)
+        self.central_avisos.mostrar(self.central, {p.id: p.nome for p in e.pavimentos})
+        self._atualizar_marcadores()
+
+    def _marcar_recalques(self, e) -> None:
+        """O modelo de que saiu a lista de recalques da Central: enquanto ele não muda, a lista vale."""
+        from estructo.fundacoes.interacao import modelo_conjunto as mc
+        self.chaves_recalques = {**getattr(self, "chaves_recalques", {}), e.id: mc.chave(self.projeto, e)}
+
+    def _recalques_valem(self, e) -> bool:
+        from estructo.fundacoes.interacao import modelo_conjunto as mc
+        chave = getattr(self, "chaves_recalques", {}).get(e.id)
+        return chave is not None and chave == mc.chave(self.projeto, e)
 
     def _gravar_resultados(self, e=None) -> bool:
         """U.15p (D-1040): as memórias do último processamento no arquivo «.resultados» ao lado do projeto, com a

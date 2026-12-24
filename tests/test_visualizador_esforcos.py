@@ -466,13 +466,42 @@ def test_faixa_enxuta_menus_que_ficam_abertos_e_grupos_do_contexto(qtbot):
 
 def test_texto_dos_valores_nao_muda_a_legenda(qtbot):
     """VE.17 (Eng. Rodrigo, 20/12/2026): aumentar o «Texto» muda os valores dos diagramas, não a legenda de cores."""
-    from estructo_ui.janelas.visualizador_esforcos import TEXTO_LEGENDA
     j, p, b = _janela(qtbot)
 
     def tamanhos():
+        j.vista.desenhar_agora()                # o tamanho sai da altura da janela, no começo do quadro (VE.32)
         barra = j._atores["legenda"][0]
         return barra.GetLabelTextProperty().GetFontSize(), barra.GetTitleTextProperty().GetFontSize()
 
-    assert tamanhos() == (TEXTO_LEGENDA, TEXTO_LEGENDA)
+    antes = tamanhos()
+    assert antes[0] == antes[1]
+    barra = j._atores["legenda"][0]
+    ren = j.vista.renderer.ren
+    ren.GetRenderWindow().Render()              # VE.32: a legenda desta tela segue a altura da área gráfica
+    assert barra.GetMaximumHeightInPixels() == ren.GetSize()[1] and barra.GetMaximumWidthInPixels() == round(0.24 * ren.GetSize()[1])
     j.texto.setValue(20)
-    assert j.texto.value() == 20 and tamanhos() == (TEXTO_LEGENDA, TEXTO_LEGENDA)
+    assert j.texto.value() == 20 and tamanhos() == antes
+
+
+@pytest.mark.parametrize("altura", [500, 900, 1600, 2400])
+def test_legenda_com_dois_tercos_da_altura_da_tela(altura):
+    """VE.32 (Eng. Rodrigo, 24/12/2026): a barra de cores não encolhe na tela grande; a letra e a largura crescem com ela."""
+    from vtkmodules.vtkCommonCore import vtkLookupTable
+    from vtkmodules.vtkRenderingCore import vtkRenderer, vtkRenderWindow
+    from estructo_ui.janelas.visualizador_esforcos import ajustar_legendas, barra_de_legenda
+    lut = vtkLookupTable()
+    lut.SetTableRange(-1.0, 1.0)
+    lut.Build()
+    ren, janela = vtkRenderer(), vtkRenderWindow()
+    janela.SetOffScreenRendering(1)
+    janela.SetSize(2 * altura, altura)
+    janela.AddRenderer(ren)
+    barra = barra_de_legenda(lut, "tf·m")
+    ren.AddViewProp(barra)
+    ren.AddObserver("StartEvent", lambda r, _e: ajustar_legendas(r))
+    janela.Render()
+    ret = [0] * 4
+    barra.GetScalarBarRect(ret, ren)
+    assert 0.55 <= ret[3] / altura <= 0.67                       # as faixas; o título vai em cima
+    letra = barra.GetLabelTextProperty().GetFontSize() * janela.GetDPI() / 72.0
+    assert letra == pytest.approx(0.025 * altura, abs=1.0)

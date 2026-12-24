@@ -91,6 +91,7 @@ class ResultadoGlobal:
     blocos: object = None                                # ProcessamentoBlocos
     brocas: object = None                                # broca_carga.ProcessamentoBrocas (BR.3)
     radiers: object = None                               # radier.ProcessamentoRadiers (SE.4b)
+    recalques: object = None                             # interacao.modelo_conjunto.ModeloConjunto, sem blocos (SE.10)
     lispil: dict = field(default_factory=dict)           # PL.3b: (pilar, lance) → (LanceLispil, opções)
     avisos_portico: list = field(default_factory=list)
     detalhes: list | None = None                         # documentos do passo de detalhamento (None: não rodou)
@@ -623,6 +624,8 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         # PG.64: as fundações também só leem as ações na base; com a 2ª ordem já feita, saem aqui e o
                         # pórtico só volta no fim (OBRA-7: 2,9 GB a menos no processo principal enquanto os blocos calculam)
                         acoes = _acoes_nas_fundacoes(projeto, edificio, portico, passos)
+                        if SAPATAS in passos:
+                            _recalques_do_edificio(projeto, edificio, portico, r)
                         checar()
                         contas_do_portico = (reler, pm.soltar_contas_do_portico(portico))
                         portico = None
@@ -647,6 +650,8 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         r.lispil.clear()
             elif passo == SAPATAS:
                 avisar(passo, 0, 0, "Ações na fundação e cálculo das sapatas")
+                if portico is not None and r.recalques is None:
+                    _recalques_do_edificio(projeto, edificio, portico, r)
                 try:
                     r.sapatas = ps.processar(projeto, edificio, portico=portico_da_fundacao(passo), pilares=r.pilares,
                                              processos=processos, acoes=acoes.get(passo))
@@ -1389,6 +1394,21 @@ def _acoes_nas_fundacoes(projeto, edificio, portico, passos) -> dict:
         except Exception:                        # noqa: BLE001 (o passo do radier repete a conta e mostra o erro)
             pass
     return saida
+
+
+def _recalques_do_edificio(projeto, edificio, portico, r) -> None:
+    """SE.10: a bacia de recalques do edifício só com sapatas (e radier), que não muda o pórtico. Com blocos sobre estacas ou tubulões ela sai da janela da
+    interação, que resolve o edifício com as estacas."""
+    from estructo.fundacoes.interacao import bacia, modelo_conjunto
+    if modelo_conjunto.tem_fundacao_profunda(edificio):
+        return
+    try:
+        modelo = modelo_conjunto.calcular(projeto, edificio, lambda _p, _e: portico)
+        if modelo.rasas:
+            bacia.dos_pilares(modelo)
+        r.recalques = modelo
+    except Exception as erro:                    # noqa: BLE001 (a bacia não derruba o dimensionamento das sapatas)
+        r.avisos_portico.append(f"bacia de recalques não calculada ({erro})")
 
 
 class GrelhaPronta:

@@ -230,13 +230,9 @@ def test_escada_que_mudou_de_forma_fica_sem_as_barras():
     assert not barras and len(avisos) == 1 and "geometria do detalhe" in avisos[0]
 
 
-def test_escada_com_viga_recusa_com_mensagem():
+def test_documento_sem_os_dados_recusa_com_mensagem():
     from estructo.desenho import documento as dd
-    doc = dd.DocumentoDesenho(nome="E9", aplicacao={"tipo": "escada_especial", "pecas": [{}], "dados": {"escada": dict(
-        tipo="Balanço", largura=1.2, espessura=0.12, piso=0.28, espelho=0.17, degraus=16)}})
-    with pytest.raises(ValueError, match="ainda não têm a vista em 3D"):
-        co.do_documento(doc)
-    doc.aplicacao = {"tipo": "escada_especial"}
+    doc = dd.DocumentoDesenho(nome="E9", aplicacao={"tipo": "escada_especial"})
     with pytest.raises(ValueError, match="refaça o detalhe"):
         co.do_documento(doc)
 

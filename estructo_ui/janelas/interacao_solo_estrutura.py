@@ -2,7 +2,7 @@
 
 O fluxo é o do programa de referência: os critérios (sondagens, voltas das reações e fatores das molas), o processamento do modelo conjunto
 e os resultados de cada bloco sobre estacas e de cada tubulão (cargas, capacidade ou tensão na base, recalque, molas do solo, esforços com
-envoltória, armadura e diagramas em elevação). A
+envoltória, armadura e diagramas em elevação) e a bacia de recalques do edifício inteiro, com sapatas e radier. A
 fundação só entra no pórtico do edifício quando o engenheiro a agrega. Forças na unidade do projeto (tf no perfil TQS). O cálculo é
 `estructo.fundacoes.interacao.modelo_conjunto`, fora da linha da interface. Não é modal.
 """
@@ -40,6 +40,7 @@ from estructo import criterios as cr
 from estructo import unidades as un
 from estructo.analitico import molas_blocos as mbl
 from estructo.fundacoes.blocos import cargas as cb
+from estructo.fundacoes.interacao import bacia as ba
 from estructo.fundacoes.interacao import capacidade
 from estructo.fundacoes.interacao import modelo_conjunto as mc
 from estructo.fundacoes.interacao import tensoes as te
@@ -366,6 +367,7 @@ class JanelaInteracao(QDialog):
             campo.setValue(tela[chave])
         for campo in campos:
             campo.blockSignals(False)
+        self.botao_agregar.setEnabled(mc.tem_fundacao_profunda(self.edificio))   # sapata e radier não mudam o pórtico
         self.botao_agregar.setChecked(round(self._valor(BASE_PORTICO)) == mbl.DISCRETIZADA)
 
     def valores(self) -> dict[str, float]:
@@ -397,8 +399,10 @@ class JanelaInteracao(QDialog):
             n, fora, total = sum(e.situacao != mc.ATENDE for e in todos), len(m.fora), len(todos)
             um, varios, limite = (("O bloco", "blocos", "à carga admissível") if not m.tubuloes else
                                   ("O tubulão", "tubulões", "à tensão admissível") if not m.elementos else ("", "blocos e tubulões", "ao solo"))
-            if not total:
-                texto, cor = "Nenhuma fundação ficou com as molas do solo: veja os avisos.", "ambar"
+            if not total and not fora and m.rasas:
+                texto, cor = "Edifício sem blocos sobre estacas nem tubulões.", "verde_ok"
+            elif not total:
+                texto, cor = "Nenhum bloco ou tubulão ficou com as molas do solo: veja os avisos.", "ambar"
             elif n:
                 texto, cor = (f"{n} de {total} {varios} não " + ("atende." if n == 1 else "atendem.")) if total > 1 else f"{um or 'A fundação'} não atende.", "vermelho"
             else:
@@ -408,13 +412,34 @@ class JanelaInteracao(QDialog):
                     texto += " Falta conferir: " + " e ".join(
                         ([f"{fora} " + ("fundação fora" if fora == 1 else "fundações fora") + " do cálculo"] if fora else [])
                         + (["os avisos do pórtico"] if self.modelo.avisos else [])) + "."
+            da_bacia, atende = self._da_bacia()
+            texto += da_bacia
+            if not atende:
+                cor = "vermelho"
+            elif self.modelo.rasas.fora and cor == "verde_ok":
+                cor = "ambar"
         elif not texto:
             texto = "Confira os critérios e clique em Processar o conjunto."
-        self.botao_relatorio.setEnabled(self.modelo is not None and bool(self.modelo.elementos or self.modelo.tubuloes) and not self.valores() and not self._vencido)
+        self.botao_relatorio.setEnabled(self.modelo is not None and bool(self.modelo.elementos or self.modelo.tubuloes or self.modelo.rasas) and not self.valores() and not self._vencido)
         self.botao_portico.setEnabled(self.modelo is not None and bool(self.modelo.elementos or self.modelo.tubuloes) and not self.valores() and not self._vencido)
         self.estado.setText(texto)
         # a função não guarda a janela: um ciclo rótulo-janela faria a coleta de lixo destruir a janela fora de ordem
         pintar(self.estado, lambda nome=cor or "ambar": f"font-weight:600; color:{getattr(CORES, nome)};")
+
+    def _da_bacia(self) -> tuple[str, bool]:
+        """(o que a bacia do edifício inteiro diz contra os limites, se atende)."""
+        if not self.modelo.elementos and not self.modelo.rasas:
+            return "", True
+        try:
+            b = ba.dos_pilares(self.modelo)
+        except ValueError as erro:
+            return f" Sem a bacia de recalques: {erro}", True
+        pilares, pares = sum(not p.ok for p in b.pilares), sum(not d.ok for d in b.distorcoes)
+        faltas = ([f"{pilares} " + ("pilar passa" if pilares == 1 else "pilares passam") + " do recalque limite"] if pilares else []) + (
+            [f"{pares} " + ("par de vizinhos passa" if pares == 1 else "pares de vizinhos passam") + " da distorção ou da diferença limite"] if pares else [])
+        if faltas:
+            return f" Na bacia de recalques, {' e '.join(faltas)}.", False
+        return (" Os recalques e as distorções entre vizinhos atendem." if b.distorcoes else " O recalque atende."), True
 
     def processar(self) -> None:
         novos = self.valores()
@@ -449,10 +474,13 @@ class JanelaInteracao(QDialog):
         partes = ["Fundações agregadas ao pórtico: processe o edifício (F5) para levar o efeito às armaduras." if agregado else
                   "Fundações fora do pórtico do edifício: a base dos pilares segue os critérios."]
         if self.modelo is not None:
-            partes.append("Os esforços incluem o peso do bloco" + (" e o do tubulão" if self.modelo.tubuloes else "")
-                          + "; não incluem o peso das estacas nem a majoração da 2ª ordem global.")
+            m = self.modelo
+            pesos = [n for n, tem in (("o peso do bloco", m.elementos), ("o do tubulão" if m.elementos else "o peso do tubulão", m.tubuloes)) if tem]
+            if pesos:
+                partes.append(f"Os esforços incluem {' e '.join(pesos)}; não incluem " + ("o peso das estacas nem " if m.elementos else "")
+                              + "a majoração da 2ª ordem global.")
             if self.modelo.sapatas:
-                partes.append(f"{self.modelo.sapatas} " + ("sapata fica" if self.modelo.sapatas == 1 else "sapatas ficam")
+                partes.append(f"No pórtico, {self.modelo.sapatas} " + ("sapata fica" if self.modelo.sapatas == 1 else "sapatas ficam")
                               + " com a base dos critérios.")
         self.nota.setText(" ".join(partes))
 
@@ -486,7 +514,13 @@ class JanelaInteracao(QDialog):
                     linhas.append(((nomes.get(ident, "—"), *["—"] * 7, "Base dos critérios"), "", CORES.ambar, texto))
                 avisos.append(texto)
             avisos += [f"Pórtico: {a}" for a in m.avisos]
-            avisos += [f"{', '.join(blocos)}: {a}" for a, blocos in por_aviso.items()]
+            for a in m.rasas.apoios:
+                for t in a.avisos:
+                    if a.nome not in por_aviso.setdefault(t, []):
+                        por_aviso[t].append(a.nome)
+            avisos += [f"{nome}: fora da bacia de recalques, {motivo}" for _i, nome, motivo in m.rasas.fora] + list(m.rasas.avisos)
+            avisos += [f"{texto}." for _i, texto in ba.radiers_sem_interacao(m)]
+            avisos += [f"{', '.join(nomes_)}: {a}" for a, nomes_ in por_aviso.items()]
             self.combinacao.addItems([n for n, _f in ENVOLTORIAS])
             for c in m.combinacoes:
                 self.combinacao.addItem(f"{c.nome} ({c.finalidade})", c.nome)
@@ -511,6 +545,8 @@ class JanelaInteracao(QDialog):
         self.fundacoes.blockSignals(False)
         self.avisos.setText("\n\n".join(f"{a[0].upper()}{a[1:]}" for a in avisos))
         self.titulo_avisos.setVisible(bool(avisos))
+        if m is not None and m.rasas and not m.elementos and not m.tubuloes:
+            self.abas.setCurrentWidget(self.bacia)
         self._estado()
         self._rodape()
         self._trocou_bloco()
@@ -723,8 +759,19 @@ def abrir(principal, edificio, calcular=None) -> JanelaInteracao:
     def processar():
         if principal.projeto is not projeto:
             raise ValueError("esta janela é de outro projeto, que não está mais aberto.")
-        return em_segundo_plano.executar(lambda: mc.calcular(projeto, edificio), "Resolvendo o edifício com as fundações…", principal,
-                                         "Interação solo-estrutura")
+
+        def conta():
+            modelo = mc.calcular(projeto, edificio)
+            if (modelo.elementos or modelo.rasas) and any(c.finalidade == cb.CARACTERISTICA for c in modelo.combinacoes):
+                ba.dos_pilares(modelo)                            # os avisos e o estado da janela já saem prontos
+            return modelo
+        return em_segundo_plano.executar(conta, "Resolvendo o edifício com as fundações…", principal, "Interação solo-estrutura")
+
+    def resolver():
+        modelo = (calcular or processar)()
+        if principal.projeto is projeto and hasattr(principal, "registrar_recalques"):
+            principal.registrar_recalques(edificio, modelo)
+        return modelo
 
     def configurar(criterios):
         if principal.projeto is projeto:
@@ -736,7 +783,7 @@ def abrir(principal, edificio, calcular=None) -> JanelaInteracao:
 
     planta = {b.id: pav.id for pav in edificio.pavimentos for lista in ("blocos", "tubuloes") for b in getattr(pav, lista, ()) or ()}
     ir = getattr(principal, "ir_para_aviso", None)
-    janela = JanelaInteracao(projeto, edificio, principal, configurar=configurar, calcular=calcular or processar,
+    janela = JanelaInteracao(projeto, edificio, principal, configurar=configurar, calcular=resolver,
                              ir_para=(lambda e: ir(planta[e.id], e.id)) if ir else None, no_portico=no_portico)
     janela.show()
     return janela

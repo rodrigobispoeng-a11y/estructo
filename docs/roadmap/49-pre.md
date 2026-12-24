@@ -76,6 +76,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   Feito em 24/12/2026: D-2821
 - [x] PRE.16d Consolo na fôrma do pilar: vistas com o que fica atrás tracejado, cotas, nível do topo e um corte por nível de consolos
   Feito em 24/12/2026: D-2822
+- [x] PRE.16e Dente e apoio da viga pela regra do TQS, com a da NBR 9062 em critério e aviso quando ela pede mais tirante
+  Feito em 24/12/2026: D-2823
 - [ ] PRE.17 Planta de montagem por etapa e lista de peças (quantidade, volume, peso, pavimento e etapa), em prancha e em planilha
 - [ ] PRE.18 Peça, grupo e etapa no IFC e no Viewer 3D
 - [ ] PRE.19 `[validação]` Aceite da primeira entrega: EST-PRE-01 do lançamento à emissão, com o placar × TQS e as pranchas

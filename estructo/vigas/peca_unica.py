@@ -169,12 +169,13 @@ class DadosViga:
     dinamico: float = 1.5
     gama_f: float = 1.3
     gama_n: float = 1.2
-    fracao_h: float = 0.165
+    fracao_h: float = 0.20
     s_dente: float = 0.05
     wk_lim: float = 0.3
     agregado: str = "granito"
     brita: float = 19.0             # mm
     torcao: float = 0.0             # kN·m, de cálculo
+    pontas_pela_norma: bool = False # D-2823: a regra adotada ou a da NBR 9062, 7.4 e 7.5
 
 
 @dataclass(frozen=True)
@@ -325,9 +326,17 @@ def _com_estribo(d: DadosViga, phi_t: float) -> VigaArmada:
         recuo = lambda r, m, mis: max(max(b.prof for b in r.barras), (m + mis) * 100.0 if m < s.h - 1e-6 else 0.0)      # noqa: E731
         pele = dt.armar_pele(area_pele, PHI_PELE, s.bw * 100.0, c * 100.0, phi_t, recuo(cima, s.h_cima, s.misula_cima),
                              s.h * 100.0 - recuo(baixo, s.h_baixo, s.misula_baixo))
-    avisos += _torcao(d, util, apoio) + _emendas(d, baixo, cima)
+    avisos += _tirantes_da_norma(pontas) + _torcao(d, util, apoio) + _emendas(d, baixo, cima)
     return VigaArmada(d, baixo, cima, pele, _construtivas(d, phi_t), adotado, faixas, mesas, pontas, util, max(msd, minimo),
                       mrd, (negativo, positivo), saque, wk, avisos)
+
+
+def _tirantes_da_norma(pontas) -> list[str]:
+    """D-2823: a regra adotada pode dar menos tirante que a NBR 9062 (7.3.4, 7.4 e 7.5)."""
+    faltas = [f"ponta {nome}, {x.tirante.area:.2f} cm² de {x.necessarias['tirante_norma']:.2f}".replace(".", ",")
+              for x, nome in zip(pontas, ("inicial", "final")) if x.tirante.area < x.necessarias["tirante_norma"] - 1e-9]
+    return [f"tirante do apoio menor que o da NBR 9062:2017 ({'; '.join(faltas)}); o critério «pontas da viga pela NBR 9062» usa o "
+            "da norma"] if faltas else []
 
 
 def _x_do_momento(comprimido, util: float, fck: float, msd: float, x_max: float) -> float:
@@ -371,13 +380,18 @@ def _pontas(d: DadosViga, baixo, util: float, phi_t: float, apoio) -> tuple:
         metade = (0.0, d.comprimento / 2.0) if k == 0 else (d.comprimento / 2.0, d.comprimento)
         reacao = max([cortante_maximo(d.elu, *metade)]
                      + [abs(v[0 if k == 0 else -1]) for _x, _m, v in d.elu])
-        bw = d.secao.bw
+        bw, norma = d.secao.bw, d.pontas_pela_norma
         try:
-            ponta = _ponta(d, k, d.larguras[k], reacao, baixo, util, phi_t, apoio)
+            ponta = _ponta(d, k, d.larguras[k], reacao, baixo, util, phi_t, apoio, norma)
+            if (d.dentes[k] is None and ponta.suspensao is not None and max(d.larguras[k]) > bw + 1e-6
+                    and ponta.suspensao.s1 > d.engrossada[k] + 1e-9):
+                # os estribos da suspensão passariam da parte engrossada: a ponta sai pela norma, sem ela (D-2823)
+                norma = True
+                ponta = _ponta(d, k, d.larguras[k], reacao, baixo, util, phi_t, apoio, norma)
             if max(d.larguras[k]) > bw + 1e-6 and ponta.alcance > d.engrossada[k] + 1e-9:
                 # os laços passam da parte engrossada: têm de caber na alma, e a ponta vale com a largura dela
                 try:
-                    cheia, ponta = ponta, _ponta(d, k, (bw, bw), reacao, baixo, util, phi_t, apoio)
+                    cheia, ponta = ponta, _ponta(d, k, (bw, bw), reacao, baixo, util, phi_t, apoio, norma)
                 except pt.PontaNaoAtende as erro:
                     raise pt.PontaNaoAtende(f"os laços, com {ponta.alcance * 100:.0f} cm, passam da parte engrossada e não cabem "
                                             f"na alma ({erro}); engrosse a alma até depois deles") from erro
@@ -392,7 +406,7 @@ def _pontas(d: DadosViga, baixo, util: float, phi_t: float, apoio) -> tuple:
 
 
 def _ponta(d: DadosViga, k: int, larguras: tuple[float, float], reacao: float, baixo, util: float, phi_t: float,
-           apoio) -> pt.PontaArmada:
+           apoio, pela_norma: bool) -> pt.PontaArmada:
     cort = ct.dimensionar(larguras[1] * 100.0, util * 100.0, fx.concreto(d.fck), reacao)
     if not cort.ok:                                         # sem reduzir o cortante junto do apoio (17.4.1.2.1)
         raise pt.PontaNaoAtende(f"biela da alma no apoio: VSd = {reacao:.0f} kN, maior que VRd2 = {cort.vrd2:.0f} kN")
@@ -400,7 +414,7 @@ def _ponta(d: DadosViga, k: int, larguras: tuple[float, float], reacao: float, b
     asw = max(cort.asw_calc, cort.asw_min) * 100.0 + da_aba
     return pt.dimensionar(pt.DadosPonta(
         reacao, larguras[0], larguras[1], d.secao.h, util, d.dentes[k], d.fck, d.cobrimento, phi_t, d.gama_n, d.fracao_h,
-        d.s_dente, cort.a_l / cort.d, (baixo.por_camada[0], baixo.phi), da_aba, asw))
+        d.s_dente, cort.a_l / cort.d, (baixo.por_camada[0], baixo.phi), da_aba, asw, pela_norma))
 
 
 def trecho_corrente(d: DadosViga, pontas) -> tuple[float, float]:

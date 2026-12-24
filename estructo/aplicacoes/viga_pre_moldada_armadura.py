@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from estructo.geometria import secoes_pecas as sp
 from estructo.modelo import pecas_pre_moldadas as pc
 from estructo.modelo import pre_moldado as pm
-from estructo.normas import pre_moldados_9062 as nb
 from estructo.vigas import els
 from estructo.vigas import peca_unica as pv
 from estructo.vigas.armacao import perna_minima
@@ -122,9 +121,9 @@ def dados_da_peca(projeto, edificio, viga, peca, esforco, servico, criterios=())
         secao, peca.comprimento, peca.dentes, tuple(larguras), tuple(engrossadas), pv.biapoiados(esforco.do_tipo(ELU), x0, sa, sb),
         pv.biapoiados(servico.do_tipo(ELS_FREQ), x0, sa, sb), sb - sa, peca.peso / peca.comprimento,
         c("alca_viga") * peca.comprimento, concreto.fck, pm.fck_da_fase(edificio, "viga", pm.SAQUE, criterios),
-        pm.cobrimento_da_peca(edificio, "viga") / 1000.0, c("dinamico"), c("gama_f"), nb.gama_n(concreto.fabricacao),
+        pm.cobrimento_da_peca(edificio, "viga") / 1000.0, c("dinamico"), c("gama_f"), c("ponta_gama_n"),
         c("hd_apoio"), c("estribo_dente"), els.CAA[caa], brita=pr.parametros_armacao(projeto, edificio, viga).brita,
-        torcao=torcao)
+        torcao=torcao, pontas_pela_norma=bool(c("ponta_pela_norma")))
 
 
 def assinatura(p: PecaArmada) -> tuple:

@@ -170,6 +170,7 @@ def test_categoria_na_central_de_criterios():
                                                "pre_moldados_dinamico", "pre_moldados_gama_f",
                                                "pre_moldados_escala_armadura", "pre_moldados_escala_armadura_secao",
                                                "pre_moldados_forma_com_armadura", "pre_moldados_hd_apoio",
+                                               "pre_moldados_ponta_gama_n", "pre_moldados_ponta_pela_norma",
                                                "pre_moldados_estribo_dente"]
     assert "Pré-moldados" in dict(cr.GRUPOS)["Elementos"]
 

@@ -1,4 +1,5 @@
-"""PRE.16c (24/12/2026, D-2821): dente Gerber e apoio sem recorte da viga pré-moldada (NBR 9062:2017, 7.3 a 7.5).
+"""PRE.16c (24/12/2026, D-2821): dente Gerber e apoio sem recorte da viga pré-moldada (NBR 9062:2017, 7.3 a 7.5), que desde a
+PRE.16e é a opção «pela norma» (a regra adotada está em test_ponta_adotada_pre16e.py).
 
 Oráculo à mão. Viga 20 × 70 com dente 25 × 35, fck 40, cobrimento 2,5, estribo ø 5, d da viga 66 cm, reação de cálculo
 80 kN, γn = 1,2 e Hd = 0,165·Vd: Vd = 96 kN, Hd = 15,84 kN, fyd = 500/1,15 = 434,78 MPa, Vd/fyd = 960/434,78 = 2,2080 cm².
@@ -18,7 +19,7 @@ import pytest
 from estructo.concreto import ancoragem as anc
 from estructo.vigas import ponta_pre_moldada as pt
 
-VIGA = pt.DadosPonta(80.0, 0.20, 0.20, 0.70, 0.66, (0.25, 0.35), 40.0, barras=(2, 20.0))
+VIGA = pt.DadosPonta(80.0, 0.20, 0.20, 0.70, 0.66, (0.25, 0.35), 40.0, barras=(2, 20.0), fracao_h=0.165, pela_norma=True)
 
 
 def test_dente():
@@ -67,7 +68,8 @@ def test_ancoragem_das_barras_de_baixo():
 def test_dente_muito_curto_usa_atrito():
     """Dente 10 × 60 na viga 30 × 100 (d 95): a = 5 + 2,5 + 11,875 = 19,375 cm; a/d < 0,5: 0,8/(1,4) = 0,5714·Vd/fyd e a biela de
     3,0 + 0,9·ρ·fyd, até 0,27 × (1 − 40/250) × 28,571 = 6,48 MPa."""
-    r = pt.dimensionar(pt.DadosPonta(300.0, 0.30, 0.30, 1.0, 0.95, (0.10, 0.60), 40.0, barras=(4, 20.0)))
+    r = pt.dimensionar(pt.DadosPonta(300.0, 0.30, 0.30, 1.0, 0.95, (0.10, 0.60), 40.0, barras=(4, 20.0), fracao_h=0.165,
+                                     pela_norma=True))
     assert r.a / r.d < 0.5
     as_v = 0.8 / 1.4 * 360.0 * 10 / 434.7826
     minimo = 0.04 * 40 / 500 * 30 * r.d * 100

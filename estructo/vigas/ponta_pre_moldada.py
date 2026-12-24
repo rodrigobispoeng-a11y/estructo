@@ -2,6 +2,16 @@
 
 Vd = reação de cálculo da peça × γn; Hd = fração de Vd (7.3.9). fyd ≤ 435 MPa em toda a armadura das pontas.
 
+Regra adotada (PRE.16e, D-2823; a dos programas de mercado, deduzida de 399 pontas detalhadas):
+- tirante: (0,8/1,4·Vd + Hd)/fyd, qualquer que seja a/d até 1; mínimo 0,04·(fck/fyk)·b·d;
+- grampos na ponta de baixo e estribos do dente: 0,25 do tirante cada; suspensão: Vd/fyd em dviga/4;
+- costura: (0,8/1,4)/3 da suspensão; no dente fica a da norma, abaixo, que é maior;
+- sem recorte: a mesma regra, com 25 cm no lugar do comprimento do dente, e a suspensão depois deles; se ela não cabe em
+  dviga/4, a ponta sai pela norma (7.5), que não a pede;
+- laços: tirante = comprimento + diferença de altura + lb; costura = comprimento + 1,5·lb; grampos = 1,5·lb.
+A biela é sempre a da norma. Com a/d > 0,5 e na ponta sem recorte a norma pede mais tirante: `tirante_norma` guarda o valor
+e `pela_norma` dimensiona com ela, como segue.
+
 Dente (7.4), com d a altura útil do dente e `a` da reação ao meio dos estribos de suspensão (D-2821):
 - tirante: As,v + Hd/fyd, com As,v = 0,8·Vd/(1,4·fyd) para a/d ≤ 0,5 e (0,1 + a/d)·Vd/fyd até a/d = 1; mínimo
   0,04·(fck/fyk)·b·d;
@@ -23,13 +33,18 @@ FYD_MAX, FYK = 435.0, 500.0
 MU = 1.4                                            # concreto monolítico
 INDIRETA = 0.85
 BITOLAS_TIRANTE = (10.0, 12.5, 16.0, 20.0, 25.0)
+TIRANTE_ADOTADO = BITOLAS_TIRANTE[1:]                # na regra adotada (D-2823)
 BITOLAS_LACO = (5.0, 6.3, 8.0, 10.0, 12.5)
 BITOLAS_ESTRIBO = (5.0, 6.3, 8.0, 10.0, 12.5)
 CAMADAS_TIRANTE = 3
 S_LACO_MIN, S_LACO_MAX = 0.05, 0.10                 # m, entre laços de costura
+S_LACO = 0.065                                      # m, o mesmo na regra adotada (D-2823)
+S_SUSPENSAO = 0.05                                  # m, espaçamento usual da suspensão na regra adotada
+FRACAO_DO_TIRANTE = 0.25                            # grampos e estribos da ponta
+PONTA_ADOTADA = 0.25                                # m, trecho da ponta sem recorte na regra adotada
 S_SUSPENSAO_MIN = 0.04                              # m, entre estribos de suspensão
 LIVRE_ENTRE_CAMADAS = 0.02                          # m, NBR 6118, 18.3.2.2
-PONTA = 0.20                                        # m, trecho da costura vertical no apoio sem recorte
+PONTA = 0.20                                        # m, trecho da costura vertical no apoio sem recorte, pela norma
 MINIMO_VERTICAIS = 3
 
 
@@ -71,6 +86,7 @@ class Verticais:
     phi: float
     s0: float
     s1: float
+    nas_duas_pontas: bool = False   # com estribo no começo e no fim do trecho (suspensão)
 
     @property
     def area(self) -> float:
@@ -79,7 +95,7 @@ class Verticais:
     @property
     def espacamento_cm(self) -> float:
         """Inteiro ou meio centímetro, para baixo."""
-        return max(math.floor((self.s1 - self.s0) * 200.0 / max(self.quantidade, 1) + 1e-6) / 2.0, 0.5)
+        return max(math.floor((self.s1 - self.s0) * 200.0 / max(self.quantidade - self.nas_duas_pontas, 1) + 1e-6) / 2.0, 0.5)
 
 
 @dataclass(frozen=True)
@@ -94,12 +110,13 @@ class DadosPonta:
     cobrimento: float = 0.025
     estribo_mm: float = 5.0         # o estribo da viga, por fora dos laços
     gama_n: float = 1.2
-    fracao_h: float = 0.165
+    fracao_h: float = 0.20
     s_dente: float = 0.05           # m, espaçamento dos estribos do dente
     al_d: float = 0.5               # aℓ/d da viga junto do apoio
     barras: tuple[int, float] = (2, 16.0)           # (quantidade, φ mm) das barras de baixo que chegam à ponta
     da_aba: float = 0.0             # cm²/m, estribos que a laje na aba soma na zona da suspensão
     asw: float = 0.0                # cm²/m, estribos que o cortante no apoio pede (ponta sem recorte)
+    pela_norma: bool = False        # tirante, costuras e comprimentos pela NBR 9062, 7.3 a 7.5
 
 
 @dataclass(frozen=True)
@@ -159,13 +176,16 @@ def _lb(fck: float, phi: float, boa: bool) -> float:
     return anc.lb(fck, phi, aco_da(phi), boa) / 1000.0
 
 
-def _costura(necessaria: float, faixa: float, menor: float, s_max: float) -> tuple[int, float, float]:
+def _costura(necessaria: float, faixa: float, menor: float, s_max: float, usual: float | None = None) -> tuple[int, float, float]:
     """(camadas, φ, espaçamento m): a menor bitola que cabe na faixa com os laços a 5 cm ou mais, até 1/15 da menor
-    dimensão."""
+    dimensão. `usual`: espaçamento preferido, sem deixar os laços a menos de 5 cm."""
+    camadas = max(math.ceil(faixa / s_max - 1e-9), 1)
+    if usual:
+        camadas = max(camadas, min(math.ceil(faixa / usual - 1e-9), math.floor(faixa / S_LACO_MIN + 1e-9)))
     for phi in BITOLAS_LACO:
         if phi / 1000.0 > menor / 15.0 + 1e-9:
             break
-        n = max(math.ceil(necessaria / (2 * area(phi)) - 1e-9), math.ceil(faixa / s_max - 1e-9), 1)
+        n = max(math.ceil(necessaria / (2 * area(phi)) - 1e-9), camadas)
         if faixa / n >= S_LACO_MIN - 1e-9 or n == 1:
             return n, phi, faixa / n
     raise PontaNaoAtende("a costura horizontal não cabe na ponta")
@@ -181,18 +201,21 @@ def _verticais(necessaria: float, s0: float, s1: float, s: float, minimo: int = 
     raise PontaNaoAtende("os estribos da ponta não cabem")
 
 
-def _suspensao(necessaria: float, s0: float, s1: float) -> Verticais:
-    """A menor bitola que cabe, com os estribos a 4 cm ou mais."""
+def _suspensao(necessaria: float, s0: float, s1: float, usual: float | None = None) -> Verticais:
+    """A menor bitola que cabe, com os estribos a 4 cm ou mais e, com `usual`, até esse espaçamento."""
     cabem = math.floor((s1 - s0) / S_SUSPENSAO_MIN + 1e-6) + 1
+    minimo = min(math.floor((s1 - s0) / usual + 1e-6) + 1, cabem) if usual else 2
     for phi in BITOLAS_ESTRIBO:
-        n = max(math.ceil(necessaria / (2 * area(phi)) - 1e-9), 2)
+        n = max(math.ceil(necessaria / (2 * area(phi)) - 1e-9), minimo, 2)
         if n <= cabem:
-            return Verticais(n, phi, s0, s1)
+            return Verticais(n, phi, s0, s1, True)
     raise PontaNaoAtende("a suspensão não cabe em um quarto da altura da viga")
 
 
 def dimensionar(d: DadosPonta) -> PontaArmada:
-    return _dente(d) if d.dente is not None else _reta(d)
+    if d.dente is not None:
+        return _dente(d)
+    return _reta(d) if d.pela_norma else _sem_recorte(d)
 
 
 # --- dente ------------------------------------------------------------------------------------------
@@ -205,11 +228,11 @@ def _dente(d: DadosPonta) -> PontaArmada:
     menor = min(d.b, altura)
     fundo = d.h - altura
     as_s = vd * para_cm2 + d.da_aba * zona
-    suspensao = _suspensao(as_s, comprimento, comprimento + zona)
+    suspensao = _suspensao(as_s, comprimento, comprimento + zona, None if d.pela_norma else S_SUSPENSAO)
     a = comprimento / 2.0 + d.cobrimento + zona / 2.0
     opcoes, motivo = [], "o tirante do dente não cabe"
     for camadas in range(1, CAMADAS_TIRANTE + 1):
-        for phi in BITOLAS_TIRANTE:
+        for phi in BITOLAS_TIRANTE if d.pela_norma else TIRANTE_ADOTADO:
             if phi / 1000.0 > menor / 8.0 + 1e-9:                        # 7.3.3: alça até 1/8 da menor dimensão
                 continue
             passo = phi / 1000.0 + max(LIVRE_ENTRE_CAMADAS, phi / 1000.0)
@@ -221,13 +244,15 @@ def _dente(d: DadosPonta) -> PontaArmada:
                 motivo = f"dente com a/d = {razao:.2f}, maior que 1: aumente a altura dele ou reduza o comprimento"
                 continue
             curto = razao > 0.5 + 1e-9
+            minimo = 0.04 * d.fck / FYK * d.b * util * 1e4
             as_v = (0.1 + razao if curto else 0.8 / MU) * vd * para_cm2
-            preciso = max(as_v + hd * para_cm2, 0.04 * d.fck / FYK * d.b * util * 1e4)
+            preciso = max((as_v if d.pela_norma else 0.8 / MU * vd * para_cm2) + hd * para_cm2, minimo)
             if 2 * camadas * area(phi) >= preciso - 1e-9:
-                opcoes.append((2 * camadas * area(phi), camadas, phi, util, razao, curto, as_v, preciso))
+                opcoes.append((2 * camadas * area(phi), camadas, phi, util, razao, curto, as_v, preciso,
+                               max(as_v + hd * para_cm2, minimo)))
     if not opcoes:
         raise PontaNaoAtende(motivo)
-    adotada, camadas, phi, util, razao, curto, as_v, preciso = min(opcoes)
+    adotada, camadas, phi, util, razao, curto, as_v, preciso, na_norma = min(opcoes)
     tau_wd = vd / (d.b * util) / 1000.0
     fcd = d.fck / anc.GAMA_C
     if curto:
@@ -240,24 +265,29 @@ def _dente(d: DadosPonta) -> PontaArmada:
     passo = phi / 1000.0 + max(LIVRE_ENTRE_CAMADAS, phi / 1000.0)
     y0 = fundo + d.cobrimento + d.estribo_mm / 1000.0 + phi / 2000.0
     # o tirante passa (dviga − ddente) da face do dente e daí ancora, em má aderência (7.4)
-    tirante = Laco(camadas, phi, _cima(comprimento - d.cobrimento + (d.d_viga - util) + _lb(d.fck, phi, False)),
-                   _largura_do_laco(d.b, d), tuple(y0 + passo * k for k in range(camadas)))
+    perna = (comprimento - d.cobrimento + (d.d_viga - util) if d.pela_norma else comprimento + fundo) + _lb(d.fck, phi, False)
+    tirante = Laco(camadas, phi, _cima(perna), _largura_do_laco(d.b, d), tuple(y0 + passo * k for k in range(camadas)))
     faixa = 2.0 * util / 3.0
     as_c = max((0.4 if curto else 0.5) * as_v, 0.15 * d.b * 100.0 * faixa)
-    n, phi_c, s = _costura(as_c, faixa, menor, min(S_LACO_MAX, a))
-    costura = Laco(n, phi_c, _cima(comprimento - d.cobrimento + 1.5 * _lb(d.fck, phi_c, False)), _largura_do_laco(d.b, d),
-                   tuple(tirante.y[-1] + s * (k + 1) for k in range(n)))
+    n, phi_c, s = _costura(as_c, faixa, menor, min(S_LACO_MAX, a), None if d.pela_norma else S_LACO)
+    costura = Laco(n, phi_c, _cima(comprimento - (d.cobrimento if d.pela_norma else 0.0) + 1.5 * _lb(d.fck, phi_c, False)),
+                   _largura_do_laco(d.b, d), tuple(tirante.y[-1] + s * (k + 1) for k in range(n)))
     as_e = 0.0015 * d.b * altura * 1e4
-    estribos = _verticais(as_e, 0.0, comprimento, d.s_dente)
-    adicionais, as_a = _adicionais(d, vd * para_cm2, zona, fundo)
+    grampos = 0.0
+    if not d.pela_norma:
+        grampos = FRACAO_DO_TIRANTE * preciso
+        as_e = max(as_e, grampos)
+    estribos = _verticais(as_e, 0.0, comprimento, d.s_dente, 1 if d.pela_norma else MINIMO_VERTICAIS)
+    adicionais, as_a = _adicionais(d, vd * para_cm2, zona, fundo, grampos)
     return PontaArmada(d, vd, hd, tirante, costura, suspensao, estribos, adicionais,
-                       {"tirante": preciso, "costura": as_c, "suspensao": as_s, "estribos": as_e, "adicionais": as_a},
+                       {"tirante": preciso, "tirante_norma": na_norma, "costura": as_c, "suspensao": as_s, "estribos": as_e,
+                        "adicionais": as_a},
                        a, util, tau_wd, tau_wu)
 
 
-def _adicionais(d: DadosPonta, as_vd: float, zona: float, fundo: float) -> tuple[Laco, float]:
+def _adicionais(d: DadosPonta, as_vd: float, zona: float, fundo: float, grampos: float) -> tuple[Laco, float]:
     """Laços na ponta de baixo da viga: a parte de (aℓ/d)·Vd que as barras de baixo não ancoram na largura da suspensão
-    (com o gancho, α = 0,7), no mínimo dois."""
+    (com o gancho, α = 0,7), no mínimo dois; na regra adotada, nunca menos que `grampos` (cm²)."""
     n, phi = d.barras
     ancorada = n * area(phi) * min((zona - d.cobrimento) / (0.7 * _lb(d.fck, phi, True)), 1.0)
     falta = max(max(d.al_d, 0.5) * as_vd - ancorada, 0.0)
@@ -266,34 +296,43 @@ def _adicionais(d: DadosPonta, as_vd: float, zona: float, fundo: float) -> tuple
         raise PontaNaoAtende("o rebaixo do dente é menor que os cobrimentos da viga embaixo dele")
     menor = min(d.b_viga, fundo)
     cabem = max(math.floor(altura / 0.04 + 1e-6), 1)
+    preciso = max(falta, grampos)
+    minimo = min(2 if d.pela_norma else max(math.ceil(altura / S_LACO - 1e-9), 3), cabem)
     for phi_l in BITOLAS_LACO:
-        k = max(math.ceil(falta / (2 * area(phi_l)) - 1e-9), min(2, cabem))
+        k = max(math.ceil(preciso / (2 * area(phi_l)) - 1e-9), minimo)
         if k <= cabem and phi_l / 1000.0 <= menor / 8.0 + 1e-9:
             y0 = d.cobrimento + (d.estribo_mm + phi + phi_l / 2.0) / 1000.0
             passo = min(altura / k, 0.075)
-            perna = _cima(max(1.5 * _lb(d.fck, phi_l, True), zona + _lb(d.fck, phi_l, True)) - d.cobrimento)
-            return Laco(k, phi_l, perna, _largura_do_laco(d.b_viga, d), tuple(y0 + passo * i for i in range(k))), falta
+            # quando completam a ancoragem das barras de baixo, passam da suspensão e daí ancoram
+            ate = zona + _lb(d.fck, phi_l, True) - d.cobrimento if d.pela_norma or falta > 0.0 else 0.0
+            perna = _cima(max(1.5 * _lb(d.fck, phi_l, d.pela_norma) - (d.cobrimento if d.pela_norma else 0.0), ate))
+            return Laco(k, phi_l, perna, _largura_do_laco(d.b_viga, d), tuple(y0 + passo * i for i in range(k))), preciso
     raise PontaNaoAtende("os laços da ponta de baixo não cabem no rebaixo do dente")
 
 
 # --- apoio sem recorte --------------------------------------------------------------------------------
-def _reta(d: DadosPonta) -> PontaArmada:
-    fyd = min(FYK / anc.GAMA_S, FYD_MAX)
-    vd, hd = d.gama_n * d.reacao, d.gama_n * d.fracao_h * d.reacao
-    para_cm2 = 10.0 / fyd
-    preciso, as_c = (vd / 1.2 + hd) * para_cm2, vd / 8.0 * para_cm2
+def _tirante_do_apoio(d: DadosPonta, preciso: float, perna) -> Laco:
+    """Os laços mais leves, acima das barras de baixo; `perna(φ)` em m."""
     menor = min(d.b_viga, d.h)
-    opcoes = [(2 * k * area(phi), k, phi) for k in range(1, CAMADAS_TIRANTE + 1) for phi in BITOLAS_TIRANTE
+    opcoes = [(2 * k * area(phi), k, phi) for k in range(1, CAMADAS_TIRANTE + 1)
+              for phi in (BITOLAS_TIRANTE if d.pela_norma else TIRANTE_ADOTADO)
               if phi / 1000.0 <= menor / 8.0 + 1e-9 and 2 * k * area(phi) >= preciso - 1e-9]
     if not opcoes:
         raise PontaNaoAtende("o tirante do apoio não cabe na largura da viga")
     _a, camadas, phi = min(opcoes)
     passo = phi / 1000.0 + max(LIVRE_ENTRE_CAMADAS, phi / 1000.0)
-    n_b, phi_b = d.barras
-    y0 = d.cobrimento + (d.estribo_mm + phi_b + phi / 2.0) / 1000.0        # acima das barras de baixo
-    largura = _largura_do_laco(d.b_viga, d)
-    tirante = Laco(camadas, phi, _cima(PONTA - d.cobrimento + d.d_viga + _lb(d.fck, phi, True)), largura,
-                   tuple(y0 + passo * k for k in range(camadas)))
+    y0 = d.cobrimento + (d.estribo_mm + d.barras[1] + phi / 2.0) / 1000.0
+    return Laco(camadas, phi, _cima(perna(phi)), _largura_do_laco(d.b_viga, d), tuple(y0 + passo * k for k in range(camadas)))
+
+
+def _reta(d: DadosPonta) -> PontaArmada:
+    """Pela norma (7.5)."""
+    fyd = min(FYK / anc.GAMA_S, FYD_MAX)
+    vd, hd = d.gama_n * d.reacao, d.gama_n * d.fracao_h * d.reacao
+    para_cm2 = 10.0 / fyd
+    preciso, as_c = (vd / 1.2 + hd) * para_cm2, vd / 8.0 * para_cm2
+    tirante = _tirante_do_apoio(d, preciso, lambda phi: PONTA - d.cobrimento + d.d_viga + _lb(d.fck, phi, True))
+    largura = tirante.largura_cm
     faixa = 2.0 * d.d_viga / 3.0
     n = max(3, math.ceil(faixa / 0.20 - 1e-9))
     for phi_c in BITOLAS_LACO:
@@ -306,4 +345,30 @@ def _reta(d: DadosPonta) -> PontaArmada:
     as_e = max(as_c, d.asw * PONTA)                 # a costura vertical não dispensa os estribos do cortante
     estribos = _verticais(as_e, 0.0, PONTA, PONTA / MINIMO_VERTICAIS, MINIMO_VERTICAIS)
     return PontaArmada(d, vd, hd, tirante, costura, None, estribos, None,
-                       {"tirante": preciso, "costura": as_c, "estribos": as_e}, 0.0, d.d_viga)
+                       {"tirante": preciso, "tirante_norma": preciso, "costura": as_c, "estribos": as_e}, 0.0, d.d_viga)
+
+
+def _sem_recorte(d: DadosPonta) -> PontaArmada:
+    """A regra adotada (D-2823) na ponta sem dente."""
+    fyd = min(FYK / anc.GAMA_S, FYD_MAX)
+    vd, hd = d.gama_n * d.reacao, d.gama_n * d.fracao_h * d.reacao
+    para_cm2, zona = 10.0 / fyd, d.d_viga / 4.0
+    minimo = 0.04 * d.fck / FYK * d.b_viga * d.d_viga * 1e4
+    preciso = max((0.8 / MU * vd + hd) * para_cm2, minimo)
+    tirante = _tirante_do_apoio(d, preciso, lambda phi: PONTA_ADOTADA + _lb(d.fck, phi, False))
+    faixa = 2.0 * d.d_viga / 3.0
+    as_c = 0.8 / MU / 3.0 * vd * para_cm2                      # maior que o Vd/8 do 7.5
+    n, phi_c, s = _costura(as_c, faixa, min(d.b_viga, d.h), S_LACO_MAX, S_LACO)
+    costura = Laco(n, phi_c, _cima(PONTA_ADOTADA + 1.5 * _lb(d.fck, phi_c, False)), tirante.largura_cm,
+                   tuple(tirante.y[-1] + s * (k + 1) for k in range(n)))
+    # as armaduras verticais não dispensam os estribos do cortante
+    as_e = max(FRACAO_DO_TIRANTE * preciso, vd / 8.0 * para_cm2, d.asw * PONTA_ADOTADA)
+    estribos = _verticais(as_e, 0.0, PONTA_ADOTADA, d.s_dente, MINIMO_VERTICAIS)
+    as_s = max(vd * para_cm2 + d.da_aba * zona, d.asw * zona)
+    try:
+        suspensao = _suspensao(as_s, PONTA_ADOTADA, PONTA_ADOTADA + zona, S_SUSPENSAO)
+    except PontaNaoAtende:              # sem recorte a norma não pede a suspensão (D-2823)
+        return _reta(d)
+    return PontaArmada(d, vd, hd, tirante, costura, suspensao, estribos, None,
+                       {"tirante": preciso, "tirante_norma": (vd / 1.2 + hd) * para_cm2, "costura": as_c, "suspensao": as_s,
+                        "estribos": as_e}, 0.0, d.d_viga)

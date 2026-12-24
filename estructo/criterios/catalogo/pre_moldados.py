@@ -65,7 +65,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       True, 0.0, 0.0, "adimensional", "D-2820", _ESC, _DIM, tipo="sim/não"),
     # PRE.16c (D-2821): pontas da viga
     DefinicaoCriterio("pre_moldados_hd_apoio", "Pré-moldados: força horizontal no apoio da viga, fração da reação vertical", _G,
-                      0.165, 0.08, 1.0, "adimensional", "D-2821 (NBR 9062:2017, 7.3.9)", _ESC, _DIM),
+                      0.20, 0.08, 1.0, "adimensional", "D-2823 (NBR 9062:2017, 7.3.9)", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_ponta_gama_n", "Pré-moldados: coeficiente de ajustamento γn das pontas da viga", _G,
+                      1.2, 1.0, 1.5, "adimensional", "NBR 9062:2017, 7.3.1.1; D-2823", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_ponta_pela_norma",
+                      "Pré-moldados: pontas da viga pela NBR 9062, com a distância da carga no tirante do dente", _G,
+                      False, 0.0, 0.0, "adimensional", "NBR 9062:2017, 7.4 e 7.5; D-2823", _ESC, _DIM, tipo="sim/não"),
     DefinicaoCriterio("pre_moldados_estribo_dente", "Pré-moldados: espaçamento dos estribos no dente da viga", _G,
                       0.05, 0.03, 0.15, "dimensao_secao", "D-2821", _ESC, _DIM),
 )

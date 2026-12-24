@@ -266,5 +266,4 @@ def _dimensionar_integrado(edificio, muro, projeto, drenagem_eficaz, porcomb) ->
                    for p in REINFORCEMENT_POSITIONS if env[p]["diameter"] not in disponiveis)
     etapa_dim = EtapaDimensionada(ETAPA_GLOBAL, tuple(r["checks"]), r["estado"], tuple(r.get("avisos", ())), s)
     return ResultadoDimensionamento(_arranjo_do_modelo(env), (etapa_dim,), avisos,
-                                    hipoteses=tuple(h for h in es.hipoteses(muro, drenagem_eficaz)
-                                                    if not h.startswith("muro isolado")) + (ig.HIPOTESE,))
+                                    hipoteses=es.hipoteses_do_integrado(muro, drenagem_eficaz) + (ig.HIPOTESE,))

@@ -498,13 +498,17 @@ def gerar(m: Modelo) -> MalhaGerada:
                 avisos.append(f"A abertura {a.id} não está inteira dentro de nenhuma área do mesmo plano e foi ignorada.")
     # o que fica dentro de cada face: barras, bordas de outras áreas, linhas de carga e de vínculo, pontos
     linhas = [(xyz[b.i], xyz[b.j]) for b in m.barras]
-    linhas += [(xyz[c.a], xyz[c.b]) for c in (*m.cargas_linha, *m.vinculos_linha) if c.a != c.b]
+    linhas += [(xyz[c.a], xyz[c.b]) for c in (*m.cargas_linha, *m.vinculos_linha, *(h for h in m.hidrostaticas if h.a))
+               if c.a != c.b]
     linhas += [(xyz[i], xyz[j]) for a in m.areas if not a.abertura for i, j in zip(a.pontos, a.pontos[1:] + a.pontos[:1])]
     obrig = _Obrigatorios()
     for p in m.pontos:
         obrig.incluir(p.xyz)
+    niveis = _niveis_na_linha(m, xyz)
+    for p in niveis:
+        obrig.incluir(p)
     for f in faces:
-        for a, b in linhas:
+        for a, b in linhas + _niveis_na_area(m, f):
             if f.no_plano(np.array([a, b])).all():
                 for s in _recortar(f, *f.local(np.array([a, b]))):
                     f.linhas.append(s)
@@ -569,13 +573,41 @@ def gerar(m: Modelo) -> MalhaGerada:
         raise _malha_grande()
     # nós comuns: os pontos do modelo primeiro (a posição exata deles), depois os das faces
     ids = [p.id for p in m.pontos]
-    todos_nos = np.concatenate([np.array([xyz[k] for k in ids]).reshape(-1, 3), *nos])
+    todos_nos = np.concatenate([np.array([xyz[k] for k in ids] + niveis).reshape(-1, 3), *nos])
     unicos, inverso = _juntar(todos_nos)
-    q = inverso[np.concatenate(quads) + len(ids)] if quads else np.zeros((0, 4), int)
+    q = inverso[np.concatenate(quads) + len(ids) + len(niveis)] if quads else np.zeros((0, 4), int)
     g = MalhaGerada(unicos, q, np.concatenate(dono) if dono else np.zeros(0, int), [],
                     {k: int(inverso[n]) for n, k in enumerate(ids)}, eixos, avisos)
     _dividir_barras(m, xyz, g)
     return _sem_nos_soltos(m, g)
+
+
+def _niveis_na_linha(m: Modelo, xyz) -> list[np.ndarray]:
+    """Onde o nível da água corta cada linha com pressão hidrostática: ali a carga deixa de ser linear, e a malha tem um nó."""
+    saida = []
+    for c in m.hidrostaticas:
+        if c.a and c.a in xyz and c.b in xyz:
+            a, b = xyz[c.a], xyz[c.b]
+            if min(a[2], b[2]) + TOL < c.nivel < max(a[2], b[2]) - TOL:
+                saida.append(a + (c.nivel - a[2]) / (b[2] - a[2]) * (b - a))
+    return saida
+
+
+def _niveis_na_area(m: Modelo, f: _Face) -> list[tuple[np.ndarray, np.ndarray]]:
+    """A linha do nível da água na área, de borda a borda."""
+    saida = []
+    p = f.global_(f.contorno)
+    for c in m.hidrostaticas:
+        if c.area == f.id and p[:, 2].min() + TOL < c.nivel < p[:, 2].max() - TOL:
+            n = f.eixos[2]
+            d = np.cross(n, (0.0, 0.0, 1.0))
+            d /= np.linalg.norm(d)
+            sobe = np.cross(d, n)                                # no plano da área, perpendicular ao nível
+            o = p[0] + (c.nivel - p[0, 2]) / sobe[2] * sobe
+            t = (p - o) @ d
+            folga = np.ptp(t) * 0.1
+            saida.append((o + (t.min() - folga) * d, o + (t.max() + folga) * d))
+    return saida
 
 
 def _recortar(f: _Face, a: np.ndarray, b: np.ndarray):

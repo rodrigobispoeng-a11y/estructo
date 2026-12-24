@@ -18,6 +18,8 @@ import json
 from dataclasses import asdict, dataclass, field, fields, replace
 from itertools import combinations
 
+import numpy as np
+
 from estructo.geometria import secoes as gs
 from estructo.normas import materiais_6118 as mt
 
@@ -172,6 +174,25 @@ class CargaLinha:
 
 
 @dataclass
+class Hidrostatica:
+    """Pressão γ·(nível − Z) abaixo do nível, zero acima. No 3D e na placa, sobre a área `area`, no sentido do eixo 3 dela; no
+    plano X × Z, sobre a linha dos pontos `a` a `b`, com a largura de influência, empurrando para a direita de quem vai de `a`
+    para `b`. `inverter` troca o sentido. Com `gama` = γ·K, é o empuxo de um solo."""
+    caso: str
+    nivel: float                               # m, cota Z
+    gama: float = 10.0                         # kN/m³ (água, NBR 6120:2019)
+    area: int = 0
+    a: int = 0
+    b: int = 0
+    inverter: bool = False
+    largura: float = 1.0                       # m, só na linha
+
+    def pressao(self, z):
+        """kN/m² na cota `z`."""
+        return self.gama * np.maximum(self.nivel - np.asarray(z, float), 0.0)
+
+
+@dataclass
 class Armadura:
     """Barras de aço embutidas no concreto, retas de `p` a `q` (m): `n` barras de bitola `phi` na espessura da peça. Com
     `vezes` > 0, a linha repete-se a cada `passo` (estribos e armadura de pele). As pontas são coordenadas, não pontos do
@@ -231,6 +252,7 @@ class Modelo:
     cargas_barra: list[CargaBarra] = field(default_factory=list)
     cargas_area: list[CargaArea] = field(default_factory=list)
     cargas_linha: list[CargaLinha] = field(default_factory=list)
+    hidrostaticas: list[Hidrostatica] = field(default_factory=list)
     combinacoes: list[Combinacao] = field(default_factory=list)
     armaduras: list[Armadura] = field(default_factory=list)
     armado: ConcretoArmado = field(default_factory=ConcretoArmado)
@@ -302,6 +324,7 @@ class Modelo:
         self.cargas_linha = [c for c in self.cargas_linha if not {c.a, c.b} & fora]
         self.cargas_barra = [c for c in self.cargas_barra if c.barra not in barras]
         self.cargas_area = [c for c in self.cargas_area if c.area not in areas]
+        self.hidrostaticas = [c for c in self.hidrostaticas if c.area not in areas and not {c.a, c.b} & fora]
 
     def replicar(self, barras, areas, passo, vezes: int = 1, cargas: bool = True, apoios: bool = False) -> None:
         """Copia barras e áreas (ids) `vezes` vezes com o passo (m), com as cargas e os apoios quando pedido."""
@@ -309,6 +332,8 @@ class Modelo:
         pts = list(dict.fromkeys([p for b in bs for p in (b.i, b.j)] + [p for a in ar for p in a.pontos]))
         cp, cb = [c for c in self.cargas_ponto if c.ponto in pts], [c for c in self.cargas_barra if c.barra in barras]
         ca, cl = [c for c in self.cargas_area if c.area in areas], [c for c in self.cargas_linha if {c.a, c.b} <= set(pts)]
+        ha = [c for c in self.hidrostaticas if c.area in areas]
+        hl = [c for c in self.hidrostaticas if c.a and {c.a, c.b} <= set(pts)]
         vl = [v for v in self.vinculos_linha if {v.a, v.b} <= set(pts)]
         aco = self._armaduras_das_areas(ar)
         for k in range(1, vezes + 1):
@@ -325,11 +350,13 @@ class Modelo:
                     n.mola = a.mola if apoios else 0.0
                     if cargas:
                         self.cargas_area += [replace(c, area=n.id) for c in ca if c.area == a.id]
+                        self.hidrostaticas += [replace(c, area=n.id) for c in ha if c.area == a.id]
             for a in aco:
                 self.nova_armadura(*([x + k * d for x, d in zip(v, passo)] for v in (a.p, a.q)), a.phi, a.n, a.vezes, a.passo)
             if cargas:
                 self.cargas_ponto += [replace(c, ponto=novo[c.ponto]) for c in cp]
                 self.cargas_linha += [replace(c, a=novo[c.a], b=novo[c.b]) for c in cl]
+                self.hidrostaticas += [replace(c, a=novo[c.a], b=novo[c.b]) for c in hl]
             if apoios:
                 for p, q in novo.items():
                     self.ponto(q).vinculo, self.ponto(q).molas = self.ponto(p).vinculo, self.ponto(p).molas
@@ -353,7 +380,7 @@ class Modelo:
 
     def apagar_caso(self, nome: str) -> None:
         self.casos = [c for c in self.casos if c.nome != nome]
-        for lista in ("cargas_ponto", "cargas_barra", "cargas_area", "cargas_linha"):
+        for lista in CARGAS:
             setattr(self, lista, [c for c in getattr(self, lista) if c.caso != nome])
         for c in self.combinacoes:
             c.fatores.pop(nome, None)
@@ -366,8 +393,8 @@ class Modelo:
         for c in self.casos:
             if c.nome == antigo:
                 c.nome = novo
-        for lista in (self.cargas_ponto, self.cargas_barra, self.cargas_area, self.cargas_linha):
-            for c in lista:
+        for lista in CARGAS:
+            for c in getattr(self, lista):
                 if c.caso == antigo:
                     c.caso = novo
         for c in self.combinacoes:
@@ -393,9 +420,11 @@ class Modelo:
             raise ModeloInvalido("o arquivo não é um modelo de elementos finitos do Estructo") from erro
 
 
+CARGAS = ("cargas_ponto", "cargas_barra", "cargas_area", "cargas_linha", "hidrostaticas")
 _LISTAS = {"materiais": Material, "secoes": SecaoBarra, "espessuras": Espessura, "pontos": Ponto, "barras": Barra,
            "areas": Area, "vinculos_linha": VinculoLinha, "casos": Caso, "cargas_ponto": CargaPonto,
-           "cargas_barra": CargaBarra, "cargas_area": CargaArea, "cargas_linha": CargaLinha, "combinacoes": Combinacao,
+           "cargas_barra": CargaBarra, "cargas_area": CargaArea, "cargas_linha": CargaLinha,
+           "hidrostaticas": Hidrostatica, "combinacoes": Combinacao,
            "armaduras": Armadura}
 _TUPLAS = ("vinculo", "molas", "gl", "psi", "f", "p", "q", "qa", "qb", "passo")
 

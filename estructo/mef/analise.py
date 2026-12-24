@@ -28,7 +28,7 @@ from estructo.analitico.solver import nucleo as nu
 from estructo.mef import barras_lote as bl
 from estructo.mef import cascas_lote as cl
 from estructo.mef import malha as mm
-from estructo.mef.modelo import ATIVOS, ELS, ELU, GL, PLACA, PLANO, Modelo, ModeloInvalido
+from estructo.mef.modelo import ATIVOS, CARGAS, ELS, ELU, GL, PLACA, PLANO, Modelo, ModeloInvalido
 
 ESTACOES = 5                    # seções por trecho de barra nos diagramas
 NULO = 1e-10                    # autovalor do bloco de rotação do nó, sobre o maior, tomado como nulo
@@ -278,10 +278,17 @@ def conferir(m: Modelo) -> None:
     fora = {PLANO: ("y", "no plano X × Z", "Y"), PLACA: ("z", "de uma laje em planta", "Z")}.get(m.tipo)
     if fora and np.ptp([getattr(p, fora[0]) for p in m.pontos if p.id in usados]) > 1e-6:
         raise ModeloInvalido(f"a análise é {fora[1]}, mas há pontos da estrutura com {fora[2]} diferente; use a análise 3D")
-    for lista in (m.cargas_ponto, m.cargas_barra, m.cargas_area, m.cargas_linha):
-        for c in lista:
+    for lista in CARGAS:
+        for c in getattr(m, lista):
             if c.caso not in nomes:
                 raise ModeloInvalido(f"há carga no caso «{c.caso}», que não existe")
+    for c in m.hidrostaticas:
+        if not c.gama > 0:
+            raise ModeloInvalido("pressão hidrostática: o peso específico deve ser positivo")
+        if c.area and m.tipo == PLANO:
+            raise ModeloInvalido("pressão hidrostática no plano X × Z: aplique na linha molhada, não na área")
+        if not c.area and m.tipo != PLANO:
+            raise ModeloInvalido("pressão hidrostática em linha é só do modelo no plano X × Z; no 3D, aplique na área")
 
 
 def _gls(nos: np.ndarray) -> np.ndarray:
@@ -379,6 +386,12 @@ def _cargas(m: Modelo, g: mm.MalhaGerada, col, F, lote, gama, barras, pontas) ->
             for d in range(3):
                 if q.q[d]:
                     somar(g.quads[k], d, col[q.caso], w[k] * q.q[d])
+        for q in m.hidrostaticas:
+            if q.area:
+                k = np.flatnonzero(g.area == q.area)
+                f = _pressao_na_area(lote, g, k, q)
+                for d in range(3):
+                    somar(g.quads[k], d, col[q.caso], f * g.eixos[q.area][2][d])
     for q in m.cargas_ponto:
         if q.ponto in g.no_do_ponto:
             for d in range(6):
@@ -386,7 +399,11 @@ def _cargas(m: Modelo, g: mm.MalhaGerada, col, F, lote, gama, barras, pontas) ->
     q_global = np.zeros((len(pontas), 3, len(col)))
     dq_global = np.zeros_like(q_global)
     for q in m.cargas_linha:
-        _carga_linha(m, g, q, col[q.caso], pontas, q_global, dq_global, somar)
+        _carga_linha(g, f"a carga linear entre os pontos {q.a} e {q.b}", *(np.array(m.ponto(k).xyz) for k in (q.a, q.b)),
+                     q.qa, q.qb, col[q.caso], pontas, q_global, dq_global, somar)
+    for q in m.hidrostaticas:
+        if q.a:
+            _hidrostatica_na_linha(m, g, q, col[q.caso], pontas, q_global, dq_global, somar)
     peso = {s.nome: s.propriedades().area * m.material(s.material).gama for s in m.secoes}
     secao = {b.id: b.secao for b in m.barras}
     dono = np.array([t.barra for t in g.trechos], int)
@@ -404,17 +421,43 @@ def _cargas(m: Modelo, g: mm.MalhaGerada, col, F, lote, gama, barras, pontas) ->
     return q_local, dq_local
 
 
-def _carga_linha(m: Modelo, g: mm.MalhaGerada, q, c: int, pontas, q_global, dq_global, somar) -> None:
+def _pressao_na_area(lote, g: mm.MalhaGerada, k: np.ndarray, q) -> np.ndarray:
+    """∫N·p dA nos nós dos elementos `k` (len(k), 4), no sentido do eixo 3. Com uma linha da malha no nível da água
+    (`malha._niveis_na_area`), p é linear em cada elemento e a integração é exata."""
+    z = g.nos[g.quads[k], 2]
+    f = np.zeros((len(k), 4))
+    for xi, eta in cl.GAUSS:
+        n = cl._forma(xi, eta)[0]
+        f += (q.pressao(z @ n) * np.linalg.det(lote._jac(xi, eta))[k])[:, None] * n
+    return -f if q.inverter else f
+
+
+def _hidrostatica_na_linha(m: Modelo, g: mm.MalhaGerada, q, c: int, *destino) -> None:
+    a, b = (np.array(m.ponto(k).xyz) for k in (q.a, q.b))
+    d = b - a
+    comp = float(np.linalg.norm(d))
+    onde = f"a pressão hidrostática entre os pontos {q.a} e {q.b}"
+    if comp <= mm.TOL:
+        raise ModeloInvalido(f"{onde} não tem comprimento")
+    normal = np.array([d[2], 0.0, -d[0]]) / comp * q.largura * (-1.0 if q.inverter else 1.0)
+    pts = [a, b]
+    if min(a[2], b[2]) + mm.TOL < q.nivel < max(a[2], b[2]) - mm.TOL:
+        pts.insert(1, a + (q.nivel - a[2]) / d[2] * d)
+    for p, r in zip(pts, pts[1:]):
+        qp, qr = (float(q.pressao(x[2])) * normal for x in (p, r))
+        if np.any(qp) or np.any(qr):
+            _carga_linha(g, onde, p, r, qp, qr, c, *destino)
+
+
+def _carga_linha(g: mm.MalhaGerada, onde: str, a, b, qa, qb, c: int, pontas, q_global, dq_global, somar) -> None:
     """Carga linear entre dois pontos. No trecho em que há barra, ela é carga da barra; no resto, força consistente nos
     nós da borda ou linha da área. Trecho sem estrutura embaixo é erro do modelo, nunca carga perdida."""
-    a, b = np.array(m.ponto(q.a).xyz), np.array(m.ponto(q.b).xyz)
     comp = float(np.linalg.norm(b - a))
-    onde = f"a carga linear entre os pontos {q.a} e {q.b}"
     if comp <= mm.TOL:
         raise ModeloInvalido(f"{onde} não tem comprimento")
     nos = g.nos_no_segmento(a, b)
     s = np.linalg.norm(g.nos[nos] - a, axis=1)
-    qa, qb = np.asarray(q.qa, float), np.asarray(q.qb, float)
+    qa, qb = np.asarray(qa, float), np.asarray(qb, float)
     v = qa + s[:, None] / comp * (qb - qa)
     pos = np.full(len(g.nos), -1)
     pos[nos] = np.arange(len(nos))

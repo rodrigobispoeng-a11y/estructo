@@ -51,6 +51,14 @@ def test_revestimento_soma_na_largura_e_no_c1():
     assert v["b"].valor == pytest.approx(180.0) and v["c1"].valor == pytest.approx(50.0)
 
 
+def test_acrescimo_lateral_e_criterio():
+    # TRRF 90, contínua 150: c1 = 37 − 12·10/110 = 35,909; barra de canto a 41,2 mm da lateral ≥ 35,9 e < 45,9
+    barras = [(41.2, 41.2, 12.5), (108.8, 41.2, 12.5)]
+    com, sem = (_por(vi.verificar_viga(90, 150.0, True, barras, acrescimo_lateral=x)) for x in (True, False))
+    assert com["c1ℓ"].minimo == pytest.approx(45.909, abs=1e-3) and not com["c1ℓ"].ok
+    assert "c1ℓ" not in sem and sem["c1"].ok
+
+
 def test_barra_de_canto_com_bitola_a_mais():
     # 2φ12,5 = 2,454 cm²; com φ10 nos cantos, 1,571 cm²: dispensa se As,calc ≤ 1,571
     barras = [(40.0, 40.0, 12.5), (110.0, 40.0, 12.5)]
@@ -104,19 +112,66 @@ def test_o_passo_so_entra_com_trrf():
 
 
 def test_viga_do_global(processado):
-    """V1 20 × 50 biapoiada, TRRF 90: Tabela 4 entre 190/45 e 300/40 → c1 = 45 − 5·(200 − 190)/110 = 44,545 mm."""
+    """V1 20 × 50 biapoiada, TRRF 90: Tabela 4 entre 190/45 e 300/40. Sem interpolar vale 45 (padrão); interpolado,
+    45 − 5·(200 − 190)/110 = 44,545 mm."""
     _proj, _ed, r = processado
     v = next(e for e in r.incendio.do_grupo(vi.VIGAS))
     d = _por(v.verificacoes)
     assert v.tipo == "Biapoiada" and d["b"].valor == pytest.approx(200.0)
-    assert d["c1"].minimo == pytest.approx(44.545, abs=1e-3)
+    assert d["c1"].minimo == pytest.approx(45.0)
+    assert _por(vi.verificar_viga(90, 200.0, False, [(40, 40, 10)]))["c1"].minimo == pytest.approx(44.545, abs=1e-3)
     assert (v.situacao == vi.ATENDE) == all(x.ok for x in v.verificacoes)
 
 
-def test_pilar_do_global_bate_com_a_formula(processado):
-    """O TRF do lance refeito com os dados que o relatório mostra (8.3)."""
+@pytest.fixture(scope="module")
+def analitico(processado):
+    """O mesmo resultado verificado pelo método analítico (8.3)."""
+    proj, ed, r = processado
+    return vi.verificar_edificio(proj, ed, r, criterios=vi.Criterios(metodo_pilares=vi.ANALITICO))
+
+
+def test_pilar_pela_tabela_por_mi(processado):
+    """Padrão: bmín e c1 da tabela por μfi, TRRF 90: 190/30 em 0,2, 300/45 em 0,5 e 450/40 em 0,7, interpolados."""
     _proj, _ed, r = processado
-    e = next(x for x in r.incendio.do_grupo(vi.PILARES) if any(v.grandeza == "TRF" for v in x.verificacoes))
+    e = next(x for x in r.incendio.do_grupo(vi.PILARES) if x.tipo == "Pilar")
+    mi, d = float(dict(e.dados)["μfi"].replace(",", ".")), _por(e.verificacoes)
+    if mi <= 0.2:
+        b, c1 = 190.0, 30.0
+    elif mi <= 0.5:
+        b, c1 = 190.0 + 110.0 * (mi - 0.2) / 0.3, 30.0 + 15.0 * (mi - 0.2) / 0.3
+    else:
+        b, c1 = 300.0 + 150.0 * (mi - 0.5) / 0.2, 45.0 - 5.0 * (mi - 0.5) / 0.2
+    assert d["b"].minimo == pytest.approx(b, abs=4.0) and d["c1"].minimo == pytest.approx(c1, abs=0.3)      # μfi arredondado
+
+
+def test_nrd_com_o_momento_parado(processado):
+    """NRd com os momentos de primeira ordem parados: em (NRd, M) a seção está no limite; nunca abaixo do proporcional."""
+    from estructo.concreto.secao.elu import aproveitamentos_n_constante as apr
+    _proj, _ed, r = processado
+    secao = next(la for p in r.pilares.ordenados() for la in p.lances if la.resultado).resultado.escolha.secao
+    k = vi.fator_no_momento(secao, 100.0, 10.0, 0.0)
+    assert apr(secao, 100.0 * k, ((10.0, 0.0),))[0] == pytest.approx(1.0, abs=0.03)
+    assert k > vi.fator_na_reta(secao, 100.0, 10.0, 0.0)
+    assert vi.fator_no_momento(secao, 100.0, 0.0, 0.0) == pytest.approx(vi.fator_na_reta(secao, 100.0, 0.0, 0.0), rel=2e-3)
+
+
+def test_laje_entre_as_faces_dos_apoios():
+    """2,50 × 5,00 m entre eixos com vigas de 15 cm: 4,85/2,35 = 2,064 > 2 (coluna de uma direção da Tabela 6)."""
+    from estructo.lajes.painel import Apoio, Painel
+    pa = Painel("L", "L", 0.0, 0.0, 2.5, 5.0, 0.12, {k: Apoio(k, "V", "V", 0.15, 0.03) for k in ("x0", "x1", "y0", "y1")})
+    assert vi._lam_em_planta(pa) == pytest.approx(2.0638, abs=1e-4)
+    assert inc.laje_apoiada(90, vi._lam_em_planta(pa)).c1 == 30.0 and inc.laje_apoiada(90, pa.lam).c1 == 20.0
+
+
+def test_comprimento_equivalente_do_pilar(analitico):
+    """Lances de 3 m com nós fixos: 0,5·3 no intermediário e 0,7·3 no último (8.3)."""
+    lefs = {e.local.split(" (")[0]: dict(e.dados).get("ℓef,fi (m)") for e in analitico.do_grupo(vi.PILARES)}
+    assert lefs == {"Lance 1": "2,10"} or lefs == {"Lance 1": "1,50", "Lance 2": "2,10"}
+
+
+def test_pilar_do_global_bate_com_a_formula(analitico):
+    """O TRF do lance refeito com os dados que o relatório mostra (8.3)."""
+    e = next(x for x in analitico.do_grupo(vi.PILARES) if any(v.grandeza == "TRF" for v in x.verificacoes))
     d = {k: float(v.replace(",", ".")) for k, v in e.dados}
     # NRd ≥ NSd e μfi = NSd,fi/NRd
     assert d["μfi"] == pytest.approx(d["NSd,fi (kN)"] / d["NRd (kN)"], abs=0.006)

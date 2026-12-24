@@ -78,19 +78,22 @@ def _linha(tabela: dict, trrf: int):
         raise ForaDaTabela(f"TRRF de {trrf} min fora da tabela") from None
 
 
-def c1_para_largura(combinacoes, b: float) -> Minimo:
-    """c1 mínimo para a largura b, interpolado entre as combinações (8.2). Abaixo da menor largura a tabela não atende:
+def c1_para_largura(combinacoes, b: float, interpolar: bool = True) -> Minimo:
+    """c1 mínimo para a largura b, interpolado entre as combinações (8.2); sem interpolar, o da combinação de largura menor.
+    Abaixo da menor largura a tabela não atende:
     volta a menor combinação. Acima da maior vale o c1 dela."""
     if b <= combinacoes[0][0]:
         return Minimo(float(combinacoes[0][0]), float(combinacoes[0][1]))
     for (b0, c0), (b1, c1) in zip(combinacoes, combinacoes[1:]):
+        if b < b1 and not interpolar:
+            return Minimo(float(combinacoes[0][0]), float(c0))
         if b <= b1:
             return Minimo(float(combinacoes[0][0]), c0 + (c1 - c0) * (b - b0) / (b1 - b0))
     return Minimo(float(combinacoes[0][0]), float(combinacoes[-1][1]))
 
 
-def viga(trrf: int, b: float, continua: bool) -> Minimo:
-    return c1_para_largura(_linha(VIGA_CONTINUA if continua else VIGA_BIAPOIADA, trrf), b)
+def viga(trrf: int, b: float, continua: bool, interpolar: bool = True) -> Minimo:
+    return c1_para_largura(_linha(VIGA_CONTINUA if continua else VIGA_BIAPOIADA, trrf), b, interpolar)
 
 
 def viga_pede_acrescimo_lateral(trrf: int, b: float, continua: bool, camadas: int) -> bool:
@@ -114,9 +117,9 @@ def laje_lisa(trrf: int) -> Minimo:
     return Minimo(*map(float, _linha(LAJE_LISA, trrf)))
 
 
-def nervura(trrf: int, b: float, continua: bool, uma_direcao: bool) -> Minimo:
+def nervura(trrf: int, b: float, continua: bool, uma_direcao: bool, interpolar: bool = True) -> Minimo:
     tabela = NERVURA_UMA_DIRECAO if uma_direcao else NERVURA_CONTINUA if continua else NERVURA_APOIADA
-    return c1_para_largura(_linha(tabela, trrf), b)
+    return c1_para_largura(_linha(tabela, trrf), b, interpolar)
 
 
 def pilar_uma_face(trrf: int, edicao_2004: bool = False) -> Minimo:

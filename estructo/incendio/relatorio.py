@@ -93,8 +93,7 @@ def _linhas_por_pavimento(elementos, nomes: dict[str, str], linha) -> list:
 
 
 def _quadro_vigas(elementos, nomes) -> str:
-    from estructo import relatorios_resultados as rr
-    return rr._tabela(["Viga", "Vão", "Tipo", "Seção (cm)", "b (mm)", "c1 (mm)", "c1 do canto (mm)", "Tabela", "Situação"],
+    return _tabela(["Viga", "Vão", "Tipo", "Seção (cm)", "b (mm)", "c1 (mm)", "c1 do canto (mm)", "Tabela", "Situação"],
                       _linhas_por_pavimento(elementos, nomes, lambda e: [
                           _link(e), escape(e.local), escape(e.tipo), escape(e.dimensoes.replace(" cm", "")),
                           _par(e, "b", "bw"), _par(e, "c1"), _par(e, "c1ℓ"), _referencias(e), _situacao(e)]),
@@ -102,27 +101,36 @@ def _quadro_vigas(elementos, nomes) -> str:
 
 
 def _quadro_lajes(elementos, nomes) -> str:
-    from estructo import relatorios_resultados as rr
-    return rr._tabela(["Laje", "Tipo", "Espessura", "h ou capa (mm)", "Nervura (mm)", "c1 (mm)", "Tabela", "Situação"],
+    return _tabela(["Laje", "Tipo", "Espessura", "h ou capa (mm)", "Nervura (mm)", "c1 (mm)", "Tabela", "Situação"],
                       _linhas_por_pavimento(elementos, nomes, lambda e: [
                           _link(e), escape(e.tipo), escape(e.dimensoes), _par(e, "h", "hf"), _par(e, "b", "bw"),
                           _par(e, "c1"), _referencias(e), _situacao(e)]),
                       ["left", "left", "center", "center", "center", "center", "center", "left"])
 
 
+def _tabela(titulos, linhas, alinhamento) -> str:
+    """A tabela dos Relatórios sem as colunas do meio que ficaram todas vazias (dependem do método escolhido)."""
+    from estructo import relatorios_resultados as rr
+    fica = [k for k in range(len(titulos))
+            if any(isinstance(x, list) and x[k] not in ("—", "") for x in linhas)]
+    return rr._tabela([titulos[k] for k in fica], [[x[k] for k in fica] if isinstance(x, list) else x for x in linhas],
+                      [alinhamento[k] for k in fica])
+
+
 def _quadro_pilares(elementos) -> str:
     from estructo import relatorios_resultados as rr
+    forca = lambda t: rr._g(float(t.replace(",", ".")), "forca") if t else "—"      # noqa: E731
     linhas, atual = [], None
     for e in elementos:
         if e.elemento_id != atual:
             atual = e.elemento_id
             linhas.append(_link(e))
         d = dict(e.dados)
-        linhas.append([escape(e.local), escape(e.dimensoes.replace(" cm", "")), d.get("NSd,fi (kN)", "—"),
-                       d.get("NRd (kN)", "—"), d.get("μfi", "—"), d.get("ℓef,fi (m)", "—"), _par(e, "b"),
+        linhas.append([escape(e.local), escape(e.dimensoes.replace(" cm", "")), forca(d.get("NSd,fi (kN)")),
+                       forca(d.get("NRd (kN)")), d.get("μfi", "—"), d.get("ℓef,fi (m)", "—"), _par(e, "b"),
                        _par(e, "c1") if any(v.grandeza == "c1" for v in e.verificacoes) else d.get("c1 (mm)", "—"),
                        _par(e, "TRF"), _referencias(e), _situacao(e)])
-    return rr._tabela(["Lance", "Seção (cm)", "NSd,fi (kN)", "NRd (kN)", "μfi", "ℓef,fi (m)", "b (mm)", "c1 (mm)",
+    return _tabela(["Lance", "Seção (cm)", f"NSd,fi ({rr._u('forca')})", f"NRd ({rr._u('forca')})", "μfi", "ℓef,fi (m)", "b (mm)", "c1 (mm)",
                        "Tempo (min)", "Método", "Situação"], linhas, ["left"] + ["center"] * 9 + ["left"])
 
 
@@ -175,6 +183,9 @@ def pagina(ctx) -> str:
             corpo += ["<h2>Lajes</h2>", "<p>Não verificadas: o processamento não detalhou as lajes.</p>"]
     corpo.append(rr._notas(
         "c1: distância do eixo da barra à face exposta; nas vigas, a média das barras de baixo ponderada pela área.",
-        "NRd: normal resistente do lance na reta da origem aos esforços da combinação, com a segunda ordem.",
+        "NRd: normal resistente do lance " + ("com o momento de primeira ordem da combinação." if c.nrd_pilares == vi.NRD_MOMENTO
+                                              else "na reta da origem aos esforços da combinação, com a segunda ordem."),
+        "Pilares comuns pelo método analítico (8.3)." if c.metodo_pilares == vi.ANALITICO else
+        "Pilares comuns pelas dimensões mínimas por μfi da NBR 15200:2004.",
         "Escadas, fundações e ligações não entram na verificação."))
     return rr._pagina("".join(corpo))

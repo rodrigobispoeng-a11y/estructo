@@ -26,6 +26,7 @@ VIGAS, LAJES, PILARES = "vigas", "lajes", "pilares"
 TITULOS = {VIGAS: "Vigas", LAJES: "Lajes", PILARES: "Pilares"}
 ANALITICO, TABELAS_2004 = "Método analítico (TRF)", "Tabelas por μfi (NBR 15200:2004)"
 METODOS_PILARES = (ANALITICO, TABELAS_2004)
+NRD_MOMENTO, NRD_RETA = "Momento de primeira ordem constante", "Força e momento proporcionais"
 RELACAO_PAREDE = 5.0              # NBR 6118:2023, 18.5: pilar-parede com h > 5b
 _MM = 1000.0
 
@@ -34,11 +35,17 @@ _MM = 1000.0
 class Criterios:
     """Os critérios `incendio_*` do edifício (medidas em mm)."""
     multiplicador: float = 0.70
-    metodo_pilares: str = ANALITICO
+    metodo_pilares: str = TABELAS_2004
+    nrd_pilares: str = NRD_MOMENTO
+    interpolar: bool = False
     pilares_uma_face: bool = False
     paredes_uma_face: bool = False
     vao_unico_continuo: bool = False
     corta_fogo: bool = True
+    acrescimo_lateral: bool = False
+    lajes_continuas: bool = False
+    nervuras_uma_direcao: bool = False
+    reducao_c1: bool = False
     revestimento_vigas: float = 0.0
     revestimento_lajes: float = 0.0
     revestimento_pilares: float = 0.0
@@ -147,16 +154,19 @@ def camadas(barras) -> int:
 
 
 def verificar_viga(trrf: int, b: float, continua: bool, barras, revestimento: float = 0.0, *,
-                   canto_maior: bool = False) -> tuple[Verificacao, ...]:
+                   canto_maior: bool = False, acrescimo_lateral: bool = True,
+                   interpolar: bool = True) -> tuple[Verificacao, ...]:
     """Um vão retangular (8.2.1), com aquecimento em três faces. `b` em mm, `barras` da face inferior (`c1_medio`).
-    `canto_maior`: a barra de canto tem uma bitola a mais que a necessária (dispensa o acréscimo lateral)."""
+    `canto_maior`: a barra de canto tem uma bitola a mais que a necessária (dispensa o acréscimo lateral).
+    `acrescimo_lateral` False: não cobra os 10 mm da barra de canto (critério, D-2773). `interpolar`: o c1
+    entre duas larguras da tabela (critério, D-2777)."""
     tab = "Tabela 5" if continua else "Tabela 4"
     be = b + 2.0 * revestimento
-    m = inc.viga(trrf, be, continua)
+    m = inc.viga(trrf, be, continua, interpolar)
     saida = [Verificacao("b", be, m.b, tab), Verificacao("bw", be, float(inc.VIGA_BW_MIN[trrf]), tab)]
     if barras:
         saida.append(Verificacao("c1", c1_medio(barras, b) + revestimento, m.c1, tab))
-        if inc.viga_pede_acrescimo_lateral(trrf, be, continua, camadas(barras)) and not canto_maior:
+        if acrescimo_lateral and inc.viga_pede_acrescimo_lateral(trrf, be, continua, camadas(barras)) and not canto_maior:
             lado = min(min(x, b - x) for x, _y, _phi in barras) + revestimento
             saida.append(Verificacao("c1ℓ", lado, m.c1 + inc.ACRESCIMO_LATERAL, "8.2.1"))
     return tuple(saida)
@@ -204,11 +214,12 @@ def _viga(vp, pav_id: str, trrf: int, cr: Criterios) -> list[ElementoIncendio]:
         for c in ([] if balanco else cortes.get(rotulo, [])):
             barras = [(p.x * 10.0, p.y * 10.0, p.phi) for p in c.barras if p.y < c.h / 2.0]
             vs = verificar_viga(trrf, c.bw * 10.0, continua, barras, rev,
-                                canto_maior=_canto_maior(barras, as_calc.get(rotulo, math.inf)))
+                                canto_maior=_canto_maior(barras, as_calc.get(rotulo, math.inf)),
+                                acrescimo_lateral=cr.acrescimo_lateral, interpolar=cr.interpolar)
             if not verifs or _folga(vs) < _folga(verifs):
                 verifs = vs
         if not verifs:
-            verifs = verificar_viga(trrf, b * _MM, continua, (), rev)
+            verifs = verificar_viga(trrf, b * _MM, continua, (), rev, interpolar=cr.interpolar)
             if balanco:
                 notas.append("Balanço: a armadura de tração fica em cima, fora da face exposta; vale a largura.")
         pendencia = "" if balanco or any(x.grandeza == "c1" for x in verifs) else "vão sem barras no corte"
@@ -262,6 +273,12 @@ def _capa(trrf: int, hf: float, corta_fogo: bool, uma_direcao: bool, continua: b
     return [Verificacao("h", hf * _MM + rev, float(minimo), ref)]
 
 
+def _lam_em_planta(pa) -> float:
+    """ℓy/ℓx da Tabela 6: a norma define as dimensões em planta da laje, aqui entre as faces dos apoios (D-2776)."""
+    vaos = sorted(b - a for a, b in map(pa.faces, "xy"))
+    return vaos[1] / vaos[0] if vaos[0] > 0 else pa.lam
+
+
 def _laje(lp, laje, pav_id: str, trrf: int, cr: Criterios) -> ElementoIncendio:
     base = dict(grupo=LAJES, elemento_id=lp.laje_id, pavimento_id=pav_id, nome=lp.nome, local="")
     pa, d, rev = lp.painel, lp.dimensionamento, cr.revestimento(LAJES)
@@ -295,13 +312,14 @@ def _laje(lp, laje, pav_id: str, trrf: int, cr: Criterios) -> ElementoIncendio:
                     z = s.h - n.d
                     b = _largura_no_cg(nerv, direcao, s.hf, z, s.bw_inferior)
                     piores.append((_c1_nervura(n.arranjo, z * _MM, b * _MM, cob * _MM), b * _MM))
+        uma = uma and cr.nervuras_uma_direcao               # D-2774: sem o critério, as tabelas 9 e 10 valem para todas
         verifs += _capa(trrf, hf, cr.corta_fogo, uma, continua, rev)
         if piores:
             tab = "Tabela 11" if uma else "Tabela 10" if continua else "Tabela 9"
             casos = []
             for c1, b in piores:
                 be = b + 2.0 * rev
-                m = inc.nervura(trrf, be, continua, uma)
+                m = inc.nervura(trrf, be, continua, uma, cr.interpolar)
                 casos.append((Verificacao("b", be, m.b, tab), Verificacao("c1", c1 + rev, m.c1, tab)))
             verifs += min(casos, key=_folga)
         return ElementoIncendio(tipo=f"{tipo} {'em uma direção' if uma else 'contínua' if continua else 'apoiada'}",
@@ -315,16 +333,17 @@ def _laje(lp, laje, pav_id: str, trrf: int, cr: Criterios) -> ElementoIncendio:
     if lisa:
         m, tab, tipo = inc.laje_lisa(trrf), "Tabela 8", "Maciça lisa"
         h -= rev                                    # 8.2: o revestimento não conta na espessura da laje lisa
-    elif continua:
+    elif continua and cr.lajes_continuas:
         m, tab, tipo = inc.laje_continua(trrf), "Tabela 7", "Maciça contínua"
     else:
-        m = inc.laje_apoiada(trrf, pa.lam, pa.uma_direcao)
+        lam = _lam_em_planta(pa)
+        m = inc.laje_apoiada(trrf, lam, pa.uma_direcao)
         tab, tipo = "Tabela 6", "Maciça apoiada"
     verifs = [Verificacao("h", h, m.b, tab)] if cr.corta_fogo or lisa else []
     if camadas_:
         c = min(camadas_, key=lambda x: pa.h - x.d)
         minimo, notas = m.c1, ()
-        if tab == "Tabela 6" and (pa.uma_direcao or pa.lam > 2.0) and c.as_efetiva > 0:
+        if cr.reducao_c1 and tab == "Tabela 6" and (pa.uma_direcao or lam > 2.0) and c.as_efetiva > 0:
             delta = inc.reducao_c1(cr.multiplicador, c.as_calc / c.as_efetiva)
             if delta > 0.05:
                 minimo, notas = m.c1 - delta, (f"c1 mínimo reduzido de {_n(delta)} mm pela folga de armadura (8.2).",)
@@ -360,6 +379,28 @@ def fator_na_reta(secao, n: float, mx: float, my: float, menor_que: float = math
     while dentro(hi):
         lo, hi = hi, 2.0 * hi
         if hi > 1024.0:
+            return hi
+    while hi - lo > 1e-3 * hi:
+        k = 0.5 * (lo + hi)
+        lo, hi = (k, hi) if dentro(k) else (lo, k)
+    return 0.5 * (lo + hi)
+
+
+def fator_no_momento(secao, n: float, mx: float, my: float, menor_que: float = math.inf) -> float:
+    """k ≥ 1 tal que (k·N, Mx, My) está na superfície resistente, com os momentos parados: NRd = k·N (D-2771). Seção que
+    já não resiste com N: vale `fator_na_reta`. Devolve `menor_que` quando k não é menor que ele."""
+    from estructo.concreto.secao.elu import aproveitamentos_n_constante as apr
+
+    def dentro(k: float) -> bool:
+        return apr(secao, k * n, ((mx, my),))[0] <= 1.0
+    if not dentro(1.0):
+        return fator_na_reta(secao, n, mx, my, menor_que)
+    if math.isfinite(menor_que) and dentro(menor_que):
+        return menor_que
+    lo, hi = 1.0, menor_que if math.isfinite(menor_que) else 2.0
+    while dentro(hi):
+        lo, hi = hi, 2.0 * hi
+        if hi > 65536.0:
             return hi
     while hi - lo > 1e-3 * hi:
         k = 0.5 * (lo + hi)
@@ -407,19 +448,22 @@ def _lance(p, la, numero: int, ultimo: bool, trrf: int, cr: Criterios, sem_vento
               if _na_situacao(v.secao.combinacao, sem_vento)]
     usadas = usadas or [v.secao for v in r.escolha.resultado.verificadas]
     n_max, n_min = max(s.n for s in usadas), min(s.n for s in usadas)
+    primeira = [e for e in la.esforcos if e.N > 0.0 and _na_situacao(e.combinacao, sem_vento)]
     if n_max <= 0.0:                                        # tirante (8.2.4): Tabela 4 e área ≥ 2·bmín²
-        m = inc.viga(trrf, b * _MM, continua=False)
+        m = inc.viga(trrf, b * _MM, False, cr.interpolar)
         return ElementoIncendio(tipo="Tirante", dimensoes=dim, verificacoes=(
             Verificacao("b", b * _MM, m.b, "Tabela 4"), Verificacao("c1", c1, m.c1, "Tabela 4"),
             Verificacao("Ac", area * 1e4, 2.0 * m.b ** 2 / 100.0, "8.2.4", "cm²")), **base)
     k = math.inf
     nsd = n_max
-    for s in sorted(usadas, key=lambda s: -s.n):
-        if s.n <= 0.0:
-            continue
-        novo = fator_na_reta(secao, s.n, s.mx, s.my, k)
+    if cr.nrd_pilares == NRD_MOMENTO and primeira:          # sem a 2ª ordem local e sem o momento mínimo
+        pontos, fator = {(e.N, e.Mx, e.My) for e in primeira}, fator_no_momento
+    else:
+        pontos, fator = {(s.n, s.mx, s.my) for s in usadas if s.n > 0.0}, fator_na_reta
+    for n, mx, my in sorted(pontos, key=lambda q: (-q[0], q)):
+        novo = fator(secao, n, mx, my, k)
         if novo < k:
-            k, nsd = novo, s.n
+            k, nsd = novo, n
     mi = cr.multiplicador / k if k > 0 else math.inf
     dados = [("NSd,fi (kN)", _n(cr.multiplicador * nsd)), ("NRd (kN)", _n(k * nsd)), ("μfi", f"{mi:.2f}".replace(".", ","))]
     notas = ("Há combinação com tração no lance: confira também como tirante (8.2.4).",) if n_min < 0.0 else ()
@@ -442,18 +486,14 @@ def _lance(p, la, numero: int, ultimo: bool, trrf: int, cr: Criterios, sem_vento
         return ElementoIncendio(tipo="Pilar", dimensoes=dim, notas=notas, dados=tuple(dados), verificacoes=(
             Verificacao("b", b * _MM, m.b, ref), Verificacao("c1", c1, m.c1, ref)), **base)
     # 8.3
-    a, sx, sy, ixx, iyy, _ixy = (float(x) for x in secao.momentos_de_area())
-    ix, iy = ixx - sx ** 2 / a, iyy - sy ** 2 / a
-    lx, ly = (list(r.esbeltez) + [0.0, 0.0])[:2]
-    le = max(lx * math.sqrt(ix / area), ly * math.sqrt(iy / area)) or (la.cota_topo - la.cota_base)
+    le = la.cota_topo - la.cota_base                        # piso a piso, a favor da segurança (D-2775)
     gz = max((e.gama_z for e in la.esforcos if e.gama_z is not None), default=None)
     moveis = gz is not None and gz > inc.GAMA_Z_NOS_FIXOS + 1e-9
     mult = cr.le_nos_moveis if moveis else cr.le_ultimo if ultimo else cr.le_intermediario
     lef = mult * le
     bl = inc.b_linha(area * _MM ** 2, b * _MM, h * _MM)
     t = inc.tempo_do_pilar(mi, c1, lef, bl, arr.n_barras)
-    e1 = max((math.hypot(e.Mx, e.My) / e.N for e in la.esforcos
-              if e.N > 0 and _na_situacao(e.combinacao, sem_vento)), default=0.0)
+    e1 = max((math.hypot(e.Mx, e.My) / e.N for e in primeira), default=0.0)
     limites = inc.limites_do_pilar(taxa=r.taxa, c1=c1, bl=bl, e=e1, b=b, lef_fi=lef, gama_z=gz)
     dados += [("ℓef,fi (m)", f"{lef:.2f}".replace(".", ",")), ("b′ (mm)", _n(bl)), ("c1 (mm)", _n(c1)),
               ("Rμ", _n(t.r_mi)), ("Ra", _n(t.r_a)), ("Rℓ", _n(t.r_l)), ("Rb", _n(t.r_b)), ("Rn", _n(t.r_n))]

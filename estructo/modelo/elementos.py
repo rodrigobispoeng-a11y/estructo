@@ -717,6 +717,13 @@ class Viga:
     dente_fim_c: float = 0.0
     dente_fim_h: float = 0.0
     dente_so_nas_pontas: bool = False
+    # PRE.4c (D-2789): concreto moldado no local sobre a peça, em m. `capa_h` e `capa_b`: espessura e largura da mesa;
+    # `capa_alma_h`: da face de cima da peça ao topo da mesa; `capa_alma_b`: a largura abaixo da mesa. None: a altura
+    # é a da mesa e as larguras, a da face de cima da peça. O topo da capa fica no nível da viga e a peça desce
+    capa_h: float = 0.0
+    capa_b: float | None = None
+    capa_alma_h: float | None = None
+    capa_alma_b: float | None = None
     trabalho: str = TRABALHO_VIGA[0]
     divisor_torcao: float | None = None    # None = o dos critérios
     divisor_flexao: float | None = None
@@ -800,7 +807,7 @@ class Viga:
 
 # PRE.4b: os campos da peça e o valor de fábrica de cada um
 VIGA_PECA = {f.name: f.default for f in fields(Viga)
-             if f.name == "secao_peca" or f.name.startswith(("peca_", "dente_"))}
+             if f.name == "secao_peca" or f.name.startswith(("peca_", "dente_", "capa_"))}
 
 
 def viga_protendida(viga) -> bool:
@@ -2495,6 +2502,7 @@ def problemas_da_peca(viga: Viga, base: str, nome: str) -> list:
     medidas = [f for f in VIGA_PECA if f.startswith("dente_") and f != "dente_so_nas_pontas"]
     if viga.secao_peca != sp.RETANGULAR:
         medidas += [f for f in VIGA_PECA if f.startswith("peca_") and f != "peca_lado" and getattr(viga, f) is not None]
+    medidas += [f for f in VIGA_PECA if f.startswith("capa_") and getattr(viga, f) is not None]
     ruins = [f for f in medidas if not _finito(getattr(viga, f)) or getattr(viga, f) < 0.0]
     if ruins:
         return [Problema(ERRO, f"{base}.{f}", f"{nome}: medida da peça pré-moldada inválida.") for f in ruins]
@@ -2503,6 +2511,8 @@ def problemas_da_peca(viga: Viga, base: str, nome: str) -> list:
             sp.validar(sp.da_viga(viga), float(viga.b), float(viga.h))
         except sp.SecaoInvalida as erro:
             p.append(Problema(ERRO, f"{base}.secao_peca", f"{nome}, seção {viga.secao_peca}: {erro}."))
+    if viga.capa_alma_h and viga.capa_alma_h < viga.capa_h:
+        p.append(Problema(ERRO, f"{base}.capa_alma_h", f"{nome}: a altura total da capa é menor que a espessura da mesa."))
     for ponta, onde in (("inicio", "no início"), ("fim", "no fim")):
         c, h = getattr(viga, f"dente_{ponta}_c"), getattr(viga, f"dente_{ponta}_h")
         if (c > 0.0) != (h > 0.0):

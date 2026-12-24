@@ -125,7 +125,7 @@ TEXTURAS = ("Nenhuma", "Concreto liso", "Concreto aparente", "Concreto granular"
 # grupos de cor da perspectiva (o tipo do prisma da `geometria.solidos` cai num deles)
 GRUPOS = ("Pilares", "Vigas", "Lajes", "Escadas", "Fundações", "Contenções")
 GRUPO_DO_TIPO = {
-    "Pilar": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Enchimento": "Lajes", "Cubeta": "Lajes",
+    "Pilar": "Pilares", "Viga": "Vigas", "Capa": "Vigas", "Laje": "Lajes", "Enchimento": "Lajes", "Cubeta": "Lajes",
     "Escada": "Escadas", "Bloco": "Fundações", "Estaca": "Fundações", "Sapata": "Fundações",
     "VigaAlavanca": "Fundações", "Muro": "Contenções", "Cortina": "Contenções", "Parede": "Contenções",
 }
@@ -371,7 +371,7 @@ def renderizador() -> Renderizador | None:
 def prismas_do_edificio(edificio) -> list:
     """Os prismas do edifício inteiro, com o recorte dos encontros da vista 3D."""
     from estructo.geometria.encontros import recortar_encontros
-    from estructo.geometria.solidos import solidos_do_edificio
+    from estructo.geometria.solidos_pecas import solidos_do_edificio       # PRE.4c: a peça pré-moldada real
     todos = [p for lista in solidos_do_edificio(edificio).values() for p in lista]
     try:
         todos = [p for lista in recortar_encontros(todos).values() for p in lista]

@@ -1,4 +1,4 @@
-"""Armadura única do pilar pré-moldado (PRE.16b, D-2789): a peça inteira com o mesmo arranjo. Sem Qt.
+"""Armadura única do pilar pré-moldado (PRE.16b, D-2820): a peça inteira com o mesmo arranjo. Sem Qt.
 
 O pilar pré-moldado é uma peça só, do fundo do cálice ao topo: as barras longitudinais são as mesmas em toda a altura. O
 arranjo é o mais leve que passa, com o concreto e o cobrimento da peça, na verificação de todos os lances (a do

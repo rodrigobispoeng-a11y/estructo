@@ -1,4 +1,4 @@
-"""Armadura do pilar pré-moldado por peça inteira (PRE.16b, D-2789): cálculo do modelo e prancha. Sem Qt.
+"""Armadura do pilar pré-moldado por peça inteira (PRE.16b, D-2820): cálculo do modelo e prancha. Sem Qt.
 
 No formato do módulo de pré-moldados do TQS, na arrumação de uma obra detalhada com ele: num quadro da altura da peça, a
 seção com as barras, o estribo ao lado dela, as barras de ponta a ponta (a barra comercial emendada por traspasse) e as
@@ -102,7 +102,7 @@ def armar_dimensionado(edificio, pilar, peca, esforcos, criterios=(), arranque=N
         phi_t = adotado
     base = peca.cota_base if peca.cota_base is not None else cotas[lances[0]][0] - peca.embutimento
     trechos = [(max(cotas[k][0] - base, 0.0), cotas[k][1] - base, t.s / 10.0) for k, t in zip(lances, transversais)]
-    trechos[0] = (0.0, *trechos[0][1:])                     # o trecho no cálice segue o primeiro lance (D-2789)
+    trechos[0] = (0.0, *trechos[0][1:])                     # o trecho no cálice segue o primeiro lance (D-2820)
     trechos[-1] = (trechos[-1][0], dados.comprimento, trechos[-1][2])
     return _montar(edificio, peca, dados, fck, arranjo, phi_t, trechos, aco_do_estribo(phi_t), arranque)
 

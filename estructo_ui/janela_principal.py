@@ -4361,6 +4361,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo_ui.vista3d.widget import Vista3D
         estilo = self.projeto.estilo_3d if self.projeto is not None else EstiloVisualizacao()
         Vista3D.estilo_projeto = copy.deepcopy(estilo)
+        from estructo.geometria import solidos_pecas
+        solidos_pecas.criterios_do_projeto = tuple(self.projeto.criterios) if self.projeto is not None else ()
         for vista in self._vistas_3d():
             if vista.cena.estilo != estilo:
                 vista.cena.definir_estilo(Vista3D.estilo_projeto)

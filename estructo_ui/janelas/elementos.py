@@ -149,6 +149,10 @@ AJUDA_SECAO_PECA = ("Seção da viga pré-moldada dentro da largura × altura da
 AJUDA_DENTE = ("Rebaixo do fundo na ponta da peça (dente Gerber). O comprimento é medido da ponta da peça; a altura, do topo da "
                "viga ao fundo do dente. Em zero, sem dente. Vale em cada peça da viga; a ponta em balanço não tem dente.")
 
+AJUDA_CAPA = ("Concreto moldado no local sobre a peça, que a solidariza com a laje. O topo da capa fica no nível da viga e a peça "
+              "desce. Em zero, sem capa. Aparece no 3D com cor própria. <b>O cálculo do edifício ainda não conta a capa nem "
+              "o peso dela.</b>")
+
 
 def _medida_da_peca(chave: str, rotulo: str, ajuda: str = "", **extra) -> Propriedade:
     return Propriedade(chave, rotulo, _G_PECA, NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1, ajuda=ajuda, **extra)
@@ -176,6 +180,14 @@ def _propriedades_da_peca() -> tuple:
         _medida_da_peca("dente_fim_h", "Dente fim: altura", AJUDA_DENTE),
         Propriedade("dente_so_nas_pontas", "Dente só nas pontas", _G_PECA, ESCOLHA, opcoes=SIM_NAO,
                     ajuda="Na viga de vários vãos, sem dente nos apoios do meio."),
+        _medida_da_peca("capa_h", "Capa: espessura", AJUDA_CAPA),
+        _medida_da_peca("capa_b", "Capa: largura da mesa", "Largura da mesa moldada no local, centrada na face de cima "
+                        "da peça. Em branco, a largura dessa face.", obrigatorio=False),
+        _medida_da_peca("capa_alma_h", "Capa: altura total", "Da face de cima da peça ao topo da capa, quando a laje "
+                        "apoia sobre a peça e o vão entre as lajes é concretado. Em branco, só a espessura da capa.",
+                        obrigatorio=False),
+        _medida_da_peca("capa_alma_b", "Capa: largura sob a mesa", "Largura do concreto entre a face de cima da peça "
+                        "e a mesa. Em branco, a largura dessa face.", obrigatorio=False),
     )
 
 

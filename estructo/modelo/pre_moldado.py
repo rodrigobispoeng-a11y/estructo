@@ -95,6 +95,13 @@ def fck_da_fase(edificio, elemento: str, fase: str, criterios=()) -> float:
     return float(digitado) if digitado is not None else fck_automatico(edificio, elemento, fase, criterios)
 
 
+def fck_final_da_peca(edificio, obj, tipo: str) -> float | None:
+    """MPa, da viga ou do pilar pré-moldado (`tipo` «Viga» ou «Pilar»); None no que é moldado no local."""
+    if tipo not in ("Viga", "Pilar") or not e_pre_moldado(edificio) or getattr(obj, "moldada_no_local", True):
+        return None
+    return float(getattr(edificio.pre_moldado, tipo.lower()).fck)
+
+
 def cobrimento_minimo_da_peca(edificio, elemento: str) -> Cobrimento:
     peca = getattr(edificio.pre_moldado, elemento)
     return cobrimento_minimo(edificio.caa_projeto, elemento, edificio.norma, peca.fabricacao, peca.fck,

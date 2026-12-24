@@ -1,4 +1,4 @@
-"""PRE.16b (24/12/2026, D-2789): a prancha de armadura do pilar pré-moldado por peça inteira.
+"""PRE.16b (24/12/2026, D-2820): a prancha de armadura do pilar pré-moldado por peça inteira.
 
 Contas à mão com o pórtico da PRE.4a (pilar 40 × 40, 25 kN/m³) e cobrimento de 2,5 cm:
 - peça de 4,60 m: barra = 460 − 2 × 2,5 = 455 cm; estribos c/12 em 4,55 m: 4,55 / 0,12 = 37,9 → 38 vãos, 39 estribos;

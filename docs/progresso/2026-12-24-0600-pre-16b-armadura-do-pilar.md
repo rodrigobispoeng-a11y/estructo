@@ -3,6 +3,6 @@
 - **Fôrma:** viga em elevação, planta e seção, com os apoios de estoque e a lista por pavimento; pilar com os níveis pela base; título do grupo (D-2788).
 - **Armadura do pilar:** `pilares/peca_unica.py` (armadura única, saque, transporte e levantamento, emendas e faixas) e
   `aplicacoes/peca_pre_moldada_armadura.py` (cálculo do modelo e prancha, com a fôrma ao lado). Entra no «Gerar detalhamento» no lugar do detalhe por
-  lance; a seção não coberta continua por lance, com aviso (D-2789).
+  lance; a seção não coberta continua por lance, com aviso (D-2820).
 - **Critérios novos:** nove, na categoria Pré-moldados.
 - **Pendências:** consolos e pinos (PRE.5), cálice (PRE.14), conferência com o TQS no notebook (EST-PRE-01).

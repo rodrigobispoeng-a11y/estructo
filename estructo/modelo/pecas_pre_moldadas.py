@@ -66,6 +66,7 @@ class Peca:
     dentes: tuple = (None, None)    # viga: (comprimento, altura desde o topo) do dente em cada ponta
     dentes_de_fora: bool = False    # dente pedido que não cabe na peça e ficou de fora
     cota_base: float | None = None  # pilar em pé: nível da ponta de baixo
+    com_capa: bool = False          # viga com concreto moldado no local por cima (fora do volume e do peso da peça)
     dobras: tuple = ()              # viga que não é reta em planta: (s, giro em graus) de cada dobra do eixo
 
     @property
@@ -167,27 +168,34 @@ def _nomes_por_forma(lista: list[Peca]) -> list[Peca]:
 def _das_vigas(edificio, pav, folga: float) -> list[Peca]:
     """As peças das vigas da planta. A repetição com exceção (H.3) e a repetição em que termina um pilar são lidas à
     parte, com as medidas delas; o que sai igual se soma."""
-    from estructo.modelo import pavimento_tipo as pt
-    from estructo.modelo.elementos import trechos_do_pilar
     if not any(_pre_moldada(v) for v in pav.vigas):
         return []
+    saida: dict[Peca, int] = {}
+    for vista, planta, terminam, indices in leituras(edificio, pav):
+        for p in _da_planta(vista, planta, folga, terminam):
+            saida[p] = saida.get(p, 0) + len(indices)
+    return [replace(p, quantidade=n) for p, n in saida.items()]
+
+
+def leituras(edificio, pav) -> list[tuple]:
+    """(edifício, planta, ids dos pilares que terminam nela, repetições) de cada leitura diferente da planta."""
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo.modelo.elementos import trechos_do_pilar
     terminais: dict[int, set[str]] = {}          # repetição → pilares que terminam nela
     for q in edificio.pilares:
         trechos = trechos_do_pilar(edificio, q)
         if trechos and trechos[-1].topo.pavimento_id == pav.id:
             terminais.setdefault(trechos[-1].topo.indice, set()).add(q.id)
-    leituras: dict[tuple, list[int]] = {}
+    grupos_: dict[tuple, list[int]] = {}
     for i in edificio.instancias_de(pav.id):
         k = i.indice
         excecao = any(pt.chave(pav.id, k) in (x.excecoes or {}) for x in (*pav.vigas, *edificio.pilares))
-        leituras.setdefault((k if excecao else None, frozenset(terminais.get(k, ()))), []).append(k)
-    saida: dict[Peca, int] = {}
-    for (k, terminam), indices in leituras.items():
+        grupos_.setdefault((k if excecao else None, frozenset(terminais.get(k, ()))), []).append(k)
+    saida = []
+    for (k, terminam), indices in grupos_.items():
         vista = edificio if k is None else pt._edificio_da_ocorrencia(edificio, pav.id, k)
-        planta = next(p for p in vista.pavimentos if p.id == pav.id)
-        for p in _da_planta(vista, planta, folga, terminam):
-            saida[p] = saida.get(p, 0) + len(indices)
-    return [replace(p, quantidade=n) for p, n in saida.items()]
+        saida.append((vista, next(p for p in vista.pavimentos if p.id == pav.id), terminam, indices))
+    return saida
 
 
 def _pre_moldada(elemento) -> bool:
@@ -195,47 +203,57 @@ def _pre_moldada(elemento) -> bool:
 
 
 def secao_nao_calculada(edificio, viga) -> bool:
-    """A viga pré-moldada com seção de catálogo ou dente, em alguma repetição: o dimensionamento ainda a lê como
+    """A viga pré-moldada com seção de catálogo, dente ou capa, em alguma repetição: o dimensionamento ainda a lê como
     retângulo b × h (D-2787). A armadura importada não sai desse cálculo."""
     from estructo.geometria.secoes_pecas import RETANGULAR
     from estructo.modelo.pre_moldado import e_pre_moldado
     if not e_pre_moldado(edificio) or getattr(viga, "armadura_tqs", None):
         return False
-    campos = ("moldada_no_local", "secao_peca", "dente_inicio_c", "dente_fim_c")
+    campos = ("moldada_no_local", "secao_peca", "dente_inicio_c", "dente_fim_c", "capa_h", "capa_alma_h")
     base = {c: getattr(viga, c) for c in campos}
     for excecao in ({}, *(viga.excecoes or {}).values()):
         v = {**base, **{c: x for c, x in excecao.items() if c in base}}
         if not v["moldada_no_local"] and (v["secao_peca"] != RETANGULAR or v["dente_inicio_c"] > 0.0
-                                          or v["dente_fim_c"] > 0.0):
+                                          or v["dente_fim_c"] > 0.0 or v["capa_h"] > 0.0 or v["capa_alma_h"]):
             return True
     return False
 
 
 def _da_planta(edificio, pav, folga: float, terminam: frozenset[str]) -> list[Peca]:
     """`terminam`: ids dos pilares que acabam nesta planta; nos outros a viga não passa por cima."""
+    return [p for v, entrada, pilares, auxiliar in entradas_da_planta(edificio, pav, terminam)
+            for p in _cortar(v, pav.id, entrada, pilares, folga, auxiliar)]
+
+
+def entradas_da_planta(edificio, pav, terminam: frozenset[str], somente=None) -> list[tuple]:
+    """(viga, entrada, pilares que terminam na planta, desnível do nível auxiliar) das vigas pré-moldadas da planta;
+    `somente`: só estes ids."""
     from estructo.geometria.solidos import _desnivel_auxiliar
-    from estructo.vigas.entrada import ErroEntradaViga, entrada_da_viga, figuras_ativas
+    from estructo.vigas.entrada import ErroEntradaViga, _pilares_que_continuam, entrada_da_viga, figuras_ativas
     figuras = figuras_ativas(edificio, pav.id)
+    continuam = _pilares_que_continuam(edificio, pav.id, figuras)
     pilares = {p.nome: p for p in edificio.pilares if p.id in terminam}
     saida = []
     for v in pav.vigas:
-        if not _pre_moldada(v):
+        if not _pre_moldada(v) or (somente is not None and v.id not in somente):
             continue
         try:
-            entrada = entrada_da_viga(edificio, pav.id, v.id, figuras)
+            entrada = entrada_da_viga(edificio, pav.id, v.id, figuras, continuam)
         except (ErroEntradaViga, ZeroDivisionError):              # a consistência da planta já acusa a viga sem eixo ou sem seção
             continue
-        saida += _cortar(v, pav.id, entrada, pilares, folga, _desnivel_auxiliar(edificio, pav.id, v))
+        saida.append((v, entrada, pilares, _desnivel_auxiliar(edificio, pav.id, v)))
     return saida
 
 
 def _topo(viga, entrada, s: float) -> float:
-    """m, topo da viga em `s` abaixo do nível da planta (convenção do `dfs`)."""
+    """m, topo da peça em `s` abaixo do nível da planta (convenção do `dfs`); a capa fica entre os dois (D-2789)."""
+    from estructo.geometria.secoes_pecas import altura_da_capa
+    capa = altura_da_capa(viga)
     if entrada.desniveis:
-        return entrada.desnivel(s) + min(d for _s, d in entrada.desniveis)
+        return capa + entrada.desnivel(s) + min(d for _s, d in entrada.desniveis)
     if viga.dfs_fim is None or entrada.comprimento <= 0.0:
-        return float(viga.dfs)
-    return float(viga.dfs) + (float(viga.dfs_fim) - float(viga.dfs)) * s / entrada.comprimento
+        return capa + float(viga.dfs)
+    return capa + float(viga.dfs) + (float(viga.dfs_fim) - float(viga.dfs)) * s / entrada.comprimento
 
 
 def _sobre_o_topo(viga, apoio, pilares, entrada, auxiliar: float) -> bool:
@@ -299,17 +317,27 @@ def _pontas(viga, entrada, pilares, folga: float, auxiliar: float) -> list[tuple
     return [(p, q) for p, q in [*saida, (inicio, fim)] if q.s - q.folga - p.s - p.folga > TOL]
 
 
-def _cortar(viga, pavimento_id: str, entrada, pilares, folga: float, auxiliar: float) -> list[Peca]:
-    from estructo.modelo.elementos import nome_exibido
+def vaos_da_viga(viga, entrada, pilares, folga: float, auxiliar: float) -> list[tuple]:
+    """(ponta inicial, final, início e fim da peça no eixo, dentes, dente que ficou de fora) de cada peça da viga."""
     pontas = _pontas(viga, entrada, pilares, folga, auxiliar)
-    nome, dobras = nome_exibido(viga), _dobras(entrada)
     saida = []
     for i, (p, q) in enumerate(pontas, 1):
         x0, x1 = p.s + p.folga, q.s - q.folga
-        dentes, de_fora = _dentes(viga, entrada, (p, q), x0, x1, i == 1, i == len(pontas))
+        saida.append((p, q, x0, x1, *_dentes(viga, entrada, (p, q), x0, x1, i == 1, i == len(pontas))))
+    return saida
+
+
+def _cortar(viga, pavimento_id: str, entrada, pilares, folga: float, auxiliar: float) -> list[Peca]:
+    from estructo.geometria.secoes_pecas import altura_da_capa
+    from estructo.modelo.elementos import nome_exibido
+    pontas = vaos_da_viga(viga, entrada, pilares, folga, auxiliar)
+    nome, dobras = nome_exibido(viga), _dobras(entrada)
+    saida = []
+    for i, (p, q, x0, x1, dentes, de_fora) in enumerate(pontas, 1):
         saida.append(Peca(
             VIGA, viga.id, pavimento_id, nome if len(pontas) == 1 else f"{nome}-{i}",
-            _trechos(viga, entrada, x0, x1, dentes), dentes=dentes, dentes_de_fora=de_fora,
+            _no_canto(trechos_no_eixo(viga, entrada, x0, x1, dentes)), dentes=dentes, dentes_de_fora=de_fora,
+            com_capa=altura_da_capa(viga) > 0.0,
             folgas=(p.folga, q.folga), vao_livre=q.s - p.s if p.na_face and q.na_face else None,
             balanco=_em_balanco(entrada, p, q),
             furos=tuple((f.s - x0, f.largura, f.altura, f.topo, f.circular) for f in entrada.furos if x0 < f.s < x1),
@@ -354,8 +382,9 @@ def _contorno(viga, largura: float, altura: float, ponta: bool) -> tuple[tuple, 
     return sp.contorno(sp.SecaoPeca(), largura, altura), ""
 
 
-def _trechos(viga, entrada, x0: float, x1: float, dentes=(None, None)) -> tuple[TrechoPeca, ...]:
-    """Os trechos de seção (e de desnível do topo) constante entre x0 e x1, medidos da ponta da peça."""
+def trechos_no_eixo(viga, entrada, x0: float, x1: float, dentes=(None, None)) -> list[TrechoPeca]:
+    """Os trechos de seção (e de desnível do topo) constante entre x0 e x1, medidos da ponta da peça; a seção, em u a
+    partir do eixo lançado (à esquerda) e em v a partir do nível da planta (na rampa, do topo da peça)."""
     from estructo.geometria import secoes_pecas as sp
     from estructo.geometria.solidos import deslocamento_do_centroide
     from estructo.modelo.elementos import excentricidade_do_trecho
@@ -386,7 +415,7 @@ def _trechos(viga, entrada, x0: float, x1: float, dentes=(None, None)) -> tuple[
             saida[-1] = replace(saida[-1], s1=t.s1)                           # vértice sem mudança de seção
         else:
             saida.append(t)
-    return _no_canto(saida)
+    return saida
 
 
 def _mesma_secao(a: TrechoPeca, b: TrechoPeca) -> bool:
@@ -437,11 +466,11 @@ def _na_forma(pilar, prisma, inclinado: bool) -> tuple:
     return tuple(((x - pilar.x) * c + (y - pilar.y) * s, -(x - pilar.x) * s + (y - pilar.y) * c) for x, y in contorno)
 
 
-FURO_DA_ALCA = 0.20             # afastamento mínimo entre o furo de levantamento e a alça, m (D-2789)
+FURO_DA_ALCA = 0.20             # afastamento mínimo entre o furo de levantamento e a alça, m (D-2820)
 
 
 def pontos_do_pilar(edificio, comprimento: float, criterios=()) -> tuple[float, float]:
-    """(distância das alças às pontas, distância do furo de levantamento ao topo), m, pelos critérios (D-2789). O furo fica
+    """(distância das alças às pontas, distância do furo de levantamento ao topo), m, pelos critérios (D-2820). O furo fica
     sempre na metade de cima e, na peça curta, abaixo da alça, a `FURO_DA_ALCA` dela. As duas de 5 em 5 cm."""
     def v(chave):
         return _criterio("pre_moldados_" + chave, edificio, criterios)
@@ -499,10 +528,10 @@ def avisos(edificio, criterios=(), lista=None) -> list[tuple[str, str]]:
     if dobradas:
         saida.append(("PRE-09", "peças que não são retas em planta; a fôrma sai desenvolvida, com o comprimento pelo eixo: "
                                 f"{_nomes(dobradas)}. Divida a viga na dobra ou marque-a como moldada no local."))
-    sem_calculo = [p.nome for p in lista if any(p.dentes) or any(t.secao for t in p.trechos)]
+    sem_calculo = [p.nome for p in lista if any(p.dentes) or p.com_capa or any(t.secao for t in p.trechos)]
     if sem_calculo:
-        saida.append(("PRE-11", "o cálculo do edifício ainda usa a seção retangular b × h, sem o dente, nestas peças; não "
-                                f"use a armadura nem as flechas delas: {_nomes(sem_calculo)}."))
+        saida.append(("PRE-11", "o cálculo do edifício ainda usa a seção retangular b × h, sem o dente nem a capa (e sem o "
+                                f"peso dela), nestas peças; não use a armadura nem as flechas delas: {_nomes(sem_calculo)}."))
     de_fora = [p.nome for p in lista if p.dentes_de_fora]
     if de_fora:
         saida.append(("PRE-12", "o dente da ponta não cabe na peça e ficou fora do desenho e do peso: "

@@ -243,11 +243,34 @@ jobs:
             exit 1
           fi
       - name: testes afetados
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRE_TESTE_CHEIO: ${{ vars.PRE_TESTE_CHEIO || '6' }}
         run: |
           python3 tools/ci/afetados.py --base origin/main --profundidade 2 --saida afetados.txt && cat afetados.txt | head -50
+          # fila cheia (24/12/2026, 00h–02h UTC: ~40 PRs `pronto` juntos): os pré-testes de suíte inteira ocupavam os 20 jobs
+          # hospedados e as partes dos lotes esperavam até 75 min por um runner. Com mais de PRE_TESTE_CHEIO outros
+          # pré-testes rodando, o pré-teste de muitos afetados fica só com os testes de sempre e os arquivos de teste do
+          # próprio PR; a suíte inteira roda no lote, e as falhas do lote acham o culpado
+          muitos=0
+          if grep -qx tests afetados.txt || [ "$(wc -l < afetados.txt)" -gt 400 ]; then muitos=1; fi
+          if [ "$muitos" = 1 ]; then
+            outros=$(gh api "repos/${{ github.repository }}/actions/runs?event=pull_request&status=in_progress&per_page=100" \
+              --jq '[.workflow_runs[] | select(.id != ${{ github.run_id }} and .path == ".github/workflows/testes.yml")] | length' \
+              || echo 0)
+            echo "outros pré-testes rodando: $outros (limite ${PRE_TESTE_CHEIO:-6})"
+            if [ "$outros" -gt "${PRE_TESTE_CHEIO:-6}" ]; then
+              python3 -c "import sys; sys.path.insert(0, 'tools/ci'); import afetados; print('\n'.join(afetados.SEMPRE))" > afetados.txt
+              git diff --name-only --diff-filter=AM origin/main -- 'tests/test_*.py' >> afetados.txt
+              sort -u -o afetados.txt afetados.txt
+              echo "::notice::fila cheia: pré-teste leve ($(wc -l < afetados.txt) arquivos); a suíte inteira roda no lote"
+              cat afetados.txt
+              muitos=0
+            fi
+          fi
           # muitos afetados = meia suíte por parte: com 4 processos a parte 2 chegava a ~99 % da memória e o runner caía
           # (13/12/2026, #1531 com modelo/__init__.py e combinacoes.py: 1 340 arquivos; a main pura também caía); 3 processos
-          if grep -qx tests afetados.txt || [ "$(wc -l < afetados.txt)" -gt 400 ]; then
+          if [ "$muitos" = 1 ]; then
             echo "PYTEST_N=3" >> "$GITHUB_ENV"; echo "MUITOS_AFETADOS=1" >> "$GITHUB_ENV"
           fi
       - name: bibliotecas do Qt e do OpenGL

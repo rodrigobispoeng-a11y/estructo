@@ -1275,7 +1275,7 @@ def modos(p: Problema, n_modos: int, denso_ate: int = LIMITE_MODOS, concentrada:
     M = sp.coo_matrix((np.concatenate(valores), (np.concatenate(linhas), np.concatenate(colunas))),
                       shape=(6 * n, 6 * n)).tocsr()
     Mr = (T.T @ M @ T).tocsr()
-    if not livre.any():
+    if not livre.any() or (concentrada and massa <= 0.0):
         return Modos((), [], massa, "denso", massas)
     kl = Kr[livre][:, livre].tocsr()
     ml = Mr[livre][:, livre].tocsr()

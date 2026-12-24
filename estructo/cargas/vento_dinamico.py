@@ -121,7 +121,7 @@ class RespostaDinamica:
 def resposta(niveis, f: float, vp: float, categoria: str, zeta: float, h: float, l1: float,
              modo: int = 1) -> RespostaDinamica:
     """Modelo discreto de 9.4.3 num modo de frequência `f` (Hz). As amplitudes podem ter qualquer escala e sinal (as
-    flutuantes saem no sentido do vento no topo). u de X̂: no modo, a força X̂i = mi·xi·K dá ui = xi·K/ω²."""
+    flutuantes saem no sentido do vento). u de X̂: no modo, a força X̂i = mi·xi·K dá ui = xi·K/ω²."""
     if f <= 0.0 or not niveis:
         raise ValueError("resposta dinâmica: sem frequência ou sem níveis")
     p, bm = TABELA_32[categoria]
@@ -132,10 +132,9 @@ def resposta(niveis, f: float, vp: float, categoria: str, zeta: float, h: float,
     generalizada = sum(n.massa * n.x ** 2 for n in niveis)
     if generalizada <= 0.0:
         raise ValueError("resposta dinâmica: modo sem massa na direção do vento")
-    k = abs(base * numerador / generalizada * xi)
-    sinal = -1.0 if max(niveis, key=lambda n: n.z).x < 0.0 else 1.0
+    k = base * numerador / generalizada * xi               # o sinal de Σβx: as flutuantes no sentido em que o vento trabalha
     w2 = (2.0 * math.pi * f) ** 2
-    acel = [sinal * k * n.x for n in niveis]
+    acel = [k * n.x for n in niveis]
     avisos = [] if vp_fl <= 0.15 else [f"DIN-EIXO: Vp/(f·L) = {vp_fl:.3f}".replace(".", ",") + " acima de 0,15, o fim das Figuras 20 a 24"]
     return RespostaDinamica(vp, f, vp_fl, xi, tuple(base * n.ca_a * (n.z / ZR) ** (2 * p) for n in niveis),
                             tuple(n.massa * a for n, a in zip(niveis, acel)), tuple(a / w2 for a in acel),

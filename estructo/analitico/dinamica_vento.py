@@ -20,6 +20,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 
+from scipy.sparse.linalg import ArpackError
+
 from estructo.analitico import contrato as ct
 from estructo.analitico import vento as vt
 from estructo.analitico.solver import snapshot as ss
@@ -79,6 +81,8 @@ class RespostaDoCaso:
     aceleracao_y: float
     limite: float                           # m/s², 9.6.2
     estatica: float                         # kN, força total do vento estático do caso
+    cotas: tuple[float, ...]                # m, de todos os pisos
+    larguras: tuple[float, ...]             # m, ℓ1 de cada piso (a da faixa de cima; no topo, a de baixo)
     avisos: tuple[str, ...] = ()
 
     @property
@@ -133,7 +137,7 @@ def fatores_de_massa(projeto, edificio, snap: ct.AnalysisSnapshot) -> dict[str, 
     from estructo.analitico import estabilidade as es
     pp, perm, var = (float(_v(projeto, edificio, f"vento_dinamica_massa_{k}")) for k in ("pp", "permanente", "variavel"))
     tipos = {k.id: es.tipo_do_caso(k) for k in snap.casos}
-    return {c: pp if c == "PP" else perm if tipos[c] == cb.PERMANENTE else var for c in es.casos_verticais(snap)}
+    return {c: pp if c == "PP" else perm if tipos[c] in (cb.PERMANENTE, cb.MISTO) else var for c in es.casos_verticais(snap)}
 
 
 def ler_modos(r: ss.ResultadoModal, cotas) -> ModosDoEdificio:
@@ -218,14 +222,18 @@ def resposta_do_caso(edificio, m: ModosDoEdificio, caso: vt.CasoDeVento, cota_in
     l1 = sum(areas) / h
     conforto, projeto = (vd.resposta(niveis, modo.frequencia, vd.velocidade_de_projeto(v.v0, v.s1, s3), v.categoria,
                                      zeta, h, l1) for s3 in (s3_conforto, v.s3))
-    # aceleração do piso nas duas direções globais: a do modo na direção do vento × a forma em X e em Y
-    k = conforto.aceleracoes[-1] / niveis[-1].x if abs(niveis[-1].x) > 1e-12 else 0.0
+    # aceleração do piso nas duas direções globais: a do modo × a forma em X e em Y. No vento oblíquo ao modo a massa
+    # generalizada é a do modo inteiro, Σm·(φx² + φy²), e não só a projeção na direção do vento (a mesma no vento alinhado)
+    maior = max(range(len(niveis)), key=lambda i: abs(niveis[i].x))
+    inteira = sum(m.massas[i] * (modo.pisos[i][0] ** 2 + modo.pisos[i][1] ** 2) for i in pisos)
+    k = conforto.aceleracoes[maior] / niveis[maior].x * sum(q.massa * q.x ** 2 for q in niveis) / inteira
     acels = [(abs(k * modo.pisos[i][0]), abs(k * modo.pisos[i][1])) for i in pisos if areas[i] > 0.0]
     avisos = [f"DIN-LIMITE: {t}: a seção 9 da NBR 6123 não se aplica" for t in vd.limites_de_aplicacao(modo.frequencia, h)]
     avisos += list(conforto.avisos) + [a for a in projeto.avisos if a not in conforto.avisos]
     return RespostaDoCaso(vt.nome_do_caso(caso.angulo, 0), caso.angulo, modo.numero, modo.frequencia, tuple(pisos),
                           conforto, projeto, max(a for a, _b in acels), max(b for _a, b in acels),
-                          vd.aceleracao_limite(modo.frequencia, uso), caso.forcas.total, tuple(avisos))
+                          vd.aceleracao_limite(modo.frequencia, uso), caso.forcas.total, tuple(cotas),
+                          tuple(larguras) + (larguras[-1],), tuple(avisos))
 
 
 def _hz(modo: Modo) -> str:
@@ -243,8 +251,8 @@ def avisos_dos_modos(m: ModosDoEdificio) -> list[str]:
         avisos.append(f"DIN-FLEXOES: modos de flexão próximos ({_hz(dois[0])} e {_hz(dois[1])} Hz, "
                       f"até 0,4 Hz): fora da seção 9 da NBR 6123")
     torcao = next((x for x in m.modos if x.tipo == "torção"), None)
-    if torcao is not None and dois and torcao.frequencia < dois[-1].frequencia:
-        avisos.append(f"DIN-TORCAO: modo de torção ({_hz(torcao)} Hz) abaixo do de {dois[-1].tipo} "
+    if torcao is not None and dois and torcao.frequencia < 1.1 * dois[-1].frequencia:
+        avisos.append(f"DIN-TORCAO: modo de torção ({_hz(torcao)} Hz) abaixo ou a menos de 10 % do de {dois[-1].tipo} "
                       f"({_hz(dois[-1])} Hz): a resposta da seção 9 da NBR 6123 não inclui a torção")
     return avisos
 
@@ -276,11 +284,16 @@ def forcas_dinamicas(caso: vt.CasoDeVento, r: RespostaDoCaso, exc: float) -> fv.
     """As forças do caso com X̄i + X̂i por piso (9.4.3); a parte da faixa de cima, a excentricidade e a largura de cada
     piso seguem as do vento estático."""
     novas = dict(zip(r.pisos, r.projeto.forcas))
-    pisos = []
+    pisos, estaticos = [], {p.indice for p in caso.forcas.pisos}
     for p in caso.forcas.pisos:
         f = novas.get(p.indice, 0.0)
         pisos.append(replace(p, forca=f, torcao=f * exc * p.largura,
                              de_cima=f * p.de_cima / p.forca if p.forca > 0.0 else 0.0))
+    # piso sem força estática (abaixo da cota inicial, por exemplo) também tem massa e leva a parcela flutuante
+    for k, f in novas.items():
+        if k >= 1 and k not in estaticos and f != 0.0:
+            pisos.append(fv.ForcaPiso(k, r.cotas[k], f, r.larguras[k], f * exc * r.larguras[k]))
+    pisos.sort(key=lambda p: p.indice)
     return replace(caso.forcas, pisos=tuple(pisos), na_base=novas.get(0, 0.0))
 
 
@@ -293,7 +306,7 @@ def do_projeto(projeto, edificio, snap: ct.AnalysisSnapshot, casos) -> tuple[Din
         return None, casos, []
     try:
         d = calcular(projeto, edificio, snap, casos)
-    except (ValueError, ss.Bloqueado, ss.MecanismoLocalizado) as erro:
+    except (ValueError, ss.Bloqueado, ss.MecanismoLocalizado, ArpackError) as erro:
         return None, casos, [f"DIN-FALHA: análise dinâmica do vento não concluída ({str(erro)[:160]})"
                              + ("; valem as forças estáticas" if nivel == FORCAS else "")]
     avisos = list(d.avisos)

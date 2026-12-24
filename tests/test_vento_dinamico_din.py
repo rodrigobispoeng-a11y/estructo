@@ -212,3 +212,47 @@ def test_estabilidade_guarda_a_dinamica():
     assert rel.dinamica is not None and [r.angulo for r in rel.dinamica.casos] == [0.0, math.pi / 2]
     proj, ed, _snap = _modelo(dv.NAO)
     assert es.do_edificio(proj, ed).dinamica is None
+
+
+def test_piso_abaixo_da_cota_inicial_leva_a_parcela_flutuante():
+    """O vento começa na cota 3: a faixa de baixo não recebe vento, mas a massa do piso a 3 m vibra. Tudo o que o modelo
+    discreto dá acima da base chega ao pórtico, nos dois modos do S2."""
+    from estructo.cargas.forcas_vento import COTA_DO_PISO, MEIO_DA_FAIXA
+    for modo in (MEIO_DA_FAIXA, COTA_DO_PISO):
+        proj, ed, snap = _modelo(dv.FORCAS)
+        ed.vento.casos[0].cota_inicial = 3.0
+        proj.criterios.append(Criterio("vento_cota_s2", modo, "edifício", ed.id))
+        casos, _av = vt.casos_do_edificio(proj, ed)
+        r = next(k for k in dv.calcular(proj, ed, snap, casos).casos if k.angulo == 0.0)
+        s, _a = vt.acoes_horizontais(proj, ed, snap)
+        assert r.projeto.flutuantes[1] > 0.0
+        assert sum(c.forca[0] for c in s.cargas_nodais if c.caso == "Vento 0°") == pytest.approx(sum(r.projeto.forcas), rel=1e-6)
+
+
+def test_vento_obliquo_ao_modo():
+    """Vento a 45° sobre um modo só em Y: a força modal é a projeção sen 45° da do vento em Y (mesmas áreas e massas), e a
+    aceleração em Y também; em X, nada."""
+    pisos = ((0.0, 0.0), (0.0, 0.5), (0.0, 1.0))
+    m = dv.ModosDoEdificio((0.0, 3.0, 6.0), (0.3, 0.6, 0.3), (dv.Modo(1, 0.5, (0.0, 0.8, 0.0), pisos),), ({},))
+    _proj, ed, _snap = _modelo()
+    forcas = vt.fv.forcas_por_piso([0.0, 3.0, 6.0], [1.0, 1.0], 1.0, 40.0, 1.0, 1.0, "II", "A")
+    original, vt.larguras_das_faixas = vt.larguras_das_faixas, lambda *_a: [1.0, 1.0]
+    try:
+        reto, obliquo = (dv.resposta_do_caso(ed, m, vt.CasoDeVento("v", a, 0, forcas, ""), None, 0.02, 0.54, "residencial")
+                         for a in (math.pi / 2, math.pi / 4))
+    finally:
+        vt.larguras_das_faixas = original
+    assert reto.aceleracao_y == pytest.approx(reto.conforto.aceleracoes[-1])
+    assert obliquo.aceleracao_y == pytest.approx(reto.aceleracao_y * math.sin(math.pi / 4))
+    assert obliquo.aceleracao_x == 0.0
+
+
+def test_massa_nula_ou_topo_sem_massa():
+    niveis = [vd.Nivel(10.0, 100.0, 40.0, -0.5), vd.Nivel(20.0, 50.0, 0.0, 0.0)]
+    r = vd.resposta(niveis, 0.5, 27.6, "II", 0.02, 20.0, 7.5)
+    assert r.flutuantes[0] > 0.0 and r.flutuantes[1] == 0.0
+    proj, ed, snap = _modelo(dv.FORCAS)
+    proj.criterios.append(Criterio("vento_dinamica_massa_pp", 0.0, "edifício", ed.id))
+    casos, _av = vt.casos_do_edificio(proj, ed)
+    d, iguais, avisos = dv.do_projeto(proj, ed, snap, casos)
+    assert not (d and d.casos) and [k.forcas for k in iguais] == [k.forcas for k in casos] and avisos

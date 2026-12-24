@@ -502,6 +502,7 @@ def auditoria_do_memorial(registro, memorias) -> list:
     data, a conferência de cada grupo das memórias (assinatura do processamento e aceite do engenheiro, R.1) e os
     avisos da Central dos elementos do memorial. Só escreve o que foi registrado."""
     from estructo import resultados_grupos as rgp
+    from estructo import memoria_enxuta as me_enxuta
     from estructo.avisos import Central
     if registro is None or not getattr(registro, "existe", False):
         return [me.Secao("Processamento", [me.Paragrafo(
@@ -537,8 +538,10 @@ def auditoria_do_memorial(registro, memorias) -> list:
     except (ValueError, KeyError, TypeError):
         central = Central()
     avisos = [a for a in central.avisos() if a.elemento_id in nomes]
+    # RE.1: o mesmo aviso em vários elementos numa linha só, com o nome deles
+    juntos = me_enxuta.juntar_por_texto((nomes[a.elemento_id], (a.gravidade, a.codigo, me.limpar(a.mensagem))) for a in avisos)
     blocos = ([me.Tabela(["Gravidade", "Código", "Elemento", "Mensagem"],
-                         [[a.gravidade, a.codigo, nomes[a.elemento_id], me.limpar(a.mensagem)] for a in avisos])]
+                         [[g, c, ", ".join(quais), t] for quais, (g, c, t) in juntos], larguras=[0.13, 0.16, 0.2, 0.51])]
               if avisos else [me.Paragrafo("Nenhum aviso da Central para os elementos deste memorial.")])
     secoes.append(me.Secao("Avisos da Central dos elementos do memorial", blocos))
     return secoes
@@ -672,7 +675,7 @@ def conclusao(memorias, avisos=()) -> tuple[str, str, list]:
     for m in memorias:
         if m.situacao != me.ATENDE:
             pend.append(f"{m.elemento}: situação {m.situacao}.")
-        pend += [f"{m.elemento}: {x}" for x in (*m.hipoteses, *m.pendencias)]
+        pend += [x if x.startswith(f"{m.elemento}: ") else f"{m.elemento}: {x}" for x in (*m.hipoteses, *m.pendencias)]
     pend += [me.limpar(a) for a in avisos]
     vistos, unicos = set(), []
     for x in pend:

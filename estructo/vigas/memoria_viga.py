@@ -27,6 +27,7 @@ from __future__ import annotations
 from itertools import pairwise
 
 from estructo import memoria as me
+from estructo.fundacoes.sapatas.memoria_sapata import texto_do_motor
 from estructo.unidades import KN_POR_TF
 
 NORMA = "NBR 6118:2023"
@@ -72,6 +73,8 @@ def _dados(vp, d) -> me.Secao:
 # viga saem numa tabela cada (uma linha por seção ou vão); o passo que não atende abre embaixo com a conta
 COLUNAS_FLEXAO = ("Seção", "Md (tf·m)", "d (cm)", "x/d", "As,calc (cm²)", "As,mín (cm²)", "As + As′ (cm²)",
                   "As,máx (cm²)")
+COLUNAS_CORTANTE = ("Vão", "VSd (tf)", "VRd2 (tf)", "Vc (tf)", "Asw,nec (cm²/m)", "Estribos", "Asw (cm²/m)")
+COLUNAS_TORCAO = ("Vão", "TSd (tf·m)", "TRd2 (tf·m)", "VSd/VRd2 + TSd/TRd2", "A90/s por ramo (cm²/m)", "Asl/ue (cm²/m)")
 COLUNAS_FLECHA = ("Vão", "ℓ (m)", "ai (cm)", "αf", "a (cm)", "Limite (cm)")
 
 
@@ -203,8 +206,17 @@ def _cortante(t, rotulo: str) -> me.Secao:
             expressao="VSd/VRd2 + TSd/TRd2 ≤ 1",
             calculo=f"{_tf(tor.vsd)}/{_tf(tor.vrd2)} + {_tf(tor.tsd / 100.0)}/{_tf(tor.trd2 / 100.0)} = "
                     f"{_br(tor.interacao, 3)} {'≤' if ok_t else '>'} 1"))
+    # RE.1: uma linha por vão no «Intermediário»; a ação local e a viga de desnível ficam por extenso (a armadura delas
+    # não cabe na tabela)
+    resumo, extra = (), ()
+    if e is not None and loc is None and desn is None:
+        resumo = (COLUNAS_CORTANTE, [rotulo, _tf(c.vsd), _tf(c.vrd2), _tf(c.vc), _br(max(c.asw, e.total_min) * 100),
+                                     e.texto(), _br(e.total * 100)])
+        if tor is not None:
+            extra = ("torção (17.5 e 17.7)", COLUNAS_TORCAO, [rotulo, _tf(tor.tsd / 100), _tf(tor.trd2 / 100),
+                     _br(tor.interacao, 3), _br(tor.a90 * 100), _br(tor.asl_adotada * 100)])
     return me.Secao(f"{rotulo}: força cortante" + (" e torção (17.4, 17.5 e 17.7)" if tor is not None
-                                                     else " (17.4 e 18.3.3.2)"), blocos)
+                                                     else " (17.4 e 18.3.3.2)"), blocos, resumo=resumo, resumo_extra=extra)
 
 
 def _flecha(f) -> me.Secao:
@@ -335,7 +347,13 @@ def memoria_da_viga(vp, pavimento_id: str = "", pavimento: str = "", caa: str = 
         m.secoes.append(_ancoragem(vp.armacao.ancoragens))
     # avisos do motor (mínima adotada, armadura dupla...): observações na seção de dados, não pendências (a pendência
     # condiciona a conclusão; o que não atende já está apontado no passo)
-    m.secoes[0].blocos += [me.Aviso(me.limpar(str(a))) for a in d.avisos]
+    # RE.1: a mínima adotada já está na tabela da flexão e a torção desprezada vira uma linha dos dados
+    desprezada = [str(a).split(":")[0] for a in d.avisos if ": torção desprezada" in str(a)]
+    if desprezada:
+        m.secoes[0].blocos[0].pares.append(("Torção desprezada", f"{', '.join(dict.fromkeys(desprezada))} (TSd abaixo do "
+                                            "limite dos critérios sobre TRd2: torção de compatibilidade, 17.5.1.2)"))
+    m.secoes[0].blocos += [me.Aviso(texto_do_motor(str(a)), completo=": adotada As,min" in str(a)
+                                    or ": torção desprezada" in str(a)) for a in d.avisos]
     return m
 
 

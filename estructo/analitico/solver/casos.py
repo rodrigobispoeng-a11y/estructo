@@ -6,8 +6,8 @@ isso era quase todo o tempo de cada caso, e só as cargas mudam entre os casos d
 `ResolvedorDeCasos` guarda o que não muda, em matrizes, e por caso faz só o vetor das cargas, a substituição no fator já
 pronto e os esforços. Os resultados são os mesmos do `resolver_snapshot`, bit a bit: as contas são as mesmas, na mesma
 ordem, com o `np.matmul` das pilhas no lugar do `@` de cada elemento (a mesma rotina do BLAS; RR.32) e os produtos por
-componente das cargas uniformes escritos por coluna. O que foge do comum (casca, momento imposto, superelemento, carga
-que a tabela de capacidades recusa) vai ao `resolver_snapshot`."""
+componente das cargas uniformes escritos por coluna. O que foge do comum (casca, momento imposto, superelemento,
+deformação imposta no caso, carga que a tabela de capacidades recusa) vai ao `resolver_snapshot`."""
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -35,6 +35,8 @@ class ResolvedorDeCasos:
     def __call__(self, snap, caso: str):
         if len(snap.barras) < self._minimo or set(self._kw) - {"agregado", "metodo"} or snap.cascas \
                 or any(b.momento_imposto_i or b.momento_imposto_j for b in snap.barras):
+            return ss.resolver_snapshot(snap, caso, **self._kw)
+        if any(c.caso == caso for c in snap.deformacoes_impostas):      # TR.1: as forças dela dependem da rigidez da barra
             return ss.resolver_snapshot(snap, caso, **self._kw)
         if self._snap is not snap:
             self._estrutura = None
@@ -132,7 +134,7 @@ class _Estrutura:
             i = self.do_elemento[bid]
             pont, engaste, engaste_j = ss.cargas_da_barra(bid, parciais, pontuais, engastes, engastes_j)
             f[i] = nu._cargas_locais(SimpleNamespace(q=tuple(q.get(bid, zero)), pontuais=pont, engaste=engaste,
-                                                     engaste_j=engaste_j), self.L[i], self.r[i])
+                                                     engaste_j=engaste_j, imposta=None), self.L[i], self.r[i])
         return f
 
     # -- solução ---------------------------------------------------------------------------------------------------

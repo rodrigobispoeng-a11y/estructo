@@ -43,4 +43,5 @@ Aprovado em 28/11/2026: ADR-0014 leitura dos IFC das outras disciplinas na vista
 
 Aprovado em 11/12/2026: ADR-0017 núcleo geométrico compilado em Rust (PG.R1).
 
-Proposto em 23/12/2026, em uso por ordem do Eng. Rodrigo: ADR-0019 perfil IFC da exportação.
+Proposto em 23/12/2026, em uso por ordem do Eng. Rodrigo: ADR-0019 perfil IFC da exportação; ADR-0020 kernel das
+operações booleanas da volumetria (manifold3d).

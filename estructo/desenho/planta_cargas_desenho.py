@@ -152,14 +152,22 @@ def documento(edificio, pavimento_id: str, casos, escolhidos, linhas, opcoes: pc
     from estructo.desenho import esquema_plotagem as ep
     from estructo.desenho import planta_folha as plf
     n = int(opcoes.escala or 50)
-    tracos = tracos_da_tabela(casos, escolhidos, linhas, opcoes, n)
+    nbr6122 = opcoes.modelo == "nbr6122"
+    if nbr6122:
+        from estructo.desenho import planta_cargas_6122_desenho as p6d
+        tracos = p6d.tracos(casos, linhas, opcoes, n)
+    else:
+        tracos = tracos_da_tabela(casos, escolhidos, linhas, opcoes, n)
     try:
         config = cd.do_edificio(edificio.config_dwg, ep.do_edificio(edificio.esquema_plotagem))
     except Exception:  # noqa: BLE001 (configuração inválida: a de fábrica)
         config = cd.padrao()
     dxf, _rel = pd.gravar(tracos, config, None, "mm", n)
-    doc = plf.documento(TIPO_PLANTA_CARGAS, "Tabela geral de cargas", dxf, n, pavimento_id)
+    nome = "Planta de cargas NBR 6122" if nbr6122 else "Tabela geral de cargas"
+    doc = plf.documento(TIPO_PLANTA_CARGAS, nome, dxf, n, pavimento_id)
     doc.aplicacao["series"] = series(escolhidos, opcoes)       # campo das observações (detalhe típico)
+    if nbr6122:                 # as observações não podem dizer «valores característicos» (`observacoes_da_tabela_de_cargas`)
+        doc.aplicacao["valores"] = "CONFORME O TÍTULO DA TABELA"
     return doc
 
 

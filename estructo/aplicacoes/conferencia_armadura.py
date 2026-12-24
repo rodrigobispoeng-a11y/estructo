@@ -273,6 +273,9 @@ def conferir_documento(doc) -> list[LinhaConferencia]:
         return conferir_sapata(sp.de_dict(app["dados"]), app["exigido"])
     if app.get("tipo") in POR_MARCA:
         return conferir_marcas(doc, app["exigido"])
+    if app.get("tipo") == "viga":
+        from estructo.aplicacoes import conferencia_viga
+        return conferencia_viga.conferir(doc, app["exigido"])
     return []
 
 
@@ -286,6 +289,9 @@ CODIGO = "ARM-01"
 def _elemento_do_detalhe(edificio, doc) -> tuple[str | None, str | None]:
     """(id do elemento, pavimento) do detalhe pelo nome da aplicação (o primeiro de «S1=S2»), para o link da Central."""
     app = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
+    if app.get("viga_id"):
+        pav = next((p for p in edificio.pavimentos if any(v.id == app["viga_id"] for v in p.vigas)), None)
+        return (app["viga_id"], pav.id) if pav is not None else (None, doc.pavimento_id or None)
     nome = ((app.get("dados") or {}).get("nome") or doc.nome or "").split("=")[0]
     colecao = {"bloco": "blocos"}.get(app.get("tipo"), "sapatas")
     for pav in sorted(edificio.pavimentos, key=lambda p: p.id != doc.pavimento_id):      # o do detalhe primeiro

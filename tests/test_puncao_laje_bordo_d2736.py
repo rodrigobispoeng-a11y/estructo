@@ -286,4 +286,4 @@ def test_a_memoria_diz_que_o_contorno_c_esta_sem_o_momento():
     from estructo.puncao import memoria_puncao as mp
     esforcos = [NS(m_dir_x=3.0, m_dir_y=0.0)]
     textos = [mp._sem_momento_em_c(NS(entrada=NS(criterios=NS(momento_em_C=c)), esforcos=esforcos)) for c in (False, True)]
-    assert "D-2737" in textos[0][0].texto and textos[1] == []
+    assert "sem o momento, por critério" in textos[0][0].texto and "TQS" not in textos[0][0].texto and textos[1] == []

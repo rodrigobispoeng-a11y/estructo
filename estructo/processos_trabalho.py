@@ -267,9 +267,38 @@ def esquecer_executores_herdados() -> None:
     process._threads_wakeups.clear()
 
 
+def congelar_herdados() -> None:
+    """PG.59 (23/12/2026): no processo filho, o coletor de lixo do Python deixa de percorrer o que já existia (o que veio
+    do pai no fork). Cada passada completa escreve em todos os objetos e, com isso, o Linux copiava para o filho a memória
+    inteira do pai: nos pilares da OBRA-7, com o principal em 8 GB, dois processos chegaram a 9,8 GB cada. Só muda quem
+    o coletor visita; o que o filho cria continua sendo recolhido. No Windows o filho nasce vazio e quase nada muda."""
+    import gc
+    import multiprocessing
+    if multiprocessing.parent_process() is not None:
+        gc.freeze()
+
+
+@contextlib.contextmanager
+def sem_copiar_o_principal():
+    """PG.59: enquanto os filhos (fork) usam a memória do principal, o coletor de lixo dele também não a percorre: a
+    primeira passada completa copiava ~1,5 GB na OBRA-7. No fim volta tudo ao coletor. Só no Linux; no Windows os
+    filhos não partilham memória com o principal."""
+    import gc
+    if not sys.platform.startswith("linux"):
+        yield
+        return
+    gc.collect()
+    gc.freeze()
+    try:
+        yield
+    finally:
+        gc.unfreeze()
+
+
 def preparar_processo_de_trabalho() -> None:
     """Chamada no início de todo processo de trabalho do global (os `initializer` dos `ProcessPoolExecutor`)."""
     esquecer_executores_herdados()
+    congelar_herdados()
     baixar_prioridade()
     try:                                   # se o numpy já veio carregado antes das variáveis, limita agora
         from threadpoolctl import threadpool_limits  # opcional; não está no requirements

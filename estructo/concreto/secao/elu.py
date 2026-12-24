@@ -14,6 +14,7 @@ Os três trechos se emendam com continuidade (t = 1 e t = 2 dão o mesmo plano d
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass
 
@@ -513,12 +514,18 @@ def _elu_nucleo(secao: SecaoConcreto):
         if rs is not None and hasattr(nucleo.modulo(), "EluNucleo"):
             v = secao.fibras_do_limite()
             conc = secao.concreto
+            # PG.59 (23/12/2026): as duas contas de volta ao Python usam uma cópia da seção com os dados da integração sem
+            # o `EluNucleo`. O coletor de lixo não enxerga dentro do objeto do Rust: com a própria seção (seção → dados →
+            # EluNucleo → função → seção) nenhuma saía mais da memória. OBRA-7: 8 mil seções e 2 GB num só processo
+            molde = copy.copy(secao)
+            geo_molde = (*geo[:3], {}, dict(fixos))
+            molde.__dict__["_geometria_integracao"] = (secao.__dict__["_geometria_integracao"][0], geo_molde)
 
             def uniforme(e0, phi_x, phi_y):
-                return _resultantes_geo(secao, PlanoDeformacao(e0, phi_x=phi_x, phi_y=phi_y), geo)
+                return _resultantes_geo(molde, PlanoDeformacao(e0, phi_x=phi_x, phi_y=phi_y), geo_molde)
 
             def faixa(theta):
-                f = _faixa_calculada(secao, theta)
+                f = _faixa_calculada(molde, theta)
                 return f.z_topo, f.z_base, f.z_aco
 
             en = nucleo.modulo().EluNucleo(

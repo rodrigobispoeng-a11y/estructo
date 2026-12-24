@@ -37,7 +37,7 @@ def _caso(rnd):
             for a, b in zip(nos, nos[1:]):
                 if rnd.random() < 0.2:
                     continue
-                cs = [a + (b - a) * k / 3 for k in range(rnd.choice((2, 4)))]
+                cs = [a + (b - a) * k / 3 for k in range(rnd.choice((1, 2, 4)))]
                 largura = rnd.choice((0.25, 0.5, rnd.uniform(0.05, 0.6)))
                 base = rnd.choice((largura, 0.25))
                 pontos = [(c, transversal, 0.0) if d == "x" else (transversal, c, 0.0) for c in cs]
@@ -76,6 +76,13 @@ def test_o_que_nao_e_float_fica_na_referencia(ruim):
     mys[0][3] = ruim
     assert es._ler_no_nucleo(res, painel, malha, elu, itens, mys, {}, {}, {}, {}) is False
     assert res == es.MomentosLaje()
+
+
+@precisa
+def test_apoio_sem_um_lado_fica_na_referencia():
+    painel, malha, elu, itens, mys = _caso(random.Random(5))
+    del painel.apoios["y1"]
+    assert es._ler_no_nucleo(es.MomentosLaje(), painel, malha, elu, itens, mys, {}, {}, {}, {}) is False
 
 
 @precisa

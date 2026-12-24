@@ -54,6 +54,7 @@ class LajeProcessada:
     transversais: list = field(default_factory=list)         # `armacao.PosicaoLaje`, fora de `armacao`
     vazios_laje: list = field(default_factory=list)          # S.5: contornos dos shafts e furos dentro da laje
     nervurada: nv.DimensionamentoNervurada | None = None     # fatia 6: nervuras da nervurada bidirecional
+    radier: bool = False                                     # SE.4b: armada como radier (`fundacoes.radier`), fora da planta de lajes
     faixas_pilar: list = field(default_factory=list)         # L.7c1 (D-1031): `lisa.FaixaPilar` da laje lisa maciça
 
     @property
@@ -202,7 +203,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         lp = LajeProcessada(laje.id, laje.nome, faixas_editadas=[dict(f) for f in laje.faixas_editadas])
         res.lajes[laje.id] = lp
         if _e_radier(edificio, pav, laje, ocorrencia):
-            lp.avisos.append("radier: esta armadura não inclui a de cima nos vãos entre os pilares nem a punção deles (SE.4)")
+            lp.radier = True
+            lp.avisos.append("radier: a armadura sai no detalhe do radier, nas fundações")
         if laje.tipo == "Treliçada":
             _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, lam, trelicas, adicionais,
                        dobra, submultiplo, minimo, dobra_viga, (pm1, pm2, demais), tela, reforco, apoio_vigota,
@@ -330,7 +332,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
 
 
 def _e_radier(edificio, pav, laje, ocorrencia: int) -> bool:
-    """SE.4: laje sobre base elástica com pilar nascendo nela, que o detalhe das lajes ainda não arma por inteiro (`fundacoes.radier`)."""
+    """SE.4: laje sobre base elástica com pilar nascendo nela, detalhada como radier nas fundações (`fundacoes.radier`), fora da planta de lajes."""
     from estructo.analitico import pilares_nascendo as pn
     from estructo.fundacoes import kv_nspt
     from estructo.geometria import poligonos as pg

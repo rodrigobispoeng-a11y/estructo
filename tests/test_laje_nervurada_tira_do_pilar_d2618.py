@@ -9,6 +9,9 @@ from estructo.lajes import processamento as pl
 from tests.test_laje_nervurada_estribo_regiao_macica_d2613 import lisa  # noqa: F401  (a laje, processada uma vez)
 from tools.obra_padrao_geo_tqs import projeto_geometria
 
+# os oráculos são com as nervuras de antes da D-2641, como a `lisa`; assim cada teste passa também sozinho, em outro processo da suíte
+pytestmark = pytest.mark.usefixtures("nervuras_sem_faixas_antes_d2641_modulo")
+
 
 def _cubetas(sem=(), girar=False):
     """Fôrma retangular: vazios de 0,48 × 0,68 a cada 0,60 (x) e 0,80 (y), 6 × 5, a partir de (0,16; 0,16)."""

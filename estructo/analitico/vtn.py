@@ -105,18 +105,27 @@ def resolver_casos(snap: ct.AnalysisSnapshot, resolver_caso, casos=None) -> dict
     """Os casos do snapshot (todos ou `casos`) por `resolver_caso(snap, caso)`; o hiperestático de protensão das
     verticais no `portico_sem_mulaxi` (D-2023), com o hash do snapshot para a superposição. PG.60: os casos da mesma
     rigidez vão em sequência a `resolver_caso` (que guarda o que eles dividem); a saída fica na ordem do snapshot."""
-    pedidos = [c for c in snap.casos if casos is None or c.id in casos]
-    grupos: dict = {}
-    for c in pedidos:
-        grupos.setdefault((c.id in CASOS_SEM_MULAXI and c.conjunto_id == CONJUNTO, c.conjunto_id), []).append(c.id)
     saida = {}
-    for (sem_mulaxi, _conjunto), ids in grupos.items():
-        # o nome no lugar do hash do conteúdo (PG.60: 20 s na OBRA-7), que ninguém lê: o do resultado é o do snapshot
-        sem = portico_sem_mulaxi(snap, f"{snap.hash}-sem-mulaxi") if sem_mulaxi else None
+    for sem_mulaxi, ids in grupos_de_casos(snap, casos):
+        sem = sem_mulaxi_para_resolver(snap) if sem_mulaxi else None
         for caso in ids:
             r = resolver_caso(snap if sem is None else sem, caso)
             saida[caso] = r if sem is None else replace(r, hash_snapshot=snap.hash)
-    return {c.id: saida[c.id] for c in pedidos}
+    return {c.id: saida[c.id] for c in snap.casos if c.id in saida}
+
+
+def grupos_de_casos(snap: ct.AnalysisSnapshot, casos=None) -> list[tuple[bool, list[str]]]:
+    """[(no `portico_sem_mulaxi`?, casos da mesma rigidez)] de `resolver_casos`, na ordem em que se resolvem."""
+    grupos: dict = {}
+    for c in snap.casos:
+        if casos is None or c.id in casos:
+            grupos.setdefault((c.id in CASOS_SEM_MULAXI and c.conjunto_id == CONJUNTO, c.conjunto_id, c.articulado), []).append(c.id)
+    return [(sem_mulaxi, ids) for (sem_mulaxi, _conjunto, _articulado), ids in grupos.items()]
+
+
+def sem_mulaxi_para_resolver(snap: ct.AnalysisSnapshot) -> ct.AnalysisSnapshot | None:
+    # o nome no lugar do hash do conteúdo (PG.60: 20 s na OBRA-7), que ninguém lê: o do resultado é o do snapshot
+    return portico_sem_mulaxi(snap, f"{snap.hash}-sem-mulaxi")
 
 
 def casos_do_vtn(snap: ct.AnalysisSnapshot) -> list[str]:

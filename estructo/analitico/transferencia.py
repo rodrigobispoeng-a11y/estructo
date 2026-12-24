@@ -45,6 +45,7 @@ from estructo.analitico import contrato as ct
 from estructo.analitico.cargas import MOTIVO_MOMENTO_ESCADA, PAPEL_NO_PILAR
 from estructo.analitico.solver import nucleo as nu
 from estructo.analitico.solver import snapshot as ss
+from estructo.fundacoes.radier_estacas import tem_estaca
 from estructo.normas import materiais_6118 as m6118
 
 MOTIVO = "transferencia_grelha"
@@ -533,6 +534,12 @@ def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
     a primeira falha sobe como antes (o cálculo isolado do muro, que precisa de todas).
     `normais` (D-2335): a carga do pilar que nasce em viga na grelha pela normal de um pórtico já resolvido
     (`_com_pilares_em_laje`)."""
+    # PG.74: também fora do global num contexto só, para a grelha do andar repetido ser a mesma nos dois caminhos
+    with grelha.mesas_guardadas():
+        return _transferir_edificio(projeto, edificio, portico, agregado, metodo, isolar, normais)
+
+
+def _transferir_edificio(projeto, edificio, portico, agregado, metodo, isolar, normais) -> Transferencia:
     # PG.16: as mesmas grelhas de antes, na mesma ordem, guardadas no processamento global (`grelha.carregada`)
     grelhas = [_carregar(projeto, edificio, pav_id, k, nivel, isolar)
                for pav_id, k, nivel in grelha.grelhas_da_transferencia(edificio)]
@@ -626,7 +633,7 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
             if m in apoio:
                 o = apoio[m].origem[0]
                 tipo = {"apoio_muro_grelha": "muro", "apoio_muro_isolado": "muro_isolado",
-                        grelha.MOTIVO_BASE_ELASTICA: "solo"}.get(o.motivo, "pilar")
+                        grelha.MOTIVO_BASE_ELASTICA: "solo"}.get(o.motivo, "solo" if tem_estaca(apoio[m]) else "pilar")
                 return (tipo, o.elemento_id)
         if da_viga.get(no_id):
             return ("viga", min(da_viga[no_id], key=chave_barra), no_id)

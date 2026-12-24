@@ -894,9 +894,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             return []
         conferencia = ap.Conferencia(e, self.projeto.criterios)
         itens = []
-        for _codigo, texto, apoios in ap.mensagens(conferencia.pendencias):
-            item = QListWidgetItem(icone("aviso"), texto)
-            item.setToolTip("Apoio da viga pré-moldada")
+        for codigo, texto, apoios in ap.mensagens(conferencia.pendencias):
+            grave = codigo in ap.IMPEDEM
+            item = QListWidgetItem(icone("erro" if grave else "aviso"), texto)
+            item.setToolTip("Apoio da viga pré-moldada" + (". Impede o processamento" if grave else ""))
             item.setData(Qt.ItemDataRole.UserRole,
                          (apoios[0].pavimento_id, tuple(dict.fromkeys((apoios[0].viga_id, *(a.apoio_id for a in apoios))))))
             item.setData(PAPEL_CORRECOES, [c for a in apoios for c in conferencia.correcoes(a)])

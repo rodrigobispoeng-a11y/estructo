@@ -12,7 +12,8 @@ Uma folha por parede («PAR.2», 20/250):
 - armação das mísulas verticais em planta, em 1:25, só nas paredes paralelas a x (as que contam essas barras).
 
 Sem tabela na folha: a tabela de ferros sai na prancha, como nas plantas de lajes.
-Coordenadas em m na escala 1:50; o que é 1:25 vai ampliado duas vezes (`AMPLIACAO`, `Ferro.ampliacao`).
+Folhas das paredes: coordenadas em m na escala 1:50; o que é 1:25 vai ampliado duas vezes (`AMPLIACAO`,
+`Ferro.ampliacao`). As plantas de armadura do fundo e da tampa saem em 1:25.
 """
 from __future__ import annotations
 
@@ -40,6 +41,7 @@ from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.piscinas import armacao_reservatorio as ar
 
 ESCALA = 50
+ESCALA_LAJES = 25              # plantas de armadura do fundo e da tampa (Eng. Rodrigo, 24/12/2026)
 AMPLIACAO = 2.0                    # corte e mísulas em 1:25 dentro da folha em 1:50
 FORMATO = fd.FORMATO_ESCRITORIO
 AFASTA_MEDIDA = 1.05               # t: do eixo da barra ao centro do texto da medida
@@ -555,9 +557,16 @@ def _reforco_da_face(arm: ar.ArmacaoLaje, reforcos: list, vezes: int) -> list[dd
         i = 1 if rf.direcao == "a" else 0
         if rf.direcao == "diagonal":                     # a de cima à direita: para fora, na direção (1, 1)
             fora = max(0.0, max(sum(q) for q in todos) - sum(rf.linhas[k][0])) * math.sqrt(0.5)
+            # cabe mais perto: no canto entre as barras de x e de y, onde a largura livre é o dobro da distância
+            meio = [(rf.linhas[k][0][j] + rf.linhas[k][1][j]) / 2 for j in (0, 1)]
+            fim = [max((ln[0][j] for o in reforcos if o.direcao == d for ln in o.linhas), default=meio[j])
+                   for j, d in ((0, "b"), (1, "a"))]
+            texto = f"{vezes}x{sum(len(o.linhas) for o in iguais)} {p.nome} ø {p.diametro:g} C={p.comprimento}"
+            canto = max(fim[0] - meio[0], fim[1] - meio[1]) * math.sqrt(2.0)
+            fora = min(fora, canto + (largura_do_texto(texto, sd.TEXTO_MM) / 2 + 2.0) * ESCALA_LAJES / 1000.0)
         else:
             fora = rf.linhas[k][0][i] - min(q[i] for q in todos)
-        fora *= 1000.0 / ESCALA
+        fora *= 1000.0 / ESCALA_LAJES
         f = Ferro(pontos=[tuple(q) for q in rf.linhas[k]], bitola=p.diametro,
                   aco=aco_da_bitola(p.diametro, ACOS[arm.armacao.aco]), marca=int(p.nome[1:]),
                   quantidade=vezes * sum(len(o.linhas) for o in iguais), grupos=vezes, tipo="generico",
@@ -580,7 +589,7 @@ def _objetos_da_abertura(arm: ar.ArmacaoLaje, face: str) -> list[dd.ObjetoDesenh
         chave = (ab[2:], *((r.posicao, r.direcao, *(round(q[i] - ab[i], 2) for ln in r.linhas for q in ln for i in (0, 1)))
                            for r in do_furo))
         tipos.setdefault(chave, []).append((ab, do_furo))
-    mm = ESCALA / 1000.0
+    mm = ESCALA_LAJES / 1000.0
     _x0, _y0, x, topo = ar._caixa(arm.laje.contorno)
     fileiras = len(_fileiras_cortadas(arm, face, "b"))
     x += (AFASTA_CORTADAS_MM + fileiras * PASSO_CORTADAS_MM + AFASTA_DETALHE_MM) * mm
@@ -618,7 +627,7 @@ def _fileiras_cortadas(arm: ar.ArmacaoLaje, face: str, direcao: str) -> dict[tup
 def _objetos_cortados(arm: ar.ArmacaoLaje, face: str) -> list[dd.ObjetoDesenho]:
     """As barras que a abertura corta, fora da planta e na projeção delas: as paralelas a x embaixo, as paralelas a y à
     direita (como o desenho de referência). Uma linha para cada fileira de barras, com a faixa dela na planta."""
-    f = sd._Folha(ESCALA)
+    f = sd._Folha(ESCALA_LAJES)
     x0, y0, x1, _y1 = ar._caixa(arm.laje.contorno)
     posicoes = {p.nome: p for p in arm.armacao.posicoes}
     objetos = []
@@ -663,7 +672,7 @@ def documentos_das_lajes(calc) -> list[dd.DocumentoDesenho]:
         evitar = tuple((x - lx / 2 - folga, y - ly / 2 - folga, x + lx / 2 + folga, y + ly / 2 + folga)
                        for x, y, lx, ly in getattr(arm.laje, "aberturas", ()))
         for face, _rotulo in pf.FACES:
-            doc = pf.documento(calc, face, ESCALA, arm.armacao, arm.laje.nome, lj=arm.laje,
+            doc = pf.documento(calc, face, ESCALA_LAJES, arm.armacao, arm.laje.nome, lj=arm.laje,
                                extras=[*_objetos_da_abertura(arm, face), *_objetos_cortados(arm, face)], evitar=evitar, tipo="RESERVATÓRIO")
             if doc is not None:
                 doc.aplicacao["barras"] = {p.nome[1:]: [f"{t.superficie}|{t.direcao}|{t.rotulo}" for t in p.trechos]

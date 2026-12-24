@@ -167,6 +167,7 @@ def test_nome_da_laje_longe_das_linhas(desenhos):
     from estructo.aplicacoes import piscina_fundo_desenho as pf
     vistos = 0
     for doc in (d for n, d in desenhos[0].items() if "Armadura" in n):
+        assert doc.escala == 25                               # pedido do Eng. Rodrigo, 24/12/2026
         mm = doc.escala / 1000.0
         nomes = {k for k, o in enumerate(doc.objetos) if o.anotacao is not None and o.nivel == pf.N_NOME}
         linhas = pf._linhas_da_planta(doc.objetos)

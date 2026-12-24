@@ -224,7 +224,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             # L.10n7b (D-507): o lado sem viga nenhuma é borda livre (20.2), como na lisa nervurada (D-504)
             lida = pt.ler(laje, pav.id, ocorrencia)
             lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam, cobrimento_borda=par.cobrimento,
-                                  furos=_furos_da_macica(edificio, pav, lida, ocorrencia))
+                                  furos=_furos_da_macica(edificio, pav, lida, ocorrencia), furo_na_viga=True)
             lp.momentos = es.momentos(proc, lp.painel, malha, pm1, pm2, demais, torcao, bases)
             # L.7c6 (D-1142): o pico junto do furo vai para o reforço, não para a camada inteira
             from estructo.lajes import furos as fu
@@ -316,7 +316,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                  float(_crit(projeto, edificio, "lajes_negativo_continuidade_fracao", pav.id)))
     _pelas_faixas(res, malha)
     _furos(res, par, float(_crit(projeto, edificio, "lajes_furo_reforco_alem_da_face", pav.id)), nervuradas[8],
-           bool(_crit(projeto, edificio, "lajes_furo_faces_borda_livre", pav.id)))
+           bool(_crit(projeto, edificio, "lajes_furo_faces_borda_livre", pav.id)), dobra_viga)
     _shafts_da_trelicada(res, par, tela, reforco, dobra_viga)
     apoiados = bool(_crit(projeto, edificio, "lajes_canto_armadura", pav.id))
     volvente = bool(_crit(projeto, edificio, "lajes_volvente_cortina", pav.id))
@@ -355,7 +355,8 @@ def _furos_da_macica(edificio, pav, lida, ocorrencia, pela_area: bool = False) -
     return furos
 
 
-def _furos(res, par, alem_da_face: float, retorno_h: float = 2.0, faces_borda: bool = True) -> None:
+def _furos(res, par, alem_da_face: float, retorno_h: float = 2.0, faces_borda: bool = True,
+           dobra_viga_cm: int = 15) -> None:
     """L.7c4 (D-508): nas lajes maciças com furo, as barras que o atravessam (desta laje e das vizinhas, o negativo de
     continuidade) são cortadas nele e repostas por reforço dos dois lados (`lajes.furos`)."""
     from estructo.lajes import furos as fu
@@ -366,7 +367,7 @@ def _furos(res, par, alem_da_face: float, retorno_h: float = 2.0, faces_borda: b
             continue
         r = fu.armar(lp, par.cobrimento, par.fck, par.fyk, alem_da_face,
                      outras=[o for o in validas if o is not lp], retorno_h=retorno_h,
-                     faces_borda=faces_borda)
+                     faces_borda=faces_borda, dobra_viga_cm=dobra_viga_cm)
         lp.avisos += r.avisos
     # D-2558: na unidirecional os positivos já param no furo; o negativo que chega até ele é cortado e reposto como na maciça
     capas = [lp for lp in res.lajes.values() if lp.erro is None and lp.armacao is not None and lp.nervurada is not None]

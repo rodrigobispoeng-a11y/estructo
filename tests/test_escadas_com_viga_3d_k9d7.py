@@ -15,7 +15,6 @@ from estructo.aplicacoes import escada_especial_armacao as ea
 from estructo.aplicacoes import escada_especial_desenho as des
 from estructo.colisao import barra3d as b3
 from estructo.colisao import colocacao as co
-from estructo.colisao import escada_especial_3d as ee
 from estructo.colisao import ocorrencias as oc
 from estructo.escadas_especiais import analise as an
 from estructo.escadas_especiais import dimensionamento as di
@@ -96,7 +95,7 @@ def test_degrau_em_balanco_a_mao(casos):
         assert 0.28 * k + a - 1e-9 <= ponta[0] == fim[0] <= 0.28 * (k + 1) - a + 1e-9
     # no lugar do detalhe, ou a menos de 5 cm dele no piso
     do_detalhe = [0.28 * (k + 0.5) + v for k in range(16) for v in p["posicoes"]]
-    assert pts[:, 0, 0] == pytest.approx(do_detalhe, abs=ee.DESVIO)
+    assert pts[:, 0, 0] == pytest.approx(do_detalhe, abs=0.05)
 
 
 def test_estribos_do_degrau_a_mao(casos):
@@ -125,9 +124,9 @@ def test_estribos_da_viga_a_mao(casos):
         assert np.linalg.norm(n, axis=1) == pytest.approx(0.34 - fi, abs=1e-5)
         assert n / np.linalg.norm(n, axis=1)[:, None] == pytest.approx(np.tile([-TG / U, 0.0, 1 / U], (len(n), 1)), abs=1e-6)
         s = pts[:, 0, 0]
-        assert s == pytest.approx(np.linspace(s[0], s[-1], len(s)), abs=2 * ee.CORRE)
+        assert s == pytest.approx(np.linspace(s[0], s[-1], len(s)), abs=2 * 0.03)
         # o topo do primeiro fica a uns 5 cm do pé, e o fundo do último, a uns 5 cm do topo da escada
-        assert (0.0 < pts[0, 2, 0] < 0.05 / U + 0.40 * TG / U) and 4.48 - 0.05 / U - ee.CORRE - 0.02 < s[-1] < 4.48
+        assert (0.0 < pts[0, 2, 0] < 0.05 / U + 0.40 * TG / U) and 4.48 - 0.05 / U - 0.03 - 0.02 < s[-1] < 4.48
 
 
 def test_u_da_ligacao_a_mao(casos):
@@ -193,11 +192,11 @@ def test_ferros_em_3d_na_janela(monkeypatch):
 
 
 # ----------------------------------------------------------------------------------------------------- do modelo, no IFC
-@pytest.mark.parametrize("tipo, lado, y0, y1", [("Espinha de peixe", "Esquerdo", 0.6, 1.8), ("Balanço", "Esquerdo", 0.6, 2.0),
-                                                ("Balanço", "Direito", 0.4, 1.8)])
-def test_escada_com_viga_do_modelo_no_ifc(tipo, lado, y0, y1):
+@pytest.mark.parametrize("tipo, lado, y0, y1, graus", [("Espinha de peixe", "Esquerdo", 0.6, 1.8, 0), ("Balanço", "Esquerdo", 0.6, 2.0, 0),
+                                                       ("Balanço", "Direito", 0.4, 1.8, 0), ("Balanço", "Esquerdo", 0.6, 2.0, 37)])
+def test_escada_com_viga_do_modelo_no_ifc(tipo, lado, y0, y1, graus):
     """Escada de 1,20 m com a linha de subida em y = 1,20: os degraus vão de 0,60 a 1,80; no balanço, a viga de 20 cm fica por fora do lado
-    dela. As barras ficam dentro disso, e com menos de 5 cm até as duas faces."""
+    dela. As barras ficam dentro disso, e com menos de 5 cm até as duas faces. `graus`: o edifício todo girado em torno da origem."""
     from estructo.aplicacoes import detalhar as dtl
     from estructo.bim import posicao_detalhe as pd
     from estructo.bim.dxf_3d import nomes_dos_elementos
@@ -205,6 +204,11 @@ def test_escada_com_viga_do_modelo_no_ifc(tipo, lado, y0, y1):
     from estructo.cena3d import Cena3D
     from tools.bench.capturar_k9d7 import edificio_com_viga
     proj, ed = edificio_com_viga(tipo, lado)
+    co_, se = math.cos(math.radians(graus)), math.sin(math.radians(graus))
+    for pav in ed.pavimentos:
+        for lista, campo in ((pav.vigas, "pontos"), (pav.escadas, "pontos"), (pav.lajes, "contorno")):
+            for x in lista:
+                setattr(x, campo, [(co_ * a - se * b, se * a + co_ * b) for a, b in getattr(x, campo)])
     (doc,), _avisos = dtl.gerar(proj, ed, ("escadas",))
     pd.gravar_posicoes(ed, [doc])
     ed.documentos.append(doc)
@@ -215,5 +219,5 @@ def test_escada_com_viga_do_modelo_no_ifc(tipo, lado, y0, y1):
     assert not avisos and len(barras) == len(c.barras)
     # a vista abre: toda barra tem lugar para as dobras (a lateral do balanço passava 2 mm da mudança de direção)
     assert all(b3.curva(b) for b in c.barras)
-    ys = np.concatenate([np.array(b.pontos)[:, 1] for b in barras])
+    ys = np.concatenate([np.array(b.pontos)[:, :2] @ [-se, co_] for b in barras])
     assert y0 < ys.min() < y0 + 0.05 and y1 - 0.05 < ys.max() < y1

@@ -2,8 +2,8 @@
 referência comercial: elevação no pilar com as marcas dos cortes, o tirante e a costura em perspectiva, os cortes A-A
 (armaduras) e B-B (almofada), as formas do estribo e da barra construtiva, a solda do tirante e a tabela de ferros.
 
-A posição das peças e os comprimentos foram conferidos com os exemplos publicados no manual da referência (consolos de
-40/50, 40/60 e 40/39, D-2252). Unidades: m na entrada, cm de papel no desenho (`pilar_detalhe._Det`)."""
+A posição das peças e os comprimentos foram conferidos com desenhos gerados na versão atual da referência e com os exemplos
+publicados no manual (D-2252). Unidades: m na entrada, cm de papel no desenho (`pilar_detalhe._Det`)."""
 from __future__ import annotations
 
 import math
@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from estructo.aplicacoes import pilar_detalhe as pd
 from estructo.aplicacoes import viga_desenho as vd
-from estructo.concreto import ancoragem as anc
+from estructo.concreto.consolo import lb_detalhe
 from estructo.desenho import documento as dd
 from estructo.desenho import estilos_cota as ec
 from estructo.desenho import ferros, tabela_aco
@@ -25,6 +25,7 @@ PHI_CONSTRUTIVA = 6.3                  # mm: as duas barras do canto de baixo, d
 # os dois ganchos do estribo e os da costura (que também se sobrepõe num lado inteiro), cm, por bitola (D-2252)
 GANCHOS = {6.3: 16, 8.0: 18, 10.0: 23, 12.5: 29}
 VERDE = "#00C000"                      # bandeira do corte cheia
+T_ELASTOMERO = 0.25                    # cm
 PASSO = 0.4                            # cm de papel entre as linhas de chamada
 
 
@@ -56,7 +57,7 @@ def itens(r) -> list[Item]:
     d = r.dados
     c, larg = d.cobrimento, _cm(d.b - 2 * d.cobrimento)
     reto = math.ceil(100 * (d.pilar + d.comprimento - 2 * c) - r.phi / 10.0 - 1e-6)
-    dobra = math.ceil(max(1.2 * r.phi, 100 * (r.lb_nec - r.lb_disp)) - 1e-6)
+    dobra = math.ceil(100 * r.lb_tir - 1e-6)
     lista = [Item("tirante", r.phi, r.n, reto + dobra, (reto, dobra)), Item("solda", r.phi, 1, larg, (larg,))]
     lacos = []
     for y in r.y_costura:
@@ -75,14 +76,16 @@ def itens(r) -> list[Item]:
 
 
 def construtiva(r) -> tuple[tuple[float, float], ...]:
-    """O eixo da barra construtiva na elevação (m, da face e da base): ancorada no pilar, ao longo da mísula e em pé na
-    ponta, sempre com o cobrimento."""
+    """O eixo da barra construtiva na elevação (m, da face e da base): da ponta para o pilar ao longo da mísula, com o
+    comprimento da mísula mais 0,7·lb, e em pé na ponta."""
     d = r.dados
-    c, tang = d.cobrimento, d.h_misula / d.comprimento
-    folga = c * math.hypot(1.0, tang)
-    x1 = d.comprimento - c
-    x0 = -0.7 * anc.lb(d.fck, PHI_CONSTRUTIVA) / 1000.0
-    return (x0, tang * x0 + folga), (x1, tang * x1 + folga), (x1, d.h - c)
+    tang = d.h_misula / d.comprimento
+    incl = math.hypot(1.0, tang)
+    eixo = d.cobrimento + PHI_CONSTRUTIVA / 2000.0
+    x1 = d.comprimento - eixo
+    comp = _cm(d.comprimento * incl + 0.7 * lb_detalhe(d.fck, PHI_CONSTRUTIVA)) / 100.0
+    x0 = x1 - comp / incl
+    return (x0, tang * x0 + eixo * incl), (x1, tang * x1 + eixo * incl), (x1, d.h - d.cobrimento)
 
 
 class _Folha(pd._Det):
@@ -165,7 +168,7 @@ def documento(r) -> dd.DocumentoDesenho:
     return doc
 
 
-PILAR_LIVRE = 2.8                      # cm de papel do pilar acima e abaixo do consolo
+PILAR_LIVRE = 100 / ESCALA_ELEVACAO     # cm de papel: 1 m de pilar acima e abaixo do consolo
 
 
 def _e(v_m: float) -> float:
@@ -198,7 +201,8 @@ def _elevacao(f: _Folha, r) -> float:
     def marca(peca: str, *medidas) -> str:
         return f"N{next(n for (p_, m), n in numeros.items() if p_ == peca and (not medidas or m == medidas))}"
     with f.no_conjunto("N1"):
-        f.poli(vd.N_ELEVACAO, [P(c - d.pilar, y_tir - dobra), P(c - d.pilar, y_tir), P(d.comprimento - c, y_tir)])
+        x = c + (r.phi_transv + r.phi / 2) / 1000.0 - d.pilar
+        f.poli(vd.N_ELEVACAO, [P(x, y_tir - dobra), P(x, y_tir), P(d.comprimento - c, y_tir)])
     larg = _cm(d.b - 2 * c)
     for y in r.y_costura:
         with f.no_conjunto(marca("costura", _cm(d.pilar - c + r.fim_costura(y)), larg)):
@@ -229,24 +233,31 @@ def _elevacao(f: _Folha, r) -> float:
     return pe
 
 
+def _borda(r) -> float:
+    """Da face do consolo ao eixo da barra de fora do tirante (m): cobrimento, costura e estribo."""
+    return r.dados.cobrimento + (r.phi_cost + r.phi_transv + r.phi / 2) / 1000.0
+
+
 def _tirante(f: _Folha, r, pos, y_topo: float) -> float:
     """N1 em perspectiva (o da frente cheio, os de trás tracejados) e a barra N2 soldada na ponta, a 45°."""
     (_, tir), (_, sol) = pos[0], pos[1]
     reto, dobra = (_e(v / 100.0) for v in tir.medidas)
     fundo = _e(sol.medidas[0] / 100.0) * math.sqrt(0.5)
     x0, y = 0.6, y_topo - fundo
+    passo = _e((r.dados.b - 2 * _borda(r)) / (r.n - 1)) * math.sqrt(0.5)
     with f.no_conjunto("N1"):
         for k in range(r.n - 1, 0, -1):
-            s = fundo * k / (r.n - 1)
+            s = passo * k
             f.tracos(vd.N_ELEVACAO, (x0 + s, y + s), (x0 + s + reto, y + s))
             f.tracos(vd.N_ELEVACAO, (x0 + s, y + s), (x0 + s, y + s - dobra))
         f.poli(vd.N_ELEVACAO, [(x0, y - dobra), (x0, y), (x0 + reto, y)])
-        f.ao_centro(vd.N_TEXTOS_ARMACAO, str(tir.medidas[0]), (x0 + (fundo + reto) / 2, y + 0.1))
+        f.ao_centro(vd.N_TEXTOS_ARMACAO, str(tir.medidas[0]), (x0 + reto / 2, y + 0.06))
         f.ao_centro(vd.N_TEXTOS_ARMACAO, str(tir.medidas[1]), (x0 - 0.1, y - dobra / 2), graus=90.0)
     with f.no_conjunto("N2"):
         f.linha(vd.N_ELEVACAO, (x0 + reto, y), (x0 + reto + fundo, y + fundo))
         f.palavras(vd.N_TEXTOS_ARMACAO, [str(sol.n), "N2", f"ø {texto_bitola(sol.phi)}", f"C={sol.comprimento}"],
                    (x0 + reto + 0.3, y - 0.1), pd.T, 45.0)
+        f.texto(vd.N_TEXTOS_ARMACAO, "(soldado)", (x0 + reto + 0.3 + PASSO * 0.7, y - 0.1 - PASSO * 0.7), pd.T, 45.0)
     base = y - dobra - 0.5
     return f.chamadas(pos[:1], 0.0, base)
 
@@ -297,7 +308,7 @@ def _corte_a(f: _Folha, r, pos, x0: float) -> None:
                 f.cheia([(q[0] + raio * math.cos(math.radians(a)), q[1] + raio * math.sin(math.radians(a)))
                          for a in range(0, 360, 30)], vd.N_PONTOS)
         pontos.append((marca, P(0, y)[1]))
-    lado = folga + max(r.phi_transv, 2.0) / 1000.0 + r.phi / 2000.0
+    lado = _borda(r)
     barra(1, [lado + k * (d.b - 2 * lado) / (r.n - 1) for k in range(r.n)], r.d)
     y_sol = r.d - r.phi / 1000.0
     with f.no_conjunto("N2"):
@@ -384,8 +395,9 @@ def _corte_b(f: _Folha, r, x0: float) -> None:
     almofada(xs, ys)
     f.cota_em((xs, ys + lb), (xs + la, ys + lb), (0.0, 1.0), texto_bitola(100 * a.a), 0.5)
     f.cota_em((xs, ys), (xs, ys + lb), (-1.0, 0.0), texto_bitola(100 * a.b), 0.5)
-    for k, t in enumerate(("Almofada de elastômero", f"e = {texto_bitola(1000 * a.h)} mm, Shore {a.dureza}")):
-        f.texto(vd.N_TEXTOS, t, (x0, ys - 0.5 - PASSO * k), pd.T)
+    for k, t in enumerate(("1xElastômero", f"{100 * a.a:.1f}x{100 * a.b:.1f} (cm)", f"Espessura: {100 * a.h:.1f} (cm)",
+                           f"Dureza Shore: {a.dureza}")):
+        f.texto(vd.N_TEXTOS, t, (xs, ys - 0.55 - 0.375 * k), T_ELASTOMERO)
 
 
 def _solda(f: _Folha, r, canto) -> None:

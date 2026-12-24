@@ -1007,48 +1007,56 @@ def _deslocamentos_dos_preparos(aceitos, x, xi, p2, p3):
     número delas conta), `_preparo_deslocamento`)] e x, x/L, (x/L)², (x/L)³ de todas as estações delas, em fila (as
     potências pelo `**` do Python). PG.60: o γz em vetores guarda as estações em matriz."""
     import numpy as np
-    Ls = [a[2][0] for a in aceitos]
-    dens = [a[2][1] for a in aceitos]
-    ds = [a[2][2][:12] for a in aceitos]
-    eiz = [a[2][3] for a in aceitos]
-    eiy = [a[2][4] for a in aceitos]
-    quem = np.repeat(np.arange(len(aceitos), dtype=np.intp), [len(a[1]) for a in aceitos])
-    L = np.array(Ls, dtype=np.float64)[quem]
-    den = np.array(dens, dtype=np.float64)[quem]
-    D = np.array(ds, dtype=np.float64).reshape(-1, 12)[quem]
+
+    def vetor(valores):
+        return np.array(valores, dtype=np.float64)
+
+    def cargas(lista_de):
+        """(barra, ordem na barra) e as cargas de todas as barras, barra a barra."""
+        quais = [(g, j) for g, a in enumerate(aceitos) for j in range(len(a[2][lista_de]))]
+        dono, ordem = np.array(quais, dtype=np.intp).reshape(-1, 2).T
+        return dono, ordem, [q for a in aceitos for q in a[2][lista_de]]
+    du, ju, qu = cargas(5)
+    dc, jc, qc = cargas(6)
+    return _deslocamentos_em_matriz(
+        np.array([len(a[1]) for a in aceitos], dtype=np.int64), vetor([a[2][0] for a in aceitos]),
+        vetor([a[2][1] for a in aceitos]), vetor([a[2][2][:12] for a in aceitos]).reshape(-1, 12),
+        vetor([a[2][3] for a in aceitos]), vetor([a[2][4] for a in aceitos]),
+        (du, ju, vetor([q[0] for q in qu]), vetor([q[1] for q in qu]), vetor([q[2] for q in qu]).reshape(-1, 3)),
+        (dc, jc, vetor([q[0] for q in qc]), vetor([q[1] for q in qc]).reshape(-1, 3)), x, xi, p2, p3)
+
+
+def _deslocamentos_em_matriz(cont, Ls, dens, ds, eiz, eiy, unif, pont, x, xi, p2, p3):
+    """`_deslocamentos_dos_preparos` com os preparos em matrizes (PG.71): por barra, o número de estações, L, 6·L³, os 12
+    deslocamentos locais, E·Iz e E·Iy; `unif` = (barra, ordem na barra, começo, fim, q local) e `pont` = (barra, ordem na
+    barra, posição, força local) das cargas, barra a barra e na ordem de cada uma."""
+    import numpy as np
+    quem = np.repeat(np.arange(len(cont), dtype=np.intp), cont)
+    L, den, D = Ls[quem], dens[quem], ds[quem]
     ti, gi, tj, gj = D[:, 0:3], D[:, 3:6], D[:, 6:9], D[:, 9:12]
-    EIz = np.array(eiz, dtype=np.float64)[quem]
-    EIy = np.array(eiy, dtype=np.float64)[quem]
+    EIz, EIy = eiz[quem], eiy[quem]
 
     # VE.11 (16/12/2026): as cargas de cada nível j (a j-ésima carga de cada barra que a tem) só nas estações das
     # barras que a têm, e a função de Green de cada parcela feita uma vez para as duas direções (antes, cada nível
     # percorria todas as estações de todas as barras e montava as tabelas da carga barra a barra em Python, duas vezes:
     # a grelha da 06-LAZER da OBRA-7 levava ~1 s só nisto na 1ª troca para D). Mesmas contas, na mesma ordem, em cada
     # estação: ((w·meia)·q)·G e a soma de Gauss como antes; o «+» de cada carga na ordem dela.
-    cont = np.array([len(a[1]) for a in aceitos], dtype=np.int64)
-    inicio = np.zeros(len(aceitos), dtype=np.int64)
+    inicio = np.zeros(len(cont), dtype=np.int64)
     np.cumsum(cont[:-1], out=inicio[1:])
 
-    def estacoes_de(gs):
-        """Os índices (na fila de todas as estações) das estações das barras `gs`, barra a barra, na ordem."""
-        c = cont[gs]
-        desl = np.repeat(inicio[gs] - np.concatenate(([0], np.cumsum(c)[:-1])), c)
-        return desl + np.arange(int(c.sum()))
-
-    def nivel(lista_de, j):
-        gs = [g for g, a in enumerate(aceitos) if len(a[2][lista_de]) > j]
-        g_np = np.array(gs, dtype=np.intp)
-        return gs, estacoes_de(g_np), cont[g_np]
+    def nivel(dono, ordem, j):
+        """(cargas do nível, estações das barras delas, barra a barra, e quantas são as de cada uma)."""
+        k = np.flatnonzero(ordem == j)
+        c = cont[dono[k]]
+        desl = np.repeat(inicio[dono[k]] - np.concatenate(([0], np.cumsum(c)[:-1])), c)
+        return k, desl + np.arange(int(c.sum())), c
 
     tot1, tot2 = np.zeros_like(x), np.zeros_like(x)
-    nu = max(len(a[2][5]) for a in aceitos)
-    for j in range(nu):
-        gs, idx, c = nivel(5, j)
-        cargas = [aceitos[g][2][5][j] for g in gs]
-        aj = np.repeat(np.array([q[0] for q in cargas], dtype=np.float64), c)
-        bj = np.repeat(np.array([q[1] for q in cargas], dtype=np.float64), c)
-        q1 = np.repeat(np.array([q[2][1] for q in cargas], dtype=np.float64), c)
-        q2 = np.repeat(np.array([q[2][2] for q in cargas], dtype=np.float64), c)
+    dono, ordem, a, b, q = unif
+    for j in range(int(ordem.max()) + 1 if len(ordem) else 0):
+        k, idx, c = nivel(dono, ordem, j)
+        aj, bj = np.repeat(a[k], c), np.repeat(b[k], c)
+        q1, q2 = np.repeat(q[k, 1], c), np.repeat(q[k, 2], c)
         xj, Lj, denj = x[idx], L[idx], den[idx]
         for lo, hi in ((aj, np.where(xj < bj, xj, bj)), (np.where(xj > aj, xj, aj), bj)):
             tem = hi > lo
@@ -1064,23 +1072,17 @@ def _deslocamentos_dos_preparos(aceitos, x, xi, p2, p3):
                 soma = np.where((cc != 0.0) & np.isfinite(cc), soma + cc, soma)
                 antes = tot[idx]
                 tot[idx] = np.where(tem, antes + soma, antes)
-    npt = max(len(a[2][6]) for a in aceitos)
-    for j in range(npt):
-        gs, idx, c = nivel(6, j)
-        cargas = [aceitos[g][2][6][j] for g in gs]
-        pj = np.repeat(np.array([q[0] for q in cargas], dtype=np.float64), c)
-        gr = _green_vetor(x[idx], pj, L[idx], den[idx])
-        for tot, k in ((tot1, 1), (tot2, 2)):
-            fj = np.repeat(np.array([q[1][k] for q in cargas], dtype=np.float64), c)
-            tot[idx] = tot[idx] + fj * gr
-
-    def particular(k):
-        return tot1 if k == 1 else tot2
+    dono, ordem, p, forca = pont
+    for j in range(int(ordem.max()) + 1 if len(ordem) else 0):
+        k, idx, c = nivel(dono, ordem, j)
+        gr = _green_vetor(x[idx], np.repeat(p[k], c), L[idx], den[idx])
+        for tot, i in ((tot1, 1), (tot2, 2)):
+            tot[idx] = tot[idx] + np.repeat(forca[k, i], c) * gr
 
     n1, n2, n3, n4 = 1 - 3 * p2 + 2 * p3, L * (xi - 2 * p2 + p3), 3 * p2 - 2 * p3, L * (-p2 + p3)
     u = ti[:, 0] + (tj[:, 0] - ti[:, 0]) * xi
-    v = n1 * ti[:, 1] + n2 * gi[:, 2] + n3 * tj[:, 1] + n4 * gj[:, 2] + particular(1) / EIz
-    w = n1 * ti[:, 2] - n2 * gi[:, 1] + n3 * tj[:, 2] - n4 * gj[:, 1] + particular(2) / EIy
+    v = n1 * ti[:, 1] + n2 * gi[:, 2] + n3 * tj[:, 1] + n4 * gj[:, 2] + tot1 / EIz
+    w = n1 * ti[:, 2] - n2 * gi[:, 1] + n3 * tj[:, 2] - n4 * gj[:, 1] + tot2 / EIy
     return np.stack([u, v, w], axis=1)
 
 

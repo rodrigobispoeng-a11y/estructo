@@ -957,6 +957,7 @@ def mapa_do_auxiliar(projeto, edificio, portico, qual: str, combs, mapa, avisos:
     de 1,3 com o do principal até 1,3: 0,95·γz mesmo assim, com aviso (o P-Δ só se monta no principal, e recusar tiraria a
     combinação da envoltória); FAVt não aplicável: o do principal, com aviso."""
     from dataclasses import replace as _replace
+    from estructo.analitico import combinacoes as cm
     from estructo.analitico import desaprumo as dp
     from estructo.analitico import estabilidade as es
     if not mapa or projeto is None:
@@ -968,22 +969,23 @@ def mapa_do_auxiliar(projeto, edificio, portico, qual: str, combs, mapa, avisos:
     casos = {k.id for k in snap.casos}
     limite = dp.limite_do_projeto(projeto, edificio)
     saida, acima, sem = dict(mapa), [], []
-    for c in combs:
-        par = mapa.get(c.nome)
-        if par is None or par[0] is None or par[0] is c or any(n not in casos for n, _f in par[0].parcelas):
-            continue
-        f = favt(c)
-        if f is None:
-            continue
-        if f[0] is None:
-            sem.append(c.nome)
-            continue
-        g = dp.GamaZ(c.nome, (0.0, 0.0), 0.0, 0.0, f[0], ())
-        maj = dp.majorada(snap, c, g, limite)
-        if maj is None:
-            maj = dp.majorada_acima_do_limite(snap, c, g)
-            acima.append(c.nome)
-        saida[c.nome] = (_replace(maj, regra=f"{maj.regra}; FAVt do pórtico {ROTULO_AUXILIAR[qual]} (D-2623)"), f[0])
+    with cm.deslocamentos_guardados():      # PG.71: as cargas e os deslocamentos do pórtico uma vez para todas
+        for c in combs:
+            par = mapa.get(c.nome)
+            if par is None or par[0] is None or par[0] is c or any(n not in casos for n, _f in par[0].parcelas):
+                continue
+            f = favt(c)
+            if f is None:
+                continue
+            if f[0] is None:
+                sem.append(c.nome)
+                continue
+            g = dp.GamaZ(c.nome, (0.0, 0.0), 0.0, 0.0, f[0], ())
+            maj = dp.majorada(snap, c, g, limite)
+            if maj is None:
+                maj = dp.majorada_acima_do_limite(snap, c, g)
+                acima.append(c.nome)
+            saida[c.nome] = (_replace(maj, regra=f"{maj.regra}; FAVt do pórtico {ROTULO_AUXILIAR[qual]} (D-2623)"), f[0])
     if acima:
         avisos.append(f"FAVt do pórtico {ROTULO_AUXILIAR[qual]} acima de {dp.GAMA_Z_LIMITE:g} em {len(acima)} combinação(ões) "
                       f"({acima[0]}…): horizontais × 0,95·γz mesmo assim; a 15.7.2 pede outro processo (D-2623)")

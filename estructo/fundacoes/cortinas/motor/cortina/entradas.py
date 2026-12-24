@@ -27,6 +27,7 @@ Valores iniciais (D-112, a confirmar pelo engenheiro; nenhum é normativo):
 import math
 
 from estructo.fundacoes.cortinas.motor import project as P
+from estructo.fundacoes.cortinas.motor.cortina.geometria import diametros
 
 TOL = 1e-9
 S_RAZAO_ESPACADA = 1.5        # s inicial = 1,5·D nas espaçadas (vão livre 0,5·D) — prática, D-112
@@ -48,13 +49,6 @@ def _cm_baixo(v):
 
 def _n(v, casas=2):
     return f'{v:.{casas}f}'.replace('.', ',')
-
-
-def diametros(cortina):
-    """(D, Dp) — Dp = D fora das secantes ou sem D da primária informado."""
-    D = cortina['D']
-    Dp = cortina.get('D_primaria')
-    return D, (D if Dp is None or cortina['tipo'] != 'SECANTE' else Dp)
 
 
 def s_inicial(tipo, D, Dp=None):

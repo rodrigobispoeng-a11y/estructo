@@ -12,18 +12,13 @@ from dataclasses import dataclass
 
 from estructo.fundacoes.estacas import detalhe as de
 from estructo.desenho.montagem import chave_natural
+from estructo.fundacoes.estacas.broca import _valor
 
 
 # 10/12/2026 (Eng. Rodrigo, OBRA-7): o detalhe das estacas dos blocos vai em 1:25 na folha da locação das estacas
 # (`desenho.locacao_estacas`); o FundaCalc sozinho segue no padrão dele (1:50)
 ESCALA = 25
 MARCA = "estacas_dos_blocos"        # `aplicacao["detalhe"]`: o detalhe das estacas dos blocos (vai à locação)
-
-
-def _valor(chave: str, criterios, edificio, elemento: str | None = None):
-    from estructo import criterios as cr
-    return cr.valor_efetivo(chave, criterios or (), getattr(edificio, "norma", "NBR 6118:2023"),
-                            edificio=edificio.id, elemento=elemento).valor
 
 
 def estacas(edificio, pavimento, criterios=()) -> list[tuple[de.Estaca, list[str]]]:

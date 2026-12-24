@@ -26,6 +26,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Sequence
 
+from estructo.geometria.basicas import ponto_no_poligono as _dentro
+from estructo.geometria.basicas import caixa as _caixa
+
 Ponto = tuple[float, float]
 
 
@@ -130,17 +133,6 @@ def _intervalos_no_poligono(origem: Ponto, u: Ponto, poligono: Sequence[Ponto]) 
     return saida
 
 
-def _dentro(p: Ponto, poligono: Sequence[Ponto]) -> bool:
-    x, y = p
-    dentro = False
-    n = len(poligono)
-    for i in range(n):
-        (x1, y1), (x2, y2) = poligono[i], poligono[(i + 1) % n]
-        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
-            dentro = not dentro
-    return dentro
-
-
 def _intervalo_na_faixa(origem: Ponto, u: Ponto, barra: CampoBarra) -> tuple[float, float] | None:
     """Trecho da reta dentro do retângulo de influência da barra (comprimento da barra × largura tributária)."""
     d = barra.direcao()
@@ -234,11 +226,6 @@ def regioes_da_rpu(pavimento, rpu) -> list[tuple[list[Ponto], float, float]]:
     saida = [(list(t.contorno), float(t.divisao[rpu.id]) / 100.0, float(t.angulo_projecao))
              for t in getattr(pavimento, "rtes", []) or [] if rpu.id in t.divisao and len(t.contorno) >= 3]
     return saida or [(pl.contorno(rpu), 1.0, 0.0)]
-
-
-def _caixa(pontos) -> tuple[float, float, float, float]:
-    xs, ys = [q[0] for q in pontos], [q[1] for q in pontos]
-    return min(xs), min(ys), max(xs), max(ys)
 
 
 def _na_caixa(campos: Sequence[CampoBarra], poligono: Sequence[Ponto], folga: float = 1e-6) -> list[CampoBarra]:

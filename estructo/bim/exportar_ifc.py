@@ -31,7 +31,7 @@ from typing import Callable, Iterable
 
 from estructo.bim.volumetria_ifc import gravar as gravar_volumetria, objetos_por_id
 from estructo.estilo3d import CORES_EXTRA
-from estructo.modelo.ids import ordem_estavel
+from estructo.bim.dxf_3d import _ordem_prisma
 
 # tipo do Estructo → (classe IFC, PredefinedType, Pset comum)
 CLASSES = {
@@ -60,12 +60,6 @@ MATERIAL_DO_TIPO = {"Tirante": ("Aço do tirante", "steel"), "CabecaTirante": ("
                     "BainhaTirante": ("Bainha de PEAD", "plastic")}
 PROXY = ("IfcBuildingElementProxy", "NOTDEFINED", None)
 _B64 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$"
-
-
-def _ordem_prisma(p) -> tuple:
-    """A2/V5 (revisão do código, 10/12/2026): os sólidos na ordem do tipo, da cota e da geometria, não do id (UUID do
-    elemento, muda a cada importação); muda só a ordem no arquivo exportado."""
-    return (p.tipo, round(float(p.z0), 6), round(float(p.z1), 6), ordem_estavel(p))
 
 
 def _estilo_malha(f, cor: tuple, opacidade: float, cache: dict):

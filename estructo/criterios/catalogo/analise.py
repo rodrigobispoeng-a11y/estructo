@@ -1394,6 +1394,18 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.3d, D-1413: FOR0007M.GRE da OBRA-10, junto dos P305–P307)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_borda_estreita_tqs", "Grelha: a sobra da treliçada até a viga com menos de meia "
+                      "nervura não tem barra, e a da largura da nervura é uma vigota corrente (1 = sim, como o TQS; 0 = "
+                      "faixa maciça da largura da sobra)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11f4b, D-2947: FOR*M.GRE de sete obras)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_macico_cortes_dos_blocos", "Grelha: o buraco de bloco da treliçada se divide nas "
+                      "pontas dos blocos das outras fileiras; sem nenhuma dentro dele, é só o travamento (1 = sim, como o "
+                      "TQS; 0 = nas faces do pilar e perto das pontas do buraco)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11f4b, D-2949: FOR0007M.GRE da OBRA-10, L302 e L305)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_tira_do_shaft", "Grelha: tira maciça ao lado do shaft da treliçada com barras "
                       "próprias, de ponta a ponta do maciço (1 = sim, como o TQS; 0 = o maciço para no shaft)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
@@ -1605,6 +1617,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "da laje em todas as barras)",
                       "Modelo de grelha", True, 0.0, 0.0, "adimensional",
                       "critério de modelo (D-2412; sonda da D-2361 no TQS V25)", ("escritório", "edifício"), _GRELHA,
+                      tipo="sim/não"),
+    # VI.11f4b (D-2947, 24/12/2026): a malha que cobre mais que a laje; medido em cinco obras do TQS
+    DefinicaoCriterio("cargas_trelicada_vigotas_sem_reduzir_tqs",
+                      "Carga da laje treliçada na grelha quando a malha cobre mais que a laje e há barras retangulares: "
+                      "vigotas com p × b, sem reduzir, e retangulares reduzidas até a metade (sim, como o TQS; não, "
+                      "todas reduzidas até fechar 1,01 × p × área)",
+                      "Modelo de grelha", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2947; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
                       tipo="sim/não"),
     # VI.11z21 (D-2353, 16/12/2026): o TQS V26 grava as cargas distribuídas da grelha no FOR*M.GRE com 3 casas em tf/m,
     # por barra e por caso, e resolve com esses números (obra-padrão, Tipo: Σ do caso 1 153,185 tf × soma dos casos 2 a 4
@@ -1870,6 +1890,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "cargas_laje_pela_malha": ("Análise", "Lajes"),
     "cargas_trelicada_pela_malha": ("Análise", "Lajes"),
     "cargas_trelicada_bordas_tqs": ("Análise", "Lajes"),
+    "cargas_trelicada_vigotas_sem_reduzir_tqs": ("Análise", "Lajes"),
     "grelha_carga_laje_area_sem_pilares": ("Análise", "Lajes"),
     "grelha_cargas_tres_casas_tqs": ("Análise", "Lajes"),
     "cargas_viga_pp_pela_secao": ("Análise", "Vigas"),
@@ -2075,6 +2096,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_trelicada_reducao_transversal_borda": ("Análise", "Lajes"),
     "grelha_trelicada_travamentos": ("Análise", "Lajes"),
     "grelha_trelicada_macico_do_buraco": ("Análise", "Lajes"),
+    "grelha_trelicada_macico_cortes_dos_blocos": ("Análise", "Lajes"),
+    "grelha_trelicada_borda_estreita_tqs": ("Análise", "Lajes"),
     "grelha_trelicada_furo_no_bloco": ("Análise", "Lajes"),
     "grelha_trelicada_sobra_no_furo": ("Análise", "Lajes"),
     "grelha_base_elastica_prof_nspt": ("Análise", "Lajes"),

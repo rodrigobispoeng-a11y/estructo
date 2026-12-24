@@ -1419,6 +1419,10 @@ def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
                     pil.nasce_em = solo
                     avisos.append(f"{pil.nome}: nasce na viga em {pt0.nome} (RP no eixo), mas nenhuma viga passa sob o "
                                   "centro; importado como vinculado no solo")
+            elif not p0.apoio and (p0.dfs or 0.0) > 1e-9 and not getattr(pil, "estaca_broca", False):
+                # D-2946 (OBRA-10 limpa, ESPACIAL/FOR0001.POR): «NAS» sem elemento de fundação também desce o DFS. P21,
+                # P22, P24 e P25 «DFS 70» têm o apoio na cota −0,70 (P21: nó 18), com a planta mais baixa em 0,00
+                pil.rebaixo_base = float(p0.dfs)
             continue
         ref = next((p for p in pt0.planta.pilares if p.nome == p0.apoio), None) if p0.apoio else None
         if ref is not None and ref.fundacao:

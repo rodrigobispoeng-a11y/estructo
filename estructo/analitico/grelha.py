@@ -165,7 +165,8 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_excentricidade_trechos",
               "grelha_precisao_nos", "grelha_distancia_estacoes_viga", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
               "grelha_comprimento_plastificado_trelicada", "grelha_trelicada_travamentos",
-              "grelha_trelicada_macico_do_buraco", "grelha_trelicada_furo_no_bloco", "grelha_trelicada_sobra_no_furo",
+              "grelha_trelicada_macico_do_buraco", "grelha_trelicada_macico_cortes_dos_blocos",
+              "grelha_trelicada_furo_no_bloco", "grelha_trelicada_sobra_no_furo",
               "grelha_trelicada_tira_do_shaft", "grelha_trelicada_nervura_do_shaft",
               "grelha_base_elastica_prof_nspt", "grelha_base_elastica_correlacao_kv",
               "grelha_base_elastica_faixa_nspt", "grelha_base_elastica_tensao_nspt",
@@ -175,6 +176,7 @@ _CRITERIOS = ("articulacao_trecho_viga", "grelha_espacamento_macica", "grelha_di
               "grelha_divisor_plastificacao_borda_trelicada", "grelha_nervurada_faixa_borda",
               "grelha_nervurada_faixa_borda_vazio_medio",
               "grelha_nervurada_uni_faixas_tqs", "grelha_nervurada_uni_macicos_tqs", "grelha_nervurada_bi_furo_tqs",
+              "grelha_trelicada_borda_estreita_tqs",
               "grelha_trelicada_transversal_borda", "grelha_trelicada_reducao_transversal_borda",
               "grelha_capitel_malha_tqs", "grelha_nervurada_celulas_tqs", "grelha_laje_no_g7_da_viga",
               "grelha_largura_faixa_malha", "grelha_largura_secao_malha", "grelha_g11_faixa_nervurada_secao",
@@ -2517,7 +2519,8 @@ class _Gerador:
                     cubetas, dv, posicoes, self.p("grelha_trelicada_travamento_folga_min"), r.contorno,
                     degraus=self.p("grelha_trelicada_travamento_degraus") >= 0.5,              # D-2334
                     pontas=self.p("grelha_trelicada_travamento_degrau_ponta") >= 0.5,          # D-2359
-                    ate_a_viga=self.p("grelha_trelicada_travamento_ate_a_viga") >= 0.5)        # D-2359
+                    ate_a_viga=self.p("grelha_trelicada_travamento_ate_a_viga") >= 0.5,        # D-2359
+                    ate_o_meio=self.p("grelha_trelicada_macico_cortes_dos_blocos") >= 0.5)     # D-2949
             aberturas = [*r.furos, *self._aberturas.get(laje.id, ())]
             nervuras = [[tuple(map(float, q)) for q in rr]
                         for rr in en.nervuras_das_aberturas_da_laje(r, *self._obstaculos_da_laje(r))]
@@ -2531,7 +2534,8 @@ class _Gerador:
                 # VI.3d (D-1413): bloco que falta no meio da coluna de blocos = região maciça, como o .GRE do TQS
                 _v, pils, _a = en.obstaculos_da_planta(self.ed, self.pav.id)
                 macicos = tl.macicos_dos_enchimentos(cubetas, dv, posicoes or (),
-                                                     self.p("lajes_trelicada_largura_vigota"), pils)
+                                                     self.p("lajes_trelicada_largura_vigota"), pils,
+                                                     self.p("grelha_trelicada_macico_cortes_dos_blocos") >= 0.5)
                 macicos = [m for m in macicos if not tl.na_tira(m["buraco"], tiras)]           # CT.9: o do shaft é outro
                 if macicos:
                     dados["macicos"] = macicos
@@ -2854,6 +2858,8 @@ class _Gerador:
                 bj = self.justaposta(dv, m[1] if dv == "x" else m[0])
                 if bj is not None:                        # D-1395: vigota justaposta, seção própria (como o .GRE do TQS)
                     return self.secao_justaposta(*bj, r.espessura), 1.0 / self.p(nv["divisor"]), 1.0
+                if any(abs(c0 - (m[1] if dv == "x" else m[0])) < 1e-6 for c0 in nv.get("correntes_borda", ())):
+                    largura = nv["intereixo"][dv]          # D-2947: vigota na sobra da borda, com a mesa inteira
                 return self.secao_nervura(nv["secoes"][dv], largura), 1.0 / self.p(nv["divisor"]), 1.0
             return self.secao(largura, nv["capa"]), fj, 1.0
         b = self.faixa_de_borda(direcao, m[1] if direcao == "x" else m[0])
@@ -2935,6 +2941,8 @@ class _Gerador:
             if a < c < b:
                 n = tl.barras_do_macico(b - a, nv["largura_vigota"])
                 bw = (b - a) / n
+                if n == 1 and bw < nv["intereixo"][dv] - nv["bloco"] - 5e-3:
+                    return bw, n          # D-2948: vão mais estreito que a nervura do bloco: retângulo do vão
                 if n == 1 and (bw < LARGURA_RETANGULO - 1e-6 or bw < nv["intereixo"][dv] - nv["bloco"] + 5e-3):
                     return None
                 return bw, n
@@ -2944,9 +2952,10 @@ class _Gerador:
         """D-1395 e D-2632: a barra da vigota justaposta, na altura toda, com alma `bw` = vão entre os blocos ÷ as `n`
         vigotas. Como o .GRE do TQS V26: com menos de 12 cm é a T de mesa (vão + largura do bloco) ÷ n e a capa (obras
         reais, bloco de 40: (35 + 40)/3 = 25 cm, I = 1,063E-4 m⁴ com h = 20; EST-OP-LAJES-JUS2, bloco de 33: 22,67 cm);
-        com 12 cm ou mais, o retângulo bw × h, sem mesa (aqui, mesa = bw)."""
+        com 12 cm ou mais, o retângulo bw × h, sem mesa (aqui, mesa = bw). D-2948: também o vão de uma vigota só mais
+        estreito que a nervura do bloco (OBRA-10 limpa, FOR0006M.GRE, L205: vão de 6 cm, seção 0,06 × 0,16)."""
         capa = self._nerv["capa"]
-        bf = (n * bw + self._nerv["bloco"]) / n if bw < LARGURA_RETANGULO - 1e-6 else bw
+        bf = (n * bw + self._nerv["bloco"]) / n if n > 1 and bw < LARGURA_RETANGULO - 1e-6 else bw
         ident = ct.id_curto("S", "T_justaposta", ct.arred(bw), ct.arred(h), ct.arred(capa), ct.arred(bf))
         if ident not in self.secoes:
             hw = h - capa
@@ -3326,6 +3335,13 @@ class _Gerador:
         nv["faixas_borda"], nv["transversais_borda"] = {}, {}
         dv = nv.get("trelicada")
         uni = nv.get("pontas_uni")            # VI.11e3e4 (D-2550): nervurada unidirecional, só as faixas das pontas
+        # D-2947 (VI.11f4b, FOR*M.GRE do TQS V26 em sete obras): na treliçada, a sobra até a viga com menos de meia nervura não
+        # tem barra (1,0 a 4,3 cm com nervura de 9: sem barra; 4,5 a 17 cm: com barra), e a da largura da nervura é
+        # uma vigota corrente, T com a mesa do intereixo (seis lajes com sobra de 9 cm), não o retângulo da sobra
+        estreita = uni is None and dv is not None and self.p("grelha_trelicada_borda_estreita_tqs") >= 0.5
+        nervura = nv["intereixo"][dv] - nv["bloco"] if estreita else 0.0                      # entre os contornos dos blocos
+        minima = max(0.01, nervura / 2 - 5e-4)
+        correntes = nv["correntes_borda"] = set()
         if uni is not None:
             grupos = []
         elif dv is not None:
@@ -3352,7 +3368,7 @@ class _Gerador:
                     continue
                 a, b = (face, lo) if lado == 0 else (hi, face)
                 w = b - a
-                if w <= 0.01:                             # vazio encostado na face: sem faixa
+                if w <= minima:                           # vazio encostado na face: sem faixa
                     continue
                 if dv is None and w > nv["intereixo"][d] + pg.TOL:
                     # K.3d5m2 (D-1079): faixa mais larga que o intereixo (capitel ou região maciça junto da viga, sem
@@ -3360,6 +3376,9 @@ class _Gerador:
                     continue
                 # as linhas de nervura dentro da faixa maciça saem (no TQS a 1ª nervura é a do 1º vazio)
                 linhas[d] = [c for c in linhas[d] if not (a - pg.TOL < c < b + pg.TOL)]
+                if estreita and abs(w - nervura) <= 5e-3:          # D-2947: a sobra é uma nervura corrente
+                    correntes.add(round((a + b) / 2, 9))
+                    continue
                 if fx > 0.0:
                     n = max(1, math.ceil(w / fx - 1e-6)) if math.isfinite(fx) else 1
                 else:
@@ -3372,7 +3391,7 @@ class _Gerador:
                            "face da viga; ficou a vigota encostada na fileira da ponta (D-1057)", self._laje_atual.id)
                 linhas[d] = sorted(set(linhas[d]) | {round(c, 4) for c in sem_face})
             nv["faixas_borda"][d] = faixas
-            linhas[d] = sorted(set(linhas[d]) | set(faixas))
+            linhas[d] = sorted(set(linhas[d]) | set(faixas) | correntes)
         if dv is None or uni is None and self.p("grelha_trelicada_transversal_borda") < 0.5:
             return
         # S.5d5 (D-1058): a transversal de borda na sobra ao longo da vigota, de viga a viga
@@ -3389,7 +3408,7 @@ class _Gerador:
                            self._laje_atual.id)
                 continue
             a, b = (face, a0) if lado == 0 else (a1, face)
-            if b - a > 0.01:
+            if b - a > minima:
                 # as linhas da capa (`grelha_trelicada_transversais`) dentro da sobra saem: a transversal já é ela
                 linhas[outra] = [c for c in linhas[outra] if not (a - pg.TOL < c < b + pg.TOL)]
                 transv[round((a + b) / 2, 9)] = b - a

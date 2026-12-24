@@ -111,6 +111,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("estacas_armadura_comprimento_min", "Estacas: comprimento mínimo da armadura (gaiola)",
                       "Blocos sobre estacas", 6.0, 2.0, 30.0, "comprimento",
                       "NBR 6122:2022, tabela 4 (mínimo 4,0 m); D-1498 (6,0 m das entregas do escritório, recomendação)", _B_ESC, _BLOCOS),
+    # SE.8a (D-2798): a armadura do fuste pela interação solo-estrutura
+    DefinicaoCriterio("estacas_armadura_por", "Estacas: armadura do fuste pela interação solo-estrutura", "Blocos sobre estacas",
+                      "cada estaca", 0.0, 0.0, "adimensional", "D-2798 (cada estaca com os seus esforços, ou a mais solicitada em todo o bloco)",
+                      _B_ESC, _BLOCOS, tipo="escolha", opcoes=("cada estaca", "uma por bloco")),
+    DefinicaoCriterio("estacas_armadura_barras_min", "Estacas: número mínimo de barras do fuste pela interação solo-estrutura",
+                      "Blocos sobre estacas", 6.0, 4.0, 12.0, "adimensional",
+                      "NBR 6118:2023, 18.4.2.1 (6 barras na seção circular); D-2798", _B_ESC, _BLOCOS),
     # BR.1 (D-1400, D-1402): estaca broca (escavada à mão, pequeno diâmetro, só sob viga baldrame), detalhe do FundaCalc
     DefinicaoCriterio("brocas_tipo", "Estacas broca: tipo da estaca no detalhe do FundaCalc",
                       "Blocos sobre estacas",
@@ -260,7 +267,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                    "blocos_no_pilar", "blocos_tirante_principal", "blocos_coef_altura_util",
                                    "blocos_largura_no_superior",
                                    "blocos_quadrado_tolerancia", "blocos_tirante_7_24", "blocos_ceb_mult",
-                                   "estacas_comprimento", "estacas_armadura_comprimento_min")},
+                                   "estacas_comprimento", "estacas_armadura_comprimento_min", "estacas_armadura_por",
+                                   "estacas_armadura_barras_min")},
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
     "brocas_tipo": ("Fundações",),                                     # BR.1 (D-1400)
     "brocas_diametro_maximo": ("Fundações",),                          # BR.1 (D-1402)

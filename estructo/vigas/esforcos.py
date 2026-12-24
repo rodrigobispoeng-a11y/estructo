@@ -14,6 +14,7 @@ de quem lê o arquivo.
 from __future__ import annotations
 
 import bisect
+from array import array
 from dataclasses import dataclass, field
 
 from estructo.unidades import KN_POR_TF
@@ -78,6 +79,9 @@ def _trechos_de_carga(pares, s0: float, s1: float, tol: float) -> set[int]:
     return saida
 
 
+_SERIES = ("x", "m", "v", "t")
+
+
 @dataclass(frozen=True)
 class DiagramaViga:
     """Esforços de uma combinação (ou de um caso) em pontos x crescentes; entre os pontos, interpolação linear (um
@@ -86,8 +90,39 @@ class DiagramaViga:
     tipo: str
     x: tuple[float, ...]
     m: tuple[float, ...]
-    v: tuple[float, ...] = ()
-    t: tuple[float, ...] = ()
+    v: tuple[float, ...] = field(default_factory=tuple)      # `= ()` ficaria na classe e taparia o `__getattr__`
+    t: tuple[float, ...] = field(default_factory=tuple)
+
+    def compactar(self) -> None:
+        """PG.58 (23/12/2026): x, m, v e t numa matriz (8 bytes por número; em tuplas, 32 ou mais) até a próxima
+        leitura de qualquer um deles, que traz as tuplas de volta com os mesmos números e tipo. Só com séries do
+        tamanho de x (ou vazias) e todos os números `float`; senão fica como está."""
+        d = self.__dict__
+        if "x" not in d:
+            return
+        series = [d[c] for c in _SERIES]
+        n = len(series[0])
+        if n and all(type(s) is tuple and len(s) in (0, n) for s in series) \
+                and all(type(a) is float for s in series for a in s):
+            numeros = array("d")
+            for s in series:
+                numeros.extend(s)
+            d["_compacto"] = (numeros, tuple(len(s) for s in series))
+            for c in _SERIES:
+                del d[c]
+
+    def __getattr__(self, nome: str):
+        # só chega aqui o atributo que falta: a série guardada em `_compacto`
+        compacto = self.__dict__.get("_compacto") if nome in _SERIES else None
+        if compacto is None:
+            raise AttributeError(nome)
+        numeros, tamanhos = compacto
+        a = 0
+        for c, n in zip(_SERIES, tamanhos):
+            self.__dict__[c] = tuple(numeros[a:a + n])
+            a += n
+        self.__dict__.pop("_compacto", None)
+        return self.__dict__[nome]
 
     def _serie(self, nome: str) -> tuple[float, ...]:
         serie = getattr(self, nome)

@@ -60,19 +60,20 @@ if __name__ == "__main__":
                     v["resolver"][rotulo] = v["resolver"].get(rotulo, 0) + chamadas[0] - c
         setattr(mod, nome, envolvida)
 
-    original_volta = pm._portico_resolvido
+    original_montar, original_resolver = pm.montar_volta, pm.resolver_volta
 
-    def uma_volta(*a, **kw):
-        anterior = volta[0]
-        volta[0] = {"passos": {}, "resolver": {}}
-        t = time.perf_counter()
+    def montar_volta(*a, **kw):                 # a volta começa aqui e acaba no `resolver_volta` dela
+        volta[0] = {"passos": {}, "resolver": {}, "inicio": time.perf_counter()}
+        return original_montar(*a, **kw)
+
+    def resolver_volta(*a, **kw):
         try:
-            return original_volta(*a, **kw)
+            return original_resolver(*a, **kw)
         finally:
-            volta[0]["total"] = round(time.perf_counter() - t, 1)
+            volta[0]["total"] = round(time.perf_counter() - volta[0].pop("inicio"), 1)
             out["voltas"].append(volta[0])
-            volta[0] = anterior
-    pm._portico_resolvido = uma_volta
+            volta[0] = None
+    pm.montar_volta, pm.resolver_volta = montar_volta, resolver_volta
     medir(cargas, "carregar_portico")
     for nome in ("_com_hiperestatico", "_giros_da_laje", "_com_pilares_em_laje", "transferir"):
         medir(transferencia, nome)

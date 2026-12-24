@@ -32,6 +32,7 @@ from estructo.analitico import contrato as ct
 from estructo.analitico import articulacao, vista
 from estructo.analitico.solver import casca as cs
 from estructo.analitico.solver import nucleo as nu
+from estructo.analitico.solver.tabela import compactar
 from estructo.normas import materiais_6118 as m6118
 
 G_SOBRE_E = 1.0 / 2.4                 # Gc = Ecs / 2,4, NBR 6118:2023 8.2.9
@@ -129,55 +130,19 @@ class ResultadoSnapshot:
         """RR.33: o próprio resultado (o mesmo nome do `ResultadoParcial.completo`)."""
         return self
 
-    def __reduce__(self):
-        # PG.55 (13/12/2026, item 13 do 3º ranking de desempenho): o pórtico da OBRA-7 (principal, enrijecido e VTN)
-        # tem milhões destas tuplas; o pickle padrão guarda cada uma na memória de referências dele, e voltar o pórtico
-        # do processo de trabalho ao principal passava de 14 GB (cada `numpy.float64` vira um objeto no pickle: os
-        # esforços de 9 casos levavam 28 s e +4,5 GB). Os dicionários de tuplas de números do mesmo tipo e tamanho
-        # viajam como (chaves, bytes float64): os mesmos números bit a bit, do mesmo tipo, nas mesmas chaves e ordem.
-        return (_resultado_desempacotado, (tuple(_empacotar(getattr(self, c)) if c in _EMPACOTAVEIS
-                                                 else getattr(self, c) for c in _CAMPOS_RESULTADO),))
+    def __post_init__(self):
+        # PG.57 (23/12/2026): os dicionários grandes de tuplas ficam em matriz (`tabela.Tabela`), com as mesmas chaves e
+        # as mesmas tuplas bit a bit quando lidas: o pórtico da OBRA-7 (27 resultados de 110 mil barras) ocupava 5 vezes
+        # mais. Também é o que viaja no pickle (PG.55: tupla a tupla, voltar do processo de trabalho passava de 14 GB)
+        for c in _COMPACTAVEIS:
+            d = getattr(self, c)
+            t = compactar(d)
+            if t is not d:
+                object.__setattr__(self, c, t)
 
 
 _CAMPOS_RESULTADO = tuple(f for f in ResultadoSnapshot.__dataclass_fields__)
-_EMPACOTAVEIS = frozenset(("deslocamentos", "reacoes", "esforcos", "locais", "cascas"))
-
-
-class _Pacote(tuple):
-    """(chaves, tamanho de cada tupla, numpy?, bytes float64) de um dicionário de tuplas de números (PG.55)."""
-    __slots__ = ()
-
-
-def _empacotar(d):
-    """O dicionário como `_Pacote` quando todos os valores são tuplas do mesmo tamanho e todos os números do mesmo tipo
-    exato, `float` ou `numpy.float64` (o solver devolve `numpy.float64`); o tipo vai junto, para voltar igual (a
-    `sum` do Python só compensa `float` exato). Senão, o próprio dicionário."""
-    if type(d) is not dict or len(d) < 64:
-        return d
-    import numpy as np
-    valores = list(d.values())
-    v0 = valores[0]
-    if type(v0) is not tuple or not v0:
-        return d
-    n, tipo = len(v0), type(v0[0])
-    if tipo is not float and tipo is not np.float64:
-        return d
-    if not all(type(v) is tuple and len(v) == n and all(type(x) is tipo for x in v) for v in valores):
-        return d
-    return _Pacote((tuple(d), n, tipo is np.float64, np.array(valores, dtype=np.float64).tobytes()))
-
-
-def _desempacotar(v):
-    if type(v) is not _Pacote:
-        return v
-    import numpy as np
-    chaves, n, numpy, dados = v
-    linhas = np.frombuffer(dados, dtype=np.float64).reshape(-1, n)
-    return dict(zip(chaves, map(tuple, linhas) if numpy else map(tuple, linhas.tolist())))
-
-
-def _resultado_desempacotado(valores) -> ResultadoSnapshot:
-    return ResultadoSnapshot(*(_desempacotar(v) for v in valores))
+_COMPACTAVEIS = ("deslocamentos", "reacoes", "esforcos", "locais", "cascas")
 
 
 class MecanismoLocalizado(nu.Mecanismo):

@@ -6,6 +6,8 @@
   número das memórias, chamadas dos típicos) passaram a importar uma só. Cerca de 50 cópias e 600 linhas a menos, com resultado idêntico.
 - Dois textos errados achados na comparação das cópias, corrigidos: no consolo, o aviso de ancoragem escrevia «3 cm» no lugar de «30 cm»; nas
   cortinas, a fonte da coesão pelo NSPT cortava o zero final da faixa de Stroud. As contas não usavam esses textos.
+- Saiu a exportação CSV e XLSX do quantitativo do motor das cortinas: ninguém a chamava e ela pedia pandas e openpyxl, que o programa não
+  instala (achado da conferência das chamadas no CI).
 - Ficaram as funções de uma linha repetidas e as cópias em arquivos com PR aberto.
 
 - `tools/conferir_chamadas.py` (novo, com teste): confere cerca de 56 mil chamadas e as importações dentro de funções contra os módulos de

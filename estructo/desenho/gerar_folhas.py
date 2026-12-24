@@ -543,7 +543,8 @@ def _com_campos(detalhe, campos: dict):
 # como as 027 e 028 da entrega real da OBRA-3; o documento diz a folha e a ordem nela (`trelicada_desenho.marcar_folha`)
 # D-2615 (Eng. Rodrigo, 23/12/2026): os estribos das lajes numa planta separada das de flexão, na folha dela
 SUFIXOS_FOLHA = {"positiva": " - arm. positiva", "negativa": " - arm. negativa",
-                 "cisalhamento": " - arm. de cisalhamento"}
+                 "cisalhamento": " - arm. de cisalhamento",
+                 "radier_inferior": " - radier, arm. inferior", "radier_superior": " - radier, arm. superior"}      # SE.4b
 
 
 def _grupos_de_folha(docs: list) -> list[tuple[str, list]]:
@@ -554,7 +555,7 @@ def _grupos_de_folha(docs: list) -> list[tuple[str, list]]:
     if not any(pedida.values()):
         return [("", docs)]
     saida = []
-    for chave in (td.POSITIVA, td.NEGATIVA, td.CISALHAMENTO, None):
+    for chave in (*SUFIXOS_FOLHA, None):
         grupo = [d for d in docs if pedida[d.id] == chave or (chave is None and pedida[d.id] not in SUFIXOS_FOLHA)]
         grupo.sort(key=lambda d: (d.aplicacao or {}).get(td.ORDEM_NA_FOLHA, 99))
         if grupo:

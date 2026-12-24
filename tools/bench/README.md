@@ -33,6 +33,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `folhas_it.py` | monta as folhas a partir do projeto gravado antes delas, com assinatura de cada uma | `folhas_it.py <raiz> <.estr> <saída.json>` |
 | `sig_estr.py` | assinatura das folhas, lajes, cabos, RPUs e vigas de um .estr (resultado igual) | `sig_estr.py <raiz> <.estr> <saída.json>` |
 | `abrir_folhas.py` | abrir folha (frente GD), com `COLETA_APP=1`, `HACHURA_FIXA=1` (comparar telas), `GRAB=1`/`GRAB_PASTA`, `PYSPY=<arq>`; `PREPARO_ESPERAR=1 PREPARO_SO=1 TIPOS='locação\|fôrmas'` prepara e mede só essas folhas (~1 min) | `abrir_folhas.py <raiz> <.estr> <saída.json> [n]` |
+| `eventos_folha.py` | quem pede cada pintura ao abrir uma folha: os eventos do Qt em ordem, e o custo de cada família de fonte (GD.29); no Windows em janela real, na nuvem com xvfb | `eventos_folha.py <raiz> <.estr>` |
 | `cmd_perfil.py` | comando da folha (mover detalhe) por tipo, P50/P95; com xvfb (no offscreen a Vista3D escondida renderiza a cada comando) | `cmd_perfil.py <raiz> <.estr> <saída.json> [n]` |
 | `cmp_saida.py` | dois DXF pelas entidades | `cmp_saida.py <a.dxf> <b.dxf>` |
 | `global_gd.py` | global e «Gerar detalhamento» de um .estr gravado, com os passos do global (`PERFIL=1`, `SEM_GERAR=1`, `DE_NOVO=1`) | `PYTHONHASHSEED=0 ESTRUCTO_MEMORIA_LANCES=<pasta vazia> xvfb-run -a python global_gd.py <raiz> <.estr> <saída>` |

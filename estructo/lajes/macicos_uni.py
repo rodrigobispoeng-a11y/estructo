@@ -8,9 +8,13 @@ Furo (D-2556). As células sem peça formam uma região. As bordas das peças e 
 faixas:
 - faixa fora do vão do furo: uma transversal no meio, b = a faixa, da nervura antes à nervura depois das fileiras sem peça;
 - faixa no vão do furo: só onde há fileira inteira sem peça ao lado dele, da nervura de fora até a tira junto do furo;
-- fileira sem peça em duas faixas ou mais: uma longitudinal no meio, b = a fileira (ou a tira entre ela e o furo), da
+- fileira sem peça em duas colunas ou mais (a faixa da ponta conta), ou que o furo corta: uma longitudinal no meio, b = a fileira (ou a tira entre ela e o furo), da
   primeira à última transversal;
 - a nervura cujo eixo cai no furo para na primeira transversal de cada lado.
+
+Furo encostado na viga (D-2733), lido no FOR0004M.GRE do Piso 2 do modelo-padrão com `--furo-borda` (L1 a L5): a mesma regra, e do
+lado da viga as barras da região vão até ela. Na viga em que as nervuras apoiam, a faixa da ponta para nas tiras dos dois
+lados do furo; na viga paralela às nervuras, as transversais fora do vão do furo saem dela e a nervura da borda para no furo.
 
 Capitel de canto, encostado na viga em que as nervuras apoiam e na viga paralela a elas (D-2557):
 - longitudinais em cada nervura e em cada meio de fileira dentro do capitel, b = largura do capitel / (n − 1), metade nas
@@ -25,17 +29,20 @@ import math
 from dataclasses import dataclass, field
 
 TOL = 1e-3
+NA_FACE = 5e-3            # m: o furo a menos disso da face da viga está encostado nela
 
 
 @dataclass
 class MalhaMacica:
     """O que muda na malha: `novas` {(eixo, coordenada): [(de, até)]} (eixo "s" = barra ao longo da nervura), `larguras`
     {(eixo, coordenada): [(de, até, b, no capitel)]}, `cortadas` {t da nervura: [(de, até) sem barra]}, `nos` {(eixo, coordenada):
-    [posição]} (nó sem linha cruzada, onde a seção muda)."""
+    [posição]} (nó sem linha cruzada, onde a seção muda), `pontas` {0 ou 1: [(de, até) sem barra]} da faixa junto da viga de cada
+    ponta das nervuras."""
     novas: dict = field(default_factory=dict)
     larguras: dict = field(default_factory=dict)
     cortadas: dict = field(default_factory=dict)
     nos: dict = field(default_factory=dict)
+    pontas: dict = field(default_factory=dict)
 
     def linha(self, eixo: str, c: float, de: float, ate: float, b: float, nova: bool = True, capitel: bool = False) -> None:
         chave = (eixo, round(c, 6))
@@ -85,7 +92,7 @@ def _seguidos(indices) -> list[list[int]]:
 def malha(pecas, intereixo: float, furos=(), capiteis=(), faces=(None, None)) -> MalhaMacica | None:
     """A malha das regiões sem peça. `pecas`, `furos` e `capiteis`: caixas (s0, s1, t0, t1); `faces`: s das faces das vigas
     em que as nervuras apoiam (None: sem a face). None fora dos casos lidos no TQS: peça que falta sem furo nem capitel,
-    região na primeira ou na última fileira ou coluna sem capitel, capitel que não é de canto, furo e capitel juntos, furo de junta a junta."""
+    furo entre a viga e a primeira peça sem encostar nela, capitel que não é de canto, furo e capitel juntos, furo de junta a junta."""
     colunas, fileiras = _faixas((p[0], p[1]) for p in pecas), _faixas((p[2], p[3]) for p in pecas)
     if not colunas or not fileiras:
         return None
@@ -119,22 +126,30 @@ def malha(pecas, intereixo: float, furos=(), capiteis=(), faces=(None, None)) ->
         na_borda = min(ii) == 0 or max(ii) == len(fileiras) - 1
         if fs:
             f = fs[0]
-            if na_ponta or na_borda or f[0] < s0 - TOL or f[1] > s1 + TOL or f[2] < t0 - TOL or f[3] > t1 + TOL:
+            # D-2733: a região do furo que chega à viga de cada lado (ponta de baixo, de cima; borda de baixo, de cima)
+            na_viga = (min(jj) == 0, max(jj) == len(colunas) - 1, min(ii) == 0, max(ii) == len(fileiras) - 1)
+            if (na_viga[0] and na_viga[1]) or (na_viga[2] and na_viga[3]):
+                return None                                      # de viga a viga
+            if any(na_viga[k] and (faces[k] is None or abs(f[k] - faces[k]) > NA_FACE) for k in (0, 1)):
+                return None                                      # na ponta das nervuras, sem encostar na viga
+            if (f[0] < s0 - TOL and not na_viga[0]) or (f[1] > s1 + TOL and not na_viga[1]):
                 return None
-            if not _do_furo(saida, regiao, colunas, fileiras, meia, f):
+            if (f[2] < t0 - TOL and not na_viga[2]) or (f[3] > t1 + TOL and not na_viga[3]):
+                return None
+            if not _do_furo(saida, regiao, colunas, fileiras, meia, f, na_viga):
                 return None
         elif not (na_ponta and na_borda and _do_capitel(saida, regiao, colunas, fileiras, meia, cs[0], faces)):
             return None
     return saida if usados == len(furos) + len(capiteis) else None
 
 
-def _do_furo(m: MalhaMacica, regiao: set, colunas, fileiras, meia: float, furo) -> bool:
-    """False se o furo vai de junta a junta das peças: sem faixa maciça antes ou depois dele não há transversal, e a nervura
+def _do_furo(m: MalhaMacica, regiao: set, colunas, fileiras, meia: float, furo, na_viga=(False,) * 4) -> bool:
+    """`na_viga`: os lados (ponta de baixo e de cima, borda de baixo e de cima) em que a região chega à viga. False se o furo vai de junta a junta das peças: sem faixa maciça antes ou depois dele não há transversal, e a nervura
     cortada ficaria solta."""
     fs0, fs1, ft0, ft1 = furo
     jj = sorted({j for _i, j in regiao})
     cortes: list = []
-    for v in sorted([v for j in jj for v in colunas[j]] + [fs0, fs1]):
+    for v in sorted([v for j in jj for v in colunas[j]] + [v for v in (fs0, fs1) if colunas[jj[0]][0] < v < colunas[jj[-1]][1]]):
         if not cortes or v - cortes[-1] > TOL:
             cortes.append(v)
     faixas = [(a, b, next(j for j in jj if colunas[j][0] - 1e-6 <= (a + b) / 2 <= colunas[j][1] + 1e-6))
@@ -155,7 +170,8 @@ def _do_furo(m: MalhaMacica, regiao: set, colunas, fileiras, meia: float, furo) 
     for a, b, j in faixas:
         s = (a + b) / 2
         for grupo in _seguidos(i for i, jx in regiao if jx == j):
-            antes, depois = fileiras[grupo[0]][0] - meia, fileiras[grupo[-1]][1] + meia
+            antes = -math.inf if grupo[0] == 0 else fileiras[grupo[0]][0] - meia
+            depois = math.inf if grupo[-1] == len(fileiras) - 1 else fileiras[grupo[-1]][1] + meia
             if not no_vao(a, b):
                 m.linha("t", s, antes, depois, b - a)
                 continue
@@ -171,16 +187,41 @@ def _do_furo(m: MalhaMacica, regiao: set, colunas, fileiras, meia: float, furo) 
     for i in sorted({i for i, _j in regiao}):
         for grupo in _seguidos(j for ix, j in regiao if ix == i):
             aqui = [(a, b) for a, b, j in faixas if j in grupo]
-            if len(aqui) > 1:
+            pontas = grupo[0] == 0, grupo[-1] == len(colunas) - 1            # a faixa da ponta também é uma faixa dela
+            cortada = fileiras[i][0] < ft1 - 1e-6 and fileiras[i][1] > ft0 + 1e-6
+            if len(grupo) + sum(pontas) > 1 or (cortada and len(aqui) > 1):
                 for q in tiras(i):
-                    m.linha("s", meio(q), meio(aqui[0]), meio(aqui[-1]), q[1] - q[0])
+                    m.linha("s", meio(q), -math.inf if pontas[0] else meio(aqui[0]), math.inf if pontas[1] else meio(aqui[-1]),
+                            q[1] - q[0])
     antes = [meio((a, b)) for a, b, _j in faixas if b <= fs0 + 1e-6]
     depois = [meio((a, b)) for a, b, _j in faixas if a >= fs1 - 1e-6]
-    if not antes or not depois:
+    if not (antes or na_viga[0]) or not (depois or na_viga[1]):
         return False
+    vao = max(antes, default=-math.inf), min(depois, default=math.inf)
+    ultima = len(fileiras) - 1
     for t in sorted({round(v, 6) for i, _j in regiao for v in (fileiras[i][0] - meia, fileiras[i][1] + meia)}):
-        if ft0 < t < ft1:
-            m.cortadas.setdefault(t, []).append((max(antes), min(depois)))
+        # a nervura da borda só tem a parte fora da viga: para quando o furo chega nela
+        na_borda = (t < fileiras[0][0] and ft0 < fileiras[0][0] - TOL) or (t > fileiras[ultima][1] and ft1 > fileiras[ultima][1] + TOL)
+        if ft0 < t < ft1 or na_borda:
+            m.cortadas.setdefault(t, []).append(vao)
+    # a tira entre a viga e a primeira fileira, quando o eixo da nervura da borda cai na viga e ela não tem linha (5 cm na L3)
+    for (a, b), fora in (((ft0, fileiras[0][0]), fileiras[0][0] - meia <= ft0 + TOL),
+                         ((fileiras[ultima][1], ft1), fileiras[ultima][1] + meia >= ft1 - TOL)):
+        if fora and b - a > TOL:
+            for de, ate in ((-math.inf, vao[0]), (vao[1], math.inf)):
+                if ate > de:
+                    m.linha("s", (a + b) / 2, de, ate, b - a)
+    for k, (chega, face) in enumerate(((fs0, colunas[0][0]), (fs1, colunas[-1][1]))):
+        if not na_viga[k] or (chega >= face - TOL if k == 0 else chega <= face + TOL):
+            continue                                     # o furo não chega à faixa da ponta
+        cortadas = [i for i in range(len(fileiras)) if fileiras[i][0] < ft1 - 1e-6 and fileiras[i][1] > ft0 + 1e-6]
+        baixo = [meio(q) for q in tiras(cortadas[0]) if q[1] <= ft0 + 1e-6] if cortadas else []
+        cima = [meio(q) for q in tiras(cortadas[-1]) if q[0] >= ft1 - 1e-6] if cortadas else []
+        if not cortadas:
+            return False
+        de = baixo[0] if baixo else -math.inf if cortadas[0] == 0 else fileiras[cortadas[0]][0] - meia
+        ate = cima[0] if cima else math.inf if cortadas[-1] == ultima else fileiras[cortadas[-1]][1] + meia
+        m.pontas.setdefault(k, []).append((de, ate))
     return True
 
 

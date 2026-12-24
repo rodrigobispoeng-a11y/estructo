@@ -207,3 +207,27 @@ def test_viga_avisa_o_favt_do_portico_acima_do_limite(obra):
     [aviso] = so.avisos_dos_auxiliares(so.dos_auxiliares(proj, ed, _portico(k_enrijecido=4, k_vtn=0.1)))
     assert aviso.startswith("VTN: ") and "ELU1" in aviso
     assert so.avisos_dos_auxiliares(so.dos_auxiliares(proj, ed, _portico(k_enrijecido=4, k_vtn=0.5))) == ()
+
+
+def test_fatores_das_vigas_com_os_indices_de_um_portico_por_vez(obra, monkeypatch):
+    """PG.68 (OBRA-7: ~1 GB de índices por pórtico): os fatores de cada pórtico são os das contas à mão, e os índices de um
+    pórtico grande saem antes de o seguinte ser lido."""
+    from estructo.aplicacoes import portico_em_etapas as pe
+    proj, ed = obra
+    port = _portico(k_enrijecido=4, k_vtn=0.5)
+    monkeypatch.setattr(pe, "grande", lambda _s: True)
+
+    def com_indices(snap):
+        return any(k not in snap.__dataclass_fields__ for k in snap.__dict__)
+    assert so.do_projeto(proj, ed, port)[COMB.nome].valor == pytest.approx(_favt(1), rel=1e-9)
+    assert com_indices(port[0])
+    vistos, original = [], es.favt_do_auxiliar
+
+    def favt_do_auxiliar(projeto, edificio, p, qual):
+        vistos.append((qual, com_indices(p[0]), com_indices(p.enrijecido[0])))
+        return original(projeto, edificio, p, qual)
+    monkeypatch.setattr(es, "favt_do_auxiliar", favt_do_auxiliar)
+    saida = so.dos_auxiliares(proj, ed, port)
+    assert vistos == [("enrijecido", False, True), ("vtn", False, False)] and not com_indices(port.vtn[0])
+    assert saida["enrijecido"][COMB.nome].valor == pytest.approx(_favt(4), rel=1e-9)
+    assert saida["vtn"][COMB.nome].valor == pytest.approx(_favt(0.5), rel=1e-9)

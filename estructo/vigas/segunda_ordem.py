@@ -107,7 +107,9 @@ def do_projeto(projeto, edificio, portico) -> dict[str, FatorViga]:
 def dos_auxiliares(projeto, edificio, portico) -> dict[str, dict[str, FatorViga]]:
     """D-2623: {"enrijecido" | "vtn": fatores} com o FAVt do próprio pórtico nas combinações de um caso de vento e o fator
     do principal nas outras e onde o do próprio pórtico não se aplica (com aviso). Vazio sem 2ª ordem ou com o critério `favt_por_portico` desligado."""
+    from estructo.analitico import combinacoes as cm
     from estructo.analitico import estabilidade as es
+    from estructo.aplicacoes.pilares_do_modelo import _soltar_indices
     principal = do_projeto(projeto, edificio, portico)
     if not principal:
         return {}
@@ -116,13 +118,17 @@ def dos_auxiliares(projeto, edificio, portico) -> dict[str, dict[str, FatorViga]
         return guardado
     limite = dp.limite_do_projeto(projeto, edificio)
     saida = {}
+    _soltar_indices(portico[0])                  # PG.68: os índices de um pórtico grande por vez
     for qual in ("enrijecido", "vtn"):
         favt = es.favt_do_auxiliar(projeto, edificio, portico, qual)
         if favt is None:
             continue
         mapa = dict(principal)
+        with cm.deslocamentos_guardados():       # PG.68: as cargas e os deslocamentos de cada caso, uma vez para todas
+            favts = {c.nome: favt(c) for c in portico[2] if c.nome in principal}
+        _soltar_indices(getattr(portico, qual)[0])
         for c in portico[2]:
-            f = favt(c) if c.nome in principal else None
+            f = favts.get(c.nome)
             if f is None:
                 continue
             if f[0] is None:                # o pórtico instável não pode levar menos vento que o principal

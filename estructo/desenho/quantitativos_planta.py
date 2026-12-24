@@ -114,22 +114,41 @@ def _fundo_sem_cubetas(p, laje) -> float:
     return peca.difference(regiao).area
 
 
-def _recortados(edificio) -> list:
+def _solidos(edificio) -> list:
+    """Os sólidos do edifício antes dos encontros, sem os vazios das lajes: eles não recortam ninguém nem contam aqui, e
+    são quase todos (OBRA-7: 23 mil de 25 mil)."""
     from estructo.desenho.folha import da_estrutura
-    return da_estrutura("recortados", edificio, lambda: _recortar(edificio))
-
-
-def _recortar(edificio) -> list:
-    from estructo.geometria.encontros import recortar_encontros
     from estructo.geometria.solidos import solidos_do_edificio
-    todos = [p for lista in solidos_do_edificio(edificio).values() for p in lista]
-    return [p for lista in recortar_encontros(todos).values() for p in lista if p.tipo in GRUPO_DO_TIPO]
+    solidos = da_estrutura("solidos", edificio, lambda: solidos_do_edificio(edificio))
+    return [p for lista in solidos.values() for p in lista if p.tipo not in ("Cubeta", "Enchimento")]
+
+
+def _recortados(edificio, pavimento_id: str, solidos=None) -> list:
+    """As peças da 1ª ocorrência do pavimento, com os encontros recortados."""
+    from estructo.desenho.folha import da_estrutura
+    return da_estrutura("recortados", edificio,
+                        lambda: _recortar(pavimento_id, solidos if solidos is not None else _solidos(edificio)),
+                        pavimento_id)
+
+
+def _recortar(pavimento_id: str, solidos) -> list:
+    """GD.31 (24/12/2026): só os elementos do pavimento são recortados (`recortar_encontros` com `somente`, a conta da
+    edição no 3D, igual à do edifício inteiro). Cada processo das folhas de fôrmas recortava o edifício todo."""
+    from estructo.geometria.encontros import recortar_encontros
+
+    def dele(p) -> bool:
+        return p.pavimento_id == pavimento_id and p.ocorrencia == 1
+    somente = {p.elemento_id for p in solidos if dele(p)}
+    if not somente:
+        return []
+    return [p for lista in recortar_encontros(solidos, somente).values() for p in lista
+            if p.tipo in GRUPO_DO_TIPO and dele(p)]
 
 
 def quantitativos_do_edificio(edificio) -> dict:
-    """{id do pavimento: Quantitativo}, com os encontros recortados uma vez só para o edifício."""
-    recortados = _recortados(edificio)
-    return {pav.id: quantitativos_do_pavimento(edificio, pav.id, recortados) for pav in edificio.pavimentos}
+    """{id do pavimento: Quantitativo}, com os sólidos montados uma vez só para o edifício."""
+    solidos = _solidos(edificio)
+    return {pav.id: quantitativos_do_pavimento(edificio, pav.id, solidos) for pav in edificio.pavimentos}
 
 
 def _area_em_planta(pecas) -> float:
@@ -244,15 +263,13 @@ def _no_pe_direito(edificio, pavimento, pecas) -> list:
     return saida
 
 
-def quantitativos_por_elemento(edificio, recortados=None) -> list[QuantElemento]:
+def quantitativos_por_elemento(edificio) -> list[QuantElemento]:
     """Os mesmos números da planta de fôrmas, separados por elemento (pedido do Eng. Rodrigo, 29/11/2026: «e quanto
     ao resumo de materiais por elemento?»). A soma por grupo é a de `quantitativos_do_pavimento`."""
-    if recortados is None:
-        recortados = _recortados(edificio)
+    solidos = _solidos(edificio)
     saida: dict = {}
     for pav in edificio.pavimentos:
-        pecas = _no_pe_direito(edificio, pav, [p for p in recortados if p.pavimento_id == pav.id
-                                               and p.ocorrencia == 1])
+        pecas = _no_pe_direito(edificio, pav, _recortados(edificio, pav.id, solidos))
         lajes = [p for p in pecas if p.tipo == "Laje"]
         lajes_do_modelo = {lj.id: lj for lj in pav.lajes}
         for p in pecas:
@@ -262,13 +279,11 @@ def quantitativos_por_elemento(edificio, recortados=None) -> list[QuantElemento]
     return list(saida.values())
 
 
-def quantitativos_do_pavimento(edificio, pavimento_id: str, recortados=None) -> Quantitativo:
-    """Fôrma (m²) e concreto (m³) por grupo de elementos da planta de fôrmas do pavimento (1ª ocorrência)."""
+def quantitativos_do_pavimento(edificio, pavimento_id: str, solidos=None) -> Quantitativo:
+    """Fôrma (m²) e concreto (m³) por grupo de elementos da planta de fôrmas do pavimento (1ª ocorrência). `solidos`: os
+    `_solidos` do edifício, quando quem chama já os tem."""
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
-    if recortados is None:
-        recortados = _recortados(edificio)
-    pecas = _no_pe_direito(edificio, pav, [p for p in recortados if p.pavimento_id == pavimento_id
-                                           and p.ocorrencia == 1])
+    pecas = _no_pe_direito(edificio, pav, _recortados(edificio, pavimento_id, solidos))
     lajes = [p for p in pecas if p.tipo == "Laje"]
     lajes_do_modelo = {lj.id: lj for lj in pav.lajes}
     forma = dict.fromkeys(GRUPOS, 0.0)

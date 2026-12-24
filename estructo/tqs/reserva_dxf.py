@@ -425,14 +425,17 @@ def documento_do_elemento(tipo: str, elem, pavimento_id: str, edificio=None):
     return novo
 
 
-def aplicar_reservas(edificio, docs: list, tipos) -> tuple[list, list[str]]:
+def aplicar_reservas(edificio, docs: list, tipos, pavimentos=None, pilares=frozenset()) -> tuple[list, list[str]]:
     """Os documentos do Detalhar com a reserva como desenho no lugar do detalhe calculado do elemento (T.8): o detalhe
-    calculado só do elemento sai; o do grupo de iguais que o inclui fica, com aviso (igualação a desfazer)."""
+    calculado só do elemento sai; o do grupo de iguais que o inclui fica, com aviso (igualação a desfazer).
+    `pavimentos` (ids, G.9): só os elementos dessas plantas e, dos sem planta, os `pilares` (nomes)."""
     avisos = []
     saida = list(docs)
     for tipo, elem, pav in com_reserva(edificio):
         tipo_doc, apps, det = TIPOS[tipo]
         if det not in tipos:
+            continue
+        if pavimentos is not None and not (elem.nome in pilares if pav is None else pav.id in pavimentos):
             continue
         do_elem, do_grupo = [], []
         for d in saida:

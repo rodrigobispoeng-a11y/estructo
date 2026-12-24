@@ -4,6 +4,9 @@ numerada como a do TQS, a coluna «Sel» e as componentes Fx a Mz por caso, e os
 «Elementos de desenho» e «Tabela global». OK gera a tabela geral de cargas desenhada e a põe na prancha de locação
 (`gerar_folhas.tabela_de_cargas_na_locacao`), numa ação só do desfazer, com as opções guardadas no edifício.
 
+«Modelo» (PC.4) troca a seleção de casos pela planta «ABNT NBR 6122»: a tabela fixa dos máximos e mínimos sem vento, com
+o vento não principal e com o vento principal, em valores de cálculo ou característicos, e as plantas ELS pedidas.
+
 As opções que o Estructo ainda não desenha (planta de fundações junto, tabelas por pilar, as opções da tabela global)
 ficam visíveis como no TQS, desligadas e com a dica «próxima fatia»."""
 from __future__ import annotations
@@ -50,7 +53,22 @@ class JanelaPlantaCargas(QDialog):
         self.resize(1040, 720)
         self._casos = list(casos)
         col = QVBoxLayout(self)
-        ajuda = QLabel("Clique em «Sel» para escolher o caso e nas colunas Fx a Mz para ligar ou desligar a "
+        g0 = QGroupBox("Modelo")
+        l0 = QHBoxLayout(g0)
+        self.modelo_geral = QRadioButton("Seleção de casos")
+        self.modelo_geral.setObjectName("modeloGeral")
+        self.modelo_geral.setToolTip("A tabela com os casos, as combinações e as envoltórias escolhidos na lista")
+        self.modelo_6122 = QRadioButton("ABNT NBR 6122")
+        self.modelo_6122.setObjectName("modelo6122")
+        self.modelo_6122.setToolTip("A tabela fixa dos máximos e mínimos: combinações sem vento, com o vento não "
+                                    "principal e com o vento como ação variável principal")
+        self._modelo = QButtonGroup(self)
+        for b in (self.modelo_geral, self.modelo_6122):
+            self._modelo.addButton(b)
+            l0.addWidget(b)
+        l0.addStretch(1)
+        col.addWidget(g0)
+        self.ajuda = ajuda = QLabel("Clique em «Sel» para escolher o caso e nas colunas Fx a Mz para ligar ou desligar a "
                        "componente; o cabeçalho de uma componente a desliga (ou liga) em todos os casos escolhidos. "
                        "Valores característicos das reações nos apoios, em tf e tfm.")
         ajuda.setWordWrap(True)
@@ -79,6 +97,8 @@ class JanelaPlantaCargas(QDialog):
         self.tabela.cellClicked.connect(self._clicou)
         cab.sectionClicked.connect(self._cabecalho)
         col.addWidget(self.tabela, 1)
+        self.nbr6122 = self._painel_6122()
+        col.addWidget(self.nbr6122, 1)
 
         grupos = QHBoxLayout()
         # «Valor das reações»
@@ -169,11 +189,62 @@ class JanelaPlantaCargas(QDialog):
         for b in (self.botao_padrao, self.botao_cancelar, self.botao_ok):
             botoes.addWidget(b)
         col.addLayout(botoes)
+        self.modelo_6122.toggled.connect(self._trocou_o_modelo)
         self.definir(opcoes)
+
+    def _painel_6122(self) -> QWidget:
+        painel = QWidget()
+        painel.setObjectName("painel6122")
+        col = QVBoxLayout(painel)
+        col.setContentsMargins(0, 0, 0, 0)
+        texto = QLabel("Tabela de estrutura fixa, por elemento de fundação, em tf e tfm:\n"
+                       "•  Grupo A, combinações sem vento: Fz máximo e mínimo;\n"
+                       "•  Grupo B, combinações onde o vento não é a ação variável principal: Fz, Fx, Fy, Mx e My "
+                       "máximos e mínimos;\n"
+                       "•  Grupo C, combinações onde o vento é a ação variável principal: os mesmos extremos.\n"
+                       "Cada extremo traz os cinco esforços da mesma combinação, com o valor extremo em destaque.")
+        texto.setWordWrap(True)
+        pintar(texto, lambda: f"color:{CORES.texto_secundario};")
+        col.addWidget(texto)
+        linha = QHBoxLayout()
+        g1 = QGroupBox("Valores")
+        l1 = QVBoxLayout(g1)
+        self.calculo = QRadioButton("Valores de cálculo")
+        self.calculo.setObjectName("valoresDeCalculo")
+        self.calculo.setToolTip("Os valores característicos multiplicados pelo γf, também nas plantas ELS; a tabela "
+                                "diz o γf usado")
+        self.caracteristico = QRadioButton("Valores característicos")
+        self.caracteristico.setObjectName("valoresCaracteristicos")
+        self._valores = QButtonGroup(self)
+        for b in (self.calculo, self.caracteristico):
+            self._valores.addButton(b)
+            l1.addWidget(b)
+        l1.addStretch(1)
+        linha.addWidget(g1)
+        g2 = QGroupBox("Plantas ELS, além da ELU")
+        l2 = QVBoxLayout(g2)
+        self.els: dict[str, QCheckBox] = {}
+        for finalidade, rotulo in (("característica", "Combinações raras"), ("frequente", "Combinações frequentes"),
+                                   ("quase permanente", "Combinações quase permanentes")):
+            cx = QCheckBox(rotulo)
+            cx.setObjectName(f"els_{finalidade.replace(' ', '_')}")
+            cx.toggled.connect(lambda _v: self._pintar())
+            self.els[finalidade] = cx
+            l2.addWidget(cx)
+        l2.addStretch(1)
+        linha.addWidget(g2)
+        linha.addStretch(1)
+        col.addLayout(linha)
+        col.addStretch(1)
+        return painel
 
     # --- estado ---------------------------------------------------------------------------------------------------
     def definir(self, op: pc.OpcoesPlantaCargas) -> None:
         self._sel = {k: list(v) for k, v in (op.selecao or {}).items()}
+        (self.modelo_6122 if op.modelo == "nbr6122" else self.modelo_geral).setChecked(True)
+        (self.caracteristico if op.valores == "caracteristico" else self.calculo).setChecked(True)
+        for finalidade, cx in self.els.items():
+            cx.setChecked(finalidade in (op.els or []))
         self.majorador.setValue(op.majorador)
         self.modulo.setChecked(op.modulo)
         (self.local if op.sistema == "local" else self.global_).setChecked(True)
@@ -190,7 +261,7 @@ class JanelaPlantaCargas(QDialog):
         self.normal_em_planta.setChecked(op.normal_em_planta)
         i = self.caso_normal.findText(op.caso_normal)
         self.caso_normal.setCurrentIndex(max(0, i))
-        self._pintar()
+        self._trocou_o_modelo()
 
     def reinicializar(self) -> None:
         self.definir(pc.OpcoesPlantaCargas())
@@ -207,7 +278,25 @@ class JanelaPlantaCargas(QDialog):
             cotas_arrasamento=self.cotas_arrasamento.isChecked(), altura_fundacao=self.altura_fundacao.isChecked(),
             identificar_pilares=self.identificar_pilares.isChecked(), area_por_pilar=self.area_por_pilar.isChecked(),
             coordenadas_cg=self.coordenadas_cg.isChecked(), somar_reacoes=self.somar_reacoes.isChecked(),
-            normal_em_planta=self.normal_em_planta.isChecked(), caso_normal=self.caso_normal.currentText())
+            normal_em_planta=self.normal_em_planta.isChecked(), caso_normal=self.caso_normal.currentText(),
+            modelo="nbr6122" if self.modelo_6122.isChecked() else "geral",
+            valores="caracteristico" if self.caracteristico.isChecked() else "calculo",
+            els=[f for f, cx in reversed(self.els.items()) if cx.isChecked()])
+
+    def _trocou_o_modelo(self, *_a) -> None:
+        """A lista de casos dá lugar ao painel da NBR 6122 (e volta); o crescimento passa a falar das séries."""
+        n = self.modelo_6122.isChecked()
+        self.tabela.setVisible(not n)
+        self.ajuda.setVisible(not n)
+        self.nbr6122.setVisible(n)
+        self.modulo.setEnabled(not n)            # a tabela da NBR 6122 traz sempre o sinal, no sistema global
+        self.global_.setEnabled(not n)
+        self.local.setEnabled(not n)
+        self.horizontal.setText("Séries na horizontal" if n else "Casos na horizontal")
+        self.empilhados.setText("Séries empilhadas" if n else "Casos empilhados")
+        self.empilhados.setToolTip("Blocos de 4 séries, um embaixo do outro" if n else
+                                   "Blocos de 3 casos, um embaixo do outro")
+        self._pintar()
 
     def escolher(self, curto: str, componentes=None) -> None:
         """Marca o caso (com as componentes dadas; sem elas, Fz, Mx e My) ou desmarca com `componentes=[]` (testes e
@@ -258,9 +347,22 @@ class JanelaPlantaCargas(QDialog):
                 self.tabela.item(i, COL_COMP0 + j).setText(MARCA if comps and m in comps else "")
         self.tabela.blockSignals(False)
         n = len(self._sel)
+        if self.modelo_6122.isChecked():
+            plantas = 1 + sum(cx.isChecked() for cx in self.els.values())
+            self.resumo.setText(f"ABNT NBR 6122: {plantas} planta(s), ELU{' e ELS' if plantas > 1 else ''}")
+            self.botao_ok.setEnabled(True)
+            return
         self.resumo.setText(f"{n} caso(s) escolhido(s), {sum(len(v) for v in self._sel.values())} coluna(s) na "
                             f"tabela; {len(self._casos)} casos no pórtico")
         self.botao_ok.setEnabled(n > 0)
+
+
+def _aviso_de_fora(e, folha, doc, criterios) -> str:
+    """A tabela que não coube no papel fica ao lado dele (`tabela_de_cargas_na_locacao`): a barra diz."""
+    from estructo.desenho import folha as fl
+    if any(v.documento_id == doc.id for v in fl.fora_do_papel(e, folha, criterios)):
+        return ", ao lado do papel, porque não coube (mova a tabela, empilhe as séries ou use uma folha maior)"
+    return ""
 
 
 def abrir(janela) -> None:
@@ -315,7 +417,7 @@ def abrir(janela) -> None:
         return
     if folha is not None:
         tcf.em_dia(e, folha.id)
-    onde = f"na folha {folha.titulo}" if folha is not None else "no projeto (sem prancha de locação; " \
+    onde = f"na folha {folha.titulo}{_aviso_de_fora(e, folha, doc, projeto.criterios_pranchas)}" if folha is not None else "no projeto (sem prancha de locação; " \
         "o «Gerar detalhamento» a põe na locação)"
     janela.statusBar().showMessage(f"Planta de cargas: tabela com {len(linhas)} elemento(s) e {len(escolhidos)} "
-                                   f"caso(s) {onde}", 12000)
+                                   f"{'série(s)' if opcoes.modelo == 'nbr6122' else 'caso(s)'} {onde}", 12000)

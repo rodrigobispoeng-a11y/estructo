@@ -2,6 +2,7 @@
 para a aprovação visual. Não precisa da pasta do TQS.
 
 Uso: QT_QPA_PLATFORM=offscreen python tools/bench/capturar_plantas_lajes.py <saída> [--uni | --uni-furo | --uni-bi | --furo-borda | --geometria] [--pavimento 1]
+     [--shaft: a treliçada com shaft da CT.8, EST-OP-TRE-SHAFT]
      [--recorte x0,x1,y0,y1]     (em m da planta; amplia só esse trecho, num segundo PNG)
 """
 from __future__ import annotations
@@ -18,6 +19,7 @@ def main(argv=None) -> int:
     ap.add_argument("saida")
     ap.add_argument("--uni", action="store_true")
     ap.add_argument("--uni-furo", action="store_true")
+    ap.add_argument("--shaft", action="store_true")
     ap.add_argument("--uni-bi", action="store_true")
     ap.add_argument("--furo-borda", action="store_true")
     ap.add_argument("--geometria", action="store_true", help="o modelo-padrão de geometria especial, laje lisa com capitéis")
@@ -39,7 +41,10 @@ def main(argv=None) -> int:
     from estructo.desenho import dxf_documento as dx
     from tools.obra_padrao_lajes_tqs import projeto_lajes
 
-    if a.geometria:
+    if a.shaft:
+        from tools.sonda_trelicada_shaft_tqs import projeto
+        proj = projeto()
+    elif a.geometria:
         from tools.obra_padrao_geo_tqs import projeto_geometria
         proj = projeto_geometria()
     else:

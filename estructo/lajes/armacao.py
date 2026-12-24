@@ -42,6 +42,7 @@ class Faixa:
     parcial: bool = False      # L.7c1 (D-1031): distribuída só de `inicio` a `fim`, não de face a face
     regiao: tuple = ()         # D-2468: (t0, t1) da faixa de esforços na outra direção, quando não é de face a face
     obliqua: bool = False      # TR.2b (D-1397): barra perpendicular a um lado inclinado (eixo e distribuição girados)
+    linha_do_pilar: bool = False  # D-2644: barras curtas da faixa maciça da linha do pilar, com a chamada ao lado
     junto_da_viga: bool = False   # D-2643: a faixa maciça junto da viga, com as barras contadas (4 φ 8), não uma largura
 
 

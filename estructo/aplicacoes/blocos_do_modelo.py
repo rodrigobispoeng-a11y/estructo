@@ -144,6 +144,15 @@ def _com_aplicacao(desenhar, bloco_id: str, painel: list):
     return feito
 
 
+def _guardar_exigido(doc, armacoes: list) -> None:
+    """P.15d2: o As que o dimensionamento pediu por marca, para a conferência adotada × calculada do editor."""
+    from estructo.aplicacoes import conferencia_armadura as ca
+    from estructo.fundacoes.blocos import armacao as ar
+    exigido = ca.juntar(*(ca.por_ferro(doc, ar.exigencias(a), a.pecas) for a in armacoes))
+    if exigido and isinstance(doc.aplicacao, dict):
+        doc.aplicacao["exigido"] = exigido
+
+
 def chaves_de_igualacao(edificio, pavimento, criterios=(), proc=None) -> dict[str, tuple]:
     """«Igualar elementos similares» (21/11/2026): id do bloco → `assinatura` (geometria e armação), para
     `modelo.igualacao.igualar`."""
@@ -182,11 +191,13 @@ def documentos(edificio, pavimento, criterios=(), proc=None) -> tuple[list, list
         _n, contrato, arm, desenhar = membros[0]
         doc = desenhar(replace(contrato, id=nome), arm)
         doc.nome, doc.pavimento_id, doc.multiplicador = nome, pavimento.id, len(membros)
+        _guardar_exigido(doc, [m[2] for m in membros])       # P.15d2: a maior exigência dos igualados
         marcar_multiplicador(doc)              # «2X» ao lado de «B1=B3», como a referência 005 (P.7q)
         docs.append(doc)
         for n, c, a, d in membros[1:]:
             proprio = d(replace(c, id=n), a)
             proprio.nome, proprio.pavimento_id = n, pavimento.id
+            _guardar_exigido(proprio, [a])
             tarjar(proprio, nome)
             docs.append(proprio)
     for b, motivo in recusados:               # «IMPOSSÍVEL DIMENSIONAR» (07/12/2026): a planta com a tarja

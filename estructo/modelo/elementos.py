@@ -1644,11 +1644,12 @@ def validar_furo_viga(furo: FuroViga, viga: Viga | None, base: str) -> list:
     if furo.posicao - meia < -1e-6 or furo.posicao + meia > comp + 1e-6:
         p.append(Problema(ERRO, f"{base}.posicao", f"{nome}: o furo sai do comprimento da {viga.nome}.",
                           f"furo-fora-comprimento:{furo.id}"))
-    if _positivo(viga.h):
-        topo = furo.profundidade_topo(viga.h)
-        if topo < -1e-6 or topo + furo.altura_efetiva() > viga.h + 1e-6:
+    h = trecho_em(trechos_ao_longo(viga), furo.posicao)[1] if _positivo(viga.h) else 0.0   # D-411: a do trecho do furo
+    if h > 0.0:
+        topo = furo.profundidade_topo(h)
+        if topo < -1e-6 or topo + furo.altura_efetiva() > h + 1e-6:
             p.append(Problema(ERRO, f"{base}.distancia", f"{nome}: o furo sai da altura da {viga.nome} "
-                              f"(h = {viga.h * 100:.0f} cm).", f"furo-fora-altura:{furo.id}"))
+                              f"(h = {h * 100:.0f} cm).", f"furo-fora-altura:{furo.id}"))
     return p
 
 

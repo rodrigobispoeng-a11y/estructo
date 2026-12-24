@@ -175,7 +175,6 @@ def verificar(res) -> tuple[VerifFuro, ...]:
     ent, pv, env = res.entrada, res.parametros, res.envoltoria
     if not ent.furos:
         return ()
-    h = ent.h * CM
     c = pv.cobrimento * CM
     phi = pv.phi_long / 10.0
     av = max(2.0, phi, 0.5 * BRITA_1)                                 # cm, entre camadas (18.3.2.2)
@@ -190,6 +189,8 @@ def verificar(res) -> tuple[VerifFuro, ...]:
 
     saida = []
     for f in ent.furos:
+        b_s, h_s = ent.secao(f.s)                                    # m, D-411: a seção do trecho do furo
+        h = h_s * CM
         rx = f.largura / 2.0                                         # m, ao longo da viga
         z_top = f.topo * CM                                          # cm, do topo da viga ao topo do furo
         z_bot = h - z_top - f.altura * CM                            # cm, da face inferior ao fundo do furo
@@ -216,7 +217,7 @@ def verificar(res) -> tuple[VerifFuro, ...]:
         elif mx > M_DESPREZIVEL and mn < -M_DESPREZIVEL:
             zona = ALTERNA
         else:
-            r = fx.dimensionar_md(ent.alma(ent.b), ent.h, pv.d_linha, _fck(ent, pv), md, pv.fyk, crit=pv.crit)
+            r = fx.dimensionar_md(ent.alma(b_s), h_s, pv.d_linha, _fck(ent, pv), md, pv.fyk, crit=pv.crit)
             x_ln = r.x
             # md > 0 traciona embaixo: a fibra comprimida é a de cima, e o furo tem de começar abaixo da LN
             prof = z_top if md > 0 else z_bot
@@ -404,8 +405,9 @@ def armar(res, verif: tuple[VerifFuro, ...]) -> tuple[VerifFuro, ...]:
     for v in verif:
         if v.ok_borda and not v.dispensa:
             md, outro, vd = esforcos_no_furo(res, v.furo)
-            hs, hi = v.furo.topo * CM, (ent.h - v.furo.topo - v.furo.altura) * CM
-            arm, oposta = (dimensionar(v.furo.nome, hs, hi, v.furo.largura * CM, ent.h * CM, ent.alma(ent.b) * CM,
+            b_s, h_s = ent.secao(v.furo.s)                                   # D-411
+            hs, hi = v.furo.topo * CM, (h_s - v.furo.topo - v.furo.altura) * CM
+            arm, oposta = (dimensionar(v.furo.nome, hs, hi, v.furo.largura * CM, h_s * CM, ent.alma(b_s) * CM,
                                        pv.cobrimento * CM, _fck(ent, pv), pv.fyk, pv.fywk, m * CM, vd, pv.phi_estribo,
                                        pv.phi_long, pv.crit, getattr(pv, "furo_estribo_banzo_min", 0.0) * CM)
                            if m is not None else None for m in (md, outro or None))

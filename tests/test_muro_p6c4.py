@@ -78,24 +78,24 @@ def _cotas(doc):
 
 def _desloc(doc):
     """Regra do Eng. Rodrigo de 16/11/2026: a seção da armação é a mesma seção repetida à direita da forma; o
-    deslocamento em x é o do primeiro ponto do contorno repetido (o terceiro polígono do nível da seção)."""
+    deslocamento em x é o do primeiro ponto do contorno repetido (o segundo polígono do nível da seção)."""
     contornos = [p.pontos for p in _prim(doc, md.N_SECAO, "Polilinha")]
-    return contornos[2][0][0] - contornos[0][0][0]
+    return contornos[1][0][0] - contornos[0][0][0]
 
 
 def test_contorno_hachura_e_cotas_do_lint():
     doc = md.documento(_dados())
     assert (doc.tipo, doc.escala, doc.nome) == ("armadura_fundacao", 25, "M1") and dd.validar(doc) == []
     contornos = [p.pontos for p in _prim(doc, md.N_SECAO, "Polilinha")]
-    assert contornos[0] == [(0.0, 0.0), (2.8, 0.0), (2.8, 0.25), (0.95, 0.25), (0.95, 4.45), (0.7, 4.45), (0.7, 0.25),
-                            (0.0, 0.25)]
-    assert contornos[1] == [(2.55, -0.4), (2.8, -0.4), (2.8, 0.0), (2.55, 0.0)]
+    # um contorno só, sem linha entre o dente e a base (Eng. Rodrigo, 24/12/2026)
+    assert contornos[0] == [(0.0, 0.0), (2.55, 0.0), (2.55, -0.4), (2.8, -0.4), (2.8, 0.25), (0.95, 0.25), (0.95, 4.45),
+                            (0.7, 4.45), (0.7, 0.25), (0.0, 0.25)]
     # duas seções (16/11/2026): a da armação repete a forma à direita, sem hachura nem cotas
     dx = _desloc(doc)
     assert dx > 2.8 + 32 * 0.05 - 1e-9                               # à direita do aterro da forma (B + 32 t)
-    assert contornos[2:] == [[(x + dx, y) for x, y in c] for c in contornos[:2]]
+    assert contornos[1:] == [[(x + dx, y) for x, y in contornos[0]]]
     hachuras = [o.anotacao for o in doc.objetos if o.nivel == md.N_HACHURA]
-    assert [h.pontos for h in hachuras] == contornos[:2] and all(h.padrao_hachura == "Sólida" for h in hachuras)
+    assert [h.pontos for h in hachuras] == contornos[:1] and all(h.padrao_hachura == "Sólida" for h in hachuras)
     cotas = {c.texto: c.pontos for c in _cotas(doc)}
     assert {"445", "420", "280", "70", "185", "255", "40"} <= set(cotas)
     # sem as cotas dos cobrimentos (3 cm); 25: h à esquerda e na frente do talão, t no topo e no pé, largura do dente

@@ -103,15 +103,13 @@ def test_volume_com_esquadria_pelo_centroide():
 
 def test_solidos_3d_cotas_e_volume():
     """Planta Tipo do caso K.4a (cota 3,00), topo 0,50 abaixo (dfs): topo 2,50, fundo 2,50 − 4,45 = −1,95; dente até
-    −2,35. Malhas fechadas: o volume do poliedro é o da seção × comprimento."""
+    −2,35, numa peça só com a base (Eng. Rodrigo, 24/12/2026). Malha fechada: o volume é o da seção × comprimento, 17,50 do
+    concreto e 1,00 do dente."""
     _proj, ed, tipo, m = _com_muro(dfs=0.50)
     pecas = solidos.solidos_do_muro(ed, m, tipo.id)
-    assert {p.tipo for p in pecas} == {"Muro"} and len(pecas) == 2
-    concreto = next(p for p in pecas if p.id.endswith(":concreto"))
-    dente = next(p for p in pecas if p.id.endswith(":dente"))
-    assert (concreto.z0, concreto.z1) == pytest.approx((-1.95, 2.50))
-    assert (dente.z0, dente.z1) == pytest.approx((-2.35, -1.95))
-    assert concreto.volume == pytest.approx(17.50, rel=1e-12) and dente.volume == pytest.approx(1.0, rel=1e-12)
+    assert {p.tipo for p in pecas} == {"Muro"} and len(pecas) == 1
+    assert (pecas[0].z0, pecas[0].z1) == pytest.approx((-2.35, 2.50))
+    assert pecas[0].volume == pytest.approx(17.50 + 1.0, rel=1e-12)
     assert "M1" in solidos.solidos_do_edificio(ed) and solidos.solidos_do_elemento(ed, "M1")
 
 

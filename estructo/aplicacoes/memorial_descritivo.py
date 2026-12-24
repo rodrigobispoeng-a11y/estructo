@@ -205,17 +205,20 @@ def acoes(projeto, edificio) -> me.Secao:
 def modelo_estrutural(projeto, edificio) -> me.Secao:
     """Modelo de análise e critérios globais: não linearidade física aproximada (NBR 6118 15.7.3, redução de rigidez
     dos critérios), estabilidade global pelo γz (15.5.3), ELS pela flecha limite (13.3)."""
+    from estructo.fundacoes.radier_estacas import pela_sondagem
     from estructo.modelo import EXPLICACAO_MODELO
 
     def c(chave):
         return float(_crit(projeto, edificio, chave))
     horizontais = c("analise_acoes_horizontais") >= 0.5
+    radier = (f"; {_br(c('portico_radier_estacas_inercia'), 1)}·Eci·Ic no radier com estacas pela sondagem"           # D-2851
+              if any(pela_sondagem(laje) for pav in edificio.pavimentos for laje in pav.lajes) else "")
     return me.Secao("Modelo estrutural e análise", [
         me.Paragrafo(EXPLICACAO_MODELO.get(edificio.modelo_estrutural, edificio.modelo_estrutural)),
         me.ChaveValor([
             ("ELU, não linearidade física (NBR 6118 15.7.3)",
              (f"(EI)sec = {_br(c('inercia_pilares'), 1)}·Eci·Ic nos pilares, {_br(c('inercia_vigas'), 1)}·Eci·Ic "
-              f"nas vigas e {_br(c('inercia_lajes'), 1)}·Eci·Ic nas lajes")),
+              f"nas vigas e {_br(c('inercia_lajes'), 1)}·Eci·Ic nas lajes{radier}")),
             ("ELU, não linearidade geométrica (NBR 6118 15.5.3)",
              f"γz; estrutura de nós fixos quando γz ≤ {_br(c('gama_z_nos_fixos'))}"),
             ("Ações horizontais no processamento", "vento e desaprumo" if horizontais else "desligadas"),

@@ -746,7 +746,7 @@ class JanelaRelatorioGlobal(QDialog):
     def pedir_pdf(self) -> None:
         from PySide6.QtWidgets import QFileDialog
         nome = {"comparar": "comparacao-edificios", "resumo": "resumo-estrutural", "geral": "relatorio-geral-de-vigas",
-                "materiais": "resumo-de-plantas-e-materiais"}.get(self.endereco.split("/")[0], "relatorio")
+                "materiais": "resumo-de-plantas-e-materiais", "pecas": "pecas-pre-moldadas"}.get(self.endereco.split("/")[0], "relatorio")
         caminho, _f = QFileDialog.getSaveFileName(self, "Exportar PDF", nome + ".pdf", "PDF (*.pdf)")
         if caminho:
             self.exportar_pdf(caminho)

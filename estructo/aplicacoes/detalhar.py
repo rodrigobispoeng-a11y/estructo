@@ -531,6 +531,11 @@ def _cabos_lajes(projeto, edificio, grelhas=None, pavimentos=None):
     return saida + list(por_pav.values()), avisos + av
 
 
+def _pecas(projeto, edificio):
+    from estructo.aplicacoes import peca_pre_moldada_desenho as pd
+    return pd.documentos(edificio, getattr(projeto, "criterios", ()) or ()), []
+
+
 def _muros(projeto, edificio, calculados=None):
     """Muros de arrimo (22/11/2026, processamento global): o cálculo do motor do MuroCalc
     (`fundacoes.muros.central.calcular_muro`, o mesmo do Calcular muro) e o detalhe aprovado (`muro_desenho`, versão 7
@@ -688,6 +693,9 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     _det("cabos_lajes", "Lajes protendidas: planta e elevação dos cabos (editor de lajes protendidas)",
          {("armadura_laje", "cabos_laje"), ("armadura_laje", "elevacao_cabos_laje")},
          lambda c: _cabos_lajes(c.projeto, c.edificio, c.grelhas, c.pavimentos)),
+    # PRE.4: só geometria (não espera o processamento); sai no «Gerar detalhamento», etapa das peças pré-moldadas
+    _det("pecas", "Peças pré-moldadas (fôrma)", {("forma_pre_moldado", "peca_pre_moldada")},
+         lambda c: _pecas(c.projeto, c.edificio)),
 )}
 TIPOS = tuple(DETALHADORES)
 ROTULOS = {t: d.rotulo for t, d in DETALHADORES.items()}

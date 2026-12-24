@@ -21,4 +21,5 @@ Sorteio do revisor refeito depois: 8.388 comandos, 0 divergências (antes da cor
 
 **Pendências**
 - Acima de ~30 vigas mudadas de uma vez num pavimento com 20 repetições a conta passa de 50 ms (já ficava perto antes).
+- Empilhado no PRE.4c (#2122): a peça pré-moldada não fecha canto e as peças vizinhas também entram na conta.
 - Não medido no notebook. Ok visual do Eng. Rodrigo.

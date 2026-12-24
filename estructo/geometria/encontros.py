@@ -507,8 +507,9 @@ class CantosGuardados:
             self._esticadas.update(_cantos_do_grupo(tuple(p for ps in grupo.values() for p in ps))[0])
 
     def _por(self, ident: str, lista) -> None:
+        from estructo.geometria.solidos_pecas import e_da_peca
         for p in lista:
-            if p.tipo == "Viga" and _pontas(p):
+            if p.tipo == "Viga" and _pontas(p) and not e_da_peca(p):      # a peça pré-moldada não fecha canto (PRE.4c)
                 self._grupos.setdefault((p.pavimento_id, p.ocorrencia), {}).setdefault(ident, []).append(p)
 
     def esticar(self, prismas) -> list[Prisma]:
@@ -593,10 +594,20 @@ def recortar_encontros(prismas: Iterable[Prisma], somente: set[str] | None = Non
     for guardada, resultado in ultimos:
         if (guardada[1] is None) == (chave[1] is None) and guardada == chave:
             return {k: list(v) for k, v in resultado.items()}
-    saida = _recortar_encontros(chave[0], somente)
+    saida = _com_as_pecas(chave[0], somente)
     with _TRAVA_ULTIMO:
         _ULTIMO[:] = [x for x in _ULTIMO if (x[0][1] is None) != (chave[1] is None)] + [(chave, saida)]
     return {k: list(v) for k, v in saida.items()}
+
+
+def _com_as_pecas(prismas, somente) -> dict[str, list[Prisma]]:
+    """PRE.4c: as vigas pré-moldadas da vista (malhas) e a capa delas têm os encontros à parte (`solidos_pecas.recortar`)."""
+    from estructo.geometria import solidos_pecas as sv
+    if not sv.tem_pecas(prismas):
+        return _recortar_encontros(prismas, somente)
+    saida = _recortar_encontros(tuple(p for p in prismas if not sv.e_da_peca(p)), somente)
+    sv.recortar(saida, prismas, somente)
+    return saida
 
 
 @functools.lru_cache(maxsize=50000)

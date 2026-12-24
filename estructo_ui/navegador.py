@@ -38,6 +38,7 @@ PASTAS_DO_EDIFICIO = (
     # pedido do Eng. Rodrigo (07/11/2026)
     ("contencoes", "Contenções", "camadas"),
     ("piscinas", "Piscinas", "piscina"),          # PS.3b: as piscinas de todos os pavimentos
+    ("pre_moldados", "Pré-moldados", "viga"),     # PRE.4: só no edifício pré-moldado
 )
 # D.2O.1 (ANO-01, ANO-04): pendências de revisão e compatibilização por disciplina, depois de Pavimentos
 PASTAS_DE_REVISAO = (
@@ -103,6 +104,7 @@ ETAPA_DA_PASTA = {
     "vigas": (5, "Vigas"), "lajes": (5, "Lajes"), "escadas": (5, "Outros"), "grelha": (4, None),
     "pilares_pavimento": (5, "Pilares"),
     "contencoes": (5, "Outros"), "piscinas": (5, "Outros"),
+    "pre_moldados": (7, "Folhas"),
     "elementos_especiais": (5, "Outros"), "reservatorios": (5, "Outros"),
     "volumetria": (8, "Volumetria"),
     "referencias": (2, "Modelo"), "referencia_externa": (2, "Modelo"),
@@ -132,7 +134,8 @@ RELATORIOS_DA_PASTA = {"pilares": (("Relatório de pilares", "grupo/pilares"),),
                        "fundacoes": (("Relatório de sapatas", "grupo/sapatas"),
                                      ("Relatório de blocos", "grupo/blocos")),
                        "contencoes": (("Relatório de muros", "grupo/muros"),
-                                      ("Relatório de cortinas", "grupo/cortinas"))}
+                                      ("Relatório de cortinas", "grupo/cortinas")),
+                       "pre_moldados": (("Relatório das peças", "pecas"),)}      # PRE.4
 # marca do item da folha: emitida em dia ✓, a atualizar ⚠, em edição ou aguardando ✎ (folha não tem cálculo)
 ESTADO_DA_FOLHA = {"Emitida": "em_dia", "Atualizar": "desatualizado"}
 EDITOR_FOLHAS = "Editor de folhas"                              # conteúdo da folha no G11A
@@ -141,7 +144,8 @@ MIME_DETALHE = "application/x-estructo-detalhe"                 # P.7c2: arrasta
 # P.7i (DOC-15): seção da pasta onde entram os detalhes de armadura do projeto
 SECAO_DOS_DETALHES = {"vigas": "Armação de vigas", "lajes": "Armação de lajes", "escadas": "Armação de escadas", "pilares": "Armação de pilares",
                       "fundacoes": "Armação de fundações", "contencoes": "Armação de contenções",
-                      "desenhos": "Desenhos de armação", "edificio": "Desenhos"}
+                      "desenhos": "Desenhos de armação", "edificio": "Desenhos",
+                      "pre_moldados": "Fôrmas das peças"}
 
 
 def proximo_arranjo(atual: str) -> str:
@@ -206,7 +210,7 @@ _PROCESSAR = "Aparecem depois de processar o edifício (Análise › Processar, 
 def proximo_passo(titulo: str) -> str:
     """Seção vazia dos Itens da pasta (D-640, lote 5, 27/11/2026): o que fazer para ela ganhar itens."""
     t = titulo.lower()
-    if t.startswith(("desenhos de fôrma", "plantas de cargas", "plantas de locação", "folhas")):
+    if t.startswith(("fôrmas das peças", "desenhos de fôrma", "plantas de cargas", "plantas de locação", "folhas")):
         return _GERAR
     if t.startswith("pranchas"):
         return "Gere em Documentação › Folhas › Gerar detalhamento (pranchas)."
@@ -404,7 +408,8 @@ def _relatorios_da_pasta(dado, rotulos: dict[str, str], secoes: list[Secao]) -> 
         descricao = "Validação por grupo, resumo estrutural e de materiais"
     elif chave in RELATORIOS_DA_PASTA:
         itens = RELATORIOS_DA_PASTA[chave]
-        descricao = "Aproveitamento, taxas e situação por elemento"
+        descricao = ("Comprimento, folgas, volume e peso de cada peça" if chave == "pre_moldados"
+                     else "Aproveitamento, taxas e situação por elemento")
     else:
         return
     local = _local(dado, rotulos)
@@ -444,6 +449,8 @@ def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=(), processado: boo
             return [Secao("Escadas"), Secao("Relatórios")]
         if chave == "contencoes":
             return [Secao("Contenções"), Secao("Armação de contenções"), Secao("Relatórios")]
+        if chave == "pre_moldados":       # PRE.4
+            return [Secao("Fôrmas das peças"), Secao("Relatórios")]
         if chave == "piscinas":
             return [Secao("Piscinas"), Secao("Armação de piscinas"), Secao("Relatórios")]
         if chave == "elementos_especiais":

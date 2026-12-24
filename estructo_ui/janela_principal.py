@@ -39,6 +39,7 @@ from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
 from estructo.modelo.emissao import da_planta
+from estructo.modelo.pre_moldado import e_pre_moldado
 from estructo.planta import elemento_da_dimensao as pl_elemento_da_dimensao
 from estructo.planta import marca_nivel_do_id as pl_marca_nivel_do_id
 from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentacao
@@ -2923,7 +2924,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                        for d, v in ((d, self._elemento(d)[1]) for d in dados) if v is not None]
             pav = objetos[0].pavimento if objetos and all(o.pavimento is objetos[0].pavimento for o in objetos) \
                 else None
-            self.inspector.mostrar(self._na_ocorrencia(jel.DESCRICAO_VIGA, objetos, pav), objetos, pares[0][1].nome)
+            self.inspector.mostrar(self._na_ocorrencia(jel.descricao_viga(pares[0][0]), objetos, pav), objetos,
+                                   pares[0][1].nome)
 
     def _trecho_escolhido_na_planta(self, pares) -> int | None:
         """O vão da viga escolhido pela face na planta (`VistaPlanta.trecho_escolhido`), se a seleção é só ela."""
@@ -4359,6 +4361,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo_ui.vista3d.widget import Vista3D
         estilo = self.projeto.estilo_3d if self.projeto is not None else EstiloVisualizacao()
         Vista3D.estilo_projeto = copy.deepcopy(estilo)
+        from estructo.geometria import solidos_pecas
+        solidos_pecas.criterios_do_projeto = tuple(self.projeto.criterios) if self.projeto is not None else ()
         for vista in self._vistas_3d():
             if vista.cena.estilo != estilo:
                 vista.cena.definir_estilo(Vista3D.estilo_projeto)
@@ -4947,6 +4951,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             itens_edificio[e.id] = item_e
             self._rotulos[e.id] = e.nome or "(sem nome)"
             for chave, nome, nome_icone in PASTAS_DO_EDIFICIO:
+                if chave == "pre_moldados" and not e_pre_moldado(e):       # PRE.4
+                    continue
                 item = QStandardItem(icone(nome_icone), nome)
                 item.setData(("pasta_edificio", e.id, chave))
                 if chave == "piscinas":           # PS.3b: as piscinas de cada pavimento
@@ -5111,7 +5117,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                         bool(f.desatualizada))                                  # SF.1
                                        for f in da_planta(e.folhas, pav.id))) for pav in e.pavimentos),
                           tuple((a.aberta, bool(a.disciplina)) for a in e.anotacoes),
-                          tuple(f.status for f in e.folhas)))
+                          tuple(f.status for f in e.folhas),
+                          e_pre_moldado(e)))       # no fim: `_so_vigas_mudaram` lê os pavimentos pela posição
         return tuple(chave)
 
     def _e_variante(self, e) -> bool:

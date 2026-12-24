@@ -14,9 +14,8 @@ import sys
 import time
 
 sys.path.insert(0, sys.argv[1])
-from estructo.cena3d import Cena3D  # noqa: E402
+from estructo.cena3d import Cena3D, solidos_do_edificio  # noqa: E402
 from estructo.geometria import encontros as en  # noqa: E402
-from estructo.geometria.solidos import solidos_do_edificio  # noqa: E402
 from estructo.modelo import arquivo, comandos as cm  # noqa: E402
 
 SO_TEMPO = os.environ.get("ESTRUCTO_SO_TEMPO") == "1"

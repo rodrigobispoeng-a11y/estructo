@@ -17,7 +17,7 @@ from __future__ import annotations
 import copy
 import math
 import pickle
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import Any
 
 from estructo.geometria import poligonos as pg
@@ -632,6 +632,9 @@ class Pilar:
     cobrimento: float | None = None        # m; None = o do edifício
     ambiente: str = AMBIENTES[0]
     fck: float | None = None               # MPa; None = o da planta ou do edifício
+    # PRE.4 (24/12/2026): no edifício pré-moldado, a peça concretada na obra (como no TQS, ser pré-moldada é de cada
+    # viga e pilar); só vale lá e, no padrão, fica fora da assinatura (`processamento.sem_desenho`)
+    moldada_no_local: bool = False
     altura_fundacao: float | None = None   # m
     rebaixo_base: float = 0.0              # m
     desnivel_topo: float = 0.0             # m; positivo para baixo, como o DFS (pedido de 07/11/2026)
@@ -693,6 +696,34 @@ class Viga:
     articulacoes: list[dict] = field(default_factory=list)
     sem_peso_proprio: bool = False
     cargas: list[CargaAplicada] = field(default_factory=list)       # K.4a: lineares, kN/m
+    # PRE.4 (24/12/2026): no edifício pré-moldado, a peça concretada na obra (como no TQS, ser pré-moldada é de cada
+    # viga e pilar); só vale lá e, no padrão, fica fora da assinatura (`processamento.sem_desenho`)
+    moldada_no_local: bool = False
+    # PRE.4b (D-2787): a seção da peça pré-moldada dentro da caixa b × h (`geometria.secoes_pecas`: I, T, L, calha), em m.
+    # `peca_bs`/`peca_bi` None = b. Dente: comprimento a partir da ponta da peça e altura desde o topo (0 = sem
+    # dente), no início e no fim de cada peça ou só nas pontas da viga. No padrão, ficam fora da assinatura
+    secao_peca: str = "Retangular"
+    peca_alma: float = 0.12
+    peca_bs: float | None = None
+    peca_hs: float = 0.10
+    peca_ms: float = 0.05
+    peca_bi: float | None = None
+    peca_hi: float = 0.10
+    peca_mi: float = 0.05
+    peca_macico: float = 0.0
+    peca_lado: str = "Direita"
+    dente_inicio_c: float = 0.0
+    dente_inicio_h: float = 0.0
+    dente_fim_c: float = 0.0
+    dente_fim_h: float = 0.0
+    dente_so_nas_pontas: bool = False
+    # PRE.4c (D-2789): concreto moldado no local sobre a peça, em m. `capa_h` e `capa_b`: espessura e largura da mesa;
+    # `capa_alma_h`: da face de cima da peça ao topo da mesa; `capa_alma_b`: a largura abaixo da mesa. None: a altura
+    # é a da mesa e as larguras, a da face de cima da peça. O topo da capa fica no nível da viga e a peça desce
+    capa_h: float = 0.0
+    capa_b: float | None = None
+    capa_alma_h: float | None = None
+    capa_alma_b: float | None = None
     trabalho: str = TRABALHO_VIGA[0]
     divisor_torcao: float | None = None    # None = o dos critérios
     divisor_flexao: float | None = None
@@ -772,6 +803,11 @@ class Viga:
             if self.protensao == PROTENSAO_VIGA[0]:
                 self.protensao = PROTENSAO_VIGA[1]
             self.protendida = False
+
+
+# PRE.4b: os campos da peça e o valor de fábrica de cada um
+VIGA_PECA = {f.name: f.default for f in fields(Viga)
+             if f.name == "secao_peca" or f.name.startswith(("peca_", "dente_", "capa_"))}
 
 
 def viga_protendida(viga) -> bool:
@@ -2440,6 +2476,7 @@ def validar_viga(viga: Viga, base: str) -> list:
             p.append(Problema(ERRO, f"{base}.cabo_edicoes[{k}]", f"{nome}: edição do cabo inválida."))
     p.extend(problemas_das_cargas(viga, base, nome))
     p.extend(problemas_das_secoes_trecho(viga, base, nome))
+    p.extend(problemas_da_peca(viga, base, nome))
     for campo in ("dfs", "excentricidade"):
         if not _finito(getattr(viga, campo)):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: valor numérico inválido."))
@@ -2454,6 +2491,34 @@ def validar_viga(viga: Viga, base: str) -> list:
     p.extend(validar_geometria_viga(viga, base))
     if viga.trabalho != "Viga" and viga_protendida(viga):
         p.append(Problema(AVISO, f"{base}.protendida", f"{nome}: protendida e trabalhando como {viga.trabalho.lower()}."))
+    return p
+
+
+def problemas_da_peca(viga: Viga, base: str, nome: str) -> list:
+    """PRE.4b: as medidas da seção pré-moldada e do dente cabem na viga."""
+    from estructo.geometria import secoes_pecas as sp
+    from estructo.modelo import ERRO, Problema
+    p: list = []
+    medidas = [f for f in VIGA_PECA if f.startswith("dente_") and f != "dente_so_nas_pontas"]
+    if viga.secao_peca != sp.RETANGULAR:
+        medidas += [f for f in VIGA_PECA if f.startswith("peca_") and f != "peca_lado" and getattr(viga, f) is not None]
+    medidas += [f for f in VIGA_PECA if f.startswith("capa_") and getattr(viga, f) is not None]
+    ruins = [f for f in medidas if not _finito(getattr(viga, f)) or getattr(viga, f) < 0.0]
+    if ruins:
+        return [Problema(ERRO, f"{base}.{f}", f"{nome}: medida da peça pré-moldada inválida.") for f in ruins]
+    if _positivo(viga.b) and _positivo(viga.h):
+        try:
+            sp.validar(sp.da_viga(viga), float(viga.b), float(viga.h))
+        except sp.SecaoInvalida as erro:
+            p.append(Problema(ERRO, f"{base}.secao_peca", f"{nome}, seção {viga.secao_peca}: {erro}."))
+    if viga.capa_alma_h and viga.capa_alma_h < viga.capa_h:
+        p.append(Problema(ERRO, f"{base}.capa_alma_h", f"{nome}: a altura total da capa é menor que a espessura da mesa."))
+    for ponta, onde in (("inicio", "no início"), ("fim", "no fim")):
+        c, h = getattr(viga, f"dente_{ponta}_c"), getattr(viga, f"dente_{ponta}_h")
+        if (c > 0.0) != (h > 0.0):
+            p.append(Problema(ERRO, f"{base}.dente_{ponta}_c", f"{nome}: o dente {onde} pede o comprimento e a altura."))
+        elif _positivo(viga.h) and h >= viga.h:
+            p.append(Problema(ERRO, f"{base}.dente_{ponta}_h", f"{nome}: o dente {onde} deve ser mais baixo que a viga."))
     return p
 
 

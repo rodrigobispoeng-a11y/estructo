@@ -77,7 +77,12 @@ CAMPOS_DE_DESENHO = {"deslocamento_titulo", "deslocamento_dimensao", "marcas_niv
 
 def sem_desenho(dados: dict) -> dict:
     """Dados de um elemento sem os campos de desenho, também nas exceções do pavimento-tipo."""
-    dados = {k: v for k, v in dados.items() if k not in CAMPOS_DE_DESENHO}
+    # PRE.4: a marca «moldada no local», a seção e o dente da peça no padrão saem, para as assinaturas e os hashes já
+    # gravados continuarem valendo
+    from estructo.modelo.elementos import VIGA_PECA
+    dados = {k: v for k, v in dados.items()
+             if k not in CAMPOS_DE_DESENHO and not (k == "moldada_no_local" and v is False)
+             and not (k in VIGA_PECA and v == VIGA_PECA[k])}
     if isinstance(dados.get("excecoes"), dict):
         dados["excecoes"] = {k: ({c: x for c, x in v.items() if c not in CAMPOS_DE_DESENHO} if isinstance(v, dict) else v)
                              for k, v in dados["excecoes"].items()}
@@ -132,8 +137,9 @@ def sem_opcoes_de_desenho(edificio):
 def assinatura_edificio(edificio, criterios=()) -> str:
     """Dados do edifício (materiais, modelo, corpos, juntas, vento, fundação, nome), o conjunto de pilares (um pilar
     sem lance em nenhuma planta também conta) e os critérios do projeto (D-16)."""
-    dados = _sem(sem_opcoes_de_desenho(edificio), "pavimentos", "pilares", "id")
-    crit = sorted((asdict(c) for c in criterios), key=lambda d: d["id"])
+    from estructo.modelo.pre_moldado import criterios_lidos, sem_dados_inativos
+    dados = sem_dados_inativos(_sem(sem_opcoes_de_desenho(edificio), "pavimentos", "pilares", "id"))
+    crit = sorted((asdict(c) for c in criterios_lidos(edificio, criterios)), key=lambda d: d["id"])
     return _resumo([dados, sorted(p.id for p in edificio.pilares), crit])
 
 

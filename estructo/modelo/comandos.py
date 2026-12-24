@@ -1312,6 +1312,42 @@ def _soltar_cotas_das_vigas(edificio, pav_id: str, ids: Iterable[str]) -> list:
     return alterados
 
 
+_DENTES = ("dente_inicio_c", "dente_inicio_h", "dente_fim_c", "dente_fim_h")
+
+
+def _dentes_no_meio(edificio, viga) -> bool:
+    """A viga tem dente que se repete em mais de uma peça (vários vãos, sem «só nas pontas»)."""
+    from estructo.modelo.pecas_pre_moldadas import VIGA, pecas
+    if viga.dente_so_nas_pontas or not (viga.dente_inicio_c or viga.dente_fim_c):
+        return False
+    da_viga = [p for p in pecas(edificio) if p.elemento == VIGA and p.elemento_id == viga.id]
+    return bool(da_viga) and sum(p.quantidade for p in da_viga) > len(edificio.instancias_de(da_viga[0].pavimento_id))
+
+
+def _dentes_da_uniao(primeira, segunda, no_meio: bool) -> dict[str, Any]:
+    """PRE.4b: os dentes da viga unida, com as duas já no mesmo sentido ((início, fim, só nas pontas) de cada uma). Iguais
+    em todas as peças: ficam como estão. Sem dente no encontro nem no meio de uma delas (`no_meio`): os das pontas livres,
+    só nelas. Outro caso não cabe numa viga só e é recusado: nenhum dente some sem aviso."""
+    (ini_1, fim_1, so_1), (ini_2, fim_2, so_2) = primeira, segunda
+    nada = (0.0, 0.0)
+    if {ini_1, fim_1, ini_2, fim_2} == {nada}:
+        return {}
+    if (ini_1, fim_1, so_1) == (ini_2, fim_2, so_2):
+        so = so_1
+    elif fim_1 == nada and ini_2 == nada and not no_meio:
+        so = True
+    else:
+        raise ComandoRecusado("as vigas têm dentes diferentes: iguale ou tire os dentes antes de unir")
+    return {**dict(zip(_DENTES, (*ini_1, *fim_2))), "dente_so_nas_pontas": so}
+
+
+def _sem_excecao_de_dente(viga) -> None:
+    """PRE.4b: dividir e unir mudam as pontas da viga; o dente próprio de uma repetição não sabe em qual ficar."""
+    for ocorrencia, campos in (viga.excecoes or {}).items():
+        if {*_DENTES, "dente_so_nas_pontas"} & set(campos):
+            raise ComandoRecusado(f"{viga.nome} tem exceção de dente na ocorrência {ocorrencia}: tire a exceção antes")
+
+
 def _sem_excecao_de_eixo(viga) -> None:
     """Revisor J.15i (obs. 2): exceção por ocorrência (H.3) no eixo ou nos engastes não sabe em qual parte ficar; o
     comando recusa até o usuário tirar a exceção (hipótese conservadora)."""
@@ -1331,6 +1367,7 @@ def dividir_viga(edificio, ident: str, posicao: float, nome_novo: str) -> Difere
     if tipo != "Viga":
         raise ComandoRecusado(f"{viga.nome} não é uma viga")
     _sem_excecao_de_eixo(viga)
+    _sem_excecao_de_dente(viga)
     pontos = [tuple(map(float, q)) for q in viga.pontos]
     total = sum(math.dist(a, b) for a, b in zip(pontos, pontos[1:]))
     if not pg.TOL < posicao < total - pg.TOL:
@@ -1353,8 +1390,12 @@ def dividir_viga(edificio, ident: str, posicao: float, nome_novo: str) -> Difere
     nova.id, nova.nome, nova.pontos = el._novo_id(), nome_novo, depois
     nova.engaste_inicio, nova.deslocamento_titulo, nova.deslocamento_dimensao = False, None, None
     nova.revisao = 0
+    sem_dente = {}
+    if viga.dente_so_nas_pontas:                         # PRE.4b: o corte não é ponta da viga original
+        nova.dente_inicio_c = nova.dente_inicio_h = 0.0
+        sem_dente = {"dente_fim_c": 0.0, "dente_fim_h": 0.0}
     pav = next(p for p in edificio.pavimentos if p.id == pav_id)
-    alterados = list(alterar(edificio, ident, pontos=antes, engaste_fim=False).alterados)
+    alterados = list(alterar(edificio, ident, pontos=antes, engaste_fim=False, **sem_dente).alterados)
     for furo in pav.furos_viga:
         if furo.viga_id == ident and furo.posicao > posicao:
             alterados.extend(alterar(edificio, furo.id, viga_id=nova.id, posicao=furo.posicao - posicao).alterados)
@@ -1394,8 +1435,11 @@ def unir_vigas(edificio, id_a: str, id_b: str) -> Diferenca:
         raise ComandoRecusado("escolha duas vigas para unir")
     if pav_a != pav_b:
         raise ComandoRecusado("as vigas precisam estar na mesma planta")
-    _sem_excecao_de_eixo(a)
-    _sem_excecao_de_eixo(b)
+    for v in (a, b):
+        _sem_excecao_de_eixo(v)
+        _sem_excecao_de_dente(v)
+    if any(getattr(a, c) != getattr(b, c) for c in ("capa_h", "capa_b", "capa_alma_h", "capa_alma_b")):
+        raise ComandoRecusado(f"{a.nome} e {b.nome} têm capas diferentes: iguale a capa antes de unir")
     fica, sai = (b, a) if _numero_do_titulo(b.nome) < _numero_do_titulo(a.nome) else (a, b)
     pf = [tuple(map(float, q)) for q in fica.pontos]
     ps = [tuple(map(float, q)) for q in sai.pontos]
@@ -1430,6 +1474,12 @@ def unir_vigas(edificio, id_a: str, id_b: str) -> Diferenca:
               "engaste_inicio": fica.engaste_inicio if depois else ponta_sai_ini,
               "engaste_fim": ponta_sai_fim if depois else fica.engaste_fim,
               "apoios": list(dict.fromkeys(i for i in (*fica.apoios, *sai.apoios) if i not in (fica.id, sai.id)))}
+    dentes = [((v.dente_inicio_c, v.dente_inicio_h), (v.dente_fim_c, v.dente_fim_h), v.dente_so_nas_pontas)
+              for v in (fica, sai)]
+    if invertida:
+        dentes[1] = (dentes[1][1], dentes[1][0], dentes[1][2])
+    campos |= _dentes_da_uniao(*(dentes if depois else dentes[::-1]),
+                               no_meio=_dentes_no_meio(edificio, fica) or _dentes_no_meio(edificio, sai))
     alterados = list(alterar(edificio, fica.id, **campos).alterados)
     pav = next(p for p in edificio.pavimentos if p.id == pav_a)
     for furo in pav.furos_viga:
@@ -1772,6 +1822,15 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         obj.pontos = [ponto(p) for p in reversed(obj.pontos)]
         # a ordem inversa troca as pontas: o engaste segue a ponta física (revisor M1); também nas exceções (H.3)
         obj.engaste_inicio, obj.engaste_fim = obj.engaste_fim, obj.engaste_inicio
+        # PRE.4b: o dente segue a ponta física; a aba do L continua do mesmo lado (espelhar e inverter se anulam)
+        for medida in ("c", "h"):
+            ini, fim = f"dente_inicio_{medida}", f"dente_fim_{medida}"
+            v0, v1 = getattr(obj, ini), getattr(obj, fim)
+            setattr(obj, ini, v1)
+            setattr(obj, fim, v0)
+            for exc in obj.excecoes.values():
+                if isinstance(exc, dict) and {ini, fim} & set(exc):
+                    exc[ini], exc[fim] = exc.get(fim, v1), exc.get(ini, v0)
         if getattr(obj, "articulacoes", None):     # AT.1 (D-2290): a articulação segue o apoio físico
             from estructo.geometria import poligonos as _pg
             total = _pg.comprimento(obj.pontos)

@@ -135,3 +135,12 @@ def test_suspensao_nao_sai_da_parte_engrossada(ate, com_suspensao):
     assert (ponta.suspensao is not None) == com_suspensao
     if com_suspensao:
         assert ponta.suspensao.s1 <= ate
+
+
+def test_tirante_mais_pesado_quando_a_biela_pede():
+    """Viga 20 × 50, dente 25 × 35, 200 kN: Vd = 240. Com 2 ø 12,5 em duas camadas d = 35 − 2,5 − 0,5 − 0,625 − 1,625 = 29,75 cm e
+    τwd = 240/(0,2 × 0,2975) = 4,03 MPa, que não passa; com um ø 20, d = 31,0 cm e τwd = 3,87."""
+    r = pt.dimensionar(pt.DadosPonta(200.0, 0.20, 0.20, 0.50, 0.455, (0.25, 0.35), 40.0, barras=(3, 16.0)))
+    assert (r.tirante.camadas, r.tirante.phi) == (1, 20.0)
+    assert r.d == pytest.approx(0.31)
+    assert r.tau_wd == pytest.approx(3.871, abs=2e-3) and r.tau_wd <= r.tau_wu

@@ -252,15 +252,12 @@ def _dente(d: DadosPonta) -> PontaArmada:
                                max(as_v + hd * para_cm2, minimo)))
     if not opcoes:
         raise PontaNaoAtende(motivo)
-    adotada, camadas, phi, util, razao, curto, as_v, preciso, na_norma = min(opcoes)
-    tau_wd = vd / (d.b * util) / 1000.0
-    fcd = d.fck / anc.GAMA_C
-    if curto:
-        tau_wu = 0.18 * INDIRETA * fcd / math.hypot(0.9, razao)
-    else:
-        rho = adotada * 1e-4 / (d.b * util)
-        tau_wu = min(3.0 + 0.9 * rho * fyd, 0.27 * (1.0 - d.fck / 250.0) * fcd, 8.0)
-    if tau_wd > tau_wu * (1.0 + 1e-9):
+    opcoes.sort()
+    if not d.pela_norma:                            # a mais leve que também passa na biela; senão, a mais leve e a recusa abaixo
+        opcoes = [o for o in opcoes if not _biela_rompe(*_biela(d, vd, *o))] or opcoes
+    adotada, camadas, phi, util, razao, curto, as_v, preciso, na_norma = opcoes[0]
+    tau_wd, tau_wu = _biela(d, vd, *opcoes[0])
+    if _biela_rompe(tau_wd, tau_wu):
         raise PontaNaoAtende(f"biela do dente: {tau_wd:.2f} MPa, maior que {tau_wu:.2f} MPa: aumente a largura ou a altura")
     passo = phi / 1000.0 + max(LIVRE_ENTRE_CAMADAS, phi / 1000.0)
     y0 = fundo + d.cobrimento + d.estribo_mm / 1000.0 + phi / 2000.0
@@ -283,6 +280,22 @@ def _dente(d: DadosPonta) -> PontaArmada:
                        {"tirante": preciso, "tirante_norma": na_norma, "costura": as_c, "suspensao": as_s, "estribos": as_e,
                         "adicionais": as_a},
                        a, util, tau_wd, tau_wu)
+
+
+def _biela(d: DadosPonta, vd: float, adotada: float, _camadas, _phi, util: float, razao: float, curto: bool,
+           *_resto) -> tuple[float, float]:
+    """(τwd, τwu) MPa, com a altura útil da opção de tirante."""
+    fcd = d.fck / anc.GAMA_C
+    if curto:
+        tau_wu = 0.18 * INDIRETA * fcd / math.hypot(0.9, razao)
+    else:
+        rho = adotada * 1e-4 / (d.b * util)
+        tau_wu = min(3.0 + 0.9 * rho * min(FYK / anc.GAMA_S, FYD_MAX), 0.27 * (1.0 - d.fck / 250.0) * fcd, 8.0)
+    return vd / (d.b * util) / 1000.0, tau_wu
+
+
+def _biela_rompe(tau_wd: float, tau_wu: float) -> bool:
+    return tau_wd > tau_wu * (1.0 + 1e-9)
 
 
 def _adicionais(d: DadosPonta, as_vd: float, zona: float, fundo: float, grampos: float) -> tuple[Laco, float]:

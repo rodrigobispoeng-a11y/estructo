@@ -639,6 +639,8 @@ class FiguraElemento(Croqui):
     Aplicar). Pilar: a seção em planta (b em x, h em y; circular com Ø = b). Viga: a seção transversal (b × h)."""
 
     TIPOS = ("pilar", "viga")
+    CAMPOS = ("b", "h", "forma", "moldada_no_local", "secao_peca", "peca_alma", "peca_bs", "peca_hs", "peca_ms", "peca_bi",
+              "peca_hi", "peca_mi", "peca_macico", "peca_lado")
 
     def __init__(self, tipo: str, pai: QWidget | None = None) -> None:
         super().__init__(pai)
@@ -686,9 +688,23 @@ class FiguraElemento(Croqui):
             p.drawLine(self.tela(b / 2, -h * 0.15), self.tela(b / 2, h * 1.15))
             p.drawLine(self.tela(-b * 0.15, h / 2), self.tela(b * 1.15, h / 2))
         else:
-            self.concreto(p, [(0, 0), (b, 0), (b, h), (0, h)])
+            self.concreto(p, self._secao_da_viga(b, h))
         self.cota(p, (0, 0), (b, 0), f"b = {_f(b)}", afastamento=-16)
         self.cota(p, (0, 0), (0, h), f"h = {_f(h)}", afastamento=18)
+
+
+    def _secao_da_viga(self, b: float, h: float) -> list[tuple[float, float]]:
+        """PRE.4b: a seção da peça pré-moldada, vista do início para o fim da viga; retangular enquanto não couber."""
+        from estructo.geometria import secoes_pecas as sp
+        v = self.valores
+        medidas = {c.removeprefix("peca_"): v[c] for c in self.CAMPOS if c.startswith("peca_") and c in v}
+        if v.get("moldada_no_local") is not True and v.get("secao_peca") in sp.FORMAS:
+            try:
+                pontos = sp.contorno(sp.SecaoPeca(v["secao_peca"], **medidas), b / 100, h / 100)
+                return [(b - x * 100, y * 100) for x, y in pontos]
+            except (sp.SecaoInvalida, TypeError):          # medida em branco, inválida ou com vários valores
+                pass
+        return [(0, 0), (b, 0), (b, h), (0, h)]
 
 
 class CroquiChumbamento(Croqui):

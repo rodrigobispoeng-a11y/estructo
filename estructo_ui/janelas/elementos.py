@@ -142,14 +142,51 @@ def _moldada_no_local(edificio) -> tuple:
                               "fora da lista, dos avisos e das pranchas de peças pré-moldadas."),)
 
 
+_G_PECA = "Peça pré-moldada"
+AJUDA_SECAO_PECA = ("Seção da viga pré-moldada dentro da largura × altura da viga; a mesa mais larga tem sempre a largura "
+                    "dela. Vale no volume, no peso e na prancha de fôrma. <b>O cálculo do edifício ainda usa a seção "
+                    "retangular.</b> No trecho com largura própria, a peça é retangular.")
+AJUDA_DENTE = ("Rebaixo do fundo na ponta da peça (dente Gerber). O comprimento é medido da ponta da peça; a altura, do topo da "
+               "viga ao fundo do dente. Em zero, sem dente. Vale em cada peça da viga; a ponta em balanço não tem dente.")
+
+
+def _medida_da_peca(chave: str, rotulo: str, ajuda: str = "", **extra) -> Propriedade:
+    return Propriedade(chave, rotulo, _G_PECA, NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1, ajuda=ajuda, **extra)
+
+
+def _propriedades_da_peca() -> tuple:
+    """PRE.4b (D-2787): a seção de catálogo e o dente nas pontas."""
+    from estructo.geometria import secoes_pecas as sp
+    return (
+        Propriedade("secao_peca", "Seção", _G_PECA, ESCOLHA, opcoes=_opcoes(sp.FORMAS), ajuda=AJUDA_SECAO_PECA),
+        _medida_da_peca("peca_alma", "Alma: espessura", "Na calha, a de cada parede."),
+        _medida_da_peca("peca_bs", "Mesa sup.: largura", "Em branco, a largura da viga.", obrigatorio=False),
+        _medida_da_peca("peca_hs", "Mesa sup.: espessura"),
+        _medida_da_peca("peca_ms", "Mesa sup.: mísula", "Altura do trecho inclinado entre a mesa e a alma."),
+        _medida_da_peca("peca_bi", "Mesa inf.: largura", "Em branco, a largura da viga.", obrigatorio=False),
+        _medida_da_peca("peca_hi", "Mesa inf.: espessura", "Na calha, a espessura do fundo."),
+        _medida_da_peca("peca_mi", "Mesa inf.: mísula", "Altura do trecho inclinado entre a mesa e a alma."),
+        _medida_da_peca("peca_macico", "Alma engrossada", "Comprimento, a partir de cada ponta da peça, em "
+                        "que a alma tem a largura da mesa mais estreita. Em zero, a alma é fina até a ponta."),
+        Propriedade("peca_lado", "Aba do L", _G_PECA, ESCOLHA, opcoes=_opcoes(sp.LADOS),
+                    ajuda="Lado da aba para quem olha do início para o fim da viga."),
+        _medida_da_peca("dente_inicio_c", "Dente início: compr.", AJUDA_DENTE),
+        _medida_da_peca("dente_inicio_h", "Dente início: altura", AJUDA_DENTE),
+        _medida_da_peca("dente_fim_c", "Dente fim: compr.", AJUDA_DENTE),
+        _medida_da_peca("dente_fim_h", "Dente fim: altura", AJUDA_DENTE),
+        Propriedade("dente_so_nas_pontas", "Dente só nas pontas", _G_PECA, ESCOLHA, opcoes=SIM_NAO,
+                    ajuda="Na viga de vários vãos, sem dente nos apoios do meio."),
+    )
+
+
 def descricao_viga(edificio) -> DescricaoObjeto:
-    """As propriedades da viga; no edifício pré-moldado, com a marca «Moldada no local» (PRE.4)."""
+    """As propriedades da viga; no edifício pré-moldado, com a marca «Moldada no local» (PRE.4), a seção e o dente."""
     marca = _moldada_no_local(edificio)
     if not marca:
         return DESCRICAO_VIGA
     props = list(DESCRICAO_VIGA.propriedades)
     k = next(i for i, p in enumerate(props) if p.chave == "trabalho")
-    return dataclasses.replace(DESCRICAO_VIGA, propriedades=(*props[:k], *marca, *props[k:]))
+    return dataclasses.replace(DESCRICAO_VIGA, propriedades=(*props[:k], *marca, *props[k:], *_propriedades_da_peca()))
 
 
 DESCRICAO_VIGA = DescricaoObjeto("Viga", "viga", (
@@ -1831,6 +1868,17 @@ class AtributosViga(_NaOcorrencia):
 
     def __init__(self, viga: el.Viga, pavimento: Pavimento | None = None) -> None:
         self.viga, self.pavimento = viga, pavimento
+
+    @staticmethod
+    def ocultos_para(valores: dict[str, Any]) -> set[str]:
+        """PRE.4b: as medidas que a seção escolhida na tela não usa, e a peça inteira na viga moldada no local."""
+        from estructo.geometria import secoes_pecas as sp
+        if valores.get("moldada_no_local") is True:
+            return set(el.VIGA_PECA)
+        usa = sp.MEDIDAS.get(valores.get("secao_peca"))
+        if usa is None:                            # vários valores: mostra tudo
+            return set()
+        return {k for k in el.VIGA_PECA if k.startswith("peca_") and k.removeprefix("peca_") not in usa}
 
     def _elemento(self):
         return self.viga

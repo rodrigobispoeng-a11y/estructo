@@ -31,7 +31,8 @@ class TrechoPeca:
     v0: float
     v1: float
     area: float
-    contorno: tuple = ()            # pilar: a seção em (u, v)
+    contorno: tuple = ()            # pilar e seção de catálogo: a seção em (u, v)
+    secao: str = ""                 # viga: a forma de catálogo (PRE.4b); vazio = retangular
 
     @property
     def b(self) -> float:
@@ -40,6 +41,10 @@ class TrechoPeca:
     @property
     def h(self) -> float:
         return self.v1 - self.v0
+
+    @property
+    def poligono(self) -> tuple:
+        return self.contorno or ((self.u0, self.v0), (self.u1, self.v0), (self.u1, self.v1), (self.u0, self.v1))
 
 
 @dataclass(frozen=True)
@@ -58,6 +63,8 @@ class Peca:
     quantidade: int = 1             # repetições do pavimento
     apoios: tuple[str, str] = ("", "")
     eixo_quebrado: bool = False     # pilar inclinado com um desvio por lance: o comprimento sai pelo eixo reto
+    dentes: tuple = (None, None)    # viga: (comprimento, altura desde o topo) do dente em cada ponta
+    dentes_de_fora: bool = False    # dente pedido que não cabe na peça e ficou de fora
     dobras: tuple = ()              # viga que não é reta em planta: (s, giro em graus) de cada dobra do eixo
 
     @property
@@ -186,6 +193,23 @@ def _pre_moldada(elemento) -> bool:
     return not getattr(elemento, "moldada_no_local", False)
 
 
+def secao_nao_calculada(edificio, viga) -> bool:
+    """A viga pré-moldada com seção de catálogo ou dente, em alguma repetição: o dimensionamento ainda a lê como
+    retângulo b × h (D-2787). A armadura importada não sai desse cálculo."""
+    from estructo.geometria.secoes_pecas import RETANGULAR
+    from estructo.modelo.pre_moldado import e_pre_moldado
+    if not e_pre_moldado(edificio) or getattr(viga, "armadura_tqs", None):
+        return False
+    campos = ("moldada_no_local", "secao_peca", "dente_inicio_c", "dente_fim_c")
+    base = {c: getattr(viga, c) for c in campos}
+    for excecao in ({}, *(viga.excecoes or {}).values()):
+        v = {**base, **{c: x for c, x in excecao.items() if c in base}}
+        if not v["moldada_no_local"] and (v["secao_peca"] != RETANGULAR or v["dente_inicio_c"] > 0.0
+                                          or v["dente_fim_c"] > 0.0):
+            return True
+    return False
+
+
 def _da_planta(edificio, pav, folga: float, terminam: frozenset[str]) -> list[Peca]:
     """`terminam`: ids dos pilares que acabam nesta planta; nos outros a viga não passa por cima."""
     from estructo.geometria.solidos import _desnivel_auxiliar
@@ -281,8 +305,10 @@ def _cortar(viga, pavimento_id: str, entrada, pilares, folga: float, auxiliar: f
     saida = []
     for i, (p, q) in enumerate(pontas, 1):
         x0, x1 = p.s + p.folga, q.s - q.folga
+        dentes, de_fora = _dentes(viga, entrada, (p, q), x0, x1, i == 1, i == len(pontas))
         saida.append(Peca(
-            VIGA, viga.id, pavimento_id, nome if len(pontas) == 1 else f"{nome}-{i}", _trechos(viga, entrada, x0, x1),
+            VIGA, viga.id, pavimento_id, nome if len(pontas) == 1 else f"{nome}-{i}",
+            _trechos(viga, entrada, x0, x1, dentes), dentes=dentes, dentes_de_fora=de_fora,
             folgas=(p.folga, q.folga), vao_livre=q.s - p.s if p.na_face and q.na_face else None,
             balanco=_em_balanco(entrada, p, q),
             furos=tuple((f.s - x0, f.largura, f.altura, f.topo, f.circular) for f in entrada.furos if x0 < f.s < x1),
@@ -298,13 +324,49 @@ def _em_balanco(entrada, p: _Ponta, q: _Ponta) -> bool:
     return sum(1 for a in entrada.apoios if a.s1 >= p.s - TOL and a.s0 <= q.s + TOL) < 2
 
 
-def _trechos(viga, entrada, x0: float, x1: float) -> tuple[TrechoPeca, ...]:
+def _dentes(viga, entrada, pontas, x0: float, x1: float, primeira: bool, ultima: bool) -> tuple[tuple, bool]:
+    """O dente de cada ponta da peça e se algum pedido não coube. A ponta livre (balanço) não tem dente."""
+    saida, de_fora = [], False
+    for onde, ponta, da_viga, s in (("inicio", pontas[0], primeira, x0), ("fim", pontas[1], ultima, x1)):
+        c, h = float(getattr(viga, f"dente_{onde}_c")), float(getattr(viga, f"dente_{onde}_h"))
+        vale = c > 0.0 and h > 0.0 and ponta.apoio is not None and (da_viga or not viga.dente_so_nas_pontas)
+        de, ate = (s, min(s + c, x1)) if onde == "inicio" else (max(s - c, x0), s)
+        alturas = [entrada.secao(x)[1] for x in (de + TOL, *(x for x, *_ in entrada.secoes if de < x < ate - TOL))]
+        cabe = h < min(alturas) - TOL                      # também nos trechos mais baixos que o dente atravessa
+        de_fora = de_fora or (vale and not cabe)
+        saida.append((c, h) if vale and cabe else None)
+    if sum(d[0] for d in saida if d) >= x1 - x0 - TOL:
+        return (None, None), True
+    return tuple(saida), de_fora
+
+
+def _contorno(viga, largura: float, altura: float, ponta: bool) -> tuple[tuple, str]:
+    """A seção na caixa largura × altura e a forma dela. O trecho com largura própria (ou em que as mesas não cabem) é
+    retangular, o que dá o maior peso (D-2787)."""
+    from estructo.geometria import secoes_pecas as sp
+    sec = sp.da_viga(viga)
+    if sec.forma != sp.RETANGULAR and abs(largura - float(viga.b)) < TOL:
+        try:
+            return sp.contorno(sec, largura, altura, ponta), sec.forma
+        except sp.SecaoInvalida:
+            pass
+    return sp.contorno(sp.SecaoPeca(), largura, altura), ""
+
+
+def _trechos(viga, entrada, x0: float, x1: float, dentes=(None, None)) -> tuple[TrechoPeca, ...]:
     """Os trechos de seção (e de desnível do topo) constante entre x0 e x1, medidos da ponta da peça."""
+    from estructo.geometria import secoes_pecas as sp
     from estructo.geometria.solidos import deslocamento_do_centroide
     from estructo.modelo.elementos import excentricidade_do_trecho
     vertices = _vertices(entrada)
-    posicoes = (*(s for s, *_ in (*entrada.secoes, *entrada.desniveis)), *vertices)
-    cortes = sorted({x0, x1, *(s for s in posicoes if x0 + TOL < s < x1 - TOL)})
+    dente_0, dente_1 = (d or (0.0, 0.0) for d in dentes)
+    macico = float(viga.peca_macico) if viga.secao_peca == sp.I else 0.0
+    posicoes = (*(s for s, *_ in (*entrada.secoes, *entrada.desniveis)), *vertices, x0 + dente_0[0], x1 - dente_1[0],
+                x0 + macico, x1 - macico)
+    cortes = [x0]
+    for s in (*sorted(s for s in posicoes if x0 + TOL < s < x1 - TOL), x1):
+        if s - cortes[-1] > TOL:
+            cortes.append(s)
     saida: list[TrechoPeca] = []
     for a, b in zip(cortes, cortes[1:]):
         meio = (a + b) / 2
@@ -312,12 +374,23 @@ def _trechos(viga, entrada, x0: float, x1: float) -> tuple[TrechoPeca, ...]:
         topo = 0.0 if entrada.inclinacao else -_topo(viga, entrada, meio)     # a rampa é moldada deitada, topo reto
         eixo = deslocamento_do_centroide(largura, viga.alinhamento,
                                          excentricidade_do_trecho(viga, sum(1 for s in vertices if s < meio)))
-        t = TrechoPeca(a - x0, b - x0, eixo - largura / 2, eixo + largura / 2, topo - altura, topo, largura * altura)
-        if saida and all(abs(getattr(t, c) - getattr(saida[-1], c)) < TOL for c in ("u0", "u1", "v0", "v1")):
+        dente = dente_0[1] if meio < x0 + dente_0[0] else dente_1[1] if meio > x1 - dente_1[0] else 0.0
+        contorno, secao = _contorno(viga, largura, altura, bool(dente) or min(meio - x0, x1 - meio) < macico)
+        if dente:
+            contorno = sp.acima_de(contorno, altura - dente)
+        us, vs = zip(*((u + eixo - largura / 2, v + topo - altura) for u, v in contorno))
+        t = TrechoPeca(a - x0, b - x0, min(us), max(us), min(vs), max(vs), sp.area(contorno),
+                       tuple(zip(us, vs)) if secao else (), secao)
+        if saida and _mesma_secao(saida[-1], t):
             saida[-1] = replace(saida[-1], s1=t.s1)                           # vértice sem mudança de seção
         else:
             saida.append(t)
     return _no_canto(saida)
+
+
+def _mesma_secao(a: TrechoPeca, b: TrechoPeca) -> bool:
+    p, q = a.poligono, b.poligono
+    return len(p) == len(q) and all(math.dist(x, y) < TOL for x, y in zip(p, q))
 
 
 def _no_canto(trechos) -> tuple[TrechoPeca, ...]:
@@ -409,6 +482,14 @@ def avisos(edificio, criterios=(), lista=None) -> list[tuple[str, str]]:
     if dobradas:
         saida.append(("PRE-09", "peças que não são retas em planta; a fôrma sai desenvolvida, com o comprimento pelo eixo: "
                                 f"{_nomes(dobradas)}. Divida a viga na dobra ou marque-a como moldada no local."))
+    sem_calculo = [p.nome for p in lista if any(p.dentes) or any(t.secao for t in p.trechos)]
+    if sem_calculo:
+        saida.append(("PRE-11", "o cálculo do edifício ainda usa a seção retangular b × h, sem o dente, nestas peças; não "
+                                f"use a armadura nem as flechas delas: {_nomes(sem_calculo)}."))
+    de_fora = [p.nome for p in lista if p.dentes_de_fora]
+    if de_fora:
+        saida.append(("PRE-12", "o dente da ponta não cabe na peça e ficou fora do desenho e do peso: "
+                                f"{_nomes(de_fora)}. Reduza o comprimento ou a altura do dente."))
     quebrados = [p.nome for p in lista if p.eixo_quebrado]
     if quebrados:
         saida.append(("PRE-10", "pilares inclinados que mudam de direção entre os lances; o comprimento e o peso saem pelo "

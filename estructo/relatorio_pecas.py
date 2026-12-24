@@ -41,13 +41,21 @@ def pagina(ctx) -> str:
 
 def _linha(g) -> list[str]:
     p = g.peca
-    secoes = dict.fromkeys(f"{pc._numero(t.b * 100, 0)} × {pc._numero(t.h * 100, 0)}" for t in p.trechos)
+    secoes = dict.fromkeys(f"{t.secao} {pc._numero(t.b * 100, 0)} × {pc._numero(t.h * 100, 0)}".strip()
+                           for t in _fora_dos_dentes(p))
     if p.elemento == pc.VIGA:
         meio = "; ".join(dict.fromkeys(_folga(par) for par in sorted(g.folgas)))
     else:
         meio = pc._numero(p.embutimento * 100, 0) if p.embutimento > pc.TOL else "—"
     return [escape(g.nome), str(g.quantidade), escape(", ".join(g.nomes)), ", ".join(secoes), pc._numero(p.comprimento),
             meio, pc._numero(p.volume), pc._numero(p.peso / KN_POR_TF)]
+
+
+def _fora_dos_dentes(p) -> list:
+    """Os trechos sem os dos dentes: a seção da peça é a do corpo dela."""
+    fim = p.comprimento - (p.dentes[1][0] if p.dentes[1] else 0.0)
+    inicio = p.dentes[0][0] if p.dentes[0] else 0.0
+    return [t for t in p.trechos if t.s0 >= inicio - pc.TOL and t.s1 <= fim + pc.TOL]
 
 
 def _folga(par) -> str:

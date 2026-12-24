@@ -310,7 +310,15 @@ def fretagem_no_documento(doc, info: dict, vp, dx: float, dy: float, phi: float 
         caixas = [c for c in (dd.caixa_objeto(o) for o in doc.objetos[:n0]) if c is not None]
         x_det = max(c[2] for c in caixas) + AFASTAMENTO_FRETAGEM * vd.E / 100.0
         y_det = dy + m["h"] / 100.0
-    doc.objetos += detalhe_da_fretagem(m, geo, mu, mt, (x_det, y_det), escala)
+    det = detalhe_da_fretagem(m, geo, mu, mt, (x_det, y_det), escala)
+    if secao:
+        # D-1768: o croqui da transversal e as chamadas saem à esquerda do título (viga de 125: 119 cm) e encostavam nas
+        # chamadas do último estribo da seção; o detalhe anda o que falta para a folga
+        falta = (_direita_da_secao(doc.objetos[:n0], cabos, x_fim, secao) + FOLGA_FRETAGEM * vd.E / 100.0
+                 - min(x for o in det for x in _xs_do_objeto(o)))
+        if falta > 1e-6:
+            det = detalhe_da_fretagem(m, geo, mu, mt, (x_det + falta, y_det), escala)
+    doc.objetos += det
     if not any(n.numero == N_COTAS_DETALHE for n in doc.niveis):
         doc.niveis.append(dd.NivelDesenho(N_COTAS_DETALHE, NOME_COTAS_DETALHE))
     info["fretagem"] = {"marcas": [mu, mt], "phi": phi, "objetos": [o.id for o in doc.objetos[n0:]],
@@ -319,11 +327,33 @@ def fretagem_no_documento(doc, info: dict, vp, dx: float, dy: float, phi: float 
                              "as_nec": round(x.as_nec, 3), "n": x.n_grampos} for x in d.direcoes]} for d in dim]}
 
 
+def _xs_do_objeto(o) -> list[float]:
+    """Os x (m do documento) ocupados pelo objeto: a caixa dele, a largura do texto na horizontal (a caixa do texto é só
+    o ponto de inserção) e, no ferro com a forma desenhada, os pontos da forma."""
+    caixa = dd.caixa_objeto(o)
+    xs = [caixa[0], caixa[2]] if caixa is not None else []
+    if o.ferro is not None and o.ferro.forma_desenhada:
+        xs += [float(p[0]) for p in o.ferro.pontos]
+    a = o.anotacao
+    if a is not None and a.tipo == "Texto" and a.pontos and abs(a.angulo) < 1e-6:
+        from estructo.desenho.fonte_romans import largura_do_texto
+        xs.append(float(a.pontos[0][0]) + largura_do_texto(a.texto, a.altura_texto) * vd.E / 1000.0)
+    return xs
+
+
+def _direita_da_secao(objetos, cabos: set, x_fim: float, secao: list) -> float:
+    """O x da direita da seção da passiva, com as formas dos estribos (à direita do fim da viga)."""
+    formas = [max(xs) for xs in (_xs_do_objeto(o) for o in objetos if o.id not in cabos)
+              if xs and min(xs) > x_fim + 1e-6]
+    return max([c[2] for c in secao] + formas)
+
+
 ESCALA_FRETAGEM = 10             # escala própria (sem a seção da passiva no documento, chamada solta)
 NOTA_FRETAGEM = ("(U e transversais", "nas duas pontas da viga)")
 SEGUNDA_LINHA = 0.5             # cm de papel entre a 1ª e a 2ª linha de cotas do detalhe da fretagem
 FOLGA_CROQUI = 0.25             # cm de papel entre as cotas e a medida da perna do croqui do U
 AFASTAMENTO_FRETAGEM = 1.6       # cm de papel entre a seção da passiva e o detalhe da fretagem
+FOLGA_FRETAGEM = 0.4             # cm de papel, no mínimo, entre a seção da passiva e o que sai à esquerda do título
 TITULO_FRETAGEM = "Det. Fretagem"          # como o «Corte A» da seção da passiva (Eng. Rodrigo, 06/12/2026)
 TRECHO_FRETAGEM = 50.0           # cm da viga mostrados da face para dentro
 

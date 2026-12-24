@@ -41,6 +41,8 @@ from estructo.analitico import molas_blocos as mbl
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.fundacoes.interacao import capacidade
 from estructo.fundacoes.interacao import modelo_conjunto as mc
+from estructo.fundacoes.interacao import tensoes as te
+from estructo_ui.janelas.bacia_recalques import PainelBacia
 from estructo_ui.janelas.figura_fuste import DIAGRAMAS, FiguraFuste
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, pintar
@@ -268,15 +270,28 @@ class JanelaInteracao(QDialog):
         self.texto_armadura.setStyleSheet("font-weight:600;")
         coluna.addWidget(self.texto_armadura)
         coluna.addWidget(self.tabela_armadura, 1)
+        self.aba_armadura = aba
         self.abas.addTab(aba, "Armadura do fuste")
-        self.abas.currentChanged.connect(self._armadura)
+        self.aba_tensoes = QWidget()
+        coluna = QVBoxLayout(self.aba_tensoes)
+        self.texto_tensoes, self.tabela_tensoes = QLabel(), self._tabela("tensoesInteracao")
+        self.texto_tensoes.setObjectName("textoTensoes")
+        self.texto_tensoes.setWordWrap(True)
+        coluna.addWidget(self.texto_tensoes)
+        coluna.addWidget(self.tabela_tensoes, 1)
+        self.abas.addTab(self.aba_tensoes, "Tensões")
+        self.bacia = PainelBacia(self._tabela, self._preencher)
+        self.abas.addTab(self.bacia, "Bacia de recalques")
+        self.abas.currentChanged.connect(self._da_aba)
         col.addWidget(self.abas, 1)
         divisor.addWidget(baixo)
         divisor.setSizes([230, 580])
         self.tabela_blocos.itemSelectionChanged.connect(self._trocou_bloco)
         self.tabela_blocos.itemDoubleClicked.connect(self._na_planta)
         self.tabela_estacas.itemSelectionChanged.connect(self._detalhe)
-        self.tabela_estacas.itemSelectionChanged.connect(self._armadura)
+        self.tabela_estacas.itemSelectionChanged.connect(self._da_aba)
+        for campo in (self.combinacao, self.molas):
+            campo.currentIndexChanged.connect(self._da_aba)
         for campo in (self.combinacao, self.molas, self.plano):
             campo.currentIndexChanged.connect(self._detalhe)
         return divisor
@@ -468,12 +483,51 @@ class JanelaInteracao(QDialog):
         self._preencher(self.tabela_estacas, ("Estaca", "X\n(cm)", "Y\n(cm)", f"Nk máx.\n({f})", f"Nk mín.\n({f})", "Nk/Adm.",
                                               "Recalque\n(mm)"), linhas)
         self._detalhe()
-        self._armadura()
+        self._da_aba()
 
-    def _armadura(self, *_a) -> None:
-        """Só calcula com a aba à vista."""
-        if self.abas.currentIndex() != self.abas.count() - 1:
+    def _da_aba(self, *_a) -> None:
+        """A armadura, as tensões e a bacia só se calculam com a aba à vista."""
+        aba = self.abas.currentWidget()
+        if aba is self.aba_armadura:
+            self._armadura()
+        elif aba is self.aba_tensoes:
+            self._tensoes()
+        elif aba is self.bacia:
+            self.bacia.mostrar(self.modelo, self.combinacao.currentData(), self.molas.currentData())
+
+    def _tensoes(self) -> None:
+        e, i = self._escolhido(self.tabela_blocos), self._escolhido(self.tabela_estacas)
+        if e is None or i is None:
+            self.texto_tensoes.setText("")
+            self._preencher(self.tabela_tensoes, (), [])
             return
+        nome = self.combinacao.currentData()
+        t, u = te.da_estaca(self.modelo, e.id, i, nome, self.molas.currentData()), un.unidade_de_apresentacao("pressao")
+
+        def p(v: float) -> str:
+            return _n(un.em_apresentacao(v, "pressao"), 2)
+
+        def mpa(v: float) -> str:
+            return _n(v / 1000.0, 1)
+        varios = len(self.modelo.modelos) > 1
+        self.texto_tensoes.setText(
+            f"<b>Estaca {e.estacas[i].nome} do bloco {e.nome}</b>, " + (f"na {nome}" if nome else "na envoltória de serviço (característica)")
+            + f". Concreto: de {mpa(t.concreto_min.valor)} a {mpa(t.concreto_max.valor)} MPa na seção sem fissura (compressão positiva), o maior a "
+            f"{_n(t.concreto_max.z, 2)} m da cabeça. O atrito acima da ruptura num trecho mostra que as molas são lineares: a segurança da estaca é a "
+            "da carga admissível.")
+        linhas = []
+        for x in t.trechos:
+            prof = x.ate + e.boca - e.cota
+            solo = next((c.solo for c in e.camadas if prof <= c.base + 1e-9), e.camadas[-1].solo)
+            linhas.append(((f"Atrito de {_n(e.cota - x.de, 2)} a {_n(e.cota - x.ate, 2)}", str(solo), p(x.atrito), p(x.ruptura), f"{_n(100 * x.mobilizado, 0)} %",
+                            x.combinacao, *([NOME_MODELO[x.modelo].capitalize()] if varios else [])), None, None, ""))
+        linhas.append(((f"Ponta em {_n(e.cota - t.ponta.z, 2)}", linhas[-1][0][1], p(t.ponta.valor), p(t.ponta_ruptura), f"{_n(100 * t.ponta_mobilizada, 0)} %",
+                        *((t.ponta.combinacao, *([NOME_MODELO[t.ponta.modelo].capitalize()] if varios else [])) if t.ponta.valor > 0.0 else
+                          ("—", *(["—"] if varios else [])))), None, None, ""))
+        self._preencher(self.tabela_tensoes, ("Trecho (cotas em m)", "Solo", f"Tensão ({u})", f"Na ruptura ({u})", "Mobilizado", "Combinação",
+                                              *(["Molas"] if varios else [])), linhas, (0, 1, 5, 6))
+
+    def _armadura(self) -> None:
         e, i = self._escolhido(self.tabela_blocos), self._escolhido(self.tabela_estacas)
         if e is None or i is None:
             self.texto_armadura.setText("")

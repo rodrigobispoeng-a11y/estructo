@@ -5,7 +5,7 @@
   estaca armada à punção tem detalhe, com a seção redonda.
 - **Comparado com o TQS (EST-RADIER-EST, V26.8.42):** a estaca passou a ter nó próprio, ligado por barras RIGID aos quatro cruzamentos mais perto, e o solo sem
   kx e ky continua prendendo o radier no plano com mola horizontal nas estacas. Cargas das estacas até 1,6 % acima das do TQS.
-- **Diferenças do TQS mantidas até a resposta do Eng. Rodrigo:** a estaca em cima de um cruzamento da malha não perde a mola, e a punção das estacas é
+- **Diferenças do TQS mantidas (Eng. Rodrigo, 24/12/2026; visual também aprovado):** a estaca em cima de um cruzamento da malha não perde a mola, e a punção das estacas é
   verificada (D-2819).
 - **Memória:** só a estaca mais solicitada à punção, ou as que não passam; a tabela das estacas traz a razão de todas.
 - **Revisão independente:** aprovado; corrigidos a estaca a milímetros de um cruzamento (falso mecanismo no solver) e a estaca dentro de um shaft.

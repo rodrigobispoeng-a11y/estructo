@@ -86,7 +86,7 @@ def reacao_na_barra_rigida(proc, viga_id: str, diagramas, s_apoio: float, lado: 
     """kN, a maior reação de cálculo (para cima) que a peça leva ao consolo do apoio em `s_apoio`, no `lado` («antes» ou «depois»)
     dele. Vale a maior entre a da barra rígida da grelha e a dos diagramas de cálculo da viga no ponto de apoio, que vêm do pórtico
     e trazem o vento e as outras ações horizontais; e, nas duas, a da peça articulada, com V = V_articulada + ΔM/L entre os dois
-    pontos de apoio. `da_laje`: {combinação: kN} a somar, da laje que a grelha entrega direto ao pilar (`laje_direto_no_pilar`).
+    pontos de apoio. `da_laje`: {combinação: kN} a somar, da laje junto do pilar que esta peça não leva (`laje_direto_no_pilar`).
     None sem barra rígida nesse apoio."""
     da_laje = da_laje or {}
     from estructo.analitico import combinacoes as can
@@ -145,12 +145,13 @@ def reacao_na_barra_rigida(proc, viga_id: str, diagramas, s_apoio: float, lado: 
 
 
 def laje_direto_no_pilar(proc, pilar_id: str, eixo, apoio, lado: str, dos_dois_lados: bool) -> dict[str, float]:
-    """{combinação do ELU: kN} que as barras de laje entregam ao nó do pilar na grelha, sem passar pela peça (D-2837). A peça termina
-    antes do pilar, e essa faixa pode assentar nela: a favor da segurança, vai inteira ao consolo. Com peça dos dois lados do pilar,
-    cada uma fica com as barras que vêm do lado dela; a que vem por dentro da largura do pilar, entre as faces de `apoio`, conta nas
-    duas, porque a carga dela pode ser de qualquer dos dois vãos. A carga lançada no próprio pilar não é da laje. Só soma: a laje que
-    levanta não alivia o consolo."""
+    """{combinação do ELU: kN} da laje junto do pilar que a peça do `lado` não leva na grelha e que, a favor da segurança, vai também ao
+    consolo dela (D-2837): a que chega ao nó do pilar e a que chega à ponta da peça do outro lado dele, na largura do pilar. A linha
+    da malha ali é uma só, e a faixa dela pode ser dos dois vãos. Com a mesma viga dos dois lados, a barra que chega ao nó do pilar
+    vindo de fora da largura dele fica só com o consolo do lado dela. A carga lançada no próprio pilar não é da laje. Só soma: a laje
+    que levanta não alivia o consolo."""
     from estructo.analitico.cargas import PAPEL_NO_PILAR
+    from estructo.analitico.portico import _ponto_em
     from estructo.analitico.transferencia import _Corpos
     from estructo.puncao.do_modelo import nos_do_pilar
     from estructo.vigas import leitura as lt
@@ -158,13 +159,29 @@ def laje_direto_no_pilar(proc, pilar_id: str, eixo, apoio, lado: str, dos_dois_l
     snap, corpos = proc.snapshot, _Corpos(proc.snapshot)
     nos = {m for n in nos_do_pilar(snap, pilar_id) for m in corpos.do_no(n)}
     sentido, face_oposta = (-1.0, apoio.s1) if lado == "antes" else (1.0, apoio.s0)
+    centro = _ponto_em(eixo, apoio.centro)
+    angulo = posicao_no_eixo(eixo, centro)[1]
+    cos, sen = math.cos(angulo), math.sin(angulo)
+
+    def local(no_id: str) -> tuple[float, float]:
+        """(ao longo da viga, para o lado da peça; de través) a partir do centro do apoio."""
+        n = snap.no(no_id)
+        x, y = n.x - centro[0], n.y - centro[1]
+        return sentido * (x * cos + y * sen), y * cos - x * sen
+
+    meia = max(apoio.s1 - apoio.centro, apoio.centro - apoio.s0)
+    da_outra = set()
+    for b in snap.barras:
+        for no in (b.no_i, b.no_j) if b.tipo == "grelha_viga" else ():
+            s, t = local(no)
+            if no not in nos and -meia - 1e-3 <= s < -1e-3 and abs(t) <= NO_APOIO:
+                da_outra.add(no)
 
     def do_lado(no_longe: str) -> bool:
-        n = snap.no(no_longe)
-        return not dos_dois_lados or sentido * (posicao_no_eixo(eixo, (n.x, n.y))[0] - face_oposta) >= -1e-3
+        return not dos_dois_lados or local(no_longe)[0] >= sentido * (face_oposta - apoio.centro) - 1e-3
 
     pontas = [(b.id, k) for b in snap.barras if b.tipo == "grelha_laje"
-              for k, no, longe in ((0, b.no_i, b.no_j), (6, b.no_j, b.no_i)) if no in nos and do_lado(longe)]
+              for k, no, longe in ((0, b.no_i, b.no_j), (6, b.no_j, b.no_i)) if no in da_outra or no in nos and do_lado(longe)]
     ids = {b for b, _k in pontas}
     no_pilar: dict[str, float] = {}
     for c in snap.cargas_concentradas:

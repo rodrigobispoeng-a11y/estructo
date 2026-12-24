@@ -122,6 +122,7 @@ LIVRE = (False,) * 6
 UZ = (False, False, True, False, False, False)
 SENO_MINIMO = math.sin(math.radians(10))   # abaixo de 10° entre a linha da malha e a viga, não prolonga
 LARGURA_RETANGULO = 0.12   # m, a partir dela a vigota de vão maciço é retângulo, sem mesa, no .GRE do TQS V26 (D-2632)
+LINHA_NO_EIXO_DO_PILAR = 0.02  # m: do eixo do pilar ao nó da peça que recebe a linha da laje que passa nele (PRE.6b)
 NO_JUNTO_DO_APOIO = 0.01  # m: nó da peça que serve de ponto de apoio (PRE.6b); mais perto que isso, a barra entre os dois seria curta demais
 FATOR_E_RIGID = 10.0     # material RIGID do .GRE do TQS V25: E e G 10 vezes os do concreto (D-2419)
 LADO_RIGID = 1.0         # m, seção 1 do .GRE do TQS V25 (barras RIGID): 1 × 1 m (D-2419)
@@ -241,6 +242,7 @@ class _Gerador:
         self.inst, self.abaixo = insts[idx], (insts[idx - 1] if idx > 0 else None)
         self.k = ocorrencia
         self._ligacoes_pre: dict | None = None
+        self._laje_na_peca: dict[tuple, int] = {}       # PRE.6b: (viga, nó do apoio) → para que lado dele a laje chega à peça
         self._bracos_da_peca: dict[str, dict] = {}      # PRE.6b: viga → {(s do apoio, lado): índice da barra rígida}
         self.z = self.inst.cota - desnivel_do_nivel(self.pav, nivel)
         self.par: dict[str, ct.Parametro] = {}
@@ -3633,6 +3635,10 @@ class _Gerador:
         if perto is not None and perto != s:          # D-1224: usa o nó da estação próxima
             s = perto
             x, y = _ponto_em(eixo, s)
+        lado = self._laje_na_peca.get((v.id, self.zona(v.id, s)))
+        if lado is not None:                          # PRE.6b: a linha no eixo do pilar também chega à peça, e não ao pilar
+            s += lado * LINHA_NO_EIXO_DO_PILAR
+            x, y = _ponto_em(eixo, s)
         self.estacoes[v.id].append((s, "laje", False))
         zona = self.zona(v.id, s)
         return zona if zona is not None else self.no(x, y, origem_no)
@@ -4600,6 +4606,44 @@ class _Gerador:
         return any(a[lig.APOIO] is not None and abs(a["s"] - s) <= lig.NO_APOIO and (not lados or a["lado"] in lados)
                    for a in self.ligacoes_da_planta().get(v.id, ()))
 
+    def pilares_com_a_laje_na_peca(self) -> set[str]:
+        """PRE.6b (D-2837, critério `pre_moldados_consolo_laje_no_pilar`): os pilares em que uma peça assenta e que não apoiam a laje.
+        Ela chega à ponta da peça, até o eixo do pilar, e a carga dela passa pelo consolo; ligada também ao pilar, a laje faria par com
+        a barra rígida e engastaria a peça. O trecho da viga dentro do pilar deixa de ser um nó só do lado da peça. O pilar com laje do
+        lado oposto ao da peça, sem viga que a receba, continua apoiando a laje."""
+        saida: set[str] = set()
+        if not any(a[lig.APOIO] is not None for x in self.ligacoes_da_planta().values() for a in x) or \
+                cr.valor_efetivo("pre_moldados_consolo_laje_no_pilar", self.projeto.criterios, self.ed.norma, edificio=self.ed.id).valor < 0.5:
+            return saida
+        contornos = [[tuple(map(float, q)) for q in r.contorno]
+                     for r in (pt.ler(x, self.pav.id, self.k) for x in self.pav.lajes) if len(r.contorno) >= 3]
+        for pilar, poli, c in self.pilares:
+            trechos, precisa = [], False
+            for v, _r, eixo in self.vigas:
+                total = pg.comprimento(eixo)
+                for i, (s0, s1, s, no) in enumerate(self.zonas.get(v.id, ())):
+                    if (s0, s1) not in self.zona_pilar.get((v.id, pilar.id), ()):
+                        continue
+                    antes, depois = self.peca_assenta(v, s, "fim"), self.peca_assenta(v, s, "inicio")
+                    if not antes and not depois:
+                        continue
+                    trechos.append((v.id, i, (s if antes else s0, s if depois else s1, s, no)))
+                    for assenta, segue, sentido in ((antes, s1 < total - pg.TOL, 1.0), (depois, s0 > pg.TOL, -1.0)):
+                        if assenta and not segue:
+                            a, b = _ponto_em(eixo, max(s - 0.01, 0.0)), _ponto_em(eixo, min(s + 0.01, total))
+                            u = ((b[0] - a[0]) / math.dist(a, b), (b[1] - a[1]) / math.dist(a, b))         # direção da viga no apoio
+                            d = sentido * (max(sentido * ((q[0] - c[0]) * u[0] + (q[1] - c[1]) * u[1]) for q in poli) + 0.05)
+                            q = (c[0] + d * u[0], c[1] + d * u[1])
+                            precisa = precisa or (any(pg.ponto_no_poligono(q, k) == pg.DENTRO for k in contornos) and not any(
+                                pg.ponto_no_poligono(q, f) != pg.FORA for _v, _x, _e, fx in self.faixas for f in fx))
+            if trechos and not precisa:
+                saida.add(pilar.id)
+                for viga_id, i, zona in trechos:
+                    self.zonas[viga_id][i] = zona
+                    if zona[0] == zona[2] or zona[1] == zona[2]:
+                        self._laje_na_peca[(viga_id, zona[3])] = 1 if zona[1] == zona[2] else -1
+        return saida
+
     def alem_do_apoio_da_peca(self, viga_id: str, ponto) -> bool:
         """PRE.6b (D-2837): o `ponto` do eixo está entre o apoio e o ponto em que a peça pré-moldada assenta. Ali a laje não se liga ao
         pilar por barra curta ou rígida: o par com a barra rígida da peça a engastaria, e ela gira no ponto de apoio."""
@@ -5360,8 +5404,11 @@ class _Gerador:
         self._trechos_no_pilar: set = set()
         self._faces_da_malha: set = set()     # D-2125: nós das faces das linhas que atravessam o pilar
         self._malha_pilar: dict = {}          # D-2125: pilar → linhas guardadas por `dentro_do_pilar`
+        pilares, da_peca = self.pilares, self.pilares_com_a_laje_na_peca()
+        self.pilares = [x for x in pilares if x[0].id not in da_peca]        # PRE.6b: a laje passa por eles e chega só à peça
         self.lajes()
         self.malha_dentro_dos_pilares()
+        self.pilares = pilares
         self.unir_nos_nos_apoios_g11()
         self.molas_g11()
         self.barras_das_vigas()

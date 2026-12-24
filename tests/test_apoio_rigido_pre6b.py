@@ -379,6 +379,7 @@ def test_puncao_desconta_a_peca_que_chega_pela_barra_rigida():
     (e o que resta à reação é a barra rígida)."""
     from estructo.puncao import do_modelo as pdm
     p, e, v = _com_laje()
+    _criterio(p, e, "pre_moldados_consolo_laje_no_pilar", 0.0)            # com ele, nenhuma barra de laje chega ao pilar
     proc = _processada(p, e)
     pilar = e.pilares[0]
     com, sem = (pdm.esforcos_do_pilar(proc, pilar.id, (0.0, 0.0), vigas) for vigas in ({v.id}, set()))
@@ -434,32 +435,33 @@ def test_consolos_das_pontas_com_o_pilar_do_meio_sem_consolo(fator):
 
 def test_consolo_recebe_a_laje_que_cai_no_pilar():
     """Laje de 12 cm nas duas vigas, peso próprio articulado: os quatro consolos levam o peso todo, 1,4 · (48 + 139,2) = 262,1 kN,
-    com a faixa que a grelha entrega direto ao pilar. Com o critério desligado, essa faixa falta."""
+    porque a laje chega só às peças. Com o critério desligado, a faixa junto do pilar vai direto a ele e falta."""
     from estructo.aplicacoes import consolos_do_modelo as cdm
     p, e, _v = _com_laje()
     r = [x.reacao for x in cdm.calcular(p, e, {})]
     total = 1.4 * (48.0 + 139.2)
-    assert sum(r) == pytest.approx(total, rel=1e-3)
+    assert sum(r) == pytest.approx(total, rel=1e-3) and max(r) < 1.05 * total / 4
     _criterio(p, e, "pre_moldados_consolo_laje_no_pilar", 0.0)
     assert sum(x.reacao for x in cdm.calcular(p, e, {})) < 0.95 * total
 
 
-def test_carga_no_topo_do_pilar_nao_conta_como_laje():
-    """500 kN lançados no centro do P1, onde a grelha os põe na ponta de uma barra de laje: a parcela da laje não pode crescer."""
+def test_carga_no_topo_do_pilar_nao_vai_ao_consolo():
+    """500 kN lançados no centro do P1 são do pilar: chegam à reação dele, e os consolos ficam como estavam."""
     from estructo.aplicacoes import consolos_do_modelo as cdm
-    parcelas = []
+    consolos, pilar = [], []
     for fz in (0.0, 500.0):
-        p, e, v = _com_laje()
+        p, e, _v = _com_laje()
         e.pavimentos[1].cargas_pontuais.append(el.CargaPontual(pontos=[(0.0, 0.0)], permanente=[0.0, 0.0, fz, 0.0, 0.0]))
         proc = _processada(p, e)
-        eixo = proc.vigas[v.id].entrada.eixo
-        parcelas.append(max(cdm.laje_direto_no_pilar(proc, e.pilares[0].id, eixo, dg.montar(proc, v.id).apoios[0], "depois", False).values()))
-    assert 10.0 < parcelas[0] < 20.0 and parcelas[1] <= parcelas[0]
+        consolos.append([x.reacao for x in cdm.calcular(p, e, {e.pavimentos[1].id: proc})])
+        pilar.append(_reacao_na_base(p, e, "Permanente"))
+    assert consolos[1] == pytest.approx(consolos[0], rel=1e-6)
+    assert pilar[1] - pilar[0] == pytest.approx(500.0, rel=1e-3)
 
 
 def test_laje_no_pilar_do_meio_vai_ao_consolo_do_lado_dela():
-    """Dois vãos de 8 m com a laje só no segundo: o que ela entrega ao pilar do meio não vai ao consolo do primeiro vão, que fica com
-    os 16,8 kN da viga dele (a faixa no eixo do pilar conta nos dois)."""
+    """Dois vãos de 8 m com a laje só no segundo: o consolo do primeiro fica com os 16,8 kN da viga dele, e os dois do segundo, com a
+    laje e a viga."""
     from estructo.aplicacoes import consolos_do_modelo as cdm
     p, e = pre_moldado_continuo((0.0, 8.0, 16.0), 16.0, ((0, 0), (1, 180), (1, 0), (2, 180)))
     pav = e.pavimentos[1]
@@ -469,13 +471,14 @@ def test_laje_no_pilar_do_meio_vai_ao_consolo_do_lado_dela():
         novo.id, novo.nome, novo.y = f"{q.id}-6", f"{q.nome}B", 6.0
         e.pilares.append(novo)
     pav.lajes.append(el.Laje("L1", contorno=[(8.0, 0.0), (16.0, 0.0), (16.0, 6.0), (8.0, 6.0)], espessura=0.12))
-    proc = _processada(p, e)
-    v = pav.vigas[0]
-    antes, depois = (max(cdm.laje_direto_no_pilar(proc, e.pilares[1].id, proc.vigas[v.id].entrada.eixo, dg.montar(proc, v.id).apoios[1], lado, True).values())
-                     for lado in ("antes", "depois"))
-    assert depois > 0.0 and antes <= depois
-    c = cdm.calcular(p, e, {pav.id: proc})
-    assert c[1].reacao == pytest.approx(16.8 + antes, rel=0.02) and c[2].reacao + c[3].reacao >= 1.4 * (24.0 + 139.2 / 2) * 0.97
+    c = cdm.calcular(p, e, {})
+    assert c[1].reacao == pytest.approx(16.8, rel=0.02) and c[2].reacao + c[3].reacao >= 1.4 * (24.0 + 139.2 / 2) * 0.97
+
+
+def _reacao_na_base(p, e, caso):
+    """Σ das reações verticais do pórtico no caso, com a grelha transferida."""
+    t = transferencia.transferir_edificio(p, e, cargas.carregar_portico(p, e, pt.gerar(p, e))).portico
+    return sum(z[2] for z in ss.resolver_snapshot(t, caso).reacoes.values())
 
 
 def _continua_com_laje(dx=0.0, giro=0.0, b_pilar=None):
@@ -516,22 +519,44 @@ def _continua_com_laje(dx=0.0, giro=0.0, b_pilar=None):
 @pytest.mark.parametrize("dx", (0.0, 0.10, 0.20))
 def test_consolos_do_pilar_do_meio_levam_cada_um_a_sua_laje(dx):
     """Dois vãos iguais: cada peça leva 3 · 8 + 5 · 8 · 2,9 = 140 kN, e cada consolo do pilar do meio, 1,4 · 140/2 = 98 kN, onde quer que
-    caia a linha da malha dentro do pilar. A linha dentro do pilar conta nos dois consolos: o excesso, a favor da segurança, chega a
-    metade quando caem duas linhas nele."""
+    caia a linha da malha dentro do pilar. A linha dentro do pilar conta nos dois consolos, com excesso a favor da segurança."""
     from estructo.aplicacoes import consolos_do_modelo as cdm
     p, e = _continua_com_laje(dx)
     r = {x.consolo.nome: x.reacao for x in cdm.calcular(p, e, {})}
-    assert r["C2"] >= 98.0 and r["C3"] >= 98.0 and max(r["C2"], r["C3"]) < 98.0 * 1.6
+    assert r["C2"] >= 98.0 and r["C3"] >= 98.0 and max(r["C2"], r["C3"]) < 98.0 * 1.25
 
 
 @pytest.mark.parametrize("giro", (0.0, 15.0, 30.0, 45.0, 60.0))
 def test_peca_articulada_nao_ganha_engaste_da_laje_no_pilar(giro):
-    """Planta girada, pilares de 1,00 × 0,40 e ligação articulada: o momento da viga é nulo nos pontos de apoio, a 0,50 + 0,4 · 2/3 =
+    """Com a laje também no pilar (critério desligado). Planta girada, pilares de 1,00 × 0,40 e ligação articulada: o momento da viga é nulo nos pontos de apoio, a 0,50 + 0,4 · 2/3 =
     0,7667 do eixo do pilar. A linha oblíqua da laje que cruza a viga a 1 cm da face do pilar não pode escorar a ponta da peça nele: o
     par com a barra rígida seria um engaste, e tiraria positivo do vão."""
     p, e = _continua_com_laje(giro=giro, b_pilar=1.0)
+    _criterio(p, e, "pre_moldados_consolo_laje_no_pilar", 0.0)
     proc = _processada(p, e)
     for v in e.pavimentos[1].vigas:
         for m in (c for c in dg.montar(proc, v.id).grandezas["M"].curvas if c.tipo == "ELU"):
             pontos = [(s, y) for s, y in zip(m.s, m.valores) if (s <= 7.234 or s >= 8.766)]
             assert min(y for _s, y in pontos) > -0.06 * max(y for _s, y in pontos), (v.nome, giro)
+
+
+@pytest.mark.parametrize("modelo", ("IV", "VI"))
+@pytest.mark.parametrize("giro, dx, b_pilar", ((0.0, 0.0, None), (0.0, 0.05, 1.0), (15.0, 0.16, 1.0), (20.0, 0.15, 1.0), (30.0, 0.08, 0.6),
+                                               (45.0, 0.0, 1.0), (60.0, 0.24, 1.0)))
+def test_o_pilar_recebe_a_reacao_vezes_a_distancia(giro, dx, b_pilar, modelo):
+    """O pilar de ponta recebe R · e, com R = 1,4 · (3 · 8 + 5 · 8 · 2,9)/2 = 98 kN e e = meia largura do pilar + 0,4 · 2/3, no sentido
+    que a peça puxa, também na planta girada, em que a malha oblíqua corta a peça junto do pilar."""
+    p, e = _continua_com_laje(dx, giro, b_pilar)
+    e.modelo_estrutural = modelo
+    t = transferencia.transferir_edificio(p, e, cargas.carregar_portico(p, e, pt.gerar(p, e))).portico
+    casos = [ss.resolver_snapshot(t, c.id) for c in t.casos if c.id in ("PP", "Permanente")]
+    cos, sen = math.cos(math.radians(giro)), math.sin(math.radians(giro))
+    for q, sentido in zip((e.pilares[i] for i in (0, 2, 3, 5)), (1, -1, 1, -1)):
+        momento = 0.0
+        for b in t.barras:
+            if b.origem and b.origem[0].elemento_id == q.id and b.origem[0].motivo == "lance_pilar":
+                for k, no in ((3, b.no_i), (9, b.no_j)):
+                    if abs(t.no(no).z - 4.0) < 1e-6:
+                        mx, my = (1.4 * sum(r.esforcos[b.id][k + j] * r.eixos[b.id][j][g] for r in casos for j in range(3)) for g in (0, 1))
+                        momento += sentido * (my * cos - mx * sen)
+        assert momento == pytest.approx(98.0 * ((b_pilar or 0.4) / 2 + 0.4 * 2 / 3), rel=0.15), (q.nome, giro)

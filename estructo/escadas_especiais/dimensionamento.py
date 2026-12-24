@@ -601,8 +601,11 @@ def _dimensionar_laje(e: an.EscadaEspecial, par: Parametros, m: an.Malha, casos:
     f_elu, f_freq = (_matriz(combinacoes(partes, *a), nomes) for a in (("ELU",), ("ELS", par.psi1)))
     el_elu, el_freq = (np.tensordot(f, elem, axes=1) for f in (f_elu, f_freq))
     minima = 100 * rho_min_tabela(fck) * 100 * h                           # cm²/m (Tabela 17.3)
-    for trecho, filas in zip(m.nomes, m.faixas):
+    # em L, as barras do 2º lance entram por baixo no patamar e as da direção 1 dele assentam sobre elas: o patamar vai por último (D-2803)
+    for trecho, filas in sorted(zip(m.nomes, m.faixas), key=lambda x: e.tipo == "Em L" and x[0] == "Patamar"):
         lance = trecho in an.SECIONAVEIS
+        embaixo = max((max(x.bitola, x.bitola_extra if any(x.extras) else 0.0) for x in r.malhas if x.trecho == "Lance 2" and x.direcao == 1),
+                      default=0.0) if e.tipo == "Em L" and trecho == "Patamar" else 0.0
         fa = {d: (_faixas(m, filas, el_elu, d, r.faixa), _faixas(m, filas, el_freq, d, r.faixa)) for d in (1, 2)}
         l1, l2 = _tamanhos(m, filas)
         comprimentos = {1: float(l2.mean(axis=0).sum()), 2: float(l1.mean(axis=1).sum())}    # em que as barras de cada direção se repartem
@@ -622,7 +625,7 @@ def _dimensionar_laje(e: an.EscadaEspecial, par: Parametros, m: an.Malha, casos:
         fi1, fi2 = 10.0, 8.0
         for volta in range(12):                            # a altura útil de cada direção depende da bitola da outra
             longs = _escolher(e, par, r, trecho, 1, fa[1], fi2, minima, BITOLAS_LONG, _limite_s(h), pontos, comprimentos[1],
-                              cortar if lance else None)
+                              cortar if lance else None, embaixo)
             if longs is None:
                 return r
             principal = max(x.area for x in longs)
@@ -648,7 +651,9 @@ def _dimensionar_laje(e: an.EscadaEspecial, par: Parametros, m: an.Malha, casos:
                 r.aproveitamento[trecho] = max(r.aproveitamento[trecho],
                                                aproveitamento_da_secao(secao_do_lance(e, par, *longs, fi2, True), _casco(np.array(meio))))
         for d, par_malhas in ((1, longs), (2, trans)):
-            r.cortantes.append(_cortante(e, par, m, filas, el_elu, trecho, d, r.faixa, par_malhas, fi1, fi2))
+            r.cortantes.append(_cortante(e, par, m, filas, el_elu, trecho, d, r.faixa, par_malhas, fi1, max(fi2, embaixo) if d == 1 else fi2))
+    for lista in (r.malhas, r.cortantes):
+        lista.sort(key=lambda x: m.nomes.index(x.trecho))
     for c in r.cortantes:
         if c.aproveitamento > 1 + 1e-9:
             r.recusas.append(f"{c.trecho}: força cortante na direção {c.direcao} acima da resistente sem estribos (19.4.1), "
@@ -662,9 +667,10 @@ def _dimensionar_laje(e: an.EscadaEspecial, par: Parametros, m: an.Malha, casos:
 
 
 def _escolher(e, par, r: Resultado, trecho: str, direcao: int, faixas, fi_fora: float, minima: float, bitolas, s_max: float,
-              pontos, comprimento: float, cortar=None) -> list[Malha] | None:
+              pontos, comprimento: float, cortar=None, embaixo: float = 0.0) -> list[Malha] | None:
     """[inferior, superior] de menor área que atende as faixas do miolo e das bordas, as fissuras e, com `pontos`, a seção
-    inteira. As barras transversais dos lances são estribos fechados: as duas faces iguais. None: recusa registrada."""
+    inteira. As barras transversais dos lances são estribos fechados: as duas faces iguais. `embaixo`: mm, bitola de outras barras por
+    fora das da face inferior. None: recusa registrada."""
     h, fck, fyk = e.espessura, e.fck, par.fyk
     maxima, s_min = par.bitola_max or math.inf, S_MIN_FINAS if par.bitola_max else S_MIN
     bitolas = [fi for fi in bitolas if fi <= maxima] or list(bitolas[:1])
@@ -683,7 +689,7 @@ def _escolher(e, par, r: Resultado, trecho: str, direcao: int, faixas, fi_fora: 
     def opcoes(faces, bits):
         saida = []
         for fi in bits:
-            d = h - par.cobrimento - (fi_fora + fi / 2) / 1000
+            d = h - par.cobrimento - (max(fi_fora, embaixo if faces == ("inferior",) else 0.0) + fi / 2) / 1000
             nec = [max(_as(grupos[x][0][k], h, d, fck, fyk) for x in faces) for k in range(3)]
             if d <= h / 2 or not all(map(math.isfinite, nec)):
                 continue

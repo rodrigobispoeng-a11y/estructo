@@ -47,13 +47,31 @@ class MalhaGerada:
     no_do_ponto: dict[int, int] = field(default_factory=dict)   # id do ponto → nó
     eixos: dict[int, np.ndarray] = field(default_factory=dict)  # id da área → linhas e1, e2, e3
     avisos: list[str] = field(default_factory=list)
+    hexas: np.ndarray = field(default_factory=lambda: np.zeros((0, 8), int))       # sólidos: base anti-horária e topo
+    solido: np.ndarray = field(default_factory=lambda: np.zeros(0, int))           # id do sólido de cada um
+
+    @cached_property
+    def _pele(self) -> tuple[np.ndarray, np.ndarray]:
+        from estructo.mef import malha_solidos as ms
+        k = ms.pele(self.hexas)
+        return ms.faces_dos_elementos(self.hexas)[k], k // 6
+
+    @property
+    def pele_quads(self) -> np.ndarray:
+        """As faces de elemento sólido à vista, com a normal para fora."""
+        return self._pele[0]
+
+    @property
+    def pele_dono(self) -> np.ndarray:
+        return self.solido[self._pele[1]]
 
     @cached_property
     def arestas(self) -> np.ndarray:
-        """Lados dos elementos, sem repetir (n, 2)."""
-        if not len(self.quads):
+        """Lados dos elementos (dos sólidos, os à vista), sem repetir (n, 2)."""
+        q = np.concatenate([self.quads, self.pele_quads]) if len(self.hexas) else self.quads
+        if not len(q):
             return np.zeros((0, 2), int)
-        a, b = self.quads.ravel(), np.roll(self.quads, -1, axis=1).ravel()
+        a, b = q.ravel(), np.roll(q, -1, axis=1).ravel()
         n = len(self.nos)
         chave = np.unique(np.minimum(a, b).astype(np.int64) * n + np.maximum(a, b))
         return np.column_stack([chave // n, chave % n])
@@ -70,7 +88,7 @@ class MalhaGerada:
         return k[np.argsort(s[k], kind="stable")]
 
 
-def eixos_da_area(pts: np.ndarray, nome: str = "área") -> np.ndarray:
+def eixos_da_area(pts: np.ndarray, nome: str = "área", dica: str = "; divida-a em triângulos") -> np.ndarray:
     """Eixos locais 1, 2 e 3 (linhas) da área de contorno `pts`, os do SAP2000: o eixo 2 sobe (projeção de Z no plano)
     ou, na área horizontal, é o +Y; o eixo 1 é horizontal; 3 = 1 × 2. O 3 da área inclinada aponta para cima, para a face
     +3 ser sempre a de cima; na vertical, o eixo 1 aponta para +X (ou +Y). Contorno fora de um plano é recusado."""
@@ -82,7 +100,7 @@ def eixos_da_area(pts: np.ndarray, nome: str = "área") -> np.ndarray:
     n /= np.linalg.norm(n)
     diag = np.ptp(pts, axis=0).max()
     if np.abs((pts - pts[0]) @ n).max() > max(1e-4 * diag, TOL):
-        raise ModeloInvalido(f"{nome}: os pontos do contorno não estão num plano; divida-a em triângulos")
+        raise ModeloInvalido(f"{nome}: os pontos do contorno não estão num plano{dica}")
     if abs(n[2]) > 1.0 - 1e-9:
         return np.eye(3)
     e2 = np.array([0.0, 0.0, 1.0]) - n[2] * n
@@ -99,6 +117,9 @@ def _area2(p) -> float:
     p = np.asarray(p, float)
     x, y = p[:, 0], p[:, 1]
     return 0.5 * float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
+
+
+TRECHOS_P_DELTA = 8       # por barra, no mínimo: com 1, a carga crítica da biapoiada sai 22 % acima da de Euler
 
 
 def _dentro(q: np.ndarray, pol: np.ndarray) -> np.ndarray:
@@ -473,6 +494,9 @@ def _malha_grande() -> ModeloInvalido:
 
 # ------------------------------------------------------------------------------------------------ o modelo inteiro
 def gerar(m: Modelo) -> MalhaGerada:
+    if m.solidos:
+        from estructo.mef import malha_solidos as ms
+        return ms.gerar(m)
     h = float(m.malha.tamanho)
     if not h > 0 or m.malha.divisoes_barra < 1:
         raise ModeloInvalido("o tamanho do elemento e as divisões da barra têm de ser positivos")
@@ -498,13 +522,17 @@ def gerar(m: Modelo) -> MalhaGerada:
                 avisos.append(f"A abertura {a.id} não está inteira dentro de nenhuma área do mesmo plano e foi ignorada.")
     # o que fica dentro de cada face: barras, bordas de outras áreas, linhas de carga e de vínculo, pontos
     linhas = [(xyz[b.i], xyz[b.j]) for b in m.barras]
-    linhas += [(xyz[c.a], xyz[c.b]) for c in (*m.cargas_linha, *m.vinculos_linha) if c.a != c.b]
+    linhas += [(xyz[c.a], xyz[c.b]) for c in (*m.cargas_linha, *m.vinculos_linha, *(h for h in m.hidrostaticas if h.a))
+               if c.a != c.b]
     linhas += [(xyz[i], xyz[j]) for a in m.areas if not a.abertura for i, j in zip(a.pontos, a.pontos[1:] + a.pontos[:1])]
     obrig = _Obrigatorios()
     for p in m.pontos:
         obrig.incluir(p.xyz)
+    niveis = _niveis_na_linha(m, xyz)
+    for p in niveis:
+        obrig.incluir(p)
     for f in faces:
-        for a, b in linhas:
+        for a, b in linhas + _niveis_na_area(m, f):
             if f.no_plano(np.array([a, b])).all():
                 for s in _recortar(f, *f.local(np.array([a, b]))):
                     f.linhas.append(s)
@@ -569,13 +597,41 @@ def gerar(m: Modelo) -> MalhaGerada:
         raise _malha_grande()
     # nós comuns: os pontos do modelo primeiro (a posição exata deles), depois os das faces
     ids = [p.id for p in m.pontos]
-    todos_nos = np.concatenate([np.array([xyz[k] for k in ids]).reshape(-1, 3), *nos])
+    todos_nos = np.concatenate([np.array([xyz[k] for k in ids] + niveis).reshape(-1, 3), *nos])
     unicos, inverso = _juntar(todos_nos)
-    q = inverso[np.concatenate(quads) + len(ids)] if quads else np.zeros((0, 4), int)
+    q = inverso[np.concatenate(quads) + len(ids) + len(niveis)] if quads else np.zeros((0, 4), int)
     g = MalhaGerada(unicos, q, np.concatenate(dono) if dono else np.zeros(0, int), [],
                     {k: int(inverso[n]) for n, k in enumerate(ids)}, eixos, avisos)
     _dividir_barras(m, xyz, g)
     return _sem_nos_soltos(m, g)
+
+
+def _niveis_na_linha(m: Modelo, xyz) -> list[np.ndarray]:
+    """Onde o nível da água corta cada linha com pressão hidrostática: ali a carga deixa de ser linear, e a malha tem um nó."""
+    saida = []
+    for c in m.hidrostaticas:
+        if c.a and c.a in xyz and c.b in xyz:
+            a, b = xyz[c.a], xyz[c.b]
+            if min(a[2], b[2]) + TOL < c.nivel < max(a[2], b[2]) - TOL:
+                saida.append(a + (c.nivel - a[2]) / (b[2] - a[2]) * (b - a))
+    return saida
+
+
+def _niveis_na_area(m: Modelo, f: _Face) -> list[tuple[np.ndarray, np.ndarray]]:
+    """A linha do nível da água na área, de borda a borda."""
+    saida = []
+    p = f.global_(f.contorno)
+    for c in m.hidrostaticas:
+        if c.area == f.id and p[:, 2].min() + TOL < c.nivel < p[:, 2].max() - TOL:
+            n = f.eixos[2]
+            d = np.cross(n, (0.0, 0.0, 1.0))
+            d /= np.linalg.norm(d)
+            sobe = np.cross(d, n)                                # no plano da área, perpendicular ao nível
+            o = p[0] + (c.nivel - p[0, 2]) / sobe[2] * sobe
+            t = (p - o) @ d
+            folga = np.ptp(t) * 0.1
+            saida.append((o + (t.min() - folga) * d, o + (t.max() + folga) * d))
+    return saida
 
 
 def _recortar(f: _Face, a: np.ndarray, b: np.ndarray):
@@ -678,7 +734,7 @@ def _dividir_barras(m: Modelo, xyz, g: MalhaGerada) -> None:
             raise ModeloInvalido(f"Barra {b.id}: comprimento nulo")
         ks = g.nos_no_segmento(a, c)
         s = (g.nos[ks] - a) @ (c - a) / L
-        alvo = L / m.malha.divisoes_barra
+        alvo = L / max(m.malha.divisoes_barra, TRECHOS_P_DELTA if m.p_delta else 1)
         seq: list[tuple[int, float]] = [(int(ks[0]), float(s[0]))]
         for k, sk in zip(ks[1:], s[1:]):
             s0 = seq[-1][1]
@@ -697,6 +753,7 @@ def _sem_nos_soltos(m: Modelo, g: MalhaGerada) -> MalhaGerada:
     """Pontos do modelo que não tocam barra nem área saem da malha, com aviso (carga neles é erro)."""
     usado = np.zeros(len(g.nos), bool)
     usado[g.quads.ravel()] = True
+    usado[g.hexas.ravel()] = True
     for t in g.trechos:
         usado[[t.i, t.j]] = True
     if usado.all():
@@ -709,7 +766,7 @@ def _sem_nos_soltos(m: Modelo, g: MalhaGerada) -> MalhaGerada:
         g.avisos.append("Pontos fora da estrutura, ignorados: " + ", ".join(map(str, soltos)) + ".")
     novo = np.cumsum(usado) - 1
     g.nos = g.nos[usado]
-    g.quads = novo[g.quads]
+    g.quads, g.hexas = novo[g.quads], novo[g.hexas]
     for t in g.trechos:
         t.i, t.j = int(novo[t.i]), int(novo[t.j])
     g.no_do_ponto = {k: int(novo[n]) for k, n in g.no_do_ponto.items() if usado[n]}

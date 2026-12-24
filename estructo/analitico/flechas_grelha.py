@@ -345,6 +345,15 @@ def diferenca_de_resultados(a, b):
                    locais=menos(a.locais, b.locais))
 
 
+def diferenca_de_deformadas(a, b, combinacao: str):
+    """A deformada `a` − `b` da mesma viga, estação a estação. Cada uma já vem com a parcela da carga no vão do seu caso
+    (`servico.deformada_da_viga`), que os deslocamentos dos nós de `diferenca_de_resultados` não trazem."""
+    from dataclasses import replace
+    if a.s != b.s:
+        raise ValueError(f"{a.viga_id}: estações diferentes entre o longo prazo e o peso próprio")
+    return replace(a, combinacao=combinacao, w=tuple(x - y for x, y in zip(a.w, b.w)))
+
+
 def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=None) -> FlechasGrelha:
     """As flechas do pavimento (ver o cabeçalho). `proc`: o `vigas.processamento.ProcessamentoGrelha` com as vigas já
     dimensionadas (o do processamento global); sem ele, a grelha é dimensionada aqui, sem a flecha viga a viga.
@@ -415,16 +424,15 @@ def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=Non
     tipos = tipos_dos_casos(proc.snapshot)
     if not any(c == "PP" for c, _f in qp.parcelas):
         avisos.append("sem o caso PP: a flecha das alvenarias não desconta o peso próprio (a favor da segurança)")
-    deformadas_qp = {}
+    deformadas_qp, longas = {}, {}
     for vp in proc.vigas.values():
         if vp.entrada is not None:
             try:
                 f = sv.flechas(sv.deformada_da_viga(nl, vp.viga_id, ocorrencia=ocorrencia), vp.entrada,
                                t0=dif.t0_meses)
                 if longo is not None:
-                    f = pr._diferida_da_grelha(f, sv.flechas(pr.deformada_longa(longo, vp.viga_id,
-                                                                                ocorrencia=ocorrencia), vp.entrada),
-                                               texto_phi)
+                    longas[vp.viga_id] = pr.deformada_longa(longo, vp.viga_id, ocorrencia=ocorrencia)
+                    f = pr._diferida_da_grelha(f, sv.flechas(longas[vp.viga_id], vp.entrada), texto_phi)
                 deformadas_qp[vp.viga_id] = f
             except (ValueError, KeyError, RuntimeError) as erro:
                 avisos.append(f"{vp.nome}: flecha não calculada ({erro})")
@@ -443,16 +451,18 @@ def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=Non
         elif longo is not None and chave == "alvenaria" and comb.parcelas and eg.como_o_tqs(projeto, edificio):
             # D-2605: o peso próprio só, pelos incrementos dele. Com a rigidez do fim da quase permanente ele sairia maior do
             # que a flecha que havia quando a parede foi feita, e a das alvenarias menor
-            res = eg.resolver_incrementos_tqs(proc.snapshot, comb, projeto, edificio, armaduras)[-1].resultado
+            proprio = eg.resolver_incrementos_tqs(proc.snapshot, comb, projeto, edificio, armaduras)[-1]
+            sk, res = proprio.snapshot, proprio.resultado
         else:
             res = ss.resolver_snapshot(sk, comb.nome)
-        if longo is not None and chave == "alvenaria":     # o peso próprio já agiu quando a parede foi feita
+        nl_k = replace(nl, combinacao=comb, snapshot=sk, resultado=res)     # na alvenaria com longo prazo, o peso próprio
+        menos_proprio = longo is not None and chave == "alvenaria"
+        if menos_proprio:                             # o peso próprio já agiu quando a parede foi feita
             res = diferenca_de_resultados(longo.resultado, res)
         w = {n: -float(res.deslocamentos[n][2]) for n in nos if n in res.deslocamentos}
         lajes, campos = flechas_das_lajes(pav, w, nos, nos_da_laje, segmentos_vigas=segmentos, lim_den=den,
                                           com_fluencia=False)
         vigas = []
-        nl_k = replace(nl, combinacao=comb, snapshot=sk, resultado=res)
         for vp in proc.vigas.values():
             if vp.viga_id not in deformadas_qp:
                 continue
@@ -460,8 +470,11 @@ def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=Non
                 vigas += [FlechaVigaVao(vp.viga_id, vp.nome, f.indice, f) for f in deformadas_qp[vp.viga_id]]
                 continue
             try:
-                for f in sv.flechas(sv.deformada_da_viga(nl_k, vp.viga_id, ocorrencia=ocorrencia), vp.entrada,
-                                    lim_den=den):
+                deformada = sv.deformada_da_viga(nl_k, vp.viga_id, ocorrencia=ocorrencia,
+                                                 estacoes_de=longo.snapshot if menos_proprio else None)
+                if menos_proprio:
+                    deformada = diferenca_de_deformadas(longas[vp.viga_id], deformada, comb.nome)
+                for f in sv.flechas(deformada, vp.entrada, lim_den=den):
                     vigas.append(FlechaVigaVao(vp.viga_id, vp.nome, f.indice, f, f.ai))
             except (ValueError, KeyError, RuntimeError) as erro:
                 fl.avisos.append(f"{vp.nome} ({titulo}): flecha não calculada ({erro})")

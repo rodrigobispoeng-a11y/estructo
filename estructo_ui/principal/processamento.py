@@ -502,6 +502,16 @@ class ProcessamentoMixin:
             mensagens.append(mensagem)
             if n_ok < len(vs) and estado == "ok":
                 estado = "aviso"
+        if getattr(r, "incendio", None) is not None:              # INC.3
+            from estructo.incendio import relatorio as ri
+            av.montar_central(self.projeto, e, {av.INCENDIO: r.incendio}, self.central, modelo=modelo_mudou)
+            mensagem = ri.mensagem(r.incendio)
+            self.lista_processamento.addItem(mensagem)
+            mensagens.append(mensagem)
+            if r.incendio.situacao != "Atende" and estado == "ok":
+                estado = "aviso"
+        elif av.INCENDIO in self.central.por_origem:
+            self.central.registrar(av.INCENDIO, [])               # não rodou: a lista do processamento anterior não vale mais
         if r.detalhes is not None:
             mensagem = self._aplicar_detalhes_do_global(e, r)
             if mensagem:

@@ -95,6 +95,7 @@ ETAPA_DO_RESULTADO = {
     "dimensionamento de pilares": 5,
     "dimensionamento de lajes": 5,
     "verificação de flechas": 5,
+    "verificação em situação de incêndio": 5,   # INC.2
     "dimensionamento de blocos": 5,
     "dimensionamento de muros": 5,          # P.6c7c
     "dimensionamento de cortinas": 5,       # P.6h2

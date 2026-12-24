@@ -430,6 +430,15 @@ def _razao_ao_contorno(secao: SecaoConcreto, n: float, mx: float, my: float) -> 
     """|S − C| / |R − C| no plano N = n, com C o centro da amostra da curva Mx-My (interior, pela convexidade da
     curva) e R o ponto da curva na direção de S vista de C. ≤ 1 dentro, 1 no contorno, > 1 fora; infinito se
     nenhum momento resiste em alguma direção neste N. Não depende de a curva envolver M = 0."""
+    en = _elu_nucleo(secao)                      # PG.70: a mesma conta no núcleo compilado, bit a bit
+    if en is not None and hasattr(en, "razao_ao_contorno"):
+        razao = en.razao_ao_contorno(float(n), float(mx), float(my))
+        if razao is not None:
+            return razao
+    return _razao_ao_contorno_py(secao, n, mx, my)
+
+
+def _razao_ao_contorno_py(secao: SecaoConcreto, n: float, mx: float, my: float) -> float:
     try:
         v = _varredura(secao, n)
     except ForaDaCurva:

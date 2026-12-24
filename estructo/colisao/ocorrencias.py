@@ -515,6 +515,7 @@ def verificar(barras, hospedeiros=(), contatos=(), dmax_mm: float = DMAX_PADRAO,
               erro_corda: float = b3.ERRO_CORDA) -> list[Ocorrencia]:
     """Todas as classes (C1 a C5), graves primeiro. Os nós viga–pilar saem de `nos_viga_pilar`."""
     oc = interpenetracoes(barras, contatos, erro_corda) + espacamentos(barras, contatos, dmax_mm, erro_corda)
+    hospedeiros = hp.prismas(hospedeiros)
     if hospedeiros:
         # o tirante (cortina atirantada) atravessa o solo até o bulbo e a cópia de uma peça já verificada (as estacas
         # iguais da cortina, P.6h8e) só entram no choque com as barras (C1/C2)

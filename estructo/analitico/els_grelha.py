@@ -31,10 +31,12 @@ from collections.abc import Mapping
 import numpy as np
 
 from estructo import criterios as cr
+from estructo.analitico import articulacao
 from estructo.analitico import combinacoes as cm
 from estructo.analitico import contrato as ct
 from estructo.analitico.solver import nucleo as nu
 from estructo.analitico.solver import snapshot as ss
+from estructo.analitico.solver import tabela as tb
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.normas import materiais_6118 as m6118
 from estructo.vigas import els
@@ -144,6 +146,10 @@ def _caso_da_combinacao(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, hash
     (forças de alívio) e os engastamentos (hiperestático) dos casos da combinação; antes ficavam de fora e a flecha da
     laje protendida saía sem o cabo. A modal passa False (massa só das cargas)."""
     fatores = dict(c.parcelas)
+    if any(k.articulado for k in snap.casos if k.id in fatores):
+        # PRE.6a (D-2836): numa resolução só, a combinação com o peso próprio fica toda com as pontas articuladas: mais
+        # positivo e mais flecha que somar os casos (hipótese conservadora; exata com o engaste 0 do padrão)
+        snap = articulacao.no_caso_articulado(snap)
     conjuntos = {k.conjunto_id for k in snap.casos if k.id in fatores}
     if len(conjuntos) != 1:
         raise ValueError(f"{c.nome}: casos sem conjunto único de rigidez")
@@ -634,6 +640,9 @@ def combinar_resultados(pares) -> ss.ResultadoSnapshot:
     (c0, r0), *resto = pares
 
     def soma(campo):
+        em_matriz = tb.combinar([(c0, getattr(r0, campo))] + [(c, getattr(r, campo)) for c, r in resto])     # PG.73
+        if em_matriz is not None:
+            return em_matriz
         saida = {k: tuple(c0 * x for x in v) for k, v in getattr(r0, campo).items()}
         for c, r in resto:
             outro = getattr(r, campo)
@@ -712,14 +721,16 @@ def _lajes_protendidas_integras(projeto, edificio) -> frozenset[str]:
 
 def resolver_incrementos_tqs(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edificio,
                              armaduras: dict[str, ArmaduraBarra] | None = None,
-                             inc: IncrementosTQS | None = None) -> tuple[ResultadoNaoLinear | None, ...]:
+                             inc: IncrementosTQS | None = None,
+                             hash_: bool = True) -> tuple[ResultadoNaoLinear | None, ...]:
     """D-2605: a grelha não linear do TQS. A combinação entra em `inc.total` incrementos IGUAIS da carga toda (não por caso);
     cada um é uma resolução linear com a rigidez de `rigidez_tqs` nos momentos acumulados até o anterior (o maior das
     duas pontas da barra), sem iterar, e os deslocamentos e esforços se somam. A barra sem armadura informada fica com
     a taxa mínima na face tracionada, só no estádio II.
 
     Devolve os acumulados no fim dos incrementos da permanente imediata, das demais permanentes e do último (None na
-    parcela sem incrementos), como `resolver_por_parcelas`: o α de cada parcela multiplica os incrementos dela."""
+    parcela sem incrementos), como `resolver_por_parcelas`: o α de cada parcela multiplica os incrementos dela.
+    `hash_` falso (PG.73): também o último sem o hash do snapshot, para quem só lê os deslocamentos (as flechas)."""
     inc = inc or incrementos_do_criterio(projeto, edificio)
     if inc.total < 1 or inc.imediata < 0 or inc.permanentes < 0 or inc.imediata + inc.permanentes > inc.total:
         raise ValueError(f"incrementos da grelha não linear: {inc.imediata} (grelha_nl_incrementos_imediata) + {inc.permanentes} "
@@ -782,11 +793,12 @@ def resolver_incrementos_tqs(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise,
                 usados[bid] = fatores[bid]
             res = rc.resolver(trocadas).completo()
         soma = res if soma is None else combinar_resultados([(1.0, soma), (1.0, res)])
-        no, w = max(((n, -d[2]) for n, d in soma.deslocamentos.items()), key=lambda t: t[1], default=("", 0.0))
-        historia.append(EtapaCarga(k / inc.total, 1, float(w), no, {n: float(-d[2]) for n, d in soma.deslocamentos.items()}))
+        desce = [float(-uz) for uz in tb.coluna(soma.deslocamentos, 2)]
+        no, w = max(zip(soma.deslocamentos, desce), key=lambda t: t[1], default=("", 0.0))
+        historia.append(EtapaCarga(k / inc.total, 1, float(w), no, dict(zip(soma.deslocamentos, desce))))
         if k in marcas:
             ck = replace(c, parcelas=tuple((caso, f * k / inc.total) for caso, f in c.parcelas))
-            sk = _com_fatores(_caso_da_combinacao(snap, ck, hash_=False), base, pr.conjunto, fatores, hash_=k == inc.total)
+            sk = _com_fatores(_caso_da_combinacao(snap, ck, hash_=False), base, pr.conjunto, fatores, hash_=hash_ and k == inc.total)
             avisos = pr.avisos + ([_aviso_sem_tracao(sem_tracao)] if sem_tracao else [])
             if acima_do_mr:
                 avisos.append(f"S4C-PROTENDIDA-INTEGRA: {len(acima_do_mr)} barra(s) de laje protendida passam do momento de "
@@ -794,9 +806,8 @@ def resolver_incrementos_tqs(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise,
             marcados[k] = ResultadoNaoLinear(c if k == inc.total else ck, sk, replace(soma, hash_snapshot=sk.hash),
                                              dict(fatores), k, tuple(avisos), tuple(historia))
         if k < inc.total:
-            for bid in fatores:
-                f = soma.esforcos[bid]
-                fatores[bid] = fator(bid, max(-f[4], f[10], key=abs), res)    # My interno nas pontas i e j
+            for bid, my_i, my_j in zip(fatores, *tb.colunas_de(soma.esforcos, list(fatores), (4, 10))):
+                fatores[bid] = fator(bid, max(-my_i, my_j, key=abs), res)     # My interno nas pontas i e j
     # o último é sempre a combinação inteira, também quando não sobra incremento sem α (imediata + permanentes = total)
     return tuple(marcados[k] if k > a else None for a, k in zip((0,) + marcas[:2], marcas[:2])) + (marcados[inc.total],)
 

@@ -17,6 +17,9 @@ Modelo VI ou na grelha da planta no Modelo IV. Este módulo lê o resultado e ve
 6. armadura: malha corrida nas duas faces pela mínima e reforços intercalados nela, só onde o momento pede (D-2816);
 7. abertura de fissuras (17.3.3.2) com o momento da combinação frequente e a armadura de cada faixa (D-2818).
 
+Radier estaqueado (SE.5, `radier_estacas`): com estacas na laje, as molas delas somam às do solo; saem a carga de cada uma contra a
+admissível, a parcela da carga que vai às estacas e a punção de cada estaca, de baixo para cima (D-2819).
+
 As barras de verdade (dobras, emendas, posições) saem em `radier_armacao`; a prancha, em `aplicacoes.radier_desenho`.
 """
 from __future__ import annotations
@@ -27,6 +30,7 @@ from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 
 from estructo.fundacoes import kv_nspt
+from estructo.fundacoes import radier_estacas as res
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.fundacoes.interacao.capacidade import FATOR_VENTO_BASE
 from estructo.geometria import poligonos as pg
@@ -163,12 +167,15 @@ class Radier:
     contornos: list = field(default_factory=list)                 # [laje, furos...], m
     pilares: list = field(default_factory=list)                   # [(id, nome, contorno na base)]
     posicoes: list = field(default_factory=list)                  # `lajes.armacao.PosicaoLaje`, as barras da prancha
+    estacas: list = field(default_factory=list)                   # `radier_estacas.EstacaResultado`; vazio: radier só no solo
+    parcela_estacas: dict = field(default_factory=dict)           # combinação característica → fração da carga nas estacas
 
     @property
     def ok(self) -> bool:
         return (not self.nao_verificado and self.solo.taxa is not None and self.solo.taxa <= 1.0 + 1e-9 and self.solo.descolada <= 1e-9
                 and self.solo.distorcao <= DISTORCAO_LIMITE and (self.cortante is None or self.cortante.taxa <= 1.0 + 1e-9)
-                and all(p.ok for p in self.puncao) and not any(r.avisos for r in self.reforcos) and self.wk <= self.wk_lim + 1e-9)
+                and all(p.ok for p in self.puncao) and all(e.ok and (e.puncao is None or e.puncao.ok) for e in self.estacas)
+                and not any(r.avisos for r in self.reforcos) and self.wk <= self.wk_lim + 1e-9)
 
     @property
     def wk(self) -> float:
@@ -196,14 +203,20 @@ def _tem_vento(snap, comb) -> bool:
     return any(f and tipos.get(caso) == cb.VENTO for caso, f in comb.parcelas)
 
 
-def ler_solo(proc, laje, kv: float, admissivel: float | None = None, origem: str = "", pilares=()) -> Solo:
+def ler_solo(proc, laje, kv: float, admissivel: float | None = None, origem: str = "", pilares=(), estacas=()) -> Solo:
     """As molas do solo da `laje` em `proc` (snapshot, resultados e combinações). `kv`: kN/m³; a área de cada nó é a mola dele ÷ kv.
-    `pilares`: [(nome, (x, y))]."""
+    `pilares`: [(nome, (x, y))]; `estacas`: as `radier_estacas.EstacaMola` do radier, cuja mola sai da do nó."""
     from estructo.analitico import combinacoes as cm
     from estructo.analitico.grelha import MOTIVO_BASE_ELASTICA
     snap = proc.snapshot
     molas = {v.no: float(dict(v.molas)["UZ"]) for v in snap.vinculos
              if any(o.motivo == MOTIVO_BASE_ELASTICA and o.elemento_id == laje.id for o in v.origem)}
+    por_id = {e.id: e for e in estacas}
+    for v in snap.vinculos if por_id else ():
+        for i in res.ids_no_vinculo(v, laje.id):
+            n = snap.no(v.no)
+            if v.no in molas:                      # a estaca fora do cruzamento da malha tem nó próprio, sem solo
+                molas[v.no] -= por_id[i].rigidez((n.x, n.y, n.z))[2, 2]
     if not molas:
         raise ValueError(f"{laje.nome}: sem molas do solo no modelo.")
     combs = [c for c in proc.combinacoes if c.finalidade == cb.CARACTERISTICA]
@@ -542,22 +555,23 @@ def armar(trechos: list[Trecho], laje, par, pm1: float = 1.0, alfa_e: float = 0.
 
 
 # --- 5: punção ---------------------------------------------------------------------------------------------------------
-def _taxa(malhas, reforcos, direcao: str, caixa, d: float) -> float:
-    """% da armadura de baixo que cruza o pilar mais 3d de cada lado (19.5.3.2), com os reforços que passam do contorno C′ (2d) ou
+def _taxa(malhas, reforcos, direcao: str, caixa, d: float, face: str = INFERIOR) -> float:
+    """% da armadura da `face` tracionada que cruza o pilar mais 3d de cada lado (19.5.3.2), com os reforços que passam do contorno C′ (2d) ou
     acabam em gancho na borda antes dele."""
     x0, x1, y0, y1 = caixa
     (a, b), (sa, sb) = ((y0, y1), (x0, x1)) if direcao == "x" else ((x0, x1), (y0, y1))
     a, b = a - 3.0 * d, b + 3.0 * d
-    malha = next(m for m in malhas if (m.face, m.direcao) == (INFERIOR, direcao))
+    malha = next(m for m in malhas if (m.face, m.direcao) == (face, direcao))
     as_ = malha.as_efetiva
     for r in reforcos:
-        if (r.face, r.direcao) == (INFERIOR, direcao) and (r.ganchos[0] or r.s[0] <= sa - 2.0 * d) and (r.ganchos[1] or r.s[1] >= sb + 2.0 * d):
+        if (r.face, r.direcao) == (face, direcao) and (r.ganchos[0] or r.s[0] <= sa - 2.0 * d) and (r.ganchos[1] or r.s[1] >= sb + 2.0 * d):
             as_ += r.as_efetiva * max(0.0, min(b, r.t[1]) - max(a, r.t[0])) / (b - a)
     return min(2.0, as_ / (100.0 * 100.0 * d) * 100.0)
 
 
-def verificar_puncao(projeto, edificio, pav, laje, pilares, esforcos: dict, malhas, reforcos, par) -> tuple[list, list[str]]:
-    """([PuncaoPilar], o que não foi verificado). `esforcos`: pilar → [(combinação de ELU, N, Mx, My)], a ação do pilar no radier (kN, kN·m, eixos globais)."""
+def verificar_puncao(projeto, edificio, pav, laje, pilares, esforcos: dict, malhas, reforcos, par, face: str = INFERIOR) -> tuple[list, list[str]]:
+    """([PuncaoPilar], o que não foi verificado). `esforcos`: pilar → [(combinação de ELU, N, Mx, My)], a ação do pilar no radier (kN, kN·m, eixos globais).
+    `face`: a tracionada, de baixo no pilar e de cima na estaca (SE.5)."""
     from estructo.puncao import do_modelo as dm
     from estructo.puncao.calcpunc import calculo as calc
     from estructo.puncao.calcpunc import detalhamento as dt
@@ -582,10 +596,10 @@ def verificar_puncao(projeto, edificio, pav, laje, pilares, esforcos: dict, malh
             caixa_g = dm._caixa(poli)
             local = [dm._girar(q, -ang, centro) for q in poli] if ang else poli
             caixa = dm._caixa(local)
-            maior = max(r.bitola for r in (*malhas, *(r for r in reforcos if r.face == INFERIOR)))
+            maior = max(r.bitola for r in (*malhas, *(r for r in reforcos if r.face == face)))
             dx, dy = dm.alturas_uteis(laje.espessura * 100.0, par.cobrimento * 100.0, maior, phi if tipo == pp.ESTRIBO else None)
             d = (dx + dy) / 200.0
-            rho = [_taxa(malhas, reforcos, z, caixa_g, d) for z in ("x", "y")]
+            rho = [_taxa(malhas, reforcos, z, caixa_g, d, face) for z in ("x", "y")]
             if ang:
                 rho = [min(rho)] * 2                 # barras globais num pilar girado (D-506)
             cp.posicao = dm.posicao(pav, caixa, d, ang, centro)
@@ -606,6 +620,35 @@ def verificar_puncao(projeto, edificio, pav, laje, pilares, esforcos: dict, malh
         except ValueError as exc:                    # ErroPuncao é ValueError
             faltam.append(str(exc))
     return saida, faltam
+
+
+def _puncao_das_estacas(projeto, edificio, pav, laje, estacas, pilares, malhas, reforcos, par) -> list[str]:
+    """SE.5: a punção de cada estaca, com a face de cima tracionada; preenche `EstacaResultado.puncao` e devolve o que não foi verificado. A estaca
+    circular entra como o quadrado de mesmo perímetro, que tem os mesmos contornos e vale também perto do bordo; a altura útil conta da cabeça
+    dela. A carga da estaca sob o pilar vai direto a ele, sem punção. O solo e o peso dentro do contorno não descontam (a favor da segurança)."""
+    faltam = []
+    for e in estacas:
+        m = e.mola
+        if any(pg.ponto_no_poligono((m.x, m.y), poli) != pg.FORA for *_r, poli in pilares):
+            continue
+        if max((n for _c, n, _mx, _my in e.elu), default=0.0) <= 0.0:
+            faltam.append(f"{e.nome}: estaca sem compressão nas combinações de ELU: arrancamento não verificado")
+            continue
+        a = res.lado_equivalente(m.diametro) / 2.0
+        poli = [(m.x - a, m.y - a), (m.x + a, m.y - a), (m.x + a, m.y + a), (m.x - a, m.y + a)]
+        apoio = SimpleNamespace(id=m.id, nome=e.nome, forma="Retangular"), SimpleNamespace(poligono=None), poli
+        if any(n < 0.0 for _c, n, _mxz, _myz in e.elu):
+            faltam.append(f"{e.nome}: estaca tracionada em combinação de ELU: arrancamento não verificado")
+        # engastada: o momento da cabeça com os dois sentidos; o do plano yz gira em torno de X e o do plano xz, em torno de Y
+        acoes = []
+        for c, n, mxz, myz in e.elu:
+            sentidos = ((1, 1), (1, -1), (-1, 1), (-1, -1)) if abs(mxz) + abs(myz) > 1e-6 else ((1, 1),)
+            acoes += [(c, n, sx * myz, sy * mxz) for sx, sy in sentidos]
+        embutida = replace(laje, espessura=laje.espessura - (laje.espessura / 2.0 - m.braco))
+        feitas, erros = verificar_puncao(projeto, edificio, pav, embutida, [apoio], {m.id: acoes}, malhas, reforcos, par, SUPERIOR)
+        e.puncao = feitas[0] if feitas else None
+        faltam += [t if t.startswith(e.nome) else f"{e.nome}: {t}" for t in erros]
+    return faltam
 
 
 def _alcance_da_puncao(p) -> float:
@@ -631,6 +674,7 @@ def dimensionar(projeto, edificio, pav, laje, proc, esforcos: dict, kv: float, a
     from estructo.geometria.solidos import contorno_do_pilar
     from estructo.lajes import processamento as lp
     from estructo.lajes.cortante_rpu import vrd1
+    from estructo.modelo import desnivel_do_nivel
     from estructo.puncao.do_modelo import _crit
     par = replace(lp.parametros(projeto, edificio, pav), bitolas=BITOLAS, cobrimento=cobrimento(edificio))
     h = float(laje.espessura)
@@ -646,7 +690,9 @@ def dimensionar(projeto, edificio, pav, laje, proc, esforcos: dict, kv: float, a
         poli = [tuple(q[:2]) for q in contorno_do_pilar(p, lance)]
         if pg.ponto_no_poligono(pg.centroide(poli), contorno) != pg.FORA:
             pilares.append((p, lance, poli))
-    solo = ler_solo(proc, laje, kv, admissivel, origem, [(p.nome, pg.centroide(poli)) for p, _l, poli in pilares])
+    molas = res.do_radier(projeto, edificio, pav, laje, float(pav.cota) - desnivel_do_nivel(pav, laje.nivel_auxiliar))
+    solo = ler_solo(proc, laje, kv, admissivel, origem, [(p.nome, pg.centroide(poli)) for p, _l, poli in pilares], molas)
+    estacas = res.ler(proc, laje, molas) if molas else []
     trechos, cortantes = ler_esforcos(proc, laje, [poli for *_r, poli in pilares])
     from estructo.fundacoes import radier_armacao as rar
     from estructo.fundacoes.blocos import fissuracao as fs
@@ -654,17 +700,31 @@ def dimensionar(projeto, edificio, pav, laje, proc, esforcos: dict, kv: float, a
     malhas, reforcos = armar(trechos, laje, par, float(_crit(projeto, edificio, "lajes_faixas_pm1", pav.id)),
                              fs.alfa_e(par.fck), wk_lim)
     puncao, faltam = verificar_puncao(projeto, edificio, pav, laje, pilares, esforcos, malhas, reforcos, par)
+    faltam += _puncao_das_estacas(projeto, edificio, pav, laje, estacas, pilares, malhas, reforcos, par)
     # cortante: a menor d e a menor taxa das malhas de baixo; k = 1,6 − d, no mínimo 1 (toda a malha chega ao apoio)
     dv = min(m.d for m in malhas)
     resistente = vrd1(dv, par.fck, 0.0, min(m.as_efetiva for m in malhas) / (1e4 * dv), max(1.0, 1.6 - dv))
     alcance = {p.pilar_id: _alcance_da_puncao(p) for p in puncao}
     regioes = [(poli, max(2.0 * dv, alcance.get(p.id, 0.0))) for p, _l, poli in pilares]
+    for e in estacas:
+        a, m = res.lado_equivalente(e.mola.diametro) / 2.0, e.mola
+        regioes.append(([(m.x - a, m.y - a), (m.x + a, m.y - a), (m.x + a, m.y + a), (m.x - a, m.y + a)],
+                        max(2.0 * dv, _alcance_da_puncao(e.puncao) if e.puncao is not None else 0.0)))
     pontos = [PontoCortante(x, y, v, resistente) for x, y, v in cortantes if all(_distancia((x, y), poli) >= r - 1e-9 for poli, r in regioes)]
     avisos = []
     if solo.admissivel is None:
         avisos.append("tensão admissível não informada e sem sondagem: a tensão no solo não foi verificada")
     if solo.descolada > 1e-9:
         avisos.append(f"o radier levanta em {solo.descolada * 100:.0f}% da área; a análise é linear e as tensões do resto aumentam".replace(".", ","))
+    for e in estacas:
+        if e.taxa is None:
+            faltam.append(f"{e.nome}: {'tração' if e.carga_minima < 0.0 else 'carga'} na estaca sem capacidade admissível para comparar")
+    avisos += dict.fromkeys(a for e in estacas for a in e.mola.avisos)
+    if any(e.mola.kh > 0.0 for e in estacas) and max((*(getattr(laje, "base_elastica_horizontal", None) or ()), 0.0)) <= 0.0:
+        avisos.append("o solo sem kx e ky prende o radier no plano: a força horizontal fica nele; informe kx e ky para reparti-la com as estacas")
+    if any(max(e.horizontais.values()) > 1.0 for e in estacas):
+        avisos.append(f"força horizontal de até {max(max(e.horizontais.values()) for e in estacas):.1f} kN na cabeça das estacas: a armadura do fuste "
+                      "para ela não é calculada aqui".replace(".", ",", 1))
     contornos = contornos_livres(laje)
     area = area_livre(laje)
     if any(m.wk > wk_lim + 1e-9 for m in malhas):
@@ -674,7 +734,7 @@ def dimensionar(projeto, edificio, pav, laje, proc, esforcos: dict, kv: float, a
     posicoes, av = rar.posicoes(malhas, reforcos, contornos, h, par, [poli for *_r, poli in pilares])
     return Radier(laje.id, laje.nome, solo, trechos, malhas, reforcos, max(pontos, key=lambda p: p.taxa, default=None), puncao,
                   rar.peso(posicoes), area * h, avisos + av, faltam, pav.id, h, par.cobrimento, par.fck, kv, wk_lim, contornos,
-                  [(p.id, p.nome, poli) for p, _l, poli in pilares], posicoes)
+                  [(p.id, p.nome, poli) for p, _l, poli in pilares], posicoes, estacas, res.parcela_das_estacas(estacas, solo) if estacas else {})
 
 
 def _primeiro_trecho(edificio, pilar):

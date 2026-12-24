@@ -196,6 +196,8 @@ def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
                                 juntar_parte_positivos=bool(v("vigas_juntar_parte_positivos")),
                                 # D-2001: ponta das barras de baixo nos apoios internos sem continuidade (CAL.10)
                                 positivo_apoio_interno=str(v("vigas_positivo_apoio_interno")),
+                                # D-2704: positivos contínuos no apoio interno com momento positivo (CAL.17)
+                                positivo_continuo_no_apoio=bool(v("vigas_positivo_continuo_no_apoio")),
                                 # D-2621: barras de baixo até a As′ do negativo com armadura dupla (VI.11d2s7)
                                 comprimida_do_apoio=bool(v("vigas_comprimida_do_apoio_embaixo")),
                                 # D-2003: trecho reto no apoio extremo até o ℓb,nec, o resto em grampos (CAL.12)
@@ -1128,7 +1130,7 @@ def _longo_por_parcelas(snapshot, qp, projeto, edificio, arm, dif):
         i = eg.incrementos_do_criterio(projeto, edificio)
         texto = (f"αf por incremento como o TQS: {alfas[0]:.2f} em {i.imediata}, {alfas[1]:.2f} em {i.permanentes} e 0 em "
                  f"{i.total - i.imediata - i.permanentes} dos {i.total} incrementos iguais da carga (D-2605)").replace(".", ",")
-        return LongoPorParcelas(eg.resolver_incrementos_tqs(snapshot, qp, projeto, edificio, arm, i), alfas, texto), texto
+        return LongoPorParcelas(eg.resolver_incrementos_tqs(snapshot, qp, projeto, edificio, arm, i, hash_=False), alfas, texto), texto
     estagios = eg.resolver_por_parcelas(snapshot, qp, projeto, edificio, arm, grupos, etapas=etapas)
     texto = (f"αf por parcela como o TQS: {alfas[0]:.2f} no peso próprio, {alfas[1]:.2f} nas demais permanentes, "
              "0 nas variáveis (D-2241)").replace(".", ",")

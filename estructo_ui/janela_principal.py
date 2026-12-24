@@ -6102,6 +6102,16 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.relatorios_estabilidade = {**getattr(self, "relatorios_estabilidade", {}), e.id: janela.relatorio}
         return janela
 
+    def abrir_interacao_solo(self, calcular=None):
+        """SE.7: a interação solo-estrutura dos blocos sobre estacas (critérios, processamento e resultados)."""
+        from estructo_ui.janelas import interacao_solo_estrutura
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        self.janela_interacao = interacao_solo_estrutura.abrir(self, e, calcular)
+        return self.janela_interacao
+
     def abrir_portico_nao_linear(self, calcular=None):
         """NLFG.2 (VI.12): o pórtico não linear do último Processamento global; sem ele, ou com o modelo mudado depois,
         processa antes. `calcular`: troca o cálculo (testes)."""
@@ -7173,11 +7183,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         e = self._edificio_selecionado()
         if e is None:
             return False
+        from estructo.execucao_global import trrf_do_projeto
         from estructo.processamento import GLOBAL, PAVIMENTO
         from estructo_ui.janelas.processamento import JanelaProcessamento
         pav_id = self.pavimento_atual if any(p.id == self.pavimento_atual for p in e.pavimentos) else ""
         self.janela_processamento = janela = JanelaProcessamento(e, PAVIMENTO if so_pavimento else GLOBAL, pav_id, self,
-                                                                      self.projeto.criterios if self.projeto else ())
+                                                                      self.projeto.criterios if self.projeto else (),
+                                                                      trrf_do_projeto(self.projeto))
         aceito = bool(janela.exec())
         self.janela_processamento = None
         if not aceito:

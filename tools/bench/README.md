@@ -32,7 +32,7 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `gd11.py` | renders de cada «Gerar detalhamento» (1ª, 2ª na sessão, `REABRIR=1` depois de gravar e reabrir); com xvfb | `gd11.py <raiz> <.estr> <saída>` |
 | `folhas_it.py` | monta as folhas a partir do projeto gravado antes delas, com assinatura de cada uma | `folhas_it.py <raiz> <.estr> <saída.json>` |
 | `sig_estr.py` | assinatura das folhas, lajes, cabos, RPUs e vigas de um .estr (resultado igual) | `sig_estr.py <raiz> <.estr> <saída.json>` |
-| `abrir_folhas.py` | abrir folha (frente GD), com `COLETA_APP=1`, `HACHURA_FIXA=1` (comparar telas), `GRAB=1`/`GRAB_PASTA`, `PYSPY=<arq>` | `abrir_folhas.py <raiz> <.estr> <saída.json> [n]` |
+| `abrir_folhas.py` | abrir folha (frente GD), com `COLETA_APP=1`, `HACHURA_FIXA=1` (comparar telas), `GRAB=1`/`GRAB_PASTA`, `PYSPY=<arq>`; `PREPARO_ESPERAR=1 PREPARO_SO=1 TIPOS='locação\|fôrmas'` prepara e mede só essas folhas (~1 min) | `abrir_folhas.py <raiz> <.estr> <saída.json> [n]` |
 | `cmd_perfil.py` | comando da folha (mover detalhe) por tipo, P50/P95; com xvfb (no offscreen a Vista3D escondida renderiza a cada comando) | `cmd_perfil.py <raiz> <.estr> <saída.json> [n]` |
 | `cmp_saida.py` | dois DXF pelas entidades | `cmp_saida.py <a.dxf> <b.dxf>` |
 | `global_gd.py` | global e «Gerar detalhamento» de um .estr gravado, com os passos do global (`PERFIL=1`, `SEM_GERAR=1`, `DE_NOVO=1`) | `PYTHONHASHSEED=0 ESTRUCTO_MEMORIA_LANCES=<pasta vazia> xvfb-run -a python global_gd.py <raiz> <.estr> <saída>` |
@@ -93,5 +93,6 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `cortante_reldtvet.py`: leituras do cortante do RELDTVeT.LST refeitas da VGESFS e Vsd do RELGER (D-2496).
 - `memoria_processos.py`: memória (PSS) do programa e de todos os processos filhos ao longo do tempo, por processo, com o pico; `--teto MB` encerra antes de a máquina ficar sem memória (`memoria_processos.py <saida.csv> [--teto MB] -- <comando>`; PG.57).
 - `portico_memoria.py`: memória do pórtico do global passo a passo, pico, tamanho empacotado e vivo, e o hash de todos os números dele, para comparar dois ramos (só Linux; `PYTHONHASHSEED=0 LER=<grelhas.pk> portico_memoria.py <raiz> <obra.estr> [saida.json]`; PG.57).
+- `casos_juntos_pg60.py`, `gama_z_em_vetores_pg60.py`, `montar_volta_pg60.py`: tempo e igualdade bit a bit das etapas do pórtico grande (casos de carga, 2ª ordem, montagem), a partir dos arquivos intermediários do `portico_em_etapas` guardados numa rodada do global (PG.60).
 - `sap2000_escadas.py`: escadas especiais no SAP2000 pela API (cargas por área, mesma malha) e a diferença de cada resultado para o motor (K.9d2; Windows com SAP2000 24 e `pythonnet`).
 - `escadas_solidos.py`: escadas especiais de laje em hexaedros, sem hipótese de casca: árbitro entre o motor e o SAP2000 (K.9d2, D-2725).

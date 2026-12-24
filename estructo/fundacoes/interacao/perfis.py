@@ -2,7 +2,8 @@
 
 Cinco critérios: a média das duas sondagens mais próximas (padrão), a de todas, as duas com peso pelo inverso da distância; a
 média simples de todas; só a mais próxima; ou um furo escolhido. A média é a do coeficiente calculado em cada furo, não a do
-NSPT, porque as camadas de dois furos não se correspondem (hipótese D-2790).
+NSPT, porque as camadas de dois furos não se correspondem (D-2790). A mola vertical da estaca, que não é linear nele, usa o perfil médio das
+grandezas do solo (`fonte.Fonte`, com os `pesos` daqui).
 """
 from __future__ import annotations
 
@@ -31,6 +32,19 @@ class Perfil:
     def profundidade(self, cota: float) -> float:
         """Profundidade (m) no furo de uma cota absoluta; negativa acima da boca (o cálculo recusa)."""
         return self.cota_boca - cota
+
+
+def do_edificio(edificio) -> list[Perfil]:
+    """Os furos lançados no edifício que têm camadas classificadas e NSPT."""
+    from estructo.modelo.sondagens import cota_da_boca
+    saida = []
+    for pav in edificio.pavimentos:
+        for s in getattr(pav, "sondagens", ()) or ():
+            camadas = tuple(CamadaSolo(float(c.topo), float(c.base), c.tipo) for c in s.camadas if c.tipo)
+            spt = tuple((float(z), float(n)) for z, n in s.nspt if n is not None)
+            if camadas and spt:
+                saida.append(Perfil(s.nome, camadas, spt, s.x, s.y, cota_da_boca(s, pav.cota), s.nivel_agua))
+    return saida
 
 
 def pesos(perfis, ponto, criterio: str = DUAS, nome: str = "") -> list[tuple[Perfil, float]]:

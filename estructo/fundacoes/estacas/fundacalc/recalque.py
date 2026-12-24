@@ -56,7 +56,8 @@ def _cotas(a: float, b: float, trechos: list[calc.Trecho], camadas: list[calc.Ca
 
 def transferencia(res: calc.Resultado) -> tuple[list[tuple[float, float, float]], float, float]:
     """Atrito último por trecho (z_sup, z_inf, ΔR em kN), resistência de ponta e total do método
-    adotado (menor carga admissível; média dos métodos se o critério for a média)."""
+    adotado (menor carga admissível; média dos métodos se o critério for a média; o
+    escolhido, se houver)."""
     ao, dq = res.aoki, res.decourt
 
     def trecho(l: calc.LinhaFuste) -> tuple[float, float]:
@@ -82,7 +83,7 @@ def transferencia(res: calc.Resultado) -> tuple[list[tuple[float, float, float]]
         k = len(metodos)
         return (atrito, sum(r.Rp for r, _ in metodos.values()) / k,
                 sum(r.R for r, _ in metodos.values()) / k)
-    r, f = min(metodos.values(), key=lambda m: m[0].padm)
+    r, f = metodos.get(res.metodo_unico) or min(metodos.values(), key=lambda m: m[0].padm)
     return f(), r.Rp, r.R
 
 

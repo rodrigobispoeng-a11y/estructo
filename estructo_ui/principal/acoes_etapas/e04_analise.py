@@ -9,6 +9,7 @@ ACOES = (
     ("analise.modelo_analitico", "abrir_modelo_analitico"),
     ("analise.visualizador_esforcos", "abrir_visualizador_esforcos"),  # TQS vs Estructo, 27/11
     ("analise.estabilidade", "abrir_estabilidade_global"),  # S.11c2
+    ("analise.nlfg", "abrir_portico_nao_linear"),  # NLFG.2 (VI.12)
     # fatia 1 (17/11/2026): visualizador de grelha do pavimento e dimensionamento das vigas pela grelha
     ("analise.diagramas", lambda j: j.abrir_visualizador_grelha("M")),
     ("analise.deformada", lambda j: j.abrir_visualizador_grelha("w")),

@@ -18,8 +18,10 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 
 **B. Lançar e analisar a estrutura pronta**
 
-- [ ] PRE.3 Dados do edifício: tipo «Pré-moldado» liga a funcionalidade; fck final, de saque e de levantamento de vigas, pilares e
+- [x] PRE.3 Dados do edifício: tipo «Pré-moldado» liga a funcionalidade; fck final, de saque e de levantamento de vigas, pilares e
   lajes; cobrimento próprio; categoria «Pré-moldados» na Central de critérios
+  Feito em 24/12/2026: aba «Pré-moldados» nos Dados do edifício (só nesse tipo), 3 critérios, avisos na Central; D-2785.
+  Nenhum cálculo lê estes dados ainda: a PRE.4 é a primeira
 - [ ] PRE.4 Peça: viga e pilar pré-moldados com o comprimento real da peça (folga no apoio, engastamento, rebaixo), seções de
   catálogo I, T, L e calha, capa e mesa de solidarização; peça e capa em cores diferentes no 3D; comprimento e peso máximos na
   Central de avisos

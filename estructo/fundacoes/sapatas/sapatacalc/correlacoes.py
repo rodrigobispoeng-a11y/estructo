@@ -98,7 +98,10 @@ SILTES_GRANULARES = ("Silte arenoso", "Silte arenoargiloso")
 
 
 def _f(v: float, casas: int = 2) -> str:
-    return f"{v:.{casas}f}".rstrip("0").rstrip(".").replace(".", ",") if v is not None else "—"
+    if v is None:
+        return "—"
+    texto = f"{v:.{casas}f}"
+    return texto.rstrip("0").rstrip(".").replace(".", ",") if casas else texto
 
 
 def classe(tipo: str | None) -> str | None:

@@ -80,6 +80,7 @@ class ProcessamentoMixin:
                     and assinaturas_antes == self.assinaturas_global[e.id]):
                 eg.completar(e, r, anterior[1])
         else:
+            self._guardar_para_nlfg(e, r, self.assinaturas_global[e.id])   # o do pavimento isolado não serve ao NLFG
             self._registrar_global(e, r, grupos, self.assinaturas_global[e.id])
         # GD.5 (14/12/2026): o último global guardado antes da janela dos relatórios (que também o guarda): o «Gerar
         # detalhamento» reaproveita as grelhas dele mesmo sem a janela (emissão sem tela, `tools/emitir_obra`)
@@ -93,6 +94,27 @@ class ProcessamentoMixin:
         coleta_lixo.congelar_resultados()   # VE.14: o resultado guardado sai das coletas de ciclos depois da completa
         self.mostrar_relatorio_global(e, r, titulo, duracao)
         return r
+
+    def _guardar_para_nlfg(self, e, r, da_analise) -> None:
+        """NLFG.2: (assinatura do modelo, pilares, vigas) do último global, se ele deu os dois até o fim. Não servem os
+        `processamentos_*`: uma rodada cancelada, com erro ou só de um grupo deixa neles o do modelo antigo."""
+        from estructo import execucao_global as eg
+        from estructo import processamento as prc
+        guardados = dict(getattr(self, "globais_nlfg", None) or {})
+        guardados.pop(e.id, None)
+        if (not r.cancelado and {eg.VIGAS, eg.PILARES} <= set(r.passos) and r.pilares is not None
+                and r.pilares.portico is not None):
+            guardados[e.id] = (prc.assinatura_do_detalhamento(e, self.projeto.criterios, da_analise), r.pilares,
+                               dict(r.vigas))
+        self.globais_nlfg = guardados
+
+    def base_do_nlfg(self, e):
+        """NLFG.2: (pilares, vigas) do último global completo se o modelo é o mesmo dele; senão None."""
+        from estructo import processamento as prc
+        guardado = (getattr(self, "globais_nlfg", None) or {}).get(e.id)
+        if guardado is None or guardado[0] != prc.assinatura_do_detalhamento(e, self.projeto.criterios):
+            return None
+        return guardado[1:]
 
     def _registrar_global(self, e, r, grupos, da_analise) -> None:
         """SF.7: o edifício guarda que o global foi processado, para o plano do Processar (PRC-03); vai com o projeto

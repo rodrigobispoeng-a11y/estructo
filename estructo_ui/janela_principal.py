@@ -6046,6 +6046,39 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.relatorios_estabilidade = {**getattr(self, "relatorios_estabilidade", {}), e.id: janela.relatorio}
         return janela
 
+    def abrir_portico_nao_linear(self, calcular=None):
+        """NLFG.2 (VI.12): o pórtico não linear do último Processamento global; sem ele, ou com o modelo mudado depois,
+        processa antes. `calcular`: troca o cálculo (testes)."""
+        from estructo.analitico.nlfg import Cancelado
+        from estructo_ui.janelas import portico_nao_linear as pn
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        if calcular is None:
+            base = self.base_do_nlfg(e)
+            if base is None:
+                r = self.processar_global(pn.GRUPOS, "Pórtico não linear", e)
+                if r is None or r.cancelado:
+                    return None
+                base = self.base_do_nlfg(e)
+            if base is None:
+                self.statusBar().showMessage("Pórtico não linear: o processamento não deu os pilares, as vigas e o "
+                                             "pórtico; veja os erros dele", 8000)
+                return None
+            calcular = pn.calculo(self, e, *base)
+        try:
+            janela = pn.abrir(self, e, calcular)
+        except Cancelado:
+            self.statusBar().showMessage("Pórtico não linear cancelado", 5000)
+            return None
+        except Exception as erro:          # pórtico que não resolve: a mensagem vai para a barra
+            self.lista_processamento.addItem(f"Pórtico não linear: {erro}")
+            self.statusBar().showMessage(f"Pórtico não linear: {str(erro)[:140]}", 8000)
+            return None
+        self.janela_nlfg = janela
+        return janela
+
     def abrir_visualizador_grelha(self, resultado: str = "M"):
         """Fatia 1 (17/11/2026): visualizador de grelha do pavimento atual (modo Piso, como o do TQS): diagramas,
         deslocamentos, reações, cargas e a consulta do elemento. A grelha é vista e analisada por pavimento."""
@@ -7251,7 +7284,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if guardado and guardado[0] == e.id:
             return True
         return any(k in ids for nome in ("processamentos_vigas", "processamentos_pilares", "processamentos_sapatas",
-                                         "processamentos_blocos", "relatorios_estabilidade", "assinaturas_global")
+                                         "processamentos_blocos", "relatorios_estabilidade", "assinaturas_global",
+                                         "globais_nlfg")
                    for k in (getattr(self, nome, None) or {}))
 
     def _limpar_resultados_da_sessao(self, e) -> bool:
@@ -7265,7 +7299,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         havia = self._resultados_na_sessao(e)
         ids = {e.id} | {p.id for p in e.pavimentos}
         for nome in ("processamentos_vigas", "processamentos_pilares", "processamentos_sapatas",
-                     "processamentos_blocos", "relatorios_estabilidade", "assinaturas_global"):
+                     "processamentos_blocos", "relatorios_estabilidade", "assinaturas_global", "globais_nlfg"):
             guardados = getattr(self, nome, None)
             if isinstance(guardados, dict):
                 for chave in [k for k in guardados if k in ids]:

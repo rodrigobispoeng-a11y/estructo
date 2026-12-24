@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from estructo import unidades as un
 from estructo.lajes import dimensionamento as dm
 from estructo.lajes import faixas as fx
+from estructo.lajes import macica_recortada as mr
 from estructo.lajes.painel import oposto
 
 
@@ -80,7 +81,10 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
     fmt = _Fmt()
     pa, mom, dim = lp.painel, lp.momentos, lp.dimensionamento
     cob = dim.parametros.cobrimento
+    recortada = bool(getattr(lp, "partes", None))
     saida = [ItemMemoria(f"{lp.nome}: dados", [
+        f"contorno recortado (D-2914): dentro de {_n(pa.vao_x)} × {_n(pa.vao_y)} m, menor vão {_n(pa.lx)} m, em tiras de lado a "
+        f"lado: {'armada em uma direção' if pa.uma_direcao else 'armada em duas direções'}" if recortada else
         f"vãos entre eixos {_n(pa.vao_x)} × {_n(pa.vao_y)} m, λ = {_n(pa.lam)}: "
         + (f"armada em uma direção (λ > {_n(pa.lambda_lim)})" if pa.uma_direcao else "armada em duas direções"),
         f"h = {_n(pa.h * 100, 0)} cm, fck = {_n(dim.parametros.fck, 0)} MPa, c = {_n(cob * 100, 1)} cm",
@@ -89,6 +93,8 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
     d_baixo = max((c.d for c in dim.camadas if c.face == dm.INFERIOR), default=0.0)
     regs = fx.desenho_da_laje(lp, 0.0, vizinhas) if getattr(lp, "faixas_editadas", None) else []
     for cam in dim.camadas:
+        parte = mr.parte_da_camada(lp, cam)
+        pa, mom = parte.painel, parte.momentos
         it = ItemMemoria("", ok=cam.ok, papel=cam.papel, direcao=cam.direcao, lado=cam.lado)
         if cam.face == dm.INFERIOR:
             eixo = "y" if cam.direcao == "x" else "x"
@@ -197,8 +203,17 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
         if editadas:
             it.linhas += _editadas_txt(editadas, fmt, "y" if cam.direcao == "x" else "x")
             it.ok = it.ok and all(r.as_efetiva >= r.as_ - 1e-6 for r in editadas)
+        if recortada:
+            it.titulo += _onde_txt(parte, cam)
         saida.append(it)
     return saida
+
+
+def _onde_txt(parte, cam) -> str:
+    """D-2914: a tira (positivo) ou o trecho do lado (negativo) da laje recortada de onde sai a camada."""
+    eixo = "y" if cam.direcao == "x" else "x"
+    t0, t1 = parte.painel.eixos(eixo)
+    return f", {'tira' if cam.face == dm.INFERIOR else 'trecho'} de {eixo} = {_n(t0)} a {_n(t1)} m"
 
 
 def _apoio_txt(ap, fmt: _Fmt, eixo: str) -> list[str]:

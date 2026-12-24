@@ -186,7 +186,8 @@ def resumo_da_laje(lp, pavimento_id: str = "") -> ResumoLaje:
             arm.append(ArmaduraLajeRel("Armadura de mesa (tela soldada)", "superior", "x", float(mesa.md),
                                        float(mesa.as_calc), float(mesa.as_min), float(area),
                                        mesa.tela or "—", bool(mesa.ok), d=float(mesa.d)))
-    arm += [_camada(c, pa) for c in lp.dimensionamento.camadas]
+    from estructo.lajes.macica_recortada import parte_da_camada
+    arm += [_camada(c, parte_da_camada(lp, c).painel) for c in lp.dimensionamento.camadas]
     return ResumoLaje(lp.laje_id, lp.nome, pavimento_id, tipo, armaduras=tuple(arm), avisos=tuple(lp.avisos), **geo)
 
 

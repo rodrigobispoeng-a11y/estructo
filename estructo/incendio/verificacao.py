@@ -235,10 +235,6 @@ def _folga(verifs) -> float:
 
 
 # --------------------------------------------------------------------------------------------------------- lajes
-def _continua(painel) -> bool:
-    return any(getattr(a, "vizinha_id", "") for a in painel.apoios.values())
-
-
 def _c1_nervura(arranjo, c1v: float, b: float, cobrimento: float) -> float:
     """c1m (mm) das barras de uma nervura: o menor entre a distância ao fundo e a média das distâncias laterais. `b`,
     `c1v` e `cobrimento` em mm."""
@@ -305,7 +301,9 @@ def _laje(lp, laje, pav_id: str, trrf: int, cr: Criterios) -> ElementoIncendio:
     pa, d, rev = lp.painel, lp.dimensionamento, cr.revestimento(LAJES)
     if lp.erro or pa is None or d is None:
         return ElementoIncendio(tipo="Laje", dimensoes="—", pendencia=lp.erro or "laje sem dimensionamento", **base)
-    continua, cob = _continua(pa), float(d.parametros.cobrimento)
+    from estructo.lajes.macica_recortada import apoios_da_laje
+    apoios = apoios_da_laje(lp)
+    continua, cob = any(getattr(a, "vizinha_id", "") for a in apoios), float(d.parametros.cobrimento)
     if lp.nervurada is not None or lp.trelicada is not None:
         verifs: list[Verificacao] = []
         nerv = getattr(laje, "nervura", None)
@@ -351,7 +349,7 @@ def _laje(lp, laje, pav_id: str, trrf: int, cr: Criterios) -> ElementoIncendio:
     h = float(pa.h) * _MM + rev
     camadas_ = [c for c in d.camadas if c.face == dm.INFERIOR and c.d > 0]
     lisa = bool(lp.faixas_pilar)
-    uma = pa.uma_direcao or any(ap.livre for ap in pa.apoios.values())      # Tabela 6, nota b: apoio nas quatro bordas
+    uma = pa.uma_direcao or any(not ap.viga_id for ap in apoios)      # Tabela 6, nota b: apoio nas quatro bordas
     if lisa:
         m, tab, tipo = inc.laje_lisa(trrf), "Tabela 8", "Maciça lisa"
         h -= rev                                    # 8.2: o revestimento não conta na espessura da laje lisa

@@ -9,4 +9,6 @@
 - A janela mostra os cortes do banzo com o que entra nele e a massa de aço. No IFC cada peça leva o perfil e a massa.
 - Dois objetos novos em «Perfis metálicos»: viga e pilar de qualquer perfil do catálogo.
 - Conferência das peças: nenhuma atravessa outra, nas 21 treliças e em quatro tipos de banzo, salvo os casos da D-2711.
+- Revisor independente: reprovado na primeira rodada (desenho da janela fora da horizontal, ponta do banzo em uma água, massa
+  depois de escalar); corrigido com testes, junto com os achados leves.
 - Capturas: `docs/capturas/N8-trelica-perfis-reais-{janela,3d}.png`. Hipóteses na D-2711.

@@ -204,3 +204,46 @@ def test_editor_preserva_a_lista(qtbot):
     e = ve.EditorDefinicao(d, "Gerais", ["Gerais"])
     qtbot.addWidget(e)
     assert e.definicao() == d and e.botao_ok.isEnabled()
+
+
+@pytest.mark.parametrize("valores", [{}, REAIS])
+def test_uma_agua_o_banzo_cobre_o_montante_de_cada_apoio(valores):
+    """Altura zero no primeiro apoio: ali não há montante e o banzo acaba no eixo; no outro ele passa meia largura do
+    montante (0,03 m no quadrado; 0,0375 m no U de 75 mm)."""
+    objs = pm.instanciar(MODELOS["Treliça Pratt, uma água"], {**valores, "altura_inicial": 0})
+    xs = {}
+    for o in objs:
+        vert, _ = gv.malha(o, 0.0, 12)
+        xs.setdefault(o.atributos["Peça"], []).extend(v[0] for v in vert)
+    assert min(xs["Banzo inferior"]) == pytest.approx(0) and max(xs["Banzo inferior"]) == pytest.approx(
+        15.0375 if valores else 15.03)
+    assert max(xs["Montante"]) == pytest.approx(max(xs["Banzo inferior"]))
+
+
+def test_escalar_tira_o_perfil_e_a_massa():
+    from estructo.modelo.comandos import escalar
+    ed = Edificio(nome="E", pavimentos=[Pavimento(nome="Cobertura", cota=0.0)])
+    pav = ed.pavimentos[0]
+    aplicar(ed, pm.inserir_parametrico(ed, pav.id, pm.para_json(MODELOS["Treliça Fink"]), (0, 0), valores=REAIS))
+    assert pm.massa_de_aco(pav.volumetria) > 0
+    aplicar(ed, escalar(ed, [o.id for o in pav.volumetria], (0.0, 0.0), 2.0))
+    assert all(set(o.atributos) == {"Peça"} for o in pav.volumetria)
+
+
+def test_janela_desenha_de_frente_em_qualquer_direcao_e_guarda_as_escolhas(qtbot, tmp_path):
+    from PySide6.QtWidgets import QComboBox
+    from estructo_ui import volumetria_parametricos as vp
+    pm.lembrar_trelica(None)
+    d = vp.JanelaParametricos(tmp_path / vp.NOME_ARQUIVO, pontos=((0.0, 0.0), (0.0, 12.0)))
+    qtbot.addWidget(d)
+    xs = [q[0] for _, _, f in d.previa.faces for q in f]
+    assert max(xs) - min(xs) == pytest.approx(12.06)
+    linha = next(r for r in range(d.tabela.rowCount()) if d.tabela.item(r, 0).text() == "banzo")
+    d.tabela.item(linha, 1).setText("5")
+    assert not d.botao_inserir.isEnabled()
+    d.findChild(QComboBox, "lista_geometria").setCurrentText(pf.REAIS)
+    assert d.botao_inserir.isEnabled()                              # o lado do quadrado não vale nos perfis reais
+    d.findChild(QComboBox, "lista_perfil_banzo").setCurrentIndex(pf.opcoes("perfis dos banzos").index("U 150 × 50 × 3,00"))
+    assert d.selecionar("Treliça Fink")
+    assert (d.valores()["geometria"], d.valores()["perfil_banzo"]) == (pf.REAIS, "U 150 × 50 × 3,00")
+    assert d.inserir() and d.escolhido.angulo == pytest.approx(math.pi / 2)

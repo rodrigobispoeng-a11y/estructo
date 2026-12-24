@@ -70,6 +70,7 @@ class JanelaParametricos(QDialog):
         self.setWindowTitle("Treliça" if pontos else "Objetos paramétricos")
         self.pontos = pontos
         self._ultima = pm.ultima_trelica() if pontos else None
+        self._escolhas: dict[str, str] = {}      # N.8: o que se escolheu nas listas desta janela
         self.setObjectName("janelaParametricos")
         self.resize(1040, 800)
         self.caminho = Path(caminho)
@@ -281,6 +282,8 @@ class JanelaParametricos(QDialog):
                     valor = pm.vao_e_angulo(*self.pontos)[0]
                 elif self._ultima is not None and self._ultima.definicao["nome"] == d.nome:      # repete a anterior
                     valor = self._ultima.valores.get(p.nome, p.valor)
+                if p.lista and self._escolhas.get(p.nome) in pf.opcoes(p.lista):     # trocar de treliça mantém os perfis
+                    valor = self._escolhas[p.nome]
                 for c, texto in enumerate((p.nome, valor if p.lista else _num(valor), limites.strip(" a"), p.descricao)):
                     cel = QTableWidgetItem(texto)
                     if c != 1 or do_vao:
@@ -329,6 +332,8 @@ class JanelaParametricos(QDialog):
         lista = self.tabela.cellWidget(item.row(), 1)
         if item.column() == 1 and lista is not None and lista.currentText() != item.text():
             lista.setCurrentIndex(lista.findText(item.text()))
+        if item.column() == 1 and lista is not None:
+            self._escolhas[self.tabela.item(item.row(), 0).text()] = item.text()
         self._conferir()
 
     def _so_os_que_valem(self, d: pm.DefinicaoParametrica) -> None:
@@ -348,6 +353,8 @@ class JanelaParametricos(QDialog):
         """Os valores da tabela (ValueError com o parâmetro se um não lê)."""
         saida = {}
         for r in range(self.tabela.rowCount()):
+            if self.tabela.isRowHidden(r):           # não vale nesta geometria: fica o padrão
+                continue
             nome, texto = self.tabela.item(r, 0).text(), self.tabela.item(r, 1).text()
             if self.tabela.cellWidget(r, 1) is not None:
                 saida[nome] = texto
@@ -373,7 +380,8 @@ class JanelaParametricos(QDialog):
         else:
             self._so_os_que_valem(d)
             try:
-                angulo = self._angulo_rad()
+                angulo = 0.0 if self._e_trelica(d) else self._angulo_rad()      # a treliça se desenha de frente
+                self._angulo_rad()                                             # ângulo que não lê para aqui
                 objetos = pm.instanciar(d, self.valores(), angulo=angulo, cota_base=pm.avaliar(self.altura_base.text(), {}))
                 volume = sum(gv.volume(o) for o in objetos)
                 texto = f"{len(objetos)} sólidos, volume {_num(round(volume, 4))} m³ (não estrutural)" + self._inclinacao(d)
@@ -383,10 +391,14 @@ class JanelaParametricos(QDialog):
                 texto = f"Não monta: {erro}"
         self.resumo.setText(texto)
         if objetos is not None or d is None:             # valor que não monta: fica o último desenho, com o motivo embaixo
-            self.previa.mostrar(objetos, d is not None and any(p.forma == pm.TRELICA for p in d.partes),
+            self.previa.mostrar(objetos, d is not None and self._e_trelica(d),
                                 self._cortes(d) if d is not None else ())
         self.botao_inserir.setEnabled(objetos is not None)
         return objetos
+
+    @staticmethod
+    def _e_trelica(d: pm.DefinicaoParametrica) -> bool:
+        return any(p.forma == pm.TRELICA for p in d.partes)
 
     def _cortes(self, d: pm.DefinicaoParametrica) -> list:
         """N.8: os cortes do banzo com o que entra nele, na treliça de perfis reais."""

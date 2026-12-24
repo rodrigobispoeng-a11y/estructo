@@ -2212,7 +2212,9 @@ def _grupos_novos_nos_operandos(obj: ObjetoVolumetria, grupos_novos: dict[str, s
 def _escalar_volumetria(obj: ObjetoVolumetria, centro, fator: float) -> None:
     """N.3: homotetia de razão `fator` em volta do ponto base, em planta e na altura; a base fica na mesma cota
     (`cota_base` não muda, hipótese D-101; na revolução, o z do perfil escala em volta do seu ponto mais baixo).
-    O ângulo e o ângulo de revolução não mudam."""
+    O ângulo e o ângulo de revolução não mudam. Perfil de catálogo escalado deixa de ser do catálogo (N.8)."""
+    if "Massa (kg)" in obj.atributos:
+        obj.atributos = {k: v for k, v in obj.atributos.items() if k not in ("Perfil", "Massa (kg)")}
     cx, cy = float(centro[0]), float(centro[1])
     obj.origem = (cx + fator * (obj.origem[0] - cx), cy + fator * (obj.origem[1] - cy))
     for campo in ("largura", "profundidade", "altura", "raio", "raio_topo"):

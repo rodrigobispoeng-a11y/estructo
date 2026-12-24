@@ -260,9 +260,9 @@ def _conferir_folgas(t: Trelica, vao: float, banzo: float) -> None:
         raise ValueError("os nós ficam mais perto que o lado do banzo: diminua a quantidade ou o perfil")
 
 
-def _faixa(eixo: list[Ponto], t0: float, t1: float, sobra: float) -> list[Ponto]:
+def _faixa(eixo: list[Ponto], t0: float, t1: float, sobras: tuple[float, float]) -> list[Ponto]:
     """Contorno da faixa entre as distâncias `t0` e `t1` do eixo (x crescente; positivas para cima), com as dobras em
-    meia-esquadria e as pontas cortadas na vertical, `sobra` além dos apoios."""
+    meia-esquadria e as pontas cortadas na vertical, `sobras` além do apoio inicial e do final."""
     from estructo.geometria.volumetria import _juntas
     pts = [eixo[0]]
     for a, b, c in zip(eixo, eixo[1:], eixo[2:]):                       # só as quebras: nó alinhado não dobra a peça
@@ -271,7 +271,7 @@ def _faixa(eixo: list[Ponto], t0: float, t1: float, sobra: float) -> list[Ponto]
     pts.append(eixo[-1])
     w = _juntas(pts)
     baixo, cima = ([(p[0] + t * q[0], p[1] + t * q[1]) for p, q in zip(pts, w)] for t in (t0, t1))
-    for k, viz, x in ((0, 1, eixo[0][0] - sobra), (-1, -2, eixo[-1][0] + sobra)):
+    for k, viz, x in ((0, 1, eixo[0][0] - sobras[0]), (-1, -2, eixo[-1][0] + sobras[1])):
         g = (pts[k][1] - pts[viz][1]) / (pts[k][0] - pts[viz][0])
         z, c = pts[k][1] + g * (x - pts[k][0]), math.hypot(1.0, g)
         baixo[k], cima[k] = (x, z + t0 * c), (x, z + t1 * c)
@@ -298,9 +298,10 @@ def pecas(tipo: str, medidas: dict[str, float]) -> list[tuple[str, float, list[P
     _conferir_folgas(t, float(medidas["vao"]), banzo)
     saida = []
     com_apoio = {round(t.nos[a][0], 6) for p, a, _ in t.barras if p == "Montante"}
-    sobra = alma / 2 if 0.0 in com_apoio else 0.0                       # o banzo cobre o montante do apoio
+    sobras = tuple(alma / 2 if round(x, 6) in com_apoio else 0.0        # o banzo cobre o montante do apoio
+                   for x in (0.0, float(medidas["vao"])))
     for papel, nos in (("Banzo inferior", t.inferior), ("Banzo superior", t.superior)):
-        saida.append((papel, banzo, _faixa([t.nos[k] for k in nos], -banzo / 2, banzo / 2, sobra)))
+        saida.append((papel, banzo, _faixa([t.nos[k] for k in nos], -banzo / 2, banzo / 2, sobras)))
     for papel, a, b in t.barras:
         if papel.startswith("Banzo"):
             continue
@@ -415,14 +416,13 @@ def pecas_reais(tipo: str, medidas: dict) -> list[PecaReal]:
     for papel, i, j in _barras_da_alma(t):
         no_apoio = all(min(abs(t.nos[k][0]), abs(t.nos[k][0] - vao)) <= TOL for k in (i, j))
         barras.append((papel, i, j, alma["diagonal" if papel == "Diagonal" else "extremo" if no_apoio else "montante"]))
-    no_eixo = [p.h / 2000 for papel, i, _, p in barras if papel == "Montante" and p is alma["extremo"]
-               and t.nos[i][0] <= TOL]
-    sobra = max(no_eixo, default=0.0)
+    sobras = tuple(max((p.h / 2000 for papel, i, j, p in barras if papel == "Montante"
+                        and all(abs(t.nos[k][0] - x) <= TOL for k in (i, j))), default=0.0) for x in (0.0, vao))
     saida = []
     for papel, nos, dentro in (("Banzo inferior", t.inferior, 1), ("Banzo superior", t.superior, -1)):
         eixo = [t.nos[k] for k in nos]
-        chapas = [(_faixa(eixo, t0, t1, sobra), y0, y1) for t0, t1, y0, y1 in _chapas_do_banzo(banzo, dentro)]
-        L = sum(math.dist(p, q) for p, q in zip(eixo, eixo[1:])) + 2 * sobra
+        chapas = [(_faixa(eixo, t0, t1, sobras), y0, y1) for t0, t1, y0, y1 in _chapas_do_banzo(banzo, dentro)]
+        L = sum(math.dist(p, q) for p, q in zip(eixo, eixo[1:])) + sum(sobras)
         saida.append(PecaReal(papel, banzo.nome, L * banzo.massa, chapas))
 
     def cortes(k: int, viz: int, este: int) -> list[tuple[Ponto, Ponto]]:

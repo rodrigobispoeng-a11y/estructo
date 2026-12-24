@@ -51,7 +51,9 @@ def _portico_das_vigas(projeto, edificio, avisos: list):
 
 def _por_peca(projeto, edificio, processadas: dict, plantas: list, recusadas: list, avisos: list) -> list:
     """Os desenhos das vigas pré-moldadas armadas por peça (PRE.16c, D-2821). As vigas que saem neles, e as que não atendem,
-    deixam `plantas` e `recusadas` (alteradas aqui), com os avisos do dimensionamento da seção b × h delas."""
+    deixam `plantas` e `recusadas` (alteradas aqui), com os avisos do dimensionamento da seção b × h delas. A armadura da capa das
+    vigas com engaste sai em desenho próprio (PRE.11b, D-2928)."""
+    from estructo.aplicacoes import viga_capa_desenho as vcd
     from estructo.aplicacoes import viga_pre_moldada_armadura as va
     from estructo.aplicacoes import viga_pre_moldada_desenho as vpd
     armadas, novos, tratadas = va.armar_vigas(projeto, edificio, processadas)
@@ -62,7 +64,7 @@ def _por_peca(projeto, edificio, processadas: dict, plantas: list, recusadas: li
     plantas[:] = [(pav, [x for x in feitas if x[0] is None or x[0].id not in tratadas]) for pav, feitas in plantas]
     recusadas[:] = [x for x in recusadas if x[1].id not in tratadas]
     recusadas += [(pav, v, tratadas[v.id]) for pav, v in fora if tratadas[v.id]]
-    return vpd.documentos(edificio, armadas, getattr(projeto, "criterios", ()) or ())
+    return vpd.documentos(edificio, armadas, getattr(projeto, "criterios", ()) or ()) + vcd.documentos(edificio, armadas)
 
 
 def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=True, recusadas: list | None = None,

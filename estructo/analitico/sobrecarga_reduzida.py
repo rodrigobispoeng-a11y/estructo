@@ -139,6 +139,11 @@ def com_variavel_reduzida(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.An
 _TROCADAS: list = [None]          # (combs, snapshot, saída): a última troca, para a 2ª ordem guardada (PG.23)
 
 
+def esquecer() -> None:
+    """Solta as últimas combinações trocadas e o pórtico delas (PG.60)."""
+    _TROCADAS[0] = None
+
+
 def combinacoes_de_pilares(snap, combs: list) -> list:
     """As combinações de ELU e características dos pilares e das fundações com «Variável» trocada por «Variável
     reduzida» (mesmo fator), como o grupo ELU2 do TQS; as de serviço ficam com a carga inteira. Sem o caso no pórtico,

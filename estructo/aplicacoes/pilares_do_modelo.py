@@ -786,27 +786,48 @@ def dimensionar(projeto, edificio, processos: int = 1, portico=None, andamento=N
     paralelo (#523), mesmo resultado do serial. `portico`: a saída de `portico_resolvido` já pronta (processamento
     global, 22/11/2026: o pórtico se resolve uma vez para pilares, sapatas e blocos); `andamento(feitos, total)` por
     lance (`pilares.dimensionamento.dimensionar_pilares`)."""
+    from estructo.pilares.dimensionamento import processar_esforcos
+    esforcos, avisos, _p_delta = esforcos_do_dimensionamento(projeto, edificio, portico)
+    return processar_esforcos(projeto, edificio, esforcos, processos=processos, andamento=andamento), esforcos, avisos
+
+
+def esforcos_do_dimensionamento(projeto, edificio, portico=None) -> tuple[list, list[str], bool]:
+    """A parte de `dimensionar` que lê o pórtico: (esforços de ELU dos lances, avisos, se a 2ª ordem criou casos do P-Δ).
+    Depois dela os lances só precisam dos esforços (PG.60: o global solta o pórtico enquanto eles são calculados)."""
     from estructo.analitico import combinacoes as cm
-    from estructo.fundacoes.blocos.cargas import ELU
-    from estructo.pilares.dimensionamento import processar_pilares
-    portico = portico if portico is not None else portico_resolvido(projeto, edificio, "pilares")
-    snap, resultados, combs, avisos = portico
-    avisos = list(avisos)
     from estructo.analitico import sobrecarga_reduzida as sr
+    from estructo.fundacoes.blocos.cargas import ELU
+    from estructo.pilares.dimensionamento import unir_lances_sem_travamento
+    portico = portico if portico is not None else portico_resolvido(projeto, edificio, "pilares")
+    snap, dos_casos, combs, avisos = portico
+    avisos = list(avisos)
     combs = sr.combinacoes_de_pilares(snap, combs)          # D-2079: a variável reduzida, como o ELU2 do TQS
-    mapa, resultados, av = segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs, portico=portico)
+    mapa, resultados, av = segunda_ordem_do_projeto(projeto, edificio, snap, dos_casos, combs, portico=portico)
     avisos += av
     mapa_e, mapa_v = (mapa_do_auxiliar(projeto, edificio, portico, q, combs, mapa, avisos) for q in ("enrijecido", "vtn"))
     extras = esforcos_da_transicao(edificio, getattr(portico, "enrijecido", None), combs, mapa_e, avisos)
     combs_elastico = combinacoes_do_elastico(projeto, edificio, combs, mapa, extras)            # D-2020
     extras += esforcos_do_vtn(getattr(portico, "vtn", None), combs, mapa_v, avisos)
-    res = processar_pilares(projeto, edificio, snap, resultados, combs_elastico, mapa, processos=processos,
-                            andamento=andamento, extras=extras)
-    from estructo.pilares.dimensionamento import unir_lances_sem_travamento
-    esforcos = cm.esforcos_de_pilares(snap, resultados, [c for c in combs_elastico if c.finalidade == ELU], mapa)
-    esforcos += extras
-    esforcos = unir_lances_sem_travamento(projeto, edificio, esforcos)      # EO.5, D-1360: os mesmos do processar
-    return res, esforcos, avisos
+    # D-996: `extras` são esforços de outro modelo (transição enrijecida, VTN) que entram na envoltória junto com os deste
+    esforcos = cm.esforcos_de_pilares(snap, resultados, [c for c in combs_elastico if c.finalidade == ELU], mapa) + extras
+    esforcos = unir_lances_sem_travamento(projeto, edificio, esforcos)      # EO.5, D-1360
+    return esforcos, avisos, len(resultados) > len(dos_casos)
+
+
+def soltar_contas_do_portico(portico) -> dict | None:
+    """PG.60: esquece a 2ª ordem guardada, que segura o pórtico, e devolve as contas do FAVt dele (uns kB), que
+    `retomar_contas_do_portico` põe no mesmo pórtico relido do arquivo, para as fundações não as repetirem."""
+    from estructo.analitico import estabilidade as es
+    from estructo.analitico import sobrecarga_reduzida as sr
+    _SEGUNDA_ORDEM[0] = None
+    sr.esquecer()
+    return getattr(portico, es.CACHE_FAVT, None)
+
+
+def retomar_contas_do_portico(portico, contas: dict | None) -> None:
+    from estructo.analitico import estabilidade as es
+    if contas is not None:
+        setattr(portico, es.CACHE_FAVT, contas)
 
 
 def esforcos_da_transicao(edificio, enrijecido, combs, mapa, avisos: list) -> list:

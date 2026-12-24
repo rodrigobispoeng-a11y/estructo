@@ -18,6 +18,7 @@ from estructo.modelo import Corpo, Edificio, Junta, Pavimento, Projeto, converte
 from estructo.modelo.registro_processamento import RegistroProcessamento
 from estructo.modelo.vento import Vento
 from estructo.modelo.empuxo import Empuxo
+from estructo.modelo.pre_moldado import PreMoldado
 
 FORMATO = "estructo-template-edificio"
 VERSAO_FORMATO = 1
@@ -111,6 +112,7 @@ def ler(caminho: str | os.PathLike) -> TemplateEdificio:
     bruto.pop("eixos", None)            # nem os eixos de locação (J.3i)
     bruto["vento"] = _construir(Vento, bruto.get("vento", {}), "vento")   # D.2Q
     bruto["empuxo"] = _construir(Empuxo, bruto.get("empuxo", {}), "empuxo")   # P.6c7
+    bruto["pre_moldado"] = _construir(PreMoldado, bruto.get("pre_moldado", {}), "pre_moldado")   # PRE.3
     bruto.pop("processamento", None)    # D.2P: edifício do template nunca foi processado
     bruto["pavimentos"] = [_construir(Pavimento, {**p, "vigas": [], "lajes": [], "aberturas": [], "bordos": [], "desenhos": [], "furos_viga": [], "volumetria": [], "escadas": [], "blocos": [], "muros": [], "sapatas": [], "vigas_alavanca": [], "cortinas": [], "paredes": [], "piscinas": [], "sondagens": [], "cargas_pontuais": [], "cargas_cobertura": [], "impactos_pilar": [], "cargas_reservatorio": [], "cargas_empuxo": [], "alinhamentos_alvenaria": [], "rpus": [], "rtes": [], "cabos_laje": [], "linhas_cotagem_cabos": []} if isinstance(p, dict) else p, f"pavimentos[{k}]")
                            for k, p in enumerate(converter_altura_antiga(bruto.get("pavimentos", [])))]

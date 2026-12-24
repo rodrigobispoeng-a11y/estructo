@@ -97,5 +97,6 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `blocos_tarefas_pg61.py`: os blocos de uma obra grande sem refazer o global: `guardar` tira do pórtico os argumentos de cada bloco, `calcular` mede e dá o hash dos resultados, `comparar` acha a maior diferença entre os números de dois ramos (PG.61, PG.62).
 - `lances_pg70.py`: os lances de pilar e a listagem por bitola de uma obra grande sem refazer o pórtico: `capturar` guarda os esforços dos lances, `rodar` faz tudo com o tempo de cada etapa e de cada lance, `amostra` faz um lance a cada k num processo só (para o perfil), `comparar` confere os textos dos resultados de dois ramos (PG.70).
 - `segunda_ordem_pg71.py`: a 2ª ordem global e os esforços dos lances de pilar com o pórtico lido do arquivo, com o tempo de cada parte; `comparar` exige os esforços iguais bit a bit (PG.71).
+- `conferencia_vigas_pg72.py`: tempo e tamanho da conferência das vigas guardadas entre globais, planta a planta; `CONTEUDO=1` dá o hash do que volta do arquivo (PG.72).
 - `sap2000_escadas.py`: escadas especiais no SAP2000 pela API (cargas por área, mesma malha) e a diferença de cada resultado para o motor (K.9d2; Windows com SAP2000 24 e `pythonnet`).
 - `escadas_solidos.py`: escadas especiais de laje em hexaedros, sem hipótese de casca: árbitro entre o motor e o SAP2000 (K.9d2, D-2725).

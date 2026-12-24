@@ -38,6 +38,7 @@ from estructo.analitico import combinacoes as cm
 from estructo.analitico import contrato as ct
 from estructo.analitico import desaprumo as dp
 from estructo.analitico import vtn as vt
+from estructo.analitico.articulacao import ponta_interna
 from estructo.analitico.modelo_vi import _cargas_nos_pedacos
 from estructo.analitico.solver import nucleo as nu
 from estructo.analitico.solver import snapshot as ss
@@ -177,7 +178,6 @@ def subdividir(snap: ct.AnalysisSnapshot, crit: CriteriosNLFG) -> tuple[ct.Analy
     nos = {n.id: n for n in snap.nos}
     offsets = {o.id: o.vetor for o in snap.offsets}
     barras, novos, pedacos, dona = [], [], {}, {}
-    livre = (False,) * 6
     for b in snap.barras:
         tipo = tipo_da_barra(b)
         dona[b.id] = b.id
@@ -212,10 +212,7 @@ def subdividir(snap: ct.AnalysisSnapshot, crit: CriteriosNLFG) -> tuple[ct.Analy
             barras.append(replace(
                 b, id=nova, no_i=ids[k], no_j=ids[k + 1], origem=origem,
                 offset_i=b.offset_i if prim else None, offset_j=b.offset_j if ult else None,
-                liberacoes_i=b.liberacoes_i if prim else livre, liberacoes_j=b.liberacoes_j if ult else livre,
-                mola_i=b.mola_i if prim else None, mola_j=b.mola_j if ult else None,
-                fixidez_i=b.fixidez_i if prim else (), fixidez_j=b.fixidez_j if ult else (),
-                articulacao_i=b.articulacao_i if prim else (), articulacao_j=b.articulacao_j if ult else ()))
+                **({} if prim else ponta_interna("i")), **({} if ult else ponta_interna("j"))))
         pedacos[b.id] = (comp, lista)
     todos = tuple(snap.nos) + tuple(novos)
     if crit.desaprumo_x or crit.desaprumo_y:
@@ -408,15 +405,15 @@ def _vezes(v, f: float):
 
 
 def _mesclar(snap: ct.AnalysisSnapshot, comb) -> ct.AnalysisSnapshot:
-    """O snapshot com um caso só por conjunto de rigidez, com as cargas da combinação já fatoradas. Com a rigidez e o N da
-    combinação fixos, a soma das cargas dá a soma das respostas, e são duas ou três soluções em vez de uma por caso. O
+    """O snapshot com um caso só por rigidez (conjunto e pontas articuladas), com as cargas da combinação já
+    fatoradas. Com a rigidez e o N da combinação fixos, a soma das cargas dá a soma das respostas, e são duas ou três soluções em vez de uma por caso. O
     hiperestático de protensão fica à parte (rigidez axial própria, D-2023)."""
     de = {c.id: c for c in snap.casos}
     fator, novo, casos = {}, {}, {}
     for caso, f in comb.parcelas:
         c = de[caso]
         prot = caso in vt.CASOS_SEM_MULAXI                   # o `vtn.resolver_casos` o acha pelo nome
-        ident = caso if prot else f"NLFG|{c.conjunto_id}"
+        ident = caso if prot else f"NLFG|{c.conjunto_id}{'|articulado' if c.articulado else ''}"
         fator[caso], novo[caso] = fator.get(caso, 0.0) + f, ident
         casos.setdefault(ident, replace(c, id=ident, descricao=comb.nome, tipo=c.tipo if prot else "", psi=None))
 

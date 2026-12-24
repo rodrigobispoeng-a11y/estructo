@@ -164,6 +164,10 @@ def _caso_da_combinacao(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, hash
                                                momento_j=None if x.momento_j is None else
                                                tuple(fatores[x.caso] * v for v in x.momento_j))
                                        for x in snap.engastamentos if x.caso in fatores)
+        extra["deformacoes_impostas"] = tuple(          # TR.1
+            replace(x, id=f"{x.id}@{c.nome}", caso=c.nome, eps=fatores[x.caso] * x.eps,
+                    curvatura=tuple(fatores[x.caso] * v for v in x.curvatura))
+            for x in snap.deformacoes_impostas if x.caso in fatores)
     s = replace(snap, casos=(caso,), cargas=cargas, cargas_concentradas=conc, **extra)
     return ct.com_hash(s) if hash_ else replace(s, hash="")
 

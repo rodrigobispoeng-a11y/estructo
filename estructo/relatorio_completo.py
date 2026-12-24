@@ -55,7 +55,7 @@ class Opcoes:
 
 
 def _paginas_dos_elementos(ctx, g, opcoes: Opcoes, numero: str) -> list[Secao]:
-    """As páginas por elemento de um grupo (só pilares, vigas, lajes, muros e cortinas têm página própria; sapatas e
+    """As páginas por elemento de um grupo (só pilares, vigas, lajes, muros, cortinas, piscinas e escadas têm página própria; sapatas e
     blocos ficam inteiros na tabela do grupo, como na janela)."""
     if opcoes.nivel == BASICO:
         return []

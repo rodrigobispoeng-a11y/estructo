@@ -2,8 +2,8 @@
 
 Um arquivo JSON (`*.estructo-parametricos.json`) com categorias e definições (`DefinicaoParametrica`), no mesmo molde da
 biblioteca de detalhes típicos (J.20): fica na pasta de bibliotecas do escritório (Preferências) ou onde o usuário
-quiser. O projeto não depende da biblioteca para abrir: inserir um objeto cria sólidos comuns (N.4a). Hipóteses em
-D-105.
+quiser. O projeto não depende da biblioteca para abrir: inserir um objeto cria sólidos comuns (N.4a). O projeto também
+guarda os seus objetos (`Projeto.objetos_parametricos`, N.4e), que vão junto com o arquivo dele. Hipóteses em D-105.
 """
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ FORMATO = "estructo-parametricos"
 VERSAO_FORMATO = 1
 EXTENSAO = ".estructo-parametricos.json"
 CATEGORIAS_PADRAO = ("Mobiliário", "Reservatórios", "Perfis metálicos", "Equipamentos", "Gerais")
+CATEGORIA_TRELICAS = "Treliças de cobertura"          # N.7
 
 
 class ArquivoInvalido(ValueError):
@@ -48,6 +49,27 @@ def problemas_definicao(definicao: pm.DefinicaoParametrica) -> list[str]:
     return []
 
 
+def dados_dos_itens(biblioteca: BibliotecaParametrica) -> list[dict]:
+    return [{"categoria": i.categoria, "definicao": pm.para_json(i.definicao)} for i in biblioteca.itens]
+
+
+def para_dados(biblioteca: BibliotecaParametrica) -> dict:
+    return {"formato": FORMATO, "versao_formato": VERSAO_FORMATO, "categorias": list(biblioteca.categorias),
+            "itens": dados_dos_itens(biblioteca)}
+
+
+def copia(biblioteca: BibliotecaParametrica) -> BibliotecaParametrica:
+    return de_dados(json.loads(json.dumps(para_dados(biblioteca))))
+
+
+# --- projeto (N.4e) -------------------------------------------------------------------------------------------------
+def do_projeto(projeto) -> BibliotecaParametrica:
+    """Os objetos guardados no projeto. `ArquivoInvalido` se um deles não lê (o projeto abre assim mesmo)."""
+    return de_dados(json.loads(json.dumps({"formato": FORMATO, "versao_formato": VERSAO_FORMATO,
+                                           "categorias": list(CATEGORIAS_PADRAO),
+                                           "itens": projeto.objetos_parametricos})), "objetos do projeto")
+
+
 # --- arquivo ------------------------------------------------------------------------------------------------------
 def gravar(biblioteca: BibliotecaParametrica, caminho: str | Path) -> None:
     """Grava de forma atômica (arquivo temporário e troca). Definição que não monta é recusada (ValueError)."""
@@ -55,8 +77,7 @@ def gravar(biblioteca: BibliotecaParametrica, caminho: str | Path) -> None:
     if erros:
         raise ValueError("; ".join(erros))
     caminho = Path(caminho)
-    conteudo = {"formato": FORMATO, "versao_formato": VERSAO_FORMATO, "categorias": list(biblioteca.categorias),
-                "itens": [{"categoria": i.categoria, "definicao": pm.para_json(i.definicao)} for i in biblioteca.itens]}
+    conteudo = para_dados(biblioteca)
     caminho.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=caminho.parent, suffix=".tmp")
     try:
@@ -167,7 +188,8 @@ def importar(destino: BibliotecaParametrica, origem: BibliotecaParametrica) -> l
 
 # --- exemplos de fábrica -------------------------------------------------------------------------------------------
 def exemplos() -> BibliotecaParametrica:
-    """Quatro objetos de exemplo (volumes conferidos à mão em tests/test_biblioteca_parametrica.py)."""
+    """Quatro objetos de exemplo (volumes conferidos à mão em tests/test_biblioteca_parametrica.py), a viga e o pilar dos
+    perfis de catálogo (N.8) e as treliças de cobertura (N.7)."""
     P, Parte, D = pm.Parametro, pm.ParteParametrica, pm.DefinicaoParametrica
     mesa = D("Mesa", descricao="Tampo e quatro pernas", parametros=[
         P("L", 1.2, 0.3, 4.0, "comprimento"), P("B", 0.8, 0.3, 2.0, "largura"), P("H", 0.75, 0.4, 1.2, "altura"),
@@ -199,8 +221,20 @@ def exemplos() -> BibliotecaParametrica:
               material="Metal"),
         Parte("Corrimão", "Caixa", dimensoes={"largura": "(n - 1)*s + d", "profundidade": "d", "altura": "d"},
               posicao=("(n - 1)*s/2", "0", "H - d"), material="Metal")])
+    perfil = P("perfil", "W 200 × 15,0", descricao="perfil do catálogo", lista="perfis")          # N.8
+    viga = D("Viga de perfil do catálogo", descricao="U, Ue, W, HP ou cantoneira, com a alma em pé. O ponto de inserção é o "
+             "começo da viga, embaixo", parametros=[perfil, P("comprimento", 5.0, 0.1, 100.0, "comprimento (m)")], partes=[
+        Parte("Viga", "Varredura", secao=pm.CATALOGO, dimensoes={"perfil": "perfil"},
+              caminho=[("0", "0"), ("comprimento", "0")], material="Metal")])
+    pilar = D("Pilar de perfil do catálogo", descricao="U, Ue, W, HP ou cantoneira. O ponto de inserção é o centro da "
+              "seção, embaixo", parametros=[perfil, P("altura", 3.0, 0.1, 100.0, "altura (m)")], partes=[
+        Parte("Pilar", "Seção", secao=pm.CATALOGO, dimensoes={"perfil": "perfil", "altura": "altura"}, material="Metal")])
     bib = BibliotecaParametrica()
     for definicao, categoria in ((mesa, "Mobiliário"), (reservatorio, "Reservatórios"),
-                                 (pilar_i, "Perfis metálicos"), (guarda_corpo, "Gerais")):
+                                 (pilar_i, "Perfis metálicos"), (guarda_corpo, "Gerais"),
+                                 (viga, "Perfis metálicos"), (pilar, "Perfis metálicos")):
         adicionar(bib, definicao, categoria)
+    from estructo.modelo.trelicas_cobertura import definicoes
+    for definicao in definicoes():
+        adicionar(bib, definicao, CATEGORIA_TRELICAS)
     return bib

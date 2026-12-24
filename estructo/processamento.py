@@ -16,7 +16,8 @@ entra nos gates de análise (G05 em diante); aqui só se monta e se testa o plan
   considerações dos esforços obriga o global, inclusive o nome do edifício, pavimentos novos, pilares novos e
   critérios. Fica de fora só a documentação (anotações, folhas) e o próprio registro do processamento.
 - SF.7 (23/12/2026): o fim do global grava o registro (`execucao_global.registrar`), com os grupos processados por
-  inteiro. O pavimento isolado roda vigas e pilares; as lajes se dimensionam com o detalhamento, no global (G.9).
+  inteiro.
+- G.9 (23/12/2026): o pavimento isolado processa e detalha as lajes, as vigas e os pilares dele com os esforços do global.
 - PRC-04: mudança no modelo torna desatualizadas todas as folhas, emitidas ou não; as emitidas passam a
   "Atualizar" (G11). O plano mostra as duas contagens.
 """
@@ -48,7 +49,7 @@ TITULO = {c: t for c, t, _ in GRUPOS}
 SOMENTE_ESFORCOS = ("formas", "grelhas", "portico")
 ESFORCOS_E_ARMADURAS = ("formas", "grelhas", "portico", "lajes", "vigas", "pilares", "fundacoes", "escadas")
 ATALHOS = {"Somente esforços": SOMENTE_ESFORCOS, "Esforços e armaduras": ESFORCOS_E_ARMADURAS, "Tudo": CHAVES}
-DO_PAVIMENTO = ("vigas", "pilares")   # o que roda numa planta isolada, com os esforços do global
+DO_PAVIMENTO = ("lajes", "vigas", "pilares")   # o que roda numa planta isolada, com os esforços do global
 
 SEM_EXECUCAO = ("incendio", "metalicas", "outros")   # grupos do plano que o global ainda não calcula
 
@@ -303,9 +304,10 @@ def montar_plano(edificio, registro: RegistroProcessamento, escopo: str = GLOBAL
     itens = tuple(
         ItemPlano(c, SO_GLOBAL, "") if c not in DO_PAVIMENTO
         else ItemPlano(c, BLOQUEADO, "global obrigatório antes (PRC-03)") if bloqueio and c in grupos
-        else ItemPlano(c, RODA, f"{nomes[pavimento_id]}, com os esforços do último global") if c in grupos
+        else ItemPlano(c, RODA, f"{nomes[pavimento_id]}, com os esforços do último global"
+                       + ("; os que passam por ele, na prumada inteira" if c == "pilares" else "")) if c in grupos
         else ItemPlano(c, FORA, "")
         for c in CHAVES)
     if not bloqueio and not any(c in grupos for c in DO_PAVIMENTO):
-        bloqueio = "Escolha vigas ou pilares."
+        bloqueio = "Escolha lajes, vigas ou pilares."
     return Plano(PAVIMENTO, itens, bloqueio, alteradas, folhas, emitidas)

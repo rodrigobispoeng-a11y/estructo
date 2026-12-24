@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from typing import Sequence
 
 from estructo.geometria import poligonos as pg
@@ -101,6 +102,14 @@ class SolidoMalha(Prisma):
     cor: tuple = (0.72, 0.72, 0.72)       # r, g, b de 0 a 1 (material de aparência)
     opacidade: float = 1.0
     volume_exato: float = 0.0
+
+    @cached_property
+    def caixa(self) -> tuple[float, float, float, float, float, float]:
+        """Pelos vértices: o sólido composto pode ter partes soltas, e `contorno` é só a silhueta da maior (N.5)."""
+        if not self.vertices:
+            return Prisma.caixa.fget(self)
+        xs, ys = [v[0] for v in self.vertices], [v[1] for v in self.vertices]
+        return min(xs), min(ys), self.z0, max(xs), max(ys), self.z1
 
     @property
     def volume(self) -> float:
@@ -520,6 +529,36 @@ def _malha_da_viga_inclinada(r, ident: str, elemento: str, pavimento_id: str, in
     return _malha_de_perfil(r, ident, elemento, pavimento_id, indice, esc.perfil_da_viga(r, topo0), *faixa)
 
 
+def _solidos_da_escada_que_gira(r, base: str, elemento: str, pavimento_id: str, indice: int, cota: float) -> list[Prisma]:
+    """K.9d4 (D-2800): em L e em U, os dois lances em perfil (`escadas_giro.perfil_do_lance`) e o patamar; helicoidal, uma
+    malha só. Escada inválida não tem sólido (a validação acusa)."""
+    from types import SimpleNamespace
+
+    from estructo.modelo import escadas_giro as eg
+    from estructo.modelo.muros import volume_da_malha
+    try:
+        pe, g, w = cota - float(r.desnivel_inicio), eg.para_planta(r), float(r.largura) / 2
+        if r.tipo == "Helicoidal":
+            vert, tris, ares = eg.malha_helicoidal(r, pe)
+            if volume_da_malha(vert, tris) < 0:
+                tris = [t[::-1] for t in tris]
+            zs = [v[2] for v in vert]
+            return [SolidoMalha(base, elemento, "Escada", pavimento_id, indice, _anti_horario(eg.contorno(r)), (), min(zs),
+                                max(zs), True, tuple(vert), tuple(tris), tuple(ares), (0.72, 0.72, 0.72), 1.0,
+                                eg.volume(r))]        # o exato; o recorte com a viga ainda mede a malha (D-2800)
+        saida: list[Prisma] = []
+        for k, ((x, y), (ux, uy), _n, _k0) in enumerate(eg.lances(r)):
+            reta = SimpleNamespace(pontos=[g(x, y), g(x + ux, y + uy)])
+            perfil = [(s, pe + z) for s, z in eg.perfil_do_lance(r, k)]
+            saida.append(_malha_de_perfil(reta, f"{base}:lance{k + 1}", elemento, pavimento_id, indice, perfil, -w, w))
+        topo = pe + eg.numero_de_degraus(r)[0] * float(r.espelho)
+        saida.append(Prisma(f"{base}:patamar", elemento, "Escada", pavimento_id, indice,
+                            _anti_horario([g(*q) for q in eg.patamar(r)]), (), topo - float(r.espessura), topo))
+        return saida
+    except (TypeError, ValueError, ZeroDivisionError, IndexError):
+        return []
+
+
 def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
     """K.9b1/K.9b5: sólidos da vista (o somatório usa `modelo.escadas.volume`). Topo do degrau k de concreto em
     t_k = pé + (k + 1)·espelho (K.9b4: deslocado de c_pé − c_d). Por tipo (D-116):
@@ -537,6 +576,10 @@ def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
     saida: list[Prisma] = []
     for inst in _instancias(edificio, pavimento_id):
         r = pt.ler(escada, pavimento_id, inst.indice)
+        if esc.muda_de_direcao(r):
+            saida += _solidos_da_escada_que_gira(r, f"{escada.id}:{pavimento_id}:{inst.indice}", escada.id, pavimento_id,
+                                                 inst.indice, inst.cota)
+            continue
         try:
             # K.9b4: os degraus de concreto ficam deslocados das camadas (c_pé − c_d)
             pe = inst.cota - float(r.desnivel_inicio) + esc.deslocamento_do_concreto(r)

@@ -55,6 +55,9 @@ class Contexto:
     # R.4 (relatório de lajes, 29/11/2026): id do pavimento → `lajes.processamento.ProcessamentoLajes` que o detalhe
     # das lajes calculou (os Relatórios leem dele; None = não guardar)
     lajes: dict | None = None
+    # R.9: id → `resumos_piscinas_escadas.ResumoPiscina` / `ResumoEscada` do que o detalhe calculou (idem)
+    piscinas: dict | None = None
+    escadas: dict | None = None
 
     # o processamento que cada tipo usa (o mesmo campo serve vigas, lajes e punção: a grelha do pavimento)
     CAMPO = {"pilares": "pilares", "sapatas": "sapatas", "blocos": "blocos", "muros": "muros", "cortinas": "cortinas", "vigas": "grelhas",
@@ -120,7 +123,8 @@ class Resultado:
 
 # --- geração ---------------------------------------------------------------------------------------------------------
 def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=None, grelhas=None, muros=None,
-          andamento=None, cortinas=None, pavimentos=None, detalhe=None, lajes=None) -> tuple[list, list[str]]:
+          andamento=None, cortinas=None, pavimentos=None, detalhe=None, lajes=None, piscinas=None,
+          escadas=None) -> tuple[list, list[str]]:
     """Os documentos que as aplicações fazem hoje para o edifício (cada um com o `pavimento_id`), e os avisos.
     `pilares`: o `pilares.processamento.ProcessamentoPilares` do Dimensionar (fatia de pilares); com ele os pilares
     saem com a armação dimensionada, sem ele com a de partida (D-353). `sapatas`: o
@@ -135,8 +139,9 @@ def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=No
     `ResultadoMuro`} já calculados (os que faltam são calculados aqui e guardados). `andamento(tipo, k, n)` é chamado
     antes de cada tipo (janela de andamento; a exceção dele, o cancelamento, interrompe). `pavimentos` e `detalhe`
     restringem ao que o «Refazer pelo cálculo» de um detalhe precisa (ver `Contexto`). `lajes`: dicionário onde o
-    detalhe das lajes guarda o processamento de cada pavimento (R.4, relatório de lajes)."""
-    ctx = Contexto(projeto, edificio, pilares, sapatas, blocos, grelhas, muros, cortinas, pavimentos, detalhe, lajes)
+    detalhe das lajes guarda o processamento de cada pavimento (R.4, relatório de lajes); `piscinas` e `escadas`: idem, com o resumo de cada uma (R.9)."""
+    ctx = Contexto(projeto, edificio, pilares, sapatas, blocos, grelhas, muros, cortinas, pavimentos, detalhe, lajes,
+                   piscinas, escadas)
     docs, avisos = [], []
     for k, tipo in enumerate(tipos):
         if tipo not in DETALHADORES:
@@ -148,14 +153,39 @@ def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=No
         avisos += [f"{ROTULOS[tipo]}: {a}" for a in av]
     # T.8: o elemento importado do TQS sem DWG nativo entra com o desenho do DXF no lugar do detalhe calculado
     from estructo.tqs.reserva_dxf import aplicar_reservas
-    docs, av = aplicar_reservas(edificio, docs, tipos)
+    docs, av = aplicar_reservas(edificio, docs, tipos, pavimentos, pilares_do_pavimento(edificio, pavimentos)
+                                if pavimentos is not None and "pilares" in tipos else frozenset())
     avisos += av
     from estructo.bim.posicao_detalhe import gravar_posicoes
     gravar_posicoes(edificio, docs)          # BIM.8: onde cada detalhe fica no modelo, para o IFC
     return docs, avisos
 
 
-def _pilares(projeto, edificio, proc=None, so_do_detalhe=None):
+def pilares_do_pavimento(edificio, pavimentos) -> frozenset:
+    """G.9: os nomes dos pilares com lance nas plantas `pavimentos` (ids), mais os que saem no mesmo detalhe que eles
+    (igualados agora ou no detalhe que está no projeto: o grupo que se divide é refeito inteiro)."""
+    nomes = {p.nome for p in edificio.pilares if any(la.pavimento_id in pavimentos for la in p.lances)}
+    por_id = {p.id: p.nome for p in edificio.pilares}
+    grupos = [{p.nome, por_id[p.igualado]} for p in edificio.pilares if getattr(p, "igualado", "") in por_id]
+    grupos += [_nomes(chave(d)) for d in edificio.documentos if d.tipo == "armadura_pilar" and "=" in d.nome]
+    while True:
+        juntos = nomes.union(*(g for g in grupos if g & nomes))
+        if juntos == nomes:
+            return frozenset(nomes)
+        nomes = juntos
+
+
+def _no_escopo(edificio, pavimentos, tipos):
+    """G.9: a função que diz se um documento é das plantas `pavimentos`: o detalhe delas ou, com os pilares pedidos, o de um
+    pilar que passa por elas (o detalhe do pilar é do edifício, sem pavimento)."""
+    if pavimentos is None:
+        return lambda d: True
+    pilares = pilares_do_pavimento(edificio, pavimentos) if "pilares" in tipos else frozenset()
+    return lambda d: d.pavimento_id in pavimentos or (
+        d.tipo == "armadura_pilar" and not d.pavimento_id and bool(_nomes(chave(d)) & pilares))
+
+
+def _pilares(projeto, edificio, proc=None, so_do_detalhe=None, pavimentos=None):
     from estructo import criterios as cr
     from estructo.aplicacoes import pilares_do_modelo as pm
     traspasse = cr.valor_efetivo("pilares_estribos_traspasse", getattr(projeto, "criterios", ()) or (), edificio.norma,
@@ -165,7 +195,8 @@ def _pilares(projeto, edificio, proc=None, so_do_detalhe=None):
     res, esf = (proc.resultados, proc.esforcos) if proc is not None else (None, None)
     docs, avisos = pm.documentos(edificio, res, esf, traspasse, detalhe=pm.opcoes_de_detalhamento(projeto, edificio),
                                  arranque=pm.opcoes_de_arranque(projeto, edificio),     # U.13e3f (D-317)
-                                 so_do_detalhe=so_do_detalhe)
+                                 so_do_detalhe=so_do_detalhe,
+                                 so_pilares=None if pavimentos is None else pilares_do_pavimento(edificio, pavimentos))
     for d in docs:
         d.pavimento_id = ""                                          # folha do edifício
     return docs, avisos
@@ -424,7 +455,8 @@ def chaves_sapatas(edificio, proc=None) -> dict[str, tuple]:
     return chaves
 
 
-def _escadas(projeto, edificio):
+def _escadas(projeto, edificio, resumos=None):
+    """As escadas de cada pavimento; `resumos`: {id: ResumoEscada} preenchido para os Relatórios (R.9)."""
     from estructo.aplicacoes import escada_lisa as el
     docs, avisos = [], []
     for pav in edificio.pavimentos:
@@ -434,13 +466,17 @@ def _escadas(projeto, edificio):
                 doc.pavimento_id = pav.id
             docs += d
             avisos += a
+            if resumos is not None:
+                from estructo import resumos_piscinas_escadas as rpe
+                resumos.update(rpe.resumos_das_escadas(edificio, pav))
     return docs, avisos
 
 
-def _piscinas(projeto, edificio):
+def _piscinas(projeto, edificio, resumos=None):
     """PS.5b: a armação de cada piscina do modelo (cortes, croquis e tabela), pelo cálculo com os critérios da Central;
     PS.5d: e as plantas positiva e negativa do fundo, detalhado como laje; PS.5i: a planta de fôrmas cotada, com níveis;
-    tudo em 1:25 (28/11/2026 17h11)."""
+    tudo em 1:25 (28/11/2026 17h11). `resumos`: {id: ResumoPiscina} preenchido para os Relatórios (R.9)."""
+    from estructo import resumos_piscinas_escadas as rpe
     from estructo.aplicacoes import impossivel_dimensionar as imp
     from estructo.aplicacoes import piscina_desenho as pd
     from estructo.aplicacoes import piscina_fundo_desenho as pf
@@ -452,6 +488,8 @@ def _piscinas(projeto, edificio):
         for pis in getattr(pav, "piscinas", None) or []:
             try:
                 calc = pp.calcular(projeto, edificio, pav, pis)
+                if resumos is not None:
+                    resumos[pis.id] = rpe.resumo_da_piscina(calc, pis.id, pav.id)
                 motivo = imp.recusa_piscina(calc)
                 if motivo is not None:
                     # «IMPOSSÍVEL DIMENSIONAR» (ID.2, D-1291): a planta de fôrmas (só geometria) e os cortes com a
@@ -471,6 +509,8 @@ def _piscinas(projeto, edificio):
                 forma = pfo.documento(calc)            # planta de fôrmas cotada, com níveis (28/11/2026 17h18)
             except (an.PiscinaInvalida, ValueError, StopIteration) as erro:
                 avisos.append(f"{pis.nome}: não detalhada ({erro})")
+                if resumos is not None and pis.id not in resumos:
+                    resumos[pis.id] = rpe.ResumoPiscina(pis.id, pis.nome, pav.id, erro=str(erro))
                 continue
             for d in (forma, doc, *fundo):
                 d.pavimento_id = pav.id
@@ -649,7 +689,8 @@ def _det(tipo, rotulo, detalhes, documentos, chaves=None, igualaveis=()) -> Deta
 DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     _det("pilares", "Pilares", {("armadura_pilar", "pilar"), ("armadura_pilar", "pilar_lance"),
                                 ("armadura_pilar", "reserva_tqs_pilar")},
-         lambda c: _pilares(c.projeto, c.edificio, c.pilares, c.detalhe), _chaves_pilares, ("pilar", "pilar_lance")),
+         lambda c: _pilares(c.projeto, c.edificio, c.pilares, c.detalhe, c.pavimentos), _chaves_pilares,
+         ("pilar", "pilar_lance")),
     _det("blocos", "Blocos de coroamento", {("armadura_fundacao", "bloco"), ("armadura_fundacao", "estaca"),
                                              ("armadura_fundacao", "reserva_tqs_bloco")},
          lambda c: _blocos(c.projeto, c.edificio, c.blocos), _chaves_blocos, ("bloco",)),
@@ -665,9 +706,10 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     _det("cortinas", "Cortinas de estacas (MuroCalc)",
          {("armadura_fundacao", "cortina"), ("armadura_viga", "cortina"), ("detalhe_tipico", "cortina")},
          lambda c: _cortinas(c.projeto, c.edificio, _guardar(c, "cortinas"))),
-    _det("escadas", "Escadas lisas", {("armadura_escada", "escada")}, lambda c: _escadas(c.projeto, c.edificio)),
+    _det("escadas", "Escadas lisas", {("armadura_escada", "escada")},
+         lambda c: _escadas(c.projeto, c.edificio, c.escadas)),
     _det("piscinas", "Piscinas (paredes e fundo)", {("armadura_piscina", "piscina"), ("armadura_laje", "piscina"), ("forma_piscina", "piscina")},
-         lambda c: _piscinas(c.projeto, c.edificio)),
+         lambda c: _piscinas(c.projeto, c.edificio, c.piscinas)),
     _det("vigas", "Vigas (esforços da grelha do pavimento)", {("armadura_viga", "viga"), ("armadura_viga", "reserva_tqs_viga"),
                                                                 ("detalhe_tipico", "tipico_furo_viga")},
          lambda c: _vigas(c.projeto, c.edificio, c.grelhas, c.pavimentos), _chaves_vigas, ("viga",)),
@@ -719,20 +761,37 @@ def _aplicacao_sem_objetos(doc, dados: dict | None = None) -> dict:
     das barras da seção do pilar pelos IDs dos símbolos (`aplicacao["barras_secao"]`, editor de 22/11/2026).
     `dados`: o `para_dict(doc)` já feito (IU.F20: sem refazer a conversão)."""
     a = (dd.para_dict(doc) if dados is None else dados)["aplicacao"]
-    return _sem_ids({k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao")})
+    a = {k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao")}
+    if a.get("exigido"):
+        a["exigido"] = _exigido_sem_ids(a["exigido"])
+    return _sem_ids(a)
+
+
+def _exigido_sem_ids(v):
+    """O As pedido pelo cálculo (P.15d2, `conferencia_armadura`) sem os IDs dos ferros: o que cada um tem de cobrir, na
+    ordem do desenho."""
+    if isinstance(v, list):
+        return [_exigido_sem_ids(x) for x in v]
+    if not isinstance(v, dict):
+        return v
+    return {k: ([_exigido_sem_ids(r) for r in x.values()] if k in ("ferros", "estribos") and isinstance(x, dict)
+                else _exigido_sem_ids(x)) for k, x in v.items() if k not in ("desenhados", "outros")}
 
 
 def mesmo_desenho(a, b) -> bool:
     """Os dois documentos têm o mesmo desenho (escala, níveis, objetos, dados da aplicação e multiplicador)."""
     da, db = dd.para_dict(a), dd.para_dict(b)
     return (all(_sem_ids(da[c]) == _sem_ids(db[c]) for c in CAMPOS_DO_DESENHO if c != "aplicacao")
-            and _aplicacao_sem_objetos(a, da) == _aplicacao_sem_objetos(b, db))
+            and _calculo_pela_ordem(a, da) == _calculo_pela_ordem(b, db))
 
 
 def mesmo_calculo(atual, novo) -> bool:
     """O cálculo que gerou o detalhe atual é o mesmo de agora: os dados da aplicação (a edição do desenho não os muda)
     e o multiplicador. É o que decide a marca ⚠ do editado ou verificado (D-391, item 3)."""
-    return (_aplicacao_sem_objetos(atual) == _aplicacao_sem_objetos(novo)
+    # pela ordem só com a armadura do cálculo gravada; a planta de lajes de antes do G.9 não a tem e fica ⚠
+    from estructo.aplicacoes.laje_desenho import ARMADURA_CALCULADA
+    dados = _calculo_pela_ordem if ARMADURA_CALCULADA in (atual.aplicacao or {}) else _aplicacao_sem_objetos
+    return (dados(atual) == dados(novo)
             and atual.multiplicador == novo.multiplicador)
 
 
@@ -788,7 +847,8 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
              blocos=None, grelhas=None, muros=None, cortinas=None, pavimentos=None, forcar: bool = False) -> Resultado:
     """A diferença que põe no edifício os detalhes de `tipos` (ou os `docs` já gerados, para os testes), pela regra do
     cabeçalho. Diferença vazia quando nada muda. `pavimentos` (ids): só os detalhes desses pavimentos são gerados e
-    comparados (os outros ficam como estão). `forcar`: o detalhe editado ou verificado também é refeito pelo cálculo
+    comparados (os outros ficam como estão); os pilares, os que passam por eles (G.9).
+    `forcar`: o detalhe editado ou verificado também é refeito pelo cálculo
     («Gerar elevação e detalhamento dos cabos» sem preservar as edições, 11/12/2026)."""
     if any(t not in TIPOS for t in tipos):
         raise ValueError(f"tipo de detalhamento desconhecido: {[t for t in tipos if t not in TIPOS]}")
@@ -800,8 +860,9 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
         if ids_unicos(novo):
             res.avisos.append(f"{novo.nome}: objeto repetido no desenho; a cópia ganhou outro identificador")
     existentes = {}
+    no_escopo = _no_escopo(edificio, pavimentos, tipos)
     for d in edificio.documentos:
-        if _da_aplicacao(d) and (pavimentos is None or d.pavimento_id in pavimentos):
+        if _da_aplicacao(d) and no_escopo(d):
             if chave(d) in existentes:
                 res.avisos.append(f"{d.nome}: dois detalhes com o mesmo nome no mesmo lugar; só o último é comparado")
             existentes[chave(d)] = d
@@ -1062,11 +1123,13 @@ def _otimizada_fica(atual, novo) -> bool:
     return _calculo_pela_ordem(atual) == _calculo_pela_ordem(_sem_marca_rapida(novo))
 
 
-def _calculo_pela_ordem(doc) -> dict:
+def _calculo_pela_ordem(doc, dados: dict | None = None) -> dict:
     """Os dados da aplicação (`_aplicacao_sem_objetos`) com os dicionários indexados pelos ids dos objetos (papéis e
-    distribuição 3D das lajes, que cada geração sorteia de novo) indexados pela posição do objeto no documento."""
+    distribuição 3D das lajes, que cada geração sorteia de novo) indexados pela posição do objeto no documento.
+    G.9: sem isso a planta de lajes saía «refeita» (e a editada ou verificada, ⚠) a cada processamento do mesmo modelo.
+    `dados`: como em `_aplicacao_sem_objetos`."""
     ordem = {o.id: k for k, o in enumerate(doc.objetos)}
-    a = _aplicacao_sem_objetos(doc)
+    a = _aplicacao_sem_objetos(doc, dados)
     return {k: ({ordem[i]: x for i, x in v.items()} if isinstance(v, dict) and v and all(i in ordem for i in v)
                 else v) for k, v in a.items()}
 

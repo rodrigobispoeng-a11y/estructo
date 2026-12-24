@@ -565,11 +565,14 @@ def conforto_ao_vento(ctx, d) -> str:
                      n(sum(r.projeto.forcas) / r.estatica if r.estatica > 0.0 else None, 2)] for r in d.casos],
                    ["left"] + ["right"] * 8)]
     no_portico = ctx.projeto is not None and dv.nivel_de_analise(ctx.projeto, e) == dv.FORCAS
+    pela_estatica = ctx.projeto is None or dv.area_da_estatica(ctx.projeto, e)
     avisos = list(d.avisos)
     for r in d.casos:
         avisos += [a for a in r.avisos if a not in avisos]
     corpo.append(rr._notas(
         f"Modelo discreto da NBR 6123, 9.4, no modo de flexão de cada direção; amortecimento {n(100 * d.amortecimento, 1)} %. "
+        + ("Nas forças, a área de cada piso sai da força estática dele, com a altura desde o piso mais baixo; as acelerações usam "
+           "a fachada acima do terreno. " if pela_estatica else "")
         + ("Estas forças substituem as estáticas no pórtico." if no_portico else
            "O pórtico usa as forças estáticas (critério da análise dinâmica do vento)."), *(f"Atenção: {escape(a.split(': ', 1)[-1])}." for a in avisos)))
     return "".join(corpo)

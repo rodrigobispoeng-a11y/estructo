@@ -129,15 +129,170 @@ def _chave_do_bloco(dxf, insercao, propriedades, regra: tuple):
                                                      "$PDMODE", "$PDSIZE")))
 
 
+# EM.30 (24/12/2026): a planta de fôrmas da OBRA-7 tem até 3.445 inserções da mesma cubeta (dois contornos de 68 pontos,
+# um tracejado), e a de locação, 6.000 retas; copiá-las, levá-las ao papel e tracejá-las uma a uma no ezdxf era mais da
+# metade do PDF. As retas e as polilinhas retas saem de uma chamada ao núcleo Rust, com os mesmos números, e o bloco só de
+# polilinhas retas (a cubeta) é lido uma vez por documento. A caneta e o padrão da linha são os que o ezdxf resolve, lidos
+# uma vez para cada conjunto de atributos. O que não for desse feitio (arco, largura, espelho, recorte) segue o ezdxf.
+def _polilinha_reta(e) -> bool:
+    d = e.dxf
+    return (len(e.lwpoints) >= 2 and not e.lwpoints.values[:, 2:].any() and not d.get("const_width", 0.0)
+            and not d.get("elevation", 0.0))
+
+
+def _reta(e) -> bool:
+    """A LINE ou a polilinha reta, no plano e sem anexos."""
+    tipo = e.DXFTYPE
+    return ((tipo == "LINE" or tipo == "LWPOLYLINE" and _polilinha_reta(e)) and "extrusion" not in e.dxf.__dict__
+            and _sem_anexos(e))
+
+
+def _pontos(polilinha) -> list:
+    return list(map(tuple, polilinha.lwpoints.values[:, :2].tolist()))
+
+
+_FORA_DA_CANETA = FORA_DA_CHAVE | {"start", "end", "count", "flags", "thickness"}
+
+
+class _Linhas:
+    """As retas de um documento desenhadas no `canvas` pelo núcleo (`n`), com as canetas já lidas."""
+
+    def __init__(self, desenho, nucleo) -> None:
+        self.desenho, self.n = desenho, nucleo
+        self.fundo = desenho.pipeline.backend
+        self.blocos: dict = {}                               # (bloco, propriedades da inserção) → BlocoDePolilinhas
+        etapa = desenho.pipeline._pipeline
+        while not hasattr(etapa, "pattern"):                 # a etapa do ezdxf que traceja as linhas
+            etapa = etapa.next_stage
+        self.padrao = etapa.pattern
+
+    def matriz(self, insercao):
+        """(a, b, c, d, e, f) da inserção no papel, ou None: fora do plano, espelhada, múltipla, com anexos ou recorte."""
+        if (insercao.attribs or insercao.mcount > 1 or not _sem_anexos(insercao) or insercao.block() is None
+                or self.desenho.pipeline.clipping_portal.is_active):
+            return None
+        m = tuple(insercao.matrix44())
+        if m[2] or m[6] or m[8] or m[9] or m[10] <= 0.0 or m[0] * m[5] - m[1] * m[4] <= 0.0:
+            return None
+        return m[0], m[1], m[4], m[5], m[12], m[13]
+
+    def caneta(self, e):
+        """(operadores da caneta, padrão da linha) da entidade como o ezdxf a resolve, ou None se ela não aparece."""
+        d, tubo, codigo = self.desenho, self.desenho.pipeline, self.fundo.c._code
+        p = d.ctx.resolve_all(e)
+        d.exec_property_override(e, p)
+        if not p.is_visible:
+            return None
+        tubo.enter_entity(e, p)
+        n = len(codigo)
+        self.fundo._caneta(tubo.get_backend_properties(p))
+        texto = "\n".join(codigo[n:])
+        del codigo[n:]
+        return texto, [] if len(p.linetype_pattern) < 2 else [float(t) for t in self.padrao(p)]
+
+    def _ler_bloco(self, insercao, propriedades):
+        bloco = insercao.block()
+        if bloco is None or not len(bloco) or not all(e.DXFTYPE == "LWPOLYLINE" and _reta(e) for e in bloco):
+            return None
+        self.desenho.ctx.push_state(propriedades)
+        try:
+            lidas = [(e, self.caneta(e)) for e in bloco]
+            return self.n.BlocoDePolilinhas([(_pontos(e), bool(e.closed), *c) for e, c in lidas if c is not None])
+        except ValueError:                                   # padrão de linha que o núcleo não traceja
+            return None
+        finally:
+            self.desenho.ctx.pop_state()
+
+    def bloco_de_polilinhas(self, insercao, p) -> bool:
+        """A inserção de um bloco só de polilinhas retas; False para o ezdxf desenhar."""
+        chave = (insercao.dxf.name, p.layer, p.color, p.pen, p.linetype_name, p.linetype_scale, p.lineweight,
+                 tuple(p.linetype_pattern))
+        if chave not in self.blocos:
+            self.blocos[chave] = self._ler_bloco(insercao, p)
+        bloco = self.blocos[chave]
+        m = self.matriz(insercao) if bloco is not None else None
+        texto = bloco.no_papel(m, self.fundo.k) if m is not None else None
+        if texto:
+            self.fundo.c._code.append(texto)
+        return texto is not None
+
+    def insercao(self, insercao, propriedades) -> bool:
+        """A inserção de um bloco qualquer: as retas pelo núcleo e o resto pelo ezdxf, na ordem do bloco; False para o
+        ezdxf desenhar tudo."""
+        m = self.matriz(insercao)
+        if m is None:
+            return False
+        from ezdxf.explode import virtual_block_reference_entities
+        d, k, codigo = self.desenho, self.fundo.k, self.fundo.c._code
+        so_uma, canetas = _InsercaoDeUma(insercao), {}
+        d.ctx.push_state(propriedades)
+        try:
+            for e in insercao.block():
+                if _reta(e):
+                    chave = (e.DXFTYPE, *[kv for kv in e.dxf.__dict__.items() if kv[0] not in _FORA_DA_CANETA])
+                    if chave not in canetas:
+                        canetas[chave] = self.caneta(e)
+                    if canetas[chave] is None:
+                        continue
+                    caneta, padrao = canetas[chave]
+                    if e.DXFTYPE == "LINE":
+                        a, b = e.dxf.start, e.dxf.end
+                        texto = self.n.reta_pdf(caneta, (a.x, a.y), (b.x, b.y), padrao, m, k)
+                    else:
+                        texto = self.n.polilinha_pdf(caneta, _pontos(e), bool(e.closed), padrao, m, k)
+                    if texto is not None:
+                        codigo.append(texto)
+                        continue
+                so_uma.entidade = e
+                d.draw_entities(virtual_block_reference_entities(so_uma, skipped_entity_callback=d.skip_entity))
+        finally:
+            d.ctx.pop_state()
+        return True
+
+
+class _InsercaoDeUma:
+    """A inserção vista pelo `virtual_block_reference_entities` com uma entidade só do bloco."""
+
+    def __init__(self, insercao) -> None:
+        self.dxf, self._matriz, self.entidade = insercao.dxf, insercao.matrix44(), None
+
+    def dxftype(self) -> str:
+        return "INSERT"
+
+    def matrix44(self):
+        return self._matriz
+
+    def block(self):
+        return [self.entidade]
+
+
 def desenhista(canvas, dxf, regra: tuple):
-    """O `Frontend` do ezdxf que repete, nas inserções dos blocos fixos, os operadores do PDF da primeira vez."""
+    """O `Frontend` do ezdxf que repete, nas inserções dos blocos fixos, os operadores do PDF da primeira vez, e
+    desenha as retas dos blocos pelo núcleo Rust (EM.30)."""
     from ezdxf.addons.drawing import Frontend
     from ezdxf.render import hatching
+
+    from estructo.geometria import nucleo
     fixos = set(nomes_fixos())
+    rs = nucleo.modulo()
+    com_nucleo = hasattr(rs, "polilinha_pdf")
 
     class _Desenhista(Frontend):
+        linhas = None
+
         def draw_entity(self, entity, properties) -> None:
-            if entity.dxftype() != "INSERT" or entity.is_virtual or entity.dxf.name not in fixos:
+            if entity.dxftype() != "INSERT":
+                return super().draw_entity(entity, properties)
+            if entity.is_virtual or entity.dxf.name not in fixos:
+                if com_nucleo:
+                    self.linhas = self.linhas or _Linhas(self, rs)
+                    if self.linhas.bloco_de_polilinhas(entity, properties):
+                        return None
+                    self.pipeline.enter_entity(entity, properties)
+                    if not entity.is_virtual:
+                        self.pipeline.set_current_entity_handle(entity.dxf.handle)
+                    if self.linhas.insercao(entity, properties):
+                        return None
                 return super().draw_entity(entity, properties)
             chave = _chave_do_bloco(dxf, entity, properties, regra)
             if chave is None:

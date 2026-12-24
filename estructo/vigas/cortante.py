@@ -261,7 +261,6 @@ NIVEIS = {INFERIORES: "Faces inferiores no mesmo nível",
           PENDURADA: "Viga apoiada pendurada"}
 FRACAO_APOIO = 0.75          # mínimo do tirante na viga de apoio (18.3.6)
 FRACAO_APOIADA = 0.25        # máximo do tirante na viga apoiada (18.3.6)
-S_PRATICO = 5.0              # cm: abaixo disso os estribos atrapalham a concretagem
 
 
 @dataclass
@@ -300,10 +299,6 @@ class Suspensao:
     def asw(self) -> float:
         """Parcela desta viga por unidade de comprimento na faixa máxima (cm²/cm)."""
         return self.as_viga / self.extensao if self.extensao > 0 else 0.0
-
-    @property
-    def esta_e_apoio(self) -> bool:
-        return self.papel == APOIO
 
     def regiao(self, est) -> tuple[float, float, int]:
         """Estribos na faixa do cruzamento com os da cortante e da torção (17.7.2.3): exigido
@@ -451,11 +446,6 @@ class BarrasDobradas:
     def pino(self) -> float:
         """Diâmetro interno da dobra (cm): 10Ø no CA-25, 15Ø no CA-50 e 18Ø no CA-60 (18.2.2)."""
         return PINO_DOBRA.get(self.aco, 15.0) * self.phi / 10.0
-
-    @property
-    def asb(self) -> float:
-        """Taxa das dobradas (cm²/cm): área de um plano sobre s."""
-        return self.area_plano / self.s
 
 
 def barras_dobradas(cort: ResultadoCortante, phi: float, n: int, alpha: float = 45.0,

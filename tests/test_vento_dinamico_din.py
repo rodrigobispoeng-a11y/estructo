@@ -150,7 +150,8 @@ def test_resposta_do_edificio_pelo_modelo_discreto():
     """As forças e a aceleração saem de 9.4.3 com as áreas de influência à mão: o balanço tem a fachada da seção (0,40 m no
     vento de X), pisos a 3 e 6 m: A = 0,4·3 = 1,2 e 0,4·1,5 = 0,6 m², Ca = 1,2; categoria II, V0 = 40."""
     proj, ed, snap = _modelo()
-    proj.criterios.append(Criterio("vento_dinamica_xi_largura", "fachada", "edifício", ed.id))
+    proj.criterios += [Criterio("vento_dinamica_xi_largura", "fachada", "edifício", ed.id),
+                       Criterio("vento_dinamica_area", "fachada", "edifício", ed.id)]
     casos, _av = vt.casos_do_edificio(proj, ed)
     d = dv.calcular(proj, ed, snap, casos)
     r = next(k for k in d.casos if k.angulo == 0.0)
@@ -169,6 +170,56 @@ def test_resposta_do_edificio_pelo_modelo_discreto():
     xi_c = vd.fator_xi("II", 0.02, 0.54 * 27.6 / (r.frequencia * 1800.0), 6.0, 0.4)
     assert r.aceleracao_x == pytest.approx(abs(k * x2) / xi * xi_c * 0.54 ** 2, rel=1e-9)
     assert r.aceleracao_y < 1e-6 * r.aceleracao_x
+
+
+@norma
+def test_area_pela_forca_estatica_a_mao():
+    """DIN.6 (padrão, como o TQS): Ca·A = F estática ÷ q na cota do piso desde o mais baixo, também com vento só acima da
+    cota 3. À mão no balanço (categoria II, classe A: S2 = 1,00·1,00·(z/10)^0,085; V0 = 40): a média do piso é
+    X̄ = F·0,69²·(z/10)^0,30 ÷ (z/10)^0,17 = 0,4761·F·(z/10)^0,13: a 3 m 0,4071·F e a 6 m 0,4455·F."""
+    for inicial in (None, 3.0):
+        proj, ed, snap = _modelo()
+        ed.vento.classe = "A"
+        ed.vento.casos[0].cota_inicial = inicial
+        casos, _av = vt.casos_do_edificio(proj, ed)
+        estatica = {p.indice: p.forca for p in casos[0].forcas.pisos}
+        r = next(k for k in dv.calcular(proj, ed, snap, casos).casos if k.angulo == 0.0)
+        assert r.projeto.medias[1:] == pytest.approx((0.4071 * estatica[1], 0.4455 * estatica[2]), rel=2e-4)
+        # flutuante: X̂ = m·x·q0·Σ(Ca·A·(z/10)^p·x)/Σ(m·x²)·ξ, com q0·Ca·A·(z/10)^p = 0,4761·F·(z/10)^(0,15 − 0,17)
+        x = [p[0] for p in r_modo(proj, ed, snap, r)]
+        m = [3.0 / 9.80665, 6.0 / 9.80665, 3.0 / 9.80665]
+        base = casos[0].forcas.na_base * 0.3 ** -0.02 * x[0]      # a meia faixa da base com a cota do 1º piso
+        soma = 0.4761 * (base + estatica[1] * 0.3 ** -0.02 * x[1] + estatica[2] * 0.6 ** -0.02 * x[2])
+        k = soma / sum(a * b * b for a, b in zip(m, x)) * r.projeto.xi
+        assert r.projeto.flutuantes[1:] == pytest.approx((k * m[1] * x[1], k * m[2] * x[2]), rel=1e-6)
+
+
+def test_aceleracoes_nao_mudam_com_a_area_das_forcas():
+    """Decisão do Eng. Rodrigo (24/12/2026): as acelerações são as da norma, com a fachada, nas duas opções; as forças mudam."""
+    saida = {}
+    for opcao in ("fachada", "força estática"):
+        proj, ed, snap = _modelo(dv.FORCAS)
+        proj.criterios.append(Criterio("vento_dinamica_area", opcao, "edifício", ed.id))
+        casos, _av = vt.casos_do_edificio(proj, ed)
+        saida[opcao] = next(k for k in dv.calcular(proj, ed, snap, casos).casos if k.angulo == 0.0)
+    a, b = saida.values()
+    assert a.aceleracao_x == b.aceleracao_x and a.conforto == b.conforto
+    assert a.projeto.forcas != b.projeto.forcas
+
+
+def r_modo(proj, ed, snap, r):
+    return next(k for k in dv.modos_do_edificio(proj, ed, snap).modos if k.numero == r.modo).pisos
+
+
+def test_medias_da_rodada_com_as_forcas():
+    """Rodada EST-OP-DIN-16F (24/12/2026; medida externa): categoria II, classe C, V0 45, pórtico desde 0 e vento desde 6 m.
+    Força estática → parcela média do TQS por piso (tf), lida do FOR0001.POR menos massa × aceleração."""
+    from types import SimpleNamespace as NS
+    v = NS(categoria="II", classe="C", v0=45.0, s1=1.0, s3=1.0)
+    base = vd.q0(vd.velocidade_de_projeto(45.0, 1.0, 1.0))
+    for z, estatica, media in ((6.0, 4.734, 2.373), (12.0, 9.867, 5.301), (30.0, 12.939, 7.618), (54.0, 14.871, 9.286),
+                               (57.0, 7.479, 4.695)):
+        assert base * dv.area_pela_forca_estatica(estatica, z, v) * (z / 10.0) ** 0.30 == pytest.approx(media, rel=5e-4)
 
 
 def test_forcas_do_portico_so_com_o_criterio():

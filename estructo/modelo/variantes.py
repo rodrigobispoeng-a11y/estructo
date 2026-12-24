@@ -10,7 +10,6 @@ from __future__ import annotations
 import dataclasses
 import re
 
-PASTA_VARIANTES = "Variantes"
 AVISO_EMISSAO = "variante de edifício não emite pranchas; torne-a principal para emitir."
 
 

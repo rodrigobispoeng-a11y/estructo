@@ -97,11 +97,40 @@ def test_simetria_pilar_central_sem_momento_e_bordas_opostas(pp):
     assert p4.m_dir_x == pytest.approx(-p6.m_dir_x, rel=1e-6)
 
 
-def test_sinal_na_borda_resultante_para_dentro_da_laje(pp):
-    res = pp[3]
+def test_sinal_na_borda_resultante_para_dentro_da_laje(puncao_laje_borda_na_face_d490):
+    proj, ed, tipo = caso()
+    res = {r.nome: r for r in dm.processar_pavimento(proj, ed, tipo.id, so_peso_proprio(proj, ed, tipo))[0]}
     assert res["P4"].esforcos[0].m_dir_x > 0.0 and res["P6"].esforcos[0].m_dir_x < 0.0   # sistema global
     for nome, eixo in (("P4", "myk"), ("P6", "myk"), ("P2", "mxk"), ("P8", "mxk")):
         assert getattr(res[nome].entrada.carregamentos[0], eixo) > 0.0, nome                 # convenção do CalcPunc
+
+
+def test_contorno_aberto_perto_do_bordo_por_padrao(pp):
+    """D-2736: o padrão passa o contorno da laje ao motor, com os momentos no sinal global; o pilar interno fica com o contorno fechado."""
+    res = pp[3]
+    assert all(r.entrada.contorno_laje is not None for r in res.values())
+    assert res["P4"].entrada.carregamentos[0].myk * res["P6"].entrada.carregamentos[0].myk < 0.0
+    c1 = {n: r.resultado.c1 for n, r in res.items()}
+    fechado = 2.0 * (40.0 + 30.0) + 4.0 * math.pi * res["P5"].resultado.d
+    assert c1["P5"].u == pytest.approx(fechado) and c1["P1"].u < c1["P4"].u < 0.8 * fechado
+
+
+def test_vazio_entre_quatro_lajes_junto_do_pilar_interno():
+    """D-2736: o vazio cercado por lajes vizinhas, encostado no P5, abre o contorno: C perde a face e C′ passa de fechado a aberto."""
+    from dataclasses import replace
+    proj, ed, tipo = caso(carga=5.0)
+    laje, = tipo.lajes
+    x0, y0, x1, y1 = X0, Y0, X1, Y1
+    vazio = (6.2, 5.0, 8.5, 7.0)
+    partes = ((x0, y0, vazio[0], y1), (vazio[2], y0, x1, y1), (vazio[0], y0, vazio[2], vazio[1]), (vazio[0], vazio[3], vazio[2], y1))
+    tipo.lajes[:] = [replace(laje, id=f"q{k}", nome=f"L{k + 1}", contorno=[(a, b), (c, b), (c, d), (a, d)]) for k, (a, b, c, d) in enumerate(partes)]
+    poli, _ = dm.secao_do_pilar(ed, tipo, next(p for p in ed.pilares if p.nome == "P5"))
+    alvo = dm.laje_do_pilar(tipo, poli)
+    contorno, vazios = dm.contorno_da_laje(tipo, alvo, (6.0, 6.0))
+    assert len(contorno) == 4 and len(vazios) == 1
+    assert dm._caixa(vazios[0]) == pytest.approx((20.0, 250.0, -100.0, 100.0), abs=0.2)
+    furo, = dm.furos_dos_vazios(vazios, 40.0, 30.0, 17.0)
+    assert (furo.xc, furo.largura) == pytest.approx((135.0, 230.0), abs=0.2)
 
 
 def test_conversao_kn_tf_e_gama_f_unitario(pp):

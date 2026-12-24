@@ -6,7 +6,6 @@ e (depois) a linha de comando. Atalhos podem ser trocados pelo usuário e ficam 
 """
 from __future__ import annotations
 
-import unicodedata
 from dataclasses import dataclass, replace
 from typing import Callable
 
@@ -15,6 +14,7 @@ from PySide6.QtGui import QAction, QKeySequence
 
 from estructo_ui.ribbon import ABA_VER, COMANDOS_EM_VARIAS_ABAS, CONTEXTUAIS, ETAPAS, AbaRibbon
 from estructo_ui.tema.qt import icone
+from estructo.cargas.biblioteca import normalizar
 
 
 FORA_DAS_ETAPAS = 0   # Arquivo, barra superior, barra de estado, aba Ver e abas contextuais
@@ -136,12 +136,6 @@ APELIDOS = {
     "lajes.lancar": "modelagem.laje",
     "fundacoes.lancar": "modelagem.fundacao",
 }
-
-
-def normalizar(texto: str) -> str:
-    """Minúsculas e sem acento, para a pesquisa achar 'analise' em 'Análise'."""
-    decomposto = unicodedata.normalize("NFD", texto.casefold())
-    return "".join(c for c in decomposto if unicodedata.category(c) != "Mn")
 
 
 class ConflitoDeAtalho(ValueError):

@@ -69,8 +69,6 @@ PASTAS_DO_PAVIMENTO = (
     ("dados", "Dados", "info"),
     ("criterios_pavimento", "Critérios", "criterios"),
 )
-# Pastas de documentos e dados do pavimento: não têm editor gráfico de elemento
-PASTAS_DOCUMENTO = ("plantas", "listagens", "desenhos", "dados", "criterios_pavimento")
 ROTULO_PASTA = {chave: rotulo for chave, rotulo, _ in PASTAS_DO_EDIFICIO + PASTAS_DE_REVISAO + PASTAS_DO_PAVIMENTO}
 TAMANHO_MINIATURA = 72
 ATRASO_PREVIA_SETA = 80     # ms: FA.4, a prévia do item corrente mudado pela seta (o último, com a seta presa)

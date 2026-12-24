@@ -56,13 +56,6 @@ def para_tela(v, grandeza: str, sis: str):
     return None if v is None else v * fator_g(grandeza, sis)
 
 
-def do_usuario(v, grandeza: str, sis: str):
-    """Sistema da tela → kN... (None passa)."""
-    if grandeza not in GRANDEZAS:
-        raise KeyError(grandeza)
-    return None if v is None else v / fator_g(grandeza, sis)
-
-
 def unidade(grandeza: str, sis: str) -> str:
     kn, tf = GRANDEZAS[grandeza]
     return tf if sis == 'tf' else kn
@@ -129,11 +122,6 @@ def ct(c: int) -> int:
 def ctg(c: int, grandeza: str) -> int:
     """Casas nos textos pela grandeza: uma a mais no tf, exceto nas pressões (em kPa nos dois sistemas)."""
     return c if grandeza in EM_KPA else ct(c)
-
-
-def casas_g(c: int, grandeza: str) -> int:
-    """Como `casas`, pela grandeza (pressões em kPa não ganham casa)."""
-    return c if grandeza in EM_KPA else casas(c)
 
 
 def gt(valor, grandeza: str) -> str:

@@ -31,6 +31,7 @@ from estructo.desenho import comandos_documento as cd
 from estructo.desenho import documento as dd
 from estructo.desenho.detalhes_tipicos import Primitiva
 from estructo.desenho.ferramentas_documento import FERRAMENTAS, Ferramenta
+from estructo.geometria.basicas import distancia_ao_trecho as _dist_segmento
 
 RAIO_MM = 3.0                     # tolerância do clique no ferro e no traço, mm de papel (a mesma da «Tag do ferro»)
 TIPOS_PLANTA = ("planta_formas", "armadura_laje")      # desenhos em coordenadas do modelo (m), um pavimento
@@ -147,13 +148,6 @@ def _no_traco(doc, p, raio: float) -> bool:
         if any(_dist_segmento(p, a, b) <= raio for a, b in lados):
             return True
     return False
-
-
-def _dist_segmento(p, a, b) -> float:
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    m2 = dx * dx + dy * dy
-    t = 0.0 if m2 <= 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / m2))
-    return math.dist(p, (a[0] + t * dx, a[1] + t * dy))
 
 
 def _elemento_do_detalhe(base, edificio) -> str:

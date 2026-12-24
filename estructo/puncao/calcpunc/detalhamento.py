@@ -2652,16 +2652,22 @@ def _rotulos_contornos(f: _Folha, rotulos: list[tuple[str, list[tuple[float, flo
         textos_cotas.append(caixa_texto(escolha))
 
 
-def _bordas(f: _Folha, p: calc.Pilar, caixa: tuple[float, float, float, float]) -> None:
+def _bordas(f: _Folha, e: calc.Entrada, caixa: tuple[float, float, float, float]) -> None:
     """Cada borda livre ao longo da face do pilar, passando 2·altura de texto além do
-    desenho."""
+    desenho. Com o contorno da laje na entrada (D-2736), no bordo dela."""
+    p = e.pilar
     if p.circular:
         return
     x0, y0, x1, y1 = caixa
     m = 2.0 * f.t
     px0, px1, py0, py1 = p.caixa                 # faces externas (no L, origem no CG)
     for lado in sorted(p.livres):
-        if lado == pm.ESQUERDA:
+        c = geo.distancia_ao_bordo(e.contorno_laje, lado, e.vazios_laje) if e.contorno_laje is not None else None
+        if c is not None and lado in (pm.ESQUERDA, pm.DIREITA):
+            f.por([Linha(BORDA, c, y0 - m, c, y1 + m)])
+        elif c is not None:
+            f.por([Linha(BORDA, x0 - m, c, x1 + m, c)])
+        elif lado == pm.ESQUERDA:
             f.por([Linha(BORDA, px0, y0 - m, px0, y1 + m)])
         elif lado == pm.DIREITA:
             f.por([Linha(BORDA, px1, y0 - m, px1, y1 + m)])
@@ -3155,7 +3161,7 @@ def _desenho_radial(f: _Folha, res: calc.Resultado, det: Detalhamento,
                if len(peca.pernas) > 1])
     _furos(f, res)
     rotulos = _contornos(f, res) if contornos else []
-    _bordas(f, p, f.caixa())
+    _bordas(f, res.entrada, f.caixa())
     # cotas além das pernas e dos contornos (as bordas livres e as aberturas não contam)
     alcance = f.caixa([i for i in f.itens if i.camada in (PILAR, ARMADURA, CONTORNOS)])
     y_cota = _cotas_pilar(f, p, alcance)
@@ -3268,7 +3274,7 @@ def _desenho_fechado(f: _Folha, res: calc.Resultado, det: Detalhamento,
     if f.cotar_larguras:
         _cotas_larguras(f, det, sobra, canto_cotas)
     rotulos = _contornos(f, res) if contornos else []
-    _bordas(f, p, f.caixa())
+    _bordas(f, res.entrada, f.caixa())
     planta = f.caixa()
 
     # chamadas dos porta-estribos: primeiro as posições com chamada possível numa ponta só
@@ -4201,7 +4207,7 @@ def _desenho_sem(f: _Folha, res: calc.Resultado, contornos: bool) -> None:
     _pilar(f, p)
     _furos(f, res)
     rotulos = _contornos(f, res) if contornos else []
-    _bordas(f, p, f.caixa())
+    _bordas(f, res.entrada, f.caixa())
     alcance = f.caixa([i for i in f.itens if i.camada in (PILAR, CONTORNOS)])
     y_cota = _cotas_pilar(f, p, alcance)
     x_nome = -float(p.diametro) / 2.0 if p.circular else p.caixa[0]

@@ -38,8 +38,6 @@ from estructo.fundacoes.cortinas.motor.cortina import geometria as G
 from estructo.fundacoes.cortinas.motor.cortina import tirantes as TI
 
 TOL = 1e-9
-ELEMENTOS_ROTULO = dict(estaca='Estacas (longitudinais e espiral)', viga='Viga de coroamento',
-                        vedacao='Tela da vedação')
 
 HIPOTESES = [
     'Concreto das estacas: π·D²/4 · comprimento (ficha adotada + H − profundidade do arrasamento), '

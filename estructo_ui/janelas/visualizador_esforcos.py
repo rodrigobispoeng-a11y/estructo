@@ -1623,8 +1623,17 @@ class VistaEsforcos(VistaAnalitica3D):
                 if a is not None:
                     a.SetVisibility(False)
 
+    molas_visiveis = True
+
+    def ver_molas_do_solo(self, ver: bool) -> None:
+        """SE.7d: o símbolo das molas do solo; vale também para os próximos redesenhos das camadas."""
+        self.molas_visiveis = ver
+        for a in self._atores_analiticos.get("molas_solo", []):
+            a.SetVisibility(ver)
+
     def redesenhar_analitico(self) -> None:
         super().redesenhar_analitico()
+        self.ver_molas_do_solo(self.molas_visiveis)
         if self._rotulo is not None:
             self.renderer.ren.RemoveActor(self._rotulo)
             self._rotulo = None
@@ -2692,6 +2701,7 @@ class VisualizadorEsforcos(QWidget):
         self._atores = {}
         self._atores_sao_diagramas = False
         reacoes = self._resultado_no_solo() if self.acao_reacoes_solo.isChecked() else None
+        self.vista.ver_molas_do_solo(reacoes is None)       # SE.7d: as setas das reações no lugar das molas
         if reacoes is not None:                 # SE.7c: no lugar dos diagramas, sobre as barras
             tirar_guardadas()
             self._atores = {"reacoes_solo": ef.atores_reacoes(self._molas, reacoes.reacoes, 0.04 * self._diagonal_do_modelo(),

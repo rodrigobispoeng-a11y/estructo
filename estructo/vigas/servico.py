@@ -70,9 +70,10 @@ def deformada_da_viga(res: eg.ResultadoNaoLinear, viga_id: str, tipo: str = lt.G
         raise lt.ErroLeitura(f"Nenhuma barra «{tipo}» da viga {viga_id} no snapshot.")
     pontos, geometria = lt.estacoes_da_viga(snap, r.eixos, barras, viga_id, divisoes, eixo)
     xs, ws = [], []
-    for s, b, e in pontos:
+    locais = cm.deslocamentos_das_estacoes(snap, r, [e for _s, _b, e in pontos])       # PG.73: todas de uma vez
+    for (s, b, _e), uvw in zip(pontos, locais):
         eixos = geometria[b.id][0]
-        ug = lt._global(cm.deslocamento_na_estacao(snap, r, e), eixos)
+        ug = lt._global(uvw, eixos)
         xs.append(float(s))
         ws.append(float(-ug[2]))
     return Deformada(viga_id, res.combinacao.nome, tuple(xs), tuple(ws), tuple(res.avisos), res.combinacao.finalidade)

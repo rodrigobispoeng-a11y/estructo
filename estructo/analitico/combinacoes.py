@@ -1095,6 +1095,57 @@ def deslocamentos_nas_estacoes(snap: ct.AnalysisSnapshot, resultado: ss.Resultad
     return deslocamentos_em_bloco(snap, resultado, [(barra_id, ests)]).get(barra_id, [])
 
 
+def deslocamentos_das_estacoes(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot, ests) -> list[tuple]:
+    """PG.73 (24/12/2026, flechas da OBRA-7): [`deslocamento_na_estacao` de cada estação de `ests`], de barras quaisquer e na
+    ordem dada, pela conta em vetores (`deslocamentos_em_vetores`), com os mesmos números e o mesmo tipo (`numpy.float64`,
+    que o `sum()` do Python não compensa). Barra recusada ou resultado em float do Python: estação a estação, como antes,
+    com o mesmo erro."""
+    import numpy as np
+    _confere(snap, resultado)
+    por_barra: dict = {}
+    for k, e in enumerate(ests):
+        por_barra.setdefault(e.barra, []).append(k)
+    if all(type(v) is np.float64 for b in por_barra for v in resultado.locais.get(b, (None,))):
+        # lista (não tupla): as estações são montadas aqui e não voltam, nada fica guardado por elas no índice
+        grupos = [(b, tuple(ests[k] for k in ks)) for b, ks in por_barra.items()]
+        ids, _contagens, uvw = deslocamentos_em_vetores(snap, resultado, grupos)
+        guardadas = _indice(snap).get("estacoes_desl", {})
+        for _b, g in grupos:
+            guardadas.pop(id(g), None)
+        if len(ids) == len(por_barra):
+            linhas = np.empty((len(ests), 3), dtype=np.float64)
+            linhas[[k for ks in por_barra.values() for k in ks]] = uvw
+            return [tuple(linha) for linha in linhas]
+    return [deslocamento_na_estacao(snap, resultado, e) for e in ests]
+
+
+def pontos_da_barra(snap: ct.AnalysisSnapshot, barra_id: str, ests) -> list[tuple]:
+    """PG.73: [`ponto_da_estacao` de cada estação] da mesma barra, com o mesmo tipo de número: em vetor
+    (`pontos_das_estacoes`) quando as coordenadas são float do Python."""
+    if ests and all(type(e.x) is float for e in ests) and all(type(v) is float for v in ponto_da_estacao(snap, ests[0])):
+        return pontos_das_estacoes(snap, barra_id, ests)
+    return [ponto_da_estacao(snap, e) for e in ests]
+
+
+def esforco_nas_combinacoes(snap: ct.AnalysisSnapshot, resultados, combinacoes, grupos, componente: int,
+                            preparo: dict | None = None) -> list[list[float]]:
+    """PG.73 (24/12/2026, aço das lajes da OBRA-7): para cada combinação, Σ f·S do `componente` (0 a 5: N, Vy, Vz, T, My,
+    Mz) em cada estação dos `grupos` [(barra_id, estações)], em fila: o mesmo número de
+    `sum(f * float(esforcos_na_estacao(...)[componente]) for caso, f in c.parcelas)`, com os esforços de cada caso em bloco
+    (`esforcos_em_bloco`) e a soma compensada do Python em vetor (`_soma_python`). `preparo`: ver `esforcos_em_bloco`."""
+    preparo = {} if preparo is None else preparo
+    casos = sorted({caso for c in combinacoes for caso, _f in c.parcelas})
+    s = {caso: esforcos_em_bloco(snap, resultados[caso], grupos, preparo)[:, componente] for caso in casos}
+    saida = []
+    for c in combinacoes:
+        if c.parcelas and _so_floats(f for _caso, f in c.parcelas):
+            saida.append(_soma_python([f * s[caso] for caso, f in c.parcelas]).tolist())
+        else:
+            n = sum(len(e) for _b, e in grupos)
+            saida.append([sum(f * float(s[caso][k]) for caso, f in c.parcelas) for k in range(n)])
+    return saida
+
+
 # PG.31 (11/12/2026): dentro de `deslocamentos_guardados()` (a 2ª ordem global, γz e FAVt de cada combinação de ELU),
 # o deslocamento de cada caso em cada estação é feito uma vez e reaproveitado pelas outras combinações (antes, cada
 # combinação refazia os de todos os casos dela). O mesmo valor: a mesma função dos mesmos objetos. A chave leva o sinal

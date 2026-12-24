@@ -740,6 +740,9 @@ class SelecaoGripsMixin:
         el = self._elemento_do_titulo(dono or ident)
         campo = "deslocamento_dimensao" if dono is not None else self.campo_do_titulo(ident)
         antes = getattr(el, campo, None) if el is not None else None
+        if antes is None and campo == "deslocamento_titulo":     # VI.10e4: o título da rampa sai do lado da seta
+            f = next((x for x in self.figuras if x.elemento_id == ident and x.camada == "ativo"), None)
+            antes = f.titulo_automatico if f is not None else None
         antes = antes or (0.0, 0.0)
         # título e dimensão: o arrasto da vista 1:N vai gravado em 1:50 (dimensão 04/12, título 05/12/2026)
         dx, dy = pl.deslocamento_gravado((dx, dy), self.escala_vista)

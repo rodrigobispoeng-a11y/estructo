@@ -108,21 +108,48 @@ def test_linha_escondida_atras_da_rampa():
     assert ce._trecho_dentro((0.0, 2.0), (6.0, 2.0), poligono) is None
 
 
-def test_planta_com_seta_de_subida_e_niveis_das_pontas():
+def test_planta_com_seta_de_descida_e_niveis_das_pontas():
+    """Eng. Rodrigo, 24/12/2026: seta centrada, de borda a borda, no sentido que desce (do topo, x = 4, ao pé, x = 0)."""
     _proj, ed, tipo = _caso()
     f = next(f for f in pl._figuras_lajes(tipo, "ativo") if f.elemento_id == "R1")
     assert f.pontas_rampa == (((0.0, 0.5), pytest.approx(0.60)), ((4.0, 0.5), pytest.approx(1.80)))
-    (a, b), *pernas = f.subida
-    assert (a, b) == (pytest.approx((0.0, 0.5)), pytest.approx((4.0, 0.5))) and len(pernas) == 2     # centrada, de borda a borda
-    assert all(p == b and q[0] < b[0] for p, q in pernas)
+    (a, b), *pernas = f.descida
+    assert (a, b) == (pytest.approx((4.0, 0.5)), pytest.approx((0.0, 0.5))) and len(pernas) == 2
+    assert all(p == b and q[0] > b[0] for p, q in pernas)
     assert f.nivel_em((0.3, 0.5)) == pytest.approx(0.60) and f.nivel_em((3.8, 0.5)) == pytest.approx(1.80)
     assert f.nivel_em((2.0, 0.1)) == pytest.approx(1.20)
-    pe, topo = f.marcas_da_rampa(1.0)                     # 1 m = 20 mm em 1:50: dentro da rampa e acima da seta
-    assert pe[0] >= 0.0 and topo[0] + 1.0 <= 4.0 and 0.5 < pe[1] == topo[1] < 1.0
-    assert f.posicao_rotulo == pytest.approx((2.0, 0.25))                                # o título embaixo da seta
+    assert f.posicao_rotulo == pytest.approx((2.0, 0.24)) and f.angulo_rotulo == 0.0          # o título embaixo da seta
+    pe, topo = f.marcas_da_rampa(1.0)        # 1 m = 20 mm em 1:50; 4,0 − 2 × 1,25 < 1,9: curta, as marcas em cima da seta
+    assert (pe, topo) == (pytest.approx((0.25, 0.70)), pytest.approx((2.75, 0.70)))
     assert [f.nivel_em(m, 1.0) for m in (pe, topo)] == pytest.approx([0.60, 1.80])
+    assert f.marcas_da_rampa(0.5) == (pytest.approx((0.25, 0.20)), pytest.approx((3.25, 0.20)))   # comprida: aos lados dele
+    assert f.marcas_da_rampa(2.0)[0][1] > 1.0                                                # não cabe: fora da rampa
     outra = next(f for f in pl._figuras_lajes(tipo, "ativo") if f.elemento_id == "L1")
-    assert not outra.subida and outra.nivel_em((9.0, 9.0)) == outra.nivel == pytest.approx(1.80)
+    assert not outra.descida and outra.nivel_em((9.0, 9.0)) == outra.nivel == pytest.approx(1.80)
+
+
+def test_textos_giram_com_a_rampa_em_pe_na_planta():
+    """A mesma rampa girada 90°: o texto se lê de baixo para cima, nos dois sentidos da descida."""
+    assert pl._sentido_de_leitura(0.0, -1.0) == pl._sentido_de_leitura(0.0, 1.0) == (0.0, 1.0)
+    assert pl._sentido_de_leitura(-1.0, 0.0) == (1.0, 0.0)
+    _proj, ed, tipo = _caso()
+    for laje in tipo.lajes:
+        laje.contorno = [(-y, x) for x, y in laje.contorno]
+    f = next(f for f in pl._figuras_lajes(tipo, "ativo") if f.elemento_id == "R1")
+    assert f.angulo_rotulo == pytest.approx(90.0) and f.posicao_rotulo == pytest.approx((-0.24, 2.0))
+    assert f.marcas_da_rampa(1.0) == (pytest.approx((-0.70, 0.25)), pytest.approx((-0.70, 2.75)))
+    assert [f.nivel_em(m, 1.0) for m in f.marcas_da_rampa(1.0)] == pytest.approx([0.60, 1.80])
+
+
+def test_marca_do_patamar_sai_de_cima_do_titulo_da_viga():
+    """1:50 (1 mm = 0,05 m): a marca em (1; 0,55) cai sobre o título da viga em y = 0,5; vai a 8,5 mm acima do título."""
+    laje = pl.Figura("L", "Laje", "L", (((0.0, 0.0), (3.0, 0.0), (3.0, 2.0), (0.0, 2.0)),), titulo="L",
+                     posicao_rotulo=(1.5, 1.0))
+    viga = pl.Figura("V", "Viga", "V", (), titulo="V101", dimensao="20/30", posicao_rotulo=(0.5, 0.5), ancora_rotulo="inicio")
+    rampa = pl.Figura("R", "Laje", "R", (), pontas_rampa=(((1.0, 6.0), 0.0), ((1.0, 2.0), 1.0)))
+    assert pl.marca_acima_no_patamar(laje, (1.0, 0.55), [laje, viga, rampa], 50) == pytest.approx((0.15, 1.425))
+    assert pl.marca_acima_no_patamar(laje, (1.0, 0.55), [laje, viga], 50) == (1.0, 0.55)          # sem rampa, como sempre
+    assert pl.marca_acima_no_patamar(laje, (1.0, 1.5), [laje, viga, rampa], 50) == (1.0, 1.5)     # não encosta no título
 
 
 def test_ifc_leva_a_malha_inclinada(tmp_path):

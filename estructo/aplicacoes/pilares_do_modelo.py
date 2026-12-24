@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from typing import NamedTuple
 
 from estructo.aplicacoes.indicacoes import marcar_multiplicador
 from estructo.desenho.montagem import chave_natural
@@ -819,14 +820,30 @@ def esforcos_do_dimensionamento(projeto, edificio, portico=None) -> tuple[list, 
     combs = sr.combinacoes_de_pilares(snap, combs)          # D-2079: a variável reduzida, como o ELU2 do TQS
     mapa, resultados, av = segunda_ordem_do_projeto(projeto, edificio, snap, dos_casos, combs, portico=portico)
     avisos += av
-    mapa_e, mapa_v = (mapa_do_auxiliar(projeto, edificio, portico, q, combs, mapa, avisos) for q in ("enrijecido", "vtn"))
-    extras = esforcos_da_transicao(edificio, getattr(portico, "enrijecido", None), combs, mapa_e, avisos)
+    # PG.65 (24/12/2026): um pórtico de cada vez, e os índices dele saem antes do seguinte (OBRA-7: ~1 GB em cada um dos
+    # três). Os avisos ficam na ordem de sempre: os dos dois mapas, a transição e o VTN
+    enrijecido, vtn = getattr(portico, "enrijecido", None), getattr(portico, "vtn", None)
+    av_mapas, av_extras = [], []
+    _soltar_indices(snap)
+    mapa_e = mapa_do_auxiliar(projeto, edificio, portico, "enrijecido", combs, mapa, av_mapas)
+    extras = esforcos_da_transicao(edificio, enrijecido, combs, mapa_e, av_extras)
     combs_elastico = combinacoes_do_elastico(projeto, edificio, combs, mapa, extras)            # D-2020
-    extras += esforcos_do_vtn(getattr(portico, "vtn", None), combs, mapa_v, avisos)
+    _soltar_indices(enrijecido and enrijecido[0])
+    mapa_v = mapa_do_auxiliar(projeto, edificio, portico, "vtn", combs, mapa, av_mapas)
+    extras += esforcos_do_vtn(vtn, combs, mapa_v, av_extras)
+    _soltar_indices(vtn and vtn[0])
+    avisos += av_mapas + av_extras
     # D-996: `extras` são esforços de outro modelo (transição enrijecida, VTN) que entram na envoltória junto com os deste
     esforcos = cm.esforcos_de_pilares(snap, resultados, [c for c in combs_elastico if c.finalidade == ELU], mapa) + extras
     esforcos = unir_lances_sem_travamento(projeto, edificio, esforcos)      # EO.5, D-1360
     return esforcos, avisos, len(resultados) > len(dos_casos)
+
+
+def _soltar_indices(snap) -> None:
+    """PG.65: os índices de um pórtico grande (o pequeno fica com os dele, que custam pouco e servem depois)."""
+    from estructo.aplicacoes.portico_em_etapas import grande
+    if snap is not None and grande(snap):
+        snap.soltar_indices()
 
 
 def soltar_contas_do_portico(portico) -> dict | None:
@@ -950,6 +967,12 @@ def _combinacoes_marcadas(outro, combs, mapa, sufixo: str) -> tuple[list, dict, 
     return saida, novo, fora
 
 
+def _majorada_no_auxiliar(mapa, c, casos) -> bool:
+    """A combinação tem 0,95·γz no principal e só casos que o pórtico auxiliar também tem."""
+    par = mapa.get(c.nome)
+    return not (par is None or par[0] is None or par[0] is c or any(n not in casos for n, _f in par[0].parcelas))
+
+
 def mapa_do_auxiliar(projeto, edificio, portico, qual: str, combs, mapa, avisos: list) -> dict:
     """D-2623: o mapa de 2ª ordem do pórtico `qual` ("enrijecido" ou "vtn"): o do principal, com o 0,95·γz das combinações
     de um caso de vento pelo FAVt do próprio pórtico (`estabilidade.favt_do_auxiliar`), como o MultH do TQS.
@@ -968,24 +991,22 @@ def mapa_do_auxiliar(projeto, edificio, portico, qual: str, combs, mapa, avisos:
     snap = getattr(portico, qual)[0]
     casos = {k.id for k in snap.casos}
     limite = dp.limite_do_projeto(projeto, edificio)
+    with cm.deslocamentos_guardados():           # PG.65: as cargas e os deslocamentos de cada caso, uma vez para todas
+        favts = {c.nome: favt(c) for c in combs if _majorada_no_auxiliar(mapa, c, casos)}
     saida, acima, sem = dict(mapa), [], []
-    with cm.deslocamentos_guardados():      # PG.71: as cargas e os deslocamentos do pórtico uma vez para todas
-        for c in combs:
-            par = mapa.get(c.nome)
-            if par is None or par[0] is None or par[0] is c or any(n not in casos for n, _f in par[0].parcelas):
-                continue
-            f = favt(c)
-            if f is None:
-                continue
-            if f[0] is None:
-                sem.append(c.nome)
-                continue
-            g = dp.GamaZ(c.nome, (0.0, 0.0), 0.0, 0.0, f[0], ())
-            maj = dp.majorada(snap, c, g, limite)
-            if maj is None:
-                maj = dp.majorada_acima_do_limite(snap, c, g)
-                acima.append(c.nome)
-            saida[c.nome] = (_replace(maj, regra=f"{maj.regra}; FAVt do pórtico {ROTULO_AUXILIAR[qual]} (D-2623)"), f[0])
+    for c in combs:
+        f = favts.get(c.nome)
+        if f is None:
+            continue
+        if f[0] is None:
+            sem.append(c.nome)
+            continue
+        g = dp.GamaZ(c.nome, (0.0, 0.0), 0.0, 0.0, f[0], ())
+        maj = dp.majorada(snap, c, g, limite)
+        if maj is None:
+            maj = dp.majorada_acima_do_limite(snap, c, g)
+            acima.append(c.nome)
+        saida[c.nome] = (_replace(maj, regra=f"{maj.regra}; FAVt do pórtico {ROTULO_AUXILIAR[qual]} (D-2623)"), f[0])
     if acima:
         avisos.append(f"FAVt do pórtico {ROTULO_AUXILIAR[qual]} acima de {dp.GAMA_Z_LIMITE:g} em {len(acima)} combinação(ões) "
                       f"({acima[0]}…): horizontais × 0,95·γz mesmo assim; a 15.7.2 pede outro processo (D-2623)")
@@ -1034,6 +1055,33 @@ def acoes_das_fundacoes(projeto, edificio, portico, snap, resultados, combs, map
     if fora:
         avisos.append(f"VTN (D-1054): {len(fora)} combinação(ões) com P-Δ só no pórtico principal, como o TQS")
     return elasticas + extras, acoes
+
+
+class AcoesNasFundacoes(NamedTuple):
+    """PG.64: tudo o que as sapatas ou os blocos leem do pórtico: a envoltória das ações na base dos pilares
+    (`acoes_das_fundacoes`), o tipo de cada caso e os avisos do pórtico e da 2ª ordem. Pequeno: o global o calcula junto
+    com os esforços dos pilares e solta o pórtico."""
+    combinacoes: list
+    acoes: dict
+    tipos: dict
+    avisos: tuple
+
+
+def acoes_nas_fundacoes(projeto, edificio, portico, finalidades) -> AcoesNasFundacoes:
+    """As `AcoesNasFundacoes` das combinações de `finalidades`, nessa ordem de grupos."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.analitico import sobrecarga_reduzida as sr
+    snap, resultados, combs, avisos = portico
+    avisos = list(avisos)
+    combs = sr.combinacoes_de_pilares(snap, combs)          # D-2079: a variável reduzida, como o ELU2 do TQS
+    mapa, resultados, av = segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs, portico=portico)   # S.11e4, D-374
+    avisos += av
+    uteis = [c for grupo in finalidades for c in combs if c.finalidade in grupo]
+    # S.11e3g2 (D-1054) e D-2022: a envoltória com o VTN (área dos pilares × MULAXI nas verticais) e com a transição
+    # enrijecida (D-996), como o grupo ELU2 «Pilares e fundações» do TQS
+    todas, acoes = acoes_das_fundacoes(projeto, edificio, portico, snap, resultados, uteis, mapa, avisos)
+    tipos = {**cm.TIPO_DO_CASO, **{c.id: getattr(c, "tipo", None) for c in snap.casos if getattr(c, "tipo", None)}}
+    return AcoesNasFundacoes(todas, acoes, tipos, tuple(avisos))
 
 
 def segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs, portico=None):

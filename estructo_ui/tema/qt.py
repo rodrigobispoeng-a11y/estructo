@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from functools import lru_cache
 
 from PySide6.QtCore import QPoint, QRect, QRectF, Qt
@@ -197,6 +198,17 @@ def icone_claro(nome: str, cor: str = "#FFFFFF") -> QIcon:
 
 # --- fontes de desenho (pedido de 11/11/2026 21h22: as GOST como padrão) --------------------------------------------
 _FONTES_REGISTRADAS: dict[str, list[str]] = {}
+
+
+@lru_cache(maxsize=1)
+def familia_da_folha() -> str:
+    """A fonte dos textos da folha na tela (carimbo, relação, marca d'água). No Windows a DejaVu Sans não vem instalada e
+    o Qt põe a Tahoma no lugar, mas só depois de varrer os apelidos de todas as fontes: ~0,3 s na 1ª folha da sessão
+    (GD.29). Pedir direto a Tahoma dá a mesma letra sem a varredura."""
+    from PySide6.QtGui import QFontDatabase
+    if sys.platform == "win32" and not QFontDatabase.hasFamily("DejaVu Sans") and QFontDatabase.hasFamily("Tahoma"):
+        return "Tahoma"
+    return "DejaVu Sans"
 
 
 def registrar_fontes(pasta_do_usuario: str = "") -> list[str]:

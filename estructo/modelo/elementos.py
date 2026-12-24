@@ -899,6 +899,26 @@ class NervuraLaje:
 
 
 @dataclass
+class EstacaRadier:
+    """SE.5: estaca vertical, de seção circular, inserida na laje sobre base elástica (radier estaqueado). `x`, `y` em m na planta, como o
+    contorno da laje. Zero em `comprimento`: o do critério `estacas_comprimento`; em `mola_vertical`: molas pela sondagem; em `carga_admissivel`:
+    a da sondagem. Com a mola vertical informada, a horizontal também é a informada (0 = nenhuma)."""
+    nome: str = "E1"
+    id: str = field(default_factory=_novo_id)
+    x: float = 0.0
+    y: float = 0.0
+    diametro: float = 0.40             # m
+    comprimento: float = 0.0           # m, da cabeça à ponta
+    embutimento: float = 0.05          # m, cabeça acima da face de baixo do radier
+    engastada: bool = False            # cabeça engastada ou articulada no radier
+    mola_vertical: float = 0.0         # kN/m, na cabeça
+    mola_horizontal: float = 0.0       # kN/m, igual em x e em y
+    carga_admissivel: float = 0.0      # kN, compressão
+
+    __deepcopy__ = _copia_funda
+
+
+@dataclass
 class Laje:
     """Laje do pavimento (H.1): contorno poligonal em planta, furos (anéis internos), espessura e
     rebaixo. O rebaixo segue a convenção do DFS da viga: positivo para baixo do nível da planta."""
@@ -944,6 +964,8 @@ class Laje:
     # capitel é a região maciça da `NervuraLaje.capiteis`, com a espessura da laje
     capiteis_macica: list[list[tuple[float, float]]] = field(default_factory=list)
     espessura_capitel: float = 0.0
+    # SE.5: estacas do radier estaqueado; as molas delas somam às do solo, e a laje precisa da base elástica
+    estacas: list[EstacaRadier] = field(default_factory=list)
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -2098,6 +2120,12 @@ def _cargas_lineares_do_arquivo(bruto: Any, construir) -> Any:
     return bruto
 
 
+def _estacas_do_arquivo(bruto: Any, construir) -> Any:
+    if isinstance(bruto, dict) and isinstance(bruto.get("estacas"), list):
+        bruto["estacas"] = [construir(EstacaRadier, e, f"estacas[{i}]") if isinstance(e, dict) else e for i, e in enumerate(bruto["estacas"])]
+    return bruto
+
+
 def construir_carga_pontual(dados: dict[str, Any], construir) -> CargaPontual:
     """D-461: os pontos do JSON viram tuplas; o resto é estrito como os outros elementos."""
     bruto = dict(dados) if isinstance(dados, dict) else dados
@@ -2196,7 +2224,8 @@ def construir_laje(dados: dict[str, Any], construir) -> Laje:
         bruto["marcas_nivel"] = _pontos_do_arquivo(bruto["marcas_nivel"])
     if isinstance(bruto, dict) and isinstance(bruto.get("nervura"), dict):        # K.3d8a
         bruto["nervura"] = nervura_do_dicionario(bruto["nervura"], construir)
-    return construir(Laje, _cargas_lineares_do_arquivo(_cargas_do_arquivo(bruto, construir), construir), "laje")
+    bruto = _estacas_do_arquivo(_cargas_lineares_do_arquivo(_cargas_do_arquivo(bruto, construir), construir), construir)
+    return construir(Laje, bruto, "laje")
 
 
 def construir_furo_viga(dados: dict[str, Any], construir) -> FuroViga:
@@ -3005,6 +3034,42 @@ def validar_laje(laje: Laje, base: str) -> list:
         if any(pg.se_sobrepoem(furo, outro) for outro in furos_ok):
             p.append(Problema(ERRO, bf, f"{nome}: furo {k + 1} se sobrepõe a outro furo."))
         furos_ok.append(furo)
+    p.extend(problemas_das_estacas(laje, base, nome, erros))
+    return p
+
+
+def problemas_das_estacas(laje: Laje, base: str, nome: str, contorno_ruim=()) -> list:
+    """SE.5: dados e posição das estacas do radier. A estaca inteira cai no concreto, sem encostar em outra."""
+    from estructo.modelo import AVISO, ERRO, Problema
+    p: list = []
+    if not isinstance(laje.estacas, list) or any(not isinstance(e, EstacaRadier) for e in laje.estacas):
+        return [Problema(ERRO, f"{base}.estacas", f"{nome}: estacas inválidas.")]
+    boas = []
+    for k, e in enumerate(laje.estacas):
+        be = f"{base}.estacas[{k}]"
+        quem = f"{nome}, estaca {e.nome or k + 1}"
+        if not _finito(e.x) or not _finito(e.y) or not _positivo(e.diametro):
+            p.append(Problema(ERRO, be, f"{quem}: posição ou diâmetro inválido."))
+            continue
+        if any(not _finito(v) or v < 0 for v in (e.comprimento, e.embutimento, e.mola_vertical, e.mola_horizontal, e.carga_admissivel)):
+            p.append(Problema(ERRO, be, f"{quem}: comprimento, embutimento, molas e carga admissível não podem ser negativos."))
+        if _positivo(laje.espessura) and _finito(e.embutimento) and e.embutimento >= laje.espessura:
+            p.append(Problema(ERRO, f"{be}.embutimento", f"{quem}: embutimento maior que a espessura do radier."))
+        r, q = e.diametro / 2.0, (e.x, e.y)
+        lados = [(a, b) for c in ([laje.contorno] if not contorno_ruim else []) for a, b in zip(c, c[1:] + c[:1])]
+        if lados and (pg.ponto_no_poligono(q, laje.contorno) != pg.DENTRO or min(pg.distancia_ponto_segmento(q, a, b) for a, b in lados) < r - pg.TOL):
+            p.append(Problema(ERRO, be, f"{quem}: a estaca sai do contorno do radier."))
+        for f in laje.furos:
+            if _pontos_validos(f) and len(f) > 2 and (pg.ponto_no_poligono(q, f) != pg.FORA
+                                                      or min(pg.distancia_ponto_segmento(q, a, b) for a, b in zip(f, f[1:] + f[:1])) < r - pg.TOL):
+                p.append(Problema(ERRO, be, f"{quem}: a estaca cai num furo do radier."))
+                break
+        if any(math.dist(q, (o.x, o.y)) < r + o.diametro / 2.0 - pg.TOL for o in boas):
+            p.append(Problema(ERRO, be, f"{quem}: sobreposta a outra estaca."))
+        boas.append(e)
+    from estructo.fundacoes.kv_nspt import no_solo
+    if laje.estacas and not no_solo(laje):
+        p.append(Problema(AVISO, f"{base}.estacas", f"{nome}: as estacas só entram no cálculo com a laje sobre base elástica; informe a mola do solo."))
     return p
 
 

@@ -22,6 +22,7 @@ import math
 from dataclasses import dataclass, field, replace
 
 from estructo.concreto import ancoragem as anc
+from estructo.geometria import nucleo
 from estructo.vigas import parametros as pm
 
 EPS_SU = 10.0e-3          # alongamento máximo do aço (domínios 1 e 2)
@@ -498,6 +499,23 @@ def _perfil(x: float, d_max: float, conc: Concreto) -> tuple[bool, float, float]
     return False, conc.eps_cu, conc.eps_cu / x
 
 
+_LINHA_NEUTRA_RS = getattr(nucleo.modulo(), "flexao_linha_neutra", None)      # PG.76; None: a bissecção em Python
+
+
+def _linha_neutra(resultante, d_max: float) -> float:
+    """A linha neutra x que zera a `resultante(x)` das forças, por bissecção; −inf se a armadura não se equilibra."""
+    lo, hi = 1e-6, d_max * (1 - 1e-9)
+    if resultante(hi) < 0:
+        return -math.inf
+    for _ in range(200):
+        meio = (lo + hi) / 2
+        if resultante(meio) > 0:
+            hi = meio
+        else:
+            lo = meio
+    return (lo + hi) / 2
+
+
 def verificar(sec: Secao, camadas: list[Camada], conc: Concreto, a: Aco,
               positivo: bool = True, mk: float = 0.0,
               crit: pm.Criterios = pm.PADRAO) -> ResultadoVerificacao:
@@ -521,17 +539,16 @@ def verificar(sec: Secao, camadas: list[Camada], conc: Concreto, a: Aco,
         return bl.rc + sum(c.area * s for c, s in zip(camadas, sig)), bl, pivo_a, eps_c, eps, sig
 
     # bissecção: a resultante cresce com x; acima de x = d_max a seção não resiste em flexão simples
-    lo, hi = 1e-6, d_max * (1 - 1e-9)
-    if forcas(hi)[0] < 0:
+    # PG.76: a mesma bissecção no núcleo compilado quando existe (nucleo/src/flexao.rs, igual bit a bit)
+    b1, t1, b2 = _larguras(sec, positivo)
+    x = None if _LINHA_NEUTRA_RS is None else _LINHA_NEUTRA_RS(
+        [d_max, conc.eps_cu, EPS_SU, conc.lam, conc.sigma_cd, sec.h, b1, t1, b2, a.fyd, a.es],
+        [c.area for c in camadas], [c.y for c in camadas])
+    if x is None:
+        x = _linha_neutra(lambda v: forcas(v)[0], d_max)
+    if x == -math.inf:
         raise ErroEntrada("A armadura é tão grande que o concreto não a equilibra em flexão "
                           "simples (domínio 4a ou 5): aumente a seção ou reduza a armadura.")
-    for _ in range(200):
-        meio = (lo + hi) / 2
-        if forcas(meio)[0] > 0:
-            hi = meio
-        else:
-            lo = meio
-    x = (lo + hi) / 2
     _, bl, pivo_a, eps_c, eps, sig = forcas(x)
     mrd = bl.rc * (d_max - bl.z_c) + sum(c.area * s * (d_max - c.y)
                                           for c, s in zip(camadas, sig))

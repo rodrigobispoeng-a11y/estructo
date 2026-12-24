@@ -50,7 +50,13 @@ def _acima_do_neutro(b: float, h: float, x: float) -> tuple[float, float]:
 
 
 def momento_resistente(b: float, h: float, barras, fck: float, fyk: float = 500.0) -> float:
-    """MRd (kN·m) em flexão simples do retângulo b × h (m). `barras`: [(profundidade desde a face comprimida m, área
+    """MRd (kN·m) em flexão simples do retângulo b × h (m); o de `flexao_simples`."""
+    return flexao_simples(lambda y: _acima_do_neutro(b, h, y), h, barras, fck, fyk)[0]
+
+
+def flexao_simples(comprimido, h: float, barras, fck: float, fyk: float = 500.0) -> tuple[float, float]:
+    """(MRd em kN·m, linha neutra x em m) em flexão simples da seção de altura h, com `comprimido(y)` = (área,
+    profundidade do centro) do concreto até a profundidade y. `barras`: [(profundidade desde a face comprimida m, área
     m²)]. Diagrama retangular 0,85·fcd até 0,8·x (17.2.2), aço elastoplástico, aço limitado a 10 ‰, com o concreto
     ocupado pelas barras descontado. Acima de C50 vale o de C50 (CONSERVADOR)."""
     fcd, fyd = 0.85 * min(fck, 50.0) / GAMA_C * 1000.0, fyk / GAMA_S
@@ -58,7 +64,7 @@ def momento_resistente(b: float, h: float, barras, fck: float, fyk: float = 500.
 
     def forcas(x):
         curvatura = min(EPS_CU / x, 0.010 / (funda - x)) if funda > x else EPS_CU / x
-        area, centro = _acima_do_neutro(b, h, LAMBDA * x)
+        area, centro = comprimido(LAMBDA * x)
         saida = [(area * fcd, centro)]
         for d, a in barras:
             sigma = max(-fyd, min(fyd, ES * curvatura * (x - d))) * 1000.0
@@ -71,7 +77,8 @@ def momento_resistente(b: float, h: float, barras, fck: float, fyk: float = 500.
             cima = x
         else:
             baixo = x
-    return sum(f * (h / 2.0 - d) for f, d in forcas((baixo + cima) / 2.0))
+    x = (baixo + cima) / 2.0
+    return sum(f * (h / 2.0 - d) for f, d in forcas(x)), x
 
 
 def modulo_da_fase(fck: float) -> float:

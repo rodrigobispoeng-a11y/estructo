@@ -43,6 +43,7 @@ from estructo.analitico import articulacao, checagem
 from estructo.analitico import contrato as ct
 from estructo.analitico.portico import (_SOBREPOSICAO_MINIMA, ROTULA_Y, _abscissa, _acumulados, _deslocamento_lateral,
                                         _eixo_analitico, _encontros_de_vigas, _ponto_em)
+from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
 from estructo.geometria import solidos
@@ -5751,6 +5752,11 @@ def _indice_das_bases(bases) -> _IndiceBases:
     return indice
 
 
+# PG.76 (24/12/2026): `_dentro` e `_intervalos` no núcleo compilado (nucleo/src/grelha.rs); None: sem ele, a conta em Python
+_DENTRO_RS = getattr(nucleo.modulo(), "grelha_dentro", None)
+_INTERVALOS_RS = getattr(nucleo.modulo(), "grelha_intervalos", None)
+
+
 def _longe_da_reta(p0, d, poli) -> bool:
     """PG.29 (11/12/2026): todos os vértices do polígono do mesmo lado da reta p0 + t·d, com folga: nenhum lado corta
     a reta nem corre sobre ela, e o `_dentro` daria a lista vazia (o obstáculo não tira nada da linha). A folga
@@ -5765,7 +5771,10 @@ def _longe_da_reta(p0, d, poli) -> bool:
 
 
 def _dentro(p0, d, poli, *, borda: bool, lim=None) -> list[tuple[float, float]]:
-    """Trechos [t0, t1] da reta p0 + t·d dentro do polígono (com a borda, se `borda`), opcionalmente limitados."""
+    """Trechos [t0, t1] da reta p0 + t·d dentro do polígono (com a borda, se `borda`), opcionalmente limitados. PG.76: no
+    núcleo compilado quando existe (igual bit a bit); None dele (coordenada que não é float) cai na conta abaixo."""
+    if _DENTRO_RS is not None and (r := _DENTRO_RS(p0, d, poli, borda, lim)) is not None:
+        return r
     ts = []
     for a, b in zip(poli, poli[1:] + poli[:1]):
         t = _corte_reta(p0, d, a, b)
@@ -5826,8 +5835,12 @@ def _cadeia_sem_coincidentes(cadeia, xyz, apoiados, ativos, tol) -> list[tuple[f
 
 def _intervalos(p0, d, regiao, colados=()) -> list[tuple[float, float]]:
     """Trechos da reta dentro da laje (com o contorno), fora dos furos, aberturas, vigas e pilares (só o interior; dos
-    obstáculos em `colados`, também a borda: K.3d5b, a linha sobre a face do pilar sem viga para nele, D-1070)."""
+    obstáculos em `colados`, também a borda: K.3d5b, a linha sobre a face do pilar sem viga para nele, D-1070). PG.76: no
+    núcleo compilado quando existe, como o `_dentro`."""
     contorno, obstaculos = regiao
+    if _INTERVALOS_RS is not None and (
+            r := _INTERVALOS_RS(p0, d, contorno, obstaculos, colados, TRECHO_MINIMO)) is not None:
+        return r
     trechos = _dentro(p0, d, contorno, borda=True)
     for poli in obstaculos:
         if _longe_da_reta(p0, d, poli):

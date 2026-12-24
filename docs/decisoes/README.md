@@ -47,3 +47,5 @@ Proposto em 23/12/2026, em uso por ordem do Eng. Rodrigo: ADR-0019 perfil IFC da
 operações booleanas da volumetria (manifold3d).
 
 Proposto em 24/12/2026: ADR-0021 fundação discretizada no pórtico (SE.3).
+
+Adotado em 24/12/2026 pela regra 21 (padrão do TQS): ADR-0022 ligações e etapas de montagem do edifício pré-moldado (PRE.6).

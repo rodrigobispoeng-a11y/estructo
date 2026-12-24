@@ -16,6 +16,7 @@ Listas viram chaves `NOME[i]` (a partir de 1). Caminhos úteis:
 - `SHEAR_ZONE[k]`: XI, XF (m, da face), VSD, VSDREDUC, VRD2, VRD3, VSW, ASWC, ASWMIN, EXTERNAL_DIAMETER, ESP, NR, TSD,
   TRD2.
 - `DIAG_ARM`, `DIAG_ANCPOS`, `DIAG_ANCNEG` (cm): X, Y = As existente, YAS = As necessário (e YAS_SMIN, YAS_COMP).
+  Em `DIAG_ANCPOS` X está em m e Y e YAS em cm², com a ancoragem já descontada; o primeiro e o último ponto são as faces do vão (D-2704).
 
 ## FAIXESTR.DAT
 

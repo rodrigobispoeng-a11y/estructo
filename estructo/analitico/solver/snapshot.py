@@ -889,7 +889,9 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str, registro: dict 
     erros, avisos = capacidades(snap, caso)
     if erros:
         raise Bloqueado(erros)
-    conjunto = next(c.conjunto_id for c in snap.casos if c.id == caso)
+    conjunto, articulado = next((c.conjunto_id, c.articulado) for c in snap.casos if c.id == caso)
+    if articulado:                                      # PRE.6a (ADR-0022): as pontas que giram livres neste caso
+        snap = articulacao.no_caso_articulado(snap)
     nos_ordem = _nos_em_ordem(snap)
     indice = {n.id: k for k, n in enumerate(nos_ordem)}
     pontos = [(n.x, n.y, n.z) for n in nos_ordem]
@@ -1120,8 +1122,7 @@ def _resolver_montado(snap, hash_: str, caso: str, m: _Montado, metodo: str, nor
     `dados` (FL.1): os `_Dados` dos elementos de `m.problema`, já feitos (`nucleo.dados_dos_elementos`).
     `parcial` (RR.33, só com `dados`): um `ResultadoParcial`, só com os esforços das barras lidos.
     `guardadas` (RR.34, só com `dados`): as duas `nucleo.MontagemGuardada` (1.ª e 2.ª passada do momento imposto)."""
-    conjunto, mods, partes, eixos, girados, barras, avisos = (m.conjunto, m.mods, m.partes, m.eixos, m.girados,
-                                                              m.barras, m.avisos)
+    partes, barras = m.partes, m.barras
     try:
         # sem `dados`, a chamada de antes (testes trocam o `nu.resolver` por um de dois argumentos)
         if dados is None:
@@ -1326,7 +1327,7 @@ def deslocamentos_varios(snap: ct.AnalysisSnapshot, casos, nos, *, agregado: str
     casos = list(casos)
     cargas_de_barra = {c.caso for g in (snap.cargas, snap.cargas_concentradas, snap.engastamentos,
                                         snap.deformacoes_impostas, snap.cargas_de_superficie) for c in g}
-    conjuntos = {c.conjunto_id for c in snap.casos if c.id in casos}
+    conjuntos = {(c.conjunto_id, c.articulado) for c in snap.casos if c.id in casos}
     if len(casos) < 2 or cargas_de_barra & set(casos) or len(conjuntos) != 1 or len(
             {c.id for c in snap.casos} & set(casos)) != len(set(casos)):
         return [{n: r.deslocamentos[n] for n in nos}

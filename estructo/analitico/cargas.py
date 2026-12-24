@@ -3049,7 +3049,10 @@ def _casos_do_usuario(projeto, edificio) -> dict:
 def _com_cargas(snap, cargas, diag, conjunto, concentradas=(), superficie=(), usuario=None,
                 excepcionais=(), nodais=(), empuxos=()) -> ct.AnalysisSnapshot:
     from estructo.analitico import empuxo_muro as em
-    casos = tuple(ct.CasoAnalise(c, conjunto, "do somatório por pavimento (K.4a/K.4b)") for c in som.CASOS)
+    # PRE.6a (ADR-0022): o peso próprio (peça, laje e capa) entra antes da solidarização das vigas pré-moldadas
+    articula = any(b.rotula_caso_i or b.rotula_caso_j for b in snap.barras)
+    casos = tuple(ct.CasoAnalise(c, conjunto, "do somatório por pavimento (K.4a/K.4b)", articulado=articula and c == "PP")
+                  for c in som.CASOS)
     casos += tuple(ct.CasoAnalise(nome, conjunto, "caso do usuário (D-469)", tipo, p)        # D-469, em uso
                    for nome, (tipo, p) in sorted((usuario or {}).items()))
     casos += tuple(ct.CasoAnalise(c, conjunto, "impacto em pilar, ação excepcional (D-465, D-471)", "excepcional")

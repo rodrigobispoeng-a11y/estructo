@@ -31,6 +31,7 @@ from collections.abc import Mapping
 import numpy as np
 
 from estructo import criterios as cr
+from estructo.analitico import articulacao
 from estructo.analitico import combinacoes as cm
 from estructo.analitico import contrato as ct
 from estructo.analitico.solver import nucleo as nu
@@ -145,6 +146,10 @@ def _caso_da_combinacao(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, hash
     (forças de alívio) e os engastamentos (hiperestático) dos casos da combinação; antes ficavam de fora e a flecha da
     laje protendida saía sem o cabo. A modal passa False (massa só das cargas)."""
     fatores = dict(c.parcelas)
+    if any(k.articulado for k in snap.casos if k.id in fatores):
+        # PRE.6a (D-2836): numa resolução só, a combinação com o peso próprio fica toda com as pontas articuladas: mais
+        # positivo e mais flecha que somar os casos (hipótese conservadora; exata com o engaste 0 do padrão)
+        snap = articulacao.no_caso_articulado(snap)
     conjuntos = {k.conjunto_id for k in snap.casos if k.id in fatores}
     if len(conjuntos) != 1:
         raise ValueError(f"{c.nome}: casos sem conjunto único de rigidez")

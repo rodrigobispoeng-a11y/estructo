@@ -428,8 +428,9 @@ def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=No
             # padrões da armação (Ø16 em 4 camadas de 2 barras no apoio da VP201, onde Ø20 dá menos camadas)
             # D-2003 (CAL.12): na protendida a força do tirante no apoio extremo vai ao cabo ancorado na placa da ponta
             # (fretagem na mesma zona, D-536); os grampos horizontais da passiva ficam só onde o gancho não cabe (D-409)
-            vp.armacao = am.armar_viga(vp.dimensionamento, replace(pv.parametros_armacao(projeto, edificio, v),
-                                                                   ancoragem_reta_no_apoio=False))
+            par_arm = replace(pv.parametros_armacao(projeto, edificio, v), ancoragem_reta_no_apoio=False)
+            vp.armacao = am.armar_viga(vp.dimensionamento, par_arm)
+            vp.dimensionamento = am.conferir_furos(vp.dimensionamento, vp.armacao, par_arm)      # V.6c4b2
         except (ErroProtendida, en.ErroEntradaViga, lt.ErroLeitura, dm.ErroDimensionamento, ValueError) as erro:
             vp.erro = str(erro)
             continue

@@ -233,6 +233,15 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
             if destino is None:
                 return
             self.salvar_pedido = destino
+        if not self.descartar_pedido and self.alterado():        # P.15d2: como na janela da sapata
+            from estructo.aplicacoes import conferencia_armadura as conf
+            falhas = conf.avisos(conf.conferir_documento(self.vista.doc))
+            if falhas and not self.confirmar("A armadura adotada está abaixo da calculada:\n\n" + "\n".join(falhas)
+                                             + "\n\nGravar no projeto assim mesmo? O erro ARM-01 fica na Central de "
+                                             "avisos."):
+                self.mensagem.setText("Não foi gravado: armadura abaixo da calculada")
+                self.verificar_pedido = False
+                return
         super().accept()
 
     def trocar_planta(self) -> None:

@@ -10,9 +10,13 @@ import pytest
 
 from estructo.analitico import combinacoes as cm
 from estructo.analitico import contrato as ct
+from estructo.analitico import grelha as gr
+from estructo.analitico import mola_laje
 from estructo.aplicacoes import pilares_do_modelo as pm
 from estructo.fundacoes import radier_estacas as re
+from estructo.modelo import Criterio
 from estructo.modelo.elementos import EstacaRadier
+from tests.test_radier_estaqueado_se5 import _com_sondagem
 from tools.obra_padrao_radier_tqs import TF, projeto_radier
 
 K = 19129.0 * TF                                   # kN/m: a mola da cabeça no TQS, carga ÷ recalque
@@ -44,3 +48,23 @@ def test_cargas_das_estacas_com_a_placa_do_sises():
     lidas = {e.nome: e.cargas["CAR1"] / TF for e in re.ler(proc, laje, re.do_radier(proj, ed, pav, laje, pav.cota))}
     for nome, (_x, _y, q) in ESTACAS.items():
         assert lidas[nome] == pytest.approx(q, rel=0.05 if nome in ("E2", "E5") else 0.02), nome
+
+
+@pytest.mark.parametrize("mola, valor, esperado", [(0.0, None, 1.0), (0.0, 0.5, 0.5), (50000.0, None, 0.3)])
+def test_inercia_do_radier_no_portico(mola, valor, esperado):
+    """SE.5f (D-2851): inércia bruta com as molas pela sondagem, o valor do critério quando mudado, e 0,30 (NBR 6118, 15.7.3) com as digitadas.
+    No serviço, sempre a bruta. O mesmo fator na base dos pilares do Modelo IV."""
+    proj, ed = _com_sondagem([(-2.4, 0.0), (2.4, 0.0)], mola_vertical=mola)
+    if valor:
+        proj.criterios.append(Criterio("portico_radier_estacas_inercia", valor, "edifício", ed.id))
+    radier = ed.pavimentos[0].lajes[0]
+    snap = pm.portico_resolvido(proj, ed, "radier")[0]
+    placa = [dict(b.modificadores) for b in snap.barras if b.tipo == "grelha_laje" and b.origem[0].elemento_id == radier.id]
+    assert placa and max(m["ELS"][1] for m in placa) == 1.0                    # as pontas plastificadas têm menos, em todos os conjuntos
+    for conjunto in ("ELU_vertical", "ELU_horizontal"):
+        assert [m[conjunto][1] for m in placa] == pytest.approx([esperado * m["ELS"][1] for m in placa])
+    grelha = gr.gerar(proj, ed, ed.pavimentos[0].id, 1)
+    base = mola_laje.reduzida(grelha, 0.3, 0.4, re.inercias(proj, ed, ed.pavimentos[0].id, 1))
+    antes = {b.id: dict(b.modificadores)["grelha"] for b in grelha.barras}
+    fatores = [dict(b.modificadores)["grelha"][1] / antes[b.id][1] for b in base.barras if b.tipo == "grelha_laje"]
+    assert fatores == pytest.approx([esperado] * len(fatores))

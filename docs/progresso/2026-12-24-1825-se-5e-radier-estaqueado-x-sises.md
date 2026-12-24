@@ -1,4 +1,4 @@
-## 24/12/2026 — SE.5e
+## 24/12/2026 — SE.5e e SE.5f
 
 Molas e cargas das estacas do radier comparadas com o SISEs do TQS V26.08.042 (EST-RADIER-SOND, sintético).
 
@@ -7,4 +7,5 @@ Molas e cargas das estacas do radier comparadas com o SISEs do TQS V26.08.042 (E
 - Cargas nas estacas: as nossas ficam 10 a 28 % abaixo, porque o SISEs usa a inércia bruta do radier, o peso dele nas cabeças das estacas e pilares ligados
   por barras rígidas. Com a inércia bruta e o peso nas cabeças, a nossa malha chega a 1 % nas estacas junto dos pilares e 5 % nas do meio (D-2851).
 - `tests/test_radier_sises_se5e.py` e `tools/bench/placar_sises_radier.py` (a grelha à parte com a placa do SISEs dá as cargas a 0,1 %).
-- Nenhum cálculo do programa mudou. Pendente: SE.5f, a rigidez do radier, conforme a decisão.
+- SE.5f: inércia bruta do radier no pórtico quando as molas das estacas vêm da sondagem, critério `portico_radier_estacas_inercia` (D-2851). No
+  exemplo de 12 × 7 m com um solo mais firme, as estacas do meio passam de 14,7 para 19,8 tf e as outras sobem 6 a 7 %; a memória de cálculo diz a inércia usada.

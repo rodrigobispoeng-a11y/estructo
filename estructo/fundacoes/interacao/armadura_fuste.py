@@ -6,7 +6,8 @@ e V de um ponto são os da mesma combinação; M e V são as resultantes dos doi
 mais solicitada (D-2798).
 
 Para não verificar milhares de seções iguais, de cada nó só vão ao motor os pontos que podem governar: a envoltória convexa superior de
-(N, M), porque MRd(N) é côncavo, e os cortantes sem outro maior com normal menor, porque Vc cresce com N.
+(N, M), porque MRd(N) é côncavo, e os cortantes sem outro maior com normal menor, separados pela parcela Vc do concreto (NBR 6118, 17.4.2.2):
+na compressão ela cresce com N; na tração é constante com a linha neutra na seção e zero sem ela, o que depende de M.
 """
 from __future__ import annotations
 
@@ -65,8 +66,8 @@ def pontos_do_fuste(esforcos, topo: float, gama_f: float) -> list[Ponto]:
     return saida
 
 
-def que_governam(pontos) -> list[Ponto]:
-    """Dos `pontos` de uma mesma seção, os que podem dar o maior M/MRd ou o maior V/VRd."""
+def que_governam(pontos, d: float) -> list[Ponto]:
+    """Dos `pontos` de uma mesma seção circular de diâmetro `d` (m), os que podem dar o maior M/MRd ou o maior V/VRd."""
     ordem = sorted(pontos, key=lambda p: (p.n, -p.m))
     cima: list[Ponto] = []
     for p in ordem:
@@ -75,17 +76,20 @@ def que_governam(pontos) -> list[Ponto]:
         while len(cima) > 1 and ((cima[-1].m - cima[-2].m) * (p.n - cima[-2].n) <= (p.m - cima[-2].m) * (cima[-1].n - cima[-2].n)):
             cima.pop()
         cima.append(p)
-    cortante, maior = [], -1.0
+    cortante, maior = [], {}
     for p in sorted(pontos, key=lambda p: (p.n, -p.v)):
-        if p.v > maior + 1e-9:
+        regime = "compressão" if p.n >= 0.0 else "tração com linha neutra" if p.m > abs(p.n) * d / 8.0 else "tração"
+        if p.v > maior.get(regime, -1.0) + 1e-9:
             cortante.append(p)
-            maior = p.v
+            maior[regime] = p.v
     return list(dict.fromkeys(cima + cortante))
 
 
-def dimensionar(res, par, casos, nk_max: float, nk_min: float, comprimento: float, cobrimento_cm: float = ar.COBRIMENTO_PADRAO_CM) -> ArmaduraDoFuste:
+def dimensionar(res, par, casos, nk_max: float, nk_min: float, comprimento: float, cobrimento_cm: float = ar.COBRIMENTO_PADRAO_CM,
+                bitolas=None) -> ArmaduraDoFuste:
     """`res`: a estaca calculada (`fundacalc.calculo.Resultado`). `casos`: [`EsforcosFuste` de cálculo], de todas as estacas do bloco. `nk_max` e
-    `nk_min` (kN): as cargas características da cabeça; com tração a armadura vai até a ponta. `comprimento` (m): o mínimo da gaiola."""
+    `nk_min` (kN): as cargas características da cabeça; com tração a armadura vai até a ponta. `comprimento` (m): o mínimo da gaiola.
+    `bitolas`: as longitudinais permitidas (None: todas as do motor)."""
     gama_f, topo = par.tipos[res.estaca.tipo]["gama_f"], res.estaca.topo
     por_no: dict[float, list[Ponto]] = {}
     fim = comprimento
@@ -99,9 +103,9 @@ def dimensionar(res, par, casos, nk_max: float, nk_min: float, comprimento: floa
     tracao = nk_min < 0.0 or min(p.n for nos in por_no.values() for p in nos) < 0.0
     fim = max(fim, ar.comprimento_minimo(res, par, tracao)[0])
     base = ar.Armadura(cobrimento_cm=cobrimento_cm, comprimento_m=min(fim, res.geometria.comprimento))
-    wk = _Winkler(tuple(p for _s, nos in sorted(por_no.items()) for p in que_governam(nos)))
+    wk = _Winkler(tuple(p for _s, nos in sorted(por_no.items()) for p in que_governam(nos, res.geometria.d)))
     cargas = ar.Cargas(fz=nk_min if nk_min < 0.0 else nk_max)
-    adotada = ar.armadura_minima(res, base, par, cargas, wk)
+    adotada = ar.armadura_minima(res, base, par, cargas, wk, bitolas)
     return ArmaduraDoFuste(adotada, ar.verificar(res, adotada or base, par, cargas, wk))
 
 

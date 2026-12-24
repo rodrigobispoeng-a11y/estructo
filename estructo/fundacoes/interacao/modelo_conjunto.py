@@ -131,9 +131,10 @@ class ModeloConjunto:
         chave = ("armadura", bloco)
         if chave not in self._guardados:
             e = next(e for e in self.elementos if e.id == bloco)
-            res, par, comprimento = self._gaiolas[bloco]
+            res, par, comprimento, bitolas = self._gaiolas[bloco]
             casos = [esf for m in self.modelos for c in self.combinacoes if c.finalidade == cb.ELU for esf in self.esforcos(bloco, c.nome, m)]
-            self._guardados[chave] = armadura_fuste.dimensionar(res, par, casos, e.pior.nk_max, min(s.nk_min for s in e.estacas), comprimento)
+            self._guardados[chave] = armadura_fuste.dimensionar(res, par, casos, e.pior.nk_max, min(s.nk_min for s in e.estacas), comprimento,
+                                                                bitolas=bitolas)
         return self._guardados[chave]
 
     def _da_combinacao(self, bloco: str, estaca: int, combinacao: str, modelo: str | None):
@@ -234,6 +235,10 @@ def calcular(projeto, edificio, resolver=None) -> ModeloConjunto:
         def resolver(p, e):
             return portico_para_consulta(p, e, "interação solo-estrutura")
     from estructo.criterios import valor_efetivo
+    from estructo.desenho import ferros
+    from estructo.fundacoes.estacas.fundacalc.armadura import BITOLAS_LONGITUDINAIS
+    do_escritorio = ferros.bitolas_disponiveis(projeto, edificio.norma)
+    bitolas = tuple(b for b in BITOLAS_LONGITUDINAIS if b in do_escritorio)     # nenhuma: não dimensiona
     projeto = com_fundacao_discretizada(projeto, edificio)
     portico = resolver(projeto, edificio)
     snap, _resultados, combinacoes = portico[:3]
@@ -255,5 +260,5 @@ def calcular(projeto, edificio, resolver=None) -> ModeloConjunto:
                                      for pav, b in blocos), key=lambda e: e.nome))
     for _pav, b in blocos:
         comprimento = valor_efetivo("estacas_armadura_comprimento_min", projeto.criterios, edificio.norma, edificio=edificio.id, elemento=b.id)
-        modelo._gaiolas[b.id] = todas[b.id].fonte.res, todas[b.id].fonte.par, float(comprimento.valor)
+        modelo._gaiolas[b.id] = todas[b.id].fonte.res, todas[b.id].fonte.par, float(comprimento.valor), bitolas
     return modelo

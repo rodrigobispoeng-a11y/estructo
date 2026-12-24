@@ -5,4 +5,7 @@
 - Botão «Relatório em PDF»: critérios, síntese, e por bloco as cargas, a armadura, os diagramas e a listagem de CRV, CRH e esforços por metro.
   Desligado quando o resultado está vencido.
 - Hipóteses na D-2798. Exemplo: 11 folhas em 1,7 s; armadura de um bloco em 0,7 s.
+- Revisor: reprovado na 1ª rodada. O filtro de pontos perdia o cortante que governa na flexo-tração (Vc = 0 sem linha neutra na seção); corrigido,
+  com os casos dele nos testes. Corrigidos também: as bitolas do escritório na armadura e o Nk mín. na síntese.
+- Lista: com o projeto em kN, as verificações da armadura continuam em tf (texto do motor das estacas).
 - Pendente: SE.8b (armadura na prancha, tensões e bacia de recalques).

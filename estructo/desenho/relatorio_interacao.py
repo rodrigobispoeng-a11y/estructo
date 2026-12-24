@@ -135,13 +135,14 @@ def _historia(projeto, edificio, modelo, est, largura, data) -> list:
     linhas = []
     for e in modelo.elementos:
         a = modelo.armadura(e.id)
-        linhas.append([e.nome, ", ".join(e.pilares), f"{len(e.estacas)} ø{_n(100 * e.diametro, 0)} × {_n(e.comprimento)} m", _f(e.pior.nk_max),
+        linhas.append([e.nome, ", ".join(e.pilares), f"{len(e.estacas)} ø{_n(100 * e.diametro, 0)} × {_n(e.comprimento)} m", _f(e.pior.nk_max), _f(min(s.nk_min for s in e.estacas)),
                        _f(e.capacidade.admissivel), _n(e.aproveitamento, 2), _n(1000 * e.recalque), a.texto, e.situacao if a.adotada else
                        ("" if e.situacao == mc.ATENDE else e.situacao + "; ") + "Não atende: armadura"])
-    linhas += [[next((b.nome for pav in edificio.pavimentos for b in getattr(pav, "blocos", ()) or () if b.id == ident), "—"), *["—"] * 7,
+    linhas += [[next((b.nome for pav in edificio.pavimentos for b in getattr(pav, "blocos", ()) or () if b.id == ident), "—"), *["—"] * 8,
                 "Fora do cálculo"] for ident, _t in modelo.fora]
-    h.append(tabela(["Bloco", "Pilares", "Estacas", f"Nk máx. ({f})", f"Admissível ({f})", "Nk/Adm.", "Recalque (mm)", "Armadura do fuste", "Situação"],
-                    linhas, (8, 9, 13, 9, 13, 10, 12, 18, 12)))
+    h.append(tabela(["Bloco", "Pilares", "Estacas", f"Nk máx. ({f})", f"Nk mín. ({f})", f"Admissível ({f})", "Nk/Adm.", "Recalque (mm)", "Armadura do fuste", "Situação"],
+                    linhas, (8, 9, 12, 8, 8, 13, 10, 12, 18, 12)))
+    h += [Spacer(1, 4), p("Admissível: a de compressão. Nk/Adm.: o maior entre a compressão e, com Nk mín. negativo, a tração.", "nota")]
     avisos = [f"Pórtico: {a}" for a in modelo.avisos] + [t for _i, t in modelo.fora]
     if modelo.sapatas:
         avisos.append(f"Sapatas do edifício, com a base dos critérios e fora deste relatório: {modelo.sapatas}.")

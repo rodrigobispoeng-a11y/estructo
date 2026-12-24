@@ -650,7 +650,7 @@ def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
 
 
 def igualar_protendidas_do_tqs(pav) -> list[str]:
-    """D-1762 (OBRA-14, 17/12/2026): as vigas PROTENDIDAS igualadas no TQS (título «VPROT304=VPROT305» do desenho do
+    """D-1762 (OBRA-15, 17/12/2026): as vigas PROTENDIDAS igualadas no TQS (título «VPROT304=VPROT305» do desenho do
     grupo) saem num detalhe só no Estructo, como o «Igualar elementos similares» (`igualado` = id da primeira); as
     outras ficam com a tarja de igualada. Os nomes do título valem pelo título do TQS da viga ou pelo nome. As vigas
     comuns não mudam (hipótese: só onde o Eng. Rodrigo pediu)."""

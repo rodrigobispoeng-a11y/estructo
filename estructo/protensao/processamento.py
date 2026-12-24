@@ -450,7 +450,7 @@ def passiva_do_tqs(projeto, edificio, pavimento=None, viga=None) -> bool:
 
 
 def armadura_tqs_da_protendida(pav, viga) -> dict | None:
-    """D-1764 (OBRA-14, Eng. Rodrigo, 18/12/2026: «manter as armaduras passivas detalhadas do TQS»): a armadura do
+    """D-1764 (OBRA-15, Eng. Rodrigo, 18/12/2026: «manter as armaduras passivas detalhadas do TQS»): a armadura do
     desenho do TQS que vale para a passiva da protendida. A igualada no TQS (D-1762, `igualado` = a primeira do grupo)
     usa o desenho da primeira, que traz o título do grupo «Va=Vb» com ela; o desenho próprio da igualada é anterior à
     igualação. Sem desenho do TQS: None (a passiva sai do cálculo, decisão de 10/12/2026)."""

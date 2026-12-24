@@ -35,7 +35,7 @@ from ezdxf.math import Matrix44
 TITULO_CABO = re.compile(r"^\s*(C\d+[A-Z]?(?:\s*-\s*C\d+[A-Z]?)*)\s*\((\d+)\s*X\)\s*$", re.I)
 SECAO = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*/\s*(\d+(?:[.,]\d+)?)\s*$")
 CORDOALHAS = re.compile(r"^\s*(\d+)\s*%%c\s*(\d+(?:[.,]\d+)?)\s*$", re.I)
-# D-1766 (OBRA-14, 10/12/2026): «ESC H 1:75» e «ESC V 1:50» na elevação dos cabos (um texto ou dois)
+# D-1766 (OBRA-15, 10/12/2026): «ESC H 1:75» e «ESC V 1:50» na elevação dos cabos (um texto ou dois)
 ESCALA_H = re.compile(r"ESC\w*\.?\s*H\w*\.?\s*[:=]?\s*1\s*[:/]\s*(\d+(?:[.,]\d+)?)", re.I)
 ESCALA_V = re.compile(r"ESC\w*\.?\s*V\w*\.?\s*[:=]?\s*1\s*[:/]\s*(\d+(?:[.,]\d+)?)", re.I)
 
@@ -204,7 +204,7 @@ class CaboTQS:
 
 def _exagero_vertical(msp, y_tit: float | None = None) -> float:
     """D-1766: quanto o desenho do cabo está esticado na vertical: ESC H / ESC V (1:75 na horizontal e 1:50 na
-    vertical = 1,5; a elevação do Térreo do OBRA-14). Lê o texto de escala mais perto acima do título do cabo (ou o
+    vertical = 1,5; a elevação do Térreo do OBRA-15). Lê o texto de escala mais perto acima do título do cabo (ou o
     primeiro do desenho); sem escala escrita, ou com as duas iguais, 1."""
     achados = []
     for e in _textos(msp):
@@ -214,7 +214,7 @@ def _exagero_vertical(msp, y_tit: float | None = None) -> float:
             achados.append((e.dxf.insert.y, e.dxf.insert.x, mh and _num(mh.group(1)), mv and _num(mv.group(1))))
     if not achados:
         return 1.0
-    # H e V no mesmo texto ou em textos separados (no Térreo da OBRA-14, «ESC H= 1:75» e, 30 unidades abaixo,
+    # H e V no mesmo texto ou em textos separados (no Térreo da OBRA-15, «ESC H= 1:75» e, 30 unidades abaixo,
     # «ESC V= 1:50»): cada H vai com o V mais perto na vertical, no mesmo texto ou abaixo dele
     hs = [(y, h) for y, _x, h, _v in achados if h]
     vs = [(y, v) for y, _x, _h, v in achados if v]
@@ -373,7 +373,7 @@ class TabelaProtensao:
 
 
 def _parte_do_grupo(ln: LinhaProtensao, nome: str, fracao: float) -> LinhaProtensao:
-    """A parte de uma linha de grupo da tabela que cabe a `nome` (OBRA-14, 19/12/2026: «C8 A C10», 3 Ø 12.7, Q 9, 27
+    """A parte de uma linha de grupo da tabela que cabe a `nome` (OBRA-15, 19/12/2026: «C8 A C10», 3 Ø 12.7, Q 9, 27
     ativas, são os cabos de três vigas, 3 cabos de 3 cordoalhas por viga; a V908 lia Q 9 e 27 placas, que não cabiam na
     face 50 × 30). Q, o comprimento total e as ancoragens são repartidos igualmente pelos cabos da linha; uma
     repartição que não dá inteiro devolve a linha do grupo (hipótese conservadora: o que o TQS escreveu)."""

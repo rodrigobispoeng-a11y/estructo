@@ -42,7 +42,7 @@ class Espacamentos:
     vertical: float = ESPACO_EM_PE[1]
     folga: float = FOLGA
     # colunas de placas na face (placas por camada), no máximo; 0 = as que couberem (D52). Pedido do Eng. Rodrigo
-    # (19/12/2026, OBRA-14: VPROT204=VPROT205 «2x2», 2 colunas de 2 placas, que saía 4x1)
+    # (19/12/2026, OBRA-15: VPROT204=VPROT205 «2x2», 2 colunas de 2 placas, que saía 4x1)
     colunas: int = 0
 
     def __post_init__(self):

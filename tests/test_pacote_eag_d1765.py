@@ -1,4 +1,4 @@
-"""D-1765 (OBRA-14, Eng. Rodrigo, 18/12/2026): detalhe do Estructo → pacote neutro → DWG do TQS com ferros
+"""D-1765 (OBRA-15, Eng. Rodrigo, 18/12/2026): detalhe do Estructo → pacote neutro → DWG do TQS com ferros
 inteligentes (EAG). Aqui: o pacote (desenho em cm sem os ferros e os textos deles, ferros com a forma do ferro reto do
 TQS) e o criador do DWG contra um `TQSDwg` falso que grava as chamadas (o pacote do TQS só existe na máquina do TQS)."""
 from __future__ import annotations

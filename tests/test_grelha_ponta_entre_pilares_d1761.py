@@ -1,4 +1,4 @@
-"""D-1761 (OBRA-14, Térreo e Cobertura: V701/V702 entre o P19 e o P20): a ponta da viga fica fora dos dois pilares
+"""D-1761 (OBRA-15, Térreo e Cobertura: V701/V702 entre o P19 e o P20): a ponta da viga fica fora dos dois pilares
 justapostos, encostada pela face nos dois (distância até b/2), e o eixo não tem vértice livre para o segundo. A regra da
 D-1424 punha o segundo apoio na própria ponta, num nó sem barra (K3-NO-SOLTO), e a grelha inteira era recusada.
 

@@ -97,7 +97,7 @@ def linha_do_cabo(prot, det, aj, nome: str = "C1", quantidade: int = 1, ponta: f
     total = sum(c.cordoalhas * _comprimento(c.pontos) for c in det.camadas) + ponta * a
     ext = max(det.comprimento / 100.0 - float(r.x[-1] - r.x[0]), 0.0) / 2.0
     ini, fim = alongamentos(r, ext, ext)
-    # «cabos»: as n cordoalhas em cabos iguais de n/cabos cordoalhas (Eng. Rodrigo, 19/12/2026, OBRA-14 VPROT303:
+    # «cabos»: as n cordoalhas em cabos iguais de n/cabos cordoalhas (Eng. Rodrigo, 19/12/2026, OBRA-15 VPROT303:
     # «2 de 2», como o C3 do TQS); comprimento unitário, total e ancoragens não mudam
     k = int(cabos or 1)
     por = n // k if k > 1 and n % k == 0 else n

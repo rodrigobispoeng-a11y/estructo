@@ -1,4 +1,4 @@
-## 17/12/2026 — Número da primeira folha da lista de emissão (OBRA-14, pranchas a partir da 037)
+## 17/12/2026 — Número da primeira folha da lista de emissão (OBRA-15, pranchas a partir da 037)
 
 - Pedido do Eng. Rodrigo: «emissão das pranchas com numeração sequencial a partir da folha 037».
 - `modelo.Edificio.primeira_folha` (padrão 1): a lista de emissão é numerada a partir dele no carimbo («n/N»), no código

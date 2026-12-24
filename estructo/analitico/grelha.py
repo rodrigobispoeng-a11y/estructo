@@ -1021,7 +1021,7 @@ class _Gerador:
         eixo (nós 9 e 10 do LDF). Então cada pilar, na ordem dos nomes, fica no vértice do eixo ainda livre mais perto
         da projeção do centro dele, entre os vértices a até b/2 do pilar.
 
-        D-1761 (OBRA-14, V701/V702 entre o P19 e o P20): sem vértice livre, o pilar não apoia a ponta (None), que já
+        D-1761 (OBRA-15, V701/V702 entre o P19 e o P20): sem vértice livre, o pilar não apoia a ponta (None), que já
         está apoiada num nó próprio do pilar anterior; antes ele ganhava um segundo nó na ponta, sem barra
         (K3-NO-SOLTO). A ordem é a da distância da ponta ao pilar (o mais perto apoia a ponta) e depois a dos nomes."""
         saida = {}

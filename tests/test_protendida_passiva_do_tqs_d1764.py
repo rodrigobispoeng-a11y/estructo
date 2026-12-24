@@ -1,4 +1,4 @@
-"""D-1764 (OBRA-14, Eng. Rodrigo, 18/12/2026: «manter as armaduras passivas detalhadas do TQS»): a passiva da viga
+"""D-1764 (OBRA-15, Eng. Rodrigo, 18/12/2026: «manter as armaduras passivas detalhadas do TQS»): a passiva da viga
 protendida com desenho do TQS sai com as posições desse desenho (como o T.5N2 das vigas de concreto armado), com a
 protensão do VigaCalc e a cobertura conferida contra a passiva calculada. A igualada no TQS usa o desenho da primeira
 do grupo (o que traz o título «Va=Vb»); sem desenho do TQS, a passiva sai do cálculo (decisão de 10/12/2026)."""

@@ -130,7 +130,7 @@ def test_carimbo_leva_varios_clientes_com_documento_e_o_crea_dos_autores():
 
 
 def test_numeracao_a_partir_da_primeira_folha():
-    """17/12/2026 (OBRA-14: pranchas a partir da 037): com a primeira folha 37, a 1.ª da lista é 037 e a 2.ª 038, no
+    """17/12/2026 (OBRA-15: pranchas a partir da 037): com a primeira folha 37, a 1.ª da lista é 037 e a 2.ª 038, no
     carimbo («37/38») e no código; a chamada de detalhe usa o mesmo número."""
     from estructo.desenho import chamada_detalhe as chd
     projeto, ed, _hist = _projeto()

@@ -1,4 +1,4 @@
-"""D-1762 (OBRA-14, 17/12/2026): vigas protendidas igualadas no TQS. O desenho do grupo tem o título
+"""D-1762 (OBRA-15, 17/12/2026): vigas protendidas igualadas no TQS. O desenho do grupo tem o título
 «VPROT304=VPROT305» (a primeira é a detalhada); o Estructo iguala as vigas (`igualado` = id da primeira) e a igualada
 sai com o cabo da primeira, avisando quando o perfil difere da RPU dela mais que a tolerância."""
 from types import SimpleNamespace as NS

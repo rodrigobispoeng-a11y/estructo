@@ -4,4 +4,4 @@
   protendida com desenho do TQS sai do desenho (igualada: o desenho da primeira do grupo).
 - Critério novo `protensao_passiva_do_tqs` (Vigas: protensão), padrão ligado.
 - Testes: `tests/test_protendida_passiva_do_tqs_d1764.py` (4).
-- Pendências: reemitir OBRA-14 037+ e conferir se os grupos igualados passam a sair num detalhe só.
+- Pendências: reemitir OBRA-15 037+ e conferir se os grupos igualados passam a sair num detalhe só.

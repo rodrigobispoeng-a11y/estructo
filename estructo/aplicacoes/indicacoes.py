@@ -31,12 +31,12 @@ def marcar_multiplicador(doc: dd.DocumentoDesenho, vezes: int | None = None) -> 
     if doc.nivel(N_INDICACAO) is None:
         doc.niveis.append(dd.NivelDesenho(N_INDICACAO, NOME_NIVEL))
     mm = doc.escala / 1000.0
-    # 18/12/2026 (OBRA-14, «VPROT209=VPROT21(X2)0»): a largura do nome medida na Romans, a fonte em que ele sai (lição 42
+    # 18/12/2026 (OBRA-15, «VPROT209=VPROT21(X2)0»): a largura do nome medida na Romans, a fonte em que ele sai (lição 42
     # do HANDOFF); a estimativa de 0,8 altura por letra ficava curta nos nomes longos de letras maiúsculas
     from estructo.desenho.fonte_romans import largura_do_texto
     largura = max(largura_do_texto(a.texto, 1.0), len(a.texto) * LARGURA_LETRA)
     x = a.pontos[0][0] + (largura + FOLGA_LETRAS * LARGURA_LETRA) * a.altura_texto * mm
-    # 18/12/2026 (OBRA-14, «2X0/30»): o texto que segue o nome na mesma linha (a seção «50/30» do título da viga) anda
+    # 18/12/2026 (OBRA-15, «2X0/30»): o texto que segue o nome na mesma linha (a seção «50/30» do título da viga) anda
     # para a direita do multiplicador, com a mesma folga
     fim = x + (largura_do_texto(f"{n}X", 1.0) + FOLGA_LETRAS * LARGURA_LETRA) * a.altura_texto * mm
     y0, tol = a.pontos[0][1], 0.5 * a.altura_texto * mm

@@ -125,7 +125,7 @@ def test_tipo_de_linha_no_dxf_da_vista():
 
 
 def test_multiplicador_depois_do_nome_longo_medido_na_romans():
-    """18/12/2026 (OBRA-14): «VPROT209=VPROT210» saía com o «2X» por cima do fim do nome; o multiplicador começa depois
+    """18/12/2026 (OBRA-15): «VPROT209=VPROT210» saía com o «2X» por cima do fim do nome; o multiplicador começa depois
     da largura do nome na Romans, mais a folga."""
     from estructo.aplicacoes.indicacoes import marcar_multiplicador
     from estructo.desenho import documento as dd
@@ -142,7 +142,7 @@ def test_multiplicador_depois_do_nome_longo_medido_na_romans():
 
 
 def test_multiplicador_empurra_a_secao_do_titulo():
-    """18/12/2026 (OBRA-14, «VPROT209=VPROT210 2X0/30»): a seção «50/30» que segue o nome na mesma linha anda para a
+    """18/12/2026 (OBRA-15, «VPROT209=VPROT210 2X0/30»): a seção «50/30» que segue o nome na mesma linha anda para a
     direita do «2X»."""
     from estructo.aplicacoes.indicacoes import marcar_multiplicador
     from estructo.desenho import documento as dd

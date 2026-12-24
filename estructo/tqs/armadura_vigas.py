@@ -60,7 +60,7 @@ def dados_da_viga(desenho: DesenhoTQS, arquivo: str = "") -> dict:
             **({"furos": furos} if furos else {}), **({"iguais": iguais} if iguais else {})}
 
 
-# D-1762 (OBRA-14, 17/12/2026): vigas igualadas no TQS têm o desenho do grupo com o título «VPROT304=VPROT305» (o
+# D-1762 (OBRA-15, 17/12/2026): vigas igualadas no TQS têm o desenho do grupo com o título «VPROT304=VPROT305» (o
 # primeiro nome é o da viga detalhada); os outros ficam com «detalhamento fora do projeto»
 TITULO_IGUAIS = re.compile(r"^\s*([A-Z]+\d+[A-Z]?(?:\s*=\s*[A-Z]+\d+[A-Z]?)+)\s*(?:\(\s*X?\s*\d+\s*X?\s*\))?\s*$",
                            re.IGNORECASE)

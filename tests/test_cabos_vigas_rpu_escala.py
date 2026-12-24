@@ -1,4 +1,4 @@
-"""OBRA-14 (10/12/2026, D-1766): vigas protendidas lançadas no editor de lajes protendidas do TQS (uma RPU ao longo
+"""OBRA-15 (10/12/2026, D-1766): vigas protendidas lançadas no editor de lajes protendidas do TQS (uma RPU ao longo
 de cada viga). (1) O PRO####E.DXF pode vir com escala vertical exagerada (ESC H 1:75, ESC V 1:50): as ordenadas e a
 altura voltam à escala real. (2) Com a RPU sob a viga, o cabo do PRO####E é o de mesmo número de cabos e mesmo perfil
 da RPU; comprimento e altura sozinhos trocam cabos entre vigas de mesmo vão.
@@ -20,7 +20,7 @@ def _pro_e(caminho, k: float, escala: str | None):
     msp = doc.modelspace()
     y0 = -100.0                                    # fundo da viga no desenho
     for i, texto in enumerate(escala.split("|") if escala else ()):
-        # o TQS escreve «ESC H= 1:75» e, 30 abaixo, «ESC V= 1:50» (camada NOMEVIGA, Térreo da OBRA-14)
+        # o TQS escreve «ESC H= 1:75» e, 30 abaixo, «ESC V= 1:50» (camada NOMEVIGA, Térreo da OBRA-15)
         msp.add_text(texto, dxfattribs={"layer": "NOMEVIGA", "insert": (0.0, 90.0 - 30.0 * i)})
     msp.add_text("C1 (2X)", dxfattribs={"layer": "9", "insert": (400.0, 40.0)})
     msp.add_lwpolyline([(0.0, y0), (1000.0, y0), (1000.0, y0 + 30 * k), (0.0, y0 + 30 * k)], close=True,
@@ -62,7 +62,7 @@ def _rpu(y, n, z_meio, comprimento=18.81):
 
 
 def test_cabo_pela_rpu_sob_a_viga(tmp_path, monkeypatch):
-    # OBRA-14, Cobertura: V806 (RPU 2 cabos, mínimo 6) e V807 (RPU 3 cabos, mínimo 11), mesmo vão; o PRO traz o cabo
+    # OBRA-15, Cobertura: V806 (RPU 2 cabos, mínimo 6) e V807 (RPU 3 cabos, mínimo 11), mesmo vão; o PRO traz o cabo
     # da V807 antes. Por comprimento e altura a V806 levaria o C15-C16-C17 (errado).
     (tmp_path / "PRO0005E.DXF").write_text("")
     cabos = [_cabo("C15-C16-C17", 3, 1881.0, 11.0), _cabo("C13-C14", 2, 1881.0, 6.0)]
@@ -108,7 +108,7 @@ def test_rpu_sem_cabo_no_pro_nao_vira_viga_armada(tmp_path, monkeypatch):
 
 
 def test_tabela_com_o_nome_prot_for(tmp_path, monkeypatch):
-    # OBRA-14 (edifício de 2024): a tabela do Térreo é PROT-FOR0004T.DXF, não PRO0004T.DXF
+    # OBRA-15 (edifício de 2024): a tabela do Térreo é PROT-FOR0004T.DXF, não PRO0004T.DXF
     (tmp_path / "PRO0004E.DXF").write_text("")
     (tmp_path / "PROT-FOR0004T.DXF").write_text("")
     lidas = []
@@ -120,7 +120,7 @@ def test_tabela_com_o_nome_prot_for(tmp_path, monkeypatch):
 
 
 def test_linha_de_grupo_da_tabela_repartida_pelo_cabo():
-    """OBRA-14 (19/12/2026): a linha «C8 A C10» do PRO0005T (3 Ø 12.7, Q 9, 17,9 m, 27 ativas e 27 passivas) é dos
+    """OBRA-15 (19/12/2026): a linha «C8 A C10» do PRO0005T (3 Ø 12.7, Q 9, 17,9 m, 27 ativas e 27 passivas) é dos
     cabos de três vigas; a V908 (cabo C8) fica com 1/3: Q 3, 9 ativas, 9 passivas, comprimento total 9 × 17,9 / 3."""
     from estructo.protensao.vigacalc.protensao_tqs import LinhaProtensao, TabelaProtensao
     ln = LinhaProtensao("C8 A C10", 3, 12.7, 9, 17.9, 161.1, 27, 27, 0, 120.0, 0.0)

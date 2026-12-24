@@ -93,7 +93,7 @@ def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=Tru
             if not vp.ok:
                 v_tqs = next((v for v in pav.vigas if v.id == getattr(vp, "viga_id", None)
                               and getattr(v, "armadura_tqs", None)), None)
-                # 17/12/2026 (OBRA-14): a protendida não sai pelo desenho do TQS (só a passiva, sem os cabos); vai para a
+                # 17/12/2026 (OBRA-15): a protendida não sai pelo desenho do TQS (só a passiva, sem os cabos); vai para a
                 # tarja «IMPOSSÍVEL DIMENSIONAR» com o aviso, como as outras, em vez de sumir das folhas sem aviso
                 if v_tqs is not None and el.viga_protendida_no_detalhe(v_tqs):
                     v_tqs = None

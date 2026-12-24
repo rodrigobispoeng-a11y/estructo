@@ -1,4 +1,4 @@
-"""D-1763 (OBRA-14, 17/12/2026): apoio contido em outro apoio na ponta da viga.
+"""D-1763 (OBRA-15, 17/12/2026): apoio contido em outro apoio na ponta da viga.
 
 Oráculos à mão (eixo y = 0, de x = 0 a 28):
 - Caso «V902»: viga transversal V907 (b = 0,50, eixo x = 0, ângulo 90°) → apoio de −0,25 a 0,25; pilar P23 de

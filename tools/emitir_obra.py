@@ -131,7 +131,7 @@ def ligar_arquitetura_do_pavimento(edificio, nome: str, caminho: str) -> None:
 def aplicar_ajustes_protensao(edificio, ajustes: dict) -> list[str]:
     """Ajustes do detalhe dos cabos (os do editor da elevação, `protensao_editor.ajustes_padrao`) por viga, sobre a obra
     importada: {pavimento: {viga: {chave: valor}}}. O pavimento pelo nome (sem caixa, contido); a viga pelo nome ou
-    pelo título do TQS. Ex. (Eng. Rodrigo, 19/12/2026, OBRA-14): encontro dos cabos a 5 m das ancoragens na
+    pelo título do TQS. Ex. (Eng. Rodrigo, 19/12/2026, OBRA-15): encontro dos cabos a 5 m das ancoragens na
     VPROT304=VPROT305: {"COBERTURA": {"VPROT304": {"desvio_ini": 500, "desvio_fim": 500}}}. Pelo comando de domínio
     `comandos.alterar`. Devolve o que foi aplicado (e o que não achou)."""
     from estructo.modelo import comandos as cm
@@ -150,7 +150,7 @@ def aplicar_ajustes_protensao(edificio, ajustes: dict) -> list[str]:
                 continue
             for p, v in alvo:
                 valores_ = dict(valores)
-                # «protendida»: false tira a marca de protendida que veio do TQS (Eng. Rodrigo, 19/12/2026, OBRA-14:
+                # «protendida»: false tira a marca de protendida que veio do TQS (Eng. Rodrigo, 19/12/2026, OBRA-15:
                 # «V212 não é mais protendida, foi armada em concreto armado»; o DIMENSOES ainda diz PROTENDIDA)
                 if valores_.pop("protendida", True) is False:
                     cm.aplicar(edificio, cm.alterar(edificio, v.id, protensao=PROTENSAO_VIGA[0], protendida=False))
@@ -184,7 +184,7 @@ def igualar_protendidas(edificio, grupos: dict) -> list[str]:
     """Grupos de vigas protendidas igualados à primeira, como a igualação do TQS (D-1762, D-1764): {pavimento: [[Va, Vb,
     ...]]}. Todas ficam com o desenho da passiva do TQS da primeira (o título do grupo vai no `armadura_tqs["iguais"]`
     dela), o cabo do TQS da primeira (`protensao_tqs`) e os ajustes do detalhe dos cabos dela; saem num detalhe só
-    («Va=Vb=Vc»). Pedido do Eng. Rodrigo (19/12/2026, OBRA-14): «faça a VPROT208=VPROT209=VPROT210 todas com o mesmo
+    («Va=Vb=Vc»). Pedido do Eng. Rodrigo (19/12/2026, OBRA-15): «faça a VPROT208=VPROT209=VPROT210 todas com o mesmo
     traçado, mesma passiva e mesma quantidade de cabos». Os ajustes por viga (`desvio_ini`, `ativas`) que vierem
     depois, para a primeira, valem para o grupo: dê-os na primeira."""
     from estructo.modelo import comandos as cm
@@ -269,11 +269,11 @@ def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, forma
         resumo["erro_gerar"] = traceback.format_exc()
     resumo["tempos"]["gerar"] = round(time.perf_counter() - t)
 
-    # 17/12/2026 (Eng. Rodrigo, OBRA-14: «emissão das pranchas com numeração sequencial a partir da folha 037»): só as
+    # 17/12/2026 (Eng. Rodrigo, OBRA-15: «emissão das pranchas com numeração sequencial a partir da folha 037»): só as
     # folhas de um conteúdo (ex.: «Armação de vigas protendidas»), na ordem da lista, numeradas a partir de N
     if conteudo:
         from estructo.desenho.folha import vistas_impressas
-        # a folha sem nenhuma vista não é emitida e não pode tomar um número da sequência (OBRA-14, 17/12/2026)
+        # a folha sem nenhuma vista não é emitida e não pode tomar um número da sequência (OBRA-15, 17/12/2026)
         edificio.folhas = [f for f in edificio.folhas if f.conteudo == conteudo and vistas_impressas(edificio, f)]
         resumo["conteudo"] = conteudo
     if primeira_folha:

@@ -1,4 +1,4 @@
-"""Ajustes do detalhe dos cabos por viga na emissão (Eng. Rodrigo, 19/12/2026, OBRA-14: «na VPROT304=VPROT305 faça o
+"""Ajustes do detalhe dos cabos por viga na emissão (Eng. Rodrigo, 19/12/2026, OBRA-15: «na VPROT304=VPROT305 faça o
 encontro dos cabos ocorrer aproximadamente aos 5 m a partir das ancoragens»): `desvio_ini`/`desvio_fim` = 500 cm."""
 import sys
 from pathlib import Path
@@ -96,7 +96,7 @@ def test_colunas_de_placas_2x2():
 
 
 def test_colunas_valem_tambem_na_regra_da_grade():
-    # 19/12/2026 (OBRA-14 VPROT204=VPROT205 «2x2»): as folhas desenham com a regra da grade ligada (`com_grade`);
+    # 19/12/2026 (OBRA-15 VPROT204=VPROT205 «2x2»): as folhas desenham com a regra da grade ligada (`com_grade`);
     # 4 placas numa face larga saíam 4x1 mesmo com «colunas: 2».
     from estructo.protensao import grade
     from estructo.protensao.vigacalc import protensao_detalhe as pdet
@@ -108,7 +108,7 @@ def test_colunas_valem_tambem_na_regra_da_grade():
 
 
 def test_viga_deixa_de_ser_protendida():
-    # Eng. Rodrigo, 19/12/2026 (OBRA-14): «V212 não é mais protendida, foi armada em concreto armado».
+    # Eng. Rodrigo, 19/12/2026 (OBRA-15): «V212 não é mais protendida, foi armada em concreto armado».
     from estructo.modelo.elementos import viga_protendida
     proj, ed, ter, v = _caso(L=12.0, g=5.0, q=2.0)
     assert viga_protendida(v)
@@ -121,7 +121,7 @@ def test_viga_deixa_de_ser_protendida():
 
 
 def test_tabela_em_cabos_iguais():
-    # Eng. Rodrigo, 19/12/2026 (OBRA-14 VPROT303, cabo calculado de 4 cordoalhas): «2 de 2», 2 cabos de 2 Ø na tabela.
+    # Eng. Rodrigo, 19/12/2026 (OBRA-15 VPROT303, cabo calculado de 4 cordoalhas): «2 de 2», 2 cabos de 2 Ø na tabela.
     proj, ed, ter, v = _caso(L=12.0, g=5.0, q=2.0)
     aplicar_ajustes_protensao(ed, {"térreo": {v.nome: {"ativas": 4, "cabos": 2}}})
     v = next(x for x in ter.vigas if x.id == v.id)

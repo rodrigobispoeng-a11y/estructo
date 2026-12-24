@@ -1,6 +1,6 @@
 """Pacote neutro de um detalhe do Estructo para o EAG do TQS (ferros inteligentes). Sem Qt.
 
-Pedido do Eng. Rodrigo (18/12/2026, OBRA-14): abrir as pranchas das vigas protendidas no editor de ferros inteligentes
+Pedido do Eng. Rodrigo (18/12/2026, OBRA-15): abrir as pranchas das vigas protendidas no editor de ferros inteligentes
 do TQS (EAG). O DWG nativo do TQS é gravado pelo pacote Python oficial do TQS (`TQSDwg.SmartRebar`), que roda com as
 DLLs do TQS, fora do Estructo (`tools/tqs_eag/criar_dwg_eag.py`). Aqui só se monta o pacote, um JSON por detalhe:
 

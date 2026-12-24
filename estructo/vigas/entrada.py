@@ -474,7 +474,7 @@ def unir_coincidentes(apoios: Sequence[ApoioViga]) -> tuple[list[ApoioViga], lis
 
 
 def sem_apoios_contidos(apoios: Sequence[ApoioViga]) -> list[ApoioViga]:
-    """D-1763 (OBRA-14, 17/12/2026: 8 vigas protendidas sem detalhe): o apoio cuja largura está toda dentro da de outro
+    """D-1763 (OBRA-15, 17/12/2026: 8 vigas protendidas sem detalhe): o apoio cuja largura está toda dentro da de outro
     apoio (o pilar da ponta dentro da viga transversal que cruza a mesma ponta, ou a viga transversal dentro da face
     do pilar) não é um apoio a mais: ficava sem vão de nenhum lado (`max()` vazio na armação) ou, ordenado pela face,
     dava um tramo de centro a centro nulo ou negativo ao VigaCalc. Fica o apoio maior; pilar dentro de viga vira o

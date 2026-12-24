@@ -44,11 +44,11 @@ def _mesmo_perfil(a, b, tol: float = 0.1) -> bool:
             and all(abs(p[0] - q[0]) <= tol and abs(p[1] - q[1]) <= tol for p, q in zip(a.perfil, b.perfil)))
 
 
-# D-1766 (OBRA-14, 10/12/2026): emparelhamento pela RPU do editor de lajes protendidas lançada sobre a viga
+# D-1766 (OBRA-15, 10/12/2026): emparelhamento pela RPU do editor de lajes protendidas lançada sobre a viga
 TOL_RPU_EIXO = 0.05             # m, além da meia largura da viga: o meio do eixo da RPU dentro da viga
-TOL_RPU_COMPRIMENTO = 0.30      # m, entre o cabo do PRO####E e a RPU (OBRA-14: até 0,1 m)
+TOL_RPU_COMPRIMENTO = 0.30      # m, entre o cabo do PRO####E e a RPU (OBRA-15: até 0,1 m)
 TOL_RPU_PERFIL = 2.0            # cm, maior diferença de ordenada entre o cabo do PRO####E e o perfil da RPU
-                                # (OBRA-14: até 0,75 cm nos cabos certos, 3 cm ou mais nos trocados)
+                                # (OBRA-15: até 0,75 cm nos cabos certos, 3 cm ou mais nos trocados)
 
 
 def _dist_ponto_poligonal(p, pts) -> float:
@@ -89,7 +89,7 @@ def diferenca_de_perfil(cabo, rpu) -> float:
     """Maior diferença de ordenada (cm) entre o cabo médio do PRO####E e o perfil da RPU, nas ordenadas que o TQS
     escreveu no cabo (os vértices do perfil do PRO####E, levados à mesma fração do comprimento da RPU), no sentido que
     dá a menor diferença (o TQS pode desenhar o cabo invertido). Entre os vértices o PRO####E é uma reta que corta a
-    curva da RPU (OBRA-14 V803: 2,2 cm a meio caminho entre eixos), então só os vértices são comparados (D-1766)."""
+    curva da RPU (OBRA-15 V803: 2,2 cm a meio caminho entre eixos), então só os vértices são comparados (D-1766)."""
     pc = [(float(x), float(z)) for x, z in cabo.perfil]
     pr = [(float(p[0]), float(p[1])) for p in rpu.perfil]
     if len(pc) < 2 or len(pr) < 2:
@@ -137,7 +137,7 @@ def cabo_do_tqs(dados: dict):
 
 def _tabela_ao_lado(elevacao: Path, ext: str) -> Path | None:
     """A tabela de protensão da elevação PRO####E: PRO####T, ou PROT-FOR####T (o nome da tabela na pasta da planta do
-    Térreo da OBRA-14, D-1766); None se nenhuma."""
+    Térreo da OBRA-15, D-1766); None se nenhuma."""
     n = elevacao.stem[3:-1]
     for nome in (f"PRO{n}T{ext}", f"PROT-FOR{n}T{ext}"):
         t = elevacao.with_name(nome)
@@ -202,7 +202,7 @@ def importar_cabos_das_vigas(edificio, pastas: dict[str, Path]) -> list[str]:
         escolhas: dict[str, object] = {}
         sem_cabo: set[str] = set()
         # os pares viga-cabo de menor diferença de perfil primeiro, para o par certo não perder o cabo para a viga
-        # vizinha de nome anterior (OBRA-14 19/12/2026: V902/V903 e V908/V909 trocavam os cabos)
+        # vizinha de nome anterior (OBRA-15 19/12/2026: V902/V903 e V908/V909 trocavam os cabos)
         com_rpu = [(v, r) for v in sorted(protendidas, key=lambda x: x.nome)
                    if (r := (rpu_da_viga(v, rpus) if rpus else None)) is not None]
         pares = sorted(((diferenca_de_perfil(c, r), i, j) for i, (v, r) in enumerate(com_rpu)

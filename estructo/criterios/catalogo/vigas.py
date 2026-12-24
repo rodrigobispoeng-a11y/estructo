@@ -235,7 +235,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Vigas: protensão", 0.90, 0.0, 3.0, "comprimento",
                       "critério do escritório (Eng. Rodrigo, 23/11/2026; D-533)", ("escritório", "edifício"),
                       ("detalhamento de armaduras",)),
-    # D-1764 (Eng. Rodrigo, 18/12/2026, OBRA-14: «manter as armaduras passivas detalhadas do TQS»; «deixe isso como
+    # D-1764 (Eng. Rodrigo, 18/12/2026, OBRA-15: «manter as armaduras passivas detalhadas do TQS»; «deixe isso como
     # opção»): a protendida com desenho do TQS sai com a passiva desse desenho; desligado, com a passiva calculada
     DefinicaoCriterio("protensao_passiva_do_tqs",
                       "Protensão: passiva das vigas protendidas pelo desenho do TQS, quando houver (desligado: pelo "

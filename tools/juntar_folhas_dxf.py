@@ -1,4 +1,4 @@
-"""Junta folhas DXF emitidas num DXF só, uma linha por pavimento (pedido do Eng. Rodrigo, 19/12/2026, OBRA-14).
+"""Junta folhas DXF emitidas num DXF só, uma linha por pavimento (pedido do Eng. Rodrigo, 19/12/2026, OBRA-15).
 
 Uso:
     python tools/juntar_folhas_dxf.py <saída.dxf> --grupo "PAVIMENTO TÉRREO=a.dxf,b.dxf" --grupo "..." [--folga 50]

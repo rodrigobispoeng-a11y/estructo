@@ -169,3 +169,22 @@ def test_desagregar_devolve_a_base_anterior(app):
     j.botao_agregar.click()
     j.botao_agregar.click()
     assert valor(projeto, ed, ise.BASE_PORTICO) == 1.0
+
+
+def test_armadura_e_relatorio(app, tmp_path):
+    """SE.8a: a aba da armadura e o PDF, com as molas e a armadura que a janela mostra; resultado vencido não vira relatório."""
+    from pypdf import PdfReader
+    _ed, projeto, j = janela()
+    assert not j.botao_relatorio.isEnabled()
+    j.processar()
+    e = j.modelo.elementos[0]
+    j.abas.setCurrentIndex(3)
+    assert j.modelo.armadura(e.id).texto in j.texto_armadura.text() and j.tabela_armadura.rowCount() > 10
+    folhas = j.gravar_relatorio(str(tmp_path / "r.pdf"))
+    leitor = PdfReader(tmp_path / "r.pdf")
+    texto = " ".join(" ".join(p.extract_text() for p in leitor.pages).split())
+    assert folhas == len(leitor.pages) and "Interação solo-estrutura" in texto and "Bloco B1" in texto
+    assert un.formatar_numero(j.modelo.fuste(e.id, 0).nos[3].kz / KN_POR_TF, 0) in texto
+    assert "TQS" not in texto
+    j.voltas.setValue(3)
+    assert not j.botao_relatorio.isEnabled()

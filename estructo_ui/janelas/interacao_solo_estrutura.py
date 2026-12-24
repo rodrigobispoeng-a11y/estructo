@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDoubleSpinBox,
+    QFileDialog,
     QFrame,
     QGridLayout,
     QGroupBox,
@@ -128,7 +129,11 @@ class JanelaInteracao(QDialog):
         self.botao_agregar.setCheckable(True)
         self.botao_agregar.clicked.connect(self._agregar)
         botoes.addWidget(self.botao_processar)
+        self.botao_relatorio = self._botao("relatorioInteracao", "relatorios", "Relatório\nem PDF",
+                                           "Critérios, cargas, armadura, diagramas e a listagem das molas e dos esforços de cada estaca")
+        self.botao_relatorio.clicked.connect(self.pedir_relatorio)
         botoes.addWidget(self.botao_agregar)
+        botoes.addWidget(self.botao_relatorio)
         col.addLayout(botoes)
         self.estado = QLabel()
         self.estado.setObjectName("estadoInteracao")
@@ -202,7 +207,7 @@ class JanelaInteracao(QDialog):
         b.setText(texto)
         b.setToolTip(dica)
         b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-        b.setMinimumSize(150, 88)
+        b.setMinimumSize(100, 88)
         return b
 
     @staticmethod
@@ -255,6 +260,16 @@ class JanelaInteracao(QDialog):
         self.abas.addTab(self.figura, "Diagramas em elevação")
         self.abas.addTab(self.tabela_extremos, "Maiores esforços e deslocamentos")
         self.abas.addTab(self.tabela_molas, "Molas do solo (CRV e CRH)")
+        aba = QWidget()
+        coluna = QVBoxLayout(aba)
+        self.texto_armadura, self.tabela_armadura = QLabel(), self._tabela("armaduraInteracao")
+        self.texto_armadura.setObjectName("textoArmadura")
+        self.texto_armadura.setWordWrap(True)
+        self.texto_armadura.setStyleSheet("font-weight:600;")
+        coluna.addWidget(self.texto_armadura)
+        coluna.addWidget(self.tabela_armadura, 1)
+        self.abas.addTab(aba, "Armadura do fuste")
+        self.abas.currentChanged.connect(self._armadura)
         col.addWidget(self.abas, 1)
         divisor.addWidget(baixo)
         divisor.setSizes([230, 580])
@@ -349,6 +364,7 @@ class JanelaInteracao(QDialog):
                         + (["os avisos do pórtico"] if self.modelo.avisos else [])) + "."
         elif not texto:
             texto = "Confira os critérios e clique em Processar o conjunto."
+        self.botao_relatorio.setEnabled(self.modelo is not None and bool(self.modelo.elementos) and not self.valores() and not self._vencido)
         self.estado.setText(texto)
         # a função não guarda a janela: um ciclo rótulo-janela faria a coleta de lixo destruir a janela fora de ordem
         pintar(self.estado, lambda nome=cor or "ambar": f"font-weight:600; color:{getattr(CORES, nome)};")
@@ -451,6 +467,41 @@ class JanelaInteracao(QDialog):
         self._preencher(self.tabela_estacas, ("Estaca", "X\n(cm)", "Y\n(cm)", f"Nk máx.\n({f})", f"Nk mín.\n({f})", "Nk/Adm.",
                                               "Recalque\n(mm)"), linhas)
         self._detalhe()
+        self._armadura()
+
+    def _armadura(self, *_a) -> None:
+        """Só calcula com a aba à vista."""
+        if self.abas.currentIndex() != self.abas.count() - 1:
+            return
+        e = self._escolhido(self.tabela_blocos)
+        if e is None:
+            self.texto_armadura.setText("")
+            self._preencher(self.tabela_armadura, (), [])
+            return
+        a = self.modelo.armadura(e.id)
+        r = a.resultado
+        self.texto_armadura.setText(f"Estacas do bloco {e.nome}: {a.texto}. Aproveitamento {_n(r.uso_flexao, 2)} na flexão e "
+                                    f"{_n(r.uso_cisalhamento, 2)} no cisalhamento, em todas as combinações de ELU (z: profundidade da boca do furo)." if a.adotada else
+                                    f"Estacas do bloco {e.nome}: nenhum arranjo de barras atende. Aumente o diâmetro ou o número de estacas.")
+        self._preencher(self.tabela_armadura, ("Verificação", "Calculado", "Limite", "Referência", "Situação"),
+                        [((v.item, v.calculado, v.limite, v.referencia, "Atende" if v.ok else "Não atende"), None,
+                          CORES.verde_ok if v.ok else CORES.vermelho, "") for v in a.verificacoes], (0, 1, 2, 3, 4))
+
+    def pedir_relatorio(self) -> None:
+        nome = QFileDialog.getSaveFileName(self, "Gravar relatório", "interacao-solo-estrutura.pdf", "PDF (*.pdf)")[0]
+        if nome:
+            self.gravar_relatorio(nome)
+
+    def gravar_relatorio(self, caminho: str) -> int:
+        """Grava o PDF e devolve o número de folhas; 0 quando não deu, com o motivo na janela."""
+        from estructo.desenho import relatorio_interacao
+        try:
+            folhas = relatorio_interacao.gerar_pdf(self.projeto, self.edificio, self.modelo, caminho)
+        except OSError as erro:                                   # pasta sem permissão ou PDF aberto no leitor
+            self._estado(f"Não foi possível gravar o relatório: {erro}", "vermelho")
+            return 0
+        self.nota.setText(f"Relatório gravado em {caminho}, com {folhas} folhas.")
+        return folhas
 
     def _finalidades(self):
         i = self.combinacao.currentIndex()

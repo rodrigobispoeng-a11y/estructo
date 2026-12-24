@@ -101,6 +101,7 @@ class ModeloConjunto:
         self.sapatas = sapatas                                      # as que ficam com a base dos critérios
         self._fundacoes = fundacoes                                 # {modelo: {bloco: (fundação, {caso: deslocamentos do nó})}}
         self._guardados: dict = {}
+        self._gaiolas: dict = {}                                    # {bloco: os dados do dimensionamento}, de `calcular`
 
     @property
     def modelos(self) -> tuple[str, ...]:
@@ -123,6 +124,17 @@ class ModeloConjunto:
     def _casos(self, bloco: str, estaca: int, finalidades, modelo: str | None):
         return [(c.nome, m, self.esforcos(bloco, c.nome, m)[estaca]) for m in (self.modelos if modelo is None else (modelo,))
                 for c in self.combinacoes if c.finalidade in finalidades]
+
+    def armadura(self, bloco: str):
+        """SE.8a: a `ArmaduraDoFuste` das estacas do bloco, com todas as combinações de ELU nos dois modelos."""
+        from estructo.fundacoes.interacao import armadura_fuste
+        chave = ("armadura", bloco)
+        if chave not in self._guardados:
+            e = next(e for e in self.elementos if e.id == bloco)
+            res, par, comprimento = self._gaiolas[bloco]
+            casos = [esf for m in self.modelos for c in self.combinacoes if c.finalidade == cb.ELU for esf in self.esforcos(bloco, c.nome, m)]
+            self._guardados[chave] = armadura_fuste.dimensionar(res, par, casos, e.pior.nk_max, min(s.nk_min for s in e.estacas), comprimento)
+        return self._guardados[chave]
 
     def _da_combinacao(self, bloco: str, estaca: int, combinacao: str, modelo: str | None):
         return [(combinacao, m, self.esforcos(bloco, combinacao, m)[estaca]) for m in (self.modelos if modelo is None else (modelo,))]
@@ -191,6 +203,7 @@ def _deslocamentos_do_peso(fundacao, peso: float) -> np.ndarray:
 
 
 def _elemento(edificio, pav, bloco, e, fundacao, carga, modelo: ModeloConjunto) -> Elemento:
+    from estructo.fundacoes.estacas.detalhe import TIPO_DO_NOME
     dd, f = e.dados, e.fonte
     caps = [(capacidade.estaca(p, dd.tipo, dd.diametro, f.topo, f.comprimento, par=f.par), w) for p, w in f.perfis]
     media = {c: sum(getattr(cap, c) * w for cap, w in caps) for c in ("ponta", "atrito", "solo", "tracao")}
@@ -201,11 +214,11 @@ def _elemento(edificio, pav, bloco, e, fundacao, carga, modelo: ModeloConjunto) 
                  for c, m, v in modelo._casos(bloco.id, i, (cb.CARACTERISTICA,), None)]          # a carga na cabeça, com a mola do 1º nó
         maior = max(casos, key=lambda t: t[1])
         estacas.append(EstacaDoBloco(est.id or f"E{i + 1}", x, y, maior[1], min(t[1] for t in casos), maior[0], max(t[2] for t in casos)))
-    nomes = {p.id: p.nome for p in edificio.pilares}
+    nomes, tipos = {p.id: p.nome for p in edificio.pilares}, {chave: nome for nome, chave in TIPO_DO_NOME.items()}
     perto = f.perfis[0][0]
     alinhadas = np.linalg.matrix_rank(np.array(e.pos) - e.pos[0], tol=1e-3) < 2
     avisos = dict.fromkeys(fundacao.avisos + tuple(a for c, _w in caps for a in c.avisos if alinhadas or not a.startswith(ISOLADA)))
-    return Elemento(bloco.id, bloco.nome, pav.nome, tuple(nomes[p] for p in bloco.pilares if p in nomes), dd.tipo, dd.diametro, f.comprimento,
+    return Elemento(bloco.id, bloco.nome, pav.nome, tuple(nomes[p] for p in bloco.pilares if p in nomes), tipos[dd.tipo], dd.diametro, f.comprimento,
                     f.cota_boca - f.topo, f.cota_boca, tuple(perto.camadas), perto.nivel_agua, fundacao.sondagem,
                     e.carga if carga is None else carga, carga is not None, mbl.peso_do_bloco(bloco), cap, tuple(estacas), tuple(avisos))
 
@@ -220,6 +233,7 @@ def calcular(projeto, edificio, resolver=None) -> ModeloConjunto:
 
         def resolver(p, e):
             return portico_para_consulta(p, e, "interação solo-estrutura")
+    from estructo.criterios import valor_efetivo
     projeto = com_fundacao_discretizada(projeto, edificio)
     portico = resolver(projeto, edificio)
     snap, _resultados, combinacoes = portico[:3]
@@ -239,4 +253,7 @@ def calcular(projeto, edificio, resolver=None) -> ModeloConjunto:
     primeiro = next(iter(fundacoes.values()))
     modelo.elementos = tuple(sorted((_elemento(edificio, pav, b, todas[b.id], primeiro[b.id][0], cargas.get(b.id), modelo)
                                      for pav, b in blocos), key=lambda e: e.nome))
+    for _pav, b in blocos:
+        comprimento = valor_efetivo("estacas_armadura_comprimento_min", projeto.criterios, edificio.norma, edificio=edificio.id, elemento=b.id)
+        modelo._gaiolas[b.id] = todas[b.id].fonte.res, todas[b.id].fonte.par, float(comprimento.valor)
     return modelo

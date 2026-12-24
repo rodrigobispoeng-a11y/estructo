@@ -1,0 +1,74 @@
+"""SE.8a: a armadura do fuste com os esforços do modelo conjunto. O motor (`fundacalc.armadura`) tem os testes dele; aqui, o que entra nele."""
+import numpy as np
+import pytest
+
+from estructo.analitico import molas_blocos as mbl
+from estructo.fundacoes.blocos import cargas as cb
+from estructo.fundacoes.estacas.fundacalc import armadura as ar
+from estructo.fundacoes.interacao import armadura_fuste as af
+from estructo.fundacoes.interacao.discretizada import EsforcosFuste
+from tests.test_modelo_conjunto_se7 import quatro
+
+
+def _estaca():
+    ed, projeto, m = quatro({"PP": [(0.0, 1000.0)], "Variável": [(150.0, 200.0)]})
+    e = mbl.todas_as_estacas(projeto, ed)[m.elementos[0].id]
+    return m, e.fonte.res, e.fonte.par
+
+
+def _caso(n, m, v, nos=9):
+    z = np.arange(nos, dtype=float)
+    zero, zn = np.zeros(nos), np.zeros(nos - 1)
+    perfil = np.maximum(1.0 - z / 4.0, 0.0)
+    return EsforcosFuste(z, zero, zero, zero, zn + n, zn + 0.6 * v, zn + 0.8 * v, 0.6 * m * perfil, 0.8 * m * perfil)
+
+
+def test_pontos_com_resultantes_e_esforcos_caracteristicos():
+    [p, *_] = af.pontos_do_fuste(_caso(700.0, 50.0, 20.0), 1.5, 1.4)
+    assert (p.s, p.z, p.n, p.m, p.v) == pytest.approx((0.0, 1.5, 500.0, 50.0 / 1.4, 20.0 / 1.4))
+
+
+def test_filtro_nao_perde_o_ponto_que_governa():
+    """Nuvem sorteada numa seção: o maior aproveitamento de todos os pontos é o dos filtrados, com armadura e na seção simples."""
+    _m, res, par = _estaca()
+    sorteio = np.random.default_rng(7)
+    nuvem = [af.Ponto(0.0, 1.5, float(n), float(m), float(v)) for n, m, v in
+             zip(sorteio.uniform(-150, 900, 150), sorteio.uniform(0, 60, 150), sorteio.uniform(0, 80, 150))]
+    poucos = af.que_governam(nuvem)
+    assert len(poucos) < 40
+    a, maior = ar.Armadura(6, 16.0, 6.3, 18.0, comprimento_m=6.0), max(nuvem, key=lambda p: p.m)
+    # o Vc depende do maior momento do trecho: o mesmo nas duas contas
+    r = [ar.verificar(res, a, par, ar.Cargas(fz=500.0), af._Winkler(tuple(dict.fromkeys([*q, maior])))) for q in (nuvem, poucos)]
+    assert r[1].uso_flexao == pytest.approx(r[0].uso_flexao) and r[1].uso_cisalhamento == pytest.approx(r[0].uso_cisalhamento)
+
+
+def test_pouca_carga_da_a_minima():
+    """Compressão pequena e sem momento: a armadura mínima de 0,4 % Ac = 5,03 cm² em 6 barras: 6 ø12,5 (6 ø10 = 4,71)."""
+    _m, res, par = _estaca()
+    a = af.dimensionar(res, par, [_caso(420.0, 0.0, 0.0)], 300.0, 300.0, 6.0).adotada
+    assert (a.n_barras, a.phi_l_mm, a.comprimento_m) == (6, 12.5, 6.0)
+
+
+def test_momento_aumenta_e_tracao_arma_tudo():
+    _m, res, par = _estaca()
+    pouco, muito = (af.dimensionar(res, par, [_caso(420.0, m, 10.0)], 300.0, 300.0, 6.0) for m in (5.0, 110.0))
+    assert muito.adotada.as_cm2 > pouco.adotada.as_cm2 and af.razao(muito) <= 1.0
+    tracionada = af.dimensionar(res, par, [_caso(-100.0, 0.0, 0.0)], 100.0, -70.0, 4.0)
+    assert tracionada.adotada.comprimento_m == pytest.approx(res.geometria.comprimento)
+    # só tração: As·fyd resiste
+    assert tracionada.adotada.as_cm2 * 50.0 / 1.15 >= 100.0
+    assert af.dimensionar(res, par, [_caso(420.0, 900.0, 10.0)], 300.0, 300.0, 6.0).adotada is None
+
+
+def test_bloco_usa_todas_as_estacas_e_combinacoes():
+    """A do bloco atende a cada estaca em cada combinação de ELU, verificadas uma a uma e com todos os nós."""
+    m, res, par = _estaca()
+    e = m.elementos[0]
+    a = m.armadura(e.id)
+    assert not any("Padm" in v.item for v in a.verificacoes) and e.tipo == "Hélice contínua"
+    assert a.adotada is not None and a.adotada is m.armadura(e.id).adotada          # guardada
+    for c in m.combinacoes:
+        if c.finalidade == cb.ELU:
+            for esf in m.esforcos(e.id, c.nome):
+                r = ar.verificar(res, a.adotada, par, ar.Cargas(fz=e.pior.nk_max), af._Winkler(tuple(af.pontos_do_fuste(esf, 1.5, 1.4))))
+                assert r.uso_flexao <= af.razao(a) + 1e-9

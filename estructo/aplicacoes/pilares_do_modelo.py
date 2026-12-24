@@ -42,6 +42,7 @@ from typing import NamedTuple
 
 from estructo.aplicacoes.indicacoes import marcar_multiplicador
 from estructo.desenho.montagem import chave_natural
+from estructo.modelo.pre_moldado import fck_final_da_peca
 from estructo.pilares.armacao import (TRASPASSE_CONSTANTE, ArmacaoNaoCoberta, LanceArmacao,
                                       armar_pilar, juntar_arranque)
 
@@ -273,8 +274,9 @@ def prolongamento_de_partida(fck: float, phi_mm: float, aco: str = "CA-50") -> f
 
 
 def _fck(edificio, pilar) -> float:
-    if pilar.fck is not None:
-        return float(pilar.fck)
+    fck = fck_final_da_peca(edificio, pilar, "Pilar") or pilar.fck                    # PRE.6d (D-2920)
+    if fck is not None:
+        return float(fck)
     fcks = [edificio.fck_do_pavimento(p, pilares=True) for p in edificio.pavimentos
             if any(la.pavimento_id == p.id for la in pilar.lances)]
     return float(min(fcks))
@@ -773,6 +775,8 @@ def resolver_volta(projeto, edificio, montado: tuple, extras: bool, prontos: dic
         combs = hp.combinacoes_com_hiperestatico(combs, *hp.gamas(projeto, edificio, None))
     saida = PorticoResolvido((snap, resultados, combs, avisos + list(av)))
     saida.transferido = transferido
+    from estructo.analitico import deslocamento_absurdo as da
+    saida.deslocamentos_absurdos = da.diagnosticos(projeto, edificio, snap, resultados, da.PORTICO)
     saida.com_extras = bool(extras)       # RR.10: o guardado serve a quem pede o enrijecido e o VTN
     if extras:            # IU.F10: o visualizador de esforços não usa os dois (VTN: 6,7 s no edifício-modelo)
         saida.enrijecido = _enrijecido(projeto, edificio, snap, resultados, prontos.get("enrijecido"))
@@ -795,6 +799,7 @@ class PorticoResolvido(tuple):
     vtn = None
     transferido = None
     com_extras = False
+    deslocamentos_absurdos = ()            # D-2911: diagnósticos para a Central
 
     def __getstate__(self):
         """Sem as contas parciais do FAVt (D-2623), que não interessam a quem recebe o pickle do pórtico (processos e

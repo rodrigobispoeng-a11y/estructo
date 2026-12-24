@@ -354,8 +354,8 @@ def test_grelha_do_modelo_articula_o_peso_e_engasta_o_resto():
             assert r.esforcos[b.id][4] == pytest.approx(0.0, abs=1e-6)
         if b.rotula_caso_j:
             assert r.esforcos[b.id][10] == pytest.approx(0.0, abs=1e-6)
-    # biapoiada com o peso da viga (3 kN/m): entre o vão das faces (7,60 m) e o dos eixos (8 m)
-    assert 3 * 7.6 ** 2 / 8 - 0.1 <= maior <= 3 * 8 ** 2 / 8 + 0.1
+    # biapoiada com o peso da viga (3 kN/m) e da capa de 20 × 5 (0,25 kN/m, PRE.6d): entre o vão das faces (7,60 m) e o dos eixos (8 m)
+    assert 3.25 * 7.6 ** 2 / 8 - 0.1 <= maior <= 3.25 * 8 ** 2 / 8 + 0.1
 
 
 @pytest.mark.parametrize("campos", [{}, {"capa_h": 0.05}])

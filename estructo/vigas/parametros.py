@@ -27,6 +27,15 @@ def area_barra(phi_mm: float) -> float:
 
 
 @dataclass(frozen=True)
+class SecaoBruta:
+    """PRE.6d (D-2923): o que a armadura mínima (17.3.5.2.1) usa da seção real da peça pré-moldada, no lugar da T equivalente."""
+    w_inf: float                     # cm³
+    w_sup: float
+    area: float                      # cm²
+    fctk_sup: float                  # MPa, do concreto da peça
+
+
+@dataclass(frozen=True)
 class Criterios:
     """Critérios de cálculo. Cada campo é uma escolha de projeto onde a norma deixa opção; os
     valores padrão são os do planejamento (seção 9)."""
@@ -38,6 +47,7 @@ class Criterios:
     md_min: bool = True              # D3: As,min por Md,min (17.3.5.2.1), não pela Tabela 17.3
     rho_min_abs: float = 0.0015      # 17.3.5.2.1: taxa mínima absoluta
     rho_max: float = 0.04            # 17.3.5.2.4: As + As' ≤ 4 % Ac
+    peca: SecaoBruta | None = None   # PRE.6d: a seção bruta da peça pré-moldada; None: a do cálculo
     # D-2251 (13/12/2026): taxa mínima absoluta sobre bw·h também na seção T, como a calculadora de flexão do TQS V26
     # (regra do Eng. Rodrigo de 13/12: padrão = escolha do TQS); False = sobre a área total da T (Ac, 17.3.5.2.1)
     as_min_t_pela_alma: bool = True

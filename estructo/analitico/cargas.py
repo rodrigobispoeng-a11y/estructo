@@ -45,7 +45,7 @@ from collections import defaultdict
 from dataclasses import replace
 
 from estructo.analitico import apoio_da_peca as adp
-from estructo.analitico import contrato as ct, temperatura
+from estructo.analitico import contrato as ct, rampas, temperatura
 from estructo.cargas import somatorios as som
 from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
@@ -72,8 +72,10 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     nivel = next((p.valor for p in snap.parametros if p.chave == "nivel_auxiliar"), 0)
 
+    das_rampas = rampas.grupo(edificio, pavimento_id, ocorrencia)          # D-2910
+
     def do_nivel(x) -> bool:
-        return getattr(pt.ler(x, pavimento_id, ocorrencia), "nivel_auxiliar", 0) == nivel
+        return rampas.nivel_na_grelha(pt.ler(x, pavimento_id, ocorrencia), das_rampas) == nivel
     totais = _totais(s)
     cargas, diag = [], []
     geo = _Geometria(snap)
@@ -145,7 +147,7 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         cargas += _distribuir_lineares(geo, laje, ocorrencia, barras, vigas_da_grelha, r, s, diag,
                                        mais_proxima=_parede_na_mais_proxima(projeto, edificio, laje, r))
         cargas += _pp_dos_capiteis_macica(projeto, edificio, pavimento_id, geo, laje, r, barras, ocorrencia)
-    pp_secao = _pp_da_viga_pela_secao(projeto, edificio, snap)
+    pp_secao = _pp_da_viga_pela_secao(projeto, edificio, snap, pavimento_id)
     for viga in sorted((x for x in pav.vigas if do_nivel(x)), key=ordem_estavel):
         barras = [b for b in snap.barras if b.tipo == "grelha_viga" and b.origem[0].elemento_id == viga.id]
         tot = totais
@@ -468,9 +470,10 @@ def _sobre_laje(edificio, grelha, ponto) -> bool:
     """O ponto fica numa laje da grelha (planta, ocorrência, nível)."""
     pav_id, k, nivel = grelha
     pav = next(p for p in edificio.pavimentos if p.id == pav_id)
+    das_rampas = rampas.grupo(edificio, pav_id, k)
     for laje in pav.lajes:
         r = pt.ler(laje, pav_id, k)
-        if getattr(r, "nivel_auxiliar", 0) == nivel and len(r.contorno) >= 3 and \
+        if rampas.nivel_na_grelha(r, das_rampas) == nivel and len(r.contorno) >= 3 and \
                 pg.ponto_no_poligono(ponto, [tuple(map(float, q)) for q in r.contorno]) != pg.FORA:
             return True
     return False
@@ -482,11 +485,12 @@ def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag,
     cota da ponta (de qualquer planta). A ponta de uma escada desta planta sem grelha na cota fica fora, com aviso."""
     from estructo.analitico import escadas as ae
     saida: list[ct.CargaBarra] = []
-    pontas = ae.pontas(edificio)
+    pontas = [*ae.pontas(edificio), *rampas.pes(projeto, edificio)]
     if not pontas:
         return saida
     barras = [b for b in snap.barras if b.tipo == "grelha_laje"]
     somas: dict[tuple[str, int], dict] = {}
+    das_rampas = {p.escada_id for p in pontas if p.rampa}
     for p in pontas:
         da_planta = (p.pavimento_id, p.ocorrencia, 0) == grelha
         if p.grelha is None:
@@ -494,16 +498,24 @@ def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag,
                 diag.append(ct.Diagnostico("aviso", "K9-ESCADA-SEM-APOIO", f"{p.nome}: nenhuma planta nem nível auxiliar "
                                            f"na cota {p.z:.3f} m do {p.ponta}; a reação da escada nele fica fora do "
                                            "modelo", p.escada_id))
+            elif da_planta and p.rampa:
+                diag.append(ct.Diagnostico("aviso", "K9-ESCADA-SEM-APOIO", f"{p.nome}: nenhuma planta nem nível auxiliar "
+                                           f"na cota {p.z:.3f} m do {p.ponta} da rampa; a carga dele fica fora do modelo "
+                                           "(D-2912)", p.escada_id))
             elif da_planta:
                 diag.append(ct.Diagnostico("aviso", "K9-ESCADA-SEM-APOIO", f"{p.nome}: nenhuma planta nem nível "
                                            f"auxiliar na cota {p.z:.3f} m do {p.ponta}; a metade do lance que iria a "
                                            "ele fica fora do modelo", p.escada_id))
             continue
-        if p.grelha != grelha or (p.fator == 0.0 and not p.patamares):
+        if rampas.grelha_da_ponta(edificio, p) != grelha or (p.fator == 0.0 and not p.patamares):
             continue                   # BOT.4 (D-1428): a ponta sobre o patamar solto não leva nada
         chave = (p.pavimento_id, p.ocorrencia)
         if chave not in somas:
-            somas[chave] = _totais(som.somar(projeto, edificio, *chave))
+            somatorio = som.somar(projeto, edificio, *chave)
+            somas[chave] = _totais(somatorio)
+            for q in somatorio.parcelas:              # D-2912: a carga linear e a de região da rampa também vão ao pé
+                if getattr(q, "parte", "") and q.elemento_id in das_rampas:
+                    somas[chave][(q.elemento_id, q.caso)] = somas[chave].get((q.elemento_id, q.caso), 0.0) + q.total
         if p.especial:
             saida += _reacao_da_escada_especial(edificio, geo, grelha, barras, vigas, p, somas[chave], diag, concentradas)
             continue
@@ -526,8 +538,10 @@ def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag,
             diag.append(ct.Diagnostico("aviso", "K9-ESCADA-LONGE", f"{p.nome}: o {p.ponta} não fica sobre viga nem laje "
                                        "desta grelha; a metade vai às barras mais próximas (resultante e momentos "
                                        "preservados, D-111)", p.escada_id))
-        diag.append(ct.Diagnostico("aviso", "K9-ESCADA-APOIO", f"{p.nome}: metade do peso e das cargas do lance no "
-                                   f"{p.ponta}, sem a escada no modelo de barras (D-114, até o K.3d)", p.escada_id))
+        diag.append(ct.Diagnostico("aviso", "K9-ESCADA-APOIO", f"{p.nome}: metade do peso e das cargas "
+                                   + (f"da rampa no {p.ponta}, que na planta dela é apoio rígido (D-2912)" if p.rampa else
+                                      f"do lance no {p.ponta}, sem a escada no modelo de barras (D-114, até o K.3d)"),
+                                   p.escada_id))
         if p.braco_torcao and partes and concentradas is not None:
             # K.9b5 (D-116, resposta de 12/11/2026 09h41): a viga do balanço leva a carga excêntrica; na ponta, a metade
             # da carga Q/2 a um braço t da viga dá o momento (Q/2)·t em torno da linha de subida (r × F, com r da viga
@@ -724,7 +738,7 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
             tot = totais
             if pp_secao is not None and (viga.id, "PP") in totais and barras:           # D-2330
                 tot = {k: v for k, v in totais.items() if k != (viga.id, "PP")}
-                cargas += pp_secao.viga(viga, barras, inst.indice)
+                cargas += pp_secao.viga(pav.id, viga, barras, inst.indice)
             cargas += _distribuir(geo, viga, inst.indice, _partes_por_intervalo(barras), tot, viga.nome, diag,
                                   _eixo_sem_carga_no_rigido(projeto, edificio, barras))
     for pilar in sorted(edificio.pilares, key=ordem_estavel):
@@ -2402,7 +2416,7 @@ def _pp_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrenc
             for b in barras]
 
 
-def _pp_da_viga_pela_secao(projeto, edificio, snap):
+def _pp_da_viga_pela_secao(projeto, edificio, snap, pavimento_id):
     """VI.11z6 (D-2329): com o critério `cargas_viga_pp_pela_secao` (padrão sim, como o TQS), o peso próprio da viga na
     grelha é γ·bw·h por metro em cada barra deformável dela (a alma da seção da barra), como o FOR*M.GRE do TQS V26
     (obra-padrão: 0,188 tf/m = 0,15·0,50·2,5 em todas as barras de viga, também nos cruzamentos com outras vigas); com
@@ -2412,19 +2426,39 @@ def _pp_da_viga_pela_secao(projeto, edificio, snap):
     if not cr.valor_efetivo("cargas_viga_pp_pela_secao", projeto.criterios, edificio.norma, edificio=edificio.id).valor:
         return None
     gama = som.peso_especifico(projeto, edificio)
-    secoes = {x.id: x for x in snap.secoes}
+    area_que_pesa = _AreaQuePesa(projeto, edificio, snap)
 
     def cargas(viga, barras, ocorrencia):
         origem = (ct.OrigemAnalitica(viga.id, viga.revisao, "carga", None, ocorrencia, 1, MOTIVO.get("PP", "cargas_lancadas")),)
+        return [ct.CargaBarra(ct.id_curto("C", "PP", b.id, viga.id, ocorrencia), "PP", b.id, (0.0, 0.0, -gama * largura * altura), origem)
+                for b, largura, altura in area_que_pesa(pavimento_id, viga, barras, ocorrencia)]
+    return cargas
+
+
+class _AreaQuePesa:
+    """(barra, bw, h) de cada barra da viga no peso próprio pela seção; na peça pré-moldada com seção de catálogo, dente ou
+    capa, (barra, m², 1), com a
+    área real dela e do concreto fresco que ela carrega (PRE.6d, D-2921)."""
+
+    def __init__(self, projeto, edificio, snap):
+        self.projeto, self.edificio, self.secoes = projeto, edificio, {x.id: x for x in snap.secoes}
+        self._pecas: dict[tuple, dict] = {}
+
+    def __call__(self, pavimento_id: str, viga, barras, ocorrencia: int) -> list[tuple]:
+        from estructo.modelo import peso_pecas
+        chave = (pavimento_id, ocorrencia)
+        if chave not in self._pecas:
+            self._pecas[chave] = peso_pecas.areas_do_pavimento(self.edificio, *chave, self.projeto.criterios)
+        trechos = self._pecas[chave].get(viga.id)
         saida = []
         for b in barras:
-            d = dict(secoes[b.secao_id].dimensoes) if b.secao_id in secoes else {}
+            d = dict(self.secoes[b.secao_id].dimensoes) if b.secao_id in self.secoes else {}
             bw, h = d.get("bw", d.get("b", 0.0)), d.get("h", 0.0)
+            if trechos and b.origem[0].intervalo is not None:
+                bw, h = peso_pecas.area_media(trechos, *b.origem[0].intervalo), 1.0
             if bw > 0 and h > 0:
-                saida.append(ct.CargaBarra(ct.id_curto("C", "PP", b.id, viga.id, ocorrencia), "PP", b.id,
-                                           (0.0, 0.0, -gama * bw * h), origem))
+                saida.append((b, bw, h))
         return saida
-    return cargas
 
 
 class _PPDoPorticoPelaSecao:
@@ -2434,20 +2468,15 @@ class _PPDoPorticoPelaSecao:
     abaixo da base do pórtico, dentro da fundação, não entra). Antes, o volume sem os encontros: as vigas ficavam 6 %
     abaixo do TQS (sem os cruzamentos e o trecho sobre a laje) e o 1.º lance 20 % acima (o pilar desde o topo do bloco)."""
 
-    def __init__(self, gama: float, secoes: dict, geo):
-        self.gama, self.secoes, self.geo = gama, secoes, geo
+    def __init__(self, gama: float, secoes: dict, geo, area_que_pesa):
+        self.gama, self.secoes, self.geo, self.area_que_pesa = gama, secoes, geo, area_que_pesa
 
-    def viga(self, viga, barras, ocorrencia) -> list:
+    def viga(self, pavimento_id, viga, barras, ocorrencia) -> list:
         origem = (ct.OrigemAnalitica(viga.id, viga.revisao, "carga", None, ocorrencia, 1,
                                      MOTIVO.get("PP", "cargas_lancadas")),)
-        saida = []
-        for b in barras:
-            d = dict(self.secoes[b.secao_id].dimensoes) if b.secao_id in self.secoes else {}
-            bw, h = d.get("bw", d.get("b", 0.0)), d.get("h", 0.0)
-            if bw > 0 and h > 0:
-                saida.append(ct.CargaBarra(ct.id_curto("C", "PP", b.id, viga.id, ocorrencia), "PP", b.id,
-                                           (0.0, 0.0, -self.gama * bw * h), origem))
-        return saida
+        return [ct.CargaBarra(ct.id_curto("C", "PP", b.id, viga.id, ocorrencia), "PP", b.id,
+                              (0.0, 0.0, -self.gama * largura * altura), origem)
+                for b, largura, altura in self.area_que_pesa(pavimento_id, viga, barras, ocorrencia)]
 
     def pilar(self, pilar, barras, ocorrencia) -> list:
         origem = (ct.OrigemAnalitica(pilar.id, pilar.revisao, "carga", None, ocorrencia, 1,
@@ -2471,7 +2500,7 @@ def _pp_do_portico_pela_secao(projeto, edificio, snap):
     if not cr.valor_efetivo("portico_pp_pela_secao", projeto.criterios, edificio.norma, edificio=edificio.id).valor:
         return None
     return _PPDoPorticoPelaSecao(som.peso_especifico(projeto, edificio), {x.id: x for x in snap.secoes},
-                                 _Geometria(snap))
+                                 _Geometria(snap), _AreaQuePesa(projeto, edificio, snap))
 
 
 def _eixo_sem_carga_no_rigido(projeto, edificio, barras, eixo_fisico: float | None = None) -> float | None:

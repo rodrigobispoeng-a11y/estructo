@@ -55,6 +55,9 @@ DICAS = {
     "pilares.renumerar": "Renumera os pilares do edifício pelo critério de numeração.",
     "pilares.interferencias": 'Lista pilar sobre pilar e pilar dentro de abertura, por planta; os envolvidos ficam selecionados.',
     # --- Modelo › Vigas -------------------------------------------------------------------------------------------
+    "vigas.consolo": "Lança um consolo com um clique na face do pilar ou da viga. A janela pede a família e o nível; o consolo "
+                     "acompanha o pilar ou a viga.",
+    "vigas.familias_consolo": "Medidas das famílias de consolos do edifício. Mudar uma família muda todos os consolos dela.",
     "vigas.inserir_face_inferior": "Lança a viga com a linha de clique na face de baixo da seção (na planta).",
     "vigas.inserir_face_superior": "Lança a viga com a linha de clique na face de cima da seção (na planta).",
     "vigas.dados": "Dados de partida das próximas vigas lançadas: seção, alinhamento, desnível e material.",

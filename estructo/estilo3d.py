@@ -18,7 +18,8 @@ CORES_TIPO: dict[str, Cor] = {"Pilar": (0.765, 0.749, 0.718), "Viga": (0.784, 0.
                               "Laje": (0.835, 0.824, 0.800)}
 # P.14b: tipos só da vista, fora do editor de estilos (não têm cor por perfil): o enchimento que fica (EPS, cerâmica)
 # quase branco e opaco; a cubeta recuperável (vazio sem material) transparente, para as nervuras aparecerem por baixo
-CORES_EXTRA: dict[str, Cor] = {"Enchimento": (0.97, 0.94, 0.80), "Cubeta": (0.36, 0.55, 0.80)}
+CORES_EXTRA: dict[str, Cor] = {"Enchimento": (0.97, 0.94, 0.80), "Cubeta": (0.36, 0.55, 0.80),
+                              "Capa": (0.86, 0.64, 0.38)}      # PRE.4c: concreto moldado no local sobre a pré-moldada
 OPACIDADES_EXTRA: dict[str, float] = {"Enchimento": 1.0, "Cubeta": 0.30}
 HACHURAS = ("Sem hachura", "Diagonal", "Diagonal cruzada", "Horizontal", "Vertical", "Concreto")
 OPACIDADE_MINIMA = 0.05        # abaixo disso o elemento sumiria; para tirar da vista existe o Ocultar

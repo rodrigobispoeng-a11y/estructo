@@ -7,6 +7,7 @@ com a mesma seção ou só a atual, como no TQS. Nenhum cálculo aqui.
 from __future__ import annotations
 
 import copy
+import dataclasses
 import math
 from dataclasses import fields
 from typing import Any
@@ -16,6 +17,7 @@ from estructo.desenho import padroes_hachura as _ph
 from estructo.modelo import elementos as el
 from estructo.modelo import muros as muros_mod
 from estructo.modelo import cortinas as cortinas_mod
+from estructo.modelo.consolos import LADOS as _LADOS_CONSOLO
 from estructo.modelo.titulos import PadraoTitulo, padrao_do_tipo, proximo_titulo
 from estructo.propriedades import CALCULADO, ESCOLHA, NUMERO, TEXTO, DescricaoObjeto, Propriedade
 from estructo_ui.textos_tela import curto
@@ -73,6 +75,7 @@ def descricao_pilar(edificio: Edificio) -> DescricaoObjeto:
         Propriedade("nasce_em", "Nasce em", "Plantas", ESCOLHA,
                     opcoes=tuple((curto(x), x) for x in el.APOIOS_PILAR)),
         Propriedade("plantas", "Lances", "Plantas", CALCULADO, calcular=lambda o: o.get("plantas")),
+        *_moldada_no_local(edificio),
         Propriedade("trabalho", "Trabalha em", "Modelo", ESCOLHA, opcoes=_opcoes(el.TRABALHO_PILAR)),
         Propriedade("recebe_vento", "Recebe vento", "Modelo", ESCOLHA, opcoes=SIM_NAO),
         Propriedade("inclinado", "Inclinado", "Modelo", ESCOLHA, opcoes=SIM_NAO),
@@ -128,6 +131,76 @@ def descricao_pilar(edificio: Edificio) -> DescricaoObjeto:
 AJUDA_NIVEL_AUXILIAR = ("Nível auxiliar da planta onde o elemento fica (patamar de escada e a viga "
                         "que o apoia). O desnível de cada nível é dado na aba Pavimentos dos Dados do edifício.")
 NIVEIS_AUXILIARES = (("No nível da planta", 0),) + tuple((f"Nível auxiliar {n}", n) for n in range(1, 10))
+
+
+def _moldada_no_local(edificio) -> tuple:
+    """PRE.4: a marca da viga ou do pilar que se concreta na obra, só no edifício pré-moldado."""
+    from estructo.modelo.pre_moldado import e_pre_moldado
+    if edificio is None or not e_pre_moldado(edificio):
+        return ()
+    return (Propriedade("moldada_no_local", "Moldada no local", "Modelo", ESCOLHA, opcoes=SIM_NAO,
+                        ajuda="No edifício pré-moldado, vigas e pilares são peças de fábrica. A peça moldada no local fica "
+                              "fora da lista, dos avisos e das pranchas de peças pré-moldadas."),)
+
+
+_G_PECA = "Peça pré-moldada"
+AJUDA_SECAO_PECA = ("Seção da viga pré-moldada dentro da largura × altura da viga; a mesa mais larga tem sempre a largura "
+                    "dela. Vale no volume, no peso e na prancha de fôrma. <b>O cálculo do edifício ainda usa a seção "
+                    "retangular.</b> No trecho com largura própria, a peça é retangular.")
+AJUDA_DENTE = ("Rebaixo do fundo na ponta da peça (dente Gerber). O comprimento é medido da ponta da peça; a altura, do topo da "
+               "viga ao fundo do dente. Em zero, sem dente. Vale em cada peça da viga; a ponta em balanço não tem dente.")
+
+AJUDA_CAPA = ("Concreto moldado no local sobre a peça, que a solidariza com a laje. O topo da capa fica no nível da viga e a peça "
+              "desce. Em zero, sem capa. Aparece no 3D com cor própria. <b>O cálculo do edifício ainda não conta a capa nem "
+              "o peso dela.</b>")
+
+
+def _medida_da_peca(chave: str, rotulo: str, ajuda: str = "", **extra) -> Propriedade:
+    return Propriedade(chave, rotulo, _G_PECA, NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1, ajuda=ajuda, **extra)
+
+
+def _propriedades_da_peca() -> tuple:
+    """PRE.4b (D-2787): a seção de catálogo e o dente nas pontas."""
+    from estructo.geometria import secoes_pecas as sp
+    return (
+        Propriedade("secao_peca", "Seção", _G_PECA, ESCOLHA, opcoes=_opcoes(sp.FORMAS), ajuda=AJUDA_SECAO_PECA),
+        _medida_da_peca("peca_alma", "Alma: espessura", "Na calha, a de cada parede."),
+        _medida_da_peca("peca_bs", "Mesa sup.: largura", "Em branco, a largura da viga.", obrigatorio=False),
+        _medida_da_peca("peca_hs", "Mesa sup.: espessura"),
+        _medida_da_peca("peca_ms", "Mesa sup.: mísula", "Altura do trecho inclinado entre a mesa e a alma."),
+        _medida_da_peca("peca_bi", "Mesa inf.: largura", "Em branco, a largura da viga.", obrigatorio=False),
+        _medida_da_peca("peca_hi", "Mesa inf.: espessura", "Na calha, a espessura do fundo."),
+        _medida_da_peca("peca_mi", "Mesa inf.: mísula", "Altura do trecho inclinado entre a mesa e a alma."),
+        _medida_da_peca("peca_macico", "Alma engrossada", "Comprimento, a partir de cada ponta da peça, em "
+                        "que a alma tem a largura da mesa mais estreita. Em zero, a alma é fina até a ponta."),
+        Propriedade("peca_lado", "Aba do L", _G_PECA, ESCOLHA, opcoes=_opcoes(sp.LADOS),
+                    ajuda="Lado da aba para quem olha do início para o fim da viga."),
+        _medida_da_peca("dente_inicio_c", "Dente início: compr.", AJUDA_DENTE),
+        _medida_da_peca("dente_inicio_h", "Dente início: altura", AJUDA_DENTE),
+        _medida_da_peca("dente_fim_c", "Dente fim: compr.", AJUDA_DENTE),
+        _medida_da_peca("dente_fim_h", "Dente fim: altura", AJUDA_DENTE),
+        Propriedade("dente_so_nas_pontas", "Dente só nas pontas", _G_PECA, ESCOLHA, opcoes=SIM_NAO,
+                    ajuda="Na viga de vários vãos, sem dente nos apoios do meio."),
+        _medida_da_peca("capa_h", "Capa: espessura", AJUDA_CAPA),
+        _medida_da_peca("capa_b", "Capa: largura da mesa", "Largura da mesa moldada no local, centrada na face de cima "
+                        "da peça. Em branco, a largura dessa face.", obrigatorio=False),
+        _medida_da_peca("capa_alma_h", "Capa: altura total", "Da face de cima da peça ao topo da capa, quando a laje "
+                        "apoia sobre a peça e o vão entre as lajes é concretado. Em branco, só a espessura da capa.",
+                        obrigatorio=False),
+        _medida_da_peca("capa_alma_b", "Capa: largura sob a mesa", "Largura do concreto entre a face de cima da peça "
+                        "e a mesa. Em branco, a largura dessa face.", obrigatorio=False),
+    )
+
+
+def descricao_viga(edificio) -> DescricaoObjeto:
+    """As propriedades da viga; no edifício pré-moldado, com a marca «Moldada no local» (PRE.4), a seção e o dente."""
+    marca = _moldada_no_local(edificio)
+    if not marca:
+        return DESCRICAO_VIGA
+    props = list(DESCRICAO_VIGA.propriedades)
+    k = next(i for i, p in enumerate(props) if p.chave == "trabalho")
+    return dataclasses.replace(DESCRICAO_VIGA, propriedades=(*props[:k], *marca, *props[k:], *_propriedades_da_peca()))
+
 
 DESCRICAO_VIGA = DescricaoObjeto("Viga", "viga", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
@@ -1526,6 +1599,28 @@ DESCRICAO_FURO_VIGA = DescricaoObjeto("Furo em viga", "furo_viga", (
 ))
 
 
+# P.12e1c: consolo no painel; as medidas da família mudam na janela «Famílias de consolos» ou nos dois cliques
+def descricao_consolo(adaptadores) -> DescricaoObjeto:
+    edificio = adaptadores[0].edificio
+    familias = tuple((f"{f.nome} ({f.titulo()})", f.id) for f in edificio.familias_consolo) if edificio else ()
+    no_pilar = {a.no_pilar for a in adaptadores}
+    lugar = ()
+    if no_pilar == {True}:
+        lugar = (Propriedade("afastamento", "Afastamento do centro do pilar", "Posição", NUMERO, grandeza="dimensao_secao", casas=1),)
+    elif no_pilar == {False}:
+        lugar = (Propriedade("posicao", "Posição ao longo da viga", "Posição", NUMERO, grandeza="comprimento", minimo=0.0, casas=2),
+                 Propriedade("lado", "Lado da viga", "Posição", ESCOLHA, opcoes=_opcoes(_LADOS_CONSOLO)))
+    return DescricaoObjeto("Consolo", "consolo_lancar", (
+        Propriedade("nome", "Nome", "Identificação", TEXTO),
+        Propriedade("dono", "Pilar ou viga", "Identificação", CALCULADO, calcular=lambda o: o.get("dono")),
+        Propriedade("familia_id", "Família", "Consolo", ESCOLHA, opcoes=familias,
+                    ajuda="Largura × comprimento × altura na ponta / na face, em cm. As medidas mudam em «Famílias de consolos»."),
+        Propriedade("rebaixo", "Topo abaixo do nível", "Posição", NUMERO, grandeza="dimensao_secao", casas=1,
+                    ajuda="Do nível da planta ao topo do concreto do consolo, positivo para baixo. O aparelho de apoio fica "
+                          "acima dele."),
+        *lugar))
+
+
 # J.3h: textos e símbolos da planta no painel Propriedades. O texto de várias linhas aparece com " | " entre as
 # linhas (o campo do painel é de uma linha só).
 SEPARADOR_LINHAS = " | "
@@ -1829,11 +1924,48 @@ class AtributosFuroViga:
         setattr(self.furo, chave, valor)
 
 
+class AtributosConsolo:
+    tipo_titulo = "Consolo"
+
+    def __init__(self, consolo, pavimento: Pavimento | None = None, edificio=None) -> None:
+        self.consolo, self.pavimento, self.edificio = consolo, pavimento, edificio
+
+    @property
+    def no_pilar(self) -> bool:
+        return self.edificio is not None and any(q.id == self.consolo.hospedeiro_id for q in self.edificio.pilares)
+
+    def titulos_em_uso(self) -> list[str]:
+        return [x.nome for x in self.pavimento.consolos] if self.pavimento else [self.consolo.nome]
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        if chave == "dono":
+            donos = (*(self.edificio.pilares if self.edificio else ()), *(self.pavimento.vigas if self.pavimento else ()))
+            return next((x.nome for x in donos if x.id == self.consolo.hospedeiro_id), "—")
+        return getattr(self.consolo, chave, padrao)
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    def __setitem__(self, chave: str, valor: Any) -> None:
+        setattr(self.consolo, chave, valor)
+
+
 class AtributosViga(_NaOcorrencia):
     tipo_titulo = "Viga"
 
     def __init__(self, viga: el.Viga, pavimento: Pavimento | None = None) -> None:
         self.viga, self.pavimento = viga, pavimento
+
+    @staticmethod
+    def ocultos_para(valores: dict[str, Any]) -> set[str]:
+        """PRE.4b: as medidas que a seção escolhida na tela não usa, e a peça inteira na viga moldada no local."""
+        from estructo.geometria import secoes_pecas as sp
+        if valores.get("moldada_no_local") is True:
+            return set(el.VIGA_PECA)
+        usa = sp.MEDIDAS.get(valores.get("secao_peca"))
+        if usa is None:                            # vários valores: mostra tudo
+            return set()
+        return {k for k in el.VIGA_PECA if k.startswith("peca_") and k.removeprefix("peca_") not in usa}
 
     def _elemento(self):
         return self.viga

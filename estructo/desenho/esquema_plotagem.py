@@ -74,6 +74,7 @@ PARTES: dict[str, dict[str, str]] = {
     "Sondagem": {"contorno": "linha", "preenchimento": "hachura", "titulo": "texto",
                  "dimensao": "texto"},                 # P.17f: furo de sondagem (círculo com a cruz)
     "Furo de viga": {"quadro": "linha", "titulo": "texto"},
+    "Consolo": {"contorno": "linha", "titulo": "texto"},           # P.12e1c
     "Volumetria": {"projecao": "linha"},          # N.2: projeção tracejada dos sólidos de volumetria
     "Vizinho": {"linha": "linha"},
     "Eixo": {"linha": "linha", "bolha": "linha", "texto": "texto"},

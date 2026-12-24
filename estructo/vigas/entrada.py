@@ -736,11 +736,12 @@ def _faixa_no_eixo(eixo: Sequence[Ponto], s0: float, s1: float, meia: float = 1e
             (p1[0] + n1[0] * meia, p1[1] + n1[1] * meia), (p0[0] + n0[0] * meia, p0[1] + n0[1] * meia)]
 
 
-def entrada_da_viga(edificio, pavimento_id: str, viga_id: str, figuras: list | None = None) -> VigaEntrada:
+def entrada_da_viga(edificio, pavimento_id: str, viga_id: str, figuras: list | None = None,
+                    continuam: list | None = None) -> VigaEntrada:
     """Entrada da viga `viga_id` do pavimento: pilares que passam ou morrem no nível e que o EIXO da viga atravessa
     ou toca na ponta (hipótese da D-286: pilar que só toca o corpo da viga deslocada não é apoio) e os encontros com
     vigas da planta (`planta.apoios_da_viga`, escolhidos ou propostos, D-30). `figuras`: as de `figuras_ativas` do
-    mesmo pavimento, já calculadas (PG.23); sem elas, calculadas aqui."""
+    mesmo pavimento, já calculadas (PG.23), e `continuam` os `_pilares_que_continuam` delas; sem elas, calculadas aqui."""
     pavimento = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
     if pavimento is None:
         raise ErroEntradaViga("Pavimento não encontrado.")
@@ -783,7 +784,7 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str, figuras: list | N
     desniveis = [(s, d) for s, _b, _h, d in trechos_ao_longo(viga)] if el.tem_desnivel_por_trecho(viga) else []
     ent = montar_entrada(viga.id, viga.nome, viga.b, viga.h, [tuple(p) for p in viga.pontos], pilares, vigas,
                          furos, el.viga_protendida(viga), secoes_ao_longo(viga),
-                         _pilares_que_continuam(edificio, pavimento_id, figuras), desniveis, float(viga.dfs))
+                         _pilares_que_continuam(edificio, pavimento_id, figuras) if continuam is None else continuam, desniveis, float(viga.dfs))
     pontas = pontas_nas_vigas([tuple(p) for p in viga.pontos], ent,
                               [(tuple(map(tuple, v.pontos)), v.b) for v in pavimento.vigas
                                if v.id != viga_id and len(v.pontos) > 1])

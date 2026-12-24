@@ -303,7 +303,7 @@ def tipicos_sugeridos(edificio, pavimento, nomes_na_biblioteca=None) -> list[str
 # dos ambientes lidos do DXF.
 FOLGA_ARQUITETURA_M = 0.3
 OBJETOS_DA_ESTRUTURA = {"Pilar", "Viga", "Laje", "Muro", "Parede", "Bloco", "Cortina", "Abertura", "Sapata", "Escada",
-                        "Rampa", "Estaca"}
+                        "Rampa", "Estaca", "Consolo"}
 ALTURA_AMBIENTE_MM = (2.0, 3.0)          # altura no papel: a do DXF, limitada a este intervalo
 
 

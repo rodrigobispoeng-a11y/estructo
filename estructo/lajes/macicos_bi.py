@@ -129,7 +129,8 @@ def _com_cubeta(cubetas, x0: float, x1: float, y0: float, y1: float) -> bool:
 
 
 def _ate_a_cubeta(nervuras: list, cubetas, d: str, faixa: tuple, c: float, lado: int, macicos=()) -> float:
-    """O fim da tira da direção `d` que chega à nervura `c`: ela, ou a seguinte se entre as duas não há cubeta ao lado da tira."""
+    """O fim da tira da direção `d` que chega à nervura `c`: ela, ou a seguinte se entre as duas não há cubeta ao lado da tira.
+    A célula em volta do capitel (até um intereixo dele) já tem as linhas da malha do capitel (D-1082), e a tira para antes dela."""
     while cubetas and not math.isinf(c):
         seguintes = [n for n in nervuras if (n - c) * lado > TOL]
         if not seguintes:
@@ -137,7 +138,9 @@ def _ate_a_cubeta(nervuras: list, cubetas, d: str, faixa: tuple, c: float, lado:
         n = min(seguintes) if lado > 0 else max(seguintes)
         vao = sorted((c, n))
         cel = (*vao, *faixa) if d == "x" else (*faixa, *vao)
-        if _com_cubeta(cubetas, *cel) or _com_cubeta(macicos, *cel):
+        e = vao[1] - vao[0]
+        em_volta = [(q[0] - e, q[1] + e, q[2] - e, q[3] + e) for q in macicos]
+        if _com_cubeta(cubetas, *cel) or _com_cubeta(em_volta, *cel):
             return c
         c = n
     return c

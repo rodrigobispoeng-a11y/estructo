@@ -126,9 +126,13 @@ class Vista:
     def linhas(self) -> list[tuple]:
         """[((x0, y0), (x1, y1))] em m na folha: as arestas que se veem, com os furos da viga na face da frente."""
         no_plano, encontros = [], []
-        for c in _consolos(self.peca):
-            no_plano += _no_mesmo_plano(c, self.peca.comprimento)
-            encontros += _encontro_com_o_pilar(c)
+        consolos = _consolos(self.peca)
+        for c in consolos:
+            no_plano += _no_mesmo_plano(c, [x for x in consolos if x is not c], self.peca.comprimento)
+            encontros += _encontro_com_o_pilar(c, self.peca.comprimento)
+        for x, face, lado, topo, b, *_medidas in _na_lateral(self.peca):
+            if any(_topo_continua(t, face, lado, topo) for t in self.peca.trechos if t.s0 - NA_FRENTE <= x <= t.s1 + NA_FRENTE):
+                no_plano.append(((x - b / 2, face, topo), (x + b / 2, face, topo)))
         segmentos = self.segmentos
         for tirar in no_plano:
             segmentos = [resto for x in segmentos for resto in _sem_o_trecho(*x, *tirar)]
@@ -145,9 +149,20 @@ def linhas(peca) -> list[tuple]:
     return Vista(peca).linhas()
 
 
-def _no_mesmo_plano(c, fim: float) -> list[tuple]:
+def _topo_continua(trecho, face: float, lado: float, topo: float) -> bool:
+    """O topo do consolo da viga fica no plano de uma face de cima da seção, que acaba nele."""
+    from shapely.geometry import Point, Polygon
+    pts = [*trecho.poligono, trecho.poligono[0]]
+    return Polygon(pts).contains(Point(face - lado * PEDACO, topo - PEDACO)) and any(
+        max(abs(p[1] - topo), abs(q[1] - topo)) <= NA_FRENTE and min(abs(p[0] - face), abs(q[0] - face)) <= NA_FRENTE
+        for p, q in zip(pts, pts[1:]))
+
+
+def _no_mesmo_plano(c, outros, fim: float) -> list[tuple]:
     """Os trechos de aresta entre a face do pilar e a do consolo que a continua no mesmo plano: ali não há linha, como nas
-    vistas da fôrma (D-2822). De lado, a quina do pilar; em cima, o consolo que nasce no topo dele."""
+    vistas da fôrma (D-2822). De lado, a quina do pilar, menos na altura em que outro consolo encosta nela; em cima, o consolo
+    que nasce no topo do pilar."""
+    from shapely.geometry import LineString, Point, Polygon
     fora = np.array([math.cos(c.direcao), math.sin(c.direcao)])
     secao = [np.asarray(p, float) for p in c.secao]
     saida = []
@@ -158,10 +173,29 @@ def _no_mesmo_plano(c, fim: float) -> list[tuple]:
             for r in (secao[k - 1], secao[(k + 1) % len(secao)]):
                 lado = (r - q) / max(math.dist(r, q), 1e-12)
                 if lado @ fora < -1.0 + 1e-6:              # o lado do pilar vem na direção do consolo
-                    saida.append(((*p, c.base), (*p, c.topo)))
+                    alturas = [(c.base, c.topo)]
+                    for x in outros:
+                        if LineString(x.face).distance(Point(p)) <= NA_FRENTE:
+                            alturas = [(a, b) for z0, z1 in alturas for a, b in ((z0, min(z1, x.base)), (max(z0, x.topo), z1))
+                                       if b - a > NA_FRENTE]
+                    saida += [((*p, z0), (*p, z1)) for z0, z1 in alturas]
     if abs(c.topo - fim) <= NA_FRENTE:
-        saida.append(((*c.face[0], c.topo), (*c.face[1], c.topo)))
+        saida += [((*p, c.topo), (*q, c.topo)) for linha in _face_no_consolo(c) for p, q in zip(linha, linha[1:])]
+        raiz = LineString([c.planta[1], c.planta[0], c.planta[3], c.planta[2]]).intersection(Polygon(c.secao))
+        for parte in getattr(raiz, "geoms", [raiz]):       # o que entra no pilar, no mesmo plano do topo dele
+            pts = list(parte.coords) if parte.length > 0.0 else []
+            saida += [((*p, c.topo), (*q, c.topo)) for p, q in zip(pts, pts[1:])]
     return saida
+
+
+def _face_no_consolo(c) -> list[list]:
+    """As partes do contorno do pilar em que o consolo encosta ou entra, em planta."""
+    from shapely.geometry import LineString, Polygon
+    contorno = LineString([*c.secao, c.secao[0]]).intersection(Polygon(c.planta).buffer(NA_FRENTE, join_style="mitre"))
+    if contorno.geom_type == "MultiLineString":
+        from shapely.ops import linemerge
+        contorno = linemerge(contorno)
+    return [list(x.coords) for x in getattr(contorno, "geoms", [contorno]) if x.length > PEDACO]
 
 
 def _sem_o_trecho(a, b, p, q) -> list[tuple]:
@@ -179,28 +213,25 @@ def _sem_o_trecho(a, b, p, q) -> list[tuple]:
     return [(a + d * x, a + d * y) for x, y in ((0.0, t0), (t1, comprimento)) if y - x > NA_FRENTE]
 
 
-def _encontro_com_o_pilar(c) -> list[tuple]:
-    """A linha em que o topo, o fundo e os lados do consolo entram na face que não é plana (pilar redondo, quina)."""
-    from shapely.geometry import LineString, Polygon
+def _encontro_com_o_pilar(c, fim: float) -> list[tuple]:
+    """A linha em que o topo, o fundo e os lados do consolo entram na face que não é plana ou é oblíqua a ele."""
     if math.dist(c.planta[0], c.face[0]) <= NA_FRENTE and math.dist(c.planta[3], c.face[1]) <= NA_FRENTE:
         return []
     fora = (math.cos(c.direcao), math.sin(c.direcao))
     meio = tuple((a + b) / 2 for a, b in zip(*c.face))
-    baixo = c.base
-
-    def frente(p) -> float:
-        return (p[0] - meio[0]) * fora[0] + (p[1] - meio[1]) * fora[1]
 
     def fundo(p):                                          # a mísula sobe da face até a ponta
-        return (*p, baixo + c.h_misula * min(max(frente(p) / c.comprimento, 0.0), 1.0))
-    contorno = LineString([*c.secao, c.secao[0]]).intersection(Polygon(c.planta))
+        frente = (p[0] - meio[0]) * fora[0] + (p[1] - meio[1]) * fora[1]
+        return (*p, c.base + c.h_misula * min(max(frente / c.comprimento, 0.0), 1.0))
     saida = []
-    for parte in getattr(contorno, "geoms", [contorno]):
-        pts = list(parte.coords) if parte.length > NA_FRENTE else []
-        for p, q in zip(pts, pts[1:]):
-            saida += [((*p, c.topo), (*q, c.topo)), (fundo(p), fundo(q))]
-        for p in (pts[0], pts[-1]) if pts else ():
-            if min(math.dist(p, x) for x in c.face) <= NA_FRENTE:
+    for linha in _face_no_consolo(c):
+        for p, q in zip(linha, linha[1:]):
+            saida.append((fundo(p), fundo(q)))
+            if abs(c.topo - fim) > NA_FRENTE:              # no topo do pilar os dois ficam no mesmo plano
+                saida.append(((*p, c.topo), (*q, c.topo)))
+        for p in (linha[0], linha[-1]):
+            de_lado = (p[1] - meio[1]) * fora[0] - (p[0] - meio[0]) * fora[1]
+            if abs(abs(de_lado) - c.b / 2) <= 2 * NA_FRENTE:       # onde a lateral do consolo entra na face
                 saida.append((fundo(p), (*p, c.topo)))
     return saida
 

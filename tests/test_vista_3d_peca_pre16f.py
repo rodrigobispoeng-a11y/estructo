@@ -184,5 +184,59 @@ def test_consolo_em_pilar_redondo_fecha_no_cilindro():
     for lance in e.pilares[0].lances:
         lance.poligono = [(0.25 * math.cos(k * math.pi / 32), 0.25 * math.sin(k * math.pi / 32)) for k in range(64)]
     c, = v3._consolos(peca_de(e))
-    no_topo = [x for x in v3._encontro_com_o_pilar(c) if x[0][2] == x[1][2] == c.topo]
+    no_topo = [x for x in v3._encontro_com_o_pilar(c, 4.60) if x[0][2] == x[1][2] == c.topo]
     assert _comprimento(no_topo) == pytest.approx(0.5 * math.asin(0.10 / 0.25), abs=1e-3)
+
+
+def test_consolos_em_faces_vizinhas_mantem_o_canto():
+    """Os dois no mesmo nível: o canto entre eles é reentrante e tem linha; a quina do pilar segue inteira."""
+    peca = peca_de(edificio((MISULA, DIREITA, 0.0, 0.61), (MISULA, -CIMA, 0.0, 0.61)))
+    x = v3.projecao(peca)(v3.ponto(peca, 0.0, 0.40, 0.0))[0]
+    assert any(abs(a[0] - x) < 1e-6 and abs(b[0] - x) < 1e-6
+               and min(a[1], b[1]) < v3.projecao(peca)(v3.ponto(peca, 3.90, 0.40, 0.0))[1] < max(a[1], b[1])
+               for a, b in v3.linhas(peca))
+
+
+def test_consolo_mais_largo_no_topo_fica_fechado():
+    """Consolo de 60 no topo do pilar de 40: a aresta de trás aparece 10 cm de cada lado do pilar."""
+    e = edificio((MISULA, DIREITA, 0.0, 0.0))
+    MISULA_LARGA = type(MISULA)("CS9", b=0.60, comprimento=0.35, h_ponta=0.2, h_misula=0.15)
+    e.familias_consolo.append(MISULA_LARGA)
+    e.pavimentos[1].consolos[0].familia_id = MISULA_LARGA.id
+    peca = peca_de(e)
+    a, b = (v3.projecao(peca)(v3.ponto(peca, 4.60, 0.40, v)) for v in (0.0, 0.40))
+    fora = [v3.projecao(peca)(v3.ponto(peca, 4.60, 0.40, v)) for v in (-0.10, 0.50)]
+    linhas = v3.linhas(peca)
+
+    def tem(p, q):
+        return any({tuple(round(x, 3) for x in y) for y in linha} == {tuple(round(x, 3) for x in y) for y in (p, q)}
+                   for linha in linhas)
+    assert tem(fora[0], a) and tem(b, fora[1]) and not tem(a, b)
+
+
+@pytest.mark.parametrize("graus", (-40.0, -60.0))
+def test_consolo_obliquo_fecha_dos_dois_lados(graus):
+    """As duas laterais entram na face do pilar com uma linha em pé cada."""
+    c, = v3._consolos(peca_de(edificio((RETO, math.radians(graus), 0.0, 0.61))))
+    em_pe = [x for x in v3._encontro_com_o_pilar(c, 4.60) if math.dist(x[0][:2], x[1][:2]) < 1e-6]
+    assert len(em_pe) == 2
+
+
+def test_topo_do_consolo_continua_o_da_viga():
+    """Consolo de 40 no topo da lateral: a aresta do topo da viga para nele."""
+    from dataclasses import replace
+    _e, peca = _viga()
+    com = replace(peca, consolos=((1.5, -1.0, 0.0, 0.40, 0.40, 0.20, 0.20),))
+    p = v3.projecao(com)(v3.ponto(com, 1.5, 0.0, 0.70))
+
+    def passa(q):
+        return any(math.isclose(math.dist(a, p) + math.dist(p, b), math.dist(a, b), abs_tol=1e-6) for a, b in v3.linhas(q))
+    assert passa(peca) and not passa(com)
+
+
+def test_consolo_embaixo_da_mesa_mantem_a_aresta():
+    """T de 40 × 60 com a mesa de 10: o consolo que começa no fundo da mesa não continua face nenhuma."""
+    from types import SimpleNamespace
+    t = SimpleNamespace(poligono=((0.14, 0.0), (0.26, 0.0), (0.26, 0.5), (0.40, 0.5), (0.40, 0.6), (0.0, 0.6), (0.0, 0.5), (0.14, 0.5)))
+    assert v3._topo_continua(t, 0.0, -1.0, 0.60) and v3._topo_continua(t, 0.40, 1.0, 0.60)
+    assert not v3._topo_continua(t, 0.0, -1.0, 0.50) and not v3._topo_continua(t, 0.40, 1.0, 0.45)

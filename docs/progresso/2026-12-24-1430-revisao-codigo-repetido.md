@@ -8,4 +8,8 @@
   cortinas, a fonte da coesão pelo NSPT cortava o zero final da faixa de Stroud. As contas não usavam esses textos.
 - Ficaram as funções de uma linha repetidas e as cópias em arquivos com PR aberto.
 
+- `tools/conferir_chamadas.py` (novo, com teste): confere cerca de 56 mil chamadas e as importações dentro de funções contra os módulos de
+  verdade, para um botão quebrado como o «Corte da piscina» não passar de novo. Achou também um tratamento de erro do DXF das protendidas com nome
+  que não existe (caía com entidade em camada não declarada), corrigido.
+
 Testes: `test_geometria_basicas.py`, `test_consolo_p12e1.py`, `test_cortina_motor_correlacoes.py` e os dos módulos mudados.

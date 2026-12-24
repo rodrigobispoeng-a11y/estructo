@@ -41,14 +41,16 @@ AREA = math.pi / 4 / 0.20                    # cm²/m, uma barra sim, outra não
 MR = AREA * FYD * (D - AREA * FYD / FCD / 2)    # kN·m/m, à mão
 
 
-def _corte(m, momento, secoes=None):
-    """O corte com um momento negativo por metro `momento(ξ)` no 1º lance e mais nada."""
+def _corte(m, momento, secoes=None, cortante=None, servico=None, cima=None):
+    """O corte com um momento negativo por metro `momento(ξ)` no 1º lance e, se dados, a cortante e o momento de serviço."""
     filas = m.faixas[0]
-    el = np.zeros((1, len(m.cascas), 8))
+    el, ser = np.zeros((2, 1, len(m.cascas), 8))
     for i, fila in enumerate(filas):
-        el[0, fila, 3] = -momento((i + 0.5) / len(filas))
+        x = (i + 0.5) / len(filas)
+        el[0, fila, 3], el[0, fila, 6] = -momento(x), cortante(x) if cortante else 0.0
+        ser[0, fila, 3] = -servico(x) if servico else 0.0
     vazias = [np.zeros((1, 3))] * (len(filas) + 1)
-    return di.corte_de_cima(EM_L, di.Parametros(), m, "Lance 1", BAIXO, _barras_de_cima(passo=2), 6.3, el, 0 * el, secoes or vazias)
+    return di.corte_de_cima(EM_L, di.Parametros(), m, "Lance 1", BAIXO, cima or _barras_de_cima(passo=2), 6.3, el, ser, secoes or vazias)
 
 
 def test_corte_de_um_diagrama_reto_a_mao(malha):
@@ -70,12 +72,58 @@ def test_sem_corte_quando_o_meio_pede(malha):
 
 
 def test_secao_inteira_tambem_segura_o_corte(malha):
-    """Momento no plano do lance em 8 das seções: MRd,lat da seção com metade das barras de cima fica abaixo de
-    As,total·fyd·b, então 400 kN·m não passam."""
+    """Momento de 420 kN·m no plano do lance até a seção 8. Com as que correm são 13 ø10 embaixo e 7 em cima; em relação à borda
+    comprimida, MRd,lat ≤ Σ As·fyd·x = 20 · 0,785 · 43,48 · 0,60 = 410 kN·m (todas escoando, sem descontar o concreto)."""
     n = len(malha.faixas[0])
-    secoes = [np.array([[0.0, 0.0, 400.0 if i <= 8 else 0.0]]) for i in range(n + 1)]
+    secoes = [np.array([[0.0, 0.0, 420.0 if i <= 8 else 0.0]]) for i in range(n + 1)]
     x0, x1 = _corte(malha, lambda x: 0.0, secoes)
     assert x0 == pytest.approx(9 / n) and x1 == 1.0
+
+
+def test_cortante_segura_o_corte(malha):
+    """VRd1 = 0,25·fctd·(1,6 − d)·(1,2 + 40·ρ1)·d (19.4.1) à mão: com ø10 c/10, 66 kN/m; com c/20, 60. Com 63 kN/m até ξ = 0,4
+    as barras têm de ir até lá."""
+    vrd = lambda a: 0.25 * 0.7 * 0.3 * 25 ** (2 / 3) / 1.4 * 1000 * (1.6 - D) * (1.2 + 40 * a / 1e4 / D) * D
+    v = (vrd(AREA) + vrd(2 * AREA)) / 2
+    assert vrd(AREA) < 0.98 * v < v < 0.98 * vrd(2 * AREA)
+    x0, x1 = _corte(malha, lambda x: 0.0, cortante=lambda x: v if x < 0.4 else 0.0)
+    assert x0 == pytest.approx(0.4, abs=1.01 / len(malha.faixas[0])) and x1 == 1.0
+
+
+def test_fissuras_seguram_o_corte(malha):
+    """Com ø10 c/20, um momento de serviço igual ao MRd leva a barra a fyd = 435 MPa: wk = ø/(12,5·η1)·σs/Es·3·σs/fctm =
+    10/28,1 · 435/210000 · 3 · 435/2,56 = 0,38 mm > 0,3 (17.3.3.2)."""
+    assert 10 / (12.5 * 2.25) * 435 / 210000 * 3 * 435 / (0.3 * 25 ** (2 / 3)) > 0.3
+    x0, x1 = _corte(malha, lambda x: 0.0, servico=lambda x: MR if x < 0.4 else 0.0)
+    assert x0 == pytest.approx(0.4, abs=1.01 / len(malha.faixas[0])) and x1 == 1.0
+
+
+def test_ligacoes_com_ate_20_cm(malha):
+    """Barras que correm a cada 25 cm: nas duas pontas do lance ficam as curtas, mesmo sem momento (20.1)."""
+    cima = dataclasses.replace(_barras_de_cima(passo=2), espacamento=0.125)
+    x0, x1 = _corte(malha, lambda x: 0.0, cima=cima)
+    assert (x0, 1 - x1) == pytest.approx((1 / len(malha.faixas[0]),) * 2)
+
+
+def test_flecha_usa_a_armadura_entre_os_cortes(em_l, malha):
+    """Um momento de serviço acima do de fissuração só no meio do lance: o fator de rigidez é o da seção com a malha que corre."""
+    r, _arm = em_l
+    filas = malha.faixas[0]
+    el = np.zeros((len(malha.cascas), 8))
+    el[filas[len(filas) // 2], 3] = -20.0
+    caso = an.ResultadoCaso(np.zeros((len(malha.nos), 6)), el, {}, 0.0, [])
+    x = dataclasses.replace(r.malha("Lance 1", 1, "superior"), corte=(0.2, 0.8), passo=2)
+    cortada = dataclasses.replace(r, malhas=[x if q.trecho == "Lance 1" and q.direcao == 1 and q.face == "superior" else q for q in r.malhas])
+    f = di._flecha_da_laje(EM_L, r.parametros, malha, {"G": caso}, [], cortada)
+    d = 0.15 - 0.025 - 0.010 - x.bitola / 2000
+    assert f.fator_rigidez == pytest.approx(di.fator_de_rigidez(20.0, 0.0, 1.0, 0.15, d, x.area / 2, 25.0))
+    assert f.fator_rigidez > 1.05 * di.fator_de_rigidez(20.0, 0.0, 1.0, 0.15, d, x.area, 25.0)
+
+
+def test_rotulo_da_barra_curta_da_helicoidal_nao_cobre_a_perna():
+    from estructo.aplicacoes import escada_especial_desenho as des
+    from estructo.desenho.colisao_textos import colisoes
+    assert not colisoes(des.documento(_helicoidal_cortada()))
 
 
 def _as_bloco(m, b, d):
@@ -162,7 +210,8 @@ def _aco_de_cima(arm, lance):
 
 
 def test_o_corte_economiza(em_l):
-    """O corte só entra com pelo menos 10 % a menos de aço em cima do que as mesmas barras corridas."""
+    """As barras curtas gastam pelo menos 10 % a menos em cima do que as mesmas barras corridas (o critério do programa, contra a
+    malha escolhida sem corte, é mais exigente: ela é a de menor aço corrida)."""
     r, arm = em_l
     corridas = dataclasses.replace(r, malhas=[dataclasses.replace(x, passo=1, corte=None) for x in r.malhas])
     for lance in ("Lance 1", "Lance 2"):
@@ -170,14 +219,17 @@ def test_o_corte_economiza(em_l):
             assert _aco_de_cima(arm, lance) <= 0.9 * _aco_de_cima(ea.armar(corridas), lance)
 
 
-def test_corte_da_helicoidal_segue_o_raio(em_l):
-    """Barras curtas da helicoidal: a parte até o corte cresce com o raio, aℓ + ℓb não."""
+def _helicoidal_cortada():
     e = an.EscadaEspecial("Helicoidal", espessura=0.18, degraus=18, raio=2.0, **P)
-    x = di.Malha("Lance", 1, "superior", 10.0, 0.10, 0.0, (0.0, 0.0), 2.7, passo=2, corte=(0.2, 0.8))
+    x = di.Malha("Lance", 1, "superior", 10.0, 0.10, 0.0, (0.0, 0.0), 2.7, passo=2, corte=(0.2, 0.9))
     malhas = [dataclasses.replace(x, face="inferior", passo=1, corte=None), x,
               *(di.Malha("Lance", 2, f, 6.3, 0.20, 0.0, (0.0, 0.0), 0.0) for f in ("inferior", "superior"))]
-    arm = ea.armar(di.Resultado(e, di.Parametros(), malhas, faixa=0.36))
-    b = next(b for b in arm.barras if b.familia == "superior pé")
+    return ea.armar(di.Resultado(e, di.Parametros(), malhas, faixa=0.36))
+
+
+def test_corte_da_helicoidal_segue_o_raio():
+    """Barras curtas da helicoidal: a parte até o corte cresce com o raio, aℓ + ℓb não."""
+    b = next(b for b in _helicoidal_cortada().barras if b.familia == "superior pé")
     helice = lambda y: 100 * math.hypot((2.0 + y) * 18 * 0.28 / 2.0, 18 * 0.17)
     assert b.faixa_cm[1] - b.faixa_cm[0] == pytest.approx(0.2 * (helice(max(b.posicoes)) - helice(min(b.posicoes))), abs=1.0)
 

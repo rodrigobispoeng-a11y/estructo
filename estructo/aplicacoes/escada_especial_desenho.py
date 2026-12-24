@@ -334,7 +334,10 @@ def _fora(d, faces) -> None:
                 (x0, z0), (x1, z1) = ferro.pontos[k], ferro.pontos[k + 1]
                 ang = math.atan2(z1 - z0, x1 - x0)
                 off = 5.4 * t
-                d.rotulo(b, f"DE {b.faixa_cm[0]} (BORDA DE DENTRO) A {b.faixa_cm[1]} (BORDA DE FORA)",
+                texto = f"DE {b.faixa_cm[0]} (BORDA DE DENTRO) A {b.faixa_cm[1]} (BORDA DE FORA)"
+                if d.largura(texto) > math.dist((x0, z0), (x1, z1)):                     # nas barras curtas, sem invadir a perna
+                    texto = f"DE {b.faixa_cm[0]} A {b.faixa_cm[1]}"
+                d.rotulo(b, texto,
                          ((x0 + x1) / 2 + math.sin(ang) * off, (z0 + z1) / 2 - math.cos(ang) * off), ang)
 
 

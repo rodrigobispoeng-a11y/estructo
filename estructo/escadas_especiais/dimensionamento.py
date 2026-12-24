@@ -434,6 +434,14 @@ def necessarias_por_fila(e, par, m, trecho: str, bitola: float, transversal: flo
     return [_as(_da_fila(f, i), e.espessura, d, e.fck, par.fyk) for i in range(f.n.shape[1])]
 
 
+def _nas_ligacoes(sup: Malha, passa: list[bool]) -> list[bool]:
+    """Nas duas pontas do lance o espaçamento é o da região dos maiores momentos, até 20 cm (20.1): se as que correm ficam mais
+    longe que isso, a primeira e a última fila pedem as barras curtas."""
+    if sup.passo * sup.espacamento > 0.20 + 1e-9:
+        passa[0] = passa[-1] = False
+    return passa
+
+
 def corte_de_cima(e, par, m: an.Malha, trecho: str, inf: Malha, sup: Malha, transversal: float, el_elu, el_freq,
                   secoes: list, necessarias=None) -> tuple[float, float] | None:
     """O maior trecho do lance em que bastam as barras de cima que correm (`sup.passo`, sem as barras a mais), em fração do
@@ -453,7 +461,7 @@ def corte_de_cima(e, par, m: an.Malha, trecho: str, inf: Malha, sup: Malha, tran
     ordem = {fila[0]: i for i, fila in enumerate(filas)}
     for fila, u in zip(longe, uso):
         passa[ordem[fila[0]]] &= bool(u <= 1 + 1e-9)
-    vao = _maior_vao(passa)
+    vao = _maior_vao(_nas_ligacoes(sup, passa))
     if vao is None:
         return None
     passa = [ok and vao[0] <= i < vao[1] for i, ok in enumerate(passa)]
@@ -511,7 +519,7 @@ def cortar_em_cima(e, par, m, trecho: str, inf: Malha, sup: Malha, opcoes, trans
                 continue
             if x.bitola not in nec:
                 nec[x.bitola] = necessarias_por_fila(e, par, m, trecho, x.bitola, transversal, el_elu)
-            vao = _maior_vao([a <= y.area_corrida + 1e-9 for a in nec[x.bitola]])
+            vao = _maior_vao(_nas_ligacoes(y, [a <= y.area_corrida + 1e-9 for a in nec[x.bitola]]))
             if vao is None:
                 continue
             y.corte = vao[0] / len(nec[x.bitola]), vao[1] / len(nec[x.bitola])                    # o melhor possível: só as faixas
@@ -589,7 +597,7 @@ def _dimensionar_laje(e: an.EscadaEspecial, par: Parametros, m: an.Malha, casos:
             if longs[1].corte:
                 n, (a, b) = len(secoes) - 1, longs[1].corte
                 # nos cortes as barras cortadas ainda valem; nas pontas do lance sem elas, não
-                meio = [p for i, ps in enumerate(secoes) if a < i / n < b or i in (0, n) and a <= i / n <= b for p in ps]
+                meio = [p for i, ps in enumerate(secoes) if a + 1e-6 < i / n < b - 1e-6 or i == 0 and a < 1e-6 or i == n and b > 1 - 1e-6 for p in ps]
                 r.aproveitamento[trecho] = max(r.aproveitamento[trecho],
                                                aproveitamento_da_secao(secao_do_lance(e, par, *longs, fi2, True), _casco(np.array(meio))))
         for d, par_malhas in ((1, longs), (2, trans)):
@@ -598,7 +606,11 @@ def _dimensionar_laje(e: an.EscadaEspecial, par: Parametros, m: an.Malha, casos:
         if c.aproveitamento > 1 + 1e-9:
             r.recusas.append(f"{c.trecho}: força cortante na direção {c.direcao} acima da resistente sem estribos (19.4.1), "
                              "aumente a espessura")
-    r.flechas.append(_flecha_da_laje(e, par, m, casos, partes, r))
+    flecha = _flecha_da_laje(e, par, m, casos, partes, r)
+    if not flecha.ok and any(x.corte for x in r.malhas):   # o corte nunca é o motivo da recusa
+        r.malhas = [replace(x, passo=1, corte=None) for x in r.malhas]
+        flecha = _flecha_da_laje(e, par, m, casos, partes, r)
+    r.flechas.append(flecha)
     return r
 
 

@@ -108,9 +108,9 @@ def resolver_casos(snap: ct.AnalysisSnapshot, resolver_caso, casos=None) -> dict
     pedidos = [c for c in snap.casos if casos is None or c.id in casos]
     grupos: dict = {}
     for c in pedidos:
-        grupos.setdefault((c.id in CASOS_SEM_MULAXI and c.conjunto_id == CONJUNTO, c.conjunto_id), []).append(c.id)
+        grupos.setdefault((c.id in CASOS_SEM_MULAXI and c.conjunto_id == CONJUNTO, c.conjunto_id, c.articulado), []).append(c.id)
     saida = {}
-    for (sem_mulaxi, _conjunto), ids in grupos.items():
+    for (sem_mulaxi, _conjunto, _articulado), ids in grupos.items():
         # o nome no lugar do hash do conteúdo (PG.60: 20 s na OBRA-7), que ninguém lê: o do resultado é o do snapshot
         sem = portico_sem_mulaxi(snap, f"{snap.hash}-sem-mulaxi") if sem_mulaxi else None
         for caso in ids:

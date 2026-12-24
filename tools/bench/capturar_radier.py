@@ -1,6 +1,8 @@
 """SE.4b: capturas do radier pelo processamento global: a janela de resultados (um PNG por mapa), as folhas em PDF e a memória em texto.
 
-Uso: python tools/bench/capturar_radier.py <saída> [h em m] [multiplicador das cargas dos pisos] [bordo]"""
+Uso: python tools/bench/capturar_radier.py <saída> [h em m] [multiplicador das cargas dos pisos] [bordo] [estacas]
+
+«estacas» (SE.5b): o radier com oito estacas de 40 cm e mola digitada; também a planta, a locação e a janela «Estacas do radier»."""
 from __future__ import annotations
 
 import os
@@ -12,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
-def projeto(h: float = 0.60, multiplicador: float = 1.6, bordo: bool = False, admissivel: float = 150.0):
+def projeto(h: float = 0.60, multiplicador: float = 1.6, bordo: bool = False, estacas: bool = False, admissivel: float = 150.0):
     from tools.obra_padrao_radier_tqs import projeto_radier, projeto_radier_bordo
     proj = projeto_radier_bordo() if bordo else projeto_radier(h=h)
     fund, *pisos = proj.edificios[0].pavimentos
@@ -20,6 +22,13 @@ def projeto(h: float = 0.60, multiplicador: float = 1.6, bordo: bool = False, ad
     laje.nome, laje.espessura, laje.base_elastica_tensao_admissivel = "R1", h, admissivel
     for carga in (c for pav in pisos for z in pav.lajes for c in z.cargas):
         carga.valor *= multiplicador
+    if estacas:
+        from estructo.modelo import comandos_modelador as cmd
+        from estructo.modelo.elementos import EstacaRadier
+        pontos = cmd.malha_de_estacas(laje, 4, 3, 1.0, 0.40)
+        pontos = [q for q in pontos if q not in ((1.0, 1.0), (11.0, 1.0), (1.0, 6.0), (11.0, 6.0))]        # os cantos têm pilar
+        laje.estacas = [EstacaRadier(n, x=x, y=y, comprimento=12.0, mola_vertical=50000.0, carga_admissivel=500.0)
+                        for n, (x, y) in zip(cmd.nomes_de_estacas(proj.edificios[0], len(pontos)), pontos)]
     return proj
 
 
@@ -42,7 +51,7 @@ def main(argv=None) -> int:
     from estructo_ui.tema.qt import aplicar_tema
     aplicar_tema(app)
     traducao_qt.instalar(app)
-    proj = projeto(float(args[1]) if len(args) > 1 else 0.60, float(args[2]) if len(args) > 2 else 1.6, "bordo" in args)
+    proj = projeto(float(args[1]) if len(args) > 1 else 0.60, float(args[2]) if len(args) > 2 else 1.6, "bordo" in args, "estacas" in args)
     ed = proj.edificios[0]
     r = eg.executar(proj, ed, ("formas", "grelhas", "portico", "fundacoes", "lajes"), detalhar=True)
     print("passos:", *r.duracao, "erros:", r.erros)
@@ -56,7 +65,27 @@ def main(argv=None) -> int:
         janela.botoes.button(k).click()
         app.processEvents()
         janela.grab().save(str(saida / f"janela-{chave}.png"))
-    folhas = gf.gerar(ed, ("fundacoes",))
+    if ed.pavimentos[0].lajes[0].estacas:
+        janela.abas.setCurrentIndex(1)
+        app.processEvents()
+        janela.grab().save(str(saida / "janela-estacas.png"))
+        from estructo_ui.janelas.estacas_radier import JanelaEstacasRadier
+        dados = JanelaEstacasRadier(ed, ed.pavimentos[0].lajes[0], 12.0)
+        dados.show()
+        app.processEvents()
+        dados.grab().save(str(saida / "janela-dados-estacas.png"))
+        from estructo_ui.planta import VistaPlanta
+        vista = VistaPlanta(None)
+        vista.resize(1100, 760)
+        vista.show()
+        vista.carregar(ed, ed.pavimentos[0].id)
+        app.processEvents()
+        vista.enquadrar(margem=0.05)
+        app.processEvents()
+        vista.grab().save(str(saida / "planta.png"))
+    from estructo_ui.principal import desenhos_da_folha as df
+    folhas = gf.gerar(ed, ("fundacoes", "formas") if ed.pavimentos[0].lajes[0].estacas else ("fundacoes",), [ed.pavimentos[0].id], proj.criterios_pranchas,
+                      planta=lambda pav, escala=None, locacao="": df.planta(proj, ed, pav, escala, locacao))
     print(*folhas.resumo, sep="\n")
     cm.aplicar(ed, folhas.diferenca)
     ed.folhas.extend(folhas.novas)

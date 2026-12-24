@@ -165,6 +165,10 @@ class BarraAnalitica:
     # (`snapshot.resolver_snapshot`). Vazio: ponta contínua, fora do hash
     momento_imposto_i: tuple[float, ...] = ()
     momento_imposto_j: tuple[float, ...] = ()
+    # PRE.6a (ADR-0022): ponta que gira livre só nos casos `CasoAnalise.articulado` (o peso próprio da viga pré-moldada, que
+    # entra antes da solidarização); nos outros casos vale o engaste acima. Falso: fora do hash
+    rotula_caso_i: bool = False
+    rotula_caso_j: bool = False
     # D-2080: (ty, oy, tz, oz) do pilar-parede com torção aproximada: nas verticais fIy = fA·ty + oy, fIz = fA·tz + oz;
     # com Iyz na seção (D-2080b), também (tyz, oyz): Iyz das verticais × (fA·tyz + oyz)
     inercia_faixas: tuple[float, ...] | None = None
@@ -214,6 +218,7 @@ class CasoAnalise:
     # usuário; vazios nos casos fixos (o tipo vem de `combinacoes.TIPO_DO_CASO`), fora do hash quando vazios
     tipo: str = ""
     psi: tuple[float, float, float] | None = None
+    articulado: bool = False                     # PRE.6a: resolvido com as pontas `rotula_caso_*` articuladas
 
 
 @dataclass(frozen=True)
@@ -541,7 +546,7 @@ def _sem_fixidez(d) -> None:
     """D-2010: barra sem engaste parcial, o mesmo texto (e hash) de antes."""
     if isinstance(d, dict):
         for k in ("fixidez_i", "fixidez_j", "articulacao_i", "articulacao_j", "momento_imposto_i",
-                  "momento_imposto_j"):
+                  "momento_imposto_j", "rotula_caso_i", "rotula_caso_j"):
             if not d.get(k, True):
                 d.pop(k, None)
 
@@ -559,6 +564,8 @@ def _ajustar(nome: str, d) -> None:
             d.pop("tipo", None)
         if d.get("psi") is None:
             d.pop("psi", None)
+        if not d.get("articulado"):
+            d.pop("articulado", None)
 
 
 # PG.60 (24/12/2026): o texto do item escrito direto, sem montar os dicionários de `_canonico_direto` e passá-los ao
@@ -569,7 +576,7 @@ _escapar = json.encoder.encode_basestring              # o do `ensure_ascii=Fals
 _PARTES: dict = {}                                     # tipo → [(«"campo":», campo)] em ordem de chave
 # campos fora do texto quando vazios (`_ajustar` e `_sem_fixidez`): os da barra e o da ligação dela
 _VAZIOS_FORA = frozenset({"fixidez_i", "fixidez_j", "articulacao_i", "articulacao_j", "momento_imposto_i",
-                          "momento_imposto_j"})
+                          "momento_imposto_j", "rotula_caso_i", "rotula_caso_j"})
 _VAZIOS = frozenset({"null", "false", "0", "0.0", "[]", "{}", '""'})
 _FIXOS = {None: "null", True: "true", False: "false"}
 
@@ -698,6 +705,8 @@ def _pedaco(nome: str, valor) -> str | bytes:
                 c.pop("tipo", None)
             if c.get("psi") is None:
                 c.pop("psi", None)
+            if not c.get("articulado"):
+                c.pop("articulado", None)
     texto = _json(dados)
     if type(valor) is tuple and len(valor) > 8:   # tupla pequena: refazer custa menos que guardar
         _guardar_pedaco(chave, valor, texto)
@@ -752,6 +761,8 @@ def _texto_canonico_direto(snapshot) -> str:
             c.pop("tipo", None)
         if c.get("psi") is None:
             c.pop("psi", None)
+        if not c.get("articulado"):
+            c.pop("articulado", None)
     return json.dumps(dados, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
@@ -778,6 +789,8 @@ def _texto_canonico_original(snapshot: AnalysisSnapshot) -> str:
             c.pop("tipo", None)
         if c.get("psi") is None:
             c.pop("psi", None)
+        if not c.get("articulado"):
+            c.pop("articulado", None)
     return json.dumps(_canonico(dados), sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 

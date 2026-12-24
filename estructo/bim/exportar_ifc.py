@@ -627,8 +627,9 @@ def _caixa_hospedeiros(hospedeiros) -> tuple | None:
     """Caixa (mín, máx) em coordenadas locais dos sólidos hospedeiros da colocação (`colisao.hospedeiro.Prisma`:
     contorno (u, v) nos eixos u e v a partir de `origem`, extrudado `comprimento` ao longo de w = u × v)."""
     import numpy as np
+    from estructo.colisao.hospedeiro import prismas
     pts = []
-    for h in hospedeiros:
+    for h in prismas(hospedeiros):
         o, u, v = (np.asarray(getattr(h, k), float) for k in ("origem", "eixo_u", "eixo_v"))
         w = np.cross(u, v)
         for a, b in h.contorno:
@@ -895,6 +896,8 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
                 continue
             if tipo == "escada" and (altura is None or _pe_da_escada(edificio, pav, oc, eid, altura) is None):
                 continue                   # lance de outra altura: o detalhe não serve (não inventar)
+            if tipo == "escada_especial" and not _forma_do_detalhe(edificio, pav, oc, eid, doc):
+                continue
             origem = (p["x"], p["y"], float(inst.cota) + p["z"])
             for b in barras_da_colocacao(c.barras, pav, origem, p["angulo"]):
                 barras.append(replace(b, elemento_id=eid, chave=f"{pav}#{oc}:{b.chave}"))
@@ -906,6 +909,15 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
                           "diferente da do detalhe)")
         feitos.add(eid)
     return True
+
+
+def _forma_do_detalhe(edificio, pavimento_id: str, ocorrencia: int, escada_id: str, doc) -> bool:
+    """K.9d6: a escada em L, em U ou helicoidal tem, nessa ocorrência, a forma do detalhe `doc`?"""
+    from estructo.aplicacoes import escada_especial_modelo as em
+    from estructo.modelo import pavimento_tipo as pt
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    escada = next((e for e in getattr(pav, "escadas", ()) or () if e.id == escada_id), None)
+    return escada is not None and em.mesma_geometria(doc.aplicacao["dados"], pt.ler(escada, pavimento_id, ocorrencia))
 
 
 def _pe_da_escada(edificio, pavimento_id: str, ocorrencia: int, escada_id: str, altura_detalhe: float,

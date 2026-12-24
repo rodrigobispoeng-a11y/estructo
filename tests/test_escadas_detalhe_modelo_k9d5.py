@@ -349,7 +349,7 @@ def test_nao_dimensiona_vira_tarja_e_flecha_so_avisa(monkeypatch):
     assert elu_ == ["Lance 1: esmagamento"] and len(flechas) == 1
 
 
-def test_memorial_conferencia_e_3d(gerado):
+def test_memorial_e_conferencia(gerado):
     from estructo.aplicacoes import memorias as mm
     from estructo.conferencia import forma_armacao as fa
     _proj, ed, _sup, e, _r = gerado
@@ -357,10 +357,7 @@ def test_memorial_conferencia_e_3d(gerado):
     m = mm.memoria_do_documento(doc)
     assert m.elemento_id == e.id and [s.titulo for s in m.secoes] == ["Dados e modelo", "Verificações", "Arranjo da armação"]
     assert fa._referencias(doc) == [("escada", e.id)]
-    from estructo.bim import exportar_ifc as ifc
-    solidos = {e.id: [NS(tipo="Escada", pavimento_id=_sup.id, ocorrencia=0, contorno=[(0, 0), (3, 0), (3, 4)], z0=0.0, z1=2.88)]}
-    barras, avisos = [], []
-    assert not ifc._pela_posicao(doc, ed, solidos, barras, avisos, set()) and not barras   # as barras em 3D: K.9d6
+    # as barras em 3D e no IFC: tests/test_escadas_especiais_3d_k9d6.py
 
 
 def test_janela_aberta_do_modelo_da_o_mesmo_detalhe(qtbot, gerado, monkeypatch):

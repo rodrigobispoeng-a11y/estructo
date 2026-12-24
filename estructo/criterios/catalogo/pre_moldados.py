@@ -24,6 +24,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       0.02, 0.0, 0.10, "dimensao_secao", "D-2786 (NBR 9062:2017, 3.1)", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_altura_aparelho", "Pré-moldados: altura do aparelho de apoio sob a viga", _G,
                       0.01, 0.0, 0.10, "dimensao_secao", "D-2830", _ESC, _DIM),
+    # PRE.6a (ADR-0022, D-2835): fator f = K/(K + 3·E·I/L) da ponta solidarizada, 0 articulada a 1 engastada
+    DefinicaoCriterio("pre_moldados_engaste_vigas", "Pré-moldados: engaste padrão das vigas solidarizadas, flexão vertical", _G,
+                      0.0, 0.0, 1.0, "adimensional", "ADR-0022 e D-2835", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_engaste_lateral_vigas", "Pré-moldados: engaste padrão das vigas solidarizadas, flexão lateral",
+                      _G, 0.0, 0.0, 1.0, "adimensional", "ADR-0022 e D-2835", _ESC, _DIM),
     # P.12e1c2 (D-2833): o consolo dimensionado no processamento global
     DefinicaoCriterio("pre_moldados_consolo_gama_n", "Pré-moldados: coeficiente de ajustamento γn do consolo", _G,
                       1.2, 1.0, 1.5, "adimensional", "NBR 9062:2017, 7.3.1.1; D-2833", _ESC, _DIM),

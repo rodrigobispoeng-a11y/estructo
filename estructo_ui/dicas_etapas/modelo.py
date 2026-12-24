@@ -96,6 +96,8 @@ DICAS = {
     "lajes.nervuras": 'Clique o início e o fim da nervura dentro da laje nervurada; os enchimentos que a linha atravessa saem.',
     "lajes.copiar_nervuras": 'Clique a laje de origem e depois a de destino: o destino fica com a fôrma, a capa e o ângulo da origem.',
     "lajes.radier": 'Clique dois cantos opostos do radier na planta de fundação; a espessura vem dos critérios de modelagem.',
+    "lajes.estaca_radier": "Clique dentro do radier onde vai a estaca; os dados são os da última estaca dele.",
+    "lajes.estacas_radier": "Tabela das estacas do radier: posição, diâmetro, comprimento, molas e carga admissível; distribui em malha.",
     # --- Modelo › Fundações ---------------------------------------------------------------------------------------
     "fundacoes.estacas": 'Clique dentro do bloco onde vai a estaca; o diâmetro é o das estacas dele.',
     "fundacoes.estaca_broca": "Clique sobre a viga baldrame onde vai a broca; o diâmetro e a profundidade (do fundo da "

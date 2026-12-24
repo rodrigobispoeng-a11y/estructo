@@ -18,6 +18,7 @@ from estructo.unidades import KN_POR_TF
 VIGA, PILAR = "viga", "pilar"
 TOL = 1e-4                          # m
 GIRO_MINIMO = 0.05                  # graus; abaixo disso o eixo é reto
+BALANCO_SOLTO = "PRE-07"            # impede o processamento, como no TQS (ADR-0022): sem a ligação, é mecanismo
 LISTA_MAXIMA = 12                   # nomes por aviso
 MESMO_NIVEL = 1e-3                  # m; diferença de cota que ainda é encaixe (D-2830)
 JUNTO_DO_TOPO = 0.05                # m, do topo do pilar ao fundo da viga que assenta nele
@@ -612,7 +613,7 @@ def vaos_da_viga(viga, entrada, recebem, folga: float, auxiliar: float) -> list[
 
 def _cortar(viga, pavimento_id: str, entrada, recebem, folga: float, auxiliar: float, consolos=()) -> list[Peca]:
     from estructo.geometria.secoes_pecas import altura_da_capa
-    from estructo.modelo.elementos import nome_exibido
+    from estructo.modelo.elementos import NA_MONTAGEM, nome_exibido
     entrada = com_as_vigas_de_apoio(viga, entrada, recebem, auxiliar)
     pontas = vaos_da_viga(viga, entrada, recebem, folga, auxiliar)
     nome, dobras = nome_exibido(viga), _dobras(entrada)
@@ -623,7 +624,7 @@ def _cortar(viga, pavimento_id: str, entrada, recebem, folga: float, auxiliar: f
             _no_canto(trechos_no_eixo(viga, entrada, x0, x1, dentes)), dentes=dentes, dentes_de_fora=de_fora,
             com_capa=altura_da_capa(viga) > 0.0,
             folgas=(p.folga, q.folga), vao_livre=q.s - p.s if p.na_face and q.na_face else None,
-            balanco=_em_balanco(entrada, p, q),
+            balanco=viga.capa_ligacao != NA_MONTAGEM and _em_balanco(entrada, p, q),
             furos=tuple((f.s - x0, f.largura, f.altura, f.topo, f.circular) for f in entrada.furos if x0 < f.s < x1),
             apoios=tuple(entrada.rotulo(x.apoio.nome) if x.apoio else "" for x in (p, q)),
             consolos=tuple((s - x0, *resto) for s, *resto in consolos if x0 <= s <= x1),
@@ -814,8 +815,8 @@ def avisos(edificio, criterios=(), lista=None) -> list[tuple[str, str]]:
         saida.append(("PRE-06", f"peças mais pesadas que o máximo de {_numero(pmax / KN_POR_TF)} tf: "
                                 f"{_nomes(pesadas)}."))
     if balancos:
-        saida.append(("PRE-07", "peças em balanço, cortadas na face do apoio, sem ligação que as segure: "
-                                f"{_nomes(balancos)}. Passe a viga sobre o pilar ou marque-a como moldada no local."))
+        saida.append((BALANCO_SOLTO, "peças em balanço, cortadas na face do apoio, sem ligação que as segure na montagem: "
+                                f"{_nomes(balancos)}. Passe a viga sobre o pilar ou marque-a como «Solidarizada na montagem» ou moldada no local."))
     if soltos:
         saida.append(("PRE-08", "pilares sem o comprimento embutido no cálice (campo «Altura da fundação»); a peça sai "
                                 f"mais curta que a real: {_nomes(soltos)}."))

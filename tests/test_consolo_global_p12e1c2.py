@@ -11,6 +11,7 @@ from estructo.aplicacoes import consolos_do_modelo as cm
 from estructo.aplicacoes import detalhar as dt
 from estructo.aplicacoes import impossivel_dimensionar as imp
 from estructo.concreto import consolo as cc
+from estructo.modelo.elementos import NA_MONTAGEM
 from estructo.vigas.diagramas import Apoio, Curva, DiagramasViga, Grandeza
 from tests.test_apoio_viga_pre5b import com_consolos
 
@@ -37,13 +38,16 @@ def test_reacao_e_a_maior_entre_o_diagrama_e_a_articulada(m0, m1, esq, dir_):
     assert cm.reacao_da_peca(d, d.apoios[1], "antes") == pytest.approx(dir_, abs=0.01)
 
 
-def pre_moldado_continuo(xs, comprimento, consolos, repeticoes=1, largura=0.4):
-    """Pilares nos `xs`, viga pré-moldada 20 x 60 contínua de 0 a `comprimento`; `consolos`: (pilar, direção em graus)."""
+def pre_moldado_continuo(xs, comprimento, consolos, repeticoes=1, largura=0.4, ligacao=None):
+    """Pilares nos `xs`, viga pré-moldada 20 x 60 contínua de 0 a `comprimento`; `consolos`: (pilar, direção em graus).
+    `ligacao`: a da viga com os apoios (PRE.6a); sem ela, a do programa, com o peso próprio articulado em cada vão."""
     from estructo.modelo import consolos as cs
     from tests.test_apoio_viga_pre5b import continuar
     from tests.test_peca_pre_moldada_pre4 import portico
     p, e = portico(pontos=((0.0, 0.0), (comprimento, 0.0)), xs=xs, repeticoes=repeticoes)
     continuar(e)
+    if ligacao is not None:
+        e.pavimentos[1].vigas[0].capa_ligacao = ligacao
     f = cs.FamiliaConsolo("CS1", b=0.4, comprimento=0.4, h_ponta=0.2, h_misula=0.2)
     e.familias_consolo.append(f)
     for n, (i, graus) in enumerate(consolos, 1):
@@ -53,12 +57,19 @@ def pre_moldado_continuo(xs, comprimento, consolos, repeticoes=1, largura=0.4):
 
 
 def test_apoio_do_meio_dois_vaos_iguais():
-    """w = 1,4 · 3 = 4,2 kN/m. A viga engastada nos três pilares por simetria não gira no do meio: V no meio fica entre a
+    """Ligada na montagem com o fator 1, a viga é contínua já no peso próprio. w = 1,4 · 3 = 4,2 kN/m. A viga engastada nos três pilares por simetria não gira no do meio: V no meio fica entre a
     articulada, wL/2 = 16,8, e a do vão com a ponta de fora solta, 5wL/8 = 21,0. O consolo não pode sair abaixo de 16,8."""
-    p, e = pre_moldado_continuo((0.0, 8.0, 16.0), 16.0, ((0, 0), (1, 180), (1, 0), (2, 180)))
+    p, e = pre_moldado_continuo((0.0, 8.0, 16.0), 16.0, ((0, 0), (1, 180), (1, 0), (2, 180)), ligacao=NA_MONTAGEM)
+    e.pavimentos[1].vigas[0].articulacoes = [{"s": s, "lado": lado, "flexao": 1.0} for s in (0.0, 8.0, 16.0) for lado in ("inicio", "fim")]
     c1, c2, c3, c4 = cm.calcular(p, e, {})
     assert c1.reacao == pytest.approx(16.8, rel=0.01) and c4.reacao == pytest.approx(16.8, rel=0.01)
     assert c2.reacao == pytest.approx(c3.reacao, rel=0.01) and 16.8 < c2.reacao <= 21.0
+
+
+def test_apoio_do_meio_com_o_peso_proprio_articulado():
+    """PRE.6a: só com o peso próprio, cada vão é biapoiado, e os quatro consolos recebem wL/2 = 16,8 kN."""
+    p, e = pre_moldado_continuo((0.0, 8.0, 16.0), 16.0, ((0, 0), (1, 180), (1, 0), (2, 180)))
+    assert [x.reacao for x in cm.calcular(p, e, {})] == [pytest.approx(16.8, rel=0.01)] * 4
 
 
 def test_vaos_desiguais_nenhum_consolo_abaixo_da_articulada():
@@ -71,8 +82,8 @@ def test_vaos_desiguais_nenhum_consolo_abaixo_da_articulada():
 
 
 def test_balanco():
-    """Balanço de 2 m: estático, V = 4,2 · 2 = 8,4 kN no eixo; no vão de 8 m com os dois lados iguais, 16,8."""
-    p, e = pre_moldado_continuo((2.0, 10.0), 12.0, ((0, 180), (0, 0), (1, 180), (1, 0)))
+    """Balanço de 2 m, que pede a ligação já na montagem: estático, V = 4,2 · 2 = 8,4 kN no eixo; no vão de 8 m com os dois lados iguais, 16,8."""
+    p, e = pre_moldado_continuo((2.0, 10.0), 12.0, ((0, 180), (0, 0), (1, 180), (1, 0)), ligacao=NA_MONTAGEM)
     assert [x.reacao for x in cm.calcular(p, e, {})] == [pytest.approx(v, rel=0.01) for v in (8.4, 16.8, 16.8, 8.4)]
 
 

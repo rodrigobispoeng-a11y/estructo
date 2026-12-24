@@ -8,6 +8,7 @@ from __future__ import annotations
 ACOES = (
     ("janela.restaurar_layout", "restaurar_layout_padrao"),
     ("ver.tema", "trocar_tema"),  # D.2M
+    ("calculadora.mef", "abrir_calculadora_mef"),  # MF.3
     ("calculadora.bloco", "abrir_calculadora_bloco"),  # P.12c
     ("calculadora.sapata", "abrir_calculadora_sapata"),  # P.12b1
     ("calculadora.alavanca", "abrir_calculadora_alavanca"),  # P.12b2
@@ -19,6 +20,7 @@ ACOES = (
     ("calculadora.laje", "abrir_calculadora_laje"),  # P.12c-laje
     ("calculadora.escada", "abrir_calculadora_escada"),  # P.12c-escada
     ("calculadora.chumbamento", "abrir_calculadora_chumbamento"),  # FR.8
+    ("calculadora.consolo", "abrir_calculadora_consolo"),  # P.12e1
     ("calculadora.furo_viga", "abrir_calculadora_furo_viga"),  # P.12e2
     ("calculadora.viga", "abrir_calculadora_viga"),  # V.13b (D-289)
     ("calculadora.viga_protendida", lambda j: j.abrir_calculadora_protendida("viga")),  # W.10

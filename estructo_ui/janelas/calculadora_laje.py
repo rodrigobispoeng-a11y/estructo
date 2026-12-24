@@ -28,7 +28,9 @@ from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, aplicar_estilo, botao_principal,
     campo_numero, cartao, secao_formulario)
 from estructo_ui.tema.qt import icone_claro
+from estructo_ui.janelas import cenas_calculadoras as cenas
 from estructo_ui.janelas.croqui_calculadora import CroquiLaje
+from estructo_ui.janelas.esquema_3d import QuadroEsquema
 from estructo_ui.exportar_calculadora import Exportador
 
 _numero = campo_numero
@@ -117,7 +119,7 @@ class CalculadoraLaje(QWidget):
         col.setSpacing(10)
         # AB.3 (06/12/2026): planta esquemática da laje no alto, viva com os campos (antes do Calcular)
         self.croqui = CroquiLaje()
-        col.addWidget(cartao(self.croqui, "Esquema"))
+        col.addWidget(cartao(QuadroEsquema(self.croqui, lambda: cenas.laje(self.croqui), "Planta"), "Esquema"))
         for sec in self.secoes.values():
             col.addWidget(sec)
         col.addWidget(self.erro)
@@ -199,7 +201,8 @@ class CalculadoraLaje(QWidget):
 
     def _atualizar_croqui(self, *_args) -> None:
         self.croqui.definir(self.nome.text().strip() or "L1", self.vao_x.value(), self.vao_y.value(), self.h.value(),
-                            self.b_viga.value(), {lado: cb.currentData() for lado, cb in self.lados.items()})
+                            self.b_viga.value(), {lado: cb.currentData() for lado, cb in self.lados.items()},
+                            self.h_viga.value())
 
     def _entrada_mudou(self, *_args) -> None:
         self._atualizar_croqui()

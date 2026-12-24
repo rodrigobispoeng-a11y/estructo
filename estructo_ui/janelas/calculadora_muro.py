@@ -29,7 +29,9 @@ from estructo_ui.exportar_calculadora import Exportador
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, aplicar_estilo, botao_principal,
     campo_numero, secao_formulario)
+from estructo_ui.janelas import cenas_calculadoras as cenas
 from estructo_ui.janelas.calculo_muro import JanelaCalculoMuro
+from estructo_ui.janelas.esquema_3d import QuadroEsquema
 from estructo_ui.janelas.secao_esquematica_muro import SecaoEsquematicaMuro
 from estructo_ui.janelas.sondagem_isolada import TabelaSondagem
 
@@ -246,7 +248,8 @@ class CalculadoraMuro(QWidget):
         lc.setContentsMargins(0, 0, 0, 0)
         lc.setSpacing(8)
         self.esquema = SecaoEsquematicaMuro()
-        lc.addWidget(self.esquema)
+        # abre na seção: a cota do campo em edição se destaca nela
+        lc.addWidget(QuadroEsquema(self.esquema, lambda: cenas.muro(self.esquema.esquema), "Seção", abrir_3d=False))
         rolagem = QScrollArea()
         rolagem.setWidgetResizable(True)
         rolagem.setFrameShape(QScrollArea.Shape.NoFrame)

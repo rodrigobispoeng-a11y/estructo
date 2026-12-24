@@ -1231,6 +1231,7 @@ def transferir_vi(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list
     vi = incorporar_lajes(projeto, edificio, portico, grelhas=entradas, mapas=mapas)
     casos = {c.id for c in vi.casos}
     q, cc, nod, eng = list(vi.cargas), list(vi.cargas_concentradas), list(vi.cargas_nodais), list(vi.engastamentos)
+    imp = list(vi.deformacoes_impostas)
     for pav, k, nivel, g in entradas:
         chave = (pav, k, nivel)
         lajes = {b.id for b in g.barras if b.tipo == "grelha_laje"}
@@ -1247,13 +1248,17 @@ def transferir_vi(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list
         for c in g.engastamentos:
             if c.barra_id in lajes and c.caso in casos:
                 eng.append(replace(c, id=ct.id_curto("E", "vi", chave, c.id), barra_id=nova(c.barra_id)))
+        for c in g.deformacoes_impostas:                                    # TR.1
+            if c.barra_id in lajes and c.caso in casos:
+                imp.append(replace(c, id=ct.id_curto("DI", "vi", chave, c.id), barra_id=nova(c.barra_id)))
         for c in g.cargas_nodais:
             if c.no in mapa and c.caso in casos:
                 nod.append(replace(c, id=ct.id_curto("N", "vi", chave, c.id), no=mapa[c.no]))
     vi = replace(vi, cargas=tuple(sorted(q, key=lambda c: c.id)),
                  cargas_concentradas=tuple(sorted(cc, key=lambda c: c.id)),
                  cargas_nodais=tuple(sorted(nod, key=lambda c: c.id)),
-                 engastamentos=tuple(sorted(eng, key=lambda c: c.id)))
+                 engastamentos=tuple(sorted(eng, key=lambda c: c.id)),
+                 deformacoes_impostas=tuple(sorted(imp, key=lambda c: c.id)))
     pedacos = mapas.get("_pedacos_laje") or {}
     for _ in range(8):                                  # VI.3b: barras de laje divididas na seção (pedaço de pedaço)
         if not any(c.barra_id in pedacos for c in (*vi.cargas, *vi.cargas_concentradas, *vi.engastamentos,

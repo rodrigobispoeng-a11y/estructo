@@ -606,11 +606,16 @@ class _RegistroBarra:
 
 
 def _impostas(snap: ct.AnalysisSnapshot, caso: str) -> dict:
-    """TR.1: {barra: (ε0, curvatura livre)} do caso, somadas pelo conteúdo (A2)."""
+    """TR.1: {barra: (ε0, curvatura livre)} do caso, somadas pelo conteúdo (A2). Na barra com os deslocamentos no plano
+    fora do modelo (grelha), ε0 não encontra restrição e não dá esforço: fica 0."""
     soma: dict[str, tuple] = {}
+    if not snap.deformacoes_impostas:
+        return soma
+    sem_plano = {n.id for n in snap.nos if not (n.gl_ativos[0] and n.gl_ativos[1])}
+    livres = {b.id for b in snap.barras if b.no_i in sem_plano or b.no_j in sem_plano}
     for c in sorted((c for c in snap.deformacoes_impostas if c.caso == caso), key=ct.chave_de_carga):
         e, k = soma.get(c.barra_id, (0.0, (0.0, 0.0, 0.0)))
-        soma[c.barra_id] = (e + c.eps, tuple(k[i] + c.curvatura[i] for i in range(3)))
+        soma[c.barra_id] = (0.0 if c.barra_id in livres else e + c.eps, tuple(k[i] + c.curvatura[i] for i in range(3)))
     return soma
 
 

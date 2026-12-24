@@ -185,6 +185,12 @@ class Pavimento:
     # 60 % a menos), como o redutor por piso do TQS, informado pelo engenheiro (opcional; NBR 6120:2019, 6.12);
     # None = sem redução (`analitico.sobrecarga_reduzida`)
     redutor_sobrecarga: float | None = None
+    # TR.2 (VI.12, D-2741): ações indiretas do piso, vazias por padrão (`analitico.temperatura`): (variação uniforme,
+    # face de cima − face de baixo) em °C, positiva = aquecimento; o segundo caso é alternativo ao primeiro. A retração
+    # é a temperatura equivalente em módulo (°C), sempre encurtamento
+    temperatura: tuple[float, float] | None = None
+    temperatura_2: tuple[float, float] | None = None
+    retracao: float | None = None
     # EO.5 (07/12/2026, D-1350): a sigla do pavimento no código da folha (TER, SUP, HALL, COB, ATC), editável na lista de
     # pavimentos; vazia = a do nome (`sigla_do_pavimento`)
     sigla: str = ""

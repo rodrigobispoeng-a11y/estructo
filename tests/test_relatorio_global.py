@@ -109,3 +109,22 @@ def test_processamento_global_abre_a_janela_ao_terminar(qtbot, monkeypatch):
     rel = j.janela_relatorio_global
     assert rel is not None and rel.isVisible()
     assert rel.linhas() and rel.linhas()[0][:3] == (rg.ERRO, "Vigas", "Cobertura")
+
+
+def test_carga_fora_do_portico_e_erro():
+    """Auditoria de 24/12/2026: com a grelha do Tipo fora do pórtico, o P6 do edifício-exemplo cai de 2093 para 665 kN e tudo sai
+    «atende»; o relatório não dizia nada de pilares e fundações. O texto vem do próprio `transferencia.avisos_de_fora`."""
+    from estructo.analitico import transferencia as tr
+    ed = _edificio()
+    ter = ed.pavimentos[0]
+    diag = [NS(codigo=tr.FORA, elemento_id=ter.id, mensagem=f"lajes fora do pórtico (ocorrência {k}, nível 0): a grelha da planta não "
+               "resolve (S2-MOLA: sem apoio); pilares, vigas e fundações ficam sem a carga dessas lajes até a grelha resolver (VI.10d3a)")
+            for k in (1, 2)]
+    r = _resultado(ed)
+    r.avisos_portico = ["DESAPRUMO: θa = 0,0033 rad", *tr.avisos_de_fora(ed, NS(diagnosticos=diag), "processamento global"),
+                        "processamento global sem a transferência das grelhas (memória)"]
+    r.sapatas.avisos = list(r.avisos_portico)                     # repetidos nas fundações: uma linha só
+    linhas = [(o.gravidade, o.local, o.mensagem) for o in rg.ocorrencias(ed, r) if o.etapa == "Pórtico"]
+    assert [(g, local) for g, local, _m in linhas] == [(rg.ERRO, "Edifício"), (rg.ERRO, "Térreo")]
+    assert "sem a transferência das grelhas" in linhas[0][2]
+    assert "S2-MOLA: sem apoio" in linhas[1][2] and "sem a carga das lajes" in linhas[1][2]

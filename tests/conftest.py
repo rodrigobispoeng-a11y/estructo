@@ -526,6 +526,12 @@ def mouse_solto_ao_fim():
     soltar_mouse_e_teclas()
 
 
+@pytest.fixture
+def soltar_teclas():
+    """A limpeza do fim de cada teste, como função (o nome `conftest` não se importa: há outro em tests/sapatacalc)."""
+    return soltar_mouse_e_teclas
+
+
 def soltar_mouse_e_teclas() -> None:
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest

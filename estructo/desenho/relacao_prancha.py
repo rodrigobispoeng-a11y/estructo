@@ -290,8 +290,24 @@ FOLGA_OBJETO_MM = 4.0   # em volta de cada objeto e de cada texto
 
 def caixas_dos_objetos(vista, doc) -> list[tuple]:
     """No papel (mm): a caixa de cada objeto visível do desenho (a tabela de ferros pela grade desenhada)."""
-    from estructo.desenho import documento as dd
     from estructo.desenho import folha as fl
+    saida = []
+    for pts in cantos_dos_objetos(doc):
+        pts = [fl.para_papel(vista, q) for q in pts]
+        saida.append((min(q[0] for q in pts), min(q[1] for q in pts), max(q[0] for q in pts), max(q[1] for q in pts)))
+    return saida
+
+
+def cantos_dos_objetos(doc) -> list[tuple]:
+    """GD.25 (24/12/2026): os cantos (m do desenho) de cada objeto visível e de cada texto, contados uma vez por
+    documento (`folha.memoria`): o lugar das tabelas os pedia cinco vezes por comando na folha das protendidas."""
+    from estructo.desenho import folha as fl
+    return fl._do_documento("cantos_objetos", doc, None, lambda: _cantos_dos_objetos(doc))
+
+
+def _cantos_dos_objetos(doc) -> list[tuple]:
+    from estructo.desenho import colisao_textos as ct
+    from estructo.desenho import documento as dd
     saida = []
     for o in doc.visiveis():
         b = None
@@ -301,16 +317,10 @@ def caixas_dos_objetos(vista, doc) -> list[tuple]:
             except ValueError:
                 b = None
         b = b or dd.caixa_objeto(o)
-        if b is None:
-            continue
-        a, z = fl.para_papel(vista, b[:2]), fl.para_papel(vista, b[2:])
-        saida.append((min(a[0], z[0]), min(a[1], z[1]), max(a[0], z[0]), max(a[1], z[1])))
-    from estructo.desenho import colisao_textos as ct
+        if b is not None:
+            saida.append((tuple(b[:2]), tuple(b[2:])))
     textos, _linhas = ct.textos_e_linhas(doc)          # o texto pelo retângulo dele (a caixa do objeto é o ponto)
-    for t in textos:
-        pts = [fl.para_papel(vista, q) for q in t[1]]
-        saida.append((min(q[0] for q in pts), min(q[1] for q in pts), max(q[0] for q in pts), max(q[1] for q in pts)))
-    return saida
+    return saida + [tuple(t[1]) for t in textos]
 
 
 def _lugar_entre_os_objetos(edificio, folha, p, c, largura: float, altura: float, piso: float, limite: float,

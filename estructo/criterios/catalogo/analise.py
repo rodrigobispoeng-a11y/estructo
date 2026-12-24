@@ -1301,6 +1301,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (CT.9, D-2545: FOR0003M.GRE do EST-OP-TRE-SHAFT)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_nervura_do_shaft", "Grelha: nervura transversal do shaft da treliçada ligada ao eixo "
+                      "das vigotas que a recebem e ao lado da nervura dos blocos com calha (1 = sim, como o TQS; 0 = de "
+                      "bloco a bloco, solta nas pontas)", "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (CT.10, D-2546: FOR0003M.GRE do EST-OP-TRE-SHAFT)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_furo_no_bloco", "Grelha: vigota cortada por furo termina no meio do último "
                       "bloco quando os blocos vão até a borda do furo, sem barra transversal ali (1 = sim, como o TQS; "
                       "0 = a vigota vai até a borda do furo)", "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
@@ -1450,11 +1455,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (D-2417; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
                       tipo="sim/não"),
     # D-2421 (FOR0003M.GRE do TQS V26, geometria especial, Piso 1): o resto das cargas da nervurada vai às faixas e
-    # células proporcional à largura de carga (o b da seção; na célula cortada pelas duas barras, b − b²/(2·L))
+    # células proporcional à largura de carga (o b da seção; em cada cruzamento, metade para cada: D-2498)
     DefinicaoCriterio("grelha_resto_nervurada_pela_largura_tqs",
                       "Resto das cargas da laje nervurada (o que não vai às nervuras e ao capitel) nas faixas e células "
-                      "sem fôrma proporcional à largura de carga de cada barra, como o TQS (o b da seção; na célula "
-                      "cortada pelas duas barras, b − b²/(2·L)); sim, como o TQS; não, uniforme",
+                      "sem fôrma proporcional à largura de carga de cada barra, como o TQS (o b da seção, com a "
+                      "metade da área em cada cruzamento de barras maciças); sim, como o TQS; não, uniforme",
                       "Modelo de grelha", True, 0.0, 0.0, "adimensional",
                       "critério de modelo (D-2421; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
                       tipo="sim/não"),

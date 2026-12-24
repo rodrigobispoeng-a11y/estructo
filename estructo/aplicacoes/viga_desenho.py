@@ -1693,6 +1693,10 @@ def _referencia_estribo(res, e) -> dict:
         if a - 1e-6 <= meio <= b + 1e-6:
             est = es
             break
+    for a, b, _bw, _h, es in getattr(tr, "subtrechos", ()):        # seção que muda no meio do vão: os estribos do trecho
+        if a - 1e-6 <= meio <= b + 1e-6:
+            est = es
+            break
     return {"por_ramo": float(est.por_ramo), "s_max": float(est.s_max), "phi_max": float(est.phi_max)}
 
 

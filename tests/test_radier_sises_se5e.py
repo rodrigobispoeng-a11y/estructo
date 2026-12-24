@@ -1,0 +1,46 @@
+"""SE.5e (D-2850, D-2851): o radier estaqueado sintético (12 × 7 m × 60 cm, seis pilares, seis estacas ø40 de 10 m) processado no SISEs do TQS
+V26.08.042 em 24/12/2026 e agregado ao pórtico (EST-RADIER-SOND, FOR0001.POR/.RSX, caso 1: peso próprio, permanente e variável), sem efeito de
+grupo, que o SISEs não calcula com radier. As molas pela sondagem são comparadas em `tools/bench/placar_sises_radier.py`."""
+from __future__ import annotations
+
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+from estructo.analitico import combinacoes as cm
+from estructo.analitico import contrato as ct
+from estructo.aplicacoes import pilares_do_modelo as pm
+from estructo.fundacoes import radier_estacas as re
+from estructo.modelo.elementos import EstacaRadier
+from tools.obra_padrao_radier_tqs import TF, projeto_radier
+
+K = 19129.0 * TF                                   # kN/m: a mola da cabeça no TQS, carga ÷ recalque
+PESO = 126.0 * TF                                  # kN, o radier
+ESTACAS = {"E1": (3.43, 1.07, 24.476), "E2": (3.43, 3.57, 21.917), "E3": (3.43, 6.07, 24.565),
+           "E4": (8.57, 1.07, 24.581), "E5": (8.57, 3.57, 22.014), "E6": (8.57, 6.07, 24.638)}       # x, y (m) e carga (tf)
+
+
+def test_cargas_das_estacas_com_a_placa_do_sises():
+    """O SISEs dá ao radier a inércia bruta e a torção ÷ 4, e põe o peso próprio dele nas cabeças das estacas (21 tf em cada). Com essas três
+    hipóteses na nossa malha, as cargas ficam a 2 % nas estacas junto dos pilares e a 5 % nas do meio: lá os pilares chegam por barras rígidas
+    a 4 ou 7 nós, e aqui não. Uma grelha à parte com essas barras (`placar_sises_radier.py`) dá as seis a 0,1 %."""
+    proj = projeto_radier(kv=2200.0 * TF)
+    ed = proj.edificios[0]
+    pav = ed.pavimentos[0]
+    laje = pav.lajes[0]
+    laje.estacas = [EstacaRadier(n, x=x, y=y, comprimento=10.0, mola_vertical=K) for n, (x, y, _q) in ESTACAS.items()]
+    snap, _res, combs = pm.portico_resolvido(proj, ed, "radier")[:3]
+    placa = {b.id for b in snap.barras if b.tipo == "grelha_laje" and b.origem[0].elemento_id == laje.id}
+    barras = tuple(replace(b, modificadores=tuple((n, (1.0, 1.0, 1.0, 0.25)) for n, _m in b.modificadores)) if b.id in placa else b
+                   for b in snap.barras)
+    cargas = tuple(c for c in snap.cargas if not (c.caso == "PP" and c.barra_id in placa))
+    assert len(cargas) < len(snap.cargas)
+    base = [n for n in snap.nos if abs(n.z) < 1.0]
+    cabecas = [min(base, key=lambda n: (n.x - x) ** 2 + (n.y - y) ** 2) for x, y, _q in ESTACAS.values()]
+    peso = tuple(ct.CargaNodal(f"peso{i}", "PP", n.id, (0.0, 0.0, -PESO / 6.0), (0.0, 0.0, 0.0), ()) for i, n in enumerate(cabecas))
+    snap = ct.com_hash(replace(snap, barras=barras, cargas=cargas, cargas_nodais=snap.cargas_nodais + peso))
+    proc = SimpleNamespace(snapshot=snap, resultados=cm.resolver_casos(snap), combinacoes=combs)
+    lidas = {e.nome: e.cargas["CAR1"] / TF for e in re.ler(proc, laje, re.do_radier(proj, ed, pav, laje, pav.cota))}
+    for nome, (_x, _y, q) in ESTACAS.items():
+        assert lidas[nome] == pytest.approx(q, rel=0.05 if nome in ("E2", "E5") else 0.02), nome

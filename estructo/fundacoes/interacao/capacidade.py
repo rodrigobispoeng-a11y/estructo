@@ -17,6 +17,7 @@ from estructo.fundacoes import molas as fm
 from estructo.fundacoes.estacas import calculadora as ce
 from estructo.fundacoes.estacas.fundacalc import parametros as pm
 from estructo.fundacoes.interacao import profundas, rasas
+from estructo.fundacoes.interacao.fonte import leitura_por_metro
 from estructo.fundacoes.interacao.padrao import parametros
 from estructo.fundacoes.interacao.perfis import Perfil
 from estructo.fundacoes.sapatas.sapatacalc import admissivel
@@ -57,6 +58,8 @@ def estaca(perfil: Perfil, tipo: str, diametro: float, topo: float, comprimento:
     if catalogo is not None and catalogo <= 0.0:
         raise ValueError("A carga máxima de catálogo deve ser maior que zero.")
     par = par or parametros(diametro, metodo, fs)
+    if getattr(par, "leitura_por_metro", False):
+        perfil = leitura_por_metro(perfil, topo)
     r = ce.calcular(profundas.dados_da_estaca(perfil, tipo, diametro, topo, comprimento, fck), par)
     if par.criterio_final == pm.MEDIA:
         raise ValueError("A capacidade de carga usa um método por vez: escolha o método no lugar da média.")

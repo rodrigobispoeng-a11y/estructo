@@ -5,7 +5,7 @@ Diferem dos do FundaCalc, que seguem nas calculadoras e nas estacas do edifício
 - a carga passa ao solo primeiro pelo atrito; a ponta só recebe o que passa da resistência lateral;
 - módulo de elasticidade do solo por faixa de NSPT, no lugar de E = α·K·N;
 - coeficiente horizontal n_h·z em todo solo, com n_h interpolado entre os centros das faixas de NSPT;
-- cada nó da barra leva o metro inteiro de fuste acima dele.
+- cada nó da barra leva o metro inteiro de fuste acima dele, com uma leitura de NSPT só, a do fim do metro contado da cabeça.
 """
 from __future__ import annotations
 
@@ -33,6 +33,8 @@ TF = 9.80665
 
 @dataclass
 class ParametrosInteracao(pm.Parametros):
+    leitura_por_metro: bool = True       # atrito de cada metro contado da cabeça com uma leitura só; False: divide o metro na leitura
+
     def modulo_do_solo(self, solo: str, n: float) -> tuple[float, float]:
         """(E em kPa, ν) pela faixa do NSPT; a rocha, na última faixa da areia."""
         classe = self.classe_solo(solo)

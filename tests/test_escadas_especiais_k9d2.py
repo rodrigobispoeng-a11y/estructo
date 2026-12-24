@@ -145,6 +145,27 @@ def test_esforcos_laterais_da_viga_pela_reacao():
     assert abs(v[0]["v_lat"]) > 1 and v[0]["v_lat"] == pytest.approx(v[-1]["v_lat"], abs=1e-6)
 
 
+# reações no pé, ELU, nos eixos globais: (Fx, Fy, Fz, Mx, My, Mz) do SAP2000 24 com a mesma malha (tools/bench/sap2000_escadas.py)
+# e com elementos sólidos, sem hipótese de casca (tools/bench/escadas_solidos.py)
+SAP_E_SOLIDOS = {
+    "Helicoidal": ((30.188, -9.697, 48.259, 35.823, -8.131, -60.376), (30.180, -9.694, 48.259, 35.883, -8.164, -60.361)),
+    "Em L": ((39.575, -39.575, 52.316, 61.791, -21.141, -123.47), None),
+    "Em U": ((62.713, 0.0, 61.430, 17.496, -12.932, -43.899), (62.721, 0.0, 61.430, 17.838, -12.922, -43.904)),
+}
+
+
+@pytest.mark.parametrize("tipo", list(SAP_E_SOLIDOS))
+def test_reacoes_iguais_as_do_sap2000_e_dos_solidos(tipo):
+    e = {"Helicoidal": an.EscadaEspecial(tipo, 1.2, 0.18, 0.28, 0.17, 18, raio=2.0),
+         "Em L": an.EscadaEspecial(tipo, 1.2, 0.15, 0.28, 0.17, 9, degraus_2=9),
+         "Em U": an.EscadaEspecial(tipo, 1.2, 0.15, 0.28, 0.17, 9, degraus_2=9, patamar=1.2, vao_central=0.2)}[tipo]
+    _m, casos = an.analisar(e)
+    f, mo = an.combinar(casos, {"G": 1.4, "Q": 1.4}).reacoes["pe"]
+    for oraculo in filter(None, SAP_E_SOLIDOS[tipo]):
+        for nosso, dele in zip((*f, *mo), oraculo):
+            assert nosso == pytest.approx(dele, rel=0.02, abs=1e-3)
+
+
 def test_escada_grande_engrossa_a_malha():
     assert an.tamanho_da_malha(an.EscadaEspecial("Helicoidal", 1.2, 0.18, 0.28, 0.17, 18, raio=2.0)) == 0.15
     e = an.EscadaEspecial("Helicoidal", 5.0, 0.3, 0.4, 0.17, 60, raio=6.0)

@@ -35,6 +35,7 @@ COM_VIGA = ("Balanço", "Viga central")
 APOIOS = ("Engastado", "Apoiado")
 CASOS = ("G", "Q")
 CASO_UM_LADO = "Q1"               # Viga central: a acidental só nos degraus da esquerda de quem sobe (torção da viga)
+DRILLING = 1.0                    # γ/G do giro no plano da casca: o helicoide precisa dele inteiro (D-2725)
 ELEMENTOS_ALVO = 1200             # a malha engrossa acima disto, para a tela não esperar mais que alguns segundos
 SECIONAVEIS = ("Lance", "Lance 1", "Lance 2")
 GRANDEZAS = ("n11", "n22", "n12", "m11", "m22", "m12", "q1", "q2")
@@ -261,7 +262,7 @@ def _cascas(e: EscadaEspecial, m: Malha, caso: str, mod: float) -> list:
             nz = float(cs.eixos(np.array([m.nos[i] for i in m.cascas[k]]))[2][2])        # área em planta / área
             q = 0.0 if caso == CASO_UM_LADO and m.nos[m.cascas[k][0]][1] < 0 else planta
             saida.append(cs.Casca(m.cascas[k], mod, NU, e.espessura, carga=(0.0, 0.0, -(propria + q * abs(nz))),
-                                  empenada=e.tipo == "Helicoidal"))
+                                  empenada=e.tipo == "Helicoidal", drilling=DRILLING))
     return saida
 
 

@@ -236,7 +236,7 @@ def main() -> None:
     a = p.parse_args()
     pasta = Path(a.pasta)
     pasta.mkdir(parents=True, exist_ok=True)
-    marca = f"{'fina' if a.fina else 'espessa'}-{a.malha:g}"
+    marca = f"{'fina' if a.fina else 'espessa'}-{a.malha:g}".replace(".", "_")       # o SAP2000 corta o nome no ponto
     sap, saida = Sap(), {}
     try:
         for i, (nome, e) in enumerate(MODELOS.items()):

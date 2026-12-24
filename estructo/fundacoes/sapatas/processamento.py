@@ -204,8 +204,11 @@ def cargas_por_metro(edificio, pavimento_id: str, sapata, combinacoes) -> tuple[
     """Corrida sob pilar-parede: ([(q, m)] característicos, [(qd, md)] de cálculo) por metro de base, das ações do
     pilar no sistema local (`cargas.acoes_da_sapata`). Momento transversal no centro da base, positivo comprimindo
     +x: M = My + N·cx + Vx·h (convenção de `blocos.contrato`). Ao longo do comprimento ℓ, a excentricidade
-    ey = |−Mx + N·cy + Vy·h|/N vira o metro mais carregado da sapata rígida, q = N/ℓ·(1 + 6·ey/ℓ) e m na mesma
-    proporção (hipótese conservadora D-622)."""
+    ey = |−Mx + N·cy + Vy·h|/N vira o metro mais carregado da sapata rígida, e m na mesma proporção:
+    q = N/ℓ·(1 + 6·ey/ℓ) até ey = ℓ/6; daí em diante a ponta levanta e a borda recebe o triângulo de comprimento
+    3·(ℓ/2 − ey), q = 2·N/[3·(ℓ/2 − ey)] (contato só de compressão, como em `contato.resolver`). O peso da sapata e do
+    reaterro, que ajudaria, fica fora (hipótese conservadora D-622). ValueError com o pilar tracionado ou com a
+    resultante fora do comprimento: a combinação não some da envoltória."""
     from estructo.fundacoes.sapatas import cargas as sc
     ys = [y for _x, y in sapata.contorno]
     ell = max(ys) - min(ys)
@@ -213,14 +216,21 @@ def cargas_por_metro(edificio, pavimento_id: str, sapata, combinacoes) -> tuple[
     k, d = [], []
     for c in combinacoes:
         N = M = Mlong = 0.0
-        for a in sc.acoes_da_sapata(edificio, pavimento_id, sapata, c.esforcos):
+        acoes = sc.acoes_da_sapata(edificio, pavimento_id, sapata, c.esforcos)
+        if not acoes:
+            continue
+        for a in acoes:
             e = a.esforcos
             N += e.N
             M += e.My + e.N * a.x + e.Vx * h
             Mlong += -e.Mx + e.N * a.y + e.Vy * h
         if N <= 0:
-            continue
-        fator = (1 + 6 * abs(Mlong) / N / ell) / ell
+            raise ValueError(f"combinação {c.nome}: tração no pilar-parede (N = {N:.0f} kN), que a corrida não trata")
+        ey = abs(Mlong) / N
+        if ey >= ell / 2 - 1e-9:
+            raise ValueError(f"combinação {c.nome}: resultante fora da base no comprimento "
+                             f"(e = {ey:.2f} m ≥ ℓ/2 = {ell / 2:.2f} m)")
+        fator = (1 + 6 * ey / ell) / ell if ey <= ell / 6 else 2 / (3 * (ell / 2 - ey))
         alvo = k if c.finalidade == "característica" else d if c.finalidade == "ELU" else None
         if alvo is not None:
             alvo.append((N * fator, M * fator))

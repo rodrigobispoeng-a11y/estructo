@@ -196,6 +196,35 @@ def test_calculo_da_corrida_sob_pilar_parede():
     assert (d.malhas["inferior_x"].n, d.malhas["inferior_y"].n) == (24, 5)
 
 
+def _por_metro(finalidade="característica", **esforcos):
+    """(q, m) por metro da corrida de 3,00 m sob o pilar-parede, com uma combinação da `finalidade`."""
+    from estructo.fundacoes.blocos.contrato import Esforcos
+    from estructo.fundacoes.sapatas import processamento as ps
+    from estructo.fundacoes.sapatas.cargas import CombinacaoSapata
+    _proj, ed, fund, p = _pilar_parede()
+    s = sm.sapata_corrida_sob_pilar(ed, fund.id, p.id, largura=1.20, altura=0.40, tensao_admissivel=300.0,
+                                    profundidade=1.0)
+    k, d = ps.cargas_por_metro(ed, fund.id, s, [CombinacaoSapata("C1", finalidade, {p.id: Esforcos(**esforcos)})])
+    return (k or d)[0]
+
+
+@pytest.mark.parametrize("momento, q", [(150.0, 300.0), (300.0, 400.0), (600.0, 800.0), (-600.0, 800.0)])
+def test_metro_mais_carregado_com_a_ponta_da_corrida_levantando(momento, q):
+    """N = 600 kN, ℓ = 3,00 m, momento ao longo do pilar. Oráculo à mão: até e = ℓ/6 = 0,50 m o diagrama é o trapézio,
+    q = 200·(1 + 6e/3): e = 0,25 → 300; e = 0,50 → 400 kN/m (triângulo inteiro, 2·600/3). Com e = 1,00 m a ponta levanta:
+    o triângulo tem o centro de gravidade sob a resultante, a 0,50 m da borda, logo 1,50 m de comprimento, e
+    q = 2·600/1,50 = 800 kN/m (a expressão do trapézio daria 600)."""
+    assert _por_metro(N=600.0, My=momento)[0] == pytest.approx(q)
+
+
+@pytest.mark.parametrize("finalidade", ["característica", "ELU"])
+@pytest.mark.parametrize("esforcos, motivo", [(dict(N=600.0, My=900.0), "fora da base"), (dict(N=-50.0), "tração")])
+def test_corrida_que_nao_equilibra_nao_passa_calada(finalidade, esforcos, motivo):
+    """e = 1,50 m = ℓ/2 e o arranque do pilar não têm apoio no solo: a combinação não pode sumir da envoltória."""
+    with pytest.raises(ValueError, match=f"C1.*{motivo}"):
+        _por_metro(finalidade, **esforcos)
+
+
 def test_janela_e_montagem_da_corrida_sob_pilar_parede(qtbot):
     from estructo_ui.sapatas.lancamento import DialogoCorrida, montar_sapata
     d = DialogoCorrida()

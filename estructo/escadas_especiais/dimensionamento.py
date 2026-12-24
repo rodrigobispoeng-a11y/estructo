@@ -1,0 +1,767 @@
+"""K.9d3: armaduras das escadas especiais (`analise`), pela NBR 6118:2023. Sem Qt. Hipóteses na D-2726.
+
+Escadas em laje (Helicoidal, Em L, Em U), com largura b ≥ 5·h:
+- combinações: ELU γg·G + 1,4·(qualquer conjunto das partes da acidental), γg = 1,4 ou 1,0 (NBR 8681, 5.1.3.1; NBR 6118, 11.7.1);
+  ELS frequente (ψ1, fissuras) e quase permanente (ψ2, flecha);
+- totais das seções dos lances: flexão composta oblíqua (N, M ± |T|/2, M lateral) com as barras reais
+  (`concreto.secao.elu`). A metade da torção de uma laje vem do momento volvente (T/2b por metro) e entra na flexão pelas
+  regras de Wood e Armer; a outra metade é o cortante junto das bordas;
+- por metro, nas duas direções e nas duas faces, em faixas de projeto de largura 2·h: m* = ± m + |m12| e n* = n + |n12| (Wood e
+  Armer), flexo-tração com a compressão desprezada (`piscinas.dimensionamento.as_flexo_tracao`). A faixa tira o pico do
+  canto, que cresce sem limite com a malha: 2·h é o menor valor de Pacoste, Plos e Johansson (KTH, 2012, seção 4.2);
+- a malha uniforme de cada direção atende às faixas do miolo; junto das bordas, barras a mais nos 2·h da borda;
+- malha de h/2 (até 2.500 elementos): com a da tela, de 15 cm, as faixas dos cantos saem até 13 % menores;
+- cortante sem estribos (19.4.1), à distância d das ligações (seção crítica de Pacoste e outros, 3.2), nas mesmas faixas, com o desconto da tração média da seção (NSd/Ac); fissuras (17.3.3.2);
+- flecha: a elástica da análise × Ecs·Ic/(EI)eq (Branson, 17.3.2.1.1, com a normal) × (1 + αf) (17.3.2.1.2).
+
+Escadas com viga (Balanço, Viga central): o degrau, balanço de largura p, com γn (13.2.4.1) e a carga de 2,5 kN no canto da
+ponta; a viga, com N, M, M lateral, V e T, e os 2,5 kN em cada degrau.
+
+Unidades: m, kN, kN·m; fck e tensões em MPa; armaduras em cm² ou cm²/m; bitolas em mm.
+"""
+from __future__ import annotations
+
+import itertools
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from estructo.concreto.secao import elu
+from estructo.concreto.secao.geometria import Barra as BarraSecao
+from estructo.concreto.secao.geometria import SecaoConcreto
+from estructo.concreto.secao.materiais import Aco, Concreto
+from estructo.escadas_especiais import analise as an
+from estructo.escadas_especiais import vista as vi
+from estructo.fundacoes.muros.motor import dimensionamento as dmu
+from estructo.normas import materiais_6118 as mat
+from estructo.piscinas import dimensionamento as pdim
+from estructo.vigas import cortante as vc
+from estructo.vigas import detalhamento as vdet
+from estructo.vigas import els
+from estructo.vigas import flexao as vf
+from estructo.vigas import torcao as vt
+from estructo.vigas.parametros import area_barra, rho_min_tabela
+
+GAMA_F = 1.4                     # NBR 6118:2023, 11.7.1
+BITOLAS_LONG = (8.0, 10.0, 12.5, 16.0, 20.0)
+BITOLAS_TRANSV = (6.3, 8.0, 10.0, 12.5)
+BITOLAS_VIGA = (10.0, 12.5, 16.0, 20.0, 25.0)
+S_MIN, PASSO = 0.10, 0.025       # m
+BORDA_MAX = 4                    # barras a mais por borda e face
+S_ESTRIBO_VIGA = 7.0             # cm, o menor espaçamento dos estribos da viga
+ELEMENTOS_ALVO = 2500
+ES = 210000.0                    # MPa (8.3.5)
+
+
+@dataclass(frozen=True)
+class Parametros:
+    cobrimento: float = 0.025        # m, da laje e dos degraus (Tabela 7.2, CAA II)
+    cobrimento_viga: float = 0.030   # m
+    fyk: float = 500.0
+    psi1: float = 0.6                # Tabela 11.2, locais com concentração de pessoas (como a escada lisa)
+    psi2: float = 0.4
+    wk_limite: float = 0.3           # mm (Tabela 13.4, CAA II)
+    t0: float = 1.0                  # meses, início da carga de longa duração
+    limite_flecha: int = 250         # Tabela 13.3
+    estribo_viga: float = 6.3
+
+    def validar(self) -> None:
+        for nome in ("cobrimento", "cobrimento_viga", "fyk", "wk_limite", "t0", "limite_flecha"):
+            if not (math.isfinite(getattr(self, nome)) and getattr(self, nome) > 0):
+                raise an.ErroEscada(f"{nome}: precisa ser maior que zero")
+        if not 0 <= self.psi2 <= self.psi1 <= 1:
+            raise an.ErroEscada("ψ1 e ψ2: entre 0 e 1, com ψ2 ≤ ψ1")
+
+
+@dataclass
+class Malha:
+    """As barras de uma direção numa face de um trecho."""
+    trecho: str
+    direcao: int                 # 1: na subida; 2: transversal
+    face: str                    # "inferior" ou "superior"
+    bitola: float                # mm
+    espacamento: float           # m
+    as_miolo: float              # cm²/m, necessária nas faixas do miolo
+    as_bordas: tuple[float, float]   # cm²/m, nas faixas das duas bordas
+    as_minima: float             # cm²/m
+    extras: tuple[int, int] = (0, 0)   # barras a mais em cada borda
+    bitola_extra: float = 0.0
+    wk: float = 0.0              # mm
+
+    @property
+    def area(self) -> float:
+        return area_barra(self.bitola) / self.espacamento
+
+    def area_na_borda(self, k: int, faixa: float) -> float:
+        return self.area + (self.extras[k] * area_barra(self.bitola_extra) / faixa if self.extras[k] else 0.0)
+
+
+@dataclass
+class Cortante:
+    trecho: str
+    direcao: int
+    vsd: float                   # kN/m
+    vrd1: float
+
+    @property
+    def aproveitamento(self) -> float:
+        return self.vsd / self.vrd1 if self.vrd1 > 0 else math.inf
+
+
+@dataclass
+class Flecha:
+    nome: str
+    imediata: float              # m, elástica com a rigidez equivalente
+    total: float                 # m, com a fluência
+    limite: float
+    fator_rigidez: float         # Ecs·Ic/(EI)eq
+    alfa_f: float
+
+    @property
+    def ok(self) -> bool:
+        return self.total <= self.limite + 1e-9
+
+
+@dataclass
+class Degrau:
+    gama_n: float
+    md: float                    # kN·m, negativo na raiz, no degrau
+    vd: float                    # kN
+    td: float                    # kN·m, a carga de 2,5 kN no canto da ponta
+    as_nec: float                # cm², em cima, no degrau
+    n: int
+    bitola: float                # barras de cima
+    n_inf: int
+    bitola_inf: float
+    bitola_estribo: float
+    espacamento_estribo: float   # m
+    vrd1: float
+    wk: float
+
+
+@dataclass
+class Viga:
+    n_inf: int
+    bitola_inf: float
+    n_sup: int
+    bitola_sup: float
+    n_lat: int                   # por face lateral
+    bitola_lat: float
+    estribos: vt.Estribos
+    asl_torcao: float            # cm², total
+    aproveitamento: float        # flexão composta oblíqua
+    interacao: float             # bielas, 17.7.2.2
+    extremos: dict = field(default_factory=dict)
+
+
+@dataclass
+class Resultado:
+    escada: an.EscadaEspecial
+    parametros: Parametros
+    malhas: list[Malha] = field(default_factory=list)
+    cortantes: list[Cortante] = field(default_factory=list)
+    flechas: list[Flecha] = field(default_factory=list)
+    aproveitamento: dict[str, float] = field(default_factory=dict)   # por lance, flexão composta oblíqua
+    faixa: float = 0.0           # m, largura da faixa de projeto e da zona das barras de borda
+    degrau: Degrau | None = None
+    viga: Viga | None = None
+    avisos: list[str] = field(default_factory=list)
+    recusas: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.recusas
+
+    def malha(self, trecho: str, direcao: int, face: str) -> Malha:
+        return next(x for x in self.malhas if (x.trecho, x.direcao, x.face) == (trecho, direcao, face))
+
+
+# --------------------------------------------------------------------------------------------------------- combinações
+def combinacoes(partes, tipo: str = "ELU", psi: float = 1.0) -> list[dict[str, float]]:
+    """ELU: γg ∈ {1,4; 1,0} com qualquer conjunto das partes carregado (1,4). Serviço: G + ψ·(qualquer conjunto)."""
+    gq = GAMA_F if tipo == "ELU" else psi
+    saida = []
+    for gg in (GAMA_F, 1.0) if tipo == "ELU" else (1.0,):
+        for liga in itertools.product((0.0, gq), repeat=len(partes)):
+            saida.append({"G": gg} | dict(zip(partes, liga)))
+    return saida
+
+
+def _matriz(combs, casos) -> np.ndarray:
+    return np.array([[c.get(k, 0.0) for k in casos] for c in combs])
+
+
+# ------------------------------------------------------------------------------------------------- faixas de projeto
+def _tamanhos(m: an.Malha, filas) -> tuple[np.ndarray, np.ndarray]:
+    """Lados (na subida, na transversal) de cada elemento da grade do trecho, em m."""
+    x = np.array(m.nos, float)[np.array(m.cascas)[np.array(filas)]]
+    l1 = np.linalg.norm((x[..., 1, :] + x[..., 2, :] - x[..., 0, :] - x[..., 3, :]) / 2, axis=-1)
+    l2 = np.linalg.norm((x[..., 2, :] + x[..., 3, :] - x[..., 0, :] - x[..., 1, :]) / 2, axis=-1)
+    return l1, l2
+
+
+def media_na_faixa(v: np.ndarray, lados: np.ndarray, faixa: float) -> np.ndarray:
+    """Médias de `v` (..., n) em faixas de elementos vizinhos no último eixo, pesadas pelos `lados` (n): cada faixa começa
+    num elemento e vai até somar a largura `faixa` (ou tudo, se o trecho é mais estreito). Primeira e última são as das bordas."""
+    n = len(lados)
+    fim = np.concatenate([[0.0], np.cumsum(lados)])
+    pares = []
+    for i in range(n):
+        j = next((j for j in range(i + 1, n + 1) if fim[j] - fim[i] >= faixa - 1e-6), None)
+        if j is None:
+            break
+        pares.append((i, j))
+    ultimo = max((i for i in range(n) if fim[n] - fim[i] >= faixa - 1e-6), default=0)
+    if not pares or pares[-1] != (ultimo, n):              # a borda do fim também tem a faixa dela
+        pares.append((ultimo, n))
+    return np.stack([(v[..., i:j] * lados[i:j]).sum(axis=-1) / lados[i:j].sum() for i, j in pares], axis=-1)
+
+
+@dataclass
+class _Faixas:
+    """Esforços de cálculo (kN·m/m, kN/m) por combinação nas faixas de uma direção: [combinação, posição, faixa]."""
+    m: dict                      # face → m*
+    n: np.ndarray
+    v: np.ndarray
+    n_media: np.ndarray          # [combinação, posição, 1]: NSd da linha inteira ÷ largura dela, sem o volvente
+
+
+def _longe_das_ligacoes(m: an.Malha, filas, direcao: int, d: float, nas_duas: bool) -> list:
+    """As filas (ou, na direção 2, as colunas) de elementos com o centro a pelo menos `d` das pontas do trecho. Na direção 2
+    só o patamar do L tem ligação na ponta (`nas_duas`); as outras bordas são livres e ficam."""
+    if direcao == 2 and not nas_duas:
+        return filas
+    lados = _tamanhos(m, filas)[direcao - 1].mean(axis=2 - direcao)
+    centros = np.cumsum(lados) - lados / 2
+    k = np.flatnonzero((centros >= d - 1e-6) & (lados.sum() - centros >= d - 1e-6))
+    if not len(k):                                         # trecho curto: a fila do meio
+        k = np.array([len(lados) // 2])
+    return np.array(filas)[k].tolist() if direcao == 1 else np.array(filas)[:, k].tolist()
+
+
+def _faixas(m: an.Malha, filas, el: np.ndarray, direcao: int, largura: float) -> _Faixas:
+    """`el`: combinações × elementos × 8. As barras da direção 1 repartem-se na largura do lance; as da 2, na subida."""
+    g = el[:, np.array(filas)]                             # comb × i × j × 8
+    i_n, i_m, i_q = (0, 3, 6) if direcao == 1 else (1, 4, 7)
+    l1, l2 = _tamanhos(m, filas)
+    mom, vol, nor, q = g[..., i_m], np.abs(g[..., 5]), g[..., i_n] + np.abs(g[..., 2]), g[..., i_q]
+    campos = [mom + vol, -mom + vol, nor, q]
+    if direcao == 1:
+        lados = l2.mean(axis=0)
+    else:
+        campos, lados = [c.swapaxes(1, 2) for c in campos], l1.mean(axis=1)
+    inf, sup, n, v = (media_na_faixa(c, lados, largura) for c in campos)
+    normal = g[..., i_n] if direcao == 1 else g[..., i_n].swapaxes(1, 2)
+    return _Faixas({"inferior": inf, "superior": sup}, n, np.abs(v), (normal @ lados / lados.sum())[..., None])
+
+
+def _pontos(f: _Faixas, face: str, faixas) -> list[tuple]:
+    """A frente (m*, n*) das faixas pedidas, em todas as combinações e posições."""
+    a, b = f.m[face][..., faixas].ravel(), f.n[..., faixas].ravel()
+    k = (a > 0) | (b > 0)
+    return pdim.pareto(list(zip(np.maximum(a[k], 0.0).tolist(), np.maximum(b[k], 0.0).tolist())))
+
+
+def _as(pontos, h: float, d: float, fck: float, fyk: float) -> float:
+    """cm²/m; infinito se o concreto não resiste."""
+    pior = 0.0
+    for m, n in pontos:
+        a = pdim.as_flexo_tracao(m, n, 1.0, h, d, fck, fyk, 1.4, 1.15)
+        pior = max(pior, math.inf if a is None else 1e4 * a)
+    return pior
+
+
+def _uniformes(as_nec: float, h: float, bitolas, s_max: float):
+    """(bitola, espaçamento) que atendem `as_nec`, da menor área para a maior."""
+    s_ = np.arange(S_MIN, s_max + 1e-9, PASSO)
+    op = [(fi, round(float(s), 4)) for fi in bitolas if fi <= 1000 * h / 8 + 1e-9 for s in s_
+          if area_barra(fi) / s >= as_nec - 1e-9]
+    return sorted(op, key=lambda x: (area_barra(x[0]) / x[1], -x[1]))
+
+
+def _extras(falta: float, faixa: float, bitola: float, h: float) -> tuple[int, float] | None:
+    """(número, bitola) das barras a mais numa borda para `falta` cm²/m nos `faixa` m dela; a menor área."""
+    if falta <= 1e-9:
+        return 0, bitola
+    op = [(n * area_barra(fi), n, fi) for fi in BITOLAS_LONG if bitola <= fi <= 1000 * h / 8 + 1e-9
+          for n in range(1, BORDA_MAX + 1) if n * area_barra(fi) >= falta * faixa - 1e-9]
+    return min(op)[1:] if op else None
+
+
+def _wk(pontos, h, d, bitola, area, fck, fyk) -> float:
+    b = pdim.Barra(bitola, area_barra(bitola) / area)
+    return max((pdim.wk_face(m, n, h, d, b, fck, fyk) for m, n in pontos), default=0.0)
+
+
+# ------------------------------------------------------------------------------------------ flexão composta oblíqua
+def posicoes_das_barras(largura: float, espacamento: float, recuo: float) -> list[float]:
+    """Abscissas das barras de um lance, do meio para os lados, com vãos de no máximo `espacamento`."""
+    util = largura - 2 * recuo
+    n = max(1, math.ceil(util / espacamento - 1e-6))
+    return [-util / 2 + util * i / n for i in range(n + 1)]
+
+
+def secao_do_lance(e: an.EscadaEspecial, par: Parametros, inf: Malha, sup: Malha, transversal: float) -> SecaoConcreto:
+    aco, barras = Aco(par.fyk), []
+    for x, sinal in ((inf, -1), (sup, 1)):
+        for fi, xs in ((x.bitola, posicoes_das_barras(e.largura, x.espacamento, par.cobrimento + (transversal + x.bitola / 2) / 1000)),
+                       (x.bitola_extra, _abscissas_extras(e, par, x, transversal))):
+            y = e.espessura / 2 - par.cobrimento - transversal / 1000 - fi / 2000
+            barras += [BarraSecao(a, sinal * y, fi, aco) for a in xs]
+    return SecaoConcreto.retangular(Concreto(e.fck), e.largura, e.espessura, barras)
+
+
+def _abscissas_extras(e, par, x: Malha, transversal: float) -> list[float]:
+    """No meio dos vãos entre as barras da malha, a partir de cada borda."""
+    xs = posicoes_das_barras(e.largura, x.espacamento, par.cobrimento + (transversal + x.bitola / 2) / 1000)
+    meios = [(a + b) / 2 for a, b in zip(xs, xs[1:])]
+    if max(x.extras) > len(meios) // 2:
+        meios = [a + (b - a) * f for a, b in zip(xs, xs[1:]) for f in (1 / 3, 2 / 3)]
+    return meios[:x.extras[0]] + meios[len(meios) - x.extras[1]:]
+
+
+def aproveitamento_da_secao(secao: SecaoConcreto, pontos) -> float:
+    """O maior |M|/|MRd| dos (N > 0 tração, M > 0 traciona embaixo, M lateral)."""
+    return max((elu.aproveitamento_n_constante(secao, -n, m, ml) for n, m, ml in pontos), default=0.0)
+
+
+def _resiste(secao: SecaoConcreto, pontos: list) -> bool:
+    """Todos os pontos dentro da superfície resistente. O que reprova vai para a frente da lista: é o que reprova a próxima."""
+    for i, (n, m, ml) in enumerate(pontos):
+        if elu.aproveitamento_n_constante(secao, -n, m, ml) > 1.0:
+            pontos.insert(0, pontos.pop(i))
+            return False
+    return True
+
+
+def _casco(pontos: np.ndarray) -> np.ndarray:
+    """Os vértices da envoltória convexa: a região resistente é convexa, então bastam eles."""
+    from scipy.spatial import ConvexHull, QhullError
+    p = np.unique(np.round(pontos, 6), axis=0)
+    try:
+        return p[ConvexHull(p).vertices]
+    except (QhullError, ValueError):                       # pontos num plano ou poucos: todos
+        return p
+
+
+def _totais(m: an.Malha, casos: dict, nomes, trecho: str) -> np.ndarray:
+    """casos × seções × (N, M, M lateral, T, V)."""
+    n = len(m.faixas[m.nomes.index(trecho)])
+    return np.array([[[s[g] for g in ("n", "m", "m_lat", "t", "v")] for i in range(n + 1)
+                      for s in (an.esforcos_na_secao(m, casos[c], trecho, i),)] for c in nomes])
+
+
+def pontos_dos_totais(tot: np.ndarray, fatores: np.ndarray) -> np.ndarray:
+    """(N, M ± |T|/2, M lateral) em todas as seções e combinações."""
+    s = np.tensordot(fatores, tot, axes=1).reshape(-1, 5)
+    return np.vstack([np.c_[s[:, 0], s[:, 1] + k * np.abs(s[:, 3]) / 2, s[:, 2]] for k in (-1, 1)])
+
+
+# ------------------------------------------------------------------------------------------------- escadas em laje
+def _limite_s(h: float) -> float:
+    return min(0.20, 2 * h)
+
+
+def _dimensionar_laje(e: an.EscadaEspecial, par: Parametros, m: an.Malha, casos: dict, partes: list[str]) -> Resultado:
+    h, fck = e.espessura, e.fck
+    nomes = ["G", *partes]
+    r = Resultado(e, par, faixa=2 * h)
+    elem = np.array([casos[c].elementos for c in nomes])
+    f_elu, f_freq = (_matriz(combinacoes(partes, *a), nomes) for a in (("ELU",), ("ELS", par.psi1)))
+    el_elu, el_freq = (np.tensordot(f, elem, axes=1) for f in (f_elu, f_freq))
+    minima = 100 * rho_min_tabela(fck) * 100 * h                           # cm²/m (Tabela 17.3)
+    for trecho, filas in zip(m.nomes, m.faixas):
+        lance = trecho in an.SECIONAVEIS
+        fa = {d: (_faixas(m, filas, el_elu, d, r.faixa), _faixas(m, filas, el_freq, d, r.faixa)) for d in (1, 2)}
+        fi1, fi2 = 10.0, 8.0
+        for volta in range(12):                            # a altura útil de cada direção depende da bitola da outra
+            pontos = None
+            if lance:
+                pontos = _casco(pontos_dos_totais(_totais(m, casos, nomes, trecho), f_elu))
+            longs = _escolher(e, par, r, trecho, 1, fa[1], fi2, minima, BITOLAS_LONG, _limite_s(h), pontos)
+            if longs is None:
+                return r
+            principal = max(x.area for x in longs)
+            sec = max(0.2 * principal, 0.9, 0.5 * minima) if lance else minima             # Tabela 19.1, armadura secundária
+            trans = _escolher(e, par, r, trecho, 2, fa[2], max(x.bitola for x in longs) if not lance else 0.0, sec,
+                              BITOLAS_TRANSV, _limite_s(h), None)
+            if trans is None:
+                return r
+            novo = max(x.bitola for x in longs), max(x.bitola for x in trans)
+            fi1 = novo[0]
+            if novo[1] == fi2 or (novo[1] < fi2 and volta > 4):                            # d de menos: a favor da segurança
+                break
+            fi2 = novo[1] if volta <= 4 else max(fi2, novo[1])                             # sem alternar entre duas bitolas
+        r.malhas += longs + trans
+        if lance:
+            r.aproveitamento[trecho] = aproveitamento_da_secao(secao_do_lance(e, par, *longs, fi2), pontos)
+        for d, par_malhas in ((1, longs), (2, trans)):
+            r.cortantes.append(_cortante(e, par, m, filas, el_elu, trecho, d, r.faixa, par_malhas, fi1, fi2))
+    for c in r.cortantes:
+        if c.aproveitamento > 1 + 1e-9:
+            r.recusas.append(f"{c.trecho}: força cortante na direção {c.direcao} acima da resistente sem estribos (19.4.1), "
+                             "aumente a espessura")
+    r.flechas.append(_flecha_da_laje(e, par, m, casos, partes, r))
+    return r
+
+
+def _escolher(e, par, r: Resultado, trecho: str, direcao: int, faixas, fi_fora: float, minima: float, bitolas, s_max: float,
+              pontos) -> list[Malha] | None:
+    """[inferior, superior] de menor área que atende as faixas do miolo e das bordas, as fissuras e, com `pontos`, a seção
+    inteira. As barras transversais dos lances são estribos fechados: as duas faces iguais. None: recusa registrada."""
+    h, fck, fyk = e.espessura, e.fck, par.fyk
+    f_elu, f_freq = faixas
+    nf = f_elu.n.shape[-1]
+    lance = trecho in an.SECIONAVEIS
+    estribo = lance and direcao == 2
+    miolo = slice(1, nf - 1) if nf > 2 else slice(0, 0)
+    grupos = {face: [[_pontos(f, face, g) for g in (miolo, slice(0, 1), slice(nf - 1, nf))] for f in (f_elu, f_freq)]
+              for face in ("inferior", "superior")}
+    if lance or estribo:                                   # as duas bordas (e as duas pontas) iguais
+        for g in grupos.values():
+            for f in g:
+                f[1] = f[2] = pdim.pareto(f[1] + f[2])
+
+    def opcoes(faces, bits):
+        saida = []
+        for fi in bits:
+            d = h - par.cobrimento - (fi_fora + fi / 2) / 1000
+            nec = [max(_as(grupos[x][0][k], h, d, fck, fyk) for x in faces) for k in range(3)]
+            if d <= h / 2 or not all(map(math.isfinite, nec)):
+                continue
+            for _fi, s in _uniformes(max(nec[0], minima), h, (fi,), s_max):
+                area = area_barra(fi) / s
+                ex = [_extras(nec[k] - area, r.faixa, fi, h) for k in (1, 2)]
+                if None in ex:
+                    continue
+                fe = max(x[1] for x in ex)
+                ex = [_extras(nec[k] - area, r.faixa, fe, h) for k in (1, 2)]
+                x = Malha(trecho, direcao, faces[0], fi, s, nec[0], (nec[1], nec[2]), minima, (ex[0][0], ex[1][0]), fe)
+                x.wk = max(_wk(grupos[y][1][k], h, d, max(fi, fe if k else fi),
+                               x.area if k == 0 else x.area_na_borda(k - 1, r.faixa), fck, fyk) for y in faces for k in range(3))
+                if x.wk <= par.wk_limite + 1e-9:
+                    saida.append(x)
+        return sorted(saida, key=_custo)
+
+    largura = e.largura
+
+    def _custo(x: Malha) -> float:
+        return x.area * largura + sum(x.extras) * area_barra(x.bitola_extra)
+    if estribo:
+        op = opcoes(("inferior", "superior"), bitolas)
+        if op:
+            x = op[0]
+            return [x, Malha(**{**x.__dict__, "face": "superior"})]
+    else:
+        inf, sup = opcoes(("inferior",), bitolas), opcoes(("superior",), bitolas)
+        if inf and sup:
+            if pontos is None:
+                return [inf[0], sup[0]]
+            fila = [tuple(p) for p in pontos]
+            for a, b in _pares(e, inf, sup, _custo):
+                if _resiste(secao_do_lance(e, par, a, b, fi_fora), fila):
+                    return [a, b]
+    r.recusas.append(f"{trecho}: nenhuma armadura até ø{bitolas[-1]:g} c/10 na direção {direcao} atende; aumente a espessura")
+    return None
+
+
+def _pares(e, inf, sup, custo):
+    """Pares (inferior, superior) por área crescente; além do pedido pelas faixas, com barras a mais nas quatro quinas."""
+    def com_mais(op):
+        return [Malha(**{**x.__dict__, "extras": (n, n), "bitola_extra": fe}) for x in op[:12] for n in range(max(x.extras), BORDA_MAX + 1)
+                for fe in ({x.bitola_extra} if n == max(x.extras) else
+                           {f for f in BITOLAS_LONG if x.bitola_extra <= f <= 1000 * e.espessura / 8})]
+    pares = [(a, b) for a in com_mais(inf) for b in com_mais(sup) if a.extras == b.extras or min(a.extras + b.extras) == 0]
+    return sorted(pares, key=lambda p: (round(custo(p[0]) + custo(p[1]), 6), p[0].bitola, p[1].bitola))[:400]
+
+
+def _cortante(e, par, m, filas, el, trecho: str, direcao: int, largura: float, malhas, fi1: float, fi2: float) -> Cortante:
+    """A pior faixa de |q| contra VRd1 com a menor das duas faces e σcp = −NSd/Ac na tração (19.4.1), NSd da linha inteira: a
+    flexão no plano da laje traciona uma borda e comprime a outra, sem mudar NSd. A compressão não conta."""
+    h = e.espessura
+    lance = trecho in an.SECIONAVEIS
+    fora = fi2 if direcao == 1 else (0.0 if lance else fi1)
+    d = h - par.cobrimento - (fora + max(x.bitola for x in malhas) / 2) / 1000
+    f = _faixas(m, _longe_das_ligacoes(m, filas, direcao, d, e.tipo == "Em L" and trecho == "Patamar"), el, direcao, largura)
+    base = dmu.vrd1_laje(d, min(x.area for x in malhas) / 1e4, e.fck, 1.4)["VRd1"]
+    v = base - 0.15 * np.broadcast_to(np.maximum(f.n_media, 0.0), f.v.shape) / h * d
+    razao = np.where(v > 0, f.v / np.maximum(v, 1e-9), np.inf)
+    k = np.unravel_index(int(np.argmax(razao)), razao.shape)
+    return Cortante(trecho, direcao, float(f.v[k]), float(v[k]))
+
+
+# ------------------------------------------------------------------------------------------------------------ flecha
+def fator_de_rigidez(m: float, n: float, b: float, h: float, d: float, as_cm2: float, fck: float) -> float:
+    """Ecs·Ic/(EI)eq (17.3.2.1.1) da seção b × h com M (kN·m) e tração N (kN); a normal muda o momento de fissuração:
+    Mr = (1,5·fctm − N/Ac)·W."""
+    fctm = mat.resistencia_tracao_media(fck, "NBR 6118:2023") * 1000
+    ic = b * h ** 3 / 12
+    mr = max(0.0, 1.5 * fctm - n / (b * h)) * b * h * h / 6
+    if abs(m) <= mr:
+        return 1.0
+    ecs = mat.modulo_secante(fck)
+    e2 = els.estadio2(vf.secao(100 * b, 100 * h), True, ES / ecs, as_cm2, 100 * d)
+    return ic * 1e8 / els.rigidez_equivalente(1.0, ic * 1e8, e2.i, mr, abs(m))
+
+
+def _alfa_f(par: Parametros) -> float:
+    return 2.0 - els.xi(par.t0)                            # sem As', a favor da segurança (17.3.2.1.2)
+
+
+def comprimento_em_planta(e: an.EscadaEspecial) -> float:
+    """O eixo da escada em planta, de apoio a apoio."""
+    return e.degraus * e.piso + e.degraus_2 * e.piso + {"Em L": e.largura, "Em U": e.largura + e.vao_central}.get(e.tipo, 0.0)
+
+
+def _flecha_da_laje(e, par, m, casos, partes, r: Resultado) -> Flecha:
+    """A pior flecha elástica das combinações quase permanentes × o fator da seção mais fissurada, usado na escada toda."""
+    h, nomes = e.espessura, ["G", *partes]
+    f = _matriz(combinacoes(partes, "ELS", par.psi2), nomes)
+    uz = np.tensordot(f, np.array([casos[c].deslocamentos[:, 2] for c in nomes]), axes=1)
+    el = np.tensordot(f, np.array([casos[c].elementos for c in nomes]), axes=1)
+    fator = 1.0
+    for trecho, filas in zip(m.nomes, m.faixas):
+        for direcao in (1, 2):
+            fx = _faixas(m, filas, el, direcao, r.faixa)
+            for face in ("inferior", "superior"):
+                x = r.malha(trecho, direcao, face)
+                d = h - par.cobrimento - 0.010 - x.bitola / 2000
+                fator = max([fator, *(fator_de_rigidez(a, b, 1.0, h, d, x.area, e.fck)
+                                      for a, b in _pontos(fx, face, slice(None)))])
+    ai = float(max(0.0, -uz.min())) * fator
+    af = _alfa_f(par)
+    return Flecha("Escada", ai, ai * (1 + af), comprimento_em_planta(e) / par.limite_flecha, fator, af)
+
+
+# ------------------------------------------------------------------------------------------------- escadas com viga
+def vao_do_degrau(e: an.EscadaEspecial) -> float:
+    return e.largura if e.tipo == "Balanço" else (e.largura - e.viga_b) / 2
+
+
+def _degrau(e: an.EscadaEspecial, par: Parametros, r: Resultado) -> Degrau | None:
+    """Balanço de largura p e vão l da face da viga: G + a distribuída ou G + 2,5 kN no canto da ponta (NBR 6120, nota t)."""
+    p, l, h, fck, fyk = e.piso, vao_do_degrau(e), e.espessura, e.fck, par.fyk
+    g, q, pk = (an.GAMA * h + e.revestimento) * p, e.acidental * p, vi.CARGA_NO_DEGRAU
+    gn = dmu.gamma_n_balanco(h)
+    if h < 0.10 - 1e-9:
+        r.recusas.append("Degrau em balanço com menos de 10 cm de espessura (13.2.4.1)")
+        return None
+    mk = (g * l * l / 2, q * l * l / 2, pk * l)
+    md = gn * GAMA_F * (mk[0] + max(mk[1], mk[2]))
+    vd = gn * GAMA_F * (g * l + max(q * l, pk))
+    td = gn * GAMA_F * pk * p / 2
+    minima = rho_min_tabela(fck) * 1e4 * p * h
+    fe = 5.0
+    conc = vf.concreto(fck)
+    tor = None
+    for fi in (8.0, 10.0, 12.5, 16.0):
+        if fi > 1000 * h / 8 + 1e-9:
+            break
+        dl = par.cobrimento + (fe + fi / 2) / 1000
+        if h <= 2 * dl or p <= 2 * dl:
+            break
+        d = h - dl
+        tor = vt.dimensionar(100 * p, 100 * h, conc, 100 * td, 45.0, 100 * dl)
+        a = pdim.as_flexo_tracao(md / p, 0.0, 1.0, h, d, fck, fyk, 1.4, 1.15)
+        if a is None:
+            continue
+        nec = max(1e4 * a * p + tor.asl * tor.parede.lado_b, minima)
+        util = p - 2 * dl
+        n = max(2, math.ceil(nec / area_barra(fi) - 1e-9), 1 + math.ceil(util / _limite_s(h) - 1e-6))
+        if util / (n - 1) < fi / 1000 + 0.025:
+            continue
+        m1 = mk[0] + par.psi1 * max(mk[1], mk[2])
+        wk = _wk([(m1 / p, 0.0)], h, d, fi, n * area_barra(fi) / p, fck, fyk)
+        if wk > par.wk_limite:
+            continue
+        vrd1 = dmu.vrd1_laje(d, n * area_barra(fi) / 1e4, fck, 1.4, bw=p)["VRd1"]
+        if vd > vrd1:
+            r.recusas.append("Degrau: força cortante acima da resistente sem estribos (19.4.1), aumente a espessura")
+        if tor.interacao > 1:
+            r.recusas.append("Degrau: torção da carga na ponta acima da resistente, aumente a espessura")
+        inf_nec = max(tor.asl * tor.parede.lado_b, 0.2 * nec)
+        s = min(0.20, max(0.10, math.floor(area_barra(fe) / max(tor.a90, 1e-9) / 2.5) * 0.025))
+        while area_barra(fe) / (100 * s) < tor.a90:        # ø5 não basta a cada 10 cm
+            fe = {5.0: 6.3, 6.3: 8.0, 8.0: 10.0}.get(fe, math.inf)
+            if not math.isfinite(fe):
+                r.recusas.append("Degrau: torção da carga na ponta sem estribo que atenda, aumente a espessura")
+                return None
+        return Degrau(gn, md, vd, td, nec, n, fi, max(2, math.ceil(inf_nec / area_barra(6.3))), 6.3, fe, round(s, 3), vrd1, wk)
+    r.recusas.append("Degrau: nenhuma armadura atende na raiz, aumente a espessura")
+    return None
+
+
+def casos_da_carga_no_degrau(e: an.EscadaEspecial, m: an.Malha) -> list[list[dict[str, float]]]:
+    """Esforços da viga (`vista.esforcos_da_viga`) com 2,5 kN na ponta de cada degrau, um de cada vez. O degrau só leva a carga
+    à viga: a força e o momento dela no nó do degrau."""
+    from estructo.analitico.solver import nucleo as nu
+    braco = e.viga_b / 2 + vao_do_degrau(e)
+    mod, saida = an.modulo(e), []
+    base = an._problema(e, m, "Q")
+    ids = {no: i for i, no in enumerate(m.viga)}
+    barras = an._barras(e, m, an.CASO_UM_LADO, mod)
+    for b in barras:
+        b.i, b.j, b.q = ids[b.i], ids[b.j], (0.0, 0.0, 0.0)
+    for k in range(1, len(m.viga) - 1):
+        p = nu.Problema([m.nos[i] for i in m.viga], barras,
+                        restricoes={ids[no]: x for no, x in base.restricoes.items() if no in ids},
+                        cargas={k: (0.0, 0.0, -vi.CARGA_NO_DEGRAU, vi.CARGA_NO_DEGRAU * braco, 0.0, 0.0)})     # à direita: y = −braço
+        u = nu.resolver(p)
+        saida.append(vi.esforcos_da_viga(m, an.ResultadoCaso(np.zeros((0, 6)), np.zeros((0, 8)), {}, 0.0,
+                                                               [np.array(x) for x in u.esforcos])))
+    return saida
+
+
+def esforcos_de_projeto_da_viga(e, m, casos) -> list[dict[str, float]]:
+    """Todas as seções da viga em todas as combinações de ELU: G com a acidental cheia, de um lado (viga central) e 2,5 kN em
+    cada degrau."""
+    vigas = {c: vi.esforcos_da_viga(m, r) for c, r in casos.items()}
+    variaveis = [vigas[c] for c in vigas if c != "G"] + casos_da_carga_no_degrau(e, m)
+    return [{k: gg * a[k] + GAMA_F * b[k] for k in a} for gg in (GAMA_F, 1.0) for v in variaveis for a, b in zip(vigas["G"], v)]
+
+
+def _barras_da_viga(e, par, op, fe) -> list[tuple[float, float, float]]:
+    """(x, y, bitola) de (n_inf, ø_inf, n_sup, ø_sup, n_lat, ø_lat)."""
+    n1, f1, n2, f2, n3, f3 = op
+    c = par.cobrimento_viga + fe / 1000
+    saida = []
+    for n, fi, sinal in ((n1, f1, -1), (n2, f2, 1)):
+        x = e.viga_b / 2 - c - fi / 2000
+        saida += [(-x + 2 * x * i / (n - 1), sinal * (e.viga_h / 2 - c - fi / 2000), fi) for i in range(n)]
+    y = e.viga_h / 2 - c - max(f1, f2) / 2000
+    saida += [(lado * (e.viga_b / 2 - c - f3 / 2000), -y + 2 * y * (i + 1) / (n3 + 1), f3) for i in range(n3) for lado in (-1, 1)]
+    return saida
+
+
+def _viga(e, par, m, casos, r: Resultado) -> Viga | None:
+    """A torção leva Asl/ue por comprimento do contorno (17.5.1.6 b): sai da área das barras antes da flexão composta."""
+    pts = esforcos_de_projeto_da_viga(e, m, casos)
+    b, h = 100 * e.viga_b, 100 * e.viga_h
+    conc = vf.concreto(e.fck)
+    mx = {k: max(abs(p[k]) for p in pts) for k in pts[0]}
+    try:
+        for fe in (x for x in (6.3, 8.0, 10.0) if x >= min(par.estribo_viga, 10.0) - 1e-9):
+            c1 = 100 * par.cobrimento_viga + fe / 10 + 0.8
+            cort = vc.dimensionar(b, h - c1, conc, mx["v"])
+            lat = vc.dimensionar(h, b - c1, conc, mx["v_lat"])
+            tor = vt.dimensionar(b, h, conc, 100 * mx["t"], 45.0, c1, cortante=cort) if mx["t"] > 1e-6 else None
+            interacao = (tor.interacao if tor else mx["v"] / cort.vrd2) + mx["v_lat"] / lat.vrd2
+            est = vt.estribos(cort, tor, fe, 2, 100 * par.cobrimento_viga)
+            ramo_h = (tor.a90 if tor else 0.0) + lat.asw_calc / 2                       # os ramos deitados, com V lateral
+            serve = area_barra(fe) / est.s >= ramo_h
+            if interacao > 1:                              # estribo mais grosso só encolhe a seção vazada
+                r.recusas.append("Viga: bielas comprimidas acima do limite (17.7.2.2), aumente a seção")
+                return None
+            if est.s >= S_ESTRIBO_VIGA and serve:
+                break
+        else:
+            r.recusas.append(f"Viga: estribos ø10 a menos de {S_ESTRIBO_VIGA:g} cm, aumente a seção")
+            return None
+    except vf.ErroEntrada as erro:
+        r.recusas.append(f"Viga: {erro}")
+        return None
+    asl_u = tor.asl_adotada if tor else 0.0                # cm²/cm do contorno
+    perimetro = tor.parede.ue if tor else 0.0
+    fila = [tuple(p) for p in _casco(np.array([[p["n"], p["m"], p["m_lat"]] for p in pts]))]
+    minima = rho_min_tabela(e.fck) * b * h
+    n_lat = max(0, math.ceil((h - 2 * c1) / 20.0 - 1e-6) - 1) if tor or h > 60 else 0    # torção: barras a cada 20 cm no máximo
+    pele = vdet.armadura_pele(b, h) or 0.0
+    op = []
+    for n1, n2 in itertools.product(range(2, 7), repeat=2):
+        for f1, f2 in itertools.product(BITOLAS_VIGA, repeat=2):
+            livre = [(b - 2 * (100 * par.cobrimento_viga + est.phi / 10) - n * f / 10) / (n - 1) for n, f in ((n1, f1), (n2, f2))]
+            if any(x < max(2.0, f / 10, 1.2 * 1.9) for x, f in zip(livre, (f1, f2))):            # 18.3.2.2, brita 1
+                continue
+            if min(n1 * area_barra(f1), n2 * area_barra(f2)) < minima or abs(BITOLAS_VIGA.index(f1) - BITOLAS_VIGA.index(f2)) > 2:
+                continue
+            for f3 in ((8.0, 10.0, 12.5, 16.0) if n_lat else (0.0,)):
+                if n_lat and n_lat * area_barra(f3) < pele:
+                    continue
+                a = n1 * area_barra(f1) + n2 * area_barra(f2) + (2 * n_lat * area_barra(f3) if n_lat else 0.0)
+                op.append((round(a, 4), n1 + n2, (n1, f1, n2, f2, n_lat, f3)))
+    for _a, _n, x in sorted(op):
+        barras = _barras_da_viga(e, par, x, est.phi)
+        fatia = asl_u * perimetro / len(barras)
+        sobra = [area_barra(f) - fatia for _x, _y, f in barras]
+        if min(sobra) <= 0.10:
+            continue
+        sec = SecaoConcreto.retangular(Concreto(e.fck), e.viga_b, e.viga_h, [
+            BarraSecao(px, py, 20 * math.sqrt(a / math.pi), Aco(par.fyk)) for (px, py, _f), a in zip(barras, sobra)])
+        if _resiste(sec, fila):
+            return Viga(*x[:4], n_lat, x[5], est, asl_u * perimetro, aproveitamento_da_secao(sec, fila), interacao, mx)
+    r.recusas.append("Viga: nenhuma armadura longitudinal atende, aumente a seção")
+    return None
+
+
+def _flechas_com_viga(e, par, m, casos, r: Resultado) -> list[Flecha]:
+    """Na combinação quase permanente: a viga (flexão, com Branson na seção mais carregada) e a ponta do degrau do meio, que soma
+    a flecha da viga, o giro dela (torção fissurada: 15 % de GJ, acima do torçor de fissuração) e a flecha do degrau."""
+    af = _alfa_f(par)
+    c = an.combinar(casos, {"G": 1.0, "Q": par.psi2})
+    v = vi.esforcos_da_viga(m, c)
+    mm, nn = max(abs(x["m"]) for x in v), max(0.0, max(x["n"] for x in v))
+    vg = r.viga
+    dv = e.viga_h - par.cobrimento_viga - (vg.estribos.phi + vg.bitola_inf / 2) / 1000
+    kv = fator_de_rigidez(mm, nn, e.viga_b, e.viga_h, dv, min(vg.n_inf * area_barra(vg.bitola_inf), vg.n_sup * area_barra(vg.bitola_sup)),
+                          e.fck)
+    u = c.deslocamentos
+    k = min(m.viga, key=lambda no: u[no, 2])
+    viga = max(0.0, -float(u[k, 2])) * kv
+    vao = comprimento_em_planta(e)
+    saida = [Flecha("Viga", viga, viga * (1 + af), vao / par.limite_flecha, kv, af)]
+    l = vao_do_degrau(e)
+    braco = l + e.viga_b / 2
+    a, per = e.viga_b * e.viga_h, 2 * (e.viga_b + e.viga_h)
+    he = a / per
+    tr = 2 * (e.viga_b - he) * (e.viga_h - he) * he * 0.7 * 1000 * mat.resistencia_tracao_media(e.fck, "NBR 6118:2023")
+    um_lado = an.combinar(casos, {"G": 1.0, an.CASO_UM_LADO: par.psi2}) if an.CASO_UM_LADO in casos else c
+    t = max(abs(x["t"]) for x in vi.esforcos_da_viga(m, um_lado))
+    kt = 1.0 if t <= tr else 1 / 0.15
+    giro = float(max(abs(um_lado.deslocamentos[no, 3]) for no in m.viga)) * braco * kt
+    dg = r.degrau
+    p = e.piso
+    g, q = (an.GAMA * e.espessura + e.revestimento) * p, e.acidental * p
+    msd = (g + par.psi2 * q) * l * l / 2
+    dd = e.espessura - par.cobrimento - (dg.bitola_estribo + dg.bitola / 2) / 1000
+    kd = fator_de_rigidez(msd, 0.0, p, e.espessura, dd, dg.n * area_barra(dg.bitola), e.fck)
+    deg = msd * l * l / 4 / (an.modulo(e) * p * e.espessura ** 3 / 12) * kd
+    ponta = giro + deg                                     # em relação à viga
+    saida.append(Flecha("Ponta do degrau", ponta, ponta * (1 + af), 2 * l / par.limite_flecha, max(kd, kt), af))
+    return saida
+
+
+# --------------------------------------------------------------------------------------------------------------- entrada
+def dimensionar(e: an.EscadaEspecial, par: Parametros | None = None, malha: an.Malha | None = None) -> Resultado:
+    par = par or Parametros()
+    par.validar()
+    an.validar(e)
+    if e.espessura <= 2 * par.cobrimento + 0.02:
+        raise an.ErroEscada("espessura: pequena para o cobrimento das duas faces")
+    if malha is None:
+        com_viga = e.tipo in an.COM_VIGA
+        malha = an.gerar_malha(e, an.tamanho_da_malha(e) if com_viga else an.tamanho_da_malha(e, e.espessura / 2, ELEMENTOS_ALVO))
+    m = malha
+    if e.tipo in an.COM_VIGA:
+        _m, casos = an.analisar(e, m)
+        r = Resultado(e, par)
+        if e.viga_b <= 2 * par.cobrimento_viga + 0.04:
+            raise an.ErroEscada("viga: estreita para o cobrimento")
+        r.degrau, r.viga = _degrau(e, par, r), _viga(e, par, m, casos, r)
+        if r.degrau and r.viga:
+            r.flechas = _flechas_com_viga(e, par, m, casos, r)
+    else:
+        if e.largura < 5 * e.espessura:
+            raise an.ErroEscada("largura menor que 5 vezes a espessura: a escada deixa de ser laje (19.4.1) e pede estribos de viga")
+        partes = list(an.partes_da_acidental(e, m))
+        _m, casos = an.analisar(e, m, casos=("G", *partes))
+        r = _dimensionar_laje(e, par, m, casos, partes)
+        if e.tipo in ("Em L", "Em U") and "Apoiado" in (e.apoio_pe, e.apoio_topo) or e.patamar_apoiado:
+            r.avisos.append("Escada com ponta ou patamar apoiado: os momentos transversais e os cortantes por metro não têm "
+                            "confirmação externa (D-2725); confira as armaduras transversais")
+        if max(x.mean() for f in m.faixas for x in _tamanhos(m, f)) > 0.75 * e.espessura:
+            r.avisos.append("Escada grande: a malha passou de 3/4 da espessura e os esforços junto dos cantos saem menores que os reais")
+    for f in r.flechas:
+        if not f.ok:
+            r.recusas.append(f"{f.nome}: flecha de {100 * f.total:.2f} cm acima do limite de {100 * f.limite:.2f} cm".replace(".", ","))
+    return r

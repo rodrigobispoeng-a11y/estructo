@@ -154,6 +154,7 @@ def gerar_malha(e: EscadaEspecial, tamanho: float = 0.15) -> Malha:
     b, p, h = e.largura, e.piso, e.espelho
     nt = max(2, _div(b, tamanho))
     if e.tipo == "Helicoidal":
+        nt += nt % 2                           # par: a acidental em meia largura (`partes_da_acidental`)
         R, ang, H = e.raio, e.degraus * p / e.raio, e.degraus * h
         # o arco também pela borda de fora e a no máximo 5° por elemento
         ns = max(_div((R + b / 2) * ang, tamanho), _div(ang, math.radians(5.0)))
@@ -222,10 +223,9 @@ def _malha_com_viga(e: EscadaEspecial, m: Malha, tamanho: float) -> Malha:
 
 
 # --------------------------------------------------------------------------------------------------------- resolução
-def tamanho_da_malha(e: EscadaEspecial) -> float:
-    """15 cm, ou o primeiro tamanho maior que deixa a escada com até `ELEMENTOS_ALVO` elementos (no máximo 60 cm)."""
-    tamanho = 0.15
-    while tamanho < 0.60 and len(gerar_malha(e, tamanho).cascas) > ELEMENTOS_ALVO:
+def tamanho_da_malha(e: EscadaEspecial, tamanho: float = 0.15, alvo: int = ELEMENTOS_ALVO) -> float:
+    """`tamanho`, ou o primeiro maior que deixa a escada com até `alvo` elementos (no máximo 60 cm)."""
+    while tamanho < 0.60 and len(gerar_malha(e, tamanho).cascas) > alvo:
         tamanho = min(0.60, tamanho * 1.1)
     return tamanho
 
@@ -254,13 +254,31 @@ def _cargas_por_area(e: EscadaEspecial, caso: str, patamar: bool) -> tuple[float
     return GAMA * e.espessura, e.revestimento + degraus
 
 
+def partes_da_acidental(e: EscadaEspecial, m: Malha) -> dict[str, set[int]]:
+    """{caso: elementos carregados} das partes em que a acidental pode atuar sozinha nas escadas em laje (K.9d3, D-2726);
+    a soma das partes é o caso «Q». Em L e Em U: cada lance e o patamar. Helicoidal: a metade de fora e a de dentro da
+    largura, na metade de baixo e na de cima da escada. Com viga não há partes: o apoio da viga tem a linha de influência de um sinal só."""
+    if m.viga:
+        return {}
+    if e.tipo != "Helicoidal":
+        return {f"Q {nome}": {k for fila in filas for k in fila} for nome, filas in zip(m.nomes, m.faixas)}
+    filas, saida = m.faixas[0], {}
+    for lance, trecho in (("em baixo", filas[:len(filas) // 2]), ("em cima", filas[len(filas) // 2:])):
+        meio = len(filas[0]) // 2                          # j cresce para a esquerda, que é o lado de dentro da curva
+        saida[f"Q fora, {lance}"] = {k for fila in trecho for k in fila[:meio]}
+        saida[f"Q dentro, {lance}"] = {k for fila in trecho for k in fila[meio:]}
+    return {c: ks for c, ks in saida.items() if ks}
+
+
 def _cascas(e: EscadaEspecial, m: Malha, caso: str, mod: float) -> list:
     saida = []
+    parte = partes_da_acidental(e, m).get(caso)
     for nome, filas in zip(m.nomes, m.faixas):
-        propria, planta = _cargas_por_area(e, caso, nome == "Patamar")
+        propria, planta = _cargas_por_area(e, "Q" if parte is not None else caso, nome == "Patamar")
         for k in (k for fila in filas for k in fila):
             nz = float(cs.eixos(np.array([m.nos[i] for i in m.cascas[k]]))[2][2])        # área em planta / área
-            q = 0.0 if caso == CASO_UM_LADO and m.nos[m.cascas[k][0]][1] < 0 else planta
+            fora = k not in parte if parte is not None else caso == CASO_UM_LADO and m.nos[m.cascas[k][0]][1] < 0
+            q = 0.0 if fora else planta
             saida.append(cs.Casca(m.cascas[k], mod, NU, e.espessura, carga=(0.0, 0.0, -(propria + q * abs(nz))),
                                   empenada=e.tipo == "Helicoidal", drilling=DRILLING))
     return saida
@@ -294,11 +312,12 @@ def _problema(e: EscadaEspecial, m: Malha, caso: str) -> nu.Problema:
     return p
 
 
-def analisar(e: EscadaEspecial, malha: Malha | None = None, tamanho: float = 0.15) -> tuple[Malha, dict]:
-    """(malha, {caso: ResultadoCaso}) dos casos G, Q e, na Viga central, Q1, elásticos lineares; as combinações somam os casos (`combinar`)."""
+def analisar(e: EscadaEspecial, malha: Malha | None = None, tamanho: float = 0.15, casos=None) -> tuple[Malha, dict]:
+    """(malha, {caso: ResultadoCaso}) dos casos G, Q e, na Viga central, Q1, elásticos lineares; as combinações somam os casos
+    (`combinar`). `casos`: só estes, entre eles os de `partes_da_acidental`."""
     m = malha or gerar_malha(e, tamanho)
     saida = {}
-    for caso in (*CASOS, CASO_UM_LADO) if e.tipo == "Viga central" else CASOS:
+    for caso in casos or ((*CASOS, CASO_UM_LADO) if e.tipo == "Viga central" else CASOS):
         p = _problema(e, m, caso)
         r = nu.resolver(p)
         u = np.array(r.deslocamentos, float)

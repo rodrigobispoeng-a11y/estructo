@@ -44,8 +44,22 @@ def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
     """Os de `solidos.solidos_do_edificio`, com as vigas pré-moldadas reais no edifício pré-moldado."""
     from estructo.geometria import solidos as so
     saida = so.solidos_do_edificio(edificio)
-    saida.update(das_vigas(edificio))
+    for ident, pecas in das_vigas(edificio).items():
+        saida[ident] = com_as_pecas(saida.get(ident, []), pecas)
     return saida
+
+
+def com_as_pecas(simples: list[Prisma], pecas: list[Prisma]) -> list[Prisma]:
+    """Os prismas simples da viga com as peças no lugar deles nas repetições em que ela é pré-moldada; nas outras
+    (exceção «Moldada no local», viga sem apoio) valem os simples."""
+    trocadas = {(p.pavimento_id, p.ocorrencia) for p in pecas}
+    return sorted([p for p in simples if (p.pavimento_id, p.ocorrencia) not in trocadas] + pecas,
+                  key=lambda p: p.ocorrencia) if pecas else simples
+
+
+def _em_alguma_repeticao(viga) -> bool:
+    """Pré-moldada na planta ou só na exceção de uma repetição."""
+    return not viga.moldada_no_local or any(x.get("moldada_no_local") is False for x in (viga.excecoes or {}).values())
 
 
 def das_vigas(edificio, somente=None) -> dict[str, list[Prisma]]:
@@ -58,7 +72,7 @@ def das_vigas(edificio, somente=None) -> dict[str, list[Prisma]]:
     folga = pc._criterio("pre_moldados_folga_viga", edificio, criterios_do_projeto)
     saida: dict[str, list[Prisma]] = {}
     for pav in edificio.pavimentos:                          # `somente` lê a planta uma vez para todas as pedidas
-        if not any(pc._pre_moldada(v) and (somente is None or v.id in somente) for v in pav.vigas):
+        if not any(_em_alguma_repeticao(v) and (somente is None or v.id in somente) for v in pav.vigas):
             continue
         cotas = {i.indice: i.cota for i in edificio.instancias_de(pav.id)}
         lidas: dict[int, tuple] = {}                         # as repetições sem exceção leem a mesma planta
@@ -78,11 +92,10 @@ def das_vigas(edificio, somente=None) -> dict[str, list[Prisma]]:
 
 def vigas_perto(edificio, prismas) -> set[str]:
     """As vigas pré-moldadas cujo eixo passa junto destes pilares e vigas: a ponta da peça depende da face deles."""
-    from estructo.modelo.pecas_pre_moldadas import _pre_moldada
     from estructo.modelo.pre_moldado import e_pre_moldado
     caixas = [p.caixa for p in prismas if p.tipo in ("Pilar", "Viga")] if e_pre_moldado(edificio) else []
     saida = set()
-    for v in (v for pav in edificio.pavimentos for v in pav.vigas if caixas and v.pontos and _pre_moldada(v)):
+    for v in (v for pav in edificio.pavimentos for v in pav.vigas if caixas and v.pontos and _em_alguma_repeticao(v)):
         xs, ys = zip(*v.pontos)
         x0, y0, x1, y1 = min(xs) - ALCANCE, min(ys) - ALCANCE, max(xs) + ALCANCE, max(ys) + ALCANCE
         if any(c[0] < x1 and x0 < c[3] and c[1] < y1 and y0 < c[4] for c in caixas):
@@ -154,7 +167,6 @@ class _Eixo:
 
 def _peca(viga, entrada, pavimento_id: str, n: int, vao) -> PecaNaVista | None:
     """No nível zero da planta, repetição 0 (`_na_repeticao` leva à cota)."""
-    from estructo.modelo.muros import volume_da_malha
     from estructo.modelo.pecas_pre_moldadas import trechos_no_eixo
     p, q, x0, x1, dentes, _fora = vao
     trechos = trechos_no_eixo(viga, entrada, x0, x1, dentes)
@@ -170,12 +182,18 @@ def _peca(viga, entrada, pavimento_id: str, n: int, vao) -> PecaNaVista | None:
         # na folga da ponta a laje também não entra: vai até a face do apoio, como na viga moldada no local
         s0, s1 = p.s if k == 0 else s0, q.s if k == len(secoes) - 1 else s1
         faixas += [(eixo.tira(s0, s1, a, b), *_cotas(eixo, s0, s1, v0, v1)) for a, b, v0, v1 in _larguras(contorno)]
-    centro = tuple(sum(v[i] for v in vertices) / len(vertices) for i in range(3))
-    volume = abs(volume_da_malha([tuple(v[i] - centro[i] for i in range(3)) for v in vertices], triangulos))
     return PecaNaVista(f"{viga.id}:{pavimento_id}:0:{n}", viga.id, "Viga", pavimento_id, 0,
                        eixo.tira(x0, x1, u0, u1), (), min(zs), max(zs), vertices=vertices, triangulos=triangulos,
-                       arestas=arestas, volume_exato=volume, nome=str(getattr(viga, "nome", "") or ""),
+                       arestas=arestas, volume_exato=_volume((vertices, triangulos)), nome=str(getattr(viga, "nome", "") or ""),
                        faixas=tuple(faixas))
+
+
+def _volume(malha) -> float:
+    """m³, medido do centro da malha: em coordenadas de satélite a conta direta perde casas."""
+    from estructo.modelo.muros import volume_da_malha
+    vertices, triangulos = malha[:2]
+    centro = tuple(sum(v[i] for v in vertices) / len(vertices) for i in range(3))
+    return volume_da_malha([tuple(v[i] - centro[i] for i in range(3)) for v in vertices], triangulos)
 
 
 def _cotas(eixo: _Eixo, s0: float, s1: float, v0: float, v1: float) -> tuple[float, float]:
@@ -245,8 +263,9 @@ def _malha(eixo: _Eixo, secoes) -> tuple[tuple, tuple, tuple]:
                 depois = _no_lado(a, b, encontros[k + 1][0] if j == len(estacoes) - 2 else ())
                 baixo, cima = [no(x, p) for p in antes], [no(y, p) for p in depois]
                 i = m = 0
+                volta = a[0] > b[0]          # a mesma diagonal em cima e embaixo: na esquadria da rampa a face empena
                 while i < len(baixo) - 1 or m < len(cima) - 1:
-                    if m == len(cima) - 1 or (i < len(baixo) - 1 and i * (len(cima) - 1) <= m * (len(baixo) - 1)):
+                    if m == len(cima) - 1 or (i < len(baixo) - 1 and i * (len(cima) - 1) + volta <= m * (len(baixo) - 1)):
                         triangulos.append((baixo[i], baixo[i + 1], cima[m]))
                         i += 1
                     else:
@@ -325,7 +344,7 @@ def _capa(viga, entrada, pavimento_id: str, vaos) -> list[Prisma]:
         if entrada.inclinacao:
             malha = _malha(eixo, [(a, b, _na_grade([(u0, v0), (u1, v0), (u1, v1), (u0, v1)]))])
             saida.append(SolidoMalha(*base, vertices=malha[0], triangulos=malha[1], arestas=malha[2], cor=None,
-                                     volume_exato=(b - a) * (u1 - u0) * (v1 - v0), nome=nome))
+                                     volume_exato=_volume(malha), nome=nome))
         else:
             saida.append(CapaNaVista(*base, nome=nome))
     return saida
@@ -353,12 +372,20 @@ def tem_pecas(prismas) -> bool:
     return not {PecaNaVista, CapaNaVista}.isdisjoint(map(type, prismas))
 
 
+def ocupado(prismas) -> list[Prisma]:
+    """O que as peças destes prismas tiram dos outros: vai até a face do apoio, além da ponta delas. Para achar os vizinhos
+    a refazer."""
+    return [Prisma(p.id, p.elemento_id, p.tipo, p.pavimento_id, p.ocorrencia, planta, (), z0, z1)
+            for p in prismas if isinstance(p, PecaNaVista) for planta, z0, z1 in p.faixas]
+
+
 def e_da_peca(p) -> bool:
     return isinstance(p, (PecaNaVista, CapaNaVista)) or p.tipo == CAPA
 
 
 def recortar(saida: dict[str, list[Prisma]], prismas, somente=None) -> None:
-    """Põe em `saida` (os outros sólidos, já recortados entre si) as peças e as capas, e tira das lajes o que elas ocupam."""
+    """Põe em `saida` (os outros sólidos, já recortados entre si) as peças e as capas, e tira das lajes e das
+    vigas moldadas no local o que elas ocupam: a peça já está lá quando o concreto delas é lançado."""
     from estructo.geometria import encontros as enc
     pecas = [p for p in prismas if isinstance(p, PecaNaVista)]
     capas = sorted((p for p in prismas if isinstance(p, CapaNaVista)), key=enc._ordem)
@@ -366,7 +393,8 @@ def recortar(saida: dict[str, list[Prisma]], prismas, somente=None) -> None:
     das_capas = [(p.elemento_id, p.contorno, p.z0, p.z1) for p in capas]
     param = [(p.elemento_id, p.contorno, p.z0, p.z1) for p in prismas if p.tipo in ("Pilar", "Viga") and not e_da_peca(p)]
     param = _Cortadores([*param, *das_pecas, *das_capas])     # as capas no fim: cada uma para nas anteriores
-    das_lajes = _Cortadores(das_pecas + das_capas)
+    das_lajes, das_moldadas = _Cortadores(das_pecas + das_capas), _Cortadores(das_pecas)
+    cortam = {"Laje": das_lajes, "Enchimento": das_lajes, "Cubeta": das_lajes, "Viga": das_moldadas}
     antes_das_capas = len(param.lista) - len(das_capas)
     for p in prismas:
         if isinstance(p, PecaNaVista) and (somente is None or p.elemento_id in somente):
@@ -380,8 +408,8 @@ def recortar(saida: dict[str, list[Prisma]], prismas, somente=None) -> None:
             saida.setdefault(p.elemento_id, []).append(p)
     mudaram: dict[str, list[Prisma]] = {}
     for ident, lista in saida.items():
-        nova = [q for p in lista for q in (_por_faixas(p, das_lajes.perto(p))
-                                           if p.tipo in ("Laje", "Enchimento", "Cubeta") else [p])]
+        nova = [q for p in lista for q in (_por_faixas(p, cortam[p.tipo].perto(p))
+                                           if p.tipo in cortam and not e_da_peca(p) else [p])]
         if len(nova) != len(lista) or any(a is not b for a, b in zip(nova, lista)) or any(p.tipo == CAPA for p in nova):
             mudaram[ident] = saida[ident] = nova
     enc.marcar_emendas(mudaram, None)                        # sem linha entre as faixas de uma mesma laje
@@ -438,12 +466,17 @@ def _junto(contorno, furos, todas: frozenset, corta: frozenset) -> tuple:
     têm a mesma planta."""
     if corta == todas:
         return ()
-    from shapely import get_parts, make_valid, union_all
+    from shapely import get_dimensions, get_parts, make_valid, union_all
     from shapely.geometry import Polygon
 
+    def areas(geometria):
+        # a borda que só encosta, ou o contorno que volta sobre si, vem como linha junto dos polígonos, e as operações
+        # seguintes não aceitam as duas coisas juntas
+        return union_all([q for q in get_parts(geometria) if get_dimensions(q) == 2])
+
     def uniao(plantas):
-        return union_all([make_valid(Polygon(c)) for c in sorted(plantas)])
-    resto = make_valid(Polygon(contorno, furos)).intersection(uniao(todas), grid_size=TOL)
+        return union_all([areas(make_valid(Polygon(c))) for c in sorted(plantas)])
+    resto = areas(areas(make_valid(Polygon(contorno, furos))).intersection(uniao(todas), grid_size=TOL))
     if corta:
         resto = resto.difference(uniao(corta), grid_size=TOL)
     return tuple((_anti_horario(list(q.exterior.coords)[:-1]), tuple(tuple(a.coords)[:-1] for a in q.interiors))

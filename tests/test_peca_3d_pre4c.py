@@ -112,6 +112,16 @@ def test_rampa_fechada_e_com_o_topo_inclinado():
     assert fechada(capa) and capa.z1 > x.z1 and volume_com_sinal(capa) == pytest.approx(capa.volume, rel=1e-3)
 
 
+def test_rampa_dobrada_na_esquadria():
+    """Capa de 5 cm e 40 de largura em 8 + 6 m, menos 0,20 em cada ponta: 0,02 × 13,6 = 0,272 m³ em planta, e a rampa quase
+    não muda (1 m em 14)."""
+    _p, e, v = viga("I", 0.40, 0.80, capa_h=0.05)
+    v.pontos, v.dfs_fim, e.pilares[1].y = [(0.0, 0.0), (8.0, 0.0), (8.0, 6.0)], 1.0, 6.0
+    c = cena(e)
+    capa, = do_tipo(c, "Capa")
+    assert fechada(capa) and capa.volume == pytest.approx(0.272, rel=0.005)
+
+
 def test_duas_repeticoes_e_dois_vaos():
     _p, e, _v = viga("I", 0.40, 0.80, vaos=2)
     e.pavimentos[1].repeticoes = 2
@@ -217,6 +227,49 @@ def test_laje_apoiada_sobre_a_peca_nao_e_cortada_por_ela():
     assert volume(cena(e), "Laje") == pytest.approx(31.16 * 0.12, abs=1e-5)
 
 
+def test_capa_da_largura_do_pilar_nao_derruba_a_cena():
+    """Painel 8 × 4 com a V1 de 40 (a largura do pilar) e capa de 5 cm; as outras vigas, de 30, sem capa. A laje perde, nos 5
+    de cima, a capa (y até 0,20 em toda a largura) e as outras três: 7,70 × 3,65 − 2 cantos de pilar 0,05 × 0,05 = 28,10 m²;
+    nos 7 de baixo, a mesma coisa, porque a peça chega a 3,95."""
+    p, e, v = com_laje("I", 0.40, 0.80, capa_h=0.05)
+    import copy
+    for q in list(e.pilares):
+        n = copy.deepcopy(q)
+        n.id, n.nome, n.y = q.id + "b", q.nome + "b", 4.0
+        e.pilares.append(n)
+    for nome, pontos in (("V2", [(0, 4), (8, 4)]), ("V3", [(0, 0), (0, 4)]), ("V4", [(8, 0), (8, 4)])):
+        e.pavimentos[1].vigas.append(el.Viga(nome, b=0.30, h=0.60, pontos=[tuple(map(float, x)) for x in pontos]))
+    assert volume(cena(e), "Laje") == pytest.approx(28.10 * 0.12, abs=1e-5)
+
+
+def test_viga_moldada_no_local_para_na_peca():
+    """V1 pré-moldada 30 × 60 em y = 0; V2 20 × 50 de (4; −3) a (4; 5): 0,2 × 0,5 × (2,85 + 4,85) = 0,77 m³, em dois
+    trechos."""
+    _p, e, _v = viga()
+    w = el.Viga("V2", b=0.20, h=0.50, pontos=[(4.0, -3.0), (4.0, 5.0)], moldada_no_local=True)
+    e.pavimentos[1].vigas.append(w)
+    v2 = [p for p in do_tipo(cena(e), "Viga") if p.elemento_id == w.id]
+    assert len(v2) == 2 and sum(p.volume for p in v2) == pytest.approx(0.77, abs=1e-6)
+
+
+@pytest.mark.parametrize("no_local", (True, False))
+def test_excecao_de_moldada_no_local_numa_repeticao(no_local):
+    from estructo.modelo import pavimento_tipo as pt
+    _p, e, v = viga("I", 0.40, 0.80)
+    pav = e.pavimentos[1]
+    pav.repeticoes = 3
+    v.moldada_no_local = not no_local
+    dif = pt.alterar_ocorrencia(e, v.id, pav.id, 2, moldada_no_local=no_local)
+    c = cena(e)
+    cmd.aplicar(e, dif)
+    c.aplicar(dif)
+    assert c.exibidos == cena(e).exibidos
+    por = {}
+    for p in do_tipo(c, "Viga"):
+        por.setdefault(p.ocorrencia, []).append(isinstance(p, sv.PecaNaVista))
+    assert set(por) == {1, 2, 3} and all(por[2]) != no_local and all(por[1]) == no_local and any(por[3]) == no_local
+
+
 # --- edição -------------------------------------------------------------------------------------------
 def test_editar_da_o_mesmo_que_abrir():
     """Mover o pilar, mudar a seção, a capa e desfazer: a cena editada é a de quem abre o edifício de novo."""
@@ -235,6 +288,47 @@ def test_editar_da_o_mesmo_que_abrir():
         dif = cmd.alterar(e, v.id, **campos)
         cmd.aplicar(e, dif)
         confere(dif)
+
+
+def test_perder_o_ultimo_apoio_da_o_mesmo_que_abrir():
+    _p, e, _v = viga()
+    c = cena(e)
+    for q in list(e.pilares):
+        dif = cmd.apagar(e, [q.id])
+        cmd.aplicar(e, dif)
+        c.aplicar(dif)
+        assert c.exibidos == cena(e).exibidos
+    x, = do_tipo(c, "Viga")
+    assert x.volume == pytest.approx(0.30 * 0.60 * 8.0)
+
+
+def test_laje_na_folga_da_ponta_acompanha_a_edicao():
+    """A laje só encosta na viga nos 2 cm da folga (x de 0,20 a 0,22), fora da peça: também é refeita."""
+    _p, e, v = viga()
+    e.pavimentos[1].lajes.append(el.Laje("L1", espessura=0.12, contorno=[(0.0, 0.0), (0.215, 0.0), (0.215, 4.0), (0.0, 4.0)]))
+    c = cena(e)
+    dif = cmd.alterar(e, v.id, b=0.60)
+    cmd.aplicar(e, dif)
+    c.aplicar(dif)
+    assert c.exibidos == cena(e).exibidos
+    assert volume(c, "Laje") == pytest.approx((0.215 * 4.0 - 0.2 * 0.2 - 0.015 * 0.30) * 0.12, abs=1e-5)
+
+
+def test_contorno_que_volta_sobre_si_nao_derruba_o_recorte():
+    """Laje 2 × 2 com uma ponta sem área (ida e volta de (2; 2) a (2; 3)); o cortador de 1 × 2 deixa 1 × 1 na faixa."""
+    contorno = ((0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (2.0, 3.0), (2.0, 2.0), (0.0, 2.0))
+    um = ((0.0, 0.0), (1.0, 0.0), (1.0, 2.0), (0.0, 2.0))
+    meio = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))
+    (parte, furos), = sv._junto(contorno, (), frozenset({um, meio}), frozenset({meio}))
+    assert pg.area(parte) == pytest.approx(1.0) and not furos
+
+
+def test_unir_vigas_com_capas_diferentes_e_recusado():
+    _p, e, v = viga(capa_h=0.05)
+    w = el.Viga("V2", b=v.b, h=v.h, pontos=[(8.0, 0.0), (12.0, 0.0)], capa_h=0.10)
+    e.pavimentos[1].vigas.append(w)
+    with pytest.raises(cmd.ComandoRecusado, match="capas diferentes"):
+        cmd.unir_vigas(e, v.id, w.id)
 
 
 # --- cores e exportação -------------------------------------------------------------------------------

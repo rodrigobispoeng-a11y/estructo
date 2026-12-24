@@ -75,6 +75,16 @@ def area_de_influencia(lados) -> float:
     b = sum(c for x, y, c in lados if abs(x * ux + y * uy) < math.sqrt(0.5)) / 2.0
     return a * b
 
+
+def lados_ate_a_borda(lados, nos, contorno) -> list[tuple[float, float, float]]:
+    """SE.4 (D-2810): o nó vizinho no contorno não tem mola, então a faixa de solo da borda é toda do último nó da malha: a barra que
+    chega ao contorno conta inteira, não pela metade. A soma das áreas volta a ser a da laje. `lados` = [(cos, sen, comprimento, outro
+    nó)]; `nos`: nó → (x, y)."""
+    def no_contorno(n):
+        return any(pg.distancia_ponto_segmento(nos[n], a, b) <= pg.TOL for a, b in zip(contorno, contorno[1:] + contorno[:1]))
+    return [(ux, uy, 2.0 * c if no_contorno(outro) else c) for ux, uy, c, outro in lados]
+
+
 LIVRE = (False,) * 6
 UZ = (False, False, True, False, False, False)
 SENO_MINIMO = math.sin(math.radians(10))   # abaixo de 10° entre a linha da malha e a viga, não prolonga
@@ -4779,9 +4789,13 @@ class _Gerador:
         por barras ao longo do contorno da laje, de nó em nó (com nós nos vértices), como as barras de contorno que o
         TQS põe nessas bordas (FOR0004M.GRE da OBRA-1: barras 311 a 318 sobre as duas bordas da cunha). Só age onde
         há trecho solto: o resto da grelha não muda. A seção, o material e a largura tributária são os de uma barra do
-        trecho solto."""
+        trecho solto.
+        SE.4: a laje sobre base elástica apoia no solo, que entra depois; sem isto o radier inteiro contava como solto e o contorno
+        dele ganhava barras repetidas."""
         tol = 1e-3
         for laje in sorted(self.pav.lajes, key=ordem_estavel):
+            if kv_nspt.no_solo(laje):
+                continue
             todas = [b for b in self.barras if b.tipo == "grelha_laje" and b.origem
                      and b.origem[0].elemento_id == laje.id]
             if not todas:
@@ -4948,7 +4962,7 @@ class _Gerador:
         if not com_bel:
             return
         grau: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
-        lados: dict[str, list] = defaultdict(list)          # BE.4: (vetor, comprimento) das barras da laje no nó
+        lados: dict[str, list] = defaultdict(list)          # BE.4: (vetor, comprimento, outra ponta) das barras da laje no nó
         de_outro = set()
         for b in self.barras:
             dono = b.origem[0].elemento_id if b.origem else ""
@@ -4959,7 +4973,7 @@ class _Gerador:
                 for n in (b.no_i, b.no_j):
                     grau[n][dono] += 1
                     if comp > 0.0:
-                        lados[n].append(((xj - xi) / comp, (yj - yi) / comp, comp))
+                        lados[n].append(((xj - xi) / comp, (yj - yi) / comp, comp, b.no_j if n == b.no_i else b.no_i))
             else:
                 de_outro |= {b.no_i, b.no_j}
         polis = [poli for _p, poli, _c in self.pilares]
@@ -4967,6 +4981,7 @@ class _Gerador:
             polis += [list(pr.contorno) for pr in solidos.solidos_do_pilar(self.ed, pilar)
                       if abs(pr.z0 - self.z) <= pg.TOL]
         com_mola = set()
+        em_planta = {n: self.nos[n]["xyz"][:2] for n in grau}
         for no in sorted(grau):
             if no in de_outro or ct.id_curto("V", no) in self.vinculos:
                 continue
@@ -4980,7 +4995,7 @@ class _Gerador:
             if len(contorno) >= 3 and pg.ponto_no_poligono(xy, contorno) != pg.DENTRO:
                 continue                  # no contorno (o bordo livre que cai numa linha da malha): sem mola no TQS
             if dono in kv_laje:
-                k = kv_laje[dono] * area_de_influencia(lados[no])
+                k = kv_laje[dono] * area_de_influencia(lados_ate_a_borda(lados[no], em_planta, contorno))
                 if k <= 0.0:
                     continue
             origem = ct.OrigemAnalitica(laje.id, laje.revisao, "apoio", None, self.k, 1, MOTIVO_BASE_ELASTICA)

@@ -29,6 +29,7 @@ from dataclasses import replace
 from estructo import criterios as cr
 from estructo.analitico import contrato as ct
 from estructo.analitico import grelha as gr
+from estructo.fundacoes.kv_nspt import pede_crv
 
 TOL = 1e-3            # m: nós coincidentes
 TOL_EIXO = 0.50       # m: distância em planta do nó da grelha ao eixo da mesma viga no pórtico (excentricidade)
@@ -677,6 +678,18 @@ class _Montagem:
         self.barras = saida
 
 
+def _molas_no_plano(laje, vinculo) -> tuple:
+    """SE.4 (D-2811): molas horizontais do solo no nó da laje sobre base elástica. As digitadas (kx, ky do «BEL», kN/m por nó) valem; com
+    o CRV do solo, sem elas, o coeficiente horizontal igual ao vertical, o padrão do TQS na sapata. No «BEL» só com k vertical, nenhuma,
+    como ele."""
+    if laje is None:
+        return ()
+    kx, ky = (float(v) for v in [*(getattr(laje, "base_elastica_horizontal", None) or ()), 0.0, 0.0][:2])
+    if not kx and not ky and pede_crv(laje):
+        kx = ky = dict(vinculo.molas)["UZ"]
+    return tuple((g, k) for g, k in (("UX", kx), ("UY", ky)) if k > 0.0)
+
+
 def _cargas_nos_pedacos(snap: ct.AnalysisSnapshot, pedacos: dict) -> dict:
     """As cargas do pórtico nas barras divididas passam aos pedaços, na mesma posição ao longo do trecho deformável
     (cada pedaço é um pedaço do mesmo trecho: [ta·L, tb·L])."""
@@ -974,6 +987,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
     m.divisor_face = max(1.0, _criterio(projeto, edificio, "grelha_divisor_plastificacao"))
     pilares = {p.id: p for p in edificio.pilares}
     m._pilares = pilares
+    lajes_no_solo = {laje.id: laje for pav in edificio.pavimentos for laje in pav.lajes}
     nascem_laje = {p.id for p in edificio.pilares if getattr(p, "nasce_em", "") == "Laje"}
     if grelhas is None:
         grelhas = [(pav, oc, nv, gr.gerar(projeto, edificio, pav, oc, nv))
@@ -1119,7 +1133,8 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
             n = m.nos[mapa[v.no]]
             if any(o.motivo == gr.MOTIVO_BASE_ELASTICA for o in v.origem):
                 # BE.1 (D-2090): a mola do solo sob a laje sobre base elástica fica no nó da laje, nunca num pilar perto
-                m.vinculos.append(replace(v, id=ct.id_curto("V", "vi", chave, v.id), no=n.id))
+                m.vinculos.append(replace(v, id=ct.id_curto("V", "vi", chave, v.id), no=n.id,
+                                          molas=(*v.molas, *_molas_no_plano(lajes_no_solo.get(v.origem[0].elemento_id), v))))
                 continue
             perto = min(nos_pilar, key=lambda q: math.hypot(m.nos[q[0]].x - n.x, m.nos[q[0]].y - n.y), default=None)
             # D-1972: o apoio G11 é de um pilar (origem); o nó dele pode estar fora da cota da planta (D-1971, o topo do

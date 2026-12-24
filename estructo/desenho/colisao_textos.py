@@ -14,6 +14,7 @@ from __future__ import annotations
 import math
 
 from estructo.desenho import ferro_desenho as fd
+from estructo.geometria.basicas import trechos_cruzam as _cruza
 
 LETRA = 0.8           # largura média da letra Romans / altura (sapata_desenho.LARGURA_LETRA)
 
@@ -118,12 +119,6 @@ def _unir(itens):
     p1 = (ux * s1 + nx * base, uy * s1 + ny * base)
     ret = [p0, p1, (p1[0] + nx * h, p1[1] + ny * h), (p0[0] + nx * h, p0[1] + ny * h)]
     return " ".join(i[2] for i in itens), ret
-
-
-def _cruza(a, b, c, d) -> bool:
-    def o(p, q, r):
-        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
-    return o(a, b, c) * o(a, b, d) < 0 and o(c, d, a) * o(c, d, b) < 0
 
 
 def _dentro(p, ret) -> bool:

@@ -89,8 +89,10 @@ def test_balanco():
 
 @pytest.mark.parametrize("x", (7.7, 7.5, 7.0))
 def test_carga_concentrada_junto_do_pilar_dos_dois_lados(x):
-    """100 kN permanentes (140 de cálculo) em x e, na viga espelhada, em 16 − x: articulada, R = 16,8 + 140·x/8 no apoio do
-    meio, do lado carregado. A leitura não pode ficar abaixo dela nem depender do lado."""
+    """100 kN permanentes (140 de cálculo) em x e, na viga espelhada, em 16 − x: articulada de eixo a eixo, R = 16,8 + 140·x/8 no
+    apoio do meio, do lado carregado. A leitura não pode ficar abaixo dela nem depender do lado. PRE.6b (D-2837): a peça assenta a
+    e = 0,20 + 0,6667 · 0,40 = 0,4667 m de cada eixo, vão 8 − 2e; por momentos no apoio do meio, a carga dá ao de fora
+    140 · (8 − e − x)/(8 − 2e), negativa com a carga além do ponto de apoio, e o resto ao do meio."""
     from estructo.modelo import elementos as el
     consolos = ((0, 0), (1, 180), (1, 0), (2, 180))
     lidas = []
@@ -101,7 +103,9 @@ def test_carga_concentrada_junto_do_pilar_dos_dois_lados(x):
     antes, depois = lidas
     assert antes == pytest.approx(depois[::-1], rel=1e-3)
     assert 16.8 + 140.0 * x / 8.0 <= antes[1] < 16.8 * 1.25 + 140.0
-    assert antes[0] == pytest.approx(16.8 + 140.0 * (8.0 - x) / 8.0, rel=0.01)
+    e = 0.20 + 0.6667 * 0.40
+    de_fora = 140.0 * (8.0 - e - x) / (8.0 - 2 * e)
+    assert antes[0] == pytest.approx(16.8 + de_fora, rel=1e-3) and antes[1] == pytest.approx(16.8 + 140.0 - de_fora, rel=1e-3)
 
 
 def test_salto_espalhado_dentro_do_pilar_nao_entra():
@@ -171,7 +175,7 @@ def test_consolo_com_a_reacao_da_viga():
 
 def test_carga_maior_pede_a_armadura_da_calculadora(monkeypatch):
     """Reação de 280 kN de cálculo: Fk = 200 kN, a mesma resposta da calculadora com os mesmos dados."""
-    monkeypatch.setattr(cm, "reacao_da_peca", lambda *_: 280.0)
+    monkeypatch.setattr(cm, "reacao_na_barra_rigida", lambda *_: 280.0)
     p, e, _v = com_consolos()
     a, _b = cm.calcular(p, e, {})
     direto = cc.calcular(cc.DadosConsolo("C1", 0.4, 0.4, 0.2, 0.2, 0.21, 0.4, a.dados.cobrimento, a.dados.fck, fg=200.0, fq=0.0, hq=0.0,
@@ -196,7 +200,7 @@ def test_desenho_igual_sai_uma_vez_e_o_global_o_pede():
 
 
 def test_consolo_que_nao_atende_sai_com_a_tarja(monkeypatch):
-    monkeypatch.setattr(cm, "reacao_da_peca", lambda *_: 5000.0)
+    monkeypatch.setattr(cm, "reacao_na_barra_rigida", lambda *_: 5000.0)
     p, e, _v = com_consolos()
     docs, avisos = dt.gerar(p, e, ("consolos",))
     assert len(docs) == 1 and imp.eh_impossivel(docs[0]) and docs[0].tipo == "armadura_consolo"

@@ -203,7 +203,7 @@ def armar(escada, cobrimento: float, par: el.ParametrosEscada, apoios, fck: floa
     if calc is not None:
         _pele(arm, calc["res"], par, pe_pts[1:-1], a)
     if es.tem_triangulos_de_ligacao(escada):
-        _ligacao(arm, escada, par, fck)
+        _ligacao(arm, escada, par, fck, apoios)
     return arm
 
 
@@ -314,13 +314,16 @@ def _dist_segmentos(a0, a1, b0, b1) -> float:
     return min(ponto(a0, b0, b1), ponto(a1, b0, b1), ponto(b0, a0, a1), ponto(b1, a0, a1))
 
 
-def _ligacao(arm, escada, par, fck: float) -> None:
+def _ligacao(arm, escada, par, fck: float, apoios) -> None:
     """K.10k2 (D-2722): os U que ligam o degrau à viga na espinha sem espelho. O U fica no plano perpendicular ao eixo da
     viga (paralelo aos estribos dela, sem os cruzar), abraça as barras da viga por fora, com a largura do estribo
     (b_v − 2c), e o ramo de cima, no topo da placa, corre entre as negativas do degrau. As pernas, iguais em todos os
-    U, entram ℓb na viga a partir do U mais alto, limitadas ao cobrimento do fundo dela.
+    U, entram ℓb na viga a partir do U mais alto, limitadas ao cobrimento do fundo dela. O U inteiro fica no concreto do
+    corte A-A com o cobrimento c: no último degrau ele recua da face de fora da viga de chegada e, se os U não cabem
+    recuados, as pernas encurtam até caber (D-2805).
 
     Grava em `geo["ligacao"]` o cálculo, a situação e `posicoes`, uma lista por degrau de (alto, baixo) em (s, z) do corte A-A."""
+    from estructo.aplicacoes import escada_viga_desenho as evd
     from estructo.vigas import parametros as pm
     g = arm.geo
     c, placa, hv, bv, tg, u, dl = float(arm.cobrimento), arm.espessura, g["hv"], g["bv"], g["tg"], g["u"], g["delta"]
@@ -334,10 +337,27 @@ def _ligacao(arm, escada, par, fck: float) -> None:
     def fora(s_, z_):                                   # do ramo de cima ao topo da viga, na perpendicular
         return (z_ - dl - s_ * tg) * cos_
 
-    def posicoes(fl, n_u, livre_neg):
-        """(s, z) do eixo do ramo de cima dos U de cada degrau; None se não cabem."""
+    bordas = [q_ for pol in evd.concreto_do_corte(arm, apoios) for q_ in zip(pol, pol[1:] + pol[:1])]
+
+    def no_concreto(alto, compr, fl):
+        """A perna de comprimento `compr` a partir de `alto` fica a c, ou mais, de todas as faces do corte: o eixo a
+        c + ø/2 dos lados e a ponta, cortada no esquadro, a c."""
+        r_ = fl / 2.0
+        ponta = (alto[0] + compr * sen, alto[1] - compr * cos_)
+        fim = (ponta[0] - r_ * sen, ponta[1] + r_ * cos_)
+        p0, p1 = (ponta[0] - r_ * cos_, ponta[1] - r_ * sen), (ponta[0] + r_ * cos_, ponta[1] + r_ * sen)
+        lim = c + fl
+        perto = [(a_, b_) for a_, b_ in bordas
+                 if max(a_[0], b_[0]) > alto[0] - lim and min(a_[0], b_[0]) < ponta[0] + lim
+                 and max(a_[1], b_[1]) > ponta[1] - lim and min(a_[1], b_[1]) < alto[1] + lim]
+        return all(_dist_segmentos(alto, fim, *q_) >= c + r_ - 1e-5 and _dist_segmentos(p0, p1, *q_) >= c - 1e-5
+                   for q_ in perto)
+
+    def livres(fl, livre_neg):
+        """Por degrau, (s0, s1, z, trechos): a altura do ramo de cima e os s em que o U não toca as negativas nem os
+        estribos."""
         ad = c + fl / 2.0
-        degraus = []
+        saida = []
         for k in range(g["n"] - 1):
             z_ = (k + 1) * e - ad
             s0 = s_k[k] + c + fl / 2.0
@@ -346,54 +366,76 @@ def _ligacao(arm, escada, par, fck: float) -> None:
                 s1 = s_k[k + 1] - (c + fl / 2.0) * u - (placa - ad) * tg
             n0, n1 = s_k[k] + c + fn / 2.0, s_k[k + 1] - c - fn / 2.0
             negs = [n0 + (n1 - n0) * (i / (q_d - 1) if q_d > 1 else 0.5) for i in range(q_d)]
-            postos: list[float] = []
 
-            def livre(s_):
+            def livre(s_, z_=z_, negs=negs):
                 alto = (s_, z_)
                 fundo = fora(s_, z_) + hv - c
                 baixo = (s_ + fundo * sen, z_ - fundo * cos_)
                 # a perna desce para a frente: a distância à negativa que está adiante é na perpendicular a ela
                 desce = (fn - fl) / 2.0 * sen
                 return (all((s_ - x if x < s_ else (x - s_) * cos_ - desce) >= (fn + fl) / 2.0 + livre_neg for x in negs)
-                        and all(abs(s_ - x) * cos_ >= fl + LIVRE for x in postos)
                         and all(_dist_segmentos(alto, baixo, *q_) >= (ft + fl) / 2.0 + FOLGA for q_ in pernas))
 
             grade = [s0 + i * PASSO_BUSCA for i in range(int((s1 - s0) / PASSO_BUSCA + 1e-9) + 1)] if s1 >= s0 else []
-            grade = [s_ for s_ in grade if livre(s_)]
+            saida.append((s0, s1, z_, [s_ for s_ in grade if livre(s_)]))
+        return saida
+
+    def posicoes(degraus, fl, n_u, perna):
+        """(s, z) do eixo do ramo de cima dos U de cada degrau, com pernas de até `perna`; None se não cabem. Os `degraus`
+        são os de `livres`."""
+        saida = []
+        for s0, s1, z_, grade in reversed(degraus):         # o último primeiro: é o que tem menos lugar
+            postos: list[float] = []
+            cabem = [s_ for s_ in grade if no_concreto((s_, z_), min(perna, fora(s_, z_) + hv - c), fl)]
             for i in range(n_u):
                 alvo = s0 + (s1 - s0) * i / (n_u - 1)
-                livres = [s_ for s_ in grade if livre(s_)]
-                if not livres:
+                vagos = [s_ for s_ in cabem if all(abs(s_ - x) * cos_ >= fl + LIVRE for x in postos)]
+                if not vagos:
                     return None
-                postos.append(min(livres, key=lambda s_: abs(s_ - alvo)))
-            degraus.append([(s_, z_) for s_ in sorted(postos)])
-        return degraus
+                postos.append(min(vagos, key=lambda s_: abs(s_ - alvo)))
+            saida.append([(s_, z_) for s_ in sorted(postos)])
+        return saida[::-1]
+
+    livres_de: dict[float, list] = {}                       # por bitola: com 2 cm livres das negativas e encostado nelas
 
     def tentar(phi, n_u):
         fl = phi / 1000.0
-        # entre as negativas com 2 cm livres; se não dá, encostado numa delas (amarrado)
-        degraus = posicoes(fl, n_u, LIVRE) or posicoes(fl, n_u, 2.0 * FOLGA)
-        if degraus is None:
-            return None
         res = cv.ligacao(escada, c, fck, phi)
         lb = el.lb_cm(fck, phi) / 100.0
-        altos = [fora(s_, z_) for d_ in degraus for s_, z_ in d_]
-        cabe = min(altos) + hv - c                          # até o cobrimento do fundo da viga, no U mais baixo
-        perna = min(math.ceil((max(altos) + lb) * 100.0 - 1e-6), math.floor(cabe * 100.0 + 1e-6)) / 100.0
-        ancorado = perna - max(altos)
         as_ef = n_u * pm.area_barra(phi)
         lb_nec = max(lb * res.as_calc_ramo / as_ef, 0.3 * lb, 10.0 * fl, 0.10)      # NBR 6118:2023, 9.4.2.5
+        # a perna com ℓb inteiro no U mais alto que pode haver; se os U não cabem no concreto, 1 cm a menos por vez, e fica a
+        # maior que cabe. Entre as negativas com 2 cm livres; se não dá, encostado numa delas (amarrado)
+        alto_max = fora(s_k[0] + c + fl / 2.0, e - c - fl / 2.0)
+        maior, menor = math.ceil((alto_max + lb) * 100.0 - 1e-6), math.ceil(alto_max * 100.0)
+        if fl not in livres_de:
+            livres_de[fl] = [livres(fl, LIVRE), livres(fl, 2.0 * FOLGA)]
+        degraus, candidatos = None, livres_de[fl]
+        for perna_cm in range(maior, menor - 1, -1):
+            degraus = next((x for d_ in candidatos if (x := posicoes(d_, fl, n_u, perna_cm / 100.0)) is not None), None)
+            if degraus is not None:
+                break
+        if degraus is None:
+            return None
+        altos = [fora(s_, z_) for d_ in degraus for s_, z_ in d_]
+        cabe = min(altos) + hv - c                          # até o cobrimento do fundo da viga, no U mais baixo
+        perna = min(math.ceil((max(altos) + lb) * 100.0 - 1e-6), perna_cm, math.floor(cabe * 100.0 + 1e-6)) / 100.0
+        ancorado = perna - max(altos)
         return {"calculo": res, "n_u": n_u, "bitola": phi, "as_ef_ramo": as_ef, "perna": perna, "ancorado": ancorado,
                 "lb_nec": lb_nec, "atende": res.as_ramo <= as_ef + 1e-9 and ancorado >= lb_nec - 1e-9,
                 "posicoes": [[((s_, z_), (s_ + perna * sen, z_ - perna * cos_)) for s_, z_ in d_] for d_ in degraus]}
 
     # a menor bitola e o menor número de U que atendem à área e à ancoragem; sem nenhum, o mais forte que cabe, e a
     # memória acusa que não atende
+    def folga(x):
+        return min(x["as_ef_ramo"] / x["calculo"].as_ramo, x["ancorado"] / x["lb_nec"])
+
     lig = None
     for phi in dict.fromkeys([par.bitola_ligacao, *(x for x in BITOLAS if par.bitola_ligacao < x <= ESTRIBO_MAX)]):
         for n_u in range(2, U_POR_DEGRAU + 1):              # 2 no mínimo: um em cada lado do piso
             nova = tentar(phi, n_u) if lig is None or not lig["atende"] else None
-            lig = nova or lig
+            if nova and (lig is None or nova["atende"] or folga(nova) > folga(lig)):
+                lig = nova
     if lig is None:                                         # nenhum U cabe: o detalhe sai sem eles e a memória acusa
         g["ligacao"] = {"calculo": cv.ligacao(escada, c, fck, par.bitola_ligacao), "n_u": 0,
                         "bitola": par.bitola_ligacao, "as_ef_ramo": 0.0, "perna": 0.0, "ancorado": 0.0, "lb_nec": 0.0,

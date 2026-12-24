@@ -3,6 +3,7 @@ PORALF.LST e o FOR0001.RSX do TQS sem o notebook: o modelo gerado com os critér
 `edificio_pasta.criterios_do_tqs` no EST-OP-CARGAS-16B) dá o mesmo pórtico da importação (M2 791,10 tf·m a 90°).
 
 Uso (na pasta do repositório, ~2 min): python -m tools.bench.gama_z_cargas [--tipos 16] [--pasta-tqs PASTA]
+[--vento-dinamico]: com a resposta dinâmica do vento nas forças (DIN.6; × EST-OP-DIN-16F)
 Unidades: tf, tf·m, mm.
 """
 from __future__ import annotations
@@ -25,6 +26,7 @@ def main(argv=None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--tipos", type=int, default=16)
     ap.add_argument("--pasta-tqs", default="")
+    ap.add_argument("--vento-dinamico", action="store_true")
     a = ap.parse_args(argv)
     from estructo import execucao_global as eg
     from estructo.analitico import desaprumo as dp
@@ -35,6 +37,9 @@ def main(argv=None) -> None:
     proj, e = _modelo(a.tipos, a.pasta_tqs)
     if not a.pasta_tqs:
         proj.criterios = [Criterio(k, v, "edifício", e.id) for k, v in CRITERIOS.items()]
+    if a.vento_dinamico:
+        from estructo.analitico.dinamica_vento import FORCAS
+        proj.criterios.append(Criterio("vento_analise_dinamica", FORCAS, "edifício", e.id))
     snap, res, combs, _av = eg.portico_completo(proj, e)
     print(f"fator dos deslocamentos na 2ª ordem: {dp.fator_modulo_tf_tqs(snap):.4f}")
     for ln in es.relatorio(proj, e, snap, res):

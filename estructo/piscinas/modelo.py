@@ -28,6 +28,7 @@ from estructo.analitico.muro_casca import kv_de_bowles
 from estructo.modelo import piscinas as ps
 from estructo.modelo.piscinas import retangulo_do_trecho
 from estructo.piscinas import analise as an
+from estructo.geometria.basicas import caixa as _caixa_pts
 
 ESCALA = 1e4          # m → inteiro do Clipper (0,1 mm)
 TOL_COTA = 0.01       # m: base da parede dentro da espessura da laje
@@ -418,9 +419,4 @@ def apoios_da_piscina(edificio, pavimento, lajes) -> tuple:
         if any(an.dentro(c, lj.contorno) for lj in lajes):
             saida.append(an.ApoioCalc(pl.nome, "pilar", (c,)))
     return tuple(saida)
-
-
-def _caixa_pts(contorno) -> tuple[float, float, float, float]:
-    xs, ys = [p[0] for p in contorno], [p[1] for p in contorno]
-    return min(xs), min(ys), max(xs), max(ys)
 

@@ -157,19 +157,11 @@ class Conferencia:
         """O apoio com o consolo que está sob a peça, quando ela não assenta certo no topo do pilar."""
         if a.certo or not a.faces:
             return a
-        from estructo.geometria import poligonos as pg
-        for c, familia in x.consolos:
-            if c.hospedeiro_id != a.apoio_id or familia.comprimento <= self.folga:
-                continue
-            onde = cs.lugar(_com_familia(x.vista, familia), x.pav, c)
-            if onde is None:
-                continue
-            (px, py), (ux, uy) = a.faces[0]
-            meio = (px + ux * familia.comprimento / 2, py + uy * familia.comprimento / 2)
-            if pg.ponto_no_poligono(meio, onde.contorno(familia)) != pg.FORA:
-                return replace(a, topo=float(c.rebaixo), na_face=False, consolo=c.nome, consolo_id=c.id,
-                               saliencia=familia.comprimento)
-        return a
+        achado = consolo_na_face(x.vista, x.pav, x.consolos, a.apoio_id, a.faces[0], self.folga)
+        if achado is None:
+            return a
+        c, familia = achado
+        return replace(a, topo=float(c.rebaixo), na_face=False, consolo=c.nome, consolo_id=c.id, saliencia=familia.comprimento)
 
     # --- ensaio ---
     def _com(self, correcao: Correcao) -> list[tuple[int, _Leitura, list[Assento]]]:
@@ -356,6 +348,20 @@ class Conferencia:
         return True
 
 
+def consolo_na_face(vista, pav, consolos, hospedeiro_id: str, face: tuple, folga: float) -> tuple | None:
+    """(consolo, família) sob a peça que chega à `face` = (ponto do eixo, direção para fora) do hospedeiro; `consolos`: os da planta."""
+    from estructo.geometria import poligonos as pg
+    (px, py), (ux, uy) = face
+    for c, familia in consolos:
+        if c.hospedeiro_id != hospedeiro_id or familia.comprimento <= folga:
+            continue
+        onde = cs.lugar(_com_familia(vista, familia), pav, c)
+        meio = (px + ux * familia.comprimento / 2, py + uy * familia.comprimento / 2)
+        if onde is not None and pg.ponto_no_poligono(meio, onde.contorno(familia)) != pg.FORA:
+            return c, familia
+    return None
+
+
 def _com_familia(edificio, familia):
     """O edifício com esta família na lista: a que a correção em ensaio cria ainda não está nele."""
     if any(f is familia for f in edificio.familias_consolo):
@@ -383,7 +389,7 @@ def _excecao(elemento, *campos) -> bool:
     return any(set(campos) & set(x) for x in (elemento.excecoes or {}).values() if isinstance(x, dict))
 
 
-def _face(viga_eixo, entrada, a, lado: str) -> tuple:
+def face_do_apoio(viga_eixo, entrada, a, lado: str) -> tuple:
     """((ponto, direção para fora),) do eixo da peça na face do apoio em que ela chega ou de que sai."""
     from estructo.modelo.elementos import ponto_na_viga
     if not lado:
@@ -441,7 +447,7 @@ def _da_viga(x: _Leitura, folga: float, aparelho: float) -> list[list[Assento]]:
                 face + (dente[1] if dente else altura), topo, aparelho,
                 tuple(achado[0]) if achado else tuple(viga.pontos[0]), lado, ponta, na_face, face, altura,
                 auxiliar + pc._topo(viga, entrada, centro) + entrada.secao(centro)[1], a.largura, folga, indices,
-                dente=dente[0] if dente else 0.0, s_centro=a.centro, faces=_face(eixo, entrada, a, lado),
+                dente=dente[0] if dente else 0.0, s_centro=a.centro, faces=face_do_apoio(eixo, entrada, a, lado),
                 em_viga=a.tipo != PILAR, aba=aba > 0.0, saliencia=aba))
         saida.append(dele)
     return saida
@@ -519,5 +525,5 @@ def avisos(edificio, criterios=()) -> list[tuple[str, str]]:
     abas = dict.fromkeys(f"{a.apoio} ({a.pavimento})" for a in conferencia.assentos if a.aba)
     if abas:
         saida.append((ABA_SEM_CALCULO, "a aba que recebe outra viga ainda não é verificada (flexão e cortante da aba, armadura de "
-                      f"suspensão e torção da viga): {pc._nomes(list(abas))}. Dimensione à parte."))
+                      f"suspensão): {pc._nomes(list(abas))}. Dimensione à parte."))
     return saida

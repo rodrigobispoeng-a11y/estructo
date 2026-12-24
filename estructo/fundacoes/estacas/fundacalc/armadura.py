@@ -31,25 +31,6 @@ BITOLAS_ESTRIBO = [5.0, 6.3, 8.0, 10.0, 12.5]
 COBRIMENTO_PADRAO_CM = 4.5
 
 
-def limites_estribo(r: "ResultadoArmadura", phi_l_mm: float,
-                    phi_t_mm: float) -> tuple[float, float]:
-    """(φt mínimo em mm, s máximo em cm) do estribo editado à mão: o maior φt e o menor s entre
-    a tabela da bitola longitudinal, a NBR 6118 (18.4.3: φt ≥ 5 mm e φl/4; s ≤ 20 cm, D e
-    12·φl) e o cisalhamento calculado (Vsw ≥ Vd − Vc nas seções armadas, com o φt dado)."""
-    t_tab, s_tab = ESTRIBOS[phi_l_mm]
-    s_lim = min(s_tab, r.s_max or s_tab)
-    asw = 2 * math.pi * phi_t_mm ** 2 / 4e6
-    for l in r.secoes:
-        if l["barras"] and l["vd"] > l["vc"] and r.fywd > 0:
-            s_lim = min(s_lim, asw * 0.9 * r.d_util * r.fywd * 1000 / (l["vd"] - l["vc"]) * 100)
-    return max(t_tab, r.phi_t_min), s_lim
-
-
-def bitola_disponivel(phi_l_mm: float) -> float:
-    """A bitola longitudinal da tabela mais próxima (projetos antigos com 6,3, 8 ou 32 mm)."""
-    return min(BITOLAS_LONGITUDINAIS, key=lambda b: (abs(b - phi_l_mm), b))
-
-
 @dataclass
 class Armadura:
     n_barras: int = 6

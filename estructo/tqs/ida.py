@@ -49,6 +49,7 @@ from estructo.modelo.elementos import (APOIOS_PILAR, NATUREZAS_CARGA, PROTENSAO_
                                         carga_linear_da_viga, tem_desnivel_por_trecho)
 from estructo.unidades import KN_POR_TF
 from estructo.tqs.ldf import chave_vazio
+from estructo.geometria.basicas import caixa as _caixa
 
 FORMATO = "estructo-ida-tqs"
 VERSAO = 1
@@ -611,11 +612,6 @@ def _local(p, origem, angulo: float) -> tuple[float, float]:
 def _planta_de(p, origem, angulo: float) -> tuple[float, float]:
     c, s = math.cos(angulo), math.sin(angulo)
     return (origem[0] + c * p[0] - s * p[1], origem[1] + s * p[0] + c * p[1])
-
-
-def _caixa(pts) -> tuple[float, float, float, float]:
-    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-    return min(xs), min(ys), max(xs), max(ys)
 
 
 def _retangular(contorno) -> bool:

@@ -421,7 +421,8 @@ def calcular(m: Modelo, malha: mm.MalhaGerada | None = None) -> Resultado:
                      **_esforcos(s, u),
                      trecho_f=trecho_f, trecho_q=q, trecho_dq=dq,
                      eixos_barra=barras.r if barras is not None else np.zeros((0, 3, 3)),
-                     equilibrio=equilibrio, carga_total=total, avisos=list(g.avisos) + _barras_na_area(m, g) + _barras_no_solido(g),
+                     equilibrio=equilibrio, carga_total=total, avisos=list(g.avisos) + cargas_fora_do_plano(m) + _barras_na_area(m, g)
+                     + _barras_no_solido(g),
                      proprias=proprias, amplificacao=amplificacao)
 
 
@@ -537,6 +538,20 @@ def _barras_no_solido(g: mm.MalhaGerada) -> list[str]:
         return []
     return [f"Barra {', '.join(map(str, ids))}: termina na face do sólido e a ligação passa o momento só na região dos elementos em volta, "
             "conforme a malha. Para engastar, prolongue a barra para dentro do sólido."]
+
+
+def cargas_fora_do_plano(m: Modelo) -> list[str]:
+    """No 2D, a componente da carga numa direção que o modelo não tem não entra na conta. Acontece com um modelo 3D passado a 2D."""
+    fora = {}
+    for lista in ("cargas_ponto", "cargas_barra", "cargas_area", "cargas_linha"):
+        for c in getattr(m, lista):
+            v = c.f if lista == "cargas_ponto" else [abs(a) + abs(b) for a, b in zip(c.qa, c.qb)] if lista == "cargas_linha" else c.q
+            for k, x in enumerate(v):
+                if x and not ATIVOS[m.tipo][k]:
+                    fora.setdefault(c.caso, set()).add(k)
+    nomes = ("força em X", "força em Y", "força em Z", "momento em X", "momento em Y", "momento em Z")
+    return [f"Caso {caso}: ficou de fora a {', '.join(nomes[k] for k in sorted(ks))} das cargas, que o modelo 2D não calcula. Use a análise 3D "
+            "para ela entrar." for caso, ks in fora.items()]
 
 
 def conferir(m: Modelo) -> None:

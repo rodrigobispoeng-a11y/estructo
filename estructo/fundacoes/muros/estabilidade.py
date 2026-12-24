@@ -36,10 +36,15 @@ ATENDE, NAO_ATENDE, NAO_VERIFICADO = me.ATENDE, me.NAO_ATENDE, me.NAO_VERIFICADO
 SEM_DRENAGEM = ("sem drenagem eficaz (desmarcada no muro; D-279): aterro saturado até a superfície, com empuxo da "
                 "água e subpressão na base")
 COM_DRENAGEM = "drenagem eficaz (dreno no tardoz, barbacãs e dreno de fundo): vale o NA da etapa"
+ISOLADO = "muro isolado em balanço (o travamento pela laje só vale no muro integrado)"
+# D-206 do MuroCalc (item 8.74, decisão do Eng. Rodrigo de 04/11/2026), `motor.empuxo.coesao_do_trecho`
+COESAO = ("coesão c' do aterro reduz o empuxo ativo só com Rankine e terrapleno horizontal, com a pressão mínima de "
+          "fluido equivalente de 5 kPa/m nas camadas com c' (item 8.74 do MuroCalc); fora disso, desprezada")
+COESAO_INTEGRADO = "coesão c' do aterro desprezada no empuxo do modelo global (D-364)"
 HIPOTESES = (COM_DRENAGEM,
              "solo à frente com o γ natural do aterro, sem água, e o menor φ' entre aterro e fundação no passivo",
-             "muro isolado em balanço (o travamento pela laje só vale no muro integrado)",
-             "coesão c' desprezada no empuxo ativo e sem o método MEFP (item 8.74 do MuroCalc, por critério no app)",
+             ISOLADO,
+             COESAO,
              "NA acima da superfície do aterro de uma etapa parcial vale a superfície (sem aviso próprio)")
 
 
@@ -56,6 +61,11 @@ def hipoteses(muro, drenagem_eficaz: bool | None = None) -> tuple[str, ...]:
     camadas = ("aterro homogêneo (uma camada)" if not n else
                f"aterro em {n} camadas, de cima para baixo a partir da obra pronta; a última desce até o fundo da base")
     return (COM_DRENAGEM if dren else SEM_DRENAGEM,) + extra + (camadas,) + HIPOTESES[1:]
+
+
+def hipoteses_do_integrado(muro, drenagem_eficaz: bool | None = None) -> tuple[str, ...]:
+    """As de `hipoteses` que valem para o muro integrado ao pórtico: sem a do balanço e com c' desprezada."""
+    return tuple(COESAO_INTEGRADO if h == COESAO else h for h in hipoteses(muro, drenagem_eficaz) if h != ISOLADO)
 
 
 @dataclass(frozen=True)

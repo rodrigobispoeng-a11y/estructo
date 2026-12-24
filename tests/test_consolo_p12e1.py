@@ -189,3 +189,10 @@ def test_carga_indireta_reduz_a_biela_e_avisa():
 def test_dados_invalidos(campo, valor, msg):
     with pytest.raises(ValueError, match=msg):
         cs.calcular(replace(cs.DadosConsolo(), **{campo: valor}))
+
+
+def test_numero_sem_casas_nao_perde_o_zero():
+    """30 cm sem casas decimais é «30», não «3» (a ancoragem do tirante saía dez vezes menor no aviso)."""
+    from estructo.concreto import consolo
+    assert [consolo.texto(v, 0) for v in (30.0, 40.2, 105.0)] == ["30", "40", "105"]
+    assert [consolo.texto(v, 1) for v in (30.0, 12.5)] == ["30", "12,5"]

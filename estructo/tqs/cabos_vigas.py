@@ -46,6 +46,7 @@ def _mesmo_perfil(a, b, tol: float = 0.1) -> bool:
 
 # D-1766 (OBRA-15, 10/12/2026): emparelhamento pela RPU do editor de lajes protendidas lançada sobre a viga
 TOL_RPU_EIXO = 0.05             # m, além da meia largura da viga: o meio do eixo da RPU dentro da viga
+TOL_DATA_DXF = 60.0             # s, entre o DWG e o DXF exportado dele (D-1767)
 TOL_RPU_COMPRIMENTO = 0.30      # m, entre o cabo do PRO####E e a RPU (OBRA-15: até 0,1 m)
 TOL_RPU_PERFIL = 2.0            # cm, maior diferença de ordenada entre o cabo do PRO####E e o perfil da RPU
                                 # (OBRA-15: até 0,75 cm nos cabos certos, 3 cm ou mais nos trocados)
@@ -151,6 +152,12 @@ def _dxf_do_dwg(dwg: Path, pasta: Path) -> Path:
     return converter(dwg, pasta / (dwg.stem + ".DXF"))
 
 
+def _dxf_desatualizado(dxf: Path) -> bool:
+    """D-1767: há um DWG do mesmo desenho gravado depois do DXF (na mesma data, vale o DXF, como antes)."""
+    dwg = dxf.with_suffix(".DWG")
+    return dwg.exists() and dwg.stat().st_mtime > dxf.stat().st_mtime + TOL_DATA_DXF
+
+
 def importar_cabos_das_vigas(edificio, pastas: dict[str, Path]) -> list[str]:
     """Na importação pela pasta do TQS (`pastas`: id do pavimento → pasta da planta)."""
     from estructo.modelo.elementos import viga_protendida
@@ -163,9 +170,13 @@ def importar_cabos_das_vigas(edificio, pastas: dict[str, Path]) -> list[str]:
             continue
         elevacoes = sorted(Path(pasta).glob("PRO[0-9][0-9][0-9][0-9]E.DXF"))
         temp = None
-        if not elevacoes:
+        # D-1767: o DXF é uma exportação à parte do DWG, que o TQS regrava a cada edição dos cabos; o DXF mais velho que
+        # o DWG traz cabos de uma revisão anterior (OBRA-15, Cobertura: 6 cabos no DXF, 5 no DWG e na tabela atuais)
+        velho = elevacoes[0] if elevacoes and _dxf_desatualizado(elevacoes[0]) else None
+        if not elevacoes or velho is not None:
             # D-1693: sem o DXF exportado, o TQS só tem o DWG (OBRA-9 R02): converte para uma pasta temporária
-            dwgs = sorted(Path(pasta).glob("PRO[0-9][0-9][0-9][0-9]E.DWG"))
+            dwgs = ([velho.with_suffix(".DWG")] if velho is not None
+                    else sorted(Path(pasta).glob("PRO[0-9][0-9][0-9][0-9]E.DWG")))
             if not dwgs:
                 continue
             temp = tempfile.TemporaryDirectory(prefix="estructo-pro-")
@@ -179,6 +190,8 @@ def importar_cabos_das_vigas(edificio, pastas: dict[str, Path]) -> list[str]:
                               f"{str(erro)[:120]})")
                 temp.cleanup()
                 continue
+        if velho is not None:
+            avisos.append(f"{pav.nome}: {velho.name} é mais antigo que o {velho.stem}.DWG; cabos lidos do DWG")
         e = elevacoes[0]
         t = _tabela_ao_lado(e, ".DXF") or e.with_name(e.stem[:-1] + "T.DXF")
         try:

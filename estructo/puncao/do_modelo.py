@@ -10,13 +10,15 @@ Tradução (hipóteses na D-490, adotadas pela regra de não parar):
   no centroide da seção, x e y globais, b em x e h em y;
 - posição (seletor 3 × 3 do CalcPunc): uma face é borda livre quando o ponto a 2d dela, no meio da face, não está em
   laje maciça da planta (o CalcPunc trata o pilar faceado com a borda; laje que passa menos de 2d além da face fica
-  como borda, a hipótese conservadora: o contorno C′ a 2d seria cortado de qualquer jeito);
+  como borda, a hipótese conservadora: o contorno C′ a 2d seria cortado de qualquer jeito). Desde a D-2736, sem viga e com o critério
+  `puncao_laje_contorno_aberto`, a posição só diz de que faces sai a armadura: o contorno passa em volta do pilar e abre perto do bordo;
 - esforços (19.5.2): por combinação de ELU da grelha, FSd = Σ RZ dos apoios do pilar (nó comum no centroide com o G11
   desligado, ou um apoio por barra de laje com o G11 ligado) e o momento desbalanceado pela resultante das reações em
   relação ao centroide do pilar, com os momentos das molas: Mx,tot = Σ (y − yc)·RZ + RX e My,tot = Σ −(x − xc)·RZ + RY.
   Na convenção do CalcPunc, o momento «na direção x» (Myk, desloca a reação ao longo de x) é F·ex = −My,tot e o «na
   direção y» (Mxk) é F·ey = Mx,tot; na borda, positivo quando a resultante vai para dentro da laje (calculo.py,
-  19.5.2.3), por isso o sinal troca quando a borda livre é a direita ou a superior. Os valores já são de cálculo: entram
+  19.5.2.3), por isso o sinal troca quando a borda livre é a direita ou a superior
+  (com o contorno aberto da D-2736 não troca: o motor usa os sinais globais). Os valores já são de cálculo: entram
   como carregamentos com γf = 1,0 e kN → tf pelo fator 10 do próprio app (ida e volta exatas);
 - colapso progressivo (19.5.4): o CalcPunc aplica γf = 1,2 ao F do carregamento, aqui o FSd do ELU: As,ccp sai maior
   (conservador). A armadura positiva da laje lisa ainda não é dimensionada: o resultado dá a As,ccp necessária e fica
@@ -35,6 +37,7 @@ import math
 from dataclasses import dataclass, field, replace
 
 from estructo import criterios as cr
+from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
 from estructo.geometria import poligonos as pg
 from estructo.puncao.calcpunc import calculo as calc
 from estructo.puncao.calcpunc import detalhamento as dt
@@ -48,6 +51,7 @@ ARMADURAS = {"Estribos fechados": (pm.ESTRIBO, pm.FECHADO), "Pente": (pm.ESTRIBO
 ARMADURA_MINIMA = {"Sim, nas barras de um contorno (19.5.3.5)": pm.OBRIGATORIA_CONTORNO,
                    "Sim, pela parcela da armadura no τRd3 (França 9552)": pm.OBRIGATORIA_TRD3}
 FUROS_ATE_D = 10.0
+FOLGA_DIVISA = 0.001                                                            # m, entre lajes vizinhas desenhadas sem encostar
 COLAPSO_NAO_VERIFICADO = "Colapso progressivo (19.5.4) não verificado"          # aberturas a menos de 10d do pilar entram no cálculo
 
 
@@ -353,6 +357,39 @@ def _toca(a, b, poli) -> bool:
                for k in range(1, n))
 
 
+def contorno_da_laje(pavimento, laje, centro, angulo: float = 0.0) -> tuple[tuple, tuple] | None:
+    """VI.11e6 (D-2736): o contorno da laje lisa no sistema do pilar (cm), para abrir a punção perto do bordo. As maciças vizinhas contam como
+    uma laje só (a divisa entre elas não é bordo); com o pilar num capitel, as nervuradas também. Devolve (contorno, vazios cercados pelas lajes vizinhas); None se o centro do pilar cai fora."""
+    from shapely.geometry import Point, Polygon
+    from shapely.ops import unary_union
+    partes = [Polygon(x.contorno).buffer(FOLGA_DIVISA, join_style="mitre") for x in pavimento.lajes if len(x.contorno) >= 3
+              and (x is laje or (x.tipo == "Maciça" and x.nervura is None) or (laje.nervura is not None and x.nervura is not None))]
+    regiao = unary_union(partes).buffer(-FOLGA_DIVISA, join_style="mitre")
+    ponto = Point(centro)
+    parte = next((g for g in getattr(regiao, "geoms", [regiao]) if g.distance(ponto) < 1e-6), None)
+    if parte is None:
+        return None
+
+    def anel(linha) -> tuple:
+        pontos = list(linha.simplify(1e-6).coords)[:-1]
+        return tuple(((x - centro[0]) * 100.0, (y - centro[1]) * 100.0)
+                     for x, y in (_girar(q, -angulo, centro) if angulo else q for q in pontos))
+    return anel(parte.exterior), tuple(anel(v) for v in parte.interiors)
+
+
+def furos_dos_vazios(vazios: tuple, b: float, h: float, d: float) -> list[geo.Furo]:
+    """D-2736: o vazio cercado por lajes vizinhas, a menos de 10d do pilar b × h (cm), também sombreia o contorno como a abertura (19.5.2.6), pelo
+    retângulo envolvente. O que envolve parte do pilar fica só com o corte no bordo."""
+    saida = []
+    for v in vazios:
+        x0, x1, y0, y1 = _caixa(v)
+        furo = geo.Furo(round((x0 + x1) / 2.0, 6), round((y0 + y1) / 2.0, 6), round(x1 - x0, 6), round(y1 - y0, 6))
+        dist = math.hypot(max(0.0, x0 - b / 2.0, -b / 2.0 - x1), max(0.0, y0 - h / 2.0, -h / 2.0 - y1))
+        if dist <= FUROS_ATE_D * d and not furo.sobrepoe_pilar(b, h):
+            saida.append(furo)
+    return saida
+
+
 def posicao(pavimento, caixa_m, d_m: float, angulo: float = 0.0, centro=(0.0, 0.0)) -> str:
     """Seletor 3 × 3 do CalcPunc pelas faces livres (ponto a 2d do meio da face fora de laje maciça). Pilar girado:
     `caixa_m` no sistema do pilar (girado de −`angulo` em torno de `centro`) e os pontos voltam ao global."""
@@ -490,7 +527,9 @@ def _barras_de_viga_no_pilar(snap, nos: set[str], vigas: frozenset[str]) -> list
                       and any(x.motivo == "trecho_rigido_viga" for x in b.origem)
                       for n, o in ((b.no_i, b.no_j), (b.no_j, b.no_i)) if n in nos}
     for b in snap.barras:
-        if b.tipo != "grelha_viga" or not any(o.elemento_id in vigas for o in b.origem):
+        # PRE.6b: a peça pré-moldada chega ao pilar pela barra rígida, que tem o esforço dela
+        assentada = b.tipo == "elo_rigido" and any(o.motivo == MOTIVO_APOIO_DA_PECA for o in b.origem)
+        if not (b.tipo == "grelha_viga" or assentada) or not any(o.elemento_id in vigas for o in b.origem):
             continue
         saida += [(b.id, k) for k, no in ((0, b.no_i), (6, b.no_j)) if no in nos]
     return saida
@@ -884,9 +923,17 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=Non
                      cabos=prot.cabos_motor(h))
         avisos.append(pt.texto(prot, pilar.nome))
         avisos.extend(f"{pilar.nome}: {a}" for a in prot.avisos)
-    entrada = calc.Entrada(cp_pilar, lj, carregamentos(esf, cp_pilar.livres), calc.ArmaduraPuncao(tipo, phi),
-                           furos_perto(laje, centro, caixa, (dx + dy) / 200.0, ang), crit,
-                           sem_puncao=trat.sem_puncao, direcao_armadura=trat.direcao, faces_viga=trat.faces_viga)
+    borda, vazios = None, ()
+    if trat.regra == "sem viga" and not cp_pilar.circular and _sim(_crit(projeto, edificio, "puncao_laje_contorno_aberto", pav.id)):
+        borda, vazios = contorno_da_laje(pav, laje, centro, ang) or (None, ())
+    if borda is not None:
+        avisos.append(f"{pilar.nome}: contorno em volta do pilar, aberto perto do bordo da laje a meia dimensão do pilar e no máximo a 1,5d (hipótese "
+                      "lida nos desenhos do TQS), com o momento M − FSd·e* no centro do contorno aberto (D-2736)")
+    entrada = calc.Entrada(cp_pilar, lj, carregamentos(esf, frozenset() if borda is not None else cp_pilar.livres), calc.ArmaduraPuncao(tipo, phi),
+                           furos_perto(laje, centro, caixa, (dx + dy) / 200.0, ang)
+                           + furos_dos_vazios(vazios, cp_pilar.b, cp_pilar.h, (dx + dy) / 2.0), crit,
+                           sem_puncao=trat.sem_puncao, direcao_armadura=trat.direcao, faces_viga=trat.faces_viga,
+                           contorno_laje=borda, vazios_laje=vazios)
     res = PuncaoPilar(pilar.id, pilar.nome, pav.id, laje.id, pos, centro, entrada, esf, avisos=avisos, angulo=ang,
                       taxas=taxas, origem_taxas=origem, protensao=prot)
     res.resultado = calc.calcular(entrada)

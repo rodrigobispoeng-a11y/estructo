@@ -35,7 +35,6 @@ from estructo.unidades import KN_POR_TF
 
 CM = 100.0
 TOL = 1e-9
-DISTANCIA_PILAR_TQS = 100.0      # cm: PARFOR.DAT do TQS V26, «Distância máx carga de empuxo a pilar cm» = 100
 
 
 def _cm(v: float) -> float:

@@ -800,6 +800,13 @@ def _rodar(seg, larg, z_pe, EI, apoios_e, agua, n, patamar=True):
     return m, r
 
 
+def _governante(resultados, valor):
+    """Índice do resultado que governa entre os cenários de água: o primeiro sem equilíbrio ou, com todos em equilíbrio, o de
+    maior `valor(resultado)`."""
+    falhas = [j for j, r in enumerate(resultados) if not r['convergiu']]
+    return falhas[0] if falhas else max(range(len(resultados)), key=lambda j: valor(resultados[j]))
+
+
 def analise_fase(segment, s, z_pe, EI=None, n=None, alpha_E=DS.ALPHA_E_PADRAO, patamar=None,
                  etapa=None):
     """Viga sobre molas com apoios da fase de um trecho CORTINA (trecho DERIVADO da fase —
@@ -809,7 +816,9 @@ def analise_fase(segment, s, z_pe, EI=None, n=None, alpha_E=DS.ALPHA_E_PADRAO, p
     referência do MDF; `patamar` None = o critério `molas_apoios` dos Critérios ('patamar' →
     elastoplásticas, padrão; 'lineares' → sem limite, como o MOOV — D-153); True/False força.
     ELU com as cargas características (q pleno) nos cenários de água do lado escavado (caso duplo,
-    D-108: governa o de maior Mk); serviço (q·ψ1, combinação frequente) no cenário que governa.
+    D-108) e serviço (q·ψ1, combinação frequente), com a envoltória dos cenários: Mk e o diagrama de M do cenário
+    de maior Mk, Vk e o de V do de maior Vk, a reação de cada apoio do cenário em que ela é maior em módulo, a
+    mobilização do passivo do de menor FS e o deslocamento do de maior δ; um cenário sem equilíbrio reprova a fase.
     Devolve dict(elu, servico (resultados de `viga_molas_apoios`), esforcos (EsforcosApoios), Mk,
     Md, Vk, Vd, gamma_f, reacoes [por apoio: tipo, cota, Rk e Rd por estaca, Rk_m e Rd_m por metro],
     passivo (mobilização: E_disp, E_mob, FS, exigido, estado), deslocamento (δ = máx|y|, limite,
@@ -855,24 +864,26 @@ def analise_fase(segment, s, z_pe, EI=None, n=None, alpha_E=DS.ALPHA_E_PADRAO, p
         svs = [x['sv'] for x in etapa['cadeias']]
         ap_e = [dict(a) for a in etapa['cadeias'][0]['elu']['apoios']]
     else:
-        runs, svs = [], None
+        runs = []
         for cen in cenarios:
             m, r = _rodar(segment, larg, z_pe, EI, ap_e, cen, n, patamar)
             runs.append((cen, m, r))
-    ok = [j for j, x in enumerate(runs) if x[2]['convergiu']]
-    j_gov = max(ok, key=lambda j: runs[j][2]['Mk']) if ok else 0
+        svs = None
+    # um cenário sem equilíbrio governa: a cortina tem de ficar em pé nos dois
+    j_gov = _governante([r for _, _, r in runs], lambda r: r['Mk'])
     cen, m, elu = runs[j_gov]
     zf = m['z_fundo']
     gf = ES.gamma_f_trecho(segment, m['pc'])
     avisos, hip = [], []
     seg_s, psi1, q = FC._segmento_frequente(segment)
-    if svs is not None:
-        sv = svs[j_gov]
-    else:
-        sv = _rodar(seg_s, larg, z_pe, EI, ap_e, cen, n, patamar)[1] if q > 0 else elu
+    if svs is None:
+        svs = [_rodar(seg_s, larg, z_pe, EI, ap_e, x[0], n, patamar)[1] if q > 0 else x[2] for x in runs]
+    sv = svs[_governante(svs, lambda r: r['Mk'])]
+    sv_y = svs[_governante(svs, lambda r: float(np.max(np.abs(r['y']))))]
     # ---- esforços (característicos por estaca; Md = γf·Mk — NBR 8681:2003; NBR 6118:2026 Tab. 11.1)
     if elu['convergiu']:
-        Mk, Vk = elu['Mk'], elu['Vk']
+        elu_V = max((r for _, _, r in runs), key=lambda r: r['Vk'])
+        Mk, Vk = elu['Mk'], elu_V['Vk']
         # item 8.94 (D-224, revisão): com a contribuição da viga, Mk e Vk da estaca = os da análise sem a viga × o alívio medido
         # no MESMO modelo (mola da viga ÷ mola nula) — `verificacao._analisar_com_viga`; os diagramas ficam os da viga sobre molas
         piso = fase.get('piso') or {}
@@ -881,19 +892,20 @@ def analise_fase(segment, s, z_pe, EI=None, n=None, alpha_E=DS.ALPHA_E_PADRAO, p
         if piso.get('Vk') is not None:
             Vk = float(piso['Vk'])
         Md, Vd = gf * Mk, gf * Vk
-        Vmax = max(elu['V'], key=abs)
-        estaca = dict(Mk=Mk, Md=Md, Vk=Vk, Vd=Vd, z=elu['z'], M=elu['M'], z_caso_V=elu['z_V'],
-                      V_caso_V=elu['V'], Mmax=elu['M_sinal'], Vmax=Vmax)
+        Vmax = max(elu_V['V'], key=abs)
+        estaca = dict(Mk=Mk, Md=Md, Vk=Vk, Vd=Vd, z=elu['z'], M=elu['M'], z_caso_V=elu_V['z_V'],
+                      V_caso_V=elu_V['V'], Mmax=elu['M_sinal'], Vmax=Vmax)
         metro = {k: estaca[k] / b for k in ('Mk', 'Md', 'Vk', 'Vd')}
         caso = CasoApoios('viga_apoios', DESCRICAO_CASO, 1., elu['M_sinal'], elu['z_Mmax'],
-                          Vmax, elu['z_Vmax'], Mk, z_pe)
+                          Vmax, elu_V['z_Vmax'], Mk, z_pe)
         # item 8.47c: V = R_h·tg α por estaca, para baixo na parede (estática)
         linhas = c.get('linhas_tirante') or []
         verticais = tuple((a['cota'], a['R'] * math.tan(math.radians(float(linhas[a['linha'] - 1]['alpha'])))) for a in elu['apoios'] if a.get('linha') and not a.get('frouxo'))
-        esf = EsforcosApoios(ATENDE, '', estaca, metro, elu['z_Mmax'], elu['z_Vmax'], gf, [caso],
+        esf = EsforcosApoios(ATENDE, '', estaca, metro, elu['z_Mmax'], elu_V['z_Vmax'], gf, [caso],
                              caso.nome, caso.nome, b, tuple(), origem=ES.origem_trecho(segment),
                              z_pe=z_pe, Mk=Mk, Vk=Vk, Md=Md, Vd=Vd, verticais=verticais)
     else:
+        elu_V = elu
         Mk = Vk = Md = Vd = None
         esf = EsforcosApoios(NAO_ATENDE, 'Viga sobre molas com apoios sem equilíbrio: '
                              + elu['mensagem'], None, None, None, None, gf, [], None, None, b,
@@ -902,9 +914,11 @@ def analise_fase(segment, s, z_pe, EI=None, n=None, alpha_E=DS.ALPHA_E_PADRAO, p
     reacoes = []
     # tração desprezível (resíduo numérico, ex. laje instalada sem acréscimo de carga depois, que sai "−0,0") não gera aviso:
     # só |R| > máx(0,5 kN; 1 % do maior |R| da fase) — pedido do Eng. Rodrigo (13/11/2026): a laje é escora e fica comprimida
-    R_ref = max((abs(a['R']) for a in elu['apoios']), default=0.) if elu['convergiu'] else 0.
+    por_apoio = list(zip(*(r['apoios'] for _, _, r in runs))) if elu['convergiu'] else [(a,) for a in elu['apoios']]
+    R_ref = max((abs(a['R']) for g in por_apoio for a in g), default=0.) if elu['convergiu'] else 0.
     tol_tracao = max(R_TRACAO_DESPREZIVEL, 0.01 * R_ref)
-    for a in elu['apoios']:
+    for grupo in por_apoio:
+        a = max(grupo, key=lambda x: abs(x['R'] or 0.)) if elu['convergiu'] else grupo[0]
         Rk = a['R'] if elu['convergiu'] else None
         reacoes.append(dict(tipo=a['tipo'], cota=a['cota'], z_no=a['z_no'], linha=a.get('linha'),
                             rigida=a['rigidez'] is None, rigidez=a['rigidez_m'],
@@ -922,18 +936,23 @@ def analise_fase(segment, s, z_pe, EI=None, n=None, alpha_E=DS.ALPHA_E_PADRAO, p
             reacoes[-1]['V_tirante'] = reacoes[-1]['T'] * math.sin(al)
         if Rk is None:
             continue
-        if a.get('frouxo'):
+        R_min = min(x['R'] for x in grupo)
+        if any(x.get('frouxo') for x in grupo):
             avisos.append(f'Tirante em z = {_n(a["cota"])} m afrouxou nesta fase: força nula, fora do modelo (só tração, item 8.47b); '
                           'rever pré-carga e rigidez.')
-        elif a['tipo'] not in ('tirante', 'viga_coroamento') and Rk < -tol_tracao:     # 8.94: a viga trabalha nos dois sentidos
+        elif a['tipo'] not in ('tirante', 'viga_coroamento') and R_min < -tol_tracao:     # 8.94: a viga trabalha nos dois sentidos
             avisos.append(f'{a["tipo"].capitalize()} em z = {_n(a["cota"])} m tracionada '
-                          f'({_n(_U.vt(Rk, 'forca_estaca'), _U.ct(1))} {_U.ut('forca_estaca')}): conferir se o apoio resiste à tração ou se a '
+                          f'({_n(_U.vt(R_min, 'forca_estaca'), _U.ct(1))} {_U.ut('forca_estaca')}): conferir se o apoio resiste à tração ou se a '
                           'ligação permite descolar (D-153).')
     # ---- mobilização do passivo (D-153: a ficha não é refeita por equilíbrio-limite com apoios)
     # EC7 DA1-C2: sem a ficha por equilíbrio-limite, vale o Fp dos Critérios sobre o passivo característico (conservador, D-164)
     exigido = float(cc['gamma_ficha'] if cc.get('seguranca', 'Fp') == 'gamma_ficha' else cc['Fp'])
     # E_p,disp = ∫(σp,e − σ0,e) de z_f ao pé (o patamar para a escavação); E_p,mob = Σ reações > 0
-    E_disp, E_mob = float(m['lim_pos_ref'].resultante(0., float(z_pe))), elu['mob_pos']
+    passivos = [(float(mm['lim_pos_ref'].resultante(0., float(z_pe))), r['mob_pos']) for _, mm, r in runs]
+    if elu['convergiu']:
+        E_disp, E_mob = min(passivos, key=lambda x: x[0] / x[1] if x[1] > TOL else math.inf)
+    else:
+        E_disp, E_mob = passivos[j_gov]
     FS = (E_disp / E_mob) if E_mob > TOL else None
     if not elu['convergiu']:
         est_p = NAO_ATENDE
@@ -957,10 +976,10 @@ def analise_fase(segment, s, z_pe, EI=None, n=None, alpha_E=DS.ALPHA_E_PADRAO, p
                       'patamar (passivo pleno mobilizado localmente).')
     # ---- deslocamento (P5.5): só a viga com apoios; combinação frequente; δ = máx|y|
     limite = float(cc['desloc_limite']) * float(c['H'])
-    if sv['convergiu']:
-        ys = np.abs(np.asarray(sv['y']))
+    if sv_y['convergiu']:
+        ys = np.abs(np.asarray(sv_y['y']))
         iy = int(np.argmax(ys))
-        delta, z_delta = float(ys[iy]), float(sv['z'][iy])
+        delta, z_delta = float(ys[iy]), float(sv_y['z'][iy])
         st = DS.status_deslocamento(delta, limite, bool(cc.get('deslocamento_nao_governa', False)))
     else:
         delta = z_delta = None
@@ -985,6 +1004,13 @@ def analise_fase(segment, s, z_pe, EI=None, n=None, alpha_E=DS.ALPHA_E_PADRAO, p
     hip.append(f'Hipótese conservadora (fase "{nome}"): pressão inicial do lado escavado em repouso '
                f'com K0 = 1 − sen φ\' (Jaky) e, nas camadas com c\' > 0, mín(Jaky; ν/(1 − ν)) (D-207) — o menor K0, maior carga '
                f'líquida abaixo do fundo.')
+    if len(runs) > 1:
+        nomes = {'fundo': 'água no fundo da escavação', 'seco': 'lado escavado seco', 'informado': 'nível informado'}
+        hip.append(f'Água do lado escavado (fase "{nome}"): calculados os cenários '
+                   + ' e '.join(f'"{nomes.get(x[0], x[0])}"' for x in runs)
+                   + '; valem o maior momento, o maior cortante, a maior reação de cada apoio, a menor segurança do passivo e o '
+                   'maior deslocamento entre eles.' if elu['convergiu'] else
+                   f'Água do lado escavado (fase "{nome}"): sem equilíbrio no cenário "{nomes.get(cen, cen)}".')
     dois = etapa is not None and bool(etapa.get('dois_lados'))
     if dois:
         hip.append(f'Fase "{nome}": esforços, força nos tirantes e deslocamento pelas molas dos dois lados, a partir do repouso, guardando a deformação plástica entre as etapas. Só a mobilização do passivo, em estado-limite, usa o lado contido no ativo, e é a esse estado que a carga descrita acima se refere.')
@@ -1007,7 +1033,7 @@ def analise_fase(segment, s, z_pe, EI=None, n=None, alpha_E=DS.ALPHA_E_PADRAO, p
                    f'cap. 7. Apoios: {inst}. M, V e deslocamentos acumulados desde o início da obra.')
     mem = list(hip) + [
            f'ELU (cargas características, q pleno): Mk = {_n(_U.vt(Mk or 0., 'momento_estaca'), _U.ct(2))} {_U.ut('momento_estaca')} em z = '
-           f'{_n(elu["z_Mmax"])} m; Vk = {_n(_U.vt(Vk or 0., 'forca_estaca'), _U.ct(2))} {_U.ut('forca_estaca')} em z = {_n(elu["z_Vmax"])} m; '
+           f'{_n(elu["z_Mmax"])} m; Vk = {_n(_U.vt(Vk or 0., 'forca_estaca'), _U.ct(2))} {_U.ut('forca_estaca')} em z = {_n(elu_V["z_Vmax"])} m; '
            f'{elu["n"]} elementos; {elu["plastificados"]} nós no patamar',
            'Reações dos apoios (característica por estaca; por metro ÷ ' + _n(b, 3) + ' m): '
            + '; '.join(f'{tipo_txt(r["tipo"])} z = {_n(r["cota"])} m: Rk = {_n(_U.vt(r["Rk"] or 0., 'forca'), _U.ct(1))} {_U.ut('forca')} '
@@ -1019,5 +1045,5 @@ def analise_fase(segment, s, z_pe, EI=None, n=None, alpha_E=DS.ALPHA_E_PADRAO, p
                 lim_pos=m['lim_pos_ref'],
                 passivo=dict(E_disp=E_disp, E_mob=E_mob, FS=FS, exigido=exigido, estado=est_p,
                              detalhe=det_p),
-                deslocamento=dict(delta=delta, z=z_delta, limite=limite, status=st, psi1=psi1, q=q),
+                deslocamento=dict(delta=delta, z=z_delta, limite=limite, status=st, psi1=psi1, q=q, servico=sv_y),
                 avisos=avisos, hipoteses=hip, memoria=mem)

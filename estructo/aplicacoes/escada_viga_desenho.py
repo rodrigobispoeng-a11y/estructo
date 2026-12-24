@@ -32,8 +32,14 @@ def _uniao(polis):
         cam = [(round(x * k), round(z * k)) for x, z in pol]
         # todos no mesmo sentido: com sentidos opostos, a parte sobreposta se anula e sobra uma linha dentro do concreto
         pc.AddPath(cam if pyclipper.Orientation(cam) else cam[::-1], pyclipper.PT_SUBJECT, True)
-    return [[(x / k, z / k) for x, z in pol]
-            for pol in pc.Execute(pyclipper.CT_UNION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)]
+    uniao = pc.Execute(pyclipper.CT_UNION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
+    # o arredondamento deixa frestas de 1 µm entre o topo da viga e os triângulos, que estão na mesma reta: viravam uma linha
+    # dentro do concreto (D-2805). O contorno cresce e volta 10 µm, que as fecha
+    for d_ in (10, -10):
+        pco = pyclipper.PyclipperOffset(miter_limit=100.0)
+        pco.AddPaths(uniao, pyclipper.JT_MITER, pyclipper.ET_CLOSEDPOLYGON)
+        uniao = pco.Execute(d_)
+    return [[(x / k, z / k) for x, z in pol] for pol in pyclipper.CleanPolygons(uniao, 2.0) if pol]
 
 
 def _faixa_da_viga(arm, apoios=()):
@@ -85,25 +91,33 @@ def _faixa_da_viga(arm, apoios=()):
     return pts
 
 
+def concreto_do_corte(arm, apoios) -> list:
+    """O concreto cortado no eixo da viga, em (s, z): a viga, os apoios com as ligações deles e, na espinha, os degraus
+    e os triângulos, numa peça só."""
+    g = arm.geo
+    faixa = _faixa_da_viga(arm, apoios)
+    polis = [faixa] + [a.retangulo() for a in apoios]
+    for ext in dict.fromkeys(a.extremo for a in apoios):
+        polis += eap._ligacoes(apoios, faixa, ext)
+    if arm.tipo == "Espinha de peixe":
+        s_k, e, placa = g["s_k"], g["e"], arm.espessura
+        for k in range(g["n"] - 1):
+            T = (k + 1) * e
+            polis.append([(s_k[k], T - placa), (s_k[k + 1], T - placa), (s_k[k + 1], T), (s_k[k], T)])
+            if not g["espelho"]:
+                polis.append([(s_k[k], T - placa), (s_k[k + 1], T - placa), (s_k[k], T - placa - e)])
+    return _uniao(polis)
+
+
 def corte_aa(d, arm, apoios) -> None:
     from estructo.aplicacoes import escada_viga as ev
     f, t, g = d.f, d.t, arm.geo
     n0 = len(f.objetos)
     d.ocupacao_desde(n0)
     P = {p.familia: p for p in arm.pecas}
-    faixa = _faixa_da_viga(arm, apoios)
-    polis = [faixa] + [a.retangulo() for a in apoios]
-    for ext in dict.fromkeys(a.extremo for a in apoios):
-        polis += eap._ligacoes(apoios, faixa, ext)
     s_k, e, n = g["s_k"], g["e"], g["n"]
     placa = arm.espessura
-    if arm.tipo == "Espinha de peixe":                  # os degraus cortados no eixo da viga (e os triângulos)
-        for k in range(n - 1):
-            T = (k + 1) * e
-            polis.append([(s_k[k], T - placa), (s_k[k + 1], T - placa), (s_k[k + 1], T), (s_k[k], T)])
-            if not g["espelho"]:
-                polis.append([(s_k[k], T - placa), (s_k[k + 1], T - placa), (s_k[k], T - placa - e)])
-    for pol in _uniao(polis):
+    for pol in concreto_do_corte(arm, apoios):
         f.prim(ed.N_FORMA, "Polilinha", pol, fechada=True)
     if arm.tipo == "Balanço":
         # os degraus ficam atrás da viga lateral: a projeção deles em linha pontilhada (pedido de 23/11/2026)

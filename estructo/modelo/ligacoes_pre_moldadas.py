@@ -7,14 +7,22 @@ depois da solidarização a ligação transmite momento, e só para as cargas qu
   dado na ponta («Articular um trecho» ou o engaste parcial da viga) ou o padrão do edifício, em critério;
 - solidarizada na montagem: o mesmo fator em todos os casos; a peça em balanço, que sem isso não para em pé, engasta.
 Onde a peça passa inteira sobre o apoio não há ligação: a viga é contínua. A viga moldada no local segue as regras dela.
+
+PRE.6b (D-2837 a D-2839): a peça assenta fora do eixo do apoio, no consolo, na aba ou em metade do topo. A ligação traz o ponto
+de apoio (`APOIO`), e a análise vai do eixo até ele por barra rígida, em todas as cargas: o pilar recebe R·e, e a viga de apoio, torção.
 """
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 
 from estructo.modelo.elementos import NA_MONTAGEM, PELA_CAPA, SOLTA
 
 ROTULA_NO_PESO = "rotula_no_peso"       # chave da ligação que gira livre só no caso do peso próprio
+APOIO = "apoio"                         # chave: abscissa (m) do ponto em que a peça assenta; None = no eixo, como a moldada no local
+VIGA_DE_APOIO = "viga_de_apoio"         # chave: id da viga que recebe a peça fora do eixo e por isso torce
+DIVISOR_DA_VIGA_TORCIDA = 1.0 / 0.15    # rigidez à torção da viga fissurada, 15 % da elástica (NBR 6118:2023, 14.6.6.2; D-2839)
+JUNTO = 1e-3                            # m; ponto de apoio que ainda é o eixo
 PERTO = 1.0                             # m, da articulação informada ao apoio (a tolerância de `articulacao.barra_da_ponta`)
 NO_APOIO = 0.05                         # m, folga dos nós da ponta em volta do apoio
 
@@ -45,21 +53,28 @@ def ligacoes(edificio, pavimento_id: str, ocorrencia: int, criterios=()) -> dict
     `Viga.articulacoes`, com a marca `ROTULA_NO_PESO`. A viga moldada no local não aparece."""
     from estructo.modelo import pecas_pre_moldadas as pc
     from estructo.modelo.pre_moldado import e_pre_moldado
+    from estructo.vigas.entrada import PILAR
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
     if pav is None or not e_pre_moldado(edificio) or not any(pc._pre_moldada(v) for v in pav.vigas):
         return {}
     vertical, lateral, folga = (pc._criterio(f"pre_moldados_{c}", edificio, criterios)
                                 for c in ("engaste_vigas", "engaste_lateral_vigas", "folga_viga"))
+    fracao = pc._criterio("pre_moldados_ponto_de_apoio", edificio, criterios)
     achada = next(((vista, planta, terminam) for vista, planta, terminam, indices in pc.leituras(edificio, pav)
                    if ocorrencia in indices), None)
     if achada is None:
         return {}
+    vista, planta, _terminam = achada
+    familias = {f.id: f for f in edificio.familias_consolo}
+    consolos = tuple((c, familias[c.familia_id]) for c in planta.consolos if c.familia_id in familias)
+    vigas = {v.nome: v.id for v in planta.vigas}
+    ids = vigas | {q.nome: q.id for q in vista.pilares if not q.ficticio}
     saida: dict[str, list[dict]] = {}
     for viga, entrada, recebem, auxiliar in pc.entradas_da_planta(*achada):
         entrada = pc.com_as_vigas_de_apoio(viga, entrada, recebem, auxiliar)
         no_plano = math.cos(entrada.inclinacao) if entrada.inclinacao else 1.0
         achadas = []
-        for p, q, *_corte in pc.vaos_da_viga(viga, entrada, recebem, folga, auxiliar):
+        for p, q, x0, x1, *_dentes in pc.vaos_da_viga(viga, entrada, recebem, folga, auxiliar):
             balanco = pc._em_balanco(entrada, p, q)
             for ponta, lado, de_la in ((p, "inicio", pc.DEPOIS), (q, "fim", pc.ANTES)):
                 if ponta.apoio is None:
@@ -69,9 +84,50 @@ def ligacoes(edificio, pavimento_id: str, ocorrencia: int, criterios=()) -> dict
                 else:
                     s = ponta.apoio.centro
                 face = max(s, ponta.apoio.s1) if lado == "inicio" else min(s, ponta.apoio.s0)
-                achadas.append((s * no_plano, face * no_plano, lado, balanco))
-        saida[viga.id] = [_ligacao(viga, s, face, lado, entrada.comprimento * no_plano, [x[0] for x in achadas if x[2] == lado],
-                                   balanco, vertical, lateral) for s, face, lado, balanco in achadas]
+                assenta = None if entrada.inclinacao else _ponto_de_apoio(
+                    vista, planta, viga, entrada, recebem, ponta, lado, (x0, x1), consolos, ids.get(ponta.apoio.nome, ""), folga, fracao)
+                na_viga = ponta.apoio.tipo != PILAR and assenta is not None and abs(assenta - s) > JUNTO
+                achadas.append((s * no_plano, face * no_plano, lado, balanco, {APOIO: assenta, VIGA_DE_APOIO:
+                                vigas.get(ponta.apoio.nome, "") if na_viga else ""}))
+        saida[viga.id] = [{**_ligacao(viga, s, face, lado, entrada.comprimento * no_plano, [x[0] for x in achadas if x[2] == lado],
+                                      balanco, vertical, lateral), **onde} for s, face, lado, balanco, onde in achadas]
+    return saida
+
+
+def _ponto_de_apoio(vista, planta, viga, entrada, recebem, ponta, lado: str, peca: tuple, consolos, apoio_id: str, folga: float,
+                    fracao: float) -> float | None:
+    """m, abscissa em que a peça assenta (ADR-0022, 3): a `fracao` do consolo ou da aba, a partir da face; no topo, o meio da
+    área em que ela encosta. None na face sem consolo: não há onde assentar, e a consistência acusa."""
+    from estructo.modelo import apoios_pre_moldados as ap
+    from estructo.modelo import pecas_pre_moldadas as pc
+    a, de_la, sentido = ponta.apoio, *((pc.DEPOIS, 1.0) if lado == "inicio" else (pc.ANTES, -1.0))
+    aqui = pc.encontro(viga, entrada, a, recebem)
+    if ponta.na_aba:
+        return ponta.s + sentido * fracao * aqui.abas[pc.LADOS.index(de_la)]
+    if not ponta.na_face:
+        r0, r1 = aqui.recuos if aqui is not None else (0.0, 0.0)
+        return (max(peca[0], a.s0 + r0) + min(peca[1], a.s1 - r1)) / 2
+    faces = ap.face_do_apoio(SimpleNamespace(pontos=list(entrada.eixo)), entrada, a, de_la)
+    achado = ap.consolo_na_face(vista, planta, consolos, apoio_id, faces[0], folga) if faces and apoio_id else None
+    return ponta.s + sentido * fracao * achado[1].comprimento if achado is not None else None
+
+
+def vigas_torcidas(ligacoes_da_planta: dict) -> frozenset[str]:
+    """As vigas que recebem outra fora do eixo. A torção delas é de equilíbrio (NBR 6118:2023, 17.5.1.2)."""
+    return frozenset(a[VIGA_DE_APOIO] for lista in ligacoes_da_planta.values() for a in lista if a.get(VIGA_DE_APOIO))
+
+
+def bracos(ligacoes_da_viga, apoios) -> dict[tuple, dict]:
+    """{(chave do nó de apoio, lado): ligação} das que assentam fora do eixo. `apoios` = [(chave, s0, s1)] dos nós de apoio da viga na
+    análise; vale o mais perto do apoio da peça."""
+    saida = {}
+    for a in ligacoes_da_viga or ():
+        if a.get(APOIO) is None:
+            continue
+        longe, _i, chave = min(((max(s0 - a["s"], a["s"] - s1, 0.0), i, k) for i, (k, s0, s1) in enumerate(apoios)),
+                               default=(math.inf, 0, None))
+        if longe <= PERTO:
+            saida[(chave, a["lado"])] = a
     return saida
 
 

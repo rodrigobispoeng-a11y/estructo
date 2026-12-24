@@ -41,7 +41,7 @@ from dataclasses import dataclass, replace
 
 from estructo.analitico import grelha
 from estructo.analitico import esforcos_muro as esm
-from estructo.analitico import contrato as ct
+from estructo.analitico import contrato as ct, rampas
 from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
 from estructo.analitico.cargas import MOTIVO_MOMENTO_ESCADA, PAPEL_NO_PILAR
 from estructo.analitico.solver import nucleo as nu
@@ -636,7 +636,8 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
             if m in apoio:
                 o = apoio[m].origem[0]
                 tipo = {"apoio_muro_grelha": "muro", "apoio_muro_isolado": "muro_isolado",
-                        grelha.MOTIVO_BASE_ELASTICA: "solo"}.get(o.motivo, "solo" if tem_estaca(apoio[m]) else "pilar")
+                        grelha.MOTIVO_BASE_ELASTICA: "solo", rampas.MOTIVO_APOIO_RAMPA: "solo"}.get(
+                            o.motivo, "solo" if tem_estaca(apoio[m]) else "pilar")
                 return (tipo, o.elemento_id)
         if da_viga.get(no_id):
             return ("viga", min(da_viga[no_id], key=chave_barra), no_id)

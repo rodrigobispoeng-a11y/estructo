@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from estructo.analitico import rampas
 from estructo.geometria import poligonos as pg
 from estructo.modelo import desnivel_do_nivel
 from estructo.modelo import escadas as esc
@@ -118,6 +119,8 @@ def pontas(edificio, pelos_patamares: bool = True) -> list[PontaEscada]:
                                               ("topo", linhas[1], r.desnivel_fim)):
                     z = inst.cota - float(desnivel)
                     alvo = _grelha_na_cota(grelhas, z)
+                    if pelos_patamares:                  # D-2880; `patamares_soltos` lê as pontas sem as rampas
+                        alvo = rampas.grelha_da_ponta(edificio, alvo, linha)
                     braco = sum(faixa) / 2 if faixa is not None and esc.tipo(r) == "Balanço" else 0.0
                     saida.append(PontaEscada(escada.id, r.nome, escada.revisao, pav.id, inst.indice, nome,
                                              (tuple(linha[0]), tuple(linha[1])), z, alvo, braco,

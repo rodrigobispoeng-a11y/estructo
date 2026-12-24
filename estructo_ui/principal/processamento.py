@@ -451,10 +451,11 @@ class ProcessamentoMixin:
             vc.registrar(self.central, self.projeto, e, [vp.resultado_central(pid)
                                                          for pid, pp in self.processamentos_vigas.items()
                                                          for vp in pp.vigas.values()])
-            grelhas = {p.nome: self.processamentos_vigas[p.id].snapshot.diagnosticos
+            grelhas = {p.nome: (*self.processamentos_vigas[p.id].snapshot.diagnosticos,
+                                *self.processamentos_vigas[p.id].deslocamentos_absurdos)
                        for p in e.pavimentos if p.id in self.processamentos_vigas}
             resolvido = getattr(r.pilares, "portico", None)
-            portico = resolvido[0].diagnosticos if resolvido is not None else ()
+            portico = () if resolvido is None else (*resolvido[0].diagnosticos, *getattr(resolvido, "deslocamentos_absurdos", ()))
             av.montar_central(self.projeto, e, {av.ANALISE: ca.diagnosticos_do_global(grelhas, portico)}, self.central,
                               modelo=False)
         if r.pilares is not None:

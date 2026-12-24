@@ -303,6 +303,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             lp.erro = str(erro)
             continue
         lp.avisos += lp.dimensionamento.avisos + lp.armacao.avisos
+    from estructo.analitico import rampas
     from estructo.modelo import desnivel_do_nivel
     separa = bool(_crit(projeto, edificio, "lajes_desnivel_negativo_separado", pav.id))
     _continuidades(res, par, submultiplo, minimo,
@@ -313,7 +314,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                    float(_crit(projeto, edificio, "lajes_desnivel_negativo_minimo", pav.id)) if separa else None,
                    dobra_viga, {v.id: (float(v.h), desnivel_do_nivel(pav, getattr(v, "nivel_auxiliar", 0))
                                        + float(getattr(v, "dfs", 0.0) or 0.0)) for v in pav.vigas},
-                   fap.Percentuais(*par.negativo_percentuais) if par.negativo_percentuais is not None else None)
+                   fap.Percentuais(*par.negativo_percentuais) if par.negativo_percentuais is not None else None,
+                   rampas.juntas(edificio, pavimento_id, ocorrencia))
     from estructo.lajes import transversais_bloco as tb
     tb.negativas(res, par, {"negativo_submultiplo": submultiplo, "negativo_minimo_cm": minimo,
                             "negativo_dobra_viga_cm": dobra_viga, "negativo_dobra_no_vao": False},
@@ -1157,10 +1159,10 @@ def _no_painel(contorno, painel) -> bool:
 
 def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobra_vao: bool = True,
                    ancoragem: bool = False, topos: dict | None = None, desnivel_minimo: float | None = None,
-                   dobra_viga: int = 15, vigas: dict | None = None, percentuais=None) -> None:
+                   dobra_viga: int = 15, vigas: dict | None = None, percentuais=None, juntas=frozenset()) -> None:
     """Fatia 3 (22/11/2026): um negativo por viga comum a duas lajes processadas, na laje de nome menor; a outra só
     deixa de ter o negativo de borda daquele lado. Vizinha sem processamento: aviso (o lado fica sem negativo).
-    `percentuais` (`faixas_apoio.Percentuais`): entre maciças, as faixas do apoio como o TQS (D-2468; None: o pico)."""
+    `juntas`: pares {rampa, patamar} que se encontram na mesma cota (D-2880). `percentuais` (`faixas_apoio.Percentuais`): entre maciças, as faixas do apoio como o TQS (D-2468; None: o pico)."""
     feitas = set()
     for lp in sorted(res.lajes.values(), key=lambda x: x.nome):
         if lp.armacao is None:
@@ -1235,7 +1237,7 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
 
                 cam = dimensionar(lp.momentos.negativo.get(lado, 0.0), lb.momentos.negativo.get(lado_b, 0.0))
                 linhas = fap.linhas_do_apoio(lp.momentos.faixas.get(lado, []), lb.momentos.faixas.get(lado_b, []))
-                degrau = abs((topos or {}).get(lp.laje_id, 0.0) - (topos or {}).get(ap.vizinha_id, 0.0))
+                degrau = 0.0 if par_id in juntas else abs((topos or {}).get(lp.laje_id, 0.0) - (topos or {}).get(ap.vizinha_id, 0.0))
                 # na viga de desnível o negativo são duas barras ancoradas nela (D-1166): fica o pico
                 if percentuais is not None and linhas and not (
                         desnivel_minimo is not None and degrau >= desnivel_minimo - 1e-9 and degrau > 1e-3):
@@ -1255,7 +1257,7 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                                        1.0, "CA-60" if par.fyk >= 600 else "CA-50", True)
                             for c in (cam, *(agrupado.lados.values() if agrupado is not None else ()))) / 1000.0
             topos = topos or {}
-            desnivel = abs(topos.get(lp.laje_id, 0.0) - topos.get(ap.vizinha_id, 0.0))
+            desnivel = 0.0 if par_id in juntas else abs(topos.get(lp.laje_id, 0.0) - topos.get(ap.vizinha_id, 0.0))
             if desnivel_minimo is not None and not capa and desnivel >= desnivel_minimo - 1e-9 and desnivel > 1e-3:
                 # FR.4c (procedimento França 9504, D-1166): duas barras ancoradas na viga de desnível
                 from estructo.concreto import ancoragem as anc

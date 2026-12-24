@@ -45,7 +45,7 @@ from collections import defaultdict
 from dataclasses import replace
 
 from estructo.analitico import apoio_da_peca as adp
-from estructo.analitico import contrato as ct, temperatura
+from estructo.analitico import contrato as ct, rampas, temperatura
 from estructo.cargas import somatorios as som
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos as sol
@@ -67,8 +67,10 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     nivel = next((p.valor for p in snap.parametros if p.chave == "nivel_auxiliar"), 0)
 
+    das_rampas = rampas.grupo(edificio, pavimento_id, ocorrencia)          # D-2880
+
     def do_nivel(x) -> bool:
-        return getattr(pt.ler(x, pavimento_id, ocorrencia), "nivel_auxiliar", 0) == nivel
+        return rampas.nivel_na_grelha(pt.ler(x, pavimento_id, ocorrencia), das_rampas) == nivel
     totais = _totais(s)
     cargas, diag = [], []
     geo = _Geometria(snap)
@@ -458,9 +460,10 @@ def _sobre_laje(edificio, grelha, ponto) -> bool:
     """O ponto fica numa laje da grelha (planta, ocorrência, nível)."""
     pav_id, k, nivel = grelha
     pav = next(p for p in edificio.pavimentos if p.id == pav_id)
+    das_rampas = rampas.grupo(edificio, pav_id, k)
     for laje in pav.lajes:
         r = pt.ler(laje, pav_id, k)
-        if getattr(r, "nivel_auxiliar", 0) == nivel and len(r.contorno) >= 3 and \
+        if rampas.nivel_na_grelha(r, das_rampas) == nivel and len(r.contorno) >= 3 and \
                 pg.ponto_no_poligono(ponto, [tuple(map(float, q)) for q in r.contorno]) != pg.FORA:
             return True
     return False

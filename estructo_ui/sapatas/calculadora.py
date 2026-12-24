@@ -19,7 +19,9 @@ from estructo_ui.exportar_calculadora import Exportador
 from estructo_ui.ferramenta_isolada import ATUALIZADO as _ATUALIZADO
 from estructo_ui.ferramenta_isolada import (
     CabecalhoFerramenta, FaixaInfo, SecaoRecolhivel, aplicar_estilo, botao_principal, cartao)
+from estructo_ui.janelas import cenas_calculadoras as cenas
 from estructo_ui.janelas.croqui_calculadora import CroquiSapata
+from estructo_ui.janelas.esquema_3d import QuadroEsquema
 from estructo_ui.sapatas.calculo_modelo import JanelaSapataDoModelo
 
 
@@ -115,7 +117,7 @@ class CalculadoraSapata(QWidget):
         col.setSpacing(10)
         # AB.3 (06/12/2026): planta e corte da sapata no alto, vivos com os campos
         self.croqui = CroquiSapata()
-        col.addWidget(cartao(self.croqui, "Esquema"))
+        col.addWidget(cartao(QuadroEsquema(self.croqui, lambda: cenas.sapata(self.croqui), "Planta e corte"), "Esquema"))
         for sec in self.secoes.values():
             col.addWidget(sec)
         self._lugar_esforcos = QVBoxLayout()

@@ -121,7 +121,7 @@ def ler_coeficientes(conteudo: bytes | str) -> dict[str, dict]:
     pares = _pares(texto)
     saida: dict[str, dict] = {}
     for i, (v, r) in enumerate(pares):
-        if not r.startswith("(0)car") or v != "0":
+        if not r.startswith("(0)car") or v not in ("0", "2", "4"):     # 2 temperatura, 4 retração (TR.3)
             continue
         j = i + 1
         if j < len(pares) and pares[j][1].startswith("vers"):
@@ -164,6 +164,14 @@ def criterios_do_carrpor(pasta) -> dict[str, float]:
     acid = casos.get("ACID")
     if acid is not None:
         out.update(psi0_variavel=acid["psi0"], psi1_variavel=acid["psi1"], psi2_variavel=acid["psi2"])
+    from estructo.criterios import POR_CHAVE
+    for caso, chaves in (("TEMP", {"gama_f": "gama_temperatura", "psi0": "psi0_temperatura", "psi1": "psi1_temperatura",
+                                   "psi2": "psi2_temperatura"}),
+                         ("RETR", {"gama_f": "gama_retracao", "gama_f_fav": "gama_retracao_favoravel"})):   # TR.3
+        for lido, chave in chaves.items():
+            v = casos.get(caso, {}).get(lido)
+            if v is not None and abs(v - POR_CHAVE[chave].padrao) > 1e-9:
+                out[chave] = v
     perm = [c for n, c in casos.items() if n in ("PP", "PERM")]
     if perm and not any(c.get("favoravel") for c in perm) and all("gama_f" in c for c in perm):
         out["gama_g_favoravel"] = max(c["gama_f"] for c in perm)

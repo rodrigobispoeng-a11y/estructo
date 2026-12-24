@@ -217,6 +217,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "armadura de flexão (a mínima fica sem o fator 2A/(A + W))", "Sapatas", True, 0.0, 0.0,
                       "adimensional", "DIMSAP.LST do TQS da obra-padrão: S5 As Y = ρmín·Ac (D-2439)", _B_ESC,
                       ("dimensionamento de sapatas",), tipo="sim/não"),
+    # D-2499 (24/12/2026): o momento do dimensionamento em kN·m a 10 kN/tf, com fck e fyk a 9,80665 (D-2430)
+    DefinicaoCriterio("sapatas_momento_10kn_tf_tqs", "Sapatas: armadura de flexão com o momento a 10 kN por tf (sim, "
+                      "como o TQS: 2 % a mais; não, a 9,80665)", "Sapatas", True, 0.0, 0.0, "adimensional",
+                      "DIMSAP.LST do TQS: Mdmin e As,calc de 23 sapatas (D-2499)", _B_ESC,
+                      ("dimensionamento de sapatas",), tipo="sim/não"),
     # D-725 (28/11/2026): limite da distorção angular entre pilares na bacia de recalques, β ≤ 1/n; 1/500 de Skempton &
     # MacDonald (1956) e Bjerrum (1963), o padrão do SapataCalc (`distortion_limit`)
     DefinicaoCriterio("fundacoes_distorcao_limite", "Fundações: distorção angular admissível (1/n, informe n)",
@@ -264,6 +269,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "sapatas_s1_recua_colar": ("Fundações",),                          # D-2366
     "sapatas_flexao_pressao_bruta": ("Fundações",),                    # D-2366
     "sapatas_ceb70_so_calculo": ("Fundações",),                        # D-2439
+    "sapatas_momento_10kn_tf_tqs": ("Fundações",),                     # D-2499
     "fundacoes_materiais_kgf_tqs": ("Fundações",),                     # D-2430
     "fundacoes_envoltoria_elastico_com_transicao": ("Fundações",),     # D-2022
 }

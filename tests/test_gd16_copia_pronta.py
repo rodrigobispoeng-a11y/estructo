@@ -28,7 +28,7 @@ def test_copia_pronta_igual_a_copia_da_aba(monkeypatch):
     esperado = molde._copias()
     assert molde.aprontar() is True and molde.tem_pronto()
     assert molde.aprontar() is False                  # uma cópia pronta por vez
-    pronto = molde._pronto
+    pronto = molde._prontos[0]
     g1 = molde.grupo()
     assert g1 is pronto and not molde.tem_pronto() and avisos == [molde]
     g2 = molde.grupo()                                # sem a pronta: copia na hora, como antes (e avisa de novo)

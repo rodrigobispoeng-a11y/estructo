@@ -1,4 +1,4 @@
-# PRE.16f — Vista 3D da peça e estribos na elevação armada (24/12/2026)
+## 24/12/2026 — PRE.16f — Vista 3D da peça e estribos na elevação armada
 
 - **O que mudou:** a fôrma da viga e do pilar pré-moldados ganha a vista 3D com as alças, o símbolo do centro de gravidade e a posição dele; a elevação armada da viga mostra cada
   estribo e cada camada de laço.

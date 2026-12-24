@@ -141,6 +141,8 @@ def main() -> None:
     p.add_argument("--malha", type=float, default=1.0)
     p.add_argument("--camadas", type=int, default=2)
     a = p.parse_args()
+    if a.camadas < 2 or a.camadas % 2:
+        p.error("--camadas: número par (a carga e os apoios ficam no plano médio)")
     e = MODELOS[a.modelo]
     m, casos = an.analisar(e, tamanho=an.tamanho_da_malha(e) * a.malha)
     r = an.combinar(casos, {"G": 1.4, "Q": 1.4})

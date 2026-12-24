@@ -119,7 +119,8 @@ def verificacoes_do_topo(topo, a, fuste: float) -> tuple[ar.Verificacao, ...]:
     from estructo import unidades as un
     from estructo.fundacoes import topo_tubulao as tt
     n = un.formatar_numero
-    saida = [ar.Verificacao(f"Contato do pilar {c.pilar} no topo do fuste: σ máxima", f"{n(c.sigma / 1000.0, 1)} MPa" + (f" ({c.combinacao})" if c.combinacao else ""),
+    saida = [ar.Verificacao(f"Contato do pilar {c.pilar} no topo do fuste: σ máxima", f"{n(c.sigma / 1000.0, 1)} MPa" + (f" ({c.combinacao})" if c.combinacao else "")
+                            + ("; em alguma combinação, parte da seção traciona" if c.tracionado else ""),
                             f"≤ {n(c.limite / 1000.0, 1)} MPa ({n(c.fator, 2)}·fcd)", c.atende, "NBR 6118, 21.2.1") for c in topo.contatos]
     if a is not None:
         tem, pede = tt.as_da_fretagem(a, fuste), tt.as_necessaria(topo.tracao)
@@ -137,7 +138,7 @@ def com_o_topo(res, par, cargas, adotada, base, topo, wk=None, bitolas_estribo=N
         if not adotada.comprimento_m:
             adotada = replace(adotada, comprimento_m=ar.verificar(res, adotada, par, cargas, wk).comp_adotado)
         final = tt.estribos(adotada, fuste, topo.tracao, lambda a: all(v.ok for v in ar.verificar(res, a, par, cargas, wk).verificacoes
-                                                                      if not v.item.startswith("Compressão: Fz")), bitolas_estribo)
+                                                                      if not v.item.startswith(ar._FORA_DO_ARRANJO)), bitolas_estribo)
     return ArmaduraDoFuste(final, ar.verificar(res, final or adotada or base, par, cargas, wk), verificacoes_do_topo(topo, final or adotada, fuste))
 
 

@@ -13,6 +13,8 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import lru_cache
+from itertools import combinations
 
 from estructo.fundacoes.blocos.bielas import _sigma_linear
 from estructo.fundacoes.blocos.uma_estaca import FATOR_FENDILHAMENTO
@@ -44,7 +46,7 @@ class Contato:
     sigma: float                          # kPa, a máxima
     fator: float                          # √(Ac1/Ac0)
     limite: float                         # kPa
-    tracionado: bool                      # parte da seção do pilar traciona
+    tracionado: bool                      # parte da seção do pilar traciona; em `Topo`, em alguma combinação
 
     @property
     def aproveitamento(self) -> float:
@@ -79,11 +81,37 @@ def fator_do_contato(secao, fuste: float) -> float:
     return min(max(k, 1.0), FATOR_MAX)
 
 
-def menor_largura(secao) -> float:
-    """m, a menor distância entre duas retas paralelas a um lado que contêm a seção."""
-    n, menor = len(secao), math.inf
-    for i in range(n):
-        (x0, y0), (x1, y1) = secao[i], secao[(i + 1) % n]
+@lru_cache(maxsize=256)
+def fatores_do_contato(secoes: tuple, fuste: float) -> tuple[float, ...]:
+    """O de cada seção, com todas ampliadas ao mesmo tempo: as áreas Ac1 de dois pilares não se sobrepõem."""
+    fatores = [fator_do_contato(s, fuste) for s in secoes]
+
+    def juntas(a, b, k) -> bool:
+        return pg.area_comum(_ampliada(a, k), _ampliada(b, k)) > 1e-9
+    for i, a in enumerate(secoes):
+        for j in range(i):
+            b, menor, maior = secoes[j], 1.0, max(fatores[i], fatores[j])
+            if not juntas(a, b, maior):
+                continue
+            if juntas(a, b, menor):
+                maior = menor
+            for _ in range(30 if maior > menor else 0):
+                meio = (menor + maior) / 2.0
+                menor, maior = (menor, meio) if juntas(a, b, meio) else (meio, maior)
+            fatores[i], fatores[j] = min(fatores[i], menor), min(fatores[j], menor)
+    return tuple(fatores)
+
+
+def _ampliada(secao, k: float) -> list:
+    cx, cy = pg.centroide(secao)
+    return [(cx + k * (x - cx), cy + k * (y - cy)) for x, y in secao]
+
+
+@lru_cache(maxsize=256)
+def menor_largura(secao: tuple) -> float:
+    """m, a menor distância entre duas retas paralelas que contêm a seção: uma delas passa por dois vértices."""
+    menor = math.inf
+    for (x0, y0), (x1, y1) in combinations(secao, 2):
         lado = math.hypot(x1 - x0, y1 - y0)
         if lado > TOL:
             d = [((x - x0) * (y1 - y0) - (y - y0) * (x1 - x0)) / lado for x, y in secao]
@@ -91,13 +119,13 @@ def menor_largura(secao) -> float:
     return menor
 
 
-def contato(carga: CargaDoPilar, fuste: float, fcd: float, combinacao: str = "") -> Contato:
-    """`fcd` (kPa) do fuste."""
+def contato(carga: CargaDoPilar, fuste: float, fcd: float, combinacao: str = "", fator: float | None = None) -> Contato:
+    """`fcd` (kPa) do fuste. `fator`: √(Ac1/Ac0); None, o do pilar sozinho no fuste."""
     cx, cy = pg.centroide(carga.secao)
     local = [(x - cx, y - cy) for x, y in carga.secao]
     c0, c1, c2, *_ = _sigma_linear(local, carga.n, carga.mx, carga.my)
     sigmas = [c0 + c1 * x + c2 * y for x, y in local]
-    k = fator_do_contato(carga.secao, fuste)
+    k = fator_do_contato(carga.secao, fuste) if fator is None else fator
     return Contato(carga.pilar, combinacao, float(carga.n), float(max(max(sigmas), 0.0)), k, k * fcd, bool(min(sigmas) < -1e-6))
 
 
@@ -109,15 +137,18 @@ def tracao_da_fretagem(cargas, fuste: float) -> float:
 def verificar(combinacoes: dict[str, list[CargaDoPilar]], fuste: float, fcd: float) -> Topo:
     """`combinacoes`: {nome: os pilares nela}, de ELU. ValueError sem carga."""
     piores: dict[str, Contato] = {}
+    tracionados = set()
     for nome, cargas in combinacoes.items():
-        for carga in cargas:
-            c = contato(carga, fuste, fcd, nome)
+        for carga, k in zip(cargas, fatores_do_contato(tuple(c.secao for c in cargas), fuste)):
+            c = contato(carga, fuste, fcd, nome, k)
+            if c.tracionado:
+                tracionados.add(c.pilar)
             if carga.pilar not in piores or c.sigma > piores[carga.pilar].sigma:
                 piores[carga.pilar] = c
     if not piores:
         raise ValueError("sem a carga do pilar no topo do fuste")
     tracao, nome = max((tracao_da_fretagem(cargas, fuste), nome) for nome, cargas in combinacoes.items())
-    return Topo(tuple(piores.values()), tracao, nome)
+    return Topo(tuple(replace(c, tracionado=c.pilar in tracionados) for c in piores.values()), tracao, nome)
 
 
 # ------------------------------------------------------------------------------------------------ estribos do topo
@@ -131,9 +162,9 @@ def primeiro_estribo(a) -> float:
 
 
 def no_topo(a, fuste: float) -> int:
-    """Quantos estribos da gaiola ficam na altura D abaixo do topo do fuste."""
+    """Quantos estribos da gaiola ficam na altura D abaixo do topo do fuste e dentro da gaiola, que para no cobrimento do fundo."""
     primeiro, s = primeiro_estribo(a), a.s_topo_cm if a.n_topo else a.s_cm
-    na_altura = math.floor((min(100.0 * fuste, 100.0 * (a.comprimento_m or math.inf)) - primeiro) / s + 1e-6) + 1
+    na_altura = math.floor((min(100.0 * fuste, 100.0 * (a.comprimento_m or math.inf) - a.cobrimento_cm) - primeiro) / s + 1e-6) + 1
     return min(na_altura, a.n_topo) if a.n_topo else na_altura
 
 

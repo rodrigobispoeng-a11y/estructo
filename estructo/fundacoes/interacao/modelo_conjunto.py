@@ -344,6 +344,8 @@ def _tubuloes(projeto, edificio, portico, modelo: ModeloConjunto, bitolas, do_es
         topo, aviso = None, ()
         try:
             topo = _topo_do_tubulao(edificio, *do_modelo[e.id], acoes, d.geometria.fuste, 1000.0 * res.estrutural.fck / res.estrutural.gama_c)
+            aviso = tuple(f"contato do pilar {c.pilar} no topo: em alguma combinação, parte da seção traciona; a tensão é a da seção não fissurada e pode ficar abaixo "
+                          "da real" for c in topo.contatos if c.tracionado)
         except (ValueError, ZeroDivisionError, np.linalg.LinAlgError) as erro:
             aviso = (f"contato do pilar e fretagem do topo não verificados: {erro}",)
         modelo.tubuloes = tuple(replace(x, topo=topo, avisos=(*x.avisos, *aviso)) if x.id == e.id else x for x in modelo.tubuloes)

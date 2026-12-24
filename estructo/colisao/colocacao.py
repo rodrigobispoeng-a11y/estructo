@@ -1699,7 +1699,7 @@ def _base_do_tubulao(t: dict, cobrimento: float):
 
 def _estaca(doc) -> Colocacao:
     dados = (doc.aplicacao or {}).get("dados")
-    if dados is None:
+    if dados is None or (doc.aplicacao["tipo"] == "tubulao" and not dados.get("tubulao")):
         raise ValueError("documento da estaca sem a geometria da armação (refaça o detalhe)")
     barras, hosp, contatos = barras_estaca(dados)
     marcas = _objetos_por_marca(doc)

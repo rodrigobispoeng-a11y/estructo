@@ -43,6 +43,15 @@ def test_tensao_de_contato():
     assert not tt.contato(tt.CargaDoPilar("P1", _ret(0.30, 0.40), 2800.0), 1.0, FCD).atende                         # 23 333 > 22 727
 
 
+def test_dois_pilares_nao_dividem_a_mesma_area():
+    """20 × 20 em x = ±0,15: as áreas ampliadas se tocam em 0,10·k = 0,15, k = 1,5, abaixo do que cabe no fuste. O terceiro, longe, fica com o dele."""
+    a, b, c = _ret(0.20, 0.20, -0.15), _ret(0.20, 0.20, 0.15), _ret(0.10, 0.10, 0.0, 0.42)
+    assert tt.fatores_do_contato((a, b), 1.0) == pytest.approx((1.5, 1.5), abs=1e-4)
+    assert tt.fatores_do_contato((a, b, c), 1.0)[2] == pytest.approx(tt.fator_do_contato(c, 1.0))
+    topo = tt.verificar({"ELU1": [tt.CargaDoPilar("P1", a, 1120.0), tt.CargaDoPilar("P2", b, 1120.0)]}, 1.0, FCD)
+    assert not topo.atende and topo.contatos[0].limite == pytest.approx(1.5 * FCD, rel=1e-4)                       # 28,0 contra 17,0 MPa
+
+
 # ------------------------------------------------------------------------------------------------ fretagem
 def test_tracao_da_fretagem():
     """T = 0,25·N·(1 − a/D), a = a menor largura: 0,25·2000·(1 − 0,30) = 350 kN. Dois pilares: a soma. Girado 30°, o mesmo."""
@@ -51,7 +60,9 @@ def test_tracao_da_fretagem():
     assert tt.tracao_da_fretagem([a], 1.0) == pytest.approx(350.0)
     assert tt.tracao_da_fretagem([a, b], 1.0) == pytest.approx(350.0 + 0.25 * 400.0 * 0.8)
     c, s = math.cos(math.pi / 6), math.sin(math.pi / 6)
-    assert tt.menor_largura([(c * x - s * y, s * x + c * y) for x, y in _ret(0.30, 0.40)]) == pytest.approx(0.30)
+    assert tt.menor_largura(tuple((c * x - s * y, s * x + c * y) for x, y in _ret(0.30, 0.40))) == pytest.approx(0.30)
+    ele = ((0.0, 0.0), (0.6, 0.0), (0.6, 0.2), (0.2, 0.2), (0.2, 0.6), (0.0, 0.6))
+    assert tt.menor_largura(ele) == pytest.approx(0.80 / math.sqrt(2.0))                    # a 45°: de x + y = 0 a 0,80, na ponta das abas
     topo = tt.verificar({"A": [a], "B": [b]}, 1.0, FCD)
     assert (topo.tracao, topo.combinacao) == (pytest.approx(350.0), "A") and {k.pilar for k in topo.contatos} == {"P1", "P2"}
 
@@ -101,6 +112,22 @@ def test_contato_que_nao_atende():
     """2000 kN em 30 × 30: 2800/0,09 = 31,1 MPa; limite 1/(0,3·√2)·11,364 = 26,8 MPa."""
     _ed, _t, _p, m = conjunto({"PP": [(0.0, 2000.0)], "Variável": [(0.0, 0.0)]}, lado=0.30)
     assert "contato do pilar no topo" in m.tubuloes[0].situacao
+
+
+def test_tracao_na_cabeca_nao_impede_os_estribos():
+    """2000 kN para baixo numa combinação e 250 para cima na outra: T = 0,25·1,0·2000·0,6 = 300 kN, 6,90 cm². O tubulão não atende por arrancar, e o fuste sai
+    armado mesmo assim."""
+    ed, t, projeto, m = conjunto({"PP": [(0.0, 2000.0)], "Variável": [(0.0, -2250.0)]})
+    a = m.armadura(t.id, 0)
+    assert m.tubuloes[0].topo.tracao == pytest.approx(300.0, rel=1e-6) and "equilíbrio da base" in m.tubuloes[0].situacao
+    assert a.adotada is not None and a.adotada.n_topo > 0 and tt.as_da_fretagem(a.adotada, 1.0) >= 6.90
+
+
+def test_pilar_com_parte_tracionada_sai_com_aviso():
+    """500 kN com 40 kN no topo do pilar de 3 m: M = 120 kN·m > N·h/6 = 33."""
+    _ed, t, _p, m = conjunto({"PP": [(40.0, 500.0)], "Variável": [(0.0, 0.0)]})
+    assert any("P1" in x and "parte da seção traciona" in x for x in m.tubuloes[0].avisos)
+    assert "parte da seção traciona" in next(v.calculado for v in m.armadura(t.id, 0).verificacoes if v.item.startswith("Contato"))
 
 
 # ------------------------------------------------------------------------------------------------ traspasse

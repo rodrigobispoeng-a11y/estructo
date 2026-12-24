@@ -33,6 +33,8 @@ Lido em 24/12/2026 na documentação pública (docs.tqs.com.br, páginas 3139, 3
 
 ## Conferido nos exemplos (SE.9, 24/12/2026)
 
+- Bloco flexível (exemplo de três estacas, 11 × 11 divisões): grelha de barras com a largura da faixa, metade no bordo, e a altura do bloco; torção ÷ 4;
+  G = 0,4·E; pilar e estacas ligados por braços muito rígidos aos nós dentro da seção; até 12 estacas; divisões dadas pelo usuário (D-2880).
 - Várias sondagens: média ponderada pelo inverso da distância; na estaca, das grandezas do solo de cada metro.
 - Estaca: Aoki e Velloso com o NSPT do próprio metro no atrito e na ponta; a carga desce pelo atrito primeiro; recalque da ponta por Mindlin até o
   indeslocável da sondagem; E pela faixa do NSPT da leitura no fim de cada camada; encurtamento do fuste somado.

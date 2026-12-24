@@ -43,6 +43,7 @@ def criterios(projeto, edificio, modelo) -> list[tuple[str, str]]:
     agregada = round(v(mc.BASE_DO_PORTICO)) == mbl.DISCRETIZADA
     return [("Sondagens de cada bloco", SONDAGENS[round(v("portico_molas_sondagens"))]),
             ("Voltas das molas com as reações do pórtico", _n(v("portico_molas_iteracoes"), 0)),
+            ("Bloco sobre estacas", str(valor_efetivo("portico_bloco_das_estacas", projeto.criterios, edificio.norma, edificio=edificio.id).valor)),
             ("Fatores das molas mínimas", fatores[0]), ("Fatores das molas máximas", fatores[1]), ("Fatores das molas no pórtico", fatores[2]),
             ("Fundação agregada ao pórtico do edifício", "sim" if agregada else "não"),
             ("Recalque limite do bloco sobre estacas", f"{_n(1000 * capacidade.RECALQUE_LIMITE, 0)} mm"),

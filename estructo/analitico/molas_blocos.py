@@ -21,6 +21,8 @@ do critério `portico_molas_sondagens`, e as estacas dos outros blocos do edifí
 
 SE.3e: `com_reacoes` refaz essas molas com as reações verticais do pórtico já carregado (critério `portico_molas_iteracoes`), e
 `envoltoria_das_estacas` resolve os dois modelos, de molas mínimas e máximas, e dá os esforços extremos de cada fuste (D-2797).
+
+SE.3c: o critério `portico_bloco_das_estacas` põe o bloco em malha entre o nó do apoio e as estacas (`interacao.bloco_flexivel`, D-2880).
 """
 from __future__ import annotations
 
@@ -208,10 +210,35 @@ def discretizada(projeto, edificio, pavimento, bloco, no: tuple[float, float, fl
     grupo = profundas.estacas_do_grupo(f.perfis, dd.tipo, dd.diametro, f.topo, f.comprimento, local, e.carga * len(local),
                                        vizinhas=vizinhas, par=f.par)
     crv, crh = fatores(projeto, edificio, modelo)
-    sub = dz.Subestrutura([dz.Estaca(x, y, g.fuste.com_fatores(crv, crh)) for (x, y), g in zip(e.pos, grupo)], no, dd.z)
-    avisos = dd.avisos + grupo[0].avisos + tuple(f"sem o recalque causado pelo bloco {v[0]}: {v[1]}" for v in outros if isinstance(v, tuple))
+    malha, do_bloco = _malha_do_bloco(projeto, edificio, pavimento, bloco, e, no)
+    sub = dz.Subestrutura([dz.Estaca(x, y, g.fuste.com_fatores(crv, crh)) for (x, y), g in zip(e.pos, grupo)], no, dd.z, malha)
+    avisos = dd.avisos + do_bloco + grupo[0].avisos + tuple(f"sem o recalque causado pelo bloco {v[0]}: {v[1]}" for v in outros if isinstance(v, tuple))
     return FundacaoDiscretizada(sub, " e ".join(p.nome for p, _w in f.perfis),
                                 min(math.dist(dd.planta, (p.x, p.y)) for p, _w in f.perfis), avisos)
+
+
+def _malha_do_bloco(projeto, edificio, pavimento, bloco, e: _EstacasDoBloco, no) -> tuple[object, tuple[str, ...]]:
+    """SE.3c: (a `bloco_flexivel.Malha` do bloco, None no bloco rígido; avisos), pelo critério `portico_bloco_das_estacas` (D-2880)."""
+    from estructo.criterios import valor_efetivo
+    from estructo.fundacoes.blocos.bielas import modulo_ecs
+    from estructo.fundacoes.interacao import bloco_flexivel as bf
+    from estructo.modelo import blocos as mb
+    escolha = str(valor_efetivo("portico_bloco_das_estacas", projeto.criterios, edificio.norma, edificio=edificio.id, elemento=bloco.id).valor)
+    if len(e.pos) < 2 or escolha == "rígido":
+        return None, ()
+    por_id = {p.id: p for p in edificio.pilares}
+    secoes = [mb.secao_no_bloco(edificio, por_id[i], pavimento.id, bloco) for i in bloco.pilares if i in por_id]
+    if escolha != "flexível" and float(bloco.altura) >= mb.altura_rigida(
+            bloco.estacas, [[mb.para_local(bloco, q) for q in s] for s in secoes], list(bloco.contorno)) - 1e-9:
+        return None, ()
+    fck = float(bloco.fck if bloco.fck is not None else edificio.fck_fundacoes)
+    try:
+        malha = bf.malha([mb.para_planta(bloco, q) for q in bloco.contorno], float(bloco.altura), modulo_ecs(fck), no, secoes,
+                         [(x, y, e.dados.diametro) for x, y in e.pos], e.dados.z)
+    except ValueError as erro:
+        return None, (f"calculado como bloco rígido: {erro}",)
+    juntos = "; os pilares do bloco seguem ligados entre si por trechos rígidos" if len(secoes) > 1 else ""
+    return malha, (f"bloco flexível, em malha de {malha.divisoes[0]} × {malha.divisoes[1]} divisões{juntos}",)
 
 
 def _com_cargas(memoria: dict, cargas: dict[str, float]) -> dict:

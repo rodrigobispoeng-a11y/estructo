@@ -15,7 +15,7 @@ ETAPA = Etapa(4, "Análise", "resultados", (
         GrupoRibbon("Fundação e solo", (_g("analise.interacao_solo", "Interação solo-estrutura", "interacao_solo",
                                            palavras=("SISEs", "molas do solo", "CRV", "CRH", "recalque", "estacas", "sondagem",
                                                      "fundação discretizada")),),
-                    ("portico_molas_dos_blocos", "portico_molas_sondagens", "portico_molas_iteracoes",
+                    ("portico_molas_dos_blocos", "portico_molas_sondagens", "portico_molas_iteracoes", "portico_bloco_das_estacas",
                      "portico_molas_vertical_minimo", "portico_molas_vertical_maximo", "portico_molas_vertical_portico",
                      "portico_molas_horizontal_minimo", "portico_molas_horizontal_maximo", "portico_molas_horizontal_portico")),
     )),

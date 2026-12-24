@@ -2751,7 +2751,7 @@ class VisualizadorEsforcos(QWidget):
         if not self.piso_inicial.isEnabled():
             return None
         snap = self.dados[0]
-        estacas = {b.id for b in snap.barras if b.tipo == "estaca"} if self._molas else set()
+        estacas = {b.id for b in snap.barras if b.tipo in ("estaca", "malha_do_bloco")} if self._molas else set()
         if estacas and self.acao_so_fundacao.isChecked():
             return estacas
         return ve.barras_entre_pavimentos(snap, self.piso_inicial.currentData(), self.piso_final.currentData()) | estacas

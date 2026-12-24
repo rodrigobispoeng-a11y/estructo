@@ -451,13 +451,14 @@ def comparar_ancoragem(env, resultado, contrato, arm) -> list:
     return saida
 
 
-def processar(projeto, edificio, portico=None, pilares=None) -> ProcessamentoBlocos:
+def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1) -> ProcessamentoBlocos:
     """Dimensionamento › Fundações › Dimensionar (blocos): o pórtico do edifício e o cálculo de todos os blocos.
     `pilares`: o processamento dos pilares (`pilares.processamento.ProcessamentoPilares`), que dá a armadura dos
-    arranques (Q.5d3, D-2070); sem ele, o arranque tracionado fica com a força provisória e o bloco não detalha."""
+    arranques (Q.5d3, D-2070); sem ele, o arranque tracionado fica com a força provisória e o bloco não detalha.
+    `processos` > 1 (PG.61, processamento global): a conta de cada bloco num processo de trabalho, a mesma chamada do
+    serial."""
     from estructo.fundacoes.blocos import arranque as arq
     from estructo.aplicacoes import pilares_do_modelo as pm
-    from estructo.fundacoes.blocos import calculo as ck
     from estructo.fundacoes.blocos import fissuracao as fs
     from estructo.fundacoes.blocos.criterios import parametros
     from estructo.modelo.blocos import para_contrato
@@ -483,6 +484,7 @@ def processar(projeto, edificio, portico=None, pilares=None) -> ProcessamentoBlo
     nomes = {p.id: p.nome for p in edificio.pilares}
     apoios = {p.id for p in edificio.pilares if getattr(p, "apoio_na_planta", False)}
     blocos = {}
+    tarefas = []                                     # PG.61: os argumentos de `calcular_item` de cada bloco
     for pav in edificio.pavimentos:
         for b in getattr(pav, "blocos", []) or []:
             # D-1780 (OBRA-4 BE2–BE4): o apoio na planta da viga apoiada direto no bloco de uma estaca (D-1674) passa
@@ -533,24 +535,62 @@ def processar(projeto, edificio, portico=None, pilares=None) -> ProcessamentoBlo
             # D-2430 (critério `fundacoes_materiais_kgf_tqs`): o cálculo (treliça, sólido, MBT, uma estaca) com fck e
             # fyk de classe em kgf/cm² como o TQS; o detalhe (arranjo, ancoragem, fissuração) com os da classe
             calc = contrato_do_calculo(contrato) if materiais_kgf_tqs(projeto, edificio, b) else contrato
-            item.resultado = ck.calcular_bloco(calc, item.combinacoes, crit, arranques=arranques)
-            if getattr(b, "altura_automatica", False):
-                calc = _subir_altura(item, calc, crit, ck, arranques)
-                contrato = replace(contrato, altura=calc.altura)
-            if item.resultado.erro_reacoes is None and crit.usa_flexivel(calc):
-                calcular_flexivel(item, calc, crit)
-            if item.resultado.erro_reacoes is None and (
-                    item.flexivel is not None or not any(c.erro for c in item.resultado.combinacoes)):
-                _armar(item, contrato, crit, calc)
-            if item.armacao is not None and len(contrato.estacas) >= 2:
-                # Q.6e: abertura de fissuras dos tirantes com as barras adotadas (17.3.3.2), BLO-21 na Central; no
-                # flexível (Q.6e3), pela flexão do sólido nas combinações frequentes com a malha uniforme
-                if item.flexivel is not None:
-                    item.fissuracao = fs.verificar_flexivel(com_rigidez_das_estacas(contrato, crit), item.armacao,
-                                                            item.frequentes, crit, wk_lim, crit.d_linha(contrato))
-                else:
-                    item.fissuracao = fs.verificar_armacao(contrato, item.armacao, item.frequentes, crit, wk_lim)
+            tarefas.append((item, calc, contrato, crit, arranques, bool(getattr(b, "altura_automatica", False)), wk_lim))
+    for item in _calcular_itens(tarefas, processos):
+        blocos[item.bloco_id] = item                 # a mesma posição: a ordem dos blocos é a do modelo
     return ProcessamentoBlocos(blocos, list(avisos))
+
+
+
+def calcular_item(item: BlocoProcessado, calc, contrato, crit, arranques, altura_automatica: bool, wk_lim) -> BlocoProcessado:
+    """A conta de um bloco com as combinações e o contrato prontos (`processar`): reações, treliça ou sólido, armação e
+    fissuração. `calc`: o contrato do cálculo (D-2430); `contrato`, o do detalhe. Devolve o próprio `item`."""
+    from estructo.fundacoes.blocos import calculo as ck
+    from estructo.fundacoes.blocos import fissuracao as fs
+    item.resultado = ck.calcular_bloco(calc, item.combinacoes, crit, arranques=arranques)
+    if altura_automatica:
+        calc = _subir_altura(item, calc, crit, ck, arranques)
+        contrato = replace(contrato, altura=calc.altura)
+    if item.resultado.erro_reacoes is None and crit.usa_flexivel(calc):
+        calcular_flexivel(item, calc, crit)
+    if item.resultado.erro_reacoes is None and (
+            item.flexivel is not None or not any(c.erro for c in item.resultado.combinacoes)):
+        _armar(item, contrato, crit, calc)
+    if item.armacao is not None and len(contrato.estacas) >= 2:
+        # Q.6e: abertura de fissuras dos tirantes com as barras adotadas (17.3.3.2), BLO-21 na Central; no
+        # flexível (Q.6e3), pela flexão do sólido nas combinações frequentes com a malha uniforme
+        if item.flexivel is not None:
+            item.fissuracao = fs.verificar_flexivel(com_rigidez_das_estacas(contrato, crit), item.armacao,
+                                                    item.frequentes, crit, wk_lim, crit.d_linha(contrato))
+        else:
+            item.fissuracao = fs.verificar_armacao(contrato, item.armacao, item.frequentes, crit, wk_lim)
+    return item
+
+
+def _calcular_itens(tarefas: list, processos: int) -> list[BlocoProcessado]:
+    """PG.61 (24/12/2026): os blocos em processos de trabalho, um por vez em cada um, os de mais trabalho primeiro. Uma
+    exceção de um bloco sobe como no serial; o cancelamento encerra os processos sem esperar a fila (ES.6)."""
+    if processos <= 1 or len(tarefas) <= 1:
+        return [calcular_item(*t) for t in tarefas]
+    from concurrent.futures import ProcessPoolExecutor
+
+    from estructo import processos_trabalho as pt
+    pt.limitar_fios_de_algebra()
+    ex = ProcessPoolExecutor(min(processos, len(tarefas)), initializer=pt.preparar_processo_de_trabalho)
+    completo = False
+    try:
+        # estacas × pilares × combinações: a conta do sólido e a da treliça crescem com os três
+        ordem = sorted(range(len(tarefas)), key=lambda k: -len(tarefas[k][1].estacas) * len(tarefas[k][1].pilares)
+                       * len(tarefas[k][0].combinacoes))
+        futuros = {k: ex.submit(calcular_item, *tarefas[k]) for k in ordem}
+        saida = [futuros[k].result() for k in range(len(tarefas))]
+        completo = True
+        return saida
+    finally:
+        if completo:
+            ex.shutdown(wait=True)
+        else:
+            pt.encerrar_processos(ex)
 
 
 PASSO_ALTURA = 0.05          # m; D-428 (Eng. Rodrigo, 21/11/2026): a altura automática sobe de 5 em 5 cm

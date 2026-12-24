@@ -183,7 +183,7 @@ def rigidez_global(m: Malha, E: float, nu: float) -> sparse.csr_matrix:
     for e in range(len(m.elementos)):
         dx, dy, dz = m.tamanho(e)
         grupos.setdefault((round(dx, 9), round(dy, 9), round(dz, 9)), []).append(e)
-    K = sparse.csr_matrix((n, n))
+    lotes = []
     for (dx, dy, dz), es in grupos.items():
         ke = rigidez_caixa(dx, dy, dz, E, nu)
         for c in range(0, len(es), 400):
@@ -192,7 +192,78 @@ def rigidez_global(m: Malha, E: float, nu: float) -> sparse.csr_matrix:
             lin = np.repeat(gl, 60, axis=1).ravel()
             col = np.tile(gl, (1, 60)).ravel()
             val = np.tile(ke.ravel(), len(lote))
-            K = K + sparse.csr_matrix((val, (lin, col)), shape=(n, n))
+            k = sparse.csr_matrix((val, (lin, col)), shape=(n, n))
+            k.sum_duplicates()
+            linhas = np.flatnonzero(np.diff(k.indptr))       # só as linhas do lote: o indptr inteiro por lote pesa
+            lotes.append((linhas, k.indptr[np.append(linhas, n)], k.indices, k.data))
+    return _somar_lotes(lotes, n)
+
+
+LINHAS_POR_FAIXA = 40000
+
+
+def _somar_lotes(lotes: list, n: int) -> sparse.csr_matrix:
+    """A soma das matrizes dos lotes, na ordem deles (PG.61: a mesma conta de `K = K + lote`, que copiava a matriz
+    inteira a cada lote: 462 somas de até 65 milhões de termos no bloco de 24 estacas da OBRA-7). Por faixa de linhas:
+    os termos entram na ordem dos lotes, duas passadas estáveis (por coluna, depois por linha) põem juntos os da mesma
+    posição sem trocar a ordem, e a soma de cada posição é a mesma sequência de somas."""
+    indptr, indices, dados = [np.zeros(1, dtype=np.int64)], [], []
+    total = 0
+    for a in range(0, n, LINHAS_POR_FAIXA):
+        b = min(n, a + LINHAS_POR_FAIXA)
+        lin, col, val = [], [], []
+        for linhas, ini, ind, dad in lotes:
+            i, j = np.searchsorted(linhas, (a, b))
+            if i == j:
+                continue
+            lin.append(np.repeat(linhas[i:j] - a, np.diff(ini[i:j + 1])))
+            col.append(ind[ini[i]:ini[j]])
+            val.append(dad[ini[i]:ini[j]])
+        if lin:
+            c = _coo_ordenado(np.concatenate(lin), np.concatenate(col), np.concatenate(val), (b - a, n))
+        else:
+            c = sparse.csr_matrix((b - a, n))
+        indptr.append(total + c.indptr[1:].astype(np.int64))
+        total += int(c.indptr[-1])
+        indices.append(c.indices)
+        dados.append(c.data)
+    K = sparse.csr_matrix((np.concatenate(dados), np.concatenate(indices), np.concatenate(indptr)), shape=(n, n))
+    K.has_sorted_indices = K.has_canonical_format = True
+    return K
+
+
+def _coo_ordenado(lin, col, val, forma_) -> sparse.csr_matrix:
+    """csr canônica de termos repetidos, somados na ordem em que vieram (a conversão do scipy por coluna e depois por
+    linha é estável; a ordenação dele dentro da linha não é). Os termos de soma zero saem, como na soma do scipy."""
+    from scipy.sparse import _sparsetools as st
+    nl, nc = forma_
+    tipo = np.int32 if max(len(val), nl, nc) < 2 ** 31 else np.int64
+    lin, col = lin.astype(tipo, copy=False), col.astype(tipo, copy=False)
+    p1, i1, d1 = np.empty(nc + 1, tipo), np.empty(len(val), tipo), np.empty(len(val), val.dtype)
+    st.coo_tocsr(nc, nl, len(val), col, lin, val, p1, i1, d1)            # por coluna (a transposta)
+    p2, i2, d2 = np.empty(nl + 1, tipo), np.empty(len(val), tipo), np.empty(len(val), val.dtype)
+    st.csr_tocsc(nc, nl, p1, i1, d1, p2, i2, d2)                         # por linha, colunas em ordem
+    st.csr_sum_duplicates(nl, nc, p2, i2, d2)
+    st.csr_eliminate_zeros(nl, nc, p2, i2, d2)
+    k = int(p2[-1])
+    return sparse.csr_matrix((d2[:k].copy(), i2[:k].copy(), p2), shape=(nl, nc))
+
+
+def _somar_na_diagonal(K, somas) -> sparse.csr_matrix:
+    """K (csr) com cada (gl, valor) de `somas` somado à diagonal, na ordem dada (sem passar a matriz a listas do Python,
+    que no bloco grande levava 5 s e gigabytes)."""
+    K = K.tocsr()
+    K.sum_duplicates()
+    K.sort_indices()
+    for g, v in somas:
+        a, b = K.indptr[g], K.indptr[g + 1]
+        k = a + int(np.searchsorted(K.indices[a:b], g))
+        if k < b and K.indices[k] == g:
+            K.data[k] += v
+        else:                                                # posição que a matriz não tinha
+            K = K.tolil()
+            K[g, g] += v
+            K = K.tocsr()
     return K
 
 
@@ -433,7 +504,8 @@ def preparar(bloco: Bloco, passo: float | None = None, modulo: float | None = No
     E = modulo or modulo_ecs(bloco.fck)
     m = montar(bloco, passo, extras)
     nn = len(m.nos)
-    K = rigidez_global(m, E, nu).tolil()
+    K = rigidez_global(m, E, nu)
+    na_diagonal: list = []                 # (gl completo, k): molas horizontais das estacas
     peso = (0.0, 0.0, -bloco.peso_por_volume)
     f_peso = forca_volume(m, peso)
     donos: dict = {}
@@ -482,8 +554,7 @@ def preparar(bloco: Bloco, passo: float | None = None, modulo: float | None = No
             molas += [(g0 + 1, e.rigidez_rotacao), (g0 + 2, e.rigidez_rotacao)]
         centro = min(nos_e, key=lambda n: math.hypot(m.nos[n, 0] - e.x, m.nos[n, 1] - e.y))
         kt = e.rigidez_transversal or KT_FRACA * E * e.diametro
-        K[3 * centro, 3 * centro] += kt
-        K[3 * centro + 1, 3 * centro + 1] += kt
+        na_diagonal += [(3 * centro, kt), (3 * centro + 1, kt)]
         info_estacas[e.id] = (centro, kt, kv)
 
     # matriz de transformação: gl livres numerados em sequência, depois os mestres
@@ -501,11 +572,9 @@ def preparar(bloco: Bloco, passo: float | None = None, modulo: float | None = No
             li.append(g); co.append(col[g]); va.append(1.0)
     ntot = nl + (nred - 3 * nn)
     T = sparse.csr_matrix((va, (li, co)), shape=(3 * nn, ntot))
-    K = K.tocsr()
-    Kr = (T.T @ K @ T).tolil()
-    for g, k in molas:
-        Kr[mest[g], mest[g]] += k
-    return Sistema(bloco, m, E, nu, K, Kr.tocsr(), T, mest, mestres_pilar, mestres_estaca, rigido, donos, f_peso,
+    K = _somar_na_diagonal(K, na_diagonal)
+    Kr = _somar_na_diagonal(T.T @ K @ T, [(mest[g], k) for g, k in molas])
+    return Sistema(bloco, m, E, nu, K, Kr, T, mest, mestres_pilar, mestres_estaca, rigido, donos, f_peso,
                    peso, info_estacas)
 
 

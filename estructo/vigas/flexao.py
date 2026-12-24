@@ -176,7 +176,16 @@ class Bloco:
 
 def _area_minima(sec: Secao, crit: pm.Criterios) -> float:
     """Área de referência da taxa mínima absoluta (17.3.5.2.1): bw·h como o TQS (D-2251) ou a área total da T."""
+    if crit.peca is not None:
+        return crit.peca.area
     return sec.bw * sec.h if crit.as_min_t_pela_alma else sec.area
+
+
+def _w0_e_fctk(sec: Secao, positivo: bool, conc: Concreto, crit: pm.Criterios) -> tuple[float, float]:
+    """(W0 em cm³, fctk,sup em MPa) do Md,mín de 17.3.5.2.1; na peça pré-moldada, os da seção bruta dela."""
+    if crit.peca is None:
+        return sec.w0(positivo), conc.fctk_sup
+    return crit.peca.w_inf if positivo else crit.peca.w_sup, max(conc.fctk_sup, crit.peca.fctk_sup)
 
 
 def _larguras(sec: Secao, positivo: bool) -> tuple[float, float, float]:
@@ -377,8 +386,8 @@ def dimensionar(bw: float, h: float, d_linha: float, fck: float, mk: float,
     eps_c, eps_s = deformacoes(x, d, conc)
 
     # Armadura mínima (17.3.5.2.1): As para Md,min = 0,8·W0·fctk,sup, com ρ ≥ 0,15 %.
-    w0 = sec.w0(positivo)
-    md_min = 0.8 * w0 * conc.fctk_sup / 10.0
+    w0, fctk_sup = _w0_e_fctk(sec, positivo, conc, crit)
+    md_min = 0.8 * w0 * fctk_sup / 10.0
     if crit.md_min:
         as_min_md, _ = _as_simples(md_min, d, sec, positivo, conc, a)
     else:
@@ -558,8 +567,8 @@ def verificar(sec: Secao, camadas: list[Camada], conc: Concreto, a: Aco,
     as_c = sum(c.area for c, s in zip(camadas, sig) if s >= 0)
 
     x23, x34 = limites_dominio(conc, a)
-    w0 = sec.w0(positivo)
-    md_min = 0.8 * w0 * conc.fctk_sup / 10.0
+    w0, fctk_sup = _w0_e_fctk(sec, positivo, conc, crit)
+    md_min = 0.8 * w0 * fctk_sup / 10.0
     if crit.md_min:
         as_min_md, _ = _as_simples(md_min, d, sec, positivo, conc, a)
     else:

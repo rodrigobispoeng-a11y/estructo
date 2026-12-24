@@ -1,8 +1,9 @@
 """As vigas pré-moldadas como a vista 3D as mostra (PRE.4c, D-2789): a peça com o comprimento, a seção e o dente reais, e o
 concreto moldado no local por cima (capa e mesa). Sem Qt.
 
-Só a vista (3D, perspectivas, IFC e viewer) usa estes sólidos: cargas, quantitativos e cortes continuam nos prismas b × h de
-`geometria.solidos` até a PRE.6. A peça é uma malha fechada, a seção varrida ao longo do eixo; a capa são prismas do tipo
+Só a vista (3D, perspectivas, IFC e viewer) usa estes sólidos: quantitativos e cortes continuam nos prismas b × h de
+`geometria.solidos`; o peso próprio sai da mesma seção, por `modelo.peso_pecas` (PRE.6d). A peça é uma malha fechada, a seção
+varrida ao longo do eixo; a capa são prismas do tipo
 «Capa». `recortar` faz os encontros delas, à parte dos de `encontros`: a laje perde, em cada faixa de cotas, a planta da peça
 e a da capa; a capa para nos pilares, nas vigas moldadas no local e nas peças vizinhas.
 """
@@ -317,10 +318,10 @@ def _no_lado(a, b, pontos) -> list:
 def _capa(viga, entrada, pavimento_id: str, vaos) -> list[Prisma]:
     """O concreto moldado no local, na viga inteira: passa sobre os apoios do meio e para no pilar pelo recorte. Na rampa,
     malhas de vão em vão, de face a face dos apoios."""
+    from estructo.geometria.secao_composta import faixas_da_capa
     from estructo.geometria.secoes_pecas import altura_da_capa
     from estructo.modelo.pecas_pre_moldadas import trechos_no_eixo
-    altura, mesa = altura_da_capa(viga), float(viga.capa_h)
-    if altura <= TOL:
+    if altura_da_capa(viga) <= TOL:
         return []
     eixo = _Eixo(viga, entrada)
     s0, s1 = -entrada.pontas[0], entrada.comprimento + entrada.pontas[1]
@@ -328,14 +329,7 @@ def _capa(viga, entrada, pavimento_id: str, vaos) -> list[Prisma]:
     partes: list[tuple] = []                                 # (s0, s1, u0, u1, v0, v1), as iguais seguidas juntas
     for de, ate in tramos:
         for t in trechos_no_eixo(viga, entrada, de, ate):
-            topo = max(v for _u, v in t.poligono)
-            us = [u for u, v in t.poligono if v > topo - TOL]
-            alma = (min(us), max(us)) if viga.capa_alma_b is None else _centrada(us, viga.capa_alma_b)
-            aba = alma if viga.capa_b is None else _centrada(us, viga.capa_b)
-            faixas = [(*alma, topo, topo + altura - mesa), (*aba, topo + altura - mesa, topo + altura)]
-            if max(abs(x - y) for x, y in zip(alma, aba)) <= TOL:
-                faixas = [(*alma, topo, topo + altura)]
-            partes += [(de + t.s0, de + t.s1, *f) for f in faixas if f[3] - f[2] > TOL and f[1] - f[0] > TOL]
+            partes += [(de + t.s0, de + t.s1, *f) for f in faixas_da_capa(viga, t.poligono)]
     saida: list[Prisma] = []
     for n, (a, b, u0, u1, v0, v1) in enumerate(_seguidas(partes), 1):
         ident = f"{viga.id}:{pavimento_id}:0:capa{n}"
@@ -349,11 +343,6 @@ def _capa(viga, entrada, pavimento_id: str, vaos) -> list[Prisma]:
         else:
             saida.append(CapaNaVista(*base, nome=nome))
     return saida
-
-
-def _centrada(us, largura: float) -> tuple[float, float]:
-    centro = (min(us) + max(us)) / 2
-    return centro - float(largura) / 2, centro + float(largura) / 2
 
 
 def _seguidas(partes: list[tuple]) -> list[tuple]:

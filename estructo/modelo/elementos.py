@@ -3344,10 +3344,12 @@ def elementos_fisicos(edificio, aponta_para: str | None = None) -> list[Elemento
     def fica(relacoes) -> bool:
         return aponta_para is None or any(alvo == aponta_para for papel, alvo in relacoes
                                           if papel not in ("nasce_em", "morre_em"))
+    from estructo.modelo.pre_moldado import fck_final_da_peca
     por_id = {pv.id: pv for pv in edificio.pavimentos}
     for pilar in edificio.pilares if aponta_para is None else ():     # o pilar só tem «nasce_em» e «morre_em»
         plantas = tuple(lc.pavimento_id for lc in pilar.lances)
-        fcks = tuple(pilar.fck if pilar.fck is not None
+        fck = fck_final_da_peca(edificio, pilar, "Pilar") or pilar.fck
+        fcks = tuple(fck if fck is not None
                      else (edificio.fck_do_pavimento(por_id[i], pilares=True) if i in por_id else None)
                      for i in plantas)
         relacoes = (("nasce_em", pilar.nasce_pavimento_id), ("morre_em", pilar.morre_pavimento_id))
@@ -3365,7 +3367,7 @@ def elementos_fisicos(edificio, aponta_para: str | None = None) -> list[Elemento
             relacoes = tuple(("apoio", i) for i in viga.apoios)
             if fica(relacoes):
                 saida.append(ElementoFisico(viga.id, viga.revisao, "Viga", viga.nome, (pav.id,), tuple(viga.pontos),
-                                            (fck_pav(),), (viga.b, viga.h), relacoes, viga))
+                                            (fck_final_da_peca(edificio, viga, "Viga") or fck_pav(),), (viga.b, viga.h), relacoes, viga))
         for laje in pav.lajes:
             relacoes = tuple(("viga_contorno", i) for i in laje.vigas_contorno)
             if not fica(relacoes):

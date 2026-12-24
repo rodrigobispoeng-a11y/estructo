@@ -84,7 +84,8 @@ def exigencias(doc, res, arm) -> dict | None:
                                  "ramos": e.ramos, "por_posicao": max(1, round(e.qtd / posicoes)), **ref}
                 continue
         outros.append(id_)
-    lb_phi = {face: am.lb_cm(pv.fck, 10.0, pv.fyk, face == am.INFERIOR, pv.crit) / 1000.0 for face in NOME_FACE}     # m/mm
+    lb_phi = {face: am.lb_cm(am.fck_das_barras(res.entrada, pv, face == am.SUPERIOR), 10.0, pv.fyk, face == am.INFERIOR, pv.crit) / 1000.0
+              for face in NOME_FACE}                                                                               # m/mm
     return {"secoes": secoes, "estribos": estribos, "outros": outros, "lb_phi": lb_phi,
             "pontas": [float(ini), float(fim)]}
 

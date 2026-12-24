@@ -231,7 +231,9 @@ def aberturas(phi: float, eta1: float, sigma_s: float, es: float, rho_r: float,
 
 
 def fissuracao(sec: fx.Secao, positivo: bool, arm: Armadura, m_freq: float, conc: fx.Concreto,
-               ae: float, es: float, eta1: float, wk_lim: float, wk_maior: bool = True) -> Fissuracao:
+               ae: float, es: float, eta1: float, wk_lim: float, wk_maior: bool = True,
+               mesa: tuple[float, float] = (0.0, 0.0)) -> Fissuracao:
+    """`mesa` (PRE.6d): (largura além da alma, espessura), em cm, do concreto na face tracionada da peça pré-moldada."""
     fct = 0.7 * conc.fctm
     mr = momento_fissuracao(sec, positivo, fct)
     m = abs(m_freq)
@@ -240,7 +242,7 @@ def fissuracao(sec: fx.Secao, positivo: bool, arm: Armadura, m_freq: float, conc
     # mais afastada da LN (d1), não o centroide de As (D43); a LN e III seguem com As em d
     sigma = ae * m * (arm.d1 - e2.x) / e2.i
     h_tir = min(arm.prof_max + 7.5 * arm.phi / 10.0, sec.h - e2.x)
-    acri = sec.bw * h_tir
+    acri = sec.bw * h_tir + mesa[0] * min(h_tir, mesa[1])
     rho = arm.as_t / acri
     wk1, wk2 = aberturas(arm.phi, eta1, sigma, es, rho, conc.fctm)
     return Fissuracao(m, fct, fator_forma(sec, positivo), mr, e2, sigma, h_tir, sec.bw, acri,

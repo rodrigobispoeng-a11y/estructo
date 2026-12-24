@@ -250,3 +250,23 @@ def lacos_barra():
             except Exception:            # noqa: BLE001
                 _BARRA = None
     return _BARRA
+
+
+# --- PG.77 (24/12/2026): produto escalar de vetores longos (a seção real da sapata, 2.001 pontos) -------------------
+_DDOT: object = ...
+
+
+def ddot_conferido():
+    """O `cblas_ddot` da OpenBLAS do numpy, conferido contra o `@` de dois vetores também nos tamanhos longos (a rotina
+    muda de laço conforme o tamanho), ou None (a conta fica no Python)."""
+    global _DDOT
+    if _DDOT is ...:
+        _DDOT = None
+        base = lacos_linalg()
+        if base is not None and hasattr(_rs, "ddot_numpy_n"):
+            import numpy as np
+            rng = np.random.default_rng(20261224)
+            xs = [rng.standard_normal(n) for n in (1, 5, 31, 33, 100, 401, 2000, 2001, 2001, 2001, 4001)]
+            if all(_rs.ddot_numpy_n(base[1], x.tolist()) == float(x @ x.copy()) for x in xs):
+                _DDOT = base[1]
+    return _DDOT

@@ -29,6 +29,7 @@ mod hachuras;
 mod paralelo;
 mod rotulos;
 mod elu;
+mod sapata;
 mod secao;
 mod soma;
 mod textos;
@@ -652,6 +653,10 @@ fn estructo_nucleo(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(flexao::flexao_linha_neutra, m)?)?;
     m.add_function(wrap_pyfunction!(grelha::grelha_dentro, m)?)?;
     m.add_function(wrap_pyfunction!(grelha::grelha_intervalos, m)?)?;
+    m.add_function(wrap_pyfunction!(sapata::sapata_peso_poligono, m)?)?;
+    m.add_function(wrap_pyfunction!(sapata::sapata_peso_retangulo, m)?)?;
+    m.add_function(wrap_pyfunction!(sapata::sapata_area_secao, m)?)?;
+    m.add_function(wrap_pyfunction!(sapata::sapata_bloco_do_momento, m)?)?;
     m.add_function(wrap_pyfunction!(encontros::recortar_edicao, m)?)?;
     m.add_function(wrap_pyfunction!(encontros::soma_python, m)?)?;
     m.add_function(wrap_pyfunction!(encontros::arredondar_python, m)?)?;

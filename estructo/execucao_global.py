@@ -289,6 +289,27 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
         r.duracao[PORTICO] = time.monotonic() - inicio_portico
         avisar(PORTICO, 1, 1, r.erros.get(PORTICO, "concluído"), "erro" if PORTICO in r.erros else "ok")
 
+    acoes: dict = {}                               # PG.64: {passo da fundação: o que ela lê do pórtico}
+    contas_do_portico = None                       # PG.64: (arquivo, contas do FAVt) do pórtico que saiu nos pilares
+
+    def voltar_portico():
+        """PG.64: o pórtico que saiu do processo principal nos pilares volta do arquivo dele."""
+        nonlocal portico, contas_do_portico
+        if contas_do_portico is None:
+            return
+        (caminho, contas), contas_do_portico = contas_do_portico, None
+        portico = _portico_do_arquivo(caminho, apagar=False)
+        pm.retomar_contas_do_portico(portico, contas)
+        if r.pilares is not None:
+            r.pilares.portico = portico
+
+    def portico_da_fundacao(passo):
+        """O pórtico para o passo da fundação, ou None se o que ela lê dele já está em `acoes`."""
+        if passo in acoes:
+            return None
+        voltar_portico()
+        return portico
+
     def _da_memoria(passo, k) -> bool:
         """PG.56: o passo PORTICO ou VIGAS pelo que ficou guardado do último global (verdadeiro: pronto, pular)."""
         nonlocal portico, portico_da_memoria
@@ -541,6 +562,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
             elif passo == DETALHAR:
                 if gravando_vigas is not None:        # PG.56: o detalhamento pode mexer nas vigas
                     gravando_vigas.join()
+                voltar_portico()
                 _detalhar(projeto, edificio, grupos, r, avisar, checar, processos)
             elif PORTICO in r.erros:
                 r.erros[passo] = f"pórtico não resolvido ({r.erros[PORTICO]})"
@@ -549,7 +571,6 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     checar()
                     avisar(passo, feitos, total, f"Dimensionando os lances de pilar ({feitos} de {total})")
                 avisar(passo, 0, 0, "Segunda ordem global e esforços dos lances")
-                fora, contas = False, None
                 try:
                     esforcos, av_pilares, p_delta = pm.esforcos_do_dimensionamento(projeto, edificio, portico)
                     # PG.63: o pórtico (5 GB na OBRA-7 depois da 2ª ordem) sai do processo principal enquanto os lances e a
@@ -559,7 +580,11 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     so_combinacoes = (None, None, *portico[2:4])      # o que a LISPIL lê do pórtico
                     fora = not p_delta and _soltar_portico(portico, reler)
                     if fora:
-                        contas = pm.soltar_contas_do_portico(portico)
+                        # PG.64: as fundações também só leem as ações na base; com a 2ª ordem já feita, saem aqui e o
+                        # pórtico só volta no fim (OBRA-7: 2,9 GB a menos no processo principal enquanto os blocos calculam)
+                        acoes = _acoes_nas_fundacoes(projeto, edificio, portico, passos)
+                        checar()
+                        contas_do_portico = (reler, pm.soltar_contas_do_portico(portico))
                         portico = None
                         _pt.soltar_memorias_de_conta()
                     r.pilares = pp.montar(edificio, processar_esforcos(projeto, edificio, esforcos, processos=processos,
@@ -580,30 +605,26 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         raise
                     except Exception:                # noqa: BLE001 (a página monta o que faltar ao abrir)
                         r.lispil.clear()
-                if fora:
-                    portico = _portico_do_arquivo(reler, apagar=False)
-                    pm.retomar_contas_do_portico(portico, contas)
-                    if r.pilares is not None:
-                        r.pilares.portico = portico
             elif passo == SAPATAS:
                 avisar(passo, 0, 0, "Ações na fundação e cálculo das sapatas")
                 try:
-                    r.sapatas = ps.processar(projeto, edificio, portico=portico, pilares=r.pilares,
-                                             processos=processos)
+                    r.sapatas = ps.processar(projeto, edificio, portico=portico_da_fundacao(passo), pilares=r.pilares,
+                                             processos=processos, acoes=acoes.get(passo))
                 except Exception as erro:            # noqa: BLE001
                     r.erros[passo] = str(erro)
             elif passo == BLOCOS:
                 avisar(passo, 0, 0, "Ações na fundação e cálculo dos blocos sobre estacas")
                 try:
-                    r.blocos = pb.processar(projeto, edificio, portico=portico, pilares=r.pilares,
-                                             processos=processos)
+                    r.blocos = pb.processar(projeto, edificio, portico=portico_da_fundacao(passo), pilares=r.pilares,
+                                             processos=processos, acoes=acoes.get(passo))
                 except Exception as erro:            # noqa: BLE001
                     r.erros[passo] = str(erro)
             elif passo == BROCAS:
                 avisar(passo, 0, 0, "Reação na base e carga admissível das estacas broca (FundaCalc)")
                 try:
                     from estructo.fundacoes.estacas import broca_carga as bcg
-                    r.brocas = bcg.processar(projeto, edificio, portico=portico)
+                    r.brocas = bcg.processar(projeto, edificio, portico=portico_da_fundacao(passo),
+                                             acoes=acoes.get(passo))
                 except Exception as erro:            # noqa: BLE001
                     r.erros[passo] = str(erro)
             r.duracao[passo] = time.monotonic() - inicio
@@ -615,6 +636,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                                                              for k, e in r.erros_vigas.items())
             avisar(passo, 1, 1, texto, "erro" if falhou else "ok")
         resultado_portico()
+        voltar_portico()
     except Cancelado:
         r.cancelado = True
     finally:
@@ -1293,6 +1315,23 @@ def _soltar_portico(portico, arquivo) -> bool:
         return False
     livre = _pt.memoria_livre_mb()
     return livre is not None and livre < max(MEMORIA_PARA_FLECHAS_MB, VEZES_O_PORTICO * os.path.getsize(arquivo) / 2**20)
+
+
+def _acoes_nas_fundacoes(projeto, edificio, portico, passos) -> dict:
+    """PG.64 (24/12/2026): {passo: o que ele lê do pórtico} das fundações do plano, com o pórtico ainda na memória e a 2ª
+    ordem dos pilares já feita (a mesma conta, que cada fundação repetia depois de reler o pórtico). A que falha fica de
+    fora: o passo dela relê o pórtico e o erro sai nele, como antes."""
+    from estructo.fundacoes.blocos import processamento as pb
+    from estructo.fundacoes.estacas import broca_carga as bcg
+    from estructo.fundacoes.sapatas import processamento as ps
+    saida = {}
+    for passo, modulo in ((SAPATAS, ps), (BLOCOS, pb), (BROCAS, bcg)):
+        if passo in passos:
+            try:
+                saida[passo] = modulo.acoes_do_portico(projeto, edificio, portico)
+            except Exception:                    # noqa: BLE001 (o passo da fundação repete a conta e mostra o erro)
+                pass
+    return saida
 
 
 class GrelhaPronta:

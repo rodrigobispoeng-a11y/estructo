@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from typing import NamedTuple
 
 from estructo.aplicacoes.indicacoes import marcar_multiplicador
 from estructo.desenho.montagem import chave_natural
@@ -1026,6 +1027,33 @@ def acoes_das_fundacoes(projeto, edificio, portico, snap, resultados, combs, map
     if fora:
         avisos.append(f"VTN (D-1054): {len(fora)} combinação(ões) com P-Δ só no pórtico principal, como o TQS")
     return elasticas + extras, acoes
+
+
+class AcoesNasFundacoes(NamedTuple):
+    """PG.64: tudo o que as sapatas ou os blocos leem do pórtico: a envoltória das ações na base dos pilares
+    (`acoes_das_fundacoes`), o tipo de cada caso e os avisos do pórtico e da 2ª ordem. Pequeno: o global o calcula junto
+    com os esforços dos pilares e solta o pórtico."""
+    combinacoes: list
+    acoes: dict
+    tipos: dict
+    avisos: tuple
+
+
+def acoes_nas_fundacoes(projeto, edificio, portico, finalidades) -> AcoesNasFundacoes:
+    """As `AcoesNasFundacoes` das combinações de `finalidades`, nessa ordem de grupos."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.analitico import sobrecarga_reduzida as sr
+    snap, resultados, combs, avisos = portico
+    avisos = list(avisos)
+    combs = sr.combinacoes_de_pilares(snap, combs)          # D-2079: a variável reduzida, como o ELU2 do TQS
+    mapa, resultados, av = segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs, portico=portico)   # S.11e4, D-374
+    avisos += av
+    uteis = [c for grupo in finalidades for c in combs if c.finalidade in grupo]
+    # S.11e3g2 (D-1054) e D-2022: a envoltória com o VTN (área dos pilares × MULAXI nas verticais) e com a transição
+    # enrijecida (D-996), como o grupo ELU2 «Pilares e fundações» do TQS
+    todas, acoes = acoes_das_fundacoes(projeto, edificio, portico, snap, resultados, uteis, mapa, avisos)
+    tipos = {**cm.TIPO_DO_CASO, **{c.id: getattr(c, "tipo", None) for c in snap.casos if getattr(c, "tipo", None)}}
+    return AcoesNasFundacoes(todas, acoes, tipos, tuple(avisos))
 
 
 def segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs, portico=None):

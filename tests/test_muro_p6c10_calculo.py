@@ -123,7 +123,7 @@ def test_estacas_do_trecho_nunca_passam_do_espacamento_do_calculo():
             assert L / len(eixos_estacas(L, s)) <= s + 1e-9
 
 
-@pytest.mark.parametrize("s, hb", ((2.0, 0.3), (2.0, 0.6), (3.0, 0.3), (3.0, 0.4)))
+@pytest.mark.parametrize("s, hb", ((1.5, 0.3), (2.0, 0.3), (2.0, 0.4), (2.0, 0.6), (2.0, 0.8), (3.0, 0.3), (3.0, 0.4), (4.0, 0.4)))
 def test_corridas_da_viga_longitudinal_vao_ao_detalhe(s, hb):
     """Revisão do código (24/12/2026): a viga longitudinal sobre cada linha de estacas (M = q·s²/8 na faixa de meia base,
     1,00 m) pede barras corridas próprias por face; o detalhe só punha a distribuição (Ø6,3 c/10 = 3,12 cm²/m).
@@ -151,3 +151,23 @@ def test_corridas_da_viga_longitudinal_vao_ao_detalhe(s, hb):
             preciso = max(M / (fyd * (d - 0.4 * x)), 0.0015 * b * hb)
             n = sum(1 for px, _y in p.linhas if (px <= b + 1e-9 if linha == "frente" else px >= b - 1e-9))
             assert n * as1 >= preciso, (papel, linha, n * as1 * 1e4, preciso * 1e4)
+
+
+def test_corrida_do_bloco_e_a_de_menor_aco():
+    """Decisão do Eng. Rodrigo (24/12/2026): enxugar as corridas. À mão, base de 40 cm e s = 2,0 m: bloco flexível ao longo
+    do muro (0,40 < (2,0 − 0,3)/3 = 0,567; o VRd1 também vale) e As,nec = 0,15 %·100·40 = 6,00 cm² na faixa de 1 m.
+    Com Ø10 (0,7854 cm²) n = ⌈7,64⌉ = 8 barras, 6,28 cm²; o MuroCalc punha 10 Ø12,5 = 12,27 cm². Fora do adaptador do
+    Estructo, a regra do MuroCalc não muda."""
+    from estructo.fundacoes.muros.motor import dimensionamento as md
+    ed, m = _caso(estacas=mu.EstacasMuro(compressao=600.0, horizontal=120.0), altura_base=0.4)
+    r = dm.dimensionar_muro(ed, m)
+    (et,) = r.etapas
+    viga = [c for c in et.checks if c["verificacao"].startswith("Viga longitudinal")]
+    flexao = [c for c in viga if "flexão" in c["verificacao"]]
+    assert [c["As_nec"] for c in flexao] == pytest.approx([6.0e-4, 6.0e-4], rel=1e-3)
+    assert [c["As_fornecida"] for c in flexao] == pytest.approx([8 * 0.785398e-4] * 2, rel=1e-4)
+    assert r.arranjo.corrida_bloco.diametro == 10.0 and 0.10 <= r.arranjo.corrida_bloco.espacamento <= 0.20
+    assert all(c["estado"] == "Atende" for c in viga)
+    antigo = [c for c in md.dimensionar_trecho(et.trecho)["checks"]
+              if c["verificacao"].startswith("Viga longitudinal") and "flexão" in c["verificacao"]]
+    assert antigo[0]["As_fornecida"] == pytest.approx(10 * 1.227185e-4, rel=1e-4)

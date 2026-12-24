@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 
 from estructo.fundacoes.muros import estabilidade as es
 from estructo.fundacoes.muros.motor import armadura_auto_muro as aam
+from estructo.fundacoes.muros.motor import bloco_estacas as be
 from estructo.fundacoes.muros.motor import dimensionamento as md
 from estructo.fundacoes.muros.motor import predimensionamento as pd
 from estructo.fundacoes.muros.motor import trecho as mt
@@ -172,18 +173,19 @@ PASSO_CORRIDA = 0.01                             # m: espaçamento das corridas 
 
 def corrida_do_bloco(dims: list[dict]) -> tuple[float, float] | None:
     """(Ø, s) das barras corridas da base do bloco, iguais nas duas faces e nas duas linhas de estacas: a viga
-    longitudinal do motor (`bloco_estacas`, D-57) não conta a distribuição da base e pede, na faixa de cada linha, n
-    barras Ø próprias por face. O maior Ø das linhas e etapas e o menor espaçamento que dá, em todas, a área por metro
-    que o motor adotou (a do momento e a do ρ1 do cortante). None sem viga longitudinal calculada."""
+    longitudinal do motor (`bloco_estacas`, D-57) não conta a distribuição da base e pede, na faixa de cada linha, barras
+    próprias por face. O maior Ø das linhas e etapas e o menor espaçamento (cm inteiro) que dá, em todas, a área por metro
+    da corrida adotada no motor (a do momento e a do ρ1 do cortante). None sem viga longitudinal calculada."""
     import math
     linhas = [v for r in dims for v in ((r.get("elementos") or {}).get("bloco") or {}).get("longitudinal", ())
               if v.get("n_barras_corrida")]
     if not linhas:
         return None
     phi = max(float(v["phi_corrida"]) for v in linhas)
-    area = max(float(v["As_fornecida_total"]) / float(v["b"]) for v in linhas)
+    area = max(_a1(float(v["phi_corrida"])) / v["passo_corrida"] if v.get("passo_corrida")
+               else float(v["As_fornecida_total"]) / float(v["b"]) for v in linhas)
     s = math.floor(_a1(phi) / area / PASSO_CORRIDA + 1e-9) * PASSO_CORRIDA
-    return phi, max(round(s, 3), PASSO_CORRIDA)
+    return phi, min(max(round(s, 3), PASSO_CORRIDA), be.S_MAX_CORRIDA)
 
 
 def _bitolas_do_escritorio(projeto) -> tuple[float, ...]:
@@ -215,7 +217,7 @@ def dimensionar_muro(edificio, muro, projeto=None, drenagem_eficaz: bool | None 
             mt.validar_trecho(s)              # materiais do Estructo nas regras do app (domínio, tabelas 7.1 e 7.2)
             estacas = s["foundation"]["type"] == "piles"
             s["armadura_auto"] = {p: True for p in REINFORCEMENT_POSITIONS} | {"bloco_estribo": estacas}
-            with pd.bitolas_permitidas(disponiveis):
+            with pd.bitolas_permitidas(disponiveis), be.corridas_enxutas(disponiveis):
                 q, rel = aam.aplicar(dict(segments=[s]))
             sem_opcao.update(POSICOES.get(p, p) for _i, p in rel["sem_opcao"])
             trechos.append((etapa, s))
@@ -225,7 +227,8 @@ def dimensionar_muro(edificio, muro, projeto=None, drenagem_eficaz: bool | None 
         for etapa, s in trechos:
             s["reinforcement"].update({p: dict(v) for p, v in env.items()})
             s["armadura_auto"] = {p: False for p in s["armadura_auto"]}
-            r = md.dimensionar_trecho(s)
+            with be.corridas_enxutas(disponiveis):
+                r = md.dimensionar_trecho(s)
             dims.append(r)
             saida.append(EtapaDimensionada(etapa.nome, tuple(r["checks"]), r["estado"], tuple(r.get("avisos", ())), s))
         bloco = None

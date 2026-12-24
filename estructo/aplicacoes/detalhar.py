@@ -1040,8 +1040,8 @@ def _outras_estacas(doc, sem_detalhe: set[str] | None) -> bool:
     from estructo.desenho.locacao_estacas import e_detalhe_de_estaca
     if sem_detalhe is None or not e_detalhe_de_estaca(doc):
         return False
-    diametro = re.match(r"Estacas Ø([\d.]+)", doc.nome)
-    return diametro[1] not in sem_detalhe if diametro else not sem_detalhe
+    diametro = re.match(r"Estacas Ø(\d+(?:[.,]\d+)?)", doc.nome)
+    return diametro[1].replace(",", ".") not in sem_detalhe if diametro else not sem_detalhe
 
 
 def _cisalhamento_sem_estribos(doc, docs) -> bool:

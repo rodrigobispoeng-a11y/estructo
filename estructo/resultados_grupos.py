@@ -52,6 +52,7 @@ class ElementoConferido:
     motivos: tuple[str, ...] = ()
     pavimento_id: str = ""
     valores: tuple = ()              # o que entra na assinatura (os números mostrados)
+    notas: tuple = ()                # R.10: notas de cálculo de rotina (`notas_calculo`), que não mudam a situação
 
 
 @dataclass(frozen=True)
@@ -102,15 +103,40 @@ class _Acumulador:
     motivos: list = field(default_factory=list)
     pavimento_id: str = ""
     valores: tuple = ()
+    notas: list = field(default_factory=list)
+
+    def avisar(self, texto: str) -> None:
+        """R.10: um aviso do cálculo ou da Central. As notas de rotina vão para `notas` e não mudam a situação; o que
+        sobra do texto, sem o que já está nos motivos, é aviso."""
+        from estructo.notas_calculo import separar
+        notas, resto = separar(texto)
+        self.notas += [n for n in notas if n not in self.notas]
+        if resto and not any(resto in m for m in self.motivos):
+            self.piorar(COM_AVISOS, resto)
+
+    def avisar_central(self, codigo: str, mensagem: str) -> None:
+        """O aviso da Central junta os textos do elemento numa linha («V1 (Tipo): …»): entra só o que ainda não
+        está nos motivos, com o código."""
+        from estructo.notas_calculo import separar
+        cabeca = re.match(rf"{re.escape(self.nome)}(?: \([^)]*\))?: ", mensagem)
+        inicio = cabeca.end() if cabeca else 0
+        notas, resto = separar(mensagem[inicio:])
+        self.notas += [n for n in notas if n not in self.notas]
+        for m in sorted(self.motivos, key=len, reverse=True):
+            resto = resto.replace(m, " ")
+        resto = re.sub(r"\s{2,}", " ", resto).strip()
+        if resto.strip(" .;"):
+            self.piorar(COM_AVISOS, f"{codigo}: {mensagem[:inicio]}{resto}")
 
     def piorar(self, situacao: str, motivo: str | None = None) -> None:
-        self.situacao = pior(self.situacao, situacao)
+        """O motivo que piora a situação vai para a frente (R.10): é ele que a página inicial mostra."""
+        antes, self.situacao = self.situacao, pior(self.situacao, situacao)
         if motivo and motivo not in self.motivos:
-            self.motivos.append(motivo)
+            self.motivos.insert(0 if self.situacao != antes else len(self.motivos), motivo)
 
     def congelar(self) -> ElementoConferido:
         return ElementoConferido(self.grupo, self.elemento_id, self.nome, self.local, self.situacao,
-                                 tuple(self.motivos), self.pavimento_id, self.valores)
+                                 tuple(self.motivos), self.pavimento_id, self.valores, tuple(self.notas))
 
 
 def _seguro(funcao, *args) -> tuple:
@@ -148,7 +174,7 @@ def _vigas(edificio, r, nomes) -> tuple[list, list]:
                              tuple((t.vao, t.vsd) for t in d.cortante),
                              tuple((f.indice, f.a_verif, f.lim) for f in vp.flechas))
             for aviso in vp.avisos:
-                a.piorar(COM_AVISOS, aviso)
+                a.avisar(aviso)
             saida.append(a)
     return saida, erros
 
@@ -165,10 +191,16 @@ def _pilares(edificio, r) -> list:
                 pend = "; ".join(getattr(la.resultado, "pendencias", None) or []) or "dimensionamento não atende"
                 a.piorar(NAO_ATENDE, f"lance {la.nivel}: {pend}")
         for aviso in p.avisos:
-            a.piorar(COM_AVISOS, aviso)
+            a.avisar(aviso)
         a.valores = tuple(_seguro(pp.linha, p, la) for la in p.lances)
         saida.append(a)
     return saida
+
+
+def _sem_verificar(a: _Acumulador, coluna: int, texto: str) -> None:
+    """R.10: a verificação «Não verificado» na linha do processamento é aviso: sem ela o elemento saía «OK», em verde."""
+    if len(a.valores) >= 12 and a.valores[coluna] == "Não verificado" and a.situacao != SEM_DIMENSIONAMENTO:
+        a.piorar(COM_AVISOS, texto)
 
 
 def _sapatas(edificio, r, nomes) -> list:
@@ -187,6 +219,7 @@ def _sapatas(edificio, r, nomes) -> list:
                                      ("punção", getattr(res, "puncao_atende", None))) if v is False]
             a.piorar(NAO_ATENDE, "não atende: " + (", ".join(falhas) if falhas else (s.erro or "verificação")))
         a.valores = _seguro(ps.linha, edificio, s)
+        _sem_verificar(a, 7, "tensão no solo não verificada: falta a tensão admissível do solo")
         saida.append(a)
     for va in getattr(r.sapatas, "alavancas", {}).values():
         a = _Acumulador(SAPATAS, getattr(va, "alavanca_id", va.nome), va.nome, "")
@@ -214,6 +247,7 @@ def _blocos(edificio, r, nomes) -> list:
                 motivos = []
             a.piorar(NAO_ATENDE, "; ".join(motivos) or b.erro or "o bloco não atende")
         a.valores = _seguro(pb.linha, edificio, b)
+        _sem_verificar(a, 8, "carga na estaca não verificada: falta a carga admissível da estaca")
         saida.append(a)
     return saida
 
@@ -239,7 +273,7 @@ def _muros(edificio, r) -> list:
                 elif estado == es.NAO_VERIFICADO:
                     a.piorar(SEM_DIMENSIONAMENTO, f"{parte} não verificada")
             for aviso in rm.avisos:
-                a.piorar(COM_AVISOS, aviso)
+                a.avisar(aviso)
             a.valores = (res.estabilidade.estado, res.dimensionamento.estado,
                          tuple((v.etapa, v.nome, v.estado, v.eta) for v in rm.estabilidade),
                          tuple((v.parte, v.nome, v.estado, v.eta) for v in rm.dimensionamento),
@@ -265,7 +299,7 @@ def _radiers(r, nomes: dict) -> list:
             elif v.atende is None:
                 a.piorar(SEM_DIMENSIONAMENTO, f"{v.nome}: não verificado")
         for aviso in dict.fromkeys(z.avisos):
-            a.piorar(COM_AVISOS, aviso)
+            a.avisar(aviso)
         a.valores = tuple((v.nome, v.solicitante, v.limite, v.atende, v.observacao) for v in vs)
         saida.append(a)
     return saida
@@ -294,7 +328,7 @@ def _cortinas(edificio, r) -> list:
             a.valores = (res.estado, tuple((t.nome, t.n_estacas, t.ficha, t.armadura, t.md, t.vd, t.delta, t.estado)
                                            for t in rc.trechos))
         for aviso in res.avisos:
-            a.piorar(COM_AVISOS, aviso)
+            a.avisar(aviso)
         saida.append(a)
     return saida
 
@@ -309,7 +343,7 @@ def _resumidos(chave: str, resumos: dict, nomes: dict) -> list:
         elif not x.ok:
             a.piorar(NAO_ATENDE, "não atende: " + ", ".join(dict.fromkeys(v.nome.lower() for v in x.reprovadas)))
         for aviso in x.avisos:
-            a.piorar(COM_AVISOS, aviso)
+            a.avisar(aviso)
         a.valores = (tuple((v.parte, v.nome, v.detalhe, v.estado, v.eta) for v in x.verificacoes),
                      tuple((b.posicao, b.texto, b.as_nec, b.as_ef) for b in x.armaduras))
         saida.append(a)
@@ -339,7 +373,7 @@ def _lajes(edificio, r) -> list:
                     a.valores = (rl.tipo, rl.h, tuple((x.rotulo, x.md, x.as_nec, x.as_ef, x.armadura)
                                                       for x in rl.armaduras))
                 for aviso in rl.avisos:
-                    a.piorar(COM_AVISOS, aviso)
+                    a.avisar(aviso)
                 saida.append(a)
         return saida
     if "lajes" not in (r.tipos_detalhados or ()):
@@ -412,7 +446,10 @@ def grupos(edificio, r, central=None) -> list[GrupoConferido]:
                 s = situacao_da[o.gravidade]
                 if s == NAO_ATENDE and a.situacao == SEM_DIMENSIONAMENTO:
                     continue                      # o erro do cálculo já está nos motivos
-                a.piorar(s, o.mensagem)
+                if s == COM_AVISOS:
+                    a.avisar(o.mensagem)
+                else:
+                    a.piorar(s, o.mensagem)
     if central is not None:
         for lista in por_grupo.values():
             for a in lista:
@@ -420,7 +457,10 @@ def grupos(edificio, r, central=None) -> list[GrupoConferido]:
                     s = NAO_ATENDE if x.gravidade in (av.ERRO, av.ERRO_GRAVE) else COM_AVISOS
                     if s == NAO_ATENDE and a.situacao == SEM_DIMENSIONAMENTO:
                         continue
-                    a.piorar(s, f"{x.codigo}: {x.mensagem}")
+                    if s == COM_AVISOS:
+                        a.avisar_central(x.codigo, x.mensagem)
+                    else:
+                        a.piorar(s, f"{x.codigo}: {x.mensagem}")
     from estructo.desenho.montagem import chave_natural
     saida = []
     for chave in ORDEM_GRUPOS:

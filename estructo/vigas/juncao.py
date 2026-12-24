@@ -63,7 +63,7 @@ def juntar(arm: am.ArmacaoViga, res, a: am.BarraViga, b: am.BarraViga, modo: str
     perna_max = ent.h * am.CM - 2 * pv.cobrimento * am.CM
 
     def lb(phi_: float) -> float:                    # m, má aderência (conservador)
-        return am.lb_cm(pv.fck, phi_, pv.fyk, False, pv.crit) / am.CM
+        return am.lb_cm(am.fck_das_barras(ent, pv, a.face == am.SUPERIOR), phi_, pv.fyk, False, pv.crit) / am.CM
 
     esq = min((a, b), key=lambda x: (x.s0, -x.phi))
     dir_ = max((a, b), key=lambda x: (x.s1, x.phi))

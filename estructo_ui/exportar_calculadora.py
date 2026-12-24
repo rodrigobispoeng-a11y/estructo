@@ -194,6 +194,8 @@ class Memorial:
             return
         if isinstance(w, QTabWidget):
             for i in range(w.count()):
+                if not w.isTabVisible(i):
+                    continue
                 inicio = len(partes)
                 self._widget(w.widget(i), w.widget(i), partes)
                 if len(partes) > inicio:

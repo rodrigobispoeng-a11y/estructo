@@ -414,13 +414,18 @@ def dimensionar(project, case_id, campo, modelo, resumo=None):
                 flex_nv.append(f"balanço c = {cbal:.3f} m fora de h/2 ≤ c ≤ 2h (CEB-70) na direção {'xy'[eixo]}"
                                + ('; use o modelo de placa' if cbal > 2*h else '; trata-se de bloco'))
             d_ef = min(dl[eixo], 1.5*cbal)
+            # D-2499 (critério de projeto do TQS, DIMSAP.LST): a área sai do momento em tf·m × 10 kN; M listado não muda
+            M_as = max(M, 0.)*(10./9.80665 if f.get('momento_10kn_tf') else 1.)
             if trap:    # zona comprimida na seção real (plataforma e rampas); As,mín pela área real
-                a = dz.armadura_flexao_secao(max(M, 0.), *forma.perfil(eixo, s), d_ef, mat)
+                a = dz.armadura_flexao_secao(M_as, *forma.perfil(eixo, s), d_ef, mat)
                 extra = (f'; compressão na seção real (largura média comprimida {a["b_c"]:.3f} m; '
                          f'plataforma {forma.plataforma[1-eixo]:.3f} m)' if a['b_c'] else '')
             else:
-                a = dz.armadura_flexao(max(M, 0.), larg[eixo], d_ef, h, mat)
+                a = dz.armadura_flexao(M_as, larg[eixo], d_ef, h, mat)
                 extra = ''
+            a['Md'] = max(M, 0.)
+            if f.get('momento_10kn_tf'):
+                extra += '; As pelo momento a 10 kN/tf (D-2499)'
             det['secoes'].append(dict(eixo='xy'[eixo], s=s, M=M, c=cbal, d=d_ef, ref='S1 (CEB-70)'))
             _registrar(det, arm, 'inferior', eixo, a, larg[eixo], h0, cover, mat, B, L,
                        f'S1 em {"xy"[eixo]} = {s:.3f} m; M = {M:.2f} kN·m; d = {d_ef:.4f} m (camada {"externa" if eixo == mat.externa else "interna"})'+extra,

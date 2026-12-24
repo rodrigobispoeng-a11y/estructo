@@ -1,5 +1,6 @@
 """Geometria dos objetos de volumetria (N.1): volume exato, caixa envolvente exata, malha para o 3D e projeção em
-planta. Sem Qt e sem kernel geométrico (as booleanas esperam o ADR do G03).
+planta. Sem Qt. O sólido composto (união, diferença e interseção, N.5) vem de
+`geometria.booleanas`, como malha fechada.
 
 Fórmulas (referências independentes do código):
 - Caixa: V = L·P·H. Cilindro: V = π·r²·H.
@@ -56,6 +57,9 @@ def volume(obj) -> float:
         u_c = pg.centroide(obj.secao)[0]
         tg = sum(math.tan(f / 2) for f in _dobras(obj.caminho))
         return pg.area(obj.secao) * (pg.comprimento(obj.caminho) - 2.0 * u_c * tg)
+    if obj.tipo == "Composto":
+        from estructo.geometria import booleanas
+        return booleanas.volume(obj)
     raise ValueError(f"tipo de sólido desconhecido: {obj.tipo}")
 
 
@@ -149,6 +153,10 @@ def cotas(obj, cota_piso: float = 0.0) -> tuple[float, float]:
     if obj.tipo == "Varredura":
         vs = [v for _, v in obj.secao]
         return z0 + min(vs), z0 + max(vs)
+    if obj.tipo == "Composto":
+        from estructo.geometria import booleanas
+        zs = [v[2] for v in booleanas.malha_local(obj)[0]]
+        return z0 + min(zs), z0 + max(zs)
     return z0, z0 + obj.altura
 
 
@@ -164,12 +172,14 @@ def _angulos_criticos(a0: float, a1: float) -> list[float]:
 
 
 def caixa_envolvente(obj, cota_piso: float = 0.0) -> tuple[float, float, float, float, float, float]:
-    """(xmin, ymin, zmin, xmax, ymax, zmax) exata (não depende da malha)."""
+    """(xmin, ymin, zmin, xmax, ymax, zmax) exata (não depende da malha; no composto, a da malha)."""
     z0, z1 = cotas(obj, cota_piso)
     if obj.tipo in ("Caixa", "Extrusão"):
         pts = [_para_planta(obj, p) for p in contorno_local(obj)]
     elif obj.tipo == "Varredura":                 # a silhueta é um polígono: os extremos estão nos vértices
         pts = [_para_planta(obj, p) for p in _anel_da_varredura(obj)]
+    elif obj.tipo == "Composto":
+        pts = [q for anel in projecao_planta(obj) for q in anel]
     elif obj.tipo in ("Cilindro", "Cone"):
         r = max(obj.raio, obj.raio_topo if obj.tipo == "Cone" else 0.0)
         ox, oy = obj.origem
@@ -194,6 +204,9 @@ def projecao_planta(obj, n: int = SEGMENTOS_PADRAO) -> list[list[Ponto]]:
         return [[_para_planta(obj, p) for p in contorno_local(obj)]]
     if obj.tipo == "Varredura":
         return [[_para_planta(obj, p) for p in _anel_da_varredura(obj)]]
+    if obj.tipo == "Composto":
+        from estructo.geometria import booleanas
+        return [[_para_planta(obj, p) for p in anel] for anel in booleanas.contornos_locais(obj, n)]
     if obj.tipo in ("Cilindro", "Cone"):
         r = max(obj.raio, obj.raio_topo if obj.tipo == "Cone" else 0.0)
         return [[_para_planta(obj, p) for p in _circulo(r, n)]]
@@ -295,6 +308,10 @@ def malha(obj, cota_piso: float = 0.0, n: int = SEGMENTOS_PADRAO) -> Malha:
     elif obj.tipo == "Varredura":                 # o v da seção já é medido da base: z0 sem o menor v
         vert, faces = _varredura(obj.caminho, obj.secao)
         z0 = cota_piso + obj.cota_base
+    elif obj.tipo == "Composto":                  # idem: a malha já está no sistema local, com o z medido da base
+        from estructo.geometria import booleanas
+        vert, faces = booleanas.malha_local(obj, n)
+        z0 = cota_piso + obj.cota_base
     else:
         raise ValueError(f"tipo de sólido desconhecido: {obj.tipo}")
     saida = []
@@ -361,6 +378,11 @@ def solidos_da_volumetria(edificio, obj, pavimento_id: str, n: int = SEGMENTOS_P
     saida = []
     cor = obj.cor_efetiva()
     rgb = tuple(int(cor[k:k + 2], 16) / 255.0 for k in (1, 3, 5))
+    if obj.tipo == "Composto":
+        try:
+            malha(obj, 0.0, n)
+        except ValueError:                        # composto que não monta (a consistência acusa): fica sem desenho
+            return saida
     for inst in edificio.instancias_de(pavimento_id):
         vert, faces = malha(obj, inst.cota, n)
         planta = projecao_planta(obj, n)[0]

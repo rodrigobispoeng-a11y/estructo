@@ -295,8 +295,9 @@ class Contexto:
         return self._lances[pilar_id]
 
 
-# R.4: grupo → prefixo da página do elemento (lajes, muros e cortinas; pilares e vigas têm as suas acima)
-PAGINA_DO_ELEMENTO = {rgp.LAJES: "laje", rgp.MUROS: "muro", rgp.CORTINAS: "cortina"}
+# R.4 e R.9: grupo → prefixo da página do elemento (lajes, muros, cortinas, piscinas e escadas; pilares e vigas têm as suas acima)
+PAGINA_DO_ELEMENTO = {rgp.LAJES: "laje", rgp.MUROS: "muro", rgp.CORTINAS: "cortina",
+                      rgp.PISCINAS: "piscina", rgp.ESCADAS: "escada"}                      # R.9
 
 
 def endereco_do_elemento(ctx: Contexto, elemento_id: str) -> str:
@@ -331,8 +332,8 @@ def trilha(endereco: str, ctx: Contexto) -> list[tuple[str, str | None]]:
         r = ctx.resumo_viga(partes[1])
         t.append(("Vigas", "grupo/vigas"))
         t.append((f"Viga {r.nome if r else partes[1]}", endereco))
-    elif partes[0] in ("laje", "muro", "cortina") and len(partes) > 1:      # R.4
-        chave = {"laje": rgp.LAJES, "muro": rgp.MUROS, "cortina": rgp.CORTINAS}[partes[0]]
+    elif partes[0] in PAGINA_DO_ELEMENTO.values() and len(partes) > 1:      # R.4 e R.9
+        chave = next(k for k, v in PAGINA_DO_ELEMENTO.items() if v == partes[0])
         g = ctx.grupo(chave)
         el = next((x for x in (g.elementos if g else ()) if x.elemento_id == partes[1]), None)
         t.append((rgp.TITULOS[chave], f"grupo/{chave}"))
@@ -410,7 +411,13 @@ def pagina(endereco: str, ctx: Contexto) -> str:
             from estructo import relatorios_lajes_contencoes as rlc
             return {rgp.LAJES: rlc.pagina_lajes, rgp.MUROS: rlc.pagina_muros,
                     rgp.CORTINAS: rlc.pagina_cortinas}[partes[1]](ctx)
+        if partes[1] in (rgp.PISCINAS, rgp.ESCADAS):                       # R.9
+            from estructo import relatorios_piscinas_escadas as rpe
+            return (rpe.pagina_piscinas if partes[1] == rgp.PISCINAS else rpe.pagina_escadas)(ctx)
         return pagina_grupo(ctx, partes[1])
+    if partes[0] in ("piscina", "escada") and len(partes) == 2:             # R.9
+        from estructo import relatorios_piscinas_escadas as rpe
+        return (rpe.pagina_piscina if partes[0] == "piscina" else rpe.pagina_escada)(ctx, partes[1])
     if partes[0] in ("laje", "muro", "cortina") and len(partes) == 2:   # R.4
         from estructo import relatorios_lajes_contencoes as rlc
         return {"laje": rlc.pagina_laje, "muro": rlc.pagina_muro, "cortina": rlc.pagina_cortina}[partes[0]](

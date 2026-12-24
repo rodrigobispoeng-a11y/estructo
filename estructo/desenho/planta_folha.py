@@ -311,16 +311,17 @@ def caixa_do_documento(caixa_mm) -> tuple[float, float, float, float]:
     return dd.caixa_objeto(_caixa_objeto(caixa_mm))
 
 
-def documento(tipo: str, nome: str, dxf, escala: int, pavimento_id: str = "", caixa_mm=None) -> dd.DocumentoDesenho:
+def documento(tipo: str, nome: str, dxf, escala: int, pavimento_id: str = "", caixa_mm=None,
+              guardado: dict | None = None) -> dd.DocumentoDesenho:
     """O documento do desenho `dxf` (ezdxf, mm do modelo) na `escala`. `caixa_mm`: a `_caixa_mm(dxf)` já medida por quem
-    chama (GD.21)."""
+    chama (GD.21). `guardado`: o `_texto_e_assinatura(dxf)` já feito por quem chama (GD.26)."""
     if tipo not in (TIPO_PLANTA, TIPO_CORTE, TIPO_TABELA, TIPO_NOTAS, TIPO_SIMBOLOGIA, TIPO_CORTE_EDIFICIO,
                     TIPO_LOCACAO_GERAL, TIPO_PLANTA_CARGAS):
         raise ValueError(f"tipo {tipo!r}")
     caixa = _caixa_objeto(caixa_mm or _caixa_mm(dxf))
     doc = dd.DocumentoDesenho(tipo=tipo, nome=nome, escala=int(escala), pavimento_id=pavimento_id,
                               niveis=[dd.NivelDesenho(NIVEL_CAIXA, NOME_NIVEL_CAIXA)], objetos=[caixa])
-    doc.aplicacao = {"tipo": APLICACAO, "objetos": [caixa.id], **_texto_e_assinatura(dxf)}
+    doc.aplicacao = {"tipo": APLICACAO, "objetos": [caixa.id], **(guardado or _texto_e_assinatura(dxf))}
     return doc
 
 
@@ -488,9 +489,9 @@ def _texto(obj) -> str:
     return _COTA_AUTO.sub("", _REVISAO.sub("", texto))
 
 
-def _sha(*textos) -> str:
-    import hashlib
-    h = hashlib.sha1()
+def _sha(base, *textos) -> str:
+    """O resumo da `base` (`_resumo_da_estrutura`, que fica como está) seguida dos `textos`."""
+    h = base.copy()
     for t in textos:
         h.update(t.encode("utf-8"))
         h.update(b"\0")
@@ -500,7 +501,7 @@ def _sha(*textos) -> str:
 def entrada_da_estrutura(projeto, edificio, extra=None) -> MarcaDoModelo:
     """EM.25 (23/12/2026): só a marca do corte e das notas (`MarcaDoModelo.estrutura`), sem ler os desenhos dos
     pavimentos: o «Gerar detalhamento» marca o corte a cada formato que a folha tenta."""
-    base, _desenhos, _cotagens = _texto_da_estrutura(projeto, edificio, extra)
+    base, _desenhos, _cotagens = _resumo_da_estrutura(projeto, edificio, extra)
     marca = MarcaDoModelo(_sha(base))
     marca.por_pavimento, marca.estrutura = {}, str(marca)
     return marca
@@ -510,7 +511,7 @@ def entrada_do_modelo(projeto, edificio, extra=None) -> MarcaDoModelo:
     """A marca do modelo de onde a tela refaz as plantas, cortes e notas das folhas: o projeto (critérios, estilos) e
     o edifício sem os desenhos das folhas, a versão do programa e `extra` (a tabela de camadas das Configurações).
     Conta uma vez por emissão (OBRA-7: ~0,4 s). Ver `MarcaDoModelo` para a marca de cada pavimento."""
-    base, desenhos, cotagens = _texto_da_estrutura(projeto, edificio, extra)
+    base, desenhos, cotagens = _resumo_da_estrutura(projeto, edificio, extra)
     partes = {pid: _texto(ds) + _texto([c for c in cotagens if c.pavimento_id == pid])
               for pid, ds in desenhos.items()}
     resto = _texto([c for c in cotagens if c.pavimento_id not in partes])
@@ -520,8 +521,8 @@ def entrada_do_modelo(projeto, edificio, extra=None) -> MarcaDoModelo:
     return marca
 
 
-def _texto_da_estrutura(projeto, edificio, extra) -> tuple[str, dict, list]:
-    """(o texto do modelo sem os desenhos, {id do pavimento: os desenhos dele}, as cotagens automáticas)."""
+def _resumo_da_estrutura(projeto, edificio, extra) -> tuple:
+    """(o resumo sha1 do texto do modelo sem os desenhos, {id do pavimento: os desenhos dele}, as cotagens automáticas)."""
     import copy
 
     import estructo
@@ -551,11 +552,17 @@ def _texto_da_estrutura(projeto, edificio, extra) -> tuple[str, dict, list]:
     except (AttributeError, OSError, ValueError, RuntimeError):   # sem versão conhecida, nenhuma marca vale
         import uuid
         versao = uuid.uuid4().hex
-    # GD.22: o texto dos elementos é o mesmo entre as plantas de um «Gerar detalhamento» (só entram desenhos e cotas)
+    # GD.22: o texto dos elementos é o mesmo entre as plantas de um «Gerar detalhamento» (só entram desenhos e cotas);
+    # GD.26: guardado já resumido (o texto da OBRA-7 tem dezenas de MB, resumido de novo a cada desenho marcado)
     from estructo.desenho.folha import da_estrutura
-    textos = da_estrutura("marca", edificio, lambda: (_texto(sem), _texto(leve)), id(projeto),
-                          repr(getattr(leve, "cortes", None)))
-    return repr([versao, *textos, repr(extra)]), desenhos, cotagens
+
+    def resumo():
+        import hashlib
+        h = hashlib.sha1(repr([versao, _texto(sem), _texto(leve), repr(extra)]).encode("utf-8"))
+        h.update(b"\0")
+        return h
+    base = da_estrutura("marca", edificio, resumo, id(projeto), versao, repr(extra), repr(getattr(leve, "cortes", None)))
+    return base, desenhos, cotagens
 
 
 def chave_de_entrada(entrada: str | None, doc, vista, folha) -> str | None:

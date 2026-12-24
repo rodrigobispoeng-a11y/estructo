@@ -83,6 +83,7 @@ class ParametrosEscada:
     bitola_pele: float = 8.0               # mm, pele e torção nas faces da viga inclinada (D-575; padrão do VigaCalc)
     espacamento_minimo_estribo: float = 0.07   # m: abaixo disso o estribo da viga inclinada sobe de bitola (D-575)
     bitola_maxima_viga: float = 10.0       # mm, a maior bitola da principal da viga inclinada na troca automática (D-575)
+    bitola_ligacao: float = 6.3            # mm, os U que ligam o degrau à viga da espinha de peixe sem espelho (D-2722)
 
 
 @dataclass(frozen=True)
@@ -362,6 +363,9 @@ def documentos(edificio, pavimento) -> tuple[list, list[str]]:
     da_piscina = {i for pis in getattr(pavimento, "piscinas", None) or [] for i in pis.escadas}
     for e in getattr(pavimento, "escadas", []):
         if e.id in da_piscina:
+            continue
+        if es.muda_de_direcao(e):       # K.9d4: o cálculo é por elementos finitos, na janela das escadas especiais
+            avisos.append(f"{e.nome}: escada {es.eg.rotulo(e.tipo)}; dimensione e detalhe em Armaduras › Escada, com ela selecionada")
             continue
         motivo = recusa_da_escada(edificio, pavimento, e)
         if motivo is not None:          # «IMPOSSÍVEL DIMENSIONAR» (ID.2, D-1291): a planta e o corte com a tarja

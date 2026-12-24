@@ -874,13 +874,48 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             return
         self.mostrar_janela_consistencia()
 
-    def mostrar_janela_consistencia(self) -> None:
+    def mostrar_janela_consistencia(self, linha: int = 0) -> None:
         """Janela pequena por cima da planta, como a do TQS V26: a lista, «<<», «>>» e «Sair»."""
         from estructo_ui.janelas.janela_consistencia import JanelaConsistencia
         if self.janela_consistencia is None or not shiboken6.isValid(self.janela_consistencia):
             self.janela_consistencia = JanelaConsistencia(self)
             self.janela_consistencia.irPara.connect(self.ir_para_ocorrencia)
-        self.janela_consistencia.mostrar(self.lista_ocorrencias.item(i) for i in range(self.lista_ocorrencias.count()))
+            self.janela_consistencia.corrigir.connect(self.corrigir_apoio)
+        self.janela_consistencia.mostrar([*(self.lista_ocorrencias.item(i) for i in range(self.lista_ocorrencias.count())),
+                                          *self._itens_dos_apoios()], linha)
+
+    def _itens_dos_apoios(self) -> list:
+        """PRE.5a: os apoios das vigas pré-moldadas fora da cota ou sem consolo, com as correções. Só na abertura da
+        janela: a conta lê os vãos de todas as vigas, e a validação de cada comando não a paga."""
+        from estructo.modelo import apoios_pre_moldados as ap
+        from estructo_ui.janelas.janela_consistencia import PAPEL_CORRECOES
+        e = self._edificio_selecionado() if self.projeto is not None else None
+        if e is None:
+            return []
+        conferencia = ap.Conferencia(e, self.projeto.criterios)
+        itens = []
+        for _codigo, texto, apoios in ap.mensagens(conferencia.pendencias):
+            item = QListWidgetItem(icone("aviso"), texto)
+            item.setToolTip("Apoio da viga pré-moldada")
+            item.setData(Qt.ItemDataRole.UserRole,
+                         (apoios[0].pavimento_id, tuple(dict.fromkeys((apoios[0].viga_id, *(a.apoio_id for a in apoios))))))
+            item.setData(PAPEL_CORRECOES, [c for a in apoios for c in conferencia.correcoes(a)])
+            itens.append(item)
+        return itens
+
+    def corrigir_apoio(self, correcao, em_todos: bool = False) -> bool:
+        """PRE.5a: a correção escolhida na consistência (ou a de mesmo nome em cada apoio da lista), num comando só."""
+        from estructo.modelo import apoios_pre_moldados as ap
+        e = self._edificio_selecionado() if self.projeto is not None else None
+        if e is None:
+            return False
+        try:
+            feito = self._executar_dominio(ap.Conferencia(e, self.projeto.criterios).corrigir(correcao, em_todos))
+        except ComandoRecusado as recusa:                 # o modelo mudou com a janela aberta
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            feito = False
+        self.mostrar_janela_consistencia(self.janela_consistencia.lista.currentRow() if self.janela_consistencia else 0)
+        return feito
 
     def minimizar_ribbon(self, sim: bool | None = None) -> None:
         """Ctrl+F1 ou duplo clique numa aba (D.2R): o ribbon fica só com a linha de abas."""
@@ -2577,7 +2612,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             for pav in e.pavimentos:
                 for lista in (pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
                               pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca,
-                              pav.cortinas, pav.sondagens,    # P.6i2, P.6h1, P.17f
+                              pav.cortinas, pav.sondagens, pav.consolos,    # P.6i2, P.6h1, P.17f, P.12e1c
                               pav.paredes, pav.piscinas,      # PS.3b
                               pav.cargas_pontuais, pav.impactos_pilar, pav.cargas_reservatorio,
                               pav.cargas_cobertura):          # 23/11/2026: as cargas soltas se escolhem
@@ -2814,6 +2849,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                                    ((o, self._pavimento_do_objeto(o)) for o in objetos)],
                                        objetos[0].nome)
                 return
+        from estructo.modelo.consolos import Consolo
+        if objetos and all(isinstance(o, Consolo) for o in objetos):              # P.12e1c
+            adaptadores = [jel.AtributosConsolo(o, pav, self._edificio_do_pavimento(pav)) for o, pav in
+                           ((o, self._pavimento_do_objeto(o)) for o in objetos)]
+            self.inspector.mostrar(jel.descricao_consolo(adaptadores), adaptadores, objetos[0].nome)
+            return
         from estructo.modelo.cortinas import CortinaEstacas
         if objetos and all(isinstance(o, CortinaEstacas) for o in objetos):      # P.6h1
             pares = [(o, self._pavimento_do_objeto(o)) for o in objetos]
@@ -2878,7 +2919,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 if any(x is objeto for x in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
                                              *pav.furos_viga, *pav.volumetria, *pav.escadas,
                                              *pav.blocos, *pav.muros, *pav.sapatas, *pav.vigas_alavanca,
-                                             *pav.cortinas, *pav.sondagens,     # P.6i2, P.6h1, P.17f
+                                             *pav.cortinas, *pav.sondagens, *pav.consolos,     # P.6i2, P.6h1, P.17f, P.12e1c
                                              *pav.paredes, *pav.piscinas)):     # PS.3b
                     return pav
         return None
@@ -3608,7 +3649,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
         def ao_fechar(resultado, d=dialogo):
             if resultado == QDialog.DialogCode.Accepted:
-                self.comecar_escada(*d.niveis(), d.tipo())
+                self.comecar_escada(*d.niveis(), d.tipo(), d.largura())
         dialogo.finished.connect(ao_fechar)
         dialogo.open()
         self._ultimo_comando = "lajes.escada"
@@ -3701,14 +3742,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if planta is not None and planta.pavimento_ativo != pavimento_id:
             planta.definir_pavimento(pavimento_id)
 
-    def comecar_escada(self, nivel_inicio, nivel_fim, tipo: str = "Lisa") -> bool:
+    def comecar_escada(self, nivel_inicio, nivel_fim, tipo: str = "Lisa", largura: float = 1.20) -> bool:
         """K.10h: depois da janela inicial, vai à planta onde a escada nasce e conduz os cliques (`_passo_escada`)."""
         planta = self._planta_de_trabalho()
         if planta is None:
             return False
         self._tipo_escada = tipo
         self._fluxo_escada = {"inicio": nivel_inicio, "fim": nivel_fim, "tipo": tipo, "fase": "inicio",
-                              "p0": None, "apoio0": None}
+                              "p0": None, "apoio0": None, "largura": largura}
         from estructo.modelo import escadas as esc
         inicio_pav = nivel_inicio.pavimento if nivel_inicio is not None else esc.planta_de_baixo(planta.edificio,
                                                                                                  nivel_fim.pavimento)
@@ -3727,9 +3768,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _passo_escada(self, evento: str, ponto) -> None:
         """K.10h: clique no apoio inicial (trava o ponto), botão direito ou Enter troca para a planta onde a escada morre
-        (o ponto inicial fica preso, como a base da viga), clique no apoio final lança pelo comando `criar`."""
+        (o ponto inicial fica preso, como a base da viga), clique no apoio final lança pelo comando `criar`. K.9d4: as que mudam
+        de direção pedem ainda um clique na direção em que partem."""
         from estructo.modelo import escadas as esc
-        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
         f = getattr(self, "_fluxo_escada", None)
         planta = self._planta_de_trabalho()
         if f is None or planta is None:
@@ -3752,11 +3793,27 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         elif evento == "clique" and f["fase"] == "fim":
             ap = esc.apoio_no_ponto(e, f["fim"].pavimento, ponto)
             p1 = ap[2] if ap else (float(ponto[0]), float(ponto[1]))
+            if f["tipo"] in el.TIPOS_ESCADA_GIRO:              # K.9d4: falta a direção em que ela parte
+                f |= {"fase": "direcao", "p1": p1, "apoio1": ap}
+                planta.pontos_viga, planta.base = [f["p0"]], f["p0"]
+                self.statusBar().showMessage("Escada: clique um ponto na direção em que ela parte do pé", 8000)
+                return
+            self._concluir_escada(f, planta, p1, ap)
+        elif evento == "clique" and f["fase"] == "direcao":
+            self._concluir_escada(f, planta, f["p1"], f["apoio1"], (float(ponto[0]), float(ponto[1])))
+
+    def _concluir_escada(self, f, planta, p1, ap, direcao=None) -> None:
+        """O último clique: monta a escada pelos níveis e pelos pontos e lança pelo comando `criar`."""
+        from estructo.modelo import escadas as esc
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        e = planta.edificio
+        if e is not None:
             apoios = [el.ApoioEscada(a[1], a[0], extremo) for a, extremo in ((f["apoio0"], "Início"), (ap, "Fim"))
                       if a is not None]
             try:
                 limites = esc.limites_de_conforto(self.projeto, e)              # K.10j: critérios de conforto
-                campos = esc.campos_do_lancamento(e, f["inicio"], f["fim"], f["p0"], p1, apoios, limites)
+                campos = esc.campos_do_lancamento(e, f["inicio"], f["fim"], f["p0"], p1, apoios, limites, f["tipo"],
+                                                  direcao, f.get("largura", 1.20))
             except ValueError as erro:
                 self.statusBar().showMessage(f"Escada: {erro}", 6000)
                 return
@@ -3768,7 +3825,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self._fluxo_escada = None
             planta.fluxo_escada = None
             planta.pontos_viga, planta.base = [], None
-            if self._executar_dominio(criar(e, escada, pav.id)):
+            lancou = self._executar_dominio(criar(e, escada, pav.id))
+            if lancou and direcao is not None:
+                n, (a, b) = esc.numero_de_espelhos(escada), esc.eg.pontas(escada)["topo"][0]
+                longe = math.dist(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), p1)
+                aviso = f"; a chegada ficou a {longe * 100:.0f} cm do ponto clicado, ajuste no painel" if longe > 0.01 else ""
+                self.statusBar().showMessage(f"{nome} lançada: {n} espelhos de {escada.espelho * 100:.1f} cm e pisos "
+                                             f"de {escada.piso * 100:.1f} cm".replace(".", ",") + aviso, 8000)
+            elif lancou:
                 n = esc.numero_de_espelhos(escada)
                 atende = esc.degraus_por_conforto(escada.espelho * n, esc.comprimento(escada), limites)[3]
                 aviso = "" if atende else "; fora das faixas de conforto, ajuste a linha ou os degraus no painel"
@@ -6030,6 +6094,39 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.relatorios_estabilidade = {**getattr(self, "relatorios_estabilidade", {}), e.id: janela.relatorio}
         return janela
 
+    def abrir_portico_nao_linear(self, calcular=None):
+        """NLFG.2 (VI.12): o pórtico não linear do último Processamento global; sem ele, ou com o modelo mudado depois,
+        processa antes. `calcular`: troca o cálculo (testes)."""
+        from estructo.analitico.nlfg import Cancelado
+        from estructo_ui.janelas import portico_nao_linear as pn
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        if calcular is None:
+            base = self.base_do_nlfg(e)
+            if base is None:
+                r = self.processar_global(pn.GRUPOS, "Pórtico não linear", e)
+                if r is None or r.cancelado:
+                    return None
+                base = self.base_do_nlfg(e)
+            if base is None:
+                self.statusBar().showMessage("Pórtico não linear: o processamento não deu os pilares, as vigas e o "
+                                             "pórtico; veja os erros dele", 8000)
+                return None
+            calcular = pn.calculo(self, e, *base)
+        try:
+            janela = pn.abrir(self, e, calcular)
+        except Cancelado:
+            self.statusBar().showMessage("Pórtico não linear cancelado", 5000)
+            return None
+        except Exception as erro:          # pórtico que não resolve: a mensagem vai para a barra
+            self.lista_processamento.addItem(f"Pórtico não linear: {erro}")
+            self.statusBar().showMessage(f"Pórtico não linear: {str(erro)[:140]}", 8000)
+            return None
+        self.janela_nlfg = janela
+        return janela
+
     def abrir_visualizador_grelha(self, resultado: str = "M"):
         """Fatia 1 (17/11/2026): visualizador de grelha do pavimento atual (modo Piso, como o do TQS): diagramas,
         deslocamentos, reações, cargas e a consulta do elemento. A grelha é vista e analisada por pavimento."""
@@ -6154,7 +6251,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         for forma in FORMAS_DESENHO:
             r.definir_acao(f"desenho.{forma}", lambda f=forma: self.iniciar_forma(f))
         for anotacao in ANOTACOES_DESENHO:
-            if anotacao not in ("nivel_laje", "tipo_vazio", "furo_viga", "dividir_viga", "ajustar_face", "viga_viga", "carga_pontual", "cobertura", "impacto_pilar", "empuxo",
+            if anotacao not in ("nivel_laje", "tipo_vazio", "furo_viga", "consolo", "dividir_viga", "ajustar_face", "viga_viga", "carga_pontual", "cobertura", "impacto_pilar", "empuxo",
                                 "parede_laje", "carga_viga", "carga_regiao", "adicional_laje", "reservatorio",
                                 "detalhes_tipicos",         # J.20: o detalhe abre a biblioteca antes do clique
                                 *vol_ui.COMANDOS):                       # esses são das abas Lajes e Vigas
@@ -7083,16 +7180,19 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.painel_processamento.raise_()
         # 22/11/2026 (pedido do Eng. Rodrigo): o plano aceito roda na janela de andamento (pórtico, grelhas e vigas,
         # pilares e fundações; os demais grupos ainda não têm execução e ficam anotados na descrição do plano). O
-        # pavimento isolado roda as vigas e os pilares escolhidos com o global (pórtico e grelhas do edifício inteiro, da
-        # memória quando o modelo não mudou).
+        # pavimento isolado (G.9) processa e detalha as lajes, as vigas e os pilares escolhidos dele, com os esforços do
+        # edifício inteiro (pórtico e grelhas da memória quando o modelo não mudou).
         if escopo == GLOBAL:
             self.processar_global(grupos, "Processamento global", e, detalhar=True)
         else:
             from estructo.processamento import DO_PAVIMENTO, SOMENTE_ESFORCOS
             escolhidos = tuple(g for g in DO_PAVIMENTO if g in grupos)
-            r = self.processar_global((*SOMENTE_ESFORCOS, *escolhidos), "Processamento do pavimento", e)
-            if r is not None and "vigas" in escolhidos and pav_escolhido not in r.vigas and pav_escolhido not in r.erros_vigas:
-                self.lista_processamento.addItem("O pavimento escolhido não tem vigas para processar")
+            planta = next(p for p in e.pavimentos if p.id == pav_escolhido)
+            r = self.processar_global((*SOMENTE_ESFORCOS, *escolhidos), f"Processamento do pavimento {planta.nome}", e,
+                                      detalhar=True, pavimento=pav_escolhido)
+            for g in ("lajes", "vigas"):
+                if r is not None and g in escolhidos and not getattr(planta, g):
+                    self.lista_processamento.addItem(f"O pavimento {planta.nome} não tem {g} para processar")
         # P.13c: a Central do processamento; a execução (G05) passa o resultado das frentes de cálculo a
         # `avisos.montar_central` e a grava no registro com `avisos.gravar_no_registro`
         self.painel_central.show()
@@ -7232,7 +7332,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if guardado and guardado[0] == e.id:
             return True
         return any(k in ids for nome in ("processamentos_vigas", "processamentos_pilares", "processamentos_sapatas",
-                                         "processamentos_blocos", "relatorios_estabilidade", "assinaturas_global")
+                                         "processamentos_blocos", "relatorios_estabilidade", "assinaturas_global",
+                                         "globais_nlfg")
                    for k in (getattr(self, nome, None) or {}))
 
     def _limpar_resultados_da_sessao(self, e) -> bool:
@@ -7246,7 +7347,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         havia = self._resultados_na_sessao(e)
         ids = {e.id} | {p.id for p in e.pavimentos}
         for nome in ("processamentos_vigas", "processamentos_pilares", "processamentos_sapatas",
-                     "processamentos_blocos", "relatorios_estabilidade", "assinaturas_global"):
+                     "processamentos_blocos", "relatorios_estabilidade", "assinaturas_global", "globais_nlfg"):
             guardados = getattr(self, nome, None)
             if isinstance(guardados, dict):
                 for chave in [k for k in guardados if k in ids]:

@@ -21,7 +21,9 @@ from estructo.fundacoes.blocos import arranjos as ar
 from estructo.fundacoes.blocos import cargas as cg
 from estructo.fundacoes.blocos.contrato import Esforcos
 from estructo.fundacoes.blocos.criterios import parametros
+from estructo_ui.janelas import cenas_calculadoras as cenas
 from estructo_ui.janelas.croqui_calculadora import CroquiBloco
+from estructo_ui.janelas.esquema_3d import QuadroEsquema
 from estructo_ui.blocos.vista3d_bloco import desenho_adiado
 from estructo_ui.blocos.visualizador import AVISO_TQS, DETALHE_TQS, VisualizadorBloco
 from estructo_ui.exportar_calculadora import Exportador
@@ -150,8 +152,9 @@ class CalculadoraBloco(QWidget):
             self.secoes[titulo] = sec
         # 07/12/2026 (Eng. Rodrigo): croqui da geometria vivo com os campos, sem calcular
         self.croqui = CroquiBloco()
-        self.secao_croqui = SecaoRecolhivel("Geometria em corte e planta")     # figura, fora de `secoes` (entradas)
-        self.secao_croqui.layout_conteudo.addWidget(self.croqui)
+        self.secao_croqui = SecaoRecolhivel("Geometria do bloco")     # figura, fora de `secoes` (entradas)
+        self.secao_croqui.layout_conteudo.addWidget(
+            QuadroEsquema(self.croqui, lambda: cenas.bloco(self.croqui), "Corte e planta"))
         col.insertWidget(1, self.secao_croqui)
         self.secoes["Capacidades das estacas"].definir_aberta(False)    # como na proposta: recolhidas
         sec = SecaoRecolhivel("Casos de carga", aberta=False)

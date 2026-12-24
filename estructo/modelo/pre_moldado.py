@@ -63,6 +63,8 @@ def ligar_funcionalidade(projeto, edificio) -> bool:
 def sem_dados_inativos(dados: dict) -> dict:
     """Dados do edifício (`asdict`) para assinatura e hash: no moldado no local, sem os campos do pré-moldado (nada os
     lê, e o processamento gravado antes da PRE.3 continua valendo)."""
+    if not dados.get("familias_consolo"):            # P.12e1c: o edifício sem consolo fica com a assinatura que tinha
+        dados = {k: v for k, v in dados.items() if k != "familias_consolo"}
     if dados.get("tipo_estrutura") == PRE_MOLDADA:
         return dados
     return {k: v for k, v in dados.items() if k not in ("tipo_estrutura", "pre_moldado")}
@@ -197,8 +199,10 @@ def alertas(edificio, criterios=()) -> list[tuple[str, str, str]]:
 
 def avisos_da_central(projeto, edificio) -> list:
     from estructo.avisos import AVISO, PRE_MOLDADOS, Aviso
+    from estructo.modelo import apoios_pre_moldados as apoios
     from estructo.modelo import pecas_pre_moldadas as pecas
     criterios = getattr(projeto, "criterios", ()) or ()
     # PRE.4: as peças só na Central (lê os vãos de todas as vigas); a validação de cada comando fica com os dados
-    linhas = [(c, m) for c, _campo, m in alertas(edificio, criterios)] + pecas.avisos(edificio, criterios)
+    linhas = [(c, m) for c, _campo, m in alertas(edificio, criterios)] + pecas.avisos(edificio, criterios) \
+        + apoios.avisos(edificio, criterios)
     return [Aviso(codigo, AVISO, mensagem, None, PRE_MOLDADOS) for codigo, mensagem in linhas]

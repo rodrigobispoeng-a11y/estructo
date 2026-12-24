@@ -188,7 +188,7 @@ class ModeloConjunto:
                      for i, esf in enumerate(self.esforcos(bloco, c.nome, m)) if juntas or i == estaca]
             suas = (e,) if bloco in self._dados_tubuloes else e.estacas if juntas else (e.estacas[estaca],)
             self._guardados[chave] = armadura_fuste.dimensionar(res, par, casos, max(s.nk_max for s in suas), min(s.nk_min for s in suas), opcoes["comprimento"],
-                                                                bitolas=opcoes["bitolas"], barras_min=opcoes["barras_min"])
+                                                                **opcoes.get("cobrimento", {}), bitolas=opcoes["bitolas"], barras_min=opcoes["barras_min"])
         return self._guardados[chave]
 
     def estaca_calculada(self, bloco: str):
@@ -325,7 +325,7 @@ def _tubuloes(projeto, edificio, snap, modelo: ModeloConjunto, bitolas) -> None:
             modelo.tubuloes = tuple(replace(x, sem_armadura=str(erro)) if x.id == e.id else x for x in modelo.tubuloes)
             continue
         modelo._gaiolas[e.id] = res, d.parametros, {"comprimento": d.parametros.tipos[tb.TIPO]["comp_arm_min"], "bitolas": bitolas, "uma_por_bloco": True,
-                                                 "barras_min": round(float(barras))}
+                                                 "barras_min": round(float(barras)), "cobrimento": {"cobrimento_cm": 100.0 * d.cobrimento} if d.cobrimento else {}}
 
 
 def calcular(projeto, edificio, resolver=None) -> ModeloConjunto:

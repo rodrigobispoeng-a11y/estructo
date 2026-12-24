@@ -128,14 +128,17 @@ def detalhe(res: calc.Resultado, ra: arm.ResultadoArmadura) -> Detalhe:
     d, L = res.estaca.dimensao_cm, res.geometria.comprimento * 100
     comp = min(ra.comp_adotado * 100, L)
     arranque = _acima(ARRANQUE_PHI * a.phi_l_mm / 10)
+    if getattr(res, "tubulao", None) is not None:          # Estructo (SE.6c): o pilar nasce no fuste, sem bloco: a gaiola começa no cobrimento do topo
+        comp = min(comp, L - a.cobrimento_cm)              # e, armada até o fundo, para no cobrimento dele
+        arranque = -a.cobrimento_cm
     total = arranque + comp
     r_est = d / 2 - a.cobrimento_cm - a.phi_t_mm / 20
     r_bar = ra.d_barras_cm / 2
     # cone na ponta sempre que a armadura é colocada no concreto fresco, inclusive com armadura
     # integral; na escavada sem fluido a armadura entra antes da concretagem e fica sem cone
-    cone = CONE if res.estaca.tipo != pm.ESC_SECO and comp >= 2 * CONE else 0.0
+    cone = CONE if res.estaca.tipo != pm.ESC_SECO and getattr(res, "tubulao", None) is None and comp >= 2 * CONE else 0.0
     r_ponta = round(0.6 * r_bar, 1)
-    n_est = int((comp - cone) // a.s_cm) + 1 if a.s_cm > 0 else 0  # fora do bloco
+    n_est = int((min(comp, total) - cone) // a.s_cm) + 1 if a.s_cm > 0 else 0  # fora do bloco
     c_est = round(2 * math.pi * r_est)
     n_x = 0 if comp < 150 or L < X_L_MIN else max(1 if comp < 300 else 2, round(comp / 450))
     c_x = round(2 * X_PERNA + math.hypot(X_ALTURA, 2 * r_bar))
@@ -351,7 +354,9 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     estacas de mesma armação e comprimentos diferentes num detalhe só, o comprimento de cada uma na tabela da locação).
 
     Estructo (SE.8b): com mais de uma armação no mesmo diâmetro, `letra` vai no título («ESTACAS Ø40A») e `quais`, as linhas com as estacas
-    deste detalhe, embaixo da quantidade."""
+    deste detalhe, embaixo da quantidade.
+
+    Estructo (SE.6c): com `res.tubulao` (`tubuloes.Tubulao`), o fuste termina na base alargada, cotada, e a gaiola não tem arranque."""
     if not ra.aplicavel:
         raise ValueError(ra.motivo or "Estaca sem armadura a detalhar.")
     qtd_estacas = max(int(qtd_estacas), 1)
@@ -375,12 +380,16 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     y_cb = y0 - dt.comp * fy              # término da armadura
     y_cone = y_cb + dt.cone * fy          # início do cone
     resto = dt.L - dt.comp
-    interrompe = resto * fy > 40
-    y_pb = y_cb - (30 if interrompe else resto * fy)   # ponta da estaca
+    tubulao = getattr(res, "tubulao", None)            # Estructo (SE.6c)
+    alarga = 100 * tubulao.altura_base * fy if tubulao is not None and tubulao.alargado else 0.0     # da base, no papel
+    lado = 50 * (tubulao.base - tubulao.fuste) * fx if alarga else 0.0                                # o que a base sai do fuste
+    interrompe = resto * fy - alarga > 40
+    desvio = lado if alarga and resto * fy < alarga else 0.0           # a gaiola entra na base: as cotas e chamadas passam por fora dela
+    y_pb = y_cb - (30 + alarga if interrompe else resto * fy)   # ponta da estaca
     solo = 6.0                            # largura da faixa de hachura de solo
 
     # ------------------------------------------------------------ título
-    nome_tipo = pm.NOME_TIPO[res.estaca.tipo].upper()
+    nome_tipo = pm.NOME_TIPO.get(res.estaca.tipo, "").upper()
     if titulos:
         f.texto(f"ARMAÇÃO DAS ESTACAS TIPO {nome_tipo}", (xc, 14), ALT_TITULO, A.MIDDLE_CENTER,
                 camada=TITULOS)
@@ -397,7 +406,7 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     # ------------------------------------------------------------ fuste, solo e níveis
     if interrompe:                        # trecho longo de concreto simples interrompido
         y_q = y_cb - 15
-        trechos = [(y0, y_q + 2), (y_q - 2, y_pb)]
+        trechos = [(y0, y_q + 2), (y_q - 2, y_pb + alarga)]
         for ya, yb in trechos:
             f.linha((xe, ya), (xe, yb))
             f.linha((xd, ya), (xd, yb))
@@ -405,28 +414,50 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
             f.poli([(xe, yq), (xe + meia * 0.5, yq + 1.5), (xc, yq), (xc + meia * 0.5, yq - 1.5),
                     (xd, yq)])
     else:
-        trechos = [(y0, y_pb)]
-        f.linha((xe, y0), (xe, y_pb))
-        f.linha((xd, y0), (xd, y_pb))
-    f.linha((xe, y_pb), (xd, y_pb))
+        trechos = [(y0, y_pb + alarga)]
+        f.linha((xe, y0), (xe, y_pb + alarga))
+        f.linha((xd, y0), (xd, y_pb + alarga))
+    f.linha((xe - lado, y_pb), (xd + lado, y_pb))
+    if alarga:                            # Estructo (SE.6c): o tronco de cone e o rodapé
+        y_ro = y_pb + 100 * tubulao.rodape * fy
+        for x, s in ((xe, -1.0), (xd, 1.0)):
+            f.poli([(x, y_pb + alarga), (x + s * lado, y_ro), (x + s * lado, y_pb)])
+            f.hachura([(x, y_pb + alarga), (x + s * solo, y_pb + alarga), (x + s * (lado + solo), y_ro), (x + s * (lado + solo), y_pb),
+                       (x + s * lado, y_pb), (x + s * lado, y_ro)])
+        y_c = y_pb - 9.0
+        f.cota((xe - lado, y_pb), (xd + lado, y_pb), (0, y_c), _n(100 * tubulao.base))
+        for ya, yb, v in ((y_ro, y_pb, tubulao.rodape), (y_pb + alarga, y_ro, tubulao.altura_base - tubulao.rodape)):
+            if v > 1e-6:
+                x_c = xd + lado + solo + (11 if desvio else 5)
+                if ya - yb >= 7.0:
+                    f.cota((xd + lado, ya), (xd + lado, yb), (x_c, 0), _n(100 * v), vertical=True)
+                    continue
+                # o valor não cabe entre os tiques: linhas da cota sem texto, no estilo COTA, e o valor ao lado
+                f.linha((x_c, ya), (x_c, yb), "COTAS")
+                for y in (ya, yb):
+                    f.linha((xd + lado + 0.8, y), (x_c + 1.0, y), "COTAS")
+                    f.linha((x_c - 0.75, y - 0.75), (x_c + 0.75, y + 0.75), "COTAS")
+                f.texto(_n(100 * v), (x_c + 2.0, (ya + yb) / 2), ALT_COTA, A.MIDDLE_LEFT, camada="COTAS")
     for ya, yb in trechos:                # hachura de solo dos dois lados do fuste
         f.hachura([(xe - solo, ya), (xe, ya), (xe, yb), (xe - solo, yb)])
         f.hachura([(xd, ya), (xd + solo, ya), (xd + solo, yb), (xd, yb)])
-    f.hachura([(xe - solo, y_pb), (xd + solo, y_pb), (xd + solo, y_pb - 3),
-               (xe - solo, y_pb - 3)])
+    f.hachura([(xe - lado - solo, y_pb), (xd + lado + solo, y_pb), (xd + lado + solo, y_pb - 3),
+               (xe - lado - solo, y_pb - 3)])
     f.linha((xc, y_cb - 2), (xc, y_pb + 2), "EIXOS")   # eixo no trecho sem armadura
 
     # coluna da esquerda (rótulos de nível, seção e estribo) encostada na barra N2, que fica
     # em xe - solo - 24: largura do bloco + folga para o texto da barra
     largura_esq = max(27.0 + 14, 14 + max(dt.d * fx / 2 + 3, 13))   # 14: valor do nível
-    x_niv = xe - solo - 31 - largura_esq
+    x_niv = xe - solo - 31 - largura_esq - max(lado - 24.0, desvio)
     rotulo_topo = "NÍVEL FUNDO\nDO BLOCO" if apoio == "BLOCO" else f"NÍVEL FUNDO\nDA {apoio}"
+    if tubulao is not None:
+        rotulo_topo = "NÍVEL TOPO\nDO TUBULÃO"
     f.nivel(xd + solo + 8, y0, rotulo_topo, x_niv, cota_topo)
     if resto > 1e-6:
         f.nivel(xd + solo + 8, y_cb, "TÉRMINO\nARMADURA", x_niv, cota_topo - dt.comp / 100)
     # ponta logo abaixo do término (armadura até o cobrimento da ponta, D-780): o rótulo da ponta vai sob a linha
     ponta_abaixo = resto > 1e-6 and y_cb - y_pb < ALTURA_ROTULO_NIVEL
-    f.nivel(xd + solo + 8, y_pb, "NÍVEL PONTA\nDA ESTACA", x_niv, cota_topo - dt.L / 100, abaixo=ponta_abaixo,
+    f.nivel(xd + solo + 8, y_pb, "NÍVEL PONTA\nDA ESTACA" if tubulao is None else "NÍVEL FUNDO\nDA BASE", x_niv, cota_topo - dt.L / 100, abaixo=ponta_abaixo,
             valor=ponta)
 
     # ------------------------------------------------------------ armação na elevação
@@ -441,7 +472,7 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     # estribos em escala, do fundo do bloco para baixo (nenhum no trecho embutido no bloco)
     f.conjunto = "N1"
     for k in range(dt.n_estribos):
-        y = y0 - k * a.s_cm * fy
+        y = min(y0, y_ct) - k * a.s_cm * fy
         f.linha((xc - dt.r_est * fx, y), (xc + dt.r_est * fx, y), FERRO)
     f.conjunto = "N3"
     # enrijecedores em X, com pontos de solda nas barras externas
@@ -468,7 +499,7 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     f.conjunto = ""
     # espaçadores tipo rolete nos níveis dos enrijecedores
     r_esp = a.cobrimento_cm / 2 * fx
-    niveis_esp = [y_ct - yx * fy for yx in dt.y_x] or [(y0 + y_cone) / 2]
+    niveis_esp = [y_ct - yx * fy for yx in dt.y_x if y_ct - yx * fy > y_pb + alarga] or [(y0 + y_cone) / 2]
     for y in niveis_esp:
         f.circulo((xe + r_esp, y), r_esp * 0.9)
         f.circulo((xd - r_esp, y), r_esp * 0.9)
@@ -478,17 +509,18 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     f.cota((xe, y_ct), (xc - dt.r_est * fx, y_ct), (0, y_ct + 6), _n(a.cobrimento_cm))
     f.cota((xc + dt.r_est * fx, y_ct), (xd, y_ct), (0, y_ct + 6), _n(a.cobrimento_cm))
     # em vermelho, junto ao fuste: posições dos enrijecedores e trecho dos estribos (N1)
-    x1 = xe - solo - 4
+    x1 = xe - solo - 4 - desvio
     marcas = [0.0] + [float(v) for v in dt.y_x] + [dt.total - dt.cone]
     if dt.cone:
         marcas.append(dt.total)
     for m0, m1 in zip(marcas, marcas[1:]):
-        f.cota((xe, y_ct - m0 * fy), (xe, y_ct - m1 * fy), (x1, 0), _n(m1 - m0),
+        faces = [xe - (desvio if y_ct - m * fy < y_pb + alarga else 0.0) for m in (m0, m1)]
+        f.cota((faces[0], y_ct - m0 * fy), (faces[1], y_ct - m1 * fy), (x1, 0), _n(m1 - m0),
                vertical=True)
     x2 = x1 - 9
     # faixas de distribuição dos estribos: N1 no fuste e N5 (diâmetro variável) no cone, com
     # o texto encostado à esquerda da linha
-    faixas = [(y0, y_cone, f"N1 {dt.n_estribos} C/{_n(a.s_cm)}", 2.5)]
+    faixas = [(min(y0, y_ct), y_cone, f"N1 {dt.n_estribos} C/{_n(a.s_cm)}", 2.5)]
     if dt.z_cone:
         faixas.append((y_cone, y_cb, f"N5 {len(dt.z_cone)} C/{_n(a.s_cm)}", 2.2))
     for ya, yb, txt, alt in faixas:
@@ -522,16 +554,18 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     # à direita: arranque para o bloco
     f.conjunto = ""
     xa = xd + solo + 3
-    f.cota((xd, y_ct), (xd, y0), (xa, 0), _n(dt.arranque), vertical=True)
+    if dt.arranque > 0:
+        f.cota((xd, y_ct), (xd, y0), (xa, 0), _n(dt.arranque), vertical=True)
     # os dois textos começam 1,5 mm acima do nível do fundo do apoio, para não cruzar a linha de nível quando
     # o arranque é mais curto que o texto (27/11/2026)
     # BR.1 (broca, `enxuto`): os textos afastados do valor da cota do arranque, que ficava por cima de «ARRANQUE»
     da = 3.0 if enxuto else 0.0
-    f.texto("ARRANQUE", (xa + 4.5 + da, y0 + 1.5), 2.2, A.MIDDLE_LEFT, 90)
-    f.texto(f"40Ø = {_n(dt.arranque)}", (xa + 7.5 + da, y0 + 1.5), 2.2, A.MIDDLE_LEFT, 90)
+    if dt.arranque > 0:
+        f.texto("ARRANQUE", (xa + 4.5 + da, y0 + 1.5), 2.2, A.MIDDLE_LEFT, 90)
+        f.texto(f"40Ø = {_n(dt.arranque)}", (xa + 7.5 + da, y0 + 1.5), 2.2, A.MIDDLE_LEFT, 90)
 
     # ------------------------------------------------------------ chamadas à direita
-    x_ch = xd + solo + 4
+    x_ch = xd + solo + 4 + desvio
 
     def chamada(p, y_txt, txt):
         f.conjunto = txt
@@ -541,7 +575,8 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
 
     for yx in dt.y_x:
         ym = y_ct - yx * fy
-        chamada((xr - 0.6, ym - h / 2), ym - h - 1, "N3")
+        # dentro da base (tubulão) a chamada sai na horizontal, entre as linhas da cota do alargamento
+        chamada((xr - 0.6, ym - h / 2), ym - h / 2 if desvio and ym - h < y_pb + alarga else ym - h - 1, "N3")
     if dt.z_cone:
         chamada((xc + dt.r_est_em(z_n5) * fx, y_n5), y_n5 - 1, "N5")
     if dt.cone:
@@ -617,7 +652,7 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     f.conjunto = ""
 
     # ------------------------------------------------------------ enrijecedor e notas à direita
-    xr0 = x_ch + 16
+    xr0 = x_ch + 16 + lado - desvio
     y_en = y_esp - 12
     if dt.n_x:
         f.conjunto = "N3"
@@ -657,7 +692,7 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     notas += ["", "ESTRIBOS NORMAIS OU HELICOIDAIS", "AMARRADOS NA ARMADURA",
               "LONGITUDINAL.  PERMITIDO", "FECHAMENTO DO ESTRIBO POR", "TRASPASSE SOLDADO",
               "", f"COBRIMENTO NOMINAL {_n(a.cobrimento_cm)} cm",
-              f"ARRANQUE 40Ø = {_n(dt.arranque)} cm " + ("NO BLOCO" if apoio == "BLOCO" else f"NA {apoio}"),
+              *([f"ARRANQUE 40Ø = {_n(dt.arranque)} cm " + ("NO BLOCO" if apoio == "BLOCO" else f"NA {apoio}")] if dt.arranque > 0 else []),
                             "COTAS EM cm, SEM GANCHOS E TRASPASSES"]
     if enxuto:
         notas = []
@@ -668,7 +703,7 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
 
     # ------------------------------------------------------------ ponta da armadura e anéis
     yp = min(y_pb - 8, y_notas - 4) - ds / 2   # abaixo da hachura da ponta e das notas
-    if not (enxuto and not dt.cone):
+    if tubulao is None and not (enxuto and not dt.cone):
         f.circulo((xc, yp), ds / 2)
     if dt.cone:
         dp = 2 * dt.r_ponta * sc
@@ -698,7 +733,7 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
                     A.MIDDLE_CENTER)
             xk += max(rk, 13)
             f.conjunto = ""
-    elif not enxuto:
+    elif not enxuto and tubulao is None:
         f.cota((xc - ds / 2, yp), (xc + ds / 2, yp), (0, yp - ds / 2 - 4), _n(dt.d))
 
     if not com_tabelas:                     # Estructo (Q.9g2): tabela geral da folha

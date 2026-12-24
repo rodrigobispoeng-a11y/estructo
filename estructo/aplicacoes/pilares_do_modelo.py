@@ -200,6 +200,21 @@ def arranque_sem_fundacao_m(fck: float, phi_mm: float, arranque: dict | None = N
     return prolongamento_de_partida(fck, phi_mm, aco)        # ℓb,nec reta (α = 1), de 5 em 5 cm para cima
 
 
+def _arranque_no_tubulao(edificio, pilar, fck: float, phi_mm: float) -> tuple[float, list[str]] | None:
+    """(m, pendências): SE.6c, a barra reta do pilar que nasce no fuste do tubulão: max(40φ; ℓb,nec) (`armacao.entrada_curta_cm`), com o menor fck dos dois, no máximo
+    até o fundo menos o cobrimento. None sem tubulão."""
+    from estructo.modelo.blocos import cobrimento_do_bloco
+    from estructo.modelo.elementos import Tubulao
+    from estructo.pilares.armacao import entrada_curta_cm
+    f = fundacao_do_pilar(edificio, pilar)
+    if not isinstance(f, Tubulao):
+        return None
+    fck_f = float(f.fck if f.fck is not None else getattr(edificio, "fck_fundacoes", fck))
+    pede, cabe = entrada_curta_cm(min(float(fck), fck_f), phi_mm) / 100.0, float(f.comprimento) - cobrimento_do_bloco(edificio, f)
+    return (pede, []) if pede <= cabe + 1e-9 else (
+        cabe, [f"{f.nome}: o tubulão tem {cabe * 100:.0f} cm para o arranque do pilar, que pede {pede * 100:.0f} cm; ancoragem não verificada"])
+
+
 def arranque_do_pilar(edificio, pilar, fck: float, phi_mm: float, arranque: dict | None = None):
     """(embutimento em m, gancho em cm, estribos na fundação, pendências) do arranque: na fundação lançada, o da
     partida (D-311, D-420); sem ela, o reto da D-581 (cabeçalho), com a pendência da ancoragem no apoio."""
@@ -207,6 +222,9 @@ def arranque_do_pilar(edificio, pilar, fck: float, phi_mm: float, arranque: dict
     emb = embutimento_de_partida(edificio, pilar)
     if emb is not None:
         return emb, GANCHO_ARRANQUE_CM, True, []
+    no_tubulao = _arranque_no_tubulao(edificio, pilar, fck, phi_mm)           # SE.6c, D-2845
+    if no_tubulao is not None:
+        return no_tubulao[0], 0, True, no_tubulao[1]
     na_viga = arranque_em_viga(edificio, pilar, fck, phi_mm, arranque)        # FR.2c1, D-1161
     if na_viga is not None:
         return na_viga[0], 0, False, na_viga[1]

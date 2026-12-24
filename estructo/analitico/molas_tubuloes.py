@@ -32,6 +32,7 @@ class DadosTubulao:
     parametros: object                    # `fundacalc.parametros.Parametros` do fuste
     fuste: profundas.Fuste
     avisos: tuple[str, ...]
+    cobrimento: float | None = None       # m, do tubulão; None: o do motor das estacas
 
     @property
     def sondagem(self) -> str:
@@ -66,7 +67,7 @@ def dados_do_tubulao(projeto, edificio, pavimento, tubulao) -> DadosTubulao:
     nos = [profundas.MolaNo(a[0].z, 0.0, sum(w * n.kh for n, (_p, w) in zip(a, usados))) for a in zip(*(f.nos for f in partes))]
     nos[-1] = replace(nos[-1], kz=solo.kv * t.area, kr=solo.kv * math.pi * t.base ** 4 / 64.0)
     return DadosTubulao(t, (float(x), float(y)), z, base, solo, usados, max(usados[0][0].profundidade(z), 0.0), fck, do_fuste,
-                        replace(partes[0], nos=tuple(nos)), (*avisos, *solo.avisos))
+                        replace(partes[0], nos=tuple(nos)), (*avisos, *solo.avisos), tubulao.cobrimento)
 
 
 def fundacao(d: DadosTubulao, no: tuple[float, float, float], fatores: tuple[float, float] = (1.0, 1.0)) -> mbl.FundacaoDiscretizada:

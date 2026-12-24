@@ -13,6 +13,23 @@ GOLPES = {"SP-01": (3, 4, 6, 8, 10, 12, 14, 16, 19, 22, 25, 28, 31, 34, 37, 40),
 CAMADAS = ((0.0, 4.0, "Argila arenosa"), (4.0, 9.0, "Areia siltosa"), (9.0, 16.0, "Areia"))
 
 
+def projeto_exemplo(bases=(1.4, 1.6, 1.8)):
+    from estructo.modelo import Obra, Projeto
+    from estructo.modelo.sondagens import CamadaSolo, Sondagem
+    from estructo.modelo.tubuloes import tubulao_sob_pilares
+    from tests.test_lancamento import edificio_exemplo
+    ed = edificio_exemplo()
+    ed.vento.v0 = 35.0
+    fund = next(p for p in ed.pavimentos if p.nome == "Fundação")
+    for n, p in enumerate(p for p in ed.pilares if p.nasce_pavimento_id == fund.id):
+        if not any(p.id in f.pilares for f in (*fund.blocos, *fund.sapatas)):
+            fund.tubuloes.append(tubulao_sob_pilares(ed, fund.id, [p.id], nome=f"T{n + 1}", fuste=0.90, base=bases[n % len(bases)], comprimento=7.0))
+    for k, (nome, golpes) in enumerate(GOLPES.items()):
+        fund.sondagens.append(Sondagem(nome, x=2.0 + 9.0 * k, y=-3.0, cota_boca=fund.cota, nivel_agua=9.0, nspt=[(float(i + 1), float(v)) for i, v in enumerate(golpes)],
+                                       camadas=[CamadaSolo(a, b, s, s) for a, b, s in CAMADAS]))
+    return Projeto(obra=Obra("Exemplo", autores=["A"]), edificios=[ed])
+
+
 def main(saida: str) -> None:
     sys.path.insert(0, str(RAIZ))
     os.makedirs(saida, exist_ok=True)
@@ -22,23 +39,10 @@ def main(saida: str) -> None:
     QLocale.setDefault(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
-    from estructo.modelo import Obra, Projeto
-    from estructo.modelo.sondagens import CamadaSolo, Sondagem
-    from estructo.modelo.tubuloes import tubulao_sob_pilares
     from estructo_ui.janela_principal import JanelaPrincipal
     from estructo_ui.tema.qt import aplicar_tema
-    from tests.test_lancamento import edificio_exemplo
     aplicar_tema(app)
-    ed = edificio_exemplo()
-    ed.vento.v0 = 35.0
-    fund = next(p for p in ed.pavimentos if p.nome == "Fundação")
-    for n, p in enumerate(p for p in ed.pilares if p.nasce_pavimento_id == fund.id):
-        if not any(p.id in f.pilares for f in (*fund.blocos, *fund.sapatas)):
-            fund.tubuloes.append(tubulao_sob_pilares(ed, fund.id, [p.id], nome=f"T{n + 1}", fuste=0.90, base=(1.4, 1.6, 1.8)[n % 3], comprimento=7.0))
-    for k, (nome, golpes) in enumerate(GOLPES.items()):
-        fund.sondagens.append(Sondagem(nome, x=2.0 + 9.0 * k, y=-3.0, cota_boca=fund.cota, nivel_agua=9.0, nspt=[(float(i + 1), float(v)) for i, v in enumerate(golpes)],
-                                       camadas=[CamadaSolo(a, b, s, s) for a, b, s in CAMADAS]))
-    projeto = Projeto(obra=Obra("Exemplo", autores=["A"]), edificios=[ed])
+    projeto = projeto_exemplo()
     principal = JanelaPrincipal()
     principal.definir_projeto(projeto)
     janela = principal.abrir_interacao_solo()

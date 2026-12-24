@@ -737,7 +737,8 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         planta_lembrada.marca_da_estrutura = planta.marca_da_estrutura          # EM.25
     # GD.21 (22/12/2026): também uma vez só, e não a cada formato: o corte de cada escala, a caixa de cada desenho e as
     # cotas automáticas da planta (a mesma diferença entra e sai)
-    caixas, cotas, textos, corte_lembrado = {}, {}, {}, corte
+    # (GD.32: e a planta sem a tabela de consumo)
+    caixas, cotas, textos, separadas, corte_lembrado = {}, {}, {}, {}, corte
     if corte is not None and _corte_com_escala(corte):
         def corte_lembrado(pav, escala):
             chave = ("corte", pav, escala, len(pavimento.desenhos))
@@ -755,7 +756,8 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         antes = (folha.area_corte, folha.planta_no_pe, len(r.resumo), len(r.nao_couberam))
         folha.formato = formato
         # nos formatos de passagem, sem refazer em outras escalas
-        info = {"so_na_vista": i < len(formatos) - 1, "caixas": caixas, "cotas": cotas, "textos": textos}
+        info = {"so_na_vista": i < len(formatos) - 1, "caixas": caixas, "cotas": cotas, "textos": textos,
+                "separadas": separadas}
         difs = _planta_e_corte_no_formato(edificio, folha, pavimento, planta_lembrada, corte_lembrado, criterios, r, info)
         ultimo = i == len(formatos) - 1
         if not ultimo and "vista" in info and info["usada"] != info["vista"]:
@@ -777,7 +779,8 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         for formato_menor in formatos:
             antes = (folha.area_corte, folha.planta_no_pe, len(r.resumo), len(r.nao_couberam))
             folha.formato = formato_menor
-            info = {"escala_fixa": usada, "caixas": caixas, "cotas": cotas, "textos": textos}
+            info = {"escala_fixa": usada, "caixas": caixas, "cotas": cotas, "textos": textos,
+                    "separadas": separadas}
             difs = _planta_e_corte_no_formato(edificio, folha, pavimento, planta_lembrada, corte_lembrado, criterios, r,
                                               info)
             if info.get("usada") == usada or formato_menor == formatos[-1]:
@@ -802,20 +805,28 @@ def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criter
            if v.folha_id == folha.id and v.documento_id in docs and plf.e_desenho_da_tela(docs[v.documento_id])}
     difs = []
     caixas = (info or {}).get("caixas", {})
+    separadas = (info or {}).get("separadas", {})
+
+    def sem_a_tabela(dxf) -> tuple:
+        """O `planta_folha.sem_a_tabela` do desenho, uma vez por desenho (GD.32)."""
+        if id(dxf) not in separadas:
+            separadas[id(dxf)] = (dxf, plf.sem_a_tabela(dxf))
+        return separadas[id(dxf)][1]
 
     def caixa_mm_de(dxf, sem_tabela=False):
         """A caixa (mm do modelo) do desenho, sem a tabela de consumo se `sem_tabela`; medida uma vez por desenho
         (GD.21)."""
         chave = (id(dxf), sem_tabela)
         if chave not in caixas:
-            medido = plf.separar_tabela(dxf)[0] if sem_tabela else dxf
+            medido = sem_a_tabela(dxf)[0] if sem_tabela else dxf
             caixas[chave] = (dxf, plf._caixa_mm(medido))          # com o desenho: o id não volta noutro
         return caixas[chave][1]
 
     textos = (info or {}).get("textos", {})
 
     def texto_de(dxf) -> dict:
-        """O texto e a assinatura do desenho, feitos uma vez por desenho (GD.26: o corte era gravado a cada formato)."""
+        """O texto e a assinatura do desenho, feitos uma vez por desenho (GD.26: o corte era gravado a cada formato;
+        GD.32: também a planta, `PlantaSemTabela`, a mesma enquanto o desenho é o mesmo)."""
         if id(dxf) not in textos:
             textos[id(dxf)] = (dxf, plf._texto_e_assinatura(dxf))
         return textos[id(dxf)][1]
@@ -951,9 +962,10 @@ def _planta_e_corte_no_formato(edificio, folha, pavimento, planta, corte, criter
             if pos is not None:
                 # GD.21: o documento (o texto do DXF e a marca do modelo) só do desenho que achou lugar; antes, um por
                 # formato e escala tentados (OBRA-7: até 8 formatos por pavimento)
-                dxf_planta, tabela = plf.separar_tabela(dxf)
+                dxf_planta, da_tabela = sem_a_tabela(dxf)
+                tabela = plf.tabela_a_parte(dxf, da_tabela)         # nova a cada vez: a folha a estica
                 doc = plf.documento(plf.TIPO_PLANTA, nome, dxf_planta, e, pavimento.id,
-                                    caixa_mm_de(dxf, sem_tabela=True))
+                                    caixa_mm_de(dxf, sem_tabela=True), texto_de(dxf_planta))
                 _marcar_entrada(doc, planta, folha, e)
                 usada = por(doc, [(e, pos)])
                 if usada is not None:

@@ -10,11 +10,10 @@ pedida; a envoltória é constante, com os esforços informados. Unidades: m, kN
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
 from estructo.vigas import armacao as am
 from estructo.vigas import furos as fur
-from estructo.vigas import parametros as pm
 from estructo.vigas.dimensionamento import ParametrosViga
 from estructo.vigas.entrada import ApoioViga, FuroNaViga, VaoViga, VigaEntrada
 from estructo.vigas.esforcos import Envoltoria
@@ -74,7 +73,6 @@ class ResultadoFuro:
     furos: tuple[fur.VerifFuro, ...] = ()
     reforco: am.FuroArmado | None = None     # None: não atende (não há o que detalhar)
     avisos: list[str] = field(default_factory=list)
-    oposto: "ResultadoFuro | None" = None    # momento que muda de sinal no trecho: a verificação com o outro sinal
 
     @property
     def verificacao(self) -> fur.VerifFuro:
@@ -85,13 +83,17 @@ class ResultadoFuro:
         return self.verificacao.armadura
 
     @property
+    def oposta(self) -> fur.ArmaduraFuro | None:
+        """Momento que muda de sinal no trecho: a verificação com o outro sinal (o motor faz as duas, P.12e5)."""
+        return self.verificacao.oposta
+
+    @property
     def dispensa(self) -> bool:
         return self.verificacao.dispensa
 
     @property
     def ok(self) -> bool:
-        return (self.dispensa or (self.armadura is not None and self.armadura.ok)) and (
-            self.oposto is None or self.oposto.ok)
+        return self.dispensa or (self.armadura is not None and self.verificacao.resiste)
 
     @property
     def situacao(self) -> str:
@@ -118,12 +120,6 @@ def validar(d: DadosFuro) -> None:
 
 def calcular(d: DadosFuro, criterios: dict | None = None) -> ResultadoFuro:
     """Verifica o furo e, se a seção atende, monta as peças do reforço."""
-    return _calcular(d, criterios)
-
-
-def _calcular(d: DadosFuro, criterios: dict | None, sinal_oposto: bool = False) -> ResultadoFuro:
-    """`sinal_oposto`: a segunda verificação do trecho em que o momento alterna. Sozinho, esse sinal deixaria o furo
-    na «zona tracionada» e um furo pequeno seria dispensado; como a zona é alterna, ele vai sempre aos dois banzos."""
     validar(d)
     cr = {**criterios_padrao(), **(criterios or {})}
     a, hf = d.largura, d.altura_efetiva
@@ -141,25 +137,18 @@ def _calcular(d: DadosFuro, criterios: dict | None, sinal_oposto: bool = False) 
     v = abs(d.vd)
     env = Envoltoria((0.0, fim), (d.md_max,) * 2, (d.md_min,) * 2, (v,) * 2, (-v,) * 2, (0.0,) * 2)
     r = ResultadoFuro(d, ent, par, env)
-    verif = fur.verificar(r)[:1]
-    if sinal_oposto:
-        verif = (replace(verif[0], zona=fur.ALTERNA),)
-    r.furos = fur.armar(r, verif)
+    r.furos = fur.armar(r, fur.verificar(r)[:1])
     vf = r.verificacao
     aviso = vf.aviso()
     if aviso:
         r.avisos.append(aviso)
     if r.armadura is not None:
         r.avisos += r.armadura.avisos
-    if not sinal_oposto and vf.zona == fur.ALTERNA and r.armadura is not None:
-        # o motor dimensiona para o maior |Md|; com o outro sinal o banzo tracionado é o outro (e o comprimido também)
-        r.oposto = _calcular(replace(d, **({"md_max": 0.0} if r.armadura.tracionado_embaixo else {"md_min": 0.0})),
-                             criterios, sinal_oposto=True)
+    if r.oposta is not None:
         r.avisos.append("O momento muda de sinal no trecho do furo: a seção foi verificada com os dois sinais"
                         + (" e o reforço cobre os dois." if r.ok else "."))
-        if not r.oposto.ok:
-            r.avisos.append("Com o momento do outro sinal a seção com o furo não resiste: "
-                            + " ".join(r.oposto.armadura.avisos if r.oposto.armadura else ()))
+        if not r.oposta.ok:
+            r.avisos.append("Com o momento do outro sinal a seção com o furo não resiste: " + " ".join(r.oposta.avisos))
     if r.ok:
         arm = am.ParametrosArmacao(
             estribo_banzo_furo_min=float(cr["vigas_furo_estribo_banzo_min"]) * 100.0,
@@ -168,19 +157,7 @@ def _calcular(d: DadosFuro, criterios: dict | None, sinal_oposto: bool = False) 
             suspensao_quatro_ramos_bw=float(cr["vigas_furo_suspensao_quatro_ramos_bw"]) * 100.0,
             ancoragem_furo_50phi=bool(cr["vigas_furo_ancoragem_50phi"]))
         [r.reforco] = am._furos_armados(r, arm, [], r.avisos)
-        if r.oposto is not None:
-            r.reforco = _envoltoria(r.reforco, r.oposto.reforco)
     return r
-
-
-def _envoltoria(a: am.FuroArmado, b: am.FuroArmado) -> am.FuroArmado:
-    """As peças que cobrem os dois sinais do momento: em cada lugar a de maior área, com a maior ancoragem."""
-    pecas = []
-    for papel, tipo in dict.fromkeys((p.papel, p.tipo) for p in (*a.pecas, *b.pecas)):
-        par = [p for p in (a.peca(papel, tipo), b.peca(papel, tipo)) if p is not None]
-        maior = max(par, key=lambda p: p.qtd * pm.area_barra(p.phi))
-        pecas.append(replace(maior, reto=max(p.reto for p in par), ancoragem=max(p.ancoragem for p in par)))
-    return replace(a, pecas=tuple(pecas))
 
 
 def armacao(r: ResultadoFuro) -> am.ArmacaoViga:

@@ -358,12 +358,10 @@ def _base_elastica(edificio, projeto, pav, laje, avisos: list[str]) -> list[floa
     como a grelha do Estructo faz em cada nó (`grelha.area_de_influencia`); kx, ky vão como estão."""
     k = float(getattr(laje, "base_elastica", 0.0) or 0.0)
     kx, ky = (float(x) for x in (list(getattr(laje, "base_elastica_horizontal", None) or ()) + [0.0, 0.0])[:2])
-    pede_kv = (float(getattr(laje, "base_elastica_kv", 0.0) or 0.0) > 0.0
-               or float(getattr(laje, "base_elastica_tensao_admissivel", 0.0) or 0.0) > 0.0
-               or bool(getattr(laje, "base_elastica_nspt", False)))
+    from estructo.fundacoes import kv_nspt
+    pede_kv = kv_nspt.pede_crv(laje)
     if pede_kv:
         from estructo import criterios as cr
-        from estructo.fundacoes import kv_nspt
         from estructo.modelo import desnivel_do_nivel
 
         def p(chave):

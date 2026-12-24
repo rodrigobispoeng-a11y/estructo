@@ -257,14 +257,26 @@ def rpus_vivas(dados_dat: bytes, indice: IndiceRPP) -> list[RegistroRPU]:
     return out
 
 
+def planta_atual(pasta: str | Path) -> int | None:
+    """O número nnnn do ``RPU-<nnnn>.DAT`` que vale na pasta do pavimento, ou None sem nenhum com dados (D-2970).
+
+    Quando a planta muda de número (pavimento novo no edifício), o TQS deixa na pasta o ``RPU-<nnnn>.DAT`` do número antigo,
+    vazio ou com as RPUs de antes, e às vezes o ``.RPP`` dele: na OBRA-7, 5 das 8 plantas protendidas têm dois. O atual é
+    o do número da grelha da pasta (``FOR<nnnn>.GRE``/``FOR<nnnn>M.GRE``, regravada com o número novo); sem grelha, o que tem o
+    índice ``.RPP``; no empate, o maior número."""
+    nomes = {f.name.upper() for f in Path(pasta).iterdir() if f.is_file()}
+    candidatos = [int(f.stem[4:]) for f in Path(pasta).glob("RPU-[0-9][0-9][0-9][0-9].DAT") if f.stat().st_size]
+    return max(candidatos, default=None, key=lambda n: (
+        f"FOR{n:04d}.GRE" in nomes or f"FOR{n:04d}M.GRE" in nomes, f"FOR{n:04d}.RPP" in nomes, n))
+
+
 def ler_pavimento(pasta: str | Path, planta: int | None = None) -> tuple[IndiceRPP, list[RegistroRPU]]:
     """Lê o índice e as RPUs vivas da pasta do pavimento (``planta`` = número nnnn; descoberto se for único)."""
     pasta = Path(pasta)
     if planta is None:
-        achados = sorted(pasta.glob("RPU-*.DAT"))
-        if len(achados) != 1:
-            raise ErroRPU(f"{pasta}: esperado um RPU-<nnnn>.DAT, achados {len(achados)}")
-        planta = int(achados[0].stem[4:])
+        planta = planta_atual(pasta)
+        if planta is None:
+            raise ErroRPU(f"{pasta}: nenhum RPU-<nnnn>.DAT com dados")
     dat = (pasta / f"RPU-{planta:04d}.DAT").read_bytes()
     rpp = (pasta / f"FOR{planta:04d}.RPP").read_bytes()
     indice = ler_rpp(rpp)

@@ -209,6 +209,36 @@ def test_importar_rpus_ilegivel_avisa_e_segue(tmp_path):
     assert pav.rpus == [] and "não lidas" in avisos[0]
 
 
+@pytest.mark.parametrize("antigo", ["vazio", "com RPUs"])
+def test_importar_rpus_da_planta_que_mudou_de_numero(tmp_path, antigo):
+    """D-2970 (OBRA-7: 5 das 8 plantas protendidas): o arquivo do número antigo fica na pasta; vale o da grelha."""
+    from types import SimpleNamespace
+
+    from estructo.tqs.importar_rpus import importar_rpus
+
+    def gravar(numero, npts, cabos):
+        dat, pos = _dat([(1, dict(npts=npts, cabos=cabos))])
+        (tmp_path / f"RPU-{numero:04d}.DAT").write_bytes(dat)
+        (tmp_path / f"FOR{numero:04d}.RPP").write_bytes(
+            _rpp([dict(direcao=1, eixo=[(0, 0), (0, 300)], largura=150.0, ponteiro=pos[0] - 4)]))
+
+    gravar(7, 3, 5)
+    (tmp_path / "FOR0007M.GRE").write_bytes(b"ENGAST\n")
+    gravar(8, 3, 9) if antigo == "com RPUs" else (tmp_path / "RPU-0006.DAT").write_bytes(b"")
+    pav = SimpleNamespace(id="p", nome="Tipo", rpus=[], rtes=[], cabos_laje=[], protendido=False)
+    avisos = importar_rpus(SimpleNamespace(pavimentos=[pav]), {"p": tmp_path})
+    assert [r.numero_cabos for r in pav.rpus] == [5] and "RPU-0007.DAT" in avisos[0]
+
+
+def test_so_arquivo_vazio_e_pavimento_sem_rpu(tmp_path):
+    from types import SimpleNamespace
+
+    from estructo.tqs.importar_rpus import importar_rpus
+    (tmp_path / "RPU-0011.DAT").write_bytes(b"")
+    pav = SimpleNamespace(id="p", nome="Telhado", rpus=[], rtes=[], cabos_laje=[], protendido=False)
+    assert importar_rpus(SimpleNamespace(pavimentos=[pav]), {"p": tmp_path}) == [] and pav.rpus == []
+
+
 def test_importar_rtes_com_a_divisao_de_esforcos(tmp_path):
     """VI.10d2c (Eng. Rodrigo, 07/12: as RTE definem a parcela dos esforços de cada RPU): a fração gravada por RPU para
     cada polígono vira a divisão em %; RTE apagada (marca 1) e RTE só com RPU apagada não entram."""

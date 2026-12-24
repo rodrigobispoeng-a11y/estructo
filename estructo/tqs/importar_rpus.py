@@ -16,7 +16,7 @@ from pathlib import Path
 
 from estructo.geometria.poligonos import ponto_no_poligono
 from estructo.modelo.protensao_lajes import RegiaoProtensaoUniforme, RegiaoTransferenciaEsforcos, comprimento
-from estructo.tqs.rpu_dat import V_ALTURA, V_YCG, EntradaRPP, ErroRPU, RegistroRPU, ler_pavimento
+from estructo.tqs.rpu_dat import V_ALTURA, V_YCG, EntradaRPP, ErroRPU, RegistroRPU, ler_pavimento, planta_atual
 
 CM = 0.01
 _DIRECAO = {1: "Principal", 2: "Secundária"}
@@ -242,14 +242,14 @@ def importar_rpus(edificio, pastas: dict[str, Path]) -> list[str]:
         pasta = pastas.get(pav.id)
         if pasta is None or not Path(pasta).is_dir():
             continue
-        dats = sorted(Path(pasta).glob("RPU-*.DAT"))
-        if not dats:
+        planta = planta_atual(pasta)
+        if planta is None:
             continue
+        dat = f"RPU-{planta:04d}.DAT"
         try:
-            planta = int(dats[0].stem[4:])
             indice, vivas = ler_pavimento(pasta, planta)
         except (OSError, ValueError, ErroRPU) as erro:
-            avisos.append(f"{pav.nome}: RPUs do TQS não lidas ({dats[0].name}: {erro})")
+            avisos.append(f"{pav.nome}: RPUs do TQS não lidas ({dat}: {erro})")
             continue
         entradas = {e.numero: e for e in indice.rpus}
         novas = []
@@ -267,7 +267,7 @@ def importar_rpus(edificio, pastas: dict[str, Path]) -> list[str]:
             # o pavimento NÃO é marcado protendido aqui: a marca troca o fck das vigas e lajes da planta
             # (`Edificio.fck_protendidos`); quem decide é o engenheiro (a consistência do editor avisa)
             avisos.append(f"{pav.nome}: {len(novas)} RPU(s) e {len(rtes)} RTE(s) do TQS trazidas para o editor de lajes "
-                          f"protendidas ({dats[0].name}; cabos pelo «Gerar todos» do editor)")
+                          f"protendidas ({dat}; cabos pelo «Gerar todos» do editor)")
             if hiperestatico_na_grelha(pasta) is False:
                 avisos.append(f"{pav.nome}: o TQS processou a grelha sem o hiperestático de protensão das RPUs; o Estructo o "
                               "calcula, e os esforços mudam em relação aos do TQS (D-2599)")

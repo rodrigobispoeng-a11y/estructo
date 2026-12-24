@@ -209,18 +209,19 @@ jobs:
     runs-on: ubuntu-24.04
     # 2 partes (11/12/2026): com 4, os pré-testes (quase sempre a suíte inteira: ~1190 de ~1250 arquivos) ocupavam a
     # maior parte dos 20 jobs hospedados e as partes do lote começavam até 24 min atrasadas. 60 min: cada parte roda
-    # ~metade da suíte
+    # ~metade da suíte. 3 partes (24/12/2026): a suíte cresceu e a meia suíte passou de 60 min (pré-testes do #2094 e do
+    # #2095 cortados a 42–70 %, sem falha; #2074 levou 44 min); os minutos de runner são os mesmos, só em 3 jobs
     timeout-minutes: 60
     strategy:
       fail-fast: true
       matrix:
-        parte: [1, 2]
+        parte: [1, 2, 3]
     env:
       QT_QPA_PLATFORM: offscreen
       OPENBLAS_NUM_THREADS: "1"
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
-      CI_PARTE: ${{ matrix.parte }}/2
+      CI_PARTE: ${{ matrix.parte }}/3
     steps:
       - uses: actions/checkout@v4
         with:
@@ -242,11 +243,34 @@ jobs:
             exit 1
           fi
       - name: testes afetados
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRE_TESTE_CHEIO: ${{ vars.PRE_TESTE_CHEIO || '6' }}
         run: |
           python3 tools/ci/afetados.py --base origin/main --profundidade 2 --saida afetados.txt && cat afetados.txt | head -50
+          # fila cheia (24/12/2026, 00h–02h UTC: ~40 PRs `pronto` juntos): os pré-testes de suíte inteira ocupavam os 20 jobs
+          # hospedados e as partes dos lotes esperavam até 75 min por um runner. Com mais de PRE_TESTE_CHEIO outros
+          # pré-testes rodando, o pré-teste de muitos afetados fica só com os testes de sempre e os arquivos de teste do
+          # próprio PR; a suíte inteira roda no lote, e as falhas do lote acham o culpado
+          muitos=0
+          if grep -qx tests afetados.txt || [ "$(wc -l < afetados.txt)" -gt 400 ]; then muitos=1; fi
+          if [ "$muitos" = 1 ]; then
+            outros=$(gh api "repos/${{ github.repository }}/actions/runs?event=pull_request&status=in_progress&per_page=100" \
+              --jq '[.workflow_runs[] | select(.id != ${{ github.run_id }} and .path == ".github/workflows/testes.yml")] | length' \
+              || echo 0)
+            echo "outros pré-testes rodando: $outros (limite ${PRE_TESTE_CHEIO:-6})"
+            if [ "$outros" -gt "${PRE_TESTE_CHEIO:-6}" ]; then
+              python3 -c "import sys; sys.path.insert(0, 'tools/ci'); import afetados; print('\n'.join(afetados.SEMPRE))" > afetados.txt
+              git diff --name-only --diff-filter=AM origin/main -- 'tests/test_*.py' >> afetados.txt
+              sort -u -o afetados.txt afetados.txt
+              echo "::notice::fila cheia: pré-teste leve ($(wc -l < afetados.txt) arquivos); a suíte inteira roda no lote"
+              cat afetados.txt
+              muitos=0
+            fi
+          fi
           # muitos afetados = meia suíte por parte: com 4 processos a parte 2 chegava a ~99 % da memória e o runner caía
           # (13/12/2026, #1531 com modelo/__init__.py e combinacoes.py: 1 340 arquivos; a main pura também caía); 3 processos
-          if grep -qx tests afetados.txt || [ "$(wc -l < afetados.txt)" -gt 400 ]; then
+          if [ "$muitos" = 1 ]; then
             echo "PYTEST_N=3" >> "$GITHUB_ENV"; echo "MUITOS_AFETADOS=1" >> "$GITHUB_ENV"
           fi
       - name: bibliotecas do Qt e do OpenGL
@@ -286,12 +310,12 @@ jobs:
         run: |
           # meia suíte num processo só de pytest ainda derrubava o runner com 3 processos (13/12/2026, #1528 e #1538:
           # «runner has received a shutdown signal» a 90 %, a memória cresce ao longo da rodada): com muitos afetados,
-          # cada parte roda em duas metades seguidas (quartos da suíte), cada uma com processos novos
+          # cada parte roda em duas metades seguidas (sextos da suíte), cada uma com processos novos
           if [ "${MUITOS_AFETADOS:-0}" = "1" ]; then
             p="${CI_PARTE%/*}"
             r1=0; r2=0
-            CI_PARTE="$((2 * p - 1))/4" python tools/ci/falhas.py --lista afetados.txt -q -p no:cacheprovider --maxfail=10 || r1=$?
-            CI_PARTE="$((2 * p))/4" python tools/ci/falhas.py --lista afetados.txt -q -p no:cacheprovider --maxfail=10 || r2=$?
+            CI_PARTE="$((2 * p - 1))/6" python tools/ci/falhas.py --lista afetados.txt -q -p no:cacheprovider --maxfail=10 || r1=$?
+            CI_PARTE="$((2 * p))/6" python tools/ci/falhas.py --lista afetados.txt -q -p no:cacheprovider --maxfail=10 || r2=$?
             [ "$r1" = 0 ] && [ "$r2" = 0 ]
           else
             python tools/ci/falhas.py --lista afetados.txt -q -p no:cacheprovider --maxfail=10

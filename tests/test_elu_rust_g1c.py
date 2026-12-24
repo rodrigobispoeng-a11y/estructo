@@ -84,3 +84,19 @@ def test_resto_igual_ao_math_remainder():
     for x in (math.pi, -math.pi, 3 * math.pi, 0.0, -0.0, 2 * math.pi):
         a, b = nucleo.modulo().resto_py(x, 2.0 * math.pi), math.remainder(x, 2.0 * math.pi)
         assert math.copysign(1, a) == math.copysign(1, b) and a == b
+
+
+def test_secao_verificada_no_nucleo_sai_da_memoria():
+    """PG.59: a seção com o `EluNucleo` guardado é recolhida quando ninguém mais a usa (antes, o ciclo pelo objeto do
+    Rust, que o coletor não enxerga, a segurava para sempre)."""
+    import gc
+    import weakref
+
+    from estructo.concreto.secao import integracao
+    s = _secoes()[0]
+    assert list(elu.aproveitamentos_em_ordem(s, 400.0, [(5.0, 3.0)])) and elu._elu_nucleo(s) is not None
+    vista = weakref.ref(s)
+    integracao._POR_CONTEUDO.clear()
+    del s
+    gc.collect()
+    assert vista() is None

@@ -853,6 +853,22 @@ def qp_de_flecha(combinacoes, projeto=None, edificio=None):
     return c if c is None or k == 1.0 else replace(c, parcelas=tuple((caso, k * f) for caso, f in c.parcelas))
 
 
+def variantes_de_flecha(combinacoes) -> list:
+    """TR.2 (D-2742): com dois casos de temperatura há uma quase permanente para cada um, e a flecha é a envoltória delas.
+    Devolve uma lista de combinações por quase permanente (as outras finalidades em todas), para o cálculo de uma só
+    se repetir; com uma quase permanente ou nenhuma, a própria lista."""
+    from estructo.fundacoes.blocos import cargas as cb
+    qps = [c for c in combinacoes if c.finalidade == cb.QUASE_PERMANENTE]
+    if len(qps) < 2:
+        return [combinacoes]
+    return [[c for c in combinacoes if c.finalidade != cb.QUASE_PERMANENTE or c is qp] for qp in qps]
+
+
+def pior_flecha(vaos_por_variante: list) -> tuple:
+    """A pior flecha de cada vão (`servico.FlechaVao`, a maior relação com o limite) entre as variantes."""
+    return tuple(max(vaos, key=lambda f: f.a_verif / f.lim if f.lim else f.a_verif) for vaos in zip(*vaos_por_variante))
+
+
 def fator_modulo_servico(projeto, edificio) -> float:
     """D-2603: o que multiplica os deslocamentos de serviço e as flechas com o módulo do concreto como o TQS (tf/m² com
     1 tf = 10 kN e cargas em tf de 9,80665 kN): 10/9,80665 = 1,0197 com o critério `servico_modulo_tf_tqs`; senão 1."""

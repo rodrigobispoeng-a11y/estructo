@@ -1,6 +1,7 @@
 """Editor da definição de um objeto paramétrico de volumetria (N.4c3, PLANEJAMENTO 15.4).
 
-Nome, categoria e descrição; a tabela dos parâmetros (nome, valor, mínimo, máximo, descrição) e a das partes, uma
+Nome, categoria e descrição; a tabela dos parâmetros (nome, valor, mínimo, máximo, descrição e, se o valor se escolhe
+numa lista, o nome dela) e a das partes, uma
 linha por parte, com os campos em texto:
 - Dimensões: `chave = expressão`, separadas por `|` (ex.: `largura = L | profundidade = B | altura = e`).
 - Perfil (revolução, ou seção livre da varredura) e caminho (varredura): pontos `x; y` separados por `|`.
@@ -18,7 +19,7 @@ from estructo.modelo import biblioteca_parametrica as bp
 from estructo.modelo import parametricos as pm
 from estructo.modelo.volumetria import MATERIAIS_APARENCIA
 
-COLUNAS_PARAMETRO = ("Nome", "Valor", "Mínimo", "Máximo", "Descrição")
+COLUNAS_PARAMETRO = ("Nome", "Valor", "Mínimo", "Máximo", "Descrição", "Lista")
 COLUNAS_PARTE = ("Nome", "Forma", "Seção", "Dimensões", "Perfil (u;v ou r;z)", "Caminho", "Posição", "Ângulo (°)",
                  "Replicar", "Replicar 2", "Material", "Opacidade")
 
@@ -137,10 +138,10 @@ class EditorDefinicao(QDialog):
         coluna.addWidget(QLabel("Parâmetros"))
         self.parametros = self._tabela(COLUNAS_PARAMETRO, "parametrosDefinicao")
         for p in d.parametros:
-            self._linha(self.parametros, [p.nome, _num(p.valor), "" if p.minimo is None else _num(p.minimo),
-                                          "" if p.maximo is None else _num(p.maximo), p.descricao])
+            self._linha(self.parametros, [p.nome, p.valor if p.lista else _num(p.valor), "" if p.minimo is None else _num(p.minimo),
+                                          "" if p.maximo is None else _num(p.maximo), p.descricao, p.lista])
         coluna.addWidget(self.parametros, 1)
-        coluna.addLayout(self._botoes_da_tabela(self.parametros, ["", "1", "", "", ""]))
+        coluna.addLayout(self._botoes_da_tabela(self.parametros, ["", "1", "", "", "", ""]))
 
         coluna.addWidget(QLabel("Partes (dimensões chave = expressão | …; pontos x; y | …)"))
         self.partes = self._tabela(COLUNAS_PARTE, "partesDefinicao")
@@ -211,13 +212,13 @@ class EditorDefinicao(QDialog):
         """A definição da tela. ValueError com a linha e o campo."""
         parametros = []
         for r in range(self.parametros.rowCount()):
-            nome, valor, minimo, maximo, desc = self._celulas(self.parametros, r)
+            nome, valor, minimo, maximo, desc, lista = self._celulas(self.parametros, r)
             try:
-                v = _numero_ou_vazio(valor, "valor")
-                if v is None:
+                v = valor.strip() if lista.strip() else _numero_ou_vazio(valor, "valor")
+                if v in (None, ""):
                     raise ValueError("valor: preencha")
                 parametros.append(pm.Parametro(nome.strip(), v, _numero_ou_vazio(minimo, "mínimo"),
-                                               _numero_ou_vazio(maximo, "máximo"), desc.strip()))
+                                               _numero_ou_vazio(maximo, "máximo"), desc.strip(), lista.strip()))
             except ValueError as erro:
                 raise ValueError(f"parâmetro {r + 1}: {erro}") from erro
         nomes = [p.nome for p in parametros]

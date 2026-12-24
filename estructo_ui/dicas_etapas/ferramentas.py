@@ -37,4 +37,6 @@ DICAS = {
                              "13.2.5.1), fora do modelo.",
     "calculadora.unidades": "Conversor de unidades: força, momento, tensão, carga, peso específico, aço e outras.",
     "calculadora.escada": "Calculadora de escada lisa (lance biapoiado armado como laje), fora do modelo.",
+    "calculadora.escada_especial": "Escada helicoidal, em L ou em U com patamar, em balanço ou com viga central: esforços "
+                                   "e deslocamentos por elementos finitos de casca, fora do modelo e sem armaduras.",
 }

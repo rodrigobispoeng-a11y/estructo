@@ -483,11 +483,17 @@ def _campo(saida: BaciaRecalques, folga: float | None = None) -> None:
 def recalques_da_fundacao(projeto, edificio, portico=None) -> BaciaRecalques:
     """A bacia do edifício na quase permanente. `portico`: (snapshot, resultados, combinações, avisos) já resolvido."""
     from estructo.analitico import combinacoes as cm
+    from estructo.fundacoes.blocos import cargas as cb
     from estructo.fundacoes.blocos.processamento import tipos_dos_casos
     if portico is None:
         from estructo.aplicacoes import pilares_do_modelo as pm
         portico = pm.portico_resolvido(projeto, edificio, "sapatas")
     snap, resultados, combs, _av = portico
+    qps = [c for c in combs if c.finalidade == cb.QUASE_PERMANENTE]
+    if len(qps) > 1:                                    # TR.2 (D-2742): uma por caso de temperatura; fica a de maior recalque
+        outras = [c for c in combs if c.finalidade != cb.QUASE_PERMANENTE]
+        bacias = [recalques_da_fundacao(projeto, edificio, (snap, resultados, [*outras, q], _av)) for q in qps]
+        return max(bacias, key=lambda b: b.maximo)
     qp = _qp(combs)
     if qp is None:
         raise ValueError("a análise não tem combinação quase permanente para o recalque")

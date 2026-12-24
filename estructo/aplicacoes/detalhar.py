@@ -153,14 +153,39 @@ def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=No
         avisos += [f"{ROTULOS[tipo]}: {a}" for a in av]
     # T.8: o elemento importado do TQS sem DWG nativo entra com o desenho do DXF no lugar do detalhe calculado
     from estructo.tqs.reserva_dxf import aplicar_reservas
-    docs, av = aplicar_reservas(edificio, docs, tipos)
+    docs, av = aplicar_reservas(edificio, docs, tipos, pavimentos, pilares_do_pavimento(edificio, pavimentos)
+                                if pavimentos is not None and "pilares" in tipos else frozenset())
     avisos += av
     from estructo.bim.posicao_detalhe import gravar_posicoes
     gravar_posicoes(edificio, docs)          # BIM.8: onde cada detalhe fica no modelo, para o IFC
     return docs, avisos
 
 
-def _pilares(projeto, edificio, proc=None, so_do_detalhe=None):
+def pilares_do_pavimento(edificio, pavimentos) -> frozenset:
+    """G.9: os nomes dos pilares com lance nas plantas `pavimentos` (ids), mais os que saem no mesmo detalhe que eles
+    (igualados agora ou no detalhe que está no projeto: o grupo que se divide é refeito inteiro)."""
+    nomes = {p.nome for p in edificio.pilares if any(la.pavimento_id in pavimentos for la in p.lances)}
+    por_id = {p.id: p.nome for p in edificio.pilares}
+    grupos = [{p.nome, por_id[p.igualado]} for p in edificio.pilares if getattr(p, "igualado", "") in por_id]
+    grupos += [_nomes(chave(d)) for d in edificio.documentos if d.tipo == "armadura_pilar" and "=" in d.nome]
+    while True:
+        juntos = nomes.union(*(g for g in grupos if g & nomes))
+        if juntos == nomes:
+            return frozenset(nomes)
+        nomes = juntos
+
+
+def _no_escopo(edificio, pavimentos, tipos):
+    """G.9: a função que diz se um documento é das plantas `pavimentos`: o detalhe delas ou, com os pilares pedidos, o de um
+    pilar que passa por elas (o detalhe do pilar é do edifício, sem pavimento)."""
+    if pavimentos is None:
+        return lambda d: True
+    pilares = pilares_do_pavimento(edificio, pavimentos) if "pilares" in tipos else frozenset()
+    return lambda d: d.pavimento_id in pavimentos or (
+        d.tipo == "armadura_pilar" and not d.pavimento_id and bool(_nomes(chave(d)) & pilares))
+
+
+def _pilares(projeto, edificio, proc=None, so_do_detalhe=None, pavimentos=None):
     from estructo import criterios as cr
     from estructo.aplicacoes import pilares_do_modelo as pm
     traspasse = cr.valor_efetivo("pilares_estribos_traspasse", getattr(projeto, "criterios", ()) or (), edificio.norma,
@@ -170,7 +195,8 @@ def _pilares(projeto, edificio, proc=None, so_do_detalhe=None):
     res, esf = (proc.resultados, proc.esforcos) if proc is not None else (None, None)
     docs, avisos = pm.documentos(edificio, res, esf, traspasse, detalhe=pm.opcoes_de_detalhamento(projeto, edificio),
                                  arranque=pm.opcoes_de_arranque(projeto, edificio),     # U.13e3f (D-317)
-                                 so_do_detalhe=so_do_detalhe)
+                                 so_do_detalhe=so_do_detalhe,
+                                 so_pilares=None if pavimentos is None else pilares_do_pavimento(edificio, pavimentos))
     for d in docs:
         d.pavimento_id = ""                                          # folha do edifício
     return docs, avisos
@@ -658,7 +684,8 @@ def _det(tipo, rotulo, detalhes, documentos, chaves=None, igualaveis=()) -> Deta
 DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     _det("pilares", "Pilares", {("armadura_pilar", "pilar"), ("armadura_pilar", "pilar_lance"),
                                 ("armadura_pilar", "reserva_tqs_pilar")},
-         lambda c: _pilares(c.projeto, c.edificio, c.pilares, c.detalhe), _chaves_pilares, ("pilar", "pilar_lance")),
+         lambda c: _pilares(c.projeto, c.edificio, c.pilares, c.detalhe, c.pavimentos), _chaves_pilares,
+         ("pilar", "pilar_lance")),
     _det("blocos", "Blocos de coroamento", {("armadura_fundacao", "bloco"), ("armadura_fundacao", "estaca"),
                                              ("armadura_fundacao", "reserva_tqs_bloco")},
          lambda c: _blocos(c.projeto, c.edificio, c.blocos), _chaves_blocos, ("bloco",)),
@@ -747,13 +774,16 @@ def mesmo_desenho(a, b) -> bool:
     """Os dois documentos têm o mesmo desenho (escala, níveis, objetos, dados da aplicação e multiplicador)."""
     da, db = dd.para_dict(a), dd.para_dict(b)
     return (all(_sem_ids(da[c]) == _sem_ids(db[c]) for c in CAMPOS_DO_DESENHO if c != "aplicacao")
-            and _aplicacao_sem_objetos(a, da) == _aplicacao_sem_objetos(b, db))
+            and _calculo_pela_ordem(a, da) == _calculo_pela_ordem(b, db))
 
 
 def mesmo_calculo(atual, novo) -> bool:
     """O cálculo que gerou o detalhe atual é o mesmo de agora: os dados da aplicação (a edição do desenho não os muda)
     e o multiplicador. É o que decide a marca ⚠ do editado ou verificado (D-391, item 3)."""
-    return (_aplicacao_sem_objetos(atual) == _aplicacao_sem_objetos(novo)
+    # pela ordem só com a armadura do cálculo gravada; a planta de lajes de antes do G.9 não a tem e fica ⚠
+    from estructo.aplicacoes.laje_desenho import ARMADURA_CALCULADA
+    dados = _calculo_pela_ordem if ARMADURA_CALCULADA in (atual.aplicacao or {}) else _aplicacao_sem_objetos
+    return (dados(atual) == dados(novo)
             and atual.multiplicador == novo.multiplicador)
 
 
@@ -809,7 +839,8 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
              blocos=None, grelhas=None, muros=None, cortinas=None, pavimentos=None, forcar: bool = False) -> Resultado:
     """A diferença que põe no edifício os detalhes de `tipos` (ou os `docs` já gerados, para os testes), pela regra do
     cabeçalho. Diferença vazia quando nada muda. `pavimentos` (ids): só os detalhes desses pavimentos são gerados e
-    comparados (os outros ficam como estão). `forcar`: o detalhe editado ou verificado também é refeito pelo cálculo
+    comparados (os outros ficam como estão); os pilares, os que passam por eles (G.9).
+    `forcar`: o detalhe editado ou verificado também é refeito pelo cálculo
     («Gerar elevação e detalhamento dos cabos» sem preservar as edições, 11/12/2026)."""
     if any(t not in TIPOS for t in tipos):
         raise ValueError(f"tipo de detalhamento desconhecido: {[t for t in tipos if t not in TIPOS]}")
@@ -821,8 +852,9 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
         if ids_unicos(novo):
             res.avisos.append(f"{novo.nome}: objeto repetido no desenho; a cópia ganhou outro identificador")
     existentes = {}
+    no_escopo = _no_escopo(edificio, pavimentos, tipos)
     for d in edificio.documentos:
-        if _da_aplicacao(d) and (pavimentos is None or d.pavimento_id in pavimentos):
+        if _da_aplicacao(d) and no_escopo(d):
             if chave(d) in existentes:
                 res.avisos.append(f"{d.nome}: dois detalhes com o mesmo nome no mesmo lugar; só o último é comparado")
             existentes[chave(d)] = d
@@ -1083,11 +1115,13 @@ def _otimizada_fica(atual, novo) -> bool:
     return _calculo_pela_ordem(atual) == _calculo_pela_ordem(_sem_marca_rapida(novo))
 
 
-def _calculo_pela_ordem(doc) -> dict:
+def _calculo_pela_ordem(doc, dados: dict | None = None) -> dict:
     """Os dados da aplicação (`_aplicacao_sem_objetos`) com os dicionários indexados pelos ids dos objetos (papéis e
-    distribuição 3D das lajes, que cada geração sorteia de novo) indexados pela posição do objeto no documento."""
+    distribuição 3D das lajes, que cada geração sorteia de novo) indexados pela posição do objeto no documento.
+    G.9: sem isso a planta de lajes saía «refeita» (e a editada ou verificada, ⚠) a cada processamento do mesmo modelo.
+    `dados`: como em `_aplicacao_sem_objetos`."""
     ordem = {o.id: k for k, o in enumerate(doc.objetos)}
-    a = _aplicacao_sem_objetos(doc)
+    a = _aplicacao_sem_objetos(doc, dados)
     return {k: ({ordem[i]: x for i, x in v.items()} if isinstance(v, dict) and v and all(i in ordem for i in v)
                 else v) for k, v in a.items()}
 

@@ -11,7 +11,7 @@ use pyo3::types::{PyFloat, PyInt, PyList, PyTuple};
 use std::hint::black_box;
 
 use crate::encontros::arredondar;
-use crate::{ponto_no_poligono_cru, DENTRO, FORA, TOL};
+use crate::{distancia_ponto_segmento, ponto_no_poligono_cru, DENTRO, FORA, TOL};
 
 type Pt = (f64, f64);
 
@@ -251,4 +251,39 @@ pub fn grelha_intervalos(
         colado.push(colados.iter().any(|c| c.is(&o)));
     }
     intervalos_cru(p0, d, &poligono(contorno)?, &obs, &colado, trecho_minimo)
+}
+
+/// Ponto de duas coordenadas (o Python separa `x, y`: com três acusa o erro na referência).
+fn planta(o: &Bound<'_, PyAny>) -> Option<Pt> {
+    (o.len().ok()? == 2).then(|| par(o, exato)).flatten()
+}
+
+/// PG.81: `grelha._distancia_poligono` (e a cópia do pórtico): 0 dentro ou na borda, senão a menor distância aos lados.
+#[pyfunction]
+pub fn distancia_ao_poligono(p: &Bound<'_, PyAny>, poli: &Bound<'_, PyAny>) -> Option<f64> {
+    let p = planta(p)?;
+    let poli: Vec<Pt> = if let Ok(t) = poli.cast_exact::<PyTuple>() {
+        t.iter_borrowed().map(|q| planta(&q)).collect::<Option<_>>()?
+    } else {
+        poli.cast_exact::<PyList>().ok()?.iter().map(|q| planta(&q)).collect::<Option<_>>()?
+    };
+    if poli.is_empty() {
+        return None;
+    }
+    if ponto_no_poligono_cru(p.0, p.1, &poli) != FORA {
+        return Some(0.0);
+    }
+    let n = poli.len();
+    let mut menor = f64::INFINITY;
+    for i in 0..n {
+        let (a, b) = (poli[i], poli[(i + 1) % n]);
+        let d = distancia_ponto_segmento(p.0, p.1, a.0, a.1, b.0, b.1);
+        if !d.is_finite() {
+            return None;
+        }
+        if d < menor {
+            menor = d;
+        }
+    }
+    Some(menor)
 }

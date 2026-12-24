@@ -46,6 +46,7 @@ from dataclasses import replace
 
 from estructo.analitico import contrato as ct, temperatura
 from estructo.cargas import somatorios as som
+from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos as sol
 from estructo.modelo import pavimento_tipo as pt
@@ -56,6 +57,10 @@ MOTIVO_MOMENTO_ESCADA = "momento_escada"      # K.9d4: o momento concentrado que
 CORRECAO_GRANDE = 0.5        # |f − 1| acima disso, aviso (a malha cobre mal a laje)
 PASSO_LINHA = 0.05           # m, pedaço máximo da carga linear na laje (K.4d)
 TRECHO_MINIMO = 1.0e-6        # m, pedaço de carga parcial mais curto que isto fica no resto (o trecho arredonda a 9 casas)
+
+
+_VIGAS_RS = getattr(nucleo.modulo(), "trechos_das_vigas", None)      # PG.79: cada carga contra todas as barras de viga
+_FAIXAS_RS = getattr(nucleo.modulo(), "faixas_das_barras", None)      # PG.82: cada vazio da nervurada nas faixas das barras
 
 
 def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str,
@@ -420,10 +425,15 @@ def _sem_o_peso_dos_vazios(projeto, edificio, geo, laje, r, barras, partes, s, t
     # escolhe candidatas, com folga; o teste exato e a ordem (a de `trechos`) seguem os de antes.
     itens = list(trechos.items())
     grade = _grade_de_caixas([caixas[i] for i, _t in itens])
+    no_nucleo = _FAIXAS_RS([t for _i, t in itens]) if _FAIXAS_RS is not None else None
     for base, volume in vazios:
         xs, ys = [q[0] for q in base], [q[1] for q in base]
         cobre = {}
         candidatas = _caixas_que_podem_tocar(grade, min(xs), min(ys), max(xs), max(ys))
+        areas = no_nucleo.cobertas(base, candidatas) if no_nucleo is not None else None
+        if areas is not None:
+            cobre = {itens[k][0]: area for k, area in areas}
+            candidatas = ()
         for k in candidatas:
             i, ((pa, pb, comp), w) = itens[k]
             c = caixas[i]
@@ -864,6 +874,16 @@ def _projecao(geo, barra_id, ponto):
     return t, q, math.dist(q[:2], ponto)
 
 
+def _vigas_sob_o_ponto(geo, vigas: dict, q, no_nucleo=None) -> list:
+    """[(distância, barra, posição, ponto projetado)] das `vigas` {barra: meia largura} a até a meia largura do ponto.
+    `no_nucleo`: `geo.vigas_no_nucleo(vigas)`, pedido uma vez para todos os pontos."""
+    if no_nucleo is not None and (r := no_nucleo.projecoes(q)) is not None:
+        ids = list(vigas) if r else ()
+        return [(d, ids[i], t, p3) for i, t, p3, d in r]
+    return [(d, bid, t, p3) for bid in vigas
+            for t, p3, d in (_projecao(geo, bid, q),) if d <= vigas[bid] + pg.TOL]
+
+
 def _pontas(geo, barras):
     """{(x, y) arredondado: (barra, posição, ponto 3D)} das pontas dos trechos deformáveis (a primeira barra que chega)."""
     saida = {}
@@ -946,6 +966,7 @@ def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, d
     apoios = _nos_com_destino(snap)                                                                   # D-1675
     pilares = _secoes_dos_pilares(edificio, pav.id)                 # VI.10b10 (D-1750): as duas seções
     geometria = _geometria_da_planta(edificio, pav, ocorrencia)
+    no_nucleo = geo.vigas_no_nucleo(vigas_da_grelha)
     for c in sorted(lista, key=ordem_estavel):
         q = tuple(map(float, c.ponto))
         tipo, dono = _quem_recebe(edificio, pav, q, ocorrencia, geometria)
@@ -1000,8 +1021,7 @@ def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, d
                                            f"tem viga nem laje nesta planta; {destino}", c.id))
                 continue
         elif tipo == "Viga":
-            perto = [(d, bid, t, p3) for bid in vigas_da_grelha
-                     for t, p3, d in (_projecao(geo, bid, q),) if d <= vigas_da_grelha[bid] + pg.TOL]
+            perto = _vigas_sob_o_ponto(geo, vigas_da_grelha, q, no_nucleo)
             if perto:
                 _d, bid, t, p3 = min(perto, key=lambda x: (x[0], geo.ordem(x[1])))
                 alvos = [(bid, t, p3, 1.0)]
@@ -1792,24 +1812,55 @@ def balanco(snap: ct.AnalysisSnapshot) -> dict[str, tuple[float, float, float]]:
 
 # --- auxiliares --------------------------------------------------------------------------------------------------
 class _Geometria:
+    """PG.79 (24/12/2026): o snapshot não muda enquanto a geometria vale, e cada barra é pedida por milhares de cargas: o
+    trecho, a ordem e as listas por conjunto de barras são feitos uma vez."""
+
     def __init__(self, snap: ct.AnalysisSnapshot) -> None:
         self.nos = {n.id: (n.x, n.y, n.z) for n in snap.nos}
         self.offsets = {o.id: o.vetor for o in snap.offsets}
         self.barras = {b.id: b for b in snap.barras}
+        self._trechos: dict = {}
+        self._ordens: dict = {}
+        self._vigas_no_nucleo: dict = {}
+        self._lajes: dict = {}
 
     def ordem(self, barra_id: str) -> tuple:
         """VI.10b5 (achado C9, D-1226): chave de desempate entre barras pela geometria (pontas do trecho, em ordem), não
         pelo id, que leva o UUID do elemento e muda a cada importação; o id só separa barras sobrepostas."""
-        a, c, _comp = self.trecho(barra_id)
-        pontas = tuple(sorted((tuple(round(v, 6) for v in a), tuple(round(v, 6) for v in c))))
-        return (pontas, self.barras[barra_id].tipo, barra_id)
+        r = self._ordens.get(barra_id)
+        if r is None:
+            a, c, _comp = self.trecho(barra_id)
+            pontas = tuple(sorted((tuple(round(v, 6) for v in a), tuple(round(v, 6) for v in c))))
+            r = self._ordens[barra_id] = (pontas, self.barras[barra_id].tipo, barra_id)
+        return r
 
     def trecho(self, barra_id: str):
         """Pontas do trecho deformável (nó + offset) e o comprimento dele."""
-        b = self.barras[barra_id]
-        a = _soma(self.nos[b.no_i], self.offsets.get(b.offset_i, (0.0, 0.0, 0.0)))
-        c = _soma(self.nos[b.no_j], self.offsets.get(b.offset_j, (0.0, 0.0, 0.0)))
-        return a, c, math.dist(a, c)
+        r = self._trechos.get(barra_id)
+        if r is None:
+            b = self.barras[barra_id]
+            a = _soma(self.nos[b.no_i], self.offsets.get(b.offset_i, (0.0, 0.0, 0.0)))
+            c = _soma(self.nos[b.no_j], self.offsets.get(b.offset_j, (0.0, 0.0, 0.0)))
+            r = self._trechos[barra_id] = (a, c, math.dist(a, c))
+        return r
+
+    def da_laje(self, barras) -> tuple:
+        """`_da_laje` das barras, uma vez por conjunto (cada carga linear da laje pede as mesmas)."""
+        chave = tuple(b.id for b in barras)
+        r = self._lajes.get(chave)
+        if r is None:
+            r = self._lajes[chave] = _da_laje(self, barras)
+        return r
+
+    def vigas_no_nucleo(self, vigas: dict):
+        """Os trechos das `vigas` {barra: meia largura} no núcleo em Rust, ou None (sem núcleo ou número que não é float do
+        Python): a conta segue na referência."""
+        if _VIGAS_RS is None:
+            return None
+        chave = tuple(vigas.items())
+        if chave not in self._vigas_no_nucleo:
+            self._vigas_no_nucleo[chave] = _VIGAS_RS([self.trecho(bid) for bid in vigas], [w + pg.TOL for w in vigas.values()])
+        return self._vigas_no_nucleo[chave]
 
 
 def _soma(p, v):
@@ -2704,6 +2755,7 @@ def _distribuir_lineares(geo, laje, ocorrencia, barras, vigas, r, s: som.Somator
     `mais_proxima` (D-2100, treliçada): cada pedaço fora das vigas vai inteiro à barra mais próxima, como o TQS."""
     saida = []
     lineares = getattr(r, "cargas_lineares", []) or []
+    por_linha: dict = {}               # PG.79: a repartição só depende da linha; os casos dela (PERM, ACID) usam a mesma
     for p in s.parcelas:
         if p.elemento_id != laje.id or not p.parte.startswith("linear:") or p.total == 0.0:
             continue
@@ -2716,8 +2768,10 @@ def _distribuir_lineares(geo, laje, ocorrencia, barras, vigas, r, s: som.Somator
         if not barras:
             diag.append(ct.Diagnostico("aviso", "K4-LINHA-NA-VIGA", f"{r.nome}: sem barra de laje; a carga linear "
                                        f"{k + 1} ({p.caso}) vai inteira às barras de viga mais próximas (D-111)", laje.id))
-        partes, avisos = _partes_da_linha(geo, barras, vigas, pontos, f"{r.nome}, carga linear {k + 1}", laje.id,
-                                          mais_proxima=mais_proxima)
+        if k not in por_linha:
+            por_linha[k] = _partes_da_linha(geo, barras, vigas, pontos, f"{r.nome}, carga linear {k + 1}", laje.id,
+                                            mais_proxima=mais_proxima)
+        partes, avisos = por_linha[k]
         diag += avisos
         origem = (ct.OrigemAnalitica(laje.id, laje.revisao, "carga", None, ocorrencia, 1, MOTIVO.get(p.caso, "cargas_lancadas")),)
         for barra_id, fracao, trecho in partes:
@@ -2743,6 +2797,8 @@ def _partes_da_linha(geo, barras, vigas, pontos, nome, laje_id, mais_proxima: bo
     proxima`), sem espalhar."""
     total = pg.comprimento(pontos)
     das_vigas = {bid: geo.trecho(bid) for bid in vigas}
+    ids = list(das_vigas)
+    no_nucleo = geo.vigas_no_nucleo(vigas) if vigas and isinstance(geo, _Geometria) else None
     exatos: dict[str, list] = defaultdict(list)
     resto = []
     for (xa, ya), (xb, yb) in zip(pontos, pontos[1:]):
@@ -2752,8 +2808,12 @@ def _partes_da_linha(geo, barras, vigas, pontos, nome, laje_id, mais_proxima: bo
             p0 = (xa + i / n * (xb - xa), ya + i / n * (yb - ya))
             p1 = (xa + (i + 1) / n * (xb - xa), ya + (i + 1) / n * (yb - ya))
             q = ((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2)
-            sobre = [bid for bid, (a, c, _l) in das_vigas.items()
-                     if pg.distancia_ponto_segmento(q, a[:2], c[:2]) <= vigas[bid] + pg.TOL]
+            sobre = no_nucleo.perto(q) if no_nucleo is not None else None
+            if sobre is not None:
+                sobre = [ids[i] for i in sobre]
+            else:
+                sobre = [bid for bid, (a, c, _l) in das_vigas.items()
+                         if pg.distancia_ponto_segmento(q, a[:2], c[:2]) <= vigas[bid] + pg.TOL]
             cobertos = []                                    # partes do pedaço (0 a 1) que caem numa barra de viga
             for bid in sorted(sobre):
                 a, c, comp = das_vigas[bid]
@@ -2903,19 +2963,24 @@ def _perto_da_caixa(caixas, q, raio: float) -> list:
     return [itens[i] for i in np.flatnonzero(dx * dx + dy * dy <= lim * lim)]
 
 
+def _da_laje(geo, barras):
+    """({barra: trecho}, comprimento mediano, caixas para `_perto_da_caixa` ou None) das barras de uma laje."""
+    da_laje = {b.id: geo.trecho(b.id) for b in barras}
+    comps = sorted(geo.trecho(b.id)[2] for b in barras)
+    raio = comps[len(comps) // 2] if comps else 0.0
+    return da_laje, raio, _caixas_dos_trechos(da_laje) if len(da_laje) > 32 and raio > 0.0 else None
+
+
 def _partes_espalhadas(geo, barras, vigas, pedacos, nome, laje_id):
     """(barra, fração) dos pedaços da linha fora das vigas: pesos pela distância de cada pedaço às barras da laje,
     corrigidos pelo fator linear que preserva a resultante e os momentos estáticos (D-111)."""
     avisos = []
-    comps = sorted(geo.trecho(b.id)[2] for b in barras)
-    da_laje = {b.id: geo.trecho(b.id) for b in barras}
+    da_laje, raio, caixas = geo.da_laje(barras) if isinstance(geo, _Geometria) else _da_laje(geo, barras)
     das_vigas = {bid: geo.trecho(bid) for bid in vigas}
     trechos = {**da_laje, **das_vigas}
-    raio = comps[len(comps) // 2] if comps else 0.0
     total = sum(math.dist(p0, p1) for p0, p1 in pedacos)
     pesos: dict[str, float] = defaultdict(float)
     sx = sy = 0.0
-    caixas = _caixas_dos_trechos(da_laje) if len(da_laje) > 32 and raio > 0.0 else None
     for p0, p1 in pedacos:
         q = ((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2)
         w = math.dist(p0, p1) / total
@@ -2938,7 +3003,7 @@ def _partes_espalhadas(geo, barras, vigas, pedacos, nome, laje_id):
         soma = sum(perto.values())
         for bid, v in perto.items():
             pesos[bid] += w * v / soma
-    meio = {bid: ((a[0] + c[0]) / 2 - sx, (a[1] + c[1]) / 2 - sy) for bid, (a, c, _l) in trechos.items()}
+    meio = {bid: ((a[0] + c[0]) / 2 - sx, (a[1] + c[1]) / 2 - sy) for bid in pesos for a, c, _l in (trechos[bid],)}
     m = [[0.0] * 3 for _ in range(3)]
     for bid, w in pesos.items():
         v = (1.0, *meio[bid])

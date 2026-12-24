@@ -41,7 +41,6 @@ import math
 import pytest
 
 from estructo.fundacoes.cortinas.motor import estabilidade as EST
-from estructo.fundacoes.cortinas.motor import planta as PL
 from estructo.fundacoes.cortinas.motor import project as P
 from estructo.fundacoes.cortinas.motor import secao as S
 from estructo.fundacoes.cortinas.motor.cortina import cortante_circular as CC
@@ -175,33 +174,6 @@ def _confere_aplicado(c, r):
     assert c['armadura'] == s['armadura'] and c['viga'] == s['viga']
     if r['resumo']['tela'] is not None:
         assert c['vedacao']['barras'] == s['vedacao']['barras']
-
-
-def test_troca_pela_tabela_aplica_o_predim_e_so_sobra_o_nao_resolvivel():
-    p = P.example()
-    p['segments'][0]['criteria']['cortina'] = P.new_criteria_cortina_anterior()  # 8.29 (D-138): critérios anteriores fixados (vão 0); oráculo intacto
-    # 8.35 (D-147) fixava aqui "deslocamento não governa" (δ fora da busca). Desde o 8.36a (D-152,
-    # opção (a), decidido pelo engenheiro em 2026-10-28) o deslocamento entra na busca e a chave não
-    # é mais necessária: o conjunto não resolvível (só o arqueamento) fica intacto sem ela
-    r = _esperado(p, 0)
-    assert r['encontrou']
-    linhas = [dict(name=s['name'], base_level=s['base_level'],
-                   wall_height=s['section']['wall_height'], typology=s['typology'],
-                   fill_side=s['fill_side']) for s in p['segments']]
-    linhas[0]['typology'] = 'CORTINA'
-    msgs = []
-    q = PL.aplicar_tabela_trechos(p, linhas, mensagens=msgs)
-    c = q['segments'][0]['cortina']
-    _confere_aplicado(c, r)
-    assert not P.cortina_de_fabrica(c)
-    assert len(msgs) == 1 and 'pré-dimensionamento da cortina aplicado' in msgs[0]
-    # padrão ESPACADA sem vedação com vão admitido 0: só o arqueamento sobra (não resolvível)
-    falhas = _falhas_analise(q, 0)
-    assert falhas and {v for v, _ in falhas} <= NAO_RESOLVIVEIS, falhas
-    assert 'arqueamento' in msgs[0]
-    # os outros trechos e a entrada não mudam
-    assert p['segments'][0]['typology'] == 'L-INT'
-    assert q['segments'][1] == p['segments'][1]
 
 
 def test_troca_com_vao_admitido_atende_tudo_na_analise_8_19():

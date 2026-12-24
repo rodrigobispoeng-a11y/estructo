@@ -728,7 +728,6 @@ def _recortar_encontros(prismas, somente) -> dict[str, list[Prisma]]:
     return saida
 
 
-
 _CAMPOS_DA_PECA = ("id", "contorno", "furos", "z0", "z1", "emendas")
 
 
@@ -892,18 +891,6 @@ def _lados_da_planta(contorno, furos) -> tuple:
     else:
         caixas = None
     return lados, caixas
-
-
-def _sobre_um_lado(a, b, lados_e_caixas) -> bool:
-    """`any(_contido(a, b, c, d))` pelos lados cd de q, só nos lados cuja caixa (com folga) tem a e b."""
-    lados, caixas = lados_e_caixas
-    if not lados:
-        return False
-    x0, x1, y0, y1 = caixas
-    xa, xb = min(a[0], b[0]), max(a[0], b[0])
-    ya, yb = min(a[1], b[1]), max(a[1], b[1])
-    perto = np.flatnonzero((x0 <= xa) & (xb <= x1) & (y0 <= ya) & (yb <= y1))
-    return any(_contido(a, b, *lados[j]) for j in perto.tolist())
 
 
 _BLOCO_LADOS = 1 << 22      # elementos da matriz lados de p × lados de q montada de uma vez

@@ -7,7 +7,8 @@ escada. Quem lança é a janela principal, pelo comando de domínio `criar`. Nen
 """
 from __future__ import annotations
 
-from PySide6.QtWidgets import QDialog, QFormLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import QLocale
+from PySide6.QtWidgets import QDialog, QDoubleSpinBox, QFormLayout, QLabel, QVBoxLayout, QWidget
 
 from estructo.modelo import elementos as el
 from estructo.modelo.niveis import NivelVinculado
@@ -18,6 +19,10 @@ from estructo_ui.tema.qt import pintar
 NOTA = ("Depois de aplicar: clique o elemento onde a escada <b>nasce</b> (viga, pilar, laje, muro ou bloco; na viga o "
         "ponto trava no eixo), <b>botão direito</b> ou Enter troca para a planta onde ela <b>morre</b> e clique o "
         "elemento de chegada. Esc cancela.")
+
+
+NOTA_GIRO = NOTA.replace("elemento de chegada.", "elemento de chegada. Por último, clique um ponto na <b>direção em que ela parte</b> do pé: o "
+                         "giro sai do lado em que fica a chegada.")
 
 
 ABAIXO = "__abaixo__"      # «Planta de baixo»: sem vínculo, o desnível do K.9b3 (acompanha as repetições)
@@ -68,8 +73,19 @@ class DialogoEscada(QDialog):
         form.addRow("Tipo", self.campo_tipo)
         form.addRow("Nasce em", self.campo_inicio)
         form.addRow("Morre em", self.campo_fim)
+        # K.9d4: em L, em U e helicoidal a largura entra na geometria dos cliques; nas retas ela só muda no painel
+        self.campo_largura = QDoubleSpinBox()
+        self.campo_largura.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))
+        self.campo_largura.setObjectName("larguraEscada")
+        self.campo_largura.setRange(0.40, 5.0)
+        self.campo_largura.setDecimals(2)
+        self.campo_largura.setSingleStep(0.05)
+        self.campo_largura.setSuffix(" m")
+        self.campo_largura.setValue(el.Escada().largura)
+        form.addRow("Largura", self.campo_largura)
+        self.form = form
         coluna.addLayout(form)
-        nota = QLabel(NOTA)
+        nota = self.nota = QLabel()
         nota.setWordWrap(True)
         pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)
@@ -85,6 +101,16 @@ class DialogoEscada(QDialog):
         self.edificio = edificio
         self.barra.aplicar.connect(self._aplicar)
         self.barra.cancelar.connect(self.reject)
+        self.campo_tipo.currentIndexChanged.connect(self._tipo_mudou)
+        self._tipo_mudou()
+
+    def _tipo_mudou(self, *_a) -> None:
+        gira = self.tipo() in el.TIPOS_ESCADA_GIRO
+        self.form.setRowVisible(self.campo_largura, gira)
+        self.nota.setText(NOTA_GIRO if gira else NOTA)
+
+    def largura(self) -> float:
+        return self.campo_largura.value()
 
     def tipo(self) -> str:
         return self.campo_tipo.valor()

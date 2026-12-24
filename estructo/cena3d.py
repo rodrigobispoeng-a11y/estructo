@@ -558,6 +558,8 @@ class Cena3D:
                 for obj in (entrada.objeto, entrada.antes, entrada.depois):
                     if obj is not None and getattr(obj, "laje_id", ""):
                         afetados.add(obj.laje_id)
+        from estructo.modelo.consolos import hospedados
+        afetados.update(c.id for _p, c in hospedados(self.edificio, afetados))   # P.12e1c: acompanham o pilar ou a viga
         antigos = [p for ident in afetados for p in self.por_elemento.get(ident, [])]
         indice = self._indice_vizinhos
         if indice is None:

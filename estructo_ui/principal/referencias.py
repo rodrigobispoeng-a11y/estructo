@@ -652,6 +652,8 @@ class ReferenciasExternasMixin:
         grelhas = self._grelhas_do_global(e) if "lajes" in janela.categorias() else None
         def planta(pav, escala=None, locacao="", e=e):
             return self.planta_para_folha(e, pav, escala, locacao)
+        from estructo_ui.principal.desenhos_da_folha import escala_da_vista
+        planta.escala_da_vista = escala_da_vista                   # GD.26
         planta.marca = lambda e=e: self._entrada_do_modelo(e)      # EM.21: a marca do refazer da emissão
         planta.marca_da_estrutura = lambda e=e: self._entrada_do_modelo(e, so_estrutura=True)       # EM.25
         corte = (lambda pav, escala=None, e=e: self.corte_para_folha(e, pav, escala))

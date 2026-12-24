@@ -146,8 +146,11 @@ def test_regras_do_pilar_e_da_escada():
     assert oc({"forma": VALOR_MISTO}) == set()
     esc = jel.AtributosEscada.ocultos_para
     assert set(jel.CAMPOS_VIGA_ESCADA) <= esc({"tipo": "Lisa"}) and "lado_viga" in esc({"tipo": "Lisa"})
-    assert esc({"tipo": "Balanço"}) == set()
-    assert esc({"tipo": "Espinha de peixe"}) == set(jel.CAMPOS_SO_BALANCO)
+    so_do_giro = {"giro", "degraus_lance1", "vao_central", "raio"}          # K.9d4: só nas que mudam de direção
+    assert esc({"tipo": "Balanço"}) == so_do_giro
+    assert esc({"tipo": "Espinha de peixe"}) == so_do_giro | set(jel.CAMPOS_SO_BALANCO)
+    assert so_do_giro & esc({"tipo": "Em U"}) == {"raio"}
+    assert so_do_giro & esc({"tipo": "Helicoidal"}) == {"degraus_lance1", "vao_central"}
 
 
 EXEMPLO = Path(__file__).resolve().parent.parent / "exemplos" / "Edificio-exemplo-completo.estr"

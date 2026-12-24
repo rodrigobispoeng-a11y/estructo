@@ -543,7 +543,12 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         if getattr(v, "edicoes_armadura", None) and not getattr(v, "armadura_tqs", None):           # «Juntar ferros»/«Agrupar» do editor (23/11/2026)
             from estructo.vigas import juncao
             vp.armacao, avisos_juncao = juncao.aplicar(vp.armacao, vp.dimensionamento, v.edicoes_armadura)
+            vp.dimensionamento = am.refazer_furos(vp.dimensionamento, vp.armacao,
+                                                  parametros_armacao(projeto, edificio, v))      # V.6c4b2
             vp.avisos += avisos_juncao
+        if vp.erro_calculo is None:                       # V.6c4b2: a alínea d) de 13.2.5.1 nas barras da armação
+            vp.dimensionamento = am.conferir_furos(vp.dimensionamento, vp.armacao,
+                                                   parametros_armacao(projeto, edificio, v))
     except (en.ErroEntradaViga, lt.ErroLeitura, dm.ErroDimensionamento, ValueError) as erro:
         vp.erro = str(erro)
         return
@@ -876,6 +881,10 @@ def flechas_da_viga(snapshot, combinacoes, projeto, edificio, viga_id, armacao, 
     from estructo.analitico import els_grelha as eg
     from estructo.vigas import servico as sv
     from estructo.lajes import hiperestatico as hp   # LP.4c: flecha com as forças de alívio
+    variantes = hp.variantes_de_flecha(combinacoes)                       # TR.2 (D-2742)
+    if len(variantes) > 1:
+        return list(hp.pior_flecha([flechas_da_viga(snapshot, v, projeto, edificio, viga_id, armacao, dimensionamento,
+                                                    entrada, ocorrencia) for v in variantes]))
     qp = hp.qp_de_flecha(combinacoes, projeto, edificio)
     if qp is None:
         raise ValueError("sem combinação quase permanente")
@@ -956,6 +965,12 @@ def flechas_do_pavimento(snapshot, combinacoes, projeto, edificio, vigas: list, 
     from estructo.analitico import els_grelha as eg
     from estructo.vigas import servico as sv
     from estructo.lajes import hiperestatico as hp   # LP.4c: flecha com as forças de alívio
+    variantes = hp.variantes_de_flecha(combinacoes)                       # TR.2 (D-2742)
+    if len(variantes) > 1:
+        partes = [flechas_do_pavimento(snapshot, x, projeto, edificio, vigas, ocorrencia, armaduras_extra)
+                  for x in variantes]
+        return {v: next((p[v] for p in partes if isinstance(p[v], Exception)), None)
+                or hp.pior_flecha([p[v] for p in partes]) for v in partes[0]}
     qp = hp.qp_de_flecha(combinacoes, projeto, edificio)
     if qp is None:
         return {v[0]: ValueError("sem combinação quase permanente") for v in vigas}

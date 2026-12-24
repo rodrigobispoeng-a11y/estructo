@@ -49,6 +49,9 @@ def _prismas(edificio, ids: frozenset[str]) -> list:
         for obj in getattr(pav, "volumetria", ()):
             if obj.id not in ids:
                 continue
+            if obj.tipo == "Composto":                    # N.5: a silhueta tem furos e partes soltas; vai o sólido
+                prismas += gv.solidos_da_volumetria(edificio, obj, pav.id)[:1]
+                continue
             _x0, _y0, z0, _x1, _y1, z1 = gv.caixa_envolvente(obj, pav.cota)
             for k, c in enumerate(gv.projecao_planta(obj)):
                 prismas.append(Prisma(f"{obj.id}:{pav.id}:0:{k}", obj.id, "Volumetria", pav.id, 0,

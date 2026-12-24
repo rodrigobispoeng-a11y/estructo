@@ -77,6 +77,17 @@ class Tabela(Mapping):
         return (Tabela, (self._i, self._m, self._puro))
 
 
+def de_matriz(chaves, linhas: np.ndarray):
+    """PG.60: o `compactar({chave: tuple(linha)})` das linhas (`numpy.float64`) sem fazer as tuplas."""
+    chaves = list(chaves)
+    if len(chaves) < MINIMO:
+        return {c: tuple(v) for c, v in zip(chaves, linhas)}
+    indice = _indice(chaves)
+    if len(indice) != len(chaves):                # chave repetida: a última vale, como no dicionário
+        return compactar({c: tuple(v) for c, v in zip(chaves, linhas)})
+    return Tabela(indice, np.array(linhas, dtype=np.float64), False)
+
+
 def compactar(d):
     """O dicionário como `Tabela` quando todos os valores são tuplas do mesmo tamanho e todos os números do mesmo tipo
     exato, `float` ou `numpy.float64` (a `sum` do Python só compensa `float` exato, por isso o tipo se guarda). Senão

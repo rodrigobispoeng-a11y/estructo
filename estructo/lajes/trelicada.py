@@ -238,6 +238,7 @@ class SecaoVigota:
     intereixo: float
     area_por_metro: float  # m²/m, seção T com a mesa do intereixo
     minima_alma: bool = False   # D-2555: mínima do negativo com bw × h por nervura, sem a mesa (nervurada unidirecional)
+    md_min_negativo: float = 0.0  # kN·m por nervura, D-2642: Md,mín com a mesa tracionada (nervurada bidirecional); 0: a Tabela 19.1
 
 
 @dataclass
@@ -266,6 +267,7 @@ class Vigota:
     # S.5 (22/11/2026): trecho da vigota cortada por abertura, (início, fim) do vão livre ao longo dela (m) e os apoios
     # (cm) de cada ponta; None = de face a face das vigas, apoios de b/2 nelas
     trecho: tuple | None = None
+    estribada: bool = False     # CT.10 (D-2546): junto do shaft, com estribos onde V > VRd1 (`estribos_do_shaft`)
 
     @property
     def as_necessaria(self) -> float:
@@ -294,7 +296,7 @@ class Vigota:
     def cortante_ok(self) -> bool:
         """19.4.1: VSd a d da face ≤ VRd1; senão, com a treliça colaborando (D-1451), V a d/2 ≤ VRd3 e V na face ≤
         VRd2 (17.4.1.2.1)."""
-        if self.v <= self.vrd1 + 1e-9:
+        if self.v <= self.vrd1 + 1e-9 or self.estribada:
             return True
         if self.vrd_trelica <= 0.0:
             return False
@@ -970,6 +972,53 @@ def trecho_da_laje(contorno, k: int, transversal: float, vao: tuple) -> tuple:
     return dentro[0] if dentro else (min(p[k] for p in contorno), max(p[k] for p in contorno))
 
 
+def nervuras_do_shaft_na_malha(nervuras_aberturas, calhas, direcao: str, vigotas: Sequence[float] = (), alcance: float = 0.12,
+                               minimo: float = 0.005) -> list:
+    """CT.10 (D-2546): as nervuras transversais dos shafts como o .GRE do TQS as põe: de eixo a eixo das vigotas que as recebem (a
+    ponta na face do bloco não se liga à vigota, e a nervura ficava solta na grelha) e, onde a nervura da calha (`calhas`: [(eixo,
+    largura, limite)]) pega parte da faixa dela, só com o que sobra (L3: 10 → 9,5 cm; L2: 10 → 3,5 cm), ao lado da nervura da
+    calha, que segue inteira. Fica o pedaço maior; com menos de `minimo` (m) ela sai, porque a da calha está no lugar."""
+    k = 0 if direcao == "x" else 1
+    saida = []
+    for r in nervuras_aberturas:
+        s0, s1 = min(q[k] for q in r), max(q[k] for q in r)
+        t0, t1 = min(q[1 - k] for q in r), max(q[1 - k] for q in r)
+        t0 = max((v for v in vigotas if t0 - alcance <= v <= t0 + 1e-6), default=t0)
+        t1 = min((v for v in vigotas if t1 - 1e-6 <= v <= t1 + alcance), default=t1)
+        for c, b, lim in calhas:
+            a, z = c - b / 2, c + b / 2
+            if z <= s0 + 1e-6 or a >= s1 - 1e-6 or (lim is not None and (lim[0] > t0 + 1e-6 or lim[1] < t1 - 1e-6)):
+                continue
+            s0, s1 = max([(s0, min(a, s1)), (max(z, s0), s1)], key=lambda q: q[1] - q[0])
+        if s1 - s0 >= minimo:
+            saida.append([(s, t) if k == 0 else (t, s) for s, t in ((s0, t0), (s1, t0), (s1, t1), (s0, t1))])
+    return saida
+
+
+def faixas_na_nervura_do_shaft(nervuras_aberturas, travamentos, furos, direcao: str, tol: float = 1e-3) -> tuple[list, list]:
+    """CT.10 (D-2546): o maciço encostado na nervura transversal do shaft é uma barra só com ela, como no .GRE do TQS (L4: 10 cm da
+    nervura e 9,5 de maciço ao lado, b = 19,5 cm). A faixa de `travamentos` que passa da face do shaft se divide nela: fica
+    com a nervura o pedaço do lado dela (49 → 37,5 cm) e o outro (11,5 cm) segue como faixa. Devolve (nervuras, travamentos)."""
+    k = 0 if direcao == "x" else 1
+    faces = {round(f(q[k] for q in v), 6) for v in furos if len(v) >= 3 for f in (min, max)}
+    restam, saida = list(travamentos), []
+    for r in nervuras_aberturas:
+        s0, s1 = min(q[k] for q in r), max(q[k] for q in r)
+        t0, t1 = min(q[1 - k] for q in r), max(q[1 - k] for q in r)
+        for faixa in list(restam):
+            c, b, lim = faixa
+            a, z = c - b / 2, c + b / 2
+            if lim is None or not (a <= s0 + tol and z >= s1 - tol and lim[0] <= t0 + tol and lim[1] >= t1 - tol) or b <= s1 - s0 + tol:
+                continue
+            restam.remove(faixa)
+            antes = max((f for f in faces if a + tol < f <= s0 + tol), default=a)
+            depois = min((f for f in faces if s1 - tol <= f < z - tol), default=z)
+            restam += [(round((p + q) / 2, 9), q - p, lim) for p, q in ((a, antes), (depois, z)) if q - p > 5 * tol]
+            s0, s1 = antes, depois
+        saida.append([(s, t) if k == 0 else (t, s) for s, t in ((s0, t0), (s1, t0), (s1, t1), (s0, t1))])
+    return saida, restam
+
+
 def nervuras_da_calha(travamentos, macicos, nervuras_aberturas, direcao: str, largura: float,
                       vigotas: Sequence[float] = (), tol: float = 0.005) -> tuple[list, list]:
     """CT.6 (D-2544): as nervuras transversais dos blocos com calha (`largura` = 2 · calha) seguem inteiras quando um
@@ -1265,11 +1314,23 @@ def trechos_das_vigotas(painel, direcao: str, coords, aberturas, nervuras,
     return saida, avisos
 
 
+def as_do_md_min_negativo(sec: SecaoVigota, d: float, par: dm.ParametrosLaje) -> float:
+    """cm² por nervura: o aço do Md,mín do negativo (17.3.5.2.1), a compressão embaixo na `bw_inferior`, e pelo menos 0,15 %·bw·h dela
+    (Tabela 17.3)."""
+    r = fx.dimensionar_md(sec.bw_inferior, sec.h, sec.h - d, par.fck, -sec.md_min_negativo, par.fyk)
+    if r.armadura_dupla or not math.isfinite(r.as_calc):
+        raise ErroTrelicada(f"negativo: Md,mín = {sec.md_min_negativo:.2f} kN·m por nervura não cabe na nervura")
+    return max(float(r.as_calc), rho_min_tabela(par.fck) * sec.bw_inferior * sec.h * 1e4)
+
+
 def negativo(painel, lado: str, direcao: str, m: float, sec: SecaoVigota, par: dm.ParametrosLaje,
-             borda: bool = True, papel: str = dm.NEGATIVA_BORDA, faixas=None) -> dm.Camada:
+             borda: bool = True, papel: str = dm.NEGATIVA_BORDA, faixas=None, minimas: Sequence[SecaoVigota] = (),
+             materiais: tuple | None = None) -> dm.Camada:
     """Negativo na capa sobre a viga do `lado`, por metro (D-448). `faixas` (D-1390/D-1391): [(m, b)] por linha da
     grelha na face do apoio; cada nervura confere com o momento da barra dela, Md = m·b (b ≤ intereixo), e a capa leva
-    o maior As/b das linhas. Sem `faixas`, uma nervura com m·intereixo."""
+    o maior As/b das linhas. Sem `faixas`, uma nervura com m·intereixo. `minimas` (D-2642): as seções das nervuradas bidirecionais que chegam ao
+    apoio, cada uma com o Md,mín dela por metro (sem elas, a `sec`); vale a maior mínima, nunca menos que a da Tabela 19.1.
+    `materiais`: (fck, fyk) do cálculo do momento, os da flexão do TQS (D-2430, D-2643); sem eles, os nominais."""
     h, c = sec.h, par.cobrimento
     rho = rho_min_tabela(par.fck)
     ac = sec.area_por_metro * 1e4                    # cm² por metro
@@ -1279,6 +1340,7 @@ def negativo(painel, lado: str, direcao: str, m: float, sec: SecaoVigota, par: d
     if sec.minima_alma:
         ac, fator = sec.bw * h / sec.intereixo * 1e4, 1.0
         regra = "D-2555: ρs ≥ ρmín·bw·h por nervura, sem a mesa (como o TQS)"
+    minimas = [s for s in (minimas or (sec,)) if s.md_min_negativo]
     phi_max = h * 1000 / 8
     s_max = min(2 * h, 0.20)
     phi = min(par.bitolas)
@@ -1293,18 +1355,26 @@ def negativo(painel, lado: str, direcao: str, m: float, sec: SecaoVigota, par: d
         bw = sec.bw_inferior if len(linha) < 3 else min(max(float(linha[2]), sec.bw_inferior), b_nerv)
         linhas.append((mi, b_nerv, bw))
     for _ in range(2):
-        d = h - c - phi / 2000
+        d = par.altura_util(h, phi, direcao) if minimas and par.camadas_tqs else h - c - phi / 2000
         as_calc = 0.0
         for mi, bi, bw in linhas:
             md_v = mi * bi
             if md_v <= 1e-9:
                 continue
-            r = fx.dimensionar_md(bw, h, h - d, par.fck, -md_v, par.fyk)
+            fck, fyk = materiais or (par.fck, par.fyk)
+            r = fx.dimensionar_md(bw, h, h - d, fck, -md_v, fyk)
             if r.armadura_dupla or not math.isfinite(r.as_calc):
                 raise ErroTrelicada(f"negativo {lado}: Md = {md_v:.2f} kN·m por nervura não cabe na nervura "
                                     f"(compressão embaixo, bw = {bw * 100:g} cm)")
             as_calc = max(as_calc, float(r.as_calc) / bi)
-        cam = dm.Camada(papel, direcao, dm.SUPERIOR, lado, m, d, as_calc, fator * rho * ac, regra, s_max=s_max)
+        as_min = fator * rho * ac
+        regra_min = regra
+        for s in minimas:
+            do_md_min = as_do_md_min_negativo(s, s.h - (h - d), par) / s.intereixo
+            if do_md_min > as_min:
+                as_min = do_md_min
+                regra_min = f"D-2642: As do Md,mín = {s.md_min_negativo:.2f} kN·m por nervura, com a mesa tracionada (como o TQS)"
+        cam = dm.Camada(papel, direcao, dm.SUPERIOR, lado, m, d, as_calc, as_min, regra_min, s_max=s_max)
         cam.bitola, cam.espacamento, cam.avisos = dm.escolher(cam.as_necessaria, s_max, phi_max, par, dm.SUPERIOR)
         if cam.bitola == phi:
             break

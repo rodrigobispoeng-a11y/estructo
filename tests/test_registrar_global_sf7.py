@@ -139,7 +139,7 @@ def test_tela_processar_registra_pede_salvar_e_volta_do_arquivo(qtbot, tmp_path)
     assert janela.tabela.item(0, 2).text() == f"em dia (processado em {ed.processamento.data})"
     assert "Esforços em dia" in janela.resumo.text()
     janela.botao_pavimento.setChecked(True)
-    assert janela.barra.botao_aplicar.isEnabled() and not janela.marcas["lajes"].isEnabled()
+    assert janela.barra.botao_aplicar.isEnabled() and janela.marcas["lajes"].isEnabled()   # G.9
 
 
 def test_pavimento_so_com_pilares_roda(qtbot, monkeypatch):
@@ -157,6 +157,7 @@ def test_pavimento_so_com_pilares_roda(qtbot, monkeypatch):
 
     def aceitar(self):
         self.marcas["vigas"].setChecked(False)
+        self.marcas["lajes"].setChecked(False)
         return 1
     monkeypatch.setattr(JanelaProcessamento, "exec", aceitar)
     j.processar(so_pavimento=True)

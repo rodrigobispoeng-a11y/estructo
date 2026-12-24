@@ -51,6 +51,7 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
                      "chamada": ("Chamada", "planta", 2), "tag": ("Tag", "planta", 2),
                      "tag_inteligente": ("TagInteligente", "tag", 2),   # CD.2: a descrição do elemento clicado
                      "furo_viga": ("FuroViga", "", 1),         # J.3b: clique na viga, no centro do furo
+                     "consolo": ("Consolo", "", 1),            # P.12e1c: clique na face do pilar ou da viga
                      "carga_pontual": ("CargaPontual", "", 1),  # D-461: clique no ponto da carga
                      "cobertura": ("CargaCobertura", "", 2),   # D-464: dois cantos opostos do retângulo
                      "impacto_pilar": ("ImpactoPilar", "", 1),  # D-465: clique no pilar
@@ -77,6 +78,7 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
                      "vol_cone": ("Volumetria", "Cone", 2), "vol_extrusao": ("Volumetria", "Extrusão", 10 ** 6),
                      "vol_revolucao": ("Volumetria", "Revolução", 1),
                      "vol_varredura": ("Volumetria", "Varredura", 10 ** 6),    # N.4c1: o caminho até o Enter
+                     "vol_trelica": ("Volumetria", "Treliça", 2),               # N.7b: os dois apoios, depois a janela
                      "vol_parametrico": ("Volumetria", "Paramétrico", 1)}      # N.4c2: o objeto da biblioteca
 # 13/12/2026 (Eng. Rodrigo): as linhas de chamada — 1º clique na ponta da seta (osnap), depois a prévia até o texto
 # 20/12/2026 (Eng. Rodrigo: «todas as linhas de chamada e tags»): a chamada de detalhe (Ver) também

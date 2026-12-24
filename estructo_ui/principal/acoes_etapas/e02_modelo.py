@@ -54,6 +54,8 @@ ACOES = (
     ("lajes.nivel", lambda j: j.iniciar_anotacao("nivel_laje")),
     ("lajes.tipo_vazio", lambda j: j.iniciar_anotacao("tipo_vazio")),   # D-2391
     ("vigas.furos", lambda j: j.iniciar_anotacao("furo_viga")),  # J.3b
+    ("vigas.consolo", lambda j: j.iniciar_anotacao("consolo")),  # P.12e1c
+    ("vigas.familias_consolo", "familias_de_consolo"),
     ("vigas.dividir", lambda j: j.iniciar_anotacao("dividir_viga")),  # J.15i
     ("vigas.ajustar_face", lambda j: j.iniciar_anotacao("ajustar_face")),  # J.15k
     ("vigas.viga_viga", lambda j: j.iniciar_anotacao("viga_viga")),  # J.15o

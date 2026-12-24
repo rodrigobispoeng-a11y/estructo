@@ -32,6 +32,7 @@ OBJETO_DO_PAPEL = {"eixo": ("Viga", "eixo", "titulo"), "nos_viga": ("Viga", "no"
                    "marca_nivel": ("Nível", "simbolo", "texto"), "simbolo_nivel": ("Nível", "simbolo", "texto"),
                    "nivel": ("Nível", "simbolo", "texto"), "chamada": ("Chamada", "linha", "texto"),
                    "seta_chamada": ("Chamada", "linha", "texto"), "furo_viga": ("Furo de viga", "quadro", "titulo"),
+                   "consolo": ("Consolo", "contorno", "titulo"),
                    "volumetria": ("Volumetria", "projecao", "projecao"), "eixo_locacao": ("Eixo", "linha", "texto"),
                    "bolha_eixo": ("Eixo", "bolha", "texto")}
 PAPEIS_DE_CORTE = {"linha_corte", "seta_corte", "vista_corte", "corte", "nivel_corte", "interrupcao", "escopo_corte"}

@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 
 from estructo.desenho import quantitativos_planta as qp
 
-GRUPO_DO_DOCUMENTO = {"armadura_pilar": "Pilares", "armadura_viga": "Vigas", "armadura_laje": "Lajes",
+GRUPO_DO_DOCUMENTO = {"armadura_pilar": "Pilares", "armadura_consolo": "Pilares", "armadura_viga": "Vigas", "armadura_laje": "Lajes",
                       "armadura_escada": "Escadas", "armadura_fundacao": "Fundações", "armadura_muro": "Muros e cortinas",
                       "armadura_cortina": "Muros e cortinas"}
 PRUMADAS = "Pilares (prumadas)"
@@ -119,6 +119,10 @@ def _resumo_do_documento(doc):
     from estructo.desenho import relacao_ferros as rf
     from estructo.desenho.relacao_prancha import _multiplicador
     try:
+        aco = doc.aplicacao.get("aco") if getattr(doc, "tipo", "") == "armadura_consolo" else None
+        if aco:                             # P.12e1c2: o desenho do consolo não tem ferros inteligentes, só a lista deles
+            from estructo.desenho import ferros as fe
+            return fe.resumo_aco([fe.Posicao(doc.nome, k, *x) for k, x in enumerate(aco, 1)], fe.PERDAS_PADRAO), _multiplicador(doc)
         return rf.resumo(doc), _multiplicador(doc)
     except Exception as erro:               # noqa: BLE001 (qualquer defeito do detalhe vira aviso, nunca 0 kg calado)
         raise ErroAcoDoDetalhe(f"{type(erro).__name__}: {erro}") from erro
@@ -397,8 +401,9 @@ def consumo_por_elemento(edificio) -> list[ConsumoElemento]:
         pav = pavs[q.pavimento_id]
         n = int(getattr(pav, "repeticoes", 1) or 1)
         nome = nomes.get(q.elemento_id, q.elemento_id)
-        chave = (g, "", nome) if g == "Pilares" else (g, q.pavimento_id, nome)
-        el = linhas.setdefault(chave, ConsumoElemento(g, nome, "Prumada" if g == "Pilares" else pav.nome))
+        prumada = q.tipo == "Pilar"                         # o consolo conta com os pilares, mas é da planta dele
+        chave = (g, "", nome) if prumada else (g, q.pavimento_id, nome)
+        el = linhas.setdefault(chave, ConsumoElemento(g, nome, "Prumada" if prumada else pav.nome))
         el.concreto += q.concreto * n
         el.forma += q.forma * n
     for doc in getattr(edificio, "documentos", ()):
@@ -419,7 +424,7 @@ def consumo_por_elemento(edificio) -> list[ConsumoElemento]:
         from estructo.desenho.relacao_ferros import nome_do_elemento
         membros = [x.strip() for x in (nome_do_elemento(doc) or "").split("=") if x.strip()] or ["(sem nome)"]
         for nome in membros:
-            if g == "Pilares":
+            if g == "Pilares" and doc.tipo != "armadura_consolo":
                 chave = (g, "", nome)
             else:
                 chave = (g, pav.id if pav is not None else "", nome)

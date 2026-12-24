@@ -259,7 +259,7 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
             out.append((replace(_lance_poligonal(geo_pilar, lance, r, nivel, base, topo, t,
                                                  cobrimento_do_pilar(edificio, ocorrencia),
                                                  giro_planta=_giro_do_poligono(ocorrencia, geo_pilar)),
-                                numeros=numeros),
+                                numeros=numeros, lance_id=lance_id),
                         cobrimento_do_pilar(edificio, ocorrencia)))
             continue
         # circular: D = b (K.2e1, D-81), sem arranjo por face

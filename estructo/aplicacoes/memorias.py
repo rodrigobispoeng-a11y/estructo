@@ -121,7 +121,7 @@ FAMILIAS_ESCADA = {"inferior": "longitudinal inferior", "negativa": "negativa", 
 
 
 def memoria_escada(doc) -> me.Memoria:
-    """M.5 (28/11/2026): a escada do detalhe. A lisa é armada por arranjo, sem esforços (D-266, P.6g1: a verificação
+    """M.5 (28/11/2026): a escada armada por arranjo, sem esforços (a lisa com cálculo é a `_memoria_escada_lisa`; D-266, P.6g1: a verificação
     entra com os esforços validados, G04 e K.9d): a memória escreve o arranjo e deixa a verificação NÃO VERIFICADA,
     com a pendência, para o memorial não dar como atendida uma escada que não foi calculada."""
     app = doc.aplicacao or {}
@@ -144,6 +144,43 @@ def memoria_escada(doc) -> me.Memoria:
     return m
 
 
+def _memoria_escada_lisa(doc) -> me.Memoria | None:
+    """R.9: a escada lisa com cálculo (P.12c-escada4), pelas mesmas verificações da página dos Relatórios, com as barras do
+    detalhe (também as ajustadas à mão); None sem os dados gravados ou sem cálculo (fica o arranjo, NÃO VERIFICADO)."""
+    dados = (doc.aplicacao or {}).get("dados")
+    if not dados:
+        return None
+    from estructo import relatorios_piscinas_escadas as rpp
+    from estructo import resumos_piscinas_escadas as rpe
+    from estructo.aplicacoes import escada_aplicacao as ea
+    from estructo.modelo import escadas as es
+    d = ea.de_dict(dados)
+    if es.tipo(d.escada) != "Lisa":
+        return None
+    r = rpe._da_lisa(d.escada, d.apoios, d.cobrimento, d.fck, {"escada_id": d.escada.id, "nome": d.escada.nome,
+                                                                "tipo": "Lisa"}, d.parametros)
+    if r.erro or not r.verificacoes:
+        return None
+    m = memoria_escada(doc)
+    tabela = m.secoes[0].blocos[1:]                          # sem o parágrafo do arranjo sem esforços
+    blocos = [me.Verificacao(
+        v.nome, v.eta, None if v.eta is None else 1.0, "", v.fonte,
+        me.ATENDE if v.estado == rpe.ATENDE else me.NAO_ATENDE,
+        calculo=rpp._tela(v.detalhe).replace("≤?", "≤" if v.estado == rpe.ATENDE else ">")) for v in r.verificacoes]
+    m.pendencias = []
+    topo = r.armadura("Negativo do topo")
+    if topo is not None and topo.texto == rpe.SEM_BARRA and topo.ok:
+        motivo = (f"ponta apoiada sem barra em cima no detalhe; a mínima de borda é de {_br(topo.as_nec, 2)} cm²/m")
+        blocos.append(me.Verificacao("Negativo do topo", None, None, "", "NBR 6118:2023, 19.3.3.2", me.NAO_VERIFICADO,
+                                     observacao=motivo))
+        m.pendencias.append(f"Escada {doc.nome}: {motivo}.")
+    if getattr(doc, "desatualizado", False):
+        m.pendencias.append(f"Escada {doc.nome}: detalhe desatualizado; esta memória usa os dados gravados nele.")
+    m.secoes = [me.Secao("Verificações do lance", blocos), me.Secao("Armação do detalhe", tabela)]
+    m.hipoteses += [rpp._tela(x) for x in (*r.hipoteses, *r.avisos)]
+    return m
+
+
 def _memoria_escada_viga(doc) -> me.Memoria | None:
     """U.15m: a escada espinha de peixe ou em balanço tem a viga dimensionada (D-575): a memória sai do mesmo resultado
     que armou o detalhe (`escada_viga._dimensionar`, refeito dos dados gravados no documento, como na sapata)."""
@@ -163,6 +200,11 @@ def _memoria_escada_viga(doc) -> me.Memoria | None:
         return None
     m = mev.memoria_da_escada_viga((doc.aplicacao or {}).get("escada_id") or doc.id, f"Escada {doc.nome}",
                                    doc.pavimento_id, d.escada, calc["res"])
+    if es.tem_triangulos_de_ligacao(d.escada):                # K.10k2
+        from estructo.aplicacoes import escada_lisa as el
+        arm = el.armar(d.escada, d.cobrimento, d.parametros, d.apoios, 20.0 if d.fck is None else float(d.fck))
+        m.secoes.append(mev.ligacao(arm.geo["ligacao"]))
+        m.hipoteses.append(mev.HIPOTESE_LIGACAO)
     m.secoes.append(memoria_escada(doc).secoes[0])           # o arranjo do detalhe, por último
     return m
 
@@ -188,7 +230,7 @@ def memoria_do_documento(doc) -> me.Memoria | None:
         pos, avisos = av.detalhar(d, sp.de_dict(app["sapata2"]) if app.get("sapata2") else None)
         m = memoria_alavanca(d, pos, avisos, doc.id)
     elif tipo == "escada":                                   # M.5
-        return _memoria_escada_viga(doc) or memoria_escada(doc)
+        return _memoria_escada_viga(doc) or _memoria_escada_lisa(doc) or memoria_escada(doc)
     elif tipo == "muro":
         d = am.de_dict(app["dados"])
         trechos = am.detalhar_muro(d)
@@ -330,18 +372,57 @@ def memorias_de_contencoes(edificio, processamentos, pavimento_id: str = "", ids
 
 # --- M.7 (28/11/2026): o memorial pela janela de Relatórios, por grupo e por elemento ----------------------------------
 _PREFIXOS_GRUPO = (("Pilar ", "pilares"), ("Viga alavanca ", "sapatas"), ("Viga ", "vigas"), ("Laje ", "lajes"),
-                   ("Sapata ", "sapatas"), ("Bloco ", "blocos"), ("Muro ", "muros"), ("Cortina ", "cortinas"))
+                   ("Sapata ", "sapatas"), ("Bloco ", "blocos"), ("Muro ", "muros"), ("Cortina ", "cortinas"),
+                   ("Piscina ", "piscinas"), ("Escada ", "escadas"))
 
 
 def chave_do_grupo(m) -> str | None:
     """O grupo dos Relatórios (`resultados_grupos`) a que a memória pertence, pelo tipo no nome do elemento; None para
-    o que não tem grupo (escada)."""
+    o que não tem grupo."""
     return next((g for pre, g in _PREFIXOS_GRUPO if m.elemento.startswith(pre)), None)
+
+
+def _memorias_dos_detalhes(edificio, chave: str) -> list:
+    """R.9: as memórias das piscinas ou das escadas pelos detalhes gravados, uma por elemento do modelo: o recusado
+    («IMPOSSÍVEL DIMENSIONAR») sai NÃO ATENDE com o motivo e o sem detalhe, NÃO VERIFICADO, para nenhum sumir do memorial."""
+    tipo, rotulo, grupo = {"piscinas": ("piscina", "Piscina", "Piscinas"), "escadas": ("escada", "Escada", "Escadas")}[chave]
+    por_id: dict[str, me.Memoria] = {}
+    por_nome: dict[tuple, me.Memoria] = {}
+    for d in getattr(edificio, "documentos", None) or []:
+        app = d.aplicacao or {}
+        if app.get("tipo") == tipo:
+            m = memoria_do_documento(d)
+        elif app.get("tipo") == "impossivel_dimensionar" and app.get("elemento") == tipo:
+            motivo = str(app.get("motivo") or "o cálculo recusou o elemento")
+            m = me.Memoria(app.get("elemento_id") or d.id, f"{rotulo} {app.get('piscina') or d.nome}", grupo, d.pavimento_id)
+            m.secoes.append(me.Secao("Verificação", [me.Verificacao(
+                "Dimensionamento", None, None, "", "NBR 6118:2023", me.NAO_ATENDE, observacao=motivo)]))
+            m.pendencias.append(f"{m.elemento}: impossível dimensionar ({motivo}).")
+        else:
+            continue
+        if m is not None:
+            por_id[m.elemento_id] = por_nome[m.elemento, d.pavimento_id] = m
+    saida = []
+    for pav in edificio.pavimentos:
+        da_piscina = {i for p in getattr(pav, "piscinas", None) or [] for i in p.escadas}     # D-819: carga da piscina
+        for e in getattr(pav, chave, None) or []:
+            if chave == "escadas" and e.id in da_piscina:
+                continue
+            m = por_id.get(e.id) or por_nome.get((f"{rotulo} {e.nome}", pav.id))
+            if m is None:
+                motivo = "sem detalhe com cálculo; veja o motivo nos Relatórios"
+                m = me.Memoria(e.id, f"{rotulo} {e.nome}", grupo, pav.id)
+                m.secoes.append(me.Secao("Verificação", [me.Verificacao(
+                    "Dimensionamento", None, None, "", "NBR 6118:2023", me.NAO_VERIFICADO, observacao=motivo)]))
+                m.pendencias.append(f"{m.elemento}: {motivo}.")
+            m.elemento_id = e.id                             # a da piscina vem com o id do documento
+            saida.append(m)
+    return saida
 
 
 def memorias_do_grupo(edificio, processamentos, chave: str, projeto=None, elemento_id: str | None = None) -> list:
     """As memórias passo a passo de um grupo dos Relatórios (pilares, vigas, lajes, sapatas, blocos, muros, cortinas)
-    pelo último processamento; com `elemento_id`, só a desse elemento."""
+    pelo último processamento, ou dos detalhes gravados (piscinas e escadas); com `elemento_id`, só a desse elemento."""
     if chave == "pilares":
         ms = memorias_de_pilares(edificio, processamentos, projeto=projeto)
     elif chave == "vigas":
@@ -352,6 +433,8 @@ def memorias_do_grupo(edificio, processamentos, chave: str, projeto=None, elemen
         ms = memorias_de_fundacoes(edificio, processamentos)
     elif chave in ("muros", "cortinas"):
         ms = memorias_de_contencoes(edificio, processamentos)
+    elif chave in ("piscinas", "escadas"):       # R.9: dos detalhes gravados no edifício
+        ms = _memorias_dos_detalhes(edificio, chave)
     else:
         ms = []
     ms = [m for m in ms if chave_do_grupo(m) == chave]

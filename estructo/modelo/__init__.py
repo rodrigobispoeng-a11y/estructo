@@ -31,6 +31,8 @@ from estructo.modelo.elementos import AlinhamentoAlvenaria  # noqa: F401 (reexpo
 from estructo.modelo.elementos import Abertura, BlocoEstacas, CargaCobertura, CargaEmpuxo, CargaPontual, CargaReservatorio, ImpactoPilar, CotagemPlanta, DesenhoPlanta, Eixo, Escada, GrupoTitulosPlanta, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.muros import Muro   # noqa: F401 (reexportado; P.6c1)
 from estructo.modelo.cortinas import CortinaEstacas   # noqa: F401 (reexportado; P.6h1)
+from estructo.modelo.consolos import (Consolo, FamiliaConsolo,   # noqa: F401 (reexportados; P.12e1c)
+                                      validar_consolo, validar_familias)
 from estructo.modelo.piscinas import Parede, Piscina   # noqa: F401 (reexportado; PS.3)
 from estructo.modelo.sondagens import Sondagem   # noqa: F401 (reexportado; P.17f)
 from estructo.modelo.casos_carga import CasoCarga   # noqa: F401 (reexportado; D-460)
@@ -186,6 +188,12 @@ class Pavimento:
     # 60 % a menos), como o redutor por piso do TQS, informado pelo engenheiro (opcional; NBR 6120:2019, 6.12);
     # None = sem redução (`analitico.sobrecarga_reduzida`)
     redutor_sobrecarga: float | None = None
+    # TR.2 (VI.12, D-2741): ações indiretas do piso, vazias por padrão (`analitico.temperatura`): (variação uniforme,
+    # face de cima − face de baixo) em °C, positiva = aquecimento; o segundo caso é alternativo ao primeiro. A retração
+    # é a temperatura equivalente em módulo (°C), sempre encurtamento
+    temperatura: tuple[float, float] | None = None
+    temperatura_2: tuple[float, float] | None = None
+    retracao: float | None = None
     # EO.5 (07/12/2026, D-1350): a sigla do pavimento no código da folha (TER, SUP, HALL, COB, ATC), editável na lista de
     # pavimentos; vazia = a do nome (`sigla_do_pavimento`)
     sigla: str = ""
@@ -211,6 +219,7 @@ class Pavimento:
     sapatas: list[Sapata] = field(default_factory=list)   # P.6i1: sapatas desta planta
     vigas_alavanca: list[VigaAlavanca] = field(default_factory=list)   # P.6i1: vigas alavanca das sapatas de divisa
     cortinas: list[CortinaEstacas] = field(default_factory=list)   # P.6h1: cortinas de estacas desta planta
+    consolos: list[Consolo] = field(default_factory=list)   # P.12e1c: consolos hospedados em pilares e vigas
     paredes: list[Parede] = field(default_factory=list)   # PS.3: paredes de concreto (piscinas, reservatórios)
     piscinas: list[Piscina] = field(default_factory=list)   # PS.3: piscinas (paredes + lajes de fundo)
     sondagens: list[Sondagem] = field(default_factory=list)   # P.17f: sondagens SPT lançadas nesta planta
@@ -341,6 +350,7 @@ class Edificio:
     cotagens: list[CotagemPlanta] = field(default_factory=list)
     # LP.3c2 (06/12/2026): catálogo de perfis de cabo das lajes protendidas (PerfilCatalogado), como o PERFIS.DAT do TQS
     perfis_cabos: list[Any] = field(default_factory=list)
+    familias_consolo: list[FamiliaConsolo] = field(default_factory=list)   # P.12e1c: medidas dos consolos do edifício
     # J.14: esquema de plotagem do edifício, só o que muda em relação ao padrão do programa (estructo.desenho.
     # esquema_plotagem; o arquivo .LAYER completo sai por exportar e entra por importar)
     esquema_plotagem: dict = field(default_factory=dict)
@@ -772,6 +782,9 @@ class Projeto:
     # M.2 (ADR-0008, 6; D-160): registro dos pedidos da IA pelo MCP, só acrescentado; cada linha é um dicionário JSON
     # (data, cliente, nível, ferramenta, parâmetros, resultado, ids, revisão), para a trilha de auditoria (7.5)
     registro_ia: list[dict] = field(default_factory=list)
+    # N.4e (D-105): objetos paramétricos guardados no projeto (viajam no arquivo dele): {"categoria", "definicao"}, na
+    # forma de `biblioteca_parametrica.dados_dos_itens`; muda por `SubstituirObjetosDoProjeto` (tela)
+    objetos_parametricos: list[dict] = field(default_factory=list)
 
     def registrar_alteracao(self) -> int:
         self.revisao += 1
@@ -790,11 +803,11 @@ class Projeto:
             ids.extend(x.id for x in e.eixos if isinstance(x.id, str))
             ids.extend(x.id for x in e.grupos_titulos if isinstance(x.id, str))
             ids.extend(x.id for x in e.cotagens if isinstance(x.id, str))
-            ids.extend(x.id for x in e.perfis_cabos if isinstance(x.id, str))
+            ids.extend(x.id for x in (*e.perfis_cabos, *e.familias_consolo) if isinstance(x.id, str))
             for p in e.pavimentos:   # ID que não é texto é acusado em validar_relacoes
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
                                          *p.volumetria, *p.escadas, *p.blocos, *p.muros, *p.sapatas,
-                                         *p.vigas_alavanca, *p.cortinas, *p.sondagens, *p.cargas_pontuais,
+                                         *p.vigas_alavanca, *p.cortinas, *p.consolos, *p.sondagens, *p.cargas_pontuais,
                                          *p.cargas_cobertura, *p.impactos_pilar, *p.cargas_reservatorio, *p.cargas_empuxo,
                                          *p.alinhamentos_alvenaria, *p.rpus, *p.rtes, *p.cabos_laje,
                                          *p.linhas_cotagem_cabos)
@@ -1551,6 +1564,12 @@ def _validar_em_passos(projeto: Projeto, documentos: bool = True, memo_documento
                 p.extend(validar_furo_viga(furo, vigas_da_planta.get(furo.viga_id), bf))
                 if furo.nome and nomes_furos.count(furo.nome) > 1:
                     p.append(Problema(ERRO, f"{bf}.nome", f"{pav.nome}: nome de furo repetido ({furo.nome})."))
+            nomes_consolos = _Contagem([c.nome for c in pav.consolos])
+            for j, consolo in enumerate(pav.consolos):          # P.12e1c
+                bc = f"{base}.pavimentos[{k}].consolos[{j}]"
+                p.extend(validar_consolo(e, pav, consolo, bc))
+                if consolo.nome and nomes_consolos.count(consolo.nome) > 1:
+                    p.append(Problema(ERRO, f"{bc}.nome", f"{pav.nome}: nome de consolo repetido ({consolo.nome})."))
             from estructo.modelo.elementos import (validar_carga_cobertura,
                                                    validar_impacto_pilar)
             for j, imp in enumerate(pav.impactos_pilar):        # D-465
@@ -1595,6 +1614,7 @@ def _validar_em_passos(projeto: Projeto, documentos: bool = True, memo_documento
                     p.append(Problema(ERRO, f"{bo}.nome", f"{pav.nome}: nome de objeto de volumetria repetido ({obj.nome})."))
             yield
         p.extend(validar_relacoes(e, base))
+        p.extend(validar_familias(e, base))                     # P.12e1c
         yield
         from estructo.modelo.casos_carga import validar_casos
         p.extend(validar_casos(e, base))                        # D-460

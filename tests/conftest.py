@@ -521,9 +521,20 @@ def mouse_solto_ao_fim():
     arrastando» e as miniaturas do modelo e as propostas da IA esperam para sempre nos testes seguintes do processo
     (test_miniaturas_modelo e test_mcp_m2b no CI). Deixam assim os testes de dois cliques que abrem outra janela (o
     segundo clique é solto nela): test_navegador, test_titulo_e_dimensao, test_cargas_editaveis_23_11. Ao fim de cada
-    teste, o botão que ficou apertado é solto."""
+    teste, o botão que ficou apertado é solto, e a tecla modificadora também (24/12/2026)."""
     yield
+    soltar_mouse_e_teclas()
+
+
+@pytest.fixture
+def soltar_teclas():
+    """A limpeza do fim de cada teste, como função (o nome `conftest` não se importa: há outro em tests/sapatacalc)."""
+    return soltar_mouse_e_teclas
+
+
+def soltar_mouse_e_teclas() -> None:
     from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QWidget
     # 29/11/2026: menu (popup) ou diálogo modal que um teste deixa aberto dá o mesmo efeito
     # («há um menu aberto» / «há uma janela de diálogo aberta»): as miniaturas esperavam para sempre nos lotes do CI.
@@ -534,11 +545,15 @@ def mouse_solto_ao_fim():
         aberto.close()
         QApplication.processEvents()
     botoes = QApplication.mouseButtons()
-    if botoes == Qt.MouseButton.NoButton:
+    # 24/12/2026: `keyClick(..., ShiftModifier)` deixa o Shift apertado para o Qt; no teste seguinte o `selectRow` de uma tabela
+    # de seleção múltipla não escolhe a linha (test_emissao::test_ok_desligado_sem_alteracao no pré-teste do #2107)
+    teclas = QApplication.keyboardModifiers() != Qt.KeyboardModifier.NoModifier
+    if botoes == Qt.MouseButton.NoButton and not teclas:
         return
-    from PySide6.QtTest import QTest
     alvo = QWidget()
     alvo.show()
+    if teclas:
+        QTest.keyRelease(alvo, Qt.Key.Key_Shift)
     for botao in (Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton, Qt.MouseButton.MiddleButton):
         if botoes & botao:
             QTest.mouseRelease(alvo, botao)
@@ -1048,4 +1063,28 @@ def resto_uniforme_antes_d2421(monkeypatch):
     usam esta fixture, sem mudar o oráculo: o padrão de `grelha_resto_nervurada_pela_largura_tqs` volta a «não». A regra
     tem o próprio teste (test_grelha_resto_nervurada_d2421)."""
     _padrao_antigo("grelha_resto_nervurada_pela_largura_tqs", False, monkeypatch)
+    yield
+
+
+@pytest.fixture
+def nervuras_sem_faixas_antes_d2641(monkeypatch):
+    """VI.11e3o (D-2641): os oráculos escritos com o momento das nervuras agrupado pelas linhas da grelha (a junto da viga na mesma média)
+    usam esta fixture, sem mudar o oráculo. A regra do TQS tem o próprio teste (test_laje_nervurada_faixas_d2641)."""
+    _padrao_antigo("lajes_nervurada_faixas_tqs", False, monkeypatch)
+    yield
+
+
+@pytest.fixture(scope="module")
+def nervuras_sem_faixas_antes_d2641_modulo():
+    """Como `nervuras_sem_faixas_antes_d2641`, para as lajes processadas uma vez por arquivo."""
+    mp = _padrao_antigo("lajes_nervurada_faixas_tqs", False)
+    yield
+    mp.undo()
+
+
+@pytest.fixture
+def negativo_do_lado_antes_d2643(monkeypatch):
+    """VI.11e3r (D-2643): os oráculos escritos com um negativo só em todo o lado da bidirecional usam esta fixture, sem mudar o oráculo. A
+    regra do TQS, por faixa, tem o próprio teste (test_laje_nervurada_negativo_faixas_d2643)."""
+    _padrao_antigo("lajes_nervurada_negativo_faixas_tqs", False, monkeypatch)
     yield

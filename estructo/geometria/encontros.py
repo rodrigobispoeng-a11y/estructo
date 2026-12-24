@@ -519,8 +519,16 @@ def recortar_encontros(prismas: Iterable[Prisma], somente: set[str] | None = Non
 
 
 def _com_as_pecas(prismas, somente) -> dict[str, list[Prisma]]:
-    """PRE.4c: as vigas pré-moldadas da vista (malhas) e a capa delas têm os encontros à parte (`solidos_pecas.recortar`)."""
+    """PRE.4c: as vigas pré-moldadas da vista (malhas) e a capa delas têm os encontros à parte (`solidos_pecas.recortar`).
+    P.12e1c: o consolo sai inteiro; a viga assenta nele, muitas vezes com um dente que o prisma dela não mostra."""
     from estructo.geometria import solidos_pecas as sv
+    consolos = [p for p in prismas if p.tipo == "Consolo"]
+    if consolos:
+        saida = _com_as_pecas(tuple(p for p in prismas if p.tipo != "Consolo"), somente)
+        for p in consolos:
+            if somente is None or p.elemento_id in somente:
+                saida.setdefault(p.elemento_id, []).append(p)
+        return saida
     if not sv.tem_pecas(prismas):
         return _recortar_encontros(prismas, somente)
     saida = _recortar_encontros(tuple(p for p in prismas if not sv.e_da_peca(p)), somente)

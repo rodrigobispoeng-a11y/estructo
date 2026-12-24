@@ -7,6 +7,7 @@ Arranjo:
   lance, a de cima no pé do 2º), a barra tracionada segue reta até a outra face e só ali dobra (NBR 6118:2023, 18.2.3);
 - ancoragem ℓb inteiro (9.4.2.4), contado da quina ou da face do apoio, sem descontar o aço que sobra; o que não cabe na reta vai na
   perna;
+- armadura de cima dos lances: as barras que correm e, nas pontas, as curtas, até o corte do cálculo mais aℓ + ℓb (D-2728);
 - transversais dos lances: estribos fechados. Patamar: as barras da direção 2 por fora das da direção 1;
 - borda livre: gancho até a outra face;
 - comprimentos: soma dos trechos arredondados para cima (rotina de escadas do escritório).
@@ -207,6 +208,14 @@ def barra_do_lance(ln: Lance, face: str, a: float, ap_: float, fi: float, lb: fl
     return ponta(ln.patamar_antes, 0.0, -1, 0.0) + ponta(ln.patamar_depois, H, 1, L)[::-1]
 
 
+def barra_curta(pontos: list, no_pe: bool, comp: float) -> list:
+    """A ponta do pé (ou do topo) de uma barra do lance, com `comp` m na horizontal desde o começo (ou o fim) do lance."""
+    k = max(range(len(pontos) - 1), key=lambda i: math.dist(pontos[i], pontos[i + 1]))        # o trecho inclinado
+    (s0, z0), (s1, z1) = pontos[k], pontos[k + 1]
+    corte = (comp, z0 + (comp - s0) * (z1 - z0) / (s1 - s0))
+    return [*pontos[:k + 1], corte] if no_pe else [corte, *pontos[k + 1:]]
+
+
 def barra_do_patamar(ln: Lance, face: str, a: float, ap_: float, fi: float, lb: float, c: float) -> list:
     """A barra do patamar que entra no lance `ln`: gancho na borda livre, reta no patamar e ℓb depois da quina."""
     tg, u, h, L, H, q = ln.tg, ln.u, ln.h, ln.L, ln.H, ln.quina
@@ -238,7 +247,10 @@ def _laje(arm: Armacao) -> None:
         for face in ("inferior", "superior"):
             x = r.malha(ln.nome, 1, face)
             xs, mais = di.barras_da_malha(b, x, c + (ft + x.bitola / 2) / 1000, r.faixa)
-            for nome, fi, s, onde in ((face, x.bitola, x.espacamento, xs), (f"{face} borda", x.bitola_extra, 0.0, sorted(mais))):
+            corre = di.corridas(xs, x.passo)
+            for nome, fi, s, onde, curta in ((face, x.bitola, x.espacamento * x.passo, [v for v, q in zip(xs, corre) if q], False),
+                                             (face, x.bitola, x.espacamento * x.passo, [v for v, q in zip(xs, corre) if not q], True),
+                                             (f"{face} borda", x.bitola_extra, 0.0, sorted(mais), x.corte is not None)):
                 if not onde:
                     continue
                 a = c + (ft + fi / 2) / 1000
@@ -249,14 +261,24 @@ def _laje(arm: Armacao) -> None:
                 elif pat:
                     ap_ = c + fi / 2000
                 pts = barra_do_lance(ln, face, a, ap_, fi, _lb(e.fck, fi, False), arm.apoio, c, alta=h > 0.30)
-                if not heli:
-                    arm.nova(nome, ln.nome, face, 1, fi, s, pts, onde)
-                    continue
-                fora = sum(el._trechos(pts)) - math.dist(pts[2], pts[-3]) * 100          # as partes nos apoios
-                ang = e.degraus * e.piso / e.raio
-                comps = [math.ceil(fora + 100 * math.hypot((e.raio + v) * ang, ln.H) - 1e-6) for v in onde]
-                arm.nova(nome, ln.nome, face, 1, fi, s, pts, onde, comprimento=math.ceil(sum(comps) / len(comps) - 1e-9),
-                         faixa_cm=(min(comps), max(comps)))
+                # (nome, forma, fração do lance e o que passa dela): inteira ou as duas pontas
+                partes = [(nome, pts, 1.0, 0.0)]
+                if curta:
+                    alem = di.comprimento_alem_do_corte(e, par, fi, ft)
+                    vaos = ((True, x.corte[0]), (False, 1 - x.corte[1]))
+                    partes = [(f"{nome} {'pé' if no_pe else 'topo'}", barra_curta(pts, no_pe, v * ln.L + alem / ln.u if no_pe
+                                                                                 else ln.L - v * ln.L - alem / ln.u), v, alem)
+                              for no_pe, v in vaos if v > 1e-9]
+                for nome_, forma, v, alem in partes:
+                    if not heli:
+                        arm.nova(nome_, ln.nome, face, 1, fi, s, forma, onde)
+                        continue
+                    inclinado = max(math.dist(p, q) for p, q in zip(forma, forma[1:]))
+                    fora = sum(el._trechos(forma)) - 100 * inclinado + 100 * alem         # as partes nos apoios e o que passa do corte
+                    ang = e.degraus * e.piso / e.raio
+                    comps = [math.ceil(fora + 100 * v * math.hypot((e.raio + y) * ang, ln.H) - 1e-6) for y in onde]
+                    arm.nova(nome_, ln.nome, face, 1, fi, s, forma, onde, comprimento=math.ceil(sum(comps) / len(comps) - 1e-9),
+                             faixa_cm=(min(comps), max(comps)))
         # estribos na perpendicular à rampa; na helicoidal, o espaçamento vale na borda de fora
         comp = math.hypot((e.raio + b / 2) * e.degraus * e.piso / e.raio, ln.H) if heli else ln.L * ln.u
         n = 1 + math.ceil((comp - 2 * RECUO_ESTRIBO) / trans.espacamento - 1e-6)

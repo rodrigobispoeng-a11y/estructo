@@ -403,8 +403,13 @@ def _secao_do_lance(d, ln) -> None:
         d.cortadas(x, [(-v, z) for v in x.posicoes])       # a esquerda de quem sobe fica à esquerda
     for face, y in (("superior", h + 1.4 * t), ("inferior", -1.4 * t)):
         do_lado = [x for x in barras if x.face == face]
-        texto = " + ".join(f"{x.quantidade} N{x.marca}" + (" (BORDAS)" if not x.espacamento else f" C/{100 * x.espacamento:g}")
-                           for x in do_lado)
+        # as curtas do pé e do topo ficam no mesmo lugar da seção: «N3/N4»
+        grupos: dict = {}
+        for x in do_lado:
+            grupos.setdefault(x.familia.removesuffix(" pé").removesuffix(" topo") + ("*" if x.familia.endswith((" pé", " topo")) else ""),
+                              []).append(x)
+        texto = " + ".join(f"{g[0].quantidade} " + "/".join(f"N{x.marca}" for x in g)
+                           + (" (BORDAS)" if not g[0].espacamento else f" C/{100 * g[0].espacamento:g}") for g in grupos.values())
         with f.no_conjunto(*(f"N{x.marca}" for x in do_lado)):
             f.texto(ed.N_COTA, texto, (0.0, y))
     f.cota((-b / 2, 0.0), (b / 2, 0.0), (0.0, -1.0), 5.0 * t, b)

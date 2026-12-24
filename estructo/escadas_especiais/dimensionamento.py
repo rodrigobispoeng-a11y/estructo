@@ -12,6 +12,8 @@ Escadas em laje (Helicoidal, Em L, Em U), com largura b ≥ 5·h:
 - a malha uniforme de cada direção atende às faixas do miolo; junto das bordas, barras a mais nos 2·h da borda;
 - malha de h/2 (até 2.500 elementos): com a da tela, de 15 cm, as faixas dos cantos saem até 13 % menores;
 - cortante sem estribos (19.4.1), à distância d das ligações (seção crítica de Pacoste e outros, 3.2), nas mesmas faixas, com o desconto da tração média da seção (NSd/Ac); fissuras (17.3.3.2);
+- armadura de cima dos lances (D-2728): com `passo` 2, uma barra sim, outra não corre o lance inteiro; as outras e as barras a mais das
+  bordas param onde a malha que corre basta (faixas, seção inteira, cortante e fissuras), mais aℓ = 1,5·d (19.4.1) e ℓb;
 - flecha: a elástica da análise × Ecs·Ic/(EI)eq (Branson, 17.3.2.1.1, com a normal) × (1 + αf) (17.3.2.1.2).
 
 Escadas com viga (Balanço, Viga central): o degrau, balanço de largura p, com γn (13.2.4.1) e a carga de 2,5 kN no canto da
@@ -23,10 +25,11 @@ from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from estructo.concreto import ancoragem
 from estructo.concreto.secao import elu
 from estructo.concreto.secao.geometria import Barra as BarraSecao
 from estructo.concreto.secao.geometria import SecaoConcreto
@@ -51,6 +54,8 @@ S_MIN, PASSO = 0.10, 0.025       # m
 BORDA_MAX = 4                    # barras a mais por borda e face
 S_ESTRIBO_VIGA = 7.0             # cm, o menor espaçamento dos estribos da viga
 ELEMENTOS_ALVO = 2500
+S_CORRIDAS = 0.33                # m, entre as barras de cima que correm (20.1, fora dos maiores momentos), e até 2·h
+ECONOMIA_MIN = 0.10              # do aço de cima do lance, para valer a pena cortar
 ES = 210000.0                    # MPa (8.3.5)
 
 
@@ -88,10 +93,21 @@ class Malha:
     extras: tuple[int, int] = (0, 0)   # barras a mais em cada borda
     bitola_extra: float = 0.0
     wk: float = 0.0              # mm
+    passo: int = 1               # entre os cortes corre uma barra a cada `passo`, sem as barras a mais
+    corte: tuple[float, float] | None = None   # começo e fim do trecho só com as que correm, em fração do comprimento do lance
+    as_corrida: float = 0.0      # cm²/m, a maior necessária entre os cortes
 
     @property
     def area(self) -> float:
         return area_barra(self.bitola) / self.espacamento
+
+    @property
+    def area_corrida(self) -> float:
+        """cm²/m entre os cortes."""
+        return self.area / self.passo
+
+    def area_em(self, x: float) -> float:
+        return self.area_corrida if self.corte and self.corte[0] <= x <= self.corte[1] else self.area
 
     def area_na_borda(self, k: int, faixa: float) -> float:
         return self.area + (self.extras[k] * area_barra(self.bitola_extra) / faixa if self.extras[k] else 0.0)
@@ -303,11 +319,21 @@ def posicoes_das_barras(largura: float, espacamento: float, recuo: float) -> lis
     return [-util / 2 + util * i / n for i in range(n + 1)]
 
 
-def secao_do_lance(e: an.EscadaEspecial, par: Parametros, inf: Malha, sup: Malha, transversal: float) -> SecaoConcreto:
+def corridas(xs: list[float], passo: int) -> list[bool]:
+    """Quais barras da malha correm o lance inteiro: uma a cada `passo` e sempre as duas dos cantos dos estribos."""
+    return [i % passo == 0 or i == len(xs) - 1 for i in range(len(xs))]
+
+
+def secao_do_lance(e: an.EscadaEspecial, par: Parametros, inf: Malha, sup: Malha, transversal: float,
+                   entre_cortes: bool = False) -> SecaoConcreto:
+    """`entre_cortes`: em cima, só as barras que correm."""
     aco, barras = Aco(par.fyk), []
     for x, sinal in ((inf, -1), (sup, 1)):
-        for fi, xs in ((x.bitola, posicoes_das_barras(e.largura, x.espacamento, par.cobrimento + (transversal + x.bitola / 2) / 1000)),
-                       (x.bitola_extra, _abscissas_extras(e, par, x, transversal))):
+        malha = posicoes_das_barras(e.largura, x.espacamento, par.cobrimento + (transversal + x.bitola / 2) / 1000)
+        mais = _abscissas_extras(e, par, x, transversal)
+        if entre_cortes and x is sup:
+            malha, mais = [a for a, corre in zip(malha, corridas(malha, x.passo)) if corre], []
+        for fi, xs in ((x.bitola, malha), (x.bitola_extra, mais)):
             y = e.espessura / 2 - par.cobrimento - transversal / 1000 - fi / 2000
             barras += [BarraSecao(a, sinal * y, fi, aco) for a in xs]
     return SecaoConcreto.retangular(Concreto(e.fck), e.largura, e.espessura, barras)
@@ -378,6 +404,137 @@ def pontos_dos_totais(tot: np.ndarray, fatores: np.ndarray) -> np.ndarray:
     return np.vstack([np.c_[s[:, 0], s[:, 1] + k * np.abs(s[:, 3]) / 2, s[:, 2]] for k in (-1, 1)])
 
 
+# ------------------------------------------------------------------------------------- corte das barras de cima (D-2728)
+def comprimento_alem_do_corte(e: an.EscadaEspecial, par: Parametros, fi: float, transversal: float) -> float:
+    """m, aℓ + ℓb: a decalagem 1,5·d das lajes sem estribos (19.4.1 e 18.3.2.3.1) e a ancoragem inteira, como nas vigas."""
+    d = e.espessura - par.cobrimento - (transversal + fi / 2) / 1000
+    return 1.5 * d + math.ceil(ancoragem.lb(max(15.0, e.fck), fi, "CA-50") / 10 - 1e-6) / 100 / (0.7 if e.espessura > 0.30 else 1.0)
+
+
+def _maior_vao(passa) -> tuple[int, int] | None:
+    """[começo, fim) da maior sequência de verdadeiros."""
+    pares, ini = [], None
+    for i, ok in enumerate([*passa, False]):
+        if ok and ini is None:
+            ini = i
+        elif not ok and ini is not None:
+            pares.append((ini, i))
+            ini = None
+    return max(pares, key=lambda q: q[1] - q[0], default=None)
+
+
+def _da_fila(f: _Faixas, i: int) -> list[tuple]:
+    return _pontos(_Faixas({"superior": f.m["superior"][:, i]}, f.n[:, i], None, None), "superior", slice(None))
+
+
+def necessarias_por_fila(e, par, m, trecho: str, bitola: float, transversal: float, el_elu) -> list[float]:
+    """cm²/m em cima, a da pior faixa de cada fila de elementos do lance."""
+    f = _faixas(m, m.faixas[m.nomes.index(trecho)], el_elu, 1, 2 * e.espessura)
+    d = e.espessura - par.cobrimento - (transversal + bitola / 2) / 1000
+    return [_as(_da_fila(f, i), e.espessura, d, e.fck, par.fyk) for i in range(f.n.shape[1])]
+
+
+def corte_de_cima(e, par, m: an.Malha, trecho: str, inf: Malha, sup: Malha, transversal: float, el_elu, el_freq,
+                  secoes: list, necessarias=None) -> tuple[float, float] | None:
+    """O maior trecho do lance em que bastam as barras de cima que correm (`sup.passo`, sem as barras a mais), em fração do
+    comprimento: a necessária de todas as faixas, as fissuras, a cortante sem estribos (com a As que sobra) e a seção
+    inteira; `secoes`: os (N, M, M lateral) de cada seção entre as filas; `necessarias`: `necessarias_por_fila`, se já feita.
+    None: em nenhum."""
+    filas = m.faixas[m.nomes.index(trecho)]
+    h, n, faixa, area = e.espessura, len(filas), 2 * e.espessura, sup.area_corrida
+    d = h - par.cobrimento - (transversal + sup.bitola / 2) / 1000
+    f_freq = _faixas(m, filas, el_freq, 1, faixa)
+    nec = necessarias or necessarias_por_fila(e, par, m, trecho, sup.bitola, transversal, el_elu)
+    passa = [nec[i] <= area + 1e-9 and _wk(_da_fila(f_freq, i), h, d, sup.bitola, area, e.fck, par.fyk) <= par.wk_limite + 1e-9
+             for i in range(n)]
+    d_v = h - par.cobrimento - (transversal + max(inf.bitola, sup.bitola) / 2) / 1000
+    longe = _longe_das_ligacoes(m, filas, 1, d_v, False)
+    uso = _uso_do_cortante(e, m, longe, el_elu, 1, faixa, d_v, np.full(len(longe), min(inf.area, area)))[0].max(axis=(0, 2))
+    ordem = {fila[0]: i for i, fila in enumerate(filas)}
+    for fila, u in zip(longe, uso):
+        passa[ordem[fila[0]]] &= bool(u <= 1 + 1e-9)
+    vao = _maior_vao(passa)
+    if vao is None:
+        return None
+    passa = [ok and vao[0] <= i < vao[1] for i, ok in enumerate(passa)]
+    # a seção i fica entre as filas i − 1 e i; na do corte as barras cortadas ainda valem, na da ponta do lance sem elas, não
+    secao = secao_do_lance(e, par, inf, sup, transversal, True)
+    quais = range(vao[0] + (vao[0] > 0), vao[1] + (vao[1] == n))
+    juntas = len(quais) and _resiste(secao, list(_casco(np.vstack([secoes[i] for i in quais]))))      # de uma vez: quase sempre passam
+    for i in () if juntas else quais:
+        if not _resiste(secao, list(secoes[i])):
+            passa[max(i - 1, 0)] = passa[min(i, n - 1)] = False
+    vao = _maior_vao(passa)
+    if vao is None:
+        return None
+    fim = np.concatenate([[0.0], np.cumsum(_tamanhos(m, filas)[0].mean(axis=1))])
+    return float(fim[vao[0]] / fim[-1]), float(fim[vao[1]] / fim[-1])
+
+
+def aco_de_cima(e, par, x: Malha, comprimento: float, transversal: float) -> float:
+    """cm³ das barras de cima de um lance de `comprimento` m, no meio da largura, com ℓb em cada ponta que ancora."""
+    malha, mais = barras_da_malha(e.largura, x, par.cobrimento + (transversal + x.bitola / 2) / 1000, 2 * e.espessura)
+    total = 0.0
+    for fi, n, corre in ((x.bitola, sum(corridas(malha, x.passo)), True), (x.bitola, len(malha) - sum(corridas(malha, x.passo)), False),
+                         (x.bitola_extra, len(mais), False)):
+        if not n:
+            continue
+        alem = comprimento_alem_do_corte(e, par, fi, transversal)
+        lb = alem - 1.5 * (e.espessura - par.cobrimento - (transversal + fi / 2) / 1000)
+        if corre or x.corte is None:
+            c = comprimento + 2 * lb
+        else:
+            c = sum(v * comprimento + alem + lb for v in (x.corte[0], 1 - x.corte[1]) if v > 1e-9)
+        total += 100 * n * c * area_barra(fi)
+    return total
+
+
+def _curtas_cabem(e, par, x: Malha, comprimento: float, transversal: float) -> bool:
+    """As barras das duas pontas não se encontram no meio."""
+    return all(sum(v * comprimento + comprimento_alem_do_corte(e, par, fi, transversal) for v in (x.corte[0], 1 - x.corte[1]) if v > 1e-9)
+               < comprimento for fi in {x.bitola, x.bitola_extra if any(x.extras) else x.bitola})
+
+
+def cortar_em_cima(e, par, m, trecho: str, inf: Malha, sup: Malha, opcoes, transversal: float, el_elu, el_freq, secoes,
+                   fila) -> Malha:
+    """`sup` ou, com pelo menos `ECONOMIA_MIN` a menos de aço em cima, a malha de `opcoes` com o corte que menos gasta. `fila`: os
+    pontos da seção inteira, que cada malha nova tem de resistir."""
+    h = e.espessura
+    comp = float(_tamanhos(m, m.faixas[m.nomes.index(trecho)])[0].mean(axis=1).sum())
+    melhor, menor = sup, (1 - ECONOMIA_MIN) * aco_de_cima(e, par, sup, comp, transversal)
+    candidatas, nec = [], {}
+    for x in (sup, *(o for o in opcoes if o is not sup)):
+        for passo in (2, 1):
+            y = replace(x, passo=passo, corte=(0.0, 1.0))
+            if passo == 1 and not any(x.extras) or y.area_corrida < x.as_minima - 1e-9 \
+                    or passo > 1 and passo * x.espacamento > min(S_CORRIDAS, 2 * h) + 1e-9:
+                continue
+            if x.bitola not in nec:
+                nec[x.bitola] = necessarias_por_fila(e, par, m, trecho, x.bitola, transversal, el_elu)
+            vao = _maior_vao([a <= y.area_corrida + 1e-9 for a in nec[x.bitola]])
+            if vao is None:
+                continue
+            y.corte = vao[0] / len(nec[x.bitola]), vao[1] / len(nec[x.bitola])                    # o melhor possível: só as faixas
+            candidatas.append((aco_de_cima(e, par, y, comp, transversal), len(candidatas), x is sup, y))
+    for piso, _k, propria, y in sorted(candidatas, key=lambda c: c[:2]):
+        if piso >= menor:
+            break
+        y.corte = corte_de_cima(e, par, m, trecho, inf, y, transversal, el_elu, el_freq, secoes, nec[y.bitola])
+        if y.corte is None or not _curtas_cabem(e, par, y, comp, transversal):
+            continue
+        gasto = aco_de_cima(e, par, y, comp, transversal)
+        if gasto < menor and (propria or _resiste(secao_do_lance(e, par, inf, y, transversal), fila)):
+            melhor, menor = y, gasto
+    if melhor.corte:                                       # a maior abertura também conta entre os cortes
+        filas = m.faixas[m.nomes.index(trecho)]
+        f = _faixas(m, filas, el_freq, 1, 2 * h)
+        d = h - par.cobrimento - (transversal + melhor.bitola / 2) / 1000
+        meio = [i for i, c in enumerate(_centros(m, filas, filas)) if melhor.corte[0] <= c <= melhor.corte[1]]
+        melhor.wk = max(melhor.wk, *(_wk(_da_fila(f, i), h, d, melhor.bitola, melhor.area_corrida, e.fck, par.fyk) for i in meio))
+        melhor.as_corrida = max(nec[melhor.bitola][i] for i in meio)
+    return melhor
+
+
 # ------------------------------------------------------------------------------------------------- escadas em laje
 def _limite_s(h: float) -> float:
     return min(0.20, 2 * h)
@@ -396,13 +553,23 @@ def _dimensionar_laje(e: an.EscadaEspecial, par: Parametros, m: an.Malha, casos:
         fa = {d: (_faixas(m, filas, el_elu, d, r.faixa), _faixas(m, filas, el_freq, d, r.faixa)) for d in (1, 2)}
         l1, l2 = _tamanhos(m, filas)
         comprimentos = {1: float(l2.mean(axis=0).sum()), 2: float(l1.mean(axis=1).sum())}    # em que as barras de cada direção se repartem
+        pontos, secoes = None, []
+        if lance:
+            tot = _totais(m, casos, nomes, trecho)
+            pontos = _casco(pontos_dos_totais(tot, f_elu))
+            secoes = [_casco(pontos_dos_totais(tot[:, i:i + 1], f_elu)) for i in range(tot.shape[1])]
+
+        feitos: dict = {}                                  # entre as voltas do laço abaixo
+
+        def cortar(inf, sup, opcoes, transversal, fila, trecho=trecho, secoes=secoes, feitos=feitos):
+            chave = trecho, transversal, inf.bitola, inf.espacamento, inf.extras, inf.bitola_extra
+            if chave not in feitos:
+                feitos[chave] = cortar_em_cima(e, par, m, trecho, inf, sup, opcoes, transversal, el_elu, el_freq, secoes, fila)
+            return feitos[chave]
         fi1, fi2 = 10.0, 8.0
         for volta in range(12):                            # a altura útil de cada direção depende da bitola da outra
-            pontos = None
-            if lance:
-                pontos = _casco(pontos_dos_totais(_totais(m, casos, nomes, trecho), f_elu))
-            longs = _escolher(e, par, r, trecho, 1, fa[1], fi2, minima, BITOLAS_LONG, _limite_s(h), pontos,
-                              comprimentos[1])
+            longs = _escolher(e, par, r, trecho, 1, fa[1], fi2, minima, BITOLAS_LONG, _limite_s(h), pontos, comprimentos[1],
+                              cortar if lance else None)
             if longs is None:
                 return r
             principal = max(x.area for x in longs)
@@ -419,6 +586,12 @@ def _dimensionar_laje(e: an.EscadaEspecial, par: Parametros, m: an.Malha, casos:
         r.malhas += longs + trans
         if lance:
             r.aproveitamento[trecho] = aproveitamento_da_secao(secao_do_lance(e, par, *longs, fi2), pontos)
+            if longs[1].corte:
+                n, (a, b) = len(secoes) - 1, longs[1].corte
+                # nos cortes as barras cortadas ainda valem; nas pontas do lance sem elas, não
+                meio = [p for i, ps in enumerate(secoes) if a < i / n < b or i in (0, n) and a <= i / n <= b for p in ps]
+                r.aproveitamento[trecho] = max(r.aproveitamento[trecho],
+                                               aproveitamento_da_secao(secao_do_lance(e, par, *longs, fi2, True), _casco(np.array(meio))))
         for d, par_malhas in ((1, longs), (2, trans)):
             r.cortantes.append(_cortante(e, par, m, filas, el_elu, trecho, d, r.faixa, par_malhas, fi1, fi2))
     for c in r.cortantes:
@@ -430,7 +603,7 @@ def _dimensionar_laje(e: an.EscadaEspecial, par: Parametros, m: an.Malha, casos:
 
 
 def _escolher(e, par, r: Resultado, trecho: str, direcao: int, faixas, fi_fora: float, minima: float, bitolas, s_max: float,
-              pontos, comprimento: float) -> list[Malha] | None:
+              pontos, comprimento: float, cortar=None) -> list[Malha] | None:
     """[inferior, superior] de menor área que atende as faixas do miolo e das bordas, as fissuras e, com `pontos`, a seção
     inteira. As barras transversais dos lances são estribos fechados: as duas faces iguais. None: recusa registrada."""
     h, fck, fyk = e.espessura, e.fck, par.fyk
@@ -486,7 +659,7 @@ def _escolher(e, par, r: Resultado, trecho: str, direcao: int, faixas, fi_fora: 
             fila = [tuple(p) for p in pontos]
             for a, b in _pares(e, inf, sup, _custo):
                 if _resiste(secao_do_lance(e, par, a, b, fi_fora), fila):
-                    return [a, b]
+                    return [a, cortar(a, b, sup, fi_fora, fila) if cortar else b]
     r.recusas.append(f"{trecho}: nenhuma armadura até ø{bitolas[-1]:g} c/10 na direção {direcao} atende; aumente a espessura")
     return None
 
@@ -508,12 +681,27 @@ def _cortante(e, par, m, filas, el, trecho: str, direcao: int, largura: float, m
     lance = trecho in an.SECIONAVEIS
     fora = fi2 if direcao == 1 else (0.0 if lance else fi1)
     d = h - par.cobrimento - (fora + max(x.bitola for x in malhas) / 2) / 1000
-    f = _faixas(m, _longe_das_ligacoes(m, filas, direcao, d, e.tipo == "Em L" and trecho == "Patamar"), el, direcao, largura)
-    base = dmu.vrd1_laje(d, min(x.area for x in malhas) / 1e4, e.fck, 1.4)["VRd1"]
-    v = base - 0.15 * np.broadcast_to(np.maximum(f.n_media, 0.0), f.v.shape) / h * d
-    razao = np.where(v > 0, f.v / np.maximum(v, 1e-9), np.inf)
+    longe = _longe_das_ligacoes(m, filas, direcao, d, e.tipo == "Em L" and trecho == "Patamar")
+    inf, sup = malhas
+    areas = [min(inf.area, sup.area_em(x)) for x in _centros(m, filas, longe)] if direcao == 1 else [min(inf.area, sup.area)] * len(longe[0])
+    razao, vsd, vrd = _uso_do_cortante(e, m, longe, el, direcao, largura, d, areas)
     k = np.unravel_index(int(np.argmax(razao)), razao.shape)
-    return Cortante(trecho, direcao, float(f.v[k]), float(v[k]))
+    return Cortante(trecho, direcao, float(vsd[k]), float(vrd[k]))
+
+
+def _centros(m: an.Malha, filas, quais) -> list[float]:
+    """O centro de cada fila de `quais`, em fração do comprimento do trecho."""
+    lados = _tamanhos(m, filas)[0].mean(axis=1)
+    centro = {fila[0]: c for fila, c in zip(filas, (np.cumsum(lados) - lados / 2) / lados.sum())}
+    return [float(centro[fila[0]]) for fila in quais]
+
+
+def _uso_do_cortante(e, m, filas, el, direcao: int, largura: float, d: float, areas) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(uso, |q|, VRd1) [combinação, posição, faixa], com σcp = −NSd/Ac na tração; `areas`: cm²/m em cada posição."""
+    f = _faixas(m, filas, el, direcao, largura)
+    base = {a: dmu.vrd1_laje(d, a / 1e4, e.fck, 1.4)["VRd1"] for a in set(map(float, areas))}
+    v = np.array([base[float(a)] for a in areas])[None, :, None] - 0.15 * np.broadcast_to(np.maximum(f.n_media, 0.0), f.v.shape) / e.espessura * d
+    return np.where(v > 0, f.v / np.maximum(v, 1e-9), np.inf), f.v, v
 
 
 # ------------------------------------------------------------------------------------------------------------ flecha
@@ -552,8 +740,13 @@ def _flecha_da_laje(e, par, m, casos, partes, r: Resultado) -> Flecha:
             for face in ("inferior", "superior"):
                 x = r.malha(trecho, direcao, face)
                 d = h - par.cobrimento - 0.010 - x.bitola / 2000
-                fator = max([fator, *(fator_de_rigidez(a, b, 1.0, h, d, x.area, e.fck)
-                                      for a, b in _pontos(fx, face, slice(None)))])
+                grupos = [(x.area, np.arange(fx.n.shape[1]))]
+                if x.corte:
+                    corre = np.array([x.corte[0] <= c <= x.corte[1] for c in _centros(m, filas, filas)])
+                    grupos = [(x.area, np.flatnonzero(~corre)), (x.area_corrida, np.flatnonzero(corre))]
+                for area, k in grupos:
+                    parte = _Faixas({face: fx.m[face][:, k]}, fx.n[:, k], None, None)
+                    fator = max([fator, *(fator_de_rigidez(a, b, 1.0, h, d, area, e.fck) for a, b in _pontos(parte, face, slice(None)))])
     ai = float(max(0.0, -uz.min())) * fator
     af = _alfa_f(par)
     return Flecha("Escada", ai, ai * (1 + af), comprimento_em_planta(e) / par.limite_flecha, fator, af)

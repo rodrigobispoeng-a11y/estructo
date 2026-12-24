@@ -74,9 +74,10 @@ def test_ancoragem_em_todos_os_apoios(tipo):
             continue
         ln = L.get(b.vista)
         t = _trechos(b)
-        for ponta, reta, z, piso, apoio in ((t[0], t[1], b.pontos[1][1], 0.0, not (ln and ln.patamar_antes)),
+        pe, topo = not b.familia.endswith(" topo"), not b.familia.endswith(" pé")                 # as curtas só têm uma das pontas
+        for ponta, reta, z, piso, apoio in ((t[0], t[1], b.pontos[1][1], 0.0, pe and not (ln and ln.patamar_antes)),
                                             (t[-1], t[-2], b.pontos[-2][1], arm.escada.espelho * arm.escada.degraus if not ln else ln.H,
-                                             not (ln and ln.patamar_depois))):
+                                             topo and not (ln and ln.patamar_depois))):
             if apoio:
                 n += 1
                 assert (0.7 if piso - z < 0.30 else 1.0) * reta + ponta >= _lb(b.bitola) - 0.01, (b.vista, b.familia)
@@ -133,8 +134,13 @@ def test_barras_cobrem_o_calculo(tipo):
             assert (est.bitola, est.espacamento) == (x.bitola, x.espacamento)
             continue
         bs = [b for b in arm.da_vista(x.trecho) if b.direcao == x.direcao and b.face == x.face]
+        if x.corte:                                           # em cima, junto de cada ponta do lance que pede as barras curtas
+            pontas = [p for p, v in (("pé", x.corte[0]), ("topo", 1 - x.corte[1])) if v > 0]
+            ponta = lambda b: b.familia.split()[-1]
+            assert {ponta(b) for b in bs} & {"pé", "topo"} == set(pontas)
+            bs = [b for b in bs if ponta(b) not in ("pé", "topo") or ponta(b) == pontas[0]]
         malha = [b for b in bs if b.espacamento]
-        assert {(b.bitola, b.espacamento) for b in malha} == {(x.bitola, x.espacamento)}
+        assert {(b.bitola, b.espacamento) for b in malha} == {(x.bitola, x.espacamento * x.passo)}
         larg = e.largura if lance or tipo == "Em L" or x.direcao == 2 else 2 * e.largura + e.vao_central
         pos = sorted(v for b in malha for v in b.posicoes)
         assert len(pos) == sum(b.quantidade for b in malha)

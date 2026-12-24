@@ -592,19 +592,26 @@ def _um_vao(alem=0.0, b_pilar=0.4, giro=0.0, balanco=0.0):
 
 
 @pytest.mark.parametrize("modelo", ("IV", "VI"))
-@pytest.mark.parametrize("b_pilar", (0.4, 1.0))
-@pytest.mark.parametrize("giro", (0.0, 20.0))
-def test_viga_e_laje_ate_a_face_de_fora_do_pilar(giro, b_pilar, modelo):
-    """Viga e laje lançadas até a face de fora: o consolo leva um quarto do peso, 1,4 · (48 + 25 · 0,12 · 5,8 · (8 + b))/4, e o pilar, isso vezes
-    b/2 + 0,4 · 2/3. A malha oblíqua reparte a laje com até 15 % de diferença entre os consolos."""
+@pytest.mark.parametrize("b_pilar, viga, laje", ((0.4, 0.2, 0.2), (1.0, 0.5, 0.5), (0.4, 0.0, 0.2), (1.0, 0.0, 0.05), (0.4, -0.1, 0.0), (1.0, -0.05, 0.0)))
+@pytest.mark.parametrize("giro", (0.0, 20.0, 30.0))
+def test_onde_a_viga_e_a_laje_terminam_no_pilar(giro, b_pilar, viga, laje, modelo):
+    """`viga` e `laje`: quanto cada uma passa do centro dos pilares de ponta, até a face de fora, só a laje ou nenhuma. O consolo leva um quarto
+    do peso, 1,4 · (48 + 25 · 0,12 · 5,8 · (8 + 2 · laje))/4, e o pilar, isso vezes b/2 + 0,4 · 2/3. A malha oblíqua reparte a laje com até
+    15 % de diferença entre os consolos. No ponto de apoio, a peça só tem o momento da carga além dele, em balanço,
+    com folga de 25 % + 3 kN·m para a malha, que junta a carga em poucos nós."""
     from estructo.aplicacoes import consolos_do_modelo as cdm
-    p, e = _um_vao(b_pilar / 2, b_pilar, giro)
+    p, e = _um_vao(viga, b_pilar, giro, laje - viga)
     e.modelo_estrutural = modelo
-    r = 1.4 * (48.0 + 25 * 0.12 * 5.8 * (8.0 + b_pilar)) / 4
+    r = 1.4 * (48.0 + 25 * 0.12 * 5.8 * (8.0 + 2 * laje)) / 4
     folga = 0.05 if giro == 0.0 else 0.15
-    assert [x.reacao for x in cdm.calcular(p, e, {})] == [pytest.approx(r, rel=folga)] * 4
+    grelhas = {}
+    assert [x.reacao for x in cdm.calcular(p, e, grelhas)] == [pytest.approx(r, rel=folga)] * 4
     braco = b_pilar / 2 + 0.4 * 2 / 3
     assert _momentos_nos_pilares(p, e, giro, ((0, 1), (1, -1), (2, 1), (3, -1))) == [pytest.approx(r * braco, rel=folga + 0.05)] * 4
+    for v in e.pavimentos[1].vigas:
+        curvas = [c for c in dg.montar(grelhas[e.pavimentos[1].id], v.id).grandezas["M"].curvas if c.tipo == "ELU"]
+        balanco = 1.4 * (3.0 + 25 * 0.12 * 2.9) * (braco + max(laje, 0.0)) ** 2 / 2
+        assert min(min(c.valores) for c in curvas) > -(1.25 * balanco + 3.0)
 
 
 def test_laje_em_balanco_alem_do_pilar_segue_apoiada_nele():

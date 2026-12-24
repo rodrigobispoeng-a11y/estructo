@@ -1061,6 +1061,8 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
                 break
     m.barras = [b for b in m.barras if not any(o.motivo == "faixa_laje_pilar_solto" for o in b.origem)]
     nos_do_portico = set(m.nos)
+    com_peca = {no for b in m.barras for no, off in ((b.no_i, b.offset_i), (b.no_j, b.offset_j))      # PRE.6b
+                if off and m.offsets[off].motivo == MOTIVO_APOIO_DA_PECA}
 
     for pav, oc, nv, g in grelhas:
         chave = (pav, oc, nv)
@@ -1078,9 +1080,14 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
         usados = {no for b in g.barras if b.tipo == "grelha_laje" for no in (b.no_i, b.no_j)} | {b.no_i for b in da_estaca}
         mapa: dict[str, str] = {}
         novos: set[str] = set()
+        # PRE.6b: o nó só da laje no eixo do apoio da peça não é o do pilar: na grelha a laje chega à peça, e aqui também
+        da_peca = {b.no_i if b.origem[0].sentido > 0 else b.no_j for b in g.barras
+                   if b.tipo == "elo_rigido" and b.origem and b.origem[0].motivo == MOTIVO_APOIO_DA_PECA}
         for gid in sorted(usados):
             n = no_g[gid]
             ident = m.no_coincidente(n.x, n.y, n.z)
+            if ident in com_peca and gid not in da_peca:
+                ident = None
             if ident is None and gid in viga_do_no:
                 ident = m.no_na_viga(n, viga_do_no[gid], chave)
                 if ident is None:

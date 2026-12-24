@@ -5050,6 +5050,7 @@ class _Gerador:
         trecho solto.
         SE.4: roda depois das molas do solo; antes delas o radier inteiro contava como solto e o contorno dele ganhava barras repetidas."""
         tol = 1e-3
+        da_peca = {no for _v, no in self._laje_na_peca}         # PRE.6b: a borda da laje segue até a peça, sem se ligar ao pilar
         for laje in sorted(self.pav.lajes, key=ordem_estavel):
             todas = [b for b in self.barras if b.tipo == "grelha_laje" and b.origem
                      and b.origem[0].elemento_id == laje.id]
@@ -5078,6 +5079,8 @@ class _Gerador:
                         continue
                     na_borda = []
                     for ident, d in self.nos.items():
+                        if ident in da_peca:
+                            continue
                         x, y = d["xyz"][0], d["xyz"][1]
                         t = ((x - a[0]) * (c[0] - a[0]) + (y - a[1]) * (c[1] - a[1])) / comp ** 2
                         if -1e-9 <= t <= 1 + 1e-9 and pg.distancia_ponto_segmento((x, y), a, c) <= tol:

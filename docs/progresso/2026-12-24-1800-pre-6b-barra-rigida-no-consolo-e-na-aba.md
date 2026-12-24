@@ -24,6 +24,7 @@ reparo que o revisor já tinha testado, e com teste. A 4ª achou o consolo do pi
 consolos. A 5ª achou, na planta girada, a laje ligando a ponta da peça à face do pilar, com o momento dele invertido em 6 de 64 plantas. A causa era a mesma dos achados anteriores com laje: ela apoiava na peça e no pilar ao mesmo tempo.
 Com o pilar fora do apoio da laje, o momento bate com o R · e à mão, com teste em 7 plantas e nos modelos IV e VI. A 6ª
 achou que a regra não atuava com a viga desenhada mais de 5 cm além do centro do pilar (consolo com até 4 kN no lugar de 72) e que tirava do pilar a laje em balanço com o contorno no eixo da viga; corrigidos, com testes.
+A 7ª achou a borda da laje ligando a peça ao pilar quando ela passa da ponta da viga; corrigido na grelha e no Modelo VI, com testes.
 
 **Pendências**
 - Conferir no EST-PRE-01: a mola P1 fora da ponta assentada, os 15 %, a carga do trecho rígido e a faixa de laje dentro do pilar.

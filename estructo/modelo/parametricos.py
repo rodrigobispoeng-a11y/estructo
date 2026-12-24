@@ -281,7 +281,8 @@ def instanciar(definicao: DefinicaoParametrica, valores: dict[str, float] | None
             a = math.radians(avaliar(parte.angulo_graus, vals))
             n1, n2 = _inteiro(parte.replicar[0], vals, "replicar"), _inteiro(parte.replicar2[0], vals, "replicar2")
             if len(saida) + n1 * n2 * len(pecas) > MAXIMO_DE_PARTES:
-                raise ValueError(f"mais de {MAXIMO_DE_PARTES} partes numa inserção")
+                cabem = (MAXIMO_DE_PARTES - len(saida)) // len(pecas)
+                raise ValueError(f"mais de {MAXIMO_DE_PARTES} partes numa inserção (cabem {cabem} cópias)")
             p1 = [avaliar(v, vals) for v in parte.replicar[1:]]
             p2 = [avaliar(v, vals) for v in parte.replicar2[1:]]
             for j in range(n2):

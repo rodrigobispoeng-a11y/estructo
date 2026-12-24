@@ -6,14 +6,15 @@ sólidos de seção quadrada: cada banzo é uma peça contínua, dobrada nas que
 eixo a eixo. As alturas são entre os eixos dos banzos.
 
 Tipologias (nomes correntes; Hibbeler, Análise das Estruturas, 8ª ed., seção 3.1, treliças de cobertura e de ponte):
-- Pratt: diagonais tracionadas sob carga para baixo. Howe (inglesa): diagonais comprimidas.
+- Pratt: diagonais no sentido que as traciona sob carga para baixo. Howe (inglesa): no sentido contrário, comprimidas.
 - Warren: diagonais alternadas, com ou sem montantes. X: duas diagonais por painel. K: duas meias-diagonais por painel.
 - Fink: ziguezague em W; belga: montantes perpendiculares ao banzo superior; Polonceau: tirante erguido no meio do vão.
 
 Sentido das diagonais (Pratt × Howe): sob carga uniforme a força no banzo superior tem componente horizontal
 H(x) = M(x)/h(x), M ∝ x·(L − x) e h a altura da treliça (equilíbrio da seção; Hibbeler, seção 3.4). A diagonal do painel
 recebe a diferença de H entre os dois nós dela. Por isso a diagonal tracionada desce para o lado em que H cresce, e o
-desenho da Pratt de banzos paralelos é o contrário do da triangular.
+desenho da Pratt de banzos paralelos é o contrário do da triangular. Na trapezoidal o sentido certo muda dentro da mesma
+metade; o desenho mantém um só por metade (`_diagonais_descem`), e parte das diagonais trabalha ao contrário.
 """
 from __future__ import annotations
 
@@ -133,7 +134,7 @@ def gerar(tipo: str, medidas: dict[str, float]) -> Trelica:
         nas_pontas = (h0 > 0) + ((h0 if contorno != UMA_AGUA else h1) > 0)
         n = m + 1 - nas_pontas
         if n < 2:
-            raise ValueError(f"são necessários ao menos {nas_pontas + 1} montantes: os dos apoios e um no vão")
+            raise ValueError(f"a quantidade mínima de montantes com estas alturas é {nas_pontas + 1}")
         if n % 2 and (contorno in _SIMETRICOS or alma == "K"):
             raise ValueError("a quantidade de montantes deve ser ímpar: um deles fica no meio do vão")
     else:                                                               # Warren sem montantes
@@ -179,7 +180,8 @@ def gerar(tipo: str, medidas: dict[str, float]) -> Trelica:
 
 def _diagonais_descem(xs, alturas, vao: float, contorno: str, tracionada: bool) -> list[bool]:
     """Por painel: a diagonal desce da esquerda para a direita? (H = M/h, no cabeçalho.) Na treliça simétrica cada
-    metade tem um sentido só, o da maioria das forças: a soma das diferenças de H na metade é H(meio) − H(primeiro nó)."""
+    metade tem um sentido só, o que predomina depois do primeiro painel: a soma das diferenças de H do primeiro nó
+    interno ao meio é H(meio) − H(primeiro nó interno)."""
     n = len(xs) - 1
     H = [None if h <= TOL else x * (vao - x) / h for x, h in zip(xs, alturas)]
     if H[0] is None:                       # altura zero no apoio: a diagonal do primeiro painel é o próprio banzo
@@ -228,7 +230,9 @@ def _alma_de_cobertura(alma: str, vao: float, h0: float, h1: float, hb: float, m
         pes = [(vao * j / (2 * q - 1), 0.0) for j in range(1, q)]
     else:                                   # o pé fica na perpendicular ao banzo superior que passa no nó
         pes = [(x + (z - hb) * tg, hb) for x, z in sup[1:-1]]
-        if pes[0][1] >= sup[1][1] - TOL or pes[-1][0] >= vao / 2 - TOL:
+        if pes[0][1] >= sup[1][1] - TOL:
+            raise ValueError("a subida do banzo inferior passa do nó do banzo superior")
+        if pes[-1][0] >= vao / 2 - TOL:
             raise ValueError(f"a inclinação é alta demais para a treliça {alma} com estas medidas (os montantes "
                              "perpendiculares se cruzam no meio do vão)")
     espelho = lambda p: (vao - p[0], p[1])                              # noqa: E731
@@ -265,15 +269,27 @@ def _faixa(eixo: list[Ponto], lado: float, sobra: float) -> list[Ponto]:
     return baixo + cima[::-1]
 
 
+def _z(eixo: list[Ponto], x: float) -> float:
+    """Cota do banzo na abscissa x."""
+    for (xa, za), (xb, zb) in zip(eixo, eixo[1:]):
+        if x <= xb + TOL:
+            return za + (zb - za) * (x - xa) / (xb - xa)
+    return eixo[-1][1]
+
+
 def pecas(tipo: str, medidas: dict[str, float]) -> list[tuple[str, float, list[Ponto]]]:
-    """(papel, lado da seção quadrada, contorno da peça no plano x–z) de cada peça, com o z medido da face de baixo do
-    banzo inferior no apoio. A peça ocupa ± lado/2 em y."""
+    """(papel, lado da seção quadrada, contorno da peça no plano x–z) de cada peça, com o z medido do
+    ponto mais baixo da treliça. A peça ocupa ± lado/2 em y."""
     t = gerar(tipo, medidas)
     banzo, alma = float(medidas["lado_banzo"]), float(medidas["lado_alma"])
     if banzo <= TOL or alma <= TOL:
         raise ValueError("o lado dos perfis deve ser positivo")
     if alma > banzo + TOL:
         raise ValueError("o perfil dos montantes e das diagonais não pode ser maior que o dos banzos")
+    sup, inf = ([t.nos[k] for k in nos] for nos in (t.superior, t.inferior))
+    vao = float(medidas["vao"])
+    if min(_z(sup, x) - _z(inf, x) for x, _ in t.nos if TOL < x < vao - TOL) <= banzo:
+        raise ValueError("os banzos se encostam dentro do vão: aumente a altura ou diminua o perfil")
     if min(math.dist(t.nos[a], t.nos[b]) for _, a, b in t.barras) <= banzo:
         raise ValueError("os nós ficam mais perto que o lado do banzo: diminua a quantidade ou o perfil")
     saida = []
@@ -288,7 +304,8 @@ def pecas(tipo: str, medidas: dict[str, float]) -> list[tuple[str, float, list[P
         c = math.dist(t.nos[a], t.nos[b])
         nx, nz = -(zb - za) / c * alma / 2, (xb - xa) / c * alma / 2
         saida.append((papel, alma, [(xa - nx, za - nz), (xb - nx, zb - nz), (xb + nx, zb + nz), (xa + nx, za + nz)]))
-    return [(papel, lado, [(x + 0.0, z + banzo / 2) for x, z in pts]) for papel, lado, pts in saida]
+    z0 = min(z for _, _, pts in saida for _, z in pts)
+    return [(papel, lado, [(x + 0.0, z - z0) for x, z in pts]) for papel, lado, pts in saida]
 
 
 def inclinacao(tipo: str, medidas: dict[str, float]) -> float | None:

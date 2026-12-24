@@ -86,6 +86,21 @@ def test_pratt_tracionada_e_howe_comprimida(tipo, h0, h1, montantes):
     assert howe and max(howe) < 1e-9 and min(howe) < -0.1
 
 
+@pytest.mark.parametrize("h0, h1, desce", [(0.5, 1.8, True), (0.3, 4.0, False)])
+def test_trapezoidal_segue_o_sentido_que_predomina(h0, h1, desce):
+    """O sinal muda dentro da metade: vale a soma das componentes horizontais depois do primeiro painel."""
+    m = {**BASE, "altura_inicial": h0, "altura_final": h1, "montantes": 9}
+    for tipo, sinal in (("Pratt duas águas", 1), ("Howe duas águas", -1)):
+        t = tc.gerar(tipo, m)
+        soma = 0.0
+        for (papel, a, b), (_, f) in zip(t.barras, _forcas(t)):
+            (xa, za), (xb, zb) = sorted((t.nos[a], t.nos[b]))
+            if papel == "Diagonal" and 1.5 - 1e-9 <= xa and xb <= 6 + 1e-9:
+                soma += f * (xb - xa) / math.hypot(xb - xa, zb - za)
+                assert (zb < za) == (desce if sinal > 0 else not desce)
+        assert sinal * soma > 0
+
+
 @pytest.mark.parametrize("nome", [n for n, d in DEFINICOES.items() if tc.TIPOS[d.partes[0].secao][0] in tc.COM_MONTANTES])
 def test_a_quantidade_de_montantes_e_a_do_desenho(nome):
     d = DEFINICOES[nome]
@@ -159,10 +174,14 @@ def test_varias_trelicas_giradas_no_ponto():
 
 @pytest.mark.parametrize("tipo, mudar, trecho", [
     ("Pratt duas águas", {"montantes": 8}, "ímpar"), ("Pratt duas águas", {"montantes": 7.5}, "inteiro"),
-    ("Pratt duas águas", {"montantes": 2}, "ao menos"), ("Warren duas águas", {"paineis": 7}, "par"),
+    ("Pratt duas águas", {"montantes": 2}, "mínima de montantes"), ("Warren duas águas", {"paineis": 7}, "par"),
     ("Pratt duas águas", {"lado_alma": 0.2}, "não pode ser maior"), ("Pratt duas águas", {"altura_final": -1}, "negativas"),
     ("Pratt duas águas", {"altura_inferior": 2.5}, "maior que a subida"), ("Pratt uma água", {"altura_inferior": 0.3}, "só vale"),
-    ("Belga", {"altura_inicial": 0.0, "altura_final": 6.0}, "inclinação é alta"), ("Fink", {"altura_final": 1.0}, "maior que a inicial"),
+    ("Belga", {"altura_inicial": 0.0, "altura_final": 6.0}, "inclinação é alta"),
+    ("Polonceau", {"altura_inicial": 0.0, "altura_final": 0.5, "altura_inferior": 0.4}, "passa do nó"),
+    ("Fink", {"altura_inicial": 0.0, "altura_final": 0.05}, "se encostam"),
+    ("Warren duas águas", {"altura_inicial": 0.0, "altura_final": 0.1, "paineis": 10}, "se encostam"),
+    ("Pratt uma água", {"altura_inicial": 0.0, "montantes": 1}, "mínima de montantes com estas alturas é 2"), ("Fink", {"altura_final": 1.0}, "maior que a inicial"),
     ("Pratt arco", {"altura_final": 8.0}, "flecha"), ("Pratt duas águas", {"montantes": 59, "lado_banzo": 0.3}, "mais perto"),
     ("Outra", {}, "desconhecido"), ("Pratt duas águas", {"vao": 0}, "vão")])
 def test_medidas_que_nao_montam(tipo, mudar, trecho):
@@ -189,13 +208,12 @@ def test_na_biblioteca_no_json_e_no_comando():
 
 
 def test_no_ifc_com_a_peca_e_o_lugar(tmp_path):
-    ifcopenshell = pytest.importorskip("ifcopenshell")
     import ifcopenshell.validate
 
     from estructo.bim.exportar_ifc import exportar_edificio
-    from estructo.bim.leitor import ler_ifc
+    from estructo.bim.leitura_ifc import ler_ifc
+    from estructo.modelo import Obra, Projeto
     from estructo.modelo.comandos import Historico
-    from estructo.modelo import Projeto, Obra
     e = Edificio("Galpão", pavimentos=[Pavimento("Cobertura", 0.0, 5.0)])
     projeto = Projeto(obra=Obra("X"), edificios=[e])
     d = DEFINICOES["Treliça Pratt, banzos paralelos"]
@@ -210,6 +228,20 @@ def test_no_ifc_com_a_peca_e_o_lugar(tmp_path):
     registro = ifcopenshell.validate.json_logger()
     ifcopenshell.validate.validate(f, registro, express_rules=True)
     assert not registro.statements
+
+
+@pytest.mark.parametrize("nome", [*DEFINICOES, "Mesa"])
+def test_escalar_o_grupo_nao_desmonta(nome):
+    """Homotetia de razão 2 em volta do ponto base e do fundo do grupo: cada vértice p vira 2p − (0; 0; 4)."""
+    from estructo.modelo import comandos as cmd
+    e = Edificio("Galpão", pavimentos=[Pavimento("Cobertura", 0.0, 5.0)])
+    d = bp.procurar(bp.exemplos(), nome)
+    dif = pm.inserir_parametrico(e, e.pavimentos[0].id, pm.para_json(d), (1.0, 2.0), 0.3, 4.0)
+    antes = [x.objeto for x in dif.criados]
+    e.pavimentos[0].volumetria.extend(antes)
+    depois = [x.depois for x in cmd.escalar(e, [o.id for o in antes], (0.0, 0.0), 2.0).alterados]
+    for a, b in zip(antes, depois):
+        assert np.array(gv.malha(b)[0]) == pytest.approx(2 * np.array(gv.malha(a)[0]) - (0, 0, 4.0), abs=1e-9)
 
 
 # --- janela ---------------------------------------------------------------------------------------------------------
@@ -232,6 +264,17 @@ def test_janela_mostra_o_desenho_e_a_inclinacao(qtbot, tmp_path):
     valor["montantes"].setText("1")
     assert "Não monta" in j.resumo.text() and not j.botao_inserir.isEnabled() and j.previa.faces == antes
     assert j.selecionar("Mesa") and "inclinação" not in j.resumo.text() and not j.previa.arestas
+
+
+def test_previa_de_frente_mostra_todas_as_partes(qtbot):
+    """De frente, só o que coincide some: a caixa de 4 m atrás da de 1 m, na mesma abscissa, aparece."""
+    from estructo_ui.volumetria_previa import PreviaParametrico
+    caixa = lambda h, y: pm.ParteParametrica("C", "Caixa", dimensoes={"largura": "1", "profundidade": "1",      # noqa: E731
+                                                                       "altura": h}, posicao=("0", y, "0"))
+    previa = PreviaParametrico()
+    qtbot.addWidget(previa)
+    previa.mostrar(pm.instanciar(pm.DefinicaoParametrica("X", partes=[caixa("1", "0"), caixa("4", "5")])), True)
+    assert max(z for _, _, f in previa.faces for _, z in f) == pytest.approx(4.0)
 
 
 def test_editor_abre_e_grava_a_trelica(qtbot):

@@ -9,6 +9,7 @@ from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
 from estructo.geometria import volumetria as gv
+from estructo.geometria.booleanas import _forma
 
 MARGEM = 14
 LADOS_DO_CIRCULO = 24
@@ -35,7 +36,7 @@ class PreviaParametrico(QWidget):
         self.faces, self.arestas = [], []
         frente: dict[tuple, object] = {}
         for o in objetos or ():                     # de frente, as treliças iguais ficam uma atrás da outra: basta uma
-            chave = (tuple(map(tuple, o.secao)), round(o.origem[0], 6), round(o.cota_base, 6), o.tipo) if de_frente else o.id
+            chave = (_forma(o), round(o.origem[0], 6), round(o.cota_base, 6), o.angulo, o.cor_efetiva()) if de_frente else o.id
             frente.setdefault(chave, o)
         for o in frente.values():
             vert, tris = gv.malha(o, 0.0, LADOS_DO_CIRCULO)

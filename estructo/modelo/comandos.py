@@ -2235,14 +2235,25 @@ def _escalar_volumetria(obj: ObjetoVolumetria, centro, fator: float) -> None:
 def escalar(edificio, ids: Iterable[str], centro, fator: float) -> Diferenca:
     """Escalar objeto (J.13): textos, desenhos e anotações da seleção mudam de tamanho em volta do ponto base, pelo
     fator. Pilares, vigas, lajes, aberturas, bordos e eixos ficam (não escalam); seleção só com eles é recusada.
-    Objetos de volumetria (N.3) escalam por inteiro, em planta e na altura."""
+    Objetos de volumetria (N.3) escalam por inteiro, em planta e na altura; os do mesmo grupo sobem ou descem juntos, em
+    volta do ponto mais baixo do grupo (N.7), para o objeto paramétrico não se desmontar."""
     if not (isinstance(fator, (int, float)) and math.isfinite(fator) and fator >= FATOR_ESCALA_MINIMO):
         raise ComandoRecusado(f"o fator de escala deve ser positivo (pelo menos {FATOR_ESCALA_MINIMO:g})")
+    from estructo.geometria.volumetria import cotas as cotas_volumetria
+    ids, fundos = list(dict.fromkeys(ids)), {}
+    for ident in ids:
+        _t, pav_id, _, obj = localizar(edificio, ident)
+        if isinstance(obj, ObjetoVolumetria) and obj.grupo:
+            chave = (pav_id, obj.grupo)
+            fundos[chave] = min(fundos.get(chave, math.inf), cotas_volumetria(obj)[0])
     alterados = []
-    for ident in dict.fromkeys(ids):
+    for ident in ids:
         tipo, pav_id, _, obj = localizar(edificio, ident)
         if isinstance(obj, ObjetoVolumetria):            # N.3: o sólido de volumetria escala (não é estrutural)
             depois = copy.deepcopy(obj)
+            if obj.grupo:
+                fundo = cotas_volumetria(obj)[0]
+                depois.cota_base += (float(fator) - 1.0) * (fundo - fundos[pav_id, obj.grupo])
             _escalar_volumetria(depois, centro, float(fator))
             alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
             continue

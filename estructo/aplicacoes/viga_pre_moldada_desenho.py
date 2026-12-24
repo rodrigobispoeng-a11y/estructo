@@ -107,6 +107,10 @@ def documento(edificio, membros, criterios=(), marca: str = "VP1") -> dd.Documen
                      "marca": marca, "titulo": marca, "forma_ao_lado": com_forma, "pecas": nomes,
                      "vigas": [m.peca.elemento_id for m in membros], "comprimento": round(primeiro.peca.comprimento, 6),
                      "flexao": {"msd": round(a.msd, 2), "mrd": round(a.mrd, 2), "wk": a.wk},
+                     "etapas": [{"nome": e.nome, "fck": e.fck, "msd": [round(v, 2) for v in e.msd], "mrd": [round(v, 2) for v in e.mrd],
+                                 "vsd": round(e.vsd, 2), "vrd2": round(e.vrd2, 2)} for e in a.etapas],
+                     "ligacao": {"tau": round(a.ligacao.tau_sd, 3), "limite": round(a.ligacao.limite, 3),
+                                 "asw": round(a.ligacao.asw, 3), "fck": a.ligacao.fck} if a.ligacao else None,
                      "pontas": [{k: round(v, 3) for k, v in p.necessarias.items()} for p in a.pontas],
                      "objetos": [o.id for o in d.objetos]}
     return doc
@@ -136,10 +140,16 @@ def _notas(d, p: va.PecaArmada) -> None:
     def n(v, casas=1):
         return pc._numero(v, casas).removesuffix(",0")
     menos, mais = nb.TOLERANCIA_SECAO
-    linhas = [f"Concreto: fck {n(c.fck)} MPa; no saque e transporte {n(c.fck_saque)} MPa",
+    fases = f"; no saque e transporte {n(c.fck_saque)} MPa"
+    if c.fck_levantamento is not None:
+        fases += f"; no içamento e na montagem {n(c.fck_levantamento)} MPa"
+    linhas = [f"Concreto: fck {n(c.fck)} MPa{fases}",
               f"Aço: CA-50 e CA-60 (ø 5); cobrimento {n(c.cobrimento * 100)} cm",
               f"Içamento: alças a {n(c.alca * 100, 0)} cm das pontas",
               f"Tolerâncias: comprimento ± {n(nb.tolerancia_comprimento(comprimento))} mm; seção {n(menos)} e + {n(mais)} mm"]
+    if c.capa:
+        linhas.append(f"Capa no local, com {n(c.capa.altura * 100)} cm e fck {n(c.capa.fck)} MPa, com os estribos da peça dentro dela")
+        linhas.append("Face de cima da peça rugosa, com 0,5 cm a cada 3 cm, limpa e molhada antes da concretagem")
     _x0, y0, _x1, _y1 = pdt.caixa_de(d.objetos, d.m)
     for k, linha in enumerate(linhas):
         d.texto(pdt.N_TEXTOS, linha, (0.0, y0 / d.m - 0.6 - 0.36 * k), T)
@@ -155,6 +165,7 @@ class _Prancha:
         self.pos = Posicoes()
         self.comprimento = p.peca.comprimento
         self.altura = self.c.secao.h
+        self.estribo_ate = self.c.altura                # PRE.11a: com capa, os estribos sobem até ela
         self.corpo = tuple(x[0] if x else 0.0 for x in p.peca.dentes)
 
     def x(self, s: float) -> float:
@@ -195,7 +206,7 @@ class _Prancha:
             self._reta(pv.PHI_CONSTRUTIVA, do_corpo, 0, None, "(Construtivo)", self.corpo[0], baixo)
         self._reta(a.baixo.phi, do_corpo, perna_minima(a.baixo.phi), False, "", self.corpo[0],
                    [(sec.baixo[0] + b.x / 100.0, b.prof / 100.0) for b in a.baixo.barras])
-        h = _cm(self.altura - 2 * cob)
+        h = _cm(self.estribo_ate - 2 * cob)
         self.estribos = {}                              # largura do concreto → posição, a da alma primeiro
         for largura in dict.fromkeys((c.secao.bw, *(f.largura for f in a.faixas))):
             b = _cm(largura - 2 * cob)
@@ -240,7 +251,7 @@ class _Prancha:
                     d.poli(N_DENTRO, _dobrada(x0, x0 + reto / d.E, y * k, e / d.E, f / d.E, em_cima))
         if self.estribos_na_elevacao:
             self._estribos_na_elevacao()
-        y = H + alca + 0.35
+        y = max(H + alca, self.estribo_ate * k) + 0.35
         self.com_chamada = False
         for f in a.faixas:
             self._cota_da_faixa(f.s0, f.s1, y, f"N{self.estribos[f.largura].numero}", f.quantidade, f.espacamento_cm, 1.0)
@@ -253,13 +264,13 @@ class _Prancha:
     def _estribos_na_elevacao(self) -> None:
         """Cada estribo das faixas, das mesas e das pontas num traço em pé, e cada camada dos laços num traço deitado
         (PRE.16f, D-2824)."""
-        a, k, cob, H = self.a, self.k, self.c.cobrimento, self.altura
+        a, k, cob, H, ate = self.a, self.k, self.c.cobrimento, self.altura, self.estribo_ate - self.c.cobrimento
 
         def em_pe(posicoes, v0, v1):
             for s in posicoes:
                 self.d.linha(N_ESTRIBO, (self.x(s), v0 * k), (self.x(s), v1 * k))
         for f in a.faixas:
-            em_pe(_ao_longo(f.s0, f.s1, f.quantidade), cob, H - cob)
+            em_pe(_ao_longo(f.s0, f.s1, f.quantidade), cob, ate)
         for m, _pos in self.mesas:
             s0, s1 = (0.0, 0.0) if m.onde == "cima" else self.corpo
             vs = [v for _u, v in _linha_da_mesa(self.c, m.onde)[0]]
@@ -272,9 +283,9 @@ class _Prancha:
             v = ponta.suspensao
             if v is not None:
                 passo = v.espacamento_cm / 100.0
-                em_pe([da_ponta(v.s0 + recuo + passo * i) for i in range(v.quantidade)], cob, H - cob)
+                em_pe([da_ponta(v.s0 + recuo + passo * i) for i in range(v.quantidade)], cob, ate)
             v = ponta.estribos
-            em_pe([da_ponta(max(s, cob)) for s in _ao_longo(v.s0, v.s1, v.quantidade)], (H - dente[1] if dente else 0.0) + cob, H - cob)
+            em_pe([da_ponta(max(s, cob)) for s in _ao_longo(v.s0, v.s1, v.quantidade)], (H - dente[1] if dente else 0.0) + cob, ate)
             for laco, desde in ((ponta.costura, 0.0), (ponta.tirante, 0.0), (ponta.adicionais, dente[0] if dente else 0.0)):
                 for v in laco.y if laco else ():
                     self.d.linha(N_ESTRIBO, *((self.x(da_ponta(s)), v * k)
@@ -368,16 +379,22 @@ class _Prancha:
     def _secoes(self, topo: float) -> float:
         d, s = self.d, self.c.secao
         g = 100.0 / d.S
-        H = s.h * g
+        H = self.estribo_ate * g
         y0 = topo - H
-        x = 0.75
+        # a capa mais larga que a peça abre espaço dos dois lados
+        faixas = self.c.capa.faixas if self.c.capa else ()
+        antes, depois = max((-f[0] for f in faixas), default=0.0), max((f[1] - s.b for f in faixas), default=0.0)
+        antes, depois = max(antes, 0.0) * g, max(depois, 0.0) * g
+        x = 0.75 + antes
         self._contorno_da_secao(x, y0, g)
+        if faixas:
+            self._centrado("Capa no local", x + s.b * g / 2, topo + 0.1)
         self._numeros(x, y0, g)
-        x += s.b * g + 1.5
+        x += s.b * g + max(1.5, depois + antes + 0.5)
         self._contorno_da_secao(x, y0, g)
         self._barras_na_secao(x, y0, g)
         fundo = self._estribos_na_secao(x, y0, g)
-        x += s.b * g + 1.2
+        x += s.b * g + max(1.2, depois + 0.6)
         fundo = min(fundo, y0)
         for largura, pos in self.estribos.items():
             faixas = [f for f in self.a.faixas if f.largura == largura]
@@ -399,6 +416,8 @@ class _Prancha:
 
     def _contorno_da_secao(self, x, y, g) -> None:
         self.d.poli(pdt.N_PILAR, [(x + u * g, y + v * g) for u, v in self.c.secao.contorno], fechada=True)
+        for u0, u1, v0, v1 in self.c.capa.faixas if self.c.capa else ():
+            self.d.poli(N_ESTRIBO, [(x + u * g, y + v * g) for u, v in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))], fechada=True)
 
     def _todas(self) -> list[tuple[float, float, int]]:
         """(u, v, número) m das barras da seção."""
@@ -436,8 +455,8 @@ class _Prancha:
 
     def _estribos_na_secao(self, x, y, g) -> float:
         d, s, cob = self.d, self.c.secao, self.c.cobrimento
-        u0, u1 = s.alma[0] + cob, s.alma[1] - cob
-        d.poli(N_DENTRO, [(x + u * g, y + v * g) for u, v in ((u0, cob), (u1, cob), (u1, s.h - cob), (u0, s.h - cob))],
+        u0, u1, alto = s.alma[0] + cob, s.alma[1] - cob, self.estribo_ate - cob
+        d.poli(N_DENTRO, [(x + u * g, y + v * g) for u, v in ((u0, cob), (u1, cob), (u1, alto), (u0, alto))],
                fechada=True)
         for m, _pos in self.mesas:
             d.poli(N_DENTRO, [(x + u * g, y + v * g) for u, v in _linha_da_mesa(self.c, m.onde)[0]])
@@ -563,8 +582,8 @@ class _Prancha:
         # estribos do trecho: a cota de cada região com a chamada em cima
         regioes = [(ponta.estribos, "estribos")] + ([(ponta.suspensao, "suspensao")] if ponta.suspensao else [])
         bw_ponta, bw_viga = (_cm(b - 2 * cob) for b in ponta.larguras_dos_estribos)
-        h = _cm(self.altura - 2 * cob)
-        medidas = {"estribos": (bw_ponta, _cm(dente[1] - 2 * cob) if dente else h), "suspensao": (bw_viga, h)}
+        h = _cm(self.estribo_ate - 2 * cob)
+        medidas = {"estribos": (bw_ponta, _cm(dente[1] + self.c.acima - 2 * cob) if dente else h), "suspensao": (bw_viga, h)}
         yl = y + 0.4
         for i, (v, chave) in enumerate(regioes):
             b, a = medidas[chave]

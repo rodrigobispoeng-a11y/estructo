@@ -759,6 +759,21 @@ def esforco_de_servico(proc, viga_id: str, vp: VigaProcessada, ocorrencia: int |
     return replace(esforco, diagramas=tuple(esforco.diagramas) + tuple(freq))
 
 
+def esforco_do_peso_proprio(proc, viga_id: str, vp: VigaProcessada, ocorrencia: int | None) -> EsforcoViga | None:
+    """PRE.11a (D-2925): o esforço da viga pré-moldada na montagem, sem γf: o caso do peso próprio (peça, laje e capa), que a grelha
+    resolve com a viga articulada. None sem a grelha ou sem esse caso."""
+    from estructo.analitico import combinacoes as cm
+    snap = getattr(proc, "snapshot", None)
+    if snap is None or "PP" not in proc.resultados or all(c.id != "PP" for c in snap.casos):
+        return None
+    soma = cm.CombinacaoAnalise("montagem", cb.ELU, (("PP", 1.0),))
+    try:
+        esforco = lt.esforco_do_solver(snap, proc.resultados, [soma], viga_id, ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
+    except (lt.ErroLeitura, ValueError, KeyError):
+        return None
+    return esf.em_verdadeira_grandeza(esforco, 1.0 / math.cos(vp.entrada.inclinacao)) if vp.entrada.inclinacao else esforco
+
+
 def _fissuracao(projeto, edificio, viga, vp: VigaProcessada, esforco: EsforcoViga | None = None) -> None:
     """Passo 6 (ELS, D-287): abertura de fissuras de 17.3.3.2 com o momento da combinação frequente e as barras da
     armação (`fissuracao.verificar_fissuracao`, testada em test_vigas_v4b2_fissuracao.py); wk,lim da Tabela 13.4 pela

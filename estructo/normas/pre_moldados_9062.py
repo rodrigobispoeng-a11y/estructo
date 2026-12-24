@@ -24,6 +24,12 @@ TOLERANCIAS_COMPRIMENTO = ((5.0, 10.0), (10.0, 15.0), (math.inf, 20.0))      # (
 TOLERANCIA_SECAO = (-5.0, 10.0)
 
 
+def gama_n(fabricacao: str) -> float:
+    """Coeficiente de ajustamento de consolos, dentes e pontas (7.3.1.1), o das cargas sem permanente preponderante, a favor da
+    segurança: 1,1 no pré-fabricado e 1,2 no pré-moldado."""
+    return 1.1 if fabricacao == PRE_FABRICADO else 1.2
+
+
 def tolerancia_comprimento(comprimento: float) -> float:
     """± mm no comprimento da peça linear (tabela 2)."""
     return next(t for ate, t in TOLERANCIAS_COMPRIMENTO if comprimento <= ate + 1e-9)

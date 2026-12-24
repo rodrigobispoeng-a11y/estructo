@@ -3562,7 +3562,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         except ValueError as erro:
             self.statusBar().showMessage(str(erro), 6000)
             return False
-        if not self._executar_dominio(alterar(e, pis.id, {"cortes": [*pis.cortes, corte]})):
+        if not self._executar_dominio(alterar(e, pis.id, cortes=[*pis.cortes, corte])):
             return False
         self.statusBar().showMessage(f"Corte {corte['nome']}-{corte['nome']} na {pis.nome}; o detalhe sai com ele",
                                      6000)

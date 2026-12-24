@@ -67,3 +67,31 @@ def test_tensao_no_macaco_pelo_criterio_e_alongamento_do_escritorio():
     r = proc.vigas[v.id].protensao.dimensionamento
     ini, _ = tb.alongamentos(r)
     assert ini / float(r.x[-1] - r.x[0]) == pytest.approx(6.65, abs=1e-6)
+
+
+def test_psi_dos_criterios_na_protendida():
+    """D-2870: ψ1 e ψ2 da protendida são os critérios da grelha e do pórtico. Antes saíam de uma tabela por uso cujos
+    nomes não existem na lista de usos, e valiam sempre 0,4 e 0,3. Garagem na NBR 6118:2023, tabela 11.2: 0,7 e 0,6."""
+    proj, ed, _ter, v = _caso()
+    par = pp.parametros_da_viga(ed, v, proj)
+    assert (par.psi1, par.psi2) == (0.4, 0.3)
+    proj.criterios = [Criterio("psi1_variavel", 0.7, "edifício", ed.id), Criterio("psi2_variavel", 0.6, "edifício", ed.id)]
+    par = pp.parametros_da_viga(ed, v, proj)
+    assert (par.psi1, par.psi2) == (0.7, 0.6)
+
+
+def test_psi_proprio_do_caso_na_protendida():
+    """D-2870/D-469: a carga variável num caso de garagem (ψ = 0,8/0,7/0,6) leva ψ1 = 0,7 e ψ2 = 0,6 à protendida; um
+    caso com ψ menor que o dos critérios não os reduz (o VigaCalc junta as variáveis: vale o maior)."""
+    from estructo.modelo.casos_carga import CasoCarga
+    for psi, esperado in (((0.8, 0.7, 0.6), (0.7, 0.6)), ((0.2, 0.1, 0.0), (0.4, 0.3))):
+        proj, ed, ter, v = _caso()
+        v.b = 0.35
+        caso = CasoCarga("Garagem", "Variável", psi=psi)
+        ed.casos_carga.append(caso)
+        v.cargas[1].caso = caso.id
+        proc = pr.resolver_grelha(proj, ed, ter.id)
+        pp.processar_protendidas(proj, ed, proc)
+        assert proc.vigas[v.id].erro is None
+        par = proc.vigas[v.id].protensao.dimensionamento.par
+        assert (par.psi1, par.psi2) == esperado

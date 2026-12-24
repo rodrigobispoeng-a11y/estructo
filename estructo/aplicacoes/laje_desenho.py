@@ -4769,6 +4769,8 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
     from estructo.desenho.montagem import chave_natural
     boas, ruins = [], []
     for lp in sorted(res.lajes.values(), key=lambda x: chave_natural(x.nome)):
+        if lp.radier:                    # SE.4b: detalhado nas fundações (`radier_desenho`)
+            continue
         if not lp.ok:
             avisos.append(f"{pav.nome} {lp.nome}: não detalhada ({lp.erro})")
             ruins.append(lp)

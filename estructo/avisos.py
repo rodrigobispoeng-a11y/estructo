@@ -25,6 +25,7 @@ SAPATAS = "sapatas"                              # P.6i3d5a: fundações em sapa
 TQS = "importação do TQS"                        # T.6b: armadura importada × tabela de ferros do TQS
 CONFERENCIA = "conferência do projeto"           # FR.1: checklists de desenho de referência (`estructo.conferencia`)
 LAJES_PROTENDIDAS = "lajes protendidas"           # LP.8b: colisão dos cabos com a passiva
+RADIER = "radier"                                # SE.4b: `fundacoes.radier_resultados`
 PRE_MOLDADOS = "pré-moldados"                    # PRE.3: fck transitório e cobrimento das peças (`modelo.pre_moldado`)
 BROCAS = "estacas broca"                         # BR.3: broca pela reação e pela sondagem (FundaCalc)
 
@@ -206,6 +207,7 @@ FRENTES_COM_RESULTADO = ((VIGAS, "estructo.vigas.central", "avisos_de_vigas"),
                          (FUNDACOES, "estructo.fundacoes.blocos.central", "avisos_de_blocos"),
                          (SAPATAS, "estructo.fundacoes.sapatas.central", "avisos_de_sapatas"),
                          (BROCAS, "estructo.fundacoes.estacas.broca_carga", "avisos_de_brocas"),   # BR.3
+                         (RADIER, "estructo.fundacoes.radier_resultados", "avisos_de_radiers"),
                          (MUROS, "estructo.fundacoes.muros.central", "avisos_de_muros"),      # P.6c8d1
                          (ANALISE, "estructo.analitico.central", "avisos_de_analise"))
 

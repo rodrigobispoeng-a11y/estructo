@@ -444,6 +444,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.processamentos_vigas: dict = {}  # fatia da viga: processamento da grelha por pavimento
         self.processamentos_pilares: dict = {}  # fatia de pilares: processamento do pórtico por edifício
         self.processamentos_sapatas: dict = {}  # fatia de sapatas: processamento do pórtico por edifício
+        self.processamentos_radier: dict = {}   # SE.4b: `radier.ProcessamentoRadiers` por edifício
         self.processamentos_blocos: dict = {}   # fatia de blocos: processamento do pórtico por edifício
         self.vista_principal.definir_fundo_escuro(self.preferencias.vista_escura)
         self.abas_centrais = QTabWidget()
@@ -7339,8 +7340,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if guardado and guardado[0] == e.id:
             return True
         return any(k in ids for nome in ("processamentos_vigas", "processamentos_pilares", "processamentos_sapatas",
-                                         "processamentos_blocos", "relatorios_estabilidade", "assinaturas_global",
-                                         "globais_nlfg")
+                                         "processamentos_blocos", "processamentos_radier", "relatorios_estabilidade",
+                                         "assinaturas_global", "globais_nlfg")
                    for k in (getattr(self, nome, None) or {}))
 
     def _limpar_resultados_da_sessao(self, e) -> bool:
@@ -7354,7 +7355,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         havia = self._resultados_na_sessao(e)
         ids = {e.id} | {p.id for p in e.pavimentos}
         for nome in ("processamentos_vigas", "processamentos_pilares", "processamentos_sapatas",
-                     "processamentos_blocos", "relatorios_estabilidade", "assinaturas_global", "globais_nlfg"):
+                     "processamentos_blocos", "processamentos_radier", "relatorios_estabilidade", "assinaturas_global",
+                     "globais_nlfg"):
             guardados = getattr(self, nome, None)
             if isinstance(guardados, dict):
                 for chave in [k for k in guardados if k in ids]:

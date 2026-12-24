@@ -43,18 +43,19 @@ from dataclasses import dataclass, field
 
 PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS = "portico", "vigas", "pilares", "sapatas", "blocos"
 BROCAS = "brocas"                                # BR.3: estacas broca pela reação (FundaCalc)
+RADIER = "radier"                                # SE.4b: radier sobre base elástica
 DETALHAR = "detalhamento"
 TITULOS = {PORTICO: "Pórtico espacial", VIGAS: "Grelhas e vigas", PILARES: "Pilares", SAPATAS: "Sapatas",
-           BLOCOS: "Blocos sobre estacas", BROCAS: "Estacas broca", DETALHAR: "Detalhamento"}
+           BLOCOS: "Blocos sobre estacas", BROCAS: "Estacas broca", RADIER: "Radier", DETALHAR: "Detalhamento"}
 # grupos do plano (estructo.processamento.CHAVES) → passos desta execução
 DO_GRUPO = {"grelhas": (VIGAS,), "vigas": (VIGAS,), "portico": (PORTICO,), "pilares": (PORTICO, PILARES),
-            "fundacoes": (PORTICO, SAPATAS, BLOCOS, BROCAS)}
-ORDEM = (PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS, BROCAS, DETALHAR)
+            "fundacoes": (PORTICO, SAPATAS, BLOCOS, BROCAS, RADIER)}
+ORDEM = (PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS, BROCAS, RADIER, DETALHAR)
 # grupos do plano → tipos do «Detalhar elementos» (`aplicacoes.detalhar.TIPOS`) que o passo de detalhamento gera
 # GD.2 (Eng. Rodrigo, 11/12/2026): os cabos de protensão (planta e elevação das lajes, «cabos_lajes») saem no «Gerar
 # detalhamento», etapa Protensão (`desenho.etapas_detalhamento.protensao`), depois de lançadas as RPUs; fora do global
 DETALHES_DO_GRUPO = {"vigas": ("vigas", "consolos"), "lajes": ("lajes", "puncao"), "pilares": ("pilares",),
-                     "fundacoes": ("sapatas", "blocos", "brocas", "muros", "cortinas", "piscinas"),
+                     "fundacoes": ("sapatas", "blocos", "brocas", "radier", "muros", "cortinas", "piscinas"),
                      "escadas": ("escadas",)}
 # grupos que o Dimensionar de cada aba manda ao global (o pórtico e as grelhas sempre entram)
 DIMENSIONAR = {"vigas": ("formas", "grelhas", "portico", "vigas"),
@@ -87,6 +88,7 @@ class ResultadoGlobal:
     sapatas: object = None                               # ProcessamentoSapatas
     blocos: object = None                                # ProcessamentoBlocos
     brocas: object = None                                # broca_carga.ProcessamentoBrocas (BR.3)
+    radiers: object = None                               # radier.ProcessamentoRadiers (SE.4b)
     lispil: dict = field(default_factory=dict)           # PL.3b: (pilar, lance) → (LanceLispil, opções)
     avisos_portico: list = field(default_factory=list)
     detalhes: list | None = None                         # documentos do passo de detalhamento (None: não rodou)
@@ -114,9 +116,14 @@ def tipos_a_detalhar(grupos) -> tuple[str, ...]:
     fundações, muro, lajes) seguida das escadas."""
     from estructo.aplicacoes import detalhar as dt
     pedidos = {t for g in grupos for t in DETALHES_DO_GRUPO.get(g, ())}
-    ordem = ("vigas", "pilares", "sapatas", "blocos", "brocas", "muros", "cortinas", "piscinas", "lajes", "puncao",
+    ordem = ("vigas", "pilares", "sapatas", "blocos", "brocas", "radier", "muros", "cortinas", "piscinas", "lajes", "puncao",
              "cabos_lajes", "consolos", "escadas")
     return tuple(t for t in ordem if t in pedidos and t in dt.TIPOS)
+
+
+def _tem_radier(edificio) -> bool:
+    from estructo.fundacoes import radier
+    return bool(radier.lajes_radier(edificio))
 
 
 def passos_do_plano(edificio, grupos, detalhar: bool = False) -> tuple[str, ...]:
@@ -127,10 +134,11 @@ def passos_do_plano(edificio, grupos, detalhar: bool = False) -> tuple[str, ...]
            PILARES: bool(edificio.pilares),
            SAPATAS: any(getattr(p, "sapatas", None) for p in edificio.pavimentos),
            BLOCOS: any(getattr(p, "blocos", None) for p in edificio.pavimentos),
-           BROCAS: any(getattr(p, "estaca_broca", False) for p in edificio.pilares)}
+           BROCAS: any(getattr(p, "estaca_broca", False) for p in edificio.pilares),
+           RADIER: _tem_radier(edificio)}
     escolhidos = {s for g in grupos for s in DO_GRUPO.get(g, ())}
     passos = [s for s in ORDEM if s in escolhidos and (s == PORTICO or tem[s])]
-    if PORTICO in passos and not (set(passos) & {PILARES, SAPATAS, BLOCOS, BROCAS}) and not edificio.pilares:
+    if PORTICO in passos and not (set(passos) & {PILARES, SAPATAS, BLOCOS, BROCAS, RADIER}) and not edificio.pilares:
         passos.remove(PORTICO)                   # sem pilares não há pórtico a montar
     if detalhar and tipos_a_detalhar(grupos):
         passos.append(DETALHAR)
@@ -625,6 +633,13 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     from estructo.fundacoes.estacas import broca_carga as bcg
                     r.brocas = bcg.processar(projeto, edificio, portico=portico_da_fundacao(passo),
                                              acoes=acoes.get(passo))
+                except Exception as erro:            # noqa: BLE001
+                    r.erros[passo] = str(erro)
+            elif passo == RADIER:
+                avisar(passo, 0, 0, "Tensão no solo, recalque, flexão, cortante e punção do radier")
+                try:
+                    from estructo.fundacoes import radier
+                    r.radiers = radier.processar(projeto, edificio, portico=portico)
                 except Exception as erro:            # noqa: BLE001
                     r.erros[passo] = str(erro)
             r.duracao[passo] = time.monotonic() - inicio
@@ -1600,7 +1615,7 @@ def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar, pro
                     am.guardar_tracionadas(list(lances.values()), processos, executor=ex)
                 d, a = dt.gerar(projeto, edificio, (tipo,), pilares=r.pilares, sapatas=r.sapatas, blocos=r.blocos,
                                 grelhas=grelhas, muros=r.muros, cortinas=r.cortinas, lajes=r.lajes,
-                                pavimentos=pavimentos, piscinas=r.piscinas, escadas=r.escadas)
+                                pavimentos=pavimentos, piscinas=r.piscinas, escadas=r.escadas, radiers=r.radiers)
             except Exception as erro:                # noqa: BLE001 (um tipo que falha não derruba os outros)
                 avisos.append(f"{dt.ROTULOS[tipo]}: detalhamento não gerado ({erro})")
                 falhas.append(tipo)

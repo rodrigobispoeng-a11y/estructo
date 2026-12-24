@@ -481,6 +481,17 @@ class ProcessamentoMixin:
             mensagens.append(mensagem)
             if n_ok < len(r.blocos.blocos) and estado == "ok":
                 estado = "aviso"
+        if getattr(r, "radiers", None) is not None:
+            # SE.4b: o radier sobre base elástica; os avisos vão à Central (origem «radier»)
+            self.processamentos_radier[e.id] = r.radiers
+            av.montar_central(self.projeto, e, {av.RADIER: r.radiers}, self.central, modelo=modelo_mudou)
+            total = len(r.radiers.radiers) + len(r.radiers.erros)
+            n_ok = sum(1 for z in r.radiers.radiers.values() if z.ok)
+            mensagem = f"Radier: {n_ok} de {total} dimensionado(s) sobre a base elástica"
+            self.lista_processamento.addItem(mensagem)
+            mensagens.append(mensagem)
+            if n_ok < total and estado == "ok":
+                estado = "aviso"
         if getattr(r, "brocas", None) is not None and r.brocas.brocas:
             # BR.3: a broca pela reação e pela sondagem (FundaCalc); os avisos vão à Central (origem «estacas broca»)
             av.montar_central(self.projeto, e, {av.BROCAS: r.brocas.brocas}, self.central, modelo=modelo_mudou)
@@ -647,33 +658,48 @@ class ProcessamentoMixin:
             return None
         tem_sapatas = any(getattr(p, "sapatas", None) for p in e.pavimentos)
         tem_blocos = any(getattr(p, "blocos", None) for p in e.pavimentos)
-        if not (tem_sapatas or tem_blocos):
-            self.statusBar().showMessage("O edifício não tem sapatas nem blocos para dimensionar", 5000)
+        from estructo.fundacoes.radier import lajes_radier
+        tem_radier = bool(lajes_radier(e))
+        if not (tem_sapatas or tem_blocos or tem_radier):
+            self.statusBar().showMessage("O edifício não tem sapatas, blocos nem radier para dimensionar", 5000)
             return None
         r = self.processar_global(eg.DIMENSIONAR["fundacoes"], "Dimensionar fundações", e)
         if r is None:
             return None
-        feitos = [x for x, tem in ((r.sapatas, tem_sapatas), (r.blocos, tem_blocos)) if tem]
+        feitos = [x for x, tem in ((r.sapatas, tem_sapatas), (r.blocos, tem_blocos), (r.radiers, tem_radier)) if tem]
         # ES.6 (28/11/2026, varredura de comandos): cancelado ou sem resultado, «Resultados» não pode voltar a pedir o
         # Dimensionar, que chamava o «Resultados» de novo (um global atrás do outro até estourar a pilha e o programa
         # fechar). Só mostra o que ficou guardado.
-        if mostrar and (e.id in self.processamentos_sapatas or e.id in self.processamentos_blocos):
+        if mostrar and any(e.id in x for x in (self.processamentos_sapatas, self.processamentos_blocos, self.processamentos_radier)):
             self.mostrar_resultados_fundacoes()
         return feitos
 
     def mostrar_resultados_fundacoes(self):
-        """Dimensionamento › Fundações › Resultados: a janela das sapatas e a dos blocos (as que houver)."""
+        """Dimensionamento › Fundações › Resultados: a janela das sapatas, a dos blocos e a do radier (as que houver)."""
         e = self._edificio_de_trabalho()
         if e is None:
             return None
-        if e.id not in self.processamentos_sapatas and e.id not in self.processamentos_blocos:
+        if not any(e.id in x for x in (self.processamentos_sapatas, self.processamentos_blocos, self.processamentos_radier)):
             return self.dimensionar_fundacoes(mostrar=True)
         janelas = []
         if e.id in self.processamentos_sapatas:
             janelas.append(self.mostrar_resultados_sapatas())
         if e.id in self.processamentos_blocos:
             janelas.append(self.mostrar_resultados_blocos())
+        if e.id in self.processamentos_radier:
+            janelas.append(self.mostrar_resultados_radier())
         return janelas
+
+    def mostrar_resultados_radier(self):
+        """SE.4b: verificações e mapas em cores dos radiers já calculados."""
+        from estructo_ui.janelas.resultados_radier import JanelaResultadosRadier
+        e = self._edificio_de_trabalho()
+        proc = self.processamentos_radier.get(e.id) if e is not None else None
+        if proc is None:
+            return None
+        self.janela_resultados_radier = janela = JanelaResultadosRadier(proc, e, self)
+        janela.show()
+        return janela
 
     def mostrar_resultados_blocos(self):
         from estructo_ui.janelas.resultados_blocos import JanelaResultadosBlocos

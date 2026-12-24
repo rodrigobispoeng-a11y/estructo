@@ -1,0 +1,612 @@
+"""SE.4: radier dimensionado, a laje sobre base elástica com os pilares do edifício nascendo nela. Sem Qt; kN, m, kPa.
+
+A análise é a que o programa já tem: malha de barras da laje com uma mola do solo em cada nó (BE.1/BE.4), dentro do pórtico no
+Modelo VI ou na grelha da planta no Modelo IV. Este módulo lê o resultado e verifica:
+
+1. tensão no solo: reação da mola ÷ área de influência do nó, nas combinações características, contra a tensão admissível (NBR
+   6122:2022); tração na mola é avisada, a análise é linear (D-2813);
+2. recalque de cada nó e distorção entre pilares, δ/L (Skempton e MacDonald, «The allowable settlements of buildings», Proc. ICE,
+   v. 5, 1956: 1/500 para não fissurar as alvenarias);
+3. flexão nas duas faces e nas duas direções, com a torção pela regra de Wood e Armer (`lajes.wood_armer`), a partir da face do pilar
+   (D-2816);
+4. força cortante sem armadura, VSd ≤ VRd1 (19.4.1), fora da região de punção (2d da face do pilar
+   ou o último contorno da armadura de punção, D-2814);
+5. punção dos pilares pelo CalcPunc (19.5), com a armadura de baixo como a tracionada. A norma permite descontar a reação do solo
+   dentro do contorno (19.5.2.1); aqui não se desconta, a favor da segurança, até a comparação com o TQS (D-2815);
+6. armadura: malha corrida nas duas faces pela mínima e reforços intercalados nela, só onde o momento pede (D-2816).
+"""
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from dataclasses import dataclass, field, replace
+from types import SimpleNamespace
+
+from estructo.fundacoes import kv_nspt
+from estructo.fundacoes.blocos import cargas as cb
+from estructo.fundacoes.interacao.capacidade import FATOR_VENTO_BASE
+from estructo.geometria import poligonos as pg
+
+BITOLAS = (10.0, 12.5, 16.0, 20.0, 25.0)          # mm: o radier não cabe na lista das lajes (até 12,5)
+DISTORCAO_LIMITE = 1.0 / 500.0
+INFERIOR, SUPERIOR = "inferior", "superior"
+FACES = (INFERIOR, SUPERIOR)
+ESPACO_LIVRE = 0.05                               # m, entre a barra da malha e a do reforço intercalado
+DENSIDADE_ACO = 7850.0                            # kg/m³
+
+
+@dataclass(frozen=True)
+class NoSolo:
+    """Um nó da malha com mola: área (m²) e, por combinação característica, a tensão (kPa, compressão +) e o recalque (m, para baixo +)."""
+    x: float
+    y: float
+    area: float
+    tensao: dict
+    recalque: dict
+
+
+@dataclass(frozen=True)
+class Solo:
+    nos: tuple[NoSolo, ...]
+    admissivel: float | None                      # kPa; None: não informada nem calculável
+    origem: str
+    maxima: float                                 # kPa
+    comb_maxima: str
+    minima: float
+    taxa: float | None                            # a pior tensão ÷ admissível (com o fator do vento)
+    media: dict                                   # combinação → Σ reação ÷ Σ área
+    recalque_max: float
+    recalque_min: float
+    distorcao: float
+    par_distorcao: tuple[str, str]
+    descolada: float                              # fração da área com tração na pior combinação
+
+    @property
+    def area(self) -> float:
+        return sum(n.area for n in self.nos)
+
+
+@dataclass(frozen=True)
+class Trecho:
+    """Um trecho de barra da malha: s ao longo dela, t transversal, momento por metro das duas faces nas pontas."""
+    direcao: str
+    t: float
+    s0: float
+    s1: float
+    largura: float
+    m: dict                                       # face → maior Md nas pontas (kN·m/m, ≥ 0)
+
+
+@dataclass(frozen=True)
+class PontoCortante:
+    x: float
+    y: float
+    v: float                                      # kN/m
+    vrd1: float
+
+    @property
+    def taxa(self) -> float:
+        return self.v / self.vrd1
+
+
+@dataclass
+class Malha:
+    face: str
+    direcao: str
+    d: float
+    as_min: float                                 # cm²/m
+    bitola: float                                 # mm
+    espacamento: float                            # m
+    m_resistente: float = 0.0                     # kN·m/m
+
+    @property
+    def as_efetiva(self) -> float:
+        return _area(self.bitola) / self.espacamento
+
+
+@dataclass
+class Reforco:
+    face: str
+    direcao: str
+    s: tuple[float, float]                        # m, ao longo das barras, já com a ancoragem
+    t: tuple[float, float]                        # m, faixa transversal
+    md: float
+    as_total: float                               # cm²/m necessária
+    bitola: float
+    espacamento: float
+    quantidade: int
+    avisos: list[str] = field(default_factory=list)
+
+    @property
+    def comprimento(self) -> float:
+        return self.s[1] - self.s[0]
+
+    @property
+    def as_efetiva(self) -> float:
+        return _area(self.bitola) / self.espacamento
+
+
+@dataclass
+class Radier:
+    laje_id: str
+    nome: str
+    solo: Solo
+    trechos: list[Trecho]
+    malhas: list[Malha]
+    reforcos: list[Reforco]
+    cortante: PontoCortante | None                # o ponto que governa
+    puncao: list
+    peso_aco: float                               # kg, sem emendas nem perdas
+    volume: float                                 # m³
+    avisos: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return (self.solo.taxa is not None and self.solo.taxa <= 1.0 + 1e-9 and self.solo.descolada <= 1e-9
+                and self.solo.distorcao <= DISTORCAO_LIMITE and (self.cortante is None or self.cortante.taxa <= 1.0 + 1e-9)
+                and all(p.ok for p in self.puncao) and not any(r.avisos for r in self.reforcos))
+
+    def malha(self, face: str, direcao: str) -> Malha:
+        return next(m for m in self.malhas if (m.face, m.direcao) == (face, direcao))
+
+
+def _area(bitola: float) -> float:
+    from estructo.lajes.dimensionamento import area_barra
+    return area_barra(bitola)
+
+
+def _barras_da_laje(snap, laje_id: str) -> list:
+    from estructo.lajes.esforcos import _direcao
+    return [b for b in snap.barras if b.tipo == "grelha_laje" and b.origem[0].elemento_id == laje_id and _direcao(b)
+            and (b.largura_tributaria or 0) > 0]
+
+
+# --- 1 e 2: solo ------------------------------------------------------------------------------------------------------
+def areas_da_malha(snap, laje) -> dict[tuple[float, float], float]:
+    """(x, y) → m² dos nós da `laje` na grelha da planta, pela regra que dá a rigidez à mola (`grelha.area_de_influencia`, D-2092 e
+    D-2810). Só para o «BEL», que traz o k por nó e não o coeficiente do solo."""
+    from estructo.analitico import grelha as gr
+    nos = {n.id: (n.x, n.y) for n in snap.nos}
+    lados = defaultdict(list)
+    for b in _barras_da_laje(snap, laje.id):
+        (xi, yi), (xj, yj) = nos[b.no_i], nos[b.no_j]
+        c = math.hypot(xj - xi, yj - yi)
+        if c > 0.0:
+            for n, outro in ((b.no_i, b.no_j), (b.no_j, b.no_i)):
+                lados[n].append(((xj - xi) / c, (yj - yi) / c, c, outro))
+    contorno = [tuple(q[:2]) for q in laje.contorno]
+    return {_chave(nos[n]): gr.area_de_influencia(gr.lados_ate_a_borda(z, nos, contorno)) for n, z in lados.items()}
+
+
+def _chave(p) -> tuple[float, float]:
+    return round(p[0], 3), round(p[1], 3)
+
+
+def _tem_vento(snap, comb) -> bool:
+    tipos = {c.id: c.tipo for c in snap.casos}
+    return any(f and tipos.get(caso) == cb.VENTO for caso, f in comb.parcelas)
+
+
+def ler_solo(proc, laje, solo, admissivel: float | None = None, origem: str = "", pilares=()) -> Solo:
+    """As molas do solo da `laje` em `proc` (snapshot, resultados e combinações). `solo`: o kv (kN/m³) ou, no «BEL», as
+    `areas_da_malha`. `pilares`: [(nome, (x, y))]."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.analitico.grelha import MOTIVO_BASE_ELASTICA
+    snap = proc.snapshot
+    molas = {v.no: float(dict(v.molas)["UZ"]) for v in snap.vinculos
+             if any(o.motivo == MOTIVO_BASE_ELASTICA and o.elemento_id == laje.id for o in v.origem)}
+    if not molas:
+        raise ValueError(f"{laje.nome}: sem molas do solo no modelo.")
+    combs = [c for c in proc.combinacoes if c.finalidade == cb.CARACTERISTICA]
+    if not combs:
+        raise ValueError("Sem combinação característica para verificar o solo.")
+    xy = {n.id: (n.x, n.y) for n in snap.nos}
+    areas = {n: solo[_chave(xy[n])] if isinstance(solo, dict) else k / solo for n, k in molas.items()}
+    tensoes, recalques = {n: {} for n in molas}, {n: {} for n in molas}
+    for c in combs:
+        cm.conferir(proc.resultados, c)
+        for n, k in molas.items():
+            w = -sum(f * float(proc.resultados[caso].deslocamentos[n][2]) for caso, f in c.parcelas)
+            recalques[n][c.nome] = w
+            tensoes[n][c.nome] = k * w / areas[n]
+    nos = tuple(NoSolo(*xy[n], areas[n], tensoes[n], recalques[n]) for n in molas)
+    maxima, comb = max((v, c) for n in nos for c, v in n.tensao.items())
+    total = sum(n.area for n in nos)
+    taxa = None if not admissivel else max(max(n.tensao[c.nome] for n in nos) / (admissivel * (FATOR_VENTO_BASE if _tem_vento(snap, c) else 1.0))
+                                           for c in combs)
+    distorcao, par = _distorcao(nos, combs, pilares)
+    w = [v for n in nos for v in n.recalque.values()]
+    return Solo(nos, admissivel, origem, maxima, comb, min(v for n in nos for v in n.tensao.values()), taxa,
+                {c.nome: sum(n.tensao[c.nome] * n.area for n in nos) / total for c in combs}, max(w), min(w), distorcao, par,
+                max(sum(n.area for n in nos if n.tensao[c.nome] < -1e-6) for c in combs) / total)
+
+
+def _distorcao(nos, combs, pilares) -> tuple[float, tuple[str, str]]:
+    """A maior diferença de recalque entre dois pilares ÷ a distância entre eles. O recalque do pilar é o do nó mais perto."""
+    perto = [(nome, p, min(nos, key=lambda n: math.dist(p, (n.x, n.y)))) for nome, p in pilares]
+    pior = (0.0, ("", ""))
+    for i, (a, pa, na) in enumerate(perto):
+        for b, pb, nb in perto[i + 1:]:
+            vao = math.dist(pa, pb)
+            if vao > pg.TOL:
+                pior = max(pior, (max(abs(na.recalque[c.nome] - nb.recalque[c.nome]) for c in combs) / vao, (a, b)))
+    return pior
+
+
+# --- 3 e 4: esforços ---------------------------------------------------------------------------------------------------
+def _fora_dos_pilares(p, q, poligonos) -> tuple[float, float] | None:
+    """(u0, u1) do trecho p-q fora das seções dos pilares, 0 a 1; None se está todo dentro. O pilar corta só uma ponta: a malha tem nó
+    no centro dele; atravessando sem nó, fica o trecho inteiro."""
+    u0, u1 = 0.0, 1.0
+    for poli in poligonos:
+        dentro_p, dentro_q = (pg.ponto_no_poligono(z, poli) == pg.DENTRO for z in (p, q))
+        if dentro_p and dentro_q:
+            return None
+        if dentro_p or dentro_q:
+            a, b = 0.0, 1.0
+            for _ in range(40):                    # a face, por bissecção
+                m = (a + b) / 2.0
+                z = (p[0] + m * (q[0] - p[0]), p[1] + m * (q[1] - p[1]))
+                a, b = (m, b) if (pg.ponto_no_poligono(z, poli) == pg.DENTRO) == dentro_p else (a, m)
+            u0, u1 = (max(u0, b), u1) if dentro_p else (u0, min(u1, a))
+    return (u0, u1) if u1 - u0 > 1e-6 else None
+
+
+def ler_esforcos(proc, laje, poligonos):
+    """(trechos com o momento das duas faces, [(x, y, v)] da cortante nos nós), envoltória de ELU."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.lajes.esforcos import _direcao, larguras_das_secoes
+    from estructo.lajes.wood_armer import TorcaoDaGrelha
+    snap = proc.snapshot
+    combs = [c for c in proc.combinacoes if c.finalidade == cb.ELU]
+    if not combs:
+        raise ValueError("Sem combinação de ELU.")
+    torcao, bases = TorcaoDaGrelha(proc), larguras_das_secoes(snap)
+    casos = sorted({caso for c in combs for caso, _f in c.parcelas})
+    trechos, cortantes = [], []
+    for b in _barras_da_laje(snap, laje.id):
+        ests = cm.estacoes(snap, b.id)
+        ests = [ests[0], ests[-1]]
+        p, q = (cm.ponto_da_estacao(snap, e)[:2] for e in ests)
+        fora = _fora_dos_pilares(p, q, poligonos)
+        if fora is None:
+            continue
+        base = bases.get(b.id, float(b.largura_tributaria))
+        por_caso = {caso: cm.esforcos_nas_estacoes(snap, proc.resultados[caso], b.id, ests) for caso in casos}
+        m, v = {f: 0.0 for f in FACES}, [0.0, 0.0]
+        for c in combs:
+            my = [-sum(f * float(por_caso[caso][k][4]) for caso, f in c.parcelas) for k in (0, 1)]
+            mt = torcao.nas_estacoes(b.id, c, ests)
+            for u in fora:                         # na face do pilar, linear entre os nós: a favor da segurança no pico
+                mu, tu = my[0] + u * (my[1] - my[0]), mt[0] + u * (mt[1] - mt[0])
+                m[INFERIOR], m[SUPERIOR] = max(m[INFERIOR], (tu + mu) / base), max(m[SUPERIOR], (tu - mu) / base)
+            for k in (0, 1):
+                v[k] = max(v[k], abs(sum(f * float(por_caso[caso][k][2]) for caso, f in c.parcelas)) / base)
+        d = _direcao(b)
+        s = [(z[0] if d == "x" else z[1]) for z in (p, q)]
+        s0, s1 = (s[0] + u * (s[1] - s[0]) for u in fora)
+        trechos.append(Trecho(d, round(p[1] if d == "x" else p[0], 4), min(s0, s1), max(s0, s1), base, m))
+        cortantes += [(*z, vz) for z, vz in zip((p, q), v)]
+    if not trechos:
+        raise ValueError(f"{laje.nome}: sem barras da laje no modelo.")
+    return trechos, cortantes
+
+
+def _distancia(p, poli) -> float:
+    if pg.ponto_no_poligono(p, poli) != pg.FORA:
+        return 0.0
+    return min(pg.distancia_ponto_segmento(p, a, b) for a, b in zip(poli, poli[1:] + poli[:1]))
+
+
+# --- 6: armadura -------------------------------------------------------------------------------------------------------
+def _altura_util(par, h: float, direcao: str, bitola: float, externa: float) -> float:
+    """x na camada de fora, y por dentro dela (`externa`: a bitola da camada de fora, mm)."""
+    return h - par.cobrimento - (externa / 1000.0 if direcao == "y" else 0.0) - bitola / 2000.0
+
+
+def _malha(face: str, direcao: str, h: float, par, externa: float) -> Malha:
+    """A menor malha que cobre a armadura mínima (Md,mín e ρmín, 17.3.5.2.1), s ≤ 20 cm e ≤ 2h (20.1)."""
+    from estructo.lajes import dimensionamento as dm
+    s_max = min(0.20, 2.0 * h)
+    for phi in par.bitolas:
+        d = _altura_util(par, h, direcao, phi, externa or phi)
+        minima = max(dm.rho_min_tabela(par.fck) * h * 1e4, dm.as_flexao(dm.md_minimo(h, par), h, d, par.fck_flexao, par.fyk_flexao))
+        s = min(math.floor(_area(phi) / minima * 100.0 + 1e-9) / 100.0, s_max)
+        if s >= 0.15 or (phi == par.bitolas[-1] and s >= par.espacamento_minimo):      # sobra espaço para o reforço no meio
+            m = Malha(face, direcao, d, minima, phi, s)
+            m.m_resistente = _momento_resistente(m.as_efetiva, d, par)
+            return m
+    raise ValueError(f"A armadura mínima não cabe em uma camada de ø{par.bitolas[-1]:g}: laje espessa demais para esta verificação.")
+
+
+def _momento_resistente(as_: float, d: float, par) -> float:
+    """kN·m/m: MRd = As·fyd·(d − 0,4x), 0,8x·0,85·fcd = As·fyd por metro, fck até 50 MPa e aço escoando (17.2.2)."""
+    f = as_ * 1e-4 * par.fyk_flexao / 1.15 * 1000.0
+    x = f / (0.8 * 0.85 * par.fck_flexao / 1.4 * 1000.0)
+    return f * (d - 0.4 * x)
+
+
+def ancoragem(bitola: float, par, face: str, h: float) -> float:
+    """m: lb = φ/4 · fyd/fbd, reta (9.4.2.4). Aderência má em cima (η2 = 0,7) quando h passa de 30 cm (9.3.1)."""
+    from estructo.lajes.cortante_rpu import fctd
+    fbd = 2.25 * (0.7 if face == SUPERIOR and h > 0.30 else 1.0) * fctd(par.fck)
+    return max(bitola / 4000.0 * (par.fyk / 1.15) / fbd, 25.0 * bitola / 1000.0)
+
+
+def _grupos(trechos: list[Trecho], face: str, limite: float, folga: float) -> list[list[Trecho]]:
+    """Os trechos com momento acima do que a malha resiste, juntos os da mesma linha ou de linhas vizinhas a menos de `folga` ao longo
+    das barras (os reforços deles se sobreporiam)."""
+    resto = [z for z in trechos if z.m[face] > limite + 1e-9]
+    grupos = []
+    while resto:
+        grupo, fila = [], [resto.pop()]
+        while fila:
+            a = fila.pop()
+            grupo.append(a)
+            perto = [b for b in resto if abs(a.t - b.t) <= max(a.largura, b.largura) + 0.01
+                     and min(a.s1, b.s1) >= max(a.s0, b.s0) - folga]
+            resto = [b for b in resto if b not in perto]
+            fila += perto
+        grupos.append(grupo)
+    return grupos
+
+
+def _faixas(grupo: list[Trecho], face: str, largura_minima: float) -> list[list[Trecho]]:
+    """O grupo repartido em faixas de linhas: a do pico (critério 0,90 e 0,05 de `lajes.faixas.agrupar`) e as dos dois lados. A lateral
+    mais estreita que `largura_minima` fica na do pico."""
+    from estructo.lajes import faixas as fx
+    linhas = defaultdict(list)
+    for z in grupo:
+        linhas[z.t].append(z)
+    fs = [fx.Faixa(zs[0].direcao, t, zs[0].largura, max(z.m[face] for z in zs)) for t, zs in sorted(linhas.items())]
+    pico = [f.coord for f in fx.agrupar(fs).zona_max]
+    lados = [[f for f in fs if f.coord < min(pico)], [f for f in fs if f.coord > max(pico)]]
+    lados = [z for z in lados if sum(f.largura for f in z) >= largura_minima]
+    proprias = {f.coord for z in lados for f in z}
+    return [[z for t in linhas if t not in proprias for z in linhas[t]], *([z for f in lado for z in linhas[f.coord]] for lado in lados)]
+
+
+def _reforco(zona: list[Trecho], face: str, malha: Malha, h: float, par, limites, externa: float) -> Reforco:
+    """Barras entre as da malha (ou duas por vão dela) que completam a As do maior momento da zona."""
+    from estructo.lajes import dimensionamento as dm
+    md = max(z.m[face] for z in zona)
+    s0, s1 = min(z.s0 for z in zona), max(z.s1 for z in zona)
+    t0, t1 = min(z.t - z.largura / 2.0 for z in zona), max(z.t + z.largura / 2.0 for z in zona)
+    (smin, smax), (tmin, tmax) = limites
+    t0, t1 = max(t0, tmin), min(t1, tmax)
+    avisos, achado = [], None
+    for esp in (malha.espacamento, malha.espacamento / 2.0):
+        livre = malha.espacamento * (0.5 if esp == malha.espacamento else 1.0 / 3.0)
+        for phi in par.bitolas:
+            if phi / 1000.0 > h / 8.0 or livre - (phi + malha.bitola) / 2000.0 < ESPACO_LIVRE:
+                continue
+            try:
+                total = dm.as_flexao(md, h, min(malha.d, _altura_util(par, h, malha.direcao, phi, externa)), par.fck_flexao, par.fyk_flexao)
+            except ValueError as exc:
+                return Reforco(face, malha.direcao, (s0, s1), (t0, t1), md, math.inf, par.bitolas[-1], esp, 0, [f"{exc}: aumente a espessura"])
+            achado = (phi, esp, total)
+            if _area(phi) / esp + malha.as_efetiva >= total - 1e-9:
+                break
+        else:
+            continue
+        break
+    else:
+        avisos.append(f"As = {achado[2]:.1f} cm²/m não cabe com uma camada: aumente a espessura")
+    phi, esp, total = achado
+    extra = malha.d + ancoragem(phi, par, face, h)            # al = d (17.4.2.2) e a ancoragem reta
+    s = max(smin, s0 - extra), min(smax, s1 + extra)
+    return Reforco(face, malha.direcao, s, (t0, t1), md, total, phi, esp, max(1, math.ceil((t1 - t0) / esp - 1e-9)), avisos)
+
+
+def _aco(reforcos) -> float:
+    """kg dos reforços."""
+    return sum(r.quantidade * r.comprimento * _massa(r.bitola) for r in reforcos)
+
+
+def _massa(bitola: float) -> float:
+    """kg/m."""
+    return _area(bitola) * 1e-4 * DENSIDADE_ACO
+
+
+def armar(trechos: list[Trecho], laje, par) -> tuple[list[Malha], list[Reforco]]:
+    h, c = float(laje.espessura), par.cobrimento
+    xs, ys = ([float(q[i]) for q in laje.contorno] for i in (0, 1))
+    limites = {"x": ((min(xs) + c, max(xs) - c), (min(ys) + c, max(ys) - c)), "y": ((min(ys) + c, max(ys) - c), (min(xs) + c, max(xs) - c))}
+    malhas, reforcos = [], []
+    for face in FACES:
+        externa = 0.0                                # a maior bitola da camada de fora, conhecida depois da direção x
+        for direcao in ("x", "y"):
+            malha = _malha(face, direcao, h, par, externa)
+            linhas = [z for z in trechos if z.direcao == direcao]
+            novos = []
+            folga = 2.0 * (malha.d + ancoragem(malha.bitola, par, face, h))
+            for grupo in _grupos(linhas, face, malha.m_resistente, folga):
+                junto, separado = ([_reforco(zona, face, malha, h, par, limites[direcao], externa) for zona in zonas]
+                                   for zonas in ([grupo], _faixas(grupo, face, par.faixas_largura_minima)))
+                novos += separado if _aco(separado) < (1.0 - par.faixas_economia_minima) * _aco(junto) else junto
+            externa = max([malha.bitola, *(r.bitola for r in novos)])
+            malhas.append(malha)
+            reforcos += sorted(novos, key=lambda r: (r.t, r.s))
+    return malhas, reforcos
+
+
+# --- 5: punção ---------------------------------------------------------------------------------------------------------
+def _taxa(malhas, reforcos, direcao: str, caixa, d: float) -> float:
+    """% da armadura de baixo que cruza o pilar mais 3d de cada lado (19.5.3.2), com os reforços que cobrem essa faixa."""
+    x0, x1, y0, y1 = caixa
+    (a, b), (sa, sb) = ((y0, y1), (x0, x1)) if direcao == "x" else ((x0, x1), (y0, y1))
+    a, b = a - 3.0 * d, b + 3.0 * d
+    malha = next(m for m in malhas if (m.face, m.direcao) == (INFERIOR, direcao))
+    as_ = malha.as_efetiva
+    for r in reforcos:
+        if (r.face, r.direcao) == (INFERIOR, direcao) and r.s[0] <= sa and r.s[1] >= sb:
+            as_ += r.as_efetiva * max(0.0, min(b, r.t[1]) - max(a, r.t[0])) / (b - a)
+    return min(2.0, as_ / (100.0 * 100.0 * d) * 100.0)
+
+
+
+def verificar_puncao(projeto, edificio, pav, laje, pilares, esforcos: dict, malhas, reforcos, par) -> tuple[list, list[str]]:
+    """([PuncaoPilar], avisos). `esforcos`: pilar → [(combinação de ELU, N, Mx, My)], a ação do pilar no radier (kN, kN·m, eixos globais)."""
+    from estructo.puncao import do_modelo as dm
+    from estructo.puncao.calcpunc import calculo as calc
+    from estructo.puncao.calcpunc import detalhamento as dt
+    from estructo.puncao.calcpunc import parametros as pp
+    armadura = str(dm._crit(projeto, edificio, "puncao_armadura", pav.id))
+    tipo, estilo = dm.ARMADURAS[armadura]
+    phi = float(dm._crit(projeto, edificio, "puncao_bitola", pav.id))
+    minima = str(dm._crit(projeto, edificio, "puncao_armadura_minima", pav.id))
+    crit = pp.Criterios(kn_por_tf=dm.KN_POR_TF, gama_f=1.0, fyk=par.fyk, rho_das_barras=False, detalhe_estribo=estilo,
+                        armadura_obrigatoria=minima in dm.ARMADURA_MINIMA,
+                        obrigatoria_modo=dm.ARMADURA_MINIMA.get(minima, pp.OBRIGATORIA_CONTORNO))
+    saida, avisos = [], []
+    for pilar, lance, poli in pilares:
+        try:
+            cp, centro, ang = dm.pilar_calcpunc(pilar, poli, lance)
+            # tração no pilar não punciona
+            es = [dm.EsforcoPilar(nome, n, my, -mx) for nome, n, mx, my in esforcos.get(pilar.id, ()) if n > 0.0]
+            if not es:
+                raise dm.ErroPuncao(f"{pilar.nome}: sem compressão nas combinações de ELU, punção não verificada")
+            es = dm.girar_esforcos(es, ang)
+            caixa_g = dm._caixa(poli)
+            local = [dm._girar(q, -ang, centro) for q in poli] if ang else poli
+            caixa = dm._caixa(local)
+            maior = max(r.bitola for r in (*malhas, *(r for r in reforcos if r.face == INFERIOR)))
+            dx, dy = dm.alturas_uteis(laje.espessura * 100.0, par.cobrimento * 100.0, maior, phi if tipo == pp.ESTRIBO else None)
+            d = (dx + dy) / 200.0
+            rho = [_taxa(malhas, reforcos, z, caixa_g, d) for z in ("x", "y")]
+            if ang:
+                rho = [min(rho)] * 2                 # barras globais num pilar girado (D-506)
+            cp.posicao = dm.posicao(pav, caixa, d, ang, centro)
+            if cp.circular and cp.posicao != "interno":
+                raise dm.ErroPuncao(f"{pilar.nome}: pilar circular só interno no CalcPunc")
+            entrada = calc.Entrada(cp, calc.Laje(h=laje.espessura * 100.0, dx=dx, dy=dy, fck=par.fck, rho_x=rho[0], rho_y=rho[1],
+                                                 cobrimento=par.cobrimento * 100.0),
+                                   dm.carregamentos(es, cp.livres), calc.ArmaduraPuncao(tipo, phi),
+                                   dm.furos_perto(laje, centro, caixa, d, ang), crit)
+            p = dm.PuncaoPilar(pilar.id, pilar.nome, pav.id, laje.id, cp.posicao, centro, entrada, es, angulo=ang)
+            p.resultado = calc.calcular(entrada)
+            p.detalhamento = dt.detalhar(p.resultado)
+            saida.append(p)
+        except ValueError as exc:                    # ErroPuncao é ValueError
+            avisos.append(str(exc))
+    return saida, avisos
+
+
+def _alcance_da_puncao(p) -> float:
+    """m da face do pilar ao último contorno verificado à punção (C″, quando há armadura)."""
+    arm = p.resultado.armadura
+    return max((c.r for c in arm.contornos), default=0.0) / 100.0 if arm is not None else 0.0
+
+
+# --- o radier inteiro --------------------------------------------------------------------------------------------------
+def _peso(laje, malhas, reforcos, area: float) -> float:
+    return sum(_massa(m.bitola) / m.espacamento * area for m in malhas) + _aco(reforcos)
+
+
+def dimensionar(projeto, edificio, pav, laje, proc, esforcos: dict, solo, admissivel: float | None = None, origem: str = "") -> Radier:
+    """O radier pela análise pronta `proc` (snapshot, resultados, combinações com ELU e característica). `solo`: ver
+    `ler_solo`."""
+    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.lajes import processamento as lp
+    from estructo.lajes.cortante_rpu import vrd1
+    par = replace(lp.parametros(projeto, edificio, pav), bitolas=BITOLAS)
+    h = float(laje.espessura)
+    contorno = [tuple(map(float, q[:2])) for q in laje.contorno]
+    pilares = []
+    for p in edificio.pilares:
+        trecho = _primeiro_trecho(edificio, p)
+        if trecho is None or trecho.base.pavimento_id != pav.id:
+            continue
+        lance = p.lance(trecho.topo.pavimento_id)
+        poli = [tuple(q[:2]) for q in contorno_do_pilar(p, lance)]
+        if pg.ponto_no_poligono(pg.centroide(poli), contorno) != pg.FORA:
+            pilares.append((p, lance, poli))
+    solo = ler_solo(proc, laje, solo, admissivel, origem, [(p.nome, pg.centroide(poli)) for p, _l, poli in pilares])
+    trechos, cortantes = ler_esforcos(proc, laje, [poli for *_r, poli in pilares])
+    malhas, reforcos = armar(trechos, laje, par)
+    puncao, avisos = verificar_puncao(projeto, edificio, pav, laje, pilares, esforcos, malhas, reforcos, par)
+    # cortante: a menor d e a menor taxa das malhas de baixo; k = 1,6 − d, no mínimo 1 (toda a malha chega ao apoio)
+    dv = min(m.d for m in malhas)
+    resistente = vrd1(dv, par.fck, 0.0, min(m.as_efetiva for m in malhas) / (1e4 * dv), max(1.0, 1.6 - dv))
+    alcance = {p.pilar_id: _alcance_da_puncao(p) for p in puncao}
+    regioes = [(poli, max(2.0 * dv, alcance.get(p.id, 0.0))) for p, _l, poli in pilares]
+    pontos = [PontoCortante(x, y, v, resistente) for x, y, v in cortantes if all(_distancia((x, y), poli) >= r - 1e-9 for poli, r in regioes)]
+    if solo.admissivel is None:
+        avisos.append("tensão admissível não informada e sem sondagem: a tensão no solo não foi verificada")
+    if solo.descolada > 1e-9:
+        avisos.append(f"o radier levanta em {solo.descolada * 100:.0f}% da área; a análise é linear e as tensões do resto aumentam".replace(".", ","))
+    area = pg.area(contorno) - sum(pg.area([tuple(q[:2]) for q in f]) for f in laje.furos)
+    return Radier(laje.id, laje.nome, solo, trechos, malhas, reforcos, max(pontos, key=lambda p: p.taxa, default=None), puncao,
+                  _peso(laje, malhas, reforcos, area), area * h, avisos)
+
+
+def _primeiro_trecho(edificio, pilar):
+    from estructo.modelo.elementos import trechos_do_pilar
+    trechos = trechos_do_pilar(edificio, pilar)
+    return trechos[0] if trechos else None
+
+
+def _kv(projeto, edificio, pav, laje):
+    """(`kv_nspt.KvLaje`, SEM_SONDAGEM ou None; regra da tensão), pelos critérios da grelha."""
+    from estructo.puncao.do_modelo import _crit
+    c = {k: _crit(projeto, edificio, f"grelha_base_elastica_{k}", pav.id) for k in ("correlacao_kv", "faixa_nspt", "prof_nspt", "tensao_nspt")}
+    return kv_nspt.kv_da_laje(edificio, laje, float(pav.cota), c["correlacao_kv"], c["faixa_nspt"], float(c["prof_nspt"]), c["tensao_nspt"]), c["tensao_nspt"]
+
+
+def _do_solo(projeto, edificio, pav, laje):
+    kv, _regra = _kv(projeto, edificio, pav, laje)
+    if isinstance(kv, kv_nspt.KvLaje):
+        return kv.kv
+    from estructo.analitico import grelha as gr
+    return areas_da_malha(gr.gerar(projeto, edificio, pav, 1, float(pav.cota)), laje)
+
+
+def tensao_admissivel(projeto, edificio, pav, laje) -> tuple[float | None, str]:
+    """(kPa, origem): a digitada na laje ou a do NSPT, pela mesma regra que dá o coeficiente do solo (D-2092)."""
+    digitada = float(laje.base_elastica_tensao_admissivel or 0.0)
+    if digitada > 0.0:
+        return digitada, "digitada"
+    r, regra = _kv(projeto, edificio, pav, replace(laje, base_elastica_kv=0.0, base_elastica_nspt=True))
+    if r is None or r == kv_nspt.SEM_SONDAGEM:
+        return None, ""
+    return r.sigma, f"{regra}, N médio {r.sondagem.n_medio:.1f} da sondagem {r.sondagem.sondagem}"
+
+
+def do_edificio(projeto, edificio, portico=None) -> list[Radier]:
+    """Os radiers do edifício. Modelo VI: a laje dentro do pórtico, com o vento e a 2ª ordem global; Modelo IV: a grelha da planta, só
+    com as cargas verticais (aviso)."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    from estructo.vigas import processamento as vp
+    alvos = [(pav, laje) for pav in edificio.pavimentos for laje in pav.lajes if kv_nspt.no_solo(laje)]
+    if not alvos:
+        return []
+    portico = portico if portico is not None else pm.portico_resolvido(projeto, edificio, "radier")
+    snap, resultados, combs = portico[:3]
+    mapa, resultados, avisos2 = pm.segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs, portico=portico)
+    esforcos = defaultdict(list)
+    elu = [c for c in combs if c.finalidade == cb.ELU]
+    base: dict = {}
+    for e in cm.esforcos_de_pilares(snap, resultados, elu, mapa):
+        if e.estacao == "base" and e.cota <= base.get((e.pilar, e.combinacao), (math.inf,))[0]:
+            base[(e.pilar, e.combinacao)] = (e.cota, e)
+    for (pilar, nome), (_cota, e) in base.items():
+        esforcos[pilar].append((nome, e.N, e.Mx, e.My))
+    saida = []
+    for pav, laje in alvos:
+        if edificio.modelo_estrutural == "VI":
+            proc = SimpleNamespace(snapshot=snap, resultados=resultados,
+                                   combinacoes=[mapa[c.nome][0] if c.nome in mapa else c for c in combs])
+        else:
+            proc = vp.resolver_grelha(projeto, edificio, pav.id, portico=portico)
+        r = dimensionar(projeto, edificio, pav, laje, proc, esforcos, _do_solo(projeto, edificio, pav, laje),
+                        *tensao_admissivel(projeto, edificio, pav, laje))
+        r.avisos += avisos2
+        if edificio.modelo_estrutural != "VI" and any(c.tipo in cb.HORIZONTAIS for c in snap.casos):
+            r.avisos.append("Modelo IV: o vento não entra na flexão nem na tensão do solo do radier; use o Modelo VI")
+        saida.append(r)
+    return saida
+
+
+__all__ = ["BITOLAS", "Malha", "NoSolo", "PontoCortante", "Radier", "Reforco", "Solo", "Trecho", "ancoragem", "armar", "dimensionar",
+           "do_edificio", "ler_esforcos", "ler_solo", "tensao_admissivel", "verificar_puncao"]

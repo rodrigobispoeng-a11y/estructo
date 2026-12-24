@@ -15,9 +15,19 @@ from estructo.fundacoes.estacas import detalhe as de
 from estructo.modelo import comandos as cm
 from estructo.modelo import elementos as el
 from estructo.modelo.blocos import cobrimento_do_bloco
+from tests.test_portico_bloco_no_unico_d1964 import _pilar
 from tests.test_tubulao_interacao_se6b2 import conjunto, edificio
 
 FORCAS = {"PP": [(5.0, 1000.0)], "Variável": [(0.0, 0.0)]}
+
+
+def _outro(ed, nome, x, **medidas):
+    """Outro tubulão, com o pilar de 40 × 40 dele."""
+    fund = ed.pavimentos[0]
+    p = _pilar(ed, nome.replace("T", "P"), x, fund)
+    p.lances[0].b = p.lances[0].h = 0.40
+    fund.tubuloes.append(el.Tubulao(nome, origem=(x, 0.0), pilares=[p.id], escavacao="Mecânica", tensao_admissivel=300.0,
+                                    **({"fuste": 1.0, "base": 2.0, "comprimento": 6.0, "altura_base": 1.10} | medidas)))
 
 
 def _textos(doc):
@@ -37,21 +47,19 @@ def test_detalhe_com_a_armadura_da_interacao():
 
 
 def test_estribos_da_gaiola():
-    """Do cobrimento do topo ao fim da gaiola de 3,00 m: 295,5 cm a cada 20 cm, 15 estribos; sem cone na ponta."""
+    """De 4,5 + 0,8 cm do topo ao fim da gaiola de 3,00 m: 294,7 cm a cada 20 cm, 15 estribos; sem cone na ponta."""
     ed, _t, projeto, m = conjunto(FORCAS)
     res, _par = m.estaca_calculada(m.tubuloes[0].id)
     ra = m.armadura(m.tubuloes[0].id, 0).resultado
-    if ra.armadura.comprimento_m != pytest.approx(3.0) or ra.armadura.s_cm != pytest.approx(20.0):
+    if ra.armadura.n_topo or ra.armadura.phi_t_mm != 8.0 or ra.armadura.comprimento_m != pytest.approx(3.0) or ra.armadura.s_cm != pytest.approx(20.0):
         pytest.fail("o caso mudou: refazer a conta")
-    assert {marca: q for marca, _phi, q, _c in de.pecas(res, ra)}[1] == math.floor(295.5 / 20.0) + 1
+    assert {marca: q for marca, _phi, q, _c in de.pecas(res, ra)}[1] == math.floor(294.7 / 20.0) + 1
 
 
 def test_agrupa_por_armacao_e_separa_por_base():
     ed, t, projeto = edificio(modelo=0, tensao_admissivel=300.0)
-    fund = ed.pavimentos[0]
     for nome, x, base, comp in (("T2", 5.0, 2.0, 7.0), ("T3", 10.0, 1.6, 6.0)):
-        fund.tubuloes.append(el.Tubulao(nome, origem=(x, 0.0), escavacao="Mecânica", fuste=1.0, base=base, comprimento=comp, altura_base=1.10,
-                                        tensao_admissivel=300.0))
+        _outro(ed, nome, x, base=base, comprimento=comp)
     docs, avisos = tm.documentos(projeto, ed)
     assert [d.nome for d in docs] == ["T1=T2", "T3"]
     assert "VAR." in _textos(docs[0]) and "VAR." not in _textos(docs[1])
@@ -64,8 +72,8 @@ def test_carga_admissivel():
     assert tm.carga_admissivel(projeto, ed, ed.pavimentos[0], t) == pytest.approx(942.478, abs=1e-3)
     ed, t, projeto = edificio(furos=[])
     assert tm.carga_admissivel(projeto, ed, ed.pavimentos[0], t) is None
-    [_doc], [aviso] = tm.documentos(projeto, ed)
-    assert "falta a tensão admissível" in aviso
+    [_doc], [contato, aviso] = tm.documentos(projeto, ed)
+    assert "falta a tensão admissível" in aviso and "contato do pilar P1" in contato and "confira" in contato       # 5419 kN em 40 × 40
 
 
 def test_concreto_abaixo_do_minimo_sai_com_a_tarja():
@@ -108,8 +116,7 @@ def test_detalhar_pela_lista_de_tipos():
 
 def test_topos_em_niveis_diferentes_saem_separados():
     ed, _t, projeto = edificio(modelo=0, tensao_admissivel=300.0)
-    ed.pavimentos[0].tubuloes.append(el.Tubulao("T2", origem=(5.0, 0.0), escavacao="Mecânica", fuste=1.0, base=2.0, comprimento=6.0, altura_base=1.10,
-                                                desnivel_topo=1.0, tensao_admissivel=300.0))
+    _outro(ed, "T2", 5.0, desnivel_topo=1.0)
     docs, _avisos = tm.documentos(projeto, ed)
     assert [d.nome for d in docs] == ["T1", "T2"]
     assert "-1,00m" in _textos(docs[1]) and "-4,00m" in _textos(docs[1]) and "-7,00m" in _textos(docs[1])     # topo, término a 3,00 m e fundo
@@ -126,8 +133,7 @@ def test_gaiola_ate_o_fundo_respeita_o_cobrimento():
 def test_tubuloes_que_passam_a_ser_iguais_nao_contam_o_aco_duas_vezes():
     ed, _t, projeto = edificio(modelo=0, tensao_admissivel=300.0)
     fund = ed.pavimentos[0]
-    fund.tubuloes.append(el.Tubulao("T2", origem=(5.0, 0.0), escavacao="Mecânica", fuste=1.0, base=1.8, comprimento=6.0, altura_base=1.10,
-                                    tensao_admissivel=300.0))
+    _outro(ed, "T2", 5.0, base=1.8)
     cm.aplicar(ed, dt.detalhar(projeto, ed, ("tubuloes",)).diferenca)
     assert [d.nome for d in ed.documentos] == ["T1", "T2"]
     antes = sum(e.aco for e in consumo.consumo_por_elemento(ed))
@@ -140,8 +146,7 @@ def test_tubuloes_que_passam_a_ser_iguais_nao_contam_o_aco_duas_vezes():
 def test_detalhe_editado_nao_se_apaga_sozinho():
     ed, _t, projeto = edificio(modelo=0, tensao_admissivel=300.0)
     fund = ed.pavimentos[0]
-    fund.tubuloes.append(el.Tubulao("T2", origem=(5.0, 0.0), escavacao="Mecânica", fuste=1.0, base=1.8, comprimento=6.0, altura_base=1.10,
-                                    tensao_admissivel=300.0))
+    _outro(ed, "T2", 5.0, base=1.8)
     cm.aplicar(ed, dt.detalhar(projeto, ed, ("tubuloes",)).diferenca)
     t1 = next(d for d in ed.documentos if d.nome == "T1")
     t1.verificacao = vf.EDITADA

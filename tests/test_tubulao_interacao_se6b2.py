@@ -22,10 +22,13 @@ from tests.test_portico_molas_reacoes_se3e import criterio
 PESO = 25.0 * 6.126106
 
 
-def edificio(modelo=3, dois=False, furos=None, **medidas):
+def edificio(modelo=3, dois=False, furos=None, lado=0.40, **medidas):
+    """`lado` (m): o pilar quadrado; 20 cm com dois num fuste só. Era 20 cm em todos até a SE.6d, que confere o contato: 100 tf em 20 × 20 esmagam o topo."""
     ed = Edificio("SE6b2", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
     fund = ed.pavimentos[0]
     pilares = [_pilar(ed, "P1", 0.0, fund)] + ([_pilar(ed, "P2", 0.6, fund)] if dois else [])
+    for p in pilares:
+        p.lances[0].b = p.lances[0].h = 0.20 if dois else lado
     fund.tubuloes.append(el.Tubulao("T1", origem=(0.3 if dois else 0.0, 0.0), pilares=[p.id for p in pilares], escavacao="Mecânica",
                                     **({"fuste": 1.0, "base": 2.0, "comprimento": 6.0, "altura_base": 1.10} | medidas)))
     fund.sondagens += furos if furos is not None else [furo("SP-01", 3.0, 20)]

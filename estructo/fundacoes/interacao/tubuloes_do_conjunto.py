@@ -58,6 +58,7 @@ class ElementoTubulao:
     avisos: tuple[str, ...] = ()
     tipo: str = "Tubulão"
     sem_armadura: str = ""                # por que o fuste não se dimensiona
+    topo: object = None                   # SE.6d: `topo_tubulao.Topo`; None sem a carga do pilar
 
     @property
     def diametro(self) -> float:
@@ -105,6 +106,8 @@ class ElementoTubulao:
             faltas.append("recalque")
         if self.faltas:
             faltas.append("geometria")
+        if self.topo is not None and not self.topo.atende:
+            faltas.append("contato do pilar no topo")
         if self.sem_armadura:
             faltas.append("armadura do fuste")
         return ATENDE if not faltas else "Não atende: " + (", ".join(faltas[:-1]) + " e " if len(faltas) > 1 else "") + faltas[-1]

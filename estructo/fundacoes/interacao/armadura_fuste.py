@@ -12,7 +12,7 @@ na compressão ela cresce com N; na tração é constante com a linha neutra na 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -38,11 +38,12 @@ class _Winkler:
 class ArmaduraDoFuste:
     adotada: ar.Armadura | None           # None: nenhum arranjo atende
     resultado: ar.ResultadoArmadura       # as verificações da adotada; sem ela, as do arranjo inicial
+    do_topo: tuple[ar.Verificacao, ...] = ()                                    # SE.6d: contato do pilar e fretagem, no tubulão
 
     @property
     def verificacoes(self) -> list[ar.Verificacao]:
         """As da armadura; a carga admissível é a do modelo conjunto, com a média das sondagens."""
-        return [v for v in self.resultado.verificacoes if not v.item.startswith(("Compressão: Fz", "Tração geotécnica"))]
+        return [v for v in self.resultado.verificacoes if not v.item.startswith(("Compressão: Fz", "Tração geotécnica"))] + list(self.do_topo)
 
     @property
     def texto(self) -> str:
@@ -51,7 +52,8 @@ class ArmaduraDoFuste:
             return "Não dimensiona"
         from estructo.unidades import formatar_numero as n
         return (f"{a.n_barras} ø{n(a.phi_l_mm, 1 if a.phi_l_mm % 1 else 0)} L = {n(a.comprimento_m, 2)} m, estribo "
-                f"ø{n(a.phi_t_mm, 1 if a.phi_t_mm % 1 else 0)} c/{n(a.s_cm, 0)}")
+                f"ø{n(a.phi_t_mm, 1 if a.phi_t_mm % 1 else 0)} " + (f"{a.n_topo} c/{n(a.s_topo_cm, 1 if a.s_topo_cm % 1 else 0)} no topo e " if a.n_topo else "")
+                + f"c/{n(a.s_cm, 0)}")
 
 
 def pontos_do_fuste(esforcos, topo: float, gama_f: float) -> list[Ponto]:
@@ -86,10 +88,10 @@ def que_governam(pontos, d: float) -> list[Ponto]:
 
 
 def dimensionar(res, par, casos, nk_max: float, nk_min: float, comprimento: float, cobrimento_cm: float = ar.COBRIMENTO_PADRAO_CM,
-                bitolas=None, barras_min: int = 6) -> ArmaduraDoFuste:
+                bitolas=None, barras_min: int = 6, do_topo=None, bitolas_estribo=None) -> ArmaduraDoFuste:
     """`res`: a estaca calculada (`fundacalc.calculo.Resultado`). `casos`: [`EsforcosFuste` de cálculo], da estaca ou de todas as do bloco. `nk_max` e
     `nk_min` (kN): as cargas características da cabeça; com tração a armadura vai até a ponta. `comprimento` (m): o mínimo da gaiola.
-    `bitolas`: as longitudinais permitidas (None: todas as do motor)."""
+    `bitolas`: as longitudinais permitidas (None: todas as do motor). `do_topo` (`topo_tubulao.Topo`): no tubulão, a fretagem entra nos estribos."""
     gama_f, topo = par.tipos[res.estaca.tipo]["gama_f"], res.estaca.topo
     por_no: dict[float, list[Ponto]] = {}
     fim = comprimento
@@ -107,7 +109,36 @@ def dimensionar(res, par, casos, nk_max: float, nk_min: float, comprimento: floa
     wk = _Winkler(tuple(p for _s, nos in sorted(por_no.items()) for p in que_governam(nos, res.geometria.d)))
     cargas = ar.Cargas(fz=nk_min if nk_min < 0.0 else nk_max)
     adotada = ar.armadura_minima(res, base, par, cargas, wk, bitolas)
+    if do_topo is not None:
+        return com_o_topo(res, par, cargas, adotada, base, do_topo, wk, bitolas_estribo)
     return ArmaduraDoFuste(adotada, ar.verificar(res, adotada or base, par, cargas, wk))
+
+
+def verificacoes_do_topo(topo, a, fuste: float) -> tuple[ar.Verificacao, ...]:
+    """SE.6d: `topo` (`topo_tubulao.Topo`) com a gaiola `a`; None: só o contato."""
+    from estructo import unidades as un
+    from estructo.fundacoes import topo_tubulao as tt
+    n = un.formatar_numero
+    saida = [ar.Verificacao(f"Contato do pilar {c.pilar} no topo do fuste: σ máxima", f"{n(c.sigma / 1000.0, 1)} MPa" + (f" ({c.combinacao})" if c.combinacao else ""),
+                            f"≤ {n(c.limite / 1000.0, 1)} MPa ({n(c.fator, 2)}·fcd)", c.atende, "NBR 6118, 21.2.1") for c in topo.contatos]
+    if a is not None:
+        tem, pede = tt.as_da_fretagem(a, fuste), tt.as_necessaria(topo.tracao)
+        saida.append(ar.Verificacao(f"Fretagem: estribos em {n(100.0 * fuste, 0)} cm do topo", f"{n(tem, 2)} cm²",
+                                    f"≥ {n(pede, 2)} cm² (T = {n(un.em_apresentacao(topo.tracao, 'forca'), 1)} {un.unidade_de_apresentacao('forca')})",
+                                    tem >= pede - 1e-6, "Mörsch; NBR 6118, 21.2"))
+    return tuple(saida)
+
+
+def com_o_topo(res, par, cargas, adotada, base, topo, wk=None, bitolas_estribo=None) -> ArmaduraDoFuste:
+    """SE.6d: a `adotada` com os estribos da fretagem do topo do tubulão e as verificações dele. Sem estribo que leve a tração, `adotada` None."""
+    from estructo.fundacoes import topo_tubulao as tt
+    fuste, final = res.geometria.d, None
+    if adotada is not None:
+        if not adotada.comprimento_m:
+            adotada = replace(adotada, comprimento_m=ar.verificar(res, adotada, par, cargas, wk).comp_adotado)
+        final = tt.estribos(adotada, fuste, topo.tracao, lambda a: all(v.ok for v in ar.verificar(res, a, par, cargas, wk).verificacoes
+                                                                      if not v.item.startswith("Compressão: Fz")), bitolas_estribo)
+    return ArmaduraDoFuste(final, ar.verificar(res, final or adotada or base, par, cargas, wk), verificacoes_do_topo(topo, final or adotada, fuste))
 
 
 def razao(a: ArmaduraDoFuste) -> float:

@@ -6,6 +6,9 @@ A base sai sem armadura, porque tem β ≥ 60° (NBR 6122:2022, 8.2.3.6.1).
 
 A armadura é a dos esforços da interação solo-estrutura (`interacao.modelo_conjunto`), quando a fundação está agregada ao pórtico. Senão, a da
 compressão centrada com a carga admissível da base, com aviso: sem os momentos do pilar (D-2845).
+
+SE.6d (`fundacoes.topo_tubulao`, D-2846): os estribos do topo levam a fretagem da carga do pilar; tubulões com estribos diferentes no topo saem em detalhes
+separados.
 """
 from __future__ import annotations
 
@@ -16,6 +19,7 @@ from estructo.desenho.montagem import chave_natural
 from estructo.fundacoes import tubuloes as tb
 from estructo.fundacoes.estacas import detalhe as de
 from estructo.fundacoes.estacas.fundacalc import armadura as ar
+from estructo.fundacoes.interacao import armadura_fuste as af
 
 ESCALA = 50                              # o fuste de 90 cm fica no papel do tamanho da estaca de 45 cm em 1:25
 MARCA = "tubulao"                       # `aplicacao["tipo"]`
@@ -68,8 +72,22 @@ def carga_admissivel(projeto, edificio, pavimento, tubulao) -> float | None:
     return float(tensao) * mt.geometria(tubulao).area
 
 
-def _pela_carga(projeto, edificio, pavimento, tubulao, bitolas):
-    """(res, ra, par, qual carga) da compressão centrada. ValueError sem arranjo que atenda ou com concreto abaixo de C25."""
+def _topo_pela_carga(edificio, pavimento, tubulao, nd: float, fcd: float):
+    """SE.6d: o topo com `nd` (kN) centrada nos pilares, repartida pela área deles; None sem pilar."""
+    from estructo.fundacoes import topo_tubulao as tt
+    from estructo.geometria.poligonos import area
+    from estructo.modelo.blocos import secao_do_pilar
+    (x0, y0), por_id = tubulao.origem, {p.id: p for p in edificio.pilares}
+    secoes = {por_id[i].nome: tuple((float(x) - x0, float(y) - y0) for x, y in secao_do_pilar(edificio, por_id[i], pavimento.id)) for i in tubulao.pilares
+              if i in por_id}
+    total = sum(area(s) for s in secoes.values())
+    if not total:
+        return None
+    return tt.verificar({"": [tt.CargaDoPilar(nome, s, nd * area(s) / total) for nome, s in secoes.items()]}, float(tubulao.fuste), fcd)
+
+
+def _pela_carga(projeto, edificio, pavimento, tubulao, bitolas, do_escritorio):
+    """(res, `ArmaduraDoFuste`, par, qual carga) da compressão centrada. ValueError sem arranjo que atenda ou com concreto abaixo de C25."""
     from estructo.modelo import tubuloes as mt
     par, fck = tb.parametros_do_fuste(), float(tubulao.fck if tubulao.fck is not None else edificio.fck_fundacoes)
     carga = carga_admissivel(projeto, edificio, pavimento, tubulao)
@@ -85,7 +103,14 @@ def _pela_carga(projeto, edificio, pavimento, tubulao, bitolas):
     a = ar.armadura_minima(res, base, par, cargas, bitolas=bitolas)
     if a is None:
         raise ValueError(f"nenhum arranjo de barras atende com {qual}")
-    return res, ar.verificar(res, a, par, cargas), par, qual
+    nd = par.tipos[tb.TIPO]["gama_f"] * carga
+    topo = _topo_pela_carga(edificio, pavimento, tubulao, nd, 1000.0 * res.estrutural.fck / res.estrutural.gama_c)
+    if topo is None:
+        return res, af.ArmaduraDoFuste(a, ar.verificar(res, a, par, cargas)), par, qual
+    feita = af.com_o_topo(res, par, cargas, a, base, topo, bitolas_estribo=do_escritorio)
+    if feita.adotada is None:
+        raise ValueError(f"nenhum estribo leva a fretagem do topo com {qual}")
+    return res, feita, par, qual
 
 
 def documentos(projeto, edificio, conjunto=None, escala: int = ESCALA) -> tuple[list, list[str]]:
@@ -93,7 +118,8 @@ def documentos(projeto, edificio, conjunto=None, escala: int = ESCALA) -> tuple[
     from estructo.aplicacoes import impossivel_dimensionar as imp
     from estructo.desenho import ferros
     from estructo.modelo import tubuloes as mt
-    bitolas = ferros.filtrar(ar.BITOLAS_LONGITUDINAIS, ferros.bitolas_disponiveis(projeto, edificio.norma))
+    do_escritorio = ferros.bitolas_disponiveis(projeto, edificio.norma)
+    bitolas = ferros.filtrar(ar.BITOLAS_LONGITUDINAIS, do_escritorio)
     dentro = {e.id: e for e in conjunto.tubuloes} if conjunto is not None else {}
     docs, avisos, pela_carga = [], [], {}
     for pav in edificio.pavimentos:
@@ -106,10 +132,13 @@ def documentos(projeto, edificio, conjunto=None, escala: int = ESCALA) -> tuple[
                     res, par = conjunto.estaca_calculada(t.id)
                     a = conjunto.armadura(t.id, 0)
                     if a.adotada is None:
-                        raise ValueError("nenhum arranjo de barras atende aos esforços da interação solo-estrutura")
+                        raise ValueError("nenhum arranjo de barras ou de estribos atende aos esforços da interação solo-estrutura")
                     ra = a.resultado
                 else:
-                    res, ra, par, qual = _pela_carga(projeto, edificio, pav, t, bitolas)
+                    res, feita, par, qual = _pela_carga(projeto, edificio, pav, t, bitolas, do_escritorio)
+                    ra = feita.resultado
+                    avisos += [f"{t.nome}: {v.item[0].lower()}{v.item[1:]} de {v.calculado} com {qual}, limite {v.limite[2:]}; confira com a carga do pilar"
+                               for v in feita.do_topo if not v.ok]
                     pela_carga.setdefault(qual, []).append(t.nome)
             except (ValueError, KeyError, ZeroDivisionError) as erro:
                 avisos.append(f"{t.nome}: impossível dimensionar o fuste: {erro}")
@@ -117,7 +146,8 @@ def documentos(projeto, edificio, conjunto=None, escala: int = ESCALA) -> tuple[
                 continue
             g = res.tubulao
             medidas = tuple(round(v, 4) for v in (g.fuste, g.base, g.altura_base, g.rodape))
-            chave = (*medidas, round(mt.cota_do_topo(t, pav.cota), 3), res.estaca.fck, tuple(de.pecas(res, ra, 1)))
+            chave = (*medidas, round(mt.cota_do_topo(t, pav.cota), 3), res.estaca.fck, tuple(de.pecas(res, ra, 1)), ra.armadura.n_topo,
+                     ra.armadura.s_topo_cm)
             grupo = grupos.setdefault(chave, _Armacao(res, ra, par, [], set()))
             if g.comprimento > grupo.res.tubulao.comprimento:
                 grupo.res, grupo.ra, grupo.par = res, ra, par

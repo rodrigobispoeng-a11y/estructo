@@ -112,6 +112,7 @@ class Detalhe:
     c_x: int
     y_x: list[float]      # centros dos X, medidos do topo da armadura (para baixo)
     z_cone: list[float] = field(default_factory=list)  # estribos N5 no cone (cm abaixo do bloco)
+    z_est: list[float] = field(default_factory=list)   # estribos N1 (cm abaixo do fundo do bloco ou do topo do tubulão)
 
     def r_est_em(self, z: float) -> float:
         """Raio do eixo do estribo a z cm abaixo do fundo do bloco (diminui no cone)."""
@@ -138,7 +139,13 @@ def detalhe(res: calc.Resultado, ra: arm.ResultadoArmadura) -> Detalhe:
     # integral; na escavada sem fluido a armadura entra antes da concretagem e fica sem cone
     cone = CONE if res.estaca.tipo != pm.ESC_SECO and getattr(res, "tubulao", None) is None and comp >= 2 * CONE else 0.0
     r_ponta = round(0.6 * r_bar, 1)
-    n_est = int((min(comp, total) - cone) // a.s_cm) + 1 if a.s_cm > 0 else 0  # fora do bloco
+    z0 = -arranque + a.phi_t_mm / 10 if arranque < 0 else 0.0     # Estructo: no tubulão, o 1º estribo respeita o cobrimento do topo
+    n_est = int((min(comp - z0, total) - cone) // a.s_cm) + 1 if a.s_cm > 0 else 0  # fora do bloco
+    z_est = [z0 + k * a.s_cm for k in range(n_est)]
+    if a.n_topo:                                       # Estructo (SE.6d): a fretagem do topo do tubulão e, abaixo dela, o espaçamento da gaiola
+        z_est = [z0 + k * a.s_topo_cm for k in range(a.n_topo)]
+        z_est += [z_est[-1] + k * a.s_cm for k in range(1, int((comp - z_est[-1]) // a.s_cm) + 1)]
+        n_est = len(z_est)
     c_est = round(2 * math.pi * r_est)
     n_x = 0 if comp < 150 or L < X_L_MIN else max(1 if comp < 300 else 2, round(comp / 450))
     c_x = round(2 * X_PERNA + math.hypot(X_ALTURA, 2 * r_bar))
@@ -158,7 +165,7 @@ def detalhe(res: calc.Resultado, ra: arm.ResultadoArmadura) -> Detalhe:
             z_cone.append(z)
             z += a.s_cm
     return Detalhe(d, L, comp, arranque, r_est, r_bar, cone, r_ponta, n_est, c_est,
-                   round(total), len(y_x), c_x, y_x, z_cone)
+                   round(total), len(y_x), c_x, y_x, z_cone, z_est)
 
 
 def _r_anel(r_eixo_barra: float, a: arm.Armadura) -> float:
@@ -471,8 +478,8 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
         f.poli(pts, FERRO)
     # estribos em escala, do fundo do bloco para baixo (nenhum no trecho embutido no bloco)
     f.conjunto = "N1"
-    for k in range(dt.n_estribos):
-        y = min(y0, y_ct) - k * a.s_cm * fy
+    for z in dt.z_est:
+        y = y0 - z * fy
         f.linha((xc - dt.r_est * fx, y), (xc + dt.r_est * fx, y), FERRO)
     f.conjunto = "N3"
     # enrijecedores em X, com pontos de solda nas barras externas
@@ -521,6 +528,9 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     # faixas de distribuição dos estribos: N1 no fuste e N5 (diâmetro variável) no cone, com
     # o texto encostado à esquerda da linha
     faixas = [(min(y0, y_ct), y_cone, f"N1 {dt.n_estribos} C/{_n(a.s_cm)}", 2.5)]
+    if a.n_topo:                          # Estructo (SE.6d)
+        y_fr = y0 - dt.z_est[a.n_topo - 1] * fy
+        faixas = [(y_ct, y_fr, f"N1 {a.n_topo} C/{_n(a.s_topo_cm)}", 2.5), (y_fr, y_cone, f"N1 {dt.n_estribos - a.n_topo} C/{_n(a.s_cm)}", 2.5)]
     if dt.z_cone:
         faixas.append((y_cone, y_cb, f"N5 {len(dt.z_cone)} C/{_n(a.s_cm)}", 2.2))
     for ya, yb, txt, alt in faixas:
@@ -647,7 +657,7 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     f.conjunto = "N1"
     f.circulo((cx, ce), re_s, FERRO)
     f.texto(f"{dt.n_estribos} N1 Ø {phi_t}", (cx, ce - re_s - 3), 2.2, A.MIDDLE_CENTER)
-    f.texto(f"C/{_n(a.s_cm)} C={_n(dt.c_estribo)}", (cx, ce - re_s - 6.5), 2.2,
+    f.texto((f"C/{_n(a.s_topo_cm)} E " if a.n_topo else "") + f"C/{_n(a.s_cm)} C={_n(dt.c_estribo)}", (cx, ce - re_s - 6.5), 2.2,
             A.MIDDLE_CENTER)
     f.conjunto = ""
 

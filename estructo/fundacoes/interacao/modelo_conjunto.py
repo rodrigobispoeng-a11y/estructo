@@ -188,7 +188,7 @@ class ModeloConjunto:
                      for i, esf in enumerate(self.esforcos(bloco, c.nome, m)) if juntas or i == estaca]
             suas = (e,) if bloco in self._dados_tubuloes else e.estacas if juntas else (e.estacas[estaca],)
             self._guardados[chave] = armadura_fuste.dimensionar(res, par, casos, max(s.nk_max for s in suas), min(s.nk_min for s in suas), opcoes["comprimento"],
-                                                                **opcoes.get("cobrimento", {}), bitolas=opcoes["bitolas"], barras_min=opcoes["barras_min"])
+                                                                **opcoes.get("cobrimento", {}), bitolas=opcoes["bitolas"], barras_min=opcoes["barras_min"], **opcoes.get("topo", {}))
         return self._guardados[chave]
 
     def estaca_calculada(self, bloco: str):
@@ -304,9 +304,24 @@ def tem_fundacao_profunda(edificio) -> bool:
         t.pilares for pav in edificio.pavimentos for t in getattr(pav, "tubuloes", ()) or ())
 
 
-def _tubuloes(projeto, edificio, snap, modelo: ModeloConjunto, bitolas) -> None:
+def _topo_do_tubulao(edificio, pav, tubulao, acoes: dict, fuste: float, fcd: float):
+    """SE.6d: `topo_tubulao.Topo` com as cargas dos pilares na base deles, de `combinacoes.acoes_na_fundacao`."""
+    from estructo.fundacoes import topo_tubulao as tt
+    from estructo.modelo.blocos import secao_do_pilar
+    por_id, (x0, y0), secoes = {p.id: p for p in edificio.pilares}, tubulao.origem, {}
+    for i in tubulao.pilares:
+        if i in por_id:
+            secoes[i] = tuple((float(x) - x0, float(y) - y0) for x, y in secao_do_pilar(edificio, por_id[i], pav.id))
+    combs = {nome: [tt.CargaDoPilar(por_id[i].nome, s, por_pilar[i].N, por_pilar[i].Mx, por_pilar[i].My) for i, s in secoes.items() if i in por_pilar]
+             for nome, por_pilar in acoes.items()}
+    return tt.verificar({k: v for k, v in combs.items() if v}, fuste, fcd)
+
+
+def _tubuloes(projeto, edificio, portico, modelo: ModeloConjunto, bitolas, do_escritorio) -> None:
     from estructo.criterios import valor_efetivo
+    from estructo.analitico.combinacoes import acoes_na_fundacao
     from estructo.fundacoes import tubuloes as tb
+    snap, resultados = portico[:2]
     lista = [(pav, t) for _i, pav, t in mbl.tubuloes_discretizados(edificio, snap)]
     if not lista:
         return
@@ -315,6 +330,8 @@ def _tubuloes(projeto, edificio, snap, modelo: ModeloConjunto, bitolas) -> None:
     modelo.tubuloes = tuple(tubuloes_do_conjunto.elementos(
         edificio, modelo, lista, modelo._dados_tubuloes, lambda c: any(g and tipos.get(k) == cb.VENTO for k, g in c.parcelas),
         {m: mbl.fatores(projeto, edificio, m)[0] for m in modelo.modelos}))
+    acoes = acoes_na_fundacao(snap, resultados, [c for c in modelo.combinacoes if c.finalidade == cb.ELU])
+    do_modelo = {t.id: (pav, t) for pav, t in lista}
     for e in modelo.tubuloes:
         d = modelo._dados_tubuloes[e.id]
         barras = valor_efetivo("estacas_armadura_barras_min", projeto.criterios, edificio.norma, edificio=edificio.id, elemento=e.id).valor
@@ -324,7 +341,14 @@ def _tubuloes(projeto, edificio, snap, modelo: ModeloConjunto, bitolas) -> None:
             modelo.sem_armadura[e.id] = str(erro)
             modelo.tubuloes = tuple(replace(x, sem_armadura=str(erro)) if x.id == e.id else x for x in modelo.tubuloes)
             continue
+        topo, aviso = None, ()
+        try:
+            topo = _topo_do_tubulao(edificio, *do_modelo[e.id], acoes, d.geometria.fuste, 1000.0 * res.estrutural.fck / res.estrutural.gama_c)
+        except (ValueError, ZeroDivisionError, np.linalg.LinAlgError) as erro:
+            aviso = (f"contato do pilar e fretagem do topo não verificados: {erro}",)
+        modelo.tubuloes = tuple(replace(x, topo=topo, avisos=(*x.avisos, *aviso)) if x.id == e.id else x for x in modelo.tubuloes)
         modelo._gaiolas[e.id] = res, d.parametros, {"comprimento": d.parametros.tipos[tb.TIPO]["comp_arm_min"], "bitolas": bitolas, "uma_por_bloco": True,
+                                                 "topo": {"do_topo": topo, "bitolas_estribo": do_escritorio},
                                                  "barras_min": round(float(barras)), "cobrimento": {"cobrimento_cm": 100.0 * d.cobrimento} if d.cobrimento else {}}
 
 
@@ -373,5 +397,5 @@ def calcular(projeto, edificio, resolver=None) -> ModeloConjunto:
                                     ("estacas_armadura_comprimento_min", "estacas_armadura_por", "estacas_armadura_barras_min"))
         modelo._gaiolas[b.id] = todas[b.id].fonte.res, todas[b.id].fonte.par, {"comprimento": float(comprimento), "bitolas": bitolas,
                                                                           "uma_por_bloco": por == "uma por bloco", "barras_min": round(float(barras))}
-    _tubuloes(projeto, edificio, snap, modelo, bitolas)
+    _tubuloes(projeto, edificio, portico, modelo, bitolas, do_escritorio)
     return modelo

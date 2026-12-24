@@ -1564,6 +1564,9 @@ def _viga(doc) -> Colocacao:
 
 
 
+LADOS_BASE_TUBULAO = 48
+
+
 def _poligono_fase(raio: float, m: int, fase: float) -> tuple:
     """Polígono de `m` lados circunscrito ao círculo de `raio`, com o meio do primeiro lado no ângulo `fase` (rad)."""
     rv = raio / math.cos(math.pi / m)
@@ -1582,13 +1585,15 @@ def barras_estaca(dados: dict) -> tuple[list, list, set]:
     - N3 (enrijecedores em X): duas barras por X no plano das barras extremas, cada uma com as pernas X_PERNA soldadas
       por dentro das barras e a diagonal vencendo X_ALTURA; as duas do X a φ do plano uma da outra (não se cruzam);
       soldas = contato declarado.
-    Hospedeiros: o fuste (−L a 0) e o bloco fictício acima do fundo do bloco, para o arranque."""
+    Hospedeiros: o fuste (−L a 0) e o bloco fictício acima do fundo do bloco, para o arranque.
+    Tubulão (SE.6d, `dados["tubulao"]`): z = 0 no topo do fuste e o arranque negativo (a gaiola começa no cobrimento); sem bloco. A base alargada entra só
+    na vista: a gaiola fica no fuste, que é o hospedeiro até o fundo."""
     d = dados
     cm = 0.01
     n, phi_l, phi_t = int(d["n_barras"]), float(d["phi_l"]), float(d["phi_t"])
     r_bar, r_est, r_ponta = d["r_bar"] * cm, d["r_est"] * cm, d["r_ponta"] * cm
-    comp, arr, cone, s = d["comp"] * cm, d["arranque"] * cm, d["cone"] * cm, d["s"] * cm
-    aco = d["aco"]
+    comp, arr, cone = d["comp"] * cm, d["arranque"] * cm, d["cone"] * cm
+    aco, peca = d["aco"], "tubulão" if d.get("tubulao") else "estaca"
     fase = -math.pi / 2.0
     m_lados = max(n, 1) * LADOS_POR_VAO
     angs = [fase + 2.0 * math.pi * i / n for i in range(n)]
@@ -1598,7 +1603,7 @@ def barras_estaca(dados: dict) -> tuple[list, list, set]:
     def nova(marca, pts, phi, **kw):
         cont[marca] = cont.get(marca, 0) + 1
         b = b3.Barra3D(f"N{marca}#{cont[marca]}", tuple(pts), bitola=phi, aco=aco if phi > 5.0 else "60A",
-                       marca=marca, elemento="estaca", **kw)
+                       marca=marca, elemento=peca, **kw)
         barras.append(b)
         return b
     longs = []
@@ -1628,8 +1633,8 @@ def barras_estaca(dados: dict) -> tuple[list, list, set]:
     def anel(marca, r, z, phi):
         return nova(marca, [(x, y, z) for x, y in _poligono_fase(r, m_lados, fase)], phi, uso="estribo",
                     fechada=True, papel="estribo")
-    for k in range(int(d["n_estribos"])):
-        anel(1, r_est, -k * s, phi_t)
+    for z in d["z_est"] if d.get("z_est") else [k * d["s"] for k in range(int(d["n_estribos"]))]:      # sem `z_est`: detalhe de antes da SE.6d
+        anel(1, r_est, -z * cm, phi_t)
     # no cone as barras inclinam (tg α = (r_bar − r_ponta)/cone): o anel encosta nelas na perpendicular, a
     # (r_est − r_bar)/cos α do eixo na horizontal (o FundaCalc mede na horizontal; diferença de décimos de mm)
     cos_a = math.cos(math.atan2(r_bar - r_ponta, cone)) if cone > 0 else 1.0
@@ -1663,12 +1668,33 @@ def barras_estaca(dados: dict) -> tuple[list, list, set]:
         # as duas barras do X se cruzam no meio, a φ uma da outra: encostadas (amarradas/soldadas)
         contatos.add(frozenset((barras[-1].id, barras[-2].id)))
     raio = d["d"] * cm / 2.0
-    hosp = [hp.Prisma("estaca", _poligono_fase(raio, m_lados, fase), d["L"] * cm, origem=(0.0, 0.0, -d["L"] * cm),
+    hosp = [hp.Prisma("fuste" if d.get("tubulao") else "estaca", _poligono_fase(raio, m_lados, fase), d["L"] * cm, origem=(0.0, 0.0, -d["L"] * cm),
                       cobrimento=d["cobrimento"] * cm, papel="fundacao")]
+    if d.get("tubulao"):
+        base = _base_do_tubulao(d["tubulao"], d["cobrimento"] * cm)
+        return barras, hosp + ([base] if base is not None else []), contatos
     m = raio + FOLGA_FUNDACAO
     hosp.append(hp.Prisma("bloco", ((-m, -m), (m, -m), (m, m), (-m, m)), arr + FOLGA_FUNDACAO,
                           origem=(0.0, 0.0, 0.0), cobrimento=d["cobrimento"] * cm, papel="fundacao"))
     return barras, hosp, contatos
+
+
+def _base_do_tubulao(t: dict, cobrimento: float):
+    """SE.6d: a base alargada (m), do fundo do tubulão até o fuste, como `MalhaDeVista`; None no tubulão sem alargamento."""
+    if t["base"] <= t["fuste"] + 1e-9:
+        return None
+    n, fundo, rf, rb = LADOS_BASE_TUBULAO, -t["comprimento"], t["fuste"] / 2.0, t["base"] / 2.0
+    aneis = [(rb, fundo)] + ([(rb, fundo + t["rodape"])] if t["rodape"] > 1e-9 else []) + [(rf, fundo + t["altura_base"])]
+    vert = [(r * math.cos(2.0 * math.pi * k / n), r * math.sin(2.0 * math.pi * k / n), z) for r, z in aneis for k in range(n)]
+    ultimo = (len(aneis) - 1) * n
+    tris = [(0, k + 1, k) for k in range(1, n - 1)] + [(ultimo, ultimo + k, ultimo + k + 1) for k in range(1, n - 1)]
+    arestas = []
+    for a in range(len(vert)):
+        b = a - a % n + (a + 1) % n
+        arestas.append((a, b))
+        if a < ultimo:
+            tris += [(a, b, b + n), (a, b + n, a + n)]
+    return hp.MalhaDeVista("base", tuple(vert), tuple(tris), tuple(arestas), cobrimento=cobrimento, papel="fundacao")
 
 
 def _estaca(doc) -> Colocacao:
@@ -1678,7 +1704,7 @@ def _estaca(doc) -> Colocacao:
     barras, hosp, contatos = barras_estaca(dados)
     marcas = _objetos_por_marca(doc)
     grupos = {b.id: tuple(marcas.get(b.marca, ())) for b in barras}
-    return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="estaca")
+    return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="tubulão" if dados.get("tubulao") else "estaca")
 
 
 def _no_plano(d: str, u: float, t: float, z: float) -> tuple:
@@ -3047,7 +3073,7 @@ def _dados_estaca_do_trecho(d: dict) -> dict | None:
 
 
 APLICACOES = {"viga": _viga, "sapata": _sapata, "alavanca": _alavanca, "bloco": _bloco, "muro": _muro, "pilar": _pilar,
-              "pilar_lance": _pilar_lance, "estaca": _estaca,
+              "pilar_lance": _pilar_lance, "estaca": _estaca, "tubulao": _estaca,
               "laje": _laje, "escada": _escada, "escada_especial": _escada_especial,
               "cortina": _cortina}
 

@@ -306,6 +306,8 @@ CLIQUES = {"Caixa": 2, "Cilindro": 2, "Cone": 2, "Extrusão": 3, "Revolução": 
 ATE_O_ENTER = ("Extrusão", "Varredura")    # tipos que pedem pontos até o Enter (os outros fecham no último clique)
 PARAMETRICO = "Paramétrico"                # N.4c2: o clique insere o objeto escolhido na biblioteca (vários sólidos)
 CLIQUES[PARAMETRICO] = 1
+TRELICA = "Treliça"                        # N.7b: os dois apoios primeiro, depois a janela com a geometria
+CLIQUES[TRELICA] = 2
 
 
 def campos_dos_pontos(tipo: str, pontos) -> dict[str, Any] | None:
@@ -314,7 +316,7 @@ def campos_dos_pontos(tipo: str, pontos) -> dict[str, Any] | None:
     Extrusão: os vértices do contorno (a origem fica no primeiro). Revolução: o ponto do eixo e o perfil padrão.
     Varredura (N.4c1): os pontos do caminho (a origem fica no primeiro) e a seção padrão."""
     pts = [(float(p[0]), float(p[1])) for p in pontos]
-    if tipo not in CLIQUES or tipo == PARAMETRICO or len(pts) < CLIQUES[tipo]:
+    if tipo not in CLIQUES or tipo in (PARAMETRICO, TRELICA) or len(pts) < CLIQUES[tipo]:
         return None
     if tipo == "Caixa":
         (x0, y0), (x1, y1) = pts[:2]
@@ -348,6 +350,9 @@ def objetos_dos_pontos(tipo: str, pontos) -> list[ObjetoVolumetria]:
     if tipo == PARAMETRICO:
         from estructo.modelo import parametricos as pm
         return pm.objetos_da_insercao(pontos[-1]) if pontos else []
+    if tipo == TRELICA:
+        from estructo.modelo import parametricos as pm
+        return pm.trelica_entre_pontos(pontos[0], pontos[1]) if len(pontos) > 1 else []
     obj = objeto_dos_pontos(tipo, pontos)
     return [obj] if obj is not None else []
 
@@ -417,6 +422,12 @@ def objetos_do_3d(edificio, tipo: str, pontos3d) -> tuple[str, list[ObjetoVolume
             return None
         from estructo.modelo import parametricos as pm
         return achado[0], pm.objetos_da_insercao(pts[-1][:2], pts[-1][2] - achado[1])
+    if tipo == TRELICA:                           # N.7b: a base fica na cota do primeiro ponto
+        achado = pavimento_da_cota(edificio, pts[0][2]) if pts else None
+        if achado is None or len(pts) < 2:
+            return None
+        from estructo.modelo import parametricos as pm
+        return achado[0], pm.trelica_entre_pontos(pts[0], pts[1], pts[0][2] - achado[1])
     achado = campos_do_3d(edificio, tipo, pts)
     if achado is None:
         return None

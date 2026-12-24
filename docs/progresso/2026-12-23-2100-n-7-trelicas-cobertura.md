@@ -7,6 +7,8 @@
 - A janela agora desenha o objeto escolhido com os valores da tela: a treliça de frente, os demais em isométrica.
 - Uma parte da definição pode ter a forma «Treliça»; os modelos se copiam e se editam como os outros. No IFC, cada peça leva
   o papel dela (banzo, montante ou diagonal) no atributo «Peça».
+- Botão «Treliça» na aba Volumetria: clicam-se os dois apoios, na planta ou no 3D, e só então a janela abre, com o vão e a
+  direção prontos. Ela lembra a última treliça, e a prévia aparece entre os cliques.
 - A janela pede a altura da base (vale para todo objeto paramétrico): acima do piso na planta, acima do ponto clicado
   no 3D.
 - Escalar um grupo de volumetria não o desmonta mais: as cotas acompanham, em volta do ponto mais baixo do grupo.

@@ -414,3 +414,44 @@ def inserir_no_ponto(edificio, pavimento_id: str, ponto, cota_base: float = 0.0)
                                cota_base + _insercao.cota_base,
                                _insercao.valores)
 
+
+# --- treliça por dois pontos (N.7b) ---------------------------------------------------------------
+_ultima_trelica: Insercao | None = None
+
+
+def parametro_do_vao(definicao: DefinicaoParametrica) -> str:
+    """O parâmetro que é o vão da treliça (a definição cabe entre dois pontos), ou "" se não há."""
+    nomes = {p.nome for p in definicao.parametros}
+    vaos = {str(p.dimensoes.get("vao", "")).strip() for p in definicao.partes if p.forma == TRELICA}
+    return next(iter(vaos)) if len(vaos) == 1 and vaos <= nomes else ""
+
+
+def lembrar_trelica(insercao: Insercao | None) -> None:
+    """A última treliça inserida por dois pontos: é a da prévia e a que a janela abre escolhida na próxima vez."""
+    global _ultima_trelica
+    _ultima_trelica = insercao
+
+
+def ultima_trelica() -> Insercao:
+    if _ultima_trelica is not None:
+        return _ultima_trelica
+    from estructo.modelo import trelicas_cobertura as tc
+    return Insercao(para_json(tc.definicoes()[0]))
+
+
+def vao_e_angulo(p0, p1) -> tuple[float, float]:
+    """Distância (m) e direção (rad) do primeiro ao segundo apoio."""
+    dx, dy = float(p1[0]) - float(p0[0]), float(p1[1]) - float(p0[1])
+    return math.hypot(dx, dy), math.atan2(dy, dx)
+
+
+def trelica_entre_pontos(p0, p1, cota_base: float = 0.0) -> list[ObjetoVolumetria]:
+    """Prévia: a última treliça com o vão e a direção dos dois pontos; vazio se ela não monta com esse vão."""
+    ins = ultima_trelica()
+    vao, angulo = vao_e_angulo(p0, p1)
+    try:
+        d = de_json(ins.definicao)
+        return instanciar(d, {**ins.valores, parametro_do_vao(d): vao}, (float(p0[0]), float(p0[1])), angulo,
+                          cota_base + ins.cota_base)
+    except (ValueError, TypeError, IndexError, AttributeError):
+        return []

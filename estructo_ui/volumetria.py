@@ -19,7 +19,8 @@ from estructo.propriedades import CALCULADO, ESCOLHA, NUMERO, TEXTO, DescricaoOb
 # comando da planta → id do comando no registro (ribbon, busca, repetir com Enter)
 COMANDOS = {"vol_caixa": "volumetria.caixa", "vol_cilindro": "volumetria.cilindro", "vol_cone": "volumetria.cone",
             "vol_extrusao": "volumetria.extrusao", "vol_revolucao": "volumetria.revolucao",
-            "vol_varredura": "volumetria.varredura", "vol_parametrico": "volumetria.parametrico"}
+            "vol_varredura": "volumetria.varredura", "vol_parametrico": "volumetria.parametrico",
+            "vol_trelica": "volumetria.trelica"}
 DICAS = {
     "vol_caixa": ("Caixa de volumetria", "clique dois cantos opostos da base, na planta ou no 3D (altura de 1 m; muda no painel)"),
     "vol_cilindro": ("Cilindro de volumetria", "clique o centro e um ponto da borda da base, na planta ou no 3D"),
@@ -32,6 +33,7 @@ DICAS = {
                                                       "de 20 × 20 cm; muda no painel)"),
     "vol_parametrico": ("Objeto paramétrico", "clique o ponto de inserção, na planta ou no 3D (o objeto, os valores e o "
                                               "ângulo vêm da biblioteca)"),
+    "vol_trelica": ("Treliça", "clique os dois apoios, na planta ou no 3D; depois defina a geometria na janela"),
 }
 
 
@@ -118,6 +120,7 @@ def descricao_para(objetos) -> DescricaoObjeto:
 
 ICONES = {"Caixa": "vol_caixa", "Cilindro": "vol_cilindro", "Cone": "vol_cone", "Extrusão": "vol_extrusao",
           "Revolução": "vol_revolucao", "Varredura": "vol_varredura", vol.PARAMETRICO: "vol_parametrico",
+          vol.TRELICA: "vol_trelica",
           vol.COMPOSTO: "vol_uniao"}
 
 
@@ -226,6 +229,30 @@ def preparar(janela, comando: str) -> bool:
     escolha = vp.perguntar_parametrico(janela)
     pm.definir_insercao(escolha)
     return escolha is not None
+
+
+def trelica_por_pontos(janela, edificio, pavimento_id: str, p0, p1, cota_base: float = 0.0):
+    """N.7b: com os dois apoios clicados, abre a janela das treliças (vão e direção prontos) e devolve a diferença do
+    `inserir_parametrico`; None se a janela foi cancelada. `cota_base`: a cota do clique no 3D acima do piso."""
+    from estructo.modelo import parametricos as pm
+    from estructo_ui import volumetria_parametricos as vp
+    if pm.vao_e_angulo(p0, p1)[0] <= vol.pg.TOL:
+        janela.statusBar().showMessage("Treliça: os dois apoios estão no mesmo ponto", 5000)
+        return None
+    escolha = vp.perguntar_parametrico(janela, (tuple(p0[:2]), tuple(p1[:2])))
+    if escolha is None:
+        return None
+    dif = pm.inserir_parametrico(edificio, pavimento_id, escolha.definicao, p0[:2], escolha.angulo,
+                                 cota_base + escolha.cota_base, escolha.valores)
+    pm.lembrar_trelica(escolha)
+    return dif
+
+
+def trelica_pelo_3d(janela, edificio, pontos):
+    achado = vol.pavimento_da_cota(edificio, float(pontos[0][2]))
+    if achado is None:
+        return None
+    return trelica_por_pontos(janela, edificio, achado[0], pontos[0], pontos[1], float(pontos[0][2]) - achado[1])
 
 
 def criar_pela_planta(edificio, pavimento_id: str, tipo: str, pontos):

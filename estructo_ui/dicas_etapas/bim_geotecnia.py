@@ -46,6 +46,8 @@ DICAS = {
                              "pilares, vigas, lajes, sapatas e cotas. Dois cliques numa diferença levam até ela. Não grava nada.",
     "bim.comparar_tqs": "Calcular no TQS: compara os resultados do TQS (listagens da pasta do edifício) com os do Estructo, vigas por "
                        "vão e pilares por lance, com as tolerâncias (o «Trazer resultados» já abre esta janela).",
+    "volumetria.trelica": "Clique os dois apoios, como numa viga, na planta ou no 3D. Depois a janela abre com o vão e a "
+                          "direção já preenchidos, para escolher a tipologia, os montantes e as alturas. " + CTRL_Z,
     "volumetria.selecionar_grupo": "Seleciona todos os objetos do grupo de volumetria do objeto escolhido.",
     "volumetria.desagrupar": "Desfaz o grupo de volumetria escolhido; os objetos ficam soltos. " + CTRL_Z,
     "volumetria.uniao": "Junta os sólidos selecionados num só. Os originais ficam guardados: Separar os devolve. " + CTRL_Z,

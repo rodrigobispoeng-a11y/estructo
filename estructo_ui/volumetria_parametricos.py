@@ -60,11 +60,14 @@ class SubstituirObjetosDoProjeto(QUndoCommand):
 
 
 class JanelaParametricos(QDialog):
-    """`projeto` e `executar` (recebe o `QUndoCommand`) ligam os objetos do projeto; sem eles, só escritório e exemplos."""
+    """`projeto` e `executar` (recebe o `QUndoCommand`) ligam os objetos do projeto; sem eles, só escritório e exemplos.
+    `pontos` (N.7b): os dois apoios já clicados; a lista fica só com as treliças, e o vão e a direção vêm deles."""
 
-    def __init__(self, caminho: str | Path, parent=None, projeto=None, executar=None) -> None:
+    def __init__(self, caminho: str | Path, parent=None, projeto=None, executar=None, pontos=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Objetos paramétricos")
+        self.setWindowTitle("Treliça" if pontos else "Objetos paramétricos")
+        self.pontos = pontos
+        self._ultima = pm.ultima_trelica() if pontos else None
         self.setObjectName("janelaParametricos")
         self.resize(980, 700)
         self.caminho = Path(caminho)
@@ -182,7 +185,13 @@ class JanelaParametricos(QDialog):
         botoes.addWidget(self.botao_inserir)
         botoes.addWidget(cancelar)
         coluna.addLayout(botoes)
-        self._listar()
+        if pontos:
+            self.angulo.setText(_num(round(math.degrees(pm.vao_e_angulo(*pontos)[1]), 4)))
+            self.angulo.setReadOnly(True)
+            self.angulo.setToolTip("Direção do primeiro ao segundo apoio clicado")
+            self.altura_base.setText(_num(self._ultima.cota_base))
+            self.botoes_edicao["Novo"].setVisible(False)
+        self._listar(self._ultima.definicao["nome"] if self._ultima else "")
 
     # --- lista ---------------------------------------------------------------------------------------------------
     def _biblioteca(self, origem: str) -> bp.BibliotecaParametrica:
@@ -199,13 +208,15 @@ class JanelaParametricos(QDialog):
         primeiro = alvo = None
         for origem in TITULOS_ORIGEM:
             bib = self._biblioteca(origem)
+            if self.pontos and not any(pm.parametro_do_vao(i.definicao) for i in bib.itens):
+                continue
             if not bib.itens and (origem != ORIGEM_PROJETO or self._erro(origem)):
                 continue                        # o do projeto aparece vazio: é onde o Novo cria direto nele
             raiz = QTreeWidgetItem([TITULOS_ORIGEM[origem]])
             raiz.setData(0, PAPEL_ORIGEM, origem)
             self.arvore.addTopLevelItem(raiz)
             for categoria in bib.categorias:
-                defs = bp.da_categoria(bib, categoria)
+                defs = [d for d in bp.da_categoria(bib, categoria) if not self.pontos or pm.parametro_do_vao(d)]
                 if not defs:
                     continue
                 pasta = QTreeWidgetItem([categoria])
@@ -262,9 +273,15 @@ class JanelaParametricos(QDialog):
                 self.tabela.insertRow(r)
                 limites = ("" if p.minimo is None else _num(p.minimo)) + " a " + \
                           ("" if p.maximo is None else _num(p.maximo))
-                for c, texto in enumerate((p.nome, _num(p.valor), limites.strip(" a"), p.descricao)):
+                do_vao = bool(self.pontos) and p.nome == pm.parametro_do_vao(d)
+                valor = p.valor
+                if do_vao:
+                    valor = pm.vao_e_angulo(*self.pontos)[0]
+                elif self._ultima is not None and self._ultima.definicao["nome"] == d.nome:      # repete a anterior
+                    valor = self._ultima.valores.get(p.nome, p.valor)
+                for c, texto in enumerate((p.nome, _num(valor), limites.strip(" a"), p.descricao)):
                     cel = QTableWidgetItem(texto)
-                    if c != 1:
+                    if c != 1 or do_vao:
                         cel.setFlags(cel.flags() & ~Qt.ItemIsEditable)
                     self.tabela.setItem(r, c, cel)
         self.tabela.blockSignals(False)
@@ -291,7 +308,13 @@ class JanelaParametricos(QDialog):
                 saida[nome] = pm.avaliar(texto, {})
             except ValueError as erro:
                 raise ValueError(f"{nome}: {erro}") from erro
+        d = self.definicao_atual()
+        if self.pontos and d is not None:            # a distância exata dos pontos, sem o arredondamento da tela
+            saida[pm.parametro_do_vao(d)] = pm.vao_e_angulo(*self.pontos)[0]
         return saida
+
+    def _angulo_rad(self) -> float:
+        return pm.vao_e_angulo(*self.pontos)[1] if self.pontos else math.radians(pm.avaliar(self.angulo.text(), {}))
 
     def _conferir(self) -> list | None:
         """Monta os sólidos com os valores da tela; mostra o volume ou o motivo, e liga o Inserir só se monta."""
@@ -301,7 +324,7 @@ class JanelaParametricos(QDialog):
             texto = ""
         else:
             try:
-                angulo = math.radians(pm.avaliar(self.angulo.text(), {}))
+                angulo = self._angulo_rad()
                 objetos = pm.instanciar(d, self.valores(), angulo=angulo, cota_base=pm.avaliar(self.altura_base.text(), {}))
                 volume = sum(gv.volume(o) for o in objetos)
                 texto = f"{len(objetos)} sólidos, volume {_num(round(volume, 4))} m³ (não estrutural)" + self._inclinacao(d)
@@ -326,7 +349,7 @@ class JanelaParametricos(QDialog):
         d = self.definicao_atual()
         if d is None or self._conferir() is None:
             return False
-        self.escolhido = pm.Insercao(pm.para_json(d), self.valores(), math.radians(pm.avaliar(self.angulo.text(), {})),
+        self.escolhido = pm.Insercao(pm.para_json(d), self.valores(), self._angulo_rad(),
                                      pm.avaliar(self.altura_base.text(), {}))
         self.accept()
         return True
@@ -441,8 +464,9 @@ class JanelaParametricos(QDialog):
         return nomes
 
 
-def perguntar_parametrico(janela) -> pm.Insercao | None:
+def perguntar_parametrico(janela, pontos=None) -> pm.Insercao | None:
     """Abre a janela (gancho dos testes) e devolve o objeto escolhido com os valores e o ângulo, ou None."""
-    dialogo = JanelaParametricos(caminho_da_biblioteca(janela.preferencias), janela, janela.projeto, janela._configurar)
+    dialogo = JanelaParametricos(caminho_da_biblioteca(janela.preferencias), janela, janela.projeto, janela._configurar,
+                                 pontos)
     dialogo.exec()
     return dialogo.escolhido

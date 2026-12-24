@@ -85,6 +85,9 @@ ETAPA = Etapa(8, "BIM", "vista3d", (
         GrupoRibbon("Objetos", (_g("volumetria.parametrico", "Paramétrico", "vol_parametrico",     # N.4c2
                                    palavras=("volumetria", "objeto paramétrico", "biblioteca", "mesa",
                                              "reservatório", "guarda-corpo", "perfil metálico")),
+                                _g("volumetria.trelica", "Treliça", "vol_trelica",                   # N.7b
+                                   palavras=("volumetria", "treliça", "cobertura", "tesoura", "telhado", "pratt",
+                                             "howe", "warren", "fink")),
                                 _p("volumetria.selecionar_grupo", "Selecionar grupo", "semelhantes",   # N.4c3
                                    palavras=("grupo", "objeto paramétrico", "selecionar")),
                                 _p("volumetria.desagrupar", "Desagrupar", "dividir",

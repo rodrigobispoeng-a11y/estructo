@@ -1,7 +1,7 @@
 """N.7: captura da janela dos objetos paramétricos com uma treliça de cobertura e quadro com todas as tipologias.
 
-capturar_n7.py <raiz do repo> <arquivo .png de saída> [nome da treliça]
-Sem o nome, desenha o quadro das tipologias."""
+capturar_n7.py <raiz do repo> <arquivo .png de saída> [nome da treliça] [vão]
+Sem o nome, desenha o quadro das tipologias. Com o vão, a janela é a que abre depois dos dois apoios clicados."""
 import os
 import sys
 import tempfile
@@ -20,7 +20,8 @@ if __name__ == "__main__":
     from estructo_ui.tema.qt import aplicar_tema
     aplicar_tema(app)
     if len(sys.argv) > 3:
-        j = vp.JanelaParametricos(os.path.join(tempfile.mkdtemp(), vp.NOME_ARQUIVO))
+        j = vp.JanelaParametricos(os.path.join(tempfile.mkdtemp(), vp.NOME_ARQUIVO),
+                                  pontos=((0.0, 0.0), (float(sys.argv[4]), 0.0)) if len(sys.argv) > 4 else None)
         assert j.selecionar(sys.argv[3])
     else:
         j = QWidget()

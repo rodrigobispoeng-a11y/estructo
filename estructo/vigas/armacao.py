@@ -3646,6 +3646,9 @@ def suspender(arm: ArmacaoViga, res: ResultadoViga, cargas: list[CargaIndireta],
             continue
         base = next(e for e in arm.estribos if e.vao == vao.indice and not e.suspensao)
         bw, h = (x * CM for x in ent.secao_vao(vao))                    # D-411: a seção do vão que recebe
+        if base.ramos > 2 and not base.papel:
+            # 4 ramos: cada estribo entrelaçado tem 2/3 da largura (`largura_estribo`); a suspensão abraça a face toda
+            base = dataclasses.replace(base, b=bw - 2.0 * c_cm)
         resto = cg.rd                                                   # kN que ficam para os estribos
         # zona: h da viga que recebe, h/2 de cada lado do eixo da apoiada (Figura 18.4 da emenda de 2026; decisão do
         # Eng. Rodrigo de 18/11/2026 na D-293, substitui a zona bw + h da apoiada), cortada nas faces e nas pontas

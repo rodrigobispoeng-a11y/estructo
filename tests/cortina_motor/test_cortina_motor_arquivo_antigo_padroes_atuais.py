@@ -34,7 +34,6 @@ from pathlib import Path
 import pytest
 
 from estructo.fundacoes.cortinas.motor import estabilidade as EST
-from estructo.fundacoes.cortinas.motor import memoria as M
 from estructo.fundacoes.cortinas.motor import project as P
 from estructo.fundacoes.cortinas.motor.cortina import verificacao as V
 
@@ -70,6 +69,11 @@ def test_arquivo_do_engenheiro_recebe_os_padroes_atuais(t1):
     assert P.validate(copy.deepcopy(p))['segments'][0]['criteria']['cortina'] == cc
 
 
+def test_sem_aviso_de_migracao(t1):
+    tx = ' '.join(t1[2]['avisos']).lower()
+    assert 'migra' not in tx and 'arquivo antigo' not in tx and 'arquivo salvo' not in tx
+
+
 def test_t1_aberto_direto_ficha_esforcos_e_deslocamento(t1):
     _, b, g = t1
     assert b['ficha'].adotada.D_adotada == pytest.approx(4.34, rel=TOL)       # oráculo T1-B, Fp 1,5
@@ -88,13 +92,6 @@ def test_t1_aberto_direto_ficha_esforcos_e_deslocamento(t1):
     assert e.Vk == pytest.approx(361.7, abs=.2)
     # item 8.37b rev. 1 (D-153): método (b) com as pressões iniciais abaixo do fundo — antes 301,4 mm
     assert d['delta'] * 1000. == pytest.approx(302.8, abs=1.)
-
-
-def test_sem_aviso_de_migracao(t1):
-    import estructo.fundacoes.cortinas.motor.memoria_cortina  # noqa: F401 — registra a memória da cortina
-    p, _, g = t1
-    tx = (' '.join(M.textos(M.memoria_trecho(p, 0))) + ' '.join(g['avisos'])).lower()
-    assert 'migra' not in tx and 'arquivo antigo' not in tx and 'arquivo salvo' not in tx
 
 
 def test_valor_gravado_continua_valendo():

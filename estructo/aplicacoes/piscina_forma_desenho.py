@@ -80,12 +80,6 @@ def _fora_de(linhas: list, poligonos: list, folga: float = 0.002) -> list:
     return [[(x / ESCALA_CLIPPER, y / ESCALA_CLIPPER) for x, y in q] for q in pyclipper.OpenPathsFromPolyTree(arvore)]
 
 
-def _anti_horario(poligono) -> list:
-    pts = [tuple(p) for p in poligono]
-    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:] + pts[:1]))
-    return pts if area > 0 else pts[::-1]
-
-
 def _sobre(a, b, c, d, tol: float = 1e-4) -> bool:
     """O segmento ab corre sobre cd (mesma reta e trechos que se sobrepõem)."""
     def dist(p):

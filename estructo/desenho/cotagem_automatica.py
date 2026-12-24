@@ -157,6 +157,7 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
     sol = cc.solidos(figuras)
     envolt = cc.com_bordas(sol, figuras)
     caixas = cc.caixas_de_texto(figuras, metros_por_mm)
+    divisao = cc.paineis(sol, figuras, metros_por_mm) if CADEIAS_INTERNAS in especies else None
     ocupadas = list(caixas)          # D-1486: títulos e textos de cota já postos, para deslocar os números das internas
     for ori, k, outro in (("horizontal", 0, 1), ("vertical", 1, 0)):
         base = caixa[outro]                          # y mínimo (cotas horizontais) ou x mínimo (verticais)
@@ -260,14 +261,15 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
 
         if CADEIAS_INTERNAS in especies:
             # R7 (CA.1, D-1483): cadeias corridas pelos painéis, largura dos sólidos cortados e vãos livres
-            internas = cc.cadeias_internas(sol, figuras, k, outro, metros_por_mm, caixas)
+            internas = cc.cadeias_internas(sol, figuras, k, outro, metros_por_mm, caixas, divisao=divisao)
             caixas += cc.caixas_das_cotas(internas, k, metros_por_mm)     # as da outra direção desviam dos textos
             # R8 (D-1485): todo pilar localizado nas duas direções
             medidos = {q[k] for c in saida if c.orientacao == ori for q in c.pontos[:2]}
             medidos.update(v for _p, cr in internas for cs in cr for v in cs)
             ja = [(c.pontos[2][outro], *sorted((c.pontos[0][k], c.pontos[1][k]))) for c in saida if c.orientacao == ori]
             ja += [(p_, cs[0], cs[-1]) for p_, cr in internas for cs in cr]
-            dos_pilares = cc.cadeias_dos_pilares(sol, figuras, k, outro, metros_por_mm, medidos, caixas, ja)
+            dos_pilares = cc.cadeias_dos_pilares(sol, figuras, k, outro, metros_por_mm, medidos, caixas, ja,
+                                                 divisao)
             caixas += cc.caixas_das_cotas(dos_pilares, k, metros_por_mm)
             for n, (pos, corridas) in enumerate([*internas, *dos_pilares]):
                 for j, cs in enumerate(corridas):

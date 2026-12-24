@@ -5,7 +5,7 @@ Como no programa de referência, a interação é processada e conferida antes d
 `portico_molas_dos_blocos` na fundação discretizada, sem mexer no do projeto. Os esforços saem dos deslocamentos do nó de cada bloco, caso a
 caso, nos modelos de molas mínimas e máximas.
 
-O peso do bloco, que não é carga do pórtico, entra aqui como mais um caso, no centro das cabeças e só na própria fundação, com o coeficiente do
+O peso do bloco, que não é carga do pórtico, entra aqui como mais um caso, no centro das cabeças (no bloco flexível, na malha) e só na própria fundação, com o coeficiente do
 peso próprio na combinação. O peso das estacas e a majoração da 2ª ordem global ficam de fora (D-2797).
 
 SE.6b2: os tubulões ficam em `tubuloes` (`tubuloes_do_conjunto`), com as mesmas consultas de esforços pelo id. O peso deles entra ao longo do fuste.
@@ -146,7 +146,7 @@ class ModeloConjunto:
         return self._guardados[chave]
 
     def deslocamentos(self, bloco: str, combinacao: str, modelo: str = mbl.MINIMO) -> np.ndarray:
-        """Os seis do nó do bloco na combinação (m e rad), com o peso dele."""
+        """Os seis do nó do bloco na combinação (m e rad), com o peso dele; no bloco flexível, também o peso (`Subestrutura.estado`)."""
         casos = self._fundacoes[modelo][bloco][1]
         c = self._combinacao(combinacao)
         return sum(g * casos[k] for k, g in c.parcelas) + dict(c.parcelas).get(PESO_PROPRIO, 1.0) * casos.get(PESO_DO_BLOCO, 0.0)
@@ -171,7 +171,7 @@ class ModeloConjunto:
         return next(e for e in (*self.elementos, *self.tubuloes) if e.id == ident)
 
     def recalque_em(self, bloco: str, ponto, combinacao: str, modelo: str = mbl.MINIMO) -> float:
-        """Recalque (m) do bloco rígido no `ponto` (x, y), em m no edifício."""
+        """Recalque (m) no `ponto` (x, y), em m no edifício, do bloco rígido ou de um pilar do flexível, todos presos ao nó."""
         no, u = self._fundacoes[modelo][bloco][0].subestrutura.no, self.deslocamentos(bloco, combinacao, modelo)
         w = float(-u[2] - (ponto[1] - no[1]) * u[3] + (ponto[0] - no[0]) * u[4])
         return w + float(self._do_peso(bloco, combinacao, modelo)[0]) if bloco in self._dados_tubuloes else w
@@ -284,11 +284,8 @@ def guardado(chave_: str | None) -> ModeloConjunto | None:
 
 
 def _deslocamentos_do_peso(fundacao, peso: float) -> np.ndarray:
-    """Do nó, com o peso do bloco no centro das cabeças e a fundação solta do edifício."""
-    s = fundacao.subestrutura
-    x = sum(e.x for e in s.estacas) / len(s.estacas) - s.no[0]
-    y = sum(e.y for e in s.estacas) / len(s.estacas) - s.no[1]
-    return s.deslocamentos((0.0, 0.0, -peso, -y * peso, x * peso, 0.0))
+    """Do nó, com o peso do bloco e a fundação solta do edifício."""
+    return fundacao.subestrutura.deslocamentos_do_peso(peso)
 
 
 def _secao(edificio, pilar, pavimento: str) -> tuple:
@@ -410,6 +407,7 @@ def calcular(projeto, edificio, resolver=None, checar=None) -> ModeloConjunto:
     for por_bloco in fundacoes.values():
         for _pav, b in blocos:
             f, casos = por_bloco[b.id]
+            casos.update({c: f.subestrutura.estado(u) for c, u in casos.items()})
             casos[PESO_DO_BLOCO] = _deslocamentos_do_peso(f, mbl.peso_do_bloco(b))
     dentro = {b.id for _pav, b in blocos} | {t.id for _i, _pav, t in mbl.tubuloes_discretizados(edificio, snap)}
     fora = [(d.elemento_id, d.mensagem) for d in snap.diagnosticos if d.codigo == mbl.CODIGO and d.elemento_id not in dentro]

@@ -15,6 +15,8 @@ da laje e sem repetir o peso das vigas (que o pórtico já recebe pelo `cargas.c
   resultante concentrada;
 - K.9d4: momento concentrado de uma escada na barra de viga (o da reação da escada em L, em U ou helicoidal e a torção do
   balanço): o mesmo momento na barra da viga do pórtico, no ponto mais próximo;
+- parcela da carga pontual, de cobertura, de região ou de reservatório da LAJE que a grelha pôs na ponta de uma barra de
+  viga (`cargas.PAPEL_DA_LAJE`): a mesma força e o mesmo momento na viga do pórtico, no ponto do nó;
 - S.7d: nó com apoio no muro integrado (laje ou viga apoiada no topo do fuste, `grelha.ler_muros`): carga nodal
   (`CargaNodal`) no nó do topo do muro da mesma ocorrência no pórtico mais próximo em planta;
 - S.7e2: nó com apoio no muro não integrado: a carga não vai ao pórtico; vai a `Transferencia.cargas_muros`
@@ -41,9 +43,9 @@ from dataclasses import dataclass, replace
 
 from estructo.analitico import grelha
 from estructo.analitico import esforcos_muro as esm
-from estructo.analitico import contrato as ct
+from estructo.analitico import contrato as ct, rampas
 from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
-from estructo.analitico.cargas import MOTIVO_MOMENTO_ESCADA, PAPEL_NO_PILAR
+from estructo.analitico.cargas import MOTIVO_MOMENTO_ESCADA, PAPEL_DA_LAJE, PAPEL_NO_PILAR
 from estructo.analitico.solver import nucleo as nu
 from estructo.analitico.solver import snapshot as ss
 from estructo.fundacoes.radier_estacas import inercias, tem_estaca
@@ -642,7 +644,8 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
             if m in apoio:
                 o = apoio[m].origem[0]
                 tipo = {"apoio_muro_grelha": "muro", "apoio_muro_isolado": "muro_isolado",
-                        grelha.MOTIVO_BASE_ELASTICA: "solo"}.get(o.motivo, "solo" if tem_estaca(apoio[m]) else "pilar")
+                        grelha.MOTIVO_BASE_ELASTICA: "solo", rampas.MOTIVO_APOIO_RAMPA: "solo"}.get(
+                            o.motivo, "solo" if tem_estaca(apoio[m]) else "pilar")
                 return (tipo, o.elemento_id)
         if da_viga.get(no_id):
             return ("viga", min(da_viga[no_id], key=chave_barra), no_id)
@@ -861,15 +864,20 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
             origem = tuple(replace(o, papel="carga", motivo=MOTIVO) for o in cb.origem)
             for feito in distribuir(caso, cb, b, a, d, origem):
                 saida_f, saida_m = _soma(saida_f, feito[0]), _soma(saida_m, feito[1])
-        for cc in g.cargas_concentradas:                      # K.9d4: o momento da escada na viga (o da barra de laje já
-            b = barras.get(cc.barra_id)                       # chega pelos esforços nas pontas dela)
-            if cc.caso != caso or b is None or b.tipo != "grelha_viga" or cc.origem[0].motivo != MOTIVO_MOMENTO_ESCADA:
+        for cc in g.cargas_concentradas:                      # K.9d4: o momento da escada na viga, e a parcela da carga da
+            b = barras.get(cc.barra_id)                       # laje na ponta da barra de viga (as das barras de laje já
+            if cc.caso != caso or b is None or b.tipo != "grelha_viga":      # chegam pelos esforços nas pontas delas)
+                continue
+            da_laje = cc.origem[0].papel == PAPEL_DA_LAJE
+            if not da_laje and cc.origem[0].motivo != MOTIVO_MOMENTO_ESCADA:
                 continue
             a, d = _trecho(g, b, offsets)
             comp = math.dist(a, d)
             x = _soma(a, _vezes(_sub(d, a), cc.posicao / comp)) if comp > 1e-12 else a
-            entrada_m = _soma(entrada_m, cc.momento)
-            feito = aplicar(caso, ("viga", b, None), x, (0.0, 0.0, 0.0), cc.momento, cc.id,
+            forca_cc = cc.forca if da_laje else (0.0, 0.0, 0.0)
+            entrada_f, entrada_m = _soma(entrada_f, forca_cc), _soma(entrada_m, _soma(cc.momento, _vetorial(x, forca_cc)))
+            no_cc = (b.no_i if cc.posicao <= comp / 2 else b.no_j) if da_laje else None
+            feito = aplicar(caso, ("viga", b, no_cc), x, forca_cc, cc.momento, cc.id,
                             tuple(replace(o, papel="carga", motivo=MOTIVO) for o in cc.origem))
             if feito:
                 saida_f, saida_m = _soma(saida_f, feito[0]), _soma(saida_m, feito[1])

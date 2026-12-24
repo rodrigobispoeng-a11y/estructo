@@ -34,6 +34,7 @@ from estructo import criterios as cr
 from estructo.analitico import contrato as ct
 from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
 from estructo.analitico import grelha as gr
+from estructo.analitico import rampas
 from estructo.analitico.articulacao import ponta_interna
 from estructo.fundacoes import radier_estacas as res
 from estructo.modelo import pavimento_tipo as pt
@@ -1101,6 +1102,8 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
             m.materiais.setdefault(mat.id, mat)
         da_placa = res.inercias(projeto, edificio, pav, oc)            # D-2851
         no_g = {n.id: n for n in g.nos}
+        for gid, zr in ({} if nv else rampas.cotas(edificio, pav, oc, g)).items():      # D-2910: a rampa inclinada até o patamar
+            no_g[gid] = replace(no_g[gid], z=ct.arred(zr))
         viga_do_no: dict[str, str] = {}
         for b in g.barras:
             if b.tipo == "grelha_viga" and b.origem:
@@ -1237,6 +1240,9 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
             if v.no not in mapa or any(o.motivo == "apoio_viga_grelha" for o in v.origem):
                 continue
             n = m.nos[mapa[v.no]]
+            if any(o.motivo == rampas.MOTIVO_APOIO_RAMPA for o in v.origem):      # D-2910: fica no nó, nunca num pilar perto
+                m.vinculos.append(replace(v, id=ct.id_curto("V", "vi", chave, v.id), no=n.id))
+                continue
             if any(o.motivo == gr.MOTIVO_BASE_ELASTICA for o in v.origem) or res.tem_estaca(v):
                 # BE.1 (D-2090): a mola do solo sob a laje sobre base elástica fica no nó da laje, nunca num pilar perto
                 base = next((b for b, secao in secoes.items() if _dentro(secao, n.x, n.y)), None)
@@ -1342,6 +1348,23 @@ def _com_hiperestatico_das_rpus(projeto, edificio, vi: ct.AnalysisSnapshot) -> c
     return replace(vi, engastamentos=tuple(sorted(eng, key=lambda e: e.id)))
 
 
+def _projecao_das_rampas(edificio, pavimento_id: str, ocorrencia: int, g) -> dict[str, float]:
+    """D-2910: {barra de laje da grelha: comprimento em planta / comprimento inclinado} das barras de rampa."""
+    zs = rampas.cotas(edificio, pavimento_id, ocorrencia, g)
+    if not zs:
+        return {}
+    nos = {n.id: n for n in g.nos}
+    saida = {}
+    for b in g.barras:
+        if b.tipo == "grelha_laje":
+            a, c = nos[b.no_i], nos[b.no_j]
+            plano = math.hypot(c.x - a.x, c.y - a.y)
+            dz = zs.get(c.id, c.z) - zs.get(a.id, a.z)
+            if plano > 0.0 and abs(dz) > 1e-6:
+                saida[b.id] = plano / math.hypot(plano, dz)
+    return saida
+
+
 def transferir_vi(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list, *, agregado: str, metodo: str,
                   isolar: bool):
     """VI.2b/VI.3 (ADR-0016): no Modelo VI as lajes entram no pórtico (`incorporar_lajes`) com as cargas delas nas
@@ -1365,15 +1388,25 @@ def transferir_vi(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list
         chave = (pav, k, nivel)
         lajes = {b.id for b in g.barras if b.tipo == "grelha_laje"}
         mapa = mapas.get(chave, {})
+        inclinadas = {} if nivel else _projecao_das_rampas(edificio, pav, k, g)
 
         def nova(bid):
             return ct.id_curto("B", "vi", chave, bid)
+
+        def na_rampa(c):
+            """D-2910: a carga da grelha é por metro em planta; na barra inclinada, por metro dela, com o mesmo total."""
+            f = inclinadas.get(c.barra_id)
+            if f is None:
+                return c
+            if isinstance(c, ct.CargaConcentrada):
+                return replace(c, posicao=c.posicao / f)
+            return replace(c, q=tuple(x * f for x in c.q), trecho=c.trecho and tuple(x / f for x in c.trecho))
         for c in g.cargas:
             if c.barra_id in lajes and c.caso in casos:
-                q.append(replace(c, id=ct.id_curto("Q", "vi", chave, c.id), barra_id=nova(c.barra_id)))
+                q.append(replace(na_rampa(c), id=ct.id_curto("Q", "vi", chave, c.id), barra_id=nova(c.barra_id)))
         for c in g.cargas_concentradas:
             if c.barra_id in lajes and c.caso in casos:
-                cc.append(replace(c, id=ct.id_curto("C", "vi", chave, c.id), barra_id=nova(c.barra_id)))
+                cc.append(replace(na_rampa(c), id=ct.id_curto("C", "vi", chave, c.id), barra_id=nova(c.barra_id)))
         for c in g.engastamentos:
             if c.barra_id in lajes and c.caso in casos:
                 eng.append(replace(c, id=ct.id_curto("E", "vi", chave, c.id), barra_id=nova(c.barra_id)))

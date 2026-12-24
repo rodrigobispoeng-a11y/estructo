@@ -30,19 +30,9 @@ TOL = 1e-6
 _FS_CRITERIOS = (('tombamento', 'fs_overturning'), ('deslizamento', 'fs_sliding'), ('capacidade', 'fs_bearing'))
 
 
-def nova_fase(nome: str) -> dict:
-    """Fase nova: tudo herdado (None)."""
-    return dict(nome=nome, **{k: None for k in CAMPOS})
-
-
 def fases(segment: dict) -> list:
     """Fases gravadas do trecho ([] = uma fase igual ao trecho)."""
     return segment.get('fases_muro') or []
-
-
-def nome_fase(segment: dict, k: int) -> str:
-    fs = fases(segment)
-    return fs[k]['nome'] if k < len(fs) else 'Única'
 
 
 def _do_trecho(segment: dict) -> dict:
@@ -72,53 +62,6 @@ def valores(segment: dict, k: int) -> dict:
     if out['situacao'] == 'permanente':
         out['fs'] = base['fs']             # D-216: FS próprio só na transitória
     return out
-
-
-def _cortar_topo(lista: list, corte: float) -> list:
-    """Tira `corte` (m) do topo de uma lista de camadas {thickness, ...} medida do topo para baixo."""
-    return _cortar_topo_n(lista, corte)[0]
-
-
-def _cortar_topo_n(lista: list, corte: float) -> tuple[list, int]:
-    """Como `_cortar_topo`, e quantas camadas do topo saíram inteiras (a tela edita a camada certa do perfil)."""
-    out, falta = [dict(k) for k in lista], corte
-    while out and falta > TOL:
-        t = out[0]['thickness']
-        if t <= falta + TOL:
-            falta -= t
-            out.pop(0)
-        else:
-            out[0]['thickness'] = round(t - falta, 9)
-            falta = 0.
-    return out, len(lista) - len(out)
-
-
-def segmento_fase(segment: dict, k: int) -> dict:
-    """Trecho derivado da fase k (cópia), com h_solo, β, q, NA e FS da fase. Sem fases: cópia do trecho."""
-    from estructo.fundacoes.cortinas.motor import project as _P             # import tardio: project chama validar_fases
-    s = copy.deepcopy(segment)
-    s.pop('fases_muro', None)
-    if not fases(segment):
-        return s
-    v, so = valores(segment, k), s['soil']
-    corte = so['h_soil'] - v['h_aterro']
-    if corte > TOL:
-        if so.get('perfil'):
-            so['perfil'], s['_perfil_offset'] = _cortar_topo_n(so['perfil'], corte)
-        elif so.get('layers'):
-            camadas, s['_perfil_offset'] = _cortar_topo_n(so['layers'], corte)
-            so['layers'] = camadas if len(camadas) > 1 else []
-            if len(camadas) == 1:
-                so.update(gamma=camadas[0]['gamma'], phi=camadas[0]['phi'], c=camadas[0].get('c') or 0.)
-    so['h_soil'] = v['h_aterro']
-    if so.get('perfil') is not None:
-        _P._derivar_do_perfil(s, '')
-    so['beta'] = v['beta']
-    so['q'] = v['q']
-    so['water_level'] = v['na']['y'] if v['na'] and v['na'].get('enabled') else None
-    s['criteria'] = dict(s['criteria'], **{b: v['fs'][a] for a, b in _FS_CRITERIOS})
-    s['_fase_muro'] = k
-    return s
 
 
 def validar_fases(segment: dict, w: str = '') -> None:

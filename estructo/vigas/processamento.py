@@ -84,6 +84,7 @@ class ProcessamentoGrelha:
     combinacoes: list
     vigas: dict[str, VigaProcessada] = field(default_factory=dict)
     avisos: list[str] = field(default_factory=list)
+    deslocamentos_absurdos: tuple = ()        # D-2911: diagnósticos para a Central
 
     def combinacao(self, nome: str):
         return next(c for c in self.combinacoes if c.nome == nome)
@@ -295,7 +296,9 @@ def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, p
             combs = hp.combinacoes_com_hiperestatico(combs, *hp.gamas(projeto, edificio, pav))
         avisos = [*avisos, *hp.avisos(pav)]
     resultados = {c.id: grelha.resolvido(snap, c.id) for c in snap.casos}      # = cm.resolver_casos(snap)
-    return ProcessamentoGrelha(pavimento_id, snap, resultados, list(combs), avisos=list(avisos))
+    from estructo.analitico import deslocamento_absurdo as da
+    return ProcessamentoGrelha(pavimento_id, snap, resultados, list(combs), avisos=list(avisos),
+                               deslocamentos_absurdos=da.diagnosticos(projeto, edificio, snap, resultados))
 
 
 # D-379 (29/11/2026, rodada R1 da ponte TQS × Estructo): o TQS dimensiona as vigas pelos esforços do pórtico espacial

@@ -130,12 +130,6 @@ def proporcoes_iniciais(H, tipologia='L-INT'):
 
 
 # ============================================================================= utilidades
-def _projeto_unico(segment):
-    """Projeto mínimo (1 trecho reto de 10 m) para validar um trecho pela regra do modelo."""
-    return dict(schema_version=_P.SCHEMA_VERSION, format=_P.FORMAT, name='pré-dimensionamento',
-                author='', alignment=dict(vertices=[dict(x=0., y=0.), dict(x=10., y=0.)],
-                                          closed=False),
-                segments=[segment])
 
 
 def validar_trecho(segment):

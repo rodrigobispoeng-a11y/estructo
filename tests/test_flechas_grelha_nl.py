@@ -587,10 +587,11 @@ def test_memoria_da_geometria_no_solver_da_o_mesmo_resultado(pav):
     for memoria in (nu._MEMORIA_GEOMETRIA, sn._MEMORIA_EIXOS, nu._MEMORIA_ELEMENTOS, nu._MEMORIA_RIGIDEZ):
         memoria.clear()
     frio = rodar()
-    assert nu._MEMORIA_GEOMETRIA and sn._MEMORIA_EIXOS
+    assert nu._MEMORIA_RIGIDEZ and sn._MEMORIA_EIXOS
     assert rodar() == frio
-    _L, rot, t, gl = next(iter(nu._MEMORIA_GEOMETRIA.values()))   # A1: cargas fora da geometria
+    rg = next(iter(nu._MEMORIA_RIGIDEZ.values()))                 # PG.80: em lote, a geometria sai com a rigidez
     f = next(iter(nu._MEMORIA_ELEMENTOS.values())).f
-    for m in (rot, f, t, gl):
+    _L, rot, t, gl = nu._geometria(nu.Elemento(0, 1, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0), [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0)])
+    for m in (rg.rot, rg.t, rg.gl, f, rot, t, gl):
         with pytest.raises(ValueError):
             m[0] = 1.0

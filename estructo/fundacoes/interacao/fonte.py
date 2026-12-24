@@ -157,6 +157,15 @@ class Fonte:
             self._curvas[chave] = CubicSpline(np.log(DISTANCIAS), np.array(self.recalques(DISTANCIAS, cota, fundo)), axis=1)
         return tuple(self._curvas[chave](np.log(np.clip(distancias, DISTANCIAS[0], DISTANCIAS[-1]))))
 
+    def no_terreno(self, centro, diametro: float, cargas, pontos, cota: float) -> np.ndarray:
+        """Recalque (m), [caso, ponto], que a estaca em `centro` com as `cargas` (kN) causa na `cota`. A menos de meio diâmetro do eixo vale o da
+        borda do fuste; a estaca tracionada não levanta as vizinhas."""
+        q = np.maximum(np.asarray(cargas, dtype=float), 0.0)
+        na_ponta = q * self.pela_ponta(q)
+        d = np.maximum(np.hypot(pontos[:, 0] - centro[0], pontos[:, 1] - centro[1]), diametro / 2.0)
+        pelo_atrito, pela_ponta = self.recalques_ao_longe(d, cota)
+        return np.outer(q - na_ponta, pelo_atrito) + np.outer(na_ponta, pela_ponta)
+
     def encurtamento(self) -> tuple[float, float]:
         """m/kN do fuste, da cabeça à ponta: com a carga toda no atrito e com ela toda na ponta."""
         ponta = self.comprimento / self.ea

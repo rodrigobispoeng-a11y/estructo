@@ -17,7 +17,7 @@ import numpy as np
 
 from estructo.analitico import molas_blocos as mbl
 from estructo.fundacoes.blocos import cargas as cb
-from estructo.fundacoes.interacao import capacidade, discretizada
+from estructo.fundacoes.interacao import capacidade, discretizada, fundacoes_rasas
 from estructo.fundacoes.recalques import LIMITE_DISTORCAO, _centro_pilar
 from estructo.modelo.blocos import contorno_na_planta
 
@@ -26,6 +26,7 @@ PESO_PROPRIO = "PP"                       # o caso do pórtico cujo coeficiente 
 ESFORCOS = ("n", "vx", "vy", "mx", "my", "ux", "uy", "recalque")
 ATENDE = "Atende"
 BASE_DO_PORTICO = "portico_molas_dos_blocos"
+RECALQUE_LIMITE, DIFERENCIAL_LIMITE = 0.025, 0.020       # m, os padrões dos critérios (D-2861)
 INFORMATIVOS = ("DESAPRUMO",)             # avisos do pórtico que só contam o que foi feito
 ISOLADA = "Estaca isolada ou em um único alinhamento"     # começo do aviso da estaca calculada sozinha (`fundacalc.calculo`)
 
@@ -115,6 +116,9 @@ class ModeloConjunto:
         self._gaiolas: dict = {}                                    # {bloco: os dados do dimensionamento}, de `calcular`
         self.lugares: dict[str, Lugar] = {}                         # {bloco: `Lugar`}, de `calcular`
         self.distorcao_limite = LIMITE_DISTORCAO
+        self.recalque_limite, self.diferencial_limite = RECALQUE_LIMITE, DIFERENCIAL_LIMITE      # m, dos critérios
+        self.rasas = fundacoes_rasas.Rasas()                        # SE.10: sapatas e radier, só para a bacia de recalques
+        self.fator_vertical: dict[str, float] = {}                  # {modelo: fator sobre o CRV}
 
     @property
     def modelos(self) -> tuple[str, ...]:
@@ -213,14 +217,17 @@ def _extremos(nome: str, casos) -> list[Extremo]:
 
 
 def com_fundacao_discretizada(projeto, edificio):
-    """O próprio projeto, se o critério dele já é esse; senão, uma cópia rasa com ele. O original não muda."""
+    """O próprio projeto, se o critério dele já é esse ou se não há bloco que ele mude; senão, uma cópia rasa com ele, sempre com o mesmo conteúdo,
+    para o pórtico guardado servir na vez seguinte. O original não muda."""
+    if not tem_blocos(edificio):
+        return projeto
     from estructo.criterios import valor_efetivo
     from estructo.modelo import Criterio
     chave = BASE_DO_PORTICO
     if round(float(valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor)) == mbl.DISCRETIZADA:
         return projeto
     outros = [c for c in projeto.criterios if not (c.chave == chave and c.escopo == "edifício" and c.alvo == edificio.id)]
-    return replace(projeto, criterios=[*outros, Criterio(chave, float(mbl.DISCRETIZADA), "edifício", edificio.id)])
+    return replace(projeto, criterios=[*outros, Criterio(chave, float(mbl.DISCRETIZADA), "edifício", edificio.id, id=f"{chave}:{edificio.id}")])
 
 
 def chave(projeto, edificio) -> str | None:
@@ -230,6 +237,20 @@ def chave(projeto, edificio) -> str | None:
     outros = [replace(c, id="", autor="", data="") for c in projeto.criterios if c.chave != BASE_DO_PORTICO]
     fixo = Criterio(BASE_DO_PORTICO, float(mbl.DISCRETIZADA), "edifício", edificio.id, id="")
     return chave_do_portico(replace(projeto, criterios=[*outros, fixo]), edificio)
+
+
+_ULTIMO: dict[str, ModeloConjunto] = {}
+
+
+def guardar(chave_: str | None, modelo: ModeloConjunto) -> None:
+    """O último modelo calculado, do global, da janela da interação ou do visualizador de esforços, com a `chave` dele."""
+    if chave_ is not None:
+        _ULTIMO.clear()
+        _ULTIMO[chave_] = modelo
+
+
+def guardado(chave_: str | None) -> ModeloConjunto | None:
+    return _ULTIMO.get(chave_) if chave_ is not None else None
 
 
 def _deslocamentos_do_peso(fundacao, peso: float) -> np.ndarray:
@@ -269,16 +290,21 @@ def _elemento(edificio, pav, bloco, e, fundacao, carga, modelo: ModeloConjunto) 
                     e.carga if carga is None else carga, carga is not None, mbl.peso_do_bloco(bloco), cap, tuple(estacas), tuple(avisos))
 
 
-def calcular(projeto, edificio, resolver=None) -> ModeloConjunto:
+def tem_blocos(edificio) -> bool:
+    """Se há bloco com pilar e estacas: sem ele o pórtico da interação é o próprio pórtico do edifício."""
+    return any(b.pilares and b.estacas for pav in edificio.pavimentos for b in getattr(pav, "blocos", ()) or ())
+
+
+def calcular(projeto, edificio, resolver=None, checar=None) -> ModeloConjunto:
     """Processa a interação. `resolver(projeto, edificio)` dá o `PorticoResolvido` (padrão: o guardado do mesmo modelo ou um novo).
-    ValueError sem bloco com pilar e estacas."""
-    if not any(b.pilares and b.estacas for pav in edificio.pavimentos for b in getattr(pav, "blocos", ()) or ()):
-        raise ValueError("O edifício não tem blocos sobre estacas ligados a pilares.")
+    ValueError sem bloco com pilar e estacas, sapata nem radier. `checar`: chamada nos pontos de parada, levanta a exceção de quem cancela."""
+    if not tem_blocos(edificio) and not fundacoes_rasas.tem(edificio):
+        raise ValueError("O edifício não tem blocos sobre estacas, sapatas nem radier ligados a pilares.")
     if resolver is None:
         from estructo.execucao_global import portico_para_consulta
 
         def resolver(p, e):
-            return portico_para_consulta(p, e, "interação solo-estrutura")
+            return portico_para_consulta(p, e, "interação solo-estrutura", checar=checar)
     from estructo.criterios import valor_efetivo
     from estructo.desenho import ferros
     from estructo.fundacoes.estacas.fundacalc.armadura import BITOLAS_LONGITUDINAIS
@@ -286,6 +312,8 @@ def calcular(projeto, edificio, resolver=None) -> ModeloConjunto:
     bitolas = tuple(b for b in BITOLAS_LONGITUDINAIS if b in do_escritorio)     # nenhuma: não dimensiona
     projeto = com_fundacao_discretizada(projeto, edificio)
     portico = resolver(projeto, edificio)
+    if checar is not None:
+        checar()
     snap, _resultados, combinacoes = portico[:3]
     fundacoes = mbl.deslocamentos_das_fundacoes(projeto, edificio, portico)
     todas, cargas = mbl.todas_as_estacas(projeto, edificio), mbl.cargas_usadas(snap)
@@ -303,7 +331,11 @@ def calcular(projeto, edificio, resolver=None) -> ModeloConjunto:
     primeiro = next(iter(fundacoes.values()))
     modelo.elementos = tuple(sorted((_elemento(edificio, pav, b, todas[b.id], primeiro[b.id][0], cargas.get(b.id), modelo)
                                      for pav, b in blocos), key=lambda e: e.nome))
-    modelo.distorcao_limite = 1.0 / float(valor_efetivo("fundacoes_distorcao_limite", projeto.criterios, edificio.norma, edificio=edificio.id).valor)
+    distorcao, recalque, diferencial = (float(valor_efetivo(k, projeto.criterios, edificio.norma, edificio=edificio.id).valor) for k in
+                                        ("fundacoes_distorcao_limite", "fundacoes_recalque_limite", "fundacoes_recalque_diferencial_limite"))
+    modelo.distorcao_limite, modelo.recalque_limite, modelo.diferencial_limite = 1.0 / distorcao, recalque / 1000.0, diferencial / 1000.0
+    modelo.fator_vertical = {m: mbl.fatores(projeto, edificio, m)[0] for m in fundacoes}
+    modelo.rasas = fundacoes_rasas.do_edificio(projeto, edificio, portico, completas)
     por_id = {p.id: p for p in edificio.pilares}
     for pav, b in blocos:
         pilares = [por_id[i] for i in b.pilares if i in por_id]

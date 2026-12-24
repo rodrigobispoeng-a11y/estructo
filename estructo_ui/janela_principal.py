@@ -6107,7 +6107,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         return janela
 
     def abrir_interacao_solo(self, calcular=None):
-        """SE.7: a interação solo-estrutura dos blocos sobre estacas (critérios, processamento e resultados)."""
+        """SE.7: a interação solo-estrutura (critérios, processamento e resultados) e a bacia de recalques do edifício."""
         from estructo_ui.janelas import interacao_solo_estrutura
         e = self._edificio_de_trabalho()
         if e is None:

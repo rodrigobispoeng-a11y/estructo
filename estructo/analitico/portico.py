@@ -30,6 +30,7 @@ from dataclasses import dataclass, field, replace
 from estructo import criterios as cr
 from estructo.analitico import articulacao, checagem
 from estructo.analitico import contrato as ct
+from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
 from estructo.analitico import molas_blocos
 from estructo.analitico import muro_casca as mc
 from estructo.fundacoes import kv_nspt
@@ -1453,6 +1454,11 @@ class _Gerador:
         self._nos_de_encontro[(pav.id, inst.indice, v.id)] = [(e, n) for e, n in zip(fundidas, nos)]
         f = self.p_pav("inercia_vigas", pav)
         divisor = r.divisor_torcao or self.p_pav("portico_divisor_torcao_vigas", pav)
+        da_planta = self.ligacoes_da_planta(pav.id, inst.indice)
+        if not r.divisor_torcao and v.id in lig.vigas_torcidas(da_planta):                   # PRE.6b (D-2839)
+            divisor = min(divisor, lig.DIVISOR_DA_VIGA_TORCIDA)
+        bracos = lig.bracos(da_planta.get(v.id), [(k, e.s0, e.s1) for k, e in enumerate(fundidas) if e.tipo == "viga" or
+                                                 (e.tipo == "pilar" and not self.transicao(e))])
         fj = 1.0 / divisor
         flex = self.p("portico_flexibilizar_ligacoes") >= 0.5
         criadas = []                       # D-2010: (índice em self.barras, ini, fim, estação a, estação b)
@@ -1530,12 +1536,17 @@ class _Gerador:
             mods = tuple((c, (fa, fy * ffle, fiz if fiz is not None else fy, fj_k))
                          for c, fy in (("ELS", 1.0), ("ELU_horizontal", f), ("ELU_vertical", f)))
             off_i = off_j = None
-            if ea.tipo == "pilar":
+            assenta_i, assenta_j = bracos.get((k, "inicio")), bracos.get((k + 1, "fim"))        # PRE.6b
+            if assenta_i is not None:
+                ini, off_i = self.braco_da_peca(v, segundos.get(k, nos[k]), eixo, z_bi, sa, assenta_i, sb)
+            elif ea.tipo == "pilar":
                 ini, off_i = self.ligacao(ea, eixo, self.h_do_apoio(r, rk, sa, -1), z_bi, sa, +1, sb)
             elif abs(z_bi - z_no(ea.s0)) > pg.TOL:
                 off_i = self.offset(segundos.get(k, nos[k]), (0.0, 0.0, z_bi - z_no(ea.s0)), "altura_viga",
                                     (*_ponto_em(eixo, sa), z_bi), "centroide_secao_t")
-            if eb.tipo == "pilar":
+            if assenta_j is not None:
+                fim, off_j = self.braco_da_peca(v, nos[k + 1], eixo, z_bj, sb, assenta_j, sa)
+            elif eb.tipo == "pilar":
                 fim, off_j = self.ligacao(eb, eixo, self.h_do_apoio(r, rk, sb, +1), z_bj, sb, -1, sa)
             elif abs(z_bj - z_no(eb.s0)) > pg.TOL:
                 off_j = self.offset(nos[k + 1], (0.0, 0.0, z_bj - z_no(eb.s0)), "altura_viga",
@@ -1553,6 +1564,8 @@ class _Gerador:
             if fim - ini <= pg.TOL:
                 self.erro("K2-BARRA-CURTA", f"{v.nome}: trecho deformável sem comprimento entre os apoios", v.id)
                 continue
+            # PRE.6b (D-2837): a P1 é o nó monolítico da viga com o pilar; a peça assentada liga pela barra rígida
+            mola_i, mola_j = None if assenta_i is not None else mola_i, None if assenta_j is not None else mola_j
             molas = [m for m in (mola_i, mola_j) if m is not None and m.comprimento > 0.0]
             if molas and sum(m.comprimento for m in molas) >= fim - ini - 1e-9:
                 # T.1b3 (D-795, hipótese conservadora, a confirmar no TQS): trecho deformável menor que os trechos P1
@@ -1637,13 +1650,25 @@ class _Gerador:
             k = ordem[0][0]
             self.barras[k] = replace(self.barras[k], **{campo: (ct.arred(f), ct.arred(vao))})
 
-    def ligacoes_da_peca(self, v, criadas) -> list[dict] | None:
-        """PRE.6a (ADR-0022): as ligações da viga pré-moldada nesta ocorrência; None na viga moldada no local."""
-        origem = self.barras[criadas[0][0]].origem[0]
-        chave = (self._pav_id, origem.ocorrencia)
+    def braco_da_peca(self, v, no, eixo, z, s_no, ligacao, s_vizinho) -> tuple[float, str | None]:
+        """PRE.6b (ADR-0022, D-2837): (abscissa, offset) da ponta da barra, do nó de apoio ao ponto em que a peça assenta."""
+        s, limite = ligacao[lig.APOIO], abs(s_vizinho - s_no) / 2
+        if abs(s - s_no) > limite:
+            self.aviso("K2-APOIO-DA-PECA", f"{v.nome}: o ponto de apoio passa do meio do trecho até o nó seguinte, em s = "
+                       f"{s_no:.2f} m; a barra rígida para no meio dele (PRE.6b)", v.id)
+            s = s_no + math.copysign(limite, s - s_no)
+        (x, y), (nx, ny, nz) = _ponto_em(eixo, s), self.xyz(no)
+        return s, self.offset(no, (x - nx, y - ny, z - nz), "eixo_do_apoio", (x, y, z), MOTIVO_APOIO_DA_PECA)
+
+    def ligacoes_da_planta(self, pavimento_id: str, ocorrencia: int) -> dict[str, list[dict]]:
+        chave = (pavimento_id, ocorrencia)
         if chave not in self._ligacoes_pre:
             self._ligacoes_pre[chave] = lig.ligacoes(self.ed, *chave, self.projeto.criterios)
-        return self._ligacoes_pre[chave].get(v.id)
+        return self._ligacoes_pre[chave]
+
+    def ligacoes_da_peca(self, v, criadas) -> list[dict] | None:
+        """PRE.6a (ADR-0022): as ligações da viga pré-moldada nesta ocorrência; None na viga moldada no local."""
+        return self.ligacoes_da_planta(self._pav_id, self.barras[criadas[0][0]].origem[0].ocorrencia).get(v.id)
 
     def articulacoes_em_trecho(self, v, criadas) -> None:
         """AT.1 (D-2290, «Articular um trecho» do TQS, docs.tqs.com.br doc. 3778): cada `Viga.articulacoes` vai à ponta da

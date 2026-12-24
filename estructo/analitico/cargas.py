@@ -44,6 +44,7 @@ import math
 from collections import defaultdict
 from dataclasses import replace
 
+from estructo.analitico import apoio_da_peca as adp
 from estructo.analitico import contrato as ct, temperatura
 from estructo.cargas import somatorios as som
 from estructo.geometria import poligonos as pg
@@ -162,6 +163,9 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         concentradas += _reservatorios_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)  # D-470
         concentradas += _piscinas_na_grelha(projeto, edificio, pav, ocorrencia, snap, geo, vigas_da_grelha,
                                             diag)                                                          # D-834
+    concentradas += adp.cargas_ate_o_eixo(                                                    # PRE.6b (D-2838)
+        snap, [(v, ocorrencia, [b for b in snap.barras if b.tipo == "grelha_viga" and b.origem[0].elemento_id == v.id])
+               for v in sorted(pav.vigas, key=ordem_estavel) if v.id in adp.barras_rigidas(snap)], cargas)
     if _tres_casas_tqs(projeto, edificio):              # VI.11z21 (D-2353): as cargas do FOR*M.GRE do TQS
         cargas = cargas_em_tres_casas_tf(cargas)
     carregada = _com_cargas(snap, cargas, diag, "grelha", concentradas, usuario=_casos_do_usuario(projeto, edificio))
@@ -737,6 +741,9 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     from estructo.analitico.empuxo_carga import cargas_de_empuxo
     empuxos = cargas_de_empuxo(edificio, snap, diag)                                              # EMP.2 (D-2274)
     momentos += empuxos
+    if any(o.motivo == adp.MOTIVO_APOIO_DA_PECA for o in snap.offsets):                          # PRE.6b (D-2838)
+        por_id = {v.id: v for p in edificio.pavimentos for v in p.vigas}
+        momentos += adp.cargas_ate_o_eixo(snap, [(por_id[i], k, bs) for (i, k), bs in vigas.items() if i in por_id], cargas)
     cargas += escada
     if any(p.lajes or getattr(p, "escadas", None) for p in edificio.pavimentos):
         diag.append(ct.Diagnostico("aviso", "K4-LAJES-PORTICO", "as cargas das lajes e das escadas chegam ao pórtico "

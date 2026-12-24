@@ -41,6 +41,7 @@ import numpy as np
 from estructo import criterios as cr
 from estructo.analitico import articulacao, checagem
 from estructo.analitico import contrato as ct
+from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
 from estructo.analitico.portico import (_SOBREPOSICAO_MINIMA, ROTULA_Y, _abscissa, _acumulados, _deslocamento_lateral,
                                         _eixo_analitico, _encontros_de_vigas, _ponto_em)
 from estructo.geometria import poligonos as pg
@@ -121,6 +122,7 @@ LIVRE = (False,) * 6
 UZ = (False, False, True, False, False, False)
 SENO_MINIMO = math.sin(math.radians(10))   # abaixo de 10° entre a linha da malha e a viga, não prolonga
 LARGURA_RETANGULO = 0.12   # m, a partir dela a vigota de vão maciço é retângulo, sem mesa, no .GRE do TQS V26 (D-2632)
+NO_JUNTO_DO_APOIO = 0.01  # m: nó da peça que serve de ponto de apoio (PRE.6b); mais perto que isso, a barra entre os dois seria curta demais
 FATOR_E_RIGID = 10.0     # material RIGID do .GRE do TQS V25: E e G 10 vezes os do concreto (D-2419)
 LADO_RIGID = 1.0         # m, seção 1 do .GRE do TQS V25 (barras RIGID): 1 × 1 m (D-2419)
 CONJUNTO = "grelha"
@@ -239,6 +241,7 @@ class _Gerador:
         self.inst, self.abaixo = insts[idx], (insts[idx - 1] if idx > 0 else None)
         self.k = ocorrencia
         self._ligacoes_pre: dict | None = None
+        self._bracos_da_peca: dict[str, dict] = {}      # PRE.6b: viga → {(s do apoio, lado): índice da barra rígida}
         self.z = self.inst.cota - desnivel_do_nivel(self.pav, nivel)
         self.par: dict[str, ct.Parametro] = {}
         for chave in _CRITERIOS:
@@ -927,8 +930,9 @@ class _Gerador:
                             s = min(max(_abscissa(eixo, c), s0), s1)
                         else:
                             s = min(max(_meio_da_corda(eixo, acum, poli, (s0 + s1) / 2), s0), s1)
-                        s = self._ponta_alem_do_desenho(pilar, poli, r, eixo, c, s0, s1, s)
-                        s = self._ponta_no_fim_do_trecho_rigido(pilar, r, eixo, s0, s1, s)
+                        if not self.peca_assenta(v, s):         # PRE.6b: a barra rígida da peça sai do eixo do pilar
+                            s = self._ponta_alem_do_desenho(pilar, poli, r, eixo, c, s0, s1, s)
+                            s = self._ponta_no_fim_do_trecho_rigido(pilar, r, eixo, s0, s1, s)
                         x, y = _ponto_em(eixo, s)
                         no = self.no(x, y, origem, apoio=f"{v.id}|{pilar.id}" + (f"|{k_p}" if k_p else ""))
                         regra = self.mola_g7(pilar, poli, r, eixo, s) if conforme else None
@@ -4539,7 +4543,9 @@ class _Gerador:
                     continue
                 pontos.append([s_no, no, rot])
             pontos.sort(key=lambda t: t[0])
-            fj = 1.0 / (r.divisor_torcao or fj_padrao)
+            da_planta = self.ligacoes_da_planta()
+            torcida = v.id in lig.vigas_torcidas(da_planta)                                  # PRE.6b (D-2839)
+            fj = 1.0 / (r.divisor_torcao or (min(fj_padrao, lig.DIVISOR_DA_VIGA_TORCIDA) if torcida else fj_padrao))
             # TR.5c (D-1452): o divisor da inércia à flexão da viga («FLE f» do TQS, `Viga.divisor_flexao`) vale também
             # na grelha, como no pórtico (D-1252). O .GRE do TQS (OBRA-11 02-SUPERIOR, FOR0004M) grava as vigas
             # protendidas com «FLE 0.01» com I = 100·b·h³/12 (V904 60/35: 0,2144 m⁴) e a V120 «FLE 0.20» com 5·b·h³/12;
@@ -4547,7 +4553,8 @@ class _Gerador:
             fi = 1.0 / r.divisor_flexao if getattr(r, "divisor_flexao", None) else 1.0
             k0 = len(self.barras)
             abscissas: dict[str, float] = {no: s_no for s_no, no, _r in pontos}
-            for (sa, na, ra), (sb, nb, rb) in zip(pontos, pontos[1:]):
+            cadeias = self.cadeias_da_peca(v, eixo, pontos, da_planta.get(v.id))
+            for (sa, na, ra), (sb, nb, rb) in (par for cadeia in cadeias for par in zip(cadeia, cadeia[1:])):
                 if na == nb or sb - sa <= pg.TOL:
                     continue
                 sa, na, sb, nb = self.trechos_rigidos_da_viga(v, r, eixo, sa, na, sb, nb)
@@ -4579,27 +4586,80 @@ class _Gerador:
                 self.engaste_parcial_nos_pilares(v, eixo, k0)
                 self.articulacoes_em_trecho(v, eixo, k0)
 
-    def ligacoes_da_peca(self, v) -> list[dict] | None:
-        """PRE.6a (ADR-0022): as ligações da viga pré-moldada nesta ocorrência; None na viga moldada no local."""
+    def ligacoes_da_planta(self) -> dict[str, list[dict]]:
+        """PRE.6a (ADR-0022): as ligações das vigas pré-moldadas nesta ocorrência; a moldada no local não aparece."""
         if self._ligacoes_pre is None:
             self._ligacoes_pre = lig.ligacoes(self.ed, self.pav.id, self.k, self.projeto.criterios)
-        return self._ligacoes_pre.get(v.id)
+        return self._ligacoes_pre
+
+    def peca_assenta(self, v, s: float, *lados) -> bool:
+        """PRE.6b: a peça pré-moldada tem ponto de apoio conhecido no apoio em `s` (num dos `lados`, ou em qualquer um)."""
+        return any(a[lig.APOIO] is not None and abs(a["s"] - s) <= lig.NO_APOIO and (not lados or a["lado"] in lados)
+                   for a in self.ligacoes_da_planta().get(v.id, ()))
+
+    def cadeias_da_peca(self, v, eixo, pontos, ligacoes) -> list[list]:
+        """PRE.6b (ADR-0022, D-2837): os `pontos` = [s, nó, rótula] da viga partidos em peças, cada uma do seu ponto de apoio,
+        ligado ao nó do apoio por uma barra rígida. O que a peça recebe entre o eixo e o ponto de apoio (linhas da laje) fica nela,
+        em balanço além do apoio: por isso a articulação está na barra rígida (`engastar_a_peca`), e não na peça."""
+        em_viga = {ct.arred(s) for s, tipo, _r in self.estacoes[v.id] if tipo == "viga"}
+        apoios = [(k, s, s) for k, (s, no, _r) in enumerate(pontos)
+                  if any(z[3] == no for z in self.zonas.get(v.id, ())) or ct.arred(s) in em_viga]
+        bracos = {x: a for x, a in lig.bracos(ligacoes, apoios).items() if abs(a[lig.APOIO] - pontos[x[0]][0]) > lig.JUNTO}
+        self._bracos_da_peca[v.id] = {}
+        if not bracos:
+            return [pontos]
+        pecas, atual, sai_de = [], [], None         # (pontos, apoio de que ela sai, apoio a que chega): os de barra rígida
+        for k, ponto in enumerate(pontos):
+            chega, sai = (k, "fim") in bracos, (k, "inicio") in bracos
+            if not chega:                           # segue, ou para no eixo do apoio
+                atual.append(ponto)
+            if chega or sai:
+                pecas.append((atual, sai_de, k if chega else None))
+                atual, sai_de = ([], k) if sai else ([ponto], None)
+        cadeias = []
+        for cadeia, sai_de, chega_a in (*pecas, (atual, sai_de, None)):
+            for k, lado in ((sai_de, "inicio"), (chega_a, "fim")):
+                if k is not None:
+                    cadeia = self.barra_rigida_da_peca(v, eixo, cadeia, pontos[k], bracos[(k, lado)])
+            if None not in (sai_de, chega_a) and bracos[(chega_a, "fim")][lig.APOIO] <= bracos[(sai_de, "inicio")][lig.APOIO]:
+                self.erro("K3-APOIO-DA-PECA", f"{v.nome}: os pontos de apoio da peça se cruzam; confira os consolos e as abas (PRE.6b)", v.id)
+            cadeias.append(cadeia)
+        return cadeias
+
+    def barra_rigida_da_peca(self, v, eixo, cadeia, apoio, ligacao) -> list:
+        """A barra rígida do nó do `apoio` ao ponto em que a peça assenta; devolve os pontos da peça com ele."""
+        s, lado = ligacao[lig.APOIO], ligacao["lado"]
+        junto = min(cadeia, key=lambda p: abs(p[0] - s), default=None)
+        if junto is None or abs(junto[0] - s) > NO_JUNTO_DO_APOIO:
+            junto = [s, self.no(*_ponto_em(eixo, s), ct.OrigemAnalitica(v.id, v.revisao, "no", None, self.k, 1, "viga"),
+                                apoio=f"{v.id}|peca|{ct.arred(ligacao['s'])}|{lado}"), False]
+            cadeia = sorted([*cadeia, junto], key=lambda p: p[0])
+        ni, nj = (apoio[1], junto[1]) if lado == "inicio" else (junto[1], apoio[1])
+        origem = ct.OrigemAnalitica(v.id, v.revisao, "trecho_rigido", None, self.k, 1 if lado == "inicio" else -1, MOTIVO_APOIO_DA_PECA)
+        self._bracos_da_peca[v.id][(ligacao["s"], lado)] = len(self.barras)
+        self.barras.append(ct.BarraAnalitica(
+            ct.id_curto("B", "elo_rigido", ni, nj, "peca"), "elo_rigido", ni, nj, (0.0, 0.0, 1.0), self.secao(LADO_RIGID, LADO_RIGID),
+            f"{self.material}_RIGID", self.p("P17_formulacao"), LIVRE, LIVRE, None, None, None, None,
+            ((CONJUNTO, (1.0, 1.0, 1.0, 1.0)),), "", (origem,)))
+        return cadeia
 
     def engastar_a_peca(self, v, k0: int) -> bool:
         """PRE.6a (ADR-0022): as ligações da viga pré-moldada nas pontas das barras, na mesma regra da AT.2c: fator 0 é
         rótula, entre 0 e 1 é o momento imposto; e a marca da ponta que gira livre no caso do peso próprio. A barra é a que
         começa ou termina mais perto do apoio, também com o nó da ponta fora do eixo do pilar largo. False: moldada no local."""
-        ligacoes = self.ligacoes_da_peca(v)
+        ligacoes = self.ligacoes_da_planta().get(v.id)
         if ligacoes is None:
             return False
         intervalos = self._barras_da_viga(v, k0)
         for a in ligacoes if intervalos else ():
-            k = lig.barra_da_ponta(intervalos, a)
+            braco = self._bracos_da_peca[v.id].get((a["s"], a["lado"]))
+            k = braco if braco is not None else lig.barra_da_ponta(intervalos, a)
             if k is None:
                 self.erro("K3-LIGACAO-SEM-TRECHO", f"{v.nome}: ligação da peça pré-moldada em s = {a['s']:.2f} m sem barra da "
                           "viga nessa ponta; confira o apoio dela (PRE.6a)", v.id)
                 continue
-            p, f, b = "i" if a["lado"] == "inicio" else "j", articulacao.fatores(a)[0], self.barras[k]
+            # na barra rígida (PRE.6b), a ponta que assenta é a de fora do apoio
+            p, f, b = "i" if (a["lado"] == "inicio") == (braco is None) else "j", articulacao.fatores(a)[0], self.barras[k]
             campos = {f"rotula_caso_{p}": True} if a.get(lig.ROTULA_NO_PESO) and f > 0.0 else {}
             if f <= 0.0:
                 campos[f"liberacoes_{p}"] = tuple(x or gl == 4 for gl, x in enumerate(getattr(b, f"liberacoes_{p}")))
@@ -4833,7 +4893,7 @@ class _Gerador:
         for lado in (0, 1):
             no, s_no, s_out = (na, sa, sb) if lado == 0 else (nb, sb, sa)
             zona = next((z for z in self.zonas.get(v.id, []) if z[3] == no), None)
-            if zona is None:
+            if zona is None or self.peca_assenta(v, s_no, "inicio" if lado == 0 else "fim"):
                 continue
             s0, s1 = zona[0], zona[1]
             face = s1 if s_out > s_no else s0
@@ -5307,7 +5367,10 @@ class _Gerador:
             self.aviso("K3-CORPOS", "corpos e juntas dentro do edifício não separam a grelha: lance cada corpo como "
                        "um edifício do projeto (D-82)")
         materiais = [ct.MaterialAnalitico(self.material, float(self.ed.fck_do_pavimento(self.pav)))]
-        if self.p("grelha_elo_elastico_tqs") >= 0.5 and (rigid := self.elos_elasticos(materiais[0])) is not None:
+        rigid = self.elos_elasticos(materiais[0]) if self.p("grelha_elo_elastico_tqs") >= 0.5 else None
+        if rigid is None and any(self._bracos_da_peca.values()):                    # PRE.6b: a barra rígida da peça é sempre barra
+            rigid = self.material_rigido(materiais[0])
+        if rigid is not None:
             materiais.append(rigid)
         soltos = self.giros_sem_rigidez()
         nos = tuple(sorted((ct.NoAnalitico(i, *d["xyz"], soltos.get(i, GL_GRELHA), CORPO, self.pav.id, self.k,
@@ -5325,6 +5388,11 @@ class _Gerador:
         return checagem.anexar(ct.com_hash(snap), omitir=("K6-NO-SOLTO", "K6-SEM-APOIO"))
 
 
+    @staticmethod
+    def material_rigido(concreto: ct.MaterialAnalitico) -> ct.MaterialAnalitico:
+        return replace(concreto, id=f"{concreto.id}_RIGID", fator_e=FATOR_E_RIGID,
+                       nota="barra RIGID do .GRE do TQS: 10·E do concreto (D-2419)")
+
     def elos_elasticos(self, concreto: ct.MaterialAnalitico) -> ct.MaterialAnalitico | None:
         """D-2419 (21/12/2026, .GRE do TQS V25: Piso 1 do modelo de geometria e Piso 2 da obra-padrão): o TQS liga a laje e
         a viga ao pilar por barras RIGID, elásticas: material 2 com 10 vezes o E (e o G) do concreto e a seção 1 do .GRE
@@ -5332,8 +5400,7 @@ class _Gerador:
         delas leva 4,75 tf ao nó da V1 (com elo de corpo rígido, nada: Vk esq. da V1 7,46 × 5,01 kN). Aqui cada elo rígido
         com comprimento ganha essa seção e esse material e o solver o monta como barra (`snapshot.elo_elastico`); os
         outros módulos seguem vendo o elo (tipo `elo_rigido`). None sem elo com comprimento."""
-        material = replace(concreto, id=f"{concreto.id}_RIGID", fator_e=FATOR_E_RIGID,
-                           nota="barra RIGID do .GRE do TQS: 10·E do concreto (D-2419)")
+        material = self.material_rigido(concreto)
         pos = {i: d["xyz"] for i, d in self.nos.items()}
         elos = [k for k, b in enumerate(self.barras)
                 if b.tipo == "elo_rigido" and not b.secao_id and math.dist(pos[b.no_i], pos[b.no_j]) > 1e-4]

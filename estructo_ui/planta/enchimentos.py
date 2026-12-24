@@ -316,6 +316,12 @@ class EnchimentosMixin:
             # 23/11/2026 (Eng. Rodrigo): a caixa d'água escolhida fica presa ao cursor, tracejada, como o pilar
             r = self.diametro_reservatorio / 2
             caminho.addEllipse(QPointF(*self.ponto_cursor), r, r)
+        elif (self.comando == "reservatorio_concreto" and self.ponto_cursor is not None
+              and getattr(self, "linhas_reservatorio", None)):
+            x, y = self.ponto_cursor                 # RS.4: o contorno e as células presos ao cursor pelo canto
+            for pts in self.linhas_reservatorio:
+                caminho.addPolygon(QPolygonF([QPointF(x + a, y + b) for a, b in pts]))
+                caminho.closeSubpath()
         elif (self.comando in ("bordo", "abertura") and self.forma_lancamento() != "Poligonal"
               and self.base is not None and self.ponto_cursor is not None):
             forma = self._forma_ate(self.ponto_cursor)

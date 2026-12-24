@@ -52,6 +52,7 @@ from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.ids import ordem_estavel
 
 MOTIVO = {"PP": "peso_proprio", "Permanente": "cargas_lancadas", "Variável": "cargas_lancadas"}
+MOTIVO_MOMENTO_ESCADA = "momento_escada"      # K.9d4: o momento concentrado que a escada leva à barra; a transferência o sobe
 CORRECAO_GRANDE = 0.5        # |f − 1| acima disso, aviso (a malha cobre mal a laje)
 PASSO_LINHA = 0.05           # m, pedaço máximo da carga linear na laje (K.4d)
 TRECHO_MINIMO = 1.0e-6        # m, pedaço de carga parcial mais curto que isto fica no resto (o trecho arredonda a 9 casas)
@@ -475,7 +476,11 @@ def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag,
     for p in pontas:
         da_planta = (p.pavimento_id, p.ocorrencia, 0) == grelha
         if p.grelha is None:
-            if da_planta:
+            if da_planta and p.especial:
+                diag.append(ct.Diagnostico("aviso", "K9-ESCADA-SEM-APOIO", f"{p.nome}: nenhuma planta nem nível auxiliar "
+                                           f"na cota {p.z:.3f} m do {p.ponta}; a reação da escada nele fica fora do "
+                                           "modelo", p.escada_id))
+            elif da_planta:
                 diag.append(ct.Diagnostico("aviso", "K9-ESCADA-SEM-APOIO", f"{p.nome}: nenhuma planta nem nível "
                                            f"auxiliar na cota {p.z:.3f} m do {p.ponta}; a metade do lance que iria a "
                                            "ele fica fora do modelo", p.escada_id))
@@ -485,6 +490,9 @@ def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag,
         chave = (p.pavimento_id, p.ocorrencia)
         if chave not in somas:
             somas[chave] = _totais(som.somar(projeto, edificio, *chave))
+        if p.especial:
+            saida += _reacao_da_escada_especial(edificio, geo, grelha, barras, vigas, p, somas[chave], diag, concentradas)
+            continue
         if p.patamares or p.fator != 0.5:
             nomes = {x.id: x.nome for x in next(v for v in edificio.pavimentos if v.id == p.pavimento_id).lajes}
             diag.append(ct.Diagnostico("aviso", "K9-ESCADA-PATAMAR", f"{p.nome}: o lance chega num patamar sem apoio "
@@ -523,7 +531,7 @@ def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag,
                     continue
                 m = metade * t
                 textos.append(f"{caso} {abs(m):.3f} kN·m")
-                origem = (ct.OrigemAnalitica(p.escada_id, p.revisao, "carga", None, p.ocorrencia, 1, MOTIVO.get(caso, "cargas_lancadas")),)
+                origem = (ct.OrigemAnalitica(p.escada_id, p.revisao, "carga", None, p.ocorrencia, 1, MOTIVO_MOMENTO_ESCADA),)
                 concentradas.append(ct.CargaConcentrada(
                     ct.id_curto("M", caso, barra_id, p.escada_id, p.ponta, p.ocorrencia), caso, barra_id, posicao,
                     (0.0, 0.0, 0.0), (m * ux, m * uy, 0.0), origem))
@@ -542,6 +550,126 @@ def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag,
                                                        *_sufixo(trecho)), caso, barra_id,
                                            (0.0, 0.0, -total * fracao / largura), origem, trecho))
     return saida
+
+
+def _escada_na_ocorrencia(edificio, p):
+    from estructo.modelo import pavimento_tipo as pt
+    pav = next(x for x in edificio.pavimentos if x.id == p.pavimento_id)
+    return pt.ler(next(x for x in pav.escadas if x.id == p.escada_id), pav.id, p.ocorrencia)
+
+
+def _reacao_da_escada_especial(edificio, geo, grelha, barras, vigas, p, totais, diag,
+                               concentradas: list | None) -> list[ct.CargaBarra]:
+    """K.9d4 (D-2801): a reação da escada em L, em U ou helicoidal na ponta `p`. A vertical vai uniforme na linha da
+    ponta, como a metade do lance (K.9b2); os momentos de eixo horizontal (o do engaste e o da reação que não é uniforme
+    na largura), na barra mais carregada, como a torção do balanço. O empuxo e o momento de eixo vertical não têm
+    grau de liberdade na grelha: vão ao pórtico (`_empuxo_das_escadas`)."""
+    from estructo.escadas_especiais import no_modelo as nm
+    casos = [c for c in _casos_com_total(totais, p.escada_id) if totais.get((p.escada_id, c))]
+    if not casos:
+        return []
+    if not barras and not vigas:
+        diag.append(ct.Diagnostico("aviso", "K4-SEM-BARRA", f"{p.nome}: sem barra no modelo no {p.ponta}; a reação da "
+                                   "escada nele fica fora do balanço", p.escada_id))
+        return []
+    unitarias = nm.reacoes(_escada_na_ocorrencia(edificio, p))
+    partes, avisos = _partes_da_linha(geo, barras, vigas, list(p.pontos), f"{p.nome}, {p.ponta}", p.escada_id)
+    diag += avisos
+    if not partes:
+        return []
+    meio = ((p.pontos[0][0] + p.pontos[1][0]) / 2, (p.pontos[0][1] + p.pontos[1][1]) / 2)
+    sobre_viga = any(pg.distancia_ponto_segmento(meio, a[:2], c[:2]) <= vigas[bid] + 0.01
+                     for bid in vigas for a, c, _l in (geo.trecho(bid),))
+    if not sobre_viga and not _sobre_laje(edificio, grelha, meio):
+        diag.append(ct.Diagnostico("aviso", "K9-ESCADA-LONGE", f"{p.nome}: o {p.ponta} não fica sobre viga nem laje "
+                                   "desta grelha; a reação vai às barras mais próximas, sem o momento "
+                                   "da distância até elas", p.escada_id))
+    maior = max(partes, key=lambda x: x[1])[0]
+    a, c, comp = geo.trecho(maior)
+    dx, dy = c[0] - a[0], c[1] - a[1]
+    posicao = min(max(((meio[0] - a[0]) * dx + (meio[1] - a[1]) * dy) / comp, 0.0), comp) if comp else 0.0
+    saida, textos = [], []
+    for caso in casos:
+        total, u = totais[(p.escada_id, caso)], nm.reacao_do_caso(unitarias, caso, p.ponta)
+        origem = (ct.OrigemAnalitica(p.escada_id, p.revisao, "carga", None, p.ocorrencia, 1, MOTIVO.get(caso, "cargas_lancadas")),)
+        vertical = total * u.forca[2]
+        for barra_id, fracao, trecho in partes:
+            _a, _b, L = geo.trecho(barra_id)
+            largura = L if trecho is None else trecho[1] - trecho[0]
+            saida.append(ct.CargaBarra(ct.id_curto("C", caso, barra_id, p.escada_id, p.ponta, p.ocorrencia, *_sufixo(trecho)),
+                                       caso, barra_id, (0.0, 0.0, vertical * fracao / largura), origem, trecho))
+        if concentradas is not None:
+            concentradas.append(ct.CargaConcentrada(
+                ct.id_curto("M", caso, maior, p.escada_id, p.ponta, p.ocorrencia), caso, maior, posicao, (0.0, 0.0, 0.0),
+                (total * u.momento[0], total * u.momento[1], 0.0),
+                (ct.OrigemAnalitica(p.escada_id, p.revisao, "carga", None, p.ocorrencia, 1, MOTIVO_MOMENTO_ESCADA),)))
+        textos.append(f"{caso} {-vertical:.2f} kN e empuxo de {total * math.hypot(*u.forca[:2]):.2f} kN".replace(".", ","))
+    diag.append(ct.Diagnostico("aviso", "K9-ESCADA-ESPECIAL", f"{p.nome}: reação no {p.ponta}, pela análise da escada em "
+                               f"elementos finitos com os apoios indeslocáveis: {'; '.join(textos)}", p.escada_id))
+    return saida
+
+
+def _empuxo_das_escadas(projeto, edificio, snap: ct.AnalysisSnapshot, diag) -> list[ct.CargaNodal]:
+    """K.9d4 (D-2801): o empuxo horizontal e o momento de eixo vertical das pontas das escadas em L, em U e helicoidais,
+    como cargas nodais no pórtico: no mestre do diafragma da planta ou, sem ele, repartidos nos nós da cota ligados a ela por
+    viga ou laje, como num corpo rígido. As forças das pontas de uma escada somam zero. A ponta na planta da fundação vai direto à fundação."""
+    from estructo.analitico import escadas as ae
+    pontas = [p for p in ae.pontas(edificio, pelos_patamares=False) if p.especial]
+    if not pontas or not _empuxo_no_portico(projeto, edificio):
+        return []
+    from estructo.analitico.cortina_portico import nos_ligados, repartir
+    from estructo.escadas_especiais import no_modelo as nm
+    pavs = {p.id: p for p in edificio.pavimentos}
+    mestres = {(d.planta_id, d.ocorrencia): d.mestre for d in snap.diafragmas}
+    xyz = {n.id: (n.x, n.y, n.z) for n in snap.nos}
+    somas: dict[tuple[str, int], dict] = {}
+    saida = []
+    for p in pontas:
+        if p.grelha is None:
+            continue                                          # sem grelha na cota, a grelha da planta já avisa
+        na_fundacao = getattr(pavs[p.grelha[0]], "tipo", "") == "Fundação"
+        chave = (p.pavimento_id, p.ocorrencia)
+        if chave not in somas:
+            somas[chave] = _totais(som.somar(projeto, edificio, *chave))
+        casos = [c for c in _casos_com_total(somas[chave], p.escada_id) if somas[chave].get((p.escada_id, c))]
+        if not casos:
+            continue
+        alvo, k, nivel = p.grelha
+        if na_fundacao:
+            unitarias = nm.reacoes(_escada_na_ocorrencia(edificio, p))
+            textos = [f"{c} {somas[chave][(p.escada_id, c)] * math.hypot(*nm.reacao_do_caso(unitarias, c, p.ponta).forca[:2]):.2f} kN"
+                      .replace(".", ",") for c in casos]
+            diag.append(ct.Diagnostico("aviso", "K9-ESCADA-EMPUXO", f"{p.nome}: o {p.ponta} fica na planta da fundação; o empuxo "
+                                       f"horizontal dele não entra no pórtico, leve-o à fundação: {'; '.join(textos)}", p.escada_id))
+            continue
+        x, y = (p.pontos[0][0] + p.pontos[1][0]) / 2, (p.pontos[0][1] + p.pontos[1][1]) / 2
+        mestre = mestres.get((alvo, k)) if nivel == 0 else None
+        nos = [mestre] if mestre is not None else nos_ligados(snap, pavs[alvo], k, nivel, p.z, (x, y))
+        if not nos:
+            diag.append(ct.Diagnostico("aviso", "K9-ESCADA-EMPUXO", f"{p.nome}: nenhum nó do pórtico ligado ao {p.ponta} na "
+                                       f"cota {p.z:.3f} m; o empuxo horizontal da escada nele fica fora do pórtico", p.escada_id))
+            continue
+        unitarias = nm.reacoes(_escada_na_ocorrencia(edificio, p))
+        for caso in casos:
+            total, u = somas[chave][(p.escada_id, caso)], nm.reacao_do_caso(unitarias, caso, p.ponta)
+            fx, fy, mz = total * u.forca[0], total * u.forca[1], total * u.momento[2]
+            if mestre is not None or len(nos) == 1:
+                xm, ym, _z = xyz[nos[0]]
+                partes = {nos[0]: (fx, fy, mz + (x - xm) * fy - (y - ym) * fx)}
+            else:
+                partes = {n: (gx, gy, 0.0) for n, (gx, gy) in
+                          repartir({n: xyz[n][:2] for n in nos}, x, y, fx, fy, mz).items()}
+            origem = (ct.OrigemAnalitica(p.escada_id, p.revisao, "carga", None, p.ocorrencia, 1, "empuxo_escada"),)
+            saida += [ct.CargaNodal(ct.id_curto("N", caso, no, p.escada_id, p.ponta, p.ocorrencia), caso, no,
+                                    (ct.arred(gx), ct.arred(gy), 0.0), (0.0, 0.0, ct.arred(m)), origem)
+                      for no, (gx, gy, m) in partes.items()]
+    return saida
+
+
+def _empuxo_no_portico(projeto, edificio) -> bool:
+    from estructo import criterios as cr
+    return cr.valor_efetivo("escadas_empuxo_no_portico", projeto.criterios, edificio.norma,
+                            edificio=edificio.id).valor == "Sim"
 
 
 def _casos_da_ponta(totais, p) -> list[str]:
@@ -616,6 +744,7 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
                                    "escada em balanço entre pilares já entra como barra, S.8a)"))
     from estructo.analitico.cortina_portico import cargas_das_cortinas
     nodais = cargas_das_cortinas(projeto, edificio, snap, diag)                                  # P.6h7b, D-685
+    nodais += _empuxo_das_escadas(projeto, edificio, snap, diag)                                 # K.9d4, D-2801
     carregado = _com_cargas(snap, cargas, diag, "ELU_vertical", concentradas=momentos, superficie=superficie,
                             usuario=_casos_do_usuario(projeto, edificio),
                             excepcionais=sorted({c.caso for c in impactos}), nodais=nodais,

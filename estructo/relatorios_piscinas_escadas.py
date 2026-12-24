@@ -157,7 +157,8 @@ def pagina_escadas(ctx) -> str:
     return _grupo(
         ctx, rgp.ESCADAS, ["Tipo", "Vão (m)", "h (cm)", "Armadura inferior", "Armadura superior", "Cortante", "Flecha"],
         ["center", "center", "center", "left", "left", "left", "left"], celulas,
-        ("Escada lisa: a laje do lance por metro de largura. Espinha de peixe e balanço: a viga da escada. h é a altura da "
+        ("Escada lisa: a laje do lance por metro de largura. Em L, em U e helicoidal: a laje de cada trecho, "
+         "a de maior aproveitamento. Espinha de peixe e balanço: a viga da escada. h é a altura da "
          "peça verificada.",
          "Armadura: As,nec/As,ef com a barra do detalhe (NBR 6118:2023, 17.2.2, 17.3.5.2 e 19.3.3.2). Cortante: VSd/VRd1 "
          "na laje (19.4.1); na viga, o maior entre a biela e a interação com a torção (17.4.2.2 e 17.7.2.2). Flecha sobre "

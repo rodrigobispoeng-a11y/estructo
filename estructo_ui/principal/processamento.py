@@ -1712,6 +1712,109 @@ class ProcessamentoMixin:
         self._calculadora_muro = _mostrar_e_calcular(vigiar_verificacao(CalculadoraMuro(criterios, calcular_ao_abrir=False)))
         return self._calculadora_muro
 
+    def abrir_calculadora_reservatorio(self):
+        """RS.3: calculadora de reservatórios isolada; «Lançar no modelador» (RS.4) leva o reservatório à planta aberta."""
+        from estructo_ui.janelas.calculadora_reservatorio import CalculadoraReservatorio
+        criterios = list(self.projeto.criterios) if self.projeto else []
+        self._calculadora_reservatorio = _mostrar_e_calcular(vigiar_verificacao(CalculadoraReservatorio(
+            criterios, calcular_ao_abrir=False, lancar=self.lancar_reservatorio_da_calculadora)))
+        return self._calculadora_reservatorio
+
+    def abrir_reservatorio_na_calculadora(self, edificio, pavimento, piscina):
+        """RS.4: o reservatório lançado na calculadora, vinculado: calcula com o edifício e «Aplicar no modelo» grava as medidas
+        e as barras. None quando a forma dele não é a da calculadora (quem chama abre a janela de cálculo da piscina)."""
+        from estructo.modelo import modelos_reservatorio as mr
+        from estructo_ui.janelas.calculadora_reservatorio import CalculadoraReservatorio
+        try:
+            mr.dados_do_modelo(edificio, pavimento, piscina)
+        except ValueError as erro:
+            self.statusBar().showMessage(str(erro), 8000)
+            return None
+        janela = CalculadoraReservatorio(
+            self.projeto.criterios, calcular_ao_abrir=False, vinculo=(self.projeto, edificio, pavimento, piscina),
+            aplicar=lambda d, barras: self.aplicar_reservatorio(edificio, piscina.id, d, barras),
+            abrir_detalhe=lambda nome: self._abrir_folha_do_reservatorio(edificio, pavimento.id, nome))
+        self._calculadora_reservatorio = _mostrar_e_calcular(vigiar_verificacao(janela))
+        return self._calculadora_reservatorio
+
+    def _abrir_folha_do_reservatorio(self, edificio, pavimento_id: str, nome: str) -> bool:
+        """A folha `nome` gerada no processamento global, no editor de armaduras; False se não há ou está desatualizada."""
+        doc = next((d for d in edificio.documentos if d.nome == nome and d.pavimento_id == pavimento_id
+                    and not d.desatualizado), None)
+        if doc is None:
+            return False
+        self.abrir_documento_do_projeto(edificio, doc.id)
+        return True
+
+    def aplicar_reservatorio(self, edificio, piscina_id: str, dados, barras: dict) -> bool:
+        """RS.4: as medidas e as barras da calculadora no reservatório lançado (uma ação no desfazer)."""
+        from estructo.modelo import comandos_reservatorio as cr
+        try:
+            dif = cr.atualizar(edificio, piscina_id, dados, barras)
+        except ValueError as erro:
+            self.statusBar().showMessage(f"Reservatório: {erro}", 8000)
+            return False
+        if dif.vazia:
+            self.statusBar().showMessage(f"{dados.nome}: o modelo já está com estas medidas e barras", 6000)
+            return True
+        if not self._executar_dominio(dif):
+            return False
+        self.statusBar().showMessage(f"{dados.nome}: medidas e barras gravadas no modelo; o detalhe sai no próximo "
+                                     "processamento global", 8000)
+        return True
+
+    def lancar_reservatorio_da_calculadora(self, dados, barras: dict) -> bool:
+        """RS.4: o reservatório da calculadora preso ao cursor na planta aberta, até o clique do canto externo de baixo, à
+        esquerda (`criar_reservatorio_concreto`)."""
+        planta = self._planta_de_trabalho()
+        if planta is None or planta.edificio is None:
+            self._estado("erro", "Abra o modelador na planta do pavimento do reservatório e clique de novo em Lançar")
+            self.statusBar().showMessage("Abra o modelador na planta do pavimento do reservatório para lançar", 8000)
+            return False
+        t, X, Y = dados.parede, dados.comprimento, dados.largura
+        linhas, y = [[(0.0, 0.0), (X, 0.0), (X, Y), (0.0, Y)]], t
+        for b in dados.vaos_y:
+            x = t
+            for a in dados.vaos_x:
+                linhas.append([(x, y), (x + a, y), (x + a, y + b), (x, y + b)])
+                x += a + t
+            y += b + t
+        self._reservatorio_a_lancar = (dados, dict(barras))
+        planta.linhas_reservatorio = linhas
+        if not self.iniciar_anotacao("reservatorio_concreto"):
+            return False
+        self.raise_()
+        self.activateWindow()
+        return True
+
+    def criar_reservatorio_concreto(self, planta, ponto) -> bool:
+        """RS.4: lança o reservatório da calculadora com o canto externo no clique e reabre a calculadora vinculada a ele."""
+        from estructo.modelo import comandos_reservatorio as cr
+        escolhido = getattr(self, "_reservatorio_a_lancar", None)
+        if escolhido is None:
+            return False
+        dados, barras = escolhido
+        e, pav_id = planta.edificio, planta.pavimento_ativo
+        try:
+            dif = cr.lancar(e, pav_id, dados, (round(float(ponto[0]), 4), round(float(ponto[1]), 4)), barras)
+        except ValueError as erro:
+            self.statusBar().showMessage(f"Reservatório: {erro}", 8000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        self._reservatorio_a_lancar, planta.linhas_reservatorio = None, None
+        planta.ativar_selecionar()
+        pis = dif.criados[-1].objeto
+        solta = getattr(self, "_calculadora_reservatorio", None)
+        if solta is not None and solta.isVisible():
+            pav = next(p for p in e.pavimentos if p.id == pav_id)
+            solta.vincular((self.projeto, e, pav, pis),
+                           lambda d, b: self.aplicar_reservatorio(e, pis.id, d, b),
+                           lambda nome: self._abrir_folha_do_reservatorio(e, pav_id, nome))
+        self.statusBar().showMessage(f"{pis.nome} lançado, vinculado ao edifício: Calcular piscina reabre a calculadora com "
+                                     "ele", 8000)
+        return True
+
     def abrir_calculadora_mef(self):
         """MF.3: calculadora de elementos finitos 2D e 3D isolada, em janela própria. Nada entra no projeto."""
         from estructo_ui.mef.janela import CalculadoraMEF
@@ -1751,10 +1854,14 @@ class ProcessamentoMixin:
         self._calculadora_escada = _mostrar_e_calcular(vigiar_verificacao(CalculadoraEscada(calcular_ao_abrir=False)))
         return self._calculadora_escada
 
-    def abrir_escadas_especiais(self):
-        """K.9d2: escadas especiais em cascas (helicoidal, em L, em U, em balanço e com viga central), fora do modelo."""
+    def abrir_escadas_especiais(self, dados=None, nome: str = "", inclinada: bool = False, armar=None):
+        """K.9d2: escadas especiais em cascas (helicoidal, em L, em U, em balanço e com viga central), fora do modelo
+        ou, com `dados`, a escada `nome` do modelo (K.9d4)."""
         from estructo_ui.janelas.escadas_especiais import JanelaEscadasEspeciais
-        self._escadas_especiais = _mostrar_e_calcular(vigiar_verificacao(JanelaEscadasEspeciais(calcular_ao_abrir=False)))
+        janela = JanelaEscadasEspeciais(calcular_ao_abrir=False)
+        if dados is not None:
+            janela.definir_dados(dados, nome, inclinada, armar)
+        self._escadas_especiais = _mostrar_e_calcular(vigiar_verificacao(janela))
         return self._escadas_especiais
 
     def abrir_calculadora_chumbamento(self):

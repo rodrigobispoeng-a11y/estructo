@@ -12,6 +12,7 @@ ACOES = (
     ("piscinas.criar", "criar_piscina"),  # PS.3b
     ("piscinas.corte", "iniciar_corte_piscina"),  # cortes em planta (28/11/2026 17h17)
     ("piscinas.calcular", "calcular_piscina"),  # PS.4
+    ("piscinas.reservatorio", "abrir_calculadora_reservatorio"),  # RS.4
     ("geotecnia.sondagem", "iniciar_sondagem"),  # P.17f
     ("geotecnia.perfil_solo", "abrir_perfil_solo"),  # P.17f
     ("geotecnia.verificar", "calcular_muro_selecionado"),  # P.6c8d1

@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QCheckBox, QDialog, QLabel, QVBoxLayout, QWidget
 
 from estructo import funcionalidades as fn
 from estructo.modelo import Projeto
+from estructo.modelo import pre_moldado as pm
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
@@ -52,6 +53,11 @@ class JanelaFuncionalidades(QDialog):
             caixa.setChecked(f.chave in ligadas)
             caixa.setEnabled(not f.obrigatoria)
             caixa.setToolTip(f.descricao + (" Sempre ligada." if f.obrigatoria else ""))
+            if f.chave == pm.FUNCIONALIDADE and (nomes := [e.nome for e in projeto.edificios if pm.e_pre_moldado(e)]):
+                # PRE.3: o tipo de estrutura do edifício manda; desligar aqui deixaria o edifício sem as ferramentas
+                caixa.setChecked(True)
+                caixa.setEnabled(False)
+                caixa.setToolTip(f"Ligada pelo tipo de estrutura de {', '.join(nomes)} (Dados do edifício).")
             caixa.toggled.connect(lambda *_: self._atualizar())
             coluna.addWidget(caixa)
             descricao = QLabel(f.descricao)

@@ -41,6 +41,10 @@ def _cruzam(a, b, c, d) -> bool:
     return lado(a, b, c) * lado(a, b, d) < 0 and lado(c, d, a) * lado(c, d, b) < 0
 
 
+def _dentro(seg, caixa) -> bool:
+    return all(caixa[0] - 1e-6 <= x <= caixa[2] + 1e-6 and caixa[1] - 1e-6 <= y <= caixa[3] + 1e-6 for x, y in seg)
+
+
 def _simbolos(itens, linhas, fundo, vazios, objetos, alt: float, mm: float) -> list:
     """O hexágono e o «x3» de cada trecho no lugar livre mais perto dele: fora dos estribos, dos shafts, dos outros símbolos e,
     se houver perto, das linhas do `fundo` (os blocos). Devolve as caixas dos símbolos. Longe do trecho, ou perto de outro também, com linha de chamada até o meio dele. Os com menos lugar em
@@ -91,8 +95,9 @@ def _simbolos(itens, linhas, fundo, vazios, objetos, alt: float, mm: float) -> l
                 continue
             guia = (c["meio"], tuple(o + (m - o) * r_h / dist for o, m in zip(centro, c["meio"])))
             texto = (q[0] + 2 * r_h, q[1], q[0] + w, q[1] + h)
+            outros = [s for s in linhas if not _dentro(s, c["caixa"])]
             if not any(_corta(*guia, p) for p in (*postas[n_vazios:], texto)) and (
-                    cruzando or not any(_cruzam(*guia, *g) for g in guias)):
+                    cruzando or not any(_cruzam(*guia, *g) for g in (*guias, *outros))):
                 return q, guia
         return None
     for c in sorted(itens, key=lambda c: -sum(1 for o in itens if math.dist(o["meio"], c["meio"]) < 20 * mm)):

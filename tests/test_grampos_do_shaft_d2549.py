@@ -43,9 +43,8 @@ def _grampos(f):
     return [(u, c - meia, u, c + meia) if f.direcao == "x" else (c - meia, u, c + meia, u) for u in us]
 
 
-@pytest.fixture(scope="module")
-def piso_y():
-    """As mesmas lajes com as vigotas em y: o papel das duas direções troca."""
+def _distribuir(bloco=None, angulo=0.0):
+    """As mesmas lajes com outro bloco ou com as vigotas na outra direção."""
     from estructo.modelo import comandos as cm
     from estructo.modelo import elementos as el
     from estructo.modelo import enchimentos as en
@@ -59,11 +58,18 @@ def piso_y():
             x, y = min(q[0] for q in laje.contorno), min(q[1] for q in laje.contorno)
             a, b, c, d = so.SHAFTS[laje.nome]
             pav.aberturas.append(el.Abertura(f"A{k}", laje_id=laje.id, contorno=[(x + a, y + b), (x + c, y + b), (x + c, y + d), (x + a, y + d)]))
-    item = en.item_de_enchimento_tqs(so.BLOCO, 0.13, False)
-    cm.Historico(proj).executar(en.distribuir_nas_lajes(ed, [x.id for x in pav.lajes], item, 0.04, 90.0, en.CriteriosDistribuicao()))
+    item = en.item_de_enchimento_tqs(bloco or so.BLOCO, 0.13, False)
+    cm.Historico(proj).executar(en.distribuir_nas_lajes(ed, [x.id for x in pav.lajes], item, 0.04, angulo, en.CriteriosDistribuicao()))
     res = pl.processar_pavimento(proj, ed, pav.id)
-    assert all(lp.trelicada.direcao == "y" for lp in res.lajes.values())
     return ed, pav, res, {x.nome: x for x in res.lajes.values()}
+
+
+@pytest.fixture(scope="module")
+def piso_y():
+    """As vigotas em y: o papel das duas direções troca."""
+    r = _distribuir(angulo=90.0)
+    assert all(lp.trelicada.direcao == "y" for lp in r[3].values())
+    return r
 
 
 @pytest.mark.parametrize("caso", ["piso", "piso_norma", "piso_y"])
@@ -229,3 +235,18 @@ def test_memoria_diz_o_arranjo(piso):
     from estructo.lajes import memoria as ml
     texto = ml.texto(ml.memoria_trelicada(piso[3]["L5"]))
     assert "um grampo só (D-2549)" in texto and "resultante" in texto and "rever pela norma" in texto
+
+
+def test_calha_larga_desenha_as_barras_dos_grampos():
+    """Calha de 7 cm (nervura de 14): onde o cruzamento pede três linhas de grampos, a nervura ganha a terceira barra de baixo, e a
+    armadura desenhada tem as três: o total de barras de baixo é a soma das de cada trecho."""
+    from estructo.tqs.catalogo_lajes import Enchimento
+    lajes = _distribuir(Enchimento("EPS", "calha 7", 0.12, 0.46, 0.50, 0.40, 0.07, 0.17))[3]
+    achadas = 0
+    for lp in lajes.values():
+        for n in lp.nervuras_do_bloco:
+            linhas = [f.estribo.linhas for f in lp.estribos_do_shaft if f.direcao == "y" and abs(f.coords[0] - n.coord) < 0.01]
+            assert max(linhas, default=1) <= n.armadura.n_inf
+            achadas += n.armadura.n_inf > 2
+        assert {q.por_nervura for q in lp.transversais} == {n.armadura.n_inf for n in lp.nervuras_do_bloco}
+    assert achadas

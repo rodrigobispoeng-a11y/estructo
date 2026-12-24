@@ -1,11 +1,16 @@
-"""SE.8b: a bacia de recalques do edifício sobre blocos com estacas, com os esforços do modelo conjunto. Sem Qt.
+"""SE.8b e SE.10: a bacia de recalques do edifício inteiro (blocos sobre estacas, sapatas e radier) com os esforços do modelo conjunto. Sem Qt.
 
-Terreno: em cada ponto de uma malha de 31 × 31 sobre o retângulo que envolve os blocos, a soma do recalque que cada estaca causa com a carga
+Terreno: em cada ponto de uma malha sobre o retângulo que envolve as fundações (31 × 31, até 61 × 61 nas plantas grandes), a soma do recalque que cada estaca causa com a carga
 da combinação, pela equação de Mindlin com o artifício de Steinbrenner (`Fonte.recalques_ao_longe`), primeiro pelo atrito e o resto pela ponta,
 como nas molas (D-2796). O plano é o da cota média das pontas. A estaca tracionada não levanta as vizinhas, como nas molas (D-2795).
 
 Pilares: o recalque do bloco rígido no eixo do pilar, com as molas do modelo; ele soma ao do terreno o encurtamento do fuste e o efeito dos fatores
 das molas. A distorção angular entre vizinhos é a dessa mesma combinação e do mesmo modelo, contra o critério `fundacoes_distorcao_limite`.
+
+Sapatas (SE.10, D-2860): somam no terreno o que cada base causa no fundo dela (`bases.bacia`). Entre os tipos, o bloco recebe o recalque que as
+bases causam na cota das pontas dele, e a base, o que as estacas causam na cota dela. O radier entra com o recalque dos nós dele, sem interação com
+as outras fundações. Os fatores das molas dividem o recalque das bases. A distorção e a diferença são entre os pilares vizinhos do edifício todo, de
+qualquer tipo de fundação, sem descontar a inclinação do conjunto.
 
 O programa de referência ajusta uma superfície do 3º grau em x e y, que não reproduz os recalques dele próprio (D-2799): aqui é a soma física.
 """
@@ -17,10 +22,15 @@ from dataclasses import dataclass
 import numpy as np
 
 from estructo.fundacoes.blocos.campo import MapaPlanta, isolinhas
-from estructo.fundacoes.recalques import Distorcao, RecalquePilar, distorcoes
+from estructo.fundacoes.interacao import bases, capacidade, fundacoes_rasas
+from estructo.fundacoes.recalques import Distorcao, RecalquePilar, distorcoes, plano_rigido
+from estructo.geometria import poligonos as pg
+from estructo.unidades import formatar_numero
 
 DIVISOES = 30                             # da malha, em cada direção, como a referência
-MARGEM = 1.0                              # m além dos blocos
+DIVISOES_MAX, CELULA = 60, 0.75           # nas plantas grandes, até a célula (m) que mostra uma sapata
+MARGEM = 1.0                              # m além das fundações
+BLOCO = "bloco"
 
 
 @dataclass(frozen=True)
@@ -28,6 +38,11 @@ class PilarDaBacia:
     ponto: RecalquePilar                  # `w`: o maior
     combinacao: str
     modelo: str
+    limite: float | None = None           # m; None: o radier, que não se compara com o de fundação isolada
+
+    @property
+    def ok(self) -> bool:
+        return self.limite is None or self.ponto.w <= self.limite + 1e-9
 
 
 @dataclass(frozen=True)
@@ -37,6 +52,30 @@ class PiorDistorcao:
     distorcao: Distorcao
     combinacao: str
     modelo: str
+    diferencial_limite: float             # m
+
+    @property
+    def ok_diferencial(self) -> bool:
+        return self.distorcao.dw <= self.diferencial_limite + 1e-9
+
+    @property
+    def ok(self) -> bool:
+        return self.distorcao.ok and self.ok_diferencial
+
+    @property
+    def situacao(self) -> str:
+        faltas = [t for ok, t in ((self.distorcao.ok, "distorção"), (self.ok_diferencial, "diferença")) if not ok]
+        return f"Não atende: {' e '.join(faltas)}" if faltas else "Atende"
+
+
+@dataclass(frozen=True)
+class Conjunto:
+    """O edifício como um todo; cada valor no caso em que é o maior."""
+    diferenca: float                      # m, entre o pilar que mais recalca e o que menos recalca
+    extremos: tuple[str, str]             # os nomes: o de mais e o de menos
+    combinacao_da_diferenca: str
+    inclinacao: float                     # m/m, do plano que melhor ajusta os pilares; zero com eles alinhados na outra direção
+    combinacao_da_inclinacao: str
 
 
 @dataclass(frozen=True)
@@ -44,11 +83,14 @@ class Bacia:
     xs: np.ndarray                        # m, no edifício
     ys: np.ndarray
     w: np.ndarray                         # m, [linha de `ys`, coluna de `xs`]: o maior recalque do terreno em cada ponto
-    cota: float                           # m, do plano
+    cota: float | None                    # m, do plano das pontas; None sem estacas
     pilares: tuple[PilarDaBacia, ...]
     distorcoes: tuple[PiorDistorcao, ...]                           # da maior para a menor
     limite: float                         # da distorção angular
     combinacao: str | None                # None: a envoltória das características
+    conjunto: Conjunto | None             # None: menos de dois pilares
+    diferencial_limite: float             # m
+    recalque_limite: float                # m, das sapatas e tubulões
     servico: bool = True                  # False: combinação de ELU, que não se compara com o limite da distorção
 
     @property
@@ -83,46 +125,164 @@ def cota_das_pontas(modelo) -> float:
     return sum(cotas) / len(cotas)
 
 
+def contornos(modelo) -> list[tuple]:
+    """O contorno de cada fundação (m, no edifício)."""
+    return [*(modelo.lugares[e.id].contorno for e in modelo.elementos), *dict.fromkeys(a.contorno for a in modelo.rasas.apoios),
+            *(r.contornos[0] for r in modelo.rasas.radiers)]
+
+
+def pilares_das_fundacoes(modelo) -> list[tuple]:
+    """[(id, nome, x, y, seção, contorno da fundação)] de todos os tipos."""
+    lugares = [*(modelo.lugares[e.id] for e in modelo.elementos), *modelo.rasas.apoios]
+    return [(*p, s, lugar.contorno) for lugar in lugares for p, s in zip(lugar.pilares, lugar.secoes)] + [
+        (*p, s, r.contornos[0]) for r in modelo.rasas.radiers for p, s in zip(r.pilares, r.secoes)]
+
+
 def _malha(modelo) -> tuple[np.ndarray, np.ndarray]:
-    pts = np.array([p for e in modelo.elementos for p in modelo.lugares[e.id].contorno])
+    pts = np.array([p for c in contornos(modelo) for p in c])
     (x0, y0), (x1, y1) = pts.min(axis=0) - MARGEM, pts.max(axis=0) + MARGEM
-    return np.linspace(x0, x1, DIVISOES + 1), np.linspace(y0, y1, DIVISOES + 1)
+    n = min(max(DIVISOES, math.ceil(max(x1 - x0, y1 - y0) / CELULA)), DIVISOES_MAX)
+    return np.linspace(x0, x1, n + 1), np.linspace(y0, y1, n + 1)
 
 
-def _pilares(modelo, combinacao: str, molas: str) -> list[RecalquePilar]:
-    return [RecalquePilar(i, nome, x, y, e.cota, modelo.recalque_em(e.id, (x, y), combinacao, molas), e.id, e.nome, "bloco")
-            for e in modelo.elementos for i, nome, x, y in modelo.lugares[e.id].pilares]
+def _nos_radiers(modelo, pontos, casos) -> np.ndarray:
+    """O recalque dos radiers nos pontos dentro deles, [caso, ponto]; fora, zero."""
+    from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator
+    saida = np.zeros((len(casos), len(pontos)))
+    for r in modelo.rasas.radiers:
+        dentro = np.array([pg.ponto_no_poligono(p, r.contornos[0]) != pg.FORA and all(pg.ponto_no_poligono(p, f) != pg.DENTRO for f in r.contornos[1:])
+                           for p in pontos])
+        if dentro.any():
+            w = np.array([r.na(c) for c, _m in casos]).T
+            alvo = np.asarray(pontos)[dentro]
+            v = LinearNDInterpolator(r.nos, w)(alvo) if len(r.nos) > 3 else np.full((len(alvo), len(casos)), np.nan)
+            v = np.where(np.isnan(v), NearestNDInterpolator(r.nos, w)(alvo), v)
+            saida[:, dentro] += v.T
+    return saida
+
+
+class _Recalques:
+    """Os recalques dos pilares de todos os `casos`, com o efeito de um tipo de fundação no outro."""
+
+    def __init__(self, modelo, casos):
+        self.modelo, self.casos = modelo, casos
+        apoios = modelo.rasas.apoios
+        self.bases, self.solos = [a.base for a in apoios], [a.solo for a in apoios]
+        self.das_estacas = cargas(modelo, casos)
+        self.das_bases = np.array([[a.cargas[c][0] for a in apoios] for c, _m in casos])
+        self.fatores = np.array([modelo.fator_vertical.get(m, 1.0) for _c, m in casos])[:, None]
+        self.nas_bases = self.nos_blocos = None
+        if apoios:
+            self.nas_bases = bases.recalques(self.bases, self.solos, self.das_bases) / self.fatores
+            if modelo.elementos:
+                self.nas_bases += np.array([do_terreno(modelo, b.malha(), self.das_estacas, b.cota).mean(axis=1) for b in self.bases]).T
+                self.nos_blocos = {e.id: self.causado_pelas_bases([(s.x, s.y) for s in e.estacas], e.cota - e.comprimento) for e in modelo.elementos}
+
+    def causado_pelas_bases(self, pontos, cota: float | None = None) -> np.ndarray:
+        return bases.bacia(self.bases, self.solos, self.das_bases, pontos, cota) / self.fatores
+
+    def pilares(self, k: int) -> list[RecalquePilar]:
+        """No caso `k`."""
+        modelo, (c, m) = self.modelo, self.casos[k]
+        saida = []
+        for e in modelo.elementos:
+            extra = (0.0, 0.0, 0.0)
+            if self.nos_blocos is not None:                         # o bloco rígido segue o plano do que chega às pontas das estacas
+                extra = plano_rigido([(s.x, s.y, w) for s, w in zip(e.estacas, self.nos_blocos[e.id][k])])
+            saida += [RecalquePilar(i, nome, x, y, e.cota, modelo.recalque_em(e.id, (x, y), c, m) + extra[0] + extra[1] * x + extra[2] * y,
+                                    e.id, e.nome, BLOCO) for i, nome, x, y in modelo.lugares[e.id].pilares]
+        for j, a in enumerate(modelo.rasas.apoios):
+            gx, gy = a.giro(c)
+            for i, nome, x, y in a.pilares:
+                u, v = a.base.locais([(x, y)])[0]
+                saida.append(RecalquePilar(i, nome, x, y, a.base.cota, float(self.nas_bases[k, j] + (gx * u + gy * v) / self.fatores[k, 0]),
+                                           a.id, a.nome, a.tipo))
+        return saida + [RecalquePilar(i, nome, x, y, r.cota, r.em((x, y), c), r.id, r.nome, fundacoes_rasas.RADIER)
+                        for r in modelo.rasas.radiers for i, nome, x, y in r.pilares]
+
+
+def _conjunto(por_caso) -> Conjunto | None:
+    """`por_caso`: [(combinação, pilares)]."""
+    if len(por_caso[0][1]) < 2:
+        return None
+    dif, inc = (-1.0, ("", ""), ""), (-1.0, "")
+    for c, pilares in por_caso:
+        mais, menos = max(pilares, key=lambda p: p.w), min(pilares, key=lambda p: p.w)
+        dif = max(dif, (mais.w - menos.w, (mais.nome, menos.nome), c), key=lambda t: t[0])
+        _a, b, d = plano_rigido([(p.x, p.y, p.w) for p in pilares])
+        inc = max(inc, (math.hypot(b, d), c), key=lambda t: t[0])
+    return Conjunto(*dif, *inc)
+
+
+@dataclass(frozen=True)
+class DosPilares:
+    pilares: tuple[PilarDaBacia, ...]     # cada um na combinação em que mais recalca
+    distorcoes: tuple[PiorDistorcao, ...]
+    conjunto: Conjunto | None
+
+
+def _casos(modelo, combinacao: str | None, molas: str | None) -> list[tuple[str, str]]:
+    from estructo.fundacoes.blocos.cargas import CARACTERISTICA
+    if not modelo.elementos and not modelo.rasas:
+        raise ValueError("Nenhuma fundação ficou com as molas do solo: não há bacia de recalques.")
+    nomes = [combinacao] if combinacao is not None else [c.nome for c in modelo.combinacoes if c.finalidade == CARACTERISTICA]
+    if not nomes:
+        raise ValueError("O edifício não tem combinações características.")
+    return [(c, m) for m in (modelo.modelos if molas is None else (molas,)) for c in nomes]
+
+
+def _guardado(modelo, chave, conta):
+    if chave not in modelo._guardados:
+        modelo._guardados[chave] = conta()
+    return modelo._guardados[chave]
+
+
+def _recalques(modelo, combinacao, molas) -> _Recalques:
+    return _guardado(modelo, ("recalques", combinacao, molas), lambda: _Recalques(modelo, _casos(modelo, combinacao, molas)))
+
+
+def dos_pilares(modelo, combinacao: str | None = None, molas: str | None = None) -> DosPilares:
+    """Os recalques e as distorções, sem o mapa do terreno. Os argumentos são os de `calcular`."""
+    def conta():
+        r = _recalques(modelo, combinacao, molas)
+        limites = {BLOCO: capacidade.RECALQUE_LIMITE, fundacoes_rasas.RADIER: None}
+        maiores: dict[str, PilarDaBacia] = {}
+        piores: dict[tuple, PiorDistorcao] = {}
+        por_caso = []
+        for k, (c, m) in enumerate(r.casos):
+            pilares = r.pilares(k)
+            por_caso.append((c, pilares))
+            nome = {p.pilar_id: p.nome for p in pilares}
+            for p in pilares:
+                if p.pilar_id not in maiores or p.w > maiores[p.pilar_id].ponto.w:
+                    maiores[p.pilar_id] = PilarDaBacia(p, c, m, limites.get(p.tipo, modelo.recalque_limite))
+            for d in distorcoes(pilares, modelo.distorcao_limite):
+                if (d.a, d.b) not in piores or d.beta > piores[(d.a, d.b)].distorcao.beta:
+                    piores[(d.a, d.b)] = PiorDistorcao(nome[d.a], nome[d.b], d, c, m, modelo.diferencial_limite)
+        return DosPilares(tuple(maiores.values()), tuple(sorted(piores.values(), key=lambda p: -p.distorcao.beta)), _conjunto(por_caso))
+    return _guardado(modelo, ("dos_pilares", combinacao, molas), conta)
 
 
 def calcular(modelo, combinacao: str | None = None, molas: str | None = None) -> Bacia:
     """Do `ModeloConjunto`, numa combinação (pelo nome) ou na envoltória das características; `molas` None: os dois modelos."""
-    from estructo.fundacoes.blocos.cargas import CARACTERISTICA, ELU
-    if not modelo.elementos:
-        raise ValueError("Nenhum bloco ficou com as molas do solo: não há bacia de recalques.")
-    nomes = [combinacao] if combinacao is not None else [c.nome for c in modelo.combinacoes if c.finalidade == CARACTERISTICA]
-    casos = [(c, m) for m in (modelo.modelos if molas is None else (molas,)) for c in nomes]
-    if not casos:
-        raise ValueError("O edifício não tem combinações características.")
-    chave = ("bacia", combinacao, molas)
-    if chave not in modelo._guardados:
+    from estructo.fundacoes.blocos.cargas import ELU
+
+    def conta():
+        p, r = dos_pilares(modelo, combinacao, molas), _recalques(modelo, combinacao, molas)
         xs, ys = _malha(modelo)
-        cota = cota_das_pontas(modelo)
-        w = do_terreno(modelo, [(x, y) for y in ys for x in xs], cargas(modelo, casos), cota).max(axis=0).reshape(len(ys), len(xs))
-        maiores: dict[str, PilarDaBacia] = {}
-        piores: dict[tuple, PiorDistorcao] = {}
-        for c, m in casos:
-            pilares = _pilares(modelo, c, m)
-            nome = {p.pilar_id: p.nome for p in pilares}
-            for p in pilares:
-                if p.pilar_id not in maiores or p.w > maiores[p.pilar_id].ponto.w:
-                    maiores[p.pilar_id] = PilarDaBacia(p, c, m)
-            for d in distorcoes(pilares, modelo.distorcao_limite):
-                if (d.a, d.b) not in piores or d.beta > piores[(d.a, d.b)].distorcao.beta:
-                    piores[(d.a, d.b)] = PiorDistorcao(nome[d.a], nome[d.b], d, c, m)
-        modelo._guardados[chave] = Bacia(xs, ys, w, cota, tuple(maiores.values()), tuple(sorted(piores.values(), key=lambda p: -p.distorcao.beta)),
-                                         modelo.distorcao_limite, combinacao,
-                                         all(c.finalidade != ELU for c in modelo.combinacoes if c.nome == combinacao))
-    return modelo._guardados[chave]
+        pontos = [(x, y) for y in ys for x in xs]
+        cota, w = None, np.zeros((len(r.casos), len(pontos)))
+        if modelo.elementos:
+            cota = cota_das_pontas(modelo)
+            w += do_terreno(modelo, pontos, r.das_estacas, cota)
+        if r.bases:
+            w += r.causado_pelas_bases(pontos)
+        if modelo.rasas.radiers:
+            w += _nos_radiers(modelo, pontos, r.casos)
+        return Bacia(xs, ys, w.max(axis=0).reshape(len(ys), len(xs)), cota, p.pilares, p.distorcoes, modelo.distorcao_limite, combinacao,
+                     p.conjunto, modelo.diferencial_limite, modelo.recalque_limite,
+                     all(c.finalidade != ELU for c in modelo.combinacoes if c.nome == combinacao))
+    return _guardado(modelo, ("bacia", combinacao, molas), conta)
 
 
 def passo_das_curvas(faixa: float, n: int = 6) -> float:
@@ -139,7 +299,27 @@ def curvas(b: Bacia) -> tuple[dict, int]:
     menor, maior = float(w.min()), float(w.max())
     passo = passo_das_curvas(maior - menor)
     niveis = [k * passo for k in range(math.floor(menor / passo) + 1, math.ceil(maior / passo))]
-    return isolinhas(MapaPlanta("w", b.cota, b.xs, b.ys, w), niveis), max(0, -math.floor(math.log10(passo) + 1e-9))
+    return isolinhas(MapaPlanta("w", b.cota or 0.0, b.xs, b.ys, w), niveis), max(0, -math.floor(math.log10(passo) + 1e-9))
 
 
-__all__ = ["Bacia", "PilarDaBacia", "PiorDistorcao", "calcular", "cargas", "cota_das_pontas", "curvas", "do_terreno", "passo_das_curvas"]
+def resumo(b) -> str:
+    """Uma linha com o edifício como um todo."""
+    c, n = b.conjunto, formatar_numero
+    return (f"Maior diferença no edifício: {n(1000.0 * c.diferenca, 1)} mm, entre {c.extremos[0]} e {c.extremos[1]}. Inclinação do conjunto: "
+            + (f"1/{n(1.0 / c.inclinacao, 0)}." if c.inclinacao > 1e-6 else "zero."))
+
+
+def explicacao(modelo, b) -> str:
+    partes, n = [], formatar_numero
+    if modelo.elementos:
+        partes.append(f"das estacas (na cota {n(b.cota, 2)} m, a média das pontas)")
+    if modelo.rasas.apoios:
+        partes.append("das sapatas (no fundo de cada uma)")
+    if modelo.rasas.radiers:
+        partes.append("do radier (debaixo dele)")
+    return ("o mapa é o recalque do terreno, em mm: " + (", ".join(partes[:-1]) + " e " if len(partes) > 1 else "") + partes[-1]
+            + ". No pilar, o recalque da fundação dele, com o efeito das vizinhas" + (" e o encurtamento da estaca." if modelo.elementos else "."))
+
+
+__all__ = ["Bacia", "Conjunto", "DosPilares", "PilarDaBacia", "PiorDistorcao", "calcular", "cargas", "contornos", "cota_das_pontas", "curvas", "do_terreno",
+           "dos_pilares", "explicacao", "passo_das_curvas", "pilares_das_fundacoes", "resumo"]

@@ -33,6 +33,7 @@ from estructo_ui.textos_tela import nas_unidades_da_tela
 
 ICONES = {"tensao": "tensoes_solo", "recalque": "recalques", "inferior_x": "momentos_positivos", "inferior_y": "momentos_positivos",
           "superior_x": "momentos_negativos", "superior_y": "momentos_negativos"}
+TRACO = "#1F2A2A"                         # sobre o mapa, que é claro nos dois temas
 ROTULOS = {"tensao": "Tensão\nno solo", "recalque": "Recalque", "inferior_x": "Inferior\nem x", "inferior_y": "Inferior\nem y",
            "superior_x": "Superior\nem x", "superior_y": "Superior\nem y"}
 # um só matiz, do claro ao escuro: a intensidade é o valor
@@ -152,13 +153,13 @@ class MapaRadier(QWidget):
         alt, larg = (n * self.passo for n in self.z.shape)
         p.drawImage(QRectF(self._tela(self.x0, self.y0 + alt), self._tela(self.x0 + larg, self.y0)), self._imagem)
         self._sobre_o_mapa(p)
-        p.setPen(QPen(QColor(CORES.texto), 1.4))
+        p.setPen(QPen(QColor(TRACO), 1.4))
         for c in self.radier.contornos:
             p.drawPolygon(QPolygonF([self._tela(*q) for q in c]))
         for e in self.radier.estacas:                    # SE.5b: com a carga, nos mapas que seguem a combinação
             centro, raio = self._tela(e.mola.x, e.mola.y), e.mola.diametro / 2.0 * self._escala()[0]
             falha = not e.ok or (e.puncao is not None and not e.puncao.ok)
-            p.setPen(QPen(QColor(CORES.vermelho if falha else CORES.texto), 2.0 if falha else 1.2))
+            p.setPen(QPen(QColor(CORES.vermelho if falha else TRACO), 2.0 if falha else 1.2))
             p.setBrush(QBrush(QColor(255, 255, 255, 235)))
             p.drawEllipse(centro, raio, raio)
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -168,7 +169,7 @@ class MapaRadier(QWidget):
         for _i, nome, poli in self.radier.pilares:
             q = QPolygonF([self._tela(*z) for z in poli])
             p.setBrush(QBrush(QColor(255, 255, 255, 235)))
-            p.setPen(QPen(QColor(CORES.texto), 1.2))
+            p.setPen(QPen(QColor(TRACO), 1.2))
             p.drawPolygon(q)
             p.setBrush(Qt.BrushStyle.NoBrush)
             self._rotulo(p, q.boundingRect(), nome)

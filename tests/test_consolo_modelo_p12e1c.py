@@ -262,11 +262,18 @@ def test_aviso_de_altura_com_nivel_auxiliar_e_base_do_pilar():
     assert [x for x in validar(p) if "sai da altura" in x.mensagem]
 
 
-def test_clique_na_face_de_dentro_do_u_nao_salta_para_a_outra_aba():
-    u = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.8, 1.0), (0.8, 0.2), (0.2, 0.2), (0.2, 1.0), (0.0, 1.0))
-    c = cs.pg.centroide(u)
-    assert not cs._alcanca(u, 0.0, 0.7 - c[1], 0.01, (0.21, 0.7))      # daria na face x = 1,00
-    assert cs._alcanca(u, 0.0, 0.7 - c[1], 0.01, (1.01, 0.7))
+@pytest.mark.parametrize("x", (-0.19, -0.195, -0.20, -0.205))
+def test_clique_na_face_de_dentro_do_l_nao_vai_para_outra(x):
+    """L de 80 × 60 com abas de 20: a face de dentro fica em x = −0,20, atrás do centro da seção; a de fora, em x = −0,40."""
+    _p, e = portico(pontos=((0.0, 5.0), (8.0, 5.0)), xs=(0.0, 8.0))
+    pav, q = e.pavimentos[1], e.pilares[0]
+    q.forma = "Em L"
+    for lc in q.lances:
+        lc.b, lc.h, lc.abas = 0.80, 0.60, [(0.80, 0.20), (0.60, 0.20)]
+    secao = cs.secao_do_pilar(e, q, pav.id)
+    assert any(abs(px + 0.20) < 1e-6 for px, _y in secao)
+    assert cs.no_ponto(e, pav, (x, 0.12)) is None
+    assert math.cos(cs.no_ponto(e, pav, (-0.41, 0.12))["direcao"]) == pytest.approx(-1.0)
 
 
 @pytest.mark.parametrize("comando,destino", (
@@ -288,3 +295,20 @@ def test_cota_copiada_com_o_pilar_mede_o_vertice_certo(comando, destino):
     depois = mapa_de_ancoras(e, pav)
     assert nova.id != cota.id and {tuple(round(v, 6) for v in depois[k]) for k in nova.ancoras if k} == destino
     assert len(pav.consolos) == 2
+
+
+@pytest.mark.parametrize("comando", (
+    lambda e, i: cmd.espelhar(e, i, (0.0, -0.5), (8.0, -0.5)),
+    lambda e, i: cmd.girar(e, i, (4.0, -0.5), math.pi, apagar_originais=False)))
+def test_laje_copiada_com_o_pilar_vai_para_o_painel_vazio(comando):
+    """Painéis de 8 × 4 dos dois lados da V1 (y = 0): a cópia da laje de cima fica presa às vigas do de baixo."""
+    _p, e, pav, h, _c = com_consolo()
+    for nome, a, b in (("V2", (0, 4), (8, 4)), ("V3", (0, 0), (0, 4)), ("V4", (8, 0), (8, 4)), ("V5", (0, -4), (8, -4)),
+                       ("V6", (0, -4), (0, 0)), ("V7", (8, -4), (8, 0))):
+        pav.vigas.append(el.Viga(nome, pontos=[a, b], b=0.20, h=0.60))
+    pav.lajes.append(el.Laje("L1", contorno=[(0.1, 0.1), (7.9, 0.1), (7.9, 3.9), (0.1, 3.9)], espessura=0.12,
+                             vigas_contorno=[v.id for v in pav.vigas[:4]]))
+    h.executar(comando(e, [e.pilares[0].id, pav.lajes[0].id]))
+    nomes = {v.id: v.nome for v in pav.vigas}
+    assert sorted(nomes[i] for i in pav.lajes[-1].vigas_contorno) == ["V1", "V5", "V6", "V7"]
+    assert len(pav.lajes) == len(pav.consolos) == 2

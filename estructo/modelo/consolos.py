@@ -170,10 +170,13 @@ def no_ponto(edificio, pavimento, ponto, alcance: float = 0.10, centrar: bool = 
                 q = (a[0] + t[0] * s, a[1] + t[1] * s)
                 faces.append((dist, math.atan2(n[1], n[0]), -(q[0] - c[0]) * n[1] + (q[1] - c[1]) * n[0]))
         dentro = pg.ponto_no_poligono(tuple(ponto), secao) != pg.FORA
+        if direcao is not None:
+            faces = [f for f in faces if math.cos(f[1]) * direcao[0] + math.sin(f[1]) * direcao[1] >= math.cos(math.radians(46.0))]
+        # só a face clicada (no canto, as duas): recusada, o consolo não passa para outra
+        perto = min((f[0] for f in faces), default=math.inf)
         for dist, ang, afast in faces:
-            if direcao is not None and math.cos(ang) * direcao[0] + math.sin(ang) * direcao[1] < math.cos(math.radians(46.0)):
-                continue
-            if (dist <= alcance or dentro) and (melhor is None or dist < melhor[0]) and _alcanca(secao, ang, afast, dist, ponto):
+            if dist <= perto + 1e-3 and (dist <= alcance or dentro) and (melhor is None or dist < melhor[0]) \
+                    and _alcanca(secao, ang, afast, dist, ponto):
                 melhor = (dist, {"hospedeiro_id": pilar.id, "direcao": math.remainder(ang - pilar.angulo, math.tau),
                                  "afastamento": round(afast, 6)})
     if melhor is not None:

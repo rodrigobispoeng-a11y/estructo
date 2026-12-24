@@ -432,16 +432,18 @@ def tem_rampa(laje) -> bool:
     return bool(laje.rampa) or any("rampa" in x for x in (laje.excecoes or {}).values())
 
 
-def na_inclinacao(laje, p: Prisma) -> Prisma:
+def na_inclinacao(edificio, laje, p: Prisma) -> Prisma:
     """O prisma da laje, ou a malha inclinada dele quando ela é rampa na ocorrência. A espessura do modelo é a
     perpendicular à rampa: na vertical, h / cos α (como a laje do lance, D-115)."""
     from estructo.analitico import rampas
     from estructo.geometria.triangulacao import triangular
     from estructo.modelo import pavimento_tipo as pt
     r = pt.ler(laje, p.pavimento_id, p.ocorrencia)
-    if not rampas.extremos(r):
+    pav = next(x for x in edificio.pavimentos if x.id == p.pavimento_id)
+    extremos = rampas.extremos_no_desenho(pav, r, p.ocorrencia)
+    if not extremos:
         return p
-    d0, dx, dy = (rampas.desnivel_no_ponto(r, *q) for q in ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0)))
+    d0, dx, dy = (rampas._no_plano(extremos, *q) for q in ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0)))
     a, b, c = d0 - dx, d0 - dy, p.z1 - d0
     vertical = (p.z1 - p.z0) * math.sqrt(1.0 + a * a + b * b)
     pts, tampa = triangular(p.contorno, p.furos)
@@ -1066,7 +1068,7 @@ def solidos_da_laje_na_vista(edificio, laje, pavimento_id: str, aberturas: Seque
     `solidos_da_laje` menos o volume dos vazios (`cargas.somatorios`); isto é só desenho. VI.10e4: a rampa sai inclinada."""
     base = solidos_da_laje(edificio, laje, pavimento_id, aberturas)
     if tem_rampa(laje):
-        base = [na_inclinacao(laje, p) for p in base]
+        base = [na_inclinacao(edificio, laje, p) for p in base]
     estacas = _estacas_do_radier(laje, base)
     vazios = solidos_dos_enchimentos(edificio, laje, pavimento_id)
     if not vazios:

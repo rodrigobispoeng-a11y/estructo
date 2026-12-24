@@ -236,7 +236,7 @@ def prismas_do_pavimento(edificio, pavimento_id: str):
     pavimento ou sem instância. IU.F156 (20/12/2026, cortar os tempos do modelador): as assinaturas de todas as vigas
     e lajes custavam ~0,5 ms por corte, e o TÉRREO da OBRA-7 importada tem 13 cortes rebatidos refeitos a cada
     comando (~6 ms); a planta pede isto uma vez por redesenho."""
-    from estructo.geometria.solidos import solidos_da_laje_na_vista, solidos_da_viga
+    from estructo.geometria.solidos import solidos_da_laje_na_vista, solidos_da_viga, tem_rampa
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
     if pav is None:
         return None
@@ -271,6 +271,8 @@ def prismas_do_pavimento(edificio, pavimento_id: str):
     # como a vista 3D a desenha, a capa e as nervuras; os vazios (EPS, cubeta) não são Laje e ficam fora da seção
     for lj in pav.lajes:
         dela = tuple(assinatura(x) for x in pav.aberturas if x.laje_id == lj.id)
+        if tem_rampa(lj):                      # a ponta dela vai ao topo do patamar
+            dela += tuple(assinatura(x) for x in pav.lajes if x.nivel_auxiliar)
         guardado((pavimento_id, lj.id), (assinatura(lj), plantas, niveis, dela),
                  lambda lj=lj: [s for s in solidos_da_laje_na_vista(edificio, lj, pavimento_id, pav.aberturas)
                                 if s.ocorrencia == 1 and s.tipo == "Laje"])
@@ -455,7 +457,7 @@ def vista_alem_do_plano(edificio, pavimento_id: str, a: Ponto, b: Ponto, profund
         for pr in solidos_da_laje(edificio, lj, pavimento_id, pav.aberturas):
             if pr.ocorrencia != 1:
                 continue
-            pr = na_inclinacao(lj, pr) if tem_rampa(lj) else pr
+            pr = na_inclinacao(edificio, lj, pr) if tem_rampa(lj) else pr
             if isinstance(pr, RampaNaVista):
                 if poligono := silhueta_da_rampa(pr, faixa, a, d):
                     us, zs = zip(*poligono)

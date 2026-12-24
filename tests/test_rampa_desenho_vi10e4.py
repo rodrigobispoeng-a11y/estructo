@@ -9,6 +9,7 @@ import pytest
 
 from estructo import corte_rebatido as cr
 from estructo import planta as pl
+from estructo.analitico import rampas
 from estructo.desenho import cortes_edificio as ce
 from estructo.geometria import encontros, solidos
 from estructo.modelo import CortePlanta
@@ -112,12 +113,13 @@ def test_planta_com_seta_de_subida_e_niveis_das_pontas():
     f = next(f for f in pl._figuras_lajes(tipo, "ativo") if f.elemento_id == "R1")
     assert f.pontas_rampa == (((0.0, 0.5), pytest.approx(0.60)), ((4.0, 0.5), pytest.approx(1.80)))
     (a, b), *pernas = f.subida
-    assert b[0] > a[0] and a[1] == b[1] == pytest.approx(5 / 6) and len(pernas) == 2      # sobe para x crescente
+    assert (a, b) == (pytest.approx((0.0, 0.5)), pytest.approx((4.0, 0.5))) and len(pernas) == 2     # centrada, de borda a borda
     assert all(p == b and q[0] < b[0] for p, q in pernas)
     assert f.nivel_em((0.3, 0.5)) == pytest.approx(0.60) and f.nivel_em((3.8, 0.5)) == pytest.approx(1.80)
     assert f.nivel_em((2.0, 0.1)) == pytest.approx(1.20)
-    pe, topo = f.marcas_da_rampa(1.0)                     # 1 m = 20 mm em 1:50: dentro da rampa e abaixo da seta
-    assert pe[0] >= 0.0 and topo[0] + 1.0 <= 4.0 and 0.0 < pe[1] == topo[1] < 0.5
+    pe, topo = f.marcas_da_rampa(1.0)                     # 1 m = 20 mm em 1:50: dentro da rampa e acima da seta
+    assert pe[0] >= 0.0 and topo[0] + 1.0 <= 4.0 and 0.5 < pe[1] == topo[1] < 1.0
+    assert f.posicao_rotulo == pytest.approx((2.0, 0.25))                                # o título embaixo da seta
     assert [f.nivel_em(m, 1.0) for m in (pe, topo)] == pytest.approx([0.60, 1.80])
     outra = next(f for f in pl._figuras_lajes(tipo, "ativo") if f.elemento_id == "L1")
     assert not outra.subida and outra.nivel_em((9.0, 9.0)) == outra.nivel == pytest.approx(1.80)
@@ -134,3 +136,34 @@ def test_ifc_leva_a_malha_inclinada(tmp_path):
     f = ifcopenshell.open(str(caminho))
     laje = next(x for x in f.by_type("IfcSlab") if x.Tag == "R1")
     assert laje.Representation.Representations[0].RepresentationType == "Tessellation"
+
+
+def test_ponta_vai_ao_topo_do_patamar_rebaixado():
+    """D-2913: patamar no nível 1 (1,20) com mais 0,44 de rebaixo, topo em 3,00 − 1,64 = 1,36: a rampa vai de 0,60 a 1,36 no
+    3D e na planta (tg α = 0,19). Na análise ela segue nos vértices (1,20), como o TQS."""
+    _proj, ed, tipo = _caso()
+    next(x for x in tipo.lajes if x.id == "L1").rebaixo = 0.44
+    (p,) = _rampa(ed, tipo)
+    (patamar,) = _rampa(ed, tipo, "L1")
+    assert p.cotas_em(4.0, 0.5)[1] == pytest.approx(1.36) == patamar.z1 and p.cotas_em(0.0, 0.5)[1] == pytest.approx(0.60)
+    f = next(f for f in pl._figuras_lajes(tipo, "ativo") if f.elemento_id == "R1")
+    assert [z for _q, z in f.pontas_rampa] == pytest.approx([0.60, 1.36])
+    assert [d for _q, d in rampas.extremos(tipo.lajes[0])] == [2.40, 1.20]
+
+
+def test_rampa_acompanha_o_patamar_na_edicao():
+    """Rebaixar o patamar com o 3D aberto refaz a rampa, e o corte guardado também."""
+    from estructo.cena3d import Cena3D, RendererNulo
+    from estructo.modelo import comandos as cm
+    _proj, ed, tipo = _caso()
+    cena = Cena3D(RendererNulo())
+    cena.carregar(ed)
+    corte = ((-1.0, 0.5), (6.0, 0.5))
+
+    def topo_no_corte():
+        return next(s for s in cr.secoes_do_pavimento(ed, tipo.id, *corte, "completo") if s.elemento_id == "R1").z1
+    assert topo_no_corte() == pytest.approx(1.80)
+    dif = cm.alterar(ed, "L1", rebaixo=0.44)
+    cm.aplicar(ed, dif)
+    cena.aplicar(dif)
+    assert max(p.z1 for p in cena.por_elemento["R1"]) == pytest.approx(1.36) == topo_no_corte()

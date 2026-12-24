@@ -130,14 +130,19 @@ class Figura:
 
     def marcas_da_rampa(self, largura: float) -> tuple[Ponto, ...]:
         """Onde ficam as marcas de nível automáticas da rampa (`largura` m cada, para a direita do ponto): uma no pé e outra
-        no topo, dentro dela, do lado oposto ao da seta de subida."""
+        no topo. Do lado da seta oposto ao do título; se não cabem ali, fora da rampa, junto da borda."""
         (a, _za), (b, _zb) = self.pontas_rampa
         comp = math.dist(a, b)
         ux, uy = (b[0] - a[0]) / comp, (b[1] - a[1]) / comp
         (p, _q), *_pernas = self.subida
-        t = -((p[0] - a[0]) * -uy + (p[1] - a[1]) * ux) / 2
+        v = [(x - p[0]) * -uy + (y - p[1]) * ux for x, y in self.contornos[0]]
+        meia = (max(v) - min(v)) / 2
+        nx, ny = _para_o_texto(ux, uy)
+        ocupa = abs(nx) * largura / 2                        # metade da marca, medida para o lado da rampa
+        lado = -meia / 2 if ocupa <= meia / 2 else meia + FOLGA_MARCA_RAMPA / 2 + ocupa   # o título fica do outro lado
         s = min(FOLGA_MARCA_RAMPA + abs(ux) * largura / 2, comp / 3)
-        return tuple((o[0] + ux * d - uy * t - largura / 2, o[1] + uy * d + ux * t) for o, d in ((a, s), (b, -s)))
+        o = (p[0] + nx * lado - largura / 2, p[1] + ny * lado)
+        return tuple((o[0] + ux * d, o[1] + uy * d) for d in (s, comp - s))
 
     @property
     def preenchimento(self) -> str:
@@ -1545,7 +1550,6 @@ FOLGA_VIGA_RAMPA = 0.05          # m: o contorno da laje vai aos eixos; o eixo d
 DESNIVEL_MINIMO_RAMPA = 0.05     # m: abaixo disto as vigas «inclinadas» não fazem rampa
 JUNTO_DA_PONTA = 0.50            # m: a marca de nível até esta distância da ponta da rampa mostra o nível da ponta
 FOLGA_MARCA_RAMPA = 0.25         # m: da ponta da rampa à marca de nível automática dela
-FOLGA_SETA_RAMPA = 0.15          # m: da ponta da rampa à ponta da seta de subida
 SOBRA_INTERRUPCAO = 0.15         # m: a linha de interrupção passa do contorno de cada lado
 ZIGUE_INTERRUPCAO = (0.36, 0.30)  # m: meia largura e altura do zigue-zague (3× a 1ª versão, Rodrigo 13/12)
 
@@ -1771,11 +1775,18 @@ def _estacas_do_radier(laje) -> dict:
             "nomes_estacas": tuple((e.nome, (e.x, e.y), e.diametro / 2) for e in laje.estacas)}
 
 
+def _para_o_texto(ux: float, uy: float) -> tuple[float, float]:
+    """A normal da rampa para o lado em que ficam o título e os níveis: embaixo da seta ou, na rampa em pé na planta, à
+    direita dela."""
+    return (uy, -ux) if (ux > 0 if abs(ux) >= abs(uy) else uy > 0) else (-uy, ux)
+
+
 def _da_rampa_de_escada(pavimento, laje, contorno) -> dict:
-    """VI.10e4: os campos da figura da laje de rampa: as pontas com o nível e a seta de subida, do pé ao topo, a um
-    sexto da largura da borda esquerda (o título fica no meio), com as pernas da seta do lance de escada (`escadas.linhas_da_planta`)."""
+    """VI.10e4: os campos da figura da laje de rampa: as pontas com o nível, a seta de subida no meio da largura, do pé ao
+    topo e de borda a borda (Eng. Rodrigo, 24/12/2026), com as pernas da seta do lance de escada (`escadas.linhas_da_planta`),
+    e o título ao lado dela."""
     from estructo.analitico import rampas
-    extremos = rampas.extremos(laje)
+    extremos = rampas.extremos_no_desenho(pavimento, laje)
     if not extremos:
         return {}
     cota = pavimento.cota - _rebaixo_total(pavimento, laje)
@@ -1783,12 +1794,13 @@ def _da_rampa_de_escada(pavimento, laje, contorno) -> dict:
     comp = math.dist(p, q)
     ux, uy = (q[0] - p[0]) / comp, (q[1] - p[1]) / comp
     lados = [(x - p[0]) * -uy + (y - p[1]) * ux for x, y in contorno]
-    largura = max(lados) - min(lados)
-    t, folga = max(lados) - largura / 6, min(FOLGA_SETA_RAMPA, comp / 10)
-    a, b = ((p[0] - uy * t + ux * s, p[1] + ux * t + uy * s) for s in (folga, comp - folga))
+    largura, t = max(lados) - min(lados), (max(lados) + min(lados)) / 2
+    a, b = ((p[0] - uy * t + ux * s, p[1] + ux * t + uy * s) for s in (0.0, comp))
     perna, c, s = min(largura, comp) / 6, math.cos(math.radians(30)), math.sin(math.radians(30))
     pernas = tuple((b, (b[0] - (ux * c - uy * k) * perna, b[1] - (uy * c + ux * k) * perna)) for k in (s, -s))
-    return {"pontas_rampa": ((p, cota - dp), (q, cota - dq)), "subida": ((a, b), *pernas)}
+    nx, ny = _para_o_texto(ux, uy)
+    return {"pontas_rampa": ((p, cota - dp), (q, cota - dq)), "subida": ((a, b), *pernas),
+            "posicao_rotulo": ((a[0] + b[0]) / 2 + nx * largura / 4, (a[1] + b[1]) / 2 + ny * largura / 4)}
 
 
 def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
@@ -1814,8 +1826,11 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
             continue
         contorno = _anti_horario(lj.contorno)
         furos = tuple(_anti_horario(f) for f in lj.furos if len(f) >= 3)
-        posicao = ponto_do_titulo_da_laje(contorno)
+        da_rampa = _da_rampa_de_escada(pavimento, lj, contorno)
+        ao_lado = da_rampa.pop("posicao_rotulo", None)
         desl = laje.deslocamento_titulo
+        # o deslocamento gravado conta do ponto de sempre; ao lado da seta fica só o título automático
+        posicao = ao_lado if ao_lado and desl is None else ponto_do_titulo_da_laje(contorno)
         if desl is not None:                       # título movido pelo grip (PLA-37)
             posicao = (posicao[0] + desl[0], posicao[1] + desl[1])
         centro = pg.centroide(contorno)
@@ -1837,7 +1852,7 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
                             deslocamento_titulo=_vetor_ou_none(desl),
                             deslocamento_dimensao=_vetor_ou_none(laje.deslocamento_dimensao),
                             titulo_sobre_vazio=laje.id in sobre_vazio, **_estacas_do_radier(lj),
-                            **_da_rampa_de_escada(pavimento, lj, contorno),
+                            **da_rampa,
                             direcao=simbolo_direcao_vigotas(lj, contorno, posicao),
                             rampa=rampa[0] if rampa else (), interrupcao=rampa[1] if rampa else ()))
     for ab in pavimento.aberturas:

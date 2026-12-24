@@ -61,6 +61,23 @@ def extremos(r) -> list[tuple[tuple[float, float], float]]:
     return [] if not desniveis or _nivel(r) else pontas(_contorno(r), desniveis)
 
 
+def extremos_no_desenho(pav, r, ocorrencia: int = 1) -> list[tuple[tuple[float, float], float]]:
+    """`extremos` com a ponta que chega num patamar rebaixado no topo dele. No TQS da OBRA-7 o patamar L103 (PAX 3, 166 cm)
+    tem DFS 44: os vértices das rampas ficam a 166, na cota da análise, mas o INC delas termina a 210 = 166 + 44, que é o
+    topo do concreto. A análise segue nos vértices, como o TQS (D-2910); o desenho segue o INC (D-2913)."""
+    lidas = extremos(r)
+    if not lidas:
+        return []
+    from estructo.analitico.escadas import _dist_poligono
+    patamares = [p for p in (pt.ler(x, pav.id, ocorrencia) for x in pav.lajes) if _nivel(p) and len(p.contorno) >= 3]
+    saida = []
+    for ponto, d in lidas:
+        topos = [desnivel_do_nivel(pav, _nivel(p)) + float(p.rebaixo) for p in patamares
+                 if abs(desnivel_do_nivel(pav, _nivel(p)) - d) <= TOL_COTA and _dist_poligono(_contorno(p), [ponto]) <= TOL_PLANTA]
+        saida.append((ponto, min(topos, key=lambda t: abs(t - d)) if topos else d))
+    return saida
+
+
 def desnivel_no_ponto(r, x: float, y: float) -> float:
     """Desnível da rampa no ponto da planta (plano pelas duas pontas), positivo para baixo como o DFS."""
     return _no_plano(extremos(r), x, y)

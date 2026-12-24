@@ -4569,8 +4569,8 @@ class _Gerador:
         face da V6 e à linha a 0,275 da face da V1; bordo livre, furo e pilar cortam como antes.
         `malha` (VI.11z13, D-2337, com `rigidez`): também o lado que termina num pilar e o lado com a paralela além de
         um espaçamento dão meio espaçamento (o TQS V26 dá b = 0,35 a toda barra da maciça na obra-padrão); o bordo
-        livre também, com `grelha_bordo_livre_tqs` (EST-OP-LAJES-PUN, 24/12/2026: b = 0,35 na linha a 5 cm do bordo); só
-        o furo corta."""
+        livre também, com `grelha_bordo_livre_tqs` (EST-OP-LAJES-PUN, 24/12/2026: b = 0,35 na linha a 5 cm do bordo),
+        mas não a linha sobre ele, mantida quando corta um pilar (não medida: só o lado com laje); só o furo corta."""
         perp = (-d[1], d[0])                    # linha x = c: perp = (−1, 0); linha y = c: perp = (0, 1)
         antes = [x for x in paralelas if x < c - 1e-9]
         depois = [x for x in paralelas if x > c + 1e-9]
@@ -4580,9 +4580,9 @@ class _Gerador:
                 menos, mais = max(0.0, -t0), max(0.0, t1)           # ao longo de perp
                 bordo = malha and self._bordo_tqs
                 viga_menos = rigidez and (self._viga_alem(m, perp, t0 - 1e-4, pilar=malha) or
-                                          bordo and _alem_do_contorno(m, perp, t0 - 1e-4, regiao[0]))
+                                          bordo and t0 < -pg.TOL and _alem_do_contorno(m, perp, t0 - 1e-4, regiao[0]))
                 viga_mais = rigidez and (self._viga_alem(m, perp, t1 + 1e-4, pilar=malha) or
-                                         bordo and _alem_do_contorno(m, perp, t1 + 1e-4, regiao[0]))
+                                         bordo and t1 > pg.TOL and _alem_do_contorno(m, perp, t1 + 1e-4, regiao[0]))
                 abaixo, acima = (mais, menos) if direcao == "y" else (menos, mais)   # em coordenada crescente
                 v_ab, v_ac = (viga_mais, viga_menos) if direcao == "y" else (viga_menos, viga_mais)
                 total = 0.0

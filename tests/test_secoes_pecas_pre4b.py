@@ -261,7 +261,7 @@ def test_corte_da_viga_visto_do_inicio_para_o_fim():
     """A seta do corte aponta para o início da viga, como no TQS: a aba da direita sai à esquerda."""
     _p, e, _v = viga("L invertido", 0.50, 0.60)
     corte = max((o.primitiva for o in _doc(e).objetos if o.nivel == pd.N_SECAO and o.primitiva is not None
-                 and o.primitiva.fechada), key=lambda q: q.pontos[0][0])
+                 and o.primitiva.fechada), key=lambda q: -min(y for _x, y in q.pontos))
     x0 = min(x for x, _y in corte.pontos)
     assert {round(x - x0, 4) for x, y in corte.pontos if y > max(q for _p, q in corte.pontos) - 0.1} == {0.76, 1.0}      # 1:25: o dobro
 

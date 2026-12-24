@@ -367,10 +367,11 @@ def test_prancha_da_viga_no_formato_do_tqs():
     assert (pilar.nome, viga.nome) == ("P1", "V1-1")
     assert viga.tipo == "forma_pre_moldado" and viga.pasta == "pre_moldados" and viga.escala == 50
     t = _textos(viga)
-    assert {"V1-1", "(ESCALA 1:50, SEÇÕES 1:25)", "Peças: V1-1, V1-2"} <= set(t)
+    assert {"FV1", "2X", "(ESCALA 1:50, SEÇÕES 1:25)", "V1-1", "V1-2", "ELEVAÇÃO", "PLANTA", "SEÇÃO"} <= set(t)
+    assert t.count("Alça de içamento") == 2 and "APOIOS NO ESTOQUE/TRANSPORTE" in t
     assert {"756", "60", "20"} <= set(t)                              # comprimento, altura e largura cotados (cm)
     # alças a 20 % do comprimento de cada ponta: 0,20 · 756 = 151,2 e o meio 756 − 2 · 151,2 = 453,6
-    assert t.count("151.2") == 2 and "453.6" in t
+    assert t.count("151.2") == 6 and t.count("453.6") == 3        # alças na elevação, apoios e planta
     # quadro: 0,20 · 0,60 · 7,56 = 0,907 m³ e 22,68 kN = 2,31 tf por peça; duas peças: 1,81 m³ e 4,63 tf
     for texto in ("Pavimento", "Quant.", "2", "0,91", "1,81", "2,31", "4,63", "Total"):
         assert texto in t, texto
@@ -387,11 +388,12 @@ def test_prancha_do_pilar_em_duas_vistas_com_os_niveis():
     _p, e = portico()
     pilar = _documentos(e)[0]
     t = _textos(pilar)
-    assert {"P1", "460", "60", "400", "40", "Corte A-A", "Peças: P1, P2, P3"} <= set(t)
+    assert {"FP1", "3X", "P1-P2-P3", "460", "60", "400", "40", "Corte A-A"} <= set(t)
     assert t.count("Vista 1") == t.count("Vista 2") == 2               # nas vistas e no corte
-    base = e.pavimentos[0].cota * 100
-    niveis = {f"{base + d:.1f}".replace(".", ",") for d in (-60.0, 0.0, 400.0)}
-    assert niveis <= set(t)
+    e.pavimentos[0].cota += 1.0                           # os níveis contam da base da peça, não do pavimento
+    for doc in (pilar, _documentos(e)[0]):
+        soltos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
+        assert "0" in soltos and "60" in soltos and not any(x.startswith("-") for x in soltos)
     # em pé: a peça de 4,60 m sobe no papel
     from estructo.aplicacoes import peca_pre_moldada_desenho as pd
     fechadas = [o.primitiva.pontos for o in pilar.objetos if o.primitiva is not None and o.nivel == pd.N_SECAO
@@ -405,8 +407,8 @@ def test_secao_sai_no_dobro_da_escala_com_a_medida_real():
     from estructo.aplicacoes import peca_pre_moldada_desenho as pd
     _p, e = portico()
     viga = _documentos(e)[1]
-    ultima = max((o.primitiva.pontos for o in viga.objetos if o.primitiva is not None and o.nivel == pd.N_SECAO
-                  and o.primitiva.fechada), key=lambda q: q[0][0])
+    ultima = min((o.primitiva.pontos for o in viga.objetos if o.primitiva is not None and o.nivel == pd.N_SECAO
+                  and o.primitiva.fechada), key=lambda q: q[0][1])                  # a seção fica embaixo
     xs, ys = zip(*ultima)
     assert (max(xs) - min(xs), max(ys) - min(ys)) == (pytest.approx(0.40), pytest.approx(1.20))
 

@@ -437,6 +437,22 @@ def _na_forma(pilar, prisma, inclinado: bool) -> tuple:
     return tuple(((x - pilar.x) * c + (y - pilar.y) * s, -(x - pilar.x) * s + (y - pilar.y) * c) for x, y in contorno)
 
 
+FURO_DA_ALCA = 0.20             # afastamento mínimo entre o furo de levantamento e a alça, m (D-2789)
+
+
+def pontos_do_pilar(edificio, comprimento: float, criterios=()) -> tuple[float, float]:
+    """(distância das alças às pontas, distância do furo de levantamento ao topo), m, pelos critérios (D-2789). O furo fica
+    sempre na metade de cima e, na peça curta, abaixo da alça, a `FURO_DA_ALCA` dela. As duas de 5 em 5 cm."""
+    def v(chave):
+        return _criterio("pre_moldados_" + chave, edificio, criterios)
+    furo = min(max(v("furo_pilar") * comprimento, v("furo_pilar_min")), v("furo_pilar_max"))
+    alca = round(v("alca_pilar") * comprimento / 0.05) * 0.05
+    furo = round(min(furo, 0.45 * comprimento) / 0.05) * 0.05
+    if abs(furo - alca) < FURO_DA_ALCA - 1e-9:
+        furo = alca + FURO_DA_ALCA
+    return round(alca, 3), round(furo, 3)
+
+
 # --- grupos e avisos --------------------------------------------------------------------------------
 def grupos(lista) -> list[GrupoPecas]:
     """As peças de fôrma igual juntas, na ordem da primeira."""

@@ -1,9 +1,9 @@
 """Desenho de fôrma da peça pré-moldada (PRE.4; PRE.16a, D-2788): um por grupo de peças iguais. Sem Qt.
 
-No formato do módulo de pré-moldados do TQS. Viga: planta com as alças, elevação e a seção à direita, no dobro da escala.
-Pilar: em pé, em duas vistas, com os níveis, o trecho do cálice hachurado e os cortes. Embaixo, o quadro com a
-quantidade, o volume e o peso. Documento «forma_pre_moldado», pasta «Pré-moldados» do edifício. Coordenadas em m do
-comprimento da peça; as seções saem multiplicadas pela razão entre as duas escalas, com a cota na medida real.
+No formato do módulo de pré-moldados do TQS, na arrumação de uma obra detalhada com ele. Viga: elevação com as alças e os
+apoios de estoque, planta e a seção, no dobro da escala. Pilar: em pé, em duas vistas, com os níveis contados da base, o
+trecho do cálice hachurado e os cortes. Embaixo, o quadro com a quantidade, o volume e o peso. Documento
+«forma_pre_moldado», pasta «Pré-moldados» do edifício. Coordenadas em m do comprimento da peça; as seções saem multiplicadas pela razão entre as duas escalas, com a cota na medida real.
 """
 from __future__ import annotations
 
@@ -20,10 +20,13 @@ from estructo.modelo.elementos import DesenhoPlanta
 from estructo.unidades import KN_POR_TF
 
 TIPO, APLICACAO, PASTA = "forma_pre_moldado", "peca_pre_moldada", "pre_moldados"
-N_AUXILIAR, N_MARCA_CORTE, N_DADOS, N_ALCA, N_CALICE = 240, 241, 242, 232, 231
+N_AUXILIAR, N_MARCA_CORTE, N_DADOS, N_ALCA, N_CALICE, N_FURO = 240, 241, 242, 232, 231, 233
+N_SUBTITULO = 227                    # títulos das vistas, em cinza (a indicação dos detalhes de pilares)
 NIVEIS = ((N_SECAO, "Peça"), (N_AUXILIAR, "Furos e arestas encobertas"), (N_COTA, "Cotas e níveis"),
           (N_MARCA_CORTE, "Marcas dos cortes"), (N_DADOS, "Quadro da peça"), (N_ALCA, "Alças de içamento"),
-          (N_CALICE, "Trecho no cálice"), (N_TITULO, "Título"))
+          (N_CALICE, "Trecho no cálice"), (N_FURO, "Furo de levantamento"),
+          (N_SUBTITULO, "Títulos das vistas"), (N_TITULO, "Título"))
+PREFIXOS = {pc.PILAR: "P", pc.VIGA: "V"}
 SUBTITULO_MM = 2.8
 COTA_1, COTA_2, COTA_3 = 4.0, 7.0, 10.0      # afastamento das linhas de cota (em t = 2 mm de papel)
 TEXTO_DA_COTA = 1.4                  # altura que o texto ocupa acima da linha de cota (t)
@@ -33,10 +36,12 @@ LINHA = 1.8                          # entrelinha das notas (t)
 CORTE_EM = 0.62                      # posição da marca do corte na peça, fora do meio, onde fica o número da cota
 ALCA_MM = 1.5                        # raio da alça na elevação (mm de papel)
 HACHURA_MM = 1.2
+FURO = 0.05                          # diâmetro do furo de levantamento (m)
 COLUNAS_VIGA = (("Pavimento", ""), ("Quant.", ""), ("Volume", "unit. m³"), ("Volume", "total m³"), ("Peso", "unit. tf"),
                 ("Peso", "total tf"))
 LARGURAS_MM = (37.0, 16.0, 25.0, 25.0, 25.0, 25.0)
 CABECALHO_MM, LINHA_MM = 9.6, 5.0
+LISTA_LINHAS = 12                    # peças por coluna na lista de montagem
 
 
 def documentos(edificio, criterios=(), lista=None) -> list[dd.DocumentoDesenho]:
@@ -44,57 +49,139 @@ def documentos(edificio, criterios=(), lista=None) -> list[dd.DocumentoDesenho]:
     lista = pc.pecas(edificio, criterios) if lista is None else lista
     if not lista:
         return []
+    docs, quantos = [], {}
+    for k, g in enumerate(pc.grupos(lista)):
+        letra = PREFIXOS[g.peca.elemento]
+        quantos[letra] = quantos.get(letra, 0) + 1
+        docs.append(documento_do_grupo(edificio, g, criterios, k, f"F{letra}{quantos[letra]}"))
+    return docs
+
+
+def documento_do_grupo(edificio, grupo, criterios=(), ordem: int = 0, marca: str = "",
+                       com_titulo: bool = True) -> dd.DocumentoDesenho:
+    """`marca`: o nome do grupo no título, «FP1» e «FV1» na fôrma sozinha; `com_titulo`: a fôrma ao lado da armadura sai sem
+    ele."""
     escala = round(pc._criterio("pre_moldados_escala_forma", edificio, criterios))
     da_secao = round(pc._criterio("pre_moldados_escala_secao", edificio, criterios))
-    alca = pc._criterio("pre_moldados_alca_viga", edificio, criterios)
+    peca = grupo.peca
+    icamento = (pc._criterio("pre_moldados_alca_viga", edificio, criterios) if peca.elemento == pc.VIGA
+                else pc.pontos_do_pilar(edificio, peca.comprimento, criterios))
     nomes = {p.id: p.nome + (f" ({len(edificio.instancias_de(p.id))}×)" if len(edificio.instancias_de(p.id)) > 1 else "")
              for p in edificio.pavimentos}
-    return [_documento(g, escala, da_secao, alca, nomes, k) for k, g in enumerate(pc.grupos(lista))]
+    return _documento(grupo, escala, da_secao, icamento, nomes, ordem, marca or peca.nome, com_titulo)
+
+
+def lista_de_nomes(nomes) -> list[str]:
+    """«P1-P2-P3», em linhas, embaixo do título do pilar."""
+    return [linha.replace("- ", "-").replace(" ", "") if " (" not in linha else linha
+            for linha in sd.quebrar("- ".join(nomes))]
+
+
+def caixa(doc) -> tuple:
+    """A caixa (m) do desenho, com os textos."""
+    f = sd._Folha(doc.escala)
+    return f.caixa(doc.objetos)
 
 
 def _cm(v: float) -> str:
     return sd.texto_cm(v).replace(".", ",")
 
 
-def _documento(grupo, escala: int, da_secao: int, alca: float, pavimentos: dict, ordem: int) -> dd.DocumentoDesenho:
+def _documento(grupo, escala: int, da_secao: int, icamento, pavimentos: dict, ordem: int,
+               marca: str, com_titulo: bool) -> dd.DocumentoDesenho:
     f = sd._Folha(escala)
-    peca, t, k = grupo.peca, f.t, escala / da_secao
-    (_viga if peca.elemento == pc.VIGA else _pilar)(f, grupo, k, alca)
+    peca, k = grupo.peca, escala / da_secao
+    (_viga if peca.elemento == pc.VIGA else _pilar)(f, grupo, k, icamento)
     _quadro(f, grupo, pavimentos)
-    x0, _y0, _x1, y1 = f.caixa()
-    escalas = f"1:{escala}" if da_secao == escala else f"1:{escala}, SEÇÕES 1:{da_secao}"
-    f.texto(N_COTA, f"(ESCALA {escalas})", (x0, y1 + 1.8 * t), alinhar="esquerda")
-    f.texto(N_TITULO, peca.nome, (x0, y1 + 3.9 * t), altura_mm=TITULO_DETALHE_MM, alinhar="esquerda")
+    if com_titulo:
+        _titulo(f, grupo, marca, escala, da_secao)
     doc = dd.DocumentoDesenho(tipo=TIPO, nome=peca.nome, escala=escala,
                               niveis=[dd.NivelDesenho(n, nome) for n, nome in NIVEIS], objetos=list(f.objetos))
     doc.pasta = PASTA
-    doc.aplicacao = {"tipo": APLICACAO, "peca": peca.nome, "elemento_id": peca.elemento_id, "pecas": grupo.nomes,
-                     "quantidade": grupo.quantidade, "ordem_na_folha": ordem, "comprimento": round(peca.comprimento, 6),
+    doc.aplicacao = {"tipo": APLICACAO, "peca": peca.nome, "marca": marca, "elemento_id": peca.elemento_id,
+                     "pecas": grupo.nomes, "quantidade": grupo.quantidade, "ordem_na_folha": ordem, "comprimento": round(peca.comprimento, 6),
                      "volume": round(peca.volume, 6), "peso": round(peca.peso, 6),
                      "objetos": [o.id for o in doc.objetos]}
     return doc
 
 
+def _titulo(f, grupo, marca: str, escala: int, da_secao: int) -> None:
+    """De baixo para cima: a escala, os nomes dos pilares e o nome do grupo com a repetição ao lado."""
+    peca, t = grupo.peca, f.t
+    x0, _y0, _x1, y1 = f.caixa()
+    escalas = f"1:{escala}" if da_secao == escala else f"1:{escala}, SEÇÕES 1:{da_secao}"
+    f.texto(N_COTA, f"(ESCALA {escalas})", (x0, y1 + 1.8 * t), alinhar="esquerda")
+    y1 += 4.1 * t
+    if peca.elemento == pc.PILAR:                          # na viga, os nomes saem na lista por pavimento
+        for linha in reversed(lista_de_nomes(grupo.nomes)):
+            f.texto(N_COTA, linha, (x0, y1), altura_mm=SUBTITULO_MM, alinhar="esquerda")
+            y1 += 2.3 * t
+    f.texto(N_TITULO, marca, (x0, y1 + 0.3 * t), altura_mm=TITULO_DETALHE_MM, alinhar="esquerda")
+    if grupo.quantidade > 1:
+        f.texto(N_SUBTITULO, f"{grupo.quantidade}X",
+                (x0 + (len(marca) + 1) * sd.LARGURA_LETRA * TITULO_DETALHE_MM * f.mm, y1 + 0.3 * t),
+                altura_mm=TITULO_DETALHE_MM, alinhar="esquerda")
+
+
 # --- viga -------------------------------------------------------------------------------------------
 def _viga(f, grupo, k: float, alca: float) -> None:
-    """Planta em cima, elevação embaixo (origem no fundo da ponta inicial) e a seção à direita."""
+    """Elevação em cima (origem no fundo da ponta inicial), planta e, embaixo, a seção."""
     peca, t = grupo.peca, f.t
     largura, altura = max(x.u1 for x in peca.trechos), max(x.v1 for x in peca.trechos)
-    embaixo_da_planta = COTA_2 if _cadeia(peca) else COTA_1
-    y = altura + (embaixo_da_planta + 7.0) * t
+    fim = peca.comprimento
     _vista(f, peca, "v", 0.0)
-    _vista(f, peca, "u", y)
-    _alcas(f, peca, alca, y, largura)
+    _alcas(f, peca, alca)
     _furos(f, peca)
-    _cotas_do_comprimento(f, peca, y)
+    posicoes = (0.0, alca * fim, (1.0 - alca) * fim, fim)
+    _corrente(f, posicoes, altura, 1.0, COTA_1)
+    f.cota((0.0, altura), (fim, altura), (0.0, 1.0), COTA_2 * t, fim)
+    _titulo_da_vista(f, "ELEVAÇÃO", altura + (COTA_2 + 3.2) * t)
+    cadeia = _cortes_do_comprimento(peca)
+    apoios = COTA_1
+    if len(cadeia) > 2:
+        _corrente(f, cadeia, 0.0, -1.0, COTA_1)
+        apoios = COTA_2 + 1.5
+    base = _apoios(f, posicoes, apoios)
+    # planta
+    titulo = base - 6.0 * t
+    y = titulo - (COTA_1 + 7.5) * t - largura
+    _titulo_da_vista(f, "PLANTA", titulo)
+    _vista(f, peca, "u", y)
+    _alcas_em_planta(f, peca, alca, y)
+    _corrente(f, posicoes, y + largura, 1.0, COTA_1)
+    f.cota((0.0, y), (fim, y), (0.0, -1.0), COTA_1 * t, fim)
     secoes = _secoes_do_corpo(peca)
     for letra, x, s in secoes:
-        for yy, sinal in ((y + x.u1, 1.0), (y + x.u0, -1.0)):
-            fora = (COTA_1 + 3.6 if sinal > 0.0 else embaixo_da_planta + 3.0) * t
-            _marca_da_secao(f, (s, yy + sinal * fora), letra if len(secoes) > 1 else "", sinal)
-    x0 = peca.comprimento + (15.0 if peca.dentes[1] else 9.0) * t
+        for yy, sinal, fora in ((y + x.u1, 1.0, COTA_1 + 3.4), (y + x.u0, -1.0, COTA_1 + 3.0)):
+            _marca_da_secao(f, (s, yy + sinal * fora * t), letra if len(secoes) > 1 else "", sinal)
+    # seções
+    titulo = y - (COTA_1 + 8.5) * t
+    _titulo_da_vista(f, "SEÇÃO" if len(secoes) == 1 else "SEÇÕES", titulo)
+    x0 = 0.0
     for letra, trecho, _s in secoes:
-        x0 = _secao(f, trecho, x0, y + largura, k, f"CORTE {letra}-{letra}" if len(secoes) > 1 else "")
+        x0 = _secao(f, trecho, x0, titulo - (COTA_2 + 3.5) * t, k, f"CORTE {letra}-{letra}" if len(secoes) > 1 else "")
+
+
+def _titulo_da_vista(f, texto: str, y: float) -> None:
+    f.texto(N_SUBTITULO, texto, (0.0, y), altura_mm=SUBTITULO_MM, alinhar="esquerda")
+
+
+def _corrente(f, posicoes, y: float, sinal: float, afastamento: float) -> None:
+    for a, b in itertools.pairwise(posicoes):
+        f.cota((a, y), (b, y), (0.0, sinal), afastamento * f.t, b - a)
+
+
+def _apoios(f, posicoes, afastamento: float) -> float:
+    """Os apoios da peça no estoque e no transporte, embaixo das alças: a cota e as setas para cima. Devolve o fundo."""
+    t = f.t
+    _corrente(f, posicoes, 0.0, -1.0, afastamento + 2.0)
+    y = -(afastamento + 2.0) * t
+    for s in posicoes[1:-1]:
+        f.prim(N_COTA, "Linha", [(s, y - 1.6 * t), (s, y + 1.4 * t)])
+        f.prim(N_COTA, "Polilinha", [(s - 0.4 * t, y + 1.4 * t), (s + 0.4 * t, y + 1.4 * t), (s, y + 2.4 * t)], fechada=True)
+    fundo = y - 3.2 * t
+    f.texto(N_COTA, "APOIOS NO ESTOQUE/TRANSPORTE", ((posicoes[0] + posicoes[-1]) / 2, fundo))
+    return fundo
 
 
 def _cadeia(peca) -> bool:
@@ -127,24 +214,34 @@ def _marca_da_secao(f, p, letra: str, sinal: float) -> None:
         f.texto(N_MARCA_CORTE, letra, (x + 1.2 * t, y), altura_mm=sd.LETRA_CORTE_MM)
 
 
-def _alcas(f, peca, relativa: float, y: float, largura: float) -> None:
-    """As duas alças de içamento, à mesma distância relativa das pontas: tracinho na planta e meia-volta na elevação."""
+def _alcas(f, peca, relativa: float) -> None:
+    """As duas alças de içamento na elevação, à mesma distância relativa das pontas: meia-volta com o nome ao lado."""
     c, r = peca.comprimento, ALCA_MM * f.mm
-    posicoes = (relativa * c, (1.0 - relativa) * c)
-    for s in posicoes:
-        trecho = next(x for x in peca.trechos if x.s0 - pc.TOL <= s <= x.s1 + pc.TOL)
+    for s in (relativa * c, (1.0 - relativa) * c):
+        topo = _trecho_em(peca, s).v1
+        f.prim(N_ALCA, "Polilinha", [(s + r * math.cos(a), topo + r * math.sin(a))
+                                     for a in (math.pi * n / 8 for n in range(9))])
+        nome, para_dentro = "Alça de içamento", 1.0 if s < c / 2 else -1.0
+        if (1.0 - 2.0 * relativa) * c > 2.4 * sd.LARGURA_LETRA * sd.TEXTO_MM * f.mm * len(nome):
+            f.texto(N_COTA, nome, (s + para_dentro * 2.2 * r, topo + 0.8 * f.t),
+                    alinhar="esquerda" if para_dentro > 0.0 else "direita")
+
+
+def _alcas_em_planta(f, peca, relativa: float, y: float) -> None:
+    c, r = peca.comprimento, ALCA_MM * f.mm
+    for s in (relativa * c, (1.0 - relativa) * c):
+        trecho = _trecho_em(peca, s)
         meio = y + (trecho.u0 + trecho.u1) / 2
         f.prim(N_ALCA, "Polilinha", [(s - r, meio - 0.3 * r), (s + r, meio - 0.3 * r), (s + r, meio + 0.3 * r),
                                      (s - r, meio + 0.3 * r)], fechada=True)
-        f.prim(N_ALCA, "Polilinha", [(s + r * math.cos(a), trecho.v1 + r * math.sin(a))
-                                     for a in (math.pi * n / 8 for n in range(9))])
-    topo = y + largura
-    for a, b in itertools.pairwise((0.0, *posicoes, c)):
-        f.cota((a, topo), (b, topo), (0.0, 1.0), COTA_1 * f.t, b - a)
+
+
+def _trecho_em(peca, s: float):
+    return next(x for x in peca.trechos if x.s0 - pc.TOL <= s <= x.s1 + pc.TOL)
 
 
 # --- pilar ------------------------------------------------------------------------------------------
-def _pilar(f, grupo, k: float, _alca: float) -> None:
+def _pilar(f, grupo, k: float, icamento: tuple[float, float]) -> None:
     """O pilar em pé: vista 1 (largura b), vista 2 (altura h) e os cortes à direita. A base fica em y = 0."""
     peca, t = grupo.peca, f.t
     fim, b, h = peca.comprimento, max(x.u1 for x in peca.trechos), max(x.v1 for x in peca.trechos)
@@ -158,20 +255,40 @@ def _pilar(f, grupo, k: float, _alca: float) -> None:
             _hachura(f, x0 + u0, 0.0, x0 + u1, peca.embutimento)
         for letra, _x, s in secoes:
             _marca_do_corte(f, (x0 - (COTA_2 + 5.0) * t, fim if len(secoes) == 1 else s), letra)
+    _icamento_do_pilar(f, peca, segunda, *icamento)
     cotas_1 = _cortes_do_comprimento(peca)
     for x, lado in ((0.0, -1.0), (segunda + h, 1.0)):
         for s0, s1 in itertools.pairwise(cotas_1):
             f.cota((x, s0), (x, s1), (lado, 0.0), COTA_1 * t, s1 - s0)
     if len(cotas_1) > 2:
         f.cota((0.0, 0.0), (0.0, fim), (-1.0, 0.0), COTA_2 * t, fim)
-    bases = {round(p.cota_base, 4) if p.cota_base is not None else None for p in grupo.pecas}
-    if len(bases) == 1 and None not in bases:
-        for s in cotas_1:
-            _nivel(f, (b + 2.0 * t, s), peca.cota_base + s)
-    x = segunda + h + 13.0 * t
+    for s in cotas_1:
+        _nivel(f, (b + 2.0 * t, s), s)
+    x = segunda + h + 16.0 * t
     y = fim
     for letra, trecho, _s in secoes:
         y = _corte_do_pilar(f, trecho, x, y, k, letra)
+
+
+def _icamento_do_pilar(f, peca, segunda: float, alca: float, furo: float) -> None:
+    """As duas alças de saque na face da frente (tracinho na vista 1, meia-volta na borda da vista 2) e o furo de
+    levantamento (círculo na vista 1, passante na 2)."""
+    fim, r = peca.comprimento, ALCA_MM * f.mm
+    for s in (alca, fim - alca):
+        x = _trecho_em(peca, s)
+        meio = (x.u0 + x.u1) / 2
+        f.prim(N_ALCA, "Polilinha", [(meio - 0.3 * r, s - r), (meio + 0.3 * r, s - r), (meio + 0.3 * r, s + r),
+                                     (meio - 0.3 * r, s + r)], fechada=True)
+        f.prim(N_ALCA, "Polilinha", [(segunda + x.v0 - r * math.sin(a), s + r * math.cos(a))
+                                     for a in (math.pi * n / 8 for n in range(9))])
+    x, s = _trecho_em(peca, fim - furo), fim - furo
+    f.prim(N_FURO, "Círculo", [((x.u0 + x.u1) / 2, s)], raio=FURO / 2)
+    for lado in (-1.0, 1.0):
+        _linha(f, (segunda + x.v0, s + lado * FURO / 2), (segunda + x.v1, s + lado * FURO / 2), False)
+    borda = segunda + max(t.v1 for t in peca.trechos)
+    for a, b in itertools.pairwise((0.0, alca, fim - alca, fim)):
+        f.cota((borda, a), (borda, b), (1.0, 0.0), COTA_2 * f.t, b - a)
+    f.cota((borda, s), (borda, fim), (1.0, 0.0), COTA_3 * f.t, furo)
 
 
 def _hachura(f, x0: float, y0: float, x1: float, y1: float) -> None:
@@ -200,18 +317,18 @@ def _cheio(f, nivel: int, pontos) -> None:
 
 
 def _nivel(f, p, cota: float) -> None:
-    """O nível em cm, com o triângulo na linha."""
+    """O nível em cm, contado da base da peça, com o triângulo na linha."""
     x, y = p
     t = f.t
     f.prim(N_COTA, "Polilinha", [(x, y), (x + 4.5 * t, y)])
     _cheio(f, N_COTA, [(x + 3.0 * t, y), (x + 4.2 * t, y), (x + 3.6 * t, y - 0.9 * t)])
-    f.texto(N_COTA, pc._numero(cota * 100, 1), (x + 4.4 * t, y + 0.9 * t), alinhar="direita")
+    f.texto(N_COTA, _cm(cota), (x + 4.4 * t, y + 0.9 * t), alinhar="direita")
 
 
 def _corte_do_pilar(f, trecho, x: float, y: float, k: float, letra: str) -> float:
     """O corte, como na planta, com o nome em cima e as vistas indicadas; devolve onde começa o corte de baixo."""
     t = f.t
-    f.texto(N_MARCA_CORTE, f"Corte {letra}-{letra}", (x, y), altura_mm=SUBTITULO_MM, alinhar="esquerda")
+    f.texto(N_SUBTITULO, f"Corte {letra}-{letra}", (x, y), altura_mm=SUBTITULO_MM, alinhar="esquerda")
     base = y - 4.0 * t - trecho.h * k
     x += 3.0 * t
     f.prim(N_SECAO, "Polilinha", [(x + (u - trecho.u0) * k, base + (v - trecho.v0) * k) for u, v in trecho.poligono],
@@ -324,15 +441,6 @@ def _cortes_do_comprimento(peca) -> list[float]:
     return cadeia
 
 
-def _cotas_do_comprimento(f, peca, y: float) -> None:
-    """Embaixo da planta: a cadeia dos trechos e, mais afastado, o comprimento da peça."""
-    cadeia, fim = _cortes_do_comprimento(peca), peca.comprimento
-    if len(cadeia) > 2:
-        for a, b in itertools.pairwise(cadeia):
-            f.cota((a, y), (b, y), (0.0, -1.0), COTA_1 * f.t, b - a)
-    f.cota((0.0, y), (fim, y), (0.0, -1.0), (COTA_2 if len(cadeia) > 2 else COTA_1) * f.t, fim)
-
-
 # --- seção da viga ----------------------------------------------------------------------------------
 def _secao(f, trecho, x: float, y: float, k: float, nome: str) -> float:
     """A seção com o topo em `y`, vista do fim para o início da peça (para onde a seta aponta), com o nome dela embaixo;
@@ -400,7 +508,7 @@ def _unicos(valores) -> list[float]:
 
 # --- quadro -----------------------------------------------------------------------------------------
 def _quadro(f, grupo, pavimentos: dict) -> None:
-    """Quantidade, volume e peso, por pavimento na viga; embaixo, os nomes das peças e as notas."""
+    """Quantidade, volume e peso, por pavimento na viga, com a lista das peças de cada um ao lado; embaixo, as notas."""
     peca, mm = grupo.peca, f.mm
     e_viga = peca.elemento == pc.VIGA
     v, p = peca.volume, peca.peso / KN_POR_TF
@@ -438,14 +546,42 @@ def _quadro(f, grupo, pavimentos: dict) -> None:
                 f.texto(N_DADOS, valores[i], (xs[i] + 2.0 * mm, meio), alinhar="esquerda")
             elif valores[i]:
                 f.texto(N_DADOS, valores[i], ((xs[i] + xs[i + 1]) / 2, meio))
+    fundo = ys[-1]
+    if e_viga:
+        fundo = min(fundo, _lista_por_pavimento(f, grupo, pavimentos, xs[-1] + 5.0 * mm, y0))
     for n, texto in enumerate(_notas(grupo)):
-        f.texto(N_DADOS, texto, (x0, ys[-1] - (1.6 + LINHA * n) * f.t), alinhar="esquerda")
+        f.texto(N_DADOS, texto, (x0, fundo - (1.6 + LINHA * n) * f.t), alinhar="esquerda")
+
+
+def _lista_por_pavimento(f, grupo, pavimentos: dict, x: float, topo: float) -> float:
+    """Uma lista por pavimento com o nome das peças e o quadrinho para marcar na montagem; devolve o fundo delas."""
+    mm, letra = f.mm, sd.TEXTO_MM * sd.LARGURA_LETRA
+    por: dict[str, list[str]] = {}
+    for p in grupo.pecas:
+        por.setdefault(p.pavimento_id, []).append(p.nome)
+    fundo = topo
+    for i, nomes in por.items():
+        titulo = pavimentos.get(i, i)
+        for k in range(0, len(nomes), LISTA_LINHAS):
+            coluna = nomes[k:k + LISTA_LINHAS]
+            marcar = 5.0 * mm
+            largura = max((4.0 + letra * len(titulo)) * mm, (4.0 + letra * max(map(len, coluna))) * mm + marcar)
+            ys = [topo - LINHA_MM * n * mm for n in range(len(coluna) + 2)]
+            for y in ys:
+                f.prim(N_DADOS, "Linha", [(x, y), (x + largura, y)])
+            for xx, y1 in ((x, topo), (x + largura, topo), (x + largura - marcar, ys[1])):
+                f.prim(N_DADOS, "Linha", [(xx, y1), (xx, ys[-1])])
+            for texto, y in zip((titulo, *coluna), ys):
+                f.texto(N_DADOS, texto, (x + 2.0 * mm, y - LINHA_MM * mm / 2), alinhar="esquerda")
+            x += largura + 4.0 * mm
+            fundo = min(fundo, ys[-1])
+    return fundo
 
 
 def _notas(grupo) -> list[str]:
-    """As peças do grupo e o que o desenho não mostra: os furos e as dobras em planta."""
+    """O que o desenho não mostra: os furos e as dobras em planta."""
     peca = grupo.peca
-    notas = sd.quebrar(f"Peças: {', '.join(grupo.nomes)}")
+    notas: list[str] = []
     for k, (s, largura, alto, topo, circular) in enumerate(peca.furos, 1):
         medida = f"ø{_cm(largura)}" if circular else f"{_cm(largura)} × {_cm(alto)}"
         notas += sd.quebrar(f"Furo F{k}: {medida} cm, centro a {_cm(s)} cm da ponta esquerda, topo a {_cm(topo)} cm do "

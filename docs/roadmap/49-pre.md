@@ -62,8 +62,9 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   elementos pré-moldados idêntico ao TQS»; passa à frente da fila), em três partes:
 - [x] PRE.16a Fôrma: viga em planta, elevação e seção; pilar em pé, em duas vistas, com níveis e cortes; quadro de volume e peso
   Feito em 24/12/2026: D-2788
-- [ ] PRE.16b Armadura do pilar por peça inteira, ao lado da fôrma, com a tabela de ferros (com a parte da PRE.13 de que depende: armadura
+- [x] PRE.16b Armadura do pilar por peça inteira, ao lado da fôrma, com a tabela de ferros (com a parte da PRE.13 de que depende: armadura
   única, saque e levantamento)
+  Feito em 24/12/2026: D-2789
 - [ ] PRE.16c Armadura da viga por peça, com as pontas e o dente (com as partes da PRE.11 e da PRE.12 de que depende)
 - [ ] PRE.17 Planta de montagem por etapa e lista de peças (quantidade, volume, peso, pavimento e etapa), em prancha e em planilha
 - [ ] PRE.18 Peça, grupo e etapa no IFC e no Viewer 3D

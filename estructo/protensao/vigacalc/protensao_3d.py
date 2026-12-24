@@ -47,7 +47,6 @@ PERFIL_ANCORAGEM = {
 }
 CORPO = (3.64, 5.31)        # u do corpo fundido (do cabeçote até a placa)
 PLACA = (5.31, 5.62)        # u da placa de apoio
-PEITO_CORPO = 4.8           # meia altura do corpo junto à placa no desenho do bloco (cm)
 
 
 # --------------------------------------------------------------------------------------------

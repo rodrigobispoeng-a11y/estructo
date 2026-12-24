@@ -24,6 +24,7 @@ from typing import Any, Sequence
 
 from estructo.geometria import poligonos as pg
 from estructo.modelo import protensao_lajes as pl
+from estructo.geometria.basicas import ponto_na_abscissa as ponto_em
 
 Ponto = tuple[float, float]
 
@@ -53,18 +54,6 @@ def abscissa(pontos: Sequence[Ponto], p: Ponto) -> tuple[float, int, Ponto, floa
             melhor = (s0 + t * L, i, q, d)
         s0 += L
     return melhor
-
-
-def ponto_em(pontos: Sequence[Ponto], s: float) -> Ponto:
-    """Ponto da polilinha na abscissa s (m), presa às pontas."""
-    falta = max(s, 0.0)
-    for a, b in zip(pontos, pontos[1:]):
-        L = math.dist(a, b)
-        if L >= falta and L > 0:
-            t = falta / L
-            return (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
-        falta -= L
-    return tuple(pontos[-1])
 
 
 def largura_do_feixe(cabo) -> float:

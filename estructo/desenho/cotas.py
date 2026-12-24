@@ -30,7 +30,6 @@ PONTOS_COTA = {"Cota linear": 3, "Cota alinhada": 3, "Cota angular": 4, "Cota de
 # quantos dos pontos são medidos (os que podem ter âncora); o resto é posição
 MEDIDOS_COTA = {"Cota linear": 2, "Cota alinhada": 2, "Cota angular": 3, "Cota de arco": 3, "Cota de raio": 2,
                 "Cota de diâmetro": 2}
-ORIENTACOES_LINEAR = ("", "horizontal", "vertical")      # "" = decidir pela posição (como no AutoCAD)
 SIMBOLOS_COTA = ("Tick arquitetônico", "Oblíquo", "Seta cheia", "Seta vazada", "Seta aberta", "Ponto", "Ponto vazado",
                  "Nenhum", "Seta alongada")
 # pedido do Eng. Rodrigo (21/11/2026): estilo próprio da cota acumulada dos eixos. Uma linha só; cada cota mede do eixo

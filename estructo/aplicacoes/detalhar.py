@@ -59,6 +59,7 @@ class Contexto:
     piscinas: dict | None = None
     escadas: dict | None = None
     radiers: object = None                # SE.4b: `fundacoes.radier.ProcessamentoRadiers`
+    interacao: dict | None = None         # SE.6c: a interação solo-estrutura já calculada para os blocos, que os tubulões reaproveitam
 
     # o processamento que cada tipo usa (o mesmo campo serve vigas, lajes e punção: a grelha do pavimento)
     CAMPO = {"pilares": "pilares", "sapatas": "sapatas", "blocos": "blocos", "muros": "muros", "cortinas": "cortinas", "vigas": "grelhas",
@@ -83,7 +84,7 @@ class Detalhador:
 
 # o padrão das chamadas sem `tipos` não processa as grelhas (fatia 1, 17/11/2026): as vigas pedem o cálculo do
 # pavimento e entram quando escolhidas (a janela «Detalhar elementos» mostra todas marcadas)
-PADRAO = ("pilares", "blocos", "sapatas", "brocas", "radier", "escadas")
+PADRAO = ("pilares", "blocos", "tubuloes", "sapatas", "brocas", "radier", "escadas")
 CAMPOS_DO_DESENHO = ("escala", "niveis", "objetos", "aplicacao", "multiplicador")
 
 
@@ -211,7 +212,7 @@ def _pilares(projeto, edificio, proc=None, so_do_detalhe=None, pavimentos=None):
     return docs, avisos
 
 
-def _blocos(projeto, edificio, proc=None):
+def _blocos(projeto, edificio, proc=None, interacao=None):
     from estructo.aplicacoes import blocos_do_modelo as bm
     from estructo.aplicacoes import estacas_do_modelo as em
     docs, avisos = [], []
@@ -224,27 +225,51 @@ def _blocos(projeto, edificio, proc=None):
         avisos += a
     # Q.9g2 (D-254): as estacas dos blocos, pelo FundaCalc; 10/12/2026 (OBRA-7): um detalhe por armação, de todos os
     # pavimentos, no primeiro (vai à folha da locação das estacas, `gerar_folhas._estacas_na_folha`)
-    conjunto, ac = _interacao_agregada(projeto, edificio, com_blocos)
+    conjunto, ac = _interacao_agregada(projeto, edificio, interacao)
     de, ae = em.documentos_por_armacao(edificio, com_blocos, getattr(projeto, "criterios", ()) or (), conjunto=conjunto)
     return docs + de, avisos + ac + ae
 
 
-def _interacao_agregada(projeto, edificio, com_blocos):
-    """SE.8b: (`ModeloConjunto`, avisos) quando a fundação está agregada ao pórtico: a armadura das estacas da prancha é a dos esforços dela.
-    Senão, ou quando não dá para calcular (com aviso), None: as estacas saem pela carga admissível."""
+def _tubuloes(projeto, edificio, interacao=None):
+    from estructo.aplicacoes import tubuloes_do_modelo as tm
+    if not any(getattr(pav, "tubuloes", None) for pav in edificio.pavimentos):
+        return [], []
+    veio_dos_blocos = bool(interacao)
+    conjunto, avisos = _interacao_agregada(projeto, edificio, interacao)
+    docs, novos = tm.documentos(projeto, edificio, conjunto)
+    situacao = _nao_atendem(conjunto.tubuloes) if conjunto is not None else []
+    return docs, ([] if veio_dos_blocos else avisos) + situacao + novos            # os do pórtico já saíram com os blocos
+
+
+def _interacao_agregada(projeto, edificio, guardada=None):
+    """SE.8b: (`ModeloConjunto`, avisos) quando a fundação está agregada ao pórtico: a armadura das estacas e dos tubulões da prancha é a dos
+    esforços dela. Senão, ou quando não dá para calcular (com aviso), None: saem pela carga admissível. `guardada`: o dicionário que passa o
+    resultado dos blocos para os tubulões."""
+    if guardada:
+        return guardada["conjunto"], guardada["avisos"]
+    conjunto, avisos = _calcular_a_interacao(projeto, edificio)
+    if guardada is not None:
+        guardada.update(conjunto=conjunto, avisos=avisos)
+    return conjunto, avisos
+
+
+def _nao_atendem(elementos) -> list[str]:
+    return [f"{e.nome}: na interação solo-estrutura, {e.situacao[0].lower()}{e.situacao[1:]}" for e in elementos if not e.situacao.startswith("Atende")]
+
+
+def _calcular_a_interacao(projeto, edificio):
     from estructo.criterios import valor_efetivo
     from estructo.fundacoes.interacao import modelo_conjunto as mc
-    if not any(b.pilares and b.estacas for pav in com_blocos for b in pav.blocos):
+    if not mc.tem_fundacao_profunda(edificio):
         return None, []
     base = valor_efetivo(mc.BASE_DO_PORTICO, getattr(projeto, "criterios", ()) or (), edificio.norma, edificio=edificio.id).valor
     if round(float(base)) != mc.mbl.DISCRETIZADA:
         return None, []
     try:
         m = mc.calcular(projeto, edificio)
-        return m, [f"Interação solo-estrutura, pórtico: {a}" for a in m.avisos] + [
-            f"{e.nome}: na interação solo-estrutura, {e.situacao[0].lower()}{e.situacao[1:]}" for e in m.elementos if e.situacao != mc.ATENDE]
+        return m, [f"Interação solo-estrutura, pórtico: {a}" for a in m.avisos] + _nao_atendem(m.elementos)
     except Exception as erro:            # noqa: BLE001 (o pórtico que não resolve não tira os outros detalhes)
-        return None, [f"Estacas sem os esforços da interação solo-estrutura, armadas pela carga admissível: {erro}"]
+        return None, [f"Fundações profundas sem os esforços da interação solo-estrutura, armadas pela carga admissível: {erro}"]
 
 
 def _brocas(projeto, edificio):
@@ -748,7 +773,9 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
          ("pilar", "pilar_lance")),
     _det("blocos", "Blocos de coroamento", {("armadura_fundacao", "bloco"), ("armadura_fundacao", "estaca"),
                                              ("armadura_fundacao", "reserva_tqs_bloco")},
-         lambda c: _blocos(c.projeto, c.edificio, c.blocos), _chaves_blocos, ("bloco",)),
+         lambda c: _blocos(c.projeto, c.edificio, c.blocos, _guardar(c, "interacao")), _chaves_blocos, ("bloco",)),
+    _det("tubuloes", "Tubulões", {("armadura_fundacao", "tubulao")},
+         lambda c: _tubuloes(c.projeto, c.edificio, _guardar(c, "interacao"))),
     _det("sapatas", "Sapatas e vigas alavanca", {("armadura_fundacao", "sapata"), ("armadura_fundacao", "alavanca"),
                                                  ("armadura_fundacao", "reserva_tqs_sapata")},
          lambda c: _sapatas(c.projeto, c.edificio, c.sapatas), lambda c: chaves_sapatas(c.edificio, c.sapatas),
@@ -766,7 +793,8 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
          lambda c: _escadas(c.projeto, c.edificio, c.escadas)),
     _det("piscinas", "Piscinas e reservatórios", {("armadura_piscina", "piscina"), ("armadura_laje", "piscina"), ("forma_piscina", "piscina")},
          lambda c: _piscinas(c.projeto, c.edificio, c.piscinas)),
-    _det("vigas", "Vigas (esforços da grelha do pavimento)", {("armadura_viga", "viga"), ("armadura_viga", "reserva_tqs_viga"),
+    _det("vigas", "Vigas (esforços da grelha do pavimento)", {("armadura_viga", "viga"), ("armadura_viga", "viga_peca"),
+                                                                ("armadura_viga", "reserva_tqs_viga"),
                                                                 ("detalhe_tipico", "tipico_furo_viga")},
          lambda c: _vigas(c.projeto, c.edificio, c.grelhas, c.pavimentos), _chaves_vigas, ("viga",)),
     _det("lajes", "Lajes maciças e treliçadas (esforços da grelha do pavimento)", {("armadura_laje", "laje")},
@@ -995,7 +1023,7 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
             continue
         if k not in vistos and (k[0], k[1]) in pedidos:
             # T.7: o detalhe do TQS levado ao editor não sai pelo cálculo (trava de cálculo); fica sem elemento
-            if not getattr(d, "tqs_editor", None) and _dividido(k, criaveis):
+            if not getattr(d, "tqs_editor", None) and _dividido(k, criaveis) and (k[1] != "tubulao" or d.verificacao == vf.GERADA):
                 res.divididos.append(d.nome)
                 apagados += _entradas_apagar(edificio, d)
             elif d.verificacao == vf.GERADA and _trocado_com_impossivel(k, d, criaveis):
@@ -1003,13 +1031,13 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                 # impossível («P1»), ou o contrário: os detalhes gerados antes do elemento saem
                 res.divididos.append(d.nome)
                 apagados += _entradas_apagar(edificio, d)
-            elif _outras_estacas(d, sem_detalhe):
+            elif _outras_estacas(d, sem_detalhe) or (k[1] == "tubulao" and _dividido(k, criaveis)):
                 if d.verificacao == vf.GERADA:
                     res.divididos.append(d.nome)
                     apagados += _entradas_apagar(edificio, d)
                 else:
                     res.desatualizados.append(d.nome)
-                    res.avisos.append(f"{d.nome}: editado ou verificado; as estacas dele agora estão nos outros detalhes, apague-o para não contar o "
+                    res.avisos.append(f"{d.nome}: editado ou verificado; os elementos dele agora estão nos outros detalhes, apague-o para não contar o "
                                       "aço duas vezes")
                     if not d.desatualizado:
                         depois = copy.deepcopy(d)
@@ -1111,7 +1139,8 @@ def _dividido(k, docs) -> bool:
     """O detalhe «B1=B3» cujos elementos agora saem em outros detalhes do mesmo tipo e lugar (D-391: o antigo sai)."""
     nomes = k[3].split("=")
     if len(nomes) < 2:
-        return False
+        if k[1] != "tubulao" or not k[3]:                       # SE.6c: o «T1» que passa a sair em «T1=T2» também contaria duas vezes
+            return False
     agora = {n for d in docs if chave(d)[:3] == k[:3] for n in d.nome.split("=")}
     return set(nomes) <= agora
 

@@ -40,7 +40,7 @@ def _cor(doc, e) -> str | None:
     if aci in (0, 256):
         try:
             aci = doc.layers.get(e.dxf.layer).color
-        except ezdxf.DXFTableEntryNotFoundError:
+        except ezdxf.DXFTableEntryError:
             aci = 7
     aci = abs(aci)
     if aci == 7 or not 1 <= aci <= 255:
@@ -57,7 +57,7 @@ def _tipo_linha(doc, e) -> str:
     if lt in ("BYLAYER", "BYBLOCK"):
         try:
             lt = doc.layers.get(e.dxf.get("layer", "0")).dxf.get("linetype", "CONTINUOUS").upper()
-        except ezdxf.DXFTableEntryNotFoundError:
+        except ezdxf.DXFTableEntryError:
             lt = "CONTINUOUS"
     return TRACOS.get(lt, "")
 

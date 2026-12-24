@@ -20,9 +20,9 @@ import numpy as np
 from .geometry import moments, clip_positive, outline, distance_segment, intersects, contains, edges
 from . import rules
 from .forma import PesoUniforme, chave_pontos
-from estructo.geometria.nucleo import modulo as _modulo_nucleo
+from estructo.geometria import nucleo
 
-_rs = _modulo_nucleo()
+_rs = nucleo.modulo()
 
 EPS = 1e-9
 ATENDE, NAO_ATENDE, NAO_VERIFICADO, NAO_APLICAVEL = ('Atende', 'Não atende', 'Não verificado',
@@ -470,6 +470,16 @@ def _varredura_guardada(u, t, d, mat, conta):
     return ms
 
 
+def _bloco_no_nucleo(t, w, h, d, b_topo, ac_fcd, Md, y_max, n):
+    """PG.77 (24/12/2026): a bissecção do `mr_escalar` no núcleo compilado (nucleo/src/sapata.rs, igual bit a bit), com o
+    produto escalar da OpenBLAS do numpy; None sem ele (a bissecção em Python, a referência)."""
+    f = getattr(_rs, 'sapata_bloco_do_momento', None)
+    ddot = None if f is None else nucleo.ddot_conferido()
+    if ddot is None or not t.flags.c_contiguous:
+        return None
+    return f(ddot, t, w, h, d, b_topo, ac_fcd, Md, y_max, n)
+
+
 def _armadura_flexao_secao(Md, u, t, d, mat, n=60):
     """As (m²) para Md (kN·m, módulo) com compressão no topo da seção real de espessura t(u)
     (fundo plano, fibra mais comprimida na cota h = máx t, d medido dela): o bloco retangular de
@@ -524,11 +534,13 @@ def _armadura_flexao_secao(Md, u, t, d, mat, n=60):
     k = int(np.argmax(ms))
     if Md > ms[k]:
         return dict(Md=Md, As=None, As_min=as_min, x_d=None, ok=False, b_c=None)
-    lo, hi = 0., float(ys[k])
-    for _ in range(n):
+    y = _bloco_no_nucleo(t, w, h, d, b_topo, ac*mat.fcd, Md, float(ys[k]), n)
+    if y is None:
+        lo, hi = 0., float(ys[k])
+        for _ in range(n):
+            y = (lo+hi)/2
+            lo, hi = (y, hi) if mr_escalar(y) < Md else (lo, y)
         y = (lo+hi)/2
-        lo, hi = (y, hi) if mr_escalar(y) < Md else (lo, y)
-    y = (lo+hi)/2
     R, zc, A = (float(v) for v in resultante(y))
     x_d = y/lam/d
     return dict(Md=Md, As=R/mat.fyd, As_min=as_min, x_d=x_d, ok=x_d <= rules.x_d_limite(mat.fck)+1e-12,

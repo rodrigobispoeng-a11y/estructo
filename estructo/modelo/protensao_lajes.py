@@ -620,10 +620,6 @@ def dica_do_cabo(cabo: CaboLaje, p0: float | None = None, unidade: str = "kN") -
             + (" Avulso" if not cabo.rpu_id else ""))
 
 
-def cabos_da_direcao(pavimento: Any, direcao: str) -> list[CaboLaje]:
-    return [c for c in getattr(pavimento, "cabos_laje", []) or [] if c.direcao == direcao]
-
-
 @dataclass
 class LinhaCotagemCabos:
     """LP.6: «Linhas adicionais» da aba Cabos do EAGLPRO («Linha de cotagem, ponto 1»): uma linha de cotagem em planta,

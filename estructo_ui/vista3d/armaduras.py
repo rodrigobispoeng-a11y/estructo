@@ -35,8 +35,6 @@ COR_LONGITUDINAL_BIM = (0.86, 0.24, 0.22)      # vermelho vivo
 COR_ESTRIBO_BIM = (0.00, 0.56, 0.58)           # verde-azulado
 COR_CONCRETO_BIM = (0.86, 0.89, 0.92)          # concreto translúcido: cinza-claro frio
 COR_CONCRETO_OPACO_BIM = (0.80, 0.81, 0.82)    # peça opaca: cinza-concreto claro
-COR_SOMBRA_BIM = (0.74, 0.75, 0.77)            # sombra das peças opacas e dos ferros sobre o fundo branco
-COR_SOMBRA_TRANSLUCIDA_BIM = (0.90, 0.91, 0.92)    # sombra do concreto translúcido: mais clara (passa luz)
 # chão da sombra: na cota mais baixa quando há fundação (ela se apoia no terreno); sem fundação (viga, laje, pilar
 # solto) o elemento fica no ar, 0,50 m acima do chão, para a sombra não cair dentro dele (hipótese de aparência)
 FOLGA_CHAO_BIM = 0.50

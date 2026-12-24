@@ -34,6 +34,8 @@ from estructo.desenho import tipos_ferro as tf
 from estructo.desenho.ferro_desenho import AFASTAMENTO_TEXTO_MM, FORMATO_ESCRITORIO, Ferro
 from estructo.fundacoes.blocos import armacao as ar
 from estructo.fundacoes.blocos.contrato import Bloco, bloco_para_dict
+from estructo.aplicacoes.sapata_desenho import vista_alem
+from estructo.aplicacoes.sapata_desenho import _menos
 
 N_FORMA, N_FERRO, N_COTA, N_TITULO = 216, 220, 221, 222
 N_BARRA_CORTE, N_CORTE, N_CIRCULO, N_ESTACA = 224, 225, 226, 231
@@ -716,42 +718,3 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = ESCALA,
 
 def _texto_faixa_pele(p: ar.Peca) -> str:
     return f"{p.grupos}x{p.quantidade} N{p.marca} C/{p.espacamento_cm}"
-
-
-def vista_alem(contorno, eixo: str, v: float) -> tuple:
-    """(trechos, us) do pilar ALÉM do plano de corte, em vista, na mesma convenção das sapatas: o A-A (eixo "x") é
-    visto de baixo e vê o que fica em y > v; o B-B (eixo "y") é visto da direita e vê o que fica em x < v. `trechos`:
-    a projeção dessa parte em u; `us`: as arestas verticais dela (vértices projetados)."""
-    pts = [tuple(p) for p in contorno]
-
-    def lado(p):                                     # > 0 além do plano
-        return (p[1] - v) if eixo == "x" else (v - p[0])
-    rec = []
-    for a, b in zip(pts, pts[1:] + pts[:1]):
-        la, lb = lado(a), lado(b)
-        if la >= -1e-12:
-            rec.append(a)
-        if la * lb < 0:
-            k = la / (la - lb)
-            rec.append((a[0] + k * (b[0] - a[0]), a[1] + k * (b[1] - a[1])))
-    if len(rec) < 3 or max(lado(p) for p in rec) < 1e-6:
-        return [], []
-    us = sorted({round(p[0] if eixo == "x" else p[1], 9) for p in rec if lado(p) > 1e-6})
-    proj = [p[0] if eixo == "x" else p[1] for p in rec]
-    return [(min(proj), max(proj))], us
-
-
-def _menos(intervalos, cortes) -> list:
-    """`intervalos` sem os trechos `cortes`."""
-    saida = []
-    for a, b in intervalos:
-        x = a
-        for u0, u1 in sorted(cortes):
-            if u1 <= x + 1e-9 or u0 >= b - 1e-9:
-                continue
-            if u0 > x + 1e-9:
-                saida.append((x, u0))
-            x = max(x, u1)
-        if b > x + 1e-9:
-            saida.append((x, b))
-    return saida

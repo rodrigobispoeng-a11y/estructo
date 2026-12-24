@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from estructo.desenho import camadas as cm
 from estructo.desenho import config_dwg as cd
 from estructo.desenho import estilos_cota as ec
+from estructo.geometria.basicas import ponto_no_poligono as _dentro
 
 METROS_POR_UNIDADE = {"mm": 0.001, "cm": 0.01, "m": 1.0}
 INSUNITS = {"mm": 4, "cm": 5, "m": 6}
@@ -414,16 +415,6 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
 
 def _girar(p, c: float, s_: float):
     return (p[0] * c - p[1] * s_, p[0] * s_ + p[1] * c)
-
-
-def _dentro(p, anel) -> bool:
-    """Ponto no polígono (raio para a direita)."""
-    x, y = p
-    dentro = False
-    for (x0, y0), (x1, y1) in zip(anel, anel[1:] + anel[:1]):
-        if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
-            dentro = not dentro
-    return dentro
 
 
 def _sobre_hachura(p, regioes) -> bool:

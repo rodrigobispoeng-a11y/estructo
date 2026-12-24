@@ -74,10 +74,6 @@ class Grandeza:
     def nome(self) -> str:
         return GRANDEZAS[self.chave][0]
 
-    @property
-    def tipo_unidade(self) -> str:
-        return GRANDEZAS[self.chave][1]
-
     def curva(self, combinacao: str) -> Curva | None:
         return next((c for c in self.curvas if c.combinacao == combinacao), None)
 

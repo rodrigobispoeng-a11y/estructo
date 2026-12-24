@@ -25,7 +25,6 @@ ATENDE, NAO_ATENDE, NAO_VERIFICADO = "Atende", "Não atende", "Não verificado"
 VIGAS, LAJES, PILARES = "vigas", "lajes", "pilares"
 TITULOS = {VIGAS: "Vigas", LAJES: "Lajes", PILARES: "Pilares"}
 ANALITICO, TABELAS_2004 = "Método analítico (TRF)", "Tabelas por μfi (NBR 15200:2004)"
-METODOS_PILARES = (ANALITICO, TABELAS_2004)
 NRD_MOMENTO, NRD_RETA = "Momento de primeira ordem constante", "Força e momento proporcionais"
 RELACAO_PAREDE = 5.0              # NBR 6118:2023, 18.5: pilar-parede com h > 5b
 _MM = 1000.0

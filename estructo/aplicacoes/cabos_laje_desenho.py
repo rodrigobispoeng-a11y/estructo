@@ -32,6 +32,7 @@ from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.lajes import cabos_planta as cp
 from estructo.lajes import cotas_cabos as cc
 from estructo.modelo import protensao_lajes as pl
+from estructo.desenho.cotas import _legivel
 
 TIPO = "cabos_laje"
 TIPO_DOCUMENTO = "armadura_laje"
@@ -53,14 +54,6 @@ TITULO = "Cabos de protensão"
 
 
 # --- caixas de texto e colisões (mm de papel × escala = m) -----------------------------------------------------------
-def _legivel(angulo: float) -> float:
-    """O ângulo do texto lido da esquerda para a direita ou de baixo para cima: (−90°, 90°]."""
-    a = (angulo + 180.0) % 360.0 - 180.0
-    if a > 90.0 + 1e-9:
-        a -= 180.0
-    elif a <= -90.0 + 1e-9:
-        a += 180.0
-    return a
 
 
 def _retangulo(base, largura, altura, angulo):

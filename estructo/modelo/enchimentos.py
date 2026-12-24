@@ -1096,22 +1096,6 @@ def entradas_transformar(edificio, ids: Iterable[str], transformar: Callable[[Po
     return saida
 
 
-def copiar_cubetas(edificio, ids: Iterable[str], dx: float, dy: float):
-    from estructo.modelo import comandos as cm
-    alterados = entradas_transformar(edificio, ids, lambda p: (p[0] + dx, p[1] + dy), True)
-    n = sum(len(v) for v in _por_laje(ids).values())
-    return cm.Diferenca(f"Copiar {n} cubeta(s)", edificio.id, alterados=tuple(alterados))
-
-
-def espelhar_cubetas(edificio, ids: Iterable[str], a: Ponto, b: Ponto, apagar_originais: bool = False):
-    from estructo.modelo import comandos as cm
-    if math.dist(a, b) <= 1e-9:
-        raise cm.ComandoRecusado("o eixo de simetria precisa de dois pontos diferentes")
-    alterados = entradas_transformar(edificio, ids, lambda p: _refletir(p, a, b), not apagar_originais)
-    n = sum(len(v) for v in _por_laje(ids).values())
-    return cm.Diferenca(f"Espelhar {n} cubeta(s)", edificio.id, alterados=tuple(alterados))
-
-
 def ids_novos(dif, ids: Iterable[str]) -> list[str]:
     """IDs das cubetas que uma cópia acrescentou (as do fim da lista de cada laje), para a seleção ir para elas."""
     saida = []
@@ -1153,13 +1137,6 @@ def alterar_cubetas(edificio, ids: Iterable[str], x: float | None = None, y: flo
         alterados.append(cm.Entrada(laje_id, "Laje", pav_id, antes=copy.deepcopy(laje), depois=depois))
     n = sum(len(v) for v in _por_laje(ids).values())
     return cm.Diferenca(f"Alterar {n} cubeta(s)", edificio.id, alterados=tuple(alterados))
-
-
-def mover_cubetas(edificio, ids: Iterable[str], dx: float, dy: float):
-    from estructo.modelo import comandos as cm
-    alterados = entradas_mover(edificio, ids, dx, dy)
-    n = sum(len(v) for v in _por_laje(ids).values())
-    return cm.Diferenca(f"Mover {n} cubeta(s)", edificio.id, alterados=tuple(alterados))
 
 
 def entradas_apagar(edificio, ids: Iterable[str], fora: Iterable[str] = ()) -> list:

@@ -12,13 +12,15 @@ sem ambiguidade (D-930):
   (`colocacao.barras_pilar`, lances centrados, D-388): origem no centro da seção do lance de baixo, ângulo do pilar,
   z = 0 e `"cota": "edificio"` (as barras vão uma vez, não por ocorrência da planta). Só retangular e circular; o
   pilar poligonal, em L/U/T ou inclinado fica sem posição (a colocação 3D não monta esses, D-930).
+- tubulão (SE.6d): eixo do fuste na origem, z = 0 no TOPO do fuste (cota da planta − `desnivel_topo`); os elementos vêm pelos ids de
+  `aplicacao["elementos"]`. No detalhe comum a tubulões de comprimentos diferentes, a gaiola é a mesma, contada do topo.
 Os outros tipos (viga, muro, alavanca, estacas) continuam encaixados pela caixa no IFC (`bim.exportar_ifc`).
 Sem Qt."""
 from __future__ import annotations
 
 import math
 
-TIPOS = ("sapata", "bloco", "escada", "escada_especial", "pilar")
+TIPOS = ("sapata", "bloco", "escada", "escada_especial", "pilar", "tubulao")
 
 
 def _elementos_por_nome(edificio) -> dict:
@@ -58,6 +60,9 @@ def posicao_do_elemento(tipo: str, el, lance=None) -> dict | None:
             x, y = (float(v) for v in el.origem)
             z = -float(el.desnivel_topo or 0.0) - float(el.altura)
             return {"id": el.id, "x": x, "y": y, "angulo": float(el.angulo or 0.0), "z": z}
+        if tipo == "tubulao":
+            x, y = (float(v) for v in el.origem)
+            return {"id": el.id, "x": x, "y": y, "angulo": float(el.angulo or 0.0), "z": -float(el.desnivel_topo or 0.0)}
         if tipo == "escada":
             from estructo.modelo import escadas as esc
             (x0, y0), _ = el.pontos
@@ -88,6 +93,9 @@ def posicao_analitica(edificio, doc) -> dict:
     if tipo in ("escada", "escada_especial") and ap.get("escada_id"):
         alvos = [el for pav in edificio.pavimentos for el in getattr(pav, "escadas", None) or ()
                  if el.id == ap["escada_id"]]
+    elif tipo == "tubulao":
+        ids = set(ap.get("elementos") or ())
+        alvos = [t for pav in edificio.pavimentos for t in getattr(pav, "tubuloes", None) or () if t.id in ids]
     else:
         alvos = [por_nome[(tipo, n.strip().upper())][1] for n in str(doc.nome or "").split("=")
                  if (tipo, n.strip().upper()) in por_nome]

@@ -11,17 +11,8 @@ from dataclasses import asdict, dataclass, field
 VERSAO = "1.0.1"
 KN_POR_TF = 9.80665
 
-# Grupos de solo de Décourt-Quaresma (coeficiente C) e grupos de α/β (Décourt, 1996)
-GRUPOS_C = {
-    "argila": "Argila",
-    "silte_argiloso": "Silte argiloso (alteração de rocha)",
-    "silte_arenoso": "Silte arenoso (alteração de rocha)",
-    "areia": "Areia",
-}
 GRUPO_ALFA_BETA = {"argila": "argilas", "silte_argiloso": "intermediarios",
                    "silte_arenoso": "intermediarios", "areia": "areias"}
-ROTULO_GRUPO_AB = {"argilas": "Argilas", "intermediarios": "Solos intermediários",
-                   "areias": "Areias"}
 
 # Aoki-Velloso (1975): K (MPa) e α (%) por tipo de solo, e grupo usado em Décourt-Quaresma
 SOLOS_PADRAO = {
@@ -72,14 +63,6 @@ ARRANJOS = {
     "8": ("8 estacas (2×4)", [(x, y) for y in range(2) for x in range(4)]),
     "9": ("9 estacas (3×3)", [(x, y) for y in range(3) for x in range(3)]),
 }
-
-
-def arranjo_filas(filas: int, por_fila: int) -> str:
-    """Chave do bloco de `filas` filas de `por_fila` estacas (malha retangular, Blocos e
-    reações): a do bloco típico de ARRANJOS quando há um igual, senão "filas:FxN"."""
-    unitarias = [(x, y) for y in range(filas) for x in range(por_fila)]
-    return next((k for k, (_, pos) in ARRANJOS.items() if pos == unitarias),
-                f"filas:{filas}x{por_fila}")
 
 
 def posicoes_arranjo(chave: str) -> list[tuple[float, float]]:
@@ -275,7 +258,6 @@ MOLAS_PADRAO = [
 ALFA_ES_PADRAO = {"cravada": 6.0, "helice": 4.0, "escavada": 3.0}
 GRUPO_ES = {PM_QUADRADA: "cravada", PM_CIRCULAR: "cravada", FRANKI: "cravada", HELICE: "helice",
             ESC_SECO: "escavada", ESC_FLUIDO: "escavada", STRAUSS: "escavada", RAIZ: "escavada"}
-ROTULO_GRUPO_ES = {"cravada": "Cravadas", "helice": "Hélice contínua", "escavada": "Escavadas"}
 NU_PADRAO = {"argiloso": 0.30, "arenoso": 0.35}
 # Classe do solo para molas e módulos, pelo grupo de Décourt
 CLASSE_GRUPO = {"argila": ARGILOSO, "silte_argiloso": ARGILOSO, "silte_arenoso": ARENOSO,
@@ -288,12 +270,10 @@ MINIMO, MEDIA = "minimo", "media"
 SPT_ACIMA, SPT_ABAIXO = "acima", "abaixo"
 # Seção da estaca na rigidez EI do Winkler
 SECAO_BRUTA, SECAO_HOMOGENEIZADA, SECAO_FISSURADA = "bruta", "homogeneizada", "fissurada"
-SECOES_WINKLER = (SECAO_BRUTA, SECAO_HOMOGENEIZADA, SECAO_FISSURADA)
 # Condição do topo da estaca no Winkler: livre (força e momento informados) ou engastada no
 # bloco rígido (rotação nula; o momento informado é absorvido pelo bloco e o de engastamento
 # sai do cálculo)
 CABECA_LIVRE, CABECA_ENGASTADA = "livre", "engastada"
-CABECAS_WINKLER = (CABECA_LIVRE, CABECA_ENGASTADA)
 
 
 @dataclass

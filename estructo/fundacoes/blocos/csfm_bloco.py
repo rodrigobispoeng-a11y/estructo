@@ -574,18 +574,3 @@ def carga_ultima_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_ma
         r = cs.calcular(m, passos=80, fator_max=80.0, precisao=0.005, tol=2e-3, max_iter=80, carga_generalizada=ref,
                         desloc_ref=DESLOC_PASSO, placas_rigidas=placas_dos_pilares(m, bloco))
     return CargaUltima(r.reacao_max, r)
-
-
-def as_necessaria_3d(bloco: Bloco, Nd: float, d_linha: float, h_malha: float, razao_xy: float = 1.0,
-                     palpite: float | None = None, tol: float = 0.05) -> AsNecessaria:
-    """Menor As em x (m²) com carga última ≥ Nd, com As em y = As em x / razao_xy (a razão vem de fora: a do B3 no
-    quadro). Palpite padrão: Blévot de 4 estacas com o braço d e a biela no centro da estaca. Tolerância de 5 % (cada
-    carga última no 3D leva dezenas de segundos)."""
-    if palpite is None:
-        fyd = bloco.fyk / 1.15 * 1000.0
-        d = bloco.altura - d_linha
-        n = len(bloco.estacas)
-        pil = bloco.pilares[0]
-        a = max(abs(e.x - pil.x) + abs(e.y - pil.y) for e in bloco.estacas) / 2
-        palpite = max(Nd / n * a / d / fyd * 2, 1e-5)
-    return buscar_as(lambda As: carga_ultima_3d(bloco, As, As / razao_xy, d_linha, h_malha).Pu, Nd, palpite, tol)

@@ -1,11 +1,13 @@
 """SE.8a: relatório da interação solo-estrutura em PDF: critérios, síntese por bloco, bacia de recalques e, de cada bloco, as cargas das
-estacas, as tensões, a armadura do fuste, os diagramas da estaca mais carregada e a listagem das molas e dos esforços a cada metro. Sem Qt; reportlab (BSD).
+estacas, as tensões, a armadura do fuste, os diagramas da estaca mais carregada e a listagem das molas e dos esforços a cada metro. SE.6b2: de cada
+tubulão, a base em cada combinação característica, o solo, a armadura do fuste, os diagramas e a listagem. Sem Qt; reportlab (BSD).
 
 Usa o padrão editorial do memorial (`memorial_pdf`) e a unidade de apresentação do projeto. Os números são os do `ModeloConjunto`.
 """
 from __future__ import annotations
 
 import datetime
+import itertools
 
 import numpy as np
 
@@ -14,12 +16,12 @@ from estructo.analitico import molas_blocos as mbl
 from estructo.desenho import memorial_pdf as mp
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.fundacoes.interacao import bacia as ba
-from estructo.fundacoes.interacao import capacidade
+from estructo.fundacoes.interacao import capacidade, fundacoes_rasas
 from estructo.fundacoes.interacao import modelo_conjunto as mc
 from estructo.fundacoes.interacao import tensoes as te
 
 SONDAGENS = ("média ponderada das duas mais próximas", "média ponderada de todas", "média simples de todas", "a mais próxima")
-LIMITES = ("Os esforços incluem o peso do bloco. Não incluem o peso próprio das estacas nem a majoração da 2ª ordem global (D-2797). A carga "
+LIMITES = ("Os esforços incluem o peso do bloco e o do tubulão. Não incluem o peso próprio das estacas nem a majoração da 2ª ordem global (D-2797). A carga "
            "admissível de compressão e o recalque são verificados nas combinações características; a armadura, nas de ELU. "
            "Na armadura, z é a profundidade a partir da boca do furo.")
 
@@ -33,6 +35,11 @@ def _f(v: float, casas: int = 1) -> str:
     return _n(un.em_apresentacao(v, "forca"), casas)
 
 
+def _nomes_das_bases(modelo) -> str:
+    tipos = {a.tipo for a in modelo.rasas.apoios}
+    return " e ".join(n for t, n in ((fundacoes_rasas.SAPATA, "sapatas"), (fundacoes_rasas.TUBULAO, "tubulões")) if t in tipos)
+
+
 def criterios(projeto, edificio, modelo) -> list[tuple[str, str]]:
     from estructo.criterios import valor_efetivo
 
@@ -41,11 +48,14 @@ def criterios(projeto, edificio, modelo) -> list[tuple[str, str]]:
     fatores = [f"vertical {_n(a, 2)} e horizontal {_n(b, 2)}" for a, b in (mbl.fatores(projeto, edificio, k) for k in
                                                                          (mbl.MINIMO, mbl.MAXIMO, mbl.PORTICO))]
     agregada = round(v(mc.BASE_DO_PORTICO)) == mbl.DISCRETIZADA
-    return [("Sondagens de cada bloco", SONDAGENS[round(v("portico_molas_sondagens"))]),
+    return [("Sondagens de cada fundação", SONDAGENS[round(v("portico_molas_sondagens"))]),
             ("Voltas das molas com as reações do pórtico", _n(v("portico_molas_iteracoes"), 0)),
             ("Fatores das molas mínimas", fatores[0]), ("Fatores das molas máximas", fatores[1]), ("Fatores das molas no pórtico", fatores[2]),
             ("Fundação agregada ao pórtico do edifício", "sim" if agregada else "não"),
-            ("Recalque limite", f"{_n(1000 * capacidade.RECALQUE_LIMITE, 0)} mm"),
+            ("Recalque limite", " e ".join(f"{_n(1000 * v, 0)} mm ({n})" for n, v, tem in (
+                ("estacas", capacidade.RECALQUE_LIMITE, modelo.elementos), (_nomes_das_bases(modelo), modelo.recalque_limite, modelo.rasas.apoios)) if tem) or "—"),
+            ("Diferença de recalque limite entre pilares vizinhos", f"{_n(1000 * modelo.diferencial_limite, 0)} mm"),
+            ("Distorção angular limite entre pilares vizinhos", f"1/{_n(1.0 / modelo.distorcao_limite, 0)}"),
             ("Combinações de ELU", str(sum(c.finalidade == cb.ELU for c in modelo.combinacoes)))]
 
 
@@ -120,7 +130,7 @@ def _diagramas(modelo, e, i: int, largura: float):
 
 
 def _mapa_da_bacia(modelo, b, largura: float, alto: float = 250.0):
-    """As curvas de igual recalque do terreno, os blocos e os pilares com o recalque deles, em mm."""
+    """As curvas de igual recalque do terreno, as fundações e os pilares com o recalque deles, em mm."""
     from reportlab.graphics.shapes import Drawing, Line, Polygon, Rect, String
     from reportlab.lib.colors import HexColor
     normal, negrito = mp.fontes()
@@ -143,15 +153,17 @@ def _mapa_da_bacia(modelo, b, largura: float, alto: float = 250.0):
         for p, q in segmentos:
             d.add(Line(*t(p), *t(q), strokeColor=HexColor(mp.COR_SECUNDARIA), strokeWidth=0.6))
     caixas, nomes, recalque = [], [], {p.ponto.pilar_id: p.ponto.w for p in b.pilares}
-    for e in modelo.elementos:
-        lugar = modelo.lugares[e.id]
-        pts = [t(q) for q in lugar.contorno]
+    for contorno in ba.contornos(modelo):
+        pts = [t(q) for q in contorno]
         d.add(Polygon([c for q in pts for c in q], fillColor=None, strokeColor=HexColor(mp.COR_TEXTO), strokeWidth=1.0))
         xs, ys = zip(*pts)
         caixas.append((min(xs) - 14, min(ys) - 14, max(xs) + 14, max(ys) + 8))
-        for i, nome, x, y in lugar.pilares:
-            nomes.append((t((x, y))[0] - 22, min(ys) - 12, t((x, y))[0] + 22, min(ys)))
-            rotulo(t((x, y))[0], min(ys) - 9.0, f"{nome}: {_n(1000 * recalque[i])}", negrito)
+    for i, nome, x, y, secao, contorno in ba.pilares_das_fundacoes(modelo):
+        px, py = t((x, y))
+        perto = min(t(q)[1] for q in contorno)
+        base = perto if py - perto <= 40.0 else min([t(q)[1] for q in secao], default=py)      # no radier, junto do pilar
+        nomes.append((px - 22, base - 12, px + 22, base))
+        rotulo(px, base - 9.0, f"{nome}: {_n(1000 * recalque[i])}", negrito)
     postos: list = []
     for nivel, segmentos in curvas.items():                        # um valor por curva: fora dos blocos ou, se ela não sai deles, dentro
         partes = segmentos[::max(1, len(segmentos) // 12)]
@@ -176,8 +188,60 @@ def _tensoes(modelo, e) -> list[list[str]]:
     return saida
 
 
+def _p(v: float, casas: int = 2) -> str:
+    return _n(un.em_apresentacao(v, "pressao"), casas)
+
+
+def _sintese_dos_tubuloes(modelo) -> list[list[str]]:
+    linhas = []
+    for e in modelo.tubuloes:
+        g, t = e.geometria, e.pior.verificacao.tensoes
+        armadura = None if e.id in modelo.sem_armadura else modelo.armadura(e.id, 0)
+        sem = armadura is None or armadura.adotada is None
+        linhas.append([e.nome, ", ".join(e.pilares), f"ø{_n(100 * g.fuste, 0)} / ø{_n(100 * g.base, 0)} × {_n(g.comprimento)} m", _f(e.nk_max), _p(t.maxima) if t else "—",
+                       _p(e.pior.verificacao.admissivel), _n(100 * e.comprimida, 0), _n(1000 * e.recalque), "Não dimensiona" if sem else armadura.texto,
+                       e.situacao if not sem or e.sem_armadura else ("" if e.situacao == mc.ATENDE else e.situacao + "; ") + "Não atende: armadura"])
+    return linhas
+
+
+def _tubulao(modelo, e, k: int, p, tabela, largura) -> list:
+    """A seção do tubulão `e` no relatório."""
+    from reportlab.platypus import KeepTogether, PageBreak
+    f, fm, mom, up = (un.unidade_de_apresentacao(x) for x in ("forca", "forca_por_comprimento", "momento", "pressao"))
+    g, varios = e.geometria, len(modelo.modelos) > 1
+    nomes = {mbl.MINIMO: "mínimas", mbl.MAXIMO: "máximas"}
+    h = [PageBreak(), p(f"{k}. Tubulão {e.nome}", "h1"),
+         p(f"Pavimento {e.pavimento}, " + ("pilar " if len(e.pilares) == 1 else "pilares ") + ", ".join(e.pilares) + f". Fuste ø{_n(100 * g.fuste, 0)} cm, base "
+           f"ø{_n(100 * g.base, 0)} cm com {_n(100 * g.altura_base, 0)} cm de altura" + (f" (β = {_n(g.beta)}°)" if g.alargado else "") + f", {_n(g.comprimento, 2)} m, topo na "
+           f"cota {_n(e.cota, 2)} m e fundo na {_n(e.base.cota, 2)} m. Volume {_n(g.volume, 2)} m³, peso {_f(e.peso)} {f}. Solo: {e.sondagem}."),
+         p(f"Tensão admissível {_p(e.solo.tensao)} {up}, por {e.solo.regra}, 15 % maior nas combinações com vento (NBR 6122:2022, 6.3.2). CRV "
+           f"{_n(un.em_apresentacao(e.solo.kv, 'forca'), 0)} {f}/m³. O atrito do fuste não conta."),
+         *(p(f"{t[0].upper()}{t[1:]}", "nota") for t in (*(f"{x.texto} ({x.referencia})" for x in e.faltas), *e.avisos, *e.solo.memoria)),
+         p("Base nas combinações características", "h2")]
+    linhas = []
+    for c in e.casos:
+        t = c.verificacao.tensoes
+        linhas.append([c.combinacao, *([nomes[c.modelo]] if varios else []), _f(c.n), _n(un.em_apresentacao(c.m, "momento"), 2), *((_p(t.maxima), _p(t.minima)) if t else
+                       ("—", "—")), _p(c.verificacao.admissivel), _n(100 * t.comprimida, 0) if t else "0", _n(1000 * c.verificacao.recalque),
+                       "Atende" if c.verificacao.atende else "Não atende"])
+    h.append(tabela(["Combinação", *(["Molas"] if varios else []), f"N no fundo ({f})", f"M no fundo ({mom})", f"σ máx. ({up})", f"σ mín. ({up})", f"σ adm. ({up})",
+                     "Comprimida (%)", "Recalque (mm)", "Situação"], linhas, (14, *([10] if varios else []), 11, 11, 10, 10, 10, 13, 11, 11)))
+    h.append(p("N com o peso do tubulão. Comprimida: a parte da base em contato com o solo.", "nota"))
+    h.append(p("Armadura do fuste", "h2"))
+    if e.id in modelo.sem_armadura:
+        h.append(p(modelo.sem_armadura[e.id]))
+    else:
+        a = modelo.armadura(e.id, 0)
+        h += [p(f"{a.texto}." + (f" As = {_n(a.adotada.as_cm2, 2)} cm², taxa de {_n(a.resultado.taxa, 2)} %." if a.adotada else "")),
+              tabela(["Verificação", "Calculado", "Limite", "Situação", "Referência"],
+                     [[v.item, v.calculado, v.limite, "Atende" if v.ok else "Não atende", v.referencia] for v in a.verificacoes], (26, 28, 22, 12, 17), True)]
+    return h + [KeepTogether([p("Diagramas de ELU do fuste (cotas em m)", "h2"), _diagramas(modelo, e, 0, largura - 12)]), p("Molas do solo e esforços no fuste", "h2"),
+                tabela(["Cota (m)", "Solo", f"CRV mín. ({fm})", f"CRV máx. ({fm})", f"CRH mín. ({fm})", f"CRH máx. ({fm})", f"Nd mín. ({f})", f"Nd máx. ({f})",
+                        f"Vd ({f})", f"Md ({mom})", "Recalque (mm)"], linhas_do_fuste(modelo, e, 0), (8.5, 13, 8.5, 8.5, 8.5, 8.5, 8.5, 8.5, 8, 8, 12))]
+
+
 def _historia(projeto, edificio, modelo, est, largura, data) -> list:
-    from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer
+    from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak, Paragraph, Spacer
     f, fm = un.unidade_de_apresentacao("forca"), un.unidade_de_apresentacao("forca_por_comprimento")
     mom, up = un.unidade_de_apresentacao("momento"), un.unidade_de_apresentacao("pressao")
     est = {**est, "celula": est["celula"].clone("celula8", fontSize=8, leading=9.5), "corpo": est["corpo"].clone("corpo10", fontSize=10, leading=13.5)}
@@ -188,9 +252,14 @@ def _historia(projeto, edificio, modelo, est, largura, data) -> list:
     def p(texto, estilo="corpo"):
         return Paragraph(mp._e(texto), est[estilo])
     obra = getattr(getattr(projeto, "obra", None), "nome", "") or ""
-    h = [p("Interação solo-estrutura: blocos sobre estacas", "capa"), Spacer(1, 6), p(f"{obra} — {edificio.nome}" if obra and obra != edificio.nome else edificio.nome, "h2"),
+    profundas = [n for n, tem in (("blocos sobre estacas", modelo.elementos), ("tubulões", modelo.tubuloes)) if tem]
+    so_profundas = profundas and not modelo.rasas.radiers and all(a.tipo == fundacoes_rasas.TUBULAO for a in modelo.rasas.apoios)
+    blocos, tubuloes = ({b.id: b.nome for pav in edificio.pavimentos for b in getattr(pav, lista, ()) or ()} for lista in ("blocos", "tubuloes"))
+    com_blocos, com_tubuloes = modelo.elementos or any(i not in tubuloes for i, _t in modelo.fora), modelo.tubuloes or any(i in tubuloes for i, _t in modelo.fora)
+    numero = itertools.count(2)
+    h = [p("Interação solo-estrutura" + (f": {' e '.join(profundas)}" if so_profundas else ""), "capa"), Spacer(1, 6), p(f"{obra} — {edificio.nome}" if obra and obra != edificio.nome else edificio.nome, "h2"),
          p(f"Emitido em {data}."), p("1. Critérios", "h1"),
-         tabela(["Critério", "Valor"], criterios(projeto, edificio, modelo), (45, 55), True), Spacer(1, 6), p(LIMITES), p("2. Síntese", "h1")]
+         tabela(["Critério", "Valor"], criterios(projeto, edificio, modelo), (45, 55), True), Spacer(1, 6)] + ([p(LIMITES)] if com_blocos or com_tubuloes else []) + ([p(f"{next(numero)}. Blocos sobre estacas", "h1")] if com_blocos else [])
     linhas = []
     for e in modelo.elementos:
         a = modelo.armadura(e.id, modelo.armadura_que_governa(e.id))
@@ -198,34 +267,44 @@ def _historia(projeto, edificio, modelo, est, largura, data) -> list:
         linhas.append([e.nome, ", ".join(e.pilares), f"{len(e.estacas)} ø{_n(100 * e.diametro, 0)} × {_n(e.comprimento)} m", _f(e.pior.nk_max), _f(min(s.nk_min for s in e.estacas)),
                        _f(e.capacidade.admissivel), _n(e.aproveitamento, 2), _n(1000 * e.recalque), a.texto if len(todas) == 1 else f"até {a.texto}", e.situacao if a.adotada else
                        ("" if e.situacao == mc.ATENDE else e.situacao + "; ") + "Não atende: armadura"])
-    linhas += [[next((b.nome for pav in edificio.pavimentos for b in getattr(pav, "blocos", ()) or () if b.id == ident), "—"), *["—"] * 8,
-                "Fora do cálculo"] for ident, _t in modelo.fora]
-    h.append(tabela(["Bloco", "Pilares", "Estacas", f"Nk máx. ({f})", f"Nk mín. ({f})", f"Admissível ({f})", "Nk/Adm.", "Recalque (mm)", "Armadura do fuste", "Situação"],
-                    linhas, (8, 8.5, 9.4, 6.5, 6.5, 12, 9.6, 11.1, 18.4, 10)))
-    h += [Spacer(1, 4), p("Admissível: a de compressão. Nk/Adm.: o maior entre a compressão e, com Nk mín. negativo, a tração.", "nota")]
+    linhas += [[blocos.get(ident, "—"), *["—"] * 8, "Fora do cálculo"] for ident, _t in modelo.fora if ident not in tubuloes]
+    if linhas:
+        h.append(tabela(["Bloco", "Pilares", "Estacas", f"Nk máx. ({f})", f"Nk mín. ({f})", f"Admissível ({f})", "Nk/Adm.", "Recalque (mm)", "Armadura do fuste", "Situação"],
+                        linhas, (8, 8.5, 9.4, 6.5, 6.5, 12, 9.6, 11.1, 18.4, 10)))
+        h += [Spacer(1, 4), p("Admissível: a de compressão. Nk/Adm.: o maior entre a compressão e, com Nk mín. negativo, a tração.", "nota")]
+    linhas = _sintese_dos_tubuloes(modelo) + [[tubuloes[i], *["—"] * 8, "Fora do cálculo"] for i, _t in modelo.fora if i in tubuloes]
+    if linhas:
+        h += [p(f"{next(numero)}. Tubulões", "h1"), tabela(["Tubulão", "Pilares", "Fuste / base (cm)", f"N máx. ({f})", f"σ máx. ({up})", f"σ adm. ({up})", "Base (%)", "Recalque (mm)",
+                                    "Armadura do fuste", "Situação"], linhas, (10.5, 9, 12, 8, 8, 8, 8, 10.5, 17, 12)),
+              Spacer(1, 4), p("Tubulão: N no fundo da base, com o peso dele. Base (%): a menor parte dela em contato com o solo.", "nota")]
     avisos = [f"Pórtico: {a}" for a in modelo.avisos] + [t for _i, t in modelo.fora]
-    if modelo.sapatas:
-        avisos.append(f"Sapatas do edifício, com a base dos critérios e fora deste relatório: {modelo.sapatas}.")
+    avisos += [f"{nome}: fora da bacia de recalques, {motivo}." for _i, nome, motivo in modelo.rasas.fora] + list(modelo.rasas.avisos)
+    avisos += [f"{texto}." for _i, texto in ba.radiers_sem_interacao(modelo)]
+    por_aviso: dict = {}
+    for nome, texto in ba.avisos_das_bases(modelo):
+        por_aviso.setdefault(texto, {})[nome] = None
+    avisos += [f"{', '.join(quem)}: {texto}." for texto, quem in por_aviso.items()]
     h += [Spacer(1, 6)] + [p(f"{a[0].upper()}{a[1:]}", "nota") for a in avisos]
-    if modelo.elementos:
+    if modelo.elementos or modelo.rasas:
         b = ba.calcular(modelo)
         nomes = {mbl.MINIMO: "mínimas", mbl.MAXIMO: "máximas"}
         molas = (lambda m: [nomes[m]]) if len(modelo.modelos) > 1 else (lambda _m: [])
         coluna = ["Molas"] if len(modelo.modelos) > 1 else []
-        h += [PageBreak(), p("3. Bacia de recalques", "h1"),
-              p(f"Curvas de igual recalque do terreno, em mm, na cota {_n(b.cota, 2)} m, a média das pontas: a soma do que cada estaca causa, com as cargas das "
-                "combinações características (envoltória). Ao lado do nome do pilar, o recalque do bloco no eixo dele, com o encurtamento da estaca e os "
-                "fatores das molas."), Spacer(1, 6), _mapa_da_bacia(modelo, b, largura - 12), Spacer(1, 6), p("Recalque dos pilares", "h2"),
-              tabela(["Pilar", "Bloco", "Recalque (mm)", "Combinação", *coluna],
-                     [[x.ponto.nome, x.ponto.elemento, _n(1000 * x.ponto.w), x.combinacao, *molas(x.modelo)] for x in sorted(b.pilares, key=lambda x: -x.ponto.w)],
-                     (20, 20, 20, 20, 20)[:4 + len(coluna)])]
+        h += [CondPageBreak(400), p(f"{next(numero)}. Bacia de recalques do edifício", "h1"),
+              p(f"Curvas de igual recalque nas combinações características (envoltória): {ba.explicacao(modelo, b)}"),
+              *([p(ba.resumo(b))] if b.conjunto else []), Spacer(1, 6), _mapa_da_bacia(modelo, b, largura - 12), Spacer(1, 6), p("Recalque dos pilares", "h2"),
+              tabela(["Pilar", "Fundação", "Recalque (mm)", "Limite (mm)", "Combinação", *coluna, "Situação"],
+                     [[x.ponto.nome, f"{x.ponto.elemento} ({x.ponto.tipo})", _n(1000 * x.ponto.w), "—" if x.limite is None else _n(1000 * x.limite, 0),
+                       x.combinacao, *molas(x.modelo), "—" if x.limite is None else "Atende" if x.ok else "Não atende"] for x in sorted(b.pilares, key=lambda x: -x.ponto.w)],
+                     (12, 22, 14, 12, 14, *([12] if coluna else []), 14))]
         if b.distorcoes:
-            h += [p(f"Distorção angular entre pilares vizinhos (limite 1/{_n(1.0 / b.limite, 0)})", "h2"),
+            h += [p(f"Distorção angular entre pilares vizinhos (limites: 1/{_n(1.0 / b.limite, 0)} e {_n(1000 * b.diferencial_limite, 0)} mm de diferença)", "h2"),
                   tabela(["Pilares", "Distância (m)", "Diferença (mm)", "Distorção", "Combinação", *coluna, "Situação"],
                          [[f"{x.a} e {x.b}", _n(x.distorcao.distancia, 2), _n(1000 * x.distorcao.dw), "zero" if x.distorcao.um_sobre is None else
-                           f"1/{_n(x.distorcao.um_sobre, 0)}", x.combinacao, *molas(x.modelo), "Atende" if x.distorcao.ok else "Não atende"] for x in b.distorcoes],
-                         (18, 14, 15, 14, 14, *([11] if coluna else []), 14))]
-    for k, e in enumerate(modelo.elementos, start=4):
+                           f"1/{_n(x.distorcao.um_sobre, 0)}", x.combinacao, *molas(x.modelo), x.situacao] for x in b.distorcoes],
+                         (16, 13, 14, 13, 14, *([11] if coluna else []), 20))]
+    inicio = next(numero)
+    for k, e in enumerate(modelo.elementos, start=inicio):
         k_arm, i = modelo.armadura_que_governa(e.id), e.estacas.index(e.pior)
         a, dela = modelo.armadura(e.id, k_arm), [modelo.armadura(e.id, j) for j in range(len(e.estacas))]
         h += [PageBreak(), p(f"{k}. Bloco {e.nome}", "h1"),
@@ -259,6 +338,8 @@ def _historia(projeto, edificio, modelo, est, largura, data) -> list:
                   tabela(["Cota (m)", "Solo", f"CRV mín. ({fm})", f"CRV máx. ({fm})", f"CRH mín. ({fm})", f"CRH máx. ({fm})", f"Nd mín. ({f})",
                           f"Nd máx. ({f})", f"Vd ({f})", f"Md ({mom})", "Recalque (mm)"], linhas_do_fuste(modelo, e, j),
                          (8.5, 13, 8.5, 8.5, 8.5, 8.5, 8.5, 8.5, 8, 8, 12))]
+    for k, e in enumerate(modelo.tubuloes, start=inicio + len(modelo.elementos)):
+        h += _tubulao(modelo, e, k, p, tabela, largura)
     return h
 
 

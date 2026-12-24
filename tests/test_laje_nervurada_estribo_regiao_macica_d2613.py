@@ -45,7 +45,7 @@ def test_linha_vizinha_com_estacoes_desencontradas():
 
 
 @pytest.fixture(scope="module")
-def lisa():
+def lisa(nervuras_sem_faixas_antes_d2641_modulo):  # os VRd1 dos oráculos são com as barras de antes da D-2641
     """O Piso 1. O negativo das bordas não cabe nas nervuras com os critérios padrão; aqui só interessa o cortante."""
     original = nv.tl.negativo
 

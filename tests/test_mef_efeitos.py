@@ -255,15 +255,16 @@ def test_um_trecho_pedido_nao_deixa_passar_da_carga_de_euler():
         an.calcular(m)
 
 
-def test_ampliacao_mostra_o_lateral_mesmo_com_viga_flexivel():
-    """Dois balanços ligados por viga rotulada: o topo amplia por 3·(tg(kL) − kL)/(kL)³ (Timoshenko e Gere, 1.12), com 5 kN de vento e a carga
+@pytest.mark.parametrize("vento", (5.0, 2.0))
+def test_ampliacao_mostra_o_lateral_mesmo_com_viga_flexivel(vento):
+    """Dois balanços ligados por viga rotulada: o topo amplia por 3·(tg(kL) − kL)/(kL)³ (Timoshenko e Gere, 1.12), com a carga
     dividida entre os pilares; a flecha da viga, muito maior, não esconde isso."""
     L, P, q, vao = 5.0, 1500.0, 15.0, 14.0
     m = _com_p_delta(_modelo(mo.PLANO))
     for x in (0, vao):
         m.nova_barra((x, 0, 0), (x, 0, L))
         m.ponto(m.ponto_em((x, 0, 0))).vinculo = mo.ENGASTE
-        m.cargas_ponto.append(mo.CargaPonto("Q", m.ponto_em((x, 0, L)), (2.5, 0, -P, 0, 0, 0)))
+        m.cargas_ponto.append(mo.CargaPonto("Q", m.ponto_em((x, 0, L)), (vento / 2, 0, -P, 0, 0, 0)))
     v = m.nova_barra((0, 0, L), (vao, 0, L))
     v.rotula_i = v.rotula_j = True
     m.cargas_barra = [mo.CargaBarra("Q", v.id, (0, 0, -q))]
@@ -272,6 +273,19 @@ def test_ampliacao_mostra_o_lateral_mesmo_com_viga_flexivel():
     u = np.abs(r.deslocamentos("C")).max(axis=0)
     assert u[2] > 3 * u[0]
     assert r.amplificacao["C"] == pytest.approx(3 * (math.tan(kl) - kl) / kl ** 3, rel=0.01)
+
+
+def test_ampliacao_na_beira_da_carga_critica():
+    """Balanço a 0,99 da carga crítica: a ampliação 3·(tg(kL) − kL)/(kL)³ passa de 100."""
+    L = 5.0
+    m = _com_p_delta(_modelo(mo.PLANO))
+    b = m.nova_barra((0, 0, 0), (0, 0, L))
+    m.ponto(b.i).vinculo = mo.ENGASTE
+    P = 0.99 * math.pi ** 2 * EI / 4 / L ** 2
+    m.cargas_ponto = [mo.CargaPonto("Q", b.j, (1.0, 0, -P, 0, 0, 0))]
+    kl = L * math.sqrt(P / EI)
+    exata = 3 * (math.tan(kl) - kl) / kl ** 3
+    assert exata > 95 and an.calcular(m).amplificacao["C"] == pytest.approx(exata, rel=0.02)
 
 
 def test_combinacao_nova_pede_novo_calculo():

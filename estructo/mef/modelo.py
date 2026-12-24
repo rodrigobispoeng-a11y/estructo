@@ -352,7 +352,10 @@ class Modelo:
         antes = {p.id: p.xyz for p in self.pontos}
         topos = {}
         for s in self.solidos:
-            base, furos, d = self.prisma(s)
+            try:
+                base, furos, d = self.prisma(s)
+            except ModeloInvalido:                               # já estava torto no arquivo: não impede a mudança, que pode consertá-lo
+                continue
             topos[s.id] = [next((p.id for p in self.pontos if max(abs(np.array(p.xyz) - v)) <= 1e-4), None)
                            for v in np.concatenate([base, *furos]) + d]
             if k in topos[s.id]:
@@ -363,13 +366,17 @@ class Modelo:
             p.x, p.y, p.z = (float(c) for c in v)
         try:
             por(k, xyz)
-            for _ in self.solidos:                               # um sólido em cima do outro: a mudança sobe por eles
-                for s in self.solidos:
+            if any(max(abs(a - b) for a, b in zip(self.ponto(i).xyz, xyz)) <= 1e-4 for s in self.solidos
+                   for c in (s.pontos, *s.furos) if k in c for i in c if i != k):
+                raise ModeloInvalido(f"o ponto {k} cairia em cima de outro do mesmo sólido")
+            bons = [s for s in self.solidos if s.id in topos]
+            for _ in bons:                                       # um sólido em cima do outro: a mudança sobe por eles
+                for s in bons:
                     base, furos, d = self.prisma(s)
                     for i, v in zip(topos[s.id], np.concatenate([base, *furos]) + d):
                         if i is not None:
                             por(i, v)
-            for s in self.solidos:
+            for s in bons:
                 self.prisma(s)
         except ModeloInvalido:
             for i, v in antes.items():

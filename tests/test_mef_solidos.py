@@ -331,6 +331,11 @@ def test_mover_ponto_da_base_leva_o_topo():
         with pytest.raises(mo.ModeloInvalido):
             m.mover_ponto(i, xyz)
         assert m.para_texto() == antes
+    with pytest.raises(mo.ModeloInvalido, match="em cima"):
+        m.mover_ponto(k, (1, 0, 0))
+    m.ponto(k).z = 0.1
+    m.mover_ponto(k, (1.4, 1.2, 0))                                  # conserta a base que veio torta
+    assert m.para_texto() == antes
     m.ponto(k).z = 0.1                                               # arquivo com a base torta: ainda se apaga
     m.apagar(solidos=[1, 2])
     assert not m.solidos

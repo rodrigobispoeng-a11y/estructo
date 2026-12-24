@@ -16,3 +16,5 @@
 - Revisão independente: reprovada na 1ª rodada; os seis erros foram corrigidos com teste: leitura do nó com dois materiais, mínimo de 8 trechos por barra no
   P-Δ, momento em ponto só de sólido (agora recusado), ampliação por direção, sólido em análise 2D e ponto da base que leva o topo junto. Também: nível da
   água como linha da malha na extrusão horizontal, aviso das barras pelo arrancamento e arquivo antigo sem essa opção.
+- 2ª rodada: restou um ponto, o indicador da ampliação do P-Δ com vento fraco ou perto da carga crítica; corrigido com teste (2 kN de vento sob viga
+  flexível e balanço a 0,99 da carga crítica), junto com três ressalvas menores. Não houve 3ª rodada.

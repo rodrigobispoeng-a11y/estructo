@@ -438,9 +438,10 @@ class _Ordem2:
 
 def _amplificacao(u1: np.ndarray, u2: np.ndarray) -> float:
     """O maior, entre X, Y e Z, dos deslocamentos máximos de segunda ordem sobre os de primeira: a flecha das vigas não esconde o
-    deslocamento lateral. Fica de fora a direção que quase não se move (menos de 1 % da que mais se move)."""
+    deslocamento lateral. Fica de fora só a direção parada em primeira ordem (menos de 1/10 000 do
+    maior deslocamento), em que a razão não tem sentido."""
     a, b = (np.abs(u).reshape(-1, 6)[:, :3].max(axis=0) for u in (u1, u2))
-    conta = (a > 0.01 * b.max()) & (a > 0)
+    conta = a > 1e-4 * b.max()
     return float((b[conta] / a[conta]).max()) if conta.any() else 1.0
 
 

@@ -675,7 +675,7 @@ def calcular(m: Modelo, combinacao: str, malha: mm.MalhaGerada | None = None, av
         elif poucas:
             avisos.append(f"{quais} com menos aço que o preciso para "
                           "distribuir as fissuras: sem o arrancamento da barra (livro do CSFM, 6.4.3), a carga última pode sair de 15 a "
-                          "20 % acima da real. Ligue essa opção em Armaduras.")
+                          "20 % acima da real no caso de estribos. Ligue essa opção em Armaduras e use a menor das duas cargas.")
     P = [float(e[0]) for e in estados]
     return ResultadoArmado(m, g, combinacao, P[-1], motivo, P, us.reshape(len(us), -1, 2), pl, no, pos.reshape(cq.shape), rho, sig,
                            avisos, s.B)

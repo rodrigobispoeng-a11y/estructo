@@ -2,8 +2,8 @@
 01-TOPO-FUND1 da OBRA-7 (L1 e L2 de 40 cm, «BEL 500.00,0.00,0.00», GREFOR.LST: «Lajes cujo carregamento não foi
 distribuído para as vigas»). Medido no FOR0001M.GRE dessa planta (TQS V26.8.42, material privado):
 - cada nó de cruzamento da malha das lajes tem «RRE000» com Z = 500 tf/m (151 nós, borda ou meio: a mola é o valor do
-  BEL por nó, sem área de influência); nós de ponta (contorno, face de pilar, ponta plastificada) e nós dentro dos
-  pilares que nascem na laje não têm mola;
+  BEL por nó, sem área de influência); nós de ponta (contorno, face de pilar, ponta plastificada) não têm mola. Nenhum
+  bordo livre dessa planta cai numa linha da malha; quando cai, o cruzamento tem mola (SE.4a2, D-2817, FOR0002M.GRE do EST-RADIER);
 - o G11 dos pilares que nascem nessa planta (a mais baixa) sai com o lance fictício de 1,0 m do G7 (D-183): b = 0,35,
   d = 0,60 (1,5 · 0,40), E = 3,506E6 tf/m² dão Z = E·b·d/1,0/4 = 1,841E5 tf/m, giro na barra E·d·b³/12 = 7516 e
   flexão E·b·d³/12 = 22090 tf·m/rad (Σ = 1/1,0, divisores 4 do G11), os valores do .GRE.
@@ -100,19 +100,20 @@ def test_mola_do_bel_em_cada_cruzamento_da_malha():
     # o valor do BEL por nó, sem área de influência (500 tf/m em todos, como os 151 nós do .GRE real)
     assert {round(dict(v.molas)["UZ"], 6) for v in solo} == {round(500.0 * FATOR, 6)}
     assert all(v.restricoes == (False,) * 6 and v.unidade_molas == "kN/m" for v in solo)
-    # nenhum nó com mola no contorno (y = 0 é o eixo da V1, x = 0 e 4 as faces dos bordos, y = 1,40 o bordo livre) nem
-    # dentro dos pilares (0,30 × 0,30 nos cantos)
+    # nenhum nó com mola no eixo da V1 (y = 0) nem no bordo x = 4 (fora das linhas da malha), nem dentro dos pilares (0,30 × 0,30 nos
+    # cantos); os bordos livres x = 0 e y = 1,40 (4 × 0,35) caem em linhas da malha e têm (D-2817)
     for v in solo:
         n = nos[v.no]
-        assert 1e-3 < n.x < 4.0 - 1e-3 and 1e-3 < n.y < 1.40 - 1e-3
+        assert n.x < 4.0 - 1e-3 and 1e-3 < n.y < 1.40 + 1e-3
         assert not (n.x < 0.15 + 1e-3 and n.y < 0.15 + 1e-3)
-    # cada nó com mola é cruzamento: chegam 3 ou mais barras da laje
+    assert any(abs(nos[v.no].y - 1.40) < 1e-3 for v in solo)
+    # cada nó com mola é cruzamento: chegam 3 ou mais barras da laje; no bordo livre, que não tem barra ao longo, só a que vem de dentro
     grau = {}
     for b in snap.barras:
         if b.tipo == "grelha_laje":
             for x in (b.no_i, b.no_j):
                 grau[x] = grau.get(x, 0) + 1
-    assert all(grau[v.no] >= 3 for v in solo)
+    assert all(grau[v.no] >= (3 if nos[v.no].y < 1.40 - 1e-3 and nos[v.no].x > 1e-3 else 1) for v in solo)
 
 
 def test_g11_do_pilar_que_nasce_na_fundacao_com_o_lance_de_1_m():

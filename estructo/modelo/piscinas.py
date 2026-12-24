@@ -66,7 +66,42 @@ class Piscina:
     # piscina elevada (pedido do Eng. Rodrigo, 28/11/2026 17h19, «Cascas sobre as vigas e pilares»; D-834): o fundo
     # apoiado nas vigas e nos pilares do pavimento embaixo dele, sem solo; as reações vão ao edifício como cargas
     elevada: bool = False
+    # RS.1 (pedido do Eng. Rodrigo, 23/12/2026: reservatórios enterrados, semienterrados, apoiados e suspensos): o mesmo
+    # conjunto de paredes e fundo, com tampa, células e sobrecargas de utilização. A situação sai das cotas (`situacao`)
+    uso: str = "Piscina"               # "Piscina" ou "Reservatório"
+    tampa_espessura: float = 0.0       # m; 0 = sem tampa
+    tampa_defasagem: float = 0.0       # m: topo da tampa abaixo do topo das paredes do contorno (borda saliente)
+    aberturas: list[dict] = field(default_factory=list)   # inspeção: {"x", "y", "lx", "ly"}, centro e lados (m, planta)
+    sobrecarga_tampa: float = 5.0      # kPa
+    sobrecarga_fundo: float = 10.0     # kPa
+    misula: float = 0.0                # m: cateto das mísulas nos encontros das paredes e do fundo
+    # barras escolhidas pelo usuário na calculadora ou no editor de armaduras: {"PAR.1|a|interna": [ø mm, espaçamento m]}
+    barras_adotadas: dict[str, list[float]] = field(default_factory=dict)
     revisao: int = 0
+
+
+USOS = ("Piscina", "Reservatório")
+SITUACOES = ("Enterrado", "Semienterrado", "Apoiado", "Suspenso")
+
+
+def eh_reservatorio(piscina) -> bool:
+    return getattr(piscina, "uso", "Piscina") == "Reservatório"
+
+
+def situacao(piscina, pavimento) -> str:
+    """A situação pelas cotas: suspenso (sobre vigas e pilares); enterrado, com o terreno no topo das paredes ou acima;
+    apoiado, com o terreno no fundo ou abaixo; semienterrado, entre os dois."""
+    if getattr(piscina, "elevada", False):
+        return "Suspenso"
+    cota = float(pavimento.cota)
+    topos = [cota - float(p.dfs) for p in pavimento.paredes if p.id in piscina.paredes]
+    fundos = [cota - float(lj.rebaixo) for lj in pavimento.lajes if lj.id in piscina.lajes]
+    if not topos or not fundos:
+        return "Apoiado"
+    terreno = cota - float(piscina.desnivel_terreno)
+    if terreno >= max(topos) - 0.10:
+        return "Enterrado"
+    return "Apoiado" if terreno <= min(fundos) + 0.01 else "Semienterrado"
 
 
 def eixo_do_corte(c: dict) -> tuple[str, float] | None:
@@ -160,6 +195,21 @@ def validar_piscina(pis: Piscina, pavimento, base: str) -> list:
         v = getattr(pis, campo)
         if not (_finito(v) and v >= minimo):
             erros.append(Problema(ERRO, f"{base}.{campo}", f"{pis.nome}: {campo} inválido."))
+    if pis.uso not in USOS:
+        erros.append(Problema(ERRO, f"{base}.uso", f"{pis.nome}: uso desconhecido ({pis.uso})."))
+    for campo, nome in (("tampa_espessura", "espessura da tampa"), ("tampa_defasagem", "defasagem da tampa"),
+                        ("sobrecarga_tampa", "sobrecarga da tampa"), ("sobrecarga_fundo", "sobrecarga do fundo"),
+                        ("misula", "mísula")):
+        v = getattr(pis, campo)
+        if not (_finito(v) and v >= 0):
+            erros.append(Problema(ERRO, f"{base}.{campo}", f"{pis.nome}: {nome} inválida."))
+    for k, a in enumerate(pis.aberturas or []):
+        if not (isinstance(a, dict) and all(_finito(a.get(c)) for c in ("x", "y", "lx", "ly"))
+                and a["lx"] > 0 and a["ly"] > 0):
+            erros.append(Problema(ERRO, f"{base}.aberturas", f"{pis.nome}: a abertura {k + 1} precisa de centro e lados."))
+    for chave, b in (pis.barras_adotadas or {}).items():
+        if not (isinstance(b, (list, tuple)) and len(b) == 2 and all(_finito(v) and v > 0 for v in b)):
+            erros.append(Problema(ERRO, f"{base}.barras_adotadas", f"{pis.nome}: barra adotada inválida em {chave}."))
     if pis.kv is not None and not (_finito(pis.kv) and pis.kv > 0):
         erros.append(Problema(ERRO, f"{base}.kv", f"{pis.nome}: kv deve ser positivo."))
     for k, c in enumerate(getattr(pis, "cortes", []) or []):

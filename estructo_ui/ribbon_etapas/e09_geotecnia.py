@@ -36,6 +36,8 @@ ETAPA = Etapa(9, "Geotecnia", "fundacoes", (
                                  palavras=("piscina", "agrupar paredes e lajes", "enchimento", "banco")),
                               _g("piscinas.corte", "Corte da piscina", "corte_piscina",
                                  palavras=("piscina", "corte", "seção", "posição do corte")))),
+        GrupoRibbon("Reservatórios", (_g("piscinas.reservatorio", "Lançar reservatório", "reservatorio",
+                                         palavras=("caixa d'água", "cisterna", "enterrado", "suspenso", "células")),)),
         GrupoRibbon("Processar", (_g("piscinas.calcular", "Calcular piscina", "calcular_piscina",
                                      palavras=("tensões no solo", "laje elástica", "flutuação", "estanqueidade",
                                                "armadura da piscina")),)),

@@ -139,7 +139,7 @@ def test_moldado_no_local_mantem_a_assinatura_e_o_hash_de_antes():
     """Oráculo: a assinatura e o hash calculados sobre os dados sem os campos novos, como antes da PRE.3."""
     e = _edificio(pm.MOLDADA_NO_LOCAL)
     p = _projeto(e)
-    dados = prc._sem(e, "pavimentos", "pilares", "id", "tipo_estrutura", "pre_moldado")
+    dados = prc._sem(e, "pavimentos", "pilares", "id", "tipo_estrutura", "pre_moldado", "familias_consolo")
     crit = sorted((dataclasses.asdict(c) for c in p.criterios if not c.chave.startswith("pre_moldados_")), key=lambda d: d["id"])
     antes = prc._resumo([dados, [], crit])
     assert prc.assinatura_edificio(e, p.criterios) == antes
@@ -160,7 +160,10 @@ def test_variante_mostra_a_diferenca():
 
 def test_categoria_na_central_de_criterios():
     assert cr.da_categoria("Pré-moldados") == ["pre_moldados_fck_saque", "pre_moldados_fck_levantamento",
-                                               "pre_moldados_fck_minimo_norma"]
+                                               "pre_moldados_fck_minimo_norma", "pre_moldados_folga_viga", "pre_moldados_altura_aparelho",
+                                               "pre_moldados_consolo_gama_n", "pre_moldados_consolo_hk_min",
+                                               "pre_moldados_comprimento_maximo", "pre_moldados_peso_maximo",
+                                               "pre_moldados_escala_forma"]
     assert "Pré-moldados" in dict(cr.GRUPOS)["Elementos"]
 
 

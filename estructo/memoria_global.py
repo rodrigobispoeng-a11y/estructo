@@ -47,7 +47,7 @@ LIMITE_BYTES = 4_000_000_000
 PORTICO, VIGAS = "portico", "vigas"
 _PROJETO_FORA = ("edificios", "registro_ia", "revisao", "objetos_parametricos")      # os mesmos de `execucao_global.chave_do_portico`
 _LISTAS_DE_ELEMENTOS = ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "escadas", "blocos", "muros",
-                        "sapatas", "vigas_alavanca", "cortinas", "sondagens")    # as de `revisoes._sem_revisao`
+                        "sapatas", "vigas_alavanca", "cortinas", "sondagens", "consolos")    # as de `revisoes._sem_revisao`
 
 
 def pasta() -> Path | None:
@@ -96,7 +96,7 @@ def conteudo_do_modelo(projeto, edificio) -> bytes | None:
     from estructo.processamento import FORA_DA_ASSINATURA, sem_opcoes_de_desenho
     edificio = sem_opcoes_de_desenho(edificio)
     try:
-        fora = set(FORA_DA_ASSINATURA) - {"perfis_cabos"}
+        fora = (set(FORA_DA_ASSINATURA) - {"perfis_cabos"}) | {"familias_consolo"}   # P.12e1c: o global não lê o consolo
         classe, campos = _puro(edificio)
         campos = {k: v for k, v in campos.items() if k not in fora}
         campos["pilares"] = [_sem_desenho(p) for p in campos.get("pilares", [])]

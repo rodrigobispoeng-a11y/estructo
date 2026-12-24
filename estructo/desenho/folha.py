@@ -744,7 +744,8 @@ def folha_nova_para(edificio, documento_id: str, criterios=None):
 # a categoria do desenho na árvore → o conteúdo da folha nova
 CONTEUDO_DA_PASTA = {"vigas": "Armação de vigas", "lajes": "Armação de lajes", "pilares": "Armação de pilares",
                      "fundacoes": "Armação de fundações", "contencoes": "Armação de fundações",
-                     "escadas": "Escadas e reservatórios", "desenhos": "Detalhes"}
+                     "escadas": "Escadas e reservatórios", "desenhos": "Detalhes",
+                     "pre_moldados": "Peças pré-moldadas"}
 
 
 

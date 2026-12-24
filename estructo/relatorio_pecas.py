@@ -1,0 +1,63 @@
+"""Relatório «Peças pré-moldadas» (PRE.4): a lista do que a fábrica produz, por fôrma. Sem Qt."""
+from __future__ import annotations
+
+from html import escape
+
+from estructo.modelo import pecas_pre_moldadas as pc
+from estructo.unidades import KN_POR_TF
+
+TITULO = "Peças pré-moldadas"
+ALINHAR = ["left", "center", "left", "center", "center", "center", "center", "center"]
+
+
+def pagina(ctx) -> str:
+    from estructo.relatorios_resultados import _notas, _pagina, _tabela
+    e = ctx.edificio
+    criterios = getattr(getattr(ctx, "projeto", None), "criterios", ()) or ()
+    lista = pc.pecas(e, criterios)
+    corpo = [f"<h1>{TITULO} — {escape(e.nome)}</h1>"]
+    if not lista:
+        return _pagina(corpo[0] + "<p class='sub'>O edifício não tem viga nem pilar pré-moldado.</p>")
+    corpo.append("<p class='sub'>Uma linha por fôrma: as peças iguais saem juntas.</p>")
+    grupos = pc.grupos(lista)
+    for elemento, titulo in ((pc.PILAR, "Pilares"), (pc.VIGA, "Vigas")):
+        do_tipo = [g for g in grupos if g.peca.elemento == elemento]
+        if not do_tipo:
+            continue
+        corpo.append(f"<h2>{titulo}</h2>")
+        corpo.append(_tabela(["Fôrma", "Peças", "Nomes", "Seção (cm)", "Comprimento (m)", "Folgas (cm)" if elemento == pc.VIGA
+                              else "Embutimento (cm)", "Volume (m³)", "Peso (tf)"], [_linha(g) for g in do_tipo], ALINHAR))
+    volume = sum(p.volume * p.quantidade for p in lista)
+    peso = sum(p.peso * p.quantidade for p in lista) / KN_POR_TF
+    corpo.append(f"<h2>Total</h2><p>{sum(p.quantidade for p in lista)} peças em {len(grupos)} fôrmas, "
+                 f"{pc._numero(volume)} m³ de concreto e {pc._numero(peso)} tf.</p>")
+    avisos = pc.avisos(e, criterios, lista)
+    if avisos:
+        corpo.append("<h2>Avisos</h2><ul>" + "".join(f"<li>{codigo}: {escape(m)}</li>" for codigo, m in avisos) + "</ul>")
+    corpo.append(_notas("Comprimento da viga: distância entre as faces dos apoios menos a folga em cada ponta.",
+                        "Volume e peso de uma peça, sem descontar os furos; peso com 25 kN/m³ (NBR 6118, 8.2.2)."))
+    return _pagina("".join(corpo))
+
+
+def _linha(g) -> list[str]:
+    p = g.peca
+    secoes = dict.fromkeys(f"{t.secao} {pc._numero(t.b * 100, 0)} × {pc._numero(t.h * 100, 0)}".strip()
+                           for t in _fora_dos_dentes(p))
+    if p.elemento == pc.VIGA:
+        meio = "; ".join(dict.fromkeys(_folga(par) for par in sorted(g.folgas)))
+    else:
+        meio = pc._numero(p.embutimento * 100, 0) if p.embutimento > pc.TOL else "—"
+    return [escape(g.nome), str(g.quantidade), escape(", ".join(g.nomes)), ", ".join(secoes), pc._numero(p.comprimento),
+            meio, pc._numero(p.volume), pc._numero(p.peso / KN_POR_TF)]
+
+
+def _fora_dos_dentes(p) -> list:
+    """Os trechos sem os dos dentes: a seção da peça é a do corpo dela."""
+    fim = p.comprimento - (p.dentes[1][0] if p.dentes[1] else 0.0)
+    inicio = p.dentes[0][0] if p.dentes[0] else 0.0
+    return [t for t in p.trechos if t.s0 >= inicio - pc.TOL and t.s1 <= fim + pc.TOL]
+
+
+def _folga(par) -> str:
+    """Uma medida só quando as duas pontas têm a mesma folga, como na prancha."""
+    return " e ".join(dict.fromkeys(pc._numero(f * 100, 1) for f in par))

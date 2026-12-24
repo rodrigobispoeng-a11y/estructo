@@ -445,6 +445,7 @@ def _estribo_txt(e, painel, d: str, na_faixa: bool = False) -> list[str]:
         + ("OK" if e.vsd <= e.vrd2 + 1e-9 else "NÃO ATENDE") + f", Vc = {_n(e.vc)} kN",
         f"fywd = {_n(e.fywd, 0)} MPa (19.4.2: 250 MPa até h = 15 cm, 435 MPa acima de 35 cm); "
         f"Asw/s = {_n(e.asw_calc, 2)} cm²/m, mínima {_n(e.asw_min, 2)} cm²/m (17.4.1.1.1)",
+        *(["arranjo de um grampo só (D-2549); no cruzamento, VSd é a resultante dos cortantes das duas direções"] if e.simples else []),
         f"adotado {forma} ø {e.phi:g} C/{_n(e.s * 100, 0)} = {_n(e.asw_adotada, 2)} cm²/m "
         + (f"(D-2548, como o TQS: acima de smáx = {_n(e.s_max * 100, 0)} cm da 18.3.3.2"
            + (", e a distância entre ramos não segue o item" if e.ramos * e.linhas > 1 else "") + "; rever pela norma); " if e.como_tqs and e.s > e.s_max + 1e-9 else

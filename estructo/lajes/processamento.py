@@ -47,6 +47,7 @@ class LajeProcessada:
     nervura_do_bloco: object = None                          # CT.3: `aberturas.ArmaduraNervura` da pior nervura da calha
     nervuras_do_bloco: list = field(default_factory=list)    # CT.6: `aberturas.TransversalDoBloco`, uma por trecho
     tiras_do_shaft: list = field(default_factory=list)       # CT.9: `tiras_do_shaft.TiraDoShaft`, a armadura de baixo delas
+    cruzamentos_do_shaft: list = field(default_factory=list)  # CT.10 (D-2549): `grampos_do_shaft.Cruzamento`
     estribos_do_shaft: list = field(default_factory=list)    # CT.10: `nervurada.FaixaEstribos` da treliçada junto dos shafts
     # CT.4 (`transversais_bloco`): onde passam essas nervuras, os painéis de apoio a apoio delas e as barras
     transversais_do_bloco: list = field(default_factory=list)
@@ -185,7 +186,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                   float(_crit(projeto, edificio, "lajes_borda_livre_retorno", pav.id)),
                   str(_crit(projeto, edificio, "lajes_nervurada_estribo_trecho", pav.id)))
     estribos_shaft = eds.Opcoes(str(_crit(projeto, edificio, "lajes_trelicada_estribo_shaft", pav.id)), *nervuradas[4:7],
-                                str(_crit(projeto, edificio, "lajes_trelicada_estribo_espacamento", pav.id)))
+                                str(_crit(projeto, edificio, "lajes_trelicada_estribo_espacamento", pav.id)),
+                                str(_crit(projeto, edificio, "lajes_trelicada_estribo_arranjo", pav.id)))
     reforco = (float(_crit(projeto, edificio, "lajes_trelicada_reforco_bitola_minima", pav.id)),
                float(_crit(projeto, edificio, "lajes_trelicada_reforco_alem_da_face", pav.id)))
 
@@ -451,10 +453,10 @@ def _colapso(res, projeto, edificio, pav, proc, bitolas, max_barras: int = 0) ->
             lp.armacao.posicoes.append(pos)
 
 
-def _nervuras_do_bloco(lp, forma, altura, dv, proc, par, dobras: dict, paineis, estribos=None, shafts=()) -> None:
+def _nervuras_do_bloco(lp, forma, altura, dv, proc, par, dobras: dict, paineis, estribos=None, shafts=(), antes=lambda: None) -> None:
     """CT.3 (D-2541), CT.4 (D-2543) e CT.6 (D-2544): armadura de cada nervura transversal que os blocos com calha
     formam e as barras de baixo delas; as de cima dependem das vizinhas e saem no fim do pavimento
-    (`transversais_bloco.negativas`)."""
+    (`transversais_bloco.negativas`). `antes`: os estribos das outras peças junto dos shafts, que passam os cruzamentos a estas (D-2549)."""
     from estructo.lajes import aberturas as ab
     from estructo.lajes import transversais_bloco as tb
     from estructo.modelo import enchimentos as en
@@ -466,12 +468,13 @@ def _nervuras_do_bloco(lp, forma, altura, dv, proc, par, dobras: dict, paineis, 
     armadas = ab.armar_transversais_do_bloco(proc, lp.laje_id, forma, dv, altura, par,
                                              tb.trechos(lp, dt, 2 * forma.calha), f1 - f0,
                                              max(en.base_da_vigota(forma) - par.cobrimento, 0.0))
+    lp.nervura_do_bloco, lp.nervuras_do_bloco = armadas or (lp.nervura_do_bloco, lp.nervuras_do_bloco)
+    antes()
     if armadas is None:
         if lp.transversais_do_bloco:
             lp.trelicada.avisos.append("nervuras transversais dos blocos fora da grelha: saem sem armadura (ligue as nervuras "
                                        "de travamento da treliçada nos critérios da grelha)")
         return
-    lp.nervura_do_bloco, lp.nervuras_do_bloco = armadas
     if estribos is not None:
         eds.das_transversais(lp, proc, par, estribos, shafts, tl.JUNTO_DO_SHAFT * lp.passo_transversais)
     for n in lp.nervuras_do_bloco:
@@ -594,6 +597,19 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
                     for f in pos.faixas:
                         rc.girar_para_o_chanfro(f, ca, cb, lado, dv, u_ap, pos.espacamento)
                 _juntar_posicoes(lp.armacao, parte.posicoes)
+        def estribar_junto_dos_shafts():
+            # as nervuras por último: levam também os grampos dos cruzamentos (D-2549)
+            from estructo.lajes import tiras_do_shaft as ts
+            if not posicoes:
+                return
+            alcance = tl.JUNTO_DO_SHAFT * lp.trelicada.secao.intereixo
+            transversais = eds.transversais_do_shaft(lp, proc, par, estribos, shafts, alcance)
+            eds.das_vigotas(lp, proc, par, estribos, shafts, alcance, transversais)
+            eds.das_tiras(lp, proc, par, estribos, transversais)
+            eds.das_nervuras(lp, proc, par, estribos)
+            for a in lp.nervuras_armadas:
+                lp.trelicada.avisos += a.avisos
+            lp.trelicada.avisos += ts.avisos(lp.tiras_do_shaft)
         if posicoes:
             # S.5 (pedido de 22/11/2026): armadura das nervuras transversais e reforço das aberturas na capa (D-447)
             from estructo.aplicacoes.trelicada_desenho import TELAS
@@ -601,23 +617,17 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
             alcance = tl.JUNTO_DO_SHAFT * lp.trelicada.secao.intereixo
             lp.nervuras_armadas = ab.armar_nervuras(lp, proc, par, en.base_da_vigota(lida.nervura.forma),
                                                     estribos.onde == eds.TUDO, estribos.como_tqs)
-            eds.das_vigotas(lp, proc, par, estribos, shafts, alcance)
-            eds.das_nervuras(lp, proc, par, estribos)
             phi_t, s_t, _kg = TELAS.get(tela, TELAS["Q61"])
             for v in vazios:
                 lp.reforcos_aberturas += ab.reforcar_abertura(v, lp.painel, ab.area_tela(phi_t, s_t), par.fck,
                                                               par.cobrimento, par.fyk, bitola_min=reforco[0],
                                                               alem_da_face=reforco[1])
             lp.reforcos_aberturas = ab.juntar_reforcos_nas_nervuras(lp.nervuras_armadas, lp.reforcos_aberturas)
-            for a in lp.nervuras_armadas:
-                lp.trelicada.avisos += a.avisos
             lp.trelicada.avisos += eds.macicos_sem_peca(lp, proc, par, shafts, alcance)
             if largura_vigota:
                 from estructo.lajes import tiras_do_shaft as ts
                 lp.tiras_do_shaft = ts.armar(proc, subs or [lp.painel], dv, lp.cubetas, shafts, par, largura_vigota,
                                              estribos.onde != eds.SO_AVISO, estribos.como_tqs)
-                eds.das_tiras(lp, proc, par, estribos)
-                lp.trelicada.avisos += ts.avisos(lp.tiras_do_shaft)
         if lida.nervura.forma.calha > 0:
             paineis = [lp.painel]
             if subs is not None:                # recortada: a nervura vai de apoio a apoio na transversal
@@ -627,7 +637,11 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
             _nervuras_do_bloco(lp, lida.nervura.forma, lida.espessura, dv, proc, par,
                               {"dobra_extremo": dobra, "negativo_submultiplo": submultiplo,
                                "negativo_minimo_cm": minimo, "negativo_dobra_viga_cm": dobra_viga,
-                               "negativo_dobra_no_vao": False}, paineis, estribos, shafts)
+                               "negativo_dobra_no_vao": False}, paineis, estribos, shafts, estribar_junto_dos_shafts)
+        else:
+            estribar_junto_dos_shafts()
+        if estribos is not None and estribos.simples:
+            lp.trelicada.avisos += eds.avisos_de_cruzamento(lp, par)
     except (pn.ErroPainel, ValueError) as erro:
         lp.erro = str(erro)
         return

@@ -112,6 +112,21 @@ def _simbolos(itens, linhas, fundo, vazios, objetos, alt: float, mm: float) -> l
     return postas[n_vazios:]
 
 
+def _juntar_no_vizinho(itens: list, novo: dict) -> None:
+    """D-2549: os jogos iguais e alinhados de duas peças encostadas (a tira e a vigota ao lado) levam um símbolo só, com a soma das linhas."""
+    k = 0 if novo["junta"] and novo["junta"][1] == "x" else 1
+    for o in itens:
+        if (novo["junta"] and all(o[c] == novo[c] for c in ("junta", "numero", "quantidade"))
+                and max(abs(o["caixa"][i] - novo["caixa"][i]) for i in (k, k + 2)) < 0.005
+                and max(o["peca"][0] - novo["peca"][1], novo["peca"][0] - o["peca"][1]) < 0.01):
+            a, b = o["caixa"], novo["caixa"]
+            o["linhas"] += novo["linhas"]
+            o["caixa"] = (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
+            o["peca"] = (min(o["peca"][0], novo["peca"][0]), max(o["peca"][1], novo["peca"][1]))
+            return
+    itens.append(novo)
+
+
 def na_planta(processadas, escala: int, proxima: int = 0, croquis: dict | None = None,
               marcas: dict | None = None) -> tuple[list, int, list]:
     """(objetos, última marca, caixas dos símbolos): os blocos, os estribos no lugar, o símbolo de cada trecho e os ferros da relação. Os detalhes entram em `croquis`
@@ -136,13 +151,17 @@ def na_planta(processadas, escala: int, proxima: int = 0, croquis: dict | None =
         croquis[num] = (e, f"{totais[num]} N{marcas[forma]} ø {e.phi:.1f} C/{e.s * 100:.0f} C={e.comprimento_cm}", {ONDE})
         p = [q for s in ls for q in s]
         meios = [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in ls]
-        itens.append({"numero": num, "texto": f"{e.linhas if e.linhas > 1 else ''}x{e.quantidade}", "meio": meios[len(ls) // 2],
-                      "caixa": (min(q[0] for q in p), min(q[1] for q in p), max(q[0] for q in p), max(q[1] for q in p))})
+        caixa = (min(q[0] for q in p), min(q[1] for q in p), max(q[0] for q in p), max(q[1] for q in p))
+        _juntar_no_vizinho(itens, {"numero": num, "linhas": e.linhas, "quantidade": e.quantidade, "meio": meios[len(ls) // 2], "caixa": caixa,
+                                   "junta": (lp.laje_id, fe.direcao) if e.simples else None,
+                                   "peca": (fe.coords[0] - fe.faixa / 2, fe.coords[0] + fe.faixa / 2)})
         ao_longo = [meios[0], meios[-1]] if len(ls) > 1 else list(ls[0])        # um só: o próprio estribo (a faixa pede dois pontos)
         objetos.append(dd.ObjetoDesenho(nivel=ld.N_FERRO, ferro=Ferro(
             pontos=ao_longo, bitola=e.phi, aco="60A" if e.phi <= 5.0 else "50A", uso="estribo", marca=marcas[forma],
             faixa=[*ao_longo, e.s, e.quantidade], tipo="estribo", comprimento_cm=e.comprimento_cm, arcos=[],
             grupos=fe.nervuras * e.linhas, forma_desenhada=False, esquematico=True, so_relacao=True)))
+    for c in itens:
+        c["texto"] = f"{c['linhas'] if c['linhas'] > 1 else ''}x{c['quantidade']}"
     if itens:
         blocos = [[tuple(map(float, q)) for q in c.contorno] for lp in processadas
                   if getattr(lp, "trelicada", None) is not None for c in getattr(lp, "cubetas", ()) or ()]

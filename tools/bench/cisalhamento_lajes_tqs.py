@@ -79,7 +79,10 @@ def main(argv=None) -> int:
     from tools.obra_padrao_lajes_tqs import projeto_lajes
     if a.shaft:
         from tools.sonda_trelicada_shaft_tqs import projeto
+        from estructo.lajes.estribos_do_shaft import POR_TRECHO
+        from estructo.modelo import Criterio
         proj = projeto()
+        proj.criterios.append(Criterio("lajes_trelicada_estribo_arranjo", POR_TRECHO, "edifício", proj.edificios[0].id))      # D-2549
     elif a.geometria:
         from estructo.lajes import trelicada as tl
         from tools.obra_padrao_geo_tqs import projeto_geometria

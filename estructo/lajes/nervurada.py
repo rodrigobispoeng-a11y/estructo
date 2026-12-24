@@ -192,6 +192,7 @@ class EstriboNervura:
     base_cm: int = BASE_U_CM    # 1 ramo aberto: o lado de baixo do U que abraça a barra (D-2547)
     forma: str = FORMA_ABERTA
     como_tqs: bool = False  # espaçamento de 10 a 20 cm, além do smáx da 18.3.3.2 (D-2548)
+    simples: bool = False   # o grampo único do arranjo simplificado (D-2549)
     afastado: bool = False  # o trecho da nervura não começa na face do apoio: junto de um furo, por exemplo (D-2611)
 
     @property

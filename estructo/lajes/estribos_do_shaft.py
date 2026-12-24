@@ -8,6 +8,7 @@ do TQS, 10 a 20 cm (D-2548, contra a 18.3.3.2 nestas peças baixas); pelo crité
 - trechos a menos de d um do outro viram um só: uma fissura a 45° passaria entre os dois sem cruzar estribo;
 - junto de viga vale o V a d da face (19.4.1), como nas vigotas; junto do shaft não há essa redução;
 - a vigota (9 cm) leva grampos de 1 ramo, que abraçam a barra de baixo dela e são postos na fabricação;
+- no arranjo padrão (D-2549, `grampos_do_shaft`), um grampo só, e no cruzamento de duas faixas só a transversal leva grampos;
 - a nervura da face do shaft trabalha com o maciço encostado nela do lado de fora: a soma das linhas da grelha da faixa toda.
 """
 from __future__ import annotations
@@ -16,10 +17,12 @@ import math
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 
+from estructo.lajes import grampos_do_shaft as gs
 from estructo.lajes import nervurada as nv
 
 TUDO, SEM_TRANSVERSAIS, SO_AVISO = ("Tiras, vigotas e nervuras transversais (TQS)", "Só tiras e vigotas", "Só o aviso")
 COMO_TQS, PELA_NORMA = ESPACAMENTOS = ("Como o TQS (10 a 20 cm)", "Pelo limite da norma (0,6·d)")      # D-2548
+UM_GRAMPO, POR_TRECHO = ARRANJOS = ("Um grampo só, sem cruzamentos", "Um estribo por trecho (TQS)")      # D-2549
 OPCOES = (TUDO, SEM_TRANSVERSAIS, SO_AVISO)
 EPS = 1e-6                          # m: a estação da ponta da barra, para dentro dela (o V tem salto no nó)
 VIZINHO = 0.10                      # m: folga (cabe uma nervura da calha) até a qual o maciço solto é da nervura ao lado
@@ -35,10 +38,15 @@ class Opcoes:
     bitolas: tuple = nv.ESTRIBO_BITOLAS
     s_min: float = nv.ESTRIBO_S_MIN
     espacamento: str = COMO_TQS          # D-2548
+    arranjo: str = POR_TRECHO            # D-2549
 
     @property
     def como_tqs(self) -> bool:
         return self.espacamento == COMO_TQS
+
+    @property
+    def simples(self) -> bool:
+        return self.arranjo == UM_GRAMPO
 
 
 @dataclass
@@ -246,15 +254,25 @@ def _centrar(e, livre: float, lim: float) -> None:
 
 
 def estribar(direcao: str, coord: float, b: float, h: float, d: float, vrd1: float, barras: tuple, perfil: list, limites: tuple,
-             par, opcoes: Opcoes, uma_barra: bool = False) -> tuple[list, list]:
+             par, opcoes: Opcoes, uma_barra: bool = False, transversais=(), cruzamentos: list | None = None,
+             faixa: tuple | None = None) -> tuple[list, list]:
     """([FaixaEstribos], avisos) da peça b × h no eixo `coord`, um jogo por trecho com V > VRd1. `barras`: (n, φ mm) de baixo;
-    `uma_barra`: grampos de 1 ramo (a vigota)."""
+    `uma_barra`: grampos de 1 ramo (a vigota). No arranjo de um grampo só (D-2549), a tira ou a vigota passa às `transversais` o que
+    cruza com elas, em `cruzamentos`; a nervura transversal, que ocupa a `faixa` (t0, t1), recebe."""
     zonas: list = []
     for de, ate, v in nv.trechos_acima(perfil, vrd1):
         if zonas and de - zonas[-1][1] < d:
             zonas[-1] = (zonas[-1][0], ate, max(v, zonas[-1][2]))
         else:
             zonas.append((de, ate, v))
+    if opcoes.simples:
+        if faixa is None:
+            fora, passam = gs.separar(coord, b, d, zonas, limites, transversais, gs.espacamento(d, not opcoes.como_tqs))
+            if cruzamentos is not None:
+                cruzamentos += passam
+        else:
+            fora = [(*z, *limites) for z in gs.somar_cruzamentos(*faixa, b, d, zonas, perfil, limites, cruzamentos or [])]
+        return gs.armar(direcao, coord, b, h, d, vrd1, 1 if uma_barra else barras[0], fora, par, not opcoes.como_tqs)
     # smáx = 0,6·d (18.3.3.2) nas peças baixas fica abaixo do espaçamento de execução do critério: vale o da norma
     s_min = min(opcoes.s_min, math.floor(60.0 * d + 1e-6) / 100.0)
     saida, avisos = [], []
@@ -292,7 +310,7 @@ def _perto(faces, a: float, z: float, alcance: float) -> bool:
     return any(a < t1 + alcance and z > t0 - alcance for t0, t1 in faces)
 
 
-def das_tiras(lp, proc, par, opcoes: Opcoes) -> None:
+def das_tiras(lp, proc, par, opcoes: Opcoes, transversais=()) -> None:
     """Os estribos das tiras maciças (`lp.tiras_do_shaft`), em `lp.estribos_do_shaft`: cada tira com o V da linha mais carregada
     dela vezes o número de linhas, como a armadura de baixo (CT.9)."""
     if opcoes.onde == SO_AVISO:
@@ -311,13 +329,13 @@ def das_tiras(lp, proc, par, opcoes: Opcoes) -> None:
         d = a.h - par.cobrimento - 0.005
         eixo = [p[k] for p in t.posicao.faixas[0].eixo]
         faixas, avisos = estribar(t.direcao, sum(t.tira) / 2, a.b, a.h, d, a.vrd1, (a.n_inf, a.phi_inf), perfil,
-                                  (min(eixo), max(eixo)), par, opcoes)
+                                  (min(eixo), max(eixo)), par, opcoes, transversais=transversais, cruzamentos=lp.cruzamentos_do_shaft)
         lp.estribos_do_shaft += faixas
-        a.estribada = bool(faixas) and not avisos
+        a.estribada = (bool(faixas) or opcoes.simples) and not avisos
         a.avisos += [f"estribos: {x}" for x in avisos]
 
 
-def das_vigotas(lp, proc, par, opcoes: Opcoes, shafts, alcance: float) -> None:
+def das_vigotas(lp, proc, par, opcoes: Opcoes, shafts, alcance: float, transversais=()) -> None:
     """Os estribos das vigotas junto dos shafts (cortadas, ou a menos de `alcance` m) que passam de VRd1 sem a treliça colaborar."""
     if opcoes.onde == SO_AVISO or not shafts:
         return
@@ -341,7 +359,7 @@ def das_vigotas(lp, proc, par, opcoes: Opcoes, shafts, alcance: float) -> None:
             continue
         n, phi = v.adicional if v.adicional[0] else (1, dim.trelica.phi_inferior)
         faixas, avisos = estribar(dim.direcao, v.coord, dim.secao.bw, dim.secao.h, d, v.vrd1, (n, phi), perfil, (ini, fim), par,
-                                  opcoes, uma_barra=True)
+                                  opcoes, uma_barra=True, transversais=transversais, cruzamentos=lp.cruzamentos_do_shaft)
         lp.estribos_do_shaft += faixas
         if not avisos:
             v.estribada, v.avisos = True, [a for a in v.avisos if not a.startswith("cortante V")]
@@ -351,38 +369,34 @@ def das_vigotas(lp, proc, par, opcoes: Opcoes, shafts, alcance: float) -> None:
     dim.avisos[:] = [a for a in dim.avisos if not (" cortante V = " in a and any(a.startswith(b) for b in boas))]
 
 
-def das_nervuras(lp, proc, par, opcoes: Opcoes) -> None:
-    """Os estribos das nervuras transversais das faces dos shafts (`lp.nervuras_armadas`)."""
-    if opcoes.onde != TUDO:
-        return
+def _nervuras_das_faces(lp, proc, par) -> list[tuple]:
+    """[(armadura, t0, t1, perfil, limites)] das nervuras transversais das faces dos shafts (`lp.nervuras_armadas`)."""
     if not lp.nervuras_armadas:
-        return
+        return []
     dn = lp.nervuras_armadas[0].direcao
     k = 0 if dn == "x" else 1
-    faixas_ = faixas_das_nervuras(linhas(proc, lp.laje_id, dn), lp.nervuras_aberturas, k, lp.vazios_laje, par)
-    for a, r, (minhas, t0, t1, _b, _h) in zip(lp.nervuras_armadas, lp.nervuras_aberturas, faixas_):
-        if a.vd <= a.vrd1 + 1e-9:
-            continue
+    faixas = faixas_das_nervuras(linhas(proc, lp.laje_id, dn), lp.nervuras_aberturas, k, lp.vazios_laje, par)
+    saida = []
+    for a, r, (minhas, t0, t1, _b, _h) in zip(lp.nervuras_armadas, lp.nervuras_aberturas, faixas):
         u0, u1 = min(q[k] for q in r), max(q[k] for q in r)
-        perfil = recortar(nv.somar_perfis([(1.0, x.perfil) for x in minhas]), u0, u1)
-        faixas, avisos = estribar(a.direcao, (t0 + t1) / 2, a.b, a.h, a.h - par.cobrimento - 0.005, a.vrd1, (a.n_inf, a.phi_inf),
-                                  perfil, (u0, u1), par, opcoes)
-        _anotar(lp, a, faixas, avisos)
+        saida.append((a, t0, t1, recortar(nv.somar_perfis([(1.0, x.perfil) for x in minhas]), u0, u1), (u0, u1)))
+    return saida
 
 
-def das_transversais(lp, proc, par, opcoes: Opcoes, shafts, alcance: float) -> None:
-    """Os estribos das nervuras transversais dos blocos com calha que passam junto dos shafts (`lp.nervuras_do_bloco`)."""
-    if opcoes.onde != TUDO or not shafts or not lp.nervuras_do_bloco:
-        return
+def _nervuras_dos_blocos(lp, proc, par, shafts, alcance: float) -> list[tuple]:
+    """[(armadura, t0, t1, perfil, limites)] das nervuras transversais dos blocos com calha que passam junto dos shafts
+    (`lp.nervuras_do_bloco`)."""
+    if not shafts or not lp.nervuras_do_bloco:
+        return []
     direcao = lp.nervura_do_bloco.direcao
     k = 0 if direcao == "x" else 1
     faces = [(min(q[1 - k] for q in v), max(q[1 - k] for q in v)) for v in shafts]
-    ls = None
+    ls = [x for x in linhas(proc, lp.laje_id, direcao) if x.calha]
+    saida = []
     for n in lp.nervuras_do_bloco:
         a = n.armadura
-        if a.vd <= a.vrd1 + 1e-9 or not _perto(faces, n.coord, n.coord, alcance):
+        if not _perto(faces, n.coord, n.coord, alcance):
             continue
-        ls = ls or [x for x in linhas(proc, lp.laje_id, direcao) if x.calha]
         d = a.h - par.cobrimento - 0.005
         # a ponta na viga começa na face dela, com o V a d
         ini, fim, d0, d1 = n.inicio, n.fim, 0.0, 0.0
@@ -393,15 +407,46 @@ def das_transversais(lp, proc, par, opcoes: Opcoes, shafts, alcance: float) -> N
             if abs(fim - e1) < 5e-3 and not p.apoios[p.lados_da_direcao(direcao)[1]].livre:
                 fim, d1 = f1, d
         perfil = recortar(sorted(q for x in ls if abs(x.coord - n.coord) < 0.01 for q in x.perfil), ini, fim, d0, d1)
-        if not perfil:
+        if perfil:
+            saida.append((a, n.coord - a.b / 2, n.coord + a.b / 2, perfil, (ini, fim)))
+    return saida
+
+
+def _estribar_transversais(lp, pecas, par, opcoes: Opcoes) -> None:
+    for a, t0, t1, perfil, limites in pecas:
+        if a.vd <= a.vrd1 + 1e-9:
             continue
-        faixas, avisos = estribar(direcao, n.coord, a.b, a.h, d, a.vrd1, (a.n_inf, a.phi_inf), perfil, (ini, fim), par, opcoes)
-        _anotar(lp, a, faixas, avisos)
+        faixas, avisos = estribar(a.direcao or lp.nervura_do_bloco.direcao, (t0 + t1) / 2, a.b, a.h, a.h - par.cobrimento - 0.005, a.vrd1,
+                                  (a.n_inf, a.phi_inf), perfil, limites, par, opcoes, cruzamentos=lp.cruzamentos_do_shaft, faixa=(t0, t1))
+        lp.estribos_do_shaft += faixas
+        if not avisos:
+            a.estribada = True
+            a.avisos = [x for x in a.avisos if "VRd1" not in x]
+        a.avisos += [f"estribos: {x}" for x in avisos]
 
 
-def _anotar(lp, a, faixas, avisos) -> None:
-    lp.estribos_do_shaft += faixas
-    if not avisos:
-        a.estribada = True
-        a.avisos = [x for x in a.avisos if "VRd1" not in x]
-    a.avisos += [f"estribos: {x}" for x in avisos]
+def das_nervuras(lp, proc, par, opcoes: Opcoes) -> None:
+    """Os estribos das nervuras transversais das faces dos shafts."""
+    if opcoes.onde == TUDO:
+        _estribar_transversais(lp, _nervuras_das_faces(lp, proc, par), par, opcoes)
+
+
+def das_transversais(lp, proc, par, opcoes: Opcoes, shafts, alcance: float) -> None:
+    """Os estribos das nervuras transversais dos blocos com calha que passam junto dos shafts."""
+    if opcoes.onde == TUDO:
+        _estribar_transversais(lp, _nervuras_dos_blocos(lp, proc, par, shafts, alcance), par, opcoes)
+
+
+def avisos_de_cruzamento(lp, par) -> list[str]:
+    """D-2549: nenhum grampo pode atravessar o de outra direção; onde o arranjo não consegue evitar, avisa."""
+    return [f"grampos junto do shaft se cruzam em {f.direcao} = {f.estribo.inicio:.2f} m com os de {g.direcao} = {g.estribo.inicio:.2f} m: rever"
+            for f, g in gs.cruzados(lp.estribos_do_shaft, par.cobrimento)]
+
+
+def transversais_do_shaft(lp, proc, par, opcoes: Opcoes, shafts, alcance: float) -> list:
+    """As nervuras transversais que levam os grampos dos cruzamentos (D-2549): só as que já têm trecho com V > VRd1. Nas outras, a tira
+    ou a vigota passa com os grampos dela."""
+    if not opcoes.simples or opcoes.onde != TUDO:
+        return []
+    return [gs.Transversal(t0, t1, *limites) for a, t0, t1, perfil, limites in
+            (*_nervuras_das_faces(lp, proc, par), *_nervuras_dos_blocos(lp, proc, par, shafts, alcance)) if nv.trechos_acima(perfil, a.vrd1)]

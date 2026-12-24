@@ -15,13 +15,14 @@ from estructo.lajes import trelicada as tl
 from estructo.modelo import Criterio
 
 CHAVE = "lajes_trelicada_estribo_shaft"
+ARRANJO = "lajes_trelicada_estribo_arranjo"         # aqui, o do TQS; o padrão (D-2549) está em test_grampos_do_shaft_d2549.py
 
 
 def _processar(*criterios):
     from tools import sonda_trelicada_shaft_tqs as so
     proj = so.projeto()
     ed = proj.edificios[0]
-    proj.criterios += [Criterio(c, v, "edifício", ed.id) for c, v in criterios]
+    proj.criterios += [Criterio(c, v, "edifício", ed.id) for c, v in ((ARRANJO, eds.POR_TRECHO), *criterios)]
     pav = next(p for p in ed.pavimentos if p.nome == "Piso 1")
     res = pl.processar_pavimento(proj, ed, pav.id)
     return ed, pav, res, {x.nome: x for x in res.lajes.values()}
@@ -162,7 +163,7 @@ FET = [((9.0, 13, 6.40), (5.0, 18, 1)), ((9.5, 13, 7.69), (5.0, 16, 1)), ((7.5, 
 def test_bitola_espacamento_e_ramos_do_tqs(peca, tqs):
     """D-2548: a escolha do TQS em cada trecho, com o VSd dele e d = h − 2,7 cm (o d que ajusta os 112 trechos)."""
     b, h, v = peca
-    p = N(direcao="x", faixa=b / 100, d=h / 100 - 0.027, vrd1=0.0, v=v, arranjo=N(n=1 if b < 10 else 2, phi=8.0), avisos=[], estribos=[])
+    p = N(direcao="x", faixa=b / 100, d=h / 100 - 0.027, vrd1=0.0, v=v, arranjo=N(n=1 if b < 10 else 2, phi=8.0), avisos=[], estribos=[], b_barras=0.0)
     nv.estribos_da_faixa(p, h / 100, [(0.0, v), (1.0, v)], (0.0, math.inf), 0.025, 30.0, como_tqs=True)
     (e,) = p.estribos
     assert (e.phi, round(e.s * 100), e.ramos) == tqs and e.ok and not e.avisos

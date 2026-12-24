@@ -322,8 +322,21 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str], projeto=Non
             **({"muros": muros} if muros else {}), **({"cortinas": cortinas} if cortinas else {}),
             **({"empuxos": empuxos} if empuxos else {}),
             **({"redutor_sobrecarga": r} if (r := _redutor_sobrecarga(edificio, projeto, pav)) else {}),
+            **({"acoes_indiretas": a} if (a := _acoes_indiretas(pav)) else {}),
             **({"niveis_auxiliares": niveis} if (niveis := _niveis_auxiliares(pav)) else {}),
             **({"protendido": True, "rpus": rpus} if (rpus := _rpus(pav)) else {})}
+
+
+def _acoes_indiretas(pav) -> dict:
+    """TR.3 (D-2741): {temperatura, temperatura2: [uniforme, face de cima − de baixo], retracao: módulo} em °C, só os
+    casos com valor; no TQS, os dados «Avançado» do pavimento (planta inteira)."""
+    from estructo.analitico import temperatura as tp
+    v = tp.variacoes(pav)
+    saida = {chave: [round(x, 3) for x in v[caso]]
+             for chave, caso in (("temperatura", tp.TEMPERATURA_1), ("temperatura2", tp.TEMPERATURA_2)) if caso in v}
+    if tp.RETRACAO in v:
+        saida["retracao"] = round(-v[tp.RETRACAO][0], 3)
+    return saida
 
 
 def _redutor_sobrecarga(edificio, projeto, pav) -> float:

@@ -76,6 +76,7 @@ CAPACIDADES: dict[str, tuple[str, str]] = {
     "carga_concentrada": ("resolve", "força e momento globais num ponto do trecho deformável (S.3a)"),
     "engastamento_barra": ("resolve", "momento interno constante da barra engastada: curvatura livre imposta, "
                            "hiperestático de protensão (LP.4)"),
+    "deformacao_imposta": ("resolve", "deformação axial e curvatura livres da temperatura e da retração (TR.1)"),
     "casca": ("resolve", "casca plana de 4 nós, MITC4 + membrana com drilling (S.7b0, ADR-0012); apoio elástico de "
               "Winkler consistente (S.7b2)"),
     "carga_superficie": ("resolve", "pressão bilinear na normal e carga global uniforme por área (S.7b1)"),
@@ -223,6 +224,11 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
         if c.caso == caso and (b is None or b.tipo == "elo_rigido"):
             erros.append(_erro("S2-CARGA", f"engastamento {c.id} em barra inexistente ou em elo rígido "
                                f"({c.barra_id})"))
+    for c in snap.deformacoes_impostas:                   # TR.1
+        b = por_id.get(c.barra_id)
+        if c.caso == caso and (b is None or b.tipo == "elo_rigido"):
+            erros.append(_erro("S2-CARGA", f"deformação imposta {c.id} em barra inexistente ou em elo rígido "
+                               f"({c.barra_id})"))
     for c in snap.cargas_nodais:                          # S.7d
         if c.caso == caso and c.no not in nos:
             erros.append(_erro("S2-CARGA", f"carga nodal {c.id} em nó inexistente ({c.no})"))
@@ -359,7 +365,7 @@ def _propriedades_ligacao_p1(mola: ct.MolaLigacao, base: dict) -> dict:
     iy = mola.inercia
     if mola.fator_torcao > 0.0:
         iy = mola.fator_torcao * mola.inercia * base["g"] / base["e"]
-    return dict(base, iy=iy, q=(0.0, 0.0, 0.0))
+    return dict(base, iy=iy, q=(0.0, 0.0, 0.0), imposta=None)
 
 
 # VI.10b3n (D-1935): flexão e axial da ligação P1 perpendicular = × a inércia vertical / área da viga (no TQS, o material
@@ -390,7 +396,7 @@ def _propriedades_ligacao_p1_perpendicular(mola: ct.MolaLigacao, base: dict, iy_
     no_plano = INERCIA_P1_NO_PLANO if base["iz"] > INERCIA_P1_NO_PLANO else rigida
     return dict(base, a=RIGIDEZ_P1_PERPENDICULAR * max(base["a"], 1e-3), iy=rigida, iz=no_plano,
                 jt=ief * base["e"] / base["g"], v_ref=(0.0, 0.0, 1.0) if abs(n[2]) < 0.9 else (1.0, 0.0, 0.0),
-                q=(0.0, 0.0, 0.0))
+                q=(0.0, 0.0, 0.0), imposta=None)
 
 
 def _perpendicular_horizontal(t: tuple) -> tuple[float, float, float] | None:
@@ -599,7 +605,22 @@ class _RegistroBarra:
     criadas: tuple
 
 
-def _propriedades_da_barra(b, s, conjunto: str, mods: dict, q: dict, nos_por_id: dict, y: tuple, z: tuple):
+def _impostas(snap: ct.AnalysisSnapshot, caso: str) -> dict:
+    """TR.1: {barra: (ε0, curvatura livre)} do caso, somadas pelo conteúdo (A2). Na barra com os deslocamentos no plano
+    fora do modelo (grelha), ε0 não encontra restrição e não dá esforço: fica 0."""
+    soma: dict[str, tuple] = {}
+    if not snap.deformacoes_impostas:
+        return soma
+    sem_plano = {n.id for n in snap.nos if not (n.gl_ativos[0] and n.gl_ativos[1])}
+    livres = {b.id for b in snap.barras if b.no_i in sem_plano or b.no_j in sem_plano}
+    for c in sorted((c for c in snap.deformacoes_impostas if c.caso == caso), key=ct.chave_de_carga):
+        e, k = soma.get(c.barra_id, (0.0, (0.0, 0.0, 0.0)))
+        soma[c.barra_id] = (0.0 if c.barra_id in livres else e + c.eps, tuple(k[i] + c.curvatura[i] for i in range(3)))
+    return soma
+
+
+def _propriedades_da_barra(b, s, conjunto: str, mods: dict, q: dict, nos_por_id: dict, y: tuple, z: tuple,
+                           impostas: dict):
     """(Iy, propriedades comuns do elemento, (cos, sen) do giro para os eixos principais ou None) da barra `b` no
     conjunto: a seção × modificadores (`inercias`) e os eixos principais quando a seção tem Iyz (S.2b2b-3)."""
     fa, _fiy, _fiz, fj = dict(b.modificadores)[conjunto]
@@ -612,6 +633,8 @@ def _propriedades_da_barra(b, s, conjunto: str, mods: dict, q: dict, nos_por_id:
         v_ref = tuple(-s_ * y[k] + c_ * z[k] for k in range(3))
         girado = (c_, s_)
     base = dict(e=e, g=g, a=s.area * fa, iz=iz, jt=s.j * fj, v_ref=v_ref, q=tuple(q.get(b.id, (0.0, 0.0, 0.0))))
+    if b.id in impostas:                                # TR.1
+        base["imposta"] = impostas[b.id]
     return iy, base, girado
 
 
@@ -849,6 +872,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str, registro: dict 
     mods = {m.id: tuple(m.fator_e * x for x in modulos(m.fck, agregado)) for m in snap.materiais}   # D-261
     offsets = {o.id: o.vetor for o in snap.offsets}
     q, parciais = _cargas_uniformes(snap, caso, com_parciais=True)
+    impostas = _impostas(snap, caso)
     pontuais: dict[str, list] = {}
     for c in sorted((c for c in snap.cargas_concentradas if c.caso == caso), key=ct.chave_de_carga):
         pontuais.setdefault(c.barra_id, []).append((c.posicao, tuple(c.forca), tuple(c.momento)))
@@ -895,7 +919,8 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str, registro: dict 
         if x == (0.0, 0.0, 0.0):
             raise Bloqueado([_erro("S2-BARRA-NULA", f"barra {b.id} sem comprimento deformável")])
         eixos[b.id] = (x, y, z)
-        iy, base, girado = _propriedades_da_barra(b, secoes[b.secao_id], conjunto, mods, q, nos_por_id, y, z)
+        iy, base, girado = _propriedades_da_barra(b, secoes[b.secao_id], conjunto, mods, q, nos_por_id, y, z,
+                                                  impostas)
         if girado is not None:
             girados[b.id] = girado
         engaste = tuple(engastes.get(b.id, (0.0, 0.0, 0.0)))
@@ -1237,6 +1262,7 @@ class ResolucaoComTrocas:
             self._secoes = {s.id: s for s in sk.secoes}
             self._nos_por_id = {n.id: n for n in sk.nos}
             self._q = _cargas_uniformes(sk, self.caso)
+            self._impostas = _impostas(sk, self.caso)
             return _resolver_montado(sk, "", self.caso, m, self.metodo, dados=self._dados, parcial=parcial,
                                      guardadas=self._guardadas)
         m = self._m
@@ -1254,7 +1280,7 @@ class ResolucaoComTrocas:
         for b in mudadas:
             r = self._registro[b.id]
             iy, base, girado = _propriedades_da_barra(b, self._secoes[b.secao_id], m.conjunto, m.mods, self._q,
-                                                      self._nos_por_id, r.y, r.z)
+                                                      self._nos_por_id, r.y, r.z, self._impostas)
             if girado is not None:
                 girados[b.id] = girado
             else:
@@ -1288,7 +1314,7 @@ def deslocamentos_varios(snap: ct.AnalysisSnapshot, casos, nos, *, agregado: str
     casos unitários da mola da laje, IP.2c) montam e reduzem a rigidez uma vez; os outros vão caso a caso."""
     casos = list(casos)
     cargas_de_barra = {c.caso for g in (snap.cargas, snap.cargas_concentradas, snap.engastamentos,
-                                        snap.cargas_de_superficie) for c in g}
+                                        snap.deformacoes_impostas, snap.cargas_de_superficie) for c in g}
     conjuntos = {c.conjunto_id for c in snap.casos if c.id in casos}
     if len(casos) < 2 or cargas_de_barra & set(casos) or len(conjuntos) != 1 or len(
             {c.id for c in snap.casos} & set(casos)) != len(set(casos)):

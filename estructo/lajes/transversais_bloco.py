@@ -103,9 +103,10 @@ def _armar(painel, par, cam, dobras: dict, avisos: list):
 def _cortes(lp, k: int, c: float, b: float, cobrimento: float = 0.0) -> list[tuple[float, float]]:
     """[(início, fim)] ao longo da nervura `c` (largura `b`) dos shafts, com o `cobrimento` de cada lado, e das nervuras
     transversais deles."""
-    todos = [(v, cobrimento) for v in lp.vazios_laje] + [(r, 0.0) for r in lp.nervuras_aberturas]
-    return [(min(q[k] for q in v) - folga, max(q[k] for q in v) + folga) for v, folga in todos
-            if min(q[1 - k] for q in v) - b / 2 < c < max(q[1 - k] for q in v) + b / 2]
+    # CT.10 (D-2546): a que só encosta na nervura do shaft, com o eixo fora dela, passa inteira ao lado, como na grelha do TQS
+    todos = [(v, cobrimento, b / 2) for v in lp.vazios_laje] + [(r, 0.0, 0.0) for r in lp.nervuras_aberturas]
+    return [(min(q[k] for q in v) - folga, max(q[k] for q in v) + folga) for v, folga, meia in todos
+            if min(q[1 - k] for q in v) - meia < c < max(q[1 - k] for q in v) + meia]
 
 
 def trechos(lp, direcao: str, b: float) -> list[tuple[float, float, float, bool, bool]]:
@@ -135,7 +136,7 @@ def positivas(lp, par, dobras: dict) -> list:
         # a perna da dobra pela altura da nervura (a da laje menos a base da vigota)
         alto = dataclasses.replace(painel, h=a.h)
         la, lb = painel.lados_da_direcao(a.direcao)
-        for phi in sorted({n.armadura.phi_inf for n in nervuras}):
+        for phi, quantas in sorted({(n.armadura.phi_inf, n.armadura.n_inf) for n in nervuras}):      # a D-2549 põe barras a mais
             modelo, r0, r1 = _armar(alto, par, _camada(dm.INFERIOR, dm.INFERIOR, "", a, phi), dobras,
                                     lp.trelicada.avisos)
             if painel.apoios[la].livre:             # recortada, lado sem viga: um cobrimento para dentro
@@ -143,9 +144,9 @@ def positivas(lp, par, dobras: dict) -> list:
             if painel.apoios[lb].livre:
                 r1, modelo.trechos[2] = e1 - c_b, 0
             por_trecho: dict = {}
-            for c in sorted({n.coord for n in nervuras if n.armadura.phi_inf == phi}):
+            for c in sorted({n.coord for n in nervuras if (n.armadura.phi_inf, n.armadura.n_inf) == (phi, quantas)}):
                 for i, f in _livres(r0, r1, _cortes(lp, k, c, a.b, c_b)):
-                    if any(n.coord == c and n.armadura.phi_inf == phi and n.inicio < (i + f) / 2 < n.fim
+                    if any(n.coord == c and (n.armadura.phi_inf, n.armadura.n_inf) == (phi, quantas) and n.inicio < (i + f) / 2 < n.fim
                            for n in nervuras) and \
                             any(i < (t0 + t1) / 2 < f for cc, t0, t1 in lp.transversais_do_bloco if cc == c):
                         por_trecho.setdefault((round(i, 4), round(f, 4)), []).append(c)
@@ -160,7 +161,7 @@ def positivas(lp, par, dobras: dict) -> list:
                 else:
                     reta = int((f - i) * 100 + 1e-6)
                     i, f = (i + f) / 2 - reta / 200, (i + f) / 2 + reta / 200
-                saida += _posicoes(modelo, cs, lp.passo_transversais, i, f, [pernas[0], reta, pernas[1]], a.n_inf,
+                saida += _posicoes(modelo, cs, lp.passo_transversais, i, f, [pernas[0], reta, pernas[1]], quantas,
                                    0.3 if painel.apoios[la].vizinha_id else 0.6)
     return saida
 

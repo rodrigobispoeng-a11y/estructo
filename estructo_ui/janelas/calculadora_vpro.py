@@ -21,11 +21,13 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QAction, QBrush, QColor, QFont, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
                                QGroupBox, QHBoxLayout, QHeaderView, QLabel, QListWidget, QMainWindow,
-                               QMessageBox, QPushButton, QSlider, QSpinBox, QSplitter, QTableWidget,
+                               QMessageBox, QPushButton, QSlider, QSpinBox, QSplitter, QStackedWidget, QTableWidget,
                                QTableWidgetItem, QTabWidget, QToolBar, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
                                QWidget)
 
 from estructo.protensao import vpro
+from estructo_ui.janelas.cenas_calculadoras import viga_vpro
+from estructo_ui.janelas.esquema_3d import ComEsquema3D, Esquema3D
 
 TF = 10.0                                    # kN por tf (o V-PRO e o VigaCalc)
 PRETO, BRANCO = QColor(0, 0, 0), QColor(235, 235, 235)
@@ -153,7 +155,7 @@ def _desenhar_viga(p: QPainter, v: vpro.VigaVPro, t: _Tela, cabos=None, cabo_sel
         p.drawLine(t.p(x_secao, h + 0.05 * h), t.p(x_secao, -0.05 * h))
 
 
-class AreaGrafica(QWidget):
+class AreaGrafica(ComEsquema3D, QWidget):
     """A área preta da janela principal, como o V-PRO (capturas 01, 02, 17–22): a viga em verdadeira grandeza, pequena,
     no alto, com a seção à direita e as cotas; abaixo, os diagramas do item da árvore, da largura da viga, com a
     grade nas seções, a linha amarela da seção escolhida e o «x = … cm». Zoom pela roda, arrasto com o botão do meio
@@ -1389,7 +1391,14 @@ class JanelaCalculadoraVPro(QMainWindow):
         ld = QVBoxLayout(direita)
         ld.setContentsMargins(0, 0, 0, 0)
         ld.setSpacing(0)
-        ld.addWidget(self.area, 1)
+        # P.12f2: o botão «3D» da barra troca a área gráfica pelo esquema em 3D cotado da viga
+        self.esquema = Esquema3D(lambda: viga_vpro(self.viga))
+        self.area.espelho = self.esquema
+        self.pilha = QStackedWidget()
+        self.pilha.addWidget(self.area)
+        self.pilha.addWidget(self.esquema)
+        self.a_3d.toggled.connect(lambda ligado: self.pilha.setCurrentIndex(int(ligado)))
+        ld.addWidget(self.pilha, 1)
         corpo = QSplitter()
         corpo.addWidget(self.arvore)
         corpo.addWidget(direita)
@@ -1468,6 +1477,11 @@ class JanelaCalculadoraVPro(QMainWindow):
             b.setToolTip(a.text())
             b.triggered.connect(a.trigger)
             tb.addAction(b)
+        self.a_3d = QAction("3D", self)
+        self.a_3d.setObjectName("esquema_3d")
+        self.a_3d.setCheckable(True)
+        self.a_3d.setToolTip("Esquema em 3D da viga com as dimensões, os apoios e os cabos")
+        tb.addAction(self.a_3d)
         # P.12d6b (Eng. Rodrigo, 07/12/2026: «para todas, adicione um botão para exportar o detalhe em dxf», «detalhe
         # de armaduras e memorial de cálculo»): os mesmos botões das outras calculadoras, na barra, e no menu Arquivo
         from estructo_ui.exportar_calculadora import Exportador

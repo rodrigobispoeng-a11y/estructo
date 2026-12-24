@@ -7,7 +7,7 @@
    - Vc = 0,6·fctd·bw·d = 0,6·1448,3·0,075·0,271 = 17,66 kN > VSd: Asw/s calculado = 0, vale a mínima;
    - mínima 0,2·fctm/fywk·bw = 0,2·2,8966/600·7,5·100 = 0,724 cm²/m (17.4.1.1.1);
    - ø 5.0 de 1 ramo: 0,196/0,724 = 27 cm; smáx = 0,6·27,1 = 16,3 cm (18.3.3.2) → C/16;
-   - perna 30 − 2·2,5 = 25 cm; C = 25 + 2·6,25 = 37,5 → 38 cm;
+   - perna 30 − 2·2,5 = 25 cm; aberto (D-2547): gancho 5, base 3 (a menor; 7,5 − 2·2,5 = 2,5), perna 25 e aba 15 → C = 48 cm;
    - trecho de 30 cm: 1º a 8 cm, teto((30 − 8)/16) + 1 = 3.
 """
 import math
@@ -53,7 +53,7 @@ def test_estribo_da_tira_a_mao(tira):
     for e in tira.estribos:
         assert e.asw_calc == 0.0 and e.asw_min == pytest.approx(minima, rel=1e-3)
         assert (e.phi, e.ramos, e.linhas, e.s, e.quantidade) == (5.0, 1, 1, pytest.approx(0.16), 3)
-        assert (e.altura_cm, e.comprimento_cm) == (25, 38)
+        assert (e.altura_cm, e.comprimento_cm) == (25, 48)
         assert e.vc == pytest.approx(0.6 * 0.7 * 0.3 * 30 ** (2 / 3) / 1.4 * 1e3 * 0.075 * tira.d, rel=1e-3)
     assert tira.ok and not tira.avisos
 
@@ -150,7 +150,7 @@ def test_planta_e_memoria_com_o_estribo_da_tira(lajes):
     na_tira = [o.ferro for o in pos.objetos if o.ferro is not None and o.ferro.tipo == "estribo"
                and 6.925 < o.ferro.faixa[0][1] < 7.0]
     assert [f.faixa[3] for f in na_tira] == [3, 3]
-    assert {f.comprimento_cm for f in na_tira} == {38}
+    assert {f.comprimento_cm for f in na_tira} == {48}
     # nenhum estribo sai da região maciça (x 6,60 a 8,40)
     assert all(6.6 < q[0] < 8.4 for f in na_tira for q in f.faixa[:2])
     titulos = [o.anotacao.texto for o in pos.objetos if o.anotacao is not None]

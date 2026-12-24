@@ -780,8 +780,8 @@ def solidos_do_bloco(edificio, bloco, pavimento_id: str) -> list[Prisma]:
 
 
 def solidos_do_muro(edificio, muro, pavimento_id: str) -> list[Prisma]:
-    """P.6c1: a varredura da seção do muro (concreto e dente) pela linha de referência, uma malha por ocorrência e por
-    polígono da seção (`modelo.muros.malha`); volume exato do poliedro. Cor cinza do concreto, como os outros."""
+    """P.6c1: a varredura da seção do muro (base, fuste e dente num contorno só) pela linha de referência, uma malha por
+    ocorrência (`modelo.muros.malha`); volume exato do poliedro. Cor cinza do concreto, como os outros."""
     from estructo.modelo import muros as mu
     from estructo.modelo import pavimento_tipo as pt
     saida: list[Prisma] = []

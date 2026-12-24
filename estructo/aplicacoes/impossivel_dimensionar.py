@@ -378,7 +378,7 @@ def de_muro(muro, motivo: str, pavimento_id: str = "") -> list[dd.DocumentoDesen
     """Um documento por trecho, com os nomes do detalhe armado («M1», ou «M1-T1», «M1-T2»... com mais de um trecho,
     `muro.detalhar_muro`), para substituí-los no «Detalhar elementos»."""
     from estructo.modelo import muros as mu
-    secao = Vista("SEÇÃO", [list(p) for p in mu.poligonos_secao(muro).values() if p])
+    secao = Vista("SEÇÃO", [list(mu.contorno_secao(muro))])
     trechos = mu._trechos(muro.pontos) or [((0.0, 0.0), (0.0, 0.0))]
     nomes = [f"{muro.nome}-T{k}" for k in range(1, len(trechos) + 1)] if len(trechos) > 1 else [muro.nome]
     titulo = f"MURO DE ARRIMO EM {muro.tipologia} H={_cm(float(muro.altura))}"

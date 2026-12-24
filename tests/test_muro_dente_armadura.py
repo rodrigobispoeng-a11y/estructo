@@ -85,3 +85,30 @@ def test_croqui_do_dente_fora_da_base(caso):
     esquerda = min([x for x, _y in croqui[0].pontos]
                    + [t.pontos[0][0] - largura_do_texto(t.texto, t.altura_texto) * mm / 2 for t in rep.textos])
     assert esquerda > direita
+
+
+@pytest.mark.parametrize("posicao", [0.0, 0.30, 0.90])
+def test_contorno_da_secao_une_o_dente_a_base(posicao):
+    """Pedido do Eng. Rodrigo (24/12/2026): sem linha separando o dente da base. O contorno é um só, com a mesma área das partes
+    (base 1,20 × 0,30, fuste 0,20 × 2,70 e dente 0,30 × 0,30 = 0,99 m²), e nenhum lado passa pela junta em y = 0."""
+    from estructo.modelo import muros as mu
+    m = cal.modelo(cal.DadosMuroIsolado(tensao_admissivel=200.0))[2]
+    m.altura, m.altura_base, m.largura_base, m.ponta, m.espessura_topo, m.espessura_base = 3.0, 0.30, 1.20, 0.30, 0.20, 0.20
+    m.dente, m.dente_altura, m.dente_largura, m.dente_posicao = True, 0.30, 0.30, posicao
+    pts = mu.contorno_secao(m)
+    assert mu._area(pts) == pytest.approx(0.99) == mu.area_secao(m)
+    juntas = [(p, q) for p, q in zip(pts, pts[1:] + pts[:1]) if p[1] == q[1] == 0.0]
+    assert all(max(p[0], q[0]) <= posicao + 1e-9 or min(p[0], q[0]) >= posicao + 0.30 - 1e-9 for p, q in juntas)
+    m.dente = False
+    assert mu.contorno_secao(m) == mu.poligonos_secao(m)["concreto"]
+
+
+def test_prancha_e_3d_sem_linha_entre_o_dente_e_a_base(caso):
+    """O dente (0,30 × 0,30) sob o fuste: na forma e na armação, o contorno do concreto é uma polilinha só, e o 3D, um sólido só."""
+    from estructo.modelo import muros as mu
+    m, r = caso
+    doc = md.documento(dm.dados_do_muro(m, r), 0)
+    secoes = [o.primitiva.pontos for o in doc.objetos if o.nivel == md.N_SECAO and o.primitiva is not None
+              and o.primitiva.tipo == "Polilinha"]
+    assert len(secoes) == 2 and all(len(p) == len(mu.contorno_secao(m)) for p in secoes)
+    assert len(mu.malha(m, 0.0)) == 1

@@ -363,11 +363,11 @@ def texto_estaca(d: am.MuroDados) -> list[str]:
 
 
 def _secao_forma(f: sd._Folha, d: am.MuroDados) -> None:
-    for _nome, poligono in mu.poligonos_secao(d.muro).items():
-        f.prim(N_SECAO, "Polilinha", poligono, fechada=True)
-        f.objetos.append(dd.ObjetoDesenho(nivel=N_HACHURA, anotacao=DesenhoPlanta(
-            tipo="Hachura", pontos=[tuple(p) for p in poligono], padrao_hachura="Sólida", cor=COR_CONCRETO,
-            opacidade=0.55)))
+    poligono = mu.contorno_secao(d.muro)
+    f.prim(N_SECAO, "Polilinha", poligono, fechada=True)
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_HACHURA, anotacao=DesenhoPlanta(
+        tipo="Hachura", pontos=[tuple(p) for p in poligono], padrao_hachura="Sólida", cor=COR_CONCRETO,
+        opacidade=0.55)))
     _terreno(f, d)
     _estacas_secao(f, d, N_SECAO)
     _cotas(f, d, cobrimentos=False)
@@ -581,8 +581,7 @@ def _secao_armacao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> list
     """A seção dos ferros na origem; devolve os objetos (para o arranjo levá-la à direita da forma)."""
     n0 = len(f.objetos)
     m, t = d.muro, f.t
-    for _nome, poligono in mu.poligonos_secao(m).items():
-        f.prim(N_SECAO, "Polilinha", poligono, fechada=True)
+    f.prim(N_SECAO, "Polilinha", mu.contorno_secao(m), fechada=True)
     _estacas_secao(f, d, N_SECAO)
     base: dict = {}                                  # corridos horizontais (base) por N: uma faixa só, por baixo
     for p in det.posicoes:

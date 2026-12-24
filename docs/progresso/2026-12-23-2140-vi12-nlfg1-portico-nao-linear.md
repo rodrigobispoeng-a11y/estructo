@@ -9,5 +9,6 @@
 - Comparação com o TQS na EST-TEMP-SONDA: D-2744.
 - **Tempo:** 2 s por combinação na sonda (150 barras), quase tudo na verificação da seção.
 - **Revisão independente:** reprovou a primeira versão (pilar com Iyz derrubava a análise, pedaço do lance de cima com a armadura do de baixo,
-  pico dentro da barra da viga fora da verificação). Corrigidos, cada um com teste.
+  pico dentro da barra da viga fora da verificação); a segunda achou a emenda por traspasse zerada na verificação. Corrigidos, com teste.
+- **Achado à parte:** negativo grosso escalonado sem ancoragem no apoio extremo (D-2745), no detalhamento das vigas.
 - **Pendência:** comando e relatório (NLFG.2). Em obra grande, a verificação precisa de processos em paralelo.

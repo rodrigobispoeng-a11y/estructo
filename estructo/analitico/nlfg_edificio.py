@@ -140,8 +140,8 @@ def secoes_da_viga(vp, barras) -> dict[str, nlfg.SecaoArmada]:
         if c is None or not c.barras:
             return None
         if (s, ancorada) not in memo:
-            fracao = (lambda q: _fracao_ancorada(vp.armacao, q.marca, s, lb)) if ancorada else (lambda _q: 1.0)
-            memo[s, ancorada] = _secao_do_corte(c, ent.mesa_em(s), concreto, aco, fracao)
+            fracoes = _fracoes_ancoradas(vp.armacao, s, lb) if ancorada else {}
+            memo[s, ancorada] = _secao_do_corte(c, ent.mesa_em(s), concreto, aco, fracoes)
         return memo[s, ancorada]
 
     saida = {}
@@ -153,33 +153,39 @@ def secoes_da_viga(vp, barras) -> dict[str, nlfg.SecaoArmada]:
     return saida
 
 
-def _secao_do_corte(c, mesa, concreto, aco, fracao):
+def _secao_do_corte(c, mesa, concreto, aco, fracoes: dict[int, list[float]]):
+    """`fracoes`: por marca, a fração ancorada de cada barra dela que passa no corte (sem a marca: inteira)."""
     from estructo.concreto.secao import SecaoConcreto
     from estructo.concreto.secao.geometria import Barra
     bw, h = c.bw * CM, c.h * CM
     contorno = _contorno(bw, h, mesa)
     yg = SecaoConcreto(concreto, [contorno]).centroide[1]
-    barras = []
+    barras, vez = [], {}
     for q in c.barras:
-        phi = q.phi * math.sqrt(fracao(q))
+        f, k = fracoes.get(q.marca), vez.get(q.marca, 0)
+        vez[q.marca] = k + 1
+        phi = q.phi * math.sqrt(f[k] if f is not None and k < len(f) else 1.0)
         if phi >= 3.0:                              # menos que isso não conta (limite do `geometria.Barra`)
             barras.append(Barra(q.x * CM - bw / 2.0, q.y * CM - yg, phi, aco))
     return SecaoConcreto(concreto, [[(x, y - yg) for x, y in contorno]], [], barras)
 
 
-def _fracao_ancorada(armacao, marca: int, s: float, lb) -> float:
-    """Fração da força de escoamento que a barra desenvolve em s: σs/fyd = distância à ponta reta/ℓb (9.4.2.4 e 9.4.2.5),
-    nada antes de ℓb,mín. Ponta com gancho conta ancorada. Com mais de uma peça da marca em s, a menor."""
-    saida = 1.0
+def _fracoes_ancoradas(armacao, s: float, lb) -> dict[int, list[float]]:
+    """{marca: fração de cada barra que passa em s}: fração da força de escoamento que a barra desenvolve ali, σs/fyd =
+    distância à ponta reta/ℓb (9.4.2.4 e 9.4.2.5), nada antes de ℓb,mín. Ponta com gancho conta ancorada. Peça por peça: na
+    emenda por traspasse as duas têm a mesma marca, e uma cresce enquanto a outra diminui."""
+    saida: dict[int, list[float]] = {}
     for b in armacao.barras:
-        if armacao.marca(b) != marca or not b.s0 - 1e-6 <= s <= b.s1 + 1e-6:
+        if not b.s0 - 1e-6 <= s <= b.s1 + 1e-6:
             continue
         pontas = ([] if b.gancho_e > 0 or b.ancorada_e else [s - b.s0]) + (
             [] if b.gancho_d > 0 or b.ancorada_d else [b.s1 - s])
+        f = 1.0
         if pontas:
             d, l_b = min(pontas), lb(b.phi, b.face)
             minimo = max(0.3 * l_b, 10.0 * b.phi / 1000.0, 0.10)
-            saida = min(saida, 0.0 if d < minimo - 1e-9 else min(1.0, d / l_b))
+            f = 0.0 if d < minimo - 1e-9 else min(1.0, d / l_b)
+        saida.setdefault(armacao.marca(b), []).extend([f] * b.qtd)
     return saida
 
 

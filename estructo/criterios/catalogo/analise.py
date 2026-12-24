@@ -173,7 +173,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # NLFG.1 (VI.12, D-2744): Pórtico com não linearidade física e geométrica, padrões do CRITPOR do TQS V25
     DefinicaoCriterio("nlfg_compr_viga",
                       "NLFG: comprimento máximo da barra de viga na subdivisão do pórtico (m)",
-                      "Análise global", 1.0, 0.1, 2.0, "comprimento", "15.3.1 (D-2744)",
+                      "Análise global", 1.0, 0.25, 2.0, "comprimento", "15.3.1 (D-2744)",
                       ("escritório", "edifício"), ("NLFG do pórtico",)),
     DefinicaoCriterio("nlfg_compr_pilar",
                       "NLFG: comprimento máximo da barra de pilar na subdivisão do pórtico (m)",

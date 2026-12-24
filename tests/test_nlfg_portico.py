@@ -321,8 +321,8 @@ def test_pilar_com_iyz_resolve_com_um_fator_so(obliqua):
 
 
 def test_pico_dentro_da_barra_da_viga_entra_na_verificacao(predio):
-    """Oráculo: a subdivisão mais fina, em que as pontas dos pedaços varrem o vão. Com uma só estação por ponta, a de 1 m
-    não via o ponto onde a barra negativa termina."""
+    """Oráculo: a subdivisão mais fina, em que as pontas dos pedaços varrem o vão. Neste prédio a verificação passa de 1 nos
+    apoios extremos: o negativo grosso escalonado começa reto na seção do apoio (D-2745)."""
     from estructo.analitico import nlfg_edificio as ne
     _proj, ed, r = predio
     snap = r.pilares.portico[0]
@@ -363,10 +363,43 @@ def test_ancoragem_reta_reduz_a_barra_e_o_gancho_nao():
     from types import SimpleNamespace as N
 
     from estructo.analitico import nlfg_edificio as ne
-    b = N(s0=0.0, s1=4.0, phi=16.0, face="inferior", gancho_e=0.0, gancho_d=20.0, ancorada_e=False, ancorada_d=False)
+    b = N(s0=0.0, s1=4.0, phi=16.0, face="inferior", qtd=1, gancho_e=0.0, gancho_d=20.0, ancorada_e=False,
+          ancorada_d=False)
     arm = N(barras=[b], marca=lambda _b: 1)
-    f = lambda s: ne._fracao_ancorada(arm, 1, s, lambda _phi, _face: 0.80)
-    assert (f(0.1), f(0.4), f(0.8), f(2.0), f(3.9)) == (0.0, pytest.approx(0.5), 1.0, 1.0, 1.0)
+    f = lambda s: ne._fracoes_ancoradas(arm, s, lambda _phi, _face: 0.80)[1]
+    assert (f(0.1), f(0.4), f(0.8), f(2.0), f(3.9)) == ([0.0], [pytest.approx(0.5)], [1.0], [1.0], [1.0])
+
+
+def test_emenda_por_traspasse_conta_peca_por_peca():
+    """Duas peças da mesma marca com 0,8 m de traspasse (9,4 a 10,2 m) e ℓb = 0,76 m. À mão, em s = 9,5: a primeira está a
+    0,70 m da ponta reta, 0,70/0,76 = 0,921; a segunda a 0,10 m, menos que 0,3·ℓb: zero. No meio, 0,40/0,76 nas duas."""
+    from types import SimpleNamespace as N
+
+    from estructo.analitico import nlfg_edificio as ne
+    com = dict(phi=16.0, face="inferior", qtd=2, ancorada_e=False, ancorada_d=False)
+    pecas = [N(s0=0.0, s1=10.2, gancho_e=20.0, gancho_d=0.0, **com), N(s0=9.4, s1=19.6, gancho_e=0.0, gancho_d=20.0, **com)]
+    arm = N(barras=pecas, marca=lambda _b: 1)
+    f = lambda s: ne._fracoes_ancoradas(arm, s, lambda _phi, _face: 0.76)[1]
+    assert f(9.5) == pytest.approx([0.70 / 0.76] * 2 + [0.0] * 2)
+    assert f(9.8) == pytest.approx([0.40 / 0.76] * 4)
+    assert f(9.3) == [1.0, 1.0]
+
+
+def test_positivo_no_meio_da_barra(predio):
+    """Viga de 5 m em cinco barras: o pico do positivo cai no meio da terceira. Oráculo: barras de 0,5 m, com nó no pico.
+    Seção com pouco aço embaixo e muito em cima, para o positivo mandar."""
+    _proj, _ed, r = predio
+    snap = r.pilares.portico[0]
+    elu = [c for c in r.pilares.portico[2] if c.finalidade == cb.ELU][:1]
+    barras = [Barra(x, -0.20, 12.5) for x in (-0.06, 0.06)] + [Barra(x, 0.20, 32.0) for x in (-0.06, 0.06)]
+    a = nlfg.SecaoArmada(SecaoConcreto.retangular(Concreto(30.0), 0.20, 0.50, barras), nlfg.VIGA)
+    pior = []
+    for compr, estacoes in ((1.0, ()), (0.5, ()), (1.0, ((0.0, a.secao), (1.0, a.secao)))):
+        s = nlfg.analisar(snap, elu, lambda _s, b, _o, e=estacoes: replace(a, estacoes=e)
+                          if nlfg.tipo_da_barra(b) == nlfg.VIGA else None, nlfg.CriteriosNLFG(compr_viga=compr))
+        pior.append(max(s.combinacoes[0].aproveitamento.values()))
+    assert pior[0] == pytest.approx(pior[1], rel=0.02)
+    assert pior[2] < 0.95 * pior[1]                       # só com as pontas o pico se perde
 
 
 def test_viga_de_transicao_sem_armadura_volta_a_rigidez_dela():

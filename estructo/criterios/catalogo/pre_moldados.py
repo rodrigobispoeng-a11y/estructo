@@ -32,6 +32,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # PRE.6b (ADR-0022, D-2837): a barra rígida do eixo do apoio ao ponto em que a viga assenta
     DefinicaoCriterio("pre_moldados_ponto_de_apoio", "Pré-moldados: ponto de apoio da viga no consolo ou na aba, fração do comprimento "
                       "a partir da face", _G, 0.6667, 0.0, 1.0, "adimensional", "ADR-0022 e D-2837", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_consolo_laje_no_pilar", "Pré-moldados: consolo recebe também a laje que a grelha entrega direto "
+                      "ao pilar (1 sim, 0 não)", _G, 1.0, 0.0, 1.0, "adimensional", "D-2837", _ESC, _DIM),
     # P.12e1c2 (D-2833): o consolo dimensionado no processamento global
     DefinicaoCriterio("pre_moldados_consolo_gama_n", "Pré-moldados: coeficiente de ajustamento γn do consolo", _G,
                       1.2, 1.0, 1.5, "adimensional", "NBR 9062:2017, 7.3.1.1; D-2833", _ESC, _DIM),

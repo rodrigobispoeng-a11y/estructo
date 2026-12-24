@@ -6,6 +6,7 @@
 - A viga que recebe outra na aba, no consolo ou em metade do topo torce, com 15 % da rigidez elástica (D-2839).
 - A carga por metro entre o eixo e o ponto de apoio desce nele, e os diagramas guardam até o eixo o valor do ponto de apoio (D-2838).
 - O consolo é dimensionado com a maior força no ponto de apoio, em cada combinação, entre a barra rígida da grelha e os diagramas de cálculo, que vêm do pórtico.
+- A faixa de laje que a grelha entrega direto ao pilar entra na reação do consolo, em critério ligado de fábrica (D-2837).
 - A flecha aceita momento concentrado na ponta da barra.
 - Sem viga pré-moldada, os resultados não mudam; só a flecha com momento concentrado bem na ponta da barra, antes recusada, passa a sair.
 
@@ -22,5 +23,5 @@ carga além do apoio, M · L²/(16 · E · I).
 reparo que o revisor já tinha testado, e com teste. Esse último acerto não passou por uma 4ª rodada.
 
 **Pendências**
-- Conferir no EST-PRE-01: a mola P1 fora da ponta assentada, os 15 % e a carga do trecho rígido.
+- Conferir no EST-PRE-01: a mola P1 fora da ponta assentada, os 15 %, a carga do trecho rígido e a faixa de laje dentro do pilar.
 - PRE.6c (calculadora do αR), PRE.6d (seção, capa e fck reais), PRE.6e (articulação ao dividir e unir vigas).

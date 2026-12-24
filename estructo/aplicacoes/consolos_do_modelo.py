@@ -82,11 +82,13 @@ def reacao_da_peca(diagramas, apoio, lado: str) -> float:
     return maior
 
 
-def reacao_na_barra_rigida(proc, viga_id: str, diagramas, s_apoio: float, lado: str) -> float | None:
+def reacao_na_barra_rigida(proc, viga_id: str, diagramas, s_apoio: float, lado: str, da_laje: dict | None = None) -> float | None:
     """kN, a maior reação de cálculo (para cima) que a peça leva ao consolo do apoio em `s_apoio`, no `lado` («antes» ou «depois»)
     dele. Vale a maior entre a da barra rígida da grelha e a dos diagramas de cálculo da viga no ponto de apoio, que vêm do pórtico
     e trazem o vento e as outras ações horizontais; e, nas duas, a da peça articulada, com V = V_articulada + ΔM/L entre os dois
-    pontos de apoio. None sem barra rígida nesse apoio."""
+    pontos de apoio. `da_laje`: {combinação: kN} a somar, da laje que a grelha entrega direto ao pilar (`laje_direto_no_pilar`).
+    None sem barra rígida nesse apoio."""
+    da_laje = da_laje or {}
     from estructo.analitico import combinacoes as can
     from estructo.vigas import leitura as lt
     from estructo.vigas.diagramas import Curva
@@ -134,12 +136,49 @@ def reacao_na_barra_rigida(proc, viga_id: str, diagramas, s_apoio: float, lado: 
         for x in lt.esforco_do_solver(snap, proc.resultados, combinacoes, viga_id, eixo=eixo).diagramas:
             na_grelha[x.nome] = momento_la(Curva(x.nome, x.tipo, x.x, x.v), Curva(x.nome, x.tipo, x.x, x.m))
     reacoes = [maior_das_duas(*no_ponto_de_apoio(aqui, c), no_ponto_de_apoio(la, c)[1] if la is not None else na_grelha.get(c.nome, 0.0))
-               for c in combinacoes]
+               + da_laje.get(c.nome, 0.0) for c in combinacoes]
     momentos = {m.combinacao: m for m in diagramas.grandezas["M"].curvas}
     for v in diagramas.grandezas["V"].curvas:
         if v.tipo == ELU and (m := momentos.get(v.combinacao)) is not None:
-            reacoes.append(maior_das_duas(*_no_eixo_da_ponta(v, m, *aqui[:3]), momento_la(v, m)))
+            reacoes.append(maior_das_duas(*_no_eixo_da_ponta(v, m, *aqui[:3]), momento_la(v, m)) + da_laje.get(v.combinacao, 0.0))
     return max(reacoes, default=0.0)
+
+
+def laje_direto_no_pilar(proc, pilar_id: str, eixo, s_apoio: float, lado: str, dos_dois_lados: bool) -> dict[str, float]:
+    """{combinação do ELU: kN} que as barras de laje entregam ao nó do pilar na grelha, sem passar pela peça (D-2837). A peça termina
+    antes do pilar, e essa faixa pode assentar nela: a favor da segurança, vai inteira ao consolo. Com peça dos dois lados do pilar,
+    cada uma fica com as barras que vêm do lado dela; a que vem pelo eixo do pilar conta nas duas. A carga lançada no próprio
+    pilar não é da laje. Só soma: a laje que levanta não alivia o consolo."""
+    from estructo.analitico.cargas import PAPEL_NO_PILAR
+    from estructo.analitico.transferencia import _Corpos
+    from estructo.puncao.do_modelo import nos_do_pilar
+    from estructo.vigas import leitura as lt
+    from estructo.vigas.entrada import posicao_no_eixo
+    snap, corpos = proc.snapshot, _Corpos(proc.snapshot)
+    nos = {m for n in nos_do_pilar(snap, pilar_id) for m in corpos.do_no(n)}
+    sentido = -1.0 if lado == "antes" else 1.0
+
+    def do_lado(no_longe: str) -> bool:
+        n = snap.no(no_longe)
+        return not dos_dois_lados or sentido * (posicao_no_eixo(eixo, (n.x, n.y))[0] - s_apoio) >= -1e-3
+
+    pontas = [(b.id, k) for b in snap.barras if b.tipo == "grelha_laje"
+              for k, no, longe in ((0, b.no_i, b.no_j), (6, b.no_j, b.no_i)) if no in nos and do_lado(longe)]
+    ids = {b for b, _k in pontas}
+    no_pilar: dict[str, float] = {}
+    for c in snap.cargas_concentradas:
+        if c.barra_id in ids and c.origem and c.origem[0].papel == PAPEL_NO_PILAR:
+            no_pilar[c.caso] = no_pilar.get(c.caso, 0.0) - c.forca[2]
+    saida = {}
+    for c in proc.combinacoes:
+        if lt.TIPO_DA_FINALIDADE.get(c.finalidade) != ELU:
+            continue
+        total = 0.0
+        for caso, f in c.parcelas:
+            r = proc.resultados[caso]
+            total += f * (sum(r.esforcos[b][k + i] * r.eixos[b][i][2] for b, k in pontas for i in range(3)) - no_pilar.get(caso, 0.0))
+        saida[c.nome] = max(0.0, float(total))
+    return saida
 
 
 def _no_eixo_da_ponta(v, m, s_apoio: float, _s: float, ponta: str) -> tuple[float, float]:
@@ -202,7 +241,10 @@ def calcular(projeto, edificio, grelhas=None, pavimentos=None) -> list[ConsoloCa
     faltam = {p.id for p in plantas if not getattr(grelhas.get(p.id), "vigas", None)}
     falhas_da_grelha = vm._dimensionadas(projeto, edificio, grelhas, faltam)[1] if faltam else []
     sobre: dict[str, dict[tuple[str, str], ap.Assento]] = {}
+    pontas_no_apoio, pilares = set(), {q.id for q in edificio.pilares}
+    com_a_laje = pc._criterio("pre_moldados_consolo_laje_no_pilar", edificio, projeto.criterios) >= 0.5
     for a in ap.assentos(edificio, projeto.criterios):
+        pontas_no_apoio.add((a.apoio_id, a.viga_id, a.lado))
         if a.consolo_id:
             sobre.setdefault(a.consolo_id, {})[(a.viga_id, a.lado)] = a
     familias = {f.id: f for f in edificio.familias_consolo}
@@ -231,7 +273,12 @@ def calcular(projeto, edificio, grelhas=None, pavimentos=None) -> list[ConsoloCa
                     d = montados[chave]
                     nome = _nome_na_analise(edificio, pav, a.apoio_id)
                     apoio = min((x for x in d.apoios if x.nome == nome), key=lambda x: abs(x.centro - a.s_centro))
-                    na_barra = reacao_na_barra_rigida(proc, viga_id, d, a.s_centro, lado)
+                    da_laje = None
+                    if com_a_laje and a.apoio_id in pilares:
+                        outro = (viga_id, "depois" if lado == "antes" else "antes")
+                        da_laje = laje_direto_no_pilar(proc, a.apoio_id, proc.vigas[viga_id].entrada.eixo, a.s_centro, lado,
+                                                       (a.apoio_id, *outro) in pontas_no_apoio)
+                    na_barra = reacao_na_barra_rigida(proc, viga_id, d, a.s_centro, lado, da_laje)
                     item.reacao += reacao_da_peca(d, apoio, lado) if na_barra is None else na_barra
                 except (AttributeError, KeyError, ValueError, StopIteration) as erro:
                     item.aviso = f"sem a reação da {a.viga} ({erro})"

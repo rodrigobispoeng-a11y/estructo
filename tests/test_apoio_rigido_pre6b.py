@@ -356,7 +356,9 @@ def test_consolo_com_laje_nao_fica_abaixo_do_diagrama(modelo):
     e.modelo_estrutural = modelo
     proc, cortante = _cortante_do_portico(p, e, v, E)
     c1 = cdm.calcular(p, e, {e.pavimentos[1].id: proc})[0]
-    assert not c1.aviso and cortante * 0.999 <= c1.reacao < 1.3 * cortante
+    # a carga toda, com a laje até o eixo das vigas: 1,4 · (48 + 139,2 + 4 · 48)/4 = 132,7 em cada consolo, e a malha não é simétrica.
+    # No Modelo VI o diagrama já tem parte da faixa de laje junto do pilar, que conta duas vezes: fica no limite de 1,3 do cortante
+    assert not c1.aviso and cortante * 0.999 <= c1.reacao < (132.7 * 1.1 if modelo == "IV" else 1.3 * cortante)
 
 
 def test_consolo_da_viga_lancada_a_partir_da_face():
@@ -427,3 +429,49 @@ def test_consolos_das_pontas_com_o_pilar_do_meio_sem_consolo(fator):
     e.pavimentos[1].vigas[0].cargas.append(el.CargaAplicada("Permanente", 10.0))
     _criterio(p, e, "pre_moldados_engaste_vigas", fator)
     assert [x.reacao for x in cdm.calcular(p, e, {})] == [pytest.approx(77.05, rel=0.01)] * 2
+
+
+def test_consolo_recebe_a_laje_que_cai_no_pilar():
+    """Laje de 12 cm nas duas vigas, peso próprio articulado: os quatro consolos levam o peso todo, 1,4 · (48 + 139,2) = 262,1 kN,
+    com a faixa que a grelha entrega direto ao pilar. Com o critério desligado, essa faixa falta."""
+    from estructo.aplicacoes import consolos_do_modelo as cdm
+    p, e, _v = _com_laje()
+    r = [x.reacao for x in cdm.calcular(p, e, {})]
+    total = 1.4 * (48.0 + 139.2)
+    assert sum(r) == pytest.approx(total, rel=1e-3)
+    _criterio(p, e, "pre_moldados_consolo_laje_no_pilar", 0.0)
+    assert sum(x.reacao for x in cdm.calcular(p, e, {})) < 0.95 * total
+
+
+def test_carga_no_topo_do_pilar_nao_conta_como_laje():
+    """500 kN lançados no centro do P1, onde a grelha os põe na ponta de uma barra de laje: a parcela da laje não pode crescer."""
+    from estructo.aplicacoes import consolos_do_modelo as cdm
+    parcelas = []
+    for fz in (0.0, 500.0):
+        p, e, v = _com_laje()
+        e.pavimentos[1].cargas_pontuais.append(el.CargaPontual(pontos=[(0.0, 0.0)], permanente=[0.0, 0.0, fz, 0.0, 0.0]))
+        proc = _processada(p, e)
+        eixo = proc.vigas[v.id].entrada.eixo
+        parcelas.append(max(cdm.laje_direto_no_pilar(proc, e.pilares[0].id, eixo, 0.0, "depois", False).values()))
+    assert 10.0 < parcelas[0] < 20.0 and parcelas[1] <= parcelas[0]
+
+
+def test_laje_no_pilar_do_meio_vai_ao_consolo_do_lado_dela():
+    """Dois vãos de 8 m com a laje só no segundo: o que ela entrega ao pilar do meio não vai ao consolo do primeiro vão, que fica com
+    os 16,8 kN da viga dele (a faixa no eixo do pilar conta nos dois)."""
+    from estructo.aplicacoes import consolos_do_modelo as cdm
+    p, e = pre_moldado_continuo((0.0, 8.0, 16.0), 16.0, ((0, 0), (1, 180), (1, 0), (2, 180)))
+    pav = e.pavimentos[1]
+    pav.vigas.append(el.Viga("V2", b=0.20, h=0.60, pontos=[(8.0, 6.0), (16.0, 6.0)]))
+    for q in list(e.pilares)[1:]:
+        novo = copy.deepcopy(q)
+        novo.id, novo.nome, novo.y = f"{q.id}-6", f"{q.nome}B", 6.0
+        e.pilares.append(novo)
+    pav.lajes.append(el.Laje("L1", contorno=[(8.0, 0.0), (16.0, 0.0), (16.0, 6.0), (8.0, 6.0)], espessura=0.12))
+    proc = _processada(p, e)
+    v = pav.vigas[0]
+    antes, depois = (max(cdm.laje_direto_no_pilar(proc, e.pilares[1].id, proc.vigas[v.id].entrada.eixo, 8.0, lado, True).values())
+                     for lado in ("antes", "depois"))
+    assert depois > 0.0 and antes <= depois
+    c = cdm.calcular(p, e, {pav.id: proc})
+    assert c[1].reacao == pytest.approx(16.8 + antes, rel=0.02) and c[2].reacao + c[3].reacao >= 1.4 * (24.0 + 139.2 / 2) * 0.97

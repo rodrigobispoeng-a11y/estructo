@@ -841,7 +841,9 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str, registro: dict 
     erros, avisos = capacidades(snap, caso)
     if erros:
         raise Bloqueado(erros)
-    conjunto = next(c.conjunto_id for c in snap.casos if c.id == caso)
+    conjunto, articulado = next((c.conjunto_id, c.articulado) for c in snap.casos if c.id == caso)
+    if articulado:                                      # PRE.6a (ADR-0022): as pontas que giram livres neste caso
+        snap = articulacao.no_caso_articulado(snap)
     nos_ordem = _nos_em_ordem(snap)
     indice = {n.id: k for k, n in enumerate(nos_ordem)}
     pontos = [(n.x, n.y, n.z) for n in nos_ordem]
@@ -1289,7 +1291,7 @@ def deslocamentos_varios(snap: ct.AnalysisSnapshot, casos, nos, *, agregado: str
     casos = list(casos)
     cargas_de_barra = {c.caso for g in (snap.cargas, snap.cargas_concentradas, snap.engastamentos,
                                         snap.cargas_de_superficie) for c in g}
-    conjuntos = {c.conjunto_id for c in snap.casos if c.id in casos}
+    conjuntos = {(c.conjunto_id, c.articulado) for c in snap.casos if c.id in casos}
     if len(casos) < 2 or cargas_de_barra & set(casos) or len(conjuntos) != 1 or len(
             {c.id for c in snap.casos} & set(casos)) != len(set(casos)):
         return [{n: r.deslocamentos[n] for n in nos}

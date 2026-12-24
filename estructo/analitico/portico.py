@@ -35,6 +35,7 @@ from estructo.analitico import muro_casca as mc
 from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
 from estructo.geometria.solidos import contorno_do_pilar
+from estructo.modelo import ligacoes_pre_moldadas as lig
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import pilar_inclinado as pi
 from estructo.modelo.elementos import (APOIOS_PILAR, excentricidade_do_trecho, inercia_do_trecho, recebe_no_x,
@@ -121,6 +122,7 @@ def fator_p1_superelemento(fck_pilar: float, criterio) -> float:
 class _Gerador:
     def __init__(self, projeto, edificio) -> None:
         self.projeto, self.ed = projeto, edificio
+        self._pav_id, self._ligacoes_pre = "", {}                # PRE.6a: (planta, ocorrência) → ligações das vigas pré-moldadas
         self.par = _parametros(projeto, edificio)
         self.nos: dict[str, dict] = {}
         self.barras: list[ct.BarraAnalitica] = []
@@ -921,7 +923,7 @@ class _Gerador:
 
     def vigas_do_nivel(self, pav, inst, vigas, mat, nivel: int = 0) -> None:
         from estructo.modelo import desnivel_do_nivel
-        self._nivel = nivel
+        self._nivel, self._pav_id = nivel, pav.id
         self._cota = inst.cota - desnivel_do_nivel(pav, nivel)
         pilares = (self.pilares_no_auxiliar.get((pav.id, inst.indice, nivel), []) if nivel
                    else self.pilares_no_nivel.get((pav.id, inst.indice), []))
@@ -1586,6 +1588,8 @@ class _Gerador:
         `portico_engaste_parcial` (1 sim, 0 a ponta contínua de antes)."""
         if self.p("portico_engaste_parcial") < 0.5 or not criadas or self.barras[criadas[0][0]].origem[0].elemento_id != v.id:
             return
+        if self.ligacoes_da_peca(v, criadas) is not None:                   # PRE.6a: já em `articulacoes_em_trecho`
+            return
 
         def apoio(e) -> bool:
             return (e.tipo == "pilar" and not self.transicao(e)) or e.tipo == "muro" or bool(e.apoio_viga)
@@ -1602,14 +1606,27 @@ class _Gerador:
             k = ordem[0][0]
             self.barras[k] = replace(self.barras[k], **{campo: (ct.arred(f), ct.arred(vao))})
 
+    def ligacoes_da_peca(self, v, criadas) -> list[dict] | None:
+        """PRE.6a (ADR-0022): as ligações da viga pré-moldada nesta ocorrência; None na viga moldada no local."""
+        origem = self.barras[criadas[0][0]].origem[0]
+        chave = (self._pav_id, origem.ocorrencia)
+        if chave not in self._ligacoes_pre:
+            self._ligacoes_pre[chave] = lig.ligacoes(self.ed, *chave, self.projeto.criterios)
+        return self._ligacoes_pre[chave].get(v.id)
+
     def articulacoes_em_trecho(self, v, criadas) -> None:
         """AT.1 (D-2290, «Articular um trecho» do TQS, docs.tqs.com.br doc. 3778): cada `Viga.articulacoes` vai à ponta da
         barra do trecho que começa («inicio») ou termina («fim») no apoio da abscissa s, como (f_flexão, f_lateral,
         f_torção, f_translação, vão), com o vão até o apoio seguinte no sentido do trecho (como o da D-2010).
         Liberações e molas saem no solver (`articulacao.molas_e_liberacoes`). Critério `articulacao_trecho_viga`."""
-        arts = [a for a in (getattr(v, "articulacoes", None) or []) if isinstance(a, dict) and articulacao.articulada(a)]
-        if not arts or self.p("articulacao_trecho_viga") < 0.5 or not criadas \
-                or self.barras[criadas[0][0]].origem[0].elemento_id != v.id:
+        if not criadas or self.barras[criadas[0][0]].origem[0].elemento_id != v.id:
+            return
+        arts = self.ligacoes_da_peca(v, criadas)
+        if arts is None:
+            arts = [a for a in (getattr(v, "articulacoes", None) or []) if isinstance(a, dict) and articulacao.articulada(a)]
+            if self.p("articulacao_trecho_viga") < 0.5:
+                return
+        if not arts:
             return
 
         def apoio(e) -> bool:
@@ -1627,8 +1644,12 @@ class _Gerador:
                 continue
             vao = articulacao.vao_do_trecho(s, lado, apoios, comprimento)
             campo = "articulacao_i" if lado == "inicio" else "articulacao_j"
-            self.barras[k] = replace(self.barras[k], **{campo: (*(ct.arred(f) for f in articulacao.fatores(a)),
-                                                                 ct.arred(max(vao, 1e-3)))})
+            campos = {}
+            if articulacao.articulada(a):
+                campos[campo] = (*(ct.arred(f) for f in articulacao.fatores(a)), ct.arred(max(vao, 1e-3)))
+            if a.get(lig.ROTULA_NO_PESO) and articulacao.fatores(a)[0] > 0.0:        # PRE.6a: livre só no peso próprio
+                campos["rotula_caso_i" if lado == "inicio" else "rotula_caso_j"] = True
+            self.barras[k] = replace(self.barras[k], **campos)
 
     # --- seção T (P11) e diafragma (P16) -------------------------------------------------------------------------
     def lajes_da_rampa(self, vigas_eixos) -> set:

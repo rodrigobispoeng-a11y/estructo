@@ -1,0 +1,79 @@
+"""Ligação da viga pré-moldada com os apoios, para a análise (PRE.6a, ADR-0022, D-2835 e D-2836). Sem Qt.
+
+Como no TQS PREO: a peça nasce biapoiada e carrega o peso próprio, a laje e a capa com as pontas livres para girar; só
+depois da solidarização a ligação transmite momento, e só para as cargas que vêm depois. Em cada ponta de peça apoiada:
+- viga não solidarizada: articulada em todos os casos;
+- viga solidarizada (com capa, ou marcada): articulada no peso próprio; nos outros casos, o fator f = K/(K + 3·E·I/L)
+  dado na ponta («Articular um trecho» ou o engaste parcial da viga) ou o padrão do edifício, em critério;
+- solidarizada na montagem: o mesmo fator em todos os casos; a peça em balanço, que sem isso não para em pé, engasta.
+Onde a peça passa inteira sobre o apoio não há ligação: a viga é contínua. A viga moldada no local segue as regras dela.
+"""
+from __future__ import annotations
+
+import math
+
+from estructo.modelo.elementos import NA_MONTAGEM, PELA_CAPA, SOLTA
+
+ROTULA_NO_PESO = "rotula_no_peso"       # chave da ligação que gira livre só no caso do peso próprio
+PERTO = 1.0                             # m, da articulação informada ao apoio (a tolerância de `articulacao.barra_da_ponta`)
+
+
+def solidarizada(viga) -> bool:
+    if viga.capa_ligacao == PELA_CAPA:
+        return bool(viga.capa_h or viga.capa_alma_h)
+    return viga.capa_ligacao != SOLTA
+
+
+def _informado(viga, s: float, lado: str, comprimento: float) -> dict:
+    """Os fatores dados pelo usuário na ponta da peça junto do apoio em `s`."""
+    perto = [(abs(float(a.get("s", 0.0)) - s), i, a) for i, a in enumerate(viga.articulacoes or [])
+             if isinstance(a, dict) and a.get("lado", "inicio") == lado and abs(float(a.get("s", 0.0)) - s) <= PERTO]
+    achado = dict(min(perto, key=lambda x: x[:2])[2]) if perto else {}
+    na_ponta = s <= PERTO if lado == "inicio" else s >= comprimento - PERTO
+    f = float((viga.fixidez_inicio if lado == "inicio" else viga.fixidez_fim) or 0.0) if na_ponta else 0.0
+    if "flexao" not in achado and 0.0 < f < 1.0:
+        achado["flexao"] = f
+    return achado
+
+
+def ligacoes(edificio, pavimento_id: str, ocorrencia: int, criterios=()) -> dict[str, list[dict]]:
+    """{id da viga pré-moldada: ligações}, na repetição `ocorrencia` da planta. Cada ligação é uma articulação no formato de
+    `Viga.articulacoes`, com a marca `ROTULA_NO_PESO`. A viga moldada no local não aparece."""
+    from estructo.modelo import pecas_pre_moldadas as pc
+    from estructo.modelo.pre_moldado import e_pre_moldado
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    if pav is None or not e_pre_moldado(edificio) or not any(pc._pre_moldada(v) for v in pav.vigas):
+        return {}
+    vertical, lateral, folga = (pc._criterio(f"pre_moldados_{c}", edificio, criterios)
+                                for c in ("engaste_vigas", "engaste_lateral_vigas", "folga_viga"))
+    achada = next(((vista, planta, terminam) for vista, planta, terminam, indices in pc.leituras(edificio, pav)
+                   if ocorrencia in indices), None)
+    if achada is None:
+        return {}
+    saida: dict[str, list[dict]] = {}
+    for viga, entrada, recebem, auxiliar in pc.entradas_da_planta(*achada):
+        entrada = pc.com_as_vigas_de_apoio(viga, entrada, recebem, auxiliar)
+        no_plano = math.cos(entrada.inclinacao) if entrada.inclinacao else 1.0
+        lista = saida[viga.id] = []
+        for p, q, *_corte in pc.vaos_da_viga(viga, entrada, recebem, folga, auxiliar):
+            balanco = pc._em_balanco(entrada, p, q)
+            for ponta, lado, de_la in ((p, "inicio", pc.DEPOIS), (q, "fim", pc.ANTES)):
+                if ponta.apoio is None:
+                    continue
+                if pc._na_ponta(entrada, ponta.k, de_la):
+                    s = 0.0 if lado == "inicio" else entrada.comprimento
+                else:
+                    s = ponta.apoio.centro
+                lista.append(_ligacao(viga, s * no_plano, lado, entrada.comprimento * no_plano, balanco, vertical, lateral))
+    return saida
+
+
+def _ligacao(viga, s: float, lado: str, comprimento: float, balanco: bool, vertical: float, lateral: float) -> dict:
+    dado = _informado(viga, s, lado, comprimento)
+    art = {"s": s, "lado": lado, **{k: dado[k] for k in ("torcao", "translacao") if k in dado}}
+    if not solidarizada(viga):
+        return {**art, "flexao": 0.0, "flexao_lateral": 0.0, ROTULA_NO_PESO: False}
+    na_montagem = viga.capa_ligacao == NA_MONTAGEM
+    preso = na_montagem and balanco
+    return {**art, "flexao": dado.get("flexao", 1.0 if preso else vertical),
+            "flexao_lateral": dado.get("flexao_lateral", 1.0 if preso else lateral), ROTULA_NO_PESO: not na_montagem}

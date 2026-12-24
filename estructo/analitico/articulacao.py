@@ -21,6 +21,7 @@ do TQS N = 0 na ponta e nada na cortante; ela não tem fator, só liga e desliga
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 RESTRICOES = ("flexao", "flexao_lateral", "torcao", "translacao")
 NOMES = {"flexao": "Flexão", "flexao_lateral": "Flexão lateral", "torcao": "Torção", "translacao": "Translação"}
@@ -85,6 +86,34 @@ def molas_e_liberacoes(art: tuple, ponta_j: bool, e: float, g: float, iy: float,
         if kb > 0.0:
             molas.append((gl, f / (1.0 - f) * kb))
     return libs, molas
+
+
+def barra_no_caso_articulado(b):
+    """PRE.6a (ADR-0022): a barra como fica nos casos articulados (peso próprio): a ponta marcada (`rotula_caso_*`) gira
+    livre na flexão vertical, sem a mola, a fixidez nem o momento imposto dos outros casos."""
+    campos: dict = {}
+    for p in ("i", "j"):
+        if not getattr(b, f"rotula_caso_{p}"):
+            continue
+        lib = list(getattr(b, f"liberacoes_{p}"))
+        lib[GL_DA_RESTRICAO["flexao"]] = True
+        campos.update({f"liberacoes_{p}": tuple(lib), f"fixidez_{p}": (), f"momento_imposto_{p}": (), f"rotula_caso_{p}": False})
+        art = getattr(b, f"articulacao_{p}")
+        if art:
+            campos[f"articulacao_{p}"] = (0.0, *art[1:])
+    return replace(b, **campos) if campos else b
+
+
+def no_caso_articulado(snap):
+    """O snapshot com as barras do caso articulado e sem as marcas; o hash fica o do snapshot dado."""
+    barras = tuple(barra_no_caso_articulado(b) for b in snap.barras)
+    return replace(snap, barras=barras) if any(a is not b for a, b in zip(barras, snap.barras)) else snap
+
+
+def ponta_interna(ponta: str) -> dict:
+    """Campos de uma ponta que nasce ao dividir a barra: contínua, sem nada da ligação com o apoio."""
+    return {f"liberacoes_{ponta}": (False,) * 6, f"mola_{ponta}": None, f"fixidez_{ponta}": (), f"articulacao_{ponta}": (),
+            f"momento_imposto_{ponta}": (), f"rotula_caso_{ponta}": False}
 
 
 def barra_da_ponta(intervalos, s: float, lado: str, tolerancia: float = TOLERANCIA_PONTA):

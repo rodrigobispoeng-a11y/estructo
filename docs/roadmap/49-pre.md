@@ -42,6 +42,12 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 - [ ] PRE.6 Ligação no pórtico e na grelha: peso próprio com a viga articulada e o resto com o engaste da ligação, somados; apoio
   excêntrico no consolo por barra rígida; αR calculado ou imposto. Reusa `analitico/articulacao.py`. Antes do código, ADR das
   ligações e etapas `[validação]`. Pronto com a etapa «Acabada» do EST-PRE-01 comparada (tolerâncias da obra-padrão)
+  - [x] ADR-0022, ligações e etapas, adotado pela regra 21 (D-2835)
+  - [x] PRE.6a Peso próprio articulado e o resto com o fator da ligação, no pórtico, na grelha e na transferência; ligação por viga
+    Feito em 24/12/2026: D-2836
+  - [ ] PRE.6b Reação no consolo e na aba por barra rígida, a 0,6667 do comprimento
+  - [ ] PRE.6c Calculadora da ligação (αR, classe, My,lim e fator f) e avisos
+  - [ ] PRE.6d Seção de catálogo, capa (rigidez e peso) e fck da peça na análise
 - [ ] PRE.7 Estabilidade: rigidez de vigas e pilares da NBR 9062, γz e P-Δ com as ligações, deslocamento no topo; aviso quando a
   estabilidade depende só dos pilares engastados na base
 - [ ] PRE.8 Laje alveolar: distribuir painéis no contorno (largura, apoio, recorte, faixa de ajuste), capa, carga só para os apoios

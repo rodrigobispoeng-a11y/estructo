@@ -45,4 +45,4 @@ Aprovado em 11/12/2026: ADR-0017 núcleo geométrico compilado em Rust (PG.R1).
 
 Proposto em 23/12/2026, em uso por ordem do Eng. Rodrigo: ADR-0019 perfil IFC da exportação.
 
-Proposto em 24/12/2026: ADR-0022 ligações e etapas de montagem do edifício pré-moldado (PRE.6).
+Adotado em 24/12/2026 pela regra 21 (padrão do TQS): ADR-0022 ligações e etapas de montagem do edifício pré-moldado (PRE.6).

@@ -1,6 +1,6 @@
 # ADR-0022 — Ligações e etapas de montagem do edifício pré-moldado (PRE.6, PRE.7, PRE.9 e PRE.10)
 
-Estado: Proposto | Data: 24/12/2026 | Gate: frente PRE (antes do código da PRE.6)
+Estado: Adotado pela regra 21 do projeto (padrão igual ao do TQS dispensa consulta; Eng. Rodrigo, 23/12/2026) | Data: 24/12/2026 | Gate: frente PRE (antes do código da PRE.6)
 
 ## Problema
 
@@ -51,13 +51,13 @@ cada operação, a fluência e a retração, não aceita envoltória simples e t
 - Padrão igual ao do TQS (regra 21); o que ficar contra a norma vai para «Rever pela norma».
 - Nada de resultado sem oráculo; a comparação com o TQS depende do EST-PRE-01 (PRE.2, no notebook).
 
-## Escolha proposta: A
+## Escolha: A
 
 **1. Ligação por carga (PRE.6)**
 
 - Viga **solidarizada**: no caso do peso próprio (peça, laje e capa), pontas articuladas; nos outros casos, o fator f da ponta. Dois conjuntos de rigidez no mesmo modelo, casos somados.
 - Viga **não solidarizada**: articulada em todos os casos. Solidarizada é a que tem capa ou a marcada como tal (ligação fixada sem capa, como no TQS).
-- Percentual do peso próprio com a ligação engastada: critério, padrão 0.
+- Percentual do peso próprio com a ligação engastada: critério, padrão 0 (fica para depois da PRE.6a, D-2836).
 - Balanço de viga pré-moldada precisa da marca «solidarizado na montagem»; sem ela, seria mecanismo, e a consistência impede o processamento.
 - A regra vale igual no pórtico e na grelha. A articulação é na flexão vertical; a lateral tem fator próprio, também 0 no padrão.
 - A viga moldada no local do mesmo edifício segue como hoje.
@@ -80,16 +80,16 @@ cada operação, a fluência e a retração, não aceita envoltória simples e t
 
 - Tabela região × etapa: montada até o piso e solidarizada até o piso. Elemento sem região entra em todas. Sugestão inicial da NBR 9062 (11.2.2): até dois pavimentos ou 12 m sem solidarizar.
 - Cada etapa é **deduzida** do edifício, sem cópia dos dados: só os elementos montados, com a ligação daquele momento, no seu próprio pórtico e grelhas. A estrutura acabada é a última.
-- Cargas da etapa: peso próprio sempre; percentual de permanente, variável, vento, temperatura e retração e o desaprumo informados por etapa, com padrão 0 e desaprumo ligado.
+- Cargas da etapa: só o peso próprio no padrão, como no TQS; percentual de permanente, variável, vento, temperatura e retração e o desaprumo informados por etapa. Etapa sem vento nem desaprumo
+  sai com o aviso de que a estabilidade dela não foi conferida.
 - γf das etapas 1,20 em critério. A NBR 8681 pede 1,25 para a capa moldada no local: vai para «Rever pela norma».
 - Estabilidade em cada etapa, por γz ou P-Δ, com as ligações dela (PRE.7).
 - **Dimensionamento** pela envoltória da estrutura acabada e das etapas. Os esforços de uma etapa **não** se somam aos de outra. A memória diz qual etapa governou.
-- Diferenças em relação ao TQS: lá os critérios são copiados para cada etapa, e aqui são os do edifício, com só o fator de engaste e as cargas mudando por etapa; lá a etapa começa só com o peso próprio, e aqui
-  também com o desaprumo, para a estabilidade ser conferida mesmo sem vento (dá para desligar).
+- Os critérios são os do edifício, não uma cópia por etapa; o fator de engaste e as cargas mudam por etapa.
 
 ## Consequências
 
-- PRE.6 em três PRs: (a) peso próprio articulado e fator no pórtico, na grelha e na transferência; (b) barra rígida no consolo e na aba; (c) calculadora da ligação e avisos.
+- PRE.6 em fatias: (a) peso próprio articulado e fator no pórtico, na grelha e na transferência; (b) barra rígida no consolo e na aba; (c) calculadora da ligação e avisos; (d) seção, capa e fck da peça na análise.
 - O pórtico resolve uma matriz a mais (o conjunto do peso próprio). Cada etapa custa perto de um processamento do edifício parcial; tempo e memória são medidos na PRE.10.
 - Com o padrão 0, todo pré-moldado sem fator informado depende dos pilares engastados na base: a PRE.7 avisa.
 - Ligações, vigas e pilares do pré-moldado já processados mudam de resultado e pedem novo processamento.

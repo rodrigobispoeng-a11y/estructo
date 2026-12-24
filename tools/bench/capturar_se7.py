@@ -2,7 +2,7 @@
 
 capturar_se7.py <raiz do repo> <projeto .estr> <pasta de saída>
 
-Acrescenta duas sondagens inventadas ao pavimento dos blocos, processa pelo botão da janela com as molas mínimas pela metade e as máximas em
+Acrescenta duas sondagens inventadas ao pavimento dos blocos e o vento (35 m/s), processa pelo botão da janela com as molas mínimas pela metade e as máximas em
 dobro e grava a janela no botão da faixa, nas três abas e no tema escuro, em escala 2. Rodar com xvfb-run e QT_QPA_PLATFORM=xcb."""
 import os
 import sys
@@ -30,6 +30,7 @@ if __name__ == "__main__":
     aplicar_tema(app)
     projeto = arq.abrir(estr)
     edificio = projeto.edificios[0]
+    edificio.vento.v0 = 35.0
     pav = next(p for p in edificio.pavimentos if p.blocos)
     for nome, x, y, golpes in FUROS:
         pav.sondagens.append(Sondagem(nome, x=x, y=y, cota_boca=0.0, nivel_agua=6.0, nspt=[(float(i + 1), float(n)) for i, n in enumerate(golpes)],
@@ -47,6 +48,7 @@ if __name__ == "__main__":
     capturar("0-antes")
     t = time.perf_counter()
     janela.botao_processar.click()
+    print(janela.modelo.avisos)
     print(f"processado em {time.perf_counter() - t:.1f} s: {janela.estado.text()}", flush=True)
     for aba, nome in enumerate(("1-diagramas", "2-esforcos", "3-molas")):
         janela.abas.setCurrentIndex(aba)

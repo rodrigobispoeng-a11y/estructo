@@ -11,7 +11,7 @@ from estructo.modelo import Criterio
 from estructo.unidades import KN_POR_TF
 from estructo_ui.janelas import interacao_solo_estrutura as ise
 from tests.test_modelo_conjunto_se7 import COMBS, quatro, resolver
-from tests.test_portico_molas_reacoes_se3e import PESO
+from tests.test_portico_molas_reacoes_se3e import PESO, criterio
 
 FORCAS = {"PP": [(0.0, 1000.0)], "Variável": [(30.0, 200.0)]}
 
@@ -50,10 +50,10 @@ def test_processar_mostra_blocos_estacas_e_molas(app):
     assert j.tabela_molas.rowCount() == len(j.modelo.fuste(e.id, 0).nos)
     no = j.modelo.fuste(e.id, 0).nos[3]
     assert linha(j.tabela_molas, 3)[3:] == [un.formatar_numero(k / KN_POR_TF, 0) for k in (no.kz, no.kh)]
-    menor, maior = j.figura.extremos(ise.DIAGRAMAS[0])
+    _menor, maior = j.figura.extremos(ise.DIAGRAMAS[0])
     assert maior == pytest.approx(max(float(j.modelo.esforcos(e.id, c.nome)[0].n.max()) for c in COMBS[:2]) / KN_POR_TF)
     j.combinacao.setCurrentIndex(j.combinacao.findData("ELU2"))
-    menor, maior = j.figura.extremos(ise.DIAGRAMAS[0])
+    _menor, maior = j.figura.extremos(ise.DIAGRAMAS[0])
     assert maior == pytest.approx(float(j.modelo.esforcos(e.id, "ELU2")[0].n.max()) / KN_POR_TF)
     assert {linha(j.tabela_extremos, i)[4] for i in range(j.tabela_extremos.rowCount())} == {"ELU2"}
     assert "alinhamento" not in j.avisos.text()                      # quatro estacas em duas direções
@@ -118,3 +118,54 @@ def test_botao_da_etapa_analise(app, tmp_path):
     janela_.close()
     j.pilha_configuracoes.setClean()
     j.close()
+
+
+def test_avisos_do_portico_tiram_o_verde(app):
+    ed, projeto, j = janela()
+    base = resolver(FORCAS)
+    j.calcular = lambda: mc.calcular(projeto, ed, lambda p, e: (*base(p, e)[:3], ["VENTO-X: grelha fora da transferência", "DESAPRUMO: θa"]))
+    j.processar()
+    assert "avisos do pórtico" in j.estado.text() and "Pórtico: grelha fora" in j.avisos.text() and "θa" not in j.avisos.text()
+
+
+def test_modelo_mudado_fora_vence_o_resultado(app):
+    ed, projeto, j = janela()
+    j.processar()
+    projeto.registrar_alteracao()                                    # nada do que o cálculo lê mudou
+    j.conferir_modelo()
+    assert "atende" in j.estado.text()
+    j.botao_agregar.click()                                          # agregar não vence o resultado
+    projeto.registrar_alteracao()
+    j.conferir_modelo()
+    assert "atende" in j.estado.text()
+    ed.pavimentos[0].blocos[0].altura *= 2.0
+    projeto.registrar_alteracao()
+    j.conferir_modelo()
+    assert "modelo mudou" in j.estado.text()
+    j.processar()
+    assert "atende" in j.estado.text()
+    ed.pavimentos[0].sondagens[0].nspt[3] = (4.0, 50.0)
+    projeto.registrar_alteracao()
+    j.conferir_modelo()
+    assert "modelo mudou" in j.estado.text()
+
+
+def test_criterio_mudado_fora_nao_se_perde(app):
+    ed, projeto, j = janela()
+    j.processar()
+    j.voltas.setValue(2)                                             # mexido aqui, sem processar
+    criterio(projeto, ed, "portico_molas_vertical_minimo", 0.5)      # mudado na central de critérios
+    projeto.registrar_alteracao()
+    j.conferir_modelo()
+    assert j.fatores["portico_molas_vertical_minimo"].value() == 0.5 and j.voltas.value() == 2 and "Processar" in j.estado.text()
+    j.processar()
+    assert valor(projeto, ed, "portico_molas_vertical_minimo") == 0.5 and valor(projeto, ed, "portico_molas_iteracoes") == 2
+
+
+def test_desagregar_devolve_a_base_anterior(app):
+    ed, projeto, j = janela()
+    projeto.criterios.append(Criterio(ise.BASE_PORTICO, 1.0, "escritório"))
+    projeto.criterios[:] = [c for c in projeto.criterios if not (c.chave == ise.BASE_PORTICO and c.escopo == "edifício")]
+    j.botao_agregar.click()
+    j.botao_agregar.click()
+    assert valor(projeto, ed, ise.BASE_PORTICO) == 1.0

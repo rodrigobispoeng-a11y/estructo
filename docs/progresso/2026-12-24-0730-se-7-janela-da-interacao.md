@@ -7,4 +7,5 @@
 - Cálculo sem Qt em `interacao/modelo_conjunto.py`; o peso do bloco entra nos esforços (nota na D-2797).
 - Bloco sem sondagem ou fora do alcance aparece na lista com o motivo; as sapatas seguem com a base dos critérios.
 - Capturas: `tools/bench/capturar_se7.py`, `docs/capturas/SE.7.png`. Exemplo com 3 blocos e 12 pilares: 18 s, quase tudo do pórtico.
+- O resultado fica marcado como vencido quando o modelo ou os critérios mudam com a janela aberta; os avisos do pórtico aparecem nela.
 - Pendente: SE.7b (sondagem por bloco, camada × linha da tabela, editor) e SE.8 (relatórios e armadura do fuste).

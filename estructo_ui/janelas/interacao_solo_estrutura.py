@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import copy
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -44,7 +44,7 @@ from estructo_ui.janelas.figura_fuste import DIAGRAMAS, FiguraFuste
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, pintar
 
-BASE_PORTICO = "portico_molas_dos_blocos"
+BASE_PORTICO = mc.BASE_DO_PORTICO
 SONDAGENS, VOLTAS = "portico_molas_sondagens", "portico_molas_iteracoes"
 OPCOES_SONDAGENS = ("Média ponderada das duas mais próximas", "Média ponderada de todas", "Média simples de todas", "A mais próxima")
 MODELOS = ((mbl.MINIMO, "Molas mínimas"), (mbl.MAXIMO, "Molas máximas"), (mbl.PORTICO, "Pórtico"))
@@ -103,8 +103,14 @@ class JanelaInteracao(QDialog):
         fechar.clicked.connect(self.accept)
         rodape.addWidget(fechar)
         coluna.addLayout(rodape)
+        self._lidos: dict[str, float] = {}                         # os critérios como estavam na última leitura do projeto
+        self._base_anterior = float(mbl.NAO)                       # a da base dos blocos antes de agregar
+        self._chave, self._vencido, self._revisao = None, False, projeto.revisao
         self._ler_criterios()
         self._mostrar()
+        relogio = QTimer(self)                                     # a janela não é modal: o modelo pode mudar com ela aberta
+        relogio.timeout.connect(self.conferir_modelo)
+        relogio.start(700)
 
     # --- montagem -------------------------------------------------------------------------------------------------
     def _painel_criterios(self) -> QWidget:
@@ -118,7 +124,7 @@ class JanelaInteracao(QDialog):
         self.botao_processar.clicked.connect(self.processar)
         self.botao_agregar = self._botao("agregarInteracao", "interacao_solo", "Agregar\nao pórtico",
                                          "Ligado: o pórtico do edifício passa a usar estas fundações, com as molas do solo a cada metro, em "
-                                         "todos os cálculos. Desligado: a base volta à dos critérios.")
+                                         "todos os cálculos. Desligado: a base volta à de antes.")
         self.botao_agregar.setCheckable(True)
         self.botao_agregar.clicked.connect(self._agregar)
         botoes.addWidget(self.botao_processar)
@@ -292,26 +298,42 @@ class JanelaInteracao(QDialog):
         campos = (self.sondagens, self.voltas, *self.fatores.values())
         for campo in campos:
             campo.blockSignals(True)
-        self.sondagens.setCurrentIndex(round(self._valor(SONDAGENS)))
-        self.voltas.setValue(round(self._valor(VOLTAS)))
+        mudados = self.valores()                                  # o que o engenheiro já mexeu e ainda não processou fica
+        self._lidos = {k: self._valor(k) for k in CHAVES}
+        tela = {**self._lidos, **mudados}
+        self.sondagens.setCurrentIndex(round(tela[SONDAGENS]))
+        self.voltas.setValue(round(tela[VOLTAS]))
         for chave, campo in self.fatores.items():
-            campo.setValue(self._valor(chave))
+            campo.setValue(tela[chave])
         for campo in campos:
             campo.blockSignals(False)
         self.botao_agregar.setChecked(round(self._valor(BASE_PORTICO)) == mbl.DISCRETIZADA)
 
     def valores(self) -> dict[str, float]:
-        """Os critérios da tela que diferem dos do projeto."""
+        """Os critérios mexidos na tela desde a última leitura do projeto."""
+        if not self._lidos:
+            return {}
         tela = {SONDAGENS: float(self.sondagens.currentIndex()), VOLTAS: float(self.voltas.value()),
                 **{k: round(c.value(), 2) for k, c in self.fatores.items()}}
-        return {k: v for k, v in tela.items() if v != self._valor(k)}
+        return {k: v for k, v in tela.items() if v != self._lidos[k]}
+
+    def conferir_modelo(self) -> None:
+        """Relê os critérios e marca o resultado como vencido quando o projeto muda fora da janela."""
+        if self.projeto.revisao == self._revisao:
+            return
+        self._revisao = self.projeto.revisao
+        self._ler_criterios()
+        self._vencido = self.modelo is not None and (self._chave is None or mc.chave(self.projeto, self.edificio) != self._chave)
+        self._mudou()
+        self._rodape()
 
     def _mudou(self, *_a) -> None:
-        self._estado("Critérios alterados: clique em Processar o conjunto." if self.modelo is not None and self.valores() else "")
+        self._estado("" if self.modelo is None else "Critérios alterados: clique em Processar o conjunto." if self.valores() else
+                     "O modelo mudou depois do processamento: clique em Processar o conjunto." if self._vencido else "")
 
     def _estado(self, texto: str = "", cor: str = "") -> None:
         if not texto and self.modelo is not None:
-            n = sum(e.situacao != mc.ATENDE for e in self.modelo.elementos)
+            n, fora = sum(e.situacao != mc.ATENDE for e in self.modelo.elementos), len(self.modelo.fora)
             total = len(self.modelo.elementos)
             if not total:
                 texto, cor = "Nenhum bloco ficou com as molas do solo: veja os avisos.", "ambar"
@@ -320,6 +342,11 @@ class JanelaInteracao(QDialog):
             else:
                 texto, cor = (f"Os {total} blocos atendem à carga admissível e ao recalque." if total > 1 else
                               "O bloco atende à carga admissível e ao recalque."), "verde_ok"
+                if fora or self.modelo.avisos:
+                    cor = "ambar"
+                    texto += " Falta conferir: " + " e ".join(
+                        ([f"{fora} " + ("bloco fora" if fora == 1 else "blocos fora") + " do cálculo"] if fora else [])
+                        + (["os avisos do pórtico"] if self.modelo.avisos else [])) + "."
         elif not texto:
             texto = "Confira os critérios e clique em Processar o conjunto."
         self.estado.setText(texto)
@@ -330,7 +357,11 @@ class JanelaInteracao(QDialog):
         novos = self.valores()
         if novos and self.configurar is not None:
             self.configurar(criterios_com(self.projeto, self.edificio, novos))
+        self._lidos = {}
+        self._ler_criterios()
+        self._vencido, self._revisao = False, self.projeto.revisao
         try:
+            self._chave = mc.chave(self.projeto, self.edificio)
             modelo = self.calcular()
         except Exception as erro:                                 # falta de dado ou pórtico que não resolve: a mensagem fica na janela
             self.modelo = None
@@ -341,8 +372,11 @@ class JanelaInteracao(QDialog):
         self._mostrar()
 
     def _agregar(self, ligado: bool) -> None:
+        if ligado:
+            self._base_anterior = self._valor(BASE_PORTICO)
         if self.configurar is not None:
-            self.configurar(criterios_com(self.projeto, self.edificio, {BASE_PORTICO: float(mbl.DISCRETIZADA if ligado else mbl.NAO)}))
+            self.configurar(criterios_com(self.projeto, self.edificio, {BASE_PORTICO: float(mbl.DISCRETIZADA) if ligado else
+                                                                       self._base_anterior}))
         self.botao_agregar.setChecked(round(self._valor(BASE_PORTICO)) == mbl.DISCRETIZADA)
         self._rodape()
 
@@ -379,6 +413,7 @@ class JanelaInteracao(QDialog):
             for ident, texto in m.fora:
                 linhas.append(((nomes.get(ident, "—"), *["—"] * 7, "Base dos critérios"), "", CORES.ambar, texto))
                 avisos.append(texto)
+            avisos += [f"Pórtico: {a}" for a in m.avisos]
             avisos += [f"{', '.join(blocos)}: {a}" for a, blocos in por_aviso.items()]
             self.combinacao.addItems([n for n, _f in ENVOLTORIAS])
             for c in m.combinacoes:
@@ -409,6 +444,8 @@ class JanelaInteracao(QDialog):
             razao = max(capacidade.verificar_estaca(e.capacidade, q).carga for q in (s.nk_max, s.nk_min))
             linhas.append(((s.nome, _n(100 * s.x, 0), _n(100 * s.y, 0), _forca(s.nk_max), _forca(s.nk_min), _n(razao, 2),
                             _n(1000 * s.recalque, 1)), i, CORES.vermelho if s.recalque > capacidade.RECALQUE_LIMITE else None,
+                           ("Recalque acima de 20 mm. " if s.recalque > capacidade.RECALQUE_LIMITE else "")
+                           + ("Carga acima da admissível. " if razao > 1.0 + 1e-9 else "") +
                            f"Maior carga na {s.combinacao}"))
         self.titulo_estacas.setText(f"Estacas do bloco {e.nome}" if e is not None else "Estacas")
         self._preencher(self.tabela_estacas, ("Estaca", "X\n(cm)", "Y\n(cm)", f"Nk máx.\n({f})", f"Nk mín.\n({f})", "Nk/Adm.",

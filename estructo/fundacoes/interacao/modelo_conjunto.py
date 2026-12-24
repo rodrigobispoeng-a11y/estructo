@@ -10,6 +10,7 @@ peso próprio na combinação. O peso das estacas e a majoração da 2ª ordem g
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -22,6 +23,8 @@ PESO_DO_BLOCO = "Peso do bloco"
 PESO_PROPRIO = "PP"                       # o caso do pórtico cujo coeficiente o peso do bloco segue
 ESFORCOS = ("n", "vx", "vy", "mx", "my", "ux", "uy", "recalque")
 ATENDE = "Atende"
+BASE_DO_PORTICO = "portico_molas_dos_blocos"
+INFORMATIVOS = ("DESAPRUMO",)             # avisos do pórtico que só contam o que foi feito
 ISOLADA = "Estaca isolada ou em um único alinhamento"     # começo do aviso da estaca calculada sozinha (`fundacalc.calculo`)
 
 
@@ -90,10 +93,11 @@ class Extremo:
 class ModeloConjunto:
     """O resultado de `calcular`. `modelos`: os de molas calculados; só o de mínimas quando os fatores dos dois são iguais."""
 
-    def __init__(self, elementos, fora, combinacoes, fundacoes, sapatas: int):
+    def __init__(self, elementos, fora, combinacoes, fundacoes, sapatas: int, avisos=()):
         self.elementos: tuple[Elemento, ...] = tuple(elementos)
         self.fora: tuple[tuple[str, str], ...] = tuple(fora)        # (id do bloco, o aviso) dos que ficam com a base dos critérios
         self.combinacoes = tuple(combinacoes)
+        self.avisos: tuple[str, ...] = tuple(avisos)                # do pórtico: carga que não chegou, vento, combinações
         self.sapatas = sapatas                                      # as que ficam com a base dos critérios
         self._fundacoes = fundacoes                                 # {modelo: {bloco: (fundação, {caso: deslocamentos do nó})}}
         self._guardados: dict = {}
@@ -162,11 +166,20 @@ def com_fundacao_discretizada(projeto, edificio):
     """O próprio projeto, se o critério dele já é esse; senão, uma cópia rasa com ele. O original não muda."""
     from estructo.criterios import valor_efetivo
     from estructo.modelo import Criterio
-    chave = "portico_molas_dos_blocos"
+    chave = BASE_DO_PORTICO
     if round(float(valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor)) == mbl.DISCRETIZADA:
         return projeto
     outros = [c for c in projeto.criterios if not (c.chave == chave and c.escopo == "edifício" and c.alvo == edificio.id)]
     return replace(projeto, criterios=[*outros, Criterio(chave, float(mbl.DISCRETIZADA), "edifício", edificio.id)])
+
+
+def chave(projeto, edificio) -> str | None:
+    """O conteúdo do modelo de que o resultado depende (`execucao_global.chave_do_portico`), agregada a fundação ou não. None: não se sabe."""
+    from estructo.execucao_global import chave_do_portico
+    from estructo.modelo import Criterio
+    outros = [replace(c, id="", autor="", data="") for c in projeto.criterios if c.chave != BASE_DO_PORTICO]
+    fixo = Criterio(BASE_DO_PORTICO, float(mbl.DISCRETIZADA), "edifício", edificio.id, id="")
+    return chave_do_portico(replace(projeto, criterios=[*outros, fixo]), edificio)
 
 
 def _deslocamentos_do_peso(fundacao, peso: float) -> np.ndarray:
@@ -221,7 +234,8 @@ def calcular(projeto, edificio, resolver=None) -> ModeloConjunto:
     fora = [(d.elemento_id, d.mensagem) for d in snap.diagnosticos if d.codigo == mbl.CODIGO and d.elemento_id not in dentro]
     completas = [c for c in combinacoes if all(k in next(iter(p.values()))[1] for p in fundacoes.values() if p for k, _g in c.parcelas)]
     sapatas = sum(len(getattr(pav, "sapatas", ()) or ()) for pav in edificio.pavimentos)
-    modelo = ModeloConjunto((), fora, completas, fundacoes, sapatas)
+    avisos = [re.sub(r"^[A-Z0-9-]+: ", "", a) for a in portico[3] if not a.startswith(INFORMATIVOS)]
+    modelo = ModeloConjunto((), fora, completas, fundacoes, sapatas, avisos)
     primeiro = next(iter(fundacoes.values()))
     modelo.elementos = tuple(sorted((_elemento(edificio, pav, b, todas[b.id], primeiro[b.id][0], cargas.get(b.id), modelo)
                                      for pav, b in blocos), key=lambda e: e.nome))

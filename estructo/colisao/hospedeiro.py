@@ -199,6 +199,21 @@ class Prisma:
         return saida
 
 
+@dataclass(frozen=True)
+class MalhaDeVista:
+    """Concreto que não é prisma (a laje helicoidal, K.9d6): aparece na vista e fica fora das verificações C3 a C5, que pedem prismas."""
+    id: str
+    vertices: tuple                    # ((x, y, z), ...) m
+    triangulos: tuple                  # anti-horários vistos de fora
+    arestas: tuple = ()
+    cobrimento: float = 0.025
+    papel: str = "laje"
+
+
+def prismas(hospedeiros) -> list:
+    return [h for h in hospedeiros if not isinstance(h, MalhaDeVista)]
+
+
 # --- faces externas ----------------------------------------------------------------------------------------------
 @dataclass
 class Face:

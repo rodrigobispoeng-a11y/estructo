@@ -48,13 +48,13 @@ def _maior(proj, ed, piso, pilar):
 
 @pytest.mark.parametrize("caso", sorted(TQS))
 def test_forca_e_momentos_como_o_tqs(resolvido, caso):
-    """Característicos do pilar mais carregado (todas permanentes e variáveis): força a 3,5 %; o vetor momento a 5 % ou a
+    """Característicos do pilar mais carregado (todas permanentes e variáveis): força a 2,5 % (34 dos 36 a 2 %); o vetor momento a 5 % ou a
     0,25 tf·m, o que for maior (com a grelha do pavimento faltavam até 60 %). O P3, circular com a linha da malha tangente ao
     círculo, fica a até 0,65 tf·m, quase tudo no momento menor (resto conhecido, D-2739)."""
     proj, ed, _portico = resolvido
     f, mx, my = _maior(proj, ed, *caso)
     ft, mxt, myt = TQS[caso][:3]
-    assert f == pytest.approx(ft, rel=0.035)
+    assert f == pytest.approx(ft, rel=0.025)
     tolerancia = 0.70 if caso[1] == "P3" else max(0.25, 0.05 * math.hypot(mxt, myt))
     assert math.hypot(mx - mxt, my - myt) <= tolerancia
 
@@ -140,6 +140,29 @@ def test_sem_o_portico_a_grelha_entra_com_aviso(resolvido, monkeypatch):
     lista, origem = dm.esforcos_da_puncao(proj, ed, pav.id, vp.resolver_grelha(proj, ed, pav.id), _pilar(ed, "P6"),
                                           (6.0, 5.0), avisos=avisos, do_portico={})
     assert origem == "grelha do pavimento" and lista and "D-2739" in avisos[0]
+
+
+def test_pilar_de_secao_nao_suportada_so_tira_ele_mesmo(resolvido):
+    """Revisão de 24/12: um pilar trapezoidal derrubava a punção da planta e deixava os outros na grelha."""
+    original, _ed, portico = resolvido
+    proj = pickle.loads(pickle.dumps(original))              # os mesmos ids do pórtico do módulo
+    ed = proj.edificios[0]
+    p6 = _pilar(ed, "P6")
+    p6.forma = "Poligonal"
+    for lance in p6.lances:
+        lance.poligono = [(-0.3, -0.2), (0.3, -0.2), (0.2, 0.2), (-0.2, 0.2)]
+    dp.guardar(proj, ed, portico)
+    pav = _pavimento(ed, "Piso 1")
+    feitos, avisos = dm.processar_pavimento(proj, ed, pav.id)
+    assert len(feitos) == 11 and {r.esforcos_de for r in feitos} == {"pórtico espacial"}
+    assert any("P6" in a for a in avisos)
+
+
+def test_falha_no_calculo_vale_como_sem_portico(monkeypatch):
+    proj = obra.projeto_puncao()
+    ed = proj.edificios[0]
+    monkeypatch.setattr(dp, "calcular", lambda *_a: 1 / 0)
+    assert dp.guardar(proj, ed, object()) is None and dp.em_dia(proj, ed)
 
 
 # --- malha e ligações que levaram o pórtico aos valores do TQS -----------------------------------------------------------

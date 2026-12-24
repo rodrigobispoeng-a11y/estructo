@@ -23,7 +23,7 @@ from estructo.fundacoes.blocos import cargas as cb
 
 CRITERIO = "puncao_esforcos_do_portico"
 ATRIBUTO = "_puncao_do_portico"          # no Projeto: {id do edifício: (chave do modelo, {planta: {pilar: [...]}})}
-SEM_PORTICO = ("esforços da punção pela grelha do pavimento, porque o pórtico espacial não foi resolvido; no Modelo VI os "
+SEM_PORTICO = ("esforços da punção pela grelha do pavimento, sem os do pórtico espacial neste pilar; no Modelo VI os "
                "momentos da grelha costumam ser menores que os do pórtico (D-2739)")
 
 
@@ -79,8 +79,12 @@ def calcular(projeto, edificio, portico) -> dict:
     for pav in edificio.pavimentos:
         for p in dm.pilares_candidatos(edificio, pav) if pav.lajes and vale(projeto, edificio, pav.id) else ():
             poli, lance = dm.secao_do_pilar(edificio, pav, p)
-            if not dm.vigas_no_pilar(pav, poli):
+            if dm.vigas_no_pilar(pav, poli):
+                continue
+            try:
                 centros[pav.id, p.id] = dm.pilar_calcpunc(p, poli, lance)[1]
+            except dm.ErroPuncao:                    # seção sem verificação: só esse pilar fica fora, com o aviso dela
+                continue
     if not centros:
         return {}
     snap, resultados, combs, _avisos = portico
@@ -115,11 +119,15 @@ def calcular(projeto, edificio, portico) -> dict:
 # --- guardados no projeto ----------------------------------------------------------------------------------------------
 def guardar(projeto, edificio, portico) -> dict | None:
     """Calcula e guarda com a chave do modelo; `portico` None (não resolvido) também fica guardado, para a punção não
-    tentar resolvê-lo de novo em cada planta."""
+    tentar resolvê-lo de novo em cada planta. O cálculo que falha vale como sem o pórtico, e não derruba quem chama (as
+    lajes, as vigas e o global)."""
     if not vale_no_edificio(projeto, edificio):
         return None
     from estructo import execucao_global as eg
-    dados = calcular(projeto, edificio, portico) if portico is not None else None
+    try:
+        dados = calcular(projeto, edificio, portico) if portico is not None else None
+    except Exception:                    # noqa: BLE001 (a punção fica na grelha, avisada)
+        dados = None
     todos = dict(projeto.__dict__.get(ATRIBUTO) or {})
     todos[edificio.id] = (eg.chave_do_portico(projeto, edificio), dados)
     projeto.__dict__[ATRIBUTO] = todos

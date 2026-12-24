@@ -1703,13 +1703,10 @@ def _guardar_esforcos_da_puncao(projeto, edificio, portico, falhou: bool = False
     from estructo.puncao import do_portico as dp
     if dp.em_dia(projeto, edificio):
         return
-    try:
-        if portico is None and not falhou:
-            dp.garantir(projeto, edificio)
-        else:
-            dp.guardar(projeto, edificio, None if falhou else portico)
-    except Exception:                                # noqa: BLE001 (a planta de lajes sai com a grelha, avisada)
-        dp.guardar(projeto, edificio, None)
+    if portico is None and not falhou:
+        dp.garantir(projeto, edificio)
+    else:
+        dp.guardar(projeto, edificio, None if falhou else portico)
 
 
 def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar, processos: int = 1) -> None:

@@ -23,6 +23,37 @@ def piso_1():
     return _laje(grelha.gerar(proj, ed, next(p.id for p in ed.pavimentos if p.nome == "Piso 1")))
 
 
+def test_nenhuma_barra_solta_no_piso_1():
+    """Revisão de 24/12: o toco de 2 cm entre o bordo e o P3 circular ficava solto da laje (K6-DESCONEXO)."""
+    proj = obra.projeto_puncao()
+    ed = proj.edificios[0]
+    s = grelha.gerar(proj, ed, next(p.id for p in ed.pavimentos if p.nome == "Piso 1"))
+    pai = {n.id: n.id for n in s.nos}
+
+    def raiz(n):
+        while pai[n] != n:
+            n = pai[n]
+        return n
+    for b in s.barras:
+        pai[raiz(b.no_i)] = raiz(b.no_j)
+    assert len({raiz(n) for b in s.barras for n in (b.no_i, b.no_j)}) == 1
+
+
+def test_a_laje_sobre_base_elastica_fica_com_a_malha_dela():
+    """D-2817: o critério do bordo livre não muda nada na laje sobre o solo."""
+    from estructo.modelo import Criterio
+    contas = []
+    for valor in (1.0, 0.0):
+        proj = obra.projeto_puncao()
+        ed = proj.edificios[0]
+        piso = next(p for p in ed.pavimentos if p.nome == "Piso 1")
+        piso.lajes[0].base_elastica_kv = 20000.0
+        proj.criterios.append(Criterio("grelha_bordo_livre_tqs", valor, "edifício", ed.id))
+        contas.append(sorted((round(i.x, 4), round(i.y, 4), round(j.x, 4), round(j.y, 4))
+                             for _b, i, j in _laje(grelha.gerar(proj, ed, piso.id))))
+    assert contas[0] == contas[1]
+
+
 def _linha(barras, eixo, c):
     """Trechos da linha, de ponta a ponta, na outra coordenada."""
     outro = "y" if eixo == "x" else "x"

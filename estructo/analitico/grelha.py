@@ -1310,7 +1310,8 @@ class _Gerador:
                         self.dmin if direcao in malha else 0.0, so_inclinados,
                         faces_que_tiram if direcao in malha else ())
                     if self._bordo_tqs:
-                        trechos[direcao][c] = self.sem_o_bordo_livre(direcao, c, trechos[direcao][c], contorno)
+                        trechos[direcao][c] = self.sem_toco_do_bordo_ao_pilar(direcao, c, self.sem_o_bordo_livre(
+                            direcao, c, trechos[direcao][c], contorno), contorno)
                     trechos[direcao][c] = self.trechos_do_pilar(direcao, c, trechos[direcao][c])
                     if direcao in malha and self._nerv is None:      # só a malha da maciça (nervura é física, D-2101)
                         trechos[direcao][c] = self.sem_toco_junto_ao_pilar(direcao, c, trechos[direcao][c], contorno)
@@ -1582,6 +1583,22 @@ class _Gerador:
                 novos += [(u, v) for u, v in ((t0, i0), (i1, t1)) if v - u > pg.TOL]
             trechos = novos
         return trechos
+
+    def sem_toco_do_bordo_ao_pilar(self, direcao, c, trechos, contorno) -> list[tuple[float, float]]:
+        """Sem a barra do bordo livre, o trecho de poucos centímetros entre ele e o pilar não cruza nada e ficava solto da
+        laje (P3 circular do EST-OP-LAJES-PUN, 2 cm em x = 11,90). Sai o menor que `grelha_distancia_contorno`."""
+        p0, d = _reta(direcao, c)
+
+        def no_bordo(t):
+            q = (p0[0] + t * d[0], p0[1] + t * d[1])
+            return pg.ponto_no_poligono(q, contorno) == pg.BORDA
+
+        def no_pilar(t, sentido):
+            q = (p0[0] + (t + sentido * 1e-3) * d[0], p0[1] + (t + sentido * 1e-3) * d[1])
+            return any(pg.ponto_no_poligono(q, poli) == pg.DENTRO for _p, poli, _c in self.pilares)
+        limite = self.p("grelha_distancia_contorno")
+        return [(a, b) for a, b in trechos if not (b - a < limite and (
+            no_bordo(a) and no_pilar(b, 1.0) or no_bordo(b) and no_pilar(a, -1.0)))]
 
     def _bordo_livre_no_meio(self, p0, d, t, delta: float = 1e-3) -> bool:
         """Num dos lados do ponto t da reta não há laje, viga nem muro."""
@@ -3441,7 +3458,7 @@ class _Gerador:
             return self.p("grelha_comprimento_plastificado_trelicada")
         if macico and no_face in self._g11_pilar and self.p("grelha_ponta_plastificada_pilar_g11") >= 0.5 and \
                 self.p("grelha_plastifica_lajes_pilar") >= 0.5 and (
-                    self.p("grelha_bordo_livre_tqs") >= 0.5 or self._viga_no_pilar(*self._g11_pilar[no_face])) and \
+                    self._bordo_tqs or self._viga_no_pilar(*self._g11_pilar[no_face])) and \
                 (self.p("grelha_ponta_g11_com_nervurada") >= 0.5 or not self._planta_com_nervurada()):
             return max(0.0, self.p("grelha_comprimento_plastificado_pilar"))
         return 0.0

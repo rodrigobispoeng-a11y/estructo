@@ -27,7 +27,6 @@ from __future__ import annotations
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 import math
 from functools import wraps
-from dataclasses import asdict
 
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.desenho import documento as dd
@@ -709,7 +708,7 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = ESCALA,
     doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=bloco.id, escala=escala,
                               niveis=[dd.NivelDesenho(n, nome) for n, nome in NIVEIS], objetos=f.objetos)
     doc.aplicacao = {"tipo": "bloco", "formato": FORMATO_ESCRITORIO, "escala": escala,
-                     "dados": bloco_para_dict(bloco), "pecas": [asdict(p) for p in arm.pecas],
+                     "dados": bloco_para_dict(bloco), "pecas": ar.pecas_para_dict(arm),
                      "folgas_3d": arm.folgas_3d,
                      "objetos": [o.id for o in doc.objetos]}
     return doc

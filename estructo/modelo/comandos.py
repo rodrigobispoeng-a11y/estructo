@@ -353,7 +353,7 @@ FORA_DA_COPIA = {
     "Muro": {"pontos", "lado_aterro"},                  # P.6c1: o lugar e o lado do aterro são da planta
     "CortinaEstacas": {"pontos", "lado_contido"},       # P.6h1: como o muro
     "Parede": {"pontos"},                               # PS.3: o lugar da parede é da planta
-    "Piscina": {"paredes", "lajes", "escadas", "enchimentos"},   # PS.3: os elementos são do lugar
+    "Piscina": {"paredes", "lajes", "escadas", "enchimentos", "aberturas", "barras_adotadas"},   # PS.3: os elementos são do lugar
     "Sondagem": {"x", "y", "nspt", "camadas", "nivel_agua", "seco", "fonte", "cota_boca"},   # P.17f: o furo é do lugar
 }
 
@@ -3086,14 +3086,15 @@ def diferenca_entre(antes, depois, descricao: str) -> Diferenca:
                      apagados=tuple(apagados))
 
 
+_LISTAS_DA_PLANTA = tuple(lista for t, lista in LISTAS.items() if t not in DO_EDIFICIO)
+
+
 def _containers(edificio) -> list[list]:
     listas = [getattr(edificio, LISTAS[t]) for t in DO_EDIFICIO]      # pilares, eixos, documentos e vistas (P.7a)
+    # RS.4 (23/12/2026): todas as listas de `LISTAS`; a enumeração à mão deixava de fora paredes, piscinas, alinhamentos e
+    # os tipos da laje protendida, e o comando recusado os deixava no modelo
     for pav in edificio.pavimentos:
-        listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
-                   pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca, pav.cortinas, pav.consolos,
-                   pav.sondagens,
-                   pav.cargas_pontuais,
-                   pav.cargas_cobertura, pav.impactos_pilar, pav.cargas_reservatorio, pav.cargas_empuxo]
+        listas += [getattr(pav, lista) for lista in _LISTAS_DA_PLANTA]
     return listas
 
 

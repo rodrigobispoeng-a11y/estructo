@@ -141,7 +141,7 @@ def assinatura(projeto, edificio, pavimento_id: str, ocorrencia: int, memo: dict
     g.ler_vigas()
     mesas = _fixo({v: [(s0, s1, s.id) for s0, s1, s in trechos] for v, trechos in g.mesas_do_portico().items()})
     tudo = (_excecoes(edificio, pavimento_id, ocorrencia), pilares, mesas,
-            _fixo([(v.id, g.ligacoes_da_peca(v)) for v in pav.vigas]), _cargas(edificio, somar(ocorrencia)), escadas)
+            _fixo([(v.id, g.ligacoes_da_planta().get(v.id)) for v in pav.vigas]), _cargas(edificio, somar(ocorrencia)), escadas)
     return hashlib.sha256(repr(tudo).encode("utf-8")).hexdigest()
 
 

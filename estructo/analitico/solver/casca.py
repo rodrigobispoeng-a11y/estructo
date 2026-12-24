@@ -16,7 +16,9 @@ Formulação, no plano médio do elemento (eixos locais abaixo):
   piora com o refino). A ligação barra–parede no plano é feita no S.7b por elos rígidos distribuídos na altura da
   seção (ADR-0012). FATOR_DRILLING = 1e-3: penalidade pequena, escolhida pelo teste da viga-parede em balanço; com
   γ = G (fator 1) a penalidade, integrada em 2 × 2 com θz bilinear, trava a membrana (a viga-parede dá 0,0317 m contra
-  0,1081 m do oráculo; com 0,1·G, 0,0866 m); com 1e-3 dá 0,1071 m (test_casca_s7b0).
+  0,1081 m do oráculo; com 0,1·G, 0,0866 m); com 1e-3 dá 0,1071 m (test_casca_s7b0). Na superfície torcida (helicoide) os
+  momentos têm componente normal à casca, que só esta penalidade equilibra: com 1e-3 o giro sai grande e a flexão erra
+  12 %, sem melhorar com o refino. Lá vale γ = G, o da literatura, por `Casca.drilling` (K.9d2, D-2725).
 - Integração de Gauss 2 × 2 em todos os termos.
 - S.7b2: apoio elástico de Winkler distribuído (kh no plano, kv na normal, kN/m³), com a matriz consistente
   ∫ Nᵀ·k·N dA (Bathe, 2014, seção 4.2.1, a mesma forma da matriz de massa consistente). A mola concentrada nos nós por
@@ -64,6 +66,7 @@ class Casca:
     kh: float = 0.0                         # S.7b2: apoio elástico (Winkler) no plano, kN/m³, em u e v locais
     kv: float = 0.0                         # S.7b2: apoio elástico normal, kN/m³, em w local
     empenada: bool = False                  # K.9d1: aceita o quadrilátero empenado, com o braço rígido nó → plano médio
+    drilling: float | None = None           # K.9d2: γ/G do giro no plano; None = FATOR_DRILLING (parede plana)
 
 
 def eixos(x: np.ndarray) -> np.ndarray:
@@ -112,7 +115,7 @@ class _Local:
         self.dm = fm * e * t * base
         self.db = ff * e * t ** 3 / 12 * base
         self.ds = ff * KAPPA * g * t * np.eye(2)
-        self.kd = fm * FATOR_DRILLING * g * t
+        self.kd = fm * (FATOR_DRILLING if c.drilling is None else float(c.drilling)) * g * t
         self.j0 = self._jac(0.0, 0.0)
         self.det0 = np.linalg.det(self.j0)
         # tying do MITC4: linhas de γ_ξ em B e D, de γ_η em A e C (GL locais de flexão por nó: w, θx, θy)
@@ -233,7 +236,7 @@ def local(c: Casca, nos) -> _Local:
     """`_Local(c, nos)` guardado pelo conteúdo (mesma conta, mesmo resultado)."""
     import pickle
     chave = pickle.dumps((c.nos, c.e, c.nu, c.t, c.pressao, c.carga, c.f_membrana, c.f_flexao, c.kh, c.kv,
-                          c.empenada,
+                          c.empenada, c.drilling,
                           tuple(tuple(nos[k]) for k in c.nos)), protocol=pickle.HIGHEST_PROTOCOL)
     loc = _MEMORIA_LOCAIS.get(chave)
     if loc is None:

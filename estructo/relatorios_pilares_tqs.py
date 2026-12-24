@@ -1530,6 +1530,34 @@ def _as_nec_no_processo(escolha):
         return None
 
 
+def _bitolas_no_processo(escolha, as_adotado: float, pilar, lance_id: str, faixas: tuple, op, cobrimento: float,
+                         nd: float) -> tuple:
+    """(As,nec em cm², linhas da LISPIL, índice da adotada) de um lance: o As,nec e o arranjo equivalente de cada bitola.
+    PG.59 (23/12/2026): os arranjos também vão aos processos; nos pilares-parede cada um passa pelas faixas da 15.9.3 e
+    a OBRA-7 levava mais de 10 min nisso, um lance por vez, no processo principal."""
+    as_nec = _as_nec_no_processo(escolha)
+    as_nec = as_nec if as_nec is not None else as_adotado * 1e4
+    secao, arr0 = escolha.secao, escolha.arranjo
+    ext = secao.extremos()
+    bx, hy = float(ext[:, 0].max() - ext[:, 0].min()), float(ext[:, 1].max() - ext[:, 1].min())
+    filtro = None
+    if faixas:                                      # PL.7: a linha só diz «passa» se as faixas da 15.9.3 passam
+        from estructo.pilares.dimensionamento import filtro_do_lance
+        filtro = filtro_do_lance(pilar, lance_id, faixas, secao.concreto)
+    linhas, adotada = [], -1
+    for bit in sorted(op.bitolas):
+        try:
+            o = arranjo_equivalente(secao, bx, hy, as_nec / 1e4, bit, op, cobrimento, nd, restricao=filtro, adotado=arr0)
+        except (ValueError, ArithmeticError):
+            o = None
+        if o is None:
+            continue
+        if bit == getattr(arr0, "bitola_mm", None):
+            adotada = len(linhas)
+        linhas.append(o)
+    return as_nec, linhas, adotada
+
+
 def _rodar(tarefas: list[tuple], edificio, processos: int) -> list:
     """[(função, argumentos)] em `processos` processos de trabalho (os mesmos do dimensionamento), na ordem; um só
     processo (ou uma tarefa) roda aqui mesmo."""
@@ -1584,36 +1612,17 @@ def dados_lispil_todos(ctx, pavimento_id: str = "", processos: int | None = None
             op = _opcoes_do_lance(ctx, pilar, proc.lance_id)
             pedidos.append((el.elemento_id, la, proc, op, len(tarefas)))
             ordem.append(chave)
-            tarefas.append((_as_nec_no_processo, (proc.resultado.escolha,)))
+            r0 = proc.resultado
+            nd = max((v.secao.n for v in r0.escolha.resultado.verificadas), default=0.0)
+            _fck, cob = _fck_e_cobrimento(ctx, el.elemento_id, la.numero)
+            tarefas.append((_bitolas_no_processo, (r0.escolha, la.as_, pilar, proc.lance_id,
+                                                   tuple(getattr(r0, "faixas", ()) or ()), op, (cob or 3.0) / 100.0, nd)))
     resultados = _rodar(tarefas, ctx.edificio, processos)
     novos: dict = {}
     for pid, la, proc, op, k0 in pedidos:
         r0 = proc.resultado
-        as_nec = resultados[k0]
-        as_nec = as_nec if as_nec is not None else la.as_ * 1e4
-        secao = r0.escolha.secao
-        ext = secao.extremos()
-        bx, hy = float(ext[:, 0].max() - ext[:, 0].min()), float(ext[:, 1].max() - ext[:, 1].min())
-        nd = max((v.secao.n for v in r0.escolha.resultado.verificadas), default=0.0)
-        _fck, cob = _fck_e_cobrimento(ctx, pid, la.numero)
+        as_nec, linhas, adotada = resultados[k0]
         arr0 = r0.escolha.arranjo
-        faixas = tuple(getattr(r0, "faixas", ()) or ())
-        filtro = None
-        if faixas:                                  # PL.7: a linha só diz «passa» se as faixas da 15.9.3 passam
-            from estructo.pilares.dimensionamento import filtro_do_lance
-            filtro = filtro_do_lance(_pilar_do_modelo(ctx, pid), proc.lance_id, faixas, secao.concreto)
-        linhas, adotada = [], -1
-        for bit in sorted(op.bitolas):
-            try:
-                o = arranjo_equivalente(secao, bx, hy, as_nec / 1e4, bit, op, (cob or 3.0) / 100.0, nd,
-                                        restricao=filtro, adotado=arr0)
-            except (ValueError, ArithmeticError):
-                o = None
-            if o is None:
-                continue
-            if bit == getattr(arr0, "bitola_mm", None):
-                adotada = len(linhas)
-            linhas.append(o)
         sec = r0.escolha.resultado.governante().secao
         # λ1 da 15.8.2 da combinação que governa (as seções com 2ª ordem guardam a análise de esbeltez; topo e base não)
         dirs = [d.esbeltez for v in r0.escolha.resultado.verificadas if v.secao.combinacao == sec.combinacao
@@ -1626,7 +1635,7 @@ def dados_lispil_todos(ctx, pavimento_id: str = "", processos: int | None = None
                             _tf(sec.n), round(sec.mx * TF_CM_POR_KNM, 1) + 0.0, round(sec.my * TF_CM_POR_KNM, 1) + 0.0,
                             int(_rotulo_da_combinacao(ctx, sec.combinacao)[0] or 0),
                             sel=(arr0.n_barras, la.rho * 100.0) if la.rho is not None else None,
-                            localizados=bool(faixas))
+                            localizados=bool(getattr(r0, "faixas", ())))
         novos[(pid, la.numero)] = (lance, op)
     if novos and ctx.resultado is not None and hasattr(ctx.resultado, "lispil"):
         ctx.resultado.lispil.update(novos)

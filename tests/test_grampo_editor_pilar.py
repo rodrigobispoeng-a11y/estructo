@@ -159,6 +159,23 @@ def test_croqui_do_grampo_deitado_entre_a_legenda_e_o_estribo():
     assert pdt.sobreposicoes(doc) == []
 
 
+def test_grampo_deitado_sai_uma_vez_e_conta_uma_vez():
+    """24/12/2026: o grampo deitado saía também em pé, e a tabela de ferros somava os dois. Pilar 50 × 60 de 3 m, estribos
+    c/15: 20 camadas; com 5 × 4 barras, o grampo da medida 60 − 6 = 54 é um por camada: 20 na tabela."""
+    from estructo.aplicacoes import pilar_detalhe as pdt
+    from estructo.desenho import relacao_ferros as rf
+    la = ar.LanceArmacao("T", 0.0, 3.0, 0.50, 0.60, 14, 16.0, 6.3, 0.15, aco_estribo="CA-50", arranjo=(5, 4))
+    arm = ar.armar_pilar([la], fck=30.0, cobrimento=0.03, prolongamento_topo=0.0)
+    longo = next(p for p in arm.posicoes if p.tipo == "grampo" and p.medidas_cm[0] == 54.0)
+    assert longo.quantidade == 20
+    doc = pdt.documentos("P1", [la], arm, nivel_base="B", cobrimento=0.03, arranjos=[(5, 4)], modelo=pdt.MODELO_LANCE,
+                         aco_estribo="CA-50")[0]
+    ferros = [o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "grampo"]
+    assert sorted(f.comprimento_cm for f in ferros) == sorted(p.comprimento_cm for p in arm.posicoes if p.tipo == "grampo")
+    linha = next(x for x in rf.tabela(doc, "P1") if x.comprimento_unit_cm == longo.comprimento_cm)
+    assert linha.quantidade == 20
+
+
 def test_grampo_manual_inclinado(janela, qtbot):
     ed, p, doc, ed_j = _editor(janela, qtbot)
     mapa = doc.aplicacao["barras_secao"]

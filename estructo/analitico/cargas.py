@@ -44,7 +44,7 @@ import math
 from collections import defaultdict
 from dataclasses import replace
 
-from estructo.analitico import contrato as ct
+from estructo.analitico import contrato as ct, temperatura
 from estructo.cargas import somatorios as som
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos as sol
@@ -163,7 +163,8 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
                                             diag)                                                          # D-834
     if _tres_casas_tqs(projeto, edificio):              # VI.11z21 (D-2353): as cargas do FOR*M.GRE do TQS
         cargas = cargas_em_tres_casas_tf(cargas)
-    return _com_cargas(snap, cargas, diag, "grelha", concentradas, usuario=_casos_do_usuario(projeto, edificio))
+    carregada = _com_cargas(snap, cargas, diag, "grelha", concentradas, usuario=_casos_do_usuario(projeto, edificio))
+    return temperatura.na_grelha(projeto, edificio, carregada, pav)                          # TR.2 (D-2741)
 
 
 def _com_area_sem_pilares(projeto, edificio, s, laje_id: str, totais: dict) -> dict:
@@ -615,10 +616,11 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
                                    "escada em balanço entre pilares já entra como barra, S.8a)"))
     from estructo.analitico.cortina_portico import cargas_das_cortinas
     nodais = cargas_das_cortinas(projeto, edificio, snap, diag)                                  # P.6h7b, D-685
-    return _com_cargas(snap, cargas, diag, "ELU_vertical", concentradas=momentos, superficie=superficie,
-                       usuario=_casos_do_usuario(projeto, edificio),
-                       excepcionais=sorted({c.caso for c in impactos}), nodais=nodais,
-                       empuxos=sorted({c.caso for c in empuxos}))
+    carregado = _com_cargas(snap, cargas, diag, "ELU_vertical", concentradas=momentos, superficie=superficie,
+                            usuario=_casos_do_usuario(projeto, edificio),
+                            excepcionais=sorted({c.caso for c in impactos}), nodais=nodais,
+                            empuxos=sorted({c.caso for c in empuxos}))
+    return temperatura.no_portico(projeto, edificio, carregado)                              # TR.2 (D-2741)
 
 
 # --- carga pontual da planta (D-461, D-462) ---------------------------------------------------------------------------
@@ -1910,7 +1912,8 @@ def _larguras_do_resto(projeto, edificio, laje, snap, geo, r, outras: dict) -> d
       do capitel): o b (0,225 tf/m de PP);
     - célula cortada pelas duas barras de célula: cada uma tira a metade do quadrado b × b do cruzamento,
       b − b²/(2·L), com L o comprimento dela na célula, de nervura a nervura ou à face do capitel (0,6095: 0,142; 0,529:
-      0,130 tf/m de PP; razões 0,631 e 0,578 da célula de uma barra, as da fórmula 0,632 e 0,576).
+      0,130 tf/m de PP; razões 0,631 e 0,578 da célula de uma barra, as da fórmula 0,632 e 0,576);
+    - D-2498: o mesmo desconto em todo cruzamento de barras maciças (`_dividir_nos_cruzamentos`), também nas faixas.
     Sem o critério ou com uma barra sem o b da seção, None (o resto uniforme, como antes)."""
     from estructo import criterios as cr
     from estructo.modelo import formas_nervura as fn
@@ -1937,81 +1940,122 @@ def _larguras_do_resto(projeto, edificio, laje, snap, geo, r, outras: dict) -> d
         largura[bid] = w
         direcao[bid] = "x" if abs(xb - xa) >= abs(yb - ya) else "y"
     celulas = {i for i in outras if celula.get(direcao[i]) and abs(largura[i] - celula[direcao[i]]) < 1e-4}
-    _dividir_nos_cruzamentos_da_moldura(snap, secoes, nos, por_id, largura, direcao, celulas)      # D-2616
-    if not celulas:
-        return largura
-    # as barras de célula de uma direção, emendadas nos nós onde não chega nervura, formam o trecho de uma célula
-    nervura_no = set()
-    for b in snap.barras:
-        sec = secoes.get(b.secao_id)
-        if sec is not None and sec.forma == "T_nervura":
-            nervura_no.update((b.no_i, b.no_j))
-    no_celulas: dict = defaultdict(list)
-    for i in sorted(celulas):
-        no_celulas[por_id[i].no_i].append(i)
-        no_celulas[por_id[i].no_j].append(i)
-    grupo = {i: i for i in celulas}
-
-    def raiz(i):
-        while grupo[i] != i:
-            grupo[i] = grupo[grupo[i]]
-            i = grupo[i]
-        return i
-    for no, ids in no_celulas.items():
-        if no in nervura_no:
-            continue
-        for d in ("x", "y"):
-            mesmas = [i for i in ids if direcao[i] == d]
-            for i in mesmas[1:]:
-                grupo[raiz(i)] = raiz(mesmas[0])
-    trechos: dict = defaultdict(list)
-    for i in celulas:
-        trechos[raiz(i)].append(i)
-    for ids in trechos.values():
-        d = direcao[ids[0]]
-        cruzada = any(direcao[k] != d for i in ids for no in (por_id[i].no_i, por_id[i].no_j)
-                      for k in no_celulas[no])
-        comp = sum(outras[i] for i in ids)
-        if cruzada and comp > 0.0:
-            for i in ids:
-                largura[i] = max(largura[i] - largura[i] ** 2 / (2.0 * comp), 0.0)
+    _dividir_nos_cruzamentos(snap, secoes, nos, por_id, largura, direcao, celulas)      # D-2421, D-2616, D-2498
     return largura
 
 
-def _dividir_nos_cruzamentos_da_moldura(snap, secoes, nos, por_id, largura: dict, direcao: dict, celulas: set) -> None:
-    """D-2616: na nervurada com a moldura do furo (`lajes.macicos_bi`), as tiras dela e as faixas de borda levam o resto
-    proporcional a a = b·(1 − Σb_cruz/(2L)): no quadrado em que duas barras maciças se cruzam cada uma tira a metade, como as
-    células da D-2421 e as barras da unidirecional (D-2558). Medido no FOR0003M.GRE do TQS V25 (EST-OP-LAJES, L5; PP,
-    permanente e variável, tf/m): faixa de borda (b 0,372, L 5,00) 0,199, 0,024 e 0,035; tira (b 0,334, L 1,83) 0,157, 0,019 e
-    0,028. Muda `largura` no lugar; sem a moldura não muda nada."""
-    linhas: dict = defaultdict(list)
-    for i in largura:
-        if i in celulas:
-            continue
-        k = 0 if direcao[i] == "x" else 1
-        a, b = nos[por_id[i].no_i], nos[por_id[i].no_j]
-        linhas[(k, round(a[1 - k], 3), round(largura[i], 6))].append((min(a[k], b[k]), max(a[k], b[k]), i))
-    trechos = []                                       # [direção, coordenada, u0, u1, b, barras]
-    for (k, c, w), q in sorted(linhas.items()):
-        novo = True
-        for u0, u1, i in sorted(q):
-            if not novo and u0 - trechos[-1][3] < 1e-3:
-                trechos[-1][3] = max(trechos[-1][3], u1)
-                trechos[-1][5].append(i)
-            else:
-                trechos.append([k, c, u0, u1, w, [i]])
-            novo = False
-    pontas = {(round(nos[n][0], 3), round(nos[n][1], 3)) for b in snap.barras for n in (b.no_i, b.no_j)
-              if b.secao_id in secoes and secoes[b.secao_id].forma == "T_nervura"}
+def _linhas_comuns(valores, tol: float = 5e-4) -> dict:
+    """{valor: representante}: valores a menos de `tol` do anterior são a mesma linha (arredondar separaria um empate de
+    3 casas pelo ruído da conta)."""
+    saida, ult, rep = {}, None, None
+    for v in sorted(set(valores)):
+        if ult is None or v - ult > tol:
+            rep = v
+        saida[v], ult = rep, v
+    return saida
 
-    def na_nervura(k, c, u):
-        return (round(u, 3), round(c, 3)) in pontas if k == 0 else (round(c, 3), round(u, 3)) in pontas
-    if not any(na_nervura(k, c, u0) and na_nervura(k, c, u1) for k, c, u0, u1, _w, _ids in trechos):
-        return
-    for k, c, u0, u1, w, ids in trechos:
-        cruza = sum(q[4] for q in trechos if q[0] != k and u0 - 1e-3 <= q[1] <= u1 + 1e-3 and q[2] - 1e-3 <= c <= q[3] + 1e-3)
+
+def _dividir_nos_cruzamentos(snap, secoes, nos, por_id, largura: dict, direcao: dict, celulas: set) -> None:
+    """Na área em que duas barras maciças (faixa de borda, célula sem fôrma, tira da moldura do furo) se cruzam, cada uma
+    leva a metade da carga: a = b·(1 − Σb_cruz/(2L)), nunca abaixo da metade. A mesma regra da unidirecional (D-2558), da
+    moldura do furo (D-2616) e da célula cortada pelas duas barras de célula (D-2421, b − b²/(2L)). As barras do capitel não
+    contam (D-2417: já estão fora de `largura`). L é o do trecho: a faixa e a tira, de ponta a ponta; a célula, de nervura a
+    nervura. D-2498 (24/12/2026, FOR0003M.GRE do modelo de geometria, Piso 1): a faixa que passa num pilar é uma só, e a
+    célula que vai da faixa de borda a um pilar conta até o eixo da viga (0,819 m no P2 e no P11). Muda `largura` no
+    lugar."""
+    elos: dict = defaultdict(set)                      # nó → nós ligados a ele por elo rígido
+    for b in snap.barras:
+        if b.tipo == "elo_rigido":
+            elos[b.no_i].add(b.no_j)
+            elos[b.no_j].add(b.no_i)
+    no_pilar = set(elos) | {v.no for v in snap.vinculos}   # ponta presa ao pilar: pelo elo ou pela mola dele
+    na_nervura, eixos_nerv = set(), defaultdict(list)
+    for b in snap.barras:
+        sec = secoes.get(b.secao_id)
+        if sec is not None and sec.forma == "T_nervura":
+            na_nervura.update((b.no_i, b.no_j))
+            pi, pj = nos[b.no_i], nos[b.no_j]
+            k = 0 if abs(pj[0] - pi[0]) >= abs(pj[1] - pi[1]) else 1
+            eixos_nerv[k].append((pi[1 - k], min(pi[k], pj[k]), max(pi[k], pj[k])))
+    linhas: dict = defaultdict(list)
+    eixo = [_linhas_comuns(nos[por_id[i].no_i][1 - k] for i in largura if (direcao[i] == "x") == (k == 0))
+            for k in (0, 1)]
+    for i in largura:
+        k = 0 if direcao[i] == "x" else 1
+        ni, nj = sorted((por_id[i].no_i, por_id[i].no_j), key=lambda n: nos[n][k])
+        chave = (i in celulas, k, eixo[k][nos[por_id[i].no_i][1 - k]], round(largura[i], 6))
+        linhas[chave].append((nos[ni][k], nos[nj][k], ni, nj, i))
+    trechos = []                                       # [célula?, direção, coordenada, u0, u1, b, barras, nó 0, nó 1]
+    for (cel, k, c, w), q in sorted(linhas.items()):
+        novo = True
+        for u0, u1, ni, nj, i in sorted(q):
+            ult = trechos[-1] if not novo else None
+            if ult is not None and (u0 - ult[4] < 1e-3 and not (cel and ni in na_nervura)
+                                    or not cel and elos.get(ni, set()) & elos.get(ult[8], set())):
+                ult[4], ult[8] = max(ult[4], u1), nj
+                ult[6].append(i)
+            else:
+                trechos.append([cel, k, c, u0, u1, w, [i], ni, nj])
+            novo = False
+    for t in trechos:
+        if not t[0] or not (t[7] in no_pilar or t[8] in no_pilar) or not eixos_nerv[t[1]]:
+            continue
+        faixas = [q[2] for q in trechos if not q[0] and q[1] != t[1] and q[3] - 1e-3 <= t[2] <= q[4] + 1e-3]
+        perto = min(abs(e[0] - t[2]) for e in eixos_nerv[t[1]])
+        lados = [e for e in eixos_nerv[t[1]] if abs(e[0] - t[2]) < perto + 1e-3]
+        if t[7] in no_pilar and any(abs(f - t[3]) < t[5] for f in faixas):
+            t[3] = min([t[3]] + [e[1] for e in lados if t[3] - e[1] < t[5]])
+        if t[8] in no_pilar and any(abs(f - t[4]) < t[5] for f in faixas):
+            t[4] = max([t[4]] + [e[2] for e in lados if e[2] - t[4] < t[5]])
+    for cel, k, c, u0, u1, w, ids, _n0, _n1 in trechos:
+        # a célula partida no próprio cruzamento conta a metade dele em cada trecho
+        cruza = sum(q[5] * (0.5 if cel and min(abs(q[2] - u0), abs(q[2] - u1)) < 1e-3 else 1.0) for q in trechos
+                    if q[1] != k and u0 - 1e-3 <= q[2] <= u1 + 1e-3 and q[3] - 1e-3 <= c <= q[4] + 1e-3)
         for i in ids:
             largura[i] = w * max(1.0 - cruza / (2.0 * (u1 - u0)), 0.5)
+
+
+def _capitel_dentro_do_pilar(snap, geo, capitel: dict) -> dict:
+    """D-2498: {barra: comprimento a mais (m)}. A linha do capitel que atravessa um pilar sem passar pelo nó dele é, no
+    .GRE, uma barra de laje com carga também dentro do pilar (P6 e P7 do modelo de geometria: 0,60, 0,42, 0,12 e 2 × 0,03 m); no
+    Estructo aquele trecho são dois elos rígidos. A carga dele (p·w do capitel) sai do resto e vai, metade para cada lado, ao
+    trecho da linha encostado no pilar (a ponta de 1 cm e a barra seguinte), de onde entra no pilar como no TQS."""
+    nos = geo.nos
+    chega: dict = defaultdict(list)                    # nó → [(barra, direção)]
+    for b in snap.barras:
+        if b.id in capitel:
+            pi, pj = nos[b.no_i], nos[b.no_j]
+            k = 0 if abs(pj[0] - pi[0]) >= abs(pj[1] - pi[1]) else 1
+            chega[b.no_i].append((b.id, k))
+            chega[b.no_j].append((b.id, k))
+    linha = _linhas_comuns(v for n in chega for v in nos[n][:2])
+    pontas: dict = defaultdict(list)                   # (nó do pilar, direção, linha) → [(posição, barra)]
+    for b in snap.barras:
+        if b.tipo != "elo_rigido":
+            continue
+        for n, pilar in ((b.no_i, b.no_j), (b.no_j, b.no_i)):
+            for bid, k in chega.get(n, ()):
+                if abs(nos[n][1 - k] - nos[pilar][1 - k]) > 1e-3:
+                    pontas[(pilar, k, linha[nos[n][1 - k]])].append((nos[n][k], bid))
+    extra: dict = defaultdict(float)
+    for (pilar, k, _c), q in sorted(pontas.items()):
+        if len(q) != 2:
+            continue
+        (u0, b0), (u1, b1) = sorted(q)
+        for u, bid in ((u0, b0), (u1, b1)):
+            b = geo.barras[bid]
+            longe = b.no_i if abs(nos[b.no_i][k] - u) > abs(nos[b.no_j][k] - u) else b.no_j
+            trecho = [bid] + [i for i, kk in chega[longe] if i != bid and kk == k]
+            comp = sum(geo.trecho(i)[2] for i in trecho)
+            for i in trecho:
+                extra[i] += (u1 - u0) / 2 * geo.trecho(i)[2] / comp
+    return dict(extra)
+
+
+def _capitel_com_o_pilar(snap, geo, capitel: dict) -> dict:
+    """As larguras de carga do capitel com o trecho dentro do pilar somado à barra da ponta (`_capitel_dentro_do_pilar`)."""
+    extra = _capitel_dentro_do_pilar(snap, geo, capitel) if capitel else {}
+    return {i: w * (1.0 + extra[i] / geo.trecho(i)[2]) if i in extra else w for i, w in capitel.items()}
 
 
 def _nervurada_tqs_aplica(projeto, edificio, laje, r, barras, chave: str) -> bool:
@@ -2061,6 +2105,7 @@ def _cargas_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocor
     nervuras, outras = _nervuras_e_outras(snap, geo, barras)
     capitel = _barras_do_capitel(snap, geo, r, outras) if r.nervura.capiteis else {}      # D-2417
     outras = {i: c for i, c in outras.items() if i not in capitel}
+    capitel = _capitel_com_o_pilar(snap, geo, capitel)                                    # D-2498
     if not outras or sum(outras.values()) <= 0.0:
         return None
     fator = _fator_total_nervurada(projeto, edificio, laje)
@@ -2140,7 +2185,7 @@ def _pp_da_nervurada_tqs(projeto, edificio, snap, geo, laje, r, barras, ocorrenc
     larguras, outras = _nervuras_e_outras(snap, geo, barras)
     nervuras = {i: (q_area * e / 2, c) for i, (e, c) in larguras.items()}
     if n.capiteis:                     # D-2417: a barra do capitel, maciço, com γ·h na largura de carga dela
-        for i, w in _barras_do_capitel(snap, geo, r, outras).items():
+        for i, w in _capitel_com_o_pilar(snap, geo, _barras_do_capitel(snap, geo, r, outras)).items():
             nervuras[i] = (gama * float(r.espessura) * w, outras.pop(i))
     resto = total - sum(q * c for q, c in nervuras.values())
     if not outras or resto <= 0.0 or sum(outras.values()) <= 0.0:

@@ -802,6 +802,9 @@ def _distribuicao(ctx: _Ctx, L: float, posicoes: list) -> None:
         # regra do Eng. Rodrigo (16/11/2026): sempre um ferro de amarração na quina; se o espaçamento não termina na
         # quina, entra uma linha a mais (nas duas faces: dois ferros extras, a mesma bitola) junto à dobra do U
         xs.append(B - x0)
+        if ctx.corrida is not ctx.arr.distribuicao:
+            # corridas do bloco: o mesmo número, por igual de quina a quina (a barra da quina ficava colada à vizinha)
+            xs = [x0 + k * (B - 2 * x0) / (len(xs) - 1) for k in range(len(xs))]
     yb, yt = cb + fi + fd_b / 2, hb - cb - fs - fd_b / 2
     nome = "Corrida do bloco" if ctx.corrida is not ctx.arr.distribuicao else "Distribuição da base"
     _linhas(ctx, "dist_base_inferior", f"{nome}, face inferior", "inferior", [(x, yb) for x in xs], L,

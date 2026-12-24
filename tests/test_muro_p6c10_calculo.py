@@ -129,6 +129,7 @@ def test_corridas_da_viga_longitudinal_vao_ao_detalhe(s, hb):
     1,00 m) pede barras corridas próprias por face; o detalhe só punha a distribuição (Ø6,3 c/10 = 3,12 cm²/m).
     Oráculo à mão, com o M da verificação: x = [d − √(d² − 2·M/(0,85·fcd·b))]/0,8, As = M/[fyd·(d − 0,4·x)] e o piso
     0,15 %·b·h; as barras desenhadas em cada metade da base, em cada face, dão pelo menos isso."""
+    import itertools
     import math
 
     from estructo.aplicacoes import do_modelo as dmo
@@ -145,6 +146,9 @@ def test_corridas_da_viga_longitudinal_vao_ao_detalhe(s, hb):
     for papel in ("dist_base_inferior", "dist_base_superior"):
         (p,) = [x for x in det.posicoes if x.papel == papel]
         as1 = math.pi * (p.phi / 1000) ** 2 / 4
+        xs = sorted(x for x, _y in p.linhas)
+        vaos = [b2 - a2 for a2, b2 in itertools.pairwise(xs)]
+        assert max(vaos) - min(vaos) < 1e-9 and max(vaos) <= p.espacamento + 1e-9      # por igual, sem barra colada
         d = min(hb - y if papel.endswith("inferior") else y for _x, y in p.linhas)
         for linha, M in momentos.items():
             x = (d - math.sqrt(d * d - 2 * M / (0.85 * fcd * b))) / 0.8

@@ -2490,7 +2490,7 @@ class VisualizadorEsforcos(QWidget):
         self.acao_tensoes_solo.setEnabled(not sem and tem_sapatas)     # as sapatas apoiam o pórtico do edifício
         if sem and self.acao_tensoes_solo.isChecked():
             self.acao_tensoes_solo.setChecked(False)
-        tem_fundacao = modelo_conjunto.tem_blocos(self.edificio) or fundacoes_rasas.tem(self.edificio)
+        tem_fundacao = modelo_conjunto.tem_fundacao_profunda(self.edificio) or fundacoes_rasas.tem(self.edificio)
         self.acao_recalques.setEnabled(not sem and tem_fundacao)
         if sem and self.acao_recalques.isChecked():
             self.acao_recalques.setChecked(False)
@@ -2576,6 +2576,13 @@ class VisualizadorEsforcos(QWidget):
                     it = QTreeWidgetItem([nomes[ident]])
                     it.setData(0, Qt.ItemDataRole.UserRole, ident)
                     g.addChild(it)
+            dos_tubuloes = {n.origem[0].elemento_id for n, _k in self._molas.values()}
+            for t in getattr(pav, "tubuloes", ()) or ():               # SE.6b2: um fuste só, sem grupo
+                ident = ef.pf.elemento_da_estaca(t, 0)
+                if ident in dos_tubuloes:
+                    it = QTreeWidgetItem([nomes[ident]])
+                    it.setData(0, Qt.ItemDataRole.UserRole, ident)
+                    raiz.addChild(it)
         for pav in sorted(self.edificio.pavimentos, key=lambda p: -p.cota):
             vigas = [v for v in pav.vigas if v.id in com_barra]
             lajes = [x for x in pav.lajes if x.id in com_barra]

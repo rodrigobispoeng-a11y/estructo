@@ -57,7 +57,7 @@ ORDEM = (PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS, BROCAS, RADIER, DETALHAR, INC
 # GD.2 (Eng. Rodrigo, 11/12/2026): os cabos de protensão (planta e elevação das lajes, «cabos_lajes») saem no «Gerar
 # detalhamento», etapa Protensão (`desenho.etapas_detalhamento.protensao`), depois de lançadas as RPUs; fora do global
 DETALHES_DO_GRUPO = {"vigas": ("vigas", "consolos"), "lajes": ("lajes", "puncao"), "pilares": ("pilares",),
-                     "fundacoes": ("sapatas", "blocos", "brocas", "radier", "muros", "cortinas", "piscinas"),
+                     "fundacoes": ("sapatas", "blocos", "tubuloes", "brocas", "radier", "muros", "cortinas", "piscinas"),
                      "escadas": ("escadas",)}
 # grupos que o Dimensionar de cada aba manda ao global (o pórtico e as grelhas sempre entram)
 DIMENSIONAR = {"vigas": ("formas", "grelhas", "portico", "vigas"),
@@ -120,7 +120,7 @@ def tipos_a_detalhar(grupos) -> tuple[str, ...]:
     fundações, muro, lajes) seguida das escadas."""
     from estructo.aplicacoes import detalhar as dt
     pedidos = {t for g in grupos for t in DETALHES_DO_GRUPO.get(g, ())}
-    ordem = ("vigas", "pilares", "sapatas", "blocos", "brocas", "radier", "muros", "cortinas", "piscinas", "lajes", "puncao",
+    ordem = ("vigas", "pilares", "sapatas", "blocos", "tubuloes", "brocas", "radier", "muros", "cortinas", "piscinas", "lajes", "puncao",
              "cabos_lajes", "consolos", "escadas")
     return tuple(t for t in ordem if t in pedidos and t in dt.TIPOS)
 
@@ -1406,10 +1406,10 @@ def _acoes_nas_fundacoes(projeto, edificio, portico, passos) -> dict:
 
 
 def _recalques_do_edificio(projeto, edificio, portico, r) -> None:
-    """SE.10: a bacia de recalques do edifício só com sapatas (e radier), que não muda o pórtico. Com blocos sobre estacas ela sai da janela da
-    interação, que resolve o edifício com as estacas."""
+    """SE.10: a bacia de recalques do edifício só com sapatas (e radier), que não muda o pórtico. Com blocos sobre estacas ou tubulões ela sai da janela da
+    interação, que resolve o edifício com eles."""
     from estructo.fundacoes.interacao import bacia, modelo_conjunto
-    if modelo_conjunto.tem_blocos(edificio):
+    if modelo_conjunto.tem_fundacao_profunda(edificio):
         return
     try:
         modelo = modelo_conjunto.calcular(projeto, edificio, lambda _p, _e: portico)

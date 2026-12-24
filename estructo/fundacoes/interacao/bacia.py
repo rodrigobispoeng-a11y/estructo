@@ -1,4 +1,4 @@
-"""SE.8b e SE.10: a bacia de recalques do edifício inteiro (blocos sobre estacas, sapatas e radier) com os esforços do modelo conjunto. Sem Qt.
+"""SE.8b e SE.10: a bacia de recalques do edifício inteiro (blocos sobre estacas, sapatas, tubulões e radier) com os esforços do modelo conjunto. Sem Qt.
 
 Terreno: em cada ponto de uma malha sobre o retângulo que envolve as fundações (31 × 31, até 61 × 61 nas plantas grandes), a soma do recalque que cada estaca causa com a carga
 da combinação, pela equação de Mindlin com o artifício de Steinbrenner (`Fonte.recalques_ao_longe`), primeiro pelo atrito e o resto pela ponta,
@@ -11,6 +11,9 @@ Sapatas (SE.10, D-2860): somam no terreno o que cada base causa no fundo dela (`
 bases causam na cota das pontas dele, e a base, o que as estacas causam na cota dela. O radier entra com o recalque dos nós dele no modelo mais o que as
 outras fundações causam nele, e recalca as outras (SE.10c, `radier_vizinhas`, D-2862). Os fatores das molas dividem o recalque das bases. A distorção e a diferença são entre os pilares vizinhos do edifício todo, de
 qualquer tipo de fundação, sem descontar a inclinação do conjunto.
+
+Tubulões (SE.10b, D-2864): entram como as sapatas, com a carga do modelo conjunto no fundo da base. No pilar soma-se o que o fuste encurta e o giro
+do topo dele. A base recebe das outras o recalque na cota dela.
 
 O programa de referência ajusta uma superfície do 3º grau em x e y, que não reproduz os recalques dele próprio (D-2799): aqui é a soma física.
 """
@@ -196,7 +199,7 @@ class _Recalques:
         apoios = modelo.rasas.apoios
         self.bases, self.solos = [a.base for a in apoios], [a.solo for a in apoios]
         self.das_estacas = cargas(modelo, casos)
-        self.das_bases = np.array([[a.cargas[c][0] for a in apoios] for c, _m in casos])
+        self.das_bases = np.array([[modelo.no_fundo(a.id, c, m)[0] if a.tipo == fundacoes_rasas.TUBULAO else a.cargas[c][0] for a in apoios] for c, m in casos])
         self.fatores = np.array([modelo.fator_vertical.get(m, 1.0) for _c, m in casos])[:, None]
         self.nas_bases = self.nos_blocos = None
         self.sem_rigidez: list = []                                 # [(radier, motivo)]: a laje solta do edifício não fecha
@@ -269,9 +272,12 @@ class _Recalques:
                                     e.id, e.nome, BLOCO) for i, nome, x, y in modelo.lugares[e.id].pilares]
         for j, a in enumerate(modelo.rasas.apoios):
             for i, nome, x, y in a.pilares:
-                u, v = a.base.locais([(x, y)])[0]
-                saida.append(RecalquePilar(i, nome, x, y, a.base.cota, float(self.nas_bases[k, j] + a.pelo_giro(c, u, v) / self.fatores[k, 0]),
-                                           a.id, a.nome, a.tipo))
+                if a.tipo == fundacoes_rasas.TUBULAO:               # do fundo ao pilar: o fuste encurta e gira
+                    [fuste] = modelo.esforcos(a.id, c, m)
+                    no_pilar = modelo.recalque_em(a.id, (x, y), c, m) - float(fuste.recalque[-1])
+                else:
+                    no_pilar = a.pelo_giro(c, *a.base.locais([(x, y)])[0]) / self.fatores[k, 0]
+                saida.append(RecalquePilar(i, nome, x, y, a.base.cota, float(self.nas_bases[k, j] + no_pilar), a.id, a.nome, a.tipo))
         return saida + [RecalquePilar(i, nome, x, y, r.cota, float(w[k, r.mais_perto((x, y))]), r.id, r.nome, fundacoes_rasas.RADIER)
                         for r, w in zip(modelo.rasas.radiers, self.nos_radiers) for i, nome, x, y in r.pilares]
 
@@ -319,6 +325,12 @@ def _recalques(modelo, combinacao, molas) -> _Recalques:
             return todos.so([todos.casos.index(c) for c in casos])
         return _Recalques(modelo, casos)
     return _guardado(modelo, ("recalques", combinacao, molas), conta)
+
+
+def recalques_das_bases(modelo) -> dict[tuple[str, str, str], float]:
+    """{(id, combinação característica, modelo de molas): recalque médio (m) da base}, com o efeito de todas as outras fundações."""
+    r = _recalques(modelo, None, None)
+    return {(a.id, c, m): float(r.nas_bases[k, j]) for k, (c, m) in enumerate(r.casos) for j, a in enumerate(modelo.rasas.apoios)}
 
 
 def de_servico(modelo) -> list:
@@ -435,14 +447,18 @@ def explicacao(modelo, b) -> str:
     partes, n = [], formatar_numero
     if modelo.elementos:
         partes.append(f"das estacas (na cota {n(b.cota, 2)} m, a média das pontas)")
-    if modelo.rasas.apoios:
-        partes.append("das sapatas (no fundo de cada uma)")
+    tipos = {a.tipo for a in modelo.rasas.apoios}
+    for tipo, texto in ((fundacoes_rasas.SAPATA, "das sapatas (no fundo de cada uma)"), (fundacoes_rasas.TUBULAO, "dos tubulões (no fundo de cada um)")):
+        if tipo in tipos:
+            partes.append(texto)
     if modelo.rasas.radiers:
         partes.append("do radier (debaixo dele, o da laje)")
+    fustes = [n for n, tem in (("da estaca", modelo.elementos), ("do fuste do tubulão", modelo.tubuloes)) if tem]
+    encurta = f" e o encurtamento {' ou '.join(fustes)}." if fustes else "."
     return ("o mapa é o recalque do terreno, em mm: " + (", ".join(partes[:-1]) + " e " if len(partes) > 1 else "") + partes[-1]
-            + ". No pilar, o recalque da fundação dele, com o efeito das vizinhas" + (" e o encurtamento da estaca." if modelo.elementos else "."))
+            + ". No pilar, o recalque da fundação dele, com o efeito das vizinhas" + encurta)
 
 
 __all__ = ["Bacia", "avisos_das_bases", "Conjunto", "DosPilares", "PilarDaBacia", "PiorDistorcao", "calcular", "cargas", "contornos", "cota_das_pontas", "curvas", "de_servico", "do_terreno",
            "dos_pilares", "explicacao", "passo_das_curvas", "pilares_das_fundacoes", "preparar",
-           "radier_com_vizinhas", "radiers_sem_interacao", "resumo"]
+           "radier_com_vizinhas", "radiers_sem_interacao", "recalques_das_bases", "resumo"]

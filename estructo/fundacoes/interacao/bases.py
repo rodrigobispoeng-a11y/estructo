@@ -205,9 +205,14 @@ def bacia(bases, solos, cargas, pontos, cota: float | None = None) -> np.ndarray
 
 
 def recalques(bases, solos, cargas) -> np.ndarray:
-    """Recalque médio (m) de cada base, [caso, base]: o dela mais o que as outras causam."""
-    pontos = np.vstack([b.malha() for b in bases])
-    return bacia(bases, solos, cargas, pontos).reshape(-1, len(bases), DIVISOES ** 2).mean(axis=2)
+    """Recalque médio (m) de cada base, [caso, base]: o dela mais o que as outras causam, na base circular (tubulão) na cota dela e na
+    sapata, rasa, no fundo de cada vizinha (D-2860, D-2864)."""
+    saida = np.zeros((len(np.atleast_2d(cargas)), len(bases)))
+    for cota in {b.cota if b.diametro else None for b in bases}:
+        daqui = [j for j, b in enumerate(bases) if (b.cota if b.diametro else None) == cota]
+        pontos = np.vstack([bases[j].malha() for j in daqui])
+        saida[:, daqui] = bacia(bases, solos, cargas, pontos, cota).reshape(-1, len(daqui), DIVISOES ** 2).mean(axis=2)
+    return saida
 
 
 __all__ = ["Base", "SoloDaBase", "Tensoes", "Verificacao", "bacia", "camadas_abaixo", "recalques", "solo", "tensoes", "verificar"]

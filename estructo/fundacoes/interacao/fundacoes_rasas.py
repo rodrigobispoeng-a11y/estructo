@@ -6,7 +6,7 @@
 - Radier: o recalque dos nós dele no pórtico (Modelo VI) ou na grelha da planta (Modelo IV), e as peças do efeito mútuo com as outras fundações
   (`radier_vizinhas`, D-2862).
 
-O tubulão entra pelo mesmo `Apoio`: base circular, solo, carga no fundo por combinação e pilares.
+O tubulão entra pelo mesmo `Apoio` (SE.10b, `tubuloes_do_conjunto.na_bacia`), sem `cargas`: a carga e o giro dele são os do modelo conjunto.
 """
 from __future__ import annotations
 

@@ -13,16 +13,18 @@ def avisos_de_recalques(projeto, edificio, modelo) -> list:
     saida = []
     if modelo is None:
         return saida
-    pavimentos = {f.id: pav.id for pav in edificio.pavimentos for f in (*(getattr(pav, "blocos", ()) or ()), *(getattr(pav, "sapatas", ()) or ()))}
+    pavimentos = {f.id: pav.id for pav in edificio.pavimentos for f in (*(getattr(pav, "blocos", ()) or ()), *(getattr(pav, "sapatas", ()) or ()),
+                                                                 *(getattr(pav, "tubuloes", ()) or ()))}
     pavimentos |= {r.id: r.pavimento_id for r in modelo.rasas.radiers} | {a.id: a.pavimento_id for a in modelo.rasas.apoios}
 
     def por(codigo, texto, elemento, ponto=None):
         saida.append(av.Aviso(codigo, av.AVISO, texto, elemento, av.RECALQUES, pavimentos.get(elemento), ponto))
     for ident, nome, motivo in modelo.rasas.fora:
         por("REC-04", f"{nome}: fora da bacia de recalques ({motivo}).", ident)
-    nomes = {b.id: b.nome for pav in edificio.pavimentos for b in getattr(pav, "blocos", ()) or ()}
+    nomes = {b.id: (b.nome, tipo) for pav in edificio.pavimentos for lista, tipo in (("blocos", "bloco"), ("tubuloes", "tubulão")) for b in getattr(pav, lista, ()) or ()}
     for ident, motivo in modelo.fora:
-        por("REC-04", f"{nomes.get(ident, 'Bloco')}: fora da bacia de recalques ({motivo.rstrip('.').removeprefix(f'bloco {nomes.get(ident)}: ')}).", ident)
+        nome, tipo = nomes.get(ident, ("Bloco", "bloco"))
+        por("REC-04", f"{nome}: fora da bacia de recalques ({motivo.rstrip('.').removeprefix(f'{tipo} {nome}: ')}).", ident)
     try:
         b = ba.dos_pilares(modelo)
     except ValueError:                                              # sem fundação com molas ou sem combinação característica

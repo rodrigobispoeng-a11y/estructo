@@ -133,13 +133,14 @@ def test_nao_cabe():
 
 
 def test_lacos_que_passam_da_parte_engrossada_cabem_na_alma():
-    """I 40 × 80, alma 12, dente cheio de 40 × 40. Com a alma engrossada até 3 m, laços de 40 − 5 − 1 = 34 cm; só no dente
+    """I 40 × 80, alma 12, dente cheio de 40 × 40. Com a alma engrossada até 3 m, o estribo do trecho cheio passa a ø 6,3 e os laços
+    têm 40 − 5 − 1,26 = 33,7 → 33 cm; só no dente
     (0,25 m), eles entram na alma: 12 − 5 − 1 = 6 cm, e a biela é a dos 12 cm."""
     s = pv.secao_da_peca(sp.contorno(sp.SecaoPeca("I"), 0.40, 0.80), "I")
     base = dict(q=10.0, vao=8.0, dentes=((0.25, 0.40), (0.25, 0.40)), larguras=((0.40, 0.40), (0.40, 0.40)))
     cheia = pv.armar(_dados(s, engrossada=(3.0, 3.0), **base)).pontas[0]
     curta = pv.armar(_dados(s, engrossada=(0.25, 0.25), **base)).pontas[0]
-    assert (cheia.tirante.largura_cm, curta.tirante.largura_cm, curta.costura.largura_cm) == (34, 6, 6)
+    assert (cheia.tirante.largura_cm, curta.tirante.largura_cm, curta.costura.largura_cm) == (33, 6, 6)
     assert curta.larguras_dos_estribos == (0.40, 0.40) and curta.estribos.area >= 0.0015 * 40 * 40     # o dente inteiro
     assert curta.tau_wd == pytest.approx(curta.vd / (0.12 * curta.d) / 1000)
     with pytest.raises(pv.PecaNaoAtende, match="engrosse a alma"):
@@ -175,6 +176,34 @@ def test_emendas_defasadas():
     """1491 cm com dobras de 12 e traspasse de 99: 1200 − 12 = 1188 e 1491 − 1188 + 99 = 402. As emendas ficam em 1089 a
     1188 e, na outra metade, em 303 a 402."""
     assert pv.pedacos(1176, 12, 99) == [1176]
-    assert pv.pedacos(1491, 12, 99) == [1188, 402]
+    assert pv.pedacos(1491, 12, 99) == [1188, 402] and pv.pedacos(1250, 12, 99) == [999, 350]
     with pytest.raises(pv.PecaNaoCoberta, match="defasadas"):
         pv.pedacos(2280, 12, 99)
+
+
+def test_trecho_engrossado_tem_estribo_da_largura_dele():
+    """I 40 × 80 com a alma de 40 cm até 2 m: Asw,mín = 0,2 × 0,3 × 40^(2/3)/500 × 40 × 100 = 5,61 cm²/m; na alma, 1,68."""
+    s = pv.secao_da_peca(sp.contorno(sp.SecaoPeca("I"), 0.40, 0.80), "I")
+    r = pv.armar(_dados(s, q=10.0, vao=8.0, dentes=((0.25, 0.40), (0.25, 0.40)), larguras=((0.40, 0.40), (0.40, 0.40)),
+                        engrossada=(2.0, 2.0)))
+    assert [f.largura for f in r.faixas] == pytest.approx([0.40, 0.12, 0.12, 0.12, 0.40])
+    assert (r.faixas[0].s1, r.faixas[-1].s0) == pytest.approx((2.0, 6.0))
+    assert r.faixas[0].asw == pytest.approx(5.614, rel=2e-3)
+    assert 2 * pv.pt.area(r.estribo_mm) * 100 / r.faixas[0].espacamento_cm >= 5.61
+
+
+def test_torcao_do_portico_com_o_cortante():
+    """20 × 70: TRd2 = 0,5 × 0,84 × 4,0/1,4 × (12 × 62) × 7,78 / 100 ≈ 69 kN·m; com T = 80 a biela não resiste, com 10 avisa."""
+    with pytest.raises(pv.PecaNaoAtende, match="cortante com torção"):
+        pv.armar(_dados(torcao=80.0))
+    assert any("torção de cálculo de 10 kN·m" in a for a in pv.armar(_dados(torcao=10.0)).avisos)
+
+
+def test_suspensao_do_dente_soma_a_da_aba():
+    """L invertido 30 × 60 com dente de 15 × 40 e 35 kN/m em 6 m: V = 105, Vd = 126 kN → 2,90 cm²; a aba soma, no ramo do
+    lado dela, 35 × 1,2 = 42 kN/m em d/4 → 2 × 42/43,5 × d/4."""
+    s = pv.secao_da_peca(sp.contorno(sp.SecaoPeca("L invertido", hi=0.20), 0.30, 0.60), "L invertido")
+    r = pv.armar(_dados(s, q=35.0, vao=6.0, dentes=((0.15, 0.40), (0.15, 0.40))))
+    preciso = 126 / 43.5 + 2 * 42 / 43.5 * r.d / 4
+    assert r.pontas[0].necessarias["suspensao"] == pytest.approx(preciso, rel=1e-3)
+    assert r.pontas[0].suspensao.area >= preciso

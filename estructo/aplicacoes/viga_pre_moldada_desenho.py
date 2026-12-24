@@ -184,8 +184,11 @@ class _Prancha:
             self._reta(pv.PHI_CONSTRUTIVA, do_corpo, 0, None, "(Construtivo)", self.corpo[0], baixo)
         self._reta(a.baixo.phi, do_corpo, perna_minima(a.baixo.phi), False, "", self.corpo[0],
                    [(sec.baixo[0] + b.x / 100.0, b.prof / 100.0) for b in a.baixo.barras])
-        bw, h = _cm(c.secao.bw - 2 * cob), _cm(self.altura - 2 * cob)
-        self.estribo = self.pos(a.estribo_mm, comprimento_do_estribo(bw, h, a.estribo_mm), "estribo", bw, h)
+        h = _cm(self.altura - 2 * cob)
+        self.estribos = {}                              # largura do concreto → posição, a da alma primeiro
+        for largura in dict.fromkeys((c.secao.bw, *(f.largura for f in a.faixas))):
+            b = _cm(largura - 2 * cob)
+            self.estribos[largura] = self.pos(a.estribo_mm, comprimento_do_estribo(b, h, a.estribo_mm), "estribo", b, h)
         self.mesas = [(m, self.pos(m.phi, _comprimento_da_mesa(c, m), "mesa", m.onde)) for m in a.mesas]
 
     def _reta(self, phi, total, dobra, em_cima, rotulo, desde, barras) -> None:
@@ -227,7 +230,7 @@ class _Prancha:
         y = H + alca + 0.35
         faixas = [f for f in a.faixas]
         for f in faixas:
-            self._cota_da_faixa(f.s0, f.s1, y, f"N{self.estribo.numero}", f.quantidade, f.espacamento_cm, 1.0)
+            self._cota_da_faixa(f.s0, f.s1, y, f"N{self.estribos[f.largura].numero}", f.quantidade, f.espacamento_cm, 1.0)
         for j, (m, pos) in enumerate(self.mesas):
             s0, s1 = (0.0, 0.0) if m.onde == "cima" else self.corpo
             self._cota_da_faixa(s0 + cob, self.comprimento - s1 - cob, -0.45 - 0.75 * j, f"N{pos.numero}", m.quantidade,
@@ -322,13 +325,15 @@ class _Prancha:
         self._barras_na_secao(x, y0, g)
         fundo = self._estribos_na_secao(x, y0, g)
         x += s.b * g + 1.2
-        n = sum(f.quantidade for f in self.a.faixas)
-        espacamentos = {f.espacamento_cm for f in self.a.faixas}
-        unico = espacamentos.pop() if len(espacamentos) == 1 else None
-        bw, h = self.estribo.forma[3:]
-        _x, fundo_1 = self._estribo(x, topo, bw, h, self.estribo, n, unico)
-        x = max(_x, x + bw / d.S) + 1.0
-        fundo = min(fundo, fundo_1, y0)
+        fundo = min(fundo, y0)
+        for largura, pos in self.estribos.items():
+            faixas = [f for f in self.a.faixas if f.largura == largura]
+            espacamentos = {f.espacamento_cm for f in faixas}
+            unico = espacamentos.pop() if len(espacamentos) == 1 else None
+            bw, h = pos.forma[3:]
+            _x, fundo_1 = self._estribo(x, topo, bw, h, pos, sum(f.quantidade for f in faixas), unico)
+            x = max(_x, x + bw / d.S) + 1.0
+            fundo = min(fundo, fundo_1)
         empilhadas = len(self.mesas) == 2 and all(pv.mesa_com_misula(s, m.onde) for m, _p in self.mesas) and H > 2.6
         for m, pos in self.mesas:
             if empilhadas and m.onde != "cima":         # as duas mesas na mesma coluna, a de baixo no pé da seção

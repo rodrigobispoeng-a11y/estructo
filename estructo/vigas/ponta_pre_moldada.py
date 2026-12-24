@@ -98,6 +98,7 @@ class DadosPonta:
     s_dente: float = 0.05           # m, espaçamento dos estribos do dente
     al_d: float = 0.5               # aℓ/d da viga junto do apoio
     barras: tuple[int, float] = (2, 16.0)           # (quantidade, φ mm) das barras de baixo que chegam à ponta
+    da_aba: float = 0.0             # cm²/m, estribos que a laje na aba soma na zona da suspensão
     asw: float = 0.0                # cm²/m, estribos que o cortante no apoio pede (ponta sem recorte)
 
 
@@ -203,7 +204,8 @@ def _dente(d: DadosPonta) -> PontaArmada:
     zona = d.d_viga / 4.0
     menor = min(d.b, altura)
     fundo = d.h - altura
-    suspensao = _suspensao(vd * para_cm2, comprimento, comprimento + zona)
+    as_s = vd * para_cm2 + d.da_aba * zona
+    suspensao = _suspensao(as_s, comprimento, comprimento + zona)
     a = comprimento / 2.0 + d.cobrimento + zona / 2.0
     opcoes, motivo = [], "o tirante do dente não cabe"
     for camadas in range(1, CAMADAS_TIRANTE + 1):
@@ -249,7 +251,7 @@ def _dente(d: DadosPonta) -> PontaArmada:
     estribos = _verticais(as_e, 0.0, comprimento, d.s_dente)
     adicionais, as_a = _adicionais(d, vd * para_cm2, zona, fundo)
     return PontaArmada(d, vd, hd, tirante, costura, suspensao, estribos, adicionais,
-                       {"tirante": preciso, "costura": as_c, "suspensao": vd * para_cm2, "estribos": as_e, "adicionais": as_a},
+                       {"tirante": preciso, "costura": as_c, "suspensao": as_s, "estribos": as_e, "adicionais": as_a},
                        a, util, tau_wd, tau_wu)
 
 

@@ -137,7 +137,7 @@ def assinatura(p: PecaArmada) -> tuple:
     def verticais(x):
         return None if x is None else (x.quantidade, x.phi, round(x.s0, 3), round(x.s1, 3))
     return (p.peca.forma, c.fck, c.fck_saque, c.cobrimento, a.baixo.n, a.baixo.phi, a.cima.n, a.cima.phi, a.estribo_mm,
-            tuple((f.quantidade, f.espacamento_cm) for f in a.faixas),
+            tuple((f.quantidade, f.espacamento_cm, round(f.largura, 3)) for f in a.faixas),
             tuple((m.onde, m.phi, m.espacamento_cm) for m in a.mesas),
             tuple((laco(x.tirante), laco(x.costura), laco(x.adicionais), verticais(x.suspensao), verticais(x.estribos))
                   for x in a.pontas))

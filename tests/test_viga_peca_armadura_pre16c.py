@@ -161,3 +161,24 @@ def test_barra_de_mais_de_12_m_sai_emendada():
     assert de_baixo and a["flexao"]["mrd"] >= a["flexao"]["msd"]
     _sem_forma(p)
     assert pdt.sobreposicoes(detalhar.gerar(p, e, ("vigas",))[0][0]) == []
+
+
+@pytest.mark.parametrize("forma,b,h", [("Retangular", 0.20, 0.70), ("I", 0.40, 0.80), ("L invertido", 0.50, 0.60)])
+@pytest.mark.parametrize("vao", [12.2, 12.6, 13.0])
+def test_emenda_em_vao_pouco_maior_que_a_barra(forma, b, h, vao):
+    p, e = _edificio((0.0, vao), b, h, secao_peca=forma, **{k: 0.0 for k in DENTES})
+    _sem_forma(p)
+    docs, avisos = detalhar.gerar(p, e, ("vigas",))
+    if docs[0].aplicacao["tipo"] != "viga_peca":
+        pytest.skip(str(avisos))
+    assert max(f.comprimento_cm for f in _ferros(docs[0])) <= 1200
+    assert pdt.sobreposicoes(docs[0]) == []
+
+
+def test_estribo_do_trecho_engrossado_na_prancha():
+    p, e = _edificio((0.0, 8.0), 0.40, 0.80, secao_peca="I", peca_macico=1.5)
+    _sem_forma(p)
+    doc, = detalhar.gerar(p, e, ("vigas",))[0]
+    estribos = {f.comprimento_cm for f in _ferros(doc) if f.tipo == "estribo"}
+    assert {180, 236} <= estribos      # ø 6,3: 2 × (7 + 75) + 16,3 na alma de 12 e 2 × (35 + 75) + 16,3 no trecho de 40
+    assert pdt.sobreposicoes(doc) == []

@@ -34,6 +34,7 @@ FAIXA_DA_PONTA = 0.20                                # fração do trecho com os
 XD_MAX = 0.45                                        # 14.6.4.3, até C50
 CAMADAS = 3
 BARRA_MAXIMA_CM = 1200
+PEDACO_MINIMO_CM = 350
 FYD_CM2 = 50.0 / 1.15                                # kN/cm²
 ESTRIBO_MINIMO = 0.03                                # m, altura do estribo fechado na mesa
 
@@ -184,6 +185,7 @@ class FaixaEstribo:
     espacamento_cm: float
     vsd: float
     asw: float                      # cm²/m necessário
+    largura: float                  # m, do concreto: a da alma ou, no trecho engrossado, a da ponta
 
 
 @dataclass(frozen=True)
@@ -323,7 +325,7 @@ def _com_estribo(d: DadosViga, phi_t: float) -> VigaArmada:
         recuo = lambda r, m, mis: max(max(b.prof for b in r.barras), (m + mis) * 100.0 if m < s.h - 1e-6 else 0.0)      # noqa: E731
         pele = dt.armar_pele(area_pele, PHI_PELE, s.bw * 100.0, c * 100.0, phi_t, recuo(cima, s.h_cima, s.misula_cima),
                              s.h * 100.0 - recuo(baixo, s.h_baixo, s.misula_baixo))
-    avisos += _torcao(d, apoio) + _emendas(d, baixo, cima)
+    avisos += _torcao(d, util, apoio) + _emendas(d, baixo, cima)
     return VigaArmada(d, baixo, cima, pele, _construtivas(d, phi_t), adotado, faixas, mesas, pontas, util, max(msd, minimo),
                       mrd, (negativo, positivo), saque, wk, avisos)
 
@@ -394,10 +396,11 @@ def _ponta(d: DadosViga, k: int, larguras: tuple[float, float], reacao: float, b
     cort = ct.dimensionar(larguras[1] * 100.0, util * 100.0, fx.concreto(d.fck), reacao)
     if not cort.ok:                                         # sem reduzir o cortante junto do apoio (17.4.1.2.1)
         raise pt.PontaNaoAtende(f"biela da alma no apoio: VSd = {reacao:.0f} kN, maior que VRd2 = {cort.vrd2:.0f} kN")
-    asw = max(cort.asw_calc, cort.asw_min) * 100.0 + (2.0 * apoio.suspensao if apoio else 0.0)
+    da_aba = 2.0 * apoio.suspensao if apoio else 0.0
+    asw = max(cort.asw_calc, cort.asw_min) * 100.0 + da_aba
     return pt.dimensionar(pt.DadosPonta(
         reacao, larguras[0], larguras[1], d.secao.h, util, d.dentes[k], d.fck, d.cobrimento, phi_t, d.gama_n, d.fracao_h,
-        d.s_dente, cort.a_l / cort.d, (baixo.por_camada[0], baixo.phi), asw))
+        d.s_dente, cort.a_l / cort.d, (baixo.por_camada[0], baixo.phi), da_aba, asw))
 
 
 def trecho_corrente(d: DadosViga, pontas) -> tuple[float, float]:
@@ -416,24 +419,38 @@ def _espacamento(asw_m: float, phi: float, s_max: float) -> float | None:
 
 def _estribos(d: DadosViga, util: float, pontas, phi_min: float, apoio) -> tuple[float, list[FaixaEstribo]]:
     s0, s1 = trecho_corrente(d, pontas)
-    q = FAIXA_DA_PONTA * (s1 - s0)
+    trechos = []
+    # o resto da parte engrossada leva o estribo e o mínimo da largura dela
+    fim_0, fim_1 = d.engrossada[0], d.comprimento - d.engrossada[1]
+    if fim_0 - s0 > 0.05:
+        trechos.append((s0, min(fim_0, s1), d.larguras[0][1]))
+        s0 = min(fim_0, s1)
+    ultimo = []
+    if d.engrossada[1] > 0.0 and s1 - fim_1 > 0.05:
+        ultimo = [(max(fim_1, s0), s1, d.larguras[1][1])]
+        s1 = max(fim_1, s0)
+    if s1 - s0 < 0.30:
+        raise PecaNaoCoberta("a parte engrossada das pontas toma a peça toda: use a seção cheia")
+    q, bw = FAIXA_DA_PONTA * (s1 - s0), d.secao.bw
+    trechos += [(s0, s0 + q, bw), (s0 + q, s1 - q, bw), (s1 - q, s1, bw), *ultimo]
     conc, dados = fx.concreto(d.fck), []
-    for a, b in ((s0, s0 + q), (s0 + q, s1 - q), (s1 - q, s1)):
+    for a, b, largura in trechos:
         v = cortante_maximo(d.elu, a, b)
-        r = ct.dimensionar(d.secao.bw * 100.0, util * 100.0, conc, v)
+        r = ct.dimensionar(largura * 100.0, util * 100.0, conc, v)
         if not r.ok:
             raise PecaNaoAtende(f"biela da alma: VSd = {v:.0f} kN, maior que VRd2 = {r.vrd2:.0f} kN")
-        if (d.secao.bw - 2.0 * d.cobrimento) * 100.0 - phi_min / 10.0 > r.st_max + 1e-6:
+        if (largura - 2.0 * d.cobrimento) * 100.0 - phi_min / 10.0 > r.st_max + 1e-6:
             raise PecaNaoCoberta(f"a largura da alma pede estribos de mais de 2 ramos (st até {r.st_max:.0f} cm)")
         # a carga da aba desce toda pelo ramo do lado dela: cada ramo leva metade do cortante e a suspensão inteira
-        dados.append((a, b, v, max(r.asw_calc * 100.0 + (2.0 * apoio.suspensao if apoio else 0.0), r.asw_min * 100.0), r.s_max))
+        dados.append((a, b, v, max(r.asw_calc * 100.0 + (2.0 * apoio.suspensao if apoio else 0.0), r.asw_min * 100.0),
+                      r.s_max, largura))
     for phi in BITOLAS_ESTRIBO:
         if phi < phi_min - 1e-9:
             continue
-        espacamentos = [_espacamento(asw, phi, s_max) for _a, _b, _v, asw, s_max in dados]
+        espacamentos = [_espacamento(asw, phi, s_max) for _a, _b, _v, asw, s_max, _l in dados]
         if all(espacamentos):
-            return phi, [FaixaEstribo(a, b, math.ceil((b - a) * 100.0 / s - 1e-6), s, v, asw)
-                         for (a, b, v, asw, _m), s in zip(dados, espacamentos)]
+            return phi, [FaixaEstribo(a, b, math.ceil((b - a) * 100.0 / s - 1e-6), s, v, asw, largura)
+                         for (a, b, v, asw, _m, largura), s in zip(dados, espacamentos)]
     raise PecaNaoAtende("os estribos da alma não cabem com 2 ramos")
 
 
@@ -510,7 +527,7 @@ def _construtivas(d: DadosViga, phi_t: float) -> tuple:
     return tuple(saida)
 
 
-def _torcao(d: DadosViga, apoio) -> list[str]:
+def _torcao(d: DadosViga, util: float, apoio) -> list[str]:
     """A torção do pórtico mais a da carga na aba, fora do eixo da alma, só como aviso acima de 5 % de TRd2 (D-2821)."""
     from estructo.vigas import torcao as tc
     s, conc = d.secao, fx.concreto(d.fck)
@@ -520,6 +537,13 @@ def _torcao(d: DadosViga, apoio) -> list[str]:
         da_aba = apoio.carga / d.gama_n * braco * d.comprimento / 2.0
     total = d.torcao + da_aba
     trd2 = tc.dimensionar(s.bw * 100.0, s.h * 100.0, conc, max(total, 1.0) * 100.0, 45.0, d.cobrimento * 100.0 + 1.5).trd2 / 100.0
+    if d.torcao > 1e-6:
+        # a do pórtico é da análise: com o cortante, as bielas têm de resistir (17.7.2.2)
+        v = cortante_maximo(d.elu, 0.0, d.comprimento)
+        vrd2 = ct.dimensionar(s.bw * 100.0, util * 100.0, conc, v).vrd2
+        if d.torcao > 0.05 * trd2 and v / vrd2 + d.torcao / trd2 > 1.0:
+            raise PecaNaoAtende(f"cortante com torção acima da resistência das bielas: VSd/VRd2 + TSd/TRd2 = "
+                                f"{v / vrd2 + d.torcao / trd2:.2f}")
     if total <= 0.05 * trd2:
         return []
     causa = f", {da_aba:.0f} deles da laje num lado só da aba" if da_aba > 0.0 else ""
@@ -539,7 +563,7 @@ def pedacos(reto: int, dobra: int, traspasse: int) -> list[int]:
     if reto + 2 * dobra <= BARRA_MAXIMA_CM:
         return [reto]
     comprido = BARRA_MAXIMA_CM - dobra
-    curto = max(reto - comprido + traspasse, 2 * traspasse)
+    curto = max(reto - comprido + traspasse, 2 * traspasse, PEDACO_MINIMO_CM)
     comprido = min(comprido, reto - curto + traspasse)
     # emendas em [comprido − traspasse, comprido] e, nas outras barras, em [reto − comprido, reto − comprido + traspasse]
     if comprido - traspasse - (reto - comprido + traspasse) < 0.2 * traspasse:
@@ -555,4 +579,4 @@ def _emendas(d: DadosViga, baixo, cima) -> list[str]:
                                    perna_minima(baixo.phi), True), (d.comprimento, PHI_CONSTRUTIVA, 0, False)):
         reto = math.floor((total - 2.0 * d.cobrimento) * 100.0 + 1e-6)
         emendadas |= len(pedacos(reto, dobra, traspasse_cm(d.fck, phi, boa))) > 1
-    return ["barras de mais de 12 m emendadas, metade em cada seção: confira o espaço e os estribos no traspasse"] if emendadas else []
+    return ["barras de mais de 12 m emendadas em duas seções: confira o espaço e os estribos no traspasse"] if emendadas else []

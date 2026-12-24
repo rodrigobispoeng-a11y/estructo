@@ -44,12 +44,14 @@ from dataclasses import dataclass, field
 PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS = "portico", "vigas", "pilares", "sapatas", "blocos"
 BROCAS = "brocas"                                # BR.3: estacas broca pela reação (FundaCalc)
 DETALHAR = "detalhamento"
+INCENDIO = "incendio"                            # INC.3: verificação pela NBR 15200, com o que os outros passos deixaram
 TITULOS = {PORTICO: "Pórtico espacial", VIGAS: "Grelhas e vigas", PILARES: "Pilares", SAPATAS: "Sapatas",
-           BLOCOS: "Blocos sobre estacas", BROCAS: "Estacas broca", DETALHAR: "Detalhamento"}
+           BLOCOS: "Blocos sobre estacas", BROCAS: "Estacas broca", DETALHAR: "Detalhamento",
+           INCENDIO: "Situação de incêndio"}
 # grupos do plano (estructo.processamento.CHAVES) → passos desta execução
 DO_GRUPO = {"grelhas": (VIGAS,), "vigas": (VIGAS,), "portico": (PORTICO,), "pilares": (PORTICO, PILARES),
             "fundacoes": (PORTICO, SAPATAS, BLOCOS, BROCAS)}
-ORDEM = (PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS, BROCAS, DETALHAR)
+ORDEM = (PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS, BROCAS, DETALHAR, INCENDIO)
 # grupos do plano → tipos do «Detalhar elementos» (`aplicacoes.detalhar.TIPOS`) que o passo de detalhamento gera
 # GD.2 (Eng. Rodrigo, 11/12/2026): os cabos de protensão (planta e elevação das lajes, «cabos_lajes») saem no «Gerar
 # detalhamento», etapa Protensão (`desenho.etapas_detalhamento.protensao`), depois de lançadas as RPUs; fora do global
@@ -97,6 +99,7 @@ class ResultadoGlobal:
     muros: dict = field(default_factory=dict)            # id do muro → ResultadoMuro (calculado no detalhamento)
     cortinas: dict = field(default_factory=dict)         # id da cortina → ResultadoCortina (P.6h3, idem)
     lajes: dict = field(default_factory=dict)            # id do pavimento → ProcessamentoLajes (R.4, idem)
+    incendio: object = None                              # incendio.verificacao.ResultadoIncendio (INC.3; None: não rodou)
     piscinas: dict = field(default_factory=dict)         # id da piscina → ResumoPiscina (R.9, idem)
     escadas: dict = field(default_factory=dict)          # id da escada → ResumoEscada (R.9, idem)
     erros: dict = field(default_factory=dict)            # passo → mensagem
@@ -119,10 +122,10 @@ def tipos_a_detalhar(grupos) -> tuple[str, ...]:
     return tuple(t for t in ordem if t in pedidos and t in dt.TIPOS)
 
 
-def passos_do_plano(edificio, grupos, detalhar: bool = False) -> tuple[str, ...]:
+def passos_do_plano(edificio, grupos, detalhar: bool = False, trrf: int = 0) -> tuple[str, ...]:
     """Os passos que rodam para os grupos escolhidos, só os que o edifício tem (planta sem vigas, edifício sem
     pilares ou sem sapatas/blocos ficam fora). `detalhar`: o passo de detalhamento no fim, quando algum grupo
-    escolhido tem detalhe."""
+    escolhido tem detalhe. `trrf` (min, do projeto): sem ele não há o que verificar em incêndio e o passo fica fora."""
     tem = {VIGAS: any(p.vigas for p in edificio.pavimentos),
            PILARES: bool(edificio.pilares),
            SAPATAS: any(getattr(p, "sapatas", None) for p in edificio.pavimentos),
@@ -134,7 +137,19 @@ def passos_do_plano(edificio, grupos, detalhar: bool = False) -> tuple[str, ...]
         passos.remove(PORTICO)                   # sem pilares não há pórtico a montar
     if detalhar and tipos_a_detalhar(grupos):
         passos.append(DETALHAR)
+    if "incendio" in grupos and trrf and set(passos) & {VIGAS, PILARES}:
+        passos.append(INCENDIO)                  # por último: as barras das lajes saem no detalhamento
     return tuple(passos)
+
+
+def trrf_do_projeto(projeto) -> int:
+    """O TRRF (min) a verificar; 0 com a funcionalidade Incêndio desligada, sem o tempo informado ou com a escolha de
+    não verificar."""
+    from estructo.normas.durabilidade_6118 import NAO_VERIFICAR_INCENDIO
+    inc = getattr(projeto, "incendio", None)
+    if inc is None or "incendio" not in (getattr(projeto, "funcionalidades", None) or ()):
+        return 0
+    return 0 if inc.metodo == NAO_VERIFICAR_INCENDIO else int(inc.trrf or 0)
 
 
 def registrar(projeto, edificio, grupos, r: ResultadoGlobal, da_analise: dict | None = None) -> bool | None:
@@ -151,7 +166,7 @@ def registrar(projeto, edificio, grupos, r: ResultadoGlobal, da_analise: dict | 
         return None
     detalhou = r.detalhes is not None and r.detalhes_aplicados and DETALHAR not in r.erros
     feitos, falharam = {"formas", "grelhas", "portico"}, set()
-    for g in set(grupos) - feitos - set(prc.SEM_EXECUCAO):
+    for g in set(grupos) - feitos - set(prc.SEM_EXECUCAO) - {prc.INCENDIO}:
         tipos = set(DETALHES_DO_GRUPO.get(g, ()))
         if set(DO_GRUPO.get(g, ())) & set(r.erros) or tipos & set(r.tipos_com_falha):
             falharam.add(g)
@@ -174,6 +189,13 @@ def completar(edificio, r: ResultadoGlobal, anterior: ResultadoGlobal) -> None:
             setattr(r, c, getattr(anterior, c))
     for c in ("lispil", "muros", "cortinas", "lajes", "piscinas", "escadas"):
         setattr(r, c, {**getattr(anterior, c), **getattr(r, c)})
+    if r.incendio is None:
+        r.incendio = anterior.incendio
+    elif anterior.incendio is not None:              # INC: o elemento refeito entra no lugar do antigo; os outros ficam
+        def chave(e):
+            return e.grupo, e.pavimento_id, e.elemento_id, e.local
+        r.incendio.elementos = list({**{chave(e): e for e in anterior.incendio.elementos},
+                                     **{chave(e): e for e in r.incendio.elementos}}.values())
     r.erros = {**{p: e for p, e in anterior.erros.items() if p not in r.passos}, **r.erros}
     nomes = {p.id: p.nome for p in edificio.pavimentos}
     pilares = dt.pilares_do_pavimento(edificio, {r.pavimento})
@@ -219,7 +241,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
     if processos > 1:
         pt.limitar_fios_de_algebra()               # um fio de álgebra linear por processo de trabalho (D-560)
     chave_portico = chave_do_portico(projeto, edificio)     # IU.F10: o modelo como entrou (o pórtico é dele)
-    passos = passos_do_plano(edificio, grupos, detalhar)
+    passos = passos_do_plano(edificio, grupos, detalhar, trrf_do_projeto(projeto))
     r = ResultadoGlobal(passos, pavimento=pavimento)
     # PG.56 (14/12/2026, item 4 do 3º ranking): o pórtico e as vigas do último global voltam da memória em disco se o
     # modelo, o programa e o modo da rodada forem os mesmos (`memoria_global`, regra do G3: nenhum acerto falso)
@@ -541,6 +563,15 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 if gravando_vigas is not None:        # PG.56: o detalhamento pode mexer nas vigas
                     gravando_vigas.join()
                 _detalhar(projeto, edificio, grupos, r, avisar, checar, processos)
+            elif passo == INCENDIO:
+                avisar(passo, 0, 0, "Vigas, lajes e pilares em situação de incêndio")
+                try:
+                    from estructo.incendio import verificacao as vi
+                    r.incendio = vi.verificar_edificio(projeto, edificio, r, checar=checar)
+                except Cancelado:
+                    raise
+                except Exception as erro:            # noqa: BLE001
+                    r.erros[passo] = str(erro)
             elif PORTICO in r.erros:
                 r.erros[passo] = f"pórtico não resolvido ({r.erros[PORTICO]})"
             elif passo == PILARES:

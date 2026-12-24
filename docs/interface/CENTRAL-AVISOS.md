@@ -83,6 +83,7 @@ central.registrar(av.VIGAS, lista_de_avisos)   # troca a lista anterior dessa or
 | `av.FUNDACOES` | `estructo.fundacoes.blocos.central.avisos_de_blocos` | {id do bloco: `ResultadoBloco`} |
 | `av.SAPATAS` | `estructo.fundacoes.sapatas.central.avisos_de_sapatas` | {id da sapata: `ResultadoSapata`} |
 | `av.BROCAS` | `estructo.fundacoes.estacas.broca_carga.avisos_de_brocas` | {id da broca: `VerificacaoBroca`} (`broca_carga.processar`, BR.3, D-1404); BR-01 a BR-05 |
+| `av.INCENDIO` | `estructo.incendio.relatorio.avisos_de_incendio` | `incendio.verificacao.ResultadoIncendio` (INC.3); INC-01 (não atende o TRRF, erro) e INC-02 (não verificado, aviso) |
 | `av.MUROS` | `estructo.fundacoes.muros.central.avisos_de_muros` | {id do muro: `ResultadoMuro`} (`calcular_muros`); MUR-01 a MUR-10. Nenhum processamento o passa ainda (como as sapatas: entra com o G05) |
 | `av.ANALISE` | `estructo.analitico.central.avisos_de_analise` | sequência de snapshots, `Diagnostico`, `Bloqueado` ou `Mecanismo` |
 

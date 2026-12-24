@@ -350,6 +350,8 @@ def trilha(endereco: str, ctx: Contexto) -> list[tuple[str, str | None]]:
         if len(partes) > 1:                            # PV.1: quantitativos de um pavimento
             pav = next((x for x in getattr(ctx.edificio, "pavimentos", ()) if x.id == partes[1]), None)
             t.append((f"Quantitativos {pav.nome if pav else partes[1]}", endereco))
+    elif partes[0] == "incendio":                      # INC.3
+        t.append(("Situação de incêndio", endereco))
     elif partes[0] == "avaliacao":                     # FR.9b
         t.append(("Avaliação prévia", endereco))
     elif partes[0] == "comparar":
@@ -422,6 +424,9 @@ def pagina(endereco: str, ctx: Contexto) -> str:
     if partes[:2] == ["geral", "vigas"]:               # R.8: relatório geral de vigas por pavimento
         from estructo.relatorio_geral_vigas import pagina as pagina_geral
         return pagina_geral(ctx, partes[2] if len(partes) > 2 else "")
+    if partes[0] == "incendio":                        # INC.3
+        from estructo.incendio.relatorio import pagina as pagina_incendio
+        return pagina_incendio(ctx)
     if partes[0] == "viga" and len(partes) == 2:
         return pagina_viga(ctx, partes[1])
     if partes[0] == "pilar" and len(partes) == 2:
@@ -472,6 +477,8 @@ def pagina_inicio(ctx: Contexto) -> str:
          'quantitativos, consumo e avisos'],
         ['<a href="estructo:geral/vigas">Relatório geral de vigas</a>',                       # R.8
          'Por pavimento: geometria, flexão, cisalhamento, torção e reações de cada vão de todas as vigas'],
+        ['<a href="estructo:incendio">Situação de incêndio</a>',                            # INC.3
+         'Vigas, lajes e pilares contra as dimensões e distâncias mínimas do TRRF (NBR 15200)'],
         ['<a href="estructo:materiais">Resumo de plantas e materiais</a>',
          'Relação de plantas, aço por bitola, concreto, fôrmas e cordoalhas por pavimento, índices, custos por '
          'piso e preços cadastrados'],

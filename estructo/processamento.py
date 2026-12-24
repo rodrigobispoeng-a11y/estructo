@@ -51,7 +51,9 @@ ESFORCOS_E_ARMADURAS = ("formas", "grelhas", "portico", "lajes", "vigas", "pilar
 ATALHOS = {"Somente esforços": SOMENTE_ESFORCOS, "Esforços e armaduras": ESFORCOS_E_ARMADURAS, "Tudo": CHAVES}
 DO_PAVIMENTO = ("lajes", "vigas", "pilares")   # o que roda numa planta isolada, com os esforços do global
 
-SEM_EXECUCAO = ("incendio", "metalicas", "outros")   # grupos do plano que o global ainda não calcula
+SEM_EXECUCAO = ("metalicas", "outros")   # grupos do plano que o global ainda não calcula
+
+INCENDIO = "incendio"     # INC.3: lê o TRRF do projeto, fora das assinaturas do edifício; refeita a cada global
 
 GLOBAL, PAVIMENTO = "global", "pavimento"
 RODA, BLOQUEADO, FORA, SO_GLOBAL = "Roda", "Bloqueado", "Não escolhido", "Só no global"
@@ -255,8 +257,9 @@ class Plano:
 
 
 def montar_plano(edificio, registro: RegistroProcessamento, escopo: str = GLOBAL, grupos=CHAVES,
-                 pavimento_id: str = "", criterios=(), da_analise: dict | None = None) -> Plano:
-    """`da_analise`: as `assinaturas_da_analise` do modelo de agora já calculadas (a janela, modal, as faz uma vez)."""
+                 pavimento_id: str = "", criterios=(), da_analise: dict | None = None, trrf: int | None = None) -> Plano:
+    """`da_analise`: as `assinaturas_da_analise` do modelo de agora já calculadas (a janela, modal, as faz uma vez).
+    `trrf`: o tempo a verificar em incêndio (`execucao_global.trrf_do_projeto`); 0 avisa que o passo não roda."""
     if registro.existe and da_analise is None:
         da_analise = assinaturas_da_analise(edificio, criterios)
     alteradas = tuple(plantas_alteradas(edificio, registro, criterios, da_analise)) if registro.existe else ()
@@ -275,10 +278,14 @@ def montar_plano(edificio, registro: RegistroProcessamento, escopo: str = GLOBAL
         motivo_global = ""
 
     def motivo(chave: str) -> str:
+        if chave == INCENDIO and trrf == 0:
+            return "sem TRRF a verificar (Projeto › Incêndio)"
         if motivo_global:
             return motivo_global
         if chave in SEM_EXECUCAO:
             return "ainda sem execução"
+        if chave == INCENDIO:
+            return "refeita a cada processamento"
         if chave in em_dia:
             return "em dia" + (f" (processado em {registro.data})" if registro.data else "")
         return "falta o detalhamento com o modelo de agora"

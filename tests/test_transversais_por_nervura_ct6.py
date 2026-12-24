@@ -2,8 +2,8 @@
 shaft. Edifício da CT.3/CT.4 (seis lajes de 5 × 5 m, blocos a cada 58 cm, nervura 9 × 13); shaft de 1 × 1 m no meio da L1.
 
 À mão, a grelha: as sete nervuras ficam em 0,76 + 0,58 · i. A 1,34 e a 3,66 passam ao lado do shaft, de viga a viga. A 1,92 e a
-3,08 encostam nas nervuras transversais dele (1,90 a 2,00 e 3,00 a 3,10, y de 1,545 a 3,415) e param nas vigotas
-de y = 1,50 e 3,46. A 2,50 entra no shaft e para nas bordas, 2,00 e 3,00.
+3,08 encostam nas nervuras transversais dele (1,90 a 2,00 e 3,00 a 3,10) e seguem inteiras ao lado do que sobra delas, 3,5 cm, como na
+L2 do EST-OP-TRE-SHAFT (.GRE do TQS: 6,92 com 9 cm e 6,982 com 3,5; CT.10, D-2546). A 2,50 entra no shaft e para nas bordas, 2,00 e 3,00.
 Flexão (17.2.2): retângulo 9 × 13, d' = cobrimento + 0,5 cm; x = d/0,8 · (1 − √(1 − 2·Md/(0,85·fcd·b·d²)));
 As = Md/((d − 0,4·x)·fyd); duas barras por nervura. Com x > 0,45·d (14.6.4.3), a mesma conta com a mesa de 58 cm:
 0,10 · 0,60 · 500 = 30 > (58 − 9)/2 = 24,5 cm de cada lado (14.6.2.2). M+ = 7,80 kN·m, C30, d = 10 cm: x = 0,72 cm e
@@ -71,12 +71,8 @@ def test_a_grelha_tem_todas_as_nervuras_junto_do_shaft(com_shaft):
                 unidos.append([i, f])
         juntos[c] = unidos
     assert set(juntos) == {0.76, 1.34, 1.92, 2.5, 3.08, 3.66, 4.24}
-    for c in (0.76, 1.34, 3.66, 4.24):
+    for c in (0.76, 1.34, 1.92, 3.08, 3.66, 4.24):
         assert juntos[c] == [pytest.approx([0.0, 5.0])]
-    # vigotas dos dois lados do shaft: em x, y = 1,50 e 3,46; em y, a fileira começa 4 cm adiante (1,54 e 3,50)
-    v0, v1 = (1.5, 3.46) if k == 1 else (1.54, 3.5)
-    for c in (1.92, 3.08):
-        assert juntos[c] == [pytest.approx([0.0, v0], abs=0.011), pytest.approx([v1, 5.0], abs=0.011)]
     assert juntos[2.5] == [pytest.approx([0.0, 2.0]), pytest.approx([3.0, 5.0])]
 
 
@@ -111,8 +107,9 @@ def test_so_as_nervuras_ao_lado_do_shaft_engrossam(com_shaft):
     bitolas = {}
     for n in lajes["L1"].nervuras_do_bloco:
         bitolas[n.coord] = max(bitolas.get(n.coord, 0.0), n.armadura.phi_inf)
-    # CT.9: com as tiras maciças na grelha, a nervura cortada pelo shaft (2,50) também engrossa e as duas ao lado dele aliviam
-    assert bitolas == {0.76: 8.0, 1.92: 8.0, 3.08: 8.0, 4.24: 8.0, 1.34: 10.0, 2.5: 10.0, 3.66: 10.0}
+    # CT.10: com as de 1,92 e 3,08 ligadas ao longo do shaft, a cortada por ele (2,50) alivia; com as vigotas em y as duas engrossam
+    juntas = 8.0 if k == 1 else 10.0
+    assert bitolas == {0.76: 8.0, 1.92: juntas, 2.5: 8.0, 3.08: juntas, 4.24: 8.0, 1.34: 10.0, 3.66: 10.0}
     assert {n.armadura.phi_inf for n in lajes["L4"].nervuras_do_bloco} == {8.0}
 
 

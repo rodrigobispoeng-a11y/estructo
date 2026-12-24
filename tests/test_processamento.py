@@ -135,8 +135,8 @@ def test_nunca_processado_global_roda_e_pavimento_bloqueia():
     assert all(i.situacao == FORA for i in plano.itens if i.chave not in plano.roda)
     plano = montar_plano(e, r, PAVIMENTO, CHAVES, e.pavimentos[1].id)
     assert not plano.pode_rodar and "global" in plano.bloqueio
-    assert [i.chave for i in plano.itens if i.situacao == BLOQUEADO] == ["vigas", "pilares"]      # SF.7: lajes só no global (G.9)
-    assert all(i.situacao == SO_GLOBAL for i in plano.itens if i.chave not in ("vigas", "pilares"))
+    assert [i.chave for i in plano.itens if i.situacao == BLOQUEADO] == ["lajes", "vigas", "pilares"]
+    assert all(i.situacao == SO_GLOBAL for i in plano.itens if i.chave not in ("lajes", "vigas", "pilares"))
     assert not montar_plano(e, r, GLOBAL, ()).pode_rodar
 
 
@@ -147,7 +147,7 @@ def test_forma_alterada_obriga_o_global():
     registrar_global(e, r, revisao=7, data="07/11/2026")
     assert r.existe and plantas_alteradas(e, r) == []
     plano = montar_plano(e, r, PAVIMENTO, CHAVES, terreo.id)          # global atual: o isolado roda
-    assert plano.pode_rodar and plano.roda == ["vigas", "pilares"]
+    assert plano.pode_rodar and plano.roda == ["lajes", "vigas", "pilares"]
     assert all(i.situacao == SO_GLOBAL for i in plano.itens if i.chave not in plano.roda)
     f1, f2 = Folha("Formas — Tipo"), Folha("Formas — Térreo")
     emitir(f1, "07/11/2026")
@@ -181,7 +181,7 @@ def test_pavimento_sem_planta_ou_sem_grupo():
     r = RegistroProcessamento()
     registrar_global(e, r, 1)
     assert "planta" in montar_plano(e, r, PAVIMENTO, CHAVES, "sumiu").bloqueio
-    assert "vigas ou pilares" in montar_plano(e, r, PAVIMENTO, ("formas",), e.pavimentos[0].id).bloqueio
+    assert "lajes, vigas ou pilares" in montar_plano(e, r, PAVIMENTO, ("formas",), e.pavimentos[0].id).bloqueio
 
 
 # --- arquivo, template e validação ------------------------------------------------------------

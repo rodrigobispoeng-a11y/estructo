@@ -23,3 +23,5 @@ deixaram de contar em dobro, a falha da grelha sai com o motivo e a folha fica d
 lados da viga espelhada. No consumo por peça, o concreto e o aço do consolo ficam na mesma linha.
 
 **Revisão (3ª rodada):** aprovado. As três observações menores estão na D-2833.
+
+**Aprovação visual:** o Eng. Rodrigo aprovou em 24/12/2026 (04h53 UTC) as telas da PRE.5a, da P.12e1c1 e da PRE.5b e este desenho.

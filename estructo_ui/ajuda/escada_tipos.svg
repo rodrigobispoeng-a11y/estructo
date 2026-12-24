@@ -1,9 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 300" width="360" height="300" font-family="Segoe UI, Arial, sans-serif" font-size="11">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 430" width="360" height="430" font-family="Segoe UI, Arial, sans-serif" font-size="11">
   <!-- Ilustração original do Estructo (K.9b6): esquema de cada tipo de escada. Lisa e plissada em corte longitudinal;
-       espinha de peixe e balanço em corte transversal (perpendicular à linha de subida). -->
-  <rect x="0" y="0" width="360" height="300" fill="#FFFFFF"/>
+       espinha de peixe e balanço em corte transversal (perpendicular à linha de subida). K.9d4: em L, em U e helicoidal
+       em planta, com a seta de subida. -->
+  <rect x="0" y="0" width="360" height="430" fill="#FFFFFF"/>
   <line x1="180" y1="6" x2="180" y2="294" stroke="#C9CED6" stroke-width="0.8"/>
   <line x1="6" y1="150" x2="354" y2="150" stroke="#C9CED6" stroke-width="0.8"/>
+  <line x1="6" y1="300" x2="354" y2="300" stroke="#C9CED6" stroke-width="0.8"/>
+  <line x1="120" y1="306" x2="120" y2="424" stroke="#C9CED6" stroke-width="0.8"/>
+  <line x1="240" y1="306" x2="240" y2="424" stroke="#C9CED6" stroke-width="0.8"/>
 
   <!-- Lisa: laje inclinada com os degraus por cima -->
   <g>
@@ -42,5 +46,32 @@
     <text x="49" y="100" fill="#1F6F8B" font-size="9">viga (lado)</text>
     <text x="90" y="46" fill="#4A5566" font-size="9">degrau</text>
     <text x="90" y="142" text-anchor="middle" fill="#4A5566" font-size="9">corte transversal</text>
+  </g>
+
+  <g transform="translate(0,300)">
+    <text x="60" y="18" text-anchor="middle" font-weight="bold" fill="#1E2633">Em L</text>
+    <path d="M12 82 H78 V28 H102 V106 H12 Z" fill="#D5D9DF" stroke="#1E2633"/>
+    <line x1="23" y1="82" x2="23" y2="106" stroke="#1E2633" stroke-width="0.7"/><line x1="34" y1="82" x2="34" y2="106" stroke="#1E2633" stroke-width="0.7"/><line x1="45" y1="82" x2="45" y2="106" stroke="#1E2633" stroke-width="0.7"/><line x1="56" y1="82" x2="56" y2="106" stroke="#1E2633" stroke-width="0.7"/><line x1="67" y1="82" x2="67" y2="106" stroke="#1E2633" stroke-width="0.7"/><line x1="78" y1="82" x2="78" y2="106" stroke="#1E2633" stroke-width="0.7"/><line x1="78" y1="82" x2="102" y2="82" stroke="#1E2633" stroke-width="0.7"/><line x1="78" y1="73" x2="102" y2="73" stroke="#1E2633" stroke-width="0.7"/><line x1="78" y1="64" x2="102" y2="64" stroke="#1E2633" stroke-width="0.7"/><line x1="78" y1="55" x2="102" y2="55" stroke="#1E2633" stroke-width="0.7"/><line x1="78" y1="46" x2="102" y2="46" stroke="#1E2633" stroke-width="0.7"/><line x1="78" y1="37" x2="102" y2="37" stroke="#1E2633" stroke-width="0.7"/>
+    <path d="M12 94 H90 V32" fill="none" stroke="#1F6F8B"/>
+    <path d="M90 28 L87 36 H93 Z" fill="#1F6F8B"/>
+    <text x="60" y="122" text-anchor="middle" fill="#4A5566" font-size="9">planta</text>
+  </g>
+
+  <g transform="translate(120,300)">
+    <text x="60" y="18" text-anchor="middle" font-weight="bold" fill="#1E2633">Em U</text>
+    <path d="M14 80 H76 V56 H14 V32 H104 V104 H14 V80 Z" fill="#D5D9DF" stroke="#1E2633"/>
+    <line x1="24.3333" y1="80" x2="24.3333" y2="104" stroke="#1E2633" stroke-width="0.7"/><line x1="34.6667" y1="80" x2="34.6667" y2="104" stroke="#1E2633" stroke-width="0.7"/><line x1="45" y1="80" x2="45" y2="104" stroke="#1E2633" stroke-width="0.7"/><line x1="55.3333" y1="80" x2="55.3333" y2="104" stroke="#1E2633" stroke-width="0.7"/><line x1="65.6667" y1="80" x2="65.6667" y2="104" stroke="#1E2633" stroke-width="0.7"/><line x1="76" y1="80" x2="76" y2="104" stroke="#1E2633" stroke-width="0.7"/><line x1="24.3333" y1="32" x2="24.3333" y2="56" stroke="#1E2633" stroke-width="0.7"/><line x1="34.6667" y1="32" x2="34.6667" y2="56" stroke="#1E2633" stroke-width="0.7"/><line x1="45" y1="32" x2="45" y2="56" stroke="#1E2633" stroke-width="0.7"/><line x1="55.3333" y1="32" x2="55.3333" y2="56" stroke="#1E2633" stroke-width="0.7"/><line x1="65.6667" y1="32" x2="65.6667" y2="56" stroke="#1E2633" stroke-width="0.7"/><line x1="76" y1="32" x2="76" y2="56" stroke="#1E2633" stroke-width="0.7"/>
+    <path d="M14 92 H90 V44 H20" fill="none" stroke="#1F6F8B"/>
+    <path d="M14 44 L22 41 V47 Z" fill="#1F6F8B"/>
+    <text x="60" y="122" text-anchor="middle" fill="#4A5566" font-size="9">planta</text>
+  </g>
+
+  <g transform="translate(240,300)">
+    <text x="60" y="18" text-anchor="middle" font-weight="bold" fill="#1E2633">Helicoidal</text>
+    <path d="M114.3 105.5 A56 56 0 1 0 5.7 105.5 L32.8 98.8 A28 28 0 1 1 87.2 98.8 Z" fill="#D5D9DF" stroke="#1E2633"/>
+    <line x1="115.6" y1="85.4" x2="87.8" y2="88.7" stroke="#1E2633" stroke-width="0.7"/><line x1="109.6" y1="66.1" x2="84.8" y2="79" stroke="#1E2633" stroke-width="0.7"/><line x1="97.2" y1="50.1" x2="78.6" y2="71.1" stroke="#1E2633" stroke-width="0.7"/><line x1="79.9" y1="39.6" x2="69.9" y2="65.8" stroke="#1E2633" stroke-width="0.7"/><line x1="60" y1="36" x2="60" y2="64" stroke="#1E2633" stroke-width="0.7"/><line x1="40.1" y1="39.6" x2="50.1" y2="65.8" stroke="#1E2633" stroke-width="0.7"/><line x1="22.8" y1="50.1" x2="41.4" y2="71.1" stroke="#1E2633" stroke-width="0.7"/><line x1="10.4" y1="66.1" x2="35.2" y2="79" stroke="#1E2633" stroke-width="0.7"/><line x1="4.4" y1="85.4" x2="32.2" y2="88.7" stroke="#1E2633" stroke-width="0.7"/>
+    <path d="M100.8 102.2 A42 42 0 1 0 18.0 91.6" fill="none" stroke="#1F6F8B"/>
+    <path d="M19.2 102.2 L15.0 91.6 L21.0 91.6 Z" fill="#1F6F8B"/>
+    <text x="60" y="122" text-anchor="middle" fill="#4A5566" font-size="9">planta</text>
   </g>
 </svg>

@@ -364,6 +364,9 @@ def documentos(edificio, pavimento) -> tuple[list, list[str]]:
     for e in getattr(pavimento, "escadas", []):
         if e.id in da_piscina:
             continue
+        if es.muda_de_direcao(e):       # K.9d4: o cálculo é por elementos finitos, na janela das escadas especiais
+            avisos.append(f"{e.nome}: escada {es.eg.rotulo(e.tipo)}; dimensione e detalhe em Armaduras › Escada, com ela selecionada")
+            continue
         motivo = recusa_da_escada(edificio, pavimento, e)
         if motivo is not None:          # «IMPOSSÍVEL DIMENSIONAR» (ID.2, D-1291): a planta e o corte com a tarja
             from estructo.aplicacoes import impossivel_dimensionar as imp

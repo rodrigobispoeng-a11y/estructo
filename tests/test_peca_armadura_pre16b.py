@@ -233,3 +233,14 @@ def test_falta_de_um_lance_nos_esforcos_nao_deixa_vao_sem_estribo(processado):
     altos = [copy.replace(x, lance=x.lance + "#3", cota=x.cota + 8.0) for x in meus]
     docs, avisos, feitos = pa.documentos(e, meus + altos)
     assert (docs, feitos) == ([], set()) and any("P1" in a and "falta o esforço" in a for a in avisos)
+
+
+def test_pavimento_isolado_so_traz_as_pecas_dos_pilares_dele(processado):
+    """G.9: no detalhamento de uma planta, a peça pré-moldada sai se algum pilar do grupo passa por ela."""
+    p, e, res, esf = processado
+    proc = type("Proc", (), {"resultados": res, "esforcos": esf})()
+    todas = [d.nome for d in detalhar._pilares(p, e, proc)[0] if d.aplicacao.get("peca_pre_moldada")]
+    do_pilar = {e.pilares[0].lances[0].pavimento_id}
+    assert todas and [d.nome for d in detalhar._pilares(p, e, proc, pavimentos=do_pilar)[0]
+                      if d.aplicacao.get("peca_pre_moldada")] == todas
+    assert [d for d in detalhar._pilares(p, e, proc, pavimentos={"outra"})[0]] == []

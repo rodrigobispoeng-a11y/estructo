@@ -22,6 +22,7 @@ from estructo.mef import analise as an  # noqa: E402
 from estructo.mef import exemplos as ex  # noqa: E402
 from estructo.mef import modelo as mo  # noqa: E402
 
+CANTOS = (0, 1, 3, 2, 4, 5, 7, 6)              # os nós do nosso hexaedro (em volta da base e do topo) na ordem do SAP2000 (em Z)
 SAP = r"C:\Program Files\Computers and Structures\SAP2000 24\SAP2000.exe"
 
 
@@ -101,6 +102,11 @@ def montar(s, m: mo.Modelo, r: an.Resultado, caso: str, F: np.ndarray) -> None:
         kv = m.area(a).mola
         if kv > 0:
             certo(s.AreaObj.SetSpring(f"a{k}", 1, kv, 1, "", -1, 1, 3, vetor("Double", [0, 0, 0]), 0.0, False, "Local"), "apoio elástico")
+    for x in {x.material for x in m.solidos}:
+        certo(s.PropSolid.SetProp(f"S-{x}", x, 0.0, 0.0, 0.0, True), "propriedade do sólido")
+    mat = {x.id: x.material for x in m.solidos}
+    for k, (h, d) in enumerate(zip(g.hexas.tolist(), g.solido.tolist())):
+        certo(s.SolidObj.AddByPoint(vetor("String", [f"n{h[i]}" for i in CANTOS]), "", f"S-{mat[d]}", f"h{k}"), "sólido")
     fat = r.fatores(caso)
     q0, dq = r.trecho_q @ fat, r.trecho_dq @ fat
     for k, t in enumerate(g.trechos):
@@ -131,17 +137,27 @@ def nomes(v) -> list[int]:
     return [int(x[1:]) for x in v]
 
 
-def ler(s, r: an.Resultado) -> dict[str, np.ndarray]:
+def ler(s, r: an.Resultado, caso: str = "DEAD") -> dict[str, np.ndarray]:
     n = len(r.malha.nos)
     s.Results.Setup.DeselectAllCasesAndCombosForOutput()
-    certo(s.Results.Setup.SetCaseSelectedForOutput("DEAD"), "caso de saída")
+    certo(s.Results.Setup.SetCaseSelectedForOutput(caso), "caso de saída")
+    certo(s.Results.Setup.SetOptionNLStatic(3), "só o último passo")
     saida = {"desloc": np.zeros((n, 6)), "reacao": np.zeros((n, 6))}
     x = certo(s.Results.JointDispl("ALL", V1.eItemTypeElm.GroupElm, *nada("issss" + 7 * "d")), "deslocamentos")
     saida["desloc"][nomes(x[1])] = np.array(x[6:12]).T
     x = certo(s.Results.JointReact("ALL", V1.eItemTypeElm.GroupElm, *nada("issss" + 7 * "d")), "reações")
     if x[0]:
         saida["reacao"][nomes(x[1])] = np.array(x[6:12]).T
-    if len(r.quads):
+    if r.solidos is not None:
+        x = certo(s.Results.SolidStress("ALL", V1.eItemTypeElm.GroupElm, *nada("isssss" + 20 * "d")), "tensões dos sólidos")
+        v = np.array([x[7 + k] for k in (0, 1, 2, 3, 5, 4)]).T              # dele: S11 S22 S33 S12 S13 S23; nossa: ... xy yz zx
+        no = {(e, i): r.solidos.hexas[e, k] for e, h in enumerate(r.malha.hexas.tolist()) for k, i in enumerate(h)}
+        alvo = np.array([no[e, i] for e, i in zip(nomes(x[1]), nomes(x[3]))])
+        soma, cont = np.zeros((len(r.solidos.tensoes), 6)), np.zeros(len(r.solidos.tensoes))
+        np.add.at(soma, alvo, v)
+        np.add.at(cont, alvo, 1.0)
+        saida["solidos"] = soma / cont[:, None]
+    elif len(r.quads):
         x = certo(s.Results.AreaForceShell("ALL", V1.eItemTypeElm.GroupElm, *nada("isssss" + 18 * "d")), "esforços das áreas")
         # F11, F22, F12, FMax, FMin, FAngle, FVM, M11, M22, M12, MMax, MMin, MAngle, V13, V23, VMax, VAngle
         v = np.array([x[7 + k] for k in (0, 1, 2, 7, 8, 9, 13, 14)]).T
@@ -174,6 +190,10 @@ def comparar(r: an.Resultado, caso: str, sap: dict) -> list[tuple[str, float, fl
         e = r.esf @ r.fatores(caso)
         for k, n in enumerate(("N11", "N22", "N12", "M11", "M22", "M12", "V13", "V23")):
             por(n, e[:, k], sap["areas"][:, k])
+    if "solidos" in sap:
+        t = r.solidos.tensoes @ r.fatores(caso)
+        for k, n in enumerate(("SXX", "SYY", "SZZ", "SXY", "SYZ", "SZX")):
+            por(n, t[:, k], sap["solidos"][:, k])
     if "barras" in sap:
         fat = r.fatores(caso)
         t = sap["barra"]
@@ -183,6 +203,10 @@ def comparar(r: an.Resultado, caso: str, sap: dict) -> list[tuple[str, float, fl
         M = q * (s ** 2 / 2)[:, None] + dq * (s ** 3 / 6 / L)[:, None]
         nosso = (-f[:, 0] - Q[:, 0], -(f[:, 2] + Q[:, 2]), f[:, 1] + Q[:, 1], -f[:, 3], f[:, 5] - f[:, 1] * s - M[:, 1],
                  f[:, 4] + f[:, 2] * s + M[:, 2])
+        if r.proprias:                                        # segunda ordem: o momento da normal nas flechas do trecho
+            Mj = q * (L ** 2 / 2)[:, None] + dq * (L ** 2 / 6)[:, None]
+            nosso = (*nosso[:4], nosso[4] + s / L * (-(f[:, 5] + f[:, 11]) + f[:, 1] * L + Mj[:, 1]),
+                     nosso[5] - s / L * (f[:, 4] + f[:, 10] + f[:, 2] * L + Mj[:, 2]))
         for k, n in enumerate(("P", "V2", "V3", "T", "M2", "M3")):
             por("Barra " + n, nosso[k], sap["barras"][:, k])
     return linhas

@@ -439,13 +439,28 @@ def _desviar(v: float, tr: tuple[float, float], phi_m: float, evitar, phi_x_m: f
 
 
 def _malha_var(bloco: Bloco, interno, d: str, as_g: float, par: ar.Parametros, abaixo_cm: float = 0.0,
-               dentro_m: float = 0.0, extremos: tuple | None = None, evitar=None, phi_x_m: float = 0.0) -> ar.Peca:
+               dentro_m: float = 0.0, extremos: tuple | None = None, evitar=None, phi_x_m: float = 0.0,
+               as_total: float = 0.0) -> ar.Peca:
+    """`_malha_uma_vez` até as barras que cabem no contorno somarem `as_total` (cm² que o cálculo pede na largura toda:
+    distribuição e superior): as que não cabem no bico não contam, então o pedido à malha cresce do que faltou (P.15d2)."""
+    pedido = max(as_g, as_total)
+    while True:
+        peca = _malha_uma_vez(bloco, interno, d, pedido, par, abaixo_cm, dentro_m, extremos, evitar, phi_x_m)
+        falta = as_total - peca.quantidade * ar._area(peca.bitola)
+        if falta <= 1e-9:
+            # o que vem por metro (face, `as_g`) acompanha a taxa: a barra que não cabe no bico não é desenhada (D-2702)
+            return replace(peca, as_req=max(as_total, as_g * peca.as_req / pedido))
+        pedido += max(falta, 0.01)            # sem bitola que caiba, `_malha` recusa (ForaDoDominio)
+
+
+def _malha_uma_vez(bloco: Bloco, interno, d: str, as_g: float, par: ar.Parametros, abaixo_cm: float = 0.0,
+                   dentro_m: float = 0.0, extremos: tuple | None = None, evitar=None, phi_x_m: float = 0.0) -> ar.Peca:
     """Malha ∩ + U paralela a `d` de comprimento variável: retos = cordas do polígono `interno` (face de dentro da
     cinta) nas posições da distribuição, na ordem crescente da coordenada transversal."""
     h, c, emb = 100 * bloco.altura, 100 * bloco.cobrimento, 100 * bloco.embutimento
     k = 1 if d == "x" else 0
     lo, hi = extremos if extremos else (min(p[k] for p in interno), max(p[k] for p in interno))
-    phi, s, _n = ar._malha(as_g, 100 * (hi - lo), par, par.bitola_min_pele, par.s_max_pele)
+    phi, s, n = ar._malha(as_g, 100 * (hi - lo), par, par.bitola_min_pele, par.s_max_pele)
     f = phi / 2000.0
     eixos, posicoes = _faixa(interno, d, f, s, dentro_m, (lo, hi))
     u = (1.0, 0.0) if d == "x" else (0.0, 1.0)
@@ -461,7 +476,8 @@ def _malha_var(bloco: Bloco, interno, d: str, as_g: float, par: ar.Parametros, a
             retos.append(r)
     altura = h - emb - c - abaixo_cm
     perna = int(math.ceil((altura + par.traspasse_pele * phi / 10.0) / 2.0 - 1e-6))
-    return ar.Peca(f"malha {d}", phi, len(retos), s, (perna, max(retos), perna), grupos=2, variaveis=tuple(retos))
+    return ar.Peca(f"malha {d}", phi, len(retos), s, (perna, max(retos), perna), grupos=2, variaveis=tuple(retos),
+                   as_req=as_g * len(retos) / n)
 
 
 def posicoes_malha(bloco: Bloco, peca: ar.Peca, interno, dentro_m: float = 0.0,
@@ -535,18 +551,24 @@ def armar_poligonal(bloco: Bloco, nec: ar.Necessidades, par: ar.Parametros = ar.
         pts = polilinha_cinta(contorno, lados_b, c / 100.0, phi_p / 1000.0, dentro, l0 if dentro else None)
         segs = [math.hypot(q[0] - p[0], q[1] - p[1]) * 100 for p, q in zip(pts, pts[1:])]
         cintas.append(ar.Peca("cinta", phi_p, n_p, s_p, tuple(ar._mais_proximo(v) for v in segs),
-                              comprimento=ar._meio_para_cima(sum(segs)), lados=lados_b))
+                              comprimento=ar._meio_para_cima(sum(segs)), lados=lados_b,
+                              as_req=nec.as_face * altura_p / 100.0))
     interno = interno_das_pernas(bloco, phi_p)
     # malhas: x embaixo, y sobre ela (e por dentro dela em cima)
-    def as_malha(d):
+    def largura(d):
         k = 1 if d == "x" else 0
-        larg = 100 * (max(p[k] for p in interno) - min(p[k] for p in interno))
-        return max(nec.as_dist_x if d == "x" else nec.as_dist_y, nec.as_face * larg / 100.0,
-                   ar.as_superior_total(nec, d, larg), ar.MIN_AS)
-    mx = _malha_var(bloco, interno, "x", as_malha("x"), par, extremos=extremos_malha(bloco, "x", phi_p))
-    my = _malha_var(bloco, interno, "y", as_malha("y"), par, abaixo_cm=2 * mx.bitola / 10.0,
+        return 100 * (max(p[k] for p in interno) - min(p[k] for p in interno))
+
+    def as_face(d):
+        return max(nec.as_face * largura(d) / 100.0, ar.MIN_AS)
+
+    def as_total(d):
+        return max(nec.as_dist_x if d == "x" else nec.as_dist_y, ar.as_superior_total(nec, d, largura(d)))
+    mx = _malha_var(bloco, interno, "x", as_face("x"), par, extremos=extremos_malha(bloco, "x", phi_p),
+                    as_total=as_total("x"))
+    my = _malha_var(bloco, interno, "y", as_face("y"), par, abaixo_cm=2 * mx.bitola / 10.0,
                     dentro_m=mx.bitola / 1000.0, extremos=extremos_malha(bloco, "y", phi_p, mx.bitola),
-                    evitar=pernas_malha_x(bloco, mx, phi_p), phi_x_m=mx.bitola / 1000.0)
+                    evitar=pernas_malha_x(bloco, mx, phi_p), phi_x_m=mx.bitola / 1000.0, as_total=as_total("y"))
     malha = (mx.bitola + my.bitola) / 10.0          # cm: os tirantes assentam nela
     # tirantes
     lados = lados_do_bloco(bloco, nec)
@@ -584,7 +606,7 @@ def armar_poligonal(bloco: Bloco, nec: ar.Necessidades, par: ar.Parametros = ar.
         perna_max = ar._meio_para_cima(h - emb - c - ar.FOLGA_TIRANTE - phi / 10.0 - sobe)
         perna = min(perna_max, ar._mais_proximo(demanda))
         tirantes.append(ar.Peca("tirante lado", phi, n, None, (perna, reto, perna),
-                                linha=(xa, ya, xb, yb), nivel=nv))
+                                linha=(xa, ya, xb, yb), nivel=nv, as_req=lado["as"]))
     # feixes iguais (mesma bitola e reto) com a mesma peça: as pernas pela menor (a da camada de cima), como o modelo
     # («3x4 N2»: os três lados com uma marca só)
     por_chave: dict = {}

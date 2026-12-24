@@ -52,6 +52,7 @@ VARIAVEL_REDUZIDA = "variável reduzida"
 PSI_TEMPERATURA = (0.6, 0.5, 0.3)          # tabela 11.2, caso sem ψ próprio (o do projeto vem dos critérios)
 MODELO_IV = {"ELU_vertical", "ELU_horizontal"}   # conjuntos do pórtico que a combinação de ELU soma (D-191)
 TOL_X = 1e-9                    # m: mesma tolerância da checagem de capacidades (posição até L + 1e-9)
+TOL_PONTA = 1e-6                # m: carga concentrada na ponta da barra
 
 
 @dataclass(frozen=True)
@@ -690,6 +691,12 @@ def _green_biengastada(x: float, a: float, L: float) -> float:
     return b * b * x * x * (3 * a * L - 3 * a * x - b * x) / (6 * L ** 3)
 
 
+def _momento_no_vao(p: float, m, L: float) -> bool:
+    """O momento concentrado que a flecha no vão não sabe levar. Na ponta da barra ele não faz flecha com as pontas presas: o
+    efeito já está nos giros dos nós (PRE.6b: a carga além do ponto de apoio da peça pré-moldada)."""
+    return TOL_PONTA < p < L - TOL_PONTA and any(abs(v) > 0.0 for v in m)
+
+
 def _particular(x: float, L: float, unif, pont, k: int) -> float:
     """Parcela das cargas no vão, com as pontas presas (componente local k = 1 ou 2), vezes EI."""
     total = 0.0
@@ -699,7 +706,7 @@ def _particular(x: float, L: float, unif, pont, k: int) -> float:
                 meio, meia = (lo + hi) / 2, (hi - lo) / 2
                 total += sum(w * meia * q[k] * _green_biengastada(x, meio + t * meia, L) for t, w in GAUSS2)
     for p, f, m in pont:
-        if any(abs(v) > 0.0 for v in m):
+        if _momento_no_vao(p, m, L):
             raise ValueError("S4-FLECHA-MOMENTO: flecha no vão com momento concentrado ainda não feita")
         total += f[k] * _green_biengastada(x, p, L)
     return total
@@ -851,8 +858,8 @@ def _preparo_deslocamento(snap, resultado, b):
         unif, pont = _cargas_locais(snap, b.id, resultado.caso, eixos, L)
     else:
         unif = pont = ()                        # o que `_cargas_locais` devolve sem carga (sem a chave de memória)
-    for _p, _f, m in pont:
-        if any(abs(v) > 0.0 for v in m):
+    for p, _f, m in pont:
+        if _momento_no_vao(p, m, L):
             raise ValueError("S4-FLECHA-MOMENTO: flecha no vão com momento concentrado ainda não feita")
     eiz, eiy = e * secao.iz * fiz, e * secao.iy * fiy
     if eiz == 0 or eiy == 0:                    # lá, a divisão por E·I nulo (barra sem inércia numa direção)
@@ -949,7 +956,7 @@ def _preparos_em_bloco(snap, resultado, grupos):
         pont = tuple((C[k], tuple(fC[k]), tuple(mC[k])) for k in range(ic, ic + npt))
         iu += nu
         ic += npt
-        if any(abs(v) > 0.0 for _p, _f, m in pont for v in m):
+        if any(_momento_no_vao(p, m, L) for p, _f, m in pont):
             continue                            # momento concentrado: recusada, como em `_preparo_deslocamento`
         aceitos.append((barra_id, ests, (L, den, d, eiz, eiy, unif, pont)))
     return aceitos

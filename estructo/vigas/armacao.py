@@ -450,9 +450,16 @@ def largura_estribo_interno(b_ext: float, ramos: int, phi: float) -> float:
     """Largura externa (cm) de cada estribo interno do conjunto de 6 ramos (D-406, revisão de 18/11/2026): ramos
     igualmente espaçados na largura; o interno vai de um ramo ao de 2 casas adiante, 2/(n − 1) da distância entre os
     eixos dos ramos extremos, mais φt. Em cm inteiros PARA BAIXO (decisão do Eng. Rodrigo, 18/11/2026, D-413: o
-    exemplo do escritório dá 46,9 e usa 46)."""
+    exemplo do escritório dá 46,9 e usa 46). Com 4 ramos (D-1768, o estribo fechado do TQS), um interno só, do ramo 2
+    ao 3: 1/3 da distância."""
     t = phi / 10.0
-    return math.floor((b_ext - t) * 2 / (ramos - 1) + t + 1e-6)
+    return math.floor((b_ext - t) * passo_interno(ramos) / (ramos - 1) + t + 1e-6)
+
+
+def passo_interno(ramos: int) -> int:
+    """Casas de ramo cobertas por cada estribo interno do conjunto com externo: 1 com 4 ramos (2–3, D-1768) e 2 com
+    6 ramos (2–4 e 3–5, D-406). São ramos/2 − 1 internos, o primeiro no ramo 2 e cada um uma casa adiante."""
+    return max(1, ramos // 2 - 1)
 
 
 def gancho_estribo(phi: float) -> float:
@@ -915,7 +922,8 @@ class EstriboViga:
     suspensao: str = ""               # V.6c1: nome da viga suspensa (vazio: estribos da cortante)
     aberto: bool = False              # D-407: U aberto em cima (fundo envolvendo a face tracionada de baixo)
     # D-406 (revisão de 18/11/2026, exemplo do escritório «69 N5 / 2x69 N6»): com 6 ramos, um estribo externo (a largura
-    # toda, ramos 1 e 6) e dois internos iguais entrelaçados (ramos 2–4 e 3–5); «» nos demais (estribos iguais)
+    # toda, ramos 1 e 6) e dois internos iguais entrelaçados (ramos 2–4 e 3–5); D-1768: com 4 ramos importados do TQS,
+    # um externo fechado (1 e 4) e um interno (2 e 3); «» nos demais (estribos iguais)
     papel: str = ""
     # estribo fechado (exemplo do escritório «9 N10 ø 8 C=155», 18/11/2026): o lado de cima sobreposto, as duas pontas
     # a 135° junto do canto de cima à direita; usado com torção (17.5.1.6: estribos fechados ancorados). C = normal + b
@@ -934,7 +942,8 @@ class EstriboViga:
 
     @property
     def por_posicao(self) -> int:
-        """Estribos fechados desta peça em cada posição: 1 com 2 ramos, 2 com 4 ramos; com 6 ramos, 1 externo e 2 internos."""
+        """Estribos fechados desta peça em cada posição: 1 com 2 ramos, 2 com 4 ramos; com 6 ramos, 1 externo e 2 internos;
+        com 4 ramos do TQS em externo e interno (D-1768), 1 de cada."""
         if self.em_c:                                     # D-413: 2 peças em C por estribo fechado
             return 2 * max(1, self.ramos // 2)
         if self.papel == "externo":

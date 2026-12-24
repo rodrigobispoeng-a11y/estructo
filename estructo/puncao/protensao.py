@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 
 from estructo.geometria import poligonos as pg
 from estructo.puncao.calcpunc import parametros as pm
+from estructo.geometria.basicas import ponto_na_abscissa as _ponto_em
 
 GAMA_P_FAVORAVEL = 0.9          # 11.7.1: protensão favorável no ELU
 PERDA_PADRAO = 0.15             # cabo avulso: a perda estimada padrão da RPU (TQS)
@@ -71,10 +72,6 @@ class ProtensaoNoPilar:
     p_sen: float = 0.0                       # kN, Σ Pk,inf·sen α (19.5.5)
     faces: dict[str, int] = field(default_factory=dict)              # faces com laje cruzadas por direção
     avisos: list[str] = field(default_factory=list)
-
-    @property
-    def tem_cabos(self) -> bool:
-        return bool(self.cabos)
 
     def dentro(self, direcao: str) -> list[CaboNoPilar]:
         """Os cabos da direção que passam por dentro do pilar."""
@@ -129,17 +126,6 @@ def distancia_segmento_poligono(a: Ponto, b: Ponto, poligono) -> float:
 
 def _comprimento(pontos) -> float:
     return sum(math.dist(a, b) for a, b in zip(pontos, pontos[1:]))
-
-
-def _ponto_em(pontos, s: float) -> Ponto:
-    falta = max(s, 0.0)
-    for a, b in zip(pontos, pontos[1:]):
-        L = math.dist(a, b)
-        if L >= falta and L > 0:
-            t = falta / L
-            return (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
-        falta -= L
-    return tuple(pontos[-1])
 
 
 def _altura(cabo, s: float, comprimento: float) -> float | None:

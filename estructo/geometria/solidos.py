@@ -30,7 +30,6 @@ from estructo.geometria import poligonos as pg
 
 Ponto = tuple[float, float]
 
-INSERCOES = ("Centro", "Canto 1", "Canto 2", "Canto 3", "Canto 4")
 # Posição do ponto de inserção no retângulo, em frações de (b, h) a partir do centro (hipótese D-25)
 _CANTOS = {"Centro": (0.0, 0.0), "Canto 1": (-0.5, -0.5), "Canto 2": (0.5, -0.5), "Canto 3": (0.5, 0.5),
            "Canto 4": (-0.5, 0.5)}

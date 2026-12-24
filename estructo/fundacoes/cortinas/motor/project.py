@@ -77,10 +77,6 @@ from estructo.fundacoes.muros.motor.trecho import (  # noqa: F401  (nomes públi
     new_materials, new_piles, new_reinforcement, new_travamento)
 
 TYPOLOGIES = ('L-INT', 'L-EXT', 'CORTINA')
-# tipologias do muro em L: as da página Muro (o cálculo do muro recusa o trecho CORTINA —
-# `exigir_muro`; `analise()` despacha a cortina para murocalc.cortina.verificacao, item 8.19). Desde o
-# item 8.20 a tabela de trechos da Planta oferece TYPOLOGIES (com CORTINA)
-TYPOLOGIES_MURO = ('L-INT', 'L-EXT')
 FILL_SIDES = ('left', 'right')
 METHODS = ('Rankine', 'Coulomb')
 FOUNDATION_TYPES = ('direct', 'piles')
@@ -365,7 +361,6 @@ BITOLAS_SUGESTAO_ESTACA = (10., 12.5, 16., 20., 25., 32.)
 # item 8.37e (decisão do engenheiro em 2026-10-29, D-155): padrão 70 mm (antes 100 mm, abaixo)
 # 13/11/2026 (decisão do Eng. Rodrigo): padrão 30 mm — aviso/reprovação só com espaçamento livre < 3 cm (antes 70 mm)
 ESPACAMENTO_LIVRE_ESTACA_PADRAO = 0.03
-ESPACAMENTO_LIVRE_ESTACA_837E = 0.07
 ESPACAMENTO_LIVRE_ESTACA_ANTERIOR = 0.10
 # item 8.37e (D-155): δ adotado do deslocamento — só a viga sobre molas (padrão) ou máx(a; b)
 DESLOCAMENTO_METODOS = ('viga_molas', 'maior')
@@ -524,13 +519,6 @@ def new_criteria_cortina_anterior():
                 **CRITERIOS_CORTINA_PADROES_ANTIGOS)
 
 
-def new_criteria_cortina_antes_837e():
-    """Critérios da cortina com os padrões ANTERIORES ao item 8.37e (D-155): Rankine no passivo,
-    sobreescavação ligada, espaçamento livre de 100 mm, δ = máx(a; b) e c' fora do ativo (este, até o 8.41a) — para reverter e para os
-    testes que fixam as hipóteses de antes."""
-    return dict(new_criteria_cortina(), **CRITERIOS_CORTINA_ANTES_837E)
-
-
 def vao_livre_admissivel(cc, D):
     """Vão livre s − D admitido sem vedação (m; D-69, D-138): o absoluto `vao_livre_sem_vedacao`
     quando informado (não None); senão `vao_livre_fracao_D`·D. `cc` = criteria['cortina']."""
@@ -664,17 +652,6 @@ def cota_arrasamento(segment):
     if c.get('arrasamento') is not None:
         return c['arrasamento']
     return cota_topo_cortina(segment) - c['viga']['h']
-
-
-def new_estabilidade():
-    """Estabilidade do talude do trecho (item 8.48; bloco opcional). `origem` 'trecho' gera a seção do trecho; 'livre' usa terreno, camadas e NA daqui. Polilinhas [[x, z], ...]; `camadas` de cima para baixo, com `base` polilinha, None na última. `fenda` profundidade (m) ou None. `q`, `q_x1`, `q_x2`: sobrecarga do talude livre. `grade`: limites da busca, None = automática (x0, x1, z0, z1, zt1)."""
-    return dict(origem='trecho', terreno=[[-30., 0.], [0., 0.], [10., 6.], [40., 6.]], camadas=[dict(base=None, gamma=18., gamma_sat=None, phi=28., c=5.)],
-                na=None, q=0., q_x1=None, q_x2=None, n=30, fenda=None, fenda_agua=False, rompido=False, grade=None)
-
-
-def estabilidade_trecho(segment):
-    """O bloco do trecho, ou o padrão se ele não foi preenchido."""
-    return segment.get('estabilidade') or new_estabilidade()
 
 
 def _validar_estabilidade(e, w):
@@ -843,12 +820,6 @@ def comprimento_trecho(project, i):
     return math.hypot(x1 - x0, y1 - y0)
 
 
-def angulo_trecho(project, i):
-    """Direção do segmento i em graus, anti-horária a partir do eixo x da planta."""
-    (x0, y0), (x1, y1) = extremidades_trecho(project, i)
-    return math.degrees(math.atan2(y1 - y0, x1 - x0))
-
-
 # ----------------------------------------------------------------------------- carimbo (prancha)
 # Autor padrão do carimbo = autor do app (AUTORIA em interface/comum.py).
 AUTOR_PADRAO = dict(nome='Rodrigo de Almeida Bispo', titulo='ENG. CIVIL', crea='1218830239')
@@ -870,11 +841,6 @@ def new_sheet():
     d.update(tipo_projeto='ESTRUTURAL', escala='INDICADA')
     d.update(autores=[dict(AUTOR_PADRAO)], observacoes=[], revisoes=[])
     return d
-
-
-def sheet_do_projeto(project):
-    """Carimbo do projeto com os padrões aplicados (cópia); `project['sheet']` ausente = padrão."""
-    return _merge(new_sheet(), copy.deepcopy(project.get('sheet') or {}))
 
 
 def _validate_sheet(sh):
@@ -1265,35 +1231,6 @@ def _aplicar_solos_perfil(s):
         for k in perfil:
             if por_nome[k['solo']].get('gamma_sat') is None:       # sem cair no γsat de outro solo (`pressoes.camadas_trecho`)
                 raise ValueError(f'{w}com NA, informe γsat do solo "{k["solo"]}".')
-
-
-# item 8.53e (D-183): cota do topo como dado do trecho. O que o estado guarda em cota acompanha, e as profundidades ficam
-def mudar_topo_cortina(segment, topo):
-    """Passa a cota do topo do terreno contido para `topo`, no lugar."""
-    d = float(topo) - cota_topo_cortina(segment)
-    c = segment['cortina']
-    segment['base_level'] = round(segment['base_level'] + d, 9)
-    alvos = [c, c.get('vedacao') or {}] + [f for f in c.get('fases') or ()]
-    for bloco in alvos:
-        for k in ('na_contido', 'na_escavado', 'arrasamento', 'cota_fim', 'cota_inicio'):
-            if bloco.get(k) is not None:
-                bloco[k] = round(bloco[k] + d, 9)
-
-
-def mudar_H_cortina(segment, H):
-    """H novo com o topo parado: é o fundo que desce, e o que estava nele vai junto: NA escavado, inclusive das fases, e fim da vedação. Parados, a água ficaria acima do fundo sem ninguém pedir (Md 17 % menor no caso da revisão). A fase final vai até o fundo."""
-    topo = cota_topo_cortina(segment)
-    c = segment['cortina']
-    fundo0, H0 = segment['base_level'], c['H']
-    fundo = round(topo - float(H), 9)
-    c['H'] = float(H)
-    segment['base_level'] = fundo
-    for bloco, k in [(c, 'na_escavado'), (c.get('vedacao') or {}, 'cota_fim')] + [(f, 'na_escavado') for f in c.get('fases') or ()]:
-        if bloco.get(k) is not None and abs(bloco[k] - fundo0) <= TOL:
-            bloco[k] = fundo
-    for f in c.get('fases') or ():
-        if f.get('final') and f.get('cota_escavacao') is not None and abs(f['cota_escavacao'] - H0) <= TOL:
-            f['cota_escavacao'] = None
 
 
 def com_etapa_final(segment):

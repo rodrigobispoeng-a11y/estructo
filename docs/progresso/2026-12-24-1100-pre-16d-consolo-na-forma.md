@@ -6,4 +6,7 @@
 - **Corrigido junto:** no pilar em L, T ou U as arestas cheias e tracejadas das vistas saíam trocadas; as abas passam a ser cotadas no corte.
 - **Conferência:** contas à mão nos testes (posições das arestas, cadeias de cotas, níveis e cortes).
 - **Pendências:** D-2822 (pino, alça ou furo no lugar do consolo, consolo na lateral de viga).
+- **Aviso novo:** PRE-16, consolo que passa do topo ou da base do pilar.
+- **Revisão:** a primeira rodada reprovou: a emissão quebrava com o consolo acima do topo, a mísula saía errada na face curva, a aresta da raiz saía tracejada no consolo
+  mais largo que o pilar e nomes se cobriam. Corrigido com teste.
 - **Captura:** `docs/capturas/pre-16d-folha.png`.

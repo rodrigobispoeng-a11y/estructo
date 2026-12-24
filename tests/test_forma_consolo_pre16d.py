@@ -108,7 +108,7 @@ def test_niveis_iguais_repetem_a_letra():
 
 def test_altura_da_ponta_so_com_misula():
     com, sem = documento(edificio((MISULA, DIREITA, 0.0, 0.61))), documento(edificio((RETO, DIREITA, 0.0, 0.61)))
-    assert cotas(com).count("20") == 1
+    assert textos(com).count("20") == 1 and "20" not in textos(sem)
     assert cotas(sem).count("34") == 2                         # a cadeia da direita na vista 1 e a da vista 2, de frente
 
 
@@ -161,3 +161,54 @@ def test_nome_de_frente_desvia_do_furo_e_medida_curta_sai_por_fora():
     doc = documento(edificio((RETO, CIMA, -0.10, 0.36), (MISULA, DIREITA, 0.0, 0.62)))
     assert pdt.sobreposicoes(doc) == []
     assert "8" in textos(doc) and "8" not in cotas(doc)
+
+
+def test_consolo_acima_do_topo_sai_com_aviso():
+    e = edificio((MISULA, DIREITA, 0.0, -0.20))                # topo a 4,80 m numa peça de 4,60 m
+    assert "480" in textos(documento(e)) and "PRE-16" in dict(pc.avisos(e))
+    assert "PRE-16" not in dict(pc.avisos(edificio((MISULA, DIREITA, 0.0, 0.61))))
+
+
+def test_misula_na_face_curva():
+    """Ø50 centrado em 25 cm e consolo de 40 para baixo da planta: a mísula começa na face (v = 0), 40 cm abaixo do topo, e não na raiz.
+    De frente (vista 1), a largura inteira e o fundo fechado."""
+    e = edificio((MISULA, BAIXO, 0.0, 2.5))
+    for lance in e.pilares[0].lances:
+        lance.poligono = [(0.25 * math.cos(k * math.pi / 32), 0.25 * math.sin(k * math.pi / 32)) for k in range(64)]
+    c, = cp.do_pilar(peca_de(e))
+    contorno = [(0.0, 0.0), (0.5, 0.0), (0.5, 4.6), (0.0, 4.6)]
+    (de_lado,), _c, _t = cp.vista([c], contorno, "v")
+    assert {(0.0, 1.70), (-0.4, 1.90), (-0.4, 2.10), (0.0, 2.10)} <= {(round(x, 3), round(s, 3)) for x, s in de_lado}
+    _contornos, cheias, _t = cp.vista([c], contorno, "u")
+    pontos = [q for linha in cheias for q in linha]
+    assert min(s for _x, s in pontos) == pytest.approx(1.70, abs=1e-4)
+    assert any(abs(p[1] - 1.70) < 1e-4 and abs(q[1] - 1.70) < 1e-4 and abs(abs(p[0] - q[0]) - 0.40) < 1e-4
+               for linha in cheias for p, q in zip(linha, linha[1:]))
+    doc = documento(e)
+    assert cotas(doc).count("50") == 2 and cotas(doc).count("90") >= 2      # Ø50 e o conjunto de 40 + 50
+
+
+@pytest.mark.parametrize("direcao, x", [(DIREITA, 0.4), (ESQUERDA, 0.0)])
+def test_consolo_mais_largo_que_o_pilar_mostra_a_raiz(direcao, x):
+    """60 cm de largura num pilar de 40: passa 10 cm de cada lado, e a aresta da raiz fica na frente do pilar."""
+    largo = FamiliaConsolo("CS3", b=0.60, comprimento=0.30)
+    e = edificio((largo, direcao, 0.0, 0.60))
+    e.familias_consolo.append(largo)
+    _contornos, cheias, tracejadas = _vista(e, "u")
+    assert _caixas(cheias) == [(x, 3.6, x, 4.0)] and not tracejadas
+
+
+@pytest.mark.parametrize("consolos", [
+    ((MISULA, DIREITA, 0.0, 0.6), (RETO, ESQUERDA, 0.0, 0.6)),
+    ((MISULA, DIREITA, 0.0, 3.6), (RETO, CIMA, 0.0, 3.7)),
+    ((RETO, DIREITA, 0.10, 0.6), (RETO, DIREITA, -0.10, 0.6))], ids=["opostos", "perto do cálice", "lado a lado"])
+def test_nomes_nao_se_cobrem(consolos):
+    assert pdt.sobreposicoes(documento(edificio(*consolos))) == []
+
+
+def test_cota_do_consolo_de_lado_fica_embaixo_do_titulo():
+    doc = documento(edificio((RETO, math.radians(50), 0.0, 0.61)))
+    titulo = next(o.anotacao for o in doc.objetos if o.anotacao is not None and o.anotacao.texto == "Corte A-A")
+    das_cotas = [p[1] for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Cota alinhada"
+                 for p in o.anotacao.pontos if p[0] > titulo.pontos[0][0]]
+    assert max(das_cotas) < titulo.pontos[0][1] - 0.05

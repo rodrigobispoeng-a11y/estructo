@@ -582,6 +582,11 @@ def avisos(edificio, criterios=(), lista=None) -> list[tuple[str, str]]:
     if com_consolo:
         saida.append(("PRE-15", "o cálculo do pilar não conta a excentricidade da carga nos consolos, e o consolo na lateral da "
                                 f"viga conta no peso mas não sai no desenho de fôrma dela: {_nomes(com_consolo)}."))
+    soltos_da_peca = [p.nome for p in lista if p.elemento == PILAR and any(
+        s > p.comprimento + TOL or s - h_ponta - h_misula < -TOL for s, *_onde, h_ponta, h_misula in p.consolos)]
+    if soltos_da_peca:
+        saida.append(("PRE-16", "o consolo passa do topo ou da base do pilar; reveja a distância dele ao nível: "
+                                f"{_nomes(soltos_da_peca)}."))
     quebrados = [p.nome for p in lista if p.eixo_quebrado]
     if quebrados:
         saida.append(("PRE-10", "pilares inclinados que mudam de direção entre os lances; o comprimento e o peso saem pelo "

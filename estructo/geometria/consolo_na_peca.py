@@ -29,7 +29,12 @@ class ConsoloNaPeca:
     h_ponta: float
     h_misula: float
     planta: tuple                    # raiz direita, ponta direita, ponta esquerda, raiz esquerda, no (u, v) da seção
-    secao: tuple                     # a seção do pilar naquele nível
+    face: tuple                      # direita e esquerda, onde a mísula começa (a raiz entra mais na face curva)
+    trecho: object                   # o trecho do pilar em que ele encosta
+
+    @property
+    def secao(self) -> tuple:
+        return tuple(self.trecho.poligono)
 
     @property
     def base(self) -> float:
@@ -47,14 +52,14 @@ def do_pilar(peca) -> list[ConsoloNaPeca]:
     for k, (topo, direcao, afastamento, b, c, h_ponta, h_misula) in enumerate(peca.consolos):
         meio = topo - (h_ponta + h_misula) / 2
         trecho = next((x for x in peca.trechos if x.s0 - TOL <= meio <= x.s1 + TOL), peca.trechos[-1])
-        secao = tuple(trecho.poligono)
-        onde = _no_pilar(secao, direcao, afastamento, b)
+        onde = _no_pilar(tuple(trecho.poligono), direcao, afastamento, b)
         if onde is None:
             continue
         m = b / 2
         planta = tuple(onde.ponto(s, t) for s, t in ((-onde.recuo, -m), (c, -m), (c, m), (-onde.recuo, m)))
         nome = peca.nomes_consolos[k] if k < len(peca.nomes_consolos) else ""
-        saida.append(ConsoloNaPeca(nome, topo, direcao, b, c, h_ponta, h_misula, planta, secao))
+        saida.append(ConsoloNaPeca(nome, topo, direcao, b, c, h_ponta, h_misula, planta,
+                                   (onde.ponto(0.0, -m), onde.ponto(0.0, m)), trecho))
     return sorted(saida, key=lambda x: (-x.topo, x.direcao))
 
 
@@ -72,14 +77,15 @@ def _olhar(p, eixo: str) -> tuple[float, float]:
 
 
 def _vertices(c: ConsoloNaPeca) -> list[tuple]:
-    """Raiz e ponta, em cima e embaixo: [(ponto em planta, s)], os quatro de cima e os quatro de baixo."""
+    """[(ponto em planta, s)]: 0 a 3, em cima, na ordem da planta; 4 a 7, embaixo; 8 e 9, embaixo, na face."""
     d, e = c.base, c.topo - c.h_ponta
-    return [(p, c.topo) for p in c.planta] + [(p, z) for p, z in zip(c.planta, (d, e, e, d))]
+    return [(p, c.topo) for p in c.planta] + list(zip(c.planta, (d, e, e, d))) + [(p, d) for p in c.face]
 
 
-# faces do prisma: (vértices das arestas); a raiz encosta no pilar e não é face
-_ARESTAS = {"direita": ((0, 1), (1, 5), (5, 4)), "ponta": ((1, 2), (2, 6), (6, 5), (5, 1)),
-            "esquerda": ((2, 3), (7, 6), (6, 2)), "baixo": ((4, 5), (5, 6), (6, 7), (7, 4))}
+# faces do prisma: as arestas de cada uma
+_ARESTAS = {"direita": ((0, 1), (1, 5), (5, 8), (8, 4), (4, 0)), "ponta": ((1, 2), (2, 6), (6, 5), (5, 1)),
+            "esquerda": ((2, 3), (2, 6), (6, 9), (9, 7), (7, 3)), "baixo": ((8, 5), (5, 6), (6, 9), (9, 8)),
+            "raiz": ((4, 0), (7, 3))}
 
 
 def silhueta(c: ConsoloNaPeca, eixo: str) -> Polygon:
@@ -90,7 +96,7 @@ def silhueta(c: ConsoloNaPeca, eixo: str) -> Polygon:
 def _da_frente(c: ConsoloNaPeca, eixo: str) -> set[str]:
     """As faces voltadas para quem olha."""
     ux, uy = math.cos(c.direcao), math.sin(c.direcao)
-    normais = {"direita": (uy, -ux), "ponta": (ux, uy), "esquerda": (-uy, ux)}
+    normais = {"direita": (uy, -ux), "ponta": (ux, uy), "esquerda": (-uy, ux), "raiz": (-ux, -uy)}
     if c.h_misula > TOL:
         normais["baixo"] = (ux, uy)
     return {nome for nome, n in normais.items() if _olhar(n, eixo)[1] < -1e-6}
@@ -106,12 +112,14 @@ def arestas(c: ConsoloNaPeca, eixo: str) -> tuple:
     vertices, frente = _vertices(c), _da_frente(c, eixo)
     olhada = [_olhar(p, eixo) for p in c.secao]
     quinas = sorted({round(p[0], 6) for p in olhada})
-    dentro = Polygon(c.secao).buffer(-TOL)
+    concreto = Polygon(c.secao)
+    dentro, encostado = concreto.buffer(-TOL), concreto.buffer(TOL)
     visiveis, encobertas = [], []
     for nome, pares in _ARESTAS.items():
         for i, j in pares:
             (p, zp), (q, zq) = vertices[i], vertices[j]
-            for a, b in _fora(p, q, dentro):
+            na_raiz = {i, j} in ({0, 4}, {3, 7})           # só há aresta aí no que passa da face do pilar
+            for a, b in _fora(p, q, encostado if na_raiz else dentro):
                 pa, pb = _olhar(_entre(p, q, a), eixo), _olhar(_entre(p, q, b), eixo)
                 ks = [0.0, *sorted((x - pa[0]) / (pb[0] - pa[0]) for x in quinas
                                    if min(pa[0], pb[0]) + TOL < x < max(pa[0], pb[0]) - TOL), 1.0]

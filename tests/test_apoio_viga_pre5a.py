@@ -115,10 +115,10 @@ def test_sem_dente_no_apoio_intermediario_nem_com_o_topo_acima_da_viga():
 
 
 def test_correcao_nao_estraga_o_apoio_que_esta_certo():
-    """P1 certo e P2 com o topo 10 cm alto: mover a viga desfaria o P1; sobra acertar o P2 ou o dente nele."""
+    """P1 certo e P2 com o topo 10 cm alto: mover a viga desfaria o P1; sobra acertar o P2, o dente nele ou um consolo."""
     _p, e, _v = vao(0.61)
     e.pilares[1].desnivel_topo = 0.51
-    assert set(nomes(e, 1)) == {ap.TOPO, ap.DENTE}
+    assert set(nomes(e, 1)) == {ap.CONSOLO, ap.TOPO, ap.DENTE}
 
 
 def test_pilar_que_continua_pede_consolo():
@@ -129,7 +129,7 @@ def test_pilar_que_continua_pede_consolo():
         q.morre_pavimento_id = e.pavimentos[-1].id
         el.sincronizar_lances(e, q)
     a, b = ap.pendencias(e)
-    assert a.topo is None and b.topo is None and ap.Conferencia(e).correcoes(a) == []
+    assert a.topo is None and b.topo is None and set(nomes(e)) == {ap.CONSOLO}
     (codigo, texto, juntos), = ap.mensagens([a, b])
     assert codigo == "PRE-13" and len(juntos) == 2 and "P1, P2" in texto and "60,0 cm abaixo do nível da planta" in texto
 

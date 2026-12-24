@@ -65,6 +65,7 @@ CATEGORIAS = {
     "Escada": ("escadas", "escada", "a"), "BlocoEstacas": ("blocos", "bloco", "o"), "Sapata": ("sapatas", "sapata", "a"),
     "VigaAlavanca": ("vigas alavanca", "viga alavanca", "a"), "Muro": ("muros", "muro", "o"),
     "Abertura": ("aberturas", "abertura", "a"), "FechamentoBordo": ("bordos", "bordo", "o"),
+    "Consolo": ("consolos", "consolo", "o"), "FamiliaConsolo": ("famílias de consolo", "família de consolo", "a"),
     "FuroViga": ("furos de viga", "furo de viga", "o"),
     "CargaPontual": ("cargas pontuais", "carga pontual", "a"),
     "CargaCobertura": ("cargas de cobertura", "carga de cobertura", "a"),

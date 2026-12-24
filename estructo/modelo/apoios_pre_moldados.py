@@ -1,25 +1,29 @@
-"""Apoio das vigas pré-moldadas (PRE.5a, D-2830): em que cota cada ponta assenta e como acertar a que está fora. Sem Qt.
+"""Apoio das vigas pré-moldadas (PRE.5, D-2830 e D-2832): em que cota cada ponta assenta e como acertar a que está fora. Sem Qt.
 
 A viga pré-moldada só assenta no topo do pilar que termina na planta ou num consolo. No topo, o fundo dela (ou do dente)
-fica a altura do aparelho de apoio acima do concreto do pilar; no pilar que continua e na lateral de outra viga, falta o
-consolo. As medidas verticais são em m abaixo do nível da planta (convenção do `dfs`).
+fica a altura do aparelho de apoio acima do concreto do pilar; no pilar que continua e na lateral de outra viga, ela assenta
+no consolo lançado daquele lado, com a mesma regra. As medidas verticais são em m abaixo do nível da planta (convenção do `dfs`).
 """
 from __future__ import annotations
 
 import copy
 import math
 from dataclasses import dataclass, replace
+from types import SimpleNamespace
 
+from estructo.modelo import consolos as cs
 from estructo.modelo import pecas_pre_moldadas as pc
 
 TOL = 1e-3                          # m; diferença de cota que ainda é encaixe
 SEM_CONSOLO, FORA_DA_COTA = "PRE-13", "PRE-14"
-TOPO, MOVER, DENTE = CORRECOES = ("Acertar o topo do pilar", "Mover a viga", "Criar dente Gerber")
+CORRECOES = CONSOLO, NIVEL, TOPO, MOVER, DENTE = ("Criar consolo", "Acertar o consolo", "Acertar o topo do pilar", "Mover a viga",
+                                                  "Criar dente Gerber")
+ALTURA_MINIMA_CONSOLO = 0.15        # m; na viga de apoio, a que sobra abaixo do aparelho para um consolo novo (D-2832)
 
 
 @dataclass(frozen=True)
 class Assento:
-    """Uma peça num apoio. `topo` é o do pilar que termina na planta; None = precisa de consolo."""
+    """Uma peça num apoio. `topo` é o do consolo sob ela ou o do pilar que termina na planta; None = precisa de consolo."""
     viga_id: str
     viga: str
     pavimento_id: str
@@ -39,6 +43,11 @@ class Assento:
     largura: float = 0.0            # do apoio, na direção da viga
     folga: float = 0.0
     indices: tuple[int, ...] = ()
+    consolo: str = ""               # o que está sob a peça; vazio = nenhum
+    consolo_id: str = ""
+    saliencia: float = 0.0          # comprimento dele a partir da face
+    dente: float = 0.0              # comprimento do dente da peça neste apoio
+    faces: tuple = ()               # ponto do eixo da peça em cada face em que cabe um consolo
 
     @property
     def desvio(self) -> float:
@@ -51,11 +60,16 @@ class Assento:
 
     @property
     def certo(self) -> bool:
-        return self.na_cota and not self.na_face
+        return self.na_cota and not self.na_face and not self.encosta
+
+    @property
+    def encosta(self) -> bool:
+        """O consolo passa do dente e encosta no corpo da viga."""
+        return bool(self.consolo_id) and self.dente > 0.0 and self.saliencia > self.folga + self.dente + TOL
 
     @property
     def chave(self) -> tuple:
-        return (self.viga_id, self.apoio_id, self.indices, self.lado)
+        return (self.viga_id, self.apoio_id, self.indices, self.lado, self.pavimento_id)
 
     def mesmo(self, outro: "Assento") -> bool:
         """O mesmo apoio depois de uma mudança: a peça pode ter passado a ser uma só sobre ele, ou deixado de ser."""
@@ -69,6 +83,8 @@ class Correcao:
     elemento_id: str
     campos: tuple[tuple[str, object], ...]
     chave: tuple = ()               # do `Assento` que ela acerta
+    criados: tuple = ()             # os consolos novos, com a família depois de cada um
+    apoio: str = ""
 
 
 @dataclass
@@ -81,6 +97,8 @@ class _Leitura:
     auxiliar: float
     ids: dict
     indices: tuple[int, ...]
+    vista: object                   # o edifício da repetição
+    consolos: tuple                 # (consolo, família) da planta
 
 
 class Conferencia:
@@ -92,6 +110,8 @@ class Conferencia:
         self.edificio = edificio
         self._leituras: list[_Leitura] = []
         self._monolitico: dict[str, bool] = {}
+        self._familias = {f.id: f for f in edificio.familias_consolo}       # e as que as correções criam
+        self._criados: list[tuple[str, tuple]] = []                         # (pavimento, consolos novos)
         if not e_pre_moldado(edificio):
             self._por_leitura = []
             return
@@ -101,10 +121,12 @@ class Conferencia:
             if not any(pc._pre_moldada(v) or v.excecoes for v in pav.vigas):
                 continue
             for vista, planta, terminam, indices in pc.leituras(edificio, pav):
+                consolos = tuple((c, self._familias[c.familia_id]) for c in planta.consolos if c.familia_id in self._familias)
                 ids = {p.nome: p.id for p in planta.vigas} | {q.nome: q.id for q in vista.pilares if not q.ficticio}
                 for v, entrada, pilares, auxiliar in pc.entradas_da_planta(vista, planta, terminam):
                     if not entrada.inclinacao:
-                        self._leituras.append(_Leitura(v, planta, entrada, pilares, auxiliar, ids, tuple(sorted(indices))))
+                        self._leituras.append(_Leitura(v, planta, entrada, pilares, auxiliar, ids, tuple(sorted(indices)),
+                                                       vista, consolos))
         self._por_leitura = [self._ler(x) for x in self._leituras]
 
     @property
@@ -116,14 +138,47 @@ class Conferencia:
         return [a for a in self.assentos if not a.certo]
 
     def _ler(self, x: _Leitura) -> list[Assento]:
-        return _da_viga(x.viga, x.pav, x.entrada, x.pilares, x.auxiliar, self.folga, self.aparelho, x.ids, x.indices)
+        saida = []
+        for do_apoio in _da_viga(x, self.folga, self.aparelho):
+            dele = [self._no_consolo(x, a) for a in do_apoio]
+            if len(dele) == 2 and not any(a.consolo_id for a in dele) and abs(dele[0].fundo - dele[1].fundo) <= TOL \
+                    and dele[0].na_face == dele[1].na_face:
+                # as duas peças iguais no apoio: uma pendência só
+                dele = [replace(dele[0], lado="", faces=dele[0].faces + dele[1].faces)]
+            saida += dele
+        return saida
+
+    def _no_consolo(self, x: _Leitura, a: Assento) -> Assento:
+        """O apoio com o consolo que está sob a peça, quando ela não assenta certo no topo do pilar."""
+        if a.certo or not a.faces:
+            return a
+        from estructo.geometria import poligonos as pg
+        for c, familia in x.consolos:
+            if c.hospedeiro_id != a.apoio_id or familia.comprimento <= self.folga:
+                continue
+            onde = cs.lugar(_com_familia(x.vista, familia), x.pav, c)
+            if onde is None:
+                continue
+            (px, py), (ux, uy) = a.faces[0]
+            meio = (px + ux * familia.comprimento / 2, py + uy * familia.comprimento / 2)
+            if pg.ponto_no_poligono(meio, onde.contorno(familia)) != pg.FORA:
+                return replace(a, topo=float(c.rebaixo), na_face=False, consolo=c.nome, consolo_id=c.id,
+                               saliencia=familia.comprimento)
+        return a
 
     # --- ensaio ---
     def _com(self, correcao: Correcao) -> list[tuple[int, _Leitura, list[Assento]]]:
         """As leituras que a correção muda, já com ela."""
         campos, saida = dict(correcao.campos), []
         for k, x in enumerate(self._leituras):
-            if x.viga.id == correcao.elemento_id:
+            if correcao.nome in (CONSOLO, NIVEL):
+                donos = {c.hospedeiro_id for c, _f in x.consolos if c.id == correcao.elemento_id} | {
+                    c.hospedeiro_id for c, _f in correcao.criados}
+                if x.pav.id != correcao.chave[4] or not any(x.ids.get(a.nome) in donos for a in x.entrada.apoios):
+                    continue
+                novo = replace(x, consolos=tuple((_mudado(c, campos) if c.id == correcao.elemento_id else c, f)
+                                                 for c, f in x.consolos) + correcao.criados)
+            elif x.viga.id == correcao.elemento_id:
                 novo = replace(x, viga=_mudado(x.viga, campos))
             else:
                 nome = next((n for n, q in x.pilares.items() if q.id == correcao.elemento_id), None)
@@ -145,14 +200,14 @@ class Conferencia:
         return not any(x.viga.id == correcao.elemento_id and _recusada(self._leituras[k].viga, x.viga) for k, x, _l in mudadas)
 
     def correcoes(self, assento: Assento) -> list[Correcao]:
-        """O que acerta a viga no topo do pilar que termina na planta, cada correção já ensaiada."""
-        if assento.topo is None or assento.certo:
+        """O que acerta a viga no apoio, cada correção já ensaiada."""
+        if assento.certo:
             return []
         saida = []
         for grupo in self._candidatas(assento):
             boa = next((c for c in grupo if self._resolve(assento, c)), None)
             if boa is not None:
-                saida.append(boa)
+                saida.append(replace(boa, apoio=assento.apoio))
         return saida
 
     def _candidatas(self, a: Assento) -> tuple[list[Correcao], ...]:
@@ -161,12 +216,18 @@ class Conferencia:
         from estructo.modelo.comandos import localizar
         x = next(x for x, lista in zip(self._leituras, self._por_leitura) if a in lista)
         viga = x.viga
-        pilar = next(q for q in x.pilares.values() if q.id == a.apoio_id)
+        criar = [] if a.consolo_id or a.desvio > 0 else self._consolos_novos(x, a)
+        if a.topo is None:
+            return (criar,)
+        pilar = next((q for q in x.pilares.values() if q.id == a.apoio_id), None)
         # a leitura da repetição com exceção já vem resolvida, sem a lista: a exceção se procura no elemento do edifício
-        da_viga, do_pilar = (localizar(self.edificio, i)[3] for i in (viga.id, pilar.id))
+        da_viga = localizar(self.edificio, viga.id)[3]
         fundos = list(dict.fromkeys((a.fundo, a.no_centro)))
-        topo, mover, dente = [], [], []
-        if not _excecao(do_pilar, "desnivel_topo") and not self._recebe_moldada_no_local(x.pav, pilar):
+        nivel, topo, mover, dente = [], [], [], []
+        if a.consolo_id:
+            r = round(a.fundo + a.aparelho, 6)
+            nivel = [Correcao(NIVEL, f"o topo do {a.consolo} vai para {_nivel(r)}", a.consolo_id, (("rebaixo", r),), a.chave)]
+        elif not _excecao(localizar(self.edificio, pilar.id)[3], "desnivel_topo") and not self._recebe_moldada_no_local(x.pav, pilar):
             topo = [Correcao(TOPO, f"o topo do {a.apoio} vai para {_nivel(f + a.aparelho)}", pilar.id,
                              (("desnivel_topo", round(f + a.aparelho, 6)),), a.chave) for f in fundos]
         por_trecho = any("dfs" in t for t in viga.secoes_trecho or [] if isinstance(t, dict))
@@ -183,12 +244,55 @@ class Conferencia:
             b.ponta for lista in self._por_leitura for b in lista if b.viga_id == viga.id)
         if a.ponta and TOL < h < a.altura - TOL and so_nas_pontas and not _excecao(
                 da_viga, "dente_inicio_c", "dente_inicio_h", "dente_fim_c", "dente_fim_h", "dente_so_nas_pontas"):
-            c = math.ceil((a.largura + a.folga) * 1000 - 1e-6) / 1000
-            dente = [Correcao(DENTE, f"dente de {cm(c)} de comprimento e {cm(h)} de altura na ponta da {a.viga}, no {a.apoio}; o "
+            # sobre o consolo, o corpo da viga fica a uma folga da ponta dele, como na face do pilar
+            c = math.ceil((a.saliencia if a.consolo_id else a.largura + a.folga) * 1000 - 1e-6) / 1000
+            dente = [Correcao(DENTE, f"dente de {cm(c)} de comprimento e {cm(h)} de altura na ponta da {a.viga}, no {a.consolo or a.apoio}; o "
                               "dimensionamento dele ainda não é feito", viga.id,
                               ((f"dente_{a.ponta}_c", c), (f"dente_{a.ponta}_h", round(h, 6)), ("dente_so_nas_pontas", True)),
                               a.chave)]
-        return topo, mover, dente
+        return criar, nivel, topo, mover, dente
+
+    def _consolos_novos(self, x: _Leitura, a: Assento) -> list[Correcao]:
+        """Um consolo em cada face em que a peça precisa dele, centrado no eixo dela, com o topo no nível que falta. A família
+        é a mais usada do edifício que cabe no lugar; sem nenhuma, uma nova (D-2832)."""
+        if not a.faces:
+            return []
+        rebaixo = round(a.fundo + a.aparelho, 6)
+        dona = next((v for v in x.pav.vigas if v.id == a.apoio_id), None)
+        limite = None
+        if dona is not None:
+            from estructo.geometria.secoes_pecas import L_INVERTIDO, T_INVERTIDO
+            from estructo.geometria.solidos import _desnivel_auxiliar
+            if pc._pre_moldada(dona) and dona.secao_peca in (L_INVERTIDO, T_INVERTIDO):
+                return []                               # assenta na aba (PRE.5c)
+            limite = _desnivel_auxiliar(x.vista, x.pav.id, dona) + float(dona.dfs) + float(dona.h) - rebaixo
+            if limite < ALTURA_MINIMA_CONSOLO:
+                return []
+        usados = {c.nome for c, _f in x.consolos} | {c.nome for pav, pares in self._criados if pav == x.pav.id for c, _f in pares}
+        lugares = []
+        for ponto, direcao in a.faces:
+            lugar = cs.no_ponto(x.vista, x.pav, ponto, centrar=False, dono=a.apoio_id, direcao=direcao)
+            if lugar is None:
+                return []
+            lugares.append(lugar)
+        largura = min(cs.largura_livre(x.vista, x.pav, lugar) for lugar in lugares)
+        em_uso = cs.familias_em_uso(self.edificio)
+        cabem = [f for f in self._familias.values() if f.b <= largura + TOL and (limite is None or f.altura <= limite + TOL)
+                 and not cs.validar_familia(f, "")]
+        familia = max(cabem, key=lambda f: em_uso.get(f.id, 0), default=None)
+        if familia is None:
+            altura = 0.40 if limite is None else min(0.40, math.floor(limite * 100 + 1e-6) / 100)
+            familia = cs.FamiliaConsolo(cs.nome_livre({f.nome for f in self._familias.values()}, "CS"),
+                                        b=math.floor(min(0.40, largura) * 100 + 1e-6) / 100, h_ponta=altura / 2, h_misula=altura / 2)
+            if cs.validar_familia(familia, ""):
+                return []
+        novos = []
+        for lugar in lugares:
+            novos.append((cs.Consolo(cs.nome_livre(usados, "C"), familia_id=familia.id, rebaixo=rebaixo, **lugar), familia))
+            usados.add(novos[-1][0].nome)
+        quais = " e ".join(c.nome for c, _f in novos)
+        return [Correcao(CONSOLO, f"{quais} no {a.apoio}, família {familia.nome} ({familia.titulo()} cm), com o topo do concreto "
+                         f"{_nivel(rebaixo)}; o dimensionamento dele ainda não é feito no modelo", "", (), a.chave, tuple(novos))]
 
     def _recebe_moldada_no_local(self, pav, pilar) -> bool:
         """O topo do pilar que também recebe viga moldada no local não desce sozinho: ela ficaria sem apoio."""
@@ -204,7 +308,7 @@ class Conferencia:
     def corrigir(self, correcao: Correcao, em_todos: bool = False):
         """A `Diferenca` da correção, refeita com o modelo de agora; `em_todos`: a de mesmo nome em cada apoio que ainda a
         aceita depois das anteriores, numa ação só."""
-        from estructo.modelo.comandos import ComandoRecusado, Diferenca, alterar
+        from estructo.modelo.comandos import ComandoRecusado, Diferenca, Entrada, alterar
         primeiro = next((a for a in self.pendencias if a.chave == correcao.chave), None)
         por_elemento: dict[str, dict] = {}
         if primeiro is None or not self._aplicar(primeiro, correcao.nome, por_elemento):
@@ -214,7 +318,16 @@ class Conferencia:
                 a = next((x for x in self.pendencias if x.chave == chave), None)
                 if a is not None:
                     self._aplicar(a, correcao.nome, por_elemento)
-        return Diferenca(correcao.nome, self.edificio.id, alterados=tuple(
+        novos, familias = [], {f.id for f in self.edificio.familias_consolo}
+        contagem = {p.id: len(p.consolos) for p in self.edificio.pavimentos}
+        for pav_id, pares in self._criados:
+            for c, familia in pares:
+                if familia.id not in familias:
+                    novos.append(Entrada(familia.id, "FamiliaConsolo", "", len(familias), familia))
+                    familias.add(familia.id)
+                novos.append(Entrada(c.id, "Consolo", pav_id, contagem[pav_id], c))
+                contagem[pav_id] += 1
+        return Diferenca(correcao.nome, self.edificio.id, criados=tuple(novos), alterados=tuple(
             e for i, campos in por_elemento.items() for e in alterar(self.edificio, i, **campos).alterados))
 
     def _aplicar(self, assento: Assento, nome: str, por_elemento: dict) -> bool:
@@ -223,8 +336,21 @@ class Conferencia:
             return False
         for k, leitura, lista in self._com(c):
             self._leituras[k], self._por_leitura[k] = leitura, lista
-        por_elemento.setdefault(c.elemento_id, {}).update(c.campos)
+        if c.criados:
+            self._criados.append((assento.pavimento_id, c.criados))
+            self._familias.update({f.id: f for _c, f in c.criados})
+        else:
+            por_elemento.setdefault(c.elemento_id, {}).update(c.campos)
         return True
+
+
+def _com_familia(edificio, familia):
+    """O edifício com esta família na lista: a que a correção em ensaio cria ainda não está nele."""
+    if any(f is familia for f in edificio.familias_consolo):
+        return edificio
+    novo = copy.copy(edificio)
+    novo.familias_consolo = [f for f in edificio.familias_consolo if f.id != familia.id] + [familia]
+    return novo
 
 
 def _mudado(elemento, campos: dict):
@@ -245,9 +371,25 @@ def _excecao(elemento, *campos) -> bool:
     return any(set(campos) & set(x) for x in (elemento.excecoes or {}).values() if isinstance(x, dict))
 
 
-def _da_viga(viga, pav, entrada, pilares, auxiliar, folga, aparelho, ids, indices) -> list[Assento]:
+def _face(viga_eixo, entrada, a, lado: str) -> tuple:
+    """((ponto, direção para fora),) do eixo da peça na face do apoio em que ela chega ou de que sai."""
+    from estructo.modelo.elementos import ponto_na_viga
+    if not lado:
+        return ()
+    s = a.s0 if lado == "antes" else a.s1
+    achado = ponto_na_viga(viga_eixo, min(max(s, 0.0), entrada.comprimento))
+    if achado is None:
+        return ()
+    (p, (ux, uy)), sinal = achado, -1.0 if lado == "antes" else 1.0
+    return ((tuple(p), (ux * sinal, uy * sinal)),)
+
+
+def _da_viga(x: _Leitura, folga: float, aparelho: float) -> list[list[Assento]]:
+    """As peças em cada apoio da viga: a que chega e a que sai, ou a que passa."""
     from estructo.modelo.elementos import nome_exibido, ponto_na_viga
     from estructo.vigas.entrada import PILAR
+    viga, pav, entrada, pilares, auxiliar, ids, indices = x.viga, x.pav, x.entrada, x.pilares, x.auxiliar, x.ids, x.indices
+    eixo = SimpleNamespace(pontos=list(entrada.eixo))
     vaos = pc.vaos_da_viga(viga, entrada, pilares, folga, auxiliar)
     saida, ultimo = [], len(entrada.apoios) - 1
     for k, a in enumerate(entrada.apoios):
@@ -272,10 +414,9 @@ def _da_viga(viga, pav, entrada, pilares, auxiliar, folga, aparelho, ids, indice
                 viga.id, nome_exibido(viga), pav.id, pav.nome, entrada.rotulo(a.nome), ids[a.nome],
                 face + (dente[1] if dente else altura), float(pilar.desnivel_topo) if pilar is not None else None, aparelho,
                 tuple(achado[0]) if achado else tuple(viga.pontos[0]), lado, ponta, na_face, face, altura,
-                auxiliar + pc._topo(viga, entrada, centro) + entrada.secao(centro)[1], a.largura, folga, indices))
-        if len(dele) == 2 and abs(dele[0].fundo - dele[1].fundo) <= TOL and dele[0].na_face == dele[1].na_face:
-            dele = [replace(dele[0], lado="")]          # as duas peças iguais no apoio: uma pendência só
-        saida += dele
+                auxiliar + pc._topo(viga, entrada, centro) + entrada.secao(centro)[1], a.largura, folga, indices,
+                dente=dente[0] if dente else 0.0, faces=_face(eixo, entrada, a, lado)))
+        saida.append(dele)
     return saida
 
 
@@ -309,10 +450,14 @@ def mensagens(lista) -> list[tuple[str, str, tuple[Assento, ...]]]:
         elif a.na_cota and a.na_face:
             saida.append((FORA_DA_COTA, f"{a.viga}{_peca(a)} não assenta no topo do {a.apoio} ({a.pavimento}): ela para na face "
                           "do pilar. O dente precisa cobrir o topo dele.", (a,)))
+        elif a.na_cota and a.encosta:
+            saida.append((FORA_DA_COTA, f"{a.viga}{_peca(a)} encosta no consolo {a.consolo} do {a.apoio} ({a.pavimento}): o dente tem "
+                          f"{cm(a.dente)} e o consolo, {cm(a.saliencia)}.", (a,)))
         elif not a.certo:
             lado = "acima" if a.desvio > 0 else "abaixo"
-            consolo = "" if a.desvio > 0 else f" Ou preveja um consolo, com o topo do aparelho {_nivel(a.fundo)}."
-            saida.append((FORA_DA_COTA, f"{a.viga}{_peca(a)} fora da cota no topo do {a.apoio} ({a.pavimento}): o fundo dela fica "
+            onde = f"consolo {a.consolo} do {a.apoio}" if a.consolo_id else f"topo do {a.apoio}"
+            consolo = "" if a.desvio > 0 or a.consolo_id else f" Ou preveja um consolo, com o topo do aparelho {_nivel(a.fundo)}."
+            saida.append((FORA_DA_COTA, f"{a.viga}{_peca(a)} fora da cota no {onde} ({a.pavimento}): o fundo dela fica "
                           f"{cm(a.desvio)} {lado} do aparelho de apoio.{consolo}", (a,)))
     for grupo in consolos.values():
         a = grupo[0]
@@ -328,7 +473,7 @@ def avisos(edificio, criterios=()) -> list[tuple[str, str]]:
     saida = []
     for codigo, texto, do_tipo in ((SEM_CONSOLO, "vigas sem consolo onde o pilar continua ou na lateral de outra viga",
                                     [a for a in lista if a.topo is None]),
-                                   (FORA_DA_COTA, "vigas fora da cota ou sem assentar no topo do pilar",
+                                   (FORA_DA_COTA, "vigas fora da cota ou sem assentar no pilar ou no consolo",
                                     [a for a in lista if a.topo is not None])):
         if do_tipo:
             nomes = dict.fromkeys(f"{a.viga} ({a.pavimento})" for a in do_tipo)

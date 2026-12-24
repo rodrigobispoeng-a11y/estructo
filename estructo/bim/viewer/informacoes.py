@@ -90,6 +90,8 @@ def descricao(obj, tipo: str, pavimento_id: str, caixa) -> str:
     if tipo == "Escada":
         return (f"Escada {str(getattr(obj, 'tipo', '')).lower()}, largura {_n(obj.largura)} m, "
                 f"espelho {_cm(obj.espelho)} cm, piso {_cm(obj.piso)} cm").replace("  ", " ")
+    if tipo == "Consolo":
+        return f"Consolo, altura na face {_cm(caixa[5] - caixa[2])} cm"
     if tipo == "Muro":
         return f"Muro de arrimo, altura {_n(obj.altura)} m, base {_n(obj.largura_base)} m"
     return f"{tipo}: {_dimensoes(caixa)}"

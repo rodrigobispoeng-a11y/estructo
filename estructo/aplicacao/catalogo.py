@@ -159,7 +159,7 @@ def listar_pavimentos(projeto, edificio_id: str = "") -> list[dict]:
 
 
 LISTAS_DA_PLANTA = ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "volumetria", "escadas", "blocos", "muros",
-                    "sapatas", "vigas_alavanca", "cortinas", "cargas_pontuais",
+                    "sapatas", "vigas_alavanca", "cortinas", "consolos", "cargas_pontuais",
                     "cargas_cobertura", "impactos_pilar", "cargas_reservatorio", "cargas_empuxo")
 
 
@@ -184,6 +184,9 @@ def _resumo(tipo: str, obj, pavimento_id: str) -> dict:
     elif tipo == "Sapata":                               # P.6i1
         r.update(origem=list(obj.origem), angulo=_graus(obj.angulo), altura=obj.altura,
                  altura_borda=obj.altura_borda, modelo=obj.tipo, pilares=list(obj.pilares))
+    elif tipo == "Consolo":                              # P.12e1c
+        r.update(familia_id=obj.familia_id, hospedeiro_id=obj.hospedeiro_id, rebaixo=obj.rebaixo,
+                 direcao=_graus(obj.direcao), afastamento=obj.afastamento, posicao=obj.posicao, lado=obj.lado)
     elif tipo == "VigaAlavanca":
         r.update(b=_cm(obj.b), h=_cm(obj.h), sapata_divisa=obj.sapata_divisa, equilibrio=obj.equilibrio)
     elif tipo == "CargaPontual":                         # M.2i: em tf e tf·m, como a tela

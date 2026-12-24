@@ -17,6 +17,7 @@ from estructo.desenho import padroes_hachura as _ph
 from estructo.modelo import elementos as el
 from estructo.modelo import muros as muros_mod
 from estructo.modelo import cortinas as cortinas_mod
+from estructo.modelo.consolos import LADOS as _LADOS_CONSOLO
 from estructo.modelo.titulos import PadraoTitulo, padrao_do_tipo, proximo_titulo
 from estructo.propriedades import CALCULADO, ESCOLHA, NUMERO, TEXTO, DescricaoObjeto, Propriedade
 from estructo_ui.textos_tela import curto
@@ -1572,6 +1573,28 @@ DESCRICAO_FURO_VIGA = DescricaoObjeto("Furo em viga", "furo_viga", (
 ))
 
 
+# P.12e1c: consolo no painel; as medidas da família mudam na janela «Famílias de consolos» ou nos dois cliques
+def descricao_consolo(adaptadores) -> DescricaoObjeto:
+    edificio = adaptadores[0].edificio
+    familias = tuple((f"{f.nome} ({f.titulo()})", f.id) for f in edificio.familias_consolo) if edificio else ()
+    no_pilar = {a.no_pilar for a in adaptadores}
+    lugar = ()
+    if no_pilar == {True}:
+        lugar = (Propriedade("afastamento", "Afastamento do centro da face", "Posição", NUMERO, grandeza="dimensao_secao", casas=1),)
+    elif no_pilar == {False}:
+        lugar = (Propriedade("posicao", "Posição ao longo da viga", "Posição", NUMERO, grandeza="comprimento", minimo=0.0, casas=2),
+                 Propriedade("lado", "Lado da viga", "Posição", ESCOLHA, opcoes=_opcoes(_LADOS_CONSOLO)))
+    return DescricaoObjeto("Consolo", "consolo", (
+        Propriedade("nome", "Nome", "Identificação", TEXTO),
+        Propriedade("dono", "Pilar ou viga", "Identificação", CALCULADO, calcular=lambda o: o.get("dono")),
+        Propriedade("familia_id", "Família", "Consolo", ESCOLHA, opcoes=familias,
+                    ajuda="Largura × comprimento × altura na ponta / na face, em cm. As medidas mudam em «Famílias de consolos»."),
+        Propriedade("rebaixo", "Topo abaixo do nível", "Posição", NUMERO, grandeza="dimensao_secao", casas=1,
+                    ajuda="Do nível da planta ao topo do concreto do consolo, positivo para baixo. O aparelho de apoio fica "
+                          "acima dele."),
+        *lugar))
+
+
 # J.3h: textos e símbolos da planta no painel Propriedades. O texto de várias linhas aparece com " | " entre as
 # linhas (o campo do painel é de uma linha só).
 SEPARADOR_LINHAS = " | "
@@ -1873,6 +1896,32 @@ class AtributosFuroViga:
 
     def __setitem__(self, chave: str, valor: Any) -> None:
         setattr(self.furo, chave, valor)
+
+
+class AtributosConsolo:
+    tipo_titulo = "Consolo"
+
+    def __init__(self, consolo, pavimento: Pavimento | None = None, edificio=None) -> None:
+        self.consolo, self.pavimento, self.edificio = consolo, pavimento, edificio
+
+    @property
+    def no_pilar(self) -> bool:
+        return self.edificio is not None and any(q.id == self.consolo.hospedeiro_id for q in self.edificio.pilares)
+
+    def titulos_em_uso(self) -> list[str]:
+        return [x.nome for x in self.pavimento.consolos] if self.pavimento else [self.consolo.nome]
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        if chave == "dono":
+            donos = (*(self.edificio.pilares if self.edificio else ()), *(self.pavimento.vigas if self.pavimento else ()))
+            return next((x.nome for x in donos if x.id == self.consolo.hospedeiro_id), "—")
+        return getattr(self.consolo, chave, padrao)
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    def __setitem__(self, chave: str, valor: Any) -> None:
+        setattr(self.consolo, chave, valor)
 
 
 class AtributosViga(_NaOcorrencia):

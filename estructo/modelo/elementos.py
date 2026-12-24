@@ -1861,6 +1861,10 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for eixo in edificio.eixos:                      # J.3i
         eixo.id = _novo_id()
         eixo.ocultos = [mapa_pavimentos[p] for p in getattr(eixo, "ocultos", ()) if p in mapa_pavimentos]
+    familias = {}
+    for f in getattr(edificio, "familias_consolo", ()):  # P.12e1c
+        antigo, f.id = f.id, _novo_id()
+        familias[antigo] = f.id
     grupos = {}
     for g in getattr(edificio, "grupos_titulos", ()):   # G.18: o grupo novo e as instâncias apontando para ele
         antigo, g.id = g.id, _novo_id()
@@ -1878,7 +1882,8 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
                          *getattr(pav, "furos_viga", ()), *getattr(pav, "volumetria", ()), *getattr(pav, "escadas", ()),
                          *getattr(pav, "blocos", ()), *getattr(pav, "sapatas", ()),
                          *getattr(pav, "vigas_alavanca", ()), *getattr(pav, "muros", ()),   # muros: 21/11/2026
-                         *getattr(pav, "cortinas", ()), *getattr(pav, "sondagens", ())):
+                         *getattr(pav, "cortinas", ()), *getattr(pav, "sondagens", ()),
+                         *getattr(pav, "consolos", ())):
             antigo, elemento.id = elemento.id, _novo_id()
             mapa[antigo] = elemento.id
     def _chave(chave: str) -> str:
@@ -1899,6 +1904,9 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
             abertura.laje_id = mapa.get(abertura.laje_id, "")
         for furo in getattr(pav, "furos_viga", ()):  # J.3b
             furo.viga_id = mapa.get(furo.viga_id, "")
+        for consolo in getattr(pav, "consolos", ()):  # P.12e1c
+            consolo.hospedeiro_id = mapa.get(consolo.hospedeiro_id, "")
+            consolo.familia_id = familias.get(consolo.familia_id, "")
         for bloco in getattr(pav, "blocos", ()):     # Q.2b
             bloco.pilares = [mapa.get(i, "") for i in bloco.pilares]
         for sapata in getattr(pav, "sapatas", ()):   # P.6i1
@@ -3037,7 +3045,7 @@ def validar_relacoes(edificio, base: str) -> list:
     pares = [(pl.id, f"{base}.pilares[{k}]") for k, pl in enumerate(edificio.pilares)]
     for k, pav in enumerate(edificio.pavimentos):
         for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga", "volumetria", "escadas",
-                           "blocos", "sapatas", "vigas_alavanca"):
+                           "blocos", "sapatas", "vigas_alavanca", "consolos"):
             pares += [(x.id, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
     for ident, caminho in pares:
         if not isinstance(ident, str) or not ident:
@@ -3046,7 +3054,7 @@ def validar_relacoes(edificio, base: str) -> list:
     elementos = [(x, f"{base}.pilares[{k}]") for k, x in enumerate(edificio.pilares)]
     for k, pav in enumerate(edificio.pavimentos):
         for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga", "volumetria", "escadas",
-                           "blocos", "sapatas", "vigas_alavanca"):
+                           "blocos", "sapatas", "vigas_alavanca", "consolos"):
             elementos += [(x, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
     for x, caminho in elementos:
         if not isinstance(x.revisao, int) or isinstance(x.revisao, bool) or x.revisao < 0:
@@ -3255,6 +3263,12 @@ def elementos_fisicos(edificio, aponta_para: str | None = None) -> list[Elemento
                 saida.append(ElementoFisico(furo.id, furo.revisao, "FuroViga", furo.nome, (pav.id,),
                                             (furo.posicao, furo.formato, furo.largura, furo.altura, furo.referencia,
                                              furo.distancia), (None,), (), relacoes, furo))
+        for consolo in getattr(pav, "consolos", ()):  # P.12e1c: hospedado no pilar ou na viga
+            relacoes = (("hospedeiro", consolo.hospedeiro_id), ("familia", consolo.familia_id))
+            if fica(relacoes):
+                saida.append(ElementoFisico(consolo.id, consolo.revisao, "Consolo", consolo.nome, (pav.id,),
+                                            (consolo.rebaixo, consolo.direcao, consolo.afastamento, consolo.posicao,
+                                             consolo.lado), (None,), (), relacoes, consolo))
         for bordo in pav.bordos if aponta_para is None else ():    # J.2f: sem seção nem material; só a linha
             saida.append(ElementoFisico(bordo.id, bordo.revisao, "FechamentoBordo", bordo.nome, (pav.id,),
                                         tuple(bordo.pontos), (None,), (), (), bordo))

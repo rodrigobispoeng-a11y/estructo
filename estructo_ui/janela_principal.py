@@ -2612,7 +2612,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             for pav in e.pavimentos:
                 for lista in (pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
                               pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca,
-                              pav.cortinas, pav.sondagens,    # P.6i2, P.6h1, P.17f
+                              pav.cortinas, pav.sondagens, pav.consolos,    # P.6i2, P.6h1, P.17f, P.12e1c
                               pav.paredes, pav.piscinas,      # PS.3b
                               pav.cargas_pontuais, pav.impactos_pilar, pav.cargas_reservatorio,
                               pav.cargas_cobertura):          # 23/11/2026: as cargas soltas se escolhem
@@ -2849,6 +2849,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                                    ((o, self._pavimento_do_objeto(o)) for o in objetos)],
                                        objetos[0].nome)
                 return
+        from estructo.modelo.consolos import Consolo
+        if objetos and all(isinstance(o, Consolo) for o in objetos):              # P.12e1c
+            adaptadores = [jel.AtributosConsolo(o, pav, self._edificio_do_pavimento(pav)) for o, pav in
+                           ((o, self._pavimento_do_objeto(o)) for o in objetos)]
+            self.inspector.mostrar(jel.descricao_consolo(adaptadores), adaptadores, objetos[0].nome)
+            return
         from estructo.modelo.cortinas import CortinaEstacas
         if objetos and all(isinstance(o, CortinaEstacas) for o in objetos):      # P.6h1
             pares = [(o, self._pavimento_do_objeto(o)) for o in objetos]
@@ -2913,7 +2919,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 if any(x is objeto for x in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
                                              *pav.furos_viga, *pav.volumetria, *pav.escadas,
                                              *pav.blocos, *pav.muros, *pav.sapatas, *pav.vigas_alavanca,
-                                             *pav.cortinas, *pav.sondagens,     # P.6i2, P.6h1, P.17f
+                                             *pav.cortinas, *pav.sondagens, *pav.consolos,     # P.6i2, P.6h1, P.17f, P.12e1c
                                              *pav.paredes, *pav.piscinas)):     # PS.3b
                     return pav
         return None
@@ -6189,7 +6195,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         for forma in FORMAS_DESENHO:
             r.definir_acao(f"desenho.{forma}", lambda f=forma: self.iniciar_forma(f))
         for anotacao in ANOTACOES_DESENHO:
-            if anotacao not in ("nivel_laje", "tipo_vazio", "furo_viga", "dividir_viga", "ajustar_face", "viga_viga", "carga_pontual", "cobertura", "impacto_pilar", "empuxo",
+            if anotacao not in ("nivel_laje", "tipo_vazio", "furo_viga", "consolo", "dividir_viga", "ajustar_face", "viga_viga", "carga_pontual", "cobertura", "impacto_pilar", "empuxo",
                                 "parede_laje", "carga_viga", "carga_regiao", "adicional_laje", "reservatorio",
                                 "detalhes_tipicos",         # J.20: o detalhe abre a biblioteca antes do clique
                                 *vol_ui.COMANDOS):                       # esses são das abas Lajes e Vigas

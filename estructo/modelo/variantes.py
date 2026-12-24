@@ -131,7 +131,7 @@ ROTULOS = {"b": "a largura b", "h": "a altura h", "x": "a posição x", "y": "a 
 
 LISTAS_DO_PAVIMENTO = (("vigas", "Viga"), ("lajes", "Laje"), ("aberturas", "Abertura"), ("escadas", "Escada"),
                        ("blocos", "Bloco"), ("sapatas", "Sapata"), ("vigas_alavanca", "Viga alavanca"),
-                       ("muros", "Muro"), ("cortinas", "Cortina de estacas"), ("sondagens", "Sondagem"), ("furos_viga", "Furo em viga"))
+                       ("muros", "Muro"), ("cortinas", "Cortina de estacas"), ("consolos", "Consolo"), ("sondagens", "Sondagem"), ("furos_viga", "Furo em viga"))
 CAMPOS_DO_EDIFICIO = ("uso", "fundacao", "modelo_estrutural", "norma", "fck", "fck_pilares", "fck_fundacoes", "fck_protendidos", "fck_vigas_protendidas", "caa",
                       "controle_rigoroso", "cobrimentos_usuario", "vento", "empuxo", "tipo_estrutura", "pre_moldado")
 CAMPOS_DO_PAVIMENTO = ("cota", "pe_direito", "tipo", "repeticoes", "fck", "fck_pilares", "protendido")

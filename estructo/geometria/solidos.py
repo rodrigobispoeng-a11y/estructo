@@ -651,6 +651,30 @@ def solidos_da_viga_alavanca(edificio, va, pavimento_id: str) -> list[Prisma]:
     return saida
 
 
+def solidos_do_consolo(edificio, consolo, pavimento_id: str) -> list[Prisma]:
+    """P.12e1c: o consolo como malha do perfil trapezoidal, encostado na face do pilar ou da viga, em cada ocorrência."""
+    from estructo.modelo import consolos as cs
+    from estructo.modelo.muros import volume_da_malha
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    familia = next((f for f in edificio.familias_consolo if f.id == consolo.familia_id), None)
+    saida: list[Prisma] = []
+    try:
+        onde = cs.lugar(edificio, pav, consolo) if pav is not None and familia is not None else None
+        if onde is None or familia.volume <= 0.0:
+            return saida
+        for inst in _instancias(edificio, pavimento_id):
+            topo = inst.cota - float(consolo.rebaixo)
+            vert, tris, ares = cs.malha(familia, onde, topo)
+            if volume_da_malha(vert, tris) < 0:
+                tris = tuple(t[::-1] for t in tris)
+            saida.append(SolidoMalha(f"{consolo.id}:{pavimento_id}:{inst.indice}", consolo.id, "Consolo", pavimento_id,
+                                     inst.indice, _anti_horario(onde.contorno(familia)), (), topo - familia.altura, topo,
+                                     True, vert, tris, ares, (0.72, 0.72, 0.72), 1.0, familia.volume))
+    except (TypeError, ValueError, ZeroDivisionError):
+        return []
+    return saida
+
+
 COMPRIMENTO_ESTACA_VISTA = 1.0     # m: estaca sem comprimento informado aparece com este toco, só na vista
 
 
@@ -811,6 +835,9 @@ def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
         for c in getattr(pav, "cortinas", ()):              # D-458
             if c.id == ident:
                 return solidos_da_cortina(edificio, c, pav.id)
+        for c in getattr(pav, "consolos", ()):              # P.12e1c
+            if c.id == ident:
+                return solidos_do_consolo(edificio, c, pav.id)
         for par in getattr(pav, "paredes", ()):             # PS.3b
             if par.id == ident:
                 return solidos_da_parede(edificio, par, pav.id)
@@ -915,6 +942,8 @@ def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
             saida[va.id] = solidos_da_viga_alavanca(edificio, va, pav.id)
         for c in getattr(pav, "cortinas", ()):           # D-458
             saida[c.id] = solidos_da_cortina(edificio, c, pav.id)
+        for c in getattr(pav, "consolos", ()):           # P.12e1c
+            saida[c.id] = solidos_do_consolo(edificio, c, pav.id)
         for par in getattr(pav, "paredes", ()):          # PS.3b
             saida[par.id] = solidos_da_parede(edificio, par, pav.id)
     return saida

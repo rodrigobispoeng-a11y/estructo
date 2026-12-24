@@ -28,7 +28,7 @@ def test_corrigir_pela_janela_da_consistencia(qtbot):
     jc = j.janela_consistencia
     k = _linha(jc, "V1 fora da cota no topo do P1")
     jc.lista.setCurrentRow(k)
-    assert set(_botoes(jc)) == set(ap.CORRECOES) and jc.faixa_correcoes.isVisible()
+    assert set(_botoes(jc)) == set(ap.CORRECOES) - {ap.NIVEL} and jc.faixa_correcoes.isVisible()
     assert j._selecao_3d == frozenset({v.id, e.pilares[0].id})
     # só no P1: o P2 continua na lista
     _botoes(jc)[ap.TOPO].click()

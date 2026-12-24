@@ -123,7 +123,8 @@ class JanelaConsistencia(QDialog):
         item = self.lista.item(linha) if 0 <= linha < len(self._origem) else None
         correcoes = (item.data(PAPEL_CORRECOES) if item is not None else None) or ()
         for k, c in enumerate(correcoes):
-            b = QPushButton(c.nome)
+            repetido = sum(x.nome == c.nome for x in correcoes) > 1
+            b = QPushButton(f"{c.nome} em {c.apoio}" if repetido else c.nome)
             b.setToolTip(c.detalhe[:1].upper() + c.detalhe[1:])
             b.setAutoDefault(False)
             b.clicked.connect(lambda _=False, c=c: self.corrigir.emit(c, self.em_todos.isChecked()))

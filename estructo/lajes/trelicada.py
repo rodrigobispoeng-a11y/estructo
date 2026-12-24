@@ -1529,6 +1529,7 @@ def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] 
     if not colunas:
         return []
     colunas.sort(key=lambda col: col[0])
+    _alinhar_pontas(colunas)
     a0 = min(s0 for col in colunas for s0, _ in col[2])
     a1 = max(s1 for col in colunas for _, s1 in col[2])
     faixas = []                                    # por coluna: lista de (s0, s1) descobertos
@@ -1573,6 +1574,22 @@ def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] 
             for lm in (_fora_da_borda(contorno, k, s0, s1, lim, vigotas) if contorno is not None else [lim]):
                 saida.append((c, b, lm))
     return sorted(saida, key=lambda x: (x[0], x[2] or (0.0, 0.0)))
+
+
+DESALINHO = 1e-3                    # m: pontas de blocos a menos disto são a mesma (o menor degrau medido no TQS tem 2,5 cm)
+
+
+def _alinhar_pontas(colunas) -> None:
+    """D-2334, correção de 24/12/2026: as pontas dos blocos que diferem só do erro de coordenada do desenho importado (4 a 26 µm na
+    OBRA-2) ficam iguais nas `colunas` todas. Sem isso cada diferença vira uma faixa sem bloco de micrômetros, que o TQS não
+    tem, e duas delas nos mesmos nós duplicam barras e a grelha não fecha o equilíbrio."""
+    igual, ref = {}, None
+    for v in sorted({v for _t0, _t1, blocos in colunas for b in blocos for v in b}):
+        if ref is None or v - ref > DESALINHO:
+            ref = v
+        igual[v] = ref
+    for col in colunas:
+        col[2] = [(igual[s0], igual[s1]) for s0, s1 in col[2]]
 
 
 def _travamentos_em_degraus(colunas, faixas, a0, a1, vigotas, contorno, k, pontas: bool = False,

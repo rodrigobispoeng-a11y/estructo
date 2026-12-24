@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -38,6 +39,9 @@ ROTULOS = {"tensao": "Tensão\nno solo", "recalque": "Recalque", "inferior_x": "
 RAMPA = ((236, 243, 251), (184, 211, 240), (122, 171, 222), (63, 124, 189), (27, 79, 140), (10, 41, 84))
 TRACAO = "#D9A441"                        # mola tracionada: fora da escala
 COLUNAS = ("Verificação", "Solicitante", "Limite", "Razão", "Situação", "Combinação", "Observação")
+COLUNAS_ESTACAS = (("Estaca", ""), ("Diâmetro", "dimensao_secao"), ("Comprimento", "m"), ("Mola\nvertical", "forca_por_comprimento"), ("Carga\nmínima", "forca"),
+                   ("Carga\nmáxima", "forca"), ("Carga\nadmissível", "forca"), ("Razão", ""), ("Razão da\npunção", ""), ("Recalque", "mm"),
+                   ("Força\nhorizontal", "forca"))          # título e unidade ou grandeza
 MARGEM, LEGENDA = 34, 92
 
 
@@ -67,6 +71,25 @@ def linhas(r) -> list[tuple[str, ...]]:
     return saida
 
 
+def titulos_das_estacas() -> list[str]:
+    return [t if not u else f"{t} ({u if u in ('m', 'mm') else unidade(u, '')})" for t, u in COLUNAS_ESTACAS]
+
+
+def linhas_das_estacas(r) -> list[tuple[str, ...]]:
+    """SE.5b: uma linha por estaca, nas unidades do título; cargas nas combinações características."""
+    saida = []
+    for e in r.estacas:
+        m = e.mola
+        cargas = [e.carga_minima, e.carga_maxima, m.admissivel]
+        saida.append((e.nome, un.formatar_grandeza(m.diametro, "dimensao_secao", 0, com_unidade=False),
+                      un.formatar_numero(m.comprimento, 2) if m.comprimento else "—", un.formatar_numero(valor(m.kv, "forca_por_comprimento"), 0),
+                      *("—" if c is None else un.formatar_numero(valor(c, "forca"), 1) for c in cargas),
+                      "—" if e.taxa is None else un.formatar_numero(e.taxa, 2),
+                      "—" if e.puncao is None else un.formatar_numero(rr.verificacao_da_puncao(e.puncao).razao, 2),
+                      un.formatar_numero(max(e.recalques.values()) * 1000.0, 1), _numero(valor(max(e.horizontais.values()), "forca"))))
+    return saida
+
+
 class MapaRadier(QWidget):
     """O mapa em cores com os pilares e a escala; o valor sob o cursor sai na dica."""
 
@@ -78,7 +101,9 @@ class MapaRadier(QWidget):
         self.radier = None
 
     def mostrar(self, r, chave: str, combinacao: str = "") -> None:
-        self.radier = r
+        import numpy as np
+        self.radier, self.combinacao = r, combinacao
+        self.cargas_nas_estacas = chave in rr.POR_COMBINACAO
         self.titulo, self.grandeza, resto, fator = rr.MAPAS[chave]
         self.unidade = unidade(self.grandeza, resto)
         self.x0, self.y0, self.passo, z = rr.grade_do_mapa(r, chave, combinacao)
@@ -130,6 +155,16 @@ class MapaRadier(QWidget):
         p.setPen(QPen(QColor(CORES.texto), 1.4))
         for c in self.radier.contornos:
             p.drawPolygon(QPolygonF([self._tela(*q) for q in c]))
+        for e in self.radier.estacas:                    # SE.5b: com a carga, nos mapas que seguem a combinação
+            centro, raio = self._tela(e.mola.x, e.mola.y), e.mola.diametro / 2.0 * self._escala()[0]
+            falha = not e.ok or (e.puncao is not None and not e.puncao.ok)
+            p.setPen(QPen(QColor(CORES.vermelho if falha else CORES.texto), 2.0 if falha else 1.2))
+            p.setBrush(QBrush(QColor(255, 255, 255, 235)))
+            p.drawEllipse(centro, raio, raio)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            carga = e.cargas[self.combinacao] if self.combinacao else e.carga_maxima
+            self._rotulo(p, QRectF(centro.x() - raio, centro.y() - raio, 2 * raio, 2 * raio),
+                         f"{e.nome}: {_numero(valor(carga, 'forca'))} {unidade('forca', '')}" if self.cargas_nas_estacas else e.nome)
         for _i, nome, poli in self.radier.pilares:
             q = QPolygonF([self._tela(*z) for z in poli])
             p.setBrush(QBrush(QColor(255, 255, 255, 235)))
@@ -216,8 +251,18 @@ class JanelaResultadosRadier(QDialog):
         self.avisos.setWordWrap(True)
         col = QVBoxLayout(direita)
         col.setContentsMargins(0, 0, 0, 0)
-        col.addWidget(QLabel("Verificações"))
-        col.addWidget(self.tabela, 4)
+        self.tabela_estacas = QTableWidget(0, len(COLUNAS_ESTACAS))
+        self.tabela_estacas.setObjectName("tabelaEstacasDoRadier")
+        self.tabela_estacas.setHorizontalHeaderLabels(titulos_das_estacas())
+        self.tabela_estacas.verticalHeader().setVisible(False)
+        self.tabela_estacas.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.tabela_estacas.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.tabela_estacas.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.abas = QTabWidget()
+        self.abas.setObjectName("abasRadier")
+        self.abas.addTab(self.tabela, "Verificações")
+        self.abas.addTab(self.tabela_estacas, "Estacas")
+        col.addWidget(self.abas, 4)
         self.titulo_avisos = QLabel("Avisos do cálculo")
         col.addWidget(self.titulo_avisos)
         col.addWidget(self.avisos, 1)
@@ -265,6 +310,17 @@ class JanelaResultadosRadier(QDialog):
                 if j == 4 and t != "Atende":
                     it.setIcon(icone("erro" if t == "Não atende" else "aviso"))
                 self.tabela.setItem(i, j, it)
+        self.abas.setTabVisible(1, bool(r.estacas))
+        dados = linhas_das_estacas(r)
+        self.tabela_estacas.setRowCount(len(dados))
+        for i, (ln, e) in enumerate(zip(dados, r.estacas)):
+            for j, t in enumerate(ln):
+                it = QTableWidgetItem(t)
+                if j:
+                    it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                if (j == 7 and not e.ok) or (j == 8 and e.puncao is not None and not e.puncao.ok):
+                    it.setIcon(icone("aviso" if j == 7 and e.taxa is None else "erro"))
+                self.tabela_estacas.setItem(i, j, it)
         for a in dict.fromkeys(r.avisos):
             self.avisos.addItem(nas_unidades_da_tela(me.limpar(a)))
         self.combinacao.blockSignals(True)
@@ -283,4 +339,4 @@ class JanelaResultadosRadier(QDialog):
         self.mapa.mostrar(self.radiers[self.escolha.currentIndex()], chave, self.combinacao.currentData() or "" if por_comb else "")
 
 
-__all__ = ["JanelaResultadosRadier", "MapaRadier", "linhas"]
+__all__ = ["JanelaResultadosRadier", "MapaRadier", "linhas", "linhas_das_estacas"]

@@ -172,34 +172,41 @@ def _mesmo_ponto(p, q) -> bool:
     return abs(p[0] - q[0]) < 1e-6 and abs(p[1] - q[1]) < 1e-6
 
 
-def _faixas_de_sinal(ms) -> list[tuple[int, int]]:
-    """Índices (início, fim) das estações seguidas de mesmo sinal (o zero segue o anterior)."""
-    out, i0 = [], 0
-    for i in range(1, len(ms)):
-        if (ms[i] < 0) != (ms[i - 1] < 0) and abs(ms[i]) > 1e-12 and abs(ms[i - 1]) > 1e-12:
-            out.append((i0, i - 1))
-            i0 = i
-    out.append((i0, len(ms) - 1))
+def _sinais(ms) -> list[int]:
+    """+1 ou −1 em cada estação. O momento nulo segue o sinal da estação anterior; no começo da linha, o da primeira não nula."""
+    s = next((-1 if m < 0 else 1 for m in ms if abs(m) > 1e-12), 1)
+    out = []
+    for m in ms:
+        if abs(m) > 1e-12:
+            s = -1 if m < 0 else 1
+        out.append(s)
     return out
+
+
+def _faixas_de_sinal(ms) -> list[tuple[int, int]]:
+    """Índices (início, fim) das estações seguidas de mesmo sinal."""
+    sinais = _sinais(ms)
+    inicios = [0] + [i for i in range(1, len(ms)) if sinais[i] != sinais[i - 1]]
+    return list(zip(inicios, [i - 1 for i in inicios[1:]] + [len(ms) - 1]))
 
 
 def trechos_por_sinal(pts, ms) -> list[tuple[list, int]]:
     """Divide a barra (pontos e momentos nas estações, em ordem) onde o momento troca de sinal, pelo zero interpolado
-    linearmente entre as duas estações: [(pontos do trecho, +1 ou −1)]. Momento nulo segue o sinal do trecho."""
+    linearmente entre as duas estações, ou na própria estação de momento nulo: [(pontos do trecho, +1 ou −1)]."""
     if not pts:
         return []
-    sinal = lambda m: -1 if m < 0 else 1                     # noqa: E731
-    out, atual, s0 = [], [pts[0]], sinal(ms[0])
+    sinais = _sinais(ms)
+    out, atual = [], [pts[0]]
     for i in range(1, len(pts)):
-        s1 = sinal(ms[i])
-        if s1 != s0 and abs(ms[i - 1]) > 1e-12 and abs(ms[i]) > 1e-12:
+        if sinais[i] != sinais[i - 1]:
             t = ms[i - 1] / (ms[i - 1] - ms[i])
             z = (pts[i - 1][0] + t * (pts[i][0] - pts[i - 1][0]), pts[i - 1][1] + t * (pts[i][1] - pts[i - 1][1]))
-            atual.append(z)
-            out.append((atual, s0))
-            atual, s0 = [z], s1
+            if t > 1e-9:
+                atual.append(z)
+            out.append((atual, sinais[i - 1]))
+            atual = [z]
         atual.append(pts[i])
-    out.append((atual, s0))
+    out.append((atual, sinais[-1]))
     return [(t, sg) for t, sg in out if len(t) >= 2]
 
 

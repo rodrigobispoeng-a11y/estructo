@@ -20,6 +20,8 @@ from estructo import unidades as un
 from estructo.puncao import calculadora as cp
 from estructo.puncao.calcpunc import parametros as pm
 from estructo_ui.exportar_calculadora import Exportador
+from estructo_ui.janelas import cenas_calculadoras as cenas
+from estructo_ui.janelas.esquema_3d import ComEsquema3D, QuadroEsquema
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, aplicar_estilo, botao_principal,
     campo_numero, secao_formulario)
@@ -30,7 +32,7 @@ FORMAS = ("Retangular", "Circular", "Em L", "Em U", "Em T")
 NOME_LADO = {"N": "Para cima (+y)", "S": "Para baixo (−y)", "L": "Para a direita (+x)", "O": "Para a esquerda (−x)"}
 
 
-class CroquiSecao(QWidget):
+class CroquiSecao(ComEsquema3D, QWidget):
     """P.12b8: croqui da seção do pilar como entra no CalcPunc (origem no centroide, x para a direita, y para cima),
     com a borda livre da posição escolhida tracejada, para conferir a boca do U, a mesa do T e a reentrância do L
     antes de calcular. Só desenha o que `puncao.calculadora.contorno_da_secao` devolve."""
@@ -165,6 +167,7 @@ class CalculadoraPuncao(QWidget):
         for chave in cp.LADOS:
             self.lado.addItem(NOME_LADO[chave], chave)
         self.croqui = CroquiSecao()
+        self.quadro = QuadroEsquema(self.croqui, lambda: cenas.puncao(self.croqui, self.h_laje.value()), "Seção")
         self.furos = QTableWidget(0, 4)
         self.furos.setObjectName("tabelaFurosPuncao")
         self.furos.setHorizontalHeaderLabels(("xc (m)", "yc (m)", "Largura x (m)", "Altura y (m)"))
@@ -250,7 +253,7 @@ class CalculadoraPuncao(QWidget):
                                           ("Aba tx", self.tx), ("Aba ty", self.ty),
                                           ("Reentrância", self.orientacao), ("Espessura da alma", self.esp_alma),
                                           ("Espessura das abas", self.esp_abas), ("Boca do U", self.lado),
-                                          ("Posição", self.posicao), (None, self.croqui))),
+                                          ("Posição", self.posicao), (None, self.quadro))),
             "Laje": secao("Laje", "▭", (("Espessura h", self.h_laje), ("Cobrimento", self.cobrimento),
                                         ("fck", self.fck), ("ρx (flexão)", self.rho_x), ("ρy (flexão)", self.rho_y),
                                         ("Ø do negativo", self.phi_flexao), (None, self.d_informado),

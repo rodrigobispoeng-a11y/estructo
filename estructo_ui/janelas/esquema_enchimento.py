@@ -13,22 +13,17 @@ from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from estructo.modelo import enchimentos as en
+from estructo_ui.janelas.esquema_3d import cota as _cota
+from estructo_ui.janelas.esquema_3d import projetar
 from estructo_ui.tema import CORES
 
 LARGURA = 380
-COS30, SEN30 = math.cos(math.radians(30)), 0.5
 MARGEM = 50                      # px em volta do desenho para as cotas
-AFASTAMENTO = 18                 # px da aresta à linha de cota
 SEM_ESQUEMA = "Sem esquema: as medidas do catálogo são incoerentes."
 
 
 def _cm(v: float) -> str:
     return f"{v * 100:.4g}".replace(".", ",")
-
-
-def projetar(x: float, y: float, z: float) -> tuple[float, float]:
-    """Isométrica (y da tela para baixo): x para a direita e para baixo, y para a esquerda e para baixo, z para cima."""
-    return (x - y) * COS30, (x + y) * SEN30 - z
 
 
 def faces_do_bloco(q: en.EsquemaDoItem) -> list[tuple[str, list[tuple[float, float, float]]]]:
@@ -72,25 +67,6 @@ def cotas_do_bloco(q: en.EsquemaDoItem) -> list[tuple]:
     if q.calha > 0:
         cotas.append((q.calha, (xs, -yi, q.altura_aba), (xi, -yi, q.altura_aba), (0, -1, 0)))
     return cotas
-
-
-def _cota(p: QPainter, a: QPointF, b: QPointF, sentido: QPointF, texto: str, afastamento: float = AFASTAMENTO) -> None:
-    """Cota de `a` a `b` afastada em `sentido` (unitário, px): linhas de chamada, linha com traços e o texto por fora."""
-    d = sentido * afastamento
-    p.setPen(QPen(QColor(CORES.petroleo), 1.0))
-    a1, b1 = a + d, b + d
-    for i, j in ((a, a1), (b, b1)):
-        p.drawLine(i + sentido * 3, j + sentido * 4)
-    p.drawLine(a1, b1)
-    for c in (a1, b1):
-        p.drawLine(c + QPointF(-3, 3), c + QPointF(3, -3))
-    p.setPen(QColor(CORES.texto))
-    m = p.fontMetrics()
-    w, h = m.horizontalAdvance(texto) + 2, m.height()
-    # o texto encosta por fora da linha: metade da caixa na direção do afastamento
-    folga = 6 + abs(sentido.x()) * w / 2 + abs(sentido.y()) * h / 2
-    c = (a1 + b1) / 2 + sentido * folga
-    p.drawText(QRectF(c.x() - w / 2, c.y() - h / 2, w, h), Qt.AlignmentFlag.AlignCenter, texto)
 
 
 class _Desenho(QWidget):

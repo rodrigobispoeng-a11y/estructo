@@ -21,6 +21,8 @@ from estructo.desenho.ferros import BITOLAS
 from estructo_ui.desenho2d.documento_vista import VistaDocumento
 from estructo_ui.ferramenta_isolada import (
     BarraContexto, CabecalhoFerramenta, FaixaInfo, Rodape, SecaoRecolhivel, aplicar_estilo, botao_principal, cartao)
+from estructo_ui.janelas.cenas_calculadoras import alavanca as cena_alavanca
+from estructo_ui.janelas.esquema_3d import Esquema3D
 from estructo_ui.janelas.sapata import _spin
 from estructo_ui.textos_tela import sem_codigos
 
@@ -103,6 +105,9 @@ class JanelaAlavanca(QDialog):
         col = QVBoxLayout(painel)
         col.setContentsMargins(0, 0, 6, 0)
         col.setSpacing(10)
+        self.esquema = Esquema3D(lambda: cena_alavanca(*self.dados()))     # P.12f2: acompanha os campos
+        self.esquema.setMinimumHeight(330)
+        col.addWidget(cartao(self.esquema, "Esquema"))
         geo = SecaoRecolhivel("Geometria (cm)")
         g = _form(geo)
         self.nome = QLineEdit()
@@ -381,6 +386,7 @@ class JanelaAlavanca(QDialog):
             self._mostrar_avisos(d, s2)
         finally:
             self._carregando = False
+            self.esquema.update()
 
     def dados(self) -> tuple:
         """(AlavancaDados, SapataDados do P2 ou None) dos campos (m)."""
@@ -416,6 +422,7 @@ class JanelaAlavanca(QDialog):
     def aplicar(self, *_args) -> bool:
         if self._carregando:
             return False
+        self.esquema.update()
         d, s2 = self.dados()
         erros = av.validar(d) + ([f"{s2.nome}: {e}" for e in sp.validar(s2)] if s2 is not None else [])
         if erros:

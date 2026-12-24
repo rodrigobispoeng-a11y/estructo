@@ -17,6 +17,7 @@ Correspondência (formato em docs/inventario/TQS-DWG-FERROS.md):
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import re
 from pathlib import Path
@@ -55,8 +56,24 @@ def dados_da_viga(desenho: DesenhoTQS, arquivo: str = "") -> dict:
     furos = _furos_da_elevacao(desenho, faixas_da_elevacao)
     if furos:
         _ferros_dos_furos(desenho, lista, furos)
+    iguais = iguais_do_titulo(desenho)
     return {"origem": ORIGEM, "arquivo": arquivo, "ferros": lista, "avisos": list(desenho.avisos), "faces": faces,
-            **({"furos": furos} if furos else {})}
+            **({"furos": furos} if furos else {}), **({"iguais": iguais} if iguais else {})}
+
+
+# D-1762 (OBRA-15, 17/12/2026): vigas igualadas no TQS têm o desenho do grupo com o título «VPROT304=VPROT305» (o
+# primeiro nome é o da viga detalhada); os outros ficam com «detalhamento fora do projeto»
+TITULO_IGUAIS = re.compile(r"^\s*([A-Z]+\d+[A-Z]?(?:\s*=\s*[A-Z]+\d+[A-Z]?)+)\s*(?:\(\s*X?\s*\d+\s*X?\s*\))?\s*$",
+                           re.IGNORECASE)
+
+
+def iguais_do_titulo(desenho: DesenhoTQS) -> list[str]:
+    """Os nomes do título «Va=Vb=Vc» do desenho do TQS, na ordem; vazio se o desenho é de uma viga só."""
+    for t in desenho.textos:
+        m = TITULO_IGUAIS.match(t.texto)
+        if m:
+            return [n.strip().upper() for n in m.group(1).split("=")]
+    return []
 
 
 FURO_MIN_CM = 3.0          # X menor que isso não é furo (setas, marcas)
@@ -283,6 +300,19 @@ def _aco_da_posicao(n: int, phi: float, acos_tabela: dict[int, str], padrao: str
     return padrao
 
 
+def _posicao_do_interno(n: int, dados: dict, avisos: list) -> int:
+    """D-1768: o número do estribo interno do conjunto de 4 ramos fechado do TQS, N + 1 (o TQS pula esse número nos
+    ferros do desenho e o põe na tabela). Se outro ferro do desenho já o usa, o primeiro livre depois do último."""
+    usados = {int(f["n"]) for f in dados.get("ferros", [])}
+    if n + 1 not in usados:
+        return n + 1
+    livre = max(usados) + n                        # n distinto por conjunto: dois conjuntos não dividem o número
+    aviso = f"N{n}: a posição N{n + 1} do estribo interno já é de outro ferro do TQS; ficou N{livre} (D-1768)"
+    if aviso not in avisos:
+        avisos.append(aviso)
+    return livre
+
+
 TOL_ALINHAR_CM = 1.0
 
 
@@ -363,7 +393,11 @@ def armacao_importada(entrada, dados: dict, aco: str = "50A", cobrimento_cm: flo
             if ramos not in (2, 4):
                 avisos.append(f"N{n}: estribo de {ramos} ramos do TQS ainda não importado; ficou com 2 ramos (D-1011)")
                 ramos = 2
-            por_posicao = ramos // 2          # 4 ramos: dois estribos iguais entrelaçados por posição (D-406, D-1011)
+            # 4 ramos: dois estribos iguais entrelaçados por posição (D-406, D-1011); com o «fechado» do TQS, um externo
+            # fechado (a posição N) e um interno comum (a N + 1, que o desenho não tem como ferro à parte; D-1768)
+            conjunto = ramos == 4 and bool(f.get("fechado"))
+            por_posicao = 1 if conjunto else ramos // 2
+            n_interno = _posicao_do_interno(n, dados, avisos) if conjunto else 0
             soma = 0
             for xa, xb, esp in f["faixas"]:
                 x1, x2 = sorted((xa, xb))                 # faixa desenhada da direita para a esquerda (V207 N3)
@@ -374,11 +408,16 @@ def armacao_importada(entrada, dados: dict, aco: str = "50A", cobrimento_cm: flo
                 c = f.get("cobrimento") or cobrimento_cm       # o do desenho do TQS; sem ele, o do Estructo
                 b_ext = f["b"] - 2 * c
                 e = am.EstriboViga(_vao_em(entrada, 0.5 * (s0 + s1)), qtd * por_posicao, phi, ramos, esp,
-                                   am.largura_estribo(b_ext, ramos, phi) if ramos > 2 else b_ext, f["h"] - 2 * c,
-                                   am.gancho_estribo(phi), s0, s1,
-                                   fechado=bool(f.get("fechado")) and ramos == 2)   # D-1018: lado de cima sobreposto
+                                   am.largura_estribo(b_ext, ramos, phi) if ramos > 2 and not conjunto else b_ext,
+                                   f["h"] - 2 * c, am.gancho_estribo(phi), s0, s1, papel="externo" if conjunto else "",
+                                   fechado=bool(f.get("fechado")))                  # D-1018: lado de cima sobreposto
                 estribos.append(e)
                 marcas[id(e)] = n
+                if conjunto:
+                    e = dataclasses.replace(e, b=am.largura_estribo_interno(b_ext, ramos, phi), papel="interno",
+                                            fechado=False)
+                    estribos.append(e)
+                    marcas[id(e)] = n_interno
             if soma != int(f["qtd"]) * max(1, int(f["mult"])):
                 avisos.append(f"N{n}: {soma} estribos pelas faixas e {f['qtd']} no TQS")
         elif tipo == "grampo":

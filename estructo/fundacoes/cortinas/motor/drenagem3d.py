@@ -769,7 +769,6 @@ def prolongamentos_canto(project, k):
 def _resolver_conflitos(project, solidos):
     """(1) recorta a drenagem pelo concreto de ligação do fuste do vizinho (D-22) em cada canto;
     (2) barbacãs cuja boca cai na drenagem de OUTRO trecho ficam rentes à face livre."""
-    nseg = P.n_segments(project['alignment'])
     V = G._vertices(project)
     for c in G.cantos(project):
         if c['tipo'] != 'meia-esquadria':

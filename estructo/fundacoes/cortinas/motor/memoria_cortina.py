@@ -20,7 +20,6 @@ from estructo.fundacoes.cortinas.motor import memoria as M
 from estructo.fundacoes.cortinas.motor import project as P
 from estructo.fundacoes.cortinas.motor import unidades as _U
 
-TITULO_CORTINA = 'Cortina de estacas'
 TITULOS_CORTINA = (
     'Dados da cortina e do trecho', 'Critérios adotados', 'Pressões de terra e água', 'Ficha',
     'Larguras de cálculo por estaca', 'Esforços na estaca', 'Conferência da ficha',
@@ -1769,7 +1768,7 @@ def _subsecao_fase(e, fx, k):
     else:
         b.append(M._par('Apoios ativos: nenhum (cortina em balanço).'))
     dia = rs.get('diagramas') or {}
-    dp, de = dia.get('pressoes'), dia.get('esforcos')
+    dp = dia.get('pressoes')
     pp = []
     if dp:
         zf = dp.get('z_fundo') or e['cota_escavacao']

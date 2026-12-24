@@ -339,6 +339,7 @@ class _Gerador:
             fck = pilar.fck or self.ed.fck_do_pavimento(plantas[0], pilares=True)
             mat = self.material(fck)
             anterior_topo = None         # nó do topo do lance de baixo
+            anterior_corte = None        # e o corte dele nesse nível
             for k, (pav, inst, base_inst) in enumerate(niveis):
                 p = pt.ler(pilar, pav.id, inst.indice)
                 lance = p.lance(pav.id)
@@ -596,7 +597,9 @@ class _Gerador:
                     por_pilar[o.elemento_id].append(k)
         trocas: dict[int, ct.Vinculo | None] = {}
         for pav in self.ed.pavimentos:
-            for bloco in sorted(getattr(pav, "blocos", ()) or (), key=lambda b: (b.nome, b.id)):
+            # SE.6b2: o tubulão com dois ou mais pilares, do mesmo jeito, com o nó no eixo do fuste
+            for bloco in sorted([*(getattr(pav, "blocos", ()) or ()), *(getattr(pav, "tubuloes", ()) or ())], key=lambda b: (b.nome, b.id)):
+                quem = f"bloco {bloco.nome}" if hasattr(bloco, "contorno") else f"tubulão {bloco.nome}"
                 membros = sorted((pilares[i] for i in bloco.pilares if i in pilares), key=lambda p: (p.nome, p.id))
                 if len(membros) < 2:
                     continue
@@ -604,16 +607,17 @@ class _Gerador:
                 if any(p.nasce_em in ("Viga", "Laje") or getattr(p, "apoio_na_planta", False)
                        or str(getattr(p, "vinculo", "")).startswith("Elástico") or len(por_pilar.get(p.id, ())) != 1
                        for p in membros):
-                    self.aviso("D1964-BLOCO", f"bloco {bloco.nome}: pilares sem apoio comum na base; um apoio por "
+                    self.aviso("D1964-BLOCO", f"{quem}: pilares sem apoio comum na base; um apoio por "
                                "pilar (hipótese D-1964)", bloco.id)
                     continue
                 vinculos = [self.vinculos[por_pilar[p.id][0]] for p in membros]
                 molas = {(v.restricoes, v.molas) for v in vinculos}
                 if len(molas) > 1:
-                    self.aviso("D1964-BLOCO", f"bloco {bloco.nome}: molas diferentes nas bases dos pilares; o apoio "
+                    self.aviso("D1964-BLOCO", f"{quem}: molas diferentes nas bases dos pilares; o apoio "
                                f"único fica com as do {membros[0].nome} (hipótese D-1964)", bloco.id)
                 c, s_ = math.cos(bloco.angulo), math.sin(bloco.angulo)
-                ux, uy = pg.centroide(bloco.contorno) if len(bloco.contorno) >= 3 else (0.0, 0.0)
+                contorno = getattr(bloco, "contorno", ())
+                ux, uy = pg.centroide(contorno) if len(contorno) >= 3 else (0.0, 0.0)
                 x = bloco.origem[0] + ux * c - uy * s_
                 y = bloco.origem[1] + ux * s_ + uy * c
                 bases = [v.no for v in vinculos]
@@ -639,7 +643,7 @@ class _Gerador:
                 trocas[por_pilar[membros[0].id][0]] = novo
                 for p in membros[1:]:
                     trocas[por_pilar[p.id][0]] = None
-                self.aviso("D1964-BLOCO", f"bloco {bloco.nome}: um apoio só no centro para "
+                self.aviso("D1964-BLOCO", f"{quem}: um apoio só no centro para "
                            f"{', '.join(p.nome for p in membros)}, ligados por trechos rígidos (hipótese D-1964)",
                            bloco.id)
         if trocas:
@@ -1131,7 +1135,7 @@ class _Gerador:
         A ponta da viga que cai no contorno de um bloco ou sapata da planta (até meia largura da viga) sem estação num
         pilar dele ganha a estação do pilar do elemento mais perto, ligada ao nó da base por trecho rígido, sem P1
         (elo rígido como em McGuire, Gallagher e Ziemian, *Matrix Structural Analysis*, 2.ª ed., 13.4)."""
-        from estructo.modelo import blocos as mb, sapatas as ms
+        from estructo.modelo import blocos as mb, sapatas as ms, tubuloes as mt
         if not pilares:
             return []
         com_estacao = {e.pilar_id for e in ja if e.tipo == "pilar"}
@@ -1142,7 +1146,8 @@ class _Gerador:
         total = pg.comprimento(eixo)
         usados: set[tuple[str, float]] = set()
         for elementos, contorno in ((getattr(pav, "blocos", ()), mb.contorno_na_planta),
-                                    (getattr(pav, "sapatas", ()), ms.contorno_na_planta)):
+                                    (getattr(pav, "sapatas", ()), ms.contorno_na_planta),
+                                    (getattr(pav, "tubuloes", ()), mt.contorno_na_planta)):
             for f in elementos:
                 ids = [i for i in (f.pilares if isinstance(f.pilares, list) else []) if i in por_id]
                 if not ids or any(i in com_estacao for i in ids):

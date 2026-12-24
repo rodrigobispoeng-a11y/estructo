@@ -69,8 +69,6 @@ PASTAS_DO_PAVIMENTO = (
     ("dados", "Dados", "info"),
     ("criterios_pavimento", "Critérios", "criterios"),
 )
-# Pastas de documentos e dados do pavimento: não têm editor gráfico de elemento
-PASTAS_DOCUMENTO = ("plantas", "listagens", "desenhos", "dados", "criterios_pavimento")
 ROTULO_PASTA = {chave: rotulo for chave, rotulo, _ in PASTAS_DO_EDIFICIO + PASTAS_DE_REVISAO + PASTAS_DO_PAVIMENTO}
 TAMANHO_MINIATURA = 72
 ATRASO_PREVIA_SETA = 80     # ms: FA.4, a prévia do item corrente mudado pela seta (o último, com a seta presa)
@@ -145,7 +143,7 @@ MIME_DETALHE = "application/x-estructo-detalhe"                 # P.7c2: arrasta
 SECAO_DOS_DETALHES = {"vigas": "Armação de vigas", "lajes": "Armação de lajes", "escadas": "Armação de escadas", "pilares": "Armação de pilares",
                       "fundacoes": "Armação de fundações", "contencoes": "Armação de contenções",
                       "desenhos": "Desenhos de armação", "edificio": "Desenhos",
-                      "pre_moldados": "Fôrmas das peças"}
+                      "pre_moldados": "Desenhos das peças"}
 
 
 def proximo_arranjo(atual: str) -> str:
@@ -450,7 +448,7 @@ def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=(), processado: boo
         if chave == "contencoes":
             return [Secao("Contenções"), Secao("Armação de contenções"), Secao("Relatórios")]
         if chave == "pre_moldados":       # PRE.4
-            return [Secao("Fôrmas das peças"), Secao("Relatórios")]
+            return [Secao("Desenhos das peças"), Secao("Relatórios")]
         if chave == "piscinas":
             return [Secao("Piscinas"), Secao("Armação de piscinas"), Secao("Relatórios")]
         if chave == "elementos_especiais":

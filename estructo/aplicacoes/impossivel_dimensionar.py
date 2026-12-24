@@ -46,6 +46,7 @@ BLOCO_TITULO_MM = 3.0           # «PLANTA» e «(ESCALA 1:25)» dos blocos (`bl
 VIGA_SECAO_MM = 3.0             # «20/60» ao lado do nome da viga (`viga_desenho.T_SECAO`)
 PILAR_ESCALA_MM = 3.0           # «1:25» embaixo das seções do pilar (`pilar_desenho.ESCALA_MM`)
 ESCADA_TEXTO_MM = 3.0           # «PLANTA» e «(ESCALA 1:25)» da escada (`escada_desenho.TITULO_MM`)
+ESTACA_TEXTO_MM = 2.2           # «ESCALA 1/25», «x4» e as estacas (`fundacalc.dxf_armadura`)
 ESCALA_25_ATE = 2.0             # m: fundação até 2,00 m de maior lado em 1:25, acima 1:50 (`sapata_desenho`)
 ESCALA_VIGA, ESCALA_PILAR, ESCALA_MURO = 50, 25, 50
 ESCALA_ALAVANCA, ESCALA_ESCADA, ESCALA_PISCINA = 25, 25, 25   # os padrões dos detalhes armados
@@ -227,6 +228,12 @@ def _cabecalho(objetos: list, elemento: str, nome: str, escala: int, extra: dict
         if extra.get("secao"):
             xs = x0 + largura_do_texto(nome, TITULO_DETALHE_MM * mm) + 4.0 * mm
             objetos.append(_texto(N_TITULO, extra["secao"], (xs, y), VIGA_SECAO_MM))
+    elif elemento == "estaca":                       # os textos do detalhe do FundaCalc, sobre a seção
+        y = y1 + 3.0 * mm
+        for linha in reversed([f"ESCALA 1/{escala}", *extra.get("linhas", ())]):
+            objetos.append(_texto(N_TITULO, linha, (x0, y), ESTACA_TEXTO_MM))
+            y += (ESTACA_TEXTO_MM + 1.5) * mm
+        objetos.append(_texto(N_TITULO, nome.upper(), (x0, y + 0.5 * mm), TITULO_DETALHE_MM))
     else:                                            # pilar
         objetos.append(_texto(N_TITULO, nome, (x0, y1 + 3.0 * mm), TITULO_DETALHE_MM))
         _centrado(objetos, N_TITULO, f"1:{escala}", (x0 + _x1) / 2, y0 - 7.0 * mm, PILAR_ESCALA_MM, mm)
@@ -357,6 +364,20 @@ def de_bloco(edificio, pavimento_id: str, bloco, motivo: str) -> dd.DocumentoDes
     planta = Vista("PLANTA", [contorno], _pilares_da_fundacao(edificio, bloco, pavimento_id), estacas)
     return documento(bloco.nome, "armadura_fundacao", "bloco", [planta], _escala_fundacao(contorno), motivo,
                      bloco.id, pavimento_id)
+
+
+def de_estacas(diametro: float, letra: str, linhas, motivo: str, pavimento_id: str = "") -> dd.DocumentoDesenho:
+    """As estacas de um diâmetro que nenhum arranjo de barras atende (SE.8b): a seção, com o título do detalhe armado e as `linhas` com
+    a quantidade e os números delas."""
+    r, titulo = diametro / 2, f"Estacas Ø{diametro * 100:g}{letra}"
+    return documento(titulo, "armadura_fundacao", "estaca", [Vista("SEÇÃO", estacas=[((0.0, 0.0), r)])], ESCALA_PILAR, motivo, "", pavimento_id,
+                     {"linhas": list(linhas)})
+
+
+def de_tubulao(tubulao, motivo: str, pavimento_id: str = "") -> dd.DocumentoDesenho:
+    """O tubulão cujo fuste não se dimensiona (SE.6c): a seção do fuste."""
+    return documento(tubulao.nome, "armadura_fundacao", "tubulao", [Vista("SEÇÃO DO FUSTE", estacas=[((0.0, 0.0), float(tubulao.fuste) / 2)])], ESCALA_PILAR,
+                     motivo, tubulao.id, pavimento_id)
 
 
 def de_muro(muro, motivo: str, pavimento_id: str = "") -> list[dd.DocumentoDesenho]:

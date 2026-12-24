@@ -84,7 +84,8 @@ def descricao(doc) -> str:
 
 def numero_da_folha(edificio, folha_id: str) -> str:
     """O número da folha como no carimbo (a ordem na lista de emissão, três algarismos: «006»); "" sem folha."""
-    k = next((i for i, f in enumerate(getattr(edificio, "folhas", []), 1) if f.id == folha_id), None)
+    inicio = max(int(getattr(edificio, "primeira_folha", 1) or 1), 1)        # 17/12/2026, como o carimbo
+    k = next((i for i, f in enumerate(getattr(edificio, "folhas", []), inicio) if f.id == folha_id), None)
     return f"{k:03d}" if k is not None else ""
 
 

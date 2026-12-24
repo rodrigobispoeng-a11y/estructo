@@ -2586,7 +2586,6 @@ PASSADAS_TEXTO_LINHA = 3
 FOLGA_ENCOSTO_REAL_MM = 0.2           # o texto encolhido como no teste `colisao_textos`: encosto de verdade
 PESO_ENCOSTO_REAL = 10
 BLOQUEADORES_TEXTO_LINHA = 4          # ferros que se movem para abrir lugar a uma chamada
-CANDIDATOS_ABRIR_LUGAR = 12
 ALCANCE_OPCOES_M = 3.0                # m em volta do ferro: o que as opções dele podem alcançar
 PESO_LINHA_DE_OUTRO = 3
 AFASTAMENTOS_CHAMADA_REFORCO_MM = (5.0, 8.0, 11.0)

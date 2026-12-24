@@ -561,21 +561,6 @@ def cargas(m: ef.Modelo, pp: float, frac_g_ato: float = 0.0) -> Cargas:
                   c * np.where(vq > 0, vq, 0).sum(0), c * np.where(vq < 0, vq, 0).sum(0))
 
 
-def modelo_informado(mk: float, vao: float, esquema: str, frac_q: float
-                     ) -> ef.Modelo:
-    """Viga de um tramo com carga uniforme que dá o Mk informado (tf·m) no esquema do tramo:
-    pℓ²/8 (biapoiado), 9pℓ²/128 (apoiado e engastado, positivo), pℓ²/24 (biengastado,
-    positivo) e pℓ²/2 (balanço). frac_q: fração variável (%)."""
-    coef = {"biapoiado": 1 / 8, "uma_extremidade": 9 / 128, "duas_extremidades": 1 / 24,
-            "balanco": 1 / 2}[esquema]
-    p = abs(mk) / (coef * vao * vao)
-    ext = {"biapoiado": (ef.SIMPLES, ef.SIMPLES), "uma_extremidade": (ef.SIMPLES, ef.ENGASTE),
-           "duas_extremidades": (ef.ENGASTE, ef.ENGASTE),
-           "balanco": (ef.ENGASTE, ef.LIVRE)}[esquema]
-    q = p * frac_q / 100.0
-    return ef.Modelo([ef.Tramo(vao, p - q, q)], ext)
-
-
 _CACHE_M0: dict = {}
 
 
@@ -637,10 +622,6 @@ class Perdas:
     def pinf_medio(self) -> float:
         return float(np.mean(self.p_inf))
 
-    @property
-    def perda_total(self) -> float:
-        return 1.0 - self.pinf_medio / self.p_i
-
 
 def _alfa_acumulado(x: np.ndarray, y_cm: np.ndarray) -> np.ndarray:
     """Soma dos desvios angulares Σα (rad) desde x[0], pela inclinação do traçado."""
@@ -672,7 +653,6 @@ def _encunhamento(s: np.ndarray, p: np.ndarray, area: float) -> tuple[np.ndarray
 def perdas(tr: Tracado, sp: SecaoProt, par: Parametros, n: int, cg: Cargas, eci_j: float,
            eci_28: float) -> Perdas:
     xs, ys = tr.pontos()
-    L = xs[-1] - xs[0]
     alfa = _alfa_acumulado(xs, ys)
     k = par.k_ondulacao
     area_enc = par.encunhamento / 1000.0 * par.ep * par.ap / 10.0     # kN·m
@@ -819,14 +799,6 @@ class Dimensionamento:
 
     def mg(self) -> np.ndarray:
         return np.interp(self.x, self.cg.x, self.cg.mg)
-
-    def m_externo(self, combo: str, maximo: bool) -> np.ndarray:
-        cg = self.cg
-        q = cg.mq_max if maximo else cg.mq_min
-        psi = {"qp": self.par.psi2, "freq": self.par.psi1, "rara": 1.0}.get(combo, 0.0)
-        if combo == "ato":
-            return np.interp(self.x, cg.x, cg.mpp)
-        return np.interp(self.x, cg.x, cg.mg + psi * q)
 
     def p_total(self, inf: bool = True) -> np.ndarray:
         return self.n * (self.perdas.p_inf if inf else self.perdas.p_0)

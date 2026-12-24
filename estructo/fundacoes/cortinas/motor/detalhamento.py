@@ -789,8 +789,7 @@ def _plano_feixe(ctx, face, bar, L, ts_orig, dados, dim):
     for fm in fams:
         fm['ts_ok'] = []
         for T in fm['ts']:
-            ok = fm['lo_ok'] <= T <= fm['hi_ok'] if 'lo_ok' in fm else \
-                dados['lo'] + faixa / 2. + ctx.cs <= T <= dados['hi'] - faixa / 2. - ctx.cs
+            ok = dados['lo'] + faixa / 2. + ctx.cs <= T <= dados['hi'] - faixa / 2. - ctx.cs
             if ok:
                 fm['ts_ok'].append(T)
             centros.append((T, fm['n'] if ok else 0, ok, fm['s']))
@@ -1073,7 +1072,7 @@ def _dente(ctx, L, ext, dim, posicoes):
                         'para gerar as posições (D-41).')
         return
     hb, B = ctx.hb, ctx.B
-    hd, w, pos_x = key['height'], key['width'], key['position']
+    hd, pos_x = key['height'], key['position']
     phi, phi_mm, s = bar['diameter'] / 1000., bar['diameter'], bar['spacing']
     fbt = ctx.r['base_top']['diameter'] / 1000.
     if ctx.fora:

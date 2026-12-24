@@ -27,7 +27,7 @@ import math
 from contextlib import contextmanager
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QAction, QActionGroup, QColor
+from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QMenu, QScrollArea, QSizePolicy, QSlider, QSplitter,
     QTableWidget, QTableWidgetItem, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QWidgetAction)
@@ -37,6 +37,11 @@ from estructo.estilo3d import OPACIDADE_MINIMA
 from estructo.analitico import visualizador_esforcos as ve
 from estructo.analitico import visualizador_grelha as vg
 from estructo.analitico import vista as va
+from estructo.analitico.solver.nucleo import Mecanismo
+from estructo.analitico.solver.snapshot import Bloqueado
+from estructo.fundacoes.interacao import fundacoes_rasas, modelo_conjunto
+from estructo_ui.janelas import bacia_visualizador as bv
+from estructo_ui.janelas import esforcos_fundacao as ef
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, pintar
 from estructo_ui.vista3d.analitico import VistaAnalitica3D
@@ -114,7 +119,7 @@ QScrollArea#faixaBotoesEsforcos, QScrollArea#faixaBotoesEsforcos > QWidget > QWi
 """
 
 
-CAMADAS_PADRAO = {"laje", "viga", "pilar", "apoios"}
+CAMADAS_PADRAO = {"laje", "viga", "pilar", "apoios", "estaca", "bloco"}
 OPACIDADE_DIAGRAMA = 0.85
 COR_VOLUMETRIA_ESFORCOS = (0.13, 0.14, 0.15)          # faces do «Modelo 3D»: grafite, pouco acima do fundo
 COR_ARESTA_VOLUMETRIA_ESFORCOS = (0.32, 0.33, 0.36)   # arestas discretas (antes cinza claro, competiam com o diagrama)
@@ -321,14 +326,40 @@ def tabela_de_cores(legenda: ve.LegendaTQS, lo: float, hi: float):
     return lut
 
 
-TEXTO_LEGENDA = 15   # pt da legenda de cores: fixo (VE.17)
+TEXTO_LEGENDA = 15   # pt da legenda de cores antes do 1º quadro; não segue o «Texto» (VE.17)
+# VE.32: medidas da legenda em fração da altura da área gráfica
+LETRA_LEGENDA, LARGURA_LEGENDA, COLUNA_LEGENDA = 0.025, 0.24, 0.045
+
+
+def ajustar_legendas(ren) -> None:
+    """VE.32 (Eng. Rodrigo, 24/12/2026: «muito pequena em relação à tela»): a barra de cores com dois terços da altura da área gráfica, e a largura e
+    a letra na mesma proporção, em qualquer janela e resolução. Antes parava em 560 pixels, um terço da altura numa tela de alta resolução.
+    Chamada no começo de cada quadro."""
+    altura, janela = ren.GetSize()[1], ren.GetRenderWindow()
+    if altura <= 1 or janela is None:
+        return
+    largura, letra = round(LARGURA_LEGENDA * altura), max(8, round(LETRA_LEGENDA * altura * 72.0 / janela.GetDPI()))
+    atores = ren.GetActors2D()
+    atores.InitTraversal()
+    for _ in range(atores.GetNumberOfItems()):
+        a = atores.GetNextActor2D()
+        if a is None or not a.IsA("vtkScalarBarActor"):
+            continue
+        if (a.GetMaximumWidthInPixels(), a.GetLabelTextProperty().GetFontSize()) != (largura, letra):
+            a.SetWidth(1.0)                     # quem manda é o máximo em pixels
+            a.SetMaximumWidthInPixels(largura)
+            a.SetMaximumHeightInPixels(altura)
+            a.SetBarRatio(COLUNA_LEGENDA / LARGURA_LEGENDA)
+            a.SetVerticalTitleSeparation(round(0.013 * altura))
+            for tp in (a.GetTitleTextProperty(), a.GetLabelTextProperty()):
+                tp.SetFontSize(letra)
 
 
 def barra_de_legenda(lut, unidade: str, texto: int = 11, titulo: str | None = None, subtitulo: str = ""):
     """A legenda do TQS: no canto superior esquerdo, «Unidade: …» em cima, 14 faixas e 15 rótulos nas divisas. Com
     `titulo` (outras cenas, a análise da cortina, P.6h9): «título (unidade)». `subtitulo`: segunda linha do título.
     VE.17 (Eng. Rodrigo, 20/12/2026): o deslizante «Texto» muda só os valores dos diagramas; a legenda (faixas e
-    rótulos) fica no tamanho fixo `TEXTO_LEGENDA`, o que ela tinha com o texto padrão (11 + 4). `texto` fica na
+    rótulos) não o segue: o tamanho sai da altura da janela (`ajustar_legendas`, VE.32). `texto` fica na
     assinatura para as chamadas antigas e não é usado."""
     from vtkmodules.vtkRenderingAnnotation import vtkScalarBarActor
     barra = vtkScalarBarActor()
@@ -1430,166 +1461,6 @@ def atores_tensoes_solo(tensoes, chave: str, escala: str = "tqs", isolinhas: boo
     return saida
 
 
-COR_DISTORCAO_OK = (0.35, 0.85, 0.45)
-COR_DISTORCAO_FALHA = (1.0, 0.25, 0.25)
-
-
-def atores_recalques(bacia, escala: str = "tqs", isolinhas: bool = True, texto: int = 11, selecionado: str = "",
-                     relevo: bool = True) -> dict[str, list]:
-    """Atores VTK da bacia de recalques (`fundacoes.recalques`; pedido do Eng. Rodrigo de 28/11/2026): «bacia» (os
-    triângulos de Delaunay das bases dos pilares com o recalque interpolado, em cor), «isolinhas», «distorcoes» (a
-    linha entre pilares vizinhos, verde até 1/500 e vermelha acima; a do mesmo bloco ou sapata mais grossa),
-    «estacas» (a cabeça de cada estaca na cor do seu recalque), «valores» (pilar e w em mm; 1/n nas que passam do
-    limite e nas do mesmo elemento) e «legenda» em mm. `relevo`: a bacia afundada (o maior recalque com 8 % do tamanho
-    da planta); desligado, plana na cota das bases."""
-    from vtkmodules.vtkCommonCore import vtkDoubleArray, vtkPoints, vtkUnsignedCharArray
-    from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
-    from vtkmodules.vtkFiltersCore import vtkContourFilter
-    from vtkmodules.vtkRenderingCore import vtkActor, vtkBillboardTextActor3D, vtkPolyDataMapper
-    ps = bacia.pilares
-    saida: dict[str, list] = {}
-    if not ps:
-        return saida
-    mm = [p.w * 1000.0 for p in ps]
-    campo = getattr(bacia, "campo", None)
-    lo, hi = 0.0, max(max(mm), float(campo[2].max()) * 1000.0 if campo is not None else 0.0, 1e-6)
-    xs, ys = [p.x for p in ps], [p.y for p in ps]
-    if campo is not None:
-        xs, ys = [campo[0][0], campo[0][-1]], [campo[1][0], campo[1][-1]]
-    tamanho = max(math.dist((min(xs), min(ys)), (max(xs), max(ys))), 1.0)
-    kz = 0.08 * tamanho / hi if relevo else 0.0             # m por mm
-    legenda = ve.legenda_escala(escala, lo, hi)
-    lut = tabela_de_cores(legenda, lo, hi)
-
-    def rgb(v):
-        return [int(round(255 * c)) for c in ve.cor_escala(escala, v, lo, hi, legenda)]
-
-    def ponto(p, v, dz=0.0):
-        if campo is not None:            # pilares e distorções por cima do terreno (o campo é contínuo entre eles)
-            return (p.x, p.y, campo[3] + 0.05 + dz)
-        return (p.x, p.y, p.z - kz * v + dz)
-    # o terreno (pedido de 28/11 14h34: «englobar toda a projeção do edifício» e «uma área maior além»): o campo da
-    # superposição de todas as fundações numa malha com folga; sem campo, os triângulos entre os pilares
-    if campo is not None:
-        gx, gy, W, zc = campo
-        nos = [(x, y, zc, float(W[i, j]) * 1000.0) for i, x in enumerate(gx) for j, y in enumerate(gy)]
-        ny = len(gy)
-        tri = [t for i in range(len(gx) - 1) for j in range(ny - 1)
-               for t in ((i * ny + j, (i + 1) * ny + j, (i + 1) * ny + j + 1), (i * ny + j, (i + 1) * ny + j + 1,
-                                                                                   i * ny + j + 1))]
-    else:
-        nos = [(p.x, p.y, p.z, v) for p, v in zip(ps, mm)]
-        tri = bacia.triangulos()
-    if tri:
-        pts, cel, val, cor = vtkPoints(), vtkCellArray(), vtkDoubleArray(), vtkUnsignedCharArray()
-        val.SetName("recalque")
-        cor.SetName("cores")
-        cor.SetNumberOfComponents(3)
-        for x, y, z, v in nos:
-            pts.InsertNextPoint(x, y, z - kz * v)
-            val.InsertNextValue(v)
-            cor.InsertNextTypedTuple(rgb(v))
-        for t in tri:
-            cel.InsertNextCell(3, t)
-        poly = vtkPolyData()
-        poly.SetPoints(pts)
-        poly.SetPolys(cel)
-        poly.GetPointData().SetScalars(cor)
-        poly.GetPointData().AddArray(val)
-        m = vtkPolyDataMapper()
-        m.SetInputData(poly)
-        m.SetScalarModeToUsePointFieldData()
-        m.SelectColorArray("cores")
-        m.SetColorModeToDirectScalars()
-        a = vtkActor()
-        a.SetMapper(m)
-        a.GetProperty().LightingOff()
-        saida["bacia"] = [a]
-        if isolinhas and hi > lo:
-            poly.GetPointData().SetActiveScalars("recalque")
-            iso = vtkContourFilter()
-            iso.SetInputData(poly)
-            for k, v in enumerate(legenda.rotulos[1:-1]):
-                iso.SetValue(k, v)
-            iso.Update()
-            mi = vtkPolyDataMapper()
-            mi.SetInputConnection(iso.GetOutputPort())
-            mi.ScalarVisibilityOff()
-            ai = vtkActor()
-            ai.SetMapper(mi)
-            ai.GetProperty().SetColor(*ve.COR_ISOLINHA.get(escala, ve.COR_ISOLINHA_PADRAO))
-            ai.GetProperty().LightingOff()
-            ai.n_linhas = iso.GetOutput().GetNumberOfCells()
-            saida["isolinhas"] = [ai]
-    indice = {p.pilar_id: (p, v) for p, v in zip(ps, mm)}
-    linhas, rotulos = [], []
-
-    def rotulo(txt, pos, cor_txt, tam, fundo=COR_FUNDO_TQS, opacidade=0.65):
-        r = vtkBillboardTextActor3D()
-        r.SetInput(txt)
-        r.SetPosition(*pos)
-        tp = r.GetTextProperty()
-        tp.SetFontSize(int(tam))
-        tp.SetBold(True)
-        tp.SetColor(*cor_txt)
-        tp.SetJustificationToCentered()
-        tp.SetBackgroundColor(*fundo)
-        tp.SetBackgroundOpacity(opacidade)
-        return r
-    for d in bacia.distorcoes:
-        (pa, va_), (pb, vb) = indice[d.a], indice[d.b]
-        pc, cc = vtkPoints(), vtkCellArray()
-        cc.InsertNextCell(2, (pc.InsertNextPoint(*ponto(pa, va_, 0.02)), pc.InsertNextPoint(*ponto(pb, vb, 0.02))))
-        poly = vtkPolyData()
-        poly.SetPoints(pc)
-        poly.SetLines(cc)
-        m = vtkPolyDataMapper()
-        m.SetInputData(poly)
-        a = vtkActor()
-        a.SetMapper(m)
-        a.GetProperty().SetColor(*(COR_DISTORCAO_OK if d.ok else COR_DISTORCAO_FALHA))
-        a.GetProperty().SetLineWidth(4.0 if d.mesmo_elemento else 2.0)
-        a.GetProperty().LightingOff()
-        a.ok = d.ok
-        linhas.append(a)
-        if not d.ok or d.mesmo_elemento:
-            n = d.um_sobre
-            meio = [(u + w) / 2 for u, w in zip(ponto(pa, va_, 0.3), ponto(pb, vb, 0.3))]
-            falha = not d.ok             # branco no vermelho escuro (o vermelho sumia na bacia); sem «β», a fonte do VTK não tem o glifo
-            rotulos.append(rotulo("0" if n is None else f"1/{n:.0f}", meio, (1.0, 1.0, 1.0),
-                                  max(8, int(texto) - 1), (0.6, 0.0, 0.0) if falha else COR_FUNDO_TQS,
-                                  0.95 if falha else 0.65))
-    saida["distorcoes"] = linhas
-    for p, v in zip(ps, mm):
-        rotulos.append(rotulo(f"{p.nome}\n{_fmt(v)}", ponto(p, v, 0.4),
-                              COR_SELECAO if p.elemento_id == selecionado else (0.95, 0.95, 0.95), texto))
-    saida["valores"] = rotulos
-    if bacia.estacas:
-        pe, ce, cor = vtkPoints(), vtkCellArray(), vtkUnsignedCharArray()
-        cor.SetName("cores")
-        cor.SetNumberOfComponents(3)
-        z_bloco = {p.elemento_id: p.z for p in ps}
-        for e in bacia.estacas:
-            v = e.w * 1000.0
-            ce.InsertNextCell(1, (pe.InsertNextPoint(e.x, e.y, campo[3] + 0.06 if campo is not None else z_bloco.get(e.bloco_id, 0.0) - kz * v),))
-            cor.InsertNextTypedTuple(rgb(v))
-        poly = vtkPolyData()
-        poly.SetPoints(pe)
-        poly.SetVerts(ce)
-        poly.GetPointData().SetScalars(cor)
-        m = vtkPolyDataMapper()
-        m.SetInputData(poly)
-        m.SetColorModeToDirectScalars()
-        a = vtkActor()
-        a.SetMapper(m)
-        a.GetProperty().SetPointSize(9.0)
-        a.GetProperty().SetRenderPointsAsSpheres(True)
-        a.GetProperty().LightingOff()
-        saida["estacas"] = [a]
-    saida["legenda"] = [barra_de_legenda(lut, "mm", texto)]
-    return saida
-
-
 class VistaEsforcos(VistaAnalitica3D):
     """A vista analítica sem o rótulo de unidades do modelo (m, kN/m): aqui as unidades estão na legenda e na
     tabela, na apresentação do projeto, e o aviso de validação fica na barra de seleção."""
@@ -1633,6 +1504,7 @@ class VistaEsforcos(VistaAnalitica3D):
 
     def _antes_do_quadro(self, ren, _evento) -> None:
         """VE.29: os valores num desenho só escolhem de novo os que cabem quando a câmera ou a janela mudam."""
+        ajustar_legendas(ren)
         atores = ren.GetActors2D()
         atores.InitTraversal()
         for _ in range(atores.GetNumberOfItems()):
@@ -1751,8 +1623,17 @@ class VistaEsforcos(VistaAnalitica3D):
                 if a is not None:
                     a.SetVisibility(False)
 
+    molas_visiveis = True
+
+    def ver_molas_do_solo(self, ver: bool) -> None:
+        """SE.7d: o símbolo das molas do solo; vale também para os próximos redesenhos das camadas."""
+        self.molas_visiveis = ver
+        for a in self._atores_analiticos.get("molas_solo", []):
+            a.SetVisibility(ver)
+
     def redesenhar_analitico(self) -> None:
         super().redesenhar_analitico()
+        self.ver_molas_do_solo(self.molas_visiveis)
         if self._rotulo is not None:
             self.renderer.ren.RemoveActor(self._rotulo)
             self._rotulo = None
@@ -1764,6 +1645,9 @@ def resolver_modelo(projeto, edificio, chave: str):
     if not chave:       # IU.F10: o do último global ou da última abertura, se o modelo não mudou
         from estructo.execucao_global import portico_para_consulta
         return portico_para_consulta(projeto, edificio, "visualizador")
+    if ef.e_da_fundacao(chave):
+        from estructo.fundacoes.interacao import portico_com_fundacao as pf
+        return pf.resolver(projeto, edificio, chave[len(ef.PREFIXO):])
     from estructo.vigas import processamento as pr
     pav_id, nivel = va.chave_da_grelha(chave)
     if nivel:
@@ -1804,7 +1688,7 @@ class VisualizadorEsforcos(QWidget):
         self.selecionado = ""
         self.colorido = True
         self.modo_valores = "extremos"
-        self.tipos = {"pilar", "viga", "laje"}
+        self.tipos = {"pilar", "viga", "laje", "estaca"}
         self.direcoes: set[str] | None = None
         self.flechas = None                     # `flechas_grelha.FlechasGrelha` do pavimento (botão «Flechas»)
         self._flechas_cache: dict[str, object] = {}
@@ -1822,7 +1706,9 @@ class VisualizadorEsforcos(QWidget):
         rapido.setSpacing(6)
         self.modelo = QComboBox()
         self.modelo.setObjectName("modeloEsforcos")
-        for rotulo, chave in va.modelos_do_edificio(edificio):
+        modelos = va.modelos_do_edificio(edificio)
+        modelos[1:1] = ef.itens(projeto, edificio)         # SE.7c: depois do pórtico, antes das grelhas
+        for rotulo, chave in modelos:
             self.modelo.addItem(rotulo, chave)
         self.combinacao = QComboBox()
         self.combinacao.setObjectName("combinacaoEsforcos")
@@ -1914,6 +1800,8 @@ class VisualizadorEsforcos(QWidget):
         self.vista.refazer_valores = self._desenhar_diagramas
         self.vista.opcoes.camadas = set(CAMADAS_PADRAO)
         self.vista.opcoes.nomes = set()
+        if self.vista.interator is not None:            # sem ele na vista fora da tela
+            self.vista.interator.AddObserver("MouseMoveEvent", self._cursor_andou)
         self.vista.barraClicada.connect(lambda el, _b: self.escolher(el))
         self.vista.atalho_esc_medicao.activated.connect(self._medicao_concluida)
 
@@ -2095,7 +1983,7 @@ class VisualizadorEsforcos(QWidget):
         # Elementos com diagrama
         self.acoes_tipos: dict[str, QAction] = {}
         for chave, rotulo, ic in (("pilar", "Pilares", "filtro_pilares"), ("viga", "Vigas", "filtro_vigas"),
-                                  ("laje", "Lajes", "filtro_lajes")):
+                                  ("laje", "Lajes", "filtro_lajes"), ("estaca", "Estacas", "filtro_estacas")):
             a = self._acao(rotulo, ic, f"Mostra ou oculta os diagramas das barras de {rotulo.lower()}.",
                            marcada=True)
             a.toggled.connect(lambda _v: self._tipos_mudaram())
@@ -2158,10 +2046,20 @@ class VisualizadorEsforcos(QWidget):
             a.toggled.connect(lambda _v: self._camadas_mudaram())
             self.acoes_camadas[chave] = a
         self.acoes_nomes: dict[str, QAction] = {}
-        for chave, rotulo in (("pilar", "Pilares"), ("viga", "Vigas"), ("laje", "Lajes")):
+        for chave, rotulo in (("pilar", "Pilares"), ("viga", "Vigas"), ("laje", "Lajes"), ("estaca", "Estacas")):
             a = self._acao(rotulo, None, f"Escreve o nome dos {rotulo.lower()} sobre as barras.")
             a.toggled.connect(lambda _v: self._nomes_mudaram())
             self.acoes_nomes[chave] = a
+        # SE.7c: o pórtico com a fundação (as estacas e as molas do solo)
+        self.acao_so_fundacao = self._acao("Somente a fundação", "somente_fundacao", "Mostra só os blocos, as estacas e as molas do solo.",
+                                           nome="somenteFundacao")
+        self.acao_so_fundacao.toggled.connect(lambda _v: self._so_fundacao_mudou())
+        self.acao_reacoes_solo = self._acao("Reações do solo", "reacoes_solo", "Mostra a reação do solo em cada nó das estacas, na combinação ou "
+                                            "no caso escolhido: horizontal em azul e vertical em verde, com o maior valor de cada estaca. Com "
+                                            "uma estaca escolhida, a tabela lista as molas e as reações.", nome="reacoesSolo")
+        self.acao_reacoes_solo.toggled.connect(self._reacoes_solo_mudou)
+        self._molas: dict = {}                  # as molas dos nós das estacas (`ef.molas`) do modelo aberto
+        self._pixels_molas = None
         # Vista
         self.acao_solido = self._acao("Modelo 3D", "vista3d", "Sobrepõe o modelo 3D da estrutura, transparente.",
                                       nome="modelo3DEsforcos")
@@ -2292,19 +2190,24 @@ class VisualizadorEsforcos(QWidget):
         self.combinacao_solo.currentIndexChanged.connect(lambda _i: self._tensoes_solo_desenhar())
         self.tensoes_solo = None                # (lista de `tensoes_base.TensaoSapata`, avisos)
         # pedidos de 28/11 (14h): «distorção angular em blocos com múltiplos pilares» e «bacia de recalques»
-        self.acao_recalques = self._acao("Recalques", "recalques", "Bacia de recalques na quase permanente: sapatas "
-                                         "pelo SapataCalc e estacas pelo FundaCalc, com a sondagem mais próxima, e a "
-                                         "distorção angular entre pilares vizinhos e do mesmo bloco contra 1/500.",   # D-725
-                                         nome="recalques")
+        self.acao_recalques = self._acao("Recalques", "recalques", "Bacia de recalques do edifício, com o efeito de uma fundação nas "
+                                         "outras: o recalque de cada pilar, a diferença e a distorção angular entre vizinhos.", nome="recalques")
         self.acao_recalques.toggled.connect(self._recalques_mudou)
-        self.recalques = None                   # `fundacoes.recalques.BaciaRecalques`
+        self.recalques = None                   # `bacia_visualizador.Recalques`
+        self._tabela_da_bacia: list[bool] = []      # se cada linha atende, com a tabela nos recalques
+        self.combinacao_bacia, self.molas_bacia = QComboBox(), QComboBox()
+        for lista, nome, dica in ((self.combinacao_bacia, "combinacaoBacia", "Combinação de serviço dos recalques"),
+                                  (self.molas_bacia, "molasBacia", "Molas do solo dos recalques")):
+            lista.setObjectName(nome)
+            lista.setMinimumWidth(200)
+            lista.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+            lista.setToolTip(dica)
+            lista.currentIndexChanged.connect(lambda _i: self._recalques_desenhar())
         # pedido de 28/11 14h48: «Permita diminuir a extensão dessa superfície»: a folga do terreno além das fundações
-        self.folga_recalques = self._deslizante("Folga", 0, 30, 7, self._folga_recalques_mudou, " m")
+        self.folga_recalques = self._deslizante("Folga", 0, bv.MARGEM_MAX, 7, self._recalques_desenhar, " m")
         self.folga_recalques.setObjectName("folgaRecalques")
-        self.folga_recalques.setToolTip("Extensão do terreno da bacia além das fundações, em metros (0 = só a "
-                                        "projeção das fundações). Ao ligar «Recalques» vale máx(5 m; metade da "
-                                        "maior dimensão em planta).")
-        self.folga_recalques.setEnabled(False)
+        self.folga_recalques.setToolTip("Quanto o mapa passa das fundações, em metros. Ao ligar «Recalques» vale a metade da maior dimensão da "
+                                        "planta, com 5 m no mínimo.")
         for a in (self.acao_flechas, self.acao_isolinhas, self.acao_reta, self.acao_carga_flecha,
                   *self.acoes_vista_flechas.actions(),
                   *self.acoes_verificacao.actions(), *self._acoes_alvenaria(), self.acao_escala):
@@ -2402,22 +2305,29 @@ class VisualizadorEsforcos(QWidget):
              + [self._botao(self.acao_isolinhas), self._botao(self.acao_reta), self._botao(self.acao_carga_flecha),
                 self.menu_alvenarias, self._botao_menu(self.acao_escala)]
              + [self._coluna_deslizantes(self.ampliacao_flechas, self.transparencia_lajes)]),
+            ("Interação com o solo", [self._botao(self.acao_so_fundacao), self._botao(self.acao_reacoes_solo)]),
             ("Fundação", [self._botao(self.acao_tensoes_solo), self._botao(self.acao_recalques)]),
-            ("Opções da fundação", [self._botao(self.acao_relevo_solo), self.combinacao_solo,
-                                    self._coluna_deslizantes(self.folga_recalques)]),
+            ("Opções da fundação", [self._botao(self.acao_relevo_solo), self.combinacao_solo, self._opcoes_da_bacia()]),
         ]
+
+    def _opcoes_da_bacia(self) -> QWidget:
+        self.opcoes_bacia = self._coluna_deslizantes(self.folga_recalques)
+        for i, lista in enumerate((self.combinacao_bacia, self.molas_bacia)):
+            self.opcoes_bacia.layout().insertWidget(i, lista)
+        return self.opcoes_bacia
 
     def _atualizar_contexto(self) -> None:
         """Mostra só os grupos que valem agora: Deslocamentos no resultado D (isocurvas só na grelha); Flechas na
         grelha; Fundação no pórtico com fundação; as opções de cada uma só com ela ligada."""
         if not hasattr(self, "_widgets_grupos"):
             return
-        grelha = bool(self.modelo.currentData())
+        grelha = bool(self._chave_da_grelha())
         d = self.resultado.currentData() == "D"
         fund = self.acao_tensoes_solo.isEnabled() or self.acao_recalques.isEnabled()
         mostrar = {"Deslocamentos": d or grelha,
                    "Flechas": self.acao_flechas.isEnabled(),
                    "Opções das flechas": self.acao_flechas.isChecked(),
+                   "Interação com o solo": bool(self._molas),
                    "Fundação": fund,
                    "Opções da fundação": fund and (self.acao_tensoes_solo.isChecked()
                                                    or self.acao_recalques.isChecked())}
@@ -2426,14 +2336,101 @@ class VisualizadorEsforcos(QWidget):
             w.setVisible(v)
             if sep is not None:
                 sep.setVisible(v)
+        self.combinacao_solo.setVisible(not self.acao_recalques.isChecked())
+        self.opcoes_bacia.setVisible(self.acao_recalques.isChecked())
         self.botoes["Indeformada"].setVisible(d)
         self.botoes["Isocurvas"].setVisible(grelha)
         for w in (self.piso_inicial, self.piso_final, *self._rotulos_piso):
             w.setVisible(not grelha)
 
+        for a in (self.acoes_tipos["estaca"], self.acoes_nomes["estaca"]):
+            a.setVisible(bool(self._molas))
+
+    # --- a fundação no pórtico (SE.7c) --------------------------------------------------------------------------------
+    def _chave_da_grelha(self) -> str:
+        """A chave do modelo escolhido quando é uma grelha; vazia nos pórticos."""
+        chave = self.modelo.currentData() or ""
+        return "" if ef.e_da_fundacao(chave) else chave
+
+    def _snap_da_vista(self):
+        return ef.so_a_fundacao(self.dados[0]) if self._molas and self.acao_so_fundacao.isChecked() else self.dados[0]
+
+    def _so_fundacao_mudou(self) -> None:
+        if self.dados is None or not self._molas:
+            return
+        self.vista.mostrar(va.montar([self._snap_da_vista()], caso=self._caso_das_cargas(), eixos=False))
+        self.redesenhar()
+        self._enquadrar_barras()
+
+    def _reacoes_solo_mudou(self, ligado: bool) -> None:
+        if ligado and self._molas and self.combinacao.currentData()[0] == "env":        # a envoltória não tem uma reação só
+            from estructo.fundacoes.blocos import cargas as cb
+            c = next((c for c in self.dados[2] if c.finalidade == cb.CARACTERISTICA), None) or next(iter(self.dados[2]), None)
+            alvo = ("comb", c.nome) if c else ("caso", self.dados[0].casos[0].id)
+            self.combinacao.setCurrentIndex(next(i for i in range(self.combinacao.count()) if tuple(self.combinacao.itemData(i)) == alvo))
+        self._desenhar_diagramas()
+        self.escolher(self.selecionado)
+
+    def _resultado_no_solo(self):
+        """O resultado da combinação escolhida; None na envoltória."""
+        from estructo.analitico import combinacoes as cm
+        dados = self.combinacao.currentData()
+        if not self._molas or not dados or dados[0] == "env":
+            return None
+        g = self.__dict__.get("_combinado")           # guardado: o cursor pede a cada movimento
+        if g is None or g[0] is not self.dados or g[1] != dados:
+            g = self._combinado = (self.dados, dados, cm.combinar(self.dados[1], self._combinacao()))
+        return g[2]
+
+    def _cursor_andou(self, interator, _evento) -> None:
+        """Os coeficientes das molas do nó de estaca sob o cursor."""
+        from PySide6.QtGui import QCursor
+        from PySide6.QtWidgets import QToolTip
+        no = self.mola_no_pixel(*interator.GetEventPosition()) if self._molas else None
+        if no is None:
+            QToolTip.hideText()
+            return
+        n, k = self._molas[no]
+        r = self._resultado_no_solo()
+        nome = self._nomes().get(n.origem[0].elemento_id, "")
+        QToolTip.showText(QCursor.pos(), ef.texto_da_mola(nome, n, k, None if r is None else r.reacoes[no][:3]), self.vista)
+
+    def mola_no_pixel(self, x: int, y: int) -> str | None:
+        """O nó de estaca mais perto do pixel, até `ef.RAIO_CURSOR`, ou None."""
+        ids = [i for i, (n, _k) in self._molas.items() if n.origem[0].elemento_id not in self.vista.opcoes.ocultos]
+        if not ids:
+            return None
+        nos = [self._molas[i][0] for i in ids]
+        p = self.vista.pixels_dos_pontos([(n.x, n.y, n.z) for n in nos])
+        d = ((p[:, 0] - x) ** 2 + (p[:, 1] - y) ** 2) ** 0.5
+        i = int(d.argmin())
+        return ids[i] if d[i] <= ef.RAIO_CURSOR else None
+
+    def _tabela_da_estaca(self, elemento_id: str) -> None:
+        r = self._resultado_no_solo()
+        cab = ef.cabecalho_da_estaca()
+        self.tabela.setColumnCount(len(cab))
+        self.tabela.setHorizontalHeaderLabels(cab)
+        nome = self._nomes().get(elemento_id, elemento_id)
+        if r is None:
+            self.titulo_dados.setText(f"{nome}: escolha uma combinação ou um caso (a envoltória não tem uma reação só)")
+        else:
+            self.titulo_dados.setText(f"{nome} • molas e reações do solo • {self._combinacao().nome}")
+        self._encher_tabela([] if r is None else ef.linhas_da_estaca(self._molas, elemento_id, r.reacoes, r.deslocamentos))
+
+    def _encher_tabela(self, linhas: list[list[str]]) -> None:
+        with self._tabela_em_lote():
+            self.tabela.setRowCount(len(linhas))
+            for i, linha in enumerate(linhas):
+                for col, txt in enumerate(linha):
+                    it = QTableWidgetItem(txt)
+                    it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                    self.tabela.setItem(i, col, it)
+
     # --- dados ------------------------------------------------------------------------------------------------------
     def _nomes(self) -> dict[str, str]:
-        nomes = {p.id: p.nome for p in self.edificio.pilares}
+        from estructo.fundacoes.interacao import portico_com_fundacao as pf
+        nomes = {**pf.nomes(self.edificio), **{p.id: p.nome for p in self.edificio.pilares}}
         for pav in self.edificio.pavimentos:
             nomes.update({v.id: v.nome for v in pav.vigas})
             nomes.update({x.id: x.nome for x in pav.lajes})
@@ -2444,22 +2441,39 @@ class VisualizadorEsforcos(QWidget):
         if not self._segundo_plano:
             return funcao()
         from estructo_ui.janelas.em_segundo_plano import executar
-        texto = "Resolvendo o pórtico espacial" if not chave else "Resolvendo a grelha do pavimento"
+        texto = "Resolvendo o pórtico com a fundação" if ef.e_da_fundacao(chave) else "Resolvendo o pórtico espacial" if not chave else "Resolvendo a grelha do pavimento"
         return executar(funcao, texto, self)
 
     def carregar(self) -> None:
         chave = self.modelo.currentData() or ""
         if chave not in self._cache:
-            self._cache[chave] = self._calcular(chave)
+            try:
+                self._cache[chave] = self._calcular(chave)
+            except Exception as erro:
+                if self.dados is None or not ef.e_da_fundacao(chave):
+                    raise
+                # SE.7c: sem a fundação (falta a sondagem, por exemplo): a lista volta ao modelo que está na tela
+                self.modelo.blockSignals(True)
+                self.modelo.setCurrentIndex(max(0, self.modelo.findData(self._chave_aberta)))
+                self.modelo.blockSignals(False)
+                self.titulo_dados.setText(f"Pórtico com a fundação não calculado: {erro}")
+                return
             from estructo_ui import coleta_lixo
             coleta_lixo.congelar_resultados()     # VE.14: árvore sem ciclos; sai das coletas depois da completa
-        self.dados = self._cache[chave]
+        self.dados, self._chave_aberta = self._cache[chave], chave
         # IU.F7 (05/12/2026): um avaliador por modelo resolvido; os esforços dos casos nas estações ficam nele e a
         # troca de combinação ou de grandeza não refaz a conta (4 s → 0,3 s no edifício do Eng. Rodrigo)
         if chave not in self._avaliadores:
             self._avaliadores[chave] = (ve.avaliador(self.dados[0], self.dados[1]), set())
         self._avaliador, self._aquecidas = self._avaliadores[chave]
         snap, _res, combs, _av = self.dados
+        da_fundacao, antes = ef.e_da_fundacao(chave), self.combinacao.currentData()
+        self._molas = ef.molas(snap) if da_fundacao else {}
+        if not da_fundacao:
+            for a in (self.acao_so_fundacao, self.acao_reacoes_solo):
+                a.blockSignals(True)
+                a.setChecked(False)
+                a.blockSignals(False)
         self.combinacao.blockSignals(True)
         self.combinacao.clear()
         self._envoltorias = vg.envoltorias(combs)
@@ -2469,9 +2483,11 @@ class VisualizadorEsforcos(QWidget):
             self.combinacao.addItem(f"{c.nome} ({c.finalidade})", ("comb", c.nome))
         for c in snap.casos:
             self.combinacao.addItem(f"Caso {c.id}", ("caso", c.id))
-        self.combinacao.setCurrentIndex(0)
+        # SE.7c: a mesma combinação ao comparar as molas mínimas com as máximas
+        self.combinacao.setCurrentIndex(next((i for i in range(self.combinacao.count()) if self.combinacao.itemData(i) == antes), 0)
+                                        if da_fundacao and antes is not None else 0)
         self.combinacao.blockSignals(False)
-        pav = va.chave_da_grelha(chave)[0] if chave else None
+        pav = va.chave_da_grelha(chave)[0] if self._chave_da_grelha() else None
         for c in (self.piso_inicial, self.piso_final):          # grelha: um pavimento só
             c.setEnabled(not pav)
         self.acao_flechas.setEnabled(bool(pav))                 # as flechas são da grelha do pavimento
@@ -2479,12 +2495,13 @@ class VisualizadorEsforcos(QWidget):
             self.acao_flechas.setChecked(False)
         self.flechas = None
         tem_sapatas = any(getattr(p, "sapatas", None) for p in self.edificio.pavimentos)
-        self.acao_tensoes_solo.setEnabled(not pav and tem_sapatas)     # as sapatas apoiam o pórtico do edifício
-        if pav and self.acao_tensoes_solo.isChecked():
+        sem = bool(pav) or da_fundacao            # os dois mapas são do pórtico do edifício, resolvido com a base dos critérios
+        self.acao_tensoes_solo.setEnabled(not sem and tem_sapatas)     # as sapatas apoiam o pórtico do edifício
+        if sem and self.acao_tensoes_solo.isChecked():
             self.acao_tensoes_solo.setChecked(False)
-        tem_fundacao = tem_sapatas or any(getattr(p, "blocos", None) for p in self.edificio.pavimentos)
-        self.acao_recalques.setEnabled(not pav and tem_fundacao)
-        if pav and self.acao_recalques.isChecked():
+        tem_fundacao = modelo_conjunto.tem_fundacao_profunda(self.edificio) or fundacoes_rasas.tem(self.edificio)
+        self.acao_recalques.setEnabled(not sem and tem_fundacao)
+        if sem and self.acao_recalques.isChecked():
             self.acao_recalques.setChecked(False)
         # grelha («só o pavimento», 28/11/2026 10h31): o modelo 3D mostra só a ocorrência do pavimento na cota da grelha
         z_grelha = max((n.z for n in snap.nos), default=0.0) if pav else None
@@ -2494,7 +2511,7 @@ class VisualizadorEsforcos(QWidget):
         self.vista.cena.definir_modo("isolado" if pav else "edificio", pav)
         self._solido_mudou()                      # o modo refaz a cena: o sólido volta ao que o menu diz
         self.vista.opcoes.ocultos = set()
-        self.vista.mostrar(va.montar([snap], caso=self._caso_das_cargas(), eixos=False))
+        self.vista.mostrar(va.montar([self._snap_da_vista()], caso=self._caso_das_cargas(), eixos=False))
         self._arvore()
         self._atualizar_contexto()
         self.redesenhar()
@@ -2556,6 +2573,25 @@ class VisualizadorEsforcos(QWidget):
                 it = QTreeWidgetItem([p.nome])
                 it.setData(0, Qt.ItemDataRole.UserRole, p.id)
                 g.addChild(it)
+        nomes = self._nomes() if self._molas else {}
+        for pav in self.edificio.pavimentos if self._molas else ():
+            for b in getattr(pav, "blocos", ()) or ():
+                suas = dict.fromkeys(n.origem[0].elemento_id for n, _k in self._molas.values() if n.origem[0].elemento_id.startswith(f"{b.id}:"))
+                if not suas:
+                    continue
+                g = QTreeWidgetItem([f"{b.nome} ({len(suas)} estaca{'s' if len(suas) > 1 else ''})"])
+                raiz.addChild(g)
+                for ident in suas:
+                    it = QTreeWidgetItem([nomes[ident]])
+                    it.setData(0, Qt.ItemDataRole.UserRole, ident)
+                    g.addChild(it)
+            dos_tubuloes = {n.origem[0].elemento_id for n, _k in self._molas.values()}
+            for t in getattr(pav, "tubuloes", ()) or ():               # SE.6b2: um fuste só, sem grupo
+                ident = ef.pf.elemento_da_estaca(t, 0)
+                if ident in dos_tubuloes:
+                    it = QTreeWidgetItem([nomes[ident]])
+                    it.setData(0, Qt.ItemDataRole.UserRole, ident)
+                    raiz.addChild(it)
         for pav in sorted(self.edificio.pavimentos, key=lambda p: -p.cota):
             vigas = [v for v in pav.vigas if v.id in com_barra]
             lajes = [x for x in pav.lajes if x.id in com_barra]
@@ -2578,7 +2614,10 @@ class VisualizadorEsforcos(QWidget):
         if not self.piso_inicial.isEnabled():
             return None
         snap = self.dados[0]
-        return ve.barras_entre_pavimentos(snap, self.piso_inicial.currentData(), self.piso_final.currentData())
+        estacas = {b.id for b in snap.barras if b.tipo == "estaca"} if self._molas else set()
+        if estacas and self.acao_so_fundacao.isChecked():
+            return estacas
+        return ve.barras_entre_pavimentos(snap, self.piso_inicial.currentData(), self.piso_final.currentData()) | estacas
 
     def redesenhar(self) -> None:
         if self.dados is None or self.combinacao.currentData() is None:
@@ -2616,16 +2655,19 @@ class VisualizadorEsforcos(QWidget):
     def escala(self) -> float:
         if self.cena is None:
             return 1.0
+        diag = self._diagonal_do_modelo()
+        grelha = not self.piso_inicial.isEnabled()
+        fracao = 0.10 if self.cena.grandeza == "D" else (0.08 if grelha else 0.04)
+        return self.cena.escala_automatica(max(diag, 1.0), fracao) * self.zoom.value() / 100.0
+
+    def _diagonal_do_modelo(self) -> float:
         snap = self.dados[0]
         g = self.__dict__.get("_diagonal")
         if g is None or g[0] is not snap:         # VE.12: a diagonal dos nós, uma vez por modelo (era a cada troca)
             xs = [(n.x, n.y, n.z) for n in snap.nos] or [(0.0, 0.0, 0.0)]
             g = self._diagonal = (snap, math.dist(tuple(min(p[k] for p in xs) for k in range(3)),
                                                   tuple(max(p[k] for p in xs) for k in range(3))))
-        diag = g[1]
-        grelha = not self.piso_inicial.isEnabled()
-        fracao = 0.10 if self.cena.grandeza == "D" else (0.08 if grelha else 0.04)
-        return self.cena.escala_automatica(max(diag, 1.0), fracao) * self.zoom.value() / 100.0
+        return g[1]
 
     def _desenhar_diagramas(self) -> None:
         ren = self.vista.renderer.ren
@@ -2658,10 +2700,24 @@ class VisualizadorEsforcos(QWidget):
                 descartados.append(antiga[1])
         self._atores = {}
         self._atores_sao_diagramas = False
+        reacoes = self._resultado_no_solo() if self.acao_reacoes_solo.isChecked() else None
+        self.vista.ver_molas_do_solo(reacoes is None)       # SE.7d: as setas das reações no lugar das molas
+        if reacoes is not None:                 # SE.7c: no lugar dos diagramas, sobre as barras
+            tirar_guardadas()
+            self._atores = {"reacoes_solo": ef.atores_reacoes(self._molas, reacoes.reacoes, 0.04 * self._diagonal_do_modelo(),
+                                                              self.texto.value(), self.vista.opcoes.ocultos, self.modo_valores)}
+            for k in ("laje", "viga", "pilar", "estaca", "bloco"):
+                for a in self.vista._atores_analiticos.get(k, []):
+                    a.SetVisibility(True)
+            for a in self._atores["reacoes_solo"]:
+                ren.AddViewProp(a)
+            self.vista.desenhar()
+            return
         if self.recalques is not None and self.acao_recalques.isChecked():
             tirar_guardadas()
-            self._atores = atores_recalques(self.recalques, self.escala_cores, self.acao_isolinhas.isChecked(),
-                                            self.texto.value(), self.selecionado, self.acao_relevo_solo.isChecked())
+            self._atores = bv.atores(self.recalques, self.escala_cores, self.acao_isolinhas.isChecked(), self.texto.value(),
+                                     self.selecionado, self.acao_relevo_solo.isChecked(), self.modo_valores)
+            self._esconder_barras()
             for lista in self._atores.values():
                 for a in lista:
                     ren.AddViewProp(a)
@@ -2685,7 +2741,7 @@ class VisualizadorEsforcos(QWidget):
                                           self.trechos_alvenaria if self.acao_alvenarias.isChecked() else None,
                                           self.escala_cores)
             # a malha das barras de laje e o eixo das vigas sem cor ficam por baixo da superfície deformada: somem
-            for k in ("laje", "viga"):
+            for k in ("laje", "viga", "pilar"):
                 for a in self.vista._atores_analiticos.get(k, []):
                     a.SetVisibility(False)
             for lista in self._atores.values():
@@ -2698,7 +2754,7 @@ class VisualizadorEsforcos(QWidget):
             # lugar das barras analíticas coloridas, que confundiam com a deformada
             deformada = self.cena.grandeza == "D"
             self.acao_indeformada.setEnabled(deformada)
-            for k in ("laje", "viga", "pilar"):
+            for k in ("laje", "viga", "pilar", "estaca", "bloco"):
                 for a in self.vista._atores_analiticos.get(k, []):
                     a.SetVisibility(not deformada)
             sel = self.cena.barras_do_elemento(self.selecionado)
@@ -2888,7 +2944,7 @@ class VisualizadorEsforcos(QWidget):
         self._desenhar_diagramas()
 
     def _camadas_mudaram(self) -> None:
-        base = {"laje", "viga", "pilar"}
+        base = {"laje", "viga", "pilar", "estaca", "bloco"}
         self.vista.opcoes.camadas = base | {k for k, a in self.acoes_camadas.items() if a.isChecked()}
         t = {k for k, a in self.acoes_apoios.items() if a.isChecked()}
         if "outro" in t:
@@ -2896,11 +2952,23 @@ class VisualizadorEsforcos(QWidget):
         self.vista.opcoes.tipos_apoio = None if len(t) > len(self.acoes_apoios) else t
         for a in self.acoes_apoios.values():
             a.setEnabled(self.acoes_camadas["apoios"].isChecked())
-        self.vista.redesenhar_analitico()
+        self._redesenhar_analitico()
 
     def _nomes_mudaram(self) -> None:
         self.vista.opcoes.nomes = {k for k, a in self.acoes_nomes.items() if a.isChecked()}
+        self._redesenhar_analitico()
+
+    def _esconder_barras(self) -> None:
+        """Com os recalques, as barras do pórtico passariam por cima do mapa e dos valores."""
+        for k in ("laje", "viga", "pilar"):
+            for a in self.vista._atores_analiticos.get(k, []):
+                a.SetVisibility(False)
+
+    def _redesenhar_analitico(self) -> None:
         self.vista.redesenhar_analitico()
+        if self.acao_recalques.isChecked() and "bacia" in self._atores:      # as barras voltaram à vista
+            self._esconder_barras()
+            self.vista.desenhar()
 
     def _solido_mudou(self) -> None:
         self.vista.mostrar_solido = self.acao_solido.isChecked()
@@ -2914,12 +2982,12 @@ class VisualizadorEsforcos(QWidget):
         if self.selecionado:
             self.vista.opcoes.ocultos.add(self.selecionado)
             self.selecionado = ""
-            self.vista.redesenhar_analitico()
+            self._redesenhar_analitico()
             self.redesenhar()
 
     def mostrar_todos(self) -> None:
         self.vista.opcoes.ocultos = set()
-        self.vista.redesenhar_analitico()
+        self._redesenhar_analitico()
         self.redesenhar()
 
     @contextmanager
@@ -2941,7 +3009,11 @@ class VisualizadorEsforcos(QWidget):
         mudou = elemento_id != self.selecionado
         self.selecionado = elemento_id
         if mudou and not self._trocar_selecao():
-            self._desenhar_diagramas()
+            if self.recalques is not None and self.acao_recalques.isChecked() and "bacia" in self._atores:
+                bv.destacar(self._atores["valores"], elemento_id)
+                self.vista.desenhar()
+            else:
+                self._desenhar_diagramas()
         if self.flechas is not None and self.acao_flechas.isChecked():
             self._tabela_flechas()
             return
@@ -2949,10 +3021,16 @@ class VisualizadorEsforcos(QWidget):
             self._tabela_tensoes_solo()
             return
         if self.recalques is not None and self.acao_recalques.isChecked():
-            self._tabela_recalques()
+            if mudou:
+                self._linha_do_pilar()
+            else:
+                self._tabela_recalques()
             return
         if self.acao_somatorio.isChecked() and self.dados is not None:
             self._tabela_reacoes()
+            return
+        if self.acao_reacoes_solo.isChecked() and any(n.origem[0].elemento_id == elemento_id for n, _k in self._molas.values()):
+            self._tabela_da_estaca(elemento_id)
             return
         if not elemento_id or self.dados is None:
             self.titulo_dados.setText("Dados do elemento: clique numa barra ou na árvore")
@@ -2964,7 +3042,7 @@ class VisualizadorEsforcos(QWidget):
         c = self._combinacao()
         self.titulo_dados.setText(f"{nome} • {c.nome} • {len(barras)} barra(s)")
         chaves = [k for k in ve.GRANDEZAS if k != "D"]
-        cenas = {k: ve.cena(snap, res, c, k, divisoes=self.discretizacao.value(), barras=set(barras),
+        cenas = {k: ve.cena(snap, res, c, k, divisoes=self.discretizacao.value(), barras=set(barras), tipos=("pilar", "viga", "laje", "estaca"),
                             avaliador=self._avaliador) for k in chaves}
         cab = ["Trecho", "s (m)"] + [f"{k} ({apresentar(0.0, k)[1]})" for k in chaves]
         self.tabela.setColumnCount(len(cab))
@@ -3013,7 +3091,7 @@ class VisualizadorEsforcos(QWidget):
             self.redesenhar()
             self.escolher(self.selecionado)
             return
-        chave = self.modelo.currentData() or ""
+        chave = self._chave_da_grelha()
         pav = va.chave_da_grelha(chave)[0] if chave else None
         if not pav:
             return
@@ -3121,19 +3199,11 @@ class VisualizadorEsforcos(QWidget):
         self.vista.vista_padrao("iso")
         self.enquadrar_sapatas()
 
-    def _folga_recalques_mudou(self) -> None:
-        if self.recalques is None or not self.acao_recalques.isChecked():
-            return
-        self.recalques.refazer_campo(float(self.folga_recalques.value()))
-        self._desenhar_diagramas()
-
     def _recalques_mudou(self, ligado: bool) -> None:
-        from estructo.fundacoes import recalques as rq
-        self.folga_recalques.setEnabled(bool(ligado))
         for a in (self.acao_isolinhas, self.acao_escala, self.acao_relevo_solo):
             a.setEnabled(bool(ligado) or self.acao_flechas.isChecked() or self.acao_tensoes_solo.isChecked())
         if not ligado:
-            self.recalques = None
+            self.recalques, self._tabela_da_bacia = None, []
             self.redesenhar()
             return
         for a in (self.acao_flechas, self.acao_tensoes_solo):
@@ -3142,66 +3212,101 @@ class VisualizadorEsforcos(QWidget):
         for a in (self.acao_isolinhas, self.acao_escala, self.acao_relevo_solo):
             a.setEnabled(True)
         try:
-            funcao = (lambda: rq.recalques_da_fundacao(self.projeto, self.edificio, self.dados))
             if self._segundo_plano:
                 from estructo_ui.janelas.em_segundo_plano import executar
-                self.recalques = executar(funcao, "Calculando os recalques da fundação", self)
+                self.recalques = executar(self._calcular_bacia, "Resolvendo o edifício com as fundações…", self, "Recalques", com_aviso=True, cancelavel=True)
             else:
-                self.recalques = funcao()
-        except (ValueError, KeyError, RuntimeError) as erro:
-            self.titulo_dados.setText(f"Recalques não calculados: {erro}")
+                self.recalques = self._calcular_bacia()
+        except (ValueError, KeyError, RuntimeError, ArithmeticError, Mecanismo, Bloqueado) as erro:      # é outro pórtico, com as fundações
             self.acao_recalques.setChecked(False)
+            self.titulo_dados.setText(f"Recalques não calculados: {erro}")
             return
         if self.recalques is None:               # cancelado
             self.acao_recalques.setChecked(False)
             return
+        for lista, itens in ((self.combinacao_bacia, bv.combinacoes(self.recalques.modelo)), (self.molas_bacia, bv.molas(self.recalques.modelo))):
+            lista.blockSignals(True)
+            lista.clear()
+            for rotulo, chave in itens:
+                lista.addItem(rotulo, chave)
+            lista.setVisible(len(itens) > 1)
+            lista.blockSignals(False)
         self.folga_recalques.blockSignals(True)
-        self.folga_recalques.setValue(int(round(self.recalques.folga)))
+        self.folga_recalques.setValue(round(self.recalques.margem))
         self.folga_recalques.blockSignals(False)
         self.folga_recalques.rotulo.setText(f"Folga {self.folga_recalques.value()} m")
-        self.recalques.refazer_campo(float(self.folga_recalques.value()))
         self._desenhar_diagramas()
         self._tabela_recalques()
         self.vista.vista_padrao("iso")
         self.enquadrar_sapatas()
 
+    def _calcular_bacia(self, aviso=None):
+        """None: cancelado. O modelo pronto (do global, da janela da interação ou da vez anterior) serve enquanto o projeto não muda."""
+        from estructo.execucao_global import Cancelado
+
+        def checar():
+            if aviso is not None and aviso.cancelar():
+                raise Cancelado
+        chave = modelo_conjunto.chave(self.projeto, self.edificio)
+        try:
+            r = bv.calcular(self.projeto, self.edificio, modelo_conjunto.guardado(chave), checar)
+        except Cancelado:
+            return None
+        modelo_conjunto.guardar(chave, r.modelo)
+        return r
+
+    def _recalques_desenhar(self) -> None:
+        """Outra combinação, outras molas ou outra folga."""
+        if self.recalques is None or not self.acao_recalques.isChecked():
+            return
+        antes = self.recalques.bacia
+        self.recalques.escolher(self.combinacao_bacia.currentData(), self.molas_bacia.currentData(), float(self.folga_recalques.value()))
+        self._desenhar_diagramas()
+        if self.recalques.bacia.pilares is not antes.pilares:          # a folga só muda o mapa
+            self._tabela_recalques()
+
     def _tabela_recalques(self) -> None:
-        """Os pilares com o recalque e, abaixo, as distorções (a maior primeiro); o que passa de 1/500 em vermelho."""
-        b = self.recalques
-        nomes = {p.pilar_id: p.nome for p in b.pilares}
-        cab = ["Pilar / par", "Fundação", "w (mm)", "Distância (m)", "Δw (mm)", "β", "Situação"]
-        linhas = [(p.elemento_id, [p.nome, f"{p.elemento} ({p.tipo})", _fmt(p.w * 1000), "", "", "", ""], True)
-                  for p in sorted(b.pilares, key=lambda p: -p.w)]
-        nao = 0
-        for d in sorted(b.distorcoes, key=lambda d: -d.beta):
-            nao += not d.ok
-            n = d.um_sobre
-            linhas.append(("", [f"{nomes[d.a]} – {nomes[d.b]}", "mesmo elemento" if d.mesmo_elemento else "vizinhos",
-                                "", _fmt(d.distancia), _fmt(d.dw * 1000), "0" if n is None else f"1/{n:.0f}",
-                                "atende" if d.ok else f"NÃO ATENDE (> 1/{1 / b.limite:.0f})"], d.ok))
-        dmax = b.distorcao_maxima()
-        self.titulo_dados.setText(
-            f"Recalques • {b.combinacao} • {len(b.pilares)} pilares • w máx {_fmt(b.maximo * 1000)} mm"
-            + ("" if dmax is None or dmax.um_sobre is None else f" • β máx 1/{dmax.um_sobre:.0f}")
-            + (f" • {nao} distorção(ões) acima de 1/{1 / b.limite:.0f}" if nao else "")
-            + (f" • {len(b.avisos)} aviso(s) (passe o mouse)" if b.avisos else ""))
-        self.titulo_dados.setToolTip("\n".join(b.avisos))
-        self.tabela.setColumnCount(len(cab))
-        self.tabela.setHorizontalHeaderLabels(cab)
+        self.titulo_dados.setText(bv.titulo(self.recalques))
+        self.titulo_dados.setToolTip("\n".join(self.recalques.avisos))
+        cab, linhas = bv.tabela(self.recalques)
+        self._pilares_da_tabela = [pilar for pilar, _c, _ok in linhas]
+        direita = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        esquerda = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        cores = {True: QBrush(), False: QBrush(QColor("#d32f2f"))}
+        titulo = self.tabela.horizontalHeaderItem(0)
+        if not self._tabela_da_bacia or titulo is None or titulo.text() != cab[0]:      # vinha de outra coisa; senão só muda o que mudou
+            self._tabela_da_bacia = []
+            self.tabela.clear()
+            self.tabela.setColumnCount(len(cab))
+            self.tabela.setHorizontalHeaderLabels(cab)
+        antes = self._tabela_da_bacia
         with self._tabela_em_lote():
             self.tabela.setRowCount(len(linhas))
-            for r, (_eid, linha, ok) in enumerate(linhas):
-                for col, txt in enumerate(linha):
-                    it = QTableWidgetItem(txt)
-                    it.setTextAlignment((Qt.AlignmentFlag.AlignLeft if col < 2 else Qt.AlignmentFlag.AlignRight)
-                                        | Qt.AlignmentFlag.AlignVCenter)
-                    if not ok:
-                        it.setForeground(QColor("#d32f2f"))
-                    self.tabela.setItem(r, col, it)
+            for i, (_pilar, celulas, ok) in enumerate(linhas):
+                for col, txt in enumerate(celulas):
+                    it = self.tabela.item(i, col)
+                    if it is None:
+                        it = QTableWidgetItem(txt)
+                        it.setTextAlignment(direita if 2 <= col <= 4 else esquerda)
+                        it.setForeground(cores[ok])
+                        self.tabela.setItem(i, col, it)
+                    elif it.text() != txt:
+                        it.setText(txt)
+                    if i < len(antes) and antes[i] != ok:
+                        it.setForeground(cores[ok])
+        self._tabela_da_bacia = [ok for _p, _c, ok in linhas]
+        self._linha_do_pilar()
+
+    def _linha_do_pilar(self) -> None:
+        """A linha do pilar escolhido na tabela dos recalques."""
+        if self.selecionado and self.selecionado in self._pilares_da_tabela:
+            self.tabela.selectRow(self._pilares_da_tabela.index(self.selecionado))
+        elif self.tabela.selectedIndexes():
+            self.tabela.clearSelection()
 
     def enquadrar_sapatas(self) -> None:
         """Enquadra pelas sapatas (o pórtico inteiro deixava as bases pequenas no meio da tela)."""
-        caixas = [a.GetBounds() for k in ("solo", "contorno", "bacia", "distorcoes") for a in self._atores.get(k, [])]
+        caixas = [a.GetBounds() for k in ("solo", "contorno", "fundacoes", "distorcoes") for a in self._atores.get(k, [])]
         if not caixas:
             return
         b = [f(c[i] for c in caixas) for i, f in zip(range(6), (min, max) * 3)]
@@ -3265,7 +3370,7 @@ class VisualizadorEsforcos(QWidget):
         return self.acao_alvenarias, self.acao_indicar_alvenaria, self.acao_limpar_alvenarias
 
     def _pavimento_atual(self):
-        chave = self.modelo.currentData() or ""
+        chave = self._chave_da_grelha()
         pav_id = va.chave_da_grelha(chave)[0] if chave else None
         return next((p for p in self.edificio.pavimentos if p.id == pav_id), None)
 

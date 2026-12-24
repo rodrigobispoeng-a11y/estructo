@@ -129,6 +129,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "total) ou com a largura da fachada e a altura acima do terreno", "Análise global", "linha", 0.0, 0.0,
                       "adimensional", "NBR 6123:2023, 9.4.3 (D-2761)", ("escritório", "edifício"),
                       ("análise global (esforços)",), tipo="escolha", opcoes=("linha", "fachada")),
+    # DIN.6: «força estática» como o TQS (rodada EST-OP-DIN-16F): forças por piso a 0,1 %; «fachada» segue 9.4.3 à risca
+    DefinicaoCriterio("vento_dinamica_area", "Vento dinâmico: nas forças, área de influência de cada piso tirada da força estática dele, "
+                      "com a altura desde o piso mais baixo, ou da fachada acima do terreno", "Análise global",
+                      "força estática", 0.0, 0.0, "adimensional", "NBR 6123:2023, 9.4.3 (D-2761)", ("escritório", "edifício"),
+                      ("análise global (esforços)",), tipo="escolha", opcoes=("força estática", "fachada")),
     # DIN.4: ferramenta de estudo do conforto, ao lado da seção 9; precisa da análise dinâmica ligada
     DefinicaoCriterio("vento_sintetico", "Vento dinâmico: vento sintético no tempo (11 harmônicos), pela correlação das "
                       "rajadas na altura", "Análise global", "não", 0.0, 0.0, "adimensional", "Franco, 1993 (D-2762)",
@@ -885,10 +890,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       _GLOBAL),
     # SE.3e: o SISEs calcula as molas com as reações do pórtico (uma vez; outra volta é um novo processamento)
     DefinicaoCriterio("portico_molas_iteracoes",
-                      "Pórtico: vezes que as molas da fundação discretizada são refeitas com as reações verticais do pórtico (0: molas "
-                      "com a carga admissível de cada estaca)",
+                      "Pórtico: vezes que as molas da fundação discretizada e das estacas do radier pela sondagem são refeitas com as reações "
+                      "verticais (0: molas com a carga admissível de cada estaca)",
                       "Pórtico espacial", 1.0, 0.0, 10.0, "adimensional",
-                      "critério de modelo (interação solo-estrutura, hipótese D-2797)", ("escritório", "edifício"),
+                      "critério de modelo (interação solo-estrutura, hipóteses D-2797 e D-2850)", ("escritório", "edifício"),
                       _GLOBAL),
     DefinicaoCriterio("portico_molas_vertical_minimo",
                       "Fundação discretizada: fator sobre o CRV no modelo de molas mínimas das estacas",
@@ -1851,6 +1856,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vento_dinamica_massa_variavel": ("Análise",),
     "vento_dinamica_s3_conforto": ("Análise",),
     "vento_dinamica_xi_largura": ("Análise",),
+    "vento_dinamica_area": ("Análise",),
     "vento_sintetico": ("Análise",),
     "desaprumo_regra_30": ("Análise",),
     "cargas_viga_sem_carga_no_rigido": ("Análise", "Vigas"),

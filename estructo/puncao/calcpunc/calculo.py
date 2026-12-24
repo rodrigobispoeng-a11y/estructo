@@ -194,9 +194,10 @@ class Entrada:
     direcao_armadura: str = "xy"
     faces_viga: frozenset[str] = frozenset()
     # Estructo SE.4c (D-2815): o contorno da laje no sistema do pilar (cm). Os contornos passam em volta do pilar inteiro e abrem perto dos
-    # bordos (`geometria.cortar_no_bordo`), sem u*, com o momento MSd − FSd·e* nas duas direções (sinais do L). A posição do pilar
-    # fica só para o detalhe. None: a borda livre passa pela face, a regra do CalcPunc
+    # bordos (`geometria.cortar_no_bordo`), a meia dimensão do pilar e no máximo a 1,5d (D-2736), sem u*, com o momento MSd − FSd·e*
+    # nas duas direções (sinais do L). A posição do pilar fica só para o detalhe. None: a borda livre passa pela face, a regra do CalcPunc
     contorno_laje: tuple | None = None
+    vazios_laje: tuple = ()               # os vazios cercados por lajes vizinhas, cada um com os vértices dele (D-2736)
 
     @property
     def so_extremidades_efetivo(self) -> bool:
@@ -474,22 +475,31 @@ def montar_contorno(entrada: Entrada, nome: str, r: float, d: float,
                     com_furos: bool = True) -> GeometriaContorno:
     p = entrada.pilar
     sem_trecho = aberto = False
-    if p.circular:
-        completo = geo.contorno_circular(p.diametro, r)
-        reduzido = completo
-    elif entrada.contorno_laje is not None:
+    if entrada.contorno_laje is not None:
         # fechado em volta do pilar e cortado perto do bordo
-        if p.com_reentrancia:
+        if p.circular:
+            completo = geo.contorno_circular(p.diametro, r)
+        elif p.com_reentrancia:
             sec = p.secao_l
             sem = sec.arestas_reentrancia if entrada.criterios.desprezar_reentrancia and r > 0.0 else ()
             completo = (geo.contorno_poligonal(sec.poligono, r, sem_arestas=sem) if sem
                         else geo.contorno_poligonal(sec.poligono, r))
         else:
             completo = geo.contorno_retangular(p.b, p.h, r)
-        x0, x1, y0, y1 = p.caixa
+        if p.circular:
+            x0, x1, y0, y1 = 0.0, p.diametro, 0.0, p.diametro
+        else:
+            x0, x1, y0, y1 = p.caixa
         inteiro = completo.comprimento
-        completo = reduzido = geo.cortar_no_bordo(completo, list(entrada.contorno_laje), x1 - x0, y1 - y0)
+        # D-2736: nos contornos afastados, o corte fica no máximo a 1,5d do bordo; o contorno C do circular não é cortado
+        if r > 0.0 or not p.circular:
+            teto = 1.5 * d if r > 0.0 and d > 0.0 else math.inf
+            completo = geo.cortar_no_bordo(completo, list(entrada.contorno_laje), x1 - x0, y1 - y0, teto, entrada.vazios_laje)
+        reduzido = completo
         aberto = completo.comprimento < inteiro - 1e-6
+    elif p.circular:
+        completo = geo.contorno_circular(p.diametro, r)
+        reduzido = completo
     elif p.com_reentrancia:
         # paralelos ao polígono circunscrito (19.5.2.6, Fig. 19.6); u* por trecho (D34). U e T (P.6d8, D-493): o
         # mesmo, com uma aresta de reentrância por quina reentrante
@@ -574,12 +584,13 @@ def parcelas_momento(entrada: Entrada, g: GeometriaContorno, esf: Esforco,
     def tensao(k: float, m: float, w: float) -> float:
         return 10.0 * k * m / (w * d) if w > geo.EPS else 0.0
 
-    if entrada.contorno_laje is not None and not p.circular:
+    if entrada.contorno_laje is not None and (g.aberto or p.tipo != pm.INTERNO):
         # SE.4c (D-2815): o contorno aberto no bordo recebe M − FSd·e*, com sinal, nas duas direções somadas
         parcelas = []
         for eixo in ("x", "y"):
-            c1, c2 = p.dimensao(eixo), p.dimensao("y" if eixo == "x" else "x")
-            k = pm.coef_k(c1 / c2)
+            c1, c2 = ((float(p.diametro),) * 2 if p.circular else
+                      (p.dimensao(eixo), p.dimensao("y" if eixo == "x" else "x")))
+            k = pm.K_CIRCULAR if p.circular else pm.coef_k(c1 / c2)
             m_est = esf.f * e_est[eixo]
             m = abs(esf.m[eixo] - m_est)
             parcelas.append(Parcela(eixo, "bordo", c1, c2, k, wp[eixo], esf.m[eixo], e_est[eixo], m_est, m,
@@ -787,7 +798,7 @@ def _conferir_poligonal(entrada: Entrada, notas: list[str]) -> None:
 
 
 def calcular(entrada: Entrada) -> Resultado:
-    p, laje, arm, crit = entrada.pilar, entrada.laje, entrada.armadura, entrada.criterios
+    p, laje, crit = entrada.pilar, entrada.laje, entrada.criterios
     alertas: list[str] = []
     erros: list[str] = []
     if p.circular and p.tipo != pm.INTERNO:

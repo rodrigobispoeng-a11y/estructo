@@ -370,47 +370,6 @@ def alterar_comprimento(project, i, comprimento):
 
 
 # ----------------------------------------------------------------------------- rascunho (item 8.34b)
-CAMPOS_TABELA_TRECHOS = ('name', 'base_level', 'wall_height', 'typology', 'fill_side')
-
-
-def linhas_trechos(project):
-    """Linhas da tabela de trechos com os valores do projeto (entrada de aplicar_tabela_trechos)."""
-    return [dict(name=s['name'], base_level=s['base_level'], wall_height=s['section']['wall_height'],
-                 typology=s['typology'], fill_side=s['fill_side']) for s in project['segments']]
-
-
-def _trecho_que_some(n, fechada, i):
-    """Índice do trecho que some ao excluir o vértice i (a regra de `_excluir`)."""
-    return i if (fechada or i < n - 1) else n - 2
-
-
-def _origem_depois(q, ev, origem):
-    """Atualiza `origem` (por trecho do rascunho: índice do trecho no projeto de partida, ou None se
-    o trecho é novo) para a edição `ev`, aplicada a `q` (o projeto ANTES da edição). Mesmas regras
-    de trechos de `_adicionar`, `_excluir`, `fechar`, `abrir` e `aplicar_tabela_vertices`."""
-    acao = ev.get('acao')
-    n, fechada = len(q['alignment']['vertices']), q['alignment']['closed']
-    if acao == 'adicionar':
-        origem.append(None)
-    elif acao == 'excluir':
-        del origem[_trecho_que_some(n, fechada, ev['i'])]
-    elif acao == 'fechar' and not fechada:
-        origem.append(None)
-    elif acao == 'abrir' and fechada:
-        origem.pop()
-    elif acao == 'tabela_vertices':
-        linhas = list(ev.get('linhas') or ())
-        ficam = {int(l['vertice'][1:]) for l in linhas if l.get('vertice') is not None}
-        for i in sorted(set(range(n)) - ficam, reverse=True):
-            del origem[_trecho_que_some(n, fechada, i)]
-            n -= 1
-        origem.extend(None for l in linhas if l.get('vertice') is None)
-
-
-def _por_caminho(d, caminho, valor):
-    for k in caminho[:-1]:
-        d = d[k]
-    d[caminho[-1]] = copy.deepcopy(valor)
 
 
 def diferencas(a, b, caminho=()):
@@ -426,57 +385,6 @@ def diferencas(a, b, caminho=()):
     return out
 
 
-def aplicar_eventos(project, eventos, mensagens=None, origem=None, perdidos=None):
-    """Reaplica, em ordem, a fila de edições do rascunho da Planta (item 8.34b, D-149) sobre
-    `project` e devolve o projeto resultante, validado a cada passo (ValueError na primeira edição
-    recusada). Eventos: os do desenho (`aplicar_edicao`, ACOES); os das tabelas —
-    {'acao': 'tabela_vertices', 'linhas'} (aplicar_tabela_vertices) e {'acao': 'tabela_trechos',
-    'mudancas': [{campo: valor} por trecho]} (só os campos mudados); e {'acao': 'externo', 'trecho':
-    k, 'nome', 'valores': [[caminho, valor], ...]} — mudança feita em OUTRA página no trecho k do
-    projeto de partida, guardada na fila na ordem em que aconteceu: a edição mais recente vence,
-    seja da Planta ou da outra página. Trecho excluído no rascunho: a mudança externa nele se perde
-    e a mensagem vai para `perdidos`, se informada.
-    `origem` (lista, se informada) recebe, por trecho do resultado, o índice do trecho no projeto de
-    partida (None = trecho novo do rascunho) — o trecho é seguido pela POSIÇÃO, não pelo nome.
-    As mensagens da troca de tipologia da ÚLTIMA edição vão para `mensagens`. A entrada não muda."""
-    q = P.validate(project)
-    ids = list(range(len(q['segments'])))
-    for n_ev, ev in enumerate(eventos):
-        if not isinstance(ev, dict):
-            raise ValueError('Edição da planta não reconhecida.')
-        acao = ev.get('acao')
-        msgs = mensagens if n_ev == len(eventos) - 1 else None
-        antes = q
-        if acao == 'tabela_vertices':
-            q = aplicar_tabela_vertices(q, list(ev.get('linhas') or ()))
-        elif acao == 'tabela_trechos':
-            mud = list(ev.get('mudancas') or ())
-            linhas = linhas_trechos(q)
-            if len(mud) != len(linhas):
-                raise ValueError(f'A tabela de trechos deve ter uma linha por segmento ({len(linhas)} trechos).')
-            for linha, m in zip(linhas, mud):
-                linha.update({c: m[c] for c in CAMPOS_TABELA_TRECHOS if c in (m or {})})
-            q = aplicar_tabela_trechos(q, linhas, mensagens=msgs)
-        elif acao == 'externo':
-            k = ev.get('trecho')
-            if k not in ids:
-                if perdidos is not None:
-                    perdidos.append(f'{ev.get("nome", f"T{k}")} foi excluído no rascunho: as mudanças '
-                                    'feitas nele em outra página depois disso se perdem ao aplicar.')
-                continue
-            q = P.clone(q)
-            for caminho, valor in ev.get('valores') or ():
-                _por_caminho(q['segments'][ids.index(k)], tuple(caminho), valor)
-            q = P.validate(q)
-            continue
-        else:
-            q = aplicar_edicao(q, dict(ev))
-        _origem_depois(antes, ev, ids)
-    if origem is not None:
-        origem[:] = ids
-    return q
-
-
 def inverter_aterro(project, i):
     """Troca o lado do aterro do trecho i (left <-> right) e valida; a seção não muda (ver o
     cabeçalho do módulo e D-20). ValueError se o trecho não existe. A entrada não muda."""
@@ -490,47 +398,6 @@ def inverter_aterro(project, i):
 # ----------------------------------------------------------------------------- tabelas (item 2.2)
 def _finito(v):
     return not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(v)
-
-
-def aplicar_tabela_vertices(project, linhas):
-    """Aplica a tabela de vértices editada: linhas = [{'vertice': 'Vk' ou None, 'x', 'y'}, ...] na
-    ordem da tabela. 'Vk' = vértice k do projeto atual (a coluna não é editável); None = linha
-    nova, acrescentada no fim. As MESMAS regras do editor gráfico:
-    1. vértices ausentes da tabela são excluídos (regra de `excluir_vertice`), do maior índice
-       para o menor, para os índices continuarem válidos;
-    2. os restantes recebem x e y da tabela (mover não muda trechos);
-    3. as linhas novas são acrescentadas no fim, na ordem (regra de `adicionar_vertice`).
-    Valida uma vez no fim (passos intermediários podem não ser válidos sozinhos). Devolve cópia
-    validada; ValueError com a mensagem se inválido. A entrada não muda."""
-    q = P.clone(project)
-    n = len(q['alignment']['vertices'])
-    existentes, novos = [], []
-    for k, l in enumerate(linhas):
-        nome = l.get('vertice')
-        x, y = l.get('x'), l.get('y')
-        rotulo = nome or f'linha nova {len(novos) + 1}'
-        if not (_finito(x) and _finito(y)):
-            raise ValueError(f'{rotulo}: informe x e y (números).')
-        if nome is None:
-            novos.append((float(x), float(y)))
-            continue
-        if novos:
-            raise ValueError('Linhas novas só podem ser acrescentadas no fim da tabela.')
-        if not (isinstance(nome, str) and nome.startswith('V') and nome[1:].isdigit() and int(nome[1:]) < n):
-            raise ValueError(f'{nome}: vértice inexistente (há {n} vértices, V0 a V{n - 1}).')
-        existentes.append((int(nome[1:]), float(x), float(y)))
-    indices = [i for i, _, _ in existentes]
-    if indices != sorted(set(indices)):
-        raise ValueError('A tabela mudou a ordem ou repetiu vértices: a ordem dos vértices é a do alinhamento.')
-    if len(indices) + len(novos) < 2:
-        raise ValueError('O alinhamento precisa de ao menos 2 vértices.')
-    for i in sorted(set(range(n)) - set(indices), reverse=True):
-        _excluir(q, i)
-    for k, (_, x, y) in enumerate(existentes):
-        q['alignment']['vertices'][k] = dict(x=x, y=y)
-    for x, y in novos:
-        _adicionar(q, x, y)
-    return P.validate(q)
 
 
 LADOS = ('left', 'right')
@@ -601,9 +468,6 @@ GRUPOS_COPIA = {
     'criterios': ('criteria',),
     'cortina': ('cortina',),       # bloco da cortina de estacas (Fase 8, item 8.1)
 }
-# próprios de cada trecho, NUNCA copiados: nome, cota da base (nível do terreno de cada trecho)
-# e lado do aterro (depende do sentido do segmento na planta; inverter_aterro, item 2.4)
-NUNCA_COPIADOS = ('name', 'base_level', 'fill_side')
 
 
 def _solos_perfil(s):

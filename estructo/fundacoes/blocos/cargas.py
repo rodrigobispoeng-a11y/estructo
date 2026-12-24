@@ -30,6 +30,7 @@ from __future__ import annotations
 import math
 
 from dataclasses import dataclass, field
+from itertools import combinations
 from estructo.fundacoes.blocos.contrato import Carregamento, Esforcos
 
 PERMANENTE = "permanente"
@@ -139,7 +140,8 @@ def gerar(casos: list[CasoCarga], coef: Coeficientes = Coeficientes(),
 
     `variaveis_sempre` (VI.11c, D-2236, como o TQS): com uma ação variável principal, as outras entram sempre com ψ0
     (o TQS não gera, por exemplo, PP + PERM + VENT sem a acidental); sem ação variável fica a só de permanentes. Com
-    False, também a combinação com as variáveis secundárias favoráveis fora (NBR 8681:2003, 5.1.3.1)."""
+    False, também as combinações com as variáveis secundárias favoráveis fora, uma parte delas ou todas (NBR 8681:2003,
+    5.1.3.1)."""
     if len({c.nome for c in casos}) != len(casos):
         raise ValueError("casos de carga com o mesmo nome")
     por_nome = {c.nome: c for c in casos}
@@ -159,6 +161,7 @@ def gerar(casos: list[CasoCarga], coef: Coeficientes = Coeficientes(),
         return [(c.nome, f) for c in acao.casos] if acao else []
 
     for finalidade in finalidades:
+        parciais: list[tuple[str, list[tuple[str, float]], float, bool, bool]] = []
         servico = finalidade in (FREQUENTE, QUASE_PERMANENTE)
         for h, desap in _opcoes_horizontais(hor, com_desaprumo=not servico,
                                               pares_que_somam=pares_que_somam):   # desaprumo fora do ELS (nota do item)
@@ -188,6 +191,17 @@ def gerar(casos: list[CasoCarga], coef: Coeficientes = Coeficientes(),
                             if desap is not None:
                                 fat.append((desap.nome, gq))          # ψ = 1 (D-215)
                             specs.append((finalidade, fat, gg, horizontal, elu and gg != coef.gama_g))
+                        if not variaveis_sempre and q1 is not None:
+                            # com duas ou mais secundárias, também as em que só parte delas é favorável e sai
+                            for n in range(1, len(outras)):
+                                for parte in combinations(outras, n):
+                                    fat = [(c.nome, coef.gama_g if (elu and c.tipo == MISTO) else gg) for c in perm]
+                                    fat += fatores_da(q1, gq)
+                                    for a in parte:
+                                        fat += fatores_da(a, gq * a.psis[0])
+                                    if desap is not None:
+                                        fat.append((desap.nome, gq))
+                                    parciais.append((finalidade, fat, gg, horizontal, elu and gg != coef.gama_g))
                     continue
                 fat = [(c.nome, 1.0) for c in perm]
                 if finalidade == FREQUENTE:
@@ -205,6 +219,7 @@ def gerar(casos: list[CasoCarga], coef: Coeficientes = Coeficientes(),
             for gg in ((coef.gama_g, coef.gama_g_favoravel) if pode_favoravel else (coef.gama_g,)) if elu else (1.0,):
                 fat = [(c.nome, coef.gama_g if (elu and c.tipo == MISTO) else gg) for c in perm]
                 specs.append((finalidade, fat, gg, False, elu and gg != coef.gama_g))
+        specs += parciais                 # no fim da finalidade, para não renumerar as demais
 
     saida: list[Combinacao] = []
     vistas = set()

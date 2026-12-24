@@ -12,8 +12,6 @@ import math
 from estructo.geometria import poligonos as pg
 from estructo.modelo.blocos import _finito, _positivo, para_local, para_planta, secao_do_pilar
 
-TIPOS_EQUILIBRIO = ("Sapata", "Pilar")     # onde a viga alavanca se equilibra
-
 
 def contorno_na_planta(sapata) -> list[tuple[float, float]]:
     return [para_planta(sapata, q) for q in sapata.contorno]
@@ -25,9 +23,9 @@ def cota_do_topo(sapata, cota_da_planta: float) -> float:
 
 
 def fundacao_do_pilar(pav, pilar_id: str):
-    """(combinado com Blocos, 13/11 16h49) A fundação da planta em que o pilar nasce: o `BlocoEstacas` ou a `Sapata`
-    que o lista em `pilares`, ou None."""
-    for f in (*getattr(pav, "blocos", ()), *getattr(pav, "sapatas", ())):
+    """(combinado com Blocos, 13/11 16h49) A fundação da planta em que o pilar nasce: o `BlocoEstacas`, a `Sapata` ou o
+    `Tubulao` que o lista em `pilares`, ou None."""
+    for f in (*getattr(pav, "blocos", ()), *getattr(pav, "sapatas", ()), *getattr(pav, "tubuloes", ())):
         if isinstance(f.pilares, list) and pilar_id in f.pilares:
             return f
     return None
@@ -536,7 +534,6 @@ def secoes_locais(edificio, pavimento_id: str, pilares):
     secoes = [secao_do_pilar(edificio, p, pavimento_id) for p in pilares]
     ref = Sapata(origem=centro_dos_pilares(secoes), angulo=angulo_dos_pilares(list(pilares), secoes))
     return [[para_local(ref, q) for q in s] for s in secoes]
-
 
 
 # --- P.6i3b: edição da sapata lançada -------------------------------------------------------------------------------

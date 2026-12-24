@@ -473,6 +473,22 @@ def unir_coincidentes(apoios: Sequence[ApoioViga]) -> tuple[list[ApoioViga], lis
     return saida, avisos
 
 
+def sem_apoios_contidos(apoios: Sequence[ApoioViga]) -> list[ApoioViga]:
+    """D-1763 (OBRA-15, 17/12/2026: 8 vigas protendidas sem detalhe): o apoio cuja largura está toda dentro da de outro
+    apoio (o pilar da ponta dentro da viga transversal que cruza a mesma ponta, ou a viga transversal dentro da face
+    do pilar) não é um apoio a mais: ficava sem vão de nenhum lado (`max()` vazio na armação) ou, ordenado pela face,
+    dava um tramo de centro a centro nulo ou negativo ao VigaCalc. Fica o apoio maior; pilar dentro de viga vira o
+    apoio, com a largura da viga (o pilar é o apoio rígido; hipótese)."""
+    ficam: list[ApoioViga] = []
+    for a in sorted(apoios, key=lambda x: (-x.largura, chave_do_apoio(x))):        # o maior primeiro
+        k = next((i for i, b in enumerate(ficam) if b.s0 - TOL_FACE <= a.s0 and a.s1 <= b.s1 + TOL_FACE), None)
+        if k is None:
+            ficam.append(a)
+        elif a.tipo == PILAR and ficam[k].tipo == VIGA:
+            ficam[k] = dataclasses.replace(a, s0=ficam[k].s0, s1=ficam[k].s1)
+    return sorted(ficam, key=chave_do_apoio)
+
+
 def vaos_da_viga(comprimento: float, apoios: Sequence[ApoioViga]) -> list[VaoViga]:
     """Vãos entre as faces dos apoios; trecho além do primeiro ou do último apoio vira balanço."""
     if not apoios:
@@ -543,6 +559,7 @@ def montar_entrada(viga_id: str, nome: str, b: float, h: float, eixo: Sequence[P
         apoios = [dataclasses.replace(a, continua=True) if a.tipo == PILAR and a.nome in continuam else a
                   for a in apoios]
     apoios, avisos = unir_coincidentes(apoios)
+    apoios = sem_apoios_contidos(apoios)              # D-1763, depois dos coincidentes (D-2190), que ficam com o aviso
     vaos = vaos_da_viga(comprimento, apoios)
     for f in furos:
         if not 0.0 <= f.s <= comprimento:

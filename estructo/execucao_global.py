@@ -57,7 +57,7 @@ ORDEM = (PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS, BROCAS, RADIER, DETALHAR, INC
 # GD.2 (Eng. Rodrigo, 11/12/2026): os cabos de protensão (planta e elevação das lajes, «cabos_lajes») saem no «Gerar
 # detalhamento», etapa Protensão (`desenho.etapas_detalhamento.protensao`), depois de lançadas as RPUs; fora do global
 DETALHES_DO_GRUPO = {"vigas": ("vigas", "consolos"), "lajes": ("lajes", "puncao"), "pilares": ("pilares",),
-                     "fundacoes": ("sapatas", "blocos", "brocas", "radier", "muros", "cortinas", "piscinas"),
+                     "fundacoes": ("sapatas", "blocos", "tubuloes", "brocas", "radier", "muros", "cortinas", "piscinas"),
                      "escadas": ("escadas",)}
 # grupos que o Dimensionar de cada aba manda ao global (o pórtico e as grelhas sempre entram)
 DIMENSIONAR = {"vigas": ("formas", "grelhas", "portico", "vigas"),
@@ -91,6 +91,7 @@ class ResultadoGlobal:
     blocos: object = None                                # ProcessamentoBlocos
     brocas: object = None                                # broca_carga.ProcessamentoBrocas (BR.3)
     radiers: object = None                               # radier.ProcessamentoRadiers (SE.4b)
+    recalques: object = None                             # interacao.modelo_conjunto.ModeloConjunto, sem blocos (SE.10)
     lispil: dict = field(default_factory=dict)           # PL.3b: (pilar, lance) → (LanceLispil, opções)
     avisos_portico: list = field(default_factory=list)
     detalhes: list | None = None                         # documentos do passo de detalhamento (None: não rodou)
@@ -119,7 +120,7 @@ def tipos_a_detalhar(grupos) -> tuple[str, ...]:
     fundações, muro, lajes) seguida das escadas."""
     from estructo.aplicacoes import detalhar as dt
     pedidos = {t for g in grupos for t in DETALHES_DO_GRUPO.get(g, ())}
-    ordem = ("vigas", "pilares", "sapatas", "blocos", "brocas", "radier", "muros", "cortinas", "piscinas", "lajes", "puncao",
+    ordem = ("vigas", "pilares", "sapatas", "blocos", "tubuloes", "brocas", "radier", "muros", "cortinas", "piscinas", "lajes", "puncao",
              "cabos_lajes", "consolos", "escadas")
     return tuple(t for t in ordem if t in pedidos and t in dt.TIPOS)
 
@@ -623,6 +624,8 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         # PG.64: as fundações também só leem as ações na base; com a 2ª ordem já feita, saem aqui e o
                         # pórtico só volta no fim (OBRA-7: 2,9 GB a menos no processo principal enquanto os blocos calculam)
                         acoes = _acoes_nas_fundacoes(projeto, edificio, portico, passos)
+                        if SAPATAS in passos:
+                            _recalques_do_edificio(projeto, edificio, portico, r)
                         checar()
                         contas_do_portico = (reler, pm.soltar_contas_do_portico(portico))
                         portico = None
@@ -647,6 +650,8 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         r.lispil.clear()
             elif passo == SAPATAS:
                 avisar(passo, 0, 0, "Ações na fundação e cálculo das sapatas")
+                if portico is not None and r.recalques is None:
+                    _recalques_do_edificio(projeto, edificio, portico, r)
                 try:
                     r.sapatas = ps.processar(projeto, edificio, portico=portico_da_fundacao(passo), pilares=r.pilares,
                                              processos=processos, acoes=acoes.get(passo))
@@ -671,7 +676,8 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 avisar(passo, 0, 0, "Tensão no solo, recalque, flexão, cortante e punção do radier")
                 try:
                     from estructo.fundacoes import radier
-                    r.radiers = radier.processar(projeto, edificio, portico=portico)
+                    pronto = acoes.pop(passo, None)          # PG.75: calculado antes de o pórtico sair, ou com ele de volta
+                    r.radiers = pronto if pronto is not None else radier.processar(projeto, edificio, portico=portico_da_fundacao(passo))
                 except Exception as erro:            # noqa: BLE001
                     r.erros[passo] = str(erro)
             r.duracao[passo] = time.monotonic() - inicio
@@ -815,10 +821,11 @@ def esquecer_porticos() -> None:
     _PORTICOS.clear()
 
 
-def portico_para_consulta(projeto, edificio, quem: str = "visualizador", processos: int | None = None):
+def portico_para_consulta(projeto, edificio, quem: str = "visualizador", processos: int | None = None, checar=None):
     """(snapshot, resultados, combinações, avisos) do pórtico para mostrar os esforços: o guardado, se o modelo não
     mudou; senão resolvido (com `processos` > 2 e grelhas na transferência, as grelhas em processos de trabalho, como
-    no global) e guardado. `processos=None`: os do global (`processos_disponiveis`)."""
+    no global) e guardado. `processos=None`: os do global (`processos_disponiveis`). `checar` (SE.10d): chamada a cada
+    meio segundo enquanto os processos trabalham; a exceção dela os encerra e sobe."""
     from estructo.aplicacoes import pilares_do_modelo as pm
     chave = chave_do_portico(projeto, edificio)
     guardado = _guardado(projeto, edificio, chave)
@@ -830,7 +837,7 @@ def portico_para_consulta(projeto, edificio, quem: str = "visualizador", process
     if processos > 2:
         from estructo.analitico import grelha
         if grelha.grelhas_da_transferencia(edificio):
-            portico = _portico_em_processos(projeto, edificio, processos)
+            portico = _portico_em_processos(projeto, edificio, processos, checar)
     if portico is None:
         portico = pm.portico_resolvido(projeto, edificio, quem, extras=False)
     guardar_portico(chave, portico)
@@ -862,13 +869,21 @@ def portico_transferido(projeto, edificio, processos: int | None = None):
     return getattr(portico, "transferido", None)
 
 
-def _portico_em_processos(projeto, edificio, processos: int):
-    from concurrent.futures import ProcessPoolExecutor
+def _portico_em_processos(projeto, edificio, processos: int, checar=None):
+    from concurrent.futures import ProcessPoolExecutor, wait
     from estructo import processos_trabalho as pt
     from estructo.vigas import processamento as pv
     pt.limitar_fios_de_algebra()
     with ProcessPoolExecutor(processos, initializer=pv.iniciar_processo, initargs=(projeto,)) as ex:
-        return _portico_com_grelhas_em_paralelo(ex, edificio, extras=False).result()
+        futuro = _portico_com_grelhas_em_paralelo(ex, edificio, extras=False)
+        while checar is not None and not futuro.done():
+            try:
+                checar()
+            except BaseException:
+                pt.encerrar_processos(ex)
+                raise
+            wait([futuro], timeout=0.5)
+        return futuro.result()
 
 
 def _grelhas_em_paralelo(executor, edificio, pavs, checar, avisar, grelhas: dict | None = None) -> dict:
@@ -1002,7 +1017,7 @@ def _pavimento_no_processo(edificio_id, pavimento_id, pronta=None, de_cima=()):
     with grelha.mesas_guardadas():
         if pronta is not None:
             grelha.guardar_grelha(projeto, edificio, pavimento_id, 1, 0, *pronta)
-        for pid, k, nivel, de_uma in de_cima:
+        for (pid, k, nivel), de_uma in _abertas([(g[:3], g[3]) for g in de_cima]):
             grelha.guardar_grelha(projeto, edificio, pid, k, nivel, *de_uma)
         return _compacto(pv.processar_pavimento(projeto, edificio, pavimento_id, servico=False))
 
@@ -1228,13 +1243,13 @@ def _portico_no_processo(edificio_id, prontas=(), extras: bool = True, arquivo: 
         import pickle
         prontas = pickle.loads(prontas)
     with grelha.mesas_guardadas():               # PG.7: as grelhas da transferência leem o mesmo pórtico das mesas
-        for (pav_id, k, nivel), (snap, res) in prontas:
+        for (pav_id, k, nivel), (snap, res) in _abertas(prontas):
             grelha.guardar_grelha(projeto, edificio, pav_id, k, nivel, snap, res)
         prontas = snap = res = None              # PG.55: soltas depois da transferência (`soltar_grelhas`)
 
         def receber():
             if grelhas_em:
-                for (pav_id, k, nivel), (s_, r_) in _esperar_grelhas(grelhas_em):
+                for (pav_id, k, nivel), (s_, r_) in _abertas(_esperar_grelhas(grelhas_em)):
                     grelha.guardar_grelha(projeto, edificio, pav_id, k, nivel, s_, r_)
             if hiperestatico_em:
                 from estructo.lajes import hiperestatico as hp
@@ -1368,7 +1383,9 @@ def _soltar_portico(portico, arquivo) -> bool:
 def _acoes_nas_fundacoes(projeto, edificio, portico, passos) -> dict:
     """PG.64 (24/12/2026): {passo: o que ele lê do pórtico} das fundações do plano, com o pórtico ainda na memória e a 2ª
     ordem dos pilares já feita (a mesma conta, que cada fundação repetia depois de reler o pórtico). A que falha fica de
-    fora: o passo dela relê o pórtico e o erro sai nele, como antes."""
+    fora: o passo dela relê o pórtico e o erro sai nele, como antes. PG.75: o radier lê a laje inteira dentro do pórtico, não
+    só a base dos pilares; como leva poucos segundos com a 2ª ordem pronta, sai daqui já dimensionado (sem isso, o passo dele
+    recebia o pórtico vazio e resolvia outro: 601 s e o pico do global na OBRA-7)."""
     from estructo.fundacoes.blocos import processamento as pb
     from estructo.fundacoes.estacas import broca_carga as bcg
     from estructo.fundacoes.sapatas import processamento as ps
@@ -1379,7 +1396,28 @@ def _acoes_nas_fundacoes(projeto, edificio, portico, passos) -> dict:
                 saida[passo] = modulo.acoes_do_portico(projeto, edificio, portico)
             except Exception:                    # noqa: BLE001 (o passo da fundação repete a conta e mostra o erro)
                 pass
+    if RADIER in passos:
+        from estructo.fundacoes import radier
+        try:
+            saida[RADIER] = radier.processar(projeto, edificio, portico=portico)
+        except Exception:                        # noqa: BLE001 (o passo do radier repete a conta e mostra o erro)
+            pass
     return saida
+
+
+def _recalques_do_edificio(projeto, edificio, portico, r) -> None:
+    """SE.10: a bacia de recalques do edifício só com sapatas (e radier), que não muda o pórtico. Com blocos sobre estacas ou tubulões ela sai da janela da
+    interação, que resolve o edifício com eles."""
+    from estructo.fundacoes.interacao import bacia, modelo_conjunto
+    if modelo_conjunto.tem_fundacao_profunda(edificio):
+        return
+    try:
+        modelo = modelo_conjunto.calcular(projeto, edificio, lambda _p, _e: portico)
+        if modelo.rasas:
+            bacia.dos_pilares(modelo)
+        r.recalques = modelo
+    except Exception as erro:                    # noqa: BLE001 (a bacia não derruba o dimensionamento das sapatas)
+        r.avisos_portico.append(f"bacia de recalques não calculada ({erro})")
 
 
 class GrelhaPronta:
@@ -1398,14 +1436,92 @@ class GrelhaPronta:
         return iter(pickle.loads(self.dados))
 
 
+class GrelhaRepetida:
+    """PG.74 (24/12/2026): a grelha de um andar igual a outro de baixo da mesma planta (`analitico.grelha_repetida`), no
+    lugar da `GrelhaPronta`: o processo de trabalho devolve só a ocorrência `de`, e o principal põe em `base` a
+    `GrelhaPronta` dela (`_com_a_de_origem`). Aberta, dá o mesmo par."""
+    __slots__ = ("de", "ocorrencia", "z", "base")
+
+    def __init__(self, de: int, ocorrencia: int, z: float):
+        self.de, self.ocorrencia, self.z, self.base = de, ocorrencia, z, None
+
+    @property
+    def n_barras(self) -> int:
+        return self.base.n_barras
+
+    def da(self, snap, resultados) -> tuple:
+        from estructo.analitico import grelha_repetida as gr
+        nova = gr.copia(snap, self.ocorrencia, self.z)
+        return nova, {caso: gr.do_resultado(r, nova) for caso, r in resultados.items()}
+
+    def __iter__(self):
+        return iter(self.da(*self.base))
+
+
+def _abertas(prontas):
+    """PG.74: [(chave, (grelha, {caso: resultado}))] das `prontas` [(chave, par ou grelha empacotada)], com cada grelha de
+    origem aberta uma vez só: os andares iguais dividem os números dela na memória."""
+    origens = {id(g.base) for _c, g in prontas if isinstance(g, GrelhaRepetida)}
+    feitas: dict = {}
+    for chave, g in prontas:
+        repetida = isinstance(g, GrelhaRepetida)
+        base = g.base if repetida else g
+        if id(base) not in origens:
+            yield chave, tuple(g)
+            continue
+        if id(base) not in feitas:
+            feitas[id(base)] = tuple(base)
+        yield chave, (g.da(*feitas[id(base)]) if repetida else feitas[id(base)])
+
+
+def _com_a_de_origem(lista, futs) -> list:
+    """PG.74: os futuros das grelhas da transferência (`futs`, na ordem de `lista`) para quem as espera: o do andar
+    repetido termina quando a grelha de origem também terminou, já com ela. A falha da origem é a dele."""
+    from concurrent.futures import Future
+    por_chave = dict(zip(lista, futs))
+
+    def ligar(chave, fut) -> Future:
+        externo: Future = Future()
+
+        def por(valor=None, erro=None):
+            try:
+                externo.set_exception(erro) if erro is not None else externo.set_result(valor)
+            except Exception:                    # noqa: BLE001 (cancelado no meio)
+                pass
+
+        def pronta(f):
+            try:
+                r = f.result()
+            except BaseException as erro:        # noqa: BLE001 (vai a quem espera a grelha)
+                return por(erro=erro)
+            if not isinstance(r, GrelhaRepetida):
+                return por(r)
+
+            def com_a_base(f_base):
+                try:
+                    r.base = f_base.result()
+                except BaseException as erro:    # noqa: BLE001
+                    return por(erro=erro)
+                por(r)
+            por_chave[(chave[0], r.de, chave[2])].add_done_callback(com_a_base)
+        fut.add_done_callback(pronta)
+        return externo
+    return [ligar(c, f) if c[1] > 1 else f for c, f in zip(lista, futs)]
+
+
 @_pt.soltando_memorias
 def _grelha_no_processo(edificio_id, pavimento_id, ocorrencia, nivel):
-    """PG.16: uma grelha da transferência (carregada e com os casos resolvidos) num processo de trabalho."""
+    """PG.16: uma grelha da transferência (carregada e com os casos resolvidos) num processo de trabalho. PG.74: a do
+    andar igual a um de baixo volta como `GrelhaRepetida`, sem ser gerada."""
     from estructo.analitico import grelha
+    from estructo.analitico import grelha_repetida as gr
     from estructo.vigas import processamento as pv
     projeto = pv._PROJETO_DO_PROCESSO
     edificio = next(e for e in projeto.edificios if e.id == edificio_id)
     with grelha.mesas_guardadas():
+        de = gr.representante_no_processo(projeto, edificio, pavimento_id, ocorrencia, nivel)
+        if de != ocorrencia:
+            return GrelhaRepetida(de, ocorrencia, gr.cota(edificio, pavimento_id, ocorrencia))
         return GrelhaPronta(*grelha.resolver_grelha_completa(projeto, edificio, pavimento_id, ocorrencia, nivel))
 
 
@@ -1427,7 +1543,7 @@ def _hiperestatico_no_processo(edificio_id, pavimento_id, prontas, saida: str):
         with open(prontas, "rb") as f:
             prontas = pickle.load(f)
     with grelha.mesas_guardadas():
-        for (pav_id, k, nivel), (snap, res) in prontas:
+        for (pav_id, k, nivel), (snap, res) in _abertas(prontas):
             grelha.guardar_grelha(projeto, edificio, pav_id, k, nivel, snap, res)
         prontas = snap = res = None
         pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
@@ -1511,7 +1627,7 @@ def _portico_com_grelhas_em_paralelo(ex, edificio, extras: bool = True, ex_porti
     from concurrent.futures import Future
     from estructo.analitico import grelha
     lista = grelha.grelhas_da_transferencia(edificio)
-    futs = [ex.submit(_grelha_no_processo, edificio.id, *g) for g in lista]
+    futs = _com_a_de_origem(lista, [ex.submit(_grelha_no_processo, edificio.id, *g) for g in lista])
     externo: Future = Future()
     externo.grelhas = dict(zip(lista, futs))     # PG.23: as plantas das vigas esperam a delas e a recebem pronta
 

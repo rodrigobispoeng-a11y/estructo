@@ -39,11 +39,14 @@ CAMADAS: dict[str, tuple[str, tuple[float, float, float]]] = {
     "diafragma": ("Diafragma", (0.55, 0.75, 0.55)),
     "muros": ("Cascas do muro", (0.40, 0.78, 0.74)),
 }
+# SE.7c: do pórtico com a fundação, que só o visualizador de esforços mostra (ficam fora da lista de camadas)
+CORES_FUNDACAO = {"estaca": (0.80, 0.62, 0.42), "bloco": (0.62, 0.64, 0.67)}
 LIGADAS_PADRAO = frozenset({"laje", "viga", "pilar", "rigido", "elo", "apoios", "cargas", "diafragma", "muros"})
 # cubo dos apoios elásticos no visualizador de esforços, como no TQS V26 (cor medida nos pilares da grelha, captura
 # 01: ~(205, 158, 100); pedido do Eng. Rodrigo, 28/11/2026 10h17: «cubos com transparência como no TQS»)
 COR_CUBO_MOLA_TQS = (235 / 255, 208 / 255, 165 / 255)   # bege claro (pedido de 28/11 10h33)
 OPACIDADE_CUBO_MOLA_TQS = 0.45
+COR_MOLA_SOLO = (0.92, 0.30, 0.26)      # SE.7d: a mola do solo em ziguezague vermelho, como no programa de referência
 COR_APOIO_MURO = (0.40, 0.78, 0.74)     # S.7a: apoio no topo do muro não integrado, na cor das cascas do muro
 OPACIDADE_MURO = 0.35
 SOLIDOS = (("Sólido desligado", "desligado"), ("Sólido transparente", "transparente"), ("Sólido normal", "normal"))
@@ -67,6 +70,20 @@ class OpcoesVista:
     tipos_apoio: set | None = None   # só estes tipos de vínculo (engaste, articulado, mola, apoio_z, ...); None = todos
     direcoes: set | None = None      # só barras nestas direções (X, Y, Z, outras); None = todas
     molas_em_cubo: bool = False      # visualizador de esforços: mola como cubo bege translúcido (TQS)
+
+
+def mola_do_solo(p, lado: float) -> list[tuple]:
+    """SE.7d: os segmentos do símbolo da mola do solo num nó de estaca: um ziguezague horizontal e um vertical, que saem do nó, com um traço na
+    ponta fixa, e um círculo no nó (no plano xz)."""
+    x, y, z = p
+    fio = [(0.0, 0.0), (0.2, 0.0), (0.275, 0.14), (0.425, -0.14), (0.575, 0.14), (0.725, -0.14), (0.8, 0.0), (1.0, 0.0)]     # (ao longo, atravessado)
+    c = 2.2 * lado
+    saida = []
+    for ponto in (lambda s, t: (x + s * c, y, z + t * c), lambda s, t: (x + t * c, y, z - s * c)):
+        saida += [(ponto(*a), ponto(*b)) for a, b in zip(fio, fio[1:])]
+        saida.append((ponto(1.0, -0.14), ponto(1.0, 0.14)))
+    volta = [(x + 0.22 * lado * math.cos(k * math.pi / 5), y, z + 0.22 * lado * math.sin(k * math.pi / 5)) for k in range(11)]
+    return saida + list(zip(volta, volta[1:]))
 
 
 def _cubos_tqs(ator):
@@ -148,12 +165,13 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
             faces = ator_de(poly, CAMADAS["muros"][1], iluminado=True)
             faces.GetProperty().SetOpacity(OPACIDADE_MURO)
             saida["muros"] = [faces, linhas(arestas, CAMADAS["muros"][1], 1.0)]
-    for tipo in ("laje", "viga", "pilar", "rigido", "elo"):
+    for tipo in ("laje", "viga", "pilar", "rigido", "elo", *CORES_FUNDACAO):
         if tipo in opcoes.camadas:
             seg = [(t.a, t.b) for t in cena.tracos if t.tipo == tipo and t.elemento_id not in ocultos
                    and (opcoes.direcoes is None or direcao(t.a, t.b) in opcoes.direcoes)]
             if seg:
-                saida[tipo] = [linhas(seg, CAMADAS[tipo][1], 2.5 if tipo in ("viga", "pilar") else 1.5)]
+                cor = CORES_FUNDACAO[tipo] if tipo in CORES_FUNDACAO else CAMADAS[tipo][1]
+                saida[tipo] = [linhas(seg, cor, 2.5 if tipo in ("viga", "pilar", "estaca", "bloco") else 1.5)]
     if "nos" in opcoes.camadas and cena.marcas:
         pts, cel = vtkPoints(), vtkCellArray()
         for m in cena.marcas:
@@ -164,7 +182,7 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
         poly.SetVerts(cel)
         saida["nos"] = [ator_de(poly, CAMADAS["nos"][1], pontos=max(2.0, 4.0 * opcoes.escala))]
     if "apoios" in opcoes.camadas:
-        cubos, esferas, muro = [], [], []
+        cubos, esferas, muro, do_solo = [], [], [], []
         for ap in cena.apoios:
             if ap.elemento_id in ocultos:
                 continue
@@ -177,6 +195,8 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
                 f.SetZLength(lado * 0.25)
                 f.SetCenter(ap.p[0], ap.p[1], ap.p[2] - lado * 0.125)
                 muro.append(f)
+            elif ap.tipo == "mola" and opcoes.molas_em_cubo and ":estaca:" in ap.elemento_id:      # SE.7d
+                do_solo += mola_do_solo(ap.p, lado)
             elif ap.tipo == "mola" and opcoes.molas_em_cubo:
                 f = vtkCubeSource()
                 for setar in (f.SetXLength, f.SetYLength, f.SetZLength):
@@ -201,6 +221,8 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
             ([_cubos_tqs(solidos(esferas, COR_CUBO_MOLA_TQS)) if opcoes.molas_em_cubo
               else solidos(esferas, (0.95, 0.75, 0.35))] if esferas else []) + \
             ([solidos(muro, COR_APOIO_MURO)] if muro else [])
+        if do_solo:                             # camada à parte: as setas das reações entram no lugar dela
+            saida["molas_solo"] = [linhas(do_solo, COR_MOLA_SOLO, 1.8)]
     elemento_da_barra = {t.barra_id: t.elemento_id for t in cena.tracos}
     elemento_da_barra.update({p.casca_id: p.elemento_id for p in cena.paineis})
     triedros = [t for t in cena.triedros if elemento_da_barra.get(t.barra_id) not in ocultos]
@@ -232,7 +254,7 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
         a.GetProperty().SetOpacity(0.6)
         saida["diafragma"] = [a]
     if nomes and opcoes.nomes:
-        saida.update(atores_de_nomes(va.rotulos(cena, nomes, tuple(t for t, _r in NOMES if t in opcoes.nomes),
+        saida.update(atores_de_nomes(va.rotulos(cena, nomes, tuple(t for t in (*dict(NOMES), "estaca") if t in opcoes.nomes),
                                                 frozenset(ocultos)), opcoes.texto, cores_nomes))
     for lista in saida.values():
         for a in lista:
@@ -249,7 +271,7 @@ def atores_de_nomes(rotulos, tamanho: int, cores: dict[str, tuple] | None = None
     from vtkmodules.vtkRenderingLabel import vtkLabelPlacementMapper, vtkPointSetToLabelHierarchy
 
     saida = {}
-    for tipo, _r in NOMES:
+    for tipo in (*dict(NOMES), "estaca"):
         do_tipo = [r for r in rotulos if r.tipo == tipo]
         if not do_tipo:
             continue
@@ -268,7 +290,7 @@ def atores_de_nomes(rotulos, tamanho: int, cores: dict[str, tuple] | None = None
         hier.SetLabelArrayName("nome")
         tp = hier.GetTextProperty()
         tp.SetFontSize(int(tamanho))
-        tp.SetColor(*(cores or {}).get(tipo, CAMADAS[tipo][1]))
+        tp.SetColor(*(cores or {}).get(tipo) or (CORES_FUNDACAO.get(tipo) or CAMADAS[tipo][1]))
         tp.BoldOn()
         tp.ShadowOn()
         tp.SetJustificationToCentered()
@@ -347,7 +369,7 @@ class VistaAnalitica3D(Vista3D):
         if self.cena_analitica is None:
             return None
         import numpy as np
-        tipos = {t for t in ("laje", "viga", "pilar") if t in self.opcoes.camadas}
+        tipos = {t for t in ("laje", "viga", "pilar", "estaca") if t in self.opcoes.camadas}
         tracos = [t for t in self.cena_analitica.tracos if t.tipo in tipos and t.elemento_id not in self.opcoes.ocultos]
         if not tracos:
             return None
@@ -383,7 +405,7 @@ class VistaAnalitica3D(Vista3D):
         """O caminho de antes do VE.6 (um `pixel_do_ponto` por ponta): oráculo do teste."""
         if self.cena_analitica is None:
             return None
-        tipos = {t for t in ("laje", "viga", "pilar") if t in self.opcoes.camadas}
+        tipos = {t for t in ("laje", "viga", "pilar", "estaca") if t in self.opcoes.camadas}
         melhor = None
         for t in self.cena_analitica.tracos:
             if t.tipo not in tipos or t.elemento_id in self.opcoes.ocultos:

@@ -314,7 +314,6 @@ def kv_calibrated(settlement: dict, B: float, L: float, points: np.ndarray,
 
 # ---------------------------------------------------------------- adensamento primário (1.1.1)
 
-CAMPOS_ADENSAMENTO = ('Cc', 'Cr', 'e0', 'sigma_p')
 FONTE_ADENSAMENTO = ('Adensamento primário unidimensional de Terzaghi por subcamadas (Das, Fundamentos de '
                      'engenharia geotécnica, cap. 11; Velloso & Lopes, 2010): ρ = H/(1 + e0)·[Cr·log(σ′vm/σ′v0) '
                      '+ Cc·log(σ′vf/σ′vm)], só o trecho de recompressão quando σ′vf ≤ σ′vm; Δσ sob o centro da '

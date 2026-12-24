@@ -126,7 +126,7 @@ TEXTURAS = ("Nenhuma", "Concreto liso", "Concreto aparente", "Concreto granular"
 GRUPOS = ("Pilares", "Vigas", "Lajes", "Escadas", "Fundações", "Contenções")
 GRUPO_DO_TIPO = {
     "Pilar": "Pilares", "Viga": "Vigas", "Capa": "Vigas", "Consolo": "Pilares", "Laje": "Lajes", "Enchimento": "Lajes", "Cubeta": "Lajes",
-    "Escada": "Escadas", "Bloco": "Fundações", "Estaca": "Fundações", "Sapata": "Fundações",
+    "Escada": "Escadas", "Bloco": "Fundações", "Estaca": "Fundações", "Sapata": "Fundações", "Tubulão": "Fundações",
     "VigaAlavanca": "Fundações", "Muro": "Contenções", "Cortina": "Contenções", "Parede": "Contenções",
 }
 # cores amostradas da prancha 001 do escritório (PDF, 150 dpi): topo do concreto #D4D4BF, faces laterais #9F9F9F e

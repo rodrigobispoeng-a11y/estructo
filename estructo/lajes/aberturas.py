@@ -108,15 +108,6 @@ def armar_nervura(b: float, h: float, comprimento: float, md_pos: float, md_neg:
     return a
 
 
-def esforcos_da_nervura(proc, laje_id: str, retangulo, direcao: str) -> tuple[float, float, float]:
-    """(Md+, Md−, Vd) de ELU nas barras da grelha da laje dentro do `retangulo` que correm na `direcao` (ao longo da
-    nervura); M+ traciona embaixo (M = −My, como em `lajes.esforcos`)."""
-    x0, x1 = min(q[0] for q in retangulo), max(q[0] for q in retangulo)
-    y0, y1 = min(q[1] for q in retangulo), max(q[1] for q in retangulo)
-    return envoltoria(esforcos_das_barras(proc, laje_id, direcao, dentro=lambda p: x0 - 1e-6 <= p[0] <= x1 + 1e-6
-                                          and y0 - 1e-6 <= p[1] <= y1 + 1e-6).values())
-
-
 def envoltoria(esforcos) -> tuple[float, float, float]:
     """O maior de cada um dos (Md+, Md−, Vd)."""
     mp = mn = v = 0.0

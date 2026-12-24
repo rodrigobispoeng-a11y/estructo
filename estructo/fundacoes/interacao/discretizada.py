@@ -81,7 +81,7 @@ class Subestrutura:
     def __init__(self, estacas, no: tuple[float, float, float], z: float):
         if not estacas:
             raise ValueError("A fundação não tem estacas.")
-        self.estacas, self.no = tuple(estacas), tuple(no)
+        self.estacas, self.no, self.z = tuple(estacas), tuple(no), float(z)
         if any(max(max(n.kh, n.kr) for n in e.fuste.nos) <= 0.0 or max(n.kz for n in e.fuste.nos) <= 0.0 for e in estacas):
             raise ValueError("Há fuste sem mola vertical ou horizontal do solo: a fundação não se sustenta.")
         self._braco = max(1.0, *(float(np.hypot(e.x - no[0], e.y - no[1])) for e in estacas))
@@ -113,14 +113,26 @@ class Subestrutura:
         firmes = vetores[:, ~livres]
         return firmes @ ((firmes.T @ q) / valores[~livres]) / d
 
-    def esforcos(self, deslocamentos) -> list[EsforcosFuste]:
-        """Os esforços em cada fuste para os deslocamentos do nó (m e rad), na ordem das estacas."""
+    def _planos(self, deslocamentos) -> list[tuple[np.ndarray, list[np.ndarray]]]:
+        """[(recalque por nó, [u e θ = du/dz por nó, alternados, nos planos xz e yz])] de cada fuste."""
         saida = []
         for e, (t, _cabeca, resto_a, resto_f) in zip(self.estacas, self._partes):
             c = t @ np.asarray(deslocamentos, dtype=float)
-            w = np.concatenate((c[4:5], resto_a @ c[4:5]))
             planos = [np.concatenate((c[i:i + (2 if e.engastada else 1)], resto_f @ c[i:i + (2 if e.engastada else 1)]))
                       for i in (0, 2)]
+            saida.append((np.concatenate((c[4:5], resto_a @ c[4:5])), planos))
+        return saida
+
+    def deslocamentos_dos_nos(self, deslocamentos) -> list[np.ndarray]:
+        """SE.7c: os seis deslocamentos globais (n × 6: UX, UY, UZ, RX, RY, RZ) dos nós de cada fuste. O RZ é o do bloco: não há torção."""
+        giro = float(np.asarray(deslocamentos, dtype=float)[5])
+        return [np.column_stack((x[::2], y[::2], -w, y[1::2], -x[1::2], np.full(len(w), giro)))
+                for w, (x, y) in self._planos(deslocamentos)]
+
+    def esforcos(self, deslocamentos) -> list[EsforcosFuste]:
+        """Os esforços em cada fuste para os deslocamentos do nó (m e rad), na ordem das estacas."""
+        saida = []
+        for e, (w, planos) in zip(self.estacas, self._planos(deslocamentos)):
             zs = np.array([no.z for no in e.fuste.nos])
             hs = np.diff(zs)
             cortantes, momentos = zip(*(_vm(e.fuste.ei, hs, p) for p in planos))

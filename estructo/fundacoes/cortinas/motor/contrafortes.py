@@ -19,7 +19,6 @@ FONTE_LAJE = 'Haste: placa (Domingues, 1997). Talão: laje isostática (Molitern
 FONTE_T = 'NBR 6118:2026, 14.6.2.2, 17.2, 17.4 (modelo I), 18.3'
 N_NIVEIS = 11
 FAIXA_USUAL = (.4, .85)       # espaçamento/H: dos exemplos de Moliterno (3,00/7,00 e 4,00/5,65) e Domingues (3,50/4,20), não é limite: só aviso (D-176)
-COBRIMENTO_RASGO = .03
 
 
 def ativo(segment):
@@ -412,7 +411,6 @@ def verificar(segment, checks, avisos):
         if pior is None or crit > pior[0] + 1e-12 or (crit >= pior[0] - 1e-12 and pd_ > pior[1]):
             pior = (crit, pd_, y, t_, gn_)
     _, pd, y0, t0, gn = pior
-    pf = pressao_faixa(cargas, y0 + 1e-6 if y0 < H else y0 - 1e-6, ff)
     # camadas: o pico fica na interface, fora das cotas regulares
     for (yi, _) in cargas['diagramas']['com_sobrecarga']:
         if hb < yi < H:
@@ -421,11 +419,10 @@ def verificar(segment, checks, avisos):
                 t_i = ES.espessura_fuste(sec, yi)
                 if t_i <= t0 + 1e-9 or p_i * (t0 / t_i) > pd:
                     pd, y0, t0 = p_i, yi, t_i
-                    pf = pressao_faixa(cargas, yi, ff)
                     gn = D.gamma_n_balanco(t0) if t0 < .19 else 1.
     d_s = t0 - float(m['cover_soil']) - fv_s - bar_h['diameter'] / 2000.
     d_l = t0 - float(m['cover_free']) - fv_l - bar_h['diameter'] / 2000.
-    ms, mf = momentos_faixa(pd, s), momentos_faixa(pf, s)
+    ms = momentos_faixa(pd, s)
     # placa com as pressões reais, de rigidez constante; d e h pela cota que governa. Interno, largura s; extremo, o balanço de s/2, que `posicoes` deixa nas pontas, com o lado da ponta livre. Governa o maior
     Ly = H - hb
     plc = lambda fat, Lx, lado: PL.resolver(Lx, Ly, lambda v: pressao_faixa(cargas, min(hb + max(v, 1e-6), H - 1e-6), fat), lado_esq=lado)

@@ -188,3 +188,29 @@ def test_armadura_e_relatorio(app, tmp_path):
     assert "TQS" not in texto
     j.voltas.setValue(3)
     assert not j.botao_relatorio.isEnabled()
+
+
+def test_tensoes_e_bacia_nas_abas(app):
+    """SE.8b: as duas abas só calculam à vista e seguem a estaca, a combinação e as molas escolhidas."""
+    from estructo.fundacoes.interacao import bacia as ba
+    from estructo.fundacoes.interacao import tensoes as te
+    _ed, _projeto, j = janela()
+    j.processar()
+    [e] = j.modelo.elementos
+    assert j.tabela_tensoes.rowCount() == 0 and j.bacia.pilares.rowCount() == 0
+    j.abas.setCurrentWidget(j.aba_tensoes)
+    j.tabela_estacas.selectRow(2)
+    t = te.da_estaca(j.modelo, e.id, 2)
+    assert j.tabela_tensoes.rowCount() == len(t.trechos) + 1 and e.estacas[2].nome in j.texto_tensoes.text()
+    assert linha(j.tabela_tensoes, 0)[2] == un.formatar_numero(t.trechos[0].atrito / KN_POR_TF, 2)
+    j.abas.setCurrentWidget(j.bacia)
+    b = ba.calcular(j.modelo)
+    assert linha(j.bacia.pilares, 0)[:3] == ["P1", "B1 (bloco)", un.formatar_numero(1000 * b.pilares[0].ponto.w, 1)] and j.bacia.distorcoes.rowCount() == 0
+    assert j.bacia.mapa.maximo == pytest.approx(1000 * b.maximo)
+    j.combinacao.setCurrentIndex(j.combinacao.findData("ELU2"))
+    assert "Na ELU2" in j.bacia.texto.text() and j.bacia.mapa.maximo == pytest.approx(1000 * ba.calcular(j.modelo, "ELU2").maximo)
+    j.resize(1300, 800)
+    j.grab()
+    j.modelo = None
+    j._mostrar()
+    assert j.bacia.pilares.rowCount() == 0 and j.bacia.mapa.radier is None

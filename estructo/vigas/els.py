@@ -41,7 +41,7 @@ LIMITES_FLECHA = {
     500: ("ℓ/500 ≤ 10 mm (alvenaria, caixilhos e revestimentos)", 1.0),
 }
 # coeficiente de aderência η1 da barra tracionada (9.3.2.1)
-# CA-60 com 1,0 (liso), a hipótese conservadora de `concreto.ancoragem` (D-572); o app usava 1,4 (entalhado)
+# CA-60 com 1,4 (entalhado, o do escritório), de `concreto.ancoragem` (D-572)
 ETA1 = {a: anc.ETA1[a] for a in ("CA-50", "CA-60")}
 # carga uniforme: a = β·Ma·ℓ²/EI, com Ma o momento do vão (ou do engaste no balanço) (D23)
 BETA = {
@@ -295,11 +295,6 @@ class Flecha:
         return bool(self.apoios)
 
     @property
-    def a_vao(self) -> float:
-        """av: trecho de momentos positivos (cm)."""
-        return self.vao - sum(t.comp for t in self.apoios)
-
-    @property
     def compensavel(self) -> bool:
         """A contraflecha compensa a flecha nos limites ℓ/250 e ℓ/350 (Tabela 13.3, nota b e
         Nota 4); o ℓ/500 é do deslocamento após a construção da parede e não é compensado."""
@@ -334,10 +329,6 @@ class Flecha:
         return self.m > self.mr
 
     @property
-    def delta_xi(self) -> float:
-        return 2.0 - self.xi_t0
-
-    @property
     def at(self) -> float:
         return self.ai * (1.0 + self.alpha_f)
 
@@ -354,12 +345,6 @@ class Flecha:
     def contraflecha(self) -> tuple[float, float]:
         """Faixa sugerida para a contraflecha: ai ≤ a0 ≤ ai·(1 + αf/2) (Bastos, Eq. 84)."""
         return self.ai, self.ai * (1.0 + self.alpha_f / 2.0)
-
-    @property
-    def beta_txt(self) -> str:
-        if self.beta_cargas:
-            return f"{self.beta:.5f}".replace(".", ",") + ", da deformada das cargas"
-        return BETA[self.esquema][1]
 
 
 def _br(v: float, casas: int = 2) -> str:
@@ -446,15 +431,3 @@ class Vibracao:
     @property
     def ok(self) -> bool:
         return self.f > 1.2 * self.f_crit and self.f >= 3.0
-
-
-def flecha_aplicavel(esquema: str, positivo: bool) -> str | None:
-    """None se o sinal do momento combina com o esquema; senão, o motivo (D23)."""
-    if esquema == "balanco" and positivo:
-        return ("No balanço a flecha usa o momento negativo do engaste: informe Mk negativo "
-                "(face superior tracionada).")
-    if esquema != "balanco" and not positivo:
-        return ("A flecha usa o momento positivo do vão: com Mk negativo (seção de apoio) só a "
-                "fissuração é verificada. Para a flecha, calcule a seção do meio do vão ou "
-                "escolha o tramo em balanço.")
-    return None

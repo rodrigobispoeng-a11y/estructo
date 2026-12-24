@@ -55,7 +55,6 @@ NIVEIS_DO_TIPO = {
 }
 # campos do par topo/fundo dos elementos «de contenção» (muro e cortina): (nível do fundo, campo da altura)
 FUNDO_DO_TIPO = {"Muro": ("nivel_base", "altura"), "CortinaEstacas": ("nivel_escavacao", "altura_escavacao")}
-CAMPOS_NIVEL = tuple(n for pares in NIVEIS_DO_TIPO.values() for n, _ in pares)
 
 
 def _tipo(obj: Any) -> str:

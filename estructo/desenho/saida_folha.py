@@ -1059,7 +1059,30 @@ def _desenhar_pdf(dxf, caminho, largura: float, altura: float, titulo: str, crit
     c.setCreator("Estructo")
     desenhar_no_canvas(c, dxf, criterios, cinzas)
     c.showPage()
+    _comprimir_paginas(c)
     c.save()
+
+
+# EM.30 (24/12/2026): o desenho da garagem da OBRA-7 são 15 MB de texto no PDF, e comprimi-lo no nível padrão (6) levava
+# 1,2 s; no 4 leva 0,3 s com 10 % a mais. Sem o ASCII85 do reportlab (que só serve a meio de transporte de 7 bits e aumenta
+# o arquivo em 25 %), o PDF ainda sai ~10 % menor que antes. O conteúdo da página é o mesmo.
+NIVEL_COMPRESSAO_PDF = 4
+
+
+class _Comprimir:
+    pdfname = "FlateDecode"
+
+    def encode(self, texto):
+        import zlib
+        return zlib.compress(texto.encode("utf-8") if isinstance(texto, str) else texto, NIVEL_COMPRESSAO_PDF)
+
+
+def _comprimir_paginas(canvas) -> None:
+    """O conteúdo de cada página já com o filtro dela, no lugar do padrão do reportlab (`PDFPage.check_format`)."""
+    from reportlab.pdfbase.pdfdoc import PDFStream
+    for pagina in canvas._doc.Pages.pages:
+        if pagina.stream and not pagina.Contents:
+            pagina.Contents = PDFStream(content=pagina.stream, filters=[_Comprimir()])
 
 
 SEMENTE_HACHURA_PDF = 6118          # EM.8: o sorteio do ezdxf nas hachuras com padrão, o mesmo em toda emissão

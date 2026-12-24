@@ -61,7 +61,7 @@ def _sem_revisao(dados: dict, copiar: bool = True) -> dict:
     elementos = list(e.get("pilares", []))
     for pav in e.get("pavimentos", []):
         for nome in ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "escadas", "blocos", "muros", "sapatas",
-                     "vigas_alavanca", "cortinas", "sondagens", "consolos"):
+                     "tubuloes", "vigas_alavanca", "cortinas", "sondagens", "consolos"):
             elementos += pav.get(nome, [])
     for x in elementos:
         x.pop("revisao", None)
@@ -79,10 +79,12 @@ def _sem_revisao(dados: dict, copiar: bool = True) -> dict:
     e["pilares"] = sorted(e.get("pilares", []), key=lambda d: d["id"])
     for pav in e.get("pavimentos", []):
         for nome in ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "escadas", "blocos", "muros", "sapatas",
-                     "vigas_alavanca", "cortinas", "sondagens", "consolos"):
+                     "tubuloes", "vigas_alavanca", "cortinas", "sondagens", "consolos"):
             pav[nome] = sorted(pav.get(nome, []), key=lambda d: d["id"])
         if not pav["consolos"]:                              # P.12e1c: o hash do edifício sem consolo não muda
             del pav["consolos"]
+        if not pav["tubuloes"]:                              # SE.6b1: nem o do edifício sem tubulão
+            del pav["tubuloes"]
     return _numeros(dados)
 
 

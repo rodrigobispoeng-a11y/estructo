@@ -153,7 +153,6 @@ def console_da_linha(x, a, xt, lint, tol=1e-9):
 
 
 # ============================================================================ trecho
-COMPRIMENTO_PADRAO = 4.0       # m — valor inicial editável (hipótese de valor usual, não normativo; D-56)
 # item 8.34a (decisão do engenheiro de 2026-10-28, D-148): folga padronizada entre a face da estaca
 # e a face do bloco, na frente e no tardoz, e distância mínima entre eixos das duas linhas
 FOLGA_FACE_ESTACA = 0.10       # m
@@ -196,41 +195,6 @@ def checar_e_minimo(D, B):
         raise ValueError(f'distância entre eixos das estacas e = B − Ø − 0,20 = {_n(e)} m menor que '
                          f'2,5·Ø = {_n(em)} m (Ø {_n(D)} m): use B ≥ {_n(B_minimo(D))} m ou e ≥ '
                          f'{_n(em)} m (folga de 10 cm entre a face da estaca e a do bloco — D-148).')
-
-
-def espacamentos_das_linhas(pl):
-    """Espaçamento ao longo do muro de cada linha: {'da frente': s_f, 'do tardoz': s_b}
-    (`spacing_front`/`spacing_back` None = `spacing`)."""
-    s = pl.get('spacing')
-    return {'da frente': s if pl.get('spacing_front') is None else pl['spacing_front'],
-            'do tardoz': s if pl.get('spacing_back') is None else pl['spacing_back']}
-
-
-def checar_s_minimo(D, espacamentos):
-    """Regra de ENTRADA: s >= 2,5·Ø ao longo do muro em cada linha (decisão do engenheiro de
-    2026-10-28 03:25Z, D-148). ValueError com a mensagem; arquivo gravado que viola abre com a
-    verificação `verificar_espacamento_longitudinal` Não atende."""
-    sm = e_minimo(D)
-    iguais = len({s for s in espacamentos.values()}) == 1
-    for nome, s in espacamentos.items():
-        # s < Ø (estacas sobrepostas) fica com a mensagem da validação (`geometria_estacas`)
-        if s is None or not isinstance(s, (int, float)) or s < D - _TOL:
-            continue
-        if s < sm - 1e-6:
-            onde = 'ao longo do muro' if iguais else f'ao longo do muro da linha {nome}'
-            raise ValueError(f'espaçamento {onde} s = {_n(s)} m menor que 2,5·Ø = {_n(sm)} m '
-                             f'(Ø {_n(D)} m): use s ≥ {_n(sm)} m ou reduza Ø (D-148).')
-
-
-def checar_entrada_trecho(segment):
-    """Regras de entrada da tela (B na página Muro; B, e, Ø, espaçamentos e troca para estacas na
-    página Fundação): e >= 2,5·Ø (`checar_e_minimo`) e s >= 2,5·Ø em cada linha
-    (`checar_s_minimo`); nada se a fundação não é em estacas."""
-    f = segment.get('foundation') or {}
-    if f.get('type') == 'piles' and isinstance(f.get('piles'), dict):
-        pl = f['piles']
-        checar_e_minimo(pl['diameter'], segment['section']['B'])
-        checar_s_minimo(pl['diameter'], espacamentos_das_linhas(pl))
 
 
 def geometria_estacas(pl, B):
@@ -688,7 +652,7 @@ def verificar_espacamento_longitudinal(est):
     de cada linha (o real do detalhamento nunca é menor que o nominal sem ficar >= Ø — D-57).
     Atende/Não atende, sem aproveitamento (geometria)."""
     from estructo.fundacoes.muros.motor import estabilidade as _S
-    D, sm = est['diametro'], est['e_min']
+    sm = est['e_min']
     linhas = (('frente', est['s_front']), ('tardoz', est['s_back']))
     ok = all(s >= sm - 1e-6 for _, s in linhas)
     if abs(est['s_front'] - est['s_back']) <= _TOL:

@@ -30,8 +30,9 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   Feito em 24/12/2026: campos no painel da viga, avisos PRE-11 e PRE-12, tarja no detalhe de armadura; D-2787
 - [x] PRE.4c Capa e mesa de solidarização; peça (com a seção e o dente reais) e capa em cores diferentes no 3D
   Feito em 24/12/2026: quatro campos no painel da viga, laje recortada pela peça e pela capa, IFC e viewer; D-2789
-- [ ] PRE.5 Consolo e dente Gerber no lançamento: usa o consolo da P.12e1c (outra frente; não refazer aqui). Viga sobre consolo na
+- [x] PRE.5 Consolo e dente Gerber no lançamento: usa o consolo da P.12e1c (outra frente; não refazer aqui). Viga sobre consolo na
   cota certa; a consistência oferece «criar consolo», «mover a viga» ou «criar dente Gerber»
+  _Conferido no código em 24/12/2026 (auditoria): PRE.5a a PRE.5c (#2143) e consolo do P.12e1c (#2138)._
   - [x] PRE.5a Cota da viga no apoio, sem o consolo: a consistência acha a viga fora da cota no topo do pilar e a corrige (mover a viga, dente Gerber ou
     topo do pilar), e diz o nível do consolo que falta
     Feito em 24/12/2026: D-2830
@@ -74,8 +75,21 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 **E. Produzir e montar**
 
 - [ ] PRE.15 Agrupar peças iguais em fôrma e em armação (VP1, PP1, LP1), com a contagem; reusa «Igualar elementos»
-- [ ] PRE.16 Prancha de fabricação por peça: fôrma e armação lado a lado, consolos, alças, furos, insertos, volume, peso, fck de
-  saque e tabela de ferros
+- [ ] PRE.16 Pranchas de fabricação no formato do TQS (pedido do Eng. Rodrigo, 24/12/2026: «detalhamento de fôrmas e armaduras dos
+  elementos pré-moldados idêntico ao TQS»; passa à frente da fila), em partes:
+- [x] PRE.16a Fôrma: viga em planta, elevação e seção; pilar em pé, em duas vistas, com níveis e cortes; quadro de volume e peso
+  Feito em 24/12/2026: D-2788
+- [x] PRE.16b Armadura do pilar por peça inteira, ao lado da fôrma, com a tabela de ferros (com a parte da PRE.13 de que depende: armadura
+  única, saque e levantamento)
+  Feito em 24/12/2026: D-2820
+- [x] PRE.16c Armadura da viga por peça, com as pontas e o dente (com as partes da PRE.11 e da PRE.12 de que depende)
+  Feito em 24/12/2026: D-2821
+- [x] PRE.16d Consolo na fôrma do pilar: vistas com o que fica atrás tracejado, cotas, nível do topo e um corte por nível de consolos
+  Feito em 24/12/2026: D-2822
+- [x] PRE.16e Dente e apoio da viga pela regra do TQS, com a da NBR 9062 em critério e aviso quando ela pede mais tirante
+  Feito em 24/12/2026: D-2823
+- [x] PRE.16f Vista 3D da peça com alças e centro de gravidade, e estribos e laços um a um na elevação armada da viga
+  Feito em 24/12/2026: D-2824
 - [ ] PRE.17 Planta de montagem por etapa e lista de peças (quantidade, volume, peso, pavimento e etapa), em prancha e em planilha
 - [ ] PRE.18 Peça, grupo e etapa no IFC e no Viewer 3D
 - [ ] PRE.19 `[validação]` Aceite da primeira entrega: EST-PRE-01 do lançamento à emissão, com o placar × TQS e as pranchas

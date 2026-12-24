@@ -451,7 +451,7 @@ class EnchimentosMixin:
                 cursor = tuple(self.ponto_cursor)
                 if self.comando == "cota_continua" and self.cadeia_cota is not None:
                     anterior, posicao, orientacao = self.cadeia_cota
-                    pontos, orientacao = [anterior, cursor, posicao], orientacao
+                    pontos = [anterior, cursor, posicao]
                 else:
                     pontos, orientacao = self.cliques_forma + [cursor], ""
                 g = self.geometria_da_cota(tipo, pontos, orientacao) if len(pontos) == cliques else None

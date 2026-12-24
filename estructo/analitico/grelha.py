@@ -44,6 +44,7 @@ from estructo.analitico import contrato as ct
 from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
 from estructo.analitico.portico import (_SOBREPOSICAO_MINIMA, ROTULA_Y, _abscissa, _acumulados, _deslocamento_lateral,
                                         _eixo_analitico, _encontros_de_vigas, _ponto_em)
+from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
 from estructo.geometria import solidos
@@ -240,6 +241,7 @@ class _Gerador:
         insts = edificio.instancias()
         idx = next(i for i, x in enumerate(insts) if x.pavimento_id == pavimento_id and x.indice == ocorrencia)
         self.inst, self.abaixo = insts[idx], (insts[idx - 1] if idx > 0 else None)
+        # PG.74: o que o gerador ler da ocorrência ou da cota tem de entrar em `grelha_repetida.assinatura`
         self.k = ocorrencia
         self._ligacoes_pre: dict | None = None
         self._laje_na_peca: dict[tuple, int] = {}       # PRE.6b: (viga, nó do apoio) → para que lado dele a laje chega à peça
@@ -911,6 +913,8 @@ class _Gerador:
                 faixa = list(faixas[pilar.id])
                 if pilar.id in estacao_face:
                     s = estacao_face[pilar.id]
+                    if s is None:            # D-1761: a ponta já está apoiada no pilar justaposto mais perto
+                        continue
                     faixa += [s, s]
                 elif not faixa:
                     # D-1526 (OBRA-9, grelha «Pav Superior» do TQS V26 em Modelo IV, apoios 53 e 78 do P26): a viga com o
@@ -1022,7 +1026,11 @@ class _Gerador:
         (D-1424, OBRA-7 V12 de 125 cm na fresta de 3 cm entre o P505 e o P506): dois ou mais na mesma ponta caíam no
         mesmo ponto, e o segundo apoio ficava sem barra (K3-NO-SOLTO); o TQS apoia a V12 em cada pilar num nó próprio do
         eixo (nós 9 e 10 do LDF). Então cada pilar, na ordem dos nomes, fica no vértice do eixo ainda livre mais perto
-        da projeção do centro dele, entre os vértices a até b/2 do pilar (sem vértice livre, a ponta)."""
+        da projeção do centro dele, entre os vértices a até b/2 do pilar.
+
+        D-1761 (OBRA-15, V701/V702 entre o P19 e o P20): sem vértice livre, o pilar não apoia a ponta (None), que já
+        está apoiada num nó próprio do pilar anterior; antes ele ganhava um segundo nó na ponta, sem barra
+        (K3-NO-SOLTO). A ordem é a da distância da ponta ao pilar (o mais perto apoia a ponta) e depois a dos nomes."""
         saida = {}
         acum = _acumulados(eixo)
         for ponta, pilares in pela_face.items():
@@ -1030,11 +1038,16 @@ class _Gerador:
                 saida[pilares[0][0].id] = ponta
                 continue
             usados = set()
-            for pilar, poli, c in sorted(pilares, key=lambda t: (t[0].nome, t[2])):     # desempate pelo nome (D-1226)
+            q_ponta = _ponto_em(eixo, ponta)
+            ordem = sorted(pilares, key=lambda t: (round(_distancia_poligono(q_ponta, t[1]), 3), t[0].nome, t[2]))
+            for pilar, poli, c in ordem:                     # desempate pelo nome (D-1226)
                 proj = _abscissa(eixo, c)
                 livres = [s for s, q in zip(acum, eixo) if round(s, 6) not in usados
                           and _distancia_poligono(q, poli) <= r.b / 2 + 1e-3]
-                s = min(livres, key=lambda t: (abs(t - proj), t)) if livres else ponta
+                if not livres:
+                    saida[pilar.id] = None
+                    continue
+                s = min(livres, key=lambda t: (abs(t - proj), t))
                 usados.add(round(s, 6))
                 saida[pilar.id] = s
         return saida
@@ -5310,13 +5323,19 @@ class _Gerador:
         """SE.5 (D-2819), como o TQS (FOR0002M.GRE do EST-RADIER-EST): a estaca tem nó próprio na posição lançada, só com as molas dela, ligado por
         barras RIGID aos cruzamentos da malha em volta, que continuam com a mola do solo. No próprio cruzamento, as molas dela somam à do solo."""
         from estructo.fundacoes import radier_estacas as res
+        cargas: dict = {}
+        if self.ed.modelo_estrutural != "VI":        # SE.5d (D-2850); no Modelo VI, com as reações do pórtico
+            cargas, aviso = res.cargas_na_grelha(self.projeto, self.ed, self.pav.id, self.k)
+            self.par.update({res.CARGA + e: ct.Parametro(res.CARGA + e, q, res.FONTE_DA_CARGA) for e, q in cargas.items()})
+            if aviso:
+                self.aviso("SE5-ESTACAS", aviso, self.pav.id)
         for dono in sorted(com_mola):
             laje, _k, _c = com_bel[dono]
             r = pt.ler(laje, self.pav.id, self.k)
             if not r.estacas:
                 continue
             try:
-                estacas = res.do_radier(self.projeto, self.ed, self.pav, r, self.z)
+                estacas = res.do_radier(self.projeto, self.ed, self.pav, r, self.z, cargas)
             except ValueError as erro:
                 self.erro("SE5-ESTACAS", f"{laje.nome}: estacas do radier sem as molas ({erro})", laje.id)
                 continue
@@ -5876,6 +5895,11 @@ def _indice_das_bases(bases) -> _IndiceBases:
     return indice
 
 
+# PG.76 (24/12/2026): `_dentro` e `_intervalos` no núcleo compilado (nucleo/src/grelha.rs); None: sem ele, a conta em Python
+_DENTRO_RS = getattr(nucleo.modulo(), "grelha_dentro", None)
+_INTERVALOS_RS = getattr(nucleo.modulo(), "grelha_intervalos", None)
+
+
 def _longe_da_reta(p0, d, poli) -> bool:
     """PG.29 (11/12/2026): todos os vértices do polígono do mesmo lado da reta p0 + t·d, com folga: nenhum lado corta
     a reta nem corre sobre ela, e o `_dentro` daria a lista vazia (o obstáculo não tira nada da linha). A folga
@@ -5890,7 +5914,10 @@ def _longe_da_reta(p0, d, poli) -> bool:
 
 
 def _dentro(p0, d, poli, *, borda: bool, lim=None) -> list[tuple[float, float]]:
-    """Trechos [t0, t1] da reta p0 + t·d dentro do polígono (com a borda, se `borda`), opcionalmente limitados."""
+    """Trechos [t0, t1] da reta p0 + t·d dentro do polígono (com a borda, se `borda`), opcionalmente limitados. PG.76: no
+    núcleo compilado quando existe (igual bit a bit); None dele (coordenada que não é float) cai na conta abaixo."""
+    if _DENTRO_RS is not None and (r := _DENTRO_RS(p0, d, poli, borda, lim)) is not None:
+        return r
     ts = []
     for a, b in zip(poli, poli[1:] + poli[:1]):
         t = _corte_reta(p0, d, a, b)
@@ -5951,8 +5978,12 @@ def _cadeia_sem_coincidentes(cadeia, xyz, apoiados, ativos, tol) -> list[tuple[f
 
 def _intervalos(p0, d, regiao, colados=()) -> list[tuple[float, float]]:
     """Trechos da reta dentro da laje (com o contorno), fora dos furos, aberturas, vigas e pilares (só o interior; dos
-    obstáculos em `colados`, também a borda: K.3d5b, a linha sobre a face do pilar sem viga para nele, D-1070)."""
+    obstáculos em `colados`, também a borda: K.3d5b, a linha sobre a face do pilar sem viga para nele, D-1070). PG.76: no
+    núcleo compilado quando existe, como o `_dentro`."""
     contorno, obstaculos = regiao
+    if _INTERVALOS_RS is not None and (
+            r := _INTERVALOS_RS(p0, d, contorno, obstaculos, colados, TRECHO_MINIMO)) is not None:
+        return r
     trechos = _dentro(p0, d, contorno, borda=True)
     for poli in obstaculos:
         if _longe_da_reta(p0, d, poli):
@@ -6195,8 +6226,15 @@ def carregada(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, nivel: 
     chave = ("grelha", id(edificio), _chave_criterios(projeto), pavimento_id, ocorrencia, nivel)
     item = guardados.get(chave)
     if item is None or item[0] is not edificio:
-        snap = cargas.carregar_grelha(projeto, edificio, gerar(projeto, edificio, pavimento_id, ocorrencia, nivel),
-                                      pavimento_id, ocorrencia)
+        from estructo.analitico import grelha_repetida as gr
+        k = gr.representante(projeto, edificio, pavimento_id, ocorrencia, nivel, guardados)
+        if k != ocorrencia:                      # PG.74: igual à de um andar de baixo do tipo
+            base = carregada(projeto, edificio, pavimento_id, k)
+            snap = gr.copia(base, ocorrencia, gr.cota(edificio, pavimento_id, ocorrencia))
+            guardados[("repetida", id(snap))] = (snap, base)
+        else:
+            snap = cargas.carregar_grelha(projeto, edificio, gerar(projeto, edificio, pavimento_id, ocorrencia, nivel),
+                                          pavimento_id, ocorrencia)
         item = guardados[chave] = (edificio, snap)
     return item[1]
 
@@ -6211,7 +6249,11 @@ def resolvido(snap, caso: str, **kw):
     item = guardados.get(chave)
     if item is None or item[0] is not snap:
         r = None
-        if not snap.erros:
+        origem = guardados.get(("repetida", id(snap)))
+        if origem is not None and origem[0] is snap:         # PG.74: os números são os da grelha de origem
+            from estructo.analitico import grelha_repetida as gr
+            r = gr.do_resultado(resolvido(origem[1], caso, **kw), snap)
+        elif not snap.erros:
             # RR.24: a mesma grelha por outro caminho, só com outros avisos do gerador (a descida dos pilares que
             # nascem pela grelha das vigas e pela transferência), já resolvida: os mesmos números. O hash sem os
             # avisos só se calcula quando há outra grelha já resolvida com as mesmas contagens (a prévia)
@@ -6294,7 +6336,8 @@ def guardar_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int, nivel:
 def _da_grelha(chave) -> bool:
     """Chave do contexto de uma grelha carregada, resolvida ou do que sai dela (`esquecer_grelhas`)."""
     return type(chave) is tuple and bool(chave) and chave[0] in ("grelha", "resolvido", "resolvido_calculo",
-                                                                 "sem_avisos", "transferencia")
+                                                                 "sem_avisos", "transferencia", "repetida",
+                                                                 "assinaturas")
 
 
 def esquecer_grelhas() -> None:
@@ -6325,6 +6368,8 @@ def contexto_no_arquivo(edificio, caminho: str) -> None:
     guardados = getattr(_MESAS, "guardados", None) or {}
     itens, eu = [], id(edificio)
     for k, v in guardados.items():
+        if k[0] == "assinaturas":                # PG.74: com os sólidos dos andares; refazem-se se alguém pedir
+            continue
         if type(v) is tuple and v and type(v[0]) is type(edificio):
             if v[0] is not edificio:
                 continue
@@ -6347,7 +6392,7 @@ def contexto_do_arquivo(edificio, caminho: str) -> None:
     for k, v in itens:
         if type(v) is tuple and v and type(v[0]) is str and v[0] == _EDIFICIO:
             v = (edificio, *v[1:])
-        if k[0] in ("resolvido", "sem_avisos"):
+        if k[0] in ("resolvido", "sem_avisos", "repetida"):
             k = (k[0], id(v[0]), *k[2:])
         guardados.setdefault(_trocar_na_chave(k, _EDIFICIO, id(edificio)), v)
 

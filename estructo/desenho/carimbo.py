@@ -130,10 +130,12 @@ def _escala(edificio, folha) -> str:
 
 
 def numero_da_folha(edificio, folha, folhas=None) -> tuple[int, int]:
-    """(n, N): a posição da folha na lista de emissão (`folhas`, padrão a do edifício) e o total."""
+    """(n, N): a posição da folha na lista de emissão (`folhas`, padrão a do edifício) e o total, contados a partir
+    de `edificio.primeira_folha` (17/12/2026; padrão 1)."""
     folhas = edificio.folhas if folhas is None else folhas
-    numero = next((k for k, f in enumerate(folhas, 1) if f.id == folha.id), 1)
-    return numero, max(len(folhas), numero)
+    inicio = max(int(getattr(edificio, "primeira_folha", 1) or 1), 1)
+    numero = next((k for k, f in enumerate(folhas, inicio) if f.id == folha.id), inicio)
+    return numero, max(len(folhas) + inicio - 1, numero)
 
 
 # 07/12/2026: PLANOS e CODELEM da nomenclatura do escritório por conteúdo da folha (hipótese, D-1300); a fundação e
@@ -533,7 +535,7 @@ ELEMENTO_DA_PRANCHA = {"Armação de pilares": "Pilar", "Armação de vigas": "V
                        "Formas": "Fôrmas", "Locação": "Locação", "Cargas": "Cargas",
                        "Armação de lajes protendidas": "Laje protendida", "Cortes": "Cortes",
                        "Armação de vigas protendidas": "Viga protendida",
-                       "Peças pré-moldadas": "Fôrmas"}
+                       "Peças pré-moldadas": "Fôrma e armadura"}
 
 
 def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCarimbo]:

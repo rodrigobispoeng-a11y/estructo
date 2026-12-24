@@ -57,7 +57,6 @@ COMBO_DO_RES = {"ELS-D": "qp", "ELS-F": "freq", "ELS-ATO": "ato"}
 COBRIMENTO_CABO = 8.0
 PONTA_CABO = 5.0
 RETO_ANCORAGEM = 50.0
-FCJ_FRACAO = 0.70
 
 
 class ErroVPro(ValueError):

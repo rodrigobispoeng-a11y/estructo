@@ -874,13 +874,48 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             return
         self.mostrar_janela_consistencia()
 
-    def mostrar_janela_consistencia(self) -> None:
+    def mostrar_janela_consistencia(self, linha: int = 0) -> None:
         """Janela pequena por cima da planta, como a do TQS V26: a lista, «<<», «>>» e «Sair»."""
         from estructo_ui.janelas.janela_consistencia import JanelaConsistencia
         if self.janela_consistencia is None or not shiboken6.isValid(self.janela_consistencia):
             self.janela_consistencia = JanelaConsistencia(self)
             self.janela_consistencia.irPara.connect(self.ir_para_ocorrencia)
-        self.janela_consistencia.mostrar(self.lista_ocorrencias.item(i) for i in range(self.lista_ocorrencias.count()))
+            self.janela_consistencia.corrigir.connect(self.corrigir_apoio)
+        self.janela_consistencia.mostrar([*(self.lista_ocorrencias.item(i) for i in range(self.lista_ocorrencias.count())),
+                                          *self._itens_dos_apoios()], linha)
+
+    def _itens_dos_apoios(self) -> list:
+        """PRE.5a: os apoios das vigas pré-moldadas fora da cota ou sem consolo, com as correções. Só na abertura da
+        janela: a conta lê os vãos de todas as vigas, e a validação de cada comando não a paga."""
+        from estructo.modelo import apoios_pre_moldados as ap
+        from estructo_ui.janelas.janela_consistencia import PAPEL_CORRECOES
+        e = self._edificio_selecionado() if self.projeto is not None else None
+        if e is None:
+            return []
+        conferencia = ap.Conferencia(e, self.projeto.criterios)
+        itens = []
+        for _codigo, texto, apoios in ap.mensagens(conferencia.pendencias):
+            item = QListWidgetItem(icone("aviso"), texto)
+            item.setToolTip("Apoio da viga pré-moldada")
+            item.setData(Qt.ItemDataRole.UserRole,
+                         (apoios[0].pavimento_id, tuple(dict.fromkeys((apoios[0].viga_id, *(a.apoio_id for a in apoios))))))
+            item.setData(PAPEL_CORRECOES, [c for a in apoios for c in conferencia.correcoes(a)])
+            itens.append(item)
+        return itens
+
+    def corrigir_apoio(self, correcao, em_todos: bool = False) -> bool:
+        """PRE.5a: a correção escolhida na consistência (ou a de mesmo nome em cada apoio da lista), num comando só."""
+        from estructo.modelo import apoios_pre_moldados as ap
+        e = self._edificio_selecionado() if self.projeto is not None else None
+        if e is None:
+            return False
+        try:
+            feito = self._executar_dominio(ap.Conferencia(e, self.projeto.criterios).corrigir(correcao, em_todos))
+        except ComandoRecusado as recusa:                 # o modelo mudou com a janela aberta
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            feito = False
+        self.mostrar_janela_consistencia(self.janela_consistencia.lista.currentRow() if self.janela_consistencia else 0)
+        return feito
 
     def minimizar_ribbon(self, sim: bool | None = None) -> None:
         """Ctrl+F1 ou duplo clique numa aba (D.2R): o ribbon fica só com a linha de abas."""

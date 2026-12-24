@@ -22,6 +22,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # PRE.4 (D-2786): a peça que a fábrica produz
     DefinicaoCriterio("pre_moldados_folga_viga", "Pré-moldados: folga entre a ponta da viga e o apoio", _G,
                       0.02, 0.0, 0.10, "dimensao_secao", "D-2786 (NBR 9062:2017, 3.1)", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_altura_aparelho", "Pré-moldados: altura do aparelho de apoio sob a viga", _G,
+                      0.01, 0.0, 0.10, "dimensao_secao", "D-2830", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_comprimento_maximo", "Pré-moldados: comprimento máximo da peça", _G,
                       16.0, 3.0, 60.0, "comprimento", "D-2786 (fabricação e transporte)", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_peso_maximo", "Pré-moldados: peso máximo da peça", _G,

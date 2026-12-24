@@ -255,14 +255,27 @@ def _topo(viga, entrada, s: float) -> float:
     return capa + float(viga.dfs) + (float(viga.dfs_fim) - float(viga.dfs)) * s / entrada.comprimento
 
 
-def _sobre_o_topo(viga, apoio, pilares, entrada, auxiliar: float) -> bool:
-    """A viga passa sobre o pilar que termina na planta: o topo dele fica no fundo da viga ou abaixo."""
+def _sobre_o_topo(viga, apoio, pilares, entrada, auxiliar: float, dentes=("inicio", "fim")) -> bool:
+    """A viga passa sobre o pilar que termina na planta: o topo dele fica no fundo da viga ou abaixo. `dentes`: as pontas
+    em que o dente pode assentar no topo."""
     from estructo.vigas.entrada import PILAR as APOIO_PILAR
     pilar = pilares.get(apoio.nome)
     if apoio.tipo != APOIO_PILAR or pilar is None:
         return False
     s = min(max(apoio.centro, 0.0), entrada.comprimento)
-    return pilar.desnivel_topo + TOL >= auxiliar + _topo(viga, entrada, s) + entrada.secao(s)[1]
+    altura = entrada.secao(s)[1]
+    dente = _dente_sobre(viga, apoio, entrada, dentes)
+    return pilar.desnivel_topo + TOL >= auxiliar + _topo(viga, entrada, s) + (min(dente, altura) if dente else altura)
+
+
+def _dente_sobre(viga, apoio, entrada, dentes) -> float:
+    """m, altura do dente que cobre todo o apoio da ponta da viga (PRE.5a); 0 sem dente ou com ele mais curto que o apoio."""
+    k = next((i for i, a in enumerate(entrada.apoios) if a is apoio), None)
+    for onde, na_ponta in (("inicio", k == 0 and apoio.s0 <= TOL),
+                           ("fim", k == len(entrada.apoios) - 1 and apoio.s1 >= entrada.comprimento - TOL)):
+        if na_ponta and onde in dentes and float(getattr(viga, f"dente_{onde}_c")) > apoio.largura + TOL:
+            return float(getattr(viga, f"dente_{onde}_h"))
+    return 0.0
 
 
 def _vertices(entrada) -> list[float]:
@@ -298,12 +311,12 @@ class _Ponta:
     na_face: bool = False
 
 
-def _pontas(viga, entrada, pilares, folga: float, auxiliar: float) -> list[tuple[_Ponta, _Ponta]]:
+def _pontas(viga, entrada, pilares, folga: float, auxiliar: float, dentes=("inicio", "fim")) -> list[tuple[_Ponta, _Ponta]]:
     """As pontas de cada peça ao longo do eixo, na ordem."""
     inicio, fim = _Ponta(-entrada.pontas[0]), _Ponta(entrada.comprimento + entrada.pontas[1])
     vertices, saida, ultimo = _vertices(entrada), [], len(entrada.apoios) - 1
     for k, a in enumerate(entrada.apoios):
-        if not _sobre_o_topo(viga, a, pilares, entrada, auxiliar):
+        if not _sobre_o_topo(viga, a, pilares, entrada, auxiliar, dentes):
             saida.append((inicio, _Ponta(a.s0, folga, a, True)))
             inicio = max(inicio, _Ponta(a.s1, folga, a, True), key=lambda x: x.s)     # um apoio dentro do outro
         elif k == 0 and a.s0 <= TOL:                                    # ponta sobre o pilar: até a face externa
@@ -318,12 +331,18 @@ def _pontas(viga, entrada, pilares, folga: float, auxiliar: float) -> list[tuple
 
 def vaos_da_viga(viga, entrada, pilares, folga: float, auxiliar: float) -> list[tuple]:
     """(ponta inicial, final, início e fim da peça no eixo, dentes, dente que ficou de fora) de cada peça da viga."""
-    pontas = _pontas(viga, entrada, pilares, folga, auxiliar)
-    saida = []
-    for i, (p, q) in enumerate(pontas, 1):
-        x0, x1 = p.s + p.folga, q.s - q.folga
-        saida.append((p, q, x0, x1, *_dentes(viga, entrada, (p, q), x0, x1, i == 1, i == len(pontas))))
-    return saida
+    assentam = ("inicio", "fim")
+    while True:
+        pontas = _pontas(viga, entrada, pilares, folga, auxiliar, assentam)
+        saida = []
+        for i, (p, q) in enumerate(pontas, 1):
+            x0, x1 = p.s + p.folga, q.s - q.folga
+            saida.append((p, q, x0, x1, *_dentes(viga, entrada, (p, q), x0, x1, i == 1, i == len(pontas))))
+        # PRE.5a: o dente que não cabe na peça não assenta no topo do pilar, e a peça volta a parar na face
+        ficam = tuple(onde for onde in assentam if saida and (saida[0][4][0] if onde == "inicio" else saida[-1][4][1]))
+        if ficam == assentam or not any(v[5] for v in saida):
+            return saida
+        assentam = ficam
 
 
 def _cortar(viga, pavimento_id: str, entrada, pilares, folga: float, auxiliar: float) -> list[Peca]:

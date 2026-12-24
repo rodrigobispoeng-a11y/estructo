@@ -227,6 +227,7 @@ def documento(vp, viga_modelo=None, nome: str | None = None, estribos_no_gabarit
                      prot, det, cabos.ped.para_ajustes(a), "C1",
                      ponta=ptab.PONTA_PROTENSAO if ponta_protensao is None else float(ponta_protensao),
                      massa_linear=ptab.MASSA_LINEAR[12.7] if massa_cordoalha is None else float(massa_cordoalha),
+                     cabos=int(a.get("cabos") or 1),
                  ).como_dict()]})
     linha_tqs = (getattr(viga_modelo, "protensao_tqs", None) or {}).get("linha")
     if linha_tqs:              # D-1339: a linha da tabela de protensão do TQS (PRO####T), como ele a escreveu

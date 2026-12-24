@@ -140,9 +140,9 @@ def lances_do_pilar(edificio, pilar, unir: bool = True) -> tuple[list[LanceArmac
 
 
 def fundacao_do_pilar(edificio, pilar):
-    """(fundação, altura) do bloco ou da sapata do pavimento de nascimento que lista o pilar; None sem fundação."""
+    """O bloco, a sapata ou o tubulão do pavimento de nascimento que lista o pilar; None sem fundação."""
     pav = next((p for p in edificio.pavimentos if p.id == pilar.nasce_pavimento_id), None)
-    for chave in ("blocos", "sapatas"):
+    for chave in ("blocos", "sapatas", "tubuloes"):
         for f in getattr(pav, chave, None) or []:
             if pilar.id in (getattr(f, "pilares", None) or []):
                 return f

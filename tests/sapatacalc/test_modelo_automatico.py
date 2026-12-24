@@ -43,3 +43,14 @@ def test_contact_auto_invalido():
     p = example(); p['contact_auto'] = 'sim'
     with pytest.raises(ValueError, match='contact_auto'):
         validate(p)
+
+
+def test_lote_do_sapatacalc_e_recusado_com_mensagem():
+    """A verificação em lote não veio para o Estructo: um projeto com ela é recusado com ValueError, não com
+    ModuleNotFoundError; sem lote (None) o projeto vale."""
+    import pytest
+
+    from estructo.fundacoes.sapatas.sapatacalc import project
+    assert project.validate_batch(None) is None
+    with pytest.raises(ValueError, match="lote"):
+        project.validate_batch({"pilares": []})

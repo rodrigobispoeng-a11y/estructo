@@ -338,6 +338,7 @@ class _Gerador:
             fck = pilar.fck or self.ed.fck_do_pavimento(plantas[0], pilares=True)
             mat = self.material(fck)
             anterior_topo = None         # nó do topo do lance de baixo
+            anterior_corte = None        # e o corte dele nesse nível
             for k, (pav, inst, base_inst) in enumerate(niveis):
                 p = pt.ler(pilar, pav.id, inst.indice)
                 lance = p.lance(pav.id)
@@ -1130,7 +1131,7 @@ class _Gerador:
         A ponta da viga que cai no contorno de um bloco ou sapata da planta (até meia largura da viga) sem estação num
         pilar dele ganha a estação do pilar do elemento mais perto, ligada ao nó da base por trecho rígido, sem P1
         (elo rígido como em McGuire, Gallagher e Ziemian, *Matrix Structural Analysis*, 2.ª ed., 13.4)."""
-        from estructo.modelo import blocos as mb, sapatas as ms
+        from estructo.modelo import blocos as mb, sapatas as ms, tubuloes as mt
         if not pilares:
             return []
         com_estacao = {e.pilar_id for e in ja if e.tipo == "pilar"}
@@ -1141,7 +1142,8 @@ class _Gerador:
         total = pg.comprimento(eixo)
         usados: set[tuple[str, float]] = set()
         for elementos, contorno in ((getattr(pav, "blocos", ()), mb.contorno_na_planta),
-                                    (getattr(pav, "sapatas", ()), ms.contorno_na_planta)):
+                                    (getattr(pav, "sapatas", ()), ms.contorno_na_planta),
+                                    (getattr(pav, "tubuloes", ()), mt.contorno_na_planta)):
             for f in elementos:
                 ids = [i for i in (f.pilares if isinstance(f.pilares, list) else []) if i in por_id]
                 if not ids or any(i in com_estacao for i in ids):

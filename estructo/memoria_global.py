@@ -48,7 +48,7 @@ LIMITE_BYTES = 4_000_000_000
 PORTICO, VIGAS = "portico", "vigas"
 _PROJETO_FORA = ("edificios", "registro_ia", "revisao", "objetos_parametricos")      # os mesmos de `execucao_global.chave_do_portico`
 _LISTAS_DE_ELEMENTOS = ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "escadas", "blocos", "muros",
-                        "sapatas", "vigas_alavanca", "cortinas", "sondagens", "consolos")    # as de `revisoes._sem_revisao`
+                        "sapatas", "tubuloes", "vigas_alavanca", "cortinas", "sondagens", "consolos")    # as de `revisoes._sem_revisao`
 
 
 def pasta() -> Path | None:

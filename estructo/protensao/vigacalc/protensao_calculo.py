@@ -672,7 +672,6 @@ def _encunhamento(s: np.ndarray, p: np.ndarray, area: float) -> tuple[np.ndarray
 def perdas(tr: Tracado, sp: SecaoProt, par: Parametros, n: int, cg: Cargas, eci_j: float,
            eci_28: float) -> Perdas:
     xs, ys = tr.pontos()
-    L = xs[-1] - xs[0]
     alfa = _alfa_acumulado(xs, ys)
     k = par.k_ondulacao
     area_enc = par.encunhamento / 1000.0 * par.ep * par.ap / 10.0     # kN·m

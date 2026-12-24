@@ -7,6 +7,8 @@ beiral, e vai ao apoio mais próximo). Sem Qt.
 """
 from __future__ import annotations
 
+import math
+
 from estructo.geometria import poligonos as pg
 
 PERMITIDOS = ("Pilar", "Viga", "Laje")
@@ -199,6 +201,12 @@ def fora_dos_pilares(pav, ponto) -> tuple[str, str, str]:
             if _dentro(ponto, sp.contorno_na_planta(f)):
                 return "", f.id, f"diretamente sobre a fundação {f.nome} (a carga chega a ela pelo pilar)"
         except (TypeError, ValueError, IndexError, AttributeError):
+            continue
+    for f in getattr(pav, "tubuloes", ()):
+        try:
+            if math.dist(ponto, f.origem) <= float(f.fuste) / 2.0:
+                return "", f.id, f"diretamente sobre a fundação {f.nome} (a carga chega a ela pelo pilar)"
+        except (TypeError, ValueError):
             continue
     for f in getattr(pav, "blocos", ()):
         try:

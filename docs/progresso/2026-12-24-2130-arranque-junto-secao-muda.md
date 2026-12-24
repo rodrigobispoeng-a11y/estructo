@@ -15,5 +15,7 @@ Captura: `docs/capturas/pilar-arranque-junto-secao-muda.png` (`tools/bench/captu
 **Reprocessar:** gerar de novo o detalhamento dos pilares com 1º lance de até 2,00 m cuja seção gira, diminui ou tem
 menos barras no 2º lance. Esforços e aço calculado não mudam.
 
-**Pendências:** ok visual do Eng. Rodrigo. No lance de 1,80 m a chamada da barra dobrada encosta no círculo do DET. A
+**VALIDADO** por Eng. Rodrigo em 24/12/2026 (ok visual).
+
+**Pendências:** no lance de 1,80 m a chamada da barra dobrada encosta no círculo do DET. A
 (já era assim no arranque separado). A colocação 3D ainda desenha as que morrem como as que seguem.

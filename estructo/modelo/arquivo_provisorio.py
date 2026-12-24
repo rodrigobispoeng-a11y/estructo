@@ -28,6 +28,7 @@ from estructo.modelo.pranchas import CriteriosPranchas
 from estructo.modelo.registro_processamento import RegistroProcessamento
 from estructo.modelo.vento import Vento
 from estructo.modelo.empuxo import Empuxo
+from estructo.modelo.pre_moldado import PreMoldado
 from estructo.modelo.elementos import construir_bloco, construir_desenho, construir_eixo, construir_escada
 from estructo.modelo.elementos import CotagemPlanta, construir_grupo_titulos
 from estructo.modelo.elementos import AlinhamentoAlvenaria, ImpactoPilar
@@ -286,6 +287,8 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 "vento": _construir(Vento, e.get("vento", {}), f"edificios[{i}].vento"),
                 # P.6c7: arquivo anterior sem o campo abre com o padrão
                 "empuxo": _construir(Empuxo, e.get("empuxo", {}), f"edificios[{i}].empuxo"),
+                # PRE.3: arquivo anterior sem o campo abre como moldado no local
+                "pre_moldado": _construir(PreMoldado, e.get("pre_moldado", {}), f"edificios[{i}].pre_moldado"),
                 # D-460: arquivo anterior sem o campo abre só com os casos padrão
                 "casos_carga": [_construir(CasoCarga, {**c, "psi": tuple(c["psi"])} if isinstance(c, dict) and
                                            isinstance(c.get("psi"), list) else c, f"edificios[{i}].casos_carga[{k}]")

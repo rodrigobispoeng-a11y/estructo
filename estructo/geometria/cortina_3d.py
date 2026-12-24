@@ -92,6 +92,8 @@ def pontas_das_estacas(edificio, cortina, topo: float, ponta_vista: float) -> li
                 saida[-1] = min(saida[-1], pe)            # o canto: a do fim do trecho anterior
                 continue
             saida.append(pe)
+    if ct.fechada(cortina.pontos):                        # a última é a primeira estaca (linha fechada)
+        saida[0] = min(saida[0], saida.pop())
     return saida
 
 

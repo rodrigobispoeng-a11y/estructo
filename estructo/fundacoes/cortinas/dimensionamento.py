@@ -143,9 +143,12 @@ def projeto_da_cortina(edificio, cortina, projeto=None) -> dict:
     if cortina.tipologia not in TIPOLOGIA_APP:
         raise ValueError(f"{nome}: cortina {cortina.tipologia.lower()} ainda não é dimensionada (só espaçada e "
                          "justaposta nesta versão)")
-    pts = [(float(x), float(y)) for x, y in cortina.pontos]
-    if len(mc._trechos(pts)) < 1:
+    trechos = mc._trechos([(float(x), float(y)) for x, y in cortina.pontos])
+    if len(trechos) < 1:
         raise ValueError(f"{nome}: a linha da cortina precisa de dois pontos distintos ou mais")
+    # os vértices dos trechos (sem ponto repetido); na linha fechada o último é o primeiro e não entra de novo
+    fechada = mc.fechada(cortina.pontos)
+    pts = [a for a, _b in trechos] + ([] if fechada else [trechos[-1][1]])
     pav = _pavimento(edificio, cortina)
     ef = mc.empuxo_efetivo(edificio, cortina, projeto)
     H = float(cortina.altura_escavacao)
@@ -168,14 +171,14 @@ def projeto_da_cortina(edificio, cortina, projeto=None) -> dict:
         v = _criterio(projeto, edificio, cortina, chave)
         crit_app[app] = (METODO_FICHA[v] if chave == "cortinas_metodo_ficha" else
                          SEGURANCA[v] if chave == "cortinas_seguranca" else float(v))
+    delta = _delta_das_camadas(ef, solo)
     segmentos = []
-    trechos = mc._trechos(pts)
     for i, _ in enumerate(trechos):
         s = mp.new_segment(f"T{i + 1}", wall_height=H, base_level=fundo)
         s["typology"] = "CORTINA"
         s["fill_side"] = LADO_APP[cortina.lado_contido]
         s["soil"].update(h_soil=H, gamma=float(ef.gama), gamma_sat=float(ef.gama_sat), phi=math.degrees(ef.phi),
-                         c=float(ef.coesao), delta=math.degrees(ef.delta), beta=0.0,
+                         c=float(ef.coesao), delta=delta, beta=0.0,
                          q=max(0.0, float(ef.sobrecarga or 0.0)), water_level=None, layers=[])
         # PB.8b (D-1176, achado da rodada EST-PB7B): os cobrimentos da CAA do edifício, como no muro
         # (`muros.dimensionamento._materiais`); sem eles o motor ficava com os padrões dele (solo 45 mm, face livre
@@ -212,8 +215,16 @@ def projeto_da_cortina(edificio, cortina, projeto=None) -> dict:
         c["armadura"].update(cobrimento=_cobrimento(edificio, cortina), automatica=True)
         segmentos.append(s)
     p = dict(schema_version=mp.SCHEMA_VERSION, format=mp.FORMAT, name=nome, author="",
-             alignment=dict(vertices=[dict(x=x, y=y) for x, y in pts], closed=False), segments=segmentos)
+             alignment=dict(vertices=[dict(x=x, y=y) for x, y in pts], closed=fechada), segments=segmentos)
     return mp.validate(p)
+
+
+def _delta_das_camadas(ef, solo) -> float:
+    """Graus: o δ do empuxo limitado ao menor φ' das camadas do furo. O motor recusa δ > φ' em qualquer camada, e a areia
+    fofa da correlação tem φ' baixo (N = 3: 22,7°); δ menor dá Ka maior no Coulomb e, no
+    passivo, que usa mín(δ, φ'/3), nunca aumenta o Kp."""
+    delta = math.degrees(ef.delta)
+    return delta if solo is None else min([delta] + [float(k["phi"]) for k in solo.solos])
 
 
 def solo_da_cortina(edificio, cortina, projeto=None):
@@ -354,6 +365,11 @@ def dimensionar_cortina(edificio, cortina, projeto=None) -> ResultadoCortina:
         return ResultadoCortina(avisos=tuple(avisos), erro=str(erro))
     if solo is not None:
         avisos.extend(solo.avisos)
+        from estructo.modelo.cortinas import empuxo_efetivo
+        delta = p["segments"][0]["soil"]["delta"]
+        if delta < math.degrees(empuxo_efetivo(edificio, cortina, projeto).delta) - 1e-9:
+            avisos.append(f"{cortina.nome or 'Cortina'}: δ reduzido a {delta:.1f}°".replace(".", ",")
+                          + ", o menor φ' das camadas do furo, a favor da segurança.")
     hip = hipoteses_da_cortina(solo)
     if lajes_da_cortina(edificio, cortina) and cortina.linhas_tirante:
         hip = (f"cortina atirantada ({len(cortina.linhas_tirante)} linha(s) de tirantes) e travada pelas lajes dos "
@@ -365,6 +381,7 @@ def dimensionar_cortina(edificio, cortina, projeto=None) -> ResultadoCortina:
         hip = (f"cortina atirantada ({len(cortina.linhas_tirante)} linha(s) de tirantes), calculada isolada; fases da "
                "escavação pelo gerador do app (item 8.47; D-686)",) + hip[1:]
     trechos = []
+    vert = p["alignment"]["vertices"]
     for i, seg in enumerate(p["segments"]):
         try:
             r = mvc.analisar_cortina(p, i)
@@ -375,7 +392,7 @@ def dimensionar_cortina(edificio, cortina, projeto=None) -> ResultadoCortina:
         a = seg["cortina"]["armadura"]
         falhas = tuple(mvc.falhas_armadura(r))
         cota_pe = None if res.get("z_pe") is None else mp.cota_topo_cortina(seg) - float(res["z_pe"])
-        v0, v1 = p["alignment"]["vertices"][i], p["alignment"]["vertices"][i + 1]
+        v0, v1 = vert[i], vert[(i + 1) % len(vert)]
         trechos.append(TrechoDimensionado(
             nome=seg["name"], comprimento=math.hypot(v1["x"] - v0["x"], v1["y"] - v0["y"]), s_real=float(res["s"]),
             n_estacas=int(res["n_estacas"]), ficha=res.get("ficha"), comprimento_estaca=res.get("comprimento"),

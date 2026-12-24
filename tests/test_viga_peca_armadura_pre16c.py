@@ -118,7 +118,8 @@ def test_refazer_pelo_calculo_com_a_grelha_guardada(processado):
 
 def test_vaos_iguais_no_mesmo_desenho_e_diferentes_em_outro():
     p, e = _edificio((0.0, 6.0, 12.0))
-    docs, _av = detalhar.gerar(p, e, ("vigas",))
+    docs, avisos = detalhar.gerar(p, e, ("vigas",))
+    assert any("biapoiadas" in a and "V1-1, V1-2" in a for a in avisos)          # o pórtico é contínuo no pilar do meio
     assert [(d.nome, d.multiplicador) for d in docs] == [("V1-1=V1-2", 2)] and "2X" in _textos(docs[0])
     p, e = _edificio((0.0, 6.0, 13.0))
     docs, _av = detalhar.gerar(p, e, ("vigas",))
@@ -149,11 +150,14 @@ def test_moldado_no_local_nao_muda():
 
 
 def test_barra_de_mais_de_12_m_sai_emendada():
-    """14,96 m de peça: 1491 + 2 dobras de 12 passam de 1200; em dois pedaços iguais com o traspasse."""
+    """14,96 m de peça: as barras saem em dois pedaços, metade com o comprido de cada lado."""
     p, e = _edificio((0.0, 15.4), 0.30, 1.10)
     docs, avisos = detalhar.gerar(p, e, ("vigas",))
     assert [d.aplicacao["tipo"] for d in docs] == ["viga_peca"], avisos
     assert max(f.comprimento_cm for f in _ferros(docs[0])) <= 1200
-    assert vpd._pedaco(1491, 80, 2) == 786                       # (1491 + 80) / 2 = 785,5
+    assert any("emendadas" in a for a in avisos)
+    a = docs[0].aplicacao
+    de_baixo = [f for f in _ferros(docs[0]) if f.tipo == "reto" and f.pontos[-1][1] > f.pontos[-2][1] + 0.01]
+    assert de_baixo and a["flexao"]["mrd"] >= a["flexao"]["msd"]
     _sem_forma(p)
     assert pdt.sobreposicoes(detalhar.gerar(p, e, ("vigas",))[0][0]) == []

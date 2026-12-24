@@ -22,9 +22,8 @@ def _dados(secao=None, q=40.0, vao=5.55, dentes=((0.25, 0.35), (0.25, 0.35)), **
     s = secao or pv.secao_da_peca(((0.0, 0.0), (0.2, 0.0), (0.2, 0.7), (0.0, 0.7)), "")
     elu = pv.biapoiados([_uniforme(q, vao)], 0.0, 0.0, vao)
     freq = pv.biapoiados([_uniforme(q / 1.8, vao)], 0.0, 0.0, vao)
-    larguras = ((s.bw, s.bw), (s.bw, s.bw))
-    base = dict(vao=vao, peso=3.5, alca=1.11, fck=40.0, fck_saque=15.0, cobrimento=0.025)
-    return pv.DadosViga(s, vao, dentes, larguras, elu, freq, **{**base, **outros})
+    base = dict(larguras=((s.bw, s.bw), (s.bw, s.bw)), engrossada=(0.0, 0.0), elu=elu, freq=freq, vao=vao, peso=3.5, alca=1.11, fck=40.0, fck_saque=15.0, cobrimento=0.025)
+    return pv.DadosViga(s, vao, dentes, **{**base, **outros})
 
 
 def test_viga_continua_vira_biapoiada():
@@ -120,7 +119,10 @@ def test_aba_que_recebe_a_laje():
     assert m.onde == "baixo" and pv.pt.area(m.phi) * 100 / m.espacamento_cm >= r.tirante
     forte, sem = _dados(s, q=80.0, vao=6.0, dentes=(None, None)), replace(s, forma="")
     com, livre = pv.armar(forte).faixas[0], pv.armar(replace(forte, secao=sem)).faixas[0]
-    assert com.asw == pytest.approx(livre.asw + 96 / 43.5, rel=0.03)         # a suspensão soma ao cortante
+    assert com.asw == pytest.approx(livre.asw + 2 * 96 / 43.5, rel=0.03)
+    # por ramo: metade do cortante e, no do lado da aba, a suspensão inteira
+    um_ramo = pv.pt.area(pv.armar(forte).estribo_mm) * 100 / com.espacamento_cm
+    assert um_ramo >= livre.asw / 2 + 96 / 43.5 - 0.02
 
 
 def test_nao_cabe():
@@ -128,3 +130,51 @@ def test_nao_cabe():
         pv.armar(_dados(q=400.0))
     with pytest.raises(pv.PecaNaoCoberta, match="curta"):
         pv.armar(_dados(q=40.0, vao=1.0))
+
+
+def test_lacos_que_passam_da_parte_engrossada_cabem_na_alma():
+    """I 40 × 80, alma 12, dente cheio de 40 × 40. Com a alma engrossada até 3 m, laços de 40 − 5 − 1 = 34 cm; só no dente
+    (0,25 m), eles entram na alma: 12 − 5 − 1 = 6 cm, e a biela é a dos 12 cm."""
+    s = pv.secao_da_peca(sp.contorno(sp.SecaoPeca("I"), 0.40, 0.80), "I")
+    base = dict(q=10.0, vao=8.0, dentes=((0.25, 0.40), (0.25, 0.40)), larguras=((0.40, 0.40), (0.40, 0.40)))
+    cheia = pv.armar(_dados(s, engrossada=(3.0, 3.0), **base)).pontas[0]
+    curta = pv.armar(_dados(s, engrossada=(0.25, 0.25), **base)).pontas[0]
+    assert (cheia.tirante.largura_cm, curta.tirante.largura_cm, curta.costura.largura_cm) == (34, 6, 6)
+    assert curta.larguras_dos_estribos == (0.40, 0.40) and curta.estribos.area >= 0.0015 * 40 * 40     # o dente inteiro
+    assert curta.tau_wd == pytest.approx(curta.vd / (0.12 * curta.d) / 1000)
+    with pytest.raises(pv.PecaNaoAtende, match="engrosse a alma"):
+        pv.armar(_dados(s, engrossada=(0.25, 0.25), **{**base, "q": 50.0}))
+    pv.armar(_dados(s, engrossada=(3.0, 3.0), **{**base, "q": 50.0}))
+
+
+def test_torcao_da_laje_num_lado_da_aba_avisa():
+    """L invertido, aba de 18 e alma 12: 40 kN/m a 6 + 12 = 18 cm do eixo da alma, em 6 m: 40 × 0,18 × 3 = 21,6 kN·m."""
+    s = pv.secao_da_peca(sp.contorno(sp.SecaoPeca("L invertido", hi=0.20), 0.30, 0.60), "L invertido")
+    r = pv.armar(_dados(s, q=40.0, vao=6.0, dentes=(None, None)))
+    assert any("22 kN·m" in a and "num lado só da aba" in a and "maior que o TRd2" in a for a in r.avisos)
+    assert not any("torção" in a for a in pv.armar(_dados()).avisos)
+
+
+def test_alma_larga_pede_mais_ramos():
+    """60 × 60 com V acima de 0,2·VRd2: ramos a até 0,6·d ≈ 33 cm; os 2 ramos ficariam a 54 cm."""
+    s = pv.secao_da_peca(((0.0, 0.0), (0.6, 0.0), (0.6, 0.6), (0.0, 0.6)), "")
+    with pytest.raises(pv.PecaNaoCoberta, match="mais de 2 ramos"):
+        pv.armar(_dados(s, q=150.0, vao=8.0, dentes=(None, None)))
+
+
+def test_estribos_junto_do_apoio_sem_recorte():
+    """Os 20 cm da ponta levam pelo menos os estribos do cortante no eixo do apoio, V = 40 × 5,55/2 × 3 = 333 kN."""
+    r = pv.armar(_dados(q=120.0, dentes=(None, None)))
+    d = r.d * 100
+    vc = 0.6 * 0.7 * 0.3 * 40 ** (2 / 3) / 1.4 / 10 * 20 * d
+    asw = (333.0 - vc) / (0.9 * d * 43.48)                                  # cm²/cm
+    assert r.pontas[0].estribos.area >= asw * 20 - 1e-6
+
+
+def test_emendas_defasadas():
+    """1491 cm com dobras de 12 e traspasse de 99: 1200 − 12 = 1188 e 1491 − 1188 + 99 = 402. As emendas ficam em 1089 a
+    1188 e, na outra metade, em 303 a 402."""
+    assert pv.pedacos(1176, 12, 99) == [1176]
+    assert pv.pedacos(1491, 12, 99) == [1188, 402]
+    with pytest.raises(pv.PecaNaoCoberta, match="defasadas"):
+        pv.pedacos(2280, 12, 99)

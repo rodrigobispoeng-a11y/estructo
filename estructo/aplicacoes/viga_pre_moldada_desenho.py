@@ -15,7 +15,6 @@ from estructo.aplicacoes import peca_pre_moldada_armadura as pa
 from estructo.aplicacoes import peca_pre_moldada_desenho as pd
 from estructo.aplicacoes import pilar_detalhe as pdt
 from estructo.aplicacoes import viga_pre_moldada_armadura as va
-from estructo.concreto import ancoragem as anc
 from estructo.desenho import documento as dd
 from estructo.desenho.ferro_desenho import FORMATO_TQS, Ferro
 from estructo.desenho.ferros import texto_bitola
@@ -96,7 +95,7 @@ def documento(edificio, membros, criterios=(), marca: str = "VP1") -> dd.Documen
     niveis += [x for x in pd.NIVEIS if x[0] not in proprios]
     doc = dd.DocumentoDesenho(tipo="armadura_viga", nome="=".join(nomes), escala=E,
                               niveis=[dd.NivelDesenho(n, t) for n, t in niveis], objetos=d.objetos)
-    a = primeiro.armada
+    a = max((m.armada for m in membros), key=lambda x: x.msd)       # a mais solicitada do grupo
     doc.pasta = pd.PASTA
     doc.multiplicador = quantos
     doc.aplicacao = {"tipo": APLICACAO, "peca_pre_moldada": True, "formato": FORMATO_TQS, "escala": E, "escala_secao": S,
@@ -190,16 +189,19 @@ class _Prancha:
         self.mesas = [(m, self.pos(m.phi, _comprimento_da_mesa(c, m), "mesa", m.onde)) for m in a.mesas]
 
     def _reta(self, phi, total, dobra, em_cima, rotulo, desde, barras) -> None:
-        """Uma linha das barras extraídas; a que passa de 12 m sai em pedaços iguais, com o traspasse entre eles."""
-        traspasse, n = math.ceil(_traspasse(self.c.fck, phi, em_cima is False)), 1
-        while _pedaco(total, traspasse, n) + dobra * (2 if n == 1 else 1) > pv.BARRA_MAXIMA_CM:
-            n += 1
-        reto, itens = _pedaco(total, traspasse, n), []
-        for k in range(n):
-            e, f = (dobra if k == 0 else 0), (dobra if k == n - 1 else 0)
-            inicio = k * (total - reto) / (n - 1) / 100.0 if n > 1 else 0.0
-            itens.append((self.pos(phi, reto + e + f, "reta", reto, *sorted((e, f))), reto, e, f, inicio))
-        self.longitudinais.append((itens, len(barras), em_cima, rotulo, desde + self.c.cobrimento, barras))
+        """Uma linha das barras extraídas. A que passa de 12 m sai em dois pedaços; metade das barras leva o comprido na outra
+        ponta, e cada metade é uma linha."""
+        partes = pv.pedacos(total, dobra, pv.traspasse_cm(self.c.fck, phi, em_cima is False))
+        linhas = [partes] if len(partes) == 1 else [partes, partes[::-1]]
+        for k, linha in enumerate(linhas):
+            itens = []
+            for i, reto in enumerate(linha):
+                e, f = (dobra if i == 0 else 0), (dobra if i == len(linha) - 1 else 0)
+                itens.append((self.pos(phi, reto + e + f, "reta", reto, *sorted((e, f))), reto, e, f,
+                              (total - reto) / 100.0 if i else 0.0))
+            destas = barras[k::len(linhas)]
+            if destas:
+                self.longitudinais.append((itens, len(destas), em_cima, rotulo, desde + self.c.cobrimento, destas))
 
     # --- elevação
     def _contorno(self) -> tuple[list, list]:
@@ -502,8 +504,8 @@ class _Prancha:
                    fora="b" if i else "a", origem=0.9 if i else None)
         # estribos do trecho: a cota de cada região com a chamada em cima
         regioes = [(ponta.estribos, "estribos")] + ([(ponta.suspensao, "suspensao")] if ponta.suspensao else [])
-        bw_ponta = _cm(ponta.dados.b if dente else ponta.dados.b_viga) - _cm(2 * cob)
-        bw_viga, h = _cm(ponta.dados.b_viga - 2 * cob), _cm(self.altura - 2 * cob)
+        bw_ponta, bw_viga = (_cm(b - 2 * cob) for b in ponta.larguras_dos_estribos)
+        h = _cm(self.altura - 2 * cob)
         medidas = {"estribos": (bw_ponta, _cm(dente[1] - 2 * cob) if dente else h), "suspensao": (bw_viga, h)}
         yl = y + 0.4
         for i, (v, chave) in enumerate(regioes):
@@ -561,15 +563,6 @@ class _Prancha:
 
 
 # --- formas -----------------------------------------------------------------------------------------
-def _traspasse(fck: float, phi: float, boa: bool) -> float:
-    """cm: barras retas emendadas na mesma seção (NBR 6118, 9.5.2.2, α0t = 2)."""
-    return 2.0 * anc.lb(fck, phi, "CA-50", boa) / 10.0
-
-
-def _pedaco(total: int, traspasse: int, n: int) -> int:
-    return math.ceil((total + (n - 1) * traspasse) / n)
-
-
 def _projecao(laco) -> float:
     return LACO * min(laco.largura_cm / 15.0, 1.4)
 

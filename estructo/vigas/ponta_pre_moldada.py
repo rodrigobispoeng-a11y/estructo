@@ -98,6 +98,7 @@ class DadosPonta:
     s_dente: float = 0.05           # m, espaçamento dos estribos do dente
     al_d: float = 0.5               # aℓ/d da viga junto do apoio
     barras: tuple[int, float] = (2, 16.0)           # (quantidade, φ mm) das barras de baixo que chegam à ponta
+    asw: float = 0.0                # cm²/m, estribos que o cortante no apoio pede (ponta sem recorte)
 
 
 @dataclass(frozen=True)
@@ -115,6 +116,14 @@ class PontaArmada:
     d: float = 0.0
     tau_wd: float = 0.0             # MPa
     tau_wu: float = 0.0
+    do_concreto: tuple[float, float] | None = None      # larguras reais, m, quando os laços ficam na largura da alma
+
+    @property
+    def larguras_dos_estribos(self) -> tuple[float, float]:
+        """m, a largura do concreto no dente (ou no apoio) e na suspensão."""
+        if self.do_concreto is not None:
+            return self.do_concreto
+        return (self.dados.b if self.com_dente else self.dados.b_viga), self.dados.b_viga
 
     @property
     def com_dente(self) -> bool:
@@ -124,6 +133,14 @@ class PontaArmada:
     def fim_dos_verticais(self) -> float:
         """m, da ponta da peça ao começo da primeira faixa de estribos da viga."""
         return self.suspensao.s1 if self.suspensao is not None else self.estribos.s1
+
+    @property
+    def alcance(self) -> float:
+        """m, da ponta da peça ao fim do laço mais comprido."""
+        c = self.dados.cobrimento
+        do_corpo = (self.dados.dente[0] if self.dados.dente else 0.0) + c
+        fins = [c + self.tirante.perna_cm / 100.0, c + self.costura.perna_cm / 100.0]
+        return max(fins + ([do_corpo + self.adicionais.perna_cm / 100.0] if self.adicionais else []))
 
 
 def _cima(v_m: float) -> int:
@@ -154,10 +171,12 @@ def _costura(necessaria: float, faixa: float, menor: float, s_max: float) -> tup
 
 
 def _verticais(necessaria: float, s0: float, s1: float, s: float, minimo: int = 1) -> Verticais:
+    """A menor bitola com a quantidade do espaçamento `s`; se nenhuma basta, mais estribos, a 4 cm ou mais."""
     n = max(math.ceil((s1 - s0) / s - 1e-6), minimo)
-    for phi in BITOLAS_ESTRIBO:
-        if 2 * n * area(phi) >= necessaria - 1e-9:
-            return Verticais(n, phi, s0, s1)
+    for quantos in range(n, max(n, math.floor((s1 - s0) / S_SUSPENSAO_MIN + 1e-6)) + 1):
+        for phi in BITOLAS_ESTRIBO:
+            if 2 * quantos * area(phi) >= necessaria - 1e-9:
+                return Verticais(quantos, phi, s0, s1)
     raise PontaNaoAtende("os estribos da ponta não cabem")
 
 
@@ -282,6 +301,7 @@ def _reta(d: DadosPonta) -> PontaArmada:
         raise PontaNaoAtende("a costura horizontal do apoio não cabe")
     costura = Laco(n, phi_c, _cima(PONTA - d.cobrimento + 1.5 * _lb(d.fck, phi_c, False)), largura,
                    tuple(tirante.y[-1] + faixa / n * (k + 1) for k in range(n)))
-    estribos = _verticais(as_c, 0.0, PONTA, PONTA / MINIMO_VERTICAIS, MINIMO_VERTICAIS)
+    as_e = max(as_c, d.asw * PONTA)                 # a costura vertical não dispensa os estribos do cortante
+    estribos = _verticais(as_e, 0.0, PONTA, PONTA / MINIMO_VERTICAIS, MINIMO_VERTICAIS)
     return PontaArmada(d, vd, hd, tirante, costura, None, estribos, None,
-                       {"tirante": preciso, "costura": as_c, "estribos": as_c}, 0.0, d.d_viga)
+                       {"tirante": preciso, "costura": as_c, "estribos": as_e}, 0.0, d.d_viga)

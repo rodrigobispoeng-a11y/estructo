@@ -33,7 +33,7 @@ def armar_vigas(projeto, edificio, processadas: dict) -> tuple[list[PecaArmada],
         if p.elemento == pc.VIGA:
             por_viga.setdefault(p.elemento_id, []).append(p)
     vigas = {v.id: v for pav in edificio.pavimentos for v in pav.vigas}
-    armadas, avisos, tratadas = [], [], {}
+    armadas, avisos, tratadas, continuas = [], [], {}, []
     for viga_id, pecas in por_viga.items():
         viga = vigas[viga_id]
         proc, vp = processadas.get(viga_id, (None, None))
@@ -50,6 +50,10 @@ def armar_vigas(projeto, edificio, processadas: dict) -> tuple[list[PecaArmada],
         tratadas[viga_id] = ""
         armadas += da_viga
         avisos += [f"{x.peca.nome}: {a}" for x in da_viga for a in x.armada.avisos]
+        continuas += [x.peca.nome for x in da_viga if _momento_na_ligacao(x.peca, vp.esforco) > 0.05 * x.armada.msd]
+    if continuas:
+        avisos.append("armadas como biapoiadas, mas o pórtico tem momento nas ligações delas (articule as vigas nos pilares, para os "
+                      f"pilares e a estabilidade não contarem com essa ligação): {', '.join(continuas)}")
     return armadas, avisos, tratadas
 
 
@@ -73,6 +77,11 @@ def _armar(projeto, edificio, viga, peca, proc, vp, criterios) -> PecaArmada:
     return PecaArmada(peca, armada)
 
 
+def _momento_na_ligacao(peca, esforco) -> float:
+    _x0, sa, sb = peca.no_eixo
+    return max(abs(d.valor("m", x, lado)) for d in esforco.do_tipo(ELU) for x, lado in ((sa, "dir"), (sb, "esq")))
+
+
 def corpo(peca):
     """O trecho corrente da peça; as pontas só podem ter o dente ou a alma engrossada."""
     fim = peca.comprimento
@@ -92,7 +101,7 @@ def dados_da_peca(projeto, edificio, viga, peca, esforco, servico, criterios=())
     x0, sa, sb = peca.no_eixo
     meio = corpo(peca)
     secao = pv.secao_da_peca(meio.poligono, meio.secao)
-    larguras = []
+    larguras, engrossadas = [], []
     for k, dente in enumerate(peca.dentes):
         trechos = peca.trechos if k == 0 else peca.trechos[::-1]
         na_ponta = pv.secao_da_peca(trechos[0].poligono, meio.secao).bw
@@ -100,6 +109,8 @@ def dados_da_peca(projeto, edificio, viga, peca, esforco, servico, criterios=())
         junto = trechos[1] if dente else trechos[0]
         engrossada = junto is not meio and junto.s1 - junto.s0 >= meio.h / 4.0
         larguras.append((na_ponta, pv.secao_da_peca(junto.poligono, meio.secao).bw if engrossada else secao.bw))
+        mais_longe = junto if engrossada else trechos[0]
+        engrossadas.append((mais_longe.s1 if k == 0 else peca.comprimento - mais_longe.s0) if na_ponta > secao.bw + 1e-6 else 0.0)
     concreto = edificio.pre_moldado.viga
 
     def c(chave):
@@ -108,7 +119,7 @@ def dados_da_peca(projeto, edificio, viga, peca, esforco, servico, criterios=())
                   for lado in ("esq", "dir")), default=0.0)
     caa = edificio.caa_projeto if edificio.caa_projeto in els.CAA else "II"
     return pv.DadosViga(
-        secao, peca.comprimento, peca.dentes, tuple(larguras), pv.biapoiados(esforco.do_tipo(ELU), x0, sa, sb),
+        secao, peca.comprimento, peca.dentes, tuple(larguras), tuple(engrossadas), pv.biapoiados(esforco.do_tipo(ELU), x0, sa, sb),
         pv.biapoiados(servico.do_tipo(ELS_FREQ), x0, sa, sb), sb - sa, peca.peso / peca.comprimento,
         c("alca_viga") * peca.comprimento, concreto.fck, pm.fck_da_fase(edificio, "viga", pm.SAQUE, criterios),
         pm.cobrimento_da_peca(edificio, "viga") / 1000.0, c("dinamico"), c("gama_f"), nb.gama_n(concreto.fabricacao),

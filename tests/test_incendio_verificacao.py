@@ -38,7 +38,7 @@ def test_viga_biapoiada_e_continua():
     bi = _por(vi.verificar_viga(60, 190.0, False, barras))
     assert bi["c1"].minimo == pytest.approx(30.0) and bi["c1"].valor == pytest.approx(40.0)
     # uma camada e b no limite da coluna: acréscimo de 10 mm na barra de canto (40 ≥ 30 + 10)
-    assert "c1ℓ" not in bi or bi["c1ℓ"].minimo == pytest.approx(40.0)
+    assert bi["c1ℓ"].minimo == pytest.approx(40.0) and bi["c1ℓ"].ok
     co = _por(vi.verificar_viga(60, 190.0, True, barras))
     assert co["c1"].minimo < bi["c1"].minimo
     assert all(v.ok for v in co.values())
@@ -161,6 +161,50 @@ def test_laje_entre_as_faces_dos_apoios():
     pa = Painel("L", "L", 0.0, 0.0, 2.5, 5.0, 0.12, {k: Apoio(k, "V", "V", 0.15, 0.03) for k in ("x0", "x1", "y0", "y1")})
     assert vi._lam_em_planta(pa) == pytest.approx(2.0638, abs=1e-4)
     assert inc.laje_apoiada(90, vi._lam_em_planta(pa)).c1 == 30.0 and inc.laje_apoiada(90, pa.lam).c1 == 20.0
+
+
+def _laje_macica(livre=False, h=0.12, d=0.10):
+    from types import SimpleNamespace as N
+
+    from estructo.lajes import dimensionamento as dm
+    from estructo.lajes.painel import Apoio, Painel
+    ap = {k: Apoio(k, "V", "V", 0.15, 0.03) for k in ("x0", "x1", "y0", "y1")}
+    if livre:
+        ap["x1"] = Apoio("x1", "", "", 0.0, 0.03)
+    camada = N(face=dm.INFERIOR, d=d, as_calc=2.0, as_efetiva=2.5)
+    return N(laje_id="L", nome="L1", erro=None, painel=Painel("L", "L1", 0.0, 0.0, 4.0, 4.0, h, ap), faixas_pilar=[],
+             nervurada=None, trelicada=None, dimensionamento=N(camadas=[camada], parametros=N(cobrimento=0.015)))
+
+
+def test_laje_macica_com_borda_livre_e_de_uma_direcao():
+    """4 × 4 m, h = 12, c1 = 120 − 100 = 20 mm, TRRF 90 (Tabela 6): 15 mm nas quatro bordas apoiadas, 30 com uma livre."""
+    apoiada, livre = (vi._laje(_laje_macica(x), None, "P", 90, vi.Criterios()) for x in (False, True))
+    assert _por(apoiada.verificacoes)["c1"].minimo == 15.0 and apoiada.situacao == vi.ATENDE
+    assert _por(livre.verificacoes)["c1"].minimo == 30.0 and livre.situacao == vi.NAO_ATENDE
+
+
+def test_laje_protendida_fica_sem_verificacao():
+    from types import SimpleNamespace as N
+
+    from estructo.modelo import Edificio, Pavimento, Projeto
+    from estructo.modelo.elementos import Laje
+    from estructo.modelo.protensao_lajes import CaboLaje, RegiaoProtensaoUniforme
+    contorno = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)]
+    longe = [(x + 10.0, y) for x, y in contorno]
+    pav = Pavimento("Tipo", lajes=[Laje("L1", "L", contorno=contorno), Laje("L2", "M", contorno=longe)])
+    pav.rpus = [RegiaoProtensaoUniforme(pontos=[(0.0, 2.0), (4.0, 2.0)], largura=2.0)]
+    assert vi._protendidas(pav) == {"L"}
+    pav.rpus[0].pontos = [(3.0, 5.0), (12.0, 5.0)]           # o eixo passa fora e a faixa (±1,5 m) cobre as duas
+    pav.rpus[0].largura = 3.0
+    assert vi._protendidas(pav) == {"L", "M"}
+    ed = Edificio("E", pavimentos=[pav])
+    proj = Projeto(edificios=[ed])
+    proj.incendio.trrf = 90
+    r = N(vigas={}, lajes={pav.id: N(lajes={"L": _laje_macica()})}, pilares=None)
+    e = vi.verificar_edificio(proj, ed, r).elementos[0]
+    assert e.situacao == vi.NAO_VERIFICADO and "protendida" in e.motivo
+    pav.rpus, pav.cabos_laje = [], [CaboLaje(pontos=[(0.0, 2.0), (4.0, 2.0)])]
+    assert vi._protendidas(pav) == {"L", "M"}
 
 
 def test_comprimento_equivalente_do_pilar(analitico):

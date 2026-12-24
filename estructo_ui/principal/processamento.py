@@ -464,8 +464,8 @@ class ProcessamentoMixin:
             mensagens.append(mensagem)
             if r.incendio.situacao != "Atende" and estado == "ok":
                 estado = "aviso"
-        elif av.INCENDIO in self.central.por_origem and eg.trrf_do_projeto(self.projeto) == 0:
-            self.central.registrar(av.INCENDIO, [])               # o TRRF saiu do projeto: a lista antiga não vale mais
+        elif av.INCENDIO in self.central.por_origem:
+            self.central.registrar(av.INCENDIO, [])               # não rodou: a lista do processamento anterior não vale mais
         if r.detalhes is not None:
             mensagem = self._aplicar_detalhes_do_global(e, r)
             if mensagem:

@@ -3,7 +3,7 @@ dimensões mínimas do método tabular (8.2) e o tempo de resistência ao fogo d
 
 Itens e números da edição de 2012. A edição de 2024 foi publicada como revisão de texto, sem mudar critérios, fórmulas
 nem valores das tabelas (D-2770). As tabelas de pilares da edição de 2004, por μfi, ficam disponíveis como escolha
-(critério `incendio_pilares_metodo`): são as que muitos projetos antigos usaram.
+(critério `incendio_metodo_pilares`): são as que muitos projetos antigos usaram.
 
 Medidas em mm e tempos em min, como na norma (as conversões ficam em `estructo.incendio`).
 """

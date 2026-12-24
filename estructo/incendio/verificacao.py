@@ -10,14 +10,14 @@ de viga, laje e lance de pilar e as compara com o que o TRRF do projeto pede.
 - pilares: método analítico (8.3), ou as tabelas por μfi da edição de 2004; o pilar-parede pela Tabela 13, o de uma
   face exposta pela Tabela 12 e o tirante pela Tabela 4 (8.2.4).
 
-O esforço em incêndio é a fração dos esforços últimos sem o vento (8.1, padrão 0,70). μfi = NSd,fi/NRd com o NRd na reta
-da origem ao ponto (N, Mx, My) da combinação, já com a 2ª ordem local (hipótese da D-2771).
+O esforço em incêndio é a fração dos esforços últimos sem o vento (8.1, padrão 0,70). μfi = NSd,fi/NRd com o NRd do
+critério `incendio_nrd_pilares`: com o momento de 1ª ordem parado, ou na reta da origem com a 2ª ordem local (D-2771).
 """
 from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.normas import incendio_15200 as inc
 
@@ -273,6 +273,28 @@ def _capa(trrf: int, hf: float, corta_fogo: bool, uma_direcao: bool, continua: b
     return [Verificacao("h", hf * _MM + rev, float(minimo), ref)]
 
 
+def _protendidas(pav) -> set[str]:
+    """Ids das lajes com protensão: as cobertas pelas RPUs; cabo avulso (sem RPU) deixa em aberto as da planta toda."""
+    if any(not c.rpu_id for c in pav.cabos_laje):
+        return {la.id for la in pav.lajes}
+    if not pav.rpus:
+        return set()
+    from types import SimpleNamespace
+
+    from estructo.lajes.pavplus import lajes_sob_a_rpu
+    from estructo.modelo.protensao_lajes import contorno
+    saida = set()
+    for rpu in pav.rpus:
+        c = contorno(rpu) if len(rpu.pontos) >= 2 else []
+        linhas = [rpu.pontos]
+        if c:                                               # a borda da faixa, 1 % para dentro: a laje só encostada não conta
+            cx, cy = (sum(q[k] for q in c) / len(c) for k in (0, 1))
+            linhas.append([(cx + 0.99 * (x - cx), cy + 0.99 * (y - cy)) for x, y in [*c, c[0]]])
+        for linha in linhas:
+            saida |= {la.id for la in lajes_sob_a_rpu(pav, SimpleNamespace(pontos=linha), pav.lajes)}
+    return saida
+
+
 def _lam_em_planta(pa) -> float:
     """ℓy/ℓx da Tabela 6: a norma define as dimensões em planta da laje, aqui entre as faces dos apoios (D-2776)."""
     vaos = sorted(b - a for a, b in map(pa.faces, "xy"))
@@ -330,20 +352,21 @@ def _laje(lp, laje, pav_id: str, trrf: int, cr: Criterios) -> ElementoIncendio:
     h = float(pa.h) * _MM + rev
     camadas_ = [c for c in d.camadas if c.face == dm.INFERIOR and c.d > 0]
     lisa = bool(lp.faixas_pilar)
+    uma = pa.uma_direcao or any(ap.livre for ap in pa.apoios.values())      # Tabela 6, nota b: apoio nas quatro bordas
     if lisa:
         m, tab, tipo = inc.laje_lisa(trrf), "Tabela 8", "Maciça lisa"
         h -= rev                                    # 8.2: o revestimento não conta na espessura da laje lisa
-    elif continua and cr.lajes_continuas:
+    elif continua and cr.lajes_continuas and uma == pa.uma_direcao:
         m, tab, tipo = inc.laje_continua(trrf), "Tabela 7", "Maciça contínua"
     else:
         lam = _lam_em_planta(pa)
-        m = inc.laje_apoiada(trrf, lam, pa.uma_direcao)
+        m = inc.laje_apoiada(trrf, lam, uma)
         tab, tipo = "Tabela 6", "Maciça apoiada"
     verifs = [Verificacao("h", h, m.b, tab)] if cr.corta_fogo or lisa else []
     if camadas_:
         c = min(camadas_, key=lambda x: pa.h - x.d)
         minimo, notas = m.c1, ()
-        if cr.reducao_c1 and tab == "Tabela 6" and (pa.uma_direcao or lam > 2.0) and c.as_efetiva > 0:
+        if cr.reducao_c1 and tab == "Tabela 6" and (uma or lam > 2.0) and c.as_efetiva > 0:
             delta = inc.reducao_c1(cr.multiplicador, c.as_calc / c.as_efetiva)
             if delta > 0.05:
                 minimo, notas = m.c1 - delta, (f"c1 mínimo reduzido de {_n(delta)} mm pela folga de armadura (8.2).",)
@@ -524,10 +547,15 @@ def verificar_edificio(projeto, edificio, resultado, *, checar: Callable[[], Non
             r.elementos += _viga(vp, pid, trrf, cr)
         if checar is not None:
             checar()
+    plantas = {p.id: p for p in edificio.pavimentos}
     for pid in ordem:
         proc = resultado.lajes.get(pid)
+        ativas = _protendidas(plantas[pid]) if proc is not None and pid in plantas else set()
         for lp in sorted(proc.lajes.values(), key=lambda x: chave_natural(x.nome)) if proc is not None else ():
-            r.elementos.append(_laje(lp, lajes.get((pid, lp.laje_id)), pid, trrf, cr))
+            e = _laje(lp, lajes.get((pid, lp.laje_id)), pid, trrf, cr)
+            if lp.laje_id in ativas and not e.pendencia:
+                e = replace(e, pendencia="laje protendida: o c1 das armaduras ativas não é verificado")
+            r.elementos.append(e)
     if resultado.pilares is not None:
         sem_vento = combinacoes_sem_vento(resultado.pilares.portico)
         for p in resultado.pilares.ordenados():

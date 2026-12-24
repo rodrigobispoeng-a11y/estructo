@@ -15,3 +15,10 @@ situação; com 60 min, vigas 97 de 98, lajes 39 de 39 e pilares 63 de 63. NRd d
 
 **Pendências:** aumento da armadura negativa nas contínuas com TRRF de 90 min ou mais, vigas aquecidas nas quatro faces, seções I e
 armaduras ativas ficam fora; escadas, fundações e ligações também. Leitura da edição de 2024 (D-2770).
+
+**Revisão independente** (agente `revisor`): reprovado na primeira rodada por dois casos que saíam «Atende» sem dever, já corrigidos
+com teste: laje maciça com borda livre (coluna de uma direção da Tabela 6) e laje protendida (agora «Não verificado»). Também: a
+lista da Central some quando o incêndio não roda. Fica para depois: lance com tração e compressão sai com nota, sem a conferência
+como tirante; testes diretos de nervurada, treliçada e pilar-parede no edifício.
+
+Capturas: `docs/capturas/inc-lajes.png`, `inc-pilares.png`, `inc-janela-trrf.png`.

@@ -212,6 +212,16 @@ def test_sem_as_molas_fica_fora_com_o_nome():
     assert a.mensagem.startswith("T2: fora da bacia de recalques (sem as molas") and a.elemento_id == ed.pavimentos[0].tubuloes[1].id
 
 
+def test_sem_caracteristica_o_tubulao_fica_fora_com_o_motivo(monkeypatch):
+    from estructo.fundacoes.blocos import cargas as cb
+    from tests import test_modelo_conjunto_se7 as se7
+    monkeypatch.setattr(se7, "COMBS", [c for c in se7.COMBS if c.finalidade != cb.CARACTERISTICA])
+    ed, projeto, m = conjunto([900.0, 900.0], "S")
+    assert not m.tubuloes and [(nome, motivo) for _i, nome, motivo in m.rasas.fora] == [("T1", "o edifício não tem combinações características")]
+    _app, j = _janela(ed, projeto, m)
+    assert "Nenhum bloco ou tubulão ficou com as molas" in j.estado.text() and "T1: fora da bacia" in j.avisos.text()
+
+
 def test_janela_com_tubulao_sapata_e_bloco():
     ed, projeto, m = conjunto([1500.0, 900.0, 300.0], "S", "B")
     _app, j = _janela(ed, projeto, m)

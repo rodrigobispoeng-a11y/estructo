@@ -399,10 +399,10 @@ class JanelaInteracao(QDialog):
             n, fora, total = sum(e.situacao != mc.ATENDE for e in todos), len(m.fora), len(todos)
             um, varios, limite = (("O bloco", "blocos", "à carga admissível") if not m.tubuloes else
                                   ("O tubulão", "tubulões", "à tensão admissível") if not m.elementos else ("", "blocos e tubulões", "ao solo"))
-            if not total and not fora and m.rasas:
+            if not total and not fora and not mc.tem_fundacao_profunda(self.edificio) and m.rasas:
                 texto, cor = "Edifício sem blocos sobre estacas nem tubulões.", "verde_ok"
             elif not total:
-                texto, cor = "Nenhuma fundação ficou com as molas do solo: veja os avisos.", "ambar"
+                texto, cor = "Nenhum bloco ou tubulão ficou com as molas do solo: veja os avisos.", "ambar"
             elif n:
                 texto, cor = (f"{n} de {total} {varios} não " + ("atende." if n == 1 else "atendem.")) if total > 1 else f"{um or 'A fundação'} não atende.", "vermelho"
             else:

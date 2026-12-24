@@ -353,10 +353,12 @@ def _tubuloes(projeto, edificio, portico, modelo: ModeloConjunto, bitolas, do_es
         edificio, modelo, lista, modelo._dados_tubuloes, lambda c: any(g and tipos.get(k) == cb.VENTO for k, g in c.parcelas),
         {m: mbl.fatores(projeto, edificio, m)[0] for m in modelo.modelos}))
     if modelo.tubuloes:
-        outras = modelo.elementos or modelo.rasas
+        outras = bool(modelo.elementos or modelo.rasas)
         modelo.rasas.apoios += tubuloes_do_conjunto.na_bacia(edificio, modelo, lista)
         if outras:
             modelo.tubuloes = tubuloes_do_conjunto.com_as_vizinhas(modelo)
+    else:
+        modelo.rasas.fora += [(t.id, t.nome, "o edifício não tem combinações características") for _pav, t in lista]
     acoes = acoes_na_fundacao(snap, resultados, [c for c in modelo.combinacoes if c.finalidade == cb.ELU])
     do_modelo = {t.id: (pav, t) for pav, t in lista}
     for e in modelo.tubuloes:
